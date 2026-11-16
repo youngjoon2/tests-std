@@ -24,7 +24,10 @@
 | `D:\hbstudio` | `main` | manager-hbstudio 전용. reviewer-hbstudio도 이 폴더에서 떠 있지만 읽기만 한다 |
 | `D:\hbstudio-wt\dev-a` | `task/*` (쉴 때는 main 커밋에서 detached) | dev-a, 트랙 "코어·연동" |
 | `D:\hbstudio-wt\dev-b` | `task/*` (쉴 때는 main 커밋에서 detached) | dev-b, 트랙 "UI" |
-| `D:\hbstudio-wt\review` | 항상 detached | reviewer-hbstudio의 시험 병합과 gate |
+| `D:\hbstudio-wt\dev-c` | `task/*` (쉴 때는 main 커밋에서 detached) | dev-c, 트랙 "코어·연동". 2026-11-16에 추가 |
+| `D:\hbstudio-wt\dev-d` | `task/*` (쉴 때는 main 커밋에서 detached) | dev-d, 트랙 "UI". 2026-11-16에 추가 |
+| `D:\hbstudio-wt\review` | 항상 detached | reviewer-hbstudio-1의 시험 병합과 gate |
+| `D:\hbstudio-wt\review-2` | 항상 detached | reviewer-hbstudio-2의 시험 병합과 gate. 2026-11-17에 추가. 리뷰어마다 하나씩 쓴다(한 폴더를 같이 쓰다 충돌했다) |
 | `D:\hbstudio-wt\coord` | `coord` (orphan) | 조율 파일. 커밋은 매니저만 |
 
 worktree를 `D:\hbstudio` 안에 두지 않는 이유: Cargo가 상위 폴더의 설정을 합치므로 main의 빌드 설정이 섞인다(결정 D8). worktree마다 자기 `target\`을 쓴다.
@@ -62,7 +65,7 @@ git -C D:\hbstudio config merge.conflictstyle zdiff3
 $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
 rustup toolchain install 1.98.1-x86_64-pc-windows-msvc --component rustfmt --component clippy --no-self-update
 cargo +1.98.1-x86_64-pc-windows-msvc install cargo-deny --locked
-foreach ($d in 'D:\hbstudio','D:\hbstudio-wt\dev-a','D:\hbstudio-wt\dev-b','D:\hbstudio-wt\review') {
+foreach ($d in 'D:\hbstudio','D:\hbstudio-wt\dev-a','D:\hbstudio-wt\dev-b','D:\hbstudio-wt\dev-c','D:\hbstudio-wt\dev-d','D:\hbstudio-wt\review','D:\hbstudio-wt\review-2') {
   rustup override set 1.98.1-x86_64-pc-windows-msvc --path $d
 }
 rustup override list
@@ -83,6 +86,9 @@ git -C D:\hbstudio worktree add --detach D:\hbstudio-wt\dev-a main
 git -C D:\hbstudio worktree add --detach D:\hbstudio-wt\dev-b main
 git -C D:\hbstudio worktree add --detach D:\hbstudio-wt\review main
 git -C D:\hbstudio worktree add --orphan -b coord D:\hbstudio-wt\coord
+git -C D:\hbstudio worktree add --detach D:\hbstudio-wt\dev-c main      # 2026-11-16에 추가
+git -C D:\hbstudio worktree add --detach D:\hbstudio-wt\dev-d main      # 2026-11-16에 추가
+git -C D:\hbstudio worktree add --detach D:\hbstudio-wt\review-2 main   # 2026-11-17에 추가. 리뷰어마다 하나
 git -C D:\hbstudio worktree list
 ```
 

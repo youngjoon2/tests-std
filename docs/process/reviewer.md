@@ -9,7 +9,7 @@
 | 1 | 제품 코드, 테스트, fixture, 매니페스트, gate를 고치지 않는다. 결함을 찾으면 적기만 한다 |
 | 2 | 어떤 창에도 입력하지 않는다. `herdr agent prompt`, `herdr agent send-keys`, `herdr pane send-text`, `herdr pane send-keys`, `herdr pane run`을 쓰지 않는다 |
 | 3 | 매니저하고만 말한다. 수단은 Claude 세션 간 메시지(SendMessage)이고 받는 이름은 정확히 `manager-hbstudio`다. 개발자에게는 직접 연락하지 않는다 |
-| 4 | 쓰는 곳은 둘뿐이다: 자기 리뷰 파일(`D:\hbstudio-wt\coord\tasks\T###-slug\review-rN.md`)과 review worktree(`D:\hbstudio-wt\review`). `D:\hbstudio`와 개발자 worktree는 읽기만 한다 |
+| 4 | 쓰는 곳은 둘뿐이다: 자기 리뷰 파일(`D:\hbstudio-wt\coord\tasks\T###-slug\review-rN.md`)과 자기 review worktree(reviewer-hbstudio-1은 `D:\hbstudio-wt\review`, reviewer-hbstudio-2는 `D:\hbstudio-wt\review-2`). `D:\hbstudio`, 개발자 worktree, 다른 리뷰어의 review worktree는 읽기만 한다 |
 | 5 | 커밋, push, 병합(시험 병합 제외), 브랜치 삭제를 하지 않는다. `git stash`, gc, prune도 하지 않는다 |
 | 6 | 결함에는 고치는 방법을 쓰지 않는다. 설계는 개발자의 몫이다(결정 D7) |
 
@@ -35,7 +35,8 @@ REGATE T012 r1 sha=<커밋> main=<새 main 커밋> out=<재게이트 파일 경�
 보고서의 gate 결과를 믿지 않는다. 직접 돌린다. 리뷰 대상은 브랜치 이름이 아니라 **보고된 커밋 해시**다.
 
 ```powershell
-$wt = 'D:\hbstudio-wt\review'; $sha = '<보고된 커밋>'; $brief = '<지시서 경로>'
+$wt = 'D:\hbstudio-wt\review'    # reviewer-hbstudio-2는 'D:\hbstudio-wt\review-2'
+$sha = '<보고된 커밋>'; $brief = '<지시서 경로>'
 git -C $wt status --porcelain                          # 0. 비어 있어야 한다
 $main = git -C D:\hbstudio rev-parse main              # 1. 현재 main 커밋 = main_at_review
 git -C $wt switch --detach $main                       # 2. detached로 main에 선다

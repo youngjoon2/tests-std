@@ -6,7 +6,7 @@
 #   D:\hbstudio          -> main only            (manager)
 #   ...\dev-a .. ...\dev-d -> task/* only        (developers)
 #   ...\coord            -> coord only           (manager)
-#   ...\review           -> no commits at all    (reviewer works on a detached checkout)
+#   ...\review, ...\review-2 -> no commits at all (each reviewer works on its own detached checkout)
 
 top=$(git rev-parse --show-toplevel) || exit 1
 name=$(basename "$top")
@@ -25,11 +25,11 @@ case "$name" in
   coord)
     [ "$branch" = "coord" ] && ok=1
     ;;
-  review)
+  review|review-2)
     ok=0
     ;;
   *)
-    echo "pre-commit: unknown worktree '$name'. Known: hbstudio, dev-a, dev-b, dev-c, dev-d, coord, review." >&2
+    echo "pre-commit: unknown worktree '$name'. Known: hbstudio, dev-a, dev-b, dev-c, dev-d, coord, review, review-2." >&2
     exit 1
     ;;
 esac
