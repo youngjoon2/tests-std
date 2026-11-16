@@ -29,7 +29,14 @@ pub(crate) const SCENARIOS: &[&str] = &[
     "capabilities-envelope",
     "features-array",
     "empty-lists",
+    "duplicate-top",
+    "duplicate-command",
+    "duplicate-opaque",
 ];
+
+// HC-196(7), HC-198/201: opaque values keep duplicate keys, spacing and bytes.
+// This is a deliberately injected placeholder, not observed hilbench output.
+const OPAQUE_DUPLICATE: &str = r#"{"placeholder-key":1, "placeholder-key":2}"#;
 
 // HC-197/198 (document 04 section 1 L18-L19, section 2 L26): keys are
 // documented; raw schema/tool values and feature names have no defined meaning.
@@ -148,6 +155,10 @@ fn catalog(scenario: &str) -> String {
     if scenario != "missing-name" {
         middle.insert(0, (NAME, r#""WaitTime""#));
     }
+    // HC-196(7), HC-199: commands[1] is a parsed object, so neither name wins.
+    if scenario == "duplicate-command" {
+        middle.insert(1, (NAME, r#""placeholder-duplicate-name""#));
+    }
     let commands = if scenario == "empty-lists" {
         "[]".into()
     } else {
@@ -165,17 +176,30 @@ fn catalog(scenario: &str) -> String {
             object(&[(NAME, r#""SetContextValue""#), (LIFECYCLE, "{}")], false),
         ])
     };
+    let (schema, tool) = if scenario == "duplicate-opaque" {
+        (OPAQUE_DUPLICATE, OPAQUE_DUPLICATE)
+    } else {
+        (r#""placeholder-catalog-schema""#, r#""placeholder-tool""#)
+    };
     object(
-        &[
-            (SCHEMA, r#""placeholder-catalog-schema""#),
-            (TOOL, r#""placeholder-tool""#),
-            (COMMANDS, &commands),
-        ],
+        &[(SCHEMA, schema), (TOOL, tool), (COMMANDS, &commands)],
         scenario == "extra-keys",
     )
 }
 
 fn envelope(scenario: &str, data: &str) -> String {
+    // HC-196(7), HC-200: escaped spelling is the same key; do not pick true.
+    if scenario == "duplicate-top" {
+        return object(
+            &[
+                (SCHEMA_VERSION, "1"),
+                (OK, "false"),
+                (r"\u006fk", "true"),
+                (DATA, data),
+            ],
+            false,
+        );
+    }
     let version = match scenario {
         "schema-2" => "2",
         "schema-string" => r#""1""#,
@@ -265,7 +289,14 @@ pub(crate) fn response(scenario: &str, query: Query) -> (Vec<u8>, u8) {
         Query::Capabilities => capabilities(scenario),
         Query::Catalog => catalog(scenario),
         // HC-201: all status data is unspecified, so use an opaque placeholder.
-        Query::Status => envelope(scenario, r#""placeholder-kb-status""#),
+        Query::Status => envelope(
+            scenario,
+            if scenario == "duplicate-opaque" {
+                OPAQUE_DUPLICATE
+            } else {
+                r#""placeholder-kb-status""#
+            },
+        ),
         Query::Search => envelope(scenario, &search(scenario)),
         Query::Get => envelope(scenario, &get(scenario)),
     };

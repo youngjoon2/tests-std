@@ -1,3 +1,4 @@
+// 대역 상대 계약 시험, 문서에 있는 것만 구성. 실제 hilbench로 확인한 것이 아니다(연동 미검증, TS-10).
 // These black-box expectations come from the assumption ledger, not the client.
 // Test assertions use expect to make missing fixture fields fail at their source.
 #![allow(clippy::expect_used)]
@@ -387,6 +388,26 @@ fn unsupported_commands_missing_flags_and_reordered_arguments_are_errors() {
 }
 
 #[test]
+fn search_rejects_type_in_the_fourth_argument_position() {
+    // HC-004; README "지정과 호출"; T023 review F1 / T024 criterion 8.
+    // Exactly eight arguments: only argv[3] differs from the accepted request.
+    let executable = Executable::named("hbs_hilbench_double");
+    let args = [
+        "kb",
+        "search",
+        "CAN 수신 확인",
+        "--type",
+        "command",
+        "--top-k",
+        "5",
+        "--json",
+    ];
+    let output = executable.run(&args);
+    assert_eq!(output.status.code(), Some(64));
+    assert_own_error(&output, &args);
+}
+
+#[test]
 fn unknown_names_include_original_name_in_the_error() {
     for name in [
         "hbs_hilbench_double-fake-unknown",
@@ -591,6 +612,74 @@ fn all_scenarios_are_deterministic_and_only_change_the_documented_queries() {
                 "{scenario}, query {index}"
             );
             check_injection(scenario, index, &first, &baselines[index]);
+        }
+    }
+}
+
+fn count_bytes(bytes: &[u8], needle: &[u8]) -> usize {
+    bytes
+        .windows(needle.len())
+        .filter(|part| *part == needle)
+        .count()
+}
+
+#[test]
+fn duplicate_scenarios_preserve_the_injected_bytes_and_unaffected_queries() {
+    // HC-196(7); interface 7 section 3; README "시나리오".
+    // Inspect stdout bytes before a JSON object map could discard duplicate keys.
+    let normal = Executable::named("hbs_hilbench_double");
+    let baselines: Vec<_> = QUERIES.iter().map(|args| normal.run(args)).collect();
+    for scenario in ["duplicate-top", "duplicate-command", "duplicate-opaque"] {
+        let executable = Executable::scenario(scenario);
+        for (index, args) in QUERIES.iter().enumerate() {
+            let output = executable.run(args);
+            let second = executable.run(args);
+            assert_eq!(output.stdout, second.stdout);
+            assert_eq!(output.stderr, second.stderr);
+            assert_eq!(output.status.code(), Some(0));
+            assert_eq!(second.status.code(), Some(0));
+            assert!(output.stderr.is_empty());
+            match (scenario, index) {
+                ("duplicate-top", 2..=4) => {
+                    // One raw key plus one escaped spelling, both decoding to ok.
+                    assert_eq!(count_bytes(&output.stdout, br#""ok":"#), 1);
+                    assert_eq!(count_bytes(&output.stdout, br#""\u006fk":"#), 1);
+                    assert_eq!(
+                        count_bytes(&output.stdout, br#""ok":false,"\u006fk":true"#),
+                        1
+                    );
+                }
+                ("duplicate-command", 1) => {
+                    assert_eq!(count_bytes(&output.stdout, br#""name":"#), 6);
+                    assert_eq!(
+                        count_bytes(
+                            &output.stdout,
+                            br#"{"name":"WaitTime","name":"placeholder-duplicate-name","#,
+                        ),
+                        1
+                    );
+                }
+                ("duplicate-opaque", 1 | 2) => {
+                    let copies = if index == 1 { 2 } else { 1 };
+                    assert_eq!(
+                        count_bytes(
+                            &output.stdout,
+                            br#"{"placeholder-key":1, "placeholder-key":2}"#,
+                        ),
+                        copies
+                    );
+                    assert_eq!(
+                        count_bytes(&output.stdout, br#""placeholder-key":"#),
+                        copies * 2
+                    );
+                }
+                (_, 0) => {
+                    let mut expected = success(&baselines[index]);
+                    expected["hbstudio_surrogate"]["scenario"] = Value::from(scenario);
+                    assert_eq!(success(&output), expected);
+                }
+                _ => assert_eq!(output.stdout, baselines[index].stdout),
+            }
         }
     }
 }
