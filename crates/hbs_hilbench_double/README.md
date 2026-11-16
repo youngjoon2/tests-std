@@ -256,9 +256,10 @@ TC의 문자열과 Sequence의 정수는 타입 구분을 보이기 위한 가�
 
 | 파일 이름의 시나리오 접미사 | 대상·출력 | 근거 | 받는 층의 기대 |
 |---|---|---|---|
-| `mcp-no-tools` | list: `tools:[]` | HC-209 | 해석기: 검사 사용 불가 |
+| `mcp-no-tools` | list: `tools:[]`, 이후 준비 경계 알림·ping·수신 확인(아래 설명) | HC-209, 대역 자체 수명 계약 | 해석기: 검사 사용 불가, 준비 뒤에도 stdin 유지 |
 | `mcp-no-path` | list: 검사 도구의 `properties`에 `path` 없음 | HC-209 | 해석기: 검사 사용 불가 |
 | `mcp-extra-required` | list: `required`에 `path` 외 자리표시 키 추가 | HC-209 | 해석기: 검사 사용 불가 |
+| `mcp-duplicate-properties` | list: 검사 도구의 `inputSchema.properties` 객체 안에 `path`가 두 번 | HC-209, 접점 7 §9.2·FB-9, T030 결정 2 | 해석기: 겹친 키 형태 오류로 검사 사용 불가. 접점 10은 속성 안쪽을 읽지 않음 |
 | `mcp-extra-tool` | list: 검사 도구와 가짜 도구 하나 | HC-209 | 해석기: 정확한 검사 이름만 선택, 수락 |
 | `mcp-non-text` | call: `content` 원소가 text가 아님 | HC-207 | 해석기: envelope 자리의 형태 오류 |
 | `mcp-two-content` | call: text 원소 둘 | HC-207 | 해석기: envelope 자리의 형태 오류 |
@@ -284,9 +285,10 @@ TC의 문자열과 Sequence의 정수는 타입 구분을 보이기 위한 가�
 | `mcp-rpc-error` | call: JSON-RPC `-32000` 오류 | T027 수용 기준 6 | 접점 10·해석기: JSON-RPC 오류 |
 | `mcp-init-error` | initialize: JSON-RPC `-32602` 오류 | HC-163, T029 결정 1 | 접점 10: 초기화 거절, 해석기: 사용 불가 |
 
-겹친 키 네 시나리오는 JSON 값으로 다시 직렬화해 중복을 없애지 않고 원문에
+겹친 키 다섯 시나리오는 JSON 값으로 다시 직렬화해 중복을 없애지 않고 원문에
 두 키를 직접 쓴다. 실제 서버가 중복 키를 내는지는 미정이다. 시험도 전송된
-원문에서 두 키가 실제로 남아 있는지 확인한다.
+원문에서 두 키가 같은 JSON 객체의 직접 멤버로 남아 있는지 확인한다. 다른
+객체나 배열의 다른 원소로 옮겨진 키는 중복으로 세지 않는다.
 
 ### 대역 자신의 오류와 종료
 
@@ -325,6 +327,18 @@ stderr로 진단하고 계속한다. 위 "빠진 ID" 규칙은 `initialize`, `to
 호출 중 종료는 17이다. stdin/stdout 오류는 기존 오류 출력 경로를 따른다
 (exit 64, stderr 쓰기까지 실패하면 74). 서버는 타임아웃, sleep, 재시도,
 강제 종료, 별도 shutdown 메서드를 사용하지 않는다.
+
+`mcp-no-tools`는 `tools/list` 응답 뒤에
+`notifications/placeholder-ready-boundary` 알림, ID가 `placeholder-ready-ping`인
+서버 `ping`을 이 순서로 보낸다. 그 ID의 `result:{}`를 실제로 받아야
+`notifications/placeholder-ready-confirmed` 알림을 한 번 보낸다. 알림에는
+`jsonrpc`와 `method`만 있다. 확인 전 EOF면 확인 알림 없이 exit 0으로 끝난다.
+도구 목록이나 검사 응답 내용은 바뀌지 않는다. 이 메시지 순서는 준비 뒤 stdin의
+수명을 검증하기 위한 **대역 자신의 계약**이며 실제 hilbench 동작이 아니다.
+계약 시험은 경계 알림을 소비하면 준비 future가 반환할 때까지 사건을 더
+소비하지 않는다. 따라서 ping 응답은 반드시 준비 반환 뒤에 나가고, 확인 알림은
+명시적 close 전에 대역이 그 응답을 받았다는 증거다. 종료 상태를 읽는 시점이나
+정해진 시간 동안 프로세스가 살아 있다는 관찰에 기대지 않는다.
 
 ### MCP 응답의 출처
 

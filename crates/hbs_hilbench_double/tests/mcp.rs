@@ -1,4 +1,5 @@
-// 대역 자체의 MCP 시험. 실제 hilbench 연동 확인이 아니다(연동 미검증, TS-10).
+// 대역 상대 계약 시험, 문서에 있는 것만 구성. 실제 hilbench로 확인한 것이 아니다(연동 미검증, TS-10).
+// 대역 자체의 MCP 시험이며 클라이언트와의 계약 시험은 inspect_contract.rs에 있다.
 // Expectations come from HC-207..211 and the MCP 2025-11-25 specification;
 // no client implementation, client types, or client fixtures participate.
 #![allow(clippy::expect_used)]
@@ -349,6 +350,7 @@ const SCENARIOS: &[&str] = &[
     "mcp-no-tools",
     "mcp-no-path",
     "mcp-extra-required",
+    "mcp-duplicate-properties",
     "mcp-extra-tool",
     "mcp-non-text",
     "mcp-two-content",
@@ -375,7 +377,7 @@ const SCENARIOS: &[&str] = &[
     "mcp-init-error",
 ];
 
-fn check_list(scenario: &str, result: &Value) {
+fn check_list(scenario: &str, raw: &str, result: &Value) {
     // HC-209: only the named inspect tool is usable; no guessed other tool.
     let tools = result["tools"].as_array().expect("required tools array");
     assert!(result.get("nextCursor").is_none());
@@ -393,6 +395,23 @@ fn check_list(scenario: &str, result: &Value) {
         .expect("named inspect descriptor");
     assert_eq!(inspect["inputSchema"]["type"], "object");
     match scenario {
+        "mcp-duplicate-properties" => {
+            // T030 decision 2 / interface 7 section 9.2: both path keys are
+            // direct members of this one properties object on the wire.
+            let result = raw_field(raw, "result");
+            let tools = raw_array(raw_field(result, "tools"));
+            assert_eq!(tools.len(), 1);
+            let schema = raw_field(tools[0], "inputSchema");
+            let values = raw_field_values(raw_field(schema, "properties"), "path");
+            assert_eq!(values.len(), 2);
+            for value in values {
+                assert_eq!(
+                    serde_json::from_str::<Value>(value).expect("path schema"),
+                    json!({"type":"string"})
+                );
+            }
+            assert_tool(inspect);
+        }
         "mcp-no-path" => {
             assert!(inspect["inputSchema"]["properties"].is_object());
             assert!(inspect["inputSchema"]["properties"].get("path").is_none());
@@ -430,8 +449,95 @@ fn check_list(scenario: &str, result: &Value) {
     }
 }
 
-fn count(text: &str, token: &str) -> usize {
-    text.match_indices(token).count()
+// Split only outside strings and nested values. serde_json validates the whole
+// object/array first; these slices retain repeated members that Value erases.
+// This test-side structural oracle never reads the client or double internals.
+fn raw_parts(source: &str, delimiter: u8) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0;
+    let mut quoted = false;
+    let mut escaped = false;
+    let mut start = 0;
+    for (at, byte) in source.bytes().enumerate() {
+        if quoted {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                quoted = false;
+            }
+        } else {
+            match byte {
+                b'"' => quoted = true,
+                b'{' | b'[' => depth += 1,
+                b'}' | b']' => depth -= 1,
+                byte if byte == delimiter && depth == 0 => {
+                    parts.push(source[start..at].trim());
+                    start = at + 1;
+                }
+                _ => {}
+            }
+        }
+    }
+    if !source[start..].trim().is_empty() {
+        parts.push(source[start..].trim());
+    }
+    parts
+}
+
+fn raw_field_values<'a>(source: &'a str, key: &str) -> Vec<&'a str> {
+    let source = source.trim();
+    assert!(
+        serde_json::from_str::<Value>(source)
+            .expect("valid object")
+            .is_object()
+    );
+    raw_parts(&source[1..source.len() - 1], b',')
+        .into_iter()
+        .filter_map(|member| {
+            let pair = raw_parts(member, b':');
+            assert_eq!(pair.len(), 2);
+            let name: String = serde_json::from_str(pair[0]).expect("member name");
+            (name == key).then_some(pair[1])
+        })
+        .collect()
+}
+
+fn raw_field<'a>(source: &'a str, key: &str) -> &'a str {
+    let values = raw_field_values(source, key);
+    assert_eq!(values.len(), 1, "one {key} member");
+    values[0]
+}
+
+fn raw_array(source: &str) -> Vec<&str> {
+    let source = source.trim();
+    assert!(
+        serde_json::from_str::<Value>(source)
+            .expect("valid array")
+            .is_array()
+    );
+    raw_parts(&source[1..source.len() - 1], b',')
+}
+
+#[test]
+fn raw_member_checks_distinguish_nested_objects_and_array_elements() {
+    // T029 review F1 mutations: nested keys and separate array elements must
+    // never satisfy an expectation of two members in the same object.
+    let result =
+        r#"{"content":[{"text":"first","isError":true},{"text":"second"}],"isError":false}"#;
+    assert_eq!(raw_field_values(result, "isError"), ["false"]);
+    let content = raw_array(raw_field(result, "content"));
+    assert_eq!(raw_field_values(content[0], "text"), [r#""first""#]);
+    assert_eq!(raw_field_values(content[1], "text"), [r#""second""#]);
+    let envelope = r#"{"ok":false,"data":{"ok":true,"errors":[]}}"#;
+    assert_eq!(raw_field_values(envelope, "ok"), ["false"]);
+    // JSON escaping is decoded for names, but punctuation inside strings and
+    // nested values does not split the enclosing object.
+    assert_eq!(
+        raw_field_values(r#"{"text":"{,:}\\\"","\u0074ext":{"text":[1,2]}}"#, "text").len(),
+        2
+    );
 }
 
 fn check_result(scenario: &str, raw: &str, result: &Value) {
@@ -462,29 +568,35 @@ fn check_result(scenario: &str, raw: &str, result: &Value) {
         "mcp-duplicate-result" => {
             // interfaces.md 4.10 / HC-207: inspect the wire bytes before a
             // JSON Value map would erase one of the two conflicting values.
-            assert_eq!(count(raw, "\"isError\":"), 2);
-            let first = raw.find("\"isError\":true").expect("first true");
-            let last = raw.find("\"isError\":false").expect("later false");
-            assert!(first < last);
+            assert_eq!(
+                raw_field_values(raw_field(raw, "result"), "isError"),
+                ["true", "false"]
+            );
         }
         "mcp-duplicate-content" => {
             // HC-207: duplicate text keys exist in one content object on wire.
-            assert_eq!(count(raw, "\"text\":"), 2);
-            assert_eq!(count(raw, "\"type\":\"text\""), 1);
+            let result = raw_field(raw, "result");
+            let content = raw_array(raw_field(result, "content"));
+            assert_eq!(content.len(), 1);
+            assert_eq!(raw_field(content[0], "type"), r#""text""#);
+            let texts = raw_field_values(content[0], "text");
+            assert_eq!(texts.len(), 2);
+            assert_eq!(texts[0], texts[1]);
         }
         "mcp-duplicate-envelope" | "mcp-duplicate-data" => {
             let text = result["content"][0]["text"]
                 .as_str()
                 .expect("envelope text");
-            let token = if scenario == "mcp-duplicate-envelope" {
-                "\"ok\":"
+            // HC-196(7)/208: decoded text is still the original JSON document,
+            // so direct-member slices retain duplicates and their parent.
+            if scenario == "mcp-duplicate-envelope" {
+                assert_eq!(raw_field_values(text, "ok"), ["false", "true"]);
             } else {
-                "\"errors\":"
-            };
-            // HC-196(7)/208: check both the encoded wire and decoded text.
-            assert_eq!(count(text, token), 2);
-            let escaped = serde_json::to_string(token).expect("encode token");
-            assert_eq!(count(raw, &escaped[1..escaped.len() - 1]), 2);
+                let errors = raw_field_values(raw_field(text, "data"), "errors");
+                assert_eq!(errors.len(), 2);
+                assert_eq!(raw_array(errors[0]).len(), 2);
+                assert_eq!(errors[1], "[]");
+            }
         }
         "mcp-tool-error" | "mcp-busy" | "mcp-unknown-error" => {
             // HC-207/208: isError and envelope failure are separate evidence.
@@ -556,8 +668,30 @@ fn each_injection_uses_one_process_with_its_own_ordered_session() {
             continue;
         }
         peer.initialize();
-        let (_, listed) = peer.request(2, "tools/list", json!({}));
-        check_list(scenario, &listed["result"]);
+        let (listed_raw, listed) = peer.request(2, "tools/list", json!({}));
+        check_list(scenario, &listed_raw, &listed["result"]);
+        if *scenario == "mcp-no-tools" {
+            // README: the boundary precedes the ping; only its matching empty
+            // reply releases the confirmation. A client ping orders this check
+            // without a timeout-based assertion that no notification arrived.
+            let boundary: Value = serde_json::from_str(&peer.line()).expect("ready boundary");
+            assert_eq!(
+                boundary,
+                json!({"jsonrpc":"2.0","method":"notifications/placeholder-ready-boundary"})
+            );
+            let ping: Value = serde_json::from_str(&peer.line()).expect("readiness ping");
+            assert_eq!(
+                ping,
+                json!({"jsonrpc":"2.0","id":"placeholder-ready-ping","method":"ping"})
+            );
+            assert_eq!(peer.request(20, "ping", json!({})).1["result"], json!({}));
+            peer.send(json!({"jsonrpc":"2.0","id":ping["id"],"result":{}}));
+            let confirmed: Value = serde_json::from_str(&peer.line()).expect("ready confirmation");
+            assert_eq!(
+                confirmed,
+                json!({"jsonrpc":"2.0","method":"notifications/placeholder-ready-confirmed"})
+            );
+        }
         peer.send(json!({"jsonrpc":"2.0","id":3,"method":"tools/call",
             "params":inspect("C:/tc/routing.csv")}));
         if *scenario == "mcp-exit" {

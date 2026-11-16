@@ -20,10 +20,15 @@ enum Phase {
     Rejected,
 }
 
+enum PingTarget {
+    Inspection(Value),
+    Ready,
+}
+
 struct Session<'a> {
     scenario: &'a str,
     phase: Phase,
-    pending_ping: Option<(Value, Value)>,
+    pending_ping: Option<(Value, PingTarget)>,
     ping_sequence: u64,
 }
 
@@ -135,8 +140,16 @@ impl Session<'_> {
                 && message.get("error").is_none()
         });
         if matches {
-            if let Some((_, call)) = self.pending_ping.take() {
-                result(output, &call, &fixtures::call(self.scenario))?;
+            if let Some((_, target)) = self.pending_ping.take() {
+                match target {
+                    PingTarget::Inspection(call) => {
+                        result(output, &call, &fixtures::call(self.scenario))?;
+                    }
+                    PingTarget::Ready => send(
+                        output,
+                        r#"{"jsonrpc":"2.0","method":"notifications/placeholder-ready-confirmed"}"#,
+                    )?,
+                }
             }
         } else {
             diagnostic(stderr, "unexpected or invalid ping response")?;
@@ -193,7 +206,25 @@ impl Session<'_> {
                 // own contract, not an assertion about actual hilbench errors.
                 error(output, id, -32002, "Server is not initialized")?;
             }
-            "tools/list" => result(output, id, &fixtures::list(self.scenario))?,
+            "tools/list" => {
+                result(output, id, &fixtures::list(self.scenario))?;
+                if self.scenario == "mcp-no-tools" {
+                    // Double-only ordering barrier (README). The caller can
+                    // finish preparation before polling the following ping.
+                    send(
+                        output,
+                        r#"{"jsonrpc":"2.0","method":"notifications/placeholder-ready-boundary"}"#,
+                    )?;
+                    send(
+                        output,
+                        r#"{"jsonrpc":"2.0","id":"placeholder-ready-ping","method":"ping"}"#,
+                    )?;
+                    self.pending_ping = Some((
+                        Value::String("placeholder-ready-ping".into()),
+                        PingTarget::Ready,
+                    ));
+                }
+            }
             "tools/call" => return self.call(id, params, output),
             _ => error(output, id, -32601, "Method not found")?,
         }
@@ -231,7 +262,7 @@ impl Session<'_> {
                             output,
                             &json!({"jsonrpc":"2.0", "id":ping, "method":"ping"}).to_string(),
                         )?;
-                        self.pending_ping = Some((ping, id.clone()));
+                        self.pending_ping = Some((ping, PingTarget::Inspection(id.clone())));
                     } else {
                         error(output, id, -32000, "Ping identifiers exhausted")?;
                     }
