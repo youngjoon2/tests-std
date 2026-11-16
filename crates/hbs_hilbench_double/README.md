@@ -4,9 +4,11 @@
 아니며 모든 응답은 **연동 미검증**이다. 대역 시험의 통과는 실제 hilbench 연동
 완료가 아니다(TS-10). 제품 패키지는 이 패키지에 의존하지 않는다.
 
-일반·build 의존, 라이브러리, example, build script가 없다. 외부 dev 의존은
-시험이 응답 JSON의 형태를 읽기 위한 `serde_json =1.0.154`뿐이다.
-`hbs_hilbench`의 소스·타입·fixture를 사용하지 않고 가정 대장의 행을 직접 옮겼다.
+일반·build 의존, 라이브러리, example, build script가 없다. dev 의존은
+시험이 응답 JSON의 형태를 읽기 위한 `serde_json =1.0.154`와, 계약 시험이 공개
+접점을 호출하기 위한 워크스페이스의 `hbs_hilbench`, `hbs_catalog`다.
+대역 실행 파일은 클라이언트의 소스·타입·fixture를 사용하지 않고 가정 대장의
+행을 직접 옮겼다. 계약 시험도 클라이언트 내부 구현에서 기대값을 만들지 않는다.
 
 ## 지정과 호출
 
@@ -51,6 +53,8 @@ capabilities의 최상위에 다음 객체를 둔다. `features` 안이 아니�
 `scenario`는 선택된 소문자 시나리오 이름이다. 이는 **hbstudio가 정한 대역
 계약**이며 hilbench의 사실이나 HC 행이 아니다(가정 대장 0절, T023 결정 1).
 대역 표시가 없다고 실제 hilbench로 확인되었다는 뜻도 아니다.
+catalog나 KB 응답 하나만으로는 대역에서 온 것인지 알 수 없으므로 같은 실행
+파일의 capabilities와 묶어야 하며, 그 연결은 모델 계층의 일이다(접점 7 §6).
 
 ## 시나리오
 
@@ -77,12 +81,19 @@ capabilities의 최상위에 다음 객체를 둔다. `features` 안이 아니�
 | `capabilities-envelope` | capabilities | 정상 객체를 KB 형태 envelope의 `data` 안에 넣음 | HC-197 위반 |
 | `features-array` | capabilities | `features:[]` | HC-197 위반 |
 | `empty-lists` | catalog, kb search | `commands:[]`, `data.results:[]` | HC-196 ③, HC-198·HC-202 |
+| `duplicate-top` | KB 셋 | 최상위에 `"ok":false,"\u006fk":true`를 순서대로 두고 정상 `data`를 유지. escape를 푼 `ok`가 겹쳐 전체 형태 오류, 객체 경로 `$` | HC-196 ⑦, HC-200, 접점 7 §3·§4 |
+| `duplicate-command` | catalog | `commands[1]`에 `"name":"WaitTime","name":"placeholder-duplicate-name"`을 순서대로 둠. 전체 형태 오류, 객체 경로 `$.commands[1]`와 원소 발췌 | HC-196 ⑦, HC-199, 접점 7 §3·§4 |
+| `duplicate-opaque` | catalog, kb status | catalog의 `schema`·`tool`, status의 `data` 각각에 `{"placeholder-key":1, "placeholder-key":2}`. 성공이며 쉼표 뒤 공백과 두 키를 포함한 원문 그대로 보존 | HC-196 ⑦, HC-198·HC-201, 접점 7 §3 |
 
 capabilities 자체가 깨지는 `empty-output`, `two-json`은 대역 표시도 없다.
 `capabilities-envelope`에서는 잘못 감싼 `data` 안에 표시가 있고,
 `features-array`에서는 최상위 표시를 유지한다. 나머지는 모두 최상위 표시가 있다.
 exit 17은 임의의 주입 값이다. 조회의 0 아닌 코드에 bench의 의미를 붙이지 않는다
 (HC-204, 가정 대장 14.4절).
+겹친 키 시나리오는 대역이 주입하는 상황이다. 실제 hilbench가 같은 키를 두 번
+내는지는 미정이며, `duplicate-top`과 `duplicate-command`에서 어느 값도 골라
+정상으로 만들지 않는다. 세 새 시나리오의 대상 밖 조회는 위의 정상 유지 규칙을
+따른다. 기존 시나리오의 응답 바이트에는 영향을 주지 않는다.
 
 ## 응답 표와 출처
 
@@ -120,6 +131,40 @@ effect, 본문, 출처 식별자, 오류 값은 모두 지어낸 자리표시 �
 `sources`의 `placeholder-source:1`도 출처 형태의 가짜 식별자이며 파일 링크가 아니다.
 KB status는 내용 미정이므로 자리표시 문자열을 그대로 준다(HC-201).
 
+### 정상 fixture의 고정 값
+
+다음 표는 계약 시험의 독립 기대값을 위한 대역의 설계값이다. hilbench의 실제
+목록이나 의미를 주장하지 않는다. 선택 필드의 없음·빈 값과 중복 배열의 보존은
+HC-196 ③·⑥, 형태는 HC-199와 접점 7 §3·§5를 따른다. `없음`은 키를 내지
+않는다는 뜻이며, 빈 문자열 `""`·빈 배열 `[]`·빈 객체 `{}`와 구별한다.
+
+| 순서·name | aliases | allowed_keys | lifecycle | effect |
+|---|---|---|---|---|
+| 0 · `Wait` | `["WaitTime","WaitTime"]` | `["waitTime","waitTime"]` | `{"role":"placeholder-start","family":"placeholder-family","context_param":"placeholder-context"}` | `"placeholder-effect"` |
+| 1 · `WaitTime` | `[]` | `[]` | `{"role":"","family":""}` | `""` |
+| 2 · `ExpectCanRx` | 없음 | 없음 | 없음 | 없음 |
+| 3 · `SendCanMsgOnce` | 없음 | 없음 | `{"context_param":""}` | 없음 |
+| 4 · `SetContextValue` | 없음 | 없음 | `{}` | 없음 |
+
+분류·역할·증거 종류·KB 카드 목록을 채우는 키는 모든 명령에서 없다. `WaitTime`
+조회는 `Wait`의 중복 alias와 이름이 `WaitTime`인 별도 명령을 모두 포함하므로
+접점 5의 조회 결과는 모호하다. 제공된 각 값의 근거는 접점 7 §5의 catalog 전체
+HC 목록이며 모두 미검증이다. 세 버전은 제공하지 않는다(HC-158의 위치 미정).
+
+| 응답 | 고정 값 | 근거 |
+|---|---|---|
+| capabilities | `schema`는 `"placeholder-capabilities-schema"`, `features`는 `{"placeholder-feature":{"placeholder-value":"placeholder-supported"}}` | HC-197, 접점 7 §3 |
+| catalog | `schema`는 `"placeholder-catalog-schema"`, `tool`은 `"placeholder-tool"` | HC-198, 접점 7 §3 |
+| kb status | `data`는 `"placeholder-kb-status"` | HC-201, 접점 7 §3 |
+| kb search | id `cmd:ExpectCanRx` 두 항목. snippet은 순서대로 `placeholder-snippet-first`, `placeholder-snippet-second`. 결과는 항상 더 있는지 모름 | HC-196 ⑥, HC-202, 접점 7 §2·§3 |
+| kb get | id `cmd:ExpectCanRx`, body는 `placeholder 본문` + LF + `placeholder-only`, sources는 `["placeholder-source:1"]`. 정상은 이어 읽기 키 없음, 카드 전부 | HC-203, 접점 7 §2·§3 |
+| KB 오류 주입 | `error-zero`·`error-nonzero`의 message 모두 `placeholder-error-message`. code와 exit는 시나리오 표대로 | HC-200·HC-204, 접점 7 §4 |
+
+`next-offset`과 `next-part`의 본문·id·sources는 정상 get과 같으며, 시나리오 표의
+이어 읽기 키 하나만 추가된다. 해당 카드는 부분이며 이어 읽기 호출은 하지
+않는다(HC-203, T024 결정 2). 근거 HC 목록과 문서 명시/가정의 상태는 접점 7
+§5를 그대로 기대하며, 어느 것도 실제 설치본에서 확인됨으로 올리지 않는다.
+
 ## 지원하지 않는 요청과 오류
 
 MCP(`mcp serve` 포함), `bench`, `config setup/probe`, `inspect`, 실행 시작·취소,
@@ -139,4 +184,15 @@ MCP(`mcp serve` 포함), `bench`, `config setup/probe`, `inspect`, 실행 시작
 복사해 호출하고, 실제 stdout 바이트를 JSON으로 읽어 필수 필드와 형태를 검증한다.
 시나리오별 주입, 다른 조회의 정상 유지, stderr/exit, 파일명과 인자 오류,
 재실행의 동일성, 열린 stdin을 기다리지 않는 종료도 확인한다.
-대역과 `hbs_hilbench`를 함께 쓰는 계약 시험은 후속 T024의 범위다.
+겹친 키는 JSON 객체로 읽기 전에 stdout 바이트에서 중복과 escape를 확인한다.
+`search_rejects_type_in_the_fourth_argument_position`은 넷째 인자만 `--type`으로
+바꾼 완전한 검색 요청이 exit 64와 stderr 원문으로 거절되는지 고정한다.
+
+[tests/contract.rs](tests/contract.rs)는 대역 사본을 `hbs_hilbench`의 공개
+`Request::execute`로 호출하고, 다섯 조회의 값·오류·근거·원문과 접점 5 스냅샷을
+가정 대장, 접점 7 문서와 위 표에서 계산한 기대값으로 확인한다. 실행 파일과
+CWD 모두 한글·공백 경로를 사용한다. 조회마다 요청 하나를 한 번 실행하며
+sleep·재시도·이어 읽기를 쓰지 않는다.
+
+대역 상대 계약 시험, 문서에 있는 것만 구성. 실제 hilbench로 확인한 것이
+아니다(연동 미검증, TS-10).
