@@ -27,7 +27,7 @@ hbstudio 개발에 필요한데 인계 문서에서 답을 찾지 못한 것을 
 
 | 번호 | 질문 | 왜 필요한가 | 답 전까지 hbstudio |
 |---|---|---|---|
-| Q-08 | `mcp serve`가 쓰는 MCP 프로토콜 개정은 무엇인가(2026-07-28 개정인지, 초기화 절차가 그와 다른 이전 개정인지) | 두 계열은 첫 요청부터 형식이 달라, 어느 쪽인지 알아야 연결할 수 있다 | 개정 하나를 가정해 대역 상대로만 개발한다. 실제 서버와 맞지 않으면 "사용 불가"와 사유를 표시한다 |
+| Q-08 | `mcp serve`가 쓰는 MCP 프로토콜 개정은 무엇인가(2026-07-28 개정인지, 초기화 절차가 그와 다른 이전 개정인지) | 두 계열은 첫 요청부터 형식이 달라, 어느 쪽인지 알아야 연결할 수 있다 | `initialize` 절차를 쓰는 계열을 가정해 개정 `2025-11-25`를 보내고, 서버가 돌려준 개정이 받아들이는 목록(2025-11-25, 2025-06-18, 2024-11-05)에 있을 때만 연결한다. 목록 밖이거나 `initialize`가 오류로 거절되면 "사용 불가"와 그 응답의 원문을 표시하고 다른 개정으로 다시 시도하지 않는다. 계열 판별(`server/discover`)은 하지 않는다(HC-163) |
 | Q-09 | 도구 전체 목록과 입력 schema. 문서 04 §3에는 `hilbench_capabilities`, `hilbench_command_catalog`, `hilbench_kb_search`, `hilbench_kb_get`, `hilbench_inspect_script`, `hilbench_start_run`, `hilbench_start_batch`, `hilbench_get_job`, `hilbench_result_summary`가 나온다. 취소 도구와 artifact/log 도구의 정확한 이름과 인자는 무엇인가. 조회 도구의 인자와 `data`는 CLI와 같은가 | 호출 인자를 추측하지 않으려고 | 문서에 이름이 있는 도구만 쓴다. 취소 도구는 `hilbench_cancel_job`으로 가정한다 |
 | Q-10 | 도구 결과에서 envelope은 어디에 실리는가(텍스트 내용의 JSON 문자열인지, 구조화된 내용인지). 도구 실패는 MCP 오류로 오는가, `ok:false`로 오는가 | 응답 해석 | 가정한 위치만 읽고, 없으면 오류로 표시한다 |
 | Q-11 | 한 workspace에 `mcp serve`를 여러 개 띄워도 되는가. state-dir의 기본 위치와 지정 방법은 무엇인가 | 재연결과 중복 실행 방지(문서 04 §5) | workspace마다 연결을 하나만 연다 |
