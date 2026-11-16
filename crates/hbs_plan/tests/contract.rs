@@ -444,6 +444,42 @@ fn wait_examples_keep_direct_wait_and_shared_cycle_separate() {
 }
 
 #[test]
+fn single_wait_cycle_is_independent_of_explicit_wait_magnitude_and_has_order_basis() {
+    // 文書 03 §3 L44~L47, HC-153; T013 F1 / T015 20~21.
+    // Positive direct waits are not limited to the two document example numbers.
+    for (wait, window) in [(200, 100), (17, 3), (8, 8), (7, 91)] {
+        let document = Document::from_text(&format!(
+            "TC#,Sequence,Command,Params,WindowTime,Description\n1,1,Wait,waitTime={wait},{window},fake\n"
+        ));
+        let plan = calculate(&document, Some(&fixture::snapshot()));
+        assert_eq!(
+            value(plan.rows[0].direct_wait.as_ref().unwrap()).duration,
+            PlannedMillis(wait)
+        );
+        assert_eq!(
+            value(&plan.slots[0].observation).duration,
+            PlannedMillis(window)
+        );
+        assert_eq!(value(&plan.slots[0].action_order), &vec![plan.rows[0].id]);
+        // Independently assert both facts: removing only action_order's HC-153 fails.
+        assert!(
+            plan.slots[0]
+                .action_order
+                .basis
+                .assumptions
+                .contains(&"HC-153")
+        );
+        assert!(
+            plan.slots[0]
+                .observation
+                .basis
+                .assumptions
+                .contains(&"HC-153")
+        );
+    }
+}
+
+#[test]
 fn absent_wait_param_uses_csv_for_direct_wait_but_leaves_composition_unknown() {
     for (params, window, expected) in [("", "70", 70), ("-", "0", 0), ("fake=1", "", 0)] {
         let p = plan(&format!("1,1,Wait,{params},{window},fake\n"));
