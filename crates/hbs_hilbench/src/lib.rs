@@ -1,4 +1,4 @@
-//! CLI queries and MCP inspection. All wire knowledge lives in `wire`.
+//! CLI queries and shared MCP inspection/job sessions. All wire knowledge lives in `wire`.
 //! See docs/interfaces/hbs_hilbench.md for the unverified contracts.
 
 mod error;

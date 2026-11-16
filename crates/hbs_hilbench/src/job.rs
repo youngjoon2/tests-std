@@ -11,6 +11,15 @@ pub enum Feature {
     Cancel,
 }
 
+impl Feature {
+    pub fn contracts(&self) -> &'static [Contract] {
+        match self {
+            Self::Inspect => wire::inspect_contracts(),
+            Self::Start | Self::Get | Self::Cancel => wire::job_contracts(),
+        }
+    }
+}
+
 /// Opaque decoded string. No trimming, validation, or inferred identifier syntax.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct JobId(String);

@@ -386,3 +386,18 @@ fn arbitrary_small_job_results_are_total_deterministic_and_unverified() {
         }
     }
 }
+
+#[test]
+fn job_fixture_bytes_are_utf8_lf_without_bom() {
+    for bytes in [
+        include_bytes!("../fixtures/job-tools.json").as_slice(),
+        include_bytes!("../fixtures/job-start.json").as_slice(),
+        include_bytes!("../fixtures/job-running.json").as_slice(),
+        include_bytes!("../fixtures/job-busy.json").as_slice(),
+    ] {
+        assert!(std::str::from_utf8(bytes).is_ok());
+        assert!(!bytes.starts_with(&[0xef, 0xbb, 0xbf]));
+        assert!(!bytes.contains(&b'\r'));
+        assert!(bytes.ends_with(b"\n"));
+    }
+}

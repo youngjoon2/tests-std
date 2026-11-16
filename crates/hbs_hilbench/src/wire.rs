@@ -622,6 +622,18 @@ pub(crate) fn inspect_launch(executable: PathBuf, workspace: PathBuf) -> LaunchS
     }
 }
 
+// Preparation serves both domains. Keep each operation's existing basis intact.
+pub(crate) fn session_contracts() -> &'static [Contract] {
+    static ROWS: std::sync::OnceLock<Vec<Contract>> = std::sync::OnceLock::new();
+    ROWS.get_or_init(|| {
+        let mut rows = inspect_contracts().to_vec();
+        rows.extend_from_slice(job_contracts());
+        rows.sort_by_key(|row| row.id);
+        rows.dedup_by_key(|row| row.id);
+        rows
+    })
+}
+
 // HC-209/216: independently assess each feature on the one list snapshot.
 pub(crate) fn feature_tool(
     list: &hbs_rpc::mcp::ToolList,

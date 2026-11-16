@@ -3,7 +3,7 @@ use hbs_rpc::{
     Exit, LaunchSpec,
     mcp::{McpClient, McpError, McpEvents, ServerInfo, ToolList},
 };
-use std::{future::Future, path::PathBuf, pin::Pin, sync::Arc};
+use std::{future::Future, path::PathBuf, sync::Arc};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InspectPathProblem {
@@ -69,7 +69,7 @@ impl SessionRequest {
             workspace: workspace.clone(),
             requested_path: None,
             tool_list: None,
-            contracts: wire::inspect_contracts(),
+            contracts: wire::session_contracts(),
         };
         inspect_path::absolute(&workspace)
             .map_err(|e| unavailable(UnavailableReason::Workspace(e)))?;
@@ -86,11 +86,11 @@ impl SessionRequest {
     }
 
     pub fn contracts(&self) -> &'static [Contract] {
-        wire::inspect_contracts()
+        wire::session_contracts()
     }
 
     /// Returns the sole process owner and its event stream, before initialize.
-    /// Drive events concurrently with prepare/inspect/close and while idle.
+    /// Drive events concurrently with prepare/inspect/job/close and while idle.
     pub async fn connect(self) -> Result<(Session, McpEvents), Unavailable> {
         let workspace = self.launch.cwd.clone();
         let (connection, events) =
@@ -101,7 +101,7 @@ impl SessionRequest {
                     workspace: workspace.clone(),
                     requested_path: None,
                     tool_list: None,
-                    contracts: wire::inspect_contracts(),
+                    contracts: wire::session_contracts(),
                 })?;
         let (client, events) = McpClient::new(connection, events);
         Ok((Session::new(client, workspace), events))
@@ -150,7 +150,7 @@ impl Session {
             workspace: self.workspace.clone(),
             requested_path: path,
             tool_list: self.tool_list.clone(),
-            contracts: wire::inspect_contracts(),
+            contracts: wire::session_contracts(),
         }
     }
 
@@ -201,12 +201,18 @@ impl Session {
             get: wire::feature_tool(&list, Feature::Get),
             cancel: wire::feature_tool(&list, Feature::Cancel),
             tool_list: list,
-            contracts: wire::inspect_contracts(),
+            contracts: wire::session_contracts(),
         })
     }
 
     pub fn ready(&self) -> Option<&SessionReady> {
         self.ready.as_ref()
+    }
+
+    fn inspect_unavailable(&self, reason: UnavailableReason, path: Option<PathBuf>) -> Unavailable {
+        let mut error = self.unavailable(reason, path);
+        error.contracts = Feature::Inspect.contracts();
+        error
     }
 
     fn job_unavailable(&self, reason: UnavailableReason, path: Option<PathBuf>) -> Unavailable {
@@ -325,20 +331,22 @@ impl Session {
     /// Enqueues exactly one call now. The future does not own the session.
     /// Saved bytes and revision are the caller's responsibility, never inferred.
     pub fn inspect(&mut self, path: PathBuf) -> Result<InspectPending, Unavailable> {
-        let ready = self
-            .ready
-            .as_ref()
-            .ok_or_else(|| self.unavailable(UnavailableReason::NotPrepared, Some(path.clone())))?;
+        let ready = self.ready.as_ref().ok_or_else(|| {
+            self.inspect_unavailable(UnavailableReason::NotPrepared, Some(path.clone()))
+        })?;
         let tool = ready
             .inspect
             .as_ref()
-            .map_err(|e| self.unavailable(e.clone(), Some(path.clone())))?;
-        inspect_path::contained(&self.workspace, &path)
-            .map_err(|e| self.unavailable(UnavailableReason::File(e), Some(path.clone())))?;
-        let spelling = inspect_path::spelling(&path)
-            .map_err(|e| self.unavailable(UnavailableReason::File(e), Some(path.clone())))?;
-        let (sent_path, args) = wire::inspect_arguments(spelling)
-            .map_err(|e| self.unavailable(UnavailableReason::Shape(e), Some(path.clone())))?;
+            .map_err(|e| self.inspect_unavailable(e.clone(), Some(path.clone())))?;
+        inspect_path::contained(&self.workspace, &path).map_err(|e| {
+            self.inspect_unavailable(UnavailableReason::File(e), Some(path.clone()))
+        })?;
+        let spelling = inspect_path::spelling(&path).map_err(|e| {
+            self.inspect_unavailable(UnavailableReason::File(e), Some(path.clone()))
+        })?;
+        let (sent_path, args) = wire::inspect_arguments(spelling).map_err(|e| {
+            self.inspect_unavailable(UnavailableReason::Shape(e), Some(path.clone()))
+        })?;
         let record = InspectRecord {
             path,
             sent_path,

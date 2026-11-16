@@ -17,7 +17,8 @@ fn carrier(envelope: &str) -> String {
 }
 fn plan() -> Value {
     let mut p = inspect_tests::plan();
-    p["list"] = TOOLS.into();
+    // The hand-written JSON file ends with LF; a protocol message must not.
+    p["list"] = TOOLS.trim().into();
     p["calls"] = json!({
         "hilbench_start_run":carrier(include_str!("../fixtures/job-start.json")),
         "hilbench_get_job":carrier(include_str!("../fixtures/job-running.json")),
@@ -46,6 +47,38 @@ fn without(p: &mut Value, name: &str) {
         .unwrap()
         .retain(|t| t["name"] != name);
     p["list"] = list.to_string().into();
+}
+
+async fn request_seen(events: &mut McpEvents) {
+    while let Some(event) = events.next().await {
+        if matches!(event, McpEvent::Transport(Event::Message(ref m)) if m.raw().contains("fixture/request_seen"))
+        {
+            return;
+        }
+    }
+    panic!("peer ended without receiving request");
+}
+
+#[test]
+fn abandoning_pending_job_calls_sends_no_cancellation_or_retry() {
+    // HC-099/220/222: enqueue is synchronous; abandoning a future is local.
+    for feature in [Feature::Start, Feature::Get, Feature::Cancel] {
+        let mut p = plan();
+        p["silence"] = "call".into();
+        let mut f = Fixture::start(p);
+        f.prepare().unwrap();
+        let id = JobId::from_saved("fake-id".into());
+        match feature {
+            Feature::Start => drop(f.session.start_mock(run(&f)).unwrap()),
+            Feature::Get => drop(f.session.get_job(id).unwrap()),
+            Feature::Cancel => drop(f.session.cancel_job(id).unwrap()),
+            _ => panic!(),
+        }
+        block_on(request_seen(&mut f.events));
+        let journal = f.finish();
+        assert_eq!(journal.len(), 4); // initialize, initialized, list, one call.
+        assert_eq!(calls(&journal).len(), 1);
+    }
 }
 
 #[test]
@@ -122,6 +155,7 @@ fn unavailable_features_do_not_close_other_features_or_an_empty_session() {
         let mut p = plan();
         if missing == "all" {
             p["list"] = r#"{"tools":[]}"#.into();
+            p["after_list_ping"] = true.into();
         } else {
             without(&mut p, missing);
         }
@@ -156,6 +190,16 @@ fn unavailable_features_do_not_close_other_features_or_an_empty_session() {
             }
         } else {
             assert!(ready.start.is_err() && ready.get.is_err() && ready.cancel.is_err());
+            // A reply sent after list completion proves stdin stayed open.
+            block_on(async {
+                loop {
+                    let event = f.events.next().await.unwrap();
+                    if matches!(event, McpEvent::Transport(Event::Message(ref m)) if m.raw().contains("fixture/list_ping_done"))
+                    {
+                        break;
+                    }
+                }
+            });
         }
         // Session still owns an open stdin until the explicit caller close.
         assert!(f.session.end_reason().is_none());
@@ -211,10 +255,10 @@ fn feature_schemas_reject_independently_and_keep_original_list() {
                 "properties_duplicate" => {}
                 _ => panic!(),
             }
+            let original = tools[index].to_string();
             let mut raw = list.to_string();
             if defect == "properties_duplicate" {
                 // Only the selected descriptor gets duplicate properties.
-                let original = tools[index].to_string();
                 let bad = original.replace(
                     &format!(r#""{key}":{{}}"#),
                     &format!(r#""{key}":{{}},"{key}":{{}}"#),
@@ -357,30 +401,42 @@ fn start_preflight_and_reserved_devices_send_nothing() {
             .is_ok()
         );
     }
-    for missing_property in [true, false] {
+    for (key, missing_property) in ["bench_config", "elf_path", "report"]
+        .into_iter()
+        .flat_map(|key| [(key, true), (key, false)])
+    {
         let mut p = plan();
         let mut list: Value = serde_json::from_str(TOOLS).unwrap();
         let schema = &mut list["tools"][1]["inputSchema"];
         if missing_property {
-            schema["properties"]
-                .as_object_mut()
-                .unwrap()
-                .remove("report");
+            schema["properties"].as_object_mut().unwrap().remove(key);
         } else {
-            schema["required"] = json!(["script", "mode", "report"]);
+            schema["required"] = json!(["script", "mode", key]);
         }
         p["list"] = list.to_string().into();
         let mut f = Fixture::start(p);
         f.prepare().unwrap();
         let mut input = run(&f);
         if missing_property {
-            input.report = Some("confirmed".into());
+            match key {
+                "bench_config" => input.bench_config = Some(r"C:\FAKE-ONLY\config.yaml".into()),
+                "elf_path" => input.elf_path = Some(r"D:\FAKE-ONLY\firmware.elf".into()),
+                "report" => input.report = Some("confirmed".into()),
+                _ => panic!(),
+            }
         }
         let error = f.session.start_mock(input).err().unwrap();
-        assert!(matches!(
-            *error.reason,
-            UnavailableReason::ArgumentAbsent(_) | UnavailableReason::MissingRequired(_)
-        ));
+        match *error.reason {
+            UnavailableReason::ArgumentAbsent(k) => {
+                assert!(missing_property);
+                assert_eq!(k, key);
+            }
+            UnavailableReason::MissingRequired(keys) => {
+                assert!(!missing_property);
+                assert_eq!(keys, [key]);
+            }
+            e => panic!("{e:?}"),
+        }
         assert_eq!(calls(&f.finish()).len(), 0);
     }
 }
@@ -390,6 +446,7 @@ fn start_failure_records_are_complete_and_never_retried() {
     // HC-219, document 04 §5 L78: any unproven start stays unknown.
     for mode in [
         "exit",
+        "silence",
         "reject",
         "missing",
         "envelope_duplicate",
@@ -400,7 +457,7 @@ fn start_failure_records_are_complete_and_never_retried() {
     ] {
         let mut p = plan();
         match mode {
-            "exit" | "reject" => p[mode] = "hilbench_start_run".into(),
+            "exit" | "reject" | "silence" => p[mode] = "hilbench_start_run".into(),
             "missing" => p["calls"]["hilbench_start_run"] = carrier(r#"{"schema_version":1,"ok":true,"data":{"status":"queued"}}"#).into(),
             "envelope_duplicate" => p["calls"]["hilbench_start_run"] = carrier(r#"{"schema_version":1,"ok":false,"ok":true,"data":{"job_id":"x","status":"queued"}}"#).into(),
             "result_duplicate" => p["calls"]["hilbench_start_run"] = r#"{"content":[],"content":[]}"#.into(),
@@ -411,10 +468,23 @@ fn start_failure_records_are_complete_and_never_retried() {
         let mut f = Fixture::start(p.clone());
         f.prepare().unwrap();
         let input = run(&f);
-        let pending = f.session.start_mock(input.clone()).unwrap();
+        let mut pending = f.session.start_mock(input.clone()).unwrap();
+        if mode == "silence" {
+            block_on(request_seen(&mut f.events));
+            assert!(
+                pending
+                    .as_mut()
+                    .poll(&mut Context::from_waker(futures::task::noop_waker_ref()))
+                    .is_pending()
+            );
+            f.session.close_stdin();
+        }
         let response = block_on(drive(&mut f.events, pending)).0;
         match (mode, &response.outcome) {
-            ("exit", StartOutcome::Unknown(JobFailure::Mcp(McpError::NoResponse(_)))) => {
+            (
+                "exit" | "silence",
+                StartOutcome::Unknown(JobFailure::Mcp(McpError::NoResponse(_))),
+            ) => {
                 assert!(response.response.is_none())
             }
             (
@@ -511,12 +581,15 @@ fn lost_get_and_cancel_responses_are_not_job_completion_or_retries() {
                 f.session.close_stdin();
             }
             let failure = block_on(drive(&mut f.events, pending)).0;
-            assert!(match (mode, failure) {
-                ("silence", JobFailure::Mcp(McpError::NoResponse(_))) => true,
-                ("reject", JobFailure::Mcp(McpError::Rejected { .. })) => true,
-                ("result_duplicate", JobFailure::Mcp(McpError::InvalidResult { .. })) => true,
-                _ => false,
-            });
+            assert!(matches!(
+                (mode, failure),
+                ("silence", JobFailure::Mcp(McpError::NoResponse(_)))
+                    | ("reject", JobFailure::Mcp(McpError::Rejected { .. }))
+                    | (
+                        "result_duplicate",
+                        JobFailure::Mcp(McpError::InvalidResult { .. })
+                    )
+            ));
             assert_eq!(calls(&f.finish()).len(), 1);
         }
     }

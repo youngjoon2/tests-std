@@ -102,6 +102,15 @@ fn peer_entry() {
             r#"{{"jsonrpc":"2.0","id":{},"{field}":{body}}}"#,
             request["id"]
         ));
+        if phase == "list" && plan["after_list_ping"] == true {
+            send(r#"{"jsonrpc":"2.0","id":"post-list-ping","method":"ping"}"#);
+            let reply = receive(&mut input, &mut record).unwrap();
+            assert_eq!(
+                reply,
+                json!({"jsonrpc":"2.0","id":"post-list-ping","result":{}})
+            );
+            send(r#"{"jsonrpc":"2.0","method":"fixture/list_ping_done"}"#);
+        }
     }
     std::process::exit(0);
 }
@@ -432,7 +441,14 @@ fn tool_checks_preserve_list_and_distinguish_rpc_from_domain_duplicates() {
             Err(error) => error,
             Ok(_) => fixture.session.inspect(fixture.path()).err().unwrap(),
         };
-        assert_eq!(error.contracts, wire::inspect_contracts());
+        assert_eq!(
+            error.contracts,
+            if expected == "rpc" {
+                wire::session_contracts()
+            } else {
+                wire::inspect_contracts()
+            }
+        );
         match (expected, &*error.reason) {
             ("absent", UnavailableReason::ToolAbsent) => {}
             ("path", UnavailableReason::ArgumentAbsent(key)) => assert_eq!(key, "path"),
@@ -549,6 +565,9 @@ fn initialization_failures_remain_unavailable_with_original_mcp_reason() {
             *fixture.prepare().unwrap_err().reason,
             UnavailableReason::PreparationAlreadyStarted
         ));
+        // Failure itself closes stdin; the peer must exit before explicit close.
+        block_on(async { while fixture.events.next().await.is_some() {} });
+        assert!(fixture.session.end_reason().is_some());
         let journal = fixture.finish();
         assert_eq!(count(&journal, "initialize"), 1);
         assert_eq!(count(&journal, "tools/list"), 0);
