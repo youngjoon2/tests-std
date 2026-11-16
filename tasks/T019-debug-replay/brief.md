@@ -1,6 +1,6 @@
 # T019 계획 재생 1차: 세션, 위치, 걸음, breakpoint (`hbs_debug`, 접점 8의 첫 제안)
 - task: T019-debug-replay | assignee: dev-b | worktree: D:\hbstudio-wt\dev-b
-- branch: task/T019-debug-replay | base: main@eb72706f9f9e048fdcdba100f62ed7dc825b0d3e | Instruction-Rev: 8
+- branch: task/T019-debug-replay | base: main@d644b255c1317141d0d5c7ef44dd04be1ed92ee3 | Instruction-Rev: 8
 
 이 작업은 코어·연동 트랙의 모듈(`hbs_debug`)이지만 dev-b가 맡는다. 매니저 결정이고 T013·T015와 같은 배치다. 이 작업 동안 `hbs_debug`와 접점 8의 담당은 dev-b 하나다.
 
@@ -119,6 +119,7 @@ Expect의 시점에 관한 근거 문장(문서 03 §4):
 - 행 수의 제곱이나 행 수×breakpoint 수로 늘어나는 계산을 만들지 않는다. 조작 한 번의 비용은 그 조작이 지나는 위치 수와 breakpoint 수에 비례하는 정도여야 한다. 측정 방법은 수용 기준 26이다.
 - 메모리(`AGENTS.md` 5절): 속성 테스트의 입력은 작게 두고 사례 사이에 상태를 쌓지 않는다.
 - 측정(수용 기준 26)에 쓰는 코드는 제품 라이브러리에 링크되지 않아야 한다. 입력은 2만 행을 넘기지 않고, 측정은 한 번에 하나만 돌린다.
+- 리뷰 중인 T015가 병합되면, 실행 계획에서 미배치 행이 슬롯 안의 사실에 미치는 범위가 좁아진다(그 행의 읽힌 TC#나 Sequence가 다른 슬롯에는 미치지 않게 된다). 재생은 실행 계획이 준 미확정을 그대로 쓰고, 그 범위를 스스로 계산하지 않는다. 시험의 기대값은 두 동작에서 결과가 같은 입력으로 잡는다(예: TC#와 Sequence를 둘 다 읽지 못한 행, TC#만 읽은 행).
 - 접점의 모양(타입, 함수, 위치와 조작의 표현)은 네가 정한다. 아래 수용 기준은 관찰되는 결과만 말한다.
 
 ### 매니저 결정
