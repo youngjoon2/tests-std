@@ -4,9 +4,8 @@
 use crate::*;
 use hbs_catalog::{Command, ContractId, Coverage, Evidence, KbCard, Knowledge, UnverifiedBasis};
 use hbs_rpc::{Environment, LaunchSpec, Output, Termination};
-use serde::de::{MapAccess, Visitor};
 use serde_json::value::RawValue;
-use std::{collections::BTreeMap, fmt, path::PathBuf};
+use std::{collections::BTreeMap, path::PathBuf};
 
 // HC-004: document 04 §1 L10–14, CLI argv (example values are caller inputs).
 const CAPABILITIES: &str = "capabilities";
@@ -277,20 +276,10 @@ fn nonnull<'a>(raw: &'a RawValue, path: &str) -> Result<&'a RawValue, ErrorKind>
 
 fn object<'a>(raw: &'a RawValue, path: &str) -> Result<Object<'a>, ErrorKind> {
     nonnull(raw, path)?;
-    let mut duplicate = None;
-    // HC-196(7), unverified: reject duplicate decoded keys only in objects
-    // whose fields we read. RawValue keeps opaque interiors untouched.
-    // The complete JSON document has already been validated above.
-    let fields = serde::Deserializer::deserialize_map(
-        &mut serde_json::Deserializer::from_str(raw.get()),
-        ObjectVisitor {
-            duplicate: &mut duplicate,
-        },
-    )
-    .map_err(|_| {
-        let problem = match duplicate {
-            Some(key) => ShapeProblem::DuplicateKey { key },
-            None => ShapeProblem::ExpectedObject,
+    let fields = hbs_rpc::object_fields(raw).map_err(|error| {
+        let problem = match error {
+            hbs_rpc::ObjectError::DuplicateKey { key } => ShapeProblem::DuplicateKey { key },
+            hbs_rpc::ObjectError::ExpectedObject => ShapeProblem::ExpectedObject,
         };
         shape(path, problem, raw)
     })?;
@@ -299,34 +288,6 @@ fn object<'a>(raw: &'a RawValue, path: &str) -> Result<Object<'a>, ErrorKind> {
         raw,
         path: path.into(),
     })
-}
-
-struct ObjectVisitor<'a> {
-    duplicate: &'a mut Option<String>,
-}
-
-impl<'de> Visitor<'de> for ObjectVisitor<'_> {
-    type Value = BTreeMap<String, &'de RawValue>;
-
-    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("an object with unique keys")
-    }
-
-    fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
-        let mut fields = BTreeMap::new();
-        while let Some(key) = map.next_key::<String>()? {
-            match fields.entry(key) {
-                std::collections::btree_map::Entry::Vacant(entry) => {
-                    entry.insert(map.next_value::<&'de RawValue>()?);
-                }
-                std::collections::btree_map::Entry::Occupied(entry) => {
-                    *self.duplicate = Some(entry.key().clone());
-                    return Err(serde::de::Error::custom("duplicate object key"));
-                }
-            }
-        }
-        Ok(fields)
-    }
 }
 
 impl<'a> Object<'a> {

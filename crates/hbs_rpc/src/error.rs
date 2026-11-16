@@ -20,6 +20,7 @@ pub enum ErrorKind {
     UnterminatedLine,
     InvalidUtf8,
     InvalidJson,
+    DuplicateKey,
     BatchUnsupported,
     InvalidVersion,
     InvalidMessage,

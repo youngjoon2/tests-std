@@ -149,6 +149,325 @@ fn methods(messages: &[Message]) -> Vec<&str> {
         .collect()
 }
 
+fn duplicate_result(error: McpError, operation: Operation, path: &str, key: &str, source: &str) {
+    let McpError::InvalidResult {
+        operation: actual,
+        kind,
+        field,
+        response,
+    } = error
+    else {
+        panic!("{error:?}")
+    };
+    assert_eq!(actual, operation);
+    assert_eq!(field, path);
+    assert_eq!(kind, InvalidKind::DuplicateKey { key: key.into() });
+    assert_eq!(response.field("result").unwrap().get(), source);
+}
+
+#[test]
+fn duplicate_survey_initialize_rows_fail_the_session() {
+    block_on(async {
+        let base = initialize_result("2025-11-25");
+        for (case, source, path, key) in [
+            (
+                "I1",
+                base.replace(
+                    r#""protocolVersion":"2025-11-25""#,
+                    r#""protocolVersion":"2099-01-01","protocolVersion":"2025-11-25""#,
+                ),
+                "result",
+                "protocolVersion",
+            ),
+            (
+                "I2",
+                base.replace(
+                    r#""protocolVersion":"2025-11-25""#,
+                    r#""protocolVersion":"2025-11-25","protocolVersion":"2099-01-01""#,
+                ),
+                "result",
+                "protocolVersion",
+            ),
+            (
+                "I3",
+                base.replace(
+                    r#""capabilities":{"#,
+                    r#""capabilities":{"tools":{}},"capabilities":{"#,
+                ),
+                "result",
+                "capabilities",
+            ),
+            (
+                "I4",
+                base.replace(
+                    r#""tools":{"listChanged":true}"#,
+                    r#""tools":{"listChanged":"x"},"tools":{}"#,
+                ),
+                "result.capabilities",
+                "tools",
+            ),
+            (
+                "I5",
+                base.replace(r#""name":"fixture""#, r#""name":1,"name":"p""#),
+                "result.serverInfo",
+                "name",
+            ),
+            (
+                "I6",
+                base.replace(
+                    r#""instructions":"fixture instructions""#,
+                    r#""instructions":"a","instructions":"b""#,
+                ),
+                "result",
+                "instructions",
+            ),
+            (
+                "tools",
+                base.replace(
+                    r#""listChanged":true"#,
+                    r#""listChanged":false,"listChanged":true"#,
+                ),
+                "result.capabilities.tools",
+                "listChanged",
+            ),
+            (
+                "unknown escape",
+                base.replace(
+                    r#""name":"fixture""#,
+                    r#""extra":1,"\u0065xtra":2,"name":"fixture""#,
+                ),
+                "result.serverInfo",
+                "extra",
+            ),
+        ] {
+            let mut f = Fixture::start(json!({"initialize":source})).await;
+            let init = f.client().initialize().unwrap();
+            duplicate_result(
+                drive(&mut f.events, init).await.0.unwrap_err(),
+                Operation::Initialize,
+                path,
+                key,
+                &source,
+            );
+            assert!(f.client().server_info().is_none(), "{case}");
+            assert!(
+                matches!(f.client().list_tools(), Err(McpError::NotReady)),
+                "{case}"
+            );
+            assert_eq!(methods(&f.finish().await), ["initialize"], "{case}");
+        }
+    });
+}
+
+#[test]
+fn duplicate_survey_list_and_call_rows_fail_whole_operations() {
+    block_on(async {
+        for (case, operation, source, path, key) in [
+            (
+                "L1",
+                Operation::ListTools,
+                r#"{"tools":[{"name":"first","inputSchema":{"type":"object"}}],"tools":[{"name":"second","inputSchema":{"type":"object"}}]}"#,
+                "result",
+                "tools",
+            ),
+            (
+                "L2",
+                Operation::ListTools,
+                r#"{"tools":[],"nextCursor":"c1","nextCursor":"c2"}"#,
+                "result",
+                "nextCursor",
+            ),
+            (
+                "L3",
+                Operation::ListTools,
+                r#"{"tools":[{"name":"a","name":"fixture_tool","inputSchema":{"type":"object"}}]}"#,
+                "result.tools[0]",
+                "name",
+            ),
+            (
+                "L4",
+                Operation::ListTools,
+                r#"{"tools":[{"name":"fixture_tool","name":5,"inputSchema":{"type":"object"}}]}"#,
+                "result.tools[0]",
+                "name",
+            ),
+            (
+                "L5",
+                Operation::ListTools,
+                r#"{"tools":[{"name":"x","inputSchema":{"type":"array"},"inputSchema":{"type":"object"}}]}"#,
+                "result.tools[0]",
+                "inputSchema",
+            ),
+            (
+                "L6",
+                Operation::ListTools,
+                r#"{"tools":[{"name":"x","inputSchema":{"type":"object","properties":{"path":{}},"properties":{}}}]}"#,
+                "result.tools[0].inputSchema",
+                "properties",
+            ),
+            (
+                "L7",
+                Operation::ListTools,
+                r#"{"tools":[{"name":"x","inputSchema":{"type":"object","required":["path"],"required":["path","x"]}}]}"#,
+                "result.tools[0].inputSchema",
+                "required",
+            ),
+            (
+                "output",
+                Operation::ListTools,
+                r#"{"tools":[{"name":"x","inputSchema":{"type":"object"},"outputSchema":{"type":"array","type":"object"}}]}"#,
+                "result.tools[0].outputSchema",
+                "type",
+            ),
+            (
+                "C1",
+                Operation::CallTool,
+                r#"{"content":"x","content":[]}"#,
+                "result",
+                "content",
+            ),
+            (
+                "C2",
+                Operation::CallTool,
+                r#"{"content":[],"isError":true,"isError":false}"#,
+                "result",
+                "isError",
+            ),
+            (
+                "C3",
+                Operation::CallTool,
+                r#"{"content":[],"isError":"x","isError":true}"#,
+                "result",
+                "isError",
+            ),
+            (
+                "C4",
+                Operation::CallTool,
+                r#"{"content":[{"type":"text","text":"a","text":"b"}]}"#,
+                "result.content[0]",
+                "text",
+            ),
+            (
+                "C5",
+                Operation::CallTool,
+                r#"{"content":[],"structuredContent":1,"structuredContent":{}}"#,
+                "result",
+                "structuredContent",
+            ),
+            (
+                "unknown",
+                Operation::CallTool,
+                r#"{"content":[{"type":"text","x":1,"x":2}]}"#,
+                "result.content[0]",
+                "x",
+            ),
+        ] {
+            let mut f = Fixture::start(json!({"initialize":initialize_result("2025-11-25"), "pages":[source], "call":source})).await;
+            f.open().await;
+            let error = if operation == Operation::ListTools {
+                let pending = f.client().list_tools().unwrap();
+                drive(&mut f.events, pending).await.0.unwrap_err()
+            } else {
+                let pending = f.client().call_tool("x", &raw("{}")).unwrap();
+                drive(&mut f.events, pending).await.0.unwrap_err()
+            };
+            duplicate_result(error, operation, path, key, source);
+            assert_eq!(
+                methods(&f.finish().await).len(),
+                3,
+                "{case}: no pagination or retry"
+            );
+        }
+    });
+}
+
+#[test]
+fn opaque_interiors_and_old_revision_extensions_are_preserved() {
+    block_on(async {
+        for revision in ["2025-11-25", "2025-06-18", "2024-11-05"] {
+            let opaque = r#"{ "x":1, "\u0078":2, "n":1e-999 }"#;
+            let output = if revision == "2024-11-05" {
+                r#"[1,{"x":1,"x":2}]"#
+            } else {
+                r#"{"type":"object","properties":{"x":{"type":1,"type":2}}}"#
+            };
+            let structured = if revision == "2024-11-05" {
+                "17"
+            } else {
+                opaque
+            };
+            let tool = format!(
+                r#"{{"name":"x","inputSchema":{{"type":"object","properties":{{"x":{opaque}}}}},"outputSchema":{output},"extension":{opaque}}}"#
+            );
+            let page = format!(r#"{{"tools":[{tool}],"_meta":{opaque}}}"#);
+            let result = format!(
+                r#"{{"content":[{{"type":"extension","value":{opaque}}}],"structuredContent":{structured},"_meta":{opaque},"extension":{opaque}}}"#
+            );
+            let mut f = Fixture::start(
+                json!({"initialize":initialize_result(revision),"pages":[page],"call":result}),
+            )
+            .await;
+            f.open().await;
+            let list = f.client().list_tools().unwrap();
+            let list = drive(&mut f.events, list).await.0.unwrap();
+            assert_eq!(list.tools[0].get(), tool);
+            assert_eq!(list.pages[0].field("result").unwrap().get(), page);
+            let call = f.client().call_tool("x", &raw(opaque)).unwrap();
+            assert_eq!(
+                drive(&mut f.events, call)
+                    .await
+                    .0
+                    .unwrap()
+                    .field("result")
+                    .unwrap()
+                    .get(),
+                result
+            );
+            let messages = f.finish().await;
+            assert!(
+                messages[3]
+                    .field("params")
+                    .unwrap()
+                    .get()
+                    .contains(r#""x":1,"\u0078":2"#)
+            );
+        }
+    });
+}
+
+#[test]
+fn duplicate_server_methods_are_faults_without_replies() {
+    block_on(async {
+        let mut f = Fixture::start(
+            json!({"initialize":initialize_result("2025-11-25"),"duplicate_methods":true}),
+        )
+        .await;
+        f.open().await;
+        let call = f.client().call_tool("x", &raw("{}")).unwrap();
+        let (result, mut seen) = drive(&mut f.events, call).await;
+        result.unwrap();
+        let close = f.client().close();
+        let (exit, rest) = drive(&mut f.events, close).await;
+        exit.unwrap();
+        seen.extend(rest);
+        while let Some(event) = f.events.next().await {
+            seen.push(event);
+        }
+        assert_eq!(seen.iter().filter(|event| matches!(event, McpEvent::Transport(Event::Fault(error)) if error.kind == ErrorKind::DuplicateKey)).count(), 2);
+        assert!(
+            !seen
+                .iter()
+                .any(|event| matches!(event, McpEvent::ServerRequest { .. }))
+        );
+        let messages = journal(&f.cwd);
+        assert_eq!(
+            methods(&messages),
+            ["initialize", "notifications/initialized", "tools/call"]
+        );
+        assert_eq!(messages.len(), 3);
+    });
+}
+
 #[test]
 fn accepted_revisions_order_raw_fields_and_tools() {
     block_on(async {

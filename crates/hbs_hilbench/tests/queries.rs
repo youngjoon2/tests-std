@@ -7,6 +7,65 @@ use hbs_rpc::{Environment, Exit, Output, Termination};
 use std::{ffi::OsString, path::PathBuf};
 
 const CAPS: &[u8] = include_bytes!("../fixtures/capabilities.json");
+
+#[test]
+fn execution_failures_attach_supplied_observations_without_inventing_values() {
+    use hbs_rpc::{ObservedOutput, RunError};
+    let source = hbs_rpc::Error {
+        kind: hbs_rpc::ErrorKind::CaptureLimit,
+        operation: "stdout".into(),
+        detail: "fake capture limit".into(),
+        path: None,
+        excerpt: b"fake".to_vec(),
+    };
+    for exit in [
+        None,
+        Some(Exit { code: None }),
+        Some(Exit {
+            code: Some(4_294_967_295),
+        }),
+    ] {
+        let failure = RunError {
+            error: Box::new(source.clone()),
+            observed: ObservedOutput {
+                stdout: Some(vec![0xff; 600]),
+                stderr: Some(b"fake stderr\x00\xff".to_vec()),
+                exit,
+            },
+        };
+        let error = Query::Catalog.finish(Err(failure)).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Execution(Box::new(source.clone())));
+        assert_eq!(
+            error.diagnostics.stdout,
+            Some(Excerpt {
+                bytes: vec![0xff; 512],
+                truncated: true
+            })
+        );
+        assert_eq!(
+            error.diagnostics.stderr,
+            Some(Excerpt {
+                bytes: b"fake stderr\x00\xff".to_vec(),
+                truncated: false
+            })
+        );
+        assert_eq!(error.diagnostics.exit, exit);
+    }
+    for (stdout, stderr) in [(None, Some(Vec::new())), (Some(Vec::new()), None)] {
+        let failure = RunError {
+            error: Box::new(source.clone()),
+            observed: ObservedOutput {
+                stdout: stdout.clone(),
+                stderr: stderr.clone(),
+                exit: None,
+            },
+        };
+        let error = Query::Catalog.finish(Err(failure)).unwrap_err();
+        assert_eq!(error.diagnostics.stdout.map(|part| part.bytes), stdout);
+        assert_eq!(error.diagnostics.stderr.map(|part| part.bytes), stderr);
+        assert_eq!(error.diagnostics.exit, None);
+    }
+}
 const SURROGATE: &[u8] = include_bytes!("../fixtures/capabilities-surrogate.json");
 const CATALOG: &[u8] = include_bytes!("../fixtures/catalog.json");
 const INVALID_CATALOG: &[u8] = include_bytes!("../fixtures/catalog-invalid.json");
@@ -141,7 +200,9 @@ fn absent_path_and_rpc_failures_never_become_query_success() {
             path: Some(PathBuf::from("FAKE-ONLY")),
             excerpt: b"fake raw\xff".to_vec(),
         };
-        let error = Query::Catalog.finish(Err(source.clone())).unwrap_err();
+        let error = Query::Catalog
+            .finish(Err(source.clone().into()))
+            .unwrap_err();
         assert_eq!(error.kind, ErrorKind::Execution(Box::new(source)));
         assert_eq!(error.diagnostics.exit, None);
         assert_eq!(error.diagnostics.stderr, None);
