@@ -1,8 +1,8 @@
 # BOARD
-updated: 2026-11-16 21:46 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인증 | Codex 한도: 정상
+updated: 2026-11-16 21:52 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인증 | Codex 한도: 정상
 
 ## 사용자 요약 (5줄 이내)
-- M0 진행 중. 리뷰 중: T001(뼈대와 gate), T002(gpui 고정 빌드 S1. 리뷰어가 S4·S5 측정도 함께 한다). 개발 중: T003(ACP·MCP 스파이크, dev-a). 배분 대기: T004(한글 IME 입력창 S2, dev-b).
+- M0 진행 중. T001(뼈대와 gate)은 리뷰에서 "수정 필요"로 돌아왔다(라이선스 검사를 빠져나가는 경우 1건, 경미 1건). dev-a가 T003을 끝내면 r2로 보낸다. 리뷰 중: T002(gpui 고정 빌드 S1, S4·S5 측정 포함). 개발 중: T003(ACP·MCP 스파이크, dev-a). 배분 대기: T004(한글 IME 입력창 S2, dev-b).
 - S1 보고 결과(리뷰어 확인 전): Zed v1.28.1 커밋에 고정한 gpui가 patch 없이 dev·release 빌드되고 한글·영문 창이 뜬다. 캡처: `tasks\T002-gpui-spike\window-r1.png`.
 - 결정 대기 2건(아래 표): dev-b 창에 떠 있는 `/new` 대화상자에 1번으로 답해야 T004가 나간다. dev-b를 `ccodex`만으로 다시 띄울지. dev-a는 21:32에 이미 다시 띄웠다.
 - 저장소가 이 디스크에만 있다. GitHub 인증 1회가 필요하다: 매니저 프롬프트에 `! git ls-remote https://github.com/youngjoon2/hb-studio.git`.
@@ -18,14 +18,14 @@ updated: 2026-11-16 21:46 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인�
 | 세션 | 종류 | pane | 작업 폴더 | 진행 작업 | last_seq |
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
-| reviewer-hbstudio | claude | w1:p3 | D:\hbstudio | T001 r1 리뷰, 이어서 T002 r1 검증과 S4·S5 (요청 21:31, 21:36) | - |
+| reviewer-hbstudio | claude | w1:p3 | D:\hbstudio | T002 r1 검증과 S4·S5 (요청 21:36). T001 r1 판정은 21:46에 냈다 | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T003 r1 (21:32에 `ccodex`만으로 재실행, 하단 표시 "GPT-6-Astra xhigh") | 88 |
 | dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | **대화상자가 떠 있다(21:43, `/new` 뒤. 결정 대기 1번). 이 창에 아무것도 보내지 않는다.** herdr 상태는 `done`, seq 89 그대로라 `ops\dispatch.ps1`의 사전 확인이 이 대화상자를 잡지 못한다. 해소 뒤 T004 r1 배분. 기존 세션(매니저가 `-m`, `-c`를 붙여 띄운 것) | 89 |
 
 ## 작업
 | id | 제목 | 담당 | 상태 | 회차 | 브랜치 | 커밋 | 다음 행동(누가) |
 |---|---|---|---|---|---|---|---|
-| T001 | 워크스페이스 뼈대와 gate | dev-a | in_review (보고 21:29, 인수 21:31) | r1 | task/T001-workspace-gate | 2ead586b308f7e817835ffc2bca3c33e8c28d18b | 리뷰(리뷰어) |
+| T001 | 워크스페이스 뼈대와 gate | dev-a | changes_requested (r1 판정 21:46 "수정 필요": F1 주요, F2 경미. 시험 병합 트리 2197b51의 gate는 PASS) | r2 | task/T001-workspace-gate | 2ead586b308f7e817835ffc2bca3c33e8c28d18b (r1) | dev-a의 T003 보고 뒤 `fix-r2.md` 배분(매니저) |
 | T002 | gpui 고정 빌드 스파이크 (S1) | dev-b | in_review (보고 21:34, 인수 21:35). 병합하지 않는 스파이크 | r1 | task/T002-gpui-spike | 37f71b7d670bcbb2b4addcbaf7dd8793e9758b60 | 검증 + S4·S5(리뷰어) |
 | T003 | ACP 에이전트와 MCP 전달 스파이크 (S6·S7) | dev-a | dispatched (21:33) | r1 | task/T003-acp-spike | - | 보고 대기 → 인수 점검(매니저) |
 | T004 | 한글 IME 입력창 스파이크 (S2). 병합하지 않는 스파이크, 기준은 T002 커밋 | dev-b | ready (dev-b 창의 대화상자 해소 대기) | r1 | task/T004-ime-input | - | 결정 대기 1번 → 배분(매니저) |
@@ -33,13 +33,18 @@ updated: 2026-11-16 21:46 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인�
 ## 리뷰 대기열
 | id | 회차 | 커밋 | 요청 시각 | 상태 |
 |---|---|---|---|---|
-| T001 | r1 | 2ead586b308f7e817835ffc2bca3c33e8c28d18b | 2026-11-16 21:31 | 요청함 |
+| T001 | r1 | 2ead586b308f7e817835ffc2bca3c33e8c28d18b | 2026-11-16 21:31 | 판정 21:46: 수정 필요 (`review-r1.md`) |
 | T002 | r1 (+S4, S5) | 37f71b7d670bcbb2b4addcbaf7dd8793e9758b60 | 2026-11-16 21:36 | 요청함 |
 
 ## 다음 작업 후보 (지시서 미작성)
 - 무손실 문서 코어 1차 (`hbs_doc` 접점 제안 포함). dev-a.
 - 가상 목록 규모(S3), 창 없는 테스트와 캡처(S8). dev-b, T004 뒤. S8은 데스크톱 자동화를 어디까지 돌려도 되는지 사용자가 정한 뒤.
-- T001 병합 직후(main을 움직여도 재게이트가 생기지 않는 때)에 할 문서 작업: `workflow.md` 7절과 `reviewer.md`에 gate 호출 형식, `herdr.md` 10절에 아래 관측 반영, `dependencies.md`에 gpui의 전이 의존 scheduler·ztracing·ztracing_macro(T002 보고서의 요청) 기록, 데스크톱 입력 합성 금지를 `AGENTS.md` 공통 규칙으로 올릴지 판단.
+- 문서 작업(매니저). main을 움직여도 되는 때는 병합 대상 작업이 리뷰 중이 아닐 때다. 지금 T001은 `changes_requested`, T002는 병합하지 않는 스파이크라 창이 열려 있다. T001 r2가 리뷰에 들어가기 전이나 T001 병합 직후에 한다.
+  - `herdr.md` 7절·10절에 아래 관측 반영(`/new` 대화상자는 결정 대기 1번의 답이 온 뒤).
+  - 데스크톱 입력 합성 금지를 `AGENTS.md` 공통 규칙으로 올릴지 판단(Instruction-Rev가 오른다).
+  - T001 병합 뒤: `workflow.md` 7절과 `reviewer.md`에 gate 호출 형식.
+  - S5 결과가 온 뒤: `dependencies.md`에 gpui의 전이 의존 scheduler·ztracing·ztracing_macro(T002 보고서의 요청) 기록.
+- gate 후속(T001 병합 뒤, 작은 작업 하나로. 출처: `tasks\T001-workspace-gate\review-r1.md`의 "확인하지 못한 것"): 이유 없는 `#[allow]`가 통과하는 것(LN-4), `clippy.toml`·`rustfmt.toml`이 보호 경로가 아닌 것(`AGENTS.md` 6절 개정이 따른다), gpui 계열이 같은 커밋인지의 검사, 외부 의존이 처음 들어올 때 출처 검사의 실제 동작 확인.
 
 ## 열린 결정 (지금 막는 작업은 없다. 적힌 시점 전에 정한다)
 | 시점 | 정할 것 | 누가 |
