@@ -1,0 +1,543 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::{OsStr, OsString};
+use std::fs::{self, File, Metadata, OpenOptions};
+use std::io::{Read, Write};
+use std::path::{Component, Path, PathBuf};
+
+use crate::{
+    Attachment, CleanupError, EntryKind, ExtraEntry, ExtraListing, MAX_EXTRA_DEPTH,
+    MAX_EXTRA_ENTRIES, MAX_RESULT_BYTES, WORKSPACE_MARKER, WorkspaceError, WorkspaceErrorKind,
+};
+
+fn error(path: &Path, kind: WorkspaceErrorKind) -> WorkspaceError {
+    WorkspaceError::new(path, kind)
+}
+
+fn metadata(path: &Path) -> Result<Metadata, WorkspaceError> {
+    fs::symlink_metadata(path).map_err(|e| WorkspaceError::io(path, e))
+}
+
+fn is_link(meta: &Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // FILE_ATTRIBUTE_REPARSE_POINT includes junctions and unknown reparse tags.
+        meta.file_attributes() & 0x400 != 0
+    }
+    #[cfg(not(windows))]
+    {
+        meta.file_type().is_symlink()
+    }
+}
+
+fn link_is_directory(meta: &Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // symlink_metadata().is_dir() is false for junctions; use the directory attribute
+        // of the reparse entry itself, without resolving its destination.
+        meta.file_attributes() & 0x10 != 0
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = meta;
+        false
+    }
+}
+
+fn open_read(path: &Path, directory: bool) -> Result<File, WorkspaceError> {
+    open_entry(path, directory, false)
+}
+
+fn open_entry(path: &Path, directory: bool, delete: bool) -> Result<File, WorkspaceError> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // OPEN_REPARSE_POINT: inspect the entry itself; BACKUP_SEMANTICS: open directories.
+        // Share only READ: hold this name against writes/deletion during inspection/use.
+        options
+            .custom_flags(0x0020_0000 | 0x0200_0000)
+            .share_mode(1);
+        if directory {
+            // FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES: an attributes-only handle is
+            // exempt from sharing restrictions and would not pin the path against rename.
+            options.access_mode(0x81 | if delete { 0x0001_0000 } else { 0 });
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = delete;
+    let file = options
+        .open(path)
+        .map_err(|e| WorkspaceError::io(path, e))?;
+    let meta = file.metadata().map_err(|e| WorkspaceError::io(path, e))?;
+    if is_link(&meta) {
+        return Err(error(path, WorkspaceErrorKind::Link));
+    }
+    if directory && !meta.is_dir() {
+        return Err(error(path, WorkspaceErrorKind::NotDirectory));
+    }
+    if !directory && !meta.is_file() {
+        return Err(error(path, WorkspaceErrorKind::NotFile));
+    }
+    Ok(file)
+}
+
+/// Pins every directory from the filesystem root through the workspace on Windows.
+/// No canonicalize-before-validation: that would follow a replaced ancestor junction.
+pub(crate) struct DirectoryGuard {
+    handles: Vec<File>,
+}
+
+impl DirectoryGuard {
+    fn acquire(root: &Path, cleanup: bool) -> Result<Self, WorkspaceError> {
+        if !root.is_absolute() || root.parent().is_none() {
+            return Err(error(root, WorkspaceErrorKind::InvalidRoot));
+        }
+        let mut path = PathBuf::new();
+        let mut handles = Vec::new();
+        for component in root.components() {
+            match component {
+                Component::ParentDir | Component::CurDir => {
+                    return Err(error(root, WorkspaceErrorKind::InvalidRoot));
+                }
+                Component::Prefix(prefix) => {
+                    #[cfg(windows)]
+                    if !matches!(
+                        prefix.kind(),
+                        std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)
+                    ) {
+                        // A local app-data workspace must not open device or network namespaces.
+                        return Err(error(root, WorkspaceErrorKind::InvalidRoot));
+                    }
+                    path.push(prefix.as_os_str());
+                    continue;
+                }
+                _ => path.push(component.as_os_str()),
+            }
+            let meta = metadata(&path)?;
+            if is_link(&meta) {
+                return Err(error(&path, WorkspaceErrorKind::Link));
+            }
+            // Request DELETE on the cleanup root before mutating anything: a pre-existing
+            // directory handle that denies deletion must not strand an unmarked root.
+            handles.push(open_entry(&path, true, cleanup && path == root)?);
+        }
+        Ok(Self { handles })
+    }
+}
+
+fn same_name(actual: &OsStr, expected: &str) -> Result<bool, std::io::Error> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        // Windows ordinal casing avoids conflating distinct names such as sharp-s and SS.
+        // API contract: https://learn.microsoft.com/windows/win32/api/stringapiset/nf-stringapiset-comparestringordinal
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn CompareStringOrdinal(
+                a: *const u16,
+                a_count: i32,
+                b: *const u16,
+                b_count: i32,
+                ignore_case: i32,
+            ) -> i32;
+        }
+        let a: Vec<u16> = actual.encode_wide().chain([0]).collect();
+        let b: Vec<u16> = expected.encode_utf16().chain([0]).collect();
+        // SAFETY: both vectors are live NUL-terminated UTF-16 buffers. Names supplied by
+        // the filesystem or validated attachments cannot contain embedded NUL.
+        match unsafe { CompareStringOrdinal(a.as_ptr(), -1, b.as_ptr(), -1, 1) } {
+            2 => Ok(true),
+            1 | 3 => Ok(false),
+            _ => Err(std::io::Error::last_os_error()),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(actual == expected)
+    }
+}
+
+fn valid_name(name: &str) -> bool {
+    if name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.ends_with(['.', ' '])
+        || name.encode_utf16().count() > 255
+        || name
+            .chars()
+            .any(|c| c.is_control() || "<>:\"/\\|?*~".contains(c))
+    {
+        return false;
+    }
+    let stem = name
+        .split_once('.')
+        .map_or(name, |(stem, _)| stem)
+        .trim_end_matches(' ')
+        .to_uppercase();
+    if matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) {
+        return false;
+    }
+    let suffix = stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"));
+    !matches!(
+        suffix,
+        Some("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³")
+    )
+}
+
+fn validate_attachments(root: &Path, attachments: &[Attachment]) -> Result<(), WorkspaceError> {
+    let mut names = BTreeSet::from([WORKSPACE_MARKER.to_uppercase()]);
+    let mut original_names = vec![WORKSPACE_MARKER];
+    let mut ids = BTreeSet::new();
+    for attachment in attachments {
+        let path = root.join(&attachment.name);
+        if !valid_name(&attachment.name) {
+            return Err(error(&path, WorkspaceErrorKind::InvalidName));
+        }
+        // Conservative Unicode case folding; never normalize the actual filename.
+        if !names.insert(attachment.name.to_uppercase()) {
+            return Err(error(&path, WorkspaceErrorKind::DuplicateName));
+        }
+        for previous in &original_names {
+            if same_name(OsStr::new(&attachment.name), previous)
+                .map_err(|e| WorkspaceError::io(&path, e))?
+            {
+                return Err(error(&path, WorkspaceErrorKind::DuplicateName));
+            }
+        }
+        original_names.push(&attachment.name);
+        if !ids.insert(attachment.id) {
+            return Err(error(
+                &path,
+                WorkspaceErrorKind::DuplicateDocument(attachment.id),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn marker_bytes(root: &Path) -> Result<Vec<u8>, WorkspaceError> {
+    // Called only while every ancestor is pinned and verified. Binding to the canonical
+    // root prevents a marker copied into another directory from authorizing its deletion.
+    let path = fs::canonicalize(root).map_err(|e| WorkspaceError::io(root, e))?;
+    let mut bytes = b"hbstudio workspace ownership\nversion=1\n".to_vec();
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        for unit in path.as_os_str().encode_wide() {
+            bytes.extend_from_slice(&unit.to_le_bytes());
+        }
+    }
+    #[cfg(not(windows))]
+    bytes.extend_from_slice(path.as_os_str().as_encoded_bytes());
+    Ok(bytes)
+}
+
+fn write_new(path: &Path, bytes: &[u8]) -> Result<(), WorkspaceError> {
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|e| WorkspaceError::io(path, e))?;
+    file.write_all(bytes)
+        .map_err(|e| WorkspaceError::io(path, e))?;
+    file.sync_all().map_err(|e| WorkspaceError::io(path, e))
+}
+
+pub(crate) fn prepare(root: &Path, attachments: &[Attachment]) -> Result<(), WorkspaceError> {
+    validate_attachments(root, attachments)?;
+    let _guard = DirectoryGuard::acquire(root, false)?;
+    let mut entries = fs::read_dir(root).map_err(|e| WorkspaceError::io(root, e))?;
+    if let Some(entry) = entries.next() {
+        entry.map_err(|e| WorkspaceError::io(root, e))?;
+        return Err(error(root, WorkspaceErrorKind::NotEmpty));
+    }
+    // The marker is written first so later IO failure remains explicitly cleanable.
+    write_new(&root.join(WORKSPACE_MARKER), &marker_bytes(root)?)?;
+    for attachment in attachments {
+        write_new(&root.join(&attachment.name), attachment.document.as_bytes())?;
+    }
+    Ok(())
+}
+
+pub(crate) fn guard_owned(root: &Path) -> Result<DirectoryGuard, WorkspaceError> {
+    owned(root, false)
+}
+
+fn owned(root: &Path, cleanup: bool) -> Result<DirectoryGuard, WorkspaceError> {
+    let guard = DirectoryGuard::acquire(root, cleanup)?;
+    let path = root.join(WORKSPACE_MARKER);
+    let expected = marker_bytes(root)?;
+    let mut marker = open_read(&path, false)?;
+    let meta = marker
+        .metadata()
+        .map_err(|e| WorkspaceError::io(&path, e))?;
+    if meta.len() != expected.len() as u64 {
+        return Err(error(&path, WorkspaceErrorKind::NotOwned));
+    }
+    let mut actual = Vec::new();
+    (&mut marker)
+        .take(expected.len() as u64 + 1)
+        .read_to_end(&mut actual)
+        .map_err(|e| WorkspaceError::io(&path, e))?;
+    if actual != expected {
+        return Err(error(&path, WorkspaceErrorKind::NotOwned));
+    }
+    Ok(guard)
+}
+
+pub(crate) enum ReadResult {
+    Bytes(Vec<u8>),
+    TooLarge(u64),
+}
+
+pub(crate) fn read_result(path: &Path) -> Result<ReadResult, WorkspaceError> {
+    // Preflight handles folders/links explicitly, including dangling links.
+    let meta = metadata(path)?;
+    if is_link(&meta) {
+        return Err(error(path, WorkspaceErrorKind::Link));
+    }
+    if !meta.is_file() {
+        return Err(error(path, WorkspaceErrorKind::NotFile));
+    }
+    let mut file = open_read(path, false)?;
+    let size = file
+        .metadata()
+        .map_err(|e| WorkspaceError::io(path, e))?
+        .len();
+    if size > MAX_RESULT_BYTES {
+        return Ok(ReadResult::TooLarge(size));
+    }
+    let mut bytes = Vec::new();
+    // Also bound reads if another platform does not provide Windows sharing exclusion.
+    (&mut file)
+        .take(MAX_RESULT_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| WorkspaceError::io(path, e))?;
+    if bytes.len() as u64 > MAX_RESULT_BYTES {
+        return Ok(ReadResult::TooLarge(bytes.len() as u64));
+    }
+    Ok(ReadResult::Bytes(bytes))
+}
+
+/// Retains only the lexicographically first `limit` entries, independent of ReadDir order.
+/// Enumerating a huge directory does not allocate a huge unsorted Vec.
+fn names(path: &Path, limit: usize) -> Result<(Vec<OsString>, bool), WorkspaceError> {
+    let mut names = BTreeMap::new();
+    let mut truncated = false;
+    for entry in fs::read_dir(path).map_err(|e| WorkspaceError::io(path, e))? {
+        let entry = entry.map_err(|e| WorkspaceError::io(path, e))?;
+        names.insert(entry.file_name(), ());
+        if names.len() > limit {
+            names.pop_last();
+            truncated = true;
+        }
+    }
+    Ok((names.into_keys().collect(), truncated))
+}
+
+fn entry_kind(meta: &Metadata) -> EntryKind {
+    if is_link(meta) {
+        EntryKind::Link
+    } else if meta.is_file() {
+        EntryKind::File
+    } else if meta.is_dir() {
+        EntryKind::Directory
+    } else {
+        EntryKind::Other
+    }
+}
+
+pub(crate) fn inventory(root: &Path, excluded: &[&str]) -> ExtraListing {
+    let mut listing = ExtraListing::default();
+    inventory_dir(root, root, excluded, 0, &mut listing);
+    listing
+}
+
+fn inventory_dir(
+    root: &Path,
+    dir: &Path,
+    excluded: &[&str],
+    depth: usize,
+    listing: &mut ExtraListing,
+) {
+    let room = MAX_EXTRA_ENTRIES.saturating_sub(listing.entries.len() + listing.errors.len());
+    let (names, truncated) = match names(dir, room + excluded.len() + 1) {
+        Ok(result) => result,
+        Err(error) => {
+            if room > 0 {
+                listing.errors.push(error);
+            } else {
+                listing.truncated = true;
+            }
+            return;
+        }
+    };
+    listing.truncated |= truncated;
+    for name in names {
+        let path = dir.join(&name);
+        let mut skip = false;
+        for excluded in excluded {
+            match same_name(&name, excluded) {
+                Ok(true) => {
+                    skip = true;
+                    break;
+                }
+                Ok(false) => {}
+                Err(error) => {
+                    if listing.entries.len() + listing.errors.len() < MAX_EXTRA_ENTRIES {
+                        listing.errors.push(WorkspaceError::io(&path, error));
+                    } else {
+                        listing.truncated = true;
+                    }
+                }
+            }
+        }
+        if listing.entries.len() + listing.errors.len() == MAX_EXTRA_ENTRIES {
+            if !skip {
+                listing.truncated = true;
+            }
+            continue;
+        }
+        let meta = match metadata(&path) {
+            Ok(meta) => meta,
+            Err(error) => {
+                listing.errors.push(error);
+                continue;
+            }
+        };
+        let kind = entry_kind(&meta);
+        if !skip {
+            let relative_path = match path.strip_prefix(root) {
+                Ok(relative) => relative.to_owned(),
+                Err(_) => {
+                    listing
+                        .errors
+                        .push(error(&path, WorkspaceErrorKind::InvalidRoot));
+                    continue;
+                }
+            };
+            listing.entries.push(ExtraEntry {
+                relative_path,
+                kind,
+                size: if kind == EntryKind::File {
+                    Some(meta.len())
+                } else {
+                    None
+                },
+            });
+        }
+        if kind == EntryKind::Directory {
+            if depth == MAX_EXTRA_DEPTH {
+                listing.truncated = true;
+                continue;
+            }
+            match open_read(&path, true) {
+                Ok(_guard) => inventory_dir(root, &path, &[], depth + 1, listing),
+                Err(error) if listing.entries.len() + listing.errors.len() < MAX_EXTRA_ENTRIES => {
+                    listing.errors.push(error)
+                }
+                Err(_) => listing.truncated = true,
+            }
+        }
+    }
+}
+
+fn delete_contents(dir: &Path) -> Result<(), WorkspaceError> {
+    // Stream, rather than retain a tree proportional to agent-created content.
+    for entry in fs::read_dir(dir).map_err(|e| WorkspaceError::io(dir, e))? {
+        let entry = entry.map_err(|e| WorkspaceError::io(dir, e))?;
+        if same_name(&entry.file_name(), WORKSPACE_MARKER)
+            .map_err(|e| WorkspaceError::io(&entry.path(), e))?
+        {
+            continue;
+        }
+        let path = entry.path();
+        let meta = metadata(&path)?;
+        if is_link(&meta) {
+            // Never recurse through a reparse point. remove_dir removes a junction itself.
+            let result = if link_is_directory(&meta) {
+                fs::remove_dir(&path)
+            } else {
+                fs::remove_file(&path)
+            };
+            result.map_err(|e| WorkspaceError::io(&path, e))?;
+        } else if meta.is_dir() {
+            // std's Windows remove_dir_all uses handle-based traversal against symlink races.
+            // It does not follow directory symlinks. No readonly reset or retry is attempted.
+            fs::remove_dir_all(&path).map_err(|e| WorkspaceError::io(&path, e))?;
+        } else {
+            fs::remove_file(&path).map_err(|e| WorkspaceError::io(&path, e))?;
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn cleanup(root: &Path) -> Result<(), CleanupError> {
+    let mut guard = owned(root, true).map_err(|cause| CleanupError {
+        cause,
+        remaining_root: root.to_owned(),
+        remaining: Box::default(),
+    })?;
+    if let Err(cause) = delete_contents(root) {
+        return Err(CleanupError {
+            cause,
+            remaining_root: root.to_owned(),
+            remaining: Box::new(inventory(root, &[])),
+        });
+    }
+    let marker = root.join(WORKSPACE_MARKER);
+    if let Err(cause) = fs::remove_file(&marker).map_err(|e| WorkspaceError::io(&marker, e)) {
+        return Err(CleanupError {
+            cause,
+            remaining_root: root.to_owned(),
+            remaining: Box::new(inventory(root, &[])),
+        });
+    }
+    // Release only the root pin; its parent remains pinned while removing this empty entry.
+    guard.handles.pop();
+    fs::remove_dir(root).map_err(|e| CleanupError {
+        cause: WorkspaceError::io(root, e),
+        remaining_root: root.to_owned(),
+        remaining: Box::default(),
+    })
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    // Test-only fixture setup and assertions must fail immediately on IO errors.
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    #[test]
+    fn directory_guards_pin_root_and_ancestors_but_allow_copy_file_writes() {
+        let parent = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+        let base = fs::canonicalize(parent)
+            .unwrap()
+            .join(format!("t033-pin-{}", std::process::id()));
+        fs::create_dir(&base).unwrap();
+        let ancestor = base.join("ancestor");
+        let root = ancestor.join("workspace");
+        fs::create_dir(&ancestor).unwrap();
+        fs::create_dir(&root).unwrap();
+        let guard = DirectoryGuard::acquire(&root, false).unwrap();
+        // T033 path safety: actual Win32 sharing restrictions, not metadata-only assertions.
+        assert!(fs::rename(&root, ancestor.join("moved")).is_err());
+        assert!(fs::rename(&ancestor, base.join("moved ancestor")).is_err());
+        fs::write(root.join("fake.csv"), b"fake").unwrap();
+        assert_eq!(fs::read(root.join("fake.csv")).unwrap(), b"fake");
+        drop(guard);
+        fs::rename(&root, ancestor.join("moved")).unwrap();
+        fs::remove_file(ancestor.join("moved/fake.csv")).unwrap();
+        fs::remove_dir(ancestor.join("moved")).unwrap();
+        fs::remove_dir(ancestor).unwrap();
+        fs::remove_dir(base).unwrap();
+    }
+}

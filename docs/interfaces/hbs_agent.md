@@ -128,3 +128,165 @@ ST-3 메모리 한도: 미결정 권한은 8개. 초과 요청은 고정 거절�
 | `{"descendant":true}` | 같은 시험 exe의 가짜 자손을 띄우고 준비 완료 후 `_fixture/descendant`로 PID 전달 |
 
 수신 원문은 대역만 `received.jsonl`에 쓴다. 제품은 기록을 쓰지 않는다. libtest의 시작 문구는 전송의 `InvalidJson` 사건으로 남으며 제품에서 숨기지 않는다. T033·화면 작업은 동일 peer 모듈을 자기 integration test에 포함하고 위 대본과 자기 target 하위 CWD를 사용하면 된다. 사용 예·장벽·Drop 정리는 `tests/acp_support/mod.rs`; 모든 규격 기대값과 출처는 `tests/acp.rs`, 해석 손상 시험은 `src/acp/tests.rs`에 있다. 실제 입력 합성, 화면 캡처, 창 열거, 실제 AI 실행은 하지 않는다.
+
+# 에이전트 백엔드 접점 제안 — hbs_agent
+
+- 상태: T033의 작업공간·변경 제안 부분 제안. 리뷰·병합 전에는 확정 접점이 아니다.
+- 범위: 문서 전체의 현재 스냅샷 복사, 턴 종료 뒤 파일 수집, 기준 revision에 묶인 행 비교, 선택 반영, 소유 표시를 확인한 정리. ACP 연결·턴은 T032이며 이 구현에 의존하지 않는다.
+- 근거: 계획 5.4, AI-1·AI-4·AI-5, `architecture/interfaces.md` 4.1·4.9, I1·I3·I6, T033 매니저 결정 1~7. 파일 IO는 표준 라이브러리, 행 비교와 적용은 확정된 `hbs_doc` 접점 1을 쓴다.
+
+## 1. 접점 9 보장과 이번 범위
+
+| `architecture/interfaces.md` 4.9의 보장 | T033의 표면과 범위 |
+|---|---|
+| 사용자의 파일에 쓰지 않고 별도 작업공간에서 일한다 | 이 모듈은 사용자 TC 경로를 받지 않고 `Arc<Document>`와 revision만 받는다. 쓰기는 호출자가 제공한 작업공간 안에 한정된다. 에이전트 프로세스 자체의 외부 접근을 차단하는 sandbox는 아니다. |
+| 제안은 기준 revision에 묶이며 사용자가 수락한 부분만 반영한다 | `Proposal`에 기준 revision과 불변 `DocumentDiff`를 보관한다. 호출자가 선택한 구간을 `Proposal::apply`로 넘기면 낡음 검사 후 `Editor::apply_diff` 한 번으로 반영한다. |
+| 에이전트가 모른다고 밝힌 값은 구분하고 확정 전에는 반영하지 않는다 | **미구현.** T033 결정 5에 따른 후속 작업이다. 이 구현은 바이트만 비교하며 대화에서 선언한 미확정값을 알아내거나 적용을 차단하지 않는다. |
+| 셸 요청 기본 거부, 작업공간 밖 쓰기·실행 기능 권한 거절 | T033 범위 밖. ACP 권한 정책의 일이며 이 모듈에는 권한 응답이나 프로세스 실행 표면이 없다. |
+| 지식 통로에는 조회 도구만 있고 실행 도구가 없다 | T033 범위 밖. 지식 통로는 이 구현에 없다. |
+| 모르는 알림을 원문으로 전달한다 | T033 범위 밖. ACP 알림을 받거나 해석하지 않는다. |
+| 토큰을 읽거나 저장하지 않고 로그인은 벤더 CLI가 한다 | 이 모듈에는 로그인·토큰 표면이 없고 설정·환경 변수를 읽지 않는다. 지정된 첨부 파일의 바이트에 credential이 없다고 보장하는 기능은 아니다. |
+| 에이전트만 트리 강제 종료하며 고아 프로세스를 남기지 않는다 | T033 범위 밖. 어떤 프로세스도 시작·종료하지 않는다. |
+| 에이전트별 차이는 S6·S7 관측 전까지 가정이다 | 편집 알림·도구 이름·셸 실행 여부를 변경 판단에 쓰지 않는다. T003 관측에 따라 턴 종료 뒤 실제 바이트만 비교한다. |
+
+사용자 TC 파일 열기·저장은 `hbs_project`의 책임이다. 작업공간 복사본의 읽기·쓰기는 T033 결정 1에 따라 `hbs_agent`가 맡는다. AI 작업공간의 미저장 편집 복사는 저장이나 hilbench 검사·실행을 뜻하지 않는다(I9).
+
+## 2. 공개 표면과 호출 순서
+
+| 공개 표면 | 계약 |
+|---|---|
+| `AttachmentId(pub u64)` | 호출자가 부여한 열린 문서의 정체성. 파일 경로나 revision이 아니다. |
+| `Attachment { id, name, document, revision }` | 작업공간의 파일 이름 하나, `Arc<Document>` 스냅샷, 그 스냅샷의 기준 `Revision`. |
+| `Workspace::prepare(&Path, Vec<Attachment>) -> Result<Workspace, WorkspaceError>` | 이미 존재하는 빈 폴더에 소유 표시와 첨부 원문을 쓴다. 작업공간의 자리를 고르거나 폴더를 만들지 않는다. |
+| `Workspace::root() -> &Path` | 호출자가 제공한 작업공간 경로. 화면 표시와 ACP `cwd` 연결은 호출자의 일이다. |
+| `Workspace::collect() -> Result<Collection, WorkspaceError>` | 소유 표시와 루트를 검사하고 첨부별 결과와 제안에 들지 않은 목록을 반환한다. 작업공간은 바꾸지 않는다. |
+| `Proposal::id()/base_revision()/diff()` | 문서 식별자, 기준 revision, 양쪽 원문과 행 변경 구간. |
+| `Proposal::freshness(Revision) -> Freshness` | revision 동등성만으로 `Current` 또는 `Stale`. 같은 Editor의 revision을 전달해야 한다. |
+| `Proposal::apply(&mut Editor, &[usize]) -> Result<EditOutcome, ApplyError>` | 낡음 검사 후 선택 구간을 한 이력 단계로 반영한다. 파일 IO는 없다. |
+| `Workspace::cleanup(&Path) -> Result<(), CleanupError>` | 디스크의 소유 표시를 다시 읽어 작업공간과 그 안을 지운다. 기존 `Workspace` 값 없이 다른 프로세스에서도 호출할 수 있다. |
+
+호출자는 다음 순서를 맡는다.
+
+1. 한 자리의 작업공간 경로를 정한다. 이전 대화의 표시 있는 잔여 폴더를 찾는 일과 빈 폴더 생성은 호출자의 책임이다. 실패하면 이유를 드러내고 다른 임시 경로로 대신하지 않는다(T033 결정 2·3, I6).
+2. 매 턴 시작에 붙인 문서의 현재 `Editor::snapshot()`과 `revision()`을 짝지어 `prepare`에 준다. 문서 전체만 붙이며 TC·슬롯 선택과 프롬프트 연결은 호출자의 일이다(결정 4·7).
+3. 복사했다는 사실과 경로를 화면에 보이고, 준비된 경로를 ACP 세션에 전달한다. 에이전트가 작업하는 동안 수집·정리를 동시에 실행하지 않는다.
+4. 턴이 끝나 작업공간 쓰기가 멈춘 뒤 `collect`한다. 파일별 결과와 목록의 오류·잘림을 함께 보여 준다. 파일 IO와 비교 계산을 UI 프레임에서 수행하지 않는다(`overview.md` 7장).
+5. 사용자가 수락한 구간 인덱스를 한 번에 모아 해당 문서의 Editor에 반영한다. 제안과 Editor의 대응은 모델 계층이 확인한다.
+6. 대화가 끝나면 `cleanup`한다. 턴마다 새 기준으로 준비할 때도 이전 공간을 정리한 뒤 호출자가 빈 폴더를 다시 만들어 `prepare`한다. 소멸자에서 자동 정리하지 않는다.
+
+## 3. 준비, 이름과 소유 표시
+
+`prepare`는 첨부의 이름·문서 ID, 루트의 존재·종류·링크 여부, 비어 있는지를 쓰기 전에 검사한다. 루트는 절대 경로여야 하며 파일시스템 루트 자체나 상위 이동이 든 경로는 받지 않는다. Windows에서는 로컬 드라이브 경로와 그 verbatim 표기를 받으며 UNC·장치 네임스페이스는 거절한다. 루트와 조상에 reparse point가 있어도 거절한다. 위치를 설정·환경 변수에서 읽거나 대체 경로를 만들지 않는다.
+
+파일 이름은 경로가 아닌 한 구성요소다. 한글·공백·BMP 밖 문자를 허용하고 원문 이름을 바꾸지 않는다. 다음은 거절한다.
+
+- 빈 이름, `.`·`..`, `/`·`\` 구분자, 드라이브·ADS에 쓰이는 `:`, Windows 금지 문자 `<>"|?*`, 제어문자, 끝 점·공백, UTF-16 255단위를 넘는 이름. `~`도 Windows 8.3 짧은 별칭과의 충돌을 사전 차단하기 위한 보수적 Studio 정책으로 거절한다.
+- 확장자 앞 장치명 `CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, `COM1`~`COM9`, `LPT1`~`LPT9`. 숫자 1·2·3의 윗첨자 표기도 거절한다.
+- Rust Unicode 대문자 변환으로 같은 이름이 되는 첨부 쌍과 소유 표시 이름의 충돌. Windows에서는 대소문자를 무시하는 `CompareStringOrdinal` 비교도 추가해 OS의 ordinal 비교상 같은 이름을 쓰기 전에 거절한다. Unicode 대문자 변환 검사는 더 보수적인 Studio 정책이며 실제 파일 이름을 정규화하거나 Windows의 동등성을 다시 정의하지 않는다.
+- 같은 `AttachmentId`의 중복. 서로 다른 문서가 같은 바이트를 가지는 것은 허용한다. 동일 문서에 다른 ID를 붙여 중복을 우회하지 않는 것은 호출자의 계약이다.
+
+쓰기에는 `create_new`를 사용해 기존 항목을 덮어쓰지 않는다. 일반적인 입력 거절은 아무 파일도 쓰지 않는다. 쓰기 단계의 IO 오류는 부분 작업공간을 남길 수 있으며 오류의 경로와 원인을 호출자에게 반환한다. 자동 rollback·재시도는 없다. 파일 원문은 `Document::as_bytes()` 그대로이며 BOM·줄바꿈·끝 줄바꿈·인용·깨진 행을 바꾸지 않는다(I1, WU-7).
+
+소유 표시 파일 이름은 공개 상수 `WORKSPACE_MARKER`의 `hbstudio-workspace-v1.marker`다. 내용은 판을 포함한 고정 식별 문자열과 canonical 작업공간 경로의 바이트다. Windows 경로는 UTF-16LE로 기록해 경로 문자를 손실 변환하지 않는다. 수집·정리 때 표시의 길이와 내용을 정확히 비교하며 일반 파일이 아니거나 링크이면 거절한다. 다른 폴더로 표시 파일만 복사해도 그 폴더의 경로와 맞지 않는다. 이 표시는 재시작 뒤 소유를 구별하기 위한 기록이며 비밀·서명·위조 방지 인증 수단은 아니다. 작업공간을 옮기거나 표시를 없애면 정상 정리 대상으로 인정되지 않는다.
+
+표시는 첨부보다 먼저 쓴다. 첨부 쓰기가 실패하면 유효한 표시가 있는 부분 작업공간을 명시적으로 정리할 수 있다. 표시 자체를 쓰다가 실패하면 불완전한 표시가 남아 정리의 소유 검사도 거절할 수 있으므로 오류 경로를 그대로 드러내야 한다.
+
+## 4. 수집 결과와 제안에 들지 않은 것
+
+`Collection::documents`는 첨부 입력 순서이며 각 `CollectedDocument`에 `id`, `name`, `base_revision`, `result`가 있다. 루트·소유 표시 검사 실패는 전체 `collect`의 오류다. 개별 첨부를 읽지 못해도 다른 첨부의 결과를 버리지 않는다.
+
+| `DocumentResult` | 표시와 데이터 |
+|---|---|
+| `Unchanged` | **변경 없음.** 읽은 바이트가 기준 스냅샷과 같다. |
+| `Proposal(Proposal)` | **변경 제안.** UTF-8이며 바이트가 다르다. 기준 revision과 두 원문을 소유한 `DocumentDiff`가 있다. |
+| `InvalidUtf8 { size, excerpt }` | **UTF-8 아님.** 실제 바이트 수와 앞부분 원시 바이트 발췌. 대체 문자로 복구하지 않고 제안도 만들지 않는다. |
+| `Missing` | **없어짐.** 첨부 경로가 없다. 문서 전체 삭제 제안으로 바꾸지 않는다. |
+| `TooLarge { size, limit }` | **너무 큼.** 읽기 한도를 초과했다. metadata에서 초과를 알면 내용은 읽지 않는다. |
+| `Unreadable(WorkspaceError)` | **읽지 못함.** 경로와 종류별 원인. 파일 자리에 폴더가 있으면 `NotFile`, 심볼릭 링크·junction·그 밖의 reparse point이면 `Link`다. 대상은 따라가지 않는다. |
+
+빈 파일은 UTF-8 결과다. 기준이 비어 있지 않으면 전체 원문 삭제에 해당하는 **명시적 제안**이 되며, 파일 자체가 없어진 `Missing`과 다르다. CSV 형식이 깨져도 UTF-8이면 `Document::parse`의 결과를 그대로 비교한다. 명령 지원 여부·실행 가능 여부를 판정하거나 행을 고치지 않는다. 호출자가 결과 진단이 필요하면 `diff().target_source()`를 `Document::from_text`로 읽을 수 있다.
+
+BOM 변경은 `ChangePart::Bom`, 줄바꿈 변경은 원문과 물리 행 범위로 드러난다. 모든 줄의 CRLF 변환, BOM 제거, 마지막 줄바꿈 제거를 정규화해 숨기지 않는다. `DocumentDiff`의 구간·행 ID·슬롯·범위와 적용 규칙은 [hbs_doc 접점 8절](hbs_doc.md#8-행-비교와-선택-적용-t012-제안)을 그대로 따른다. 양쪽 RowId가 동일한 논리 행이라는 추정은 하지 않는다.
+
+`Collection::extras`는 첨부 이름과 루트 소유 표시를 제외한 항목의 `ExtraListing`이다. Windows에서 이 제외 비교는 `CompareStringOrdinal`의 대소문자 무시 비교를 쓴다. 따라서 첨부 `ä.csv`가 `Ä.csv`로 이름만 바뀌어도 새 파일로 중복 표시하지 않으며, `SS.csv`에 붙인 문서와 별도로 생긴 `ß.csv`처럼 OS ordinal 비교가 구별하는 이름은 목록에서 누락하지 않는다. 준비 때의 보수적 Unicode 대문자 검사를 수집 제외에 재사용하지 않는다.
+
+각 `ExtraEntry`는 원래 이름을 보존하는 `relative_path: PathBuf`, `kind`, `size`를 가진다. Windows의 짝 없는 UTF-16 surrogate가 든 이름도 손실 변환 없이 보관한다. 종류는 `File`, `Directory`, `Link`, `Other`이며 일반 파일에만 `Some(byte_length)`가 있다. 폴더·링크·그 밖의 항목은 내용 크기를 알 수 없으므로 `None`이고 0으로 표시하면 안 된다.
+
+목록은 각 폴더의 `OsString` 순서로 정렬한 깊이 우선 순회다. 일반 폴더 안은 재귀 열거하지만 파일 내용은 읽지 않는다. 링크는 항목 자체만 기록하고 내려가지 않는다. 첨부 자리가 폴더로 바뀌면 그 자리 자체는 첨부의 `Unreadable`에 있고 안의 새 항목은 목록에 들어갈 수 있다. 일반 파일도 문서로 해석하거나 제안에 넣지 않으므로 적용할 수 없다. metadata·열거 오류는 `errors`에 경로와 함께 남고, 항목·깊이 한도 초과는 `truncated=true`다. 이 두 값을 확인하지 않고 전체 목록이라고 표시하면 안 된다.
+
+수집은 쓰지 않는다. 파일시스템이 동일하고 IO가 성공한다면 반복 수집은 같은 순서·상태·바이트·변경 구간을 반환한다. 동시 수정 중인 여러 파일을 하나의 원자적 파일시스템 스냅샷으로 만드는 API는 아니다.
+
+## 5. 한도와 비용
+
+| 상수 | 값 | 이유와 한도 도달 시 결과 |
+|---|---|---|
+| `MAX_RESULT_BYTES` | 1,048,576바이트(1 MiB), 파일별 | 원시 버퍼를 파싱·비교하기 전 제한해 작은 메모리 환경의 큰 결과를 차단한다. 초과하면 `TooLarge`. hilbench나 TC 형식의 최대 크기라는 뜻은 아니다. |
+| `INVALID_UTF8_EXCERPT_BYTES` | 64바이트 | 인코딩 오류의 바이트 근거를 남기되 잘못된 전체 결과를 보관하지 않는다. |
+| `MAX_EXTRA_ENTRIES` | 256 | 파일 목록 항목과 오류를 합친 한도. 한도를 넘긴 사실은 `truncated`로 남긴다. |
+| `MAX_EXTRA_DEPTH` | 32 | 루트 깊이를 0으로 한 재귀 탐색 한도. 해당 깊이에서 발견한 폴더 자체는 표시하고 그 안으로 더 내려가지 않으며 `truncated`를 남긴다. |
+
+한도는 설정이 아닌 코드 상수이며 ST-3에 따른 이유를 소스 주석에도 남긴다. 파일은 metadata 검사와 별개로 최대 `MAX_RESULT_BYTES + 1`바이트까지만 읽어 수집 중 크기 변화에도 원시 버퍼가 무한 증가하지 않게 한다. metadata 이후 성장으로 한도를 넘겼을 때 반환된 크기는 실제 읽은 하한일 수 있다. Windows에서는 읽는 동안 파일 쓰기·삭제 공유를 허용하지 않는다.
+
+목록은 전체 경로를 무제한 벡터에 쌓고 나중에 자르지 않는다. 폴더별로 남은 출력 예산에 해당하는 앞쪽 이름만 유지한다. 열거 시간은 폴더 항목 수에 비례할 수 있다. 파일 비교의 최악 시간은 `hbs_doc` 접점 8.4의 행 수 곱에 비례하며 1 MiB 제한은 응답시간 보장이 아니다. 기준 스냅샷 수·크기와 보관한 제안 수의 총합은 호출자가 관리한다.
+
+## 6. 선택 반영과 낡음
+
+`Proposal::freshness`는 표시용 revision 검사다. `apply`에서도 현재 Editor revision을 다시 검사한다. 다르면 `ApplyError::Stale { base, current }`이며 원문·행 ID·undo·redo·revision을 바꾸지 않는다. 내용이 우연히 원래와 같아도 편집·undo 이후 revision이 달라졌으면 낡음이다(I3).
+
+revision이 같으면 `Editor::apply_diff`를 정확히 한 번 호출한다. 원문이 다르면 `ApplyError::Diff(DiffApplyError::BaseMismatch)`가 그대로 올라온다. 모르는 구간 인덱스, 중복 선택, 편집 엔진 거절도 `Diff` 안에 보존한다. 빈 선택은 현재성·기준 바이트 검사 후 무변경이며 이력을 만들지 않는다. 선택한 모든 구간은 한 번의 undo로 함께 되돌아가고 선택하지 않은 바이트는 그대로다(AI-4). 부분 적용 뒤 나머지를 같은 제안으로 다시 적용하려 하면 revision이 바뀌었으므로 낡음이다.
+
+제안은 수집한 원문을 소유한다. `apply`는 작업공간 파일을 다시 열지 않으므로 수집 뒤 파일이 바뀌거나 공간을 정리해도 제안의 내용은 바뀌지 않는다. 이 적용은 메모리의 Editor 편집이며 사용자 파일 저장은 호출자의 별도 동작이다.
+
+## 7. 경로 검사와 정리 실패
+
+Windows에서는 경로의 각 조상 디렉터리를 `OPEN_REPARSE_POINT | BACKUP_SEMANTICS`로 열고 열린 handle의 metadata를 다시 확인한다. `FILE_ATTRIBUTE_REPARSE_POINT`를 가진 항목은 알려진 링크 종류만 골라 허용하지 않고 전부 거절한다. 수집·정리 동안 루트와 조상의 handle을 유지하며 쓰기·삭제 공유를 허용하지 않아 경로 치환을 막는다. 첨부와 소유 표시도 reparse point를 따라가지 않는 방식으로 열고 일반 파일 여부를 확인한 뒤 읽는다. 링크 검사 전에 canonical 경로로 바꿔 링크를 따라가는 순서는 쓰지 않는다. 파일 IO는 표준 라이브러리로 수행하며 Win32 FFI는 이름의 ordinal 문자열 비교에만 쓴다.
+
+`cleanup`은 Windows에서 루트를 먼저 `DELETE` 접근 권한을 포함해 열고 소유 검사에 성공해야 처음 삭제를 시작한다. 이미 다른 handle이 루트 삭제를 막고 있으면 내용과 표시를 지우기 전에 오류를 반환한다. 표시가 없거나 다르거나 루트가 링크인 경우에도 아무것도 지우지 않는다. 작업공간 안의 파일·폴더와 링크 항목을 지우되 링크 대상은 따라가지 않는다. 일반 폴더 삭제는 Windows 표준 라이브러리의 링크 경쟁 방어가 있는 `remove_dir_all`을 사용한다. readonly 속성을 바꾸거나 다른 경로로 우회하거나 삭제를 재시도하지 않는다.
+
+실패는 `CleanupError { cause, remaining_root, remaining }`다. `cause`는 경로와 종류별 원인이고 IO에는 `ErrorKind`, 원래 OS 오류 번호, 원문 오류 메시지가 남는다. `remaining`은 `Box<ExtraListing>`이다. 삭제 중 실패하면 그 시점까지 일부 항목은 이미 지워졌을 수 있고 남은 목록도 앞 절의 한도·오류를 가진다. 소유 검사를 통과하지 못하면 `remaining`을 비워 반환하고 내부를 열거하지 않는다. 이 경우 빈 목록을 정리 완료로 보지 말고 `remaining_root`와 실패 원인을 보여 줘야 한다.
+
+소유 표시는 내용 정리 뒤 마지막에 지운다. 그 다음 빈 루트 삭제만 실패하면 표시 없는 루트가 남을 수 있다. 이 경우에도 자동 재시도하지 않으며 남은 루트와 OS 원인을 알린다. 호출자는 실패를 숨기거나 표시를 임의로 복구해 다른 폴더를 정리 대상으로 만들면 안 된다.
+
+## 8. 호출자가 가정하면 안 되는 것
+
+- **작업공간 밖은 바뀌지 않았다.** 이 모듈은 자기 IO를 제한할 뿐 에이전트를 격리하지 않는다. T003 관측과 ACP 작업 폴더 계약상 `cwd`만으로 외부 접근 차단이 성립하지 않는다. 외부 파일을 감사하거나 복원하지 않는다.
+- **변경 없음이면 에이전트가 아무것도 하지 않았다.** 관찰한 종료 시점의 바이트가 같다는 뜻뿐이다. 중간 편집·원복·외부 변경 여부는 알 수 없다.
+- **수집된 제안은 현재 문서에 맞는다.** 수집 뒤 사용자가 편집할 수 있다. 표시와 반영 때 같은 Editor의 revision을 검사해야 한다.
+- **같은 revision이면 제안과 Editor가 같은 문서다.** `Revision`은 Editor 안에서만 의미가 있다. `AttachmentId`와 Editor의 대응은 호출자의 계약이며 `BaseMismatch`도 이 정체성 검사를 대신하지 못한다.
+- **새 파일 목록이 에이전트가 만든 것 전부다.** 작업공간 안의 현재 항목만 제한적으로 관찰한다. 이미 삭제한 파일, 외부 파일, 링크 대상, 한도 밖·읽지 못한 항목은 알 수 없다.
+- **소유 표시와 경로 검사는 공격자 인증이나 완전한 파일 격리다.** 표시는 비밀이 아니며 hardlink의 외부 별칭까지 판별하는 기능은 없다. hardlink 삭제는 내부 이름만 제거하고 공유 파일의 속성을 변경하지 않는다. 에이전트의 쓰기를 멈춘 뒤 수집·정리하는 호출 순서를 지켜야 한다.
+- **변경 제안은 TC의 유효성 또는 HW 결과다.** 원문 비교일 뿐이다. 미지원 명령·깨진 행·미확정값을 자동 수리하지 않으며 hilbench 검사·실행·장비 판정도 하지 않는다.
+
+## 9. 다른 작업이 쓸 fixture
+
+`hbs_agent::fixtures::BASE`와 `TARGET`은 파일 IO 없이 쓸 수 있는 작은 가짜 주석 문서다. 두 개의 같은 행을 사이에 둔 세 변경 구간을 가지므로 전체·빈·부분 선택과 한 번의 undo 검증에 쓸 수 있다. 둘 다 LF이며 끝 줄바꿈이 있다. 별도의 실제 장비 값이나 사용자 경로는 없다.
+
+다음은 이미 존재하는 빈 절대 경로를 받는 계약 시험 예시다. 가운데 `std::fs::write`는 실제 에이전트를 실행하지 않고 시험이 턴 결과를 만드는 부분이다. 제품의 선택·승인·저장 흐름은 호출자가 연결한다.
+
+```rust
+use std::path::Path;
+use hbs_agent::{Attachment, AttachmentId, DocumentResult, Workspace, fixtures};
+use hbs_doc::{Document, Editor};
+
+fn proposal_fixture(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let mut editor = Editor::new(Document::parse(fixtures::BASE)?);
+    let workspace = Workspace::prepare(root, vec![Attachment {
+        id: AttachmentId(1),
+        name: "fake.csv".into(),
+        document: editor.snapshot(),
+        revision: editor.revision(),
+    }])?;
+    std::fs::write(root.join("fake.csv"), fixtures::TARGET)?;
+    let collected = workspace.collect()?;
+    Workspace::cleanup(root)?;
+    if let Some(document) = collected.documents.first() {
+        if let DocumentResult::Proposal(proposal) = &document.result {
+            proposal.apply(&mut editor, &[1])?; // 사용자가 가운데 구간을 골랐다는 시험 입력
+            editor.undo()?; // 선택한 구간을 한 번에 복원
+        }
+    }
+    Ok(())
+}
+```
+
+계약 시험은 `crates/hbs_agent/tests/`에 있다. 실제 에이전트·hilbench·네트워크·장비·sleep 없이 시험 코드가 작은 작업공간 파일을 바꾼다. 이름·바이트의 작은 결정적 임의 입력, BOM·혼합 줄바꿈·끝 줄바꿈, 낡음·기준 불일치·부분 적용, 크기·목록 한도와 소유 표시를 검증한다. 링크 생성 가능 여부와 정리 뒤 잔여 폴더 확인은 T033 보고서에 기록한다.
