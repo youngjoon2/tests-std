@@ -205,7 +205,7 @@ F2 [경미] `crates/hbs_hilbench_double/src/mcp.rs` 225~226행과 README "대역
 
 ## gate 출력
 
-시험 병합 트리에서 main 사본으로 돌린 실행이다. 앞부분, 대역 패키지 부분, 끝부분을 원문 그대로 옮긴다. 다른 패키지의 시험 줄은 줄였다(모두 ok, 합계 317개). 전체 출력은 `C:\Users\venbo\AppData\Local\Temp\claude\4f60777b415b3086\b3278223-b180-4103-aeb6-207616dfc8ff\scratchpad\t029r1_gate.txt`에 있다.
+시험 병합 트리에서 main 사본으로 돌린 실행이다. 앞부분, 대역 패키지 부분, 끝부분을 원문 그대로 옮긴다. 다른 패키지의 시험 줄은 줄였다(모두 ok, 합계 317개). 전체 출력은 `<리뷰어 세션의 임시 폴더>\t029r1_gate.txt`에 있다.
 
 ```text
 hbstudio env OK: release: 1.98.1, host: x86_64-pc-windows-msvc, cwd=D:\hbstudio-wt\review-2

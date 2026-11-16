@@ -202,7 +202,7 @@ F3 [경미] `docs/interfaces/hbs_hilbench.md` 4절의 오류 종류 표 `Shape` 
 
 ## gate 출력
 
-시험 병합 트리에서 main 사본으로 돌린 실행이다. 단계 줄, `hbs_hilbench` 부분, 끝부분을 원문에서 옮긴다. 실행한 명령 줄(`>`로 시작)과 다른 패키지의 시험 줄은 줄였다(모두 ok, 합계 333개). 전체 출력은 `C:\Users\venbo\AppData\Local\Temp\claude\4f60777b415b3086\b3278223-b180-4103-aeb6-207616dfc8ff\scratchpad\t027r2_gate.txt`에 있다.
+시험 병합 트리에서 main 사본으로 돌린 실행이다. 단계 줄, `hbs_hilbench` 부분, 끝부분을 원문에서 옮긴다. 실행한 명령 줄(`>`로 시작)과 다른 패키지의 시험 줄은 줄였다(모두 ok, 합계 333개). 전체 출력은 `<리뷰어 세션의 임시 폴더>\t027r2_gate.txt`에 있다.
 
 ```text
 hbstudio env OK: release: 1.98.1, host: x86_64-pc-windows-msvc, cwd=D:\hbstudio-wt\review-2

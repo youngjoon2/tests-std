@@ -23,7 +23,7 @@
 
 ## gate 출력
 
-main 사본 `D:\hbstudio\tools\gate.ps1`. 인자는 `-Tree D:\hbstudio-wt\review-2 -Brief D:\hbstudio-wt\coord\tasks\T027-hilbench-inspect\brief.md -ChangeBase ea2e6fc035e3bb1fd3c4c86d6c50853a16f423e6`이고, 시간은 06:36:08~06:38:13이다. 다른 패키지의 시험 줄은 줄였다(모두 ok). 전체 출력은 `C:\Users\venbo\AppData\Local\Temp\claude\4f60777b415b3086\b3278223-b180-4103-aeb6-207616dfc8ff\scratchpad\t027r2_regate.txt`에 있다.
+main 사본 `D:\hbstudio\tools\gate.ps1`. 인자는 `-Tree D:\hbstudio-wt\review-2 -Brief D:\hbstudio-wt\coord\tasks\T027-hilbench-inspect\brief.md -ChangeBase ea2e6fc035e3bb1fd3c4c86d6c50853a16f423e6`이고, 시간은 06:36:08~06:38:13이다. 다른 패키지의 시험 줄은 줄였다(모두 ok). 전체 출력은 `<리뷰어 세션의 임시 폴더>\t027r2_regate.txt`에 있다.
 
 ```text
 hbstudio env OK: release: 1.98.1, host: x86_64-pc-windows-msvc, cwd=D:\hbstudio-wt\review-2

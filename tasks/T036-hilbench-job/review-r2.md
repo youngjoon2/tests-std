@@ -201,7 +201,7 @@ T030 r1의 시나리오 표(`tasks\T030-inspect-contract\report-r1.md` 41~72행)
 
 ## gate 출력
 
-시험 병합 트리에서 main 사본으로 돌린 실행이다. 단계 줄, `hbs_hilbench` 부분, 끝부분을 원문에서 옮긴다. 다른 패키지의 시험 줄은 줄였다(모두 ok, 합계 355개). 전체 출력은 `C:\Users\venbo\AppData\Local\Temp\claude\4f60777b415b3086\b3278223-b180-4103-aeb6-207616dfc8ff\scratchpad\t036r2_gate.txt`에 있다.
+시험 병합 트리에서 main 사본으로 돌린 실행이다. 단계 줄, `hbs_hilbench` 부분, 끝부분을 원문에서 옮긴다. 다른 패키지의 시험 줄은 줄였다(모두 ok, 합계 355개). 전체 출력은 `<리뷰어 세션의 임시 폴더>\t036r2_gate.txt`에 있다.
 
 ```text
 hbstudio env OK: release: 1.98.1, host: x86_64-pc-windows-msvc, cwd=D:\hbstudio-wt\review-2
