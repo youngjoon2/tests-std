@@ -6,9 +6,9 @@
 use futures::{Future, Stream, StreamExt, executor::block_on, future::poll_fn};
 use hbs_hilbench::{
     BuildInspection, Contract, ContractStatus, ErrorKind, Excerpt, InspectDiagnostic,
-    InspectOutcome, InspectPathProblem, InspectReady, InspectRequest, InspectResponse,
-    InspectTruncation, InspectUnavailable, InspectUnavailableReason, Inspection, InspectionScope,
-    Query, Reply, Request, ShapeProblem, Surrogate,
+    InspectOutcome, InspectPathProblem, InspectResponse, InspectTruncation, Inspection,
+    InspectionScope, Query, Reply, Request, SessionReady, SessionRequest, ShapeProblem, Surrogate,
+    Unavailable, UnavailableReason,
 };
 use serde_json::{Value, json, value::RawValue};
 use std::{
@@ -68,8 +68,8 @@ impl Double {
         }
     }
 
-    fn request(&self) -> InspectRequest {
-        let request = InspectRequest::new(Some(self.executable.clone()), self.workspace.clone())
+    fn request(&self) -> SessionRequest {
+        let request = SessionRequest::new(Some(self.executable.clone()), self.workspace.clone())
             .expect("explicit native executable and absolute workspace");
         // HC-005/210/212; interface 7 §9.1: actual argv, CWD, cooperative ownership.
         let spec = request.launch_spec();
@@ -85,7 +85,7 @@ impl Double {
             ]
         );
         assert_eq!(format!("{:?}", spec.termination), "Cooperative");
-        assert_contracts(request.contracts());
+        assert_session_contracts(request.contracts());
         request
     }
 }
@@ -132,19 +132,41 @@ const ASSUMED: &[&str] = &[
     "HC-208", "HC-209", "HC-210", "HC-211", "HC-212",
 ];
 
-fn assert_contracts(contracts: &[Contract]) {
+// Interface 7 §9.5 + §10.6: the session uses the sorted union, not the
+// inspection-only list. These IDs are transcribed from those two document lists.
+const SESSION_DOCUMENTED: &[&str] = &[
+    "HC-005", "HC-077", "HC-082", "HC-085", "HC-086", "HC-087", "HC-088", "HC-089", "HC-090",
+    "HC-092", "HC-094", "HC-095", "HC-096", "HC-097", "HC-098", "HC-099", "HC-100", "HC-101",
+    "HC-102", "HC-103", "HC-107", "HC-108", "HC-109",
+];
+const SESSION_ASSUMED: &[&str] = &[
+    "HC-163", "HC-164", "HC-165", "HC-166", "HC-167", "HC-168", "HC-169", "HC-170", "HC-171",
+    "HC-173", "HC-192", "HC-193", "HC-196", "HC-200", "HC-207", "HC-208", "HC-209", "HC-210",
+    "HC-211", "HC-212", "HC-215", "HC-216", "HC-217", "HC-218", "HC-219", "HC-220", "HC-221",
+    "HC-222",
+];
+
+fn assert_inspect_contracts(contracts: &[Contract]) {
+    assert_contracts(contracts, DOCUMENTED, ASSUMED);
+}
+
+fn assert_session_contracts(contracts: &[Contract]) {
+    assert_contracts(contracts, SESSION_DOCUMENTED, SESSION_ASSUMED);
+}
+
+fn assert_contracts(contracts: &[Contract], documented: &[&str], assumed: &[&str]) {
     assert_eq!(
         contracts.iter().map(|c| c.id).collect::<Vec<_>>(),
-        DOCUMENTED
+        documented
             .iter()
-            .chain(ASSUMED)
+            .chain(assumed)
             .copied()
             .collect::<Vec<_>>()
     );
     for contract in contracts {
         assert_eq!(
             contract.status,
-            if DOCUMENTED.contains(&contract.id) {
+            if documented.contains(&contract.id) {
                 ContractStatus::DocumentedUnverified
             } else {
                 ContractStatus::AssumedUnverified
@@ -174,36 +196,58 @@ fn assert_excerpt(excerpt: &Excerpt, raw: &str) {
     assert_eq!(excerpt.truncated, raw.len() > 512);
 }
 
-fn assert_ready(ready: &InspectReady, double: &Double, scenario: &str) {
-    assert_contracts(ready.contracts);
+fn assert_ready(ready: &SessionReady, double: &Double, scenario: &str) {
+    assert_session_contracts(ready.contracts);
     assert_eq!(ready.workspace, double.workspace);
     // HC-163/209, README initialization and normal descriptor.
     assert_eq!(ready.server.protocol_version(), "2025-11-25");
-    let tool: Value = serde_json::from_str(ready.tool.as_str()).expect("tool JSON");
-    assert_eq!(tool["name"], "hilbench_inspect_script");
-    assert_eq!(
-        tool["inputSchema"],
-        json!({"type":"object","properties":{"path":{"type":"string"}},"required":["path"]})
-    );
     assert_eq!(ready.tool_list.pages.len(), 1);
     assert_eq!(
         ready.tool_list.tools.len(),
-        if scenario == "mcp-extra-tool" { 2 } else { 1 }
+        match scenario {
+            "mcp-no-tools" => 0,
+            "mcp-extra-tool" => 2,
+            _ => 1,
+        }
     );
-    assert!(
-        ready
-            .tool_list
-            .tools
-            .iter()
-            .any(|raw| raw.get() == ready.tool.as_str())
-    );
+    if inspection_unavailable(scenario) {
+        assert_tool_unavailable(
+            scenario,
+            ready
+                .inspect
+                .as_ref()
+                .expect_err("only inspection unavailable"),
+        );
+    } else {
+        let raw = ready.inspect.as_ref().expect("inspection tool available");
+        let tool: Value = serde_json::from_str(raw.as_str()).expect("tool JSON");
+        assert_eq!(tool["name"], "hilbench_inspect_script");
+        assert_eq!(
+            tool["inputSchema"],
+            json!({"type":"object","properties":{"path":{"type":"string"}},"required":["path"]})
+        );
+        assert!(
+            ready
+                .tool_list
+                .tools
+                .iter()
+                .any(|t| t.get() == raw.as_str())
+        );
+    }
+    if scenario == "normal" {
+        // README initialization: this double advertises inspection only.
+        // T030 r2 decision 3: observe availability, do not issue job requests.
+        for feature in [&ready.start, &ready.get, &ready.cancel] {
+            assert!(matches!(feature, Err(UnavailableReason::ToolAbsent)));
+        }
+    }
     assert!(ready.server.response.field("result").is_some());
     assert!(!ready.server.response.raw().contains("hbstudio_surrogate"));
 }
 
-fn assert_record(response: &InspectResponse, ready: &InspectReady, double: &Double) {
-    assert_contracts(response.contracts);
-    assert_contracts(response.outcome.contracts());
+fn assert_record(response: &InspectResponse, ready: &SessionReady, double: &Double) {
+    assert_inspect_contracts(response.contracts);
+    assert_inspect_contracts(response.outcome.contracts());
     let record = &response.request;
     assert_eq!(record.path, double.file);
     assert_eq!(record.workspace, double.workspace);
@@ -217,7 +261,10 @@ fn assert_record(response: &InspectResponse, ready: &InspectReady, double: &Doub
     );
     assert!(record.sent_path.contains("가짜 검사 파일.csv"));
     assert_eq!(record.protocol_version, "2025-11-25");
-    assert_eq!(record.tool, ready.tool);
+    assert_eq!(
+        &record.tool,
+        ready.inspect.as_ref().expect("inspection tool")
+    );
 }
 
 fn assert_inspection(inspection: &Inspection, response: &InspectResponse, scenario: &str) {
@@ -456,46 +503,57 @@ fn assert_outcome(scenario: &str, response: &InspectResponse) {
     }
 }
 
-fn assert_unavailable(scenario: &str, error: &InspectUnavailable, double: &Double) {
-    assert_contracts(error.contracts);
-    assert_eq!(error.workspace, double.workspace);
-    assert!(error.requested_path.is_none());
-    match (scenario, &*error.reason) {
-        ("mcp-no-tools", InspectUnavailableReason::ToolAbsent) => {}
-        ("mcp-no-path", InspectUnavailableReason::PathArgumentAbsent) => {}
-        ("mcp-extra-required", InspectUnavailableReason::UnsupportedRequired(keys)) => {
+fn inspection_unavailable(scenario: &str) -> bool {
+    matches!(
+        scenario,
+        "mcp-no-tools" | "mcp-no-path" | "mcp-extra-required" | "mcp-duplicate-properties"
+    )
+}
+
+fn assert_tool_unavailable(scenario: &str, reason: &UnavailableReason) {
+    // HC-209, interface 7 §9.2 / §10.1: feature-local reasons at ready and call.
+    match (scenario, reason) {
+        ("mcp-no-tools", UnavailableReason::ToolAbsent) => {}
+        ("mcp-no-path", UnavailableReason::ArgumentAbsent(key)) => {
+            assert_eq!(key, "path");
+        }
+        ("mcp-extra-required", UnavailableReason::UnsupportedRequired(keys)) => {
             assert_eq!(keys, &["placeholder-required"]);
         }
         (
             "mcp-duplicate-properties",
-            InspectUnavailableReason::Shape(ErrorKind::Shape {
-                path,
-                problem,
-                excerpt,
-            }),
+            UnavailableReason::Shape(ErrorKind::Shape { path, problem, .. }),
         ) => {
             assert_eq!(path, "$[0].inputSchema.properties");
             assert_eq!(*problem, ShapeProblem::DuplicateKey { key: "path".into() });
-            let list = error.tool_list.as_ref().expect("full received list");
-            let schema = raw_field(list.tools[0].get(), "inputSchema");
-            assert_excerpt(excerpt, &raw_field(&schema, "properties"));
         }
-        ("mcp-init-error", InspectUnavailableReason::Mcp(source)) => {
-            let debug = format!("{source:?}");
+        _ => panic!("{scenario}: {reason:?}"),
+    }
+}
+
+fn assert_unavailable(scenario: &str, error: &Unavailable, double: &Double) {
+    assert_eq!(error.workspace, double.workspace);
+    if matches!(scenario, "mcp-init-error" | "mcp-unknown-scenario") {
+        assert_session_contracts(error.contracts);
+        assert!(error.requested_path.is_none());
+        let UnavailableReason::Mcp(source) = &*error.reason else {
+            panic!("{scenario}: {error:?}")
+        };
+        let debug = format!("{source:?}");
+        if scenario == "mcp-init-error" {
             assert!(
                 debug.starts_with("Rejected { operation: Initialize,"),
                 "{debug}"
             );
             assert_debug_raw(&debug, r#""code":-32602,"message":"placeholder"#);
+        } else {
+            assert!(debug.starts_with("NoResponse("), "{debug}");
         }
-        ("mcp-unknown-scenario", InspectUnavailableReason::Mcp(source)) => {
-            assert!(format!("{source:?}").starts_with("NoResponse("));
-        }
-        _ => panic!("{scenario}: {error:?}"),
-    }
-    if matches!(scenario, "mcp-init-error" | "mcp-unknown-scenario") {
         assert!(error.tool_list.is_none());
     } else {
+        assert_inspect_contracts(error.contracts);
+        assert_eq!(error.requested_path.as_ref(), Some(&double.file));
+        assert_tool_unavailable(scenario, &error.reason);
         let list = error
             .tool_list
             .as_ref()
@@ -514,6 +572,10 @@ fn assert_unavailable(scenario: &str, error: &InspectUnavailable, double: &Doubl
             tools.iter().map(|t| t.get()).collect::<Vec<_>>(),
             list.tools.iter().map(|t| t.get()).collect::<Vec<_>>()
         );
+        if let UnavailableReason::Shape(ErrorKind::Shape { excerpt, .. }) = &*error.reason {
+            let schema = raw_field(list.tools[0].get(), "inputSchema");
+            assert_excerpt(excerpt, &raw_field(&schema, "properties"));
+        }
     }
 }
 
@@ -572,6 +634,7 @@ fn exercise_scenario(scenario: &str) {
     let preparation = block_on(drive(&mut events, session.prepare(), &mut journal));
     let mut paths = Vec::new();
     let mut responses = Vec::new();
+    let mut inspect_unavailable = None;
     if preparation.is_ok() {
         if scenario == "normal" {
             // HC-210, §9.2: lexical rejection, no second process or filesystem lookup.
@@ -603,39 +666,45 @@ fn exercise_scenario(scenario: &str) {
                 paths.push((path.clone(), expected, session.inspect(path)));
             }
         }
-        let first = session
-            .inspect(double.file.clone())
-            .expect("prepared valid path");
-        if scenario == "mcp-ping" {
-            // §9.1: inspect enqueues synchronously. Both calls precede ANY event poll,
-            // so FIFO stdin puts call 2 before the ping reply regardless of scheduling.
-            let second = session
-                .inspect(double.file.clone())
-                .expect("second queued call");
-            let second = block_on(drive(&mut events, second, &mut journal));
-            if !matches!(&second.outcome, InspectOutcome::Mcp(error)
+        match session.inspect(double.file.clone()) {
+            Err(error) => inspect_unavailable = Some(error),
+            Ok(first) if scenario == "mcp-ping" => {
+                // §9.1: inspect enqueues synchronously. Both calls precede ANY event poll,
+                // so FIFO stdin puts call 2 before the ping reply regardless of scheduling.
+                let second = session
+                    .inspect(double.file.clone())
+                    .expect("second queued call");
+                let second = block_on(drive(&mut events, second, &mut journal));
+                if !matches!(&second.outcome, InspectOutcome::Mcp(error)
                     if format!("{error:?}").starts_with("Rejected { operation: CallTool,"))
-            {
-                // A broken double that overwrites call 1 must fail, not leave
-                // this test waiting forever for the lost first response.
-                session.close_stdin();
+                {
+                    // A broken double that overwrites call 1 must fail, not leave
+                    // this test waiting forever for the lost first response.
+                    session.close_stdin();
+                }
+                let first = block_on(drive(&mut events, first, &mut journal));
+                responses.extend([first, second]);
             }
-            let first = block_on(drive(&mut events, first, &mut journal));
-            responses.extend([first, second]);
-        } else {
-            if scenario == "mcp-silent" {
-                // Accepted writes drain before EOF (interface 10). No sleep/retry/cancel.
-                session.close_stdin();
+            Ok(first) => {
+                if scenario == "mcp-silent" {
+                    // Accepted writes drain before EOF (interface 10). No sleep/retry/cancel.
+                    session.close_stdin();
+                }
+                responses.push(block_on(drive(&mut events, first, &mut journal)));
             }
-            responses.push(block_on(drive(&mut events, first, &mut journal)));
         }
     }
+    // §9.1 / §10.1: even an empty tool list keeps the session alive until
+    // explicit close. Capture before close; assert only after reaping the child.
+    let ready_before_close = session.ready().is_some();
+    let ended_before_close = session.end_reason().is_some();
     // Reap before asserting payloads: even a contract failure leaves no running double.
     let exit =
         block_on(drive(&mut events, session.close(), &mut journal)).expect("cooperative close");
     journal.extend(block_on(
         events.map(|e| format!("{e:?}")).collect::<Vec<_>>(),
     ));
+    assert!(session.ready().is_none(), "close clears readiness");
     drop(session);
     assert_eq!(
         exit.code,
@@ -679,33 +748,40 @@ fn exercise_scenario(scenario: &str) {
     }
     assert_eq!(
         preparation.is_err(),
-        matches!(
-            scenario,
-            "mcp-no-tools"
-                | "mcp-no-path"
-                | "mcp-extra-required"
-                | "mcp-duplicate-properties"
-                | "mcp-init-error"
-                | "mcp-unknown-scenario"
-        ),
+        matches!(scenario, "mcp-init-error" | "mcp-unknown-scenario"),
         "{scenario}: {preparation:?}"
     );
     match preparation {
         Err(error) => {
             assert_unavailable(scenario, &error, &double);
             assert!(responses.is_empty(), "unavailable never calls inspect");
+            assert!(inspect_unavailable.is_none());
         }
         Ok(ready) => {
             assert_ready(&ready, &double, scenario);
+            if inspection_unavailable(scenario) {
+                assert!(ready_before_close, "feature rejection retains ready");
+                assert!(!ended_before_close, "explicit close ends the double");
+                assert_unavailable(
+                    scenario,
+                    inspect_unavailable
+                        .as_ref()
+                        .expect("local inspection rejection"),
+                    &double,
+                );
+                assert!(responses.is_empty(), "unavailable never sends a tool call");
+                return;
+            }
+            assert!(inspect_unavailable.is_none(), "{inspect_unavailable:?}");
             for (path, expected, result) in paths {
                 let error = match result {
                     Err(error) => error,
                     Ok(_) => panic!("path escaped: {path:?}"),
                 };
-                assert_contracts(error.contracts);
+                assert_inspect_contracts(error.contracts);
                 assert_eq!(error.requested_path, Some(path));
                 assert!(
-                    matches!(*error.reason, InspectUnavailableReason::File(actual) if actual == expected)
+                    matches!(*error.reason, UnavailableReason::File(actual) if actual == expected)
                 );
             }
             for response in &responses {
@@ -753,13 +829,13 @@ fn exercise_scenario(scenario: &str) {
 fn invalid_executables_are_rejected_before_any_mcp_process_launch() {
     let double = Double::new("normal"); // A copy only; this test launches no process.
     for executable in [None, Some(PathBuf::new())] {
-        let error = InspectRequest::new(executable, double.workspace.clone())
+        let error = SessionRequest::new(executable, double.workspace.clone())
             .expect_err("missing executable");
         assert!(matches!(
             *error.reason,
-            InspectUnavailableReason::MissingExecutable
+            UnavailableReason::MissingExecutable
         ));
-        assert_contracts(error.contracts);
+        assert_session_contracts(error.contracts);
     }
     let shim = double.directory.join("fake.cmd");
     fs::write(&shim, b"@exit /b 97\n").expect("unexecuted shim fixture");
@@ -771,14 +847,14 @@ fn invalid_executables_are_rejected_before_any_mcp_process_launch() {
         (double.directory.join("missing.exe"), "MissingExecutable"),
         (shim, "ScriptShim"),
     ] {
-        let request = InspectRequest::new(Some(executable.clone()), double.workspace.clone())
+        let request = SessionRequest::new(Some(executable.clone()), double.workspace.clone())
             .expect("lexical request");
         let error = match block_on(request.connect()) {
             Err(error) => error,
             Ok(_) => panic!("must reject before launch"),
         };
-        assert_contracts(error.contracts);
-        let InspectUnavailableReason::Execution(source) = &*error.reason else {
+        assert_session_contracts(error.contracts);
+        let UnavailableReason::Execution(source) = &*error.reason else {
             panic!("{error:?}")
         };
         assert_eq!(format!("{:?}", source.kind), expected);
