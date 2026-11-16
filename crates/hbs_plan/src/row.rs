@@ -1,0 +1,193 @@
+use hbs_catalog::{Catalog, CommandKind, Knowledge, Lookup};
+use hbs_doc::{Column, Input, ParamLookup, ParamValue, Row};
+
+use crate::{
+    Basis, DirectWait, DirectWaitSource, Fact, Issue, Outcome, PlannedMillis, PlannedRow, Reason,
+    RowKind, Rule,
+};
+
+pub(crate) fn plan_row(row: &Row, catalog: Option<&Catalog>) -> PlannedRow {
+    let command = row.cell(Column::Command).map(|cell| match cell.input() {
+        Input::Value(text) => Input::Value(text.to_owned()),
+        Input::Empty => Input::Empty,
+        Input::DashAsEmpty => Input::DashAsEmpty,
+        Input::Unresolved(reason) => Input::Unresolved(reason),
+    });
+    let classification = classify(row, catalog);
+    let window = window_time(row);
+    let direct_wait = if classification.value() == Some(&RowKind::Wait) {
+        Some(direct_wait(row, &classification, &window))
+    } else {
+        None
+    };
+    PlannedRow {
+        id: row.id,
+        line: row.line,
+        span: row.span,
+        tc: row.tc.clone(),
+        sequence: row.sequence.clone(),
+        command,
+        window_time: row.window_time.clone(),
+        classification,
+        window,
+        direct_wait,
+    }
+}
+
+fn classify(row: &Row, catalog: Option<&Catalog>) -> Fact<RowKind> {
+    let mut basis = Basis::default();
+    basis.rule(Rule::CatalogClassification);
+    let result = (|| {
+        let cell = row
+            .cell(Column::Command)
+            .ok_or(Reason::CommandCellUnavailable)?;
+        for assumption in cell.assumptions() {
+            basis.assume(assumption.contract_id());
+        }
+        let name = match cell.input() {
+            Input::Value(text) => text,
+            Input::Empty | Input::DashAsEmpty => return Err(Reason::CommandCellEmpty),
+            Input::Unresolved(reason) => return Err(Reason::DocumentInput(reason)),
+        };
+        let catalog = catalog.ok_or(Reason::CatalogUnavailable)?;
+        basis.evidence(&catalog.matching_evidence());
+        let matched = match catalog.lookup(name) {
+            Lookup::Missing => return Err(Reason::CommandMissing),
+            Lookup::Ambiguous(matches) => {
+                for matched in &matches {
+                    for name in &matched.names {
+                        basis.evidence(name.evidence);
+                    }
+                }
+                return Err(Reason::AmbiguousCommand {
+                    candidates: matches
+                        .iter()
+                        .map(|candidate| candidate.command_index)
+                        .collect(),
+                });
+            }
+            Lookup::Unique(matched) => matched,
+        };
+        basis.evidence(&matched.matching_evidence);
+        for name in &matched.names {
+            basis.evidence(name.evidence);
+        }
+        match &matched.command.kind {
+            Knowledge::NotProvided => Err(Reason::ClassificationNotProvided),
+            Knowledge::Provided { value, evidence } => {
+                basis.evidence(evidence);
+                match value {
+                    CommandKind::Action => Ok(RowKind::Action),
+                    CommandKind::Expect => Ok(RowKind::Expect),
+                    CommandKind::Wait => Ok(RowKind::Wait),
+                    CommandKind::Other(value) => Err(Reason::OtherClassification(value.clone())),
+                }
+            }
+        }
+    })();
+    fact(row, basis, result)
+}
+
+fn window_time(row: &Row) -> Fact<PlannedMillis> {
+    let mut basis = Basis::default();
+    basis.rule(Rule::WindowTimeInput);
+    for assumption in row.window_time.assumptions {
+        basis.assume(assumption.contract_id());
+    }
+    let value = match row.window_time.input {
+        Input::Value(ms) => Ok(PlannedMillis(ms)),
+        Input::Empty | Input::DashAsEmpty => {
+            basis.rule(Rule::EmptyWindowTimeIsZero);
+            basis.assume("HC-020");
+            if row.window_time.input == Input::DashAsEmpty {
+                basis.assume("HC-148");
+            }
+            Ok(PlannedMillis(0))
+        }
+        Input::Unresolved(hbs_doc::Uncertainty::LegacyTimeoutMeaning) => {
+            basis.assume("HC-147");
+            Err(Reason::LegacyTimeoutMeaning)
+        }
+        Input::Unresolved(reason) => Err(Reason::DocumentInput(reason)),
+    };
+    fact(row, basis, value)
+}
+
+fn direct_wait(
+    row: &Row,
+    classification: &Fact<RowKind>,
+    window: &Fact<PlannedMillis>,
+) -> Fact<DirectWait> {
+    let mut basis = classification.basis.clone();
+    for assumption in row.params.assumptions {
+        basis.assume(assumption.contract_id());
+    }
+    match row.params.lookup("waitTime") {
+        ParamLookup::Missing => {
+            basis.rule(Rule::WindowTimeDirectWait);
+            basis.merge(&window.basis);
+            Fact {
+                outcome: match &window.outcome {
+                    Outcome::Determined(duration) => Outcome::Determined(DirectWait {
+                        duration: *duration,
+                        source: DirectWaitSource::WindowTime,
+                    }),
+                    Outcome::Undetermined(issues) => Outcome::Undetermined(issues.clone()),
+                },
+                rows: vec![row.id],
+                basis,
+            }
+        }
+        ParamLookup::Unique(pair) => {
+            basis.rule(Rule::ExplicitDirectWait);
+            basis.assume("HC-189");
+            let value = match &pair.value {
+                Input::Empty | Input::DashAsEmpty => Err(Reason::EmptyWaitTime),
+                Input::Unresolved(reason) => Err(Reason::DocumentInput(*reason)),
+                Input::Value(ParamValue::ZeroLiteral) => Err(Reason::NonPositiveWaitTime),
+                Input::Value(ParamValue::FalseLiteral) => Err(Reason::WaitTimeNotation),
+                Input::Value(ParamValue::Text(text)) => parse_wait_time(text),
+            };
+            fact(
+                row,
+                basis,
+                value.map(|duration| DirectWait {
+                    duration,
+                    source: DirectWaitSource::ExplicitParam,
+                }),
+            )
+        }
+        ParamLookup::Ambiguous(_) => fact(row, basis, Err(Reason::AmbiguousWaitTime)),
+        ParamLookup::Unresolved { reason, .. } => {
+            fact(row, basis, Err(Reason::DocumentInput(reason)))
+        }
+    }
+}
+
+fn parse_wait_time(text: &str) -> Result<PlannedMillis, Reason> {
+    if text.is_empty() {
+        return Err(Reason::EmptyWaitTime);
+    }
+    if !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(Reason::WaitTimeNotation);
+    }
+    match text.parse::<u64>() {
+        Ok(0) => Err(Reason::NonPositiveWaitTime),
+        Ok(ms) => Ok(PlannedMillis(ms)),
+        Err(_) => Err(Reason::WaitTimeOverflow),
+    }
+}
+
+fn fact<T>(row: &Row, basis: Basis, value: Result<T, Reason>) -> Fact<T> {
+    Fact {
+        outcome: match value {
+            Ok(value) => Outcome::Determined(value),
+            Err(reason) => Outcome::Undetermined(vec![Issue {
+                row: Some(row.id),
+                reason,
+            }]),
+        },
+        rows: vec![row.id],
+        basis,
+    }
+}
