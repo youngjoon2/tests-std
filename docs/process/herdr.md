@@ -15,7 +15,7 @@ herdr 세션 이름은 `hbstudio`다. `dev-a`·`dev-b`는 `herdr agent rename`�
 
 ## 2. 규칙
 
-1. 보내기 직전에, 같은 명령 안에서 `herdr agent get`으로 확인한다: 종류, pane, 작업 폴더, 상태가 `idle` 또는 `done`, `focused`가 false, `state_change_seq`가 보드에 적어 둔 값과 같음. 하나라도 다르면 보내지 않는다. 사용자가 그 창을 쓰고 있을 수 있다. 화면(`herdr pane read <pane> --source visible`)도 읽어 대화상자가 없는지 본다. herdr 상태가 `done`이어도 대화상자가 떠 있을 수 있다(10절의 `/new`).
+1. 보내기 직전에, 같은 명령 안에서 `herdr agent get`으로 확인한다: 종류, pane, 작업 폴더, 상태가 `idle` 또는 `done`, `focused`가 false, `state_change_seq`가 보드에 적어 둔 값과 같음. 하나라도 다르면 보내지 않는다. 사용자가 그 창을 쓰고 있을 수 있다. 화면(`herdr pane read <pane> --source visible`)도 읽어 대화상자가 없는지 본다. herdr 상태가 `done`이어도 대화상자가 떠 있을 수 있다(10절의 `/new`). **예외는 진행 중인 작업에 추가 제약을 보낼 때 하나다.** 상태가 `working`이어도 보낸다. 종류, pane, 작업 폴더, `focused` false, 화면에 대화상자가 없음은 그대로 확인한다. 보내는 것은 제약을 적은 파일의 경로 한 줄이다. `--wait`를 붙이지 않는다(3.3절 끝: 진행 중인 턴의 완료가 일치할 수 있다). seq는 바뀌지 않으니 보드의 `last_seq`는 그대로 둔다(10절).
 2. PowerShell 도구에서, 작은따옴표로 감싼 한 줄만 보낸다. 그 줄에는 `/`, 백틱, `$`, 큰따옴표가 없어야 한다. 내용은 파일에 두고 경로만 보낸다. 경로는 `\`로 쓴다.
 3. 보낸 뒤 상태가 `working`으로 바뀌었는지 보고 pane 내용을 읽어 전달을 확인한다. 재전송은 한 번까지다.
 4. Tab(Codex의 대기열 입력)은 쓰지 않는다.
@@ -39,7 +39,7 @@ herdr 세션 이름은 `hbstudio`다. `dev-a`·`dev-b`는 `herdr agent rename`�
 
 ### 3.2 절차
 
-전송은 `ops\dispatch.ps1`로 한다. 직접 `herdr agent prompt`를 치지 않는다. 스크립트는 화면의 대화상자를 확인하지 않는다. 실행하기 전에 2절 1번대로 화면을 읽는다.
+전송은 `ops\dispatch.ps1`로 한다. 직접 `herdr agent prompt`를 치지 않는다. 진행 중인 작업에 추가 제약을 보낼 때만 직접 보낸다(2절 1번의 예외. 스크립트는 `working`이면 보내지 않는다). 스크립트는 화면의 대화상자를 확인하지 않는다. 실행하기 전에 2절 1번대로 화면을 읽는다.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File D:\hbstudio\ops\dispatch.ps1 -Target dev-a -Line '[dev-a] T012 r1: D:\hbstudio-wt\coord\tasks\T012-csv\brief.md를 읽고 수행' -ExpectSeq 31
@@ -82,6 +82,7 @@ herdr agent read dev-a --source visible                       # 지금 화면(�
 
 - `--until`이 없는 `wait`는 `idle`, `done`, `blocked` 중 하나에서 끝난다. `--timeout`이 없으면 끝없이 기다린다. 45분(2700000ms)은 출발값이다. 실제 턴 길이를 보고 조정한다.
 - 대기는 전달을 확인한 뒤에 건다. 그 전에 걸면 바뀌기 전의 `idle`에 바로 일치한다.
+- `/new` 뒤의 첫 지시에서는 이름이 사라질 수 있다(10절). 그때는 대기를 pane id(예: `w1:p4`)로 걸고, 이름은 `herdr agent rename`으로 다시 붙인다.
 - 대기가 끝나면 상태별로 한다. `idle`·`done`: 인수 점검(`manager.md` 6절). `blocked`: 6절. timeout인데 `working`: HEAD(`git -C <worktree> rev-parse HEAD`)와 pane 끝 20줄을 적어 두고 대기를 다시 건다. 두 번 연속 변화가 없으면 사용자에게 알린다.
 - 개발자는 턴을 끝낼 때 창 마지막 줄에 `REPORT T### rN <커밋> gate=PASS|FAIL`을 남긴다(`AGENTS.md` 7절). 이 줄은 단서일 뿐이다. 판단은 디스크에서 한다.
 - `idle`인데 보고서가 없으면 80줄을 읽고 분류한다: MISROUTED·STALE 응답(5절), 매니저에게 한 질문, 오류로 중단, 보고 없이 끝냄. 분류한 내용을 보드에 적는다. 같은 지시를 그냥 다시 보내지 않는다.
@@ -178,14 +179,18 @@ VERDICT T012 r1 <PASS | 수정 필요 | 판단 불가> <review 파일 경로>
 | 백그라운드 `wait`의 일치 | 종료 코드 0과 `agent_info` JSON을 낸다 |
 | 개발자의 데스크톱 자동화 | T002에서 개발자가 창을 확인하려고 computer-use로 창 활성화, Alt+F4, 닫기 클릭을 시도했다. 그 뒤 `AGENTS.md` 3절(Instruction-Rev 3)이 입력 합성을 금지한다 |
 | 에이전트 실행과 사용자 설정 | T003의 스파이크가 띄운 Claude·Codex 세션은 사용자의 기존 설정에 있는 MCP 서버를 함께 띄웠다. 실제 에이전트를 띄우는 작업은 사용자 결정(보드의 결정 대기) 전에는 배분하지 않는다 |
+| `ops\dispatch.ps1`의 종료 코드 3 | 2026-11-16 23:51 dev-a. `/new` 직후의 첫 지시에서 `NOT CONFIRMED`가 나왔다. 몇 초 뒤 pane을 읽으니 보낸 줄이 기록에 있고 상태는 `working`이었다. 다시 보내지 않았다. 새 대화의 첫 지시는 상태가 바뀌는 데 스크립트의 대기(`--wait`의 5000ms)보다 오래 걸릴 수 있다. 3.3절대로 처리하면 된다 |
+| 새 대화 직후의 `state_change_seq` | 대화상자에서 Enter로 새 대화가 열리면 seq가 오른다(2026-11-16 22:50 dev-b: 89 → 128). 그 직후에도 한 번 더 바뀔 수 있다. 2026-11-17 01:23 dev-b. 대화상자 Enter 뒤에 읽은 값으로 dispatch.ps1을 부르니 종료 코드 2였다. 화면을 읽고 seq를 다시 읽으니 255였고, 3초 뒤에도 같아서 그 값으로 보내 256으로 전달됐다. 그 뒤로는 seq가 두 번 연속 같을 때까지 기다렸다가 보낸다 |
+| 새 대화의 첫 지시 | 유실된 적은 없다(2026-11-16 23:51 dev-a, 2026-11-17 00:31·01:23 dev-b). 다만 위의 두 경우처럼 전달 확인이 늦거나 사전 확인에 걸린다 |
+| `/new` 뒤 herdr 이름 | 2026-11-16 23:12 dev-b. 새 대화의 첫 지시가 시작되자 `rename`으로 붙인 이름이 사라졌다(세션 id가 바뀜). 전송은 됐지만 이름으로 건 `herdr agent wait dev-b`가 `agent_not_found`로 바로 끝났다. `herdr agent rename w1:p4 dev-b`로 다시 붙이고 대기는 pane id로 다시 걸었다. `/new` 뒤에는 첫 지시를 보낸 다음 이름을 확인해 다시 붙이고, 대기는 pane id로 건다 |
+| `/new` 대화상자에 답한 횟수 | 2026-11-16 22:50부터 2026-11-17 00:31까지 여섯 번(dev-a, dev-b) 모두 1번 "Use current Git worktree"로 답했다. worktree는 늘지 않았다 |
+| 작업 중인 창에 한 줄 더 보내기 | 2026-11-17 00:00(dev-b T007)과 00:38(dev-b T009). 상태가 `working`일 때 `herdr agent prompt w1:p4 '<추가 제약 파일 경로>'`를 `--wait` 없이 보냈다. 화면에 그 줄이 뜨고 진행 중인 작업은 계속됐다(seq 207 그대로). 개발자는 그 줄을 진행 중인 작업의 추가 지시로 받았다. 2절 1번의 예외로 둔다 |
 
 ### 아직 관측하지 못함
 
 | 항목 | 확인할 것 |
 |---|---|
-| `ops\dispatch.ps1`의 종료 코드 3 | 보냈는데 전달이 확인되지 않는 경우의 실제 모습 |
 | `herdr agent prompt --wait`의 실패 | `agent_prompt_stalled`, `timeout`, `agent_blocked`의 실제 출력과 종료 코드 |
 | `state_change_seq` | 사용자가 입력란에 글자만 쳤을 때도 바뀌는지. 바뀌지 않으면 사전 확인이 그 경우를 잡지 못한다 |
-| 새 대화의 첫 지시 | `/new`의 대화상자에서 현재 worktree를 고른 뒤 첫 지시가 유실되는지 |
 | 한도 대화상자 | "모델을 바꿀까요?"가 `blocked`로 잡히는지와 실제 문구 |
 | 백그라운드 `wait`의 timeout | timeout일 때의 출력과 종료 코드 |

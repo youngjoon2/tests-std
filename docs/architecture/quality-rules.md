@@ -36,7 +36,7 @@
 | 6 | UI 글꼴 크기 | 정수 px. 허용 범위는 위젯 키트 지시서에서 근거와 함께 정한다(Zed는 6–100) | 16 | 즉시. 간격도 이 크기에 비례한다([출발점]) | ADR 0009. Zed `ui_font_size` 16 (`default.json:71`), "1rem = ui_font_size" (참고서 2.7절) |
 | 7 | 내용 글꼴 크기 | 정수 px. 허용 범위는 미정이다. 대상은 원문 줄 목록과 셀 값이다([출발점]) | 15 | 즉시 | ADR 0009. Zed `buffer_font_size` 15 (`default.json:41`) |
 
-위 표의 Zed 출처는 고정 커밋 `e8bc16acee5ae1937600d571d441c4b5d7b0d288` 기준이다. 이하 "참고서"는 조율 폴더의 `notes\zed-reference.md`를 뜻한다.
+위 표의 Zed 출처는 고정 커밋 `e8bc16acee5ae1937600d571d441c4b5d7b0d288` 기준이다. 이하 "참고서"는 `docs/spec/zed-reference.md`(Zed 기준 참고서)다.
 
 **M1 미정.** 에이전트 경로가 어댑터를 가리키는지 CLI를 가리키는지, 경로 하나로 충분한지는 M5 전에 정한다(참고서 3.4절·7장 C13). Claude 어댑터 exe는 같은 폴더의 `claude.exe`나 `CLAUDE_CODE_EXECUTABLE`이 가리키는 CLI가 필요하고, codex-acp는 `node.exe` + entry + Codex 패키지다. 이 사실을 근거로 경로의 의미나 자동 탐색 방식을 임의로 확정하지 않는다.
 
@@ -202,7 +202,7 @@ TS-7의 주입 상황(계획 9장): busy / 상태 파일 없는 exit 4 / job 생
 | ID | 규칙 |
 |---|---|
 | LC-1 | 외부 의존성은 허용 라이선스만 쓴다. 목록과 예외 절차는 `dependencies.md`에 있다 |
-| LC-2 | GPL인 Zed 크레이트에 의존하지 않고, 코드를 옮길 목적으로 열어 보지도 않는다: ui, theme, editor, rope, text, fuzzy, markdown, picker, menu, settings, workspace, debugger_ui, dap, icons, assets. 이 목록에 없는 Zed 크레이트도 쓰기 전에 그 크레이트의 라이선스를 확인한다 |
+| LC-2 | GPL인 Zed 크레이트에 의존하지 않고, 코드를 옮길 목적으로 열어 보지도 않는다: ui, theme, theme_settings, editor, rope, text, fuzzy, markdown, picker, menu, settings, workspace, title_bar, platform_title_bar, debugger_ui, dap, icons, assets. 이 목록에 없는 Zed 크레이트도 쓰기 전에 그 크레이트의 라이선스를 확인한다. gpui의 같은 저장소 전이 의존(scheduler, ztracing, ztracing_macro, derive_refineable. Apache-2.0)은 lock에 들어와도 되고 직접 의존으로 쓰지 않는다 |
 | LC-3 | Apache-2.0 출처(gpui 예제 등)를 고쳐 쓴 코드는 출처를 남긴다: 저장소, 커밋, 파일 경로, 라이선스. 파일 머리 주석과 고지문 양쪽에 적는다 |
 | LC-4 | Zed의 모양, 구성, 동작을 따르고 코드는 직접 쓴다(ADR 0009). Zed 코드 도입 여부는 미정이며 사용자 답 전에는 이 경계를 유지한다(참고서 1.2절·8장 Q3). One Dark/One Light는 색 값만 가져오고 MIT 고지에 "Copyright (c) 2014 GitHub Inc."를 적는다(`assets/themes/one/LICENSE`). 아이콘은 upstream Lucide 원본에서 가져오고 Lucide ISC와 Feather 유래분의 MIT("Copyright (c) 2013-present Cole Bemis")를 함께 고지한다. Zed의 아이콘 폴더에서 복사하지 않는다(Zed 전용 그림과 벤더 로고가 섞여 있다) |
 | LC-5 | 출처를 모르는 코드를 붙여 넣지 않는다. 외부에서 가져온 코드는 보고서에 출처와 라이선스를 적는다 |
