@@ -151,6 +151,7 @@ name = "hbs_agent"
 version = "0.1.0"
 dependencies = [
  "futures",
+ "hbs_doc",
  "hbs_rpc",
  "serde_json",
 ]
