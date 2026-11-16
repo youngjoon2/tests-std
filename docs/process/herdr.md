@@ -21,7 +21,7 @@ herdr 세션 이름은 `hbstudio`다. `dev-a`·`dev-b`는 `herdr agent rename`�
 4. Tab(Codex의 대기열 입력)은 쓰지 않는다.
 5. 완료는 Codex의 알림이 아니라 디스크에서 읽는다: 보고서가 있고, worktree가 깨끗하고, HEAD가 보고서의 커밋과 같다(`manager.md` 6절).
 6. 기다림은 백그라운드 `herdr agent wait`로 한다.
-7. 대화상자는 내용을 읽고 사용자에게 여쭙는다. 답하지 않는다.
+7. 대화상자는 내용을 읽고 6절의 기준으로 판단한다. 일상적인 선택은 답하고 보드에 적는다. 그 밖은 답하지 않고 사용자에게 여쭙는다.
 8. 사용자 지시 없이 세션, pane, 탭을 열거나 닫지 않는다. 계획이 승인한 것은 부트스트랩의 Codex 재시작 한 번이다.
 9. Codex에게 턴 안에서 기다리라고 시키지 않는다. 막히면 중간 커밋, 보고, 종료다.
 
@@ -99,7 +99,11 @@ herdr agent read dev-a --source visible                       # 지금 화면(�
 
 ## 6. 대화상자와 한도
 
-- 상태가 `blocked`이거나 `agent_blocked`를 받으면 `herdr agent read <대상> --source visible`로 내용을 읽고 사용자에게 그대로 전한다. 어떤 대화상자에도 답하지 않는다. 폴더 신뢰 확인도 같다.
+- 대화상자가 보이면(상태 `blocked`, `agent_blocked`, 또는 2절 1번의 화면 읽기) `herdr agent read <대상> --source visible`로 내용을 읽는다.
+- **매니저가 판단해 답한다.** 사용자 허락(2026-11-16): `/new`의 대화상자에 대해 "너가 항상 눌러도 돼", 이어서 "너가 알아서 판단하에 누르면돼". 판단의 기준은 이렇다.
+  - 답하는 것: 작업을 계속하는 데 필요한 일상적인 선택이고, 답이 이 PC의 배치와 절차에서 하나로 정해지는 것. 지금까지의 예: `/new` 뒤 "Where should the new conversation run?"의 1번(현재 worktree 유지), `D:\hbstudio-wt\dev-a`와 `dev-b`의 "Trust this folder?"의 1번.
+  - 답하지 않고 사용자에게 전하는 것: 비용, 계정, 설치 상태를 바꾸거나 되돌릴 수 없는 것. 한도 신호인 모델 변경, 업데이트 설치, 로그인과 결제, 파일 삭제나 덮어쓰기 확인, 처음 보는 종류라 결과를 알 수 없는 것.
+  - 누르기 전에 화면이 그 대화상자이고 고르려는 항목이 선택되어 있는지 읽어서 확인한다. `focused`가 true면 누르지 않는다. 누른 뒤 화면을 다시 읽는다. 원문과 고른 답을 보드에 적는다.
 - **"모델을 바꿀까요?"는 Codex 한도 신호다.** 답하지 않는다. 두 개발자 모두에게 배분을 멈추고, 보드 머리의 Codex 한도를 `신호 있음`으로 고치고, 사용자에게 알린다. 다시 시작할 시점과 방식은 사용자가 정한다.
 
 ## 7. 하지 않는 것
@@ -108,11 +112,11 @@ herdr agent read dev-a --source visible                       # 지금 화면(�
 |---|---|
 | Tab으로 대기열에 넣기 | 낡은 지시가 나중에 실행된다 |
 | Git Bash에서 보내기 | 계획이 PowerShell로 정했다. Bash는 인용과 경로 처리가 다르다 |
-| 대화상자에 답하기 | 사용자의 결정이다 |
+| 6절이 사용자에게 전하라고 한 대화상자에 답하기 | 사용자의 결정이다 |
 | pane을 읽지 않고 재전송 | 같은 지시가 두 번 실행될 수 있다 |
 | `focused`가 true인 창에 보내기 | 사용자가 입력 중일 수 있다 |
 | `working`인 개발자에게 보내기 | 진행 중인 턴에 끼어든다 |
-| `/`가 든 줄 보내기 | 계획 6.4가 금한다. 줄 머리의 `/`는 Codex 명령으로 해석된다. 예외는 둘뿐이다: 작업이 바뀔 때 새 대화를 여는 `/new`(계획 6.6의 "새 대화". 사용자가 2026-11-16에 묻지 않고 보내도 된다고 확인했다. 2026-11-16 관측: 새 대화가 바로 열리지 않고 어디서 실행할지 묻는 대화상자가 뜬다, 10절. 그 대화상자에 매니저가 답해도 되는지는 사용자 결정 대기다. 답이 오기 전에는 `/new`를 보내지 않는다. Instruction-Rev가 그대로이면 같은 대화에 다음 지시를 보내고 보드에 그렇게 적는다), 재시작 런북의 `/quit`(`setup.md` 4절. 부트스트랩 뒤의 재시작은 매번 사용자에게 여쭙는다). 둘 다 `ops\dispatch.ps1`이 거절하므로 2절 1번의 확인을 직접 한 뒤 `herdr agent prompt <pane> '/new'`로 보내고 pane을 읽는다 |
+| `/`가 든 줄 보내기 | 계획 6.4가 금한다. 줄 머리의 `/`는 Codex 명령으로 해석된다. 예외는 둘뿐이다: 작업이 바뀔 때 새 대화를 여는 `/new`(계획 6.6의 "새 대화". 사용자가 2026-11-16에 묻지 않고 보내도 된다고 확인했다. 2026-11-16 관측: 새 대화가 바로 열리지 않고 어디서 실행할지 묻는 대화상자가 뜬다, 10절. 그 대화상자에는 매니저가 1번(현재 worktree 유지)으로 답한다, 6절. `/new`를 보낸 뒤 화면에서 그 대화상자와 1번이 선택된 것을 확인하고 `herdr agent send-keys <pane> enter`를 보낸다. 그 뒤 화면을 다시 읽어 새 대화가 열렸는지와 `git worktree list`의 수가 그대로인지 본다), 재시작 런북의 `/quit`(`setup.md` 4절. 부트스트랩 뒤의 재시작은 매번 사용자에게 여쭙는다). 둘 다 `ops\dispatch.ps1`이 거절하므로 2절 1번의 확인을 직접 한 뒤 `herdr agent prompt <pane> '/new'`로 보내고 pane을 읽는다 |
 | `herdr pane send-text`·`run`으로 지시 보내기 | 재시작 런북에서 셸에 명령을 넣을 때만 쓴다 |
 | Claude 창에 herdr로 입력하기 | 9절의 메시지를 쓴다 |
 
@@ -168,7 +172,8 @@ VERDICT T012 r1 <PASS | 수정 필요 | 판단 불가> <review 파일 경로>
 | 폴더 신뢰 대화상자 | 새 폴더에서 처음 띄우면 "Trust this folder?"가 뜨고 `blocked`로 잡힌다. `herdr agent send-keys <pane> enter`로 1번을 골랐다(사용자 허락 범위는 `setup.md` 4절) |
 | 시작 직후의 `wait` | Enter 직후 몇 초는 `agent_not_found`가 난다. 10초쯤 뒤에 건다 |
 | `/new` (Codex 0.167.0) | `herdr agent prompt <pane> '/new'`는 명령으로 처리된다. 바로 새 대화가 열리지 않고 "Where should the new conversation run?"(1. Use current Git worktree / 2. Create new Git worktree, enter select · esc back) 대화상자가 뜬다. herdr 상태는 `blocked`가 아니라 `done` 그대로이고 `state_change_seq`도 바뀌지 않는다 |
-| 같은 대화에 다음 작업 보내기 | `/new` 없이 `ops\dispatch.ps1`로 다음 지시를 보냈고 전달됐다(T003 뒤 T001 r2) |
+| `/new` 대화상자에서 Enter | 1번이 선택된 상태에서 `herdr agent send-keys <pane> enter`를 보내자 새 대화가 열렸다(dev-b, 22:50). `state_change_seq`가 89에서 128로 올랐고 상태는 `done`이었다. worktree 수(5)와 브랜치는 그대로였다. 대화상자는 `/new`를 보낸 뒤 한 시간 넘게 떠 있었고 그동안 저절로 닫히지 않았다 |
+| 같은 대화에 다음 작업 보내기 | `/new` 없이 `ops\dispatch.ps1`로 다음 지시를 보냈고 전달됐다(T003 뒤 T001 r2, T003 r2, T005). 대화상자에 답할 수 없던 동안의 임시 방식이었다 |
 | 인자 없는 `ccodex`로 다시 띄우기 | `/quit` 뒤 셸에 `ccodex`를 넣어 다시 띄웠다(dev-a). 이름이 없어져 다시 붙였다. 하단 표시는 "GPT-6-Astra xhigh"였다 |
 | 백그라운드 `wait`의 일치 | 종료 코드 0과 `agent_info` JSON을 낸다 |
 | 개발자의 데스크톱 자동화 | T002에서 개발자가 창을 확인하려고 computer-use로 창 활성화, Alt+F4, 닫기 클릭을 시도했다. 그 뒤 `AGENTS.md` 3절(Instruction-Rev 3)이 입력 합성을 금지한다 |

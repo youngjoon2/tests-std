@@ -144,7 +144,7 @@ ccodex
 - 경위: 부트스트랩 때 worktree 폴더에서 `ccodex`로 띄우자 하단 표시가 dev-a는 "default", dev-b는 "xhigh"였다(재시작 전 `D:\hbstudio`에서는 둘 다 "ultra"였다). 매니저가 계획서의 "같은 설정(ultra)" 문구에 맞춘다고 `-m gpt-6-astra -c 'model_reasoning_effort="ultra"'`를 붙여 다시 띄웠고, 사용자가 `ccodex`로 실행하면 된다고 바로잡았다. 계획서 8장 6단계에 적힌 실행 줄은 이 지시로 대체됐다.
 - 4단계: pane에서 `.\ops\env.ps1`이 그대로 실행됐다(실행 정책 RemoteSigned).
 - 5단계: 넣은 뒤 읽어서 대조하고, 다르면 Enter를 누르지 않고 `herdr pane send-keys w1:p2 esc`로 지운 뒤 멈춘다. 따옴표가 든 줄을 넣어야 할 일이 생기면: PowerShell 5.1은 외부 프로그램에 인자를 넘길 때 안쪽 큰따옴표를 떨어뜨리므로 `\"`로 써야 한다.
-- 대화상자: 새 폴더에서 처음 띄우면 "Trust this folder?"가 뜨고 herdr는 `blocked`로 잡는다. 사용자가 `D:\hbstudio-wt\dev-a`와 `D:\hbstudio-wt\dev-b` 두 경로에 한해 매니저가 "1. Trust and continue"를 고르는 것을 허락했다(2026-11-16). 누르기 전에 화면이 그 대화상자이고 커서가 1번에 있는지 읽어서 확인한다. 그 밖의 대화상자(모델 전환, 업데이트 등)는 답하지 않고 사용자에게 여쭙는다. 시작 화면의 "Update available!" 상자는 대화상자가 아니라 안내문이다.
+- 대화상자: 새 폴더에서 처음 띄우면 "Trust this folder?"가 뜨고 herdr는 `blocked`로 잡는다. 사용자가 `D:\hbstudio-wt\dev-a`와 `D:\hbstudio-wt\dev-b` 두 경로에 한해 매니저가 "1. Trust and continue"를 고르는 것을 허락했다(2026-11-16). 누르기 전에 화면이 그 대화상자이고 커서가 1번에 있는지 읽어서 확인한다. 그 밖의 대화상자는 `herdr.md` 6절의 기준으로 판단한다. 모델 전환과 업데이트 설치는 답하지 않고 사용자에게 여쭙는다. 시작 화면의 "Update available!" 상자는 대화상자가 아니라 안내문이다.
 - Codex가 끝난 pane의 셸에는 이전 출력이 남아 화면이 겹쳐 보인다. `herdr pane run w1:p2 'Clear-Host'`로 지우고 읽으면 대조가 쉽다.
 
 READY 확인 지시(한 줄):
