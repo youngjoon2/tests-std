@@ -8,6 +8,9 @@
 #      check the modules that do not use gpui would build and pass on the wrong toolchain silently.
 #   3. Stops git from opening credential prompts.
 #
+# Run it with the current folder inside your own worktree. The script refuses to start rustc in a
+# folder that has no rustup override for the pinned toolchain.
+#
 # If a condition does not hold the script stops; it never repairs anything.
 # How to repair: docs\process\setup.md.
 # Environment variables are per process, so the changes stay in this shell without dot-sourcing.
@@ -27,6 +30,28 @@
     }
     if ($env:RUSTUP_TOOLCHAIN) {
         throw "RUSTUP_TOOLCHAIN is set ($env:RUSTUP_TOOLCHAIN). This repository selects the toolchain with a per-directory rustup override."
+    }
+
+    # rustc must not start before this check. In a folder that no override covers, rustup follows
+    # the nearest rust-toolchain file with the machine default host (GNU) and begins installing
+    # that toolchain. This happened once when the script ran from a cargo checkout folder.
+    $here = (Get-Location).ProviderPath.TrimEnd('\')
+    $wanted = '1.98.1-x86_64-pc-windows-msvc'
+    $overrideRoots = @(& (Join-Path $cargoBin 'rustup.exe') override list | ForEach-Object {
+        $parts = "$_" -split "`t"
+        if ($parts.Count -eq 2 -and $parts[1].Trim() -eq $wanted) { $parts[0].Trim().TrimEnd('\') }
+    })
+    if ($LASTEXITCODE -ne 0) {
+        throw "rustup override list failed (exit $LASTEXITCODE)"
+    }
+    $covered = $false
+    foreach ($root in $overrideRoots) {
+        if ($here -eq $root -or $here.StartsWith($root + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
+            $covered = $true
+        }
+    }
+    if (-not $covered) {
+        throw "No rustup override for $wanted covers this folder ($here). Run env.ps1 with the current folder inside your own worktree. rustc was not started."
     }
 
     $info = & (Join-Path $cargoBin 'rustc.exe') -vV
