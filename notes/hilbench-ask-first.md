@@ -1,6 +1,6 @@
 # hilbench 측에 먼저 물을 것 (한 장 요약)
 
-- 작성: reviewer-hbstudio-2, 2026-11-17. 근거: `docs\contracts\questions-for-hilbench.md`(Q-01~Q-54), 제안서 `docs\contracts\proposals\P1~P8`, 보드 결정 대기 10번, `notes\drafts\M6-run-results-split.md` 4절.
+- 작성: reviewer-hbstudio-2, 2026-11-17. 근거: `docs\contracts\questions-for-hilbench.md`(Q-01~Q-58), 제안서 `docs\contracts\proposals\P1~P8`, 보드 결정 대기 10번, `notes\drafts\M6-run-results-split.md` 4절.
 - 전달할 것: 질문 목록 파일 하나와 제안서 폴더(문서 여덟 편). 아래 표는 그 가운데 **먼저 답을 받을수록 좋은 순서**다. 번호로 짧게 답해 주시면 된다("미정", "버전마다 다름", "이 KB 카드를 보라"도 도움이 된다).
 - 말의 뜻
   - "미확정": hbstudio가 계산할 근거가 없어 값을 정하지 않고 그 이유를 보인다는 뜻이다.
@@ -27,5 +27,5 @@
 
 - 1위가 가장 중요하다. 이것이 없으면 hbstudio의 핵심 화면(슬롯과 다이어그램)이 실제 연결에서 뜻을 갖지 못한다. 2위는 한 번에 가장 많이 푼다.
 - 6~11위는 실행·결과 단계에 필요하다. 그 단계의 작업 순서도 이 순서다(M6 나눔 4절).
-- Q-55~Q-58은 다음 문서 병합 때 질문 목록 파일에 들어간다. 전달은 그 뒤에 하는 것이 좋다.
+- Q-55~Q-58(결과 받기, 시작 실패의 보장, 조회 간격)도 질문 목록 파일에 들어 있다(main d0b05ab). 지금의 파일을 그대로 전달하면 된다.
 - 제안서는 모두 "요청"이다. 거절이어도 hbstudio는 오른쪽 칸처럼 동작한다. 수용한다면 capabilities에 나타날 이름과 예상 시점을 알려 달라고 하면 된다(Q-45).
