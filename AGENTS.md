@@ -1,14 +1,14 @@
 # hbstudio 에이전트 지침
 
-Instruction-Rev: 1
+Instruction-Rev: 2
 
 이 저장소에서 일하는 모든 에이전트의 공통 지침이다. Codex 개발자에게는 이 파일이 역할 문서 전부다. Claude 세션(매니저, 리뷰어)은 `CLAUDE.md`가 가리키는 역할 문서를 더 읽는다. 이 파일을 고치는 것은 매니저뿐이다.
 
 ## 0. 너는 누구인가
 
 - 작업 폴더 이름이 `dev-a` 또는 `dev-b`인 Codex 세션은 **개발자**다.
-  - `dev-a` 트랙: 코어·연동. gpui를 쓰지 않는 모듈.
-  - `dev-b` 트랙: UI. 위젯, 셸, 뷰.
+  - `dev-a` 트랙: 코어·연동. gpui를 쓰지 않는 모듈과, 화면이 쓰는 서비스를 묶는 모델 계층(`hbs_project`).
+  - `dev-b` 트랙: UI. 위젯, 셸, 뷰, 실행 파일.
 - 지시는 매니저가 한 줄로 보낸다: `[dev-a] T012 r1: <지시서 경로>를 읽고 수행`.
   - 꼬리표가 자기 이름이 아니면 아무것도 하지 말고 `MISROUTED`라고만 답한다.
   - 이미 끝낸 회차의 지시면 `STALE`이라고만 답한다.
@@ -120,6 +120,7 @@ Instruction-Rev: 1
 | 문서 | 내용 |
 |---|---|
 | `docs/01~05_*.md` | hilbench 쪽 인계 문서 원본. hilbench에 관한 유일한 사실 출처. 고치지 않는다 |
+| `docs/plan.md` | 2026-11-16에 승인된 계획 원본. 다른 문서의 "계획 N장"이 가리키는 파일 |
 | `docs/roadmap.md` | 단계(M0~M8)와 종료 조건, 사용자에게 다시 묻는 지점 |
 | `docs/spec/requirements.md` | 요구사항 전체와 수용 체크리스트 |
 | `docs/spec/ux.md` | 화면 배치, 상태 표시 용어, 스타일 기준 |
@@ -128,6 +129,7 @@ Instruction-Rev: 1
 | `docs/architecture/quality-rules.md` | 성능, 설정, fallback 대체 방식, 테스트, Windows 규칙 |
 | `docs/architecture/dependencies.md` | 허용 의존성과 요청 절차 |
 | `docs/architecture/interfaces.md` | 접점 목록과 각 접점이 보장할 것 |
+| `docs/interfaces/` | 접점별 설명 문서. 접점을 제안하는 개발자가 쓴다 |
 | `docs/contracts/assumed-contract.md` | hilbench에 대한 가정 목록 |
 | `docs/contracts/proposals/` | hilbench에 낼 제안서 |
 | `docs/process/workflow.md` | 작업 수명주기, 지시서·보고서·리뷰 형식, gate |

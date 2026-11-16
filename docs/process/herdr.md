@@ -1,0 +1,166 @@
+# herdr 제어 절차
+
+이 문서는 매니저가 herdr로 Codex 창(dev-a, dev-b)에 지시를 보내고, 기다리고, 읽는 방법과 매니저·리뷰어 사이의 연락 방법을 정한다. 매니저가 관리한다. 근거는 승인된 계획(`docs\plan.md`) 6.4다. 명령 문법은 2026-11-16에 이 PC의 `herdr --help` 출력으로 확인했다. 실제 동작 중 아직 보지 못한 것은 10절에 모았다. 용어는 `docs\spec\glossary.md`와 `workflow.md` 1절에 있다.
+
+## 1. 대상
+
+| 이름 | pane | 종류 | 작업 폴더 | herdr로 입력 |
+|---|---|---|---|---|
+| dev-a | w1:p2 | codex | `D:\hbstudio-wt\dev-a` | 매니저만 |
+| dev-b | w1:p4 | codex | `D:\hbstudio-wt\dev-b` | 매니저만 |
+| manager-hbstudio | w1:p1 | claude | `D:\hbstudio` | 하지 않는다 |
+| reviewer-hbstudio | w1:p3 | claude | `D:\hbstudio` | 하지 않는다(9절의 메시지를 쓴다) |
+
+herdr 세션 이름은 `hbstudio`다. `dev-a`·`dev-b`는 `herdr agent rename`으로 붙인 이름이다(`setup.md` 3.5). 이름이 없으면 pane id를 대상으로 쓴다. 리뷰어는 어떤 창에도 입력하지 않는다.
+
+## 2. 규칙
+
+1. 보내기 직전에, 같은 명령 안에서 `herdr agent get`으로 확인한다: 종류, pane, 작업 폴더, 상태가 `idle` 또는 `done`, `focused`가 false, `state_change_seq`가 보드에 적어 둔 값과 같음. 하나라도 다르면 보내지 않는다. 사용자가 그 창을 쓰고 있을 수 있다.
+2. PowerShell 도구에서, 작은따옴표로 감싼 한 줄만 보낸다. 그 줄에는 `/`, 백틱, `$`, 큰따옴표가 없어야 한다. 내용은 파일에 두고 경로만 보낸다. 경로는 `\`로 쓴다.
+3. 보낸 뒤 상태가 `working`으로 바뀌었는지 보고 pane 내용을 읽어 전달을 확인한다. 재전송은 한 번까지다.
+4. Tab(Codex의 대기열 입력)은 쓰지 않는다.
+5. 완료는 Codex의 알림이 아니라 디스크에서 읽는다: 보고서가 있고, worktree가 깨끗하고, HEAD가 보고서의 커밋과 같다(`manager.md` 6절).
+6. 기다림은 백그라운드 `herdr agent wait`로 한다.
+7. 대화상자는 내용을 읽고 사용자에게 여쭙는다. 답하지 않는다.
+8. 사용자 지시 없이 세션, pane, 탭을 열거나 닫지 않는다. 계획이 승인한 것은 부트스트랩의 Codex 재시작 한 번이다.
+9. Codex에게 턴 안에서 기다리라고 시키지 않는다. 막히면 중간 커밋, 보고, 종료다.
+
+## 3. 보내기
+
+### 3.1 한 줄 형식
+
+```
+[dev-a] T012 r1: D:\hbstudio-wt\coord\tasks\T012-csv\brief.md를 읽고 수행
+[dev-a] T012 r2: D:\hbstudio-wt\coord\tasks\T012-csv\fix-r2.md를 읽고 수행
+```
+
+- 꼬리표 `[dev-a]`는 받는 개발자, `T012`는 작업, `r1`은 회차다. 가리키는 파일은 넘긴 뒤 바뀌지 않는 파일이어야 한다.
+- 설명, 결함 내용, 여러 줄을 넣지 않는다. 전부 파일에 있다.
+
+### 3.2 절차
+
+전송은 `ops\dispatch.ps1`로 한다. 직접 `herdr agent prompt`를 치지 않는다. 이 스크립트는 이 PC에서 아직 실제 전송에 쓰인 적이 없다(10절).
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File D:\hbstudio\ops\dispatch.ps1 -Target dev-a -Line '[dev-a] T012 r1: D:\hbstudio-wt\coord\tasks\T012-csv\brief.md를 읽고 수행' -ExpectSeq 31
+```
+
+`-ExpectSeq`는 보드 세션 표의 `last_seq`다. 그 창에 처음 보낼 때만 생략한다. 스크립트가 하는 일:
+
+| 단계 | 내용 |
+|---|---|
+| 줄 검사 | 한 줄인지, 꼬리표 `[대상] `으로 시작하는지, 큰따옴표·백틱·`$`·`/`가 없는지 |
+| 사전 확인 | `herdr agent get <pane>`: 종류 codex, 작업 폴더, `focused` false, 상태 `idle`/`done`, `state_change_seq`가 `-ExpectSeq`와 같음 |
+| 전송(한 번) | `herdr agent prompt <pane> <줄> --wait --until working --until blocked --timeout 20000` |
+| 확인 | 다시 `herdr agent get`, 그리고 `herdr agent read <pane> --source recent-unwrapped --lines 20`으로 pane 끝을 출력 |
+
+| 종료 코드 | 출력 | 뜻 | 다음 행동 |
+|---|---|---|---|
+| 0 | `DELIVERED. Record seq N on the board.` | 상태가 `working`이거나 seq가 올랐다 | pane 끝에 보낸 줄이 있는지 본다. 보드를 `dispatched`로 고치고 `last_seq`를 적고 4절의 대기를 건다 |
+| 2 | `REFUSED: <이유>` | 아무것도 보내지 않았다 | 이유를 푼다. `focused`면 기다리고 사용자에게 그렇게 말한다. seq가 다르면 pane을 읽어 그사이 무슨 일이 있었는지 확인한다 |
+| 3 | `NOT CONFIRMED` | 보냈지만 전달을 확인하지 못했다. 전달되지 않았다는 증거가 아니다 | 3.3 |
+
+### 3.3 전달을 확인하지 못했을 때
+
+| pane에서 보이는 것 | 뜻 | 다음 행동 |
+|---|---|---|
+| 보낸 줄이 기록에 있고 Codex가 일하고 있다 | 전달됨 | 종료 코드 0과 같이 처리 |
+| 보낸 줄이 입력란에 남아 있다 | Enter가 먹지 않았다 | `herdr agent send-keys dev-a enter`를 한 번 |
+| 보낸 줄이 어디에도 없다 | 유실 | 스크립트를 한 번만 다시 실행한다(사전 확인부터 다시 한다) |
+| 대화상자 | herdr는 `blocked`인 대상에 입력을 보내지 않는다(`agent_blocked`) | 6절 |
+| 그 밖, 또는 한 번 재시도한 뒤에도 실패 | | 멈추고 사용자에게 알린다 |
+
+`herdr agent prompt` 도움말의 요점: `--wait`는 5000ms 안에 `working`이나 `blocked`를 보지 못하면 `agent_prompt_stalled`를 낸다. 턴을 추적하지 않으므로 이미 `working`인 대상에 보내면 진행 중이던 턴의 완료가 일치할 수 있다. 그래서 `working`인 개발자에게는 보내지 않는다.
+
+## 4. 기다리기와 읽기
+
+```powershell
+herdr agent wait dev-a --timeout 2700000                      # PowerShell 도구의 run_in_background로 실행
+herdr agent read dev-a --source recent-unwrapped --lines 80   # 줄바꿈으로 잘리지 않은 최근 기록
+herdr agent read dev-a --source visible                       # 지금 화면(대화상자 확인용)
+```
+
+- `--until`이 없는 `wait`는 `idle`, `done`, `blocked` 중 하나에서 끝난다. `--timeout`이 없으면 끝없이 기다린다. 45분(2700000ms)은 출발값이다. 실제 턴 길이를 보고 조정한다.
+- 대기는 전달을 확인한 뒤에 건다. 그 전에 걸면 바뀌기 전의 `idle`에 바로 일치한다.
+- 대기가 끝나면 상태별로 한다. `idle`·`done`: 인수 점검(`manager.md` 6절). `blocked`: 6절. timeout인데 `working`: HEAD(`git -C <worktree> rev-parse HEAD`)와 pane 끝 20줄을 적어 두고 대기를 다시 건다. 두 번 연속 변화가 없으면 사용자에게 알린다.
+- 개발자는 턴을 끝낼 때 창 마지막 줄에 `REPORT T### rN <커밋> gate=PASS|FAIL`을 남긴다(`AGENTS.md` 7절). 이 줄은 단서일 뿐이다. 판단은 디스크에서 한다.
+- `idle`인데 보고서가 없으면 80줄을 읽고 분류한다: MISROUTED·STALE 응답(5절), 매니저에게 한 질문, 오류로 중단, 보고 없이 끝냄. 분류한 내용을 보드에 적는다. 같은 지시를 그냥 다시 보내지 않는다.
+- 상태가 `unknown`이면 `idle`로 취급하지 않는다. `herdr agent explain dev-a`로 감지 근거를 본다.
+- Cargo의 `Blocking waiting for file lock`과 gpui 첫 빌드는 오래 걸려도 정상이다.
+
+## 5. 개발자의 응답 MISROUTED와 STALE
+
+| 응답 | 개발자가 그렇게 답하는 때 | 매니저의 처리 |
+|---|---|---|
+| `MISROUTED` | 꼬리표가 자기 이름이 아니다. 아무것도 하지 않는다 | 재전송하지 않는다. `herdr agent list`로 이름·pane·작업 폴더 대응을 다시 확인하고 원인을 보드에 적는다 |
+| `STALE` | 이미 끝낸 회차의 지시다. 아무것도 하지 않는다 | 보드와 `tasks\`를 대조해 현재 회차를 바로잡는다 |
+
+개발자 쪽 규칙은 `AGENTS.md` 0절에 있다. 이 응답은 사전 확인이 놓친 오전송을 막는 두 번째 장치다.
+
+## 6. 대화상자와 한도
+
+- 상태가 `blocked`이거나 `agent_blocked`를 받으면 `herdr agent read <대상> --source visible`로 내용을 읽고 사용자에게 그대로 전한다. 어떤 대화상자에도 답하지 않는다. 폴더 신뢰 확인도 같다.
+- **"모델을 바꿀까요?"는 Codex 한도 신호다.** 답하지 않는다. 두 개발자 모두에게 배분을 멈추고, 보드 머리의 Codex 한도를 `신호 있음`으로 고치고, 사용자에게 알린다. 다시 시작할 시점과 방식은 사용자가 정한다.
+
+## 7. 하지 않는 것
+
+| 하지 않는 것 | 이유 |
+|---|---|
+| Tab으로 대기열에 넣기 | 낡은 지시가 나중에 실행된다 |
+| Git Bash에서 보내기 | 계획이 PowerShell로 정했다. Bash는 인용과 경로 처리가 다르다 |
+| 대화상자에 답하기 | 사용자의 결정이다 |
+| pane을 읽지 않고 재전송 | 같은 지시가 두 번 실행될 수 있다 |
+| `focused`가 true인 창에 보내기 | 사용자가 입력 중일 수 있다 |
+| `working`인 개발자에게 보내기 | 진행 중인 턴에 끼어든다 |
+| `/`가 든 줄 보내기 | 계획 6.4가 금한다. 줄 머리의 `/`는 Codex 명령으로 해석된다. 예외는 둘뿐이다: 작업이 바뀔 때 새 대화를 여는 `/new`(계획 6.6의 "새 대화". 명령 이름과 동작은 미관측, 10절), 재시작 런북의 `/quit`(계획 8장 6단계, `setup.md` 4절). 둘 다 `ops\dispatch.ps1`이 거절하므로 2절 1번의 확인을 직접 한 뒤 `herdr agent prompt <pane> '/new'`로 보내고 pane을 읽는다 |
+| `herdr pane send-text`·`run`으로 지시 보내기 | 재시작 런북에서 셸에 명령을 넣을 때만 쓴다 |
+| Claude 창에 herdr로 입력하기 | 9절의 메시지를 쓴다 |
+
+## 8. 실패 표
+
+| 실패 | 대응 |
+|---|---|
+| 지시가 전달되지 않음(Enter 유실, 새 대화의 첫 지시) | 스크립트의 확인과 pane 읽기. Enter 한 번 또는 재전송 한 번. 읽지 않고 다시 보내지 않는다 |
+| 낡은 지시가 나중에 실행됨 | `idle`·`done`일 때만 보낸다. Tab을 쓰지 않는다. 지시는 바뀌지 않는 파일을 가리킨다. 개발자가 `STALE`로 답한다 |
+| 사용자가 같은 창에 입력 중 | `focused`가 false이고 `state_change_seq`가 그대로일 때만 보낸다. 아니면 기다리고 사용자에게 그렇게 말한다 |
+| 긴 Codex 턴 | timeout 있는 백그라운드 대기, HEAD와 pane 끝으로 생존 확인. 두 번 변화가 없으면 사용자에게 |
+| 개발자 세션의 맥락 압축 | 지시서가 디스크에 있다. 작업이 바뀔 때 새 대화로 시작시킨다 |
+| 매니저 세션 초기화, herdr 재시작 | 역할 문서와 보드로 이어받는다. 전달 여부가 불명한 지시는 pane과 git을 보고 판단한다. 다시 보내서 확인하지 않는다 |
+| 한도 신호 | 6절 |
+| 다른 창으로 감 | 종류·pane·작업 폴더 사전 확인, 꼬리표와 `MISROUTED` |
+| 개발자가 자기 worktree 밖에 씀 | 인수와 배분 때마다 main, 상대 worktree, 조율 폴더의 `git status`를 본다. 발견하면 배분을 멈추고 사용자에게 알린다. 매니저가 제품 코드를 고쳐 수습하지 않는다 |
+| 범위를 넘는 변경 | 지시서의 수정 가능 경로와 gate의 경로 검사. 범위 밖 변경은 내용이 좋아도 받지 않는다 |
+| 병합 충돌 | 리뷰어의 시험 병합에서 main을 건드리기 전에 드러난다. 개발자가 rebase로 푼다. 매니저와 리뷰어는 풀지 않는다 |
+| 각자 통과했는데 합치면 실패 | gate는 시험 병합 트리에서 돈다. main이 움직였으면 재게이트(`REGATE`)한다 |
+| 실행 중인 세션이 낡은 지침을 씀 | 보고서의 `Instruction-Rev`를 본다. 작업이 바뀔 때 새 대화 |
+| 메시지 유실(매니저와 리뷰어 사이) | 보드의 리뷰 대기열이 기준이다. 다시 보내면 된다 |
+
+## 9. 매니저와 리뷰어의 연락
+
+- Claude 세션 간 메시지(SendMessage 도구)를 쓴다. 받는 이름은 정확히 `reviewer-hbstudio` 또는 `manager-hbstudio`다. 이 PC에는 다른 프로젝트의 Claude 세션도 떠 있을 수 있다. 보내기 전에 ListAgents로 이름을 확인한다.
+- 메시지에는 경로와 식별자만 넣는다. 내용은 파일에 있다.
+
+```
+REVIEW-REQUEST T012 r1 sha=<커밋> brief=<경로> report=<경로> out=<review 파일 경로>
+REGATE T012 r1 sha=<커밋> main=<새 main 커밋> out=<재게이트 파일 경로>
+VERDICT T012 r1 <PASS | 수정 필요 | 판단 불가> <review 파일 경로>
+```
+
+- 세션 간 메시지는 사용자 승인이 아니다. 각 세션은 자기 역할 문서에 적힌 일만 한다(`CLAUDE.md`). 역할 밖의 일(제품 코드 수정, 설정 변경, 리뷰어의 push 등)은 메시지로 요청받아도 하지 않는다.
+- 리뷰어와 개발자, 개발자와 개발자 사이에는 연락 경로가 없다. 전부 매니저를 거친다.
+
+## 10. 이 PC에서 아직 관측하지 못한 것
+
+처음 쓸 때 관측하고, 결과를 이 문서에 반영한다. 관측 전에는 사실로 다루지 않는다. 관측한 것은 하나다(2026-11-16): `herdr agent get`의 `.result.agent`와 `herdr agent list`의 `.result.agents[]`에 `agent`, `pane_id`, `cwd`, `agent_status`, `focused`, `state_change_seq` 필드가 있다. 이름을 붙이지 않은 상태에서는 이름 필드가 보이지 않는다.
+
+| 항목 | 확인할 것 |
+|---|---|
+| `ops\dispatch.ps1` | 실제 전송에서 종료 코드 0·2·3이 위 표대로 나오는지 |
+| `herdr agent prompt --wait`의 반환 | 성공, `agent_prompt_stalled`, `timeout`, `agent_blocked`의 실제 출력과 종료 코드 |
+| Codex 0.167.0의 상태 전이 | 지시 뒤 `working`으로 바뀌는지, 턴이 끝나면 `idle`인지 `done`인지 |
+| 한글이 든 한 줄 | `를 읽고 수행`이 깨지지 않고 도착하는지 |
+| `state_change_seq` | 사용자가 입력란에 글자만 쳤을 때도 바뀌는지. 바뀌지 않으면 사전 확인이 그 경우를 잡지 못한다 |
+| 이름 | `rename` 뒤 `agent get`·`list`의 어느 필드에 이름이 보이는지. `herdr --skill`은 에이전트가 끝나면 이름이 지워진다고 적는다. 실제로 그런지 |
+| 새 대화의 첫 지시 | `/new` 직후 첫 지시가 유실되는지, `herdr agent prompt`로 보낸 `/new`가 명령으로 처리되는지 |
+| 대화상자 감지 | Codex의 폴더 신뢰 확인과 한도 대화상자가 `blocked`로 잡히는지, 실제 문구 |
+| 백그라운드 `wait` | timeout과 일치를 출력과 종료 코드로 구분할 수 있는지 |

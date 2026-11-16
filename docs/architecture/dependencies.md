@@ -1,0 +1,97 @@
+# 의존성 대장
+
+hbstudio가 쓸 수 있는 외부 크레이트, 요청 절차, 기각한 것과 그 이유, 허용 라이선스, 허용 git 출처를 적는다. 매니저(manager-hbstudio)만 고친다. 매니페스트가 이 대장과 다르면 결함이다. 원천은 계획 5.1·5.2·6.5·6.7이고, 기각 사유는 2026-11-16 조사 결과에서 옮겼다.
+
+## 1. 허용 크레이트
+
+오늘은 워크스페이스가 없어 전부 "미도입"이다. 버전은 도입하는 작업의 지시서에 적고 그때 이 표를 채운다.
+
+| 크레이트 | 용도 | 쓸 수 있는 곳 | 라이선스 | 상태 | 비고 |
+|---|---|---|---|---|---|
+| gpui | UI 프레임워크 | 모델·UI 계층 | Apache-2.0 | 허용, 미도입 | Zed 저장소의 한 커밋에 고정(D5). 커밋은 S1에서 정한다 |
+| gpui_platform | gpui의 플랫폼 백엔드 선택 | UI 계층 | Apache-2.0 | 허용, 미도입 | gpui와 같은 커밋. 실제로 필요한 위치는 S1에서 확인 |
+| serde | 직렬화 | IO·모델·UI 계층 | MIT OR Apache-2.0 | 허용, 미도입 | 순수 계층에서는 쓰지 않는다 |
+| serde_json | JSON(hilbench 응답, ACP, MCP, UI 상태 파일) | IO·모델·UI 계층 | MIT OR Apache-2.0 | 허용, 미도입 | 위와 같음 |
+| futures | 실행기에 묶이지 않는 채널과 비동기 조합 | IO·모델 계층 | MIT OR Apache-2.0 | 허용, 미도입 | 비동기 실행은 gpui 실행기만 쓴다 |
+| log | 로그 facade | 순수 계층을 뺀 전부 | MIT OR Apache-2.0 | 허용, 미도입 | |
+| anyhow | 오류 묶음 | `hbstudio` 실행 파일과 gpui 호출 경계에서만 | MIT OR Apache-2.0 | 허용, 미도입 | 모듈 경계의 오류에는 쓰지 않는다(`quality-rules.md` ER-1) |
+| windows | Win32 호출(프로세스 실행 규칙 등) | `hbs_rpc` | MIT OR Apache-2.0 | 허용, 미도입 | gpui가 쓰는 것과 같은 버전. 버전은 S1에서 확인 |
+| proptest | 속성 테스트 | 모든 모듈의 테스트(dev 의존으로만) | MIT OR Apache-2.0 | 허용, 미도입 | 제품에 링크되지 않는다 |
+
+- gpui 계열의 라이선스는 조사에서 Zed 저장소의 매니페스트로 확인했다. 나머지 라이선스 표기는 조사에서 원출처를 확인하지 않았다. S5(의존 트리 라이선스 조사)에서 확정한다.
+- "쓸 수 있는 곳"은 초안이다. 고정된 것은 두 가지다: 순수 계층은 외부 크레이트 0건(일반 의존 기준), anyhow는 실행 파일과 gpui 경계에서만.
+- 도구: cargo-deny는 gate의 라이선스·출처 검사에 쓰는 도구이고 의존성이 아니다. 부트스트랩에서 매니저가 설치한다.
+
+## 2. 요청 절차
+
+1. 개발자가 보고서(`report-rN.md`)에 요청을 적는다: 크레이트 이름, 쓸 모듈, 사유(허용된 것이나 직접 구현으로 안 되는 이유), 라이선스.
+2. 매니저가 승인하면 1장 표에, 기각하면 4장 표에 기록한다.
+3. 개발자는 **지시서가 그 크레이트를 명시한 작업에서만** 매니페스트에 추가한다. 승인만으로는 추가하지 않는다.
+
+지켜야 할 것:
+- 매니페스트와 Cargo.lock은 지시서에 명시된 경우에만 바뀐다(`overview.md` R5). 버전 변경과 feature 추가도 매니페스트 변경이다.
+- Cargo.lock을 건드리는 작업은 한 번에 하나다. 충돌하면 손으로 합치지 않고 다시 생성한다.
+- gpui 고정 커밋은 단계 경계에서만 올린다. 올릴 때마다 3장의 patch 목록을 다시 대조하고, IME 점검표와 화면 캡처를 회귀 기준으로 쓴다.
+- 요청 없이 들어온 의존성은 리뷰에서 결함이다. gate가 보호 경로 변경으로 잡는다.
+
+## 3. 나중에 정할 후보
+
+| 항목 | 정하는 시점 | 지금 아는 것 |
+|---|---|---|
+| YAML 읽기 크레이트 | M6에서 필요해질 때 | 읽을 대상은 `SUMMARY_<stem>.yaml`(문서 05 §5)과 Batch YAML(문서 02 §4)이다. 조사의 후보는 serde-saphyr(MIT OR Apache-2.0, 읽기 기능만 켬). hilbench가 SUMMARY를 JSON으로도 내면(제안서) 범위가 줄어든다. 계획이 정한 것은 읽기 크레이트뿐이다. Batch YAML 편집(계획 3.2 DOC-10)에 무엇을 쓸지는 미정이며 그 작업을 배분할 때 정한다 |
+| gpui를 쓰는 데 더 필요한 크레이트 | S1 보고 후 | 아직 모른다. S1 보고서의 요청으로 받는다 |
+| Zed `[patch.crates-io]` 복제 | S1 | Zed 루트 매니페스트의 patch 13건(async-task 등)은 gpui를 git 의존으로 쓰는 쪽에 자동 적용되지 않는다. 어떤 것이 필요한지 S1이 밝히고, 같은 리비전으로 복제한다 |
+| 한글 글꼴 | M0 | Zed 기본 글꼴(IBM Plex Sans, Lilex)에는 한글 글리프가 없다. 번들하는 글꼴의 라이선스는 5장 목록 밖일 수 있어(예: OFL) 정할 때 사용자에게 여쭙는다 |
+
+자산(크레이트가 아닌 것):
+
+| 자산 | 라이선스 | 규칙 |
+|---|---|---|
+| One Dark / One Light 색 값 | MIT | 값만 가져오고 MIT 고지를 단다 |
+| Lucide 아이콘 | ISC | Lucide 원본에서 가져온다. Zed의 아이콘 폴더에는 Zed 전용 그림과 벤더 로고가 섞여 있다 |
+
+## 4. 기각한 것
+
+기각은 직접 의존에 대한 것이다. gpui의 의존 트리에 딸려 오는 것은 S5에서 목록으로 만든다.
+
+| 크레이트 | 기각 이유 | 대신 |
+|---|---|---|
+| tokio, 그 밖의 두 번째 비동기 런타임(smol 등) | 비동기는 gpui 실행기만 쓴다(계획 5.1). 런타임이 둘이면 의존성과 실행 모델이 함께 늘어난다 | gpui 실행기와 futures |
+| rmcp (공식 MCP Rust SDK) | tokio와 tokio-util이 필수 의존이다 | 자체 MCP stdio 클라이언트. 필요한 범위가 작고 ACP와 줄 단위 JSON-RPC 계층을 함께 쓴다 |
+| agent-client-protocol (공식 ACP Rust SDK) | 변동이 크다. 2주에 메이저가 두 번 바뀌었다 | 자체 JSON-RPC 계층 위의 ACP 클라이언트 |
+| github-copilot-sdk (Rust) | tokio 기반 예제, Copilot CLI를 기본으로 번들한다. AI 연동 경로는 ACP 하나다(D6) | ACP |
+| csv | 조사가 읽은 API 문서 범위에서: 주석 행을 버리고 인용을 해석한 값만 준다. 원래의 인용·공백·주석을 다시 만들 수 없어 무손실 round-trip(`overview.md` I1)이 불가능하다 | `hbs_doc`의 자체 토큰화 |
+| gpui-kit, gpui-component | D5(자체 위젯). 조사: 제3자 gpui 스냅샷을 정확한 버전에 고정해 쓰고, 7주 동안 호환이 깨지는 릴리스가 네 번 있었으며, 필수 의존이 많다 | 자체 위젯 키트 |
+| crates.io의 gpui 0.2.2 | 2025-10 이후 갱신이 없다. Windows 한글 IME 수정(Zed PR #41259)이 빠져 있다 | Zed 저장소 커밋 고정 |
+| gpui-pre 등 제3자 gpui 스냅샷 | 공식 배포가 아니다. S1이 여러 커밋에서 실패할 때만 사용자에게 여쭙는 대안이다(보류) | Zed 저장소 커밋 고정 |
+| nucleo-matcher | MPL-2.0이라 5장 목록 밖이다. 2024-02 이후 릴리스가 없다 | 순수 계층의 자체 명령 검색(문자 단위, 한글 포함) |
+| fuzzy-matcher, sublime_fuzzy | 2020년 이후 릴리스가 없다 | 위와 같음 |
+| notify | CC0-1.0이라 5장 목록 밖이다 | 없음. 파일 감시는 계획에 없는 기능이다. 필요해지면 2장 절차로 다시 다룬다 |
+| serde_yaml, serde_yml, serde_yaml_ng, serde_norway | 차례로: 폐기 표시(deprecated), 유지보수 중단 표시(검색 결과 기준 보안 권고도 있음), 뒤 둘은 마지막 릴리스가 2024년이다 | 3장 참조 |
+| win32job, process-wrap, command-group | 필요한 Win32 호출은 이미 허용된 windows 크레이트로 직접 할 수 있다 | windows |
+| Zed의 GPL 크레이트: ui, theme, editor, rope, text, fuzzy, markdown, picker, menu, settings, workspace, debugger_ui, dap, icons, assets 등 | GPL-3.0-or-later. 의존도 코드 복사도 할 수 없다 | 자체 구현(`quality-rules.md` LC-2) |
+
+## 5. 허용 라이선스
+
+허용: **Apache-2.0, MIT, BSD, ISC, Zlib, Unicode.** 여러 라이선스 중 고르는 표기(OR)는 하나라도 허용이면 된다.
+
+| 경우 | 처리 |
+|---|---|
+| 목록 안 | 2장 절차만 따른다 |
+| MPL, CC0 등 목록 밖이지만 GPL 계열이 아닌 것 | 쓰지 않는다. gpui 의존 트리에서 나오면 매니저가 사용자에게 건별로 여쭙고 결과를 ADR과 이 문서에 적는다 |
+| GPL, LGPL, AGPL 계열 | 0건이어야 한다(S5 통과 기준). 기능 플래그로 뺄 수 없는 것이 나오면 사용자 결정 지점이다 |
+| 라이선스 표기가 없거나 불분명 | 목록 밖으로 본다 |
+
+- dev 의존(proptest)과 빌드 의존에도 같은 목록을 적용한다.
+- gate의 라이선스 검사 설정은 이 장과 같아야 한다. SPDX 식별자 수준의 정확한 목록은 S5 결과로 확정한다.
+- 고지문(의존성 라이선스, One Dark의 MIT 고지, Lucide의 ISC 고지, 고쳐 쓴 Apache-2.0 코드의 출처)은 M8의 설치본에 포함한다.
+
+## 6. 허용 출처
+
+| 출처 | 용도 | 조건 |
+|---|---|---|
+| crates.io | 1장의 크레이트 | Cargo.lock으로 버전 고정 |
+| `https://github.com/zed-industries/zed` | gpui, gpui_platform | 한 커밋에 고정. 모든 gpui 계열이 같은 커밋 |
+| patch 출처 | Zed `[patch.crates-io]` 중 복제할 것 | 미정. S1 결과로 이 표에 한 줄씩 적는다(저장소, 리비전, 대상 크레이트, 이유) |
+
+그 밖의 git 출처와 다른 레지스트리는 허용하지 않는다. 외부 코드를 저장소에 옮겨 쓰는 경우의 규칙은 `quality-rules.md` 9장에 있다.
