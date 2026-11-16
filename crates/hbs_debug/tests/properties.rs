@@ -9,7 +9,7 @@ use hbs_debug::{
     SessionState, Source, Unavailable,
 };
 use hbs_doc::{Document, Edit, Editor, RowId, Span};
-use hbs_plan::{CatalogInput, Outcome, Plan, Reason, RowKind, calculate};
+use hbs_plan::{CatalogInput, Outcome, Plan, RowKind, calculate};
 use proptest::{prelude::*, test_runner::RngSeed};
 
 const HEADER: &str = "TC#,Sequence,Command,Params,WindowTime,Description\n";
@@ -140,13 +140,11 @@ fn assert_position_facts(session: &Session) {
             })
             .collect();
         assert_eq!(position.observations, observations);
-        let incomplete = match &slot.action_order.outcome {
-            Outcome::Determined(_) => false,
-            Outcome::Undetermined(issues) => issues
-                .iter()
-                .any(|issue| matches!(issue.reason, Reason::UnplacedRows(_))),
-        };
-        assert_eq!(position.order_incomplete, incomplete);
+    }
+    // Do not derive gap markings from Action-order issues: these are distinct facts.
+    // Handwritten scope/empty-TC traces in contract.rs cover the incomplete positions.
+    if session.gaps().is_empty() {
+        assert!(!position.order_incomplete);
     }
     if let Location::Command { row, slot } = position.location {
         let command = position.command.unwrap();

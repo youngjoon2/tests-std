@@ -1,8 +1,8 @@
 # 디버그 백엔드 접점 제안 — hbs_debug
 
-- 상태: T019 r1의 첫 제안. 리뷰·병합 전에는 확정 접점이 아니다.
+- 상태: T019 r2의 수정 제안. 리뷰·병합 전에는 확정 접점이 아니다.
 - 범위: 메모리의 실행 계획을 걷는 계획 재생. `hbs_plan` T013의 확정 표면과 `hbs_doc`의 RowId·Revision을 쓴다. 파일·프로세스·네트워크·시계·화면 호출은 없다.
-- 근거: `interfaces.md` 4.8 L119~L125, `ux.md` 7 L202~L211, DBG-1·DBG-3·DIAG-6, T019 매니저 결정 1~12.
+- 근거: `interfaces.md` 4.8 L119~L125, `ux.md` 7 L202~L211, DBG-1·DBG-3·DIAG-6, T019 매니저 결정 1~12 및 r2 결정 1~3.
 
 ## 1. 보장과 범위
 
@@ -71,7 +71,11 @@ fn replay(plan: Arc<Plan>, revision: Revision) -> Result<Session, InvalidPlan> {
 
 `Position`에는 출처·시작 revision·낡음·위치, 실행 순서 `order_basis`, 슬롯 사실 참조, 명령 행 참조, 슬롯의 관측 행 ID 목록이 있다. 관측 행 목록은 파일 순서이며 Expect 사이의 실행 순서가 아니다(문서 03 §4 L55~L62, HC-060~HC-066). 슬롯 경계·명령·슬롯 끝에서 같은 관측 목록을 읽는다. PlanEnd에는 현재 슬롯/명령이 없다.
 
-`order_incomplete`는 슬롯의 action_order에 실행 계획이 붙인 `Reason::UnplacedRows`로 정한다. gap의 영향 범위를 다시 계산하지 않는다. PlanEnd에서는 gap이 하나라도 있으면 true다. 분류만 미확정인 슬롯은 action_order의 원인으로 드러나며 소속 미확정과 혼동하지 않는다. 원인에 `UnplacedRows(scope)`가 있으면 `gaps()`의 같은 scope와 원인 행을 확인한다. 이 간접 참조는 계획 접점 4절 그대로다.
+`order_incomplete`는 실행 계획의 `order.gaps`가 준 scope를 그대로 적용한다(`hbs_plan.md` 4절, T019 r2 결정 1·2). `OrderScope::AllTestCases`이면 모든 알려진 슬롯의 경계·명령·끝에서 true다. `OrderScope::TestCase(tc)`이면 그 TC에 속한 모든 위치에서 true다. 재생이 행의 번호를 다시 해석하거나 범위를 계산하지 않는다. 원인 행과 입력 상태는 `gaps()`에서 읽는다.
+
+`TestCase(tc)` 범위 안에 알려진 슬롯이 하나도 없으면, 실행 순서에서 그 TC가 놓일 자리 바로 뒤의 첫 위치인 슬롯 경계에만 true를 붙인다. 그 슬롯의 명령·끝이나 뒤의 슬롯까지 전파하지 않는다. 뒤에 알려진 슬롯이 없으면 PlanEnd에 붙는다. 예를 들어 알려진 슬롯이 (2,1)이고 TC 1의 Sequence 미확정 행이 있으면, (2,1)의 경계는 true지만 명령과 슬롯 끝은 false다. 다른 gap이 같은 위치에 영향을 주면 그 범위의 표시는 함께 적용된다. PlanEnd에서는 알려진 슬롯의 유무와 관계없이 gap이 하나라도 있으면 true이고, gap이 없으면 false다.
+
+따라서 이 표시는 "이 위치가 속한 범위에, 또는 이 위치에 오기 직전의 자리에, 자리를 정하지 못한 행이 있을 수 있다"는 뜻이다. 슬롯 내부의 `action_order` 미확정과는 별개다. TC를 읽지 못하고 Sequence만 읽은 행은 모든 TC의 실행 순서를 불완전하게 만들지만, Sequence가 다른 슬롯의 Action 순서는 확정일 수 있다. 반대로 분류만 미확정이고 gap이 없는 슬롯은 `order_incomplete`가 false이며, 진입 불가와 그 원인은 원래 `action_order`로 드러난다. 슬롯 사실의 `Reason::UnplacedRows(scope)`와 그 간접 원인 참조는 실행 계획 접점 4절의 계약을 그대로 유지한다.
 
 `rows()`는 계획의 파일 순서로 모든 행을 반환한다. 각 행은 정확히 하나의 `RowDisposition`이다.
 
@@ -137,6 +141,7 @@ SlotEnd에서 세 step 조작은 다음 경계로 간다는 것이 이번 접점
 - 계획 재생은 hilbench의 실제 명령 순서를 확인하지 않는다. 진행 JSON은 슬롯 위치다(HC-101, 문서 03 §6 L85~L86).
 - SlotEnd는 관측 창의 끝이나 실제 슬롯 완료가 아니다. Action은 창보다 오래 걸릴 수 있다(HC-073, 문서 03 §5 L70~L73).
 - 낡은 세션의 RowId·Span·위치를 현재 문서에 그대로 적용하지 않는다. 과거 계획과 시작 revision에 연결한다.
+- 계획과 시작 revision의 짝은 호출자의 계약이다. `Plan`에는 revision이 없으므로 `Session::start`가 그 계획을 만든 revision인지 검증한다고 가정하면 안 된다(T019 r2 결정 3).
 - 미확정은 정상 데이터다. 해소 성공·계획 끝을 실행 가능, 검사 성공, HW 결과로 해석하지 않는다.
 
 ## 8. 다음 방식이 들어오는 자리
@@ -177,4 +182,4 @@ fn ui_debug_actions() {
 
 조작 가능 여부와 위치 조회는 O(1)이다. 이동은 breakpoint 탐색 O(log b), 건너뛴 미확정 슬롯 조회 O(log n + k)다(k는 이번에 건너뛴 미확정 슬롯 수). breakpoint 집합 전체 교체는 O(b log b), 한 행 토글도 호출자 집합을 적용하므로 같은 상한이다. 원문·catalog의 비교는 `observe_inputs`에서만 하고 매 걸음에 하지 않는다. 준비와 대규모 입력 비교는 render 안에서 호출하지 않고 모델 계층이 PF-1·PF-3에 따라 조율한다.
 
-기준 시험은 4종 위치×6조작, 문서 03·02 예시, 미확정/미배치, breakpoint, 삭제/undo, 낡음을 검증한다. 작은 임의 문서·명령 지식·조작 열의 속성 시험은 결정성, 모든 행의 설명, 불가능 조작의 위치 불변을 검증한다. `examples/measure_replay.rs`는 가짜 1만/2만 행의 release 측정 전용이며 제품에 링크되지 않는다. 측정값과 gate 결과는 T019 보고서에 남긴다.
+기준 시험은 4종 위치×6조작, 문서 03·02 예시, 미확정/미배치, breakpoint, 삭제/undo, 낡음을 검증한다. r2 회귀 시험은 TC를 읽지 못하고 Sequence만 읽은 행의 전체 위치 표시, 알려진 슬롯이 없는 TC 범위의 바로 다음 첫 경계 표시, gap 유무에 따른 PlanEnd 표시, 거친 breakpoint 해소 이유를 손으로 정한 기대값으로 확인한다. 작은 임의 문서·명령 지식·조작 열의 속성 시험은 결정성, 모든 행의 설명, 불가능 조작의 위치 불변을 검증한다. `examples/measure_replay.rs`는 가짜 1만/2만 행의 release 측정 전용이며 제품에 링크되지 않는다. 측정값과 gate 결과는 T019 보고서에 남긴다.

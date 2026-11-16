@@ -48,7 +48,8 @@ pub struct Position<'a> {
     pub command: Option<&'a PlannedRow>,
     /// Slot observations in file order, NOT an execution order between these rows.
     pub observations: &'a [RowId],
-    /// Follows the plan's UnplacedRows issue, never infers its scope again.
+    /// A plan gap covers this position, or a TC with no positions lies just before it.
+    /// PlanEnd is incomplete whenever the plan has any gaps.
     pub order_incomplete: bool,
 }
 

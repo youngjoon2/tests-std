@@ -89,9 +89,7 @@ impl Session {
             observations: node
                 .slot
                 .map_or(&[], |index| self.index.slots[index].observations.as_slice()),
-            order_incomplete: node.slot.map_or(!self.gaps().is_empty(), |index| {
-                self.index.slots[index].incomplete
-            }),
+            order_incomplete: node.order_incomplete,
         }
     }
 

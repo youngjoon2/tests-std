@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use hbs_doc::RowId;
-use hbs_plan::{Outcome, Plan, Reason, RowKind};
+use hbs_plan::{OrderScope, Outcome, Plan, RowKind};
 
 use crate::{InvalidPlan, Location};
 
@@ -21,6 +21,7 @@ pub(crate) struct RowEntry {
 pub(crate) struct Node {
     pub location: Location,
     pub slot: Option<usize>,
+    pub order_incomplete: bool,
 }
 
 #[derive(Debug, Default)]
@@ -30,7 +31,6 @@ pub(crate) struct SlotIndex {
     pub next_boundary: usize,
     pub next_tc: usize,
     pub observations: Vec<RowId>,
-    pub incomplete: bool,
 }
 
 #[derive(Debug)]
@@ -83,18 +83,31 @@ impl Index {
                 .collect(),
             blocked: BTreeMap::new(),
         };
+        let mut all_incomplete = false;
+        let mut incomplete_tcs = HashSet::new();
         for (gap_index, gap) in plan.order.gaps.iter().enumerate() {
             if gap.issues.is_empty() {
                 return Err(InvalidPlan::EmptyUncertainty);
             }
             result.place(&row_indices, gap.row, Placement::Gap(gap_index))?;
+            match gap.scope {
+                OrderScope::AllTestCases => all_incomplete = true,
+                OrderScope::TestCase(tc) => {
+                    incomplete_tcs.insert(tc);
+                }
+            }
         }
+        let mut first_tc_boundaries = BTreeMap::new();
         for &slot_index in &ordered_slots {
             let slot = &plan.slots[slot_index];
             let boundary = result.nodes.len();
+            first_tc_boundaries.entry(slot.key.tc).or_insert(boundary);
+            // Execution-order gaps and a slot's internal Action order are separate facts.
+            let order_incomplete = all_incomplete || incomplete_tcs.contains(&slot.key.tc);
             result.nodes.push(Node {
                 location: Location::SlotBoundary(slot.key),
                 slot: Some(slot_index),
+                order_incomplete,
             });
             result.slots[slot_index].boundary = boundary;
             let mut members = HashSet::new();
@@ -141,6 +154,7 @@ impl Index {
                                 row: id,
                             },
                             slot: Some(slot_index),
+                            order_incomplete,
                         });
                         if let Some(entry) = result.rows.get_mut(&id) {
                             entry.placement = Placement::Slot {
@@ -153,15 +167,13 @@ impl Index {
                     result.nodes.push(Node {
                         location: Location::SlotEnd(slot.key),
                         slot: Some(slot_index),
+                        order_incomplete,
                     });
                 }
                 Outcome::Undetermined(issues) => {
                     if issues.is_empty() {
                         return Err(InvalidPlan::EmptyUncertainty);
                     }
-                    result.slots[slot_index].incomplete = issues
-                        .iter()
-                        .any(|issue| matches!(issue.reason, Reason::UnplacedRows(_)));
                     result.blocked.insert(boundary, slot_index);
                 }
             }
@@ -175,7 +187,19 @@ impl Index {
         result.nodes.push(Node {
             location: Location::PlanEnd,
             slot: None,
+            order_incomplete: !plan.order.gaps.is_empty(),
         });
+        // A TC with no known slots has no position of its own. Mark only the first
+        // boundary after its supplied scope, or PlanEnd if no later TC exists.
+        for tc in incomplete_tcs {
+            if !first_tc_boundaries.contains_key(&tc) {
+                let boundary = first_tc_boundaries
+                    .range(tc..)
+                    .next()
+                    .map_or(end, |(_, &boundary)| boundary);
+                result.nodes[boundary].order_incomplete = true;
+            }
+        }
         // Compute navigation once. Walking a long TC is never repeated on each step.
         let mut next_boundary = end;
         let mut next_tc = end;

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use hbs_catalog::{Catalog, Evidence};
 use hbs_debug::*;
 use hbs_doc::{Column, Document, Edit, Editor, RowId};
-use hbs_plan::{Outcome, Plan, Reason, SlotKey};
+use hbs_plan::{OrderScope, Outcome, Plan, Reason, SlotKey};
 
 #[path = "../../hbs_plan/fixtures/plan.rs"]
 mod plan_fixture;
@@ -283,6 +283,7 @@ fn uncertain_slot_retains_every_row_and_refuses_to_enter() {
     let position = replay.position();
     assert_eq!(position.location, Location::SlotBoundary(key(1, 1)));
     assert_eq!(position.observations, &[ids[2]]);
+    assert!(!position.order_incomplete);
     let issues = match &position.slot.unwrap().action_order.outcome {
         Outcome::Undetermined(issues) => issues,
         Outcome::Determined(_) => panic!("unknown classification must obstruct the whole slot"),
@@ -313,8 +314,13 @@ fn uncertain_slot_retains_every_row_and_refuses_to_enter() {
     ));
     assert_eq!(replay.rows().count(), ids.len());
     for breakpoint in replay.breakpoint_resolutions().take(3) {
-        assert!(
-            matches!(breakpoint.resolution, Resolution::SlotBoundary { location: Location::SlotBoundary(slot), .. } if slot == key(1, 1))
+        // T019 r2 F3 / decision 5: Action, unknown and Expect rows share this reason.
+        assert_eq!(
+            breakpoint.resolution,
+            Resolution::SlotBoundary {
+                location: Location::SlotBoundary(key(1, 1)),
+                reason: CoarseReason::SlotOrderUndetermined,
+            }
         );
     }
     let result = replay.execute(Operation::StepIn);
@@ -369,7 +375,132 @@ fn unplaced_rows_and_plan_supplied_impact_are_exposed() {
             Location::SlotBoundary(key(2, 1))
         );
         assert_eq!(replay.position().order_incomplete, gap.starts_with('x'));
+        let result = replay.execute(Operation::Continue);
+        assert_eq!(result.position.location, Location::PlanEnd);
+        assert!(result.position.order_incomplete);
         assert_eq!(replay.plan(), input.as_ref());
+    }
+}
+
+#[test]
+fn global_order_gap_marks_every_position_even_with_determined_action_orders() {
+    // T019 r2 F1 / decision 1; hbs_plan section 4: unknown TC, known Sequence.
+    // Sequence 5 cannot join either known slot, but its execution-order scope is global.
+    for tc in ["bad", ""] {
+        let edit = editor(&format!(
+            "1,1,FakeAction,,0,a\n2,1,FakeAction,,0,b\n{tc},5,FakeAction,,0,c\n"
+        ));
+        let ids: Vec<_> = edit.document().rows().iter().map(|row| row.id).collect();
+        let mut replay = session(&edit, &Breakpoints::default());
+        assert_eq!(replay.gaps().len(), 1);
+        assert_eq!(replay.gaps()[0].scope, OrderScope::AllTestCases);
+        assert!(
+            replay
+                .plan()
+                .slots
+                .iter()
+                .all(|slot| { matches!(slot.action_order.outcome, Outcome::Determined(_)) })
+        );
+        assert_gap_trace(
+            &mut replay,
+            &[
+                (Location::SlotBoundary(key(1, 1)), true),
+                (command(key(1, 1), ids[0]), true),
+                (Location::SlotEnd(key(1, 1)), true),
+                (Location::SlotBoundary(key(2, 1)), true),
+                (command(key(2, 1), ids[1]), true),
+                (Location::SlotEnd(key(2, 1)), true),
+                (Location::PlanEnd, true),
+            ],
+        );
+    }
+}
+
+// The expected traces below are written from T019 r2 decisions 1/2, not inferred
+// from the implementation's indices, Action-order issues or gap-to-position mapping.
+fn assert_gap_trace(replay: &mut Session, expected: &[(Location, bool)]) {
+    assert_eq!(
+        (
+            replay.position().location,
+            replay.position().order_incomplete
+        ),
+        expected[0]
+    );
+    for &(location, incomplete) in &expected[1..] {
+        let result = replay.execute(Operation::StepIn);
+        assert_eq!(result.position.location, location);
+        assert_eq!(result.position.order_incomplete, incomplete, "{location:?}");
+        assert!(matches!(result.outcome, OperationOutcome::Moved { .. }));
+        assert!(result.skipped_slots.is_empty());
+        assert_eq!(replay.position().order_incomplete, incomplete);
+    }
+    assert_eq!(replay.position().location, Location::PlanEnd);
+}
+
+#[test]
+fn unplaced_tc_without_slots_marks_the_initial_boundary_only() {
+    // T019 r2 decision 2's exact example: TC 1 has no positions; TC 2 stays enterable.
+    let edit = editor("2,1,FakeAction,,0,b\n1,bad,FakeAction,,0,c\n");
+    let row = edit.document().rows()[0].id;
+    let mut replay = session(&edit, &Breakpoints::default());
+    assert_eq!(replay.gaps()[0].scope, OrderScope::TestCase(1));
+    assert_gap_trace(
+        &mut replay,
+        &[
+            (Location::SlotBoundary(key(2, 1)), true),
+            (command(key(2, 1), row), false),
+            (Location::SlotEnd(key(2, 1)), false),
+            (Location::PlanEnd, true),
+        ],
+    );
+}
+
+#[test]
+fn empty_tc_scopes_mark_only_the_next_first_position_or_plan_end() {
+    // T019 r2 decision 2; document 03 section 1 L8 / HC-040: numeric TC order.
+    // Cover before, between (two scopes with one successor), after, and no gaps.
+    // TC 6 has two slots: an earlier missing TC must not mark its second boundary.
+    let cases = [
+        (
+            "1,bad,FakeAction,,0,gap before\n",
+            [
+                true, false, false, false, false, false, false, false, false, true,
+            ],
+        ),
+        (
+            "3,bad,FakeAction,,0,gap between\n5,bad,FakeAction,,0,another gap\n",
+            [
+                false, false, false, true, false, false, false, false, false, true,
+            ],
+        ),
+        (
+            "7,bad,FakeAction,,0,gap after\n",
+            [
+                false, false, false, false, false, false, false, false, false, true,
+            ],
+        ),
+        ("", [false; 10]),
+    ];
+    for (gaps, incomplete) in cases {
+        let edit = editor(&format!(
+            "6,2,FakeAction,,0,c\n2,1,FakeAction,,0,a\n6,1,FakeAction,,0,b\n{gaps}"
+        ));
+        let ids: Vec<_> = edit.document().rows().iter().map(|row| row.id).collect();
+        let mut replay = session(&edit, &Breakpoints::default());
+        let locations = [
+            Location::SlotBoundary(key(2, 1)),
+            command(key(2, 1), ids[1]),
+            Location::SlotEnd(key(2, 1)),
+            Location::SlotBoundary(key(6, 1)),
+            command(key(6, 1), ids[2]),
+            Location::SlotEnd(key(6, 1)),
+            Location::SlotBoundary(key(6, 2)),
+            command(key(6, 2), ids[0]),
+            Location::SlotEnd(key(6, 2)),
+            Location::PlanEnd,
+        ];
+        let expected: Vec<_> = locations.into_iter().zip(incomplete).collect();
+        assert_gap_trace(&mut replay, &expected);
     }
 }
 
@@ -392,10 +523,17 @@ fn unknown_boundary_is_reported_as_skipped_only_when_its_interior_is_bypassed() 
 
 #[test]
 fn empty_header_only_and_entirely_unplaced_plans_have_no_invented_steps() {
-    for source in [
-        "",
-        HEADER,
-        "TC#,Sequence,Command,Params,WindowTime,Description\nx,x,FakeAction,,0,fake\n",
+    for (source, incomplete) in [
+        ("", false),
+        (HEADER, false),
+        (
+            "TC#,Sequence,Command,Params,WindowTime,Description\nx,x,FakeAction,,0,fake\n",
+            true,
+        ),
+        (
+            "TC#,Sequence,Command,Params,WindowTime,Description\n1,x,FakeAction,,0,fake\n",
+            true,
+        ),
     ] {
         let edit = Editor::new(Document::from_text(source));
         let input = plan(&edit);
@@ -404,6 +542,8 @@ fn empty_header_only_and_entirely_unplaced_plans_have_no_invented_steps() {
                 Session::start(input.clone(), edit.revision(), &Breakpoints::default()).unwrap();
             // T019 AC10/13; I4: no row count or gap may turn into a default slot.
             assert_eq!(replay.position().location, Location::PlanEnd);
+            // T019 r2 F2 / decision 2: even a gap with no reachable slot remains visible.
+            assert_eq!(replay.position().order_incomplete, incomplete);
             assert_eq!(replay.gaps(), input.order.gaps);
             if operation == Operation::Stop {
                 assert_eq!(replay.execute(operation).outcome, OperationOutcome::Stopped);
@@ -427,6 +567,7 @@ fn empty_header_only_and_entirely_unplaced_plans_have_no_invented_steps() {
                 );
             }
             assert_eq!(replay.position().location, Location::PlanEnd);
+            assert_eq!(replay.position().order_incomplete, incomplete);
         }
     }
 }
