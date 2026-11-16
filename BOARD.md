@@ -17,7 +17,7 @@ updated: 2026-11-16 21:32 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인�
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
 | reviewer-hbstudio | claude | w1:p3 | D:\hbstudio | 대기 (역할 문서 숙지 회신, Instruction-Rev 2) | - |
-| dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T001 r1 보고 완료. `ccodex`로 재실행 예정 | 83 |
+| dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T003 r1 (21:32에 `ccodex`만으로 재실행, 하단 표시 "GPT-6-Astra xhigh") | 87 |
 | dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T002 r1 | 81 |
 
 ## 작업
@@ -25,6 +25,7 @@ updated: 2026-11-16 21:32 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인�
 |---|---|---|---|---|---|---|---|
 | T001 | 워크스페이스 뼈대와 gate | dev-a | in_review (보고 21:29, 인수 21:31) | r1 | task/T001-workspace-gate | 2ead586b308f7e817835ffc2bca3c33e8c28d18b | 리뷰(리뷰어) |
 | T002 | gpui 고정 빌드 스파이크 (S1) | dev-b | dispatched (21:14) | r1 | task/T002-gpui-spike | - | 보고 대기 → 인수 점검(매니저) |
+| T003 | ACP 에이전트와 MCP 전달 스파이크 (S6·S7) | dev-a | ready | r1 | task/T003-acp-spike | - | 배분(매니저) |
 
 ## 리뷰 대기열
 | id | 회차 | 커밋 | 요청 시각 | 상태 |
@@ -32,7 +33,6 @@ updated: 2026-11-16 21:32 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인�
 | T001 | r1 | 2ead586b308f7e817835ffc2bca3c33e8c28d18b | 2026-11-16 21:32 | 요청함 |
 
 ## 다음 작업 후보 (지시서 미작성)
-- ACP 에이전트 3종과 MCP 전달 스파이크 (S6·S7). dev-a, T001 뒤. Copilot 부분은 CLI 설치 뒤.
 - 무손실 문서 코어 1차 (`hbs_doc` 접점 제안 포함). dev-a.
 - 한글 IME 입력창(S2), 가상 목록 규모(S3), 창 없는 테스트와 캡처(S8). dev-b, T002 통과 뒤.
 - 빌드 시간 측정(S4), 라이선스 검사(S5). 리뷰어, T002 보고 뒤 같은 커밋에서.
