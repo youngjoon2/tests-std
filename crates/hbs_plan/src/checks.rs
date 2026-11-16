@@ -1,6 +1,8 @@
 use hbs_doc::{Document, ParamLookup, RowId};
 
-use crate::{ContextState, Fact, Outcome, Plan, Reason, Relations, ResourceState, RowKind, Rule};
+use crate::{
+    ContextState, Fact, Issue, Outcome, Plan, Reason, Relations, ResourceState, RowKind, Rule,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckSource {
@@ -52,19 +54,32 @@ pub(crate) fn checks_for_plan(
 ) -> Vec<StudioCheck> {
     let mut result = Vec::new();
     for (row, planned) in document.rows().iter().zip(&plan.rows) {
+        // L48 concerns explicit values only, regardless of classification.
+        // Use the same key reader as direct_wait; unresolved is not absence.
+        let wait_time = row.params.lookup("waitTime");
+        if matches!(wait_time, ParamLookup::Missing) {
+            continue;
+        }
         match planned.classification.value() {
-            None => result.push(check(
-                CheckKind::ExplicitWaitTime,
-                CheckTarget::Row(row.id),
-                &planned.classification,
-                |_| CheckMatch::DoesNotApply,
-            )),
-            Some(RowKind::Wait) => {
-                // L48 concerns explicit values only. An absent key is not a target,
-                // even when the WindowTime fallback itself cannot be calculated.
-                if matches!(row.params.lookup("waitTime"), ParamLookup::Missing) {
-                    continue;
+            None => {
+                let mut fact = check(
+                    CheckKind::ExplicitWaitTime,
+                    CheckTarget::Row(row.id),
+                    &planned.classification,
+                    |_| CheckMatch::DoesNotApply,
+                );
+                for assumption in row.params.assumptions {
+                    fact.fact.basis.assume(assumption.contract_id());
                 }
+                if let ParamLookup::Unresolved { reason, .. } = wait_time {
+                    fact.fact.outcome = Outcome::Undetermined(vec![Issue {
+                        row: Some(row.id),
+                        reason: Reason::DocumentInput(reason),
+                    }]);
+                }
+                result.push(fact);
+            }
+            Some(RowKind::Wait) => {
                 if let Some(wait) = &planned.direct_wait {
                     let mut fact = check(
                         CheckKind::ExplicitWaitTime,

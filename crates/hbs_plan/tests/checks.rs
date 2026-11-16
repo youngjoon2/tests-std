@@ -3,7 +3,7 @@
 mod fixture;
 
 use hbs_catalog::{Catalog, CommandKind, CommandRole};
-use hbs_doc::Document;
+use hbs_doc::{Document, ParamLookup, Uncertainty};
 use hbs_plan::*;
 
 fn analyze(body: &str, catalog: &Catalog) -> Analysis {
@@ -120,6 +120,175 @@ fn explicit_wait_conditions_distinguish_match_nonmatch_unknown_and_absent() {
 }
 
 #[test]
+fn unknown_command_without_wait_time_is_not_a_check_target() {
+    // 문서 03 §3 L48: only explicit waitTime; T031 acceptance 1, review F1.
+    let a = analyze(
+        "1,1,FakeUnknown,,0,x\n1,1,FakeAction,,0,y\n",
+        &fixture::snapshot(),
+    );
+    assert_eq!(
+        a.check_summary(CheckKind::ExplicitWaitTime),
+        CheckSummary {
+            applies: 0,
+            does_not_apply: 0,
+            cannot_check: 0,
+        }
+    );
+    assert!(
+        !a.checks
+            .iter()
+            .any(|c| c.kind == CheckKind::ExplicitWaitTime)
+    );
+    // Empty, dash-as-empty, and unrelated keys all prove absence, even without a catalog.
+    for params in ["", "-", "other=0", "other=waitTime"] {
+        let document = Document::from_text(&format!(
+            "{}1,1,FakeUnknown,{params},bad,fake\n",
+            fixture::HEADER
+        ));
+        assert!(matches!(
+            document.rows()[0].params.lookup("waitTime"),
+            ParamLookup::Missing
+        ));
+        for catalog in [Some(fixture::snapshot()), None] {
+            let a = calculate_analysis(&document, catalog.as_ref());
+            assert_eq!(
+                a.check_summary(CheckKind::ExplicitWaitTime),
+                CheckSummary::default(),
+                "{params}"
+            );
+        }
+    }
+}
+
+#[test]
+fn unknown_command_with_explicit_wait_time_keeps_classification_reason() {
+    // 문서 03 §3 L48; T031 acceptance 2: key presence does not establish Wait kind.
+    for params in [
+        "waitTime=0",
+        "waitTime=100",
+        "waitTime=",
+        "waitTime=-",
+        "waitTime=0;waitTime=1",
+        "waitTime=0;broken",
+    ] {
+        let a = analyze(
+            &format!("1,1,FakeUnknown,{params},0,fake\n"),
+            &fixture::snapshot(),
+        );
+        assert_eq!(
+            a.check_summary(CheckKind::ExplicitWaitTime),
+            CheckSummary {
+                applies: 0,
+                does_not_apply: 0,
+                cannot_check: 1,
+            },
+            "{params}"
+        );
+        let check = a
+            .checks
+            .iter()
+            .find(|c| c.kind == CheckKind::ExplicitWaitTime)
+            .unwrap();
+        assert_eq!(
+            check.fact.outcome,
+            Outcome::Undetermined(vec![Issue {
+                row: Some(a.plan.rows[0].id),
+                reason: Reason::CommandMissing,
+            }]),
+            "{params}"
+        );
+    }
+}
+
+#[test]
+fn unknown_wait_time_presence_preserves_document_reading_reason() {
+    // T031 acceptance 3; 문서 03 §3 L48, Q-43: do not invent key syntax rules.
+    for (body, expected) in [
+        (
+            "1,1,FakeUnknown,broken,0,fake\n",
+            Uncertainty::InvalidParamPair,
+        ),
+        (
+            "1,1,FakeUnknown,WaitTime=0,0,fake\n",
+            Uncertainty::ParamKeyCase,
+        ),
+        (
+            "1,1,FakeUnknown,waitTime=0;WaitTime=1,0,fake\n",
+            Uncertainty::ParamKeyCase,
+        ),
+        ("1,1,FakeUnknown\n", Uncertainty::MalformedRow),
+    ] {
+        let document = Document::from_text(&format!("{}{body}", fixture::HEADER));
+        let row = &document.rows()[0];
+        assert!(
+            matches!(row.params.lookup("waitTime"), ParamLookup::Unresolved { reason, .. } if reason == expected),
+            "{body}"
+        );
+        let a = calculate_analysis(&document, Some(&fixture::snapshot()));
+        assert!(a.plan.rows[0].classification.value().is_none());
+        assert_eq!(
+            a.check_summary(CheckKind::ExplicitWaitTime),
+            CheckSummary {
+                applies: 0,
+                does_not_apply: 0,
+                cannot_check: 1,
+            }
+        );
+        let check = a
+            .checks
+            .iter()
+            .find(|c| c.kind == CheckKind::ExplicitWaitTime)
+            .unwrap();
+        assert_eq!(
+            check.fact.outcome,
+            Outcome::Undetermined(vec![Issue {
+                row: Some(row.id),
+                reason: Reason::DocumentInput(expected),
+            }]),
+            "{body}"
+        );
+        assert_eq!(check.source, CheckSource::Studio);
+        assert_eq!(check.target, CheckTarget::Row(row.id));
+        assert_eq!(check.fact.rows, vec![row.id]);
+        assert!(
+            check
+                .fact
+                .basis
+                .rules
+                .contains(&Rule::ExplicitWaitTimeCondition)
+        );
+        for assumption in row.params.assumptions {
+            assert!(
+                check
+                    .fact
+                    .basis
+                    .assumptions
+                    .contains(&assumption.contract_id())
+            );
+        }
+        assert_eq!(document.source(), a.plan.inputs.document_source);
+    }
+}
+
+#[test]
+fn known_action_and_expect_are_not_wait_time_check_targets() {
+    // T031 acceptance 4: known non-Wait rows retain T017 behavior for every key state.
+    for command in ["FakeAction", "FakeExpect"] {
+        for params in ["", "waitTime=0", "waitTime=100", "WaitTime=0", "broken"] {
+            let a = analyze(
+                &format!("1,1,{command},{params},0,fake\n"),
+                &fixture::snapshot(),
+            );
+            assert_eq!(
+                a.check_summary(CheckKind::ExplicitWaitTime),
+                CheckSummary::default(),
+                "{command} {params}"
+            );
+        }
+    }
+}
+
+#[test]
 fn supplied_graph_conditions_preserve_candidate_certainty_and_source() {
     let catalog = role_catalog();
     let a = analyze(
@@ -216,8 +385,12 @@ fn unknown_roles_block_graph_claims_and_remain_visible_without_any_links() {
     let a = analyze("1,1,FakeUnknown,,0,fake\n", &catalog);
     assert!(a.relations.resources.is_empty() && a.relations.contexts.is_empty());
     assert!(a.has_unchecked());
+    // T031: no explicit key, so only the role-dependent checks remain unknown.
+    assert_eq!(
+        a.check_summary(CheckKind::ExplicitWaitTime),
+        CheckSummary::default()
+    );
     for kind in [
-        CheckKind::ExplicitWaitTime,
         CheckKind::ActiveResource,
         CheckKind::ReferenceBeforeDefinition,
     ] {
