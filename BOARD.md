@@ -1,17 +1,18 @@
 # BOARD
-updated: 2026-11-16 21:45 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인증 | Codex 한도: 정상
+updated: 2026-11-16 21:46 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인증 | Codex 한도: 정상
 
 ## 사용자 요약 (5줄 이내)
-- M0 진행 중. 리뷰 중: T001(뼈대와 gate), T002(gpui 고정 빌드 S1. 리뷰어가 S4·S5 측정도 함께 한다). 개발 중: T003(ACP·MCP 스파이크, dev-a), T004(한글 IME 입력창 S2, dev-b).
+- M0 진행 중. 리뷰 중: T001(뼈대와 gate), T002(gpui 고정 빌드 S1. 리뷰어가 S4·S5 측정도 함께 한다). 개발 중: T003(ACP·MCP 스파이크, dev-a). 배분 대기: T004(한글 IME 입력창 S2, dev-b).
 - S1 보고 결과(리뷰어 확인 전): Zed v1.28.1 커밋에 고정한 gpui가 patch 없이 dev·release 빌드되고 한글·영문 창이 뜬다. 캡처: `tasks\T002-gpui-spike\window-r1.png`.
-- 결정 대기 1건: dev-b를 `ccodex`만으로 다시 띄울지(아래 표). dev-a는 21:32에 이미 다시 띄웠다.
+- 결정 대기 2건(아래 표): dev-b 창에 떠 있는 `/new` 대화상자에 1번으로 답해야 T004가 나간다. dev-b를 `ccodex`만으로 다시 띄울지. dev-a는 21:32에 이미 다시 띄웠다.
 - 저장소가 이 디스크에만 있다. GitHub 인증 1회가 필요하다: 매니저 프롬프트에 `! git ls-remote https://github.com/youngjoon2/hb-studio.git`.
 - Copilot CLI 설치와 로그인은 스파이크 S6의 Copilot 부분 전까지 필요하다. 그 밖의 스파이크는 기다리지 않는다.
 
 ## 결정 대기
 | # | 여쭐 것 | 선택지와 권고 | 막힌 작업 |
 |---|---|---|---|
-| 1 | dev-b(w1:p4)를 인자 없는 `ccodex`로 다시 띄울지. 매니저의 재실행 시도는 21:36에 권한 확인에서 거부되어 아무것도 실행되지 않았다. dev-a는 21:32에 매니저가 "ccodex 로 실행하면됨"을 재실행 지시로 읽고 다시 띄웠다(그 재실행 자체에 대한 명시적 허락은 받지 않았다) | (가) T004 보고 뒤 매니저가 다시 띄운다(사용자의 허락과 권한 허용 필요) (나) 사용자가 직접 다시 띄운다 (다) 그대로 둔다. 지금 세션은 정상 동작 중이고, 차이는 실행 줄의 `-m`, `-c` 인자와 그에 따른 하단 표시(ultra / xhigh)다 | 없음 |
+| 1 | dev-b 창의 Codex 대화상자(21:43, 매니저가 작업 전환용으로 보낸 `/new` 뒤). 원문: "Where should the new conversation run? 1. Use current Git worktree  Keep using the current working directory / 2. Create new Git worktree  Create a separate checkout of this repository in another directory / enter select · esc back". 매니저는 답하지 않았다 | (가) 사용자가 그 창에서 1번(Enter)을 고른다 (나) 매니저가 1번을 누르도록 허락한다. 앞으로의 `/new`에도 같은 허락을 둘지 함께 정한다. 권고: 1번(현재 worktree 유지). 2번은 worktree를 새로 만들어 이 PC의 배치와 어긋난다 | T004 배분 |
+| 2 | dev-b(w1:p4)를 인자 없는 `ccodex`로 다시 띄울지. 매니저의 재실행 시도는 21:36에 권한 확인에서 거부되어 아무것도 실행되지 않았다. dev-a는 21:32에 매니저가 "ccodex 로 실행하면됨"을 재실행 지시로 읽고 다시 띄웠다(그 재실행 자체에 대한 명시적 허락은 받지 않았다) | (가) T004 보고 뒤 매니저가 다시 띄운다(사용자의 허락과 권한 허용 필요) (나) 사용자가 직접 다시 띄운다 (다) 그대로 둔다. 지금 세션은 정상 동작 중이고, 차이는 실행 줄의 `-m`, `-c` 인자와 그에 따른 하단 표시(ultra / xhigh)다 | 없음 |
 
 ## 세션
 | 세션 | 종류 | pane | 작업 폴더 | 진행 작업 | last_seq |
@@ -19,7 +20,7 @@ updated: 2026-11-16 21:45 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인�
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
 | reviewer-hbstudio | claude | w1:p3 | D:\hbstudio | T001 r1 리뷰, 이어서 T002 r1 검증과 S4·S5 (요청 21:31, 21:36) | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T003 r1 (21:32에 `ccodex`만으로 재실행, 하단 표시 "GPT-6-Astra xhigh") | 88 |
-| dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T004 r1 배분 예정. 기존 세션 유지(매니저가 `-m`, `-c`를 붙여 띄운 것. 하단 표시 "GPT-6-Astra ultra") | 89 |
+| dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | **대화상자가 떠 있다(21:43, `/new` 뒤. 결정 대기 1번). 이 창에 아무것도 보내지 않는다.** herdr 상태는 `done`, seq 89 그대로라 `ops\dispatch.ps1`의 사전 확인이 이 대화상자를 잡지 못한다. 해소 뒤 T004 r1 배분. 기존 세션(매니저가 `-m`, `-c`를 붙여 띄운 것) | 89 |
 
 ## 작업
 | id | 제목 | 담당 | 상태 | 회차 | 브랜치 | 커밋 | 다음 행동(누가) |
@@ -27,7 +28,7 @@ updated: 2026-11-16 21:45 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인�
 | T001 | 워크스페이스 뼈대와 gate | dev-a | in_review (보고 21:29, 인수 21:31) | r1 | task/T001-workspace-gate | 2ead586b308f7e817835ffc2bca3c33e8c28d18b | 리뷰(리뷰어) |
 | T002 | gpui 고정 빌드 스파이크 (S1) | dev-b | in_review (보고 21:34, 인수 21:35). 병합하지 않는 스파이크 | r1 | task/T002-gpui-spike | 37f71b7d670bcbb2b4addcbaf7dd8793e9758b60 | 검증 + S4·S5(리뷰어) |
 | T003 | ACP 에이전트와 MCP 전달 스파이크 (S6·S7) | dev-a | dispatched (21:33) | r1 | task/T003-acp-spike | - | 보고 대기 → 인수 점검(매니저) |
-| T004 | 한글 IME 입력창 스파이크 (S2). 병합하지 않는 스파이크, 기준은 T002 커밋 | dev-b | ready | r1 | task/T004-ime-input | - | 배분(매니저) |
+| T004 | 한글 IME 입력창 스파이크 (S2). 병합하지 않는 스파이크, 기준은 T002 커밋 | dev-b | ready (dev-b 창의 대화상자 해소 대기) | r1 | task/T004-ime-input | - | 결정 대기 1번 → 배분(매니저) |
 
 ## 리뷰 대기열
 | id | 회차 | 커밋 | 요청 시각 | 상태 |
@@ -59,6 +60,7 @@ updated: 2026-11-16 21:45 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인�
 - 실행 줄은 인자 없는 `ccodex`다(사용자 지시, 2026-11-16: "ccodex 로 실행하면됨"). dev-a는 T001 보고 뒤 21:32에 `ccodex`만으로 다시 띄웠다(하단 표시 "GPT-6-Astra xhigh"). dev-b는 매니저가 `-m gpt-6-astra -c 'model_reasoning_effort="ultra"'`를 붙여 띄운 세션 그대로다. 21:36의 재실행 시도는 권한 확인에서 거부되어 아무것도 실행되지 않았다.
 - 부트스트랩 뒤의 재시작은 매번 사용자에게 여쭙는 것이 규칙이다(`herdr.md` 2절 8번, 7절). dev-a의 21:32 재실행은 그 규칙대로 여쭙지 않고 한 것이다. 사용자의 명시적인 답이 있기 전에는 어느 창도 다시 띄우지 않는다.
 - 참고 관측: worktree 폴더에서 `ccodex`만으로 띄운 직후의 하단 표시는 dev-a "default", dev-b "xhigh"였다(재시작 전 `D:\hbstudio`에서는 둘 다 "ultra").
+- `/new` 첫 관측(2026-11-16 21:43, Codex 0.167.0, dev-b): `herdr agent prompt <pane> '/new'`는 명령으로 처리된다. 바로 새 대화가 열리지 않고 "Where should the new conversation run?"(1. Use current Git worktree / 2. Create new Git worktree) 대화상자가 뜬다. 이때 herdr 상태는 `blocked`가 아니라 `done` 그대로이고 `state_change_seq`도 바뀌지 않는다. `/new` 뒤에는 반드시 화면을 읽고, 대화상자가 떠 있는 동안에는 `ops\dispatch.ps1`을 돌리지 않는다.
 - 새 worktree 폴더에서 처음 띄우면 "Trust this folder?" 대화상자가 `blocked`로 잡힌다. 사용자가 이 두 경로에 한해 매니저의 수락을 허락했다(2026-11-16).
 - `ops\dispatch.ps1` 첫 사용: 한글 한 줄이 깨지지 않고 도착, `prompt --wait` 뒤 상태 `working`, 턴이 끝나면 `done`.
 - 사용자 허락(2026-11-16): 작업이 바뀔 때의 `/new`는 묻지 않고 보낸다. Codex 재시작은 매번 여쭙는다.
