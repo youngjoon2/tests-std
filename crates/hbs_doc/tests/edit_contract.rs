@@ -505,6 +505,231 @@ fn deleting_a_cell_prefix_keeps_its_row_id() {
 }
 
 #[test]
+fn comment_like_tc_values_remain_cells_for_set_and_insert() {
+    // Document 02 §1 L27; HC-146; T006 4/5: leading # must not erase a form row.
+    for value in ["#x", " #x", "\t#x", "\u{3000}#x"] {
+        let mut edit = editor("1,1,Fake,,0,keep\r\n2,1,Fake,,0,tail");
+        let original = ids(edit.document());
+        edit.apply(&[set(original[0], Column::Tc, value)]).unwrap();
+        assert_eq!(ids(edit.document()), original);
+        assert_eq!(
+            edit.document()
+                .row(original[0])
+                .unwrap()
+                .cell(Column::Tc)
+                .unwrap()
+                .decoded(),
+            Ok(value)
+        );
+        assert_eq!(
+            edit.document().source(),
+            format!("{HEADER}\n\"{value}\",1,Fake,,0,keep\r\n2,1,Fake,,0,tail")
+        );
+        edit.undo().unwrap();
+        edit.apply(&[Edit::InsertRow {
+            at: RowPosition::Before(original[0]),
+            values: [value, "3", "Fake", "", "0", "new"].map(str::to_owned),
+            separator: LineEnding::Lf,
+        }])
+        .unwrap();
+        let inserted = &edit.document().rows()[0];
+        assert!(!original.contains(&inserted.id));
+        assert_eq!(inserted.cell(Column::Tc).unwrap().decoded(), Ok(value));
+        assert_eq!(ids(edit.document())[1..], original);
+        assert_eq!(
+            edit.document().source(),
+            format!("{HEADER}\n\"{value}\",3,Fake,,0,new\n1,1,Fake,,0,keep\r\n2,1,Fake,,0,tail")
+        );
+    }
+}
+
+#[test]
+fn raw_deletion_across_a_whole_row_and_next_prefix_keeps_the_survivor_id() {
+    // T006 16; interface 6.4(3): a fully deleted row must not donate its ID to the survivor.
+    let mut edit = editor("1,1,Fake,,0,a\n22,1,Fake,,0,b\n");
+    let before = edit.snapshot();
+    let original = ids(&before);
+    edit.apply(&[raw(
+        Span {
+            start: before.rows()[0].span.start,
+            end: before.rows()[1].span.start + 1,
+        },
+        "",
+    )])
+    .unwrap();
+    assert_eq!(
+        edit.document().source(),
+        format!("{HEADER}\n2,1,Fake,,0,b\n")
+    );
+    assert_eq!(ids(edit.document()), vec![original[1]]);
+    assert!(edit.document().row(original[0]).is_none());
+    edit.undo().unwrap();
+    assert_eq!(edit.document().serialize(), before.serialize());
+    assert_eq!(ids(edit.document()), original);
+    edit.redo().unwrap();
+    assert_eq!(ids(edit.document()), vec![original[1]]);
+}
+
+#[test]
+fn row_forms_reject_unresolved_sources_and_destinations_without_changing_history() {
+    // HC-146; T006 5/17: physical offsets inside an open quote are not record boundaries.
+    for tail in [
+        "3,1,Fake,\"open\n",
+        "3,1,Fake,\"open",
+        "3,1,Fake,\"open\r\n4,1,Fake,,0,looks like data\n# comment\n\n\"closed\"\n",
+    ] {
+        let mut edit = editor(&format!("1,1,Fake,,0,a\n2,1,Fake,,0,b\n{tail}"));
+        let first = edit.document().rows()[0].id;
+        // Keep both undo and redo populated, so a rejection must preserve both histories.
+        edit.apply(&[set(first, Column::Description, "kept")])
+            .unwrap();
+        edit.apply(&[set(first, Column::Description, "redo")])
+            .unwrap();
+        edit.undo().unwrap();
+        let before = edit.snapshot();
+        let revision = edit.revision();
+        let reason = if tail.ends_with('\n') {
+            Uncertainty::QuotedLineBreak
+        } else {
+            Uncertainty::UnclosedCsvQuote
+        };
+        let mut rejected = Vec::new();
+        for row in &before.rows()[2..] {
+            let error = EditError::UnresolvedRowBoundary {
+                row: row.id,
+                reason,
+            };
+            for at in [
+                RowPosition::Before(first),
+                RowPosition::Before(row.id),
+                RowPosition::End,
+            ] {
+                rejected.push((
+                    Edit::MoveRow {
+                        row: row.id,
+                        at,
+                        separator: LineEnding::Lf,
+                    },
+                    error.clone(),
+                ));
+                rejected.push((
+                    Edit::DuplicateRow {
+                        row: row.id,
+                        at,
+                        separator: LineEnding::Lf,
+                    },
+                    error.clone(),
+                ));
+            }
+            rejected.push((Edit::DeleteRow { row: row.id }, error));
+        }
+        let destinations = before.rows()[2..]
+            .iter()
+            .map(|r| (RowPosition::Before(r.id), r.id))
+            .chain([(RowPosition::End, before.rows().last().unwrap().id)]);
+        for (at, row) in destinations {
+            let error = EditError::UnresolvedRowBoundary { row, reason };
+            rejected.push((
+                Edit::InsertRow {
+                    at,
+                    values: ["5", "1", "Fake", "k=1", "0", "inserted"].map(str::to_owned),
+                    separator: LineEnding::Lf,
+                },
+                error.clone(),
+            ));
+            rejected.push((
+                Edit::DuplicateRow {
+                    row: first,
+                    at,
+                    separator: LineEnding::Lf,
+                },
+                error.clone(),
+            ));
+            rejected.push((
+                Edit::MoveRow {
+                    row: first,
+                    at,
+                    separator: LineEnding::Lf,
+                },
+                error,
+            ));
+        }
+        for (command, error) in rejected {
+            assert_eq!(
+                edit.apply(std::slice::from_ref(&command)),
+                Err(error.clone())
+            );
+            // Even a preceding successful insertion/ID allocation in the batch is rolled back.
+            assert_eq!(
+                edit.apply(&[
+                    Edit::DuplicateRow {
+                        row: first,
+                        at: RowPosition::Before(first),
+                        separator: LineEnding::Lf
+                    },
+                    command,
+                ]),
+                Err(error)
+            );
+            assert!(std::sync::Arc::ptr_eq(&before, &edit.snapshot()));
+            assert_eq!(edit.revision(), revision);
+            assert!(edit.can_undo());
+            assert!(edit.can_redo());
+        }
+        edit.redo().unwrap();
+        assert_eq!(
+            edit.document()
+                .row(first)
+                .unwrap()
+                .cell(Column::Description)
+                .unwrap()
+                .decoded(),
+            Ok("redo")
+        );
+        edit.undo().unwrap();
+        assert_eq!(edit.document().serialize(), before.serialize());
+        assert_eq!(ids(edit.document()), ids(&before));
+        // Raw editing is still allowed across the entire uncertain region, and repairs its cells.
+        edit.apply(&[raw(
+            Span {
+                start: before.rows()[2].span.start,
+                end: before.source().len(),
+            },
+            "3,1,Fake,,0,repaired\n",
+        )])
+        .unwrap();
+        assert_eq!(
+            edit.document().rows()[2]
+                .cell(Column::Description)
+                .unwrap()
+                .decoded(),
+            Ok("repaired")
+        );
+    }
+}
+
+#[test]
+fn established_rows_before_an_open_quote_can_still_be_reordered() {
+    // HC-146 / T006 17: uncertainty in the tail must not disable established earlier boundaries.
+    let mut edit = editor("1,1,Fake,,0,a\n2,1,Fake,,0,b\n3,1,Fake,\"open\n");
+    let original = ids(edit.document());
+    edit.apply(&[Edit::MoveRow {
+        row: original[1],
+        at: RowPosition::Before(original[0]),
+        separator: LineEnding::Lf,
+    }])
+    .unwrap();
+    assert_eq!(
+        ids(edit.document()),
+        vec![original[1], original[0], original[2]]
+    );
+    assert_eq!(
+        edit.document().source(),
+        format!("{HEADER}\n2,1,Fake,,0,b\n1,1,Fake,,0,a\n3,1,Fake,\"open\n")
+    );
+}
+
+#[test]
 fn row_forms_reject_unknown_destination_and_invalid_notation_atomically() {
     // T006 6/14/17; HC-146: an apparent comment in an open quote is not an established record.
     let mut edit = editor("1,1,Fake,\"open\n# possible continuation\n");
@@ -525,7 +750,10 @@ fn row_forms_reject_unknown_destination_and_invalid_notation_atomically() {
     ] {
         assert_eq!(
             edit.apply(&[command]),
-            Err(EditError::RowUnavailableAtDestination(continuation))
+            Err(EditError::UnresolvedRowBoundary {
+                row: continuation,
+                reason: Uncertainty::QuotedLineBreak,
+            })
         );
         assert!(edit.document().same_content(&before));
         assert_eq!(ids(edit.document()), ids(&before));

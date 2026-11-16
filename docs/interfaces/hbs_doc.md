@@ -1,6 +1,6 @@
 # 문서 접점 제안 — hbs_doc
 
-- 상태: 읽기 쪽은 T005 병합으로 확정. 편집 쪽은 T006 r1 제안이며 리뷰·병합 전에는 확정 접점이 아니다.
+- 상태: 읽기 쪽은 T005 병합으로 확정. 편집 쪽은 T006 r2 제안이며 리뷰·병합 전에는 확정 접점이 아니다.
 - 범위: UTF-8 원문의 무손실 읽기와 원문·폼 편집, 묶음 이력, revision. 일반 의존성 0개, IO·명령 지식·실행 의미 없음.
 - 근거: 문서 02 §1 L9~L30, §2 L35~L46, §5 L82~L88; `interfaces.md` 4.1; HC-146~HC-150, HC-186~HC-187. r2 수정 전달에 인용된 main b1390ac의 가정 변경을 반영한다.
 
@@ -146,7 +146,7 @@ Params 값에 `;`나 `=`가 있으면 HC-150의 큰따옴표로 감싼다. CSV �
 
 줄바꿈 정책은 Studio의 바이트 편집 정책이다. hilbench의 혼합 줄바꿈 수용 여부를 확정하지 않는다(HC-146).
 
-- `RowPosition::Before(RowId)` 또는 `End`로 삽입 위치를 지정한다. End는 마지막 주석/빈 행 뒤 EOF다.
+- `RowPosition::Before(RowId)` 또는 `End`로 삽입 위치를 지정한다. End는 마지막 주석/빈 행 뒤 EOF다. 지정한 물리 위치가 확정된 행 경계인지는 별도로 검사한다(6.5절).
 - 행 추가/복제/이동의 `separator`는 호출자가 반드시 LF 또는 CRLF를 지정한다. 파일에서 다수결로 추측하지 않는다. None/단독 CR 지정은 `InvalidSeparator`다.
 - InsertRow는 지정한 separator로 끝나는 새 행을 삽입한다. 복제·이동은 원본의 기존 줄바꿈(LF/CRLF/CR)을 그대로 가져간다.
 - 끝 줄바꿈 없는 원본 행을 중간으로 복제·이동하면 뒤에 separator를 추가한다. EOF로 옮기거나 복제하면 그 행의 끝 줄바꿈 없음은 유지한다.
@@ -173,13 +173,15 @@ ID는 TC#/Sequence/명령/내용 해시와 무관하다. 읽기 쪽 `row(id)`는
 
 ### 6.5 거절과 호출자 주의
 
-오류는 `EditError` enum으로 나뉜다. `InvalidSpan`, `MissingRow`, `UnavailableColumn`, `UnsupportedColumn`, `UnavailableHeader`, `ParamIndex`, `UnresolvedParams`, `Notation`, `InvalidSeparator`, `RowUnavailableAtDestination`, 발급 한도 오류가 있다. `Notation`/`UnresolvedParams`는 `Uncertainty`로 사유를 준다. 위치 정보가 필요한 UI는 요청한 row/column/index/Span과 현재 원문을 함께 보여 줄 수 있다.
+오류는 `EditError` enum으로 나뉜다. `InvalidSpan`, `MissingRow`, `UnavailableColumn`, `UnsupportedColumn`, `UnavailableHeader`, `ParamIndex`, `UnresolvedParams`, `Notation`, `InvalidSeparator`, `UnresolvedRowBoundary`, `RowUnavailableAtDestination`, 발급 한도 오류가 있다. `Notation`/`UnresolvedParams`/`UnresolvedRowBoundary`는 `Uncertainty`로 사유를 준다. 위치 정보가 필요한 UI는 요청한 row/column/index/Span과 현재 원문을 함께 보여 줄 수 있다.
 
 - 셀 경계·컬럼이 미확정이면 SetCell/Params 편집을 거절한다. 모르는 모양의 헤더는 InsertRow도 거절한다. 원문 Replace는 계속 가능하다.
 - Params 전체의 문법/중복/대소문자 후보가 미확정이면 쌍 편집을 거절한다. 쌍 인덱스를 주었다는 이유로 불확실한 구분자나 키 동등성을 확정하지 않는다. 신규/변경 키가 중복·대소문자 후보 충돌을 만들 때도 원자적으로 거절한다(HC-150).
 - 줄바꿈이 있는 셀 값은 `Notation(QuotedLineBreak)`, Params 값의 큰따옴표는 `Notation(ParamsQuoteSyntax)`다. 작은따옴표·키/값 주변 공백도 각각 SingleQuotedParams/SurroundingWhitespace로 거절한다. 키가 비었거나 `;`/`=`를 포함하면 InvalidParamPair다.
 - SetCell로 Params 전체나 legacy Timeout을 편집하지 않는다. Params는 쌍 편집 또는 명시적인 원문 Replace를 쓴다. legacy 헤더의 시간 의미는 계속 미확정이다.
-- Move/Duplicate 결과 대상이 주석/헤더가 되어 행으로 연결할 수 없으면 `RowUnavailableAtDestination`으로 거절한다. 원문 편집으로 한 임의 재배치는 Move의 ID 유지 보장이 아니다.
+- Delete/Move/Duplicate의 원본 행과 Insert/Move/Duplicate의 목적지는 경계가 확정되어야 한다. 물리 행이 `LineKind::Unresolved`이거나 CSV 셀 경계를 읽을 수 없으면 `UnresolvedRowBoundary { row, reason }`으로 거절한다. Before는 지정한 행, End는 EOF에 맞닿은 데이터 후보 행을 검사한다. 열린 인용의 시작 행과 이후 모든 줄(데이터/주석/빈 행처럼 보여도 포함), 끝 줄바꿈 없는 미종결 인용도 이 검사 대상이다. 오류의 row는 원본 또는 목적지 검사에서 미확정인 행 ID다. 자기 위치로의 Move도 이 검사 뒤에 무변경을 판단한다.
+- 열린 인용 앞의 확정된 행들 사이에서는 행 조작을 계속 할 수 있다. 미확정 구역의 원문 Replace도 계속 가능하다. 거절된 묶음은 앞서 성공한 명령까지 취소하며 원문·ID 발급·revision·undo·redo를 바꾸지 않는다.
+- Move/Duplicate 결과 대상이 주석/헤더가 되거나 확정된 행 경계를 잃어 행으로 연결할 수 없으면 `RowUnavailableAtDestination`으로 거절한다. 물리 오프셋이 맞는 미확정 후보를 성공한 이동/복제 결과로 취급하지 않는다. 원문 편집으로 한 임의 재배치는 Move의 ID 유지 보장이 아니다.
 - 새로운 번호·명령의 유효성, 편집의 실행 영향, hilbench 검사 성공을 보장하지 않는다. 모든 CSV/Params 표기 근거는 HC-146/150의 **연동 미검증 가정**이다.
 
 행 단위 비교와 외부 참조 찾기는 다음 작업이다. Editor는 저장 경로/IO, 선택, 여러 문서 조율, stale 결과 적용 정책을 소유하지 않는다.
@@ -214,6 +216,8 @@ fn documents() -> Result<Vec<Document>, hbs_doc::ParseError> {
 
 측정: `cargo run --release --locked -p hbs_doc --example measure`. 가짜 데이터 1만 행을 메모리에서 만들어 읽기와 소유 버퍼 직렬화 복사를 각각 잰다. 파일 IO·계획 생성·화면 그리기는 포함하지 않는다. 소요 시간의 통과/실패 테스트는 두지 않는다.
 
-편집 fixture는 같은 `fixtures::ALL`을 `Editor::new(Document::parse(bytes)?)`로 감싸 사용할 수 있다. `tests/edit_contract.rs`는 공개 편집 표면만 사용하는 수동 기대값 fixture(혼합 줄바꿈·BOM·EOF·반복 행·중첩 인용·깨진 행)를 제공한다. `tests/edit_properties.rs`는 고정 seed로 각 512회, 임의 원문 치환의 지역성/ID, 폼 셀 지역성, Params의 다른 쌍 보존, 임의 원문·폼 편집 열의 모든 undo/redo 상태 복원을 검사한다. 매 편집 뒤 독립 파싱과 구조·셀·Params·진단을 비교한다.
+편집 fixture는 같은 `fixtures::ALL`을 `Editor::new(Document::parse(bytes)?)`로 감싸 사용할 수 있다. `tests/edit_contract.rs`는 공개 편집 표면만 사용하는 수동 기대값 fixture(혼합 줄바꿈·BOM·EOF·반복 행·중첩 인용·깨진 행)를 제공한다. 열린 인용 구역의 원본/목적지 거절과 원문 수리, 첫 컬럼의 앞 공백과 `#` 인용, 한 행 전체와 다음 행 앞부분에 걸친 삭제의 ID도 고정한다.
+
+`tests/edit_properties.rs`는 고정 seed로 각 512회, 임의 원문 치환의 지역성/ID, 폼 셀 지역성, Params의 다른 쌍 보존, 임의 원문·폼 편집 열의 모든 undo/redo 상태 복원을 검사한다. 행 조작 생성 시험은 최대 8행의 문서에서 BOM·주석·빈 행·혼합 줄바꿈·끝 개행 유무·인용·Unicode·원본과 목적지를 바꾸며 매 사례에 추가/삭제/복제/이동을 모두 적용한다. 독립적인 원문 조각 목록으로 기대 바이트와 ID 순서를 계산한다. Params 생성 시험은 최대 6쌍의 빈 값/빈 셀/dash·인용/비인용·중첩 구분자를 조합하여 추가/제거/키 변경/값 변경을 적용하고 다른 쌍의 바이트를 보존하는지 확인한다(쌍이 없을 때는 추가만 가능). 매 편집 뒤 독립 파싱과 구조·셀·Params·진단을 비교하며 새 행/Params 생성 시험도 undo/redo의 바이트와 ID 복원을 확인한다. 각 사례의 Editor와 이력은 다음 사례로 넘기지 않는다.
 
 편집 측정: `cargo run --release --locked -p hbs_doc --example measure_edit`. 1만 행 중 가운데 데이터 행의 Description 한 셀을 바꾸고 undo한다. 워밍업 한 번 뒤 31회, 전체 원문 치환·파싱·구조와 ID 색인 갱신·이력 갱신을 포함한 apply 시간과 undo 시간을 나노초 단위로 출력한다. 파일 IO·계획·그리기는 포함하지 않는다. 최소/중앙/최대값과 실행 결과는 T006 보고서에 기록한다.

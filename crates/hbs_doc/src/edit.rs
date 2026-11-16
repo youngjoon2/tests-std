@@ -4,7 +4,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::{
-    Cell, Column, Document, HeaderStatus, Input, LineEnding, Row, RowId, Span, Uncertainty,
+    Cell, Column, Document, HeaderStatus, Input, LineEnding, LineKind, Row, RowId, Span,
+    Uncertainty,
 };
 
 /// Monotone within one Editor, including undo/redo. Not a content hash or a global identity.
@@ -100,6 +101,11 @@ pub enum EditError {
     /// A form value has no established notation. Raw Replace remains available.
     Notation(Uncertainty),
     InvalidSeparator(LineEnding),
+    /// A source row or insertion boundary is not established. Raw Replace remains available.
+    UnresolvedRowBoundary {
+        row: RowId,
+        reason: Uncertainty,
+    },
     RowUnavailableAtDestination(RowId),
     IdentityExhausted,
     RevisionExhausted,
@@ -467,10 +473,9 @@ fn apply_one(
             let result = replace(doc, patches, moved, next_id)?;
             if !moving
                 && let Some(result) = &result
-                && !result
-                    .rows()
-                    .iter()
-                    .any(|r| r.span.start == position + prefix.len())
+                && !result.rows().iter().any(|r| {
+                    r.span.start == position + prefix.len() && row_span(result, r.id).is_ok()
+                })
             {
                 return Err(EditError::RowUnavailableAtDestination(*row));
             }
@@ -496,12 +501,30 @@ fn params_row(doc: &Document, row: RowId) -> Result<&Row, EditError> {
     Ok(data)
 }
 fn row_span(doc: &Document, id: RowId) -> Result<Span, EditError> {
-    Ok(doc.lines()[get_row(doc, id)?.line - 1].span)
+    let row = get_row(doc, id)?;
+    let line = &doc.lines()[row.line - 1];
+    let reason = match line.kind {
+        LineKind::Unresolved { reason, .. } => Some(reason),
+        _ => row.cells.iter().find_map(|cell| cell.decoded().err()),
+    };
+    if let Some(reason) = reason {
+        return Err(EditError::UnresolvedRowBoundary { row: id, reason });
+    }
+    Ok(line.span)
 }
 fn position(doc: &Document, at: RowPosition) -> Result<usize, EditError> {
     match at {
         RowPosition::Before(id) => Ok(row_span(doc, id)?.start),
-        RowPosition::End => Ok(doc.source().len()),
+        RowPosition::End => {
+            // EOF can still be inside an open quote, including one without a final newline.
+            // Physical offsets alone do not establish a CSV record boundary (HC-146).
+            if let Some(line) = doc.lines().last()
+                && let LineKind::Data(id) | LineKind::Unresolved { row: id, .. } = line.kind
+            {
+                row_span(doc, id)?;
+            }
+            Ok(doc.source().len())
+        }
     }
 }
 fn check_line(value: &str) -> Result<(), EditError> {
@@ -650,7 +673,7 @@ fn replace(
             .rows()
             .iter()
             .enumerate()
-            .find(|(_, r)| r.span.start == start)
+            .find(|(_, r)| r.span.start == start && row_span(&result, r.id).is_ok())
             .ok_or(EditError::RowUnavailableAtDestination(id))?;
         ids[i] = Some(id);
         used.insert(id);
