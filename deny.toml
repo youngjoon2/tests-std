@@ -1,0 +1,37 @@
+# Dependency policy: docs/architecture/dependencies.md sections 5 and 6.
+# No target filter: check target-specific, build and development dependencies.
+[graph]
+all-features = true
+
+[licenses]
+include-dev = true
+include-build = true
+allow = [
+    "Apache-2.0",
+    "MIT",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-DFS-2016",
+    "Unicode-3.0",
+]
+# The approved list also covers dependencies not introduced yet.
+unused-allowed-license = "allow"
+
+[licenses.private]
+# Product licensing is not decided by this task. cargo-deny 0.20.2 applies this
+# flag to external publish=false packages too. tools/gate.ps1 supplies metadata
+# with publication restrictions cleared ONLY for non-workspace package IDs.
+# Use this policy through the gate: every external license is then checked,
+# while the actual unpublished workspace members remain omitted.
+ignore = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = ["https://github.com/zed-industries/zed"]
+required-git-spec = "rev"
+# The approved Zed source has no dependency in this task.
+unused-allowed-source = "allow"

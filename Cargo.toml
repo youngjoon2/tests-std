@@ -1,0 +1,29 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/hbs_doc",
+    "crates/hbs_catalog",
+    "crates/hbs_plan",
+    "crates/hbs_debug",
+    "crates/hbs_rpc",
+    "crates/hbs_hilbench",
+    "crates/hbs_agent",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98.1"
+publish = false
+
+[workspace.dependencies]
+hbs_doc = { path = "crates/hbs_doc" }
+hbs_catalog = { path = "crates/hbs_catalog" }
+hbs_plan = { path = "crates/hbs_plan" }
+hbs_rpc = { path = "crates/hbs_rpc" }
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+dbg_macro = "deny"
+todo = "deny"
