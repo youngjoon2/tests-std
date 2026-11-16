@@ -1,6 +1,6 @@
 # T019 r2 수정 전달
 - task: T019-debug-replay | round: 2 | based_on: review-r1.md
-- rebase: 필요. 브랜치 `task/T019-debug-replay`를 main `c4bbb62ca55312dcf9d4a11c7fa0a15003d3d0c9` 위로 rebase한 뒤 고친다. 그 main에는 T015가 들어 있고(실행 계획에서 미배치 행이 슬롯 안 사실에 미치는 범위가 좁아졌다), 아래 F1은 그 위에서만 나타난다.
+- rebase: 필요. 브랜치 `task/T019-debug-replay`를 main `162c13d39cda487234520c27e18f64248f0d706b` 위로 rebase한 뒤 고친다. 그 main에는 T015가 들어 있고(실행 계획에서 미배치 행이 슬롯 안 사실에 미치는 범위가 좁아졌다), 아래 F1은 그 위에서만 나타난다. T020도 들어 있어 `hbs_rpc`의 간헐 실패가 고쳐져 있다.
 
 r1에서 확인된 것: main c4bbb62 위의 시험 병합에 충돌이 없고 gate가 통과한다. Expect는 관측으로 보이고, 슬롯 끝에 시간이나 완료의 뜻이 없고, 미확정 슬롯을 건넌 사실이 결과에 남고, 관찰과 live의 값이나 분기가 없다. 리뷰어의 변이 17개 가운데 15개가 걸렸다. 이 회차는 아래 결함 셋을 고치고 매니저 결정 셋을 반영한다.
 
@@ -50,7 +50,7 @@ r1에서 확인된 것: main c4bbb62 위의 시험 병합에 충돌이 없고 ga
 - 설명 문서 `docs/interfaces/hbs_debug.md`가 고친 동작과 같아야 한다.
 - 수정 가능 경로와 제약은 지시서(`D:\hbstudio-wt\coord\tasks\T019-debug-replay\brief.md`)와 같다. rebase로 `Cargo.lock`의 `hbs_debug` 항목이 맞물리게 한다. 새 외부 패키지는 없다.
 - rebase 뒤 r1 커밋의 해시가 바뀐다. 그 위에 새 커밋으로 고친다. 보고서에 rebase 전과 후의 커밋을 적는다.
-- main의 `hbs_rpc` 간헐 실패에 대한 알림(`notice-1.md`)은 그대로다. 고친 것이 T020에서 리뷰 중이다.
+- main의 `hbs_rpc` 간헐 실패는 T020으로 고쳐졌고, rebase할 main에 들어 있다. 그래서 `notice-1.md`의 규칙은 rebase 뒤에는 쓰지 않는다. rebase 뒤의 gate에서 그 오류(`query owned tree: missing process identifier`)가 다시 나오면 다시 돌려 넘기지 말고 출력을 보고서에 적는다.
 - cargo, rustc, `ops\env.ps1`은 자기 worktree 안에서만 실행한다. cargo는 한 번에 하나만 돌린다.
 
 ## 보고
