@@ -1,6 +1,6 @@
 # T010 Zed 기준을 문서에 반영
 - task: T010-zed-docs | assignee: dev-b | worktree: D:\hbstudio-wt\dev-b
-- branch: task/T010-zed-docs | base: main@2c5d32ee6f2b9a8aa7e0ea6ed5c9f67d7bbd6f31 | Instruction-Rev: 6
+- branch: task/T010-zed-docs | base: main@2c5d32eb4a8becd8111332e6464b71b891648bd6 | Instruction-Rev: 6
 
 문서만 고치는 작업이다. 제품 코드와 테스트는 건드리지 않는다.
 
