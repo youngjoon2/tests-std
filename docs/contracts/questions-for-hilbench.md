@@ -79,22 +79,26 @@ hbstudio 개발에 필요한데 인계 문서에서 답을 찾지 못한 것을 
 
 | 번호 | 질문 | 왜 필요한가 | 답 전까지 hbstudio |
 |---|---|---|---|
-| Q-28 | `hilbench_start_run`·`hilbench_start_batch`의 인자 전체: `mode`의 값 목록(mock의 표기), `report`의 값, 준비·Flash 관련 키. MCP mock이 지원하는 명령 범위를 미리 알 방법이 있는가 | 실행 입력을 사용자가 확정하는 화면 | mock은 `mode` 값 `mock`으로 가정한다. mock 지원 범위는 "알 수 없음"으로 표시한다 |
-| Q-29 | `hilbench_get_job` 응답의 필드: 상태, 종료 코드, 오류, 진행, 결과 경로. status가 문서 04 §5의 일곱 값 밖의 값을 가질 수 있는가 | 실행 관찰과 결과 열기 | 모르는 값은 그대로 보여 주고 완료로 보지 않는다 |
-| Q-30 | MCP로 시작한 실행의 슬롯 위치는 어디서 읽는가. 진행 JSON의 전체 필드와 `phase`의 값 목록은 무엇인가. CLI로 직접 실행할 때(문서 04 §6)의 하위 명령 이름과 인자, 최종 상태 파일(`bench --json <path>`)의 전체 필드는 무엇인가 | 실행 중인 슬롯을 표시한다 | 읽을 수 없으면 위치 없이 상태만 표시한다 |
+| Q-28 | `hilbench_start_run`·`hilbench_start_batch`의 인자 전체: `mode`의 값 목록(mock의 표기), `report`의 값, 준비·Flash 관련 키. MCP mock이 지원하는 명령 범위를 미리 알 방법이 있는가. mock 실행에 `bench_config`·`elf_path`가 필요한가. `report`의 기본값은 무엇인가(HC-217) | 실행 입력을 사용자가 확정하는 화면 | mock은 `mode` 값 `mock`으로 가정한다. mock 지원 범위는 "알 수 없음"으로 표시한다 |
+| Q-29 | `hilbench_get_job` 응답의 필드: 상태, 종료 코드, 오류, 진행, 결과 경로. status가 문서 04 §5의 일곱 값 밖의 값을 가질 수 있는가. 종료 코드와 오류의 키 이름과 타입은 무엇인가. terminal이 아닐 때 그 키가 오는가(HC-220) | 실행 관찰과 결과 열기 | 모르는 값은 그대로 보여 주고 완료로 보지 않는다 |
+| Q-30 | MCP로 시작한 실행의 슬롯 위치는 어디서 읽는가. 진행 JSON의 전체 필드와 `phase`의 값 목록은 무엇인가. CLI로 직접 실행할 때(문서 04 §6)의 하위 명령 이름과 인자, 최종 상태 파일(`bench --json <path>`)의 전체 필드는 무엇인가. 진행은 `hilbench_get_job`의 응답에 실리는가. TC의 위치 키 이름은 무엇인가(HC-221) | 실행 중인 슬롯을 표시한다 | 읽을 수 없으면 위치 없이 상태만 표시한다 |
 | Q-31 | 취소를 요청하면 어떤 상태로 끝나는가. 얼마나 걸릴 수 있는가. 장비는 어떤 절차로 정리되는가. 부분 결과는 어떻게 표시되는가 | 취소와 연결 끊김을 구분하고 부분 결과를 완전한 것처럼 보이지 않게 한다 | 취소는 한 번만 보내고 terminal이 될 때까지 조회한다 |
 | Q-32 | 시작 응답을 잃었을 때 복구할 방법이 있는가(job 목록 조회, 요청 식별자). job 기록은 얼마나 보존되는가 | 중복 실행 방지(문서 04 §5) | 다시 보내지 않고 "결과 불명"으로 둔다. 사용자가 해소할 때까지 그 작업 폴더의 새 실행을 막는다 |
 | Q-33 | error `code`의 전체 목록(문서에는 `busy`, `invalid_request`, `not_found`, `unknown_job`, `access_denied`가 나온다) | 원인을 구분해 보여 준다 | 모르는 code는 원문 그대로 보여 준다 |
+| Q-57 | 시작 요청이 `ok:false`, JSON-RPC 오류, `isError`로 끝났을 때 실행이 시작되지 않았음이 보장되는가. 응답을 보내기 전에 실행이 시작되는 경우가 있는가 | 중복 실행 없이 결과 불명을 줄인다(문서 04 §5 L78) | 형태가 맞는 `ok:false`만 "시작되지 않음"이고, 그 밖은 결과 불명이다(HC-219) |
+| Q-58 | `hilbench_get_job`을 얼마나 자주 불러도 되는가(권장 간격, 비용, 제한). 진행이 바뀔 때 알림을 받을 방법이 있는가 | 진행 중인 job만 조회한다(PF-4). 간격을 정한다 | active이거나 모르는 상태인 job이 있을 때만, 모델 계층의 코드 상수 간격으로 부른다 |
 
 ## G. 결과
 
 | 번호 | 질문 | 왜 필요한가 | 답 전까지 hbstudio |
 |---|---|---|---|
-| Q-34 | `SUMMARY_<stem>.yaml`의 schema: `run.passed`, `test_cases`, `command_results`, `reporting_complete`, `warnings`, `files.*.exists`의 구조, 실행 TC 수·준비 실패·도구와 이미지 식별 정보의 위치. `hilbench_result_summary`는 무엇을 돌려주는가 | 결과 판정의 표시 | 필수 항목을 읽지 못하면 PASS로 보지 않고 오류로 표시한다 |
+| Q-34 | `SUMMARY_<stem>.yaml`의 schema: `run.passed`, `test_cases`, `command_results`, `reporting_complete`, `warnings`, `files.*.exists`의 구조, 실행 TC 수·준비 실패·도구와 이미지 식별 정보의 위치. `hilbench_result_summary`는 무엇을 돌려주는가. `test_cases`·`command_results`는 배열인가 객체인가. 실행 TC 수는 어디서 읽는가(HC-224) | 결과 판정의 표시 | 필수 항목을 읽지 못하면 PASS로 보지 않고 오류로 표시한다 |
 | Q-35 | `RESULT_<stem>.csv`: `Result`의 값 목록, `ReasonCode` 목록, `Details`의 문법. 행은 입력 행과 같은 순서, 같은 수인가 | 실패 행에서 실행 당시의 원본 행으로 이동한다 | 대응을 "정확 / 모호(후보 목록) / 슬롯까지 / 없음"으로 구분해 보여 준다. 첫 번째 일치를 고르지 않는다 |
 | Q-36 | `TIMING_<stem>.detail.csv`와 `.table.csv`의 컬럼, 단위, 행의 단위 | 계획과 실측의 비교 | 읽지 못한 실측은 0이 아니라 "미확인"으로 표시한다 |
 | Q-37 | 결과 폴더의 구조, 실제 summary 경로를 얻는 곳, `<stem>`의 정의, 실행 당시 스크립트 복사본의 위치와 이름 | 결과를 실행 당시의 행에 연결한다(문서 05 §5) | hbstudio가 실행을 시작할 때의 파일 내용을 따로 보관해 연결한다 |
 | Q-38 | Batch 결과에 `BATCH_SUMMARY.md` 외에 기계가 읽을 수 있는 파일이 있는가 | script별 판정의 표시 | Markdown 원문을 그대로 보여 준다 |
+| Q-55 | artifact/log 도구의 이름, 인자, 결과(파일 내용인지 경로인지), 페이지(`next_offset`, 잘림. 문서 04 §6 L87) | RESULT·TIMING·TRACE·BATCH_SUMMARY를 받는다(문서 04 §3 L42) | 그 파일들의 내용은 "제공 안 됨"이다(HC-216) |
+| Q-56 | `hilbench_result_summary`의 인자(`job_id`인지 `result_dir`인지)와 `data`. SUMMARY의 내용을 JSON으로 주는지, YAML 원문인지, 경로만인지. Batch에서는 어떤가 | 결과의 판정과 보고 누락을 보인다 | SUMMARY와 같은 키 경로의 JSON 객체로 읽는다. 다르면 형태 오류다(HC-223) |
 
 ## H. 설치본과 샘플
 
