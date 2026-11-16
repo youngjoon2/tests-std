@@ -20,6 +20,36 @@ pub enum CommandKind {
     Other(String),
 }
 
+/// Caller-supplied roles, not hilbench lifecycle strings or inferred behavior.
+/// A command may carry several roles; their exclusivity is not documented.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommandRole {
+    /// Starts a persistent resource (문서 03 §2 L32, L37; §5 L68~L69).
+    ResourceStart,
+    /// Stops a persistent resource (문서 03 §2 L37; §5 L68~L69).
+    ResourceStop,
+    /// Defines a context value (문서 02 §3 L52, L59~L60).
+    ContextDefinition,
+    /// References a context value (문서 02 §3 L53, L59~L60).
+    ContextReference,
+    /// An uninterpreted supplied role, preserved without normalization.
+    Other(String),
+}
+
+/// Caller-supplied evidence semantics (문서 03 §4), separate from verification
+/// `Evidence` and from final PASS/FAIL timing. No command names are inspected.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EvidenceKind {
+    /// Received frames over the slot window (문서 03 §4 L55~L56).
+    ReceptionWindow,
+    /// A state value captured near the end (문서 03 §4 L57~L58).
+    StateCapture,
+    /// Stored output/dump inspection, not a reception interval (문서 03 §4 L59).
+    StoredResult,
+    /// Unknown or command-specific semantics; retain the supplied text.
+    Other(String),
+}
+
 /// Opaque strings: their value sets and resource identity rules are unspecified
 /// (문서 03 §5 L66~L68; HC-159, FB-2).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,6 +92,11 @@ pub struct Command {
     pub effect: Knowledge<String>,
     /// Absence means the semantic classification is 미확정 (HC-154, HC-059).
     pub kind: Knowledge<CommandKind>,
+    /// Supplied role list, preserving order and duplicates. Its evidence applies
+    /// to every role. Absence does not mean that the command has no roles.
+    pub roles: Knowledge<Vec<CommandRole>>,
+    /// Supplied evidence kind, independent of classification and raw metadata.
+    pub evidence_kind: Knowledge<EvidenceKind>,
     pub kb_cards: Knowledge<Vec<KbCard>>,
 }
 
@@ -81,6 +116,8 @@ impl Command {
             },
             effect: Knowledge::NotProvided,
             kind: Knowledge::NotProvided,
+            roles: Knowledge::NotProvided,
+            evidence_kind: Knowledge::NotProvided,
             kb_cards: Knowledge::NotProvided,
         }
     }
