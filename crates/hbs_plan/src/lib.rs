@@ -9,6 +9,7 @@ mod impact;
 mod model;
 mod relations;
 mod row;
+mod waits;
 mod window;
 
 pub use analysis::*;
