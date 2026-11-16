@@ -65,6 +65,19 @@ impl Cell {
             },
         }
     }
+
+    pub(crate) fn decoded_span(&self, span: Span) -> Option<Span> {
+        match &self.map {
+            Some(map) => Some(Span {
+                start: map.binary_search(&span.start).ok()?,
+                end: map.binary_search(&span.end).ok()?,
+            }),
+            None => Some(Span {
+                start: span.start.checked_sub(self.span.start)?,
+                end: span.end.checked_sub(self.span.start)?,
+            }),
+        }
+    }
 }
 
 /// Physical-line recovery is a Studio policy, not a claim that hilbench forbids multiline CSV.
