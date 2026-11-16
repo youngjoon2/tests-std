@@ -4,7 +4,7 @@
 
 > 초안 v2(reviewer-hbstudio-1, 2026-11-17). 매니저 결정 a~l을 반영했다.
 > - 기준 커밋은 매니저가 채운다.
-> - HC-196~HC-204와 Q-46·Q-47은 `notes\drafts\assumed-query-shapes.md` 초안의 번호다. 등록 때 번호가 바뀌면 이 지시서의 번호도 고친다.
+> - HC-196~HC-204와 Q-50·Q-51은 `notes\drafts\assumed-query-shapes.md` 초안의 번호다. 등록 때 번호가 바뀌면 이 지시서의 번호도 고친다.
 > - 대역(T023)과 계약 시험(T024)의 재료는 `notes\drafts\T023-T024-standin-notes.md`에 있다.
 > - 이 인용 줄은 배분 전에 지운다.
 
@@ -68,7 +68,7 @@
   - 1절(HC-001~HC-013), 8절(HC-075~HC-082), 11절의 HC-102
   - 14.2절(HC-155~HC-162, HC-190, HC-196~HC-204)
   - 14.4절, 16절, 17절
-- `docs\contracts\questions-for-hilbench.md` Q-01~Q-07, Q-39, Q-46, Q-47
+- `docs\contracts\questions-for-hilbench.md` Q-01~Q-07, Q-39, Q-50, Q-51
 - `docs\architecture\interfaces.md` 1·2장, 4.5, 4.7, 4.10
 - `docs\interfaces\hbs_catalog.md` 전부. 특히 2절(`Knowledge`, `Evidence`, `ContractId`), 2.1, 4절(넘겨야 하는 것), 5절
 - `docs\interfaces\hbs_rpc.md`의 실행 규칙과 종료 정책. 이 작업은 끝까지 실행해 출력 받기만 쓴다
