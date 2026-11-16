@@ -1,0 +1,7 @@
+# Test assertions may use these operations (quality-rules.md LN-3).
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-dbg-in-tests = true
+# Const evaluation is still production code.
+allow-unwrap-in-consts = false
+allow-expect-in-consts = false
