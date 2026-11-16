@@ -7,6 +7,11 @@ publish.workspace = true
 
 [dependencies]
 hbs_rpc.workspace = true
+serde_json = { version = "=1.0.154", features = ["raw_value"] }
+futures = { version = "=0.3.31", default-features = false, features = ["std", "async-await"] }
+
+[dev-dependencies]
+futures = { version = "=0.3.31", default-features = false, features = ["std", "async-await", "executor"] }
 
 [lints]
 workspace = true

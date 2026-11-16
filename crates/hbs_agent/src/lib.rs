@@ -1,1 +1,3 @@
-//! Agent client boundary. Product behavior is introduced by later tasks.
+//! Agent services. ACP v1 transport and permission policy are in [`acp`].
+
+pub mod acp;
