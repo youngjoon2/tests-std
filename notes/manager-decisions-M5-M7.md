@@ -1,6 +1,6 @@
 # M5·M7 나눔 제안에 대한 매니저 결정
 
-- 작성: manager-hbstudio, 2026-11-17 08:20. 기준 main c7044fc.
+- 작성: manager-hbstudio, 2026-11-17 08:14. 기준 main c7044fc.
 - 대상: `notes\drafts\M5-remaining-split.md` 3절(일곱), `notes\drafts\M7-debug-split.md` 4절(일곱). 둘 다 reviewer-hbstudio-2의 제안이다.
 - 이 파일은 결정의 기록이다. 지시서의 "매니저 결정"에는 그 작업에 해당하는 것을 옮겨 적는다.
 
