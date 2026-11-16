@@ -1,0 +1,151 @@
+# 접점 10: 프로세스·줄 단위 JSON-RPC
+
+T014의 첫 제안이다. `hbs_rpc`는 도메인을 모르는 IO 계층이다. 접점의 보장은 `architecture/interfaces.md` 4.10, 실행·수명 제약은 I6~I8과 WU-1~4·9, HB-1~2다. MCP/ACP 초기화, 메서드, 도구, 응답 본문과 종료 코드의 의미는 포함하지 않는다.
+
+## 공개 표면
+
+| 표면 | 계약 |
+|---|---|
+| `LaunchSpec` | `executable: PathBuf`, `args: Vec<OsString>`, `cwd: PathBuf`, `environment: Environment`, `termination: Termination`을 모두 명시한다. 기본 정책이 없다 |
+| `Environment` | `InheritAndOverride(Vec<(OsString, OsString)>)` 또는 `ExplicitOnly(...)` |
+| `Termination` | `Cooperative` 또는 `OwnedTree`. 실행 뒤 변경할 수 없다 |
+| `run(spec).await` | stdin을 닫고 프로세스 종료까지 기다린다. `Output { stdout: Vec<u8>, stderr: Vec<u8>, exit: Exit }` 또는 `Error` |
+| `connect(spec).await` | `(Connection, Events)` 또는 `Error`. 시작 IO도 백그라운드에서 한다 |
+| `Connection::request(&mut self, method, params)` | 즉시 큐에 넣고 `PendingResponse` 또는 보내기 전 거절 `Error`. `params`는 `Option<&RawValue>` |
+| `PendingResponse` | `Future<Output = Result<Message, RequestError>>`. 공개 `id: Id`. wire 성공/오류 응답은 모두 `Message`로 온다. 응답 없이 끝난 것은 `RequestError::NoResponse(EndReason)` |
+| `notify(method, params)` | 명시적인 알림 하나. `Receipt` 또는 큐에 넣기 전 거절 |
+| `respond(&Id, Outcome)` | 상대가 보낸 요청의 id로 답한다. `Outcome::Result(&RawValue)` 또는 `Outcome::Error(&RawValue)`. 에러 객체의 의미는 해석하지 않는다 |
+| `Receipt` | `Future<Output = Result<(), Error>>`. 해당 쓰기의 완료 또는 실패. 성공은 상대 수신·실행 보장이 아니다 |
+| `Events` | 실행기에 독립적인 `Stream<Item = Event>`. `Message`, `Stderr(Vec<u8>)`, `Fault(Error)`, 마지막 `Ended(EndReason)` |
+| `close_stdin()` | 이미 수락한 쓰기들을 마친 뒤 stdin을 닫는다. 취소 메시지를 만들지 않는다 |
+| `wait().await` | 자식 종료와 IO worker 완료 뒤 `Exit` 또는 `Error`. stdout 마지막 응답을 먼저 처리한다. stdin을 자동으로 닫는 메서드가 아니므로 정상 종료는 `close_stdin()` 뒤 기다린다 |
+| `terminate(&mut self).await` | `OwnedTree`만 Job 전체 종료와 정리를 기다린다. `Cooperative`는 `ForceForbidden`으로 거절하고 연결을 유지한다 |
+| `pid()`, `end_reason()` | 자신이 띄운 PID, 전송이 끝난 원인. 외부 PID를 받아 종료하는 표면은 없다 |
+| `Message` | `kind`, `raw()`, `field(name)`, `fields()`, `parse(bytes)`. 원문과 모르는 필드를 보존한다 |
+| `Id` | `String(String)`, `Number(String)`, `Null`. 숫자 표현은 원래 JSON 토큰 문자열이다. 문자열 `"1"`과 숫자 `1`은 다르다 |
+| `Error` | `kind`, `operation`, `detail`, 원래 `path`, 원문 바이트 `excerpt`(앞 512바이트). `Display`는 읽을 수 있는 표현을 주되 원래 바이트는 필드에 남는다 |
+| `Exit` | `code: Option<i64>`. Windows의 unsigned 32-bit 종료 코드를 손실 없이 표현한다. 다른 OS에서 신호 종료처럼 숫자가 없으면 `None`이다 |
+
+`RawValue`는 serde_json의 검증된 JSON 조각이며 이 크레이트에서 재공개한다. 숫자를 f64/u64로 바꾸지 않는다. 2^64보다 큰 정수, 긴 소수, error 객체 안의 code/message/data와 확장 필드는 그대로 간다. `raw()`에는 메시지 전체 원문이 있다. `fields()`는 키별 접근용이므로 중복 키를 포함한 원문을 조사할 때는 `raw()`를 사용한다. `MessageKind::Response { is_error: true, .. }`는 JSON-RPC 오류 응답이며 전송 오류나 도메인 판정과 다르다.
+
+호출자는 `Events`를 응답 future와 함께 계속 소비해야 한다. 서버가 클라이언트에게 요청한 뒤 그 응답을 기다리는 동안, 클라이언트가 자기 요청의 응답만 기다리면 교착할 수 있다. `Events`와 `PendingResponse`는 프로세스 소유권을 갖지 않는다. `Connection`은 복제할 수 없다.
+
+### 사용하는 쪽의 순서
+
+- `hbs_hilbench`의 CLI 조회: 호출자가 확정한 exe/CWD/argv/환경 정책과 `Cooperative`를 `run`에 준다. 돌아온 stdout을 그 클라이언트의 엄격한 JSON 계약으로 해석하고, stderr와 종료 코드는 함께 판단한다. 빈 stdout과 비 UTF-8 바이트도 이 계층에서는 손대지 않는다(문서 04 §2 L33, §6 L86; HC-080·104·111·156).
+- `hbs_hilbench`의 MCP stdio: 같은 실행 입력과 `Cooperative`로 `connect`. MCP 초기화·프로토콜 협상·메서드 호출과 결과 불명 판정은 그 클라이언트가 한다. 이 모듈의 줄 구분은 이 전송의 계약이며 실제 서버가 그것을 따른다고 검증한 것이 아니다. 문서 04 §1 L20은 stdio와 stdout 로그 금지만 명시한다(HC-005).
+- `hbs_agent`의 ACP stdio: 실행할 때 `OwnedTree`를 명시한다. 요청 future와 `Events`를 동시에 구동하고, 상대 요청의 정책 판단 뒤 `respond`를 호출한다. 턴 취소 알림은 상위 계층이 명시적으로 `notify`한다. 턴 취소와 프로세스 정리는 다르다(T003 보고서 7절 8번).
+- `node.exe <entry.js>`는 `executable`에 절대 경로 node.exe, `args[0]`에 entry.js를 주는 같은 argv 규칙이다. node 실행, 어댑터 탐색과 사용자 MCP 상속 차단은 이번 검증에 포함하지 않는다.
+
+컴파일되는 호출 예와 시험 fixture는 `crates/hbs_rpc/tests/contract.rs`, `tests/transport.rs`, `tests/support/`에 있다. 별도 런타임을 제품에 추가하지 않는다. 제품 호출자는 gpui 실행기에서 future/stream을 기다릴 수 있고, 테스트만 futures executor를 쓴다.
+
+## 실행과 환경
+
+실행 파일은 절대 경로의 `.exe` 파일만 받는다. 대소문자와 무관하게 `.cmd`/`.bat`를 먼저 구분해 거절한다. 상대 경로, 이름만 있는 값, 다른 확장자, 없는 파일과 존재하지 않는 CWD도 실행 전에 거절한다. CWD 역시 절대 경로여야 한다. 거절에는 입력 경로가 그대로 있다. 실행 파일을 PATH나 다른 위치에서 찾지 않는다.
+
+`std::process::Command::args`에 각 인자를 전달한다. 셸 문자열, raw_arg, shell 실행 표면이 없다. Windows에서는 항상 `CREATE_NO_WINDOW`를 사용한다. 한글·공백·BMP 밖 문자 경로와 인자를 대역으로 확인했다. 경로를 원문으로 보관하되 Windows의 `current_exe/current_dir` 반환에는 verbatim 접두사 `\\?\`가 생략될 수 있다.
+
+`InheritAndOverride`는 부모 환경을 상속하고 호출자가 명시한 쌍을 더하거나 덮는다. `ExplicitOnly`는 `env_clear` 후 주어진 쌍만 설정한다. 이 계층이 추가하거나 삭제하는 고정 변수는 **없다**. 환경 변수 조회 API를 사용하지 않는다. 빈 이름, 이름의 `=`, 이름/값의 NUL은 `InvalidEnvironment`다. 값은 비밀일 수 있어 오류 내용에 넣지 않는다. 중복 이름과 Windows의 이름 대소문자 처리는 `Command`의 환경 처리 규칙을 따른다.
+
+Windows 11/MSVC 시험에서 `ExplicitOnly` 자식에게 보인 환경은 전달한 `RPC_FIXTURE_MODE=echo`, `RPC_FIXTURE_한글=값 🦀 공백` **두 쌍뿐**이었다. Windows나 Rust가 별도 변수를 추가한 것은 관측하지 않았다. 테스트는 그 밖의 이름이 하나라도 나타나면 실패한다. 상속 시험은 가짜 변수만 가진 부모 대역으로부터 상속과 덮어쓰기를 확인하며 사용자 환경 값을 기록하지 않는다.
+
+## 두 종료 정책
+
+| 상황 | Cooperative | OwnedTree (Windows) |
+|---|---|---|
+| 실행 | 일반 자식, kill-on-close Job 없음 | 정지 상태로 생성 → Job 등록 → 해당 자식의 최초 스레드 재개. 자손 생성 전 소유권 확정 |
+| `close_stdin` | 수락한 쓰기 뒤 stdin 닫기 | 동일 |
+| `terminate` | `ForceForbidden`, 프로세스·연결 유지 | `TerminateJobObject`, `ACTIVE_PROCESS_ZERO` 사건, 자식 wait와 IO worker 회수 |
+| 자식의 정상 종료 | 그 프로세스의 종료를 관측. 다른 프로세스는 건드리지 않음 | 남아 있는 Job 구성원도 종료·회수한 뒤 완료 |
+| Connection 해제 / run future 취소 | stdin 소유권 해제 요청. kill 호출 없음 | 마지막 비상속 Job 핸들을 놓으면 트리 종료 |
+| 애플리케이션 정상·비정상 종료 | OS가 부모 핸들을 닫을 뿐, 트리 종료 정책 없음 | OS가 Job 핸들을 닫아 트리 종료. Drop을 생략한 대역의 process exit로 검증 |
+| 깨진 입력/IO 오류/호출자 panic | 프로세스를 강제 종료하지 않음 | 전송 오류는 별도이며, 소유 핸들을 놓으면 위 정리 정책 적용 |
+
+Job은 breakaway를 허용하지 않고 비상속 핸들로 보유한다. 일반 CreateProcess 계열로 생긴 자손의 Job 상속을 이용한다. 프로세스 이름 검색·전체 프로세스 종료·창 열거가 없다. 최초 스레드 핸들을 Command가 제공하지 않아 ToolHelp 스레드 목록에서 **막 띄운 정지 상태 PID**의 스레드만 선택해 재개한다. Job 등록 또는 재개 실패 때만, 아직 실행되지 않은 OwnedTree 자식을 회수한다. Cooperative 실행은 이 분기에 들어가지 않는다.
+
+`Cooperative`의 자식이 EOF를 무시하거나 자손이 파이프를 계속 가지고 있으면 `wait`/`run`은 계속 대기할 수 있다. 타임아웃이나 강제 종료로 바꾸지 않는다. stdin 닫기/해제는 현재 진행 중인 쓰기 시스템 호출을 강제 중단하지 않는다. 자식이 읽지 않는 경우 그 쓰기와 IO worker도 자식의 읽기/종료까지 남을 수 있다. 호출 스레드는 이를 기다리며 막히지 않는다. 이 경우에도 큐와 프레임 메모리는 아래 한도 안이다.
+
+Windows 외 OS를 컴파일 단계에서 막지 않는다. `Cooperative`는 표준 프로세스/파이프 동작을 쓴다. 콘솔 창 플래그는 적용하지 않는다. `OwnedTree`는 **실행 전에** `UnsupportedTreeTermination`을 반환한다. 단일 자식 kill로 대체하지 않는다. 다른 OS 실행 검증은 다음 작업이다.
+
+## 줄, 오류, 메모리와 한 번만 전송
+
+한 메시지는 LF로 끝난다. CRLF이면 마지막 CR도 구분자로 제거한다. 그 밖의 CR이나 공백은 원문에 남는다. 송신 시에는 RawValue 내부의 문자열 밖 JSON 공백만 제거해 한 줄을 만든다. 문자열 내용·escape·숫자 토큰은 바꾸지 않는다. LF 없는 마지막 바이트는 `UnterminatedLine`이고 응답으로 수락하지 않는다.
+
+| 입력/실패 | 종류 | 연결 동작 |
+|---|---|---|
+| JSON 아닌 줄, 빈 줄 | `InvalidJson` + 원문 발췌 | 다음 줄 계속 |
+| 비 UTF-8 줄 | `InvalidUtf8` + 원래 바이트 발췌 | 다음 줄 계속 |
+| jsonrpc가 문자열 2.0이 아님/누락 | `InvalidVersion` | 다음 줄 계속 |
+| 배열(batch) | `BatchUnsupported` | 다음 줄 계속 |
+| 모르는 id의 응답 | `UnknownId` | 사건으로 알리고 계속 |
+| 이미 처리한 생성 id의 두 번째 응답 | `DuplicateResponse` | 사건으로 알리고 계속 |
+| 응답의 result/error 양쪽 존재/양쪽 부재, 잘못된 error 객체 | `InvalidResponse` | 사건으로 알리고 계속. 해당 요청은 유효한 응답이나 연결 종료까지 대기 |
+| 잘못된 메시지/ID/메서드/params 유형 | `InvalidMessage` | 사건으로 알리고 계속 |
+| 줄 길이 초과 | `LineLimit` | 읽기 중단, 미완료 요청 모두 `NoResponse(Fault)` |
+| LF 전에 EOF | `UnterminatedLine` | 같은 종료 규칙 |
+| stdout EOF | `StdoutClosed` | 미완료 요청 모두 `NoResponse`. 자식 종료와는 별개 |
+| 파이프 읽기/쓰기 실패 | `Read` / `Write` | 미완료 요청 모두 `NoResponse(Fault)`. 재전송 없음 |
+| 수신 큐 초과/Events 해제 후 사건 도착 | `QueueFull` | 미완료 요청 종료. 기존 큐 뒤 예약된 마지막 오류 사건 하나. 이후 수신 중단 |
+| 송신 큐 초과, 대기/미소비 응답 한도 | `QueueFull` / `PendingLimit` | 새 메시지를 보내기 전에 거절. 기존 연결 유지 |
+| ID 범위 소진 | `IdExhausted` | 새 요청 거절. 기존 ID 재사용 없음 |
+| 종료된 연결에 송신 | `Closed` | 새 메시지 없음 |
+| 프로세스 생성/OS/worker 실패 | `Spawn` / `OperatingSystem` / `Worker` | 원인 값 반환. 다른 경로나 기본값으로 대체하지 않음 |
+
+원문이 있는 프로토콜 오류는 앞 512바이트를 가진다. 로그 파일은 만들지 않는다. 원문/진단은 상대가 보낸 내용이므로 호출자가 저장·표시할 때 필요한 정보 보호를 적용해야 한다. 이 계층은 도메인 필드나 credential 이름을 알지 않는다.
+
+고정 한도(ST-3):
+
+| 대상 | 한도와 이유 |
+|---|---|
+| 한 줄 | `MAX_LINE_BYTES = 256 KiB`, LF/CRLF 제외. 큰 구조화 응답을 수용하되 외부 줄 하나로 메모리가 계속 늘지 않게 한다. reader는 4 KiB씩 읽고 최대 한도+CR 한 바이트만 보관한다 |
+| 수신 사건 | `EVENT_CAPACITY = 16`. 페이로드 약 4 MiB에 파싱 메타데이터가 추가된다. 초과하면 명시적 오류로 종료하며 성공처럼 누락하지 않는다 |
+| 송신 대기열 | 16개와 현재 쓰는 한 프레임. 초과 시 즉시 거절 |
+| 요청/미소비 응답 | `MAX_PENDING_REQUESTS = 32`. 응답이 도착했어도 future가 아직 소비되지 않았으면 한 자리를 차지한다. future를 먼저 버렸어도 응답/EOF 전에는 자리를 유지한다 |
+| CLI 캡처 | `MAX_CAPTURE_BYTES = 8 MiB`씩 stdout/stderr. 초과 시 버퍼 증가를 멈추고 계속 읽어 파이프를 비운 뒤 `CaptureLimit`을 반환한다. 잘린 값을 완전한 결과로 주지 않는다 |
+
+이 값은 외부 서버의 크기 보장이 아니다. 모두 코드 상수이며 설정/환경 변수로 바꾸지 않는다. 작은 한도를 인자로 넣는 내부 reader/capture 시험으로 경계 동작을 검증한다. 호출자가 이미 받아 보관한 `Message`나 입력 `RawValue`의 수명은 호출자 소유다.
+
+요청 ID는 연결마다 문자열 `rpc:1`, `rpc:2`, ... 순서다. 정상 응답, 오류 응답, future 포기 뒤에도 다시 쓰지 않는다. 완료 ID 집합을 무한히 보관하지 않고 단조 카운터와 미완료 목록으로 늦은/중복 응답을 구분한다. 문자열과 숫자 id를 강제 변환하지 않는다.
+
+이 계층에는 재시도·재전송·재연결·타이머가 없다. 부분 쓰기 실패도 메시지를 처음부터 보내지 않는다. 요청 future를 포기하는 일은 원격 취소 요청이 아니다. 전송 완료를 확인하지 못한 요청은 성공·오류 응답과 다른 `NoResponse`이며, 도메인의 결과 불명 판정·조회 복구는 상위 계층의 일이다(I7, 문서 04 §5 L78).
+
+## 수용 기준과 증거
+
+아래는 T014 기준 번호다. `transport::` 접두사는 `tests/transport.rs`의 시험이다.
+
+| 기준 | 상태 | 증거 |
+|---|---|---|
+| 1 argv/특수 문자/entry 인자 | 이번에 테스트로 보임 | `argv_unicode_environment_and_hidden_console` |
+| 2 한글·공백 실행 경로/CWD | 이번에 테스트로 보임 | 같은 시험, 대역 exe를 target 하위로 복사 |
+| 3 실행 전 경로 거절 | 이번에 테스트로 보임 | `rejects_launch_before_spawn_and_keeps_original_paths` |
+| 4 콘솔 없음 | 이번에 테스트로 보임 | argv 시험의 대역 자신 GetConsoleWindow=null |
+| 5 환경 두 정책 | 이번에 테스트로 보임 | argv 시험과 `inherited_environment_preserves_and_overrides` |
+| 6 stdout/stderr 분리 | 이번에 테스트로 보임 | `captures_bytes_stderr_numeric_exit_and_true_empty_output`, `rpc_stderr_is_separate_and_complete` |
+| 7 끝까지 실행/빈 출력/임의 바이트/종료 코드 | 이번에 테스트로 보임 | capture 시험, 4와 0xffffffff 원래 값, `capture_limit_is_explicit_and_drains_the_source` |
+| 8 양방향 요청·알림·응답 | 이번에 테스트로 보임 | `reordered_responses_unique_ids_and_last_reply_survive_exit`, `duplex_ids_precision_extensions_and_explicit_notification` |
+| 9 id 비재사용/종류 | 이번에 테스트로 보임 | 위 시험과 `pending_capacity_and_id_history_are_bounded` |
+| 10 숫자/모르는 필드/error 보존 | 이번에 테스트로 보임 | duplex 시험, `raw_message_is_the_lossless_extension_surface`, pretty payload 단위 시험 |
+| 11 잘못된 입력 구분 | 이번에 테스트로 보임 | `malformed_input_is_visible_and_connection_continues`, parser 단위 시험 |
+| 12 길이/CRLF/LF | 이번에 테스트로 보임 | `bounded_frames_and_endings`, `oversized_line_and_unread_events_are_bounded_and_fatal` |
+| 13 재전송 없음 | 이번에 테스트로 보임 | `requests_are_sent_once_and_dropping_wait_does_not_send_cancel`, `write_failure_ends_pending_without_retry`, 대역의 수신 journal |
+| 14 EOF와 마지막 응답 | 이번에 테스트로 보임 | `all_pending_finish_on_stdout_eof_before_process_exit`, stdout-close/reordered 시험 |
+| 15 future 포기가 취소를 보내지 않음 | 이번에 테스트로 보임 | requests-once 시험에서 수신 journal 전체 대조 |
+| 16 실행 시 두 종류 | 이번에 테스트로 보임 | 종료·capture 취소 시험들 |
+| 17 소유 트리 종료/drop/호스트 종료 | 이번에 테스트로 보임 | `owned_tree_explicit_drop_and_owner_process_exit_reap_descendants` |
+| 18 강제 종료 금지 | 이번에 테스트로 보임 | `cooperative_close_drop_and_caller_unwind_never_force_termination`, oversized/write-failure/stdout-close 시험, `cancelling_capture_future_obeys_the_launch_policy` |
+| 19 정상 종료 | 이번에 테스트로 보임 | `close_stdin` 뒤 `wait`와 code=0 대조 |
+| 20 남은 대역 없음 | 이번에 테스트로 보임 | Fixture Drop, Job ACTIVE_PROCESS_ZERO, 직접 받은 PID의 프로세스 핸들에 대한 종료 사건. 이름 검색 없음 |
+| 21 대역은 제품에서 제외 | 이번에 테스트로 보임 및 빌드 확인 | 대역은 integration test 내부. Cargo bin/example/feature/build script 없음. release 라이브러리 및 패키지 target 확인은 보고서 |
+| 22 허용 의존과 gate | 이번에 테스트로 보임 및 gate 확인 | Cargo manifest/lock, 보고서의 normal tree·라이선스 |
+| 23 비동기 대기 | 이번에 테스트로 보임 | 모든 transport 시험의 future/stream 대기. capture future 취소는 waker로 전달 |
+| 24 설명 문서 | 이번 제안에 포함 | 이 문서와 컴파일되는 public surface/fixture |
+
+다음 작업: 실제 hilbench/에이전트/MCP/ACP 연결, node 실행, 초기화·개정 협상, 사용자 MCP 상속 차단, 다른 OS 검증. 대역 통과는 실제 연동 완료가 아니다. HC-005·155·156이 가리키는 실제 전송·argv·인코딩 가정은 **연동 미검증**이다. 이 작업에서 hilbench에 대한 새 사실을 만들지 않았다.
+
+## 대역 위치와 호출자가 가정하면 안 되는 것
+
+대역은 `tests/support/peer.rs`의 `support::peer::entry`이며 `tests/transport.rs`를 빌드한 Cargo test 실행 파일 자신이다. 실행 시 `--exact support::peer::entry --nocapture --quiet --`와 시험 전용 가짜 환경을 사용한다. libtest의 시작 두 줄도 `InvalidJson` 사건으로 대조하며 제품에서 숨기지 않는다. 별도 exe target을 추가하지 않아 제품에 링크되거나 설치 대상으로 선택될 실행 파일이 없다. 시험이 쓰는 파일은 해당 worktree의 `target/rpc-tests/`뿐이고 자손도 같은 대역뿐이다. 제품 라이브러리에 시험 환경 스위치가 없다.
+
+호출자는 응답이 반드시 온다거나 stdout이 JSON뿐이라고 가정하면 안 된다. stdin EOF가 자식 종료를 보장하지 않는다. 전송 오류·JSON-RPC 오류 응답·취소·도메인 실패를 같게 취급하지 않는다. 종료 코드나 result에 성공/PASS 뜻을 부여하지 않는다. 요청을 이 계층이 다시 보내 주지 않는다. 수신 사건을 소비하지 않고도 계속 요청을 쌓을 수 있다고 가정하지 않는다.
+
+구현 근거: [Rust Command](https://doc.rust-lang.org/std/process/struct.Command.html), [Microsoft Job Objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects), [serde_json RawValue](https://docs.rs/serde_json/1.0.154/serde_json/value/struct.RawValue.html). 외부 소스 코드를 가져오지 않고 API 계약을 참고해 작성했다.

@@ -5,5 +5,15 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[dependencies]
+futures = { version = "=0.3.31", default-features = false, features = ["std", "async-await"] }
+serde_json = { version = "=1.0.154", features = ["raw_value"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_Threading"] }
+
+[dev-dependencies]
+futures = { version = "=0.3.31", default-features = false, features = ["std", "async-await", "executor"] }
+
 [lints]
 workspace = true
