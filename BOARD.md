@@ -21,7 +21,7 @@ updated: 2026-11-16 22:23 | Instruction-Rev: 3 | main@d020b95 | origin: 미인�
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
 | reviewer-hbstudio | claude | w1:p3 | D:\hbstudio | T001 r2 리뷰 (요청 22:23, main d020b95 위 시험 병합). 판정: T001 r1 21:46, T002 r1과 S4·S5 22:08, T003 r1 22:17 | - |
-| dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T001 r2 보고 완료(22:21). 다음은 T003 r2(남은 junction 제거, 코드 변경 없음). `/new`를 보내지 않고 같은 대화를 쓴다: `/new`가 매니저가 답할 수 없는 대화상자를 띄운다(결정 대기 1번). 21:32에 `ccodex`만으로 재실행한 세션(하단 표시 "GPT-6-Astra xhigh") | 110 |
+| dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T003 r2 (22:23 배분. 남은 junction 제거, 코드 변경 없음). T001 r2는 22:21에 보고했다. `/new`를 보내지 않고 같은 대화를 쓴다: `/new`가 매니저가 답할 수 없는 대화상자를 띄운다(결정 대기 1번). 21:32에 `ccodex`만으로 재실행한 세션(하단 표시 "GPT-6-Astra xhigh") | 113 |
 | dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | **대화상자가 떠 있다(21:43, `/new` 뒤. 결정 대기 1번). 이 창에 아무것도 보내지 않는다.** herdr 상태는 `done`, seq 89 그대로라 `ops\dispatch.ps1`의 사전 확인이 이 대화상자를 잡지 못한다. 해소 뒤 T004 r1 배분. 기존 세션(매니저가 `-m`, `-c`를 붙여 띄운 것) | 89 |
 
 ## 작업
@@ -29,7 +29,7 @@ updated: 2026-11-16 22:23 | Instruction-Rev: 3 | main@d020b95 | origin: 미인�
 |---|---|---|---|---|---|---|---|
 | T001 | 워크스페이스 뼈대와 gate | dev-a | in_review (r2 보고 22:21, 인수 22:22, 요청 22:23. r1 판정 21:46 "수정 필요": F1 주요, F2 경미) | r2 | task/T001-workspace-gate | 714efd9f7965ec14740fd167f029c46e16849690 (r2. r1은 2ead586) | 리뷰(리뷰어) → PASS면 병합과 push 준비(매니저) |
 | T002 | gpui 고정 빌드 스파이크 (S1) | dev-b | approved (판정 22:08 PASS, 경미 F1 하나. 병합하지 않는 스파이크라 여기서 끝난다. S4·S5 수령) | r1 | task/T002-gpui-spike | 37f71b7d670bcbb2b4addcbaf7dd8793e9758b60 | 없음. 결과는 `dependencies.md`와 결정 대기 4번으로 넘겼다 |
-| T003 | ACP 에이전트와 MCP 전달 스파이크 (S6·S7). 병합하지 않는 스파이크 | dev-a | approved (판정 22:17 PASS, 경미 F1 하나. 병합하지 않는 스파이크라 여기서 끝난다) | r1 | task/T003-acp-spike | 924e9fd59606e5262ce4828a45af9b21dc45dc2f | 없음. Copilot 부분은 CLI 설치와 결정 대기 3번 뒤 별도 작업 |
+| T003 | ACP 에이전트와 MCP 전달 스파이크 (S6·S7). 병합하지 않는 스파이크 | dev-a | dispatched (r2 22:23, `fix-r2.md`: 경미 F1이 남긴 junction 제거만. 코드 변경과 커밋 없음). r1은 22:17 PASS. 병합하지 않는 스파이크 | r2 | task/T003-acp-spike | 924e9fd59606e5262ce4828a45af9b21dc45dc2f | 보고 대기 → 매니저가 직접 확인(junction 없음, 설치 불변). 코드 변경이 없어 리뷰 대상이 없다. Copilot 부분은 CLI 설치와 결정 대기 3번 뒤 별도 작업 |
 | T004 | 한글 IME 입력창 스파이크 (S2). 병합하지 않는 스파이크, 기준은 T002 커밋 | dev-b | ready (dev-b 창의 대화상자 해소 대기) | r1 | task/T004-ime-input | - | 결정 대기 1번 → 배분(매니저) |
 
 ## 리뷰 대기열
