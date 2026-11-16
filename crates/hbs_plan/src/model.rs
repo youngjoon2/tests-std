@@ -46,6 +46,15 @@ pub enum Rule {
     EditWait,
     EditRelations,
     ExpectConsumption,
+    CatalogEvidence,
+    EvidenceEligibility,
+    ReceptionEvidence,
+    StateEvidence,
+    StoredEvidence,
+    JudgmentTiming,
+    ExplicitWaitTimeCondition,
+    ActiveResourceCondition,
+    ReferenceCondition,
 }
 
 impl Rule {
@@ -72,6 +81,15 @@ impl Rule {
             Self::EditWait => "문서 03 §6 L82; §3 L42~L43; HC-051, HC-153",
             Self::EditRelations => "문서 03 §6 L83; §5 L67~L69; HC-069",
             Self::ExpectConsumption => "문서 03 §4 L61~L62; HC-066",
+            Self::CatalogEvidence => "문서 03 §4 L55~L60; interfaces.md 4.6; HC-190",
+            Self::EvidenceEligibility => "interfaces.md 4.6; T017 결정 3 (Expect only)",
+            Self::ReceptionEvidence => "문서 03 §2 L27~L36, §4 L55~L56; HC-060, HC-061, HC-205",
+            Self::StateEvidence => "문서 03 §2 L30~L36, §4 L57; HC-062, HC-206",
+            Self::StoredEvidence => "문서 03 §2 L36, §4 L59; HC-064",
+            Self::JudgmentTiming => "문서 03 §4 L58, §7 L93; HC-063; Q-52",
+            Self::ExplicitWaitTimeCondition => "문서 03 §3 L48; HC-056, HC-189; Q-43; T017 결정 2",
+            Self::ActiveResourceCondition => "문서 03 §5 L69; HC-072; Q-27; Studio 계산",
+            Self::ReferenceCondition => "문서 02 §3 L60, §6 L96; HC-109; Studio 계산",
         }
     }
 }
@@ -198,6 +216,14 @@ pub enum Reason {
     ChannelIdentityNotProvided,
     /// Follow the matching PlannedSlot::action_order instead of copying its issues.
     SlotActionOrderIncomplete(SlotKey),
+    EvidenceKindNotProvided,
+    OtherEvidenceKind(String),
+    ClassificationEvidenceMismatch,
+    /// Follow this slot's observation, including its rows, rules and issues.
+    SlotObservationIncomplete(SlotKey),
+    /// Follow this row in Plan::order.gaps for the original identity issues.
+    EvidenceRowUnplaced,
+    JudgmentTimeUnspecified,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -321,7 +321,7 @@ fn catalog_lookup_controls_alias_and_ascii_case_without_normalization() {
     ));
     assert!(has_reason(
         &p.rows[3].classification,
-        &Reason::CommandMissing
+        &Reason::DocumentInput(hbs_doc::Uncertainty::SurroundingWhitespace)
     ));
     assert!(supplied(&p.slots[0].observation.basis, "HC-188"));
 }

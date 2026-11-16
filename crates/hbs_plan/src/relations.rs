@@ -1,12 +1,12 @@
 //! Compact candidate graph over supplied roles. No executable lifecycle semantics.
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use hbs_catalog::{Catalog, Command, CommandRole, Knowledge, Lookup};
-use hbs_doc::{Column, Document, Input, ParamLookup, ParamValue, Row, RowId};
+use hbs_catalog::{Catalog, Command, CommandRole, Knowledge};
+use hbs_doc::{Document, Input, ParamLookup, ParamValue, Row, RowId};
 
 use crate::{
     Basis, Fact, Issue, OrderGap, Outcome, Plan, Reason, RowKind, Rule, SlotKey, TimeSource,
-    calculate,
+    calculate, row::supplied_command,
 };
 
 /// Manager-assigned HC interpretations; always display as 연동 미검증.
@@ -536,45 +536,6 @@ fn add_order_issue<T>(fact: &mut Fact<T>, slot: SlotKey) {
                 reason: Reason::RelationSlotOrderUnspecified(slot),
             },
         );
-    }
-}
-
-fn supplied_command<'a>(
-    row: &Row,
-    catalog: Option<&'a Catalog>,
-    basis: &mut Basis,
-) -> Result<&'a Command, Reason> {
-    let cell = row
-        .cell(Column::Command)
-        .ok_or(Reason::CommandCellUnavailable)?;
-    for assumption in cell.assumptions() {
-        basis.assume(assumption.contract_id());
-    }
-    let name = match cell.input() {
-        Input::Value(name) => name,
-        Input::Empty | Input::DashAsEmpty => return Err(Reason::CommandCellEmpty),
-        Input::Unresolved(reason) => return Err(Reason::DocumentInput(reason)),
-    };
-    let catalog = catalog.ok_or(Reason::CatalogUnavailable)?;
-    basis.evidence(&catalog.matching_evidence());
-    match catalog.lookup(name) {
-        Lookup::Missing => Err(Reason::CommandMissing),
-        Lookup::Ambiguous(matches) => {
-            for matched in &matches {
-                for name in &matched.names {
-                    basis.evidence(name.evidence);
-                }
-            }
-            Err(Reason::AmbiguousCommand {
-                candidates: matches.iter().map(|item| item.command_index).collect(),
-            })
-        }
-        Lookup::Unique(matched) => {
-            for name in &matched.names {
-                basis.evidence(name.evidence);
-            }
-            Ok(matched.command)
-        }
     }
 }
 
