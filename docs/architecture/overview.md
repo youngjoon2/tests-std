@@ -73,7 +73,7 @@ hbstudio 구조 가운데 매니저가 고정하는 부분(계층, 모듈의 책
 
 ```
 UI      hbstudio ─▶ hbs_view_* ─▶ hbs_shell, hbs_ui
-모델    hbs_project
+모델    hbs_project ─▶ IO 계층 전체, 순수 계층 전체
 IO      hbs_hilbench, hbs_agent ─▶ hbs_rpc
 순수    hbs_debug ─▶ hbs_plan, hbs_doc, hbs_catalog
         hbs_plan  ─▶ hbs_doc, hbs_catalog
@@ -84,12 +84,14 @@ IO      hbs_hilbench, hbs_agent ─▶ hbs_rpc
 | # | 규칙 | 확인 방법 |
 |---|---|---|
 | R1 | 순수 계층은 외부 패키지에 의존하지 않는다 | 순수 모듈마다 `cargo tree -e normal`에 워크스페이스 밖 패키지가 없다 |
-| R2 | gpui를 쓰는 것은 모델·UI 계층뿐이고, 화면을 그리는 것은 UI 계층뿐이다 | 매니페스트에서 gpui 의존 위치 확인. 그리는 코드(gpui 요소 구성, Render 구현)가 UI 모듈 밖에 없는지 검색 |
+| R2 | gpui 도입 후 gpui를 쓰는 것은 모델·UI 계층뿐이고, 화면을 그리는 것은 UI 계층뿐이다. 도입 전에는 모든 모듈에서 gpui 의존을 금지한다 | 매니페스트에서 gpui 의존 위치 확인. 그리는 코드(gpui 요소 구성, Render 구현)가 UI 모듈 밖에 없는지 검색 |
 | R3 | 제품 모듈의 프로세스·네트워크 호출은 `hbs_rpc`에만 있다. 제품 모듈의 hilbench 연동 문자열(CLI 인자, 도구 이름, JSON 필드, 결과 파일 형식)은 `hbs_hilbench`의 한 모듈에만 있다. 개발 전용 대역의 fixture에는 연동 문자열을 둘 수 있다 | 제품 모듈의 프로세스·소켓 API 사용처 검색. `hilbench_` 도구 이름과 CLI 인자 문자열의 위치 검색(대역 fixture 제외) |
 | R4 | 뷰는 다른 뷰나 IO 계층을 참조하지 않는다. 새 패널은 새 모듈 하나와 등록 한 줄로 추가된다 | `hbs_view_*` 매니페스트 확인. 패널 추가 diff가 새 모듈과 조립부 한 줄인지 확인 |
 | R5 | 매니페스트와 Cargo.lock은 지시서에 명시된 경우에만 바뀐다. 매니페스트가 곧 허용된 의존 목록이다 | diff의 파일 목록을 지시서와 대조(gate의 보호 경로 검사) |
 
 보충:
+- 모델 계층 `hbs_project`는 순수 계층 넷(`hbs_doc`, `hbs_catalog`, `hbs_plan`, `hbs_debug`)과 IO 계층 셋(`hbs_rpc`, `hbs_hilbench`, `hbs_agent`)에 의존할 수 있다. 이 허용 목록은 계층 방향의 한계이며, 실제로 필요한 의존만 지시서와 매니페스트에 둔다(R5). 순수·IO 계층에서 `hbs_project`로 향하는 역방향 의존은 허용하지 않는다.
+- 아직 어느 모듈도 gpui를 쓰지 않으며, 현재 gate의 R2는 모델 계층에서도 gpui 의존을 거절한다. gpui를 루트에 넣는 작업에서 모델·UI 계층에만 허용한다. UI 계층의 패키지 분류도 그 작업에서 추가하므로, 지금은 `hbs_ui`, `hbs_shell`, `hbs_view_*`, `hbstudio`를 `Unclassified workspace module`로 거절한다.
 - `hbs_debug`는 일반 의존과 dev 의존 모두 `hbs_plan`, `hbs_doc`, `hbs_catalog`를 직접 참조할 수 있다. 이 세 모듈에서 `hbs_debug`로 향하는 역방향 의존은 허용하지 않는다.
 - R1의 기준은 일반 의존이다. 개발 전용 proptest는 dev 의존으로 순수 모듈의 테스트에 쓸 수 있다(`dependencies.md`).
 - R3은 제품 모듈에 적용하며, 개발 전용 대역의 fixture에 있는 hilbench 연동 문자열은 예외다. R3이 말하는 문자열은 연동 인터페이스의 것이다. CSV 형식 어휘(문서 02 §1의 컬럼 이름 등)는 `hbs_doc` 소관이다.
@@ -107,7 +109,7 @@ IO      hbs_hilbench, hbs_agent ─▶ hbs_rpc
 
 대역의 MCP 쪽은 JSON-RPC 요청을 읽어야 한다. 손으로 쓴 JSON 읽기가 요청을 잘못 읽으면 `hbs_hilbench` 해석기의 결함이 계약 시험에서 가려질 수 있으므로, 외부 일반 의존으로 `serde_json`을 허용한다. 규칙 1은 그대로이며, 대역은 `hbs_rpc`을 포함한 워크스페이스 패키지를 일반 의존으로 쓰지 않고 해석기의 코드로 응답을 만들지 않는다. 규칙 4는 직접 의존만 검사하며, `serde_json`의 전이 의존은 대상이 아니다. 모든 외부 의존은 직접·전이 여부와 관계없이 기존 라이선스·출처 검사를 받는다.
 
-gate는 `cargo metadata`의 각 의존에 있는 `dep_kinds`를 모두 확인한다. 같은 패키지에 dev 의존이 함께 있어도 금지된 일반·build 의존은 규칙 1·4로 거절한다. 규칙 3은 Cargo가 bin 전용 패키지의 의존 간선을 생략해도 적용되도록 매니페스트 의존 선언과 실제 워크스페이스 대역 패키지의 경로도 대조한다. 이 이름 이외의 새 워크스페이스 패키지는 기존처럼 분류 승인이 필요하다. 제품 모듈의 허용 목록과 R1·R2는 바뀌지 않는다.
+gate는 `cargo metadata`의 각 의존에 있는 `dep_kinds`를 모두 확인한다. 같은 패키지에 dev 의존이 함께 있어도 금지된 일반·build 의존은 규칙 1·4로 거절한다. 규칙 3은 Cargo가 bin 전용 패키지의 의존 간선을 생략해도 적용되도록 매니페스트 의존 선언과 실제 워크스페이스 대역 패키지의 경로도 대조한다. gate에 분류되지 않은 새 워크스페이스 패키지는 분류 승인이 필요하다. 개발 전용 규칙은 제품 모듈의 허용 목록과 R1·R2를 완화하지 않는다.
 
 ## 6. 불변식
 
