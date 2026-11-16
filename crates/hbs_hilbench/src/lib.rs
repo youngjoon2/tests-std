@@ -1,11 +1,17 @@
-//! CLI query client. All wire knowledge lives in `wire`; no discovery or retries.
-//! See docs/interfaces/hbs_hilbench.md for the unverified query contract.
+//! CLI queries and MCP inspection. All wire knowledge lives in `wire`.
+//! See docs/interfaces/hbs_hilbench.md for the unverified contracts.
 
 mod error;
+mod inspect;
+mod inspect_path;
 mod model;
 mod wire;
 
+#[cfg(all(test, windows))]
+mod inspect_tests;
+
 pub use error::{Diagnostics, Error, ErrorKind, Excerpt, ShapeProblem};
+pub use inspect::*;
 pub use model::*;
 
 use hbs_rpc::{LaunchSpec, Output};

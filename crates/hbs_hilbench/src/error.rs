@@ -38,6 +38,10 @@ pub enum ShapeProblem {
     ExpectedArray,
     ExpectedString,
     ExpectedBoolean,
+    ExpectedInteger,
+    ExpectedStringOrInteger,
+    ExpectedStringOrObject,
+    ExpectedSingleText,
     ForbiddenField,
     /// HC-196: decoded key repeated in an object whose fields we read.
     DuplicateKey {

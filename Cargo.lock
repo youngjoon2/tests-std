@@ -181,6 +181,7 @@ dependencies = [
 name = "hbs_hilbench"
 version = "0.1.0"
 dependencies = [
+ "futures",
  "hbs_catalog",
  "hbs_rpc",
  "serde_json",
