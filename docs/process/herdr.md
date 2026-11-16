@@ -15,7 +15,7 @@ herdr 세션 이름은 `hbstudio`다. `dev-a`·`dev-b`는 `herdr agent rename`�
 
 ## 2. 규칙
 
-1. 보내기 직전에, 같은 명령 안에서 `herdr agent get`으로 확인한다: 종류, pane, 작업 폴더, 상태가 `idle` 또는 `done`, `focused`가 false, `state_change_seq`가 보드에 적어 둔 값과 같음. 하나라도 다르면 보내지 않는다. 사용자가 그 창을 쓰고 있을 수 있다.
+1. 보내기 직전에, 같은 명령 안에서 `herdr agent get`으로 확인한다: 종류, pane, 작업 폴더, 상태가 `idle` 또는 `done`, `focused`가 false, `state_change_seq`가 보드에 적어 둔 값과 같음. 하나라도 다르면 보내지 않는다. 사용자가 그 창을 쓰고 있을 수 있다. 화면(`herdr pane read <pane> --source visible`)도 읽어 대화상자가 없는지 본다. herdr 상태가 `done`이어도 대화상자가 떠 있을 수 있다(10절의 `/new`).
 2. PowerShell 도구에서, 작은따옴표로 감싼 한 줄만 보낸다. 그 줄에는 `/`, 백틱, `$`, 큰따옴표가 없어야 한다. 내용은 파일에 두고 경로만 보낸다. 경로는 `\`로 쓴다.
 3. 보낸 뒤 상태가 `working`으로 바뀌었는지 보고 pane 내용을 읽어 전달을 확인한다. 재전송은 한 번까지다.
 4. Tab(Codex의 대기열 입력)은 쓰지 않는다.
@@ -39,7 +39,7 @@ herdr 세션 이름은 `hbstudio`다. `dev-a`·`dev-b`는 `herdr agent rename`�
 
 ### 3.2 절차
 
-전송은 `ops\dispatch.ps1`로 한다. 직접 `herdr agent prompt`를 치지 않는다. 이 스크립트는 이 PC에서 아직 실제 전송에 쓰인 적이 없다(10절).
+전송은 `ops\dispatch.ps1`로 한다. 직접 `herdr agent prompt`를 치지 않는다. 스크립트는 화면의 대화상자를 확인하지 않는다. 실행하기 전에 2절 1번대로 화면을 읽는다.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File D:\hbstudio\ops\dispatch.ps1 -Target dev-a -Line '[dev-a] T012 r1: D:\hbstudio-wt\coord\tasks\T012-csv\brief.md를 읽고 수행' -ExpectSeq 31
@@ -112,7 +112,7 @@ herdr agent read dev-a --source visible                       # 지금 화면(�
 | pane을 읽지 않고 재전송 | 같은 지시가 두 번 실행될 수 있다 |
 | `focused`가 true인 창에 보내기 | 사용자가 입력 중일 수 있다 |
 | `working`인 개발자에게 보내기 | 진행 중인 턴에 끼어든다 |
-| `/`가 든 줄 보내기 | 계획 6.4가 금한다. 줄 머리의 `/`는 Codex 명령으로 해석된다. 예외는 둘뿐이다: 작업이 바뀔 때 새 대화를 여는 `/new`(계획 6.6의 "새 대화". 사용자가 2026-11-16에 묻지 않고 보내도 된다고 확인했다. 명령 이름과 동작은 미관측, 10절), 재시작 런북의 `/quit`(`setup.md` 4절. 부트스트랩 뒤의 재시작은 매번 사용자에게 여쭙는다). 둘 다 `ops\dispatch.ps1`이 거절하므로 2절 1번의 확인을 직접 한 뒤 `herdr agent prompt <pane> '/new'`로 보내고 pane을 읽는다 |
+| `/`가 든 줄 보내기 | 계획 6.4가 금한다. 줄 머리의 `/`는 Codex 명령으로 해석된다. 예외는 둘뿐이다: 작업이 바뀔 때 새 대화를 여는 `/new`(계획 6.6의 "새 대화". 사용자가 2026-11-16에 묻지 않고 보내도 된다고 확인했다. 2026-11-16 관측: 새 대화가 바로 열리지 않고 어디서 실행할지 묻는 대화상자가 뜬다, 10절. 그 대화상자에 매니저가 답해도 되는지는 사용자 결정 대기다. 답이 오기 전에는 `/new`를 보내지 않는다. Instruction-Rev가 그대로이면 같은 대화에 다음 지시를 보내고 보드에 그렇게 적는다), 재시작 런북의 `/quit`(`setup.md` 4절. 부트스트랩 뒤의 재시작은 매번 사용자에게 여쭙는다). 둘 다 `ops\dispatch.ps1`이 거절하므로 2절 1번의 확인을 직접 한 뒤 `herdr agent prompt <pane> '/new'`로 보내고 pane을 읽는다 |
 | `herdr pane send-text`·`run`으로 지시 보내기 | 재시작 런북에서 셸에 명령을 넣을 때만 쓴다 |
 | Claude 창에 herdr로 입력하기 | 9절의 메시지를 쓴다 |
 
@@ -167,6 +167,12 @@ VERDICT T012 r1 <PASS | 수정 필요 | 판단 불가> <review 파일 경로>
 | `/quit` | `herdr agent prompt <pane> '/quit'`로 Codex가 끝나고 셸로 돌아왔다 |
 | 폴더 신뢰 대화상자 | 새 폴더에서 처음 띄우면 "Trust this folder?"가 뜨고 `blocked`로 잡힌다. `herdr agent send-keys <pane> enter`로 1번을 골랐다(사용자 허락 범위는 `setup.md` 4절) |
 | 시작 직후의 `wait` | Enter 직후 몇 초는 `agent_not_found`가 난다. 10초쯤 뒤에 건다 |
+| `/new` (Codex 0.167.0) | `herdr agent prompt <pane> '/new'`는 명령으로 처리된다. 바로 새 대화가 열리지 않고 "Where should the new conversation run?"(1. Use current Git worktree / 2. Create new Git worktree, enter select · esc back) 대화상자가 뜬다. herdr 상태는 `blocked`가 아니라 `done` 그대로이고 `state_change_seq`도 바뀌지 않는다 |
+| 같은 대화에 다음 작업 보내기 | `/new` 없이 `ops\dispatch.ps1`로 다음 지시를 보냈고 전달됐다(T003 뒤 T001 r2) |
+| 인자 없는 `ccodex`로 다시 띄우기 | `/quit` 뒤 셸에 `ccodex`를 넣어 다시 띄웠다(dev-a). 이름이 없어져 다시 붙였다. 하단 표시는 "GPT-6-Astra xhigh"였다 |
+| 백그라운드 `wait`의 일치 | 종료 코드 0과 `agent_info` JSON을 낸다 |
+| 개발자의 데스크톱 자동화 | T002에서 개발자가 창을 확인하려고 computer-use로 창 활성화, Alt+F4, 닫기 클릭을 시도했다. 그 뒤 `AGENTS.md` 3절(Instruction-Rev 3)이 입력 합성을 금지한다 |
+| 에이전트 실행과 사용자 설정 | T003의 스파이크가 띄운 Claude·Codex 세션은 사용자의 기존 설정에 있는 MCP 서버를 함께 띄웠다. 실제 에이전트를 띄우는 작업은 사용자 결정(보드의 결정 대기) 전에는 배분하지 않는다 |
 
 ### 아직 관측하지 못함
 
@@ -175,6 +181,6 @@ VERDICT T012 r1 <PASS | 수정 필요 | 판단 불가> <review 파일 경로>
 | `ops\dispatch.ps1`의 종료 코드 3 | 보냈는데 전달이 확인되지 않는 경우의 실제 모습 |
 | `herdr agent prompt --wait`의 실패 | `agent_prompt_stalled`, `timeout`, `agent_blocked`의 실제 출력과 종료 코드 |
 | `state_change_seq` | 사용자가 입력란에 글자만 쳤을 때도 바뀌는지. 바뀌지 않으면 사전 확인이 그 경우를 잡지 못한다 |
-| 새 대화의 첫 지시 | `/new` 직후 첫 지시가 유실되는지, `herdr agent prompt`로 보낸 `/new`가 명령으로 처리되는지 |
+| 새 대화의 첫 지시 | `/new`의 대화상자에서 현재 worktree를 고른 뒤 첫 지시가 유실되는지 |
 | 한도 대화상자 | "모델을 바꿀까요?"가 `blocked`로 잡히는지와 실제 문구 |
-| 백그라운드 `wait` | timeout과 일치를 출력과 종료 코드로 구분할 수 있는지 |
+| 백그라운드 `wait`의 timeout | timeout일 때의 출력과 종료 코드 |

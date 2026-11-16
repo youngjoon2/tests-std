@@ -1,6 +1,6 @@
 # hbstudio 에이전트 지침
 
-Instruction-Rev: 2
+Instruction-Rev: 3
 
 이 저장소에서 일하는 모든 에이전트의 공통 지침이다. Codex 개발자에게는 이 파일이 역할 문서 전부다. Claude 세션(매니저, 리뷰어)은 `CLAUDE.md`가 가리키는 역할 문서를 더 읽는다. 이 파일을 고치는 것은 매니저뿐이다.
 
@@ -35,8 +35,10 @@ Instruction-Rev: 2
 
 - 새 설정 변수, 환경 변수 읽기, fallback 경로를 만들지 않는다. 실패는 원인이 보이는 오류로 드러낸다. 설정은 넷뿐이다: hilbench 실행 파일 경로와 AI 에이전트 3종의 실행 파일 경로.
 - 외부 크레이트는 `docs/architecture/dependencies.md`의 허용 목록만 쓴다. 더 필요하면 보고서에 사유를 적어 요청하고, 승인된 지시서가 올 때까지 추가하지 않는다. tokio는 쓰지 않는다.
-- GPL인 Zed 크레이트는 의존하지도, 소스를 열어 옮기지도 않는다: `ui`, `theme`, `editor`, `rope`, `text`, `fuzzy`, `markdown`, `picker`, `menu`, `settings`, `workspace`, `debugger_ui`, `dap`, `icons`, `assets`. Zed에서 쓸 수 있는 것은 Apache-2.0인 `gpui` 계열과 `sum_tree`, `collections`, `util`, `refineable`, `http_client`뿐이다. 다른 곳의 코드를 가져오면 출처와 라이선스를 보고서에 적는다.
-- fixture에 실제 장비 값을 넣지 않는다(COM 포트, IP, 시리얼, 사용자 경로, credential, DUT 값). 문서의 예시값이나 명백한 가짜 값만 쓴다.
+- GPL인 Zed 크레이트는 의존하지도, 소스를 열어 옮기지도 않는다: `ui`, `theme`, `editor`, `rope`, `text`, `fuzzy`, `markdown`, `picker`, `menu`, `settings`, `workspace`, `debugger_ui`, `dap`, `icons`, `assets`. Zed에서 쓸 수 있는 것은 Apache-2.0인 `gpui` 계열과 `sum_tree`, `collections`, `util`, `refineable`, `http_client`뿐이다. gpui가 끌어오는 같은 저장소의 전이 의존(`scheduler`, `ztracing`, `ztracing_macro`, `derive_refineable`. 모두 Apache-2.0)은 lock에 들어와도 된다. 직접 의존으로 쓰지는 않는다. 다른 곳의 코드를 가져오면 출처와 라이선스를 보고서에 적는다.
+- fixture와 커밋하는 기록에 실제 장비 값이나 사용자 환경 정보를 넣지 않는다(COM 포트, IP, 시리얼, 사용자 경로, credential, DUT 값, 이 저장소와 무관한 프로젝트·MCP 서버·스킬의 이름과 설명). 문서의 예시값이나 명백한 가짜 값만 쓴다.
+- 데스크톱에 입력을 합성하지 않는다. 사용자가 이 PC를 쓰고 있다. 키 입력, 마우스 클릭, 창 활성화, 창 닫기 단축키를 도구(computer-use 포함)나 API로 보내지 않는다. 띄우는 창은 지시서가 요구한 자기 실행 파일뿐이고, 끝낼 때는 자기가 띄운 프로세스만 PID로 끝낸다. 실제 입력이 있어야 하는 확인은 "사용자 확인 필요"로 보고한다.
+- 실제 AI 에이전트(Claude, Codex, Copilot)를 띄우는 실행은 지시서가 명시한 경우에만 한다. 띄운 에이전트는 사용자의 기존 설정과 그 안의 MCP 서버를 물려받는다.
 - hilbench 프로세스를 강제 종료하지 않는다. 실행 시작·취소 요청을 재전송하지 않는다. CLI `--mock`을 쓰지 않는다(문서 04 §5·§6, 문서 05 §4).
 - Rust에서 `.cmd`/`.bat` shim을 실행하지 않는다. 네이티브 exe나 `node.exe <entry.js>`만 실행하고, 인자는 argv로 넘긴다. 셸 문자열을 조립하지 않는다.
 - 이 PC에서 hilbench 실행 파일이나 장비를 찾거나 실행하려 하지 않는다.
@@ -74,7 +76,7 @@ Instruction-Rev: 2
 - `.ps1` 파일은 ASCII로만 쓴다. PowerShell 5.1은 BOM 없는 UTF-8 파일을 ANSI로 읽어서 한글이 깨지고 구문이 망가질 수 있다.
 - 새 셸에서는 먼저 `.\ops\env.ps1`을 실행한다. cargo를 PATH에 넣고 툴체인이 Rust 1.98.1 MSVC인지 확인한다. 이 PC의 기본 툴체인은 GNU라서, 확인 없이 빌드하면 gpui가 없는 모듈은 틀린 툴체인으로 조용히 통과한다. 스크립트가 실패하면 고치려 하지 말고 보고한다.
 - 검증은 gate 하나로 한다: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1`. gate가 아직 없는 초기 작업은 지시서에 적힌 검증 명령을 따른다.
-- 빌드 산출물은 자기 worktree의 `target\`에 둔다. `CARGO_TARGET_DIR`과 `RUSTUP_TOOLCHAIN`을 설정하지 않는다.
+- 빌드 산출물은 자기 worktree의 `target\`에 둔다. `CARGO_TARGET_DIR`과 `RUSTUP_TOOLCHAIN`을 설정하지 않는다. 내려받은 것, 실행 기록, 로컬 계획 파일처럼 커밋하지 않는 생성물도 `target\` 아래에 둔다. 브랜치에만 있는 `.gitignore`로 가린 파일은 다른 작업 브랜치로 옮기면 untracked가 되어 gate에 걸린다.
 - "Blocking waiting for file lock"과 gpui 첫 빌드의 긴 시간은 정상이다. 실행 중인 앱이 exe를 잡고 있으면 링크가 실패한다(LNK1104). 테스트가 띄운 프로세스는 테스트가 끝낸다.
 
 ## 6. git 규칙

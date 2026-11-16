@@ -8,8 +8,8 @@ hbstudio가 쓸 수 있는 외부 크레이트, 요청 절차, 기각한 것과 
 
 | 크레이트 | 용도 | 쓸 수 있는 곳 | 라이선스 | 상태 | 비고 |
 |---|---|---|---|---|---|
-| gpui | UI 프레임워크 | 모델·UI 계층 | Apache-2.0 | 허용, 미도입 | Zed 저장소의 한 커밋에 고정(D5). 커밋은 S1에서 정한다 |
-| gpui_platform | gpui의 플랫폼 백엔드 선택 | UI 계층 | Apache-2.0 | 허용, 미도입 | gpui와 같은 커밋. 실제로 필요한 위치는 S1에서 확인 |
+| gpui | UI 프레임워크 | 모델·UI 계층 | Apache-2.0 | 허용, 미도입 | Zed 저장소의 한 커밋에 고정(D5). S1(T002, 리뷰 PASS)이 고른 커밋은 v1.28.1 태그의 `e8bc16acee5ae1937600d571d441c4b5d7b0d288`다 |
+| gpui_platform | gpui의 플랫폼 백엔드 선택 | UI 계층 | Apache-2.0 | 허용, 미도입 | gpui와 같은 커밋. S1의 최소 창은 실행 파일의 직접 의존으로 썼다 |
 | serde | 직렬화 | IO·모델·UI 계층 | MIT OR Apache-2.0 | 허용, 미도입 | 순수 계층에서는 쓰지 않는다 |
 | serde_json | JSON(hilbench 응답, ACP, MCP, UI 상태 파일) | IO·모델·UI 계층 | MIT OR Apache-2.0 | 허용, 미도입 | 위와 같음 |
 | futures | 실행기에 묶이지 않는 채널과 비동기 조합 | IO·모델 계층 | MIT OR Apache-2.0 | 허용, 미도입 | 비동기 실행은 gpui 실행기만 쓴다 |
@@ -18,7 +18,7 @@ hbstudio가 쓸 수 있는 외부 크레이트, 요청 절차, 기각한 것과 
 | windows | Win32 호출(프로세스 실행 규칙 등) | `hbs_rpc` | MIT OR Apache-2.0 | 허용, 미도입 | gpui가 쓰는 것과 같은 버전. 버전은 S1에서 확인 |
 | proptest | 속성 테스트 | 모든 모듈의 테스트(dev 의존으로만) | MIT OR Apache-2.0 | 허용, 미도입 | 제품에 링크되지 않는다 |
 
-- gpui 계열의 라이선스는 조사에서 Zed 저장소의 매니페스트로 확인했다. 나머지 라이선스 표기는 조사에서 원출처를 확인하지 않았다. S5(의존 트리 라이선스 조사)에서 확정한다.
+- gpui 그래프의 라이선스는 S5(2026-11-16, 조율 폴더 `tasks\T002-gpui-spike\s5-licenses.md`)가 각 패키지 매니페스트의 `license` 필드로 확인했다. serde 등 나머지 크레이트의 표기는 원출처를 확인하지 않았다. 도입하는 작업에서 gate가 확인한다.
 - "쓸 수 있는 곳"은 초안이다. 고정된 것은 두 가지다: 순수 계층은 외부 크레이트 0건(일반 의존 기준), anyhow는 실행 파일과 gpui 경계에서만.
 - 도구: cargo-deny는 gate의 라이선스·출처 검사에 쓰는 도구이고 의존성이 아니다. 부트스트랩에서 매니저가 설치한다.
 
@@ -39,8 +39,8 @@ hbstudio가 쓸 수 있는 외부 크레이트, 요청 절차, 기각한 것과 
 | 항목 | 정하는 시점 | 지금 아는 것 |
 |---|---|---|
 | YAML 읽기 크레이트 | M6에서 필요해질 때 | 읽을 대상은 `SUMMARY_<stem>.yaml`(문서 05 §5)과 Batch YAML(문서 02 §4)이다. 조사의 후보는 serde-saphyr(MIT OR Apache-2.0, 읽기 기능만 켬). hilbench가 SUMMARY를 JSON으로도 내면(제안서) 범위가 줄어든다. 계획이 정한 것은 읽기 크레이트뿐이다. Batch YAML 편집(계획 3.2 DOC-10)에 무엇을 쓸지는 미정이며 그 작업을 배분할 때 정한다 |
-| gpui를 쓰는 데 더 필요한 크레이트 | S1 보고 후 | 아직 모른다. S1 보고서의 요청으로 받는다 |
-| Zed `[patch.crates-io]` 복제 | S1 | Zed 루트 매니페스트의 patch 13건(async-task 등)은 gpui를 git 의존으로 쓰는 쪽에 자동 적용되지 않는다. 어떤 것이 필요한지 S1이 밝히고, 같은 리비전으로 복제한다 |
+| gpui를 쓰는 데 더 필요한 크레이트 | S1에서 확인함 | 최소 창에는 직접 의존 gpui, gpui_platform 둘로 충분했다. 그래프에 딸려 오는 것은 6장과 S5 조사에 있다. 위젯과 입력을 만들며 더 필요해지면 2장 절차로 받는다 |
+| Zed `[patch.crates-io]` 복제 | S1에서 확인함. 복제 0건으로 시작한다 | 고정 커밋의 patch는 14건(git 13, 경로 1)이고 gpui를 git 의존으로 쓰는 쪽에 자동 적용되지 않는다. Windows 그래프에 들어오는 대상은 async-task 하나이고 crates.io 4.7.1이 쓰였다. 복제 없이 dev·release 빌드와 최소 창이 됐다. Zed의 async-task fork에는 waker 관련 수정이 있다. 그 수정 없이 실행기가 같은 동작을 하는지는 최소 창 밖에서 확인되지 않았다. 실행기 이상이 보이면 이 patch를 먼저 의심한다 |
 | 한글 글꼴 | M0 | Zed 기본 글꼴(IBM Plex Sans, Lilex)에는 한글 글리프가 없다. 번들하는 글꼴의 라이선스는 5장 목록 밖일 수 있어(예: OFL) 정할 때 사용자에게 여쭙는다 |
 
 자산(크레이트가 아닌 것):
@@ -83,7 +83,9 @@ hbstudio가 쓸 수 있는 외부 크레이트, 요청 절차, 기각한 것과 
 | 라이선스 표기가 없거나 불분명 | 목록 밖으로 본다 |
 
 - dev 의존(proptest)과 빌드 의존에도 같은 목록을 적용한다.
-- gate의 라이선스 검사 설정은 이 장과 같아야 한다. SPDX 식별자 수준의 정확한 목록은 S5 결과로 확정한다.
+- gate의 라이선스 검사 설정은 이 장과 같아야 한다. SPDX 식별자로는 이렇게 읽는다(매니저 결정, 2026-11-16, S5 결과): Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, Unicode-DFS-2016. 0BSD, Unlicense, CC0-1.0, MIT-0, BSL-1.0, `Apache-2.0 WITH LLVM-exception`은 목록에 없다. gpui 그래프에서는 모두 허용 라이선스와의 OR로만 나온다.
+- S5 결과(gpui 최소 창의 그래프): Windows 대상(x86_64-pc-windows-msvc)의 normal·build 그래프는 외부 272개이고 목록 밖 0건, GPL 계열 0건이다. `Cargo.lock` 전체(588개)에는 다른 OS 전용으로 MPL-2.0 3개(cbindgen, dwrote, option-ext), lock에만 있는 NCSA 포함 1개(libfuzzer-sys), GPL·LGPL이 OR 대안으로만 붙은 3개(r-efi 5.3.0과 6.0.0, self_cell)가 있다.
+- **검사 범위는 사용자 결정 대기다(2026-11-16).** Windows 대상 그래프로 한정할지, lock 전체를 보고 위 항목을 건별로 허용할지다. 정해지면 이 장과 ADR에 적고 gate 정책을 맞춘다. 그 전에는 gpui를 루트 워크스페이스에 넣는 작업을 보내지 않는다.
 - 고지문(의존성 라이선스, One Dark의 MIT 고지, Lucide의 ISC 고지, 고쳐 쓴 Apache-2.0 코드의 출처)은 M8의 설치본에 포함한다.
 
 ## 6. 허용 출처
@@ -91,7 +93,7 @@ hbstudio가 쓸 수 있는 외부 크레이트, 요청 절차, 기각한 것과 
 | 출처 | 용도 | 조건 |
 |---|---|---|
 | crates.io | 1장의 크레이트 | Cargo.lock으로 버전 고정 |
-| `https://github.com/zed-industries/zed` | gpui, gpui_platform | 한 커밋에 고정. 모든 gpui 계열이 같은 커밋 |
-| patch 출처 | Zed `[patch.crates-io]` 중 복제할 것 | 미정. S1 결과로 이 표에 한 줄씩 적는다(저장소, 리비전, 대상 크레이트, 이유) |
+| `https://github.com/zed-industries/zed` | gpui, gpui_platform과, 그 둘이 끌어오는 같은 저장소의 크레이트(Windows 그래프: collections, derive_refineable, gpui_macros, gpui_shared_string, gpui_util, gpui_windows, http_client, refineable, scheduler, sum_tree, ztracing, ztracing_macro. 모두 Apache-2.0) | 한 커밋에 고정. 이 저장소에서 오는 것은 전부 같은 커밋이다. 직접 의존으로 쓰는 것은 1장의 것뿐이다 |
+| patch 출처 | Zed `[patch.crates-io]` 중 복제할 것 | 없음(S1: 복제 0건). 생기면 이 표에 한 줄씩 적는다(저장소, 리비전, 대상 크레이트, 이유) |
 
-그 밖의 git 출처와 다른 레지스트리는 허용하지 않는다. 외부 코드를 저장소에 옮겨 쓰는 경우의 규칙은 `quality-rules.md` 9장에 있다.
+그 밖의 git 출처와 다른 레지스트리는 허용하지 않는다. gpui의 `Cargo.lock`에는 Windows 그래프에 들어오지 않는 git 출처가 더 있다(gfx-rs/wgpu, zed-industries의 font-kit, oo7, wasm_thread, scap). 허용 출처가 아니며, 5장의 검사 범위 결정에 따라 처리한다. 외부 코드를 저장소에 옮겨 쓰는 경우의 규칙은 `quality-rules.md` 9장에 있다.
