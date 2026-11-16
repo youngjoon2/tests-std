@@ -39,6 +39,10 @@ pub enum ShapeProblem {
     ExpectedString,
     ExpectedBoolean,
     ForbiddenField,
+    /// HC-196: decoded key repeated in an object whose fields we read.
+    DuplicateKey {
+        key: String,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

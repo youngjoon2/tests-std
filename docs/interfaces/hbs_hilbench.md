@@ -1,6 +1,6 @@
 # 접점 7 제안 — CLI 조회와 명령 지식 공급
 
-T022 r1의 첫 제안이다. 리뷰·병합 전에는 확정이 아니다. 범위는 호출자가 지정한 실행 파일의 capabilities, catalog, KB status/search/get 조회와 접점 5 스냅샷 공급이다. 실제 hilbench를 찾거나 실행하지 않았으며 모든 제공 값은 **연동 미검증**이다. 시험은 손으로 쓴 가짜 응답 바이트만 사용한다. MCP, 검사, job, 실행 시작·취소, 결과 파일, UI, 설정, 조회 시점·보관·백그라운드 조율은 포함하지 않는다.
+T022 r1의 첫 제안에 r2의 중복 키 오류 규칙을 반영했다. 리뷰·병합 전에는 확정이 아니다. 범위는 호출자가 지정한 실행 파일의 capabilities, catalog, KB status/search/get 조회와 접점 5 스냅샷 공급이다. 실제 hilbench를 찾거나 실행하지 않았으며 모든 제공 값은 **연동 미검증**이다. 시험은 손으로 쓴 가짜 응답 바이트만 사용한다. MCP, 검사, job, 실행 시작·취소, 결과 파일, UI, 설정, 조회 시점·보관·백그라운드 조율은 포함하지 않는다.
 
 근거: 문서 01 §5 L60~L66·§7 L96~L99, 문서 04 §1 L10~L19·§2 L26~L33·§5 L67~L74·§6 L84, 가정 대장 HC-196~HC-204, T022 매니저 결정 a~k.
 
@@ -70,7 +70,11 @@ async fn query_catalog(exe: PathBuf, cwd: PathBuf) -> Result<Reply, Error> {
 
 catalog의 name은 필수 문자열이고 aliases/allowed_keys는 선택 문자열 배열이다. lifecycle은 선택 객체이며 role/family/context_param은 각각 선택 문자열, effect는 선택 문자열이다(HC-199). 선택 키가 없으면 Knowledge::NotProvided다. 키가 있고 빈 문자열·배열이면 그 빈 값을 제공한 것이다. 분류·역할·증거 종류·KB 카드 목록은 채우지 않는다. 명령 이름이나 role 값이 의미를 암시해도 동일하다(HC-154·HC-190, 문서 03 §3 L51).
 
-행이 정한 키의 null은 형태 오류다. 모르는 추가 키는 읽지 않고 있어도 허용한다. features 안의 개별 기능 값과 opaque JSON 내부는 의미를 읽지 않으므로 null을 포함한 원문을 보존한다. features 자체·schema/tool/data·continuation이 null인 경우와 다르다. 배열의 순서·중복과 디코딩한 문자열의 Unicode·공백·개행은 그대로다. 알려진 객체에 중복 키가 나오는 실제 계약은 미정(HC-196)이며 필드 접근은 serde_json의 map 읽기 결과를 따른다. opaque RawJson 내부 중복 키는 원문에 남는다. 이 작업은 중복 객체 키의 의미를 확정하지 않는다.
+행이 정한 키의 null은 형태 오류다. 모르는 추가 키의 값은 해석하지 않고 있어도 허용한다. features 안의 개별 기능 값과 opaque JSON 내부는 의미를 읽지 않으므로 null을 포함한 원문을 보존한다. features 자체·schema/tool/data·continuation이 null인 경우와 다르다. 배열의 순서·중복과 디코딩한 문자열의 Unicode·공백·개행은 그대로다.
+
+HC-196 ⑦(T022 r2 매니저 결정 1)에 따라, 키를 읽는 객체에서 같은 키가 두 번 이상 나오면 응답 전체를 Shape(DuplicateKey { key })로 거절한다. 모르는 추가 키도 포함하며, JSON escape를 푼 문자열로 비교한다. 어느 값도 선택하지 않는다. 대상은 다섯 조회의 최상위, capabilities의 features, catalog의 commands 원소와 lifecycle, KB envelope의 error, search/get의 data, search의 results 원소다. Studio 대역 표시 hbstudio_surrogate 객체에도 같은 규칙을 적용한다. 오류의 path는 중복이 있는 객체, key는 escape를 푼 키다. catalog 안에서는 path에 원소 index가 있고 발췌는 해당 명령 원소 전체의 앞부분이다.
+
+값 전체를 RawJson으로 넘기는 schema/tool, 기능 항목 값, status의 data, next_part/next_offset 내부는 중복 검사 대상이 아니다. 그 안의 중복 키·escape·공백을 원문 그대로 보존한다. 해석하지 않는 추가 키의 값 내부도 검사하지 않는다. 실제 hilbench가 중복 키를 내는지는 미정이며 이 읽기 규칙도 **연동 미검증**이다.
 
 KB envelope는 schema_version이 정확한 JSON 정수 토큰 1이어야 하고 ok는 boolean이다. ok=true이면 data 필수/error 금지, false이면 error 필수/data 금지다. error는 code/message 필수 문자열 객체이며 모르는 code도 그대로다(HC-200). error 문자열을 객체로 고쳐 읽지 않는다.
 
@@ -84,7 +88,7 @@ KB envelope는 schema_version이 정확한 JSON 정수 토큰 1이어야 하고 
 | EmptyStdout | 빈 바이트 또는 JSON 공백(space/tab/CR/LF)만 있는 출력. |
 | InvalidUtf8 | UTF-8이 깨진 첫 위치(valid_up_to). stdout은 원래 바이트 발췌. |
 | InvalidJson | JSON 문서 하나가 아님: 깨짐·여러 문서·뒤 로그·BOM 등. parser 진단 포함. |
-| Shape | 필드 경로, Missing/Null/ExpectedObject/ExpectedArray/ExpectedString/ExpectedBoolean/ForbiddenField, 해당 값 또는 부모 원문 발췌. catalog 항목에서는 원소 발췌. |
+| Shape | 필드 또는 객체 경로, Missing/Null/ExpectedObject/ExpectedArray/ExpectedString/ExpectedBoolean/ForbiddenField/DuplicateKey { key }, 해당 값 또는 부모 원문 발췌. catalog 항목에서는 원소 발췌. |
 | UnknownSchema | schema_version이 비 null이지만 정확한 정수 토큰 1이 아님. 2, "1", 1.0, 1e0, boolean, 객체 모두 포함. 누락은 Shape(Missing), null은 Shape(Null). |
 | Envelope | ok=false인 유효한 오류 객체의 code/message 원문. 숫자 종료 코드가 무엇이든 이 오류를 유지. |
 | ExitMismatch | 유효한 성공 형태지만 종료 코드가 Some(0)이 아님. Exit { code: None }도 성공으로 만들지 않음. |
@@ -96,7 +100,7 @@ KB envelope는 schema_version이 정확한 JSON 정수 토큰 1이어야 하고 
 
 판정 순서: 캡처 한도 → 빈 출력 → UTF-8 → JSON 한 문서 → 객체/필드/envelope → 종료 코드. 그래서 비정상 종료의 깨진 출력도 그 형태 오류를 보이고 종료 코드를 함께 전달한다. 성공 형태 + 0만 성공이며, 유효한 ok=false는 종료 코드 0과 비 0 모두 Envelope다(HC-204). bench의 종료 코드 의미를 조회에 적용하지 않는다.
 
-입력 한도는 접점 10의 MAX_CAPTURE_BYTES(각 스트림 8 MiB)다. 초과 캡처는 RPC가 계속 비우고 오류를 낸다. 직접 해석 표면에도 같은 한도를 적용한다. 알려진 계층별로 빌린 RawValue를 읽어 중첩 opaque 값을 반복 복제하거나 응답 크기의 제곱 비용을 만들지 않는다. 객체 키 색인은 BTreeMap이다. 문자열·배열과 실제 출력 값은 소유한다.
+입력 한도는 접점 10의 MAX_CAPTURE_BYTES(각 스트림 8 MiB)다. 초과 캡처는 RPC가 계속 비우고 오류를 낸다. 직접 해석 표면에도 같은 한도를 적용한다. 알려진 계층별로 빌린 RawValue를 읽어 중첩 opaque 값을 반복 복제하거나 응답 크기의 제곱 비용을 만들지 않는다. serde Visitor가 디코딩한 키를 BTreeMap에 넣기 전에 중복을 거절한다. 오류 문자열을 비교해 종류를 정하지 않는다. 문자열·배열과 실제 출력 값은 소유한다.
 
 ## 5. 가정과 값의 근거
 
@@ -124,7 +128,7 @@ capabilities 최상위의 선택 키 하나다.
 {"schema":"FAKE-QUERY-SCHEMA","features":{},"hbstudio_surrogate":{"scenario":"fake-query-complete"}}
 ```
 
-키 `hbstudio_surrogate`가 있으면 대역임을 선언하며 값은 객체, scenario는 필수 문자열이다. 시나리오 이름은 원문 그대로 보존하고 값 목록을 고정하지 않는다. 표시가 없으면 Surrogate::NotDeclared, 있으면 Declared { scenario }다. null·잘못된 타입·scenario 누락은 Shape 오류다. 추가 키는 무시한다. 이것은 가정 대장 §0과 T022 결정 f가 위임한 **Studio 개발 대역 계약**이며 hilbench의 사실이나 새 HC 행이 아니다.
+키 `hbstudio_surrogate`가 있으면 대역임을 선언하며 값은 객체, scenario는 필수 문자열이다. 시나리오 이름은 원문 그대로 보존하고 값 목록을 고정하지 않는다. 표시가 없으면 Surrogate::NotDeclared, 있으면 Declared { scenario }다. null·잘못된 타입·scenario 누락·중복 키는 Shape 오류다. 추가 키의 값은 해석하지 않는다. 이것은 가정 대장 §0과 T022 결정 f가 위임한 **Studio 개발 대역 계약**이며 hilbench의 사실이나 새 HC 행이 아니다.
 
 대역 표시는 연동 검증 상태와 독립적이다. 없다고 실제 hilbench로 확인된 것이 아니며, 있어도 모든 가정은 여전히 미검증이다. 표시 여부로 파서나 오류 정책을 바꾸지 않는다. 모델 계층은 이 값을 같은 실행 대상의 후속 응답과 연결해 화면에 대역 사용을 계속 표시해야 한다. 조회마다 capabilities를 자동 호출하지 않는다.
 
@@ -133,6 +137,8 @@ capabilities 최상위의 선택 키 하나다.
 공용 바이트는 `crates/hbs_hilbench/fixtures/`의 JSON 9개와 README.md에 있다. README는 각 파일의 HC 행·가짜 여부·예상 종료/출력 정책을 밝힌다. tests/queries.rs는 공개 표면과 독립 부정 리터럴, tests/properties.rs는 고정 seed 22의 임의 작은 바이트 1,024회 × 다섯 조회 및 정상 fixture의 모든 접두사·각 바이트 손상을 확인한다. 테스트용 외부 의존은 추가하지 않았다. 문자열의 CRLF·Unicode와 fixture의 LF/BOM 없음도 시험한다.
 
 T023은 이 해석 코드나 타입에서 응답을 생성하지 않고 가정 대장에서 별도로 대역을 만든다. T024는 Request 실행과 이 공개 해석 표면을 사용할 수 있다. 이 작업에는 실제 프로세스를 띄우는 시험·대역 패키지·실제 연동 확인이 없다. 전체 gate의 기존 다른 모듈 시험은 해당 모듈의 가짜 프로세스를 사용할 수 있다.
+
+tests/duplicates.rs의 손으로 쓴 입력과 기대값은 r2 리뷰의 여덟 입력, 다섯 조회와 각 해석 대상 객체의 중복, 모르는 키·escape를 푼 동일 키, 원문 값 내부의 중복 보존, 원소 위치·발췌·종료 값, 종료 코드보다 형태 오류가 먼저임을 고정한다. 이 입력의 접두사·바이트 손상도 panic 없이 결정적으로 처리하는지 검사한다.
 
 ## 8. 호출자가 가정하면 안 되는 것
 
