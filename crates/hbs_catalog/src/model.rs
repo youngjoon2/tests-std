@@ -1,0 +1,87 @@
+use crate::{Evidence, Knowledge};
+
+/// Three opaque version identifiers (문서 01 §5 L66; HC-007, HC-158).
+/// Equal strings do not establish compatibility. Missing versions stay absent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Versions {
+    pub runner: Knowledge<String>,
+    pub catalog: Knowledge<String>,
+    pub kb: Knowledge<String>,
+}
+
+/// Caller-supplied semantic classification (HC-154); never inferred from text.
+/// This is an internal vocabulary, not a claimed set of hilbench wire values.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommandKind {
+    Action,
+    Expect,
+    Wait,
+    /// Preserve an unrecognized supplied classification without interpreting it.
+    Other(String),
+}
+
+/// Opaque strings: their value sets and resource identity rules are unspecified
+/// (문서 03 §5 L66~L68; HC-159, FB-2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lifecycle {
+    pub role: Knowledge<String>,
+    pub family: Knowledge<String>,
+    pub context_param: Knowledge<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Coverage {
+    Complete,
+    /// The caller observed that more content remains. No continuation protocol
+    /// is interpreted here (문서 01 §5 L62; HC-161).
+    Partial,
+}
+
+/// Body and sources are preserved exactly, including CRLF and Unicode.
+/// `coverage: NotProvided` means completion is unknown, even for an empty body.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KbCard {
+    pub id: Knowledge<String>,
+    pub body: String,
+    /// Opaque source identifiers, never local paths (문서 01 §5 L63; HC-012).
+    pub sources: Knowledge<Vec<String>>,
+    pub coverage: Knowledge<Coverage>,
+}
+
+/// Owned input record. Once moved into a Catalog it is exposed only by shared
+/// reference. Public fields allow construction without a mutable catalog API.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Command {
+    pub name: String,
+    pub name_evidence: Evidence,
+    pub aliases: Knowledge<Vec<String>>,
+    /// Order and spelling are preserved; no value schema is synthesized
+    /// (문서 01 §5 L60, L64; 문서 04 §1 L19).
+    pub allowed_params: Knowledge<Vec<String>>,
+    pub lifecycle: Lifecycle,
+    pub effect: Knowledge<String>,
+    /// Absence means the semantic classification is 미확정 (HC-154, HC-059).
+    pub kind: Knowledge<CommandKind>,
+    pub kb_cards: Knowledge<Vec<KbCard>>,
+}
+
+impl Command {
+    /// Start with a supplied name and explicit evidence. Every other field is
+    /// absent; name prefixes never populate classification or lifecycle.
+    pub fn new(name: impl Into<String>, name_evidence: Evidence) -> Self {
+        Self {
+            name: name.into(),
+            name_evidence,
+            aliases: Knowledge::NotProvided,
+            allowed_params: Knowledge::NotProvided,
+            lifecycle: Lifecycle {
+                role: Knowledge::NotProvided,
+                family: Knowledge::NotProvided,
+                context_param: Knowledge::NotProvided,
+            },
+            effect: Knowledge::NotProvided,
+            kind: Knowledge::NotProvided,
+            kb_cards: Knowledge::NotProvided,
+        }
+    }
+}

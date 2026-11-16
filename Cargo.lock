@@ -68,6 +68,9 @@ dependencies = [
 [[package]]
 name = "hbs_catalog"
 version = "0.1.0"
+dependencies = [
+ "proptest",
+]
 
 [[package]]
 name = "hbs_debug"
