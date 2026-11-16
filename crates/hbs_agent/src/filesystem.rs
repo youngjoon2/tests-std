@@ -1,5 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
+#[cfg(not(windows))]
+use std::ffi::OsString;
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -11,6 +13,16 @@ use crate::{
 
 #[cfg(windows)]
 mod windows;
+
+#[cfg(windows)]
+use windows::DirectoryEntry;
+
+#[cfg(not(windows))]
+struct DirectoryEntry {
+    name: OsString,
+    kind: EntryKind,
+    size: Option<u64>,
+}
 
 #[cfg(all(test, windows))]
 #[path = "filesystem/tests.rs"]
@@ -355,9 +367,8 @@ pub(crate) fn prepare(root: &Path, attachments: &[Attachment]) -> Result<(), Wor
     validate_attachments(root, attachments)?;
     let guard = DirectoryGuard::acquire(root, false)?;
     checkpoint("prepare_pinned", root);
-    let mut entries = fs::read_dir(root).map_err(|e| WorkspaceError::io(root, e))?;
-    if let Some(entry) = entries.next() {
-        entry.map_err(|e| WorkspaceError::io(root, e))?;
+    let (_, not_empty) = names(guard.root_file(root)?, root, 0)?;
+    if not_empty {
         return Err(error(root, WorkspaceErrorKind::NotEmpty));
     }
     // The first create is relative to the actual root object, including the interval in
@@ -465,22 +476,51 @@ pub(crate) fn read_result(path: &Path) -> Result<ReadResult, WorkspaceError> {
     Ok(ReadResult::Bytes(bytes))
 }
 
-/// Retains only the lexicographically first `limit` entries, independent of ReadDir order.
-/// Enumerating a huge directory does not allocate a huge unsorted Vec.
-fn names(path: &Path, limit: usize) -> Result<(Vec<OsString>, bool), WorkspaceError> {
+/// Retains only the lexicographically first `limit` entries, independent of OS order.
+/// Windows names AND metadata come from the open object, never a path through a
+/// directory that could have become a junction after its kind was inspected.
+fn names(
+    directory: &File,
+    path: &Path,
+    limit: usize,
+) -> Result<(Vec<DirectoryEntry>, bool), WorkspaceError> {
     let mut names = BTreeMap::new();
     let mut truncated = false;
-    for entry in fs::read_dir(path).map_err(|e| WorkspaceError::io(path, e))? {
-        let entry = entry.map_err(|e| WorkspaceError::io(path, e))?;
-        names.insert(entry.file_name(), ());
+    let mut retain = |entry: DirectoryEntry| {
+        names.insert(entry.name.clone(), entry);
         if names.len() > limit {
             names.pop_last();
             truncated = true;
         }
-    }
-    Ok((names.into_keys().collect(), truncated))
+    };
+    check_directory(directory, path)?;
+    checkpoint("inventory_before_query", path);
+    #[cfg(windows)]
+    let result = windows::enumerate_directory(directory, &mut retain)
+        .map_err(|e| WorkspaceError::io(path, e));
+    #[cfg(not(windows))]
+    let result = (|| {
+        for entry in fs::read_dir(path).map_err(|e| WorkspaceError::io(path, e))? {
+            let entry = entry.map_err(|e| WorkspaceError::io(path, e))?;
+            let meta = metadata(&entry.path())?;
+            let kind = entry_kind(&meta);
+            retain(DirectoryEntry {
+                name: entry.file_name(),
+                kind,
+                size: (kind == EntryKind::File).then(|| meta.len()),
+            });
+        }
+        Ok::<_, WorkspaceError>(())
+    })();
+    checkpoint("inventory_after_query", path);
+    // If a persistent conversion was observed, discard the accumulated records and
+    // expose its cause. A transient conversion cannot redirect the handle query either.
+    check_directory(directory, path)?;
+    result?;
+    Ok((names.into_values().collect(), truncated))
 }
 
+#[cfg(not(windows))]
 fn entry_kind(meta: &Metadata) -> EntryKind {
     if is_link(meta) {
         EntryKind::Link
@@ -493,21 +533,38 @@ fn entry_kind(meta: &Metadata) -> EntryKind {
     }
 }
 
-pub(crate) fn inventory(root: &Path, excluded: &[&str]) -> ExtraListing {
+pub(crate) fn inventory(root: &Path, guard: &OwnedGuard, excluded: &[&str]) -> ExtraListing {
     let mut listing = ExtraListing::default();
-    inventory_dir(root, root, excluded, 0, &mut listing);
+    match guard.directories.root_file(root) {
+        Ok(directory) => inventory_dir(root, root, directory, excluded, 0, &mut listing),
+        Err(error) => listing.errors.push(error),
+    }
     listing
+}
+
+fn open_subdirectory(parent: &File, name: &OsStr, path: &Path) -> Result<File, WorkspaceError> {
+    #[cfg(windows)]
+    let file = windows::open_directory(parent, name, true, false, false)
+        .map_err(|e| WorkspaceError::io(path, e))?;
+    #[cfg(not(windows))]
+    let file = {
+        let _ = (parent, name);
+        open_read(path, true)?
+    };
+    check_directory(&file, path)?;
+    Ok(file)
 }
 
 fn inventory_dir(
     root: &Path,
     dir: &Path,
+    directory: &File,
     excluded: &[&str],
     depth: usize,
     listing: &mut ExtraListing,
 ) {
     let room = MAX_EXTRA_ENTRIES.saturating_sub(listing.entries.len() + listing.errors.len());
-    let (names, truncated) = match names(dir, room + excluded.len() + 1) {
+    let (names, truncated) = match names(directory, dir, room + excluded.len() + 1) {
         Ok(result) => result,
         Err(error) => {
             if room > 0 {
@@ -519,7 +576,7 @@ fn inventory_dir(
         }
     };
     listing.truncated |= truncated;
-    for name in names {
+    for DirectoryEntry { name, kind, size } in names {
         let path = dir.join(&name);
         let mut skip = false;
         for excluded in excluded {
@@ -544,14 +601,6 @@ fn inventory_dir(
             }
             continue;
         }
-        let meta = match metadata(&path) {
-            Ok(meta) => meta,
-            Err(error) => {
-                listing.errors.push(error);
-                continue;
-            }
-        };
-        let kind = entry_kind(&meta);
         if !skip {
             let relative_path = match path.strip_prefix(root) {
                 Ok(relative) => relative.to_owned(),
@@ -565,11 +614,7 @@ fn inventory_dir(
             listing.entries.push(ExtraEntry {
                 relative_path,
                 kind,
-                size: if kind == EntryKind::File {
-                    Some(meta.len())
-                } else {
-                    None
-                },
+                size,
             });
         }
         if kind == EntryKind::Directory {
@@ -577,8 +622,8 @@ fn inventory_dir(
                 listing.truncated = true;
                 continue;
             }
-            match open_read(&path, true) {
-                Ok(_guard) => inventory_dir(root, &path, &[], depth + 1, listing),
+            match open_subdirectory(directory, &name, &path) {
+                Ok(child) => inventory_dir(root, &path, &child, &[], depth + 1, listing),
                 Err(error) if listing.entries.len() + listing.errors.len() < MAX_EXTRA_ENTRIES => {
                     listing.errors.push(error)
                 }
@@ -608,6 +653,7 @@ fn delete_contents(dir: &Path) -> Result<(), WorkspaceError> {
             };
             result.map_err(|e| WorkspaceError::io(&path, e))?;
         } else if meta.is_dir() {
+            checkpoint("delete_directory_checked", &path);
             // std's Windows remove_dir_all uses handle-based traversal against symlink races.
             // It does not follow directory symlinks. No readonly reset or retry is attempted.
             fs::remove_dir_all(&path).map_err(|e| WorkspaceError::io(&path, e))?;
@@ -635,10 +681,11 @@ pub(crate) fn cleanup(root: &Path) -> Result<(), CleanupError> {
         })?;
     checkpoint("cleanup_pinned", root);
     if let Err(cause) = delete_contents(root) {
+        checkpoint("before_remaining_inventory", root);
         return Err(CleanupError {
             cause,
             remaining_root: root.to_owned(),
-            remaining: Box::new(inventory(root, &[])),
+            remaining: Box::new(inventory(root, &guard, &[])),
         });
     }
     let marker = root.join(WORKSPACE_MARKER);

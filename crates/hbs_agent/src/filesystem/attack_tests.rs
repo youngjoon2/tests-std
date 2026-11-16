@@ -278,3 +278,219 @@ fn root_reparse_at_final_close_reports_link_without_deleting_target() {
     assert!(!tree.root.exists());
     tree.finish();
 }
+
+fn assert_no_junction_target_entries(listing: &ExtraListing, root: &Path, sub: &Path) {
+    let relative = sub.strip_prefix(root).unwrap();
+    // T033 r4 decisions 1/2 and acceptance 19: no target name, kind or size may
+    // escape through either an entry or an error path below the changed directory.
+    assert!(
+        listing.entries.iter().all(|entry| {
+            !entry.relative_path.is_absolute()
+                && (!entry.relative_path.starts_with(relative) || entry.relative_path == relative)
+        }),
+        "outside metadata escaped into entries: {listing:?}"
+    );
+    assert!(
+        listing
+            .errors
+            .iter()
+            .all(|error| { !error.path.starts_with(sub) || error.path == sub }),
+        "outside paths escaped into errors: {listing:?}"
+    );
+}
+
+fn assert_changed_directory_reported(listing: &ExtraListing, root: &Path, sub: &Path) {
+    let relative = sub.strip_prefix(root).unwrap();
+    assert!(
+        listing.entries.iter().any(|entry| {
+            entry.relative_path == relative && entry.kind == EntryKind::Link && entry.size.is_none()
+        }) || listing.errors.iter().any(|error| {
+            error.path == sub
+                && matches!(
+                    error.kind,
+                    WorkspaceErrorKind::Link | WorkspaceErrorKind::Io(_)
+                )
+        }),
+        "changed directory has no visible cause: {listing:?}"
+    );
+}
+
+#[test]
+fn collection_directory_changed_to_junction_during_query_hides_outside_metadata() {
+    let tree = Tree::new();
+    let workspace = Workspace::prepare(&tree.root, vec![]).unwrap();
+    let sub = tree.root.join("sub");
+    fs::create_dir(&sub).unwrap();
+    let changed = sub.clone();
+    let outside = tree.outside.clone();
+    let hits = Arc::new(AtomicUsize::new(0));
+    let observed = hits.clone();
+    // Acceptance 19 / review r3 T1: this is after the nofollow open and type check,
+    // before enumeration. Attribute-only access can still reparse the empty directory.
+    let collection = with_hook(
+        move |point, path| {
+            if point == "inventory_before_query" && path == changed {
+                reparse(&changed, Some(&outside));
+                observed.fetch_add(1, Ordering::Relaxed);
+            }
+        },
+        || workspace.collect().unwrap(),
+    );
+    let root = tree.root.clone();
+    tree.verify_outside();
+    reparse(&sub, None);
+    Workspace::cleanup(&tree.root).unwrap();
+    tree.finish();
+    assert_eq!(hits.load(Ordering::Relaxed), 1);
+    assert_no_junction_target_entries(&collection.extras, &root, &sub);
+    assert_changed_directory_reported(&collection.extras, &root, &sub);
+}
+
+#[test]
+fn cleanup_remaining_directory_changed_to_junction_hides_outside_metadata() {
+    let tree = Tree::new();
+    Workspace::prepare(&tree.root, vec![]).unwrap();
+    let locked = tree.root.join("locked.bin");
+    fs::write(&locked, b"fake locked bytes").unwrap();
+    let lock = OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&locked)
+        .unwrap();
+    let sub = tree.root.join("sub");
+    let changed = sub.clone();
+    let root = tree.root.clone();
+    let outside = tree.outside.clone();
+    let hits = Arc::new(AtomicUsize::new(0));
+    let observed = hits.clone();
+    // Acceptance 9/19: create the empty directory only after the deliberate deletion
+    // failure. The test therefore does not depend on the deletion enumerator's order.
+    let failure = with_hook(
+        move |point, path| {
+            if point == "before_remaining_inventory" && path == root {
+                fs::create_dir(&changed).unwrap();
+                observed.fetch_add(1, Ordering::Relaxed);
+            } else if point == "inventory_before_query" && path == changed {
+                reparse(&changed, Some(&outside));
+                observed.fetch_add(1, Ordering::Relaxed);
+            }
+        },
+        || Workspace::cleanup(&tree.root).unwrap_err(),
+    );
+    let root = tree.root.clone();
+    tree.verify_outside();
+    reparse(&sub, None);
+    drop(lock);
+    Workspace::cleanup(&tree.root).unwrap();
+    tree.finish();
+    assert_eq!(hits.load(Ordering::Relaxed), 2);
+    assert_eq!(failure.cause.path, locked);
+    assert!(matches!(
+        failure.cause.kind,
+        WorkspaceErrorKind::Io(crate::IoFailure {
+            raw_os_error: Some(32),
+            ..
+        })
+    ));
+    assert_no_junction_target_entries(&failure.remaining, &root, &sub);
+    assert_changed_directory_reported(&failure.remaining, &root, &sub);
+}
+
+#[test]
+fn deletion_directory_changed_to_junction_preserves_outside_tree() {
+    let tree = Tree::new();
+    Workspace::prepare(&tree.root, vec![]).unwrap();
+    let sub = tree.root.join("sub");
+    fs::create_dir(&sub).unwrap();
+    let changed = sub.clone();
+    let outside = tree.outside.clone();
+    let hits = Arc::new(AtomicUsize::new(0));
+    let observed = hits.clone();
+    // Acceptance 19: mutate after the ordinary-directory branch was chosen, before
+    // remove_dir_all. It must remove only the junction or report its visible cause.
+    let result = with_hook(
+        move |point, path| {
+            if point == "delete_directory_checked" && path == changed {
+                reparse(&changed, Some(&outside));
+                observed.fetch_add(1, Ordering::Relaxed);
+            }
+        },
+        || Workspace::cleanup(&tree.root),
+    );
+    assert_eq!(hits.load(Ordering::Relaxed), 1);
+    tree.verify_outside();
+    match result {
+        Ok(()) => assert!(!tree.root.exists()),
+        Err(failure) => {
+            assert_no_junction_target_entries(&failure.remaining, &tree.root, &sub);
+            assert_changed_directory_reported(&failure.remaining, &tree.root, &sub);
+            assert_eq!(failure.cause.path, sub);
+            assert!(matches!(
+                failure.cause.kind,
+                WorkspaceErrorKind::Link | WorkspaceErrorKind::Io(_)
+            ));
+            reparse(&sub, None);
+            Workspace::cleanup(&tree.root).unwrap();
+        }
+    }
+    tree.finish();
+}
+
+#[test]
+fn transient_directory_junction_during_query_never_publishes_target_metadata() {
+    let tree = Tree::new();
+    let workspace = Workspace::prepare(&tree.root, vec![]).unwrap();
+    let sub = tree.root.join("sub");
+    fs::create_dir(&sub).unwrap();
+    let changed = sub.clone();
+    let outside = tree.outside.clone();
+    let hits = Arc::new(AtomicUsize::new(0));
+    let observed = hits.clone();
+    // Decisions 1/2 also permit restoring the directory. A post-query path/type
+    // check alone cannot prevent names captured through a temporary junction leak.
+    let collection = with_hook(
+        move |point, path| {
+            if path == changed && point == "inventory_before_query" {
+                reparse(&changed, Some(&outside));
+                observed.fetch_add(1, Ordering::Relaxed);
+            } else if path == changed && point == "inventory_after_query" {
+                reparse(&changed, None);
+                observed.fetch_add(1, Ordering::Relaxed);
+            }
+        },
+        || workspace.collect().unwrap(),
+    );
+    let root = tree.root.clone();
+    tree.verify_outside();
+    Workspace::cleanup(&tree.root).unwrap();
+    tree.finish();
+    assert_eq!(hits.load(Ordering::Relaxed), 2);
+    assert_no_junction_target_entries(&collection.extras, &root, &sub);
+}
+
+#[test]
+fn inventory_spans_query_buffers_and_restarts_with_the_same_bounded_result() {
+    let tree = Tree::new();
+    let workspace = Workspace::prepare(&tree.root, vec![]).unwrap();
+    let suffix = "x".repeat(222);
+    let name = |index| format!("{index:03}-{suffix}.bin");
+    // T033 r4 criteria 4/5/11: 300 * (68 header + 460 name bytes) exceeds the
+    // 128 KiB query buffer. Even 256 records cannot fit in its first page, so
+    // stopping after one page fails the expected bounded result below.
+    for index in (0..300).rev() {
+        fs::write(tree.root.join(name(index)), b"fake").unwrap();
+    }
+    let first = workspace.collect().unwrap().extras;
+    let second = workspace.collect().unwrap().extras;
+    Workspace::cleanup(&tree.root).unwrap();
+    tree.finish();
+    assert_eq!(first, second);
+    assert!(first.truncated);
+    assert!(first.errors.is_empty(), "{:?}", first.errors);
+    assert_eq!(first.entries.len(), MAX_EXTRA_ENTRIES);
+    for (index, entry) in first.entries.iter().enumerate() {
+        assert_eq!(entry.relative_path, PathBuf::from(name(index)));
+        assert_eq!(entry.kind, EntryKind::File);
+        assert_eq!(entry.size, Some(4));
+    }
+}

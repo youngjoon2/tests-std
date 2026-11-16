@@ -236,9 +236,9 @@ impl Workspace {
         &self.root
     }
 
-    /// Caller must finish the agent turn before collection. Never infers edits from ACP.
+    /// Collects a turn's files even if the agent still writes. Never infers edits from ACP.
     pub fn collect(&self) -> Result<Collection, WorkspaceError> {
-        let _guard = filesystem::guard_owned(&self.root)?;
+        let guard = filesystem::guard_owned(&self.root)?;
         let documents = self.attachments.iter().map(|attachment| {
             let path = self.root.join(&attachment.name);
             let result = match filesystem::read_result(&path) {
@@ -268,7 +268,7 @@ impl Workspace {
             .collect();
         Ok(Collection {
             documents,
-            extras: filesystem::inventory(&self.root, &excluded),
+            extras: filesystem::inventory(&self.root, &guard, &excluded),
         })
     }
 
