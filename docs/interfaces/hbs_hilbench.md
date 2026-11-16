@@ -1,6 +1,6 @@
-# 접점 7 제안 — CLI 조회와 명령 지식 공급
+# 접점 7 — CLI 조회·명령 지식 공급과 MCP 검사 제안
 
-T022 r1의 첫 제안에 r2의 중복 키 오류 규칙을 반영했다. 리뷰·병합 전에는 확정이 아니다. 범위는 호출자가 지정한 실행 파일의 capabilities, catalog, KB status/search/get 조회와 접점 5 스냅샷 공급이다. 실제 hilbench를 찾거나 실행하지 않았으며 모든 제공 값은 **연동 미검증**이다. 시험은 손으로 쓴 가짜 응답 바이트만 사용한다. MCP, 검사, job, 실행 시작·취소, 결과 파일, UI, 설정, 조회 시점·보관·백그라운드 조율은 포함하지 않는다.
+1~8절은 T022의 조회 접점과 T026의 오류 관측값을 설명한다. 범위는 호출자가 지정한 실행 파일의 capabilities, catalog, KB status/search/get 조회와 접점 5 스냅샷 공급이다. T027 r2는 **9절의 MCP 검사 접점**을 제안한다. 검사 부분은 리뷰·병합 전에는 확정이 아니다. 실제 hilbench를 찾거나 실행하지 않았으며 모든 제공 값은 **연동 미검증**이다. 조회 시험은 손으로 쓴 응답 바이트, 검사 시험은 손으로 쓴 응답과 크레이트 내부의 가짜 MCP 서버를 쓴다. job, 실행 시작·취소, 결과 파일, UI, 설정, 조회 시점·보관·백그라운드 조율은 포함하지 않는다.
 
 근거: 문서 01 §5 L60~L66·§7 L96~L99, 문서 04 §1 L10~L19·§2 L26~L33·§5 L67~L74·§6 L84, 가정 대장 HC-196~HC-204, T022 매니저 결정 a~k.
 
@@ -153,3 +153,101 @@ tests/duplicates.rs의 손으로 쓴 입력과 기대값은 r2 리뷰의 여덟 
 - 세 버전이 NotProvided이면 같은 버전이다: 비교 정보 자체가 없다.
 - schema/tool 값이나 lifecycle/effect로 지원·분류·역할을 알 수 있다: 원문만 보존한다.
 - 실행 오류에 관측하지 못한 종료 코드·stderr도 들어 있다: Diagnostics의 None과 원래 RPC source를 확인한다.
+
+## 9. MCP 검사 (T027 r2 제안)
+
+저장된 파일 하나의 제한된 정적 검사만 다룬다. CLI 조회는 1~8절 그대로이며 검사 실패 때 조회, 다른 도구, 캐시, Studio 검사로 대체하지 않는다. Batch 검사·build 검사·job 실행·취소·결과 파일은 범위 밖이다. 실제 연동은 **미검증**이다. 근거는 문서 04 §1 L15·§2 L28·§3 L39/L44~L45·§6 L85/L89·§7 L100, 문서 02 §5 L85~L87, HC-207~HC-212다.
+
+### 9.1 세션의 소유와 사용 순서
+
+| 표면 | 계약 |
+|---|---|
+| `InspectRequest::new(Option<PathBuf>, workspace)` | 호출자가 지정한 실행 파일과 열린 작업 폴더를 받는다. 빈 실행 파일, 빈/상대/지원하지 않는 작업 폴더 표기를 거절한다. 파일·환경을 읽거나 경로를 탐색하지 않는다. |
+| `launch_spec()`, `contracts()` | 실행 전 argv·CWD·환경·종료 정책과 근거를 확인한다. 가변 정책 참조는 주지 않는다. |
+| `connect().await` | 접점 10으로 한 번 연결하고 `(InspectSession, McpEvents)`를 반환한다. 아직 초기화하지 않았으며 사용할 수 있는 검사 세션은 아니다. 실행 파일과 작업 폴더의 존재 등 실행 전 검사는 접점 10이 맡는다. |
+| `session.prepare().await` | 최초 poll에서 준비를 시작한다. initialize → initialized 쓰기 완료 → 전체 tools/list → 도구 확인 순서다. 성공하면 `InspectReady`. 실패하면 `InspectUnavailable`과 stdin 닫기다. 준비를 한 번 시작한 세션에서 다시 호출하면 로컬 오류다. |
+| `ready()` | 준비 성공 뒤에만 `Some(&InspectReady)`. 작업 폴더, 원래 ServerInfo, 선택 도구 객체, 모든 목록 페이지, 미검증 근거를 갖는다. |
+| `session.inspect(path)` | 경로를 검증한 뒤 tools/call 하나를 즉시 큐에 넣고 독립적인 `InspectPending` future를 준다. 준비 전 또는 잘못된 경로면 보내기 전에 `InspectUnavailable`. MCP의 로컬 전송 거절도 future의 `InspectResponse`에 남는다. |
+| `close_stdin()` / `close()` | 앞의 것은 준비 상태를 해제하고 stdin을 닫는다. 뒤의 것은 같은 닫기 뒤 자식과 IO의 회수를 기다린다. 강제 종료·프로토콜 취소·타이머는 없다. |
+| `pid()`, `end_reason()` | 자기 세션의 PID와 접점 10의 종료 이유다. 다른 프로세스 조회는 없다. |
+
+실행 요청은 `mcp`, `serve`, `--workspace`, 호출자가 준 작업 폴더의 **네 argv 원소**다. CWD도 그 폴더다(HC-005). 환경은 부모 상속과 `HILBENCH_BUSY_POLICY=fail` 덮어쓰기이고, 종료 정책은 반드시 `Cooperative`다(HC-212, I8). 제품에 실행기나 스레드를 더하지 않았다. 호출자는 IO 및 응답 해석 작업을 자신의 백그라운드 실행기에서 구동한다.
+
+**사건 구동은 호출자 책임이다.** `connect`가 반환한 `McpEvents`를 준비 중, 검사 응답 대기 중, 유휴 중, 닫기 중에 계속 소비해야 한다. 응답 future 하나만 기다리면 서버가 역방향 ping의 답을 기다리는 동안 끝나지 않을 수 있다. 접점 10이 ping에 답하고, 그 사건과 쓰기 결과를 호출자에게 준다. 모르는 알림과 원문도 호출자에게 남으며 목록 변경 알림 때문에 이 모듈이 재나열하지 않는다. 실행 중 오류·알림을 UI로 옮기는 조율 역시 호출자 책임이다.
+
+`src/inspect_tests.rs`의 `drive`와 `prepare_once_and_inspect_drive_ping_and_retain_request_and_raw_response`가 컴파일·실행되는 동시 구동 예다. 테스트만 `futures` executor를 직접 의존한다. 제품 사용자는 이미 쓰는 실행기에서 사건 소비 작업을 별도로 두거나 응답 future와 함께 poll하면 된다. 사건/응답 future는 세션의 프로세스 소유권을 연장하지 않으므로 검사와 종료 대기가 끝날 때까지 호출자가 세션을 보관한다.
+
+준비 future를 처음 poll하기 전에 버리면 요청은 아직 없다. 시작한 뒤 버리면 그 세션의 준비는 다시 시작할 수 없다. 초기화 중의 포기는 접점 10의 초기화 guard가 stdin을 닫고, 나열 중 포기는 원격 취소가 아니다. 이 경우에도 호출자가 세션을 닫아 회수한다. 검사 future를 버려도 이미 보낸 요청은 취소·재전송되지 않는다. 서버가 응답하지 않으면 응답/연결 종료/호출자 포기까지 대기한다. EOF를 무시하는 서버의 `close` 역시 끝나지 않을 수 있다.
+
+### 9.2 도구 확인과 경로
+
+HC-209에 따라 정확한 이름 `hilbench_inspect_script`가 하나 있고, 그 `inputSchema.properties`에 `path` 키가 있고, `required`가 생략됐거나 `path` 외의 키가 없어야 한다. `required: []`도 가능하다. 같은 이름이 여러 개면 모호하여 사용하지 않는다. 속성의 값 안쪽은 JSON Schema 검증 없이 원문으로 두며 타입이나 다른 인자를 추측하지 않는다. 이 모듈이 읽는 `properties` 객체의 겹친 키는 형태 오류다. 그 아래 속성 schema의 겹친 키는 원문으로 남는다.
+
+도구가 없거나 schema가 맞지 않으면 이유와 얻은 목록 전체가 `InspectUnavailable`에 붙는다. 접점 10의 초기화·목록 오류는 원래 `McpError`와 그 응답이 보존된다. 목록은 준비할 때 한 번만 얻는다(접점 10이 pagination을 제공하면 그 한 번의 전체 나열 안에서 모든 페이지를 읽는다). 도구가 나중에 바뀌지 않는다고 보장하지 않는다.
+
+경로는 **파일 시스템을 읽지 않는 Windows 글자·구성요소 비교**다. 판단 규칙은 다음과 같다.
+
+- UTF-8로 표현되는 드라이브 절대 경로(`C:/...`) 또는 UNC(`//server/share/...`)만 받는다. drive-relative, root-relative, 빈 경로, 비 Unicode 경로, 장치/확장 접두사(`//?/`, `//./`)는 구분되는 오류다.
+- 비교할 때만 두 구분자를 `/`로 통일한다. 빈 구성요소와 `.`를 제거하고 `..`는 앞 구성요소를 지운다. 드라이브/공유 루트 위로 나가면 거절한다.
+- 드라이브 또는 UNC server/share가 같고, 파일의 정규화된 구성요소가 작업 폴더의 구성요소로 시작해야 한다. 폴더 자체와 같은 경로는 파일로 받지 않는다. 접두사만 같은 형제 폴더, 다른 드라이브/공유, `..`로 밖에 도달하는 경로는 거절한다.
+- 비교는 ASCII 대소문자만 무시한다. 비 ASCII 글자는 그대로 비교한다. Win32에서 다르게 정리될 수 있는 끝의 점/공백, 제어문자, 콜론·와일드카드 등의 구성요소는 거절한다.
+- 이 판정은 symlink/junction, 8.3 이름, 실제 디스크의 대소문자·Unicode 동등성, 파일의 존재·종류·저장 상태를 확인하지 않는다. 물리적 경계의 보안 보장이 아니다. 호출자가 열린 작업 폴더와 실제 저장 파일의 대응을 책임진다.
+
+송신에는 비교용으로 정리한 경로를 쓰지 않는다. **호출자가 준 절대 경로에서 역슬래시만 슬래시로 바꾼 글자**를 `{"path": "..."}` 한 인자에 넣는다(HC-210). 한글·공백·숫자·`.`·`..` 표기를 더 고치지 않는다. 원래 PathBuf와 송신 문자열을 둘 다 요청 기록에 남긴다. 파일 내용은 읽거나 보내지 않는다.
+
+### 9.3 결과와 원문
+
+`InspectResponse`는 `request`, `outcome`, 원래 `Message`, `contracts`를 갖는다. `InspectRecord`에는 원래 파일 경로, 송신 경로 문자열, 작업 폴더, 협상된 MCP 개정, 선택한 도구 객체 원문이 있다. 모델 계층은 **요청할 때의 파일·저장 바이트·revision**과 이 future를 함께 보관해 결과의 현재/낡음을 결정한다(문서 02 §5 L87, I3). 이 모듈이 revision을 추정하지 않는다.
+
+`InspectRecord::finish`는 실제 호출에도 쓰는 처리 표면이며 `Result<Message, McpError>`를 받아 원문과 요청을 묶는다. `Inspection::decode(&Message)`는 프로세스 없이 domain 부분만 읽는 fixture 표면이다. 실제 호출에서는 먼저 접점 10의 MCP 검증을 통과한다. 도구 결과의 모르는 필드와 `structuredContent`, envelope의 모르는 필드는 `Message` 원문에 그대로 있다.
+
+| `InspectOutcome` | 의미 |
+|---|---|
+| `Inspection` | 유효한 `ok:true`의 검사 보고. 판정 아님. |
+| `Envelope { code, message }` | 유효한 `ok:false`. busy나 모르는 code를 바꾸지 않는다. |
+| `ToolFailure { envelope }` | `isError:true`가 우선한다. 안의 envelope은 `Ok(Inspection)` 또는 `Err(ErrorKind)`로 보존한다. error envelope이면 code/message도 여기에 있고, envelope가 없거나 깨졌으면 그 해석 오류가 함께 있다. |
+| `Invalid(ErrorKind)` | HC-207~211의 위치·JSON·schema·타입·겹친 키 오류. 필드 경로와 발췌가 붙는다. |
+| `Mcp(McpError)` | 접점 10의 `Rejected`, `NoResponse`, `Transport`, `InvalidResult` 등을 그대로 보존한다. 원래 응답·형태 오류 종류·필드 경로를 domain 오류로 바꾸지 않는다. |
+
+envelope 자리는 `content` 배열의 단 하나인 `type:"text"` 객체의 `text` 문자열이다. 문자열은 JSON 문서 하나여야 한다. structuredContent에서 대신 찾지 않는다(HC-207). envelope은 기존 조회와 같은 함수로 읽는다. schema_version은 정확한 정수 토큰 `1`만, ok는 boolean만 받고, true이면 data 필수/error 금지, false이면 error 필수/data 금지다. code/message는 문자열이다(HC-208·200).
+
+MCP 층이 읽는 결과 객체·content 객체의 겹친 키는 접점 10에서 `InvalidResult(DuplicateKey)`가 된다. 이 모듈이 읽는 envelope/data/error/위치 객체와 properties의 겹친 키는 기존 `hbs_rpc::object_fields`로 거절한다. 모르는 키도 바로 그 객체에서 겹치면 오류다. 원문 그대로 넘기는 값의 안쪽은 읽지 않는다. 별도의 중복 키 판독기나 조회 전용 호환 분기는 없다.
+
+유효한 data는 `Inspection`이다.
+
+| 값 | 계약 |
+|---|---|
+| `errors: Vec<InspectDiagnostic>` | 필수 배열의 순서와 중복을 유지한다. Text는 글자 그대로, Location은 아래 원문과 알려진 선택 값을 가진다. 각 항목의 `source()`는 `hilbench 검사(inspect)`다. |
+| `InspectLocation` | 원소 전체 `raw`, 선택 `message`, 선택 `line` 정수 토큰, 선택 `tc`/`sequence` 정수 토큰 또는 문자열, 선택 `command` 문자열. 필수 키는 없다. message가 없으면 표시 내용은 원소 원문이다. |
+| `InspectTruncation` | `Truncated` / `NotTruncated` / `Unknown`. truncated가 없으면 Unknown이다. false여도 검사 범위가 완전하다는 뜻은 아니다. |
+| `command_samples` | 선택 원문 JSON. 제한된 샘플일 뿐이고 해석하지 않는다(HC-087). |
+| `scope`, `build`, `limitation()` | 항상 LimitedStatic, NotProvided. “제한된 정적 검사이며 필수값·build·HW 준비를 보장하지 않는다. Batch inspect는 모든 참조 script/include를 따라 검사하지 않는다.”라는 한계를 갖는다(HC-086, Q-17). |
+
+알려진 키의 null과 다른 타입은 오류다. 오류 원소가 문자열/객체가 아니어도 전체 검사 결과가 형태 오류이며, 원소 index가 든 필드 경로와 해당 원소의 앞 512바이트 발췌가 붙는다. 앞부분만 성공으로 내거나 오류 원소를 버리지 않는다. 원문 응답은 접점 10의 한 줄 한도(256 KiB) 안에서 통째로 유지한다. 목록은 접점 10의 페이지·바이트·도구 한도를 따른다. 큰 입력에 비례하는 무한 큐나 별도 설정은 없다.
+
+### 9.4 위치를 행 찾기에 넘기기
+
+`InspectLocation::row_reference()`는 `(Option<&str>, Option<&str>, Option<&str>)`, 즉 TC#/Sequence/명령 이름이다. 정수는 큰 수나 `-0`도 JSON의 숫자 글자 그대로이고, 문자열은 JSON 인용만 해제한 값이다. 공백·0 접두사·이름의 의미를 고치지 않는다. TC#와 Sequence가 모두 있으면 모델 계층이 접점 1의 `ExternalReference { tc, sequence, command }`로 넘길 수 있다. 하나라도 없으면 빈 문자열/0으로 만들지 않고 위치 부족으로 표시한다. `hbs_hilbench`는 `hbs_doc`에 의존하지 않으며 실제 행 찾기는 하지 않는다.
+
+line도 원문 정수 토큰이지만 번호의 기준이 미정이므로 행 이동에 쓰지 않는다(HC-166, Q-15). 메시지의 글자에서 위치를 추출하지 않는다. 찾은 결과가 모호하면 모델 계층이 후보를 표시하며 첫 행을 고르는 일도 이 모듈은 하지 않는다.
+
+### 9.5 미검증 근거와 시험
+
+`InspectRequest`, `InspectReady`, `InspectUnavailable`, `InspectResponse`와 `InspectOutcome::contracts()`가 같은 근거 목록을 준다. 프로세스 없는 해석 표면도 결과 종류마다 이 목록을 제공한다. 문서 명시도 실제 연동 확인을 뜻하지 않는다.
+
+- DocumentedUnverified: HC-005, HC-077, HC-082, HC-085, HC-086, HC-087, HC-088, HC-095, HC-102, HC-103, HC-107, HC-109.
+- AssumedUnverified: HC-163, HC-164, HC-166, HC-167, HC-192, HC-193, HC-196, HC-200, HC-207, HC-208, HC-209, HC-210, HC-211, HC-212.
+
+제품 연동 문자열은 계속 `src/wire.rs` 한 곳이다. HC-211에서 위치 `tc` 키가 바뀌면 그 파일의 `TC` 상수 한 줄과 독립 fixture/기대값을 수정한다. 공개 `InspectLocation.tc`나 행 찾기 접점은 wire 키 이름에 의존하지 않는다.
+
+fixture의 근거는 `fixtures/inspect-README.md`, 결과 해석·속성 시험은 `tests/inspect_decode.rs`, 연결·ping·수신 기록 시험은 `src/inspect_tests.rs`에 있다. 실제 argv의 끝에서 끝까지 실행 시험은 T030이며 이 작업은 argv 구성을 프로세스 없이 확인한다. 가짜 서버는 libtest argv로 자기 시험 실행 파일만 다시 띄운다. 새 제품 실행 파일·환경 분기·설정은 없다.
+
+### 9.6 호출자가 가정하면 안 되는 것
+
+- 빈 errors가 통과, ok가 TC 판정, false truncated가 완전한 검사라는 가정. 모두 제한된 검사 보고다.
+- 이 모듈이 파일을 저장하거나 저장 여부·존재·물리적 포함 관계를 확인한다는 가정. 저장 상태와 revision은 모델 계층의 책임이다.
+- 줄 번호로 행을 찾을 수 있다는 가정. 원문 보존만 하며 기준은 미정이다.
+- 도구 목록이 세션 동안 불변이라는 가정. 시작 시점의 스냅샷이며 변경 알림을 받고도 자동 재나열하지 않는다.
+- 검사가 반드시 끝나고 세션 close도 반드시 끝난다는 가정. 타이머·강제 종료가 없고, 사건 스트림도 호출자가 계속 구동해야 한다.
+- future를 버리면 원격 검사도 취소된다는 가정. 이미 보낸 요청을 취소·재전송하지 않는다.
+- 대역 통과나 연결 성공이 실제 hilbench의 연동 확인이라는 가정. 모든 위 근거는 미검증이다.

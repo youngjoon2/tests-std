@@ -17,7 +17,7 @@ const GET: &str = "get";
 const JSON: &str = "--json";
 const KIND: &str = "--kind";
 const TOP_K: &str = "--top-k";
-// HC-102: document 04 §6 L84; inherit the parent, override this pair only.
+// HC-102/212: document 04 §6 L84–85; same environment for CLI and MCP.
 const BUSY_POLICY: &str = "HILBENCH_BUSY_POLICY";
 const FAIL: &str = "fail";
 // HC-197/198: opaque metadata. Not version identifiers.
@@ -34,7 +34,7 @@ const ROLE: &str = "role";
 const FAMILY: &str = "family";
 const CONTEXT_PARAM: &str = "context_param";
 const EFFECT: &str = "effect";
-// HC-200 (HC-076/081): KB envelope; only the integer token 1 is accepted.
+// HC-200/208 (HC-076/081): shared envelope; only integer token 1 is accepted.
 const SCHEMA_VERSION: &str = "schema_version";
 const VERSION: &str = "1";
 const OK: &str = "ok";
@@ -58,6 +58,31 @@ const SURROGATE: &str = "hbstudio_surrogate";
 const SCENARIO: &str = "scenario";
 // HC-204: only code zero AND a valid success shape constitutes query success.
 const SUCCESS_EXIT: i64 = 0;
+
+// HC-005: document 04 §1 L15, argv, never a shell command.
+const MCP: &str = "mcp";
+const SERVE: &str = "serve";
+const WORKSPACE: &str = "--workspace";
+// HC-085/095/209/210: exact advertised tool and its sole input argument.
+const INSPECT: &str = "hilbench_inspect_script";
+const PATH: &str = "path";
+const INPUT_SCHEMA: &str = "inputSchema";
+const PROPERTIES: &str = "properties";
+const REQUIRED: &str = "required";
+// HC-207: MCP result carrier. structuredContent is retained in Message only.
+const RESULT: &str = "result";
+const CONTENT: &str = "content";
+const TYPE: &str = "type";
+const TEXT: &str = "text";
+const IS_ERROR: &str = "isError";
+// HC-211: all inspect data/location keys; MESSAGE is shared with HC-200.
+const ERRORS: &str = "errors";
+const LINE: &str = "line";
+const TC: &str = "tc";
+const SEQUENCE: &str = "sequence";
+const COMMAND: &str = "command";
+const COMMAND_SAMPLES: &str = "command_samples";
+const TRUNCATED: &str = "truncated";
 
 const fn documented(id: &'static str) -> Contract {
     Contract {
@@ -512,5 +537,279 @@ fn get(raw: &RawValue, evidence: Evidence) -> Result<KbGet, ErrorKind> {
         evidence,
         card,
         continuation,
+    })
+}
+
+// Path and shape bases travel together on every inspect outcome, including
+// unavailable and local validation failures. All rows remain unverified.
+pub(crate) fn inspect_contracts() -> &'static [Contract] {
+    const {
+        &[
+            documented("HC-005"),
+            documented("HC-077"),
+            documented("HC-082"),
+            documented("HC-085"),
+            documented("HC-086"),
+            documented("HC-087"),
+            documented("HC-088"),
+            documented("HC-095"),
+            documented("HC-102"),
+            documented("HC-103"),
+            documented("HC-107"),
+            documented("HC-109"),
+            assumed("HC-163"),
+            assumed("HC-164"),
+            assumed("HC-166"),
+            assumed("HC-167"),
+            assumed("HC-192"),
+            assumed("HC-193"),
+            assumed("HC-196"),
+            assumed("HC-200"),
+            assumed("HC-207"),
+            assumed("HC-208"),
+            assumed("HC-209"),
+            assumed("HC-210"),
+            assumed("HC-211"),
+            assumed("HC-212"),
+        ]
+    }
+}
+
+pub(crate) fn inspect_launch(executable: PathBuf, workspace: PathBuf) -> LaunchSpec {
+    LaunchSpec {
+        executable,
+        args: vec![
+            MCP.into(),
+            SERVE.into(),
+            WORKSPACE.into(),
+            workspace.as_os_str().to_owned(),
+        ],
+        cwd: workspace,
+        environment: Environment::InheritAndOverride(vec![(BUSY_POLICY.into(), FAIL.into())]),
+        termination: Termination::Cooperative,
+    }
+}
+
+pub(crate) fn inspect_tool(
+    list: &hbs_rpc::mcp::ToolList,
+) -> Result<RawJson, InspectUnavailableReason> {
+    let parse = || -> Result<_, ErrorKind> {
+        let mut matches = Vec::new();
+        for (index, raw) in list.tools.iter().enumerate() {
+            let tool = object(raw, &format!("$[{index}]"))?;
+            if tool.string(NAME)? == INSPECT {
+                matches.push(tool);
+            }
+        }
+        Ok(matches)
+    };
+    let mut matches = parse().map_err(InspectUnavailableReason::Shape)?;
+    if matches.len() > 1 {
+        return Err(InspectUnavailableReason::AmbiguousTool);
+    }
+    let Some(tool) = matches.pop() else {
+        return Err(InspectUnavailableReason::ToolAbsent);
+    };
+    let check = || -> Result<_, ErrorKind> {
+        let schema = object(tool.required(INPUT_SCHEMA)?, &tool.path(INPUT_SCHEMA))?;
+        // MCP validates the schema object but leaves properties' keys opaque.
+        let properties = schema
+            .optional(PROPERTIES)?
+            .map(|raw| object(raw, &schema.path(PROPERTIES)))
+            .transpose()?;
+        let has_path = properties.is_some_and(|p| p.fields.contains_key(PATH));
+        let required = schema
+            .optional(REQUIRED)?
+            .map(|raw| strings(raw, &schema.path(REQUIRED)))
+            .transpose()?;
+        let unknown = required
+            .into_iter()
+            .flatten()
+            .filter(|key| key != PATH)
+            .collect::<Vec<_>>();
+        Ok((has_path, unknown))
+    };
+    let (has_path, unknown) = check().map_err(InspectUnavailableReason::Shape)?;
+    if !has_path {
+        return Err(InspectUnavailableReason::PathArgumentAbsent);
+    }
+    if !unknown.is_empty() {
+        return Err(InspectUnavailableReason::UnsupportedRequired(unknown));
+    }
+    Ok(owned(tool.raw))
+}
+
+pub(crate) fn inspect_arguments(path: &str) -> Result<(String, Box<RawValue>), ErrorKind> {
+    // Validated before this function; no lossy path coercion or normalization.
+    let sent = path.replace('\\', "/");
+    let args = serde_json::to_string(&BTreeMap::from([(PATH, &sent)])).map_err(|e| {
+        ErrorKind::InvalidJson {
+            detail: e.to_string(),
+        }
+    })?;
+    let raw = RawValue::from_string(args).map_err(|e| ErrorKind::InvalidJson {
+        detail: e.to_string(),
+    })?;
+    Ok((sent, raw))
+}
+
+type McpCall = std::pin::Pin<
+    Box<dyn std::future::Future<Output = Result<hbs_rpc::Message, hbs_rpc::mcp::McpError>> + Send>,
+>;
+
+pub(crate) fn inspect_call(
+    client: &mut hbs_rpc::mcp::McpClient,
+    args: &RawValue,
+) -> Result<McpCall, hbs_rpc::mcp::McpError> {
+    client.call_tool(INSPECT, args)
+}
+
+pub(crate) fn inspect_decode(message: &hbs_rpc::Message) -> InspectOutcome {
+    let decode = || -> Result<_, ErrorKind> {
+        let message_raw: &RawValue =
+            serde_json::from_str(message.raw()).map_err(|e| ErrorKind::InvalidJson {
+                detail: e.to_string(),
+            })?;
+        let root = object(message_raw, "$")?;
+        let result = object(root.required(RESULT)?, &root.path(RESULT))?;
+        let is_error = result
+            .optional(IS_ERROR)?
+            .map(|raw| boolean(raw, &result.path(IS_ERROR)))
+            .transpose()?;
+        let envelope = inspect_envelope(&result);
+        Ok((is_error == Some(true), envelope))
+    };
+    match decode() {
+        Err(error) => InspectOutcome::Invalid(error),
+        Ok((true, envelope)) => InspectOutcome::ToolFailure {
+            envelope: Box::new(envelope),
+        },
+        Ok((false, Ok(inspection))) => InspectOutcome::Inspection(inspection),
+        Ok((false, Err(ErrorKind::Envelope { code, message }))) => {
+            InspectOutcome::Envelope { code, message }
+        }
+        Ok((false, Err(error))) => InspectOutcome::Invalid(error),
+    }
+}
+
+fn boolean(raw: &RawValue, path: &str) -> Result<bool, ErrorKind> {
+    nonnull(raw, path)?;
+    serde_json::from_str(raw.get()).map_err(|_| shape(path, ShapeProblem::ExpectedBoolean, raw))
+}
+
+fn inspect_envelope(result: &Object<'_>) -> Result<Inspection, ErrorKind> {
+    let content_raw = result.required(CONTENT)?;
+    let content_path = result.path(CONTENT);
+    let content = array(content_raw, &content_path)?;
+    let [item] = content.as_slice() else {
+        return Err(shape(
+            &content_path,
+            ShapeProblem::ExpectedSingleText,
+            content_raw,
+        ));
+    };
+    let item = object(item, &format!("{content_path}[0]"))?;
+    if item.string(TYPE)? != TEXT {
+        return Err(shape(
+            &item.path(TYPE),
+            ShapeProblem::ExpectedSingleText,
+            item.raw,
+        ));
+    }
+    let text = item.string(TEXT)?;
+    let raw: &RawValue = serde_json::from_str(&text).map_err(|e| ErrorKind::InvalidJson {
+        detail: e.to_string(),
+    })?;
+    // Same duplicate-aware reader and envelope rules as CLI queries.
+    let root = object(raw, "$")?;
+    inspect_data(envelope(&root)?)
+}
+
+fn inspect_data(raw: &RawValue) -> Result<Inspection, ErrorKind> {
+    let data = object(raw, &format!("$.{DATA}"))?;
+    let errors_path = data.path(ERRORS);
+    let errors = array(data.required(ERRORS)?, &errors_path)?
+        .into_iter()
+        .enumerate()
+        .map(|(index, raw)| inspect_diagnostic(raw, &format!("{errors_path}[{index}]")))
+        .collect::<Result<Vec<_>, _>>()?;
+    let truncation = match data
+        .optional(TRUNCATED)?
+        .map(|r| boolean(r, &data.path(TRUNCATED)))
+        .transpose()?
+    {
+        Some(true) => InspectTruncation::Truncated,
+        Some(false) => InspectTruncation::NotTruncated,
+        None => InspectTruncation::Unknown,
+    };
+    Ok(Inspection {
+        errors,
+        truncation,
+        command_samples: data.optional(COMMAND_SAMPLES)?.map(owned),
+        scope: InspectionScope::LimitedStatic,
+        build: BuildInspection::NotProvided,
+    })
+}
+
+fn optional_text(item: &Object<'_>, key: &str) -> Result<Option<String>, ErrorKind> {
+    item.optional(key)?
+        .map(|raw| string(raw, &item.path(key)))
+        .transpose()
+}
+
+fn integer_token(raw: &RawValue) -> bool {
+    let digits = raw.get().strip_prefix('-').unwrap_or(raw.get());
+    !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn location_number(
+    item: &Object<'_>,
+    key: &str,
+    allow_string: bool,
+) -> Result<Option<String>, ErrorKind> {
+    item.optional(key)?
+        .map(|raw| {
+            if integer_token(raw) {
+                Ok(raw.get().into())
+            } else if allow_string && raw.get().starts_with('"') {
+                string(raw, &item.path(key))
+            } else {
+                Err(shape(
+                    &item.path(key),
+                    if allow_string {
+                        ShapeProblem::ExpectedStringOrInteger
+                    } else {
+                        ShapeProblem::ExpectedInteger
+                    },
+                    raw,
+                ))
+            }
+        })
+        .transpose()
+}
+
+fn inspect_diagnostic(raw: &RawValue, path: &str) -> Result<InspectDiagnostic, ErrorKind> {
+    let decode = || {
+        if raw.get().starts_with('"') {
+            return Ok(InspectDiagnostic::Text(string(raw, path)?));
+        }
+        if !raw.get().starts_with('{') {
+            return Err(shape(path, ShapeProblem::ExpectedStringOrObject, raw));
+        }
+        let item = object(raw, path)?;
+        Ok(InspectDiagnostic::Location(InspectLocation {
+            raw: owned(raw),
+            message: optional_text(&item, MESSAGE)?,
+            line: location_number(&item, LINE, false)?,
+            tc: location_number(&item, TC, true)?,
+            sequence: location_number(&item, SEQUENCE, true)?,
+            command: optional_text(&item, COMMAND)?,
+        }))
+    };
+    decode().map_err(|mut error| {
+        if let ErrorKind::Shape { excerpt, .. } = &mut error {
+            *excerpt = Excerpt::new(raw.get().as_bytes());
+        }
+        error
     })
 }
