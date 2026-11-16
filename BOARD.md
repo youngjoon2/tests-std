@@ -1,10 +1,10 @@
 # BOARD
-updated: 2026-11-16 22:13 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인증 | Codex 한도: 정상
+updated: 2026-11-16 22:15 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인증 | Codex 한도: 정상
 
 ## 사용자 요약 (5줄 이내)
-- M0 진행 중. T001(뼈대와 gate)은 리뷰에서 "수정 필요"로 돌아와(라이선스 검사를 빠져나가는 경우 1건, 경미 1건) dev-a가 r2를 고치는 중이다(22:03 배분). 리뷰 중: T002(gpui 고정 빌드 S1, S4·S5 측정 포함), T003(ACP·MCP 스파이크). 배분 대기: T004(한글 IME 입력창 S2, dev-b).
-- 스파이크 보고(리뷰어 확인 전). S1: Zed v1.28.1 커밋에 고정한 gpui가 patch 없이 dev·release 빌드되고 한글·영문 창이 뜬다. S6·S7: Claude와 Codex가 기존 로그인으로 ACP 연결, 편집, 권한 거절, 취소까지 되고, Codex는 무상태 방식 MCP 서버에 붙지 못한다.
-- 결정 대기 3건(아래 표): dev-b 창에 떠 있는 `/new` 대화상자(1번을 골라야 T004가 나간다), dev-b를 `ccodex`만으로 다시 띄울지, 실제 에이전트를 띄우는 시험의 격리 방침.
+- M0 진행 중. T002(gpui 고정 빌드 S1)는 리뷰 PASS로 끝났다. T001(뼈대와 gate)은 "수정 필요"로 돌아와 dev-a가 r2를 고치는 중이다(22:03 배분). T003(ACP·MCP 스파이크)은 리뷰 중, T004(한글 IME 입력창 S2)는 dev-b 창의 대화상자 때문에 배분 대기다.
+- 스파이크 결과. S1·S4·S5(리뷰어가 다시 빌드하고 조사함): Zed v1.28.1 커밋에 고정한 gpui가 patch 없이 빌드되고 창이 뜬다. 전체 빌드 약 100~115초, 한 줄 수정 뒤 약 4초, release exe 9.9 MiB. Windows 의존 그래프에 GPL 계열과 허용 목록 밖 라이선스는 0건이다. S6·S7(개발자 보고, 리뷰 전): Claude와 Codex가 기존 로그인으로 ACP 연결, 편집, 권한 거절, 취소까지 된다.
+- 결정 대기 4건(아래 표): dev-b 창에 떠 있는 `/new` 대화상자(1번을 골라야 T004가 나간다), dev-b를 `ccodex`만으로 다시 띄울지, 실제 에이전트를 띄우는 시험의 격리 방침, 라이선스 검사를 Windows 대상으로 한정할지.
 - 저장소가 이 디스크에만 있다. GitHub 인증 1회가 필요하다: 매니저 프롬프트에 `! git ls-remote https://github.com/youngjoon2/hb-studio.git`.
 - Copilot CLI 설치와 로그인은 스파이크 S6의 Copilot 부분 전까지 필요하다. 그 밖의 스파이크는 기다리지 않는다.
 
@@ -14,12 +14,13 @@ updated: 2026-11-16 22:13 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인�
 | 1 | dev-b 창의 Codex 대화상자(21:43, 매니저가 작업 전환용으로 보낸 `/new` 뒤). 원문: "Where should the new conversation run? 1. Use current Git worktree  Keep using the current working directory / 2. Create new Git worktree  Create a separate checkout of this repository in another directory / enter select · esc back". 매니저는 답하지 않았다 | (가) 사용자가 그 창에서 1번(Enter)을 고른다 (나) 매니저가 1번을 누르도록 허락한다. 앞으로의 `/new`에도 같은 허락을 둘지 함께 정한다. 권고: 1번(현재 worktree 유지). 2번은 worktree를 새로 만들어 이 PC의 배치와 어긋난다 | T004 배분 |
 | 2 | dev-b(w1:p4)를 인자 없는 `ccodex`로 다시 띄울지. 매니저의 재실행 시도는 21:36에 권한 확인에서 거부되어 아무것도 실행되지 않았다. dev-a는 21:32에 매니저가 "ccodex 로 실행하면됨"을 재실행 지시로 읽고 다시 띄웠다(그 재실행 자체에 대한 명시적 허락은 받지 않았다) | (가) T004 보고 뒤 매니저가 다시 띄운다(사용자의 허락과 권한 허용 필요) (나) 사용자가 직접 다시 띄운다 (다) 그대로 둔다. 지금 세션은 정상 동작 중이고, 차이는 실행 줄의 `-m`, `-c` 인자와 그에 따른 하단 표시(ultra / xhigh)다 | 없음 |
 | 3 | 실제 에이전트를 띄우는 시험을 앞으로 어떻게 할지. T003에서 스파이크가 띄운 Claude·Codex 세션에 사용자의 기존 MCP 서버(실거래 계좌 도구를 가진 서버 포함)가 함께 떴다. 기록상 호출된 도구는 스파이크의 가짜 파일 도구와 probe뿐이다(매니저가 커밋 924e9fd의 기록에서 도구 호출과 권한 요청 25건을 대조했고, 계좌 도구 이름은 기록 전체에 0건). T003 지시서가 이 점을 막지 않았다 | (가) 사용자 설정의 MCP 서버를 물려받지 않고 에이전트를 띄우는 방법을 먼저 확인하고, 그 전에는 실제 에이전트를 띄우는 작업을 배분하지 않는다. 권고 (나) 지금처럼 띄운다 | Copilot 관측, M5의 실제 에이전트 시험. 사용자의 답이 있기 전에는 (가)처럼 보류한다 |
+| 4 | 라이선스·출처 검사의 범위(`tasks\T002-gpui-spike\s5-licenses.md`의 "여쭐 것" 1·2). Windows 대상 그래프(실제로 빌드해 배포하는 것, 외부 272개)에는 허용 목록 밖 0건, GPL 계열 0건, git 출처는 Zed 하나다. `Cargo.lock` 전체(588개)에는 다른 OS 전용으로 MPL-2.0 3개(cbindgen, dwrote, option-ext), GPL·LGPL이 OR 대안으로만 붙은 3개(r-efi 둘, self_cell), 허용하지 않은 git 출처 5개 저장소(gfx-rs/wgpu, zed-industries의 font-kit·oo7·wasm_thread·scap)가 있다 | (가) 검사를 Windows 대상 그래프로 한정한다. 권고: 제품과 검증 대상이 Windows뿐이고 다른 OS 전용 크레이트는 컴파일도 배포도 되지 않는다. 다른 OS를 지원하게 되면 다시 본다 (나) lock 전체를 검사하고 MPL-2.0 3개와 git 출처들을 건별로 허용한다 | gpui를 루트 워크스페이스에 넣는 작업(M1의 UI 뼈대). 그 전에는 막는 작업이 없다 |
 
 ## 세션
 | 세션 | 종류 | pane | 작업 폴더 | 진행 작업 | last_seq |
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
-| reviewer-hbstudio | claude | w1:p3 | D:\hbstudio | T002 r1 검증과 S4·S5 (요청 21:36). T001 r1 판정은 21:46에 냈다 | - |
+| reviewer-hbstudio | claude | w1:p3 | D:\hbstudio | T003 r1 검증 (요청 22:03). T001 r1 판정 21:46, T002 r1 판정과 S4·S5는 22:08에 냈다 | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T001 r2 (22:03 배분). `/new`를 보내지 않고 T003과 같은 대화에 보냈다: `/new`가 매니저가 답할 수 없는 대화상자를 띄우고(결정 대기 1번), Instruction-Rev가 2 그대로다. 21:32에 `ccodex`만으로 재실행한 세션(하단 표시 "GPT-6-Astra xhigh") | 103 |
 | dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | **대화상자가 떠 있다(21:43, `/new` 뒤. 결정 대기 1번). 이 창에 아무것도 보내지 않는다.** herdr 상태는 `done`, seq 89 그대로라 `ops\dispatch.ps1`의 사전 확인이 이 대화상자를 잡지 못한다. 해소 뒤 T004 r1 배분. 기존 세션(매니저가 `-m`, `-c`를 붙여 띄운 것) | 89 |
 
@@ -27,7 +28,7 @@ updated: 2026-11-16 22:13 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인�
 | id | 제목 | 담당 | 상태 | 회차 | 브랜치 | 커밋 | 다음 행동(누가) |
 |---|---|---|---|---|---|---|---|
 | T001 | 워크스페이스 뼈대와 gate | dev-a | dispatched (r2 22:03, `fix-r2.md`. r1 판정 21:46 "수정 필요": F1 주요, F2 경미. r1 시험 병합 트리 2197b51의 gate는 PASS) | r2 | task/T001-workspace-gate | 2ead586b308f7e817835ffc2bca3c33e8c28d18b (r1) | 보고 대기 → 인수 점검(매니저) → 리뷰(T003보다 먼저) |
-| T002 | gpui 고정 빌드 스파이크 (S1) | dev-b | in_review (보고 21:34, 인수 21:35). 병합하지 않는 스파이크 | r1 | task/T002-gpui-spike | 37f71b7d670bcbb2b4addcbaf7dd8793e9758b60 | 검증 + S4·S5(리뷰어) |
+| T002 | gpui 고정 빌드 스파이크 (S1) | dev-b | approved (판정 22:08 PASS, 경미 F1 하나. 병합하지 않는 스파이크라 여기서 끝난다. S4·S5 수령) | r1 | task/T002-gpui-spike | 37f71b7d670bcbb2b4addcbaf7dd8793e9758b60 | 없음. 결과는 `dependencies.md`와 결정 대기 4번으로 넘겼다 |
 | T003 | ACP 에이전트와 MCP 전달 스파이크 (S6·S7). 병합하지 않는 스파이크 | dev-a | in_review (보고 21:59, 인수 22:01) | r1 | task/T003-acp-spike | 924e9fd59606e5262ce4828a45af9b21dc45dc2f | 검증(리뷰어). Copilot 부분은 CLI 설치 뒤 별도 관측 |
 | T004 | 한글 IME 입력창 스파이크 (S2). 병합하지 않는 스파이크, 기준은 T002 커밋 | dev-b | ready (dev-b 창의 대화상자 해소 대기) | r1 | task/T004-ime-input | - | 결정 대기 1번 → 배분(매니저) |
 
@@ -35,7 +36,7 @@ updated: 2026-11-16 22:13 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인�
 | id | 회차 | 커밋 | 요청 시각 | 상태 |
 |---|---|---|---|---|
 | T001 | r1 | 2ead586b308f7e817835ffc2bca3c33e8c28d18b | 2026-11-16 21:31 | 판정 21:46: 수정 필요 (`review-r1.md`) |
-| T002 | r1 (+S4, S5) | 37f71b7d670bcbb2b4addcbaf7dd8793e9758b60 | 2026-11-16 21:36 | 요청함 |
+| T002 | r1 (+S4, S5) | 37f71b7d670bcbb2b4addcbaf7dd8793e9758b60 | 2026-11-16 21:36 | 판정 22:08: PASS (`review-r1.md`). S4 `s4-build.md`, S5 `s5-licenses.md` |
 | T003 | r1 | 924e9fd59606e5262ce4828a45af9b21dc45dc2f | 2026-11-16 22:04 | 요청함 (T001 r2가 보고되면 그쪽이 먼저) |
 
 ## 다음 작업 후보 (지시서 미작성)
@@ -45,7 +46,8 @@ updated: 2026-11-16 22:13 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인�
   - `herdr.md` 7절·10절에 아래 관측 반영(`/new` 대화상자는 결정 대기 1번의 답이 온 뒤).
   - 데스크톱 입력 합성 금지를 `AGENTS.md` 공통 규칙으로 올릴지 판단(Instruction-Rev가 오른다).
   - T001 병합 뒤: `workflow.md` 7절과 `reviewer.md`에 gate 호출 형식.
-  - S5 결과가 온 뒤: `dependencies.md`에 gpui의 전이 의존 scheduler·ztracing·ztracing_macro(T002 보고서의 요청) 기록.
+  - S1·S5 결과를 `dependencies.md`에 기록(고정 커밋, patch 복제 0건, SPDX 식별자 목록, gpui의 전이 의존). 2026-11-16 22시대에 한다.
+- M1의 UI 뼈대 지시서에 넣을 것(T002 리뷰): 제품 exe는 탐색기에서 실행했을 때 콘솔 창이 함께 뜨지 않는다(스파이크 exe는 콘솔 서브시스템이었다). gpui 예제를 고쳐 쓴 코드는 `quality-rules.md` LC-3대로 파일 머리 주석과 고지문 양쪽에 출처를 남긴다(T002 리뷰 F1). 정상 닫기(Alt+F4, 제목 표시줄)로 프로세스가 끝나는지는 아직 아무도 확인하지 못했다. dev 빌드는 실행 중에 cargo 캐시의 셰이더 소스를 읽으므로 배포 확인은 release로 한다.
 - M5(AI 대화) 지시서에 반영할 것. 출처는 T003 보고서 7절이고 리뷰어 확인 전이다: Codex는 workspace-write 모드에서 편집과 셸을 권한 요청 없이 실행한다(권한 요청 거절만으로 셸을 막지 못한다). 클라이언트의 fs·terminal 능력을 꺼도 에이전트는 자체 도구로 파일을 바꾼다. 에이전트는 사용자의 기존 설정에 있는 MCP 서버를 그대로 띄운다(세션에 넘긴 목록이 허용 목록이 아니다). 임시 작업 폴더를 줘도 상위 저장소 정보가 보인다. Codex 0.167은 무상태 방식(2026-07-28) 전용 MCP 서버에 붙지 못한다. 턴 취소와 프로세스 정리는 따로다.
 - T003 브랜치의 기록에는 사용자 환경 정보가 들어 있다(다른 MCP 서버·스킬의 이름과 설명, 사용자 홈 아래 경로의 남은 부분). 지시서의 민감 정보 목록에 없던 종류다. task 브랜치는 push하지 않는다. 이 기록을 main의 fixture로 옮기는 작업에서는 그 정보를 걷어내는 것을 수용 기준에 넣는다. 리뷰어에게 종류와 건수의 목록을 요청했다(`tasks\T003-acp-spike\review-notes-r1-add1.md`).
 - 스파이크 지시서를 쓸 때: 브랜치에만 있는 `.gitignore`로 무시한 산출물은 다른 작업 브랜치로 옮기면 untracked가 되어 gate의 경로 검사에 걸린다(T003의 `spikes/acp/downloads` 등). 내려받거나 생성한 것을 `target\` 아래에 두게 하거나, 작업을 바꿀 때 치우게 한다.
@@ -66,6 +68,7 @@ updated: 2026-11-16 22:13 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인�
 | 가능할 때 | hilbench 측에 확인 질문(`docs\contracts\questions-for-hilbench.md`)과 제안서 P1~P8 전달 | 사용자 |
 
 ## 관측 기록 (운영 문서에 반영할 것)
+- S4(리뷰어 측정, `tasks\T002-gpui-spike\s4-build.md`): gpui 최소 창의 전체 빌드 dev 98초·release 113초, 한 줄 수정 뒤 4~5초. target 폴더 셋으로 동시에 빌드하면 dev 150초·release 214초(단독의 1.5~1.9배). target 폴더 하나가 약 3 GB다. 동시 빌드 수는 제한하지 않는다.
 - `/quit`는 `herdr agent prompt`로 보내면 Codex가 끝나고 셸로 돌아온다.
 - 실행 줄은 인자 없는 `ccodex`다(사용자 지시, 2026-11-16: "ccodex 로 실행하면됨"). dev-a는 T001 보고 뒤 21:32에 `ccodex`만으로 다시 띄웠다(하단 표시 "GPT-6-Astra xhigh"). dev-b는 매니저가 `-m gpt-6-astra -c 'model_reasoning_effort="ultra"'`를 붙여 띄운 세션 그대로다. 21:36의 재실행 시도는 권한 확인에서 거부되어 아무것도 실행되지 않았다.
 - 부트스트랩 뒤의 재시작은 매번 사용자에게 여쭙는 것이 규칙이다(`herdr.md` 2절 8번, 7절). dev-a의 21:32 재실행은 그 규칙대로 여쭙지 않고 한 것이다. 사용자의 명시적인 답이 있기 전에는 어느 창도 다시 띄우지 않는다.
