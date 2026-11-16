@@ -1,0 +1,4 @@
+# git은 어떤 파일의 줄바꿈도 변환하지 않는다.
+# CSV fixture의 바이트 보존 검증(BOM, CRLF/LF 혼합)이 여기에 의존한다.
+# 소스의 LF는 rustfmt와 gate가 강제한다.
+* -text
