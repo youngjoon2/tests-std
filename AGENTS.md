@@ -1,6 +1,6 @@
 # hbstudio 에이전트 지침
 
-Instruction-Rev: 5
+Instruction-Rev: 6
 
 이 저장소에서 일하는 모든 에이전트의 공통 지침이다. Codex 개발자에게는 이 파일이 역할 문서 전부다. Claude 세션(매니저, 리뷰어)은 `CLAUDE.md`가 가리키는 역할 문서를 더 읽는다. 이 파일을 고치는 것은 매니저뿐이다.
 
@@ -39,6 +39,7 @@ Instruction-Rev: 5
 - GPL인 Zed 크레이트는 의존하지도, 소스를 열어 옮기지도 않는다: `ui`, `theme`, `editor`, `rope`, `text`, `fuzzy`, `markdown`, `picker`, `menu`, `settings`, `workspace`, `debugger_ui`, `dap`, `icons`, `assets`. Zed에서 쓸 수 있는 것은 Apache-2.0인 `gpui` 계열과 `sum_tree`, `collections`, `util`, `refineable`, `http_client`뿐이다. gpui가 끌어오는 같은 저장소의 전이 의존(`scheduler`, `ztracing`, `ztracing_macro`, `derive_refineable`. 모두 Apache-2.0)은 lock에 들어와도 된다. 직접 의존으로 쓰지는 않는다. 다른 곳의 코드를 가져오면 출처와 라이선스를 보고서에 적는다.
 - fixture와 커밋하는 기록에 실제 장비 값이나 사용자 환경 정보를 넣지 않는다(COM 포트, IP, 시리얼, 사용자 경로, credential, DUT 값, 이 저장소와 무관한 프로젝트·MCP 서버·스킬의 이름과 설명). 문서의 예시값이나 명백한 가짜 값만 쓴다.
 - 데스크톱에 입력을 합성하지 않는다. 사용자가 이 PC를 쓰고 있다. 키 입력, 마우스 클릭, 창 활성화, 창 닫기 단축키를 도구(computer-use 포함)나 API로 보내지 않는다. 띄우는 창은 지시서가 요구한 자기 실행 파일뿐이고, 끝낼 때는 자기가 띄운 프로세스만 PID로 끝낸다. 실제 입력이 있어야 하는 확인은 "사용자 확인 필요"로 보고한다.
+- 화면이나 창의 내용을 읽는 도구를 쓰지 않는다: 스크린샷, 창 목록, 창 상태 읽기(computer-use의 것 포함). 사용자의 다른 창이 함께 읽힌다. 자기 프로그램이 무엇을 그렸는지는 프로그램 안의 기록과 창 없는 시험으로 확인하고, 눈으로 봐야 하는 것은 "사용자 확인 필요"로 보고한다.
 - 실제 AI 에이전트(Claude, Codex, Copilot)를 띄우는 실행은 지시서가 명시한 경우에만 한다. 띄운 에이전트는 사용자의 기존 설정과 그 안의 MCP 서버를 물려받는다.
 - hilbench 프로세스를 강제 종료하지 않는다. 실행 시작·취소 요청을 재전송하지 않는다. CLI `--mock`을 쓰지 않는다(문서 04 §5·§6, 문서 05 §4).
 - Rust에서 `.cmd`/`.bat` shim을 실행하지 않는다. 네이티브 exe나 `node.exe <entry.js>`만 실행하고, 인자는 argv로 넘긴다. 셸 문자열을 조립하지 않는다.
