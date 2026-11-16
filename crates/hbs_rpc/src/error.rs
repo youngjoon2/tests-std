@@ -1,0 +1,78 @@
+use std::{fmt, path::PathBuf};
+
+/// Stable categories; callers never need to inspect error prose.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ErrorKind {
+    RelativeExecutable,
+    ScriptShim,
+    NotExecutable,
+    MissingExecutable,
+    InvalidWorkingDirectory,
+    InvalidEnvironment,
+    UnsupportedTreeTermination,
+    Spawn,
+    OperatingSystem,
+    Worker,
+    Read,
+    Write,
+    CaptureLimit,
+    LineLimit,
+    UnterminatedLine,
+    InvalidUtf8,
+    InvalidJson,
+    BatchUnsupported,
+    InvalidVersion,
+    InvalidMessage,
+    InvalidResponse,
+    UnknownId,
+    DuplicateResponse,
+    QueueFull,
+    PendingLimit,
+    IdExhausted,
+    Closed,
+    ForceForbidden,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Error {
+    pub kind: ErrorKind,
+    pub operation: String,
+    pub detail: String,
+    pub path: Option<PathBuf>,
+    /// First 512 original bytes, including invalid UTF-8. Not automatically logged.
+    pub excerpt: Vec<u8>,
+}
+
+impl Error {
+    pub(crate) fn new(kind: ErrorKind, operation: &str, detail: impl ToString) -> Self {
+        Self {
+            kind,
+            operation: operation.into(),
+            detail: detail.to_string(),
+            path: None,
+            excerpt: Vec::new(),
+        }
+    }
+    pub(crate) fn bytes(mut self, bytes: &[u8]) -> Self {
+        self.excerpt
+            .extend_from_slice(&bytes[..bytes.len().min(512)]);
+        self
+    }
+    pub(crate) fn path(mut self, path: &std::path::Path) -> Self {
+        self.path = Some(path.to_owned());
+        self
+    }
+}
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {:?}: {}", self.operation, self.kind, self.detail)?;
+        if let Some(path) = &self.path {
+            write!(f, " ({})", path.display())?;
+        }
+        if !self.excerpt.is_empty() {
+            write!(f, " [excerpt: {}]", String::from_utf8_lossy(&self.excerpt))?;
+        }
+        Ok(())
+    }
+}
+impl std::error::Error for Error {}
