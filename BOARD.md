@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-16 21:35 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인증 | Codex 한도: 정상
+updated: 2026-11-16 21:32 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인증 | Codex 한도: 정상
 
 ## 사용자 요약 (5줄 이내)
 - 부트스트랩이 끝났다: 저장소, MSVC 1.98.1 툴체인, worktree 4개, 지침서와 문서, Codex 두 세션 재시작(GPT-6-Astra ultra).
@@ -17,19 +17,19 @@ updated: 2026-11-16 21:35 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인�
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
 | reviewer-hbstudio | claude | w1:p3 | D:\hbstudio | 대기 (역할 문서 숙지 회신, Instruction-Rev 2) | - |
-| dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T001 r1 | 80 |
+| dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T001 r1 보고 완료. `ccodex`로 재실행 예정 | 83 |
 | dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T002 r1 | 81 |
 
 ## 작업
 | id | 제목 | 담당 | 상태 | 회차 | 브랜치 | 커밋 | 다음 행동(누가) |
 |---|---|---|---|---|---|---|---|
-| T001 | 워크스페이스 뼈대와 gate | dev-a | dispatched (21:16) | r1 | task/T001-workspace-gate | - | 보고 대기 → 인수 점검(매니저) |
-| T002 | gpui 고정 빌드 스파이크 (S1) | dev-b | dispatched (21:17) | r1 | task/T002-gpui-spike | - | 보고 대기 → 인수 점검(매니저) |
+| T001 | 워크스페이스 뼈대와 gate | dev-a | in_review (보고 21:29, 인수 21:31) | r1 | task/T001-workspace-gate | 2ead586b308f7e817835ffc2bca3c33e8c28d18b | 리뷰(리뷰어) |
+| T002 | gpui 고정 빌드 스파이크 (S1) | dev-b | dispatched (21:14) | r1 | task/T002-gpui-spike | - | 보고 대기 → 인수 점검(매니저) |
 
 ## 리뷰 대기열
 | id | 회차 | 커밋 | 요청 시각 | 상태 |
 |---|---|---|---|---|
-| - | 없음 | | | |
+| T001 | r1 | 2ead586b308f7e817835ffc2bca3c33e8c28d18b | 2026-11-16 21:32 | 요청함 |
 
 ## 다음 작업 후보 (지시서 미작성)
 - ACP 에이전트 3종과 MCP 전달 스파이크 (S6·S7). dev-a, T001 뒤. Copilot 부분은 CLI 설치 뒤.
