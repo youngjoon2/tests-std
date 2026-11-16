@@ -1,8 +1,8 @@
 # BOARD
-updated: 2026-11-16 22:19 | Instruction-Rev: 3 | main@d020b95 | origin: 미인증 | Codex 한도: 정상
+updated: 2026-11-16 22:23 | Instruction-Rev: 3 | main@d020b95 | origin: 미인증 | Codex 한도: 정상
 
 ## 사용자 요약 (5줄 이내)
-- M0 진행 중. 스파이크 T002(gpui 고정 빌드 S1)와 T003(ACP·MCP, S6·S7)은 리뷰 PASS로 끝났다. T001(뼈대와 gate)은 "수정 필요"로 돌아와 dev-a가 r2를 고치는 중이다(22:03 배분). T004(한글 IME 입력창 S2)는 dev-b 창의 대화상자 때문에 배분 대기다.
+- M0 진행 중. 스파이크 T002(gpui 고정 빌드 S1)와 T003(ACP·MCP, S6·S7)은 리뷰 PASS로 끝났다. T001(뼈대와 gate)은 r1이 "수정 필요"로 돌아왔고, 고친 r2가 22:21에 보고되어 리뷰 중이다. PASS면 main에 병합한다. T004(한글 IME 입력창 S2)는 dev-b 창의 대화상자 때문에 배분 대기다.
 - 스파이크 결과. S1·S4·S5(리뷰어가 다시 빌드하고 조사함): Zed v1.28.1 커밋에 고정한 gpui가 patch 없이 빌드되고 창이 뜬다. 전체 빌드 약 100~115초, 한 줄 수정 뒤 약 4초, release exe 9.9 MiB. Windows 의존 그래프에 GPL 계열과 허용 목록 밖 라이선스는 0건이다. S6·S7(리뷰어가 커밋된 기록과 대조함. 실제 관측은 다시 돌리지 않았다): Claude와 Codex가 기존 로그인으로 ACP 연결, 편집, 권한 거절, 취소까지 된다. Copilot은 미관측이다.
 - 결정 대기 4건(아래 표): dev-b 창에 떠 있는 `/new` 대화상자(1번을 골라야 T004가 나간다), dev-b를 `ccodex`만으로 다시 띄울지, 실제 에이전트를 띄우는 시험의 격리 방침, 라이선스 검사를 Windows 대상으로 한정할지.
 - 저장소가 이 디스크에만 있다. GitHub 인증 1회가 필요하다: 매니저 프롬프트에 `! git ls-remote https://github.com/youngjoon2/hb-studio.git`.
@@ -20,14 +20,14 @@ updated: 2026-11-16 22:19 | Instruction-Rev: 3 | main@d020b95 | origin: 미인�
 | 세션 | 종류 | pane | 작업 폴더 | 진행 작업 | last_seq |
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
-| reviewer-hbstudio | claude | w1:p3 | D:\hbstudio | 대기(T001 r2의 리뷰 요청을 기다린다). 판정: T001 r1 21:46, T002 r1과 S4·S5 22:08, T003 r1 22:17 | - |
-| dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T001 r2 (22:03 배분). `/new`를 보내지 않고 T003과 같은 대화에 보냈다: `/new`가 매니저가 답할 수 없는 대화상자를 띄우고(결정 대기 1번), Instruction-Rev가 2 그대로다. 21:32에 `ccodex`만으로 재실행한 세션(하단 표시 "GPT-6-Astra xhigh") | 103 |
+| reviewer-hbstudio | claude | w1:p3 | D:\hbstudio | T001 r2 리뷰 (요청 22:23, main d020b95 위 시험 병합). 판정: T001 r1 21:46, T002 r1과 S4·S5 22:08, T003 r1 22:17 | - |
+| dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T001 r2 보고 완료(22:21). 다음은 T003 r2(남은 junction 제거, 코드 변경 없음). `/new`를 보내지 않고 같은 대화를 쓴다: `/new`가 매니저가 답할 수 없는 대화상자를 띄운다(결정 대기 1번). 21:32에 `ccodex`만으로 재실행한 세션(하단 표시 "GPT-6-Astra xhigh") | 110 |
 | dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | **대화상자가 떠 있다(21:43, `/new` 뒤. 결정 대기 1번). 이 창에 아무것도 보내지 않는다.** herdr 상태는 `done`, seq 89 그대로라 `ops\dispatch.ps1`의 사전 확인이 이 대화상자를 잡지 못한다. 해소 뒤 T004 r1 배분. 기존 세션(매니저가 `-m`, `-c`를 붙여 띄운 것) | 89 |
 
 ## 작업
 | id | 제목 | 담당 | 상태 | 회차 | 브랜치 | 커밋 | 다음 행동(누가) |
 |---|---|---|---|---|---|---|---|
-| T001 | 워크스페이스 뼈대와 gate | dev-a | dispatched (r2 22:03, `fix-r2.md`. r1 판정 21:46 "수정 필요": F1 주요, F2 경미. r1 시험 병합 트리 2197b51의 gate는 PASS) | r2 | task/T001-workspace-gate | 2ead586b308f7e817835ffc2bca3c33e8c28d18b (r1) | 보고 대기 → 인수 점검(매니저) → 리뷰(T003보다 먼저) |
+| T001 | 워크스페이스 뼈대와 gate | dev-a | in_review (r2 보고 22:21, 인수 22:22, 요청 22:23. r1 판정 21:46 "수정 필요": F1 주요, F2 경미) | r2 | task/T001-workspace-gate | 714efd9f7965ec14740fd167f029c46e16849690 (r2. r1은 2ead586) | 리뷰(리뷰어) → PASS면 병합과 push 준비(매니저) |
 | T002 | gpui 고정 빌드 스파이크 (S1) | dev-b | approved (판정 22:08 PASS, 경미 F1 하나. 병합하지 않는 스파이크라 여기서 끝난다. S4·S5 수령) | r1 | task/T002-gpui-spike | 37f71b7d670bcbb2b4addcbaf7dd8793e9758b60 | 없음. 결과는 `dependencies.md`와 결정 대기 4번으로 넘겼다 |
 | T003 | ACP 에이전트와 MCP 전달 스파이크 (S6·S7). 병합하지 않는 스파이크 | dev-a | approved (판정 22:17 PASS, 경미 F1 하나. 병합하지 않는 스파이크라 여기서 끝난다) | r1 | task/T003-acp-spike | 924e9fd59606e5262ce4828a45af9b21dc45dc2f | 없음. Copilot 부분은 CLI 설치와 결정 대기 3번 뒤 별도 작업 |
 | T004 | 한글 IME 입력창 스파이크 (S2). 병합하지 않는 스파이크, 기준은 T002 커밋 | dev-b | ready (dev-b 창의 대화상자 해소 대기) | r1 | task/T004-ime-input | - | 결정 대기 1번 → 배분(매니저) |
@@ -38,6 +38,7 @@ updated: 2026-11-16 22:19 | Instruction-Rev: 3 | main@d020b95 | origin: 미인�
 | T001 | r1 | 2ead586b308f7e817835ffc2bca3c33e8c28d18b | 2026-11-16 21:31 | 판정 21:46: 수정 필요 (`review-r1.md`) |
 | T002 | r1 (+S4, S5) | 37f71b7d670bcbb2b4addcbaf7dd8793e9758b60 | 2026-11-16 21:36 | 판정 22:08: PASS (`review-r1.md`). S4 `s4-build.md`, S5 `s5-licenses.md` |
 | T003 | r1 | 924e9fd59606e5262ce4828a45af9b21dc45dc2f | 2026-11-16 22:04 | 판정 22:17: PASS (`review-r1.md`) |
+| T001 | r2 | 714efd9f7965ec14740fd167f029c46e16849690 | 2026-11-16 22:23 | 요청함 (main d020b95 위 시험 병합) |
 
 ## 다음 작업 후보 (지시서 미작성)
 - 무손실 문서 코어 1차 (`hbs_doc` 접점 제안 포함). dev-a.
