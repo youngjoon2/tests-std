@@ -20,8 +20,11 @@ allow = [
 unused-allowed-license = "allow"
 
 [licenses.private]
-# Product licensing is not decided by this task. Only unpublished workspace
-# members are omitted; external dependencies remain subject to the allow list.
+# Product licensing is not decided by this task. cargo-deny 0.20.2 applies this
+# flag to external publish=false packages too. tools/gate.ps1 supplies metadata
+# with publication restrictions cleared ONLY for non-workspace package IDs.
+# Use this policy through the gate: every external license is then checked,
+# while the actual unpublished workspace members remain omitted.
 ignore = true
 
 [sources]

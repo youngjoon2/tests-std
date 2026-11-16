@@ -16,9 +16,12 @@ $script:ProbeUtf8 = New-Object Text.UTF8Encoding($false)
 $script:ProbeResults = New-Object 'Collections.Generic.List[string]'
 $script:ProbeOriginals = @{}
 $outsidePath = Join-Path $script:ProbeRoot 'gate-outside-probe.txt'
-$externalRoot = Join-Path $script:ProbeLogs 'external'
+$externalRoot = Join-Path $script:ProbeRoot 'target/review-probe/ext'
 $externalManifest = Join-Path $externalRoot 'Cargo.toml'
 $externalSource = Join-Path $externalRoot 'src/lib.rs'
+$transitiveRoot = Join-Path $script:ProbeRoot 'target/review-probe/transitive'
+$transitiveManifest = Join-Path $transitiveRoot 'Cargo.toml'
+$transitiveSource = Join-Path $transitiveRoot 'src/lib.rs'
 $outsideCreated = $false
 $fixtureCreated = $false
 $pushed = $false
@@ -57,11 +60,14 @@ function Invoke-ProbeCommand([string]$Program, [string[]]$Arguments, [string]$Lo
     return [pscustomobject]@{ Code = $code; Text = $text }
 }
 
-function Invoke-GateProbe([string]$Name, [string]$Stage, [string]$Reason, [bool]$ShouldPass = $false) {
-    $result = Invoke-ProbeCommand 'powershell.exe' @(
+function Invoke-GateProbe([string]$Name, [string]$Stage, [string]$Reason, [bool]$ShouldPass = $false,
+    [string]$InputBrief = $script:ProbeBrief, [string]$InputTree = $script:ProbeRoot) {
+    $arguments = @(
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script:ProbeGate,
-        '-Brief', $script:ProbeBrief, '-Tree', $script:ProbeRoot
-    ) ($Name + '.log')
+        '-Tree', $InputTree
+    )
+    if ($InputBrief) { $arguments += @('-Brief', $InputBrief) }
+    $result = Invoke-ProbeCommand 'powershell.exe' $arguments ($Name + '.log')
     if ($ShouldPass) {
         if ($result.Code -ne 0 -or $result.Text -notmatch '\[gate\] PASS ') {
             throw "$Name expected PASS; exit=$($result.Code). See $Name.log.`n$($result.Text)"
@@ -73,6 +79,9 @@ function Invoke-GateProbe([string]$Name, [string]$Stage, [string]$Reason, [bool]
         }
         if ($Name -eq 'gnu-host' -and $result.Text -match '\[gate\] START format') {
             throw 'GNU toolchain reached a build-related stage.'
+        }
+        if ($Stage -eq 'inputs' -and $result.Text -match '\[gate\] START toolchain') {
+            throw 'Invalid gate input reached the toolchain stage.'
         }
     }
     $summary = "[test-gate] PASS $Name (exit=$($result.Code))"
@@ -86,13 +95,18 @@ function Prepare-ProbeLock([string]$Name) {
     if ($result.Code -ne 0) { throw "Fixture lock preparation failed for $Name.`n$($result.Text)" }
 }
 
-function Set-ExternalLicense([string]$License) {
+function Set-ExternalLicense([string]$License, [bool]$Private = $false) {
+    $licenseLine = ''
+    if ($License) { $licenseLine = 'license = "' + $License + '"' }
+    $publishLine = ''
+    if ($Private) { $publishLine = 'publish = false' }
     Write-ProbeText $externalManifest @"
 [package]
-name = "gate_external"
+name = "probe_ext"
 version = "0.0.0"
 edition = "2024"
-license = "$License"
+$licenseLine
+$publishLine
 
 [workspace]
 "@
@@ -105,14 +119,23 @@ function Exclude-ExternalFixture {
         throw 'The T001 fixture expects one [workspace] table and no existing exclude key.'
     }
     $manifest = [regex]::Replace($manifest, '(?m)^\[workspace\]\r?$',
-        "[workspace]`nexclude = [`"target/gate-tests/external`"]")
+        "[workspace]`nexclude = [`"target/review-probe`"]")
     Write-ProbeText (Join-Path $script:ProbeRoot 'Cargo.toml') $manifest
+}
+
+function Add-RpcFixture {
+    Exclude-ExternalFixture
+    Write-ProbeText (Join-Path $script:ProbeRoot 'crates/hbs_rpc/Cargo.toml') ((Get-ProbeOriginalText 'crates/hbs_rpc/Cargo.toml') + @'
+
+[dependencies]
+probe_ext = { path = "../../target/review-probe/ext" }
+'@ + "`n")
 }
 
 try {
     [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
     if (Test-Path -LiteralPath $outsidePath) { throw "Probe path already exists: $outsidePath" }
-    foreach ($path in @($externalManifest, $externalSource)) {
+    foreach ($path in @($externalManifest, $externalSource, $transitiveManifest, $transitiveSource)) {
         if (Test-Path -LiteralPath $path) { throw "Fixture path already exists: $path" }
     }
     foreach ($relative in @('Cargo.toml', 'Cargo.lock', 'crates/hbs_doc/Cargo.toml', 'crates/hbs_rpc/Cargo.toml',
@@ -122,12 +145,24 @@ try {
     }
     [void][IO.Directory]::CreateDirectory($script:ProbeLogs)
     [void][IO.Directory]::CreateDirectory((Join-Path $externalRoot 'src'))
+    [void][IO.Directory]::CreateDirectory((Join-Path $transitiveRoot 'src'))
     $fixtureCreated = $true
-    Write-ProbeText $externalSource "// Local synthetic dependency for gate rejection tests.`n"
+    Write-ProbeText $externalSource "// Synthetic dependency with no Rust items.`n"
+    Write-ProbeText $transitiveSource "// Synthetic transitive dependency with no Rust items.`n"
     Set-ExternalLicense 'MIT'
     Push-Location -LiteralPath $script:ProbeRoot
     $pushed = $true
     . (Join-Path $script:ProbeRoot 'ops/env.ps1')
+
+    Invoke-GateProbe 'missing-brief' 'inputs' 'Supply -Brief' -InputBrief ''
+    Invoke-GateProbe 'invalid-tree' 'inputs' '-Tree must be the repository root' -InputTree (Join-Path $script:ProbeRoot 'crates')
+    $heading = -join @(@(0xC774, 0xBC88, 0xC5D0, 32, 0xD5C8, 0xC6A9, 0xD558, 0xB294, 32, 0xBCF4, 0xD638, 32, 0xACBD, 0xB85C) | ForEach-Object { [char]$_ })
+    $sectionPattern = '(?ms)(^###[ \t]+' + [regex]::Escape($heading) + '[ \t]*\r?\n).*?(?=^#{1,3}[ \t]|\z)'
+    $briefText = [IO.File]::ReadAllText($script:ProbeBrief, [Text.Encoding]::UTF8)
+    if ([regex]::Matches($briefText, $sectionPattern).Count -ne 1) { throw 'Expected one protected-path section for input probe.' }
+    $emptySectionBrief = Join-Path $script:ProbeLogs 'empty-protected-section.md'
+    Write-ProbeText $emptySectionBrief ([regex]::Replace($briefText, $sectionPattern, { param($m) $m.Groups[1].Value + "`n" }))
+    Invoke-GateProbe 'empty-protected-section' 'inputs' 'has no entries; use an explicit none entry' -InputBrief $emptySectionBrief
 
     $gnu = Invoke-ProbeCommand 'rustup' @('which', '--toolchain', 'stable-x86_64-pc-windows-gnu', 'rustc') 'gnu-host.prepare.log'
     if ($gnu.Code -ne 0) { throw "GNU host preparation failed.`n$($gnu.Text)" }
@@ -162,22 +197,60 @@ try {
         Write-ProbeText (Join-Path $script:ProbeRoot 'crates/hbs_doc/Cargo.toml') ((Get-ProbeOriginalText 'crates/hbs_doc/Cargo.toml') + @'
 
 [dependencies]
-gate_external = { path = "../../target/gate-tests/external" }
+probe_ext = { path = "../../target/review-probe/ext" }
 '@ + "`n")
         Prepare-ProbeLock 'pure-external'
-        Invoke-GateProbe 'pure-external' 'dependencies' 'R1: pure module hbs_doc has an external normal dependency: gate_external'
+        Invoke-GateProbe 'pure-external' 'dependencies' 'R1: pure module hbs_doc has an external normal dependency: probe_ext'
     } finally { Restore-ProbeInputs }
 
     try {
         Set-ExternalLicense 'GPL-3.0-only'
-        Exclude-ExternalFixture
-        Write-ProbeText (Join-Path $script:ProbeRoot 'crates/hbs_rpc/Cargo.toml') ((Get-ProbeOriginalText 'crates/hbs_rpc/Cargo.toml') + @'
-
-[dependencies]
-gate_external = { path = "../../target/gate-tests/external" }
-'@ + "`n")
+        Add-RpcFixture
         Prepare-ProbeLock 'forbidden-license'
         Invoke-GateProbe 'forbidden-license' 'dependencies' '(?s)error\[rejected\].*GPL-3\.0-only'
+    } finally { Restore-ProbeInputs }
+
+    try {
+        Set-ExternalLicense 'GPL-3.0-only' $true
+        Add-RpcFixture
+        Prepare-ProbeLock 'private-forbidden-license'
+        Invoke-GateProbe 'private-forbidden-license' 'dependencies' '(?s)error\[rejected\].*GPL-3\.0-only.*probe_ext'
+    } finally { Restore-ProbeInputs }
+
+    try {
+        Set-ExternalLicense '' $true
+        Add-RpcFixture
+        Prepare-ProbeLock 'private-unlicensed'
+        Invoke-GateProbe 'private-unlicensed' 'dependencies' 'error\[unlicensed\]: probe_ext = 0\.0\.0 is unlicensed'
+    } finally { Restore-ProbeInputs }
+
+    try {
+        Set-ExternalLicense 'MIT' $true
+        Add-RpcFixture
+        Prepare-ProbeLock 'private-allowed-license'
+        Invoke-GateProbe 'private-allowed-license' '' '' $true
+    } finally { Restore-ProbeInputs }
+
+    try {
+        Set-ExternalLicense 'MIT' $true
+        Write-ProbeText $externalManifest ([IO.File]::ReadAllText($externalManifest) + @'
+
+[dependencies]
+probe_transitive = { path = "../transitive" }
+'@ + "`n")
+        Write-ProbeText $transitiveManifest @'
+[package]
+name = "probe_transitive"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[workspace]
+'@
+        Add-RpcFixture
+        Prepare-ProbeLock 'private-transitive-license'
+        Invoke-GateProbe 'private-transitive-license' 'dependencies' '(?s)error\[rejected\].*GPL-3\.0-only.*probe_transitive'
     } finally { Restore-ProbeInputs }
 
     try {
@@ -213,9 +286,10 @@ mod tests {
     } finally { Restore-ProbeInputs }
 
     Invoke-GateProbe 'baseline' '' '' $true
-    $script:ProbeResults.Add('[test-gate] PASS all 9 cases; original source and lock bytes restored')
+    $summary = "[test-gate] PASS all $($script:ProbeResults.Count) cases; original source and lock bytes restored"
+    $script:ProbeResults.Add($summary)
     Write-ProbeText (Join-Path $script:ProbeLogs 'summary.log') (($script:ProbeResults -join "`n") + "`n")
-    Write-Host '[test-gate] PASS all 9 cases; original source and lock bytes restored'
+    Write-Host $summary
     exit 0
 } catch {
     Write-Host "[test-gate] FAIL: $($_.Exception.Message)"
@@ -224,8 +298,8 @@ mod tests {
     Restore-ProbeInputs
     if ($outsideCreated -and (Test-Path -LiteralPath $outsidePath)) { Remove-Item -LiteralPath $outsidePath }
     if ($fixtureCreated) {
-        # Delete only the two files created above; never recursively remove paths.
-        foreach ($path in @($externalManifest, $externalSource)) {
+        # Delete only the fixture files created above; never recursively remove paths.
+        foreach ($path in @($externalManifest, $externalSource, $transitiveManifest, $transitiveSource)) {
             if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
         }
     }

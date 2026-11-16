@@ -155,6 +155,34 @@ function Check-Architecture($Metadata) {
     Write-Host "[gate] Architecture: $($Metadata.workspace_members.Count) workspace modules; R1 and dependency directions PASS"
 }
 
+function Check-DependencyPolicy($Metadata) {
+    # cargo-deny 0.20.2's private.ignore tests publication restrictions without
+    # testing workspace membership. Make that distinction by exact Cargo ID in
+    # its input, not by name, source kind, or direct/transitive dependency status.
+    # Only this in-memory view changes: manifests, lock, licenses, sources and
+    # the complete resolved dependency graph remain untouched.
+    $externalCount = 0
+    foreach ($package in $Metadata.packages) {
+        if ($Metadata.workspace_members -cnotcontains $package.id) {
+            $package.publish = $null
+            $externalCount++
+        }
+    }
+    $target = Join-Path $script:TreeRoot 'target'
+    [void][IO.Directory]::CreateDirectory($target)
+    $metadataPath = Join-Path $target ('gate-dependencies-' + [guid]::NewGuid().ToString('N') + '.json')
+    try {
+        [IO.File]::WriteAllText($metadataPath, ($Metadata | ConvertTo-Json -Depth 100 -Compress),
+            (New-Object Text.UTF8Encoding($false)))
+        Write-Host "[gate] Licenses: $externalCount external packages checked regardless of publication restrictions; workspace membership uses exact Cargo IDs"
+        Invoke-Checked 'cargo' @('deny', '--manifest-path', (Join-Path $script:TreeRoot 'Cargo.toml'),
+            '--metadata-path', $metadataPath, '--workspace', '--all-features', '--locked',
+            '--config', (Join-Path $script:PolicyRoot 'deny.toml'), 'check', 'licenses', 'sources')
+    } finally {
+        if (Test-Path -LiteralPath $metadataPath) { Remove-Item -LiteralPath $metadataPath }
+    }
+}
+
 function Check-ChangedPaths([string]$Base, [string[]]$Allowed, [string[]]$ProtectedAllowed) {
     $paths = @(
         Get-GitPaths @('diff', '--name-only', '--no-renames', '-z', $Base, 'HEAD', '--')
@@ -180,20 +208,12 @@ $previousConsoleEncoding = [Console]::OutputEncoding
 try {
     # Git -z paths and Cargo JSON/diagnostics use UTF-8, including Korean paths.
     [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
+    Start-Stage 'inputs'
     if ([string]::IsNullOrWhiteSpace($Brief)) { throw 'Supply -Brief <brief.md>; gate never guesses task authorization.' }
     $script:TreeRoot = (Resolve-Path -LiteralPath $Tree).ProviderPath.TrimEnd('\', '/')
     $briefPath = (Resolve-Path -LiteralPath $Brief).ProviderPath
     Push-Location -LiteralPath $script:TreeRoot
     $pushed = $true
-    Start-Stage 'toolchain'
-    Write-Host '> rustc -vV'
-    $info = Read-Command 'rustc' @('-vV')
-    $release = [regex]::Match($info, '(?m)^release: (.+)$').Groups[1].Value
-    $hostTriple = [regex]::Match($info, '(?m)^host: (.+)$').Groups[1].Value
-    if ($release -ne '1.98.1' -or $hostTriple -ne 'x86_64-pc-windows-msvc') {
-        throw "Wrong toolchain: release=$release, host=$hostTriple; required Rust 1.98.1 / x86_64-pc-windows-msvc. No build started."
-    }
-    Write-Host "[gate] Rust $release / $hostTriple; tree=$script:TreeRoot"
     $repoRoot = Read-Command 'git' @('-C', $script:TreeRoot, 'rev-parse', '--show-toplevel')
     if ([IO.Path]::GetFullPath($repoRoot).TrimEnd('\', '/') -ne $script:TreeRoot) {
         throw '-Tree must be the repository root of the checked-out tree.'
@@ -210,6 +230,16 @@ try {
     Invoke-Checked 'git' @('merge-base', '--is-ancestor', $baseMatch[0].Groups[1].Value, 'HEAD')
     Invoke-Checked 'git' @('merge-base', '--is-ancestor', $ChangeBase, 'HEAD')
     Write-Host "[gate] Brief=$briefPath; change-base=$ChangeBase"
+
+    Start-Stage 'toolchain'
+    Write-Host '> rustc -vV'
+    $info = Read-Command 'rustc' @('-vV')
+    $release = [regex]::Match($info, '(?m)^release: (.+)$').Groups[1].Value
+    $hostTriple = [regex]::Match($info, '(?m)^host: (.+)$').Groups[1].Value
+    if ($release -ne '1.98.1' -or $hostTriple -ne 'x86_64-pc-windows-msvc') {
+        throw "Wrong toolchain: release=$release, host=$hostTriple; required Rust 1.98.1 / x86_64-pc-windows-msvc. No build started."
+    }
+    Write-Host "[gate] Rust $release / $hostTriple; tree=$script:TreeRoot"
 
     Start-Stage 'format'
     Write-Host '> git ls-files -z --cached --others --exclude-standard; check LF and ASCII PowerShell sources'
@@ -233,13 +263,11 @@ try {
             throw "Unapproved cargo-deny license exception file: $name"
         }
     }
-    Invoke-Checked 'cargo' @('deny', '--manifest-path', (Join-Path $script:TreeRoot 'Cargo.toml'),
-        '--workspace', '--all-features', '--locked', '--config', (Join-Path $script:PolicyRoot 'deny.toml'),
-        'check', 'licenses', 'sources')
+    Check-DependencyPolicy $metadata
 
     Start-Stage 'paths'
     Check-ChangedPaths $ChangeBase $allowedPaths $protectedPaths
-    Write-Host '[gate] PASS (toolchain, format, clippy, tests, dependencies, paths)'
+    Write-Host '[gate] PASS (inputs, toolchain, format, clippy, tests, dependencies, paths)'
     exit 0
 } catch {
     Write-Host "[gate] FAIL [$script:Stage]: $($_.Exception.Message)"
