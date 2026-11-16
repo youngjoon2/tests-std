@@ -1,10 +1,10 @@
 # BOARD
-updated: 2026-11-16 22:05 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인증 | Codex 한도: 정상
+updated: 2026-11-16 22:13 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인증 | Codex 한도: 정상
 
 ## 사용자 요약 (5줄 이내)
 - M0 진행 중. T001(뼈대와 gate)은 리뷰에서 "수정 필요"로 돌아와(라이선스 검사를 빠져나가는 경우 1건, 경미 1건) dev-a가 r2를 고치는 중이다(22:03 배분). 리뷰 중: T002(gpui 고정 빌드 S1, S4·S5 측정 포함), T003(ACP·MCP 스파이크). 배분 대기: T004(한글 IME 입력창 S2, dev-b).
-- S1 보고 결과(리뷰어 확인 전): Zed v1.28.1 커밋에 고정한 gpui가 patch 없이 dev·release 빌드되고 한글·영문 창이 뜬다. 캡처: `tasks\T002-gpui-spike\window-r1.png`.
-- 결정 대기 2건(아래 표): dev-b 창에 떠 있는 `/new` 대화상자에 1번으로 답해야 T004가 나간다. dev-b를 `ccodex`만으로 다시 띄울지. dev-a는 21:32에 이미 다시 띄웠다.
+- 스파이크 보고(리뷰어 확인 전). S1: Zed v1.28.1 커밋에 고정한 gpui가 patch 없이 dev·release 빌드되고 한글·영문 창이 뜬다. S6·S7: Claude와 Codex가 기존 로그인으로 ACP 연결, 편집, 권한 거절, 취소까지 되고, Codex는 무상태 방식 MCP 서버에 붙지 못한다.
+- 결정 대기 3건(아래 표): dev-b 창에 떠 있는 `/new` 대화상자(1번을 골라야 T004가 나간다), dev-b를 `ccodex`만으로 다시 띄울지, 실제 에이전트를 띄우는 시험의 격리 방침.
 - 저장소가 이 디스크에만 있다. GitHub 인증 1회가 필요하다: 매니저 프롬프트에 `! git ls-remote https://github.com/youngjoon2/hb-studio.git`.
 - Copilot CLI 설치와 로그인은 스파이크 S6의 Copilot 부분 전까지 필요하다. 그 밖의 스파이크는 기다리지 않는다.
 
@@ -13,6 +13,7 @@ updated: 2026-11-16 22:05 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인�
 |---|---|---|---|
 | 1 | dev-b 창의 Codex 대화상자(21:43, 매니저가 작업 전환용으로 보낸 `/new` 뒤). 원문: "Where should the new conversation run? 1. Use current Git worktree  Keep using the current working directory / 2. Create new Git worktree  Create a separate checkout of this repository in another directory / enter select · esc back". 매니저는 답하지 않았다 | (가) 사용자가 그 창에서 1번(Enter)을 고른다 (나) 매니저가 1번을 누르도록 허락한다. 앞으로의 `/new`에도 같은 허락을 둘지 함께 정한다. 권고: 1번(현재 worktree 유지). 2번은 worktree를 새로 만들어 이 PC의 배치와 어긋난다 | T004 배분 |
 | 2 | dev-b(w1:p4)를 인자 없는 `ccodex`로 다시 띄울지. 매니저의 재실행 시도는 21:36에 권한 확인에서 거부되어 아무것도 실행되지 않았다. dev-a는 21:32에 매니저가 "ccodex 로 실행하면됨"을 재실행 지시로 읽고 다시 띄웠다(그 재실행 자체에 대한 명시적 허락은 받지 않았다) | (가) T004 보고 뒤 매니저가 다시 띄운다(사용자의 허락과 권한 허용 필요) (나) 사용자가 직접 다시 띄운다 (다) 그대로 둔다. 지금 세션은 정상 동작 중이고, 차이는 실행 줄의 `-m`, `-c` 인자와 그에 따른 하단 표시(ultra / xhigh)다 | 없음 |
+| 3 | 실제 에이전트를 띄우는 시험을 앞으로 어떻게 할지. T003에서 스파이크가 띄운 Claude·Codex 세션에 사용자의 기존 MCP 서버(실거래 계좌 도구를 가진 서버 포함)가 함께 떴다. 기록상 호출된 도구는 스파이크의 가짜 파일 도구와 probe뿐이다(매니저가 커밋 924e9fd의 기록에서 도구 호출과 권한 요청 25건을 대조했고, 계좌 도구 이름은 기록 전체에 0건). T003 지시서가 이 점을 막지 않았다 | (가) 사용자 설정의 MCP 서버를 물려받지 않고 에이전트를 띄우는 방법을 먼저 확인하고, 그 전에는 실제 에이전트를 띄우는 작업을 배분하지 않는다. 권고 (나) 지금처럼 띄운다 | Copilot 관측, M5의 실제 에이전트 시험. 사용자의 답이 있기 전에는 (가)처럼 보류한다 |
 
 ## 세션
 | 세션 | 종류 | pane | 작업 폴더 | 진행 작업 | last_seq |
@@ -46,6 +47,7 @@ updated: 2026-11-16 22:05 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인�
   - T001 병합 뒤: `workflow.md` 7절과 `reviewer.md`에 gate 호출 형식.
   - S5 결과가 온 뒤: `dependencies.md`에 gpui의 전이 의존 scheduler·ztracing·ztracing_macro(T002 보고서의 요청) 기록.
 - M5(AI 대화) 지시서에 반영할 것. 출처는 T003 보고서 7절이고 리뷰어 확인 전이다: Codex는 workspace-write 모드에서 편집과 셸을 권한 요청 없이 실행한다(권한 요청 거절만으로 셸을 막지 못한다). 클라이언트의 fs·terminal 능력을 꺼도 에이전트는 자체 도구로 파일을 바꾼다. 에이전트는 사용자의 기존 설정에 있는 MCP 서버를 그대로 띄운다(세션에 넘긴 목록이 허용 목록이 아니다). 임시 작업 폴더를 줘도 상위 저장소 정보가 보인다. Codex 0.167은 무상태 방식(2026-07-28) 전용 MCP 서버에 붙지 못한다. 턴 취소와 프로세스 정리는 따로다.
+- T003 브랜치의 기록에는 사용자 환경 정보가 들어 있다(다른 MCP 서버·스킬의 이름과 설명, 사용자 홈 아래 경로의 남은 부분). 지시서의 민감 정보 목록에 없던 종류다. task 브랜치는 push하지 않는다. 이 기록을 main의 fixture로 옮기는 작업에서는 그 정보를 걷어내는 것을 수용 기준에 넣는다. 리뷰어에게 종류와 건수의 목록을 요청했다(`tasks\T003-acp-spike\review-notes-r1-add1.md`).
 - 스파이크 지시서를 쓸 때: 브랜치에만 있는 `.gitignore`로 무시한 산출물은 다른 작업 브랜치로 옮기면 untracked가 되어 gate의 경로 검사에 걸린다(T003의 `spikes/acp/downloads` 등). 내려받거나 생성한 것을 `target\` 아래에 두게 하거나, 작업을 바꿀 때 치우게 한다.
 - gate 후속(T001 병합 뒤, 작은 작업 하나로. 출처: `tasks\T001-workspace-gate\review-r1.md`의 "확인하지 못한 것"): 이유 없는 `#[allow]`가 통과하는 것(LN-4), `clippy.toml`·`rustfmt.toml`이 보호 경로가 아닌 것(`AGENTS.md` 6절 개정이 따른다), gpui 계열이 같은 커밋인지의 검사, 외부 의존이 처음 들어올 때 출처 검사의 실제 동작 확인.
 
