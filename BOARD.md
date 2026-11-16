@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-16 23:13 | Instruction-Rev: 4 | main@f975369 | origin: 동기 (23:03 첫 push. main f975369, coord cb324cc) | Codex 한도: 정상
+updated: 2026-11-16 23:24 | Instruction-Rev: 4 | main@b1390ac | origin: main이 한 커밋 앞섬(b1390ac, 가정 목록. 다음 병합 때 올린다). coord는 23:12에 동기 | Codex 한도: 정상
 
 ## 사용자 요약 (5줄 이내)
 - M0 진행 중. 스파이크 T002(gpui 고정 빌드 S1)와 T003(ACP·MCP, S6·S7)은 리뷰 PASS로 끝났다. T001(뼈대와 gate)은 r2가 리뷰 PASS를 받아 22:33에 main에 병합됐다(첫 병합. push는 GitHub 인증 뒤). dev-a의 T005(무손실 문서 코어의 읽기 쪽) 다음은 T006(편집 쪽)이다. dev-b는 T004(한글 IME 입력창 S2)를 한다(23:11 배분). T005는 23:03에 보고되어 리뷰 중이다.
@@ -32,7 +32,7 @@ updated: 2026-11-16 23:13 | Instruction-Rev: 4 | main@f975369 | origin: 동기 (
 | T002 | gpui 고정 빌드 스파이크 (S1) | dev-b | approved (판정 22:08 PASS, 경미 F1 하나. 병합하지 않는 스파이크라 여기서 끝난다. S4·S5 수령) | r1 | task/T002-gpui-spike | 37f71b7d670bcbb2b4addcbaf7dd8793e9758b60 | 없음. 결과는 `dependencies.md`와 결정 대기 4번으로 넘겼다 |
 | T003 | ACP 에이전트와 MCP 전달 스파이크 (S6·S7). 병합하지 않는 스파이크 | dev-a | approved, 끝 (r1 22:17 PASS. r2 22:27 보고: 경미 F1이 남긴 junction 제거, 코드 변경과 커밋 없음. 매니저가 22:29에 직접 확인: 그 경로 없음, dev-a worktree의 링크 0개, 사용자 Codex 설치의 파일 수·크기·exe 해시 불변, `codex --version` 0.167.0). 병합하지 않는 스파이크 | r2 | task/T003-acp-spike | 924e9fd59606e5262ce4828a45af9b21dc45dc2f | 없음. Copilot 부분은 CLI 설치와 결정 대기 3번 뒤 별도 작업(준비 단계가 사용자 설치를 가리키는 junction을 만들지 않게 하는 것 포함) |
 | T004 | 한글 IME 입력창 스파이크 (S2). 병합하지 않는 스파이크, 기준은 T002 커밋 | dev-b | dispatched (23:11). 지시서 독립 검토(워크플로 wf_aaf51015-a04, 22:52 시작)가 19분이 지나도 끝나지 않아, 매니저가 아는 빈틈(생성물 위치, gpui feature 허용, 환경 정보 금지)만 보완하고 먼저 배분했다. 검토 결과가 오면 심각한 지적은 수정 전달(r2)로 넘긴다 | r1 | task/T004-ime-input | - | 보고 대기 → 인수 점검(매니저). 검토 결과 확인(매니저) |
-| T005 | 문서 접점 제안과 무손실 읽기 코어 (`hbs_doc`, 접점 1). 외부 크레이트(proptest, dev 의존)가 처음 들어온다 | dev-a | in_review (보고 23:03, 인수 23:04, 요청 23:05. 기준 main e10b0e7, Instruction-Rev 4. 개발자 보고: 테스트 31개와 gate PASS, 1만 행 해석 중앙값 11.5ms) | r1 | task/T005-doc-core | 4e0f999c8c79529b78cdc87b5addf1e67fe123aa | 리뷰(리뷰어) → PASS면 병합, `interfaces.md` 접점 1 상태 갱신, 가정 목록에 2행 등록(매니저) |
+| T005 | 문서 접점 제안과 무손실 읽기 코어 (`hbs_doc`, 접점 1). 외부 크레이트(proptest, dev 의존)가 처음 들어온다 | dev-a | changes_requested (r1 판정 23:17 "수정 필요": F1·F2 주요, F3·F4 경미. 수용 기준 20개 중 13번만 미충족, gate PASS, 변이 19개 전부 테스트가 잡음. `fix-r2.md`에 매니저 결정 2건 포함: HC-186·HC-187 등록, HC-146의 `#` 범위) | r2 | task/T005-doc-core | 4e0f999c8c79529b78cdc87b5addf1e67fe123aa (r1) | r2 배분(매니저) → 보고 → 리뷰 → 병합, `interfaces.md` 접점 1 상태 갱신 |
 | T006 | 문서 코어의 편집: 편집, 되돌리기, revision, 행 ID 유지 (`hbs_doc`, 접점 1의 편집 쪽) | dev-a | draft (지시서 초안을 썼다. 기준 커밋은 T005 병합 커밋으로 채운다. T005가 "수정 필요"면 그 수정이 먼저다) | r1 | task/T006-doc-edit | - | T005 판정 → 기준 커밋 기입 → `/new` → 배분(매니저) |
 
 ## 리뷰 대기열
@@ -42,7 +42,7 @@ updated: 2026-11-16 23:13 | Instruction-Rev: 4 | main@f975369 | origin: 동기 (
 | T002 | r1 (+S4, S5) | 37f71b7d670bcbb2b4addcbaf7dd8793e9758b60 | 2026-11-16 21:36 | 판정 22:08: PASS (`review-r1.md`). S4 `s4-build.md`, S5 `s5-licenses.md` |
 | T003 | r1 | 924e9fd59606e5262ce4828a45af9b21dc45dc2f | 2026-11-16 22:04 | 판정 22:17: PASS (`review-r1.md`) |
 | T001 | r2 | 714efd9f7965ec14740fd167f029c46e16849690 | 2026-11-16 22:23 | 판정 22:32: PASS (`review-r2.md`, main_at_review d020b95, merge_tree cd14c3e4). 22:33 병합 |
-| T005 | r1 | 4e0f999c8c79529b78cdc87b5addf1e67fe123aa | 2026-11-16 23:06 | 요청함 (main f975369 위 시험 병합. 메모 `review-notes-r1.md`) |
+| T005 | r1 | 4e0f999c8c79529b78cdc87b5addf1e67fe123aa | 2026-11-16 23:05 | 판정 23:17: 수정 필요 (`review-r1.md`, main_at_review f975369, merge_tree 15d16d4d) |
 
 ## 다음 작업 후보 (지시서 미작성)
 - T006 뒤(dev-a): 행 단위 비교와 외부 참조의 행 찾기(`interfaces.md` 4.1의 나머지 보장). 이어서 모델 계층 접점(`hbs_project`).
@@ -83,6 +83,7 @@ updated: 2026-11-16 23:13 | Instruction-Rev: 4 | main@f975369 | origin: 동기 (
 - `ops\dispatch.ps1` 첫 사용: 한글 한 줄이 깨지지 않고 도착, `prompt --wait` 뒤 상태 `working`, 턴이 끝나면 `done`.
 - 사용자 허락(2026-11-16): 작업이 바뀔 때의 `/new`는 묻지 않고 보낸다. Codex 재시작은 매번 여쭙는다.
 - 사용자 허락(2026-11-16 22:49, 22:51): `/new`의 대화상자에 대해 "너가 항상 눌러도 돼", 이어서 "너가 알아서 판단하에 누르면돼". Codex 창의 대화상자는 매니저가 판단해 답한다. 기준은 `docs\process\herdr.md` 6절(main f975369): 일상적인 선택은 답하고 보드에 적는다. 모델 변경(한도 신호), 업데이트 설치, 로그인·결제처럼 비용·계정·설치 상태를 바꾸는 것은 계속 사용자에게 전한다.
+- 사용자 지시(2026-11-16 23:2x, 원문): "너는 전체 관리감독 및 지시만 하고 무거운 작업들은 코덱스나 다른 클로드 시켜". 매니저의 적용: 사용자 소통, 결정, 짧은 지시, 배분, 인수 점검, 판정 읽기, 병합과 push만 직접 한다. 조사, 긴 지시서와 문서의 초안, 대량 검증, 문서 고쳐 쓰기는 Claude 하위 에이전트나 워크플로에 시키고 결과를 검토한다. 제품 코드는 Codex 개발자, 독립 검증은 리뷰어가 한다. `manager.md` 1절에 옮길 것(다음 문서 작업 묶음에서).
 - 사용자 지시(2026-11-16 23:1x, 원문): "zed를 많이 참고해줘. 특히 appearance, 설정, AI 대화 관련해서는 필요한 부분 참고해서 가져가도될듯. 에디터를 따라하라는건아니야. 기능적으로 zed와 방향이 다르니까". 매니저의 적용: 모양, 구성, 동작을 Zed 기준으로 맞춘다. 코드는 Apache-2.0인 gpui 계열에서만 가져오고 GPL 크레이트의 코드는 가져오지 않는다(결정 대기 5번의 답이 달라지기 전까지). "불필요한 설정을 만들지 않는다"는 원칙은 유지하고, Zed 방식의 설정을 필요한 항목만 둔다.
 - `/new` 뒤의 이름 관측(23:12, dev-b): 새 대화의 첫 지시가 시작되자 herdr의 이름 `dev-b`가 사라졌다(세션 id가 바뀜). `ops\dispatch.ps1`의 전송은 됐지만 이름으로 건 `herdr agent wait dev-b`가 `agent_not_found`로 바로 끝났다. `herdr agent rename w1:p4 dev-b`로 다시 붙이고 대기는 pane id로 다시 걸었다. 앞으로 `/new` 뒤에는 첫 지시를 보낸 다음 이름을 확인해 다시 붙이고, 대기는 pane id로 건다. `herdr.md` 10절에 옮길 것.
 - 답한 대화상자 기록: 22:50 dev-b, "Where should the new conversation run?" → 1번 "Use current Git worktree". 결과: 새 대화가 열림, seq 89 → 128, worktree 5개와 브랜치 그대로.
