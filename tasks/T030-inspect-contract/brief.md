@@ -47,9 +47,10 @@ T029 r1 리뷰의 경미한 결함 둘도 이 작업에서 해소한다(`tasks\T
 
 ### 수정 가능 경로
 - crates/hbs_hilbench_double/tests/**
-- crates/hbs_hilbench_double/src/**와 README.md(결정 1·2)
-- crates/hbs_hilbench_double/Cargo.toml의 `[dev-dependencies]`(결정 3)
-- Cargo.lock(결정 3)
+- crates/hbs_hilbench_double/src/** (결정 1·2)
+- crates/hbs_hilbench_double/README.md (결정 1·2)
+- crates/hbs_hilbench_double/Cargo.toml (`[dev-dependencies]`만. 결정 3)
+- Cargo.lock (결정 3)
 
 ### 이번에 허용하는 보호 경로
 - crates/hbs_hilbench_double/Cargo.toml (`[dev-dependencies]`에 `futures`를 더하는 것만. 결정 3)
