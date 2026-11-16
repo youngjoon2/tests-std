@@ -94,7 +94,7 @@ IO      hbs_hilbench, hbs_agent ─▶ hbs_rpc
 - R1의 기준은 일반 의존이다. 개발 전용 proptest는 dev 의존으로 순수 모듈의 테스트에 쓸 수 있다(`dependencies.md`).
 - R3은 제품 모듈에 적용하며, 개발 전용 대역의 fixture에 있는 hilbench 연동 문자열은 예외다. R3이 말하는 문자열은 연동 인터페이스의 것이다. CSV 형식 어휘(문서 02 §1의 컬럼 이름 등)는 `hbs_doc` 소관이다.
 - 4장 표에서 따라 나오는 것: `hbs_ui`는 다른 `hbs_*` 모듈을 참조하지 않는다. `hbs_shell`은 특정 패널이나 도메인 타입을 참조하지 않는다. `hbs_project`는 UI 모듈을 참조하지 않는다. 뷰는 `hbs_project`, 순수 모듈, `hbs_ui`, `hbs_shell`을 쓸 수 있다.
-- 개발 전용 대역은 `hbs_hilbench_double`이라는 bin 전용 워크스페이스 패키지다. 대역 실행 파일이 `hbs_hilbench`의 해석 코드로 응답을 만들지 못하게 하고, 제품 모듈이 대역에 의존하지 못하게 아래 네 규칙을 gate가 검사한다. 같은 코드로 만들고 읽으면 오독이 테스트를 통과하기 때문이다. 계약 시험은 대역 패키지의 integration test에서 dev 의존을 사용한다.
+- 개발 전용 대역은 `hbs_hilbench_double`이라는 bin 전용 워크스페이스 패키지다. 대역 실행 파일이 `hbs_hilbench`의 해석 코드로 응답을 만들지 못하게 하고, 제품 모듈이 대역에 의존하지 못하게 아래 네 규칙을 gate가 검사한다. 같은 코드로 만들고 읽으면 오독이 테스트를 통과하기 때문이다. 계약 시험은 대역 패키지의 integration test에서 dev 의존을 사용한다. 대역의 실행 파일은 프로세스를 띄우지 않고 네트워크를 쓰지 않는다(R3을 제품 모듈로 한정하면서 빠진 것을 여기에 적는다).
 - `hbs_agent`가 `hbs_hilbench`에 의존하지 않게 두면 "hilbench 실행 기능 접근 금지"가 매니페스트로 확인된다. 이것은 권장 초안이고 에이전트 백엔드 접점 제안에서 확정한다.
 - TC 문서의 읽기·쓰기는 `hbs_project`의 책임이다. hilbench 결과 파일을 어느 모듈이 디스크에서 읽는지는 hilbench 클라이언트 접점 제안에서 정한다.
 
