@@ -89,6 +89,7 @@ git -C D:\hbstudio-wt\dev-b status --porcelain ; git -C D:\hbstudio-wt\dev-b rev
 - 의존하는 접점이 확정(병합)되기 전에는 그 접점을 쓰는 작업을 보내지 않는다(`docs\architecture\interfaces.md`).
 - hilbench 동작을 지시서에 쓸 때는 문서 01~05의 절을 적는다. 문서에 없으면 가정이라고 쓴다.
 - 넘긴 지시서는 고치지 않는다. 다시 써야 하면 `workflow.md` 4절을 따른다.
+- 지시서를 만들 때마다(초안을 옮길 때도) 두 경로 절과 기준 줄을 gate의 규칙(`workflow.md` 5.1의 "gate가 지시서에서 읽는 것")으로 확인한다. T036 r1에서 보호 경로 줄의 꼴을 놓쳐 한 회차를 잃었다(2026-11-17).
 
 ## 5. 배분
 
