@@ -20,6 +20,25 @@ pub enum CommandKind {
     Other(String),
 }
 
+/// Caller-supplied wait semantics (HC-213), independent of `CommandKind`.
+/// No wire mapping is defined; absence cannot be read as "does not wait".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WaitBehavior {
+    /// Direct waiting at the row (문서 03 §3 L42~L48; HC-051~HC-056).
+    Direct,
+    /// A maximum timeout, distinct from actual condition fulfillment
+    /// (문서 03 §3 L49~L50; HC-057~HC-058). This does not specify whether
+    /// timeout is required, cycle contribution, or behavior on expiry.
+    Conditional {
+        /// Supplied Params key spelling, preserved even if empty or absent from
+        /// `allowed_params`. It does not prove a row has a usable value.
+        /// Value notation and units are a separate assumption (HC-214).
+        timeout_param: String,
+    },
+    /// Uninterpreted supplied semantics; retain all original text.
+    Other(String),
+}
+
 /// Caller-supplied roles, not hilbench lifecycle strings or inferred behavior.
 /// A command may carry several roles; their exclusivity is not documented.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -97,6 +116,9 @@ pub struct Command {
     pub roles: Knowledge<Vec<CommandRole>>,
     /// Supplied evidence kind, independent of classification and raw metadata.
     pub evidence_kind: Knowledge<EvidenceKind>,
+    /// Supplied wait semantics and evidence (HC-213), never inferred or repaired
+    /// from classification, names, allowed keys, lifecycle, effect, or KB text.
+    pub wait_behavior: Knowledge<WaitBehavior>,
     pub kb_cards: Knowledge<Vec<KbCard>>,
 }
 
@@ -118,6 +140,7 @@ impl Command {
             kind: Knowledge::NotProvided,
             roles: Knowledge::NotProvided,
             evidence_kind: Knowledge::NotProvided,
+            wait_behavior: Knowledge::NotProvided,
             kb_cards: Knowledge::NotProvided,
         }
     }

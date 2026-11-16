@@ -17,5 +17,6 @@ pub use knowledge::{
 };
 pub use model::{
     Command, CommandKind, CommandRole, Coverage, EvidenceKind, KbCard, Lifecycle, Versions,
+    WaitBehavior,
 };
 pub use search::{Catalog, CommandMatch, Lookup, MatchLocation, NameMatch, NameSource};
