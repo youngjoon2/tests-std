@@ -127,7 +127,7 @@ herdr agent list
 | 2 | Codex 종료 | `herdr agent prompt w1:p2 '/quit'` | `herdr pane process-info --pane w1:p2`에 셸만 남는다 |
 | 3 | 폴더 이동 | `herdr pane run w1:p2 'Set-Location D:\hbstudio-wt\dev-a'` | `herdr pane read w1:p2 --source visible --lines 5`의 프롬프트 경로 |
 | 4 | 환경 보정 | `herdr pane run w1:p2 '.\ops\env.ps1'` | `hbstudio env OK: release: 1.98.1, host: x86_64-pc-windows-msvc, cwd=D:\hbstudio-wt\dev-a`. 오류면 중단하고 3.2를 본다 |
-| 5 | 실행 줄 입력 | `herdr pane send-text w1:p2`로 아래 실행 줄을 넣는다. Enter는 아직 누르지 않는다 | `herdr pane read w1:p2 --source visible --lines 3`의 입력 줄이 실행 줄과 글자 단위로 같다 |
+| 5 | 실행 줄 입력 | `herdr pane send-text w1:p2 'ccodex'`. Enter는 아직 누르지 않는다 | `herdr pane read w1:p2 --source visible --lines 3`의 입력 줄이 실행 줄과 글자 단위로 같다 |
 | 6 | 실행 | `herdr pane send-keys w1:p2 enter` | |
 | 7 | 시작 대기 | 10초쯤 기다린 뒤 `herdr agent wait w1:p2 --until idle --until blocked --timeout 60000` | Enter 직후에는 herdr가 아직 에이전트를 찾지 못해 `agent_not_found`가 날 수 있다. `blocked`면 대화상자다. 아래 "대화상자"를 본다 |
 | 8 | 시작 확인 | `herdr agent get w1:p2`, `herdr agent read w1:p2 --source visible` | 종류 codex, `cwd`가 `D:\hbstudio-wt\dev-a`, 화면 하단의 모델 표시와 작업 폴더 |
@@ -137,12 +137,13 @@ herdr agent list
 실행 줄(`ccodex`는 사용자의 PowerShell 함수로 `codex --dangerously-bypass-approvals-and-sandbox`를 부른다):
 
 ```powershell
-ccodex -m gpt-6-astra -c 'model_reasoning_effort="ultra"'
+ccodex
 ```
 
-- **추론 강도를 명시해야 한다.** 사용자가 처음에 쓴 실행 줄은 인자 없는 `ccodex`였고 그때 하단 표시는 "GPT-6-Astra ultra"였다. 그런데 새 worktree 폴더에서 인자 없이 띄우자 하단이 "default"(dev-a), "xhigh"(dev-b)로 나왔다. 위 실행 줄로 다시 띄운 뒤에야 "GPT-6-Astra ultra"가 됐다(2026-11-16). 시작 확인(8단계)에서 하단 표시를 꼭 본다.
+- **실행 줄은 인자 없는 `ccodex`다(사용자 지시, 2026-11-16).** 모델과 추론 강도는 사용자의 Codex 설정이 정한다. 매니저가 `-m`이나 `-c`로 덮어쓰지 않는다. 하단 표시가 기대와 달라 보여도 인자를 붙여 맞추지 않고, 본 그대로 사용자에게 알린다.
+- 경위: 부트스트랩 때 worktree 폴더에서 `ccodex`로 띄우자 하단 표시가 dev-a는 "default", dev-b는 "xhigh"였다(재시작 전 `D:\hbstudio`에서는 둘 다 "ultra"였다). 매니저가 계획서의 "같은 설정(ultra)" 문구에 맞춘다고 `-m gpt-6-astra -c 'model_reasoning_effort="ultra"'`를 붙여 다시 띄웠고, 사용자가 `ccodex`로 실행하면 된다고 바로잡았다. 계획서 8장 6단계에 적힌 실행 줄은 이 지시로 대체됐다.
 - 4단계: pane에서 `.\ops\env.ps1`이 그대로 실행됐다(실행 정책 RemoteSigned).
-- 5단계: 실행 줄에는 작은따옴표와 큰따옴표가 함께 있다. PowerShell 5.1은 외부 프로그램(여기서는 herdr)에 인자를 넘길 때 안쪽 큰따옴표를 떨어뜨린다. 넣는 명령은 `herdr pane send-text w1:p2 'ccodex -m gpt-6-astra -c ''model_reasoning_effort=\"ultra\"'''`이다. 작은따옴표 문자열 안에서 작은따옴표는 두 번 겹쳐 쓰고, 큰따옴표는 `\"`로 쓴다. 이 형태로 넣으면 pane에 위 실행 줄이 글자 그대로 찍혔다. 그래도 넣은 뒤 읽어서 대조하고, 다르면 Enter를 누르지 않고 `herdr pane send-keys w1:p2 esc`로 지운 뒤 멈춘다.
+- 5단계: 넣은 뒤 읽어서 대조하고, 다르면 Enter를 누르지 않고 `herdr pane send-keys w1:p2 esc`로 지운 뒤 멈춘다. 따옴표가 든 줄을 넣어야 할 일이 생기면: PowerShell 5.1은 외부 프로그램에 인자를 넘길 때 안쪽 큰따옴표를 떨어뜨리므로 `\"`로 써야 한다.
 - 대화상자: 새 폴더에서 처음 띄우면 "Trust this folder?"가 뜨고 herdr는 `blocked`로 잡는다. 사용자가 `D:\hbstudio-wt\dev-a`와 `D:\hbstudio-wt\dev-b` 두 경로에 한해 매니저가 "1. Trust and continue"를 고르는 것을 허락했다(2026-11-16). 누르기 전에 화면이 그 대화상자이고 커서가 1번에 있는지 읽어서 확인한다. 그 밖의 대화상자(모델 전환, 업데이트 등)는 답하지 않고 사용자에게 여쭙는다. 시작 화면의 "Update available!" 상자는 대화상자가 아니라 안내문이다.
 - Codex가 끝난 pane의 셸에는 이전 출력이 남아 화면이 겹쳐 보인다. `herdr pane run w1:p2 'Clear-Host'`로 지우고 읽으면 대조가 쉽다.
 
