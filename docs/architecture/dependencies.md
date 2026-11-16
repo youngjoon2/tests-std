@@ -10,7 +10,7 @@ hbstudio가 쓸 수 있는 외부 크레이트, 요청 절차, 기각한 것과 
 |---|---|---|---|---|---|
 | gpui | UI 프레임워크 | 모델·UI 계층 | Apache-2.0 | 허용, 미도입 | Zed 저장소의 한 커밋에 고정(D5). S1(T002, 리뷰 PASS)이 고른 커밋은 v1.28.1 태그의 `e8bc16acee5ae1937600d571d441c4b5d7b0d288`다 |
 | gpui_platform | gpui의 플랫폼 백엔드 선택 | UI 계층 | Apache-2.0 | 허용, 미도입 | gpui와 같은 커밋. S1의 최소 창은 실행 파일의 직접 의존으로 썼다 |
-| serde | 직렬화 | IO·모델·UI 계층 | MIT OR Apache-2.0 | 허용, 도입됨(=1.0.229. `hbs_hilbench`의 일반 의존, T022. derive는 쓰지 않는다) | 순수 계층에서는 쓰지 않는다 |
+| serde | 직렬화 | IO·모델·UI 계층 | MIT OR Apache-2.0 | 허용, 도입됨(=1.0.229. `hbs_rpc`의 일반 의존, T026: 겹친 키를 거절하는 읽기에 쓴다. derive는 쓰지 않는다. `hbs_hilbench`의 매니페스트에는 T022 때의 줄이 남아 있지만 T026 뒤로 쓰지 않는다. T027에서 지운다) | 순수 계층에서는 쓰지 않는다 |
 | serde_json | JSON(hilbench 응답, ACP, MCP, UI 상태 파일) | IO·모델·UI 계층, 개발 전용 대역 | MIT OR Apache-2.0 | 허용, 도입됨(=1.0.154. `hbs_rpc`(T014)와 `hbs_hilbench`(T022)의 일반 의존이고 feature는 `raw_value`다. 대역 `hbs_hilbench_double`은 dev 의존으로 쓴다(T023). 개발 전용 규칙 4는 대역의 외부 일반 의존으로 이것 하나를 허용한다(T028, `overview.md` 5장)) | 위와 같음 |
 | futures | 실행기에 묶이지 않는 채널과 비동기 조합 | IO·모델 계층 | MIT OR Apache-2.0 | 허용, 미도입 | 비동기 실행은 gpui 실행기만 쓴다 |
 | log | 로그 facade | 순수 계층을 뺀 전부 | MIT OR Apache-2.0 | 허용, 미도입 | |
