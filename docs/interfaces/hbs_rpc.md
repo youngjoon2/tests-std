@@ -16,7 +16,7 @@ T014의 첫 제안이다. `hbs_rpc`는 도메인을 모르는 IO 계층이다. �
 | `notify(method, params)` | 명시적인 알림 하나. `Receipt` 또는 큐에 넣기 전 거절 |
 | `respond(&Id, Outcome)` | 상대가 보낸 요청의 id로 답한다. `Outcome::Result(&RawValue)` 또는 `Outcome::Error(&RawValue)`. 에러 객체의 의미는 해석하지 않는다 |
 | `Receipt` | `Future<Output = Result<(), Error>>`. 해당 쓰기의 완료 또는 실패. 성공은 상대 수신·실행 보장이 아니다 |
-| `Events` | 실행기에 독립적인 `Stream<Item = Event>`. `Message`, `Stderr(Vec<u8>)`, `Fault(Error)`, 마지막 `Ended(EndReason)` |
+| `Events` | 실행기에 독립적인 `Stream<Item = Event>`. `Message`, `Stderr(Vec<u8>)`, `Fault(Error)`. 보통 마지막은 `Ended(EndReason)`이나, 수신 큐 초과 때는 마지막 `Fault(QueueFull)` 뒤 스트림이 끝나며 `Ended`는 오지 않는다 |
 | `close_stdin()` | 이미 수락한 쓰기들을 마친 뒤 stdin을 닫는다. 취소 메시지를 만들지 않는다 |
 | `wait().await` | 자식 종료와 IO worker 완료 뒤 `Exit` 또는 `Error`. stdout 마지막 응답을 먼저 처리한다. stdin을 자동으로 닫는 메서드가 아니므로 정상 종료는 `close_stdin()` 뒤 기다린다 |
 | `terminate(&mut self).await` | `OwnedTree`만 Job 전체 종료와 정리를 기다린다. `Cooperative`는 `ForceForbidden`으로 거절하고 연결을 유지한다 |
@@ -55,13 +55,17 @@ Windows 11/MSVC 시험에서 `ExplicitOnly` 자식에게 보인 환경은 전달
 |---|---|---|
 | 실행 | 일반 자식, kill-on-close Job 없음 | 정지 상태로 생성 → Job 등록 → 해당 자식의 최초 스레드 재개. 자손 생성 전 소유권 확정 |
 | `close_stdin` | 수락한 쓰기 뒤 stdin 닫기 | 동일 |
-| `terminate` | `ForceForbidden`, 프로세스·연결 유지 | `TerminateJobObject`, `ACTIVE_PROCESS_ZERO` 사건, 자식 wait와 IO worker 회수 |
+| `terminate` | `ForceForbidden`, 프로세스·연결 유지 | 소유 Job 구성원을 핸들로 고정해 종료·대기하고 빈 Job을 확인한 뒤, 자식 wait와 IO worker 회수 |
 | 자식의 정상 종료 | 그 프로세스의 종료를 관측. 다른 프로세스는 건드리지 않음 | 남아 있는 Job 구성원도 종료·회수한 뒤 완료 |
 | Connection 해제 / run future 취소 | stdin 소유권 해제 요청. kill 호출 없음 | 마지막 비상속 Job 핸들을 놓으면 트리 종료 |
 | 애플리케이션 정상·비정상 종료 | OS가 부모 핸들을 닫을 뿐, 트리 종료 정책 없음 | OS가 Job 핸들을 닫아 트리 종료. Drop을 생략한 대역의 process exit로 검증 |
 | 깨진 입력/IO 오류/호출자 panic | 프로세스를 강제 종료하지 않음 | 전송 오류는 별도이며, 소유 핸들을 놓으면 위 정리 정책 적용 |
 
 Job은 breakaway를 허용하지 않고 비상속 핸들로 보유한다. 일반 CreateProcess 계열로 생긴 자손의 Job 상속을 이용한다. 프로세스 이름 검색·전체 프로세스 종료·창 열거가 없다. 최초 스레드 핸들을 Command가 제공하지 않아 ToolHelp 스레드 목록에서 **막 띄운 정지 상태 PID**의 스레드만 선택해 재개한다. Job 등록 또는 재개 실패 때만, 아직 실행되지 않은 OwnedTree 자식을 회수한다. Cooperative 실행은 이 분기에 들어가지 않는다.
+
+명시적 종료와 루트 정상 종료 뒤 정리는 같은 경로다. `QueryInformationJobObject(JobObjectBasicProcessIdList)`로 소유 Job의 PID 한 개를 읽고, 핸들을 연 뒤 `IsProcessInJob`으로 소속을 확인한다. PID가 이미 사라졌거나 재사용되어 다른 Job 소속이면 그 프로세스에는 종료·대기를 하지 않고 남은 구성원을 조회한다. 소속이 확인된 핸들에만 `TerminateProcess`를 한 번 요청하고 `WaitForSingleObject`로 종료 신호를 기다린다. 이후 남은 구성원(그 사이 생긴 자손 포함)을 처리하고 빈 Job을 확인한다. 목록과 핸들을 한 개씩 사용하므로 트리 크기만큼 메모리를 늘리지 않는다. 이 순회는 종료 사건에 따른 정리이며 타이머·메시지 재전송·주기적 폴링이 아니다. OS 오류는 `OperatingSystem`으로 반환한다. 완료 포트를 만들지 않으며 전달이 보장되지 않는 `ACTIVE_PROCESS_ZERO` 알림에 기대지 않는다.
+
+`OwnedTree`도 완료 시간의 상한을 보장하지 않는다. 프로세스 종료는 커널의 미완료 IO 정리가 끝나야 신호가 되므로 OS 종료 대기가 남을 수 있다. 종료·조회·대기 권한이나 OS 호출 실패를 정상 정리로 간주하지 않는다. `Connection` 해제나 앱 종료의 kill-on-close는 비동기 종료를 시작하며, 핸들 해제 자체가 모든 자손의 종료 완료를 기다리는 API는 아니다. 완료 확인이 필요하면 연결을 보유한 채 `terminate` 또는 `wait`를 기다린다.
 
 `Cooperative`의 자식이 EOF를 무시하거나 자손이 파이프를 계속 가지고 있으면 `wait`/`run`은 계속 대기할 수 있다. 타임아웃이나 강제 종료로 바꾸지 않는다. stdin 닫기/해제는 현재 진행 중인 쓰기 시스템 호출을 강제 중단하지 않는다. 자식이 읽지 않는 경우 그 쓰기와 IO worker도 자식의 읽기/종료까지 남을 수 있다. 호출 스레드는 이를 기다리며 막히지 않는다. 이 경우에도 큐와 프레임 메모리는 아래 한도 안이다.
 
@@ -118,7 +122,7 @@ Windows 외 OS를 컴파일 단계에서 막지 않는다. `Cooperative`는 표�
 | 1 argv/특수 문자/entry 인자 | 이번에 테스트로 보임 | `argv_unicode_environment_and_hidden_console` |
 | 2 한글·공백 실행 경로/CWD | 이번에 테스트로 보임 | 같은 시험, 대역 exe를 target 하위로 복사 |
 | 3 실행 전 경로 거절 | 이번에 테스트로 보임 | `rejects_launch_before_spawn_and_keeps_original_paths` |
-| 4 콘솔 없음 | 이번에 테스트로 보임 | argv 시험의 대역 자신 GetConsoleWindow=null |
+| 4 콘솔 없음 | 이번에 테스트로 보임 | argv 시험의 대역 자신 GetConsoleWindow=null, `both_policies_isolate_a_windowless_console_with_inheritance_control`. 창 없는 전용 콘솔을 가진 부모 대역에서 플래그 없는 자식은 콘솔을 공유함을 대조하고, 두 실제 실행 정책의 자식은 각자 독립된 콘솔과 GetConsoleWindow=null임을 확인 |
 | 5 환경 두 정책 | 이번에 테스트로 보임 | argv 시험과 `inherited_environment_preserves_and_overrides` |
 | 6 stdout/stderr 분리 | 이번에 테스트로 보임 | `captures_bytes_stderr_numeric_exit_and_true_empty_output`, `rpc_stderr_is_separate_and_complete` |
 | 7 끝까지 실행/빈 출력/임의 바이트/종료 코드 | 이번에 테스트로 보임 | capture 시험, 4와 0xffffffff 원래 값, `capture_limit_is_explicit_and_drains_the_source` |
@@ -131,10 +135,10 @@ Windows 외 OS를 컴파일 단계에서 막지 않는다. `Cooperative`는 표�
 | 14 EOF와 마지막 응답 | 이번에 테스트로 보임 | `all_pending_finish_on_stdout_eof_before_process_exit`, stdout-close/reordered 시험 |
 | 15 future 포기가 취소를 보내지 않음 | 이번에 테스트로 보임 | requests-once 시험에서 수신 journal 전체 대조 |
 | 16 실행 시 두 종류 | 이번에 테스트로 보임 | 종료·capture 취소 시험들 |
-| 17 소유 트리 종료/drop/호스트 종료 | 이번에 테스트로 보임 | `owned_tree_explicit_drop_and_owner_process_exit_reap_descendants` |
+| 17 소유 트리 종료/drop/호스트 종료 | 이번에 테스트로 보임 | `owned_tree_explicit_drop_and_owner_process_exit_reap_descendants`, `owned_root_exit_reaps_stdout_holding_descendant_before_wait_and_ended`, `owned_capture_reaps_stdout_holding_descendant_on_root_exit`. 완료 포트 없는 빈 Job도 단위 시험으로 확인 |
 | 18 강제 종료 금지 | 이번에 테스트로 보임 | `cooperative_close_drop_and_caller_unwind_never_force_termination`, oversized/write-failure/stdout-close 시험, `cancelling_capture_future_obeys_the_launch_policy` |
 | 19 정상 종료 | 이번에 테스트로 보임 | `close_stdin` 뒤 `wait`와 code=0 대조 |
-| 20 남은 대역 없음 | 이번에 테스트로 보임 | Fixture Drop, Job ACTIVE_PROCESS_ZERO, 직접 받은 PID의 프로세스 핸들에 대한 종료 사건. 이름 검색 없음 |
+| 20 남은 대역 없음 | 이번에 테스트로 보임 | Fixture Drop, 소유 Job 구성원 종료 대기와 빈 목록 확인, 직접 받은 PID의 프로세스 핸들에 대한 종료 사건. 이름 검색 없음 |
 | 21 대역은 제품에서 제외 | 이번에 테스트로 보임 및 빌드 확인 | 대역은 integration test 내부. Cargo bin/example/feature/build script 없음. release 라이브러리 및 패키지 target 확인은 보고서 |
 | 22 허용 의존과 gate | 이번에 테스트로 보임 및 gate 확인 | Cargo manifest/lock, 보고서의 normal tree·라이선스 |
 | 23 비동기 대기 | 이번에 테스트로 보임 | 모든 transport 시험의 future/stream 대기. capture future 취소는 waker로 전달 |
@@ -147,5 +151,9 @@ Windows 외 OS를 컴파일 단계에서 막지 않는다. `Cooperative`는 표�
 대역은 `tests/support/peer.rs`의 `support::peer::entry`이며 `tests/transport.rs`를 빌드한 Cargo test 실행 파일 자신이다. 실행 시 `--exact support::peer::entry --nocapture --quiet --`와 시험 전용 가짜 환경을 사용한다. libtest의 시작 두 줄도 `InvalidJson` 사건으로 대조하며 제품에서 숨기지 않는다. 별도 exe target을 추가하지 않아 제품에 링크되거나 설치 대상으로 선택될 실행 파일이 없다. 시험이 쓰는 파일은 해당 worktree의 `target/rpc-tests/`뿐이고 자손도 같은 대역뿐이다. 제품 라이브러리에 시험 환경 스위치가 없다.
 
 호출자는 응답이 반드시 온다거나 stdout이 JSON뿐이라고 가정하면 안 된다. stdin EOF가 자식 종료를 보장하지 않는다. 전송 오류·JSON-RPC 오류 응답·취소·도메인 실패를 같게 취급하지 않는다. 종료 코드나 result에 성공/PASS 뜻을 부여하지 않는다. 요청을 이 계층이 다시 보내 주지 않는다. 수신 사건을 소비하지 않고도 계속 요청을 쌓을 수 있다고 가정하지 않는다.
+
+`Events`가 항상 `Ended`로 끝난다고 가정하지 않는다. 수신 큐 초과는 `Fault(QueueFull)` 뒤 `None`이며, 스트림 종료가 프로세스 종료 완료를 의미하지도 않는다. `Events`를 해제한 경우에는 이후 사건을 받을 수 없다. 프로세스와 IO 회수 결과는 별도로 `Connection::wait`에서 확인한다. `oversized_line_and_unread_events_are_bounded_and_fatal`은 큐 초과 뒤 `Ended` 없이 끝나며, 나중에 프로세스를 회수해도 스트림이 다시 열리지 않음을 확인한다.
+
+종료 구현의 OS 계약: [Job 알림의 비보장](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_associate_completion_port), [Job 구성원 목록](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_basic_process_id_list), [핸들의 Job 소속 확인](https://learn.microsoft.com/en-us/windows/win32/api/jobapi/nf-jobapi-isprocessinjob), [프로세스 종료와 핸들 대기](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-terminateprocess).
 
 구현 근거: [Rust Command](https://doc.rust-lang.org/std/process/struct.Command.html), [Microsoft Job Objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects), [serde_json RawValue](https://docs.rs/serde_json/1.0.154/serde_json/value/struct.RawValue.html). 외부 소스 코드를 가져오지 않고 API 계약을 참고해 작성했다.

@@ -5,7 +5,10 @@ use std::io::{self, BufRead, Read, Write};
 use windows::Win32::{
     Foundation::CloseHandle,
     System::{
-        Console::{GetConsoleWindow, GetStdHandle, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE},
+        Console::{
+            GetConsoleProcessList, GetConsoleWindow, GetStdHandle, STD_INPUT_HANDLE,
+            STD_OUTPUT_HANDLE,
+        },
         Threading::{EVENT_MODIFY_STATE, OpenEventW, SYNCHRONIZATION_SYNCHRONIZE},
     },
 };
@@ -40,6 +43,14 @@ fn eof_hold() {
     event("RPC_FIXTURE_RELEASE", false);
 }
 
+fn console_probe() -> serde_json::Value {
+    // Only our isolated fixture console, never process names or window lists.
+    let mut pids = [0; 4];
+    let count = unsafe { GetConsoleProcessList(&mut pids) } as usize;
+    assert!((1..=pids.len()).contains(&count));
+    serde_json::json!({"pid": std::process::id(), "pids": &pids[..count], "window": !unsafe { GetConsoleWindow() }.is_invalid()})
+}
+
 #[test]
 pub fn entry() {
     // This is only a test peer's explicit mode. Production code reads no env.
@@ -47,6 +58,37 @@ pub fn entry() {
         return;
     };
     match mode.as_str() {
+        "console_probe" => {
+            print!("{}", console_probe());
+            io::stdout().flush().unwrap();
+        }
+        "console_parent" => {
+            use std::os::windows::process::CommandExt;
+            let parent = console_probe();
+            assert_eq!(parent["window"], false);
+            assert_eq!(parent["pids"], serde_json::json!([std::process::id()]));
+            // Positive control: omitting the flag must attach to this parent's
+            // windowless console. This proves the detector can reject that bug.
+            let control = native_fixture_command("console_probe")
+                .creation_flags(0)
+                .output()
+                .unwrap();
+            assert!(control.status.success());
+            let shared: serde_json::Value =
+                serde_json::from_slice(&control.stdout[PRELUDE.len()..]).unwrap();
+            assert_eq!(shared["pids"].as_array().unwrap().len(), 2);
+            assert!(shared["pids"].as_array().unwrap().contains(&parent["pid"]));
+            for policy in [Termination::Cooperative, Termination::OwnedTree] {
+                let output = block_on(run(spec("console_probe", policy))).unwrap();
+                assert_eq!(output.exit.code, Some(0));
+                let child: serde_json::Value =
+                    serde_json::from_slice(&output.stdout[PRELUDE.len()..]).unwrap();
+                assert_eq!(child["window"], false);
+                assert_eq!(child["pids"], serde_json::json!([child["pid"]]));
+            }
+            print!("console isolation verified");
+            io::stdout().flush().unwrap();
+        }
         "echo" => {
             let args: Vec<_> = std::env::args().skip_while(|v| v != "--").skip(1).collect();
             let environment: std::collections::BTreeMap<_, _> = std::env::vars().collect();
@@ -82,6 +124,12 @@ pub fn entry() {
             // The prelude belongs to libtest; true empty output is exercised by
             // closing stdout before peer behavior, and the capture unit test.
         }
+        "pipe_holder" => {
+            // Keep inherited stdout/stderr open after the root exits. No input
+            // or timer controls this descendant; only the test's release event.
+            event("RPC_FIXTURE_EOF", true);
+            event("RPC_FIXTURE_RELEASE", false);
+        }
         _ => rpc(&mode),
     }
     std::process::exit(0); // no libtest suffix; models an immediate process exit
@@ -92,6 +140,43 @@ fn rpc(mode: &str) {
     let mut record = std::fs::File::create("received.jsonl").unwrap();
     send(r#"{"jsonrpc":"2.0","method":"ready"}"#);
     match mode {
+        "root_exits" | "capture_root_exits" => {
+            use std::{
+                os::windows::process::CommandExt,
+                process::{Command, Stdio},
+            };
+            use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+            let ready = Signal::new();
+            let launch = spec("pipe_holder", Termination::Cooperative);
+            let child = Command::new(&launch.executable)
+                .args(&launch.args)
+                .current_dir(&launch.cwd)
+                .env_clear()
+                .env("RPC_FIXTURE_MODE", "pipe_holder")
+                .env("RPC_FIXTURE_EOF", &ready.name)
+                .env(
+                    "RPC_FIXTURE_RELEASE",
+                    std::env::var("RPC_FIXTURE_RELEASE").unwrap(),
+                )
+                .stdin(Stdio::null())
+                .stdout(Stdio::inherit())
+                .stderr(Stdio::inherit())
+                .creation_flags(CREATE_NO_WINDOW.0)
+                .spawn()
+                .unwrap();
+            ready.wait();
+            std::fs::write("descendant.txt", child.id().to_string()).unwrap();
+            send(&format!(
+                r#"{{"jsonrpc":"2.0","method":"descendant","params":{{"pid":{}}}}}"#,
+                child.id()
+            ));
+            if mode == "capture_root_exits" {
+                event("RPC_FIXTURE_READY", true);
+            }
+            // The caller pins both process identities before allowing root exit.
+            event("RPC_FIXTURE_EOF", false);
+            std::process::exit(0);
+        }
         "hold" => {
             eof_hold();
             return;

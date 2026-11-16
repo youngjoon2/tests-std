@@ -7,6 +7,27 @@ use hbs_rpc::*;
 use support::*;
 
 #[test]
+fn both_policies_isolate_a_windowless_console_with_inheritance_control() {
+    // AC4 / WU-3 / F2. The bootstrap creates only a headless console; the peer
+    // proves a no-flag child shares it, then exercises both real transport paths.
+    use std::os::windows::process::CommandExt;
+    use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+    let output = native_fixture_command("console_parent")
+        .creation_flags(CREATE_NO_WINDOW.0)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        output.stdout,
+        [PRELUDE, b"console isolation verified"].concat()
+    );
+}
+
+#[test]
 fn argv_unicode_environment_and_hidden_console() {
     test(async {
         // AC1-5: WU-1..4, WU-9; document 04 section 6 L84, section 7 L95.
@@ -538,7 +559,11 @@ fn oversized_line_and_unread_events_are_bounded_and_fatal() {
             }
         }
         assert!(count <= EVENT_CAPACITY + 1);
+        // F4 / AC24: QueueFull is the terminal stream item, not Ended. Reaping
+        // still completes independently via wait/terminate after the stream ends.
+        assert!(peer.events.next().await.is_none());
         peer.conn().terminate().await.unwrap();
+        assert!(peer.events.next().await.is_none());
     });
 }
 
@@ -574,6 +599,7 @@ fn owned_tree_explicit_drop_and_owner_process_exit_reap_descendants() {
             }
             if mode == "explicit" {
                 peer.conn().terminate().await.unwrap();
+                assert!(peer.processes.iter().all(|process| !alive(process)));
             } else if mode == "drop" {
                 drop(peer.connection.take());
             } else {
@@ -621,4 +647,64 @@ fn cooperative_close_drop_and_caller_unwind_never_force_termination() {
         assert!(alive(&peer.processes[0]));
         peer.release.set();
     });
+}
+
+#[test]
+fn owned_root_exit_reaps_stdout_holding_descendant_before_wait_and_ended() {
+    test(async {
+        // AC17,20,24 / F1,F3: root exits naturally; its live descendant keeps
+        // stdout open. Keep Connection alive to exclude kill-on-drop as evidence.
+        let mut peer = Fixture::start("root_exits", Termination::OwnedTree).await;
+        // The descendant is also libtest: its two prelude lines use inherited stdout.
+        for expected in [b"".as_slice(), b"running 1 test".as_slice()] {
+            let Event::Fault(error) = peer.events.next().await.unwrap() else {
+                panic!()
+            };
+            assert_eq!(error.kind, ErrorKind::InvalidJson);
+            assert_eq!(error.excerpt, expected);
+        }
+        let message = peer.message().await;
+        let params: serde_json::Value =
+            serde_json::from_str(message.field("params").unwrap().get()).unwrap();
+        peer.track(params["pid"].as_u64().unwrap() as u32);
+        assert!(peer.processes.iter().all(alive));
+        peer.eof.set();
+        assert_eq!(peer.conn().wait().await.unwrap().code, Some(0));
+        assert!(peer.processes.iter().all(|process| !alive(process)));
+        assert!(matches!(peer.events.next().await, Some(Event::Ended(_))));
+        assert!(peer.events.next().await.is_none());
+        assert!(peer.connection.is_some());
+    });
+}
+
+#[test]
+fn owned_capture_reaps_stdout_holding_descendant_on_root_exit() {
+    // AC7,17,20 / F1,F3: run cannot finish its captures until the descendant exits.
+    let release = Signal::new();
+    let exit_root = Signal::new();
+    let ready = Signal::new();
+    let mut launch = spec("capture_root_exits", Termination::OwnedTree);
+    let cwd = launch.cwd.clone();
+    env(&mut launch, "RPC_FIXTURE_RELEASE", &release.name);
+    env(&mut launch, "RPC_FIXTURE_EOF", &exit_root.name);
+    env(&mut launch, "RPC_FIXTURE_READY", &ready.name);
+    let worker = std::thread::spawn(move || futures::executor::block_on(run(launch)));
+    ready.wait();
+    let processes: Vec<_> = ["pid.txt", "descendant.txt"]
+        .into_iter()
+        .map(|file| {
+            handle(
+                std::fs::read_to_string(cwd.join(file))
+                    .unwrap()
+                    .parse()
+                    .unwrap(),
+            )
+        })
+        .collect();
+    assert!(processes.iter().all(alive));
+    exit_root.set();
+    let output = worker.join().unwrap().unwrap();
+    assert_eq!(output.exit.code, Some(0));
+    assert!(output.stderr.is_empty());
+    assert!(processes.iter().all(|process| !alive(process)));
 }

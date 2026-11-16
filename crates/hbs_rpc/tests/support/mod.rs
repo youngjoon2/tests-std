@@ -54,6 +54,21 @@ pub fn env(spec: &mut LaunchSpec, key: &str, value: impl Into<OsString>) {
         }
     }
 }
+pub fn native_fixture_command(mode: &str) -> std::process::Command {
+    // Test bootstrap deliberately does not use the transport under test. Its
+    // explicit CREATE_NO_WINDOW gives console-isolation tests their own session.
+    let launch = spec(mode, Termination::Cooperative);
+    let mut command = std::process::Command::new(&launch.executable);
+    command
+        .args(&launch.args)
+        .current_dir(&launch.cwd)
+        .env_clear();
+    let Environment::ExplicitOnly(pairs) = launch.environment else {
+        panic!()
+    };
+    command.envs(pairs);
+    command
+}
 pub fn raw(text: &str) -> Box<RawValue> {
     RawValue::from_string(text.into()).unwrap()
 }
