@@ -1,8 +1,8 @@
 # 문서 접점 제안 — hbs_doc
 
-- 상태: 읽기 쪽은 T005, 편집 쪽은 T006 병합으로 확정. 행 비교·적용과 외부 참조 찾기는 T012 r1 제안이며 리뷰·병합 전에는 확정 접점이 아니다.
+- 상태: 읽기 쪽은 T005, 편집 쪽은 T006, 행 비교·적용과 외부 참조 찾기는 T012 병합으로 확정. T018 r1은 확정된 접점 1의 명령 이름 둘레 공백 처리 변경과 행별 이름 판독 추가 제안이며, 리뷰·병합 전에는 이 변경이 확정 접점이 아니다.
 - 범위: UTF-8 원문의 무손실 읽기, 원문·폼 편집, 묶음 이력, revision, 행 비교·선택 적용과 외부 참조 찾기. 일반 의존성 0개, IO·명령 지식·실행 의미 없음.
-- 근거: 문서 02 §1 L9~L30, §2 L35~L46, §5 L82~L88; `interfaces.md` 4.1; HC-146~HC-150, HC-186~HC-187. r2 수정 전달에 인용된 main b1390ac의 가정 변경을 반영한다.
+- 근거: 문서 02 §1 L9~L30, §2 L35~L46, §5 L82~L88; `interfaces.md` 4.1; HC-146~HC-150, HC-186~HC-188, HC-191. T018의 명령 이름 둘레 공백 규칙은 HC-191에 기대며 연동 미검증이다.
 
 ## 1. 보장과 구현 범위
 
@@ -38,6 +38,7 @@
 | `diagnostics()` | `DiagnosticKind`, `Severity`, 물리 행 번호, 원문 `Span`. 메시지 문자열 분기 불필요. |
 | `Cell::span/decoded/input/column/assumptions` | CSV 원문 범위, 인용을 푼 텍스트 또는 미확정, 입력 상태, 컬럼 역할, 적용 가정. |
 | `Row::tc/sequence/window_time` | `Reading<u64>`: 읽힌 정수 또는 Empty/DashAsEmpty/Unresolved와 근거 가정. |
+| `Row::command_name()` | `Result<&str, LookupUncertainty>`: CSV 해석 뒤의 이름 또는 읽지 못한 이유. 행 찾기와 같은 판단이며 기존 셀 값·진단은 바꾸지 않는다(T018 제안, 9.2절). |
 | `Row::params`, `Params::lookup` | 순서 있는 쌍 전체, 키 존재·유일성·대소문자 모호성을 구분한 조회 결과. |
 | `ParamPair` | 쌍·키·값의 원문 범위, 키 텍스트, 값 상태. 오류 쌍도 남는다. |
 
@@ -224,6 +225,8 @@ fn documents() -> Result<Vec<Document>, hbs_doc::ParseError> {
 
 T012 공용 비교 fixture: `fixtures::DIFF_BASE`/`DIFF_TARGET` (`diff-base.csv`/`diff-target.csv`). 둘 다 `ALL`에도 들어 있다. 명백한 가짜 명령·값만 사용하며 LF와 끝 줄바꿈이 있다. 서로 떨어진 두 변경 중 첫째는 Params, 둘째는 TC/Sequence 변경이다. 기준본에는 떨어진 슬롯 1/1의 `FakeEcho`가 두 번 있어 조회 결과가 모호다. 뷰/모델은 파일 IO 없이 비교 선택·양쪽 슬롯 표시·모호 후보 표시에 사용할 수 있다. 그 계약과 바이트 성질은 `shared_proposal_fixture_has_two_independent_changes_and_ambiguous_lookup`가 고정한다.
 
+T018 공용 이름 fixture: `fixtures::COMMAND_NAMES` (`command-names.csv`, `ALL`에도 포함). 명백한 가짜 이름, 인용된 둘레 공백, 빈 명령, `-`, 안쪽 공백이 있는 이름, 깨진 CSV 셀을 담는다. 모델은 `Row::command_name()`으로 읽힌 이름과 사유를 구분할 수 있다. `tests/command_name_contract.rs`가 행 찾기와의 판단 일치 및 원문 보존을 검증한다.
+
 ## 8. 행 비교와 선택 적용 (T012 제안)
 
 ### 8.1 공개 표면
@@ -303,7 +306,7 @@ fn review_example() -> Result<(), Box<dyn std::error::Error>> {
 
 측정: `cargo run --release --locked -p hbs_doc --example measure_diff`. 가짜 데이터 5천/1만 행(헤더 별도), 각각 떨어진 세 변경, 워밍업 1회 뒤 5회다. 입력 파싱/기준 복제는 시간에서 빼고 비교 생성과 전체 적용을 각각 잰다. 매 사례의 이력은 버린다. 측정 전용 allocator는 요청된 live heap의 추가 최고치와 비교 중 최대 단일 할당을 센다. OS 작업 집합이나 allocator 내부 오버헤드 측정은 아니다. 5천→1만 행의 증가와 소스의 벡터 수명 검토로 곱에 비례하는 메모리를 쓰지 않는지 확인한다. 큰 입력은 이 측정에만 쓰고 시간 통과 기준은 없다. 결과는 T012 보고서에 적는다.
 
-## 9. 외부 참조로 행 찾기 (T012 제안)
+## 9. 외부 참조로 행 찾기 (T012 확정, T018 변경 제안)
 
 ### 9.1 입력과 정상 결과
 
@@ -320,10 +323,14 @@ fn review_example() -> Result<(), Box<dyn std::error::Error>> {
 
 ### 9.2 이름과 번호의 읽기 규칙
 
-- 이름 비교는 HC-188의 ASCII 글자에만 대소문자 무시를 적용한다. 그 밖의 글자는 그대로 견주고 Unicode 정규화도 하지 않는다. `ÄFake`와 `ÄfAKE`는 같고 `äfake`는 다르다. 이 적용 범위는 T012 매니저 결정이며 **연동 미검증**이다. `ROW_LOOKUP_ASSUMPTIONS`는 HC-146/147/149/188 근거를 내보낸다.
+- 이름 비교는 HC-188의 ASCII 글자에만 대소문자 무시를 적용한다. 그 밖의 글자는 그대로 견주고 Unicode 정규화도 하지 않는다. `ÄFake`와 `ÄfAKE`는 같고 `äfake`는 다르다. 이 적용 범위는 T012 매니저 결정이며 **연동 미검증**이다. `ROW_LOOKUP_ASSUMPTIONS`는 HC-146/147/149/188/191 근거를 내보낸다.
 - alias 목록은 알지 못한다. 문서가 `WaitTime`이고 참조가 `waittime`이면 이름이 일치하지만 `Wait`이면 일치하지 않는다. 문서가 `Wait`이고 참조가 `WaitTime`인 경우도 같다. 이름이 안 맞으면 슬롯까지다. 이 결과는 실행기에서 서로 다른 명령이라는 판정이 아니다(문서 02 §1 L29).
-- 이름을 trim하지 않으며 지원 여부·의미를 추론하지 않는다. 알려지지 않은 명령도 같은 철자이면 조회할 수 있다. 빈 command 또는 `-` 참조는 명령 미제공(None)으로 바꾸지 않고 `UnresolvedReference`다.
+- CSV 해석 뒤의 명령 셀 값에 **둘레 공백**이 있으면 이름으로 비교하지 않고 `LookupUncertainty::Unresolved(Uncertainty::SurroundingWhitespace)`로 남긴다(HC-191, 연동 미검증). 후보로 넣지도, 다른 이름으로 단정해 누락시키지도 않는다. 참조로 온 이름에도 같은 규칙을 적용해 Command 컬럼의 `UnresolvedReference`로 돌려준다. 셀·참조를 trim하거나 고쳐 쓰지 않고, 공백을 지운 값으로 견주지 않는다.
+- 둘레 공백은 번호와 이름이 공유하는 내부 판별 함수의 `value.trim() != value`로 감지한다. Rust `str::trim()`/`char::is_whitespace`의 Unicode `White_Space` 범위이며 ASCII 공백·탭·U+00A0·U+3000을 포함한다. trim 결과는 감지에만 쓰고 이름이나 번호로 채택하지 않는다. 이 범위가 hilbench의 공백 정의라는 뜻은 아니다. 이름 안쪽의 공백이나 보이지 않는 문자, alias·명령 지식 쪽의 공백 처리 규칙을 추가로 정하지 않는다.
+- 지원 여부·의미는 추론하지 않는다. 둘레 공백이 없는 알려지지 않은 명령도 같은 철자이면 조회할 수 있다. 빈 command 또는 `-` 참조는 명령 미제공(None)으로 바꾸지 않고 `UnresolvedReference`다.
 - 번호는 문서 셀과 **같은 내부 정수 읽기 함수**를 사용한다(HC-149). 양의 표준 ASCII 10진 표기, u64 이내만 읽힌다. `0`은 ZeroIdentity, 앞자리 0은 LeadingZeroIdentity, 부호는 SignedIdentity, 빈 값은 EmptyIdentity, `-`는 DashIdentity, 둘레 공백은 SurroundingWhitespace, 다른 글자는 NonDecimalInteger, 범위 초과는 IntegerOverflow다. 이런 참조는 `UnresolvedReference`이며 0·음수·빈 번호를 슬롯 없음으로 취급하지 않는다. u64는 Studio 표현 한도다.
+
+`Row::command_name() -> Result<&str, LookupUncertainty>`는 행 하나에 대해 위 이름 판독을 공개한다. `Ok(name)`은 CSV 해석 뒤의 전체 값을 그대로 빌려 주며, `Err`는 둘레 공백(`Unresolved(SurroundingWhitespace)`), 빈 셀(`Empty`), `-`(`Unresolved(DashIdentity)`), 셀 해석의 미확정(`Unresolved(reason)`), 의미 컬럼을 읽을 수 없음(`Unavailable`)을 구분한다. `Document::lookup`이 이 메서드를 직접 사용하므로 동일 행의 이름 판독과 사유가 같다. 슬롯 관련성은 별도여서 번호가 다른 행은 찾기 결과에서 제외된다. 기존 `Cell::decoded()/input()`과 문서 진단은 그대로이며, 이름 판독이 명령 지식에 등록되었음이나 실행 가능함을 보장하지 않는다.
 
 ### 9.3 읽지 못한 행과 거절
 
@@ -335,7 +342,7 @@ fn review_example() -> Result<(), Box<dyn std::error::Error>> {
 
 1. TC 또는 Sequence 중 **읽힌 값 하나라도 요청과 다르면** 그 행을 제외할 수 있다. 다른 번호의 의미를 추측해서 제외하지 않는다.
 2. 그 외 행에서 번호 하나라도 비었거나 `-`/0/앞자리 0/미확정이면 Incomplete에 포함한다. 읽힌 명령이 요청과 달라도 슬롯의 존재·범위를 확정할 수 없으므로 포함한다.
-3. 두 번호가 일치하면 그 슬롯의 행 목록에 넣는다. command가 주어진 조회에서 명령 셀이 비었거나 `-`이거나 읽을 수 없으면 Incomplete에 포함한다. command가 없는 슬롯 조회는 그 행을 그대로 반환하며 명령 해석을 요구하지 않는다.
+3. 두 번호가 일치하면 그 슬롯의 행 목록에 넣는다. command가 주어진 조회에서 명령 셀에 둘레 공백이 있거나, 비었거나 `-`이거나 읽을 수 없으면 Incomplete에 포함한다. 둘레 공백 행은 이름 일치 후보가 아니며, 그것만 있는 슬롯도 `Incomplete { observed: SlotOnly, ... }`다(HC-191). command가 없는 슬롯 조회는 그 행을 그대로 반환하며 명령 해석을 요구하지 않는다.
 4. 미확정 구역, 깨진 행, 모르는 헤더 아래처럼 번호를 해석하지 못한 모든 데이터 후보를 포함한다. 열린 인용 뒤의 주석/빈 행처럼 보이는 줄도 포함한다. 확정된 헤더·주석·빈 행은 후보가 아니다(HC-022/146).
 5. Params만 깨졌지만 TC/Sequence/Command를 읽는 데 문제가 없는 행은 정상 후보로 유지한다. Params나 결과 순서로 후보를 줄이지 않는다.
 
@@ -362,9 +369,12 @@ fn lookup_example() -> Result<(), hbs_doc::ParseError> {
 
 `tests/lookup_contract.rs`는 문서 02 §1 L9~L11에서 `1,1,ExpectCanRx`의 정확 일치, HC-028 반복 모호성과 HC-149 비인접 행, 슬롯/없음 경계, ASCII/alias 정책, 양쪽 번호 읽기 일치, 미확정 행을 고정한다. 기대값은 문서 예시와 위 Studio 결정으로 계산한다.
 
+`tests/command_name_contract.rs`는 HC-191의 인용·비인용 앞뒤 공백, 탭·Unicode 공백, 참조 거절, 이름 없는 슬롯 조회와 다른 슬롯 제외, 공개 행 판독과 찾기의 일치, 셀·진단·행 비교·적용 보존을 검증한다.
+
 ### 9.4 호출자가 가정하면 안 되는 것
 
 - Exact가 실행된 바로 그 행이라는 증명은 아니다. 알려진 TC/Sequence/이름으로 현재 스냅샷에서 유일하다는 뜻뿐이다. 실제 결과와 입력의 순서·수 대응은 미정이다(HC-175).
 - 결과/오류/진행 참조는 요청 또는 실행 당시 문서 복사본에서 조회해야 한다. 다른 revision의 결과를 현재 문서 것으로 보이면 안 된다(I3, 문서 05 §5).
 - 다른 Document의 RowId와 대응하거나, diff의 기준·대상 ID가 같은 실행 행을 뜻한다고 가정하지 않는다. 외부 원본 행 ID는 제안 P4/HC-181이며 구현하지 않았다.
 - 검사 오류 객체의 키·외부 줄 번호 기준(HC-166), Parameters와 Params의 관계, alias의 의미는 이 접점이 확정하지 않는다. 빈 값/없음/미확정을 기본값·PASS로 바꾸지 않는다.
+- 둘레 공백으로 읽지 못했다는 것은 hilbench가 그 행을 같은 이름으로 본다거나 다른 이름으로 본다는 뜻이 아니다(HC-191). 어느 쪽으로도 단정하지 않으며, 호출자가 공백을 지운 이름으로 후보를 다시 골라서는 안 된다.

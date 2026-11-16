@@ -108,10 +108,16 @@ fn ascii_only_names_and_literal_aliases_without_normalization() {
         doc.lookup(reference("1", "3", Some("e\u{301}"))),
         Ok(RowLookup::SlotOnly { .. })
     ));
-    assert!(matches!(
+    // HC-191 / T018: a reference with surrounding whitespace is unreadable, not a nonmatch.
+    assert_eq!(
         doc.lookup(reference("1", "1", Some(" WaitTime"))),
-        Ok(RowLookup::SlotOnly { .. })
-    ));
+        Err(LookupError::UnresolvedReference {
+            problems: vec![LookupProblem {
+                column: Column::Command,
+                reason: LookupUncertainty::Unresolved(Uncertainty::SurroundingWhitespace),
+            }],
+        })
+    );
 }
 
 #[test]

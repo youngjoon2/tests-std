@@ -549,6 +549,11 @@ fn integer(
     Reading { input, assumptions }
 }
 
+// HC-149/191 share Rust's Unicode whitespace definition. Detection never changes the value.
+fn has_surrounding_whitespace(value: &str) -> bool {
+    value.trim() != value
+}
+
 // One numeric reader for decoded document cells and decoded external reference values (HC-149).
 fn integer_input(input: Input<&str>, time: bool) -> Input<u64> {
     match input {
@@ -557,7 +562,7 @@ fn integer_input(input: Input<&str>, time: bool) -> Input<u64> {
         Input::DashAsEmpty => Input::DashAsEmpty,
         Input::Unresolved(reason) => Input::Unresolved(reason),
         Input::Value(value) => {
-            let reason = if !time && value.trim() != value {
+            let reason = if !time && has_surrounding_whitespace(value) {
                 Some(Uncertainty::SurroundingWhitespace)
             } else if !time && value == "0" {
                 Some(Uncertainty::ZeroIdentity)

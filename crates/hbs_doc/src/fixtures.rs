@@ -17,9 +17,16 @@ pub const DIFF_TARGET: Fixture = Fixture {
     bytes: include_bytes!("../fixtures/diff-target.csv"),
 };
 
+/// Fake names for shared command reading: readable, whitespace, empty, dash, malformed CSV.
+pub const COMMAND_NAMES: Fixture = Fixture {
+    name: "command-names.csv",
+    bytes: include_bytes!("../fixtures/command-names.csv"),
+};
+
 pub const ALL: &[Fixture] = &[
     DIFF_BASE,
     DIFF_TARGET,
+    COMMAND_NAMES,
     Fixture {
         name: "doc02-csv.csv",
         bytes: include_bytes!("../fixtures/doc02-csv.csv"),
