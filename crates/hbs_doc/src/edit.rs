@@ -4,8 +4,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::{
-    Cell, Column, Document, HeaderStatus, Input, LineEnding, LineKind, Row, RowId, Span,
-    Uncertainty,
+    Cell, Column, DiffApplyError, Document, DocumentDiff, HeaderStatus, Input, LineEnding,
+    LineKind, Row, RowId, Span, Uncertainty,
 };
 
 /// Monotone within one Editor, including undo/redo. Not a content hash or a global identity.
@@ -171,6 +171,37 @@ impl Editor {
                 current = Arc::new(document);
             }
         }
+        self.publish(current, next_id)
+    }
+
+    /// Apply selected diff indices against the exact base bytes, in one raw-edit history step.
+    /// Selection order is immaterial; duplicates and unknown indices are explicit rejections.
+    pub fn apply_diff(
+        &mut self,
+        diff: &DocumentDiff,
+        selected: &[usize],
+    ) -> Result<EditOutcome, DiffApplyError> {
+        let patches = diff
+            .selected_patches(&self.document, selected)?
+            .into_iter()
+            .map(|(span, text)| Patch { span, text })
+            .collect();
+        let mut next_id = self.next_id;
+        let current =
+            replace(&self.document, patches, None, &mut next_id).map_err(DiffApplyError::Edit)?;
+        match current {
+            Some(document) => self
+                .publish(Arc::new(document), next_id)
+                .map_err(DiffApplyError::Edit),
+            None => Ok(self.outcome(false)),
+        }
+    }
+
+    fn publish(
+        &mut self,
+        current: Arc<Document>,
+        next_id: Option<usize>,
+    ) -> Result<EditOutcome, EditError> {
         // A byte/identity-neutral transaction does not invalidate redo or allocate a revision.
         let changed = !current.same_content(&self.document)
             || !current

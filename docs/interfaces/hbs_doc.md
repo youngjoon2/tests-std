@@ -1,7 +1,7 @@
 # 문서 접점 제안 — hbs_doc
 
-- 상태: 읽기 쪽은 T005 병합으로 확정. 편집 쪽은 T006 r2 제안이며 리뷰·병합 전에는 확정 접점이 아니다.
-- 범위: UTF-8 원문의 무손실 읽기와 원문·폼 편집, 묶음 이력, revision. 일반 의존성 0개, IO·명령 지식·실행 의미 없음.
+- 상태: 읽기 쪽은 T005, 편집 쪽은 T006 병합으로 확정. 행 비교·적용과 외부 참조 찾기는 T012 r1 제안이며 리뷰·병합 전에는 확정 접점이 아니다.
+- 범위: UTF-8 원문의 무손실 읽기, 원문·폼 편집, 묶음 이력, revision, 행 비교·선택 적용과 외부 참조 찾기. 일반 의존성 0개, IO·명령 지식·실행 의미 없음.
 - 근거: 문서 02 §1 L9~L30, §2 L35~L46, §5 L82~L88; `interfaces.md` 4.1; HC-146~HC-150, HC-186~HC-187. r2 수정 전달에 인용된 main b1390ac의 가정 변경을 반영한다.
 
 ## 1. 보장과 구현 범위
@@ -17,8 +17,8 @@
 | edit/undo/redo의 revision, 내용 동등성 | **T006에서 테스트로 보임.** `Revision`과 바이트 동일성 `Document::same_content`를 분리. 무변경 처리는 6.3절. |
 | 생략·빈 값·0·false·빈 셀·dash 구분 | **이번에 테스트로 보임.** `ParamLookup`, `Input`, `ParamValue`와 셀 원문으로 구분한다. |
 | CSV 다음 Params, 인용 구분자 보존, 첫 =, 깨진 쌍 진단 | **이번에 테스트로 보임.** CSV 인용을 푼 다음 Params를 읽고 원래 CSV 바이트 범위로 진단한다. |
-| 외부 참조를 정확/모호/슬롯까지/없음으로 대응 | **다음 작업.** `Document::row(RowId)`는 이미 가진 내부 ID의 조회일 뿐 외부 참조 찾기가 아니다. |
-| 행 단위 비교 적용 시 대상 바이트 재현 | **다음 작업.** diff API 없음. |
+| 외부 참조를 정확/모호/슬롯까지/없음으로 대응 | **T012에서 테스트로 보임.** `Document::lookup`은 완전한 조회일 때 네 결과를 반환한다. 단정할 수 없는 참조·행은 별도 typed error와 후보·사유로 드러낸다(9절). |
+| 행 단위 비교 적용 시 대상 바이트 재현 | **T012에서 테스트로 보임.** `Document::diff`, `Editor::apply_diff`. 임의의 작은 두 문서의 전체·빈·부분 선택을 속성 테스트로 확인한다(8절). |
 | 인접 행, 정수 입력, 실행 순서에 의존하지 않음 | **이번에 테스트로 보임.** 떨어진 슬롯 행을 묶고, 정수 미확정은 슬롯에 넣지 않으며, TC·슬롯·행은 파일의 첫 등장 순서다. |
 
 실제 hilbench 연동 검증은 하지 않았다. 읽힌 값이 hilbench 검사 성공·실행 가능·HW PASS를 뜻하지 않는다.
@@ -92,7 +92,7 @@ WindowTime과 Timeout 동시 사용은 Error다(문서 02 §1 L28). Timeout은 �
 
 u64는 Studio 읽기 결과의 표현 한도이며 hilbench의 허용 범위라는 뜻이 아니다. `IntegerOverflow`에도 원문은 남는다. 실행 순서, Action/Expect/Wait, 시간 합산, command/alias 유효성은 이 모듈의 일이 아니다.
 
-## 6. 편집 접점 (T006 제안)
+## 6. 편집 접점 (T006 확정)
 
 ### 6.1 소유권과 호출
 
@@ -184,7 +184,7 @@ ID는 TC#/Sequence/명령/내용 해시와 무관하다. 읽기 쪽 `row(id)`는
 - Move/Duplicate 결과 대상이 주석/헤더가 되거나 확정된 행 경계를 잃어 행으로 연결할 수 없으면 `RowUnavailableAtDestination`으로 거절한다. 물리 오프셋이 맞는 미확정 후보를 성공한 이동/복제 결과로 취급하지 않는다. 원문 편집으로 한 임의 재배치는 Move의 ID 유지 보장이 아니다.
 - 새로운 번호·명령의 유효성, 편집의 실행 영향, hilbench 검사 성공을 보장하지 않는다. 모든 CSV/Params 표기 근거는 HC-146/150의 **연동 미검증 가정**이다.
 
-행 단위 비교와 외부 참조 찾기는 다음 작업이다. Editor는 저장 경로/IO, 선택, 여러 문서 조율, stale 결과 적용 정책을 소유하지 않는다.
+행 단위 비교와 외부 참조 찾기는 8·9절의 T012 제안이다. Editor는 저장 경로/IO, 화면의 선택, 여러 문서 조율을 소유하지 않는다. `apply_diff`는 기준 바이트 불일치만 거절하며 외부 작업의 revision/낡음 표시는 여전히 모델 계층의 책임이다.
 
 ## 7. 다른 작업이 쓸 fixture
 
@@ -221,3 +221,150 @@ fn documents() -> Result<Vec<Document>, hbs_doc::ParseError> {
 `tests/edit_properties.rs`는 고정 seed로 각 512회, 임의 원문 치환의 지역성/ID, 폼 셀 지역성, Params의 다른 쌍 보존, 임의 원문·폼 편집 열의 모든 undo/redo 상태 복원을 검사한다. 행 조작 생성 시험은 최대 8행의 문서에서 BOM·주석·빈 행·혼합 줄바꿈·끝 개행 유무·인용·Unicode·원본과 목적지를 바꾸며 매 사례에 추가/삭제/복제/이동을 모두 적용한다. 독립적인 원문 조각 목록으로 기대 바이트와 ID 순서를 계산한다. Params 생성 시험은 최대 6쌍의 빈 값/빈 셀/dash·인용/비인용·중첩 구분자를 조합하여 추가/제거/키 변경/값 변경을 적용하고 다른 쌍의 바이트를 보존하는지 확인한다(쌍이 없을 때는 추가만 가능). 매 편집 뒤 독립 파싱과 구조·셀·Params·진단을 비교하며 새 행/Params 생성 시험도 undo/redo의 바이트와 ID 복원을 확인한다. 각 사례의 Editor와 이력은 다음 사례로 넘기지 않는다.
 
 편집 측정: `cargo run --release --locked -p hbs_doc --example measure_edit`. 1만 행 중 가운데 데이터 행의 Description 한 셀을 바꾸고 undo한다. 워밍업 한 번 뒤 31회, 전체 원문 치환·파싱·구조와 ID 색인 갱신·이력 갱신을 포함한 apply 시간과 undo 시간을 나노초 단위로 출력한다. 파일 IO·계획·그리기는 포함하지 않는다. 최소/중앙/최대값과 실행 결과는 T006 보고서에 기록한다.
+
+T012 공용 비교 fixture: `fixtures::DIFF_BASE`/`DIFF_TARGET` (`diff-base.csv`/`diff-target.csv`). 둘 다 `ALL`에도 들어 있다. 명백한 가짜 명령·값만 사용하며 LF와 끝 줄바꿈이 있다. 서로 떨어진 두 변경 중 첫째는 Params, 둘째는 TC/Sequence 변경이다. 기준본에는 떨어진 슬롯 1/1의 `FakeEcho`가 두 번 있어 조회 결과가 모호다. 뷰/모델은 파일 IO 없이 비교 선택·양쪽 슬롯 표시·모호 후보 표시에 사용할 수 있다. 그 계약과 바이트 성질은 `shared_proposal_fixture_has_two_independent_changes_and_ambiguous_lookup`가 고정한다.
+
+## 8. 행 비교와 선택 적용 (T012 제안)
+
+### 8.1 공개 표면
+
+| 표면 | 계약 |
+|---|---|
+| `Document::diff(&Document) -> DocumentDiff` | 호출 대상이 기준본, 인자가 대상본. 두 원문을 소유한 불변 제안이며 IO·정규화·명령 지식 없이 비교한다. |
+| `DocumentDiff::base_source()/target_source()` | 비교 당시의 전체 원문. 기존 Document와 수명이 독립이다. |
+| `changes() -> &[LineChange]` | 원문 순서의 변경 구간. 인덱스는 0부터이고 이 비교 결과 안에서만 유효하다. |
+| `LineChange { kind, part, base, target }` | 추가/삭제/변경(`ChangeKind`)과 BOM/물리 행(`ChangePart`), 양쪽 범위. 행 이동이라는 별도 종류는 없다. |
+| `DiffRange { physical_lines, span, lines }` | 물리 행 범위, 원문 바이트 범위, 각 물리 행의 소속. 추가의 기준 쪽/삭제의 대상 쪽은 빈 범위다. |
+| `DiffLine { number, row, slot }` | 물리 행 번호, 해당 쪽 문서 내부의 RowId 또는 없음, `SlotKey { tc, sequence }` 또는 없음. 헤더·주석·빈 행·번호 미확정·미확정 구역은 슬롯 없음이다. |
+| `base_text(index)/target_text(index) -> Option<&str>` | 그 구간의 정확한 원문(줄바꿈 포함). 인덱스 범위 밖이면 None이다. |
+| `Editor::apply_diff(&DocumentDiff, &[usize]) -> Result<EditOutcome, DiffApplyError>` | 선택한 구간을 기존 원문 치환 엔진에 한꺼번에 전달하고 한 번 파싱·한 번 이력 공개한다. 폼 편집과 같은 undo/redo를 사용한다. |
+
+`physical_lines`는 **1부터 시작하는 반개구간**이다. 예: `2..4`는 물리 행 2·3, `2..2`는 2행 앞의 삽입 지점이다. 마지막 행 다음 지점은 `(행 수+1)..(행 수+1)`이다. 끝 줄바꿈 뒤에 가상 빈 행은 없다. `Span`은 다른 읽기 표면과 같은 UTF-8 바이트 좌표다.
+
+맨 앞 BOM은 물리 행과 독립된 한 변경이다(`part=Bom`, `physical_lines=1..1`, `lines=[]`). 해당 쪽 바이트 범위는 BOM이 있으면 `0..3`, 없으면 `0..0`이다. BOM만 다른 문서에서 첫 물리 행은 변경으로 나오지 않는다. BOM과 첫 행이 동시에 바뀌어도 각각 선택할 수 있다. 중간 BOM 문자는 일반 행 원문의 일부다.
+
+### 8.2 행 대응과 선택 규칙
+
+비교 단위는 줄바꿈까지 포함한 **물리 행의 정확한 원문**이다. LF/CRLF/CR, 공백, CSV 인용, 끝 줄바꿈 유무를 서로 다르게 본다. 파싱에 실패한 행·모르는 헤더·열린 인용 구역도 그대로 비교한다. 의미상 같은 값인지로 줄을 묶지 않는다(I1, 문서 02 §5 L82).
+
+동일 행의 최장 공통 부분열(LCS)을 경계로 삼아 그 사이의 최대 변경 구간을 만든다. 같은 원문의 반복 행이 있어 대응이 여러 가지일 때는 다음의 결정적인 Studio 표시 정책을 따른다. 실행 행 대응에 관한 가정은 아니다(문서 02 §5 L84, HC-028).
+
+1. 각 부분 문제에서 앞쪽의 같은 행을 먼저 모두 연결한다.
+2. 남은 부분에서 뒤쪽의 같은 행을 모두 연결한다.
+3. 가운데 기준 행이 하나면 대상에서 처음 일치하는 행과 연결한다.
+4. 그 외에는 기준 구간을 `len/2`에서 나누는 Hirschberg LCS를 사용한다. 두 부분 LCS 길이의 합이 같은 대상 분할점 중 가장 작은 인덱스를 택하고, 왼쪽부터 재귀 처리한다.
+
+따라서 `A,A → A`는 두 번째 A 삭제다. `A,B → B,A`는 처음 A 삭제와 끝 A 추가다. `A,B,B,Z → X,B,Z`는 앞의 A,B를 X로 바꾸고 뒤의 B,Z를 유지한다. 모두 줄바꿈이 같은 경우의 예다. 이름·TC/Sequence·RowId로 반복 행을 구분하거나 이동 행의 ID를 잇지 않는다.
+
+- 맞닿은 추가·삭제·변경은 같은 행 경계가 없으므로 하나의 구간이다. 구간 안을 다시 나눠 선택하는 기능은 없다. 서로 다른 행 변경 구간은 겹치지 않으며 적어도 한 개의 동일 행으로 분리된다.
+- 선택 목록의 순서는 결과에 영향을 주지 않는다. 중복 인덱스는 거절한다. BOM 구간과 첫 행 구간은 맞닿아도 별개이며 항상 BOM 다음 행 순서로 치환한다.
+- 전체 선택은 대상본 바이트를 재현한다. 빈 선택은 기준본과 이력·revision·redo를 그대로 둔다. 부분 선택은 각 선택 구간만 대상 원문으로 치환하며 나머지 바이트는 기준본 그대로다.
+- 하나의 구간이 여러 슬롯에 걸칠 수 있다. 양쪽 `lines`의 슬롯 목록을 그대로 제공한다. TC/Sequence 변경 전후 슬롯이 모두 보이며, 떨어진 행도 번호가 같으면 같은 `SlotKey`다(HC-149). 슬롯 단위 UI 묶음·수락은 호출자 책임이다.
+- 부분 적용 후 문법이나 슬롯 구성이 달라질 수 있다. 선택하지 않은 바이트도 헤더/열린 인용의 영향으로 해석이 달라질 수 있으며, 전체 재파싱 결과와 진단을 보여 줘야 한다. 그 바이트를 자동 수리하지 않는다.
+
+### 8.3 적용·ID·거절
+
+적용은 구조에서 CSV를 재조립하지 않고 기존 원문 치환 엔진을 사용한다. 선택한 모든 치환을 **기준 좌표에서 동시에** 적용하여 중간 문서를 공개하지 않는다. 성공하면 undo 한 번으로 원문과 ID 대응 모두 돌아간다(AI-4, `overview.md` 7장 2번).
+
+행 ID는 6.4절의 원문 Replace 정책이다. 선택하지 않은 온전한 물리 행이 적용 후에도 데이터 후보로 남으면 ID가 유지된다. 한 변경 구간의 첫 새 데이터 후보는 첫 영향받은 행의 ID를 이어 받고, 나머지 새 후보는 새 ID다. 완전 삭제 ID는 다른 행에 넘기지 않는다. 헤더·주석·빈 행으로 바뀌어 후보가 사라지면 현재 rows에서 그 ID도 사라진다. 대상본의 RowId를 복사하지 않는다. 여러 행의 변경을 한 구간으로 선택하는 것이 각 행에 별도 SetCell을 하는 것과 같은 ID 정책이라는 뜻은 아니다.
+
+| `DiffApplyError` | 의미 |
+|---|---|
+| `BaseMismatch` | 현재 원문이 비교 기준본과 바이트 하나라도 다르다. 빈 선택도 이 검사를 먼저 거친다. 위치 보정이나 3-way merge를 하지 않는다. |
+| `UnknownChange(index)` | 선택 인덱스가 이 비교 결과에 없다. |
+| `DuplicateChange(index)` | 같은 구간을 두 번 선택했다. |
+| `Edit(EditError)` | 기존 편집 엔진의 거절. 예: ID/revision 발급 한도. |
+
+모든 거절은 문서·ID 발급·revision·undo·redo를 그대로 둔다. 기준 검사는 내용 동등성만 사용한다. 별도로 읽었지만 바이트가 같은 문서에도 적용할 수 있으며, 그 편집기의 기존 ID 정책을 따른다. 이것은 두 Document의 ID를 잇는 기능이 아니다. revision 연결과 현재/낡음 표시는 모델 계층이 계속 맡는다(I3). 일부 적용한 뒤 같은 제안의 나머지를 두 번째 호출로 적용하면 현재 원문이 달라 `BaseMismatch`가 된다. 적용 전에 선택을 모으거나 새 기준으로 다시 비교해야 한다.
+
+```rust
+use hbs_doc::{Document, Editor, fixtures};
+
+fn review_example() -> Result<(), Box<dyn std::error::Error>> {
+    let mut editor = Editor::new(Document::parse(fixtures::DIFF_BASE.bytes)?);
+    let revision = editor.revision(); // 모델 계층은 이 값과 제안을 함께 보관
+    let target = Document::parse(fixtures::DIFF_TARGET.bytes)?;
+    let proposal = editor.document().diff(&target);
+    assert_eq!(proposal.changes().len(), 2);
+    assert_eq!(editor.revision(), revision);
+    editor.apply_diff(&proposal, &[1])?;
+    editor.undo()?; // 선택한 모든 구간을 한 번에 되돌림
+    Ok(())
+}
+```
+
+### 8.4 비용과 검증
+
+비교 중 두 LCS 점수 벡터는 대상 행 수에 비례하고 재귀 전에 해제한다. 행 참조·일치 쌍·변경 메타데이터도 행 수의 합에 비례한다. 결과는 기준·대상 원문을 각각 한 번 소유한다. 총 보조 메모리는 `O(n+m+원문 바이트 수)`이며 `n*m` 행렬이나 전체 탐색 경로를 보관하지 않는다. 최악의 비교 시간은 `O(n*m)`회 행 비교다(행 텍스트 비교 비용 별도). 따라서 모델 계층은 PF-3에 따라 백그라운드에서 준비한다.
+
+적용은 한 번의 원문 생성·파싱·ID 대응 계산이다. 기존 엔진의 ID 대응은 행 수와 선택 구간 수의 곱만큼 순회할 수 있지만 메모리는 그 곱만큼 할당하지 않는다. 유지한 undo/redo 상태의 메모리는 기존 6.3절과 같다.
+
+`tests/diff_contract.rs`는 종류·범위·원문·슬롯·반복 대응·BOM·이력·거절을 고정한다. `tests/diff_properties.rs`는 고정 seed로 두 그룹 각 256회 수행한다. 임의 작은 UTF-8 두 문서의 전체·빈·부분 선택, 독립 파싱과 구조·셀·Params·진단 일치, 유지된 행 ID와 한 번의 undo/redo를 검사한다. 최대 12행의 반복 입력은 작은 독립 LCS 표로 동일 행이 최대한 유지되는지도 확인한다. 이 테스트용 작은 표는 제품 알고리즘에 사용하지 않는다. 사례 간 Editor나 이력을 쌓지 않는다.
+
+측정: `cargo run --release --locked -p hbs_doc --example measure_diff`. 가짜 데이터 5천/1만 행(헤더 별도), 각각 떨어진 세 변경, 워밍업 1회 뒤 5회다. 입력 파싱/기준 복제는 시간에서 빼고 비교 생성과 전체 적용을 각각 잰다. 매 사례의 이력은 버린다. 측정 전용 allocator는 요청된 live heap의 추가 최고치와 비교 중 최대 단일 할당을 센다. OS 작업 집합이나 allocator 내부 오버헤드 측정은 아니다. 5천→1만 행의 증가와 소스의 벡터 수명 검토로 곱에 비례하는 메모리를 쓰지 않는지 확인한다. 큰 입력은 이 측정에만 쓰고 시간 통과 기준은 없다. 결과는 T012 보고서에 적는다.
+
+## 9. 외부 참조로 행 찾기 (T012 제안)
+
+### 9.1 입력과 정상 결과
+
+`Document::lookup(ExternalReference { tc: &str, sequence: &str, command: Option<&str> }) -> Result<RowLookup, LookupError>`를 사용한다. 문자열은 **상위 모듈이 해석한 값**이다. CSV 인용 문자나 JSON 형식을 받는 함수가 아니다. 예를 들어 CSV의 `"1"`은 상위 모듈이 인용을 풀고 `1`을 전달한다. 외부 줄 번호, 오류 위치 객체의 키, 결과 순서, Parameters, WindowTime, Description을 인자로 받지 않는다(HC-166/175, 문서 05 §6).
+
+| `RowLookup` | 의미 |
+|---|---|
+| `Exact { slot, row }` | 해당 슬롯에 이름이 일치하는 데이터 후보가 정확히 하나다. |
+| `Ambiguous { slot, candidates }` | 이름 일치 후보가 둘 이상이다. 모두 파일 순서로 반환하며 하나를 채택하지 않는다. |
+| `SlotOnly { slot, rows }` | TC/Sequence 슬롯의 모든 행. command가 없거나, 주어진 이름의 일치 행이 없을 때다. |
+| `NotFound` | TC/Sequence 슬롯 자체가 없다. |
+
+`SlotOnly`와 `NotFound`의 경계는 T012 지시서의 매니저 결정이다. 진행 위치처럼 command가 없으면 정확/모호로 승격하지 않는다. 한 행짜리 슬롯도 SlotOnly다(문서 04 L80, 문서 03 L85). 같은 슬롯 행이 떨어져 있어도 모두 반환한다(HC-149). 반환 순서는 표시 편의를 위한 파일 순서이며 결과 CSV의 n번째와 입력 n번째를 연결하는 규칙이 아니다.
+
+### 9.2 이름과 번호의 읽기 규칙
+
+- 이름 비교는 HC-188의 ASCII 글자에만 대소문자 무시를 적용한다. 그 밖의 글자는 그대로 견주고 Unicode 정규화도 하지 않는다. `ÄFake`와 `ÄfAKE`는 같고 `äfake`는 다르다. 이 적용 범위는 T012 매니저 결정이며 **연동 미검증**이다. `ROW_LOOKUP_ASSUMPTIONS`는 HC-146/147/149/188 근거를 내보낸다.
+- alias 목록은 알지 못한다. 문서가 `WaitTime`이고 참조가 `waittime`이면 이름이 일치하지만 `Wait`이면 일치하지 않는다. 문서가 `Wait`이고 참조가 `WaitTime`인 경우도 같다. 이름이 안 맞으면 슬롯까지다. 이 결과는 실행기에서 서로 다른 명령이라는 판정이 아니다(문서 02 §1 L29).
+- 이름을 trim하지 않으며 지원 여부·의미를 추론하지 않는다. 알려지지 않은 명령도 같은 철자이면 조회할 수 있다. 빈 command 또는 `-` 참조는 명령 미제공(None)으로 바꾸지 않고 `UnresolvedReference`다.
+- 번호는 문서 셀과 **같은 내부 정수 읽기 함수**를 사용한다(HC-149). 양의 표준 ASCII 10진 표기, u64 이내만 읽힌다. `0`은 ZeroIdentity, 앞자리 0은 LeadingZeroIdentity, 부호는 SignedIdentity, 빈 값은 EmptyIdentity, `-`는 DashIdentity, 둘레 공백은 SurroundingWhitespace, 다른 글자는 NonDecimalInteger, 범위 초과는 IntegerOverflow다. 이런 참조는 `UnresolvedReference`이며 0·음수·빈 번호를 슬롯 없음으로 취급하지 않는다. u64는 Studio 표현 한도다.
+
+### 9.3 읽지 못한 행과 거절
+
+`LookupError::UnresolvedReference { problems }`는 요청 번호나 명령 자체를 읽지 못한 경우다. 각 `LookupProblem`은 `column`과 `LookupUncertainty`(`Empty`, `DashAsEmpty`, `Unresolved(Uncertainty)`, `Unavailable`)를 준다. 원문 표시는 호출자가 가진 참조 문자열을 사용한다.
+
+`LookupError::Incomplete { observed, unresolved }`는 관련 행에 불확실성이 남은 경우다. `observed`에는 읽을 수 있었던 부분의 정상 결과가 들어 있고, `unresolved`에는 누락 없이 `UnresolvedLookupRow { row, line, problems }`가 들어 있다. **observed의 Exact/NotFound 등을 완전한 답으로 표시하면 안 된다.** 소비자는 미확정 사유와 후보를 함께 보여 줘야 한다. 원문은 반환된 row로 현재 문서에서 조회한다. 이 오류는 조회 중 문서 진단이나 원문을 변경하지 않는다.
+
+관련성 규칙은 다음과 같다.
+
+1. TC 또는 Sequence 중 **읽힌 값 하나라도 요청과 다르면** 그 행을 제외할 수 있다. 다른 번호의 의미를 추측해서 제외하지 않는다.
+2. 그 외 행에서 번호 하나라도 비었거나 `-`/0/앞자리 0/미확정이면 Incomplete에 포함한다. 읽힌 명령이 요청과 달라도 슬롯의 존재·범위를 확정할 수 없으므로 포함한다.
+3. 두 번호가 일치하면 그 슬롯의 행 목록에 넣는다. command가 주어진 조회에서 명령 셀이 비었거나 `-`이거나 읽을 수 없으면 Incomplete에 포함한다. command가 없는 슬롯 조회는 그 행을 그대로 반환하며 명령 해석을 요구하지 않는다.
+4. 미확정 구역, 깨진 행, 모르는 헤더 아래처럼 번호를 해석하지 못한 모든 데이터 후보를 포함한다. 열린 인용 뒤의 주석/빈 행처럼 보이는 줄도 포함한다. 확정된 헤더·주석·빈 행은 후보가 아니다(HC-022/146).
+5. Params만 깨졌지만 TC/Sequence/Command를 읽는 데 문제가 없는 행은 정상 후보로 유지한다. Params나 결과 순서로 후보를 줄이지 않는다.
+
+이 규칙은 오류 행을 조용히 누락시키거나 첫 후보를 택하는 일을 막는 Studio의 조회 정책이다. hilbench의 행 복구·검사·실행 방식에 관한 새 가정이 아니다.
+
+```rust
+use hbs_doc::{Document, ExternalReference, RowLookup, LookupError, fixtures};
+
+fn lookup_example() -> Result<(), hbs_doc::ParseError> {
+    let document = Document::parse(fixtures::DIFF_BASE.bytes)?;
+    let result = document.lookup(ExternalReference {
+        tc: "1", sequence: "1", command: Some("fakeecho"),
+    });
+    match result {
+        Ok(RowLookup::Ambiguous { candidates, .. }) => assert_eq!(candidates.len(), 2),
+        Err(LookupError::Incomplete { observed, unresolved }) => {
+            let _display_together = (observed, unresolved);
+        }
+        _ => {}
+    }
+    Ok(())
+}
+```
+
+`tests/lookup_contract.rs`는 문서 02 §1 L9~L11에서 `1,1,ExpectCanRx`의 정확 일치, HC-028 반복 모호성과 HC-149 비인접 행, 슬롯/없음 경계, ASCII/alias 정책, 양쪽 번호 읽기 일치, 미확정 행을 고정한다. 기대값은 문서 예시와 위 Studio 결정으로 계산한다.
+
+### 9.4 호출자가 가정하면 안 되는 것
+
+- Exact가 실행된 바로 그 행이라는 증명은 아니다. 알려진 TC/Sequence/이름으로 현재 스냅샷에서 유일하다는 뜻뿐이다. 실제 결과와 입력의 순서·수 대응은 미정이다(HC-175).
+- 결과/오류/진행 참조는 요청 또는 실행 당시 문서 복사본에서 조회해야 한다. 다른 revision의 결과를 현재 문서 것으로 보이면 안 된다(I3, 문서 05 §5).
+- 다른 Document의 RowId와 대응하거나, diff의 기준·대상 ID가 같은 실행 행을 뜻한다고 가정하지 않는다. 외부 원본 행 ID는 제안 P4/HC-181이며 구현하지 않았다.
+- 검사 오류 객체의 키·외부 줄 번호 기준(HC-166), Parameters와 Params의 관계, alias의 의미는 이 접점이 확정하지 않는다. 빈 값/없음/미확정을 기본값·PASS로 바꾸지 않는다.
