@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-16 21:18 | Instruction-Rev: 2 | main@e837931 | origin: 미인증 | Codex 한도: 정상
+updated: 2026-11-16 21:35 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인증 | Codex 한도: 정상
 
 ## 사용자 요약 (5줄 이내)
 - 부트스트랩이 끝났다: 저장소, MSVC 1.98.1 툴체인, worktree 4개, 지침서와 문서, Codex 두 세션 재시작(GPT-6-Astra ultra).
@@ -53,7 +53,8 @@ updated: 2026-11-16 21:18 | Instruction-Rev: 2 | main@e837931 | origin: 미인�
 
 ## 관측 기록 (운영 문서에 반영할 것)
 - `/quit`는 `herdr agent prompt`로 보내면 Codex가 끝나고 셸로 돌아온다.
-- 원래 실행 줄은 인자 없는 `ccodex`였고, 새 폴더에서 그대로 띄우면 추론 강도가 ultra가 아니었다(default, xhigh). `ccodex -m gpt-6-astra -c 'model_reasoning_effort="ultra"'`로 띄워야 하단에 "GPT-6-Astra ultra"가 나온다.
+- 실행 줄은 인자 없는 `ccodex`다(사용자 지시, 2026-11-16 21:3x: "ccodex 로 실행하면됨"). 지금 두 세션은 매니저가 `-m gpt-6-astra -c 'model_reasoning_effort="ultra"'`를 붙여 띄운 상태로 T001·T002를 하고 있다. 각 작업의 보고가 끝나 창이 비면 `ccodex`만으로 다시 띄운다. 그 전에는 끊지 않는다.
+- 참고 관측: worktree 폴더에서 `ccodex`만으로 띄운 직후의 하단 표시는 dev-a "default", dev-b "xhigh"였다(재시작 전 `D:\hbstudio`에서는 둘 다 "ultra").
 - 새 worktree 폴더에서 처음 띄우면 "Trust this folder?" 대화상자가 `blocked`로 잡힌다. 사용자가 이 두 경로에 한해 매니저의 수락을 허락했다(2026-11-16).
 - `ops\dispatch.ps1` 첫 사용: 한글 한 줄이 깨지지 않고 도착, `prompt --wait` 뒤 상태 `working`, 턴이 끝나면 `done`.
 - 사용자 허락(2026-11-16): 작업이 바뀔 때의 `/new`는 묻지 않고 보낸다. Codex 재시작은 매번 여쭙는다.
