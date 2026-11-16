@@ -1,0 +1,2 @@
+TC#,Sequence,Command,Params,WindowTime,Description
+1,1,FakeCommand,"command=""echo a; echo b""",0,가짜 중첩 인용

@@ -1,0 +1,4 @@
+TC#,Sequence,Command,Params,WindowTime,Description
+1,1,SetContextValue,key=counter;value=3,0,저장
+1,1,ExpectContextValue,contextVar=counter;expected=3;op=EQ,0,확인
+1,2,Wait,waitTime=100,0,100ms 직접 대기

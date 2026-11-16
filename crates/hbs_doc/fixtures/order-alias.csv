@@ -1,0 +1,6 @@
+TC#,Sequence,Command,Params,WindowTime,Description
+9,4,wAiTtImE,waitTime=100,0,가짜
+2,3,wait,waitTime=100,0,가짜
+9,1,FakeUnknown,,0,가짜
+9,4,wAiTtImE,waitTime=100,0,가짜
+9,4,wAiTtImE,waitTime=100,0,가짜
