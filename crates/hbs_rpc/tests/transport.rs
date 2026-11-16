@@ -8,6 +8,9 @@ use support::*;
 
 #[test]
 fn duplicate_ids_do_not_complete_any_request_and_valid_replies_still_work() {
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
     use futures::FutureExt;
     test(async {
         let mut peer = Fixture::start("duplicate_keys", Termination::Cooperative).await;
@@ -42,6 +45,9 @@ fn duplicate_ids_do_not_complete_any_request_and_valid_replies_still_work() {
 
 #[test]
 fn failed_runs_preserve_bounded_streams_and_actual_exit() {
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
     test(async {
         for mode in ["capture_stdout_overflow", "capture_stderr_overflow"] {
             let failure = run(spec(mode, Termination::Cooperative)).await.unwrap_err();
@@ -76,6 +82,9 @@ fn failed_runs_preserve_bounded_streams_and_actual_exit() {
 
 #[test]
 fn both_policies_isolate_a_windowless_console_with_inheritance_control() {
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
     // AC4 / WU-3 / F2. The bootstrap creates only a headless console; the peer
     // proves a no-flag child shares it, then exercises both real transport paths.
     use std::os::windows::process::CommandExt;
@@ -97,6 +106,9 @@ fn both_policies_isolate_a_windowless_console_with_inheritance_control() {
 
 #[test]
 fn argv_unicode_environment_and_hidden_console() {
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
     test(async {
         // AC1-5: WU-1..4, WU-9; document 04 section 6 L84, section 7 L95.
         let mut launch = spec("echo", Termination::Cooperative);
@@ -155,6 +167,9 @@ fn argv_unicode_environment_and_hidden_console() {
 
 #[test]
 fn inherited_environment_preserves_and_overrides() {
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
     test(async {
         // AC5 / ST-4: parent test environment is never mutated or printed.
         let mut launch = spec("inherit", Termination::Cooperative);
@@ -172,6 +187,9 @@ fn inherited_environment_preserves_and_overrides() {
 
 #[test]
 fn rejects_launch_before_spawn_and_keeps_original_paths() {
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
     test(async {
         // AC3 / WU-2, WU-9. These inputs never execute a shim or PATH search.
         for (path, kind) in [
@@ -205,6 +223,9 @@ fn rejects_launch_before_spawn_and_keeps_original_paths() {
 
 #[test]
 fn captures_bytes_stderr_numeric_exit_and_true_empty_output() {
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
     test(async {
         // AC6-7: document 04 section 6 L86 (HC-104); HC-080/111: no interpretation.
         let output = run(spec("bytes", Termination::Cooperative)).await.unwrap();
@@ -240,6 +261,9 @@ fn captures_bytes_stderr_numeric_exit_and_true_empty_output() {
 
 #[test]
 fn reordered_responses_unique_ids_and_last_reply_survive_exit() {
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
     test(async {
         // AC8-9,14,23: asynchronous futures, reversed replies, final buffered reply.
         let mut peer = Fixture::start("reverse", Termination::OwnedTree).await;
@@ -260,6 +284,9 @@ fn reordered_responses_unique_ids_and_last_reply_survive_exit() {
 
 #[test]
 fn duplex_ids_precision_extensions_and_explicit_notification() {
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
     test(async {
         // AC8-10: T003 report section 1 permission requests; FB-2 no value loss.
         let mut peer = Fixture::start("duplex", Termination::OwnedTree).await;
@@ -329,6 +356,9 @@ fn duplex_ids_precision_extensions_and_explicit_notification() {
 
 #[test]
 fn malformed_input_is_visible_and_connection_continues() {
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
     test(async {
         // AC11 / HC-005 / ER-1,2,4: distinct recoverable line failures with bytes.
         let mut peer = Fixture::start("invalid", Termination::OwnedTree).await;
@@ -368,6 +398,9 @@ fn malformed_input_is_visible_and_connection_continues() {
 
 #[test]
 fn requests_are_sent_once_and_dropping_wait_does_not_send_cancel() {
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
     test(async {
         // AC13-15 / I7 / HB-2 / document 04 section 5 L78. Read peer's own journal.
         for mode in ["lost", "no_response"] {
@@ -409,6 +442,9 @@ fn requests_are_sent_once_and_dropping_wait_does_not_send_cancel() {
 
 #[test]
 fn stdout_close_finishes_pending_without_killing_cooperative_child() {
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
     test(async {
         // AC14,18: pipe EOF and process lifetime are independent (I8, HB-1).
         let mut peer = Fixture::start("closed_stdout", Termination::Cooperative).await;
@@ -432,6 +468,9 @@ fn stdout_close_finishes_pending_without_killing_cooperative_child() {
 
 #[test]
 fn write_failure_ends_pending_without_retry() {
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
     test(async {
         // AC13, ER-5: write failure is typed and may indicate partial delivery.
         let mut peer = Fixture::start("closed_stdin", Termination::Cooperative).await;
@@ -462,6 +501,9 @@ fn write_failure_ends_pending_without_retry() {
 
 #[test]
 fn all_pending_finish_on_stdout_eof_before_process_exit() {
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
     test(async {
         // AC14,18: all requests wake even though the cooperative peer remains alive.
         let mut peer = Fixture::start("close_after_three", Termination::Cooperative).await;
@@ -489,6 +531,9 @@ fn all_pending_finish_on_stdout_eof_before_process_exit() {
 
 #[test]
 fn pending_capacity_and_id_history_are_bounded() {
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
     test(async {
         // AC9 and memory constraint: response-future cancellation reserves its id.
         let mut peer = Fixture::start("no_response", Termination::OwnedTree).await;
@@ -552,6 +597,9 @@ fn pending_capacity_and_id_history_are_bounded() {
 
 #[test]
 fn rpc_stderr_is_separate_and_complete() {
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
     test(async {
         // AC6,23 / document 04 section 6 L86: bytes, not decoded or mixed into stdout.
         let mut peer = Fixture::start("stderr", Termination::OwnedTree).await;
@@ -572,6 +620,9 @@ fn rpc_stderr_is_separate_and_complete() {
 
 #[test]
 fn cancelling_capture_future_obeys_the_launch_policy() {
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
     // AC16-18 / I8: run() cancellation has the same ownership as connect().
     for policy in [Termination::OwnedTree, Termination::Cooperative] {
         let release = Signal::new();
@@ -602,6 +653,9 @@ fn cancelling_capture_future_obeys_the_launch_policy() {
 
 #[test]
 fn oversized_line_and_unread_events_are_bounded_and_fatal() {
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
     test(async {
         // AC12 and memory constraint / ST-3. Only one 4 KiB chunk in peer generation.
         let mut peer = Fixture::start("long", Termination::Cooperative).await;
@@ -637,6 +691,9 @@ fn oversized_line_and_unread_events_are_bounded_and_fatal() {
 
 #[test]
 fn owned_tree_explicit_drop_and_owner_process_exit_reap_descendants() {
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
     test(async {
         // AC16-17,20: interfaces 4.9; T003 section 6/7.8. Only known own PIDs.
         for mode in ["explicit", "drop", "owner-exit"] {
@@ -684,6 +741,9 @@ fn owned_tree_explicit_drop_and_owner_process_exit_reap_descendants() {
 
 #[test]
 fn cooperative_close_drop_and_caller_unwind_never_force_termination() {
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
     test(async {
         // AC18-19 / I8, HB-1: EOF is not forced termination; event releases the peer.
         for drop_mode in [false, true] {
@@ -719,6 +779,9 @@ fn cooperative_close_drop_and_caller_unwind_never_force_termination() {
 
 #[test]
 fn owned_root_exit_reaps_stdout_holding_descendant_before_wait_and_ended() {
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
     test(async {
         // AC17,20,24 / F1,F3: root exits naturally; its live descendant keeps
         // stdout open. Keep Connection alive to exclude kill-on-drop as evidence.
@@ -747,6 +810,9 @@ fn owned_root_exit_reaps_stdout_holding_descendant_before_wait_and_ended() {
 
 #[test]
 fn owned_capture_reaps_stdout_holding_descendant_on_root_exit() {
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
     // AC7,17,20 / F1,F3: run cannot finish its captures until the descendant exits.
     let release = Signal::new();
     let exit_root = Signal::new();

@@ -6,10 +6,11 @@ mod peer;
 #[path = "acp_support/mod.rs"]
 mod support;
 
-use futures::{StreamExt, executor::block_on};
+use futures::StreamExt;
 use hbs_agent::acp::*;
 use hbs_rpc::{EndReason, ErrorKind as TransportErrorKind};
 use serde_json::{Value, json};
+use support::bounded::block_on;
 use support::*;
 
 // Expectations: supplied ACP excerpts 2, 3, 4.1/4.2 and T032 decisions 1,3,6.
@@ -19,6 +20,9 @@ use support::*;
 #[test]
 fn handshake_raw_fields_updates_and_all_stop_reasons() {
     let _serial = serial();
+    if bounded::supervise("acp-tests") {
+        return;
+    }
     block_on(async {
         let stops = [
             "end_turn",
@@ -106,6 +110,9 @@ fn handshake_raw_fields_updates_and_all_stop_reasons() {
 #[test]
 fn launch_errors_are_original_and_do_not_fallback() {
     let _serial = serial();
+    if bounded::supervise("acp-tests") {
+        return;
+    }
     block_on(async {
         let cwd = std::env::current_dir().unwrap();
         for (executable, expected) in [
@@ -142,6 +149,9 @@ fn launch_errors_are_original_and_do_not_fallback() {
 #[test]
 fn startup_mismatch_authentication_errors_and_duplicates_close_tree() {
     let _serial = serial();
+    if bounded::supervise("acp-tests") {
+        return;
+    }
     block_on(async {
         for case in 0..5 {
             let mut p = plan(json!([]));
@@ -223,6 +233,9 @@ fn startup_mismatch_authentication_errors_and_duplicates_close_tree() {
 #[test]
 fn unsupported_content_busy_turn_and_late_decisions_never_send() {
     let _serial = serial();
+    if bounded::supervise("acp-tests") {
+        return;
+    }
     block_on(async {
         let mut fixture = Fixture::start(plan(json!([[{"send":permission("decision", "edit", &[], true)}, {"receive":1}, {"result":r#"{"stopReason":"end_turn"}"#}]]))).await;
         fixture.open().await;
@@ -303,6 +316,9 @@ fn unsupported_content_busy_turn_and_late_decisions_never_send() {
 #[test]
 fn fixed_policy_denies_execute_outside_and_relative_paths_once() {
     let _serial = serial();
+    if bounded::supervise("acp-tests") {
+        return;
+    }
     block_on(async {
         let mut fixture = Fixture::start(plan(json!([[{"send":permission("shell", "execute", &[], true)}, {"receive":1},
             {"send":permission("outside", "edit", &[r"C:\fictional\outside.csv".into()], true)}, {"receive":1},
@@ -349,6 +365,9 @@ fn fixed_policy_denies_execute_outside_and_relative_paths_once() {
 #[test]
 fn cancellation_answers_all_pending_and_later_requests_but_keeps_process_alive() {
     let _serial = serial();
+    if bounded::supervise("acp-tests") {
+        return;
+    }
     block_on(async {
         let mut fixture = Fixture::start(plan(json!([[{"send":permission("p1", "edit", &[], true)}, {"send":permission("p2", "read", &[], true)}, {"receive":3},
             {"send":update("tool_call_update")}, {"send":permission("p3", "read", &[], true)}, {"receive":1},
@@ -414,6 +433,9 @@ fn cancellation_answers_all_pending_and_later_requests_but_keeps_process_alive()
 #[test]
 fn missing_reject_once_cancels_for_policy_and_caller_denial() {
     let _serial = serial();
+    if bounded::supervise("acp-tests") {
+        return;
+    }
     block_on(async {
         for automatic in [true, false] {
             let kind = if automatic { "execute" } else { "edit" };
@@ -470,6 +492,9 @@ fn missing_reject_once_cancels_for_policy_and_caller_denial() {
 #[test]
 fn unsupported_requests_reply_once_unknown_notifications_never_reply() {
     let _serial = serial();
+    if bounded::supervise("acp-tests") {
+        return;
+    }
     block_on(async {
         let methods = [
             "fs/read_text_file",
@@ -523,6 +548,9 @@ fn unsupported_requests_reply_once_unknown_notifications_never_reply() {
 #[test]
 fn malformed_updates_permissions_and_response_keep_raw_and_connection() {
     let _serial = serial();
+    if bounded::supervise("acp-tests") {
+        return;
+    }
     block_on(async {
         let mut p = permission("duplicate", "edit", &[], true);
         p = p.replace(r#""kind":"edit""#, r#""kind":"edit","k\u0069nd":"execute""#);
@@ -573,6 +601,9 @@ fn malformed_updates_permissions_and_response_keep_raw_and_connection() {
 #[test]
 fn response_loss_is_not_normal_stop_and_preserves_process_exit() {
     let _serial = serial();
+    if bounded::supervise("acp-tests") {
+        return;
+    }
     block_on(async {
         let mut fixture = Fixture::start(plan(
             json!([[{"send":update("agent_message_chunk")}, {"exit":7}]]),
@@ -597,6 +628,9 @@ fn response_loss_is_not_normal_stop_and_preserves_process_exit() {
 #[test]
 fn close_reaps_descendant_and_does_not_touch_another_session() {
     let _serial = serial();
+    if bounded::supervise("acp-tests") {
+        return;
+    }
     block_on(async {
         let mut unrelated =
             Fixture::start(plan(json!([[{"result":r#"{"stopReason":"end_turn"}"#}]]))).await;
@@ -634,6 +668,9 @@ fn close_reaps_descendant_and_does_not_touch_another_session() {
 #[test]
 fn pending_wire_id_duplicates_and_reused_ids_do_not_confuse_decision_tokens() {
     let _serial = serial();
+    if bounded::supervise("acp-tests") {
+        return;
+    }
     block_on(async {
         let request = permission("reused", "edit", &[], true);
         let mut fixture = Fixture::start(plan(json!([
@@ -690,6 +727,9 @@ fn pending_wire_id_duplicates_and_reused_ids_do_not_confuse_decision_tokens() {
 #[test]
 fn pending_permission_bound_denies_overflow_and_cancels_the_rest() {
     let _serial = serial();
+    if bounded::supervise("acp-tests") {
+        return;
+    }
     block_on(async {
         let mut script = Vec::new();
         for n in 0..=MAX_PENDING_PERMISSIONS {
@@ -732,6 +772,9 @@ fn pending_permission_bound_denies_overflow_and_cancels_the_rest() {
 #[test]
 fn updates_after_session_response_do_not_depend_on_future_poll_order() {
     let _serial = serial();
+    if bounded::supervise("acp-tests") {
+        return;
+    }
     block_on(async {
         let mut p = plan(json!([]));
         p["new_updates"] = json!([update("available_commands_update")]);

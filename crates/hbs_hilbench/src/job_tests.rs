@@ -1,8 +1,9 @@
 //! Independent hand-authored HC-215–222 server plans on T027's test transport.
 #![allow(clippy::unwrap_used)]
 use super::*;
+use crate::inspect_tests::bounded::{self, block_on};
 use crate::inspect_tests::{Fixture, count, drive};
-use futures::{Future, StreamExt, executor::block_on};
+use futures::{Future, StreamExt};
 use hbs_rpc::{Event, mcp::*};
 use serde_json::{Value, json};
 use std::{
@@ -61,6 +62,9 @@ async fn request_seen(events: &mut McpEvents) {
 
 #[test]
 fn abandoning_pending_job_calls_sends_no_cancellation_or_retry() {
+    if bounded::supervise("inspect-tests") {
+        return;
+    }
     // HC-099/220/222: enqueue is synchronous; abandoning a future is local.
     for feature in [Feature::Start, Feature::Get, Feature::Cancel] {
         let mut p = plan();
@@ -83,6 +87,9 @@ fn abandoning_pending_job_calls_sends_no_cancellation_or_retry() {
 
 #[test]
 fn shared_session_prepares_once_interleaves_features_and_drives_ping() {
+    if bounded::supervise("inspect-tests") {
+        return;
+    }
     // AC1/3/6/9/10, HC-209/216/217/220/222, document 04 §3 L39–41.
     let mut p = plan();
     p["ping"] = true.into();
@@ -150,6 +157,9 @@ fn shared_session_prepares_once_interleaves_features_and_drives_ping() {
 
 #[test]
 fn unavailable_features_do_not_close_other_features_or_an_empty_session() {
+    if bounded::supervise("inspect-tests") {
+        return;
+    }
     // AC2: capability failure is local; initialize/list failures still close.
     for missing in ["hilbench_inspect_script", "hilbench_start_run", "all"] {
         let mut p = plan();
@@ -219,6 +229,9 @@ fn unavailable_features_do_not_close_other_features_or_an_empty_session() {
 
 #[test]
 fn feature_schemas_reject_independently_and_keep_original_list() {
+    if bounded::supervise("inspect-tests") {
+        return;
+    }
     // HC-209/216: exact name, single descriptor, supplied properties, known required.
     for (name, key, feature) in [
         ("hilbench_start_run", "mode", Feature::Start),
@@ -319,6 +332,9 @@ fn feature_schemas_reject_independently_and_keep_original_list() {
 
 #[test]
 fn start_preflight_and_reserved_devices_send_nothing() {
+    if bounded::supervise("inspect-tests") {
+        return;
+    }
     // HC-210/217, F2: same lexical checker for inspect and script, no filesystem read.
     let mut f = Fixture::start(plan());
     let error = f.session.start_mock(run(&f)).err().unwrap();
@@ -443,6 +459,9 @@ fn start_preflight_and_reserved_devices_send_nothing() {
 
 #[test]
 fn start_failure_records_are_complete_and_never_retried() {
+    if bounded::supervise("inspect-tests") {
+        return;
+    }
     // HC-219, document 04 §5 L78: any unproven start stays unknown.
     for mode in [
         "exit",
@@ -527,6 +546,9 @@ fn start_failure_records_are_complete_and_never_retried() {
 
 #[test]
 fn lost_get_and_cancel_responses_are_not_job_completion_or_retries() {
+    if bounded::supervise("inspect-tests") {
+        return;
+    }
     // HC-108/220/222; deterministic notification barrier, never sleep.
     for cancel in [false, true] {
         for mode in ["silence", "reject", "result_duplicate"] {
@@ -597,6 +619,9 @@ fn lost_get_and_cancel_responses_are_not_job_completion_or_retries() {
 
 #[test]
 fn saved_ids_reconnect_to_same_workspace_without_restart() {
+    if bounded::supervise("inspect-tests") {
+        return;
+    }
     // HC-097/168/220: A start -> close -> B query, no automatic reconnect.
     for id in ["한글", "  ", "a\"b\\c\n", ""] {
         let mut p = plan();

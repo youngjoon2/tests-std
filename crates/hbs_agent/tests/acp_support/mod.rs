@@ -1,17 +1,16 @@
 use futures::{Future, StreamExt, future::poll_fn};
+use hbs_rpc as test_rpc;
+#[path = "../../../hbs_rpc/tests/support/bounded.rs"]
+pub mod bounded;
 use hbs_agent::acp::*;
 use hbs_rpc::RawValue;
 use serde_json::{Value, json};
 use std::{
     path::{Path, PathBuf},
-    sync::{
-        Mutex, MutexGuard,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::{Mutex, MutexGuard},
     task::Poll,
 };
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 static TEST_LOCK: Mutex<()> = Mutex::new(());
 pub fn serial() -> MutexGuard<'static, ()> {
     TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner())
@@ -49,15 +48,7 @@ pub struct Fixture {
 }
 impl Fixture {
     pub async fn start(plan: Value) -> Self {
-        let cwd = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../target/acp-tests")
-            .join(format!(
-                "fixture 공백-{}-{}",
-                std::process::id(),
-                SERIAL.fetch_add(1, Ordering::Relaxed)
-            ));
-        std::fs::create_dir_all(&cwd).unwrap();
-        let cwd = cwd.canonicalize().unwrap();
+        let cwd = bounded::directory("fixture 공백").canonicalize().unwrap();
         std::fs::write(cwd.join("acp-fixture-plan.json"), plan.to_string()).unwrap();
         let (client, events) = Client::launch(Launch {
             executable: std::env::current_exe().unwrap(),
@@ -110,11 +101,15 @@ pub fn journal(path: &Path) -> Vec<Value> {
         .collect()
 }
 pub async fn drive<T>(events: &mut Events, future: impl Future<Output = T>) -> (T, Vec<Event>) {
+    eprintln!(
+        "waiting for ACP response {} while driving events",
+        std::any::type_name::<T>()
+    );
     futures::pin_mut!(future);
     let mut seen = Vec::new();
     let result = poll_fn(|cx| {
         // Drain ordered notifications before returning the result; neither
-        // sleep nor a timeout is needed for the scripted peer's barriers.
+        // sleep nor a product timeout is needed for the scripted peer's barriers.
         while let Poll::Ready(Some(event)) = events.poll_next_unpin(cx) {
             seen.push(event);
         }
@@ -124,6 +119,7 @@ pub async fn drive<T>(events: &mut Events, future: impl Future<Output = T>) -> (
     (result, seen)
 }
 pub async fn next_permission(events: &mut Events) -> (Permission, Resolution) {
+    eprintln!("waiting for ACP permission event");
     loop {
         if let Event::Permission {
             permission,

@@ -4,17 +4,19 @@
 #[path = "mcp_support/peer.rs"]
 mod peer;
 
-use futures::{Future, FutureExt, StreamExt, executor::block_on, future::poll_fn};
+use futures::{Future, FutureExt, StreamExt, future::poll_fn};
+use hbs_rpc as test_rpc;
+#[path = "support/bounded.rs"]
+mod bounded;
+use bounded::block_on;
 use hbs_rpc::{mcp::*, *};
 use serde_json::{Value, json};
 use std::{
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
     path::PathBuf,
-    sync::atomic::{AtomicU64, Ordering},
     task::Poll,
 };
 
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 fn raw(text: &str) -> Box<RawValue> {
     RawValue::from_string(text.into()).unwrap()
 }
@@ -31,15 +33,7 @@ struct Fixture {
 }
 impl Fixture {
     async fn start(plan: Value) -> Self {
-        let cwd = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../target/mcp-tests")
-            .join(format!(
-                "{}-{}",
-                std::process::id(),
-                SERIAL.fetch_add(1, Ordering::Relaxed)
-            ));
-        std::fs::create_dir_all(&cwd).unwrap();
-        let cwd = cwd.canonicalize().unwrap();
+        let cwd = bounded::directory("peer").canonicalize().unwrap();
         let (connection, events) = connect(LaunchSpec {
             executable: std::env::current_exe().unwrap(),
             args: ["--exact", "peer::entry", "--nocapture", "--quiet"]
@@ -89,8 +83,8 @@ impl Drop for Fixture {
         if let Some(client) = self.client.take() {
             client.close_stdin();
             drop(client);
-            // Fixture receives EOF even during assertion unwinding. No kill,
-            // timer, process search or desktop input is involved.
+            // Preserve the EOF assertion path. The outer bounded worker owns
+            // the time limit and tree cleanup even if this Drop never returns.
             unsafe {
                 use windows::Win32::{
                     Foundation::HANDLE,
@@ -167,6 +161,9 @@ fn duplicate_result(error: McpError, operation: Operation, path: &str, key: &str
 
 #[test]
 fn duplicate_survey_initialize_rows_fail_the_session() {
+    if bounded::supervise("mcp-tests") {
+        return;
+    }
     block_on(async {
         let base = initialize_result("2025-11-25");
         for (case, source, path, key) in [
@@ -261,6 +258,9 @@ fn duplicate_survey_initialize_rows_fail_the_session() {
 
 #[test]
 fn duplicate_survey_list_and_call_rows_fail_whole_operations() {
+    if bounded::supervise("mcp-tests") {
+        return;
+    }
     block_on(async {
         for (case, operation, source, path, key) in [
             (
@@ -383,6 +383,9 @@ fn duplicate_survey_list_and_call_rows_fail_whole_operations() {
 
 #[test]
 fn opaque_interiors_and_old_revision_extensions_are_preserved() {
+    if bounded::supervise("mcp-tests") {
+        return;
+    }
     block_on(async {
         for revision in ["2025-11-25", "2025-06-18", "2024-11-05"] {
             let opaque = r#"{ "x":1, "\u0078":2, "n":1e-999 }"#;
@@ -437,6 +440,9 @@ fn opaque_interiors_and_old_revision_extensions_are_preserved() {
 
 #[test]
 fn duplicate_server_methods_are_faults_without_replies() {
+    if bounded::supervise("mcp-tests") {
+        return;
+    }
     block_on(async {
         let mut f = Fixture::start(
             json!({"initialize":initialize_result("2025-11-25"),"duplicate_methods":true}),
@@ -470,6 +476,9 @@ fn duplicate_server_methods_are_faults_without_replies() {
 
 #[test]
 fn accepted_revisions_order_raw_fields_and_tools() {
+    if bounded::supervise("mcp-tests") {
+        return;
+    }
     block_on(async {
         // MCP lifecycle + schema.ts in each accepted revision (T020 AC1-3,6-10).
         for revision in ["2025-11-25", "2025-06-18", "2024-11-05"] {
@@ -547,6 +556,9 @@ fn accepted_revisions_order_raw_fields_and_tools() {
 
 #[test]
 fn failed_initialization_is_terminal_with_original_response() {
+    if bounded::supervise("mcp-tests") {
+        return;
+    }
     block_on(async {
         // AC4 / FB-1: unsupported revision, protocol rejection, missing and wrong
         // fields must remain distinct; never send initialized or discovery/retry.
@@ -638,6 +650,9 @@ fn failed_initialization_is_terminal_with_original_response() {
 
 #[test]
 fn silence_is_pending_until_close_and_abnormal_exit_ends_all_requests() {
+    if bounded::supervise("mcp-tests") {
+        return;
+    }
     block_on(async {
         // AC5,9,14,15 / I7 / ST-3: no clock; peer's explicit receipt is the barrier.
         let mut f = Fixture::start(json!({"silence_initialize":true})).await;
@@ -688,6 +703,9 @@ fn silence_is_pending_until_close_and_abnormal_exit_ends_all_requests() {
 
 #[test]
 fn dropping_pending_sends_no_cancel_and_dropping_initialization_cannot_restart() {
+    if bounded::supervise("mcp-tests") {
+        return;
+    }
     block_on(async {
         let mut f = Fixture::start(json!({"silence_initialize":true})).await;
         let init = f.client().initialize().unwrap();
@@ -716,6 +734,9 @@ fn dropping_pending_sends_no_cancel_and_dropping_initialization_cannot_restart()
 
 #[test]
 fn tools_capability_empty_list_and_bad_arguments_are_explicit() {
+    if bounded::supervise("mcp-tests") {
+        return;
+    }
     block_on(async {
         let mut f = Fixture::start(json!({"initialize":r#"{"protocolVersion":"2025-11-25","capabilities":{},"serverInfo":{"name":"fixture","version":"1"}}"#})).await;
         let info = f.open().await;
@@ -756,6 +777,9 @@ fn tools_capability_empty_list_and_bad_arguments_are_explicit() {
 
 #[test]
 fn malformed_tool_envelopes_are_distinct_and_preserve_source() {
+    if bounded::supervise("mcp-tests") {
+        return;
+    }
     block_on(async {
         // Official schema.ts InitializeResult/Implementation/Tool/ListToolsResult/
         // CallToolResult; only the envelope/descriptor fields documented by T020.
@@ -859,6 +883,9 @@ fn malformed_tool_envelopes_are_distinct_and_preserve_source() {
 
 #[test]
 fn rpc_errors_and_no_response_never_become_tool_results() {
+    if bounded::supervise("mcp-tests") {
+        return;
+    }
     block_on(async {
         for operation in ["call", "list"] {
             for fault in ["error", "stdout", "exit"] {
@@ -886,6 +913,9 @@ fn rpc_errors_and_no_response_never_become_tool_results() {
 
 #[test]
 fn pagination_has_cursor_page_tool_and_byte_bounds() {
+    if bounded::supervise("mcp-tests") {
+        return;
+    }
     block_on(async {
         for (mode, expected) in [
             ("repeat", PaginationLimit::RepeatedCursor),
@@ -919,6 +949,9 @@ fn pagination_has_cursor_page_tool_and_byte_bounds() {
 
 #[test]
 fn server_requests_and_unrecognized_messages_are_visible_and_connection_continues() {
+    if bounded::supervise("mcp-tests") {
+        return;
+    }
     block_on(async {
         // MCP ping MUST reply {}, undeclared client capabilities -> -32601.
         // AC12-13: peer waits for each response, so dropping either reply deadlocks.

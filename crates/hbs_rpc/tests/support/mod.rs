@@ -1,5 +1,8 @@
 pub mod peer;
-use futures::{StreamExt, executor::block_on};
+use hbs_rpc as test_rpc;
+pub mod bounded;
+use bounded::block_on;
+use futures::StreamExt;
 use hbs_rpc::*;
 use std::{
     ffi::OsString,
@@ -20,14 +23,7 @@ use windows::{
 pub const PRELUDE: &[u8] = b"\nrunning 1 test\n";
 static SERIAL: AtomicU64 = AtomicU64::new(0);
 pub fn directory() -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/rpc-tests");
-    let path = root.join(format!(
-        "case-{}-{}",
-        std::process::id(),
-        SERIAL.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&path).unwrap();
-    path.canonicalize().unwrap()
+    bounded::directory("peer").canonicalize().unwrap()
 }
 pub fn spec(mode: &str, policy: Termination) -> LaunchSpec {
     LaunchSpec {
@@ -79,6 +75,8 @@ pub fn alive(handle: &OwnedHandle) -> bool {
     unsafe { WaitForSingleObject(HANDLE(handle.as_raw_handle()), 0) == WAIT_TIMEOUT }
 }
 pub fn ended(handle: &OwnedHandle) {
+    // Runs inside a bounded worker, including when called during Drop. The
+    // supervisor reaps the whole worker tree if this event never arrives.
     assert_eq!(
         unsafe { WaitForSingleObject(HANDLE(handle.as_raw_handle()), INFINITE) },
         WAIT_OBJECT_0
