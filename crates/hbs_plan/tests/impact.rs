@@ -310,12 +310,14 @@ fn duplication_reports_new_overlap_and_changed_context_source_with_evidence() {
         }])
         .unwrap();
     let result = compare_edits(&before, &session.snapshot(Some(&catalog)));
-    assert_eq!(
-        impact(&result, ImpactKind::PersistentRelations)
-            .change
-            .value(),
-        Some(&ImpactChange::Changed)
-    );
+    // HC-041 orders Actions only. Both same-slot definitions remain possible
+    // for the Expect, so duplication must not select the file-last definition.
+    assert!(has(
+        &impact(&result, ImpactKind::PersistentRelations).change,
+        &Reason::RelationSlotOrderUnspecified(SlotKey { tc: 1, sequence: 1 }),
+    ));
+    assert_eq!(result.before.relations.unordered_groups[0].events.len(), 2);
+    assert_eq!(result.after.relations.unordered_groups[0].events.len(), 3);
     let link = result
         .after
         .relations
@@ -323,10 +325,7 @@ fn duplication_reports_new_overlap_and_changed_context_source_with_evidence() {
         .iter()
         .find(|link| link.reference.is_some())
         .unwrap();
-    assert_ne!(
-        result.after.relations.events[link.definition.unwrap().0].row,
-        definition
-    );
+    assert_eq!(link.definition, None);
 }
 
 #[test]
@@ -367,14 +366,16 @@ fn unknown_facts_do_not_become_no_effect_even_when_unchanged() {
 #[test]
 fn description_edits_and_undo_report_no_change_when_semantics_are_known() {
     // 文書 02 §1 L21: Description has no execution semantics.
-    let result = edit(WINDOWS, 0, Column::Description, "changed description");
+    // A separate context key avoids an unordered same-slot definition/reference.
+    let source = WINDOWS.replace("FakeExpect,key=FAKE-B", "FakeExpect,key=FAKE-C");
+    let result = edit(&source, 0, Column::Description, "changed description");
     assert!(
         result
             .impacts
             .iter()
             .all(|impact| impact.change.value() == Some(&ImpactChange::NoChange))
     );
-    let mut session = EditSession::new(Document::from_text(WINDOWS));
+    let mut session = EditSession::new(Document::from_text(&source));
     let catalog = fixture::snapshot();
     let original = session.snapshot(Some(&catalog));
     let id = original.facts().plan.rows[1].id;
@@ -403,6 +404,12 @@ fn description_edits_and_undo_report_no_change_when_semantics_are_known() {
         .value(),
         Some(&ImpactChange::Changed)
     );
+    // Description edits do not erase existing uncertainty (T015 r2 F1).
+    let unresolved = edit(WINDOWS, 0, Column::Description, "changed description");
+    assert!(has(
+        &impact(&unresolved, ImpactKind::PersistentRelations).change,
+        &Reason::RelationSlotOrderUnspecified(SlotKey { tc: 1, sequence: 1 }),
+    ));
 }
 
 #[test]

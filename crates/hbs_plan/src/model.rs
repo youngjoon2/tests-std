@@ -189,6 +189,8 @@ pub enum Reason {
     RelationOrderIncomplete,
     /// Indirect reference to Relations::unknown_roles and events with unknown keys.
     RelationParticipationIncomplete,
+    /// Shared group in Relations::unordered_groups, selected by slot/domain/key.
+    RelationSlotOrderUnspecified(SlotKey),
     SameRowRoleOrder,
     DifferentEditSessions,
     DifferentCatalogs,

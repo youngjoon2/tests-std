@@ -1,16 +1,17 @@
 //! Compact candidate graph over supplied roles. No executable lifecycle semantics.
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use hbs_catalog::{Catalog, Command, CommandRole, Knowledge, Lookup};
 use hbs_doc::{Column, Document, Input, ParamLookup, ParamValue, Row, RowId};
 
 use crate::{
-    Basis, Fact, Issue, OrderGap, Outcome, Plan, Reason, Rule, SlotKey, TimeSource, calculate,
+    Basis, Fact, Issue, OrderGap, Outcome, Plan, Reason, RowKind, Rule, SlotKey, TimeSource,
+    calculate,
 };
 
-/// Proposed HC rows, not registered HC IDs. Always display as 연동 미검증.
-pub const CONTEXT_PARAM_KEY_ASSUMPTION: &str = "T015-A1";
-pub const EXACT_RESOURCE_VALUE_ASSUMPTION: &str = "T015-A2";
+/// Manager-assigned HC interpretations; always display as 연동 미검증.
+pub const CONTEXT_PARAM_KEY_ASSUMPTION: &str = "HC-194";
+pub const EXACT_RESOURCE_VALUE_ASSUMPTION: &str = "HC-195";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConnectionCertainty {
@@ -73,6 +74,24 @@ pub struct ContextConnection {
     pub state: Fact<ContextState>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum RelationDomain {
+    Resource,
+    Context,
+}
+
+/// A shared unresolved neighborhood, not a list of executable pairs.
+/// Its events are in file order for display only. Earlier candidates remain in
+/// the event table; no per-reference/per-stop cross product is materialized.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RelationOrderGroup {
+    pub slot: SlotKey,
+    pub domain: RelationDomain,
+    pub key: String,
+    pub events: Vec<EventId>,
+    pub order: Fact<()>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Relations {
     pub source: TimeSource,
@@ -81,6 +100,8 @@ pub struct Relations {
     /// Every row whose role list is missing, empty or contains an Other role.
     pub unknown_roles: Vec<Fact<()>>,
     pub gaps: Vec<OrderGap>,
+    /// Follow RelationSlotOrderUnspecified using the link's domain and key.
+    pub unordered_groups: Vec<RelationOrderGroup>,
     pub resources: Vec<ResourceConnection>,
     pub contexts: Vec<ContextConnection>,
 }
@@ -96,6 +117,18 @@ pub(crate) fn relations_for_plan(
     plan: &Plan,
 ) -> Relations {
     let mut positions = HashMap::new();
+    let planned_rows: HashMap<_, _> = plan.rows.iter().map(|row| (row.id, row)).collect();
+    let ordered_rows: HashSet<_> = plan
+        .rows
+        .iter()
+        .filter(|row| {
+            matches!(
+                row.classification.value(),
+                Some(RowKind::Action | RowKind::Wait)
+            )
+        })
+        .map(|row| row.id)
+        .collect();
     for slot in &plan.slots {
         for (row_index, row) in slot.rows.iter().enumerate() {
             positions.insert(
@@ -112,6 +145,7 @@ pub(crate) fn relations_for_plan(
         events: Vec::new(),
         unknown_roles: Vec::new(),
         gaps: plan.order.gaps.clone(),
+        unordered_groups: Vec::new(),
         resources: Vec::new(),
         contexts: Vec::new(),
     };
@@ -121,6 +155,16 @@ pub(crate) fn relations_for_plan(
         basis.rule(Rule::CatalogRoles);
         basis.assume("HC-068");
         basis.assume("HC-190");
+        if let Some(planned) = planned_rows.get(&row.id) {
+            basis.merge(&planned.classification.basis);
+            if ordered_rows.contains(&row.id) {
+                basis.rule(Rule::FileRowOrder);
+                basis.assume("HC-041");
+            }
+            if planned.classification.value() == Some(&RowKind::Wait) {
+                basis.assume("HC-153");
+            }
+        }
         let command = match supplied_command(row, catalog, &mut basis) {
             Ok(command) => command,
             Err(reason) => {
@@ -191,9 +235,16 @@ pub(crate) fn relations_for_plan(
         }
     }
     let mut active: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-    let mut definitions: BTreeMap<String, EventId> = BTreeMap::new();
-    for id in ordered.into_values().flatten() {
-        add_event(&mut result, id, &mut active, &mut definitions);
+    let mut definitions: BTreeMap<String, DefinitionSource> = BTreeMap::new();
+    for (slot, ids) in ordered {
+        add_slot(
+            &mut result,
+            slot,
+            &ids,
+            &ordered_rows,
+            &mut active,
+            &mut definitions,
+        );
     }
     // Unplaced events and unknown keys must still have a connection result.
     for index in 0..result.events.len() {
@@ -231,6 +282,261 @@ pub(crate) fn relations_for_plan(
         }
     }
     result
+}
+
+#[derive(Clone, Copy)]
+enum DefinitionSource {
+    Event(EventId),
+    Unordered(SlotKey),
+}
+
+fn event_domain(role: &CommandRole) -> RelationDomain {
+    match role {
+        CommandRole::ResourceStart | CommandRole::ResourceStop => RelationDomain::Resource,
+        _ => RelationDomain::Context,
+    }
+}
+
+fn add_slot(
+    result: &mut Relations,
+    slot: SlotKey,
+    ids: &[EventId],
+    ordered_rows: &HashSet<RowId>,
+    active: &mut BTreeMap<String, Vec<usize>>,
+    definitions: &mut BTreeMap<String, DefinitionSource>,
+) {
+    let mut groups: BTreeMap<(RelationDomain, String), Vec<EventId>> = BTreeMap::new();
+    for id in ids {
+        let event = &result.events[id.0];
+        if let Some(key) = event.key.value() {
+            groups
+                .entry((event_domain(&event.role), key.clone()))
+                .or_default()
+                .push(*id);
+        }
+    }
+    // Keep the output's first-occurrence order, without using it as execution
+    // order inside a group for which the documents supply no ordering rule.
+    let mut visited = BTreeSet::new();
+    for id in ids {
+        let event = &result.events[id.0];
+        let Some(key) = event.key.value() else {
+            add_unresolved_event(result, *id);
+            continue;
+        };
+        let group_key = (event_domain(&event.role), key.clone());
+        if !visited.insert(group_key.clone()) {
+            continue;
+        }
+        let Some(group) = groups.get(&group_key) else {
+            continue;
+        };
+        let all_references = group
+            .iter()
+            .all(|id| result.events[id.0].role == CommandRole::ContextReference);
+        let mut rows = HashSet::new();
+        let ordered = group.iter().all(|id| {
+            let row = result.events[id.0].row;
+            ordered_rows.contains(&row) && rows.insert(row)
+        });
+        if group.len() == 1 || ordered || all_references {
+            for id in group {
+                add_event(result, *id, active, definitions);
+            }
+            continue;
+        }
+        let (domain, key) = group_key;
+        let mut order = determined((), Vec::new(), Basis::default());
+        // HC-041 establishes Action order only, rather than defining an order
+        // for Expect, unknown classifications or multiple roles in one row.
+        order.basis.rule(Rule::FileRowOrder);
+        order.basis.assume("HC-041");
+        for id in group {
+            merge_event(&mut order, &result.events[id.0]);
+        }
+        add_order_issue(&mut order, slot);
+        result.unordered_groups.push(RelationOrderGroup {
+            slot,
+            domain,
+            key: key.clone(),
+            events: group.clone(),
+            order,
+        });
+        match domain {
+            RelationDomain::Resource => add_resource_group(result, slot, &key, group, active),
+            RelationDomain::Context => {
+                add_context_group(result, slot, &key, group, ordered_rows, definitions);
+            }
+        }
+    }
+}
+
+fn add_context_group(
+    result: &mut Relations,
+    slot: SlotKey,
+    key: &str,
+    ids: &[EventId],
+    ordered_rows: &HashSet<RowId>,
+    definitions: &mut BTreeMap<String, DefinitionSource>,
+) {
+    let incoming = definitions.get(key).copied();
+    let local: Vec<_> = ids
+        .iter()
+        .copied()
+        .filter(|id| result.events[id.0].role == CommandRole::ContextDefinition)
+        .collect();
+    // Retain a unique possible endpoint (including the document 02 example),
+    // but never claim that it preceded this reference inside the slot.
+    let only_definition = match (incoming, local.as_slice()) {
+        (None, [id]) => Some(*id),
+        (Some(DefinitionSource::Event(id)), []) => Some(id),
+        _ => None,
+    };
+    let definition_rows: HashSet<_> = local.iter().map(|id| result.events[id.0].row).collect();
+    let unordered_definition = definition_rows.len() != local.len()
+        || local
+            .iter()
+            .any(|id| !ordered_rows.contains(&result.events[id.0].row));
+    let mut preceding = incoming;
+    for id in ids {
+        if result.events[id.0].role == CommandRole::ContextDefinition {
+            result.contexts.push(context_link(
+                result,
+                Some(*id),
+                None,
+                ContextState::Definition,
+            ));
+            if ordered_rows.contains(&result.events[id.0].row) {
+                preceding = Some(DefinitionSource::Event(*id));
+            }
+        } else {
+            let row = result.events[id.0].row;
+            if ordered_rows.contains(&row)
+                && !unordered_definition
+                && !definition_rows.contains(&row)
+            {
+                // An unordered reference does not change context. Preserve the
+                // known Action-to-Action order even when another reference is
+                // an Expect in this same shared neighborhood.
+                let definition = match preceding {
+                    Some(DefinitionSource::Event(id)) => Some(id),
+                    _ => None,
+                };
+                let state = if definition.is_some() {
+                    ContextState::DefinedCandidate
+                } else {
+                    ContextState::ReferenceWithoutDefinition
+                };
+                let mut link = context_link(result, definition, Some(*id), state);
+                if let Some(DefinitionSource::Unordered(slot)) = preceding {
+                    add_order_issue(&mut link.state, slot);
+                }
+                result.contexts.push(link);
+                continue;
+            }
+            let mut link = context_link(
+                result,
+                only_definition,
+                Some(*id),
+                ContextState::DefinedCandidate,
+            );
+            add_order_issue(&mut link.state, slot);
+            result.contexts.push(link);
+        }
+    }
+    if local.is_empty() {
+        return;
+    }
+    let mut rows = HashSet::new();
+    let definitions_ordered = local.iter().all(|id| {
+        let row = result.events[id.0].row;
+        ordered_rows.contains(&row) && rows.insert(row)
+    });
+    if (local.len() == 1 || definitions_ordered)
+        && let Some(last) = local.last()
+    {
+        definitions.insert(key.to_owned(), DefinitionSource::Event(*last));
+    } else {
+        definitions.insert(key.to_owned(), DefinitionSource::Unordered(slot));
+    }
+}
+
+fn add_resource_group(
+    result: &mut Relations,
+    slot: SlotKey,
+    key: &str,
+    ids: &[EventId],
+    active: &mut BTreeMap<String, Vec<usize>>,
+) {
+    let stops: Vec<_> = ids
+        .iter()
+        .copied()
+        .filter(|id| result.events[id.0].role == CommandRole::ResourceStop)
+        .collect();
+    if !stops.is_empty()
+        && let Some(incoming) = active.remove(key)
+    {
+        // Starts from earlier slots certainly precede these stops. A unique
+        // stop can be retained; choosing the first of several would invent an
+        // order. Each incoming start is consumed once, so groups remain O(n).
+        for index in incoming {
+            let link = &mut result.resources[index];
+            if let [stop] = stops.as_slice() {
+                link.stop = Some(*stop);
+                merge_event(&mut link.state, &result.events[stop.0]);
+            }
+            add_order_issue(&mut link.state, slot);
+        }
+    }
+    for id in ids {
+        match result.events[id.0].role {
+            CommandRole::ResourceStart => {
+                let mut link = resource_link(
+                    result,
+                    Some(*id),
+                    None,
+                    None,
+                    ResourceState::OpenAtDocumentEnd,
+                );
+                add_order_issue(&mut link.state, slot);
+                active
+                    .entry(key.to_owned())
+                    .or_default()
+                    .push(result.resources.len());
+                result.resources.push(link);
+            }
+            CommandRole::ResourceStop => {
+                let mut link = resource_link(
+                    result,
+                    None,
+                    Some(*id),
+                    None,
+                    ResourceState::StopWithoutStart,
+                );
+                add_order_issue(&mut link.state, slot);
+                result.resources.push(link);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn add_order_issue<T>(fact: &mut Fact<T>, slot: SlotKey) {
+    // A representative shared group is enough. Repeated ambiguous slots must
+    // not copy an ever-growing list of causes onto every active start.
+    if !fact
+        .issues()
+        .iter()
+        .any(|issue| matches!(issue.reason, Reason::RelationSlotOrderUnspecified(_)))
+    {
+        add_issue(
+            fact,
+            Issue {
+                row: None,
+                reason: Reason::RelationSlotOrderUnspecified(slot),
+            },
+        );
+    }
 }
 
 fn supplied_command<'a>(
@@ -312,7 +618,7 @@ fn add_event(
     result: &mut Relations,
     id: EventId,
     active: &mut BTreeMap<String, Vec<usize>>,
-    definitions: &mut BTreeMap<String, EventId>,
+    definitions: &mut BTreeMap<String, DefinitionSource>,
 ) {
     let event = &result.events[id.0];
     let Some(key) = event.key.value().cloned() else {
@@ -324,6 +630,15 @@ fn add_event(
             let indices = active.entry(key).or_default();
             let previous = indices
                 .last()
+                .filter(|index| {
+                    !result.resources[**index]
+                        .state
+                        .issues()
+                        .iter()
+                        .any(|issue| {
+                            matches!(issue.reason, Reason::RelationSlotOrderUnspecified(_))
+                        })
+                })
                 .and_then(|index| result.resources[*index].start);
             let mut link = resource_link(
                 result,
@@ -335,6 +650,13 @@ fn add_event(
             if let Some(previous) = previous {
                 merge_event(&mut link.state, &result.events[previous.0]);
                 same_row(&mut link.state, &result.events[previous.0], event);
+            }
+            if let Some(index) = indices.last() {
+                for issue in result.resources[*index].state.issues() {
+                    if let Reason::RelationSlotOrderUnspecified(slot) = issue.reason {
+                        add_order_issue(&mut link.state, slot);
+                    }
+                }
             }
             indices.push(result.resources.len());
             result.resources.push(link);
@@ -364,7 +686,7 @@ fn add_event(
             }
         }
         CommandRole::ContextDefinition => {
-            definitions.insert(key, id);
+            definitions.insert(key, DefinitionSource::Event(id));
             result.contexts.push(context_link(
                 result,
                 Some(id),
@@ -373,15 +695,21 @@ fn add_event(
             ));
         }
         CommandRole::ContextReference => {
-            let definition = definitions.get(&key).copied();
+            let source = definitions.get(&key).copied();
+            let definition = match source {
+                Some(DefinitionSource::Event(id)) => Some(id),
+                _ => None,
+            };
             let state = if definition.is_some() {
                 ContextState::DefinedCandidate
             } else {
                 ContextState::ReferenceWithoutDefinition
             };
-            result
-                .contexts
-                .push(context_link(result, definition, Some(id), state));
+            let mut link = context_link(result, definition, Some(id), state);
+            if let Some(DefinitionSource::Unordered(slot)) = source {
+                add_order_issue(&mut link.state, slot);
+            }
+            result.contexts.push(link);
         }
         CommandRole::Other(_) => {}
     }

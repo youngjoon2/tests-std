@@ -20,6 +20,7 @@ pub fn calculate(document: &Document, catalog: Option<&Catalog>) -> Plan {
     let mut gaps = Vec::new();
     let mut all_tcs_uncertain = false;
     let mut uncertain_tcs = BTreeSet::new();
+    let mut uncertain_sequences = BTreeSet::new();
     let mut basis = Basis::default();
     basis.rule(Rule::NumericSlotOrder);
     basis.rule(Rule::FileRowOrder);
@@ -43,7 +44,11 @@ pub fn calculate(document: &Document, catalog: Option<&Catalog>) -> Plan {
                     OrderScope::TestCase(tc)
                 }
                 _ => {
-                    all_tcs_uncertain = true;
+                    if let Input::Value(sequence) = row.sequence.input {
+                        uncertain_sequences.insert(sequence);
+                    } else {
+                        all_tcs_uncertain = true;
+                    }
                     OrderScope::AllTestCases
                 }
             };
@@ -73,7 +78,7 @@ pub fn calculate(document: &Document, catalog: Option<&Catalog>) -> Plan {
         .iter()
         .map(|(key, indices)| {
             let members: Vec<_> = indices.iter().map(|index| &rows[*index]).collect();
-            let scope = if all_tcs_uncertain {
+            let scope = if all_tcs_uncertain || uncertain_sequences.contains(&key.sequence) {
                 Some(OrderScope::AllTestCases)
             } else if uncertain_tcs.contains(&key.tc) {
                 Some(OrderScope::TestCase(key.tc))

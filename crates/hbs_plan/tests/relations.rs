@@ -24,7 +24,8 @@ fn doc02_context_roles_make_candidates_and_retain_supplier_assumptions() {
     let document = Document::from_text(fixture::CONTEXT);
     let catalog = fixture::snapshot();
     let p = calculate_relations(&document, Some(&catalog));
-    // 文書 02 §3 L52~L53, L59; HC-071. Key interpretation is proposed T015-A1.
+    // 文書 02 §3 L52~L53, L59; HC-071/194. The only possible endpoint is
+    // retained, but 문書 03 §1 L9 does not order an Expect against an Action.
     let link = &p.contexts[1];
     assert_eq!(
         p.events[link.definition.unwrap().0].row,
@@ -35,7 +36,11 @@ fn doc02_context_roles_make_candidates_and_retain_supplier_assumptions() {
         document.rows()[1].id
     );
     assert_eq!(link.key.value().unwrap(), "counter");
-    assert_eq!(link.state.value(), Some(&ContextState::DefinedCandidate));
+    assert!(has(
+        &link.state,
+        &Reason::RelationSlotOrderUnspecified(SlotKey { tc: 1, sequence: 1 }),
+    ));
+    assert_eq!(p.unordered_groups.len(), 1);
     assert_eq!(link.certainty, ConnectionCertainty::Candidate);
     assert!(
         link.state
@@ -174,7 +179,7 @@ fn exact_values_are_case_sensitive_without_coercion_and_family_is_ignored() {
         "3,1,FakeBegin,token=false,0,fake\n",
         "3,2,FakeEnd,token=false,0,fake\n",
     ));
-    // Proposed T015-A2: exact decoded strings; no case folding or numeric conversion.
+    // HC-195: exact decoded strings; no case folding or numeric conversion.
     assert_eq!(
         p.resources[0].state.value(),
         Some(&ResourceState::OpenAtDocumentEnd)

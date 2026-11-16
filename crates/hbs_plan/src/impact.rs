@@ -3,7 +3,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use hbs_catalog::Catalog;
-use hbs_doc::{Document, Edit, EditError, EditOutcome, Editor, RowId};
+use hbs_doc::{
+    DiffApplyError, Document, DocumentDiff, Edit, EditError, EditOutcome, Editor, RowId,
+};
 
 use crate::relations::{determined, relations_for_plan};
 use crate::{
@@ -19,6 +21,8 @@ pub struct EditSession {
 }
 
 impl EditSession {
+    /// A clone of a live Editor's document preserves existing RowIds for a preview.
+    /// Apply preview edits only to this new session, never to the live Editor's history.
     pub fn new(document: Document) -> Self {
         Self::from_editor(Editor::new(document))
     }
@@ -35,6 +39,13 @@ impl EditSession {
     }
     pub fn apply(&mut self, edits: &[Edit]) -> Result<EditOutcome, EditError> {
         self.editor.apply(edits)
+    }
+    pub fn apply_diff(
+        &mut self,
+        diff: &DocumentDiff,
+        selected: &[usize],
+    ) -> Result<EditOutcome, DiffApplyError> {
+        self.editor.apply_diff(diff, selected)
     }
     pub fn undo(&mut self) -> Result<EditOutcome, EditError> {
         self.editor.undo()
@@ -120,6 +131,7 @@ pub enum ImpactFactRef {
     Context(usize),
     Event(usize),
     UnknownRole(usize),
+    RelationOrderGroup(usize),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -192,6 +204,7 @@ struct Indexed<'a> {
     slots: HashMap<RowId, SlotKey>,
     actions: HashMap<RowId, usize>,
     expects: HashMap<RowId, usize>,
+    positions: HashMap<RowId, usize>,
 }
 
 impl<'a> Indexed<'a> {
@@ -209,10 +222,12 @@ impl<'a> Indexed<'a> {
             slots: HashMap::new(),
             actions: HashMap::new(),
             expects: HashMap::new(),
+            positions: HashMap::new(),
         };
         for slot in &facts.plan.slots {
             for (file_index, row) in slot.rows.iter().enumerate() {
                 result.slots.insert(*row, slot.key);
+                result.positions.insert(*row, file_index);
                 if result
                     .row(*row)
                     .is_some_and(|row| row.classification.value() == Some(&RowKind::Expect))
@@ -234,11 +249,109 @@ impl<'a> Indexed<'a> {
             .get(&row)
             .map(|index| &self.facts.plan.rows[*index])
     }
+
+    fn text(&self, row: RowId) -> Option<&str> {
+        let span = self.row(row)?.span;
+        self.facts
+            .plan
+            .inputs
+            .document_source
+            .get(span.start..span.end)
+    }
+}
+
+/// The old and new membership of edited rows bounds slot-local uncertainty.
+/// Known identity components exclude unrelated gaps without inventing the rest.
+#[derive(Default)]
+struct EditScope {
+    all: bool,
+    slots: BTreeSet<SlotKey>,
+    test_cases: BTreeSet<u64>,
+    sequences: BTreeSet<u64>,
+}
+
+impl EditScope {
+    fn between(left: &Indexed<'_>, right: &Indexed<'_>) -> Self {
+        let mut scope = Self::default();
+        let mut changed = false;
+        for index in [left, right] {
+            for row in &index.facts.plan.rows {
+                if left.text(row.id) != right.text(row.id)
+                    || left.slots.get(&row.id) != right.slots.get(&row.id)
+                    || left.positions.get(&row.id) != right.positions.get(&row.id)
+                {
+                    changed = true;
+                    scope.include(row);
+                }
+            }
+        }
+        // Identical unresolved facts cannot prove NoChange. Equal source bytes
+        // alone do not suffice: delete/insert can replace IDs with the same text.
+        if !changed
+            && left.facts.plan.inputs.document_source == right.facts.plan.inputs.document_source
+        {
+            scope.all = true;
+        }
+        scope
+    }
+
+    fn include(&mut self, row: &PlannedRow) {
+        use hbs_doc::Input;
+        match (&row.tc.input, &row.sequence.input) {
+            (Input::Value(tc), Input::Value(sequence)) => {
+                self.slots.insert(SlotKey {
+                    tc: *tc,
+                    sequence: *sequence,
+                });
+            }
+            (Input::Value(tc), _) => {
+                self.test_cases.insert(*tc);
+            }
+            (_, Input::Value(sequence)) => {
+                self.sequences.insert(*sequence);
+            }
+            _ => self.all = true,
+        }
+    }
+
+    fn slot(&self, slot: SlotKey) -> bool {
+        self.all
+            || self.slots.contains(&slot)
+            || self.test_cases.contains(&slot.tc)
+            || self.sequences.contains(&slot.sequence)
+    }
+
+    fn row(&self, row: &PlannedRow) -> bool {
+        use hbs_doc::Input;
+        if self.all {
+            return true;
+        }
+        match (&row.tc.input, &row.sequence.input) {
+            (Input::Value(tc), Input::Value(sequence)) => self.slot(SlotKey {
+                tc: *tc,
+                sequence: *sequence,
+            }),
+            (Input::Value(tc), _) => {
+                self.test_cases.contains(tc)
+                    || !self.sequences.is_empty()
+                    || self.slots.iter().any(|slot| slot.tc == *tc)
+            }
+            (_, Input::Value(sequence)) => {
+                self.sequences.contains(sequence)
+                    || !self.test_cases.is_empty()
+                    || self.slots.iter().any(|slot| slot.sequence == *sequence)
+            }
+            _ => {
+                !self.slots.is_empty() || !self.test_cases.is_empty() || !self.sequences.is_empty()
+            }
+        }
+    }
 }
 
 struct ImpactBuilder {
     impact: EditImpact,
     issues: Vec<Issue>,
+    issue_reasons: HashMap<Option<RowId>, Vec<Reason>>,
     row_set: HashSet<RowId>,
     slots: BTreeSet<SlotKey>,
     changed: bool,
@@ -265,6 +378,7 @@ impl ImpactBuilder {
                 notices: Vec::new(),
             },
             issues: Vec::new(),
+            issue_reasons: HashMap::new(),
             row_set: HashSet::new(),
             slots: BTreeSet::new(),
             changed: false,
@@ -277,10 +391,31 @@ impl ImpactBuilder {
         }
     }
     fn absorb<T>(&mut self, fact: &Fact<T>) {
-        self.issues.extend_from_slice(fact.issues());
+        self.issues(fact.issues());
         self.impact.change.basis.merge(&fact.basis);
         for row in &fact.rows {
             self.row(*row);
+        }
+    }
+    fn issues(&mut self, issues: &[Issue]) {
+        for issue in issues {
+            // Local impacts already retain the source gap issues and the slot's
+            // action-order issues. Do not repeat those causes through indirection.
+            if self.impact.kind != ImpactKind::PersistentRelations
+                && matches!(issue.reason, Reason::UnplacedRows(_))
+            {
+                continue;
+            }
+            if self.impact.kind == ImpactKind::WaitPlacement
+                && matches!(issue.reason, Reason::SlotActionOrderIncomplete(slot) if self.slots.contains(&slot))
+            {
+                continue;
+            }
+            let reasons = self.issue_reasons.entry(issue.row).or_default();
+            if !reasons.contains(&issue.reason) {
+                reasons.push(issue.reason.clone());
+                self.issues.push(issue.clone());
+            }
         }
     }
     fn notice(&mut self, notice: ImpactNotice) {
@@ -313,6 +448,7 @@ impl ImpactBuilder {
 
 fn row_impact(kind: ImpactKind, left: &Indexed<'_>, right: &Indexed<'_>) -> EditImpact {
     let mut build = ImpactBuilder::new(kind);
+    let scope = EditScope::between(left, right);
     let ids = left.facts.plan.rows.iter().map(|row| row.id).chain(
         right
             .facts
@@ -325,6 +461,9 @@ fn row_impact(kind: ImpactKind, left: &Indexed<'_>, right: &Indexed<'_>) -> Edit
     for id in ids {
         let before = left.row(id);
         let after = right.row(id);
+        if !before.into_iter().chain(after).any(|row| scope.row(row)) {
+            continue;
+        }
         let before_kind = before.and_then(|row| row.classification.value()).copied();
         let after_kind = after.and_then(|row| row.classification.value()).copied();
         let target = match kind {
@@ -400,21 +539,24 @@ fn row_impact(kind: ImpactKind, left: &Indexed<'_>, right: &Indexed<'_>) -> Edit
             build.impact.change.basis.rule(Rule::ExpectConsumption);
             build.impact.change.basis.assume("HC-066");
             build.impact.change.basis.assume("HC-061");
-            build.issues.push(Issue {
+            build.issues(&[Issue {
                 row: Some(id),
                 reason: if membership {
                     Reason::EvidenceRangeNotModeled
                 } else {
                     Reason::ChannelIdentityNotProvided
                 },
-            });
+            }]);
         }
     }
     // A slot is included at most once on each side, irrespective of edited rows.
     for (is_after, index) in [(false, left), (true, right)] {
         for gap in &index.facts.plan.order.gaps {
+            if !index.row(gap.row).is_some_and(|row| scope.row(row)) {
+                continue;
+            }
             build.row(gap.row);
-            build.issues.extend_from_slice(&gap.issues);
+            build.issues(&gap.issues);
             build
                 .impact
                 .change
@@ -430,7 +572,7 @@ fn row_impact(kind: ImpactKind, left: &Indexed<'_>, right: &Indexed<'_>) -> Edit
             } else {
                 slot.observation.value().is_none()
             };
-            if build.slots.contains(&slot.key) || relevant_unknown {
+            if build.slots.contains(&slot.key) || (scope.slot(slot.key) && relevant_unknown) {
                 build.slots.insert(slot.key);
                 build.reference(is_after, ImpactFactRef::Slot(slot_index));
                 build.absorb(&slot.action_order);
@@ -441,7 +583,12 @@ fn row_impact(kind: ImpactKind, left: &Indexed<'_>, right: &Indexed<'_>) -> Edit
         }
         if kind == ImpactKind::WaitPlacement {
             for (wait_index, wait) in index.facts.waits.iter().enumerate() {
-                if wait.rows.iter().any(|row| build.row_set.contains(row)) || wait.value().is_none()
+                if wait.rows.iter().any(|row| build.row_set.contains(row))
+                    || (wait.value().is_none()
+                        && wait
+                            .rows
+                            .iter()
+                            .any(|id| index.row(*id).is_some_and(|row| scope.row(row))))
                 {
                     build.reference(is_after, ImpactFactRef::Wait(wait_index));
                     build.absorb(wait);
@@ -621,6 +768,11 @@ fn relation_impact(before: &SnapshotFacts, after: &SnapshotFacts) -> EditImpact 
         for (index, unknown) in own.unknown_roles.iter().enumerate() {
             build.reference(is_after, ImpactFactRef::UnknownRole(index));
             build.absorb(unknown);
+        }
+        for (index, group) in own.unordered_groups.iter().enumerate() {
+            build.reference(is_after, ImpactFactRef::RelationOrderGroup(index));
+            build.absorb(&group.order);
+            build.slots.insert(group.slot);
         }
         // Reasons refer to this snapshot's compact event/gap tables, preserving
         // supplier evidence without copying all unknown rows into every edge.

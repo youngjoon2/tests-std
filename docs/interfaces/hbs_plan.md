@@ -1,6 +1,6 @@
 # 실행 계획 접점 제안 — hbs_plan
 
-- 상태: T013 확정 부분에 T015 r1의 지속 자원·context 후보와 편집 영향 표면을 추가하는 제안. 추가 부분은 리뷰·병합 전에는 확정 접점이 아니다. T013 계산과 기존 타입의 필드는 유지하며 `Rule`, `Reason`에는 새 갈래를 더한다.
+- 상태: T013 확정 부분에 T015 r2의 지속 자원·context 후보와 편집 영향 표면을 추가하는 제안. 추가 부분은 리뷰·병합 전에는 확정 접점이 아니다. T013 타입의 기존 필드는 유지하며 `Rule`, `Reason`에는 새 갈래를 더한다. r2는 미배치 행의 읽힌 Sequence가 다른 슬롯으로 전파되는 범위를 4절대로 좁힌다.
 - 범위: 실행 순서, 행 분류, 공유 관측 창, 직접 Wait, 지속 자원·context 후보, 편집 영향. 일반 의존성은 `hbs_doc`, `hbs_catalog`뿐이며 파일·프로세스·네트워크·화면 API가 없다.
 - 근거: 문서 03 §1 L8~L20, §3 L42~L51; 문서 02 §1 L20, §3 L52~L58; HC-040~HC-059, HC-147~HC-154, HC-187~HC-189.
 
@@ -89,18 +89,19 @@ fn prepare(document: &Document, catalog: Option<&Catalog>) -> Plan {
 
 ## 4. 실행 순서와 소속 미확정
 
-양쪽 번호가 읽힌 행만 `SlotKey`로 묶고 TC# 오름차순, 그 안에서 Sequence 오름차순으로 정렬한다(문서 03 §1 L8, HC-040·HC-149). 같은 키의 행은 인접 여부와 무관하게 하나의 슬롯이며 행 순서는 파일 순서다(L9, HC-041). Action 순서에는 Wait도 들어가며 이 경우 HC-153을 남긴다.
+양쪽 번호가 읽힌 행만 `SlotKey`로 묶고 TC# 오름차순, 그 안에서 Sequence 오름차순으로 정렬한다(문서 03 §1 L8, HC-040·HC-149). 같은 키의 행은 인접 여부와 무관하게 하나의 슬롯이며 `rows`는 표시용 파일 순서다. 문서가 실행 순서를 정한 것은 Action뿐이다(L9, HC-041). Action 순서에는 Wait도 들어가며 이 경우 HC-153을 남긴다. Expect와 분류 미확정 행의 평가 순서를 파일 위치로 정하지 않는다.
 
 번호를 읽지 못한 행은 `Plan::rows`와 `order.gaps`에 남는다. 빈 셀, dash, 읽지 못한 숫자 표기, 깨진 행, 열린 인용 뒤 미확정 구역을 모두 포함한다. `OrderGap::issues`에는 어느 컬럼과 입력 상태 때문에 소속을 정하지 못했는지 남는다.
 
 | 읽힌 번호 | 미확정 범위와 전파 |
 |---|---|
 | TC는 읽힘, Sequence는 미확정 | `OrderScope::TestCase(tc)`. 그 TC의 알려진 슬롯들에 행이 더 속할 가능성을 배제할 수 없으므로 해당 TC의 action_order와 observation이 모두 미확정이다. 다른 TC는 계산할 수 있다. |
-| TC가 미확정 | `OrderScope::AllTestCases`. Sequence를 읽었더라도 전체 TC 범위의 소속·순서를 보수적으로 미확정으로 둔다. 모든 알려진 슬롯의 action_order와 observation이 미확정이다. |
+| TC가 미확정, Sequence는 읽힘 | `OrderScope::AllTestCases`로 전체 TC 범위의 실행 순서 미확정을 보존한다. 슬롯 내부의 action_order와 observation에는 읽힌 Sequence가 같은 슬롯에만 전파한다. 다른 Sequence에는 들어갈 수 없으므로 그 슬롯 사실은 계산할 수 있다. |
+| TC와 Sequence 모두 미확정 | `OrderScope::AllTestCases`. 어느 슬롯에든 들어갈 수 있으므로 모든 알려진 슬롯의 action_order와 observation이 미확정이다. |
 
 `known_slots`는 알려진 키 사이의 정렬 결과다. gaps가 있으면 이를 완전한 실행 순서로 표시하거나 재생하면 안 된다. 위치가 불명인 행을 파일 위치의 앞뒤 슬롯에 임의로 끼우지 않으며 가상의 TC/Sequence를 발급하지 않는다.
 
-전파된 `Reason::UnplacedRows(scope)`는 원인 행의 **간접 참조**다. 같은 scope의 `order.gaps`에서 원인 행과 입력 상태를 얻고, 해당 RowId의 `PlannedRow`에서 원문 Span을 찾는다. AllTestCases와 특정 TC의 gap이 함께 있으면 전역 scope의 gap만으로도 모든 슬롯이 미확정임을 설명하며 원래 TC별 gap도 `order.gaps`에 보존한다. 슬롯마다 모든 미배치 행을 복사하지 않아 행 수×슬롯 수에 비례하는 원인 목록을 만들지 않는다.
+전파된 `Reason::UnplacedRows(scope)`는 원인 행의 **간접 참조**다. 같은 scope의 `order.gaps`에서 원인 행과 입력 상태를 얻고, 해당 RowId의 `PlannedRow`에서 원문 Span과 읽힌 번호를 찾는다. 읽힌 TC 또는 Sequence 하나라도 대상 슬롯과 다르면 그 행은 그 슬롯의 원인이 아니다. AllTestCases와 특정 TC의 gap이 함께 있으면 해당 슬롯에 들어갈 수 있는 전역 gap의 scope를 대표 사유로 쓰며 원래 TC별 gap도 `order.gaps`에 보존한다. 슬롯마다 모든 미배치 행을 복사하지 않아 행 수×슬롯 수에 비례하는 원인 목록을 만들지 않는다. 문서 전체를 넘는 자원/context 연결의 미확정은 모든 gap을 계속 고려한다.
 
 ## 5. 공유 관측 구간과 WindowTime
 
@@ -233,6 +234,7 @@ fixture에는 `cfg(test)`가 걸려 있다. 제품의 명령 지식이나 hilben
 | `RelationEvent { row, role_index, role, key, position }` | 행 ID, 공급 역할의 목록 인덱스, 내부 역할, 자원/context 식별 문자열 사실, 알려진 슬롯 및 그 슬롯의 알려진 행 중 파일 위치. position은 실제 명령 실행 시각이 아니다. |
 | `unknown_roles: Vec<Fact<()>>` | 명령/역할 미제공, 이름 조회 실패·모호, 빈 역할 목록, Other 원문을 원인 행·공급 근거와 보존한다. |
 | `gaps` | T013의 미배치 행과 scope. 자원과 context는 TC를 넘으므로 순서 미확정은 모든 연결의 완전한 짝 판정에 보수적으로 전파한다. |
+| `unordered_groups: Vec<RelationOrderGroup>` | 같은 슬롯·영역·키에서 순서를 정할 수 없는 이벤트 집합을 한 번씩 보관한다. `slot`, `domain: RelationDomain::{Resource, Context}`, `key`, `events`, `order: Fact<()>`가 있다. 그룹의 이벤트 배열도 표시용 파일 순서이며 실행 순서가 아니다. |
 | `ResourceConnection` | `start`/`stop` 이벤트(각각 없을 수 있음), `key`, `state`, `overlaps_previous`, `certainty`. |
 | `ContextConnection` | `definition`/`reference` 이벤트(각각 없을 수 있음), `key`, `state`, `certainty`. 정의도 독립 사실로 남긴다. |
 | `ConnectionCertainty::Candidate` | 이 공급 표면은 명령별 역할만 주고 명시적인 행 짝을 주지 않는다. 따라서 확정 연결을 반환하는 경로가 없다(HC-069). |
@@ -241,42 +243,46 @@ fixture에는 `cfg(test)`가 걸려 있다. 제품의 명령 지식이나 hilben
 
 목록 미제공은 `RolesNotProvided`, 알려진 빈 목록은 `EmptyRolesNotExhaustive`, 모르는 역할은 `OtherRole(원문)`이다. HC-190은 목록의 완전성을 보장하지 않으므로 알려진 빈 목록을 "관여하지 않음"으로 해석하지 않는다. 여러 역할은 각각 이벤트로 남긴다. 한 행에 자원 역할이 둘 이상이거나 context 역할이 둘 이상이면 해당 연결에 `SameRowRoleOrder`를 낸다. 공급 목록의 순서·중복으로 한 명령 안의 실행 순서를 정하지 않는다. 서로 다른 영역의 역할(자원 시작 + context 참조 등)은 독립적으로 다룬다.
 
-### 10.1 키 읽기와 제안한 가정
+### 10.1 키 읽기와 가정
 
-| 가정 후보 | 계산 규칙 / 미정 / 틀렸을 때 영향 |
+| 가정 | 계산 규칙 / 미정 / 틀렸을 때 영향 |
 |---|---|
-| `T015-A1` (`CONTEXT_PARAM_KEY_ASSUMPTION`) | 공급한 `lifecycle.context_param` 문자열을 그 행의 Params 키 이름으로 사용한다. 문서 03 §5 L66은 "활용한다"고만 하므로 이 해석은 연동 미검증이다. 실제 의미가 다르면 모든 키와 연결이 달라진다. |
-| `T015-A2` (`EXACT_RESOURCE_VALUE_ASSUMPTION`) | 그 키의 유일한 해석된 문자열을 대소문자 구분·trim 없음·Unicode 정규화 없음으로 비교한다. 문자열 `0`, `false`는 그대로 식별 문자열이며 숫자/bool 변환을 하지 않는다. 실제 값 비교 규칙이 다르면 분리/겹침 후보가 달라진다. |
+| `HC-194` (`CONTEXT_PARAM_KEY_ASSUMPTION`) | 공급한 `lifecycle.context_param` 문자열을 그 행의 Params 키 이름으로 사용한다. 그 키의 값 하나가 그 행의 지속 자원과 context를 함께 가른다. `family`는 구분에 쓰지 않으므로 서로 다른 자원 종류도 같은 값이면 한 후보로 묶인다. 문서 03 §5 L66은 "활용한다"고만 하므로 실제 의미, 경로·간접 참조, 두 영역이 같은 키를 쓰는지와 종류 구분은 연동 미검증이다. 이 해석이 다르면 키와 연결이 달라진다. |
+| `HC-195` (`EXACT_RESOURCE_VALUE_ASSUMPTION`) | HC-150으로 푼 Params 값의 글자를 대소문자 구분·Unicode 정규화 없음·수치 변환 없음으로 견준다. 명령 이름의 HC-188과 다르며 `0`, `false`도 글자로 견준다. 인용값은 HC-150대로 푼 값을 사용한다. 둘레 공백이 있는 값은 HC-150에서 미확정이므로 비교하지 않고 키 미확정으로 남긴다. hilbench의 실제 대소문자·공백·정규화·타입 규칙은 미정이며, 다르면 분리/겹침 후보가 달라진다. |
 
-두 이름은 **등록된 HC ID가 아니다**. 매니저에게 가정 대장 등록을 요청한 후보 식별자이며, 결과의 `Basis::assumptions`에 그대로 남긴다. 항상 "연동 미검증"으로 표시한다. 문서·Params의 HC-146/150 등과 공급자의 HC-159/190 근거도 별도로 남는다.
+두 번호는 T015 r2 매니저 결정으로 확정되었다. 대장 행은 매니저의 후속 문서 커밋 대상이며 결과의 `Basis::assumptions`에는 이 HC ID를 남긴다. 항상 "연동 미검증"으로 표시한다. 문서·Params의 HC-146/150 등과 공급자의 HC-159/190 근거도 별도로 남는다.
 
 `context_param` 미제공·빈 이름, Params 키 부재·중복·대소문자 후보·읽기 미확정, 빈 값은 typed 이유를 가진 미확정이다. 다른 키로 대체하지 않는다. Params 조회는 `hbs_doc`의 정책을 그대로 쓰므로 공백 표기가 미확정이면 trim하지 않고 그 이유를 유지한다. 읽을 수 있는 문자열만 정확히 비교한다. `family`를 구분자로 사용하지 않으므로 다른 자원 종류라도 같은 값이면 하나의 후보 그룹이 될 수 있다. 자원 영역과 context 영역의 그룹은 서로 분리한다. 명령별 실제 key/의존성의 완전성도 보장하지 않는다(HC-069).
 
 ### 10.2 후보 표현과 미확정 전파
 
-알려진 숫자 슬롯을 순회하고 그 안의 파일 행 순서로 **공급된 역할의 후보**를 검색한다. 이는 Expect 판정 시각이나 같은 슬롯 안 context의 실제 평가 시점을 새로 정의하지 않는다. 가장 최근의 선행 정의를 context 참조의 후보 하나로 두며 다른 가능성을 부정하지 않는다. 확정 연결이나 전체 가능한 짝의 열거가 아니다.
+알려진 숫자 슬롯을 순회하되 슬롯 안에서는 **Action/Wait로 확인된 서로 다른 행 사이의 순서**만 사용한다(문서 03 §1 L9, HC-041·HC-153). Expect나 분류 미확정 행의 위치와 공급 역할 목록 순서를 평가 순서로 쓰지 않는다. 같은 키·같은 영역의 순서가 연결에 영향을 주면 `unordered_groups`에 후보 사건들을 남기고 `RelationSlotOrderUnspecified(slot)`로 미확정을 표시한다. 연결의 영역·키와 이 슬롯으로 해당 그룹을 찾는다. 키가 다른 사건과 자원/context 두 영역은 독립적으로 계산한다.
 
-- 자원 시작은 다음 같은 키의 공급된 종료까지 후보를 유지한다. 그 사이의 재시작도 각각 독립 연결이다. 다음 종료는 그동안 열린 모든 시작의 종료 후보가 된다. 어떤 시작을 실제로 닫는지는 확정하지 않는다.
+- 순서가 알려진 자원 시작은 다음 같은 키의 공급된 종료까지 후보를 유지한다. 그 사이의 재시작도 각각 독립 연결이다. 다음 종료는 그동안 열린 모든 시작의 종료 후보가 된다. 어떤 시작을 실제로 닫는지는 확정하지 않는다.
 - `overlaps_previous`는 바로 이전의 열린 시작 이벤트를 가리킨다. 중첩 시작 전체를 매번 복제하지 않고 이 연결을 따라가면 활성 시작들의 사슬을 얻는다. 끝나기 전 재시작의 **후보 사실**이며 경고가 아니다.
-- 이전 공급 시작이 없는 종료는 `StopWithoutStart`, 공급 종료 없이 EOF에 닿은 시작은 `OpenAtDocumentEnd`다. TC가 바뀌어도 열린 후보를 지우지 않는다. 양 끝의 position에서 TC 경계 통과를 알 수 있으며 모든 중간 TC를 링크마다 복사하지 않는다.
-- context 정의는 TC 경계에서 초기화하지 않는다(문서 02 §3 L59). 선행 공급 정의 없는 참조는 `ReferenceWithoutDefinition`이다. build 검사 결과가 아니다(HC-109).
+- 같은 슬롯의 순서를 모르는 자원 사건은 파일상 앞뒤로 짝이나 중첩 선행자를 고르지 않는다. 시작과 종료를 각각 보존하고 그룹을 통해 함께 표시한다. 이전 슬롯 시작에 대해 같은 슬롯 종료가 유일하면 후보 끝점은 유지할 수 있지만 상태는 미확정이다. 여러 종료 중 첫 행을 고르지 않는다. 모호 슬롯의 시작을 뒤 슬롯의 종료와 이어도 그 사이에 이미 끝났을 가능성을 지우지 않고 미확정을 유지한다.
+- 순서를 확인할 수 있는 범위에서 이전 공급 시작이 없는 종료는 `StopWithoutStart`, 공급 종료 없이 EOF에 닿은 시작은 `OpenAtDocumentEnd`다. TC가 바뀌어도 열린 후보를 지우지 않는다. 양 끝의 position에서 TC 경계 통과를 알 수 있으며 모든 중간 TC를 링크마다 복사하지 않는다.
+- context 정의는 TC 경계에서 초기화하지 않는다(문서 02 §3 L59). 순서가 알려지면 최신 선행 정의를 후보로 연결하고, 선행 공급 정의가 없는 참조는 `ReferenceWithoutDefinition`이다. build 검사 결과가 아니다(HC-109). 같은 슬롯의 정의·참조 평가 순서가 미정이면 부재나 최신 정의를 단정하지 않는다. 가능한 정의가 하나뿐이면 후보 끝점을 유지하되 state는 미확정이다. 앞 슬롯 정의와 같은 슬롯의 새 정의가 함께 가능하면 `definition: None`과 그룹을 제공한다. 여기서 None은 정의가 없다는 뜻이 아니다.
+- 모호 슬롯을 지난 뒤에도 마지막 정의가 여럿 가능하면 뒤 참조에 미확정을 잇는다. 그 슬롯의 정의가 하나이거나 정의끼리의 Action 순서가 알려져 있으면 다음 슬롯에서는 마지막 정의 후보를 다시 계산할 수 있다. 뒤 슬롯의 새 정의도 그 이후 참조의 후보를 정할 수 있다. 같은 슬롯 참조의 평가 순서 자체를 확정하는 것은 아니다.
 - 역할 불명 또는 키 불명인 행은 가려진 시작·종료·정의일 수 있다. 모든 연결의 `state`는 `RelationParticipationIncomplete`로 미확정이 되지만 계산 가능한 키·후보 끝점은 보존한다. 원인은 같은 `Relations`의 `unknown_roles`와 key가 미확정인 `events`를 따라간다.
 - 미배치 행이 하나라도 있으면 연결의 `state`에 `RelationOrderIncomplete`가 남는다. 원인은 `gaps`에 한 번만 저장한다. 미배치 이벤트 자체는 `position`도 미확정이다. 알려진 끝점의 슬롯과 키를 함께 버리지 않는다.
 
-`DefinedCandidate`, `ClosedCandidate`, `StopWithoutStart` 등의 Determined는 **공급된 역할 그래프에서 계산된 후보 사실**이다. 역할 목록 밖의 의미나 실제 실행 순서·결과가 확인됐다는 뜻이 아니다. No stop/definition은 현재 공급된 후보 검색에서 없다는 의미로 표시한다.
+`DefinedCandidate`, `ClosedCandidate`, `StopWithoutStart` 등의 Determined는 **공급된 역할 그래프에서 계산된 후보 사실**이다. 역할 목록 밖의 의미나 실제 실행 순서·결과가 확인됐다는 뜻이 아니다. No stop/definition은 순서를 확인할 수 있는 현재 공급 후보 검색에서 없다는 의미로만 표시한다. 모호한 연결은 state와 공유 그룹을 함께 표시하며, 끝점의 None을 부재 경고로 바꾸지 않는다. 여러 모호 슬롯이 이어지면 연결에는 대표 원인 슬롯 하나만 두고 전체 원인은 공유 그룹에서 확인한다. 새로운 슬롯 내 실행 순서 가정은 추가하지 않았다.
 
 ## 11. 편집 영향
 
-서로 독립적으로 파싱한 `Document`의 RowId는 충돌할 수 있고 문서 자체에 세션 식별자가 없다. 따라서 두 임의 문서와 호출자가 붙인 토큰을 믿는 API 대신 `EditSession`이 실제 `hbs_doc::Editor`를 소유한다. `new(Document)` 또는 `from_editor(Editor)`로 시작한다. `editor()`는 읽기 전용이며 `apply`, `undo`, `redo`는 원래 Editor의 동작·오류를 전달한다. 임의 문서로 Editor를 교체하는 수정 참조는 노출하지 않는다.
+서로 독립적으로 파싱한 `Document`의 RowId는 충돌할 수 있고 문서 자체에 세션 식별자가 없다. 따라서 두 임의 문서와 호출자가 붙인 토큰을 믿는 API 대신 `EditSession`이 실제 `hbs_doc::Editor`를 소유한다. `new(Document)` 또는 `from_editor(Editor)`로 시작한다. `editor()`는 읽기 전용이며 `apply`, `apply_diff`, `undo`, `redo`는 원래 Editor의 동작·오류를 전달한다. 원문 치환과 폼 편집은 `apply`, 행 비교의 선택 적용은 `apply_diff(&DocumentDiff, &[usize]) -> Result<EditOutcome, DiffApplyError>`를 쓰고, 어느 경로든 같은 세션의 전후 snapshot을 비교한다. 임의 문서로 Editor를 교체하는 수정 참조는 노출하지 않는다.
+
+**편집 전 미리보기는 현재 문서의 복사본에서 계산한다.** 본 문서의 Editor가 있으면 `EditSession::new(editor.document().clone())`으로 별도 미리보기 세션을 만들고 그 안에서 전후 snapshot을 얻는다. 이 복사는 현재 행 ID를 보존한다. 원문을 다시 파싱해 본 문서와 ID를 대응시키거나, 본 Editor에 임시 편집 후 undo하는 방식은 쓰지 않는다. 본 Editor를 이미 EditSession으로 소유하고 있다면 `session.editor().document().clone()`을 같은 방식으로 사용한다.
 
 ```rust
-use hbs_doc::{Column, Document, Edit};
+use hbs_doc::{Column, Edit, Editor};
 use hbs_plan::{EditSession, compare_edits};
 
-fn preview(source: &str, catalog: &hbs_catalog::Catalog)
+fn preview(editor: &Editor, catalog: &hbs_catalog::Catalog)
     -> Result<hbs_plan::EditImpacts, hbs_doc::EditError>
 {
-    let mut session = EditSession::new(Document::from_text(source));
+    let mut session = EditSession::new(editor.document().clone());
     let before = session.snapshot(Some(catalog));
     if let Some(row) = session.editor().document().rows().first() {
         session.apply(&[Edit::SetCell {
@@ -286,6 +292,8 @@ fn preview(source: &str, catalog: &hbs_catalog::Catalog)
     Ok(compare_edits(&before, &session.snapshot(Some(catalog))))
 }
 ```
+
+이 함수는 본 Editor의 원문·revision·undo·redo를 바꾸지 않는다. 미리보기 전후 두 snapshot끼리만 비교하며 본 세션의 snapshot과 새 미리보기 세션의 snapshot을 섞으면 `DifferentEditSessions`다. 모델 계층은 본 Editor의 revision과 catalog를 보관해 미리보기가 현재 입력에 맞는지 확인하고, 수락하면 본 Editor에 실제 편집을 적용한 뒤 다시 계산한다. 복사한 현재 행의 ID는 대응하지만 미리보기에서 새로 발급한 ID는 본 Editor의 과거 삭제·undo 이력에 따른 다음 ID와 다를 수 있다. 새 ID를 본 문서의 확정 ID로 재사용하지 않는다. 이 정책에는 hbs_doc 접점 변경이 필요 없다.
 
 `snapshot`은 그 시점의 T013 Plan·Relations·Wait 위치를 소유한 불변 `EditSnapshot`을 만든다. 수정 후 원래 값을 되돌린 스냅샷도 같은 세션이다. 행 삽입·삭제는 hbs_doc의 ID 정책을 따르므로 공통 행이 0개여도 같은 세션에서는 삽입/삭제로 처리한다. 새 Editor나 원문 재파싱에서 만든 세션은 내용이 같아도 다르다. Undo/redo는 ID를 복원하므로 비교할 수 있다.
 
@@ -301,17 +309,23 @@ fn preview(source: &str, catalog: &hbs_catalog::Catalog)
 | WaitPlacement | 소속 또는 Action/Wait 순서 위치 변경. `WaitLocation { slot, action_index, direct_wait }`의 전후를 제공한다. 직접 대기값 변경도 이 항목에 담는다. 공유 cycle 미확정과 직접 위치 미확정을 혼합하지 않는다. |
 | PersistentRelations | 양쪽 후보 링크의 키·끝점·중첩 시작·상태·끝점 슬롯의 차이. 새 중첩 시작, context 참조의 정의 후보 변화 등이 남는다. 복제 명령 사용 여부를 추정하지 않는다. |
 
-관련 행·슬롯은 `rows`, `slots`, 근거는 `change.basis`다. `before`/`after`는 각각 `EditImpacts`가 공유 소유한 `SnapshotFacts`의 행·슬롯·Wait·자원 연결·context 연결·이벤트·역할 미확정 표를 가리키는 `ImpactFactRef`다. 없어진 슬롯은 before에만, 새 슬롯은 after에만 있다. 부재 슬롯을 0ms로 만들지 않는다. 같은 큰 슬롯을 바뀐 행마다 복사하지 않는다. 전후 시간 출처도 `StudioPlan`이다.
+관련 행·슬롯은 `rows`, `slots`, 근거는 `change.basis`다. `before`/`after`는 각각 `EditImpacts`가 공유 소유한 `SnapshotFacts`의 행·슬롯·Wait·자원 연결·context 연결·이벤트·역할 미확정·순서 미확정 그룹 표를 가리키는 `ImpactFactRef`다. `RelationOrderGroup(index)`는 `facts.relations.unordered_groups[index]`다. 없어진 슬롯은 before에만, 새 슬롯은 after에만 있다. 부재 슬롯을 0ms로 만들지 않는다. 같은 큰 슬롯을 바뀐 행마다 복사하지 않는다. 전후 시간 출처도 `StudioPlan`이다.
 
-분류 미확정은 해당 행이 어느 종류인지 모르므로 네 행 편집 항목에 보수적으로 영향을 준다. 슬롯 관측 미확정은 세 시간/Expect 항목에, Action 순서 미확정은 Wait 위치에도 전파한다. 미배치 행은 완전한 순서 비교를 막는다. 역할 불명은 PersistentRelations에 남는다. Wait 위치에서 큰 슬롯의 원인 목록을 복사하지 않고 `SlotActionOrderIncomplete(key)`로 해당 스냅샷의 `PlannedSlot::action_order`를 참조한다. 빈 역할 목록을 자원 영향 없음의 증명으로 쓰지 않는다.
+슬롯 내부의 네 영향은 편집된 행이 속한 전후 슬롯과 그 슬롯에 들어갈 수 있는 미배치 행에 한정해 미확정을 전파한다. 무관한 슬롯의 명령을 찾지 못했다는 이유로 편집한 슬롯의 Action 순서·공유 관측 구간·Wait 위치를 미확정으로 바꾸지 않는다. 같은 슬롯의 분류 미확정은 어느 종류인지 모르므로 네 항목에 보수적으로 영향을 준다. 슬롯 관측 미확정은 세 시간/Expect 항목에, Action 순서 미확정은 Wait 위치에도 전파한다. 같은 원인(`Issue`)은 한 영향 안에서 전후 사실에 반복되어도 한 번만 남긴다.
+
+PersistentRelations는 문서 전체의 역할·키·순서 미확정을 계속 고려한다. 빈 역할 목록을 자원 영향 없음의 증명으로 쓰지 않는다. Wait 위치에서 큰 슬롯의 원인 목록을 복사하지 않고 `SlotActionOrderIncomplete(key)`로 해당 스냅샷의 `PlannedSlot::action_order`를 참조한다. 원문과 행 대응이 모두 같은 두 snapshot은 편집 범위를 정할 변화가 없으므로 기존처럼 전체 사실의 미확정을 확인한다. 주석·빈 줄만 바뀌고 데이터 행의 내용·ID·슬롯 안 위치가 그대로이면 지역 영향 범위는 비어 NoChange다. 같은 원문이어도 행 삭제·삽입으로 ID가 달라졌으면 해당 행의 전후 슬롯을 편집 범위로 삼는다.
 
 ## 12. T015 fixture·검증·비용
 
 - `crates/hbs_plan/fixtures/relations.rs`: 문서 02 §3의 두 context 행, 가짜 역할·분류·context_param 공급자, 자원 시작/종료 fixture. 테스트에서만 포함하며 제품 fallback이 아니다.
 - `tests/relations.rs`: TC 경계, 중첩 시작, orphan stop/reference, 미제공·빈 목록·Other, 모호한 키, exact 값, 복수 역할과 공급 목록 순서, 선형 관계 수, 작은 생성 입력의 결정성.
+- `tests/relation_order.rs`: 정의 앞뒤의 Expect, 앞 슬롯과 같은 슬롯의 정의 후보 충돌, 분류 미확정, Action/Wait 순서, 다음 슬롯의 미확정 전파·해소, Expect 자원 역할, 모호한 마지막 시작 비선택, 연속 모호 슬롯의 선형 근거 크기.
+- `tests/key_assumptions.rs`: HC-194/195 번호가 결과까지 남고, 인용값은 해석 후 비교하며 Unicode 정규화·둘레 공백 제거를 하지 않는지 확인한다.
 - `tests/impact.rs`: 문서 03 §1 L19~L20의 Expect 1000→2000은 300 유지, Action 300→400은 400, Expect 슬롯 이동, 같은 슬롯 재정렬, 문서 02 §3 L54 Wait 이동, 겹침·context 변화, 미확정·세션 불일치·catalog 불일치.
+- `tests/preview.rs`: 원문 치환·폼 편집·행 비교 적용으로 300→500 영향을 미리 보면서 본 Editor의 원문·revision·행 ID·undo·redo 보존. 새 미리보기 ID는 실제 적용 ID와 다를 수 있는 한계도 확인한다.
+- `tests/impact_scope.rs`: 무관 슬롯·관련 슬롯의 명령 없음, 전후 슬롯의 미확정 범위, 미배치 행의 읽힌 번호에 따른 제외와 원인 중복 제거.
 - `tests/contract.rs`의 F1 회귀는 waitTime/WindowTime 200/100·17/3·8/8·7/91에서 두 값을 독립 검증하고, `action_order`와 `observation` 양쪽의 HC-153을 각각 확인한다. T013 기존 기대값은 유지한다.
 
-행 수 N, 공급된 역할 이벤트 수 R에 대해 이벤트·연결은 O(N+R)개다. 같은 키의 모든 시작×종료 조합이나 시작×TC 조합을 만들지 않는다. context는 정의별 사실과 참조별 최신 선행 정의 후보 하나다. 중첩 시작은 인접 연결 하나씩만 남긴다. Fact 원인 행은 각 연결 최대 3개이며 불명 역할·순서는 공유 표로 참조한다. 역할 목록과 공급 문자열 자체의 크기는 입력 크기에 포함한다. 임의로 긴 공급 근거를 입력 크기와 무관한 상수로 보지는 않는다.
+행 수 N, 공급된 역할 이벤트 수 R에 대해 이벤트·연결·순서 미확정 그룹의 전체 참조 수는 O(N+R)다. 같은 키의 모든 시작×종료 조합이나 시작×TC 조합을 만들지 않는다. context는 정의별 사실과 참조별 단일 후보 또는 공유 모호 그룹을 제공한다. 중첩 시작은 순서가 알려진 인접 연결 하나씩만 남긴다. Fact 원인 행은 각 연결 최대 3개이며 불명 역할·순서는 공유 표로 참조한다. 그룹의 이벤트·원인 행은 그룹 크기만큼 한 번 저장하며 각 링크에 복제하지 않는다. 역할 목록과 공급 문자열 자체의 크기는 입력 크기에 포함한다. 임의로 긴 공급 근거를 입력 크기와 무관한 상수로 보지는 않는다.
 
 편집 결과는 다섯 항목으로 집계하고 양쪽 사실을 Arc로 한 번씩 공유한다. 결과 배열의 인덱스 차이는 행 변화가 아니므로 관계 비교는 `(RowId, role_index)`로 대응한다. 원문/line/span만 바뀐 설명 편집을 관계 변화로 세지 않는다. 순회 결과는 파일·숫자 슬롯 순서로 내며 HashMap 순회 순서에 의존하지 않는다. 백그라운드에서 계산하고 최신 입력 여부를 확인하는 책임은 모델 계층에 있다(PF-1·PF-3).
