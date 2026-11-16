@@ -1,7 +1,7 @@
 # 실행 계획 접점 제안 — hbs_plan
 
-- 상태: T013 확정 부분에 T015 r2의 지속 자원·context 후보와 편집 영향 표면을 추가하는 제안. 추가 부분은 리뷰·병합 전에는 확정 접점이 아니다. T013 타입의 기존 필드는 유지하며 `Rule`, `Reason`에는 새 갈래를 더한다. r2는 미배치 행의 읽힌 Sequence가 다른 슬롯으로 전파되는 범위를 4절대로 좁힌다.
-- 범위: 실행 순서, 행 분류, 공유 관측 창, 직접 Wait, 지속 자원·context 후보, 편집 영향. 일반 의존성은 `hbs_doc`, `hbs_catalog`뿐이며 파일·프로세스·네트워크·화면 API가 없다.
+- 상태: T013·T015 확정 접점에 T017 r1의 증거 표현·별도 판정 시점·Studio 검사 사실을 더하는 제안. 추가 부분은 리뷰·병합 전에는 확정 접점이 아니다. 기존 공개 타입의 필드와 동작을 유지하고 `Rule`, `Reason`에 갈래를 더한다. 예외는 HC-191의 둘레 공백 명령 사유이며 7절에 적는다.
+- 범위: 실행 순서, 행 분류, 공유 관측 창, 직접 Wait, 지속 자원·context 후보, 편집 영향, 증거 표현과 Studio 검사 사실. 일반 의존성은 `hbs_doc`, `hbs_catalog`뿐이며 파일·프로세스·네트워크·화면 API가 없다.
 - 근거: 문서 03 §1 L8~L20, §3 L42~L51; 문서 02 §1 L20, §3 L52~L58; HC-040~HC-059, HC-147~HC-154, HC-187~HC-189.
 
 ## 1. 보장과 이번 범위
@@ -17,8 +17,10 @@
 | start/stop은 확정 불가 시 후보 | `calculate_relations`의 모든 연결은 Candidate다. 키·역할·순서 미확정은 이유와 함께 남긴다. 10절. |
 | 빈 WindowTime을 실행 모델에서 해석 | 원래 `Reading<u64>`를 보존한 채 별도의 `window` 사실을 만든다. 빈 셀과 `-`의 0 해석 근거를 구분한다. |
 | 편집 영향 안내 | `EditSession`의 두 스냅샷을 `compare_edits`로 비교한다. 다섯 경우의 전후 사실·근거, NoChange와 미확정을 구별한다. 11절. |
+| 공급 종류에 따른 증거와 별도 판정 시점 | T017 시험으로 확인. `calculate_analysis`의 증거는 Expect에만 표현하며 분류 미확정·불일치도 보존한다. 판정 시점은 항상 미확정이다. 13절. |
+| Studio 검사 사실의 세 결과와 출처 | T017 시험으로 확인. `StudioCheck`는 해당함·해당하지 않음·검사할 수 없음을 구분하고 항상 `Studio` 출처를 가진다. 14절. |
 
-조건 대기 timeout, 증거 종류·판정 시점, Studio 검사, 디버그 재생, 실제 실행 관찰은 범위 밖이다. 잘못된 waitTime, 시작 없는 종료, 정의 전 참조의 사실은 제공하지만 이를 hilbench build 검사 결과나 경고로 표현하지 않는다(문서 03 §3 L48, 문서 02 §3 L60, HC-056·HC-109).
+조건 대기 timeout, 디버그 재생, 실제 실행 관찰은 이 모듈의 이번 범위 밖이다. 잘못된 waitTime, 시작 없는 종료, 정의 전 참조의 Studio 계산 사실은 hilbench build 검사 결과나 lint 경고가 아니다(문서 03 §3 L48, 문서 02 §3 L60, HC-056·HC-109). 실제 연동은 검증하지 않았다.
 
 ## 2. 공개 표면과 사용
 
@@ -175,6 +177,8 @@ Wait의 파일상 순서는 유지하지만 직접 대기의 시작 시각, "남
 
 이유를 문자열로 비교하지 않는다. 같은 슬롯에서 여러 원인이 생길 수 있으므로 목록 전체를 확인한다. `Issue::row`가 있으면 `Plan::rows`의 ID를 통해 원문을 찾으며, 미확정 행을 제거하거나 임의 값으로 고쳐 쓰지 않는다.
 
+T017부터 분류·역할·증거 종류 조회는 모두 `Row::command_name()`으로 이름을 읽는다. CSV 인용 해제 뒤 둘레 공백이 있으면 `CommandMissing` 대신 `DocumentInput(SurroundingWhitespace)`와 HC-191을 남긴다. ASCII 공백·탭·U+00A0·U+3000 등 범위는 hbs_doc과 동일하다. 공백을 제거한 이름으로 다시 조회하지 않는다. 빈 셀의 `CommandCellEmpty`, `-`의 `DocumentInput(DashIdentity)`, 의미 컬럼이 없는 행의 `CommandCellUnavailable`, 셀 해석의 원래 `DocumentInput`은 유지한다. 이 변경으로 고친 기존 시험 기대값은 `contract.rs::catalog_lookup_controls_alias_and_ascii_case_without_normalization`의 ` FakeAlias` 한 항목뿐이다.
+
 ## 8. 기대는 가정과 호출자의 금지 추론
 
 | 근거 | 적용 위치 / 남는 미정 |
@@ -187,6 +191,10 @@ Wait의 파일상 순서는 유지하지만 직접 대기의 시작 시각, "남
 | HC-154 | 공급자가 분류한 내부 값만 사용한다. wire 필드·catalog/KB 추출 방법은 이 접점이 정하지 않는다. |
 | HC-188 | 이름·alias 조회의 ASCII 비교 정책은 catalog에 맡기고 그 evidence를 전달한다. |
 | HC-189 | 명시 waitTime의 ASCII 10진 숫자 표기. 범위·단위·부호·소수 수용 여부는 미정이다. |
+| HC-191 | 명령 셀의 둘레 공백을 이름 판독 불가로 남긴다. 공백을 지우거나 다른 이름이라고 단정하지 않는다. |
+| HC-190 | 공급자가 해석한 증거 종류와 역할만 사용한다. 실제 조회 필드·역할 목록 완전성·명령 카드 예외는 미정이다. |
+| HC-205 | 수신 증거의 윈도우를 해당 슬롯의 계획 공유 관측 창으로 본다. 문서 03 §2 그림을 연결한 가정이며 실제 수신 종료·overrun의 의미는 미정이다. |
+| HC-206 | 상태 확보의 자리를 그 계획 공유 관측 창의 끝 부근으로 표현한다. 끝에서 얼마나 앞인지·0ms 창·실제 확보 시점은 정하지 않는다. |
 
 호출자는 Determined를 실행 가능·검사 성공·HW PASS로 해석하면 안 된다. 계획 ms를 실측·정확한 명령 시작 시각·전체 실행 시간으로 표시하면 안 된다. 같은 버전 문자열을 호환성 증명으로 쓰거나 분류 미제공을 이름으로 메우면 안 된다. 빈 Catalog 대신 fixture나 내장 목록을 사용하는 fallback도 없다.
 
@@ -329,3 +337,102 @@ PersistentRelations는 문서 전체의 역할·키·순서 미확정을 계속 
 행 수 N, 공급된 역할 이벤트 수 R에 대해 이벤트·연결·순서 미확정 그룹의 전체 참조 수는 O(N+R)다. 같은 키의 모든 시작×종료 조합이나 시작×TC 조합을 만들지 않는다. context는 정의별 사실과 참조별 단일 후보 또는 공유 모호 그룹을 제공한다. 중첩 시작은 순서가 알려진 인접 연결 하나씩만 남긴다. Fact 원인 행은 각 연결 최대 3개이며 불명 역할·순서는 공유 표로 참조한다. 그룹의 이벤트·원인 행은 그룹 크기만큼 한 번 저장하며 각 링크에 복제하지 않는다. 역할 목록과 공급 문자열 자체의 크기는 입력 크기에 포함한다. 임의로 긴 공급 근거를 입력 크기와 무관한 상수로 보지는 않는다.
 
 편집 결과는 다섯 항목으로 집계하고 양쪽 사실을 Arc로 한 번씩 공유한다. 결과 배열의 인덱스 차이는 행 변화가 아니므로 관계 비교는 `(RowId, role_index)`로 대응한다. 원문/line/span만 바뀐 설명 편집을 관계 변화로 세지 않는다. 순회 결과는 파일·숫자 슬롯 순서로 내며 HashMap 순회 순서에 의존하지 않는다. 백그라운드에서 계산하고 최신 입력 여부를 확인하는 책임은 모델 계층에 있다(PF-1·PF-3).
+
+## 13. 증거 표현과 별도 판정 시점 (T017)
+
+`calculate_analysis(&Document, Option<&Catalog>) -> Analysis`가 한 입력 쌍에서 계획·관계·증거·검사 사실을 함께 계산한다. 기존 `calculate`, `calculate_relations`, 편집 영향 API는 그대로다. 별도로 만든 Plan/Relations를 조합하는 입력 API는 없으므로 서로 다른 문서나 지식의 결과를 섞지 않는다.
+
+| 표면 | 계약 |
+|---|---|
+| `Analysis { plan, relations, evidence, checks }` | 원래 Plan과 Relations 및 새 결과를 소유한다. 정확한 원문·catalog 버전·명령·근거는 `plan.inputs`에 한 번 보관한다. 모든 ID와 배열 인덱스는 이 Analysis 안에서만 유효하다. |
+| `RowEvidence { row, slot, kind, status }` | 파일 순서의 행별 결과. `kind: Fact<EvidenceKind>`는 공급값·근거 또는 미제공·조회 실패 이유다. `Other` 원문도 보존한다. `slot`은 알려진 슬롯 또는 없음이다. |
+| `EvidenceStatus::Expect { representation, judgment }` | 분류가 Expect인 모든 행에만 나온다. 표현의 세 알려진 갈래 또는 미확정과 별도 판정 사실이다. |
+| `EvidenceStatus::CannotCheck(Fact<()>)` | 분류 미확정 또는 알려진 Action/Wait에 증거 종류가 공급된 경우. 증거 표현을 만들지 않으며 원인을 표시한다. |
+| `representation: Fact<EvidenceShape>` | 수신 구간·끝 부근 지점·저장 데이터 연결 또는 `Undetermined(이유)`. 직접 근거 행은 현재 행이며 공유 관측의 근거는 `slot`으로 참조한다. |
+| `judgment: Fact<()>` | 언제나 `Undetermined(JudgmentTimeUnspecified)`다. `Rule::JudgmentTiming`, HC-063, Q-52가 근거다. 숫자·증거 구간을 담을 수 없는 타입이다. |
+
+알려진 Action/Wait에 증거 종류가 미제공이면 증거 결과의 대상이 아니다. 공급된 종류가 있으면 `Other`도 포함하여 `ClassificationEvidenceMismatch`로 남긴다(T017 결정 3). 분류 미확정 행은 모두 `CannotCheck`로 남기며 분류 이유와 `kind` 조회 결과를 각각 읽는다. 예를 들어 분류 미제공과 증거 종류 미제공이 동시에 있어도 둘이 합쳐지지 않는다.
+
+| 공급 종류 | 계산·미정·근거 |
+|---|---|
+| `ReceptionWindow` | `ReceptionWindow { slot, start: 0, end: 관측 duration }`. 슬롯에 상대적인 계획 구간이다. 다음 슬롯으로 누적하거나 연결하지 않는다. 문서 03 §4 L55~L56, HC-060·HC-061·HC-205. |
+| `StateCapture` | `NearObservationEnd { slot, observation_end }`. 숫자는 창의 경계이며 실제 확보 ms가 아니다. 예: “계획 300ms 창의 끝 부근”. 부근의 폭·정확한 지점은 없다. 문서 03 §4 L57, HC-062·HC-206. |
+| `StoredResult` | `StoredResult { producer: Unspecified }`. 구간이나 시각이 없다. 데이터 연결의 다른 끝은 공급 통로에 없어 정할 수 없다. 문서 03 §2 L36·§4 L59, HC-064. |
+| `Other(raw)` | `OtherEvidenceKind(raw)`로 미확정. 원문은 kind와 이유에 그대로 보존한다. 카드 예외를 이름·Params·lifecycle·effect·KB 글자로 해석하지 않는다(HC-065·HC-190). |
+| 종류 미제공 | `EvidenceKindNotProvided`. 명령이 없다는 뜻이 아니다. |
+| 명령/지식/분류 미확정 | `CommandMissing`, `CatalogUnavailable`, `AmbiguousCommand`, `ClassificationNotProvided`, `OtherClassification`, 이름 판독 실패를 각각 구별한다. 분류 미확정에는 표현 대신 `CannotCheck`를 준다. |
+
+수신·상태의 관측 창이 미확정이면 표현은 `SlotObservationIncomplete(slot)`이다. 호출자는 `plan.slots`의 같은 키에서 `observation.outcome`, `rows`, `basis`, 결정 행을 함께 표시한다. 소속 자체가 없으면 `EvidenceRowUnplaced`이며 해당 행의 `plan.order.gaps`가 원래 번호 사유를 보관한다. 저장 결과 검사는 관측 창에 의존하지 않는다. 증거 종류가 미제공인 경우 먼저 그 사유를 내며 다른 슬롯 미확정도 원래 Plan에서 볼 수 있다.
+
+공유 관측의 모든 원인 행·catalog 근거를 Expect마다 복제하지 않는다. `RowEvidence.slot`과 위 간접 사유가 공유 사실로 연결한다. `kind.basis`와 `representation.basis`에는 이름 조회·분류·증거 종류의 공급 근거, 해당 증거 규칙과 HC-205/206 등이 남는다. `Evidence::Unverified`는 표현이 계산되어도 유지되므로 **연동 미검증** 표시가 필요하다. 같은 슬롯의 파일 순서는 Expect 평가·프레임 소비 순서가 아니며, channel/id 판별과 기존 편집 영향의 `EvidenceRangeNotModeled` 계약은 이번에 변경하지 않는다.
+
+문서 03 §1 L19~L20의 Action 100/300 + Expect 1000은 수신이면 0~300ms, 상태면 300ms 창의 끝 부근, 저장이면 구간 없는 연결이다. 판정 완료는 세 경우 모두 정할 수 없다(§4 L58, §7 L93). 조건 대기는 종류·최대 대기 Params 키 통로가 없으므로 이번에도 기존 미확정이다(Q-26).
+
+## 14. Studio 검사 사실 (T017)
+
+`Analysis.checks`는 `StudioCheck { source, kind, target, fact }` 목록이다. `source`는 항상 `CheckSource::Studio`다. `target`은 행 ID 또는 같은 Analysis의 `relations.resources`, `contexts`, `unknown_roles` 인덱스다. `fact.rows`와 `basis`는 근거 행·규칙·문서 HC·공급 근거를 보존한다. 입력 식별은 `analysis.plan.inputs`이며 호출자는 계산 당시 revision을 따로 연결한다.
+
+| `fact.outcome` | 표시 의미 |
+|---|---|
+| `Determined(CheckMatch::Applies)` | Studio가 확인한 이 조건에 해당함. hilbench 오류·경고 판정이 아니다. |
+| `Determined(CheckMatch::DoesNotApply)` | 검사 가능한 이 대상에서 이 조건에 해당하지 않음. |
+| `Undetermined(issues)` | 검사할 수 없음. 원인 행과 이유를 표시한다. 0개 문제나 통과로 바꾸지 않는다. |
+
+| `CheckKind` | 대상과 규칙 |
+|---|---|
+| `ExplicitWaitTime` | Wait로 분류된 행의 명시 waitTime. 빈 값 또는 ASCII 숫자로 읽은 0만 해당함이다. 읽힌 양수는 해당하지 않는다(문서 03 §3 L48, HC-056·HC-189, T017 결정 2). |
+| `ActiveResource` | T015 자원 연결 하나. 상태가 계산된 경우에만 `StopWithoutStart` 또는 `overlaps_previous`가 있는 재시작을 해당함으로 낸다. 그 외 계산된 연결은 해당하지 않음이다(문서 03 §5 L69, HC-072). |
+| `ReferenceBeforeDefinition` | T015 context 연결 중 참조가 있는 것. 계산된 `ReferenceWithoutDefinition`만 해당함이다. 정의 자체는 이 검사의 대상이 아니다(문서 02 §3 L60, HC-109). |
+
+waitTime 부호·소수·단위·둘레 공백·대소문자 후보·중복·문법 불명은 검사 불가다. 기존 `WaitTimeNotation`, `DocumentInput`, `AmbiguousWaitTime` 등을 보존하며 규칙은 Q-43을 가리킨다. ASCII 숫자의 u64 범위 초과도 `WaitTimeOverflow`이며 값을 만들지 않는다. waitTime 키가 없는 Wait는 **대상 목록에 넣지 않는다**. WindowTime이 빈 값이나 미확정이어도 명시 waitTime 검사로 바뀌지 않는다. 분류를 모르는 행은 Wait 여부도 검사할 수 없어 분류 사유를 가진 검사 불가 항목을 낸다.
+
+자원·context는 연결 상태가 미확정이면 그 이유 목록을 그대로 잇는다. `RelationParticipationIncomplete`는 `unknown_roles` 및 키 불명 이벤트, `RelationOrderIncomplete`는 `gaps`, `RelationSlotOrderUnspecified`는 영역·키·슬롯의 `unordered_groups`를 따라간다. 끝점이 없다는 것만으로 시작/정의 부재를 단정하지 않는다. 모든 연결의 `ConnectionCertainty::Candidate`도 유지한다(HC-069). 역할 미제공·빈 목록·Other 때문에 아예 연결이 없는 행도 빠지지 않도록 각 `unknown_roles` 항목에서 자원·참조 검사 불가를 각각 낸다(HC-190).
+
+`analysis.check_summary(kind)`는 `applies / does_not_apply / cannot_check` 개수를 함께 반환한다. `analysis.has_unchecked()`는 세 검사 중 하나라도 검사 불가인지 알려 준다. 대상이 없는 검사는 세 수가 0이며 검사 수행·성공을 뜻하지 않는다. 이 집계는 세 Studio 조건의 집계로, 별도의 `evidence.status` 분류 불일치까지 합친 것이 아니다. UI는 증거의 `CannotCheck`도 해당 행에 표시해야 한다.
+
+```rust
+use hbs_catalog::Catalog;
+use hbs_doc::Document;
+use hbs_plan::{calculate_analysis, Analysis, CheckKind, EvidenceStatus, Outcome};
+
+fn prepare_analysis(document: &Document, catalog: Option<&Catalog>) -> Analysis {
+    let analysis = calculate_analysis(document, catalog);
+    for row in &analysis.evidence {
+        match &row.status {
+            EvidenceStatus::Expect { representation, judgment } => {
+                // representation과 판정 완료의 judgment를 따로 표시한다.
+                // row.slot의 observation 근거도 같은 analysis.plan에서 읽는다.
+                let _ = (&representation.outcome, &judgment.outcome);
+            }
+            EvidenceStatus::CannotCheck(fact) => {
+                if let Outcome::Undetermined(issues) = &fact.outcome {
+                    let _ = issues; // 행의 검사 불가 사유
+                }
+            }
+        }
+    }
+    let counts = analysis.check_summary(CheckKind::ActiveResource);
+    let _ = (counts.applies, counts.does_not_apply, counts.cannot_check);
+    analysis
+}
+```
+
+호출자가 가정하면 안 되는 것:
+
+- 계획 증거 구간이 실제 프레임 수신 시각이라는 것, 상태 확보의 숫자 경계가 정확한 확보 시각이라는 것.
+- 판정 시점이 증거 확보와 같다는 것, 알 수 없는 판정을 PASS/FAIL로 대신하는 것.
+- “해당함”이 0개이면 문제가 없다는 것. 검사 불가 수와 대상 범위를 함께 표시해야 한다.
+- Studio 계산을 hilbench 정적 검사·build 검사·lint 결과로 표시하는 것. Q-17·Q-27의 출력 통로는 미정이다.
+
+## 15. T017 fixture·검증·비용
+
+- `fixtures/evidence.rs`: 문서 03의 100/300+1000 숫자 예제와 가짜 증거 종류 공급 함수. 다른 트랙은 기존 fixture처럼 `#[path]`로 시험에 포함한다. 가짜 미검증 근거와 종류 미제공을 직접 선택할 수 있다.
+- `tests/evidence.rs`: 세 표현·미제공·Other 원문·분류 불일치, 비인접 슬롯, 미확정 전파, 판정 분리, 공급 근거, 이름으로 의미를 메우지 않음을 확인한다.
+- `tests/checks.rs`: 문서 02의 waitTime=100과 빈 값/0/미정 표기, 세 상태·출처·입력, 후보 관계의 확정된 상태와 미확정 사유, 링크 없는 불완전 역할 목록을 검증한다.
+- `tests/command_reading.rs`: 인용/비인용 앞뒤 공백·탭·Unicode 공백에서 분류와 역할의 판독 일치, 원문 보존, 기존 다른 사유의 보존을 검증한다.
+- `tests/relation_order.rs::earlier_start_does_not_choose_first_of_multiple_unordered_stops`: T015 r2 F1의 여러 종료 후보에서 첫 종료를 선택하는 변이를 잡는다.
+- `tests/analysis_properties.rs`: 고정 seed 384개 작은 임의 입력의 결정성·총체성·원문·참조·명시적 미확정, 96개 숫자 예제의 독립 문서 규칙, 한 슬롯의 원인 목록을 Expect마다 복제하지 않는 구조를 검증한다.
+
+새 출력은 행 N, 공급 역할 이벤트 R에 대해 O(N+R)개다. 증거는 행당 최대 하나이며 직접 근거 행은 하나, 공유 관측 원인은 슬롯 표에 한 번 둔다. 검사는 명시 Wait/분류 미확정 행, 자원 연결, context 참조 연결, 역할 미확정 항목당 상수 개다. 모든 시작×종료 또는 원인 행×Expect 조합을 저장하지 않는다. 공급 원문·근거 자체의 크기는 입력 크기에 포함하며, 기존 Plan/Relations 비용은 그대로다. 결과의 계획과 관계는 한 번씩만 계산한다.
+
+측정 명령은 `cargo run --release --locked -p hbs_plan --example measure_analysis`다. 1만 가짜 행, 증거 세 종류·Other·미제공, 자원·context와 명시 waitTime=0을 포함한다. 워밍업 1회 뒤 7회이며 `calculate_analysis` 전체(계획·관계·증거·검사·입력 복사)를 잰다. 파싱과 결과 해제는 제외한다. 증거와 검사의 합산 계산 경로 측정이며 각 단계만의 순수 시간으로 해석하지 않는다. 표본 간 결과를 누적하지 않고 시간 통과 기준도 없다. 실제 수치는 작업 보고서에 남긴다.

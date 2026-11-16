@@ -37,6 +37,31 @@ fn commands(start_kind: CommandKind, stop_kind: CommandKind) -> Catalog {
 }
 
 #[test]
+fn earlier_start_does_not_choose_first_of_multiple_unordered_stops() {
+    // T015 r2 F1; docs/interfaces/hbs_plan.md 10.2; HC-041/069.
+    // Mutation `first_of_many_stops` must fail the None assertion below.
+    let result = calculate(
+        concat!(
+            "1,1,FakeStart,key=FAKE-A,0,earlier\n",
+            "1,2,FakeStop,key=FAKE-A,0,first physical stop\n",
+            "1,3,FakeStart,key=FAKE-OTHER,0,interleaved\n",
+            "1,2,FakeStop,key=FAKE-A,0,second physical stop\n",
+        ),
+        &commands(CommandKind::Action, CommandKind::Expect),
+    );
+    let link = result
+        .resources
+        .iter()
+        .find(|link| link.start == Some(EventId(0)))
+        .unwrap();
+    assert_eq!(link.stop, None);
+    assert!(uncertain(&link.state, SlotKey { tc: 1, sequence: 2 }));
+    let group = &result.unordered_groups[0];
+    assert_eq!(group.events, vec![EventId(1), EventId(3)]);
+    assert_eq!(group.domain, RelationDomain::Resource);
+}
+
+#[test]
 fn expect_reference_has_same_unresolved_order_on_either_side_of_definition() {
     // 文書 02 §3 L52~L53 gives the rows. 文書 03 §1 L9 / HC-041 only
     // orders Actions, so reversing the Expect must not create a missing definition.

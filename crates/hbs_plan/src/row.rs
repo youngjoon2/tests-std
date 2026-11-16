@@ -1,5 +1,5 @@
-use hbs_catalog::{Catalog, CommandKind, Knowledge, Lookup};
-use hbs_doc::{Column, Input, ParamLookup, ParamValue, Row};
+use hbs_catalog::{Catalog, Command, CommandKind, Knowledge, Lookup};
+use hbs_doc::{Column, Input, LookupUncertainty, ParamLookup, ParamValue, Row, Uncertainty};
 
 use crate::{
     Basis, DirectWait, DirectWaitSource, Fact, Issue, Outcome, PlannedMillis, PlannedRow, Reason,
@@ -38,41 +38,8 @@ fn classify(row: &Row, catalog: Option<&Catalog>) -> Fact<RowKind> {
     let mut basis = Basis::default();
     basis.rule(Rule::CatalogClassification);
     let result = (|| {
-        let cell = row
-            .cell(Column::Command)
-            .ok_or(Reason::CommandCellUnavailable)?;
-        for assumption in cell.assumptions() {
-            basis.assume(assumption.contract_id());
-        }
-        let name = match cell.input() {
-            Input::Value(text) => text,
-            Input::Empty | Input::DashAsEmpty => return Err(Reason::CommandCellEmpty),
-            Input::Unresolved(reason) => return Err(Reason::DocumentInput(reason)),
-        };
-        let catalog = catalog.ok_or(Reason::CatalogUnavailable)?;
-        basis.evidence(&catalog.matching_evidence());
-        let matched = match catalog.lookup(name) {
-            Lookup::Missing => return Err(Reason::CommandMissing),
-            Lookup::Ambiguous(matches) => {
-                for matched in &matches {
-                    for name in &matched.names {
-                        basis.evidence(name.evidence);
-                    }
-                }
-                return Err(Reason::AmbiguousCommand {
-                    candidates: matches
-                        .iter()
-                        .map(|candidate| candidate.command_index)
-                        .collect(),
-                });
-            }
-            Lookup::Unique(matched) => matched,
-        };
-        basis.evidence(&matched.matching_evidence);
-        for name in &matched.names {
-            basis.evidence(name.evidence);
-        }
-        match &matched.command.kind {
+        let command = supplied_command(row, catalog, &mut basis)?;
+        match &command.kind {
             Knowledge::NotProvided => Err(Reason::ClassificationNotProvided),
             Knowledge::Provided { value, evidence } => {
                 basis.evidence(evidence);
@@ -86,6 +53,50 @@ fn classify(row: &Row, catalog: Option<&Catalog>) -> Fact<RowKind> {
         }
     })();
     fact(row, basis, result)
+}
+
+/// One name reader and lookup for classification, roles and evidence kinds.
+pub(crate) fn supplied_command<'a>(
+    row: &Row,
+    catalog: Option<&'a Catalog>,
+    basis: &mut Basis,
+) -> Result<&'a Command, Reason> {
+    if let Some(cell) = row.cell(Column::Command) {
+        for assumption in cell.assumptions() {
+            basis.assume(assumption.contract_id());
+        }
+    }
+    let name = row.command_name().map_err(|reason| match reason {
+        LookupUncertainty::Unavailable => Reason::CommandCellUnavailable,
+        LookupUncertainty::Empty | LookupUncertainty::DashAsEmpty => Reason::CommandCellEmpty,
+        LookupUncertainty::Unresolved(reason) => {
+            if reason == Uncertainty::SurroundingWhitespace {
+                basis.assume("HC-191");
+            }
+            Reason::DocumentInput(reason)
+        }
+    })?;
+    let catalog = catalog.ok_or(Reason::CatalogUnavailable)?;
+    basis.evidence(&catalog.matching_evidence());
+    match catalog.lookup(name) {
+        Lookup::Missing => Err(Reason::CommandMissing),
+        Lookup::Ambiguous(matches) => {
+            for matched in &matches {
+                for name in &matched.names {
+                    basis.evidence(name.evidence);
+                }
+            }
+            Err(Reason::AmbiguousCommand {
+                candidates: matches.iter().map(|item| item.command_index).collect(),
+            })
+        }
+        Lookup::Unique(matched) => {
+            for name in &matched.names {
+                basis.evidence(name.evidence);
+            }
+            Ok(matched.command)
+        }
+    }
 }
 
 fn window_time(row: &Row) -> Fact<PlannedMillis> {
