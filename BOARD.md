@@ -1,17 +1,16 @@
 # BOARD
-updated: 2026-11-16 22:37 | Instruction-Rev: 4 | main@e10b0e7 | origin: 미인증 | Codex 한도: 정상
+updated: 2026-11-16 22:54 | Instruction-Rev: 4 | main@f975369 | origin: 미인증 | Codex 한도: 정상
 
 ## 사용자 요약 (5줄 이내)
-- M0 진행 중. 스파이크 T002(gpui 고정 빌드 S1)와 T003(ACP·MCP, S6·S7)은 리뷰 PASS로 끝났다. T001(뼈대와 gate)은 r2가 리뷰 PASS를 받아 22:33에 main에 병합됐다(첫 병합. push는 GitHub 인증 뒤). dev-a는 T005(무손실 문서 코어의 읽기 쪽)를 한다. T004(한글 IME 입력창 S2)는 dev-b 창의 대화상자 때문에 배분 대기다.
+- M0 진행 중. 스파이크 T002(gpui 고정 빌드 S1)와 T003(ACP·MCP, S6·S7)은 리뷰 PASS로 끝났다. T001(뼈대와 gate)은 r2가 리뷰 PASS를 받아 22:33에 main에 병합됐다(첫 병합. push는 GitHub 인증 뒤). dev-a는 T005(무손실 문서 코어의 읽기 쪽)를 한다. dev-b는 22:50에 새 대화가 열렸고, T004(한글 IME 입력창 S2)는 지시서의 독립 검토가 끝나는 대로 배분한다.
 - 스파이크 결과. S1·S4·S5(리뷰어가 다시 빌드하고 조사함): Zed v1.28.1 커밋에 고정한 gpui가 patch 없이 빌드되고 창이 뜬다. 전체 빌드 약 100~115초, 한 줄 수정 뒤 약 4초, release exe 9.9 MiB. Windows 의존 그래프에 GPL 계열과 허용 목록 밖 라이선스는 0건이다. S6·S7(리뷰어가 커밋된 기록과 대조함. 실제 관측은 다시 돌리지 않았다): Claude와 Codex가 기존 로그인으로 ACP 연결, 편집, 권한 거절, 취소까지 된다. Copilot은 미관측이다.
-- 결정 대기 4건(아래 표): dev-b 창에 떠 있는 `/new` 대화상자(1번을 골라야 T004가 나간다), dev-b를 `ccodex`만으로 다시 띄울지, 실제 에이전트를 띄우는 시험의 격리 방침, 라이선스 검사를 Windows 대상으로 한정할지.
+- 결정 대기 3건(아래 표의 2~4번): dev-b를 `ccodex`만으로 다시 띄울지(말씀이 없으면 그대로 둔다), 실제 에이전트를 띄우는 시험의 격리 방침, 라이선스 검사를 Windows 대상으로 한정할지. 1번(`/new` 대화상자)은 22:49에 풀렸다: 사용자가 매니저의 판단으로 답해도 된다고 했다.
 - 저장소가 이 디스크에만 있다. GitHub 인증 1회가 필요하다: 매니저 프롬프트에 `! git ls-remote https://github.com/youngjoon2/hb-studio.git`.
 - Copilot CLI 설치와 로그인은 스파이크 S6의 Copilot 부분 전까지 필요하다. 그 밖의 스파이크는 기다리지 않는다.
 
 ## 결정 대기
 | # | 여쭐 것 | 선택지와 권고 | 막힌 작업 |
 |---|---|---|---|
-| 1 | dev-b 창의 Codex 대화상자(21:43, 매니저가 작업 전환용으로 보낸 `/new` 뒤). 원문: "Where should the new conversation run? 1. Use current Git worktree  Keep using the current working directory / 2. Create new Git worktree  Create a separate checkout of this repository in another directory / enter select · esc back". 매니저는 답하지 않았다 | (가) 사용자가 그 창에서 1번(Enter)을 고른다 (나) 매니저가 1번을 누르도록 허락한다. 앞으로의 `/new`에도 같은 허락을 둘지 함께 정한다. 권고: 1번(현재 worktree 유지). 2번은 worktree를 새로 만들어 이 PC의 배치와 어긋난다 | T004 배분 |
 | 2 | dev-b(w1:p4)를 인자 없는 `ccodex`로 다시 띄울지. 매니저의 재실행 시도는 21:36에 권한 확인에서 거부되어 아무것도 실행되지 않았다. dev-a는 21:32에 매니저가 "ccodex 로 실행하면됨"을 재실행 지시로 읽고 다시 띄웠다(그 재실행 자체에 대한 명시적 허락은 받지 않았다) | (가) T004 보고 뒤 매니저가 다시 띄운다(사용자의 허락과 권한 허용 필요) (나) 사용자가 직접 다시 띄운다 (다) 그대로 둔다. 지금 세션은 정상 동작 중이고, 차이는 실행 줄의 `-m`, `-c` 인자와 그에 따른 하단 표시(ultra / xhigh)다 | 없음 |
 | 3 | 실제 에이전트를 띄우는 시험을 앞으로 어떻게 할지. T003에서 스파이크가 띄운 Claude·Codex 세션에 사용자의 기존 MCP 서버(실거래 계좌 도구를 가진 서버 포함)가 함께 떴다. 기록상 호출된 도구는 스파이크의 가짜 파일 도구와 probe뿐이다(매니저가 커밋 924e9fd의 기록에서 도구 호출과 권한 요청 25건을 대조했고, 계좌 도구 이름은 기록 전체에 0건). T003 지시서가 이 점을 막지 않았다 | (가) 사용자 설정의 MCP 서버를 물려받지 않고 에이전트를 띄우는 방법을 먼저 확인하고, 그 전에는 실제 에이전트를 띄우는 작업을 배분하지 않는다. 권고 (나) 지금처럼 띄운다 | Copilot 관측, M5의 실제 에이전트 시험. 사용자의 답이 있기 전에는 (가)처럼 보류한다 |
 | 4 | 라이선스·출처 검사의 범위(`tasks\T002-gpui-spike\s5-licenses.md`의 "여쭐 것" 1·2). Windows 대상 그래프(실제로 빌드해 배포하는 것, 외부 272개)에는 허용 목록 밖 0건, GPL 계열 0건, git 출처는 Zed 하나다. `Cargo.lock` 전체(588개)에는 다른 OS 전용으로 MPL-2.0 3개(cbindgen, dwrote, option-ext), GPL·LGPL이 OR 대안으로만 붙은 3개(r-efi 둘, self_cell), 허용하지 않은 git 출처 5개 저장소(gfx-rs/wgpu, zed-industries의 font-kit·oo7·wasm_thread·scap)가 있다 | (가) 검사를 Windows 대상 그래프로 한정한다. 권고: 제품과 검증 대상이 Windows뿐이고 다른 OS 전용 크레이트는 컴파일도 배포도 되지 않는다. 다른 OS를 지원하게 되면 다시 본다 (나) lock 전체를 검사하고 MPL-2.0 3개와 git 출처들을 건별로 허용한다 | gpui를 루트 워크스페이스에 넣는 작업(M1의 UI 뼈대). 그 전에는 막는 작업이 없다 |
@@ -22,7 +21,7 @@ updated: 2026-11-16 22:37 | Instruction-Rev: 4 | main@e10b0e7 | origin: 미인�
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
 | reviewer-hbstudio | claude | w1:p3 | D:\hbstudio | 대기(다음 요청은 T005). 판정: T001 r1 21:46, T002 r1과 S4·S5 22:08, T003 r1 22:17, T001 r2 22:32 PASS | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T005 r1 (22:36 배분). `/new`를 보내지 않고 같은 대화를 쓴다: `/new`가 매니저가 답할 수 없는 대화상자를 띄운다(결정 대기 1번). 이 대화의 네 번째 작업이다(T003, T001 r2, T003 r2, T005). 21:32에 `ccodex`만으로 재실행한 세션(하단 표시 "GPT-6-Astra xhigh") | 120 |
-| dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | **대화상자가 떠 있다(21:43, `/new` 뒤. 결정 대기 1번). 이 창에 아무것도 보내지 않는다.** herdr 상태는 `done`, seq 89 그대로라 `ops\dispatch.ps1`의 사전 확인이 이 대화상자를 잡지 못한다. 해소 뒤 T004 r1 배분. 기존 세션(매니저가 `-m`, `-c`를 붙여 띄운 것) | 89 |
+| dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | 새 대화, 유휴(22:50에 매니저가 `/new` 대화상자의 1번 "Use current Git worktree"를 골랐다. 사용자 허락). T004 r1을 지시서 검토 뒤 배분한다. worktree는 `task/T002-gpui-spike`@37f71b7. 기존 세션(매니저가 `-m`, `-c`를 붙여 띄운 것. 하단 표시 "GPT-6-Astra ultra") | 128 |
 
 ## 작업
 | id | 제목 | 담당 | 상태 | 회차 | 브랜치 | 커밋 | 다음 행동(누가) |
@@ -30,7 +29,7 @@ updated: 2026-11-16 22:37 | Instruction-Rev: 4 | main@e10b0e7 | origin: 미인�
 | T001 | 워크스페이스 뼈대와 gate | dev-a | merged (22:33, main 161acc69dcc3a34da52061c5330e80f2880f98e4. r2 판정 22:32 PASS, 결함 0. 병합 결과 트리 cd14c3e4가 리뷰된 `merge_tree`와 같다. 22:35에 매니저가 main의 gate를 main 폴더에서 돌려 PASS) | r2 | task/T001-workspace-gate | 714efd9f7965ec14740fd167f029c46e16849690 (r2. r1은 2ead586) | push(매니저, GitHub 인증 뒤) |
 | T002 | gpui 고정 빌드 스파이크 (S1) | dev-b | approved (판정 22:08 PASS, 경미 F1 하나. 병합하지 않는 스파이크라 여기서 끝난다. S4·S5 수령) | r1 | task/T002-gpui-spike | 37f71b7d670bcbb2b4addcbaf7dd8793e9758b60 | 없음. 결과는 `dependencies.md`와 결정 대기 4번으로 넘겼다 |
 | T003 | ACP 에이전트와 MCP 전달 스파이크 (S6·S7). 병합하지 않는 스파이크 | dev-a | approved, 끝 (r1 22:17 PASS. r2 22:27 보고: 경미 F1이 남긴 junction 제거, 코드 변경과 커밋 없음. 매니저가 22:29에 직접 확인: 그 경로 없음, dev-a worktree의 링크 0개, 사용자 Codex 설치의 파일 수·크기·exe 해시 불변, `codex --version` 0.167.0). 병합하지 않는 스파이크 | r2 | task/T003-acp-spike | 924e9fd59606e5262ce4828a45af9b21dc45dc2f | 없음. Copilot 부분은 CLI 설치와 결정 대기 3번 뒤 별도 작업(준비 단계가 사용자 설치를 가리키는 junction을 만들지 않게 하는 것 포함) |
-| T004 | 한글 IME 입력창 스파이크 (S2). 병합하지 않는 스파이크, 기준은 T002 커밋 | dev-b | ready (dev-b 창의 대화상자 해소 대기) | r1 | task/T004-ime-input | - | 결정 대기 1번 → 배분(매니저) |
+| T004 | 한글 IME 입력창 스파이크 (S2). 병합하지 않는 스파이크, 기준은 T002 커밋 | dev-b | ready (배분 전 지시서 독립 검토 중: 워크플로 wf_aaf51015-a04, 22:52 시작) | r1 | task/T004-ime-input | - | 검토 결과 반영 → 배분(매니저) |
 | T005 | 문서 접점 제안과 무손실 읽기 코어 (`hbs_doc`, 접점 1). 외부 크레이트(proptest, dev 의존)가 처음 들어온다 | dev-a | dispatched (22:36. 기준 main e10b0e7, Instruction-Rev 4) | r1 | task/T005-doc-core | - | 보고 대기 → 인수 점검(매니저) → 리뷰 |
 
 ## 리뷰 대기열
@@ -78,3 +77,5 @@ updated: 2026-11-16 22:37 | Instruction-Rev: 4 | main@e10b0e7 | origin: 미인�
 - 새 worktree 폴더에서 처음 띄우면 "Trust this folder?" 대화상자가 `blocked`로 잡힌다. 사용자가 이 두 경로에 한해 매니저의 수락을 허락했다(2026-11-16).
 - `ops\dispatch.ps1` 첫 사용: 한글 한 줄이 깨지지 않고 도착, `prompt --wait` 뒤 상태 `working`, 턴이 끝나면 `done`.
 - 사용자 허락(2026-11-16): 작업이 바뀔 때의 `/new`는 묻지 않고 보낸다. Codex 재시작은 매번 여쭙는다.
+- 사용자 허락(2026-11-16 22:49, 22:51): `/new`의 대화상자에 대해 "너가 항상 눌러도 돼", 이어서 "너가 알아서 판단하에 누르면돼". Codex 창의 대화상자는 매니저가 판단해 답한다. 기준은 `docs\process\herdr.md` 6절(main f975369): 일상적인 선택은 답하고 보드에 적는다. 모델 변경(한도 신호), 업데이트 설치, 로그인·결제처럼 비용·계정·설치 상태를 바꾸는 것은 계속 사용자에게 전한다.
+- 답한 대화상자 기록: 22:50 dev-b, "Where should the new conversation run?" → 1번 "Use current Git worktree". 결과: 새 대화가 열림, seq 89 → 128, worktree 5개와 브랜치 그대로.
