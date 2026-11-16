@@ -193,6 +193,7 @@ dependencies = [
 name = "hbs_hilbench_double"
 version = "0.1.0"
 dependencies = [
+ "futures",
  "hbs_catalog",
  "hbs_hilbench",
  "serde_json",

@@ -259,6 +259,7 @@ TC의 문자열과 Sequence의 정수는 타입 구분을 보이기 위한 가�
 | `mcp-no-tools` | list: `tools:[]` | HC-209 | 해석기: 검사 사용 불가 |
 | `mcp-no-path` | list: 검사 도구의 `properties`에 `path` 없음 | HC-209 | 해석기: 검사 사용 불가 |
 | `mcp-extra-required` | list: `required`에 `path` 외 자리표시 키 추가 | HC-209 | 해석기: 검사 사용 불가 |
+| `mcp-duplicate-properties` | list: 검사 도구의 `inputSchema.properties` 객체 안에 `path`가 두 번 | HC-209, 접점 7 §9.2·FB-9, T030 결정 2 | 해석기: 겹친 키 형태 오류로 검사 사용 불가. 접점 10은 속성 안쪽을 읽지 않음 |
 | `mcp-extra-tool` | list: 검사 도구와 가짜 도구 하나 | HC-209 | 해석기: 정확한 검사 이름만 선택, 수락 |
 | `mcp-non-text` | call: `content` 원소가 text가 아님 | HC-207 | 해석기: envelope 자리의 형태 오류 |
 | `mcp-two-content` | call: text 원소 둘 | HC-207 | 해석기: envelope 자리의 형태 오류 |
@@ -284,9 +285,10 @@ TC의 문자열과 Sequence의 정수는 타입 구분을 보이기 위한 가�
 | `mcp-rpc-error` | call: JSON-RPC `-32000` 오류 | T027 수용 기준 6 | 접점 10·해석기: JSON-RPC 오류 |
 | `mcp-init-error` | initialize: JSON-RPC `-32602` 오류 | HC-163, T029 결정 1 | 접점 10: 초기화 거절, 해석기: 사용 불가 |
 
-겹친 키 네 시나리오는 JSON 값으로 다시 직렬화해 중복을 없애지 않고 원문에
+겹친 키 다섯 시나리오는 JSON 값으로 다시 직렬화해 중복을 없애지 않고 원문에
 두 키를 직접 쓴다. 실제 서버가 중복 키를 내는지는 미정이다. 시험도 전송된
-원문에서 두 키가 실제로 남아 있는지 확인한다.
+원문에서 두 키가 같은 JSON 객체의 직접 멤버로 남아 있는지 확인한다. 다른
+객체나 배열의 다른 원소로 옮겨진 키는 중복으로 세지 않는다.
 
 ### 대역 자신의 오류와 종료
 

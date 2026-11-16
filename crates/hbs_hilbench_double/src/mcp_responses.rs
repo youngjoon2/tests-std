@@ -9,6 +9,7 @@ pub(crate) const SCENARIOS: &[&str] = &[
     "mcp-no-tools",
     "mcp-no-path",
     "mcp-extra-required",
+    "mcp-duplicate-properties",
     "mcp-extra-tool",
     "mcp-non-text",
     "mcp-two-content",
@@ -86,6 +87,12 @@ pub(crate) fn initialize() -> String {
 pub(crate) fn list(scenario: &str) -> String {
     // HC-209 and MCP Tool: name and inputSchema are required. nextCursor is
     // optional (PaginatedResult); absence here means this is the only page.
+    if scenario == "mcp-duplicate-properties" {
+        // T030 decision 2 / interface 7 section 9.2 / FB-9: properties is read
+        // by the inspect client, not the MCP layer. Write both keys directly;
+        // serializing a Value object would silently keep only one path.
+        return r#"{"tools":[{"name":"hilbench_inspect_script","inputSchema":{"type":"object","properties":{"path":{"type":"string"},"path":{"type":"string"}},"required":["path"]}}]}"#.to_owned();
+    }
     let mut properties = json!({PATH: {"type": "string"}});
     let mut required = json!([PATH]);
     if scenario == "mcp-no-path" {
