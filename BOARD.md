@@ -1,11 +1,11 @@
 # BOARD
-updated: 2026-11-16 22:54 | Instruction-Rev: 4 | main@f975369 | origin: 미인증 | Codex 한도: 정상
+updated: 2026-11-16 23:06 | Instruction-Rev: 4 | main@f975369 | origin: 동기 (23:03 첫 push. main f975369, coord cb324cc) | Codex 한도: 정상
 
 ## 사용자 요약 (5줄 이내)
 - M0 진행 중. 스파이크 T002(gpui 고정 빌드 S1)와 T003(ACP·MCP, S6·S7)은 리뷰 PASS로 끝났다. T001(뼈대와 gate)은 r2가 리뷰 PASS를 받아 22:33에 main에 병합됐다(첫 병합. push는 GitHub 인증 뒤). dev-a는 T005(무손실 문서 코어의 읽기 쪽)를 한다. dev-b는 22:50에 새 대화가 열렸고, T004(한글 IME 입력창 S2)는 지시서의 독립 검토가 끝나는 대로 배분한다.
 - 스파이크 결과. S1·S4·S5(리뷰어가 다시 빌드하고 조사함): Zed v1.28.1 커밋에 고정한 gpui가 patch 없이 빌드되고 창이 뜬다. 전체 빌드 약 100~115초, 한 줄 수정 뒤 약 4초, release exe 9.9 MiB. Windows 의존 그래프에 GPL 계열과 허용 목록 밖 라이선스는 0건이다. S6·S7(리뷰어가 커밋된 기록과 대조함. 실제 관측은 다시 돌리지 않았다): Claude와 Codex가 기존 로그인으로 ACP 연결, 편집, 권한 거절, 취소까지 된다. Copilot은 미관측이다.
 - 결정 대기 3건(아래 표의 2~4번): dev-b를 `ccodex`만으로 다시 띄울지(말씀이 없으면 그대로 둔다), 실제 에이전트를 띄우는 시험의 격리 방침, 라이선스 검사를 Windows 대상으로 한정할지. 1번(`/new` 대화상자)은 22:49에 풀렸다: 사용자가 매니저의 판단으로 답해도 된다고 했다.
-- 저장소가 이 디스크에만 있다. GitHub 인증 1회가 필요하다: 매니저 프롬프트에 `! git ls-remote https://github.com/youngjoon2/hb-studio.git`.
+- 원격 저장소에 올라갔다(23:03, 사용자가 GitHub 인증을 마침). `main`과 `coord`만 올린다. task 브랜치는 올리지 않는다.
 - Copilot CLI 설치와 로그인은 스파이크 S6의 Copilot 부분 전까지 필요하다. 그 밖의 스파이크는 기다리지 않는다.
 
 ## 결정 대기
@@ -19,8 +19,8 @@ updated: 2026-11-16 22:54 | Instruction-Rev: 4 | main@f975369 | origin: 미인�
 | 세션 | 종류 | pane | 작업 폴더 | 진행 작업 | last_seq |
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
-| reviewer-hbstudio | claude | w1:p3 | D:\hbstudio | 대기(다음 요청은 T005). 판정: T001 r1 21:46, T002 r1과 S4·S5 22:08, T003 r1 22:17, T001 r2 22:32 PASS | - |
-| dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T005 r1 (22:36 배분). `/new`를 보내지 않고 같은 대화를 쓴다: `/new`가 매니저가 답할 수 없는 대화상자를 띄운다(결정 대기 1번). 이 대화의 네 번째 작업이다(T003, T001 r2, T003 r2, T005). 21:32에 `ccodex`만으로 재실행한 세션(하단 표시 "GPT-6-Astra xhigh") | 120 |
+| reviewer-hbstudio | claude | w1:p3 | D:\hbstudio | T005 r1 리뷰 (요청 23:06). Instruction-Rev 4와 gate 호출 형식을 다시 읽었다고 22:38에 회신. 판정: T001 r1 21:46, T002 r1과 S4·S5 22:08, T003 r1 22:17, T001 r2 22:32 PASS | - |
+| dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | 유휴. T005 r1을 23:03에 보고했다. 다음은 문서 코어의 편집 쪽(지시서 작성 중). 다음 배분 때는 `/new`로 새 대화를 연다(이 대화에 네 작업이 쌓였다). 21:32에 `ccodex`만으로 재실행한 세션(하단 표시 "GPT-6-Astra xhigh") | 129 |
 | dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | 새 대화, 유휴(22:50에 매니저가 `/new` 대화상자의 1번 "Use current Git worktree"를 골랐다. 사용자 허락). T004 r1을 지시서 검토 뒤 배분한다. worktree는 `task/T002-gpui-spike`@37f71b7. 기존 세션(매니저가 `-m`, `-c`를 붙여 띄운 것. 하단 표시 "GPT-6-Astra ultra") | 128 |
 
 ## 작업
@@ -30,7 +30,7 @@ updated: 2026-11-16 22:54 | Instruction-Rev: 4 | main@f975369 | origin: 미인�
 | T002 | gpui 고정 빌드 스파이크 (S1) | dev-b | approved (판정 22:08 PASS, 경미 F1 하나. 병합하지 않는 스파이크라 여기서 끝난다. S4·S5 수령) | r1 | task/T002-gpui-spike | 37f71b7d670bcbb2b4addcbaf7dd8793e9758b60 | 없음. 결과는 `dependencies.md`와 결정 대기 4번으로 넘겼다 |
 | T003 | ACP 에이전트와 MCP 전달 스파이크 (S6·S7). 병합하지 않는 스파이크 | dev-a | approved, 끝 (r1 22:17 PASS. r2 22:27 보고: 경미 F1이 남긴 junction 제거, 코드 변경과 커밋 없음. 매니저가 22:29에 직접 확인: 그 경로 없음, dev-a worktree의 링크 0개, 사용자 Codex 설치의 파일 수·크기·exe 해시 불변, `codex --version` 0.167.0). 병합하지 않는 스파이크 | r2 | task/T003-acp-spike | 924e9fd59606e5262ce4828a45af9b21dc45dc2f | 없음. Copilot 부분은 CLI 설치와 결정 대기 3번 뒤 별도 작업(준비 단계가 사용자 설치를 가리키는 junction을 만들지 않게 하는 것 포함) |
 | T004 | 한글 IME 입력창 스파이크 (S2). 병합하지 않는 스파이크, 기준은 T002 커밋 | dev-b | ready (배분 전 지시서 독립 검토 중: 워크플로 wf_aaf51015-a04, 22:52 시작) | r1 | task/T004-ime-input | - | 검토 결과 반영 → 배분(매니저) |
-| T005 | 문서 접점 제안과 무손실 읽기 코어 (`hbs_doc`, 접점 1). 외부 크레이트(proptest, dev 의존)가 처음 들어온다 | dev-a | dispatched (22:36. 기준 main e10b0e7, Instruction-Rev 4) | r1 | task/T005-doc-core | - | 보고 대기 → 인수 점검(매니저) → 리뷰 |
+| T005 | 문서 접점 제안과 무손실 읽기 코어 (`hbs_doc`, 접점 1). 외부 크레이트(proptest, dev 의존)가 처음 들어온다 | dev-a | in_review (보고 23:03, 인수 23:04, 요청 23:06. 기준 main e10b0e7, Instruction-Rev 4. 개발자 보고: 테스트 31개와 gate PASS, 1만 행 해석 중앙값 11.5ms) | r1 | task/T005-doc-core | 4e0f999c8c79529b78cdc87b5addf1e67fe123aa | 리뷰(리뷰어) → PASS면 병합, `interfaces.md` 접점 1 상태 갱신, 가정 목록에 2행 등록(매니저) |
 
 ## 리뷰 대기열
 | id | 회차 | 커밋 | 요청 시각 | 상태 |
@@ -39,6 +39,7 @@ updated: 2026-11-16 22:54 | Instruction-Rev: 4 | main@f975369 | origin: 미인�
 | T002 | r1 (+S4, S5) | 37f71b7d670bcbb2b4addcbaf7dd8793e9758b60 | 2026-11-16 21:36 | 판정 22:08: PASS (`review-r1.md`). S4 `s4-build.md`, S5 `s5-licenses.md` |
 | T003 | r1 | 924e9fd59606e5262ce4828a45af9b21dc45dc2f | 2026-11-16 22:04 | 판정 22:17: PASS (`review-r1.md`) |
 | T001 | r2 | 714efd9f7965ec14740fd167f029c46e16849690 | 2026-11-16 22:23 | 판정 22:32: PASS (`review-r2.md`, main_at_review d020b95, merge_tree cd14c3e4). 22:33 병합 |
+| T005 | r1 | 4e0f999c8c79529b78cdc87b5addf1e67fe123aa | 2026-11-16 23:06 | 요청함 (main f975369 위 시험 병합. 메모 `review-notes-r1.md`) |
 
 ## 다음 작업 후보 (지시서 미작성)
 - 문서 코어의 편집 쪽(T005 뒤, dev-a): 편집, 되돌리기·되살리기, revision, 행 단위 비교, 외부 참조의 행 찾기(`interfaces.md` 4.1의 나머지 보장). 이어서 모델 계층 접점(`hbs_project`).
