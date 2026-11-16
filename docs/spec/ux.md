@@ -9,6 +9,7 @@
 - **[미정]** 근거가 없어 정하지 않은 것. 추측으로 채우지 않는다. 10절에 모았다.
 - 이 문서의 낱말(카드, 트랙, 라벨, 세션 등)은 화면 어휘다. 타입·모듈·위젯 이름을 정하지 않는다(결정 D7).
 - UI 문구는 한국어다. hilbench 용어(명령·컬럼·도구 이름, job 상태 값)는 원문 그대로 보인다(계획 6.7).
+- Zed를 따르는 항목은 ADR 0009와 Zed 기준 참고서(`D:\hbstudio-wt\coord\notes\zed-reference.md`)를 근거로 한다. 아래의 "참고서 §N"은 그 문서의 절이다. 기준은 gpui 고정 커밋과 같은 Zed v1.28.1이다.
 
 ## 1. 화면 배치
 
@@ -29,9 +30,19 @@
 ```
 
 - [요구] 좌측: 프로젝트 파일·TC·검색. 중앙: 슬롯 카드와 다이어그램. 우측: 선택한 명령의 설명·Params·관련 Expect. 하단: 검사·원문·변경 비교·결과. 보조: 선택 범위와 연결된 AI 패널.
-- [요구] 창 배치·최근 폴더·마지막 에이전트는 자동 저장되는 UI 상태다. 설정 화면에 두지 않는다(계획 5.5).
+- [요구] 창 위치·크기, 패널 크기와 열림, 최근 폴더, 마지막 에이전트, 에이전트별 마지막 모델·모드는 자동 저장되는 UI 상태다. 설정 화면에 두지 않는다(계획 5.5, ADR 0009, `quality-rules.md` ST-1).
 - [요구] 대역을 쓰는 동안에는 그 사실이 화면에 항상 보인다(계획 5.3). [출발점] 상태 표시줄에 둔다.
 - [출발점] 중앙에서 슬롯 카드와 다이어그램을 탭으로 바꿀지 나란히 둘지는 dev-b가 제안한다.
+
+- [출발점] **제목 표시줄은 앱이 그린다**(Zed의 Windows 방식, 참고서 §2.8).
+  - 내용: 앱 메뉴, 지금 연 폴더와 파일, 오른쪽 끝의 창 버튼(최소화, 최대화, 닫기).
+  - 색: 바탕은 `title_bar.background`이고, 창이 비활성이면 `title_bar.inactive_background`다.
+  - 창 버튼은 Windows의 끌기·크기 조절·닫기 동작을 그대로 가진다. gpui의 창 버튼 영역 판정을 쓴다(Apache-2.0).
+- [출발점] **상태 표시줄** (Zed는 패널 버튼을 상태 표시줄에 둔다)
+  - 왼쪽: 패널 열기·닫기 버튼.
+  - 오른쪽: 대역 표시, hilbench 연결 상태, 에이전트 상태.
+- [요구] 끌어서 바꾼 패널 크기와 열린 패널은 자동 저장되는 UI 상태다(계획 5.5, `quality-rules.md` ST-1). Zed처럼 패널을 다른 영역으로 옮기는 기능은 없다. 영역은 고정이다(`interfaces.md` 4.4).
+- Zed 창 버튼의 위치·모양과 상태 표시줄 버튼의 좌우 배치는 미확인이다(참고서 §2.8·§6.1). 위 배치는 hbstudio의 [출발점]이다.
 
 ## 2. 패널
 
@@ -94,7 +105,9 @@
 - PASS/FAIL은 hilbench 결과에만 쓰고 확인 단계 라벨(MCP mock / HW 결과)과 함께 보인다. 응답의 `ok`는 요청 성공이지 PASS가 아니다(문서 04 §5).
 - job 상태는 hilbench 값 그대로 보인다: active `queued`/`running`/`cancelling`, terminal `passed`/`failed`/`error`/`cancelled`(문서 04 §5). 연결 끊김은 job 상태가 아니라 Studio 쪽 연결 상태로 따로 보인다(RUN-1).
 - `progress=100`과 reporting은 완료로 표시하지 않는다(문서 04 §5).
-- [출발점] 색을 더한다면 9절의 상태 토큰(error, warning, success, info, hint)에서 고른다. success 색은 hilbench가 준 PASS에만 쓴다.
+- [출발점] 색을 더한다면 9절의 상태 토큰(error, warning, success, info, hint)에서 고른다. 결과 상태의 success 토큰은 hilbench가 준 PASS에 쓴다.
+- [요구] 변경 검토의 "추가"에는 `created` 색을 쓸 수 있다(ADR 0009). `created`와 success의 색 값은 같으므로 PASS 같은 결과 상태는 항상 **아이콘 + 문구**로 구분한다. 추가된 행의 색은 검사·실행 성공을 뜻하지 않는다.
+- [요구] One Dark와 One Light 모두 여러 상태가 같은 색이다(참고서 §2.5): warning = modified = conflict, error = deleted, info = renamed = `text.accent`, success = created, hidden = ignored = `text.placeholder`. 따라서 색만으로 상태를 구분하지 않는다.
 
 ## 4. 원문 뷰
 
@@ -198,9 +211,24 @@ Action      송신 → 다음 Action
 - 계획 재생에서 행에 건 breakpoint가 live에서는 슬롯 단위로만 적용된다. 그 차이가 보여야 한다.
 - [출발점] 현재 위치는 행 전체 배경과 왼쪽 가장자리 표식으로 강조한다(조사 G9: 줄 전체 배경은 Zed 방식, 가장자리 표식은 조사의 제안).
 
+### 7.1 키의 문맥
+
+Zed v1.28.1 Windows 키맵의 사실은 아래와 같다(참고서 §2.11). hbstudio의 방식별 동작은 위 표를 따르고, 아래의 적용은 [출발점]이다. M3·M7 지시서에서 확정한다.
+
+| 키 | Zed의 문맥 | hbstudio의 적용 [출발점] |
+|---|---|---|
+| F5 | 정지 중 continue. 실행 중에는 아무 일도 하지 않는다. 실행 중도 정지 중도 아니면 마지막 세션 다시 시작(`debugger::Rerun`) | continue는 정지 중에만 동작한다. 세션이 없을 때의 동작은 10절 미정이다 |
+| F10, F11, Shift-F11 | step은 정지 중에만 동작한다. 정지 중이 아닐 때 F10은 앱 메뉴, F11은 전체 화면이다 | step은 정지 중에만 동작한다. 진행 중에는 step을 보내지 않는다. 세션 밖 F10은 앱 메뉴를 연다. F11의 전체 화면 동작을 따를지는 10절 미정이다 |
+| F6 | 세션 중 pause, 세션 밖에서는 다음 영역 포커스 | pause는 세션 중에만 동작한다. 세션 밖의 영역 포커스 동작은 10절 미정이다 |
+| Shift-F5 | 세션 중 stop | 세션 중에만 동작한다 |
+| F4 | 세션 시작 | 세션 시작 키는 F5의 세션 밖 동작과 함께 M3에서 정한다 |
+
+- [출발점] breakpoint는 줄 번호 옆 gutter를 클릭해 걸고 끈다. 계획 재생의 행 단위 breakpoint가 live에서 슬롯 단위로만 적용될 때는 그 차이를 표시한다. Zed도 일부 어댑터가 hit 불가로 판정한 breakpoint를 더 눈에 띄게 표시한다(참고서 §2.11).
+- [미정] 현재 위치와 breakpoint의 색은 테마 작업에서 정한다. One 테마에는 `debugger.accent`, `editor.debugger_active_line.background`가 없다(참고서 §2.4).
+
 ## 8. AI 패널 흐름
 
-문서 01 §3의 흐름과 계획 5.4의 방식이다. 전부 [요구]다.
+다음 흐름은 문서 01 §3과 계획 5.4에서 온 [요구]다.
 
 1. 사용자가 TC/슬롯 범위를 골라 대화에 붙이고 에이전트(Claude / Codex / Copilot)를 고른다. 붙인 범위와 기준 revision이 패널에 보인다. 에이전트에는 붙인 문서만 보인다.
 2. 사용자가 시나리오를 설명한다. 예: "A에서 보낸 프레임이 B에 전달되는 TC 생성".
@@ -216,29 +244,135 @@ Action      송신 → 다음 Action
 - 에이전트를 쓸 수 없으면 "사용 불가(이유)"다. Studio는 토큰·API 키를 묻지 않는다. 로그인은 각 벤더 CLI가 한다(결정 D6).
 - 대화용 여러 줄 입력은 M5에서 처음 만든다(계획 10장).
 
+### 8.1 화면 요소
+
+Zed Agent Panel의 외부 에이전트 화면을 따르되, hbstudio의 작업공간·권한·변경 검토 규칙과 ADR 0009의 결정을 따른다(참고서 §4).
+
+| 요소 | 내용 | 표기 |
+|---|---|---|
+| 새 대화 | 대화를 시작할 때 에이전트(Claude / Codex / Copilot)를 고른다. 대화 중에는 에이전트가 고정이다. 에이전트를 바꾸면 새 대화다 | [출발점] |
+| 입력란 | Enter로 보내고 Shift+Enter로 줄을 바꾼다. 최소 높이 4줄(Zed 기본) | [출발점] |
+| 입력란과 IME | 한글을 조합하는 중의 Enter는 조합을 확정할 뿐 보내지 않는다(`quality-rules.md` WU-6) | [요구] |
+| 붙인 범위 | 입력란 위에 칩으로 보인다(TC/슬롯 범위, 기준 revision) | [출발점] |
+| 진행 중 추가 입력 | 진행 중에 보낸 메시지는 대기열에 하나 들어가고, 편집·삭제할 수 있다. "지금 보내기"는 지금 턴을 한 번 취소한 뒤 보낸다. 외부 에이전트에는 끼어들기(Zed의 Steer)가 없다 | [출발점] |
+| 정지 | 정지 버튼은 `session/cancel`을 한 번 보낸다. "취소 요청됨"과 "취소됨"을 구분한다. 취소하면 대기 중인 권한 요청에는 취소로 답한다(ACP MUST) | [요구](ACP 명세, 계획 5.3의 "한 번만 보낸다"와 같은 방향) |
+| 모델·모드 선택 | 에이전트가 준 선택지(`configOptions`)만 그린다. Studio가 선택지를 지어내지 않는다. 모르는 category는 "이 버전이 모르는 값"이다. 마지막 선택은 에이전트별 UI 상태다 | [요구](FB-2, ST-1) |
+| 도구 호출 카드 | 에이전트가 알린 `kind`와 `status`를 아이콘 + 문구로 보인다. 편집 카드와 실행 카드는 처음에 펼쳐져 있다(Zed 기본). 카드 안의 diff는 "에이전트 보고"이고 변경 제안이 아니다. 변경 제안은 턴이 끝난 뒤 Studio의 행 단위 비교에서만 나온다 | 카드 모양 [출발점]. "에이전트 보고" 구분은 [요구](T003: 셸로 고친 내용은 편집 diff로 보고되지 않았다) |
+| 권한 카드 | 대화 안의 그 도구 카드 자리에 뜬다. 선택지 문구는 에이전트가 준 `name`을 그대로 보이고 `kind`를 함께 적는다. 확인을 기다리는 동안 대화 머리에 "확인 대기"가 보인다. 키는 Zed와 같게 한 번 허용 `Shift+Alt+A`, 한 번 거절 `Shift+Alt+X`다 | [출발점] |
+| "항상" 선택지 | `allow_always`와 `reject_always`는 에이전트 쪽에 기억된다. Studio가 보거나 되돌릴 수 없으므로 "항상 허용/항상 거절"은 이 이유와 함께 비활성으로 둔다 | [요구](ADR 0009, 참고서 §4.2·§7 C15) |
+| 턴 결과와 오류 | 턴 종료 이유(`end_turn`, `max_tokens`, `max_turn_requests`, `refusal`, `cancelled`)와 `notice`의 심각도를 원문 값과 한국어 설명으로 보인다. 인증이 필요하면 "사용 불가(벤더 CLI에서 로그인 필요)"다. Copilot은 ACP 모드에서 로그인 명령을 받지 않는다 | [요구](FB-2, ADR 0006) |
+| 사용량 | 에이전트가 `usage_update`를 보내면 입력란 근처에 사용량/크기를 보인다. 보내지 않으면 "제공 안 됨"이다 | [출발점], 빈 값 처리는 [요구](FB-5) |
+| 변경 요약 막대 | 턴이 끝나 변경 제안이 생기면 입력란 바로 위에 "변경 제안: 슬롯 N개, 행 M개"와 "변경 검토 열기"가 나온다(Zed의 accordion bar + Review Changes) | [출발점] |
+| 수락·거절 키 | 변경 검토 패널에서 Zed 배치를 따른다: 지금 슬롯 수락 `Alt+Y`, 거절 `Ctrl+Alt+Z`, 전체 수락 `Shift+Alt+Y`, 전체 거절 `Shift+Alt+Z`, 검토 열기 `Ctrl+Shift+R` | [출발점] |
+| 알림 | 창이 뒤에 있을 때 권한 확인이 필요해지거나 턴이 끝나면 OS 알림을 띄운다. 소리는 내지 않는다(Zed 기본값). 설정은 없다 | [출발점] |
+| 대화 기록 | M5에서는 대화 목록·보관·이어 하기를 두지 않는다. 창을 닫으면 대화가 끝난다 | [요구](ADR 0009) |
+
+- [요구] Zed와 달리 에이전트는 사용자 문서를 직접 고치지 않는다. 체크포인트도 필요 없다. 확정한 변경은 한 번에 되돌릴 수 있는 편집 하나다(8절 8번). Zed는 1.27.0에서 체크포인트를 없애고 "거절하거나 Git으로 되돌리라"고 했다(참고서 §4.3).
+- [요구] 에이전트에 넘기는 MCP 서버는 Studio의 조회 전용 통로뿐이다. Zed처럼 사용자 MCP 서버를 넘기지 않는다(AI-3). 에이전트가 자기 설정의 MCP 서버를 함께 띄우는 문제는 미정이다(참고서 §4.5·§8 Q2, ADR 0009). Studio가 넘기는 목록만으로 상속이 차단된다고 보장하지 않는다. 그 차단 수단은 실행으로 확인하지 않았으며, 그 가정에 기대는 화면 요소에는 "연동 미검증"을 보인다.
+- Zed의 접힌 도구 카드 내용, 검토 버튼의 실제 문구와 파일 단위 수락, 인증·한도·끊김 오류의 화면 문구는 미확인이다(참고서 §4.2·§4.3·§6.1). 위 표의 한국어 문구와 슬롯 단위 화면은 hbstudio의 기준이다.
+
 ## 9. 스타일 기준
 
-[요구] Zed의 룩앤필만 따른다. Zed의 `ui`·`theme`·`icons`·`assets` 크레이트는 GPL이라 의존도 복사도 하지 않는다(계획 2장, 조사 G6). 테마·글꼴 설정은 두지 않는다(계획 5.5).
+[요구] Zed의 모양, 구성, 동작을 따른다. 위젯과 화면 코드는 직접 쓴다. Zed 코드를 가져올지에 관한 사용자 결정은 미정이며, 답이 오기 전에는 GPL 크레이트의 코드를 가져오지 않는다(참고서 §8 Q3). Zed의 `ui`·`theme`·`icons`·`assets` 등 GPL 크레이트는 의존도 복사도 하지 않는다(계획 2장, ADR 0005, ADR 0009). 기준은 Zed v1.28.1이고 자세한 것은 Zed 기준 참고서다.
 
-색 [요구] One Dark / One Light의 색 값을 쓴다. 값은 Zed 저장소 `assets/themes/one/`의 것이고 같은 폴더의 MIT LICENSE가 적용된다(조사 G6·G7). 파일을 읽어 들이지 않고 값을 우리 테마에 **다시 적어 넣는다**. 설치본 고지문에 MIT 고지를 넣는다. [출발점] 어느 토큰을 어느 화면 요소에 쓰는지.
+**테마** [요구](ADR 0009)
 
-One Dark 값(조사 G7, 2026-11-16에 Zed main의 `one.json`에서 읽음)
+- 테마 모드 설정: `system`(기본) / `light` / `dark`. system은 OS의 밝기 모드를 따르고, 바뀌면 재시작 없이 따라간다.
+- 테마는 One Light와 One Dark 한 쌍뿐이다. 다른 테마를 고르는 설정은 없다.
+- 색 값은 Zed 저장소 `assets/themes/one/one.json`(v1.28.1)의 것이다. 파일을 읽어 들이지 않고 값을 우리 테마에 다시 적어 넣는다. 설치본 고지문에 MIT 고지 "Copyright (c) 2014 GitHub Inc."를 넣는다. 아래 값 표는 참고서 §2.2를 옮긴 것이다. 기준 커밋은 `e8bc16acee5ae1937600d571d441c4b5d7b0d288`이다.
 
-| 용도 | 토큰 = 값 |
+**One Dark / One Light 토큰 값** [요구]
+
+출처: [Zed v1.28.1 `assets/themes/one/one.json`](https://github.com/zed-industries/zed/blob/e8bc16acee5ae1937600d571d441c4b5d7b0d288/assets/themes/one/one.json), [같은 폴더의 MIT LICENSE](https://github.com/zed-industries/zed/blob/e8bc16acee5ae1937600d571d441c4b5d7b0d288/assets/themes/one/LICENSE). 저작권자는 `Copyright (c) 2014 GitHub Inc.`다. 괄호 안은 원본 줄 번호(Dark / Light)이며 `ff`(불투명) 접미는 생략했다. `null`과 "없음"은 임의의 색으로 채우지 않는다. 상태 토큰의 세 값은 값 / `.background` / `.border` 순서다.
+
+| 토큰 | One Dark | One Light |
+|---|---|---|
+| background | #3b414d (18) | #dcdcdd (437) |
+| surface.background | #2f343e (17) | #ebebec (436) |
+| elevated_surface.background | #2f343e (16) | #ebebec (435) |
+| panel.background | #2f343e (49) | #ebebec (468) |
+| panel.focused_border, pane.focused_border | null | null |
+| title_bar.background | #3b414d (41) | #dcdcdd (460) |
+| title_bar.inactive_background | #2e343e (42) | #ebebec (461) |
+| status_bar.background | #3b414d (40) | #dcdcdd (459) |
+| toolbar.background | #282c33 (43) | #fafafa (462) |
+| tab_bar.background | #2f343e (44) | #ebebec (463) |
+| tab.inactive_background | #2f343e (45) | #ebebec (464) |
+| tab.active_background | #282c33 (46) | #fafafa (465) |
+| editor.background | #282c33 (58) | #fafafa (477) |
+| editor.foreground | #acb2be (57) | #242529 (476) |
+| editor.gutter.background | #282c33 (59) | #fafafa (478) |
+| editor.subheader.background | #2f343e (60) | #ebebec (479) |
+| editor.active_line.background | #2f343ebf (61) | #ebebecbf (480) |
+| editor.highlighted_line.background | #2f343e (62) | #ebebec (481) |
+| editor.line_number / active_line_number / hover_line_number | #4e5a5f / #d0d4da / #acb0b4 (63-65) | #b4b4bb / #44454b / #61616b (482-484) |
+| element.background / hover / active / selected / disabled | #2e343e / #363c46 / #454a56 / #454a56 / #2e343e (19-23) | #ebebec / #dfdfe0 / #cacaca / #cacaca / #ebebec (438-442) |
+| ghost_element.background / hover / active / selected / disabled | #00000000 / #363c46 / #454a56 / #454a56 / #2e343e (25-29) | #00000000 / #dfdfe0 / #cacaca / #cacaca / #ebebec (444-448) |
+| drop_target.background | #83899480 (24) | #7e808780 (443) |
+| border / .variant / .focused / .selected / .transparent / .disabled | #464b57 / #363c46 / #47679e / #293b5b / #00000000 / #414754 (10-15) | #c9c9ca / #dfdfe0 / #7d82e8 / #cbcdf6 / #00000000 / #d3d3d4 (429-434) |
+| text / .muted / .placeholder / .disabled / .accent | #dce0e5 / #a9afbc / #878a98 / #878a98 / #74ade8 (30-34) | #242529 / #58585a / #7e8086 / #7e8086 / #5c78e2 (449-453) |
+| icon / .muted / .disabled / .placeholder / .accent | #dce0e5 / #a9afbc / #878a98 / #a9afbc / #74ade8 (35-39) | #242529 / #58585a / #7e8086 / #58585a / #5c78e2 (454-458) |
+| link_text.hover | #74ade8 (99) | #5c78e2 (518) |
+| scrollbar.thumb.background / .hover_background / .border | #c8ccd44c / #363c46 / #363c46 (52-54) | #383a414c / #dfdfe0 / #dfdfe0 (471-473) |
+| scrollbar.track.background / .border | #00000000 / #2e333c (55-56) | #00000000 / #eeeeee (474-475) |
+| search.match_background | #74ade866 (47) | #5c79e266 (466) |
+| search.active_match_background | #e8af7466 (48) | #d0a92366 (467) |
+| error (값 / .background / .border) | #d07277 / #d072771a / #4c2b2c (116-118) | #d36151 / #fbdfd9 / #f6c6bd (533-535) |
+| warning | #dec184 / #dec1841a / #5d4c2f (146-148) | #a48819 / #faf2e6 / #f4e7d1 (563-565) |
+| success | #a1c181 / #a1c1811a / #38482f (140-142) | #669f59 / #dfeadb / #c8dcc1 (557-559) |
+| info | #74ade8 / #74ade81a / #293b5b (128-130) | #5c78e2 / #e2e2fa / #cbcdf6 (545-547) |
+| hint | #788ca6 / #5a6f891a / #293b5b (122-124) | #7274a7 / #e2e2fa / #cbcdf6 (539-541) |
+| predictive | #5a6a87 / #5a6a871a / #38482f (134-136) | #9b9ec6 / #dfeadb / #c8dcc1 (551-553) |
+| unreachable | #a9afbc / #8389941a / #464b57 (143-145) | #58585a / #dcdcdd / #c9c9ca (560-562) |
+| conflict | #dec184 / #dec1841a / #5d4c2f (107-109) | #a48819 / #faf2e6 / #f4e7d1 (524-526) |
+| created | #a1c181 / #a1c1811a / #38482f (110-112) | #669f59 / #dfeadb / #c8dcc1 (527-529) |
+| modified | #dec184 / #dec1841a / #5d4c2f (131-133) | #a48819 / #faf2e6 / #f4e7d1 (548-550) |
+| deleted | #d07277 / #d072771a / #4c2b2c (113-115) | #d36151 / #fbdfd9 / #f6c6bd (530-532) |
+| renamed | #74ade8 / #74ade81a / #293b5b (137-139) | #5c78e2 / #e2e2fa / #cbcdf6 (554-556) |
+| hidden | #878a98 / #696b771a / #414754 (119-121) | #7e8086 / #dcdcdd / #d3d3d4 (536-538) |
+| ignored | #878a98 / #696b771a / #464b57 (125-127) | #7e8086 / #dcdcdd / #c9c9ca (542-544) |
+| version_control.added / modified / deleted | #27a657 / #d3b020 / #e06c76 (100, 101, 104) | 같음 (519, 520, 523) |
+| version_control.word_added / word_deleted | #2EA04859 / #78081BCC (102-103) | #2EA04859 / #F85149CC (521-522) |
+| version_control.conflict_marker.ours / theirs | #a1c1811a / #74ade81a (105-106) | 없음 |
+| players[0] cursor / background / selection | #74ade8 / #74ade8 / #74ade83d (151-153) | #5c78e2 / #5c78e2 / #5c78e23d (568-570) |
+| editor.indent_guide(_active), pane_group.border, debugger.accent, editor.debugger_active_line.background | 없음 | 없음 |
+
+**토큰 대응** [출발점] 어느 토큰을 어느 화면 요소에 쓰는지는 아래와 같다. 토큰의 용도는 Zed 테마 schema의 설명을 따른다(참고서 §2.4).
+
+| hbstudio 요소 | 토큰 |
 |---|---|
-| 바탕 | background(제목·상태 표시줄 포함) `#3b414d` / surface·panel·tab bar·비활성 탭 `#2f343e` / editor·toolbar·활성 탭 `#282c33` |
-| 요소 | element `#2e343e` / hover `#363c46` / active·selected `#454a56` / drop target `#83899480` |
-| 테두리 | border `#464b57` / variant `#363c46` / focused `#47679e` / selected `#293b5b` / disabled `#414754` |
-| 글자 | text `#dce0e5` / muted `#a9afbc` / placeholder·disabled `#878a98` / accent `#74ade8` / editor foreground `#acb2be` |
-| 아이콘 | icon `#dce0e5` / muted `#a9afbc` / accent `#74ade8` |
-| 상태 | error `#d07277`(배경 `#d072771a`, 테두리 `#4c2b2c`) / warning `#dec184` / success `#a1c181` / info `#74ade8` / hint `#788ca6` / conflict `#dec184` |
-| 변경 | created `#a1c181` / modified `#dec184` / deleted `#d07277` / version_control added `#27a657`, modified `#d3b020`, deleted `#e06c76` |
-| 줄 목록 | 활성 줄 배경 `#2f343ebf` / 줄 번호 `#4e5a5f`(활성 `#d0d4da`) / 검색 일치 `#74ade866` / 선택 `#74ade83d` / 커서 `#74ade8` / 스크롤 막대 `#c8ccd44c` |
+| 창 바탕, 제목 표시줄, 상태 표시줄 | `background`, `title_bar.background`(비활성 창 `title_bar.inactive_background`), `status_bar.background` |
+| 좌·우·하단 패널, 탭 막대, 비활성 탭 | `panel.background`, `tab_bar.background`, `tab.inactive_background` |
+| 중앙 내용, 활성 탭, 패널 도구 막대 | `editor.background`, `tab.active_background`, `toolbar.background` |
+| 원문 줄 목록 | `editor.background`, `editor.active_line.background`, `editor.line_number`, `editor.active_line_number`, `editor.hover_line_number` |
+| 메뉴, 콤보 목록, 팝업, 대화상자, 툴팁 | `elevated_surface.background`, `border` |
+| 버튼, 입력란 | `element.background / hover / active / selected / disabled` |
+| 목록·트리 행, 아이콘 버튼 | `ghost_element.background / hover / active / selected / disabled` |
+| 키보드 포커스 | `border.focused` |
+| 선택된 체크, 켜진 필터 | `border.selected`, `text.accent` |
+| 구분선 | `border.variant` |
+| 글자 | `text`, `text.muted`, `text.placeholder`, `text.disabled`, `text.accent` |
+| 아이콘 | `icon`, `icon.muted`, `icon.placeholder`, `icon.disabled`, `icon.accent` |
+| 상태 라벨(3절) | `error`, `warning`, `success`, `info`, `hint`와 각각의 `.background`, `.border` |
+| 변경 검토 | `created`, `modified`, `deleted`와 `.background`, `.border`(`created`는 3절의 아이콘 + 문구 규칙과 함께 사용) |
+| 검색 일치 | `search.match_background`, `search.active_match_background` |
+| 글자 선택, 커서 | `players[0].selection`, `players[0].cursor` |
+| 스크롤바 | `scrollbar.thumb.background / hover_background / border`, `scrollbar.track.background / border` |
+| 끌어 놓기 대상 | `drop_target.background` |
 
-- One Light 값은 조사 결과에 없다. 테마를 만드는 작업에서 같은 `one.json`의 One Light 항목에서 같은 토큰을 옮겨 적고 출처를 남긴다. 여기에 추측한 값을 적지 않는다.
-- [요구] 간격과 모서리 반경은 **우리가 정한다**. Zed의 값은 GPL 코드(`crates/ui`)에 있어 읽지 않았다. [출발점] 간격은 4px의 배수, 모서리 4px, 테두리 1px.
-- [요구] 아이콘은 upstream Lucide(ISC)에서 가져온다. Zed의 아이콘 폴더에는 Zed 전용 그림과 벤더 로고가 섞여 있어 쓰지 않는다(조사 G6).
-- [요구] 글꼴은 스파이크 S2가 끝날 때까지 미정이다. Zed의 글꼴(IBM Plex Sans, Lilex)에는 한글 글리프가 없다(계획 2장·5.1). [출발점] 크기는 UI 16px, 원문·셀 15px(Zed 기본 설정값, 조사 G7). 한글과 영문이 섞인 줄의 높이는 S2에서 확인한다.
+- 디버거 현재 위치와 breakpoint의 색은 One 테마에 없다. 우리가 정한다(10절).
+- gpui에는 스크롤바 위젯이 없다. 키트가 직접 그린다.
+
+**간격과 모양** [요구] 간격, 요소 높이, 모서리 반경은 **우리가 정한다**. Zed의 값은 GPL 코드에만 있어 읽지 않았다. 공개된 Zed 원칙은 "1rem = UI 글꼴 크기"와 4px grid다(참고서 §2.7).
+
+[출발점] 간격은 4px의 배수, 모서리 4px, 테두리 1px. 간격과 요소 크기는 UI 글꼴 크기에 비례해서, 글꼴 크기를 바꾸면 화면 전체가 함께 커진다. 상태가 바뀔 때 테두리가 생기는 요소는 처음부터 투명 테두리(`border.transparent`)를 둬서 크기가 흔들리지 않게 한다.
+
+**글자**
+
+- [요구](ADR 0009) UI 글꼴 크기와 내용 글꼴 크기는 설정이다. 기본값은 UI 16px, 내용 15px(Zed 기본값)이다. 내용 글자의 대상은 원문 줄 목록과 셀 값이다([출발점]).
+- [요구] 글꼴 이름은 스파이크 S2가 끝날 때까지 미정이다. 글꼴 이름 설정은 두지 않는다. Zed가 번들한 IBM Plex Sans와 Lilex(OFL 1.1)의 한글 글리프 유무는 글꼴 파일을 검사하지 않아 확인 필요다(참고서 §2.6·§6.1). Windows의 gpui는 시스템 fallback을 붙이지만, 한글에 고르는 글꼴과 한글·영문이 섞인 줄의 높이는 미확인이다. S2에서 확인한다.
+
+**아이콘** [요구] 아이콘은 upstream Lucide에서 가져온다. 고지문에 Lucide의 ISC와 Feather 유래분의 MIT(`Copyright (c) 2013-present Cole Bemis`)를 함께 넣는다. Zed의 아이콘 폴더는 Lucide와 Zed 전용 그림, 벤더 로고가 섞여 있어 쓰지 않는다(조사 G6, 참고서 §2.10). [출발점] Lucide 원본은 24px 캔버스, stroke 2px다. 그리는 크기는 키트가 UI 글꼴 크기에 맞춰 정한다.
 
 ## 10. 미정 사항
 
@@ -246,8 +380,23 @@ One Dark 값(조사 G7, 2026-11-16에 Zed main의 `one.json`에서 읽음)
 |---|---|---|
 | 접힌 슬롯의 "목적" | 문서 01 §6에 낱말만 있다. 무엇에서 가져오는지 문서에 없다 | M2 지시서 전에 매니저가 사용자·hilbench 측에 확인 |
 | 좌측 "템플릿" | 문서 01 §6에만 있고 계획 5.4와 요구사항에 없다 | 매니저·사용자 결정 전까지 만들지 않는다 |
-| One Dark와 One Light 중 무엇을 쓰는지 | 테마 설정은 없다(계획 5.5). 고르는 방법은 계획에 없다 | 테마 작업 지시서 전에 매니저 결정 |
 | 글꼴 | 한글 글리프가 있는 조합이 필요하다 | S2 종료 |
-| 세션이 없을 때 F5의 동작 | 계획에 없다. Zed는 시작이 F4다(조사 G9) | M3 지시서 |
+| 세션 시작과 세션 밖 F5·F6·F11의 동작 | Zed는 F4 시작, F5 마지막 세션 다시 시작(`debugger::Rerun`), F6 다음 영역 포커스, F11 전체 화면이다(참고서 §2.11). hbstudio에 적용할 동작은 아직 정하지 않았다 | M3 지시서 |
 | 편집 영향 안내의 시점과 형태 | 무엇을 안내하는지만 정해져 있다(5절) | dev-b가 M2에서 제안 |
 | AI 패널과 실행·디버그 패널의 자리 | 문서는 "보조", "하단: 결과"까지만 말한다 | dev-b가 셸 작업에서 제안 |
+| 디버거 현재 위치와 breakpoint의 색 | One 테마에 디버거 토큰이 없다(참고서 §2.4) | 테마 작업 지시서 |
+| 앱 메뉴의 구성 | Zed는 제목 표시줄에서 클릭해야 열리고 펼친 메뉴 막대는 기본으로 숨긴다(`title_bar.show_menus` false, 참고서 §2.8) | 셸 작업에서 dev-b가 제안 |
+| 에이전트 경로가 가리키는 대상 | 어댑터인지 CLI인지, 경로 하나로 충분한지 미정이다(참고서 §3.4·§7 M1, `quality-rules.md` 2장) | M5 전에 매니저 결정 |
+| 사용자 MCP 서버 상속 차단 | Studio가 넘기는 조회 전용 통로와 에이전트 자체 설정의 MCP는 별개다. 공개 차단 수단의 실행 확인이 필요하다(참고서 §4.5·§8 Q2) | 사용자 결정과 후속 검증 |
+| Zed 코드 가져오기 | 답이 오기 전에는 모양·구성·동작만 따르고 GPL 코드를 가져오지 않는다(참고서 §1.2·§8 Q3) | 사용자 결정 |
+
+## 11. 설정 화면
+
+설정 항목은 `quality-rules.md` 2장의 표에 있다. 이 절은 화면만 다룬다.
+
+- [출발점] `Ctrl+,`로 연다(Zed와 같은 키). 한 화면에 두 묶음이 있다: "모양"(테마 모드, UI 글꼴 크기, 내용 글꼴 크기)과 "연동"(hilbench 경로, 에이전트 경로 셋). 항목이 적어 Zed의 범주 트리와 검색은 두지 않는다.
+- [요구](ST-6) 바꾸면 바로 반영되고 바로 저장된다. 저장 버튼이 없다. 다음 연결부터 적용되는 경로 설정은 그 사실을 항목 옆에 적는다.
+- [요구](ST-6) 경로 항목은 지금 상태를 함께 보인다: 쓰는 경로, "사용 불가(이유)", 비었을 때의 동작. 기본 위치를 쓰는 항목은 그 위치도 보인다.
+- [요구](ST-6) 잘못된 값과 깨진 파일은 원문과 이유를 보이고 고치기 전에는 파일을 덮어쓰지 않는다. 모르는 키는 보존하고 "이 버전이 모르는 설정"으로 보인다. 잘못된 모양 설정은 문서의 기본값으로 그리되, 원문 값·이유·기본값으로 그린다는 사실을 오류가 풀릴 때까지 설정 화면과 상태 표시줄에 보인다(ADR 0009, FB 예외). 잘못된 경로 설정은 "사용 불가(설정 오류)"다.
+- [출발점] 항목마다 "기본값으로" 버튼이 있다.
+- [요구] 창 위치·크기, 패널 크기와 열림, 최근 폴더, 마지막 에이전트, 에이전트별 마지막 모델과 모드는 이 화면에 없다(ST-1).
