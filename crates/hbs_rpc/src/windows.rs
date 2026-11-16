@@ -47,6 +47,35 @@ struct Job {
     finished: Mutex<bool>,
 }
 
+#[derive(Debug, Eq, PartialEq)]
+enum MemberSnapshot {
+    Empty,
+    Changing,
+    Process(u32),
+}
+
+fn member_snapshot(
+    query: windows::core::Result<()>,
+    list: &JOBOBJECT_BASIC_PROCESS_ID_LIST,
+) -> Result<MemberSnapshot, Error> {
+    if let Err(error) = query
+        && (error.code() != ERROR_MORE_DATA.to_hresult() || list.NumberOfProcessIdsInList != 1)
+    {
+        return Err(os("query owned tree", error));
+    }
+    match list.NumberOfProcessIdsInList {
+        0 if list.NumberOfAssignedProcesses == 0 => Ok(MemberSnapshot::Empty),
+        // The count and returned IDs are not an atomic liveness test. Observed
+        // on natural exit: success, assigned=1, returned=0, process signaled.
+        // Neither invent an OS error nor claim the job is already empty.
+        0 => Ok(MemberSnapshot::Changing),
+        1 => u32::try_from(list.ProcessIdList[0])
+            .map(MemberSnapshot::Process)
+            .map_err(|e| os("owned process identifier", e)),
+        _ => Err(os("query owned tree", "invalid returned identifier count")),
+    }
+}
+
 impl Job {
     fn new() -> Result<Self, Error> {
         // SAFETY: unnamed non-inheritable handles; structures match the bindings.
@@ -68,6 +97,27 @@ impl Job {
         }
     }
     fn terminate_and_wait(&self) -> Result<(), Error> {
+        self.drain_members(|| self.next_member())
+    }
+    fn next_member(&self) -> Result<MemberSnapshot, Error> {
+        // A single PID slot bounds memory independently of tree size. A partial
+        // list is enough; a successful, inconsistent count is not an empty job.
+        let mut list = JOBOBJECT_BASIC_PROCESS_ID_LIST::default();
+        let query = unsafe {
+            QueryInformationJobObject(
+                Some(raw(&self.handle)),
+                JobObjectBasicProcessIdList,
+                &mut list as *mut _ as _,
+                size_of::<JOBOBJECT_BASIC_PROCESS_ID_LIST>() as u32,
+                None,
+            )
+        };
+        member_snapshot(query, &list)
+    }
+    fn drain_members(
+        &self,
+        mut next: impl FnMut() -> Result<MemberSnapshot, Error>,
+    ) -> Result<(), Error> {
         let mut finished = crate::queue::lock(&self.finished);
         if *finished {
             return Ok(());
@@ -83,32 +133,20 @@ impl Job {
         // SAFETY: owned job/process handles and binding-sized buffers stay alive.
         unsafe {
             loop {
-                // A single PID slot bounds memory independently of tree size.
-                // A partial list is enough: drain its first member, then query
-                // the remaining job. Never interpret a partial list as empty.
-                let mut list = JOBOBJECT_BASIC_PROCESS_ID_LIST::default();
-                let query = QueryInformationJobObject(
-                    Some(raw(&self.handle)),
-                    JobObjectBasicProcessIdList,
-                    &mut list as *mut _ as _,
-                    size_of::<JOBOBJECT_BASIC_PROCESS_ID_LIST>() as u32,
-                    None,
-                );
-                if let Err(error) = query
-                    && (error.code() != ERROR_MORE_DATA.to_hresult()
-                        || list.NumberOfProcessIdsInList != 1)
-                {
-                    return Err(os("query owned tree", error));
-                }
-                if list.NumberOfAssignedProcesses == 0 {
-                    *finished = true;
-                    return Ok(());
-                }
-                if list.NumberOfProcessIdsInList != 1 {
-                    return Err(os("query owned tree", "missing process identifier"));
-                }
-                let pid = u32::try_from(list.ProcessIdList[0])
-                    .map_err(|e| os("owned process identifier", e))?;
+                let pid = match next()? {
+                    MemberSnapshot::Empty => {
+                        *finished = true;
+                        return Ok(());
+                    }
+                    MemberSnapshot::Changing => {
+                        // An active cleanup race, not an idle/periodic poll.
+                        // Yield a scheduling opportunity to kernel teardown;
+                        // no duration, deadline, sleep or notification wait.
+                        std::thread::yield_now();
+                        continue;
+                    }
+                    MemberSnapshot::Process(pid) => pid,
+                };
                 let process = match OpenProcess(
                     PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE,
                     false,
@@ -234,6 +272,7 @@ pub(crate) fn spawn(command: &mut Command, policy: Termination) -> Result<(Child
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::*;
 
     #[test]
@@ -242,5 +281,96 @@ mod tests {
         let job = Job::new()?;
         job.terminate_and_wait()?;
         job.terminate_and_wait()
+    }
+
+    #[test]
+    fn changing_membership_is_neither_an_error_nor_completion() -> Result<(), Error> {
+        // T020 AC21: inject the exact successful (assigned=1, returned=0)
+        // snapshot observed during natural exit, then drain a real owned member.
+        // Returning success early leaves the suspended process alive; returning
+        // the old "missing process identifier" error fails the test immediately.
+        struct TestChild(Child);
+        impl Drop for TestChild {
+            fn drop(&mut self) {
+                // Only our suspended fixture process, including assertion unwind.
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        let job = Job::new()?;
+        let child = Command::new(std::env::current_exe().unwrap())
+            .env_clear()
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW.0 | CREATE_SUSPENDED.0)
+            .spawn()
+            .unwrap();
+        let child = TestChild(child);
+        unsafe { AssignProcessToJobObject(raw(&job.handle), HANDLE(child.0.as_raw_handle())) }
+            .map_err(|e| os("assign test member", e))?;
+        let mut changing = 3;
+        job.drain_members(|| {
+            if changing > 0 {
+                changing -= 1;
+                member_snapshot(
+                    Ok(()),
+                    &JOBOBJECT_BASIC_PROCESS_ID_LIST {
+                        NumberOfAssignedProcesses: 1,
+                        ..Default::default()
+                    },
+                )
+            } else {
+                job.next_member()
+            }
+        })?;
+        assert_eq!(changing, 0);
+        assert_eq!(
+            unsafe { WaitForSingleObject(HANDLE(child.0.as_raw_handle()), 0) },
+            WAIT_OBJECT_0
+        );
+        assert_eq!(job.next_member()?, MemberSnapshot::Empty);
+        // Idempotent completion still needs no completion port or timer.
+        job.terminate_and_wait()
+    }
+
+    #[test]
+    fn partial_membership_and_real_query_errors_stay_distinct() -> Result<(), Error> {
+        let list = JOBOBJECT_BASIC_PROCESS_ID_LIST {
+            NumberOfAssignedProcesses: 2,
+            NumberOfProcessIdsInList: 1,
+            ProcessIdList: [123],
+        };
+        assert_eq!(
+            member_snapshot(Err(ERROR_MORE_DATA.into()), &list)?,
+            MemberSnapshot::Process(123)
+        );
+        // The returned PID must still be drained even if the other count changed.
+        assert_eq!(
+            member_snapshot(
+                Ok(()),
+                &JOBOBJECT_BASIC_PROCESS_ID_LIST {
+                    NumberOfAssignedProcesses: 0,
+                    ..list
+                }
+            )?,
+            MemberSnapshot::Process(123)
+        );
+        assert_eq!(
+            member_snapshot(Err(ERROR_ACCESS_DENIED.into()), &list)
+                .unwrap_err()
+                .kind,
+            ErrorKind::OperatingSystem
+        );
+        assert_eq!(
+            member_snapshot(
+                Err(ERROR_MORE_DATA.into()),
+                &JOBOBJECT_BASIC_PROCESS_ID_LIST::default()
+            )
+            .unwrap_err()
+            .kind,
+            ErrorKind::OperatingSystem
+        );
+        Ok(())
     }
 }

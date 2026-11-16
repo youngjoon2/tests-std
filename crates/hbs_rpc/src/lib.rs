@@ -3,6 +3,7 @@
 
 mod error;
 mod framing;
+pub mod mcp;
 mod platform;
 mod process;
 mod protocol;

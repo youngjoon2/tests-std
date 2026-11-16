@@ -355,6 +355,9 @@ impl Connection {
     pub async fn wait(&self) -> Result<Exit, Error> {
         self.completion.clone().await
     }
+    pub(crate) fn completion(&self) -> Shared<BoxFuture<'static, Result<Exit, Error>>> {
+        self.completion.clone()
+    }
     /// Cooperative policy is rejected without closing or dropping the connection.
     pub async fn terminate(&mut self) -> Result<Exit, Error> {
         let terminate = self.owner.termination_task()?;
