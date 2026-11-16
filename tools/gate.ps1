@@ -125,6 +125,9 @@ function Check-Architecture($Metadata) {
         hbs_plan = @('hbs_doc', 'hbs_catalog'); hbs_debug = @('hbs_plan', 'hbs_doc', 'hbs_catalog')
         hbs_rpc = $pure
         hbs_hilbench = $pure + @('hbs_rpc'); hbs_agent = $pure + @('hbs_rpc')
+        # Model: all pure and IO modules. R2 still forbids GPUI here until
+        # the GPUI integration task enables it for model/UI layers only.
+        hbs_project = $pure + @('hbs_rpc', 'hbs_hilbench', 'hbs_agent')
     }
     $packages = @{}
     foreach ($package in $Metadata.packages) { $packages[$package.id] = $package }
