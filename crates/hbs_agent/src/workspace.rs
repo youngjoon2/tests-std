@@ -57,6 +57,9 @@ pub enum WorkspaceErrorKind {
     NotDirectory,
     NotFile,
     NotOwned,
+    /// The verified root was closed with delete-on-close, but a root still exists.
+    /// Windows does not return a deletion status from File::drop; no cause is invented.
+    CleanupIncomplete,
     Io(IoFailure),
 }
 

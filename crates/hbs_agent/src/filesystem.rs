@@ -9,6 +9,25 @@ use crate::{
     MAX_EXTRA_ENTRIES, MAX_RESULT_BYTES, WORKSPACE_MARKER, WorkspaceError, WorkspaceErrorKind,
 };
 
+#[cfg(windows)]
+mod windows;
+
+#[cfg(all(test, windows))]
+#[path = "filesystem/tests.rs"]
+mod race_tests;
+
+#[cfg(all(test, windows))]
+#[path = "filesystem/attack_tests.rs"]
+mod attack_tests;
+
+#[cfg(all(test, windows))]
+fn checkpoint(point: &'static str, path: &Path) {
+    race_tests::checkpoint(point, path);
+}
+
+#[cfg(not(all(test, windows)))]
+fn checkpoint(_point: &'static str, _path: &Path) {}
+
 fn error(path: &Path, kind: WorkspaceErrorKind) -> WorkspaceError {
     WorkspaceError::new(path, kind)
 }
@@ -89,7 +108,7 @@ fn open_entry(path: &Path, directory: bool, delete: bool) -> Result<File, Worksp
 /// Pins every directory from the filesystem root through the workspace on Windows.
 /// No canonicalize-before-validation: that would follow a replaced ancestor junction.
 pub(crate) struct DirectoryGuard {
-    handles: Vec<File>,
+    handles: Vec<(PathBuf, File)>,
 }
 
 impl DirectoryGuard {
@@ -98,7 +117,7 @@ impl DirectoryGuard {
             return Err(error(root, WorkspaceErrorKind::InvalidRoot));
         }
         let mut path = PathBuf::new();
-        let mut handles = Vec::new();
+        let mut handles: Vec<(PathBuf, File)> = Vec::new();
         for component in root.components() {
             match component {
                 Component::ParentDir | Component::CurDir => {
@@ -118,16 +137,84 @@ impl DirectoryGuard {
                 }
                 _ => path.push(component.as_os_str()),
             }
-            let meta = metadata(&path)?;
-            if is_link(&meta) {
-                return Err(error(&path, WorkspaceErrorKind::Link));
-            }
-            // Request DELETE on the cleanup root before mutating anything: a pre-existing
-            // directory handle that denies deletion must not strand an unmarked root.
-            handles.push(open_entry(&path, true, cleanup && path == root)?);
+            let is_root = path == root;
+            #[cfg(windows)]
+            let file = if let Some((parent_path, parent)) = handles.last() {
+                check_directory(parent, parent_path)?;
+                // Resolve ONE component from the live parent object, never an absolute
+                // path through previously inspected ancestors (T033 r3 transient junction).
+                checkpoint("before_child_open", &path);
+                let opened = windows::open_directory(
+                    parent,
+                    component.as_os_str(),
+                    is_root,
+                    cleanup && is_root,
+                    false,
+                );
+                checkpoint("after_child_open", &path);
+                let file = opened.map_err(|e| WorkspaceError::io(&path, e))?;
+                check_directory(parent, parent_path)?;
+                file
+            } else {
+                use std::os::windows::fs::OpenOptionsExt;
+                // Only the local drive root has no parent handle. Deny its deletion,
+                // but share WRITE so sibling operations outside the workspace can proceed.
+                OpenOptions::new()
+                    .access_mode(0x81)
+                    .share_mode(3)
+                    .custom_flags(0x0220_0000)
+                    .open(&path)
+                    .map_err(|e| WorkspaceError::io(&path, e))?
+            };
+            #[cfg(not(windows))]
+            let file = open_entry(&path, true, cleanup && is_root)?;
+            check_directory(&file, &path)?;
+            handles.push((path.clone(), file));
+            checkpoint("directory_pinned", &path);
         }
         Ok(Self { handles })
     }
+
+    fn root_file(&self, root: &Path) -> Result<&File, WorkspaceError> {
+        self.handles
+            .last()
+            .map(|(_, file)| file)
+            .ok_or_else(|| error(root, WorkspaceErrorKind::InvalidRoot))
+    }
+
+    #[cfg(windows)]
+    fn delete_root_on_close(&mut self, root: &Path) -> Result<(), WorkspaceError> {
+        // The caller MUST keep the verified marker open without DELETE sharing across
+        // this handoff. An open child prevents renaming the root; its presence prevents
+        // converting the root to a reparse point. No ancestor denies WRITE sharing.
+        self.handles.pop();
+        checkpoint("root_handoff", root);
+        let parent = self.root_file(root)?;
+        let name = root
+            .file_name()
+            .ok_or_else(|| error(root, WorkspaceErrorKind::InvalidRoot))?;
+        let file = windows::open_directory(parent, name, true, true, true)
+            .map_err(|e| WorkspaceError::io(root, e))?;
+        check_directory(&file, root)?;
+        self.handles.push((root.to_owned(), file));
+        Ok(())
+    }
+}
+
+fn check_directory(file: &File, path: &Path) -> Result<(), WorkspaceError> {
+    let meta = file.metadata().map_err(|e| WorkspaceError::io(path, e))?;
+    if is_link(&meta) {
+        Err(error(path, WorkspaceErrorKind::Link))
+    } else if !meta.is_dir() {
+        Err(error(path, WorkspaceErrorKind::NotDirectory))
+    } else {
+        Ok(())
+    }
+}
+
+pub(crate) struct OwnedGuard {
+    directories: DirectoryGuard,
+    marker: File,
 }
 
 fn same_name(actual: &OsStr, expected: &str) -> Result<bool, std::io::Error> {
@@ -225,29 +312,40 @@ fn validate_attachments(root: &Path, attachments: &[Attachment]) -> Result<(), W
     Ok(())
 }
 
-fn marker_bytes(root: &Path) -> Result<Vec<u8>, WorkspaceError> {
+fn marker_bytes(root: &Path, guard: &DirectoryGuard) -> Result<Vec<u8>, WorkspaceError> {
     // Called only while every ancestor is pinned and verified. Binding to the canonical
     // root prevents a marker copied into another directory from authorizing its deletion.
     let path = fs::canonicalize(root).map_err(|e| WorkspaceError::io(root, e))?;
-    let mut bytes = b"hbstudio workspace ownership\nversion=1\n".to_vec();
+    let mut bytes = b"hbstudio workspace ownership\nversion=2\n".to_vec();
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt;
+        // A copied marker at the same pathname must not authorize a replacement root.
+        bytes.extend_from_slice(
+            &windows::identity(guard.root_file(root)?).map_err(|e| WorkspaceError::io(root, e))?,
+        );
         for unit in path.as_os_str().encode_wide() {
             bytes.extend_from_slice(&unit.to_le_bytes());
         }
     }
     #[cfg(not(windows))]
-    bytes.extend_from_slice(path.as_os_str().as_encoded_bytes());
+    {
+        let _ = guard;
+        bytes.extend_from_slice(path.as_os_str().as_encoded_bytes());
+    }
     Ok(bytes)
 }
 
-fn write_new(path: &Path, bytes: &[u8]) -> Result<(), WorkspaceError> {
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .map_err(|e| WorkspaceError::io(path, e))?;
+fn create_new(root: &Path, guard: &DirectoryGuard, name: &str) -> Result<File, WorkspaceError> {
+    let path = root.join(name);
+    #[cfg(windows)]
+    let file = windows::create_file(guard.root_file(root)?, OsStr::new(name));
+    #[cfg(not(windows))]
+    let file = OpenOptions::new().write(true).create_new(true).open(&path);
+    file.map_err(|e| WorkspaceError::io(&path, e))
+}
+
+fn write_bytes(mut file: &File, path: &Path, bytes: &[u8]) -> Result<(), WorkspaceError> {
     file.write_all(bytes)
         .map_err(|e| WorkspaceError::io(path, e))?;
     file.sync_all().map_err(|e| WorkspaceError::io(path, e))
@@ -255,32 +353,59 @@ fn write_new(path: &Path, bytes: &[u8]) -> Result<(), WorkspaceError> {
 
 pub(crate) fn prepare(root: &Path, attachments: &[Attachment]) -> Result<(), WorkspaceError> {
     validate_attachments(root, attachments)?;
-    let _guard = DirectoryGuard::acquire(root, false)?;
+    let guard = DirectoryGuard::acquire(root, false)?;
+    checkpoint("prepare_pinned", root);
     let mut entries = fs::read_dir(root).map_err(|e| WorkspaceError::io(root, e))?;
     if let Some(entry) = entries.next() {
         entry.map_err(|e| WorkspaceError::io(root, e))?;
         return Err(error(root, WorkspaceErrorKind::NotEmpty));
     }
-    // The marker is written first so later IO failure remains explicitly cleanable.
-    write_new(&root.join(WORKSPACE_MARKER), &marker_bytes(root)?)?;
+    // The first create is relative to the actual root object, including the interval in
+    // which the empty root could be changed to a reparse point using attribute-only access.
+    checkpoint("before_marker_create", root);
+    let marker = create_new(root, &guard, WORKSPACE_MARKER)?;
+    check_directory(guard.root_file(root)?, root)?;
+    // Keep the marker open (no DELETE sharing) until all writes finish. Every ancestor
+    // and the root then contains a pinned child and cannot become an empty junction.
+    write_bytes(
+        &marker,
+        &root.join(WORKSPACE_MARKER),
+        &marker_bytes(root, &guard)?,
+    )?;
     for attachment in attachments {
-        write_new(&root.join(&attachment.name), attachment.document.as_bytes())?;
+        let file = create_new(root, &guard, &attachment.name)?;
+        write_bytes(
+            &file,
+            &root.join(&attachment.name),
+            attachment.document.as_bytes(),
+        )?;
     }
     Ok(())
 }
 
-pub(crate) fn guard_owned(root: &Path) -> Result<DirectoryGuard, WorkspaceError> {
+pub(crate) fn guard_owned(root: &Path) -> Result<OwnedGuard, WorkspaceError> {
     owned(root, false)
 }
 
-fn owned(root: &Path, cleanup: bool) -> Result<DirectoryGuard, WorkspaceError> {
+fn owned(root: &Path, cleanup: bool) -> Result<OwnedGuard, WorkspaceError> {
     let guard = DirectoryGuard::acquire(root, cleanup)?;
     let path = root.join(WORKSPACE_MARKER);
-    let expected = marker_bytes(root)?;
+    #[cfg(windows)]
+    let mut marker = windows::read_file(guard.root_file(root)?, OsStr::new(WORKSPACE_MARKER))
+        .map_err(|e| WorkspaceError::io(&path, e))?;
+    #[cfg(not(windows))]
     let mut marker = open_read(&path, false)?;
+    check_directory(guard.root_file(root)?, root)?;
     let meta = marker
         .metadata()
         .map_err(|e| WorkspaceError::io(&path, e))?;
+    if is_link(&meta) {
+        return Err(error(&path, WorkspaceErrorKind::Link));
+    }
+    if !meta.is_file() {
+        return Err(error(&path, WorkspaceErrorKind::NotFile));
+    }
+    let expected = marker_bytes(root, &guard)?;
     if meta.len() != expected.len() as u64 {
         return Err(error(&path, WorkspaceErrorKind::NotOwned));
     }
@@ -292,7 +417,18 @@ fn owned(root: &Path, cleanup: bool) -> Result<DirectoryGuard, WorkspaceError> {
     if actual != expected {
         return Err(error(&path, WorkspaceErrorKind::NotOwned));
     }
-    Ok(guard)
+    checkpoint(
+        if cleanup {
+            "cleanup_owned"
+        } else {
+            "collect_pinned"
+        },
+        root,
+    );
+    Ok(OwnedGuard {
+        directories: guard,
+        marker,
+    })
 }
 
 pub(crate) enum ReadResult {
@@ -488,6 +624,16 @@ pub(crate) fn cleanup(root: &Path) -> Result<(), CleanupError> {
         remaining_root: root.to_owned(),
         remaining: Box::default(),
     })?;
+    #[cfg(windows)]
+    guard
+        .directories
+        .delete_root_on_close(root)
+        .map_err(|cause| CleanupError {
+            cause,
+            remaining_root: root.to_owned(),
+            remaining: Box::default(),
+        })?;
+    checkpoint("cleanup_pinned", root);
     if let Err(cause) = delete_contents(root) {
         return Err(CleanupError {
             cause,
@@ -496,17 +642,47 @@ pub(crate) fn cleanup(root: &Path) -> Result<(), CleanupError> {
         });
     }
     let marker = root.join(WORKSPACE_MARKER);
-    if let Err(cause) = fs::remove_file(&marker).map_err(|e| WorkspaceError::io(&marker, e)) {
+    drop(guard.marker);
+    #[cfg(windows)]
+    let remove_marker = guard.directories.root_file(root).and_then(|parent| {
+        windows::delete_file(parent, OsStr::new(WORKSPACE_MARKER))
+            .map(drop)
+            .map_err(|e| WorkspaceError::io(&marker, e))
+    });
+    #[cfg(not(windows))]
+    let remove_marker = fs::remove_file(&marker).map_err(|e| WorkspaceError::io(&marker, e));
+    if let Err(cause) = remove_marker {
         return Err(CleanupError {
             cause,
             remaining_root: root.to_owned(),
-            remaining: Box::new(inventory(root, &[])),
+            // The marker pin was released. Do not follow a potentially replaced root
+            // to fabricate a remaining inventory; report the root and exact open error.
+            remaining: Box::default(),
         });
     }
-    // Release only the root pin; its parent remains pinned while removing this empty entry.
-    guard.handles.pop();
-    fs::remove_dir(root).map_err(|e| CleanupError {
-        cause: WorkspaceError::io(root, e),
+    checkpoint("before_root_close", root);
+    let final_kind = guard
+        .directories
+        .root_file(root)
+        .and_then(|file| check_directory(file, root));
+    // Closing the verified root deletes that object, without a path-based deletion gap.
+    guard.directories.handles.pop();
+    final_kind.map_err(|cause| CleanupError {
+        cause,
+        remaining_root: root.to_owned(),
+        remaining: Box::default(),
+    })?;
+    checkpoint("after_root_close", root);
+    #[cfg(windows)]
+    let removed = match fs::symlink_metadata(root) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(WorkspaceError::io(root, e)),
+        Ok(_) => Err(error(root, WorkspaceErrorKind::CleanupIncomplete)),
+    };
+    #[cfg(not(windows))]
+    let removed = fs::remove_dir(root).map_err(|e| WorkspaceError::io(root, e));
+    removed.map_err(|cause| CleanupError {
+        cause,
         remaining_root: root.to_owned(),
         remaining: Box::default(),
     })
