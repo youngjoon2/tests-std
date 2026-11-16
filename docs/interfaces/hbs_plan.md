@@ -384,7 +384,7 @@ PersistentRelations는 문서 전체의 역할·키·순서 미확정을 계속 
 | `ActiveResource` | T015 자원 연결 하나. 상태가 계산된 경우에만 `StopWithoutStart` 또는 `overlaps_previous`가 있는 재시작을 해당함으로 낸다. 그 외 계산된 연결은 해당하지 않음이다(문서 03 §5 L69, HC-072). |
 | `ReferenceBeforeDefinition` | T015 context 연결 중 참조가 있는 것. 계산된 `ReferenceWithoutDefinition`만 해당함이다. 정의 자체는 이 검사의 대상이 아니다(문서 02 §3 L60, HC-109). |
 
-waitTime 부호·소수·단위·둘레 공백·대소문자 후보·중복·문법 불명은 검사 불가다. 기존 `WaitTimeNotation`, `DocumentInput`, `AmbiguousWaitTime` 등을 보존하며 규칙은 Q-43을 가리킨다. ASCII 숫자의 u64 범위 초과도 `WaitTimeOverflow`이며 값을 만들지 않는다. waitTime 키가 없는 Wait는 **대상 목록에 넣지 않는다**. WindowTime이 빈 값이나 미확정이어도 명시 waitTime 검사로 바뀌지 않는다. 분류를 모르는 행은 Wait 여부도 검사할 수 없어 분류 사유를 가진 검사 불가 항목을 낸다.
+waitTime 부호·소수·단위·둘레 공백·대소문자 후보·중복·문법 불명은 검사 불가다. 기존 `WaitTimeNotation`, `DocumentInput`, `AmbiguousWaitTime` 등을 보존하며 규칙은 Q-43을 가리킨다. ASCII 숫자의 u64 범위 초과도 `WaitTimeOverflow`이며 값을 만들지 않는다. waitTime 키가 없다고 확정되는 행은 **분류와 관계없이 대상 목록에 넣지 않는다**. WindowTime이 빈 값이나 미확정이어도 명시 waitTime 검사로 바뀌지 않는다. 분류를 모르는 행에 명시 waitTime 키가 있으면 Wait 여부를 검사할 수 없어 분류 사유를 가진 검사 불가 항목을 낸다. 키가 있는지 정할 수 없으면(Params 판독 불가, 대소문자 후보 등) 대상에서 빼지 않고 `DocumentInput`의 판독 사유를 가진 검사 불가 항목을 낸다. 키 유무는 Wait의 직접 대기와 같은 `Params::lookup("waitTime")`으로 읽으며 표기 규칙을 추가하지 않는다(Q-43). 알려진 Action·Expect는 기존처럼 이 검사의 대상이 아니다.
 
 자원·context는 연결 상태가 미확정이면 그 이유 목록을 그대로 잇는다. `RelationParticipationIncomplete`는 `unknown_roles` 및 키 불명 이벤트, `RelationOrderIncomplete`는 `gaps`, `RelationSlotOrderUnspecified`는 영역·키·슬롯의 `unordered_groups`를 따라간다. 끝점이 없다는 것만으로 시작/정의 부재를 단정하지 않는다. 모든 연결의 `ConnectionCertainty::Candidate`도 유지한다(HC-069). 역할 미제공·빈 목록·Other 때문에 아예 연결이 없는 행도 빠지지 않도록 각 `unknown_roles` 항목에서 자원·참조 검사 불가를 각각 낸다(HC-190).
 
