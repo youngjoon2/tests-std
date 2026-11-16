@@ -1,0 +1,3 @@
+TC#,Sequence,Command,Params,WindowTime,Description
+1,1,SendCanMsgOnce,network=A;id=0x123;data=01 02,300,송신
+1,1,ExpectCanRx,network=B;id=0x123;data=01 02,0,수신

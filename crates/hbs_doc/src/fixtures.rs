@@ -1,0 +1,54 @@
+//! Shared, compile-time fixture bytes. No runtime filesystem access.
+
+#[derive(Clone, Copy, Debug)]
+pub struct Fixture {
+    pub name: &'static str,
+    pub bytes: &'static [u8],
+}
+
+pub const ALL: &[Fixture] = &[
+    Fixture {
+        name: "doc02-csv.csv",
+        bytes: include_bytes!("../fixtures/doc02-csv.csv"),
+    },
+    Fixture {
+        name: "doc02-context.csv",
+        bytes: include_bytes!("../fixtures/doc02-context.csv"),
+    },
+    Fixture {
+        name: "nested-params.csv",
+        bytes: include_bytes!("../fixtures/nested-params.csv"),
+    },
+    Fixture {
+        name: "order-alias.csv",
+        bytes: include_bytes!("../fixtures/order-alias.csv"),
+    },
+    Fixture {
+        name: "malformed.csv",
+        bytes: include_bytes!("../fixtures/malformed.csv"),
+    },
+    Fixture {
+        name: "input-states.csv",
+        bytes: include_bytes!("../fixtures/input-states.csv"),
+    },
+    Fixture {
+        name: "bom-crlf.csv",
+        bytes: include_bytes!("../fixtures/bom-crlf.csv"),
+    },
+    Fixture {
+        name: "mixed-no-final.csv",
+        bytes: include_bytes!("../fixtures/mixed-no-final.csv"),
+    },
+    Fixture {
+        name: "quoted-newline.csv",
+        bytes: include_bytes!("../fixtures/quoted-newline.csv"),
+    },
+    Fixture {
+        name: "한글 공백.csv",
+        bytes: include_bytes!("../fixtures/한글 공백.csv"),
+    },
+    Fixture {
+        name: "unknown-params.csv",
+        bytes: include_bytes!("../fixtures/unknown-params.csv"),
+    },
+];

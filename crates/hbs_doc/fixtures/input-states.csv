@@ -1,0 +1,5 @@
+TC#,Sequence,Command,Params,WindowTime,Description
+1,1,FakeValues,empty=;zero=0;bool=false,0,가짜
+1,2,FakeEmpty,,,
+1,3,FakeDash,-,-,-
+-,-,-,,,

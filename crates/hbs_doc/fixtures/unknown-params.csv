@@ -1,0 +1,7 @@
+TC#,Sequence,Command,Params,WindowTime,Description
+1,1,FakeCommand,key='value',0,가짜
+1,2,FakeCommand, key=value,0,가짜
+1,3,FakeCommand,key=value;,0,가짜
+1,4,FakeCommand,key=1;key=2,0,가짜
+01,1,FakeCommand,,0,가짜
+-1,1,FakeCommand,,0,가짜
