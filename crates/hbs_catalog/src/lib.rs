@@ -15,5 +15,7 @@ mod search;
 pub use knowledge::{
     ContractId, Evidence, InvalidContractId, Knowledge, KnowledgeStatus, UnverifiedBasis,
 };
-pub use model::{Command, CommandKind, Coverage, KbCard, Lifecycle, Versions};
+pub use model::{
+    Command, CommandKind, CommandRole, Coverage, EvidenceKind, KbCard, Lifecycle, Versions,
+};
 pub use search::{Catalog, CommandMatch, Lookup, MatchLocation, NameMatch, NameSource};

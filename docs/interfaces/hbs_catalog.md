@@ -1,6 +1,6 @@
 # 명령 지식 접점 제안 — hbs_catalog
 
-- 상태: T008에서 확정한 접점 5에 대한 T011 r1 변경 제안. 근거 ID 표현과 그에 따른 공개 표면을 바꾼다. 이 변경은 리뷰·병합 전에는 확정이 아니다.
+- 상태: T008·T011에서 확정한 접점 5에 대한 T016 r1 변경 제안. 공급자가 해석한 역할과 증거 종류를 받는 항목을 더한다. 기존 조회·검색·분류·원문·근거 ID의 계약은 유지한다. 이 추가는 리뷰·병합 전에는 확정이 아니다.
 - 범위: 호출자가 메모리로 넘긴 명령 지식의 불변 스냅샷, 이름·alias 조회와 검색. 일반 의존성 0개.
 - 근거: 문서 01 §5 L60~L66, §7 L96~L99; 문서 02 §1 L18·L29; 문서 03 §3 L51, §5 L66~L68; 문서 04 §1 L18~L20; `interfaces.md` 4.5.
 
@@ -13,6 +13,7 @@
 | 불변 스냅샷, 실행기·catalog·KB 버전 식별 | **이번에 테스트로 보임.** `Catalog::new`가 입력을 소유하고 공유 참조만 반환한다. 버전 셋을 독립적으로 보존하고 없는 버전은 `NotProvided`다. `snapshot_owns_input_and_versions_without_inventing_compatibility`. |
 | 대소문자를 무시하는 이름·alias 조회 | **이번에 테스트로 보임.** HC-188에 따라 ASCII만 무시한다. 모호/유일/없음과 원래 철자, 일치한 이름·alias를 반환한다. `lookup_preserves_original_name_alias_and_evidence`, `collisions_return_every_record_without_choosing_a_winner`, `ascii_policy_does_not_fold_non_ascii_or_normalize_unicode`. |
 | 항목마다 알려짐 / 제공 안 됨 / 미검증 | **이번에 테스트로 보임.** `Knowledge<T>`와 `status()`로 값의 제공과 검증을 구분한다. 빈 목록도 값이다. lifecycle 세 항목도 독립적이다. `every_field_preserves_known_missing_and_unverified_separately`. |
+| 공급자가 해석한 역할과 증거 종류 | **가짜 메모리 입력으로 테스트함.** `Command.roles`, `Command.evidence_kind`를 그대로 보존한다. `roles_and_evidence_preserve_each_status_in_name_alias_lookup_and_search`. 실제 응답에서 읽어 채우는 것은 **연동 미검증**이며 `hbs_hilbench`의 후속 작업이다. |
 | KB 원문·출처, 일부와 전체 구분 | **이번에 테스트로 보임.** 문자열을 그대로 보존하고 카드별 `coverage`를 노출한다. 완독 미확인도 표현한다. `kb_body_sources_and_completion_are_independent`. 실제 이어 읽기 호출은 **다음 작업**(`hbs_hilbench`). |
 | 값 타입·단위·조건부 입력을 지어내지 않음 | **이번에 테스트로 보임.** 허용 키 목록과 KB 원문만 보존한다. 타입 schema를 제공하는 API가 없다. `no_semantic_inference_or_metadata_normalization` 및 공개 표면 검토. |
 | 조회·검색에 IO·hilbench JSON 형식 없음 | **이번에 테스트로 보임.** 외부 의존 없이 메모리 입력만 사용한다. 공개 API 테스트·생성 입력 테스트, gate 의존 검사, 소스 검토. JSON 해석·조회 실패 처리는 **다음 작업**(`hbs_hilbench`와 모델 계층). |
@@ -27,9 +28,13 @@ CAT-2의 목적 검색, CAT-3의 필수 Params·형식 해석과 UI 표시, CAT-
 | `versions()`, `commands()` | 공유 참조만 준다. 수정 API나 내부 가변 상태가 없다. 입력을 복제해 새 Catalog를 만들 수 있다. |
 | `Versions` | `runner`, `catalog`, `kb` 각각 `Knowledge<String>`. 버전은 opaque 식별자다. |
 | `Command::new(name, name_evidence)` | 이름과 그 검증 근거만 받는다. 나머지 필드는 모두 `NotProvided`. public 필드로 입력을 구성한 다음 Catalog에 넘긴다. |
-| `Command` | 이름, 이름 근거, alias, 허용 Params 키, lifecycle, effect, 분류, KB 카드 목록. Catalog 안에서는 읽기 전용이다. |
+| `Command` | 이름, 이름 근거, alias, 허용 Params 키, lifecycle, effect, 분류, 역할 목록, 증거 종류, KB 카드 목록. Catalog 안에서는 읽기 전용이다. |
 | `Lifecycle` | `role`, `family`, `context_param`이 각각 `Knowledge<String>`. 원문 값 집합을 정하지 않는다. |
 | `CommandKind` | 호출자가 해석해 준 내부 의미 `Action / Expect / Wait / Other(String)`. hilbench enum을 정의한 것이 아니다. 모르는 원문 분류는 `Other`로 보존한다. |
+| `Command.roles` | `Knowledge<Vec<CommandRole>>`. 공급한 역할 목록의 순서·중복을 보존한다. 목록 전체의 상태와 근거가 각 역할에 적용된다. 기본값 `NotProvided`. |
+| `CommandRole` | `ResourceStart / ResourceStop / ContextDefinition / ContextReference / Other(String)`. 2.1절의 내부 의미이며 hilbench `role`의 wire 값 집합이 아니다. |
+| `Command.evidence_kind` | `Knowledge<EvidenceKind>`. 기본값 `NotProvided`. 분류·역할·원문 문자열과 독립적으로 공급한다. |
+| `EvidenceKind` | `ReceptionWindow / StateCapture / StoredResult / Other(String)`. 증거의 의미상 종류이며 검증 근거인 `Evidence`와 다르다. |
 | `KbCard` | `id`, 원문 `body`, 출처 목록 `sources`, `coverage`. id·출처·완독 상태도 제공 여부와 근거를 별도로 가진다. |
 | `Knowledge<T>` | `NotProvided` 또는 `Provided { value, evidence }`. `value()`는 미검증 값도 반환하므로 검증 상태를 무시하면 안 된다. |
 | `Knowledge::status()` | `Known / NotProvided / Unverified`. `Known`은 호출자가 확인 근거를 가진 값이다. 빈 값 여부가 아니다. |
@@ -40,7 +45,7 @@ CAT-2의 목적 검색, CAT-3의 필수 Params·형식 해석과 UI 표시, CAT-
 
 ID의 허용 문법은 문자열 전체가 `HC-` 다음에 **ASCII 숫자 3개 이상**인 경우다(`HC-[0-9]{3,}`). `HC-004`, `HC-188`, `HC-1000`, `HC-0004`, `HC-000`은 형식상 허용한다. 번호를 정수로 바꾸지 않으므로 숫자 자릿수·번호 상한은 없고 선행 0을 제거하지 않는다. `HC-004`와 `HC-0004`는 다른 식별자다. 이는 대장에 그 행이 있다는 뜻이 아니다. 소문자 접두사, 3자리 미만, 공백·개행·제어 문자, 부호, ASCII 밖의 숫자 등은 모두 오류다. trim, 대소문자 변환, 부분 수용, 조용한 폐기는 하지 않는다. 성공과 오류 모두 입력 글자를 그대로 조회할 수 있다. 실제로 사용한 행과 그 검증 상태를 선택하는 것은 공급자의 책임이며, 이 순수 모듈은 대장 파일을 읽지 않는다.
 
-`Knowledge::known(value)`는 호출자의 명시적 주장이다. 이 모듈이 확인이나 승격을 수행하지 않는다. 실제 hilbench에서 얻은 값의 근거 중 하나라도 미확인이라면 `Knowledge::unverified(value, id)` 또는 여러 ID를 가진 `Provided`를 구성한다(`assumed-contract.md` 16·17절). 인계 문서에 명시된 계약도 실제 확인 전에는 미검증이다. fixture의 값은 모두 가짜이고 제공된 값마다 미검증 근거가 붙는다.
+`Knowledge::known(value)`는 호출자의 명시적 주장이다. 이 모듈이 확인이나 승격을 수행하지 않는다. 실제 hilbench에서 얻은 값의 근거 중 하나라도 미확인이라면 `Knowledge::unverified(value, id)` 또는 여러 ID를 가진 `Provided`를 구성한다(`assumed-contract.md` 16·17절). 인계 문서에 명시된 계약도 실제 확인 전에는 미검증이다. fixture의 값은 모두 가짜다. 기존 `fixtures/catalog.rs`의 제공 값에는 미검증 근거가 붙는다. T016의 `fixtures/roles.rs`는 상태 구분을 시험하기 위해 `Known`도 공급하며, 실제 hilbench 확인을 주장하지 않는다.
 
 여러 근거를 전달하는 예:
 
@@ -61,6 +66,51 @@ fn supplied_empty_keys() -> Result<Knowledge<Vec<String>>, InvalidContractId> {
 분류의 `NotProvided`는 UI·실행 계획에서 **미확정**으로 표시해야 한다. 제공 안 됨은 부재 상태이고 미확정은 그 부재 때문에 의미를 결정할 수 없다는 뜻이다. `Other` 역시 Action/Expect/Wait 가운데 하나로 간주하면 안 된다. 이름·alias 접두사, lifecycle role, KB 본문에서 임의로 분류를 추출하지 않는다(문서 03 §3 L51, HC-059·HC-154).
 
 KB 완독은 `coverage.value()`의 `Complete / Partial / None`으로 구분한다. `None`은 모름이다. `Partial`은 호출자가 이어 읽을 것이 남았음을 관찰했다는 뜻이며 이 모듈은 이어 읽기 토큰을 보관하거나 해석하지 않는다. 본문이 있어도 `Complete`가 아닐 수 있고, `Complete`라는 주장도 별도의 검증 근거를 가진다. `sources`는 원문 문자열 목록일 뿐 파일 경로나 열기 요청이 아니다(문서 01 §5 L62~L63, HC-012·HC-161).
+
+### 2.1 역할과 증거 종류의 의미·근거
+
+아래 갈래는 인계 문서에 있는 의미를 표현한다. 특정 명령에 어느 갈래를 줄지는 공급자가 정한다. 이 모듈은 명령 이름, alias, 허용 키, lifecycle의 `role`·`family`·`context_param`, effect, 분류, KB 본문을 검사해 새 항목을 채우거나 고쳐 쓰지 않는다. 원래 세 lifecycle 문자열은 새 필드와 함께 독립적으로 보존한다.
+
+| 내부 갈래 | 의미와 근거 |
+|---|---|
+| `CommandRole::ResourceStart` | 지속 자원을 시작함. 문서 03 §2 L32·L37, §5 L68~L69. HC-068·HC-070. |
+| `CommandRole::ResourceStop` | 지속 자원을 끝냄. 문서 03 §2 L37, §5 L68~L69. HC-068·HC-070. |
+| `CommandRole::ContextDefinition` | context 값을 정의함. 문서 02 §3 L52·L60. 지속성은 같은 절 L59(HC-071)에 별도로 명시되어 있다. |
+| `CommandRole::ContextReference` | context 값을 참조함. 문서 02 §3 L53·L60. 지속성은 같은 절 L59(HC-071)에 별도로 명시되어 있다. |
+| `EvidenceKind::ReceptionWindow` | 슬롯 시작부터 윈도우 끝까지의 수신 프레임을 증거로 사용함. 문서 03 §4 L55~L56, §2 L36. HC-060·HC-061. |
+| `EvidenceKind::StateCapture` | 끝 부근에 확보한 상태값을 증거로 사용함. 문서 03 §4 L57~L58, §2 L36. HC-062·HC-063. 정확한 확보 ms나 판정 완료 시각을 정하지 않는다. |
+| `EvidenceKind::StoredResult` | 저장 출력·덤프를 검사함. 문서 03 §4 L59, §2 L36. HC-064. 수신 구간으로 바꾸지 않는다. |
+| 두 타입의 `Other(String)` | 문서에 새로운 동작 갈래를 추가한 것이 아니라 뜻을 확정할 수 없는 공급 원문의 보관 통로다. 문서 03 §4 L60의 카드별 예외도 확인된 의미가 없으면 여기에 두거나 미제공으로 남긴다. 원문은 한글·BMP 밖 문자·공백·개행·빈 문자열까지 그대로다. |
+
+문서 01~05는 한 명령의 역할이 배타적인지, 몇 개까지인지 정하지 않는다. 문서 03 §2 L37~L38와 문서 02 §3 L52~L60은 자원·context 동작을 설명하지만 배타 규칙을 주지 않는다. 따라서 **복수 역할을 막지 않고 목록으로 받는다**. 이는 실제 명령이 특정 조합을 갖는다는 확인이 아니다. 목록은 실행 순서나 완전한 역할 목록이라는 보장도 아니다. 제공한 순서·중복을 유지하며, 각 역할의 근거가 다르면 공급자는 사용한 모든 근거를 목록의 `UnverifiedBasis`에 함께 넣는다. 하나라도 미확인이면 목록 전체가 미검증이다. 확인되지 않은 일부 역할을 `Known` 목록으로 승격하지 않는다.
+
+`NotProvided`는 역할·증거를 모른다는 뜻이다. 역할 목록 미제공을 "자원 명령이 아님"이나 "context를 안 씀"으로 읽지 않는다. 명시적으로 제공한 빈 역할 목록은 미제공과 구별하지만 공급 범위를 넘어 부재를 증명하지 않는다. 증거 종류는 공급자가 하나의 의미로 표현할 수 있을 때 받는다. 여러 의미가 섞여 어느 갈래인지 정할 수 없으면 하나를 임의로 고르지 않고 원문 `Other` 또는 `NotProvided`로 전달한다. `Other`와 검증 상태는 독립적이다. `Known(Other(...))`도 세부 의미가 알려진 갈래로 바뀌지 않는다.
+
+### 2.2 공급과 조회 예
+
+아래는 가짜 메모리 입력이다. HC-068·HC-070은 lifecycle·지속 자원, HC-071은 context의 TC 경계 지속성, HC-062는 상태 확보에 관한 근거다. context 정의·참조 자체는 문서 02 §3 L52~L53·L60을 근거로 하며, HC-071이 그 역할 매핑을 정의하는 것은 아니다. 이 ID들은 실제 응답에서 읽는 필드·값·매핑을 확인했다는 뜻이 아니다. 실제 공급자는 사용한 조회 경로와 새 매핑 가정의 근거도 함께 전달해야 한다(4·5절). 미검증 역할 목록과 증거 종류는 기존 `Knowledge`를 사용하므로 `UnverifiedBasis`의 필수 첫 ID를 빼고 만들 수 없다.
+
+```rust
+use hbs_catalog::{Command, CommandRole, ContractId, Evidence, EvidenceKind,
+    InvalidContractId, Knowledge, UnverifiedBasis};
+
+fn supplied_semantics() -> Result<Command, InvalidContractId> {
+    let mut command = Command::new("FakeSemanticExample", Evidence::Confirmed);
+    command.roles = Knowledge::Provided {
+        value: vec![CommandRole::ResourceStart, CommandRole::ContextReference],
+        evidence: Evidence::Unverified(UnverifiedBasis::new(
+            ContractId::new("HC-068")?,
+            vec![ContractId::new("HC-070")?, ContractId::new("HC-071")?],
+        )),
+    };
+    command.evidence_kind = Knowledge::unverified(
+        EvidenceKind::StateCapture, ContractId::new("HC-062")?,
+    );
+    Ok(command)
+}
+```
+
+구성한 `Command`를 기존 `Catalog::new`에 넘긴다. 정확 조회와 검색 모두 `CommandMatch.command.roles`와 `.evidence_kind`에서 같은 값·상태·근거를 읽는다. `value()`만 읽고 `status()`·`evidence()`를 버리지 않는다. 값이 있어도 미검증일 수 있다. 실제 API/HW 결과나 start/stop의 확정 연결로 표시해서는 안 된다.
 
 ## 3. 조회·검색과 정렬
 
@@ -86,6 +136,7 @@ KB 완독은 `coverage.value()`의 `Complete / Partial / None`으로 구분한�
 | 명령 레코드·이름·alias·허용 키·lifecycle·effect | HC-009·HC-159에 따라 받은 순서·글자를 보존한다. HC-159의 타입·값 집합·lifecycle 없는 명령의 표기는 미정이다. 누락 항목은 `NotProvided`. `role`·`family`·effect를 임의의 enum으로 바꾸지 않는다. |
 | 버전 셋 | HC-007·HC-158. 각각 읽힌 문자열만 넘긴다. 읽지 못한 버전을 빈 문자열이나 기본 버전으로 만들지 않는다. 셋의 문자열이 같은지로 호환성을 판단하지 않는다. |
 | 분류 | HC-154. 검증 가능한 매핑이 생겼을 때에만 내부 의미를 전달한다. 미확인 매핑은 HC-154를 붙이고, 데이터 자체가 없으면 `NotProvided`. 명령 이름으로 생성하지 않는다. |
+| 역할 목록·증거 종류 | 문서 의미는 2.1절. 어떤 응답 필드와 값으로 읽는지는 미정(HC-159, Q-04·Q-27). 공급자가 의미를 확인할 수 없는 원문은 `Other`, 공급 데이터가 없으면 `NotProvided`. 미확인 매핑을 시도했다면 그 가정과 조회 경로의 모든 HC ID를 붙여 **연동 미검증**으로 전달한다. 현재 이 모듈에는 wire 매핑이 없다. |
 | KB 카드 | HC-010·HC-011·HC-012·HC-161. 본문을 순서대로 이어 읽은 결과와 출처 식별자를 변형 없이 넘긴다. 읽다 중단했으면 부분임을 유지한다. 완독 여부를 모르면 `coverage: NotProvided`. 본문 구문을 추측하지 않는다. |
 | KB id | 받은 id를 그대로 전달한다. 이 모듈은 명령 이름에 접두사를 붙여 id를 만들지 않는다. 외부에서 HC-162의 일반화를 사용했다면 해당 카드와 id의 근거에 HC-162를 포함해야 한다. alias id·대소문자 규칙은 미정이다. |
 | 조회 경로와 capabilities | HC-157·HC-160. 이 접점은 capability 해석이나 기능 활성화 API를 제공하지 않는다. 선택한 조회 경로의 미검증 계약은 공급 값의 근거에 함께 넣는다. 예: CLI 호출 HC-004, CLI catalog/KB 구분 HC-075·HC-076, MCP catalog 흐름 HC-083, MCP KB 흐름 HC-084. 이들은 `문서 명시` 행이어도 확인 전에는 미검증 근거다. 버전으로 기능 지원을 추론하지 않는다(문서 04 §1 L18). |
@@ -121,8 +172,11 @@ fn supplied_keys() -> Result<Knowledge<Vec<String>>, InvalidContractId> {
 | HC-161 | 본문과 완독/부분의 관찰 결과를 받을 수 있음. continuation 두 종류의 차이·호출 방법·본문 내부 형식은 미정. |
 | HC-162 | 이 모듈은 id 합성 가정을 적용하지 않음. 외부에서 적용했다면 근거를 전달해야 함. |
 | HC-188 | **가정 대장 14.1절에 등록된 가정(매니저 결정):** 이름·alias의 대소문자 무시는 ASCII만. 그 밖은 동일 scalar만 일치. 실제 hilbench의 Unicode 비교 규칙은 미정. |
+| 새 행 후보(번호 미정) | **연동 미검증:** 명령마다 지속 자원 시작·종료 및 context 정의·참조 역할과 증거 종류를 catalog 또는 KB에서 기계적으로 읽을 수 있다는 가정. 이유: 실행 모델의 자원·context·증거 표현에 필요. 미정: 필드, 타입, 값 집합과 의미 매핑, 역할 복수성·완전성, 카드별 예외. 틀리면 역할·증거가 미확정으로 남고 해당 분석·표시를 확정할 수 없다. HC-154와 별개인 새 행으로 등록을 제안하며, HC-159가 이 매핑까지 확인했다는 뜻은 아니다. |
 
 항목이 항상 제공된다고, 제공된 값이 확인됐다고, 세 버전이 같아야 한다고, KB가 늘 완독됐다고 가정하면 안 된다. 허용 키가 있다고 값 타입·단위·필수·조건부 입력을 알 수 있는 것도 아니다(문서 01 §5 L64, 문서 04 §1 L19). lifecycle의 `context_param` 하나로 모든 자원 key나 start/stop 연결을 확정하지 않는다(문서 03 §5 L66~L68). `Evidence::Confirmed`는 이 모듈의 연동 검증 결과가 아니라 공급자의 책임 있는 입력이다.
+
+새 역할이 있어도 자원 key·의존성·start/stop 짝을 자동 확정할 수 없다. `role` 문자열을 호출자가 재해석하거나, `EvidenceKind`를 시간 계산·프레임 소비 순서·최종 PASS/FAIL 결과로 바꾸지 않는다(문서 03 §4 L58·L61~L62, §5 L67~L68). 제안 HC-179의 기계 판독 계획 API가 이미 있는 것으로 취급하지 않는다(문서 01 §5 L65, 문서 03 L99).
 
 ## 6. 다른 작업의 fixture 사용
 
@@ -143,10 +197,13 @@ fn can_receive_knowledge() {
 
 소비 crate에는 허용된 `hbs_catalog` 의존이 필요하다. 제품에서 `hbs_catalog::fixtures`로 가져오는 경로는 없으며 compile-fail doctest로 확인한다. release integration test는 테스트이므로 fixture를 사용할 수 있다. 설치본 조회가 안 될 때 fixture를 fallback으로 사용하는 것은 금지한다.
 
+T016 공용 fixture는 `crates/hbs_catalog/fixtures/roles.rs`다. 기존 `catalog.rs`와 그 네 명령·버전·기대값은 바꾸지 않았다. 새 파일 역시 `#![cfg(test)]`로 제한되며 위 예제에서 경로를 `../../hbs_catalog/fixtures/roles.rs`로 바꾸어 포함할 수 있다. `snapshot()`은 가짜 명령 다섯 개를 준다: Known·미제공·미검증·Other·저장 증거. 네 역할과 세 증거 종류, 복수 역할, 한글·BMP 밖 원문, 여러 HC ID를 포함한다. `Known`은 시험용 입력 주장일 뿐 실제 설치본 확인이 아니다. 이 fixture의 HC ID도 문서 의미를 시험하는 근거이며 아직 없는 wire 매핑의 근거를 지어내지 않는다.
+
 ## 7. 검증과 측정
 
 - `tests/contract.rs`: 공개 접점의 상태·충돌·문자 위치·원문 보존·가짜 fixture 검증.
 - `tests/evidence.rs`: 조회 경로의 HC ID, 기존 14개 ID, 문서 4절의 공급자 예제, 번호 상한 없는 원문 보존, 형식 거절과 오류 원문을 검증한다. 미검증 근거의 순서·중복과 최소 한 개 보장도 조회 결과에서 확인한다.
+- `tests/roles.rs`: 새 두 필드의 모든 상태 조합을 이름·alias 정확 조회와 검색에서 확인한다. 복수 역할·순서·중복, 최소 한 개/여러 근거 ID, 명시적 빈 목록, `Other` 원문 바이트, 문자열에서 추론하지 않음, 기존 원문과의 독립성, 공용 fixture를 검증한다. 기존 T008·T011 시험과 `hbs_plan` 소스·기대값은 수정하지 않는다.
 - `tests/properties.rs`: 고정 seed 8008, 256회. Unicode scalar 벡터로 만든 독립 oracle과 정확 조회·모든 부분 일치를 비교한다. 임의 질의 외에도 공급 이름·alias 및 일부 문자열로 양성 결과를 확인한다. 빈 입력·제어 문자·한글·BMP 밖 문자와 별도 100,006자 이름 사례를 포함한다.
 - `examples/measure_catalog.rs`: 명령 2,000개 + alias 2,000개를 메모리에서 만드는 가짜 측정용 example. `cargo run --release --locked -p hbs_catalog --example measure_catalog`. 이름 hit/miss 각 100,000회, 부분 검색 2,000회, 전체 후보 검색 200회를 각 5묶음 측정한다. 생성·warmup은 제외하고 결과 할당·해제는 포함한다. 시간에 대한 통과 임계값은 없다. 결과는 작업 보고서에 적는다.
 
