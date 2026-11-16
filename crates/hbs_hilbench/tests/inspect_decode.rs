@@ -359,3 +359,33 @@ fn inspect_fixture_bytes_are_utf8_lf_without_bom() {
         assert!(bytes.ends_with(b"\n"));
     }
 }
+
+#[test]
+fn two_valid_text_envelopes_and_inspect_shape_kinds_are_explicit() {
+    // T027 F1/F3; HC-207 cardinality must fail even if first text is valid.
+    let valid = include_str!("../fixtures/inspect-empty.json");
+    for second in [valid, include_str!("../fixtures/inspect-busy.json")] {
+        let result =
+            json!({"content":[{"type":"text","text":valid},{"type":"text","text":second}]});
+        assert!(matches!(
+            decode_result(&result.to_string()),
+            InspectOutcome::Invalid(ErrorKind::Shape {
+                problem: ShapeProblem::ExpectedSingleText,
+                ..
+            })
+        ));
+    }
+    // HC-211; changing these public distinctions must fail a test.
+    for (element, expected) in [
+        (r#"{"line":"1"}"#, ShapeProblem::ExpectedInteger),
+        (r#"{"tc":1.5}"#, ShapeProblem::ExpectedStringOrInteger),
+        (r#"17"#, ShapeProblem::ExpectedStringOrObject),
+    ] {
+        let ErrorKind::Shape { problem, .. } = invalid(&format!(
+            r#"{{"schema_version":1,"ok":true,"data":{{"errors":[{element}]}}}}"#
+        )) else {
+            panic!()
+        };
+        assert_eq!(problem, expected);
+    }
+}

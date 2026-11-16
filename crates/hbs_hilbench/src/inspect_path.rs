@@ -26,7 +26,34 @@ fn ordinary(component: &str) -> Result<String, InspectPathProblem> {
     {
         return Err(InspectPathProblem::AmbiguousComponent);
     }
-    Ok(component.to_ascii_lowercase())
+    let lower = component.to_ascii_lowercase();
+    // Microsoft Naming Files, Paths, and Namespaces: reserved device names
+    // also reserve extensions. Conservatively reject whitespace before a dot.
+    let stem = lower.split('.').next().unwrap_or("").trim_end_matches(' ');
+    let port = stem
+        .strip_prefix("com")
+        .or_else(|| stem.strip_prefix("lpt"));
+    if matches!(stem, "con" | "prn" | "aux" | "nul")
+        || port.is_some_and(|n| {
+            matches!(
+                n,
+                "1" | "2"
+                    | "3"
+                    | "4"
+                    | "5"
+                    | "6"
+                    | "7"
+                    | "8"
+                    | "9"
+                    | "\u{b9}"
+                    | "\u{b2}"
+                    | "\u{b3}"
+            )
+        })
+    {
+        return Err(InspectPathProblem::DevicePath);
+    }
+    Ok(lower)
 }
 
 pub(crate) fn absolute(path: &Path) -> Result<AbsolutePath, InspectPathProblem> {

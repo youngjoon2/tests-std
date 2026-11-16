@@ -84,6 +84,38 @@ const COMMAND: &str = "command";
 const COMMAND_SAMPLES: &str = "command_samples";
 const TRUNCATED: &str = "truncated";
 
+// HC-089/090/165/216: exact names, no replacement route.
+const START_RUN: &str = "hilbench_start_run";
+const GET_JOB: &str = "hilbench_get_job";
+const CANCEL_JOB: &str = "hilbench_cancel_job";
+// HC-169/217: confirmed mock inputs, with no optional defaults.
+const SCRIPT: &str = "script";
+const MODE: &str = "mode";
+const MOCK: &str = "mock";
+const BENCH_CONFIG: &str = "bench_config";
+const ELF_PATH: &str = "elf_path";
+const REPORT: &str = "report";
+// HC-218/220: STATUS and ERROR reuse the same wire spellings above.
+const JOB_ID: &str = "job_id";
+const EXIT_CODE: &str = "exit_code";
+// HC-221: SEQUENCE is a record counter, never current slot position.
+const PROGRESS: &str = "progress";
+const PHASE: &str = "phase";
+const CURRENT_TC: &str = "current_tc";
+const CURRENT_SEQUENCE: &str = "current_sequence";
+// HC-096/220: known job states, not TC verdicts.
+const QUEUED: &str = "queued";
+const RUNNING: &str = "running";
+const CANCELLING: &str = "cancelling";
+const PASSED: &str = "passed";
+const FAILED: &str = "failed";
+const JOB_ERROR: &str = "error";
+const CANCELLED: &str = "cancelled";
+// HC-103/107/218/220: preserve every other error code without interpretation.
+const BUSY: &str = "busy";
+const UNKNOWN_JOB: &str = "unknown_job";
+const NOT_FOUND: &str = "not_found";
+
 const fn documented(id: &'static str) -> Contract {
     Contract {
         id,
@@ -590,53 +622,78 @@ pub(crate) fn inspect_launch(executable: PathBuf, workspace: PathBuf) -> LaunchS
     }
 }
 
-pub(crate) fn inspect_tool(
+// Preparation serves both domains. Keep each operation's existing basis intact.
+pub(crate) fn session_contracts() -> &'static [Contract] {
+    static ROWS: std::sync::OnceLock<Vec<Contract>> = std::sync::OnceLock::new();
+    ROWS.get_or_init(|| {
+        let mut rows = inspect_contracts().to_vec();
+        rows.extend_from_slice(job_contracts());
+        rows.sort_by_key(|row| row.id);
+        rows.dedup_by_key(|row| row.id);
+        rows
+    })
+}
+
+// HC-209/216: independently assess each feature on the one list snapshot.
+pub(crate) fn feature_tool(
     list: &hbs_rpc::mcp::ToolList,
-) -> Result<RawJson, InspectUnavailableReason> {
+    feature: Feature,
+) -> Result<RawJson, UnavailableReason> {
     let parse = || -> Result<_, ErrorKind> {
         let mut matches = Vec::new();
         for (index, raw) in list.tools.iter().enumerate() {
             let tool = object(raw, &format!("$[{index}]"))?;
-            if tool.string(NAME)? == INSPECT {
+            if tool.string(NAME)? == tool_name(feature) {
                 matches.push(tool);
             }
         }
         Ok(matches)
     };
-    let mut matches = parse().map_err(InspectUnavailableReason::Shape)?;
+    let mut matches = parse().map_err(UnavailableReason::Shape)?;
     if matches.len() > 1 {
-        return Err(InspectUnavailableReason::AmbiguousTool);
+        return Err(UnavailableReason::AmbiguousTool);
     }
     let Some(tool) = matches.pop() else {
-        return Err(InspectUnavailableReason::ToolAbsent);
+        return Err(UnavailableReason::ToolAbsent);
     };
-    let check = || -> Result<_, ErrorKind> {
-        let schema = object(tool.required(INPUT_SCHEMA)?, &tool.path(INPUT_SCHEMA))?;
-        // MCP validates the schema object but leaves properties' keys opaque.
-        let properties = schema
-            .optional(PROPERTIES)?
-            .map(|raw| object(raw, &schema.path(PROPERTIES)))
-            .transpose()?;
-        let has_path = properties.is_some_and(|p| p.fields.contains_key(PATH));
-        let required = schema
-            .optional(REQUIRED)?
-            .map(|raw| strings(raw, &schema.path(REQUIRED)))
-            .transpose()?;
-        let unknown = required
-            .into_iter()
-            .flatten()
-            .filter(|key| key != PATH)
-            .collect::<Vec<_>>();
-        Ok((has_path, unknown))
+    let (properties, required) = tool_schema(&tool).map_err(UnavailableReason::Shape)?;
+    let (always, known): (&[&str], &[&str]) = match feature {
+        Feature::Inspect => (&[PATH], &[PATH]),
+        Feature::Start => (
+            &[SCRIPT, MODE],
+            &[SCRIPT, MODE, BENCH_CONFIG, ELF_PATH, REPORT],
+        ),
+        Feature::Get | Feature::Cancel => (&[JOB_ID], &[JOB_ID]),
     };
-    let (has_path, unknown) = check().map_err(InspectUnavailableReason::Shape)?;
-    if !has_path {
-        return Err(InspectUnavailableReason::PathArgumentAbsent);
+    for key in always {
+        if !properties.iter().any(|p| p == key) {
+            return Err(UnavailableReason::ArgumentAbsent((*key).into()));
+        }
     }
+    let unknown = required
+        .into_iter()
+        .filter(|key| !known.contains(&key.as_str()))
+        .collect::<Vec<_>>();
     if !unknown.is_empty() {
-        return Err(InspectUnavailableReason::UnsupportedRequired(unknown));
+        return Err(UnavailableReason::UnsupportedRequired(unknown));
     }
     Ok(owned(tool.raw))
+}
+
+fn tool_schema(tool: &Object<'_>) -> Result<(Vec<String>, Vec<String>), ErrorKind> {
+    let schema = object(tool.required(INPUT_SCHEMA)?, &tool.path(INPUT_SCHEMA))?;
+    let properties = schema
+        .optional(PROPERTIES)?
+        .map(|raw| object(raw, &schema.path(PROPERTIES)))
+        .transpose()?
+        .map(|p| p.fields.into_keys().collect())
+        .unwrap_or_default();
+    let required = schema
+        .optional(REQUIRED)?
+        .map(|raw| strings(raw, &schema.path(REQUIRED)))
+        .transpose()?
+        .unwrap_or_default();
+    Ok((properties, required))
 }
 
 pub(crate) fn inspect_arguments(path: &str) -> Result<(String, Box<RawValue>), ErrorKind> {
@@ -657,29 +714,16 @@ type McpCall = std::pin::Pin<
     Box<dyn std::future::Future<Output = Result<hbs_rpc::Message, hbs_rpc::mcp::McpError>> + Send>,
 >;
 
-pub(crate) fn inspect_call(
+pub(crate) fn feature_call(
     client: &mut hbs_rpc::mcp::McpClient,
+    feature: Feature,
     args: &RawValue,
 ) -> Result<McpCall, hbs_rpc::mcp::McpError> {
-    client.call_tool(INSPECT, args)
+    client.call_tool(tool_name(feature), args)
 }
 
 pub(crate) fn inspect_decode(message: &hbs_rpc::Message) -> InspectOutcome {
-    let decode = || -> Result<_, ErrorKind> {
-        let message_raw: &RawValue =
-            serde_json::from_str(message.raw()).map_err(|e| ErrorKind::InvalidJson {
-                detail: e.to_string(),
-            })?;
-        let root = object(message_raw, "$")?;
-        let result = object(root.required(RESULT)?, &root.path(RESULT))?;
-        let is_error = result
-            .optional(IS_ERROR)?
-            .map(|raw| boolean(raw, &result.path(IS_ERROR)))
-            .transpose()?;
-        let envelope = inspect_envelope(&result);
-        Ok((is_error == Some(true), envelope))
-    };
-    match decode() {
+    match tool_result(message, inspect_data) {
         Err(error) => InspectOutcome::Invalid(error),
         Ok((true, envelope)) => InspectOutcome::ToolFailure {
             envelope: Box::new(envelope),
@@ -697,7 +741,28 @@ fn boolean(raw: &RawValue, path: &str) -> Result<bool, ErrorKind> {
     serde_json::from_str(raw.get()).map_err(|_| shape(path, ShapeProblem::ExpectedBoolean, raw))
 }
 
-fn inspect_envelope(result: &Object<'_>) -> Result<Inspection, ErrorKind> {
+// HC-207/208/215: one shared carrier and envelope reader for all tools.
+fn tool_result<T>(
+    message: &hbs_rpc::Message,
+    decode: impl FnOnce(&RawValue) -> Result<T, ErrorKind>,
+) -> Result<(bool, Result<T, ErrorKind>), ErrorKind> {
+    let message_raw: &RawValue =
+        serde_json::from_str(message.raw()).map_err(|e| ErrorKind::InvalidJson {
+            detail: e.to_string(),
+        })?;
+    let root = object(message_raw, "$")?;
+    let result = object(root.required(RESULT)?, &root.path(RESULT))?;
+    let is_error = result
+        .optional(IS_ERROR)?
+        .map(|raw| boolean(raw, &result.path(IS_ERROR)))
+        .transpose()?;
+    Ok((is_error == Some(true), tool_envelope(&result, decode)))
+}
+
+fn tool_envelope<T>(
+    result: &Object<'_>,
+    decode: impl FnOnce(&RawValue) -> Result<T, ErrorKind>,
+) -> Result<T, ErrorKind> {
     let content_raw = result.required(CONTENT)?;
     let content_path = result.path(CONTENT);
     let content = array(content_raw, &content_path)?;
@@ -722,7 +787,7 @@ fn inspect_envelope(result: &Object<'_>) -> Result<Inspection, ErrorKind> {
     })?;
     // Same duplicate-aware reader and envelope rules as CLI queries.
     let root = object(raw, "$")?;
-    inspect_data(envelope(&root)?)
+    decode(envelope(&root)?)
 }
 
 fn inspect_data(raw: &RawValue) -> Result<Inspection, ErrorKind> {
@@ -812,4 +877,285 @@ fn inspect_diagnostic(raw: &RawValue, path: &str) -> Result<InspectDiagnostic, E
         }
         error
     })
+}
+
+pub(crate) fn job_contracts() -> &'static [Contract] {
+    const {
+        &[
+            documented("HC-005"),
+            documented("HC-077"),
+            documented("HC-082"),
+            documented("HC-089"),
+            documented("HC-090"),
+            documented("HC-092"),
+            documented("HC-094"),
+            documented("HC-095"),
+            documented("HC-096"),
+            documented("HC-097"),
+            documented("HC-098"),
+            documented("HC-099"),
+            documented("HC-100"),
+            documented("HC-101"),
+            documented("HC-102"),
+            documented("HC-103"),
+            documented("HC-107"),
+            documented("HC-108"),
+            assumed("HC-163"),
+            assumed("HC-165"),
+            assumed("HC-167"),
+            assumed("HC-168"),
+            assumed("HC-169"),
+            assumed("HC-170"),
+            assumed("HC-171"),
+            assumed("HC-173"),
+            assumed("HC-192"),
+            assumed("HC-193"),
+            assumed("HC-196"),
+            assumed("HC-200"),
+            assumed("HC-207"),
+            assumed("HC-208"),
+            assumed("HC-209"),
+            assumed("HC-210"),
+            assumed("HC-212"),
+            assumed("HC-215"),
+            assumed("HC-216"),
+            assumed("HC-217"),
+            assumed("HC-218"),
+            assumed("HC-219"),
+            assumed("HC-220"),
+            assumed("HC-221"),
+            assumed("HC-222"),
+        ]
+    }
+}
+
+fn tool_name(feature: Feature) -> &'static str {
+    match feature {
+        Feature::Inspect => INSPECT,
+        Feature::Start => START_RUN,
+        Feature::Get => GET_JOB,
+        Feature::Cancel => CANCEL_JOB,
+    }
+}
+
+pub(crate) fn is_busy(code: &str) -> bool {
+    code == BUSY
+}
+
+fn json_arguments(args: &BTreeMap<&str, String>) -> Result<Box<RawValue>, ErrorKind> {
+    serde_json::to_string(args)
+        .and_then(RawValue::from_string)
+        .map_err(|e| ErrorKind::InvalidJson {
+            detail: e.to_string(),
+        })
+}
+
+pub(crate) fn start_arguments(
+    input: &MockRun,
+    tool: &RawJson,
+) -> Result<(String, Box<RawValue>), UnavailableReason> {
+    let path = |value: &std::path::Path, key: &str| {
+        inspect_path::absolute(value)
+            .and_then(|_| inspect_path::spelling(value))
+            .map(|s| s.replace('\\', "/"))
+            .map_err(|problem| UnavailableReason::InputPath {
+                argument: key.into(),
+                problem,
+            })
+    };
+    let script = path(&input.script, SCRIPT)?;
+    let mut args = BTreeMap::from([(SCRIPT, script.clone()), (MODE, MOCK.into())]);
+    for (key, value) in [
+        (BENCH_CONFIG, &input.bench_config),
+        (ELF_PATH, &input.elf_path),
+    ] {
+        if let Some(value) = value {
+            args.insert(key, path(value, key)?);
+        }
+    }
+    if let Some(value) = &input.report {
+        args.insert(REPORT, value.clone());
+    }
+    let validate = || -> Result<_, ErrorKind> {
+        let raw: &RawValue =
+            serde_json::from_str(tool.as_str()).map_err(|e| ErrorKind::InvalidJson {
+                detail: e.to_string(),
+            })?;
+        tool_schema(&object(raw, "$")?)
+    };
+    let (properties, required) = validate().map_err(UnavailableReason::Shape)?;
+    for key in args.keys() {
+        if !properties.iter().any(|p| p == key) {
+            return Err(UnavailableReason::ArgumentAbsent((*key).into()));
+        }
+    }
+    let missing = required
+        .into_iter()
+        .filter(|key| !args.contains_key(key.as_str()))
+        .collect::<Vec<_>>();
+    if !missing.is_empty() {
+        return Err(UnavailableReason::MissingRequired(missing));
+    }
+    Ok((
+        script,
+        json_arguments(&args).map_err(UnavailableReason::Shape)?,
+    ))
+}
+
+pub(crate) fn job_arguments(id: &JobId) -> Result<Box<RawValue>, ErrorKind> {
+    json_arguments(&BTreeMap::from([(JOB_ID, id.as_str().into())]))
+}
+
+fn job_status(raw: String) -> JobStatus {
+    let state = match raw.as_str() {
+        QUEUED => JobState::Queued,
+        RUNNING => JobState::Running,
+        CANCELLING => JobState::Cancelling,
+        PASSED => JobState::Passed,
+        FAILED => JobState::Failed,
+        JOB_ERROR => JobState::Error,
+        CANCELLED => JobState::Cancelled,
+        _ => JobState::Unknown,
+    };
+    JobStatus { raw, state }
+}
+
+// Retain the generic envelope even on isError; a valid ok:false establishes
+// NotStarted (HC-219). isError plus ok:true still cannot establish a start.
+fn job_envelope(message: &hbs_rpc::Message) -> Result<RawJson, JobFailure> {
+    match tool_result(message, |raw| Ok(owned(raw))) {
+        Err(e) => Err(JobFailure::Invalid(e)),
+        Ok((true, envelope)) => Err(JobFailure::ToolFailure {
+            envelope: Box::new(envelope),
+        }),
+        Ok((false, value)) => value.map_err(JobFailure::Invalid),
+    }
+}
+
+fn rejection(failure: &JobFailure) -> Option<JobRejection> {
+    let error = match failure {
+        JobFailure::Invalid(error) => error,
+        JobFailure::ToolFailure { envelope } => envelope.as_ref().as_ref().err()?,
+        JobFailure::Mcp(_) => return None,
+    };
+    if let ErrorKind::Envelope { code, message } = error {
+        Some(JobRejection {
+            code: code.clone(),
+            message: message.clone(),
+        })
+    } else {
+        None
+    }
+}
+
+fn data_object(data: &RawJson) -> Result<Object<'_>, ErrorKind> {
+    let raw: &RawValue =
+        serde_json::from_str(data.as_str()).map_err(|e| ErrorKind::InvalidJson {
+            detail: e.to_string(),
+        })?;
+    object(raw, &format!("$.{DATA}"))
+}
+
+pub(crate) fn start_decode(message: &hbs_rpc::Message) -> StartOutcome {
+    let data = match job_envelope(message) {
+        Ok(data) => data,
+        Err(failure) => {
+            return match rejection(&failure) {
+                Some(error) => StartOutcome::NotStarted(error),
+                None => StartOutcome::Unknown(failure),
+            };
+        }
+    };
+    let decode = || -> Result<_, ErrorKind> {
+        let object = data_object(&data)?;
+        Ok(StartedJob {
+            id: JobId::from_saved(object.string(JOB_ID)?),
+            status: job_status(object.string(STATUS)?),
+            data: data.clone(),
+        })
+    };
+    match decode() {
+        Ok(job) => StartOutcome::Started(job),
+        Err(error) => StartOutcome::Unknown(JobFailure::Invalid(error)),
+    }
+}
+
+pub(crate) fn get_job_decode(message: &hbs_rpc::Message, id: &JobId) -> GetJobOutcome {
+    let data = match job_envelope(message) {
+        Ok(data) => data,
+        Err(failure) => {
+            // isError stays a tool failure for observation (HC-207/215).
+            if let JobFailure::Invalid(ErrorKind::Envelope { code, message }) = failure {
+                let missing = matches!(code.as_str(), UNKNOWN_JOB | NOT_FOUND);
+                let error = JobRejection { code, message };
+                return if missing {
+                    GetJobOutcome::NotFound(error)
+                } else {
+                    GetJobOutcome::Envelope(error)
+                };
+            }
+            return GetJobOutcome::Failed(failure);
+        }
+    };
+    let decode = || -> Result<_, ErrorKind> {
+        let object = data_object(&data)?;
+        if let Some(returned) = optional_text(&object, JOB_ID)?
+            && returned != id.as_str()
+        {
+            return Err(shape(
+                &object.path(JOB_ID),
+                ShapeProblem::JobIdMismatch,
+                object.required(JOB_ID)?,
+            ));
+        }
+        let progress = object
+            .optional(PROGRESS)?
+            .map(|raw| {
+                if raw.get().starts_with('-')
+                    || raw.get().as_bytes().first().is_some_and(u8::is_ascii_digit)
+                {
+                    Ok(raw.get().to_owned())
+                } else {
+                    Err(shape(
+                        &object.path(PROGRESS),
+                        ShapeProblem::ExpectedNumber,
+                        raw,
+                    ))
+                }
+            })
+            .transpose()?;
+        Ok(JobSnapshot {
+            id: id.clone(),
+            status: job_status(object.string(STATUS)?),
+            observed_exit_code: location_number(&object, EXIT_CODE, false)?,
+            error: object.optional(ERROR)?.map(owned),
+            progress: JobProgress {
+                progress,
+                phase: optional_text(&object, PHASE)?,
+                sequence: object.optional(SEQUENCE)?.map(owned),
+                current_tc: location_number(&object, CURRENT_TC, true)?,
+                current_sequence: location_number(&object, CURRENT_SEQUENCE, true)?,
+            },
+            data: data.clone(),
+        })
+    };
+    match decode() {
+        Ok(job) => GetJobOutcome::Snapshot(job),
+        Err(error) => GetJobOutcome::Failed(JobFailure::Invalid(error)),
+    }
+}
+
+pub(crate) fn cancel_decode(message: &hbs_rpc::Message) -> CancelOutcome {
+    match job_envelope(message) {
+        Ok(data) => CancelOutcome::Accepted { data },
+        Err(failure) => match &failure {
+            JobFailure::Invalid(ErrorKind::Envelope { code, message }) => {
+                CancelOutcome::Rejected(JobRejection {
+                    code: code.clone(),
+                    message: message.clone(),
+                })
+            }
+            _ => CancelOutcome::Unknown(failure),
+        },
+    }
 }
