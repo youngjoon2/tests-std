@@ -6,7 +6,20 @@ pub struct Fixture {
     pub bytes: &'static [u8],
 }
 
+/// Paired fake proposal: two separated changes; the second changes slot membership.
+/// Base also has two nonadjacent FakeEcho rows in slot 1/1 for ambiguous lookup.
+pub const DIFF_BASE: Fixture = Fixture {
+    name: "diff-base.csv",
+    bytes: include_bytes!("../fixtures/diff-base.csv"),
+};
+pub const DIFF_TARGET: Fixture = Fixture {
+    name: "diff-target.csv",
+    bytes: include_bytes!("../fixtures/diff-target.csv"),
+};
+
 pub const ALL: &[Fixture] = &[
+    DIFF_BASE,
+    DIFF_TARGET,
     Fixture {
         name: "doc02-csv.csv",
         bytes: include_bytes!("../fixtures/doc02-csv.csv"),

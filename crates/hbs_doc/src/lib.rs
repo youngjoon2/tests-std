@@ -23,13 +23,17 @@
 //! ```
 
 mod csv;
+mod diff;
 mod edit;
+mod lookup;
 mod model;
 mod params;
 
 pub mod fixtures;
 pub use csv::Cell;
+pub use diff::*;
 pub use edit::*;
+pub use lookup::*;
 pub use model::*;
 pub use params::{ParamLookup, ParamPair, ParamValue, Params};
 
@@ -518,7 +522,36 @@ fn integer(
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Reading<u64> {
     let time = column == Column::WindowTime;
-    let input = match cell.input() {
+    let input = integer_input(cell.input(), time);
+    if let Input::Unresolved(reason) = input {
+        diagnostics.push(Diagnostic {
+            severity: if reason == Uncertainty::NonDecimalInteger {
+                Severity::Error
+            } else {
+                Severity::Unresolved
+            },
+            kind: DiagnosticKind::Integer { column, reason },
+            line,
+            span: cell.span(),
+        });
+    }
+    let assumptions = if matches!(input, Input::DashAsEmpty) {
+        &[
+            Assumption::Hc146Csv,
+            Assumption::Hc147Header,
+            Assumption::Hc148Dash,
+        ][..]
+    } else if time {
+        TIME_BASIS
+    } else {
+        IDENTITY_BASIS
+    };
+    Reading { input, assumptions }
+}
+
+// One numeric reader for decoded document cells and decoded external reference values (HC-149).
+fn integer_input(input: Input<&str>, time: bool) -> Input<u64> {
+    match input {
         Input::Empty if time => Input::Empty,
         Input::Empty => Input::Unresolved(Uncertainty::EmptyIdentity),
         Input::DashAsEmpty => Input::DashAsEmpty,
@@ -550,31 +583,7 @@ fn integer(
                 }
             }
         }
-    };
-    if let Input::Unresolved(reason) = input {
-        diagnostics.push(Diagnostic {
-            severity: if reason == Uncertainty::NonDecimalInteger {
-                Severity::Error
-            } else {
-                Severity::Unresolved
-            },
-            kind: DiagnosticKind::Integer { column, reason },
-            line,
-            span: cell.span(),
-        });
     }
-    let assumptions = if matches!(input, Input::DashAsEmpty) {
-        &[
-            Assumption::Hc146Csv,
-            Assumption::Hc147Header,
-            Assumption::Hc148Dash,
-        ][..]
-    } else if time {
-        TIME_BASIS
-    } else {
-        IDENTITY_BASIS
-    };
-    Reading { input, assumptions }
 }
 
 fn structure(rows: &[Row]) -> Vec<TestCase> {
