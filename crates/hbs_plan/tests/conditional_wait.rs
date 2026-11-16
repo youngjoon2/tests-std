@@ -9,7 +9,7 @@ use hbs_catalog::{Catalog, Command, CommandKind, Evidence, Knowledge, WaitBehavi
 use hbs_doc::{Document, Input, ParamLookup, Uncertainty};
 use hbs_plan::{
     CheckKind, ConditionalWaitSemantics, DirectWaitSource, Fact, Issue, Outcome, PlannedMillis,
-    Reason, RowKind, Rule, TimeSource, calculate, calculate_analysis,
+    PlannedRow, Reason, RowKind, Rule, TimeSource, calculate, calculate_analysis,
 };
 
 const HEADER: &str = "TC#,Sequence,Command,Params,WindowTime,Description\n";
@@ -37,6 +37,18 @@ fn conditional(kind: Knowledge<CommandKind>) -> Command {
 fn assert_reason<T>(fact: &Fact<T>, reason: Reason) {
     assert!(
         matches!(&fact.outcome, Outcome::Undetermined(issues) if issues.iter().any(|issue| issue.reason == reason))
+    );
+}
+
+fn assert_maximum_reason(row: &PlannedRow, reason: Reason) {
+    // hbs_plan.md §6.1/7: these row maximum failures each have one cause.
+    // Slot observations can legitimately collect several independent causes.
+    assert_eq!(
+        row.conditional_wait_maximum.outcome,
+        Outcome::Undetermined(vec![Issue {
+            row: Some(row.id),
+            reason,
+        }])
     );
 }
 
@@ -104,16 +116,16 @@ fn shared_catalog_fixture_retains_all_five_supplied_states_and_exact_key_spellin
         ParamLookup::Unique(pair)
             if pair.value == Input::Unresolved(Uncertainty::SurroundingWhitespace)
     ));
-    assert_reason(
-        &plan.rows[2].conditional_wait_maximum,
+    assert_maximum_reason(
+        &plan.rows[2],
         Reason::DocumentInput(Uncertainty::SurroundingWhitespace),
     );
     assert!(matches!(
         document.rows()[3].params.lookup(" 최대Timeout🧪 "),
         ParamLookup::Missing
     ));
-    assert_reason(
-        &plan.rows[3].conditional_wait_maximum,
+    assert_maximum_reason(
+        &plan.rows[3],
         Reason::MissingConditionalWaitParam(" 최대Timeout🧪 ".into()),
     );
     let supplier = data.commands()[2].wait_behavior.evidence().unwrap();
@@ -125,12 +137,9 @@ fn shared_catalog_fixture_retains_all_five_supplied_states_and_exact_key_spellin
                 .contains(supplier)
         );
     }
-    assert_reason(
-        &plan.rows[1].conditional_wait_maximum,
-        Reason::WaitBehaviorNotProvided,
-    );
-    assert_reason(
-        &plan.rows[4].conditional_wait_maximum,
+    assert_maximum_reason(&plan.rows[1], Reason::WaitBehaviorNotProvided);
+    assert_maximum_reason(
+        &plan.rows[4],
         Reason::OtherWaitBehavior("  가짜 대기🚀\r\n".into()),
     );
     assert_eq!(
@@ -144,10 +153,7 @@ fn shared_catalog_fixture_retains_all_five_supplied_states_and_exact_key_spellin
         conflict.direct_wait.as_ref().unwrap(),
         Reason::ClassificationWaitMismatch,
     );
-    assert_reason(
-        &conflict.conditional_wait_maximum,
-        Reason::ClassificationWaitMismatch,
-    );
+    assert_maximum_reason(conflict, Reason::ClassificationWaitMismatch);
     assert_eq!(plan.slots[5].action_order.value(), Some(&vec![conflict.id]));
     assert_reason(
         &plan.slots[5].observation,
@@ -287,7 +293,7 @@ fn absent_knowledge_and_lookups_reuse_existing_reasons() {
         ),
     ] {
         let plan = calculate(&document, catalog);
-        assert_reason(&plan.rows[0].conditional_wait_maximum, expected.clone());
+        assert_maximum_reason(&plan.rows[0], expected.clone());
         assert_reason(&plan.rows[0].wait_behavior, expected);
     }
 }
@@ -310,10 +316,7 @@ fn names_params_and_other_catalog_fields_do_not_supply_wait_behavior() {
     let plan = calculate(&document, Some(&data));
     // 문서 03 §3 L51, HC-059: names, aliases, keys, classification cannot infer a wait.
     for row in &plan.rows {
-        assert_reason(
-            &row.conditional_wait_maximum,
-            Reason::WaitBehaviorNotProvided,
-        );
+        assert_maximum_reason(row, Reason::WaitBehaviorNotProvided);
     }
     assert_eq!(
         plan.slots[0].observation.value().unwrap().duration,
@@ -382,10 +385,7 @@ fn classification_combinations_keep_their_own_order_and_uncertainty() {
         )]);
         let document = Document::from_text(&format!("{HEADER}1,1,Fake,waitTime=11,23,fake\n"));
         let plan = calculate(&document, Some(&data));
-        assert_reason(
-            &plan.rows[0].conditional_wait_maximum,
-            Reason::ClassificationWaitMismatch,
-        );
+        assert_maximum_reason(&plan.rows[0], Reason::ClassificationWaitMismatch);
         assert_reason(
             &plan.slots[0].observation,
             Reason::ClassificationWaitMismatch,
@@ -485,10 +485,7 @@ fn direct_behavior_does_not_fill_classification_and_unknown_behavior_keeps_raw_t
         let plan = calculate(&document, Some(&data));
         assert_eq!(plan.rows[0].direct_wait, None);
         assert_eq!(plan.rows[0].classification.value(), None);
-        assert_reason(
-            &plan.rows[0].conditional_wait_maximum,
-            Reason::DirectWaitHasNoConditionalMaximum,
-        );
+        assert_maximum_reason(&plan.rows[0], Reason::DirectWaitHasNoConditionalMaximum);
     }
     let data = snapshot(vec![supplied(
         Knowledge::known(CommandKind::Wait),
@@ -496,8 +493,8 @@ fn direct_behavior_does_not_fill_classification_and_unknown_behavior_keeps_raw_t
     )]);
     let document = Document::from_text(&format!("{HEADER}1,1,Fake,waitTime=50,100,fake\n"));
     let plan = calculate(&document, Some(&data));
-    assert_reason(
-        &plan.rows[0].conditional_wait_maximum,
+    assert_maximum_reason(
+        &plan.rows[0],
         Reason::OtherWaitBehavior(" raw🚀\r\n ".into()),
     );
     assert_reason(
