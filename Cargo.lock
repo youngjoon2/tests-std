@@ -185,6 +185,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbs_hilbench_double"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "hbs_plan"
 version = "0.1.0"
 dependencies = [

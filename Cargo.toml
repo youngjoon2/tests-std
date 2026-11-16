@@ -7,6 +7,7 @@ members = [
     "crates/hbs_debug",
     "crates/hbs_rpc",
     "crates/hbs_hilbench",
+    "crates/hbs_hilbench_double",
     "crates/hbs_agent",
 ]
 
