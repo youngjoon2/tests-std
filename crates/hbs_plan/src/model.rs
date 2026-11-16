@@ -37,6 +37,15 @@ pub enum Rule {
     ExplicitDirectWait,
     WindowTimeDirectWait,
     SingleWaitCycle,
+    CatalogRoles,
+    ResourceCandidates,
+    ContextCandidates,
+    EditAction,
+    EditExpectTime,
+    EditExpectPlacement,
+    EditWait,
+    EditRelations,
+    ExpectConsumption,
 }
 
 impl Rule {
@@ -54,6 +63,15 @@ impl Rule {
             Self::ExplicitDirectWait => "문서 03 §3 L42~L48; HC-051, HC-052, HC-056, HC-189",
             Self::WindowTimeDirectWait => "문서 03 §3 L43; HC-052",
             Self::SingleWaitCycle => "문서 03 §3 L44~L47; HC-053, HC-054, HC-055, HC-153",
+            Self::CatalogRoles => "문서 03 §5 L66~L68; HC-068, HC-069, HC-190",
+            Self::ResourceCandidates => "문서 03 §2 L37~L38, §5 L67~L69; HC-069, HC-070",
+            Self::ContextCandidates => "문서 02 §3 L52~L53, L59~L60; HC-071, HC-109",
+            Self::EditAction => "문서 03 §6 L79; §1 L9, L14, L19~L20",
+            Self::EditExpectTime => "문서 03 §6 L80; §1 L15, L19; HC-047",
+            Self::EditExpectPlacement => "문서 03 §6 L81; 문서 02 §1 L25; HC-061",
+            Self::EditWait => "문서 03 §6 L82; §3 L42~L43; HC-051, HC-153",
+            Self::EditRelations => "문서 03 §6 L83; §5 L67~L69; HC-069",
+            Self::ExpectConsumption => "문서 03 §4 L61~L62; HC-066",
         }
     }
 }
@@ -159,6 +177,25 @@ pub enum Reason {
     WaitTimeOverflow,
     NonPositiveWaitTime,
     WaitCompositionUnspecified,
+    RolesNotProvided,
+    EmptyRolesNotExhaustive,
+    OtherRole(String),
+    ContextParamNotProvided,
+    EmptyContextParam,
+    MissingResourceKey(String),
+    AmbiguousResourceKey(String),
+    EmptyResourceKey,
+    /// Indirect reference to Relations::gaps, without copying every gap into every link.
+    RelationOrderIncomplete,
+    /// Indirect reference to Relations::unknown_roles and events with unknown keys.
+    RelationParticipationIncomplete,
+    SameRowRoleOrder,
+    DifferentEditSessions,
+    DifferentCatalogs,
+    EvidenceRangeNotModeled,
+    ChannelIdentityNotProvided,
+    /// Follow the matching PlannedSlot::action_order instead of copying its issues.
+    SlotActionOrderIncomplete(SlotKey),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
