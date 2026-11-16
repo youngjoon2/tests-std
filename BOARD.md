@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-16 22:23 | Instruction-Rev: 3 | main@d020b95 | origin: 미인증 | Codex 한도: 정상
+updated: 2026-11-16 22:30 | Instruction-Rev: 3 | main@d020b95 | origin: 미인증 | Codex 한도: 정상
 
 ## 사용자 요약 (5줄 이내)
 - M0 진행 중. 스파이크 T002(gpui 고정 빌드 S1)와 T003(ACP·MCP, S6·S7)은 리뷰 PASS로 끝났다. T001(뼈대와 gate)은 r1이 "수정 필요"로 돌아왔고, 고친 r2가 22:21에 보고되어 리뷰 중이다. PASS면 main에 병합한다. T004(한글 IME 입력창 S2)는 dev-b 창의 대화상자 때문에 배분 대기다.
@@ -21,7 +21,7 @@ updated: 2026-11-16 22:23 | Instruction-Rev: 3 | main@d020b95 | origin: 미인�
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
 | reviewer-hbstudio | claude | w1:p3 | D:\hbstudio | T001 r2 리뷰 (요청 22:23, main d020b95 위 시험 병합). 판정: T001 r1 21:46, T002 r1과 S4·S5 22:08, T003 r1 22:17 | - |
-| dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T003 r2 (22:23 배분. 남은 junction 제거, 코드 변경 없음). T001 r2는 22:21에 보고했다. `/new`를 보내지 않고 같은 대화를 쓴다: `/new`가 매니저가 답할 수 없는 대화상자를 띄운다(결정 대기 1번). 21:32에 `ccodex`만으로 재실행한 세션(하단 표시 "GPT-6-Astra xhigh") | 113 |
+| dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | 대기. T001 r2의 리뷰와 병합을 기다린다. 다음은 T005. worktree는 `task/T001-workspace-gate`@714efd9에 있다. `/new`를 보내지 않고 같은 대화를 쓴다: `/new`가 매니저가 답할 수 없는 대화상자를 띄운다(결정 대기 1번). 21:32에 `ccodex`만으로 재실행한 세션(하단 표시 "GPT-6-Astra xhigh") | 115 |
 | dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | **대화상자가 떠 있다(21:43, `/new` 뒤. 결정 대기 1번). 이 창에 아무것도 보내지 않는다.** herdr 상태는 `done`, seq 89 그대로라 `ops\dispatch.ps1`의 사전 확인이 이 대화상자를 잡지 못한다. 해소 뒤 T004 r1 배분. 기존 세션(매니저가 `-m`, `-c`를 붙여 띄운 것) | 89 |
 
 ## 작업
@@ -29,8 +29,9 @@ updated: 2026-11-16 22:23 | Instruction-Rev: 3 | main@d020b95 | origin: 미인�
 |---|---|---|---|---|---|---|---|
 | T001 | 워크스페이스 뼈대와 gate | dev-a | in_review (r2 보고 22:21, 인수 22:22, 요청 22:23. r1 판정 21:46 "수정 필요": F1 주요, F2 경미) | r2 | task/T001-workspace-gate | 714efd9f7965ec14740fd167f029c46e16849690 (r2. r1은 2ead586) | 리뷰(리뷰어) → PASS면 병합과 push 준비(매니저) |
 | T002 | gpui 고정 빌드 스파이크 (S1) | dev-b | approved (판정 22:08 PASS, 경미 F1 하나. 병합하지 않는 스파이크라 여기서 끝난다. S4·S5 수령) | r1 | task/T002-gpui-spike | 37f71b7d670bcbb2b4addcbaf7dd8793e9758b60 | 없음. 결과는 `dependencies.md`와 결정 대기 4번으로 넘겼다 |
-| T003 | ACP 에이전트와 MCP 전달 스파이크 (S6·S7). 병합하지 않는 스파이크 | dev-a | dispatched (r2 22:23, `fix-r2.md`: 경미 F1이 남긴 junction 제거만. 코드 변경과 커밋 없음). r1은 22:17 PASS. 병합하지 않는 스파이크 | r2 | task/T003-acp-spike | 924e9fd59606e5262ce4828a45af9b21dc45dc2f | 보고 대기 → 매니저가 직접 확인(junction 없음, 설치 불변). 코드 변경이 없어 리뷰 대상이 없다. Copilot 부분은 CLI 설치와 결정 대기 3번 뒤 별도 작업 |
+| T003 | ACP 에이전트와 MCP 전달 스파이크 (S6·S7). 병합하지 않는 스파이크 | dev-a | approved, 끝 (r1 22:17 PASS. r2 22:27 보고: 경미 F1이 남긴 junction 제거, 코드 변경과 커밋 없음. 매니저가 22:29에 직접 확인: 그 경로 없음, dev-a worktree의 링크 0개, 사용자 Codex 설치의 파일 수·크기·exe 해시 불변, `codex --version` 0.167.0). 병합하지 않는 스파이크 | r2 | task/T003-acp-spike | 924e9fd59606e5262ce4828a45af9b21dc45dc2f | 없음. Copilot 부분은 CLI 설치와 결정 대기 3번 뒤 별도 작업(준비 단계가 사용자 설치를 가리키는 junction을 만들지 않게 하는 것 포함) |
 | T004 | 한글 IME 입력창 스파이크 (S2). 병합하지 않는 스파이크, 기준은 T002 커밋 | dev-b | ready (dev-b 창의 대화상자 해소 대기) | r1 | task/T004-ime-input | - | 결정 대기 1번 → 배분(매니저) |
+| T005 | 문서 접점 제안과 무손실 읽기 코어 (`hbs_doc`, 접점 1). 외부 크레이트(proptest, dev 의존)가 처음 들어온다 | dev-a | draft (지시서는 썼다. 기준 커밋은 T001 병합 커밋으로 채운다) | r1 | task/T005-doc-core | - | T001 병합 → 기준 커밋 기입 → 배분(매니저) |
 
 ## 리뷰 대기열
 | id | 회차 | 커밋 | 요청 시각 | 상태 |
@@ -41,14 +42,14 @@ updated: 2026-11-16 22:23 | Instruction-Rev: 3 | main@d020b95 | origin: 미인�
 | T001 | r2 | 714efd9f7965ec14740fd167f029c46e16849690 | 2026-11-16 22:23 | 요청함 (main d020b95 위 시험 병합) |
 
 ## 다음 작업 후보 (지시서 미작성)
-- 무손실 문서 코어 1차 (`hbs_doc` 접점 제안 포함). dev-a.
+- 문서 코어의 편집 쪽(T005 뒤, dev-a): 편집, 되돌리기·되살리기, revision, 행 단위 비교, 외부 참조의 행 찾기(`interfaces.md` 4.1의 나머지 보장). 이어서 모델 계층 접점(`hbs_project`).
 - 가상 목록 규모(S3), 창 없는 테스트와 캡처(S8). dev-b, T004 뒤. S8은 데스크톱 자동화를 어디까지 돌려도 되는지 사용자가 정한 뒤.
 - 문서 작업(매니저). main을 움직여도 되는 때는 병합 대상 작업이 리뷰 중이 아닐 때다. 2026-11-16 22:13에 d020b95로 한 번 했다: `AGENTS.md` Instruction-Rev 3(데스크톱 입력 합성 금지, 실제 에이전트 실행은 지시서가 명시한 경우만, 커밋하지 않는 생성물은 `target\` 아래, 기록에 사용자 환경 정보 금지, gpui 전이 의존 명시), `dependencies.md`(S1·S5 결과와 SPDX 식별자 목록), `herdr.md`(관측). 진행 중인 작업 브랜치의 `AGENTS.md`는 Rev 2다. 새 main에서 시작하는 작업부터 Rev 3을 읽는다. 남은 것:
   - T001 병합 뒤: `workflow.md` 7절과 `reviewer.md`에 gate 호출 형식.
   - 결정 대기 1·3·4번의 답이 온 뒤: `herdr.md` 7절(`/new` 대화상자), `dependencies.md` 5장(검사 범위)과 ADR.
   - `ops\dispatch.ps1`이 보내기 전에 화면의 대화상자 표시를 보고 거절하게 할지. 지금은 매니저가 직접 화면을 읽는다.
 - M1의 UI 뼈대 지시서에 넣을 것(T002 리뷰): 제품 exe는 탐색기에서 실행했을 때 콘솔 창이 함께 뜨지 않는다(스파이크 exe는 콘솔 서브시스템이었다). gpui 예제를 고쳐 쓴 코드는 `quality-rules.md` LC-3대로 파일 머리 주석과 고지문 양쪽에 출처를 남긴다(T002 리뷰 F1). 정상 닫기(Alt+F4, 제목 표시줄)로 프로세스가 끝나는지는 아직 아무도 확인하지 못했다. dev 빌드는 실행 중에 cargo 캐시의 셰이더 소스를 읽으므로 배포 확인은 release로 한다.
-- dev-a worktree의 `target\T003-local-artifacts` 안에 사용자의 Codex 설치를 가리키는 junction이 남아 있다(dev-a가 T001 r2를 시작하며 T003의 산출물을 그리로 옮겼다). junction을 따라가는 재귀 삭제가 그 설치를 지울 수 있다(T003 리뷰 F1). 매니저가 22:18에 확인한 것: 설치된 패키지의 `codex.exe` 해시가 T003이 정리 전에 기록한 값과 같고 `codex --version`이 0.167.0을 낸다. 다음 dev-a 지시에 "대상을 건드리지 않고 junction을 없애고, 설치가 그대로인지 확인한 방법을 보고한다"를 넣는다. Copilot 관측을 다시 할 때는 준비 단계가 사용자 설치를 가리키는 junction을 만들지 않게 한다.
+- T003의 로컬 자료(내려받은 어댑터, 실행 기록, 실행 계획)는 dev-a worktree의 `target\T003-local-artifacts`에 있다. 그 안에 있던, 사용자의 Codex 설치를 가리키는 junction은 22:27에 없앴다(T003 r2). Copilot 관측을 다시 할 때는 준비 단계가 그런 junction을 만들지 않게 한다(T003 리뷰 F1).
 - M5(AI 대화) 지시서에 반영할 것. 출처는 T003 보고서 7절이고 리뷰어가 커밋된 기록으로 확인했다(T003 리뷰 "수용 기준 대조" 7): Codex는 workspace-write 모드에서 편집과 셸을 권한 요청 없이 실행한다(권한 요청 거절만으로 셸을 막지 못한다). 클라이언트의 fs·terminal 능력을 꺼도 에이전트는 자체 도구로 파일을 바꾼다. 에이전트는 사용자의 기존 설정에 있는 MCP 서버를 그대로 띄운다(세션에 넘긴 목록이 허용 목록이 아니다). 임시 작업 폴더를 줘도 상위 저장소 정보가 보인다. Codex 0.167은 무상태 방식(2026-07-28) 전용 MCP 서버에 붙지 못한다. 턴 취소와 프로세스 정리는 따로다.
 - T003 브랜치의 기록에는 사용자 환경 정보가 들어 있다(다른 MCP 서버·스킬의 이름과 설명, 사용자 홈 아래 경로의 남은 부분). 지시서의 민감 정보 목록에 없던 종류다. task 브랜치는 push하지 않는다. 이 기록을 main의 fixture로 옮기는 작업에서는 그 정보를 걷어내는 것을 수용 기준에 넣는다. 종류와 건수의 목록은 `tasks\T003-acp-spike\review-r1.md`의 "커밋된 기록에 든 사용자 환경 정보"에 있다(프로세스 경로, 명령·스킬 목록, 계정 플랜 종류, 사용량 메타데이터, 상위 저장소 정보).
 - 스파이크 지시서를 쓸 때: 브랜치에만 있는 `.gitignore`로 무시한 산출물은 다른 작업 브랜치로 옮기면 untracked가 되어 gate의 경로 검사에 걸린다(T003의 `spikes/acp/downloads` 등). 내려받거나 생성한 것을 `target\` 아래에 두게 하거나, 작업을 바꿀 때 치우게 한다.
