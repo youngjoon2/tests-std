@@ -181,7 +181,10 @@ dependencies = [
 name = "hbs_hilbench"
 version = "0.1.0"
 dependencies = [
+ "hbs_catalog",
  "hbs_rpc",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

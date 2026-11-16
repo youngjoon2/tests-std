@@ -1,0 +1,1 @@
+{"schema":"FAKE","tool":"FAKE","commands":[{"name":"FakeGood"},{"name":"FakeBroken","aliases":null},{"name":"FakeLater"}]}

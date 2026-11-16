@@ -7,6 +7,9 @@ publish.workspace = true
 
 [dependencies]
 hbs_rpc.workspace = true
+hbs_catalog.workspace = true
+serde = "=1.0.229"
+serde_json = { version = "=1.0.154", features = ["raw_value"] }
 
 [lints]
 workspace = true
