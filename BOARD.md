@@ -1,9 +1,9 @@
 # BOARD
-updated: 2026-11-16 22:14 | Instruction-Rev: 3 | main@d020b95 | origin: 미인증 | Codex 한도: 정상
+updated: 2026-11-16 22:19 | Instruction-Rev: 3 | main@d020b95 | origin: 미인증 | Codex 한도: 정상
 
 ## 사용자 요약 (5줄 이내)
-- M0 진행 중. T002(gpui 고정 빌드 S1)는 리뷰 PASS로 끝났다. T001(뼈대와 gate)은 "수정 필요"로 돌아와 dev-a가 r2를 고치는 중이다(22:03 배분). T003(ACP·MCP 스파이크)은 리뷰 중, T004(한글 IME 입력창 S2)는 dev-b 창의 대화상자 때문에 배분 대기다.
-- 스파이크 결과. S1·S4·S5(리뷰어가 다시 빌드하고 조사함): Zed v1.28.1 커밋에 고정한 gpui가 patch 없이 빌드되고 창이 뜬다. 전체 빌드 약 100~115초, 한 줄 수정 뒤 약 4초, release exe 9.9 MiB. Windows 의존 그래프에 GPL 계열과 허용 목록 밖 라이선스는 0건이다. S6·S7(개발자 보고, 리뷰 전): Claude와 Codex가 기존 로그인으로 ACP 연결, 편집, 권한 거절, 취소까지 된다.
+- M0 진행 중. 스파이크 T002(gpui 고정 빌드 S1)와 T003(ACP·MCP, S6·S7)은 리뷰 PASS로 끝났다. T001(뼈대와 gate)은 "수정 필요"로 돌아와 dev-a가 r2를 고치는 중이다(22:03 배분). T004(한글 IME 입력창 S2)는 dev-b 창의 대화상자 때문에 배분 대기다.
+- 스파이크 결과. S1·S4·S5(리뷰어가 다시 빌드하고 조사함): Zed v1.28.1 커밋에 고정한 gpui가 patch 없이 빌드되고 창이 뜬다. 전체 빌드 약 100~115초, 한 줄 수정 뒤 약 4초, release exe 9.9 MiB. Windows 의존 그래프에 GPL 계열과 허용 목록 밖 라이선스는 0건이다. S6·S7(리뷰어가 커밋된 기록과 대조함. 실제 관측은 다시 돌리지 않았다): Claude와 Codex가 기존 로그인으로 ACP 연결, 편집, 권한 거절, 취소까지 된다. Copilot은 미관측이다.
 - 결정 대기 4건(아래 표): dev-b 창에 떠 있는 `/new` 대화상자(1번을 골라야 T004가 나간다), dev-b를 `ccodex`만으로 다시 띄울지, 실제 에이전트를 띄우는 시험의 격리 방침, 라이선스 검사를 Windows 대상으로 한정할지.
 - 저장소가 이 디스크에만 있다. GitHub 인증 1회가 필요하다: 매니저 프롬프트에 `! git ls-remote https://github.com/youngjoon2/hb-studio.git`.
 - Copilot CLI 설치와 로그인은 스파이크 S6의 Copilot 부분 전까지 필요하다. 그 밖의 스파이크는 기다리지 않는다.
@@ -20,7 +20,7 @@ updated: 2026-11-16 22:14 | Instruction-Rev: 3 | main@d020b95 | origin: 미인�
 | 세션 | 종류 | pane | 작업 폴더 | 진행 작업 | last_seq |
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
-| reviewer-hbstudio | claude | w1:p3 | D:\hbstudio | T003 r1 검증 (요청 22:03). T001 r1 판정 21:46, T002 r1 판정과 S4·S5는 22:08에 냈다 | - |
+| reviewer-hbstudio | claude | w1:p3 | D:\hbstudio | 대기(T001 r2의 리뷰 요청을 기다린다). 판정: T001 r1 21:46, T002 r1과 S4·S5 22:08, T003 r1 22:17 | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T001 r2 (22:03 배분). `/new`를 보내지 않고 T003과 같은 대화에 보냈다: `/new`가 매니저가 답할 수 없는 대화상자를 띄우고(결정 대기 1번), Instruction-Rev가 2 그대로다. 21:32에 `ccodex`만으로 재실행한 세션(하단 표시 "GPT-6-Astra xhigh") | 103 |
 | dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | **대화상자가 떠 있다(21:43, `/new` 뒤. 결정 대기 1번). 이 창에 아무것도 보내지 않는다.** herdr 상태는 `done`, seq 89 그대로라 `ops\dispatch.ps1`의 사전 확인이 이 대화상자를 잡지 못한다. 해소 뒤 T004 r1 배분. 기존 세션(매니저가 `-m`, `-c`를 붙여 띄운 것) | 89 |
 
@@ -29,7 +29,7 @@ updated: 2026-11-16 22:14 | Instruction-Rev: 3 | main@d020b95 | origin: 미인�
 |---|---|---|---|---|---|---|---|
 | T001 | 워크스페이스 뼈대와 gate | dev-a | dispatched (r2 22:03, `fix-r2.md`. r1 판정 21:46 "수정 필요": F1 주요, F2 경미. r1 시험 병합 트리 2197b51의 gate는 PASS) | r2 | task/T001-workspace-gate | 2ead586b308f7e817835ffc2bca3c33e8c28d18b (r1) | 보고 대기 → 인수 점검(매니저) → 리뷰(T003보다 먼저) |
 | T002 | gpui 고정 빌드 스파이크 (S1) | dev-b | approved (판정 22:08 PASS, 경미 F1 하나. 병합하지 않는 스파이크라 여기서 끝난다. S4·S5 수령) | r1 | task/T002-gpui-spike | 37f71b7d670bcbb2b4addcbaf7dd8793e9758b60 | 없음. 결과는 `dependencies.md`와 결정 대기 4번으로 넘겼다 |
-| T003 | ACP 에이전트와 MCP 전달 스파이크 (S6·S7). 병합하지 않는 스파이크 | dev-a | in_review (보고 21:59, 인수 22:01) | r1 | task/T003-acp-spike | 924e9fd59606e5262ce4828a45af9b21dc45dc2f | 검증(리뷰어). Copilot 부분은 CLI 설치 뒤 별도 관측 |
+| T003 | ACP 에이전트와 MCP 전달 스파이크 (S6·S7). 병합하지 않는 스파이크 | dev-a | approved (판정 22:17 PASS, 경미 F1 하나. 병합하지 않는 스파이크라 여기서 끝난다) | r1 | task/T003-acp-spike | 924e9fd59606e5262ce4828a45af9b21dc45dc2f | 없음. Copilot 부분은 CLI 설치와 결정 대기 3번 뒤 별도 작업 |
 | T004 | 한글 IME 입력창 스파이크 (S2). 병합하지 않는 스파이크, 기준은 T002 커밋 | dev-b | ready (dev-b 창의 대화상자 해소 대기) | r1 | task/T004-ime-input | - | 결정 대기 1번 → 배분(매니저) |
 
 ## 리뷰 대기열
@@ -37,7 +37,7 @@ updated: 2026-11-16 22:14 | Instruction-Rev: 3 | main@d020b95 | origin: 미인�
 |---|---|---|---|---|
 | T001 | r1 | 2ead586b308f7e817835ffc2bca3c33e8c28d18b | 2026-11-16 21:31 | 판정 21:46: 수정 필요 (`review-r1.md`) |
 | T002 | r1 (+S4, S5) | 37f71b7d670bcbb2b4addcbaf7dd8793e9758b60 | 2026-11-16 21:36 | 판정 22:08: PASS (`review-r1.md`). S4 `s4-build.md`, S5 `s5-licenses.md` |
-| T003 | r1 | 924e9fd59606e5262ce4828a45af9b21dc45dc2f | 2026-11-16 22:04 | 요청함 (T001 r2가 보고되면 그쪽이 먼저) |
+| T003 | r1 | 924e9fd59606e5262ce4828a45af9b21dc45dc2f | 2026-11-16 22:04 | 판정 22:17: PASS (`review-r1.md`) |
 
 ## 다음 작업 후보 (지시서 미작성)
 - 무손실 문서 코어 1차 (`hbs_doc` 접점 제안 포함). dev-a.
@@ -47,8 +47,9 @@ updated: 2026-11-16 22:14 | Instruction-Rev: 3 | main@d020b95 | origin: 미인�
   - 결정 대기 1·3·4번의 답이 온 뒤: `herdr.md` 7절(`/new` 대화상자), `dependencies.md` 5장(검사 범위)과 ADR.
   - `ops\dispatch.ps1`이 보내기 전에 화면의 대화상자 표시를 보고 거절하게 할지. 지금은 매니저가 직접 화면을 읽는다.
 - M1의 UI 뼈대 지시서에 넣을 것(T002 리뷰): 제품 exe는 탐색기에서 실행했을 때 콘솔 창이 함께 뜨지 않는다(스파이크 exe는 콘솔 서브시스템이었다). gpui 예제를 고쳐 쓴 코드는 `quality-rules.md` LC-3대로 파일 머리 주석과 고지문 양쪽에 출처를 남긴다(T002 리뷰 F1). 정상 닫기(Alt+F4, 제목 표시줄)로 프로세스가 끝나는지는 아직 아무도 확인하지 못했다. dev 빌드는 실행 중에 cargo 캐시의 셰이더 소스를 읽으므로 배포 확인은 release로 한다.
-- M5(AI 대화) 지시서에 반영할 것. 출처는 T003 보고서 7절이고 리뷰어 확인 전이다: Codex는 workspace-write 모드에서 편집과 셸을 권한 요청 없이 실행한다(권한 요청 거절만으로 셸을 막지 못한다). 클라이언트의 fs·terminal 능력을 꺼도 에이전트는 자체 도구로 파일을 바꾼다. 에이전트는 사용자의 기존 설정에 있는 MCP 서버를 그대로 띄운다(세션에 넘긴 목록이 허용 목록이 아니다). 임시 작업 폴더를 줘도 상위 저장소 정보가 보인다. Codex 0.167은 무상태 방식(2026-07-28) 전용 MCP 서버에 붙지 못한다. 턴 취소와 프로세스 정리는 따로다.
-- T003 브랜치의 기록에는 사용자 환경 정보가 들어 있다(다른 MCP 서버·스킬의 이름과 설명, 사용자 홈 아래 경로의 남은 부분). 지시서의 민감 정보 목록에 없던 종류다. task 브랜치는 push하지 않는다. 이 기록을 main의 fixture로 옮기는 작업에서는 그 정보를 걷어내는 것을 수용 기준에 넣는다. 리뷰어에게 종류와 건수의 목록을 요청했다(`tasks\T003-acp-spike\review-notes-r1-add1.md`).
+- dev-a worktree의 `target\T003-local-artifacts` 안에 사용자의 Codex 설치를 가리키는 junction이 남아 있다(dev-a가 T001 r2를 시작하며 T003의 산출물을 그리로 옮겼다). junction을 따라가는 재귀 삭제가 그 설치를 지울 수 있다(T003 리뷰 F1). 매니저가 22:18에 확인한 것: 설치된 패키지의 `codex.exe` 해시가 T003이 정리 전에 기록한 값과 같고 `codex --version`이 0.167.0을 낸다. 다음 dev-a 지시에 "대상을 건드리지 않고 junction을 없애고, 설치가 그대로인지 확인한 방법을 보고한다"를 넣는다. Copilot 관측을 다시 할 때는 준비 단계가 사용자 설치를 가리키는 junction을 만들지 않게 한다.
+- M5(AI 대화) 지시서에 반영할 것. 출처는 T003 보고서 7절이고 리뷰어가 커밋된 기록으로 확인했다(T003 리뷰 "수용 기준 대조" 7): Codex는 workspace-write 모드에서 편집과 셸을 권한 요청 없이 실행한다(권한 요청 거절만으로 셸을 막지 못한다). 클라이언트의 fs·terminal 능력을 꺼도 에이전트는 자체 도구로 파일을 바꾼다. 에이전트는 사용자의 기존 설정에 있는 MCP 서버를 그대로 띄운다(세션에 넘긴 목록이 허용 목록이 아니다). 임시 작업 폴더를 줘도 상위 저장소 정보가 보인다. Codex 0.167은 무상태 방식(2026-07-28) 전용 MCP 서버에 붙지 못한다. 턴 취소와 프로세스 정리는 따로다.
+- T003 브랜치의 기록에는 사용자 환경 정보가 들어 있다(다른 MCP 서버·스킬의 이름과 설명, 사용자 홈 아래 경로의 남은 부분). 지시서의 민감 정보 목록에 없던 종류다. task 브랜치는 push하지 않는다. 이 기록을 main의 fixture로 옮기는 작업에서는 그 정보를 걷어내는 것을 수용 기준에 넣는다. 종류와 건수의 목록은 `tasks\T003-acp-spike\review-r1.md`의 "커밋된 기록에 든 사용자 환경 정보"에 있다(프로세스 경로, 명령·스킬 목록, 계정 플랜 종류, 사용량 메타데이터, 상위 저장소 정보).
 - 스파이크 지시서를 쓸 때: 브랜치에만 있는 `.gitignore`로 무시한 산출물은 다른 작업 브랜치로 옮기면 untracked가 되어 gate의 경로 검사에 걸린다(T003의 `spikes/acp/downloads` 등). 내려받거나 생성한 것을 `target\` 아래에 두게 하거나, 작업을 바꿀 때 치우게 한다.
 - gate 후속(T001 병합 뒤, 작은 작업 하나로. 출처: `tasks\T001-workspace-gate\review-r1.md`의 "확인하지 못한 것"): 이유 없는 `#[allow]`가 통과하는 것(LN-4), `clippy.toml`·`rustfmt.toml`이 보호 경로가 아닌 것(`AGENTS.md` 6절 개정이 따른다), gpui 계열이 같은 커밋인지의 검사, 외부 의존이 처음 들어올 때 출처 검사의 실제 동작 확인.
 
