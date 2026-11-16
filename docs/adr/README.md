@@ -37,3 +37,4 @@ ADR(Architecture Decision Record)은 결정 하나를 짧게 적은 기록이다
 | 0006 | `0006-ai-via-acp-three-agents.md` | Claude·Codex·Copilot을 모두 ACP로 연결, 토큰은 다루지 않음 | 제품 책임자 | 2026-11-16 | 승인 |
 | 0007 | `0007-design-ownership-with-codex.md` | 매니저는 경계와 수용 기준만, 구체 설계는 Codex | 제품 책임자 | 2026-11-16 | 승인 |
 | 0008 | `0008-worktree-per-session.md` | 세션별 git worktree, 위치는 `D:\hbstudio-wt` | 제품 책임자 | 2026-11-16 | 승인 |
+| 0009 | `0009-zed-as-reference.md` | appearance·설정·AI 대화는 Zed 기준, 설정은 일곱 개 | 제품 책임자(지시), 매니저(적용) | 2026-11-17 | 승인 |
