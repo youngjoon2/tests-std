@@ -27,7 +27,7 @@ updated: 2026-11-16 21:52 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인�
 |---|---|---|---|---|---|---|---|
 | T001 | 워크스페이스 뼈대와 gate | dev-a | changes_requested (r1 판정 21:46 "수정 필요": F1 주요, F2 경미. 시험 병합 트리 2197b51의 gate는 PASS) | r2 | task/T001-workspace-gate | 2ead586b308f7e817835ffc2bca3c33e8c28d18b (r1) | dev-a의 T003 보고 뒤 `fix-r2.md` 배분(매니저) |
 | T002 | gpui 고정 빌드 스파이크 (S1) | dev-b | in_review (보고 21:34, 인수 21:35). 병합하지 않는 스파이크 | r1 | task/T002-gpui-spike | 37f71b7d670bcbb2b4addcbaf7dd8793e9758b60 | 검증 + S4·S5(리뷰어) |
-| T003 | ACP 에이전트와 MCP 전달 스파이크 (S6·S7) | dev-a | dispatched (21:33) | r1 | task/T003-acp-spike | - | 보고 대기 → 인수 점검(매니저) |
+| T003 | ACP 에이전트와 MCP 전달 스파이크 (S6·S7). 병합하지 않는 스파이크 | dev-a | in_review (보고 21:59, 인수 22:01) | r1 | task/T003-acp-spike | 924e9fd59606e5262ce4828a45af9b21dc45dc2f | 검증(리뷰어). Copilot 부분은 CLI 설치 뒤 별도 관측 |
 | T004 | 한글 IME 입력창 스파이크 (S2). 병합하지 않는 스파이크, 기준은 T002 커밋 | dev-b | ready (dev-b 창의 대화상자 해소 대기) | r1 | task/T004-ime-input | - | 결정 대기 1번 → 배분(매니저) |
 
 ## 리뷰 대기열
@@ -35,6 +35,7 @@ updated: 2026-11-16 21:52 | Instruction-Rev: 2 | main@3ba94e2 | origin: 미인�
 |---|---|---|---|---|
 | T001 | r1 | 2ead586b308f7e817835ffc2bca3c33e8c28d18b | 2026-11-16 21:31 | 판정 21:46: 수정 필요 (`review-r1.md`) |
 | T002 | r1 (+S4, S5) | 37f71b7d670bcbb2b4addcbaf7dd8793e9758b60 | 2026-11-16 21:36 | 요청함 |
+| T003 | r1 | 924e9fd59606e5262ce4828a45af9b21dc45dc2f | 2026-11-16 22:04 | 요청함 (T001 r2가 보고되면 그쪽이 먼저) |
 
 ## 다음 작업 후보 (지시서 미작성)
 - 무손실 문서 코어 1차 (`hbs_doc` 접점 제안 포함). dev-a.

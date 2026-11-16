@@ -42,6 +42,13 @@ r1의 판정은 "수정 필요"다. 리뷰어가 main@3ba94e2 위의 시험 병�
 - 브랜치는 r1과 같은 `task/T001-workspace-gate`다. 보고한 커밋 `2ead586b308f7e817835ffc2bca3c33e8c28d18b` 위에 새 커밋으로 쌓는다. 그 커밋을 다시 쓰지 않는다.
 - r1에서 확인된 수용 기준은 계속 통과해야 한다.
 
+## 작업 트리의 상태 (T003 직후에 이 회차를 한다)
+
+- worktree는 지금 `task/T003-acp-spike`에 있다. T003이 무시 처리한 파일이 남아 있다: `spikes/acp/downloads/`, `spikes/acp/runs/`, `spikes/acp/local-*.json`. 그 무시 규칙은 T003 브랜치의 `spikes/acp/.gitignore`에만 있다. 그래서 `task/T001-workspace-gate`로 옮기면 이 파일들이 untracked로 보이고, gate의 경로 검사와 "턴을 끝낼 때 깨끗한 작업 트리"에 걸린다.
+- 이 파일들을 T001의 변경에 넣지 않는다. 이 파일들 때문에 T001의 `.gitignore`, gate, 정책 파일을 고치지 않는다. 작업 트리에서 어떻게 치울지는 네가 정한다.
+- `downloads` 안에는 사용자의 기존 Codex 설치를 가리키는 junction이 있다(T003 보고서 1절). 치우는 과정에서 junction의 대상, 곧 사용자의 기존 설치에 있는 파일이 지워지거나 바뀌면 안 된다. 치운 뒤 그 설치가 그대로인지 확인한 방법을 보고서에 적는다.
+- worktree 밖으로 옮기지 않는다. T003 브랜치의 커밋은 건드리지 않는다.
+
 ## 보고
 
 - 파일: D:\hbstudio-wt\coord\tasks\T001-workspace-gate\report-r2.md (형식은 r1과 같다)
