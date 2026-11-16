@@ -1,6 +1,6 @@
 //! Lossless, read-only TC document core. No filesystem, command catalog or execution semantics.
 //!
-//! Assumptions HC-146..150 are exposed alongside readings; unresolved input is never defaulted.
+//! Assumptions HC-146..150 and HC-186..187 are exposed; unresolved input is never defaulted.
 //!
 //! ```
 //! use hbs_doc::{Document, fixtures};
@@ -49,7 +49,7 @@ const IDENTITY_BASIS: &[Assumption] = &[
 const TIME_BASIS: &[Assumption] = &[
     Assumption::Hc146Csv,
     Assumption::Hc147Header,
-    Assumption::WindowTimeDigitsProposal,
+    Assumption::Hc187WindowTimeDigits,
 ];
 
 /// Immutable original text with derived views. Editing/revision belong to the next task.
@@ -140,8 +140,25 @@ impl Document {
                 first_ending.get_or_insert(ending);
             }
             let text = &source[start..end];
-            // Document 02 section 1 L27: preserve, but do not count, comments and empty lines.
-            let kind = if text.is_empty() {
+            // HC-146: open-quote context takes precedence over physical comment/blank appearance.
+            let physical_uncertainty = if ambiguous_tail {
+                Some(Uncertainty::QuotedLineBreak)
+            } else if !text.is_empty() && text.trim().is_empty() {
+                Some(Uncertainty::WhitespaceOnlyLine)
+            } else {
+                None
+            };
+            let kind = if let Some(reason) = physical_uncertainty {
+                doc.diagnostics.push(Diagnostic {
+                    severity: Severity::Unresolved,
+                    kind: DiagnosticKind::Csv(reason),
+                    line: number,
+                    span: content,
+                });
+                // Do not tokenize a possible continuation as if it were an independent CSV record.
+                let row = doc.append_row(Vec::new(), number, content, Some(reason));
+                LineKind::Unresolved { row, reason }
+            } else if text.is_empty() {
                 LineKind::Blank
             } else if text.trim_start().starts_with('#') {
                 LineKind::Comment
@@ -153,14 +170,16 @@ impl Document {
                     ending != LineEnding::None,
                     &mut doc.diagnostics,
                 );
-                let context = ambiguous_tail.then_some(Uncertainty::QuotedLineBreak);
                 if cells
                     .iter()
                     .any(|cell| cell.decoded() == Err(Uncertainty::QuotedLineBreak))
                 {
                     ambiguous_tail = true;
-                }
-                if first_record && header_candidate(&cells) {
+                    first_record = false;
+                    let reason = Uncertainty::QuotedLineBreak;
+                    let row = doc.append_row(cells, number, content, Some(reason));
+                    LineKind::Unresolved { row, reason }
+                } else if first_record && header_candidate(&cells) {
                     first_record = false;
                     doc.header = Some(read_header(cells, number, content, &mut doc.diagnostics));
                     LineKind::Header
@@ -174,26 +193,7 @@ impl Document {
                             span: content,
                         });
                     }
-                    let id = RowId(doc.rows.len() + 1);
-                    if let Some(reason) = context {
-                        doc.diagnostics.push(Diagnostic {
-                            severity: Severity::Unresolved,
-                            kind: DiagnosticKind::Csv(reason),
-                            line: number,
-                            span: content,
-                        });
-                    }
-                    let row = read_row(
-                        cells,
-                        id,
-                        number,
-                        content,
-                        doc.header.as_ref(),
-                        context,
-                        &mut doc.diagnostics,
-                    );
-                    doc.rows.push(row);
-                    LineKind::Data(id)
+                    LineKind::Data(doc.append_row(cells, number, content, None))
                 }
             };
             doc.lines.push(Line {
@@ -220,6 +220,26 @@ impl Document {
         }
         doc.cases = structure(&doc.rows);
         doc
+    }
+
+    fn append_row(
+        &mut self,
+        cells: Vec<Cell>,
+        line: usize,
+        span: Span,
+        context: Option<Uncertainty>,
+    ) -> RowId {
+        let id = RowId(self.rows.len() + 1);
+        self.rows.push(read_row(
+            cells,
+            id,
+            line,
+            span,
+            self.header.as_ref(),
+            context,
+            &mut self.diagnostics,
+        ));
+        id
     }
 
     pub fn source(&self) -> &str {
@@ -258,7 +278,7 @@ impl Document {
         &self.diagnostics
     }
     pub fn encoding_assumption(&self) -> Assumption {
-        Assumption::Utf8Only
+        Assumption::Hc186Utf8Only
     }
 }
 
@@ -383,6 +403,7 @@ fn read_row(
         && cells.iter().all(|cell| cell.decoded().is_ok());
     let usable_header = header.filter(|header| header.status != HeaderStatus::Unresolved);
     if let Some(header) = header
+        && context.is_none()
         && cells.len() != header.cells.len()
     {
         diagnostics.push(Diagnostic {
@@ -468,7 +489,9 @@ fn integer(
         Input::DashAsEmpty => Input::DashAsEmpty,
         Input::Unresolved(reason) => Input::Unresolved(reason),
         Input::Value(value) => {
-            let reason = if !time && value == "0" {
+            let reason = if !time && value.trim() != value {
+                Some(Uncertainty::SurroundingWhitespace)
+            } else if !time && value == "0" {
                 Some(Uncertainty::ZeroIdentity)
             } else if !time && value.starts_with('0') {
                 Some(Uncertainty::LeadingZeroIdentity)

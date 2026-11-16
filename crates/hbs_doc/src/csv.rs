@@ -100,9 +100,8 @@ pub(crate) fn cells(
                         break;
                     }
                 } else {
-                    if bytes[end] == b'#' {
-                        problem = Some(Uncertainty::HashInsideQuotes);
-                    }
+                    // HC-146 (r2): # within this physical cell is ordinary content.
+                    // A # at the start of a continuation line is handled by Document's unresolved context.
                     decoded.push(bytes[end]);
                     end += 1;
                     boundaries.push(offset + end);

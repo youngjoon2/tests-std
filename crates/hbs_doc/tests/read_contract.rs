@@ -38,7 +38,7 @@ fn every_shared_fixture_roundtrips() {
         let doc = Document::parse(fixture.bytes).unwrap();
         assert_eq!(doc.serialize(), fixture.bytes, "{}", fixture.name);
         assert_eq!(doc.as_bytes(), fixture.bytes);
-        assert_eq!(doc.encoding_assumption(), Assumption::Utf8Only);
+        assert_eq!(doc.encoding_assumption(), Assumption::Hc186Utf8Only);
     }
 }
 
@@ -124,7 +124,7 @@ fn ids_are_unique_for_identical_and_broken_rows_and_not_serialized() {
     let source = format!("{HEADER}\n1,1,Fake,,0,same\n1,1,Fake,,0,same\nbroken\nbroken");
     let doc = Document::from_text(&source);
     // I2; document 02 section 5 L83-84. This is identity within one parsed document only.
-    let ids: std::collections::BTreeSet<_> = doc.rows().iter().map(|row| row.id).collect();
+    let ids: std::collections::HashSet<_> = doc.rows().iter().map(|row| row.id).collect();
     assert_eq!(ids.len(), 4);
     for row in doc.rows() {
         assert_eq!(doc.row(row.id).unwrap().line, row.line);
@@ -422,7 +422,7 @@ fn identity_notations_with_undefined_meaning_are_unresolved() {
 
 #[test]
 fn window_time_is_only_a_digit_reading_not_an_execution_rule() {
-    // T005 criterion 12 proposal; document 02 section 1 L20 leaves notation unspecified.
+    // HC-187 (registered in T005 r2); document 02 section 1 L20 itself leaves notation unspecified.
     for (text, expected) in [
         ("0", Input::Value(0)),
         ("001", Input::Value(1)),
@@ -446,7 +446,7 @@ fn window_time_is_only_a_digit_reading_not_an_execution_rule() {
                 doc.rows()[0]
                     .window_time
                     .assumptions
-                    .contains(&Assumption::WindowTimeDigitsProposal)
+                    .contains(&Assumption::Hc187WindowTimeDigits)
             );
         }
     }
@@ -485,7 +485,7 @@ fn undefined_params_forms_remain_unresolved() {
 }
 
 #[test]
-fn duplicate_keys_do_not_choose_a_value_and_lookup_does_not_casefold() {
+fn duplicate_keys_do_not_choose_a_value() {
     // HC-150: duplicate key policy and case equivalence are not defined.
     let doc = params_document("key=one;key=two;Other=three");
     assert!(
@@ -495,24 +495,11 @@ fn duplicate_keys_do_not_choose_a_value_and_lookup_does_not_casefold() {
         doc.rows()[0].params.input,
         Input::Unresolved(Uncertainty::DuplicateParamKey)
     );
-    let doc = params_document("Key=one;key=two");
-    assert_eq!(
-        pair(&doc.rows()[0].params, "Key").value,
-        Input::Value(ParamValue::Text("one".into()))
-    );
-    assert_eq!(
-        pair(&doc.rows()[0].params, "key").value,
-        Input::Value(ParamValue::Text("two".into()))
-    );
-    assert!(matches!(
-        doc.rows()[0].params.lookup("KEY"),
-        ParamLookup::Missing
-    ));
 }
 
 #[test]
-fn quoted_line_break_and_hash_do_not_gain_unverified_semantics() {
-    // HC-146: multiline cells and # within quotes are explicitly unresolved.
+fn quoted_line_break_does_not_gain_unverified_semantics() {
+    // HC-146 (r2): multiline records and physical line classification are unresolved.
     let doc = Document::parse(fixture("quoted-newline.csv")).unwrap();
     assert!(
         doc.diagnostics()
@@ -524,14 +511,287 @@ fn quoted_line_break_and_hash_do_not_gain_unverified_semantics() {
         doc.rows().last().unwrap().tc.input,
         Input::Unresolved(Uncertainty::QuotedLineBreak)
     );
-    let doc = parse_row("1,1,Fake,,0,\"# in quotes\"");
-    assert_eq!(doc.rows().len(), 1);
     assert!(
         doc.diagnostics()
             .iter()
-            .any(|d| d.kind == DiagnosticKind::Csv(Uncertainty::HashInsideQuotes))
+            .all(|d| d.severity != Severity::Error)
     );
-    assert!(matches!(doc.lines()[1].kind, LineKind::Data(_)));
+}
+
+#[test]
+fn case_variant_keys_are_unresolved_in_input_and_all_related_queries() {
+    // T005 r2 F1; HC-150 leaves key case equivalence undefined, including exact queries in a collision.
+    for params in [
+        "Key=one;key=two",
+        "key=one;Key=two",
+        "key=one;key=two;KEY=three",
+        "É=one;é=two",
+    ] {
+        let doc = params_document(params);
+        let input = &doc.rows()[0].params;
+        assert_eq!(input.input, Input::Unresolved(Uncertainty::ParamKeyCase));
+        assert_eq!(input.pairs.len(), params.split(';').count());
+        assert!(
+            input
+                .pairs
+                .iter()
+                .all(|pair| pair.value == Input::Unresolved(Uncertainty::ParamKeyCase))
+        );
+        let queries = if params.starts_with('É') {
+            vec!["É", "é"]
+        } else {
+            vec!["Key", "key", "KEY"]
+        };
+        for query in queries {
+            let ParamLookup::Unresolved {
+                reason,
+                candidates,
+                diagnostics,
+            } = input.lookup(query)
+            else {
+                panic!("case-dependent query {query} must not resolve to Unique/Missing/Ambiguous");
+            };
+            assert_eq!(reason, Uncertainty::ParamKeyCase);
+            assert_eq!(candidates.len(), input.pairs.len());
+            assert_eq!(diagnostics.len(), input.pairs.len());
+            for diagnostic in &diagnostics {
+                assert_eq!(
+                    diagnostic.kind,
+                    DiagnosticKind::Params(Uncertainty::ParamKeyCase)
+                );
+                assert_eq!(diagnostic.severity, Severity::Unresolved);
+                assert_eq!(diagnostic.line, 2);
+                assert!(doc.text(diagnostic.span).is_some());
+            }
+        }
+        let diagnostics: Vec<_> = doc
+            .diagnostics()
+            .iter()
+            .filter(|d| d.kind == DiagnosticKind::Params(Uncertainty::ParamKeyCase))
+            .collect();
+        assert_eq!(diagnostics.len(), input.pairs.len());
+        assert!(
+            diagnostics
+                .iter()
+                .all(|d| d.severity == Severity::Unresolved)
+        );
+        assert_eq!(
+            doc.rows()[0].cell(Column::Params).unwrap().decoded(),
+            Ok(params)
+        );
+        assert_eq!(doc.serialize(), doc.source().as_bytes());
+    }
+}
+
+#[test]
+fn case_only_query_mismatch_is_not_absence_and_carries_a_source_diagnostic() {
+    // T005 r2 F1 / document 03 section 3 L43: a consumer must not infer absent waitTime here.
+    let doc = params_document("WaitTime=100");
+    let params = &doc.rows()[0].params;
+    let ParamLookup::Unresolved {
+        reason,
+        candidates,
+        diagnostics,
+    } = params.lookup("waitTime")
+    else {
+        panic!("case-only mismatch must be unresolved");
+    };
+    assert_eq!(reason, Uncertainty::ParamKeyCase);
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0].key.as_deref(), Some("WaitTime"));
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0].line, 2);
+    assert_eq!(diagnostics[0].severity, Severity::Unresolved);
+    assert_eq!(
+        diagnostics[0].kind,
+        DiagnosticKind::Params(Uncertainty::ParamKeyCase)
+    );
+    assert_eq!(doc.text(diagnostics[0].span), Some("WaitTime=100"));
+    // Without a case conflict, the exact spelling is present and an unrelated key is still absent.
+    assert_eq!(
+        pair(params, "WaitTime").value,
+        Input::Value(ParamValue::Text("100".into()))
+    );
+    assert!(matches!(params.lookup("unrelated"), ParamLookup::Missing));
+}
+
+#[test]
+fn multiline_review_reproduction_does_not_assert_errors_comments_or_blanks() {
+    // T005 r2 F2 exact reproduction; HC-146 does not define whether lines 2-5 are one record.
+    let source = format!("{HEADER}\n1,1,F,\"a=1\n# looks like comment\n\nb=2\",0,d\n2,1,G,,0,d\n");
+    let doc = Document::from_text(&source);
+    assert_eq!(doc.lines().len(), 6);
+    assert_eq!(doc.rows().len(), 5);
+    assert!(doc.test_cases().is_empty());
+    assert!(
+        doc.diagnostics()
+            .iter()
+            .all(|d| d.severity == Severity::Unresolved)
+    );
+    assert!(
+        !doc.diagnostics()
+            .iter()
+            .any(|d| matches!(d.kind, DiagnosticKind::ColumnCount { .. }))
+    );
+    for line in &doc.lines()[1..] {
+        let LineKind::Unresolved { row, reason } = line.kind else {
+            panic!("line {} must be unresolved", line.number);
+        };
+        assert_eq!(reason, Uncertainty::QuotedLineBreak);
+        let row = doc.row(row).unwrap();
+        assert_eq!(
+            row.tc.input,
+            Input::Unresolved(Uncertainty::QuotedLineBreak)
+        );
+        assert_eq!(
+            row.sequence.input,
+            Input::Unresolved(Uncertainty::QuotedLineBreak)
+        );
+        assert!(doc.diagnostics().iter().any(|d| d.line == line.number
+            && d.kind == DiagnosticKind::Csv(Uncertainty::QuotedLineBreak)));
+    }
+    assert_eq!(
+        doc.text(doc.lines()[2].content),
+        Some("# looks like comment")
+    );
+    assert_eq!(doc.text(doc.lines()[3].content), Some(""));
+    assert_eq!(doc.serialize(), source.as_bytes());
+    // Even a final quote-looking fragment cannot be diagnosed as an independently broken record.
+    let eof = Document::from_text(&format!("{HEADER}\n1,1,F,\"open\n\"still open"));
+    assert!(
+        eof.diagnostics()
+            .iter()
+            .all(|d| d.severity == Severity::Unresolved)
+    );
+}
+
+#[test]
+fn surrounding_identity_whitespace_is_unresolved_not_a_decimal_error() {
+    // T005 r2 F3; HC-149 does not authorize trimming or rejection of surrounding whitespace.
+    for number in [" 1", "1 ", "\t1", "1\t", "\u{3000}1", "1\u{3000}"] {
+        for column in [Column::Tc, Column::Sequence] {
+            let source = if column == Column::Tc {
+                format!("{number},1,F,,0,d")
+            } else {
+                format!("1,{number},F,,0,d")
+            };
+            let doc = parse_row(&source);
+            let row = &doc.rows()[0];
+            let reading = if column == Column::Tc {
+                &row.tc
+            } else {
+                &row.sequence
+            };
+            assert_eq!(
+                reading.input,
+                Input::Unresolved(Uncertainty::SurroundingWhitespace)
+            );
+            assert_eq!(doc.text(row.cell(column).unwrap().span()), Some(number));
+            assert!(doc.test_cases().is_empty());
+            let diagnostic = doc
+                .diagnostics()
+                .iter()
+                .find(|d| {
+                    d.kind
+                        == DiagnosticKind::Integer {
+                            column,
+                            reason: Uncertainty::SurroundingWhitespace,
+                        }
+                })
+                .unwrap();
+            assert_eq!(diagnostic.severity, Severity::Unresolved);
+            assert_eq!(doc.text(diagnostic.span), Some(number));
+            assert!(
+                doc.diagnostics()
+                    .iter()
+                    .all(|d| d.severity != Severity::Error)
+            );
+        }
+    }
+}
+
+#[test]
+fn whitespace_only_lines_have_their_own_unresolved_classification() {
+    // T005 r2 F3; no documented equation between whitespace-only and empty physical lines.
+    for whitespace in ["   ", "\t", " \t\u{3000}"] {
+        let source = format!("{HEADER}\n{whitespace}\n1,1,F,,0,d\n");
+        let doc = Document::from_text(&source);
+        let LineKind::Unresolved { row, reason } = doc.lines()[1].kind else {
+            panic!("whitespace is unresolved");
+        };
+        assert_eq!(reason, Uncertainty::WhitespaceOnlyLine);
+        assert_eq!(doc.row(row).unwrap().tc.input, Input::Unresolved(reason));
+        assert!(
+            doc.diagnostics()
+                .iter()
+                .all(|d| d.severity != Severity::Error)
+        );
+        assert!(
+            doc.diagnostics()
+                .iter()
+                .any(|d| d.line == 2 && d.kind == DiagnosticKind::Csv(reason))
+        );
+        assert_eq!(doc.text(doc.lines()[1].content), Some(whitespace));
+        assert_eq!(doc.test_cases()[0].slots[0].rows, vec![doc.rows()[1].id]);
+        assert_eq!(doc.serialize(), source.as_bytes());
+    }
+    // The deferred comment-leading-whitespace policy is unchanged (str::trim_start).
+    let doc = Document::from_text(&format!("\t\u{3000}# comment\n\n{HEADER}\n"));
+    assert_eq!(doc.lines()[0].kind, LineKind::Comment);
+    assert_eq!(doc.lines()[1].kind, LineKind::Blank);
+    assert_eq!(doc.header().unwrap().line, 3);
+}
+
+#[test]
+fn non_line_initial_hashes_and_fully_quoted_records_are_readable() {
+    // Manager's amended HC-146 + HC-147: # in TC# and ordinary cell contents is not a comment.
+    let source = "\"TC#\",\"Sequence\",\"Command\",\"Params\",\"WindowTime\",\"Description\"\n\"1\",\"1\",\"F\",\"key=value#tag\",\"0\",\"fake # description\"\n\"1\",\"1\",\"G\",\"key=\"\"a#b;c=d\"\"\",\"0\",\"fake\"\n";
+    let doc = Document::from_text(source);
+    assert_eq!(doc.header().unwrap().status, HeaderStatus::Canonical);
+    assert_eq!(doc.header().unwrap().cells[0].decoded(), Ok("TC#"));
+    assert!(doc.diagnostics().is_empty());
+    assert_eq!(doc.test_cases().len(), 1);
+    assert_eq!(doc.test_cases()[0].slots[0].rows.len(), 2);
+    assert_eq!(
+        pair(&doc.rows()[0].params, "key").value,
+        Input::Value(ParamValue::Text("value#tag".into()))
+    );
+    assert_eq!(
+        pair(&doc.rows()[1].params, "key").value,
+        Input::Value(ParamValue::Text("a#b;c=d".into()))
+    );
+    assert_eq!(doc.serialize(), source.as_bytes());
+    for description in ["# unquoted content", "\"# quoted content\""] {
+        let doc = parse_row(&format!("1,1,F,,0,{description}"));
+        assert!(doc.diagnostics().is_empty());
+        assert!(matches!(doc.lines()[1].kind, LineKind::Data(_)));
+        assert_eq!(doc.test_cases().len(), 1);
+    }
+}
+
+#[test]
+fn registered_assumptions_are_exposed_with_their_hc_ids() {
+    // T005 r2 manager decision, HC-186/187 (including leading-zero decimal WindowTime).
+    let doc = parse_row("1,1,F,,001,d");
+    assert_eq!(doc.encoding_assumption(), Assumption::Hc186Utf8Only);
+    assert_eq!(doc.encoding_assumption().contract_id(), "HC-186");
+    assert_eq!(doc.rows()[0].window_time.input, Input::Value(1));
+    assert!(
+        doc.rows()[0]
+            .window_time
+            .assumptions
+            .contains(&Assumption::Hc187WindowTimeDigits)
+    );
+    assert_eq!(Assumption::Hc187WindowTimeDigits.contract_id(), "HC-187");
+    assert_eq!(Assumption::Hc146Csv.contract_id(), "HC-146");
+    assert_eq!(
+        Document::from_text("\u{feff}").serialize(),
+        "\u{feff}".as_bytes()
+    );
+    assert!(matches!(
+        Document::parse(&[0xff]),
+        Err(ParseError::InvalidUtf8 { .. })
+    ));
 }
 
 #[test]

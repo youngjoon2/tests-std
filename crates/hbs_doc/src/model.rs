@@ -9,25 +9,25 @@ pub struct Span {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Assumption {
-    Utf8Only,
+    Hc186Utf8Only,
     Hc146Csv,
     Hc147Header,
     Hc148Dash,
     Hc149Identity,
     Hc150Params,
-    /// T005 proposal: only ASCII digits are read as a WindowTime integer.
-    WindowTimeDigitsProposal,
+    Hc187WindowTimeDigits,
 }
 
 impl Assumption {
-    pub fn contract_id(self) -> Option<&'static str> {
+    pub fn contract_id(self) -> &'static str {
         match self {
-            Self::Hc146Csv => Some("HC-146"),
-            Self::Hc147Header => Some("HC-147"),
-            Self::Hc148Dash => Some("HC-148"),
-            Self::Hc149Identity => Some("HC-149"),
-            Self::Hc150Params => Some("HC-150"),
-            Self::Utf8Only | Self::WindowTimeDigitsProposal => None,
+            Self::Hc146Csv => "HC-146",
+            Self::Hc147Header => "HC-147",
+            Self::Hc148Dash => "HC-148",
+            Self::Hc149Identity => "HC-149",
+            Self::Hc150Params => "HC-150",
+            Self::Hc186Utf8Only => "HC-186",
+            Self::Hc187WindowTimeDigits => "HC-187",
         }
     }
 }
@@ -42,7 +42,7 @@ pub enum Uncertainty {
     QuotedLineBreak,
     MixedLineEndings,
     LoneCarriageReturn,
-    HashInsideQuotes,
+    WhitespaceOnlyLine,
     DashIdentity,
     EmptyIdentity,
     ZeroIdentity,
@@ -57,6 +57,7 @@ pub enum Uncertainty {
     SurroundingWhitespace,
     EmptyParamPair,
     DuplicateParamKey,
+    ParamKeyCase,
     InvalidParamPair,
 }
 
@@ -166,8 +167,14 @@ impl fmt::Display for ParseError {
 
 impl std::error::Error for ParseError {}
 
-/// Opaque document-local identity. Not a CSV number or an external locator.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// Opaque document-local identity. Equality/hash only; no file or execution order.
+/// Use `Document::rows()` or the slot's row list for file order.
+///
+/// ```compile_fail
+/// use hbs_doc::RowId;
+/// fn ordered(a: RowId, b: RowId) -> bool { a < b }
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct RowId(pub(crate) usize);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -184,6 +191,11 @@ pub enum LineKind {
     Comment,
     Header,
     Data(RowId),
+    /// Physical row whose classification is not established (including possible cell continuations).
+    Unresolved {
+        row: RowId,
+        reason: Uncertainty,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

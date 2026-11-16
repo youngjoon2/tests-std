@@ -50,7 +50,7 @@ fn csv_like() -> impl Strategy<Value = String> {
 fn assert_view_integrity(doc: &Document) {
     // I1, ER-2, WU-7: byte spans partition the input and always land on UTF-8 boundaries.
     let mut offset = doc.bom().map_or(0, |span| span.end);
-    let mut ids = std::collections::BTreeSet::new();
+    let mut ids = std::collections::HashSet::new();
     for line in doc.lines() {
         assert_eq!(line.span.start, offset);
         assert!(doc.text(line.span).is_some());
@@ -78,7 +78,7 @@ fn assert_view_integrity(doc: &Document) {
         assert!(doc.text(diagnostic.span).is_some());
         assert!(diagnostic.line >= 1 && diagnostic.line <= doc.lines().len().max(1));
     }
-    let mut grouped = std::collections::BTreeSet::new();
+    let mut grouped = std::collections::HashSet::new();
     for tc in doc.test_cases() {
         for slot in &tc.slots {
             let mut previous_line = 0;
@@ -135,7 +135,7 @@ proptest! {
 
     #[test]
     fn quoted_csv_values_decode_without_normalization(
-        chars in proptest::collection::vec(any::<char>().prop_filter("HC-146 unresolved multiline/# excluded", |c| !matches!(c, '\r' | '\n' | '#')), 0..160)
+        chars in proptest::collection::vec(any::<char>().prop_filter("HC-146 unresolved multiline excluded", |c| !matches!(c, '\r' | '\n')), 0..160)
     ) {
         // HC-146: quote escaping only, independent expected decoded payload.
         let value: String = chars.into_iter().collect();

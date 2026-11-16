@@ -24,6 +24,7 @@ pub struct Params {
     pub input: Input<()>,
     pub pairs: Vec<ParamPair>,
     pub assumptions: &'static [Assumption],
+    line: usize,
 }
 
 #[derive(Debug)]
@@ -31,21 +32,50 @@ pub enum ParamLookup<'a> {
     Missing,
     Unique(&'a ParamPair),
     Ambiguous(Vec<&'a ParamPair>),
-    Unresolved(Uncertainty),
+    Unresolved {
+        reason: Uncertainty,
+        candidates: Vec<&'a ParamPair>,
+        /// Query-dependent uncertainty, in the original document's coordinates.
+        diagnostics: Vec<Diagnostic>,
+    },
 }
 
 impl Params {
-    /// Exact text lookup only; makes no assertion about hilbench's key case equivalence.
+    /// Never resolves a case variant as either an exact match or an absent key (HC-150).
     pub fn lookup(&self, key: &str) -> ParamLookup<'_> {
+        let query_case = case_candidate_key(key);
         let matches: Vec<_> = self
             .pairs
             .iter()
-            .filter(|pair| pair.key.as_deref() == Some(key))
+            .filter(|pair| {
+                pair.key
+                    .as_deref()
+                    .is_some_and(|stored| case_candidate_key(stored) == query_case)
+            })
             .collect();
+        if matches.iter().any(|pair| pair.key.as_deref() != Some(key)) {
+            return ParamLookup::Unresolved {
+                reason: Uncertainty::ParamKeyCase,
+                diagnostics: matches
+                    .iter()
+                    .map(|pair| Diagnostic {
+                        severity: Severity::Unresolved,
+                        kind: DiagnosticKind::Params(Uncertainty::ParamKeyCase),
+                        line: self.line,
+                        span: pair.span,
+                    })
+                    .collect(),
+                candidates: matches,
+            };
+        }
         match matches.as_slice() {
             [pair] => ParamLookup::Unique(pair),
             [] => match self.input {
-                Input::Unresolved(reason) => ParamLookup::Unresolved(reason),
+                Input::Unresolved(reason) => ParamLookup::Unresolved {
+                    reason,
+                    candidates: Vec::new(),
+                    diagnostics: Vec::new(),
+                },
                 _ => ParamLookup::Missing,
             },
             _ => ParamLookup::Ambiguous(matches),
@@ -57,6 +87,7 @@ impl Params {
             input: Input::Unresolved(reason),
             pairs: Vec::new(),
             assumptions: &[],
+            line: 0,
         }
     }
 }
@@ -70,6 +101,7 @@ pub(crate) fn parse(cell: &Cell, line: usize, diagnostics: &mut Vec<Diagnostic>)
             Assumption::Hc147Header,
             Assumption::Hc150Params,
         ],
+        line,
     };
     let text = match cell.input() {
         Input::Value(text) => text,
@@ -123,24 +155,34 @@ pub(crate) fn parse(cell: &Cell, line: usize, diagnostics: &mut Vec<Diagnostic>)
         diagnostics,
     ));
 
-    let mut seen = BTreeMap::new();
-    for index in 0..result.pairs.len() {
-        if let Some(key) = result.pairs[index].key.clone() {
-            if let Some(&previous) = seen.get(&key) {
-                let reason = Uncertainty::DuplicateParamKey;
-                for position in [previous, index] {
-                    let entry: &mut ParamPair = &mut result.pairs[position];
-                    entry.value = Input::Unresolved(reason);
-                    diagnostics.push(Diagnostic {
-                        severity: Severity::Unresolved,
-                        kind: DiagnosticKind::Params(reason),
-                        line,
-                        span: entry.span,
-                    });
-                }
-            } else {
-                seen.insert(key, index);
-            }
+    let mut groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (index, entry) in result.pairs.iter().enumerate() {
+        if let Some(key) = &entry.key {
+            groups
+                .entry(case_candidate_key(key))
+                .or_default()
+                .push(index);
+        }
+    }
+    for positions in groups.values().filter(|positions| positions.len() > 1) {
+        let first = &result.pairs[positions[0]].key;
+        let reason = if positions
+            .iter()
+            .all(|&index| &result.pairs[index].key == first)
+        {
+            Uncertainty::DuplicateParamKey
+        } else {
+            Uncertainty::ParamKeyCase
+        };
+        for &index in positions {
+            let entry = &mut result.pairs[index];
+            entry.value = Input::Unresolved(reason);
+            diagnostics.push(Diagnostic {
+                severity: Severity::Unresolved,
+                kind: DiagnosticKind::Params(reason),
+                line,
+                span: entry.span,
+            });
         }
     }
     if let Some(reason) = result.pairs.iter().find_map(|pair| match pair.value {
@@ -150,6 +192,12 @@ pub(crate) fn parse(cell: &Cell, line: usize, diagnostics: &mut Vec<Diagnostic>)
         result.input = Input::Unresolved(reason);
     }
     result
+}
+
+// Used only to flag a potential case equivalence, never to choose a value or rewrite a key.
+// Upper then lower also catches Unicode case expansions such as sharp-s vs SS.
+fn case_candidate_key(key: &str) -> String {
+    key.to_uppercase().to_lowercase()
 }
 
 fn pair(
