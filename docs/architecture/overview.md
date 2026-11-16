@@ -96,7 +96,7 @@ IO      hbs_hilbench, hbs_agent ─▶ hbs_rpc
 - 4장 표에서 따라 나오는 것: `hbs_ui`는 다른 `hbs_*` 모듈을 참조하지 않는다. `hbs_shell`은 특정 패널이나 도메인 타입을 참조하지 않는다. `hbs_project`는 UI 모듈을 참조하지 않는다. 뷰는 `hbs_project`, 순수 모듈, `hbs_ui`, `hbs_shell`을 쓸 수 있다.
 - 개발 전용 대역은 `hbs_hilbench_double`이라는 bin 전용 워크스페이스 패키지다. 대역 실행 파일이 `hbs_hilbench`의 해석 코드로 응답을 만들지 못하게 하고, 제품 모듈이 대역에 의존하지 못하게 아래 네 규칙을 gate가 검사한다. 같은 코드로 만들고 읽으면 오독이 테스트를 통과하기 때문이다. 계약 시험은 대역 패키지의 integration test에서 dev 의존을 사용한다. 대역의 실행 파일은 프로세스를 띄우지 않고 네트워크를 쓰지 않는다(R3을 제품 모듈로 한정하면서 빠진 것을 여기에 적는다).
 - `hbs_agent`가 `hbs_hilbench`에 의존하지 않게 두면 "hilbench 실행 기능 접근 금지"가 매니페스트로 확인된다. 이것은 권장 초안이고 에이전트 백엔드 접점 제안에서 확정한다.
-- TC 문서의 읽기·쓰기는 `hbs_project`의 책임이다. hilbench 결과 파일을 어느 모듈이 디스크에서 읽는지는 hilbench 클라이언트 접점 제안에서 정한다.
+- TC 문서의 읽기·쓰기는 `hbs_project`의 책임이다. AI 대화의 작업공간에 두는 사본은 사용자의 TC 파일이 아니다. 그 사본의 읽기와 쓰기는 `hbs_agent`가 하고, 작업공간의 자리는 호출자가 준다(T033의 결정). hilbench의 결과는 hilbench 측의 답(Q-37)이 오기 전에는 MCP 도구로 받는다고 가정한다. 디스크에서 읽게 되면 `hbs_project`가 읽고 `hbs_hilbench`가 바이트를 해석한다(M6 나눔의 결정).
 
 | 개발 전용 규칙 | `hbs_hilbench_double`의 의존 제약 |
 |---|---|

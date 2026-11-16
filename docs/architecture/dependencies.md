@@ -12,7 +12,7 @@ hbstudio가 쓸 수 있는 외부 크레이트, 요청 절차, 기각한 것과 
 | gpui_platform | gpui의 플랫폼 백엔드 선택 | UI 계층 | Apache-2.0 | 허용, 미도입 | gpui와 같은 커밋. S1의 최소 창은 실행 파일의 직접 의존으로 썼다 |
 | serde | 직렬화 | IO·모델·UI 계층 | MIT OR Apache-2.0 | 허용, 도입됨(=1.0.229. `hbs_rpc`의 일반 의존, T026: 겹친 키를 거절하는 읽기에 쓴다. derive는 쓰지 않는다. `hbs_hilbench`의 매니페스트에는 T022 때의 줄이 남아 있지만 T026 뒤로 쓰지 않는다. T027에서 지운다) | 순수 계층에서는 쓰지 않는다 |
 | serde_json | JSON(hilbench 응답, ACP, MCP, UI 상태 파일) | IO·모델·UI 계층, 개발 전용 대역 | MIT OR Apache-2.0 | 허용, 도입됨(=1.0.154. `hbs_rpc`(T014)와 `hbs_hilbench`(T022)의 일반 의존이고 feature는 `raw_value`다. 대역 `hbs_hilbench_double`은 dev 의존으로 쓴다(T023). 개발 전용 규칙 4는 대역의 외부 일반 의존으로 이것 하나를 허용한다(T028, `overview.md` 5장)) | 위와 같음 |
-| futures | 실행기에 묶이지 않는 채널과 비동기 조합 | IO·모델 계층 | MIT OR Apache-2.0 | 허용, 미도입 | 비동기 실행은 gpui 실행기만 쓴다 |
+| futures | 실행기에 묶이지 않는 채널과 비동기 조합 | IO·모델 계층 | MIT OR Apache-2.0 | 허용, 도입됨(=0.3.31. 기본 기능 없이 `std`와 `async-await`. `hbs_rpc`의 일반 의존, T014. 시험에는 `executor`를 더한 dev 의존을 쓴다. 접점 10의 사건 스트림을 쓰는 모듈은 이 trait이 있어야 하므로 같은 구성으로 쓸 수 있다. `hbs_hilbench`는 T027에서 승인했다) | 비동기 실행은 gpui 실행기만 쓴다. 제품에 다른 실행기를 더하지 않는다 |
 | log | 로그 facade | 순수 계층을 뺀 전부 | MIT OR Apache-2.0 | 허용, 미도입 | |
 | anyhow | 오류 묶음 | `hbstudio` 실행 파일과 gpui 호출 경계에서만 | MIT OR Apache-2.0 | 허용, 미도입 | 모듈 경계의 오류에는 쓰지 않는다(`quality-rules.md` ER-1) |
 | windows | Win32 호출(프로세스 실행 규칙 등) | `hbs_rpc` | MIT OR Apache-2.0 | 허용, 미도입 | gpui가 쓰는 것과 같은 버전. 버전은 S1에서 확인 |
