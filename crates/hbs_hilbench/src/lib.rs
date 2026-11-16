@@ -4,15 +4,21 @@
 mod error;
 mod inspect;
 mod inspect_path;
+mod job;
 mod model;
+mod session;
 mod wire;
 
 #[cfg(all(test, windows))]
 mod inspect_tests;
+#[cfg(all(test, windows))]
+mod job_tests;
 
 pub use error::{Diagnostics, Error, ErrorKind, Excerpt, ShapeProblem};
 pub use inspect::*;
+pub use job::*;
 pub use model::*;
+pub use session::*;
 
 use hbs_rpc::{LaunchSpec, Output};
 use std::path::PathBuf;

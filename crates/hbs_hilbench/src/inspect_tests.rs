@@ -16,7 +16,7 @@ const TOOL: &str = include_str!("../fixtures/inspect-tool.json");
 const EMPTY: &str = include_str!("../fixtures/inspect-empty.json");
 static SERIAL: AtomicU64 = AtomicU64::new(0);
 
-fn plan() -> Value {
+pub(crate) fn plan() -> Value {
     // Independent hand-written HC-209 descriptor, HC-207/208/211 envelope.
     json!({"initialize": INIT, "list": format!(r#"{{"tools":[{}],"extra":{{"raw":1e-999}}}}"#, TOOL.trim()),
         "call": json!({"content":[{"type":"text","text":EMPTY}],"extension":{"raw":true}}).to_string()})
@@ -65,10 +65,11 @@ fn peer_entry() {
             }
             _ => panic!("unexpected request: {request}"),
         };
-        if plan["exit"] == phase {
+        let name = request["params"]["name"].as_str().unwrap_or(phase);
+        if plan["exit"] == phase || plan["exit"] == name {
             std::process::exit(7);
         }
-        if plan["silence"] == phase {
+        if plan["silence"] == phase || plan["silence"] == name {
             send(r#"{"jsonrpc":"2.0","method":"fixture/request_seen"}"#);
             continue;
         }
@@ -85,7 +86,7 @@ fn peer_entry() {
         if phase == "call" {
             send(r#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#);
         }
-        let field = if plan["reject"] == phase {
+        let field = if plan["reject"] == phase || plan["reject"] == name {
             "error"
         } else {
             "result"
@@ -93,7 +94,9 @@ fn peer_entry() {
         let body = if field == "error" {
             r#"{"code":-32602,"message":"FAKE-ONLY rejection","data":{"opaque":184467440737095516160009}}"#
         } else {
-            plan[phase].as_str().unwrap()
+            plan["calls"][name]
+                .as_str()
+                .unwrap_or_else(|| plan[phase].as_str().unwrap())
         };
         send(&format!(
             r#"{{"jsonrpc":"2.0","id":{},"{field}":{body}}}"#,
@@ -103,7 +106,10 @@ fn peer_entry() {
     std::process::exit(0);
 }
 
-async fn drive<T>(events: &mut McpEvents, future: impl Future<Output = T>) -> (T, Vec<McpEvent>) {
+pub(crate) async fn drive<T>(
+    events: &mut McpEvents,
+    future: impl Future<Output = T>,
+) -> (T, Vec<McpEvent>) {
     futures::pin_mut!(future);
     let mut seen = Vec::new();
     let result = poll_fn(|cx| {
@@ -121,13 +127,13 @@ async fn drive<T>(events: &mut McpEvents, future: impl Future<Output = T>) -> (T
     (result, seen)
 }
 
-struct Fixture {
-    session: InspectSession,
-    events: McpEvents,
-    directory: PathBuf,
+pub(crate) struct Fixture {
+    pub(crate) session: Session,
+    pub(crate) events: McpEvents,
+    pub(crate) directory: PathBuf,
 }
 impl Fixture {
-    fn start(plan: Value) -> Self {
+    pub(crate) fn start(plan: Value) -> Self {
         let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../target/inspect-tests")
             .join(format!(
@@ -135,6 +141,9 @@ impl Fixture {
                 std::process::id(),
                 SERIAL.fetch_add(1, Ordering::Relaxed)
             ));
+        Self::start_at(plan, directory)
+    }
+    pub(crate) fn start_at(plan: Value, directory: PathBuf) -> Self {
         std::fs::create_dir_all(&directory).unwrap();
         // Do not canonicalize: the \?\ namespace is deliberately not accepted
         // by the product lexical policy. The absolute directory contains '..'.
@@ -158,18 +167,18 @@ impl Fixture {
         .unwrap();
         let (client, events) = McpClient::new(connection, events);
         Self {
-            session: InspectSession::new(client, directory.clone()),
+            session: Session::new(client, directory.clone()),
             events,
             directory,
         }
     }
-    fn prepare(&mut self) -> Result<InspectReady, InspectUnavailable> {
+    pub(crate) fn prepare(&mut self) -> Result<SessionReady, Unavailable> {
         block_on(drive(&mut self.events, self.session.prepare())).0
     }
-    fn path(&self) -> PathBuf {
+    pub(crate) fn path(&self) -> PathBuf {
         self.directory.join("FAKE-ONLY 한글 공백.csv")
     }
-    fn finish(&mut self) -> Vec<Value> {
+    pub(crate) fn finish(&mut self) -> Vec<Value> {
         let close = self.session.close();
         block_on(drive(&mut self.events, close)).0.unwrap();
         std::fs::read_to_string(self.directory.join("received.jsonl"))
@@ -188,7 +197,7 @@ impl Drop for Fixture {
     }
 }
 
-fn count(messages: &[Value], method: &str) -> usize {
+pub(crate) fn count(messages: &[Value], method: &str) -> usize {
     messages.iter().filter(|m| m["method"] == method).count()
 }
 
@@ -197,7 +206,7 @@ fn launch_spec_and_lexical_paths_are_exact_without_process_or_file_reads() {
     // Document 04 §1 L15, §6 L84–85; HC-005/210/212. All paths fake.
     let workspace = PathBuf::from(r"C:\FAKE-ONLY\한글 작업 폴더");
     let executable = PathBuf::from(r"C:\FAKE-ONLY\가짜 실행 파일.exe");
-    let request = InspectRequest::new(Some(executable.clone()), workspace.clone()).unwrap();
+    let request = SessionRequest::new(Some(executable.clone()), workspace.clone()).unwrap();
     let spec = request.launch_spec();
     assert_eq!(spec.executable, executable);
     assert_eq!(spec.cwd, workspace);
@@ -215,17 +224,17 @@ fn launch_spec_and_lexical_paths_are_exact_without_process_or_file_reads() {
         matches!(&spec.environment, Environment::InheritAndOverride(pairs) if pairs == &vec![("HILBENCH_BUSY_POLICY".into(), "fail".into())])
     );
     assert!(matches!(
-        *InspectRequest::new(None, workspace.clone())
+        *SessionRequest::new(None, workspace.clone())
             .unwrap_err()
             .reason,
-        InspectUnavailableReason::MissingExecutable
+        UnavailableReason::MissingExecutable
     ));
     for (path, expected) in [
         ("", InspectPathProblem::Empty),
         ("relative", InspectPathProblem::Relative),
     ] {
         assert!(
-            matches!(*InspectRequest::new(Some(executable.clone()), path.into()).unwrap_err().reason, InspectUnavailableReason::Workspace(p) if p == expected)
+            matches!(*SessionRequest::new(Some(executable.clone()), path.into()).unwrap_err().reason, UnavailableReason::Workspace(p) if p == expected)
         );
     }
     let base = Path::new(r"C:\FAKE-ONLY\w");
@@ -300,12 +309,12 @@ fn prepare_once_and_inspect_drive_ping_and_retain_request_and_raw_response() {
     let mut fixture = Fixture::start(input.clone());
     let ready = fixture.prepare().unwrap();
     assert_eq!(ready.server.protocol_version(), "2025-11-25");
-    assert_eq!(ready.tool.as_str(), TOOL.trim());
+    assert_eq!(ready.inspect.as_ref().unwrap().as_str(), TOOL.trim());
     assert_eq!(ready.tool_list.pages.len(), 1);
     assert!(ready.tool_list.pages[0].raw().contains("1e-999"));
     assert!(matches!(
         *fixture.prepare().unwrap_err().reason,
-        InspectUnavailableReason::PreparationAlreadyStarted
+        UnavailableReason::PreparationAlreadyStarted
     ));
     let path = fixture.path();
     let pending = fixture.session.inspect(path.clone()).unwrap();
@@ -318,7 +327,7 @@ fn prepare_once_and_inspect_drive_ping_and_retain_request_and_raw_response() {
     );
     assert_eq!(response.request.workspace, fixture.directory);
     assert_eq!(response.request.protocol_version, "2025-11-25");
-    assert_eq!(response.request.tool, ready.tool);
+    assert_eq!(response.request.tool, ready.inspect.unwrap());
     assert_eq!(
         response
             .response
@@ -380,7 +389,7 @@ fn bad_paths_never_reach_server() {
             Err(e) => e,
             Ok(_) => panic!(),
         };
-        assert!(matches!(*error.reason, InspectUnavailableReason::File(_)));
+        assert!(matches!(*error.reason, UnavailableReason::File(_)));
         assert_eq!(error.requested_path, Some(path));
         assert_eq!(error.contracts, wire::inspect_contracts());
     }
@@ -419,17 +428,20 @@ fn tool_checks_preserve_list_and_distinguish_rpc_from_domain_duplicates() {
         let mut input = plan();
         input["list"] = list.into();
         let mut fixture = Fixture::start(input);
-        let error = fixture.prepare().unwrap_err();
+        let error = match fixture.prepare() {
+            Err(error) => error,
+            Ok(_) => fixture.session.inspect(fixture.path()).err().unwrap(),
+        };
         assert_eq!(error.contracts, wire::inspect_contracts());
         match (expected, &*error.reason) {
-            ("absent", InspectUnavailableReason::ToolAbsent)
-            | ("path", InspectUnavailableReason::PathArgumentAbsent) => {}
-            ("required", InspectUnavailableReason::UnsupportedRequired(keys)) => {
+            ("absent", UnavailableReason::ToolAbsent) => {}
+            ("path", UnavailableReason::ArgumentAbsent(key)) => assert_eq!(key, "path"),
+            ("required", UnavailableReason::UnsupportedRequired(keys)) => {
                 assert_eq!(keys, &["other"])
             }
             (
                 "domain",
-                InspectUnavailableReason::Shape(ErrorKind::Shape {
+                UnavailableReason::Shape(ErrorKind::Shape {
                     problem: ShapeProblem::DuplicateKey { key },
                     path,
                     ..
@@ -440,7 +452,7 @@ fn tool_checks_preserve_list_and_distinguish_rpc_from_domain_duplicates() {
             }
             (
                 "rpc",
-                InspectUnavailableReason::Mcp(McpError::InvalidResult {
+                UnavailableReason::Mcp(McpError::InvalidResult {
                     operation: Operation::ListTools,
                     kind: InvalidKind::DuplicateKey { .. },
                     response,
@@ -460,7 +472,7 @@ fn tool_checks_preserve_list_and_distinguish_rpc_from_domain_duplicates() {
                 list
             );
         }
-        assert!(fixture.session.ready().is_none());
+        assert_eq!(fixture.session.ready().is_none(), expected == "rpc");
         assert!(fixture.session.inspect(fixture.path()).is_err());
         let journal = fixture.finish();
         assert_eq!(count(&journal, "tools/list"), 1);
@@ -477,11 +489,9 @@ fn tool_checks_preserve_list_and_distinguish_rpc_from_domain_duplicates() {
     let mut input = plan();
     input["list"] = format!(r#"{{"tools":[{},{}]}}"#, TOOL.trim(), TOOL.trim()).into();
     let mut fixture = Fixture::start(input);
-    let error = fixture.prepare().unwrap_err();
-    assert!(matches!(
-        *error.reason,
-        InspectUnavailableReason::AmbiguousTool
-    ));
+    fixture.prepare().unwrap();
+    let error = fixture.session.inspect(fixture.path()).err().unwrap();
+    assert!(matches!(*error.reason, UnavailableReason::AmbiguousTool));
     assert_eq!(error.tool_list.unwrap().tools.len(), 2);
     assert_eq!(count(&fixture.finish(), "tools/call"), 0);
 }
@@ -506,30 +516,30 @@ fn initialization_failures_remain_unavailable_with_original_mcp_reason() {
         match (mode, &*error.reason) {
             (
                 "reject",
-                InspectUnavailableReason::Mcp(McpError::Rejected {
+                UnavailableReason::Mcp(McpError::Rejected {
                     operation: Operation::Initialize,
                     response,
                 }),
             ) => assert!(response.raw().contains("184467440737095516160009")),
             (
                 "version",
-                InspectUnavailableReason::Mcp(McpError::UnsupportedVersion { version, response }),
+                UnavailableReason::Mcp(McpError::UnsupportedVersion { version, response }),
             ) => {
                 assert_eq!(version, "2099-01-01");
                 assert!(response.raw().contains(version));
             }
             (
                 "shape",
-                InspectUnavailableReason::Mcp(McpError::InvalidResult {
+                UnavailableReason::Mcp(McpError::InvalidResult {
                     operation: Operation::Initialize,
                     response,
                     ..
                 }),
             ) => assert_eq!(response.field("result").unwrap().get(), "{}"),
-            ("exit", InspectUnavailableReason::Mcp(McpError::NoResponse(_))) => {}
+            ("exit", UnavailableReason::Mcp(McpError::NoResponse(_))) => {}
             (
                 "capability",
-                InspectUnavailableReason::Mcp(McpError::ToolsUnavailable { initialization }),
+                UnavailableReason::Mcp(McpError::ToolsUnavailable { initialization }),
             ) => {
                 assert!(initialization.raw().contains(r#""capabilities":{}"#));
             }
@@ -537,7 +547,7 @@ fn initialization_failures_remain_unavailable_with_original_mcp_reason() {
         }
         assert!(matches!(
             *fixture.prepare().unwrap_err().reason,
-            InspectUnavailableReason::PreparationAlreadyStarted
+            UnavailableReason::PreparationAlreadyStarted
         ));
         let journal = fixture.finish();
         assert_eq!(count(&journal, "initialize"), 1);
@@ -692,7 +702,7 @@ fn silence_remains_pending_until_close_or_caller_abandonment_without_retry() {
     drop(pending);
     assert!(matches!(
         *fixture.prepare().unwrap_err().reason,
-        InspectUnavailableReason::PreparationAlreadyStarted
+        UnavailableReason::PreparationAlreadyStarted
     ));
     let journal = fixture.finish();
     assert_eq!(count(&journal, "initialize"), 1);

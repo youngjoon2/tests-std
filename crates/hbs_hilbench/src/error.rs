@@ -31,6 +31,7 @@ pub struct Diagnostics {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum ShapeProblem {
     Missing,
     Null,
@@ -39,6 +40,8 @@ pub enum ShapeProblem {
     ExpectedString,
     ExpectedBoolean,
     ExpectedInteger,
+    ExpectedNumber,
+    JobIdMismatch,
     ExpectedStringOrInteger,
     ExpectedStringOrObject,
     ExpectedSingleText,
