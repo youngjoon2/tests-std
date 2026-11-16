@@ -107,19 +107,68 @@ where
     S::Item: Debug,
     F: Future,
 {
+    drive_to_boundary(events, future, journal, None).await
+}
+
+// The no-tools double sends list response -> boundary -> ping, in that order.
+// Once the boundary is consumed, only prepare is polled until it returns. This
+// also covers a list response arriving BETWEEN the future and event polls: the
+// ping cannot be answered before preparation has either succeeded or failed.
+async fn drive_to_boundary<S, F>(
+    events: &mut S,
+    future: F,
+    journal: &mut Vec<String>,
+    boundary: Option<&str>,
+) -> F::Output
+where
+    S: Stream + Unpin,
+    S::Item: Debug,
+    F: Future,
+{
     futures::pin_mut!(future);
+    let mut paused = false;
     poll_fn(|cx| {
         loop {
             if let Poll::Ready(value) = future.as_mut().poll(cx) {
                 return Poll::Ready(value);
             }
+            if paused {
+                return Poll::Pending;
+            }
             match events.poll_next_unpin(cx) {
-                Poll::Ready(Some(event)) => journal.push(format!("{event:?}")),
+                Poll::Ready(Some(event)) => {
+                    let event = format!("{event:?}");
+                    paused = boundary.is_some_and(|method| is_notification(&event, method));
+                    journal.push(event);
+                }
                 Poll::Ready(None) | Poll::Pending => return Poll::Pending,
             }
         }
     })
     .await
+}
+
+fn is_notification(event: &str, method: &str) -> bool {
+    event.starts_with("Transport(Message(")
+        && event.contains(&format!("Notification {{ method: {method:?} }}"))
+}
+
+async fn confirm_ready_input<S>(events: &mut S, journal: &mut Vec<String>) -> bool
+where
+    S: Stream + Unpin,
+    S::Item: Debug,
+{
+    // README's confirmation is emitted only after the double receives the
+    // matching empty ping reply. A local write receipt alone is insufficient.
+    while let Some(event) = events.next().await {
+        let event = format!("{event:?}");
+        let confirmed = is_notification(&event, "notifications/placeholder-ready-confirmed");
+        journal.push(event);
+        if confirmed {
+            return true;
+        }
+    }
+    false
 }
 
 // Interface 7 §9.5: exact order and status, independent of the implementation's list.
@@ -631,7 +680,13 @@ fn exercise_scenario(scenario: &str) {
     let (mut session, mut events) =
         block_on(double.request().connect()).expect("connect double once");
     let mut journal = Vec::new();
-    let preparation = block_on(drive(&mut events, session.prepare(), &mut journal));
+    let preparation = block_on(drive_to_boundary(
+        &mut events,
+        session.prepare(),
+        &mut journal,
+        (scenario == "mcp-no-tools").then_some("notifications/placeholder-ready-boundary"),
+    ));
+    let events_during_preparation = journal.len();
     let mut paths = Vec::new();
     let mut responses = Vec::new();
     let mut inspect_unavailable = None;
@@ -694,10 +749,13 @@ fn exercise_scenario(scenario: &str) {
             }
         }
     }
-    // §9.1 / §10.1: even an empty tool list keeps the session alive until
-    // explicit close. Capture before close; assert only after reaping the child.
+    // §9.1 / §10.1: prepare must leave stdin open, even without any tool.
+    // Observe a post-prepare reply RECEIVED by the double, not a racing EOF flag.
+    // On premature close the event stream ends without the confirmation.
+    let ready_input_confirmed = scenario == "mcp-no-tools"
+        && preparation.is_ok()
+        && block_on(confirm_ready_input(&mut events, &mut journal));
     let ready_before_close = session.ready().is_some();
-    let ended_before_close = session.end_reason().is_some();
     // Reap before asserting payloads: even a contract failure leaves no running double.
     let exit =
         block_on(drive(&mut events, session.close(), &mut journal)).expect("cooperative close");
@@ -761,7 +819,18 @@ fn exercise_scenario(scenario: &str) {
             assert_ready(&ready, &double, scenario);
             if inspection_unavailable(scenario) {
                 assert!(ready_before_close, "feature rejection retains ready");
-                assert!(!ended_before_close, "explicit close ends the double");
+                if scenario == "mcp-no-tools" {
+                    assert!(
+                        ready_input_confirmed,
+                        "{scenario}: double must receive the post-prepare ping reply before explicit close"
+                    );
+                    assert!(
+                        !journal[..events_during_preparation]
+                            .iter()
+                            .any(|event| event.starts_with("ServerRequest {")),
+                        "readiness ping must only be handled after prepare returns"
+                    );
+                }
                 assert_unavailable(
                     scenario,
                     inspect_unavailable

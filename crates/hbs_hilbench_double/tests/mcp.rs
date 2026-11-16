@@ -670,6 +670,28 @@ fn each_injection_uses_one_process_with_its_own_ordered_session() {
         peer.initialize();
         let (listed_raw, listed) = peer.request(2, "tools/list", json!({}));
         check_list(scenario, &listed_raw, &listed["result"]);
+        if *scenario == "mcp-no-tools" {
+            // README: the boundary precedes the ping; only its matching empty
+            // reply releases the confirmation. A client ping orders this check
+            // without a timeout-based assertion that no notification arrived.
+            let boundary: Value = serde_json::from_str(&peer.line()).expect("ready boundary");
+            assert_eq!(
+                boundary,
+                json!({"jsonrpc":"2.0","method":"notifications/placeholder-ready-boundary"})
+            );
+            let ping: Value = serde_json::from_str(&peer.line()).expect("readiness ping");
+            assert_eq!(
+                ping,
+                json!({"jsonrpc":"2.0","id":"placeholder-ready-ping","method":"ping"})
+            );
+            assert_eq!(peer.request(20, "ping", json!({})).1["result"], json!({}));
+            peer.send(json!({"jsonrpc":"2.0","id":ping["id"],"result":{}}));
+            let confirmed: Value = serde_json::from_str(&peer.line()).expect("ready confirmation");
+            assert_eq!(
+                confirmed,
+                json!({"jsonrpc":"2.0","method":"notifications/placeholder-ready-confirmed"})
+            );
+        }
         peer.send(json!({"jsonrpc":"2.0","id":3,"method":"tools/call",
             "params":inspect("C:/tc/routing.csv")}));
         if *scenario == "mcp-exit" {
