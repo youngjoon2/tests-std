@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-16 23:24 | Instruction-Rev: 4 | main@b1390ac | origin: main이 한 커밋 앞섬(b1390ac, 가정 목록. 다음 병합 때 올린다). coord는 23:12에 동기 | Codex 한도: 정상
+updated: 2026-11-16 23:31 | Instruction-Rev: 5 | main@77ecbca | origin: main이 세 커밋 앞섬(문서와 ops. 다음 병합 때 올린다). coord는 수시로 올린다 | Codex 한도: 정상
 
 ## 사용자 요약 (5줄 이내)
 - M0 진행 중. 스파이크 T002(gpui 고정 빌드 S1)와 T003(ACP·MCP, S6·S7)은 리뷰 PASS로 끝났다. T001(뼈대와 gate)은 r2가 리뷰 PASS를 받아 22:33에 main에 병합됐다(첫 병합. push는 GitHub 인증 뒤). dev-a의 T005(무손실 문서 코어의 읽기 쪽) 다음은 T006(편집 쪽)이다. dev-b는 T004(한글 IME 입력창 S2)를 한다(23:11 배분). T005는 23:03에 보고되어 리뷰 중이다.
@@ -21,9 +21,12 @@ updated: 2026-11-16 23:24 | Instruction-Rev: 4 | main@b1390ac | origin: main이 
 | 세션 | 종류 | pane | 작업 폴더 | 진행 작업 | last_seq |
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
-| reviewer-hbstudio | claude | w1:p3 | D:\hbstudio | T005 r1 리뷰 (요청 23:06). Instruction-Rev 4와 gate 호출 형식을 다시 읽었다고 22:38에 회신. 판정: T001 r1 21:46, T002 r1과 S4·S5 22:08, T003 r1 22:17, T001 r2 22:32 PASS | - |
+| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio | 유휴. 다음은 T005 r2 리뷰. 23:2x에 사용자가 이름을 `reviewer-hbstudio`에서 바꿨다. 판정: T001 r1 21:46, T002 r1과 S4·S5 22:08, T003 r1 22:17, T001 r2 22:32 PASS, T005 r1 23:17 수정 필요 | - |
+| reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio | 사용자가 23:2x에 연 세션. Zed 기준 참고서 조사와 문서 초안(요청 23:28, `notes\zed-reference-request.md`) | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T005 r2 (23:22 배분. 같은 작업의 다음 회차라 같은 대화를 쓴다). 다음 작업 T006을 보낼 때는 `/new`로 새 대화를 연다. 21:32에 `ccodex`만으로 재실행한 세션(하단 표시 "GPT-6-Astra xhigh") | 144 |
 | dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T004 r1 (23:11 배분. 22:50에 연 새 대화의 첫 지시이고 유실 없이 전달됐다). 기존 세션(매니저가 `-m`, `-c`를 붙여 띄운 것. 하단 표시 "GPT-6-Astra ultra") | 131 |
+| dev-c (준비 중) | codex | w1:p7 | 지금 `D:\hbstudio-wt`. worktree `D:\hbstudio-wt\dev-c`를 만들어 두었다 | 사용자가 23:2x에 연 세션. worktree 안에서 다시 띄워야 쓸 수 있다(지금 폴더에는 `AGENTS.md`가 없다). 재실행은 사용자 답을 기다린다. 트랙: 코어·연동 | - |
+| dev-d (준비 중) | codex | w1:p8 | 지금 `D:\hbstudio-wt`. worktree `D:\hbstudio-wt\dev-d`를 만들어 두었다 | 위와 같다. 트랙: UI | - |
 
 ## 작업
 | id | 제목 | 담당 | 상태 | 회차 | 브랜치 | 커밋 | 다음 행동(누가) |
@@ -83,7 +86,7 @@ updated: 2026-11-16 23:24 | Instruction-Rev: 4 | main@b1390ac | origin: main이 
 - `ops\dispatch.ps1` 첫 사용: 한글 한 줄이 깨지지 않고 도착, `prompt --wait` 뒤 상태 `working`, 턴이 끝나면 `done`.
 - 사용자 허락(2026-11-16): 작업이 바뀔 때의 `/new`는 묻지 않고 보낸다. Codex 재시작은 매번 여쭙는다.
 - 사용자 허락(2026-11-16 22:49, 22:51): `/new`의 대화상자에 대해 "너가 항상 눌러도 돼", 이어서 "너가 알아서 판단하에 누르면돼". Codex 창의 대화상자는 매니저가 판단해 답한다. 기준은 `docs\process\herdr.md` 6절(main f975369): 일상적인 선택은 답하고 보드에 적는다. 모델 변경(한도 신호), 업데이트 설치, 로그인·결제처럼 비용·계정·설치 상태를 바꾸는 것은 계속 사용자에게 전한다.
-- 사용자 지시(2026-11-16 23:2x, 원문): "너는 전체 관리감독 및 지시만 하고 무거운 작업들은 코덱스나 다른 클로드 시켜". 매니저의 적용: 사용자 소통, 결정, 짧은 지시, 배분, 인수 점검, 판정 읽기, 병합과 push만 직접 한다. 조사, 긴 지시서와 문서의 초안, 대량 검증, 문서 고쳐 쓰기는 Claude 하위 에이전트나 워크플로에 시키고 결과를 검토한다. 제품 코드는 Codex 개발자, 독립 검증은 리뷰어가 한다. `manager.md` 1절에 옮길 것(다음 문서 작업 묶음에서).
+- 사용자 지시(2026-11-16 23:2x, 원문): "너는 전체 관리감독 및 지시만 하고 무거운 작업들은 코덱스나 다른 클로드 시켜". 이어서: "다른 클로드"는 다른 세션(Opus 5.5)이고, 매니저는 Fable 5.2라 무거운 작업을 하면 사용량이 빨리 닳는다. Codex 세션 둘을 더 열었으니 더 시켜도 된다. 매니저의 적용: 사용자 소통, 결정, 짧은 지시, 배분, 인수 점검, 판정 읽기, 병합과 push만 직접 한다. 조사, 긴 지시서와 문서의 초안, 대량 검증은 리뷰어 세션 둘(`reviewer-hbstudio-1`, `-2`)에 맡긴다. 매니저 세션의 하위 에이전트와 워크플로는 무거운 작업에 쓰지 않는다. `CLAUDE.md`, `manager.md` 1절, `reviewer.md` 2절에 적었다(main f62b9e7). 23:26에 돌던 워크플로 두 건(T004 지시서 검토, Zed 조사)을 멈췄고 Zed 조사는 reviewer-hbstudio-2에 넘겼다.
 - 사용자 지시(2026-11-16 23:1x, 원문): "zed를 많이 참고해줘. 특히 appearance, 설정, AI 대화 관련해서는 필요한 부분 참고해서 가져가도될듯. 에디터를 따라하라는건아니야. 기능적으로 zed와 방향이 다르니까". 매니저의 적용: 모양, 구성, 동작을 Zed 기준으로 맞춘다. 코드는 Apache-2.0인 gpui 계열에서만 가져오고 GPL 크레이트의 코드는 가져오지 않는다(결정 대기 5번의 답이 달라지기 전까지). "불필요한 설정을 만들지 않는다"는 원칙은 유지하고, Zed 방식의 설정을 필요한 항목만 둔다.
 - `/new` 뒤의 이름 관측(23:12, dev-b): 새 대화의 첫 지시가 시작되자 herdr의 이름 `dev-b`가 사라졌다(세션 id가 바뀜). `ops\dispatch.ps1`의 전송은 됐지만 이름으로 건 `herdr agent wait dev-b`가 `agent_not_found`로 바로 끝났다. `herdr agent rename w1:p4 dev-b`로 다시 붙이고 대기는 pane id로 다시 걸었다. 앞으로 `/new` 뒤에는 첫 지시를 보낸 다음 이름을 확인해 다시 붙이고, 대기는 pane id로 건다. `herdr.md` 10절에 옮길 것.
 - 답한 대화상자 기록: 22:50 dev-b, "Where should the new conversation run?" → 1번 "Use current Git worktree". 결과: 새 대화가 열림, seq 89 → 128, worktree 5개와 브랜치 그대로.
