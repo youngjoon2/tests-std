@@ -375,7 +375,7 @@ fn unreadable_result_retains_io_error_kind_code_and_message() {
     match &collected.documents[0].result {
         DocumentResult::Unreadable(error) => match &error.kind {
             WorkspaceErrorKind::Io(cause) => {
-                assert!(cause.raw_os_error.is_some());
+                assert_eq!(cause.raw_os_error, Some(32)); // ERROR_SHARING_VIOLATION
                 assert!(!cause.message.is_empty());
                 assert_ne!(cause.kind, std::io::ErrorKind::NotFound);
             }

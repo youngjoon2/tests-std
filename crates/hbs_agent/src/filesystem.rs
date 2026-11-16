@@ -55,10 +55,12 @@ fn open_entry(path: &Path, directory: bool, delete: bool) -> Result<File, Worksp
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
-        // OPEN_REPARSE_POINT: inspect the entry itself; BACKUP_SEMANTICS: open directories.
+        // OPEN_REPARSE_POINT inspects the entry itself. BACKUP_SEMANTICS is required
+        // only for directories: applying backup intent to result/marker file reads can
+        // bypass another handle's sharing denial with an elevated Windows token (T033 F1).
         // Share only READ: hold this name against writes/deletion during inspection/use.
         options
-            .custom_flags(0x0020_0000 | 0x0200_0000)
+            .custom_flags(0x0020_0000 | if directory { 0x0200_0000 } else { 0 })
             .share_mode(1);
         if directory {
             // FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES: an attributes-only handle is

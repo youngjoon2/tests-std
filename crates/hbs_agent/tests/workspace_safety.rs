@@ -95,14 +95,101 @@ fn unmarked_and_modified_markers_never_authorize_deletion() {
 fn marker_copy_to_different_folder_is_not_ownership() {
     let tree = Tree::new();
     tree.prepare();
-    let copied = tree.outside.join(WORKSPACE_MARKER);
+    let peer = tree.base.join("workspacx");
+    fs::create_dir(&peer).unwrap();
+    Workspace::prepare(&peer, vec![]).unwrap();
+    let copied = peer.join(WORKSPACE_MARKER);
+    let peer_marker = fs::read(&copied).unwrap();
+    let source_marker = fs::read(tree.root.join(WORKSPACE_MARKER)).unwrap();
+    // T033 r2 F3: both canonical root names have nine ASCII characters. The lengths
+    // must match, so removing the ownership content comparison makes this test fail.
+    assert_eq!(source_marker.len(), peer_marker.len());
+    assert_ne!(source_marker, peer_marker);
+    fs::write(peer.join("sentinel"), b"fake peer bytes").unwrap();
     fs::copy(tree.root.join(WORKSPACE_MARKER), &copied).unwrap();
     // T033 acceptance 9-10: same magic bytes at a different root cannot erase it.
     assert_eq!(
-        Workspace::cleanup(&tree.outside).unwrap_err().cause.kind,
+        Workspace::cleanup(&peer).unwrap_err().cause.kind,
         WorkspaceErrorKind::NotOwned
     );
-    fs::remove_file(copied).unwrap();
+    assert_eq!(fs::read(peer.join("sentinel")).unwrap(), b"fake peer bytes");
+    fs::write(copied, peer_marker).unwrap();
+    Workspace::cleanup(&peer).unwrap();
+    Workspace::cleanup(&tree.root).unwrap();
+    tree.finish();
+}
+
+#[cfg(windows)]
+#[test]
+fn exclusive_marker_lock_prevents_collection_and_deletion() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let tree = Tree::new();
+    let workspace = tree.prepare();
+    let path = tree.root.join(WORKSPACE_MARKER);
+    let original = fs::read(&path).unwrap();
+    // T033 r2 decision 1: marker contents use the same ordinary file open as results.
+    // A read-only exclusive handle also matters; requesting WRITE can mask F1.
+    let lock = OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&path)
+        .unwrap();
+    let collected = workspace.collect().unwrap_err();
+    let cleanup = Workspace::cleanup(&tree.root).unwrap_err();
+    for error in [&collected, &cleanup.cause] {
+        assert_eq!(error.path, path);
+        let WorkspaceErrorKind::Io(cause) = &error.kind else {
+            panic!("expected an IO cause: {error:?}")
+        };
+        assert_eq!(cause.raw_os_error, Some(32)); // ERROR_SHARING_VIOLATION
+        assert!(!cause.message.is_empty());
+    }
+    assert_eq!(
+        fs::read(tree.root.join("fake.csv")).unwrap(),
+        b"# fake original\n"
+    );
+    assert!(cleanup.remaining.entries.is_empty());
+    drop(lock);
+    assert_eq!(fs::read(path).unwrap(), original);
+    Workspace::cleanup(&tree.root).unwrap();
+    tree.finish();
+}
+
+#[cfg(windows)]
+#[test]
+fn exclusive_extra_file_lock_does_not_turn_metadata_into_content() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let tree = Tree::new();
+    let workspace = tree.prepare();
+    let extra = tree.root.join("extra.bin");
+    fs::write(&extra, [0xff, 0xfe, 0xfd]).unwrap();
+    let lock = OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&extra)
+        .unwrap();
+    // T033 acceptance 4 / r2 decision 1 audit: inventory is metadata, not a content
+    // read. An exclusive data handle need not hide names, types or lengths.
+    let collection = workspace.collect().unwrap();
+    assert!(matches!(
+        collection.documents[0].result,
+        DocumentResult::Unchanged
+    ));
+    assert_eq!(collection.extras.entries.len(), 1);
+    let entry = &collection.extras.entries[0];
+    assert_eq!(entry.relative_path, Path::new("extra.bin"));
+    assert_eq!(entry.kind, EntryKind::File);
+    assert_eq!(entry.size, Some(3));
+    assert!(collection.extras.errors.is_empty());
+    let failure = Workspace::cleanup(&tree.root).unwrap_err();
+    assert_eq!(failure.cause.path, extra);
+    assert!(
+        matches!(failure.cause.kind, WorkspaceErrorKind::Io(ref cause)
+        if cause.raw_os_error == Some(32))
+    );
+    assert!(tree.root.join(WORKSPACE_MARKER).is_file());
+    drop(lock);
+    assert_eq!(fs::read(extra).unwrap(), [0xff, 0xfe, 0xfd]);
     Workspace::cleanup(&tree.root).unwrap();
     tree.finish();
 }
