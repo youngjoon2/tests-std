@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-16 21:15 | Instruction-Rev: 2 | main@e837931 | origin: 미인증 | Codex 한도: 정상
+updated: 2026-11-16 21:18 | Instruction-Rev: 2 | main@e837931 | origin: 미인증 | Codex 한도: 정상
 
 ## 사용자 요약 (5줄 이내)
 - 부트스트랩이 끝났다: 저장소, MSVC 1.98.1 툴체인, worktree 4개, 지침서와 문서, Codex 두 세션 재시작(GPT-6-Astra ultra).
@@ -17,14 +17,14 @@ updated: 2026-11-16 21:15 | Instruction-Rev: 2 | main@e837931 | origin: 미인�
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
 | reviewer-hbstudio | claude | w1:p3 | D:\hbstudio | 대기 (역할 문서 숙지 회신, Instruction-Rev 2) | - |
-| dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T001 r1 | 77 |
-| dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T002 r1 | 79 |
+| dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T001 r1 | 80 |
+| dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T002 r1 | 81 |
 
 ## 작업
 | id | 제목 | 담당 | 상태 | 회차 | 브랜치 | 커밋 | 다음 행동(누가) |
 |---|---|---|---|---|---|---|---|
-| T001 | 워크스페이스 뼈대와 gate | dev-a | ready | r1 | task/T001-workspace-gate | - | 배분(매니저) |
-| T002 | gpui 고정 빌드 스파이크 (S1) | dev-b | ready | r1 | task/T002-gpui-spike | - | 배분(매니저) |
+| T001 | 워크스페이스 뼈대와 gate | dev-a | dispatched (21:16) | r1 | task/T001-workspace-gate | - | 보고 대기 → 인수 점검(매니저) |
+| T002 | gpui 고정 빌드 스파이크 (S1) | dev-b | dispatched (21:17) | r1 | task/T002-gpui-spike | - | 보고 대기 → 인수 점검(매니저) |
 
 ## 리뷰 대기열
 | id | 회차 | 커밋 | 요청 시각 | 상태 |
