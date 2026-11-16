@@ -1,6 +1,6 @@
 # T006 문서 코어의 편집: 편집, 되돌리기, revision, 행 ID 유지
 - task: T006-doc-edit | assignee: dev-a | worktree: D:\hbstudio-wt\dev-a
-- branch: task/T006-doc-edit | base: main@BASE_PENDING_T005_MERGE | Instruction-Rev: 4
+- branch: task/T006-doc-edit | base: main@23302237b7889a0b2963411ed811271a86186897 | Instruction-Rev: 5
 
 ## 문제
 
@@ -21,8 +21,8 @@ T005가 TC 문서의 읽기 쪽을 만들었다. 사용자는 TC를 고쳐야 �
 
 ## 필독
 
-- `AGENTS.md` (Instruction-Rev 4)
-- `docs\interfaces\hbs_doc.md` (T005가 쓴 접점 설명. 특히 6장)
+- `AGENTS.md` (Instruction-Rev 5. 브랜치를 만든 뒤 다시 읽는다)
+- `docs\interfaces\hbs_doc.md` (T005가 쓴 접점 설명. 특히 6장. T005 r2에서 바뀐 내용이 병합돼 있다)
 - `docs\architecture\interfaces.md` 1·2장, 4.1
 - `docs\architecture\overview.md` 6장(I1, I2, I3), 7장
 - `docs\02_CSV_Params_Batch_핵심.md` 전부, `docs\01_개발_범위와_사용자_경험.md` §2·§4·§7
@@ -104,6 +104,16 @@ revision
 18. `docs\interfaces\hbs_doc.md`가 갱신되어 있다: 4.1 보장 표의 상태, 편집 쪽 표면과 쓰는 법, 거절되는 편집의 종류, 7·10·13·16번에서 정한 규칙, 호출자가 가정하면 안 되는 것.
 19. `hbs_doc`의 일반 의존은 0개다. gate가 통과한다.
 20. 보고서에 1만 행 문서에서 셀 하나를 고치는 편집의 시간(구조 갱신 포함)과 그것을 되돌리는 시간이 있다(release 빌드, 측정 방법 포함). 통과 기준은 아니다. 목표(`quality-rules.md` 1장: 편집 한 번의 반영과 패널 그리기가 한 프레임 안)와 견줄 수치를 얻으려는 것이다.
+
+T005 리뷰에서 넘어온 것
+
+21. T005 r2 리뷰의 경미한 결함 F5를 함께 고친다. 리뷰 파일의 문장 그대로다.
+
+    > F5 [경미] crates/hbs_doc/src/params.rs:198-200(`case_candidate_key`의 "Upper then lower also catches … sharp-s vs SS" 주석과 그 동작), crates/hbs_doc/tests/read_contract.rs:522-528(대소문자 후보 테스트의 입력 목록). 어긴 요구: quality-rules.md TS-1(동작이 깨지면 실패하는 테스트). r2에서 새로 생긴 코드다.
+    >
+    > 실패 방식: `case_candidate_key`를 `key.to_lowercase()`로 바꿔도 `cargo test -p hbs_doc`가 모두 통과한다. 그렇게 바꾸면 `ß=1;SS=2`(`ß`의 소문자는 `ß`, `SS`의 소문자는 `ss`)나 `σ=1;ς=2`가 대소문자 후보로 묶이지 않는다. 그 결과 HC-150이 미정으로 둔 키 대소문자를 다시 "서로 다른 키"로 확정하게 된다.
+    >
+    > 지금 구현은 이 두 입력을 `ParamKeyCase` 미확정으로 처리한다(위 경계 입력에서 확인). 다만 그 동작을 고정한 테스트가 없다. 테스트 입력은 `É`/`é`처럼 소문자 변환만으로도 묶이는 경우뿐이다.
 
 ## 추측 금지
 
