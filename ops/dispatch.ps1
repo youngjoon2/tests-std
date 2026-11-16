@@ -73,8 +73,10 @@ if ($after) {
 } else {
     Write-Output "after:         herdr agent get failed"
 }
-Write-Output '--- pane tail ---'
-& herdr agent read $pane --source recent-unwrapped --lines 20
+Write-Output '--- pane tail (non-empty lines) ---'
+$tail = & herdr agent read $pane --source visible
+$tail | Where-Object { $_ -and $_.Trim() -ne '' } | Select-Object -Last 15 | ForEach-Object { Write-Output $_ }
+Write-Output '--- end of pane tail ---'
 
 $advanced = $after -and ($after.state_change_seq -ne $before.state_change_seq)
 if ($after -and ($after.agent_status -eq 'working' -or $advanced)) {

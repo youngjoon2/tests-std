@@ -119,7 +119,7 @@ herdr agent list
 
 ## 4. Codex 재시작 런북
 
-계획 8장 6단계다. 개발자 worktree에서 Codex를 띄워 `AGENTS.md`와 툴체인을 읽게 한다. **계획이 승인한 것은 부트스트랩의 재시작 한 번이다. 그 뒤의 재시작은 사용자에게 먼저 여쭙는다.** 한 창씩 한다. 새 pane이나 탭은 만들지 않는다. 아래는 dev-a(w1:p2)다. dev-b는 w1:p4와 `D:\hbstudio-wt\dev-b`로 바꾼다. 명령은 전부 미검증이다. 단계마다 pane을 읽어 확인한 뒤 다음으로 간다.
+계획 8장 6단계다. 개발자 worktree에서 Codex를 띄워 `AGENTS.md`와 툴체인을 읽게 한다. **계획이 승인한 것은 부트스트랩의 재시작 한 번이다. 그 뒤의 재시작은 사용자에게 먼저 여쭙는다**(사용자 확인, 2026-11-16: 작업이 바뀔 때의 새 대화 `/new`는 묻지 않고 보내도 되고, Codex를 끄고 다시 띄우는 것은 매번 여쭙는다). 한 창씩 한다. 새 pane이나 탭은 만들지 않는다. 아래는 dev-a(w1:p2)다. dev-b는 w1:p4와 `D:\hbstudio-wt\dev-b`로 바꾼다. 2026-11-16에 두 창 모두 이 순서로 실행했고 아래 명령은 그대로 동작했다. 그래도 단계마다 pane을 읽어 확인한 뒤 다음으로 간다.
 
 | # | 하는 일 | 명령 | 확인 |
 |---|---|---|---|
@@ -129,26 +129,30 @@ herdr agent list
 | 4 | 환경 보정 | `herdr pane run w1:p2 '.\ops\env.ps1'` | `hbstudio env OK: release: 1.98.1, host: x86_64-pc-windows-msvc, cwd=D:\hbstudio-wt\dev-a`. 오류면 중단하고 3.2를 본다 |
 | 5 | 실행 줄 입력 | `herdr pane send-text w1:p2`로 아래 실행 줄을 넣는다. Enter는 아직 누르지 않는다 | `herdr pane read w1:p2 --source visible --lines 3`의 입력 줄이 실행 줄과 글자 단위로 같다 |
 | 6 | 실행 | `herdr pane send-keys w1:p2 enter` | |
-| 7 | 시작 대기 | `herdr agent wait w1:p2 --until idle --until blocked --timeout 60000` | `blocked`면 대화상자다. 읽고 사용자에게 여쭙는다(`herdr.md` 6절) |
+| 7 | 시작 대기 | 10초쯤 기다린 뒤 `herdr agent wait w1:p2 --until idle --until blocked --timeout 60000` | Enter 직후에는 herdr가 아직 에이전트를 찾지 못해 `agent_not_found`가 날 수 있다. `blocked`면 대화상자다. 아래 "대화상자"를 본다 |
 | 8 | 시작 확인 | `herdr agent get w1:p2`, `herdr agent read w1:p2 --source visible` | 종류 codex, `cwd`가 `D:\hbstudio-wt\dev-a`, 화면 하단의 모델 표시와 작업 폴더 |
 | 9 | 이름 지정 | `herdr agent rename w1:p2 dev-a` | `herdr agent list` |
 | 10 | READY 확인 | `ops\dispatch.ps1`로 아래 확인 지시를 보낸다(`-ExpectSeq` 생략) | 아래 네 항목 |
 
-실행 줄(기존과 같다. `ccodex`는 사용자의 PowerShell 함수로 `codex --dangerously-bypass-approvals-and-sandbox`를 부른다):
+실행 줄(`ccodex`는 사용자의 PowerShell 함수로 `codex --dangerously-bypass-approvals-and-sandbox`를 부른다):
 
 ```powershell
 ccodex -m gpt-6-astra -c 'model_reasoning_effort="ultra"'
 ```
 
-- 4단계: 이 사용자의 실행 정책은 RemoteSigned다(2026-11-16, `Get-ExecutionPolicy -List`). 로컬 스크립트는 실행될 것으로 보지만 pane에서는 미관측이다. 막히면 멈추고 사용자에게 알린다.
-- 5단계: 실행 줄에는 작은따옴표와 큰따옴표가 함께 있다. PowerShell 5.1은 외부 프로그램(여기서는 herdr)에 인자를 넘길 때 안쪽 큰따옴표를 떨어뜨릴 수 있다. 그래서 넣은 뒤 반드시 읽어서 대조한다. 다르면 Enter를 누르지 않고 멈춘 뒤 사용자에게 알린다. pane에 찍히는 실행 줄 자체는 다른 모양으로 바꾸지 않는다.
-- 5단계의 넣는 명령 후보(미검증): `herdr pane send-text w1:p2 'ccodex -m gpt-6-astra -c ''model_reasoning_effort=\"ultra\"'''`. 작은따옴표 문자열 안에서 작은따옴표는 두 번 겹쳐 쓰고, 큰따옴표는 떨어지지 않도록 `\"`로 쓴 것이다. 읽어서 대조한 결과가 기준이다.
+- **추론 강도를 명시해야 한다.** 사용자가 처음에 쓴 실행 줄은 인자 없는 `ccodex`였고 그때 하단 표시는 "GPT-6-Astra ultra"였다. 그런데 새 worktree 폴더에서 인자 없이 띄우자 하단이 "default"(dev-a), "xhigh"(dev-b)로 나왔다. 위 실행 줄로 다시 띄운 뒤에야 "GPT-6-Astra ultra"가 됐다(2026-11-16). 시작 확인(8단계)에서 하단 표시를 꼭 본다.
+- 4단계: pane에서 `.\ops\env.ps1`이 그대로 실행됐다(실행 정책 RemoteSigned).
+- 5단계: 실행 줄에는 작은따옴표와 큰따옴표가 함께 있다. PowerShell 5.1은 외부 프로그램(여기서는 herdr)에 인자를 넘길 때 안쪽 큰따옴표를 떨어뜨린다. 넣는 명령은 `herdr pane send-text w1:p2 'ccodex -m gpt-6-astra -c ''model_reasoning_effort=\"ultra\"'''`이다. 작은따옴표 문자열 안에서 작은따옴표는 두 번 겹쳐 쓰고, 큰따옴표는 `\"`로 쓴다. 이 형태로 넣으면 pane에 위 실행 줄이 글자 그대로 찍혔다. 그래도 넣은 뒤 읽어서 대조하고, 다르면 Enter를 누르지 않고 `herdr pane send-keys w1:p2 esc`로 지운 뒤 멈춘다.
+- 대화상자: 새 폴더에서 처음 띄우면 "Trust this folder?"가 뜨고 herdr는 `blocked`로 잡는다. 사용자가 `D:\hbstudio-wt\dev-a`와 `D:\hbstudio-wt\dev-b` 두 경로에 한해 매니저가 "1. Trust and continue"를 고르는 것을 허락했다(2026-11-16). 누르기 전에 화면이 그 대화상자이고 커서가 1번에 있는지 읽어서 확인한다. 그 밖의 대화상자(모델 전환, 업데이트 등)는 답하지 않고 사용자에게 여쭙는다. 시작 화면의 "Update available!" 상자는 대화상자가 아니라 안내문이다.
+- Codex가 끝난 pane의 셸에는 이전 출력이 남아 화면이 겹쳐 보인다. `herdr pane run w1:p2 'Clear-Host'`로 지우고 읽으면 대조가 쉽다.
 
 READY 확인 지시(한 줄):
 
 ```
-[dev-a] 세션 시작 확인: worktree, 브랜치, rustc 호스트, Instruction-Rev를 READY 한 줄로 답하라
+[dev-a] 세션 시작 확인: 작업 폴더, 현재 브랜치 또는 커밋, rustc 호스트, AGENTS.md의 Instruction-Rev를 READY로 시작하는 한 줄로 답하라. 다른 작업은 하지 않는다.
 ```
+
+2026-11-16에 받은 답의 모양: `READY 작업 폴더=D:\hbstudio-wt\dev-a | 커밋=e837931 (detached HEAD) | rustc 호스트=x86_64-pc-windows-msvc | Instruction-Rev=2`. 답은 `herdr agent read dev-a --source visible`로 읽는다.
 
 | 답의 항목 | 맞는 값 | 틀리면 |
 |---|---|---|

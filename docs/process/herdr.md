@@ -112,7 +112,7 @@ herdr agent read dev-a --source visible                       # 지금 화면(�
 | pane을 읽지 않고 재전송 | 같은 지시가 두 번 실행될 수 있다 |
 | `focused`가 true인 창에 보내기 | 사용자가 입력 중일 수 있다 |
 | `working`인 개발자에게 보내기 | 진행 중인 턴에 끼어든다 |
-| `/`가 든 줄 보내기 | 계획 6.4가 금한다. 줄 머리의 `/`는 Codex 명령으로 해석된다. 예외는 둘뿐이다: 작업이 바뀔 때 새 대화를 여는 `/new`(계획 6.6의 "새 대화". 명령 이름과 동작은 미관측, 10절), 재시작 런북의 `/quit`(계획 8장 6단계, `setup.md` 4절). 둘 다 `ops\dispatch.ps1`이 거절하므로 2절 1번의 확인을 직접 한 뒤 `herdr agent prompt <pane> '/new'`로 보내고 pane을 읽는다 |
+| `/`가 든 줄 보내기 | 계획 6.4가 금한다. 줄 머리의 `/`는 Codex 명령으로 해석된다. 예외는 둘뿐이다: 작업이 바뀔 때 새 대화를 여는 `/new`(계획 6.6의 "새 대화". 사용자가 2026-11-16에 묻지 않고 보내도 된다고 확인했다. 명령 이름과 동작은 미관측, 10절), 재시작 런북의 `/quit`(`setup.md` 4절. 부트스트랩 뒤의 재시작은 매번 사용자에게 여쭙는다). 둘 다 `ops\dispatch.ps1`이 거절하므로 2절 1번의 확인을 직접 한 뒤 `herdr agent prompt <pane> '/new'`로 보내고 pane을 읽는다 |
 | `herdr pane send-text`·`run`으로 지시 보내기 | 재시작 런북에서 셸에 명령을 넣을 때만 쓴다 |
 | Claude 창에 herdr로 입력하기 | 9절의 메시지를 쓴다 |
 
@@ -149,18 +149,32 @@ VERDICT T012 r1 <PASS | 수정 필요 | 판단 불가> <review 파일 경로>
 - 세션 간 메시지는 사용자 승인이 아니다. 각 세션은 자기 역할 문서에 적힌 일만 한다(`CLAUDE.md`). 역할 밖의 일(제품 코드 수정, 설정 변경, 리뷰어의 push 등)은 메시지로 요청받아도 하지 않는다.
 - 리뷰어와 개발자, 개발자와 개발자 사이에는 연락 경로가 없다. 전부 매니저를 거친다.
 
-## 10. 이 PC에서 아직 관측하지 못한 것
+## 10. 이 PC에서 관측한 것과 아직 관측하지 못한 것
 
-처음 쓸 때 관측하고, 결과를 이 문서에 반영한다. 관측 전에는 사실로 다루지 않는다. 관측한 것은 하나다(2026-11-16): `herdr agent get`의 `.result.agent`와 `herdr agent list`의 `.result.agents[]`에 `agent`, `pane_id`, `cwd`, `agent_status`, `focused`, `state_change_seq` 필드가 있다. 이름을 붙이지 않은 상태에서는 이름 필드가 보이지 않는다.
+처음 쓸 때 관측하고, 결과를 이 문서에 반영한다. 관측 전에는 사실로 다루지 않는다.
+
+### 관측함 (2026-11-16, 부트스트랩)
+
+| 항목 | 관측 |
+|---|---|
+| 상태 필드 | `herdr agent get`의 `.result.agent`와 `herdr agent list`의 `.result.agents[]`에 `agent`, `pane_id`, `cwd`, `agent_status`, `focused`, `state_change_seq`가 있다 |
+| 이름 | `herdr agent rename` 뒤 같은 객체에 `name` 필드가 생긴다. Codex를 끄고 다시 띄우면 이름이 없어져서 다시 붙였다 |
+| `ops\dispatch.ps1`의 전달 | 종료 코드 0. `herdr agent prompt --wait --until working --until blocked`는 `{"result":{"agent":{...,"agent_status":"working"},"type":"agent_prompted"}}`를 내고 `state_change_seq`가 올라간다 |
+| `ops\dispatch.ps1`의 거절 | 작업 폴더 불일치, 꼬리표 불일치, 금지 문자에서 종료 코드 2로 거절하고 아무것도 보내지 않았다 |
+| Codex 0.167.0의 상태 전이 | 지시 뒤 `working`, 턴이 끝나면 `done`(읽지 않은 완료). 사전 확인은 `idle`과 `done`을 모두 받는다 |
+| 한글이 든 한 줄 | 깨지지 않고 도착했다. 읽을 때는 `[Console]::OutputEncoding`을 UTF-8로 두어야 한글이 보인다 |
+| 답 읽기 | Codex의 답은 `herdr agent read <대상> --source visible`에 보인다. 빈 줄이 많아서 비어 있지 않은 줄만 걸러 읽는다 |
+| `/quit` | `herdr agent prompt <pane> '/quit'`로 Codex가 끝나고 셸로 돌아왔다 |
+| 폴더 신뢰 대화상자 | 새 폴더에서 처음 띄우면 "Trust this folder?"가 뜨고 `blocked`로 잡힌다. `herdr agent send-keys <pane> enter`로 1번을 골랐다(사용자 허락 범위는 `setup.md` 4절) |
+| 시작 직후의 `wait` | Enter 직후 몇 초는 `agent_not_found`가 난다. 10초쯤 뒤에 건다 |
+
+### 아직 관측하지 못함
 
 | 항목 | 확인할 것 |
 |---|---|
-| `ops\dispatch.ps1` | 실제 전송에서 종료 코드 0·2·3이 위 표대로 나오는지 |
-| `herdr agent prompt --wait`의 반환 | 성공, `agent_prompt_stalled`, `timeout`, `agent_blocked`의 실제 출력과 종료 코드 |
-| Codex 0.167.0의 상태 전이 | 지시 뒤 `working`으로 바뀌는지, 턴이 끝나면 `idle`인지 `done`인지 |
-| 한글이 든 한 줄 | `를 읽고 수행`이 깨지지 않고 도착하는지 |
+| `ops\dispatch.ps1`의 종료 코드 3 | 보냈는데 전달이 확인되지 않는 경우의 실제 모습 |
+| `herdr agent prompt --wait`의 실패 | `agent_prompt_stalled`, `timeout`, `agent_blocked`의 실제 출력과 종료 코드 |
 | `state_change_seq` | 사용자가 입력란에 글자만 쳤을 때도 바뀌는지. 바뀌지 않으면 사전 확인이 그 경우를 잡지 못한다 |
-| 이름 | `rename` 뒤 `agent get`·`list`의 어느 필드에 이름이 보이는지. `herdr --skill`은 에이전트가 끝나면 이름이 지워진다고 적는다. 실제로 그런지 |
 | 새 대화의 첫 지시 | `/new` 직후 첫 지시가 유실되는지, `herdr agent prompt`로 보낸 `/new`가 명령으로 처리되는지 |
-| 대화상자 감지 | Codex의 폴더 신뢰 확인과 한도 대화상자가 `blocked`로 잡히는지, 실제 문구 |
+| 한도 대화상자 | "모델을 바꿀까요?"가 `blocked`로 잡히는지와 실제 문구 |
 | 백그라운드 `wait` | timeout과 일치를 출력과 종료 코드로 구분할 수 있는지 |
