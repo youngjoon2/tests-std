@@ -1,8 +1,8 @@
 # BOARD
-updated: 2026-11-16 23:20 | Instruction-Rev: 4 | main@f975369 | origin: 동기 (23:03 첫 push. main f975369, coord cb324cc) | Codex 한도: 정상
+updated: 2026-11-16 23:13 | Instruction-Rev: 4 | main@f975369 | origin: 동기 (23:03 첫 push. main f975369, coord cb324cc) | Codex 한도: 정상
 
 ## 사용자 요약 (5줄 이내)
-- M0 진행 중. 스파이크 T002(gpui 고정 빌드 S1)와 T003(ACP·MCP, S6·S7)은 리뷰 PASS로 끝났다. T001(뼈대와 gate)은 r2가 리뷰 PASS를 받아 22:33에 main에 병합됐다(첫 병합. push는 GitHub 인증 뒤). dev-a는 T005(무손실 문서 코어의 읽기 쪽)를 한다. dev-b는 22:50에 새 대화가 열렸고, T004(한글 IME 입력창 S2)는 지시서의 독립 검토가 끝나는 대로 배분한다.
+- M0 진행 중. 스파이크 T002(gpui 고정 빌드 S1)와 T003(ACP·MCP, S6·S7)은 리뷰 PASS로 끝났다. T001(뼈대와 gate)은 r2가 리뷰 PASS를 받아 22:33에 main에 병합됐다(첫 병합. push는 GitHub 인증 뒤). dev-a의 T005(무손실 문서 코어의 읽기 쪽) 다음은 T006(편집 쪽)이다. dev-b는 T004(한글 IME 입력창 S2)를 한다(23:11 배분). T005는 23:03에 보고되어 리뷰 중이다.
 - 스파이크 결과. S1·S4·S5(리뷰어가 다시 빌드하고 조사함): Zed v1.28.1 커밋에 고정한 gpui가 patch 없이 빌드되고 창이 뜬다. 전체 빌드 약 100~115초, 한 줄 수정 뒤 약 4초, release exe 9.9 MiB. Windows 의존 그래프에 GPL 계열과 허용 목록 밖 라이선스는 0건이다. S6·S7(리뷰어가 커밋된 기록과 대조함. 실제 관측은 다시 돌리지 않았다): Claude와 Codex가 기존 로그인으로 ACP 연결, 편집, 권한 거절, 취소까지 된다. Copilot은 미관측이다.
 - 결정 대기 4건(아래 표의 2~5번): dev-b를 `ccodex`만으로 다시 띄울지(말씀이 없으면 그대로 둔다), 실제 에이전트를 띄우는 시험의 격리 방침, 라이선스 검사를 Windows 대상으로 한정할지, Zed의 코드 자체를 가져올지(GPL). 1번(`/new` 대화상자)은 22:49에 풀렸다.
 - 사용자 지시(23:1x): Zed를 많이 참고한다. 특히 appearance, 설정, AI 대화. 에디터를 따라 하는 것은 아니다. 공개 자료로 기준 참고서를 만드는 조사를 돌리고 있다.
@@ -23,7 +23,7 @@ updated: 2026-11-16 23:20 | Instruction-Rev: 4 | main@f975369 | origin: 동기 (
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
 | reviewer-hbstudio | claude | w1:p3 | D:\hbstudio | T005 r1 리뷰 (요청 23:06). Instruction-Rev 4와 gate 호출 형식을 다시 읽었다고 22:38에 회신. 판정: T001 r1 21:46, T002 r1과 S4·S5 22:08, T003 r1 22:17, T001 r2 22:32 PASS | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | 유휴. T005 r1을 23:03에 보고했다. 다음은 문서 코어의 편집 쪽(지시서 작성 중). 다음 배분 때는 `/new`로 새 대화를 연다(이 대화에 네 작업이 쌓였다). 21:32에 `ccodex`만으로 재실행한 세션(하단 표시 "GPT-6-Astra xhigh") | 129 |
-| dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | 새 대화, 유휴(22:50에 매니저가 `/new` 대화상자의 1번 "Use current Git worktree"를 골랐다. 사용자 허락). T004 r1을 지시서 검토 뒤 배분한다. worktree는 `task/T002-gpui-spike`@37f71b7. 기존 세션(매니저가 `-m`, `-c`를 붙여 띄운 것. 하단 표시 "GPT-6-Astra ultra") | 128 |
+| dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T004 r1 (23:11 배분. 22:50에 연 새 대화의 첫 지시이고 유실 없이 전달됐다). 기존 세션(매니저가 `-m`, `-c`를 붙여 띄운 것. 하단 표시 "GPT-6-Astra ultra") | 131 |
 
 ## 작업
 | id | 제목 | 담당 | 상태 | 회차 | 브랜치 | 커밋 | 다음 행동(누가) |
@@ -31,7 +31,7 @@ updated: 2026-11-16 23:20 | Instruction-Rev: 4 | main@f975369 | origin: 동기 (
 | T001 | 워크스페이스 뼈대와 gate | dev-a | merged (22:33, main 161acc69dcc3a34da52061c5330e80f2880f98e4. r2 판정 22:32 PASS, 결함 0. 병합 결과 트리 cd14c3e4가 리뷰된 `merge_tree`와 같다. 22:35에 매니저가 main의 gate를 main 폴더에서 돌려 PASS) | r2 | task/T001-workspace-gate | 714efd9f7965ec14740fd167f029c46e16849690 (r2. r1은 2ead586) | push(매니저, GitHub 인증 뒤) |
 | T002 | gpui 고정 빌드 스파이크 (S1) | dev-b | approved (판정 22:08 PASS, 경미 F1 하나. 병합하지 않는 스파이크라 여기서 끝난다. S4·S5 수령) | r1 | task/T002-gpui-spike | 37f71b7d670bcbb2b4addcbaf7dd8793e9758b60 | 없음. 결과는 `dependencies.md`와 결정 대기 4번으로 넘겼다 |
 | T003 | ACP 에이전트와 MCP 전달 스파이크 (S6·S7). 병합하지 않는 스파이크 | dev-a | approved, 끝 (r1 22:17 PASS. r2 22:27 보고: 경미 F1이 남긴 junction 제거, 코드 변경과 커밋 없음. 매니저가 22:29에 직접 확인: 그 경로 없음, dev-a worktree의 링크 0개, 사용자 Codex 설치의 파일 수·크기·exe 해시 불변, `codex --version` 0.167.0). 병합하지 않는 스파이크 | r2 | task/T003-acp-spike | 924e9fd59606e5262ce4828a45af9b21dc45dc2f | 없음. Copilot 부분은 CLI 설치와 결정 대기 3번 뒤 별도 작업(준비 단계가 사용자 설치를 가리키는 junction을 만들지 않게 하는 것 포함) |
-| T004 | 한글 IME 입력창 스파이크 (S2). 병합하지 않는 스파이크, 기준은 T002 커밋 | dev-b | ready (배분 전 지시서 독립 검토 중: 워크플로 wf_aaf51015-a04, 22:52 시작) | r1 | task/T004-ime-input | - | 검토 결과 반영 → 배분(매니저) |
+| T004 | 한글 IME 입력창 스파이크 (S2). 병합하지 않는 스파이크, 기준은 T002 커밋 | dev-b | dispatched (23:11). 지시서 독립 검토(워크플로 wf_aaf51015-a04, 22:52 시작)가 19분이 지나도 끝나지 않아, 매니저가 아는 빈틈(생성물 위치, gpui feature 허용, 환경 정보 금지)만 보완하고 먼저 배분했다. 검토 결과가 오면 심각한 지적은 수정 전달(r2)로 넘긴다 | r1 | task/T004-ime-input | - | 보고 대기 → 인수 점검(매니저). 검토 결과 확인(매니저) |
 | T005 | 문서 접점 제안과 무손실 읽기 코어 (`hbs_doc`, 접점 1). 외부 크레이트(proptest, dev 의존)가 처음 들어온다 | dev-a | in_review (보고 23:03, 인수 23:04, 요청 23:05. 기준 main e10b0e7, Instruction-Rev 4. 개발자 보고: 테스트 31개와 gate PASS, 1만 행 해석 중앙값 11.5ms) | r1 | task/T005-doc-core | 4e0f999c8c79529b78cdc87b5addf1e67fe123aa | 리뷰(리뷰어) → PASS면 병합, `interfaces.md` 접점 1 상태 갱신, 가정 목록에 2행 등록(매니저) |
 | T006 | 문서 코어의 편집: 편집, 되돌리기, revision, 행 ID 유지 (`hbs_doc`, 접점 1의 편집 쪽) | dev-a | draft (지시서 초안을 썼다. 기준 커밋은 T005 병합 커밋으로 채운다. T005가 "수정 필요"면 그 수정이 먼저다) | r1 | task/T006-doc-edit | - | T005 판정 → 기준 커밋 기입 → `/new` → 배분(매니저) |
 
