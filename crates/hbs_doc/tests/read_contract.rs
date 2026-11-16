@@ -526,6 +526,9 @@ fn case_variant_keys_are_unresolved_in_input_and_all_related_queries() {
         "key=one;Key=two",
         "key=one;key=two;KEY=three",
         "É=one;é=two",
+        // T006 criterion 21 / T005 r2 F5: lowercasing alone misses these candidates (HC-150).
+        "ß=1;SS=2",
+        "σ=1;ς=2",
     ] {
         let doc = params_document(params);
         let input = &doc.rows()[0].params;
@@ -537,7 +540,11 @@ fn case_variant_keys_are_unresolved_in_input_and_all_related_queries() {
                 .iter()
                 .all(|pair| pair.value == Input::Unresolved(Uncertainty::ParamKeyCase))
         );
-        let queries = if params.starts_with('É') {
+        let queries = if params.starts_with('ß') {
+            vec!["ß", "SS", "ss"]
+        } else if params.starts_with('σ') {
+            vec!["σ", "ς", "Σ"]
+        } else if params.starts_with('É') {
             vec!["É", "é"]
         } else {
             vec!["Key", "key", "KEY"]

@@ -1,4 +1,4 @@
-//! Lossless, read-only TC document core. No filesystem, command catalog or execution semantics.
+//! Lossless TC document core. No filesystem, command catalog or execution semantics.
 //!
 //! Assumptions HC-146..150 and HC-186..187 are exposed; unresolved input is never defaulted.
 //!
@@ -23,15 +23,17 @@
 //! ```
 
 mod csv;
+mod edit;
 mod model;
 mod params;
 
 pub mod fixtures;
 pub use csv::Cell;
+pub use edit::*;
 pub use model::*;
 pub use params::{ParamLookup, ParamPair, ParamValue, Params};
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 const COLUMNS: [Column; 6] = [
     Column::Tc,
@@ -52,7 +54,7 @@ const TIME_BASIS: &[Assumption] = &[
     Assumption::Hc187WindowTimeDigits,
 ];
 
-/// Immutable original text with derived views. Editing/revision belong to the next task.
+/// Immutable source text with derived views. Use `Editor` to publish edited snapshots.
 #[derive(Clone, Debug)]
 pub struct Document {
     source: String,
@@ -60,6 +62,7 @@ pub struct Document {
     lines: Vec<Line>,
     header: Option<Header>,
     rows: Vec<Row>,
+    row_positions: HashMap<RowId, usize>,
     cases: Vec<TestCase>,
     diagnostics: Vec<Diagnostic>,
 }
@@ -83,6 +86,7 @@ impl Document {
             lines: Vec::new(),
             header: None,
             rows: Vec::new(),
+            row_positions: HashMap::new(),
             cases: Vec::new(),
             diagnostics: Vec::new(),
         };
@@ -219,6 +223,7 @@ impl Document {
             });
         }
         doc.cases = structure(&doc.rows);
+        doc.index_rows();
         doc
     }
 
@@ -269,7 +274,9 @@ impl Document {
         &self.rows
     }
     pub fn row(&self, id: RowId) -> Option<&Row> {
-        id.0.checked_sub(1).and_then(|index| self.rows.get(index))
+        self.row_positions
+            .get(&id)
+            .and_then(|&index| self.rows.get(index))
     }
     pub fn test_cases(&self) -> &[TestCase] {
         &self.cases
@@ -279,6 +286,34 @@ impl Document {
     }
     pub fn encoding_assumption(&self) -> Assumption {
         Assumption::Hc186Utf8Only
+    }
+
+    /// Exact content equality, independent of row identities or editor revision.
+    pub fn same_content(&self, other: &Self) -> bool {
+        self.source == other.source
+    }
+
+    fn index_rows(&mut self) {
+        self.row_positions = self
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(i, row)| (row.id, i))
+            .collect();
+    }
+
+    fn assign_ids(&mut self, ids: &[RowId]) {
+        for line in &mut self.lines {
+            match &mut line.kind {
+                LineKind::Data(id) | LineKind::Unresolved { row: id, .. } => *id = ids[id.0 - 1],
+                _ => {}
+            }
+        }
+        for (row, &id) in self.rows.iter_mut().zip(ids) {
+            row.id = id;
+        }
+        self.index_rows();
+        self.cases = structure(&self.rows);
     }
 }
 

@@ -1,7 +1,7 @@
 # 문서 접점 제안 — hbs_doc
 
-- 상태: T005 r2 제안. 리뷰·병합 전에는 확정 접점이 아니다.
-- 범위: UTF-8 원문의 무손실 읽기. 일반 의존성 0개, IO·명령 지식·실행 의미 없음.
+- 상태: 읽기 쪽은 T005 병합으로 확정. 편집 쪽은 T006 r2 제안이며 리뷰·병합 전에는 확정 접점이 아니다.
+- 범위: UTF-8 원문의 무손실 읽기와 원문·폼 편집, 묶음 이력, revision. 일반 의존성 0개, IO·명령 지식·실행 의미 없음.
 - 근거: 문서 02 §1 L9~L30, §2 L35~L46, §5 L82~L88; `interfaces.md` 4.1; HC-146~HC-150, HC-186~HC-187. r2 수정 전달에 인용된 main b1390ac의 가정 변경을 반영한다.
 
 ## 1. 보장과 구현 범위
@@ -12,9 +12,9 @@
 |---|---|
 | 모든 UTF-8의 바이트 동일 round-trip | **이번에 테스트로 보임.** 원본 String을 소유하며 직렬화는 원본의 바이트 복사다. BOM, CR/LF/CRLF, 주석, 빈 행, 깨진 입력도 보존한다. |
 | 해석은 실패하지 않고 비 UTF-8만 명시적 오류 | **이번에 테스트로 보임.** `ParseError::InvalidUtf8`만 문서 생성을 거부한다. 형식 문제는 문서 안의 typed diagnostic으로 남긴다. |
-| 편집 국소성, 원문·폼의 공통 이력, 전부 undo 시 원본 | **다음 작업.** 편집 API나 임시 대체 구현을 이번에 내지 않는다. |
-| 행 ID의 독립성과 편집을 넘는 안정성 | **독립성·문서 내 유일성은 이번에 테스트로 보임.** 편집을 넘는 안정성은 **다음 작업**이다. |
-| edit/undo/redo의 revision, 내용 동등성 | **다음 작업.** revision 타입도 아직 공개하지 않는다. |
+| 편집 국소성, 원문·폼의 공통 이력, 전부 undo 시 원본 | **T006에서 테스트로 보임.** `Editor::apply`의 원문 치환, 원자적 묶음, 공통 undo/redo. |
+| 행 ID의 독립성과 편집을 넘는 안정성 | **T005/T006에서 테스트로 보임.** 셀·Params·이동은 ID 유지, 삽입·복제는 새 ID, 삭제 후 재사용 없음, undo/redo는 ID 대응도 복원. 원문 분할·병합은 6.4절 정책. |
+| edit/undo/redo의 revision, 내용 동등성 | **T006에서 테스트로 보임.** `Revision`과 바이트 동일성 `Document::same_content`를 분리. 무변경 처리는 6.3절. |
 | 생략·빈 값·0·false·빈 셀·dash 구분 | **이번에 테스트로 보임.** `ParamLookup`, `Input`, `ParamValue`와 셀 원문으로 구분한다. |
 | CSV 다음 Params, 인용 구분자 보존, 첫 =, 깨진 쌍 진단 | **이번에 테스트로 보임.** CSV 인용을 푼 다음 Params를 읽고 원래 CSV 바이트 범위로 진단한다. |
 | 외부 참조를 정확/모호/슬롯까지/없음으로 대응 | **다음 작업.** `Document::row(RowId)`는 이미 가진 내부 ID의 조회일 뿐 외부 참조 찾기가 아니다. |
@@ -92,15 +92,99 @@ WindowTime과 Timeout 동시 사용은 Error다(문서 02 §1 L28). Timeout은 �
 
 u64는 Studio 읽기 결과의 표현 한도이며 hilbench의 허용 범위라는 뜻이 아니다. `IntegerOverflow`에도 원문은 남는다. 실행 순서, Action/Expect/Wait, 시간 합산, command/alias 유효성은 이 모듈의 일이 아니다.
 
-## 6. 후속 편집 보장을 받치는 표현
+## 6. 편집 접점 (T006 제안)
 
-이번에는 원문 String과 절대 바이트 범위, 인용 해제 위치 맵, 원문에서 파생한 색인만 둔다. 원문과 다른 가변 셀 모델이나 재생성 serializer가 없으므로 다음 작업에서 다음 방식으로 확장할 수 있다. 아래는 설계 방향이며 아직 검증된 기능이 아니다.
+### 6.1 소유권과 호출
 
-- 원문·폼 편집을 원본 바이트 구간의 치환으로 모은다. CSV 인용이 영향을 주는 셀을 최소 치환 단위로 삼고 나머지 바이트는 복사한다. 이번의 원문 범위와 Params의 원본 위치 맵이 대상 계산의 근거가 된다.
-- 이력에는 치환 전후 바이트와 변경된 행의 ID 대응을 함께 보관한다. undo는 원래 바이트를 적용하므로 정규화 없이 복귀하도록 만든다. 변경되지 않은 행의 ID는 재파싱 때 새로 발급하지 않고 별도 식별자 테이블에서 가져온다. 이동은 ID와 바이트 조각을 함께 옮기며 삭제/복원 정책은 다음 작업에서 정한다.
-- 각 변경은 새 원문과 새 파생 색인을 함께 만든 뒤 하나의 상태로 공개한다. 불완전한 색인이 원문과 따로 노출되지 않는다. 편집·undo·redo마다 단조 revision을 배정하고 내용 동등성은 별도로 비교한다.
-- raw String 대신 piece 구조가 필요해져도 `source`/범위 조회와 원본 바이트 불변을 유지하는 접점 변경 검토가 필요하다. 현재 표현 자체를 대규모 편집 성능의 보장으로 주장하지 않는다.
-- 외부 참조 찾기는 이 문서의 RowId 조회와 분리하여 후보 전체를 반환하는 다음 작업으로 둔다. 행 비교는 원문 조각과 줄바꿈을 기준으로 적용 가능한 차이를 만들고 byte equality로 검증한다.
+`Document`는 계속 불변 원문과 읽기용 구조다. 기존 읽기 메서드의 서명은 바꾸지 않았다. `Editor::new(Document)`가 문서 하나의 이력과 ID 발급을 소유한다. `document() -> &Document`는 현재 상태, `snapshot() -> Arc<Document>`는 저렴한 불변 스냅샷이다. 원문은 각 스냅샷의 String 하나이며 폼 뒤에 별도 가변 셀 모델을 두지 않는다. 파생 구조에서 CSV를 재조립하지 않는다.
+
+| 표면 | 계약 |
+|---|---|
+| `apply(&[Edit]) -> Result<EditOutcome, EditError>` | 순서대로 적용한 묶음을 한 이력 단계로 공개. 중간 결과는 내부에만 있고 하나라도 거절되면 원문·ID·revision·undo·redo 모두 그대로다. |
+| `revision() -> Revision` | 이 Editor에서 성공한 상태 전환의 단조 식별자. 전역 ID나 내용 해시가 아니다. |
+| `undo()/redo() -> Result<EditOutcome, EditError>` | 원문과 구조·행 ID의 대응을 함께 복원하고 새 revision을 발급한다. |
+| `can_undo()/can_redo()` | 가능한 이력 단계 유무. |
+| `Document::same_content(&Document)` | 원문 바이트의 정확한 동등성. 행 ID·revision과 독립. 저장 스냅샷과 비교할 수 있다. |
+| `EditOutcome { changed, revision }` | 변경 유무와 호출 후 현재 revision. |
+
+```rust
+use hbs_doc::{Column, Document, Edit, Editor};
+
+fn edit_example() -> Result<(), hbs_doc::EditError> {
+    let mut editor = Editor::new(Document::from_text(
+        "TC#,Sequence,Command,Params,WindowTime,Description\n1,1,Fake,key=0,0,fake\n"
+    ));
+    let saved = editor.snapshot();
+    if let Some(row) = saved.rows().first() {
+        editor.apply(&[
+            Edit::SetCell { row: row.id, column: Column::Description, value: "설명, 한글😀".into() },
+            Edit::SetParamValue { row: row.id, index: 0, value: "a;b=c".into() },
+        ])?;
+        editor.undo()?; // 묶음 전체와 행 ID를 한 번에 복원
+        assert!(editor.document().same_content(&saved));
+    }
+    Ok(())
+}
+```
+
+`Edit`의 Span·RowId·쌍 인덱스는 **바로 앞 명령이 끝난 상태**를 가리킨다. Params 인덱스는 0부터다. 첫 명령 때문에 위치가 바뀌면 두 번째 원문 Span도 바뀐 좌표를 써야 한다. 이전 revision의 좌표를 자동 보정하지 않는다. UI는 오래된 작업의 기준 revision을 검사한 뒤 적용해야 한다. `Editor::new`로 새 편집 세션을 만들거나 다시 파싱하면 이전 세션의 revision/ID와 비교하지 않는다.
+
+### 6.2 편집 종류와 지역성
+
+| Edit | 입력과 치환 범위 |
+|---|---|
+| `Replace { span, text }` | 임의 UTF-8 범위를 그대로 치환. 깨진 문서와 미정 표기도 허용. 범위 역전·초과·문자 중간은 `InvalidSpan`. |
+| `SetCell { row, column, value }` | TC/Sequence/Command/WindowTime/Description의 디코딩된 값. 해당 셀만 HC-146으로 인용한다. 기존 CSV 인용은 유지하며 다른 셀은 건드리지 않는다. 첫 컬럼의 `#`는 행 전체가 주석이 되지 않도록 인용한다. |
+| `SetParamValue` / `RenameParam` | 지정한 쌍의 값/키 원문 범위만 치환. 기존 CSV 인용 안에서는 삽입하는 큰따옴표만 CSV 이중 인용한다. |
+| `InsertParam { index, key, value }` | index 앞에 삽입, 쌍 수와 같은 index는 끝에 추가. 빈 셀/`-`는 새 쌍으로 교체. 구분자 `;`는 새 쌍과 함께 넣는다. |
+| `RemoveParam { index }` | 다음 쌍이 있으면 뒤쪽 `;`, 마지막 쌍이면 앞쪽 `;`를 함께 삭제. 유일한 쌍이면 빈 Params 셀이 된다. `key=`로 비우기와 다르다. |
+| `InsertRow { at, values, separator }` | values는 헤더 순서의 여섯 디코딩 문자열. Params 항목은 HC-150 문법의 텍스트다. 번호를 생성·보정하지 않는다. |
+| `DeleteRow { row }` | 해당 물리 행의 내용과 그 뒤 줄바꿈만 삭제. 앞 행의 줄바꿈은 그대로다. |
+| `DuplicateRow` / `MoveRow` | 물리 행 바이트와 기존 줄바꿈을 복사/이동한다. Move는 원문 삭제와 삽입 두 범위로 귀결된다. 내용이 같은 행도 ID로 구별한다. |
+
+Params 값에 `;`나 `=`가 있으면 HC-150의 큰따옴표로 감싼다. CSV 인용이 새로 필요하면 **그 Params 셀에만** 바깥 CSV 인용을 추가한다. 이미 인용된 셀은 다른 쌍의 재인용을 하지 않는다. 기존 비인용 셀에는 CSV 큰따옴표가 없으므로 바깥 인용을 추가하더라도 다른 쌍의 원문은 그대로다. Command의 지원 여부, TC/Sequence/WindowTime의 실행 의미는 검사하거나 수정하지 않는다. 빈 값·`0`·`false`·`-`는 호출한 문자열 그대로이며 기본값을 보충하지 않는다.
+
+줄바꿈 정책은 Studio의 바이트 편집 정책이다. hilbench의 혼합 줄바꿈 수용 여부를 확정하지 않는다(HC-146).
+
+- `RowPosition::Before(RowId)` 또는 `End`로 삽입 위치를 지정한다. End는 마지막 주석/빈 행 뒤 EOF다. 지정한 물리 위치가 확정된 행 경계인지는 별도로 검사한다(6.5절).
+- 행 추가/복제/이동의 `separator`는 호출자가 반드시 LF 또는 CRLF를 지정한다. 파일에서 다수결로 추측하지 않는다. None/단독 CR 지정은 `InvalidSeparator`다.
+- InsertRow는 지정한 separator로 끝나는 새 행을 삽입한다. 복제·이동은 원본의 기존 줄바꿈(LF/CRLF/CR)을 그대로 가져간다.
+- 끝 줄바꿈 없는 원본 행을 중간으로 복제·이동하면 뒤에 separator를 추가한다. EOF로 옮기거나 복제하면 그 행의 끝 줄바꿈 없음은 유지한다.
+- 기존 EOF 행에 줄바꿈이 없는데 EOF에 새 행을 넣으면, 삽입 문자열의 맨 앞에 separator를 넣어 경계를 만든다. 기존 마지막 행의 내용 바이트는 바꾸지 않는다. undo는 추가한 경계까지 정확히 제거한다.
+- BOM은 이동·삭제하는 행의 범위에 들지 않는다. 원문 Replace로 명시한 경우에만 바뀐다.
+
+### 6.3 이력·revision·무변경
+
+이력은 변경 전후의 불변 Document를 Arc로 공유한다. 한도나 자동 가지치기를 두지 않는다. 따라서 유지된 Editor의 전체 편집을 되돌리면 최초 원문과 ID 대응으로 돌아간다. 메모리 비용은 유지한 문서 상태의 합에 비례한다. 각 실제 편집은 전체 원문을 새로 파싱하며 비용은 문서 크기에 비례한다. undo/redo는 기존 스냅샷을 교체하므로 재파싱하지 않는다. 모델 계층은 PF-3에 맞춰 큰 문서의 편집 준비를 배치해야 한다. 화면 한 프레임 성능을 보장하는 접점이 아니다.
+
+변경되는 묶음·undo·redo마다 revision이 증가한다. undo가 예전 revision을 재사용하지 않는다. u64 revision/usize ID 발급 한도에 도달하면 명시적 오류이며 상태를 바꾸지 않는다. 새 편집이 성공해 상태를 바꿀 때만 redo를 버린다.
+
+같은 디코딩 값의 폼 편집은 기존 인용까지 그대로 둔다. 같은 원문으로 치환, 빈 범위를 빈 문자열로 치환, 빈 묶음, 결과 바이트와 행 ID 대응이 모두 원래와 같은 묶음은 `changed=false`다. 이력·revision·redo·ID 발급 상태는 바뀌지 않는다. 비어 있는 undo/redo도 같다. 반면 동일한 바이트의 두 행을 이동해 ID의 위치가 바뀌면 `changed=true`이고 revision과 이력이 생긴다. `same_content`는 그때도 true다.
+
+### 6.4 행 ID 정책
+
+ID는 TC#/Sequence/명령/내용 해시와 무관하다. 읽기 쪽 `row(id)`는 이제 위치와 분리한 내부 색인을 사용하며 서명과 조회 계약은 그대로다. 원문 재파싱의 임시 ID는 공개하지 않고 아래 대응을 붙인 뒤 공개한다.
+
+1. 치환 전후에 온전한 물리 행 범위가 대응하면 ID를 그대로 둔다. 다른 행의 길이·순서가 바뀌어도 영향이 없다. 헤더 수리로 미확정 행이 데이터 행이 되어도 동일한 물리 행의 ID를 유지한다.
+2. 셀/Params를 고친 행은 ID를 유지한다. Move는 이동 대상의 ID를 목적지에 명시적으로 붙인다. Duplicate와 Insert의 새 행은 새 ID다. 완전히 삭제한 ID와 redo를 버리면서 사라진 새 행의 ID는 이후 발급에 재사용하지 않는다.
+3. 원문 분할은 첫 조각이 데이터 후보로 남으면 그 조각이 기존 ID를 갖고, 새 조각은 새 ID다. 원문 병합은 첫 영향받은 행의 ID를 유지한다. 행 전체를 다른 내용으로 교체해도 첫 새 데이터 후보가 첫 영향받은 행의 ID를 갖는다. 나머지 새 행은 새 ID다. 앞부분만 삭제해 남은 행도 ID를 유지한다. 순수 삭제가 물리 행 전체를 없애면 그 ID를 다음 행에 넘기지 않는다.
+4. 원문 편집 결과 해당 물리 내용이 주석/빈 행/헤더가 되어 데이터 후보에서 사라지면 그 ID는 현재 `rows()`에서 사라진다. undo로 돌아가면 원래 ID가 복원된다. 이후 다시 입력해서 새 데이터 후보가 되면 새 ID다. 원문 정책은 실행 행을 추정하는 규칙이 아니다.
+5. undo/redo는 모든 ID 대응을 정확히 복원한다. 동일 텍스트 행끼리도 바뀌지 않는다. 이전 스냅샷은 계속 읽을 수 있으나 그 Span은 현재 문서 좌표가 아니다.
+
+### 6.5 거절과 호출자 주의
+
+오류는 `EditError` enum으로 나뉜다. `InvalidSpan`, `MissingRow`, `UnavailableColumn`, `UnsupportedColumn`, `UnavailableHeader`, `ParamIndex`, `UnresolvedParams`, `Notation`, `InvalidSeparator`, `UnresolvedRowBoundary`, `RowUnavailableAtDestination`, 발급 한도 오류가 있다. `Notation`/`UnresolvedParams`/`UnresolvedRowBoundary`는 `Uncertainty`로 사유를 준다. 위치 정보가 필요한 UI는 요청한 row/column/index/Span과 현재 원문을 함께 보여 줄 수 있다.
+
+- 셀 경계·컬럼이 미확정이면 SetCell/Params 편집을 거절한다. 모르는 모양의 헤더는 InsertRow도 거절한다. 원문 Replace는 계속 가능하다.
+- Params 전체의 문법/중복/대소문자 후보가 미확정이면 쌍 편집을 거절한다. 쌍 인덱스를 주었다는 이유로 불확실한 구분자나 키 동등성을 확정하지 않는다. 신규/변경 키가 중복·대소문자 후보 충돌을 만들 때도 원자적으로 거절한다(HC-150).
+- 줄바꿈이 있는 셀 값은 `Notation(QuotedLineBreak)`, Params 값의 큰따옴표는 `Notation(ParamsQuoteSyntax)`다. 작은따옴표·키/값 주변 공백도 각각 SingleQuotedParams/SurroundingWhitespace로 거절한다. 키가 비었거나 `;`/`=`를 포함하면 InvalidParamPair다.
+- SetCell로 Params 전체나 legacy Timeout을 편집하지 않는다. Params는 쌍 편집 또는 명시적인 원문 Replace를 쓴다. legacy 헤더의 시간 의미는 계속 미확정이다.
+- Delete/Move/Duplicate의 원본 행과 Insert/Move/Duplicate의 목적지는 경계가 확정되어야 한다. 물리 행이 `LineKind::Unresolved`이거나 CSV 셀 경계를 읽을 수 없으면 `UnresolvedRowBoundary { row, reason }`으로 거절한다. Before는 지정한 행, End는 EOF에 맞닿은 데이터 후보 행을 검사한다. 열린 인용의 시작 행과 이후 모든 줄(데이터/주석/빈 행처럼 보여도 포함), 끝 줄바꿈 없는 미종결 인용도 이 검사 대상이다. 오류의 row는 원본 또는 목적지 검사에서 미확정인 행 ID다. 자기 위치로의 Move도 이 검사 뒤에 무변경을 판단한다.
+- 열린 인용 앞의 확정된 행들 사이에서는 행 조작을 계속 할 수 있다. 미확정 구역의 원문 Replace도 계속 가능하다. 거절된 묶음은 앞서 성공한 명령까지 취소하며 원문·ID 발급·revision·undo·redo를 바꾸지 않는다.
+- Move/Duplicate 결과 대상이 주석/헤더가 되거나 확정된 행 경계를 잃어 행으로 연결할 수 없으면 `RowUnavailableAtDestination`으로 거절한다. 물리 오프셋이 맞는 미확정 후보를 성공한 이동/복제 결과로 취급하지 않는다. 원문 편집으로 한 임의 재배치는 Move의 ID 유지 보장이 아니다.
+- 새로운 번호·명령의 유효성, 편집의 실행 영향, hilbench 검사 성공을 보장하지 않는다. 모든 CSV/Params 표기 근거는 HC-146/150의 **연동 미검증 가정**이다.
+
+행 단위 비교와 외부 참조 찾기는 다음 작업이다. Editor는 저장 경로/IO, 선택, 여러 문서 조율, stale 결과 적용 정책을 소유하지 않는다.
 
 ## 7. 다른 작업이 쓸 fixture
 
@@ -131,3 +215,9 @@ fn documents() -> Result<Vec<Document>, hbs_doc::ParseError> {
 공개 접점만 쓰는 검증은 `tests/read_contract.rs`, 생성 입력 검증은 `tests/properties.rs`에 있다. 속성 테스트는 임의 UTF-8, CSV 형태, 임의 바이트, 인용 셀, 생성한 정상 구조의 다섯 그룹이며 고정 seed로 각 512회 수행한다. 바이트 중요 fixture의 BOM·줄바꿈 개수·끝 문자도 별도로 검사한다. private처럼 보이는 경로/포트/주소/credential 값에 대한 fixture 거부 검사도 있다.
 
 측정: `cargo run --release --locked -p hbs_doc --example measure`. 가짜 데이터 1만 행을 메모리에서 만들어 읽기와 소유 버퍼 직렬화 복사를 각각 잰다. 파일 IO·계획 생성·화면 그리기는 포함하지 않는다. 소요 시간의 통과/실패 테스트는 두지 않는다.
+
+편집 fixture는 같은 `fixtures::ALL`을 `Editor::new(Document::parse(bytes)?)`로 감싸 사용할 수 있다. `tests/edit_contract.rs`는 공개 편집 표면만 사용하는 수동 기대값 fixture(혼합 줄바꿈·BOM·EOF·반복 행·중첩 인용·깨진 행)를 제공한다. 열린 인용 구역의 원본/목적지 거절과 원문 수리, 첫 컬럼의 앞 공백과 `#` 인용, 한 행 전체와 다음 행 앞부분에 걸친 삭제의 ID도 고정한다.
+
+`tests/edit_properties.rs`는 고정 seed로 각 512회, 임의 원문 치환의 지역성/ID, 폼 셀 지역성, Params의 다른 쌍 보존, 임의 원문·폼 편집 열의 모든 undo/redo 상태 복원을 검사한다. 행 조작 생성 시험은 최대 8행의 문서에서 BOM·주석·빈 행·혼합 줄바꿈·끝 개행 유무·인용·Unicode·원본과 목적지를 바꾸며 매 사례에 추가/삭제/복제/이동을 모두 적용한다. 독립적인 원문 조각 목록으로 기대 바이트와 ID 순서를 계산한다. Params 생성 시험은 최대 6쌍의 빈 값/빈 셀/dash·인용/비인용·중첩 구분자를 조합하여 추가/제거/키 변경/값 변경을 적용하고 다른 쌍의 바이트를 보존하는지 확인한다(쌍이 없을 때는 추가만 가능). 매 편집 뒤 독립 파싱과 구조·셀·Params·진단을 비교하며 새 행/Params 생성 시험도 undo/redo의 바이트와 ID 복원을 확인한다. 각 사례의 Editor와 이력은 다음 사례로 넘기지 않는다.
+
+편집 측정: `cargo run --release --locked -p hbs_doc --example measure_edit`. 1만 행 중 가운데 데이터 행의 Description 한 셀을 바꾸고 undo한다. 워밍업 한 번 뒤 31회, 전체 원문 치환·파싱·구조와 ID 색인 갱신·이력 갱신을 포함한 apply 시간과 undo 시간을 나노초 단위로 출력한다. 파일 IO·계획·그리기는 포함하지 않는다. 최소/중앙/최대값과 실행 결과는 T006 보고서에 기록한다.
