@@ -1,5 +1,7 @@
-//! Development-only executable specification of unverified query assumptions.
+//! Development-only executable specification of unverified hilbench assumptions.
 
+mod mcp;
+mod mcp_responses;
 mod responses;
 
 use std::ffi::{OsStr, OsString};
@@ -22,7 +24,10 @@ fn scenario(executable: &OsStr) -> Result<&'static str, String> {
         return Ok("normal");
     }
     if let Some(suffix) = lower.strip_prefix("hbs_hilbench_double-")
-        && let Some(known) = SCENARIOS.iter().find(|known| **known == suffix)
+        && let Some(known) = SCENARIOS
+            .iter()
+            .chain(mcp_responses::SCENARIOS)
+            .find(|known| **known == suffix)
     {
         return Ok(known);
     }
@@ -56,11 +61,24 @@ fn query(args: &[OsString]) -> Result<Query, String> {
 
 fn run() -> Result<u8, String> {
     // Read only the current executable's path, never argv[0], cwd, a sidecar,
-    // environment variables, stdin or a clock. No filesystem contents are read.
+    // environment variables or a clock. No filesystem contents are read.
     let executable = std::env::current_exe()
         .map_err(|error| format!("cannot read own executable name: {error}"))?;
     let selected = scenario(executable.as_os_str())?;
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    // HC-005 (document 04 section 1 L15). The workspace is an opaque argv item;
+    // it neither selects a scenario nor causes filesystem access (T029 decision 5).
+    if matches!(args.as_slice(), [mcp, serve, workspace, _]
+        if mcp == "mcp" && serve == "serve" && workspace == "--workspace")
+    {
+        return mcp::serve(
+            selected,
+            io::stdin().lock(),
+            io::stdout().lock(),
+            io::stderr().lock(),
+        )
+        .map_err(|error| format!("MCP I/O failed: {error}"));
+    }
     let requested = query(&args)?;
     let (bytes, code) = response(selected, requested);
     let mut stdout = io::stdout().lock();

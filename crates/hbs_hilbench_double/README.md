@@ -4,7 +4,8 @@
 아니며 모든 응답은 **연동 미검증**이다. 대역 시험의 통과는 실제 hilbench 연동
 완료가 아니다(TS-10). 제품 패키지는 이 패키지에 의존하지 않는다.
 
-일반·build 의존, 라이브러리, example, build script가 없다. dev 의존은
+일반 의존은 MCP 줄의 JSON을 읽고 쓰는 `serde_json =1.0.154` 하나다.
+build 의존, 라이브러리, example, build script가 없다. dev 의존은
 시험이 응답 JSON의 형태를 읽기 위한 `serde_json =1.0.154`와, 계약 시험이 공개
 접점을 호출하기 위한 워크스페이스의 `hbs_hilbench`, `hbs_catalog`다.
 대역 실행 파일은 클라이언트의 소스·타입·fixture를 사용하지 않고 가정 대장의
@@ -25,10 +26,11 @@
 
 자기 실행 파일의 이름은 `current_exe()`로 얻는다. `argv[0]`, 환경 변수,
 설정 파일, 현재 폴더, 실행 파일 옆의 파일, 시계로 시나리오를 바꾸지 않는다.
-`HILBENCH_BUSY_POLICY`도 읽지 않는다. stdin을 읽거나 기다리지 않고, 파일 쓰기,
-네트워크, 자식 프로세스, sleep, 창 생성 없이 응답 후 종료한다.
+`HILBENCH_BUSY_POLICY`도 읽지 않는다. CLI 조회는 stdin을 읽거나 기다리지 않고
+응답 후 종료한다. MCP 서버는 stdin의 줄을 읽고 EOF에서 종료한다. 두 경로 모두
+파일 쓰기, 네트워크, 자식 프로세스, sleep, 창 생성이 없다.
 
-받는 argv는 문서 04 §1 L10~L14(HC-004)의 순서 그대로다.
+CLI 조회 argv는 문서 04 §1 L10~L14(HC-004)의 순서 그대로다.
 
 ```text
 capabilities --json
@@ -167,7 +169,8 @@ HC 목록이며 모두 미검증이다. 세 버전은 제공하지 않는다(HC-
 
 ## 지원하지 않는 요청과 오류
 
-MCP(`mcp serve` 포함), `bench`, `config setup/probe`, `inspect`, 실행 시작·취소,
+아래 MCP 절의 정확한 `mcp serve --workspace <dir>` 외 MCP argv,
+`bench`, `config setup/probe`, `inspect`, 실행 시작·취소,
 `--mock` 옵션, 빠진 `--json`, 인자 순서 변경, 추가 인자, 시나리오 선택 인자는
 지원하지 않는다. 이 요청들과 모르는 실행 파일 이름에는 stdout을 비운 채 받은
 이름 또는 argv 원문을 debug 표기로 stderr에 적고 exit 64로 끝난다. 문자열 안의
@@ -177,6 +180,193 @@ MCP(`mcp serve` 포함), `bench`, `config setup/probe`, `inspect`, 실행 시작
 이 오류 형식과 exit 64/74는 대역 자신의 계약이다. hilbench의 오류 형식이나
 코드 의미를 주장하지 않는다. stderr 쓰기 자체가 실패하면 exit 74다.
 정상처럼 보이는 응답으로 요청 오류를 숨기지 않는다.
+
+## MCP 검사 서버
+
+다음 argv만 서버를 시작한다(문서 04 §1 L15, HC-005).
+
+```text
+mcp serve --workspace <dir>
+```
+
+`<dir>`은 한글·공백·빈 문자열을 포함한 불투명한 인자 하나다. 서버는 폴더를
+열거나 만들지 않고 `path`가 가리키는 파일도 읽지 않는다. 두 값으로 시나리오나
+응답을 바꾸지 않는다(T029 결정 5). 인자 순서 변경·누락·추가는 위의 exit 64
+계약을 따른다. 실제 hilbench의 경로 처리와 workspace 경계는 미정이다(Q-13).
+
+MCP 시나리오 이름으로 CLI 조회를 호출하면 정상 CLI 응답을 내며 capabilities의
+`hbstudio_surrogate.scenario`만 선택한 이름이다. 위 CLI 시나리오 이름으로
+서버를 시작하면 정상 MCP 동작이다. 두 종류 모두 실행 파일 이름으로만 고른다.
+
+서버는 UTF-8 JSON-RPC 메시지를 한 줄씩 읽고, stdout에 메시지 하나와 LF 하나를
+쓴 뒤 flush한다. 일반 로그는 stdout에 섞지 않는다(HC-192, 문서 04 §1 L20).
+정상 동작의 stderr는 비어 있다. 받은 줄의 목록이나 요청 기록 파일은 만들지
+않는다. 실제 hilbench가 아니며 **대역 통과는 연동 완료가 아니다**(TS-10).
+
+### 메서드와 초기화
+
+| 메서드 | 동작 | 근거 |
+|---|---|---|
+| `initialize` | 개정 `2025-11-25`, `capabilities.tools`, 자리표시 `serverInfo`로 답한다 | HC-163, T029 결정 1, MCP lifecycle |
+| `notifications/initialized` | 초기화 응답 뒤 받는 알림이며 답하지 않는다 | MCP lifecycle·basic |
+| `tools/list` | 검사 도구 하나. 다음 페이지가 없으므로 `nextCursor`를 내지 않는다 | HC-209, T029 결정 2, MCP tools |
+| `tools/call` | `hilbench_inspect_script`와 문자열 `arguments.path`를 받아 고정 검사 결과를 낸다 | HC-085·HC-207~HC-211 |
+| `ping` | 받은 요청 ID로 빈 결과 `{}`를 보낸다 | MCP ping |
+
+초기화 결과는 `protocolVersion`, `capabilities`, `serverInfo`를 가진다.
+`serverInfo.name`은 `placeholder-hbstudio-surrogate`, `serverInfo.version`은
+`placeholder-version`이다. 둘 다 실제 hilbench의 식별자가 아닌 자리표시다.
+선택 필드인 `instructions`는 내지 않는다. 일반 호출은
+초기화 응답 뒤 `notifications/initialized`까지 받아야 가능하다. 그 전의
+`tools/list`·`tools/call`과 두 번째 `initialize`를 거절하는 것은 순서 결함을
+드러내기 위한 **대역 자신의 계약**이다(T029 결정 4).
+
+정상 도구의 `inputSchema`는 다음과 같다. 다른 도구나 실행 도구를 알리지 않는다.
+
+```json
+{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}
+```
+
+정상 검사 결과는 `content`의 text 원소 하나에 envelope JSON 문서 하나를 싣는다.
+`schema_version`은 정수 1, `ok`는 true이며 `data.errors`에는 문자열 오류와
+`message`·`line`·`tc`·`sequence`·`command`를 가진 위치 객체가 순서대로 있다.
+`command_samples`는 해석하지 않는 자리표시 값이고 `truncated`는 false다.
+모든 내용은 가정 HC-207~HC-211에서 옮긴 가짜 fixture다. `ok:true`는 요청 성공이며
+TC PASS나 HW 준비를 뜻하지 않는다. 줄 번호의 기준도 정하지 않는다(HC-166).
+
+| 정상 `data`의 고정 값 | 내용 |
+|---|---|
+| `errors[0]` | 문자열 `placeholder-string-error` |
+| `errors[1]` | `message:"placeholder-location-error"`, `line:7`, `tc:"007"`, `sequence:3`, `command:"placeholder-command"` |
+| `command_samples` | `{"placeholder-sample":"placeholder-only"}` |
+| `truncated` | `false` |
+
+TC의 문자열과 Sequence의 정수는 타입 구분을 보이기 위한 가짜 좌표다. 실제
+파일의 행을 나타내지 않는다. `mcp-extra-tool`의 가짜 이름은
+`placeholder-unrelated-tool`, `mcp-extra-required`의 추가 키는
+`placeholder-required`이며 둘 다 hilbench 도구·인자에 대한 제안이 아니다.
+
+### MCP 시나리오
+
+표의 대상 이외 메시지는 정상과 같다. `normal`은 위 정상 응답이며, CLI 전용
+시나리오도 MCP에서는 이 동작을 한다. 같은 시나리오와 메시지 순서는 같은
+바이트를 낸다. 클라이언트 ID는 해당 응답에 그대로 들어간다. 아래의 "해석기"는
+`hbs_hilbench` 검사 해석, "접점 10"은 `hbs_rpc`의 MCP 층이다. 수락으로 적은
+경우도 TC 통과라는 뜻은 아니다.
+
+| 파일 이름의 시나리오 접미사 | 대상·출력 | 근거 | 받는 층의 기대 |
+|---|---|---|---|
+| `mcp-no-tools` | list: `tools:[]` | HC-209 | 해석기: 검사 사용 불가 |
+| `mcp-no-path` | list: 검사 도구의 `properties`에 `path` 없음 | HC-209 | 해석기: 검사 사용 불가 |
+| `mcp-extra-required` | list: `required`에 `path` 외 자리표시 키 추가 | HC-209 | 해석기: 검사 사용 불가 |
+| `mcp-extra-tool` | list: 검사 도구와 가짜 도구 하나 | HC-209 | 해석기: 정확한 검사 이름만 선택, 수락 |
+| `mcp-non-text` | call: `content` 원소가 text가 아님 | HC-207 | 해석기: envelope 자리의 형태 오류 |
+| `mcp-two-content` | call: text 원소 둘 | HC-207 | 해석기: envelope 자리의 형태 오류 |
+| `mcp-tool-error` | call: `isError:true`와 `ok:false` envelope | HC-207 | 해석기: 도구 실패, envelope 오류 원문도 표시 |
+| `mcp-tool-error-text` | call: `isError:true`, envelope 없는 일반 text | HC-207 | 해석기: 도구 실패 |
+| `mcp-busy` | call: `ok:false`, `error.code:"busy"` | HC-208·HC-103·HC-107 | 해석기: envelope 오류 |
+| `mcp-unknown-error` | call: `ok:false`, 모르는 자리표시 error code | HC-208·HC-107 | 해석기: code를 그대로 보이는 envelope 오류 |
+| `mcp-schema-2` | call: `schema_version:2` | HC-208·HC-200 | 해석기: 모르는 schema 버전 |
+| `mcp-duplicate-envelope` | call: text 안 envelope 최상위의 `ok`가 두 번 | HC-208·HC-196 ⑦ | 해석기: 형태 오류 |
+| `mcp-duplicate-data` | call: text 안 `data.errors` 키가 두 번 | HC-208·HC-196 ⑦ | 해석기: 형태 오류 |
+| `mcp-duplicate-result` | call: 결과 객체의 `isError`가 true, false 순으로 두 번 | HC-207, 접점 10·FB-9 | 접점 10: 형태 오류 |
+| `mcp-duplicate-content` | call: content 원소의 `text` 키가 두 번 | HC-207, 접점 10·FB-9 | 접점 10: 형태 오류 |
+| `mcp-null` | call: `truncated:null` | HC-208·HC-196 ④ | 해석기: 형태 오류 |
+| `mcp-extra-keys` | call: 가정 행에 없는 자리표시 키 추가 | HC-208·HC-196 ⑤ | 해석기: 확장 필드를 해석하지 않고 수락 |
+| `mcp-no-message` | call: 위치 객체의 `message` 없음 | HC-211 | 해석기: 오류 아님, 그 항목은 원문으로 표시 |
+| `mcp-location-type` | call: 위치 객체의 `tc`가 boolean | HC-211·HC-196 ④ | 해석기: 형태 오류 |
+| `mcp-truncated` | call: `truncated:true` | HC-211 | 해석기: 잘림으로 수락 |
+| `mcp-no-truncated` | call: `truncated` 없음 | HC-211 | 해석기: 잘림 여부 모름으로 수락 |
+| `mcp-empty-errors` | call: `errors:[]` | HC-211·HC-086 | 해석기: 오류 보고 없음, 통과로 바꾸지 않음 |
+| `mcp-ping` | call: 서버 ping의 빈 결과를 받은 뒤 검사 결과 | HC-193, T027 결정 6 | 접점 10: ping 응답, 해석기: 이후 결과 수락 |
+| `mcp-silent` | call: 결과 없이 EOF까지 입력을 받음 | T027 수용 기준 3 | 접점 10·해석기: EOF 뒤 응답 없이 끝남 |
+| `mcp-exit` | call: 결과 없이 exit 17 | T027 수용 기준 3 | 접점 10·해석기: 응답 없이 끝남 |
+| `mcp-rpc-error` | call: JSON-RPC `-32000` 오류 | T027 수용 기준 6 | 접점 10·해석기: JSON-RPC 오류 |
+| `mcp-init-error` | initialize: JSON-RPC `-32602` 오류 | HC-163, T029 결정 1 | 접점 10: 초기화 거절, 해석기: 사용 불가 |
+
+겹친 키 네 시나리오는 JSON 값으로 다시 직렬화해 중복을 없애지 않고 원문에
+두 키를 직접 쓴다. 실제 서버가 중복 키를 내는지는 미정이다. 시험도 전송된
+원문에서 두 키가 실제로 남아 있는지 확인한다.
+
+### 대역 자신의 오류와 종료
+
+다음 오류 코드·메시지와 종료 코드는 대역의 계약이다. 실제 hilbench의 오류나
+종료 의미가 아니다. JSON-RPC의 표준 오류 이름과 코드는 규격을 따른다.
+
+| 입력 | 처리 |
+|---|---|
+| JSON으로 읽을 수 없는 줄 | `id:null`, `-32700` Parse error |
+| 잘못된 메시지, 요청 전용 메서드에서 빠진 ID | 검출 가능한 ID 또는 `null`, `-32600` Invalid Request |
+| 수신 객체의 겹친 키(escape를 푼 이름으로 비교) | 요청은 `id:null`, `-32600`; 응답·알림은 stderr 진단만 하고 상태를 바꾸지 않음 |
+| 모르는 메서드의 요청 | 해당 ID, `-32601` Method not found |
+| 모르는 도구, 없거나 문자열이 아닌 `path`, 잘못된 초기화 인자 | 해당 ID, `-32602` Invalid params |
+| initialized 전 도구 요청 | 해당 ID, `-32002` 대역 상태 오류 |
+| 두 번째 `initialize` | 해당 ID, `-32600` Invalid Request |
+| ping을 기다리는 중 추가 검사 호출 | 해당 ID, `-32002` 대역 상태 오류 |
+| 줄 길이 1 MiB 상한 초과 | `id:null`, `-32600`; 그 줄을 끝까지 버리고 다음 줄을 계속 받음 |
+
+초기화 인자는 문자열 `protocolVersion`, 객체 `capabilities`, 문자열 `name`과
+`version`을 가진 `clientInfo`를 요구한다. 지원 개정 응답은 항상 `2025-11-25`다.
+첫 초기화의 인자가 틀려도 그 시도는 끝났으며 두 번째 초기화를 받지 않는다.
+입력 오류 응답 뒤에도 연결을 유지하며, 잘못된 요청을 정상 결과로 바꾸지 않는다.
+1 MiB는 대역 자신의 메모리 한도이며 hilbench가 정한 한도가 아니다.
+입력 JSON의 문법은 `serde_json`으로 검사한다. 그 뒤 키만 별도로 훑어 같은
+객체의 중복 키를 찾고, `Value`가 고른 마지막 값으로 진행하지 않는다(FB-9).
+
+알림에는 응답하지 않는다. 알 수 없는 알림, 대응하지 않는 응답, 잘못된 응답은
+stderr로 진단하고 계속한다. 위 "빠진 ID" 규칙은 `initialize`, `tools/list`,
+`tools/call`, `ping`처럼 이 대역이 요청으로만 받는 메서드의 잘못된 호출에
+적용한다. `notifications/initialized` 같은 정상 알림과 구분되는 대역 계약이다.
+
+`mcp-ping`은 `placeholder-ping-1`부터 순서대로 ID를 정해 ping을 보낸다.
+그 ID의 `result:{}`를 받아야 보류한 검사 결과를 내며, 응답 전에는 결과를
+내지 않는다. 보류하는 검사는 하나뿐이다. EOF가 먼저 오면 결과를 만들지 않는다.
+`mcp-silent`도 EOF를 받으면 끝난다. 정상 EOF 종료 코드는 0이고 `mcp-exit`의
+호출 중 종료는 17이다. stdin/stdout 오류는 기존 오류 출력 경로를 따른다
+(exit 64, stderr 쓰기까지 실패하면 74). 서버는 타임아웃, sleep, 재시도,
+강제 종료, 별도 shutdown 메서드를 사용하지 않는다.
+
+### MCP 응답의 출처
+
+검사 응답은 [src/mcp_responses.rs](src/mcp_responses.rs), 수명과 오류 처리는
+[src/mcp.rs](src/mcp.rs)에 있다. 응답 표의 필드 묶음마다 HC ID 또는 MCP 규격의
+절을 주석으로 달았다. CLI의 [src/responses.rs](src/responses.rs)와 검사 표는
+해석기 코드·타입·fixture를 사용하지 않고 각각 가정 행에서 직접 옮겼다.
+
+| 필드·동작 | 근거 |
+|---|---|
+| `jsonrpc`, `id`, `result` 또는 `error.code`·`error.message` | JSON-RPC 2.0 §4·§5, MCP basic |
+| 초기화 결과의 `protocolVersion`, `capabilities.tools`, `serverInfo.name`·`version` | MCP 2025-11-25 lifecycle·tools 및 schema.ts의 InitializeResult·Implementation, HC-163 |
+| `tools`, `name`, `inputSchema`, `type`, `properties.path`, `required` | MCP tools·schema.ts의 Tool, HC-085·HC-209 |
+| `content`, 원소의 `type`·`text`, `isError` | MCP tools·schema.ts의 CallToolResult·TextContent, HC-207 |
+| text 아닌 주입의 `type:"image"`, `data`, `mimeType` | MCP schema.ts의 ImageContent. 내용은 실제 이미지가 아닌 가짜 bytes |
+| `schema_version`, `ok`, `data`, `error.code`·`message` | HC-208·HC-200, 문서 04 §2 L28·§5 L67/L71 |
+| `errors`, 위치 객체의 `message`·`line`·`tc`·`sequence`·`command`, `command_samples`, `truncated` | HC-211, 문서 02 §5 L85~L86 |
+| 서버 `ping`와 빈 결과 | MCP ping, HC-193 |
+| UTF-8, 줄 단위, stdout 메시지만 | MCP transports, HC-192, 문서 04 §1 L20 |
+
+규격 근거는 MCP `2025-11-25`의 [basic](https://modelcontextprotocol.io/specification/2025-11-25/basic/index),
+[lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle),
+[transports](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports),
+[tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools),
+[ping](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/ping),
+[공식 schema.ts](https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/main/schema/2025-11-25/schema.ts),
+[JSON-RPC 2.0](https://www.jsonrpc.org/specification)이다.
+가정이 바뀌면 해당 응답 표와 독립 기대값을
+함께 검토한다. 예를 들어 HC-211의 `truncated` 이름 변경은 검사 응답 표의
+해당 키와 누락·null·true 주입, [tests/mcp.rs](tests/mcp.rs)의 기대 키 및 이
+README 표를 바꿔야 한다. 실제 hilbench의 변경을 대역 시험 통과만으로 확인한
+것처럼 기록하지 않는다.
+
+### 지원 범위
+
+조회용 MCP 도구, 실행·취소·job 도구, resources, prompts, logging, 목록 변경
+알림, 페이지 나눔, 2026-07-28 계열과 다른 개정 응답은 구현하지 않는다.
+스키마에 따른 범용 인자 검사, 파일 검사, 경로 정규화·경계 확인, 파일 기록도
+하지 않는다. `path`는 문자열인지 확인할 뿐이다. 클라이언트가 workspace 안의
+절대 경로만 보내는지는 T027, 그 클라이언트로 이 대역을 호출하는 시험은 T030의
+범위다. 실제 hilbench의 개정·서버 요청·검사 키·경로 표기·겹친 키 여부는 계속
+미정이다(Q-08·Q-13·Q-15·Q-16·Q-47·Q-53).
 
 ## 검증 범위
 
@@ -193,6 +383,13 @@ MCP(`mcp serve` 포함), `bench`, `config setup/probe`, `inspect`, 실행 시작
 가정 대장, 접점 7 문서와 위 표에서 계산한 기대값으로 확인한다. 실행 파일과
 CWD 모두 한글·공백 경로를 사용한다. 조회마다 요청 하나를 한 번 실행하며
 sleep·재시도·이어 읽기를 쓰지 않는다.
+
+[tests/mcp.rs](tests/mcp.rs)는 해석기를 쓰지 않고 실제 실행 파일과 argv로 서버를
+띄운다. 한 세션 안에서 초기화·알림·도구 요청 순서, 오류 후 연결 유지, 각
+시나리오의 필드와 타입을 확인한다. 겹친 키는 원문으로 확인하고, ping의 빈
+결과 전에는 검사가 끝나지 않는 것과 열린 호출이 있는 상태의 EOF 종료도
+확인한다. 이 시험은 대역 자신의 계약을 검증하며 T030의 클라이언트 계약 시험과
+구분된다. 프로세스 수와 gate에서 걸린 전체 시험 시간은 T029 보고서에 적는다.
 
 대역 상대 계약 시험, 문서에 있는 것만 구성. 실제 hilbench로 확인한 것이
 아니다(연동 미검증, TS-10).
