@@ -41,7 +41,7 @@ hbstudio가 쓸 수 있는 외부 크레이트, 요청 절차, 기각한 것과 
 | YAML 읽기 크레이트 | M6에서 필요해질 때 | 읽을 대상은 `SUMMARY_<stem>.yaml`(문서 05 §5)과 Batch YAML(문서 02 §4)이다. 조사의 후보는 serde-saphyr(MIT OR Apache-2.0, 읽기 기능만 켬). hilbench가 SUMMARY를 JSON으로도 내면(제안서) 범위가 줄어든다. 계획이 정한 것은 읽기 크레이트뿐이다. Batch YAML 편집(계획 3.2 DOC-10)에 무엇을 쓸지는 미정이며 그 작업을 배분할 때 정한다 |
 | gpui를 쓰는 데 더 필요한 크레이트 | S1에서 확인함 | 최소 창에는 직접 의존 gpui, gpui_platform 둘로 충분했다. 그래프에 딸려 오는 것은 6장과 S5 조사에 있다. 위젯과 입력을 만들며 더 필요해지면 2장 절차로 받는다 |
 | Zed `[patch.crates-io]` 복제 | S1에서 확인함. 복제 0건으로 시작한다 | 고정 커밋의 patch는 14건(git 13, 경로 1)이고 gpui를 git 의존으로 쓰는 쪽에 자동 적용되지 않는다. Windows 그래프에 들어오는 대상은 async-task 하나이고 crates.io 4.7.1이 쓰였다. 복제 없이 dev·release 빌드와 최소 창이 됐다. Zed의 async-task fork에는 waker 관련 수정이 있다. 그 수정 없이 실행기가 같은 동작을 하는지는 최소 창 밖에서 확인되지 않았다. 실행기 이상이 보이면 이 patch를 먼저 의심한다 |
-| 한글 글꼴 | M0 | Zed 기본 글꼴(IBM Plex Sans, Lilex)에는 한글 글리프가 없다. 번들하는 글꼴의 라이선스는 5장 목록 밖일 수 있어(예: OFL) 정할 때 사용자에게 여쭙는다 |
+| 한글 글꼴 | M0 | Zed 기본 글꼴(IBM Plex Sans, Lilex)에 한글 글리프가 있는지는 글꼴 파일로 확인하지 않았다(없을 것으로 추정한다. `docs\adr\0009-zed-as-reference.md`와 `docs\spec\ux.md` 9절의 "확인 필요"). 번들하는 글꼴의 라이선스는 5장 목록 밖일 수 있어(예: OFL) 정할 때 사용자에게 여쭙는다 |
 
 자산(크레이트가 아닌 것):
 
