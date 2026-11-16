@@ -4,7 +4,7 @@
 # .git/hooks folder (see docs/process/setup.md). All worktrees share that folder.
 #
 #   D:\hbstudio          -> main only            (manager)
-#   ...\dev-a, ...\dev-b -> task/* only          (developers)
+#   ...\dev-a .. ...\dev-d -> task/* only        (developers)
 #   ...\coord            -> coord only           (manager)
 #   ...\review           -> no commits at all    (reviewer works on a detached checkout)
 
@@ -17,7 +17,7 @@ case "$name" in
   hbstudio)
     [ "$branch" = "main" ] && ok=1
     ;;
-  dev-a|dev-b)
+  dev-a|dev-b|dev-c|dev-d)
     case "$branch" in
       task/*) ok=1 ;;
     esac
@@ -29,7 +29,7 @@ case "$name" in
     ok=0
     ;;
   *)
-    echo "pre-commit: unknown worktree '$name'. Known: hbstudio, dev-a, dev-b, coord, review." >&2
+    echo "pre-commit: unknown worktree '$name'. Known: hbstudio, dev-a, dev-b, dev-c, dev-d, coord, review." >&2
     exit 1
     ;;
 esac

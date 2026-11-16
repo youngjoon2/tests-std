@@ -11,7 +11,7 @@
 # Keep this file ASCII only: Windows PowerShell 5.1 reads a UTF-8 file without BOM as ANSI.
 
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('dev-a', 'dev-b')][string]$Target,
+    [Parameter(Mandatory = $true)][ValidateSet('dev-a', 'dev-b', 'dev-c', 'dev-d')][string]$Target,
     [Parameter(Mandatory = $true)][string]$Line,
     # state_change_seq recorded at the last intake. -1 = first contact, no comparison.
     [int]$ExpectSeq = -1
@@ -22,6 +22,8 @@ param(
 $expected = @{
     'dev-a' = @{ Pane = 'w1:p2'; Cwd = 'D:\hbstudio-wt\dev-a' }
     'dev-b' = @{ Pane = 'w1:p4'; Cwd = 'D:\hbstudio-wt\dev-b' }
+    'dev-c' = @{ Pane = 'w1:p7'; Cwd = 'D:\hbstudio-wt\dev-c' }
+    'dev-d' = @{ Pane = 'w1:p8'; Cwd = 'D:\hbstudio-wt\dev-d' }
 }
 $pane = $expected[$Target].Pane
 $cwd = $expected[$Target].Cwd
