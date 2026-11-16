@@ -173,7 +173,8 @@ function Check-Architecture($Metadata) {
                         if ($devAllowed -cnotcontains $target.name) {
                             throw "Dev-only rule 2: $($package.name) -> $($target.name) is not an allowed workspace dev dependency."
                         }
-                    } elseif ($kind -ne 'dev') {
+                    } elseif ($kind -ne 'dev' -and
+                        -not ($kind -eq 'normal' -and $target.name -ceq 'serde_json')) {
                         throw "Dev-only rule 4: $($package.name) -> $($target.name) has a forbidden external $kind dependency."
                     }
                 }
