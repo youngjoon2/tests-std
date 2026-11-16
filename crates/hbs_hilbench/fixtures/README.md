@@ -1,0 +1,19 @@
+# T022 조회 바이트 fixture
+
+모두 **가짜 개발 자료**다. 실제 설치본·장비에서 얻은 값이 없고, 해석 코드나 Rust 타입으로 생성하지 않았다. 가정 대장 14.2절을 읽어 JSON을 손으로 썼다. 제품 소스는 이 파일을 포함하거나 읽지 않는다. T023은 같은 가정 행에서 독립적으로 응답을 만들며, T024는 이 바이트와 공개 `Query::decode`/`Request` 표면을 참고할 수 있다.
+
+공통: HC-156·HC-196의 UTF-8 JSON 객체 하나, HC-204의 종료 코드 정책. 파일은 UTF-8, BOM 없음, LF 끝이다. 본문 내부 CRLF는 JSON escape로 명시했으며 시험에서 디코딩한 바이트를 확인한다. 기본 시험 종료 코드는 0, stderr는 빈 바이트이며 오류 조합 시험이 이를 명시적으로 바꾼다.
+
+| 파일 | 직접 옮긴 행 / 기대값 |
+|---|---|
+| capabilities.json | HC-157·HC-197. schema와 기능 값 원문, 미래 기능 이름. 기능 값의 null은 고정 필드 null과 다르며 기능 값은 해석하지 않는다. |
+| capabilities-surrogate.json | HC-197 + 접점 7의 Studio 대역 계약. 시나리오 fake-query-complete. |
+| catalog.json | HC-075·HC-159·HC-198·HC-199. 네 항목 순서·중복·빈 값·미제공. 문서 예시 이름 Wait/WaitTime/ExpectCanRx도 가짜 metadata와 짝지었다. 추가 의미 필드는 해석하지 않는다(HC-154·HC-190). |
+| catalog-invalid.json | HC-196·HC-199. commands[1].aliases의 null 때문에 전체 오류. |
+| kb-status.json | HC-076·HC-200·HC-201. data 원문, 버전 추론 금지. |
+| kb-search.json | HC-200·HC-202. 결과 순서·중복, 더 있는지 모름. |
+| kb-get-complete.json | HC-011·HC-012·HC-161·HC-200·HC-203. 본문·출처 원문과 전부. |
+| kb-get-partial.json | HC-200·HC-203. 부분, 두 continuation 원문, 빈 id·sources. |
+| kb-error.json | HC-200·HC-204. 알려지지 않은 code·message 보존. 종료 코드 0/0 아님 모두 envelope 오류. |
+
+`tests/queries.rs`의 작은 JSON 리터럴도 각 시험 옆의 행에서 손으로 옮긴 부정 fixture다. `tests/properties.rs`는 바이트와 종료 코드를 생성하며 실제 프로세스를 띄우지 않는다.
