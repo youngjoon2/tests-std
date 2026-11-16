@@ -1,6 +1,6 @@
 # 접점 10: 프로세스·줄 단위 JSON-RPC
 
-T014의 첫 제안이다. `hbs_rpc`는 도메인을 모르는 IO 계층이다. 접점의 보장은 `architecture/interfaces.md` 4.10, 실행·수명 제약은 I6~I8과 WU-1~4·9, HB-1~2다. MCP/ACP 초기화, 메서드, 도구, 응답 본문과 종료 코드의 의미는 포함하지 않는다.
+T014의 전송 접점에 T020의 MCP 클라이언트 제안을 더한다. `hbs_rpc`는 도메인을 모르는 IO 계층이다. 접점의 보장은 `architecture/interfaces.md` 4.10, 실행·수명 제약은 I6~I8과 WU-1~4·9, HB-1~2다. 아래 전송 표면은 그대로이며, MCP 초기화·도구 나열·호출은 별도 `mcp` 표면이 맡는다. ACP 초기화, 도메인 도구·응답 본문과 종료 코드의 의미는 포함하지 않는다.
 
 ## 공개 표면
 
@@ -33,7 +33,7 @@ T014의 첫 제안이다. `hbs_rpc`는 도메인을 모르는 IO 계층이다. �
 ### 사용하는 쪽의 순서
 
 - `hbs_hilbench`의 CLI 조회: 호출자가 확정한 exe/CWD/argv/환경 정책과 `Cooperative`를 `run`에 준다. 돌아온 stdout을 그 클라이언트의 엄격한 JSON 계약으로 해석하고, stderr와 종료 코드는 함께 판단한다. 빈 stdout과 비 UTF-8 바이트도 이 계층에서는 손대지 않는다(문서 04 §2 L33, §6 L86; HC-080·104·111·156).
-- `hbs_hilbench`의 MCP stdio: 같은 실행 입력과 `Cooperative`로 `connect`. MCP 초기화·프로토콜 협상·메서드 호출과 결과 불명 판정은 그 클라이언트가 한다. 이 모듈의 줄 구분은 이 전송의 계약이며 실제 서버가 그것을 따른다고 검증한 것이 아니다. 문서 04 §1 L20은 stdio와 stdout 로그 금지만 명시한다(HC-005).
+- `hbs_hilbench`의 MCP stdio: 같은 실행 입력과 `Cooperative`로 `connect`한 뒤 아래 MCP 표면에 소유권을 넘긴다. MCP 초기화·개정 협상·도구 나열·호출은 `mcp`가, 도메인 응답 해석과 결과 불명 판정은 `hbs_hilbench`가 한다. 이 모듈의 줄 구분은 이 전송의 계약이며 실제 서버가 그것을 따른다고 검증한 것이 아니다. 문서 04 §1 L20은 stdio와 stdout 로그 금지만 명시한다(HC-005·192).
 - `hbs_agent`의 ACP stdio: 실행할 때 `OwnedTree`를 명시한다. 요청 future와 `Events`를 동시에 구동하고, 상대 요청의 정책 판단 뒤 `respond`를 호출한다. 턴 취소 알림은 상위 계층이 명시적으로 `notify`한다. 턴 취소와 프로세스 정리는 다르다(T003 보고서 7절 8번).
 - `node.exe <entry.js>`는 `executable`에 절대 경로 node.exe, `args[0]`에 entry.js를 주는 같은 argv 규칙이다. node 실행, 어댑터 탐색과 사용자 MCP 상속 차단은 이번 검증에 포함하지 않는다.
 
@@ -65,7 +65,9 @@ Job은 breakaway를 허용하지 않고 비상속 핸들로 보유한다. 일반
 
 명시적 종료와 루트 정상 종료 뒤 정리는 같은 경로다. `QueryInformationJobObject(JobObjectBasicProcessIdList)`로 소유 Job의 PID 한 개를 읽고, 핸들을 연 뒤 `IsProcessInJob`으로 소속을 확인한다. PID가 이미 사라졌거나 재사용되어 다른 Job 소속이면 그 프로세스에는 종료·대기를 하지 않고 남은 구성원을 조회한다. 소속이 확인된 핸들에만 `TerminateProcess`를 한 번 요청하고 `WaitForSingleObject`로 종료 신호를 기다린다. 이후 남은 구성원(그 사이 생긴 자손 포함)을 처리하고 빈 Job을 확인한다. 목록과 핸들을 한 개씩 사용하므로 트리 크기만큼 메모리를 늘리지 않는다. 이 순회는 종료 사건에 따른 정리이며 타이머·메시지 재전송·주기적 폴링이 아니다. OS 오류는 `OperatingSystem`으로 반환한다. 완료 포트를 만들지 않으며 전달이 보장되지 않는 `ACTIVE_PROCESS_ZERO` 알림에 기대지 않는다.
 
-`OwnedTree`도 완료 시간의 상한을 보장하지 않는다. 프로세스 종료는 커널의 미완료 IO 정리가 끝나야 신호가 되므로 OS 종료 대기가 남을 수 있다. 종료·조회·대기 권한이나 OS 호출 실패를 정상 정리로 간주하지 않는다. `Connection` 해제나 앱 종료의 kill-on-close는 비동기 종료를 시작하며, 핸들 해제 자체가 모든 자손의 종료 완료를 기다리는 API는 아니다. 완료 확인이 필요하면 연결을 보유한 채 `terminate` 또는 `wait`를 기다린다.
+`OwnedTree`도 완료 시간의 상한을 보장하지 않는다. 순회 중 아직 차례가 오지 않은 구성원은 계속 실행하며 새 프로세스를 만들 수 있다. Job 목록 순서를 보장하지 않으므로, 구성원이 계속 생기는 트리에서는 빈 Job에 도달하지 못해 `terminate`·`wait`·`run`이 끝나지 않고 남은 트리가 계속 실행될 수 있다. 또한 프로세스 종료는 커널의 미완료 IO 정리가 끝나야 신호가 되므로 OS 종료 대기가 남을 수 있다.
+
+종료·조회·대기 권한이나 OS 호출 실패를 정상 정리로 간주하지 않는다. 중간 OS 오류에서 순회를 멈추며, 나머지 구성원에는 종료 요청을 보내지 않으므로 계속 실행될 수 있다. 오류가 트리 종료 또는 종료 진행을 뜻하지 않는다. 이후 `Connection`을 놓거나 앱이 종료되어 마지막 Job 핸들이 닫힐 때 kill-on-close가 나머지 트리의 비동기 종료를 시작한다. 루트 정상 종료 경로에서는 정리 오류가 `wait`의 결과가 되지만, 남은 자손이 파이프를 쥐면 IO worker 회수 때문에 그 오류 자체도 아직 반환되지 않을 수 있다. 핸들 해제 자체는 모든 자손의 종료 완료를 기다리는 API가 아니다. 완료 확인은 오류 없이 끝난 `terminate` 또는 `wait`로 한다. T020은 이 설명을 실제 순회 동작에 맞추었으며 종료 구현과 기존 시험의 기대값은 바꾸지 않았다(T014 r2 F5).
 
 `Cooperative`의 자식이 EOF를 무시하거나 자손이 파이프를 계속 가지고 있으면 `wait`/`run`은 계속 대기할 수 있다. 타임아웃이나 강제 종료로 바꾸지 않는다. stdin 닫기/해제는 현재 진행 중인 쓰기 시스템 호출을 강제 중단하지 않는다. 자식이 읽지 않는 경우 그 쓰기와 IO worker도 자식의 읽기/종료까지 남을 수 있다. 호출 스레드는 이를 기다리며 막히지 않는다. 이 경우에도 큐와 프레임 메모리는 아래 한도 안이다.
 
@@ -144,7 +146,7 @@ Windows 외 OS를 컴파일 단계에서 막지 않는다. `Cooperative`는 표�
 | 23 비동기 대기 | 이번에 테스트로 보임 | 모든 transport 시험의 future/stream 대기. capture future 취소는 waker로 전달 |
 | 24 설명 문서 | 이번 제안에 포함 | 이 문서와 컴파일되는 public surface/fixture |
 
-다음 작업: 실제 hilbench/에이전트/MCP/ACP 연결, node 실행, 초기화·개정 협상, 사용자 MCP 상속 차단, 다른 OS 검증. 대역 통과는 실제 연동 완료가 아니다. HC-005·155·156이 가리키는 실제 전송·argv·인코딩 가정은 **연동 미검증**이다. 이 작업에서 hilbench에 대한 새 사실을 만들지 않았다.
+다음 작업: 실제 hilbench/에이전트/MCP/ACP 연결, node 실행, ACP 초기화·개정 협상, 사용자 MCP 상속 차단, 다른 OS 검증. MCP 초기화·개정 협상의 대역 검증은 아래 T020 절에 있다. 대역 통과는 실제 연동 완료가 아니다. HC-005·155·156이 가리키는 실제 전송·argv·인코딩 가정은 **연동 미검증**이다. 이 작업에서 hilbench에 대한 새 사실을 만들지 않았다.
 
 ## 대역 위치와 호출자가 가정하면 안 되는 것
 
@@ -152,8 +154,89 @@ Windows 외 OS를 컴파일 단계에서 막지 않는다. `Cooperative`는 표�
 
 호출자는 응답이 반드시 온다거나 stdout이 JSON뿐이라고 가정하면 안 된다. stdin EOF가 자식 종료를 보장하지 않는다. 전송 오류·JSON-RPC 오류 응답·취소·도메인 실패를 같게 취급하지 않는다. 종료 코드나 result에 성공/PASS 뜻을 부여하지 않는다. 요청을 이 계층이 다시 보내 주지 않는다. 수신 사건을 소비하지 않고도 계속 요청을 쌓을 수 있다고 가정하지 않는다.
 
+OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가정하지 않는다. 계속 생성되는 트리의 종료 완료, Job 목록 순서, 중간 OS 오류 뒤 나머지 구성원에 종료 요청이 도달했다는 보장도 없다. 정리 오류 뒤에는 위 종료 정책에 따라 소유 핸들의 수명을 판단해야 한다.
+
 `Events`가 항상 `Ended`로 끝난다고 가정하지 않는다. 수신 큐 초과는 `Fault(QueueFull)` 뒤 `None`이며, 스트림 종료가 프로세스 종료 완료를 의미하지도 않는다. `Events`를 해제한 경우에는 이후 사건을 받을 수 없다. 프로세스와 IO 회수 결과는 별도로 `Connection::wait`에서 확인한다. `oversized_line_and_unread_events_are_bounded_and_fatal`은 큐 초과 뒤 `Ended` 없이 끝나며, 나중에 프로세스를 회수해도 스트림이 다시 열리지 않음을 확인한다.
 
 종료 구현의 OS 계약: [Job 알림의 비보장](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_associate_completion_port), [Job 구성원 목록](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_basic_process_id_list), [핸들의 Job 소속 확인](https://learn.microsoft.com/en-us/windows/win32/api/jobapi/nf-jobapi-isprocessinjob), [프로세스 종료와 핸들 대기](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-terminateprocess).
 
 구현 근거: [Rust Command](https://doc.rust-lang.org/std/process/struct.Command.html), [Microsoft Job Objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects), [serde_json RawValue](https://docs.rs/serde_json/1.0.154/serde_json/value/struct.RawValue.html). 외부 소스 코드를 가져오지 않고 API 계약을 참고해 작성했다.
+
+## MCP 클라이언트 (T020)
+
+`crates/hbs_rpc/src/mcp/`는 초기화, 전체 도구 목록 나열, 도구 하나 호출만 제공한다. 전송 바닥의 공개 의미와 종료 정책은 바꾸지 않는다. 실제 MCP 서버와의 연동은 **연동 미검증**이다. 도구의 의미, hilbench envelope 위치와 `ok`의 뜻은 이 계층에 없다(HC-077·164, Q-10).
+
+### 공개 표면과 사용 순서
+
+| 표면 | 계약 |
+|---|---|
+| `mcp::McpClient::new(connection, events)` | 아직 요청하지 않은 T014 연결과 그 연결의 사건 스트림을 받아 `(McpClient, McpEvents)`를 만든다. 프로세스를 띄우거나 종료 정책을 선택하지 않는다 |
+| `initialize(&mut self)` | 즉시 `initialize` 하나를 큐에 넣고 `BoxFuture<Result<ServerInfo, McpError>>`를 준다. 최초 호출만 허용한다. 성공 응답 검증 → `notifications/initialized` 한 번 쓰기 완료 → Ready 순서다 |
+| `server_info()` | Ready이면 `ServerInfo` 사본, 아니면 `None`. `protocol_version()`은 협상된 개정, `response`는 전체 원문, `capabilities()`, `server_info()`, `instructions()`는 원문 JSON 조각이다 |
+| `list_tools(&mut self)` | Ready + tools capability가 있어야 요청을 보낸다. 반환 future는 모든 페이지를 따라가 `ToolList { tools, pages }`를 준다. tools는 각 도구 객체의 원문, pages는 알 수 없는 페이지 필드까지 포함하는 전체 응답이다. 실패하면 부분 목록을 성공으로 돌려주지 않는다 |
+| `call_tool(&mut self, name, arguments)` | 인자는 JSON 객체 `RawValue`. 즉시 요청 하나를 큐에 넣고 독립적인 응답 future를 준다. 여러 요청을 동시에 기다릴 수 있다. 결과는 원문 `Message`이며 `isError: true`도 결과다 |
+| `McpEvents` | 반드시 응답 future와 함께, 초기화 중과 유휴 중에도 계속 소비하는 Stream. T014 사건을 `Transport`로 넘긴다. 서버 요청에는 아래 정책으로 답한 뒤 `ServerRequest { request, reply }`를 내며 reply는 쓰기 결과다 |
+| `close_stdin()` | 이후 새 MCP 메시지를 막고 이미 수락한 쓰기 뒤 stdin을 닫는다. 종료·취소 메시지를 만들지 않는다 |
+| `wait()` / `close()` | 전자는 프로세스와 IO 회수만 기다린다. 후자는 먼저 `close_stdin()`하고 같은 완료를 기다린다. 둘 다 소유권을 연장하지 않는 future를 준다. 강제 종료 표면은 없다 |
+| `pid()`, `end_reason()` | 자신이 소유한 프로세스와 전송 종료 이유. 다른 프로세스 조회·종료는 없다 |
+
+`hbs_hilbench` 호출 순서: 사용자가 확정한 실행 입력과 **Cooperative** 정책으로 `connect` → `McpClient::new` → `initialize` → 성공 뒤 `list_tools`/`call_tool` → `close`. `McpEvents`를 별도 실행기 작업 또는 응답 future와 함께 구동한다. 사건을 구동하지 않으면 서버가 ping 등의 답을 기다리는 동안 교착할 수 있다. 컴파일되는 사용 예는 `tests/mcp.rs`의 `Fixture`, `drive`, `accepted_revisions_order_raw_fields_and_tools`다. `McpClient`가 유일한 프로세스 소유자이고 사건·응답 future는 소유권을 갖지 않는다. 상위 계층은 받은 서버 설명·instructions·도구 annotations를 신뢰할 수 없는 외부 데이터로 다룬다.
+
+초기화 오류 또는 초기화 future 포기는 그 세션의 초기화를 끝내고 stdin을 닫는다. 다시 초기화하거나 다른 개정으로 보내지 않는다. 초기화 응답을 소비한 뒤 실패를 확인하면 이후 사건 스트림도 새 응답을 보내지 않는다. 도구 future 포기는 원격 취소가 아니다. 도구 요청과 페이지 요청은 자동으로 재시도되지 않으며, 호출자가 새 API 호출을 하는 것은 별개의 명시적 요청이다. `close`와 future 포기에서 프로세스의 수명은 원래 T014 종료 정책을 따른다. 따라서 hilbench에는 반드시 Cooperative를 준다(I8, HB-1).
+
+### 개정과 규격 근거
+
+2026-11-17에 공식 페이지와 각 개정의 `schema.ts`를 직접 확인했다. 지시서에 동봉된 `mcp-spec-excerpts.md` 1~3절도 대조했다. 개정 상수·허용 목록·wire 메서드·메시지 구성·검증은 **`src/mcp/wire.rs` 한 곳**에 있다. 호출자는 개정별 분기를 하지 않는다. 같은 초기화 계열을 추가·제거할 때는 이 파일의 `ACCEPTED`와 필요한 wire 검증 정책을 수정하고 대역 계약 시험을 더한다. 새로운 계열은 그 파일의 wire 절차부터 별도로 설계해야 하며 목록에 문자열만 더해 지원한다고 주장하지 않는다.
+
+| 개정 | 판단과 근거 |
+|---|---|
+| 2025-11-25 | 내는 개정. [lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)의 초기화 절차, [tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools), [schema](https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/main/schema/2025-11-25/schema.ts) |
+| 2025-06-18 | 받아들임. 동일한 세 조작과 공통 송신 필드, batch 없음. [tools](https://modelcontextprotocol.io/specification/2025-06-18/server/tools), [schema](https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/main/schema/2025-06-18/schema.ts), 발췌 2절 |
+| 2024-11-05 | 받아들임. 동일한 초기화·도구 요청, batch 없음. structuredContent/outputSchema는 이 개정의 알려진 필드가 아니므로 확장 필드처럼 보존한다. [tools](https://modelcontextprotocol.io/specification/2024-11-05/server/tools), [schema](https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/main/schema/2024-11-05/schema.ts), 발췌 2절 |
+| 2025-03-26 | 제외. [basic/index](https://modelcontextprotocol.io/specification/2025-03-26/basic/index)는 batch 수신을 요구하지만 T014는 배열 메시지를 `BatchUnsupported`로 알린다 |
+| 2026-07-28 및 나머지 | 지원하지 않는다. 초기화 없는 계열·계열 판별·`server/discover`는 범위 밖. 전용 서버가 initialize를 오류로 거절하면 그 code/message/data(supported 포함)를 그대로 `Rejected`로 돌려주고 종료한다. 근거: 동봉 발췌 3절의 [versioning](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) 호환표 |
+
+보내는 clientInfo는 `name="hbstudio"`, `version="0.1.0"`인 코드 상수다. 클라이언트 capabilities는 `{}`다. roots/sampling/elicitation/tasks를 선언하지 않는다. 보내는 값은 세 개정에 공통인 필드만 쓰며 환경 변수를 읽지 않는다(ST-3·4). 원문 인자는 문자열 밖 공백만 T014 줄 전송에서 줄인다. 숫자 토큰·중복 키·문자열 escape는 보존한다.
+
+### 검증 범위, 오류와 사건
+
+MCP의 모든 schema를 검증하는 범용 검사기가 아니다. 이 표면이 소비하는 envelope와 도구 descriptor의 다음 필드를 엄격히 확인한다. 모르는 필드는 지우거나 타입을 추측하지 않는다. `content` 블록 내부와 JSON Schema의 의미·방언·인스턴스는 검사하지 않는다. 결과의 뜻은 상위 클라이언트가 판단한다.
+
+| 대상 | 검사 |
+|---|---|
+| 모든 결과 | result 객체, 있으면 `_meta` 객체. JSON-RPC code 정수·message 문자열·id 대응은 T014가 검사 |
+| InitializeResult | protocolVersion 문자열 및 허용 목록, capabilities 객체, serverInfo 객체와 그 name/version 문자열. instructions는 있으면 문자열 |
+| capabilities.tools | 있으면 객체, 그 listChanged는 있으면 boolean. 없으면 나열·호출 모두 `ToolsUnavailable`로 보내기 전에 거절 |
+| ListToolsResult | tools 배열, nextCursor는 있으면 문자열(빈 문자열도 있는 cursor). 각 도구는 객체, name 문자열, inputSchema 객체와 type 문자열 `object` 필수 |
+| 도구 descriptor | description은 있으면 문자열. inputSchema 및 알려진 개정의 outputSchema는 properties 객체, required 문자열 배열의 모양만 확인. 그 안의 schema는 원문 전달 |
+| CallToolResult | content 배열 필수. isError는 있으면 boolean. 2025-06-18/2025-11-25의 structuredContent는 있으면 객체. 없음을 false·빈 객체로 채우지 않음 |
+
+`McpError`는 `Rejected`(JSON-RPC 오류), `NoResponse`(T014 종료 이유), `Transport`(보내기 거절·쓰기 실패), `UnsupportedVersion`, `InvalidResult`(MissingField/WrongType/InvalidValue 및 field 경로), `Pagination`, `ToolsUnavailable`, `NotReady`, `InitializationAlreadyStarted`, `InvalidArguments`를 구분한다. 서버 응답에 대한 오류는 전체 `Message`가 붙어 원문이 보존된다. 비객체 인자는 앞 512바이트, 전송 오류는 기존 Error 발췌를 가진다. 도구 오류·잘못된 결과만으로 자동 재연결하거나 재전송하지 않는다.
+
+JSON 아닌 줄·미지 알림·목록 변경/로그 알림은 기존 사건을 그대로 넘기고 연결을 계속한다. 목록 변경 알림에 따른 자동 나열은 없다. 서버 `ping`은 `{}` 결과 한 번, 나머지 요청은 `-32601` 오류 한 번으로 답하고 둘 다 원문과 쓰기 결과를 사건으로 올린다. null/비정수 요청 ID와 배열 params는 MCP 형식 위반 사건으로 올리며 답하지 않는다. 종료·초기화 실패 후 요청은 `RequestAfterClose`로 넘기고 답하지 않는다. 수신 큐 초과·줄 길이 초과·EOF의 종료 규칙은 T014와 같다. 사건 스트림 완료와 프로세스 회수 완료는 서로 다르다.
+
+페이지 cursor는 해석하거나 변형하지 않는다([pagination](https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/pagination)). 한번 얻은 cursor가 다시 나타나면 다음 요청 전에 `RepeatedCursor`. nextCursor가 없을 때만 목록 완료다. 빈 목록은 유효하다. 끝나지 않는 새 cursor 열은 64번째 페이지가 다음 cursor를 내는 순간 `Pages` 오류다. 별도로 응답 누적 4 MiB 또는 도구 4096개 초과는 `Bytes`/`Tools` 오류다. 이 값은 서버 보장이 아닌 코드 상수이며 빈 페이지 무한 순회와 payload·도구 메타데이터 누적을 각각 제한한다. Message의 전체 원문·필드 조각 및 도구 조각을 함께 보관하므로 정상 목록의 payload 사본은 약 12 MiB 이내이고 파싱 메타데이터·cursor 및 현재 프레임이 더해진다. 호출자가 반환값을 계속 보관하는 메모리는 호출자 책임이다.
+
+### 따르지 않는 권고와 미검증 가정
+
+타임아웃·취소 알림·주기적 ping·재연결 권고는 ST-3과 접점 4.10에 따라 적용하지 않는다. 응답이 없으면 응답/전송 종료/호출자 포기까지 기다린다. [lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)의 stdio 종료 권고 중 stdin 닫기와 종료 대기만 쓰고, SIGTERM/SIGKILL은 I8·HB-1 때문에 적용하지 않는다. 프로세스가 EOF를 무시하면 종료 대기도 끝나지 않을 수 있다.
+
+2025-11-25 [basic/index](https://modelcontextprotocol.io/specification/2025-11-25/basic/index)의 JSON Schema 방언에 따른 검증 요구는 T020 매니저 결정 5에 따라 **검증을 할 때 선언된/기본 방언으로 한다**로 읽는다. 이 계층은 스키마를 원문으로 넘기고 인자·구조화 결과를 스키마로 검사하지 않는다. MUST를 검사기 구현 의무로 읽는 해석과는 차이가 있음을 명시한다.
+
+호출자는 응답이 반드시 오거나 도구 목록이 불변이라고 가정하면 안 된다. `isError`의 부재/false가 hilbench의 `ok` 또는 TC PASS를 뜻하지 않는다. 연결 성공은 문서 04 §3의 도구 존재를 보장하지 않는다(HC-095). 이 계층이 요청을 다시 보내거나 초기화 계열을 판별하지 않는다. 실제 개정·framing·서버 역방향 요청은 HC-163·192·193에 따라 연동 미검증이며, envelope 위치는 HC-164에 따라 상위 계층의 미검증 계약이다.
+
+### 대역과 수용 기준
+
+대역은 `tests/mcp_support/peer.rs`, 컴파일되는 계약 fixture는 `tests/mcp.rs`다. Cargo integration test 실행 파일을 `peer::entry`로 선택하고 가짜 계획만 명시적 환경에 넘긴다. 제품의 bin/example/feature와 환경 스위치를 추가하지 않았다. 기록은 `target/mcp-tests/`에만 둔다. 기존 T014 시험은 수정하지 않았다.
+
+| T020 기준 | 시험/증거 |
+|---|---|
+| 1~3, 6, 8, 10 | `accepted_revisions_order_raw_fields_and_tools`: 세 개정, 순서, raw 값·큰 수·중복 키·opaque cursor, isError 결과 |
+| 4 | `failed_initialization_is_terminal_with_original_response`, `silence_is_pending_until_close_and_abnormal_exit_ends_all_requests`: 거절/미지원/누락/잘못된 타입/EOF/종료 뒤 추가 메시지 없음 |
+| 5, 9, 14~15 | silence 시험과 `dropping_pending_sends_no_cancel_and_dropping_initialization_cannot_restart`: 사건 장벽 뒤 Pending 확인, EOF/비정상 종료, 여러 미완료 요청, 취소·재전송 없음 |
+| 7 | `tools_capability_empty_list_and_bad_arguments_are_explicit`, `pagination_has_cursor_page_tool_and_byte_bounds`: capability 없음, 빈 목록, cursor 반복과 세 한도 |
+| 8, 11 | `malformed_tool_envelopes_are_distinct_and_preserve_source`, `rpc_errors_and_no_response_never_become_tool_results`: 필수 필드·타입과 raw 오류, list/call의 EOF·비정상 종료 |
+| 12~13 | `server_requests_and_unrecognized_messages_are_visible_and_connection_continues`: 초기화 중 ping, 네 미지원 요청, 일반 로그 줄·세 알림, 계속 호출 |
+| 16~18 | integration test만으로 대역 제공, release 라이브러리 문자열 검사·normal dependency tree·기존 시험·gate는 T020 보고서에 기록 |
+| 19 | 이 절의 표면·규격·검증 경계·권고와 한계 |
+| 20 | 위 OwnedTree 설명과 호출자가 가정하면 안 되는 것. 종료 구현 변경 없음 |
