@@ -1,7 +1,8 @@
 # T014 r1 리뷰
 - task: T014-rpc-core | round: 1 | reviewed_commit: ce638073222a07d16884dec6e6b2e31d76de0262
-- main_at_review: bc81e2dfe2aef6ed2cb925d85100a6cfed5602b8 | merge_tree: b31563eef79ec6c4c036325a3fc55ce858342fe2
+- main_at_review: 77acb80be25aaa302ddd885c5b931784333098f2 | merge_tree: eff0f857440c305b5dafd900e46e6e155f01fa31
 - gate_on_merge: PASS | verdict: 수정 필요
+- 이전 main bc81e2d 위 시험 병합(merge_tree b31563eef79ec6c4c036325a3fc55ce858342fe2)에서도 gate PASS다. 아래의 소스 읽기와 변이는 그 트리에서 했다. bc81e2d→77acb80 사이에 바뀐 경로는 `crates/hbs_catalog/**`, `docs/interfaces/hbs_catalog.md`, `docs/architecture/interfaces.md`, `docs/contracts/assumed-contract.md`이고, `crates/hbs_rpc`, `docs/interfaces/hbs_rpc.md`, `Cargo.lock`과 겹치지 않는다. 그래서 결함과 변이 결과는 그대로다.
 - reviewer: reviewer-hbstudio-1 (review worktree `D:\hbstudio-wt\review`. 지시서 초안은 reviewer-hbstudio-2가 썼다)
 
 ## 수행한 검증
@@ -199,12 +200,12 @@ F4 [경미] 위치: `docs/interfaces/hbs_rpc.md` 공개 표면 표의 `Events` �
 
 ## gate 출력
 
-main 사본 `D:\hbstudio\tools\gate.ps1`. 인자는 `-Tree D:\hbstudio-wt\review -Brief D:\hbstudio-wt\coord\tasks\T014-rpc-core\brief.md -ChangeBase bc81e2dfe2aef6ed2cb925d85100a6cfed5602b8`. 시간은 02:14:12~02:15:21.
+main 77acb80 위 시험 병합(merge_tree eff0f857…)에서 main 사본 `D:\hbstudio\tools\gate.ps1`을 돌렸다. 인자는 `-Tree D:\hbstudio-wt\review -Brief D:\hbstudio-wt\coord\tasks\T014-rpc-core\brief.md -ChangeBase 77acb80be25aaa302ddd885c5b931784333098f2`이고, 시간은 02:26:15~02:27:01이다. 시작 전 여유 메모리는 13.7 GiB였다. 끝난 뒤 남은 프로세스는 0개다.
 
 ```text
 hbstudio env OK: release: 1.98.1, host: x86_64-pc-windows-msvc, cwd=D:\hbstudio-wt\review
 [gate] START inputs
-[gate] Brief=D:\hbstudio-wt\coord\tasks\T014-rpc-core\brief.md; change-base=bc81e2dfe2aef6ed2cb925d85100a6cfed5602b8
+[gate] Brief=D:\hbstudio-wt\coord\tasks\T014-rpc-core\brief.md; change-base=77acb80be25aaa302ddd885c5b931784333098f2
 [gate] START toolchain
 [gate] Rust 1.98.1 / x86_64-pc-windows-msvc; tree=D:\hbstudio-wt\review
 [gate] START format
@@ -212,22 +213,23 @@ hbstudio env OK: release: 1.98.1, host: x86_64-pc-windows-msvc, cwd=D:\hbstudio-
 [gate] START tests
 test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.85s
-test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.50s
-test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.26s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.82s
 test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.38s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.49s
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.11s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.33s
 test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.61s
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.81s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
 [gate] START dependencies
 [gate] Architecture: 7 workspace modules; R1 and dependency directions PASS
 [gate] Licenses: 50 external packages checked regardless of publication restrictions; workspace membership uses exact Cargo IDs
