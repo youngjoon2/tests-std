@@ -15,7 +15,7 @@ hbstudio가 쓸 수 있는 외부 크레이트, 요청 절차, 기각한 것과 
 | futures | 실행기에 묶이지 않는 채널과 비동기 조합 | IO·모델 계층 | MIT OR Apache-2.0 | 허용, 도입됨(=0.3.31. 기본 기능 없이 `std`와 `async-await`. `hbs_rpc`의 일반 의존, T014. 시험에는 `executor`를 더한 dev 의존을 쓴다. 접점 10의 사건 스트림을 쓰는 모듈은 이 trait이 있어야 하므로 같은 구성으로 쓸 수 있다. `hbs_hilbench`는 T027에서 승인했다) | 비동기 실행은 gpui 실행기만 쓴다. 제품에 다른 실행기를 더하지 않는다 |
 | log | 로그 facade | 순수 계층을 뺀 전부 | MIT OR Apache-2.0 | 허용, 미도입 | |
 | anyhow | 오류 묶음 | `hbstudio` 실행 파일과 gpui 호출 경계에서만 | MIT OR Apache-2.0 | 허용, 미도입 | 모듈 경계의 오류에는 쓰지 않는다(`quality-rules.md` ER-1) |
-| windows | Win32 호출(프로세스 실행 규칙 등) | `hbs_rpc` | MIT OR Apache-2.0 | 허용, 미도입 | gpui가 쓰는 것과 같은 버전. 버전은 S1에서 확인 |
+| windows | Win32 호출(프로세스 실행 규칙, 열어 둔 handle 기준의 파일 확인) | `hbs_rpc`, `hbs_agent` | MIT OR Apache-2.0 | 허용, 도입됨(=0.62.2. `hbs_rpc`가 Windows 대상의 의존으로 쓴다: 프로세스 트리와 Job. `hbs_agent`에는 T033 r3에서 허용했다: 열어 둔 handle이 가리키는 대상의 확인과 handle 기준의 열기에만 쓰고, 필요한 feature만 켠다. 쓸지는 그 작업의 개발자가 정한다) | gpui가 쓰는 것과 같은 버전. 버전은 S1에서 확인. gpui를 루트에 넣을 때 판을 다시 맞춘다 |
 | proptest | 속성 테스트 | 모든 모듈의 테스트(dev 의존으로만) | MIT OR Apache-2.0 | 허용, 미도입 | 제품에 링크되지 않는다 |
 
 - gpui 그래프의 라이선스는 S5(2026-11-16, 조율 폴더 `tasks\T002-gpui-spike\s5-licenses.md`)가 각 패키지 매니페스트의 `license` 필드로 확인했다. serde 등 나머지 크레이트의 표기는 원출처를 확인하지 않았다. 도입하는 작업에서 gate가 확인한다.
