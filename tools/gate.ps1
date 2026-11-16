@@ -118,6 +118,8 @@ function Check-SourceFormat {
 
 function Check-Architecture($Metadata) {
     $pure = @('hbs_doc', 'hbs_catalog', 'hbs_plan', 'hbs_debug')
+    $devOnly = 'hbs_hilbench_double'
+    $devAllowed = @('hbs_hilbench', 'hbs_catalog')
     $allowed = @{
         hbs_doc = @(); hbs_catalog = @()
         hbs_plan = @('hbs_doc', 'hbs_catalog'); hbs_debug = @('hbs_plan', 'hbs_doc', 'hbs_catalog')
@@ -126,21 +128,57 @@ function Check-Architecture($Metadata) {
     }
     $packages = @{}
     foreach ($package in $Metadata.packages) { $packages[$package.id] = $package }
+    $devOnlyPaths = @(
+        foreach ($id in $Metadata.workspace_members) {
+            if ($packages[$id].name -ceq $devOnly) {
+                [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($packages[$id].manifest_path))
+            }
+        }
+    )
     $nodes = @{}
     foreach ($node in $Metadata.resolve.nodes) { $nodes[$node.id] = $node }
     foreach ($id in $Metadata.workspace_members) {
         $package = $packages[$id]
-        if (-not $allowed.ContainsKey($package.name)) {
+        if (-not $allowed.ContainsKey($package.name) -and $package.name -cne $devOnly) {
             throw "Unclassified workspace module '$($package.name)'; approve its layer in the gate policy."
         }
         $manifest = [IO.Path]::GetFullPath($package.manifest_path)
         if (-not $manifest.StartsWith($script:TreeRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
             throw "Workspace member is outside the inspected tree: $manifest"
         }
+        # Cargo omits dependencies on bin-only packages from resolve.nodes[].deps.
+        # Check declarations too, matching the actual workspace package path.
+        foreach ($declaration in $package.dependencies) {
+            if ($declaration.name -cne $devOnly -or -not $declaration.PSObject.Properties['path']) { continue }
+            $path = [IO.Path]::GetFullPath($declaration.path).TrimEnd('\', '/')
+            if ($devOnlyPaths -contains $path) {
+                throw "Dev-only rule 3: $($package.name) -> $($declaration.name) is forbidden for every dependency kind (normal, dev, build)."
+            }
+        }
         foreach ($dependency in $nodes[$id].deps) {
             $normal = @($dependency.dep_kinds | Where-Object { $null -eq $_.kind }).Count -gt 0
             $target = $packages[$dependency.pkg]
             $internal = $Metadata.workspace_members -contains $dependency.pkg
+            if ($internal -and $target.name -ceq $devOnly) {
+                throw "Dev-only rule 3: $($package.name) -> $($target.name) is forbidden for every dependency kind (normal, dev, build)."
+            }
+            if ($package.name -ceq $devOnly) {
+                foreach ($depKind in $dependency.dep_kinds) {
+                    $kind = $depKind.kind
+                    if ($null -eq $kind) { $kind = 'normal' }
+                    if ($internal) {
+                        if ($kind -ne 'dev') {
+                            throw "Dev-only rule 1: $($package.name) -> $($target.name) has a forbidden workspace $kind dependency."
+                        }
+                        if ($devAllowed -cnotcontains $target.name) {
+                            throw "Dev-only rule 2: $($package.name) -> $($target.name) is not an allowed workspace dev dependency."
+                        }
+                    } elseif ($kind -ne 'dev') {
+                        throw "Dev-only rule 4: $($package.name) -> $($target.name) has a forbidden external $kind dependency."
+                    }
+                }
+                continue
+            }
             if ($normal -and $pure -contains $package.name -and -not $internal) {
                 throw "R1: pure module $($package.name) has an external normal dependency: $($target.name) ($($target.id))"
             }
