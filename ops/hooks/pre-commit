@@ -1,0 +1,41 @@
+#!/bin/sh
+# Ties each worktree to the branches it may commit on.
+# Source of truth: ops/hooks/pre-commit in the repository. The manager copies it to the shared
+# .git/hooks folder (see docs/process/setup.md). All worktrees share that folder.
+#
+#   D:\hbstudio          -> main only            (manager)
+#   ...\dev-a, ...\dev-b -> task/* only          (developers)
+#   ...\coord            -> coord only           (manager)
+#   ...\review           -> no commits at all    (reviewer works on a detached checkout)
+
+top=$(git rev-parse --show-toplevel) || exit 1
+name=$(basename "$top")
+branch=$(git symbolic-ref --quiet --short HEAD || echo "(detached)")
+
+ok=0
+case "$name" in
+  hbstudio)
+    [ "$branch" = "main" ] && ok=1
+    ;;
+  dev-a|dev-b)
+    case "$branch" in
+      task/*) ok=1 ;;
+    esac
+    ;;
+  coord)
+    [ "$branch" = "coord" ] && ok=1
+    ;;
+  review)
+    ok=0
+    ;;
+  *)
+    echo "pre-commit: unknown worktree '$name'. Known: hbstudio, dev-a, dev-b, coord, review." >&2
+    exit 1
+    ;;
+esac
+
+if [ "$ok" != "1" ]; then
+  echo "pre-commit: worktree '$name' must not commit on '$branch'. See docs/process/workflow.md." >&2
+  exit 1
+fi
+exit 0
