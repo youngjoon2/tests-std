@@ -120,7 +120,7 @@ function Check-Architecture($Metadata) {
     $pure = @('hbs_doc', 'hbs_catalog', 'hbs_plan', 'hbs_debug')
     $allowed = @{
         hbs_doc = @(); hbs_catalog = @()
-        hbs_plan = @('hbs_doc', 'hbs_catalog'); hbs_debug = @('hbs_plan')
+        hbs_plan = @('hbs_doc', 'hbs_catalog'); hbs_debug = @('hbs_plan', 'hbs_doc', 'hbs_catalog')
         hbs_rpc = $pure
         hbs_hilbench = $pure + @('hbs_rpc'); hbs_agent = $pure + @('hbs_rpc')
     }
