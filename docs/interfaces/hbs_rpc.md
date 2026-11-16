@@ -63,11 +63,15 @@ Windows 11/MSVC 시험에서 `ExplicitOnly` 자식에게 보인 환경은 전달
 
 Job은 breakaway를 허용하지 않고 비상속 핸들로 보유한다. 일반 CreateProcess 계열로 생긴 자손의 Job 상속을 이용한다. 프로세스 이름 검색·전체 프로세스 종료·창 열거가 없다. 최초 스레드 핸들을 Command가 제공하지 않아 ToolHelp 스레드 목록에서 **막 띄운 정지 상태 PID**의 스레드만 선택해 재개한다. Job 등록 또는 재개 실패 때만, 아직 실행되지 않은 OwnedTree 자식을 회수한다. Cooperative 실행은 이 분기에 들어가지 않는다.
 
-명시적 종료와 루트 정상 종료 뒤 정리는 같은 경로다. `QueryInformationJobObject(JobObjectBasicProcessIdList)`로 소유 Job의 PID 한 개를 읽고, 핸들을 연 뒤 `IsProcessInJob`으로 소속을 확인한다. PID가 이미 사라졌거나 재사용되어 다른 Job 소속이면 그 프로세스에는 종료·대기를 하지 않고 남은 구성원을 조회한다. 소속이 확인된 핸들에만 `TerminateProcess`를 한 번 요청하고 `WaitForSingleObject`로 종료 신호를 기다린다. 이후 남은 구성원(그 사이 생긴 자손 포함)을 처리하고 빈 Job을 확인한다. 목록과 핸들을 한 개씩 사용하므로 트리 크기만큼 메모리를 늘리지 않는다. 이 순회는 종료 사건에 따른 정리이며 타이머·메시지 재전송·주기적 폴링이 아니다. OS 오류는 `OperatingSystem`으로 반환한다. 완료 포트를 만들지 않으며 전달이 보장되지 않는 `ACTIVE_PROCESS_ZERO` 알림에 기대지 않는다.
+명시적 종료와 루트 정상 종료 뒤 정리는 같은 경로다. `QueryInformationJobObject(JobObjectBasicProcessIdList)`로 소유 Job의 PID 한 개를 읽고, 핸들을 연 뒤 `IsProcessInJob`으로 소속을 확인한다. PID가 이미 사라졌거나 재사용되어 소유 Job 밖에 있으면 그 프로세스에는 종료·대기를 하지 않고 남은 구성원을 조회한다. 소속이 확인된 핸들에만 `TerminateProcess`를 한 번 요청하고 `WaitForSingleObject`로 종료 신호를 기다린다. 이후 남은 구성원(그 사이 생긴 자손 포함)을 처리하고 빈 Job을 확인한다. 목록과 핸들을 한 개씩 사용하므로 트리 크기만큼 메모리를 늘리지 않는다. OS 오류는 `OperatingSystem`으로 반환한다. 완료 포트를 만들지 않으며 전달이 보장되지 않는 `ACTIVE_PROCESS_ZERO` 알림에 기대지 않는다.
+
+Job 조회의 배정 수와 실제 반환 PID 수를 같은 값으로 간주하지 않는다(T020 추가 1, 기준 21). 성공한 조회가 `assigned > 0, returned = 0`이면 `Changing`으로 구분한다. 이것은 정리 오류도 완료도 아니며, `yield_now`로 스케줄링 기회를 준 뒤 다시 조회한다. 고정 주기·sleep·타임아웃·시계에 따른 분기·메시지 재전송은 없고 진행 중인 종료 순회에서만 한다. 두 수가 모두 0인 성공 결과에서만 완료로 표시한다. 반환 PID가 하나 있으면 배정 수와 무관하게 그 PID를 처리한다. `ERROR_MORE_DATA`는 PID 한 개가 실제 반환된 경우만 부분 목록으로 사용하고 나머지 OS 실패를 삼키지 않는다. 변동이 계속되면 종료 순회 역시 계속되며 종료 시간의 상한은 없다.
+
+근거: Microsoft [PID 목록 구조체](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_basic_process_id_list)는 배정 수와 실제 반환 수를 따로 정의하고, [조회 함수](https://learn.microsoft.com/en-us/windows/win32/api/jobapi2/nf-jobapi2-queryinformationjobobject)는 성공 여부를 반환한다. 종료 중 두 필드가 일치한다는 보장은 문서에서 확인하지 못했다. 직접 관측에서는 정상 종료 64회 중 한 번 `success, assigned=1, returned=0`을 보았고 그때 해당 프로세스의 종료 핸들은 이미 signaled였다. 따라서 이전의 `missing process identifier`는 OS 실패가 아니라 제품의 잘못된 추론이었다. Job 내부 갱신 순서·불일치 지속 시간은 확정하지 않는다. `changing_membership_is_neither_an_error_nor_completion`은 관측한 응답을 정리 루프에 세 번 주입한 뒤 실제 정지 대역을 종료·회수하는 결정적 회귀 시험이다. 자연 발생을 강제하는 OS API가 없어 관측 자체를 항상 재현하는 단정은 넣지 않았다.
 
 `OwnedTree`도 완료 시간의 상한을 보장하지 않는다. 순회 중 아직 차례가 오지 않은 구성원은 계속 실행하며 새 프로세스를 만들 수 있다. Job 목록 순서를 보장하지 않으므로, 구성원이 계속 생기는 트리에서는 빈 Job에 도달하지 못해 `terminate`·`wait`·`run`이 끝나지 않고 남은 트리가 계속 실행될 수 있다. 또한 프로세스 종료는 커널의 미완료 IO 정리가 끝나야 신호가 되므로 OS 종료 대기가 남을 수 있다.
 
-종료·조회·대기 권한이나 OS 호출 실패를 정상 정리로 간주하지 않는다. 중간 OS 오류에서 순회를 멈추며, 나머지 구성원에는 종료 요청을 보내지 않으므로 계속 실행될 수 있다. 오류가 트리 종료 또는 종료 진행을 뜻하지 않는다. 이후 `Connection`을 놓거나 앱이 종료되어 마지막 Job 핸들이 닫힐 때 kill-on-close가 나머지 트리의 비동기 종료를 시작한다. 루트 정상 종료 경로에서는 정리 오류가 `wait`의 결과가 되지만, 남은 자손이 파이프를 쥐면 IO worker 회수 때문에 그 오류 자체도 아직 반환되지 않을 수 있다. 핸들 해제 자체는 모든 자손의 종료 완료를 기다리는 API가 아니다. 완료 확인은 오류 없이 끝난 `terminate` 또는 `wait`로 한다. T020은 이 설명을 실제 순회 동작에 맞추었으며 종료 구현과 기존 시험의 기대값은 바꾸지 않았다(T014 r2 F5).
+종료·조회·대기 권한이나 OS 호출 실패를 정상 정리로 간주하지 않는다. 중간 OS 오류에서 순회를 멈추며, 나머지 구성원에는 종료 요청을 보내지 않으므로 계속 실행될 수 있다. 오류가 트리 종료 또는 종료 진행을 뜻하지 않는다. 이후 `Connection`을 놓거나 앱이 종료되어 마지막 Job 핸들이 닫힐 때 kill-on-close가 나머지 트리의 비동기 종료를 시작한다. 루트 정상 종료 경로에서는 정리 오류가 `wait`의 결과가 되지만, 남은 자손이 파이프를 쥐면 IO worker 회수 때문에 그 오류 자체도 아직 반환되지 않을 수 있다. 핸들 해제 자체는 모든 자손의 종료 완료를 기다리는 API가 아니다. 완료 확인은 오류 없이 끝난 `terminate` 또는 `wait`로 한다. T020 기준 20은 이 설명을 실제 순회 동작에 맞췄고(T014 r2 F5), 추가 기준 21은 위 조회의 변동 상태 처리만 고쳤다. 기존 종료 정책과 시험의 기대값은 유지한다.
 
 `Cooperative`의 자식이 EOF를 무시하거나 자손이 파이프를 계속 가지고 있으면 `wait`/`run`은 계속 대기할 수 있다. 타임아웃이나 강제 종료로 바꾸지 않는다. stdin 닫기/해제는 현재 진행 중인 쓰기 시스템 호출을 강제 중단하지 않는다. 자식이 읽지 않는 경우 그 쓰기와 IO worker도 자식의 읽기/종료까지 남을 수 있다. 호출 스레드는 이를 기다리며 막히지 않는다. 이 경우에도 큐와 프레임 메모리는 아래 한도 안이다.
 
@@ -239,4 +243,5 @@ JSON 아닌 줄·미지 알림·목록 변경/로그 알림은 기존 사건을 
 | 12~13 | `server_requests_and_unrecognized_messages_are_visible_and_connection_continues`: 초기화 중 ping, 네 미지원 요청, 일반 로그 줄·세 알림, 계속 호출 |
 | 16~18 | integration test만으로 대역 제공, release 라이브러리 문자열 검사·normal dependency tree·기존 시험·gate는 T020 보고서에 기록 |
 | 19 | 이 절의 표면·규격·검증 경계·권고와 한계 |
-| 20 | 위 OwnedTree 설명과 호출자가 가정하면 안 되는 것. 종료 구현 변경 없음 |
+| 20 | 위 OwnedTree 설명과 호출자가 가정하면 안 되는 것. 구성원별 종료·중간 오류 뒤 상태 설명 |
+| 21 (추가 1) | `changing_membership_is_neither_an_error_nor_completion`, `partial_membership_and_real_query_errors_stay_distinct`. 정상 종료 관측, 기존 transport 파일 순차 반복 결과와 최종 gate는 보고서에 기록 |
