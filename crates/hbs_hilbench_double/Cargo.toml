@@ -5,6 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[dependencies]
+serde_json = "=1.0.154"
+
 [dev-dependencies]
 hbs_hilbench = { path = "../hbs_hilbench" }
 hbs_catalog.workspace = true
