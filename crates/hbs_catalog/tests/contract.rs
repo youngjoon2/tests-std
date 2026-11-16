@@ -15,10 +15,10 @@ fn absent_versions() -> Versions {
 }
 
 fn named(name: &str, aliases: &[&str]) -> Command {
-    let mut command = Command::new(name, Evidence::unverified(ContractId::Hc159));
+    let mut command = Command::new(name, Evidence::unverified(contract_id("HC-159")));
     command.aliases = Knowledge::unverified(
         aliases.iter().map(|text| (*text).into()).collect(),
-        ContractId::Hc159,
+        contract_id("HC-159"),
     );
     command
 }
@@ -27,7 +27,7 @@ fn named(name: &str, aliases: &[&str]) -> Command {
 fn snapshot_owns_input_and_versions_without_inventing_compatibility() {
     let mut commands = vec![named("FakeOriginal", &["FakeAlias"])];
     let mut versions = absent_versions();
-    versions.runner = Knowledge::unverified("FAKE-Runner-X".into(), ContractId::Hc158);
+    versions.runner = Knowledge::unverified("FAKE-Runner-X".into(), contract_id("HC-158"));
     versions.catalog = Knowledge::known("FAKE-Catalog-Y".into());
     let snapshot = Catalog::new(versions.clone(), commands.clone());
     commands[0].name = "FakeChanged".into();
@@ -45,7 +45,7 @@ fn snapshot_owns_input_and_versions_without_inventing_compatibility() {
     assert_eq!(snapshot.versions().kb, Knowledge::NotProvided);
     assert_eq!(
         snapshot.versions().runner.evidence(),
-        Some(&Evidence::unverified(ContractId::Hc158))
+        Some(&Evidence::unverified(contract_id("HC-158")))
     );
     let replacement = Catalog::new(versions, commands);
     assert_eq!(replacement.lookup("FakeOriginal"), Lookup::Missing);
@@ -68,18 +68,18 @@ fn every_field_preserves_known_missing_and_unverified_separately() {
             }
         }
         let mut command = named("FakeStates", &[]);
-        command.aliases = field(vec!["FakeAlias".into()], status, ContractId::Hc159);
-        command.allowed_params = field(Vec::new(), status, ContractId::Hc159);
-        command.lifecycle.role = field("FakeRole".into(), status, ContractId::Hc159);
-        command.lifecycle.family = field("FakeFamily".into(), status, ContractId::Hc159);
-        command.lifecycle.context_param = field("FakeKey".into(), status, ContractId::Hc159);
-        command.effect = field("FakeEffect".into(), status, ContractId::Hc159);
+        command.aliases = field(vec!["FakeAlias".into()], status, contract_id("HC-159"));
+        command.allowed_params = field(Vec::new(), status, contract_id("HC-159"));
+        command.lifecycle.role = field("FakeRole".into(), status, contract_id("HC-159"));
+        command.lifecycle.family = field("FakeFamily".into(), status, contract_id("HC-159"));
+        command.lifecycle.context_param = field("FakeKey".into(), status, contract_id("HC-159"));
+        command.effect = field("FakeEffect".into(), status, contract_id("HC-159"));
         command.kind = field(
             CommandKind::Other("FakeKind".into()),
             status,
-            ContractId::Hc154,
+            contract_id("HC-154"),
         );
-        command.kb_cards = field(Vec::new(), status, ContractId::Hc161);
+        command.kb_cards = field(Vec::new(), status, contract_id("HC-161"));
         let catalog = Catalog::new(absent_versions(), vec![command.clone()]);
         assert_eq!(catalog.commands(), &[command]);
         let command = &catalog.commands()[0];
@@ -102,8 +102,8 @@ fn every_field_preserves_known_missing_and_unverified_separately() {
         }
     }
     let basis = UnverifiedBasis::new(
-        ContractId::Hc159,
-        vec![ContractId::Hc160, ContractId::Hc009],
+        contract_id("HC-159"),
+        vec![contract_id("HC-160"), contract_id("HC-009")],
     );
     assert_eq!(
         basis
@@ -135,11 +135,11 @@ fn lookup_preserves_original_name_alias_and_evidence() {
         assert_eq!(found.names[0].spelling, spelling);
         assert_eq!(
             found.names[0].evidence,
-            &Evidence::unverified(ContractId::Hc159)
+            &Evidence::unverified(contract_id("HC-159"))
         );
         assert_eq!(
             found.matching_evidence,
-            Evidence::unverified(ContractId::Hc188)
+            Evidence::unverified(contract_id("HC-188"))
         );
     }
     assert_eq!(catalog.lookup("FakeMissing"), Lookup::Missing);
@@ -205,7 +205,7 @@ fn ascii_policy_does_not_fold_non_ascii_or_normalize_unicode() {
     );
     assert_eq!(
         catalog.matching_evidence(),
-        Evidence::unverified(ContractId::Hc188)
+        Evidence::unverified(contract_id("HC-188"))
     );
 }
 
@@ -383,4 +383,11 @@ fn shared_fixture_rejects_private_looking_values() {
     assert!(private_looking("192.0.2.42"));
     assert!(private_looking(r"C:\Users\FakeUser\FakeFile"));
     assert!(!private_looking(include_str!("../fixtures/catalog.rs")));
+}
+
+fn contract_id(text: &str) -> ContractId {
+    match ContractId::new(text) {
+        Ok(contract) => contract,
+        Err(error) => panic!("invalid test contract: {error}"),
+    }
 }

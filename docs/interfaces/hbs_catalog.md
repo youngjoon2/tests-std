@@ -1,6 +1,6 @@
 # 명령 지식 접점 제안 — hbs_catalog
 
-- 상태: T008 r1 제안. 리뷰·병합 전에는 확정 접점이 아니다.
+- 상태: T008에서 확정한 접점 5에 대한 T011 r1 변경 제안. 근거 ID 표현과 그에 따른 공개 표면을 바꾼다. 이 변경은 리뷰·병합 전에는 확정이 아니다.
 - 범위: 호출자가 메모리로 넘긴 명령 지식의 불변 스냅샷, 이름·alias 조회와 검색. 일반 의존성 0개.
 - 근거: 문서 01 §5 L60~L66, §7 L96~L99; 문서 02 §1 L18·L29; 문서 03 §3 L51, §5 L66~L68; 문서 04 §1 L18~L20; `interfaces.md` 4.5.
 
@@ -34,22 +34,28 @@ CAT-2의 목적 검색, CAT-3의 필수 Params·형식 해석과 UI 표시, CAT-
 | `Knowledge<T>` | `NotProvided` 또는 `Provided { value, evidence }`. `value()`는 미검증 값도 반환하므로 검증 상태를 무시하면 안 된다. |
 | `Knowledge::status()` | `Known / NotProvided / Unverified`. `Known`은 호출자가 확인 근거를 가진 값이다. 빈 값 여부가 아니다. |
 | `Evidence` | `Confirmed` 또는 `Unverified(UnverifiedBasis)`. `UnverifiedBasis`는 첫 HC ID 하나와 추가 ID 목록을 받아 비어 있을 수 없다. `contracts()`로 모두 조회한다. |
-| `ContractId::as_str()` | HC 식별자. 추적 대상 HC-007~012, HC-154, HC-157~162, HC-188. wire key가 아니다. |
+| `ContractId::new(impl Into<String>)` | `Result<ContractId, InvalidContractId>`. 가정 대장의 어느 행이든 담을 수 있는 식별자. 형식만 검사하며 행의 존재·상태는 판정하지 않는다. wire key가 아니다. |
+| `ContractId::as_str(&self)` | 공급한 ID를 그대로 빌려 준다. 타입은 `Clone`이며 `Copy`가 아니다. `UnverifiedBasis::contracts()`는 `&ContractId`를 입력 순서대로 반환한다. 중복도 보존한다. |
+| `InvalidContractId::as_str(&self)` | 거절된 입력 원문. `Display`와 `std::error::Error`를 구현한다. 실패를 누락이나 확인됨으로 바꾸지 말고 공급자 오류로 처리한다. |
+
+ID의 허용 문법은 문자열 전체가 `HC-` 다음에 **ASCII 숫자 3개 이상**인 경우다(`HC-[0-9]{3,}`). `HC-004`, `HC-188`, `HC-1000`, `HC-0004`, `HC-000`은 형식상 허용한다. 번호를 정수로 바꾸지 않으므로 숫자 자릿수·번호 상한은 없고 선행 0을 제거하지 않는다. `HC-004`와 `HC-0004`는 다른 식별자다. 이는 대장에 그 행이 있다는 뜻이 아니다. 소문자 접두사, 3자리 미만, 공백·개행·제어 문자, 부호, ASCII 밖의 숫자 등은 모두 오류다. trim, 대소문자 변환, 부분 수용, 조용한 폐기는 하지 않는다. 성공과 오류 모두 입력 글자를 그대로 조회할 수 있다. 실제로 사용한 행과 그 검증 상태를 선택하는 것은 공급자의 책임이며, 이 순수 모듈은 대장 파일을 읽지 않는다.
 
 `Knowledge::known(value)`는 호출자의 명시적 주장이다. 이 모듈이 확인이나 승격을 수행하지 않는다. 실제 hilbench에서 얻은 값의 근거 중 하나라도 미확인이라면 `Knowledge::unverified(value, id)` 또는 여러 ID를 가진 `Provided`를 구성한다(`assumed-contract.md` 16·17절). 인계 문서에 명시된 계약도 실제 확인 전에는 미검증이다. fixture의 값은 모두 가짜이고 제공된 값마다 미검증 근거가 붙는다.
 
 여러 근거를 전달하는 예:
 
 ```rust
-use hbs_catalog::{ContractId, Evidence, Knowledge, UnverifiedBasis};
+use hbs_catalog::{ContractId, Evidence, InvalidContractId, Knowledge, UnverifiedBasis};
 
-let keys = Knowledge::Provided {
-    value: Vec::<String>::new(),
-    evidence: Evidence::Unverified(UnverifiedBasis::new(
-        ContractId::Hc159,
-        vec![ContractId::Hc160, ContractId::Hc009],
-    )),
-};
+fn supplied_empty_keys() -> Result<Knowledge<Vec<String>>, InvalidContractId> {
+    Ok(Knowledge::Provided {
+        value: Vec::new(),
+        evidence: Evidence::Unverified(UnverifiedBasis::new(
+            ContractId::new("HC-159")?,
+            vec![ContractId::new("HC-160")?, ContractId::new("HC-009")?],
+        )),
+    })
+}
 ```
 
 분류의 `NotProvided`는 UI·실행 계획에서 **미확정**으로 표시해야 한다. 제공 안 됨은 부재 상태이고 미확정은 그 부재 때문에 의미를 결정할 수 없다는 뜻이다. `Other` 역시 Action/Expect/Wait 가운데 하나로 간주하면 안 된다. 이름·alias 접두사, lifecycle role, KB 본문에서 임의로 분류를 추출하지 않는다(문서 03 §3 L51, HC-059·HC-154).
@@ -63,13 +69,13 @@ KB 완독은 `coverage.value()`의 `Complete / Partial / None`으로 구분한�
 - `CommandMatch`는 원래 `Command`의 참조, 스냅샷 내 `command_index`, 일치한 `names`, 비교 정책의 `matching_evidence`를 가진다. `command_index`는 다른 스냅샷에서도 유지되는 ID가 아니다.
 - `NameMatch`는 `NameSource::Name / Alias(원래 목록 index)`, 원래 `spelling`, 그 이름·alias의 `evidence`, 모든 일치 `locations`를 가진다. alias의 미검증 근거를 명령 이름의 근거로 바꾸지 않는다.
 - `MatchLocation.characters`는 0부터 시작하는 Unicode scalar(`char`)의 반개구간이다. UTF-8 바이트, UTF-16 코드 단위, grapheme cluster 수가 아니다. 한글 음절과 BMP 밖 문자 각각 하나다. 결합 문자는 별개 scalar이고 Unicode 정규화는 하지 않는다.
-- 비교는 ASCII A~Z만 소문자로 바꾼다. 그 밖은 문자 그대로다. HC-188은 매니저 결정으로 예약된 가정이며 아직 가정 대장에는 없다. 모든 검색 결과와 `Catalog::matching_evidence()`에서 HC-188을 조회할 수 있다. 결과 없음일 때도 비교 정책은 이 메서드로 확인한다.
+- 비교는 ASCII A~Z만 소문자로 바꾼다. 그 밖은 문자 그대로다. HC-188은 `assumed-contract.md` 14.1절에 등록된 가정이다. 모든 검색 결과와 `Catalog::matching_evidence()`에서 HC-188을 조회할 수 있다. 결과 없음일 때도 비교 정책은 이 메서드로 확인한다.
 - 순서는 입력 명령 순서 → 이름 → 입력 alias 순서 → 일치 시작 위치 오름차순이다. 겹친 부분 일치도 모두 반환한다. 예: 가짜 `Fake한글🧪AbAba`에서 `aba`는 문자 위치 `7..10`, `9..12`다.
 - 빈 검색 질의는 빈 결과다. 정확 조회의 빈 질의는 명시적으로 공급된 빈 이름·alias가 있으면 일치한다. 공백 제거·대소문자 외 정규화·입력 유효성 판정은 없다.
 
 `Missing`은 **이 스냅샷에 제공된 이름·alias 중 일치 없음**이다. 조회 실패, 미지원 기능, 대상 설치본에 명령이 없다는 증명이 아니다. 미제공 alias나 아직 도착하지 않은 catalog는 모델 계층이 상태와 함께 다뤄야 한다. 비어 있는 스냅샷에 fixture나 내장 목록을 대신 넣지 않는다(I6).
 
-구현은 소유 레코드와 내부 색인을 둔다. 정확 조회는 ASCII 정규화 키의 `BTreeMap`, 검색은 정규화한 이름·alias의 문자 경계 순회다. 해시 순회에 순서가 좌우되지 않는다. 원래 문자열은 변경하지 않고 비교용 문자열만 별도로 저장한다. 내부 색인에서만 위치 접근을 하므로 외부 질의가 임의의 바이트 인덱스로 사용되지 않는다. 공개 입력 값에 대한 형식 오류가 없는 총함수이며, wire 오류의 처리 책임은 해석 계층에 있다.
+구현은 소유 레코드와 내부 색인을 둔다. 정확 조회는 ASCII 정규화 키의 `BTreeMap`, 검색은 정규화한 이름·alias의 문자 경계 순회다. 해시 순회에 순서가 좌우되지 않는다. 원래 문자열은 변경하지 않고 비교용 문자열만 별도로 저장한다. 내부 색인에서만 위치 접근을 하므로 외부 질의가 임의의 바이트 인덱스로 사용되지 않는다. 조회·검색은 어떤 질의 문자열에도 결과를 반환하며, wire 오류의 처리 책임은 해석 계층에 있다. 근거 ID 생성의 형식 오류는 2절의 별도 계약이다.
 
 ## 4. hbs_hilbench가 넘겨야 하는 것
 
@@ -82,7 +88,24 @@ KB 완독은 `coverage.value()`의 `Complete / Partial / None`으로 구분한�
 | 분류 | HC-154. 검증 가능한 매핑이 생겼을 때에만 내부 의미를 전달한다. 미확인 매핑은 HC-154를 붙이고, 데이터 자체가 없으면 `NotProvided`. 명령 이름으로 생성하지 않는다. |
 | KB 카드 | HC-010·HC-011·HC-012·HC-161. 본문을 순서대로 이어 읽은 결과와 출처 식별자를 변형 없이 넘긴다. 읽다 중단했으면 부분임을 유지한다. 완독 여부를 모르면 `coverage: NotProvided`. 본문 구문을 추측하지 않는다. |
 | KB id | 받은 id를 그대로 전달한다. 이 모듈은 명령 이름에 접두사를 붙여 id를 만들지 않는다. 외부에서 HC-162의 일반화를 사용했다면 해당 카드와 id의 근거에 HC-162를 포함해야 한다. alias id·대소문자 규칙은 미정이다. |
-| 조회 경로와 capabilities | HC-157·HC-160. 이 접점은 capability 해석이나 기능 활성화 API를 제공하지 않는다. 선택한 조회 경로의 미검증 계약은 공급 값의 근거에 함께 넣는다. 버전으로 기능 지원을 추론하지 않는다(문서 04 §1 L18). |
+| 조회 경로와 capabilities | HC-157·HC-160. 이 접점은 capability 해석이나 기능 활성화 API를 제공하지 않는다. 선택한 조회 경로의 미검증 계약은 공급 값의 근거에 함께 넣는다. 예: CLI 호출 HC-004, CLI catalog/KB 구분 HC-075·HC-076, MCP catalog 흐름 HC-083, MCP KB 흐름 HC-084. 이들은 `문서 명시` 행이어도 확인 전에는 미검증 근거다. 버전으로 기능 지원을 추론하지 않는다(문서 04 §1 L18). |
+
+예를 들어 MCP catalog 흐름(HC-083)을 사용해 읽은 허용 키가 미확인 메타데이터 계약(HC-159)에도 기대면 아래처럼 두 행을 함께 넣는다. **가짜 메모리 입력** 예시이며 응답 JSON이나 실제 조회를 구현한 것이 아니다. 사용한 다른 미확인 행이 있으면 함께 추가한다. `tests/evidence.rs`의 `provider_example_combines_route_and_value_contracts`가 같은 값을 구성해 Catalog 조회 뒤 두 ID와 미검증 상태를 확인한다.
+
+```rust
+use hbs_catalog::{ContractId, Evidence, InvalidContractId, Knowledge, UnverifiedBasis};
+
+fn supplied_keys() -> Result<Knowledge<Vec<String>>, InvalidContractId> {
+    let keys = Knowledge::Provided {
+        value: vec!["FakeKey".to_owned()],
+        evidence: Evidence::Unverified(UnverifiedBasis::new(
+            ContractId::new("HC-083")?,
+            vec![ContractId::new("HC-159")?],
+        )),
+    };
+    Ok(keys)
+}
+```
 
 필수 schema 누락·빈 stdout·해석 실패는 해석 계층에서 typed 오류로 반환해야 하며 `Catalog::new` 성공이나 빈 목록으로 대신해서는 안 된다(문서 04 §2 L33, FB-1). 정상 응답에서 특정 선택 항목이 제공되지 않은 경우의 `NotProvided`와 조회 자체 실패를 섞지 않는다.
 
@@ -97,7 +120,7 @@ KB 완독은 `coverage.value()`의 `Complete / Partial / None`으로 구분한�
 | HC-160 | 조회 전송 방식의 동등성은 후속 해석 계층의 가정. 이 모듈은 전송을 선택하지 않음. |
 | HC-161 | 본문과 완독/부분의 관찰 결과를 받을 수 있음. continuation 두 종류의 차이·호출 방법·본문 내부 형식은 미정. |
 | HC-162 | 이 모듈은 id 합성 가정을 적용하지 않음. 외부에서 적용했다면 근거를 전달해야 함. |
-| HC-188 | **매니저 결정, 대장 등록 제안:** 이름·alias의 대소문자 무시는 ASCII만. 그 밖은 동일 scalar만 일치. 실제 hilbench의 Unicode 비교 규칙은 미정. |
+| HC-188 | **가정 대장 14.1절에 등록된 가정(매니저 결정):** 이름·alias의 대소문자 무시는 ASCII만. 그 밖은 동일 scalar만 일치. 실제 hilbench의 Unicode 비교 규칙은 미정. |
 
 항목이 항상 제공된다고, 제공된 값이 확인됐다고, 세 버전이 같아야 한다고, KB가 늘 완독됐다고 가정하면 안 된다. 허용 키가 있다고 값 타입·단위·필수·조건부 입력을 알 수 있는 것도 아니다(문서 01 §5 L64, 문서 04 §1 L19). lifecycle의 `context_param` 하나로 모든 자원 key나 start/stop 연결을 확정하지 않는다(문서 03 §5 L66~L68). `Evidence::Confirmed`는 이 모듈의 연동 검증 결과가 아니라 공급자의 책임 있는 입력이다.
 
@@ -123,6 +146,7 @@ fn can_receive_knowledge() {
 ## 7. 검증과 측정
 
 - `tests/contract.rs`: 공개 접점의 상태·충돌·문자 위치·원문 보존·가짜 fixture 검증.
+- `tests/evidence.rs`: 조회 경로의 HC ID, 기존 14개 ID, 문서 4절의 공급자 예제, 번호 상한 없는 원문 보존, 형식 거절과 오류 원문을 검증한다. 미검증 근거의 순서·중복과 최소 한 개 보장도 조회 결과에서 확인한다.
 - `tests/properties.rs`: 고정 seed 8008, 256회. Unicode scalar 벡터로 만든 독립 oracle과 정확 조회·모든 부분 일치를 비교한다. 임의 질의 외에도 공급 이름·alias 및 일부 문자열로 양성 결과를 확인한다. 빈 입력·제어 문자·한글·BMP 밖 문자와 별도 100,006자 이름 사례를 포함한다.
 - `examples/measure_catalog.rs`: 명령 2,000개 + alias 2,000개를 메모리에서 만드는 가짜 측정용 example. `cargo run --release --locked -p hbs_catalog --example measure_catalog`. 이름 hit/miss 각 100,000회, 부분 검색 2,000회, 전체 후보 검색 200회를 각 5묶음 측정한다. 생성·warmup은 제외하고 결과 할당·해제는 포함한다. 시간에 대한 통과 임계값은 없다. 결과는 작업 보고서에 적는다.
 

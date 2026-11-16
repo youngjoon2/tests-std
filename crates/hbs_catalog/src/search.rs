@@ -105,7 +105,7 @@ impl Catalog {
     }
 
     pub fn matching_evidence(&self) -> Evidence {
-        Evidence::unverified(ContractId::Hc188)
+        Evidence::unverified(ContractId::ASCII_MATCHING)
     }
 
     /// Exact name/alias lookup (문서 02 §1 L18, L29). An empty query can match

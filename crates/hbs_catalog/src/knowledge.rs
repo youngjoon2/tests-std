@@ -1,45 +1,61 @@
 //! Evidence is supplied explicitly; this module cannot verify an installation.
 
-/// Contract references relevant to this interface. These are not wire keys.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum ContractId {
-    Hc007,
-    Hc008,
-    Hc009,
-    Hc010,
-    Hc011,
-    Hc012,
-    Hc154,
-    Hc157,
-    Hc158,
-    Hc159,
-    Hc160,
-    Hc161,
-    Hc162,
-    /// ASCII-only case folding: T008 manager decision, pending register entry.
-    Hc188,
-}
+use std::{borrow::Cow, fmt};
+
+/// A register row ID, not a wire key or proof that the row exists or is verified.
+/// Accepts exactly `HC-` followed by at least three ASCII digits, without a
+/// numeric limit, trimming, case folding, or removal of leading zeroes.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ContractId(Cow<'static, str>);
 
 impl ContractId {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Hc007 => "HC-007",
-            Self::Hc008 => "HC-008",
-            Self::Hc009 => "HC-009",
-            Self::Hc010 => "HC-010",
-            Self::Hc011 => "HC-011",
-            Self::Hc012 => "HC-012",
-            Self::Hc154 => "HC-154",
-            Self::Hc157 => "HC-157",
-            Self::Hc158 => "HC-158",
-            Self::Hc159 => "HC-159",
-            Self::Hc160 => "HC-160",
-            Self::Hc161 => "HC-161",
-            Self::Hc162 => "HC-162",
-            Self::Hc188 => "HC-188",
+    /// Registered assumption in assumed-contract.md §14.1. Borrow the literal
+    /// so producing each search result needs no allocation for this fixed ID.
+    pub(crate) const ASCII_MATCHING: Self = Self(Cow::Borrowed("HC-188"));
+
+    /// Validate only the spelling. The caller is responsible for selecting
+    /// register rows and their status (assumed-contract.md §16–17).
+    pub fn new(value: impl Into<String>) -> Result<Self, InvalidContractId> {
+        let value = value.into();
+        if let Some(digits) = value.strip_prefix("HC-")
+            && digits.len() >= 3
+            && digits.bytes().all(|byte| byte.is_ascii_digit())
+        {
+            Ok(Self(Cow::Owned(value)))
+        } else {
+            Err(InvalidContractId { value })
         }
     }
+
+    /// The exact supplied ID, including leading zeroes.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
+
+/// A rejected ID. The original input remains available for reporting errors.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InvalidContractId {
+    value: String,
+}
+
+impl InvalidContractId {
+    pub fn as_str(&self) -> &str {
+        &self.value
+    }
+}
+
+impl fmt::Display for InvalidContractId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "invalid contract ID {:?}: expected HC- followed by at least three ASCII digits",
+            self.value
+        )
+    }
+}
+
+impl std::error::Error for InvalidContractId {}
 
 /// At least one unverified contract. Additional references retain caller order.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,8 +69,8 @@ impl UnverifiedBasis {
         Self { first, additional }
     }
 
-    pub fn contracts(&self) -> impl Iterator<Item = ContractId> + '_ {
-        std::iter::once(self.first).chain(self.additional.iter().copied())
+    pub fn contracts(&self) -> impl Iterator<Item = &ContractId> {
+        std::iter::once(&self.first).chain(self.additional.iter())
     }
 }
 
