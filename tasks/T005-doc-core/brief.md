@@ -1,6 +1,6 @@
 # T005 문서 접점 제안과 무손실 읽기 코어
 - task: T005-doc-core | assignee: dev-a | worktree: D:\hbstudio-wt\dev-a
-- branch: task/T005-doc-core | base: main@BASE_PENDING_T001_MERGE | Instruction-Rev: 3
+- branch: task/T005-doc-core | base: main@e10b0e7a48157c6a78d3da78a9a0d714dac6dbcf | Instruction-Rev: 4
 
 ## 문제
 
@@ -22,7 +22,7 @@ hbstudio의 화면과 파생 모델은 모두 TC 문서(CSV)를 읽는다. 그 �
 
 ## 필독
 
-- `AGENTS.md` (Instruction-Rev 3. 3절과 5절에 새 항목이 있다)
+- `AGENTS.md` (Instruction-Rev 4. 지난 작업 때의 Rev 2에서 3절과 5절이 바뀌었다. 브랜치를 만든 뒤 다시 읽는다)
 - `docs\02_CSV_Params_Batch_핵심.md` 전부, `docs\01_개발_범위와_사용자_경험.md` §4·§7
 - `docs\architecture\interfaces.md` 1·2장, 4.1
 - `docs\architecture\overview.md` 4~7장 (I1, I2, R1, 7장의 1·4·8번)
