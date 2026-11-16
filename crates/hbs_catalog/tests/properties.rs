@@ -25,8 +25,8 @@ fn catalog(records: Vec<(String, Vec<String>)>) -> Catalog {
         records
             .into_iter()
             .map(|(name, aliases)| {
-                let mut command = Command::new(name, Evidence::unverified(ContractId::Hc159));
-                command.aliases = Knowledge::unverified(aliases, ContractId::Hc159);
+                let mut command = Command::new(name, Evidence::unverified(contract_id("HC-159")));
+                command.aliases = Knowledge::unverified(aliases, contract_id("HC-159"));
                 command
             })
             .collect(),
@@ -87,7 +87,7 @@ fn verify(catalog: &Catalog, query: &str) {
             .flat_map(|candidate| {
                 assert_eq!(
                     candidate.matching_evidence,
-                    Evidence::unverified(ContractId::Hc188)
+                    Evidence::unverified(contract_id("HC-188"))
                 );
                 candidate.names.into_iter().map(move |name| {
                     (
@@ -172,4 +172,11 @@ fn long_unicode_and_control_inputs_are_not_truncated() {
         snapshot.lookup(&format!("{name}FakeAbsent")),
         Lookup::Missing
     );
+}
+
+fn contract_id(text: &str) -> ContractId {
+    match ContractId::new(text) {
+        Ok(contract) => contract,
+        Err(error) => panic!("invalid test contract: {error}"),
+    }
 }

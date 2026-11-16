@@ -1,6 +1,6 @@
 //! Opt-in catalog release measurement, entirely fake in-memory data. No time thresholds.
 //! This example is not part of the product library or its public surface.
-use hbs_catalog::{Catalog, Command, ContractId, Evidence, Knowledge, Versions};
+use hbs_catalog::{Catalog, Command, ContractId, Evidence, InvalidContractId, Knowledge, Versions};
 use std::{hint::black_box, time::Instant};
 
 fn measure(label: &str, queries: &[String], iterations: usize, mut operation: impl FnMut(&str)) {
@@ -21,24 +21,26 @@ fn measure(label: &str, queries: &[String], iterations: usize, mut operation: im
     }
 }
 
-fn main() {
+fn main() -> Result<(), InvalidContractId> {
+    let metadata_contract = ContractId::new("HC-159")?;
+    let versions_contract = ContractId::new("HC-158")?;
     let commands = (0..2_000)
         .map(|index| {
             let mut command = Command::new(
                 format!("FakeCommand{index:04}"),
-                Evidence::unverified(ContractId::Hc159),
+                Evidence::unverified(metadata_contract.clone()),
             );
             command.aliases = Knowledge::unverified(
                 vec![format!("FakeAlias한글🧪{index:04}")],
-                ContractId::Hc159,
+                metadata_contract.clone(),
             );
             command
         })
         .collect();
     let catalog = Catalog::new(
         Versions {
-            runner: Knowledge::unverified("FAKE-MEASURE-RUNNER".into(), ContractId::Hc158),
-            catalog: Knowledge::unverified("FAKE-MEASURE-CATALOG".into(), ContractId::Hc158),
+            runner: Knowledge::unverified("FAKE-MEASURE-RUNNER".into(), versions_contract.clone()),
+            catalog: Knowledge::unverified("FAKE-MEASURE-CATALOG".into(), versions_contract),
             kb: Knowledge::NotProvided,
         },
         commands,
@@ -67,4 +69,5 @@ fn main() {
     measure("search_all", &["fAkE".into()], 200, |q| {
         black_box(catalog.search(q));
     });
+    Ok(())
 }
