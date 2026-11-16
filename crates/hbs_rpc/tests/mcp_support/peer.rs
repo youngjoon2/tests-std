@@ -121,6 +121,10 @@ pub fn entry() {
                     page += 1;
                 } else {
                     calls += 1;
+                    if plan["duplicate_methods"] == true {
+                        send(r#"{"jsonrpc":"2.0","id":7,"method":"other","method":"ping"}"#);
+                        send(r#"{"jsonrpc":"2.0","id":8,"method":"ping","method":"other"}"#);
+                    }
                     if plan["exit_after_calls"]
                         .as_u64()
                         .is_some_and(|n| calls >= n)

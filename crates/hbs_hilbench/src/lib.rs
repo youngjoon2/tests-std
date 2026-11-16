@@ -49,15 +49,11 @@ impl Query {
         wire::decode(self, output)
     }
 
-    /// Preserve RPC rejection/failure as a typed source. RPC errors do not carry
-    /// an exit or both streams; diagnostics explicitly mark those unavailable.
-    pub fn finish(&self, result: Result<Output, hbs_rpc::Error>) -> Result<Reply, Error> {
+    /// Preserve the original RPC failure and every supplied observation.
+    pub fn finish(&self, result: Result<Output, hbs_rpc::RunError>) -> Result<Reply, Error> {
         match result {
             Ok(output) => self.decode(&output),
-            Err(source) => Err(Error::without_output(
-                self,
-                ErrorKind::Execution(Box::new(source)),
-            )),
+            Err(failure) => Err(Error::execution(self, failure)),
         }
     }
 

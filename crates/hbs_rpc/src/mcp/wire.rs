@@ -151,7 +151,31 @@ impl Check<'_> {
         }
     }
     fn object(&self, raw: &RawValue, path: &str) -> Result<Object, McpError> {
-        serde_json::from_str(raw.get()).map_err(|_| self.fail(path, InvalidKind::WrongType))
+        crate::object_fields(raw)
+            .map(|fields| {
+                fields
+                    .into_iter()
+                    .map(|(key, value)| (key, value.to_owned()))
+                    .collect()
+            })
+            .map_err(|error| {
+                self.fail(
+                    path,
+                    match error {
+                        crate::ObjectError::DuplicateKey { key } => {
+                            InvalidKind::DuplicateKey { key }
+                        }
+                        crate::ObjectError::ExpectedObject => InvalidKind::WrongType,
+                    },
+                )
+            })
+    }
+    fn object_shape(&self, raw: &RawValue, path: &str) -> Result<(), McpError> {
+        if raw.get().starts_with('{') {
+            Ok(())
+        } else {
+            Err(self.fail(path, InvalidKind::WrongType))
+        }
     }
     fn required<'a>(
         &self,
@@ -191,7 +215,7 @@ impl Check<'_> {
             .ok_or_else(|| self.fail("result", InvalidKind::MissingField))?;
         let object = self.object(result, "result")?;
         if let Some(meta) = object.get("_meta") {
-            self.object(meta, "result._meta")?;
+            self.object_shape(meta, "result._meta")?;
         }
         Ok(object)
     }
@@ -205,7 +229,7 @@ impl Check<'_> {
             return Err(self.fail(&field, InvalidKind::InvalidValue));
         }
         if let Some(properties) = object.get("properties") {
-            self.object(properties, &format!("{path}.properties"))?;
+            self.object_shape(properties, &format!("{path}.properties"))?;
         }
         if let Some(required) = object.get("required") {
             let field = format!("{path}.required");
@@ -305,17 +329,24 @@ pub(super) fn tool_result(revision: Revision, response: &Message) -> Result<(), 
         response,
     };
     let result = check.result()?;
-    check.array(
+    let content = check.array(
         check.required(&result, "content", "result.content")?,
         "result.content",
     )?;
+    for (index, item) in content.iter().enumerate() {
+        // Only inspect object keys; content types/values remain the caller's
+        // contract, including previously accepted non-object extensions.
+        if item.get().starts_with('{') {
+            check.object(item, &format!("result.content[{index}]"))?;
+        }
+    }
     if let Some(error) = result.get("isError") {
         check.boolean(error, "result.isError")?;
     }
     if revision.structured
         && let Some(structured) = result.get("structuredContent")
     {
-        check.object(structured, "result.structuredContent")?;
+        check.object_shape(structured, "result.structuredContent")?;
     }
     Ok(())
 }

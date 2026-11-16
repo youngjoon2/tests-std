@@ -7,6 +7,74 @@ use hbs_rpc::*;
 use support::*;
 
 #[test]
+fn duplicate_ids_do_not_complete_any_request_and_valid_replies_still_work() {
+    use futures::FutureExt;
+    test(async {
+        let mut peer = Fixture::start("duplicate_keys", Termination::Cooperative).await;
+        let mut first = peer.conn().request("first", None).unwrap();
+        let mut second = peer.conn().request("second", None).unwrap();
+        for _ in 0..3 {
+            let Event::Fault(error) = peer.events.next().await.unwrap() else {
+                panic!()
+            };
+            assert_eq!(error.kind, ErrorKind::DuplicateKey);
+            assert!(error.excerpt.starts_with(b"{\"jsonrpc\":"));
+        }
+        assert_eq!(
+            peer.message().await.field("method").unwrap().get(),
+            "\"duplicate_barrier\""
+        );
+        assert!((&mut first).now_or_never().is_none());
+        assert!((&mut second).now_or_never().is_none());
+        peer.release.set();
+        assert_eq!(
+            first.await.unwrap().field("result").unwrap().get(),
+            "\"rpc:1\""
+        );
+        assert_eq!(
+            second.await.unwrap().field("result").unwrap().get(),
+            "\"rpc:2\""
+        );
+        peer.conn().close_stdin();
+        assert_eq!(peer.conn().wait().await.unwrap().code, Some(0));
+    });
+}
+
+#[test]
+fn failed_runs_preserve_bounded_streams_and_actual_exit() {
+    test(async {
+        for mode in ["capture_stdout_overflow", "capture_stderr_overflow"] {
+            let failure = run(spec(mode, Termination::Cooperative)).await.unwrap_err();
+            assert_eq!(failure.error.kind, ErrorKind::CaptureLimit);
+            assert_eq!(failure.observed.exit, Some(Exit { code: Some(23) }));
+            let stdout = failure.observed.stdout.unwrap();
+            let stderr = failure.observed.stderr.unwrap();
+            if mode == "capture_stdout_overflow" {
+                assert_eq!(stdout.len(), MAX_CAPTURE_BYTES);
+                assert_eq!(&stdout[..PRELUDE.len()], PRELUDE);
+                assert!(stdout[PRELUDE.len()..].iter().all(|b| *b == b'x'));
+                assert_eq!(stderr, b"other stream\x00\xff");
+            } else {
+                assert_eq!(stdout, [PRELUDE, b"other stream\x00\xff"].concat());
+                assert_eq!(stderr.len(), MAX_CAPTURE_BYTES);
+                assert!(stderr.iter().all(|b| *b == b'x'));
+            }
+        }
+        let mut launch = spec("unused", Termination::Cooperative);
+        launch.executable = "relative.exe".into();
+        let failure = run(launch).await.unwrap_err();
+        assert_eq!(failure.error.kind, ErrorKind::RelativeExecutable);
+        assert_eq!(failure.observed, ObservedOutput::default());
+        let mut launch = spec("unused", Termination::Cooperative);
+        launch.executable = launch.cwd.join("fake-invalid.exe");
+        std::fs::write(&launch.executable, b"not an executable").unwrap();
+        let failure = run(launch).await.unwrap_err();
+        assert_eq!(failure.error.kind, ErrorKind::Spawn);
+        assert_eq!(failure.observed, ObservedOutput::default());
+    });
+}
+
+#[test]
 fn both_policies_isolate_a_windowless_console_with_inheritance_control() {
     // AC4 / WU-3 / F2. The bootstrap creates only a headless console; the peer
     // proves a no-flag child shares it, then exercises both real transport paths.
@@ -117,19 +185,19 @@ fn rejects_launch_before_spawn_and_keeps_original_paths() {
             let mut launch = spec("echo", Termination::Cooperative);
             launch.executable = path.into();
             let error = run(launch).await.unwrap_err();
-            assert_eq!(error.kind, kind);
-            assert_eq!(error.path, Some(path.into()));
+            assert_eq!(error.error.kind, kind);
+            assert_eq!(error.error.path, Some(path.into()));
         }
         let mut launch = spec("echo", Termination::Cooperative);
         launch.cwd = launch.cwd.join("missing");
         let cwd = launch.cwd.clone();
         let error = run(launch).await.unwrap_err();
-        assert_eq!(error.kind, ErrorKind::InvalidWorkingDirectory);
-        assert_eq!(error.path, Some(cwd));
+        assert_eq!(error.error.kind, ErrorKind::InvalidWorkingDirectory);
+        assert_eq!(error.error.path, Some(cwd));
         let mut launch = spec("echo", Termination::Cooperative);
         env(&mut launch, "bad=name", "unused");
         assert_eq!(
-            run(launch).await.unwrap_err().kind,
+            run(launch).await.unwrap_err().error.kind,
             ErrorKind::InvalidEnvironment
         );
     });

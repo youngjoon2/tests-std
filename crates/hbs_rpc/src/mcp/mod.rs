@@ -1,6 +1,8 @@
 //! MCP over an existing stdio connection. Drive `McpEvents` concurrently with
 //! response futures, including during initialization and while otherwise idle.
 //! No executor, timer, retry, process launch or termination policy is added here.
+#[cfg(all(test, windows))]
+mod tests;
 mod wire;
 
 use crate::{
@@ -27,11 +29,12 @@ pub enum Operation {
     ListTools,
     CallTool,
 }
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum InvalidKind {
     MissingField,
     WrongType,
     InvalidValue,
+    DuplicateKey { key: String },
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PaginationLimit {

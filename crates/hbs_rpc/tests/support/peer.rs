@@ -114,6 +114,24 @@ pub fn entry() {
             io::stdout().flush().unwrap();
         }
         "status_high" => std::process::exit(-1),
+        "capture_stdout_overflow" | "capture_stderr_overflow" => {
+            let mut out = io::stdout();
+            let mut err = io::stderr();
+            let (large, small): (&mut dyn Write, &mut dyn Write) =
+                if mode == "capture_stdout_overflow" {
+                    (&mut out, &mut err)
+                } else {
+                    (&mut err, &mut out)
+                };
+            small.write_all(b"other stream\x00\xff").unwrap();
+            small.flush().unwrap();
+            for _ in 0..MAX_CAPTURE_BYTES / 4096 {
+                large.write_all(&[b'x'; 4096]).unwrap();
+            }
+            large.write_all(b"overflow").unwrap();
+            large.flush().unwrap();
+            std::process::exit(23);
+        }
         "bytes" => {
             io::stdout().write_all(&[0xff, 0, 0xfe]).unwrap();
             io::stderr().write_all(b"fixture stderr\x00\xff").unwrap();
@@ -313,6 +331,20 @@ fn rpc(mode: &str) {
             continue;
         }
         let id = value["id"].to_string();
+        if mode == "duplicate_keys" {
+            requests.push(id);
+            if requests.len() == 2 {
+                send(r#"{"jsonrpc":"2.0","id":"rpc:1","id":"rpc:2","result":{}}"#);
+                send(r#"{"jsonrpc":"2.0","id":"rpc:1","id":null,"result":{}}"#);
+                send(r#"{"jsonrpc":"2.0","id":"rpc:2","id":"rpc:1","result":{}}"#);
+                send(r#"{"jsonrpc":"2.0","method":"duplicate_barrier"}"#);
+                event("RPC_FIXTURE_RELEASE", false);
+                for id in requests.drain(..) {
+                    send(&format!(r#"{{"jsonrpc":"2.0","id":{id},"result":{id}}}"#));
+                }
+            }
+            continue;
+        }
         if mode == "lost" {
             return;
         }

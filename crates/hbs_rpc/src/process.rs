@@ -48,6 +48,44 @@ pub struct Output {
     pub exit: Exit,
 }
 
+/// Observations made before a failed run. None means no observation; an empty
+/// Some stream means a successful read observed EOF without any bytes.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct ObservedOutput {
+    pub stdout: Option<Vec<u8>>,
+    pub stderr: Option<Vec<u8>>,
+    pub exit: Option<Exit>,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RunError {
+    pub error: Box<Error>,
+    pub observed: ObservedOutput,
+}
+impl From<Error> for RunError {
+    fn from(error: Error) -> Self {
+        Self {
+            error: Box::new(error),
+            observed: ObservedOutput::default(),
+        }
+    }
+}
+impl std::fmt::Display for RunError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.error.fmt(f)
+    }
+}
+impl std::error::Error for RunError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&*self.error)
+    }
+}
+
+#[derive(Debug)]
+struct Capture {
+    bytes: Option<Vec<u8>>,
+    error: Option<Error>,
+}
+
 pub(crate) struct Spawned {
     pub child: Child,
     pub stdin: ChildStdin,
@@ -143,14 +181,24 @@ impl LaunchSpec {
         })
     }
 }
-pub(crate) fn capture(mut read: impl Read, limit: usize, stream: &str) -> Result<Vec<u8>, Error> {
-    let mut bytes = Vec::new();
+fn capture(mut read: impl Read, limit: usize, stream: &str) -> Capture {
+    let mut bytes: Option<Vec<u8>> = None;
     let mut chunk = [0; 4096];
     let mut overflow = false;
     loop {
-        let count = read
-            .read(&mut chunk)
-            .map_err(|e| Error::new(ErrorKind::Read, stream, e).bytes(&bytes))?;
+        let count = match read.read(&mut chunk) {
+            Ok(count) => count,
+            Err(error) => {
+                return Capture {
+                    error: Some(
+                        Error::new(ErrorKind::Read, stream, error)
+                            .bytes(bytes.as_deref().unwrap_or_default()),
+                    ),
+                    bytes,
+                };
+            }
+        };
+        let bytes = bytes.get_or_insert_with(Vec::new);
         if count == 0 {
             break;
         }
@@ -158,19 +206,18 @@ pub(crate) fn capture(mut read: impl Read, limit: usize, stream: &str) -> Result
         bytes.extend_from_slice(&chunk[..keep]);
         overflow |= keep != count;
     }
-    if overflow {
-        Err(Error::new(
+    let error = overflow.then(|| {
+        Error::new(
             ErrorKind::CaptureLimit,
             stream,
             format!("capture exceeds {limit} bytes; stream drained"),
         )
-        .bytes(&bytes))
-    } else {
-        Ok(bytes)
-    }
+        .bytes(bytes.as_deref().unwrap_or_default())
+    });
+    Capture { bytes, error }
 }
 /// Close stdin immediately; capture separate byte streams and await exit on workers.
-pub async fn run(spec: LaunchSpec) -> Result<Output, Error> {
+pub async fn run(spec: LaunchSpec) -> Result<Output, RunError> {
     let Spawned {
         mut child,
         stdin,
@@ -180,10 +227,10 @@ pub async fn run(spec: LaunchSpec) -> Result<Output, Error> {
     } = task::background("rpc-launch", move || spec.spawn()).await?;
     drop(stdin);
     let out = task::background("rpc-capture-out", move || {
-        capture(stdout, MAX_CAPTURE_BYTES, "stdout")
+        Ok(capture(stdout, MAX_CAPTURE_BYTES, "stdout"))
     });
     let err = task::background("rpc-capture-err", move || {
-        capture(stderr, MAX_CAPTURE_BYTES, "stderr")
+        Ok(capture(stderr, MAX_CAPTURE_BYTES, "stderr"))
     });
     let on_exit = owner.on_exit();
     let wait = task::background("rpc-wait", move || {
@@ -192,31 +239,128 @@ pub async fn run(spec: LaunchSpec) -> Result<Output, Error> {
             .map(Exit::from_status)
             .map_err(|e| Error::new(ErrorKind::OperatingSystem, "wait", e));
         let cleanup = on_exit();
-        status.and_then(|exit| cleanup.map(|()| exit))
+        // A cleanup failure must not erase an already observed root exit.
+        Ok((status, cleanup))
     });
     // join! ensures one pipe error does not abandon the other reader.
     let (stdout, stderr, exit) = futures::join!(out, err, wait);
     drop(owner);
-    Ok(Output {
-        stdout: stdout?,
-        stderr: stderr?,
-        exit: exit?,
-    })
+    finish_run(stdout, stderr, exit)
+}
+
+type WaitResult = Result<(Result<Exit, Error>, Result<(), Error>), Error>;
+fn finish_run(
+    stdout: Result<Capture, Error>,
+    stderr: Result<Capture, Error>,
+    wait: WaitResult,
+) -> Result<Output, RunError> {
+    let capture = |result: Result<Capture, Error>| {
+        result.unwrap_or_else(|error| Capture {
+            bytes: None,
+            error: Some(error),
+        })
+    };
+    let stdout = capture(stdout);
+    let stderr = capture(stderr);
+    let (exit, wait_error) = match wait {
+        Ok((Ok(exit), cleanup)) => (Some(exit), cleanup.err()),
+        Ok((Err(error), _)) | Err(error) => (None, Some(error)),
+    };
+    let observed = ObservedOutput {
+        stdout: stdout.bytes,
+        stderr: stderr.bytes,
+        exit,
+    };
+    if let Some(error) = stdout.error.or(stderr.error).or(wait_error) {
+        return Err(RunError {
+            error: Box::new(error),
+            observed,
+        });
+    }
+    match observed {
+        ObservedOutput {
+            stdout: Some(stdout),
+            stderr: Some(stderr),
+            exit: Some(exit),
+        } => Ok(Output {
+            stdout,
+            stderr,
+            exit,
+        }),
+        observed => Err(RunError {
+            error: Box::new(Error::new(
+                ErrorKind::Worker,
+                "run",
+                "missing worker observations",
+            )),
+            observed,
+        }),
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::*;
+    #[test]
+    fn read_and_wait_failures_keep_only_observed_values() {
+        struct Broken;
+        impl Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("fixture read failure"))
+            }
+        }
+        let first = capture(Broken, 4, "stdout");
+        assert!(first.bytes.is_none());
+        assert_eq!(first.error.unwrap().kind, ErrorKind::Read);
+        let partial = capture((&b"abc"[..]).chain(Broken), 4, "stdout");
+        let failure = finish_run(
+            Ok(partial),
+            Ok(capture(&b"err"[..], 4, "stderr")),
+            Ok((Ok(Exit { code: Some(9) }), Ok(()))),
+        )
+        .unwrap_err();
+        assert_eq!(failure.error.kind, ErrorKind::Read);
+        assert_eq!(
+            failure.observed,
+            ObservedOutput {
+                stdout: Some(b"abc".to_vec()),
+                stderr: Some(b"err".to_vec()),
+                exit: Some(Exit { code: Some(9) }),
+            }
+        );
+        for cleanup_failure in [false, true] {
+            let error = Error::new(ErrorKind::OperatingSystem, "wait fixture", "failed");
+            let wait = if cleanup_failure {
+                (Ok(Exit { code: Some(17) }), Err(error))
+            } else {
+                (Err(error), Ok(()))
+            };
+            let failure = finish_run(
+                Ok(capture(&b"out"[..], 4, "stdout")),
+                Ok(capture(&b""[..], 4, "stderr")),
+                Ok(wait),
+            )
+            .unwrap_err();
+            assert_eq!(failure.observed.stdout, Some(b"out".to_vec()));
+            assert_eq!(failure.observed.stderr, Some(Vec::new()));
+            assert_eq!(
+                failure.observed.exit,
+                cleanup_failure.then_some(Exit { code: Some(17) })
+            );
+        }
+    }
     #[test]
     fn capture_limit_is_explicit_and_drains_the_source() {
         // ST-3 and AC7 memory constraint: tiny private limit, same capture path.
         let mut source = &b"abcdef"[..];
         let result = capture(&mut source, 4, "fixture");
         assert_eq!(
-            result.err().map(|e| (e.kind, e.excerpt)),
+            result.error.map(|e| (e.kind, e.excerpt)),
             Some((ErrorKind::CaptureLimit, b"abcd".to_vec()))
         );
+        assert_eq!(result.bytes, Some(b"abcd".to_vec()));
         assert!(source.is_empty());
-        assert_eq!(capture(&b""[..], 4, "fixture").ok(), Some(Vec::new()));
+        assert_eq!(capture(&b""[..], 4, "fixture").bytes, Some(Vec::new()));
     }
 }

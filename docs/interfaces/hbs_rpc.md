@@ -9,7 +9,9 @@ T014의 전송 접점에 T020의 MCP 클라이언트 제안을 더한다. `hbs_r
 | `LaunchSpec` | `executable: PathBuf`, `args: Vec<OsString>`, `cwd: PathBuf`, `environment: Environment`, `termination: Termination`을 모두 명시한다. 기본 정책이 없다 |
 | `Environment` | `InheritAndOverride(Vec<(OsString, OsString)>)` 또는 `ExplicitOnly(...)` |
 | `Termination` | `Cooperative` 또는 `OwnedTree`. 실행 뒤 변경할 수 없다 |
-| `run(spec).await` | stdin을 닫고 프로세스 종료까지 기다린다. `Output { stdout: Vec<u8>, stderr: Vec<u8>, exit: Exit }` 또는 `Error` |
+| `run(spec).await` | stdin을 닫고 프로세스 종료까지 기다린다. 성공은 기존 `Output { stdout: Vec<u8>, stderr: Vec<u8>, exit: Exit }`, 실패는 `RunError { error: Box<Error>, observed: ObservedOutput }` |
+| `ObservedOutput` | `stdout`, `stderr`는 각각 `Option<Vec<u8>>`, `exit`는 `Option<Exit>`. 관측하지 못한 것은 `None`. 읽기로 EOF를 관측한 빈 스트림은 `Some(vec![])` |
+| `object_fields(&RawValue)` | 바로 그 객체의 키만 읽어 `BTreeMap<String, &RawValue>`를 반환. 비객체는 `ObjectError::ExpectedObject`, 중복은 `DuplicateKey { key }`. 키는 escape를 푼 문자열이고 값 내부는 원문 그대로 빌림. 프로토콜과 도메인 클라이언트가 공유 |
 | `connect(spec).await` | `(Connection, Events)` 또는 `Error`. 시작 IO도 백그라운드에서 한다 |
 | `Connection::request(&mut self, method, params)` | 즉시 큐에 넣고 `PendingResponse` 또는 보내기 전 거절 `Error`. `params`는 `Option<&RawValue>` |
 | `PendingResponse` | `Future<Output = Result<Message, RequestError>>`. 공개 `id: Id`. wire 성공/오류 응답은 모두 `Message`로 온다. 응답 없이 끝난 것은 `RequestError::NoResponse(EndReason)` |
@@ -26,7 +28,9 @@ T014의 전송 접점에 T020의 MCP 클라이언트 제안을 더한다. `hbs_r
 | `Error` | `kind`, `operation`, `detail`, 원래 `path`, 원문 바이트 `excerpt`(앞 512바이트). `Display`는 읽을 수 있는 표현을 주되 원래 바이트는 필드에 남는다 |
 | `Exit` | `code: Option<i64>`. Windows의 unsigned 32-bit 종료 코드를 손실 없이 표현한다. 다른 OS에서 신호 종료처럼 숫자가 없으면 `None`이다 |
 
-`RawValue`는 serde_json의 검증된 JSON 조각이며 이 크레이트에서 재공개한다. 숫자를 f64/u64로 바꾸지 않는다. 2^64보다 큰 정수, 긴 소수, error 객체 안의 code/message/data와 확장 필드는 그대로 간다. `raw()`에는 메시지 전체 원문이 있다. `fields()`는 키별 접근용이므로 중복 키를 포함한 원문을 조사할 때는 `raw()`를 사용한다. `MessageKind::Response { is_error: true, .. }`는 JSON-RPC 오류 응답이며 전송 오류나 도메인 판정과 다르다.
+`RawValue`는 serde_json의 검증된 JSON 조각이며 이 크레이트에서 재공개한다. 숫자를 f64/u64로 바꾸지 않는다. 2^64보다 큰 정수, 긴 소수, error 객체 안의 code/message/data와 확장 필드는 그대로 간다. `raw()`에는 메시지 전체 원문이 있다. `fields()`와 `field()`는 중복 없는 메시지 객체의 원문 조각을 준다. 메시지 객체나 그 `error` 객체에서 같은 키가 겹치면 `Message`를 만들지 않고 `ErrorKind::DuplicateKey`로 거절한다. 오류 detail에 객체 위치와 디코딩한 키, excerpt에 원문 앞 512바이트가 있다. 요청·응답·알림으로 분류하지 않으므로 대기 요청을 끝내거나 서버 요청에 답하지 않으며 다음 줄은 계속 읽는다. 모르는 키와 escape로 다르게 적은 같은 키도 이 규칙을 따른다. `params`, `result`, error의 `data`, 확장 값 내부는 이 층에서 읽지 않는다. `MessageKind::Response { is_error: true, .. }`는 JSON-RPC 오류 응답이며 전송 오류나 도메인 판정과 다르다.
+
+실패한 `run`도 모든 캡처 worker와 종료 대기를 회수한 후 원래 오류와 관측값을 돌려준다. 각 스트림은 기존 8 MiB 한도까지만 보관하고, 초과분은 계속 비운다. 실행 전 거절·Spawn 실패·관측 전 worker 실패에는 관측값을 만들지 않는다. 첫 읽기 실패는 그 스트림 `None`, 일부 읽은 후 실패는 받은 바이트 `Some`이다. 종료 코드 관측 후 트리 정리가 실패해도 그 종료 값은 남는다. 여러 실패가 겹치면 기존 stdout → stderr → 종료/정리 순서로 대표 오류를 택하고 양쪽 관측값은 함께 보존한다. `RunError::source()`는 원래 `Error`다. `Some(Exit { code: None })`과 종료 미관측 `None`은 다르다. 성공 결과·종료 정책·실행 횟수는 바꾸지 않는다.
 
 호출자는 `Events`를 응답 future와 함께 계속 소비해야 한다. 서버가 클라이언트에게 요청한 뒤 그 응답을 기다리는 동안, 클라이언트가 자기 요청의 응답만 기다리면 교착할 수 있다. `Events`와 `PendingResponse`는 프로세스 소유권을 갖지 않는다. `Connection`은 복제할 수 없다.
 
@@ -67,6 +71,10 @@ Job은 breakaway를 허용하지 않고 비상속 핸들로 보유한다. 일반
 
 Job 조회의 배정 수와 실제 반환 PID 수를 같은 값으로 간주하지 않는다(T020 추가 1, 기준 21). 성공한 조회가 `assigned > 0, returned = 0`이면 `Changing`으로 구분한다. 이것은 정리 오류도 완료도 아니며, `yield_now`로 스케줄링 기회를 준 뒤 다시 조회한다. 고정 주기·sleep·타임아웃·시계에 따른 분기·메시지 재전송은 없고 진행 중인 종료 순회에서만 한다. 두 수가 모두 0인 성공 결과에서만 완료로 표시한다. 반환 PID가 하나 있으면 배정 수와 무관하게 그 PID를 처리한다. `ERROR_MORE_DATA`는 PID 한 개가 실제 반환된 경우만 부분 목록으로 사용하고 나머지 OS 실패를 삼키지 않는다. 변동이 계속되면 종료 순회 역시 계속되며 종료 시간의 상한은 없다.
 
+T020 리뷰어의 별도 탐침에서는 자연 종료 200회 중 166회, 강제 종료 200회 중 171회(합계 400회 중 337회)에 `Changing`이 나왔다. 모두 해당 프로세스의 종료 신호 뒤였고, 모두 바로 다음 조회에서 `(0, 0)`으로 끝났다(연속 최대 한 번, 관측 지속 시간 1 µs 미만). 아래 개발자의 기존 64회 관측과 표본·조회 시점이 다르므로 발생률을 일반화하지 않는다. OS 보장도 아니다. 이 상태 동안 정리 스레드는 `yield_now` 뒤 쉬지 않고 재조회하며 CPU를 사용한다. 상태가 끝나지 않으면 정리도 완료되지 않는다. T026은 이 설명만 추가하고 종료 동작은 바꾸지 않았다.
+
+T026의 직접 관측(2026-11-17): 자기 시험 실행 파일만 Job에 넣고 조회한 자연 종료 40회 중 38회, 정지 상태의 자기 대역을 종료한 40회 중 31회에서 나타났다. 69회 모두 종료 신호 뒤였고 중간 상태는 한 번의 조회뿐, 다음 조회는 빈 Job이었다. 이 탐침은 sleep·시간 제한 없이 진행했고 시간 자체는 측정하지 않았다. 작은 대역 표본의 관측이며 장시간 커널 정리나 일반 프로세스에 대한 보장이 아니다.
+
 근거: Microsoft [PID 목록 구조체](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_basic_process_id_list)는 배정 수와 실제 반환 수를 따로 정의하고, [조회 함수](https://learn.microsoft.com/en-us/windows/win32/api/jobapi2/nf-jobapi2-queryinformationjobobject)는 성공 여부를 반환한다. 종료 중 두 필드가 일치한다는 보장은 문서에서 확인하지 못했다. 직접 관측에서는 정상 종료 64회 중 한 번 `success, assigned=1, returned=0`을 보았고 그때 해당 프로세스의 종료 핸들은 이미 signaled였다. 따라서 이전의 `missing process identifier`는 OS 실패가 아니라 제품의 잘못된 추론이었다. Job 내부 갱신 순서·불일치 지속 시간은 확정하지 않는다. `changing_membership_is_neither_an_error_nor_completion`은 관측한 응답을 정리 루프에 세 번 주입한 뒤 실제 정지 대역을 종료·회수하는 결정적 회귀 시험이다. 자연 발생을 강제하는 OS API가 없어 관측 자체를 항상 재현하는 단정은 넣지 않았다.
 
 `OwnedTree`도 완료 시간의 상한을 보장하지 않는다. 순회 중 아직 차례가 오지 않은 구성원은 계속 실행하며 새 프로세스를 만들 수 있다. Job 목록 순서를 보장하지 않으므로, 구성원이 계속 생기는 트리에서는 빈 Job에 도달하지 못해 `terminate`·`wait`·`run`이 끝나지 않고 남은 트리가 계속 실행될 수 있다. 또한 프로세스 종료는 커널의 미완료 IO 정리가 끝나야 신호가 되므로 OS 종료 대기가 남을 수 있다.
@@ -84,6 +92,7 @@ Windows 외 OS를 컴파일 단계에서 막지 않는다. `Cooperative`는 표�
 | 입력/실패 | 종류 | 연결 동작 |
 |---|---|---|
 | JSON 아닌 줄, 빈 줄 | `InvalidJson` + 원문 발췌 | 다음 줄 계속 |
+| 메시지 또는 error 객체에 겹친 키 | `DuplicateKey` + 객체 위치·키·원문 발췌 | 분류·응답 짝짓기·서버 응답 없이 다음 줄 계속 |
 | 비 UTF-8 줄 | `InvalidUtf8` + 원래 바이트 발췌 | 다음 줄 계속 |
 | jsonrpc가 문자열 2.0이 아님/누락 | `InvalidVersion` | 다음 줄 계속 |
 | 배열(batch) | `BatchUnsupported` | 다음 줄 계속 |
@@ -204,7 +213,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 
 ### 검증 범위, 오류와 사건
 
-MCP의 모든 schema를 검증하는 범용 검사기가 아니다. 이 표면이 소비하는 envelope와 도구 descriptor의 다음 필드를 엄격히 확인한다. 모르는 필드는 지우거나 타입을 추측하지 않는다. `content` 블록 내부와 JSON Schema의 의미·방언·인스턴스는 검사하지 않는다. 결과의 뜻은 상위 클라이언트가 판단한다.
+MCP의 모든 schema를 검증하는 범용 검사기가 아니다. 이 표면이 소비하는 envelope와 도구 descriptor의 다음 필드를 엄격히 확인한다. 모르는 필드는 지우거나 타입을 추측하지 않는다. `content` 원소가 객체이면 바로 그 객체의 중복 키만 검사한다. 원소의 필드 타입·필수 여부, 비객체 원소의 뜻, JSON Schema의 의미·방언·인스턴스는 검사하지 않는다. 결과의 뜻은 상위 클라이언트가 판단한다.
 
 | 대상 | 검사 |
 |---|---|
@@ -216,6 +225,50 @@ MCP의 모든 schema를 검증하는 범용 검사기가 아니다. 이 표면�
 | CallToolResult | content 배열 필수. isError는 있으면 boolean. 2025-06-18/2025-11-25의 structuredContent는 있으면 객체. 없음을 false·빈 객체로 채우지 않음 |
 
 `McpError`는 `Rejected`(JSON-RPC 오류), `NoResponse`(T014 종료 이유), `Transport`(보내기 거절·쓰기 실패), `UnsupportedVersion`, `InvalidResult`(MissingField/WrongType/InvalidValue 및 field 경로), `Pagination`, `ToolsUnavailable`, `NotReady`, `InitializationAlreadyStarted`, `InvalidArguments`를 구분한다. 서버 응답에 대한 오류는 전체 `Message`가 붙어 원문이 보존된다. 비객체 인자는 앞 512바이트, 전송 오류는 기존 Error 발췌를 가진다. 도구 오류·잘못된 결과만으로 자동 재연결하거나 재전송하지 않는다.
+
+T026의 `InvalidKind::DuplicateKey { key }`는 `InvalidResult`에 더한 구분이다(`InvalidKind`는 String을 가지므로 Copy가 아니다). `field`는 겹친 키가 있는 객체의 경로, `response`는 전체 메시지다. 검사 대상은 initialize 결과·capabilities·capabilities.tools·serverInfo, tools/list 결과·도구 객체·inputSchema·알려진 개정의 outputSchema, tools/call 결과·content의 객체 원소다. 모르는 키도 중복이면 거절하고 부분 목록을 내지 않는다. initialize 오류는 Ready가 되지 않고 stdin을 닫는다. 2024-11-05의 outputSchema는 확장 값이므로 내부를 읽지 않는다.
+
+`_meta`, `properties`, `structuredContent`는 기존 객체 타입 검사만 한다. 그 내부, properties의 각 schema, content 원소의 값, 확장 값과 요청 params 내부는 중복을 포함해 원문을 보존한다. 어떤 값을 읽는지에 따른 Studio 규칙이며 상대 서버가 실제로 중복을 보내는지는 미검증이다.
+
+### T026 중복 키 조사 31개 사례의 계약
+
+모든 행의 기대값은 거절이다. JSON-RPC 행은 Fault와 원문 발췌로 드러나며 대기 요청이 유지된다. MCP 행은 해당 조작 전체가 InvalidResult로 끝나고 전체 응답이 붙는다. 표의 원문 내부 보존 규칙은 별도 opaque 시험으로 고정한다.
+
+| 사례 | 중복 키 | 검사 객체 / 결과 |
+|---|---|---|
+| J1 | id (문자열 둘) | 메시지 / Fault |
+| J2 | id (문자열·null) | 메시지 / Fault |
+| J3 | jsonrpc (1.0→2.0) | 메시지 / Fault |
+| J4 | jsonrpc (2.0→1.0) | 메시지 / Fault |
+| J5 | result | 메시지 / Fault |
+| J6 | error (문자열→객체) | 메시지 / Fault |
+| J7 | error (객체→문자열) | 메시지 / Fault |
+| J8 | code (문자열→정수) | error / Fault |
+| J9 | code (정수→문자열) | error / Fault |
+| J10 | method (other→ping) | 메시지 / Fault, 답 없음 |
+| J11 | method (ping→other) | 메시지 / Fault, 답 없음 |
+| J12 | params | 메시지 / Fault |
+| I1 | protocolVersion (미지원→지원) | result / 초기화 실패 |
+| I2 | protocolVersion (지원→미지원) | result / 초기화 실패 |
+| I3 | capabilities | result / 초기화 실패 |
+| I4 | tools | result.capabilities / 초기화 실패 |
+| I5 | name | result.serverInfo / 초기화 실패 |
+| I6 | instructions | result / 초기화 실패 |
+| L1 | tools | result / 목록 전체 실패 |
+| L2 | nextCursor | result / 목록 전체 실패, 다음 요청 없음 |
+| L3 | name (문자열 둘) | result.tools[0] / 목록 전체 실패 |
+| L4 | name (문자열·숫자) | result.tools[0] / 목록 전체 실패 |
+| L5 | inputSchema | result.tools[0] / 목록 전체 실패 |
+| L6 | properties | result.tools[0].inputSchema / 목록 전체 실패 |
+| L7 | required | result.tools[0].inputSchema / 목록 전체 실패 |
+| C1 | content | result / 호출 실패 |
+| C2 | isError (true→false) | result / 호출 실패 |
+| C3 | isError (문자열→true) | result / 호출 실패 |
+| C4 | text | result.content[0] / 호출 실패 |
+| C5 | structuredContent | result / 호출 실패 |
+| C6 | result | 메시지 / Fault |
+
+시험: `duplicate_survey_rpc_rows_and_decoded_keys_are_rejected`, `duplicate_survey_initialize_rows_fail_the_session`, `duplicate_survey_list_and_call_rows_fail_whole_operations`. 실제 연결의 짝짓기와 답 없음은 `duplicate_ids_do_not_complete_any_request_and_valid_replies_still_work`, `duplicate_server_methods_are_faults_without_replies`. 내부 원문·구개정 확장은 `opaque_rpc_values_keep_duplicate_keys_and_spelling`, `opaque_interiors_and_old_revision_extensions_are_preserved`. stdin 자동 닫기는 `initialization_failure_and_abandonment_close_stdin_before_explicit_close`가 명시적 close 전에 실제 EOF와 종료를 확인한다.
 
 JSON 아닌 줄·미지 알림·목록 변경/로그 알림은 기존 사건을 그대로 넘기고 연결을 계속한다. 목록 변경 알림에 따른 자동 나열은 없다. 서버 `ping`은 `{}` 결과 한 번, 나머지 요청은 `-32601` 오류 한 번으로 답하고 둘 다 원문과 쓰기 결과를 사건으로 올린다. null/비정수 요청 ID와 배열 params는 MCP 형식 위반 사건으로 올리며 답하지 않는다. 종료·초기화 실패 후 요청은 `RequestAfterClose`로 넘기고 답하지 않는다. 수신 큐 초과·줄 길이 초과·EOF의 종료 규칙은 T014와 같다. 사건 스트림 완료와 프로세스 회수 완료는 서로 다르다.
 

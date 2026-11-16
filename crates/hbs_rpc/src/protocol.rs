@@ -90,8 +90,11 @@ impl Message {
         if !value.get().starts_with('{') {
             return Err(fail(ErrorKind::InvalidMessage, "object required"));
         }
-        let fields: BTreeMap<String, Box<RawValue>> =
-            serde_json::from_str(raw).map_err(|e| fail(ErrorKind::InvalidJson, &e.to_string()))?;
+        let fields: BTreeMap<String, Box<RawValue>> = crate::object_fields(&value)
+            .map_err(|error| fail(ErrorKind::DuplicateKey, &format!("message: {error:?}")))?
+            .into_iter()
+            .map(|(key, value)| (key, value.to_owned()))
+            .collect();
         let string = |name: &str| {
             fields
                 .get(name)
@@ -134,8 +137,15 @@ impl Message {
                 ));
             }
             if let Some(error) = fields.get("error") {
-                let details: BTreeMap<String, Box<RawValue>> = serde_json::from_str(error.get())
-                    .map_err(|_| fail(ErrorKind::InvalidResponse, "error must be object"))?;
+                let details = crate::object_fields(error).map_err(|error| match error {
+                    crate::ObjectError::DuplicateKey { key } => fail(
+                        ErrorKind::DuplicateKey,
+                        &format!("error: duplicate key {key:?}"),
+                    ),
+                    crate::ObjectError::ExpectedObject => {
+                        fail(ErrorKind::InvalidResponse, "error must be object")
+                    }
+                })?;
                 let code = details.get("code").map(|v| v.get());
                 let integer = code.is_some_and(|s| {
                     let digits = s.strip_prefix('-').unwrap_or(s);
@@ -219,6 +229,112 @@ mod tests {
     // LN-3: test assertions deliberately fail on invalid setup.
     #![allow(clippy::unwrap_used)]
     use super::*;
+    #[test]
+    fn duplicate_survey_rpc_rows_and_decoded_keys_are_rejected() {
+        // T026 survey J1-J12 and C6: literal, independently chosen inputs.
+        for (case, members, key) in [
+            ("J1", r#""id":"rpc:1","id":"rpc:2","result":{}"#, "id"),
+            ("J2", r#""id":"rpc:1","id":null,"result":{}"#, "id"),
+            (
+                "J3",
+                r#""jsonrpc":"1.0","jsonrpc":"2.0","id":1,"result":{}"#,
+                "jsonrpc",
+            ),
+            (
+                "J4",
+                r#""jsonrpc":"2.0","jsonrpc":"1.0","id":1,"result":{}"#,
+                "jsonrpc",
+            ),
+            (
+                "J5",
+                r#""id":1,"result":{"a":1},"result":{"b":2}"#,
+                "result",
+            ),
+            (
+                "J6",
+                r#""id":1,"error":"bad","error":{"code":-1,"message":"m"}"#,
+                "error",
+            ),
+            (
+                "J7",
+                r#""id":1,"error":{"code":-1,"message":"m"},"error":"bad""#,
+                "error",
+            ),
+            (
+                "J8",
+                r#""id":1,"error":{"code":"x","code":-1,"message":"m"}"#,
+                "code",
+            ),
+            (
+                "J9",
+                r#""id":1,"error":{"code":-1,"code":"x","message":"m"}"#,
+                "code",
+            ),
+            (
+                "J10",
+                r#""id":7,"method":"other","method":"ping""#,
+                "method",
+            ),
+            (
+                "J11",
+                r#""id":7,"method":"ping","method":"other""#,
+                "method",
+            ),
+            (
+                "J12",
+                r#""method":"ping","params":[],"params":{}"#,
+                "params",
+            ),
+            (
+                "C6",
+                r#""id":1,"result":{"content":"bad"},"result":{"content":[]}"#,
+                "result",
+            ),
+            ("escape", r#""id":1,"\u0069d":2,"result":{}"#, "id"),
+            ("unknown", r#""method":"ping","extra":1,"extra":2"#, "extra"),
+            (
+                "error unknown",
+                r#""id":1,"error":{"code":-1,"message":"m","x":1,"x":2}"#,
+                "x",
+            ),
+        ] {
+            let prefix = if key == "jsonrpc" {
+                ""
+            } else {
+                r#""jsonrpc":"2.0","#
+            };
+            let source = format!("{{{prefix}{members}}}");
+            let error = Message::parse(source.as_bytes()).unwrap_err();
+            assert_eq!(error.kind, ErrorKind::DuplicateKey, "{case}");
+            assert!(error.detail.contains(key), "{case}: {error:?}");
+            assert_eq!(error.excerpt, source.as_bytes(), "{case}");
+        }
+        for key in ["id", "method", "params", "result", "error", "jsonrpc"] {
+            for (left, right) in [("null", "{}"), ("{}", "null")] {
+                let source = format!(r#"{{"{key}":{left},"{key}":{right}}}"#);
+                assert_eq!(
+                    Message::parse(source.as_bytes()).unwrap_err().kind,
+                    ErrorKind::DuplicateKey
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn opaque_rpc_values_keep_duplicate_keys_and_spelling() {
+        let opaque = r#"{ "x":1, "\u0078":2, "n":1e-999 }"#;
+        for members in [
+            format!(r#""method":"ping","params":{opaque},"extension":{opaque}"#),
+            format!(r#""id":1,"error":{{"code":-1,"message":"m","data":{opaque}}}"#),
+        ] {
+            let source = format!(r#"{{"jsonrpc":"2.0",{members}}}"#);
+            let message = Message::parse(source.as_bytes()).unwrap();
+            assert_eq!(message.raw(), source);
+            if let Some(params) = message.field("params") {
+                assert_eq!(params.get(), opaque);
+            }
+        }
+    }
     #[test]
     fn pretty_payload_is_one_line_without_number_or_string_changes() {
         // AC8,10 / FB-2: do not round numbers while compacting RawValue.

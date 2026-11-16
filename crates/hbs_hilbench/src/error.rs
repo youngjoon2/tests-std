@@ -82,6 +82,17 @@ pub struct Error {
 }
 
 impl Error {
+    pub(crate) fn execution(query: &Query, failure: hbs_rpc::RunError) -> Self {
+        Self {
+            kind: ErrorKind::Execution(failure.error),
+            diagnostics: Box::new(Diagnostics {
+                stdout: failure.observed.stdout.as_deref().map(Excerpt::new),
+                stderr: failure.observed.stderr.as_deref().map(Excerpt::new),
+                exit: failure.observed.exit,
+            }),
+            contracts: query.contracts(),
+        }
+    }
     pub(crate) fn without_output(query: &Query, kind: ErrorKind) -> Self {
         Self {
             kind,

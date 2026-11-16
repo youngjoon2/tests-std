@@ -3,6 +3,7 @@
 
 mod error;
 mod framing;
+mod json;
 pub mod mcp;
 mod platform;
 mod process;
@@ -12,7 +13,10 @@ mod rpc;
 mod task;
 
 pub use error::{Error, ErrorKind};
-pub use process::{Environment, Exit, LaunchSpec, Output, Termination, run};
+pub use json::{ObjectError, object_fields};
+pub use process::{
+    Environment, Exit, LaunchSpec, ObservedOutput, Output, RunError, Termination, run,
+};
 pub use protocol::{Id, Message, MessageKind, Outcome};
 pub use rpc::{
     Connection, EndReason, Event, Events, PendingResponse, Receipt, RequestError, connect,

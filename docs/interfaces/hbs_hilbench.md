@@ -30,7 +30,7 @@ T022 r1의 첫 제안에 r2의 중복 키 오류 규칙을 반영했다. 리뷰�
 | Request::launch_spec(), query() | 실행 전 읽기 전용 검사. 요청의 정책을 바꾸는 가변 참조는 없다. |
 | Request::execute(self).await | 요청을 소비해 run 한 번 호출한다. 부모 환경 상속 + HILBENCH_BUSY_POLICY=fail 덮어쓰기, Cooperative, stdin 닫고 끝까지 캡처. 타임아웃·재시도·다른 전송 경로 없음. |
 | Query::decode(&Output) | 프로세스 없는 해석 표면. Output은 hbs_rpc의 stdout/stderr 바이트와 Exit다. 실제 execute도 같은 해석을 쓴다. |
-| Query::finish(Result<Output, hbs_rpc::Error>) | run 결과와 실행 전 거절·실행 오류의 공개 어댑터. 원래 RPC 오류 종류·경로·발췌를 보존한다. |
+| Query::finish(Result<Output, hbs_rpc::RunError>) | run 결과와 실행 전 거절·실행 오류의 공개 어댑터. 원래 RPC 오류 종류·경로·발췌와 제공된 stdout/stderr/종료 관측값을 보존한다. |
 | Query::contracts() | 고정 행 목록과 DocumentedUnverified / AssumedUnverified. 둘 모두 미검증이다. 성공 이전에도 조회 가능. |
 | Reply | Capabilities / Catalog / KbStatus / KbSearch / KbGet. 각 변형에 해당 타입과 Evidence. |
 | Capabilities | schema 원문, features의 정확한 이름→원문 값, Surrogate, Evidence. 기능 객체의 순서는 의미로 사용하지 않는다. |
@@ -96,7 +96,9 @@ KB envelope는 schema_version이 정확한 JSON 정수 토큰 1이어야 하고 
 
 오류에는 Query::contracts 목록과 Diagnostics가 있다. 캡처된 출력의 경우 stdout/stderr 각각 앞 512바이트와 truncated 표시, Exit 원래 값이 붙는다. catalog의 늦은 원소 오류는 stdout 접두사와 별도로 그 원소의 발췌가 있다. 비 UTF-8도 byte로 보존하며 로그 파일에 자동 저장하지 않는다. 512바이트는 접점 10과 같은 작은 진단 예산으로 고정했다(ST-3/FB-1).
 
-**접점 10의 관측 한계:** hbs_rpc::run이 Err를 주면 원래 Error에는 종료 코드와 stdout/stderr 한 쌍이 없다. 이 경우 Diagnostics의 세 필드는 None이며, source Error의 제공된 excerpt는 그대로 보존한다. None을 exit 0이나 빈 stderr로 채우지 않는다. Some(Exit { code: None })은 프로세스 종료를 관측했지만 숫자 코드가 없는 경우로, 관측 자체가 없는 None과 구별한다. 이 한계에서 이미 잃은 값을 재구성하거나 재실행하지 않는다. 실행 오류에도 두 스트림과 종료 값을 요구하려면 접점 10의 별도 확장이 필요하다.
+**실행 실패의 관측값(T026):** hbs_rpc::run의 RunError에서 원래 error는 Execution의 source로, observed의 stdout/stderr는 각각 앞 512바이트와 truncated 표시로, exit는 원래 값으로 옮긴다. 관측하지 못한 필드는 각각 None(제공 안 됨)이다. 읽기로 관측한 빈 스트림은 Some인 빈 발췌로 구별한다. Some(Exit { code: None })은 종료를 관측했지만 숫자 코드가 없는 경우로, 종료 미관측 None과 다르다. 캡처 한도 초과도 한도까지 받은 앞부분과 다른 스트림·종료 값이 보인다. 재실행하거나 값을 채우지 않는다. 응답을 받은 뒤의 decode 오류와 성공 경로는 그대로다.
+
+중복 키 판독은 접점 10의 `object_fields`를 공유한다. 기존 HC-196 ⑦의 검사 범위·Shape 오류·발췌·원문 보존 의미는 그대로이고 자체 visitor 구현은 제거했다.
 
 판정 순서: 캡처 한도 → 빈 출력 → UTF-8 → JSON 한 문서 → 객체/필드/envelope → 종료 코드. 그래서 비정상 종료의 깨진 출력도 그 형태 오류를 보이고 종료 코드를 함께 전달한다. 성공 형태 + 0만 성공이며, 유효한 ok=false는 종료 코드 0과 비 0 모두 Envelope다(HC-204). bench의 종료 코드 의미를 조회에 적용하지 않는다.
 
