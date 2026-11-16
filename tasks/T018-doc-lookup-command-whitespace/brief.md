@@ -1,8 +1,8 @@
 # T018 행 찾기에서 둘레 공백이 있는 명령 이름을 단정하지 않기 (`hbs_doc`, 접점 1의 동작 변경)
-- task: T018-doc-lookup-command-whitespace | assignee: dev-a | worktree: D:\hbstudio-wt\dev-a
+- task: T018-doc-lookup-command-whitespace | assignee: dev-b | worktree: D:\hbstudio-wt\dev-b
 - branch: task/T018-doc-lookup-command-whitespace | base: main@e22c30300a2275032da09b28b9f61931de6aa76c | Instruction-Rev: 8
 
-확정된 접점 1(문서)의 행 찾기 동작을 바꾸는 별도 작업이다(`AGENTS.md` 8절). 작은 작업이다.
+확정된 접점 1(문서)의 행 찾기 동작을 바꾸는 별도 작업이다(`AGENTS.md` 8절). 작은 작업이다. `hbs_doc`은 코어·연동 트랙의 모듈이지만 이 작업은 dev-b가 맡는다(매니저 배치. dev-a는 다른 작업 중이다). 이 작업 동안 `hbs_doc`과 접점 1의 담당은 dev-b 하나다.
 
 ## 문제
 
