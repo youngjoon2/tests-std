@@ -1,9 +1,10 @@
 use hbs_catalog::{Catalog, Command, CommandKind, Knowledge, Lookup};
-use hbs_doc::{Column, Input, LookupUncertainty, ParamLookup, ParamValue, Row, Uncertainty};
+use hbs_doc::{Column, Input, LookupUncertainty, ParamLookup, Row, Uncertainty};
 
 use crate::{
     Basis, DirectWait, DirectWaitSource, Fact, Issue, Outcome, PlannedMillis, PlannedRow, Reason,
     RowKind, Rule,
+    waits::{conditional_maximum, direct_wait_issue, supplied_wait_behavior, wait_value},
 };
 
 pub(crate) fn plan_row(row: &Row, catalog: Option<&Catalog>) -> PlannedRow {
@@ -14,9 +15,25 @@ pub(crate) fn plan_row(row: &Row, catalog: Option<&Catalog>) -> PlannedRow {
         Input::Unresolved(reason) => Input::Unresolved(reason),
     });
     let classification = classify(row, catalog);
+    let wait_behavior = supplied_wait_behavior(row, catalog);
+    let conditional_wait_maximum = conditional_maximum(row, &classification, &wait_behavior);
     let window = window_time(row);
     let direct_wait = if classification.value() == Some(&RowKind::Wait) {
-        Some(direct_wait(row, &classification, &window))
+        Some(match direct_wait_issue(&classification, &wait_behavior) {
+            Some(reason) => {
+                let mut basis = classification.basis.clone();
+                basis.merge(&wait_behavior.basis);
+                basis.rule(Rule::WaitClassificationCompatibility);
+                fact(row, basis, Err(reason))
+            }
+            None => {
+                let mut wait = direct_wait(row, &classification, &window);
+                if wait_behavior.value().is_some() {
+                    wait.basis.merge(&wait_behavior.basis);
+                }
+                wait
+            }
+        })
     } else {
         None
     };
@@ -31,6 +48,8 @@ pub(crate) fn plan_row(row: &Row, catalog: Option<&Catalog>) -> PlannedRow {
         classification,
         window,
         direct_wait,
+        wait_behavior,
+        conditional_wait_maximum,
     }
 }
 
@@ -152,13 +171,7 @@ fn direct_wait(
         ParamLookup::Unique(pair) => {
             basis.rule(Rule::ExplicitDirectWait);
             basis.assume("HC-189");
-            let value = match &pair.value {
-                Input::Empty | Input::DashAsEmpty => Err(Reason::EmptyWaitTime),
-                Input::Unresolved(reason) => Err(Reason::DocumentInput(*reason)),
-                Input::Value(ParamValue::ZeroLiteral) => Err(Reason::NonPositiveWaitTime),
-                Input::Value(ParamValue::FalseLiteral) => Err(Reason::WaitTimeNotation),
-                Input::Value(ParamValue::Text(text)) => parse_wait_time(text),
-            };
+            let value = wait_value(&pair.value).map_err(|reason| reason.direct_reason());
             fact(
                 row,
                 basis,
@@ -175,21 +188,7 @@ fn direct_wait(
     }
 }
 
-fn parse_wait_time(text: &str) -> Result<PlannedMillis, Reason> {
-    if text.is_empty() {
-        return Err(Reason::EmptyWaitTime);
-    }
-    if !text.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(Reason::WaitTimeNotation);
-    }
-    match text.parse::<u64>() {
-        Ok(0) => Err(Reason::NonPositiveWaitTime),
-        Ok(ms) => Ok(PlannedMillis(ms)),
-        Err(_) => Err(Reason::WaitTimeOverflow),
-    }
-}
-
-fn fact<T>(row: &Row, basis: Basis, value: Result<T, Reason>) -> Fact<T> {
+pub(crate) fn fact<T>(row: &Row, basis: Basis, value: Result<T, Reason>) -> Fact<T> {
     Fact {
         outcome: match value {
             Ok(value) => Outcome::Determined(value),

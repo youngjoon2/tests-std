@@ -1,4 +1,4 @@
-use hbs_catalog::{Command, Evidence, Versions};
+use hbs_catalog::{Command, Evidence, Versions, WaitBehavior};
 use hbs_doc::{Input, Reading, RowId, Span, Uncertainty};
 
 /// Only planned milliseconds. Neither elapsed time nor a position on a live clock.
@@ -55,6 +55,10 @@ pub enum Rule {
     ExplicitWaitTimeCondition,
     ActiveResourceCondition,
     ReferenceCondition,
+    CatalogWaitBehavior,
+    WaitClassificationCompatibility,
+    ConditionalWaitMaximum,
+    ConditionalWaitCycle,
 }
 
 impl Rule {
@@ -90,6 +94,10 @@ impl Rule {
             Self::ExplicitWaitTimeCondition => "문서 03 §3 L48; HC-056, HC-189; Q-43; T017 결정 2",
             Self::ActiveResourceCondition => "문서 03 §5 L69; HC-072; Q-27; Studio 계산",
             Self::ReferenceCondition => "문서 02 §3 L60, §6 L96; HC-109; Studio 계산",
+            Self::CatalogWaitBehavior => "문서 03 §3 L49~L51; HC-059, HC-213; Q-54",
+            Self::WaitClassificationCompatibility => "T035 결정 2; hbs_plan.md 6.1; HC-213",
+            Self::ConditionalWaitMaximum => "문서 03 §3 L49, §7 L92; HC-057, HC-214; T035 결정 5",
+            Self::ConditionalWaitCycle => "문서 03 §3 L50; HC-058, HC-213; T035 결정 3; Q-54",
         }
     }
 }
@@ -224,6 +232,17 @@ pub enum Reason {
     /// Follow this row in Plan::order.gaps for the original identity issues.
     EvidenceRowUnplaced,
     JudgmentTimeUnspecified,
+    WaitBehaviorNotProvided,
+    OtherWaitBehavior(String),
+    ClassificationWaitMismatch,
+    DirectWaitHasNoConditionalMaximum,
+    MissingConditionalWaitParam(String),
+    AmbiguousConditionalWaitParam(String),
+    EmptyConditionalWaitMaximum,
+    ConditionalWaitMaximumNotation,
+    ConditionalWaitMaximumOverflow,
+    NonPositiveConditionalWaitMaximum,
+    ConditionalWaitCycleUnspecified,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -260,6 +279,19 @@ pub struct DirectWait {
     pub source: DirectWaitSource,
 }
 
+/// A conditional upper bound, never a prediction of elapsed time or an end position.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConditionalWaitSemantics {
+    UpperBoundMayCompleteEarlier,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConditionalWaitMaximum {
+    pub upper_bound: PlannedMillis,
+    pub source: TimeSource,
+    pub semantics: ConditionalWaitSemantics,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Observation {
     pub duration: PlannedMillis,
@@ -282,6 +314,10 @@ pub struct PlannedRow {
     pub window: Fact<PlannedMillis>,
     /// Some only for a catalog-classified Wait, even if its duration is undetermined.
     pub direct_wait: Option<Fact<DirectWait>>,
+    /// Supplied independently of classification, including uninterpreted Other text.
+    pub wait_behavior: Fact<WaitBehavior>,
+    /// Every row has a result: unknown/missing input is not a zero-length wait.
+    pub conditional_wait_maximum: Fact<ConditionalWaitMaximum>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

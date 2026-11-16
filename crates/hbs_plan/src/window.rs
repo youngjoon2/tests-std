@@ -1,6 +1,8 @@
+use hbs_catalog::WaitBehavior;
+
 use crate::{
     Basis, DirectWaitSource, Fact, Issue, Observation, OrderScope, Outcome, PlannedMillis,
-    PlannedRow, PlannedSlot, Reason, RowKind, Rule, SlotKey,
+    PlannedRow, PlannedSlot, Reason, RowKind, Rule, SlotKey, waits::classification_mismatch,
 };
 
 pub(crate) fn plan_slot(
@@ -45,6 +47,27 @@ pub(crate) fn plan_slot(
     for row in rows {
         basis.merge(&row.window.basis);
         issues.extend_from_slice(row.window.issues());
+        if matches!(
+            row.wait_behavior.value(),
+            Some(WaitBehavior::Conditional { .. })
+        ) {
+            basis.merge(&row.wait_behavior.basis);
+            basis.rule(Rule::ConditionalWaitCycle);
+            basis.assume("HC-058");
+            issues.push(Issue {
+                row: Some(row.id),
+                reason: Reason::ConditionalWaitCycleUnspecified,
+            });
+        }
+        if row.direct_wait.is_none()
+            && classification_mismatch(&row.classification, &row.wait_behavior)
+        {
+            basis.merge(&row.conditional_wait_maximum.basis);
+            issues.push(Issue {
+                row: Some(row.id),
+                reason: Reason::ClassificationWaitMismatch,
+            });
+        }
         if let Some(wait) = &row.direct_wait {
             basis.merge(&wait.basis);
             issues.extend_from_slice(wait.issues());

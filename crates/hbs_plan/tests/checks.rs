@@ -202,22 +202,29 @@ fn unknown_command_with_explicit_wait_time_keeps_classification_reason() {
 
 #[test]
 fn unknown_wait_time_presence_preserves_document_reading_reason() {
-    // T031 acceptance 3; 문서 03 §3 L48, Q-43: do not invent key syntax rules.
-    for (body, expected) in [
-        (
-            "1,1,FakeUnknown,broken,0,fake\n",
-            Uncertainty::InvalidParamPair,
-        ),
-        (
-            "1,1,FakeUnknown,WaitTime=0,0,fake\n",
-            Uncertainty::ParamKeyCase,
-        ),
-        (
-            "1,1,FakeUnknown,waitTime=0;WaitTime=1,0,fake\n",
-            Uncertainty::ParamKeyCase,
-        ),
-        ("1,1,FakeUnknown\n", Uncertainty::MalformedRow),
+    assert_unresolved_wait_time_presence("FakeUnknown");
+}
+
+#[test]
+fn wait_wait_time_presence_preserves_document_reading_reason() {
+    assert_unresolved_wait_time_presence("Wait");
+}
+
+fn assert_unresolved_wait_time_presence(command: &str) {
+    // T031 acceptance 3; T035 decision 4 / acceptance 8; 문서 03 §3 L48,
+    // HC-150 / Q-43: all five lookup reasons remain uncertainty, not absence.
+    for (tail, expected) in [
+        (",broken,0,fake\n", Uncertainty::InvalidParamPair),
+        (",WaitTime=0,0,fake\n", Uncertainty::ParamKeyCase),
+        (",waitTime=0;WaitTime=1,0,fake\n", Uncertainty::ParamKeyCase),
+        (", waitTime=0,0,fake\n", Uncertainty::SurroundingWhitespace),
+        (",waitTime =0,0,fake\n", Uncertainty::SurroundingWhitespace),
+        (",;;,0,fake\n", Uncertainty::EmptyParamPair),
+        (",other=0;,0,fake\n", Uncertainty::EmptyParamPair),
+        (",a=1;;b=2,0,fake\n", Uncertainty::EmptyParamPair),
+        ("\n", Uncertainty::MalformedRow),
     ] {
+        let body = format!("1,1,{command}{tail}");
         let document = Document::from_text(&format!("{}{body}", fixture::HEADER));
         let row = &document.rows()[0];
         assert!(
@@ -225,14 +232,29 @@ fn unknown_wait_time_presence_preserves_document_reading_reason() {
             "{body}"
         );
         let a = calculate_analysis(&document, Some(&fixture::snapshot()));
-        assert!(a.plan.rows[0].classification.value().is_none());
+        if command == "Wait" && expected != Uncertainty::MalformedRow {
+            assert_eq!(a.plan.rows[0].classification.value(), Some(&RowKind::Wait));
+            assert_eq!(
+                a.plan.rows[0].direct_wait.as_ref().unwrap().outcome,
+                Outcome::Undetermined(vec![Issue {
+                    row: Some(row.id),
+                    reason: Reason::DocumentInput(expected),
+                }]),
+                "{body}"
+            );
+        } else {
+            // A malformed CSV row has no semantic Command column, including
+            // when its preserved source spells Wait. Do not invent its kind.
+            assert!(a.plan.rows[0].classification.value().is_none());
+        }
         assert_eq!(
             a.check_summary(CheckKind::ExplicitWaitTime),
             CheckSummary {
                 applies: 0,
                 does_not_apply: 0,
                 cannot_check: 1,
-            }
+            },
+            "{body}"
         );
         let check = a
             .checks

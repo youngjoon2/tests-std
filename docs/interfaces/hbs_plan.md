@@ -1,8 +1,8 @@
 # 실행 계획 접점 제안 — hbs_plan
 
-- 상태: T013·T015 확정 접점에 T017 r1의 증거 표현·별도 판정 시점·Studio 검사 사실을 더하는 제안. 추가 부분은 리뷰·병합 전에는 확정 접점이 아니다. 기존 공개 타입의 필드와 동작을 유지하고 `Rule`, `Reason`에 갈래를 더한다. 예외는 HC-191의 둘레 공백 명령 사유이며 7절에 적는다.
-- 범위: 실행 순서, 행 분류, 공유 관측 창, 직접 Wait, 지속 자원·context 후보, 편집 영향, 증거 표현과 Studio 검사 사실. 일반 의존성은 `hbs_doc`, `hbs_catalog`뿐이며 파일·프로세스·네트워크·화면 API가 없다.
-- 근거: 문서 03 §1 L8~L20, §3 L42~L51; 문서 02 §1 L20, §3 L52~L58; HC-040~HC-059, HC-147~HC-154, HC-187~HC-189.
+- 상태: T013·T015·T017·T031의 접점에 T035 r1의 조건 대기 계획 최대 시간을 더하는 제안. T035 추가 부분은 리뷰·병합 전에는 확정 접점이 아니다. 기존 공개 표면을 유지하면서 `PlannedRow`에 공급 대기 성격과 계획 최대 대기 사실을 더하고 `Rule`, `Reason`에 갈래를 더한다. 새 공급값과 분류의 조합은 6.1절을 따른다.
+- 범위: 실행 순서, 행 분류, 공유 관측 창, 직접 Wait, 조건 대기의 계획 최대 대기, 지속 자원·context 후보, 편집 영향, 증거 표현과 Studio 검사 사실. 일반 의존성은 `hbs_doc`, `hbs_catalog`뿐이며 파일·프로세스·네트워크·화면 API가 없다.
+- 근거: 문서 03 §1 L8~L20, §3 L42~L51, §7 L92; 문서 02 §1 L20, §3 L52~L58; HC-040~HC-059, HC-147~HC-154, HC-187~HC-189, HC-213·HC-214.
 
 ## 1. 보장과 이번 범위
 
@@ -19,8 +19,9 @@
 | 편집 영향 안내 | `EditSession`의 두 스냅샷을 `compare_edits`로 비교한다. 다섯 경우의 전후 사실·근거, NoChange와 미확정을 구별한다. 11절. |
 | 공급 종류에 따른 증거와 별도 판정 시점 | T017 시험으로 확인. `calculate_analysis`의 증거는 Expect에만 표현하며 분류 미확정·불일치도 보존한다. 판정 시점은 항상 미확정이다. 13절. |
 | Studio 검사 사실의 세 결과와 출처 | T017 시험으로 확인. `StudioCheck`는 해당함·해당하지 않음·검사할 수 없음을 구분하고 항상 `Studio` 출처를 가진다. 14절. |
+| 조건 대기의 계획 최대 대기 | T035는 공급된 대기 성격과 Params 키로 행별 상한을 계산한다. 실제 조건 충족 시 더 짧을 수 있음을 타입으로 표현하고 공유 관측 창과 합산하지 않는다. 6.1절. |
 
-조건 대기 timeout, 디버그 재생, 실제 실행 관찰은 이 모듈의 이번 범위 밖이다. 잘못된 waitTime, 시작 없는 종료, 정의 전 참조의 Studio 계산 사실은 hilbench build 검사 결과나 lint 경고가 아니다(문서 03 §3 L48, 문서 02 §3 L60, HC-056·HC-109). 실제 연동은 검증하지 않았다.
+조건 대기의 실제 대기 시간·조건 충족 시점·timeout 도달 동작·cycle 기여, 디버그 재생, 실제 실행 관찰은 이 모듈의 이번 범위 밖이다. timeout 필수 여부의 Studio 검사도 추가하지 않는다. 잘못된 waitTime, 시작 없는 종료, 정의 전 참조의 Studio 계산 사실은 hilbench build 검사 결과나 lint 경고가 아니다(문서 03 §3 L48, 문서 02 §3 L60, HC-056·HC-109). 실제 연동은 검증하지 않았다.
 
 ## 2. 공개 표면과 사용
 
@@ -35,6 +36,8 @@
 | `PlannedRow::classification` | `Fact<RowKind>`; Action / Expect / Wait 또는 미확정. |
 | `PlannedRow::window` | WindowTime 셀을 해석한 계획 ms. 슬롯의 공유 관측 구간과 다르다. |
 | `PlannedRow::direct_wait` | Wait로 분류된 행에만 `Some(Fact<DirectWait>)`. 계산 불가 Wait도 Some이며 그 안의 outcome이 미확정이다. |
+| `PlannedRow::wait_behavior` | `Fact<WaitBehavior>`; 분류와 독립된 공급 대기 성격·원문·근거 또는 조회/미제공 이유. 6.1절. |
+| `PlannedRow::conditional_wait_maximum` | 모든 후보 행에 있는 `Fact<ConditionalWaitMaximum>`. 계산 가능한 조건 대기 상한 또는 미확정 이유. 직접 대기·공유 관측과 별개다. |
 | `ExecutionOrder` | 정렬된 `known_slots`, 파일 순서의 `gaps`, 정렬·해석 근거. |
 | `SlotKey { tc, sequence }` | 읽힌 숫자 쌍. TC 다음 Sequence로 비교한다. `RowId`와 무관하다. |
 | `PlannedSlot::rows` | 그 키로 묶인 행의 파일 순서. 떨어져 있던 행도 포함한다. |
@@ -43,6 +46,7 @@
 | `Fact<T> { outcome, rows, basis }` | 결과와 계산에 사용한 행 전체, 계산 근거. `value()`는 Determined의 참조만 주므로 None이면 outcome의 이유도 표시해야 한다. |
 | `Observation { duration, rule, determined_by }` | 계획 공유 관측 ms, 네 관측 규칙 중 적용한 하나, 값을 결정한 행들. 최댓값 동률이면 모두 반환한다. |
 | `DirectWait { duration, source }` | 계획 직접 대기 ms와 `ExplicitParam` / `WindowTime` 선택 근거. 공유 창과 더하지 않는다. |
+| `ConditionalWaitMaximum { upper_bound, source, semantics }` | 계획 최대 대기 ms, `StudioPlan` 출처, 조건 충족 시 실제 대기가 더 짧을 수 있다는 상한 의미. 6.1절. |
 | `Issue { row, reason }` | 원인 행과 `Reason`. 슬롯 전체 원인 및 간접 참조인 UnplacedRows에는 row가 None일 수 있다. |
 
 최소 호출 예는 이미 해석된 메모리 스냅샷을 받는다.
@@ -83,7 +87,7 @@ fn prepare(document: &Document, catalog: Option<&Catalog>) -> Plan {
 |---|---|
 | `rules: Vec<Rule>` | 계산에서 사용한 규칙. `Rule::reference()`가 문서 절·줄 및 HC ID를 준다. |
 | `assumptions: Vec<&'static str>` | 문서 읽기와 Studio 계산에 사용한 HC ID. HC-020처럼 문서 명시 해석도 포함한다. 목록의 존재는 실제 연동 확인을 뜻하지 않는다. |
-| `catalog_evidence: Vec<Evidence>` | 조회 비교 정책, 일치한 이름·alias, 공급 분류의 근거. 미검증 근거의 HC ID를 보존한다. |
+| `catalog_evidence: Vec<Evidence>` | 조회 비교 정책, 일치한 이름·alias, 공급 분류·대기 성격 등의 근거. 미검증 근거의 HC ID를 보존한다. |
 
 `Outcome::Determined`는 계산 가능한 값이라는 뜻이며 **hilbench에서 확인됨**이 아니다. 모든 시간은 "계획(Studio 계산)"으로 표시하고, `catalog_evidence`에 `Evidence::Unverified`가 있으면 공급값의 "연동 미검증"도 표시한다. 계산 가정과 공급값 검증을 분리하는 것은 가정 대장 §17의 규칙이다. `Evidence::Confirmed`는 공급자의 주장이지 이 모듈의 설치본 검증 결과가 아니다.
 
@@ -109,6 +113,8 @@ fn prepare(document: &Document, catalog: Option<&Catalog>) -> Plan {
 
 관측 구간을 결정하기 전에 슬롯 행 전체의 분류·WindowTime 및 직접 Wait의 미확정 이유를 모은다. 어느 하나라도 미확정이면 그 행을 제외한 나머지의 최댓값을 내지 않는다. 이 보수적 정책은 Action이 있는 슬롯의 Expect WindowTime 미확정에도 적용한다. 소속 미확정은 4절 범위로 전파한다. legacy Timeout 헤더에서는 모든 슬롯 관측 구간이 미확정이다(HC-147).
 
+T035부터 조건 대기로 공급된 행이 하나라도 있으면 `ConditionalWaitCycleUnspecified`를 그 행의 이유로 더한다. 상한을 읽을 수 있거나 분류가 Wait와 충돌하는 경우도 같다. 대기 성격·분류의 명시적 불일치도 관측 구간을 미확정으로 만든다. 대기 성격 미제공 자체는 기존 관측 계산을 바꾸지 않는다. 상세 조합과 근거는 6.1절이다.
+
 계산 가능한 슬롯에는 다음 규칙을 적용한다.
 
 | 구성 | `Observation::rule`와 값 | 결정 행 |
@@ -133,9 +139,9 @@ HC-187의 숫자 표기는 ASCII 0~9만 있는 10진 정수이며 앞자리 0을
 
 ## 6. 직접 Wait와 공유 cycle의 경계
 
-`CommandKind::Wait`는 공급자가 **문서 03 §3 L42~L48의 직접 대기 의미**로 분류한 경우에만 넘긴다. 조건 대기나 이 의미를 확인할 수 없는 명령은 `Other` 또는 분류 미제공으로 전달해야 한다. 이 모듈은 명령 이름을 검사해 분류를 수정하지 않는다. 조건 대기 timeout을 일반 Wait로 분류한 잘못된 입력을 이름으로 보정할 수 없다(HC-059·HC-154, Q-26).
+`CommandKind::Wait`는 공급자가 **문서 03 §3 L42~L48의 직접 대기 의미**로 분류한 경우에만 넘긴다. 이 의미를 확인할 수 없는 분류는 `Other` 또는 분류 미제공으로 전달해야 한다. 이 모듈은 명령 이름을 검사해 분류를 수정하지 않는다. T035의 조건 대기 성격과 Wait 분류가 함께 오면 둘의 불일치를 6.1절대로 표시하며 어느 쪽도 이름으로 보정하지 않는다(HC-059·HC-154, Q-26).
 
-직접 대기는 `row.params.lookup("waitTime")` 결과로 정한다.
+분류가 Wait이고 대기 성격이 직접 대기이거나 미제공이면, 기존대로 `row.params.lookup("waitTime")` 결과로 직접 대기를 정한다. 대기 성격이 조건 대기 또는 모르는 원문으로 공급되면 6.1절의 미확정 정책을 먼저 적용한다.
 
 | Params 조회 | 직접 대기 |
 |---|---|
@@ -152,7 +158,61 @@ HC-187의 숫자 표기는 ASCII 0~9만 있는 10진 정수이며 앞자리 0을
 - 다른 Action, Expect 또는 Wait와 함께 있거나 waitTime이 생략된 슬롯은 `WaitCompositionUnspecified`다. 직접 대기는 행별로 계산할 수 있어도 공유 cycle은 확정하지 않는다. 명시 waitTime 자체가 미확정인 경우도 합성이 미확정이다.
 - legacy Timeout에서도 명시한 waitTime의 직접 대기는 계산할 수 있지만 공유 관측은 미확정이다. WindowTime fallback은 legacy 의미 미확정을 그대로 따른다.
 
-Wait의 파일상 순서는 유지하지만 직접 대기의 시작 시각, "남은 창"의 기준 시점, residual 대기, overrun, 슬롯 실제 완료 시점은 계산하지 않는다. 이번 결과에는 실행 전체 시간의 합계나 조건 대기 timeout 값도 없다.
+Wait의 파일상 순서는 유지하지만 직접 대기의 시작 시각, "남은 창"의 기준 시점, residual 대기, overrun, 슬롯 실제 완료 시점은 계산하지 않는다. 실행 전체 시간의 합계도 없다. 조건 대기의 계획 최대 대기는 다음 절의 독립된 사실이다.
+
+### 6.1 조건 대기의 계획 최대 대기 (T035)
+
+`calculate`는 각 `PlannedRow`에 `wait_behavior`와 `conditional_wait_maximum`을 함께 낸다. 전자는 공급 사실, 후자는 그 사실을 이용한 계획 상한이다. `wait_behavior`의 `Determined(WaitBehavior::Other(raw))`는 원문이 공급됐다는 뜻이며 대기의 의미를 해석했다는 뜻이 아니다. 분류와 충돌해도 공급값 자체를 지우거나 고치지 않는다. 원래 catalog의 `Knowledge` 상태와 근거는 `plan.inputs.catalog.commands`에도 그대로 남는다.
+
+| 표면 | 의미 |
+|---|---|
+| `wait_behavior: Fact<WaitBehavior>` | 공급된 `Direct`, `Conditional { timeout_param }`, `Other(raw)` 또는 미제공·명령 조회 실패 이유. |
+| `conditional_wait_maximum: Fact<ConditionalWaitMaximum>` | 조건 대기 상한 또는 이유 있는 미확정. 값이 없다고 대기가 없거나 0ms라는 뜻이 아니다. |
+| `ConditionalWaitMaximum::upper_bound` | `PlannedMillis`인 양의 정수 ms. 직접 대기·공유 관측·다른 행의 상한과 합산하지 않는다. 시간축의 끝 위치도 아니다. |
+| `ConditionalWaitMaximum::source` | 항상 `TimeSource::StudioPlan`; "계획(Studio 계산)"으로 표시한다. |
+| `ConditionalWaitMaximum::semantics` | `ConditionalWaitSemantics::UpperBoundMayCompleteEarlier`; 상한이며 실제 대기는 조건이 먼저 충족되면 더 짧을 수 있다(문서 03 §3 L49, HC-057). |
+
+대기 성격은 `Command::wait_behavior`에서만 받는다(HC-213). 이름·alias·Params 키 이름·허용 키 목록·분류·lifecycle·effect·KB 본문으로 만들거나 보정하지 않는다. 이름과 alias의 조회는 기존 `Row::command_name()`과 `Catalog::lookup()`을 그대로 쓴다. 예를 들어 이름이 `WaitForCanSleep`처럼 보이고 `timeout` 키가 있어도 공급이 없으면 `WaitBehaviorNotProvided`다(HC-059).
+
+**분류와의 조합.** 분류와 대기 성격은 서로를 채우거나 바꾸지 않는다(T035 결정 2). 아래의 미확정은 두 시간 해석의 결과이며, 원래 `classification`과 `wait_behavior` 공급 사실은 유지한다. `direct_wait`는 기존 계약대로 분류가 Wait일 때만 Some이다.
+
+| 공급 분류 | 공급 대기 성격 | 직접 대기 | 계획 최대 대기 | 공유 관측에 더하는 원인 |
+|---|---|---|---|---|
+| Wait | 미제공 | 6절의 기존 계산 | `WaitBehaviorNotProvided` | 없음. 기존 분류·시간·Wait 합성 규칙을 따름 |
+| Wait | Direct | 6절의 기존 계산, 공급 근거도 보존 | `DirectWaitHasNoConditionalMaximum` | 없음. 기존 Wait 합성 규칙을 따름 |
+| Wait | Conditional | `ClassificationWaitMismatch` | `ClassificationWaitMismatch` | 불일치와 `ConditionalWaitCycleUnspecified` |
+| Action / Expect | Conditional | None | 공급 키로 상한 계산 | `ConditionalWaitCycleUnspecified` |
+| Other / 미제공 | Conditional | None | 공급 키로 상한 계산 | 기존 분류 미확정과 `ConditionalWaitCycleUnspecified` |
+| Action / Expect | Direct | None. Wait로 재분류하지 않음 | `ClassificationWaitMismatch` | `ClassificationWaitMismatch` |
+| Other / 미제공 | Direct | None. 분류를 보완하지 않음 | `DirectWaitHasNoConditionalMaximum` | 기존 분류 미확정 |
+| Wait | Other(raw) | `OtherWaitBehavior(raw)` | `OtherWaitBehavior(raw)` | 직접 대기 미확정 |
+| Action / Expect / Other / 미제공 | Other(raw) | None | `OtherWaitBehavior(raw)` | 새 원인 없음. 기존 분류 규칙을 따름 |
+| Action / Expect / Other / 미제공 | 미제공 | None | `WaitBehaviorNotProvided` | 새 원인 없음. 기존 분류 규칙을 따름 |
+
+Wait는 직접 대기의 뜻으로 확정된 분류여서 Conditional과 어긋난다. Action·Expect와 Conditional에는 배타적이라는 근거가 없으므로 상한을 읽는다. 반면 Direct를 Action·Expect와 함께 받으면 기존 직접 Wait 분류와 맞지 않는 공급으로 보아 시간 해석을 확정하지 않는다. Other 분류는 세부 뜻을 모르므로 Direct나 Conditional과의 충돌을 단정하지 않는다. 이 조합 정책은 실제 hilbench 분류 체계를 확인했다는 뜻이 아니라 T035 결정 2에 따른 Studio의 해석 경계다.
+
+**공급 키와 값의 읽기.** Conditional의 `timeout_param` 문자열을 받은 글자 그대로 `row.params.lookup(timeout_param)`에 넘긴다. trim, 대소문자 변환, Unicode 정규화, 다른 키로 대체를 하지 않는다. `allowed_params`에 있는지로 거절하거나 고치지 않는다. 키의 빈 문자열·공백·한글·BMP 밖 문자도 자체 규칙으로 보정하지 않고 Params 조회를 따른다.
+
+| 조회/값 상태 | 계획 최대 대기 |
+|---|---|
+| Missing | `MissingConditionalWaitParam(공급 키)`. WindowTime이나 waitTime으로 대신하지 않는다. |
+| Ambiguous | `AmbiguousConditionalWaitParam(공급 키)`. 임의의 한 쌍을 고르지 않는다. |
+| Unresolved 또는 쌍 값의 Unresolved | `DocumentInput(원래 Uncertainty)`. 둘레 공백, 빈 쌍, 대소문자 후보 등의 이유를 보존한다. |
+| 유일한 빈 값 | `EmptyConditionalWaitMaximum` |
+| ASCII 0~9만 있는 유일한 값, 1 이상 u64 범위 | HC-214에 따라 10진 정수 ms로 읽는다. 앞자리 0은 허용한다. |
+| `0`, `00` 등 숫자로 읽은 0 | `NonPositiveConditionalWaitMaximum` |
+| 부호·소수·단위 접미사·다른 숫자 문자 등 | `ConditionalWaitMaximumNotation`. 문서 판독이 먼저 미확정이면 그 `DocumentInput`을 유지한다. |
+| ASCII 숫자이지만 u64 범위 초과 | `ConditionalWaitMaximumOverflow`. u64는 Studio 표현 한도이며 hilbench 허용 범위가 아니다. |
+
+표기와 이유 구분은 직접 waitTime의 HC-189 해석과 같다. 다만 조건 상한의 단위·양수 조건은 별도 가정 HC-214에 기대며, 문서가 그 값을 규정했다고 주장하지 않는다. 인용값도 hbs_doc이 해석한 상태를 그대로 사용한다. 값의 둘레 공백은 trim하지 않고 `DocumentInput(SurroundingWhitespace)`로 남는다.
+
+T034 fixture의 공급 키는 `" 최대Timeout🧪 "`다. 행에 ` 최대Timeout🧪 =25`라고 쓰면 `Params::lookup`은 같은 글자의 쌍을 `Unique`로 반환하지만 그 쌍의 값은 `Input::Unresolved(SurroundingWhitespace)`다. 따라서 최대 대기는 `DocumentInput(SurroundingWhitespace)`로 미확정이다. 행에 둘레 공백 없이 `최대Timeout🧪=25`라고 쓰면 공급 키와 다른 글자이므로 조회는 Missing이고 `MissingConditionalWaitParam(" 최대Timeout🧪 ")`가 된다. 공급 키를 잘라 맞추지 않는다.
+
+**슬롯·근거·미확정.** Conditional이 공급된 모든 행은 상한의 유효성, 분류의 제공 여부 또는 불일치 여부와 관계없이 그 슬롯의 관측 사실에 `ConditionalWaitCycleUnspecified`를 남긴다(T035 결정 3, 문서 03 §3 L50). 이것은 "조건 대기의 cycle 기여 미정"이며 분류 미제공·WindowTime 미확정·기존 Wait 합성 미정 등과 구분되는 별도 이유다. 그 슬롯에서 Action·Expect가 다른 값을 제공해도 확정 관측 창을 내지 않는다. 상한은 슬롯이 미확정이어도 별도로 계산된다. Action 순서와 분류의 처리는 4절 그대로이며 상한으로 조건 대기의 시작·종료 위치를 만들지 않는다.
+
+`wait_behavior.basis`는 `Rule::CatalogWaitBehavior`, HC-213, 이름·alias 조회와 공급 성격의 근거를 보존한다. 상한 사실에는 `Rule::WaitClassificationCompatibility`와 분류 근거가 남고, Conditional의 값을 읽는 경우에는 `Rule::ConditionalWaitMaximum`, HC-057·HC-214, Params의 문서 해석 근거도 남는다. 관측의 cycle 미정은 `Rule::ConditionalWaitCycle`과 HC-058·HC-213을 남긴다. 사용한 행은 해당 Fact의 `rows`와 Issue의 `row`로 찾는다. `Evidence::Unverified`의 HC ID 목록을 줄이거나 `Confirmed`로 올리지 않는다.
+
+대기 성격 자체의 미제공은 `WaitBehaviorNotProvided`, 모르는 갈래는 `OtherWaitBehavior(raw)`다. 지식 스냅샷 부재, 명령 없음, 여러 명령 일치, 명령 셀 판독 실패는 7절의 기존 이유를 그대로 사용한다. 분류가 미제공이라는 이유만으로 상한을 막거나 `ClassificationWaitMismatch`로 바꾸지 않는다. 미확정 상한은 timeout 필수 검사, 대기 없음 판정 또는 0ms로 바꾸지 않는다.
 
 ## 7. 미확정 이유 목록
 
@@ -174,6 +234,17 @@ Wait의 파일상 순서는 유지하지만 직접 대기의 시작 시각, "남
 | `WaitTimeOverflow` | ASCII 숫자이지만 Studio u64 표현 범위 초과. |
 | `NonPositiveWaitTime` | 숫자로 읽은 명시 waitTime이 0. |
 | `WaitCompositionUnspecified` | 지원 범위 밖 Wait 공유 cycle 조합. |
+| `WaitBehaviorNotProvided` | 명령은 찾았으나 대기 성격이 제공되지 않음. 대기하지 않는다는 뜻이 아님. |
+| `OtherWaitBehavior(String)` | 뜻을 해석할 수 없는 공급 대기 성격. 원문 글자를 보존. |
+| `ClassificationWaitMismatch` | 알려진 분류와 공급 대기 성격의 불일치. 원 공급값은 유지하고 시간 해석을 미확정으로 둠(6.1절). |
+| `DirectWaitHasNoConditionalMaximum` | 공급 성격이 Direct여서 조건 대기 상한을 계산할 수 없음. 직접 대기 시간은 별도 사실. |
+| `MissingConditionalWaitParam(String)` | 공급한 Params 키가 행에 없음. 키 이름을 보존하며 다른 값으로 대신하지 않음. |
+| `AmbiguousConditionalWaitParam(String)` | 공급 키의 조회가 Ambiguous. 키 이름과 원문은 보존하고 한 값을 고르지 않음. |
+| `EmptyConditionalWaitMaximum` | 유일한 최대 대기 값이 비어 있음. |
+| `ConditionalWaitMaximumNotation` | HC-214로 읽을 수 없는 최대 대기 숫자 표기. |
+| `ConditionalWaitMaximumOverflow` | ASCII 숫자이지만 Studio u64 표현 범위를 넘는 최대 대기 값. |
+| `NonPositiveConditionalWaitMaximum` | 숫자로 읽은 최대 대기 값이 0. |
+| `ConditionalWaitCycleUnspecified` | 조건 대기의 cycle 기여 미정. 행의 상한을 읽을 수 있어도 슬롯 공유 관측을 확정하지 않음. |
 
 이유를 문자열로 비교하지 않는다. 같은 슬롯에서 여러 원인이 생길 수 있으므로 목록 전체를 확인한다. `Issue::row`가 있으면 `Plan::rows`의 ID를 통해 원문을 찾으며, 미확정 행을 제거하거나 임의 값으로 고쳐 쓰지 않는다.
 
@@ -195,8 +266,20 @@ T017부터 분류·역할·증거 종류 조회는 모두 `Row::command_name()`�
 | HC-190 | 공급자가 해석한 증거 종류와 역할만 사용한다. 실제 조회 필드·역할 목록 완전성·명령 카드 예외는 미정이다. |
 | HC-205 | 수신 증거의 윈도우를 해당 슬롯의 계획 공유 관측 창으로 본다. 문서 03 §2 그림을 연결한 가정이며 실제 수신 종료·overrun의 의미는 미정이다. |
 | HC-206 | 상태 확보의 자리를 그 계획 공유 관측 창의 끝 부근으로 표현한다. 끝에서 얼마나 앞인지·0ms 창·실제 확보 시점은 정하지 않는다. |
+| HC-057 | 조건 대기의 최대 timeout과 실제 조건 충족 시점을 구분한다. 문서 명시 근거이며 최대값을 실제 소요 시간으로 바꾸지 않는다. |
+| HC-213 | 명령별 대기 성격과 최대 대기 Params 키를 공급받을 수 있다는 연동 미검증 가정. 분류와 독립적으로 읽으며 공급 형식·필수 범위·cycle 기여·timeout 도달 동작은 미정이다(Q-54). |
+| HC-214 | 공급 키의 값을 ASCII 0~9만 있는 양의 정수 ms로 읽는 연동 미검증 가정. 다른 표기·0은 미확정이며 실제 단위·표기·범위는 확인되지 않았다(Q-54). |
 
 호출자는 Determined를 실행 가능·검사 성공·HW PASS로 해석하면 안 된다. 계획 ms를 실측·정확한 명령 시작 시각·전체 실행 시간으로 표시하면 안 된다. 같은 버전 문자열을 호환성 증명으로 쓰거나 분류 미제공을 이름으로 메우면 안 된다. 빈 Catalog 대신 fixture나 내장 목록을 사용하는 fallback도 없다.
+
+조건 대기에서는 다음도 가정하면 안 된다.
+
+- 계획 최대 대기가 실제 기다린 시간이라는 것. 조건이 먼저 충족되면 실제 대기는 더 짧을 수 있다.
+- 최대값만큼 슬롯이 길어진다는 것. 공유 관측·직접 대기·다른 행의 값과 합산하거나 시간축 끝 위치로 바꾸지 않는다(HC-042·HC-074).
+- 최대값이 미확정이면 그 행이 기다리지 않는다는 것, 또는 0ms라는 것.
+- 대기 성격 미제공이면 그 명령이 대기하지 않는다는 것.
+- 키 이름이 공급됐으면 해당 키가 필수이거나 값이 존재·유일·유효하다는 것. timeout 필수 여부의 Studio 검사는 이 표면에 없다.
+- 실제 hilbench 연결에서 조건 대기 상한을 얻을 수 있다는 것. 현재 조회 응답 HC-196~HC-204에는 대기 성격 통로가 없어 항상 미제공이며, 값은 가짜 명령 지식에서만 나온다(Q-54). 제안 P2의 행별 최대 timeout이 이미 공급된다고 보지 않는다.
 
 모든 입력과 결과는 메모리 DTO다. 전체 문서와 catalog 내용을 복사하므로 계산을 render 안에서 호출하지 않는다. 모델 계층은 변경 시점에 백그라운드 계산을 조율하고 낡은 결과를 걸러야 한다(PF-1·PF-3). 미배치 행의 전파 원인은 scope로 공유하여 슬롯마다 원인 행 전체를 복제하지 않는다.
 
@@ -366,7 +449,7 @@ PersistentRelations는 문서 전체의 역할·키·순서 미확정을 계속 
 
 공유 관측의 모든 원인 행·catalog 근거를 Expect마다 복제하지 않는다. `RowEvidence.slot`과 위 간접 사유가 공유 사실로 연결한다. `kind.basis`와 `representation.basis`에는 이름 조회·분류·증거 종류의 공급 근거, 해당 증거 규칙과 HC-205/206 등이 남는다. `Evidence::Unverified`는 표현이 계산되어도 유지되므로 **연동 미검증** 표시가 필요하다. 같은 슬롯의 파일 순서는 Expect 평가·프레임 소비 순서가 아니며, channel/id 판별과 기존 편집 영향의 `EvidenceRangeNotModeled` 계약은 이번에 변경하지 않는다.
 
-문서 03 §1 L19~L20의 Action 100/300 + Expect 1000은 수신이면 0~300ms, 상태면 300ms 창의 끝 부근, 저장이면 구간 없는 연결이다. 판정 완료는 세 경우 모두 정할 수 없다(§4 L58, §7 L93). 조건 대기는 종류·최대 대기 Params 키 통로가 없으므로 이번에도 기존 미확정이다(Q-26).
+문서 03 §1 L19~L20의 Action 100/300 + Expect 1000은 수신이면 0~300ms, 상태면 300ms 창의 끝 부근, 저장이면 구간 없는 연결이다. 판정 완료는 세 경우 모두 정할 수 없다(§4 L58, §7 L93). T035의 조건 대기 상한은 6.1절의 별도 사실이며 증거 구간이나 판정 시점이 아니다. 조건 대기 때문에 슬롯 공유 관측이 미확정이면 수신·상태 표현에도 기존 `SlotObservationIncomplete`가 적용된다.
 
 ## 14. Studio 검사 사실 (T017)
 
@@ -385,6 +468,8 @@ PersistentRelations는 문서 전체의 역할·키·순서 미확정을 계속 
 | `ReferenceBeforeDefinition` | T015 context 연결 중 참조가 있는 것. 계산된 `ReferenceWithoutDefinition`만 해당함이다. 정의 자체는 이 검사의 대상이 아니다(문서 02 §3 L60, HC-109). |
 
 waitTime 부호·소수·단위·둘레 공백·대소문자 후보·중복·문법 불명은 검사 불가다. 기존 `WaitTimeNotation`, `DocumentInput`, `AmbiguousWaitTime` 등을 보존하며 규칙은 Q-43을 가리킨다. ASCII 숫자의 u64 범위 초과도 `WaitTimeOverflow`이며 값을 만들지 않는다. waitTime 키가 없다고 확정되는 행은 **분류와 관계없이 대상 목록에 넣지 않는다**. WindowTime이 빈 값이나 미확정이어도 명시 waitTime 검사로 바뀌지 않는다. 분류를 모르는 행에 명시 waitTime 키가 있으면 Wait 여부를 검사할 수 없어 분류 사유를 가진 검사 불가 항목을 낸다. 키가 있는지 정할 수 없으면(Params 판독 불가, 대소문자 후보 등) 대상에서 빼지 않고 `DocumentInput`의 판독 사유를 가진 검사 불가 항목을 낸다. 키 유무는 Wait의 직접 대기와 같은 `Params::lookup("waitTime")`으로 읽으며 표기 규칙을 추가하지 않는다(Q-43). 알려진 Action·Expect는 기존처럼 이 검사의 대상이 아니다.
+
+T035의 조건 최대 대기 값을 이 검사에 넣지 않는다. 공급 키 누락·빈 최대값·0은 조건 상한의 미확정 이유일 뿐 timeout 필수 위반이나 build 오류 판정이 아니다. Wait 분류와 대기 성격이 충돌한 행의 명시 waitTime은 직접 대기의 불일치 이유 때문에 검사 불가로 남는다.
 
 자원·context는 연결 상태가 미확정이면 그 이유 목록을 그대로 잇는다. `RelationParticipationIncomplete`는 `unknown_roles` 및 키 불명 이벤트, `RelationOrderIncomplete`는 `gaps`, `RelationSlotOrderUnspecified`는 영역·키·슬롯의 `unordered_groups`를 따라간다. 끝점이 없다는 것만으로 시작/정의 부재를 단정하지 않는다. 모든 연결의 `ConnectionCertainty::Candidate`도 유지한다(HC-069). 역할 미제공·빈 목록·Other 때문에 아예 연결이 없는 행도 빠지지 않도록 각 `unknown_roles` 항목에서 자원·참조 검사 불가를 각각 낸다(HC-190).
 
@@ -436,3 +521,12 @@ fn prepare_analysis(document: &Document, catalog: Option<&Catalog>) -> Analysis 
 새 출력은 행 N, 공급 역할 이벤트 R에 대해 O(N+R)개다. 증거는 행당 최대 하나이며 직접 근거 행은 하나, 공유 관측 원인은 슬롯 표에 한 번 둔다. 검사는 명시 Wait/분류 미확정 행, 자원 연결, context 참조 연결, 역할 미확정 항목당 상수 개다. 모든 시작×종료 또는 원인 행×Expect 조합을 저장하지 않는다. 공급 원문·근거 자체의 크기는 입력 크기에 포함하며, 기존 Plan/Relations 비용은 그대로다. 결과의 계획과 관계는 한 번씩만 계산한다.
 
 측정 명령은 `cargo run --release --locked -p hbs_plan --example measure_analysis`다. 1만 가짜 행, 증거 세 종류·Other·미제공, 자원·context와 명시 waitTime=0을 포함한다. 워밍업 1회 뒤 7회이며 `calculate_analysis` 전체(계획·관계·증거·검사·입력 복사)를 잰다. 파싱과 결과 해제는 제외한다. 증거와 검사의 합산 계산 경로 측정이며 각 단계만의 순수 시간으로 해석하지 않는다. 표본 간 결과를 누적하지 않고 시간 통과 기준도 없다. 실제 수치는 작업 보고서에 남긴다.
+
+## 16. T035 fixture·검증
+
+- `fixtures/conditional_wait.rs`: 읽을 수 있는 가짜 Params 키와 조건 대기 성격을 공급하는 테스트 전용 fixture. 분류 미제공인 기본 경우를 포함한다. 다른 트랙도 기존 fixture처럼 `#[path]`로 포함해 사용할 수 있다. 제품 fallback이 아니다.
+- `tests/conditional_wait.rs`: T034의 `hbs_catalog/fixtures/waits.rs`를 수정 없이 포함한다. 다섯 공급 상태, 별도 가짜 공급자의 유효 상한·alias·근거, 분류 조합, 키 글자 보존·판독 불가·값 표기, 슬롯 cycle 미정, 직접 대기와의 분리, 이름/키에서 추론하지 않음을 검증한다.
+- `tests/conditional_wait_properties.rs`: 작은 임의 문서와 Direct·Conditional·Other·미제공을 섞은 명령 지식에서 계산의 결정성·총체성과 미확정 이유 보존을 확인한다. 입력을 작게 제한하고 결과 이력을 누적하지 않는다.
+- `tests/checks.rs`: T031 r1 F1의 `waitTime` 존재 판독을 보강한다. `ParamKeyCase`, `SurroundingWhitespace`, `InvalidParamPair`, `EmptyParamPair`, `MalformedRow`를 분류 미확정 명령과 원문 Wait 행에서 확인한다. 잘못된 CSV 때문에 분류 자체가 불가능한 경우도 원문과 문서 판독 이유를 유지한다. 공백·빈 쌍만 키 부재로 건너뛰는 M9·M10 변이의 실패 확인은 T035 보고서에 남긴다.
+
+T013·T015·T017·T031의 기존 기대값은 바꾸지 않는다. 새로운 시간 사실은 행마다 상수 개이며 모든 상한의 합계나 행 사이 시간축을 만들지 않는다. 공급 문자열·근거 크기는 입력 크기에 포함한다. 검증 진입점은 T035 지시서를 전달한 gate이며 실제 hilbench 연동 확인을 대신하지 않는다.
