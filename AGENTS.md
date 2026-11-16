@@ -1,6 +1,6 @@
 # hbstudio 에이전트 지침
 
-Instruction-Rev: 3
+Instruction-Rev: 4
 
 이 저장소에서 일하는 모든 에이전트의 공통 지침이다. Codex 개발자에게는 이 파일이 역할 문서 전부다. Claude 세션(매니저, 리뷰어)은 `CLAUDE.md`가 가리키는 역할 문서를 더 읽는다. 이 파일을 고치는 것은 매니저뿐이다.
 
@@ -75,7 +75,7 @@ Instruction-Rev: 3
 - Windows 11. 셸은 Windows PowerShell 5.1이다. `&&`, `||`, 삼항 연산자가 없다.
 - `.ps1` 파일은 ASCII로만 쓴다. PowerShell 5.1은 BOM 없는 UTF-8 파일을 ANSI로 읽어서 한글이 깨지고 구문이 망가질 수 있다.
 - 새 셸에서는 먼저 `.\ops\env.ps1`을 실행한다. cargo를 PATH에 넣고 툴체인이 Rust 1.98.1 MSVC인지 확인한다. 이 PC의 기본 툴체인은 GNU라서, 확인 없이 빌드하면 gpui가 없는 모듈은 틀린 툴체인으로 조용히 통과한다. 스크립트가 실패하면 고치려 하지 말고 보고한다.
-- 검증은 gate 하나로 한다: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1`. gate가 아직 없는 초기 작업은 지시서에 적힌 검증 명령을 따른다.
+- 검증은 gate 하나로 한다: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Brief <지시서 경로>`. 지시서 경로를 주지 않으면 gate는 입력 단계에서 실패한다. 독립 워크스페이스로 두는 스파이크(`spikes\`)는 gate 대상이 아니고 지시서에 적힌 검증 명령을 따른다.
 - 빌드 산출물은 자기 worktree의 `target\`에 둔다. `CARGO_TARGET_DIR`과 `RUSTUP_TOOLCHAIN`을 설정하지 않는다. 내려받은 것, 실행 기록, 로컬 계획 파일처럼 커밋하지 않는 생성물도 `target\` 아래에 둔다. 브랜치에만 있는 `.gitignore`로 가린 파일은 다른 작업 브랜치로 옮기면 untracked가 되어 gate에 걸린다.
 - "Blocking waiting for file lock"과 gpui 첫 빌드의 긴 시간은 정상이다. 실행 중인 앱이 exe를 잡고 있으면 링크가 실패한다(LNK1104). 테스트가 띄운 프로세스는 테스트가 끝낸다.
 

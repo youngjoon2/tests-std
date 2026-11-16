@@ -34,14 +34,14 @@ REGATE T012 r1 sha=<커밋> main=<새 main 커밋> out=<재게이트 파일 경�
 보고서의 gate 결과를 믿지 않는다. 직접 돌린다. 리뷰 대상은 브랜치 이름이 아니라 **보고된 커밋 해시**다.
 
 ```powershell
-$wt = 'D:\hbstudio-wt\review'; $sha = '<보고된 커밋>'
+$wt = 'D:\hbstudio-wt\review'; $sha = '<보고된 커밋>'; $brief = '<지시서 경로>'
 git -C $wt status --porcelain                          # 0. 비어 있어야 한다
 $main = git -C D:\hbstudio rev-parse main              # 1. 현재 main 커밋 = main_at_review
 git -C $wt switch --detach $main                       # 2. detached로 main에 선다
 git -C $wt merge --no-ff --no-edit $sha                # 3. 시험 병합(버리는 커밋)
 git -C $wt rev-parse 'HEAD^{tree}'                     # 4. merge_tree
 Set-Location $wt; D:\hbstudio\ops\env.ps1              # 5. 툴체인 확인 뒤 main의 gate
-powershell -NoProfile -ExecutionPolicy Bypass -File D:\hbstudio\tools\gate.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File D:\hbstudio\tools\gate.ps1 -Tree $wt -Brief $brief -ChangeBase $main
 git -C $wt diff "$main...$sha"                         # 6. 전체 diff
 ```
 
@@ -51,13 +51,15 @@ git -C $wt diff "$main...$sha"                         # 6. 전체 diff
 | 1~2 | 요청을 받은 시점의 main을 적는다. review worktree는 항상 detached다 |
 | 3 | 충돌하면 `git -C $wt merge --abort` 하고 충돌을 풀지 않는다. `merge_tree: conflict`, 판정 "판단 불가"로 쓴다. 커밋 훅이 시험 병합을 막으면 우회하지 말고 매니저에게 알린다 |
 | 4 | 병합 결과 트리 해시를 적는다. 매니저가 실제 병합 뒤 이 값과 대조한다 |
-| 5 | **main에 있는 gate 사본**으로 시험 병합 트리를 검사한다. 작업 브랜치 안의 gate는 쓰지 않는다. 위 호출 형식은 gate가 현재 폴더를 검사한다는 가정이다. gate 작업이 병합되면 `workflow.md` 7절에 적힌 형식을 따른다. 출력은 리뷰 파일에 그대로 붙인다 |
+| 5 | **main에 있는 gate 사본**으로 시험 병합 트리를 검사한다. 작업 브랜치 안의 gate는 쓰지 않는다. 호출 형식과 인자의 뜻은 `workflow.md` 7절에 있다. `-ChangeBase`는 1단계에서 적은 main 커밋의 전체 해시다. 빼면 main 쪽 변경이 범위 밖으로 잡혀 실패한다. 정책 파일(`deny.toml`)도 gate가 있는 main 쪽 사본이 쓰인다. 출력은 리뷰 파일에 그대로 붙인다 |
 | 6 | diff를 처음부터 끝까지 읽는다. 바뀐 파일은 병합된 상태로도 읽는다. `git -C $wt diff --stat "$main...$sha"`로 바뀐 경로가 지시서의 수정 가능 경로 안인지 본다 |
 | 7 | 문서의 주의 사항에서 뽑은 입력으로 찔러 본다(5절) |
 
 - `env.ps1`은 review worktree로 이동한 뒤, gate와 같은 PowerShell 호출 안에서 실행한다. 툴체인 지정이 폴더 기준이고 도구 호출 사이에 셸 상태가 남지 않기 때문이다. `hbstudio env OK`가 나오지 않으면 gate를 돌리지 않는다.
 - 찔러 보려고 만든 파일은 review worktree 안에만 두고, 커밋하지 않고, 끝나면 지운다. 재현에 필요한 입력은 리뷰 파일에 적는다.
-- gate가 main에 없는 동안(gate를 만드는 첫 작업이 병합되기 전)에는 지시서에 적힌 검증 명령을 시험 병합 트리에서 실행한다. gate를 만드는 작업에서는 후보 커밋의 gate를 먼저 읽어 검토한 뒤 실행한다. 리뷰 파일에 그 사실을 적는다.
+- gate는 T001(2026-11-16 병합, main 161acc6)로 main에 들어왔다. 작업이 gate나 정책 파일(`tools\`, `deny.toml`)을 고치는 경우에는 main의 사본으로 검사한 뒤, 후보 커밋의 사본을 읽어 검토하고 그것으로도 돌려 본다. 리뷰 파일에 어느 사본으로 돌렸는지 적는다.
+- 병합하지 않는 스파이크(독립 워크스페이스)는 gate 대상이 아니다. 지시서 "보고" 절의 검증 명령을 쓴다.
+- `cargo deny`를 gate 밖에서 직접 돌리면 `publish = false`인 외부 패키지가 라이선스 검사에서 빠진다(`workflow.md` 7절). 라이선스 판정은 gate의 출력으로 한다.
 - gate가 실행되지 않으면(툴체인, 빌드 환경) 판정은 "판단 불가"다. 통과한 것으로도 실패한 것으로도 쓰지 않는다.
 
 ## 4. 무엇을 보는가

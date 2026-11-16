@@ -192,22 +192,41 @@ updated: <일시> | Instruction-Rev: <N> | main@<커밋> | origin: 미인증 | �
 
 ## 7. gate
 
-gate는 스크립트 하나(`tools\gate.ps1`)다. 첫 작업에서 개발자가 만든다. 검사 순서는 계획 6.2가 정한다.
+gate는 스크립트 하나(`tools\gate.ps1`)다. T001에서 만들었고 2026-11-16에 main(161acc6)에 들어왔다. 검사 순서는 계획 6.2가 정한다.
 
-| 순서 | 검사 | 이유 |
-|---|---|---|
-| 1 | 호스트가 MSVC인지 | 기계 기본값이 GNU다. 순수 모듈은 틀린 툴체인에서도 조용히 통과한다 |
-| 2 | 형식 검사 | 소스의 LF는 rustfmt와 gate가 강제한다(8절) |
-| 3 | clippy 경고 0 | |
-| 4 | 전체 테스트 | |
-| 5 | 라이선스·출처 검사 | 허용 라이선스와 허용 출처(`docs\architecture\dependencies.md`) 밖의 의존성을 막는다 |
-| 6 | 변경 경로 검사 | 변경이 지시서의 수정 가능 경로 안인지, 보호 경로를 건드리지 않았는지 |
+| 순서 | 단계 이름 | 검사 | 이유 |
+|---|---|---|---|
+| 0 | inputs | 지시서와 검사 대상 트리, 기준 커밋을 확인한다 | 입력이 틀리면 빌드를 시작하지 않는다 |
+| 1 | toolchain | Rust 1.98.1, 호스트가 MSVC인지 | 기계 기본값이 GNU다. 순수 모듈은 틀린 툴체인에서도 조용히 통과한다 |
+| 2 | format | 소스의 LF, `.ps1`의 ASCII, rustfmt | 소스의 LF는 rustfmt와 gate가 강제한다(8절) |
+| 3 | clippy | 경고 0. 테스트 밖의 unwrap, expect, dbg!, todo! 거부 | |
+| 4 | tests | 전체 테스트 | |
+| 5 | dependencies | 순수 계층의 외부 의존(R1)과 모듈 사이의 의존 방향, 라이선스·출처 | 허용 라이선스와 허용 출처(`docs\architecture\dependencies.md`) 밖의 의존성을 막는다 |
+| 6 | paths | 변경이 지시서의 수정 가능 경로 안인지, 허용되지 않은 보호 경로를 건드리지 않았는지. 커밋, index, 작업 트리, untracked를 모두 본다 | |
 
-- 개발자는 보고 전에 자기 worktree에서 돌린다: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1`(`AGENTS.md` 5절).
-- **리뷰어와 매니저는 항상 main에 있는 사본을 실행한다.** 검사 대상은 시험 병합 트리다. 작업 브랜치가 gate를 고쳤더라도 그 사본은 쓰지 않는다. gate를 통과하지 않은 트리는 main에 올라가지 않는다.
+호출 형식:
+
+```powershell
+# 개발자: 자기 worktree에서, 보고하기 전에
+. .\ops\env.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Brief <지시서 경로>
+
+# 리뷰어와 매니저: main의 사본으로 시험 병합 트리를 검사한다
+Set-Location <검사할 worktree>; D:\hbstudio\ops\env.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File D:\hbstudio\tools\gate.ps1 -Tree <검사할 worktree> -Brief <지시서 경로> -ChangeBase <시험 병합의 기준인 main 커밋의 전체 해시>
+```
+
+- 종료 코드는 통과 0, 실패 1이다. 실패하면 `[gate] FAIL [단계]: 이유`가 나온다.
+- `-Brief`는 필수다. gate는 지시서의 "수정 가능 경로"와 "이번에 허용하는 보호 경로" 절을 읽는다. 허용할 보호 경로가 없으면 그 절에 `- 없음`이라고 쓴다. 절이 비어 있으면 inputs 단계에서 실패한다.
+- `-ChangeBase`가 없으면 지시서의 `base` 커밋부터의 변경을 본다. 시험 병합 트리에서는 반드시 준다. 빼면 그사이 main에 들어온 변경이 범위 밖으로 잡혀 실패한다.
+- 정책 파일(`deny.toml`)은 검사 대상 트리가 아니라 gate 스크립트가 있는 쪽의 사본이 쓰인다.
+- **리뷰어와 매니저는 항상 main에 있는 사본을 실행한다.** 검사 대상은 시험 병합 트리다. 작업 브랜치가 gate를 고쳤더라도 그 사본으로 판정하지 않는다. gate를 통과하지 않은 트리는 main에 올라가지 않는다.
+- 라이선스·출처 검사는 gate를 거칠 때만 온전하다. gate가 외부 패키지의 `publish` 제한을 푼 metadata를 cargo-deny에 넘기기 때문이다. `deny.toml`만으로 `cargo deny`를 직접 돌리면 `publish = false`인 외부 패키지가 검사에서 빠진다.
+- 새 워크스페이스 모듈은 gate 안의 모듈 분류(계층과 허용되는 의존)에 올라 있어야 통과한다. 없으면 `Unclassified workspace module`로 실패한다. 모듈을 더하는 작업의 지시서는 `tools/gate.ps1`을 허용 보호 경로에 넣는다.
+- `tools\test-gate.ps1 -Brief <지시서 경로>`는 gate 자체의 회귀 시험이다. 금지된 변경을 하나씩 주입해 gate가 실패하는지 본다. gate를 고치는 작업에서 돌린다. worktree를 잠깐씩 바꿨다가 되돌리므로 그 worktree를 혼자 쓸 때만 돌린다.
+- 독립 워크스페이스로 두는 스파이크(`spikes\`)는 gate 대상이 아니다. 지시서에 적힌 검증 명령을 쓴다.
 - 절차는 가볍게 둔다. 회차마다 개발자 한 번, 리뷰어 한 번이다. 증빙 묶음이나 추가 도구는 문제가 실제로 생길 때 넣는다(계획 6.7).
-- gate에 요구하는 것: 스크립트가 있는 곳과 검사 대상 트리가 달라도 동작한다. 실패하면 0이 아닌 종료 코드와 실패한 단계를 낸다. 내부 구현은 담당 개발자가 설계한다.
-- **아직 정해지지 않은 것**: main의 사본으로 다른 worktree를 검사하는 호출 형식, 지시서를 gate에 알려 주는 방법. gate 작업이 병합되면 매니저가 이 절에 적는다.
+- gate가 기계로 잡지 않아 리뷰어가 diff로 보는 것(T001 리뷰의 관찰. 후속 작업 후보다): 이유 없는 `#[allow]`, `clippy.toml`·`rustfmt.toml`의 변경, gpui 계열이 같은 커밋인지.
 
 ## 8. git 규칙 (모두)
 
