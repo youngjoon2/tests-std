@@ -75,7 +75,8 @@ hbstudio 구조 가운데 매니저가 고정하는 부분(계층, 모듈의 책
 UI      hbstudio ─▶ hbs_view_* ─▶ hbs_shell, hbs_ui
 모델    hbs_project
 IO      hbs_hilbench, hbs_agent ─▶ hbs_rpc
-순수    hbs_debug ─▶ hbs_plan ─▶ hbs_doc, hbs_catalog
+순수    hbs_debug ─▶ hbs_plan, hbs_doc, hbs_catalog
+        hbs_plan  ─▶ hbs_doc, hbs_catalog
 ```
 
 의존은 아래 줄(더 순수한 계층)로, 같은 줄 안에서는 화살표 방향으로만 향한다. 위 줄을 향하는 의존은 없다. 같은 계층 안의 화살표는 초안이다. 리뷰어는 아래 다섯 규칙을 기계적으로 확인한다.
@@ -89,6 +90,7 @@ IO      hbs_hilbench, hbs_agent ─▶ hbs_rpc
 | R5 | 매니페스트와 Cargo.lock은 지시서에 명시된 경우에만 바뀐다. 매니페스트가 곧 허용된 의존 목록이다 | diff의 파일 목록을 지시서와 대조(gate의 보호 경로 검사) |
 
 보충:
+- `hbs_debug`는 일반 의존과 dev 의존 모두 `hbs_plan`, `hbs_doc`, `hbs_catalog`를 직접 참조할 수 있다. 이 세 모듈에서 `hbs_debug`로 향하는 역방향 의존은 허용하지 않는다.
 - R1의 기준은 일반 의존이다. 개발 전용 proptest는 dev 의존으로 순수 모듈의 테스트에 쓸 수 있다(`dependencies.md`).
 - R3이 말하는 문자열은 연동 인터페이스의 것이다. CSV 형식 어휘(문서 02 §1의 컬럼 이름 등)는 `hbs_doc` 소관이다.
 - 4장 표에서 따라 나오는 것: `hbs_ui`는 다른 `hbs_*` 모듈을 참조하지 않는다. `hbs_shell`은 특정 패널이나 도메인 타입을 참조하지 않는다. `hbs_project`는 UI 모듈을 참조하지 않는다. 뷰는 `hbs_project`, 순수 모듈, `hbs_ui`, `hbs_shell`을 쓸 수 있다.
