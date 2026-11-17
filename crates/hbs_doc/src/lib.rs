@@ -25,6 +25,7 @@
 mod csv;
 mod diff;
 mod edit;
+mod generated;
 mod lookup;
 mod model;
 mod params;
@@ -33,6 +34,7 @@ pub mod fixtures;
 pub use csv::Cell;
 pub use diff::*;
 pub use edit::*;
+pub use generated::{GeneratedDocument, GeneratedDocumentError};
 pub use lookup::*;
 pub use model::*;
 pub use params::{ParamLookup, ParamPair, ParamValue, Params};
