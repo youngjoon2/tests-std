@@ -1,11 +1,11 @@
 # BOARD
-updated: 2026-11-18 08:03 | Instruction-Rev: 13 | main@e63c6b7 | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-18 08:23 | Instruction-Rev: 13 | main@e63c6b7 | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
 ## 사용자 요약
 - main에 있는 것: M1~M4의 코어 전부, M5·M6의 앞 조각들(T043: AI용 조회 전용 지식 통로, T053: 실행 상태, T046: AI 대화와 턴의 조율, T062: 붙인 범위와 프롬프트, "모른다"고 밝힌 값), UI 조각들(T049: gpui와 빈 창, T054: 위젯 키트 1차와 견본 창, T055: 셸, T058: 한글 입력창, T068: 콤보박스와 자동완성. 17:55 병합), 화면이 쓸 모델 서비스(T061), 연결 종료 통지(T063), 다이어그램 뷰 1차(T066과 경미 수정 T069. 아직 실행 파일에 잇지 않았다), revision의 표시 글자(T070. 18:28 병합), 설정 1차(T067. 18:39 병합. 설정 파일과 설정 화면. 실행 파일에 잇기는 조립 2차), 키트 스크롤 막대(T071. 18:45 병합. 뷰에서 켜기는 조립 2차), 저작 형식 1차(T072. 19:53 병합. 형식 명세와 순수 모듈. 화면과 파일 열기는 F2·F3), 탐색 뷰(T065. 20:38 병합. 폴더 열기와 전환, 파일 안의 TC, 검색), 제안 P11 문서(20:38), 창을 닫을 때의 미저장 확인(T073. 21:03 병합), 명령 지식 공급 1차(T074. 21:12 병합. 실행 파일 조립은 조립 2차), 접점 1의 "행 바로 뒤" 위치(T076. 21:36 병합), P11 계약(T078. 22:00 병합), gate 병렬 수 2(T080. 22:28 병합. AGENTS.md와 reviewer.md도 -j 2, Instruction-Rev 13), 저작 형식 2차(T081. 23:03 병합. CSV 가져오기와 형식의 편집 모델), 모델의 슬롯 명령(T075 M2-B. 23:12 병합), 명령 카드 조회(T084. 00:22 병합), 생성 문서의 행 ID(T083. 00:34 병합), 카드 캐시(T085. 00:51 병합), 저작 형식 3차 1부(T082. 02:08 병합. 모델에서 .hbtc 열기, 편집, 저장과 생성 CSV), 저작 형식 3차 2부(T086. 03:13 병합. 형식의 슬롯 명령, 위치 옮기기, 실행 기록, Wait 경고), M7 가정 행과 P1 고침(03:13), M7 live 디버그 클라이언트 1차(T087. 04:09 병합. P1 디버그 제어의 클라이언트와 대역), AI 대화의 모델 연결 1차(T093. 08:03 병합. 대화 서비스와 지식 스냅샷. 실행 줄은 뒤), P4 가정 행 HC-236~240(08:03), RESULT 파일 읽기 1차(T092. 07:16 병합. 받은 바이트의 해석기. HC-225에 인코딩 정책), 규칙 3 복구(T091. 06:48 병합. 이벤트 슬롯과 조회 이름을 연동 모듈로. HC-235에 Studio의 슬롯 소비 규칙), 형태 probe 1차(T089. 06:27 병합. 사용자가 hilbench가 있는 PC에서 한 번 돌리는 보고 실행 파일), M7 3차(T090. 06:08 병합. `hbs_project`의 디버그 연결. 화면은 다음), M7 2차(T088. 04:37 병합. `hbs_debug`의 live 방식. 모델 연결과 화면은 다음), 원문 뷰(T064. 18:11 병합. 첫 제품 화면: 실행 파일에서 CSV를 열고 줄을 고치고 저장한다). 실제 hilbench 연동은 전부 미검증이다(대역과 가짜 서버로만 확인).
-- 작업 중: dev-a T094(P4 원본 행 식별자 계약: 클라이언트, 대역, 계약 시험). 리뷰 중: T077 r2(슬롯 뷰, reviewer-hbstudio-3. gate가 메모리 부족으로 멈춰 **사용자의 재실행 답을 reviewer-hbstudio-3 창에서 기다린다**), T079(탐색 뷰 문구, reviewer-hbstudio-3, T077 뒤). 다음: dev-a P4 원본 행 식별자 계약 또는 RESULT 읽기(`notes\drafts\core-next-candidates.md`), dev-b 조립 2차(T077 병합 뒤) → M2-C → M2-C2 → M2-D.
+- 작업 중: dev-a T094(P4 원본 행 식별자 계약: 클라이언트, 대역, 계약 시험). 리뷰 중: T077 r2(슬롯 뷰, reviewer-hbstudio-3. 08:0x 사용자가 gate 재실행을 허용했다. 결정 기록 46), T079(탐색 뷰 문구, reviewer-hbstudio-3, T077 뒤). 다음: dev-a P4 원본 행 식별자 계약 또는 RESULT 읽기(`notes\drafts\core-next-candidates.md`), dev-b 조립 2차(T077 병합 뒤) → M2-C → M2-C2 → M2-D.
 - 17:5x 사용자 결정(중간 요구사항 다섯, 결정 기록 29): 네 질문 모두 권고대로. 18:24에 main에 반영했다(70e5b20, Instruction-Rev 11): ADR 0013(프로필은 hilbench에 기능으로 요청, P9), ADR 0014(저작 형식 `.hbtc`와 생성 CSV, P10), 요구사항 PRF·FMT·NFR-8, `quality-rules.md` 1장의 반응성 목표 R1~R6, 로드맵의 저작 형식 F1~F5. P9·P10은 기존 제안서와 함께 사용자가 hilbench 쪽에 전한다.
 - 사용자 확인이 기다린다: 셸·창·원문 뷰(약 10분 + 10분. 새 release 준비됨), 키트 견본·한글 입력·콤보박스(약 9분 + 15분 + 10분. 새 release 견본 준비됨). 아래 표.
 - 13:2x 사용자 결정: lock을 바꾸는 작업도 바꾸는 패키지 항목이 다르고 새 외부 패키지가 겹치지 않으면 함께 진행한다. 개발 → 리뷰 → 수정 밖의 절차는 가볍게 한다.
@@ -18,16 +18,14 @@ updated: 2026-11-18 08:03 | Instruction-Rev: 13 | main@e63c6b7 | origin: 동기 
 | 키트 견본, 한글 입력, 콤보박스 (약 9분 + 15분 + 10분. 나눠 해도 된다) | 견본 하나로 셋 다 본다: `D:\hbstudio-wt\review\target\usercheck\gallery-73713b6.exe`(main 73713b6의 release, SHA-256 `01B79F27E9C09836374E394914ADCD91EB4D36FCF844E8D17277304DAF09090A`). 옛 견본(main 2f99783)은 쓰지 않는다. 점검표 셋: 키트 12항목은 `tasks\T054-widget-kit\report-r1.md`의 "사용자 확인 필요", 한글 입력 15항목은 `tasks\T058-text-input\report-r2.md`의 "사용자 IME 점검표"(메모장과 같은 순서로 비교한다. 그 표의 실행 명령 대신 이 release를 쓴다), 콤보박스 7항목은 `tasks\T068-kit-combobox\report-r1.md`의 "사용자 확인 필요"(그 표의 debug 경로 대신 이 release를 쓴다) | 항목마다 정상 / 문제 / 미확인(한글 입력은 같음 / 다름 / 확인 못함). 한글 입력 10번(다른 창으로 갔다 복귀할 때 "한한" 중복)은 알려진 한계를 실제로 보는 항목이다 |
 
 ## 결정 대기
-1. **Codex를 Studio 안에서 쓸 때 어댑터가 띄울 Codex CLI의 경로(`CODEX_PATH`)를 어디서 받을지**(07:3x, 사용자. ADR 0012 정하지 않은 것 1). 지금 설정 여덟 개(ADR 0011)에 그 칸이 없다. 권고: 설정에 한 칸을 더한다(ADR 0011을 대체). 실행 줄 작업(A4) 전에 정한다. 매니저 몫인 전용 `CODEX_HOME`의 자리는 결정 기록 45.
-
-그 밖에는 없다. 17:5x에 사용자가 18·19를 권고대로 정했다(결정 기록 29). 16:5x의 결정(옛 2·5·6·7·8·9·11·12·14·17번을 권고대로)은 결정 기록 27.
+없다. 08:0x에 사용자가 Codex CLI 경로(설정창에서 입력, 설정창은 Zed를 기준)와 T077 gate 재실행 허용을 정했다(결정 기록 46). 17:5x에 사용자가 18·19를 권고대로 정했다(결정 기록 29). 16:5x의 결정(옛 2·5·6·7·8·9·11·12·14·17번을 권고대로)은 결정 기록 27.
 
 ## 세션
 | 세션 | 종류 | pane | 작업 폴더 | 지금 | last_seq |
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
-| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | 초안 담당. 대기 | - |
-| reviewer-hbstudio-3 | claude | w1:p9 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-3`) | UI(dev-b) 짝. T077 r2 리뷰(gate 재실행을 사용자에게 물었다). 다음: T079, 조립 2차 | - |
+| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | 초안 담당. 설정 문서 초안과 작업 제안(결정 기록 46) | - |
+| reviewer-hbstudio-3 | claude | w1:p9 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-3`) | UI(dev-b) 짝. T077 r2 리뷰(08:0x 재실행 허용을 전했다). 다음: T079, 조립 2차 | - |
 | reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | 코어(dev-a) 짝. T094를 지켜본다 | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T094 r1 (P4 계약, 08:03) | 1803 |
 | dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | 쉰다(22:1x. T080 보고). 조립 2차는 T077 병합 뒤(메모리를 아끼려고 그사이 새 일을 주지 않는다) | - |
