@@ -86,12 +86,14 @@ fn prepare(document: &Document, catalog: Option<&Catalog>) -> Plan {
 | 항목 | 포함하는 것 | 포함하지 않는 것 / 보장하지 않는 것 |
 |---|---|---|
 | `rules: Vec<Rule>` | 그 사실을 도출하는 데 적용한 아래 표의 규칙 전부. `Rule::reference()`가 문서 절·줄, HC ID와 Studio 결정의 출처를 준다. | 다른 사실에만 적용한 규칙, 입력 상태 때문에 적용하지 않은 분기, 이름에서 추측한 규칙을 더하지 않는다. |
-| `assumptions: Vec<&'static str>` | 문서 판독·Studio 계산에서 그 사실이 기댄 HC ID 가운데 가정 대장의 상태가 **가정**인 행 전부. 그 사실에 쓰지 않은 가정 행은 넣지 않는다. | **문서 명시** 행은 `Rule::reference()`로 드러낸다. 그 ID가 이 목록에도 있는지 없는지는 약속하지 않는다. 공급값의 `Evidence` 안에 있는 HC ID를 이 목록으로 옮겨 세지 않으며, 규칙의 참조에 적힌 HC 전체를 복사하는 목록도 아니다. |
+| `assumptions: Vec<&'static str>` | 문서 판독·Studio 계산에서 그 사실이 기댄 HC ID 가운데 가정 대장의 상태가 **가정**인 행 전부. 그 사실에 쓰지 않은 가정 행은 넣지 않는다. | **문서 명시** 행은 `Rule::reference()`로 드러낸다. 그 ID가 이 목록에도 있는지 없는지는 약속하지 않는다. 공급값의 `Evidence`에 있다는 이유만으로 HC ID를 자동 복사하지 않으며, 규칙의 참조에 적힌 HC 전체를 복사하는 목록도 아니다. 공급 근거와 같은 ID라도 계산 자체가 기댄 가정이면 이 목록에도 남긴다. |
 | `catalog_evidence: Vec<Evidence>` | 실제 사용한 이름·alias 조회의 비교 정책과 일치 근거, 사용한 공급 분류·역할·증거 종류·대기 성격·키 정보의 근거 전부. `Evidence` 값과 그 안의 미검증 HC ID 목록을 보존한다. | 사용하지 않은 공급 필드나 다른 명령의 근거는 넣지 않는다. 미제공 값의 근거를 만들어 넣거나, 미검증을 확인됨으로 바꾸거나, 문서 판독·Studio 계산의 가정을 공급 근거로 바꾸지 않는다. |
 
 가정 대장 §0의 상태 표를 그대로 사용하며 이 접점이 상태를 재분류하지 않는다. 특히 `assumptions`의 완전성과 정확성은 **가정** 상태 행에 대한 약속이다. 문서 명시 행의 포함 여부가 달라도 그 약속 위반은 아니지만, 포함된 ID를 중복시키면 중복 금지 위반이다. 목록의 존재나 부재는 실제 연동 확인을 뜻하지 않는다.
 
 사실의 근거는 그 사실이 직접 수행한 단계와 이 문서에서 함께 전달하도록 정한 입력 사실의 근거다. 다른 사실에 간접 참조만 두는 경우에는 그 참조를 따라 근거를 읽으며 목록을 전부 복제하지 않는다. 예를 들어 13절의 증거 표현은 공유 관측 근거를 `slot`으로 참조한다. 공급 근거의 HC가 **가정** 상태여도 `catalog_evidence`와 계산 가정의 `assumptions`는 별개 목록이다.
+
+공급된 의미를 기계적으로 읽을 수 있다는 계산 가정은 공급자가 붙인 `Evidence`와 독립적이다. `CatalogClassification`을 적용한 사실은 HC-154에, `CatalogRoles`·`CatalogEvidence`를 적용한 사실은 HC-190에, `CatalogWaitBehavior`를 적용한 사실은 HC-213에 기대므로 해당 ID를 `assumptions`에 싣는다. 값이 미제공이거나 분류·조회가 미확정이어도 적용한 규칙의 가정은 남는다. 공급 근거가 `Evidence::Confirmed`이거나 다른 HC ID를 가진 `Evidence::Unverified`여도 이 계산 가정은 빠지지 않는다. 같은 ID가 공급 근거에도 있으면 두 목록에서 각각의 의미로 보존하며, 한쪽의 존재가 다른 쪽을 대신하지 않는다.
 
 ### 3.1 규칙 목록
 
@@ -102,7 +104,7 @@ fn prepare(document: &Document, catalog: Option<&Catalog>) -> Plan {
 |---|---|---|---|
 | `NumericSlotOrder` | 읽힌 TC#·Sequence의 숫자 순서로 슬롯을 정렬한다(4절). | `문서 03 §1 L8; HC-040, HC-149` | `ExecutionOrder::basis`. 10절의 역할·연결에서 쓰는 숫자 슬롯 순서 근거에도 전달한다. |
 | `FileRowOrder` | 슬롯의 행을 파일 순서로 두되 실행 순서는 Action/Wait에만 적용한다(4·10.2절). | `문서 03 §1 L9; HC-041, HC-149` | `ExecutionOrder::basis`, 슬롯 `action_order`와 `observation`. 관계에서 Action/Wait 순서를 사용하는 이벤트의 `position`과 순서 미확정 그룹의 `order`. |
-| `CatalogClassification` | 이름 조회에서 공급된 분류만 읽고 미제공·모르는 분류를 유지한다(3·7절). | `interfaces.md 4.6; HC-059, HC-154` | 행 `classification`과 그 분류를 쓰는 직접 대기·상한·슬롯·관계·증거·검사 사실. |
+| `CatalogClassification` | HC-154에 기대어 이름 조회에서 공급된 분류만 읽고 미제공·모르는 분류를 유지한다(3·7절). | `interfaces.md 4.6; HC-059, HC-154` | 행 `classification`과 그 분류를 쓰는 직접 대기·상한·슬롯·관계·증거·검사 사실. 이 규칙을 적용하거나 그 근거를 전달받은 사실은 HC-154를 `assumptions`에 보존한다. |
 | `WindowTimeInput` | 문서가 판독한 WindowTime 입력을 별도 계획 시간 사실로 읽는다(5절). | `문서 02 §1 L20; HC-187` | 행 `window`. 이를 쓰는 슬롯 `observation`과 WindowTime 출처의 `direct_wait`. |
 | `EmptyWindowTimeIsZero` | 빈 WindowTime 또는 빈 값으로 읽힌 dash를 0ms로 해석한다(5절). | `문서 02 §1 L20; HC-020` | 해당 입력의 `window`와 이를 사용하는 시간 사실. 숫자 0 입력에는 적용하지 않는다. |
 | `ActionMaximum` | Action이 있고 최대 WindowTime이 양수이면 그 최댓값을 공유 관측으로 삼는다(5절). | `문서 03 §1 L14, L19~L20; HC-043, HC-047, HC-151` | 해당 슬롯 `observation`. 6절의 제한된 단일 Wait 양수 cycle에도 적용한다. |
@@ -138,6 +140,7 @@ fn prepare(document: &Document, catalog: Option<&Catalog>) -> Plan {
 
 ### 3.2 사실 사이의 근거 전달
 
+- 분류 사실은 `CatalogClassification`과 HC-154를 함께 전달한다. 아래에서 분류 근거를 쓴다고 한 사실은 공급 분류의 `Evidence`뿐 아니라 이 계산 가정도 받는다. 분류 자체가 미확정이어도 같다.
 - 실행 순서의 근거는 숫자 슬롯 순서, 같은 슬롯 행의 파일 순서 유지와 TC#·Sequence 판독이다(4·8절). 분류·WindowTime·Params를 실행 순서의 근거로 끌어오지 않는다.
 - 슬롯 `action_order`는 파일 순서·번호 해석과 슬롯 행의 분류 근거를 쓴다. Wait가 있으면 HC-153이 남는다. `observation`은 여기에 슬롯 행의 WindowTime과 직접 Wait 사실의 근거, 실제 적용한 관측 규칙과 가정을 더한다(5·6절). 대기 성격 미제공만으로 HC-213이나 조건 대기의 규칙·공급 근거를 더하지 않는다. Conditional 공급 또는 명시적 분류 불일치의 근거 전달은 6.1절을 따른다.
 - 직접 대기는 Wait 분류·Params 조회의 근거를 사용한다. 유일한 명시값은 `ExplicitDirectWait`와 HC-189, 키 부재는 `WindowTimeDirectWait`와 WindowTime 사실의 근거를 쓴다(6절). 명시값을 쓰면서 사용하지 않은 WindowTime 근거를 더하지 않는다. 공급 성격이 Direct이면 그 공급 근거를 보존하고, 불일치·Other는 6.1절의 근거와 미확정을 남긴다.
@@ -150,19 +153,27 @@ fn prepare(document: &Document, catalog: Option<&Catalog>) -> Plan {
 | 사실 / 입력 | `rules`의 집합 | `assumptions` 중 가정 행의 집합 | `catalog_evidence`의 집합 |
 |---|---|---|---|
 | 실행 순서 | `NumericSlotOrder`, `FileRowOrder` | HC-146, HC-147, HC-149 | 없음 |
-| 직접 Wait / 유일한 명시 양수 waitTime | `CatalogClassification`, `ExplicitDirectWait` | HC-146, HC-147, HC-150, HC-189 | 조회 근거, 분류 근거 |
+| 직접 Wait / 유일한 명시 양수 waitTime | `CatalogClassification`, `ExplicitDirectWait` | HC-146, HC-147, HC-150, HC-154, HC-189 | 조회 근거, 분류 근거 |
 | 증거 종류 `kind` / 공급 종류 있음 | `CatalogEvidence` | HC-146, HC-147, HC-190 | 조회 근거, 종류 근거 |
-| 수신 증거 `representation` / Expect + ReceptionWindow | `CatalogEvidence`, `CatalogClassification`, `EvidenceEligibility`, `ReceptionEvidence` | HC-146, HC-147, HC-190, HC-205 | 조회 근거, 분류 근거, 종류 근거 |
-| 상태 증거 `representation` / Expect + StateCapture | `CatalogEvidence`, `CatalogClassification`, `EvidenceEligibility`, `StateEvidence` | HC-146, HC-147, HC-190, HC-206 | 조회 근거, 분류 근거, 종류 근거 |
-| 명시 waitTime Studio 검사 / Wait의 유일한 명시 양수 값 | `CatalogClassification`, `ExplicitDirectWait`, `ExplicitWaitTimeCondition` | HC-146, HC-147, HC-150, HC-189 | 조회 근거, 분류 근거 |
+| 수신 증거 `representation` / Expect + ReceptionWindow | `CatalogEvidence`, `CatalogClassification`, `EvidenceEligibility`, `ReceptionEvidence` | HC-146, HC-147, HC-154, HC-190, HC-205 | 조회 근거, 분류 근거, 종류 근거 |
+| 상태 증거 `representation` / Expect + StateCapture | `CatalogEvidence`, `CatalogClassification`, `EvidenceEligibility`, `StateEvidence` | HC-146, HC-147, HC-154, HC-190, HC-206 | 조회 근거, 분류 근거, 종류 근거 |
+| 명시 waitTime Studio 검사 / Wait의 유일한 명시 양수 값 | `CatalogClassification`, `ExplicitDirectWait`, `ExplicitWaitTimeCondition` | HC-146, HC-147, HC-150, HC-154, HC-189 | 조회 근거, 분류 근거 |
 
-HC-146·HC-147은 CSV·헤더 판독, HC-149는 번호 판독, HC-150은 Params 판독에서 온다(8절). 예를 들어 공급 분류의 미검증 근거가 HC-154라면 위 표의 “분류 근거” 안에 유지하며 `assumptions` 집합에 더하지 않는다. 수신·상태 표현에는 관측 계산의 HC-151·HC-152 등을 복제하지 않으며 같은 슬롯의 관측 사실에서 읽는다.
+HC-146·HC-147은 CSV·헤더 판독, HC-149는 번호 판독, HC-150은 Params 판독에서 온다(8절). HC-154는 분류를 기계적으로 공급받는다는 계산 가정이므로 `CatalogClassification`을 적용한 위 사실의 `assumptions`에 남는다. 공급 분류의 미검증 근거에도 HC-154가 있으면 위 표의 “분류 근거” 안에서 별도로 보존한다. 수신·상태 표현에는 관측 계산의 HC-151·HC-152 등을 복제하지 않으며 같은 슬롯의 관측 사실에서 읽는다.
 
 `Rule` 표의 참조 문자열을 포함한 공개 표면 대조와 사실별 근거 집합의 검증은 `crates/hbs_plan/tests/`에 둔다. 전자는 표와 열거형의 누락·추가·참조 차이를, 후자는 적용하지 않은 규칙·가정·공급 근거의 혼입과 적용한 근거의 누락·중복을 검출한다.
 
 `Outcome::Determined`는 계산 가능한 값이라는 뜻이며 **hilbench에서 확인됨**이 아니다. 모든 시간은 "계획(Studio 계산)"으로 표시하고, `catalog_evidence`에 `Evidence::Unverified`가 있으면 공급값의 "연동 미검증"도 표시한다. 계산 가정과 공급값 검증을 분리하는 것은 가정 대장 §17의 규칙이다. `Evidence::Confirmed`는 공급자의 주장이지 이 모듈의 설치본 검증 결과가 아니다.
 
-행의 분류 근거는 `Catalog::lookup`이 정한다. `CommandKind::Other`의 원문을 버리지 않으며 이름·alias·접두사·lifecycle·effect·KB 본문으로 분류를 메우지 않는다. 하나의 명령에 이름과 alias가 함께 일치해도 catalog가 Unique로 반환하면 그 명령을 쓰고, 서로 다른 명령에 일치하면 후보 인덱스를 모두 남긴다. 인덱스는 `inputs.catalog.commands`의 해당 스냅샷 위치다.
+행 분류에 쓰는 이름·alias의 일치와 그 공급 근거는 `Catalog::lookup`이 정한다. `CommandKind::Other`의 원문을 버리지 않으며 이름·alias·접두사·lifecycle·effect·KB 본문으로 분류를 메우지 않는다. 하나의 명령에 이름과 alias가 함께 일치해도 catalog가 Unique로 반환하면 그 명령을 쓰고, 서로 다른 명령에 일치하면 후보 인덱스를 모두 남긴다. 인덱스는 `inputs.catalog.commands`의 해당 스냅샷 위치다.
+
+### 3.3 알려진 어긋남 — T052
+
+현재 제품의 분류 계산은 `CatalogClassification`을 싣지만 HC-154를 `assumptions`에 싣지 않는다. 따라서 행 `classification`과 그 분류 근거를 전달받는 직접 대기, 조건 대기 상한, 슬롯의 Action 순서·관측, 관계, 증거 표현·검사 불가·판정, Studio 검사, 편집 영향의 해당 사실에서도 계산 가정 HC-154가 빠진다. 분류 자체가 미확정인 경우도 포함한다. 분류 근거를 쓰지 않는 실행 순서·WindowTime·증거 종류 `kind` 자체에 HC-154를 추가하라는 뜻은 아니다.
+
+이 어긋남 때문에 `assumptions`의 가정 행으로 계산 근거를 그리는 화면은 그 사실이 HC-154에 기댄다는 것을 보이지 못한다. 공급 분류가 `Evidence::Confirmed`이거나 다른 HC의 `Evidence::Unverified`이면 공급 근거에서도 HC-154를 얻을 수 없고, `CatalogClassification.reference()`의 글자에만 남는다. 공급 근거에 HC-154가 있더라도 계산 가정의 누락을 대신한 것으로 보지 않는다.
+
+이는 위 약속의 예외나 HC-154 부재를 보장하는 동작이 아니다. 제품 코드와 관련 시험의 정정은 후속 작업 T052에서 수행한다. T045의 시험에서 현재 누락을 다루는 자리는 T052의 알려진 어긋남임을 명시하고, HC-154가 추가되는 정정을 정상 계약의 실패로 고정하지 않는다. 다른 사용한 가정의 누락, 사용하지 않은 가정의 혼입, 근거 목록의 중복은 계속 계약 위반이다.
 
 ## 4. 실행 순서와 소속 미확정
 

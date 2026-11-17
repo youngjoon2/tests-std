@@ -4,14 +4,14 @@
 #[path = "support/basis.rs"]
 mod basis;
 
-use basis::assert_basis;
+use basis::assert_basis_with_t052_gap;
 use hbs_catalog::{
     Catalog, Command, CommandKind, ContractId, Evidence, EvidenceKind, Knowledge, Versions,
 };
 use hbs_doc::Document;
 use hbs_plan::{
     Basis, CheckKind, CheckMatch, CheckSource, CheckTarget, DirectWait, DirectWaitSource,
-    EvidenceShape, EvidenceStatus, Issue, Outcome, PlannedMillis, Reason, Rule, SlotKey,
+    EvidenceShape, EvidenceStatus, Issue, Outcome, PlannedMillis, Reason, RowKind, Rule, SlotKey,
     StoredResultProducer, calculate, calculate_analysis,
 };
 
@@ -63,6 +63,34 @@ fn classification_evidence() -> Vec<Evidence> {
 }
 
 #[test]
+fn classification_assumption_is_independent_of_supplier_evidence_with_t052_gap() {
+    let document = Document::from_text(&format!("{HEADER}1,1,FakeWait,,100,fake\n"));
+    for evidence in [Evidence::Confirmed, unverified("HC-190")] {
+        let original = catalog(EvidenceKind::StoredResult);
+        let mut commands = original.commands().to_vec();
+        commands[0].kind = Knowledge::Provided {
+            value: CommandKind::Wait,
+            evidence: evidence.clone(),
+        };
+        let supplied = Catalog::new(original.versions().clone(), commands);
+        let plan = calculate(&document, Some(&supplied));
+        let classification = &plan.rows[0].classification;
+        assert_eq!(classification.value(), Some(&RowKind::Wait));
+        // §3/3.1: CatalogClassification relies on HC-154 regardless of the
+        // supplier's verification claim or HC IDs. §3.3: T052 has not yet
+        // fixed its omission; the helper only permits that known missing ID.
+        assert_basis_with_t052_gap(
+            &classification.basis,
+            Basis {
+                rules: vec![Rule::CatalogClassification],
+                assumptions: vec!["HC-146", "HC-147", "HC-154"],
+                catalog_evidence: vec![unverified("HC-188"), unverified("HC-159"), evidence],
+            },
+        );
+    }
+}
+
+#[test]
 fn direct_wait_basis_tracks_only_the_selected_time_source() {
     let catalog = catalog(EvidenceKind::StoredResult);
     for (params, source, duration, rules, assumptions) in [
@@ -71,7 +99,7 @@ fn direct_wait_basis_tracks_only_the_selected_time_source() {
             DirectWaitSource::ExplicitParam,
             50,
             vec![Rule::CatalogClassification, Rule::ExplicitDirectWait],
-            vec!["HC-146", "HC-147", "HC-150", "HC-189"],
+            vec!["HC-146", "HC-147", "HC-150", "HC-154", "HC-189"],
         ),
         (
             "other=1",
@@ -82,7 +110,7 @@ fn direct_wait_basis_tracks_only_the_selected_time_source() {
                 Rule::WindowTimeDirectWait,
                 Rule::WindowTimeInput,
             ],
-            vec!["HC-146", "HC-147", "HC-150", "HC-187"],
+            vec!["HC-146", "HC-147", "HC-150", "HC-154", "HC-187"],
         ),
     ] {
         // 문서 03 §3 L43~L45; hbs_plan.md §3/6/8: name and Params reading
@@ -99,7 +127,7 @@ fn direct_wait_basis_tracks_only_the_selected_time_source() {
             })
         );
         assert_eq!(wait.rows, vec![plan.rows[0].id]);
-        assert_basis(
+        assert_basis_with_t052_gap(
             &wait.basis,
             Basis {
                 rules,
@@ -132,7 +160,7 @@ fn execution_and_action_order_have_separate_exact_bases() {
         ]
     );
     assert!(plan.order.gaps.is_empty());
-    assert_basis(
+    assert_basis_with_t052_gap(
         &plan.order.basis,
         Basis {
             rules: vec![Rule::NumericSlotOrder, Rule::FileRowOrder],
@@ -144,11 +172,11 @@ fn execution_and_action_order_have_separate_exact_bases() {
     // Time parsing and observation rules do not establish this order.
     let order = &plan.slots[0].action_order;
     assert_eq!(order.value(), Some(&vec![plan.rows[1].id, plan.rows[3].id]));
-    assert_basis(
+    assert_basis_with_t052_gap(
         &order.basis,
         Basis {
             rules: vec![Rule::FileRowOrder, Rule::CatalogClassification],
-            assumptions: vec!["HC-146", "HC-147", "HC-149", "HC-153"],
+            assumptions: vec!["HC-146", "HC-147", "HC-149", "HC-153", "HC-154"],
             catalog_evidence: classification_evidence(),
         },
     );
@@ -207,11 +235,11 @@ fn evidence_shapes_and_judgment_keep_exact_direct_bases() {
         assert_eq!(representation.value(), Some(&expected));
         assert_eq!(representation.rows, vec![row.row]);
         assert_eq!(row.slot, Some(slot));
-        let mut assumptions = vec!["HC-146", "HC-147", "HC-190"];
+        let mut assumptions = vec!["HC-146", "HC-147", "HC-154", "HC-190"];
         assumptions.extend(assumption);
         let mut evidence = classification_evidence();
         evidence.push(unverified("HC-190"));
-        assert_basis(
+        assert_basis_with_t052_gap(
             &representation.basis,
             Basis {
                 rules: vec![
@@ -233,11 +261,11 @@ fn evidence_shapes_and_judgment_keep_exact_direct_bases() {
                 reason: Reason::JudgmentTimeUnspecified,
             }])
         );
-        assert_basis(
+        assert_basis_with_t052_gap(
             &judgment.basis,
             Basis {
                 rules: vec![Rule::CatalogClassification, Rule::JudgmentTiming],
-                assumptions: vec!["HC-146", "HC-147"],
+                assumptions: vec!["HC-146", "HC-147", "HC-154"],
                 catalog_evidence: classification_evidence(),
             },
         );
@@ -277,7 +305,7 @@ fn studio_wait_checks_preserve_exact_basis_for_each_outcome() {
                 }]),
             }
         );
-        assert_basis(
+        assert_basis_with_t052_gap(
             &check.fact.basis,
             Basis {
                 rules: vec![
@@ -285,7 +313,7 @@ fn studio_wait_checks_preserve_exact_basis_for_each_outcome() {
                     Rule::ExplicitDirectWait,
                     Rule::ExplicitWaitTimeCondition,
                 ],
-                assumptions: vec!["HC-146", "HC-147", "HC-150", "HC-189"],
+                assumptions: vec!["HC-146", "HC-147", "HC-150", "HC-154", "HC-189"],
                 catalog_evidence: classification_evidence(),
             },
         );
