@@ -41,3 +41,5 @@ ADR(Architecture Decision Record)은 결정 하나를 짧게 적은 기록이다
 | 0010 | `0010-license-check-windows-graph.md` | 라이선스·출처 검사의 범위는 Windows 대상 그래프 | 제품 책임자 | 2026-11-17 | 승인 |
 | 0011 | `0011-codex-two-paths.md` | 에이전트 실행 파일 설정에서 Codex만 경로 둘, 설정은 여덟 개 | 제품 책임자 | 2026-11-17 | 승인 |
 | 0012 | `0012-agent-launch-confirmation.md` | 사용자 MCP 상속은 미검증. 실제 에이전트는 알리고 확인한 뒤에만 띄우고, 격리 옵션은 미검증으로 넘긴다 | 제품 책임자 | 2026-11-17 | 승인 |
+| 0013 | `0013-profiles-via-hilbench.md` | 프로필(보드)과 보드 의존 명령은 hilbench의 기능으로 요청(P9). hbstudio는 고르기·표시·프로필별 명령 후보. 그 전에는 bench 설정 파일로 DUT를 바꾼다 | 제품 책임자 | 2026-11-17 | 승인 |
+| 0014 | `0014-authoring-format.md` | TC의 저작 형식(들여쓰기 DSL)을 두고 저장할 때 같은 이름의 CSV를 옆에 만든다. hilbench는 그 CSV를 읽고, 생성은 명령 지식 없이 글자만 옮긴다 | 제품 책임자(방향·문법), 매니저(세부 기본값) | 2026-11-17 | 승인 |

@@ -23,6 +23,8 @@ hbstudio 문서·지시서·보고서·UI 문구에서 쓰는 도메인 용어�
 | Description | 선택 설명 컬럼. 실행 의미를 바꾸지 않는다 | 문서 02 §1 |
 | Batch | 여러 script를 묶는 YAML. 경로 기준과 script별 설정을 갖는다 | 문서 02 §4 |
 | Pipeline, FUNC | BenchScript CSV와 다른 문법이다(Pipeline은 op YAML, FUNC는 별도 문법). hbstudio는 열지 않는다 | 문서 02 머리말·§4, 계획 6.7 |
+| 저작 형식 | hbstudio의 TC 원천 파일 형식. 들여쓰기 DSL이고 확장자는 `.hbtc`다. 한 줄이 CSV 한 행이다. hilbench는 이 파일을 읽지 않는다. 형식에는 CSV 밖의 의미가 없다 | ADR 0014 |
+| 생성 CSV | 저작 형식 파일을 저장할 때 같은 폴더에 같은 이름으로 만드는 CSV. hilbench가 검사·실행하고, 화면의 계획도 이것으로 계산한다. Studio에서 편집하지 않는 산출물이다. 생성은 명령 지식 없이 글자만 옮긴다 | ADR 0014, FMT-2 |
 
 ## 2. 시간 모델
 
@@ -68,6 +70,7 @@ hbstudio 문서·지시서·보고서·UI 문구에서 쓰는 도메인 용어�
 | MCP mock | MCP 실행의 mock 모드. 물리 backend를 격리하고 지원되는 core/CAN 범위만 실행한다. hbstudio의 mock 실행은 이것만 쓴다 | 문서 04 §4, 계획 5.3 |
 | CLI `--mock` | CAN만 모사하고 다른 장비 backend는 실제로 동작한다. MCP mock과 다르다. hbstudio는 쓰지 않는다 | 문서 05 §4, 계획 5.3 |
 | bench 설정 | 장비 매핑을 담는 YAML 묶음(`bench_default.yaml`과 장비별 파일). run/batch는 overlay 순서로 병합한다 | 문서 05 §1·§2 |
+| 프로필 | 보드 하나의 묶음: DUT 자원, 보드 의존 명령의 구현(예: 보드별 cmm), 그 보드의 명령 지식. 장비 연결(bench)은 프로필 밖이다. 지금 hilbench에는 없고 기능으로 요청했다 | ADR 0013, 제안 P9 |
 | 결과 파일 | SUMMARY, RESULT, TIMING, TRACE/BLF. 이 순서로 읽는다 | 문서 05 §5 |
 
 ## 5. hbstudio 개념

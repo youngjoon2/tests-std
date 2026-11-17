@@ -1,6 +1,6 @@
 # hilbench 제안서
 
-hbstudio가 hilbench 소유자에게 내는 인터페이스 요청 8건의 초안이다. 결정 D1(디버거는 계획 재생 + 디버그 제어 계약, 계약은 매니저가 설계해 hilbench에 제안)과 계획 4장 "hilbench에 낼 제안"에 따라 hbstudio 매니저가 작성하고 유지한다. hilbench 쪽에 전달하는 것은 제품 책임자(사용자)다.
+hbstudio가 hilbench 소유자에게 내는 인터페이스 요청 10건의 초안이다. 결정 D1(디버거는 계획 재생 + 디버그 제어 계약, 계약은 매니저가 설계해 hilbench에 제안)과 계획 4장 "hilbench에 낼 제안"에 따라 hbstudio 매니저가 작성하고 유지한다. hilbench 쪽에 전달하는 것은 제품 책임자(사용자)다.
 
 ## 무엇이고 무엇이 아닌가
 
@@ -20,7 +20,7 @@ hbstudio가 hilbench 소유자에게 내는 인터페이스 요청 8건의 초�
 
 ## 상태
 
-8건 모두 **초안, 미전달**이다(2026-11-16 기준). hilbench 쪽 답이 오면 매니저가 아래 표와 해당 파일 첫 문단의 상태를 고치고, 수용된 형태가 초안과 다르면 그 파일을 수용된 형태로 다시 쓴다.
+10건 모두 **초안, 미전달**이다(P1~P8은 2026-11-16, P9·P10은 2026-11-17 기준). hilbench 쪽 답이 오면 매니저가 아래 표와 해당 파일 첫 문단의 상태를 고치고, 수용된 형태가 초안과 다르면 그 파일을 수용된 형태로 다시 쓴다.
 
 ## 색인
 
@@ -34,10 +34,12 @@ hbstudio가 hilbench 소유자에게 내는 인터페이스 요청 8건의 초�
 | P6 | `P6-safe-abort.md` | 중단의 종료 상태, 시간 한도, 부분 결과 표시 | `safe_abort` | 초안, 미전달 |
 | P7 | `P7-readonly-mcp-scope.md` | 조회 도구만 내놓는 읽기 전용 MCP 범위 | `readonly_mcp_scope` | 초안, 미전달 |
 | P8 | `P8-start-idempotency.md` | 실행 시작의 중복 방지 키 | `start_idempotency` | 초안, 미전달 |
+| P9 | `P9-profiles.md` | 프로필(보드) 목록, 프로필별 catalog·KB와 명령 출처, 실행의 프로필 입력, 풀린 DUT 조회 | `profiles` | 초안, 미전달 |
+| P10 | `P10-time-semantics-and-authoring-format.md` | 행 WindowTime의 미정 다섯(필수 질문), hbstudio 저작 형식의 채택(선택) | `authoring_format`(선택 요청만) | 초안, 미전달 |
 
 제안 사이의 의존: P1은 P4의 행 식별자 정의와 P6의 안전 종료를 사용한다. 나머지는 서로 독립이라 따로 수용·거절할 수 있다.
 
-P2~P8은 같은 틀을 쓴다: 문제(문서 인용) → 최소 요청 → capability 이름(제안) → hbstudio가 이것으로 하는 일 → 없을 때 hbstudio의 동작 → 열린 질문. P1은 계약 초안이라 더 길다.
+P2~P10은 같은 틀을 쓴다: 문제(문서 인용) → 최소 요청 → capability 이름(제안) → hbstudio가 이것으로 하는 일 → 없을 때 hbstudio의 동작 → 열린 질문. P1은 계약 초안이라 더 길다.
 
 ## 적용 규칙
 

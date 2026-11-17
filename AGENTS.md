@@ -1,6 +1,6 @@
 # hbstudio 에이전트 지침
 
-Instruction-Rev: 10
+Instruction-Rev: 11
 
 이 저장소에서 일하는 모든 에이전트의 공통 지침이다. Codex 개발자에게는 이 파일이 역할 문서 전부다. Claude 세션(매니저, 리뷰어)은 `CLAUDE.md`가 가리키는 역할 문서를 더 읽는다. 이 파일을 고치는 것은 매니저뿐이다.
 
@@ -18,7 +18,8 @@ Instruction-Rev: 10
 ## 1. 제품과 경계
 
 - hbstudio는 BenchScript 테스트 케이스(TC)를 작성·검토·디버깅하는 Windows GUI 앱이다. Rust와 GPUI로 만든다.
-- TC는 CSV 파일이다. 컬럼은 `TC#,Sequence,Command,Params,WindowTime,Description`. 같은 TC#/Sequence의 행들이 한 **슬롯**이다.
+- hilbench가 읽는 TC는 CSV 파일이다. 컬럼은 `TC#,Sequence,Command,Params,WindowTime,Description`. 같은 TC#/Sequence의 행들이 한 **슬롯**이다.
+- hbstudio에는 TC의 저작 형식도 있다(들여쓰기 DSL, 확장자 `.hbtc`, ADR 0014). 저장할 때 같은 이름의 CSV를 옆에 만들고, 검사·실행과 화면의 계획은 그 CSV로 한다. 생성은 명령 지식 없이 글자만 옮긴다. 형식에는 CSV 밖의 의미가 없다.
 - TC를 실행하는 것은 별도의 비공개 도구 **hilbench**다. 소스는 볼 수 없고 이 PC에 설치되어 있지도 않다. hilbench에 대해 아는 것은 `docs/01~05`가 전부다.
 - 해석·검사·실행·장비 제어·판정은 hilbench의 일이다. hbstudio는 실행기를 재구현하지 않는다. 편집, 시각화, AI 변경 비교, 실행 관찰만 한다.
 - 범용 텍스트 에디터를 만드는 것이 아니다.
