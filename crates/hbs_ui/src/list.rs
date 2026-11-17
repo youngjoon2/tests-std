@@ -4,6 +4,7 @@
 // crates/gpui/src/elements/uniform_list.rs and crates/gpui/src/app/test_context.rs.
 // See ../NOTICE.md. No data is retained for rows outside the visible range.
 
+use crate::scrollbar::{ScrollAxis, Scrollbar, ScrollbarFrame};
 use crate::{UiAppearance, UiStyle, metrics::FONT_FAMILY, theme::Token};
 use gpui::{
     AnyElement, App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent,
@@ -63,6 +64,7 @@ pub struct VirtualList {
     appearance: Entity<UiAppearance>,
     focus: FocusHandle,
     scroll: UniformListScrollHandle,
+    scrollbar: Option<Scrollbar>,
     renderer: Rc<RowRenderer>,
     frame: Rc<RefCell<ListFrame>>,
 }
@@ -100,6 +102,7 @@ impl VirtualList {
             appearance,
             focus: crate::focus_handle(tab_index, cx),
             scroll: UniformListScrollHandle::new(),
+            scrollbar: None,
             renderer: Rc::new(renderer),
             frame: Rc::new(RefCell::new(ListFrame::default())),
         }
@@ -107,6 +110,21 @@ impl VirtualList {
 
     pub fn count(&self) -> usize {
         self.count
+    }
+
+    /// Opt in to an always-visible overlay when content exceeds the viewport.
+    /// Disabled by default; row layout and focus order do not change.
+    pub fn set_scrollbar(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if enabled && self.scrollbar.is_none() {
+            self.scrollbar = Some(Scrollbar::new(ScrollAxis::Vertical, self.scroll.clone()));
+        } else if !enabled && let Some(bar) = self.scrollbar.take() {
+            bar.clear();
+        }
+        cx.notify();
+    }
+
+    pub fn scrollbar_frame(&self) -> Option<ScrollbarFrame> {
+        self.scrollbar.as_ref().and_then(Scrollbar::frame)
     }
 
     pub fn selected(&self) -> Option<usize> {
@@ -117,6 +135,11 @@ impl VirtualList {
     /// The caller owns row identities and should clear selection before reordering.
     pub fn set_count(&mut self, count: usize, cx: &mut Context<Self>) {
         self.count = count;
+        if count == 0
+            && let Some(bar) = &self.scrollbar
+        {
+            bar.clear();
+        }
         if self.selected.is_some_and(|index| index >= count) {
             self.selected = None;
         }
@@ -164,6 +187,21 @@ impl VirtualList {
             return;
         }
         let index = match event.keystroke.key.as_str() {
+            // T071: page movement belongs to the list, never to a focusable bar.
+            // Keep the default (bar-less) list's existing keyboard contract.
+            "pagedown" | "pageup" if self.scrollbar.is_some() => {
+                let height = self.appearance.read(cx).snapshot().metrics.row_height();
+                let page = (f32::from(self.scroll.0.borrow().base_handle.bounds().size.height)
+                    / height)
+                    .floor()
+                    .max(1.) as usize;
+                let selected = self.selected.unwrap_or(0);
+                if event.keystroke.key == "pagedown" {
+                    selected.saturating_add(page).min(self.count - 1)
+                } else {
+                    selected.saturating_sub(page)
+                }
+            }
             "down" => self
                 .selected
                 .map_or(0, |index| (index + 1).min(self.count - 1)),
@@ -226,6 +264,9 @@ impl Render for VirtualList {
             );
 
         if self.count == 0 {
+            if let Some(bar) = &self.scrollbar {
+                bar.clear();
+            }
             return root.child(
                 div()
                     .size_full()
@@ -293,6 +334,9 @@ impl Render for VirtualList {
             .min_h(px(0.))
             .w_full(),
         );
+        if let Some(bar) = &self.scrollbar {
+            root = root.child(bar.element(style));
+        }
         root
     }
 }
