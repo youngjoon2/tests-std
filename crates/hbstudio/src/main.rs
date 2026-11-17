@@ -44,6 +44,8 @@ fn initialize(
     .detach();
 
     install_keymap(cx);
+    // All app/view bindings belong above this final protection registration.
+    hbs_ui::install_text_input_keymap(cx)?;
     let prepared = PreparedLayout::for_app(None, cx).map_err(|e| e.to_string())?;
     let mut registry = Registry::default();
     registry
@@ -69,6 +71,39 @@ fn initialize(
 mod tests {
     use super::*;
     use gpui::{Empty, TestAppContext, VisualTestContext, WindowOptions};
+
+    #[allow(clippy::unwrap_used)]
+    #[gpui::test]
+    fn startup_protects_shell_bindings_only_while_input_is_composing(cx: &mut TestAppContext) {
+        use gpui::{KeyContext, Keystroke};
+        cx.update(|cx| {
+            initialize(cx, |_| {}).unwrap();
+        });
+        cx.update(|cx| {
+            let map = cx.key_bindings();
+            let map = map.borrow();
+            for (key, _) in hbs_shell::KEYMAP {
+                let key = [Keystroke::parse(key).unwrap()];
+                let normal = [
+                    KeyContext::parse("Shell").unwrap(),
+                    KeyContext::parse("HbsTextInput").unwrap(),
+                ];
+                let composing = [
+                    KeyContext::parse("Shell").unwrap(),
+                    KeyContext::parse("HbsTextInput composing").unwrap(),
+                ];
+                let (normal_actions, pending) = map.bindings_for_input(&key, &normal);
+                assert_eq!(normal_actions.len(), 1);
+                assert!(!pending);
+                let (ime_actions, pending) = map.bindings_for_input(&key, &composing);
+                assert!(
+                    ime_actions.is_empty(),
+                    "app initialization must install protection after {key:?}"
+                );
+                assert!(!pending);
+            }
+        });
+    }
 
     // These expectations are test assertions; production errors remain Results.
     #[allow(clippy::expect_used)]

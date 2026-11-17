@@ -120,6 +120,8 @@ registry.add_panel(Panel::new("primary", "기본", Region::Center, hbs_view_prim
 떠 있는 메뉴는 자체 Tab·Escape 처리를 유지한다. 영역 이동 키는 열린 메뉴를 닫은 뒤
 다음 영역으로 이동한다. 키 설정 파일은 없다.
 
+키맵 호출자는 모든 바인딩에 문맥을 두고 `install_keymap` 등 앱·뷰 등록을 마친 뒤 마지막에 `hbs_ui::install_text_input_keymap`을 호출한다. 보호 뒤의 등록·문맥 없는 등록은 금지다(T058 v2 결정 10, 접점 3의 IME 계약).
+
 ## 창 배치 상태 값 — 판 1
 
 `LayoutState`는 다음 값이다. 직렬화 형식이나 파일 위치를 결정하지 않는다.

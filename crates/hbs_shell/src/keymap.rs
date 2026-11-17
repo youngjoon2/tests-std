@@ -17,6 +17,8 @@ pub const KEYMAP: [(&str, ShellAction); 3] = [
     ("ctrl-alt-m", ShellAction::OpenMenu),
 ];
 pub const RESERVED_KEYS: [&str; 5] = ["f5", "f6", "f9", "f10", "f11"];
+/// Register before hbs_ui::install_text_input_keymap. Every shell binding must
+/// retain its explicit context (T058 v2 decision 10 / interface 3).
 pub fn install_keymap(cx: &mut App) {
     cx.bind_keys(KEYMAP.map(|(key, action)| match action {
         ShellAction::NextRegion => KeyBinding::new(key, NextRegion, Some("Shell")),

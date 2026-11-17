@@ -83,3 +83,29 @@ The T007 list experiment (`task/T007-list-spike`, commit
 `ede7cb10c0ab559571d22b44e057f4f38ef8c34c`) informed the choice of
 `uniform_list`; its implementation is not copied. All control state machines,
 public interfaces, validation and Korean truncation boundaries are authored here.
+
+## T058 single-line input
+
+The composition overlay and strict UTF-16 conversion in `src/input_buffer.rs`
+adapt our original `spikes/ime/src/buffer.rs`, branch `task/T004-ime-input`,
+commit `83c7f252988538014955ff788bc7954438a1b53b`. The anchor/caret selection,
+bounded property checks, events, clipboard policy and cached drawing are added here.
+
+`src/text_input.rs` and `src/text_input_tests.rs` adapt the handler/Element and
+paint-scheduled focus handoff/test patterns in that commit's
+`spikes/ime/src/input.rs` and `spikes/ime/src/input_tests.rs`. Their upstream is
+<https://github.com/zed-industries/zed>, commit
+`e8bc16acee5ae1937600d571d441c4b5d7b0d288`, Apache-2.0:
+`crates/gpui/examples/input.rs`, `crates/gpui/src/window.rs`,
+`crates/gpui/src/app/test_context.rs`, `crates/gpui/src/app/context.rs`, and
+`crates/gpui/src/text_system/line.rs`.
+
+`src/input_keymap.rs` uses the same GPUI repository, commit and license:
+`crates/gpui/src/keymap.rs`, `crates/gpui/src/keymap/binding.rs`, and
+`crates/gpui/src/platform/keystroke.rs`. The r1 routing-only probe has been
+replaced by tests of the product input and the v2 caller-registration contract.
+The existing `src/focus.rs` API now delegates composing focus changes to this
+input handoff; its public surfaces and region boundary algorithm remain intact.
+
+Full Apache-2.0 text: `assets/LICENSE-GPUI-APACHE`. No GPL crate source is used.
+No OS input, actual clipboard access, or native windows are used by tests.

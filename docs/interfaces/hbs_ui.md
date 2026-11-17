@@ -225,3 +225,159 @@ Tab/Shift+Tab은 해당 영역의 현재 프레임에 있는 자식 사이에서
 닫을 때의 복귀는 기존 메뉴 계약대로다. Ctrl/Alt/플랫폼/Fn 조합 Tab은 소비하지 않는다.
 영역 사이를 옮기는 키나 영역을 숨길 때의 목적지는 부모가 정한다. 부모가 하위 트리를
 숨기기 전에 `restore_hidden_focus`를 호출하는 기존 계약도 그대로다.
+
+## T058 추가: 한 줄 입력창
+
+| 표면 | 계약 |
+|---|---|
+| `install_text_input_keymap(cx) -> Result<(), String>` | 앱 바인딩 등록을 끝낸 뒤 한 번 호출. 등록 실패는 초기화 오류 |
+| `TEXT_INPUT_CONTEXT`, `TEXT_INPUT_COMPOSING_CONTEXT` | `HbsTextInput`, `HbsTextInput && composing`. 키트가 input의 현재 상태에 맞춰 설정 |
+| `TextInput::new(appearance, role, tab_index, window, cx)` | 빈 입력 entity. `InputTextStyle::{Ui, Content}`로 글자 역할 지정. 부모가 유한한 폭을 제공 |
+| `value()`, `composition()`, `selection_utf16()` | 확정 값의 `&str`, 조합 부분의 `Option<&str>`, 선택의 UTF-16 범위 |
+| `set_value(text, window, cx)` | 호출자 교체. 조합 중은 `Composing`, CR/LF 포함은 `Multiline` 오류. 비활성 입력의 초기값 설정은 허용 |
+| `set_placeholder(text, window, cx)` | 줄바꿈 없는 자리표시 글자 설정. 오류 시 원래 표시 유지 |
+| `set_disabled(disabled, window, cx)` | 비활성화 전에 기존 조합을 로컬 확정. 이후 사용자 입력·선택·편집·확정·취소를 받지 않음 |
+| `Focusable::focus_handle` | 기존 키트 부품처럼 포커스 handle 제공 |
+| `frame() -> &InputFrame` | 마지막 그리기에 제출한 외곽·내용·커서·조합 경계, 가로 넘김, 크기·자리표시·비활성·포커스 상태. OS 화면 조회가 아님 |
+
+별도 읽기 전용 상태와 undo는 이번 접점에 없다. Enter/Escape는 호출자의 행 편집
+정책을 실행하지 않고 사건만 보낸다. 코드에서 값을 읽을 때 조합 표시를 합치지 않는다.
+
+| `TextInputEvent` | 의미 |
+|---|---|
+| `Changed(SharedString)` | 확정 값이 실제 바뀐 경우만. 조합 중 표시 갱신은 포함하지 않음 |
+| `Confirmed(SharedString)` | 비조합 상태의 Enter. 값 저장·뷰 닫기는 호출자가 결정 |
+| `Cancelled` | 비조합 상태의 Escape. 값을 자동으로 되돌리지 않음 |
+| `Rejected(InputError)` | 잘못된 범위·surrogate 분리·UTF-8 경계·줄바꿈·비활성·조합 중 금지 편집·기존 조합과 다른 범위를 거절 |
+| `RenderFailed(SharedString)` | 글자 그리기 실패 원인. 그리기 경로에서 IO로 기록하지 않음 |
+
+Result를 돌려주는 설정 함수도 거절 사건을 보낸다. 호출자는 구독으로 오류를
+표시하거나 Result로 처리하고, 같은 오류를 두 번 표시하지 않도록 정한다.
+컴파일되는 조합은 `examples/gallery.rs`, 창 없는 제품 fixture는 `src/text_input_tests.rs`다.
+
+### 값·조합·범위
+
+UTF-8 표시 문자열 위에 조합 범위와 그 자리에 있던 원문을 보존한다. `value()`는
+조합이 바꾼 원문을 유지한다. native replace 또는 unmark/포커스 이탈에서 조합이
+확정돼야 값 변경 사건이 생긴다. 빈 COMPSTR는 표시 조합을 없애 일반 편집이 다시
+가능하게 한다. 조합 중 다른 범위에 새 조합을 요청하면 `CompositionRange`로
+거절한다. 기존 조합 문자열을 암묵적으로 값으로 승격시키지 않는다.
+
+입력 handler의 모든 범위(선택, 조합, 읽기·교체, 후보 경계)는 UTF-16 코드 단위다.
+조합의 선택 범위는 새 조합 문자열에 상대적이다. 내부 문자열·배치 인덱스는 UTF-8
+바이트이며 변환과 검증은 `input_buffer.rs` 한 곳에 있다. 범위 역전·값 밖·surrogate
+중간·문자 경계 오류는 상태를 바꾸지 않고 거절한다. 마지막 경계가 갱신되기 전에는
+후보 경계를 `None`으로 답하며 임의의 0 좌표를 제공하지 않는다.
+
+반복 unmark/로컬 확정은 삽입하지 않아 한 번만 반영된다. 같은 명시 범위를 같은
+값으로 다시 replace해도 중복 삽입하지 않는다. 범위 없는 replace는 새 입력일 수
+있으므로 문자열 일치로 중복을 제거하지 않는다. 따라서 정상 “한한” 입력이 남는다.
+
+CR 또는 LF가 포함된 값·조합·붙여넣기 전체를 `Multiline`으로 거절한다. 문구는
+“줄바꿈은 넣을 수 없음”이며 공백 치환·첫 줄만 삽입·기존 값 삭제를 하지 않는다.
+
+### 키와 호출자의 등록 의무 (v2 결정 10)
+
+**셸·실행 파일·앞으로의 뷰는 모든 앱 키 바인딩에 명시적인 문맥을 둔다. 모든
+바인딩 등록을 마친 뒤 마지막에 `install_text_input_keymap`을 호출한다.** 뷰 생성자나
+render 안에서 바인딩을 추가하지 않는다. 초기화 이후 추가 등록은 계약 위반이다.
+여러 번 호출해도 초기화는 한 번뿐이며, 재호출로 늦은 등록을 수선하지 않는다.
+
+키트는 그 시점의 바인딩과 연속 키의 각 접두부를 조합 문맥의 `NoAction`으로
+보호한다. 완전한 연속 키도 함께 막아 첫 키가 대기열로 들어가지 않게 한다.
+기존 바인딩을 삭제·복원하지 않는다. 등록 중 문맥 없는 바인딩을 발견하면
+보호 등록 자체를 시작하지 않고 초기화 오류를 돌려준다.
+
+조합 중 Enter·Escape·방향키·Backspace 등을 입력창 편집이나 확정·취소로
+소비하지 않는다. 앱 바인딩은 이미 문맥으로 막혀 있고 native 경로는 열어 둔다.
+`stop_propagation`을 IME 처리로 쓰지 않는다. 향후 자동완성 action도 위 등록
+순서와 문맥 의무를 따른다. 부모의 원시 keydown 리스너에서 조합 키를 처리하는
+우회 경로를 만들면 안 된다. 원시 입력 처리는 키트 안에 둔다는 기존 접점 4.3과 같다.
+
+등록 의무를 어기면 보호가 깨질 수 있다. 문맥 없는 바인딩은 가장 깊은 문맥과 같은
+우선순위이고, 같은 깊이에서는 나중 등록이 이긴다. 뒤에 등록된 전역 또는 입력
+문맥 바인딩이 실제 action을 호출하는 진단 시험을 두었다. 임의의 전역 바인딩까지
+입력창 혼자 보호한다고 약속하지 않는다. 이것은 native 완료 한계와 별개의 계약이다.
+
+비조합 편집: Left/Right/Home/End, Shift 선택, Backspace/Delete, Ctrl+A/C/X/V.
+커서·선택·삭제 단위는 Unicode scalar다. 완성형 한글 음절과 BMP 밖 문자를
+쪼개지 않는다. 전체 grapheme 규약(분해형·결합 문자 묶음) 구현은 아니다.
+클릭·Shift 클릭·왼쪽 버튼을 누른 이동으로 선택할 수 있다. 조합 중 Ctrl+V는
+native로 넘기며 앱 clipboard를 읽지 않는다. 플랫폼이 paste callback을 직접 보내면
+조합을 유지하고 `Composing`으로 거절한다(CR/LF는 먼저 `Multiline`으로 거절).
+
+### 포커스 이전과 native 완료 한계
+
+창의 기존 `focus_scope` 또는 `FocusRegion`을 사용한다. 조합 중 Tab/Shift+Tab은
+현재 입력 handler와 포커스를 한 paint 동안 유지하고 `accepts_text_input=false`를
+노출한다. 그 paint에서 예약한 다음 프레임 callback이 남은 조합을 로컬 확정한 뒤
+기존 영역 순환을 실행한다. 다른 입력창 클릭도 같은 경로를 사용하고, GPUI의
+기본 즉시 mouse focus는 `prevent_default`로 막는다. 창별로 현재 입력의 약한
+참조만 보관하고, 파괴 시 정리한다. 입력창끼리 상대 목록을 만들지 않는다.
+
+그 사이 native RESULTSTR가 오면 이전 입력창에 반영한다. 오지 않아도 남은 조합을
+한 번 확정한다. 미완료 이전 요청 동안 다른 목적지가 요청되면 마지막 목적지를
+쓰고 프레임 예약은 중복하지 않는다. native 완료 요청의 성공 응답은 없다.
+외부의 직접 포커스 변경·창 비활성화는 blur/activation에서 로컬 확정한다.
+
+**알려진 한계(결정 6):** 조합 중 창이 비활성화돼 로컬 확정한 다음 native의 늦은
+RESULTSTR가 도착하면 “한한”처럼 중복될 수 있다. 로컬 unmark는 native 종료
+통지가 아니며, 공개 handler에는 조합 세션/완료 응답이 없다. 위 프레임 이동도
+시험에서 전달한 두 순서의 보장이지 모든 실제 IME 순서의 인증은 아니다.
+같은 문자열을 지우는 필터는 정상 연속 입력을 훼손하므로 두지 않는다. 사용자
+점검에서 “한” 조합 중 다른 창으로 이동·복귀한 뒤 “글”을 입력하고 메모장과
+비교한다. 반례 자체를 정상 기대값으로 고정하는 시험은 없다.
+
+### 그리기와 비용
+
+두 글자 역할 모두 T054의 임시 `FONT_FAMILY`와 검증된 12~24 크기를 쓴다.
+입력의 줄 상자는 선택한 크기의 1.5배, 좌우 여백 0.5배, 위아래 0.25배다.
+테두리·커서 폭·조합 밑줄은 1 DIP. 전체 높이는 글자 크기의 2배 + 테두리 2 DIP다.
+이 비율은 이 입력창의 설계값이며 다른 앱의 실측값이 아니다.
+
+글자 `text`, 자리표시 `text.placeholder`, 비활성 `text.disabled`/
+`element.disabled`/`border.disabled`, 포커스 `border.focused`, 조합 밑줄
+`text.accent`, 커서·선택 `players[0].cursor/selection` 토큰을 쓴다.
+포커스가 있는 비활성 입력도 포커스 테두리는 보인다.
+
+입력/조합/모양이 바뀔 때만 글자를 배치하고 `ShapedLine`을 보관한다. render는
+보관된 레이아웃을 사용한다. 단순 선택 이동·유휴 그리기는 재배치하지 않는다.
+폭을 넘는 값은 한 줄에서 가로로 넘기고 현재 커서를 노출한다. 조합 전체가 폭 안에
+들어가면 조합 전체도 노출하며, 조합 자체가 폭보다 길면 커서 쪽을 노출한다.
+후보 경계는 현재 내용 원점·가로 넘김을 반영하고 내용 영역 안으로 제한한다.
+빈 선택의 native 경계는 폭 0, 그리는 커서는 폭 1 DIP이며 위치·높이는 같다.
+
+### gpui 근거와 확인 범위
+
+다음은 `https://github.com/zed-industries/zed`의 고정 커밋
+`e8bc16acee5ae1937600d571d441c4b5d7b0d288`, Apache-2.0 소스다.
+T004 G1~G11을 제품의 사용 지점에 대응시켰다.
+
+| 근거 | 확인한 사실과 이 부품의 대응 |
+|---|---|
+| G1 `gpui_windows/src/events.rs:729–773` | RESULTSTR replace 뒤 COMPSTR mark. 두 handler로 값/조합 구분 |
+| G2 같은 파일 `:88–164,658–662` | Windows END의 unmark 없음. 빈 COMPSTR에서 표식을 정리 |
+| G3 `gpui/src/window.rs:2621`, `gpui_windows/src/window.rs:715` | focus/handler 교체 자체가 native 완료가 아님 |
+| G4 `gpui_windows/src/events.rs:694–721,1392` | OS focus의 accepts true→false에서 CPS_COMPLETE 요청. 이전 handler를 유지 |
+| G5 `gpui/src/window.rs:2008–2042,5648` | next-frame은 draw 전에 실행, 현재 focus handler만 설치. paint에서 예약 |
+| G6 `gpui_windows/src/platform.rs:605,1205`, `events.rs:426–450` | 앱 처리 완료는 native 전달도 막음. 조합 키에는 stop_propagation 없음 |
+| G7 `gpui_windows/src/events.rs:1572`, `keyboard.rs:148` | 한/영·한자 처리는 별도 앱 매핑 없이 native에 맡김. 실제 동작은 사용자 확인 |
+| G8 `gpui_windows/src/events.rs:645–691`, `window.rs:1066`, `gpui/src/window.rs:6943` | 후보 경계·좌표 invalidation. 최신 paint 뒤 필요할 때만 invalidate |
+| G9 `gpui_windows/src/events.rs:798–844`, `gpui/src/window.rs:2181,3772` | 비활성화 callback 자체는 native 완료 요청이 아님. 위 한계 유지 |
+| G10 `gpui/src/elements/div.rs:2824` | track_focus mouse 기본 동작. 이전 완료 전 즉시 이동 억제 |
+| G11 `gpui/src/platform.rs:2332–2395` | 입력 handler 범위는 UTF-16. buffer의 한 변환 경로 사용 |
+| K1 `gpui/src/window.rs:6272,6355,6434,6507` | 바인딩 action이 keydown보다 먼저. composing 문맥으로 먼저 차단 |
+| K2 `gpui/src/keymap.rs:148,215` | NoAction과 문맥·등록 순서의 우선순위. v2 호출자 의무의 근거 |
+
+위 경로 앞에는 모두 `crates/`를 붙인다. 소스의 사실과 시험 플랫폼의 callback
+순서를 실제 Windows 입력기 관찰 결과로 혼동하지 않는다.
+
+앞의 T054 “접점 4.3 보장과 대조” 표가 U1b로 남긴 첫 줄은 이 입력창과 v2의
+공동 키맵 계약으로 구현한다. 한글 조합 단계·값 사건·UTF-16·키 보호·네 포커스
+이전 순서·영역 순환·클립보드·크기·가로 넘김·후보 경계는 창 없는 시험 대상이다.
+실제 IME, 후보 창 위치, 한/영·한자, 글리프, 창 복귀 중복 여부는 사용자 점검이다.
+
+호출자가 가정하면 안 되는 것: 값 변경 사건에 조합 중 글자가 들어간다, 붙여넣은
+줄바꿈이 공백으로 바뀐다, Enter/Escape가 문서를 저장·복원한다, 보호 뒤 바인딩을
+더해도 안전하다, 시험 플랫폼과 실제 입력기의 순서가 같다, native 완료가 확인됐다,
+글꼴 fallback의 한글 face가 확정됐다.

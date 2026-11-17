@@ -6,8 +6,10 @@
 
 use gpui::{prelude::*, *};
 use hbs_ui::{
-    Button, StatusLabel, StatusTone, TruncatedLabel, UiAppearance, focus_handle, focus_scope,
+    Button, InputTextStyle, StatusLabel, StatusTone, TextInput, TextInputEvent, TruncatedLabel,
+    UiAppearance, focus_handle, focus_scope,
     icons::Icon,
+    install_text_input_keymap,
     list::VirtualList,
     menu::{Menu, MenuEntry, MenuSelected},
     metrics::FontSize,
@@ -28,6 +30,8 @@ struct Gallery {
     splitter: Entity<Splitter>,
     first_rem: f32,
     message: SharedString,
+    inputs: [Entity<TextInput>; 3],
+    input_labels: [SharedString; 2],
 }
 
 impl Gallery {
@@ -89,16 +93,80 @@ impl Gallery {
             cx.notify();
         })
         .detach();
+        let inputs = std::array::from_fn(|i| {
+            cx.new(|cx| {
+                TextInput::new(
+                    appearance.clone(),
+                    if i == 1 {
+                        InputTextStyle::Content
+                    } else {
+                        InputTextStyle::Ui
+                    },
+                    50 + i as isize,
+                    window,
+                    cx,
+                )
+            })
+        });
+        for (i, input) in inputs.iter().enumerate() {
+            cx.subscribe(input, |this, _, event: &TextInputEvent, cx| {
+                this.message = match event {
+                    TextInputEvent::Changed(_) => "입력 값 변경 (조합 중 글자는 제외)".into(),
+                    TextInputEvent::Confirmed(_) => "입력 확정 사건".into(),
+                    TextInputEvent::Cancelled => "입력 취소 사건 (값 변경은 호출자가 결정)".into(),
+                    TextInputEvent::Rejected(error) => error.to_string().into(),
+                    TextInputEvent::RenderFailed(error) => error.clone(),
+                };
+                cx.notify();
+            })
+            .detach();
+            if i < 2 {
+                cx.observe(input, move |this, input, cx| {
+                    let input = input.read(cx);
+                    this.input_labels[i] = format!(
+                        "확정 값: {:?} / 조합: {:?}",
+                        input.value(),
+                        input.composition()
+                    )
+                    .into();
+                    cx.notify();
+                })
+                .detach();
+            }
+            input.update(cx, |input, cx| {
+                // Constant single-line labels. Any rejection is displayed by the subscription.
+                let _ = input.set_placeholder(
+                    [
+                        "A: 한글을 입력하세요 (UI)",
+                        "B: 한글을 입력하세요 (내용)",
+                        "비활성 입력창",
+                    ][i],
+                    window,
+                    cx,
+                );
+                if i == 2 {
+                    input.set_disabled(true, window, cx);
+                }
+            });
+        }
         Self {
             appearance,
             focus,
-            controls: (2..19).map(|i| focus_handle(i, cx)).collect(),
+            controls: (2..19)
+                .chain([41, 42, 43])
+                .map(|i| focus_handle(i, cx))
+                .collect(),
             menu,
             tabs,
             list,
             splitter,
             first_rem,
             message: "모든 값은 견본이며 저장하지 않습니다".into(),
+            inputs,
+            input_labels: [
+                "확정 값: 빈 값 / 조합: 없음".into(),
+                "확정 값: 빈 값 / 조합: 없음".into(),
+            ],
         }
     }
 }
@@ -159,9 +227,14 @@ impl Render for Gallery {
                 }),
             );
         }
-        for (i, size) in [FontSize::MIN, FontSize::CONTENT_DEFAULT, FontSize::MAX]
-            .into_iter()
-            .enumerate()
+        for (i, size) in [
+            FontSize::MIN,
+            FontSize::CONTENT_DEFAULT,
+            FontSize::UI_DEFAULT,
+            FontSize::MAX,
+        ]
+        .into_iter()
+        .enumerate()
         {
             let appearance = self.appearance.clone();
             toolbar = toolbar.child(
@@ -218,10 +291,53 @@ impl Render for Gallery {
             }),
         );
         let mut examples = div()
+            .id("examples")
+            .debug_selector(|| "examples".into())
+            .size_full()
+            .min_h_0()
+            .overflow_y_scroll()
             .flex()
             .flex_col()
             .gap(px(metrics.space()))
             .p(px(metrics.padding()));
+        for i in 0..2 {
+            examples = examples
+                .child(self.inputs[i].clone())
+                .child(TruncatedLabel::new(
+                    ("input-value", i),
+                    self.input_labels[i].clone(),
+                    self.appearance.clone(),
+                ));
+        }
+        examples = examples
+            .child(self.inputs[2].clone())
+            .child("한글 IME: Tab·클릭 이동 / 다른 창 복귀의 중복 여부는 사용자 확인 필요");
+        for (i, label) in ["긴 예시 값 (1만 글자)", "입력 비우기"]
+            .into_iter()
+            .enumerate()
+        {
+            let inputs = self.inputs.clone();
+            examples = examples.child(
+                Button::new(
+                    ("input-example", i),
+                    label,
+                    &self.controls[18 + i],
+                    self.appearance.clone(),
+                )
+                .on_activate(move |window, cx| {
+                    let value = if i == 0 {
+                        "한글abc".repeat(2000)
+                    } else {
+                        String::new()
+                    };
+                    for input in inputs.iter().take(2) {
+                        input.update(cx, |input, cx| {
+                            let _ = input.set_value(&value, window, cx);
+                        });
+                    }
+                }),
+            );
+        }
         for (icon, tone, text) in [
             (Icon::Error, StatusTone::Error, "오류 견본"),
             (Icon::Warning, StatusTone::Warning, "주의 견본"),
@@ -282,6 +398,12 @@ impl Render for Gallery {
             for handle in &self.controls[8..14] {
                 restore_hidden_focus(handle, &self.focus, window, cx);
             }
+            for input in &self.inputs {
+                restore_hidden_focus(&input.read(cx).focus_handle(cx), &self.focus, window, cx);
+            }
+            for handle in &self.controls[18..20] {
+                restore_hidden_focus(handle, &self.focus, window, cx);
+            }
             body = body.child("공간 부족: 창을 넓혀 주세요");
         } else {
             let first = self.splitter.read(cx).extent().first_rem();
@@ -337,6 +459,12 @@ fn main() -> ExitCode {
     let failed = Rc::new(Cell::new(false));
     let failure = failed.clone();
     gpui_platform::application().run(move |cx| {
+        if let Err(error) = install_text_input_keymap(cx) {
+            eprintln!("gallery: {error}");
+            failure.set(true);
+            cx.quit();
+            return;
+        }
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();
@@ -381,6 +509,7 @@ mod tests {
     fn gallery_keeps_list_bounded_at_font_extremes_and_recovers_hidden_focus(
         cx: &mut TestAppContext,
     ) {
+        cx.update(|cx| super::install_text_input_keymap(cx).unwrap());
         let extent = SplitExtent::new(60., 28., 8., 8.).unwrap();
         let window = cx.open_window(size(px(1120.), px(760.)), |window, cx| {
             Gallery::new(extent, window, cx)
@@ -403,6 +532,9 @@ mod tests {
                 assert!(frame.constructed < 80);
                 assert!(!frame.painted.is_empty());
             });
+            let examples = cx.debug_bounds("examples").unwrap();
+            assert!(examples.size.height > px(0.));
+            assert!(examples.bottom() <= px(760.));
         }
         cx.update(|window, cx| {
             let focus = view.read(cx).list.read(cx).focus_handle(cx);
@@ -422,5 +554,23 @@ mod tests {
                     .is_focused(window)
             )
         });
+        for target in 0..5 {
+            cx.simulate_resize(size(px(1120.), px(760.)));
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                let gallery = view.read(cx);
+                let focus = if target < 3 {
+                    gallery.inputs[target].read(cx).focus_handle(cx)
+                } else {
+                    gallery.controls[18 + target - 3].clone()
+                };
+                window.focus(&focus, cx);
+            });
+            cx.simulate_resize(size(px(300.), px(760.)));
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.update(|window, cx| assert!(view.read(cx).focus.is_focused(window)));
+        }
     }
 }

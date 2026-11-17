@@ -31,11 +31,14 @@ pub fn focus_scope(id: impl Into<ElementId>, focus: &FocusHandle, style: UiStyle
                 && !modifiers.platform
                 && !modifiers.function
             {
-                if modifiers.shift {
-                    window.focus_prev(cx);
-                } else {
-                    window.focus_next(cx);
-                }
+                let reverse = modifiers.shift;
+                crate::text_input::after_composition(window, cx, move |window, cx| {
+                    if reverse {
+                        window.focus_prev(cx);
+                    } else {
+                        window.focus_next(cx);
+                    }
+                });
                 cx.stop_propagation();
             }
         })
@@ -104,39 +107,42 @@ impl FocusRegion {
                     return;
                 }
                 let reverse = m.shift;
-                if region.focus.is_focused(window) {
-                    window.focus(
-                        if reverse {
-                            &region.after
-                        } else {
-                            &region.before
-                        },
-                        cx,
-                    );
-                }
-                if reverse {
-                    window.focus_prev(cx);
-                } else {
-                    window.focus_next(cx);
-                }
-                if region.before.is_focused(window) || region.after.is_focused(window) {
-                    window.focus(
-                        if reverse {
-                            &region.after
-                        } else {
-                            &region.before
-                        },
-                        cx,
-                    );
+                let region = region.clone();
+                crate::text_input::after_composition(window, cx, move |window, cx| {
+                    if region.focus.is_focused(window) {
+                        window.focus(
+                            if reverse {
+                                &region.after
+                            } else {
+                                &region.before
+                            },
+                            cx,
+                        );
+                    }
                     if reverse {
                         window.focus_prev(cx);
                     } else {
                         window.focus_next(cx);
                     }
-                }
-                if region.before.is_focused(window) || region.after.is_focused(window) {
-                    window.focus(&region.focus, cx);
-                }
+                    if region.before.is_focused(window) || region.after.is_focused(window) {
+                        window.focus(
+                            if reverse {
+                                &region.after
+                            } else {
+                                &region.before
+                            },
+                            cx,
+                        );
+                        if reverse {
+                            window.focus_prev(cx);
+                        } else {
+                            window.focus_next(cx);
+                        }
+                    }
+                    if region.before.is_focused(window) || region.after.is_focused(window) {
+                        window.focus(&region.focus, cx);
+                    }
+                });
                 cx.stop_propagation();
             })
             .child(div().track_focus(&self.before).size_0())
