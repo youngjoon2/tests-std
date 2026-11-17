@@ -6,7 +6,7 @@ mod bounded;
 mod directory;
 use hbs_hilbench::probe::{MAX_REPORT_BYTES, ProbeRequest};
 use serde_json::{Value, json};
-use std::{fs, path::PathBuf};
+use std::{fs, os::windows::process::CommandExt, path::PathBuf, process::Command};
 
 struct Fixture {
     root: PathBuf,
@@ -229,4 +229,100 @@ fn argument_errors_and_exclusive_creation_leave_report_and_workspace_untouched()
     let mut args = fixture.args();
     args[2] = fixture.workspace.join("report.json").into_os_string();
     assert!(ProbeRequest::from_args(args).is_err());
+}
+
+#[test]
+fn completed_shapes_are_saved_before_each_cli_and_mcp_wait() {
+    if bounded::supervise() {
+        return;
+    }
+    let mut fixture = Fixture::new("normal");
+    let package = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let workspace = package
+        .parent()
+        .expect("crates")
+        .parent()
+        .expect("workspace");
+    let peer = fixture.root.join("probe-checkpoint-peer.exe");
+    // Compile a tiny std-only peer without adding a product binary, manifest
+    // target or test hooks to ProbeRequest. gate/env selects the MSVC toolchain;
+    // keep rustc's cwd inside this worktree. The supervisor owns the compiler,
+    // peer and double, and bounds their entire lifetime (including cleanup).
+    let build = Command::new("rustc")
+        .current_dir(workspace)
+        .creation_flags(0x0800_0000)
+        .args([
+            "--edition=2024",
+            "--crate-name",
+            "probe_checkpoint_peer",
+            "-D",
+            "warnings",
+        ])
+        .arg(package.join("tests/support/probe_checkpoint_peer.rs"))
+        .arg("-o")
+        .arg(&peer)
+        .output()
+        .expect("compile test peer with the gate toolchain");
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    fixture.executable = peer;
+    let finished = fixture.run();
+    assert_eq!(finished["complete"], true);
+    assert_eq!(stage(&finished, "McpClose")["exit_code"], 0);
+
+    let stages = [
+        "Capabilities",
+        "Catalog",
+        "KbStatus",
+        "KbGet",
+        "KbSearch",
+        "McpInitialize",
+        "McpListTools",
+        "McpClose",
+    ];
+    for (index, active) in stages.iter().enumerate() {
+        // These immutable copies were taken by the peer BEFORE returning the
+        // corresponding response/exit. Reading only the final file would miss
+        // misplaced saves: a later checkpoint could repair it before assertion.
+        let bytes = fs::read(fixture.root.join(format!("{active}.json")))
+            .expect("peer must have observed this wait");
+        let saved: Value = serde_json::from_slice(&bytes).expect("complete JSON while waiting");
+        assert_eq!(saved["complete"], false, "waiting for {active}");
+        assert_eq!(saved["active"], *active, "waiting for {active}");
+        let completed = saved["stages"].as_array().expect("completed stages");
+        assert_eq!(completed.len(), index, "waiting for {active}");
+        for (entry, expected) in completed.iter().zip(&stages[..index]) {
+            assert_eq!(entry["stage"], *expected, "waiting for {active}");
+            assert_eq!(
+                entry["shape"]["type"], "object",
+                "{expected} before {active}"
+            );
+            assert!(entry["failure"].is_null(), "{expected} before {active}");
+        }
+        if index >= 6 {
+            let initialize = stage(&saved, "McpInitialize");
+            assert_eq!(
+                field(field(&initialize["shape"], "result"), "protocolVersion")["type"],
+                "string"
+            );
+            assert_eq!(initialize["metadata"]["protocol"]["literal"], "2025-11-25");
+        }
+        if index == 7 {
+            let listed = stage(&saved, "McpListTools");
+            assert_eq!(
+                field(field(&listed["shape"], "result"), "tools")["count"],
+                5
+            );
+            assert_eq!(
+                listed["metadata"]["tools"]
+                    .as_array()
+                    .expect("tool metadata")
+                    .len(),
+                5
+            );
+        }
+    }
 }
