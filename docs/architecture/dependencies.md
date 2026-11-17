@@ -17,6 +17,7 @@ hbstudio가 쓸 수 있는 외부 크레이트, 요청 절차, 기각한 것과 
 | anyhow | 오류 묶음 | `hbstudio` 실행 파일과 gpui 호출 경계에서만 | MIT OR Apache-2.0 | 허용, 미도입 | 모듈 경계의 오류에는 쓰지 않는다(`quality-rules.md` ER-1) |
 | windows | Win32 호출(프로세스 실행 규칙, 열어 둔 handle 기준의 파일 확인, TC 파일의 목록과 안전한 바꾸기) | `hbs_rpc`, `hbs_agent`, `hbs_project` | MIT OR Apache-2.0 | 허용, 도입됨(=0.62.2. `hbs_rpc`가 Windows 대상의 의존으로 쓴다: 프로세스 트리와 Job. `hbs_agent`에는 T033 r3에서 허용했다: 열어 둔 handle이 가리키는 대상의 확인과 handle 기준의 열기에만 쓰고, 필요한 feature만 켠다. 쓸지는 그 작업의 개발자가 정한다. `hbs_project`에는 T038에서 허용했다: 폴더 열거, 파일 정보, 파일 바꾸기에만 쓰고 필요한 feature만 켠다(목록은 그 패키지의 매니페스트). 시험의 상한 있는 기다림(TS-11)에 쓰는 feature 하나는 dev 의존으로만 켠다(T038 리뷰 관찰 1. 매니저 승인 2026-11-17)) | gpui가 쓰는 것과 같은 판이다. T049에서 확인했다: Windows 그래프의 windows는 0.62.2 하나다(lock에는 0.57과 0.61도 있지만 Windows 그래프에 들지 않는 패키지가 가리킨다. T049 리뷰) |
 | proptest | 속성 테스트 | 모든 모듈의 테스트(dev 의존으로만) | MIT OR Apache-2.0 | 허용, 미도입 | 제품에 링크되지 않는다 |
+| hdrhistogram | gpui `profiler` 기능의 프레임 시간 집계(gpui 고정 커밋이 `default-features = false`로 선언) | 측정 워크스페이스(`spikes\perf-probe`)에서만. 주 워크스페이스에는 들이지 않는다 | MIT OR Apache-2.0(그 작업의 검증 명령이 확인한다) | 허용(결정 기록 32, 2026-11-17), 미도입 | 판 7.5.4. 그 의존 `byteorder`·`num-traits`는 이미 주 lock에 있다. 주 워크스페이스에 두면 기능이 합쳐져 모든 gpui 시험이 `profiler`로 빌드되므로 따로 둔다 |
 
 - gpui 그래프의 라이선스는 S5(2026-11-16, 조율 폴더 `tasks\T002-gpui-spike\s5-licenses.md`)가 각 패키지 매니페스트의 `license` 필드로 확인했다. serde 등 나머지 크레이트의 표기는 원출처를 확인하지 않았다. 도입하는 작업에서 gate가 확인한다.
 - "쓸 수 있는 곳"은 초안이다. 고정된 것은 두 가지다: 순수 계층은 외부 크레이트 0건(일반 의존 기준), anyhow는 실행 파일과 gpui 경계에서만.
