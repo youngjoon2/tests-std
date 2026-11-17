@@ -9,6 +9,7 @@ pub enum Feature {
     Start,
     Get,
     Cancel,
+    Summary,
 }
 
 impl Feature {
@@ -16,6 +17,7 @@ impl Feature {
         match self {
             Self::Inspect => wire::inspect_contracts(),
             Self::Start | Self::Get | Self::Cancel => wire::job_contracts(),
+            Self::Summary => wire::summary_contracts(),
         }
     }
 }

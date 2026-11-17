@@ -36,6 +36,7 @@ pub enum UnavailableReason {
     UnsupportedRequired(Vec<String>),
     NotPrepared,
     PreparationAlreadyStarted,
+    JobNotTerminal(JobStatus),
 }
 
 /// Unavailable never selects another transport, tool, cached or Studio result.
@@ -125,6 +126,7 @@ pub struct SessionReady {
     pub start: Result<RawJson, UnavailableReason>,
     pub get: Result<RawJson, UnavailableReason>,
     pub cancel: Result<RawJson, UnavailableReason>,
+    pub summary: Result<RawJson, UnavailableReason>,
     pub tool_list: Arc<ToolList>,
     pub contracts: &'static [Contract],
 }
@@ -200,6 +202,7 @@ impl Session {
             start: wire::feature_tool(&list, Feature::Start),
             get: wire::feature_tool(&list, Feature::Get),
             cancel: wire::feature_tool(&list, Feature::Cancel),
+            summary: wire::feature_tool(&list, Feature::Summary),
             tool_list: list,
             contracts: wire::session_contracts(),
         })
@@ -222,18 +225,24 @@ impl Session {
     }
 
     fn job_tool(&self, feature: Feature) -> Result<(&SessionReady, &RawJson), Unavailable> {
+        let unavailable = |reason| {
+            let mut error = self.unavailable(reason, None);
+            error.contracts = feature.contracts();
+            error
+        };
         let ready = self
             .ready
             .as_ref()
-            .ok_or_else(|| self.job_unavailable(UnavailableReason::NotPrepared, None))?;
+            .ok_or_else(|| unavailable(UnavailableReason::NotPrepared))?;
         let tool = match feature {
             Feature::Inspect => &ready.inspect,
             Feature::Start => &ready.start,
             Feature::Get => &ready.get,
             Feature::Cancel => &ready.cancel,
+            Feature::Summary => &ready.summary,
         }
         .as_ref()
-        .map_err(|e| self.job_unavailable(e.clone(), None))?;
+        .map_err(|e| unavailable(e.clone()))?;
         Ok((ready, tool))
     }
 
@@ -325,6 +334,39 @@ impl Session {
                 CancelOutcome::decode,
                 CancelOutcome::Unknown,
             )
+        }))
+    }
+
+    /// Use an already observed terminal job; sends only one summary request.
+    /// No implicit get, retry, file read, or interpretation of the exit code.
+    pub fn result_summary(
+        &mut self,
+        observed_job: &JobSnapshot,
+    ) -> Result<JobPending<SummaryRecord, SummaryOutcome>, Unavailable> {
+        let (ready, tool) = self.job_tool(Feature::Summary)?;
+        let unavailable = |reason| {
+            let mut error = self.unavailable(reason, None);
+            error.contracts = Feature::Summary.contracts();
+            error
+        };
+        if !observed_job.status.is_terminal() {
+            return Err(unavailable(UnavailableReason::JobNotTerminal(
+                observed_job.status.clone(),
+            )));
+        }
+        let args = wire::job_arguments(&observed_job.id)
+            .map_err(|error| unavailable(UnavailableReason::Shape(error)))?;
+        let record = SummaryRecord {
+            call: self.job_record(Feature::Summary, ready, tool, &args),
+            observed_job: observed_job.clone(),
+        };
+        let pending = wire::feature_call(&mut self.client, Feature::Summary, &args);
+        Ok(Box::pin(async move {
+            let result = match pending {
+                Ok(future) => future.await,
+                Err(error) => Err(error),
+            };
+            record.finish(result)
         }))
     }
 

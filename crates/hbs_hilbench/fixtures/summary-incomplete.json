@@ -1,0 +1,1 @@
+{"schema_version":1,"ok":true,"data":{"run":{"passed":false},"test_cases":["FAKE-ONLY-tc"],"reporting_complete":false,"warnings":["FAKE-ONLY-warning",{"FAKE-ONLY-opaque":true}],"files":{"FAKE-ONLY-absent":{"exists":false},"FAKE-ONLY-unknown":{"FAKE-ONLY-note":"no existence supplied"}}}}
