@@ -1,11 +1,11 @@
 # BOARD
-updated: 2026-11-17 15:59 | Instruction-Rev: 10 | main@2f99783 | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-17 16:07 | Instruction-Rev: 10 | main@3100ed9 | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
 ## 사용자 요약
-- main에 있는 것: M1~M4의 코어 전부, M5·M6의 앞 조각들(14:05 T043: AI용 조회 전용 지식 통로, 14:18 T053: 실행 상태, 14:45 T046: AI 대화와 턴의 조율, 15:3x T062: 붙인 범위와 프롬프트, "모른다"고 밝힌 값), UI의 첫 조각 셋(T049: gpui와 빈 창, T054: 위젯 키트 1차와 견본 창, T055: 셸. 14:59 병합), 화면이 쓸 모델 서비스(T061. 15:14 병합), 한글 입력창(T058. 15:50 병합). 제품 화면은 셸의 틀까지다(패널은 아직 없다). 실제 hilbench 연동은 전부 미검증이다(대역과 가짜 서버로만 확인).
-- 작업 중: dev-a T064 r2(원문 뷰. 첫 제품 화면). 리뷰 중: T063(종료 통지). 초안 중: U5 탐색 뷰(reviewer-hbstudio-1). dev-b는 U5 초안을 기다린다.
+- main에 있는 것: M1~M4의 코어 전부, M5·M6의 앞 조각들(14:05 T043: AI용 조회 전용 지식 통로, 14:18 T053: 실행 상태, 14:45 T046: AI 대화와 턴의 조율, 15:3x T062: 붙인 범위와 프롬프트, "모른다"고 밝힌 값), UI의 첫 조각 셋(T049: gpui와 빈 창, T054: 위젯 키트 1차와 견본 창, T055: 셸. 14:59 병합), 화면이 쓸 모델 서비스(T061. 15:14 병합), 한글 입력창(T058. 15:50 병합), 연결 종료 통지(T063. 16:04 병합). 제품 화면은 셸의 틀까지다(패널은 아직 없다). 실제 hilbench 연동은 전부 미검증이다(대역과 가짜 서버로만 확인).
+- 작업 중: dev-a T064 r2(원문 뷰. 첫 제품 화면), dev-b T066(다이어그램 뷰 1차). 리뷰 대기 없음. 준비됨: T065(탐색 뷰. T064 뒤). 초안 중: U7(설정, reviewer-hbstudio-3). 리뷰어가 셋이 됐다(16:02).
 - 사용자 확인 둘이 기다린다: 셸과 창(약 10분), 키트 견본과 한글 입력(약 9분 + 15분). 아래 표.
 - 13:2x 사용자 결정: lock을 바꾸는 작업도 바꾸는 패키지 항목이 다르고 새 외부 패키지가 겹치지 않으면 함께 진행한다(옛 결정 대기 16번 (가)). 개발 → 리뷰 → 수정 밖의 절차는 가볍게 한다.
 
@@ -33,23 +33,25 @@ updated: 2026-11-17 15:59 | Instruction-Rev: 10 | main@2f99783 | origin: 동기 
 | 세션 | 종류 | pane | 작업 폴더 | 지금 | last_seq |
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
-| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | U5 초안(15:42 부탁). 다음: T064 리뷰 | - |
-| reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | T063 리뷰(15:5x~) | - |
+| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | 쉰다(16:05. M3 초안을 끝냈다). 다음: T064 리뷰 | - |
+| reviewer-hbstudio-3 | claude | w1:p9 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-3`) | U7 초안(16:0x 부탁). 다음: T066 리뷰. 16:02에 연 셋째 리뷰어(사용자 허락, `cclaude`, Opus 5.5) | - |
+| reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | 쉰다(16:05). 다음: T065 리뷰 | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T064 r2 (15:51) | 1050 |
-| dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | 쉰다(15:42). T063은 리뷰 대기. 다음: U5(초안이 오면) | 1037 |
+| dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T066 r1 (16:06 배분) | 1068 |
 | dev-c, dev-d | codex | w1:p7, w1:p8 | worktree만 만들어 두었다 | 쓰지 않는다(결정 대기 8) | - |
 
 ## 작업 (진행 중과 다음)
 | id | 제목 | 담당 | 상태 | 브랜치 | 다음(누가) |
 |---|---|---|---|---|---|
-| T063 | 전송 종료의 통지: 사건 없이 끝난 연결도 관측자를 깨운다(`hbs_rpc`, `hbs_hilbench`, `hbs_project`. T061 기준 16의 남은 경우) | dev-b | 리뷰 대기(보고 15:42, gate PASS) | task/T063-rpc-termination-notify | 리뷰(reviewer-hbstudio-2, T058 다음) → 병합 |
 | T064 | 원문 뷰(U4, `hbs_view_source`. 첫 제품 화면) | dev-a | r2 작업 중(15:51, brief-v2, 기준 main 2f99783). r1은 매니저가 고른 기준(T058의 브랜치)에 T061이 없어 멈췄다 | task/T064-source-view | 보고 → 리뷰(reviewer-hbstudio-1) |
-| (새) | U5 탐색 뷰(폴더 열기와 전환, 파일 안의 TC, 검색) | dev-b 예정 | 초안 부탁(reviewer-hbstudio-1, 15:42) | - | 초안 → 배분 → 리뷰(reviewer-hbstudio-2) |
+| T065 | 탐색 뷰(U5, `hbs_view_explorer`: 폴더 열기와 전환, 파일 안의 TC, 검색) | dev-b 또는 dev-a | 지시서 준비됨(초안 reviewer-hbstudio-1) | - | T064 병합 뒤 배분 → 리뷰(reviewer-hbstudio-2) |
+| T066 | 다이어그램 뷰 1차(M3 DIAG-1·2·3·6, `hbs_view_diagram`. hbs_project·hbstudio를 건드리지 않는다) | dev-b | 작업 중(16:06, 기준 3100ed9) | task/T066-diagram-view | 보고 → 리뷰(reviewer-hbstudio-3) |
+| (새) | U7 설정 화면과 설정 파일 | 미정 | 초안 부탁(reviewer-hbstudio-3, 16:0x). 파일의 자리는 사용자 결정(결정 대기 17) | - | 초안 → 배분 |
 
 ## 리뷰 대기열
 | 작업 | 회차 | 커밋 | 요청 | 상태 |
 |---|---|---|---|---|
-| T063 | r1 | bf6ea0251b0c4be7c4edfa5cf6aafbff1a30f36d | 15:43 | 리뷰 중(reviewer-hbstudio-2) |
+| - | - | - | - | 비었다 |
 
 ## 운영 메모 (계속 유효한 것만)
 - Codex의 `/new` 대화상자("Where should the new conversation run?")는 매니저가 1번으로 답한다(사용자 허락 2026-11-16). 모델 변경·업데이트·로그인·결제의 대화상자는 사용자에게 묻는다. 세션·창을 열거나 닫지 않는다.
