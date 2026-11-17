@@ -149,6 +149,71 @@ fn numeric_slot_order_nonadjacent_actions_and_both_gap_scopes() {
 }
 
 #[test]
+fn unplaced_scope_reasons_name_the_affected_test_cases() {
+    for (unplaced, scope) in [("x,1,A,,1,\n", "전체 TC 범위"), ("1,x,A,,1,\n", "TC 1")] {
+        let data = prepared(&format!("1,1,A,,300,\n{unplaced}"));
+        let slot = slots(&data)[0];
+        assert!(slot.annotation.contains(&format!(
+            "공유 관측: 미확정 — 자리 못 정한 행의 영향({scope}); 미배치 행 참조"
+        )));
+        assert!(!slot.annotation.contains("AllTestCases"));
+        assert!(!slot.annotation.contains("TestCase("));
+    }
+}
+
+#[test]
+fn ambiguous_command_candidates_keep_catalog_positions_in_readable_text() {
+    let catalog = Catalog::new(
+        Versions {
+            runner: Knowledge::NotProvided,
+            catalog: Knowledge::NotProvided,
+            kb: Knowledge::NotProvided,
+        },
+        vec![
+            Command::new("FAKE-DUPLICATE", Evidence::unverified(id("HC-159"))),
+            Command::new("FAKE-OTHER", Evidence::unverified(id("HC-159"))),
+            Command::new("FAKE-DUPLICATE", Evidence::unverified(id("HC-159"))),
+        ],
+    );
+    let document = Document::from_text(&format!("{HEADER}1,1,FAKE-DUPLICATE,,300,\n"));
+    let data = prepare_analysis(&calculate_analysis(&document, Some(&catalog)));
+    let row = lines(&data)[0];
+    assert_eq!(row.kind, DiagramRowKind::Undetermined);
+    assert!(row.details.iter().any(|text| text.as_ref()
+        == "분류: 미확정 — 줄 2: 명령 후보가 여럿: 명령 지식 항목 번호(0부터) 0, 2"));
+    assert!(!row.annotation.contains("[0, 2]"));
+}
+
+#[test]
+fn relation_order_reason_names_the_test_case_and_slot() {
+    let text = labels::issues(
+        &[hbs_plan::Issue {
+            row: None,
+            reason: hbs_plan::Reason::RelationSlotOrderUnspecified(hbs_plan::SlotKey {
+                tc: 2,
+                sequence: 3,
+            }),
+        }],
+        &std::collections::HashMap::new(),
+    );
+    assert_eq!(text, "슬롯 내부 관계 순서 미확정: TC 2 / 슬롯 3");
+}
+
+#[test]
+fn detailed_classifications_use_korean_display_labels() {
+    let data = prepared("1,1,A,,300,\n1,1,E,,300,\n1,2,W,waitTime=100,0,\n");
+    let rows = lines(&data);
+    assert_eq!(rows.len(), 3);
+    for (row, expected) in rows.iter().zip([
+        "분류: 동작(Action)",
+        "분류: 기대 결과 확인(Expect)",
+        "분류: 대기(Wait)",
+    ]) {
+        assert!(row.details.iter().any(|text| text.as_ref() == expected));
+    }
+}
+
+#[test]
 fn four_observation_rules_tied_winners_and_unknowns() {
     let data = prepared(
         "1,1,A,,100,\n1,1,A,,300,\n1,1,A,,300,\n1,1,E,,1000,\n1,2,E,,20,\n1,2,E,,40,\n1,3,A,,0,\n1,3,E,,900,\n1,4,A,,0,\n1,5,U,,80,\n",
@@ -193,6 +258,14 @@ fn direct_wait_blocks_conditional_dashes_and_invalid_inputs_remain_separate() {
             source: hbs_plan::DirectWaitSource::ExplicitParam
         }]
     );
+    // 문서 03 §3 L46–47: a zero shared cycle does not erase the direct wait.
+    let zero_cycle_slot = slots(&data)[1];
+    assert_eq!(
+        zero_cycle_slot.target,
+        SelectionTarget::Slot(hbs_doc::SlotKey { tc: 1, sequence: 2 })
+    );
+    assert!(!zero_cycle_slot.annotation.contains("0 ms"));
+    assert!(zero_cycle_slot.annotation.contains("추가 공유 대기 없음"));
     for row in &rows[2..6] {
         assert!(row.graphics.is_empty());
         assert!(row.annotation.contains("미확정"));
