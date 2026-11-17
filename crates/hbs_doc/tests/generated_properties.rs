@@ -80,7 +80,7 @@ proptest! {
     }
 
     #[test]
-    fn arbitrary_generation_sequences_keep_active_keys_and_never_reissue_retired_ids(
+    fn arbitrary_generation_sequences_keep_first_key_id_pairs_one_to_one(
         steps in proptest::collection::vec((
             generated_text(),
             proptest::collection::vec(proptest::option::of(0u8..12), 0..24),
@@ -88,7 +88,7 @@ proptest! {
         ), 1..9),
     ) {
         let mut generated = GeneratedDocument::<u8>::new(b"", &[]).unwrap();
-        let mut active = HashMap::new();
+        let mut first_ids = HashMap::new();
         let mut issued = HashSet::new();
         for (source, mut sources, exact_length) in steps {
             let parsed = Document::from_text(&source);
@@ -107,19 +107,69 @@ proptest! {
             }
             result.unwrap();
             assert_integrity(generated.document(), source.as_bytes());
-            let mut next = HashMap::new();
             for row in generated.document().rows() {
                 let key = sources[row.line - 1];
-                if let Some(previous) = key.and_then(|key| active.get(&key)) {
+                if let Some(previous) = key.and_then(|key| first_ids.get(&key)) {
                     prop_assert_eq!(row.id, *previous);
                 } else {
                     prop_assert!(issued.insert(row.id));
-                }
-                if let Some(key) = key {
-                    next.insert(key, row.id);
+                    if let Some(key) = key {
+                        first_ids.insert(key, row.id);
+                    }
                 }
             }
-            active = next;
+        }
+    }
+
+    #[test]
+    fn arbitrary_valid_snapshots_replayed_back_and_forth_keep_first_key_id_pairs(
+        steps in proptest::collection::vec(
+            proptest::collection::vec((0u8..12, 0u8..5), 0..12), 1..17,
+        ),
+    ) {
+        let mut snapshots = vec![(String::new(), Vec::new())];
+        for step in steps {
+            let mut keys = HashSet::new();
+            let mut source = String::from(
+                "TC#,Sequence,Command,Params,WindowTime,Description\n",
+            );
+            let mut sources = vec![None];
+            for (key, kind) in step {
+                if !keys.insert(key) {
+                    continue;
+                }
+                source.push_str(match kind {
+                    0 => "1,1,Fake,,300,fake\n",
+                    1 => " \n",
+                    2 => "# fake\n",
+                    3 => "\n",
+                    _ => "broken\n",
+                });
+                sources.push((kind != 4).then_some(key));
+            }
+            snapshots.push((source, sources));
+        }
+        let mut generated = GeneratedDocument::<u8>::new(b"", &[]).unwrap();
+        let mut first_ids = HashMap::new();
+        let mut owners = HashMap::new();
+        // Initial edits, then source undo and redo: no generator state is rewound.
+        for (source, sources) in snapshots.iter()
+            .chain(snapshots.iter().rev())
+            .chain(snapshots.iter())
+        {
+            generated.regenerate(source.as_bytes(), sources).unwrap();
+            assert_integrity(generated.document(), source.as_bytes());
+            for row in generated.document().rows() {
+                match sources[row.line - 1] {
+                    Some(key) => {
+                        let first = first_ids.entry(key).or_insert(row.id);
+                        prop_assert_eq!(row.id, *first);
+                        let owner = owners.entry(row.id).or_insert(Some(key));
+                        prop_assert_eq!(*owner, Some(key));
+                    }
+                    None => prop_assert_eq!(owners.insert(row.id, None), None),
+                }
+            }
         }
     }
 

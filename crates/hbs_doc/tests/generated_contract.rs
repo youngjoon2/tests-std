@@ -146,7 +146,7 @@ fn changed_raw_rows_and_open_quote_candidates_keep_keys_and_diagnostics() {
 }
 
 #[test]
-fn deleted_keys_and_reappearing_keys_never_reuse_retired_ids() {
+fn deleted_keys_restore_their_first_ids_without_lending_them_to_new_keys() {
     let mut generated = GeneratedDocument::new(b"a\nb\n", &[Some('a'), Some('b')]).unwrap();
     let old = ids(generated.document());
     generated.regenerate(b"b\n", &[Some('b')]).unwrap();
@@ -158,12 +158,30 @@ fn deleted_keys_and_reappearing_keys_never_reuse_retired_ids() {
     let current = ids(generated.document());
     assert_eq!(current[1], old[1]);
     assert!(!old.contains(&current[0]));
-    assert!(!old.contains(&current[2]));
+    assert_eq!(current[2], old[0]);
     assert_eq!(current.iter().collect::<HashSet<_>>().len(), 3);
     generated.regenerate(b"", &[]).unwrap();
     generated.regenerate(b"a\n", &[Some('a')]).unwrap();
-    assert!(!current.contains(&generated.document().rows()[0].id));
-    assert!(!old.contains(&generated.document().rows()[0].id));
+    assert_eq!(generated.document().rows()[0].id, old[0]);
+    generated
+        .regenerate(b"c changed\nb\na\n", &[Some('c'), Some('b'), Some('a')])
+        .unwrap();
+    assert_eq!(ids(generated.document()), current);
+    support::assert_reparsed(generated.document());
+}
+
+#[test]
+fn replacing_a_deleted_key_with_identical_bytes_cannot_take_its_id() {
+    let mut generated = GeneratedDocument::new(b"same\n", &[Some('a')]).unwrap();
+    let original = generated.document().rows()[0].id;
+    generated.regenerate(b"", &[]).unwrap();
+    generated.regenerate(b"same\n", &[Some('b')]).unwrap();
+    let replacement = generated.document().rows()[0].id;
+    assert_ne!(replacement, original);
+    generated.regenerate(b"same\n", &[Some('a')]).unwrap();
+    assert_eq!(generated.document().rows()[0].id, original);
+    generated.regenerate(b"same\n", &[Some('b')]).unwrap();
+    assert_eq!(generated.document().rows()[0].id, replacement);
 }
 
 #[test]
@@ -187,7 +205,7 @@ fn unmapped_candidates_always_get_new_ids_and_non_rows_have_none() {
 }
 
 #[test]
-fn losing_mapping_or_row_classification_retires_identity() {
+fn returning_mapping_or_row_classification_restores_the_keys_first_identity() {
     let mut generated = GeneratedDocument::new(b"a\n", &[Some('a')]).unwrap();
     let first = generated.document().rows()[0].id;
     generated.regenerate(b"a\n", &[None]).unwrap();
@@ -195,7 +213,7 @@ fn losing_mapping_or_row_classification_retires_identity() {
     assert_ne!(unmapped, first);
     generated.regenerate(b"a\n", &[Some('a')]).unwrap();
     let mapped = generated.document().rows()[0].id;
-    assert!(![first, unmapped].contains(&mapped));
+    assert_eq!(mapped, first);
     for non_row in [
         "# fake\n",
         "\n",
@@ -206,8 +224,9 @@ fn losing_mapping_or_row_classification_retires_identity() {
             .regenerate(non_row.as_bytes(), &[Some('a')])
             .unwrap();
         assert!(generated.document().rows().is_empty());
+        assert!(generated.document().row(previous).is_none());
         generated.regenerate(b"a\n", &[Some('a')]).unwrap();
-        assert_ne!(generated.document().rows()[0].id, previous);
+        assert_eq!(generated.document().rows()[0].id, first);
     }
 }
 

@@ -42,11 +42,12 @@ impl std::error::Error for GeneratedDocumentError {
 /// Keys need only equality/hash/clone; no ordering, string encoding or source parser is needed.
 ///
 /// `sources[i]` identifies generated physical line `i + 1`. `None` means no correspondence.
-/// Data and unresolved candidates with the same key in consecutive successful generations
+/// Data and unresolved candidates with the same key across successful generations
 /// keep their RowId, even if their bytes, positions or classification change. Unmapped
 /// candidates always get fresh IDs. Header/comment/blank lines have no RowId, even with a key.
-/// An absent key or a key on a non-row retires its previous RowId; reappearance gets a new ID.
-/// Retired IDs are never reissued in this session. Failed generations change nothing.
+/// A key's first RowId is remembered for this session, including while absent or on a non-row.
+/// Reappearance restores that ID; no other key or unmapped candidate can receive it.
+/// Failed generations change neither the current document nor remembered identities.
 ///
 /// The caller must not reuse a key for a different source line or mix source-document sessions.
 /// Keys are trusted correspondence, not evidence of CSV semantics. This type has no editing,
@@ -69,7 +70,14 @@ impl std::error::Error for GeneratedDocumentError {
 #[derive(Debug)]
 pub struct GeneratedDocument<K> {
     document: Arc<Document>,
-    active_ids: HashMap<K, RowId>,
+    source_ids: HashMap<K, RowId>,
+    next_id: Option<usize>,
+}
+
+// Stage only newly assigned keys, so atomic rejection needs no copy of the session's history.
+struct PreparedGeneration<K> {
+    document: Arc<Document>,
+    new_ids: HashMap<K, RowId>,
     next_id: Option<usize>,
 }
 
@@ -87,7 +95,12 @@ impl<K> GeneratedDocument<K> {
 impl<K: Clone + Eq + Hash> GeneratedDocument<K> {
     /// Start an independent generation session. Invalid UTF-8 is rejected before mapping checks.
     pub fn new(bytes: &[u8], sources: &[Option<K>]) -> Result<Self, GeneratedDocumentError> {
-        Self::prepare(bytes, sources, &HashMap::new(), Some(1))
+        let prepared = Self::prepare(bytes, sources, &HashMap::new(), Some(1))?;
+        Ok(Self {
+            document: prepared.document,
+            source_ids: prepared.new_ids,
+            next_id: prepared.next_id,
+        })
     }
 
     /// Parse and validate the entire replacement before publishing bytes, indices and identities.
@@ -97,8 +110,10 @@ impl<K: Clone + Eq + Hash> GeneratedDocument<K> {
         bytes: &[u8],
         sources: &[Option<K>],
     ) -> Result<(), GeneratedDocumentError> {
-        let next = Self::prepare(bytes, sources, &self.active_ids, self.next_id)?;
-        *self = next;
+        let prepared = Self::prepare(bytes, sources, &self.source_ids, self.next_id)?;
+        self.source_ids.extend(prepared.new_ids);
+        self.document = prepared.document;
+        self.next_id = prepared.next_id;
         Ok(())
     }
 
@@ -107,7 +122,7 @@ impl<K: Clone + Eq + Hash> GeneratedDocument<K> {
         sources: &[Option<K>],
         previous_ids: &HashMap<K, RowId>,
         mut next_id: Option<usize>,
-    ) -> Result<Self, GeneratedDocumentError> {
+    ) -> Result<PreparedGeneration<K>, GeneratedDocumentError> {
         let mut document = Document::parse(bytes).map_err(GeneratedDocumentError::Parse)?;
         if sources.len() != document.lines().len() {
             return Err(GeneratedDocumentError::MappingLength {
@@ -128,7 +143,7 @@ impl<K: Clone + Eq + Hash> GeneratedDocument<K> {
             }
         }
 
-        let mut active_ids = HashMap::new();
+        let mut new_ids = HashMap::new();
         let mut ids = Vec::with_capacity(document.rows().len());
         for row in document.rows() {
             // Parser row numbers are one-based physical lines; length was validated above.
@@ -138,20 +153,21 @@ impl<K: Clone + Eq + Hash> GeneratedDocument<K> {
                 None => {
                     let value = next_id.ok_or(GeneratedDocumentError::IdentityExhausted)?;
                     next_id = value.checked_add(1);
-                    RowId(value)
+                    let id = RowId(value);
+                    if let Some(key) = source {
+                        new_ids.insert(key.clone(), id);
+                    }
+                    id
                 }
             };
-            if let Some(key) = source {
-                active_ids.insert(key.clone(), id);
-            }
             ids.push(id);
         }
         // Only freshly parsed Documents reach assign_ids: all temporary IDs are row ordinals.
         // This also updates LineKind, row lookup and every slot reference before publication.
         document.assign_ids(&ids);
-        Ok(Self {
+        Ok(PreparedGeneration {
             document: Arc::new(document),
-            active_ids,
+            new_ids,
             next_id,
         })
     }
@@ -174,7 +190,8 @@ mod tests {
         );
         assert!(Arc::ptr_eq(&before, &generated.snapshot()));
         assert_eq!(generated.next_id, Some(usize::MAX));
-        assert_eq!(generated.active_ids.get(&1), Some(&before.rows()[0].id));
+        assert_eq!(generated.source_ids.len(), 1);
+        assert_eq!(generated.source_ids.get(&1), Some(&before.rows()[0].id));
 
         generated.regenerate(b"last\n", &[Some(2)]).unwrap();
         let last = generated.document().rows()[0].id;
@@ -187,9 +204,16 @@ mod tests {
             Err(GeneratedDocumentError::IdentityExhausted)
         );
         generated.regenerate(b"", &[]).unwrap();
+        generated
+            .regenerate(b"restored\nold\n", &[Some(2), Some(1)])
+            .unwrap();
+        assert_eq!(generated.document().rows()[0].id, last);
+        assert_eq!(generated.document().rows()[1].id, before.rows()[0].id);
+        let restored = generated.snapshot();
         assert_eq!(
-            generated.regenerate(b"retired\n", &[Some(2)]),
+            generated.regenerate(b"new\n", &[Some(3)]),
             Err(GeneratedDocumentError::IdentityExhausted)
         );
+        assert!(Arc::ptr_eq(&restored, &generated.snapshot()));
     }
 }
