@@ -2273,6 +2273,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbs_view_knowledge"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "hbs_project",
+ "hbs_shell",
+ "hbs_ui",
+]
+
+[[package]]
 name = "hbs_view_settings"
 version = "0.1.0"
 dependencies = [

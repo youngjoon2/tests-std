@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 pub mod derived;
 pub mod fixtures;
+pub mod knowledge;
 pub mod revision;
 pub mod run;
 pub mod run_service;

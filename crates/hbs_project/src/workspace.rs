@@ -40,6 +40,7 @@ impl std::error::Error for WorkspaceError {}
 #[derive(Default)]
 pub struct Workspace {
     project: Option<Entity<Project>>,
+    project_generation: ProjectGeneration,
     visible: Option<Entity<OpenDocument>>,
     observation: Option<Subscription>,
     opening: Option<Arc<()>>,
@@ -47,7 +48,19 @@ pub struct Workspace {
     folder_change: Option<FolderChange>,
     folder_request: Option<Arc<()>>,
 }
+/// Tracks replacements even when GPUI coalesces A -> B -> A notifications.
+#[derive(Clone, Debug, Default)]
+pub struct ProjectGeneration(Arc<()>);
+impl PartialEq for ProjectGeneration {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Eq for ProjectGeneration {}
 impl Workspace {
+    pub fn project_generation(&self) -> &ProjectGeneration {
+        &self.project_generation
+    }
     pub fn project(&self) -> Option<&Entity<Project>> {
         self.project.as_ref()
     }
@@ -84,6 +97,7 @@ impl Workspace {
         self.project = project;
         self.folder_change = None;
         self.folder_request = None;
+        self.project_generation = ProjectGeneration::default();
         self.visible = None;
         self.opening = None;
         self.open_error = None;
