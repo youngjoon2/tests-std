@@ -1,6 +1,6 @@
-//! T047 investigation, NOT an implementation/acceptance test for resync.
-//! Demonstrates why an open file handle alone cannot be assumed to prevent a
-//! new outward hardlink during writes. No production operation is added here.
+//! T047 r2 decision 12: the excluded new outward-alias case, observed on this PC.
+//! This is not a portability requirement or a prerequisite for the safety tests.
+//! Existing outside files remain protected, including aliases from prior turns.
 #![allow(clippy::unwrap_used)]
 
 use super::*;
@@ -28,7 +28,7 @@ fn reserve_tree() -> PathBuf {
 }
 
 #[test]
-fn resync_probe_new_outward_hardlink_shares_writes_despite_exclusive_data_handle() {
+fn excluded_new_outward_alias_can_share_future_writes_on_this_windows_host() {
     for exclusive in [false, true] {
         let base = reserve_tree();
         let root = base.join("workspace");
@@ -65,7 +65,7 @@ fn resync_probe_new_outward_hardlink_shares_writes_despite_exclusive_data_handle
         file.sync_all().unwrap();
         drop(file);
 
-        // This records the observed Windows behavior, not a safe-resync result.
+        // Decision 12: this records local behavior outside the resync guarantee.
         // Microsoft documents that hardlinks share the file's data and sharing:
         // https://learn.microsoft.com/windows/win32/api/winbase/nf-winbase-createhardlinkw
         // Its sharing rule does not promise that no new directory entry can be

@@ -219,6 +219,68 @@ impl std::error::Error for CleanupError {}
 pub struct Workspace {
     root: PathBuf,
     attachments: Vec<Attachment>,
+    // Names written by this Workspace and not yet successfully retired. Failed
+    // resyncs retain ownership, but never retain a collectable baseline.
+    managed: Vec<ManagedAttachment>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct ManagedAttachment {
+    pub id: AttachmentId,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ResyncErrorKind {
+    Directory,
+    Occupied,
+    Changed,
+    Other,
+    Workspace(WorkspaceErrorKind),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResyncError {
+    pub path: PathBuf,
+    pub kind: ResyncErrorKind,
+}
+
+impl From<WorkspaceError> for ResyncError {
+    fn from(error: WorkspaceError) -> Self {
+        Self {
+            path: error.path,
+            kind: ResyncErrorKind::Workspace(error.kind),
+        }
+    }
+}
+
+impl fmt::Display for ResyncError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "resync {}: {:?}", self.path.display(), self.kind)
+    }
+}
+impl std::error::Error for ResyncError {}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResyncedDocument {
+    pub id: AttachmentId,
+    pub name: String,
+    pub base_revision: Revision,
+    pub result: Result<(), ResyncError>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RetiredAttachment {
+    pub id: AttachmentId,
+    pub name: String,
+    /// Ok also covers an already absent name.
+    pub result: Result<(), ResyncError>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Resync {
+    pub documents: Vec<ResyncedDocument>,
+    pub retired: Vec<RetiredAttachment>,
 }
 
 impl Workspace {
@@ -228,12 +290,34 @@ impl Workspace {
         filesystem::prepare(root, &attachments)?;
         Ok(Self {
             root: root.to_owned(),
+            managed: attachments
+                .iter()
+                .map(|a| ManagedAttachment {
+                    id: a.id,
+                    name: a.name.clone(),
+                })
+                .collect(),
             attachments,
         })
     }
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// Replaces only attached names, keeping the session's root and marker alive.
+    /// Validation/ownership errors leave this value and the disk untouched. After
+    /// per-name work starts, only successful documents are collectable; failures
+    /// remain explicit in the returned report. No automatic rollback or retry.
+    pub fn resync(&mut self, attachments: Vec<Attachment>) -> Result<Resync, WorkspaceError> {
+        let (report, managed) = filesystem::resync(&self.root, &self.managed, &attachments)?;
+        self.attachments = attachments
+            .into_iter()
+            .zip(&report.documents)
+            .filter_map(|(attachment, result)| result.result.is_ok().then_some(attachment))
+            .collect();
+        self.managed = managed;
+        Ok(report)
     }
 
     /// Collects a turn's files even if the agent still writes. Never infers edits from ACP.

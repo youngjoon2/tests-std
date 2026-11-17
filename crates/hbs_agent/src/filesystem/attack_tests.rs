@@ -82,7 +82,7 @@ impl Tree {
     }
 }
 
-fn reparse(path: &Path, target: Option<&Path>) {
+pub(super) fn reparse(path: &Path, target: Option<&Path>) {
     // Test-only API contract and public mount-point buffer layout:
     // https://learn.microsoft.com/windows/win32/api/ioapiset/nf-ioapiset-deviceiocontrol
     // https://learn.microsoft.com/windows/win32/api/winioctl/ni-winioctl-fsctl_set_reparse_point
