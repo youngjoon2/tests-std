@@ -110,6 +110,8 @@ KB envelope는 schema_version이 정확한 JSON 정수 토큰 1이어야 하고 
 | `DuplicateKey { key }` | 읽는 객체의 키가 escape를 푼 뒤 겹침 |
 | `JobIdMismatch` | job 조회 응답의 선택 job_id가 요청한 값과 다름 |
 
+**오류 경로 표기:** 객체의 시작은 `$`, 멤버는 점과 escape를 푼 키 이름을 붙인 `$.data.errors`, 배열 원소는 0부터 세는 대괄호 index를 붙인 `$.data.errors[1].tc`다. text 안의 envelope은 별도 JSON 문서이므로 다시 `$`에서 시작한다. MCP carrier는 `$.result.content[0].text`, 도구 목록 해석은 `$[0].inputSchema.properties` 같은 꼴이다. 필드 오류는 그 필드, `DuplicateKey`는 중복이 있는 객체의 경로를 가리키고 실제 중복 키는 별도 `key` 값이다. 임의 키에 점이나 대괄호가 있어도 추가 escape 없이 그대로 붙인다(예: `$.data.files.FAKE-ONLY.a.exists`). 표시용 진단 경로이며 기계적으로 되짚는 JSONPath 문법을 보장하지 않는다. 기존 표기를 바꾸지 않는다.
+
 오류에는 Query::contracts 목록과 Diagnostics가 있다. 캡처된 출력의 경우 stdout/stderr 각각 앞 512바이트와 truncated 표시, Exit 원래 값이 붙는다. catalog의 늦은 원소 오류는 stdout 접두사와 별도로 그 원소의 발췌가 있다. 비 UTF-8도 byte로 보존하며 로그 파일에 자동 저장하지 않는다. 512바이트는 접점 10과 같은 작은 진단 예산으로 고정했다(ST-3/FB-1).
 
 **실행 실패의 관측값(T026):** hbs_rpc::run의 RunError에서 원래 error는 Execution의 source로, observed의 stdout/stderr는 각각 앞 512바이트와 truncated 표시로, exit는 원래 값으로 옮긴다. 관측하지 못한 필드는 각각 None(제공 안 됨)이다. 읽기로 관측한 빈 스트림은 Some인 빈 발췌로 구별한다. Some(Exit { code: None })은 종료를 관측했지만 숫자 코드가 없는 경우로, 종료 미관측 None과 다르다. 캡처 한도 초과도 한도까지 받은 앞부분과 다른 스트림·종료 값이 보인다. 재실행하거나 값을 채우지 않는다. 응답을 받은 뒤의 decode 오류와 성공 경로는 그대로다.
@@ -275,7 +277,7 @@ fixture의 근거는 `fixtures/inspect-README.md`, 결과 해석·속성 시험�
 
 ## 10. MCP job 수명과 진행 (T036 제안)
 
-mock 실행 하나의 시작, job 하나의 조회 한 번, 취소 요청 한 번을 다룬다. 결과 요약·파일 읽기, hardware·Batch 실행, 준비·Flash 인자는 이 표면에 없다. 시작 입력 확정, 실행 복사본·revision 연결, 결과 불명과 job_id 보관, 새 실행 차단, 조회 반복·간격, 관찰 멈춤과 재연결은 호출하는 모델 계층의 책임이다. 타이머·스레드·자동 재시도·자동 재연결은 없다. 실제 hilbench 연동은 **미검증**이다.
+mock 실행 하나의 시작, job 하나의 조회 한 번, 취소 요청 한 번을 다룬다. 같은 세션의 terminal job 결과 요약은 11절이다. 파일 읽기, hardware·Batch 실행, 준비·Flash 인자는 이 표면에 없다. 시작 입력 확정, 실행 복사본·revision 연결, 결과 불명과 job_id 보관, 새 실행 차단, 조회 반복·간격, 관찰 멈춤과 재연결은 호출하는 모델 계층의 책임이다. 타이머·스레드·자동 재시도·자동 재연결은 없다. 실제 hilbench 연동은 **미검증**이다.
 
 ### 10.1 준비, 기능별 도구와 사용 불가
 
@@ -380,3 +382,85 @@ job 성공·실패 outcome의 contracts(), JobFailure::contracts(), JobResponse.
 - 취소 요청이 수락되면 취소가 완료됐다.
 - 모르는 상태는 terminal이거나 active다.
 - 대역 통과 또는 연결 성공이 실제 hilbench 연동 확인이다.
+
+## 11. MCP 결과 요약 (T041 제안)
+
+문서 04 §3 L41~42와 문서 05 §5 L68~73의 순서대로 기존 job 조회를 먼저 받고 terminal을 확인한 뒤 SUMMARY 하나를 요청한다. 이 표면은 **MCP mock 결과**를 다루며 실장비 결과가 아니다(문서 05 §4). 실제 hilbench의 인자와 응답 형태는 HC-215·216·223·224의 **연동 미검증** 가정이다. 종합 판정, 실행 상태와 화면 표시는 모델 계층이 맡는다. 이 모듈은 SUMMARY의 사실과 완전한 결과로 볼 수 없는 이유만 낸다.
+
+### 11.1 더한 표면과 호출 순서
+
+| 표면 | 계약 |
+|---|---|
+| `Feature::Summary` | 기존 Inspect/Start/Get/Cancel에 더한 결과 요약 기능. `contracts()`는 아래 근거 목록 |
+| `SessionReady.summary` | 기존 네 기능에 더한 `Result<RawJson, UnavailableReason>`. 준비 시 같은 도구 목록에서 독립적으로 확인 |
+| `Session::result_summary(&JobSnapshot)` | 호출자가 이미 받은 조회 snapshot을 참조한다. terminal이 아니면 보내기 전에 `UnavailableReason::JobNotTerminal(JobStatus)`. active 셋과 Unknown 모두 거절하며 원래 상태를 유지 |
+| 반환 `JobPending<SummaryRecord, SummaryOutcome>` | terminal이면 즉시 결과 요약 하나만 큐에 넣는다. 추가 조회·재전송·다른 도구·CLI·파일 읽기는 없음 |
+| `SummaryRecord` | `call: JobRecord`에 workspace, 협상 개정, 선택 도구와 실제 arguments 원문을, `observed_job`에 요청 근거인 조회 snapshot을 보관 |
+| `JobResponse<SummaryRecord, SummaryOutcome>` | 요청 기록, 결과 갈래, 원래 Message, 결과 요약 근거 목록. MCP 오류의 원문 응답은 원래 McpError 안에 남음 |
+| `SummaryRecord::finish(Result<Message, McpError>)` | 실제 요청과 동일한 결과 묶기. `SummaryOutcome::decode(&Message, &JobSnapshot)`는 프로세스 없는 domain 시험 표면 |
+
+사용 순서는 9절의 connect/prepare → `get_job` → `GetJobOutcome::Snapshot`과 terminal 확인 → `result_summary(&snapshot)` → 결과/원문/근거 표시다. 같은 workspace에서 받은 해당 job의 조회를 넘기는 것은 호출자의 책임이다. 시작 응답은 `JobSnapshot`이 아니므로 이 요청의 입력으로 쓰지 않는다. 공개 decode는 domain 응답 해석용이며 live 호출의 terminal 선검사나 접점 10의 MCP 검증·줄 한도를 대신하지 않는다.
+
+`hilbench_result_summary`라는 이름의 도구가 정확히 하나, `inputSchema.properties`에 `job_id`, `required`에 `job_id` 이외의 키가 없어야 한다(HC-216). 각각 부재/중복/인자 없음/모르는 필수 인자는 `ToolAbsent`/`AmbiguousTool`/`ArgumentAbsent`/`UnsupportedRequired`로 구분한다. 읽는 properties의 중복은 Shape다. 사용 불가에는 목록 원문과 요약 근거가 붙는다. 이 기능의 문제로 검사·시작·조회·취소나 stdin을 닫지 않는다. 9.1절의 네 기능에 이 다섯 번째 기능을 더하며, 다섯 기능 모두 사용 불가여도 준비한 세션은 유지한다.
+
+송신 인자는 `{"job_id": <snapshot.id의 보관 문자열 그대로>}` 하나뿐이다(HC-223). result_dir를 넣거나 경로를 조립하지 않는다. 비정상 종료 코드를 포함해 관측 snapshot을 그대로 보관하고 의미를 붙이지 않는다(HC-220, HC-111 미적용). 요약과 조회는 서로를 수정하지 않는다. 9.1·10.5절처럼 요청/응답/유휴/종료 중 McpEvents를 계속 구동한다. future 포기는 취소가 아니고, 제품에 타이머·자동 재시도·재연결은 없다.
+
+### 11.2 결과 갈래와 엄격한 해석
+
+| `SummaryOutcome` | 의미 |
+|---|---|
+| `Summary(Box<ResultSummary>)` | 유효한 ok:true와 SUMMARY 객체. 완료·통과 판정이 아님 |
+| `NotFound(JobRejection)` | ok:false의 unknown_job 또는 not_found. job을 찾지 못함이며 완료/실패로 바꾸지 않음(HC-107) |
+| `Envelope(JobRejection)` | 나머지 ok:false의 원래 code/message. 모르는 code 포함 |
+| `Failed(JobFailure)` | Invalid의 형태 오류, ToolFailure의 isError, Mcp의 JSON-RPC 오류/연결 종료/잘못된 MCP 결과를 구분. 원문·필드 경로·세부 원인은 기존 타입 그대로 |
+
+carrier/envelope은 9.3·10.5절과 같은 함수로 읽는다(HC-215). isError가 참이면 NotFound조차 도구 실패 안의 증거이며 요약으로 내지 않는다. 구조화 결과를 대신 읽거나 깨진 일부 필드로 요약을 만들지 않는다. 모든 알려진 키의 null·타입 오류, 읽는 객체(`data`, `run`, `files`, 각 파일 값)의 escape를 푼 중복 키는 **요약 전체** 형태 오류다(결정 D). 알려지지 않은 키도 읽는 객체에서 중복이면 오류다. 원문은 Message 및 오류 발췌에 남는다. 읽지 않는 값의 내부 중복·큰 수·소수·지수·문자열 escape·한글·BMP 밖 글자는 원문 그대로 둔다.
+
+### 11.3 SUMMARY 사실
+
+`ResultSummary`는 원래 `observed_job`, `facts: SummaryFacts`, `limitations`, `unavailable`를 갖는다. 다음 값은 모두 선택이며 `None`은 **제공 안 됨**이다. 제공된 빈 객체·배열과 구별한다.
+
+| HC-224 키 | 공개 값과 읽기 |
+|---|---|
+| run | `Option<SummaryRun>` 객체. `raw`는 객체 전체 원문 |
+| run.passed | `SummaryRun.passed: Option<bool>`, `facts.reported_passed()`. 받은 참/거짓일 뿐 이 모듈의 판정이 아님 |
+| test_cases | `Option<Vec<RawJson>>`. 원소의 모양·상태를 추정하지 않고 순서·중복·원문 보존. `executed_tc_count()`는 제공된 배열 길이만 Some, 부재는 None |
+| command_results | `Option<RawJson>`. null은 오류이며 그 외 타입은 가정하지 않음. TC 수에 섞거나 보완하지 않음(HC-120) |
+| reporting_complete | `Option<bool>` |
+| warnings | `Option<Vec<RawJson>>`. 원소 해석 없이 순서·원문 보존 |
+| files | `Option<BTreeMap<String, SummaryFile>>`. 키는 불투명한 이름, 값은 객체. `exists: Option<bool>`과 `raw`로 존재 여부와 다른 키의 원문을 보존. exists 부재는 모름 |
+| 그 밖의 키 | `facts.data` 전체 원문. run/file의 추가 키는 각각 raw에도 있음. 도구·이미지 식별 정보나 준비 실패의 키를 새로 가정하지 않음 |
+
+### 11.4 완전한 결과로 볼 수 없는 이유와 얻을 수 없는 자료
+
+`SummaryLimitation`은 다음 경우를 각각 표현한다(결정 E, HC-112·113·120·121). 이유의 순서는 TC 수, 판정 제공 여부, 보고 완료 여부, 파일 이름순, 경고, job 상태, 자료 종류 순이다. 호출자는 이 순서를 판정 우선순위로 사용하지 않는다.
+
+| 경우 | 값 |
+|---|---|
+| test_cases가 빈 배열 | `NoExecutedTestCases`: 실행된 TC 없음. 이때만 count가 Some(0) |
+| test_cases 부재 | `ExecutedTcCountNotProvided`: 실행 TC 수 제공 안 됨 |
+| run 또는 passed 부재 | `VerdictNotProvided`: 판정 제공 안 됨 |
+| reporting_complete 거짓 / 부재 | `ReportingIncomplete` / `ReportingCompletenessNotProvided` |
+| 파일 exists 거짓 / 부재 | `FileAbsent(name)` / `FileExistenceUnknown(name)` |
+| warnings가 비어 있지 않음 | `WarningsPresent`, 원소는 facts.warnings 원문 |
+| job 상태가 passed가 아님 | `JobNotPassed(JobStatus)`, failed/error/cancelled 상태와 SUMMARY의 boolean을 모두 그대로 유지 |
+| 결과 행·실측 시간·증거 내용 등 | 종류별 `ContentUnavailable(UnavailableContent)` |
+
+빈 data 객체는 TC 수·판정·보고 완료 여부의 세 미제공 이유와 아래 여섯 획득 불가 이유를 갖는다. 거짓인 run.passed는 제공된 사실이며 이 모듈이 종합 실패 판정을 만들지 않는다. job 상태와 boolean이 달라도 한쪽을 고치지 않는다.
+
+`unavailable`는 항상 여섯 `UnavailableContent { kind, reason: NoRetrievalToolAssumed }` 값이다. 종류는 `ResultRows`(RESULT와 실패 행), `Timing`(TIMING과 실측 시간), `Trace`, `Snapshots`, `Blf`, `BatchSummary`다. 각각 **얻을 수 없음 — 받는 도구를 가정하지 않음(HC-216)**이며 같은 값이 limitations에도 들어간다(결정 A). 파일 이름을 이 종류들과 맞추지 않는다. files가 파일 있음/없음을 알려도 내용은 계속 획득 불가다. 실측을 0이나 결과 행을 빈 배열로 만들지 않는다. RESULT 바이트 해석기, Batch 해석, 디스크 읽기는 없다(결정 B).
+
+### 11.5 근거·검증과 호출자가 가정하면 안 되는 것
+
+SummaryOutcome의 모든 갈래와 그 안의 실패 증거, JobResponse, Feature::Summary, 획득 불가 자료, 요약 호출의 Unavailable에는 결과 요약 근거 목록이 있다. outcome/response/feature/content의 `contracts()` 또는 `contracts`를 사용한다(안의 공용 JobFailure 자체 메서드는 기존 job 공통 목록이다). 목록은 10.6절 job 목록에 DocumentedUnverified HC-091·112~121, AssumedUnverified HC-174·177·223·224를 더한 것이다. 따라서 HC-215·216·223·224와 HC-091·112·113·120·121을 포함하며 Confirmed로 올리지 않는다. 연결·준비의 공용 근거 목록은 기존 검사·job 목록을 유지한다. 준비의 도구 확인은 그 목록의 HC-216에 해당하고, SUMMARY 내용의 HC-223·224 등은 요약 기능별 근거에 붙인다.
+
+`fixtures/README.md`의 summary-*.json은 독립적으로 손으로 쓴 가짜 자료다. `tests/summary_decode.rs`는 엄격한 해석·원문·누락·작은 입력의 결정성 시험, `src/summary_tests.rs`는 실제 송신 바이트/수·기능별 사용 불가·오류·terminal 차단을 시험한다. 검사 schema 오류 세 경우에도 준비 후 새 조회의 실제 응답으로 stdin이 열린 것을 확인한다. 모든 peer 시험은 T040 감독/대기 상한 아래에서 수행하고 성공 기록은 정리된다. 이 모듈의 새 시험은 실제 hilbench·장비·대역 패키지를 실행하지 않는다. 전체 gate에는 기존 대역 계약 시험도 포함된다.
+
+호출자가 가정하면 안 되는 것:
+
+- ok:true, job 상태 passed, 종료 코드 0, run.passed:true 또는 이 조합이 TC PASS다.
+- 이유 목록이 비었으면 PASS다. 현재는 실측을 포함한 획득 불가 이유가 항상 있지만, 앞으로도 빈 목록을 판정으로 쓰지 않는다.
+- 실행 TC 수가 제공 안 됨이면 0이다. command_results로 보완해도 된다.
+- files의 exists:true면 파일 내용을 얻을 수 있거나 완전한 증거다.
+- 이 요약이 실장비 결과다. 이 표면은 MCP mock 결과만 다룬다(문서 05 §4).
+- 실제 hilbench의 data가 이 JSON 모양이다. Q-34·37·56과 HC-223·224는 연동 미검증이며 다른 모양은 형태 오류다.

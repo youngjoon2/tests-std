@@ -17,3 +17,18 @@
 | kb-error.json | HC-200·HC-204. 알려지지 않은 code·message 보존. 종료 코드 0/0 아님 모두 envelope 오류. |
 
 `tests/queries.rs`의 작은 JSON 리터럴도 각 시험 옆의 행에서 손으로 옮긴 부정 fixture다. `tests/properties.rs`는 바이트와 종료 코드를 생성하며 실제 프로세스를 띄우지 않는다.
+
+## T041 결과 요약 fixture
+
+이 파일들도 가정 행을 읽어 손으로 쓴 가짜 자료다. `files`의 이름과 배열 원소는 뜻을 가정하지 않는 자리표시이며, 실제 결과가 아니다. T037 대역은 이 fixture를 읽지 않고 같은 가정 행에서 독립적으로 응답을 만든다. 두 구현의 대조는 후속 계약 시험이다. 모든 파일은 UTF-8, BOM 없음, LF 끝이다.
+
+| 파일 | 뜻과 근거 |
+|---|---|
+| summary-tools.json | 검사·시작·조회·취소·요약 도구 목록. 정확한 이름, properties와 required 확인(HC-209·216) |
+| summary-normal.json | 선택 키가 제공된 SUMMARY. TC 둘과 별도 명령 집계, 큰 수·소수·지수·한글·BMP 밖 글자. 파일 있음과 내용 획득 불가는 별개(HC-223·224·120, 결정 A·E) |
+| summary-empty-tc.json | 빈 TC 배열의 수는 0, 실행된 TC 없음이며 PASS 아님(HC-113·224) |
+| summary-incomplete.json | 보고 미완, 경고, 파일 없음과 모름을 각각 유지(HC-121·224) |
+| summary-empty.json | data 빈 객체: 선택 값 전부 제공 안 됨. 0/false/빈 배열로 채우지 않음(HC-196·224) |
+| summary-not-found.json | not_found와 가짜 메시지를 보존하고 job 완료/TC 실패로 바꾸지 않음(HC-107·223) |
+
+envelope 자리는 HC-215·207·208이며, 시험에서 위 JSON을 content의 단일 text에 넣는다. `tests/summary_decode.rs`는 프로세스 없는 해석·속성 시험, `src/summary_tests.rs`는 T027 test-only peer와 T040 대기 상한을 쓰는 송신·수명 시험이다.

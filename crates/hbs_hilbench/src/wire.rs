@@ -88,6 +88,16 @@ const TRUNCATED: &str = "truncated";
 const START_RUN: &str = "hilbench_start_run";
 const GET_JOB: &str = "hilbench_get_job";
 const CANCEL_JOB: &str = "hilbench_cancel_job";
+const RESULT_SUMMARY: &str = "hilbench_result_summary";
+
+// HC-223/224: SUMMARY JSON is assumed; unknown interiors remain opaque.
+const RUN: &str = "run";
+const TEST_CASES: &str = "test_cases";
+const COMMAND_RESULTS: &str = "command_results";
+const REPORTING_COMPLETE: &str = "reporting_complete";
+const WARNINGS: &str = "warnings";
+const FILES: &str = "files";
+const EXISTS: &str = "exists";
 // HC-169/217: confirmed mock inputs, with no optional defaults.
 const SCRIPT: &str = "script";
 const MODE: &str = "mode";
@@ -663,7 +673,7 @@ pub(crate) fn feature_tool(
             &[SCRIPT, MODE],
             &[SCRIPT, MODE, BENCH_CONFIG, ELF_PATH, REPORT],
         ),
-        Feature::Get | Feature::Cancel => (&[JOB_ID], &[JOB_ID]),
+        Feature::Get | Feature::Cancel | Feature::Summary => (&[JOB_ID], &[JOB_ID]),
     };
     for key in always {
         if !properties.iter().any(|p| p == key) {
@@ -879,6 +889,33 @@ fn inspect_diagnostic(raw: &RawValue, path: &str) -> Result<InspectDiagnostic, E
     })
 }
 
+pub(crate) fn summary_contracts() -> &'static [Contract] {
+    static ROWS: std::sync::OnceLock<Vec<Contract>> = std::sync::OnceLock::new();
+    ROWS.get_or_init(|| {
+        let mut rows = job_contracts().to_vec();
+        rows.extend([
+            documented("HC-091"),
+            documented("HC-112"),
+            documented("HC-113"),
+            documented("HC-114"),
+            documented("HC-115"),
+            documented("HC-116"),
+            documented("HC-117"),
+            documented("HC-118"),
+            documented("HC-119"),
+            documented("HC-120"),
+            documented("HC-121"),
+            assumed("HC-174"),
+            assumed("HC-177"),
+            assumed("HC-223"),
+            assumed("HC-224"),
+        ]);
+        rows.sort_by_key(|row| row.id);
+        rows.dedup_by_key(|row| row.id);
+        rows
+    })
+}
+
 pub(crate) fn job_contracts() -> &'static [Contract] {
     const {
         &[
@@ -935,6 +972,7 @@ fn tool_name(feature: Feature) -> &'static str {
         Feature::Start => START_RUN,
         Feature::Get => GET_JOB,
         Feature::Cancel => CANCEL_JOB,
+        Feature::Summary => RESULT_SUMMARY,
     }
 }
 
@@ -1142,6 +1180,91 @@ pub(crate) fn get_job_decode(message: &hbs_rpc::Message, id: &JobId) -> GetJobOu
     match decode() {
         Ok(job) => GetJobOutcome::Snapshot(job),
         Err(error) => GetJobOutcome::Failed(JobFailure::Invalid(error)),
+    }
+}
+
+fn optional_boolean(item: &Object<'_>, key: &str) -> Result<Option<bool>, ErrorKind> {
+    item.optional(key)?
+        .map(|raw| boolean(raw, &item.path(key)))
+        .transpose()
+}
+
+fn optional_raw_array(item: &Object<'_>, key: &str) -> Result<Option<Vec<RawJson>>, ErrorKind> {
+    item.optional(key)?
+        .map(|raw| {
+            array(raw, &item.path(key)).map(|values| values.into_iter().map(owned).collect())
+        })
+        .transpose()
+}
+
+fn summary_data(raw: &RawValue) -> Result<SummaryFacts, ErrorKind> {
+    let data = object(raw, &format!("$.{DATA}"))?;
+    let run = data
+        .optional(RUN)?
+        .map(|raw| {
+            let run = object(raw, &data.path(RUN))?;
+            Ok(SummaryRun {
+                passed: optional_boolean(&run, PASSED)?,
+                raw: owned(raw),
+            })
+        })
+        .transpose()?;
+    let files = data
+        .optional(FILES)?
+        .map(|raw| {
+            let files = object(raw, &data.path(FILES))?;
+            files
+                .fields
+                .iter()
+                .map(|(name, raw)| {
+                    let file = object(raw, &files.path(name))?;
+                    Ok((
+                        name.clone(),
+                        SummaryFile {
+                            exists: optional_boolean(&file, EXISTS)?,
+                            raw: owned(raw),
+                        },
+                    ))
+                })
+                .collect::<Result<BTreeMap<_, _>, ErrorKind>>()
+        })
+        .transpose()?;
+    Ok(SummaryFacts {
+        run,
+        test_cases: optional_raw_array(&data, TEST_CASES)?,
+        command_results: data.optional(COMMAND_RESULTS)?.map(owned),
+        reporting_complete: optional_boolean(&data, REPORTING_COMPLETE)?,
+        warnings: optional_raw_array(&data, WARNINGS)?,
+        files,
+        data: owned(raw),
+    })
+}
+
+pub(crate) fn summary_decode(message: &hbs_rpc::Message, job: &JobSnapshot) -> SummaryOutcome {
+    // Same carrier/envelope and tool-failure precedence as get_job (HC-215).
+    let data = match job_envelope(message) {
+        Ok(data) => data,
+        Err(JobFailure::Invalid(ErrorKind::Envelope { code, message })) => {
+            let missing = matches!(code.as_str(), UNKNOWN_JOB | NOT_FOUND);
+            let rejection = JobRejection { code, message };
+            return if missing {
+                SummaryOutcome::NotFound(rejection)
+            } else {
+                SummaryOutcome::Envelope(rejection)
+            };
+        }
+        Err(error) => return SummaryOutcome::Failed(error),
+    };
+    let decode = || {
+        let raw: &RawValue =
+            serde_json::from_str(data.as_str()).map_err(|e| ErrorKind::InvalidJson {
+                detail: e.to_string(),
+            })?;
+        summary_data(raw)
+    };
+    match decode() {
+        Ok(facts) => SummaryOutcome::Summary(Box::new(ResultSummary::new(facts, job.clone()))),
+        Err(error) => SummaryOutcome::Failed(JobFailure::Invalid(error)),
     }
 }
 
