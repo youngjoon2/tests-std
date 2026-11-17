@@ -3,8 +3,16 @@
 use gpui::SharedString;
 use hbs_catalog::Evidence;
 use hbs_doc::{Input, RowId, Uncertainty};
-use hbs_plan::{Basis, Fact, Issue, Outcome, Reason, Rule};
+use hbs_plan::{Basis, Fact, Issue, OrderScope, Outcome, Reason, RowKind, Rule};
 use std::collections::HashMap;
+
+pub(crate) fn classification(kind: RowKind) -> &'static str {
+    match kind {
+        RowKind::Action => "동작(Action)",
+        RowKind::Expect => "기대 결과 확인(Expect)",
+        RowKind::Wait => "대기(Wait)",
+    }
+}
 
 // 문서 03 §1 L14–17; other rules expose their own Rule::reference().
 pub(crate) fn rule(rule: Rule) -> &'static str {
@@ -83,7 +91,14 @@ fn reason(value: &Reason) -> String {
     match value {
         Reason::CatalogUnavailable => "명령 지식 없음".into(),
         Reason::CommandMissing => "공급된 명령 지식에 일치하는 명령 없음".into(),
-        Reason::AmbiguousCommand { candidates } => format!("명령 후보가 여럿: {candidates:?}"),
+        Reason::AmbiguousCommand { candidates } => format!(
+            "명령 후보가 여럿: 명령 지식 항목 번호(0부터) {}",
+            candidates
+                .iter()
+                .map(usize::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
         Reason::ClassificationNotProvided => "분류 제공 안 됨".into(),
         Reason::OtherClassification(raw) => format!("이 버전이 모르는 분류: {raw}"),
         Reason::CommandCellUnavailable => "Command 셀을 읽을 수 없음".into(),
@@ -98,7 +113,13 @@ fn reason(value: &Reason) -> String {
             };
             format!("{} 소속 미확정: {value}", column.name())
         }
-        Reason::UnplacedRows(scope) => format!("자리 못 정한 행의 영향({scope:?}); 미배치 행 참조"),
+        Reason::UnplacedRows(scope) => {
+            let scope = match scope {
+                OrderScope::AllTestCases => "전체 TC 범위".to_owned(),
+                OrderScope::TestCase(tc) => format!("TC {tc}"),
+            };
+            format!("자리 못 정한 행의 영향({scope}); 미배치 행 참조")
+        }
         Reason::LegacyTimeoutMeaning => "legacy Timeout 시간 의미 미정".into(),
         Reason::AmbiguousWaitTime => "waitTime 키가 여럿".into(),
         Reason::EmptyWaitTime => "명시 waitTime 값이 비어 있음".into(),
@@ -116,7 +137,10 @@ fn reason(value: &Reason) -> String {
         Reason::EmptyResourceKey => "자원 키 값이 비어 있음".into(),
         Reason::RelationOrderIncomplete => "관계 순서 미확정".into(),
         Reason::RelationParticipationIncomplete => "관계 참여 미확정".into(),
-        Reason::RelationSlotOrderUnspecified(key) => format!("슬롯 내부 관계 순서 미확정: {key:?}"),
+        Reason::RelationSlotOrderUnspecified(key) => format!(
+            "슬롯 내부 관계 순서 미확정: TC {} / 슬롯 {}",
+            key.tc, key.sequence
+        ),
         Reason::SameRowRoleOrder => "같은 행의 역할 순서 미확정".into(),
         Reason::DifferentEditSessions => "편집 세션이 다름".into(),
         Reason::DifferentCatalogs => "명령 지식이 다름".into(),

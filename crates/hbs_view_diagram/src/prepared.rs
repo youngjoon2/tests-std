@@ -427,7 +427,7 @@ impl RowReader<'_> {
             "분류",
             &row.classification,
             self.lines,
-            |kind| format!("{kind:?}"),
+            |kind| labels::classification(*kind).into(),
             &mut details,
         );
         detail(
