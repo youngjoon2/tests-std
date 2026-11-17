@@ -38,6 +38,35 @@ hbstudio는 실패 결과에서 실행 당시 행으로 이동해야 한다(문�
 
 `source_locator`. 항목에 schema 버전과, 네 곳 가운데 어디에 붙였는지를 둔다(일부만 먼저 제공할 수 있게).
 
+hbstudio가 가정하는 꼴은 아래와 같다(가정 목록 HC-236~HC-240). 형태를 보이려는 예시이고 값은 가짜다. 다른 꼴이 낫다면 알려 주면 된다.
+
+~~~json
+{"schema": 1, "features": {"source_locator": {"schema": 1, "attached": ["inspect", "progress", "events", "results"]}}}
+~~~
+
+- `attached`에 있는 곳만 붙인 것으로 본다. 없는 곳은 지금처럼 동작한다.
+- `source_line`은 1 이상의 정수다. RESULT CSV에서는 같은 수의 10진 글자다.
+- `script_sha256`은 소문자 16진 64글자다.
+- 둘 다 붙인 곳에서도 선택 값이다. 모를 때는 넣지 않는다.
+
+| 붙일 곳 | hbstudio가 가정하는 자리 |
+|---|---|
+| `inspect` | `hilbench_inspect_script` data의 `script_sha256`, `errors`의 위치 객체마다 `source_line`. 기존 위치 키(예: `line`)는 그대로 둔다 |
+| `progress` | `hilbench_get_job` data의 `source_line`과 `script_sha256`. `current_tc`·`current_sequence`는 그대로 둔다 |
+| `events` | P1 `hilbench_get_job_events` data의 `script_sha256`, 이벤트 원소마다 `source_line` |
+| `results` | RESULT CSV의 마지막 열 `SourceLine`(헤더 `…,ReasonCode,SourceLine`), SUMMARY data의 `script_sha256` |
+
+~~~json
+{"message": "fake-message", "tc": 1, "sequence": 2, "command": "FakeCommand", "source_line": 5}
+~~~
+
+~~~csv
+TC#,Sequence,Command,Parameters,WindowTime,Description,Details,Result,ReasonCode,SourceLine
+1,1,ExpectCanRx,network=B;id=0x123,0,no frame,Executed=No; Received=No,Fail,NO_FRAME_TIMEOUT,3
+~~~
+
+위 CSV는 문서 05 §6의 구조 예시에 열 하나를 더한 것이며 실제 HW 결과가 아니다.
+
 ## hbstudio가 이것으로 하는 일
 
 - 검사 오류, 실패 결과, 디버그 이벤트에서 해당 행으로 "정확"하게 이동한다.
@@ -59,3 +88,5 @@ hbstudio는 실패 결과에서 실행 당시 행으로 이동해야 한다(문�
 4. FUNC처럼 변환을 거치는 입력(문서 02 머리말)에서 원본 행을 가리킬 수 있는가.
 5. RESULT CSV에 열을 더하면 기존 소비자에게 영향이 있는가. 있다면 별도 파일이 나은가.
 6. 현재 inspect 위치 객체에는 어떤 필드가 있는가.
+7. 해시를 소문자 16진 64글자로 써도 되는가. 다른 표기(대문자, base64)를 쓴다면 무엇인가.
+8. 진행의 `source_line`은 슬롯과 슬롯 사이, 그리고 job이 끝난 뒤의 응답에서 무엇을 뜻하는가.
