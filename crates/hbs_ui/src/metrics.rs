@@ -1,0 +1,178 @@
+//! Rem dimensions are local design choices from T009 and T054, not measured
+//! dimensions from another application's implementation.
+
+use gpui::{Pixels, px};
+
+/// S2 결정 전의 임시 값. The system font is not bundled.
+pub const FONT_FAMILY: &str = "Malgun Gothic";
+
+/// Integer font size accepted by the kit (T054 manager decision 4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FontSize(u8);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FontSizeError {
+    pub requested: i32,
+}
+
+impl std::fmt::Display for FontSizeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "font size {} is outside the integer range 12..=24 px",
+            self.requested
+        )
+    }
+}
+
+impl std::error::Error for FontSizeError {}
+
+impl FontSize {
+    pub const MIN: Self = Self(12);
+    pub const MAX: Self = Self(24);
+    pub const UI_DEFAULT: Self = Self(16);
+    pub const CONTENT_DEFAULT: Self = Self(15);
+
+    pub fn new(value: i32) -> Result<Self, FontSizeError> {
+        if (12..=24).contains(&value) {
+            Ok(Self(value as u8))
+        } else {
+            Err(FontSizeError { requested: value })
+        }
+    }
+
+    pub const fn value(self) -> u8 {
+        self.0
+    }
+
+    pub fn pixels(self) -> f32 {
+        f32::from(self.0)
+    }
+
+    pub fn px(self) -> Pixels {
+        px(self.pixels())
+    }
+}
+
+/// Immutable dimensions derived only from the two validated font sizes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UiMetrics {
+    ui: FontSize,
+    content: FontSize,
+}
+
+impl Default for UiMetrics {
+    fn default() -> Self {
+        Self::new(FontSize::UI_DEFAULT, FontSize::CONTENT_DEFAULT)
+    }
+}
+
+impl UiMetrics {
+    pub const fn new(ui: FontSize, content: FontSize) -> Self {
+        Self { ui, content }
+    }
+
+    pub const fn ui_font(self) -> FontSize {
+        self.ui
+    }
+
+    pub const fn content_font(self) -> FontSize {
+        self.content
+    }
+
+    pub fn ui_font_size(self) -> f32 {
+        self.ui.pixels()
+    }
+
+    pub fn content_font_size(self) -> f32 {
+        self.content.pixels()
+    }
+
+    pub fn rem_pixels(self, units: f32) -> f32 {
+        units * self.ui.pixels()
+    }
+
+    pub fn button_height(self) -> f32 {
+        self.rem_pixels(2.0)
+    }
+    pub fn tab_height(self) -> f32 {
+        self.rem_pixels(2.0)
+    }
+    pub fn row_height(self) -> f32 {
+        self.rem_pixels(2.0)
+    }
+    pub fn icon_size(self) -> f32 {
+        self.rem_pixels(1.0)
+    }
+    pub fn space(self) -> f32 {
+        self.rem_pixels(0.25)
+    }
+    pub fn padding(self) -> f32 {
+        self.rem_pixels(0.5)
+    }
+    pub fn radius(self) -> f32 {
+        self.rem_pixels(0.25)
+    }
+    pub fn splitter_hit(self) -> f32 {
+        self.rem_pixels(0.5)
+    }
+    pub fn splitter_step(self) -> f32 {
+        self.rem_pixels(0.5)
+    }
+    pub fn tab_width(self) -> f32 {
+        self.rem_pixels(10.0)
+    }
+    pub fn menu_width(self) -> f32 {
+        self.rem_pixels(16.0)
+    }
+    pub fn tooltip_max_width(self) -> f32 {
+        self.rem_pixels(24.0)
+    }
+    /// Borders and separator lines remain one device-independent pixel.
+    pub const fn line(self) -> f32 {
+        1.0
+    }
+}
+
+#[cfg(test)]
+// Test assertions deliberately panic on invalid expected values.
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn font_size_rejects_outside_range_without_clamping() {
+        for input in [i32::MIN, -1, 0, 11, 25, 100, i32::MAX] {
+            assert_eq!(
+                FontSize::new(input),
+                Err(FontSizeError { requested: input })
+            );
+        }
+        for input in 12..=24 {
+            assert_eq!(FontSize::new(input).unwrap().pixels(), input as f32);
+        }
+    }
+
+    #[test]
+    fn rem_dimensions_scale_at_bounds_and_default_but_lines_do_not() {
+        for (font, height, padding, space, icon, hit) in [
+            (12, 24.0, 6.0, 3.0, 12.0, 6.0),
+            (16, 32.0, 8.0, 4.0, 16.0, 8.0),
+            (24, 48.0, 12.0, 6.0, 24.0, 12.0),
+        ] {
+            let metrics = UiMetrics::new(FontSize::new(font).unwrap(), FontSize::CONTENT_DEFAULT);
+            assert_eq!(metrics.button_height(), height);
+            assert_eq!(metrics.tab_height(), height);
+            assert_eq!(metrics.row_height(), height);
+            assert_eq!(metrics.padding(), padding);
+            assert_eq!(metrics.space(), space);
+            assert_eq!(metrics.icon_size(), icon);
+            assert_eq!(metrics.splitter_hit(), hit);
+            assert_eq!(metrics.line(), 1.0);
+            assert_eq!(metrics.content_font_size(), 15.0);
+        }
+        let metrics = UiMetrics::default();
+        assert_eq!(metrics.ui_font_size(), 16.0);
+        assert_eq!(metrics.content_font_size(), 15.0);
+    }
+}

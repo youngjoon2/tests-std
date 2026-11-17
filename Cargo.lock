@@ -2207,6 +2207,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbs_ui"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "gpui_platform",
+]
+
+[[package]]
 name = "hbstudio"
 version = "0.1.0"
 dependencies = [
