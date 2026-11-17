@@ -7,8 +7,8 @@ publish.workspace = true
 
 [dependencies]
 serde = "=1.0.229"
-futures = { version = "=0.3.31", default-features = false, features = ["std", "async-await"] }
-serde_json = { version = "=1.0.154", features = ["raw_value"] }
+futures = { version = "=0.3.34", default-features = false, features = ["std", "async-await"] }
+serde_json = { version = "=1.0.154", features = ["preserve_order", "raw_value"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Threading"] }
@@ -17,7 +17,7 @@ windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_Security
 windows = { version = "=0.62.2", features = ["Win32_System_Console"] }
 
 [dev-dependencies]
-futures = { version = "=0.3.31", default-features = false, features = ["std", "async-await", "executor"] }
+futures = { version = "=0.3.34", default-features = false, features = ["std", "async-await", "executor"] }
 
 [lints]
 workspace = true

@@ -1,7 +1,9 @@
 # Dependency policy: docs/architecture/dependencies.md sections 5 and 6.
-# No target filter: check target-specific, build and development dependencies.
+# ADR 0010: check the Windows graph, including build and dev dependencies.
+# Packages for other targets remain in the lock; they are not approved by this.
 [graph]
 all-features = true
+targets = ["x86_64-pc-windows-msvc"]
 
 [licenses]
 include-dev = true
@@ -33,5 +35,5 @@ unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 allow-git = ["https://github.com/zed-industries/zed"]
 required-git-spec = "rev"
-# The approved Zed source has no dependency in this task.
+# Keep the policy usable for workspaces that have not introduced GPUI yet.
 unused-allowed-source = "allow"
