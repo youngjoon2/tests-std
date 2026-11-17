@@ -15,7 +15,7 @@ hbstudio가 쓸 수 있는 외부 크레이트, 요청 절차, 기각한 것과 
 | futures | 실행기에 묶이지 않는 채널과 비동기 조합 | IO·모델 계층 | MIT OR Apache-2.0 | 허용, 도입됨(=0.3.31. 기본 기능 없이 `std`와 `async-await`. `hbs_rpc`의 일반 의존, T014. 시험에는 `executor`를 더한 dev 의존을 쓴다. 접점 10의 사건 스트림을 쓰는 모듈은 이 trait이 있어야 하므로 같은 구성으로 쓸 수 있다. `hbs_hilbench`는 T027에서 승인했다) | 비동기 실행은 gpui 실행기만 쓴다. 제품에 다른 실행기를 더하지 않는다 |
 | log | 로그 facade | 순수 계층을 뺀 전부 | MIT OR Apache-2.0 | 허용, 미도입 | |
 | anyhow | 오류 묶음 | `hbstudio` 실행 파일과 gpui 호출 경계에서만 | MIT OR Apache-2.0 | 허용, 미도입 | 모듈 경계의 오류에는 쓰지 않는다(`quality-rules.md` ER-1) |
-| windows | Win32 호출(프로세스 실행 규칙, 열어 둔 handle 기준의 파일 확인) | `hbs_rpc`, `hbs_agent` | MIT OR Apache-2.0 | 허용, 도입됨(=0.62.2. `hbs_rpc`가 Windows 대상의 의존으로 쓴다: 프로세스 트리와 Job. `hbs_agent`에는 T033 r3에서 허용했다: 열어 둔 handle이 가리키는 대상의 확인과 handle 기준의 열기에만 쓰고, 필요한 feature만 켠다. 쓸지는 그 작업의 개발자가 정한다) | gpui가 쓰는 것과 같은 버전. 버전은 S1에서 확인. gpui를 루트에 넣을 때 판을 다시 맞춘다 |
+| windows | Win32 호출(프로세스 실행 규칙, 열어 둔 handle 기준의 파일 확인, TC 파일의 목록과 안전한 바꾸기) | `hbs_rpc`, `hbs_agent`, `hbs_project` | MIT OR Apache-2.0 | 허용, 도입됨(=0.62.2. `hbs_rpc`가 Windows 대상의 의존으로 쓴다: 프로세스 트리와 Job. `hbs_agent`에는 T033 r3에서 허용했다: 열어 둔 handle이 가리키는 대상의 확인과 handle 기준의 열기에만 쓰고, 필요한 feature만 켠다. 쓸지는 그 작업의 개발자가 정한다. `hbs_project`에는 T038에서 허용했다: 폴더 열거, 파일 정보, 파일 바꾸기에만 쓰고 필요한 feature만 켠다(목록은 그 패키지의 매니페스트). 시험의 상한 있는 기다림(TS-11)에 쓰는 feature 하나는 dev 의존으로만 켠다(T038 리뷰 관찰 1. 매니저 승인 2026-11-17)) | gpui가 쓰는 것과 같은 버전. 버전은 S1에서 확인. gpui를 루트에 넣을 때 판을 다시 맞춘다 |
 | proptest | 속성 테스트 | 모든 모듈의 테스트(dev 의존으로만) | MIT OR Apache-2.0 | 허용, 미도입 | 제품에 링크되지 않는다 |
 
 - gpui 그래프의 라이선스는 S5(2026-11-16, 조율 폴더 `tasks\T002-gpui-spike\s5-licenses.md`)가 각 패키지 매니페스트의 `license` 필드로 확인했다. serde 등 나머지 크레이트의 표기는 원출처를 확인하지 않았다. 도입하는 작업에서 gate가 확인한다.
@@ -85,7 +85,11 @@ hbstudio가 쓸 수 있는 외부 크레이트, 요청 절차, 기각한 것과 
 - dev 의존(proptest)과 빌드 의존에도 같은 목록을 적용한다.
 - gate의 라이선스 검사 설정은 이 장과 같아야 한다. SPDX 식별자로는 이렇게 읽는다(매니저 결정, 2026-11-16, S5 결과): Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, Unicode-DFS-2016. 0BSD, Unlicense, CC0-1.0, MIT-0, BSL-1.0, `Apache-2.0 WITH LLVM-exception`은 목록에 없다. gpui 그래프에서는 모두 허용 라이선스와의 OR로만 나온다.
 - S5 결과(gpui 최소 창의 그래프): Windows 대상(x86_64-pc-windows-msvc)의 normal·build 그래프는 외부 272개이고 목록 밖 0건, GPL 계열 0건이다. `Cargo.lock` 전체(588개)에는 다른 OS 전용으로 MPL-2.0 3개(cbindgen, dwrote, option-ext), lock에만 있는 NCSA 포함 1개(libfuzzer-sys), GPL·LGPL이 OR 대안으로만 붙은 3개(r-efi 5.3.0과 6.0.0, self_cell)가 있다.
-- **검사 범위는 사용자 결정 대기다(2026-11-16).** Windows 대상 그래프로 한정할지, lock 전체를 보고 위 항목을 건별로 허용할지다. 정해지면 이 장과 ADR에 적고 gate 정책을 맞춘다. 그 전에는 gpui를 루트 워크스페이스에 넣는 작업을 보내지 않는다.
+- **검사 범위는 Windows 대상(`x86_64-pc-windows-msvc`)의 의존 그래프다**(사용자 결정 2026-11-17, [ADR 0010](../adr/0010-license-check-windows-graph.md)).
+  - 그 그래프 안에서는 이 장의 허용 목록과 SPDX 대응, 6장의 허용 출처, GPL 계열 0건이 그대로다. dev 의존과 build 의존에도 같다.
+  - 그래프 밖의 패키지(위의 MPL-2.0 3개, NCSA가 든 1개, GPL·LGPL이 OR 대안인 3개)는 검사하지 않는다. 그렇다고 허용 목록에 드는 것은 아니다.
+  - gate 정책은 gpui를 루트 워크스페이스에 넣는 작업에서 이 범위로 맞추고, 그 그래프를 실제 빌드의 그래프와 대조한다.
+  - 다른 OS를 지원하게 되면 다시 본다. Windows 그래프에 목록 밖 항목이 들어오면 위 표대로 건별로 여쭌다.
 - 고지문(의존성 라이선스, One Dark의 MIT 고지, Lucide의 ISC 고지, 고쳐 쓴 Apache-2.0 코드의 출처)은 M8의 설치본에 포함한다.
 
 ## 6. 허용 출처
@@ -96,4 +100,4 @@ hbstudio가 쓸 수 있는 외부 크레이트, 요청 절차, 기각한 것과 
 | `https://github.com/zed-industries/zed` | gpui, gpui_platform과, 그 둘이 끌어오는 같은 저장소의 크레이트(Windows 그래프: collections, derive_refineable, gpui_macros, gpui_shared_string, gpui_util, gpui_windows, http_client, refineable, scheduler, sum_tree, ztracing, ztracing_macro. 모두 Apache-2.0) | 한 커밋에 고정. 이 저장소에서 오는 것은 전부 같은 커밋이다. 직접 의존으로 쓰는 것은 1장의 것뿐이다 |
 | patch 출처 | Zed `[patch.crates-io]` 중 복제할 것 | 없음(S1: 복제 0건). 생기면 이 표에 한 줄씩 적는다(저장소, 리비전, 대상 크레이트, 이유) |
 
-그 밖의 git 출처와 다른 레지스트리는 허용하지 않는다. gpui의 `Cargo.lock`에는 Windows 그래프에 들어오지 않는 git 출처가 더 있다(gfx-rs/wgpu, zed-industries의 font-kit, oo7, wasm_thread, scap). 허용 출처가 아니며, 5장의 검사 범위 결정에 따라 처리한다. 외부 코드를 저장소에 옮겨 쓰는 경우의 규칙은 `quality-rules.md` 9장에 있다.
+그 밖의 git 출처와 다른 레지스트리는 허용하지 않는다. gpui의 `Cargo.lock`에는 Windows 그래프에 들어오지 않는 git 출처가 더 있다(gfx-rs/wgpu, zed-industries의 font-kit, oo7, wasm_thread, scap). 허용 출처가 아니며, Windows 그래프 밖이라 검사 범위에 들지 않는다(5장, ADR 0010). 외부 코드를 저장소에 옮겨 쓰는 경우의 규칙은 `quality-rules.md` 9장에 있다.

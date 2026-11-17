@@ -83,6 +83,7 @@ herdr agent read dev-a --source visible                       # 지금 화면(�
 - `--until`이 없는 `wait`는 `idle`, `done`, `blocked` 중 하나에서 끝난다. `--timeout`이 없으면 끝없이 기다린다. 45분(2700000ms)은 출발값이다. 실제 턴 길이를 보고 조정한다.
 - 대기는 전달을 확인한 뒤에 건다. 그 전에 걸면 바뀌기 전의 `idle`에 바로 일치한다.
 - `/new` 뒤의 첫 지시에서는 이름이 사라질 수 있다(10절). 그때는 대기를 pane id(예: `w1:p4`)로 걸고, 이름은 `herdr agent rename`으로 다시 붙인다.
+- `ops\send-new.ps1`을 dot-source 하면 `Send-New <pane> <worktree> <예상 seq> <이름> <한 줄 지시>`가 새 대화로 보내는 절차를 한 번에 한다: 사전 확인, `/new`, "Where should the new conversation run?"의 1번(6절의 기준), 상태가 가라앉은 뒤 `ops\dispatch.ps1`로 전송, 이름 다시 붙이기. 그 질문이 아닌 대화상자가 보이거나 1번이 선택된 것을 확인하지 못하면 아무것도 누르지 않고 멈춘다. 답한 시각을 출력하므로 보드에 옮겨 적는다.
 - 대기가 끝나면 상태별로 한다. `idle`·`done`: 인수 점검(`manager.md` 6절). `blocked`: 6절. timeout인데 `working`: HEAD(`git -C <worktree> rev-parse HEAD`)와 pane 끝 20줄을 적어 두고 대기를 다시 건다. 두 번 연속 변화가 없으면 사용자에게 알린다.
 - 개발자는 턴을 끝낼 때 창 마지막 줄에 `REPORT T### rN <커밋> gate=PASS|FAIL`을 남긴다(`AGENTS.md` 7절). 이 줄은 단서일 뿐이다. 판단은 디스크에서 한다.
 - `idle`인데 보고서가 없으면 80줄을 읽고 분류한다: MISROUTED·STALE 응답(5절), 매니저에게 한 질문, 오류로 중단, 보고 없이 끝냄. 분류한 내용을 보드에 적는다. 같은 지시를 그냥 다시 보내지 않는다.
