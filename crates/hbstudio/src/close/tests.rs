@@ -6,7 +6,7 @@ use gpui::{
 };
 use hbs_shell::Shell;
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     fs,
     rc::Rc,
     sync::atomic::{AtomicUsize, Ordering},
@@ -156,12 +156,93 @@ impl Fixture {
         self.cx
             .update(|_, cx| drop(document.read(cx).submit(command)));
     }
-    fn until_saving(&mut self, document: &Entity<OpenDocument>) {
-        // Execute one queued test task at a time, stopping at publication. No
-        // sleep, timer advancement, IO polling, or product-only test hook.
-        while !document.read_with(&self.cx, |d, _| d.snapshot().saving) {
-            assert!(self.dispatcher.tick(false), "save never entered saving");
-        }
+    fn at_save_start(
+        &mut self,
+        document: &Entity<OpenDocument>,
+        action: impl Fn(&Entity<OpenDocument>, &mut Window, &mut App) + 'static,
+    ) -> Rc<RefCell<Vec<&'static str>>> {
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let recorded = events.clone();
+        let window = self.window;
+        self.cx.update(|_, cx| {
+            cx.subscribe(document, move |document, event: &DocumentEvent, cx| {
+                match &event.0.result {
+                    OperationResult::Saving => {
+                        assert!(recorded.borrow().is_empty(), "duplicate save start");
+                        recorded.borrow_mut().push("Saving");
+                        // Interface 2, 10.2/10.7: a tick's latest snapshot may
+                        // already be Saved. Act inside the ordered event callback
+                        // and assert this scenario really precedes completion.
+                        assert!(
+                            document.read(cx).snapshot().saving,
+                            "the save-start action must run before completion"
+                        );
+                        window
+                            .update(cx, |_, window, cx| action(&document, window, cx))
+                            .unwrap();
+                    }
+                    OperationResult::Saved(_) => {
+                        assert_eq!(*recorded.borrow(), ["Saving"]);
+                        recorded.borrow_mut().push("Saved");
+                    }
+                    OperationResult::Rejected(error) => panic!("rejected save: {error:?}"),
+                    _ => {}
+                }
+            })
+            .detach()
+        });
+        events
+    }
+
+    fn record_prompts(&mut self) -> RecordedPrompts {
+        let prompts = RecordedPrompts::default();
+        let recorded = prompts.clone();
+        self.cx.update(|_, cx| {
+            cx.set_prompt_builder(move |_, _, detail, answers, handle, window, cx| {
+                let view = cx.new(|cx| PromptProbe(cx.focus_handle()));
+                recorded.0.borrow_mut().push(RecordedPrompt {
+                    detail: detail.unwrap_or_default().to_owned(),
+                    answers: answers.iter().map(|b| b.label().to_string()).collect(),
+                    view: view.clone(),
+                });
+                handle.with_view(view, window, cx)
+            })
+        });
+        prompts
+    }
+}
+
+struct RecordedPrompt {
+    detail: String,
+    answers: Vec<String>,
+    view: Entity<PromptProbe>,
+}
+
+// Saving-event tests call the synchronous answer transition before Saved can
+// publish. Keep the original prompt sender alive, so replacing that prompt does
+// not also deliver a canceled asynchronous answer. Native prompt/answer wiring
+// is covered by the other tests; result acknowledgements use real PromptResponse.
+#[derive(Clone, Default)]
+struct RecordedPrompts(Rc<RefCell<Vec<RecordedPrompt>>>);
+
+impl RecordedPrompts {
+    fn detail(&self) -> String {
+        self.0.borrow().last().unwrap().detail.clone()
+    }
+
+    fn answer(&self, answer: &str, f: &mut Fixture) {
+        let (view, index) = {
+            let prompts = self.0.borrow();
+            let prompt = prompts.last().unwrap();
+            (
+                prompt.view.clone(),
+                prompt.answers.iter().position(|b| b == answer).unwrap(),
+            )
+        };
+        f.cx.update(|_, cx| {
+            view.update(cx, |_, cx| cx.emit(gpui::PromptResponse(index)));
+        });
+        f.draw();
     }
 }
 
@@ -301,24 +382,25 @@ fn discard_waits_for_inflight_save_and_does_not_leave_temporary_files() {
     let path = f.tree.file("가짜 저장중.csv");
     let document = f.open(path.clone());
     f.edit();
+    let prompts = f.record_prompts();
+    let guard = f.guard.clone();
+    let quit = f.quit.clone();
+    let events = f.at_save_start(&document, move |document, window, cx| {
+        guard.update(cx, |guard, cx| {
+            assert!(!guard.request(window, cx));
+            assert!(prompts.detail().contains("저장 중"));
+            guard.answer(Some(DISCARD), window, cx);
+            assert!(matches!(&guard.phase, Phase::Waiting(closing)
+                if !closing.save && closing.pending.contains(&document.entity_id())));
+            assert!(document.read(cx).snapshot().saving);
+            assert_eq!(quit.get(), 0);
+            assert!(!guard.request(window, cx));
+            assert_eq!(prompts.0.borrow().len(), 1);
+        });
+    });
     f.submit(&document, DocumentCommand::Save);
-    f.until_saving(&document);
-    f.native_close();
-    assert!(f.detail().contains("저장 중"));
-    f.cx.simulate_prompt_answer(DISCARD);
-    while f.guard.read_with(&f.cx, |guard, _| {
-        matches!(guard.phase, Phase::Confirming { .. })
-    }) {
-        assert!(f.dispatcher.tick(false));
-    }
-    assert!(
-        document.read_with(&f.cx, |d, _| d.snapshot().saving),
-        "answer must precede save completion"
-    );
-    assert!(!f.closed());
-    f.native_close();
-    assert!(!f.cx.has_pending_prompt());
     f.cx.run_until_parked();
+    assert_eq!(*events.borrow(), ["Saving", "Saved"]);
     assert!(f.closed());
     assert_eq!(f.quit.get(), 1);
     assert_eq!(fs::read(path).unwrap(), "# 가짜 편집\n".as_bytes());
@@ -332,29 +414,28 @@ fn save_all_sends_once_per_dirty_document_and_reuses_inflight_save() {
     f.edit();
     let second = f.open(f.tree.file("가짜 둘째.csv"));
     f.edit();
-    let counts = Rc::new(Cell::new(0));
-    for document in [&first, &second] {
-        let counts = counts.clone();
-        f.cx.update(|_, cx| {
-            cx.subscribe(document, move |_, event: &DocumentEvent, _| {
-                assert!(
-                    !matches!(event.0.result, OperationResult::Rejected(_)),
-                    "duplicate or rejected save"
-                );
-                if matches!(event.0.result, OperationResult::Saving) {
-                    counts.set(counts.get() + 1);
-                }
-            })
-            .detach()
+    let prompts = f.record_prompts();
+    let guard = f.guard.clone();
+    let second_id = second.entity_id();
+    let first_events = f.at_save_start(&first, move |first, window, cx| {
+        guard.update(cx, |guard, cx| {
+            assert!(!guard.request(window, cx));
+            assert!(prompts.detail().contains("저장 중"));
+            guard.answer(Some(SAVE), window, cx);
+            assert!(matches!(&guard.phase, Phase::Waiting(closing)
+                if closing.save && closing.pending.len() == 2
+                    && closing.pending.contains(&first.entity_id())
+                    && closing.pending.contains(&second_id)));
+            assert!(first.read(cx).snapshot().saving);
         });
-    }
+    });
+    let second_events = f.at_save_start(&second, |_, _, _| {});
     f.submit(&first, DocumentCommand::Save);
-    f.until_saving(&first);
-    f.native_close();
-    f.cx.simulate_prompt_answer(SAVE);
     f.cx.run_until_parked();
     assert!(f.closed());
-    assert_eq!(counts.get(), 2);
+    assert_eq!(f.quit.get(), 1);
+    assert_eq!(*first_events.borrow(), ["Saving", "Saved"]);
+    assert_eq!(*second_events.borrow(), ["Saving", "Saved"]);
     for document in [&first, &second] {
         let path = document.read_with(&f.cx, |d, _| d.snapshot().disk.path().to_owned());
         assert_eq!(fs::read(path).unwrap(), "# 가짜 편집\n".as_bytes());
@@ -369,15 +450,28 @@ fn discard_reports_inflight_failure_before_closing_on_acknowledgement() {
     let document = f.open(path.clone());
     f.edit();
     fs::write(&path, b"# external\n").unwrap();
+    let prompts = f.record_prompts();
+    let guard = f.guard.clone();
+    let events = f.at_save_start(&document, move |document, window, cx| {
+        guard.update(cx, |guard, cx| {
+            assert!(!guard.request(window, cx));
+            guard.answer(Some(DISCARD), window, cx);
+            assert!(matches!(&guard.phase, Phase::Waiting(closing)
+                if !closing.save && closing.pending.contains(&document.entity_id())));
+            assert!(document.read(cx).snapshot().saving);
+        });
+    });
     f.submit(&document, DocumentCommand::Save);
-    f.until_saving(&document);
-    f.native_close();
-    f.answer(DISCARD);
+    f.draw();
+    assert_eq!(*events.borrow(), ["Saving", "Saved"]);
     assert!(!f.closed());
-    assert!(f.detail().contains("바깥 변경"));
-    assert!(f.detail().contains("가짜 실패중.csv"));
-    f.answer("확인");
+    assert_eq!(f.quit.get(), 0);
+    assert_eq!(prompts.0.borrow().len(), 2);
+    assert!(prompts.detail().contains("바깥 변경"));
+    assert!(prompts.detail().contains("가짜 실패중.csv"));
+    prompts.answer("확인", &mut f);
     assert!(f.closed());
+    assert_eq!(f.quit.get(), 1);
     assert_eq!(fs::read(path).unwrap(), b"# external\n");
     assert_eq!(f.tree.files(), 1);
 }
@@ -389,15 +483,22 @@ fn discard_reports_save_failure_completed_while_confirmation_is_open() {
     let document = f.open(path.clone());
     f.edit();
     fs::write(&path, b"# external\n").unwrap();
+    let prompts = f.record_prompts();
+    let recorded = prompts.clone();
+    let guard = f.guard.clone();
+    let events = f.at_save_start(&document, move |document, window, cx| {
+        guard.update(cx, |guard, cx| {
+            assert!(!guard.request(window, cx));
+            assert!(recorded.detail().contains("저장 중"));
+            assert!(matches!(&guard.phase, Phase::Confirming { saving, .. }
+                if saving.contains(&document.entity_id())));
+        });
+    });
     f.submit(&document, DocumentCommand::Save);
-    f.until_saving(&document);
-    f.native_close();
-    let confirmation = f.detail();
-    assert!(confirmation.contains("저장 중"));
-
     // Let the save fail while the user is still reading the confirmation.
     // The completed failure must survive both collecting and choosing discard.
     f.cx.run_until_parked();
+    assert_eq!(*events.borrow(), ["Saving", "Saved"]);
     assert!(document.read_with(&f.cx, |d, _| {
         !d.snapshot().saving
             && d.snapshot().dirty
@@ -408,16 +509,18 @@ fn discard_reports_save_failure_completed_while_confirmation_is_open() {
                 )
             })
     }));
-    assert_eq!(f.detail(), confirmation);
+    assert_eq!(prompts.0.borrow().len(), 1);
+    assert!(prompts.detail().contains("저장 중"));
     assert!(!f.closed());
     assert_eq!(f.quit.get(), 0);
 
-    f.answer(DISCARD);
+    prompts.answer(DISCARD, &mut f);
     assert!(!f.closed(), "the save failure needs acknowledgement first");
     assert_eq!(f.quit.get(), 0);
-    assert!(f.detail().contains("가짜 확인중 실패.csv"));
-    assert!(f.detail().contains("바깥 변경"));
-    f.answer("확인");
+    assert_eq!(prompts.0.borrow().len(), 2);
+    assert!(prompts.detail().contains("가짜 확인중 실패.csv"));
+    assert!(prompts.detail().contains("바깥 변경"));
+    prompts.answer("확인", &mut f);
     assert!(f.closed());
     assert_eq!(f.quit.get(), 1);
     assert_eq!(fs::read(path).unwrap(), b"# external\n");
