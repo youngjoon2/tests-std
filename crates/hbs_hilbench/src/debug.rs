@@ -223,6 +223,33 @@ pub struct DebugEvent {
     pub source_line: Option<RawJson>,
     pub raw: RawJson,
 }
+impl DebugEvent {
+    /// Studio's HC-235 interpretation, not a confirmed hilbench value type.
+    /// Absence precedes invalid values; invalid TC precedes invalid Sequence.
+    /// Leaves all received fields and source bytes untouched.
+    pub fn slot(&self) -> Result<DebugEventSlot, DebugEventSlotUnavailable> {
+        wire::debug_event_slot(self)
+    }
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DebugEventSlot {
+    pub tc: DebugNumber,
+    pub sequence: DebugNumber,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DebugSlotComponent {
+    Tc,
+    Sequence,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum DebugEventSlotUnavailable {
+    BothAbsent,
+    Missing(DebugSlotComponent),
+    InvalidNumber {
+        component: DebugSlotComponent,
+        raw: RawJson,
+    },
+}
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DebugEvents {
     pub events: Vec<DebugEvent>,

@@ -67,6 +67,11 @@ impl Request {
 }
 
 impl Query {
+    /// Display name supplied by the wire boundary, independent of query inputs.
+    pub fn label(&self) -> &'static str {
+        wire::query_label(self)
+    }
+
     /// Decode captured bytes without starting a process (also the fixture entry).
     pub fn decode(&self, output: &Output) -> Result<Reply, Error> {
         wire::decode(self, output)

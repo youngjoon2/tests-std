@@ -25,8 +25,8 @@ fn optional(
 }
 fn slot(value: &io::DebugSlot) -> Result<live::ObservedSlot, TranslationError> {
     Ok(live::ObservedSlot {
-        tc: number(&value.tc, "slot.tc")?,
-        sequence: number(&value.sequence, "slot.sequence")?,
+        tc: number(&value.tc, "슬롯 TC 번호")?,
+        sequence: number(&value.sequence, "슬롯 Sequence 번호")?,
     })
 }
 pub(super) fn snapshot(value: &io::DebugSnapshot) -> Result<live::LiveSnapshot, TranslationError> {
@@ -34,14 +34,14 @@ pub(super) fn snapshot(value: &io::DebugSnapshot) -> Result<live::LiveSnapshot, 
         schema: value
             .schema
             .as_deref()
-            .map(|n| number(n, "schema"))
+            .map(|n| number(n, "디버그 계약 판"))
             .transpose()?,
         state: value.state.as_ref().map(|s| match s {
             io::DebugState::Running => live::LiveState::Running,
             io::DebugState::Paused => live::LiveState::Paused,
             io::DebugState::Other(s) => live::LiveState::Other(s.clone()),
         }),
-        pause_seq: number(value.pause_seq.as_str(), "pause_seq")?,
+        pause_seq: number(value.pause_seq.as_str(), "정지 순번")?,
         reason: value.reason.as_ref().map(|s| match s {
             io::DebugReason::Entry => live::PauseReason::Entry,
             io::DebugReason::Breakpoint => live::PauseReason::Breakpoint,
@@ -50,8 +50,8 @@ pub(super) fn snapshot(value: &io::DebugSnapshot) -> Result<live::LiveSnapshot, 
             io::DebugReason::Other(s) => live::PauseReason::Other(s.clone()),
         }),
         next_slot: value.next_slot.as_ref().map(slot).transpose()?,
-        paused_ms: optional(&value.paused_ms, "paused_ms")?,
-        max_pause_ms: optional(&value.max_pause_ms, "max_pause_ms")?,
+        paused_ms: optional(&value.paused_ms, "관측된 정지 경과(ms)")?,
+        max_pause_ms: optional(&value.max_pause_ms, "정지 한도(ms)")?,
         pending_stop: value.pending_stop.as_ref().map(|s| match s {
             io::DebugStop::None => live::PendingStop::None,
             io::DebugStop::Slot => live::PendingStop::Slot,
@@ -73,26 +73,20 @@ pub(super) fn snapshot(value: &io::DebugSnapshot) -> Result<live::LiveSnapshot, 
                     .collect::<Result<_, TranslationError>>()
             })
             .transpose()?,
-        last_event_seq: optional(&value.last_event_seq, "last_event_seq")?,
+        last_event_seq: optional(&value.last_event_seq, "마지막 이벤트 순번")?,
         raw: value.raw.as_str().to_owned(),
     })
 }
 pub(super) fn event(value: &io::DebugEvent) -> Result<live::LiveEvent, TranslationError> {
-    // Only these optional P1 fields are inspected here, per T090 decision 3-1.
-    // Strings, negative integers, decimals and missing fields remain raw, unlocated.
-    let event_slot = value
-        .fields
-        .get("tc")
-        .zip(value.fields.get("sequence"))
-        .and_then(|(tc, sequence)| {
-            Some(live::ObservedSlot {
-                tc: live::Number::from_token(tc.as_str()).ok()?,
-                sequence: live::Number::from_token(sequence.as_str()).ok()?,
-            })
-        });
+    let event_slot = value.slot().ok().and_then(|slot| {
+        Some(live::ObservedSlot {
+            tc: live::Number::from_token(slot.tc.as_str()).ok()?,
+            sequence: live::Number::from_token(slot.sequence.as_str()).ok()?,
+        })
+    });
     Ok(live::LiveEvent {
-        seq: number(value.seq.as_str(), "event.seq")?,
-        t_ms: number(value.t_ms.as_str(), "event.t_ms")?,
+        seq: number(value.seq.as_str(), "이벤트 순번")?,
+        t_ms: number(value.t_ms.as_str(), "이벤트 실측 시간(ms)")?,
         kind: match &value.kind {
             io::DebugEventKind::SlotStarted => live::EventKind::SlotStarted,
             io::DebugEventKind::SlotFinished => live::EventKind::SlotFinished,
@@ -120,7 +114,7 @@ pub(super) fn event(value: &io::DebugEvent) -> Result<live::LiveEvent, Translati
 }
 pub(super) fn wire_number(value: &live::Number) -> Result<io::DebugNumber, TranslationError> {
     io::DebugNumber::from_token(value.as_str()).map_err(|_| TranslationError {
-        field: "request number",
+        field: "요청 번호",
         token: value.as_str().to_owned(),
     })
 }

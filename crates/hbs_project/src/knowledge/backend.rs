@@ -11,11 +11,7 @@ pub enum KnowledgeQuery {
 impl KnowledgeQuery {
     pub const ALL: [Self; 3] = [Self::Capabilities, Self::Catalog, Self::KbStatus];
     pub fn label(self) -> &'static str {
-        match self {
-            Self::Capabilities => "capabilities",
-            Self::Catalog => "catalog",
-            Self::KbStatus => "KB status",
-        }
+        self.query().label()
     }
     fn query(self) -> Query {
         match self {

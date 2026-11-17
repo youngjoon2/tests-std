@@ -358,6 +358,141 @@ fn event_pages_preserve_kind_fields_source_and_large_integers() {
 }
 
 #[test]
+fn event_slot_preserves_zero_and_large_integer_tokens() {
+    for (raw, tc, sequence) in [
+        (
+            r#"{"schema_version":1,"ok":true,"data":{"events":[{"seq":1,"t_ms":0,"kind":"slot_started","tc":0,"sequence":12}],"last_seq":1,"more":false}}"#,
+            "0",
+            "12",
+        ),
+        (
+            include_str!("../fixtures/debug-event-slot.json"),
+            "184467440737095516160",
+            "184467440737095516161",
+        ),
+    ] {
+        let DebugEventsOutcome::Events(page) =
+            DebugEventsOutcome::decode(&message(raw, false), &DebugNumber::new(0))
+        else {
+            panic!("{raw}")
+        };
+        let event = &page.events[0];
+        let original = event.clone();
+        let slot = event.slot().unwrap();
+        assert_eq!(slot.tc.as_str(), tc);
+        assert_eq!(slot.sequence.as_str(), sequence);
+        assert_eq!(event, &original);
+    }
+}
+
+#[test]
+fn event_slot_absence_identifies_the_missing_component_before_value_validation() {
+    for (raw, reason) in [
+        (
+            r#"{"events":[{"seq":1,"t_ms":0,"kind":"slot_started"}],"last_seq":1,"more":false}"#,
+            DebugEventSlotUnavailable::BothAbsent,
+        ),
+        (
+            r#"{"events":[{"seq":1,"t_ms":0,"kind":"slot_started","tc":1}],"last_seq":1,"more":false}"#,
+            DebugEventSlotUnavailable::Missing(DebugSlotComponent::Sequence),
+        ),
+        (
+            r#"{"events":[{"seq":1,"t_ms":0,"kind":"slot_started","sequence":1}],"last_seq":1,"more":false}"#,
+            DebugEventSlotUnavailable::Missing(DebugSlotComponent::Tc),
+        ),
+        (
+            r#"{"events":[{"seq":1,"t_ms":0,"kind":"slot_started","tc":"1"}],"last_seq":1,"more":false}"#,
+            DebugEventSlotUnavailable::Missing(DebugSlotComponent::Sequence),
+        ),
+    ] {
+        let DebugEventsOutcome::Events(page) =
+            DebugEventsOutcome::decode(&data(raw), &DebugNumber::new(0))
+        else {
+            panic!("{raw}")
+        };
+        assert_eq!(page.events[0].slot(), Err(reason));
+    }
+}
+
+#[test]
+fn event_slot_invalid_numbers_keep_component_and_exact_raw_value() {
+    for (fields, component, token) in [
+        (
+            r#""tc":"\u0031","sequence":1"#,
+            DebugSlotComponent::Tc,
+            r#""\u0031""#,
+        ),
+        (
+            r#""tc":1,"sequence":"1""#,
+            DebugSlotComponent::Sequence,
+            r#""1""#,
+        ),
+        (r#""tc":-1,"sequence":1"#, DebugSlotComponent::Tc, "-1"),
+        (
+            r#""tc":1,"sequence":-1"#,
+            DebugSlotComponent::Sequence,
+            "-1",
+        ),
+        (r#""tc":1.50,"sequence":1"#, DebugSlotComponent::Tc, "1.50"),
+        (
+            r#""tc":1,"sequence":1.50"#,
+            DebugSlotComponent::Sequence,
+            "1.50",
+        ),
+        (r#""tc":1e0,"sequence":1"#, DebugSlotComponent::Tc, "1e0"),
+        (
+            r#""tc":1,"sequence":-0"#,
+            DebugSlotComponent::Sequence,
+            "-0",
+        ),
+        (
+            r#""tc":1,"sequence":true"#,
+            DebugSlotComponent::Sequence,
+            "true",
+        ),
+        (r#""tc":[],"sequence":1"#, DebugSlotComponent::Tc, "[]"),
+        (
+            r#""tc":1,"sequence":{"x":1, "x":2}"#,
+            DebugSlotComponent::Sequence,
+            r#"{"x":1, "x":2}"#,
+        ),
+        (r#""tc":-1,"sequence":-2"#, DebugSlotComponent::Tc, "-1"),
+    ] {
+        // Handwritten wire values: only the envelope is shared across cases.
+        let raw = format!(
+            r#"{{"events":[{{"seq":1,"t_ms":0,"kind":"slot_started",{fields},"source_line":{{"raw":true}}}}],"last_seq":1,"more":false}}"#
+        );
+        let DebugEventsOutcome::Events(page) =
+            DebugEventsOutcome::decode(&data(&raw), &DebugNumber::new(0))
+        else {
+            panic!("{raw}")
+        };
+        let event = &page.events[0];
+        let original = event.clone();
+        let Err(DebugEventSlotUnavailable::InvalidNumber {
+            component: actual,
+            raw,
+        }) = event.slot()
+        else {
+            panic!("{fields}")
+        };
+        assert_eq!(actual, component);
+        assert_eq!(raw.as_str(), token);
+        let key = match component {
+            DebugSlotComponent::Tc => "tc",
+            DebugSlotComponent::Sequence => "sequence",
+        };
+        assert_eq!(event.fields[key].as_str(), token);
+        assert_eq!(event, &original);
+        assert!(event.raw.as_str().contains(fields));
+        assert_eq!(
+            event.source_line.as_ref().unwrap().as_str(),
+            r#"{"raw":true}"#
+        );
+    }
+}
+
+#[test]
 fn event_gaps_duplicates_reversals_and_malformed_fields_fail_whole_page() {
     for events in [
         r#"[{"seq":2,"t_ms":0,"kind":"paused"}]"#,
@@ -367,6 +502,7 @@ fn event_gaps_duplicates_reversals_and_malformed_fields_fail_whole_page() {
         r#"[{"seq":0,"t_ms":0,"kind":"paused"}]"#,
         r#"[{"seq":1,"t_ms":null,"kind":"paused"}]"#,
         r#"[{"seq":1,"t_ms":0,"kind":7}]"#,
+        r#"[{"seq":1,"t_ms":0,"kind":"paused","tc":null,"sequence":1}]"#,
         r#"[{"seq":1,"t_ms":0,"kind":"paused","future":1,"future":2}]"#,
     ] {
         let m = data(&format!(

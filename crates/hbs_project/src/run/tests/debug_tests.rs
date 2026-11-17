@@ -381,6 +381,41 @@ fn rejected_event_batch_stops_only_events_and_bad_slot_tokens_stay_raw() {
 }
 
 #[test]
+fn typed_event_slot_keeps_large_tokens_and_missing_fields_unlocated() {
+    let message = Message::parse(
+        json!({"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":include_str!("../../../../hbs_hilbench/fixtures/debug-event-slot.json")}],"isError":false}})
+            .to_string()
+            .as_bytes(),
+    )
+    .unwrap();
+    let hb::DebugEventsOutcome::Events(mut page) =
+        hb::DebugEventsOutcome::decode(&message, &hb::DebugNumber::new(0))
+    else {
+        panic!()
+    };
+    let source = &mut page.events[0];
+    let moved = super::super::debug_bridge::event(source).unwrap();
+    let slot = moved.slot.unwrap();
+    assert_eq!(slot.tc.as_str(), "184467440737095516160");
+    assert_eq!(slot.sequence.as_str(), "184467440737095516161");
+    assert_eq!(moved.raw, source.raw.as_str());
+    assert_eq!(
+        moved.source_line.as_deref(),
+        source.source_line.as_ref().map(|raw| raw.as_str())
+    );
+    for name in ["tc", "sequence"] {
+        source.fields.remove(name);
+        let moved = super::super::debug_bridge::event(source).unwrap();
+        assert!(moved.slot.is_none());
+        assert_eq!(moved.raw, source.raw.as_str());
+        assert_eq!(moved.fields.len(), source.fields.len());
+        for field in moved.fields {
+            assert_eq!(field.raw, source.fields[&field.name].as_str());
+        }
+    }
+}
+
+#[test]
 fn invalid_number_rejects_whole_snapshot_and_preserves_cause() {
     let fixture = Fixture::new();
     let (disk, editor, input) = fixture.input("workspace");
@@ -399,7 +434,9 @@ fn invalid_number_rejects_whole_snapshot_and_preserves_cause() {
     assert!(h.poll(0));
     let s = view(&h, id);
     assert_eq!(s.snapshot.as_ref().unwrap().pause_seq.as_str(), "1");
-    assert!(matches!(&s.error, Some(DebugError::Translation(e)) if e.token == "-1"));
+    assert!(
+        matches!(&s.error, Some(DebugError::Translation(e)) if e.token == "-1" && e.field == "슬롯 TC 번호")
+    );
     assert!(h.plan().debug.event_requests.is_empty());
 }
 
