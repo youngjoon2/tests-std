@@ -1,11 +1,11 @@
 # BOARD
-updated: 2026-11-17 14:00 | Instruction-Rev: 10 | main@616233b | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-17 14:05 | Instruction-Rev: 10 | main@9410c8a | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
 ## 사용자 요약
-- main에 있는 것: M1~M4의 코어 전부, M5·M6의 앞 조각들, UI의 첫 조각 둘(T049: gpui와 빈 창, T054: 위젯 키트 1차와 견본 창. 13:59 병합). 제품 화면은 아직 빈 창 하나다. 실제 hilbench 연동은 전부 미검증이다(대역과 가짜 서버로만 확인).
-- 작업 중: dev-a T055(셸과 패널 등록), dev-b T053(실행 상태). 리뷰 중: T043(AI의 조회 전용 지식 통로). 13:46에 T048(실행 기능의 계약 시험)을 병합했다. 다음: T055(셸), T058(한글 입력창), T046(AI 대화의 턴).
+- main에 있는 것: M1~M4의 코어 전부, M5·M6의 앞 조각들(14:0x에 T043: AI용 조회 전용 지식 통로), UI의 첫 조각 둘(T049: gpui와 빈 창, T054: 위젯 키트 1차와 견본 창. 13:59 병합). 제품 화면은 아직 빈 창 하나다. 실제 hilbench 연동은 전부 미검증이다(대역과 가짜 서버로만 확인).
+- 작업 중: dev-a T055(셸과 패널 등록), dev-b T053(실행 상태). 13:46에 T048(실행 기능의 계약 시험)을 병합했다. 다음: T055(셸), T058(한글 입력창), T046(AI 대화의 턴).
 - 사용자 확인 둘이 기다린다: T049의 빈 창(2분), T054의 키트 견본(약 9분). 아래 표.
 - 13:2x 사용자 결정: lock을 바꾸는 작업도 바꾸는 패키지 항목이 다르고 새 외부 패키지가 겹치지 않으면 함께 진행한다(옛 결정 대기 16번 (가)). 개발 → 리뷰 → 수정 밖의 절차는 가볍게 한다.
 
@@ -33,7 +33,7 @@ updated: 2026-11-17 14:00 | Instruction-Rev: 10 | main@616233b | origin: 동기 
 | 세션 | 종류 | pane | 작업 폴더 | 지금 | last_seq |
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
-| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | T043 리뷰(요청 13:56). 다음: T053 리뷰 | - |
+| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | T046 지시서 완성본(14:0x 부탁). 다음: T053 리뷰 | - |
 | reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | 쉰다(13:59). 다음: T055·T058 리뷰 | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T055 r1 (13:59 배분) | 922 |
 | dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T053 r1 (13:40 배분). T054는 리뷰 중 | 908 |
@@ -42,16 +42,14 @@ updated: 2026-11-17 14:00 | Instruction-Rev: 10 | main@616233b | origin: 동기 
 ## 작업 (진행 중과 다음)
 | id | 제목 | 담당 | 상태 | 브랜치 | 다음(누가) |
 |---|---|---|---|---|---|
-| T043 | 조회 전용 지식 통로(`hbs_knowledge_mcp`, 접점 11) | dev-a | 리뷰 중(보고 13:55) | task/T043-knowledge-channel | 리뷰(reviewer-hbstudio-1, 요청 13:56) → 병합 |
 | T053 | 모델 계층의 실행 상태(`hbs_project`, M6 R5) | dev-b | 작업 중(13:40, 기준 f5645e4. T054 리뷰를 기다리는 동안) | task/T053-run-state | 보고 → 리뷰(reviewer-hbstudio-1) |
 | T055 | 셸과 패널 등록(`hbs_shell`, 접점 4) | dev-a | 작업 중(13:59, 기준 616233b. 정할 것 넷은 권고대로, 파일의 자리는 이 작업 밖) | task/T055-shell | 보고 → 리뷰(reviewer-hbstudio-2) |
 | T058 | 한글 입력창(`hbs_ui`, 접점 3에 더하기) | dev-b 예정 | 초안(reviewer-hbstudio-1). T054는 병합됐다 | - | dev-b의 T053 뒤 → 리뷰(reviewer-hbstudio-2) |
-| T046 | AI 대화의 턴 조율(`hbs_agent`) | 미정 | 초안 v2와 고칠 문장 메모, 결정 기록 8절 14·18 | - | T043 병합 뒤 |
+| T046 | AI 대화의 턴 조율(`hbs_agent`) | 빈 개발자 | reviewer-hbstudio-1이 완성본 v3를 쓰는 중. T043은 병합됐다 | - | 배분 → 리뷰(reviewer-hbstudio-2) |
 
 ## 리뷰 대기열
 | 작업 | 회차 | 커밋 | 요청 | 상태 |
 |---|---|---|---|---|
-| T043 | r1 | 011fc90f522b56e3498d186306416071693b4916 | 13:56 | 리뷰 중(reviewer-hbstudio-1) |
 
 ## 운영 메모 (계속 유효한 것만)
 - Codex의 `/new` 대화상자("Where should the new conversation run?")는 매니저가 1번으로 답한다(사용자 허락 2026-11-16). 모델 변경·업데이트·로그인·결제의 대화상자는 사용자에게 묻는다. 세션·창을 열거나 닫지 않는다.
