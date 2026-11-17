@@ -2,7 +2,7 @@
 - task: __TASK__-script-format | assignee: __DEV__ | worktree: D:\hbstudio-wt\__DEV__
 - branch: task/__TASK__-script-format | base: main@__MAIN__ | Instruction-Rev: 11
 
-기준 main에는 ADR 0014와 요구사항의 FMT 묶음이 들어 있어야 한다(문서 반영 커밋). 다른 진행 중 작업과는 무관하다. T070이 `hbs_doc`을 고치고 있지만 이 작업은 `hbs_doc`을 바꾸지 않고 읽기만 한다.
+기준 main에는 ADR 0014, 요구사항 1.12절(FMT), 용어집의 "저작 형식"·"생성 CSV", 로드맵의 "저작 형식" 절이 들어 있어야 한다(문서 반영 커밋, Instruction-Rev 11). 다른 진행 중 작업과는 무관하다. 이 작업은 `hbs_doc`을 바꾸지 않고 읽기만 한다(T070의 revision 표시와 겹치지 않는다).
 
 로드맵 "저작 형식"의 F1이다. 초안은 reviewer-hbstudio-3이 썼다.
 
@@ -39,7 +39,7 @@
      - 생성 CSV를 읽어 셀을 확인하는 데 쓴다.
    - `hbs_doc`에는 셀 값을 CSV 글자로 적는 공개 함수가 없다.
      - 인용 규칙은 이 모듈이 정하고, `hbs_doc`이 읽어 같은 값이 나오는지로 확인한다.
-     - `hbs_doc`을 고치는 것은 범위 밖이다(T070이 진행 중).
+     - `hbs_doc`을 고치는 것은 범위 밖이다.
    - gate의 모듈 표(`tools/gate.ps1`의 `$pure`와 `$allowed`)에 새 모듈이 없다. 없으면 `Unclassified workspace module`로 실패한다(`workflow.md` 7절).
    - proptest(=1.12.0, 기본 기능 없이 `std`)는 `hbs_doc`·`hbs_catalog`·`hbs_debug`가 dev 의존으로 쓴다.
 
@@ -61,7 +61,7 @@
      - 다른 순수 모듈(`hbs_doc`, `hbs_catalog`, `hbs_plan`, `hbs_debug`)은 `hbs_script`에 의존하지 못한다.
      - IO·모델·UI 계층은 의존할 수 있다(쓰는 작업이 매니페스트에 둔다).
    - 그래서 "생성은 명령 지식을 쓰지 않는다"가 매니페스트와 gate로 확인된다. `hbs_catalog`, `hbs_plan`에 의존하면 gate가 실패해야 한다.
-3. **파일 이름**
+3. **파일 이름**(ADR 0014 결정 2. 매니저 기본값)
    - 확장자는 `.hbtc`다.
    - 생성 CSV는 같은 폴더의 같은 이름 `.csv`다. 예: `routing.hbtc` → `routing.csv`.
    - 이 규칙을 명세에 적고, 모델 계층이 쓸 수 있게 공개 표면에 둔다. 이 모듈은 파일을 열지 않는다.
@@ -148,7 +148,9 @@
 - `docs\adr\0014-authoring-format.md` 전부
 - `docs\02_CSV_Params_Batch_핵심.md` §1·§2·§5
 - `docs\03_슬롯_시간_증거_표시.md` §1·§3(결정 10의 참고 표를 위해)
-- `docs\spec\requirements.md` 1.12절(FMT), 1.2절(DOC-1·DOC-3·DOC-5)
+- `docs\spec\requirements.md` 1.12절(FMT), 1.2절(DOC-1·DOC-3·DOC-5), 2장 끝의 AC-F.1
+- `docs\spec\glossary.md`의 "저작 형식", "생성 CSV"
+- `docs\roadmap.md`의 "저작 형식" 절(F1~F5의 나눔)
 - `docs\architecture\overview.md` 4장, 5장(R1, R3 보충), 6장(I1·I2·I4)
 - `docs\architecture\quality-rules.md`: TS-1·TS-2·TS-3·TS-5·TS-8, FB-1, ER-1·ER-5, WU-5·WU-7, FX-1·FX-2, LN 전부
 - `docs\architecture\dependencies.md` 1장(proptest), 5장
