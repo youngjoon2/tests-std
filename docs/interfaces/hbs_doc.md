@@ -1,6 +1,7 @@
 # 문서 접점 제안 — hbs_doc
 
 - 상태: 읽기 쪽은 T005, 편집 쪽은 T006, 행 비교·적용과 외부 참조 찾기는 T012 병합으로 확정. T018 r1은 확정된 접점 1의 명령 이름 둘레 공백 처리 변경과 행별 이름 판독 추가 제안이며, 리뷰·병합 전에는 이 변경이 확정 접점이 아니다.
+- T070 r1 추가 제안: `Revision`의 `Display` 구현(6.3절). 동등성·순서·발급·낡음 판정은 바꾸지 않는다. 리뷰·병합 전에는 이 표시 접점이 확정 접점이 아니다.
 - 범위: UTF-8 원문의 무손실 읽기, 원문·폼 편집, 묶음 이력, revision, 행 비교·선택 적용과 외부 참조 찾기. 일반 의존성 0개, IO·명령 지식·실행 의미 없음.
 - 근거: 문서 02 §1 L9~L30, §2 L35~L46, §5 L82~L88; `interfaces.md` 4.1; HC-146~HC-150, HC-186~HC-188, HC-191. T018의 명령 이름 둘레 공백 규칙은 HC-191에 기대며 연동 미검증이다.
 
@@ -103,6 +104,7 @@ u64는 Studio 읽기 결과의 표현 한도이며 hilbench의 허용 범위라�
 |---|---|
 | `apply(&[Edit]) -> Result<EditOutcome, EditError>` | 순서대로 적용한 묶음을 한 이력 단계로 공개. 중간 결과는 내부에만 있고 하나라도 거절되면 원문·ID·revision·undo·redo 모두 그대로다. |
 | `revision() -> Revision` | 이 Editor에서 성공한 상태 전환의 단조 식별자. 전역 ID나 내용 해시가 아니다. |
+| `Revision: std::fmt::Display` | `format!("{revision}")` 또는 `revision.to_string()`으로 사람이 읽을 표시를 얻는다. `r0`, `r1`, … 형식이며 복원용 형식이 아니다(T070 제안, 6.3절). |
 | `undo()/redo() -> Result<EditOutcome, EditError>` | 원문과 구조·행 ID의 대응을 함께 복원하고 새 revision을 발급한다. |
 | `can_undo()/can_redo()` | 가능한 이력 단계 유무. |
 | `Document::same_content(&Document)` | 원문 바이트의 정확한 동등성. 행 ID·revision과 독립. 저장 스냅샷과 비교할 수 있다. |
@@ -161,6 +163,15 @@ Params 값에 `;`나 `=`가 있으면 HC-150의 큰따옴표로 감싼다. CSV �
 변경되는 묶음·undo·redo마다 revision이 증가한다. undo가 예전 revision을 재사용하지 않는다. u64 revision/usize ID 발급 한도에 도달하면 명시적 오류이며 상태를 바꾸지 않는다. 새 편집이 성공해 상태를 바꿀 때만 redo를 버린다.
 
 같은 디코딩 값의 폼 편집은 기존 인용까지 그대로 둔다. 같은 원문으로 치환, 빈 범위를 빈 문자열로 치환, 빈 묶음, 결과 바이트와 행 ID 대응이 모두 원래와 같은 묶음은 `changed=false`다. 이력·revision·redo·ID 발급 상태는 바뀌지 않는다. 비어 있는 undo/redo도 같다. 반면 동일한 바이트의 두 행을 이동해 ID의 위치가 바뀌면 `changed=true`이고 revision과 이력이 생긴다. `same_content`는 그때도 true다.
+
+T070 표시 계약: `Revision`은 표준 `Display`로 소문자 `r` 다음에 앞자리 0 없는 10진 번호를 표시한다(최초 `r0`, 이후 `r1`, …). 타입 이름·괄호 등 Debug 구문은 포함하지 않는다. 화면은 예를 들어 `format!("기준 revision: {}", editor.revision())`을 쓸 수 있다.
+
+- **같은 Editor 수명 안에서** 같은 revision은 항상 같은 표시, 서로 다른 revision은 서로 다른 표시다. 이전에 보관한 revision의 표시도 편집 후 변하지 않는다.
+- 바이트가 같아지는 편집·undo·redo도 새 revision이면 표시가 달라진다. 무변경이나 거절은 revision과 표시 모두 그대로다. 표시는 내용 해시나 저장됨·검사 성공의 증거가 아니다.
+- 다른 문서, 다른 Editor 수명(다시 열기·다시 파싱 포함), 다른 앱 실행 사이의 유일성이나 정체성 대응은 보장하지 않는다. 같은 표시가 다시 나올 수 있다. 문자열 비교·정렬로 낡음이나 순서를 판단하지 않고 기존 `Revision` 비교와 모델 계층의 문서·Editor 정체성 검사를 사용한다.
+- 표시 전용이며 직렬화·영속 식별자 계약이 아니다. 문자열 파싱, 숫자나 문자열에서의 생성·복원 접점은 제공하지 않는다. 저장된 표시를 읽어 현재 문서의 revision으로 되살려서는 안 된다.
+
+공개 표면만 쓰는 `tests/revision_display_contract.rs`가 `r0`~`r12`의 사람용 형식, 동등성에 따른 표시 구분, 동일 바이트로 돌아오는 편집·undo·redo, 보관한 값의 안정성, 무변경·거절을 고정한다. `Revision`의 compile-fail 문서 시험은 문자열 `parse`가 제공되지 않음을 확인한다. 상대 트랙은 같은 시험의 작은 가짜 주석 원문 `# fake\n`과 공개 `Editor` 편집 호출을 파일 IO 없이 재사용할 수 있다.
 
 ### 6.4 행 ID 정책
 

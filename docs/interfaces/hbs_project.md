@@ -232,7 +232,7 @@ intent를 기록한 직후 실제로 보내기 전에 앱이 끝나면 실행하
 
 T061에서 `RunSource::freshness(&Editor)`는 `freshness(&RevisionStamp)`로 바뀌었다. 결과도 실행 전용 `Stale { started_revision }`에서 공통 `revision::Freshness::{Current, Stale}`로 바뀌며, 시작 revision 표시는 `RunSource.revision_label`과 `revision`에 남는다. 생존 중의 `stamp: Some(RevisionStamp)`는 문서 정체성·Editor 수명 정체성·revision 세 값을 공통 함수로 비교한다(10.4절). 같은 바이트라도 편집·undo 후나 새 Editor에서는 낡음이다.
 
-Revision에는 공개 직렬화·복원 표면이 없으므로 파일에는 Debug 표시를 불투명한 문자열로 보관하고 이를 파싱하지 않는다. 복원된 `RunSource.revision`과 `stamp`는 None이고 항상 낡음이다. 진행과 결과는 동일한 `RunSource`에 연결한다(I3). 파일에 프로세스 수명 안의 정체성 토큰을 저장하지 않으므로 기록 형식 판은 그대로다.
+Revision에는 T070에서 사람용 `Display` 표시가 추가되지만 공개 직렬화·복원 표면은 여전히 없다. 현재 실행 기록 구현은 파일에 Debug 표시를 불투명한 문자열로 보관하고 이를 파싱하지 않는다(표시 접점 적용은 별도 작업). 복원된 `RunSource.revision`과 `stamp`는 None이고 항상 낡음이다. 진행과 결과는 동일한 `RunSource`에 연결한다(I3). 파일에 프로세스 수명 안의 정체성 토큰을 저장하지 않으므로 기록 형식 판은 그대로다.
 
 요약 전은 `BeforeSummary`, 응답 대기는 `Requested`, 복원된 이전 시도는 `PreviousAttempt`로 구분한다. 성공 요약에는 원래 job 상태, `ResultSummary.facts`, 이유 목록·획득 불가 정보가 그대로 있다. `run.passed`와 terminal job 상태가 어긋나면 `SummaryDisagreement`를 따로 제공하며 어느 쪽도 고쳐 쓰지 않는다. job 상태 passed·ok:true·종료 코드 0·빈 이유 목록을 종합 PASS로 바꾸는 표면은 없다. 결과는 MCP mock 관찰이며 HW 결과가 아니다.
 
