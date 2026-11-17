@@ -1,11 +1,11 @@
 # BOARD
-updated: 2026-11-18 05:25 | Instruction-Rev: 13 | main@826a5f7 | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-18 05:39 | Instruction-Rev: 13 | main@826a5f7 | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
 ## 사용자 요약
 - main에 있는 것: M1~M4의 코어 전부, M5·M6의 앞 조각들(T043: AI용 조회 전용 지식 통로, T053: 실행 상태, T046: AI 대화와 턴의 조율, T062: 붙인 범위와 프롬프트, "모른다"고 밝힌 값), UI 조각들(T049: gpui와 빈 창, T054: 위젯 키트 1차와 견본 창, T055: 셸, T058: 한글 입력창, T068: 콤보박스와 자동완성. 17:55 병합), 화면이 쓸 모델 서비스(T061), 연결 종료 통지(T063), 다이어그램 뷰 1차(T066과 경미 수정 T069. 아직 실행 파일에 잇지 않았다), revision의 표시 글자(T070. 18:28 병합), 설정 1차(T067. 18:39 병합. 설정 파일과 설정 화면. 실행 파일에 잇기는 조립 2차), 키트 스크롤 막대(T071. 18:45 병합. 뷰에서 켜기는 조립 2차), 저작 형식 1차(T072. 19:53 병합. 형식 명세와 순수 모듈. 화면과 파일 열기는 F2·F3), 탐색 뷰(T065. 20:38 병합. 폴더 열기와 전환, 파일 안의 TC, 검색), 제안 P11 문서(20:38), 창을 닫을 때의 미저장 확인(T073. 21:03 병합), 명령 지식 공급 1차(T074. 21:12 병합. 실행 파일 조립은 조립 2차), 접점 1의 "행 바로 뒤" 위치(T076. 21:36 병합), P11 계약(T078. 22:00 병합), gate 병렬 수 2(T080. 22:28 병합. AGENTS.md와 reviewer.md도 -j 2, Instruction-Rev 13), 저작 형식 2차(T081. 23:03 병합. CSV 가져오기와 형식의 편집 모델), 모델의 슬롯 명령(T075 M2-B. 23:12 병합), 명령 카드 조회(T084. 00:22 병합), 생성 문서의 행 ID(T083. 00:34 병합), 카드 캐시(T085. 00:51 병합), 저작 형식 3차 1부(T082. 02:08 병합. 모델에서 .hbtc 열기, 편집, 저장과 생성 CSV), 저작 형식 3차 2부(T086. 03:13 병합. 형식의 슬롯 명령, 위치 옮기기, 실행 기록, Wait 경고), M7 가정 행과 P1 고침(03:13), M7 live 디버그 클라이언트 1차(T087. 04:09 병합. P1 디버그 제어의 클라이언트와 대역), M7 2차(T088. 04:37 병합. `hbs_debug`의 live 방식. 모델 연결과 화면은 다음), 원문 뷰(T064. 18:11 병합. 첫 제품 화면: 실행 파일에서 CSV를 열고 줄을 고치고 저장한다). 실제 hilbench 연동은 전부 미검증이다(대역과 가짜 서버로만 확인).
-- 작업 중: dev-a T090(M7 3차: `hbs_project`의 디버그 연결). 리뷰 중: T089(형태 probe 1차. 사용자가 hilbench가 있는 PC에서 한 번 돌려 응답의 키와 타입만 보고한다, reviewer-hbstudio-2), T077 r2(슬롯 뷰, reviewer-hbstudio-3. gate가 메모리 부족으로 멈춰 **사용자의 재실행 답을 reviewer-hbstudio-3 창에서 기다린다**), T079(탐색 뷰 문구, reviewer-hbstudio-3, T077 뒤). 다음: dev-a P4 원본 행 식별자 계약 또는 RESULT 읽기(`notes\drafts\core-next-candidates.md`), dev-b 조립 2차(T077 병합 뒤) → M2-C → M2-C2 → M2-D.
+- 작업 중: dev-a T090(M7 3차: `hbs_project`의 디버그 연결). 대기: T089 r3(형태 probe 1차의 시험 보강. 사용자가 hilbench가 있는 PC에서 한 번 돌려 응답의 키와 타입만 보고한다. T090 r1 뒤). 리뷰 중: T077 r2(슬롯 뷰, reviewer-hbstudio-3. gate가 메모리 부족으로 멈춰 **사용자의 재실행 답을 reviewer-hbstudio-3 창에서 기다린다**), T079(탐색 뷰 문구, reviewer-hbstudio-3, T077 뒤). 다음: dev-a P4 원본 행 식별자 계약 또는 RESULT 읽기(`notes\drafts\core-next-candidates.md`), dev-b 조립 2차(T077 병합 뒤) → M2-C → M2-C2 → M2-D.
 - 17:5x 사용자 결정(중간 요구사항 다섯, 결정 기록 29): 네 질문 모두 권고대로. 18:24에 main에 반영했다(70e5b20, Instruction-Rev 11): ADR 0013(프로필은 hilbench에 기능으로 요청, P9), ADR 0014(저작 형식 `.hbtc`와 생성 CSV, P10), 요구사항 PRF·FMT·NFR-8, `quality-rules.md` 1장의 반응성 목표 R1~R6, 로드맵의 저작 형식 F1~F5. P9·P10은 기존 제안서와 함께 사용자가 hilbench 쪽에 전한다.
 - 사용자 확인이 기다린다: 셸·창·원문 뷰(약 10분 + 10분. 새 release 준비됨), 키트 견본·한글 입력·콤보박스(약 9분 + 15분 + 10분. 새 release 견본 준비됨). 아래 표.
 - 13:2x 사용자 결정: lock을 바꾸는 작업도 바꾸는 패키지 항목이 다르고 새 외부 패키지가 겹치지 않으면 함께 진행한다. 개발 → 리뷰 → 수정 밖의 절차는 가볍게 한다.
@@ -25,7 +25,7 @@ updated: 2026-11-18 05:25 | Instruction-Rev: 13 | main@826a5f7 | origin: 동기 
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
 | reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | 초안 담당. D6 재점검 끝(05:4x). 대기 | - |
 | reviewer-hbstudio-3 | claude | w1:p9 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-3`) | UI(dev-b) 짝. T077 r2 리뷰(gate 재실행을 사용자에게 물었다). 다음: T079, 조립 2차 | - |
-| reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | 코어(dev-a) 짝. T089 리뷰 중. 다음: T090 | - |
+| reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | 코어(dev-a) 짝. T090을 지켜본다. 다음: T089 r3 | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T090 r1 (M7-D6, 05:25). T089 r2는 리뷰 중 | 1713 |
 | dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | 쉰다(22:1x. T080 보고). 조립 2차는 T077 병합 뒤(메모리를 아끼려고 그사이 새 일을 주지 않는다) | - |
 | dev-c, dev-d | codex | w1:p7, w1:p8 | worktree만 만들어 두었다 | 쓰지 않는다(결정 대기 8) | - |
@@ -35,7 +35,7 @@ updated: 2026-11-18 05:25 | Instruction-Rev: 13 | main@826a5f7 | origin: 동기 
 |---|---|---|---|---|---|
 | T077 | M2-A 슬롯 뷰 1차: 보이는 문서의 TC·슬롯 카드, 슬롯 머리와 행, 공유 선택(`hbs_view_slot`) | dev-b | 리뷰 중(r2 3f0b1ca, 21:5x. reviewer-hbstudio-3 START) | task/T077-slot-view | 리뷰 → 병합 |
 | T079 | 탐색 뷰의 위치 조회 문구를 사람이 읽는 꼴로(`hbs_view_explorer`. T065 리뷰 경미 F3) | dev-b | 보고 22:0x. 리뷰 대기(reviewer-hbstudio-3, 가벼운) | task/T079-explorer-labels | 리뷰 → 병합 |
-| T089 | 형태 probe 1차(M8): 사용자가 hilbench가 있는 PC에서 한 번 돌려 응답의 키와 타입만 적는 보고 실행 파일(`hbs_hilbench` 안의 모듈과 실행 파일) | dev-a | 리뷰 중(r2 a120b15, 05:22. reviewer-hbstudio-2 START. r1은 막힘, fix-r2 결정) | task/T089-shape-probe | 리뷰 → 병합 |
+| T089 | 형태 probe 1차(M8): 사용자가 hilbench가 있는 PC에서 한 번 돌려 응답의 키와 타입만 적는 보고 실행 파일(`hbs_hilbench` 안의 모듈과 실행 파일) | dev-a | r3 대기(05:39. r2 리뷰 수정 필요: 주요 1, MCP 대기 전 저장의 시험. fix-r3는 reviewer-hbstudio-2. dev-a의 T090 r1 뒤에 보낸다) | task/T089-shape-probe | r3 → 리뷰(reviewer-hbstudio-2, 가벼운) |
 | T090 | M7 3차: `hbs_project`의 디버그 연결(사용 가능 이유, 디버그 시작, 활성 중 이벤트 조회, 실행 복사본 계획에 세션 묶기) | dev-a | 작업 중(05:25, 기준 826a5f7. 초안 reviewer-hbstudio-1, T088 뒤 재점검) | task/T090-debug-model | 보고 → 리뷰(reviewer-hbstudio-2, 전체. T089 뒤) |
 | M2-C | 슬롯 편집 화면 1부: 값 편집(행 칸, Params 쌍, 슬롯 창), 미리보기·반영·영향 화면, 실행 취소, 닫기 확인 연결 | dev-b | 지시서 초안 있음(reviewer-hbstudio-1, `notes\drafts\M2C-brief.md`) | - | 조립 2차 뒤 → 리뷰(reviewer-hbstudio-3, 전체) |
 | M2-C2 | 슬롯 편집 화면 2부: 구조 명령(넣기·지우기·복제·이동·번호·새 슬롯/TC) | dev-b | 지시서 초안 있음(`notes\drafts\M2C2-brief.md`) | - | M2-C 뒤 → 리뷰(reviewer-hbstudio-3, 전체) |
