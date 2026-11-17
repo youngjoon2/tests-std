@@ -527,6 +527,30 @@ impl Project {
         })
     }
 
+    /// T065: read a descendant folder off the foreground. The caller owns the
+    /// returned task and its result; no cache, polling, or root publication.
+    pub fn read_subdirectory(
+        &self,
+        relative: PathBuf,
+        cx: &Context<Self>,
+    ) -> Task<Result<Arc<DirectoryListing>, FileError>> {
+        let root = self.root.clone();
+        cx.background_executor().spawn(async move {
+            if relative.as_os_str().is_empty()
+                || relative
+                    .components()
+                    .any(|part| !matches!(part, std::path::Component::Normal(_)))
+            {
+                return Err(FileError {
+                    path: relative,
+                    operation: "read subdirectory: root-relative path required",
+                    kind: crate::FileErrorKind::InvalidPath,
+                });
+            }
+            crate::list_directory(&root.join(relative)).map(Arc::new)
+        })
+    }
+
     /// A relative path is rooted in this project. The file layer validates the path.
     /// Concurrent opens deduplicate on the foreground by volume/file identity.
     pub fn open(

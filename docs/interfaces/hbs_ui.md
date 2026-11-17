@@ -116,7 +116,8 @@ focus_scope("root", &root_focus, style)
 upstream Lucide **0.577.0**, ISC와 Feather 유래 MIT다. 원본 SVG 바이트는
 `crates/hbs_ui/assets/lucide/`에 있다. 파일 목록은 `menu`, `minus`, `square`, `x`,
 `panel-left`, `panel-right`, `panel-bottom`, `circle-alert`, `triangle-alert`,
-`circle-check`, `info`, `chevron-left`, `chevron-right`의 `.svg` 13개다.
+`circle-check`, `info`, `chevron-left`, `chevron-right`, `folder`, `folder-open`,
+`file`, `search`, `refresh-cw`, `link`, `chevron-down`의 `.svg` 20개다.
 `Icon::draw(theme, token, metrics)`는 SVG를 수정하지 않고 토큰으로 칠한다.
 원출처 URL·SHA-256·고지 전문 위치는 `crates/hbs_ui/NOTICE.md`에 있다.
 

@@ -417,3 +417,40 @@ visible을 비우면 뷰도 이전 문서의 소유권을 놓아야 한다. 여�
 `fixtures::PLAIN_TC`, `MIXED_TC`를 써서 첫 파일의 root, 같은 파일 재사용, 서로 다른
 파일 전환, 오류 게시, 닫힌 문서·다른 프로젝트 문서 거절, 알림, 늦은 열기 완료의
 격리를 시험한다. 원문 뷰는 이 엔터티를 공유하며 다른 뷰를 참조하지 않는다.
+
+## 12. 탐색의 하위 폴더와 프로젝트 교체 (T065 제안)
+
+기존 1~11절의 표면은 그대로 두고 다음을 더한다.
+
+| 표면 | 계약 |
+|---|---|
+| `Project::read_subdirectory(relative, cx)` | `Task<Result<Arc<DirectoryListing>, FileError>>`. 빈 경로·절대 경로·부모 이동은 거절. root 아래의 상대 경로를 기존 `list_directory`에 백그라운드로 전달한다. root의 `directory()`를 바꾸지 않는다. 호출자가 Task와 결과를 소유한다 |
+| `Workspace::open_entry(relative, cx)` | 나무의 원래 상대 경로를 Project::open에 전달. 기존 open_path와 같은 최신 요청·진행·오류·visible 게시 절차를 공유한다. 폴더 없음은 ProjectNotOpen, 상대 파일 경로가 아니면 RelativeFileRequired |
+| `Workspace::prepare_folder(path, cx)` | 고르기 창이 준 절대 경로의 root 목록을 먼저 읽는 Task. 읽기 성공 뒤에만 교체를 검토한다. 실패 시 기존 프로젝트·visible은 그대로이며 원인을 게시한다 |
+| `folder_change()` | 없음 또는 `FolderChange { path, status, .. }`. `FolderStatus`는 Reading / Confirmation(미저장 문서 경로와 stamp 전체) / Failed(원인) |
+| `confirm_folder_change(cx)` | 현재 미저장 목록·stamp가 확인 화면과 같고 저장 중 문서가 없을 때만 교체. 그사이 편집되면 새 확인 목록을 게시한다 |
+| `cancel_folder_change(cx)` | 준비·확인 상태를 취소. 기존 프로젝트와 보이는 문서를 유지하며 늦은 완료를 게시하지 않는다 |
+| `report_folder_error(message, cx)` | 고르기 창 등 서비스에 도달하기 전 오류 게시 |
+
+하위 폴더 읽기는 기존 파일 API의 범위·UTF-16 정렬·4,096개 한도·오류 계약을
+그대로 쓴다. 새 파일 IO 구현, 자동 감시, 폴링, 캐시 재시도는 없다. 탐색은 링크와
+junction·기타 reparse 항목에 이 서비스를 호출하지 않는다. 조상 경로의 외부 교체를
+막는 보안 경계는 아니며 기존 파일 API의 한계가 그대로 적용된다.
+
+Workspace의 이전 set_project/show_document/open_path 계약은 유지한다.
+새 교체 절차는 새 Project 생성 → root 목록 읽기 → 저장 중 검사 → 미저장 확인 →
+set_project 순서다. 교체하면 visible은 없음이고 이전 프로젝트를 놓는다. 화면도
+이전 문서를 보유하지 않아야 한다. 저장 중이면 오류를 보이고 새 시도를 요구한다.
+취소한 고르기 창은 prepare_folder를 부르지 않는다. 동시에 요청했을 때 마지막
+폴더 요청만 게시하며, 다른 set_project가 발생하면 이전 요청은 무효다.
+
+지금 root와 **경로 값이 정확히 같은 선택**은 현재 Project의 root 목록만 다시 읽는다.
+대소문자나 다른 철자로 같은 폴더를 고르면 새 Project로 처리한다. 파일 시스템의
+폴더 정체가 같거나 다르다는 판정이 아니며, 정규 경로로 바꾸거나 문자열로 파일
+정체를 추론하지 않는다. 열린 파일의 중복 처리는 기존 볼륨·파일 ID 규칙 그대로다.
+
+소비자 fixture: `crates/hbs_project/src/workspace/tests.rs`의
+`subdirectory_task_keeps_root_publication_and_returns_errors_without_substitutes`,
+`folder_change_checks_saving_again_and_reconfirms_new_dirty_revisions`.
+탐색 소비 시험은 `crates/hbs_view_explorer/src/tests.rs`에 있다. 한글·공백 경로,
+미저장 취소·교체, 이전 문서 해제, root 밖 문서, 오류·동일 경로 재선택을 다룬다.

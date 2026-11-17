@@ -33,6 +33,99 @@ impl Drop for Tree {
 }
 
 #[test]
+fn folder_change_checks_saving_again_and_reconfirms_new_dirty_revisions() {
+    use crate::service::DocumentCommand;
+    use hbs_doc::{Edit, Span};
+    let old = Tree::new();
+    let next = Tree::new();
+    let cx = TestAppContext::single();
+    let workspace = cx.update(|cx| cx.new(|_| Workspace::default()));
+    let open = workspace.update(&mut cx.clone(), |w, cx| {
+        w.open_path(old.path("가짜 하나.csv"), cx)
+    });
+    cx.run_until_parked();
+    let doc = open.now_or_never().unwrap().unwrap();
+    let original = cx.read(|cx| workspace.read(cx).project().unwrap().entity_id());
+    let (release, wait) = futures::channel::oneshot::channel();
+    drop(cx.read(|cx| doc.read(cx).submit(DocumentCommand::GateSave(wait))));
+    let saving = cx.read(|cx| doc.read(cx).submit(DocumentCommand::Save));
+    cx.run_until_parked();
+    assert!(cx.read(|cx| doc.read(cx).snapshot().saving));
+    workspace
+        .update(&mut cx.clone(), |w, cx| {
+            w.prepare_folder(next.0.clone(), cx)
+        })
+        .detach();
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let w = workspace.read(cx);
+        assert_eq!(w.project().unwrap().entity_id(), original);
+        assert!(matches!(&w.folder_change().unwrap().status, FolderStatus::Failed(reason) if reason.contains("저장 중")));
+    });
+    release.send(()).unwrap();
+    cx.run_until_parked();
+    assert!(saving.now_or_never().unwrap().is_ok());
+    let edit = |text: &str| {
+        drop(cx.read(|cx| {
+            doc.read(cx).submit(DocumentCommand::Edit {
+                base: None,
+                edits: vec![Edit::Replace {
+                    span: Span { start: 0, end: 0 },
+                    text: text.into(),
+                }],
+            })
+        }));
+        cx.run_until_parked();
+    };
+    edit("# first\n");
+    workspace
+        .update(&mut cx.clone(), |w, cx| {
+            w.prepare_folder(next.0.clone(), cx)
+        })
+        .detach();
+    cx.run_until_parked();
+    edit("# later\n");
+    workspace.update(&mut cx.clone(), |w, cx| w.confirm_folder_change(cx));
+    // Decision 1/I9: confirmation cannot discard a revision not yet shown.
+    assert_eq!(
+        cx.read(|cx| workspace.read(cx).project().unwrap().entity_id()),
+        original
+    );
+    workspace.update(&mut cx.clone(), |w, cx| w.confirm_folder_change(cx));
+    assert_ne!(
+        cx.read(|cx| workspace.read(cx).project().unwrap().entity_id()),
+        original
+    );
+    assert!(cx.read(|cx| workspace.read(cx).visible().is_none()));
+}
+
+#[test]
+fn subdirectory_task_keeps_root_publication_and_returns_errors_without_substitutes() {
+    let tree = Tree::new();
+    fs::create_dir(tree.path("가짜 하위")).unwrap();
+    fs::write(tree.path("가짜 하위/one.CSV"), crate::fixtures::PLAIN_TC).unwrap();
+    let cx = TestAppContext::single();
+    let project = cx.update(|cx| cx.new(|cx| Project::new(tree.0.clone(), cx)));
+    let read = project.update(&mut cx.clone(), |p, cx| {
+        p.read_subdirectory("가짜 하위".into(), cx)
+    });
+    cx.run_until_parked();
+    let listing = read.now_or_never().unwrap().unwrap();
+    assert_eq!(listing.entries.len(), 1);
+    assert_eq!(listing.entries[0].name, "one.CSV");
+    assert!(cx.read(|cx| project.read(cx).directory().is_none()));
+    for path in [
+        PathBuf::from(".."),
+        tree.0.clone(),
+        PathBuf::from("missing"),
+    ] {
+        let read = project.update(&mut cx.clone(), |p, cx| p.read_subdirectory(path, cx));
+        cx.run_until_parked();
+        assert!(read.now_or_never().unwrap().is_err());
+    }
+}
+
+#[test]
 fn opens_parent_project_reuses_documents_and_publishes_failures() {
     let tree = Tree::new();
     let cx = TestAppContext::single();
