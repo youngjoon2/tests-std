@@ -1,6 +1,10 @@
 // Unwrap only fixed fixture IDs and documented, determined observations.
 #![allow(clippy::unwrap_used)]
 
+#[path = "support/basis.rs"]
+mod basis;
+
+use basis::assert_basis;
 use hbs_catalog::{Catalog, Command, CommandKind, ContractId, Evidence, Knowledge, Versions};
 use hbs_doc::Document;
 use hbs_plan::{Basis, Issue, Outcome, Plan, PlannedMillis, Reason, Rule, calculate};
@@ -53,25 +57,8 @@ fn plan_without_wait_behavior(rows: &str) -> Plan {
     plan
 }
 
-fn same_unique_items<T: PartialEq>(actual: &[T], expected: &[T]) -> bool {
-    actual.len() == expected.len()
-        && expected
-            .iter()
-            .all(|item| actual.iter().filter(|entry| *entry == item).count() == 1)
-}
-
-fn assert_observation_basis(actual: &Basis, expected: Basis) {
-    // §3 preserves first-use order, but does not prescribe calculation traversal.
-    // Check complete membership and deduplication without inventing that order.
-    assert!(
-        same_unique_items(&actual.rules, &expected.rules)
-            && same_unique_items(&actual.assumptions, &expected.assumptions)
-            && same_unique_items(&actual.catalog_evidence, &expected.catalog_evidence),
-        "observation basis must contain exactly the documented entries once each\nactual: {actual:?}\nexpected: {expected:?}"
-    );
-}
-
-// hbs_plan.md §3: compare all three complete, deduplicated lists.
+// hbs_plan.md §3: exact, duplicate-free rules/catalog evidence and "가정"
+// rows; "문서 명시" rows have unspecified presence. No list order is promised.
 // §4/8 and HC-149: slot membership; §3/8 and HC-146/147: CSV/header reading.
 // §3/8: lookup HC-188, supplied name HC-159 and classification HC-154 stay
 // in catalog_evidence, separate from calculation assumptions.
@@ -85,7 +72,7 @@ fn direct_wait_without_supplied_behavior_has_exact_observation_basis() {
     // HC-150/189 read waitTime; HC-153 permits this single-Wait cycle;
     // HC-187/151 read its positive WindowTime for ActionMaximum.
     assert_eq!(observation.value().unwrap().duration, PlannedMillis(100));
-    assert_observation_basis(
+    assert_basis(
         &observation.basis,
         Basis {
             rules: vec![
@@ -119,7 +106,7 @@ fn action_expect_without_supplied_behavior_has_exact_observation_basis() {
     // 문서 03 §1 L14, L19~L20; hbs_plan.md §5 and HC-151/187:
     // max(Action 100, 300) = 300; Expect 1000 does not extend the window.
     assert_eq!(observation.value().unwrap().duration, PlannedMillis(300));
-    assert_observation_basis(
+    assert_basis(
         &observation.basis,
         Basis {
             rules: vec![
@@ -151,7 +138,7 @@ fn unclassified_without_supplied_behavior_has_exact_observation_basis() {
             reason: Reason::ClassificationNotProvided,
         }])
     );
-    assert_observation_basis(
+    assert_basis(
         &observation.basis,
         Basis {
             rules: vec![
