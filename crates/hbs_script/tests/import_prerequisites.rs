@@ -53,6 +53,15 @@ fn raw_lone_cr_then_blank_conflicts_with_required_lf_generation() {
     assert_eq!(script.diagnostics()[0].kind, DiagnosticKind::RawSplitCrLf);
     let error = script.generate().unwrap_err();
     assert_eq!(error.diagnostics, script.diagnostics());
+    // T081 r2 decision: the importer rejects this exact boundary with CSV positions.
+    assert_eq!(
+        hbs_script::import_csv(input.as_bytes()),
+        Err(hbs_script::ImportError::Boundary {
+            previous_csv_line: 2,
+            next_csv_line: 3,
+            reason: hbs_script::BoundaryJoin::CarriageReturnLineFeed,
+        })
+    );
 }
 
 #[test]

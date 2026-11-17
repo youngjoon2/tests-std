@@ -18,6 +18,33 @@ pub fn quote_value(value: &str) -> String {
     output
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Notation {
+    Token,
+    Command,
+    Params,
+    Description,
+}
+
+/// Only syntax-sensitive values need whole-value quoting. Never trims a value.
+pub(crate) fn encode(value: &str, notation: Notation) -> String {
+    let quote = value.is_empty()
+        || value.starts_with('"')
+        || value.starts_with(' ')
+        || value.ends_with(' ')
+        || match notation {
+            Notation::Token => value.contains([' ', '|']),
+            Notation::Command => value.contains([' ', '|']) || value.starts_with(['#', '\t']),
+            Notation::Params => value.contains('|') || value.starts_with('@'),
+            Notation::Description => false,
+        };
+    if quote {
+        quote_value(value)
+    } else {
+        value.to_owned()
+    }
+}
+
 pub(crate) type SyntaxResult<T> = Result<T, (DiagnosticKind, usize)>;
 
 pub(crate) struct Cursor<'a> {

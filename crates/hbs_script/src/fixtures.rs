@@ -43,3 +43,8 @@ pub const ERRORS: &str = concat!(
 
 /// Explicit bytes/escapes: BOM, CRLF/LF/CR, tab, Korean, invalid final line, no EOL.
 pub const LOSSLESS: &str = "\u{feff}# 한글😀\r\ntc 01\n  slot -\r    Fake\tCommand\r\n\t깨진 줄";
+/// T081: one source for form/history consumers, with explicit BOM, mixed EOLs and EOF.
+pub const EDIT_HISTORY: &str = "\u{feff}tc \"1\"\r\n  slot 1  window \"300\"\n    \"Fake\"  @\"100\"  \"p=0\"   | \" note \"\r# keep\n    Fake";
+
+/// T081: fake CSV import with different row windows, a preserved raw line and a comment.
+pub const IMPORT_CSV: &str = "TC#,Sequence,Command,Params,WindowTime,Description\n1,1,Fake,p=0,300,first\n# keep\nbroken\r\n1,1,Fake,p=false,,last\n";
