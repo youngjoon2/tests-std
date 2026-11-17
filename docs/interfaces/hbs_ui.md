@@ -197,3 +197,31 @@ Windows의 실제 픽셀과 같게 그린다. OS 밝기 변경의 실제 알림,
 백엔드가 글리프를 그리지 못하면 원인은 GPUI 백그라운드 작업에서 표준 오류에
 기록한다. 그리기 경로에서 IO를 하지 않으며, 그 문구가 화면에 성공적으로 보였다고
 간주하지 않는다.
+
+## T055 추가: 영역 안의 포커스 순환
+
+`FocusRegion::new(order, cx)`는 부모가 정한 영역의 포커스 경계를 만든다.
+`order`는 형제 영역 사이에서 고유한 순번이다. 각 영역 내부의 순번은 서로 독립적이다.
+`focus_handle()`은 영역 자체로 이동하거나 `restore_hidden_focus`에 전달할 handle이다.
+`element(id, style, content)`는 기존 부품으로 만든 내용을 감싸는 요소를 돌려준다.
+영역 자체와 자식의 포커스는 `border.focused` 테두리로 드러난다.
+
+```rust
+let region = FocusRegion::new(0, cx); // 생성 시점에 한 번
+// render 시점:
+region.element("contents", appearance.read(cx).snapshot(), content)
+    .size_full()
+```
+
+기존 창 단위 `focus_scope`의 표면과 동작은 그대로다. 그 안에 이 영역을 둔다.
+Tab/Shift+Tab은 해당 영역의 현재 프레임에 있는 자식 사이에서 순환한다.
+자식들을 별도 tab group으로 묶고 앞뒤 경계 handle을 두므로, 자식 순번의 크기와
+무관하게 경계를 넘지 않는다. 경계 handle은 같은 키 사건 안에서 건너뛰며 보이는
+포커스 자리가 되지 않는다. 빈 영역은 영역 자체에 머문다. 동적으로 그려지거나
+사라지는 부품과 탭 넘김 버튼은 GPUI가 그 프레임에 등록한 순서를 따른다.
+부모가 자식 handle 목록을 모으거나 복제할 필요가 없다.
+
+자식이 소비한 키 사건은 영역에 오지 않는다. 따라서 열린 메뉴의 Tab·Shift+Tab·Escape와
+닫을 때의 복귀는 기존 메뉴 계약대로다. Ctrl/Alt/플랫폼/Fn 조합 Tab은 소비하지 않는다.
+영역 사이를 옮기는 키나 영역을 숨길 때의 목적지는 부모가 정한다. 부모가 하위 트리를
+숨기기 전에 `restore_hidden_focus`를 호출하는 기존 계약도 그대로다.

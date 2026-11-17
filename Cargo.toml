@@ -12,6 +12,7 @@ members = [
     "crates/hbs_project",
     "crates/hbstudio",
     "crates/hbs_ui",
+    "crates/hbs_shell",
 ]
 
 [workspace.package]

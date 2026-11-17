@@ -3,8 +3,7 @@
 // e8bc16acee5ae1937600d571d441c4b5d7b0d288,
 // crates/gpui/src/app/test_context.rs and crates/gpui/src/elements/div.rs.
 // See ../NOTICE.md and ../LICENSE-GPUI-APACHE.
-// T055 acceptance criterion 12: these tests expose the missing region-local
-// traversal contract. They must stay red until that contract is supplied.
+// T055 acceptance criterion 12: regression coverage for region-local traversal.
 // All input stays inside TestPlatform; no native window or input is used.
 #![allow(clippy::expect_used)] // Test assertions intentionally fail on a broken contract.
 
@@ -12,13 +11,14 @@ use gpui::{
     Context, Entity, FocusHandle, Render, TestAppContext, VisualTestContext, Window, div,
     prelude::*, px, size,
 };
-use hbs_ui::{Button, UiAppearance, focus_handle, focus_scope};
+use hbs_ui::{Button, FocusRegion, UiAppearance, focus_handle, focus_scope};
 
 struct TwoRegions {
     appearance: Entity<UiAppearance>,
     root: FocusHandle,
-    regions: [FocusHandle; 2],
+    regions: [FocusRegion; 2],
     buttons: [FocusHandle; 4],
+    visible: [bool; 4],
 }
 
 impl TwoRegions {
@@ -26,8 +26,9 @@ impl TwoRegions {
         Self {
             appearance: cx.new(|cx| UiAppearance::defaults(window, cx)),
             root: cx.focus_handle(),
-            regions: std::array::from_fn(|_| cx.focus_handle()),
+            regions: std::array::from_fn(|i| FocusRegion::new(i as isize, cx)),
             buttons: std::array::from_fn(|i| focus_handle(i as isize, cx)),
+            visible: [true; 4],
         }
     }
 }
@@ -35,30 +36,28 @@ impl TwoRegions {
 impl Render for TwoRegions {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.appearance.read(cx).snapshot();
-        // Use the kit's documented single window-level focus scope. GPUI tab
-        // groups make the two regions contiguous without implementing traversal.
+        // The existing window scope and the additive local scope compose.
         let mut root = focus_scope("root", &self.root, style).size_full().flex();
         for region_index in 0..2 {
-            let mut region = div()
-                .id(("region", region_index))
-                .track_focus(&self.regions[region_index])
-                .tab_index(region_index as isize)
-                .tab_stop(false)
-                .tab_group()
-                .w(px(240.))
-                .h_full()
-                .flex()
-                .flex_col();
+            let mut content = div().flex().flex_col();
             for local_index in 0..2 {
                 let index = region_index * 2 + local_index;
-                region = region.child(Button::new(
+                if !self.visible[index] {
+                    continue;
+                }
+                content = content.child(Button::new(
                     ("button", index),
                     ["A1", "A2", "B1", "B2"][index],
                     &self.buttons[index],
                     self.appearance.clone(),
                 ));
             }
-            root = root.child(region);
+            root = root.child(
+                self.regions[region_index]
+                    .element(("region", region_index), style, content)
+                    .w(px(240.))
+                    .h_full(),
+            );
         }
         root
     }
@@ -120,4 +119,53 @@ fn shift_tab_wraps_inside_the_current_region(cx: &mut TestAppContext) {
         Some(1),
         "T055 #12: A1 -> A2; Shift+Tab must not enter region B"
     );
+}
+
+#[gpui::test]
+fn dynamic_and_empty_regions_do_not_need_a_copied_handle_list(cx: &mut TestAppContext) {
+    let window = cx.open_window(size(px(480.), px(240.)), TwoRegions::new);
+    let view = window.root(cx).expect("headless fixture root");
+    let mut cx = VisualTestContext::from_window(window.into(), cx);
+    draw(&mut cx);
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.visible[1] = false;
+            window.focus(&view.buttons[0], cx);
+            cx.notify();
+        });
+    });
+    draw(&mut cx);
+    for key in ["tab", "shift-tab"] {
+        cx.simulate_keystrokes(key);
+        draw(&mut cx);
+        assert_eq!(focused(&view, &mut cx), Some(0));
+    }
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            hbs_ui::restore_hidden_focus(
+                &view.buttons[0],
+                &view.regions[0].focus_handle(),
+                window,
+                cx,
+            );
+            view.visible[0] = false;
+            cx.notify();
+        });
+    });
+    draw(&mut cx);
+    for key in ["tab", "shift-tab"] {
+        cx.simulate_keystrokes(key);
+        draw(&mut cx);
+        cx.update(|w, cx| assert!(view.read(cx).regions[0].focus_handle().is_focused(w)));
+    }
+    cx.update(|_, cx| {
+        view.update(cx, |v, cx| {
+            v.visible[1] = true;
+            cx.notify();
+        })
+    });
+    draw(&mut cx);
+    cx.simulate_keystrokes("tab");
+    draw(&mut cx);
+    assert_eq!(focused(&view, &mut cx), Some(1));
 }
