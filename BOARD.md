@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-17 18:30 | Instruction-Rev: 11 | main@39434a0 | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-17 18:31 | Instruction-Rev: 11 | main@39434a0 | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
@@ -24,10 +24,10 @@ updated: 2026-11-17 18:30 | Instruction-Rev: 11 | main@39434a0 | origin: 동기 
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
 | reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | T071 리뷰(요청 18:3x) → K(명령 지식 공급 1차) 지시서 초안. T072 리뷰가 오면 그것도 먼저 | - |
-| reviewer-hbstudio-3 | claude | w1:p9 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-3`) | 창을 닫을 때의 미저장 확인 지시서 초안(18:2x). T067·T072의 리뷰는 맡지 않는다(초안을 썼다) | - |
+| reviewer-hbstudio-3 | claude | w1:p9 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-3`) | 반응성 측정 실행 파일 지시서 초안. 미저장 확인 초안은 18:3x에 냈다. T067·T072·T073의 리뷰는 맡지 않는다(초안을 썼다) | - |
 | reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | T070 재게이트(70e5b20) → T067 r2 리뷰 → T065 리뷰 | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T072 r1 (18:25). 다음: K, M2-B | 1176 |
-| dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T065 r1 (18:3x). T071은 보고(18:29). 다음: M2-A, M2-C | 1181 |
+| dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T065 r1 (18:30). T071은 리뷰 중. 다음: T073(창을 닫을 때의 미저장 확인), M2-A | 1185 |
 | dev-c, dev-d | codex | w1:p7, w1:p8 | worktree만 만들어 두었다 | 쓰지 않는다(결정 대기 8) | - |
 
 ## 작업 (진행 중과 다음)
@@ -37,6 +37,7 @@ updated: 2026-11-17 18:30 | Instruction-Rev: 11 | main@39434a0 | origin: 동기 
 | T067 | 설정 1차: 설정 파일과 설정 화면(`hbs_project` 설정, `hbs_view_settings`. 실행 파일에 잇기는 다음 작업) | dev-a | 보고 r2 18:2x(gate PASS. 6dc4db0 위로 rebase, main 70e5b20과 충돌 없음) | task/T067-settings | 리뷰(reviewer-hbstudio-2) → 병합 |
 | T072 | 저작 형식 1차: 형식 명세, 무손실 해석, CSV 생성과 대응표(새 순수 모듈 `hbs_script`, 새 접점. 로드맵 F1) | dev-a | 작업 중(18:2x, 기준 70e5b20. 초안 reviewer-hbstudio-3) | task/T072-script-format | 보고 → 리뷰(reviewer-hbstudio-1) |
 | T071 | 위젯 키트 4차: 스크롤 막대(사용자 요구 5의 끊김 없는 이동. 고정 높이 목록과 일반 스크롤 영역) | dev-b | 보고 18:29(gate PASS. main과 충돌 없음) | task/T071-kit-scrollbar | 리뷰(reviewer-hbstudio-1) → 병합 → 사용자 점검(10분) |
+| T073 | 창을 닫을 때의 미저장 확인(`hbstudio`, `hbs_view_source`. 실제로 쓰기 전에 막는다) | dev-b | 지시서 초안 있음(reviewer-hbstudio-3, `notes\drafts\close-unsaved-brief.md`) | - | T065 병합 뒤 dev-b(같은 `hbstudio`를 바꾼다) → 리뷰(reviewer-hbstudio-1 또는 2) |
 
 ## 리뷰 대기열
 | 작업 | 회차 | 커밋 | 요청 | 상태 |
