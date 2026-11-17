@@ -16,6 +16,8 @@ mod inspect_tests;
 mod job_tests;
 #[cfg(all(test, windows))]
 mod summary_tests;
+#[cfg(all(test, windows))]
+mod termination_tests;
 
 pub use error::{Diagnostics, Error, ErrorKind, Excerpt, ShapeProblem};
 pub use inspect::*;

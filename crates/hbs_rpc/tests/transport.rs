@@ -2,6 +2,8 @@
 // Assertions and fixture setup may panic in test code (LN-3).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 mod support;
+#[path = "transport/termination.rs"]
+mod termination;
 use futures::StreamExt;
 use hbs_rpc::*;
 use support::*;

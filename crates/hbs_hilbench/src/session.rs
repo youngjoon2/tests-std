@@ -415,6 +415,11 @@ impl Session {
     pub fn end_reason(&self) -> Option<hbs_rpc::EndReason> {
         self.client.end_reason()
     }
+    /// The first transport end reason, independently of events and child exit.
+    /// This observer does not retain the session or its process ownership.
+    pub fn termination(&self) -> hbs_rpc::TerminationSignal {
+        self.client.termination()
+    }
     pub fn close_stdin(&mut self) {
         self.ready = None;
         self.client.close_stdin();

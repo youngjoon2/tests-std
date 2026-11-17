@@ -1,6 +1,6 @@
 # 접점 10: 프로세스·줄 단위 JSON-RPC
 
-T014의 전송 접점에 T020의 MCP 클라이언트와 T057의 stderr 누락 계수를 더한다. `hbs_rpc`는 도메인을 모르는 IO 계층이다. 접점의 보장은 `architecture/interfaces.md` 4.10, 실행·수명 제약은 I6~I8과 WU-1~4·9, HB-1~2다. MCP 초기화·도구 나열·호출은 별도 `mcp` 표면이 맡는다. ACP 초기화, 도메인 도구·응답 본문과 종료 코드의 의미는 포함하지 않는다.
+T014의 전송 접점에 T020의 MCP 클라이언트, T057의 stderr 누락 계수와 T063의 독립적인 전송 종료 통지를 더한다. `hbs_rpc`는 도메인을 모르는 IO 계층이다. 접점의 보장은 `architecture/interfaces.md` 4.10, 실행·수명 제약은 I6~I8과 WU-1~4·9, HB-1~2다. MCP 초기화·도구 나열·호출은 별도 `mcp` 표면이 맡는다. ACP 초기화, 도메인 도구·응답 본문과 종료 코드의 의미는 포함하지 않는다.
 
 ## 공개 표면
 
@@ -25,6 +25,7 @@ T014의 전송 접점에 T020의 MCP 클라이언트와 T057의 stderr 누락 �
 | `wait().await` | 자식 종료와 IO worker 완료 뒤 `Exit` 또는 `Error`. stdout 마지막 응답을 먼저 처리한다. stdin을 자동으로 닫는 메서드가 아니므로 정상 종료는 `close_stdin()` 뒤 기다린다 |
 | `terminate(&mut self).await` | `OwnedTree`만 Job 전체 종료와 정리를 기다린다. `Cooperative`는 `ForceForbidden`으로 거절하고 연결을 유지한다 |
 | `pid()`, `end_reason()` | 자신이 띄운 PID, 전송이 끝난 원인. 외부 PID를 받아 종료하는 표면은 없다 |
+| `Connection::termination()` → `TerminationSignal` | 최초 전송 종료 이유를 기다리는 독립적인 future. `Future<Output = EndReason> + Clone + Send + 'static`. `Events` 소비나 자식 회수·대기 요청 없이도 깨어나고 `end_reason()`과 같은 값을 준다. 연결·프로세스의 소유권을 갖지 않는다 |
 | `Message` | `kind`, `raw()`, `field(name)`, `fields()`, `parse(bytes)`. 원문과 모르는 필드를 보존한다 |
 | `Id` | `String(String)`, `Number(String)`, `Null`. 숫자 표현은 원래 JSON 토큰 문자열이다. 문자열 `"1"`과 숫자 `1`은 다르다 |
 | `Error` | `kind`, `operation`, `detail`, 원래 `path`, 원문 바이트 `excerpt`(앞 512바이트). `Display`는 읽을 수 있는 표현을 주되 원래 바이트는 필드에 남는다 |
@@ -34,7 +35,19 @@ T014의 전송 접점에 T020의 MCP 클라이언트와 T057의 stderr 누락 �
 
 실패한 `run`도 모든 캡처 worker와 종료 대기를 회수한 후 원래 오류와 관측값을 돌려준다. 각 스트림은 기존 8 MiB 한도까지만 보관하고, 초과분은 계속 비운다. 실행 전 거절·Spawn 실패·관측 전 worker 실패에는 관측값을 만들지 않는다. 첫 읽기 실패는 그 스트림 `None`, 일부 읽은 후 실패는 받은 바이트 `Some`이다. 종료 코드 관측 후 트리 정리가 실패해도 그 종료 값은 남는다. 여러 실패가 겹치면 기존 stdout → stderr → 종료/정리 순서로 대표 오류를 택하고 양쪽 관측값은 함께 보존한다. `RunError::source()`는 원래 `Error`다. `Some(Exit { code: None })`과 종료 미관측 `None`은 다르다. 성공 결과·종료 정책·실행 횟수는 바꾸지 않는다.
 
-호출자는 `Events`를 응답 future와 함께 계속 소비해야 한다. 서버가 클라이언트에게 요청한 뒤 그 응답을 기다리는 동안, 클라이언트가 자기 요청의 응답만 기다리면 교착할 수 있다. `Events`와 `PendingResponse`는 프로세스 소유권을 갖지 않는다. `Connection`은 복제할 수 없다.
+호출자는 `Events`를 응답 future와 함께 계속 소비해야 한다. 서버가 클라이언트에게 요청한 뒤 그 응답을 기다리는 동안, 클라이언트가 자기 요청의 응답만 기다리면 교착할 수 있다. `Events`, `PendingResponse`, `TerminationSignal`은 프로세스 소유권을 갖지 않는다. `Connection`은 복제할 수 없다.
+
+### 전송 종료 통지 (T063)
+
+변경 전에는 `end_reason()`을 동기적으로 읽거나, 미결 요청의 실패·사건·회수 뒤의 `Ended`로만 종료를 관찰했다. 변경 후에는 `connection.termination().await`로 최초 종료 이유 자체를 기다릴 수 있다. stdout EOF, 읽기·쓰기 실패, 수신 큐 초과, 회수 오류, 소유자 해제 등 `Core::end`가 처음 저장한 값을 그대로 한 번 게시한다. 이후 다른 이유로 덮어쓰지 않으며, 이유를 게시한 뒤 깨우므로 깨어난 관측자가 읽는 `end_reason()`과 같다(T063 결정 1).
+
+신호는 사건 큐와 분리되어 있다. `Events`를 소비하지 않거나 해제해도 알림은 전달된다. 종료 후에 신호를 얻거나 처음 poll해도 같은 이유가 즉시 준비되어 있고, 복제본과 별도로 얻은 신호는 각각 깨울 수 있다. 기다리는 신호 하나를 해제하면 그 신호의 waker 등록만 지우며 다른 관측자는 영향을 받지 않는다(결정 2·4).
+
+신호가 보유하는 것은 종료 이유와 관측자 등록뿐이다. `Core`, 연결, MCP 세션, 파이프, 프로세스, Job을 보유하지 않아 `wait`·소유자 해제·회수의 수명을 늘리지 않는다. 통지 때문에 새 스레드·타이머·폴링·종료 요청을 만들지 않는다. `Cooperative`의 강제 종료 금지는 그대로다(결정 5·6, HB-1).
+
+기존 사건 계약도 그대로다. stdout만 닫히고 자식과 stderr가 살아 있으면 신호는 먼저 오고 `Ended`와 `wait`는 계속 기다릴 수 있다. 메시지 큐 초과는 기존처럼 마지막 `Fault(QueueFull)` 뒤 스트림이 끝나며 `Ended`가 없다. 종료 신호는 사건을 소비하거나 순서를 바꾸지 않고 stderr 누락 계수에도 관여하지 않는다(결정 3).
+
+컴파일되는 소비자 예와 결정적 대역은 `tests/transport/termination.rs`, `tests/support/peer.rs`의 `idle_stdout_close`·`termination_flood`다. 시험 전용 신호 장벽이 stdout 종료와 자식 해제를 나누며, 양쪽 종료 정책과 `Events` 유지·해제 조합을 확인한다. `src/termination.rs`의 단위 시험은 관측자별 깨움, 늦은 관측, 관측자 해제와 waker 교체를 확인한다. 기존 flood·stderr 누락·마지막 사건 시험의 기대값은 바꾸지 않는다.
 
 stderr는 원문 바이트 조각으로만 전달하며 내용을 해석하지 않는다. 수신 큐에 payload가 15개 이상 있으면 새 stderr 조각을 저장하지 않고 바이트 수만 센다. 뒤따르는 `Message` 또는 `Fault` 하나를 위한 자리를 남기므로 stderr만으로 16칸을 모두 채우지 않는다. 버린 양은 `StderrDropped`로 알리며, 그 뒤 수락한 stderr 조각보다 먼저 전달한다. 알림을 보낼 공간을 기다리며 버린 바이트를 쌓아 두지 않는다. 누락이 없을 때 stderr의 바이트와 순서는 그대로다.
 
@@ -174,6 +187,8 @@ Windows 외 OS를 컴파일 단계에서 막지 않는다. `Cooperative`는 표�
 
 호출자는 응답이 반드시 온다거나 stdout이 JSON뿐이라고 가정하면 안 된다. stdin EOF가 자식 종료를 보장하지 않는다. 전송 오류·JSON-RPC 오류 응답·취소·도메인 실패를 같게 취급하지 않는다. 종료 코드나 result에 성공/PASS 뜻을 부여하지 않는다. 요청을 이 계층이 다시 보내 주지 않는다. 수신 사건을 소비하지 않고도 계속 요청을 쌓을 수 있다고 가정하지 않는다.
 
+종료 신호를 받았다고 프로세스가 끝났다고, `Ended`가 곧 온다고, 모든 사건을 받았다고 가정하면 안 된다. 신호는 최초 전송 종료 이유만 알린다. 자식·IO 회수는 `wait`, 사건의 원문과 순서는 `Events`의 별도 계약으로 확인한다.
+
 stderr가 모두 전해진다고 가정하지 않는다. `StderrDropped`를 연결의 오류나 끝으로 취급하지 않는다. 아직 stderr 누락이 없다는 이유로 사건을 늦게 비워도 된다고 가정하지 않는다. `Message`와 `Fault`는 여전히 수신 큐가 넘치면 연결을 끝낸다. 누락 계수는 바이트 양만 나타내며 내용의 뜻이나 중요도를 알려 주지 않는다.
 
 OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가정하지 않는다. 계속 생성되는 트리의 종료 완료, Job 목록 순서, 중간 OS 오류 뒤 나머지 구성원에 종료 요청이 도달했다는 보장도 없다. 정리 오류 뒤에는 위 종료 정책에 따라 소유 핸들의 수명을 판단해야 한다.
@@ -203,6 +218,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 | `close_stdin()` | 이후 새 MCP 메시지를 막고 이미 수락한 쓰기 뒤 stdin을 닫는다. 종료·취소 메시지를 만들지 않는다 |
 | `wait()` / `close()` | 전자는 프로세스와 IO 회수만 기다린다. 후자는 먼저 `close_stdin()`하고 같은 완료를 기다린다. 둘 다 소유권을 연장하지 않는 future를 준다. 강제 종료 표면은 없다 |
 | `pid()`, `end_reason()` | 자신이 소유한 프로세스와 전송 종료 이유. 다른 프로세스 조회·종료는 없다 |
+| `McpClient::termination()` → `TerminationSignal` | 소유한 연결의 종료 신호를 그대로 전달한다. MCP 상태로 바꾸거나 사건 스트림에 합치지 않는다. future는 MCP 클라이언트·세션·프로세스의 소유권을 연장하지 않는다 |
 
 `hbs_hilbench` 호출 순서: 사용자가 확정한 실행 입력과 **Cooperative** 정책으로 `connect` → `McpClient::new` → `initialize` → 성공 뒤 `list_tools`/`call_tool` → `close`. `McpEvents`를 별도 실행기 작업 또는 응답 future와 함께 구동한다. 사건을 구동하지 않으면 서버가 ping 등의 답을 기다리는 동안 교착할 수 있다. 컴파일되는 사용 예는 `tests/mcp.rs`의 `Fixture`, `drive`, `accepted_revisions_order_raw_fields_and_tools`다. `McpClient`가 유일한 프로세스 소유자이고 사건·응답 future는 소유권을 갖지 않는다. 상위 계층은 받은 서버 설명·instructions·도구 annotations를 신뢰할 수 없는 외부 데이터로 다룬다.
 

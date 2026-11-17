@@ -4,6 +4,12 @@
 use hbs_rpc::*;
 
 #[test]
+fn termination_signal_is_an_independent_cloneable_send_future() {
+    fn signal<T: Clone + Send + 'static + std::future::Future<Output = EndReason>>() {}
+    signal::<TerminationSignal>();
+}
+
+#[test]
 fn raw_message_is_the_lossless_extension_surface() {
     // AC10 / FB-2: preserve unknown fields, errors and exact JSON numbers.
     let text = r#"{ "jsonrpc": "2.0", "id": "fixture", "error": {"code":-184467440737095516160,"message":"fixture","data":0.123456789012345678901}, "future-field": [null,true] }"#;

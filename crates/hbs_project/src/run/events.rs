@@ -1,7 +1,10 @@
 //! Executor-neutral event consumption, independent of requests and UI updates.
 
 use super::changes::{RunChanges, Signal};
-use futures::{Future, Stream, future::poll_fn};
+use futures::{
+    Future, Stream,
+    future::{BoxFuture, poll_fn},
+};
 use hbs_rpc::{EndReason, Error, Event, mcp::McpEvent};
 use std::{
     pin::Pin,
@@ -46,7 +49,7 @@ pub struct ConnectionSnapshot {
 
 struct Shared {
     snapshot: ConnectionSnapshot,
-    pending: Option<EventStream>,
+    pending: Option<(EventStream, BoxFuture<'static, EndReason>)>,
     attached: bool,
     alive: bool,
     hubs: usize,
@@ -73,6 +76,7 @@ pub(super) struct EventHub {
 pub struct EventDriver {
     shared: Arc<Mutex<Shared>>,
     stream: Option<EventStream>,
+    termination: Option<BoxFuture<'static, EndReason>>,
     last_fault: Option<Error>,
     saw_end: bool,
 }
@@ -100,6 +104,7 @@ pub(super) fn channel() -> (EventHub, EventDriver) {
         EventDriver {
             shared,
             stream: None,
+            termination: None,
             last_fault: None,
             saw_end: false,
         },
@@ -131,13 +136,17 @@ impl Drop for EventHub {
 impl EventHub {
     /// Attach only after the previous session's stream was fully drained. A
     /// rejected attachment does not replace or abandon the previous stream.
-    pub(super) fn attach(&self, stream: EventStream) -> Result<(), ()> {
+    pub(super) fn attach(
+        &self,
+        stream: EventStream,
+        termination: BoxFuture<'static, EndReason>,
+    ) -> Result<(), ()> {
         let waker = {
             let mut shared = lock(&self.shared);
             if !shared.alive || shared.attached {
                 return Err(());
             }
-            shared.pending = Some(stream);
+            shared.pending = Some((stream, termination));
             shared.attached = true;
             shared.snapshot = ConnectionSnapshot {
                 state: ConnectionState::Connected,
@@ -204,6 +213,31 @@ impl EventHub {
 }
 
 impl EventDriver {
+    fn poll_termination(&mut self, cx: &mut Context<'_>) {
+        let Some(termination) = self.termination.as_mut() else {
+            return;
+        };
+        if let Poll::Ready(reason) = termination.as_mut().poll(cx) {
+            self.termination = None;
+            self.saw_end = true;
+            let changes = {
+                let mut shared = lock(&self.shared);
+                // After the old stream ends, attach() may install a new
+                // connection while the old termination future is polling.
+                // Serialize this check with attach's snapshot replacement.
+                if shared.pending.is_some() {
+                    return;
+                }
+                shared.snapshot.state =
+                    ConnectionState::Disconnected(DisconnectReason::Transport(reason));
+                shared.changes.clone()
+            };
+            // T063 decisions 3/8: this changes only connection state. Keep
+            // draining events until their own end; it is not process/job exit.
+            changes.notify();
+        }
+    }
+
     fn record(&mut self, event: McpEvent) {
         let mut shared = lock(&self.shared);
         match &event {
@@ -231,6 +265,9 @@ impl EventDriver {
 
     fn finish_stream(&mut self) {
         self.stream = None;
+        // The stream can close just before Core publishes its end reason (for
+        // example QueueFull). Keep that waiter until it resolves or a new
+        // connection replaces it; stream completion must not lose the wake.
         let waker = {
             let mut shared = lock(&self.shared);
             shared.attached = false;
@@ -266,14 +303,19 @@ impl Future for EventDriver {
                     shared.pending.take()
                 };
                 match pending {
-                    Some(stream) => {
+                    Some((stream, termination)) => {
                         self.stream = Some(stream);
+                        self.termination = Some(termination);
                         self.last_fault = None;
                         self.saw_end = false;
                     }
-                    None => return Poll::Pending,
+                    None => {
+                        self.poll_termination(cx);
+                        return Poll::Pending;
+                    }
                 }
             }
+            self.poll_termination(cx);
             let next = match self.stream.as_mut() {
                 Some(stream) => stream.as_mut().poll_next(cx),
                 None => return Poll::Pending,
@@ -313,8 +355,12 @@ impl Drop for EventDriver {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
-    use futures::{channel::mpsc, executor::block_on, stream, task::noop_waker};
+    use futures::{FutureExt, channel::mpsc, executor::block_on, stream, task::noop_waker};
     use hbs_rpc::{ErrorKind, Message};
+
+    fn attach(hub: &EventHub, stream: EventStream) -> Result<(), ()> {
+        hub.attach(stream, Box::pin(futures::future::pending()))
+    }
 
     fn poll(driver: &mut EventDriver) -> Poll<()> {
         let waker = noop_waker();
@@ -337,7 +383,7 @@ mod tests {
         // real time, or UI read is involved in consuming the queued events.
         let (hub, mut driver) = channel();
         let (sender, receiver) = mpsc::unbounded();
-        hub.attach(Box::pin(receiver)).unwrap();
+        attach(&hub, Box::pin(receiver)).unwrap();
         for index in 0..20 {
             let raw = format!(
                 "{{\"jsonrpc\":\"2.0\",\"method\":\"fake.notice\",\"params\":{{\"index\":{index}}}}}"
@@ -378,9 +424,12 @@ mod tests {
         // kind of connection termination is evidence of job cancellation.
         let error = fault(ErrorKind::QueueFull);
         let (hub, mut driver) = channel();
-        hub.attach(Box::pin(stream::iter([McpEvent::Transport(Event::Fault(
-            error.clone(),
-        ))])))
+        attach(
+            &hub,
+            Box::pin(stream::iter([McpEvent::Transport(Event::Fault(
+                error.clone(),
+            ))])),
+        )
         .unwrap();
         assert!(poll(&mut driver).is_pending());
         assert_eq!(
@@ -389,7 +438,7 @@ mod tests {
                 last_fault: Some(error),
             })
         );
-        hub.attach(Box::pin(stream::empty())).unwrap();
+        attach(&hub, Box::pin(stream::empty())).unwrap();
         assert!(poll(&mut driver).is_pending());
         assert_eq!(
             hub.snapshot().state,
@@ -403,7 +452,7 @@ mod tests {
         // connection end. HC-108 / T053 acceptance 12 retains every real end.
         let (hub, mut driver) = channel();
         let (sender, receiver) = mpsc::unbounded();
-        hub.attach(Box::pin(receiver)).unwrap();
+        attach(&hub, Box::pin(receiver)).unwrap();
         sender
             .unbounded_send(McpEvent::Transport(Event::Fault(fault(
                 ErrorKind::InvalidJson,
@@ -434,8 +483,8 @@ mod tests {
         // T053 decision 5: a new connection must not replace a live stream.
         let (hub, mut driver) = channel();
         let clone = hub.clone();
-        hub.attach(Box::pin(stream::pending())).unwrap();
-        assert!(hub.attach(Box::pin(stream::empty())).is_err());
+        attach(&hub, Box::pin(stream::pending())).unwrap();
+        assert!(attach(&hub, Box::pin(stream::empty())).is_err());
         assert!(poll(&mut driver).is_pending());
         drop(hub);
         assert!(clone.is_alive());
@@ -446,7 +495,92 @@ mod tests {
             ConnectionState::Disconnected(DisconnectReason::DriverDropped)
         );
         assert_eq!(block_on(clone.wait_detached()), Err(()));
-        assert!(clone.attach(Box::pin(stream::empty())).is_err());
+        assert!(attach(&clone, Box::pin(stream::empty())).is_err());
+    }
+
+    #[test]
+    fn termination_after_stream_end_still_notifies_and_next_connection_is_independent() {
+        // T063 decisions 1/2/8: QueueFull may finish Events before end() has
+        // published its reason. Keep the independent waiter through that gap.
+        use futures::channel::oneshot;
+        let (hub, mut driver) = channel();
+        let (send, receive) = oneshot::channel();
+        hub.attach(
+            Box::pin(stream::empty()),
+            Box::pin(async { receive.await.unwrap() }),
+        )
+        .unwrap();
+        let mut changes = hub.changes();
+        assert!(poll(&mut driver).is_pending());
+        assert!(changes.changed().now_or_never().is_some());
+        assert!(changes.changed().now_or_never().is_none());
+        let reason = EndReason::Fault(fault(ErrorKind::QueueFull));
+        send.send(reason.clone()).unwrap();
+        assert!(poll(&mut driver).is_pending());
+        assert!(changes.changed().now_or_never().is_some());
+        assert_eq!(
+            hub.snapshot().state,
+            ConnectionState::Disconnected(DisconnectReason::Transport(reason))
+        );
+        assert!(hub.snapshot().events.is_empty());
+        attach(&hub, Box::pin(stream::pending())).unwrap();
+        assert!(poll(&mut driver).is_pending());
+        assert_eq!(hub.snapshot().state, ConnectionState::Connected);
+    }
+
+    #[test]
+    fn old_termination_cannot_overwrite_new_attachment_while_polling() {
+        // T063 decision 8: a late old reason must not disconnect a new session.
+        // Inject attach exactly after the driver has found no pending stream
+        // and before its old termination poll returns, without threads/time.
+        let (hub, mut driver) = channel();
+        let reconnect = hub.clone();
+        let mut first = true;
+        let termination = Box::pin(poll_fn(move |_| {
+            if first {
+                first = false;
+                return Poll::Pending;
+            }
+            attach(&reconnect, Box::pin(stream::pending())).unwrap();
+            Poll::Ready(EndReason::StdoutClosed)
+        }));
+        hub.attach(Box::pin(stream::empty()), termination).unwrap();
+        assert!(poll(&mut driver).is_pending());
+        assert_eq!(hub.snapshot().state, ConnectionState::Connected);
+        assert!(poll(&mut driver).is_pending());
+        assert_eq!(hub.snapshot().state, ConnectionState::Connected);
+    }
+
+    #[test]
+    fn termination_is_observed_on_attachment_and_does_not_stop_event_drain() {
+        // T063 decisions 3/4: a late waiter receives the end, without treating
+        // it as Ended or losing subsequent stderr from the still-open stream.
+        let (hub, mut driver) = channel();
+        let (sender, receiver) = mpsc::unbounded();
+        hub.attach(
+            Box::pin(receiver),
+            Box::pin(async { EndReason::StdoutClosed }),
+        )
+        .unwrap();
+        assert!(poll(&mut driver).is_pending());
+        assert_eq!(
+            hub.snapshot().state,
+            ConnectionState::Disconnected(DisconnectReason::Transport(EndReason::StdoutClosed))
+        );
+        sender
+            .unbounded_send(McpEvent::Transport(Event::Stderr(
+                b"after end signal".to_vec(),
+            )))
+            .unwrap();
+        assert!(poll(&mut driver).is_pending());
+        assert_eq!(hub.snapshot().events.len(), 1);
+        assert!(hub.wait_detached().now_or_never().is_none());
+        drop(sender);
+        assert!(poll(&mut driver).is_pending());
+        assert_eq!(
+            hub.snapshot().state,
+            ConnectionState::Disconnected(DisconnectReason::Transport(EndReason::StdoutClosed))
+        );
     }
 
     #[test]
@@ -464,7 +598,7 @@ mod tests {
             let end = Arc::new(Mutex::new(None));
             let observed = Arc::clone(&end);
             hub.set_monitor(Some(Arc::new(move || observed.lock().unwrap().clone())));
-            hub.attach(Box::pin(stream::pending())).unwrap();
+            attach(&hub, Box::pin(stream::pending())).unwrap();
             assert!(poll(&mut driver).is_pending());
             assert_eq!(hub.snapshot().state, ConnectionState::Connected);
             *end.lock().unwrap() = Some(reason.clone());

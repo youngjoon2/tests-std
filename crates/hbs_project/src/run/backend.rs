@@ -7,6 +7,11 @@ use std::{pin::Pin, sync::MutexGuard};
 pub(super) type EventStream = Pin<Box<dyn Stream<Item = McpEvent> + Send>>;
 pub(super) type EndMonitor = Arc<dyn Fn() -> Option<hbs_rpc::EndReason> + Send + Sync>;
 
+pub(super) struct Connected {
+    pub events: EventStream,
+    pub termination: BoxFuture<'static, hbs_rpc::EndReason>,
+}
+
 // The only production implementation delegates protocol and process ownership to
 // the established client. The second implementation exists only in unit tests.
 pub(super) trait Backend: Send {
@@ -14,7 +19,7 @@ pub(super) trait Backend: Send {
         &mut self,
         executable: Option<PathBuf>,
         workspace: PathBuf,
-    ) -> BoxFuture<'_, Result<EventStream, Unavailable>>;
+    ) -> BoxFuture<'_, Result<Connected, Unavailable>>;
     fn prepare(&mut self) -> BoxFuture<'_, Result<(), Unavailable>>;
     fn feature(&self, feature: Feature) -> Result<(), Unavailable>;
     fn start(
@@ -84,13 +89,17 @@ impl Backend for Client {
         &mut self,
         executable: Option<PathBuf>,
         workspace: PathBuf,
-    ) -> BoxFuture<'_, Result<EventStream, Unavailable>> {
+    ) -> BoxFuture<'_, Result<Connected, Unavailable>> {
         Box::pin(async move {
             let (session, events) = SessionRequest::new(executable, workspace)?
                 .connect()
                 .await?;
+            let termination = Box::pin(session.termination());
             *lock(&self.session) = Some(session);
-            Ok(Box::pin(events) as EventStream)
+            Ok(Connected {
+                events: Box::pin(events),
+                termination,
+            })
         })
     }
     fn prepare(&mut self) -> BoxFuture<'_, Result<(), Unavailable>> {

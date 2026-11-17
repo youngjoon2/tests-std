@@ -1,6 +1,6 @@
 # 모델 계층의 파일·문서·실행 상태 접점 — hbs_project
 
-- 상태: T038 r2·T051 r1의 파일 접점과 T053의 `run` 실행 상태에 T061 r2의 gpui 서비스를 더하는 제안이다. 기존 파일 공개 타입·시그니처는 그대로이며, 실행 시작 입력과 현재/낡음 판정의 변경은 9.1·9.6절에 적었다. T061 수용 기준 16에는 10.6절의 통지 한계가 남아 있다.
+- 상태: T038 r2·T051 r1의 파일 접점과 T053의 `run` 실행 상태에 T061 r2의 gpui 서비스를 더하는 제안이다. 기존 파일 공개 타입·시그니처는 그대로이며, 실행 시작 입력과 현재/낡음 판정의 변경은 9.1·9.6절에 적었다. T063은 전송 종료 신호를 기존 변경 통지에 연결하여, 사건 없는 종료도 포그라운드에 게시한다(10.6절).
 - 범위: TC 파일의 목록·읽기·명시적 조건부 저장·호출 시 바깥 변경 감지, 열린 문서의 공통 편집 이력·미저장·파생 계획과 Studio 검사·공유 선택, 작업 폴더별 MCP mock 실행 상태다. 파일 IO와 편집·해석·계획·조회는 gpui 백그라운드에서 수행하고 준비된 상태를 포그라운드 엔터티에 게시한다(PF-3, T061 v2 결정 3). 자체 실행기·스레드·타이머, 환경 변수·설정 읽기는 없다. 실행 상태는 9절, gpui 서비스와 호출 순서는 10절이다.
 - 문서 원문은 `hbs_doc::Document::as_bytes()`다. 저장 성공은 저장된 바이트의 확인이며, Studio/hilbench 검사나 실행·HW 판정이 아니다(AC-2.6).
 
@@ -94,7 +94,7 @@ Win32 검색 handle만 열고 폴더를 잠그는 handle은 유지하지 않는�
 
 | `interfaces.md` 4.2의 보장 | 파일·문서·실행 상태 접점 |
 |---|---|
-| 포그라운드 상태 변경, 뷰의 잠금·스레드·경로 은닉 | `OpenDocument`·`DerivedModel`·`SelectionModel`·`RunService`의 준비된 상태와 별도 알림. 파일 IO·편집 적용·계산은 백그라운드. 실행 연결의 일부 종료 통지는 10.6절의 한계가 있음 |
+| 포그라운드 상태 변경, 뷰의 잠금·스레드·경로 은닉 | `OpenDocument`·`DerivedModel`·`SelectionModel`·`RunService`의 준비된 상태와 별도 알림. 파일 IO·편집 적용·계산은 백그라운드. 실행 연결의 사건 없는 종료도 독립된 전송 종료 신호로 통지(10.6절) |
 | 요청 revision 연결·변경 알림·현재/낡음 | `RevisionStamp`의 문서·Editor 수명·revision 공통 판정. `OperationReceipt`와 `DocumentEvent`가 요청과 게시 revision을 함께 전달. DiskSnapshot은 revision이 아님 |
 | 계획·Studio 검사 최신 승리, 재계산 표시 | `DerivedModel`의 실행 중 한 계산과 교체 가능한 최신 입력. 마지막 적용 결과·입력 stamp·catalog 세대와 `is_updating`을 함께 제공 |
 | 외부 결과 보존과 낡음 표시 | `RevisionBound<T>`는 값과 요청 stamp를 유지. 실행 응답·원문·요약은 `RunRecord`에 보존하고 같은 판정 사용. hilbench 검사·AI 대화·디버그 결과의 실제 연결은 범위 밖 |
@@ -135,7 +135,7 @@ Windows 11, Rust 1.98.1 MSVC의 PowerShell 직접 실행에서 아래를 확인�
 |---|---|
 | `RunModel::open(workspace, state_directory)` | `(RunModel, EventDriver)`. 명시한 상태 폴더에서 기록을 읽고 작업 폴더별 소유권을 확보한다. 저장 오류도 모델의 `storage_error()`와 observer에 남긴다. 연결·시작은 하지 않는다 |
 | `workspace()`, `records()`, `record(RunId)` | 작업 폴더와 실행 기록의 읽기 전용 관찰. 로컬 `RunId`는 hilbench의 불투명한 `JobId`와 다르다 |
-| `observer()` → `RunObserver` | `snapshot()`으로 기록·저장 오류, `connection()`으로 별도의 연결 상태를 읽는다. 모델의 요청 future가 응답을 기다리는 동안에도 읽을 수 있다. `changes()`가 주는 `RunChanges::changed().await`는 두 스냅샷을 다시 읽도록 깨운다. 여러 변화는 합쳐질 수 있으며 10.6절의 종료 통지 한계가 있다 |
+| `observer()` → `RunObserver` | `snapshot()`으로 기록·저장 오류, `connection()`으로 별도의 연결 상태를 읽는다. 모델의 요청 future가 응답을 기다리는 동안에도 읽을 수 있다. `changes()`가 주는 `RunChanges::changed().await`는 두 스냅샷을 다시 읽도록 깨운다. 여러 변화는 합쳐질 수 있으며, 사건 없는 전송 종료도 같은 통지를 깨운다(10.6절) |
 | `connect(executable).await` | 명시적 사용자 연결 동작. 이전 세션을 닫고 회수한 뒤 같은 workspace로 한 세션을 연결·준비한다. job 조회·시작은 보내지 않는다 |
 | `start_availability(disk, document)` | 저장본 일치·바깥 변경·보관 기록의 차단·연결·시작 기능을 확인한다. 실패 원인을 `RunError`로 구분하며 요청은 보내지 않는다. T061에서 `&Editor` 대신 게시된 `&Document`를 받도록 바뀜 |
 | `start(disk, document, stamp, MockRun, now)` | 같은 `DocumentSnapshot`의 문서와 `RevisionStamp`를 받아 소스 스냅샷을 소유하는 future를 반환한다. 첫 poll에서 바깥 변경을 다시 확인하고, intent를 저장한 뒤 시작을 한 번 보낸다. `Ok(RunId)`가 Started를 뜻하지는 않는다. 해당 기록의 `start`를 확인한다 |
@@ -222,7 +222,7 @@ intent를 기록한 직후 실제로 보내기 전에 앱이 끝나면 실행하
 
 `EventDriver`는 모델과 별도의 지속 future다. 호출자는 준비·모든 응답 대기·유휴·관찰 멈춤·닫기 중에도 이를 백그라운드 실행기에서 계속 poll해야 한다. 화면 갱신, 프레임 타이머, `query_due`가 참인 때에만 실행하는 작업으로 묶으면 안 된다. driver는 IO·UI callback 없이 사건을 소비하고, 한 poll에서 64개를 처리하면 스스로 다시 깨워 다음 사건을 소비한다. 프레임마다 또는 1초마다 한 번 비우는 방식이 아니다. 실행기의 스케줄링이 무기한 지연되지 않는 것은 호출자의 책임이다.
 
-연결 스냅샷은 최근 사건 16개와 이전 기록에서 제거한 `discarded_events` 수를 가진다. 이것은 모델의 표시 이력 한도이며 접점 10의 수신 큐나 `StderrDropped` 손실 보고와 다르다. 종료 이유는 이력 제거와 별도로 보존한다. `Event::Fault` 하나만으로 연결을 끝난 것으로 추정하지 않으며 `Ended` 또는 스트림 끝을 확인한다. QueueFull처럼 Fault 뒤 스트림이 끝나면 `StreamEnded { last_fault }`에 원문 오류가 남고, 명시적 종료는 `Transport(EndReason)`이다. 모델과 `RunObserver`의 `connection()`은 세션의 공식 `end_reason()`도 확인한다. stdout EOF나 Read/Write 오류 뒤 상대가 종료되지 않아 사건 스트림이 계속 열려 있어도 종료 이유를 읽을 수 있다. 관찰자는 weak 소유권으로 세션을 읽으므로 모델이 사라진 뒤 프로세스를 살려 두지 않는다. driver를 버리면 `DriverDropped`가 보이고 새 요청을 받지 않는다. 이 어느 상태도 job의 취소·끝남을 뜻하지 않는다(HC-108).
+연결 스냅샷은 최근 사건 16개와 이전 기록에서 제거한 `discarded_events` 수를 가진다. 이것은 모델의 표시 이력 한도이며 접점 10의 수신 큐나 `StderrDropped` 손실 보고와 다르다. 종료 이유는 이력 제거와 별도로 보존한다. `Event::Fault` 하나만으로 연결을 끝난 것으로 추정하지 않으며 독립된 종료 신호, `Ended` 또는 스트림 끝을 확인한다. Fault 뒤 스트림이 먼저 끝나면 `StreamEnded { last_fault }`에 원문 오류가 남는다. QueueFull을 포함한 공식 종료 이유가 신호로 도착하면 `Transport(EndReason)`으로 보존하며, 이후 스트림 끝으로 덮지 않는다. 모델과 `RunObserver`의 `connection()`은 세션의 공식 `end_reason()`도 확인한다. stdout EOF나 Read/Write 오류 뒤 상대가 종료되지 않아 사건 스트림이 계속 열려 있어도 종료 이유를 읽고 변경 통지를 받는다. 관찰자는 weak 소유권으로 세션을 읽으므로 모델이 사라진 뒤 프로세스를 살려 두지 않는다. driver를 버리면 `DriverDropped`가 보이고 새 요청을 받지 않는다. 이 어느 상태도 job의 취소·끝남을 뜻하지 않는다(HC-108).
 
 모델의 응답·저장 상태는 `RunObserver` 스냅샷으로 읽는다. 사건 driver는 그 기록 스냅샷의 잠금을 사용하지 않으므로 느린 UI 갱신이나 요청 결과 적용에 묶이지 않는다. T061의 `RunService`가 driver의 지속 Task 수명, 명시적 서비스 조작의 직렬화, 포그라운드 스냅샷과 변경 알림을 맡는다(10.6절). 조회 간격을 실제 타이머나 화면 조작에 연결하는 일은 실행 패널의 범위다. 전달할 `now`도 그 호출자가 정한다.
 
@@ -346,7 +346,7 @@ Reload는 사용자 의사를 화면에서 확인한 뒤 보내는 명시적 조
 
 조회 도중 문서가 바뀌면 결과는 원래 stamp와 함께 남지만 선택을 옮기지 않는다. 뒤에 보낸 select·clear도 앞선 조회가 선택을 덮지 못하게 한다. 새 navigate는 이전 요청을 대신한다. 이 선택 상태와 조회 상태를 같은 엔터티에서 알리므로 패널끼리 직접 이동을 지시하지 않는다.
 
-### 10.6 실행 서비스의 수명·통지와 남은 한계
+### 10.6 실행 서비스의 수명·통지
 
 `Project::open_run(state_directory, cx)`은 프로젝트 root를 workspace로 하여 `Task<Result<Entity<RunService>, ServiceError>>`를 반환한다. 이미 열린 실행 모델이 있으면 같은 엔터티를 반환한다. 최초 열기가 진행 중인 동안의 중복 호출은 `RunOpening`으로 거절하며, 반환된 대기 Task를 버려도 프로젝트가 소유한 열기는 계속된다. Project가 해제돼 응답 채널이 닫히면 대기자는 Closed를 받는다.
 
@@ -356,9 +356,13 @@ Reload는 사용자 의사를 화면에서 확인한 뒤 보내는 명시적 조
 
 `RunService::execute(operation, &App)`는 RunModel을 받는 async 조작을 한 번 큐에 넣고 `Task<Result<R, RunServiceError>>`를 반환한다. 큐는 순서대로 실행하며 반환 Task를 버리는 것은 응답 대기만 포기하는 것이다. 이미 보낸 조작을 철회·재전송·원격 취소하지 않는다. 한 조작이 무응답으로 끝나지 않으면 뒤의 조작도 기다린다. 시작·취소·조회 간격·재연결을 화면 조작에 연결하는 정책은 실행 패널의 책임이다.
 
-기록의 publish와 EventDriver가 관측한 사건·스트림 종료는 `RunChanges`를 깨운다. 이 신호는 중간 상태를 합칠 수 있다. 스냅샷 복사는 백그라운드에서 하고, 느린 포그라운드 소비자에게는 제한된 대기 슬롯으로 넘긴다. 화면은 `snapshot()`과 `connection()`의 준비된 값을 읽고 엔터티를 관찰한다. 연결 끊김은 연결 상태만 바꾸며 job의 상태나 terminal 판정을 만들지 않는다.
+기록의 publish와 EventDriver가 관측한 사건·스트림 종료·독립된 전송 종료 신호는 `RunChanges`를 깨운다. 이 신호는 중간 상태를 합칠 수 있다. 스냅샷 복사는 백그라운드에서 하고, 느린 포그라운드 소비자에게는 제한된 대기 슬롯으로 넘긴다. 화면은 `snapshot()`과 `connection()`의 준비된 값을 읽고 엔터티를 관찰한다. 연결 끊김은 연결 상태만 바꾸며 job의 상태나 terminal 판정을 만들지 않는다.
 
-**남은 통지 한계(T061 수용 기준 16 미완료):** 현재 전송 접점은 stdout만 EOF가 된 뒤 자식과 stderr가 살아 있고, 대기 요청·추가 사건·스트림 종료가 없는 경우 종료 이유 변경만으로 관찰자를 깨우는 신호가 없다. 그 종료 이유는 기존 RunObserver::connection을 직접 읽으면 얻을 수 있어도, RunService의 자동 포그라운드 게시가 즉시 일어난다고 보장할 수 없다. 이후 실제 사건/스트림 종료 신호 또는 모델 조작이 깨우는 시점까지 준비된 화면 상태가 이전 상태일 수 있다. 이 공백을 유휴 폴링이나 새 타이머로 대신하지 않았다. 전송 접점의 종료 통지 보강이 필요하며, 일반 사건·스트림 종료 경로의 시험을 이 경우의 완료 증거로 세지 않는다.
+T063 전에는 `end_reason()`의 동기 조회만 있었으므로 stdout만 닫히고 다른 사건·대기 요청이 없으면 자동 게시가 늦어졌다. 이제 연결 때 `Session::termination()`에서 받은 독립된 `TerminationSignal`을 사건 스트림과 함께 기존 EventDriver에 넘긴다. 처음 종료 이유가 정해지면 같은 driver가 깨어 연결 상태를 `Disconnected(Transport(reason))`으로 게시하고 `RunChanges`를 깨운다. 새 스레드·Task·타이머·폴링은 없고 기존 백그라운드 준비 → 포그라운드 교체 → 엔터티 알림 순서와 중간 변화 합치기는 그대로다.
+
+종료 신호는 사건을 합성하거나 `Ended`를 앞당기지 않는다. 이후 stderr 등은 스트림 자체가 끝날 때까지 계속 소비한다. 반대로 수신 큐 넘침으로 스트림이 먼저 끝나도 해당 종료 신호의 관측은 유지한다. 다음 연결은 새 스트림과 새 신호를 함께 붙여 이전 연결의 신호와 섞이지 않는다. 신호는 세션·프로세스의 소유권을 보유하지 않으며, 서비스 해제 때 driver와 관측 대기도 함께 해제된다. 전송 종료는 프로세스 회수·job 종료·모든 사건 수신의 증거가 아니다.
+
+회귀 시험 `src/run/tests.rs::gpui_service_publishes_idle_termination_without_events_or_requests`는 연결 후 모든 요청을 완료하고 사건 큐를 열어 둔 채 종료 이유와 그 신호만 바꾼다. 시험 실행기의 시각을 전진하지 않고 포그라운드 연결 상태와 엔터티 알림, job 기록·영구 저장 바이트 불변을 확인한다.
 
 ### 10.7 소비자가 가정하면 안 되는 것과 시험 위치
 
@@ -371,8 +375,8 @@ Reload는 사용자 의사를 화면에서 확인한 뒤 보내는 명시적 조
 - Save 완료가 그동안의 편집까지 저장했다거나, 저장 실패가 자동 재시도를 예약했다.
 - 모든 요청에 대한 observe 콜백이 각각 온다. 개별 처리 확인은 Operation receipt 또는 DocumentEvent를 쓴다.
 - RunService 실행 조작의 반환과 UI 스냅샷 게시가 같은 순간이다. 실행 화면은 엔터티의 관찰 스냅샷을 사용한다.
-- 현재 전송 접점의 모든 종료 이유 변경이 자동 UI 통지를 깨운다. 10.6절의 한계가 남아 있다.
+- 전송 종료 알림이 프로세스 회수·job 종료·모든 사건 수신 완료를 뜻한다. 신호 뒤에도 사건 스트림은 열려 있을 수 있다.
 
-소비자용 바이트는 기존 `fixtures::PLAIN_TC`, `MIXED_TC`와 hbs_doc의 비교 fixture를 재사용한다. `src/service/tests.rs`는 파일 열기·동일 파일 중복 열기·오류, 순서 있는 편집·실패·공통 이력·개별 알림, 저장 중 편집과 겹친 저장/재읽기, 명시적 감지·충돌·실패·재읽기, 문서 해제를 다룬다. `src/derived.rs`의 시험은 계산 입력을 멈춰 둔 동안 여러 편집 또는 catalog 변경을 넣고 계산 횟수·적용 횟수·공개 calculate_analysis와의 동등성을 확인한다. `src/revision.rs`는 세 정체성과 결과 보존, `src/selection/tests.rs`는 행 안정성·네 조회 결과·미확정·낡은 조회·최신 선택·알림을 확인한다. 모두 창 없는 gpui 맥락이며 시험 실행기의 순서 제어로 재현하고 sleep이나 실제 hilbench를 쓰지 않는다. 실행 bridge의 시험과 알려진 미완료 항목은 10.6절을 함께 읽는다.
+소비자용 바이트는 기존 `fixtures::PLAIN_TC`, `MIXED_TC`와 hbs_doc의 비교 fixture를 재사용한다. `src/service/tests.rs`는 파일 열기·동일 파일 중복 열기·오류, 순서 있는 편집·실패·공통 이력·개별 알림, 저장 중 편집과 겹친 저장/재읽기, 명시적 감지·충돌·실패·재읽기, 문서 해제를 다룬다. `src/derived.rs`의 시험은 계산 입력을 멈춰 둔 동안 여러 편집 또는 catalog 변경을 넣고 계산 횟수·적용 횟수·공개 calculate_analysis와의 동등성을 확인한다. `src/revision.rs`는 세 정체성과 결과 보존, `src/selection/tests.rs`는 행 안정성·네 조회 결과·미확정·낡은 조회·최신 선택·알림을 확인한다. 모두 창 없는 gpui 맥락이며 시험 실행기의 순서 제어로 재현하고 sleep이나 실제 hilbench를 쓰지 않는다. 실행 bridge와 사건 없는 종료의 회귀 시험은 10.6절을 함께 읽는다.
 
 `src/service/tests.rs::concurrent_open_and_own_file_replacement_keep_one_document_in_both_orders`는 열기 읽기를 멈춘 뒤 저장하는 순서와 저장을 멈춘 뒤 여는 반대 순서를 결정적으로 재현한다. 두 순서 모두 같은 문서 엔터티를 반환하고 열린 문서가 하나임을 확인하며, 저장 대기 중 편집이 계속되고 저장 완료 뒤 미저장으로 남는 것도 확인한다.
