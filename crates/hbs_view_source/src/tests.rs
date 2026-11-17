@@ -343,10 +343,31 @@ fn input_context_excludes_document_shortcuts_and_composition_actions() {
     f.key("enter");
     f.set_value("# edited");
     let stamp = f.snapshot().stamp;
-    f.key("ctrl-z ctrl-y ctrl-s ctrl-enter alt-up alt-down ctrl-delete");
-    assert_eq!(f.snapshot().stamp, stamp);
-    assert_eq!(f.text(), "# original\n");
-    assert!(!f.snapshot().saving);
+    assert!(f.notice().is_empty());
+    for key in [
+        "ctrl-z",
+        "ctrl-y",
+        "ctrl-s",
+        "ctrl-enter",
+        "ctrl-shift-enter",
+        "alt-up",
+        "alt-down",
+        "ctrl-delete",
+        "ctrl-shift-r",
+    ] {
+        f.key(key);
+        // T064 v2 decision 8: the input is outside the document key context.
+        // A command that runs then refuses the draft would leave a notice even
+        // though its document stamp/bytes stayed unchanged (review F2).
+        assert!(f.notice().is_empty(), "{key}: {}", f.notice());
+        assert_eq!(f.snapshot().stamp, stamp, "{key}");
+        assert_eq!(f.text(), "# original\n", "{key}");
+        assert!(!f.snapshot().saving, "{key}");
+        assert_eq!(
+            f.input().read_with(&f.cx, |i, _| i.value().to_owned()),
+            "# edited"
+        );
+    }
     let input = f.input();
     f.cx.update(|w, cx| {
         input.update(cx, |i, cx| {

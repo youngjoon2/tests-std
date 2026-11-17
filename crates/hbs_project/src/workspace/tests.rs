@@ -95,19 +95,64 @@ fn visible_changes_notify_and_close_clears_even_with_external_handle() {
 }
 
 #[test]
-fn concurrent_open_uses_latest_choice_and_project_switch_rejects_old_completion() {
+fn concurrent_open_uses_latest_choice_in_both_completion_orders() {
+    // Interface 2 section 11: only the latest request may publish visible/error.
+    // Fixed schedules cover BOTH orders. Assert the observed order as well, so a
+    // scheduler change cannot silently remove the earlier-request-first case.
+    for (seed, expected_order) in [(0, [1, 0]), (1, [0, 1])] {
+        let tree = Tree::new();
+        let dispatcher = gpui::TestDispatcher::new(seed);
+        let cx = TestAppContext::build(dispatcher.clone(), None);
+        let workspace = cx.update(|cx| cx.new(|_| Workspace::default()));
+        let mut opens = ["가짜 하나.csv", "가짜 둘.csv"].map(|name| {
+            cx.update(|cx| workspace.update(cx, |w, cx| w.open_path(tree.path(name), cx)))
+        });
+        let mut completed = [false; 2];
+        let mut order = Vec::new();
+        let mut latest = None;
+        // Each tick runs queued test work; this never waits on time or polls IO.
+        while dispatcher.tick(false) {
+            for (index, task) in opens.iter_mut().enumerate() {
+                if completed[index] {
+                    continue;
+                }
+                if let Some(result) = task.now_or_never() {
+                    completed[index] = true;
+                    order.push(index);
+                    if index == 0 {
+                        assert_eq!(result, Err(WorkspaceError::Superseded), "seed {seed}");
+                    } else {
+                        latest = Some(result.unwrap());
+                    }
+                    cx.read(|cx| {
+                        let workspace = workspace.read(cx);
+                        // An earlier completion neither publishes a document nor
+                        // clears a still-pending later request's opening state.
+                        assert_eq!(workspace.visible(), latest.as_ref(), "seed {seed}");
+                        assert_eq!(workspace.is_opening(), !completed[1], "seed {seed}");
+                        assert_eq!(workspace.open_error(), None, "seed {seed}");
+                    });
+                }
+            }
+        }
+        assert_eq!(order, expected_order, "completion order for seed {seed}");
+        cx.read(|cx| {
+            assert_eq!(
+                latest.unwrap().read(cx).snapshot().document.as_bytes(),
+                crate::fixtures::MIXED_TC
+            );
+        });
+    }
+}
+
+#[test]
+fn invalid_open_and_project_switch_reject_old_completion() {
     let tree = Tree::new();
     let cx = TestAppContext::single();
     let workspace = cx.update(|cx| cx.new(|_| Workspace::default()));
-    let first =
-        cx.update(|cx| workspace.update(cx, |w, cx| w.open_path(tree.path("가짜 하나.csv"), cx)));
     let second =
         cx.update(|cx| workspace.update(cx, |w, cx| w.open_path(tree.path("가짜 둘.csv"), cx)));
     cx.run_until_parked();
-    assert!(matches!(
-        first.now_or_never().unwrap(),
-        Err(WorkspaceError::Superseded)
-    ));
     let second = second.now_or_never().unwrap().unwrap();
     assert_eq!(
         cx.read(|cx| workspace.read(cx).visible().cloned()),
