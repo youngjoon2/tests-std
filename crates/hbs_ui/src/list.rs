@@ -1,0 +1,517 @@
+// The uniform-list and test-platform API patterns are adapted from Apache-2.0
+// code in https://github.com/zed-industries/zed at
+// e8bc16acee5ae1937600d571d441c4b5d7b0d288:
+// crates/gpui/src/elements/uniform_list.rs and crates/gpui/src/app/test_context.rs.
+// See ../NOTICE.md. No data is retained for rows outside the visible range.
+
+use crate::{UiAppearance, UiStyle, metrics::FONT_FAMILY, theme::Token};
+use gpui::{
+    AnyElement, App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent,
+    ListSizingBehavior, Pixels, Render, ScrollStrategy, SharedString, UniformListScrollHandle,
+    Window, canvas, div, prelude::*, px, uniform_list,
+};
+use std::{cell::RefCell, fmt, ops::Range, rc::Rc};
+
+type RowRenderer = dyn Fn(usize, UiStyle, &mut Window, &mut App) -> AnyElement;
+
+/// A selection made by a pointer, keyboard, or `select` call.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ListSelection {
+    pub index: usize,
+}
+
+/// A row index which does not exist in this list.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ListIndexError {
+    pub index: usize,
+    pub count: usize,
+}
+
+impl fmt::Display for ListIndexError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "row index {} is outside list length {}",
+            self.index, self.count
+        )
+    }
+}
+
+impl std::error::Error for ListIndexError {}
+
+/// Internal drawing observations from the most recent render.
+///
+/// `constructed` includes the framework's representative-row measurements.
+/// `painted` contains only rows submitted in that render, including clipped edge rows.
+#[derive(Clone, Debug, Default)]
+pub struct ListFrame {
+    pub constructed: usize,
+    pub painted: Vec<(usize, Bounds<Pixels>)>,
+    pub viewport: Option<Bounds<Pixels>>,
+    pub empty: bool,
+}
+
+/// A fixed-height, vertically virtualized list with one keyboard selection.
+///
+/// The parent must give it a bounded height. The callback is called for visible
+/// rows and a constant number of representative measurements; it must be cheap.
+/// Every row is clipped to `UiMetrics::row_height()` and the available width.
+pub struct VirtualList {
+    count: usize,
+    selected: Option<usize>,
+    empty_label: SharedString,
+    appearance: Entity<UiAppearance>,
+    focus: FocusHandle,
+    scroll: UniformListScrollHandle,
+    renderer: Rc<RowRenderer>,
+    frame: Rc<RefCell<ListFrame>>,
+}
+
+impl EventEmitter<ListSelection> for VirtualList {}
+
+impl Focusable for VirtualList {
+    fn focus_handle(&self, _cx: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl VirtualList {
+    pub fn new(
+        count: usize,
+        empty_label: impl Into<SharedString>,
+        appearance: Entity<UiAppearance>,
+        tab_index: isize,
+        renderer: impl Fn(usize, UiStyle, &mut Window, &mut App) -> AnyElement + 'static,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        cx.observe(&appearance, |this, _, cx| {
+            // A new row height invalidates the old pixel offset. Retain the
+            // selected row as the anchor and reveal it using the new layout.
+            if let Some(index) = this.selected {
+                this.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+            }
+            cx.notify();
+        })
+        .detach();
+        Self {
+            count,
+            selected: None,
+            empty_label: empty_label.into(),
+            appearance,
+            focus: crate::focus_handle(tab_index, cx),
+            scroll: UniformListScrollHandle::new(),
+            renderer: Rc::new(renderer),
+            frame: Rc::new(RefCell::new(ListFrame::default())),
+        }
+    }
+
+    pub fn count(&self) -> usize {
+        self.count
+    }
+
+    pub fn selected(&self) -> Option<usize> {
+        self.selected
+    }
+
+    /// Invalidates the rows and forgets a selection removed by the new length.
+    /// The caller owns row identities and should clear selection before reordering.
+    pub fn set_count(&mut self, count: usize, cx: &mut Context<Self>) {
+        self.count = count;
+        if self.selected.is_some_and(|index| index >= count) {
+            self.selected = None;
+        }
+        cx.notify();
+    }
+
+    pub fn clear_selection(&mut self, cx: &mut Context<Self>) {
+        self.selected = None;
+        cx.notify();
+    }
+
+    /// Selects a real row and brings it into view on the next layout.
+    pub fn select(&mut self, index: usize, cx: &mut Context<Self>) -> Result<(), ListIndexError> {
+        if index >= self.count {
+            return Err(ListIndexError {
+                index,
+                count: self.count,
+            });
+        }
+        let changed = self.selected != Some(index);
+        self.selected = Some(index);
+        self.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+        if changed {
+            cx.emit(ListSelection { index });
+        }
+        cx.notify();
+        Ok(())
+    }
+
+    pub fn frame(&self) -> ListFrame {
+        self.frame.borrow().clone()
+    }
+
+    fn on_key(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        let modifiers = event.keystroke.modifiers;
+        if modifiers.control
+            || modifiers.alt
+            || modifiers.platform
+            || modifiers.function
+            || modifiers.shift
+        {
+            return;
+        }
+        if self.count == 0 {
+            return;
+        }
+        let index = match event.keystroke.key.as_str() {
+            "down" => self
+                .selected
+                .map_or(0, |index| (index + 1).min(self.count - 1)),
+            "up" => self
+                .selected
+                .map_or(self.count - 1, |index| index.saturating_sub(1)),
+            "home" => 0,
+            "end" => self.count - 1,
+            _ => return,
+        };
+        // All branches above produce an existing row, including the boundaries.
+        if self.select(index, cx).is_ok() {
+            cx.stop_propagation();
+        }
+    }
+}
+
+impl Render for VirtualList {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = self.appearance.read(cx).snapshot();
+        let metrics = style.metrics;
+        *self.frame.borrow_mut() = ListFrame {
+            empty: self.count == 0,
+            ..ListFrame::default()
+        };
+        let viewport = self.frame.clone();
+        let mut root = div()
+            .id("virtual-list")
+            .track_focus(&self.focus)
+            .size_full()
+            .relative()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .bg(style.theme.color(Token::EditorBackground))
+            .text_color(style.theme.color(Token::Text))
+            .font_family(FONT_FAMILY)
+            .text_size(px(metrics.content_font_size()))
+            // The largest content font (24) still fits the smallest row (2 * 12).
+            // Callers may supply richer row elements, which remain clipped.
+            .line_height(px(metrics.content_font_size()))
+            .border(px(metrics.line()))
+            .border_color(style.theme.color(if self.focus.is_focused(window) {
+                Token::BorderFocused
+            } else {
+                Token::BorderTransparent
+            }))
+            .on_key_down(cx.listener(Self::on_key))
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |bounds, _, _, _| {
+                        viewport.borrow_mut().viewport = Some(bounds);
+                    },
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            );
+
+        if self.count == 0 {
+            return root.child(
+                div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(style.theme.color(Token::TextMuted))
+                    .child(self.empty_label.clone()),
+            );
+        }
+
+        let frame = self.frame.clone();
+        let renderer = self.renderer.clone();
+        root = root.child(
+            uniform_list(
+                "rows",
+                self.count,
+                cx.processor(move |this, range: Range<usize>, window, cx| {
+                    frame.borrow_mut().constructed += range.len();
+                    range
+                        .map(|index| {
+                            let painted = frame.clone();
+                            let content = renderer(index, style, window, cx);
+                            div()
+                                .id(index)
+                                .relative()
+                                .w_full()
+                                .h(px(metrics.row_height()))
+                                .overflow_hidden()
+                                .flex()
+                                .items_center()
+                                .px(px(metrics.padding()))
+                                .bg(style.theme.color(if this.selected == Some(index) {
+                                    Token::GhostSelected
+                                } else {
+                                    Token::GhostBackground
+                                }))
+                                .hover(|row| row.bg(style.theme.color(Token::GhostHover)))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    window.focus(&this.focus, cx);
+                                    // This callback belongs to a row from the current frame. The
+                                    // length may change before the click; retain the explicit check.
+                                    let _ = this.select(index, cx);
+                                }))
+                                .child(content)
+                                .child(
+                                    canvas(
+                                        |_, _, _| {},
+                                        move |bounds, _, _, _| {
+                                            painted.borrow_mut().painted.push((index, bounds));
+                                        },
+                                    )
+                                    .absolute()
+                                    .top_0()
+                                    .left_0()
+                                    .size_full(),
+                                )
+                        })
+                        .collect()
+                }),
+            )
+            .with_sizing_behavior(ListSizingBehavior::Auto)
+            .track_scroll(&self.scroll)
+            .flex_1()
+            .min_h(px(0.))
+            .w_full(),
+        );
+        root
+    }
+}
+
+#[cfg(test)]
+// Test assertions deliberately fail when the widget's contract is broken.
+#[allow(clippy::expect_used)]
+mod tests {
+    use super::*;
+    use gpui::{TestAppContext, point, size};
+
+    fn add_list(
+        count: usize,
+        cx: &mut TestAppContext,
+    ) -> (Entity<VirtualList>, &mut gpui::VisualTestContext) {
+        cx.add_window_view(|window, cx| {
+            let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
+            let list = VirtualList::new(
+                count,
+                "목록이 비어 있음",
+                appearance,
+                1,
+                |index, _, _, _| div().child(format!("항목 Item {index}")).into_any_element(),
+                cx,
+            );
+            window.focus(&list.focus, cx);
+            list
+        })
+    }
+
+    fn assert_visible(view: &Entity<VirtualList>, cx: &gpui::VisualTestContext, index: usize) {
+        view.read_with(cx, |list, _| {
+            let frame = list.frame();
+            let viewport = frame.viewport.expect("the list must have been painted");
+            let row = frame
+                .painted
+                .iter()
+                .find(|(i, _)| *i == index)
+                .expect("the selected row must be painted")
+                .1;
+            assert!(
+                row.top() >= viewport.top(),
+                "row top: {row:?}; viewport: {viewport:?}"
+            );
+            assert!(
+                row.bottom() <= viewport.bottom(),
+                "row bottom: {row:?}; viewport: {viewport:?}"
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn one_and_fifty_thousand_rows_construct_only_viewport_plus_measurements(
+        cx: &mut TestAppContext,
+    ) {
+        for count in [1, 50_000] {
+            let (view, cx) = add_list(count, cx);
+            cx.simulate_resize(size(px(400.), px(240.)));
+            cx.run_until_parked();
+            for index in [0, count / 2, count - 1] {
+                view.update(cx, |list, cx| list.select(index, cx).expect("valid row"));
+                cx.run_until_parked();
+                assert_visible(&view, cx, index);
+                view.read_with(cx, |list, _| {
+                    let frame = list.frame();
+                    assert!(frame.constructed > 0);
+                    assert!(frame.constructed <= frame.painted.len() + 4, "{frame:?}");
+                    assert!(
+                        frame.constructed <= 12,
+                        "240 DIP viewport must not build the full list: {frame:?}"
+                    );
+                });
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn appearance_changes_keep_distant_selection_inside_the_new_viewport(cx: &mut TestAppContext) {
+        use crate::metrics::FontSize;
+        let (view, cx) = add_list(50_000, cx);
+        cx.simulate_resize(size(px(400.), px(240.)));
+        cx.run_until_parked();
+        view.update(cx, |list, cx| {
+            list.select(49_999, cx).expect("last row exists")
+        });
+        cx.run_until_parked();
+        assert_visible(&view, cx, 49_999);
+        let appearance = view.read_with(cx, |list, _| list.appearance.clone());
+        for font in [FontSize::MAX, FontSize::MIN, FontSize::UI_DEFAULT] {
+            appearance.update(cx, |appearance, cx| {
+                appearance.set_fonts(font, FontSize::CONTENT_DEFAULT, cx);
+            });
+            cx.run_until_parked();
+            assert_eq!(view.read_with(cx, |list, _| list.selected()), Some(49_999));
+            assert_visible(&view, cx, 49_999);
+            view.read_with(cx, |list, _| {
+                let frame = list.frame();
+                assert_eq!(list.count(), 50_000);
+                assert!(frame.constructed <= frame.painted.len() + 4, "{frame:?}");
+                let (_, row) = frame
+                    .painted
+                    .iter()
+                    .find(|(index, _)| *index == 49_999)
+                    .expect("last row painted with new metrics");
+                assert_eq!(row.size.height, px(font.pixels() * 2.));
+            });
+        }
+    }
+
+    #[gpui::test]
+    fn keyboard_movement_and_pointer_selection_reveal_real_rows(cx: &mut TestAppContext) {
+        let (view, cx) = add_list(50_000, cx);
+        cx.simulate_resize(size(px(400.), px(240.)));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("end");
+        assert_eq!(view.read_with(cx, |list, _| list.selected()), Some(49_999));
+        assert_visible(&view, cx, 49_999);
+        for expected in (49_989..49_999).rev() {
+            cx.simulate_keystrokes("up");
+            assert_eq!(
+                view.read_with(cx, |list, _| list.selected()),
+                Some(expected)
+            );
+            assert_visible(&view, cx, expected);
+        }
+        cx.simulate_keystrokes("home");
+        for expected in 1..12 {
+            cx.simulate_keystrokes("down");
+            assert_eq!(
+                view.read_with(cx, |list, _| list.selected()),
+                Some(expected)
+            );
+            assert_visible(&view, cx, expected);
+        }
+        let (index, bounds) = view.read_with(cx, |list, _| list.frame().painted[1]);
+        cx.simulate_click(
+            point(bounds.left() + px(8.), bounds.top() + px(8.)),
+            gpui::Modifiers::default(),
+        );
+        assert_eq!(view.read_with(cx, |list, _| list.selected()), Some(index));
+    }
+
+    #[gpui::test]
+    fn empty_and_removed_rows_have_no_invented_selection(cx: &mut TestAppContext) {
+        let (view, cx) = add_list(0, cx);
+        cx.simulate_keystrokes("down end up home");
+        view.read_with(cx, |list, _| {
+            assert_eq!(list.selected(), None);
+            assert!(list.frame().empty);
+            assert_eq!(list.frame().constructed, 0);
+            assert!(list.frame().painted.is_empty());
+        });
+        view.update(cx, |list, cx| {
+            assert_eq!(
+                list.select(0, cx),
+                Err(ListIndexError { index: 0, count: 0 })
+            );
+            list.set_count(2, cx);
+            list.select(1, cx).expect("valid row");
+            list.set_count(1, cx);
+            assert_eq!(list.selected(), None);
+            list.set_count(0, cx);
+        });
+        cx.run_until_parked();
+        assert!(view.read_with(cx, |list, _| list.frame().empty));
+    }
+
+    #[gpui::test]
+    fn content_font_extremes_fit_independently_of_ui_row_scale(cx: &mut TestAppContext) {
+        use crate::{metrics::FontSize, theme::ThemeMode};
+        for (ui, content, row_height, text_height) in [(12, 24, 24., 24.), (24, 12, 48., 12.)] {
+            let text_bounds = Rc::new(RefCell::new(None));
+            let record = text_bounds.clone();
+            let (view, cx) = cx.add_window_view(|window, cx| {
+                let appearance = cx.new(|cx| {
+                    UiAppearance::new(
+                        ThemeMode::Light,
+                        FontSize::new(ui).expect("valid UI font"),
+                        FontSize::new(content).expect("valid content font"),
+                        window,
+                        cx,
+                    )
+                });
+                VirtualList::new(
+                    1,
+                    "목록이 비어 있음",
+                    appearance,
+                    1,
+                    move |_, _, _, _| {
+                        let record = record.clone();
+                        div()
+                            .relative()
+                            .child("한글 English")
+                            .child(
+                                canvas(
+                                    |_, _, _| {},
+                                    move |bounds, _, _, _| {
+                                        *record.borrow_mut() = Some(bounds);
+                                    },
+                                )
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .size_full(),
+                            )
+                            .into_any_element()
+                    },
+                    cx,
+                )
+            });
+            cx.simulate_resize(size(px(400.), px(240.)));
+            cx.run_until_parked();
+            let frame = view.read_with(cx, |list, _| list.frame());
+            assert_eq!(frame.painted.len(), 1);
+            assert_eq!(frame.painted[0].1.size.height, px(row_height));
+            let text = text_bounds.borrow().expect("content text painted");
+            assert_eq!(text.size.height, px(text_height));
+            assert!(text.top() >= frame.painted[0].1.top());
+            assert!(text.bottom() <= frame.painted[0].1.bottom());
+        }
+    }
+}

@@ -1,0 +1,84 @@
+# Sources and notices
+
+## One Dark and One Light
+
+Only color values are transcribed from `docs/spec/ux.md` section 9. Its source
+is `assets/themes/one/one.json` in
+<https://github.com/zed-industries/zed>, commit
+`e8bc16acee5ae1937600d571d441c4b5d7b0d288` (v1.28.1).
+The original MIT notice is preserved in `assets/LICENSE-ONE-MIT`:
+**Copyright (c) 2014 GitHub Inc.** No theme implementation is copied.
+
+`src/theme.rs` defines 105 fully supplied tokens and separately represents
+tokens whose source value is null or absent. Its tests read the independent
+table in the repository's specification and compare each provided value.
+
+## Lucide 0.577.0
+
+All 13 SVG files and `assets/lucide/LICENSE` are unchanged bytes from upstream
+<https://github.com/lucide-icons/lucide/releases/tag/0.577.0>.
+Raw sources are `https://raw.githubusercontent.com/lucide-icons/lucide/0.577.0/icons/<file>`
+and `https://raw.githubusercontent.com/lucide-icons/lucide/0.577.0/LICENSE`.
+The license contains the ISC notice and the complete MIT notice for portions
+derived from Feather. Feather's attribution is **Copyright (c) 2013-present
+Cole Bemis**; the pinned upstream license spells its years as 2013-2026.
+
+The byte copies were reused from the audited T009 spike:
+`task/T009-shell-theme-spike`, commit
+`e4b07faf59612d0bbc4221ffe1bfe4b7fa5387d8`, `spikes/shell/assets/lucide/`.
+The T009 review independently fetched and compared every file to upstream.
+No Zed icon asset is used. `src/icons.rs` pins byte lengths and FNV-1a hashes
+in its offline regression test; the SHA-256 source checksums are below.
+
+| File | SHA-256 |
+|---|---|
+| menu.svg | AF6491988AC1BA30DC5414F485BC48713E957E1EDB0FBEF4A0DD8691C3C21598 |
+| minus.svg | A0C743AB6DBF545D8A6E19EF3874F48EDE686CE68D25E231BD81F540D97B1F19 |
+| square.svg | BD979354F0AB184B95CECF03EEDEFE40C2DC65830AC6D7E60017B2B25A354ACB |
+| x.svg | 4A9CDAB38FBB96162E7DACE28E33F4CA0E49D8963A6162ABC3D4691B7D675117 |
+| panel-left.svg | 029F67B9E3EEB7DDF7C7C499B174C50388725E8EA50D4EA59ED7DBAF8D61CB82 |
+| panel-right.svg | 327D197328F9FEB1F88C36C9DB04E9B00FE717D877459F92FCD892F5E4C349FA |
+| panel-bottom.svg | 7792F8B39919A347BA7BE86FDA059C41A46E38DBE23758F7BE6AA4514579703E |
+| circle-alert.svg | CE3E98B7A03B78C0071131DF42466E4E1FF5187FCCAD30E739EC9CE951CF685A |
+| triangle-alert.svg | 4866F38B8560D410F21E3226413E0B77997B6DFBB6931FADFE0A0D5AEF9FFEB4 |
+| circle-check.svg | 3E519680AB8E2A8AD8F56A340C10D61957D872237AAA868CF324B0900A74F384 |
+| info.svg | BC977A64EB96F3E9C1041FFD09A3FCEB70E3E65C02B571F76064062ED31F3CB9 |
+| chevron-left.svg | 83B0681AA38BF55E9D52A1E4B4CCED624ABE1FE7678ECAFDA133A574F1161D93 |
+| chevron-right.svg | 2758143D7B2434E4AA7307DFD34405C87909FF4052F21B5F3F40D45224B4F19B |
+| LICENSE | 668DCC52803480E0A026B31140A4CAE668772663CD764E5991D252EEF03F98DB |
+
+## GPUI API and the earlier experiments
+
+The icon wrapper in `src/icons.rs` adapts our T009 file
+`spikes/shell/src/icons.rs` from the commit above. That wrapper used the SVG
+data API documented by `crates/gpui/src/elements/svg.rs` at the fixed GPUI
+commit `e8bc16acee5ae1937600d571d441c4b5d7b0d288`, Apache-2.0, in
+<https://github.com/zed-industries/zed>. No upstream Rust implementation was
+copied into the icon wrapper. The Apache-2.0 license is preserved at
+`assets/LICENSE-GPUI-APACHE`.
+
+The dimensions reuse T009's rem principle and its icon, spacing and splitter
+dimensions. Sizes newly chosen in T054 are also local design choices. The
+system font name in `src/metrics.rs` is temporary pending S2; no font is bundled.
+
+Additional GPUI API adaptations all refer to the same repository and full commit
+above, under Apache-2.0 (full license `assets/LICENSE-GPUI-APACHE`):
+
+| Local files | GPUI source paths |
+|---|---|
+| `src/appearance.rs` | `crates/gpui/src/app/context.rs` |
+| `src/button.rs`, `src/focus.rs`, `src/tooltip.rs` | `crates/gpui/examples/tab_stop.rs`, `crates/gpui/src/elements/div.rs` |
+| `src/list.rs`, `src/split.rs` | `crates/gpui/src/elements/uniform_list.rs`, `crates/gpui/src/elements/canvas.rs`, `crates/gpui/src/window.rs`, `crates/gpui/src/app/test_context.rs` |
+| `src/tabs.rs`, `src/menu.rs` | `crates/gpui/examples/tab_stop.rs`, `crates/gpui/examples/popover.rs`, `crates/gpui/src/elements/canvas.rs`, `crates/gpui/src/elements/anchored.rs`, `crates/gpui/src/elements/uniform_list.rs`, `crates/gpui/src/app/test_context.rs`, `crates/gpui/src/window.rs` |
+| `src/label_text.rs` | `crates/gpui/src/elements/text.rs`, `crates/gpui/src/text_system/line.rs`, `crates/gpui/src/window.rs` |
+| `src/tests.rs` | `crates/gpui/src/app/test_context.rs`, `crates/gpui/src/elements/div.rs`, `crates/gpui/src/window.rs` |
+| `examples/gallery.rs` | `crates/gpui/examples/hello_world.rs`, `crates/gpui/examples/on_window_close_quit.rs` |
+
+The button, focus, tooltip and test adaptations reuse patterns from
+`task/T009-shell-theme-spike`, commit
+`e4b07faf59612d0bbc4221ffe1bfe4b7fa5387d8`,
+`spikes/shell/src/shell.rs` and `spikes/shell/src/shell_tests.rs`.
+The T007 list experiment (`task/T007-list-spike`, commit
+`ede7cb10c0ab559571d22b44e057f4f38ef8c34c`) informed the choice of
+`uniform_list`; its implementation is not copied. All control state machines,
+public interfaces, validation and Korean truncation boundaries are authored here.

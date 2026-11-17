@@ -1,0 +1,20 @@
+[package]
+name = "hbs_ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+gpui.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+gpui_platform.workspace = true
+
+[lints]
+workspace = true
+
+[[example]]
+name = "gallery"
+test = true
