@@ -1,4 +1,5 @@
-//! Synchronous TC file IO. The caller runs these functions on its background executor.
+//! TC file IO and GPUI model services. Low-level file functions run in the background;
+//! `service::Project` owns foreground entities backed by serialized background editing.
 //! A saved file is not an inspection result, execution result, or hardware verdict.
 
 use hbs_doc::{Document, ParseError};
@@ -7,8 +8,13 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+pub mod derived;
 pub mod fixtures;
+pub mod revision;
 pub mod run;
+pub mod run_service;
+pub mod selection;
+pub mod service;
 #[cfg(windows)]
 mod windows;
 

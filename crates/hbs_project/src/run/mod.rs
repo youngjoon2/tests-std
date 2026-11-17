@@ -3,16 +3,20 @@
 //! All hilbench contracts remain unverified; no aggregate verdict is produced.
 
 mod backend;
+mod changes;
 mod codec;
 mod events;
 mod store;
 #[cfg(test)]
 mod tests;
 
+pub use crate::revision::Freshness;
+use crate::revision::RevisionStamp;
 use crate::{Detection, DiskSnapshot, DiskState, detect_change};
 use backend::{Backend, Client};
+pub use changes::RunChanges;
 pub use events::{ConnectionSnapshot, ConnectionState, DisconnectReason, EventDriver};
-use hbs_doc::{Document, Editor, Revision};
+use hbs_doc::{Document, Revision};
 pub use hbs_hilbench::{
     CancelOutcome, Feature, GetJobOutcome, JobFailure, JobId, JobPending, JobRecord, JobResponse,
     JobSnapshot, JobState, JobStatus, MockRun, ResultSummary, StartOutcome, StartRecord,
@@ -41,28 +45,15 @@ pub struct RunSource {
     /// never parsed or equated to a newly opened Editor's revision.
     pub revision_label: String,
     pub revision: Option<Revision>,
-    document: Option<Arc<Document>>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Freshness {
-    Current,
-    Stale { started_revision: String },
+    /// Restored records have no live document/editor identity and stay stale.
+    pub stamp: Option<RevisionStamp>,
 }
 
 impl RunSource {
-    pub fn freshness(&self, editor: &Editor) -> Freshness {
-        if self.revision == Some(editor.revision())
-            && self
-                .document
-                .as_ref()
-                .is_some_and(|document| Arc::ptr_eq(document, &editor.snapshot()))
-        {
-            Freshness::Current
-        } else {
-            Freshness::Stale {
-                started_revision: self.revision_label.clone(),
-            }
+    pub fn freshness(&self, current: &RevisionStamp) -> Freshness {
+        match &self.stamp {
+            Some(stamp) => stamp.freshness(current),
+            None => Freshness::Stale,
         }
     }
 }
@@ -201,11 +192,17 @@ impl RunObserver {
     pub fn connection(&self) -> ConnectionSnapshot {
         self.hub.snapshot()
     }
+    /// Event-driven, coalesced changes to either snapshot. Reading snapshots is
+    /// background work; listeners must publish prepared values on the foreground.
+    pub fn changes(&self) -> RunChanges {
+        self.hub.changes()
+    }
     fn publish(&self, snapshot: RunSnapshot) {
         match self.state.lock() {
             Ok(mut state) => *state = snapshot,
             Err(error) => *error.into_inner() = snapshot,
         }
+        self.hub.notify();
     }
 }
 
@@ -454,14 +451,17 @@ impl RunModel {
         self.query(id, now).await
     }
 
-    pub fn start_availability(&self, disk: &DiskSnapshot, editor: &Editor) -> Result<(), RunError> {
+    pub fn start_availability(
+        &self,
+        disk: &DiskSnapshot,
+        document: &Document,
+    ) -> Result<(), RunError> {
         self.storage_ready()?;
         if let Some(record) = self.records.iter().find(|r| r.blocks_start()) {
             return Err(RunError::Blocked(record.id));
         }
         match disk.state() {
-            DiskState::File { contents, .. }
-                if contents.bytes.as_ref() == editor.document().as_bytes() => {}
+            DiskState::File { contents, .. } if contents.bytes.as_ref() == document.as_bytes() => {}
             _ => return Err(RunError::UnsavedChanges),
         }
         match detect_change(disk) {
@@ -474,23 +474,26 @@ impl RunModel {
     }
 
     /// All optional inputs must have been explicitly confirmed by the user.
+    /// The document and stamp must come from the same published model snapshot;
+    /// only the document service can associate its editor/document identities.
     /// First poll writes an Unknown-compatible intent before enqueueing once.
     /// Dropping this future does not undo that intent or send cancellation.
     pub fn start<'a>(
         &'a mut self,
         disk: &DiskSnapshot,
-        editor: &Editor,
+        document: &Document,
+        stamp: RevisionStamp,
         input: MockRun,
         now: Duration,
     ) -> impl std::future::Future<Output = Result<RunId, RunError>> + use<'a> {
-        let availability = self.start_availability(disk, editor);
+        let availability = self.start_availability(disk, document);
         let disk = disk.clone();
         let source = RunSource {
             path: disk.path().to_path_buf(),
-            bytes: Arc::from(editor.document().as_bytes()),
-            revision_label: format!("{:?}", editor.revision()),
-            revision: Some(editor.revision()),
-            document: Some(editor.snapshot()),
+            bytes: Arc::from(document.as_bytes()),
+            revision_label: format!("{:?}", stamp.revision()),
+            revision: Some(stamp.revision()),
+            stamp: Some(stamp),
         };
         async move {
             availability?;

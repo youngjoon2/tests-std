@@ -1,7 +1,7 @@
-# 모델 계층의 파일·실행 상태 접점 — hbs_project
+# 모델 계층의 파일·문서·실행 상태 접점 — hbs_project
 
-- 상태: T038 r2·T051 r1의 파일 접점에 T053 r1의 `run` 실행 상태 서비스를 더하는 제안이다. 기존 파일 공개 타입·시그니처는 그대로다.
-- 범위: TC 파일의 목록·읽기·명시적 조건부 저장·호출 시 바깥 변경 감지와 작업 폴더별 MCP mock 실행 상태다. 파일 함수와 상태 파일 IO는 호출자의 백그라운드에서 실행하고(PF-3), 비동기 요청·사건 future도 호출자가 구동한다. gpui, 자체 실행기·스레드·타이머, 환경 변수·설정 읽기는 없다. 실행 상태의 표면·수명·보관은 9절이다.
+- 상태: T038 r2·T051 r1의 파일 접점과 T053의 `run` 실행 상태에 T061 r2의 gpui 서비스를 더하는 제안이다. 기존 파일 공개 타입·시그니처는 그대로이며, 실행 시작 입력과 현재/낡음 판정의 변경은 9.1·9.6절에 적었다. T061 수용 기준 16에는 10.6절의 통지 한계가 남아 있다.
+- 범위: TC 파일의 목록·읽기·명시적 조건부 저장·호출 시 바깥 변경 감지, 열린 문서의 공통 편집 이력·미저장·파생 계획과 Studio 검사·공유 선택, 작업 폴더별 MCP mock 실행 상태다. 파일 IO와 편집·해석·계획·조회는 gpui 백그라운드에서 수행하고 준비된 상태를 포그라운드 엔터티에 게시한다(PF-3, T061 v2 결정 3). 자체 실행기·스레드·타이머, 환경 변수·설정 읽기는 없다. 실행 상태는 9절, gpui 서비스와 호출 순서는 10절이다.
 - 문서 원문은 `hbs_doc::Document::as_bytes()`다. 저장 성공은 저장된 바이트의 확인이며, Studio/hilbench 검사나 실행·HW 판정이 아니다(AC-2.6).
 
 ## 1. 표면과 호출 순서
@@ -92,16 +92,16 @@ Win32 검색 handle만 열고 폴더를 잠그는 handle은 유지하지 않는�
 
 ## 7. 모델 계층 보장과의 대조
 
-| `interfaces.md` 4.2의 보장 | 파일·실행 상태 접점 |
+| `interfaces.md` 4.2의 보장 | 파일·문서·실행 상태 접점 |
 |---|---|
-| 포그라운드 상태 변경, 뷰의 잠금·스레드·경로 은닉 | 파일 IO와 실행 서비스는 백그라운드에서 구동. `RunObserver`가 읽을 스냅샷을 제공하며 gpui의 포그라운드 적용·변경 알림 연결은 후속 작업 |
-| 요청 revision 연결·변경 알림·현재/낡음 | 실행의 `RunSource`에 시작 당시 바이트·revision을 연결하고 `freshness`를 제공. DiskSnapshot은 revision이 아님. UI 변경 알림은 후속 작업 |
-| 계획·Studio 검사 최신 승리, 재계산 표시 | 범위 밖 |
-| 외부 결과 보존과 낡음 표시 | 실행 응답·원문·요약을 `RunRecord`에 보존하고 시작 소스의 낡음을 판별. 검사·AI·디버그 결과는 범위 밖 |
-| 공유 선택·이동 | 범위 밖 |
-| 숨은 자동 저장 없음, 저장 실패의 원인·미저장 유지 | 명시 호출과 Saved/Conflict/Failed를 제공. 호출자가 성공 때만 저장 기준을 갱신 |
+| 포그라운드 상태 변경, 뷰의 잠금·스레드·경로 은닉 | `OpenDocument`·`DerivedModel`·`SelectionModel`·`RunService`의 준비된 상태와 별도 알림. 파일 IO·편집 적용·계산은 백그라운드. 실행 연결의 일부 종료 통지는 10.6절의 한계가 있음 |
+| 요청 revision 연결·변경 알림·현재/낡음 | `RevisionStamp`의 문서·Editor 수명·revision 공통 판정. `OperationReceipt`와 `DocumentEvent`가 요청과 게시 revision을 함께 전달. DiskSnapshot은 revision이 아님 |
+| 계획·Studio 검사 최신 승리, 재계산 표시 | `DerivedModel`의 실행 중 한 계산과 교체 가능한 최신 입력. 마지막 적용 결과·입력 stamp·catalog 세대와 `is_updating`을 함께 제공 |
+| 외부 결과 보존과 낡음 표시 | `RevisionBound<T>`는 값과 요청 stamp를 유지. 실행 응답·원문·요약은 `RunRecord`에 보존하고 같은 판정 사용. hilbench 검사·AI 대화·디버그 결과의 실제 연결은 범위 밖 |
+| 공유 선택·이동 | 프로젝트 하나의 `SelectionModel`. 행 ID 유지·사라짐·Editor 교체 구분, 네 조회 결과와 미확정 오류 보존. 모호하면 선택 유지 |
+| 숨은 자동 저장 없음, 저장 실패의 원인·미저장 유지 | 명시적 `Save`만 실행. 성공 시 저장한 스냅샷을 기준으로 갱신하고, 실패·충돌은 기준과 원인을 유지. 저장 중 편집은 완료 뒤에도 미저장으로 남음 |
 | 검사·실행은 저장 파일 대상, 실행 시작 바이트 보관 | mock 시작 전에 저장 스냅샷과 편집본을 비교하고 바깥 변경을 감지. 시작 당시 저장 바이트를 상태 파일에 보관. 검사 연결은 범위 밖 |
-| 공유 상태만 모델 계층에 둠 | 작업 폴더별 실행·연결·기록과 관찰 스냅샷을 서비스가 소유. 패널 고유 상태와 UI 조립은 범위 밖 |
+| 공유 상태만 모델 계층에 둠 | `Project`가 열린 문서·명령 지식·선택·연결된 실행 서비스를 소유. 패널 고유 상태와 UI 조립은 범위 밖 |
 
 ## 8. 검증의 위치
 
@@ -135,10 +135,10 @@ Windows 11, Rust 1.98.1 MSVC의 PowerShell 직접 실행에서 아래를 확인�
 |---|---|
 | `RunModel::open(workspace, state_directory)` | `(RunModel, EventDriver)`. 명시한 상태 폴더에서 기록을 읽고 작업 폴더별 소유권을 확보한다. 저장 오류도 모델의 `storage_error()`와 observer에 남긴다. 연결·시작은 하지 않는다 |
 | `workspace()`, `records()`, `record(RunId)` | 작업 폴더와 실행 기록의 읽기 전용 관찰. 로컬 `RunId`는 hilbench의 불투명한 `JobId`와 다르다 |
-| `observer()` → `RunObserver` | `snapshot()`으로 기록·저장 오류, `connection()`으로 별도의 연결 상태를 읽는다. 모델의 요청 future가 응답을 기다리는 동안에도 읽을 수 있다 |
+| `observer()` → `RunObserver` | `snapshot()`으로 기록·저장 오류, `connection()`으로 별도의 연결 상태를 읽는다. 모델의 요청 future가 응답을 기다리는 동안에도 읽을 수 있다. `changes()`가 주는 `RunChanges::changed().await`는 두 스냅샷을 다시 읽도록 깨운다. 여러 변화는 합쳐질 수 있으며 10.6절의 종료 통지 한계가 있다 |
 | `connect(executable).await` | 명시적 사용자 연결 동작. 이전 세션을 닫고 회수한 뒤 같은 workspace로 한 세션을 연결·준비한다. job 조회·시작은 보내지 않는다 |
-| `start_availability(disk, editor)` | 저장본 일치·바깥 변경·보관 기록의 차단·연결·시작 기능을 확인한다. 실패 원인을 `RunError`로 구분하며 요청은 보내지 않는다 |
-| `start(disk, editor, MockRun, now)` | 소스 스냅샷을 소유하는 future를 반환한다. 첫 poll에서 바깥 변경을 다시 확인하고, intent를 저장한 뒤 시작을 한 번 보낸다. `Ok(RunId)`가 Started를 뜻하지는 않는다. 해당 기록의 `start`를 확인한다 |
+| `start_availability(disk, document)` | 저장본 일치·바깥 변경·보관 기록의 차단·연결·시작 기능을 확인한다. 실패 원인을 `RunError`로 구분하며 요청은 보내지 않는다. T061에서 `&Editor` 대신 게시된 `&Document`를 받도록 바뀜 |
+| `start(disk, document, stamp, MockRun, now)` | 같은 `DocumentSnapshot`의 문서와 `RevisionStamp`를 받아 소스 스냅샷을 소유하는 future를 반환한다. 첫 poll에서 바깥 변경을 다시 확인하고, intent를 저장한 뒤 시작을 한 번 보낸다. `Ok(RunId)`가 Started를 뜻하지는 않는다. 해당 기록의 `start`를 확인한다 |
 | `query_due(now)` / `poll_job(now).await` | 호출자가 준 단조 시각으로 조회 필요를 판별한다. 필요할 때만 한 번 조회하며, 이번 응답이 terminal이면 요약을 한 번 시도한다 |
 | `stop_observing()` | 조회를 멈추고 job·기록을 남긴다. 취소를 보내거나 연결을 강제로 끝내지 않는다 |
 | `reconnect(executable, id, now).await` | 사용자 동작 한 번에 이전 세션을 회수하고 같은 workspace로 새 세션을 준비하여 보관한 `JobId`를 한 번 조회한다. 시작을 보내지 않는다 |
@@ -148,7 +148,7 @@ Windows 11, Rust 1.98.1 MSVC의 PowerShell 직접 실행에서 아래를 확인�
 | `forget(id)` | 사용자가 고른 기록만 영구 보관에서 해소하고 메모리 목록에서 꺼내 반환한다. 시작·취소를 보내지 않는다 |
 | `close().await` | 관찰을 멈추고 stdin 닫기·세션 회수를 기다린다. job 기록은 남고 강제 종료·취소는 없다 |
 
-파일 읽기·감지·상태 기록이 동기 IO이므로 이 표면 전체를 백그라운드 서비스에서 다룬다. `start`가 반환한 future는 편집기의 참조를 보관하지 않는다. 호출 때 확보한 저장 소스를 기준으로 요청하고, 그 뒤 편집을 계속할 수 있다. `MockRun`의 세 선택값은 호출자가 명시적으로 확정한 것만 준다. 생략·빈 문자열을 구분하며 예시 경로나 값을 채우지 않는다. 전달한 script가 `DiskSnapshot::path()`와 다르면 시작하지 않는다.
+파일 읽기·감지·상태 기록이 동기 IO이므로 이 표면 전체를 백그라운드 서비스에서 다룬다. `start`가 반환한 future는 문서의 참조를 보관하지 않는다. 호출 때 확보한 저장 소스를 기준으로 요청하고, 그 뒤 편집을 계속할 수 있다. T061에서 `start(disk, &Editor, input, now)`는 `start(disk, &Document, RevisionStamp, input, now)`로 바뀌었다. 문서와 stamp를 다른 게시 상태에서 섞으면 안 된다. `MockRun`의 세 선택값은 호출자가 명시적으로 확정한 것만 준다. 생략·빈 문자열을 구분하며 예시 경로나 값을 채우지 않는다. 전달한 script가 `DiskSnapshot::path()`와 다르면 시작하지 않는다.
 
 그 밖의 `&mut RunModel` 요청 future를 기다리는 동안에는 모델에 또 다른 가변 조작을 할 수 없다. 사용자가 그 작업의 대기를 중단하려면 해당 future를 버린 뒤 관찰 멈춤·닫기 등을 호출한다. 이미 큐에 넣은 요청은 future를 버려도 원격에서 취소되지 않는다. 시작 응답 대기를 버리면 메모리도 `Unknown`으로 바뀌며 intent가 차단을 유지한다. 취소·요약 시도 표시는 남아 다시 보내지 않는다. 취소 응답을 기다리지 않고 조회를 계속할 때는 `request_cancel`을 사용한다. 응답과 EOF를 무시하는 상대에 대한 요청·`close`의 완료 시간은 보장하지 않는다.
 
@@ -224,13 +224,15 @@ intent를 기록한 직후 실제로 보내기 전에 앱이 끝나면 실행하
 
 연결 스냅샷은 최근 사건 16개와 이전 기록에서 제거한 `discarded_events` 수를 가진다. 이것은 모델의 표시 이력 한도이며 접점 10의 수신 큐나 `StderrDropped` 손실 보고와 다르다. 종료 이유는 이력 제거와 별도로 보존한다. `Event::Fault` 하나만으로 연결을 끝난 것으로 추정하지 않으며 `Ended` 또는 스트림 끝을 확인한다. QueueFull처럼 Fault 뒤 스트림이 끝나면 `StreamEnded { last_fault }`에 원문 오류가 남고, 명시적 종료는 `Transport(EndReason)`이다. 모델과 `RunObserver`의 `connection()`은 세션의 공식 `end_reason()`도 확인한다. stdout EOF나 Read/Write 오류 뒤 상대가 종료되지 않아 사건 스트림이 계속 열려 있어도 종료 이유를 읽을 수 있다. 관찰자는 weak 소유권으로 세션을 읽으므로 모델이 사라진 뒤 프로세스를 살려 두지 않는다. driver를 버리면 `DriverDropped`가 보이고 새 요청을 받지 않는다. 이 어느 상태도 job의 취소·끝남을 뜻하지 않는다(HC-108).
 
-모델의 응답·저장 상태는 `RunObserver` 스냅샷으로 읽는다. 사건 driver는 그 기록 스냅샷의 잠금을 사용하지 않으므로 느린 UI 갱신이나 요청 결과 적용에 묶이지 않는다. gpui 연결 작업은 driver의 지속 Task 수명, 서비스 조작의 직렬화·중단, 주입 시각, 스냅샷을 포그라운드 Entity에 적용하는 변경 알림을 맡아야 한다. 이 제안이 이미 UI 포그라운드 상태 변경을 구현했다는 뜻은 아니다.
+모델의 응답·저장 상태는 `RunObserver` 스냅샷으로 읽는다. 사건 driver는 그 기록 스냅샷의 잠금을 사용하지 않으므로 느린 UI 갱신이나 요청 결과 적용에 묶이지 않는다. T061의 `RunService`가 driver의 지속 Task 수명, 명시적 서비스 조작의 직렬화, 포그라운드 스냅샷과 변경 알림을 맡는다(10.6절). 조회 간격을 실제 타이머나 화면 조작에 연결하는 일은 실행 패널의 범위다. 전달할 `now`도 그 호출자가 정한다.
 
 ### 9.6 실행 소스·결과·검증 경계
 
 `RunSource`는 시작할 때 저장돼 있던 UTF-8 바이트를 별도로 보관한다. BOM·CRLF·혼합 줄바꿈도 JSON 문자열을 다시 UTF-8로 꺼내면 같은 바이트이며, 이후 TC 편집·저장으로 바뀌지 않는다(I9, HC-123). hilbench의 실행 스크립트 복사본 위치를 안다는 의미는 아니다(Q-37). 실행 직전의 감지 뒤 외부 프로그램이 파일을 바꾸거나 hilbench가 나중에 읽는 경쟁까지 잠그지는 않는다.
 
-현재 모델 수명에서는 실제 `Revision`과 같은 문서 스냅샷 정체성을 함께 비교하여 `Current` 또는 `Stale { started_revision }`를 낸다. Revision은 Editor 안에서만 단조 증가하는 값이다. 공개 직렬화·복원 표면이 없으므로 파일에는 Debug 표시를 불투명한 문자열로 보관하고 이를 파싱하지 않는다. 복원된 `RunSource.revision`은 None이며 같은 바이트로 새 Editor를 열어도 이전 실행을 현재 revision으로 간주하지 않는다. 진행과 결과는 동일한 `RunSource`에 연결한다(I3).
+T061에서 `RunSource::freshness(&Editor)`는 `freshness(&RevisionStamp)`로 바뀌었다. 결과도 실행 전용 `Stale { started_revision }`에서 공통 `revision::Freshness::{Current, Stale}`로 바뀌며, 시작 revision 표시는 `RunSource.revision_label`과 `revision`에 남는다. 생존 중의 `stamp: Some(RevisionStamp)`는 문서 정체성·Editor 수명 정체성·revision 세 값을 공통 함수로 비교한다(10.4절). 같은 바이트라도 편집·undo 후나 새 Editor에서는 낡음이다.
+
+Revision에는 공개 직렬화·복원 표면이 없으므로 파일에는 Debug 표시를 불투명한 문자열로 보관하고 이를 파싱하지 않는다. 복원된 `RunSource.revision`과 `stamp`는 None이고 항상 낡음이다. 진행과 결과는 동일한 `RunSource`에 연결한다(I3). 파일에 프로세스 수명 안의 정체성 토큰을 저장하지 않으므로 기록 형식 판은 그대로다.
 
 요약 전은 `BeforeSummary`, 응답 대기는 `Requested`, 복원된 이전 시도는 `PreviousAttempt`로 구분한다. 성공 요약에는 원래 job 상태, `ResultSummary.facts`, 이유 목록·획득 불가 정보가 그대로 있다. `run.passed`와 terminal job 상태가 어긋나면 `SummaryDisagreement`를 따로 제공하며 어느 쪽도 고쳐 쓰지 않는다. job 상태 passed·ok:true·종료 코드 0·빈 이유 목록을 종합 PASS로 바꾸는 표면은 없다. 결과는 MCP mock 관찰이며 HW 결과가 아니다.
 
@@ -247,3 +249,130 @@ intent를 기록한 직후 실제로 보내기 전에 앱이 끝나면 실행하
 - 인자·상태·요약 형태가 실제 hilbench에서 확인됐다. HC-168·215~224는 연동 미검증이다.
 
 실행 서비스 시험은 `src/run/tests.rs`의 test-only 상대와 실제 상태 파일, `src/run/events.rs`의 메모리 사건 스트림, `src/run/codec.rs`·`store.rs`의 손으로 만든 저장 입력을 쓴다. 실제 hilbench·네트워크·장비·추가 프로세스·sleep 없이 요청 수, 주입 시각, 재시작, 손상 원문 불변, 응답 대기 중 사건 소비, 낡음과 결과 어긋남을 검증한다. 파일 접점의 `AclGuard`는 unwind 중 복원 실패가 두 번째 panic이 되지 않도록 원래 panic을 보존하며 정상 종료 중 복원 실패는 계속 시험 실패다.
+
+## 10. gpui 문서·파생·선택·실행 서비스 (T061 r2 제안)
+
+`service`, `derived`, `revision`, `selection`, `run_service` 모듈이 화면이 관찰하는 상태를 제공한다. gpui 엔터티만 사용하고 그리지 않는다. 일반 의존에 추가한 것은 워크스페이스의 gpui와 hbs_plan·hbs_catalog·hbs_agent다. gpui_platform이나 새 실행기는 사용하지 않는다. 기존 동기 파일 API는 1~8절대로 남으며, 아래 서비스가 그 호출을 백그라운드에서 맡는다.
+
+### 10.1 소유권과 뷰의 호출 순서
+
+| 표면 | 계약 |
+|---|---|
+| `Project::new(root, cx)` | 호출자가 정한 열린 폴더, 열린 문서 목록, 공급받은 명령 지식, 공유 선택 하나를 소유. 생성만으로 파일·hilbench를 읽거나 연결하지 않음 |
+| `Project::refresh_directory(cx)` | 백그라운드 목록 조회 후 `directory()`에 `Result<Arc<DirectoryListing>, FileError>`를 게시하는 Task. 오류를 빈 목록으로 바꾸지 않음 |
+| `Project::open(path, cx)` | 백그라운드 읽기·해석·Editor 준비 후 `Entity<OpenDocument>`를 반환하는 Task. 상대 경로는 root에 붙이고 절대 경로는 파일 API로 전달 |
+| `Project::documents()` / `selection()` / `run()` | 열린 문서들의 엔터티, 단 하나의 공유 선택 엔터티, 이 프로젝트의 실행 서비스 엔터티. 실행 서비스는 열기 완료 전 None |
+| `Project::set_catalog(Option<Arc<Catalog>>, cx)` | 모든 열린 문서의 파생 입력을 교체. None은 아직 공급받지 못함. hilbench 조회나 자동 수집 없음 |
+| `Project::open_run(state_directory, cx)` | 프로젝트 root의 실행 서비스를 열고 소유하는 Task. 이미 열었으면 같은 엔터티, 최초 열기 중 중복 호출이면 `RunOpening`. 반환 대기 Task를 버려도 프로젝트가 열기 작업을 계속 소유. 실행 시작·연결·조회 요청은 보내지 않음 |
+| `Project::close(document, cx)` | 프로젝트의 해당 문서 소유권을 놓음. 뷰가 같은 엔터티를 계속 소유하면 문서는 계속 살아 있음 |
+| `OpenDocument::snapshot()` | stamp, 불변 Document, 저장 기준 Document와 DiskSnapshot, dirty·can_undo·can_redo·saving을 함께 반환 |
+| `OpenDocument::submit(DocumentCommand)` | 요청을 즉시 큐에 보내고 `Operation` future 반환. 결과는 포그라운드 게시 이후 준비됨. future를 버려도 이미 보낸 요청은 철회되지 않음 |
+| `OpenDocument::last_operation()` / `disk_observation()` | 마지막 처리 receipt와 마지막 저장·감지·재읽기 receipt. 디스크 관찰은 이후 편집 때문에 지워지지 않음 |
+| `OpenDocument::derived()` | 이 문서의 계획·Studio 검사를 관찰할 별도 `Entity<DerivedModel>` |
+
+같은 파일인지 경로 문자열로 비교하지 않는다. 열기가 완료될 때 현재 열린 문서들의 디스크 볼륨·파일 ID와 비교하여 이미 있으면 같은 엔터티를 반환한다. 경로 대소문자 차이와 동시에 요청한 두 열기도 이 규칙을 쓴다. 저장으로 교체된 파일은 새 디스크 스냅샷의 정체성을 사용한다. 읽기 실패에는 `ServiceError::File`의 원인이 있고 문서 엔터티를 만들지 않는다. 프로젝트 루트는 상대 경로의 기준이며 경로 격리 경계라는 계약은 아니다.
+
+뷰 조립 순서는 다음과 같다.
+
+1. 셸이 고른 root로 Project 엔터티를 만들고 필요한 때 목록 조회·열기를 요청한다. 반환된 gpui Task는 완료까지 소유하거나 명시적으로 detach한다.
+2. 원문·폼 뷰는 OpenDocument를 관찰하고 `DocumentSnapshot`의 이미 준비된 값으로 그린다. IO, Editor, 백그라운드 잠금은 직접 다루지 않는다.
+3. 계획·검사 뷰는 그 문서의 DerivedModel을 별도로 관찰한다. 결과의 stamp·catalog 세대·갱신 중 여부를 읽는다.
+4. 행·슬롯·TC 강조는 Project의 SelectionModel 하나를 관찰한다. 선택·위치 이동도 이 엔터티에 요청한다. 뷰끼리 서로 호출하지 않는다.
+5. 명령 지식은 공급자가 `set_catalog`로 넣는다. 실행 패널 연결은 `Project::open_run`이 반환한 RunService에 명시적 조작을 보낸다.
+
+### 10.2 편집 요청과 게시 순서
+
+한 열린 문서는 한 Editor를 백그라운드 작업 안에서 소유한다. 원문·폼 편집, Proposal::apply, undo·redo를 그 Editor 하나에 적용한다. 포그라운드에서는 명령 전송과 완료된 값의 게시만 한다(T061 v2 결정 3). 문서 전체를 다시 해석하는 hbs_doc의 현재 구현과 `same_content` 비교도 이 백그라운드 안에서 실행된다.
+
+| `DocumentCommand` | 순서와 결과 |
+|---|---|
+| `Edit { base: Some(stamp), edits }` | 앞선 요청을 처리한 다음 기준 stamp를 검사. 문서·Editor·revision 하나라도 다르면 `ServiceError::Stale`이며 원문·이력 불변 |
+| `Edit { base: None, edits }` | 앞선 요청이 끝난 상태의 좌표로 적용. 화면의 오래된 좌표를 자동 보정하는 기능이 아니며 호출자가 그 상태에 맞는 좌표를 의도한 경우만 사용 |
+| `ApplyProposal { base, proposal, selected }` | 공통 stamp 검사 후 Proposal::apply 한 번. 제안 자체의 revision·diff 기준 검사도 그대로 유지. 성공 시 선택 구간은 한 이력 단계 |
+| `Undo` / `Redo` | 큐에 들어온 순서의 현재 Editor에 적용. 이력 없음·실제 무변경은 hbs_doc대로 changed=false이며 revision을 만들지 않음 |
+| `Save` | 그 명령을 처리할 때의 문서·stamp·디스크 기준을 캡처하고 별도 백그라운드 저장 시작. 상세는 10.3절 |
+| `DetectChange` | 앞선 요청이 끝난 뒤 현재 저장 기준에 대해 한 번 관찰. 결과는 `Detected(Detection)` |
+| `Reload` | 앞선 요청 뒤 명시적 재읽기. 성공하면 같은 DocumentId에 새 EditorId·새 이력·새 저장 기준을 게시. 실패하면 기존 문서·이력·기준 유지 |
+
+요청은 문서마다 전송한 순서로 처리한다. 편집이 진행 중일 때 보낸 다음 편집도 큐에 남는다. 실패한 편집은 `Edited(Err(...))`로 완료되고 뒤의 요청은 계속 처리한다. 한 묶음 안의 원자성과 좌표 규칙은 hbs_doc의 계약이다. 이미 게시된 상태를 기준으로 한 조작은 `base: Some(snapshot.stamp.clone())`를 사용하는 것이 안전하다. 서로 다른 문서의 명령이나 별도 프로젝트 목록 조회 사이에 전역 순서는 약속하지 않는다.
+
+`OperationReceipt { source, current, result }`의 source는 그 조작이 대상으로 삼은 상태, current는 완료를 게시할 때의 문서 상태다. 요청 결과는 `Edited`, `Saving`, `Saved`, `Detected`, `Reloaded`, `Rejected`로 구별한다. 편집이나 IO 오류를 성공 또는 빈 문서로 바꾸지 않는다. 엔터티가 해제돼 요청 채널이나 결과 채널이 닫히면 대기자는 `ServiceError::Closed`를 받는다.
+
+`cx.observe`는 여러 변경을 합쳐 알릴 수 있다. 모든 처리 통지를 개별로 받아야 하는 소비자는 `DocumentEvent(Arc<OperationReceipt>)`를 구독한다. 각 처리는 스냅샷, 파생 입력, 선택 갱신 요청을 게시한 다음 notify와 이벤트를 낸다. `Saving`은 시작 알림이며 Save의 반환 future는 최종 `Saved` receipt에서 완료된다. 개별 Operation의 완료도 해당 포그라운드 게시 이후다. 이벤트를 받은 때의 최신 snapshot이 그 이벤트의 과거 current와 같다고 가정해서는 안 된다. 이벤트 자체의 stamp를 읽는다.
+
+### 10.3 미저장·저장·바깥 변경
+
+dirty는 현재 Document와 마지막으로 열거나 성공적으로 저장한 Document의 `same_content` 결과다. undo로 저장본 바이트가 되면 dirty=false다. 이는 현재/낡음 판정과 별개다. 수정·시간 경과·선택·계획 계산은 저장을 시작하지 않는다.
+
+저장은 Editor를 소유하지 않고 캡처한 불변 스냅샷만 사용한다. IO를 기다리는 동안 큐의 편집·undo·redo·감지는 계속 처리한다. 한 문서에 저장이 진행 중이면 다음 Save와 Reload는 `Rejected(SaveInProgress)`로 끝나며 대기열에 자동 재시도하지 않는다. 저장 완료와 다음 요청이 동시에 준비됐으면 완료부터 반영하고 다음 요청을 처리한다.
+
+같은 Project의 열기·저장·재읽기는 백그라운드에서 얻는 비동기 mutex의 소유권 토큰을 공유한다. 열기는 파일 읽기부터 포그라운드의 파일 ID 중복 검사·게시까지, 저장은 파일 교체부터 Saved 게시까지, 재읽기도 읽기부터 새 디스크 상태 게시까지 토큰을 유지한다. 따라서 자기 저장이 파일 ID를 바꾸는 중에 같은 파일을 열어도, 읽은 정체성과 게시된 정체성의 시점이 엇갈려 문서가 둘이 되지 않는다. 편집은 이 토큰을 사용하지 않아 저장 중에도 계속된다. 이는 이 프로젝트의 IO와 게시 순서만 맞추며 외부 프로그램의 파일 변경을 막지 않는다. 외부 경쟁은 6절의 보장 밖 범위를 그대로 따른다.
+
+- Saved이면 캡처했던 문서를 저장 기준으로 바꾸고 반환된 disk를 기준으로 게시한다. 저장 사이에 적용된 편집과 이력은 그대로이며, 그 편집본이 캡처한 저장본과 다르면 dirty=true다. receipt의 source와 current가 이 차이를 나타낸다.
+- Conflict와 Failed이면 이전 저장 기준을 바꾸지 않는다. Conflict의 관찰 스냅샷, Failed의 원인·원본/백업 위치·정리 오류는 receipt에 보존한다. 편집이 저장돼 있지 않았다면 계속 dirty=true다. 오류를 바이트와 무관한 가짜 편집 상태로 만들지는 않는다.
+- 저장 성공 뒤에도 `remaining_backup`은 같은 receipt에서 확인해야 한다. 저장됨과 백업 정리 실패는 동시에 있을 수 있다.
+
+DetectChange는 요청한 시점에만 읽는다. 저장도 기존 파일 접점의 비교 절차로 변경을 확인한다. 감지 결과는 관찰일 뿐 자동 재읽기·원문 변경·저장 기준 채택을 하지 않는다. 저장 중 감지는 그때의 기준과 실제 디스크에 대한 별도 관찰이므로 저장 완료와 동일한 순간이라고 볼 수 없다.
+
+Reload는 사용자 의사를 화면에서 확인한 뒤 보내는 명시적 조작이다. 성공하면 미저장 편집과 과거 undo/redo 이력을 새 Editor로 교체하므로, 기존 외부 결과와 행 선택은 이전 Editor에 속한 것으로 남는다. 실패 시 기존 상태를 유지한다. 고수준 DocumentCommand에는 충돌 관찰을 새 저장 기준으로 채택하는 강제 덮어쓰기 명령, 다른 이름으로 저장, 새 파일 만들기가 없다. 자동으로 Conflict에 재저장하지 않는다.
+
+### 10.4 현재/낡음과 파생 계산
+
+`revision::RevisionStamp`는 `DocumentId`, `EditorId`, `hbs_doc::Revision`을 묶는다. 앞의 두 ID는 모델 수명 안의 불투명한 정체성이다. 경로, 파일 내용, revision 숫자, Debug 표시에서 복원하거나 추론할 수 없다. `stamp.freshness(&current)`는 세 값이 모두 같을 때만 Current다. 나머지는 Stale이며 원래 stamp에서 낡은 revision을 읽는다. 재읽기·닫은 뒤 다시 열기는 새 정체성이므로 바이트가 같아도 이전 결과는 낡음이다.
+
+`RevisionBound<T> { stamp, value }`는 외부 결과를 보관할 공통 자리다. freshness를 조회해도 value를 지우거나 현재 결과로 바꾸지 않는다. hilbench 검사·AI 대화·디버그 결과의 실제 저장소 연결은 각 후속 작업이 이 규칙으로 한다. RunSource도 같은 freshness 함수를 사용하며 복원 기록의 정체성 부재는 Stale다(9.6절).
+
+`derived::DerivedModel`은 `hbs_plan::calculate_analysis(&Document, Option<&Catalog>)`를 직접 호출하여 계획과 Studio 검사를 함께 만든다. 별도 계획 보정·명령 이름 추론은 없다. None 입력과 공급된 빈 Catalog는 다르다. 호출자가 공급한 불변 Catalog의 같은 Arc는 같은 세대이고, 다른 Arc는 내용이나 버전 문자열이 같아도 새 `CatalogGeneration`이다.
+
+계산은 하나만 진행하며 그동안 입력이 바뀌면 원하는 최신 입력만 교체한다. 완료된 결과의 문서 stamp 또는 catalog 세대가 다르면 적용하지 않고 최신 입력으로 한 번 다시 시작한다. 모든 중간 revision마다 계산을 예약하지 않는다. `last_applied()`는 마지막으로 실제 적용한 `DerivedResult { stamp, catalog_generation, analysis }`를 계속 제공한다. 처음 결과가 아직 없으면 None이며 빈 계획이라는 뜻이 아니다.
+
+뷰는 `is_updating()`, `input_stamp()`, `catalog_generation()`, `last_applied()`, `last_freshness()`를 함께 읽는다. 갱신 중에도 옛 결과의 원래 stamp를 표시할 수 있다. 파생 결과의 현재성은 공통 문서 freshness에 공급 catalog 세대 일치까지 더해 판정한다. is_updating=false는 **공급받은 입력**에 대한 계산이 끝났다는 뜻이다. 설치본의 명령 지식까지 실제 최신인지 이 모델은 확인하지 않는다.
+
+### 10.5 공유 선택과 위치로 이동
+
+프로젝트의 `SelectionModel` 하나에 `select(stamp, document, target, cx)`, `refresh(stamp, document, cx)`, `navigate(stamp, document, reference, cx)`, `clear(cx)`를 보낸다. stamp와 document는 같은 현재 게시 스냅샷이어야 한다. OpenDocument는 게시할 때 refresh를 연결하며 다른 문서의 갱신은 선택을 바꾸지 않는다.
+
+`SelectionTarget`은 Row(RowId), Slot(SlotKey), TestCase(u64)다. `selection()`은 선택 당시 origin, 현재 확인 대상 stamp, 원래 target, Presence를 반환한다. Row는 색인으로 확인하여 삽입·이동을 넘어 같은 ID를 따른다. 삭제되면 Missing이며 이전 ID를 유지한다. 새 Editor에서는 우연히 같은 RowId가 있어도 원래 행으로 연결하지 않는다. Slot과 TestCase 존재 확인은 백그라운드 구조 순회이며 완료 전에는 Checking, 완료 뒤 Present 또는 Missing이다. 뷰가 존재 여부를 render에서 다시 계산하지 않는다.
+
+`OwnedReference { tc, sequence, command }`는 hbs_doc의 ExternalReference를 소유값으로 옮긴 것이다. 공백 제거, alias 추론, 외부 줄 번호 규칙을 더하지 않는다. navigate는 백그라운드 Document::lookup 결과를 `navigation()`의 source stamp, current_stamp, reference, pending, result와 함께 보인다. `NavigationSnapshot::freshness()`로 결과의 현재성을 읽는다.
+
+| 조회 결과 | 공유 선택 |
+|---|---|
+| Exact | 현재 요청이면 정확한 행 선택 |
+| Ambiguous | 후보 전부와 파일 순서를 유지하고 기존 선택 유지 |
+| SlotOnly | 현재 요청이면 그 슬롯 선택. 행 하나라고 Exact로 올리지 않음 |
+| NotFound | 없음 그대로 표시하고 기존 선택 유지 |
+| LookupError | 미확정 사유·부분 관찰·원문 참조를 유지하고 기존 선택 유지. 부분 Exact를 완전한 일치로 쓰지 않음 |
+
+조회 도중 문서가 바뀌면 결과는 원래 stamp와 함께 남지만 선택을 옮기지 않는다. 뒤에 보낸 select·clear도 앞선 조회가 선택을 덮지 못하게 한다. 새 navigate는 이전 요청을 대신한다. 이 선택 상태와 조회 상태를 같은 엔터티에서 알리므로 패널끼리 직접 이동을 지시하지 않는다.
+
+### 10.6 실행 서비스의 수명·통지와 남은 한계
+
+`Project::open_run(state_directory, cx)`은 프로젝트 root를 workspace로 하여 `Task<Result<Entity<RunService>, ServiceError>>`를 반환한다. 이미 열린 실행 모델이 있으면 같은 엔터티를 반환한다. 최초 열기가 진행 중인 동안의 중복 호출은 `RunOpening`으로 거절하며, 반환된 대기 Task를 버려도 프로젝트가 소유한 열기는 계속된다. Project가 해제돼 응답 채널이 닫히면 대기자는 Closed를 받는다.
+
+이 표면이 사용하는 `RunService::open(workspace, state_directory, &mut App)`은 백그라운드에서 RunModel을 열고 `Task<Entity<RunService>>`를 반환한다. `from_model(model, driver, &mut App)`은 이미 만든 모델과 유일한 driver를 주입하는 표면이다. workspace·상태 폴더를 자동으로 찾지 않고, 열기만으로 연결·실행을 시작하지 않는다.
+
+엔터티는 별도 백그라운드 Task로 EventDriver를 지속 구동한다. 서비스 조작을 직렬 처리하는 작업, RunObserver 변화 신호를 받아 스냅샷을 준비하는 작업, 포그라운드 게시 작업도 소유한다. driver는 보는 뷰나 응답 대기 요청이 없어도 계속 사건을 비운다. 모든 엔터티 소유자가 놓으면 이 작업들의 소유권도 함께 놓이며, 원격 job 강제 종료나 취소를 보내지 않는다.
+
+`RunService::execute(operation, &App)`는 RunModel을 받는 async 조작을 한 번 큐에 넣고 `Task<Result<R, RunServiceError>>`를 반환한다. 큐는 순서대로 실행하며 반환 Task를 버리는 것은 응답 대기만 포기하는 것이다. 이미 보낸 조작을 철회·재전송·원격 취소하지 않는다. 한 조작이 무응답으로 끝나지 않으면 뒤의 조작도 기다린다. 시작·취소·조회 간격·재연결을 화면 조작에 연결하는 정책은 실행 패널의 책임이다.
+
+기록의 publish와 EventDriver가 관측한 사건·스트림 종료는 `RunChanges`를 깨운다. 이 신호는 중간 상태를 합칠 수 있다. 스냅샷 복사는 백그라운드에서 하고, 느린 포그라운드 소비자에게는 제한된 대기 슬롯으로 넘긴다. 화면은 `snapshot()`과 `connection()`의 준비된 값을 읽고 엔터티를 관찰한다. 연결 끊김은 연결 상태만 바꾸며 job의 상태나 terminal 판정을 만들지 않는다.
+
+**남은 통지 한계(T061 수용 기준 16 미완료):** 현재 전송 접점은 stdout만 EOF가 된 뒤 자식과 stderr가 살아 있고, 대기 요청·추가 사건·스트림 종료가 없는 경우 종료 이유 변경만으로 관찰자를 깨우는 신호가 없다. 그 종료 이유는 기존 RunObserver::connection을 직접 읽으면 얻을 수 있어도, RunService의 자동 포그라운드 게시가 즉시 일어난다고 보장할 수 없다. 이후 실제 사건/스트림 종료 신호 또는 모델 조작이 깨우는 시점까지 준비된 화면 상태가 이전 상태일 수 있다. 이 공백을 유휴 폴링이나 새 타이머로 대신하지 않았다. 전송 접점의 종료 통지 보강이 필요하며, 일반 사건·스트림 종료 경로의 시험을 이 경우의 완료 증거로 세지 않는다.
+
+### 10.7 소비자가 가정하면 안 되는 것과 시험 위치
+
+- 알림 도착 순서나 최신 화면 snapshot만으로 과거 결과의 현재성을 정한다. 결과의 stamp를 비교해야 한다.
+- 바이트가 같아지면 이전 검사·제안·실행 결과가 다시 현재가 된다. dirty와 freshness는 다르다.
+- 바깥 변경이 저절로 감지되거나 감지가 원문을 자동 교체한다.
+- 모호한 참조가 첫 후보로 정해진다. 선택된 행·슬롯·TC가 아직 존재한다.
+- 갱신 중이 아니면 설치본의 명령 지식까지 최신이다. 이 서비스가 아는 것은 공급받은 입력이다.
+- 같은 revision 숫자·경로 문자열·RowId가 다른 Editor에서도 같은 정체성이다.
+- Save 완료가 그동안의 편집까지 저장했다거나, 저장 실패가 자동 재시도를 예약했다.
+- 모든 요청에 대한 observe 콜백이 각각 온다. 개별 처리 확인은 Operation receipt 또는 DocumentEvent를 쓴다.
+- RunService 실행 조작의 반환과 UI 스냅샷 게시가 같은 순간이다. 실행 화면은 엔터티의 관찰 스냅샷을 사용한다.
+- 현재 전송 접점의 모든 종료 이유 변경이 자동 UI 통지를 깨운다. 10.6절의 한계가 남아 있다.
+
+소비자용 바이트는 기존 `fixtures::PLAIN_TC`, `MIXED_TC`와 hbs_doc의 비교 fixture를 재사용한다. `src/service/tests.rs`는 파일 열기·동일 파일 중복 열기·오류, 순서 있는 편집·실패·공통 이력·개별 알림, 저장 중 편집과 겹친 저장/재읽기, 명시적 감지·충돌·실패·재읽기, 문서 해제를 다룬다. `src/derived.rs`의 시험은 계산 입력을 멈춰 둔 동안 여러 편집 또는 catalog 변경을 넣고 계산 횟수·적용 횟수·공개 calculate_analysis와의 동등성을 확인한다. `src/revision.rs`는 세 정체성과 결과 보존, `src/selection/tests.rs`는 행 안정성·네 조회 결과·미확정·낡은 조회·최신 선택·알림을 확인한다. 모두 창 없는 gpui 맥락이며 시험 실행기의 순서 제어로 재현하고 sleep이나 실제 hilbench를 쓰지 않는다. 실행 bridge의 시험과 알려진 미완료 항목은 10.6절을 함께 읽는다.
+
+`src/service/tests.rs::concurrent_open_and_own_file_replacement_keep_one_document_in_both_orders`는 열기 읽기를 멈춘 뒤 저장하는 순서와 저장을 멈춘 뒤 여는 반대 순서를 결정적으로 재현한다. 두 순서 모두 같은 문서 엔터티를 반환하고 열린 문서가 하나임을 확인하며, 저장 대기 중 편집이 계속되고 저장 완료 뒤 미저장으로 남는 것도 확인한다.

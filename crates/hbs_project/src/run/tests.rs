@@ -3,15 +3,17 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use super::*;
+use crate::revision::{DocumentId, EditorId, RevisionStamp};
 use ::windows::Win32::System::Com::CoCreateGuid;
 use backend::EventStream;
 use futures::{
+    FutureExt,
     channel::{mpsc, oneshot},
     executor::LocalPool,
     future::BoxFuture,
     task::LocalSpawnExt,
 };
-use hbs_doc::{Edit, Span};
+use hbs_doc::{Edit, Editor, Span};
 use hbs_hilbench::{JobRejection, RawJson, StartedJob};
 use hbs_rpc::{EndReason, Event, Message, mcp::McpEvent};
 use serde_json::{Value, json};
@@ -119,6 +121,7 @@ struct FakeState {
     events: Option<mpsc::UnboundedSender<McpEvent>>,
     start_release: Option<oneshot::Receiver<()>>,
     cancel_release: Option<oneshot::Receiver<()>>,
+    end: Option<EndReason>,
 }
 
 struct FakeBackend(Arc<Mutex<FakeState>>);
@@ -310,7 +313,13 @@ impl Backend for FakeBackend {
         Box::pin(async { Ok(()) })
     }
     fn end_reason(&self) -> Option<EndReason> {
-        None
+        self.0.lock().unwrap().end.clone()
+    }
+    fn monitor(&self) -> Option<backend::EndMonitor> {
+        let state = Arc::downgrade(&self.0);
+        Some(Arc::new(move || {
+            state.upgrade()?.lock().unwrap().end.clone()
+        }))
     }
 }
 
@@ -409,7 +418,13 @@ impl Harness {
     }
     fn start(&mut self, disk: &DiskSnapshot, editor: &Editor, input: MockRun) -> RunId {
         self.pool
-            .run_until(self.model.start(disk, editor, input, Duration::ZERO))
+            .run_until(self.model.start(
+                disk,
+                editor.document(),
+                stamp(editor),
+                input,
+                Duration::ZERO,
+            ))
             .unwrap()
     }
     fn poll(&mut self, milliseconds: u64) -> bool {
@@ -420,6 +435,10 @@ impl Harness {
     fn persisted_path(&self) -> PathBuf {
         self.model.store.as_ref().unwrap().path().to_owned()
     }
+}
+
+fn stamp(editor: &Editor) -> RevisionStamp {
+    RevisionStamp::new(DocumentId::new(), EditorId::new(), editor.revision())
 }
 
 fn edit(editor: &mut Editor) {
@@ -433,6 +452,204 @@ fn edit(editor: &mut Editor) {
 }
 
 #[test]
+fn gpui_service_drains_idle_events_notifies_disconnect_and_releases_all_owners() {
+    // T061 decision 11 / acceptance 16. No view, process, response request,
+    // clock, or sleep drives event consumption. Parked tasks must be ready now.
+    use crate::run_service::RunService;
+    use gpui::TestAppContext;
+    use std::{cell::RefCell, rc::Rc};
+
+    let fixture = Fixture::new();
+    let (disk, editor, input) = fixture.input("workspace");
+    let peer = Arc::new(Mutex::new(FakeState::default()));
+    peer.lock().unwrap().starts.push_back(started());
+    let (model, driver) = RunModel::with_backend(
+        fixture.workspace("workspace"),
+        Some(&fixture.directory()),
+        Box::new(FakeBackend(Arc::clone(&peer))),
+    );
+    let owner = Arc::downgrade(&model.owner);
+    let observer = model.observer();
+    let cx = TestAppContext::single();
+    let opening = cx.update(|cx| RunService::from_model(model, driver, cx));
+    cx.run_until_parked();
+    let service = opening
+        .now_or_never()
+        .expect("open should finish without waits");
+    let connected = cx.update(|cx| {
+        service
+            .read(cx)
+            .execute(|model| Box::pin(model.connect(None)), cx)
+    });
+    cx.run_until_parked();
+    connected
+        .now_or_never()
+        .expect("fake connect completed")
+        .unwrap()
+        .unwrap();
+    let run = cx.update(|cx| {
+        service.read(cx).execute(
+            move |model| {
+                Box::pin(async move {
+                    model
+                        .start(
+                            &disk,
+                            editor.document(),
+                            stamp(&editor),
+                            input,
+                            Duration::ZERO,
+                        )
+                        .await
+                })
+            },
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    let id = run
+        .now_or_never()
+        .expect("fake start completed")
+        .unwrap()
+        .unwrap();
+    for index in 0..20 {
+        peer.lock()
+            .unwrap()
+            .events
+            .as_ref()
+            .unwrap()
+            .unbounded_send(McpEvent::Transport(Event::Stderr(
+                format!("fake {index}").into_bytes(),
+            )))
+            .unwrap();
+    }
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let service = service.read(cx);
+        assert_eq!(service.connection().events.len(), 16);
+        assert_eq!(service.connection().discarded_events, 4);
+        assert_eq!(service.connection().state, ConnectionState::Connected);
+        assert_eq!(service.snapshot().records[0].id, id);
+        assert_eq!(
+            service.snapshot().records[0].status.as_ref().unwrap().state,
+            JobState::Running
+        );
+    });
+    let notifications = Rc::new(RefCell::new(Vec::new()));
+    let captured = Rc::clone(&notifications);
+    let subscription = cx.update(|cx| {
+        cx.observe(&service, move |entity, cx| {
+            captured
+                .borrow_mut()
+                .push(entity.read(cx).connection().state.clone());
+        })
+    });
+    let sender = peer.lock().unwrap().events.take().unwrap();
+    sender
+        .unbounded_send(McpEvent::Transport(Event::Ended(EndReason::StdoutClosed)))
+        .unwrap();
+    drop(sender);
+    cx.run_until_parked();
+    let disconnected =
+        ConnectionState::Disconnected(DisconnectReason::Transport(EndReason::StdoutClosed));
+    assert!(notifications.borrow().contains(&disconnected));
+    cx.read(|cx| {
+        let service = service.read(cx);
+        assert_eq!(service.connection().state, disconnected);
+        let record = &service.snapshot().records[0];
+        assert_eq!(record.job, Some(job_id()));
+        assert_eq!(record.status.as_ref().unwrap().state, JobState::Running);
+    });
+    drop(subscription);
+    cx.update(|_| drop(service));
+    cx.run_until_parked();
+    assert!(owner.upgrade().is_none(), "background model owner released");
+    assert!(
+        !observer.hub.is_alive(),
+        "driver task released despite retained observer"
+    );
+}
+
+#[test]
+fn gpui_service_runs_operations_in_order_and_drop_cancels_pending_local_work() {
+    // T061 decision 11: queued service requests run once in order, and dropping
+    // the entity drops the local model/tasks without a remote cancel request.
+    use crate::run_service::{RunService, RunServiceError};
+    use gpui::TestAppContext;
+
+    let fixture = Fixture::new();
+    let peer = Arc::new(Mutex::new(FakeState::default()));
+    let (model, driver) = RunModel::with_backend(
+        fixture.workspace("workspace"),
+        Some(&fixture.directory()),
+        Box::new(FakeBackend(Arc::clone(&peer))),
+    );
+    let owner = Arc::downgrade(&model.owner);
+    let observer = model.observer();
+    let cx = TestAppContext::single();
+    let opening = cx.update(|cx| RunService::from_model(model, driver, cx));
+    cx.run_until_parked();
+    let service = opening.now_or_never().expect("open completed");
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let captured = Arc::clone(&seen);
+    let (release, wait) = oneshot::channel::<()>();
+    let first = cx.update(|cx| {
+        service.read(cx).execute(
+            move |_| {
+                Box::pin(async move {
+                    captured.lock().unwrap().push(1);
+                    let _ = wait.await;
+                    captured.lock().unwrap().push(2);
+                })
+            },
+            cx,
+        )
+    });
+    let captured = Arc::clone(&seen);
+    let second = cx.update(|cx| {
+        service.read(cx).execute(
+            move |_| {
+                Box::pin(async move {
+                    captured.lock().unwrap().push(3);
+                })
+            },
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    assert_eq!(*seen.lock().unwrap(), [1]);
+    release.send(()).unwrap();
+    cx.run_until_parked();
+    first.now_or_never().expect("first completed").unwrap();
+    second.now_or_never().expect("second completed").unwrap();
+    assert_eq!(*seen.lock().unwrap(), [1, 2, 3]);
+
+    let (release, wait) = oneshot::channel::<()>();
+    let pending = cx.update(|cx| {
+        service.read(cx).execute(
+            move |_| {
+                Box::pin(async move {
+                    let _ = wait.await;
+                })
+            },
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    cx.update(|_| drop(service));
+    cx.run_until_parked();
+    assert_eq!(
+        pending
+            .now_or_never()
+            .expect("drop completed pending waiter"),
+        Err(RunServiceError::Closed)
+    );
+    assert!(release.send(()).is_err(), "operation future was dropped");
+    assert!(owner.upgrade().is_none());
+    assert!(!observer.hub.is_alive());
+    assert!(peer.lock().unwrap().cancel_ids.is_empty());
+}
+
+#[test]
 fn unsaved_external_and_script_mismatch_send_no_start() {
     // AC 1 / I9: execution uses saved bytes, and file detection is authoritative.
     let fixture = Fixture::new();
@@ -441,15 +658,25 @@ fn unsaved_external_and_script_mismatch_send_no_start() {
     h.connect();
     edit(&mut editor);
     assert!(matches!(
-        h.pool
-            .run_until(h.model.start(&disk, &editor, input.clone(), Duration::ZERO)),
+        h.pool.run_until(h.model.start(
+            &disk,
+            editor.document(),
+            stamp(&editor),
+            input.clone(),
+            Duration::ZERO
+        )),
         Err(RunError::UnsavedChanges)
     ));
     editor.undo().unwrap();
     fs::write(disk.path(), b"fake external bytes").unwrap();
     assert!(matches!(
-        h.pool
-            .run_until(h.model.start(&disk, &editor, input.clone(), Duration::ZERO)),
+        h.pool.run_until(h.model.start(
+            &disk,
+            editor.document(),
+            stamp(&editor),
+            input.clone(),
+            Duration::ZERO
+        )),
         Err(RunError::ExternalChange(_))
     ));
     fs::write(disk.path(), SOURCE).unwrap();
@@ -458,8 +685,13 @@ fn unsaved_external_and_script_mismatch_send_no_start() {
         ..input
     };
     assert!(matches!(
-        h.pool
-            .run_until(h.model.start(&disk, &editor, wrong, Duration::ZERO)),
+        h.pool.run_until(h.model.start(
+            &disk,
+            editor.document(),
+            stamp(&editor),
+            wrong,
+            Duration::ZERO
+        )),
         Err(RunError::ScriptMismatch)
     ));
     assert_eq!(h.plan().start_inputs.len(), 0);
@@ -485,7 +717,7 @@ fn start_once_keeps_opaque_job_and_only_explicit_optional_inputs() {
     assert_eq!(record.input, input);
     assert!(record.start_evidence.response.is_some());
     assert!(
-        matches!(h.pool.run_until(h.model.start(&disk, &editor, input.clone(), Duration::ZERO)), Err(RunError::Blocked(blocker)) if blocker == id)
+        matches!(h.pool.run_until(h.model.start(&disk, editor.document(), stamp(&editor), input.clone(), Duration::ZERO)), Err(RunError::Blocked(blocker)) if blocker == id)
     );
     assert_eq!(h.plan().start_inputs, vec![input]);
 }
@@ -511,7 +743,7 @@ fn busy_is_original_evidence_without_retention_or_automatic_retry() {
     assert!(!h.persisted_path().exists());
     assert!(!h.poll(99_000));
     assert_eq!(h.plan().start_inputs, vec![input]);
-    assert!(h.model.start_availability(&disk, &editor).is_ok());
+    assert!(h.model.start_availability(&disk, editor.document()).is_ok());
 }
 
 #[test]
@@ -534,7 +766,7 @@ fn unknown_start_survives_reopen_and_time_without_reconnection() {
     let reopened = Harness::new(&fixture, "workspace");
     assert!(reopened.model.storage_error().is_none());
     assert!(
-        matches!(reopened.model.start_availability(&disk, &editor), Err(RunError::Blocked(blocker)) if blocker == id)
+        matches!(reopened.model.start_availability(&disk, editor.document()), Err(RunError::Blocked(blocker)) if blocker == id)
     );
     assert!(matches!(
         reopened.model.record(id).unwrap().start,
@@ -561,7 +793,7 @@ fn retained_job_reopens_stopped_and_blocks_only_its_workspace() {
     assert_eq!(record.observation, Observation::Stopped);
     assert!(!h.model.query_due(Duration::from_secs(999)));
     assert!(matches!(
-        h.model.start_availability(&disk, &editor),
+        h.model.start_availability(&disk, editor.document()),
         Err(RunError::Blocked(_))
     ));
     let (disk, editor, input) = fixture.input("other-workspace");
@@ -597,7 +829,8 @@ fn damaged_and_unknown_version_state_block_without_rewrite() {
         assert!(matches!(
             reopened.pool.run_until(reopened.model.start(
                 &disk,
-                &editor,
+                editor.document(),
+                stamp(&editor),
                 input.clone(),
                 Duration::ZERO
             )),
@@ -623,8 +856,13 @@ fn omitted_or_uncreatable_storage_prevents_any_connection_or_start() {
             Err(RunError::Storage(_))
         ));
         assert!(matches!(
-            h.pool
-                .run_until(h.model.start(&disk, &editor, input.clone(), Duration::ZERO)),
+            h.pool.run_until(h.model.start(
+                &disk,
+                editor.document(),
+                stamp(&editor),
+                input.clone(),
+                Duration::ZERO
+            )),
             Err(RunError::Storage(_))
         ));
         assert!(h.plan().connections.is_empty());
@@ -644,7 +882,7 @@ fn explicit_forget_resolves_unknown_or_job_without_sending_cancel() {
         let id = h.start(&disk, &editor, input);
         h.model.forget(id).unwrap();
         assert!(h.model.records().is_empty());
-        assert!(h.model.start_availability(&disk, &editor).is_ok());
+        assert!(h.model.start_availability(&disk, editor.document()).is_ok());
         assert!(!h.persisted_path().exists());
         assert_eq!(h.plan().cancel_ids.len(), 0);
         assert_eq!(h.plan().start_inputs.len(), 1);
@@ -772,7 +1010,7 @@ fn unknown_cancel_is_once_and_terminal_query_releases_start_block() {
         .push_back(GetJobOutcome::Snapshot(snapshot("cancelled")));
     h.plan().summaries.push_back(Ok(summary(Some(false))));
     assert!(h.poll(0));
-    assert!(h.model.start_availability(&disk, &editor).is_ok());
+    assert!(h.model.start_availability(&disk, editor.document()).is_ok());
     h.plan().starts.push_back(started());
     h.start(&disk, &editor, input);
     assert_eq!(h.plan().cancel_ids, vec![job_id()]);
@@ -880,7 +1118,7 @@ fn summary_failure_survives_new_start_and_restart_without_resending_summary() {
     assert!(h.poll(0));
     assert!(h.model.record(old).unwrap().retained);
     assert!(h.model.record(old).unwrap().terminal_observed());
-    assert!(h.model.start_availability(&disk, &editor).is_ok());
+    assert!(h.model.start_availability(&disk, editor.document()).is_ok());
     h.plan().starts.push_back(started());
     let new = h.start(&disk, &editor, input);
     assert_ne!(old, new);
@@ -892,7 +1130,7 @@ fn summary_failure_survives_new_start_and_restart_without_resending_summary() {
     assert!(reopened.model.record(old).unwrap().summary_attempted);
     assert!(reopened.model.record(old).unwrap().retained);
     assert!(
-        matches!(reopened.model.start_availability(&disk, &editor), Err(RunError::Blocked(blocker)) if blocker == new)
+        matches!(reopened.model.start_availability(&disk, editor.document()), Err(RunError::Blocked(blocker)) if blocker == new)
     );
     reopened
         .plan()
@@ -916,30 +1154,50 @@ fn source_bytes_revision_and_freshness_survive_edit_save_and_reopen() {
     h.connect();
     let revision = editor.revision();
     let id = h.start(&disk, &editor, input);
+    let source_stamp = h.model.record(id).unwrap().source.stamp.clone().unwrap();
     assert_eq!(
-        h.model.record(id).unwrap().source.freshness(&editor),
+        h.model.record(id).unwrap().source.freshness(&source_stamp),
         Freshness::Current
     );
     let other_editor = Editor::new(Document::parse(SOURCE).unwrap());
-    assert!(matches!(
-        h.model.record(id).unwrap().source.freshness(&other_editor),
-        Freshness::Stale { .. }
-    ));
+    assert_eq!(
+        h.model
+            .record(id)
+            .unwrap()
+            .source
+            .freshness(&stamp(&other_editor)),
+        Freshness::Stale
+    );
     edit(&mut editor);
     crate::save_file(&disk, editor.document()).unwrap();
     let source = &h.model.record(id).unwrap().source;
     assert_eq!(source.bytes.as_ref(), SOURCE);
     assert_eq!(source.revision, Some(revision));
-    assert!(
-        matches!(source.freshness(&editor), Freshness::Stale { started_revision } if started_revision == format!("{revision:?}"))
+    let current = RevisionStamp::new(
+        source_stamp.document_id().clone(),
+        source_stamp.editor_id().clone(),
+        editor.revision(),
     );
+    assert_eq!(source.freshness(&current), Freshness::Stale);
+    assert_eq!(source.freshness(&current), source_stamp.freshness(&current));
+    assert_eq!(source.revision_label, format!("{revision:?}"));
+    // T061 decision 8: undo restores bytes, never an earlier result's freshness.
+    editor.undo().unwrap();
+    assert_eq!(editor.document().as_bytes(), SOURCE);
+    let undone = RevisionStamp::new(
+        source_stamp.document_id().clone(),
+        source_stamp.editor_id().clone(),
+        editor.revision(),
+    );
+    assert_eq!(source.freshness(&undone), Freshness::Stale);
     drop(h);
     let reopened = Harness::new(&fixture, "workspace");
     let source = &reopened.model.record(id).unwrap().source;
     assert_eq!(source.bytes.as_ref(), SOURCE);
     assert_eq!(source.revision_label, format!("{revision:?}"));
     assert_eq!(source.revision, None);
-    assert!(matches!(source.freshness(&editor), Freshness::Stale { .. }));
+    assert_eq!(source.stamp, None);
+    assert_eq!(source.freshness(&source_stamp), Freshness::Stale);
 }
 
 #[test]
@@ -1054,7 +1312,13 @@ fn pending_start_is_observable_allows_edit_and_drop_preserves_unknown_intent() {
     let peer = h.peer.clone();
     let (release, receive) = oneshot::channel();
     h.plan().start_release = Some(receive);
-    let mut pending = Box::pin(h.model.start(&disk, &editor, input, Duration::ZERO));
+    let mut pending = Box::pin(h.model.start(
+        &disk,
+        editor.document(),
+        stamp(&editor),
+        input,
+        Duration::ZERO,
+    ));
     let waker = futures::task::noop_waker();
     assert!(
         std::future::Future::poll(
