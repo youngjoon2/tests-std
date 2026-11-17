@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-18 00:34 | Instruction-Rev: 13 | main@bb939e1 | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-18 00:41 | Instruction-Rev: 13 | main@bb939e1 | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
@@ -26,7 +26,7 @@ updated: 2026-11-18 00:34 | Instruction-Rev: 13 | main@bb939e1 | origin: 동기 
 | reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | P11 문서 초안(제안서, 가정 행 HC-226~229, 색인). T073을 지켜본다 | - |
 | reviewer-hbstudio-3 | claude | w1:p9 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-3`) | UI(dev-b) 짝. T065 r2를 지켜본다(r1 diff 읽기 먼저). 다음: M2-A, 조립 2차 | - |
 | reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | 코어(dev-a) 짝. T072를 지켜본다. 다음: K, M2-B | - |
-| dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T085 r1 (00:24). T083은 리뷰 중. 다음: T082 r2(T083 병합 뒤), F3-B | 1573 |
+| dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T082 r2 (00:41). T085는 리뷰 중. 다음: F3-B | 1589 |
 | dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | 쉰다(22:1x. T080 보고). 조립 2차는 T077 병합 뒤(메모리를 아끼려고 그사이 새 일을 주지 않는다) | - |
 | dev-c, dev-d | codex | w1:p7, w1:p8 | worktree만 만들어 두었다 | 쓰지 않는다(결정 대기 8) | - |
 
@@ -35,8 +35,8 @@ updated: 2026-11-18 00:34 | Instruction-Rev: 13 | main@bb939e1 | origin: 동기 
 |---|---|---|---|---|---|
 | T077 | M2-A 슬롯 뷰 1차: 보이는 문서의 TC·슬롯 카드, 슬롯 머리와 행, 공유 선택(`hbs_view_slot`) | dev-b | 리뷰 중(r2 3f0b1ca, 21:5x. reviewer-hbstudio-3 START) | task/T077-slot-view | 리뷰 → 병합 |
 | T079 | 탐색 뷰의 위치 조회 문구를 사람이 읽는 꼴로(`hbs_view_explorer`. T065 리뷰 경미 F3) | dev-b | 보고 22:0x. 리뷰 대기(reviewer-hbstudio-3, 가벼운) | task/T079-explorer-labels | 리뷰 → 병합 |
-| T082 | F3-A 저작 형식 3차(모델 핵심): .hbtc 열기, 형식 편집 명령, 생성 CSV를 계획 문서로, 생성 CSV 상태와 저장 순서, 명시적 생성, 가져오기, 새 파일(`hbs_project`) | dev-a | r2 준비됨(fix-r2: T083의 생성 문서 경로를 쓰고 짝 표의 수명을 정한다, 새 main 위로 rebase) | task/T082-script-model | dev-a의 T085 뒤 r2 → 리뷰(reviewer-hbstudio-2, 전체) |
-| T085 | 명령 카드 캐시: 한도에서 밀어내기와 사용자의 다시 시도(`hbs_project`. T084 리뷰 관찰 1·2) | dev-a | 작업 중(00:24, 기준 72c8e87. 지시서 매니저) | task/T085-kb-card-cache | 보고 → 리뷰(reviewer-hbstudio-2, 가벼운) |
+| T082 | F3-A 저작 형식 3차(모델 핵심): .hbtc 열기, 형식 편집 명령, 생성 CSV를 계획 문서로, 생성 CSV 상태와 저장 순서, 명시적 생성, 가져오기, 새 파일(`hbs_project`) | dev-a | r2 작업 중(00:41. T083의 생성 문서 경로, 짝 표의 수명, 새 main 위로 rebase) | task/T082-script-model | 보고 → 리뷰(reviewer-hbstudio-2, 전체) |
+| T085 | 명령 카드 캐시: 한도에서 밀어내기와 사용자의 다시 시도(`hbs_project`. T084 리뷰 관찰 1·2) | dev-a | 리뷰 중(r1 29080e8, 00:4x. reviewer-hbstudio-2 START) | task/T085-kb-card-cache | 리뷰 → 병합 |
 | F3-B | 저작 형식 3차(나머지): 슬롯 명령의 형식 열, 위치 대응(FMT-6), 실행 기록, Wait 경고(FMT-7) | dev-a | 지시서 초안 있음(reviewer-hbstudio-1, `notes\drafts\F3B-brief.md`) | - | T082 병합 뒤 → 리뷰(reviewer-hbstudio-2, 전체) |
 | M2-C | 슬롯 편집 화면 1부: 값 편집(행 칸, Params 쌍, 슬롯 창), 미리보기·반영·영향 화면, 실행 취소, 닫기 확인 연결 | dev-b | 지시서 초안 있음(reviewer-hbstudio-1, `notes\drafts\M2C-brief.md`) | - | 조립 2차 뒤 → 리뷰(reviewer-hbstudio-3, 전체) |
 | M2-C2 | 슬롯 편집 화면 2부: 구조 명령(넣기·지우기·복제·이동·번호·새 슬롯/TC) | dev-b | 지시서 초안 있음(`notes\drafts\M2C2-brief.md`) | - | M2-C 뒤 → 리뷰(reviewer-hbstudio-3, 전체) |
