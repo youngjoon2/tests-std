@@ -285,7 +285,7 @@ pub(crate) fn same_name(actual: &OsStr, expected: &str) -> Result<bool, std::io:
     }
 }
 
-fn valid_name(name: &str) -> bool {
+pub(crate) fn valid_name(name: &str) -> bool {
     if name.is_empty()
         || name == "."
         || name == ".."

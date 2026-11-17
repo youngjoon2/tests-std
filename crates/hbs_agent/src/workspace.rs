@@ -6,6 +6,7 @@ use std::sync::Arc;
 use hbs_doc::{DiffApplyError, Document, DocumentDiff, EditOutcome, Editor, Revision};
 
 use crate::filesystem;
+use crate::unknown::{UnknownMarker, UnknownReason, collect_unknown};
 
 // ST-3: cap raw result buffers before parsing/diff allocation on a memory-constrained PC.
 // This is a Studio collection budget, not a TC/hilbench format limit.
@@ -100,9 +101,26 @@ pub struct Proposal {
     id: AttachmentId,
     base_revision: Revision,
     diff: DocumentDiff,
+    unknown_markers: Vec<UnknownMarker>,
 }
 
 impl Proposal {
+    pub(crate) fn new(
+        id: AttachmentId,
+        base_revision: Revision,
+        base: &Document,
+        target: &Document,
+    ) -> Self {
+        let diff = base.diff(target);
+        let unknown_markers = collect_unknown(&diff, target);
+        Self {
+            id,
+            base_revision,
+            diff,
+            unknown_markers,
+        }
+    }
+
     pub fn id(&self) -> AttachmentId {
         self.id
     }
@@ -111,6 +129,17 @@ impl Proposal {
     }
     pub fn diff(&self) -> &DocumentDiff {
         &self.diff
+    }
+    /// Cached markers in change/target-source order, including malformed notation.
+    pub fn unknown_markers(&self) -> &[UnknownMarker] {
+        &self.unknown_markers
+    }
+    /// Pass a marker from this proposal. Malformed notation has no reason text.
+    pub fn unknown_reason(&self, marker: &UnknownMarker) -> Option<&str> {
+        match marker.reason {
+            UnknownReason::Text(span) => self.diff.target_source().get(span.start..span.end),
+            UnknownReason::Malformed => None,
+        }
     }
     pub fn freshness(&self, current: Revision) -> Freshness {
         if self.base_revision == current {
@@ -133,6 +162,20 @@ impl Proposal {
                 current: editor.revision(),
             });
         }
+        let mut selection = selected.to_vec();
+        selection.sort_unstable();
+        let mut changes = Vec::new();
+        for marker in &self.unknown_markers {
+            let index = marker.change_index;
+            if changes.last() != Some(&index) && selection.binary_search(&index).is_ok() {
+                changes.push(index);
+            }
+        }
+        if !changes.is_empty() {
+            // T062 decision 3: reject the complete selection before any Editor
+            // mutation. The diff remains an unchanged review-only projection.
+            return Err(ApplyError::Unconfirmed { changes });
+        }
         editor
             .apply_diff(&self.diff, selected)
             .map_err(ApplyError::Diff)
@@ -141,7 +184,14 @@ impl Proposal {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ApplyError {
-    Stale { base: Revision, current: Revision },
+    Stale {
+        base: Revision,
+        current: Revision,
+    },
+    /// All selected changes containing markers, in ascending order without duplicates.
+    Unconfirmed {
+        changes: Vec<usize>,
+    },
     Diff(DiffApplyError),
 }
 
@@ -355,11 +405,12 @@ impl Workspace {
             let result = match filesystem::read_result(&path) {
                 Ok(filesystem::ReadResult::Bytes(bytes)) if bytes == attachment.document.as_bytes() => DocumentResult::Unchanged,
                 Ok(filesystem::ReadResult::Bytes(bytes)) => match Document::parse(&bytes) {
-                    Ok(target) => DocumentResult::Proposal(Proposal {
-                        id: attachment.id,
-                        base_revision: attachment.revision,
-                        diff: attachment.document.diff(&target),
-                    }),
+                    Ok(target) => DocumentResult::Proposal(Proposal::new(
+                        attachment.id,
+                        attachment.revision,
+                        &attachment.document,
+                        &target,
+                    )),
                     Err(_) => DocumentResult::InvalidUtf8 {
                         size: bytes.len() as u64,
                         excerpt: bytes.into_iter().take(INVALID_UTF8_EXCERPT_BYTES).collect(),

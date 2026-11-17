@@ -4,9 +4,17 @@ pub mod acp;
 pub mod conversation;
 
 mod filesystem;
+mod prompt;
+mod unknown;
 mod workspace;
 
+pub use prompt::*;
+pub use unknown::*;
 pub use workspace::*;
+
+/// T046 decision 6 / T062 decision 5: one name for session setup and prompt
+/// knowledge guidance (document 01 §5, AI-3). No configuration override.
+pub const KNOWLEDGE_SERVER_NAME: &str = "hbstudio-knowledge";
 
 /// Small, fabricated inputs shared with model-layer contract tests.
 pub mod fixtures {

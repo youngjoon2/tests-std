@@ -1,8 +1,9 @@
 //! One ACP session and one workspace, driven by the caller without an executor.
 use crate::filesystem::OwnedSnapshot;
 use crate::{
-    Attachment, AttachmentId, CleanupError, Collection, ExtraEntry, ExtraListing, Resync,
-    ResyncError, ResyncErrorKind, Workspace, WorkspaceError, WorkspaceErrorKind, acp,
+    Attachment, AttachmentId, AttachmentScope, CleanupError, Collection, ExtraEntry, ExtraListing,
+    KNOWLEDGE_SERVER_NAME, PreparedPrompt, PromptError, Resync, ResyncError, ResyncErrorKind,
+    Workspace, WorkspaceError, WorkspaceErrorKind, acp,
 };
 use futures::{Future, FutureExt, future::BoxFuture};
 use hbs_knowledge_mcp::{Snapshot, SnapshotError, encode_snapshot, server_args};
@@ -84,6 +85,29 @@ impl std::fmt::Display for TurnStartError {
     }
 }
 impl std::error::Error for TurnStartError {}
+
+/// Prompt validation happens before workspace resync or ACP transmission.
+#[derive(Debug)]
+pub enum ContextTurnError {
+    Prompt(PromptError),
+    Start(TurnStartError),
+}
+impl std::fmt::Display for ContextTurnError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Prompt(error) => error.fmt(f),
+            Self::Start(error) => error.fmt(f),
+        }
+    }
+}
+impl std::error::Error for ContextTurnError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Prompt(error) => Some(error),
+            Self::Start(error) => Some(error),
+        }
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct AttachedPath {
@@ -193,7 +217,7 @@ impl Conversation {
             };
             let session_options = acp::SessionOptions {
                 mcp_servers: vec![acp::StdioMcpServer {
-                    name: "hbstudio-knowledge".into(),
+                    name: KNOWLEDGE_SERVER_NAME.into(),
                     command: options.knowledge_executable,
                     args,
                     env: vec![],
@@ -234,6 +258,21 @@ impl Conversation {
     }
     pub fn is_usable(&self) -> bool {
         self.client.is_usable()
+    }
+
+    /// Build this turn's context from the same snapshots passed to resync.
+    /// T062 decisions 4–7: errors send no prompt and perform no workspace IO.
+    pub fn turn_with_context(
+        &mut self,
+        attachments: Vec<Attachment>,
+        scopes: &[AttachmentScope],
+        message: &str,
+    ) -> Result<Turn<'_>, ContextTurnError> {
+        let prompt =
+            PreparedPrompt::new(attachments, scopes, message).map_err(ContextTurnError::Prompt)?;
+        let (attachments, blocks) = prompt.into_parts();
+        self.turn(attachments, &blocks)
+            .map_err(ContextTurnError::Start)
     }
 
     pub fn turn(

@@ -10,10 +10,11 @@ mod support;
 
 use futures::FutureExt;
 use hbs_agent::{
-    ApplyError, Attachment, AttachmentId, DocumentResult, EntryKind, ResyncErrorKind,
-    WORKSPACE_MARKER, WorkspaceErrorKind, acp::*, conversation::*, fixtures,
+    ApplyError, Attachment, AttachmentId, AttachmentScope, DocumentResult, EntryKind, PromptScope,
+    ResyncErrorKind, ScopeItem, WORKSPACE_MARKER, WorkspaceErrorKind, acp::*, conversation::*,
+    fixtures,
 };
-use hbs_doc::{Document, Edit, Editor, Span};
+use hbs_doc::{Document, Edit, Editor, SlotKey, Span};
 use hbs_knowledge_mcp::{Snapshot, Surrogate, decode_snapshot, encode_snapshot, server_args};
 use serde_json::{Value, json};
 use std::{fs, os::windows::fs::OpenOptionsExt, path::PathBuf};
@@ -139,6 +140,218 @@ fn prompt_ok(report: &TurnReport) {
     assert!(report.preparation.is_ok(), "{report:?}");
     assert!(matches!(report.prompt, Some(Ok(_))), "{report:?}");
     assert!(matches!(report.collection, Some(Ok(_))), "{report:?}");
+}
+
+fn expected_t062_context() -> &'static str {
+    // Handwritten from T062 decision 5's five promises and the fixture's lines
+    // 2/4 (decision 4, HC-149). Do not derive expectations from prompt helpers.
+    concat!(
+        "Studio 문맥\n",
+        "붙인 파일은 사용자 파일의 사본입니다. 변경은 사용자가 검토해 고른 구간만 원본 문서에 반영됩니다.\n",
+        "범위는 이번 턴에 붙인 사본의 물리 행 번호(1부터)를 가리키는 안내입니다. 파일 전체가 붙으며, 범위 밖 변경도 제안에 포함됩니다.\n",
+        "ID, payload, 기대값, 관측 시간처럼 모르는 값은 지어내지 말고 그 값 자리에 ⟦미확정: <이유>⟧를 쓰십시오. 예시값을 실제 DUT 값으로 채우지 마십시오.\n",
+        "명령 이름과 허용 키는 hbstudio-knowledge 지식 도구로 확인하십시오. 도구가 알려 주지 않는 것은 미확정으로 두십시오.\n",
+        "TC에 장비 초기화·실행·Flash를 자동으로 붙이지 마십시오.\n",
+        "붙인 파일과 범위:\n",
+        "- 파일: \"case.csv\"\n",
+        "  범위:\n",
+        "    - TC 1 / Sequence 10: 물리 행 2, 4\n",
+    )
+}
+
+#[test]
+fn context_turn_preserves_prompt_and_blocks_only_marked_changes() {
+    if bounded::supervise("conversation-tests") {
+        return;
+    }
+    bounded::block_on(async {
+        let tree = Tree::new();
+        // T062 decisions 2–5 / AC1,2,9: fabricated data. BOM + CRLF,
+        // repeated slot at physical lines 2 and 4, no final newline.
+        let initial = concat!(
+            "\u{feff}TC#,Sequence,Command,Params,WindowTime,Description\r\n",
+            "1,10,Fake,Value=base,,first\r\n",
+            "1,20,Fake,,,keep\r\n",
+            "1,10,Fake,Value=other,,last",
+        );
+        let changed = concat!(
+            "\u{feff}TC#,Sequence,Command,Params,WindowTime,Description\r\n",
+            "1,10,Fake,Value=⟦미확정: 사용자 확인⟧,,first\r\n",
+            "1,20,Fake,,,keep\r\n",
+            "1,10,Fake,Value=edited,,last",
+        );
+        let accepted = concat!(
+            "\u{feff}TC#,Sequence,Command,Params,WindowTime,Description\r\n",
+            "1,10,Fake,Value=base,,first\r\n",
+            "1,20,Fake,,,keep\r\n",
+            "1,10,Fake,Value=edited,,last",
+        );
+        let turns = json!([
+            [
+                {"assert_file":{"path":"case.csv","content":initial}},
+                {"write":{"path":"case.csv","content":changed}},
+                {"result":r#"{"stopReason":"end_turn"}"#}
+            ],
+            [{"result":r#"{"stopReason":"end_turn"}"#}]
+        ]);
+        let (mut conversation, mut events) = tree.open(turns).await;
+        let mut current = Editor::new(Document::from_text(initial));
+        let revision = current.revision();
+        let ids: Vec<_> = current.document().rows().iter().map(|r| r.id).collect();
+        let scopes = [AttachmentScope {
+            id: AttachmentId(1),
+            scope: PromptScope::Selected(vec![ScopeItem::Slot(SlotKey {
+                tc: 1,
+                sequence: 10,
+            })]),
+        }];
+        let message = "\t수정해 주세요.\r\n공백 보존  \n🙂";
+        let turn = conversation
+            .turn_with_context(vec![attach(1, "case.csv", &current)], &scopes, message)
+            .unwrap();
+        let report = drive(&mut events, turn).await.0.unwrap();
+        prompt_ok(&report);
+        let collection = report.collection.as_ref().unwrap().as_ref().unwrap();
+        let DocumentResult::Proposal(proposal) = &collection.documents[0].result else {
+            panic!("missing proposal");
+        };
+        assert_eq!(proposal.base_revision(), revision);
+        assert_eq!(proposal.diff().base_source(), initial);
+        assert_eq!(proposal.diff().target_source(), changed);
+        assert_eq!(proposal.diff().changes().len(), 2);
+        assert_eq!(proposal.unknown_markers().len(), 1);
+        let marker = &proposal.unknown_markers()[0];
+        assert_eq!((marker.change_index, marker.line), (0, 2));
+        assert_eq!(proposal.unknown_reason(marker), Some(" 사용자 확인"));
+        assert_eq!(
+            &changed[marker.span.start..marker.span.end],
+            "⟦미확정: 사용자 확인⟧"
+        );
+        assert!(matches!(
+            proposal.apply(&mut current, &[0, 1]),
+            Err(ApplyError::Unconfirmed { changes }) if changes == [0]
+        ));
+        assert_eq!(current.document().source(), initial);
+        assert_eq!(current.revision(), revision);
+        assert_eq!(
+            current
+                .document()
+                .rows()
+                .iter()
+                .map(|r| r.id)
+                .collect::<Vec<_>>(),
+            ids
+        );
+        proposal.apply(&mut current, &[1]).unwrap();
+        assert_eq!(current.document().source(), accepted);
+        current.undo().unwrap();
+        assert_eq!(current.document().source(), initial);
+
+        let journal = tree.journal();
+        let prompt = journal
+            .iter()
+            .find(|m| m["method"] == "session/prompt")
+            .unwrap();
+        let blocks = prompt["params"]["prompt"].as_array().unwrap();
+        // ACP excerpts §2.2/§4, T062 decision 5: exactly two text blocks.
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(
+            blocks[0],
+            json!({"type":"text","text":expected_t062_context()})
+        );
+        assert_eq!(
+            blocks[0]["text"].as_str().unwrap().as_bytes(),
+            expected_t062_context().as_bytes()
+        );
+        assert_eq!(blocks[1], json!({"type":"text","text":message}));
+        assert!(
+            !blocks[0]["text"]
+                .as_str()
+                .unwrap()
+                .contains(tree.root.to_str().unwrap())
+        );
+
+        // Decision 5: next turn starts context anew, including zero attachments.
+        let turn = conversation
+            .turn_with_context(vec![], &[], "다음 턴")
+            .unwrap();
+        prompt_ok(&drive(&mut events, turn).await.0.unwrap());
+        let journal = tree.journal();
+        let prompts: Vec<_> = journal
+            .iter()
+            .filter(|m| m["method"] == "session/prompt")
+            .collect();
+        assert_eq!(prompts.len(), 2);
+        let context = prompts[1]["params"]["prompt"][0]["text"].as_str().unwrap();
+        assert!(!context.contains("case.csv"));
+        assert!(context.contains("⟦미확정: <이유>⟧"));
+        tree.close(conversation).await;
+    });
+}
+
+#[test]
+fn context_scope_errors_start_neither_resync_nor_prompt() {
+    if bounded::supervise("conversation-tests") {
+        return;
+    }
+    bounded::block_on(async {
+        let tree = Tree::new();
+        let current = Editor::new(Document::from_text(
+            "TC#,Sequence,Command,Params,WindowTime,Description\n1,10,Fake,,,\n",
+        ));
+        let turns = json!([[{"result":r#"{"stopReason":"end_turn"}"#}]]);
+        let (mut conversation, mut events) = tree.open(turns).await;
+        let slot = ScopeItem::Slot(SlotKey {
+            tc: 1,
+            sequence: 10,
+        });
+        // T062 decision 4 / AC3: unknown TC, unknown slot, duplicate,
+        // TC/slot overlap and foreign attachment each prevent transmission.
+        let invalid = [
+            (1, vec![ScopeItem::TestCase(2)]),
+            (
+                1,
+                vec![ScopeItem::Slot(SlotKey {
+                    tc: 1,
+                    sequence: 11,
+                })],
+            ),
+            (1, vec![slot, slot]),
+            (1, vec![ScopeItem::TestCase(1), slot]),
+            (2, vec![ScopeItem::TestCase(1)]),
+        ];
+        for (id, items) in invalid {
+            let scopes = [AttachmentScope {
+                id: AttachmentId(id),
+                scope: PromptScope::Selected(items),
+            }];
+            assert!(matches!(
+                conversation.turn_with_context(
+                    vec![attach(1, "case.csv", &current)],
+                    &scopes,
+                    "原文"
+                ),
+                Err(ContextTurnError::Prompt(_))
+            ));
+            assert!(!tree.root.join("case.csv").exists());
+            assert!(matches!(
+                conversation.resume_turn(),
+                Err(TurnStartError::NoPendingTurn)
+            ));
+        }
+        // One valid response is a transport barrier: all prior requests would
+        // appear earlier in the peer's journal. No timing/sleep assertion.
+        let scopes = [AttachmentScope {
+            id: AttachmentId(1),
+            scope: PromptScope::WholeDocument,
+        }];
+        let turn = conversation
+            .turn_with_context(vec![attach(1, "case.csv", &current)], &scopes, "확인")
+            .unwrap();
+        prompt_ok(&drive(&mut events, turn).await.0.unwrap());
+        assert_eq!(tree.prompt_count(), 1);
+        tree.close(conversation).await;
+    });
 }
 
 #[test]
