@@ -618,6 +618,248 @@ fn rpc_stderr_is_separate_and_complete() {
     });
 }
 
+// This fixture can drop Events independently of its process owner. All waits
+// run inside the existing bounded supervisor; its files use spec()'s unique
+// target directory and are removed by that supervisor after a successful case.
+struct StderrPeer {
+    connection: Connection,
+    events: Option<Events>,
+    cwd: std::path::PathBuf,
+    process: std::os::windows::io::OwnedHandle,
+    start: Signal,
+    written: Signal,
+    release: Signal,
+}
+
+impl StderrPeer {
+    async fn start(mode: &str, policy: Termination) -> Self {
+        let start = Signal::new();
+        let written = Signal::new();
+        let release = Signal::new();
+        let mut launch = spec(mode, policy);
+        env(&mut launch, "RPC_FIXTURE_START", &start.name);
+        env(&mut launch, "RPC_FIXTURE_EOF", &written.name);
+        env(&mut launch, "RPC_FIXTURE_RELEASE", &release.name);
+        let cwd = launch.cwd.clone();
+        let (connection, events) = connect(launch).await.unwrap();
+        let process = handle(connection.pid());
+        let mut peer = Self {
+            connection,
+            events: Some(events),
+            cwd,
+            process,
+            start,
+            written,
+            release,
+        };
+        for expected in [b"".as_slice(), b"running 1 test".as_slice()] {
+            let Event::Fault(error) = peer.events().next().await.unwrap() else {
+                panic!("expected libtest prelude")
+            };
+            assert_eq!(error.kind, ErrorKind::InvalidJson);
+            assert_eq!(error.excerpt, expected);
+        }
+        let Event::Message(message) = peer.events().next().await.unwrap() else {
+            panic!("expected ready message")
+        };
+        assert_eq!(message.field("method").unwrap().get(), "\"ready\"");
+        peer
+    }
+
+    fn events(&mut self) -> &mut Events {
+        self.events.as_mut().unwrap()
+    }
+
+    fn assert_all_writes_succeeded(&self) {
+        assert_eq!(
+            std::fs::read_to_string(self.cwd.join("stderr-write.txt")).unwrap(),
+            format!("{}\nfalse\n", peer::STDERR_BURST_BYTES)
+        );
+    }
+}
+
+impl Drop for StderrPeer {
+    fn drop(&mut self) {
+        // Release every peer barrier even if an assertion unwinds. Cooperative
+        // peers leave by their own protocol; only this fixture's PID is awaited.
+        self.start.set();
+        self.release.set();
+        ended(&self.process);
+    }
+}
+
+#[test]
+fn stderr_overflow_preserves_rpc_and_reports_every_discarded_byte() {
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
+    test(async {
+        for policy in [Termination::Cooperative, Termination::OwnedTree] {
+            let mut peer = StderrPeer::start("stderr_overflow", policy).await;
+            peer.start.set();
+            // No Events are consumed until all writes and worker reads finish.
+            // The peer needs more than the bounded queue's storage to finish.
+            peer.written.wait();
+            peer.assert_all_writes_succeeded();
+            assert!(peer.connection.end_reason().is_none());
+            assert!(alive(&peer.process));
+            peer.release.set();
+            assert_eq!(peer.connection.wait().await.unwrap().code, Some(0));
+            let mut received = 0;
+            let mut discarded = 0;
+            let mut messages = 0;
+            let mut ended = false;
+            while let Some(event) = peer.events().next().await {
+                assert!(!ended, "event after terminal");
+                match event {
+                    Event::Stderr(bytes) => {
+                        assert!(bytes.len() <= 4096);
+                        assert!(bytes.iter().all(|byte| *byte == b'x'));
+                        received += bytes.len() as u64;
+                    }
+                    Event::StderrDropped(loss) => {
+                        assert!(!loss.overflowed);
+                        assert!(loss.bytes > 0);
+                        discarded += loss.bytes;
+                    }
+                    Event::Message(message) => {
+                        assert_eq!(message.field("method").unwrap().get(), "\"after-stderr\"");
+                        messages += 1;
+                    }
+                    Event::Ended(EndReason::StdoutClosed) => {
+                        assert_eq!(received + discarded, peer::STDERR_BURST_BYTES as u64);
+                        ended = true;
+                    }
+                    event => panic!("unexpected overflow event: {event:?}"),
+                }
+            }
+            assert!(ended);
+            assert_eq!(messages, 1);
+            assert!(received <= ((EVENT_CAPACITY - 1) * 4096) as u64);
+            assert!(discarded > 0);
+            assert_eq!(
+                peer.connection.stderr_loss(),
+                StderrLoss {
+                    bytes: discarded,
+                    overflowed: false
+                }
+            );
+        }
+    });
+}
+
+#[test]
+fn mixed_overflow_reports_stderr_before_the_terminal_fault() {
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
+    test(async {
+        for policy in [Termination::Cooperative, Termination::OwnedTree] {
+            let mut peer = StderrPeer::start("stderr_mixed_overflow", policy).await;
+            let pending = peer.connection.request("unanswered", None).unwrap();
+            peer.start.set();
+            peer.written.wait();
+            peer.assert_all_writes_succeeded();
+            assert!(matches!(
+                pending.await,
+                Err(RequestError::NoResponse(EndReason::Fault(Error {
+                    kind: ErrorKind::QueueFull,
+                    ..
+                })))
+            ));
+            peer.release.set();
+            assert_eq!(peer.connection.wait().await.unwrap().code, Some(0));
+            let mut received = 0;
+            let mut discarded = 0;
+            let mut terminal = false;
+            while let Some(event) = peer.events().next().await {
+                assert!(!terminal, "event after QueueFull");
+                match event {
+                    Event::Stderr(bytes) => received += bytes.len() as u64,
+                    Event::StderrDropped(loss) => {
+                        assert!(!loss.overflowed);
+                        discarded += loss.bytes;
+                    }
+                    Event::Message(message) => {
+                        assert_eq!(message.field("method").unwrap().get(), "\"flood\"");
+                    }
+                    Event::Fault(error) => {
+                        assert_eq!(error.kind, ErrorKind::QueueFull);
+                        assert_eq!(received + discarded, peer::STDERR_BURST_BYTES as u64);
+                        assert_eq!(peer.connection.stderr_loss().bytes, discarded);
+                        terminal = true;
+                    }
+                    event => panic!("unexpected mixed-overflow event: {event:?}"),
+                }
+            }
+            assert!(terminal);
+            assert!(discarded > 0);
+            assert!(peer.events().next().await.is_none());
+        }
+    });
+}
+
+#[test]
+fn stderr_is_drained_after_receiver_drop_and_terminal_event() {
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
+    test(async {
+        for policy in [Termination::Cooperative, Termination::OwnedTree] {
+            for mode in ["stderr_dropped_events", "stderr_after_terminal"] {
+                let mut peer = StderrPeer::start(mode, policy).await;
+                if mode == "stderr_dropped_events" {
+                    drop(peer.events.take());
+                    peer.start.set();
+                    peer.written.wait();
+                    peer.assert_all_writes_succeeded();
+                    assert!(peer.connection.end_reason().is_none());
+                } else {
+                    let pending = peer.connection.request("unanswered", None).unwrap();
+                    peer.start.set();
+                    peer.written.wait();
+                    assert!(matches!(
+                        pending.await,
+                        Err(RequestError::NoResponse(EndReason::Fault(Error {
+                            kind: ErrorKind::QueueFull,
+                            ..
+                        })))
+                    ));
+                    let mut terminal = false;
+                    while let Some(event) = peer.events().next().await {
+                        assert!(!terminal);
+                        match event {
+                            Event::Message(_) => {}
+                            Event::Fault(error) => {
+                                assert_eq!(error.kind, ErrorKind::QueueFull);
+                                terminal = true;
+                            }
+                            event => panic!("unexpected terminal event: {event:?}"),
+                        }
+                    }
+                    assert!(terminal);
+                    assert_eq!(peer.connection.stderr_loss(), StderrLoss::default());
+                }
+                assert!(alive(&peer.process));
+                // In the terminal case, only now may the peer start stderr.
+                peer.release.set();
+                assert_eq!(peer.connection.wait().await.unwrap().code, Some(0));
+                peer.assert_all_writes_succeeded();
+                assert_eq!(
+                    peer.connection.stderr_loss(),
+                    StderrLoss {
+                        bytes: peer::STDERR_BURST_BYTES as u64,
+                        overflowed: false
+                    }
+                );
+                if let Some(events) = &mut peer.events {
+                    assert!(events.next().await.is_none(), "terminal stream reopened");
+                }
+            }
+        }
+    });
+}
+
 #[test]
 fn cancelling_capture_future_obeys_the_launch_policy() {
     if bounded::supervise("rpc-tests") {

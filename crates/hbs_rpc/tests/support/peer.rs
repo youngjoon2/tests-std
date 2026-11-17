@@ -43,6 +43,55 @@ fn eof_hold() {
     event("RPC_FIXTURE_RELEASE", false);
 }
 
+// More bytes than sixteen maximum-sized stderr events, generated from one
+// fixed buffer. No pipe write failure may panic while exercising a closed reader.
+pub const STDERR_BURST_BYTES: usize = (EVENT_CAPACITY + 16) * 4096;
+fn stderr_burst() {
+    let chunk = [b'x'; 4096];
+    let mut bytes = 0;
+    let mut failed = false;
+    let mut stderr = io::stderr().lock();
+    while bytes < STDERR_BURST_BYTES {
+        match stderr.write(&chunk[..chunk.len().min(STDERR_BURST_BYTES - bytes)]) {
+            Ok(0) | Err(_) => {
+                failed = true;
+                break;
+            }
+            Ok(written) => bytes += written,
+        }
+    }
+    failed |= stderr.flush().is_err();
+    std::fs::write("stderr-write.txt", format!("{bytes}\n{failed}\n")).unwrap();
+}
+
+fn stderr_scenario(mode: &str) {
+    // The test consumes libtest's prelude and ready message before this barrier.
+    event("RPC_FIXTURE_START", false);
+    if mode != "stderr_after_terminal" {
+        stderr_burst();
+    }
+    if matches!(mode, "stderr_mixed_overflow" | "stderr_after_terminal") {
+        for _ in 0..EVENT_CAPACITY + 8 {
+            if writeln!(io::stdout(), "{{\"jsonrpc\":\"2.0\",\"method\":\"flood\"}}").is_err() {
+                break;
+            }
+        }
+        let _ = io::stdout().flush();
+    } else if mode == "stderr_overflow" {
+        let _ = writeln!(
+            io::stdout(),
+            "{{\"jsonrpc\":\"2.0\",\"method\":\"after-stderr\"}}"
+        );
+        let _ = io::stdout().flush();
+    }
+    event("RPC_FIXTURE_EOF", true);
+    event("RPC_FIXTURE_RELEASE", false);
+    if mode == "stderr_after_terminal" {
+        // The caller has already received QueueFull followed by None.
+        stderr_burst();
+    }
+}
+
 fn console_probe() -> serde_json::Value {
     // Only our isolated fixture console, never process names or window lists.
     let mut pids = [0; 4];
@@ -158,6 +207,13 @@ fn rpc(mode: &str) {
     let mut record = std::fs::File::create("received.jsonl").unwrap();
     send(r#"{"jsonrpc":"2.0","method":"ready"}"#);
     match mode {
+        "stderr_overflow"
+        | "stderr_mixed_overflow"
+        | "stderr_after_terminal"
+        | "stderr_dropped_events" => {
+            stderr_scenario(mode);
+            return;
+        }
         "root_exits" | "capture_root_exits" => {
             use std::{
                 os::windows::process::CommandExt,

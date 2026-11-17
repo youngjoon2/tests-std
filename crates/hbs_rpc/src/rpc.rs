@@ -44,11 +44,31 @@ impl std::error::Error for RequestError {}
 pub enum Event {
     Message(Message),
     Stderr(Vec<u8>),
+    /// Bytes discarded since the preceding loss notification, not a fault.
+    StderrDropped(StderrLoss),
     Fault(Error),
     Ended(EndReason),
 }
 
-pub struct Events(queue::Receiver<Event>);
+/// Discarded stderr bytes. With `overflowed`, `bytes` is a lower bound.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct StderrLoss {
+    pub bytes: u64,
+    pub overflowed: bool,
+}
+impl StderrLoss {
+    pub(crate) fn add(&mut self, bytes: u64) {
+        match self.bytes.checked_add(bytes) {
+            Some(total) => self.bytes = total,
+            None => {
+                self.bytes = u64::MAX;
+                self.overflowed = true;
+            }
+        }
+    }
+}
+
+pub struct Events(queue::Receiver);
 impl Stream for Events {
     type Item = Event;
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Event>> {
@@ -114,7 +134,7 @@ struct Requests {
 }
 struct Core {
     requests: Mutex<Requests>,
-    events: queue::Sender<Event>,
+    events: queue::Sender,
     writer: std::sync::Weak<Writer>,
 }
 impl Core {
@@ -138,7 +158,7 @@ impl Core {
             Event::Message(message) => message.raw().as_bytes(),
             Event::Stderr(bytes) => bytes,
             Event::Fault(error) => &error.excerpt,
-            Event::Ended(_) => &[],
+            Event::StderrDropped(_) | Event::Ended(_) => &[],
         };
         let excerpt = bytes[..bytes.len().min(512)].to_vec();
         if self.events.send(event) {
@@ -279,6 +299,12 @@ impl Connection {
     }
     pub fn end_reason(&self) -> Option<EndReason> {
         lock(&self.core.requests).end.clone()
+    }
+    /// Cumulative loss, including unread stderr discarded when Events is
+    /// dropped and bytes drained after its terminal event. Final after wait()
+    /// completes and Events has been consumed or dropped.
+    pub fn stderr_loss(&self) -> StderrLoss {
+        self.core.events.stderr_loss()
     }
     pub fn request(
         &mut self,
@@ -502,9 +528,10 @@ fn start(spec: LaunchSpec) -> Result<(Connection, Events), Error> {
                 match stderr.read(&mut bytes) {
                     Ok(0) => break,
                     Ok(n) => {
-                        if !core.event(Event::Stderr(bytes[..n].to_vec())) {
-                            break;
-                        }
+                        // Consumer backpressure and transport termination must
+                        // not close the child's stderr pipe. Reuse this bounded
+                        // buffer until EOF/read failure; rpc-reap joins us.
+                        core.events.stderr(&bytes[..n]);
                     }
                     Err(error) => {
                         let error = Error::new(ErrorKind::Read, "stderr", error);

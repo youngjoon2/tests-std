@@ -1,6 +1,6 @@
 # 접점 10: 프로세스·줄 단위 JSON-RPC
 
-T014의 전송 접점에 T020의 MCP 클라이언트 제안을 더한다. `hbs_rpc`는 도메인을 모르는 IO 계층이다. 접점의 보장은 `architecture/interfaces.md` 4.10, 실행·수명 제약은 I6~I8과 WU-1~4·9, HB-1~2다. 아래 전송 표면은 그대로이며, MCP 초기화·도구 나열·호출은 별도 `mcp` 표면이 맡는다. ACP 초기화, 도메인 도구·응답 본문과 종료 코드의 의미는 포함하지 않는다.
+T014의 전송 접점에 T020의 MCP 클라이언트와 T057의 stderr 누락 계수를 더한다. `hbs_rpc`는 도메인을 모르는 IO 계층이다. 접점의 보장은 `architecture/interfaces.md` 4.10, 실행·수명 제약은 I6~I8과 WU-1~4·9, HB-1~2다. MCP 초기화·도구 나열·호출은 별도 `mcp` 표면이 맡는다. ACP 초기화, 도메인 도구·응답 본문과 종료 코드의 의미는 포함하지 않는다.
 
 ## 공개 표면
 
@@ -18,7 +18,9 @@ T014의 전송 접점에 T020의 MCP 클라이언트 제안을 더한다. `hbs_r
 | `notify(method, params)` | 명시적인 알림 하나. `Receipt` 또는 큐에 넣기 전 거절 |
 | `respond(&Id, Outcome)` | 상대가 보낸 요청의 id로 답한다. `Outcome::Result(&RawValue)` 또는 `Outcome::Error(&RawValue)`. 에러 객체의 의미는 해석하지 않는다 |
 | `Receipt` | `Future<Output = Result<(), Error>>`. 해당 쓰기의 완료 또는 실패. 성공은 상대 수신·실행 보장이 아니다 |
-| `Events` | 실행기에 독립적인 `Stream<Item = Event>`. `Message`, `Stderr(Vec<u8>)`, `Fault(Error)`. 보통 마지막은 `Ended(EndReason)`이나, 수신 큐 초과 때는 마지막 `Fault(QueueFull)` 뒤 스트림이 끝나며 `Ended`는 오지 않는다 |
+| `Events` | 실행기에 독립적인 `Stream<Item = Event>`. `Message`, `Stderr(Vec<u8>)`, `StderrDropped(StderrLoss)`, `Fault(Error)`. stderr 누락은 연결을 끝내지 않는다. 보통 마지막은 `Ended(EndReason)`이나, `Message`·`Fault`의 수신 큐 초과 때는 마지막 `Fault(QueueFull)` 뒤 스트림이 끝나며 `Ended`는 오지 않는다 |
+| `StderrLoss` | `bytes: u64`, `overflowed: bool`. `StderrDropped`에서는 직전 누락 알림 이후 버린 바이트 수다. 계수가 `u64` 범위를 넘으면 `bytes`는 `u64::MAX`인 하한이며 `overflowed = true`로 정확한 합계를 셀 수 없음을 알린다 |
+| `Connection::stderr_loss()` | 연결의 누적 `StderrLoss` 사본. `Events` 해제로 버린 미소비 stderr와 마지막 사건 뒤 비운 stderr도 포함한다. 사건의 delta와 합산하지 않는다. `wait` 완료와 `Events`의 완전 소비 또는 해제 뒤 최종값이 된다 |
 | `close_stdin()` | 이미 수락한 쓰기들을 마친 뒤 stdin을 닫는다. 취소 메시지를 만들지 않는다 |
 | `wait().await` | 자식 종료와 IO worker 완료 뒤 `Exit` 또는 `Error`. stdout 마지막 응답을 먼저 처리한다. stdin을 자동으로 닫는 메서드가 아니므로 정상 종료는 `close_stdin()` 뒤 기다린다 |
 | `terminate(&mut self).await` | `OwnedTree`만 Job 전체 종료와 정리를 기다린다. `Cooperative`는 `ForceForbidden`으로 거절하고 연결을 유지한다 |
@@ -33,6 +35,10 @@ T014의 전송 접점에 T020의 MCP 클라이언트 제안을 더한다. `hbs_r
 실패한 `run`도 모든 캡처 worker와 종료 대기를 회수한 후 원래 오류와 관측값을 돌려준다. 각 스트림은 기존 8 MiB 한도까지만 보관하고, 초과분은 계속 비운다. 실행 전 거절·Spawn 실패·관측 전 worker 실패에는 관측값을 만들지 않는다. 첫 읽기 실패는 그 스트림 `None`, 일부 읽은 후 실패는 받은 바이트 `Some`이다. 종료 코드 관측 후 트리 정리가 실패해도 그 종료 값은 남는다. 여러 실패가 겹치면 기존 stdout → stderr → 종료/정리 순서로 대표 오류를 택하고 양쪽 관측값은 함께 보존한다. `RunError::source()`는 원래 `Error`다. `Some(Exit { code: None })`과 종료 미관측 `None`은 다르다. 성공 결과·종료 정책·실행 횟수는 바꾸지 않는다.
 
 호출자는 `Events`를 응답 future와 함께 계속 소비해야 한다. 서버가 클라이언트에게 요청한 뒤 그 응답을 기다리는 동안, 클라이언트가 자기 요청의 응답만 기다리면 교착할 수 있다. `Events`와 `PendingResponse`는 프로세스 소유권을 갖지 않는다. `Connection`은 복제할 수 없다.
+
+stderr는 원문 바이트 조각으로만 전달하며 내용을 해석하지 않는다. 수신 큐에 payload가 15개 이상 있으면 새 stderr 조각을 저장하지 않고 바이트 수만 센다. 뒤따르는 `Message` 또는 `Fault` 하나를 위한 자리를 남기므로 stderr만으로 16칸을 모두 채우지 않는다. 버린 양은 `StderrDropped`로 알리며, 그 뒤 수락한 stderr 조각보다 먼저 전달한다. 알림을 보낼 공간을 기다리며 버린 바이트를 쌓아 두지 않는다. 누락이 없을 때 stderr의 바이트와 순서는 그대로다.
+
+`StderrDropped`는 연결 오류나 종료가 아니다. `Events`를 해제했거나 전송이 끝났어도 기존 stderr worker가 EOF 또는 실제 읽기 실패까지 파이프를 계속 비운다. 넘길 수 없는 바이트는 누적 계수에 더하며, 읽기 실패는 기존 `Read` 오류 규칙을 따른다. 새 스레드·타이머·재시도는 없고 `wait`의 기존 IO worker 회수에 포함된다. `Cooperative`의 강제 종료 금지는 그대로다.
 
 ### 사용하는 쪽의 순서
 
@@ -104,7 +110,8 @@ Windows 외 OS를 컴파일 단계에서 막지 않는다. `Cooperative`는 표�
 | LF 전에 EOF | `UnterminatedLine` | 같은 종료 규칙 |
 | stdout EOF | `StdoutClosed` | 미완료 요청 모두 `NoResponse`. 자식 종료와는 별개 |
 | 파이프 읽기/쓰기 실패 | `Read` / `Write` | 미완료 요청 모두 `NoResponse(Fault)`. 재전송 없음 |
-| 수신 큐 초과/Events 해제 후 사건 도착 | `QueueFull` | 미완료 요청 종료. 기존 큐 뒤 예약된 마지막 오류 사건 하나. 이후 수신 중단 |
+| `Message`·`Fault` 수신 큐 초과/Events 해제 후 해당 사건 도착 | `QueueFull` | 미완료 요청 종료. 기존 큐와 누락 알림 뒤 예약된 마지막 오류 사건 하나. stdout 수신은 중단하며 stderr는 계속 비우고 센다 |
+| 수신 payload가 15개 이상일 때 또는 Events 해제/종료 뒤 stderr 도착 | `StderrDropped` / 누적 `StderrLoss` | stderr 바이트를 버리고 센다. 이것만으로 연결을 끝내지 않는다. 사건 수신이 가능한 동안 누락 알림을 보내며, 해제 또는 마지막 사건 뒤의 누락도 `stderr_loss()`에 남는다 |
 | 송신 큐 초과, 대기/미소비 응답 한도 | `QueueFull` / `PendingLimit` | 새 메시지를 보내기 전에 거절. 기존 연결 유지 |
 | ID 범위 소진 | `IdExhausted` | 새 요청 거절. 기존 ID 재사용 없음 |
 | 종료된 연결에 송신 | `Closed` | 새 메시지 없음 |
@@ -117,7 +124,7 @@ Windows 외 OS를 컴파일 단계에서 막지 않는다. `Cooperative`는 표�
 | 대상 | 한도와 이유 |
 |---|---|
 | 한 줄 | `MAX_LINE_BYTES = 256 KiB`, LF/CRLF 제외. 큰 구조화 응답을 수용하되 외부 줄 하나로 메모리가 계속 늘지 않게 한다. reader는 4 KiB씩 읽고 최대 한도+CR 한 바이트만 보관한다 |
-| 수신 사건 | `EVENT_CAPACITY = 16`. 페이로드 약 4 MiB에 파싱 메타데이터가 추가된다. 초과하면 명시적 오류로 종료하며 성공처럼 누락하지 않는다 |
+| 수신 사건 | `EVENT_CAPACITY = 16` payload. 페이로드 약 4 MiB에 파싱 메타데이터가 추가된다. `Message`·`Fault`는 16칸이 차면 명시적 `QueueFull`로 종료한다. stderr는 큐 길이가 15 미만일 때만 수락하여 뒤따르는 엄격한 사건 하나의 자리를 남긴다. 조각은 각각 최대 4096바이트다. 누락 알림과 마지막 사건은 payload 한도 밖이다. 누락 계수는 각 항목 앞의 고정 크기 값 최대 16개, 큐 뒤의 미통지 값 하나와 누적값 하나로 보관하며 버린 바이트는 보관하지 않는다 |
 | 송신 대기열 | 16개와 현재 쓰는 한 프레임. 초과 시 즉시 거절 |
 | 요청/미소비 응답 | `MAX_PENDING_REQUESTS = 32`. 응답이 도착했어도 future가 아직 소비되지 않았으면 한 자리를 차지한다. future를 먼저 버렸어도 응답/EOF 전에는 자리를 유지한다 |
 | CLI 캡처 | `MAX_CAPTURE_BYTES = 8 MiB`씩 stdout/stderr. 초과 시 버퍼 증가를 멈추고 계속 읽어 파이프를 비운 뒤 `CaptureLimit`을 반환한다. 잘린 값을 완전한 결과로 주지 않는다 |
@@ -167,9 +174,13 @@ Windows 외 OS를 컴파일 단계에서 막지 않는다. `Cooperative`는 표�
 
 호출자는 응답이 반드시 온다거나 stdout이 JSON뿐이라고 가정하면 안 된다. stdin EOF가 자식 종료를 보장하지 않는다. 전송 오류·JSON-RPC 오류 응답·취소·도메인 실패를 같게 취급하지 않는다. 종료 코드나 result에 성공/PASS 뜻을 부여하지 않는다. 요청을 이 계층이 다시 보내 주지 않는다. 수신 사건을 소비하지 않고도 계속 요청을 쌓을 수 있다고 가정하지 않는다.
 
+stderr가 모두 전해진다고 가정하지 않는다. `StderrDropped`를 연결의 오류나 끝으로 취급하지 않는다. 아직 stderr 누락이 없다는 이유로 사건을 늦게 비워도 된다고 가정하지 않는다. `Message`와 `Fault`는 여전히 수신 큐가 넘치면 연결을 끝낸다. 누락 계수는 바이트 양만 나타내며 내용의 뜻이나 중요도를 알려 주지 않는다.
+
 OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가정하지 않는다. 계속 생성되는 트리의 종료 완료, Job 목록 순서, 중간 OS 오류 뒤 나머지 구성원에 종료 요청이 도달했다는 보장도 없다. 정리 오류 뒤에는 위 종료 정책에 따라 소유 핸들의 수명을 판단해야 한다.
 
-`Events`가 항상 `Ended`로 끝난다고 가정하지 않는다. 수신 큐 초과는 `Fault(QueueFull)` 뒤 `None`이며, 스트림 종료가 프로세스 종료 완료를 의미하지도 않는다. `Events`를 해제한 경우에는 이후 사건을 받을 수 없다. 프로세스와 IO 회수 결과는 별도로 `Connection::wait`에서 확인한다. `oversized_line_and_unread_events_are_bounded_and_fatal`은 큐 초과 뒤 `Ended` 없이 끝나며, 나중에 프로세스를 회수해도 스트림이 다시 열리지 않음을 확인한다.
+`Events`가 항상 `Ended`로 끝난다고 가정하지 않는다. `Message`·`Fault` 수신 큐 초과는 마지막 `Fault(QueueFull)` 뒤 `None`이며 `Ended`가 없다. 보통의 마지막 사건은 `Ended`다. 두 경우 모두 마지막 사건을 반환하는 순간까지 센 누락을 그 사건보다 먼저 모두 알린다. 이 경계는 마지막 사건 반환과 stderr 계수가 공유하는 같은 잠금 안에서 결정한다. 그 뒤에도 stderr를 비우지만 스트림은 다시 열리지 않으며, 이후 누락은 `Connection::stderr_loss()`로 조회한다. 스트림 종료가 프로세스 종료 완료를 의미하지도 않는다.
+
+`Events`를 해제한 경우에는 이후 사건을 받을 수 없다. 큐에 남은 미소비 stderr도 버린 양에 더하되 이미 센 누락을 다시 더하지 않는다. 프로세스와 IO 회수 결과는 별도로 `Connection::wait`에서 확인하고, `wait` 완료와 `Events`의 완전 소비 또는 해제 뒤 `stderr_loss()`를 읽으면 최종 누락량을 얻는다. 누적 계수의 `overflowed`는 한번 참이 되면 유지된다. `oversized_line_and_unread_events_are_bounded_and_fatal`은 메시지 큐 초과 뒤 `Ended` 없이 끝나며, 나중에 프로세스를 회수해도 스트림이 다시 열리지 않음을 확인한다.
 
 종료 구현의 OS 계약: [Job 알림의 비보장](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_associate_completion_port), [Job 구성원 목록](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_basic_process_id_list), [핸들의 Job 소속 확인](https://learn.microsoft.com/en-us/windows/win32/api/jobapi/nf-jobapi-isprocessinjob), [프로세스 종료와 핸들 대기](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-terminateprocess).
 
@@ -270,7 +281,7 @@ T026의 `InvalidKind::DuplicateKey { key }`는 `InvalidResult`에 더한 구분�
 
 시험: `duplicate_survey_rpc_rows_and_decoded_keys_are_rejected`, `duplicate_survey_initialize_rows_fail_the_session`, `duplicate_survey_list_and_call_rows_fail_whole_operations`. 실제 연결의 짝짓기와 답 없음은 `duplicate_ids_do_not_complete_any_request_and_valid_replies_still_work`, `duplicate_server_methods_are_faults_without_replies`. 내부 원문·구개정 확장은 `opaque_rpc_values_keep_duplicate_keys_and_spelling`, `opaque_interiors_and_old_revision_extensions_are_preserved`. stdin 자동 닫기는 `initialization_failure_and_abandonment_close_stdin_before_explicit_close`가 명시적 close 전에 실제 EOF와 종료를 확인한다.
 
-JSON 아닌 줄·미지 알림·목록 변경/로그 알림은 기존 사건을 그대로 넘기고 연결을 계속한다. 목록 변경 알림에 따른 자동 나열은 없다. 서버 `ping`은 `{}` 결과 한 번, 나머지 요청은 `-32601` 오류 한 번으로 답하고 둘 다 원문과 쓰기 결과를 사건으로 올린다. null/비정수 요청 ID와 배열 params는 MCP 형식 위반 사건으로 올리며 답하지 않는다. 종료·초기화 실패 후 요청은 `RequestAfterClose`로 넘기고 답하지 않는다. 수신 큐 초과·줄 길이 초과·EOF의 종료 규칙은 T014와 같다. 사건 스트림 완료와 프로세스 회수 완료는 서로 다르다.
+JSON 아닌 줄·미지 알림·목록 변경/로그 알림은 기존 사건을 그대로 넘기고 연결을 계속한다. 목록 변경 알림에 따른 자동 나열은 없다. 서버 `ping`은 `{}` 결과 한 번, 나머지 요청은 `-32601` 오류 한 번으로 답하고 둘 다 원문과 쓰기 결과를 사건으로 올린다. null/비정수 요청 ID와 배열 params는 MCP 형식 위반 사건으로 올리며 답하지 않는다. 종료·초기화 실패 후 요청은 `RequestAfterClose`로 넘기고 답하지 않는다. `Message`·`Fault`의 수신 큐 초과·줄 길이 초과·EOF의 종료 규칙은 T014와 같다. T057의 `StderrDropped`도 `Transport`로 넘긴다. 사건 스트림 완료와 프로세스 회수 완료는 서로 다르다.
 
 페이지 cursor는 해석하거나 변형하지 않는다([pagination](https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/pagination)). 한번 얻은 cursor가 다시 나타나면 다음 요청 전에 `RepeatedCursor`. nextCursor가 없을 때만 목록 완료다. 빈 목록은 유효하다. 끝나지 않는 새 cursor 열은 64번째 페이지가 다음 cursor를 내는 순간 `Pages` 오류다. 별도로 응답 누적 4 MiB 또는 도구 4096개 초과는 `Bytes`/`Tools` 오류다. 이 값은 서버 보장이 아닌 코드 상수이며 빈 페이지 무한 순회와 payload·도구 메타데이터 누적을 각각 제한한다. Message의 전체 원문·필드 조각 및 도구 조각을 함께 보관하므로 정상 목록의 payload 사본은 약 12 MiB 이내이고 파싱 메타데이터·cursor 및 현재 프레임이 더해진다. 호출자가 반환값을 계속 보관하는 메모리는 호출자 책임이다.
 
