@@ -6,14 +6,15 @@ use super::test_rpc as rpc;
 use futures::{StreamExt, future::poll_fn};
 use std::{
     future::Future,
-    path::PathBuf,
+    io::{ErrorKind, Write},
+    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
         mpsc,
     },
     task::{Context, Poll, Wake, Waker},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 // The double allows 10 s per exchange. A case here may launch dozens of peers;
@@ -23,6 +24,7 @@ use std::{
 const CASE_LIMIT: Duration = Duration::from_secs(30);
 const REAP_LIMIT: Duration = Duration::from_secs(10);
 const WORKER: &str = "T040-bounded-test-worker";
+const ENTERED: &str = "worker-entered";
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 struct Notify(mpsc::SyncSender<()>);
@@ -96,21 +98,73 @@ async fn drive<T>(
 /// the supervisor's OwnedTree, including peers created before fixture setup or
 /// before their PIDs have been reported. I10 supplies suspended spawn/job setup.
 pub fn supervise(group: &str) -> bool {
-    if std::env::args().any(|arg| arg == WORKER) {
+    if enter_worker() {
         return false;
     }
     let thread = std::thread::current();
     let name = thread.name().expect("libtest case name");
-    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    let directory = case_directory(group);
+    run_case(name, &directory);
+    true
+}
+
+fn enter_worker() -> bool {
+    if !std::env::args().any(|arg| arg == WORKER) {
+        return false;
+    }
+    let thread = std::thread::current();
+    let name = thread.name().expect("libtest worker case name");
+    // A zero-test libtest run also exits 0. Record the actual selected case at
+    // entry, independently of stdout/diagnostic truncation. Exclusive creation
+    // rejects a second case entering this worker's freshly reserved directory.
+    std::fs::File::create_new(ENTERED)
+        .expect("only one supervised test may enter this worker")
+        .write_all(name.as_bytes())
+        .expect("record the supervised test that actually entered");
+    true
+}
+
+pub(super) fn case_directory(group: &str) -> PathBuf {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../target")
-        .join(group)
-        .join(format!(
-            "case-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-    std::fs::create_dir_all(directory.parent().unwrap()).unwrap();
-    std::fs::create_dir(&directory).expect("create only this case's new directory");
+        .join(group);
+    std::fs::create_dir_all(&root).unwrap();
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("case creation time after Unix epoch")
+        .as_nanos();
+    let stem = format!(
+        "case-{}-{}-{stamp}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    );
+    reserve_directory(&root, &stem)
+}
+
+pub(super) fn reserve_directory(root: &Path, stem: &str) -> PathBuf {
+    // Time/PID/counter reduce collisions but do not prove ownership (clock
+    // rollback and PID reuse are possible). Only successful create_dir does.
+    // On a collision, reserve another name in this same root, never reuse,
+    // inspect or delete the occupant. Concurrent creators use the same rule.
+    let mut suffix = 0_u64;
+    loop {
+        let name = if suffix == 0 {
+            stem.to_owned()
+        } else {
+            format!("{stem}-{suffix}")
+        };
+        let directory = root.join(name);
+        match std::fs::create_dir(&directory) {
+            Ok(()) => return directory,
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+                suffix = suffix.checked_add(1).expect("case suffix exhausted");
+            }
+            Err(error) => panic!("reserve new case directory {directory:?}: {error}"),
+        }
+    }
+}
+
+pub(super) fn run_case(name: &str, directory: &Path) {
     let launch = rpc::LaunchSpec {
         executable: std::env::current_exe().unwrap(),
         args: [
@@ -124,7 +178,7 @@ pub fn supervise(group: &str) -> bool {
         ]
         .map(Into::into)
         .into(),
-        cwd: directory.clone(),
+        cwd: directory.to_path_buf(),
         environment: rpc::Environment::InheritAndOverride(Vec::new()),
         termination: rpc::Termination::OwnedTree,
     };
@@ -152,10 +206,15 @@ pub fn supervise(group: &str) -> bool {
         start.elapsed(),
         String::from_utf8_lossy(&log)
     );
+    let entered = std::fs::read(directory.join(ENTERED));
+    assert!(
+        matches!(&entered, Ok(actual) if actual == name.as_bytes()),
+        "supervised test {name} did not run exactly once with the expected name: entry={entered:?}, exit={result:?}\n{}",
+        String::from_utf8_lossy(&log)
+    );
     // The path was freshly created here, exclusively for this case. Failed
     // cases keep their full plans/journals; no previous run is ever inspected.
-    std::fs::remove_dir_all(&directory).expect("remove successful case's own directory");
-    true
+    std::fs::remove_dir_all(directory).expect("remove successful case's own directory");
 }
 
 /// Workers and their nested peers create only descendants of the supervising

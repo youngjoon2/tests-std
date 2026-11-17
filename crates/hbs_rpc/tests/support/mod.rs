@@ -1,6 +1,7 @@
 pub mod peer;
 use hbs_rpc as test_rpc;
 pub mod bounded;
+mod bounded_tests;
 use bounded::block_on;
 use futures::StreamExt;
 use hbs_rpc::*;
