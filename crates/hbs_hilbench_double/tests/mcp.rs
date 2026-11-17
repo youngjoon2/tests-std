@@ -287,7 +287,8 @@ fn normal_session_enforces_order_preserves_ids_and_reports_own_errors() {
 
     let (_, list) = peer.request(2, "tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().expect("tools array");
-    assert_eq!(tools.len(), 1);
+    // T037 decision 1 / HC-216: inspection plus the four execution tools.
+    assert_eq!(tools.len(), 5);
     assert_tool(&tools[0]);
     assert!(list["result"].get("nextCursor").is_none());
     let (_, first) = peer.request(3, "tools/call", inspect("C:/tc/routing.csv"));

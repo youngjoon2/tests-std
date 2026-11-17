@@ -256,6 +256,7 @@ fn assert_ready(ready: &SessionReady, double: &Double, scenario: &str) {
         match scenario {
             "mcp-no-tools" => 0,
             "mcp-extra-tool" => 2,
+            "normal" => 5, // T037 decision 1 / HC-216: inspection + four job tools.
             _ => 1,
         }
     );
@@ -284,10 +285,10 @@ fn assert_ready(ready: &SessionReady, double: &Double, scenario: &str) {
         );
     }
     if scenario == "normal" {
-        // README initialization: this double advertises inspection only.
+        // T037 decision 1 / HC-216: the normal list now advertises job tools.
         // T030 r2 decision 3: observe availability, do not issue job requests.
         for feature in [&ready.start, &ready.get, &ready.cancel] {
-            assert!(matches!(feature, Err(UnavailableReason::ToolAbsent)));
+            assert!(feature.is_ok());
         }
     }
     assert!(ready.server.response.field("result").is_some());
