@@ -29,6 +29,52 @@ pub const ROW_AFTER: Fixture = Fixture {
     bytes: include_bytes!("../fixtures/row-after.csv"),
 };
 
+/// Fake generated snapshots and caller-owned source keys for model integration tests.
+/// The identical whitespace candidates swap position; FakeBeta changes and FakeNew is added.
+/// Explicit bytes preserve BOM, mixed endings and the target's unterminated final row.
+pub mod generated {
+    pub const BASE: &[u8] = concat!(
+        "\u{feff}TC#,Sequence,Command,Params,WindowTime,Description\r\n",
+        "1,1,FakeAlpha,key=0,300,unchanged\n",
+        " \n",
+        " \n",
+        "1,1,FakeBeta,key=false,300,edit\n",
+        "# fake comment\n",
+        "\n",
+    )
+    .as_bytes();
+    pub const BASE_SOURCES: &[Option<&str>] = &[
+        None,
+        Some("fake-alpha"),
+        Some("fake-raw-a"),
+        Some("fake-raw-b"),
+        Some("fake-beta"),
+        Some("fake-comment"),
+        Some("fake-blank"),
+    ];
+    pub const TARGET: &[u8] = concat!(
+        "\u{feff}TC#,Sequence,Command,Params,WindowTime,Description\r\n",
+        " \n",
+        "1,1,FakeBeta,key=false,400,changed\n",
+        "1,1,FakeAlpha,key=0,300,unchanged\n",
+        " \r",
+        "# fake comment\n",
+        "\n",
+        "2,1,FakeNew,,0,new",
+    )
+    .as_bytes();
+    pub const TARGET_SOURCES: &[Option<&str>] = &[
+        None,
+        Some("fake-raw-b"),
+        Some("fake-beta"),
+        Some("fake-alpha"),
+        Some("fake-raw-a"),
+        Some("fake-comment"),
+        Some("fake-blank"),
+        Some("fake-new"),
+    ];
+}
+
 pub const ALL: &[Fixture] = &[
     DIFF_BASE,
     DIFF_TARGET,

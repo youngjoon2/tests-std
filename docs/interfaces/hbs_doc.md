@@ -3,6 +3,7 @@
 - 상태: 읽기 쪽은 T005, 편집 쪽은 T006, 행 비교·적용과 외부 참조 찾기는 T012 병합으로 확정. T018 r1은 확정된 접점 1의 명령 이름 둘레 공백 처리 변경과 행별 이름 판독 추가 제안이며, 리뷰·병합 전에는 이 변경이 확정 접점이 아니다.
 - T070 r1 추가 제안: `Revision`의 `Display` 구현(6.3절). 동등성·순서·발급·낡음 판정은 바꾸지 않는다. 리뷰·병합 전에는 이 표시 접점이 확정 접점이 아니다.
 - T076 r1 추가 제안: `RowPosition::After(RowId)`(6.2절). 기존 공개 서명과 Before/End의 뜻은 그대로다. 리뷰·병합 전에는 이 위치 접점이 확정 접점이 아니다.
+- T083 r1 추가 제안: 호출자 원천 키로 실제 RowId를 잇는 `GeneratedDocument<K>`(10절). 기존 Document·Editor의 서명·편집 정책은 그대로다. 리뷰·병합 전에는 이 생성 경로가 확정 접점이 아니다.
 - 범위: UTF-8 원문의 무손실 읽기, 원문·폼 편집, 묶음 이력, revision, 행 비교·선택 적용과 외부 참조 찾기. 일반 의존성 0개, IO·명령 지식·실행 의미 없음.
 - 근거: 문서 02 §1 L9~L30, §2 L35~L46, §5 L82~L88; `interfaces.md` 4.1; HC-146~HC-150, HC-186~HC-188, HC-191. T018의 명령 이름 둘레 공백 규칙은 HC-191에 기대며 연동 미검증이다.
 
@@ -413,3 +414,72 @@ fn lookup_example() -> Result<(), hbs_doc::ParseError> {
 - 다른 Document의 RowId와 대응하거나, diff의 기준·대상 ID가 같은 실행 행을 뜻한다고 가정하지 않는다. 외부 원본 행 ID는 제안 P4/HC-181이며 구현하지 않았다.
 - 검사 오류 객체의 키·외부 줄 번호 기준(HC-166), Parameters와 Params의 관계, alias의 의미는 이 접점이 확정하지 않는다. 빈 값/없음/미확정을 기본값·PASS로 바꾸지 않는다.
 - 둘레 공백으로 읽지 못했다는 것은 hilbench가 그 행을 같은 이름으로 본다거나 다른 이름으로 본다는 뜻이 아니다(HC-191). 어느 쪽으로도 단정하지 않으며, 호출자가 공백을 지운 이름으로 후보를 다시 골라서는 안 된다.
+
+## 10. 생성 문서의 원천 줄 정체성 (T083 제안)
+
+### 10.1 소유권과 공개 표면
+
+`GeneratedDocument<K>`는 생성 CSV의 연속된 스냅샷과 ID 발급 상태를 소유한다. `K: Clone + Eq + Hash`는 호출자가 가진 **같은 원천 문서 수명 안의 안정 줄 키**다. 순서 비교나 문자열 변환은 요구하지 않는다. `hbs_script::LineId`도 이 조건을 만족하지만 `hbs_doc`은 해당 모듈·형식 문법을 의존하거나 해석하지 않는다. RowId의 값은 여전히 비공개이며 호출자가 값을 정하거나 문자열에서 복원하는 표면은 없다.
+
+| 공개 표면 | 계약 |
+|---|---|
+| `GeneratedDocument::new(bytes: &[u8], sources: &[Option<K>]) -> Result<Self, GeneratedDocumentError>` | 독립된 생성 수명을 시작한다. UTF-8 바이트를 기존 Document와 같은 규칙으로 해석하고 처음 ID를 발급한다 |
+| `regenerate(&mut self, bytes: &[u8], sources: &[Option<K>]) -> Result<(), GeneratedDocumentError>` | 전체 바이트·대응을 먼저 검증한 뒤 새 Document와 ID 대응을 함께 공개한다. 실패는 현재 문서·대응·발급 상태를 모두 그대로 둔다 |
+| `document() -> &Document` | 현재 읽기 문서. 기존 계획·선택·행 조회 접점에 그대로 전달한다 |
+| `snapshot() -> Arc<Document>` | 저렴한 불변 스냅샷. 이후 재생성이나 실패로 기존 스냅샷이 바뀌지 않는다 |
+
+`sources[i]`는 **생성 CSV의 i+1번째 물리 줄**의 원천 키 또는 None이다. 데이터 행만 모은 목록이 아니며 헤더·주석·빈 줄·미확정 줄도 한 항목씩 필요하다. 끝 줄바꿈 뒤의 가상 빈 줄은 없고, BOM은 별도 줄이 아니다. 빈 바이트와 BOM뿐인 입력은 항목 0개다. CRLF는 하나의 줄바꿈이며 CR/LF/혼합/끝 줄바꿈 없음은 기존 해석 규칙을 따른다.
+
+모델은 생성기의 `SourceMap.csv_to_source` 순서대로 각 `source_line`을 **그 생성 당시 원천 Document의 `line_id`**에 연결해 `Vec<Option<LineId>>`를 만든다. 생성 헤더는 None이고, raw·주석·빈 줄도 대응 키를 줄 수 있다. `GeneratedRow`만 순회하면 raw와 미확정 후보를 놓치므로 전체 물리 줄 대응표를 사용한다. source_line이 있는데 원천 줄 ID가 없으면 모델의 불일치로 처리해야 하며 None으로 조용히 바꾸지 않는다.
+
+### 10.2 유지·새 발급·소멸
+
+ID 대응의 기준은 **직전 성공한 재생성**이다. 실패한 시도는 기준을 바꾸지 않는다.
+
+1. 직전·현재 모두 데이터 후보(`Data` 또는 `Unresolved`)이고 Some 키가 같으면 실제 RowId를 유지한다. 내용·번호·명령·WindowTime·물리 줄 번호·순서·Data/Unresolved 분류가 바뀌어도 같다. 키 없는 후보는 매 성공 호출마다 새 ID다. 같은 바이트의 두 raw 공백 줄도 키 순서가 바뀌면 실제 ID 순서가 바뀐다.
+2. 새 키의 후보에는 새 ID를 발급한다. 한 스냅샷의 RowId는 유일하며, 같은 키를 두 물리 줄에 붙이는 입력은 거절한다. 텍스트·번호·명령·파일 순서로 정체성을 추정하지 않는다.
+3. 원천 키가 목록에서 사라지거나 None이 되거나 그 줄이 헤더·주석·빈 줄로 해석되어 후보에서 빠지면 이전 ID를 폐기한다. 이후 같은 키가 다시 데이터 후보가 되어도 새 ID다. 폐기한 ID는 이 생성 수명에서 다른 줄이나 재등장한 같은 키에 재발급하지 않는다. 유지 중인 키와 발급 상한만 기억하고 과거 키를 무한히 보관하지 않는다.
+4. 헤더·주석·빈 줄에는 Some 키가 있어도 RowId를 만들거나 예약하지 않는다. 반면 열린 인용 뒤의 주석·빈 줄처럼 보이는 줄은 기존 해석상 Unresolved 후보이므로 ID 대상이다. 깨진 raw·미지원 명령·미확정 후보를 수정하거나 지우지 않는다.
+5. 공개 전에 `rows`, `LineKind`, `row(id)` 색인, TC·slot의 RowId 참조를 모두 함께 갱신한다. 바이트와 구조 해석·진단은 독립 `Document::parse`와 같고, RowId만 명시한 대응으로 바뀐다. `serialize() == bytes`다.
+
+```rust
+use hbs_doc::{GeneratedDocument, fixtures::generated};
+
+fn generated_example() -> Result<(), hbs_doc::GeneratedDocumentError> {
+    let mut document = GeneratedDocument::new(generated::BASE, generated::BASE_SOURCES)?;
+    let before = document.snapshot();
+    document.regenerate(generated::TARGET, generated::TARGET_SOURCES)?;
+    // TARGET의 첫 raw는 BASE의 두 번째 raw에서 왔다.
+    assert_eq!(document.document().rows()[0].id, before.rows()[2].id);
+    assert_eq!(document.document().serialize(), generated::TARGET);
+    Ok(())
+}
+```
+
+### 10.3 거절과 보장하지 않는 것
+
+검사 순서는 UTF-8 → 물리 줄 수 → 파일 순서의 중복 키 → ID 발급이다. 형식 진단은 Document 안에 그대로 남으며, 형식이 깨졌다는 이유로 생성 문서를 거절하지 않는다.
+
+| `GeneratedDocumentError` | 의미 |
+|---|---|
+| `Parse(ParseError)` | 기존 UTF-8 오류와 정확한 위치·길이. 바이트를 보정하지 않는다 |
+| `MappingLength { physical_lines, entries }` | 대응표 길이가 실제 물리 줄 수와 다르다. 부족·초과를 모두 거절한다 |
+| `DuplicateSource { first_line, duplicate_line }` | 같은 Some 키가 반복된다. 두 위치는 생성 CSV의 1부터인 물리 줄이다. 비데이터 줄에 붙은 키도 검사한다 |
+| `IdentityExhausted` | 새 ID가 필요한데 usize 발급 공간이 없다. 전체 상태는 그대로다. 새 ID가 필요 없는 재생성은 가능하다 |
+
+- 키의 진위를 검증할 원천 문서는 이 모듈에 없다. 길이와 유일성이 맞더라도 잘못 연결한 대응표, 다른 원천 수명의 키, 낡은 생성 결과를 알아내지 못한다. 안정 키를 줄 번호·텍스트 해시로 대체하거나 다른 원천 줄에 재사용하면 안 된다. 모델이 원천 문서 정체성·revision·생성 대응의 일치를 확인한다.
+- 보장은 한 GeneratedDocument 수명에 한정된다. 독립 생성 수명, 독립 파싱, 저장 후 재열기, 다른 Editor의 ID와 비교하거나 영속 식별자로 쓰지 않는다. §2의 일반 파싱·§8의 diff가 두 문서 ID를 연결하지 않는 계약은 그대로다. 이 절의 명시적 생성 세션에서만 후속 스냅샷과 ID 대응을 연결한다.
+- undo/redo·revision·이력 복원은 제공하지 않는다. 원천 undo로 삭제된 키가 돌아와도 **재생성**하면 10.2의 새 ID 정책이다. 보관한 스냅샷은 그때의 ID로 계속 읽을 수 있으나 발급 상태를 되감는 기능은 없다. 원천 편집 이력과 화면 선택의 복원 정책은 모델 계층이 조율한다.
+- `same_content`는 계속 바이트 비교뿐이다. 동일 raw 줄의 교환처럼 바이트가 같아도 ID가 달라질 수 있다. `regenerate`는 무변경 판정이나 revision을 돌려주지 않는다.
+- 이 경로는 CSV 편집 작업이 아니다. 전체 생성 바이트를 다시 해석할 뿐이고, 기존 `Editor::MoveRow` 등의 미확정 경계 거절·지역성·undo 계약을 완화하지 않는다. 스냅샷 복사본을 Editor에 넣으면 별도의 편집 수명이며 그 결과를 생성 수명으로 합치는 API는 없다.
+- 대응표는 원천의 물리 줄 출처만 뜻한다. 실행 행·계획·live 위치·실측의 동일성이나 hilbench 수용을 증명하지 않는다. 기존 HC-146 등은 그대로 **연동 미검증**이다. 새 hilbench 가정은 없다.
+
+### 10.4 비용과 소비자용 시험
+
+매 호출은 전체 바이트를 한 번 해석하고 물리 줄의 키와 후보 행을 순회한다. 기존 파싱·슬롯 색인 비용에 더해 해시 조회 평균 기준으로 줄 수에 비례하는 대응 작업을 한다. 현재 문서·현재 키와 새 문서·새 키를 함께 유지하므로 보조 메모리는 양쪽 입력 크기와 줄 수에 비례한다. 과거 스냅샷은 호출자가 Arc를 보관한 만큼만 남는다. 큰 문서의 백그라운드 실행과 발급 수명 관리는 모델 책임이다.
+
+공용 fixture는 `hbs_doc::fixtures::generated::{BASE, BASE_SOURCES, TARGET, TARGET_SOURCES}` (`src/fixtures.rs`)다. 명백한 가짜 명령·원천 키만 쓰며, 명시적 바이트 표기로 BOM·CRLF/LF/CR·끝 줄바꿈 없음·동일 raw 두 줄을 포함한다. 모델은 파일 IO나 hbs_script 의존 없이 그대로 호출해 접점을 확인할 수 있다.
+
+`tests/generated_contract.rs`는 fixture의 정확한 바이트, 변경/유지/이동/신규/삭제, 동일·서로 다른 raw 이동, 열린 인용, 대응 없는 후보, 비데이터 줄, 재등장·분류 소멸, 잘못된 대응과 UTF-8의 원자적 거절, 실제 행·LineKind·슬롯 조회를 검증한다. 기존 Editor의 미확정 raw 이동 거절도 고정한다. `generated.rs` 내부 시험은 발급 한도에서 부분 상태가 공개되지 않음과 마지막 ID 뒤의 유지/신규 거절을 확인한다.
+
+`tests/generated_properties.rs`는 고정 seed `0x83_01`, 세 그룹 각 256회다. 작은 임의 UTF-8·CSV 조각과 부분 대응에서 바이트 무손실·ID 유일성·독립 재파싱과의 읽기 일치, 최대 8단계의 임의 대응에서 기존 키 유지·폐기 ID 미재발급·잘못된 표의 원자적 거절, 임의 바이트에서 정확한 UTF-8 오류를 검사한다. 사례마다 세션을 버리며 IO·프로세스·네트워크·sleep이나 큰 입력을 사용하지 않는다. 기존 해석·편집 시험의 기대값은 변경하지 않는다.
