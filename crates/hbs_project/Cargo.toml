@@ -21,7 +21,7 @@ gpui = { workspace = true, features = ["test-support"] }
 futures = { version = "=0.3.34", default-features = false, features = ["std", "async-await", "executor"] }
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Com"] }
+windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell"] }
 
 [lints]
 workspace = true

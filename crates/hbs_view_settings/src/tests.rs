@@ -1,0 +1,370 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+// Headless event/fixture pattern: project hbs_ui/text_input_tests.rs; upstream
+// zed e8bc16acee5ae1937600d571d441c4b5d7b0d288,
+// crates/gpui/src/app/test_context.rs (Apache-2.0). See ../NOTICE.md.
+use super::*;
+use gpui::{EntityInputHandler, TestAppContext, VisualTestContext, size};
+use hbs_ui::{focus_scope, install_text_input_keymap};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+#[test]
+fn settings_range_matches_kit_for_every_boundary_and_default() {
+    assert_eq!(FONT_MIN, i32::from(FontSize::MIN.value()));
+    assert_eq!(FONT_MAX, i32::from(FontSize::MAX.value()));
+    assert_eq!(FontSize::UI_DEFAULT.value(), 16);
+    assert_eq!(FontSize::CONTENT_DEFAULT.value(), 15);
+    for value in 0..40 {
+        assert_eq!(
+            FontSize::new(value).is_ok(),
+            (FONT_MIN..=FONT_MAX).contains(&value)
+        );
+    }
+}
+
+struct Sandbox(PathBuf);
+impl Sandbox {
+    fn new() -> Self {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/t067-view-tests");
+        fs::create_dir_all(&root).unwrap();
+        loop {
+            let name = format!(
+                "{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            );
+            let path = std::path::absolute(root.join(name)).unwrap();
+            match fs::create_dir(&path) {
+                Ok(()) => return Self(path),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("{e}"),
+            }
+        }
+    }
+    fn file(&self) -> PathBuf {
+        self.0.join("settings/settings.json")
+    }
+    fn write(&self, text: &str) {
+        fs::create_dir_all(self.file().parent().unwrap()).unwrap();
+        fs::write(self.file(), text).unwrap();
+    }
+}
+impl Drop for Sandbox {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+}
+struct Root {
+    panel: Entity<SettingsPanel>,
+    status: Entity<SettingsStatus>,
+    appearance: Entity<UiAppearance>,
+    focus: FocusHandle,
+}
+impl Render for Root {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        focus_scope(
+            "test-root",
+            &self.focus,
+            self.appearance.read(cx).snapshot(),
+        )
+        .flex()
+        .flex_col()
+        .size_full()
+        .child(div().flex_1().min_h_0().child(self.panel.clone()))
+        .child(div().h(px(32.)).child(self.status.clone()))
+    }
+}
+struct Fixture {
+    root: Entity<Root>,
+    cx: VisualTestContext,
+    sandbox: Sandbox,
+}
+impl Fixture {
+    fn new(text: Option<&str>) -> Self {
+        let sandbox = Sandbox::new();
+        if let Some(text) = text {
+            sandbox.write(text);
+        }
+        let locations = SettingsLocations {
+            settings_directory: Ok(sandbox.0.join("settings")),
+            local_app_data: Ok(sandbox.0.join("fake-local")),
+        };
+        let mut app = TestAppContext::single();
+        app.update(|cx| install_text_input_keymap(cx).unwrap()); // no view keymap is needed
+        let window = app.open_window(size(px(1000.), px(850.)), |window, cx| {
+            let service = cx.new(|cx| SettingsService::new(locations, cx));
+            let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
+            let panel = cx.new(|cx| {
+                SettingsPanel::new(service.clone(), appearance.clone(), "설정 시험", window, cx)
+            });
+            let status = cx.new(|cx| SettingsStatus::new(service, appearance.clone(), cx));
+            Root {
+                panel,
+                status,
+                appearance,
+                focus: cx.focus_handle(),
+            }
+        });
+        let root = window.root(&mut app).unwrap();
+        let cx = VisualTestContext::from_window(window.into(), &app);
+        let mut result = Self { root, cx, sandbox };
+        // TestPlatform starts inactive; activation is a simulated platform
+        // callback, necessary for real focus-in/blur notifications in GPUI.
+        result.cx.update(|window, _| window.activate_window());
+        result.draw();
+        result
+    }
+    fn panel(&mut self) -> Entity<SettingsPanel> {
+        self.cx.update(|_, cx| self.root.read(cx).panel.clone())
+    }
+    fn draw(&mut self) {
+        self.cx.run_until_parked();
+        self.cx.update(|window, cx| window.draw(cx).clear(cx));
+        // GPUI dispatches focus-path changes during paint. Drain the resulting
+        // deferred blur commit and background save before observing the model.
+        self.cx.run_until_parked();
+    }
+    fn command(&mut self, command: SettingsCommand) {
+        let panel = self.panel();
+        self.cx
+            .update(|_, cx| panel.update(cx, |panel, cx| panel.request(command, cx)));
+        self.draw();
+    }
+    fn snapshot(&mut self) -> Arc<SettingsSnapshot> {
+        let panel = self.panel();
+        self.cx
+            .update(|_, cx| panel.read(cx).service.read(cx).snapshot().clone())
+    }
+    fn status(&mut self) -> String {
+        self.cx
+            .update(|_, cx| self.root.read(cx).status.read(cx).text().into())
+    }
+    fn focus_button(&mut self, index: usize) {
+        let panel = self.panel();
+        self.cx.update(|window, cx| {
+            let handle = panel.read(cx).focus[index].clone();
+            window.focus(&handle, cx);
+        });
+        self.draw();
+    }
+    fn input(&mut self, index: usize) -> Entity<TextInput> {
+        let panel = self.panel();
+        self.cx.update(|_, cx| panel.read(cx).inputs[index].clone())
+    }
+    fn focus_input(&mut self, index: usize) {
+        let input = self.input(index);
+        self.cx
+            .update(|window, cx| window.focus(&input.read(cx).focus_handle(cx), cx));
+        self.draw();
+    }
+    fn replace(&mut self, index: usize, text: &str) {
+        let input = self.input(index);
+        self.cx.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                let length = input.value().encode_utf16().count();
+                input.replace_text_in_range(Some(0..length), text, window, cx);
+            })
+        });
+        self.draw();
+    }
+    fn key(&mut self, key: &str) {
+        self.cx.simulate_keystrokes(key);
+        self.draw();
+    }
+}
+
+#[test]
+fn panel_loading_defaults_read_values_and_keyboard_theme_save() {
+    let mut f = Fixture::new(Some(hbs_project::settings::fixtures::ALL));
+    assert!(f.status().contains("읽는 중"));
+    f.command(SettingsCommand::Reload);
+    f.cx.update(|_, cx| {
+        let appearance = f.root.read(cx).appearance.read(cx);
+        assert_eq!(appearance.mode(), ThemeMode::Dark);
+        assert_eq!(appearance.snapshot().metrics.ui_font().value(), 17);
+        assert_eq!(appearance.snapshot().metrics.content_font().value(), 18);
+    });
+    let original = fs::read(f.sandbox.file()).unwrap();
+    // Construction/read/programmatic set_value never count as a user edit.
+    f.focus_input(0);
+    f.focus_button(1);
+    assert_eq!(fs::read(f.sandbox.file()).unwrap(), original);
+    f.key("enter");
+    assert_eq!(f.snapshot().theme(), SettingsTheme::System);
+    assert_eq!(f.snapshot().save, SaveState::Saved);
+    f.command(SettingsCommand::Reload);
+    assert_eq!(f.snapshot().theme(), SettingsTheme::System);
+}
+
+#[test]
+fn committed_path_enter_blur_empty_escape_and_ime_have_distinct_effects() {
+    let mut f = Fixture::new(None);
+    f.command(SettingsCommand::Reload);
+    f.focus_input(0);
+    f.replace(0, "C:\\FAKE-ONLY\\한글 폴더\\tool.exe");
+    assert!(!f.sandbox.file().exists());
+    f.key("enter");
+    let saved = fs::read_to_string(f.sandbox.file()).unwrap();
+    assert!(saved.contains("한글 폴더"));
+    assert!(!saved.contains("\\u"));
+    f.replace(0, "C:\\FAKE-ONLY\\다른 파일.exe");
+    let panel = f.panel();
+    f.cx.update(|window, cx| {
+        let panel = panel.read(cx);
+        assert!(panel.dirty[0], "replacement must be a draft");
+        assert!(
+            panel.inputs[0].read(cx).focus_handle(cx).is_focused(window),
+            "input must have focus before blur"
+        );
+    });
+    f.focus_button(1);
+    assert!(
+        fs::read_to_string(f.sandbox.file())
+            .unwrap()
+            .contains("다른 파일")
+    );
+    f.focus_input(0);
+    f.replace(0, "C:\\FAKE-ONLY\\취소.exe");
+    f.key("escape");
+    f.focus_button(1);
+    assert!(
+        !fs::read_to_string(f.sandbox.file())
+            .unwrap()
+            .contains("취소")
+    );
+    f.focus_input(0);
+    f.replace(0, "");
+    f.key("enter");
+    assert_eq!(f.snapshot().item(SettingKey::Hilbench), &ItemState::Empty);
+    f.replace(0, "C:\\FAKE-ONLY\\");
+    let input = f.input(0);
+    f.cx.update(|window, cx| {
+        input.update(cx, |input, cx| {
+            input.replace_and_mark_text_in_range(None, "한", Some(1..1), window, cx)
+        })
+    });
+    f.key("enter");
+    assert_eq!(f.snapshot().item(SettingKey::Hilbench), &ItemState::Empty);
+    f.cx.update(|window, cx| {
+        input.update(cx, |input, cx| {
+            input.replace_text_in_range(None, "한.exe", window, cx)
+        })
+    });
+    f.key("enter");
+    assert!(
+        fs::read_to_string(f.sandbox.file())
+            .unwrap()
+            .contains("한.exe")
+    );
+}
+
+#[test]
+fn status_item_exposes_invalid_broken_conflict_unavailable_and_unsaved() {
+    let mut f = Fixture::new(Some("{\"theme\":\"Dark\",\"ui_font_size\":11}"));
+    f.command(SettingsCommand::Reload);
+    assert!(f.status().contains("이 버전이 모르는 값"));
+    assert!(f.status().contains("Dark"));
+    assert!(f.status().contains("기본값으로 그림"));
+    f.sandbox.write("{bad");
+    f.command(SettingsCommand::Reload);
+    assert!(f.status().contains("깨진 설정 파일"));
+    f.focus_button(2);
+    f.key("enter");
+    assert_eq!(fs::read_to_string(f.sandbox.file()).unwrap(), "{bad");
+    f.sandbox.write("{\"theme\":\"light\"}");
+    f.command(SettingsCommand::Reload);
+    f.sandbox.write("{\"theme\":\"dark\"}");
+    f.focus_button(1);
+    f.key("enter");
+    assert!(f.status().contains("파일이 밖에서 바뀜"));
+    assert_eq!(f.snapshot().theme(), SettingsTheme::Dark);
+    let permissions = fs::metadata(f.sandbox.file()).unwrap().permissions();
+    let mut readonly = permissions.clone();
+    readonly.set_readonly(true);
+    fs::set_permissions(f.sandbox.file(), readonly).unwrap();
+    f.focus_button(2);
+    f.key("enter");
+    assert!(f.status().contains("저장 안 됨"));
+    assert_eq!(f.snapshot().theme(), SettingsTheme::Light);
+    fs::set_permissions(f.sandbox.file(), permissions).unwrap();
+    f.command(SettingsCommand::Reload);
+    assert!(f.status().contains("파일의 값으로 돌아옴"));
+    fs::remove_file(f.sandbox.file()).unwrap();
+    fs::create_dir(f.sandbox.file()).unwrap();
+    f.command(SettingsCommand::Reload);
+    assert!(f.status().contains("설정 파일 사용 불가"));
+}
+
+#[test]
+fn font_boundaries_invalid_steps_tab_cycle_and_unknown_virtualization() {
+    let mut f = Fixture::new(Some("{\"ui_font_size\":12,\"buffer_font_size\":24}"));
+    f.command(SettingsCommand::Reload);
+    let initial = fs::read(f.sandbox.file()).unwrap();
+    f.focus_button(5);
+    f.key("enter");
+    f.focus_button(9);
+    f.key("enter");
+    assert_eq!(fs::read(f.sandbox.file()).unwrap(), initial);
+    f.focus_button(6);
+    f.key("enter");
+    assert_eq!(f.snapshot().font(SettingKey::UiFont), 13);
+    f.sandbox.write("{\"ui_font_size\":11}");
+    f.command(SettingsCommand::Reload);
+    f.focus_button(6);
+    f.key("enter");
+    assert_eq!(
+        fs::read_to_string(f.sandbox.file()).unwrap(),
+        "{\"ui_font_size\":11}"
+    );
+    f.focus_button(7);
+    f.key("enter");
+    assert_eq!(f.snapshot().font(SettingKey::UiFont), 16);
+    let text = format!(
+        "{{{}}}",
+        (0..1000)
+            .map(|i| format!("\"unknown{i}\":\"한글{i}\""))
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    f.sandbox.write(&text);
+    f.command(SettingsCommand::Reload);
+    let panel = f.panel();
+    f.cx.update(|_, cx| {
+        let panel = panel.read(cx);
+        assert_eq!(panel.unknown.read(cx).count(), 1000);
+        assert!(panel.unknown.read(cx).frame().constructed < 30);
+    });
+    // 16 buttons + 5 inputs + one virtual list. Region boundaries are skipped.
+    f.focus_button(0);
+    let header = f.cx.debug_bounds("settings-header").unwrap();
+    let mut seen = std::collections::HashSet::new();
+    for _ in 0..22 {
+        f.cx.update(|window, cx| {
+            let panel = panel.read(cx);
+            for (i, handle) in panel.focus.iter().enumerate() {
+                if handle.is_focused(window) {
+                    seen.insert(i);
+                }
+            }
+            for (i, input) in panel.inputs.iter().enumerate() {
+                if input.read(cx).focus_handle(cx).is_focused(window) {
+                    seen.insert(16 + i);
+                }
+            }
+            if panel.unknown.read(cx).focus_handle(cx).is_focused(window) {
+                seen.insert(21);
+            }
+        });
+        f.key("tab");
+    }
+    assert_eq!(seen.len(), 22);
+    assert_eq!(f.cx.debug_bounds("settings-header").unwrap(), header);
+    f.cx.update(|window, cx| assert!(panel.read(cx).focus[0].is_focused(window)));
+}
