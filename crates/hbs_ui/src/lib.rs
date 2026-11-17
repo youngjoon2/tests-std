@@ -15,7 +15,7 @@ mod tooltip;
 
 pub use appearance::{UiAppearance, UiStyle};
 pub use button::{Button, StatusLabel, StatusTone};
-pub use focus::{focus_handle, focus_scope, restore_hidden_focus};
+pub use focus::{FocusRegion, focus_handle, focus_scope, restore_hidden_focus};
 pub use tooltip::{Tooltip, TruncatedLabel};
 
 #[cfg(test)]

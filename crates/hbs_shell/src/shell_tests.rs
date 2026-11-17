@@ -1,0 +1,418 @@
+// Headless GPUI fixture APIs: Apache-2.0 sources listed in ../NOTICE.md.
+#![allow(clippy::unwrap_used, clippy::expect_used)] // Assertions deliberately fail the test.
+use super::*;
+use crate::{Panel, StatusItem, install_keymap};
+use gpui::{
+    App, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, size, solid_background,
+};
+use hbs_ui::metrics::FontSize;
+use std::cell::Cell;
+
+struct FakePanel {
+    appearance: Entity<UiAppearance>,
+    focus: [FocusHandle; 2],
+}
+impl Render for FakePanel {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(Button::new(
+                "one",
+                "첫째",
+                &self.focus[0],
+                self.appearance.clone(),
+            ))
+            .child(Button::new(
+                "two",
+                "둘째",
+                &self.focus[1],
+                self.appearance.clone(),
+            ))
+    }
+}
+fn fake(appearance: Entity<UiAppearance>, cx: &mut App) -> Entity<FakePanel> {
+    cx.new(|cx| FakePanel {
+        appearance,
+        focus: [focus_handle(1, cx), focus_handle(2, cx)],
+    })
+}
+struct FakeStatus {
+    appearance: Entity<UiAppearance>,
+    focus: FocusHandle,
+}
+impl Render for FakeStatus {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        Button::new(
+            "status-button",
+            "상태 항목",
+            &self.focus,
+            self.appearance.clone(),
+        )
+    }
+}
+struct Fixture {
+    view: Entity<Shell>,
+    cx: VisualTestContext,
+    activated: Rc<Cell<usize>>,
+}
+impl Fixture {
+    fn new(cx: &mut TestAppContext, with_panels: bool, saved: Option<LayoutState>) -> Self {
+        let activated = Rc::new(Cell::new(0));
+        let count = activated.clone();
+        let prepared = PreparedLayout::prepare(saved, &[Rect::new(0., 0., 1920., 1080.)]).unwrap();
+        let handle = cx.open_window(size(px(1280.), px(800.)), move |window, cx| {
+            install_keymap(cx);
+            let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
+            let mut registry = Registry::default();
+            if with_panels {
+                for region in Region::ALL {
+                    for i in 0..if region == Region::Center {
+                        12
+                    } else if region == Region::Bottom {
+                        2
+                    } else {
+                        1
+                    } {
+                        let a = appearance.clone();
+                        registry
+                            .add_panel(Panel::new(
+                                format!("p{}-{i}", region.index()),
+                                format!("이름 {i} 한글 English 긴 이름"),
+                                region,
+                                move |_, cx| fake(a, cx),
+                            ))
+                            .unwrap();
+                    }
+                }
+                let a = appearance.clone();
+                registry
+                    .add_status(StatusItem::new("status-a", move |_, cx| {
+                        cx.new(|cx| FakeStatus {
+                            appearance: a,
+                            focus: focus_handle(0, cx),
+                        })
+                    }))
+                    .unwrap();
+            }
+            registry
+                .add_menu("항목 하나", move |_, _| count.set(count.get() + 1))
+                .unwrap();
+            Shell::new(registry, appearance, prepared, window, cx)
+        });
+        let view = handle.root(cx).unwrap();
+        let mut this = Self {
+            view,
+            cx: VisualTestContext::from_window(handle.into(), cx),
+            activated,
+        };
+        // TestPlatform starts inactive. Focus notifications deliberately omit
+        // inactive paths, so activate only this fake window before sending keys.
+        this.cx.update(|w, _| w.activate_window());
+        this.draw();
+        this.draw();
+        this
+    }
+    fn draw(&mut self) {
+        self.cx.update(|w, cx| w.draw(cx).clear(cx));
+        self.cx.run_until_parked();
+    }
+    fn key(&mut self, key: &str) {
+        self.cx.simulate_keystrokes(key);
+        self.draw();
+    }
+    fn frame(&self) -> ShellFrame {
+        self.view.read_with(&self.cx, |s, _| s.frame())
+    }
+    fn state(&self) -> LayoutState {
+        self.view.read_with(&self.cx, |s, _| s.state())
+    }
+    fn focus_region(&mut self, r: Region) {
+        self.cx.update(|w, cx| {
+            let f = self.view.read(cx).regions[r.index()].focus_handle();
+            w.focus(&f, cx);
+        });
+        self.draw();
+    }
+}
+
+#[gpui::test]
+fn painted_geometry_title_activation_and_native_hit_areas(cx: &mut TestAppContext) {
+    let mut f = Fixture::new(cx, true, None);
+    for font in [12, 16, 24] {
+        f.cx.update(|w, cx| {
+            let a = f.view.read(cx).appearance.clone();
+            a.update(cx, |a, cx| {
+                a.set_fonts(FontSize::new(font).unwrap(), FontSize::CONTENT_DEFAULT, cx)
+            });
+            w.activate_window();
+        });
+        f.draw();
+        f.draw();
+        let frame = f.frame();
+        let layout = f.view.read_with(&f.cx, |s, _| s.layout());
+        for i in 0..5 {
+            assert_eq!(
+                frame.regions[i], layout.regions[i],
+                "region {i}, font {font}"
+            );
+        }
+        for i in 0..4 {
+            assert_eq!(frame.splitters[i], layout.splitters[i], "splitter {i}");
+        }
+        let drag = frame.title_drag.unwrap();
+        let controls = frame.controls.map(Option::unwrap);
+        for control in controls {
+            assert!(drag.x + drag.width <= control.x);
+        }
+        assert!(controls[0].x + controls[0].width <= controls[1].x);
+        assert!(controls[1].x + controls[1].width <= controls[2].x);
+        assert_eq!(frame.title_token, Token::TitleBarBackground);
+        f.cx.deactivate_window();
+        f.draw();
+        assert_eq!(f.frame().title_token, Token::TitleBarInactiveBackground);
+        f.cx.update(|w, cx| {
+            let style = f.view.read(cx).appearance.read(cx).snapshot();
+            assert!(w.painted_quads().iter().any(|q| q.background
+                == solid_background(style.theme.color(Token::TitleBarInactiveBackground))));
+        });
+    }
+}
+
+#[gpui::test]
+fn tabs_registration_notifications_and_state_roundtrip(cx: &mut TestAppContext) {
+    let mut f = Fixture::new(cx, true, None);
+    assert_eq!(f.state().regions[1].active_panel.as_deref(), Some("p1-0"));
+    let notifications = Rc::new(RefCell::new(Vec::new()));
+    let received = notifications.clone();
+    let subscription = f.cx.update(|_, cx| {
+        cx.subscribe(&f.view, move |_, e: &LayoutChanged, _| {
+            received.borrow_mut().push(e.state.clone())
+        })
+    });
+    let center = f.frame().regions[1].unwrap();
+    // Page controls occupy 32 DIP. The second visible tab begins after one 160-DIP tab.
+    f.cx.simulate_click(
+        point(px(center.x + 32. + 160. + 20.), px(center.y + 16.)),
+        Modifiers::none(),
+    );
+    f.draw();
+    assert_eq!(f.frame().active_panels[1].as_deref(), Some("p1-1"));
+    assert_eq!(f.state().regions[1].active_panel.as_deref(), Some("p1-1"));
+    f.key("end");
+    assert_eq!(f.frame().active_panels[1].as_deref(), Some("p1-11"));
+    let bottom = f.frame().regions[3].unwrap();
+    f.cx.simulate_click(
+        point(px(bottom.x + 180.), px(bottom.y + 16.)),
+        Modifiers::none(),
+    );
+    f.draw();
+    assert_eq!(f.frame().active_panels[3].as_deref(), Some("p3-1"));
+    assert_eq!(notifications.borrow().last(), Some(&f.state()));
+    let restored = Fixture::new(cx, true, Some(f.state()));
+    assert_eq!(restored.state(), f.state());
+    assert_eq!(restored.frame().active_panels, f.frame().active_panels);
+    drop(subscription);
+}
+
+#[gpui::test]
+fn separators_drag_preferences_and_reopen_without_losing_them(cx: &mut TestAppContext) {
+    let mut f = Fixture::new(cx, false, None);
+    for i in 0..4 {
+        let before = f.state();
+        let rect = f.frame().splitters[i].unwrap();
+        let origin = point(px(rect.x + rect.width / 2.), px(rect.y + rect.height / 2.));
+        let moved = if i < 2 {
+            origin + point(px(16.), px(0.))
+        } else {
+            origin + point(px(0.), px(16.))
+        };
+        f.cx.simulate_mouse_down(origin, MouseButton::Left, Modifiers::none());
+        f.cx.simulate_mouse_move(moved, MouseButton::Left, Modifiers::none());
+        f.draw();
+        // A second movement verifies that recomputing layout did not cancel dragging.
+        let end = if i < 2 {
+            moved + point(px(16.), px(0.))
+        } else {
+            moved + point(px(0.), px(16.))
+        };
+        f.cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+        f.draw();
+        let r = [
+            Region::Left,
+            Region::Right,
+            Region::Bottom,
+            Region::Auxiliary,
+        ][i];
+        let expected = before.regions[r.index()].preferred.value() + if i == 0 { 2. } else { -2. };
+        assert_eq!(
+            f.state().regions[r.index()].preferred.value(),
+            expected,
+            "split {i}"
+        );
+        f.cx.update(|w, cx| f.view.update(cx, |s, cx| s.set_open(r, false, w, cx)));
+        f.draw();
+        assert!(f.frame().regions[r.index()].is_none());
+        f.cx.update(|w, cx| f.view.update(cx, |s, cx| s.set_open(r, true, w, cx)));
+        f.draw();
+        assert_eq!(f.state().regions[r.index()].preferred.value(), expected);
+    }
+}
+
+#[gpui::test]
+fn region_keys_recover_hidden_focus_and_reveal_status_items(cx: &mut TestAppContext) {
+    let mut f = Fixture::new(cx, true, None);
+    f.focus_region(Region::Center);
+    f.key("tab");
+    for _ in 0..8 {
+        f.key("tab");
+        f.cx.update(|w, cx| {
+            assert!(
+                f.view.read(cx).regions[1]
+                    .focus_handle()
+                    .contains_focused(w, cx)
+            )
+        });
+    }
+    f.key("ctrl-alt-right");
+    f.cx.update(|w, cx| assert!(f.view.read(cx).regions[2].focus_handle().is_focused(w)));
+    let prefs = f.state().regions.clone();
+    f.cx.simulate_resize(size(px(640.), px(800.)));
+    f.draw();
+    assert_eq!(f.state().normal_bounds.width, 640.);
+    f.cx.update(|w, cx| assert!(f.view.read(cx).regions[1].focus_handle().is_focused(w)));
+    assert_eq!(f.state().regions, prefs);
+    f.cx.simulate_resize(size(px(400.), px(320.)));
+    f.draw();
+    f.cx.update(|w, cx| {
+        let h = f.view.read(cx).status_focus.focus_handle();
+        w.focus(&h, cx);
+    });
+    f.draw();
+    for _ in 0..5 {
+        f.key("tab");
+    }
+    f.draw();
+    f.cx.update(|w, cx| {
+        let s = f.view.read(cx);
+        assert!(s.toggles[4].is_focused(w));
+        assert!(
+            s.status_scroll.offset().x < px(0.),
+            "offset {:?}; max {:?}; viewport {:?}; item {:?}",
+            s.status_scroll.offset(),
+            s.status_scroll.max_offset(),
+            s.status_scroll.bounds(),
+            s.status_scroll.bounds_for_item(4),
+        );
+    });
+    let button = f.cx.debug_bounds("shell-toggle-4").unwrap();
+    let viewport = f.cx.debug_bounds("shell-status-scroll").unwrap();
+    assert!(button.left() >= viewport.left() && button.right() <= viewport.right());
+    f.key("enter");
+    assert!(!f.state().regions[4].open);
+    f.key("tab");
+    f.draw();
+    f.cx.update(|w, cx| {
+        let s = f.view.read(cx);
+        assert!(s.status[0].focus.contains_focused(w, cx));
+        let item = s.status_scroll.bounds_for_item(6).unwrap();
+        let viewport = s.status_scroll.bounds();
+        let offset = s.status_scroll.offset().x;
+        assert!(item.left() + offset >= viewport.left());
+        assert!(item.right() + offset <= viewport.right());
+    });
+    f.cx.simulate_resize(size(px(1280.), px(800.)));
+    f.draw();
+    assert_eq!(
+        f.view.read_with(&f.cx, |s, _| s.layout.visibility[4]),
+        Visibility::Closed
+    );
+    // Resizing without changing focus must also reveal the registered item.
+    f.cx.simulate_resize(size(px(400.), px(320.)));
+    f.draw();
+    f.draw();
+    f.cx.update(|w, cx| {
+        let s = f.view.read(cx);
+        assert!(s.status[0].focus.contains_focused(w, cx));
+        let item = s.status_scroll.bounds_for_item(6).unwrap();
+        let viewport = s.status_scroll.bounds();
+        assert!(item.right() + s.status_scroll.offset().x <= viewport.right());
+    });
+    f.cx.update(|w, cx| {
+        let a = f.view.read(cx).appearance.clone();
+        a.update(cx, |a, cx| {
+            a.set_fonts(FontSize::MAX, FontSize::CONTENT_DEFAULT, cx)
+        });
+        w.resize(size(px(400.), px(320.)));
+    });
+    f.cx.simulate_resize(size(px(400.), px(320.)));
+    f.draw();
+    assert!(f.frame().too_small);
+}
+
+#[gpui::test]
+fn reserved_keys_menu_and_empty_state_are_real_events(cx: &mut TestAppContext) {
+    let mut f = Fixture::new(cx, false, None);
+    let before = f.state();
+    assert!(f.frame().active_panels.iter().all(Option::is_none));
+    for key in crate::RESERVED_KEYS {
+        f.key(key);
+        assert!(!f.view.read_with(&f.cx, |s, cx| s.menu.read(cx).is_open()));
+    }
+    assert_eq!(f.state(), before);
+    assert_eq!(f.activated.get(), 0);
+    f.key("ctrl-alt-m");
+    assert!(f.view.read_with(&f.cx, |s, cx| s.menu.read(cx).is_open()));
+    f.key("tab");
+    f.key("shift-tab");
+    assert!(f.view.read_with(&f.cx, |s, cx| s.menu.read(cx).is_open()));
+    f.key("ctrl-alt-right");
+    assert!(!f.view.read_with(&f.cx, |s, cx| s.menu.read(cx).is_open()));
+    f.cx.update(|w, cx| assert!(f.view.read(cx).regions[0].focus_handle().is_focused(w)));
+    f.key("ctrl-alt-m");
+    f.key("escape");
+    assert!(!f.view.read_with(&f.cx, |s, cx| s.menu.read(cx).is_open()));
+    f.cx.update(|w, cx| assert!(f.view.read(cx).menu.read(cx).focus_handle().is_focused(w)));
+    f.key("enter");
+    f.key("enter");
+    assert_eq!(f.activated.get(), 1);
+    f.key("tab");
+    f.cx.update(|w, cx| {
+        let s = f.view.read(cx);
+        assert!(s.title_focus.focus_handle().contains_focused(w, cx));
+        let style = s.appearance.read(cx).snapshot();
+        assert!(
+            w.painted_quads()
+                .iter()
+                .any(|q| q.border_color == style.theme.color(Token::BorderFocused))
+        );
+    });
+}
+
+#[gpui::test]
+fn restored_closed_center_starts_with_visible_focus(cx: &mut TestAppContext) {
+    let mut saved = LayoutState::default();
+    saved.regions[Region::Center.index()].open = false;
+    let mut f = Fixture::new(cx, false, Some(saved.clone()));
+    f.cx.update(|w, cx| {
+        assert!(f.view.read(cx).status_focus.focus_handle().is_focused(w));
+    });
+    assert_eq!(f.state(), saved);
+    f.key("tab");
+    f.cx.update(|w, cx| assert!(f.view.read(cx).toggles[0].is_focused(w)));
+}
+
+#[gpui::test]
+fn rejected_state_stays_available_and_error_is_visible(cx: &mut TestAppContext) {
+    let bad = LayoutState {
+        version: 10,
+        ..LayoutState::default()
+    };
+    let f = Fixture::new(cx, false, Some(bad.clone()));
+    f.view.read_with(&f.cx, |s, _| {
+        assert_eq!(s.rejected_state().unwrap().original, bad);
+        assert!(s.restore_message.as_ref().unwrap().contains("10"));
+        assert_eq!(s.state(), LayoutState::default());
+    });
+}

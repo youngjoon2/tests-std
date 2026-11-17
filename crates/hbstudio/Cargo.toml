@@ -8,6 +8,8 @@ publish.workspace = true
 [dependencies]
 gpui.workspace = true
 gpui_platform.workspace = true
+hbs_ui = { path = "../hbs_ui" }
+hbs_shell = { path = "../hbs_shell" }
 
 [lints]
 workspace = true

@@ -6,7 +6,9 @@
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-use gpui::{App, AppContext, Empty, WindowHandle, WindowOptions};
+use gpui::{App, AppContext, WindowHandle};
+use hbs_shell::{PreparedLayout, Registry, Shell, install_keymap};
+use hbs_ui::{UiAppearance, metrics::FontSize, theme::ThemeMode};
 use std::{cell::Cell, process::ExitCode, rc::Rc};
 
 fn main() -> ExitCode {
@@ -33,7 +35,7 @@ fn main() -> ExitCode {
 fn initialize(
     cx: &mut App,
     mut quit: impl FnMut(&mut App) + 'static,
-) -> Result<WindowHandle<Empty>, String> {
+) -> Result<WindowHandle<Shell>, String> {
     cx.on_window_closed(move |cx, _| {
         if cx.windows().is_empty() {
             quit(cx);
@@ -41,9 +43,24 @@ fn initialize(
     })
     .detach();
 
-    cx.open_window(WindowOptions::default(), |window, cx| {
+    install_keymap(cx);
+    let prepared = PreparedLayout::for_app(None, cx).map_err(|e| e.to_string())?;
+    let mut registry = Registry::default();
+    registry
+        .add_menu("종료", |_, cx| cx.quit())
+        .map_err(|e| e.to_string())?;
+    cx.open_window(prepared.window_options(), move |window, cx| {
         window.set_window_title("hbstudio");
-        cx.new(|_| Empty)
+        let appearance = cx.new(|cx| {
+            UiAppearance::new(
+                ThemeMode::System,
+                FontSize::UI_DEFAULT,
+                FontSize::CONTENT_DEFAULT,
+                window,
+                cx,
+            )
+        });
+        cx.new(|cx| Shell::new(registry, appearance, prepared, window, cx))
     })
     .map_err(|error| format!("failed to open the main window: {error:#}"))
 }
@@ -51,12 +68,12 @@ fn initialize(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{TestAppContext, VisualTestContext};
+    use gpui::{Empty, TestAppContext, VisualTestContext, WindowOptions};
 
     // These expectations are test assertions; production errors remain Results.
     #[allow(clippy::expect_used)]
     #[gpui::test]
-    fn opens_one_named_empty_window_and_requests_quit_after_close(cx: &mut TestAppContext) {
+    fn opens_one_named_window_and_requests_quit_after_close(cx: &mut TestAppContext) {
         let quit_requests = Rc::new(Cell::new(0));
         let observed_requests = quit_requests.clone();
         let window = cx

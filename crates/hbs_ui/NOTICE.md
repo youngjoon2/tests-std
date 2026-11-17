@@ -68,6 +68,7 @@ above, under Apache-2.0 (full license `assets/LICENSE-GPUI-APACHE`):
 |---|---|
 | `src/appearance.rs` | `crates/gpui/src/app/context.rs` |
 | `src/button.rs`, `src/focus.rs`, `src/tooltip.rs` | `crates/gpui/examples/tab_stop.rs`, `crates/gpui/src/elements/div.rs` |
+| `src/focus.rs` (`FocusRegion`, T055 addition) | `crates/gpui/src/window.rs`, `crates/gpui/src/elements/canvas.rs` |
 | `src/list.rs`, `src/split.rs` | `crates/gpui/src/elements/uniform_list.rs`, `crates/gpui/src/elements/canvas.rs`, `crates/gpui/src/window.rs`, `crates/gpui/src/app/test_context.rs` |
 | `src/tabs.rs`, `src/menu.rs` | `crates/gpui/examples/tab_stop.rs`, `crates/gpui/examples/popover.rs`, `crates/gpui/src/elements/canvas.rs`, `crates/gpui/src/elements/anchored.rs`, `crates/gpui/src/elements/uniform_list.rs`, `crates/gpui/src/app/test_context.rs`, `crates/gpui/src/window.rs` |
 | `src/label_text.rs` | `crates/gpui/src/elements/text.rs`, `crates/gpui/src/text_system/line.rs`, `crates/gpui/src/window.rs` |
