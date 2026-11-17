@@ -4,24 +4,39 @@ use hbs_plan::{Basis, Issue, OrderGap, PlannedRow, PlannedSlot, SlotKey};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     Plan,
+    Live,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     PlanReplay,
+    Live,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProgressUnit {
     Command,
+    SlotBoundary,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Location {
     SlotBoundary(SlotKey),
-    Command { slot: SlotKey, row: RowId },
+    Command {
+        slot: SlotKey,
+        row: RowId,
+    },
     SlotEnd(SlotKey),
     PlanEnd,
+    /// Observed running slot; never a command location.
+    RunningSlot(SlotKey),
+    /// Original slot tokens and their observation remain in LivePosition::evidence.
+    SlotOutsidePlan {
+        phase: crate::LivePhase,
+    },
+    BetweenSlots,
+    LiveUnknown,
+    JobEnd,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,6 +49,8 @@ pub enum Freshness {
 pub enum SessionState {
     Paused,
     Stopped,
+    Running,
+    Unknown,
 }
 
 /// Borrowed facts prevent copying a slot's rows and evidence at every step.
@@ -88,19 +105,21 @@ pub enum Unavailable<'a> {
     },
     /// 진행이 즉시 끝나 멈출 대상이 없다 (ux 7 L203).
     NoPauseTarget,
+    Live(crate::LiveUnavailable<'a>),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OperationOutcome<'a> {
+    Requested(crate::ControlRequest),
     Moved { hit_breakpoints: &'a [RowId] },
     Stopped,
     Unavailable(Unavailable<'a>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OperationResult<'a> {
+pub struct OperationResult<'a, P = Position<'a>> {
     pub source: Source,
-    pub position: Position<'a>,
+    pub position: P,
     pub outcome: OperationOutcome<'a>,
     /// Unknown-order interiors bypassed by this move, with their original reasons.
     /// Arriving at such a boundary does not yet bypass its interior.
