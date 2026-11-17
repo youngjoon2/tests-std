@@ -2202,7 +2202,11 @@ dependencies = [
 name = "hbs_project"
 version = "0.1.0"
 dependencies = [
+ "futures",
  "hbs_doc",
+ "hbs_hilbench",
+ "hbs_rpc",
+ "serde_json",
  "windows 0.62.2",
 ]
 

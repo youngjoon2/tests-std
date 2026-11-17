@@ -62,14 +62,62 @@ fn selected_junction_root_preserves_listing_contract_and_rejects_missing_target(
     );
 }
 
-struct AclGuard<'a>(&'a Tree);
+struct AclGuard<F: FnMut() -> Result<(), String>>(F);
 
-impl Drop for AclGuard<'_> {
+impl<F: FnMut() -> Result<(), String>> Drop for AclGuard<F> {
     fn drop(&mut self) {
-        run_script(
-            &self.0.root,
-            "delete-acl.ps1",
-            &[OsStr::new("Restore"), self.0.file.file_name().unwrap()],
+        if let Err(error) = (self.0)() {
+            if std::thread::panicking() {
+                // A failed diagnostic write must not replace the original panic either.
+                let _ = std::io::Write::write_fmt(
+                    &mut std::io::stderr().lock(),
+                    format_args!("ACL restoration failed while unwinding: {error}\n"),
+                );
+            } else {
+                panic!("ACL restoration failed: {error}");
+            }
+        }
+    }
+}
+
+fn restore_acl(tree: &Tree) -> Result<(), String> {
+    let file_name = tree
+        .file
+        .file_name()
+        .ok_or_else(|| "ACL restoration: missing fixture filename".to_owned())?;
+    try_run_script(
+        &tree.root,
+        "delete-acl.ps1",
+        &[OsStr::new("Restore"), file_name],
+    )
+}
+
+#[test]
+fn acl_restore_failure_preserves_original_panic_and_fails_normal_drop() {
+    // T053 decision 9 / T051 F1: injected failures exercise Drop without a process.
+    for unwinding in [false, true] {
+        let calls = std::cell::Cell::new(0);
+        let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = AclGuard(|| {
+                calls.set(calls.get() + 1);
+                Err("fake restore failure".to_owned())
+            });
+            assert!(!unwinding, "fake original assertion");
+        }))
+        .unwrap_err();
+        assert_eq!(calls.get(), 1);
+        let message = panic
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| panic.downcast_ref::<&str>().copied())
+            .unwrap();
+        assert_eq!(
+            message,
+            if unwinding {
+                "fake original assertion"
+            } else {
+                "ACL restoration failed: fake restore failure"
+            }
         );
     }
 }
@@ -79,7 +127,7 @@ fn readable_file_with_both_delete_rights_denied_can_open_but_cannot_save() {
     // T051 decision 1 / AC 3 (P3b): deny DELETE on the file AND
     // FILE_DELETE_CHILD on its parent. All ACL changes are fixture-local.
     let tree = Tree::new(b"fake original");
-    let guard = AclGuard(&tree); // Restore even if setup or an assertion fails.
+    let guard = AclGuard(|| restore_acl(&tree)); // Restore even if setup or an assertion fails.
     run_script(
         &tree.root,
         "delete-acl.ps1",
