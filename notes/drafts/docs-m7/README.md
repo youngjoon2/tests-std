@@ -9,6 +9,7 @@
 | 파일 | 바뀐 것 |
 |---|---|
 | `docs/contracts/assumed-contract.md` | 15절에 HC-231~HC-235(상태 "제안"). HC-178 끝에 "자세한 꼴은 HC-231~HC-235" 한 문장 |
+| `docs/contracts/proposals/P1-debug-control.md` | 매니저 결정(2026-11-18): 3절 capability 예시의 `modes`를 `["mock", "hardware"]`로, `modes` 행에 "MCP mock과 hardware 둘 다 요청"과 그 이유, 13절 4를 "어느 모드를 지원하는지 알려 달라"(mock의 `mode` 표기 포함)로 |
 
 ## 행의 짜임
 
@@ -24,7 +25,7 @@
 
 - **필수·선택은 Studio가 정했다.** P1의 JSON은 형태를 보이는 예시다(P1 머리말). 행은 HC-196 꼴(필수 누락·`null`·다른 타입·겹친 키는 형태 오류)로 적었다. 받은 값이 다르면 행을 고친다(16절).
 - **capability는 CLI, 제어는 MCP다.** 둘이 어긋나면 사용 불가로 둔다(HC-231 ⑥).
-- **mock만이다.** HC-169의 `mock` 글자가 `modes`에 있어야 한다. P1 3절의 예시는 `["hardware"]`이므로, 그대로 받아들여지면 mock에서는 사용 불가가 된다(P1 13절 4). 대역은 `["mock"]`을 낸다.
+- **Studio의 디버그 실행은 mock만이다(M7).** HC-169의 `mock` 글자가 `modes`에 있어야 한다. P1은 이제 mock과 hardware 둘 다를 요청한다(3절 예시 `["mock", "hardware"]`, 13절 4). 대역은 `["mock"]`을 낸다. hardware 디버그 실행은 M7 밖이다.
 - **이벤트 `seq`의 빠짐을 형태 오류로 했다**(HC-235). P1 7절의 "1부터 빠짐없이"를 그대로 옮긴 것이다. `limit`으로 잘린 응답도 이어진 범위이므로 해당하지 않는다.
 - **정지 한도 초과의 terminal 값은 정하지 않았다**(HC-234, P1 13절 5). 클라이언트는 받은 status와 원문 그대로 둔다.
 - `source_line`은 P4가 받아들여지기 전까지 원문 보존만이다(HC-235, HC-181).
