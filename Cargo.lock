@@ -2211,6 +2211,7 @@ dependencies = [
  "hbs_debug",
  "hbs_doc",
  "hbs_hilbench",
+ "hbs_knowledge_mcp",
  "hbs_plan",
  "hbs_rpc",
  "hbs_script",

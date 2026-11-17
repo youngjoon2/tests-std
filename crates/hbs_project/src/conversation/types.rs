@@ -1,0 +1,261 @@
+use super::*;
+use hbs_agent::{acp, conversation as agent};
+use std::{collections::VecDeque, ffi::OsString};
+
+// ST-3: bounded in-memory evidence, not a persistent conversation archive.
+pub const EVENT_LIMIT: usize = 128;
+pub const TURN_LIMIT: usize = 8;
+pub const ATTACHMENT_LIMIT: usize = 8;
+pub const MCP_INHERITANCE: &str = "이 에이전트는 사용자 설정의 MCP 서버를 함께 띄울 수 있습니다. 그 서버의 도구는 Studio가 막지 못합니다";
+pub const UNVERIFIED_ISOLATION: &str = "연동 미검증";
+pub const FORMAT_UNDECIDED: &str = "AI가 쓰는 파일 형식 미정(F5, ux.md 10절)";
+
+/// Resolved by assembly (A4). No vendor-dependent defaults or discovery.
+#[derive(Clone, Debug)]
+pub struct LaunchRequest {
+    pub agent_name: String,
+    pub executable: PathBuf,
+    pub args: Vec<OsString>,
+    pub environment: Vec<(OsString, OsString)>,
+    pub meta: Option<Box<hbs_rpc::RawValue>>,
+    pub isolation_options: Vec<String>,
+    pub knowledge_executable: PathBuf,
+}
+#[derive(Clone, Debug)]
+pub struct LaunchNotice {
+    pub agent_name: String,
+    pub isolation_options: Vec<String>,
+}
+impl LaunchNotice {
+    pub fn inheritance(&self) -> &'static str {
+        MCP_INHERITANCE
+    }
+    pub fn isolation_verification(&self) -> &'static str {
+        UNVERIFIED_ISOLATION
+    }
+}
+impl LaunchRequest {
+    pub fn notice(&self) -> LaunchNotice {
+        LaunchNotice {
+            agent_name: self.agent_name.clone(),
+            isolation_options: self.isolation_options.clone(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct TurnId(pub u64);
+
+#[derive(Clone, Debug)]
+pub enum Rejection {
+    AlreadyOpen,
+    ConfirmationRequired,
+    Knowledge {
+        state: KnowledgeState,
+        failure: Option<Arc<crate::knowledge::KnowledgeFailure>>,
+    },
+    SupplyMismatch,
+    ProjectNotOpen,
+    ProjectChanged,
+    DocumentClosed,
+    FormatUndecided,
+    AttachmentLimit,
+    DuplicateDocument,
+    ForeignAttachment,
+    IdentifierExhausted,
+    NotOpen,
+    ConversationUnavailable,
+    QueueFull,
+    QueueEmpty,
+    TurnNotRunning,
+    AlreadyCancelling,
+    PermissionNotPending,
+    OptionNotSelectable,
+    ProposalNotFound,
+    Closed,
+}
+impl std::fmt::Display for Rejection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::FormatUndecided => f.write_str(FORMAT_UNDECIDED),
+            Self::DocumentClosed => f.write_str("반영 불가(문서가 닫힘)"),
+            Self::OptionNotSelectable => f.write_str("항상·미지 선택지는 고를 수 없음: 에이전트가 기억한 결정을 Studio가 보거나 되돌릴 수 없음"),
+            Self::Knowledge { state, failure } => write!(f, "사용 불가(명령 지식 없음: {state:?}, {failure:?})"),
+            _ => write!(f, "대화 요청 거절: {self:?}"),
+        }
+    }
+}
+impl std::error::Error for Rejection {}
+
+#[derive(Clone, Debug)]
+pub struct LocationError {
+    pub path: Option<PathBuf>,
+    pub reason: String,
+}
+
+#[derive(Clone, Debug)]
+pub enum Stage {
+    Closed,
+    Unavailable(Rejection),
+    Opening,
+    Open,
+    Unusable,
+    Closing,
+    Ended,
+    OpenFailed(Arc<OpenFailure>),
+}
+#[derive(Debug)]
+pub enum OpenFailure {
+    Location(LocationError),
+    Agent(agent::OpenError),
+}
+impl OpenFailure {
+    pub fn authentication_required(&self) -> bool {
+        matches!(self, Self::Agent(agent::OpenError { cause: agent::OpenFailure::Acp(e), .. }) if authentication_required(e))
+    }
+}
+pub fn authentication_required(error: &acp::Error) -> bool {
+    matches!(
+        error.kind,
+        acp::ErrorKind::Rejected {
+            authentication_required: true,
+            ..
+        }
+    )
+}
+
+#[derive(Clone, Debug)]
+pub struct AttachmentInfo {
+    pub id: hbs_agent::AttachmentId,
+    pub name: String,
+    pub stamp: RevisionStamp,
+    pub scope: hbs_agent::PromptScope,
+}
+/// Frozen at capture: chip, bytes and revision cannot be independently replaced.
+#[derive(Clone)]
+pub struct AttachedDocument {
+    pub(super) owner: Arc<()>,
+    pub(super) entity: gpui::WeakEntity<OpenDocument>,
+    pub(super) project: gpui::WeakEntity<Project>,
+    pub(super) document: Arc<hbs_doc::Document>,
+    pub(super) info: AttachmentInfo,
+}
+impl AttachedDocument {
+    pub fn info(&self) -> &AttachmentInfo {
+        &self.info
+    }
+}
+#[derive(Clone)]
+pub struct Draft {
+    pub message: String,
+    pub attachments: Vec<AttachedDocument>,
+}
+
+#[derive(Clone, Debug)]
+pub enum TurnFailure {
+    Context(Arc<agent::ContextTurnError>),
+    Start(agent::TurnStartError),
+}
+#[derive(Clone, Debug)]
+pub struct CompletedTurn {
+    pub id: TurnId,
+    pub result: Result<Arc<agent::TurnReport>, TurnFailure>,
+    pub controls: Option<ActiveTurn>,
+    pub proposals: BTreeMap<AttachmentId, Arc<hbs_agent::Proposal>>,
+}
+impl CompletedTurn {
+    /// A cancellation write alone, or response loss, is never "취소됨".
+    pub fn cancellation_confirmed(&self) -> bool {
+        self.result.as_ref().is_ok_and(|report| {
+            report.cancelled
+                && match &report.prompt {
+                    Some(Ok(_)) => true,
+                    Some(Err(error)) => error.message.is_some(),
+                    None => false,
+                }
+        })
+    }
+}
+#[derive(Clone, Debug)]
+pub enum CancelState {
+    NotRequested,
+    Sending,
+    Written(Result<acp::Cancellation, acp::Error>),
+}
+impl CancelState {
+    pub fn requested(&self) -> bool {
+        matches!(self, Self::Written(Ok(value)) if value.notification.is_ok())
+    }
+}
+#[derive(Clone, Debug)]
+pub struct DecisionReceipt {
+    pub token: acp::PermissionToken,
+    pub result: Result<acp::DecisionResult, acp::Error>,
+}
+#[derive(Clone, Debug)]
+pub struct ActiveTurn {
+    pub id: TurnId,
+    pub cancellation: CancelState,
+    pub pending_permissions: Vec<Arc<acp::Permission>>,
+    pub decisions: Vec<Arc<DecisionReceipt>>,
+    pub dropped_decisions: u64,
+}
+#[derive(Clone, Debug)]
+pub struct RecordedEvent {
+    pub turn: Option<TurnId>,
+    pub event: Arc<acp::Event>,
+}
+#[derive(Clone, Debug)]
+pub struct OpenedConversation {
+    pub workspace: PathBuf,
+    pub snapshot_path: PathBuf,
+    pub initialization: acp::Initialization,
+    pub session: acp::SessionInfo,
+}
+#[derive(Clone, Debug)]
+pub struct ConversationSnapshot {
+    pub stage: Stage,
+    pub opened: Option<Arc<OpenedConversation>>,
+    pub active: Option<ActiveTurn>,
+    pub events: VecDeque<RecordedEvent>,
+    pub dropped_events: u64,
+    pub turns: VecDeque<CompletedTurn>,
+    pub dropped_turns: u64,
+    /// None is "제공 안 됨". Preserve the complete reported usage event.
+    pub usage: Option<Arc<acp::Event>>,
+    pub last_cancellation: Option<(TurnId, CancelState)>,
+    pub close: Option<Arc<agent::CloseReport>>,
+    /// Explicit close interrupted a turn; no prompt response or collection is invented.
+    pub closed_turn: Option<ActiveTurn>,
+    pub empty_root_cleanup: Option<Result<(), LocationError>>,
+}
+impl Default for ConversationSnapshot {
+    fn default() -> Self {
+        Self {
+            stage: Stage::Closed,
+            opened: None,
+            active: None,
+            events: VecDeque::new(),
+            dropped_events: 0,
+            turns: VecDeque::new(),
+            dropped_turns: 0,
+            usage: None,
+            last_cancellation: None,
+            close: None,
+            closed_turn: None,
+            empty_root_cleanup: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum ProposalAvailability {
+    Current,
+    Stale,
+    DocumentClosed,
+}
+#[derive(Clone, Debug)]
+pub enum ApplyResult {
+    Applied(Result<Arc<crate::service::OperationReceipt>, crate::service::ServiceError>),
+    Rejected(Rejection),
+}

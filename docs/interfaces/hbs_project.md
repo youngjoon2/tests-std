@@ -1396,3 +1396,169 @@ LIVE_EVENT_LIMIT(1024)개의 최근 이벤트와 현재 위치 근거를 보유�
 수락이 슬롯 완료·PASS임, 경계 정지가 판정에 영향 없음, 이벤트 시계가 TIMING과 같음,
 새 앱 세션이 과거 제어 결과를 기억함, terminal의 한 번 읽기로 모든 페이지가 수집됨,
 정지 경과가 현재 시각까지의 값임, 대역 통과가 실제 hilbench·HW 연동 확인임.
+
+## 17. AI 대화 서비스 (T093, 접점 2 추가 제안)
+
+`conversation::ConversationService`는 한 Workspace가 소유하는 gpui 엔터티다.
+파일·ACP 실행·스냅샷 직렬화·범위 문맥 생성·resync·비교·정리는 백그라운드에서
+수행한다. 화면은 준비된 원문 사건과 결과를 관찰하고 요청을 보낸다. 실제 에이전트,
+격리 옵션의 효과, 지식 통로를 실제 에이전트가 띄우고 읽는 동작은 **연동 미검증**이다.
+
+### 17.1 생성·열기·지식
+
+1. 13.1절대로 Workspace와 그 Workspace의 KnowledgeSupply를 만든다. 공급자는
+   조립부가 계속 보관한다. 동일 Workspace의 `conversation(&supply, &locations, cx)`는
+   언제나 같은 서비스 엔터티를 반환한다. 다른 Workspace의 공급자는 거절한다.
+2. `LaunchRequest`는 조립부가 만든 agent_name, executable, args, environment,
+   meta, isolation_options, knowledge_executable이다. 모델은 이름별로 분기하거나
+   설정 2~5를 읽거나 실행 파일을 찾지 않는다. 경로 검증은 기존 hbs_agent/hbs_rpc이다.
+3. 확인 화면은 `LaunchRequest::notice()`의 에이전트 이름, `inheritance()`의 MCP 상속
+   문장, 격리 옵션 목록과 `isolation_verification()`의 "연동 미검증"을 보인다.
+   목록이 비었으면 넘기는 옵션이 없다. 옵션 전달은 격리의 증거가 아니다(ADR 0012).
+4. 사용자가 확인한 이번 요청만
+   `open(launch, Some(UserConfirmedMcpInheritance), cx)`로 보낸다. None은
+   ConfirmationRequired이며 파일·프로세스를 만들지 않는다. 확인을 보관하거나
+   다음 열기에 재사용하지 않는다. `launch_notice()`에는 표시 자료만 남는다.
+5. 열기 요청에서 공급자의 현재 입력을 다시 확인한다. Loaded일 때의
+   `Arc<LoadedKnowledge>`만 채택한다. Absent/Unavailable/Querying/Failed는
+   `Rejection::Knowledge { state, failure }`이며 이전 loaded 값도 쓰지 않는다.
+   같은 root라는 문자열만으로 다른 프로젝트의 지식을 채택하지 않는다.
+6. worker가 Catalog를 그대로 복제해 Snapshot을 만들고, surrogate가 있으면
+   `Declared { scenario }`로 원문을 옮긴다. 없으면 NotDeclared다. 카드 본문을
+   보충하려고 조회하지 않는다. 64 KiB 초과와 인코딩 오류는 원래 SnapshotEncoding
+   실패다. 일부 명령을 줄여 열지 않는다. 실제 쓰기는 Conversation::open 한 번이다.
+
+`opening_knowledge()`에는 당시 출처·원래 지식·대역 시나리오·계약 근거가 남는다.
+열린 뒤 다른 지식 세대, 미제공 상태, 프로젝트 변경이 관찰되면 `knowledge_changed()`가
+참이므로 "열 때의 지식(지금 불러온 지식과 다름)"으로 표시한다. 파일을 다시 쓰지 않는다.
+이는 공급자 상태의 비교이며 실제 설치본이나 스냅샷 파일의 외부 변경 감시가 아니다.
+
+### 17.2 자리·수명·백그라운드 소유
+
+자리는 호출자가 제공한 `SettingsLocations.local_app_data`다. 기존 절대 폴더여야 한다.
+그 아래 `hbstudio/conversations/`가 모든 대화의 공통 부모다. 작업공간 이름은
+`<Unix 시각 나노초>-<프로세스 내 단조 번호>`이며 스냅샷은 같은 부모의
+`<같은 이름>.json`이다. 스냅샷은 작업공간 밖이다. 폴더 생성은 배타적 create_dir,
+스냅샷은 hbs_agent의 새 파일 생성이다. 충돌은 오류이고 이름을 바꿔 재시도하지 않는다.
+이전 대화의 폴더나 파일을 검색·재사용·정리하지 않는다. 환경 변수와 임시 경로 대체가 없다.
+
+모델이 예약한 빈 루트를 hbs_agent가 아직 소유하지 못하고 열기가 실패한 경우만
+비재귀 remove_dir를 한 번 시도하고 `empty_root_cleanup`에 결과·경로·원인을 남긴다.
+내용이 생겼으면 삭제 실패로 드러난다. hbs_agent가 소유한 뒤의 정리는 그 모듈만 한다.
+
+| 관찰 값 | 의미 |
+|---|---|
+| `snapshot().stage` | Closed, Unavailable(사유), Opening, Open, Unusable, Closing, Ended, OpenFailed(원래 실패) |
+| `snapshot().opened` | 작업공간·스냅샷 경로와 원래 Initialization/SessionInfo. 미제공이면 None |
+| `snapshot().close` | 명시적 닫기의 원래 CloseReport. 회수·준비 rollback·작업공간·스냅샷 결과와 남은 경로 |
+| `OpenFailure::Agent` | 원래 OpenError와 cleanup. 인증 필요는 `authentication_required()`로 구별 |
+| `OpenFailure::Location` | 바탕 부재·상대 경로·생성 실패와 원인. 다른 자리로 진행하지 않음 |
+| `last_rejection()` | 최근 로컬 요청 거절. 원격 오류와 섞지 않음 |
+
+Opening/Open/Unusable/Closing 중 새 열기는 AlreadyOpen이다. 기존 대화는 명시적으로
+닫은 뒤 새로 연다. 대화 중 agent_name은 고정이다. 초기화와 세션 열기는 hbs_agent의
+completion을 끝까지 구동한다. Opening 중 닫기 요청은 그 완료 뒤 소비된다. 초기화가
+응답하지 않으면 그 요청도 대기하며, 임의 timeout이나 확인되지 않은 정리 완료는 없다.
+
+worker는 Conversation을 소유한다. Turn의 가변 빌림 동안에도 요청 채널에서 권한·취소·
+닫기를 처리한다. Events는 독립 백그라운드 task가 초기화·턴·유휴 모두 계속 구동한다.
+느린 foreground는 사건 구동을 막지 않는다. 원문 기록은 제한된 저장소에 남고 변경 신호는
+합쳐진다. sampler는 백그라운드에서 스냅샷을 복사하고 한 슬롯 채널로 게시한다.
+foreground는 준비된 값 교체·알림과 기존 문서 명령 전송만 한다. 타이머·폴링은 없다.
+
+창 닫기 순서: 조립부가 서비스에 `close(cx)` → Ended와 CloseReport를 관찰 → 실패 단계와
+남은 경로 표시 → 엔터티를 놓는다. 진행 중 Turn은 빌림만 끝내고 Conversation::close가
+소유 프로세스를 회수한다. 서비스 해제나 Events 종료를 정리 완료로 표시하지 않는다.
+UI 뷰를 닫는 것은 Workspace의 서비스 소유권을 없애지 않는다.
+
+### 17.3 첨부·보내기·대기열
+
+`capture(&OpenedSource, PromptScope, cx)`는 현재 프로젝트에 열린 CSV의 게시된
+Document Arc와 RevisionStamp를 함께 묶은 `AttachedDocument`를 준다. 내부 바이트·
+revision·엔터티 대응은 호출자가 교체할 수 없다. `info()`의 AttachmentInfo에는 서비스가
+부여한 AttachmentId, 작업공간 이름 `document-<ID>.csv`, stamp, scope가 있다.
+파일 이름은 원본 경로나 엔터티 정체성이 아니다. 칩은 이 info를 표시하고 같은 첨부를 보낸다.
+캡처 뒤 문서를 고쳐도 이미 붙인 사본의 기준은 바뀌지 않는다. 다시 붙이기는 새 capture다.
+
+형식 OpenedSource와 source_revision이 있는 생성 계획은 FormatUndecided다.
+현재 프로젝트에 열린 형식 문서의 산출 CSV를 일반 CSV로 열었어도 거절한다. 근거 문구는
+"AI가 쓰는 파일 형식 미정(F5, ux.md 10절)"이다. 닫힌 문서·다른 서비스가 준 첨부·같은
+문서의 중복 첨부도 거절한다. 미저장 편집을 저장하거나 디스크에서 다시 읽지 않는다.
+
+`send(Draft { message, attachments }, cx)`는 유휴이면 Some(TurnId), 진행 중이면
+None과 대기 글 하나를 남긴다. 둘째 대기 글은 QueueFull이다. `queued()`로 읽고
+`edit_queued`로 바꾸거나 `delete_queued`로 지운다. `send_now`는 현재 턴의 cancel을
+한 번 보낸다. 같은 요청을 반복해도 추가 취소하지 않는다. 대기 글은 원래 턴 결과를
+게시한 뒤에만 시작한다. 전송 종료로 재사용 불가이면 글을 남기고 이유를 표시한다.
+
+턴은 반드시 `turn_with_context`로 시작한다. 범위 오류·문맥 한도 오류는 resync나
+프롬프트 전에 TurnFailure::Context로 게시한다. 그 뒤의 준비 실패는 원래 TurnReport의
+preparation이며 prompt/collection 부재를 유지한다. 자동 재시도하지 않는다.
+`draft(TurnId)`는 사용자 글과 캡처한 첨부를 결과와 함께 읽는 표면이다.
+
+### 17.4 원문 사건·권한·취소
+
+`snapshot().events`는 수신 순서의 `RecordedEvent { turn, event: Arc<acp::Event> }`다.
+알 수 없는 알림, 도구 kind/status, 콘텐츠의 diff, 권한 선택지 name/kind, 쓰기 실패와
+원래 JSON을 보존한다. 도구 diff는 "에이전트 보고"다. Studio의 Proposal과 구분한다.
+`usage`는 최근 usage_update 사건 또는 None("제공 안 됨")이다. 숫자를 채우지 않는다.
+
+`active.pending_permissions`는 기다리는 원래 Permission이다. 결정은 그 active의
+TurnId와 token을 함께 `decide`에 준다. 다른 턴·이미 결정한 요청에는 보내지 않는다.
+Select는 allow_once/reject_once뿐이다. 항상·미지 선택지는 이유 있는 OptionNotSelectable이며
+전송하지 않는다. Reject의 reject_once 부재에 따른 취소도 원래 DecisionResult로 남는다.
+`active.decisions`와 완료 턴의 controls에 결정 쓰기 결과가 남는다.
+늦게 도착한 결정 결과도 요청한 TurnId의 controls에 남긴다. 닫기로 턴을 중단하면
+`closed_turn`에 남은 제어 결과를 보관한다. 이때 응답이나 수집 결과를 만들어 내지 않는다.
+
+cancel은 턴당 한 번이다. `CancelState::Sending`은 큐 전송이며,
+`Written(Ok(cancellation))`의 notification.is_ok()일 때만 "취소 요청됨"이다.
+권한별 cancelled 쓰기도 같은 Cancellation에 있다. 완료 턴의
+`cancellation_confirmed()`가 참일 때 "취소됨"으로 표시한다. 응답 없이 끊긴 턴의
+TurnReport.cancelled만으로 취소 완료라고 표시하지 않는다. 원래 prompt 오류의
+NoResponse와 cleanup은 회수 증거이며, 다음 send는 ConversationUnavailable이다.
+종료 이유의 원문·Unknown을 TC 성공이나 편집 완료로 바꾸지 않는다.
+
+ST-3 한도: 첨부는 턴당 8개, 원문 사건은 최근 128개, 완료 턴과 그 제안은 최근 8개,
+턴의 결정 결과는 최근 128개다. 각각 AttachmentLimit 거절, dropped_events,
+dropped_turns, controls.dropped_decisions로 드러난다. 사건 한도는 개수이며 개별 바이트
+상한은 hbs_rpc의 메시지 상한, 제안 파일 상한은 hbs_agent의 1 MiB다. 이 숫자는 Studio의
+메모리 정책이며 에이전트 수용량이나 hilbench TC 제한이 아니다. 대기 글은 하나다.
+
+### 17.5 제안·기존 반영 길
+
+완료 턴은 원래 TurnReport와 controls, 읽기용 Arc<Proposal> 목록을 보관한다.
+원래 collection의 문서별 Unchanged/Proposal/Missing/Unreadable/InvalidUtf8/TooLarge,
+수집 전체 실패, extras 묶음과 원본 목록의 오류·truncated를 모두 함께 읽는다.
+AttachmentId는 해당 턴의 캡처한 열린 문서 엔터티에만 대응한다. 경로가 같은 새 문서를
+찾아 다시 붙이지 않는다. 제안은 다음 턴에서도 남으며 `forget_turn`으로 지울 수 있다.
+완료 턴 상한에 밀린 개수는 dropped_turns다. 닫은 대화의 제안도 한도 안에서 남는다.
+
+`proposal_availability(turn, attachment, cx)`는 Current/Stale/DocumentClosed다.
+현재 문서의 전체 stamp와 `Proposal::freshness(current_revision)`를 함께 확인한다.
+재읽기로 Editor가 바뀌어 같은 revision 숫자가 나와도 Stale이다. 문서가 프로젝트에서
+닫혔거나 프로젝트가 교체됐으면 다른 소유자가 엔터티를 들고 있어도 DocumentClosed다.
+
+사용자가 고른 변경 구간 번호만 `apply(turn, attachment, selected, cx)`로 넘긴다.
+서비스는 기존 `DocumentCommand::ApplyProposal { base, proposal, selected }`를 한 번
+보내고 원래 OperationReceipt 또는 ServiceError를 ApplyResult에 보존한다.
+Stale, Unconfirmed, Diff 거절을 보정하거나 직접 Editor에 적용하지 않는다.
+같은 반영의 선택 구간은 한 이력 단계이며 undo 한 번으로 돌아간다. 호출자가 반환 Task를
+버려도 제출된 문서 명령은 취소되지 않는다. `last_apply()`로 결과를 관찰할 수 있다.
+취소한 턴의 제안도 사용자가 고른 경우에만 이 길로 반영한다. 자동 수락은 없다.
+
+### 17.6 주입·시험·가정 금지
+
+`Workspace::conversation_with_backend`와 ConversationBackend/BackendOpen/BackendCommand/
+Updates는 프로세스 없는 소비자 시험용 표면이다. 제품은 conversation을 쓴다.
+Updates는 worker에서만 호출하며, fixture도 결정·사건·결과를 명시적으로 공급한다.
+공유 fixture는 `crates/hbs_project/fixtures/conversation.rs`, 단위 시험은
+`src/conversation/tests.rs`, 공개 표면 계약 시험은 `tests/conversation.rs`다.
+자식 시험은 hbs_agent의 peer 대본과 T040·T056 감독을 재사용하며 동시 peer는 하나다.
+실제 Local AppData·벤더 에이전트·지식 서버·hilbench·장비·화면·sleep을 쓰지 않는다.
+
+호출자가 가정하면 안 되는 것: 확인 enum이 실제 사용자 확인을 증명함, 격리 옵션이나
+cwd가 샌드박스임, 서버가 스냅샷을 실제로 읽었음, KB 본문이 모두 있음, 턴 응답 뒤 파일이
+더 바뀌지 않음, 범위 밖 파일 변경이 차단됨, 도구 diff가 반영할 제안임, 취소 요청이 응답임,
+원문 사건 한도가 무제한임, 백엔드 Drop이나 서비스 해제가 정리 완료임. 실제 화면의
+확인 동선·외관·키 입력·창 닫기 조립은 후속 UI 작업과 사용자 확인 대상이다.
