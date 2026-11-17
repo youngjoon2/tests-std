@@ -124,10 +124,13 @@ function Check-Architecture($Metadata) {
         hbs_doc = @(); hbs_catalog = @()
         hbs_plan = @('hbs_doc', 'hbs_catalog'); hbs_debug = @('hbs_plan', 'hbs_doc', 'hbs_catalog')
         hbs_rpc = $pure
-        hbs_hilbench = $pure + @('hbs_rpc'); hbs_agent = $pure + @('hbs_rpc')
+        hbs_hilbench = $pure + @('hbs_rpc'); hbs_agent = $pure + @('hbs_rpc', 'hbs_knowledge_mcp')
+        # Read-only knowledge IO: GPUI remains forbidden, including after
+        # the GPUI integration task enables it for model/UI layers only.
+        hbs_knowledge_mcp = $pure + @('hbs_rpc')
         # Model: all pure and IO modules. R2 still forbids GPUI here until
         # the GPUI integration task enables it for model/UI layers only.
-        hbs_project = $pure + @('hbs_rpc', 'hbs_hilbench', 'hbs_agent')
+        hbs_project = $pure + @('hbs_rpc', 'hbs_hilbench', 'hbs_agent', 'hbs_knowledge_mcp')
     }
     $packages = @{}
     foreach ($package in $Metadata.packages) { $packages[$package.id] = $package }

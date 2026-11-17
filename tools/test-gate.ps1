@@ -61,7 +61,12 @@ function Invoke-ProbeCommand([string]$Program, [string[]]$Arguments, [string]$Lo
 }
 
 function Invoke-GateProbe([string]$Name, [string]$Stage, [string]$Reason, [bool]$ShouldPass = $false,
-    [string]$InputBrief = $script:ProbeBrief, [string]$InputTree = $script:ProbeRoot) {
+    [string]$InputBrief = $script:ProbeBrief, [string]$InputTree = $script:ProbeRoot,
+    [string[]]$FixturePaths = @()) {
+    if ($FixturePaths.Count -gt 0) {
+        if (-not $ShouldPass) { throw 'Only positive probes may authorize fixture paths.' }
+        $InputBrief = New-FixtureBrief $Name $InputBrief $FixturePaths
+    }
     $arguments = @(
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script:ProbeGate,
         '-Tree', $InputTree
@@ -95,6 +100,30 @@ function Prepare-ProbeLock([string]$Name) {
     if ($result.Code -ne 0) { throw "Fixture lock preparation failed for $Name.`n$($result.Text)" }
 }
 
+function New-FixtureBrief([string]$Name, [string]$InputBrief, [string[]]$Paths) {
+    # Positive cases must reach PASS even when the task only authorizes tools/.
+    # Extend a temporary copy with the exact fixture paths; negative path probes
+    # and the final baseline always use the original brief unchanged.
+    $text = [IO.File]::ReadAllText($InputBrief, [Text.Encoding]::UTF8)
+    $none = -join @(@(0xC5C6, 0xC74C) | ForEach-Object { [char]$_ })
+    $headings = @(
+        (-join @(@(0xC218, 0xC815, 32, 0xAC00, 0xB2A5, 32, 0xACBD, 0xB85C) | ForEach-Object { [char]$_ }))
+        (-join @(@(0xC774, 0xBC88, 0xC5D0, 32, 0xD5C8, 0xC6A9, 0xD558, 0xB294, 32, 0xBCF4, 0xD638, 32, 0xACBD, 0xB85C) | ForEach-Object { [char]$_ }))
+    )
+    foreach ($heading in $headings) {
+        $pattern = '(?ms)^###[ \t]+' + [regex]::Escape($heading) + '[ \t]*\r?\n.*?(?=^#{1,3}[ \t]|\z)'
+        if ([regex]::Matches($text, $pattern).Count -ne 1) { throw "Expected one '$heading' section." }
+        $text = [regex]::Replace($text, $pattern, {
+            param($m)
+            $section = [regex]::Replace($m.Value, '(?m)^-[ \t]+' + $none + '[ \t]*\r?$', '')
+            $section.TrimEnd() + "`n" + (($Paths | ForEach-Object { '- ' + $_ }) -join "`n") + "`n`n"
+        })
+    }
+    $path = Join-Path $script:ProbeLogs ($Name + '.brief.md')
+    Write-ProbeText $path $text
+    return $path
+}
+
 function Set-ExternalLicense([string]$License, [bool]$Private = $false) {
     $licenseLine = ''
     if ($License) { $licenseLine = 'license = "' + $License + '"' }
@@ -123,13 +152,23 @@ function Exclude-ExternalFixture {
     Write-ProbeText (Join-Path $script:ProbeRoot 'Cargo.toml') $manifest
 }
 
+function Add-ExternalDependency([string]$RelativePath) {
+    $manifest = Get-ProbeOriginalText $RelativePath
+    $table = '(?m)^\[dependencies\][ \t]*\r?$'
+    $entry = 'probe_ext = { path = "../../target/review-probe/ext" }'
+    $count = [regex]::Matches($manifest, $table).Count
+    if ($count -gt 1) { throw "Duplicate [dependencies] tables in $RelativePath" }
+    if ($count -eq 1) {
+        $manifest = [regex]::Replace($manifest, $table, "[dependencies]`n$entry")
+    } else {
+        $manifest += "`n[dependencies]`n$entry`n"
+    }
+    Write-ProbeText (Join-Path $script:ProbeRoot $RelativePath) $manifest
+}
+
 function Add-RpcFixture {
     Exclude-ExternalFixture
-    Write-ProbeText (Join-Path $script:ProbeRoot 'crates/hbs_rpc/Cargo.toml') ((Get-ProbeOriginalText 'crates/hbs_rpc/Cargo.toml') + @'
-
-[dependencies]
-probe_ext = { path = "../../target/review-probe/ext" }
-'@ + "`n")
+    Add-ExternalDependency 'crates/hbs_rpc/Cargo.toml'
 }
 
 try {
@@ -194,11 +233,7 @@ try {
     try {
         Set-ExternalLicense 'MIT'
         Exclude-ExternalFixture
-        Write-ProbeText (Join-Path $script:ProbeRoot 'crates/hbs_doc/Cargo.toml') ((Get-ProbeOriginalText 'crates/hbs_doc/Cargo.toml') + @'
-
-[dependencies]
-probe_ext = { path = "../../target/review-probe/ext" }
-'@ + "`n")
+        Add-ExternalDependency 'crates/hbs_doc/Cargo.toml'
         Prepare-ProbeLock 'pure-external'
         Invoke-GateProbe 'pure-external' 'dependencies' 'R1: pure module hbs_doc has an external normal dependency: probe_ext'
     } finally { Restore-ProbeInputs }
@@ -228,7 +263,7 @@ probe_ext = { path = "../../target/review-probe/ext" }
         Set-ExternalLicense 'MIT' $true
         Add-RpcFixture
         Prepare-ProbeLock 'private-allowed-license'
-        Invoke-GateProbe 'private-allowed-license' '' '' $true
+        Invoke-GateProbe 'private-allowed-license' '' '' $true -FixturePaths @('Cargo.toml', 'Cargo.lock', 'crates/hbs_rpc/Cargo.toml')
     } finally { Restore-ProbeInputs }
 
     try {
@@ -282,7 +317,7 @@ mod tests {
     }
 }
 '@ + "`n")
-        Invoke-GateProbe 'test-unwrap' '' '' $true
+        Invoke-GateProbe 'test-unwrap' '' '' $true -FixturePaths @('crates/hbs_doc/src/lib.rs')
     } finally { Restore-ProbeInputs }
 
     Invoke-GateProbe 'baseline' '' '' $true
