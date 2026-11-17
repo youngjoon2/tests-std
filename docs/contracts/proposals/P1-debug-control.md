@@ -31,14 +31,14 @@ hbstudio가 hilbench 소유자에게 요청하는 디버그 제어 인터페이�
 `capabilities`의 features에 항목 하나를 둔다(features를 확인한다는 것은 기존 — 문서 04 §1. features의 실제 JSON 형태는 문서에 없다).
 
 ```json
-{ "debug_control": { "schema": 1, "pause_points": ["slot_start"], "modes": ["hardware"], "max_pause_ms": 600000 } }
+{ "debug_control": { "schema": 1, "pause_points": ["slot_start"], "modes": ["mock", "hardware"], "max_pause_ms": 600000 } }
 ```
 
 | 필드(제안) | 뜻 |
 |---|---|
 | `schema` | 이 계약의 버전. 호환되지 않게 바뀌면 올린다 |
 | `pause_points` | 정지 지점 종류. 이 제안은 `slot_start` 하나만 정의한다 |
-| `modes` | 디버그 실행을 허용하는 실행 모드. 값 표기는 `hilbench_start_run`의 `mode`와 같게 한다(`hardware`는 문서 04 §4. mock 모드의 값 표기는 문서에 없다) |
+| `modes` | 디버그 실행을 허용하는 실행 모드. 값 표기는 `hilbench_start_run`의 `mode`와 같게 한다(`hardware`는 문서 04 §4. mock 모드의 값 표기는 문서에 없고, 예시의 `mock`은 hbstudio의 가정이다). hbstudio는 **MCP mock과 hardware 둘 다**의 디버그를 요청한다. 개발과 점검을 MCP mock으로 하므로, mock에서 디버그가 안 되면 live 제어를 확인할 길이 거의 없다 |
 | `max_pause_ms` | 정지 한 번이 이어질 수 있는 한도 시간. 넘으면 8절의 종료가 일어난다 |
 
 hbstudio는 이 항목이 있고, `schema`가 아는 값이고, `pause_points`에 `slot_start`가 있을 때만 live 제어를 켠다. 사용자가 고른 모드가 `modes`에 없으면 그 모드에서는 이유와 함께 비활성으로 둔다.
@@ -216,7 +216,7 @@ job이 terminal이 되면 `state`, `reason`, `next_slot`, `pending_stop`은 없�
 1. 실행기가 슬롯 시작 직전에 정지를 넣을 수 있는 구조인가. 경계 정지를 "슬롯 시작이 늦어진 것"(문서 03 §5)과 같게 다뤄도 판정 규칙에 영향이 없는가.
 2. 진입 정지의 위치는 준비(prereq — 문서 05 §3)가 끝난 뒤 첫 슬롯 직전이 맞는가.
 3. 준비 단계가 켠 것(전원, T32, Tester Present — 문서 05 §3)과 지속 자원 가운데 정지 중에 유지할 수 없거나 따로 다뤄야 하는 것이 있는가.
-4. 실장비 모드에서 디버그 실행을 허용할 것인가, MCP mock에서만 허용할 것인가. `max_pause_ms`의 값은 얼마가 적당하며 실행별로 더 짧게 줄 수 있어야 하는가.
+4. 어느 모드에서 디버그 실행을 지원하는지 알려 달라. hbstudio는 MCP mock과 hardware 둘 다를 요청한다(3절). mock의 `mode` 값 표기도 알려 달라. `max_pause_ms`의 값은 얼마가 적당하며 실행별로 더 짧게 줄 수 있어야 하는가.
 5. 한도 시간 초과로 끝난 job의 terminal 값은 기존 값 중 무엇이며 사유를 어디에 적는가.
 6. 이벤트 기록의 보존 기간과 크기 한도는. `wait_ms` 같은 대기형 조회가 MCP 서버 구조에서 가능한가. 디버그가 아닌 실행에서도 이벤트를 기록할 수 있는가.
 7. `t_ms`는 TIMING의 실측과 같은 시계인가. 명령 종료 이벤트를 낼 수 없는 명령 종류가 있는가.
