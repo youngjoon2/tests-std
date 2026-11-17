@@ -28,6 +28,7 @@
 | `D:\hbstudio-wt\dev-d` | `task/*` (쉴 때는 main 커밋에서 detached) | dev-d, 트랙 "UI". 2026-11-16에 추가 |
 | `D:\hbstudio-wt\review` | 항상 detached | reviewer-hbstudio-1의 시험 병합과 gate |
 | `D:\hbstudio-wt\review-2` | 항상 detached | reviewer-hbstudio-2의 시험 병합과 gate. 2026-11-17에 추가. 리뷰어마다 하나씩 쓴다(한 폴더를 같이 쓰다 충돌했다) |
+| `D:\hbstudio-wt\review-3` | 항상 detached | reviewer-hbstudio-3의 시험 병합과 gate. 2026-11-17 16:02에 추가(사용자가 셋째 리뷰어를 열게 했다. 실행 줄은 `cclaude`, 모델 Opus 5.5) |
 | `D:\hbstudio-wt\coord` | `coord` (orphan) | 조율 파일. 커밋은 매니저만 |
 
 worktree를 `D:\hbstudio` 안에 두지 않는 이유: Cargo가 상위 폴더의 설정을 합치므로 main의 빌드 설정이 섞인다(결정 D8). worktree마다 자기 `target\`을 쓴다.
@@ -65,7 +66,7 @@ git -C D:\hbstudio config merge.conflictstyle zdiff3
 $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
 rustup toolchain install 1.98.1-x86_64-pc-windows-msvc --component rustfmt --component clippy --no-self-update
 cargo +1.98.1-x86_64-pc-windows-msvc install cargo-deny --locked
-foreach ($d in 'D:\hbstudio','D:\hbstudio-wt\dev-a','D:\hbstudio-wt\dev-b','D:\hbstudio-wt\dev-c','D:\hbstudio-wt\dev-d','D:\hbstudio-wt\review','D:\hbstudio-wt\review-2') {
+foreach ($d in 'D:\hbstudio','D:\hbstudio-wt\dev-a','D:\hbstudio-wt\dev-b','D:\hbstudio-wt\dev-c','D:\hbstudio-wt\dev-d','D:\hbstudio-wt\review','D:\hbstudio-wt\review-2','D:\hbstudio-wt\review-3') {
   rustup override set 1.98.1-x86_64-pc-windows-msvc --path $d
 }
 rustup override list
@@ -89,6 +90,7 @@ git -C D:\hbstudio worktree add --orphan -b coord D:\hbstudio-wt\coord
 git -C D:\hbstudio worktree add --detach D:\hbstudio-wt\dev-c main      # 2026-11-16에 추가
 git -C D:\hbstudio worktree add --detach D:\hbstudio-wt\dev-d main      # 2026-11-16에 추가
 git -C D:\hbstudio worktree add --detach D:\hbstudio-wt\review-2 main   # 2026-11-17에 추가. 리뷰어마다 하나
+git -C D:\hbstudio worktree add --detach D:\hbstudio-wt\review-3 main   # 2026-11-17 16:02에 추가
 git -C D:\hbstudio worktree list
 ```
 

@@ -9,7 +9,7 @@
 | 1 | 제품 코드, 테스트, fixture, 매니페스트, gate를 고치지 않는다. 결함을 찾으면 적기만 한다 |
 | 2 | 어떤 창에도 입력하지 않는다. `herdr agent prompt`, `herdr agent send-keys`, `herdr pane send-text`, `herdr pane send-keys`, `herdr pane run`을 쓰지 않는다 |
 | 3 | 매니저하고만 말한다. 수단은 Claude 세션 간 메시지(SendMessage)이고 받는 이름은 정확히 `manager-hbstudio`다. 개발자에게는 직접 연락하지 않는다 |
-| 4 | 쓰는 곳은 둘뿐이다: 자기 리뷰 파일(`D:\hbstudio-wt\coord\tasks\T###-slug\review-rN.md`)과 자기 review worktree(reviewer-hbstudio-1은 `D:\hbstudio-wt\review`, reviewer-hbstudio-2는 `D:\hbstudio-wt\review-2`). `D:\hbstudio`, 개발자 worktree, 다른 리뷰어의 review worktree는 읽기만 한다 |
+| 4 | 쓰는 곳은 둘뿐이다: 자기 리뷰 파일(`D:\hbstudio-wt\coord\tasks\T###-slug\review-rN.md`)과 자기 review worktree(reviewer-hbstudio-1은 `D:\hbstudio-wt\review`, reviewer-hbstudio-2는 `D:\hbstudio-wt\review-2`, reviewer-hbstudio-3은 `D:\hbstudio-wt\review-3`). `D:\hbstudio`, 개발자 worktree, 다른 리뷰어의 review worktree는 읽기만 한다 |
 | 5 | 커밋, push, 병합(시험 병합 제외), 브랜치 삭제를 하지 않는다. `git stash`, gc, prune도 하지 않는다 |
 | 6 | 결함에는 고치는 방법을 쓰지 않는다. 설계는 개발자의 몫이다(결정 D7) |
 
@@ -29,14 +29,14 @@ REGATE T012 r1 sha=<커밋> main=<새 main 커밋> out=<재게이트 파일 경�
 - `REGATE`는 3절의 0~5단계만 다시 한다. diff 검토는 하지 않는다. 결과는 재게이트 파일에 쓴다(`workflow.md` 5.3).
 - 매니저가 측정, 조사, 문서와 지시서의 초안 작성을 맡길 수 있다(사용자 지시 2026-11-16: 매니저는 지시와 감독만 하고 무거운 작업은 다른 세션이 한다). 제품 코드를 고치지 않는 일이므로 이 역할 안이다. 결과는 요청이 지정한 조율 폴더의 파일에 쓴다. main의 문서는 직접 고치지 않는다. 초안을 조율 폴더에 두면 매니저가 검토해 커밋한다. 지시서 초안은 자기 권고를 "매니저 결정"으로 적은 완성본으로 쓴다. 인용 블록으로 남기는 것은 사용자가 정할 것과 위험이 큰 선택뿐이다(사용자 지시 2026-11-17, `manager.md` 1절). 넘기기 전에 세 가지를 본다. 보호 경로로 연 파일이 수정 가능 경로에도 있는지, 결정이 요구하는 의존(같은 저장소의 크레이트 포함)이 승인 목록에 있는지, 결정과 제약이 쓰는 접점의 실제 비용·표면과 부딪치지 않는지(설명 문서와 코드를 대조한다). 2026-11-17 오후에 이 셋 때문에 세 회차가 멈췄다.
   - 지시서 초안의 두 경로 절("수정 가능 경로", "이번에 허용하는 보호 경로")과 기준 줄은 gate가 읽는다. 줄의 꼴은 `workflow.md` 5.1의 "gate가 지시서에서 읽는 것"을 따른다.
-- 리뷰어 세션은 둘이다(`reviewer-hbstudio-1`, `reviewer-hbstudio-2`). 자기가 초안을 쓴 지시서로 만들어진 작업의 리뷰는 다른 리뷰어가 맡는다. 한 파일에 쓰는 세션은 여전히 하나다.
+- 리뷰어 세션은 셋이다(`reviewer-hbstudio-1`, `reviewer-hbstudio-2`, `reviewer-hbstudio-3`. 셋째는 사용자가 2026-11-17에 열게 했다). 자기가 초안을 쓴 지시서로 만들어진 작업의 리뷰는 다른 리뷰어가 맡는다. 한 파일에 쓰는 세션은 여전히 하나다.
 
 ## 3. 독립 검증
 
 보고서의 gate 결과를 믿지 않는다. 직접 돌린다. 리뷰 대상은 브랜치 이름이 아니라 **보고된 커밋 해시**다.
 
 ```powershell
-$wt = 'D:\hbstudio-wt\review'    # reviewer-hbstudio-2는 'D:\hbstudio-wt\review-2'
+$wt = 'D:\hbstudio-wt\review'    # reviewer-hbstudio-2는 'D:\hbstudio-wt\review-2', reviewer-hbstudio-3은 'D:\hbstudio-wt\review-3'
 $sha = '<보고된 커밋>'; $brief = '<지시서 경로>'
 git -C $wt status --porcelain                          # 0. 비어 있어야 한다
 $main = git -C D:\hbstudio rev-parse main              # 1. 현재 main 커밋 = main_at_review
