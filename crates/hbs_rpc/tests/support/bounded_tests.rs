@@ -197,45 +197,82 @@ fn transport_fault_worker() {
 
 #[test]
 fn closed_diagnostics_preserve_values_panics_and_fixture_drop() {
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
+    const CLOSED_STDERR: &str = "T056-closed-stderr-worker";
+    if !std::env::args().any(|arg| arg == CLOSED_STDERR) {
+        // Launch the same selected worker with a genuinely closed stderr
+        // receiver. Inherit its WORKER argument so block_on takes the real
+        // diagnostic path; --nocapture prevents libtest from intercepting it.
+        // The child inherits the supervisor's OwnedTree and 30 s case limit.
+        let directory = bounded::directory("closed-stderr");
+        let (reader, writer) = io::pipe().unwrap();
+        drop(reader);
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command
+            .args(std::env::args_os().skip(1))
+            .args(["--skip", CLOSED_STDERR])
+            .current_dir(&directory)
+            .stdin(std::process::Stdio::null())
+            // The relay drains this shared stdout into its bounded tail.
+            .stdout(std::process::Stdio::inherit())
+            .stderr(writer);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        let status = command.spawn().unwrap().wait().unwrap();
+        assert!(status.success(), "closed-stderr worker failed: {status}");
+        assert_eq!(
+            fs::read(directory.join("worker-entered")).unwrap(),
+            std::thread::current().name().unwrap().as_bytes()
+        );
+        return;
+    }
+    // Only this isolated child changes its hook. Retain assertion diagnostics
+    // in the open, drained stdout even though its real stderr is broken.
+    std::panic::set_hook(Box::new(|info| {
+        let _ = writeln!(io::stdout().lock(), "closed-stderr worker: {info}");
+    }));
+    assert_eq!(
+        io::stderr().write_all(b"probe").unwrap_err().kind(),
+        io::ErrorKind::BrokenPipe
+    );
     struct Fixture {
-        writer: io::PipeWriter,
-        dropped: Arc<Mutex<Vec<bool>>>,
+        dropped: Arc<Mutex<Vec<(bool, bool)>>>,
     }
     impl Drop for Fixture {
         fn drop(&mut self) {
             // Catch inside Drop so a regression cannot deliberately cause an
             // abort/WER window while this test is already unwinding.
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                bounded::block_on_with_diagnostics(async { 42 }, &mut self.writer)
-            }));
-            self.dropped.lock().unwrap().push(matches!(result, Ok(42)));
+            let unwinding = std::thread::panicking();
+            let result = std::panic::catch_unwind(|| bounded::block_on(async { 42 }));
+            self.dropped
+                .lock()
+                .unwrap()
+                .push((unwinding, matches!(result, Ok(42))));
         }
     }
-    let (reader, mut writer) = io::pipe().unwrap();
-    drop(reader);
-    assert_eq!(
-        writer.write_all(b"probe").unwrap_err().kind(),
-        io::ErrorKind::BrokenPipe
-    );
     let dropped = Arc::new(Mutex::new(Vec::new()));
     let fixture = || Fixture {
-        writer: writer.try_clone().unwrap(),
         dropped: dropped.clone(),
     };
-    let value = bounded::block_on_with_diagnostics(async { 17 }, &writer);
-    assert_eq!(value, 17);
+    let value = std::panic::catch_unwind(|| bounded::block_on(async { 17 }));
     drop(fixture());
-    let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    let failure = std::panic::catch_unwind(|| {
         let _fixture = fixture();
-        bounded::block_on_with_diagnostics(
-            async { panic!("T056 original future failure") },
-            &writer,
-        )
-    }))
+        bounded::block_on(async { panic!("T056 original future failure") })
+    })
     .expect_err("future must retain its own failure");
+    assert!(
+        matches!(value, Ok(17)),
+        "diagnostics changed the future value"
+    );
     assert_eq!(
         failure.downcast_ref::<&str>(),
         Some(&"T056 original future failure")
     );
-    assert_eq!(*dropped.lock().unwrap(), [true, true]);
+    assert_eq!(*dropped.lock().unwrap(), [(false, true), (true, true)]);
 }
