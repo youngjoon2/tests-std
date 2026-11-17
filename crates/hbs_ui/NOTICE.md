@@ -83,3 +83,18 @@ The T007 list experiment (`task/T007-list-spike`, commit
 `ede7cb10c0ab559571d22b44e057f4f38ef8c34c`) informed the choice of
 `uniform_list`; its implementation is not copied. All control state machines,
 public interfaces, validation and Korean truncation boundaries are authored here.
+
+## T058 input-routing investigation
+
+`src/input_routing_tests.rs` adapts headless dispatch/test API usage from
+`crates/gpui/src/app/test_context.rs`, `crates/gpui/src/keymap.rs`, and
+`crates/gpui/src/window.rs` in <https://github.com/zed-industries/zed>, commit
+`e8bc16acee5ae1937600d571d441c4b5d7b0d288`, Apache-2.0. The license remains
+`assets/LICENSE-GPUI-APACHE`.
+
+Its delegate-while-composing policy reproduces the relevant branch of our
+T004 spike, `task/T004-ime-input`, commit
+`83c7f252988538014955ff788bc7954438a1b53b`, `spikes/ime/src/input.rs`.
+That file adapted `crates/gpui/examples/input.rs` from the same GPUI commit
+and license. The probe's scenarios and assertions are written for T058;
+it is not an implemented text-input control or a native IME test.

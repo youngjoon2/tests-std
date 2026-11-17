@@ -225,3 +225,47 @@ Tab/Shift+Tab은 해당 영역의 현재 프레임에 있는 자식 사이에서
 닫을 때의 복귀는 기존 메뉴 계약대로다. Ctrl/Alt/플랫폼/Fn 조합 Tab은 소비하지 않는다.
 영역 사이를 옮기는 키나 영역을 숨길 때의 목적지는 부모가 정한다. 부모가 하위 트리를
 숨기기 전에 `restore_hidden_focus`를 호출하는 기존 계약도 그대로다.
+
+## T058 조사: 입력창의 키 전달 계약 — 미완료
+
+T058 r1은 입력창의 공개 표면을 아직 제안하지 않는다. `interfaces.md` 4.3의
+첫 줄(텍스트 편집·IME)은 여전히 미완료다. 조합 중 편집 키를 입력기에 넘기는 것과
+그 키에 연결된 다른 앱 동작을 막는 것을 함께 보장할 공개 API 구성이 필요하다.
+`crates/hbs_ui/src/input_routing_tests.rs`는 이 문제의 창 없는 재현이다.
+실제 입력기를 실행하거나 Windows의 실제 사건 순서를 관찰한 시험이 아니다.
+
+### 확인한 경로와 제약
+
+고정 gpui 커밋 `e8bc16acee5ae1937600d571d441c4b5d7b0d288`에서 다음을 확인했다.
+경로는 모두 `https://github.com/zed-industries/zed` 기준이며 Apache-2.0이다.
+
+| 근거 | 확인한 사실 |
+|---|---|
+| `crates/gpui/src/window.rs:6355`, `:6434`, `:6507` | keystroke interceptor → 키 바인딩의 action → keydown 리스너 순서. 조합 중이라는 이유만으로 바인딩을 건너뛰지 않음 |
+| `crates/gpui/src/window.rs:6272` | `prefer_character_input`이 참이고 handler가 입력을 받을 때만 `CharacterInput` 우선순위. 조합 여부를 이 함수에서 검사하지 않음 |
+| `crates/gpui_windows/src/events.rs:1645` | `process_key`는 문자 결과가 없거나 제어 문자이면 `prefer_character_input=false`를 돌려줌 |
+| `crates/gpui_windows/src/events.rs:426`, `crates/gpui_windows/src/platform.rs:1205`, `:605` | `propagate=false`는 키 처리가 끝났다는 뜻. 이 경우 native TranslateMessage/DispatchMessage 경로도 건너뜀 |
+| `crates/gpui/src/app.rs:2716`, `:2767` | interceptor에서 `stop_propagation`은 action을 막지만 위 native 전달도 막음. `prevent_default`는 그 전달을 분리하는 API가 아님 |
+| `crates/gpui/src/keymap.rs:148`, `:215` | `NoAction`은 우선순위가 낮은 바인딩을 억제함. 문맥 없는 바인딩은 가장 깊은 문맥과 같은 깊이이고, 같은 깊이에서는 나중 등록이 이김 |
+
+T004 방식처럼 조합 중 keydown에서 반환하면 입력창 자체의 편집은 막히지만,
+그보다 먼저 실행되는 다른 action을 막지는 못한다. 리스너나 interceptor에서
+전파를 중단하면 native 전달이 막힌다. `NoAction`은 **앞서 등록된 부모 문맥의
+단축키**에는 동작하나, 나중 등록된 전역 단축키까지 입력창 단독으로 막지는 못한다.
+
+따라서 이 조사로 공개 API를 통한 모든 설계가 불가능하다고 결론내리지 않는다.
+호출자의 키맵 문맥·등록 순서를 포함하는 공동 계약이 필요할 수 있다. 예를 들어
+관련 바인딩이 조합 문맥을 명시적으로 제외하도록 하는 방법은 입력창뿐 아니라
+바인딩을 등록하는 쪽의 계약으로 정해야 한다. 승인 없이 그 의무를 호출자에게
+추가하거나 앱 전체 키맵을 지우고 다시 등록하지 않는다. 지시서의 매니저 결정 1에
+따라 이 지점에서 구현을 중단하고 보고한다. gpui 변경·직접 플랫폼 호출은 없다.
+
+### 별도로 남는 native 완료 한계
+
+T058 매니저 결정 6의 기존 한계도 해결되지 않았다. 조합 중 창 비활성화로 로컬
+확정한 뒤 native RESULTSTR가 늦게 오면 같은 음절이 중복될 수 있다. 로컬 unmark는
+native 조합 종료를 보증하지 않으며, 공개 handler에 완료 결과/조합 세션 식별 통지가
+없다(T004 G4·G9). 같은 문자열을 지우는 방식은 정상적인 연속 입력을 손상시킨다.
+이 잘못된 결과를 기대값으로 고정하는 시험은 추가하지 않았다. 제품 입력창이
+구현되면 사용자 점검에서 “한” 조합 중 다른 창으로 이동·복귀 후 “글”을 입력하여
+중복 여부를 메모장과 비교해야 한다. 현재 견본에는 제품 입력창이 추가되지 않았다.

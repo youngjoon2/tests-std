@@ -20,3 +20,6 @@ pub use tooltip::{Tooltip, TruncatedLabel};
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod input_routing_tests;
