@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-17 14:37 | Instruction-Rev: 10 | main@dd96b08 | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-17 14:42 | Instruction-Rev: 10 | main@dd96b08 | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
@@ -37,7 +37,7 @@ updated: 2026-11-17 14:37 | Instruction-Rev: 10 | main@dd96b08 | origin: 동기 
 | reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | 쉰다(14:35). 다음: 리뷰가 오는 대로 | - |
 | reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | T046 리뷰(요청 14:31). 다음: T055, T058, U3b 리뷰 | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T055 r2 (14:11) | 939 |
-| dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T061 r1 (14:36 배분) | 962 |
+| dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T061 r2 (14:42) | 966 |
 | dev-c, dev-d | codex | w1:p7, w1:p8 | worktree만 만들어 두었다 | 쓰지 않는다(결정 대기 8) | - |
 
 ## 작업 (진행 중과 다음)
@@ -46,7 +46,7 @@ updated: 2026-11-17 14:37 | Instruction-Rev: 10 | main@dd96b08 | origin: 동기 
 | T055 | 셸과 패널 등록(`hbs_shell`, 접점 4)과 키트의 영역 범위 포커스 순환 | dev-a | r2 작업 중(14:11, brief-v2). r1은 키트에 그 기능이 없어 멈췄다(지시서가 키트 변경을 막았다) | task/T055-shell | 보고 → 리뷰(reviewer-hbstudio-2) |
 | T058 | 한글 입력창(`hbs_ui`, 접점 3에 더하기) | dev-b 예정 | 지시서 준비됨 | - | T055 병합 뒤(같은 `hbs_ui`라 한 번에 한 담당) → 리뷰(reviewer-hbstudio-2) |
 | T046 | AI 대화의 턴 조율(`hbs_agent`, 접점 9에 더하기) | dev-b | 리뷰 중(보고 14:30) | task/T046-agent-turns | 리뷰(reviewer-hbstudio-2, 요청 14:31) → 병합 |
-| T061 | 모델 계층의 서비스(U3b, gpui): 열린 문서, revision과 낡음, 백그라운드 계산, 공유 선택. 뷰 U4~U6이 이것을 기다린다 | dev-b | 작업 중(14:36, 기준 dd96b08) | task/T061-model-services | 보고 → 리뷰(reviewer-hbstudio-2) |
+| T061 | 모델 계층의 서비스(U3b, gpui): 열린 문서, revision과 낡음, 백그라운드 계산, 공유 선택. 뷰 U4~U6이 이것을 기다린다 | dev-b | r2 작업 중(14:42, brief-v2). r1은 지시서가 내부 의존을 gpui만 승인했고 포그라운드 편집 요구가 hbs_doc의 전체 재해석과 부딪쳐 멈췄다 | task/T061-model-services | 보고 → 리뷰(reviewer-hbstudio-2) |
 
 ## 리뷰 대기열
 | 작업 | 회차 | 커밋 | 요청 | 상태 |
@@ -57,4 +57,5 @@ updated: 2026-11-17 14:37 | Instruction-Rev: 10 | main@dd96b08 | origin: 동기 
 - Codex의 `/new` 대화상자("Where should the new conversation run?")는 매니저가 1번으로 답한다(사용자 허락 2026-11-16). 모델 변경·업데이트·로그인·결제의 대화상자는 사용자에게 묻는다. 세션·창을 열거나 닫지 않는다.
 - 실제 AI 에이전트를 띄우는 실행은 지시서가 명시한 경우만 한다. 제품은 띄우기 전에 사용자 확인을 받는다(ADR 0012).
 - 메모리 여유가 적다. cargo는 worktree마다 하나씩, gpui가 든 빌드는 `-j 4`.
+- 다음 문서 커밋(병합 직후의 빈 때): `reviewer.md`의 초안 점검 셋(보호 경로가 수정 가능 경로에도 있는지, 결정이 요구하는 의존이 승인 목록에 있는지, 결정·제약이 쓰는 접점의 실제 비용·표면과 부딪치지 않는지). 오늘 오후 지시서 탓의 차단 셋(T053, T055, T061)에서 나왔다.
 - 기록만 해 둔 후속 후보: T053 리뷰 관찰(사건 비우기는 호출자가 EventDriver를 모델 수명 내내 돌리는 데 기댄다. gpui 연결 작업의 수용 기준으로 옮긴다), T060 리뷰 관찰 2(대역 계약 시험과 `hbs_agent` 시험 지원의 drive가 같은 꼴. 드문 실패가 보이면 작업으로), T049 리뷰 관찰 1(gate의 gpui 규칙이 이름으로만 본다), 옛 보드의 gate 후속들.
