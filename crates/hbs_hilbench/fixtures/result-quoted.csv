@@ -1,0 +1,2 @@
+TC#,Sequence,Command,Parameters,WindowTime,Description,Details,Result,ReasonCode
+"18446744073709551616", 01 ," Fake😀 ","FakeKey=""가,나😀""; Other=none",-,," fake; key=value, ""인용😀"" ", FakeResult ,

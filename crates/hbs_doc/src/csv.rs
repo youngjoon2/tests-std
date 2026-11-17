@@ -1,4 +1,217 @@
-use crate::{Assumption, Column, Diagnostic, DiagnosticKind, Input, Severity, Span, Uncertainty};
+use crate::{
+    Assumption, Column, Diagnostic, DiagnosticKind, Input, LineEnding, ParseError, Severity, Span,
+    Uncertainty,
+};
+
+/// Format-independent physical CSV view. No header, identity, Params or dash semantics.
+#[derive(Clone, Debug)]
+pub struct CsvText {
+    source: String,
+    lines: Vec<CsvLine>,
+}
+
+impl CsvText {
+    pub fn parse(bytes: &[u8]) -> Result<Self, ParseError> {
+        let source = std::str::from_utf8(bytes).map_err(|error| ParseError::InvalidUtf8 {
+            valid_up_to: error.valid_up_to(),
+            error_len: error.error_len(),
+        })?;
+        Ok(Self::from_text(source))
+    }
+
+    pub fn from_text(source: &str) -> Self {
+        Self {
+            source: source.to_owned(),
+            lines: physical_lines(source).collect(),
+        }
+    }
+
+    pub fn as_bytes(&self) -> &[u8] {
+        self.source.as_bytes()
+    }
+
+    pub fn bom(&self) -> Option<Span> {
+        leading_bom(&self.source)
+    }
+
+    pub fn lines(&self) -> &[CsvLine] {
+        &self.lines
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CsvLineKind {
+    Cells,
+    Blank,
+    /// Appearance only; acceptance as a comment belongs to the consuming format.
+    CommentLike,
+    Unresolved(Uncertainty),
+}
+
+#[derive(Clone, Debug)]
+pub struct CsvLine {
+    pub number: usize,
+    /// Includes the original ending, excludes the leading BOM.
+    pub span: Span,
+    pub content: Span,
+    pub ending: LineEnding,
+    pub kind: CsvLineKind,
+    pub(crate) cells: Vec<Cell>,
+    pub(crate) diagnostics: Vec<Diagnostic>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CsvCell<'a> {
+    pub span: Span,
+    pub decoded: Result<&'a str, Uncertainty>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CsvIssue {
+    pub span: Span,
+    pub reason: Uncertainty,
+}
+
+impl CsvLine {
+    pub fn cells(&self) -> impl ExactSizeIterator<Item = CsvCell<'_>> {
+        self.cells.iter().map(|cell| CsvCell {
+            span: cell.span(),
+            decoded: cell.decoded(),
+        })
+    }
+
+    pub fn issues(&self) -> impl Iterator<Item = CsvIssue> + '_ {
+        self.diagnostics.iter().filter_map(|diagnostic| {
+            if let DiagnosticKind::Csv(reason) = diagnostic.kind {
+                Some(CsvIssue {
+                    span: diagnostic.span,
+                    reason,
+                })
+            } else {
+                None
+            }
+        })
+    }
+}
+
+fn leading_bom(source: &str) -> Option<Span> {
+    source
+        .starts_with('\u{feff}')
+        .then_some(Span { start: 0, end: 3 })
+}
+
+/// Shared scanner used directly by Document and CsvText. Recovery never rescans a tail.
+pub(crate) fn physical_lines(source: &str) -> impl Iterator<Item = CsvLine> + '_ {
+    let mut position = leading_bom(source).map_or(0, |span| span.end);
+    let bytes = source.as_bytes();
+    let mut number = 0;
+    let mut ambiguous_tail = false;
+    let mut first_ending = None;
+    let mut mixed_reported = false;
+    std::iter::from_fn(move || {
+        if position == bytes.len() {
+            return None;
+        }
+        let start = position;
+        while position < bytes.len() && !matches!(bytes[position], b'\r' | b'\n') {
+            position += 1;
+        }
+        let end = position;
+        let ending = match bytes.get(position) {
+            Some(b'\r') if bytes.get(position + 1) == Some(&b'\n') => {
+                position += 2;
+                LineEnding::CrLf
+            }
+            Some(b'\r') => {
+                position += 1;
+                LineEnding::Cr
+            }
+            Some(b'\n') => {
+                position += 1;
+                LineEnding::Lf
+            }
+            _ => LineEnding::None,
+        };
+        number += 1;
+        let content = Span { start, end };
+        let ending_span = Span {
+            start: end,
+            end: position,
+        };
+        let mut diagnostics = Vec::new();
+        if ending == LineEnding::Cr {
+            diagnostics.push(Diagnostic {
+                severity: Severity::Unresolved,
+                kind: DiagnosticKind::Csv(Uncertainty::LoneCarriageReturn),
+                line: number,
+                span: ending_span,
+            });
+        }
+        if ending != LineEnding::None {
+            if first_ending.is_some_and(|first| first != ending) && !mixed_reported {
+                mixed_reported = true;
+                diagnostics.push(Diagnostic {
+                    severity: Severity::Unresolved,
+                    kind: DiagnosticKind::Csv(Uncertainty::MixedLineEndings),
+                    line: number,
+                    span: ending_span,
+                });
+            }
+            first_ending.get_or_insert(ending);
+        }
+        let text = &source[start..end];
+        let physical_uncertainty = if ambiguous_tail {
+            Some(Uncertainty::QuotedLineBreak)
+        } else if !text.is_empty() && text.trim().is_empty() {
+            Some(Uncertainty::WhitespaceOnlyLine)
+        } else {
+            None
+        };
+        let mut parsed_cells = Vec::new();
+        let kind = if let Some(reason) = physical_uncertainty {
+            diagnostics.push(Diagnostic {
+                severity: Severity::Unresolved,
+                kind: DiagnosticKind::Csv(reason),
+                line: number,
+                span: content,
+            });
+            CsvLineKind::Unresolved(reason)
+        } else if text.is_empty() {
+            CsvLineKind::Blank
+        } else if text.trim_start().starts_with('#') {
+            CsvLineKind::CommentLike
+        } else {
+            parsed_cells = cells(
+                text,
+                start,
+                number,
+                ending != LineEnding::None,
+                &mut diagnostics,
+            );
+            if parsed_cells
+                .iter()
+                .any(|cell| cell.decoded() == Err(Uncertainty::QuotedLineBreak))
+            {
+                ambiguous_tail = true;
+                CsvLineKind::Unresolved(Uncertainty::QuotedLineBreak)
+            } else {
+                CsvLineKind::Cells
+            }
+        };
+        Some(CsvLine {
+            number,
+            span: Span {
+                start,
+                end: position,
+            },
+            content,
+            ending,
+            kind,
+            cells: parsed_cells,
+            diagnostics,
+        })
+    })
+}
 
 #[derive(Clone, Debug)]
 pub struct Cell {

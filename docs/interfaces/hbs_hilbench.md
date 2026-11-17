@@ -454,7 +454,7 @@ carrier/envelope은 9.3·10.5절과 같은 함수로 읽는다(HC-215). isError�
 
 빈 data 객체는 TC 수·판정·보고 완료 여부의 세 미제공 이유와 아래 여섯 획득 불가 이유를 갖는다. 거짓인 run.passed는 제공된 사실이며 이 모듈이 종합 실패 판정을 만들지 않는다. job 상태와 boolean이 달라도 한쪽을 고치지 않는다.
 
-`unavailable`는 항상 여섯 `UnavailableContent { kind, reason: NoRetrievalToolAssumed }` 값이다. 종류는 `ResultRows`(RESULT와 실패 행), `Timing`(TIMING과 실측 시간), `Trace`, `Snapshots`, `Blf`, `BatchSummary`다. 각각 **얻을 수 없음 — 받는 도구를 가정하지 않음(HC-216)**이며 같은 값이 limitations에도 들어간다(결정 A). 파일 이름을 이 종류들과 맞추지 않는다. files가 파일 있음/없음을 알려도 내용은 계속 획득 불가다. 실측을 0이나 결과 행을 빈 배열로 만들지 않는다. RESULT 바이트 해석기, Batch 해석, 디스크 읽기는 없다(결정 B).
+`unavailable`는 항상 여섯 `UnavailableContent { kind, reason: NoRetrievalToolAssumed }` 값이다. 종류는 `ResultRows`(RESULT와 실패 행), `Timing`(TIMING과 실측 시간), `Trace`, `Snapshots`, `Blf`, `BatchSummary`다. 각각 **얻을 수 없음 — 받는 도구를 가정하지 않음(HC-216)**이며 같은 값이 limitations에도 들어간다(결정 A). 파일 이름을 이 종류들과 맞추지 않는다. files가 파일 있음/없음을 알려도 내용은 계속 획득 불가다. 실측을 0이나 결과 행을 빈 배열로 만들지 않는다. 호출자가 준 RESULT 바이트 해석기는 15절에 있다. Batch 해석과 디스크 읽기는 없다(결정 B).
 
 ### 11.5 근거·검증과 호출자가 가정하면 안 되는 것
 
@@ -807,3 +807,91 @@ CLI stdout·stderr 캡처, MCP 프레임·목록 페이지 한도는 접점 10 �
 대역 `tests/probe.rs`는 정상 5개 CLI 응답과 MCP 메시지, duplicate-command,
 non-utf8, exit-mismatch, 생성 경쟁을 시험한다. 대역은 이 클라이언트의 생성 코드에
 의존하지 않는다. 실제 hilbench에서 수행한 시험은 없다.
+
+## 15. 호출자가 준 RESULT 바이트 읽기 (T092 추가 제안)
+
+리뷰·병합 전에는 확정 접점이 아니다. 입력은 파일 바이트뿐이고, 파일 IO·경로·도구
+호출·job 식별·행 대응·화면은 없다. SUMMARY와 `ResultSummary.unavailable`도 그대로다.
+실제 hilbench에서 확인하지 않은 **연동 미검증** 해석이다. 근거는 문서 05 §5
+L70·L75~76, §6 L83~91 및 HC-116·121·124~128·146·175·225다.
+
+### 15.1 표면과 원문
+
+`ResultFile::parse(&[u8]) -> Result<ResultFile, hbs_catalog::InvalidContractId>`를
+호출한다. 바이트의 오류는 `shape_errors` 안에 있다. 반환 `Err`는 내부 고정 근거
+ID를 잘못 정의한 프로그래밍 오류만 나타낸다. `Ok`는 형식 정상이나 실행 성공을
+뜻하지 않으므로 `shape_errors`, 각 줄의 `kind`·`problems`를 함께 확인한다.
+
+| 표면 | 계약 |
+|---|---|
+| `as_bytes()`, `bytes(Span)` | 입력 바이트 전체와 반개구간 대여. 비 UTF-8도 보존하며 변환·복구 없음 |
+| `parts: Vec<ResultPart>` | 파일 순서의 `Bom(Span)`·`Line(ResultLine)`·`Undecoded(Span)`. 범위를 이어 붙이면 입력 전체이며 겹침·누락 없음 |
+| `ResultLine` | 1부터의 물리 `number`, 줄바꿈 포함 `span`, 내용만의 `content`, `ending`, `kind`, `cells`, `problems` |
+| `ResultCell` | 원문 `span`과 `decoded: Option<String>`. 인용만 풀고 공백·dash·빈 값·큰 수 유지. 인용 오류 셀은 None이며 같은 위치의 Csv 문제와 원문이 남음 |
+| `ResultLine::values()` | `Row`에서만 `Some(ResultValues)`이며 아홉 셀을 빌린 문자열. 그 밖은 None |
+| `shape_errors` | UTF-8 오류 위치, 헤더 없음, 헤더 원문 범위·물리 번호·다른 셀 자리와 문법 문제 |
+| `evidence` | 결과와 모든 형태 오류에 동일한 `ResultEvidence`. 공유된 `ContractId`·상태 목록과 인코딩 정책 |
+
+비 UTF-8은 전체가 `Undecoded` 한 구간이고 `InvalidUtf8 { valid_up_to, error_len }`
+형태 오류다. 줄 번호나 BOM·헤더를 추측하지 않는다. UTF-8만 읽는 결정은
+`ResultEncodingPolicy::Utf8OnlyUnverifiedProposal`로 명시한다. 이는 T092 결정 2의
+Studio 정책이며 가정 대장 HC-225에 추가 제안 중이다. TC 파일의 HC-186이 RESULT의
+인코딩을 정했다고 주장하지 않는다. 입력의 원래 바이트는 오류에서도 그대로다.
+
+### 15.2 헤더·행·복구
+
+접점 1 §11의 `CsvText`를 사용한다. 그 API와 `Document`는 동일한 물리 줄 스캐너와
+셀 토큰화를 쓴다. RESULT 쪽에서는 쉼표·인용·줄바꿈을 직접 훑지 않는다. 입력
+전용 헤더 진단·번호 읽기·슬롯·Params·dash 의미는 호출하거나 옮기지 않는다.
+
+선행 빈 줄·주석처럼 보이는 줄·공백만 있는 줄은 원문과 함께 `NonRow`로 남긴다.
+그 다음 첫 후보 한 줄만 헤더로 검사하며, 뒤에서 대체 헤더를 찾지 않는다.
+헤더 이름과 순서는 정확히 `TC#,Sequence,Command,Parameters,WindowTime,Description,Details,Result,ReasonCode`다(HC-124·225).
+모든 이름이 인용된 형태도 정상이다. 대소문자·순서·누락·추가·넷째 `Params`는
+형태 오류다. `ResultHeaderDifference`의 `index`는 0부터이며 예상 이름, 실제 셀
+범위·인용을 푼 값이 있다. 없는 쪽은 None, 인용 오류는 실제 범위와 문법 문제로
+구별한다. 후보가 없으면 `MissingHeader`다.
+
+`ResultLineKind`는 Header / Row / Unbound / Broken / NonRow다. 정상 헤더 아래
+아홉 셀의 경계·문자를 읽을 수 있는 행만 Row다. 헤더가 잘못됐으면 셀은 남아도
+Unbound이며 컬럼별 `values()`는 없다. 아홉 셀이 아니거나 인용 위치가 잘못됐으면
+Broken이다. `ResultLineProblem`은 셀 수의 기대/실제 또는 위치를 가진 Csv 사유다.
+
+`ResultValues`의 `tc`, `sequence`, `command`, `parameters`, `window_time`,
+`description`, `details`, `result`, `reason_code`는 모두 원문에서 인용만 푼
+문자열이다. 번호·시간·판정·미실행·실패 원인·Params 쌍으로 바꾸지 않는다.
+Details의 `Executed=No`도 글자 그대로다(문서 05 §6 L89). 뒤의 호출자는
+`tc`·`sequence`·`command`를 그대로 접점 1의 `ExternalReference`에 전달할 수
+있지만, 여기서는 조회하지 않는다. 같은 명령의 반복 행도 각각 파일 순서로 남는다.
+
+맨 앞 BOM과 CR/LF/CRLF는 그대로다. 여러 줄 셀은 가정하지 않는다. 물리 줄바꿈에서
+열린 인용이 생기면 그 줄부터 EOF까지 QuotedLineBreak이고, 뒤의 줄을 다시 셀로
+나누지 않는다. 그 뒤의 #·빈 줄도 Broken이지 NonRow가 아니다. 줄바꿈 없는 EOF에서
+열린 인용은 UnclosedCsvQuote다. 어느 경우도 파일이 잘렸다고 단정하지 않는다.
+단독 CR·혼합 줄바꿈은 원래처럼 셀 경계를 유지하고 Csv 문제 및 별도 한계를 남긴다.
+헤더 뒤의 주석처럼 보이는 줄·빈 줄·공백 줄은 NonRow와 원문으로 보존한다.
+RESULT가 그런 줄을 허용한다는 주장은 없다.
+
+### 15.3 한계·근거·비용·fixture
+
+`limitations`에는 항상 `InputCorrespondenceUnknown`과 `ReportingCompletenessUnknown`이
+있다. 행 수·순서는 실행 TC 수나 입력 행 대응이 아니며(HC-175·225), 파일만으로
+보고 완료를 알 수 없다. SUMMARY의 reporting_complete·files.*.exists 등과 함께
+봐야 한다(HC-121). 목록 순서는 판정 우선순위가 아니고 빈 목록도 완전함의 계약이 아니다.
+
+조건부 이유는 NoRows(헤더 뒤 데이터 후보 없음), ShapeErrorsPresent,
+BrokenLinesPresent, OpenQuoteAtEnd, NonRowLinesPresent, CsvConventionsUnverified다.
+NoRows는 실패 없음·PASS가 아니다(HC-113). 잘못된 데이터 후보나 열린 인용의
+후속 물리 구역이 있으면 NoRows로 숨기지 않는다. 비 UTF-8에는 행 개수를 알 수 없어
+NoRows를 붙이지 않는다. TIMING과 실측 시간은 여전히 미확인이다(문서 05 §7 L98).
+
+근거 목록은 DocumentedUnverified HC-113·116·121·124~128,
+AssumedUnverified HC-146·175·225다. Confirmed 값이 없다. 인코딩은 별도의 위
+제안 표식을 함께 표시한다. 출력에서 읽은 값에 실행 성공·미실행·완전함을 붙이면 안 된다.
+
+해석과 파생 보관량은 입력 바이트·물리 줄·셀 수에 선형이다. 스캐너는 열린 인용
+이후를 재토큰화하지 않고, RESULT는 번호 색인·정렬·Params 처리를 만들지 않는다.
+근거 목록은 형태 오류와 공유한다. 공용 가짜 fixture와 바이트 성질은
+`crates/hbs_hilbench/fixtures/README.md`의 T092 표에 있다. `tests/result_read.rs`는
+작은 생성 입력·fixture 접두사·단일 바이트 변형에서 원문 범위의 완전한 분할을
+확인한다. 실제 hilbench·장비·네트워크·파일 읽기 없이 `include_bytes!`만 사용한다.

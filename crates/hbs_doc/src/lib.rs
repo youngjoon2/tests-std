@@ -31,7 +31,7 @@ mod model;
 mod params;
 
 pub mod fixtures;
-pub use csv::Cell;
+pub use csv::{Cell, CsvCell, CsvIssue, CsvLine, CsvLineKind, CsvText};
 pub use diff::*;
 pub use edit::*;
 pub use generated::{GeneratedDocument, GeneratedDocumentError};
@@ -96,122 +96,51 @@ impl Document {
             cases: Vec::new(),
             diagnostics: Vec::new(),
         };
-        let mut position = bom.map_or(0, |span| span.end);
-        let bytes = source.as_bytes();
         let mut first_record = true;
-        let mut ambiguous_tail = false;
-        let mut first_ending = None;
-        let mut mixed_reported = false;
-        while position < bytes.len() {
-            let start = position;
-            while position < bytes.len() && !matches!(bytes[position], b'\r' | b'\n') {
-                position += 1;
-            }
-            let end = position;
-            let ending = match bytes.get(position) {
-                Some(b'\r') if bytes.get(position + 1) == Some(&b'\n') => {
-                    position += 2;
-                    LineEnding::CrLf
-                }
-                Some(b'\r') => {
-                    position += 1;
-                    LineEnding::Cr
-                }
-                Some(b'\n') => {
-                    position += 1;
-                    LineEnding::Lf
-                }
-                _ => LineEnding::None,
-            };
-            let number = doc.lines.len() + 1;
-            let content = Span { start, end };
-            let ending_span = Span {
-                start: end,
-                end: position,
-            };
-            if ending == LineEnding::Cr {
-                doc.diagnostics.push(Diagnostic {
-                    severity: Severity::Unresolved,
-                    kind: DiagnosticKind::Csv(Uncertainty::LoneCarriageReturn),
-                    line: number,
-                    span: ending_span,
-                });
-            }
-            if ending != LineEnding::None {
-                if first_ending.is_some_and(|first| first != ending) && !mixed_reported {
-                    mixed_reported = true;
-                    doc.diagnostics.push(Diagnostic {
-                        severity: Severity::Unresolved,
-                        kind: DiagnosticKind::Csv(Uncertainty::MixedLineEndings),
-                        line: number,
-                        span: ending_span,
-                    });
-                }
-                first_ending.get_or_insert(ending);
-            }
-            let text = &source[start..end];
-            // HC-146: open-quote context takes precedence over physical comment/blank appearance.
-            let physical_uncertainty = if ambiguous_tail {
-                Some(Uncertainty::QuotedLineBreak)
-            } else if !text.is_empty() && text.trim().is_empty() {
-                Some(Uncertainty::WhitespaceOnlyLine)
-            } else {
-                None
-            };
-            let kind = if let Some(reason) = physical_uncertainty {
-                doc.diagnostics.push(Diagnostic {
-                    severity: Severity::Unresolved,
-                    kind: DiagnosticKind::Csv(reason),
-                    line: number,
-                    span: content,
-                });
-                // Do not tokenize a possible continuation as if it were an independent CSV record.
-                let row = doc.append_row(Vec::new(), number, content, Some(reason));
-                LineKind::Unresolved { row, reason }
-            } else if text.is_empty() {
-                LineKind::Blank
-            } else if text.trim_start().starts_with('#') {
-                LineKind::Comment
-            } else {
-                let cells = csv::cells(
-                    text,
-                    start,
-                    number,
-                    ending != LineEnding::None,
-                    &mut doc.diagnostics,
-                );
-                if cells
-                    .iter()
-                    .any(|cell| cell.decoded() == Err(Uncertainty::QuotedLineBreak))
-                {
-                    ambiguous_tail = true;
-                    first_record = false;
-                    let reason = Uncertainty::QuotedLineBreak;
+        for physical in csv::physical_lines(source) {
+            let CsvLine {
+                number,
+                span,
+                content,
+                ending,
+                kind,
+                cells,
+                diagnostics,
+            } = physical;
+            doc.diagnostics.extend(diagnostics);
+            let kind = match kind {
+                CsvLineKind::Blank => LineKind::Blank,
+                CsvLineKind::CommentLike => LineKind::Comment,
+                CsvLineKind::Unresolved(reason) => {
+                    if reason == Uncertainty::QuotedLineBreak {
+                        first_record = false;
+                    }
                     let row = doc.append_row(cells, number, content, Some(reason));
                     LineKind::Unresolved { row, reason }
-                } else if first_record && header_candidate(&cells) {
-                    first_record = false;
-                    doc.header = Some(read_header(cells, number, content, &mut doc.diagnostics));
-                    LineKind::Header
-                } else {
-                    if first_record {
+                }
+                CsvLineKind::Cells => {
+                    if first_record && header_candidate(&cells) {
                         first_record = false;
-                        doc.diagnostics.push(Diagnostic {
-                            severity: Severity::Unresolved,
-                            kind: DiagnosticKind::MissingHeader,
-                            line: number,
-                            span: content,
-                        });
+                        doc.header =
+                            Some(read_header(cells, number, content, &mut doc.diagnostics));
+                        LineKind::Header
+                    } else {
+                        if first_record {
+                            first_record = false;
+                            doc.diagnostics.push(Diagnostic {
+                                severity: Severity::Unresolved,
+                                kind: DiagnosticKind::MissingHeader,
+                                line: number,
+                                span: content,
+                            });
+                        }
+                        LineKind::Data(doc.append_row(cells, number, content, None))
                     }
-                    LineKind::Data(doc.append_row(cells, number, content, None))
                 }
             };
             doc.lines.push(Line {
                 number,
-                span: Span {
-                    start,
-                    end: position,
-                },
+                span,
                 content,
                 ending,
                 kind,
