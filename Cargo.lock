@@ -209,6 +209,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbs_project"
+version = "0.1.0"
+dependencies = [
+ "hbs_doc",
+ "windows",
+]
+
+[[package]]
 name = "hbs_rpc"
 version = "0.1.0"
 dependencies = [
