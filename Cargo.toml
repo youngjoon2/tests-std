@@ -9,6 +9,7 @@ members = [
     "crates/hbs_hilbench",
     "crates/hbs_hilbench_double",
     "crates/hbs_agent",
+    "crates/hbs_project",
 ]
 
 [workspace.package]
