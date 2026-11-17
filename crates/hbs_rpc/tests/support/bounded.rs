@@ -26,6 +26,9 @@ const REAP_LIMIT: Duration = Duration::from_secs(10);
 const WORKER: &str = "T040-bounded-test-worker";
 const ENTERED: &str = "worker-entered";
 static NEXT: AtomicU64 = AtomicU64::new(0);
+const RELAY: &str = "T056-output-relay";
+#[path = "worker_output.rs"]
+mod worker_output;
 
 struct Notify(mpsc::SyncSender<()>);
 impl Wake for Notify {
@@ -75,12 +78,12 @@ async fn drive<T>(
     let mut future = std::pin::pin!(future);
     poll_fn(|cx| {
         // Bound each poll as well, so continuous output cannot starve deadline
-        // checks. Faults here are libtest's plain stdout, not protocol evidence.
+        // checks. This is relay control output, not worker diagnostics.
         for _ in 0..rpc::EVENT_CAPACITY {
             match events.poll_next_unpin(cx) {
                 Poll::Ready(Some(rpc::Event::Stderr(bytes))) => remember(log, &bytes),
                 Poll::Ready(Some(rpc::Event::Fault(error))) => {
-                    remember(log, &error.excerpt);
+                    remember(log, error.to_string().as_bytes());
                     remember(log, b"\n");
                 }
                 Poll::Ready(Some(_)) => {}
@@ -98,6 +101,10 @@ async fn drive<T>(
 /// the supervisor's OwnedTree, including peers created before fixture setup or
 /// before their PIDs have been reported. I10 supplies suspended spawn/job setup.
 pub fn supervise(group: &str) -> bool {
+    if std::env::args().any(|arg| arg == RELAY) {
+        let thread = std::thread::current();
+        worker_output::relay(thread.name().expect("libtest relay case name"));
+    }
     if enter_worker() {
         return false;
     }
@@ -164,20 +171,24 @@ pub(super) fn reserve_directory(root: &Path, stem: &str) -> PathBuf {
     }
 }
 
+fn worker_args(name: &str, marker: &str) -> Vec<std::ffi::OsString> {
+    [
+        "--exact",
+        name,
+        "--nocapture",
+        "--quiet",
+        "--test-threads=1",
+        "--skip",
+        marker,
+    ]
+    .map(Into::into)
+    .into()
+}
+
 pub(super) fn run_case(name: &str, directory: &Path) {
     let launch = rpc::LaunchSpec {
         executable: std::env::current_exe().unwrap(),
-        args: [
-            "--exact",
-            name,
-            "--nocapture",
-            "--quiet",
-            "--test-threads=1",
-            "--skip",
-            WORKER,
-        ]
-        .map(Into::into)
-        .into(),
+        args: worker_args(name, RELAY),
         cwd: directory.to_path_buf(),
         environment: rpc::Environment::InheritAndOverride(Vec::new()),
         termination: rpc::Termination::OwnedTree,
@@ -187,30 +198,47 @@ pub(super) fn run_case(name: &str, directory: &Path) {
         .expect("launch supervised test");
     let mut log = Vec::new();
     let start = Instant::now();
-    let result = until(CASE_LIMIT, drive(&mut events, connection.wait(), &mut log));
+    // Deliberately do not consume control events until the worker has exited.
+    // Its output drains independently; supervisor scheduling cannot fill an
+    // RPC queue with worker diagnostics. The relay only emits libtest prelude.
+    let result = until(CASE_LIMIT, connection.wait());
     // Reap on BOTH paths. No process-name/PID search; only the owned Job. This
     // also contains a worker panicking while its own fixture Drop is blocked.
     let reaped = until(
         REAP_LIMIT,
         drive(&mut events, connection.terminate(), &mut log),
     );
+    // End reason is independent of the bounded text tail and of event polling:
+    // QueueFull's reserved final event can be behind a full batch of events.
+    let reason = connection.end_reason();
     drop(connection);
+    let mut diagnostics = format!(
+        "transport end: {reason:?}\n{}",
+        String::from_utf8_lossy(&log)
+    );
+    for stream in [worker_output::STDOUT, worker_output::STDERR] {
+        let tail = match worker_output::read(&directory.join(stream)) {
+            Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+            Err(error) => format!("unavailable: {error}"),
+        };
+        diagnostics.push_str(&format!("\n{stream}:\n{tail}"));
+    }
     assert!(
         matches!(reaped, Ok(Ok(_))),
         "reaping owned test tree {name}: {reaped:?}\n{}",
-        String::from_utf8_lossy(&log)
+        diagnostics
     );
     assert!(
         matches!(result, Ok(Ok(rpc::Exit { code: Some(0) }))),
         "waiting for test {name} (all peer replies/events and cleanup), limit={CASE_LIMIT:?}, elapsed={:?}: {result:?}\n{}",
         start.elapsed(),
-        String::from_utf8_lossy(&log)
+        diagnostics
     );
     let entered = std::fs::read(directory.join(ENTERED));
     assert!(
         matches!(&entered, Ok(actual) if actual == name.as_bytes()),
         "supervised test {name} did not run exactly once with the expected name: entry={entered:?}, exit={result:?}\n{}",
-        String::from_utf8_lossy(&log)
+        diagnostics
     );
     // The path was freshly created here, exclusively for this case. Failed
     // cases keep their full plans/journals; no previous run is ever inspected.
@@ -232,11 +260,24 @@ pub fn directory(prefix: &str) -> PathBuf {
 #[track_caller]
 pub fn block_on<T>(future: impl Future<Output = T>) -> T {
     if std::env::args().any(|arg| arg == WORKER) {
-        eprintln!(
-            "waiting at {} for {}",
-            std::panic::Location::caller(),
-            std::any::type_name::<T>()
-        );
+        return block_on_with_diagnostics(future, std::io::stderr().lock());
     }
+    futures::executor::block_on(future)
+}
+
+#[track_caller]
+pub(super) fn block_on_with_diagnostics<T>(
+    future: impl Future<Output = T>,
+    mut writer: impl Write,
+) -> T {
+    // Diagnostic output is best effort, including while a fixture is unwinding.
+    // Never turn a closed pipe into a second panic or change the future's value.
+    let _ = writeln!(
+        writer,
+        "waiting at {} for {}",
+        std::panic::Location::caller(),
+        std::any::type_name::<T>()
+    );
+    drop(writer);
     futures::executor::block_on(future)
 }
