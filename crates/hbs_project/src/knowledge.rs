@@ -179,6 +179,22 @@ impl KnowledgeSupply {
         &self.snapshot
     }
 
+    pub(crate) fn belongs_to_workspace(&self, workspace: &Entity<Workspace>) -> bool {
+        &self.workspace == workspace
+    }
+
+    pub(crate) fn conversation_knowledge(
+        &mut self,
+        workspace: &Entity<Workspace>,
+        cx: &mut Context<Self>,
+    ) -> Option<KnowledgeSupplySnapshot> {
+        if &self.workspace != workspace {
+            return None;
+        }
+        self.reconcile(cx);
+        Some(self.snapshot.clone())
+    }
+
     pub fn reload(&mut self, cx: &mut Context<Self>) -> Result<(), ReloadRejected> {
         // Read current inputs even if their observe callback has not run yet.
         self.reconcile(cx);

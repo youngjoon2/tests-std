@@ -39,6 +39,7 @@ impl std::error::Error for WorkspaceError {}
 
 #[derive(Default)]
 pub struct Workspace {
+    pub(crate) conversation: Option<Entity<crate::conversation::ConversationService>>,
     project: Option<Entity<Project>>,
     project_generation: ProjectGeneration,
     visible: Option<Entity<OpenDocument>>,
