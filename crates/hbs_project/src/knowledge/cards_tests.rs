@@ -111,6 +111,23 @@ impl Test {
         });
         self.cx.run_until_parked();
     }
+    fn retry(&self) -> bool {
+        let accepted = self
+            .cx
+            .update(|cx| self.supply.update(cx, |supply, cx| supply.retry_card(cx)));
+        self.cx.run_until_parked();
+        accepted
+    }
+    fn fill_cache(&self) {
+        let names = [
+            "FakeA", "FakeB", "FakeC", "FakeD", "FakeE", "FakeF", "FakeG", "FakeH",
+        ];
+        assert_eq!(names.len(), CARD_CACHE_LIMIT);
+        for name in names {
+            self.card(name);
+            self.respond(fixture::COMPLETE);
+        }
+    }
     fn respond(&self, bytes: &[u8]) {
         self.queries.respond(bytes);
         self.cx.run_until_parked();
@@ -470,28 +487,219 @@ fn path_aba_during_card_keeps_old_source_stale_and_never_rebinds_waiter() {
 }
 
 #[test]
-fn bounded_cache_refuses_new_names_without_evicting_or_retrying() {
+fn full_cache_evicts_least_recently_used_and_alias_hit_refreshes_use() {
     let t = Test::new();
     t.ready();
-    let names = [
-        "FakeA", "FakeB", "FakeC", "FakeD", "FakeE", "FakeF", "FakeG", "FakeH",
-    ];
-    assert_eq!(names.len(), CARD_CACHE_LIMIT);
-    for name in names {
+    t.fill_cache();
+    t.card("fakealias"); // A is now recent; B is the least recently used.
+    let a = t.result();
+    t.card("FakeI");
+    assert_eq!(t.snapshot().state, CardState::Querying);
+    assert!(t.snapshot().unavailable.is_none());
+    assert_eq!(t.card_ids().len(), CARD_CACHE_LIMIT + 1);
+    t.respond(fixture::COMPLETE);
+    let i = t.result();
+    t.card("FakeA");
+    assert!(Arc::ptr_eq(&a, &t.result()));
+    for name in ["FakeC", "FakeD", "FakeE", "FakeF", "FakeG", "FakeH"] {
+        t.card(name);
+        assert_eq!(t.snapshot().state, CardState::Received);
+    }
+    t.card("FakeI");
+    assert!(Arc::ptr_eq(&i, &t.result()));
+    assert_eq!(t.card_ids().len(), CARD_CACHE_LIMIT + 1);
+    t.card("FakeB"); // Eviction permits a new explicit lookup, without reload.
+    assert_eq!(t.snapshot().state, CardState::Querying);
+    assert_eq!(t.card_ids().len(), CARD_CACHE_LIMIT + 2);
+    t.respond(fixture::COMPLETE);
+}
+
+#[test]
+fn eviction_keeps_active_query_and_caches_completion_before_latest_waiter() {
+    let t = Test::new();
+    t.ready();
+    t.fill_cache();
+    t.card("FakeI"); // Evicts completed A, never interrupts I.
+    let started = t.snapshot().started_at;
+    t.card("FakeA"); // Evicted A waits behind I.
+    assert_eq!(t.snapshot().queued.unwrap().command.as_ref(), "FakeA");
+    t.card("FakeB"); // Cache hit cancels A and promotes B over C.
+    let b = t.result();
+    t.card("FakeA");
+    assert_eq!(t.snapshot().started_at, started);
+    assert_eq!(t.snapshot().flight.unwrap().command.as_ref(), "FakeI");
+    assert_eq!(t.card_ids().len(), CARD_CACHE_LIMIT + 1);
+    t.respond(fixture::COMPLETE); // Stores I; starting A now evicts C.
+    assert_eq!(t.snapshot().flight.unwrap().command.as_ref(), "FakeA");
+    assert!(t.snapshot().result.is_none());
+    assert_eq!(t.card_ids().len(), CARD_CACHE_LIMIT + 2);
+    t.card("FakeI"); // Off-selection I completion was retained.
+    let i = t.result();
+    t.card("FakeB");
+    assert!(Arc::ptr_eq(&b, &t.result()));
+    t.respond(fixture::COMPLETE); // A must not replace selected B.
+    assert!(Arc::ptr_eq(&b, &t.result()));
+    t.card("FakeA");
+    assert_eq!(t.snapshot().state, CardState::Received);
+    t.card("FakeI");
+    assert!(Arc::ptr_eq(&i, &t.result()));
+    assert_eq!(t.card_ids().len(), CARD_CACHE_LIMIT + 2);
+    t.card("FakeC");
+    assert_eq!(t.snapshot().state, CardState::Querying);
+    assert_eq!(t.card_ids().len(), CARD_CACHE_LIMIT + 3);
+    t.respond(fixture::COMPLETE);
+}
+
+#[test]
+fn failed_card_retries_once_per_explicit_request_and_replaces_cached_failure() {
+    let t = Test::new();
+    t.ready();
+    t.card("fakealias");
+    t.respond(fixture::ERROR);
+    let failure = t.result();
+    t.cx.executor()
+        .advance_clock(std::time::Duration::from_secs(3600));
+    t.cx.run_until_parked();
+    t.card("FakeA");
+    assert!(Arc::ptr_eq(&failure, &t.result()));
+    assert_eq!(t.card_ids(), ["cmd:FakeA"]);
+
+    assert!(t.retry());
+    assert_eq!(t.snapshot().state, CardState::Querying);
+    assert!(t.snapshot().result.is_none());
+    assert_eq!(t.card_ids(), ["cmd:FakeA", "cmd:FakeA"]);
+    assert!(!t.retry()); // No duplicate while in flight.
+    t.card("fakealias");
+    assert_eq!(t.snapshot().state, CardState::Querying);
+    t.respond(fixture::ERROR);
+    let second_failure = t.result();
+    assert!(!Arc::ptr_eq(&failure, &second_failure));
+    t.cx.executor()
+        .advance_clock(std::time::Duration::from_secs(3600));
+    t.cx.run_until_parked();
+    t.card("FakeA");
+    assert!(Arc::ptr_eq(&second_failure, &t.result()));
+    assert_eq!(t.card_ids().len(), 2);
+
+    assert!(t.retry());
+    t.respond(fixture::COMPLETE);
+    let success = t.result();
+    assert_eq!(t.snapshot().state, CardState::Received);
+    assert!(!t.retry());
+    t.card("fakealias");
+    assert!(Arc::ptr_eq(&success, &t.result()));
+    assert_eq!(t.card_ids(), ["cmd:FakeA", "cmd:FakeA", "cmd:FakeA"]);
+}
+
+#[test]
+fn retry_rejects_absent_unavailable_success_partial_and_stale_results() {
+    let t = Test::new();
+    assert!(!t.retry());
+    t.ready();
+    assert!(!t.retry());
+    t.card("FakeMissing");
+    assert!(!t.retry());
+    for bytes in [fixture::COMPLETE, fixture::NEXT_PART, fixture::NEXT_OFFSET] {
+        t.card("FakeA");
+        t.respond(bytes);
+        let success = t.result();
+        assert!(!t.retry());
+        assert!(Arc::ptr_eq(&success, &t.result()));
+        t.reload();
+        t.complete_supply();
+    }
+    t.card("FakeA");
+    t.respond(fixture::ERROR);
+    let failure = t.result();
+    t.reload();
+    assert!(!t.retry());
+    t.complete_supply();
+    assert!(t.snapshot().stale);
+    assert!(!t.retry());
+    assert!(Arc::ptr_eq(&failure, &t.result()));
+    assert_eq!(t.card_ids().len(), 4);
+    t.card("FakeA"); // Only explicit selection binds to the new knowledge.
+    t.respond(fixture::COMPLETE);
+    assert!(!t.snapshot().stale);
+    assert!(!Arc::ptr_eq(
+        &failure.request.knowledge,
+        &t.result().request.knowledge
+    ));
+}
+
+#[test]
+fn queued_retry_waits_once_and_superseded_retry_preserves_cached_failure() {
+    let t = Test::new();
+    t.ready();
+    t.card("FakeA");
+    t.respond(fixture::ERROR);
+    let failure = t.result();
+    t.card("FakeB");
+    t.card("FakeA");
+    assert!(t.retry());
+    assert!(!t.retry());
+    assert_eq!(t.snapshot().queued.unwrap().command.as_ref(), "FakeA");
+    assert_eq!(t.card_ids(), ["cmd:FakeA", "cmd:FakeB"]);
+    t.card("FakeC"); // Latest selection supersedes the queued retry.
+    t.respond(fixture::COMPLETE);
+    assert_eq!(t.card_ids(), ["cmd:FakeA", "cmd:FakeB", "cmd:FakeC"]);
+    t.card("FakeA");
+    assert!(Arc::ptr_eq(&failure, &t.result())); // Still requires explicit retry.
+    assert!(t.retry());
+    assert!(!t.retry());
+    t.respond(fixture::COMPLETE); // C then the accepted retry, never overlapping.
+    assert_eq!(
+        t.card_ids(),
+        ["cmd:FakeA", "cmd:FakeB", "cmd:FakeC", "cmd:FakeA"]
+    );
+    assert_eq!(t.snapshot().state, CardState::Querying);
+    assert!(!t.retry());
+    t.respond(fixture::COMPLETE);
+    assert_eq!(t.snapshot().state, CardState::Received);
+}
+
+#[test]
+fn retry_at_capacity_replaces_failure_without_evicting_another_card() {
+    let t = Test::new();
+    t.ready();
+    t.card("FakeA");
+    t.respond(fixture::ERROR);
+    for name in [
+        "FakeB", "FakeC", "FakeD", "FakeE", "FakeF", "FakeG", "FakeH",
+    ] {
         t.card(name);
         t.respond(fixture::COMPLETE);
     }
-    t.card("FakeI");
-    assert_eq!(t.snapshot().state, CardState::Unavailable);
-    assert_eq!(t.snapshot().unavailable, Some(CardUnavailable::CacheLimit));
     t.card("FakeA");
-    assert_eq!(t.snapshot().state, CardState::Received);
-    assert_eq!(t.card_ids().len(), CARD_CACHE_LIMIT);
-    t.reload();
-    t.complete_supply();
-    t.card("FakeI");
+    assert!(t.retry());
     t.respond(fixture::COMPLETE);
+    for name in [
+        "FakeA", "FakeB", "FakeC", "FakeD", "FakeE", "FakeF", "FakeG", "FakeH",
+    ] {
+        t.card(name);
+        assert_eq!(t.snapshot().state, CardState::Received);
+    }
     assert_eq!(t.card_ids().len(), CARD_CACHE_LIMIT + 1);
+}
+
+#[test]
+fn reload_discards_queued_retry_without_rebinding_it_to_new_knowledge() {
+    let t = Test::new();
+    t.ready();
+    t.card("FakeA");
+    t.respond(fixture::ERROR);
+    t.card("FakeB");
+    t.card("FakeA");
+    assert!(t.retry());
+    t.reload();
+    assert!(t.snapshot().stale);
+    assert_eq!(t.snapshot().state, CardState::Unavailable);
+    assert!(t.snapshot().queued.is_none());
+    assert!(!t.retry());
+    t.respond(fixture::COMPLETE);
+    t.complete_supply();
+    assert_eq!(t.card_ids(), ["cmd:FakeA", "cmd:FakeB"]);
+    assert!(!t.retry());
 }
 
 #[test]
