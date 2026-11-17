@@ -1,4 +1,4 @@
-//! Studio state format 1. These keys describe local checkpoints, not hilbench
+//! Studio state format 2 (reads 1 and 2). These keys describe local checkpoints, not hilbench
 //! protocol fields. Raw client arguments and JSON-RPC responses are opaque text;
 //! only hbs_hilbench decoders interpret the latter. Missing optional values are
 //! omitted, never null. Store rejects duplicate JSON keys before this layer.
@@ -24,7 +24,7 @@ pub(super) fn encode(
         .map(encode_record)
         .collect::<Result<Vec<_>, _>>()?;
     let value = json!({
-        "format": 1,
+        "format": 2,
         "workspace": identity,
         "next": next,
         "runs": saved,
@@ -71,6 +71,16 @@ fn encode_record(record: &RunRecord) -> Result<Value, RunError> {
         }),
     );
     saved.insert("input".into(), Value::Object(input));
+    if let Some(authoring) = &record.source.authoring {
+        let text = std::str::from_utf8(&authoring.bytes)
+            .map_err(|error| invalid(format!("authoring source is not UTF-8: {error}")))?;
+        if let Some(Value::Object(source)) = saved.get_mut("source") {
+            source.insert(
+                "authoring".into(),
+                json!({ "path": path_text(&authoring.path)?, "text": text }),
+            );
+        }
+    }
     saved.insert("start".into(), evidence_value(&record.start_evidence));
     saved.insert("last_query".into(), evidence_value(&record.query_evidence));
     saved.insert("cancel_sent".into(), json!(record.cancel_attempted));
@@ -100,7 +110,8 @@ pub(super) fn decode(value: &Value, workspace: &Path) -> Result<(Vec<RunRecord>,
         &[],
         "state",
     )?;
-    if integer(root, "format")? != 1 {
+    let format = integer(root, "format")?;
+    if !matches!(format, 1 | 2) {
         return Err("unsupported run-state format".into());
     }
     if string(root, "workspace")? != workspace_identity(workspace)? {
@@ -117,7 +128,7 @@ pub(super) fn decode(value: &Value, workspace: &Path) -> Result<(Vec<RunRecord>,
     let mut ids = BTreeSet::new();
     let mut records = Vec::with_capacity(rows.len());
     for row in rows {
-        let record = decode_record(row)?;
+        let record = decode_record(row, format)?;
         if record.id.0 == 0 || record.id.0 >= next || !ids.insert(record.id.0) {
             return Err("duplicate, zero, or out-of-sequence local run identifier".into());
         }
@@ -126,7 +137,7 @@ pub(super) fn decode(value: &Value, workspace: &Path) -> Result<(Vec<RunRecord>,
     Ok((records, next))
 }
 
-fn decode_record(value: &Value) -> Result<RunRecord, String> {
+fn decode_record(value: &Value, format: u64) -> Result<RunRecord, String> {
     let row = object(
         value,
         &[
@@ -147,7 +158,7 @@ fn decode_record(value: &Value) -> Result<RunRecord, String> {
     let source = object(
         field(row, "source")?,
         &["path", "text", "revision"],
-        &[],
+        if format == 2 { &["authoring"] } else { &[] },
         "source",
     )?;
     let source_path = PathBuf::from(string(source, "path")?);
@@ -162,6 +173,24 @@ fn decode_record(value: &Value) -> Result<RunRecord, String> {
     if revision.is_empty() {
         return Err("saved revision display is empty".into());
     }
+    let authoring = source
+        .get("authoring")
+        .map(|value| -> Result<RunAuthoringSource, String> {
+            let source = object(value, &["path", "text"], &[], "authoring source")?;
+            let path = PathBuf::from(string(source, "path")?);
+            if !path.is_absolute() {
+                return Err("authoring source path must be absolute".into());
+            }
+            let bytes = string(source, "text")?.as_bytes();
+            if bytes.len() as u64 > crate::MAX_FILE_BYTES {
+                return Err("authoring source exceeds the document byte limit".into());
+            }
+            Ok(RunAuthoringSource {
+                path,
+                bytes: Arc::from(bytes),
+            })
+        })
+        .transpose()?;
     let input = object(
         field(row, "input")?,
         &["script_path"],
@@ -289,6 +318,7 @@ fn decode_record(value: &Value) -> Result<RunRecord, String> {
             revision_label: revision.to_owned(),
             revision: None,
             stamp: None,
+            authoring,
         },
         input,
         start,
@@ -608,6 +638,52 @@ mod tests {
         let encoded = encode(workspace(), &records, next).unwrap();
         assert_eq!(encoded["runs"][0]["source"], value["runs"][0]["source"]);
         assert_eq!(encoded["runs"][0]["phase"], "unknown");
+    }
+
+    #[test]
+    fn version_two_retains_authoring_bytes_and_strictly_reads_both_versions() {
+        let legacy = checkpoint();
+        let (old, _) = decode(&legacy, workspace()).unwrap();
+        assert!(old[0].source.authoring.is_none());
+        let mut value = checkpoint();
+        value["format"] = json!(2);
+        value["runs"][0]["source"]["revision"] = json!("r7");
+        value["runs"][0]["source"]["authoring"] = json!({
+            "path": "C:/fake-workspace/fake.hbtc",
+            "text": "\u{feff}# fake\r\ntc 1\n  slot 1\n    Fake",
+        });
+        let (records, next) = decode(&value, workspace()).unwrap();
+        let source = &records[0].source;
+        assert_eq!(source.revision_label, "r7");
+        assert_eq!(
+            source.authoring.as_ref().unwrap().bytes.as_ref(),
+            "\u{feff}# fake\r\ntc 1\n  slot 1\n    Fake".as_bytes()
+        );
+        let encoded = encode(workspace(), &records, next).unwrap();
+        assert_eq!(encoded["format"], 2);
+        assert_eq!(encoded["runs"][0]["source"], value["runs"][0]["source"]);
+        let (restored, _) = decode(&encoded, workspace()).unwrap();
+        assert!(restored[0].source.stamp.is_none());
+        assert_eq!(
+            restored[0].source.authoring.as_ref().unwrap().path,
+            Path::new("C:/fake-workspace/fake.hbtc")
+        );
+        for format in [1, 3, 99] {
+            let mut bad = value.clone();
+            bad["format"] = json!(format);
+            assert!(decode(&bad, workspace()).is_err());
+        }
+        for invalid in [
+            Value::Null,
+            json!({"path":"relative.hbtc","text":""}),
+            json!({"path":"C:/fake-workspace/fake.hbtc"}),
+            json!({"path":"C:/fake-workspace/fake.hbtc","text":"", "extra":true}),
+            json!({"path":"C:/fake-workspace/fake.hbtc","text":7}),
+        ] {
+            let mut bad = value.clone();
+            bad["runs"][0]["source"]["authoring"] = invalid;
+            assert!(decode(&bad, workspace()).is_err());
+        }
     }
 
     #[test]

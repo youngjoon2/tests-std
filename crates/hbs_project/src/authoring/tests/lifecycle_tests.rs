@@ -115,17 +115,25 @@ fn queue_rechecks_source_stamp_and_rejects_csv_edit_proposal_and_slot_command() 
         .result,
         AuthoringResult::Rejected(AuthoringError::GeneratedCsvNotEditable)
     ));
-    assert!(matches!(
-        f.apply(AuthoringCommand::SlotPreview {
-            base: snapshot.stamp.clone(),
-            command: crate::slots::SlotCommand::SetWindow {
-                slot: hbs_plan::SlotKey { tc: 1, sequence: 1 },
-                value: "500".into(),
-            }
+    f.cx.update(|cx| {
+        f.document.update(cx, |document, cx| {
+            document.request_slot_preview(
+                snapshot.stamp.clone(),
+                crate::slots::SlotCommand::SetWindow {
+                    slot: hbs_plan::SlotKey { tc: 1, sequence: 1 },
+                    value: "500".into(),
+                },
+                cx,
+            )
         })
-        .result,
-        AuthoringResult::Rejected(AuthoringError::SlotCommandsPending)
-    ));
+    });
+    f.cx.run_until_parked();
+    f.cx.read(|cx| {
+        assert!(
+            matches!(&f.document.read(cx).slot_preview().unwrap().status,
+        crate::slots::SlotPreviewStatus::Ready(preview) if preview.cells().len() == 2)
+        )
+    });
     let plan = snapshot.plan.as_ref().unwrap();
     let directory = f.tree.path("proposal");
     fs::create_dir(&directory).unwrap();

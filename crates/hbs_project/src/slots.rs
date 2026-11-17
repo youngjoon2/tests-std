@@ -156,6 +156,10 @@ pub enum SlotError {
     Superseded,
     NotReady,
     AlreadySubmitted,
+    AuthoringEdit(hbs_script::EditError),
+    AuthoringPlan(Arc<crate::authoring::PlanError>),
+    SourceCorrespondence,
+    DifferentSlotBlock,
 }
 
 impl From<EditError> for SlotError {
@@ -216,12 +220,13 @@ pub struct SlotPreview {
     pub(crate) edits: Vec<Edit>,
     pub(crate) stamp: RevisionStamp,
     pub(crate) catalog_generation: CatalogGeneration,
-    changed: bool,
-    cells: Vec<CellChange>,
-    inserted: Vec<PreviewRow>,
-    removed: Vec<PreviewRow>,
-    moved: Vec<RowMove>,
-    impacts: EditImpacts,
+    pub(crate) changed: bool,
+    pub(crate) cells: Vec<CellChange>,
+    pub(crate) inserted: Vec<PreviewRow>,
+    pub(crate) removed: Vec<PreviewRow>,
+    pub(crate) moved: Vec<RowMove>,
+    pub(crate) impacts: EditImpacts,
+    pub(crate) authoring: Option<crate::authoring::AuthoringSlotPreview>,
 }
 
 impl SlotPreview {
@@ -248,6 +253,9 @@ impl SlotPreview {
     }
     pub fn impacts(&self) -> &EditImpacts {
         &self.impacts
+    }
+    pub fn authoring(&self) -> Option<&crate::authoring::AuthoringSlotPreview> {
+        self.authoring.as_ref()
     }
 }
 
@@ -287,7 +295,7 @@ fn value(doc: &Document, id: RowId, column: Column) -> Result<String, SlotError>
         .map_err(EditError::Notation)?
         .to_owned())
 }
-fn slot_rows(doc: &Document, key: SlotKey) -> Result<&[RowId], SlotError> {
+pub(crate) fn slot_rows(doc: &Document, key: SlotKey) -> Result<&[RowId], SlotError> {
     doc.test_cases()
         .iter()
         .find(|tc| tc.number == key.tc)
@@ -403,7 +411,7 @@ fn duplicate_group(
     Ok(edits)
 }
 
-fn translate(doc: &Document, command: &SlotCommand) -> Result<Vec<Edit>, SlotError> {
+pub(crate) fn translate(doc: &Document, command: &SlotCommand) -> Result<Vec<Edit>, SlotError> {
     let edits = match command {
         SlotCommand::SetRow { row, field, value } => vec![Edit::SetCell {
             row: *row,
@@ -651,6 +659,7 @@ pub(crate) fn prepare(
         removed,
         moved,
         impacts: compare_edits(&before, &after),
+        authoring: None,
     })
 }
 

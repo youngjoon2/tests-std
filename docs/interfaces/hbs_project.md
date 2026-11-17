@@ -721,20 +721,20 @@ catalog 해석, 카드 IO·응답 해석·id 준비와 축출·재시도로 폐�
 
 ### 14.1 명령과 원천별 옮기기
 
-| SlotCommand | CSV 원천 (이번 동작) | 형식 원천 (ADR 0014 뜻, F3 구현 예정) |
+| SlotCommand | CSV 원천 (이번 동작) | 형식 원천 (T086, 상세는 15.9절) |
 |---|---|---|
 | `SetRow { row, field, value }` | Command·WindowTime·Description 중 한 셀의 SetCell | 대응하는 형식 행 한 줄의 명령·자기 시간 `@`·설명 |
-| `Param { row, command }` | SetValue/Rename/Insert/Remove를 각각 SetParamValue/RenameParam/InsertParam/RemoveParam으로 | 형식 행의 Params 쌍. 새 Params 문법을 만들지 않음 |
-| `SetWindow { slot, value }` | 떨어진 행까지 모든 WindowTime을 같은 값으로. 이미 같은 디코딩 값이면 제외 | slot 줄의 `window` 하나. 자기 `@` 값을 가진 행은 그대로 |
+| `Param { row, command }` | SetValue/Rename/Insert/Remove를 각각 SetParamValue/RenameParam/InsertParam/RemoveParam으로 | 같은 CSV 셀에 쌍 편집한 해제 값으로 그 형식 행의 Params 전체를 씀 |
+| `SetWindow { slot, value }` | 떨어진 행까지 모든 WindowTime을 같은 값으로. 이미 같은 디코딩 값이면 제외 | 떨어진 블록을 포함한 해당 키의 모든 slot 줄의 `window`. 자기 `@` 값과 raw는 그대로 |
 | `InsertRow { slot, at, row, newline }` | 슬롯의 첫 행에서 읽은 TC·Sequence 글자와 NewRow의 나머지 네 칸으로 InsertRow. Before 또는 슬롯의 마지막 행 After | 형식의 슬롯 안 한 줄 삽입 |
 | `DeleteRow` / `DuplicateRow` | DeleteRow / 원본 바로 After에 DuplicateRow. 원본의 인용·줄바꿈 바이트 유지 | 형식의 행 한 줄 삭제·복제 |
-| `MoveRow { slot, row, at, newline }` | 같은 슬롯의 다른 행 Before 또는 마지막 행 After로 MoveRow. 번호 그대로 | 같은 형식 슬롯 안 행 순서 변경 |
-| `Renumber { target, numbers }` | Row/Slot/TestCase의 해당 행 모두에 TC·Sequence SetCell. None은 그 번호 유지, Some(빈 문자열)은 비움. 줄 위치 그대로 | tc·slot 줄의 번호 글자 변경. 행 대상은 해당 소속 변경을 대응표로 옮김 |
-| `DuplicateSlot { slot, numbers, newline }` | 모든 행의 여섯 셀을 복사하되 두 번호를 주어진 글자로, 마지막 원본 행 After에 파일 순서로 InsertRow | 슬롯 묶음과 번호 글자 복제 |
-| `DeleteSlot` | 떨어진 행 포함 해당 슬롯의 모든 행 DeleteRow. 주석·빈 줄은 삭제하지 않음 | 해당 슬롯 묶음 삭제 |
-| `DuplicateTestCase { tc, new_tc, newline }` | 모든 행을 파일 순서로 복제. TC만 주어진 글자로, Sequence는 원문 값 유지. 마지막 원본 행 After에 삽입 | TC 묶음과 TC 번호 글자 복제 |
-| `DeleteTestCase` | 떨어진 행 포함 해당 TC의 모든 행 DeleteRow | 해당 TC 묶음 삭제 |
-| `NewSlot` / `NewTestCase` | 주어진 두 번호, 나머지 네 칸은 빈 문자열인 행 하나. DocumentPosition의 Before/After/End에 InsertRow | tc·slot 묶음과 빈 행 하나에 대응 |
+| `MoveRow { slot, row, at, newline }` | 같은 슬롯의 다른 행 Before 또는 마지막 행 After로 MoveRow. 번호 그대로 | 같은 형식 slot 블록 안에서 MoveLine. 다른 블록이면 DifferentSlotBlock |
+| `Renumber { target, numbers }` | Row/Slot/TestCase의 해당 행 모두에 TC·Sequence SetCell. None은 그 번호 유지, Some(빈 문자열)은 비움. 줄 위치 그대로 | 해당 tc·slot 번호. 행 하나는 앞에 새 번호 머리말, 뒤에 기존 번호·창 머리말을 넣어 다른 행을 보존. 슬롯의 TC 변경은 공유 부모의 다른 슬롯을 보존하도록 선택 블록을 분리 |
+| `DuplicateSlot { slot, numbers, newline }` | 모든 행의 여섯 셀을 복사하되 두 번호를 주어진 글자로, 마지막 원본 행 After에 파일 순서로 InsertRow | 떨어진 slot 블록의 줄들을 마지막 원본 블록 뒤에 새 번호로 복제 |
+| `DeleteSlot` | 떨어진 행 포함 해당 슬롯의 모든 행 DeleteRow. 주석·빈 줄은 삭제하지 않음 | 해당 slot 블록 전체 줄 삭제(블록 안 주석·빈 줄·raw 포함) |
+| `DuplicateTestCase { tc, new_tc, newline }` | 모든 행을 파일 순서로 복제. TC만 주어진 글자로, Sequence는 원문 값 유지. 마지막 원본 행 After에 삽입 | 떨어진 tc 블록 전체를 마지막 원본 블록 뒤에 새 TC로 복제 |
+| `DeleteTestCase` | 떨어진 행 포함 해당 TC의 모든 행 DeleteRow | 해당 tc 블록 전체 줄 삭제 |
+| `NewSlot` / `NewTestCase` | 주어진 두 번호, 나머지 네 칸은 빈 문자열인 행 하나. DocumentPosition의 Before/After/End에 InsertRow | 주어진 tc·slot 머리말과 빈 Command의 CSV raw 행 하나. 뒤 원래 블록의 소속·창은 복원 |
 
 행 순서와 번호 변경은 별도 명령이다. 번호를 자동 생성하거나 보정하지 않는다.
 `01`, 빈 값도 그대로 남으며 소속이 읽히지 않으면 계획의 미배치·미확정으로 보인다.
@@ -963,7 +963,7 @@ EditorId·재열기의 LineId/RowId는 비교하지 않는다.
 | `AuthoringCommand::Edit { base, edits }` | 형식 Edit 묶음 하나가 이력 한 단계. 큐 처리 시 base 재검사, Stale이면 전체 원천 유지 |
 | `DocumentCommand::Undo / Redo` | 형식 이력. 빈 이력·무변경은 새 원천 revision을 만들지 않음 |
 | `DocumentCommand::Edit / ApplyProposal` | Rejected(GeneratedCsvNotEditable). 생성 CSV를 고치거나 형식 원문 치환으로 번역하지 않음 |
-| `AuthoringCommand::SlotPreview` | Rejected(SlotCommandsPending). F3-B 범위 |
+| `OpenAuthoring::request_slot_preview / apply_slot_preview` | T086에서 자리표 AuthoringCommand::SlotPreview와 SlotCommandsPending을 제거. 같은 SlotCommand로 백그라운드 미리보기·원천 한 이력 단계 반영(15.9절) |
 | `DocumentCommand::Save / DetectChange / Reload` | 15.5절. 공통 명령은 From 변환으로 직접 submit 가능 |
 | `PreviewGeneration { base } / Generate { preview }` | 15.6절. 명시적 미리보기와 그 바이트 수락 |
 
@@ -1092,3 +1092,144 @@ F3-B는 같은 GeneratedPlan의 csv.map/rows와 source_lines, 같은 AuthoringSn
 source.line(id)를 함께 사용한다. 다른 revision의 줄 번호·표를 섞거나 현재 plan이
 없는 상태에서 이전 결과를 지금 계획으로 사용하는 것은 계약 밖이다. 형식 슬롯 명령,
 외부 위치의 원천 이동, 실행 기록·Wait 경고는 이번 접점에 포함하지 않는다.
+
+### 15.9 형식 원천 슬롯 명령 (T086 제안)
+
+이하 F3-B 추가 표면은 앞 절의 F3-A 후속 범위를 구현한다. CSV 서비스의 공개 서명과
+동작은 유지하며 형식 번역은 `authoring/slot_edits.rs`에 둔다. 화면은 같은 `SlotCommand`,
+`SlotPreviewStatus`, `SlotPreview`, `SlotError`를 사용한다.
+
+| OpenAuthoring 표면 | 계약 |
+|---|---|
+| `request_slot_preview(SourceStamp, SlotCommand, cx)` | 원천 기준과 그 revision의 생성 RowId·SlotKey를 캡처. 즉시 Calculating |
+| `slot_preview()` | `AuthoringSlotPreviewState`: id, 원천 stamp, 선택적 catalog_generation, 기존 SlotPreviewStatus |
+| `slot_preview_freshness(cx)` | 원천 DocumentId·EditorId·revision과 같은 DerivedModel catalog 세대 모두 검사 |
+| `apply_slot_preview(&id, cx)` | 현재 Ready만 한 번 원천 worker 큐에 제출. AuthoringOperation 반환 |
+
+계산 하나와 교체 가능한 다음 입력 하나만 유지한다. Superseded·NotReady·AlreadySubmitted·
+Stale은 14절과 같다. 최초 형식 오류로 DerivedModel이 없을 때 catalog_generation은 None이며
+미리보기는 원래 PlanError를 담은 `SlotError::AuthoringPlan`으로 실패한다. 원천 편집기의
+거절은 `AuthoringEdit`다. 숫자·명령·줄바꿈·위치를 자동 보정하거나 다른 편집으로 재시도하지 않는다.
+준비된 편집 묶음은 포그라운드에서 복제하지 않고 Arc로 큐에 넘긴다. worker가 앞선 편집 뒤
+SourceStamp를 다시 검사하고 `Editor::apply` 한 번으로 반영한다. undo도 한 번이다.
+
+`SlotPreview::authoring()`이 형식일 때만 `AuthoringSlotPreview`를 준다. 읽기 메서드는
+`base`, `changed_lines`, `inserted_lines`, `removed_lines`, `moved_lines`, `reparented`,
+`generated_csv`다. 각 줄에는 LineId·당시 1부터인 물리 줄 번호·줄바꿈을 포함한 원문이 있다.
+변경·이동은 전후를 함께 담는다. 새 LineId와 RowId는 미리보기 안에서만 유효하다.
+실제 반영 이후에는 새 snapshot에서 ID·줄 번호를 다시 읽는다.
+
+원천 복사본에 실제 묶음을 적용한 뒤 다시 생성한 바이트가 미리보기의 기준이다.
+CSV 쪽 cells·inserted·removed·moved도 이 바이트에서 계산한다. 영향은 현재 생성 문서의
+복사본을 가진 **하나의 EditSession**에서 전후 snapshot을 만들어 compare_edits에 전달한다.
+MoveRow는 먼저 실제 CSV MoveRow로 옮겨 ID를 유지한다. 나머지는 원천 줄 키의 순서로
+맞춘 물리 줄 패치를 한 묶음으로 적용한다. 같은 키의 변경 줄은 개별 Replace이며, 없어진
+줄의 삭제와 새 줄의 삽입은 분리해 옛 ID가 새 줄에 넘어가지 않게 한다. 끝 바이트를 재생성
+CSV와 비교하고 맞지 않거나 공통 키 순서가 맞지 않으면 SourceCorrespondence로 실패한다.
+원천 Move를 삭제+삽입으로 영향 계산하지 않으며, 독립 재파싱의 ID를 같은 ID로 간주하지 않는다.
+
+slot 블록은 slot 머리말부터 다음 slot/tc 직전까지, tc 블록은 다음 tc 직전까지다.
+그 안의 주석·빈 줄·raw도 그룹 복제·삭제 대상이다. 블록 밖 바이트는 그대로다.
+그룹 안 raw payload는 불투명하게 복제하며 새 부모 번호의 의미를 부여하거나 고치지 않는다.
+행 단독 raw 셀/Params 수정은 기존 CSV 편집기로 얻은 payload를 raw 한 줄에 다시 담는다.
+빈 Command는 형식 Row 문법이 허용하지 않으므로 새 빈 행은 ADR 0014·접점 12 §2.3대로 raw다.
+가짜 명령 이름을 채우지 않는다. raw는 slot 창을 상속하지 않는다.
+
+행 번호 변경은 기존 창 값을 새·복원 slot 머리말에 그대로 복사하여 CSV의 TC·Sequence
+외 셀이 바뀌지 않게 한다. 슬롯 TC 변경에서 같은 부모 아래 다른 슬롯이 있으면 선택 블록
+앞에 새 TC 머리말, 뒤 형제 앞에 원래 TC 머리말을 넣는다. reparented는 편집기의 실제 보고다.
+삽입의 인접 물리 줄 기반 줄바꿈 선택은 14.1절을 따르며 따옴표·줄바꿈을 정규화하지 않는다.
+
+### 15.10 현재 계획에서 원천 위치 찾기
+
+`AuthoringSnapshot::locate_row(&RevisionStamp, RowId)`는 `SourceLocation { line: LineId,
+number: usize }`를 준다. 같은 생성 수명의 옛 stamp도 그 ID가 현재 계획에 있으면 현재 줄을
+준다. 삭제됐다면 NotInCurrentPlan, Reload/다시 열기 등 수명이 다르면 NoCorrespondence다.
+raw 후보도 source_lines로 간다. 가까운 줄·같은 이름·파일 순서로 대신하지 않는다.
+
+`locate_slot(&RevisionStamp, SlotKey)`는 떨어진 같은 키의 모든 slot 머리말 목록을 준다.
+`rows_for_line(&SourceStamp, LineId)`는 현재 그 원천 줄에서 생성된 RowId 목록(없으면 빈 목록)을
+준다. 머리말·주석·빈 줄에 임의의 행을 붙이지 않는다. 모두 계획이 Err면 먼저
+`SourceLocationError::NoPlan(PlanError)`이며 과거 대응을 현재로 내지 않는다.
+슬롯 조회는 원천 순회이므로 백그라운드에서 호출한다. stamp와 좌표는 같은 snapshot에서 읽는다.
+
+### 15.11 실행과 보관한 형식의 위치
+
+백그라운드 RunModel에 `authoring_start_availability(&AuthoringSnapshot)`와
+`start_authoring(&AuthoringSnapshot, MockRun, now)`를 더한다. dirty면 UnsavedSource,
+계획 Err면 NoPlan, artifact가 Matches가 아니면 실제 관찰을 담은 Artifact로 시작 불가다.
+원천 디스크를 다시 확인하고, 산출물 관찰의 CSV DiskSnapshot·현재 생성 document로 기존
+start_availability를 호출한다. 실행되는 script와 RunSource의 path/bytes는 CSV다.
+원천 바깥 변경도 SourceChanged로 거절하며 원래 실행 차단·연결·저장소 검사는 그대로다.
+
+`RunSource.authoring: Option<RunAuthoringSource>`에는 형식 path와 saved_source의 정확한 bytes가
+있다. 시작 intent부터 두 파일을 함께 보관한다. 형식 실행의 revision_label은 SourceStamp의
+원천 revision 표시이고, CSV 전용 revision은 None이다. 생존 중 stamp는 생성 계획의 stamp다.
+CSV 실행 기록은 authoring=None이며 기존 revision 계약을 유지한다.
+
+Studio 상태 JSON은 **판 2**로 쓴다. source 안 선택적 authoring 객체의 필수 키는 path·text다.
+판 1은 기존 필수/추가 키 검사 그대로 읽고 형식 없음으로 복원한다. 판 2도 추가 키·null·
+자료형·절대 경로·바이트 한도를 검사하며 모르는 판은 거절한다. 복원 뒤 revision/stamp는
+여전히 None이다. 이 판은 Studio 보관 형식이며 hilbench 프로토콜 판이 아니다.
+
+`RunSource::authoring_map(current_source: Option<&[u8]>)`은 형식 바이트를 독립 재파싱·재생성한다.
+NoAuthoring·InvalidSource·NoPlan·CsvMismatch를 구분하며 CSV 전체 바이트가 일치할 때만
+Ready(RecordedAuthoringMap)다. 이 작업은 백그라운드다. map의 document와 lookup은 **그 기록
+안에서만** 쓰는 ID이며 기존 Exact/Ambiguous/SlotOnly/NotFound/LookupError를 유지한다.
+`locate_row`는 실행 당시 원천 줄 번호 executed_line을 준다. 현재 원천 바이트가 기록과
+같을 때만 current_line도 주며, 다르면 “지금 원천과 다름: 실행 당시 줄만”이다.
+독립 재파싱한 원천 LineId를 live 편집기의 LineId와 비교하지 않는다. 외부 행 번호 규칙이나
+실제 hilbench 결과 대응을 확인한 것은 아니다(HC-166, 제안 P4).
+
+### 15.12 슬롯 창을 상속한 Wait 경고
+
+`AuthoringSnapshot::wait_warnings(Option<&DerivedResult>)`는 백그라운드 계산이다.
+`OpenAuthoring::request_wait_warnings(cx)`는 현재 snapshot·파생 결과·catalog 현재성을 함께
+캡처해 그 계산의 Task를 돌려준다. 이미 낡은 catalog 결과는 Stale이다.
+NoPlan·Pending·Stale·Ready를 구분한다. 현재 생성 계획과 파생 결과 stamp가 다르면 계산하지
+않는다. 호출자는 DerivedModel의 catalog 현재성도 확인하고 Ready의 catalog_generation을
+그대로 표시해야 한다. 같은 stamp라도 낡은 지식 세대의 결과를 현재 지식으로 표시하지 않는다.
+
+Ready에는 원천 계획 stamp, catalog 세대, warnings와 cannot_check 목록이 있다.
+조건은 공급된 분류가 Wait, 직접 대기 근거가 WindowTime, GeneratedRow의 WindowOrigin이
+Slot인 경우다. WaitWarning에는 생성 RowId, 원천 행 위치, slot 위치, 물려받은 창의 글자와
+계획의 근거가 있다. notice는 문서 03 §3 L43~L44·HC-154와 “Studio 경고 / 연동 미검증”이다.
+명시적인 @, waitTime, 다른 분류는 이 경고가 아니다. 명령 지식 없음·이름 불일치·분류 미제공은
+cannot_check의 행과 원래 Issue로 남긴다. 직접 대기 미확정도 별도 확인 불가다.
+“경고 0개”만으로 검사됨을 표시하지 않고 cannot_check.len()을 함께 읽는다.
+hbs_plan의 StudioCheck와 hilbench 오류·HW 결과를 바꾸지 않는다.
+
+### 15.13 T086 비용·시험과 호출자 주의
+
+포그라운드는 Arc·작은 토큰 복사와 상태 교체·큐 전송이다. 번역·원천 복사 편집·재생성·
+두 영향 계획·차이와 큰 교체 자료의 해제는 백그라운드다. 현재 생성 CSV는 재사용한다.
+원천 묶음 K개는 접점 12대로 최대 K회 전체 해석한다. 영향용 CSV 패치 M개도 현재
+EditSession/Editor 계약상 최대 M회 전체 복사·해석이 든다. 단순히 계획 두 번의 비용이 아니다.
+모든 CSV 패치를 한 apply로 처리하여 행마다 undo 스냅샷을 누적하지 않는다. 보조 메모리는
+전후 문서·계획과 패치 문자열·줄 수에 비례하며 N×N 대응표를 만들지 않는다.
+
+1만 데이터 행 측정은 `measure_t086_authoring_slot_previews`다. 100개 slot 블록에 각 100행,
+머리말을 포함해 10,101줄이며 SetWindow는 첫 슬롯의 100행, Renumber는 첫 행 하나다.
+측정은 요청 제출부터 Ready 게시까지이고 준비·열기는 제외한다. 시간 자체는 합격 조건이 아니다.
+2026-11-18 Windows/MSVC Rust 1.98.1 debug test profile, 창 없는 TestAppContext에서
+`cargo test -p hbs_project -j 2 --locked --offline measure_t086_authoring_slot_previews -- --nocapture`로
+관찰했다. 원천은 101,997바이트다. 각 명령 한 번이며 워밍업·중앙값 측정은 아니다.
+
+| 작업 | 변경 범위 | 한 번의 관찰 |
+|---|---|---|
+| SetWindow | 한 slot 머리말, 생성 100행 | 4.197575s |
+| Renumber(Row) | 한 행 TC·Sequence, 새/복원 머리말 | 447.939ms |
+
+첫 수치는 원천 머리말 한 줄만 바꾸어도 영향 비교용 CSV의 100개 패치에 전체 해석이
+반복되는 현재 접점 비용을 포함한다. 1만 행 전체가 한 슬롯인 경우, release 성능,
+UI 프레임 시간이나 hilbench 실행 시간의 상한으로 일반화하지 않는다.
+
+소비자 바이트 fixture는 `crates/hbs_project/fixtures/authoring_slots.rs`다. 모델 시험은
+`authoring/tests/{slot_tests,model_tests}.rs`, 실행 시험은 `run/tests.rs`, 상태 판 검사는
+`run/codec.rs`다. 손으로 정한 전체 원천·CSV, 떨어진 블록·@·주석·빈 줄·raw·CRLF·EOF,
+한 번 undo, CSV와 같은 Params 해제 값·Move 영향, 기준 재검사·위치 수명·경고·기록 재열기를 확인한다.
+
+호출자가 가정하면 안 되는 것: 미리보기 ID가 본 편집기 ID, 원천 슬롯 창이 실제 관측 창,
+Ready가 반영 완료, 형식과 CSV에서 SetWindow가 같은 셀을 변경함, RowId가 Reload를 넘음,
+형식 없는 기록에 현재 형식을 붙일 수 있음, 기록 CSV 불일치를 무시할 수 있음,
+cannot_check가 경고 없음, Studio 편집 영향이 실제 실행 변화라는 것.

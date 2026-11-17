@@ -2,11 +2,16 @@
 //! background executor continuously, including while idle and closing.
 //! All hilbench contracts remain unverified; no aggregate verdict is produced.
 
+mod authoring;
 mod backend;
 mod changes;
 mod codec;
 mod events;
 mod store;
+pub use authoring::{
+    AuthoringRunError, RecordedAuthoringLocation, RecordedAuthoringMap, RecordedAuthoringState,
+    RunAuthoringSource,
+};
 #[cfg(test)]
 mod tests;
 
@@ -47,6 +52,7 @@ pub struct RunSource {
     pub revision: Option<Revision>,
     /// Restored records have no live document/editor identity and stay stale.
     pub stamp: Option<RevisionStamp>,
+    pub authoring: Option<RunAuthoringSource>,
 }
 
 impl RunSource {
@@ -156,6 +162,7 @@ pub enum RunError {
     Close(hbs_rpc::Error),
     IdentifierExhausted,
     WrongModel,
+    Authoring(Box<AuthoringRunError>),
 }
 impl std::fmt::Display for RunError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -494,6 +501,7 @@ impl RunModel {
             revision_label: format!("{:?}", stamp.revision()),
             revision: Some(stamp.revision()),
             stamp: Some(stamp),
+            authoring: None,
         };
         async move {
             availability?;

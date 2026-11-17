@@ -407,6 +407,120 @@ struct Harness {
     peer: Arc<Mutex<FakeState>>,
 }
 
+#[test]
+fn authoring_start_checks_all_source_states_and_persists_both_files_before_reopening() {
+    use crate::authoring::{ArtifactState, AuthoringCommand, AuthoringResult, PlanError};
+    use crate::service::{DocumentCommand, Project};
+    use gpui::{AppContext, TestAppContext};
+    let fixture = Fixture::new();
+    let workspace = fixture.workspace("workspace");
+    let initial_source = "tc 1\r\n  slot 1 window 30\r\n    FakeRun\r\n";
+    let initial_csv = "TC#,Sequence,Command,Params,WindowTime,Description\n1,1,FakeRun,,30,\n";
+    fs::write(workspace.join("fake.hbtc"), initial_source).unwrap();
+    fs::write(workspace.join("fake.csv"), initial_csv).unwrap();
+    let cx = TestAppContext::single();
+    let project = cx.update(|cx| cx.new(|cx| Project::new(workspace, cx)));
+    let task = cx.update(|cx| project.update(cx, |p, cx| p.open_authoring("fake.hbtc".into(), cx)));
+    cx.run_until_parked();
+    let document = task.now_or_never().unwrap().unwrap();
+    let snapshot = cx.read(|cx| document.read(cx).snapshot().clone());
+    let line = snapshot.source.line_id(3).unwrap();
+    let operation = cx.read(|cx| {
+        document.read(cx).submit(AuthoringCommand::Edit {
+            base: Some(snapshot.stamp),
+            edits: vec![hbs_script::Edit::SetField {
+                line,
+                field: hbs_script::Field::Description,
+                value: "saved".into(),
+            }],
+        })
+    });
+    cx.run_until_parked();
+    operation.now_or_never().unwrap().unwrap();
+    let mut h = Harness::new(&fixture, "workspace");
+    h.connect();
+    let dirty = cx.read(|cx| document.read(cx).snapshot().clone());
+    assert!(
+        matches!(h.model.authoring_start_availability(&dirty), Err(RunError::Authoring(ref e)) if matches!(e.as_ref(), AuthoringRunError::UnsavedSource))
+    );
+    let operation = cx.read(|cx| document.read(cx).submit(DocumentCommand::Save));
+    cx.run_until_parked();
+    assert!(matches!(
+        operation.now_or_never().unwrap().unwrap().result,
+        AuthoringResult::Saved(_)
+    ));
+    let saved = cx.read(|cx| document.read(cx).snapshot().clone());
+    assert_eq!(saved.stamp.revision().to_string(), "r1");
+    assert!(h.model.authoring_start_availability(&saved).is_ok());
+    let mut bad = saved.clone();
+    bad.plan = Err(Arc::new(PlanError::Diagnostics(
+        hbs_script::Document::from_text("tc\n")
+            .generate()
+            .unwrap_err(),
+    )));
+    assert!(
+        matches!(h.model.authoring_start_availability(&bad), Err(RunError::Authoring(ref e)) if matches!(e.as_ref(), AuthoringRunError::NoPlan(_)))
+    );
+    let mut bad = saved.clone();
+    let mut artifact = (*bad.artifact).clone();
+    artifact.state = ArtifactState::Missing;
+    bad.artifact = Arc::new(artifact);
+    assert!(
+        matches!(h.model.authoring_start_availability(&bad), Err(RunError::Authoring(ref e)) if matches!(e.as_ref(), AuthoringRunError::Artifact(_)))
+    );
+    assert!(h.plan().start_inputs.is_empty());
+    h.plan().starts.push_back(started());
+    let input = MockRun {
+        script: saved.artifact.path.clone(),
+        bench_config: None,
+        elf_path: None,
+        report: None,
+    };
+    let id = h
+        .pool
+        .run_until(h.model.start_authoring(&saved, input, Duration::ZERO))
+        .unwrap();
+    let expected_source = "tc 1\r\n  slot 1 window 30\r\n    FakeRun | saved\r\n";
+    let expected_csv =
+        "TC#,Sequence,Command,Params,WindowTime,Description\n1,1,FakeRun,,30,saved\n";
+    let record = h.model.record(id).unwrap();
+    assert_eq!(record.source.bytes.as_ref(), expected_csv.as_bytes());
+    assert_eq!(
+        record.source.authoring.as_ref().unwrap().bytes.as_ref(),
+        expected_source.as_bytes()
+    );
+    assert_eq!(
+        record.source.authoring.as_ref().unwrap().path,
+        saved.disk.path()
+    );
+    assert_eq!(record.source.revision_label, "r1");
+    assert!(record.source.revision.is_none());
+    assert_eq!(h.plan().start_inputs.len(), 1);
+    drop(h);
+    let restored = Harness::new(&fixture, "workspace");
+    let record = restored.model.record(id).unwrap();
+    assert_eq!(record.source.bytes.as_ref(), expected_csv.as_bytes());
+    assert_eq!(
+        record.source.authoring.as_ref().unwrap().bytes.as_ref(),
+        expected_source.as_bytes()
+    );
+    assert_eq!(record.source.revision_label, "r1");
+    assert!(record.source.stamp.is_none());
+    let RecordedAuthoringState::Ready(map) = record
+        .source
+        .authoring_map(Some(expected_source.as_bytes()))
+    else {
+        panic!()
+    };
+    assert_eq!(
+        map.locate_row(map.document.rows()[0].id)
+            .unwrap()
+            .current_line,
+        Some(3)
+    );
+    assert!(restored.plan().start_inputs.is_empty());
+}
+
 impl Harness {
     fn new(fixture: &Fixture, name: &str) -> Self {
         Self::at(fixture.workspace(name), Some(&fixture.directory()))
@@ -942,7 +1056,7 @@ fn damaged_and_unknown_version_state_block_without_rewrite() {
     h.start(&disk, &editor, input.clone());
     let path = h.persisted_path();
     let mut future: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    assert_eq!(future["format"], json!(1));
+    assert_eq!(future["format"], json!(2));
     future["format"] = json!(999);
     drop(h);
     for bytes in [

@@ -12,6 +12,8 @@ use std::{fs, future::Future, time::Instant};
 
 const HEADER: &str = "TC#,Sequence,Command,Params,WindowTime,Description\n";
 const SOURCE: &str = "tc 1\n  slot 1 window 300\n    FakeA\n    FakeB\n";
+mod model_tests;
+mod slot_tests;
 fn csv() -> String {
     format!("{HEADER}1,1,FakeA,,300,\n1,1,FakeB,,300,\n")
 }
