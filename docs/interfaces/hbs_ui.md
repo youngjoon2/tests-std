@@ -549,3 +549,111 @@ A→B→A로 바뀌어도 예전 A 후보가 되살아나지 않는다. 새 A �
 일반 낱말을 거르는 컴파일 가능한 조합은 기존 `examples/gallery.rs`에 있다.
 실제 한글 입력기·hover·클릭·위쪽 배치·긴 목록 넘김·두 테마·12/16/24 크기는
 견본의 사용자 점검 대상이다. 창 없는 시험은 내부 사건과 그리기 기록을 확인한다.
+
+## T071 추가: 스크롤 막대
+
+`scrollbar` 모듈은 기존 스크롤에 붙이는 포인터 조작 수단이다. 내용 위에 겹쳐
+그리며 배치 폭을 차지하지 않는다. 넘치는 내용이 있으면 늘 보이고, 내용이 보이는
+크기 안에 들거나 보이는 크기가 0이면 그리지 않는다. 애니메이션·자동 숨김·타이머는 없다.
+
+### 표면과 조합
+
+| 표면 | 계약 |
+|---|---|
+| `ScrollAxis::{Vertical, Horizontal}` | 이동 축 |
+| `ScrollSource::from(ScrollHandle)` | 일반 영역의 기존 handle을 공유 |
+| `ScrollSource::from(UniformListScrollHandle)` | 고정 높이 목록의 공개 `base_handle`을 공유 |
+| `Scrollbar::new(axis, source)` | 한 축의 지속 상태. 생성·교체 시점에 한 번 만들고 보관 |
+| `Scrollbar::element(style)` | 그 프레임의 모양으로 그릴 절대 위치 요소. 스크롤하는 내용 밖의 같은 `relative` 부모에, 스크롤 영역 **뒤**의 자식으로 추가 |
+| `Scrollbar::frame()` | 마지막 paint에 제출한 `Option<ScrollbarFrame>`. 트랙·손잡이·누르는 경계, 내용/보이는 크기·양의 오프셋, 실제 색·토큰·선 폭·끌기 여부 |
+| `Scrollbar::clear()` | 소유 영역을 빈 상태 등으로 교체해 그리지 않을 때 끌기와 이전 그리기 기록을 정리 |
+| `VirtualList::set_scrollbar(enabled, cx)` | 기존 목록에 세로 막대 켜기/끄기. 기본은 꺼짐, 기존 생성 서명·행 폭·선택·포커스 순서 유지 |
+| `VirtualList::scrollbar_frame()` | 목록 막대의 마지막 그리기 기록. 꺼짐·빈 목록·넘치지 않음이면 `None` |
+
+목록 생성 뒤 `list.update(cx, |list, cx| list.set_scrollbar(true, cx));`로 켠다.
+`cx.new` 안에서는 만든 값에 `list.set_scrollbar(true, cx);`를 호출한다.
+막대를 켠 목록에는 기존 Up/Down/Home/End에 PageUp/PageDown 이동도 제공한다.
+한 페이지는 현재 보이는 높이를 행 높이로 나눈 정수 행 수(최소 한 행)이며 선택한
+행을 기존 `scroll_to_item`으로 노출한다. 막대를 끈 목록의 키 동작은 바꾸지 않는다.
+
+일반 영역에서는 handle과 막대를 생성 시점에 보관한다. 매 프레임 새 handle이나
+새 막대를 만들지 않는다. `style`은 기존 `UiAppearance`의 스냅샷이다.
+
+```rust
+// 생성 시점
+let scroll = gpui::ScrollHandle::new();
+let vertical = Scrollbar::new(ScrollAxis::Vertical, scroll.clone());
+let horizontal = Scrollbar::new(ScrollAxis::Horizontal, scroll.clone());
+// render: 부모는 유한한 크기를 주고, 사용하지 않는 축의 막대는 생략한다.
+div().relative().size_full()
+    .child(div().id("area").size_full().overflow_scroll()
+        .track_scroll(&scroll).child(content))
+    .child(vertical.element(style))
+    .child(horizontal.element(style))
+```
+
+막대 요소는 반드시 소유 영역 다음에 둔다. GPUI는 영역의 prepaint에서 현재 크기와
+최대 오프셋을 갱신하고 `scroll_to_item`을 적용한다. 그 뒤 막대 prepaint가 같은
+프레임의 `bounds`, `max_offset`, `offset`을 읽는다. 전체 크기는 보이는 크기 +
+최대 오프셋이다. 이 순서로 휠·키·선택·항목 수·글꼴 크기 변경의 다음 프레임에
+손잡이가 일치한다. 일반 영역에서 직접 `set_offset`한 호출자는 기존처럼 그리기를
+갱신해야 한다. 소유 영역과 같은 부모의 clipping 안에 두며, 막대 자체를 스크롤
+내용의 자식으로 넣지 않는다. 두 축의 모서리가 겹치면 나중에 그린 축이 입력을 받는다.
+
+출처를 묶는 경계는 `ScrollSource`다. 현재 두 출처는 같은 `ScrollHandle`을 쓰므로
+이 handle만 보관한다. 가변 높이 목록을 추가할 때 이 내부에 해당 어댑터를 더하고
+크기 읽기·오프셋 쓰기를 분기할 수 있다. 지금은 `ListState` 구현이나 전체 높이
+추정·순회가 없다. 그 목록의 첫 배치·너비 변경 O(N) 문제도 여기서 해결했다고
+주장하지 않는다(T007 r1/r2).
+
+### 조작·치수·그리기
+
+| 조작 | 동작 |
+|---|---|
+| 손잡이 누르고 끌기 | 포인터 1 DIP당 `(전체−보이는 크기)/(트랙−손잡이)` DIP 이동. 트랙 밖에서도 왼쪽 버튼을 놓을 때까지 계속하고 양 끝에서 멈춤 |
+| 트랙의 손잡이 바깥 누르기 | 그 방향으로 보이는 크기 한 페이지 즉시 이동. 누르고 있어도 반복하지 않음 |
+| 내용 또는 막대 위 휠 | 기존 목록/영역의 휠 처리가 같은 handle을 이동 |
+| 키보드 | 소유 목록/영역의 키가 담당. 막대는 focus handle·Tab 자리·키 리스너 없음 |
+| 항목이 사라짐·빈 영역 | 손잡이 없음. 진행 중 끌기를 정리 |
+
+손잡이 길이는 `트랙 × 보이는 크기 / 전체 크기`, 최소 **2rem**, 최대 트랙 길이다.
+위치는 `오프셋/(전체−보이는 크기) × (트랙−손잡이)`다. 오프셋은 소유 handle
+하나에만 있고 막대는 끌기의 직전 포인터 좌표만 보관한다. 극히 작은 영역에서
+최소 길이가 트랙 전체를 채우면 끌 여유가 없어 포인터 이동은 하지 않으며 기존
+키와 휠을 쓴다. 손잡이·트랙 계산은 항목 수와 무관한 상수 시간이다.
+
+누르는 폭 **0.5rem**, 보이는 두께 **0.375rem**, 최소 길이 **2rem**, 선 **1 DIP**다.
+부모 폭 자체가 표적보다 작으면 폭을 부모 안으로 제한한다. 1rem은 UI 글꼴 크기이며
+이 수치는 T071 결정 5와 ST-3에 따른 자체 설계값이다. 실제 높은 DPI 픽셀 모양은
+사용자 확인 대상이다. 기본 손잡이 바탕은 반투명이라 내용이 비친다.
+
+| 그리는 부분 | 토큰 |
+|---|---|
+| 손잡이 바탕 | `scrollbar.thumb.background` |
+| 손잡이 hover·끄는 중 | `scrollbar.thumb.hover_background` |
+| 손잡이 테두리 | `scrollbar.thumb.border` |
+| 트랙 바탕·테두리 | `scrollbar.track.background`, `scrollbar.track.border` |
+
+끄는 동안 hover 토큰 사용, 겹쳐 그림, 항상 보임, 트랙 한 번 누르기는 우리가 정한
+동작이다. 다른 앱과 같다고 주장하지 않는다. `ScrollbarFrame`은 같은 paint에
+제출한 값이며 실제 화면이나 다른 창을 조회한 자료가 아니다.
+
+### 접점 4.3 보장과 확인 범위
+
+| 보장 | 이 부품의 대응 |
+|---|---|
+| 키보드 조작과 보이는 포커스 | 막대는 키로 옮길 수 있는 기존 스크롤의 보조 포인터 수단. 소유 영역이 키와 포커스 표시를 제공하며 끌기가 이를 바꾸지 않음 |
+| 보이는 항목 수에 비례하는 목록 | 막대 계산 O(1), 끌기는 오프셋만 변경. 행 생성은 기존 가상 목록의 보이는 범위 |
+| 토큰·치수 | 기존 다섯 토큰, rem 상수와 1 DIP 선. 새로운 상태 의미를 색만으로 표시하지 않음 |
+| 원시 입력 집중·일반 부품 | 포인터 처리는 키트 안, 일반 의존 gpui 하나. 텍스트·IME에는 관여하지 않음 |
+
+일반 영역 호출자는 키보드 이동과 포커스 표시를 갖춰야 한다. `gallery.rs`의 일반
+영역 견본이 방향키·PageUp/PageDown·Home/End와 두 축의 막대를 함께 보여 준다.
+`src/scrollbar_tests.rs`는 한 사건 뒤 한 프레임의 기하, 끌기·휠·트랙·포커스 순환,
+두 테마·12/16/24 글꼴·빈 영역과 5만 행 생성 상한을 검증하는 재사용 가능한 fixture다.
+
+호출자가 가정하면 안 되는 것: 막대가 포커스를 받는다, 자기 오프셋을 따로 쥔다,
+트랙을 누르고 있으면 반복한다, 손잡이가 잠시 뒤 숨는다, 일반 영역의 키 이동을
+막대가 설치한다, 항목 수만으로 가변 높이 목록의 전체 높이를 안다, 시험 플랫폼의
+프레임 CPU 시간이 실제 Windows 창의 프레임 시간과 같다. 실제 끊김·색·잡기 쉬움·
+높은 DPI는 견본의 사용자 확인이 필요하다.

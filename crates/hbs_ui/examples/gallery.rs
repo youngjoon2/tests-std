@@ -1,6 +1,8 @@
 // Window startup/shutdown adapted from https://github.com/zed-industries/zed,
 // e8bc16acee5ae1937600d571d441c4b5d7b0d288,
 // crates/gpui/examples/{hello_world,on_window_close_quit}.rs (Apache-2.0).
+// Scroll-area handle/event usage follows crates/gpui/src/{elements/div.rs,
+// window.rs} from the same repository, commit and license.
 // See ../NOTICE.md. This example is built by developers and opened only by users.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -16,6 +18,7 @@ use hbs_ui::{
     menu::{Menu, MenuEntry, MenuSelected},
     metrics::FontSize,
     restore_hidden_focus,
+    scrollbar::{ScrollAxis, Scrollbar},
     split::{SplitAxis, SplitChanged, SplitExtent, Splitter},
     tabs::TabBar,
     theme::{ThemeMode, Token},
@@ -36,6 +39,66 @@ struct Gallery {
     input_labels: [SharedString; 2],
     combo: Entity<ComboBox>,
     combo_choice: Option<SharedString>,
+    scroll_example: Entity<ScrollExample>,
+}
+
+struct ScrollExample {
+    appearance: Entity<UiAppearance>,
+    scroll: ScrollHandle,
+    bars: [Scrollbar; 2],
+    focus: FocusHandle,
+}
+
+impl ScrollExample {
+    fn new(appearance: Entity<UiAppearance>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&appearance, |_, _, cx| cx.notify()).detach();
+        let scroll = ScrollHandle::new();
+        Self {
+            appearance,
+            bars: [
+                Scrollbar::new(ScrollAxis::Vertical, scroll.clone()),
+                Scrollbar::new(ScrollAxis::Horizontal, scroll.clone()),
+            ],
+            scroll,
+            focus: focus_handle(54, cx),
+        }
+    }
+}
+
+impl Render for ScrollExample {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = self.appearance.read(cx).snapshot();
+        let rem = style.metrics.ui_font_size();
+        div().relative().size_full()
+            .border_1().border_color(style.theme.color(if self.focus.is_focused(window) { Token::BorderFocused } else { Token::Border }))
+            .child(div().id("scroll-area").track_focus(&self.focus).size_full()
+                .overflow_scroll().track_scroll(&self.scroll)
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                    let modifiers = event.keystroke.modifiers;
+                    if modifiers.control || modifiers.alt || modifiers.platform || modifiers.function || modifiers.shift { return; }
+                    let mut offset = this.scroll.offset();
+                    let step = px(this.appearance.read(cx).snapshot().metrics.row_height());
+                    match event.keystroke.key.as_str() {
+                        "left" => offset.x += step,
+                        "right" => offset.x -= step,
+                        "up" => offset.y += step,
+                        "down" => offset.y -= step,
+                        "pageup" => offset.y += this.scroll.bounds().size.height,
+                        "pagedown" => offset.y -= this.scroll.bounds().size.height,
+                        "home" => offset = point(px(0.), px(0.)),
+                        "end" => offset = -this.scroll.max_offset(),
+                        _ => return,
+                    }
+                    this.scroll.set_offset(offset);
+                    window.refresh();
+                    cx.stop_propagation();
+                }))
+                .child(div().w(px(rem * 70.)).h(px(rem * 24.)).flex().flex_col()
+                    .children((0..12).map(|index| div().h(px(rem * 2.)).flex_shrink_0()
+                        .child(format!("일반 영역 {index:02} — 가로로 긴 견본 · ←→ / ↑↓ / PageUp·Down / Home·End"))))))
+            .child(self.bars[0].element(style))
+            .child(self.bars[1].element(style))
+    }
 }
 
 // This example owns its search policy. ASCII folding preserves byte positions in
@@ -120,7 +183,7 @@ impl Gallery {
         });
         let list_appearance = appearance.clone();
         let list = cx.new(|cx| {
-            VirtualList::new(
+            let mut list = VirtualList::new(
                 50_000,
                 "항목 없음",
                 appearance.clone(),
@@ -135,7 +198,9 @@ impl Gallery {
                     .into_any_element()
                 },
                 cx,
-            )
+            );
+            list.set_scrollbar(true, cx);
+            list
         });
         let first_rem = extent.first_rem();
         let splitter =
@@ -256,6 +321,7 @@ impl Gallery {
             // This initial batch is validated just like batches returned after typing.
             combo.set_candidates("", fruit_candidates(""), cx)
         });
+        let scroll_example = cx.new(|cx| ScrollExample::new(appearance.clone(), cx));
         Self {
             appearance,
             focus,
@@ -279,6 +345,7 @@ impl Gallery {
             ],
             combo,
             combo_choice: None,
+            scroll_example,
         }
     }
 }
@@ -497,7 +564,16 @@ impl Render for Gallery {
             .child(
                 "창 높이를 줄이거나 이 영역을 넘겨 아래 공간이 적을 때 위로 열리는지 확인하세요.",
             )
-            .child("분할선: 끌기 또는 방향키. 목록: 위·아래·Home·End. 탭: 좌·우·Home·End.")
+            .child("일반 영역의 세로·가로 막대 — 내용을 클릭한 뒤 방향키·PageUp/Down·Home/End")
+            .child(
+                div()
+                    .h(px(metrics.rem_pixels(9.)))
+                    .flex_shrink_0()
+                    .child(self.scroll_example.clone()),
+            )
+            .child(
+                "분할선: 끌기 또는 방향키. 목록: 위·아래·PageUp/Down·Home·End. 탭: 좌·우·Home·End.",
+            )
             .child(self.message.clone());
         let mut body = div().flex().flex_1().min_h_0().w_full();
         if total < 16. {
@@ -525,6 +601,8 @@ impl Render for Gallery {
                 window,
                 cx,
             );
+            let scroll_focus = self.scroll_example.read(cx).focus.clone();
+            restore_hidden_focus(&scroll_focus, &self.focus, window, cx);
             for handle in &self.controls[18..20] {
                 restore_hidden_focus(handle, &self.focus, window, cx);
             }

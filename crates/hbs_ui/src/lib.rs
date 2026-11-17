@@ -11,6 +11,7 @@ mod label_text;
 pub mod list;
 pub mod menu;
 pub mod metrics;
+pub mod scrollbar;
 pub mod split;
 pub mod tabs;
 mod text_input;
