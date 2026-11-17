@@ -1,6 +1,6 @@
 # hbstudio 에이전트 지침
 
-Instruction-Rev: 9
+Instruction-Rev: 10
 
 이 저장소에서 일하는 모든 에이전트의 공통 지침이다. Codex 개발자에게는 이 파일이 역할 문서 전부다. Claude 세션(매니저, 리뷰어)은 `CLAUDE.md`가 가리키는 역할 문서를 더 읽는다. 이 파일을 고치는 것은 매니저뿐이다.
 
@@ -58,7 +58,8 @@ Instruction-Rev: 9
 | 순수 | `hbs_debug` | 디버그 세션 상태, breakpoint, 계획 재생 | 코어·연동 |
 | IO | `hbs_rpc` | 자식 프로세스 실행 규칙, 줄 단위 JSON-RPC, MCP 연결 | 코어·연동 |
 | IO | `hbs_hilbench` | hilbench 클라이언트. 가정한 형식은 이 안의 한 모듈에만 | 코어·연동 |
-| IO | `hbs_agent` | ACP 클라이언트, 작업공간, 변경 제안, 조회 전용 지식 통로 | 코어·연동 |
+| IO | `hbs_agent` | ACP 클라이언트, 작업공간, 변경 제안 | 코어·연동 |
+| IO | `hbs_knowledge_mcp` | 조회 전용 지식 통로: 에이전트가 띄우는 stdio MCP 서버(실행 파일). Studio가 써 둔 명령 지식 스냅샷 하나만 읽고 조회 도구만 둔다. 스냅샷 형식의 정의 | 코어·연동 |
 | 모델 | `hbs_project` | 화면이 쓰는 서비스, 파일 IO, 백그라운드 작업 조율, revision 연결 | 코어·연동 |
 | UI | `hbs_ui` | 위젯 키트, 테마 | UI |
 | UI | `hbs_shell` | 창, 도킹 영역, 패널 등록, 키맵 | UI |
@@ -74,6 +75,7 @@ Instruction-Rev: 9
 4. 뷰는 다른 뷰나 IO 계층을 참조하지 않는다. `hbs_ui`는 다른 `hbs_*` 모듈을 모른다.
 5. 원문이 단일 원천이다. 어떤 UTF-8 입력이든 `직렬화(해석(바이트)) == 바이트`이고, 편집은 건드린 범위 밖의 바이트를 바꾸지 않는다.
 6. 제품 모듈은 대역에 의존하지 않는다. 대역의 실행 파일은 `hbs_hilbench`의 해석 코드로 응답을 만들지 않는다. gate가 대역 패키지의 의존을 검사한다(`overview.md` 5장).
+7. 지식 통로(`hbs_knowledge_mcp`)의 실행 파일은 프로세스를 띄우지 않고, 네트워크를 쓰지 않고, 파일을 쓰지 않고, hilbench를 부르지 않고, 설정과 환경 변수를 읽지 않는다. 도구는 조회뿐이다. 이 패키지는 `hbs_hilbench`, `hbs_agent`, `hbs_project`에 의존하지 않는다(`overview.md` 5장).
 
 ## 5. 환경
 

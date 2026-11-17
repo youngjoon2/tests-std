@@ -57,7 +57,8 @@ hbstudio 구조 가운데 매니저가 고정하는 부분(계층, 모듈의 책
 | 순수 | `hbs_debug` | 디버그 세션 상태, breakpoint, 정지 지점, 계획 재생 | IO | dev-a |
 | IO | `hbs_rpc` | 자식 프로세스 실행 규칙(argv만, 실제 exe, 콘솔 창 없음), 줄 단위 JSON-RPC, MCP 연결 | 도메인 지식 | dev-a |
 | IO | `hbs_hilbench` | hilbench 클라이언트: 조회, 검사, job 수명, 결과 읽기. 가정한 인자·도구 이름·JSON 필드·결과 파일 형식은 이 안의 한 모듈에만 둔다 | 시작·취소 재전송, hilbench 프로세스 강제 종료, 기본값 채우기 | dev-a |
-| IO | `hbs_agent` | ACP 클라이언트, 에이전트 3종(Claude·Codex·Copilot), 권한 정책, 작업공간과 변경 제안, 조회 전용 지식 통로 | hilbench 실행 기능 접근, 토큰 취급, 사용자 파일 쓰기 | dev-a |
+| IO | `hbs_agent` | ACP 클라이언트, 에이전트 3종(Claude·Codex·Copilot), 권한 정책, 작업공간과 변경 제안 | hilbench 실행 기능 접근, 토큰 취급, 사용자 파일 쓰기 | dev-a |
+| IO | `hbs_knowledge_mcp` | 조회 전용 지식 통로. 에이전트가 `session/new`의 `mcpServers`로 받아 띄우는 stdio MCP 서버(실행 파일과 라이브러리). Studio가 써 둔 명령 지식 스냅샷 파일 하나만 읽고, 명령 지식의 조회 도구만 둔다. 스냅샷 형식의 정의(쓰는 쪽과 읽는 쪽이 함께 쓴다)와 서버의 실행 인자 | 실행·검사·파일 쓰기 도구, hilbench 호출, 프로세스 띄우기, 네트워크, 파일 쓰기, 설정·환경 변수 읽기, 자기 실행 파일의 자리 찾기 | 미정(T043의 담당) |
 | 모델 | `hbs_project` | 화면이 쓰는 서비스(문서, 파생 모델, 연동, 선택 상태), 파일 IO, 백그라운드 작업 조율, revision 연결 | 그리기 | dev-a |
 | UI | `hbs_ui` | 위젯 키트, 테마, 아이콘, 글꼴 | 다른 `hbs_*` 모듈 참조 | dev-b |
 | UI | `hbs_shell` | 창, 도킹 영역, 패널 등록, 키맵, 상태 표시줄 | 특정 패널·도메인 타입 참조 | dev-b |
@@ -74,7 +75,9 @@ hbstudio 구조 가운데 매니저가 고정하는 부분(계층, 모듈의 책
 ```
 UI      hbstudio ─▶ hbs_view_* ─▶ hbs_shell, hbs_ui
 모델    hbs_project ─▶ IO 계층 전체, 순수 계층 전체
-IO      hbs_hilbench, hbs_agent ─▶ hbs_rpc
+IO      hbs_hilbench ─▶ hbs_rpc
+        hbs_agent ─▶ hbs_knowledge_mcp, hbs_rpc
+        hbs_knowledge_mcp ─▶ hbs_rpc
 순수    hbs_debug ─▶ hbs_plan, hbs_doc, hbs_catalog
         hbs_plan  ─▶ hbs_doc, hbs_catalog
 ```
@@ -90,7 +93,7 @@ IO      hbs_hilbench, hbs_agent ─▶ hbs_rpc
 | R5 | 매니페스트와 Cargo.lock은 지시서에 명시된 경우에만 바뀐다. 매니페스트가 곧 허용된 의존 목록이다 | diff의 파일 목록을 지시서와 대조(gate의 보호 경로 검사) |
 
 보충:
-- 모델 계층 `hbs_project`는 순수 계층 넷(`hbs_doc`, `hbs_catalog`, `hbs_plan`, `hbs_debug`)과 IO 계층 셋(`hbs_rpc`, `hbs_hilbench`, `hbs_agent`)에 의존할 수 있다. 이 허용 목록은 계층 방향의 한계이며, 실제로 필요한 의존만 지시서와 매니페스트에 둔다(R5). 순수·IO 계층에서 `hbs_project`로 향하는 역방향 의존은 허용하지 않는다.
+- 모델 계층 `hbs_project`는 순수 계층 넷(`hbs_doc`, `hbs_catalog`, `hbs_plan`, `hbs_debug`)과 IO 계층 넷(`hbs_rpc`, `hbs_hilbench`, `hbs_agent`, `hbs_knowledge_mcp`)에 의존할 수 있다. 이 허용 목록은 계층 방향의 한계이며, 실제로 필요한 의존만 지시서와 매니페스트에 둔다(R5). 순수·IO 계층에서 `hbs_project`로 향하는 역방향 의존은 허용하지 않는다.
 - 아직 어느 모듈도 gpui를 쓰지 않으며, 현재 gate의 R2는 모델 계층에서도 gpui 의존을 거절한다. gpui를 루트에 넣는 작업에서 모델·UI 계층에만 허용한다. UI 계층의 패키지 분류도 그 작업에서 추가하므로, 지금은 `hbs_ui`, `hbs_shell`, `hbs_view_*`, `hbstudio`를 `Unclassified workspace module`로 거절한다.
 - `hbs_debug`는 일반 의존과 dev 의존 모두 `hbs_plan`, `hbs_doc`, `hbs_catalog`를 직접 참조할 수 있다. 이 세 모듈에서 `hbs_debug`로 향하는 역방향 의존은 허용하지 않는다.
 - R1의 기준은 일반 의존이다. 개발 전용 proptest는 dev 의존으로 순수 모듈의 테스트에 쓸 수 있다(`dependencies.md`).
@@ -98,6 +101,7 @@ IO      hbs_hilbench, hbs_agent ─▶ hbs_rpc
 - 4장 표에서 따라 나오는 것: `hbs_ui`는 다른 `hbs_*` 모듈을 참조하지 않는다. `hbs_shell`은 특정 패널이나 도메인 타입을 참조하지 않는다. `hbs_project`는 UI 모듈을 참조하지 않는다. 뷰는 `hbs_project`, 순수 모듈, `hbs_ui`, `hbs_shell`을 쓸 수 있다.
 - 개발 전용 대역은 `hbs_hilbench_double`이라는 bin 전용 워크스페이스 패키지다. 대역 실행 파일이 `hbs_hilbench`의 해석 코드로 응답을 만들지 못하게 하고, 제품 모듈이 대역에 의존하지 못하게 아래 네 규칙을 gate가 검사한다. 같은 코드로 만들고 읽으면 오독이 테스트를 통과하기 때문이다. 계약 시험은 대역 패키지의 integration test에서 dev 의존을 사용한다. 대역의 실행 파일은 프로세스를 띄우지 않고 네트워크를 쓰지 않는다(R3을 제품 모듈로 한정하면서 빠진 것을 여기에 적는다).
 - `hbs_agent`가 `hbs_hilbench`에 의존하지 않게 두면 "hilbench 실행 기능 접근 금지"가 매니페스트로 확인된다. 이것은 권장 초안이고 에이전트 백엔드 접점 제안에서 확정한다.
+- 지식 통로 `hbs_knowledge_mcp`는 IO 계층의 실행 파일 패키지이고 라이브러리를 함께 가진다. 순수 계층과 `hbs_rpc`에만 의존한다. `hbs_hilbench`, `hbs_agent`, `hbs_project`에 의존하지 않으므로, 에이전트가 띄우는 이 프로세스가 hilbench의 실행 기능에 닿지 않는다는 것이 매니페스트로 확인된다(`interfaces.md` 4.9, 계획 5.4). 스냅샷 형식의 정의는 이 패키지의 라이브러리에 하나만 있고, 스냅샷을 쓰는 쪽(`hbs_agent`, `hbs_project`)이 이 패키지에 의존한다. 실행 파일은 프로세스를 띄우지 않고, 네트워크를 쓰지 않고, 파일을 쓰지 않고, hilbench를 부르지 않고, 설정과 환경 변수를 읽지 않는다. 자기 실행 파일의 자리는 이 패키지도 `hbs_agent`도 찾지 않으며, 조립하는 쪽이 경로를 준다(M5 나눔의 결정).
 - TC 문서의 읽기·쓰기는 `hbs_project`의 책임이다. AI 대화의 작업공간에 두는 사본은 사용자의 TC 파일이 아니다. 그 사본의 읽기와 쓰기는 `hbs_agent`가 하고, 작업공간의 자리는 호출자가 준다(T033의 결정). hilbench의 결과는 hilbench 측의 답(Q-37)이 오기 전에는 MCP 도구로 받는다고 가정한다. 디스크에서 읽게 되면 `hbs_project`가 읽고 `hbs_hilbench`가 바이트를 해석한다(M6 나눔의 결정).
 
 | 개발 전용 규칙 | `hbs_hilbench_double`의 의존 제약 |
@@ -198,7 +202,7 @@ gate는 `cargo metadata`의 각 의존에 있는 `dep_kinds`를 모두 확인한
 **AI.**
 - Studio가 현재 문서 상태를 별도 작업공간에 복사하고 에이전트는 거기서만 일한다. 에이전트에는 사용자가 붙인 문서만 보인다.
 - 턴이 끝나면 기준 revision과 행 단위로 비교해 변경 제안을 만든다. 사용자가 수락한 부분만 한 번의 되돌릴 수 있는 편집으로 반영한다.
-- 명령 지식은 조회 도구만 있는 통로로 준다. hilbench MCP 서버를 그대로 넘기지 않는다. 실행 도구가 함께 노출되기 때문이다 (문서 04 §3의 `hilbench_start_run`).
+- 명령 지식은 조회 도구만 있는 통로로 준다. hilbench MCP 서버를 그대로 넘기지 않는다. 실행 도구가 함께 노출되기 때문이다 (문서 04 §3의 `hilbench_start_run`). 그 통로는 `hbs_knowledge_mcp`이고, Studio가 써 둔 명령 지식 스냅샷만 읽는다. 스냅샷은 명령 지식의 세 구분(알려짐, 제공 안 됨, 미검증)과 대역에서 온 지식이라는 사실을 잃지 않는다(M5 나눔의 결정).
 - 에이전트의 셸 실행 요청은 기본 거부다.
 - 에이전트가 모른다고 밝힌 값은 사용자가 확정하기 전에는 문서에 들어가지 않는다 (문서 01 §3: 예시값을 실제 DUT 정보로 추측해 채우지 않는다).
 - 로그인은 각 벤더 CLI가 처리한다. Studio는 토큰을 다루지 않는다(D6).
