@@ -1,7 +1,7 @@
 # T075 r2 보고
 - Instruction-Rev: 12
 - task: T075-slot-edits | round: 2 | status: done
-- branch: task/T075-slot-edits | commit: FINAL_COMMIT_PENDING | gate: GATE_PENDING
+- branch: task/T075-slot-edits | commit: c29d767b08426d8cec12c2b63cf1e76a1a39228f | gate: PASS
 
 ## 변경 요약
 
@@ -74,6 +74,7 @@ M2-C: 현재 stamp·대상 읽기 → 슬롯 명령 요청 → 계산 중/실패
 - rebase 전 r1: `906238a5b452b6e5fbc9c0cd4ad0ec621b6151d9`.
 - 지정 기준: `93c83413f65ad598046ba4ca2642bcd0c77fd823`.
 - rebase 직후 r1: `49b2e8356e70f4adfb8abc73830a488ffe7f2541`.
+- 최종 r2: `c29d767b08426d8cec12c2b63cf1e76a1a39228f`.
 - 충돌 없음. 지정한 task/T075-slot-edits 브랜치만 rebase했고 그 위에 이번 구현을 커밋했다.
 - r1의 `slot_edit_contract_gaps.rs`는 삭제했다. “Before/End만으로 After를 표현하지 못함” 시험은 새 접점에서 차단 근거가 아니며, Expect 이동 재현은 실제 모델 표면의 B2 수용 시험으로 대체했다. 오래된 차단 설명·중복 시험을 남기지 않았다.
 
@@ -81,7 +82,34 @@ M2-C: 현재 stamp·대상 읽기 → 슬롯 명령 요청 → 계산 중/실패
 
 검증 명령: `. .\ops\env.ps1` 뒤 `powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Brief D:\hbstudio-wt\coord\tasks\T075-slot-edits\brief.md -ChangeBase 93c83413f65ad598046ba4ca2642bcd0c77fd823`.
 
-GATE_RESULTS_PENDING
+- 전체 gate: **PASS**, Stopwatch **455.4569974초**. gate 스크립트와 내부 `-j 4`는 변경하지 않았다.
+- 로그의 단위·통합·문서 시험 요약 102개 합계 **919 passed**, 실패·무시 0. 시험 실행기 시간 합 **259.96초**(빌드·기타 gate 단계 제외).
+- `hbs_project` 단위 시험: **134 passed**, **3.60초**. 새 슬롯 검증 **15개**가 모두 포함된다(서비스 14개 + 줄바꿈 단위 1개).
+- 사전 집중 시험은 직접 cargo `-j 2`로 수행했다. 당시 슬롯 검증 13개 **1.18초**, 그 출력의 1만 행 미리보기 측정 **766,462µs**를 위에 기록했다. 이후 같은 행 순서/번호 비교와 EOF 복제 2개를 추가했고 최종 gate에서 둘 다 통과했다.
+- 원본 로그: 자기 worktree의 `target/T075-r2-gate.log`. gate 이후 제품/시험/문서 변경 없이 커밋했으며 작업 트리는 깨끗하다.
+
+최종 hbs_project 시험 요약 그대로:
+
+~~~text
+test result: ok. 134 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.60s
+~~~
+
+gate 마지막 요약부 그대로(실패 부분 없음):
+
+~~~text
+[gate] START dependencies
+> cargo metadata --format-version 1 --all-features --locked
+[gate] Architecture: 19 workspace modules; R1, R2, dependency directions and Zed sources PASS
+[gate] Licenses and sources: target x86_64-pc-windows-msvc; normal, build and dev dependencies; all features
+[gate] Metadata: 636 external packages before target filtering, not a checked-package count; publication restrictions cleared by exact Cargo IDs
+> cargo deny --manifest-path D:\hbstudio-wt\dev-a\Cargo.toml --metadata-path D:\hbstudio-wt\dev-a\target\gate-dependencies-f3327899e25548e499fd0585b69a9ce3.json --workspace --all-features --locked --target x86_64-pc-windows-msvc --config D:\hbstudio-wt\dev-a\deny.toml check licenses sources
+licenses ok, sources ok
+[gate] START paths
+[gate] Paths: 9 changed paths authorized (committed, index, working tree, untracked)
+[gate] PASS (inputs, toolchain, format, clippy, tests, dependencies, paths)
+~~~
+
+gate 시점의 경로 9개에는 rebase된 r1 시험 파일의 이번 삭제가 들어 있다. 최종 트리와 새 기준의 순수 차이는 8개 파일이다.
 
 ## 접점
 
