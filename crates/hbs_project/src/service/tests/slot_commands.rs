@@ -773,7 +773,42 @@ fn latest_request_wins_and_catalog_generation_invalidates_without_retargeting() 
             .err(),
         Some(SlotError::NotReady)
     );
+    // T075 decision 3 / acceptance 7: inspect the interval after the replaced
+    // calculation completes, while the latest request is still calculating.
+    // Both requests use the same stamp and catalog, so freshness cannot mask
+    // an older result incorrectly published under the latest request's ID.
+    let (release_latest, pause_latest) = oneshot::channel();
+    cx.update(|cx| doc.update(cx, |doc, _| doc.slots.pause_next = Some(pause_latest)));
     release.send(()).unwrap();
+    cx.run_until_parked();
+    cx.read(|cx| {
+        let doc = doc.read(cx);
+        assert!(
+            doc.slots.pause_next.is_none(),
+            "the replaced calculation must finish and start the latest calculation"
+        );
+        let state = doc.slot_preview().unwrap();
+        assert_eq!(state.id, latest);
+        assert_eq!(state.stamp, base);
+        assert_eq!(doc.slot_preview_freshness(cx), Some(Freshness::Current));
+        assert!(
+            matches!(state.status, SlotPreviewStatus::Calculating),
+            "the replaced result must not become the latest preview"
+        );
+    });
+    assert_eq!(
+        cx.update(|cx| doc.update(cx, |doc, cx| doc.apply_slot_preview(&latest, cx)))
+            .err(),
+        Some(SlotError::NotReady)
+    );
+    cx.run_until_parked();
+    let unchanged = snapshot(&cx, &doc);
+    assert_eq!(unchanged.stamp, base);
+    assert_eq!(unchanged.document.source(), WINDOWS);
+    assert!(!unchanged.can_undo);
+    assert!(!unchanged.can_redo);
+
+    release_latest.send(()).unwrap();
     cx.run_until_parked();
     cx.read(|cx| {
         let state = doc.read(cx).slot_preview().unwrap();
