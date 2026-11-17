@@ -117,11 +117,12 @@ function Check-SourceFormat {
 }
 
 function Check-Architecture($Metadata) {
-    $pure = @('hbs_doc', 'hbs_catalog', 'hbs_plan', 'hbs_debug')
+    $pure = @('hbs_doc', 'hbs_catalog', 'hbs_plan', 'hbs_debug', 'hbs_script')
     $devOnly = 'hbs_hilbench_double'
     $devAllowed = @('hbs_hilbench', 'hbs_catalog')
     $allowed = @{
         hbs_doc = @(); hbs_catalog = @()
+        hbs_script = @('hbs_doc')
         hbs_plan = @('hbs_doc', 'hbs_catalog'); hbs_debug = @('hbs_plan', 'hbs_doc', 'hbs_catalog')
         hbs_rpc = $pure
         hbs_hilbench = $pure + @('hbs_rpc'); hbs_agent = $pure + @('hbs_rpc', 'hbs_knowledge_mcp')

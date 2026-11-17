@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/hbs_doc",
+    "crates/hbs_script",
     "crates/hbs_catalog",
     "crates/hbs_knowledge_mcp",
     "crates/hbs_plan",
