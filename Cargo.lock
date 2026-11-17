@@ -2278,6 +2278,7 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "hbs_project",
+ "hbs_shell",
  "hbs_ui",
 ]
 

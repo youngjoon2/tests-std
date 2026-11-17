@@ -12,6 +12,7 @@ hbs_project = { path = "../hbs_project" }
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
+hbs_shell = { path = "../hbs_shell" }
 
 [lints]
 workspace = true

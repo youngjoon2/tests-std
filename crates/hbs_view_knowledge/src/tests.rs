@@ -7,25 +7,15 @@ use hbs_project::{
     settings::{SettingKey, SettingValue, SettingsCommand, SettingsLocations, SettingsService},
     workspace::Workspace,
 };
+use hbs_shell::{PreparedLayout, Rect, Registry, Shell, StatusItem};
+use std::cell::RefCell;
 use std::sync::Arc;
 #[path = "../../hbs_project/fixtures/knowledge.rs"]
 mod fixture;
 
-struct Root {
-    status: Entity<KnowledgeStatus>,
-}
-impl Render for Root {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .justify_end()
-            .child(self.status.clone())
-    }
-}
 struct Test {
     cx: VisualTestContext,
+    shell: Entity<Shell>,
     settings: Entity<SettingsService>,
     workspace: Entity<Workspace>,
     supply: Entity<KnowledgeSupply>,
@@ -37,7 +27,10 @@ impl Test {
     fn new() -> Self {
         let tree = fixture::Sandbox::default();
         let mut app = TestAppContext::single();
-        app.update(|cx| hbs_ui::install_text_input_keymap(cx).unwrap()); // no view bindings
+        app.update(|cx| {
+            hbs_shell::install_keymap(cx);
+            hbs_ui::install_text_input_keymap(cx).unwrap(); // last; no view bindings
+        });
         let queries = fixture::Queries::default();
         let (settings, workspace, supply) = app.update(|cx| {
             let settings = cx.new(|cx| {
@@ -61,16 +54,33 @@ impl Test {
             (settings, workspace, supply)
         });
         let supply_view = supply.clone();
-        let window = app.open_window(size(px(1500.), px(700.)), |window, cx| {
+        let created_status = Rc::new(RefCell::new(None));
+        let status_slot = created_status.clone();
+        // T074 r2 decision 1 / acceptance 10: the actual registry owns creation
+        // and the actual Shell is the only root that renders the status item.
+        let prepared = PreparedLayout::prepare(None, &[Rect::new(0., 0., 1920., 1080.)]).unwrap();
+        let window = app.open_window(size(px(1500.), px(700.)), move |window, cx| {
             let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
-            let status = cx.new(|cx| KnowledgeStatus::new(supply_view, appearance, cx));
-            Root { status }
+            let status_appearance = appearance.clone();
+            let mut registry = Registry::default();
+            let slot = status_slot.clone();
+            registry
+                .add_status(StatusItem::new("knowledge", move |_, cx| {
+                    let status =
+                        cx.new(|cx| KnowledgeStatus::new(supply_view, status_appearance, cx));
+                    assert!(slot.borrow_mut().replace(status.clone()).is_none());
+                    status
+                }))
+                .unwrap();
+            assert!(status_slot.borrow().is_none()); // registration itself has no IO/creation
+            Shell::new(registry, appearance, prepared, window, cx)
         });
-        let root = window.root(&mut app).unwrap();
-        let status = app.read(|cx| root.read(cx).status.clone());
+        let shell = window.root(&mut app).unwrap();
+        let status = created_status.borrow_mut().take().unwrap();
         let cx = VisualTestContext::from_window(window.into(), &app);
         let mut t = Self {
             cx,
+            shell,
             settings,
             workspace,
             supply,
@@ -84,8 +94,24 @@ impl Test {
     }
     fn draw(&mut self) {
         self.cx.run_until_parked();
+        // Drive the window without notifying or rendering the item directly.
+        // Changed-text assertions below must fail if the observation wiring stops
+        // requesting a fresh render; tests must not repair that notification.
         self.cx.update(|window, cx| window.draw(cx).clear(cx));
         self.cx.run_until_parked();
+        self.cx.update(|_, cx| {
+            let frame = self.shell.read(cx).frame();
+            let bar = frame.status.expect("Shell must paint its status bar");
+            let status = self.status.read(cx);
+            assert!(
+                status.painted.is_some(),
+                "registered status must render through Shell"
+            );
+            let bounds = status.bounds.get().expect("status layout probe must paint");
+            // These are the test platform's own paint records, not native window reads.
+            assert!(f32::from(bounds.top()) >= bar.y);
+            assert!(f32::from(bounds.bottom()) <= bar.y + bar.height);
+        });
     }
     fn paint(&mut self) -> KnowledgePresentation {
         self.cx
@@ -134,7 +160,7 @@ impl Test {
 }
 
 #[test]
-fn status_draws_all_five_states_errors_paths_versions_and_profile() {
+fn shell_registered_status_tracks_project_path_and_keyboard_reload() {
     let mut t = Test::new();
     assert_eq!(t.paint().icon, Icon::Minus);
     assert!(t.paint().summary.contains("없음 (프로젝트 없음)"));
