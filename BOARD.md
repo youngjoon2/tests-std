@@ -1,11 +1,11 @@
 # BOARD
-updated: 2026-11-17 14:31 | Instruction-Rev: 10 | main@dd96b08 | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-17 14:37 | Instruction-Rev: 10 | main@dd96b08 | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
 ## 사용자 요약
 - main에 있는 것: M1~M4의 코어 전부, M5·M6의 앞 조각들(14:05 T043: AI용 조회 전용 지식 통로, 14:1x T053: 실행 상태), UI의 첫 조각 둘(T049: gpui와 빈 창, T054: 위젯 키트 1차와 견본 창. 13:59 병합). 제품 화면은 아직 빈 창 하나다. 실제 hilbench 연동은 전부 미검증이다(대역과 가짜 서버로만 확인).
-- 작업 중: dev-a T055 r2(셸과 패널 등록. 키트에 영역 범위 포커스 순환을 함께 더한다). 리뷰 중: T046(AI 대화의 턴 조율). 다음: U3b(모델 계층의 서비스. 뷰 U4~U6이 기다린다. 초안 중), T058(한글 입력창. T055 병합 뒤). dev-b는 U3b 초안을 기다린다.
+- 작업 중: dev-a T055 r2(셸과 패널 등록. 키트에 영역 범위 포커스 순환을 함께 더한다). 리뷰 중: T046(AI 대화의 턴 조율). dev-b T061(U3b 모델 계층의 서비스. 뷰 U4~U6이 기다린다). 다음: T058(한글 입력창. T055 병합 뒤).
 - 사용자 확인 둘이 기다린다: T049의 빈 창(2분), T054의 키트 견본(약 9분). 아래 표.
 - 13:2x 사용자 결정: lock을 바꾸는 작업도 바꾸는 패키지 항목이 다르고 새 외부 패키지가 겹치지 않으면 함께 진행한다(옛 결정 대기 16번 (가)). 개발 → 리뷰 → 수정 밖의 절차는 가볍게 한다.
 
@@ -27,16 +27,17 @@ updated: 2026-11-17 14:31 | Instruction-Rev: 10 | main@dd96b08 | origin: 동기 
 | 9 | 설정 목록(ADR 0009·0011. 계획 5.5의 넷에서 늘렸다) | 이대로 |
 | 11 | C: 여유 공간 | 지켜본다. 15 GiB 아래로 내려가면 배분을 멈추고 알린다 |
 | 12 | 세션들이 관리자 권한으로 돈다 | 그대로 둔다 |
-| 17 | **사용자 파일의 자리**(설정 파일, UI 상태 파일, AI 작업공간. `quality-rules.md` ST-6이 "미정"). 셸(T055)은 이것 없이 간다. 파일을 읽고 쓰는 작업(모델 계층) 전에 정한다 | (가) 권고: Zed처럼 나눈다. 설정은 Roaming AppData 아래 `hbstudio\`, UI 상태와 AI 작업공간은 Local AppData 아래 `hbstudio\`. 폴더는 Windows의 known folder API로 얻는다(환경 변수를 읽지 않는다). (나) 셋 다 Local AppData 아래 한 곳 | 사용자 프로필 아래 경로의 글자가 남았다(파일에서는 지웠다) | 그대로 둔다. 이력을 고쳐 쓰지 않는다 |
+| 14 | coord 이력의 옛 커밋 다섯에 사용자 프로필 아래 경로의 글자가 남았다(파일에서는 지웠다) | 그대로 둔다. 이력을 고쳐 쓰지 않는다 |
+| 17 | **사용자 파일의 자리**(설정 파일, UI 상태 파일, AI 작업공간. `quality-rules.md` ST-6이 "미정"). 셸(T055)은 이것 없이 간다. 파일을 읽고 쓰는 작업(모델 계층) 전에 정한다 | (가) 권고: Zed처럼 나눈다. 설정은 Roaming AppData 아래 `hbstudio\`, UI 상태와 AI 작업공간은 Local AppData 아래 `hbstudio\`. 폴더는 Windows의 known folder API로 얻는다(환경 변수를 읽지 않는다). (나) 셋 다 Local AppData 아래 한 곳 |
 
 ## 세션
 | 세션 | 종류 | pane | 작업 폴더 | 지금 | last_seq |
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
-| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | U3b 초안(14:31 부탁) | - |
+| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | 쉰다(14:35). 다음: 리뷰가 오는 대로 | - |
 | reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | T046 리뷰(요청 14:31). 다음: T055, T058, U3b 리뷰 | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T055 r2 (14:11) | 939 |
-| dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | 쉰다(14:30). 다음: U3b(초안이 오면) | 953 |
+| dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T061 r1 (14:36 배분) | 962 |
 | dev-c, dev-d | codex | w1:p7, w1:p8 | worktree만 만들어 두었다 | 쓰지 않는다(결정 대기 8) | - |
 
 ## 작업 (진행 중과 다음)
@@ -45,11 +46,13 @@ updated: 2026-11-17 14:31 | Instruction-Rev: 10 | main@dd96b08 | origin: 동기 
 | T055 | 셸과 패널 등록(`hbs_shell`, 접점 4)과 키트의 영역 범위 포커스 순환 | dev-a | r2 작업 중(14:11, brief-v2). r1은 키트에 그 기능이 없어 멈췄다(지시서가 키트 변경을 막았다) | task/T055-shell | 보고 → 리뷰(reviewer-hbstudio-2) |
 | T058 | 한글 입력창(`hbs_ui`, 접점 3에 더하기) | dev-b 예정 | 지시서 준비됨 | - | T055 병합 뒤(같은 `hbs_ui`라 한 번에 한 담당) → 리뷰(reviewer-hbstudio-2) |
 | T046 | AI 대화의 턴 조율(`hbs_agent`, 접점 9에 더하기) | dev-b | 리뷰 중(보고 14:30) | task/T046-agent-turns | 리뷰(reviewer-hbstudio-2, 요청 14:31) → 병합 |
+| T061 | 모델 계층의 서비스(U3b, gpui): 열린 문서, revision과 낡음, 백그라운드 계산, 공유 선택. 뷰 U4~U6이 이것을 기다린다 | dev-b | 작업 중(14:36, 기준 dd96b08) | task/T061-model-services | 보고 → 리뷰(reviewer-hbstudio-2) |
 
 ## 리뷰 대기열
 | 작업 | 회차 | 커밋 | 요청 | 상태 |
 |---|---|---|---|---|
 | T046 | r1 | 1c37d59bbb10edb6c08e34a81282145a9f680e6c | 14:31 | 리뷰 중(reviewer-hbstudio-2) |
+
 ## 운영 메모 (계속 유효한 것만)
 - Codex의 `/new` 대화상자("Where should the new conversation run?")는 매니저가 1번으로 답한다(사용자 허락 2026-11-16). 모델 변경·업데이트·로그인·결제의 대화상자는 사용자에게 묻는다. 세션·창을 열거나 닫지 않는다.
 - 실제 AI 에이전트를 띄우는 실행은 지시서가 명시한 경우만 한다. 제품은 띄우기 전에 사용자 확인을 받는다(ADR 0012).
