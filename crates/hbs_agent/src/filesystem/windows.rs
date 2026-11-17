@@ -152,6 +152,53 @@ unsafe extern "system" {
         information: *mut c_void,
         information_size: u32,
     ) -> i32;
+
+    // https://learn.microsoft.com/windows/win32/api/fileapi/nf-fileapi-setfileinformationbyhandle
+    fn SetFileInformationByHandle(
+        handle: *mut c_void,
+        information_class: i32,
+        information: *const c_void,
+        information_size: u32,
+    ) -> i32;
+}
+
+/// Inspect only the name, retaining a reference so its ID cannot be recycled.
+/// Attributes-only access does not claim to pin the name or bypass data locks.
+pub(super) fn inspect_entry(parent: &File, name: &OsStr) -> io::Result<File> {
+    open_relative(parent, name, FILE_READ_ATTRIBUTES, 7, 0)
+}
+
+/// Pin the inspected name for deletion, WITHOUT requesting deletion at open.
+/// READ_DATA (LIST_DIRECTORY for a directory) enforces ordinary sharing checks.
+/// No backup intent, no following reparse points, and no content reads.
+pub(super) fn pin_entry(parent: &File, name: &OsStr) -> io::Result<File> {
+    open_relative(
+        parent,
+        name,
+        DELETE | FILE_READ_DATA | FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ,
+        0,
+    )
+}
+
+/// Marks precisely the opened link for deletion, not a newly resolved pathname.
+pub(super) fn dispose_entry(file: &File) -> io::Result<()> {
+    // FILE_DISPOSITION_INFO is a single BOOLEAN (one byte), NOT a Win32 BOOL.
+    // https://learn.microsoft.com/windows/win32/api/winbase/ns-winbase-file_disposition_info
+    // FileDispositionInfo = 4; handle must have DELETE access. Closing the handle
+    // removes this link. Other hardlink names/data survive (MS-FSA 2.1.5.15.3).
+    // https://learn.microsoft.com/openspecs/windows_protocols/ms-fsa/386d9ec5-e0f6-4853-b175-c05be01419e0
+    let delete: u8 = 1;
+    // SAFETY: file is the live, uniquely owned DELETE-capable entry handle. The
+    // synchronous call borrows one initialized byte with the documented layout.
+    let ok = unsafe {
+        SetFileInformationByHandle(file.as_raw_handle(), 4, (&delete as *const u8).cast(), 1)
+    };
+    if ok == 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
 }
 
 fn native_error(status: i32) -> io::Error {

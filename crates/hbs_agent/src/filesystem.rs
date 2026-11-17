@@ -14,6 +14,9 @@ use crate::{
 #[cfg(windows)]
 mod windows;
 
+mod resync;
+pub(crate) use resync::resync;
+
 #[cfg(windows)]
 use windows::DirectoryEntry;
 
@@ -31,6 +34,14 @@ mod race_tests;
 #[cfg(all(test, windows))]
 #[path = "filesystem/attack_tests.rs"]
 mod attack_tests;
+
+#[cfg(all(test, windows))]
+#[path = "filesystem/resync_probe_tests.rs"]
+mod resync_probe_tests;
+
+#[cfg(all(test, windows))]
+#[path = "filesystem/resync_tests.rs"]
+mod resync_tests;
 
 #[cfg(all(test, windows))]
 fn checkpoint(point: &'static str, path: &Path) {
@@ -125,6 +136,14 @@ pub(crate) struct DirectoryGuard {
 
 impl DirectoryGuard {
     fn acquire(root: &Path, cleanup: bool) -> Result<Self, WorkspaceError> {
+        Self::acquire_with_root_sharing(root, cleanup, false)
+    }
+
+    fn acquire_with_root_sharing(
+        root: &Path,
+        cleanup: bool,
+        share_root_writes: bool,
+    ) -> Result<Self, WorkspaceError> {
         if !root.is_absolute() || root.parent().is_none() {
             return Err(error(root, WorkspaceErrorKind::InvalidRoot));
         }
@@ -159,7 +178,7 @@ impl DirectoryGuard {
                 let opened = windows::open_directory(
                     parent,
                     component.as_os_str(),
-                    is_root,
+                    is_root && !share_root_writes,
                     cleanup && is_root,
                     false,
                 );
@@ -179,7 +198,10 @@ impl DirectoryGuard {
                     .map_err(|e| WorkspaceError::io(&path, e))?
             };
             #[cfg(not(windows))]
-            let file = open_entry(&path, true, cleanup && is_root)?;
+            let file = {
+                let _ = share_root_writes;
+                open_entry(&path, true, cleanup && is_root)?
+            };
             check_directory(&file, &path)?;
             handles.push((path.clone(), file));
             checkpoint("directory_pinned", &path);
@@ -398,8 +420,24 @@ pub(crate) fn guard_owned(root: &Path) -> Result<OwnedGuard, WorkspaceError> {
     owned(root, false)
 }
 
+fn guard_resync_owned(root: &Path) -> Result<OwnedGuard, WorkspaceError> {
+    // A live marker pins the root against replacement/conversion after validation.
+    // Allow root WRITE sharing for resync: agents may replace child names, and
+    // every actual deletion/create is bound to a verified handle, not this lock.
+    let guard = DirectoryGuard::acquire_with_root_sharing(root, false, true)?;
+    owned_with_guard(root, false, guard)
+}
+
 fn owned(root: &Path, cleanup: bool) -> Result<OwnedGuard, WorkspaceError> {
     let guard = DirectoryGuard::acquire(root, cleanup)?;
+    owned_with_guard(root, cleanup, guard)
+}
+
+fn owned_with_guard(
+    root: &Path,
+    cleanup: bool,
+    guard: DirectoryGuard,
+) -> Result<OwnedGuard, WorkspaceError> {
     let path = root.join(WORKSPACE_MARKER);
     #[cfg(windows)]
     let mut marker = windows::read_file(guard.root_file(root)?, OsStr::new(WORKSPACE_MARKER))

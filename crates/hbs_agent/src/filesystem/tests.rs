@@ -103,7 +103,7 @@ impl Tree {
     }
 }
 
-fn exercise_ancestor_files(base: &Path, prefix: &str) {
+pub(super) fn exercise_ancestor_files(base: &Path, prefix: &str) {
     let source = base.join("other");
     for (index, directory) in [base.to_owned(), base.join("a"), base.join("a/b")]
         .into_iter()

@@ -18,7 +18,7 @@ T032가 제안하는 부분은 `hbs_agent::acp`의 연결·세션·프롬프트�
 | L138 에이전트 트리 종료 | 항상 `hbs_rpc::Termination::OwnedTree`. `close().await` 성공 또는 오류의 `cleanup=Some(Ok(exit))`가 프로세스·IO 회수 완료다 |
 | L139 에이전트별 차이 | 실행 파일·argv는 호출자가 준다. 이름·`agentInfo`·실행 파일 이름에 따른 분기가 없다 |
 
-화면, 기록 저장, 설정 2~4 해석, 실행 줄 조립, 작업공간 복사·변경 제안, 조회 통로, 세션 저장·불러오기·이어서 하기, 모드·설정 변경, 인증, ACP v2는 이번 범위가 아니다. 이미지·오디오·내장 자원 프롬프트도 지원하지 않는다.
+화면, 기록 저장, 설정 2~5 해석, 실행 줄 조립, 작업공간 복사·변경 제안, 조회 통로, 세션 저장·불러오기·이어서 하기, 모드·설정 변경, 인증, ACP v2는 이번 범위가 아니다. 이미지·오디오·내장 자원 프롬프트도 지원하지 않는다.
 
 ## 공개 표면
 
@@ -161,6 +161,7 @@ ST-3 메모리 한도: 미결정 권한은 8개. 초과 요청은 고정 거절�
 | `Attachment { id, name, document, revision }` | 작업공간의 파일 이름 하나, `Arc<Document>` 스냅샷, 그 스냅샷의 기준 `Revision`. |
 | `Workspace::prepare(&Path, Vec<Attachment>) -> Result<Workspace, WorkspaceError>` | 이미 존재하는 빈 폴더에 소유 표시와 첨부 원문을 쓴다. 작업공간의 자리를 고르거나 폴더를 만들지 않는다. |
 | `Workspace::root() -> &Path` | 호출자가 제공한 작업공간 경로. 화면 표시와 ACP `cwd` 연결은 호출자의 일이다. |
+| `Workspace::resync(&mut self, Vec<Attachment>) -> Result<Resync, WorkspaceError>` | 대화의 루트와 소유 표시를 유지하며 이번 턴의 첨부만 다시 맞춘다. 문서별 결과·실패 상태·경로 안전은 10절. |
 | `Workspace::collect() -> Result<Collection, WorkspaceError>` | 소유 표시와 루트를 검사하고 첨부별 결과와 제안에 들지 않은 목록을 반환한다. 작업공간은 바꾸지 않는다. |
 | `Proposal::id()/base_revision()/diff()` | 문서 식별자, 기준 revision, 양쪽 원문과 행 변경 구간. |
 | `Proposal::freshness(Revision) -> Freshness` | revision 동등성만으로 `Current` 또는 `Stale`. 같은 Editor의 revision을 전달해야 한다. |
@@ -170,11 +171,11 @@ ST-3 메모리 한도: 미결정 권한은 8개. 초과 요청은 고정 거절�
 호출자는 작업공간 자리를 정하고, 한 작업공간에 이 모듈의 조작을 한 번에 하나만 실행한다. 이 직렬화는 에이전트의 파일 작업이 멈췄다는 전제가 아니다. 문서 식별자와 Editor·revision의 대응도 호출자가 유지한다. 호출 순서는 다음과 같다.
 
 1. 한 자리의 작업공간 경로를 정한다. 이전 대화의 표시 있는 잔여 폴더를 찾는 일과 빈 폴더 생성은 호출자의 책임이다. 실패하면 이유를 드러내고 다른 임시 경로로 대신하지 않는다(T033의 자리·정리 결정, I6).
-2. 매 턴 시작에 붙인 문서의 현재 `Editor::snapshot()`과 `revision()`을 짝지어 `prepare`에 준다. 문서 전체만 붙이며 TC·슬롯 선택과 프롬프트 연결은 호출자의 일이다.
+2. 대화 시작에 `prepare`를 한 번 호출한다(첨부 0개도 가능). 매 턴 시작에는 붙일 문서의 현재 `Editor::snapshot()`과 `revision()`을 짝지어 `resync`에 준다. 문서 전체만 붙이며 TC·슬롯 선택과 프롬프트 연결은 호출자의 일이다. 전체 오류뿐 아니라 `Resync`의 문서별 실패와 이전 이름 제거 실패도 확인한다. 실패한 턴의 처리와 프롬프트 전송 판단은 조율 계층의 일이다.
 3. 복사했다는 사실과 경로를 화면에 보이고, 준비된 경로를 ACP 세션에 전달한다.
 4. 턴이 끝나면 `collect`한다. 턴 완료·취소를 에이전트와 자손의 종료 또는 파일 쓰기의 중단으로 해석하지 않는다. 파일별 결과와 목록의 오류·잘림을 함께 보여 준다. 파일 IO와 비교 계산을 UI 프레임에서 수행하지 않는다(`overview.md` 7장).
 5. 사용자가 수락한 구간 인덱스를 한 번에 모아 해당 문서의 Editor에 반영한다. 제안과 Editor의 대응은 모델 계층이 확인한다.
-6. 대화가 끝나면 `cleanup`한다. 턴마다 새 기준으로 준비할 때도 이전 공간을 정리한 뒤 호출자가 빈 폴더를 다시 만들어 `prepare`한다. 소멸자에서 자동 정리하지 않는다.
+6. 대화 끝에 세션을 닫아 프로세스를 회수한 뒤 `cleanup`한다. 턴 사이에는 같은 루트에서 `resync`하며 루트를 정리하거나 다시 만들지 않는다. 세션 닫기·정리 순서의 조율은 호출자의 일이고, 소멸자에서 자동 정리하지 않는다.
 
 ## 3. 준비, 이름과 소유 표시
 
@@ -249,7 +250,7 @@ Windows에서는 로컬 드라이브 루트에서 시작해, 열린 부모 handl
 
 이 API와 클래스·구조체의 근거는 [GetFileInformationByHandleEx](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getfileinformationbyhandleex), [FILE_FULL_DIR_INFO](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_full_dir_info)다. [MS-FSA 2.1.5.6.3](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fsa/fa8194e0-53ec-413b-8315-e8fa85396fd8)는 열린 객체의 `Open.File.DirectoryList`에서 항목을 열거하도록 정의한다. 이 계약에 따라 열린 폴더의 조회는 경로를 다시 해석해 junction 대상에 들어가지 않는다. 전환 후 원복을 모두 발견하는 보장은 아니며, 외부 내용을 결과로 삼지 않는 근거는 반복 검사만이 아니라 객체 handle을 사용하는 데 있다.
 
-데이터 읽기·쓰기·동기화와 내부 트리 삭제는 표준 라이브러리를 사용한다. Windows API 사용은 T033 r4 결정 5의 handle 기준 열기·대상 확인·폴더 열거에 한정한다. 직접 선언한 API의 공식 문서와 unsafe 전제는 `src/filesystem/windows.rs`에 있다.
+데이터 읽기·쓰기·동기화와 내부 트리 삭제는 표준 라이브러리를 사용한다. Windows API 사용은 T033 r4 결정 5의 handle 기준 열기·대상 확인·폴더 열거와 T047 결정 8의 handle 기준 이름 삭제(10절)다. 직접 선언한 API의 공식 문서와 unsafe 전제는 `src/filesystem/windows.rs`에 있다.
 
 첨부와 소유 표시는 `OPEN_REPARSE_POINT`만으로 열고 일반 파일 여부를 확인한 뒤 읽는다. 일반 파일에는 `BACKUP_SEMANTICS`를 사용하지 않는다. 다른 handle이 읽기 공유를 거부하거나 현재 쓰기 접근과 이 모듈의 공유 조건이 충돌하면 파일 열기가 실패한다. 첨부는 `Unreadable`, 표시는 전체 수집·정리 오류이며 OS 종류·번호·원문 메시지를 보존한다. 관리자 권한을 이유로 배타 잠금 너머의 내용으로 제안을 만들지 않는다. 종류·이름·길이 조회는 내용 읽기와 다르다. 배타로 열린 새 파일도 metadata 목록에 나타날 수 있으며, 그 내용은 읽지 않는다.
 
@@ -263,6 +264,8 @@ Windows에서는 로컬 드라이브 루트에서 시작해, 열린 부모 handl
 
 ## 8. 호출자가 가정하면 안 되는 것
 
+- **이 모듈이 만든 파일에 에이전트가 밖에서 새 hardlink를 붙일 수 없다.** 그 새 이름으로도 이 모듈이 쓴 문서 바이트가 보일 수 있다. 이미 밖에 있던 파일을 덮는 경우와 다르며, 에이전트가 제공받은 바이트를 자기가 쓸 수 있는 곳으로 복사하는 것과 같은 결과라서 차단·탐지 대상에서 제외한다(T047 r2 결정 12). [CreateHardLinkW의 공식 설명](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createhardlinkw)은 여러 이름이 같은 파일 데이터와 공유 조건을 갖는다고 한다. 공유를 금지한 handle을 유지한 동안 새 이름 생성까지 성공한 것은 **이 PC에서의 관측**이며 모든 Windows 환경의 보장으로 일반화하지 않는다. 앞 턴에 생긴 외부 이름은 다음 `resync` 때에는 기존 외부 파일이다. 다음 턴은 그 파일에 쓰지 않고 내부 이름만 제거한 뒤 새 파일을 만든다(결정 13, 수용 기준 20).
+- **다시 맞춘 뒤에도 그 자리가 그대로다.** 각 문서의 성공은 새 파일에 원문 쓰기·동기화·종류 확인을 마쳤다는 뜻이다. handle을 놓은 뒤 에이전트가 다시 바꾸는 것과 여러 파일 사이의 원자적 스냅샷은 보장하지 않는다.
 - **작업공간 밖은 바뀌지 않았다.** 이 모듈은 자기 IO를 제한할 뿐 에이전트를 격리하지 않는다. T003 관측과 ACP 작업 폴더 계약상 `cwd`만으로 외부 접근 차단이 성립하지 않는다. 외부 파일을 감사하거나 복원하지 않는다.
 - **변경 없음이면 에이전트가 아무것도 하지 않았다.** 관찰한 종료 시점의 바이트가 같다는 뜻뿐이다. 중간 편집·원복·외부 변경 여부는 알 수 없다.
 - **수집된 제안은 현재 문서에 맞는다.** 수집 뒤 사용자가 편집할 수 있다. 표시와 반영 때 같은 Editor의 revision을 검사해야 한다.
@@ -307,3 +310,64 @@ fn proposal_fixture(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 계약 시험은 `crates/hbs_agent/tests/`에 있다. 실제 에이전트·hilbench·네트워크·장비·sleep 없이 시험 코드가 작은 작업공간 파일을 바꾼다. 이름·바이트의 작은 결정적 임의 입력, BOM·혼합 줄바꿈·끝 줄바꿈, 낡음·기준 불일치·부분 적용, 크기·목록 한도와 소유 표시를 검증한다. 링크 생성 가능 여부와 정리 뒤 잔여 폴더 확인은 T033 보고서에 기록한다.
+
+T047의 `src/filesystem/resync_tests.rs`는 파일 symlink를 실제로 만든다(결정 9, 수용 기준 7·10). [Rust `symlink_file`의 권한 제약](https://doc.rust-lang.org/std/os/windows/fs/fn.symlink_file.html#limitations)에 따라 개발자 모드, `SeCreateSymbolicLinkPrivilege`, 관리자 실행 등 symlink 생성이 허용된 Windows 맥락이 필요하다. 생성할 수 없으면 시험을 건너뛰지 않고 준비 단계에서 실패하며, 메시지에 권한 전제·링크와 대상 경로·OS 오류의 종류, 번호, 원문을 남긴다(T047 r3 결정 1). 시험이 권한이나 시스템 설정을 바꾸지는 않는다.
+
+## 10. 작업공간 다시 맞추기 (T047)
+
+`resync`는 같은 `Workspace` 값과 루트를 대화 동안 유지하며 호출한다. 관리하는 이름의 이력이 그 값 안에 있으므로 다른 프로세스가 경로만으로 다시 맞추는 표면은 없다. `cleanup`의 경로만 받는 재시작 정리 계약은 그대로다. 입력은 기존 `Attachment`이고 이름/ID 검증도 `prepare`와 동일하다(3절).
+
+### 10.1 문서별 결과와 자리별 처리
+
+| 표면 | 의미 |
+|---|---|
+| `Resync { documents, retired }` | 이번 첨부 결과와 이번 이름 집합에서 빠진 기존 이름의 제거 결과. |
+| `ResyncedDocument { id, name, base_revision, result }` | 이번 입력 순서. `result: Result<(), ResyncError>`이고 성공한 문서의 기준은 이번 스냅샷과 revision이다. |
+| `RetiredAttachment { id, name, result }` | 이전 관리 순서. 이름이 이미 없으면 성공이다. 이름 변경 시 이전 이름은 여기에, 새 이름은 `documents`에 나온다. |
+| `ResyncError { path, kind }` | 실패한 자리와 구분 가능한 원인. 외부 파일의 내용·크기·식별자는 결과로 내지 않는다. |
+
+입력 전체를 검증하고 Windows 대소문자 비교를 마친 뒤 루트·조상·소유 표시를 검사한다. 이 단계의 실패는 전체 `Err(WorkspaceError)`다. 디스크와 `Workspace` 값을 바꾸지 않으며 그전 성공 호출의 기준본도 남는다. 이를 이번 턴의 준비 성공으로 해석하면 안 된다.
+
+검사가 끝나면 이번 이름 집합에 없는 이전 이름을 먼저 처리하고, 이번 첨부를 입력 순서대로 처리한다. 이름의 대응은 `CompareStringOrdinal`의 대소문자 무시 비교다. 같은 이름을 다른 ID로 붙이면 이번 문서가 그 자리를 사용하며 별도의 제거 결과는 만들지 않는다. 입력 안의 중복 ID/이름은 먼저 거절한다. 하나가 실패해도 나머지를 처리하므로 호출자는 **두 목록 모두** 확인해야 한다. 자동 rollback·재시도는 없다.
+
+| 관찰한 자리 | 이번 첨부 | 이번에 빠진 이전 이름 |
+|---|---|---|
+| 없음 | 새 일반 파일 생성 | 제거 성공 |
+| 이 값이 관리하던 이름의 일반 파일/hardlink | 그 이름만 제거하고 새 일반 파일 생성. 기존 파일에 데이터·속성을 쓰지 않는다 | 그 이름만 제거 |
+| 새 이름에 있는 일반 파일/hardlink | `Occupied`. 이름과 바이트를 그대로 둔다 | 해당 없음 |
+| 파일 symlink, junction, 그 밖의 reparse point | 대상에 들어가지 않고 그 이름만 제거한 뒤 새 일반 파일 생성 | 링크 이름만 제거 |
+| 일반 폴더 | `Directory`. 폴더와 내용을 남긴다 | `Directory`. 폴더와 내용을 남긴다 |
+| 위 종류로 다룰 수 없는 항목 | `Other` | `Other` |
+
+확인 뒤 정체성/종류가 바뀌면 `Changed`, OS가 열기·삭제·생성·쓰기·동기화를 거절하면 `Workspace(WorkspaceErrorKind::Io(IoFailure))`다. IO에는 원래 `ErrorKind`, OS 번호, 원문 메시지가 남는다. `Workspace(...)`는 재사용한 helper의 다른 원인도 보존한다. 공유 충돌로 종류를 확인할 수 없으면 추정하지 않고 IO 오류로 낸다. 삭제와 생성 사이에 들어온 항목은 `FILE_CREATE` 오류로 남기며 덮어쓰거나 다시 지우지 않는다. Windows 밖에서는 handle 상대 조작을 대신 구현하지 않고 문서별 `Unsupported` IO 오류를 낸다.
+
+### 10.2 일부 실패 뒤의 상태
+
+문서별 처리에 들어간 호출 뒤 `collect`의 비교 대상은 **이번 호출에서 성공한 문서만**이다. 실패한 첨부는 `Resync.documents`의 오류에 남고 이후 `collect.documents`에는 나오지 않는다. 남은 파일/폴더는 기존 `collect.extras` 규칙으로 보인다. 그 바이트를 이번 기준본으로 삼거나 실패한 문서에 대해 이전 기준본으로 제안을 만들지 않는다. 성공한 다른 문서는 새 revision 기준으로 수집한다.
+
+성공적으로 제거한 이전 이름은 관리 이력에서도 빠진다. 제거하지 못한 이전 이름과 이전부터 관리하던 첨부 이름은 소유 이름 이력에 남는다. 이번에 파일을 생성했지만 쓰기/동기화가 실패한 경우도 그 이름은 이력에 남되 비교 기준은 등록하지 않는다. 이후 호출자가 **명시적으로** 다시 호출하면 자기 부분 파일을 복구하거나 남은 이전 이름을 다시 처리할 수 있다. 이는 매번 handle로 검사할 내부 자리의 기록이지 외부 파일을 소유한다는 뜻이 아니다. 새 이름의 기존 일반 파일을 `Occupied`로 거절한 경우에는 이력에 넣지 않는다.
+
+쓰기 실패 때 이미 제거한 파일이나 생성한 부분 파일을 복원하지 않는다. 경로·원인을 반드시 표시해야 한다. 쓰는 데이터는 `Document::as_bytes()` 그대로다. 입력/관리 이름 수에 비례한 이력과 결과만 보관하며 전체 트리를 열거하지 않고 다른 항목의 내용을 열어 읽지 않는다. 전체 문서 수·크기 예산은 기존 준비처럼 호출자가 관리한다.
+
+### 10.3 동시 변경과 Windows 근거
+
+에이전트 트리가 살아 있고 루트·조상·내부 항목을 바꿀 수 있다는 결정 1을 전제로 한다. 이 조작 전에 이미 밖에 있던 파일의 바이트를 바꾸거나 지우지 않고, 링크 너머의 내용/metadata를 결과로 내지 않는다(결정 2·13). 새 외부 이름, 표시 위조, 관리자 프로세스의 고정 우회는 8절의 보장 밖이다.
+
+루트까지는 기존의 부모 handle 기준 단일 구성요소 열기·reparse 검사·소유 표시 검증을 재사용한다. `resync`의 루트는 조상과 같이 READ·WRITE를 공유하고 DELETE를 공유하지 않는다. 검증한 표시 handle을 호출 내내 유지하므로 루트를 비우거나 다른 폴더/링크로 바꿀 수 없다. 조상 폴더 안에서 다른 프로세스의 만들기·삭제·이름 변경·옮겨 넣기가 가능하다. 내부 이름도 바뀔 수 있다고 보고 항목마다 보호를 얻는다. 기존 `prepare`·`collect`·`cleanup`의 공유 조건은 바꾸지 않는다.
+
+각 항목은 루트 handle 아래에서 `NtOpenFile(FILE_OPEN_REPARSE_POINT)`로 연다. 최초 handle은 속성 조회만 요청하고 모든 공유를 허용한다. 다음 열기는 데이터 읽기 권한(폴더에서는 같은 비트의 열거 권한)과 DELETE를 요청하고 WRITE·DELETE 공유를 거절한다. **내용은 읽지 않는다.** 두 handle의 file ID와 종류가 같아야 삭제한다. 최초 handle을 비교가 끝날 때까지 유지해 ID 재사용과 바꿔치기를 구별한다. 그 뒤 최초 handle만 놓고, 고정한 handle의 종류를 재확인하여 그 handle에 삭제를 지정한다. readonly 속성이나 ACL은 바꾸지 않는다.
+
+`SetFileInformationByHandle(FileDispositionInfo)`로 삭제를 지정하고 handle을 닫는다. 내부 이름이 여전히 남아 있거나 새 항목이 들어왔으면 원인을 반환하며 재시도하지 않는다. 새 파일은 루트 handle 아래의 `NtCreateFile(FILE_CREATE)`로 만들고 handle을 놓지 않은 채 표준 라이브러리로 원문을 쓰고 동기화한다. **시작 때 존재했던 파일에는 쓰지 않는다.** 앞 턴에 외부 hardlink가 붙은 파일도 내부 이름만 제거하고 새 파일로 바꾼다(결정 13).
+
+일반 파일 열기에 백업 의도를 사용하지 않는다. 배타 잠금은 원래 공유 오류로 올라오고 권한을 켜거나 상승하지 않는다. 지원하지 않는 파일시스템 기능이나 권한 문제는 오류이며 다른 경로나 API로 우회하지 않는다.
+
+| API/계약 | 공식 근거와 쓰임 |
+|---|---|
+| `NtOpenFile`, `NtCreateFile`, 공유·생성 옵션 | [NtOpenFile](https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntopenfile), [NtCreateFile](https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntcreatefile). 부모 handle 아래의 단일 이름으로 항목 자체를 열며 `FILE_CREATE`는 기존 이름을 거절한다. 기존 직접 선언 재사용. |
+| `GetFileInformationByHandleEx(FileIdInfo)` | [API](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getfileinformationbyhandleex), [FILE_ID_INFO](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_id_info). 볼륨 번호와 128비트 ID 비교. 기존 직접 선언 재사용. |
+| **추가: `SetFileInformationByHandle(FileDispositionInfo)`** | [API](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-setfileinformationbyhandle), [FILE_DISPOSITION_INFO](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_disposition_info). DELETE 접근의 열린 handle에 단일 BOOLEAN `DeleteFile=true` 전달. 직접 선언/unsafe 전제는 `filesystem/windows.rs`. |
+| 삭제는 열린 이름을 대상으로 한다 | [MS-FSA 2.1.5.15.3](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fsa/386d9ec5-e0f6-4853-b175-c05be01419e0)는 `Open.Link`의 삭제 표시와 readonly/비어 있지 않은 디렉터리의 실패를 정의한다. [2.1.5.5](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fsa/d142c93a-72bc-4b05-9d96-8e00371c3308)는 닫을 때의 링크 제거를 정의한다. |
+
+모든 파일시스템/권한 조합이나 종류 확인 뒤의 모든 일시 전환을 관측한다는 보장은 아니다. 외부 기존 파일을 보호하는 근거는 반복 검사만이 아니라, 기존 객체에는 쓰지 않고 삭제도 검증한 handle에만 지정하며 새 파일만 쓰는 것이다.
+
+`fixtures::BASE`/`TARGET`을 턴별 스냅샷으로 재사용할 수 있다. `crates/hbs_agent/tests/workspace_resync.rs`는 공개 표면의 준비 → 턴별 다시 맞추기 → 결과 확인 → 수집 → 정리를 연결하는 가짜 fixture다. 경쟁·실제 잠금·쓰기 실패·조상 비간섭 시험은 `src/filesystem/resync_tests.rs`에 있다.
