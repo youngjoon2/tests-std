@@ -143,6 +143,16 @@ const fn assumed(id: &'static str) -> Contract {
 }
 const REQUEST: Contract = documented("HC-004");
 
+pub(crate) fn query_label(query: &Query) -> &'static str {
+    match query {
+        Query::Capabilities => CAPABILITIES,
+        Query::Catalog => CATALOG,
+        Query::KbStatus => "KB status",
+        Query::KbSearch { .. } => "KB search",
+        Query::KbGet { .. } => "KB get",
+    }
+}
+
 // T022 brief + assumed-query-shapes §3.3, with HC-102 on every route.
 pub(crate) fn contracts(query: &Query) -> &'static [Contract] {
     match query {
@@ -2126,6 +2136,29 @@ fn debug_event_kind(s: String) -> DebugEventKind {
         _ => DebugEventKind::Other(s),
     }
 }
+pub(crate) fn debug_event_slot(
+    event: &DebugEvent,
+) -> Result<DebugEventSlot, DebugEventSlotUnavailable> {
+    use DebugEventSlotUnavailable::{BothAbsent, InvalidNumber, Missing};
+    use DebugSlotComponent::{Sequence, Tc};
+    let (tc, sequence) = match (event.fields.get(TC), event.fields.get(SEQUENCE)) {
+        (None, None) => return Err(BothAbsent),
+        (None, Some(_)) => return Err(Missing(Tc)),
+        (Some(_), None) => return Err(Missing(Sequence)),
+        (Some(tc), Some(sequence)) => (tc, sequence),
+    };
+    let number = |raw: &RawJson, component| {
+        debug_number(raw.as_str()).map_err(|_| InvalidNumber {
+            component,
+            raw: raw.clone(),
+        })
+    };
+    Ok(DebugEventSlot {
+        tc: number(tc, Tc)?,
+        sequence: number(sequence, Sequence)?,
+    })
+}
+
 pub(crate) fn debug_events_decode(
     message: &hbs_rpc::Message,
     after: &DebugNumber,

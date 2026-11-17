@@ -643,6 +643,31 @@ seq는 after_seq 다음부터 정확히 1씩 늘어야 한다. 누락·중복·�
 형태 오류다. 큰 정수도 십진 토큰으로 검사하며 수치 변환으로 정밀도를 잃지 않는다.
 last_seq와 more는 제공된 값이며 자동 이어 읽기는 하지 않는다.
 
+T091의 `DebugEvent::slot()`은 `Result<DebugEventSlot, DebugEventSlotUnavailable>`을
+준다. 성공의 tc·sequence는 각각 `DebugNumber`이며, 둘 다 음 아닌 JSON 정수 토큰인
+경우뿐이다. 0과 기계 정수 범위를 넘는 토큰도 그대로 보존한다. 이 판정은 HC-235의
+"있으면 P1 7절의 뜻"에 대한 **Studio의 해석**이지 실제 hilbench의 값 타입 확인이 아니다.
+키 이름을 찾고 숫자를 해석하는 곳은 wire 모듈뿐이다. accessor는 fields·raw·source_line을
+바꾸지 않고, 슬롯이 없어도 이벤트나 페이지를 거절하지 않는다.
+기존 decode는 부가 값의 null을 페이지 형태 오류로 거절한다. 이 규칙도 그대로이며,
+직접 구성한 DebugEvent에 null 원문을 넣었을 때만 accessor의 InvalidNumber가 된다.
+
+| 없음의 이유 | 뜻 |
+|---|---|
+| `BothAbsent` | 두 값 모두 미제공 |
+| `Missing(DebugSlotComponent::Tc / Sequence)` | 지정한 값이 미제공이고 다른 하나만 있음 |
+| `InvalidNumber { component, raw }` | 지정한 값이 음 아닌 정수 토큰이 아님. 문자열·음수·소수·지수·null·다른 JSON 값의 원문을 보존 |
+
+여러 문제가 겹치면 미제공을 먼저, 둘 다 있을 때는 TC 다음 Sequence 순으로 검사해
+첫 이유를 준다. 나머지 값도 원래 fields에 남는다. 공용 바이트는
+`fixtures/debug-event-slot.json`이며 `tests/debug_decode.rs`의 `event_slot_*` 세 시험이
+없음·잘못된 값의 손으로 쓴 응답 바이트를 포함한다.
+
+조회의 보일 이름은 `Query::label() -> &'static str`로 얻는다(T091). Capabilities는
+`capabilities`, Catalog는 `catalog`, KbStatus는 `KB status`, KbSearch는 `KB search`,
+KbGet은 `KB get`이다. 글자는 wire 모듈이 소유하며 입력 검색어·ID를 이름에 섞지 않는다.
+이 표시는 조회의 성공·지원·실제 연동 검증을 뜻하지 않는다.
+
 `DebugControlOutcome::decode`, `DebugEventsOutcome::decode`는 프로세스 없는
 시험 표면이다. 기존 start/get decode와 같은 carrier·envelope 검증을 쓴다.
 실제 MCP 호출의 프로토콜 검증·줄 한도를 대신하지 않는다. 해석·원문 보관 비용은
