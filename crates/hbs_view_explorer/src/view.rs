@@ -802,7 +802,8 @@ impl ExplorerView {
         if self.workspace.read(cx).visible() == Some(&doc) {
             let _ = self.workspace.update(cx, |w, cx| w.show_document(None, cx));
         }
-        self.cancel_confirmation(window, cx);
+        self.close_confirmation = None;
+        self.sync_confirmation(window, cx);
         self.sync_documents(window, cx);
     }
     pub(crate) fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -831,9 +832,10 @@ impl ExplorerView {
         }
     }
     pub(crate) fn cancel_confirmation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.close_confirmation = None;
-        self.workspace
-            .update(cx, |w, cx| w.cancel_folder_change(cx));
+        if self.close_confirmation.take().is_none() {
+            self.workspace
+                .update(cx, |w, cx| w.cancel_folder_change(cx));
+        }
         self.sync_confirmation(window, cx);
     }
     fn sync_confirmation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -841,12 +843,22 @@ impl ExplorerView {
         self.folder_notice = None;
         let mut names = Vec::new();
         self.confirmation_label = None;
+        let closing = self
+            .close_confirmation
+            .as_ref()
+            .and_then(|confirm| confirm.document.upgrade());
+        if closing.is_none() {
+            self.close_confirmation = None;
+        }
         if let Some(change) = self.workspace.read(cx).folder_change() {
             match &change.status {
                 FolderStatus::Reading => self.folder_notice = Some("폴더 목록 읽는 중".into()),
                 FolderStatus::Failed(reason) => self.folder_notice = Some(reason.clone().into()),
+                FolderStatus::Confirmation(_) if closing.is_some() => {
+                    self.folder_notice =
+                        Some("문서 닫기 확인을 마친 뒤 폴더 바꾸기를 확인하세요".into());
+                }
                 FolderStatus::Confirmation(documents) => {
-                    self.close_confirmation = None;
                     self.confirmation_label = Some("바꾸기(저장하지 않은 편집을 잃음)".into());
                     names.extend(
                         documents
@@ -856,21 +868,17 @@ impl ExplorerView {
                 }
             }
         }
-        if let Some(confirm) = &self.close_confirmation {
-            if let Some(doc) = confirm.document.upgrade() {
-                names.push(
-                    doc.read(cx)
-                        .snapshot()
-                        .disk
-                        .path()
-                        .display()
-                        .to_string()
-                        .into(),
-                );
-                self.confirmation_label = Some("닫기(저장하지 않은 편집을 잃음)".into());
-            } else {
-                self.close_confirmation = None;
-            }
+        if let Some(doc) = closing {
+            names.push(
+                doc.read(cx)
+                    .snapshot()
+                    .disk
+                    .path()
+                    .display()
+                    .to_string()
+                    .into(),
+            );
+            self.confirmation_label = Some("닫기(저장하지 않은 편집을 잃음)".into());
         }
         self.confirmation_names = Arc::new(names);
         self.confirmation_list

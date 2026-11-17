@@ -11,14 +11,16 @@ use hbs_project::{
     selection::SelectionTarget,
 };
 use hbs_project::{
-    service::{DocumentCommand, OpenDocument},
+    service::{DocumentCommand, DocumentEvent, OpenDocument, OperationResult},
     workspace::FolderStatus,
 };
 use hbs_ui::{FocusRegion, UiAppearance, focus_scope};
 use std::sync::Arc;
 use std::{
+    cell::Cell,
     fs,
     path::{Path, PathBuf},
+    rc::Rc,
     sync::atomic::{AtomicUsize, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -304,6 +306,245 @@ fn file_first_root_dirty_switch_cancel_confirmation_and_close_release_entities()
         f.view
             .read_with(&f.cx, |v, _| v.snapshot.is_none() && v.documents.is_empty())
     );
+}
+
+#[test]
+fn closing_clean_document_keeps_reading_and_confirming_folder_requests() {
+    for already_read in [false, true] {
+        let mut f = Fixture::new(HEADER);
+        f.open();
+        if already_read {
+            f.edit("# unsaved document keeps the folder confirmation open\n");
+            f.workspace
+                .update(&mut f.cx, |w, cx| w.open_path(f.tree.0.join("B.CSV"), cx))
+                .detach();
+            f.draw();
+        }
+        f.select(1, usize::from(already_read));
+        let closed = f.document().downgrade();
+        let next = Tree::new(HEADER);
+        f.workspace
+            .update(&mut f.cx, |w, cx| w.prepare_folder(next.0.clone(), cx))
+            .detach();
+        if already_read {
+            f.draw();
+        }
+        // r3 F1(a), decision 1: closing a clean document never cancels a
+        // folder read or its already displayed unsaved-document confirmation.
+        f.cx.update(|w, cx| {
+            assert!(
+                matches!(
+                    &f.workspace.read(cx).folder_change().unwrap().status,
+                    FolderStatus::Confirmation(_) if already_read
+                ) || matches!(
+                    &f.workspace.read(cx).folder_change().unwrap().status,
+                    FolderStatus::Reading if !already_read
+                )
+            );
+            f.view.update(cx, |v, cx| v.close_selected(w, cx));
+            assert!(f.workspace.read(cx).folder_change().is_some());
+        });
+        f.draw();
+        assert!(closed.upgrade().is_none());
+        if already_read {
+            assert!(f.workspace.read_with(&f.cx, |w, _| matches!(
+                &w.folder_change().unwrap().status,
+                FolderStatus::Confirmation(_)
+            )));
+            f.update(|v, w, cx| v.confirm(w, cx));
+        }
+        assert_eq!(
+            f.workspace.read_with(&f.cx, |w, cx| w
+                .project()
+                .unwrap()
+                .read(cx)
+                .root()
+                .to_path_buf()),
+            next.0
+        );
+        assert!(f.workspace.read_with(&f.cx, |w, _| w.visible().is_none()));
+    }
+}
+
+#[test]
+fn cancelling_document_confirmation_keeps_folder_read_request() {
+    let mut f = Fixture::new(HEADER);
+    f.open();
+    f.edit("# unsaved\n");
+    f.select(1, 0);
+    f.update(|v, w, cx| v.close_selected(w, cx));
+    let next = Tree::new(HEADER);
+    // r3 F1(a): cancel only the displayed document confirmation while the
+    // folder read is queued, before the deterministic executor can finish it.
+    f.cx.update(|w, cx| {
+        f.workspace
+            .update(cx, |workspace, cx| {
+                workspace.prepare_folder(next.0.clone(), cx)
+            })
+            .detach();
+        f.view.update(cx, |v, cx| v.cancel_confirmation(w, cx));
+        assert!(matches!(
+            &f.workspace.read(cx).folder_change().unwrap().status,
+            FolderStatus::Reading
+        ));
+    });
+    f.draw();
+    assert!(f.workspace.read_with(&f.cx, |w, _| w.visible().is_some()));
+    assert!(f.workspace.read_with(&f.cx, |w, _| matches!(
+        &w.folder_change().unwrap().status,
+        FolderStatus::Confirmation(_)
+    )));
+    assert_eq!(
+        f.view
+            .read_with(&f.cx, |v, _| v.confirmation_label.clone())
+            .as_deref(),
+        Some("바꾸기(저장하지 않은 편집을 잃음)")
+    );
+    f.update(|v, w, cx| v.confirm(w, cx));
+    assert_eq!(
+        f.workspace.read_with(&f.cx, |w, cx| w
+            .project()
+            .unwrap()
+            .read(cx)
+            .root()
+            .to_path_buf()),
+        next.0
+    );
+}
+
+#[test]
+fn folder_and_document_confirmations_remain_independent_in_both_orders() {
+    for folder_first in [false, true] {
+        for close_document in [false, true] {
+            let mut f = Fixture::new(HEADER);
+            f.open();
+            f.edit("# unsaved\n");
+            f.select(1, 0);
+            let next = Tree::new(HEADER);
+            if folder_first {
+                f.folder(next.0.clone());
+            }
+            f.update(|v, w, cx| v.close_selected(w, cx));
+            if !folder_first {
+                f.folder(next.0.clone());
+            }
+            // r3 F1(b): both requests survive either start order. The visible
+            // document confirmation contains only its own name and says why
+            // the folder confirmation is waiting.
+            f.view.read_with(&f.cx, |v, _| {
+                assert!(v.close_confirmation.is_some());
+                assert_eq!(
+                    v.confirmation_label.as_deref(),
+                    Some("닫기(저장하지 않은 편집을 잃음)")
+                );
+                assert_eq!(v.confirmation_names.len(), 1);
+                assert_eq!(
+                    v.folder_notice.as_deref(),
+                    Some("문서 닫기 확인을 마친 뒤 폴더 바꾸기를 확인하세요")
+                );
+            });
+            f.update(|v, w, cx| {
+                if close_document {
+                    v.confirm(w, cx);
+                } else {
+                    v.cancel_confirmation(w, cx);
+                }
+            });
+            f.workspace.read_with(&f.cx, |w, cx| {
+                assert_eq!(w.project().unwrap().read(cx).root(), f.tree.0);
+                assert_eq!(w.visible().is_none(), close_document);
+                assert!(matches!(
+                    &w.folder_change().unwrap().status,
+                    FolderStatus::Confirmation(_)
+                ));
+            });
+            assert_eq!(
+                f.view
+                    .read_with(&f.cx, |v, _| v.confirmation_label.clone())
+                    .as_deref(),
+                Some("바꾸기(저장하지 않은 편집을 잃음)")
+            );
+            f.update(|v, w, cx| v.confirm(w, cx));
+            assert_eq!(
+                f.workspace.read_with(&f.cx, |w, cx| {
+                    w.project().unwrap().read(cx).root().to_path_buf()
+                }),
+                next.0
+            );
+        }
+    }
+}
+
+fn assert_close_is_rejected_during_save(confirm: bool) {
+    let mut f = Fixture::new(HEADER);
+    f.open();
+    if confirm {
+        f.edit("# unsaved\n");
+    }
+    f.select(1, 0);
+    if confirm {
+        f.update(|v, w, cx| v.close_selected(w, cx));
+        assert!(
+            f.view
+                .read_with(&f.cx, |v, _| v.close_confirmation.is_some())
+        );
+    }
+    let doc = f.document();
+    let attempts = Rc::new(Cell::new(0));
+    let seen = attempts.clone();
+    f.update(|_, w, cx| {
+        cx.subscribe_in(&doc, w, move |v, doc, event: &DocumentEvent, w, cx| {
+            if !matches!(event.0.result, OperationResult::Saving) {
+                return;
+            }
+            // r3 F2 / AC9 / decision 3: act on an actual saving snapshot,
+            // not on a completed save or a fake row flag. No sleep or IO gate.
+            assert!(doc.read(cx).snapshot().saving);
+            seen.set(seen.get() + 1);
+            if confirm {
+                v.confirm(w, cx);
+            } else {
+                v.close_selected(w, cx);
+            }
+            let workspace = v.workspace.read(cx);
+            assert_eq!(workspace.visible(), Some(doc));
+            assert!(
+                workspace
+                    .project()
+                    .unwrap()
+                    .read(cx)
+                    .documents()
+                    .contains(doc)
+            );
+            assert_eq!(v.close_confirmation.is_some(), confirm);
+            assert_eq!(
+                v.notice.as_deref(),
+                Some("저장 중인 문서는 닫을 수 없습니다")
+            );
+        })
+        .detach();
+    });
+    drop(doc.read_with(&f.cx, |d, _| d.submit(DocumentCommand::Save)));
+    f.draw();
+    assert_eq!(attempts.get(), 1, "the close action must run while saving");
+    assert_eq!(f.document(), doc);
+    doc.read_with(&f.cx, |d, _| {
+        assert!(!d.snapshot().saving);
+        assert!(matches!(
+            &d.last_operation().unwrap().result,
+            OperationResult::Saved(Ok(_))
+        ));
+    });
+}
+
+#[test]
+fn list_close_keeps_a_saving_document_open() {
+    assert_close_is_rejected_during_save(false);
+}
+
+#[test]
+fn confirmation_keeps_a_saving_document_open() {
+    assert_close_is_rejected_during_save(true);
 }
 
 #[test]
