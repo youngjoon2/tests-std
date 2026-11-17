@@ -542,6 +542,7 @@ fn generation_preview_binds_source_and_disk_and_creates_only_missing_outputs() {
 
 mod import_tests;
 mod lifecycle_tests;
+mod selection_tests;
 
 #[test]
 fn byte_diff_ranges_reconstruct_all_small_byte_inputs_with_bom_and_mixed_endings() {
