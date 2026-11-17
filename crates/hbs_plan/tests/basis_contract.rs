@@ -4,7 +4,7 @@
 #[path = "support/basis.rs"]
 mod basis;
 
-use basis::assert_basis_with_t052_gap;
+use basis::assert_basis;
 use hbs_catalog::{
     Catalog, Command, CommandKind, ContractId, Evidence, EvidenceKind, Knowledge, Versions,
 };
@@ -63,7 +63,7 @@ fn classification_evidence() -> Vec<Evidence> {
 }
 
 #[test]
-fn classification_assumption_is_independent_of_supplier_evidence_with_t052_gap() {
+fn classification_assumption_is_independent_of_supplier_evidence() {
     let document = Document::from_text(&format!("{HEADER}1,1,FakeWait,,100,fake\n"));
     for evidence in [Evidence::Confirmed, unverified("HC-190")] {
         let original = catalog(EvidenceKind::StoredResult);
@@ -77,9 +77,8 @@ fn classification_assumption_is_independent_of_supplier_evidence_with_t052_gap()
         let classification = &plan.rows[0].classification;
         assert_eq!(classification.value(), Some(&RowKind::Wait));
         // §3/3.1: CatalogClassification relies on HC-154 regardless of the
-        // supplier's verification claim or HC IDs. §3.3: T052 has not yet
-        // fixed its omission; the helper only permits that known missing ID.
-        assert_basis_with_t052_gap(
+        // supplier's verification claim or HC IDs.
+        assert_basis(
             &classification.basis,
             Basis {
                 rules: vec![Rule::CatalogClassification],
@@ -127,7 +126,7 @@ fn direct_wait_basis_tracks_only_the_selected_time_source() {
             })
         );
         assert_eq!(wait.rows, vec![plan.rows[0].id]);
-        assert_basis_with_t052_gap(
+        assert_basis(
             &wait.basis,
             Basis {
                 rules,
@@ -160,7 +159,7 @@ fn execution_and_action_order_have_separate_exact_bases() {
         ]
     );
     assert!(plan.order.gaps.is_empty());
-    assert_basis_with_t052_gap(
+    assert_basis(
         &plan.order.basis,
         Basis {
             rules: vec![Rule::NumericSlotOrder, Rule::FileRowOrder],
@@ -172,7 +171,7 @@ fn execution_and_action_order_have_separate_exact_bases() {
     // Time parsing and observation rules do not establish this order.
     let order = &plan.slots[0].action_order;
     assert_eq!(order.value(), Some(&vec![plan.rows[1].id, plan.rows[3].id]));
-    assert_basis_with_t052_gap(
+    assert_basis(
         &order.basis,
         Basis {
             rules: vec![Rule::FileRowOrder, Rule::CatalogClassification],
@@ -239,7 +238,7 @@ fn evidence_shapes_and_judgment_keep_exact_direct_bases() {
         assumptions.extend(assumption);
         let mut evidence = classification_evidence();
         evidence.push(unverified("HC-190"));
-        assert_basis_with_t052_gap(
+        assert_basis(
             &representation.basis,
             Basis {
                 rules: vec![
@@ -261,7 +260,7 @@ fn evidence_shapes_and_judgment_keep_exact_direct_bases() {
                 reason: Reason::JudgmentTimeUnspecified,
             }])
         );
-        assert_basis_with_t052_gap(
+        assert_basis(
             &judgment.basis,
             Basis {
                 rules: vec![Rule::CatalogClassification, Rule::JudgmentTiming],
@@ -305,7 +304,7 @@ fn studio_wait_checks_preserve_exact_basis_for_each_outcome() {
                 }]),
             }
         );
-        assert_basis_with_t052_gap(
+        assert_basis(
             &check.fact.basis,
             Basis {
                 rules: vec![

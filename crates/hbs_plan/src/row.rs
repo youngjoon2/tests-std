@@ -56,6 +56,7 @@ pub(crate) fn plan_row(row: &Row, catalog: Option<&Catalog>) -> PlannedRow {
 fn classify(row: &Row, catalog: Option<&Catalog>) -> Fact<RowKind> {
     let mut basis = Basis::default();
     basis.rule(Rule::CatalogClassification);
+    basis.assume("HC-154");
     let result = (|| {
         let command = supplied_command(row, catalog, &mut basis)?;
         match &command.kind {

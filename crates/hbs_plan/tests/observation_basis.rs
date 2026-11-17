@@ -4,7 +4,7 @@
 #[path = "support/basis.rs"]
 mod basis;
 
-use basis::assert_basis_with_t052_gap;
+use basis::assert_basis;
 use hbs_catalog::{Catalog, Command, CommandKind, ContractId, Evidence, Knowledge, Versions};
 use hbs_doc::Document;
 use hbs_plan::{Basis, Issue, Outcome, Plan, PlannedMillis, Reason, Rule, calculate};
@@ -62,7 +62,7 @@ fn plan_without_wait_behavior(rows: &str) -> Plan {
 // §4/8 and HC-149: slot membership; §3/8 and HC-146/147: CSV/header reading.
 // §3/8: lookup HC-188 and supplied name/classification evidence stay in
 // catalog_evidence. CatalogClassification independently requires HC-154 in
-// assumptions, even without a supplied classification (known gap: T052, §3.3).
+// assumptions, even without a supplied classification.
 // §5/6.1: absent wait behavior contributes no additional observation basis.
 
 #[test]
@@ -73,7 +73,7 @@ fn direct_wait_without_supplied_behavior_has_exact_observation_basis() {
     // HC-150/189 read waitTime; HC-153 permits this single-Wait cycle;
     // HC-187/151 read its positive WindowTime for ActionMaximum.
     assert_eq!(observation.value().unwrap().duration, PlannedMillis(100));
-    assert_basis_with_t052_gap(
+    assert_basis(
         &observation.basis,
         Basis {
             rules: vec![
@@ -108,7 +108,7 @@ fn action_expect_without_supplied_behavior_has_exact_observation_basis() {
     // 문서 03 §1 L14, L19~L20; hbs_plan.md §5 and HC-151/187:
     // max(Action 100, 300) = 300; Expect 1000 does not extend the window.
     assert_eq!(observation.value().unwrap().duration, PlannedMillis(300));
-    assert_basis_with_t052_gap(
+    assert_basis(
         &observation.basis,
         Basis {
             rules: vec![
@@ -140,7 +140,7 @@ fn unclassified_without_supplied_behavior_has_exact_observation_basis() {
             reason: Reason::ClassificationNotProvided,
         }])
     );
-    assert_basis_with_t052_gap(
+    assert_basis(
         &observation.basis,
         Basis {
             rules: vec![
