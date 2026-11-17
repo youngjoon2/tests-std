@@ -59,11 +59,14 @@ struct Fixture {
 }
 impl Fixture {
     fn new(cx: &mut TestAppContext, with_panels: bool, saved: Option<LayoutState>) -> Self {
+        cx.update(|cx| {
+            install_keymap(cx);
+            hbs_ui::install_text_input_keymap(cx).unwrap();
+        });
         let activated = Rc::new(Cell::new(0));
         let count = activated.clone();
         let prepared = PreparedLayout::prepare(saved, &[Rect::new(0., 0., 1920., 1080.)]).unwrap();
         let handle = cx.open_window(size(px(1280.), px(800.)), move |window, cx| {
-            install_keymap(cx);
             let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
             let mut registry = Registry::default();
             if with_panels {
