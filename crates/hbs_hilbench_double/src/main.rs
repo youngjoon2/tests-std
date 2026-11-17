@@ -1,5 +1,6 @@
 //! Development-only executable specification of unverified hilbench assumptions.
 
+mod debug;
 mod job;
 mod mcp;
 mod mcp_responses;
@@ -29,6 +30,7 @@ fn scenario(executable: &OsStr) -> Result<&'static str, String> {
             .iter()
             .chain(mcp_responses::SCENARIOS)
             .chain(job::SCENARIOS)
+            .chain(debug::SCENARIOS)
             .find(|known| **known == suffix)
     {
         return Ok(known);

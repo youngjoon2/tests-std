@@ -681,3 +681,60 @@ KB 조회의 정상 유지를 단정한다. 정상 시나리오에서는 네 필
 위 공유 창·직접 대기·조건 상한의 구분을, 다이어그램에서 증거 셋의 모양을 확인한다.
 FakeUnclassified와 구체적 자원 연결은 미확정으로 남아야 한다. 실제 실행이나 HW 결과와
 같다고 해석하지 않는다(HC-151~HC-153, 문서 03 §5 L70~L73).
+
+## P1 디버그 제안 시나리오 (T087)
+
+이 구성은 **제안 포함·연동 미검증**이다. `src/debug.rs`가 HC-231~235와 P1에서
+직접 작성한 응답을 만든다. 클라이언트 코드·타입·fixture를 사용하지 않는다.
+capabilities에는 `debug_control`의 schema 1, pause_points `["slot_start"]`,
+modes `["mock"]`, max_pause_ms 600000을 알린다. MCP 목록에는 기존 도구와
+시작의 debug property, 제어 넷과 이벤트 도구를 더한다. 정식 시작에는 debug가
+없고 기존 job 응답을 사용한다. 일반 `normal`에는 디버그 capability가 없다.
+
+가짜 슬롯은 **(1,1), (1,2), (2,1), (2,2), (3,1)**이다. 문서 03 §1의 TC# →
+Sequence 오름차순이며 script 파일을 열어 확인한 목록이 아니다. 각 슬롯의 명령은
+FakeDebugCommand 하나이고 source_line은 `{"placeholder-row":"opaque"}`다.
+breakpoint verified는 이 고정 목록에 쌍이 있는지만 뜻한다.
+
+| 시나리오 접미사 | 동작·주입 |
+|---|---|
+| `job-debug` | 정상 제안 계약 상태 기계 |
+| `job-debug-stale` | 제어를 받으면 stale_pause, 상태는 유지 |
+| `job-debug-not-paused` | 제어를 받으면 not_paused, 상태는 유지 |
+| `job-debug-not-enabled` | 제어를 받으면 debug_not_enabled, 상태는 유지 |
+| `job-debug-silent` | continue/step을 적용하되 응답을 내지 않음. get은 사용 가능하며 EOF에서 종료 |
+| `job-debug-limit` | 첫 get에서 error terminal, debug.paused_ms 600001, data의 placeholder-terminal-reason은 placeholder-pause-limit |
+| `job-debug-event-gap` | 이벤트 페이지 첫 원소 seq를 after_seq+2로 바꿔 간격 오류 주입 |
+| `job-debug-missing-tool` | capability는 있지만 목록에 step 도구 없음 |
+| `job-debug-recovery` | 별도 프로세스의 고정 복구 자료: TC1·Seq2 앞 step 정지, pause_seq 2, 제어 수신 수 1. 이전 프로세스의 상태를 저장·상속하는 구현이 아님 |
+
+상태 기계의 차례는 다음과 같다. 모두 **대역 자신의 결정적 동작**이며 실제
+hilbench의 스케줄링·시간·안전 종료 규칙이라는 뜻이 아니다.
+
+1. debug 시작의 pause_on_entry=true이면 첫 슬롯 앞 entry 정지, pause_seq=1.
+   false이면 정지 횟수 0으로 실행하며 첫 슬롯 breakpoint가 있으면 정지한다.
+2. continue/step은 받은 순번을 확인한 뒤 resumed를 기록하고 running 응답을 낸다.
+   step(slot/tc)은 pending_stop에 해당 단위를 넣는다. 옛 순번은 stale_pause,
+   정지가 아니면 not_paused다. 정식 job 제어는 debug_not_enabled다.
+3. 실행 중 get 하나가 가짜 슬롯 하나를 진행한다. slot_started, command_started,
+   command_finished, slot_finished를 이 순서로 기록하고 다음 경계의 step 예약,
+   pause 예약 또는 breakpoint를 검사한다. 정지하면 paused 이벤트와 pause_seq를
+   하나 늘린다. 마지막 슬롯 뒤에는 passed terminal이고 정지 관련 선택 키를 뺀다.
+4. pause는 다음 경계의 slot 예약이다. breakpoint 교체는 목록 전체를 바꾸며
+   verified를 즉시 응답한다. get 전이면 현재 슬롯은 아직 진행되지 않는다.
+5. 취소는 기존 cancel_job으로 받고 다음 조회에서 cancelled를 보인다. resumed는
+   만들지 않는다. 정지 한도 시나리오의 error와 자리표시 사유는 P1의 미정 사항을
+   표준화한 것이 아니다.
+
+paused_ms는 정지마다 고정 4200이고 한도는 600000이다. 시계를 읽지 않는다.
+이벤트 t_ms는 순번×10인 가짜 값이다. after_seq·선택 limit로 고정 기록을 나누고
+last_seq는 이번 페이지 끝(비었으면 after_seq), more는 남은 기록 유무다. wait_ms는
+검사하지만 대기하지 않는다. 같은 기록 상태·after_seq·limit에서는 동일한 바이트다.
+이벤트 요청은 실행 상태를 진행시키지 않는다. source_line을 실제 행에 연결하지 않는다.
+
+data의 `placeholder-control-count`는 대역만의 수신 기록이다. 거절된 제어도 센다.
+`tests/debug_contract.rs`는 정상 제어 순서, TC step, 취소, 일반 실행 유지, 모든 주입,
+이벤트 이어 읽기와 같은 페이지 재조회를 실제 실행 파일로 확인한다. silent에서는
+step 한 번 뒤 조회의 수신 수 1과 pause_seq 2를 단정하고, stdin EOF 뒤 그 대기 결과가
+Unknown임을 확인한다. 그 뒤 별도 recovery 프로세스에는 시작·제어 없이 get만 보낸다.
+이는 재연결 읽기 계약의 fixture 시험이며 실제 worker 지속의 증명이 아니다.

@@ -540,3 +540,128 @@ schema·겹친 schema, 네 필드의 알려진/모르는/미제공 값, 오류 �
 - `complete:true`를 읽었으므로 현재 접점 5가 역할의 완전함을 계산한다.
 - P11의 네 키가 문서 03 §4의 모든 명령별 예외를 표현한다.
 - 대역의 계획 시간 화면이 실제 실행 시간과 같다. HC-151~HC-153의 가정도 남아 있다.
+
+## 13. P1 mock 디버그 제안 계약 (T087)
+
+HC-231~235의 **제안·연동 미검증** 표면이다. 실제 hilbench가 이 이름과 형식을
+받아들였다는 뜻이 아니다. 문서 04 §1의 capabilities 확인과 기존 MCP 세션 위에
+더하며 `hbs_debug`의 live 모델, `hbs_project`의 조율, 화면은 이 접점에 포함하지 않는다.
+정지는 슬롯 시작 전 경계이고 명령 이벤트는 관찰이다(P1 2·7절). hardware와 Batch
+시작 표면은 없다. capability가 없으면 디버그는 이유와 함께 사용 불가이며 기존
+`start_mock`·조회·취소의 송신과 동작은 유지한다. 정식 시작에는 `debug`를 보내지 않는다.
+
+### 13.1 사용 가능 판정
+
+`DebugAvailability::assess(&Capabilities, &ToolList)`와
+`Session::debug_availability(&Capabilities)`가 같은 판정을 한다. 후자는 준비한
+세션의 목록을 사용한다. capabilities는 호출자가 **같은 실행 대상**에서 CLI로 받은
+것이어야 한다. 자동 조회·캐시·버전 추측은 없다. 기존 `Feature` enum은 그대로이며
+`DebugFeature::{Start, Continue, Step, Pause, SetBreakpoints, Events}`를 따로 둔다.
+
+`DebugAvailability`에는 capability `raw`, 판정 `result`, 미검증 `contracts`가 있다.
+지원이면 `DebugCapability`의 pause_points·modes 전체 글자 목록과 선택 max_pause_ms를
+준다. 모르는 목록 원소도 순서대로 보존한다. 사용 불가 이유는 다음과 같다.
+
+| 이유 | 조건 |
+|---|---|
+| `CapabilityAbsent` | debug_control 키 없음 |
+| `UnknownSchema(raw)` | 정수 schema가 정확한 토큰 1이 아님 |
+| `Shape(ErrorKind)` | 객체/필수 키/타입/null/읽는 객체의 중복 오류 |
+| `SlotStartAbsent` | pause_points에 정확한 slot_start 없음 |
+| `MockAbsent` | modes에 정확한 mock 없음 |
+| `Tool { feature, reason }` | 해당 이름이 없거나 여러 개, 보낼 property 없음, 모르는 required, schema 형태 오류 |
+| `Request(NotPrepared)` | 준비된 세션 목록 없음 |
+
+제어 넷과 이벤트 도구가 정확히 하나씩 있고 시작 도구에 debug property가 있어야
+한다. 인자 확인은 기존 HC-216과 같다. 이벤트의 limit·wait_ms property는 실제로
+보낼 때 검사한다. 모든 판정에서도 capability 원문과 목록을 보존하고 capability
+값이 잘못됐다고 CLI capabilities 전체를 실패로 바꾸지 않는다(HC-197·231).
+
+### 13.2 시작·제어·이벤트 요청
+
+| 표면 | 입력과 결과 |
+|---|---|
+| `start_debug_mock(&Capabilities, MockRun, DebugOptions)` | 기존 경로·선택 인자 검증 뒤 `pause_on_entry`와 `breakpoints`를 항상 싣는다. `JobPending<DebugStartRecord, StartOutcome>` |
+| `debug_control(&Capabilities, JobId, DebugControl)` | Continue(pause_seq), Step(pause_seq, Slot/Tc), Pause, SetBreakpoints(전체 목록) 중 하나. `JobPending<DebugRecord, DebugControlOutcome>` |
+| `debug_events(&Capabilities, JobId, DebugEventsRequest)` | after_seq는 필수, limit·wait_ms는 Some일 때만 송신. limit 0은 로컬 오류. `JobPending<DebugRecord, DebugEventsOutcome>` |
+
+각 메서드는 사용할 수 있는지 확인한 뒤 **호출 시 한 번만 큐에 넣는다**. future를
+버려도 취소·재전송하지 않는다. 취소는 기존 cancel_job이다. 이 모듈은 타이머,
+폴링, 재연결, 상태 적용 여부 판단을 하지 않는다. 9절처럼 준비·응답 대기·종료 중
+McpEvents를 계속 구동한다. 응답 없는 호출은 응답 또는 연결 종료까지 대기한다.
+호출자는 그 대기 중에도 별도 get_job을 보낼 수 있다. NoResponse가 된 뒤에는
+호출자가 필요에 따라 새 세션을 준비해 저장한 job ID로 조회한다. 연결 종료를 job
+종료로 해석하거나 시작·제어를 다시 보내지 않는다.
+
+`DebugNumber`는 정수 토큰을 기계 정수 범위로 줄이지 않는다. `new(u64)` 또는
+`from_token(&str)`로 생성하고 `as_str()`로 읽는다. 음수·소수·지수는 받지 않으며
+번호·경과 시간·순번을 반올림하지 않는다. breakpoint의 순서와 중복은 호출자 값
+그대로다. `DebugOptions`에 필드 기본값은 없다.
+
+로컬 실패 `DebugUnavailable`에는 상세 이유, capability 원문, workspace, 도구
+목록, 근거가 있다. `DebugRecord`에는 기능, workspace, 협상 개정, 도구와 송신
+arguments 원문, 사용 가능 판정이 있다. `DebugStartRecord`는 여기에 원래 MockRun,
+DebugOptions, 송신 script를 보관한다. 응답은 기존 JobResponse로 원래 Message와
+함께 보관한다. transport 오류의 원문은 McpError 안에 남는다.
+
+### 13.3 결과와 상태
+
+디버그 시작도 `StartOutcome::{Started, NotStarted, Unknown}` 세 결과다.
+`StartedJob::debug()`는 data의 선택 debug를 읽으며, StartOutcome 해석 때도 같은
+규칙으로 검증하므로 잘못된 debug를 성공으로 통과시키지 않는다. 기존 공개
+StartedJob 구성은 유지하며 직접 만든 data도 accessor에서 검증한다.
+
+제어 결과 `DebugControlOutcome`은 `Accepted(Box<DebugAccepted>)`,
+`Rejected(DebugRejection)`, `Unknown(JobFailure)`다. 수락에는 받은 status,
+필수 debug, data 원문이 있다. 수락은 슬롯 완료를 뜻하지 않는다. 거절에는 원래
+code·message와 `StalePause / NotPaused / NotEnabled / UnsupportedMode / Other`가
+있다. HC-219처럼 isError와 유효한 ok:false는 거절, isError와 ok:true는 불명이다.
+형태 오류·응답 없음·JSON-RPC 실패도 불명이며 수락이나 거절로 바꾸지 않는다.
+
+`JobSnapshot.debug: Option<Box<DebugSnapshot>>`는 HC-234의 선택 값이다.
+정식 job에서 부재는 None이다. DebugSnapshot은 schema, state, pause_seq, reason,
+next_slot, paused_ms, max_pause_ms, pending_stop, breakpoints, last_event_seq와
+객체 원문을 준다. state·reason·pending_stop의 알려진 값은 enum으로, 모르는
+문자열은 `Other(원문)`으로 남긴다. 미제공과 모르는 값은 구별한다. next_slot과
+받은 breakpoint의 tc·sequence는 HC-234가 정한 정수 토큰 그대로이며, verified는
+받은 boolean이다. 읽는 모든 객체의 중복 키는 escape를 푼 이름으로 검사한다.
+
+정지 중 status는 기존 running이다. terminal이면 state·reason·next_slot·pending_stop이
+없을 수 있으며 pause_seq는 필수다. 한도 초과의 terminal 종류와 사유 관례는
+정하지 않는다. 받은 status와 data 원문을 그대로 보관한다(P1 13절 5).
+paused_ms·max_pause_ms는 받은 관측값만이며 시계로 늘리거나 남은 시간을 계산하지 않는다.
+
+### 13.4 이벤트와 근거
+
+`DebugEventsOutcome::{Events, Rejected, Failed}`는 조회 결과, envelope 거절,
+형태/도구/transport 오류를 구별한다. `DebugEvents`는 events, last_seq, more,
+data 원문이다. 각 `DebugEvent`에는 seq, t_ms, kind, 선택 부가 값 fields,
+source_line, 원소 raw가 있다. 알려진 kind는 enum, 모르는 kind는 Other(문자열)다.
+HC-235가 부가 값의 타입을 정하지 않으므로 fields는 RawJson으로 보존한다.
+source_line은 타입을 추가로 가정하지 않고 원문 JSON으로 보관하며 행에 잇지 않는다.
+seq는 after_seq 다음부터 정확히 1씩 늘어야 한다. 누락·중복·역순·간격은 응답 전체
+형태 오류다. 큰 정수도 십진 토큰으로 검사하며 수치 변환으로 정밀도를 잃지 않는다.
+last_seq와 more는 제공된 값이며 자동 이어 읽기는 하지 않는다.
+
+`DebugControlOutcome::decode`, `DebugEventsOutcome::decode`는 프로세스 없는
+시험 표면이다. 기존 start/get decode와 같은 carrier·envelope 검증을 쓴다.
+실제 MCP 호출의 프로토콜 검증·줄 한도를 대신하지 않는다. 해석·원문 보관 비용은
+입력 크기에 선형이다. `DebugFeature::contracts`, 사용 가능/불가 결과, 새 response와
+outcome의 근거는 기존 job 목록에 HC-178·181·197·231~235를 더한다. 이 제안 행들은
+기존 ContractStatus의 AssumedUnverified로 노출하며 확인됨으로 승격하지 않는다.
+기존 start/get 결과가 debug를 읽거나 debug 내부 형태 오류를 관측한 경우에는
+outcome과 response의 근거도 디버그 목록이다. 디버그가 없는 job과 공용 세션 준비의
+근거 목록은 기존 그대로다. 공용 JobFailure 자체 메서드는 기존 job 공통 목록이다.
+
+공용 fixture는 `crates/hbs_hilbench/fixtures/debug-README.md`에 있다.
+`tests/debug_decode.rs`는 손으로 쓴 바이트, `src/debug_tests.rs`는 송신·포기·ping,
+대역 `tests/debug_contract.rs`는 실제 실행 파일의 CLI와 MCP 계약을 검증한다.
+
+호출자가 가정하면 안 되는 것:
+
+- 대역의 정지·이벤트·복구 fixture가 실제 hilbench의 동작이다.
+- 경계 정지가 판정에 영향을 주지 않는다.
+- paused_ms가 지금 시각까지의 경과이거나 max_pause_ms의 권장값이 정해졌다.
+- 이벤트 t_ms와 TIMING이 같은 시계다.
+- source_line이 원문 CSV 행 번호다.
+- capability와 대역 시험 통과로 실제 연동 또는 HW 결과가 검증됐다.

@@ -100,6 +100,9 @@ fn capabilities(scenario: &str) -> String {
     let marker = format!(r#"{{"scenario":"{scenario}"}}"#);
     let features = if scenario == "features-array" {
         "[]"
+    } else if crate::debug::enabled(scenario) {
+        // HC-231, fixed proposal-only mock support. Not a real capability.
+        r#"{"placeholder-feature":{"placeholder-value":"placeholder-supported"},"debug_control":{"schema":1,"pause_points":["slot_start"],"modes":["mock"],"max_pause_ms":600000}}"#
     } else if scenario == "classified" {
         // P11 / HC-226: proposal only; preserve the normal unrelated feature.
         r#"{"placeholder-feature":{"placeholder-value":"placeholder-supported"},"command_classification":{"schema":1}}"#

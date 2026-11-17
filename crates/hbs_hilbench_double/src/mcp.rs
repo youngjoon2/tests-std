@@ -32,6 +32,7 @@ struct Session<'a> {
     pending_ping: Option<(Value, PingTarget)>,
     ping_sequence: u64,
     job: Job,
+    debug_job: crate::debug::DebugJob,
 }
 
 // MCP 2025-11-25 framing: UTF-8, one JSON message per LF-terminated line.
@@ -245,6 +246,30 @@ impl Session<'_> {
         params: &Value,
         output: &mut impl Write,
     ) -> io::Result<Option<u8>> {
+        if crate::debug::enabled(self.scenario)
+            && let Some(name) = params.get("name").and_then(Value::as_str)
+            && (job::is_tool(name) || crate::debug::is_tool(name))
+        {
+            let advertised = job::tools(self.scenario)
+                .into_iter()
+                .chain(crate::debug::tools(self.scenario))
+                .any(|tool| tool["name"] == name);
+            if !advertised {
+                error(output, id, -32602, "Unknown tool")?;
+                return Ok(None);
+            }
+            match self.debug_job.call(
+                self.scenario,
+                name,
+                params.get("arguments").unwrap_or(&Value::Null),
+            ) {
+                Reply::Result(body) => result(output, id, &body)?,
+                Reply::Error(code, message) => error(output, id, code, message)?,
+                Reply::Silent => {}
+                Reply::Exit(code) => return Ok(Some(code)),
+            }
+            return Ok(None);
+        }
         if let Some(name) = params.get("name").and_then(Value::as_str)
             && job::is_tool(name)
         {
@@ -432,6 +457,7 @@ pub(crate) fn serve(
         pending_ping: None,
         ping_sequence: 0,
         job: Job::default(),
+        debug_job: crate::debug::DebugJob::new(scenario),
     };
     let mut line = Vec::new();
     while let Some(oversized) = read_line(&mut input, &mut line)? {

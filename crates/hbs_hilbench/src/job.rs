@@ -113,6 +113,7 @@ pub struct JobSnapshot {
     pub observed_exit_code: Option<String>,
     pub error: Option<RawJson>,
     pub progress: JobProgress,
+    pub debug: Option<Box<crate::DebugSnapshot>>,
     pub data: RawJson,
 }
 
@@ -180,7 +181,36 @@ macro_rules! outcome_contracts {
         }
     )+};
 }
-outcome_contracts!(StartOutcome, GetJobOutcome, CancelOutcome, JobFailure);
+outcome_contracts!(CancelOutcome, JobFailure);
+
+impl StartOutcome {
+    pub fn contracts(&self) -> &'static [Contract] {
+        let debug = match self {
+            Self::Started(job) => wire::data_has_debug(&job.data),
+            Self::Unknown(failure) => wire::failure_has_debug(failure),
+            Self::NotStarted(_) => false,
+        };
+        if debug {
+            wire::debug_contracts()
+        } else {
+            wire::job_contracts()
+        }
+    }
+}
+impl GetJobOutcome {
+    pub fn contracts(&self) -> &'static [Contract] {
+        let debug = match self {
+            Self::Snapshot(job) => job.debug.is_some(),
+            Self::Failed(failure) => wire::failure_has_debug(failure),
+            Self::NotFound(_) | Self::Envelope(_) => false,
+        };
+        if debug {
+            wire::debug_contracts()
+        } else {
+            wire::job_contracts()
+        }
+    }
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct JobRecord {

@@ -78,6 +78,9 @@ pub(crate) fn tools(scenario: &str) -> Vec<Value> {
                 properties.insert("placeholder-required".into(), json!({"type": "string"}));
                 required = json!(["script", "mode", "placeholder-required"]);
             }
+            if name == START && crate::debug::enabled(scenario) {
+                properties.insert("debug".into(), json!({"type":"object"}));
+            }
             if name == SUMMARY && scenario == "job-summary-no-id" {
                 properties.clear();
             }
@@ -122,13 +125,13 @@ fn content(envelope: &str) -> String {
     )
 }
 
-fn success(data: Value) -> Reply {
+pub(crate) fn success(data: Value) -> Reply {
     Reply::Result(content(
         &json!({"schema_version": 1, "ok": true, "data": data}).to_string(),
     ))
 }
 
-fn failure(code: &str) -> Reply {
+pub(crate) fn failure(code: &str) -> Reply {
     // HC-215/218/220/223 + HC-107: error.code/message are strings. Unknown
     // codes and this message are conspicuous fictional placeholders (FX-1/2).
     Reply::Result(content(

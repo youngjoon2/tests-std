@@ -127,6 +127,7 @@ pub(crate) fn list(scenario: &str) -> String {
     // Existing mcp-* inspection injections retain their original wire bytes.
     if !scenario.starts_with("mcp-") {
         tools.extend(crate::job::tools(scenario));
+        tools.extend(crate::debug::tools(scenario));
     }
     json!({"tools": tools}).to_string()
 }
