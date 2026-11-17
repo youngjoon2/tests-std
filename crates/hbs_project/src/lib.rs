@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub mod fixtures;
+pub mod run;
 #[cfg(windows)]
 mod windows;
 

@@ -629,6 +629,16 @@ impl Drop for Peer {
 }
 
 fn run_script(root: &Path, script: &str, arguments: &[&OsStr]) {
+    if let Err(error) = try_run_script(root, script, arguments) {
+        panic!("{error}");
+    }
+}
+
+fn try_run_script(root: &Path, script: &str, arguments: &[&OsStr]) -> Result<(), String> {
+    let root = root
+        .to_str()
+        .and_then(|root| root.strip_prefix("\\\\?\\"))
+        .ok_or_else(|| format!("{script}: fixture root is not a verbatim UTF-8 path"))?;
     let child = Command::new("powershell.exe")
         // Test peer only; no console window on the user's desktop (CREATE_NO_WINDOW).
         .creation_flags(0x0800_0000)
@@ -646,23 +656,33 @@ fn run_script(root: &Path, script: &str, arguments: &[&OsStr]) {
         )
         // PowerShell 5.1's provider cannot resolve the verbatim drive prefix.
         // Fixture roots are canonical local disk paths; keep the exact same path.
-        .arg(root.to_str().unwrap().strip_prefix("\\\\?\\").unwrap())
+        .arg(root)
         .args(arguments)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .spawn()
-        .unwrap();
+        .map_err(|error| format!("{script}: spawn failed: {error}"))?;
     let mut peer = Peer(Some(child));
+    let child = peer
+        .0
+        .as_mut()
+        .ok_or_else(|| format!("{script}: missing child process"))?;
     // SAFETY: owned child process remains live until bounded wait and reaping.
     // https://learn.microsoft.com/windows/win32/api/synchapi/nf-synchapi-waitforsingleobject
-    let wait =
-        unsafe { WaitForSingleObject(HANDLE(peer.0.as_ref().unwrap().as_raw_handle()), 10_000) };
-    assert_eq!(wait, WAIT_OBJECT_0, "{script} exceeded the 10s test bound");
-    assert!(
-        peer.0.as_mut().unwrap().wait().unwrap().success(),
-        "{script} failed"
-    );
+    let wait = unsafe { WaitForSingleObject(HANDLE(child.as_raw_handle()), 10_000) };
+    if wait != WAIT_OBJECT_0 {
+        return Err(format!(
+            "{script}: bounded wait failed: {wait:?} (10s test bound)"
+        ));
+    }
+    let status = child
+        .wait()
+        .map_err(|error| format!("{script}: reap failed: {error}"))?;
     peer.0.take();
+    if !status.success() {
+        return Err(format!("{script}: failed with {status}"));
+    }
+    Ok(())
 }
 
 fn run_peer(root: &Path) {
