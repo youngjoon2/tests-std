@@ -9,8 +9,25 @@ use crate::{
 };
 
 /// Monotone within one Editor, including undo/redo. Not a content hash or a global identity.
+///
+/// Display is a human-readable label: `r0`, `r1`, etc. Equal revisions in one Editor have
+/// equal labels; different revisions have different labels, even when their content is equal.
+/// Labels do not identify a document or Editor lifetime and are not persistent identifiers
+/// across application runs. Compare revisions/stamps, not labels, to determine freshness.
+///
+/// Display is not a serialization format; parsing or restoring a Revision is not supported.
+///
+/// ```compile_fail,E0277
+/// let _revision = "r1".parse::<hbs_doc::Revision>();
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Revision(u64);
+
+impl fmt::Display for Revision {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "r{}", self.0)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EditOutcome {
