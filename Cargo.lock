@@ -2211,6 +2211,7 @@ dependencies = [
  "hbs_hilbench",
  "hbs_plan",
  "hbs_rpc",
+ "hbs_script",
  "serde_json",
  "windows 0.62.2",
 ]
