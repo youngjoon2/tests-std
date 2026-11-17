@@ -80,6 +80,22 @@ fn attachment(id: u64, name: &str, editor: &Editor) -> Attachment {
     }
 }
 
+fn file_symlink_fixture(target: impl AsRef<Path>, link: impl AsRef<Path>) {
+    let target = target.as_ref();
+    let link = link.as_ref();
+    // T047 r3 decision 1: missing symlink permission is a setup failure, not a skip.
+    // https://doc.rust-lang.org/std/os/windows/fs/fn.symlink_file.html#limitations
+    symlink_file(target, link).unwrap_or_else(|error| {
+        panic!(
+            "file symlink fixture setup failed: Windows symlink creation requires permission \
+             (Developer Mode, SeCreateSymbolicLinkPrivilege, or administrator context); \
+             {} -> {}; OS error: {error:?}",
+            link.display(),
+            target.display(),
+        )
+    });
+}
+
 #[test]
 fn resync_exact_bytes_revision_add_remove_rename_and_extras() {
     let tree = Tree::new();
@@ -187,7 +203,7 @@ fn resync_validation_and_ownership_fail_before_any_mutation() {
         WorkspaceErrorKind::NotOwned
     );
     fs::remove_file(&marker).unwrap();
-    symlink_file(tree.outside.join("sentinel"), &marker).unwrap();
+    file_symlink_fixture(tree.outside.join("sentinel"), &marker);
     assert_eq!(
         workspace.resync(vec![]).unwrap_err().kind,
         WorkspaceErrorKind::Link
@@ -246,7 +262,7 @@ fn resync_slot_types_keep_external_bytes_and_reject_owned_content() {
             "hardlink" | "new-hardlink" => {
                 fs::hard_link(tree.outside.join("sentinel"), &path).unwrap()
             }
-            "symlink" => symlink_file(tree.outside.join("sentinel"), &path).unwrap(),
+            "symlink" => file_symlink_fixture(tree.outside.join("sentinel"), &path),
             "junction" | "new-link" => {
                 fs::create_dir(&path).unwrap();
                 reparse(&path, Some(&tree.outside));
@@ -309,7 +325,7 @@ fn resync_retire_links_folders_and_failed_baseline_recovery() {
     )
     .unwrap();
     fs::remove_file(tree.root.join("link")).unwrap();
-    symlink_file(tree.outside.join("sentinel"), tree.root.join("link")).unwrap();
+    file_symlink_fixture(tree.outside.join("sentinel"), tree.root.join("link"));
     fs::remove_file(tree.root.join("dir")).unwrap();
     fs::create_dir(tree.root.join("dir")).unwrap();
     fs::write(tree.root.join("dir/child"), b"fake child").unwrap();
@@ -394,7 +410,7 @@ fn resync_retiring_each_slot_type_preserves_targets_and_folder_contents() {
         match form {
             "file" => fs::write(&path, b"agent edit").unwrap(),
             "hardlink" => fs::hard_link(tree.outside.join("sentinel"), &path).unwrap(),
-            "symlink" => symlink_file(tree.outside.join("sentinel"), &path).unwrap(),
+            "symlink" => file_symlink_fixture(tree.outside.join("sentinel"), &path),
             "junction" => {
                 fs::create_dir(&path).unwrap();
                 reparse(&path, Some(&tree.outside));
@@ -693,7 +709,7 @@ fn resync_small_arbitrary_names_and_entry_combinations_never_panic() {
             match case % 4 {
                 0 => fs::write(tree.root.join(&name), b"agent bytes").unwrap(),
                 1 => fs::create_dir(tree.root.join(&name)).unwrap(),
-                2 => symlink_file(tree.outside.join("sentinel"), tree.root.join(&name)).unwrap(),
+                2 => file_symlink_fixture(tree.outside.join("sentinel"), tree.root.join(&name)),
                 _ => {}
             }
         }

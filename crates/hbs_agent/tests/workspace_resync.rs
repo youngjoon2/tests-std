@@ -38,6 +38,37 @@ fn ready(report: &Resync) -> bool {
 }
 
 #[test]
+fn occupied_agent_file_is_not_retired_on_the_next_turn() {
+    let root = new_root();
+    let mut workspace = Workspace::prepare(&root, vec![]).unwrap();
+    let path = root.join("agent.csv");
+    let agent_bytes = b"fake agent content\r\n# preserved";
+    fs::write(&path, agent_bytes).unwrap();
+    let editor = Editor::new(Document::parse(fixtures::BASE).unwrap());
+
+    let rejected = workspace
+        .resync(vec![attach(1, "agent.csv", &editor)])
+        .unwrap();
+    // T047 decision 10 / AC9: a newly attached name cannot overwrite agent content.
+    assert_eq!(rejected.documents.len(), 1);
+    assert_eq!(
+        rejected.documents[0].result.as_ref().unwrap_err().kind,
+        ResyncErrorKind::Occupied
+    );
+    assert_eq!(fs::read(&path).unwrap(), agent_bytes);
+
+    let next = workspace.resync(vec![]).unwrap();
+    // T047 r3 AC21 / interface 10.2: rejection must not claim this name. With no
+    // accepted attachment ever present, the next turn has no name to retire.
+    assert!(next.documents.is_empty());
+    assert!(next.retired.is_empty(), "unexpected retirement: {next:?}");
+    assert_eq!(fs::read(&path).unwrap(), agent_bytes);
+
+    Workspace::cleanup(&root).unwrap();
+    assert!(!root.exists());
+}
+
+#[test]
 fn coordinator_fixture_keeps_one_root_and_collects_only_successful_current_baselines() {
     let root = new_root();
     let mut editor = Editor::new(Document::parse(fixtures::BASE).unwrap());

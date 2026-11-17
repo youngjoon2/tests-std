@@ -311,6 +311,8 @@ fn proposal_fixture(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
 
 계약 시험은 `crates/hbs_agent/tests/`에 있다. 실제 에이전트·hilbench·네트워크·장비·sleep 없이 시험 코드가 작은 작업공간 파일을 바꾼다. 이름·바이트의 작은 결정적 임의 입력, BOM·혼합 줄바꿈·끝 줄바꿈, 낡음·기준 불일치·부분 적용, 크기·목록 한도와 소유 표시를 검증한다. 링크 생성 가능 여부와 정리 뒤 잔여 폴더 확인은 T033 보고서에 기록한다.
 
+T047의 `src/filesystem/resync_tests.rs`는 파일 symlink를 실제로 만든다(결정 9, 수용 기준 7·10). [Rust `symlink_file`의 권한 제약](https://doc.rust-lang.org/std/os/windows/fs/fn.symlink_file.html#limitations)에 따라 개발자 모드, `SeCreateSymbolicLinkPrivilege`, 관리자 실행 등 symlink 생성이 허용된 Windows 맥락이 필요하다. 생성할 수 없으면 시험을 건너뛰지 않고 준비 단계에서 실패하며, 메시지에 권한 전제·링크와 대상 경로·OS 오류의 종류, 번호, 원문을 남긴다(T047 r3 결정 1). 시험이 권한이나 시스템 설정을 바꾸지는 않는다.
+
 ## 10. 작업공간 다시 맞추기 (T047)
 
 `resync`는 같은 `Workspace` 값과 루트를 대화 동안 유지하며 호출한다. 관리하는 이름의 이력이 그 값 안에 있으므로 다른 프로세스가 경로만으로 다시 맞추는 표면은 없다. `cleanup`의 경로만 받는 재시작 정리 계약은 그대로다. 입력은 기존 `Attachment`이고 이름/ID 검증도 `prepare`와 동일하다(3절).
