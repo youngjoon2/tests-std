@@ -23,6 +23,86 @@ use std::{
 };
 const HEADER: &str = "TC#,Sequence,Command,Params,WindowTime,Description\n";
 
+#[test]
+fn close_query_covers_draft_ime_hidden_and_pending_confirmation() {
+    let mut f = Fixture::new("# original\n");
+    assert!(
+        f.view
+            .read_with(&f.cx, |v, _| v.uncommitted_documents().is_empty())
+    );
+    f.select(0);
+    f.key("enter");
+    f.set_value("# edited");
+    let input = f.input();
+    f.cx.update(|w, cx| {
+        input.update(cx, |i, cx| {
+            i.replace_and_mark_text_in_range(None, "한", Some(1..1), w, cx);
+        })
+    });
+    f.draw();
+    assert_eq!(
+        f.view.read_with(&f.cx, |v, _| v.uncommitted_documents()),
+        vec![f.document()]
+    );
+    assert_eq!(
+        input.read_with(&f.cx, |i, _| i.composition().map(str::to_owned)),
+        Some("한".into())
+    );
+    f.with(|v, w, cx| v.hide_draft("시험: 숨겨진 입력", w, cx));
+    assert_eq!(
+        f.view.read_with(&f.cx, |v, _| v.uncommitted_documents()),
+        vec![f.document()]
+    );
+    f.cx.update(|w, cx| input.update(cx, |i, cx| i.unmark_text(w, cx)));
+    f.cx.update(|w, cx| {
+        f.view.update(cx, |v, cx| {
+            v.confirm("# confirmed".into(), w, cx);
+            assert_eq!(
+                v.uncommitted_documents().len(),
+                1,
+                "draft and pending result belong to one document"
+            );
+        })
+    });
+    f.draw();
+    assert!(
+        f.view
+            .read_with(&f.cx, |v, _| v.uncommitted_documents().is_empty())
+    );
+    assert_eq!(f.text(), "# confirmed\n");
+}
+
+#[test]
+fn close_query_retains_pending_confirmation_after_switching_documents() {
+    let mut f = Fixture::new("# original\n");
+    let original = f.document();
+    f.select(0);
+    f.key("enter");
+    f.set_value("# submitted");
+    f.cx.update(|w, cx| {
+        f.view.update(cx, |v, cx| {
+            v.confirm("# submitted".into(), w, cx);
+            v.workspace.update(cx, |workspace, cx| {
+                workspace.show_document(None, cx).unwrap()
+            });
+        })
+    });
+    // Apply only the foreground workspace change, before background edit work.
+    f.cx.update(|w, cx| {
+        f.view.update(cx, |v, cx| {
+            assert_eq!(v.uncommitted_documents(), vec![original.clone()]);
+            v.cancel(w, cx);
+            assert_eq!(v.uncommitted_documents(), vec![original.clone()]);
+        })
+    });
+    f.draw();
+    assert!(
+        f.view
+            .read_with(&f.cx, |v, _| v.uncommitted_documents().is_empty())
+    );
+    assert!(original.read_with(&f.cx, |d, _| d.snapshot().dirty));
+}
+
 struct Tree(PathBuf);
 impl Tree {
     fn new(text: &str) -> Self {
