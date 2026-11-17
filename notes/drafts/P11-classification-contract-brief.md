@@ -5,7 +5,7 @@
 
 기준 main에는 다음이 있어야 한다.
 - 제안서 P11(`docs\contracts\proposals\P11-command-classification.md`)
-- 가정 행 HC-226~HC-229(`docs\contracts\assumed-contract.md`)
+- 가정 행 HC-226~HC-230(`docs\contracts\assumed-contract.md`). HC-226이 capability와 읽는 규칙, HC-227~HC-230이 키 넷이다. HC-199에 그 예외를 가리키는 문장이 있다
 
 둘은 매니저의 문서 커밋으로 먼저 들어간다. 조사는 조율 폴더 `notes\drafts\classification-supply.md`다.
 
@@ -29,6 +29,8 @@
      - capabilities의 `features`는 기능 이름 → 원문 값이다(HC-197).
      - catalog 원소의 해석은 HC-199이고, 분류·역할·증거 종류·대기 성격을 읽지 않는다.
      - 가정한 형식은 그 해석 모듈 한 곳에만 있다(R3).
+     - catalog 조회의 해석(`Query::Catalog`)은 capabilities를 보지 않는다. 셋을 묶는 것은 `KnowledgeSnapshot::new(capabilities, catalog, kb_status)`이고 그 `catalog()`가 접점 5의 `Catalog`다(접점 7 문서 2절).
+   - **명령 지식 공급**(T074): 모델 계층이 세 조회를 차례로 하고 `KnowledgeSnapshot::new`로 묶어 그 `Catalog`를 프로젝트에 넣는다. 이 작업은 모델 계층을 바꾸지 않는다.
    - **대역**(`hbs_hilbench_double`)
      - 시나리오는 실행 파일 이름의 접미사로 고른다(대역 README).
      - capabilities에 `hbstudio_surrogate`를 싣는다.
@@ -48,17 +50,18 @@
 
 ## 매니저 결정
 
-1. **wire 키**: P11과 가정 행 HC-226~HC-229의 글자를 쓴다. 키 이름, 값의 글자, 필수·선택은 그 행이 정한 대로다. 행에 없는 것은 정하지 않고 멈춰 보고한다.
+1. **wire 키**: P11과 가정 행 HC-226~HC-230의 글자를 쓴다. 키 이름, 값의 글자, 필수·선택은 그 행이 정한 대로다. 행에 없는 것은 정하지 않고 멈춰 보고한다.
 2. **capability가 문을 연다**
    - `features`에 `command_classification`이 없으면 catalog 원소에 P11 키가 있어도 읽지 않는다(지금 동작 그대로). 이유: 실제 설치본의 같은 이름의 키가 다른 뜻일 수 있다.
-   - 있으면 읽는다. 그 기능 값(schema 버전 등)은 원문으로 보존한다. 이 작업이 아는 판이 아니면 읽지 않고 "제공 안 됨"과 이유를 남긴다.
+   - 있으면 읽는다. 그 기능 값은 지금처럼 원문으로 보존한다(HC-197). HC-226 ②에 맞지 않으면(모르는 `schema` 등) 읽지 않는다. 그때 capabilities 응답은 오류가 아니다.
+   - **호출 경로를 바꾸지 않는다.** T074의 경로(세 조회 → `KnowledgeSnapshot::new` → `catalog()`)에서 분류가 보여야 한다. 공개 표면을 바꾸면 접점 7 문서에 적는다. 호출자가 바꿀 것이 생기면 멈추고 보고한다(모델 계층은 범위 밖).
 3. **값을 옮기는 규칙**
    - **알려진 글자는 접점 5의 내부 의미로 옮긴다.** 분류는 Action/Expect/Wait, 대기는 Direct/Conditional(최대 대기 키 이름), 역할은 넷, 증거는 셋이다.
    - **모르는 글자**는 `Other(원문)`으로 보존한다.
-   - **"정할 수 없음"과 키가 없는 것**은 둘 다 그 필드의 "제공 안 됨"이다. 이유를 근거에 남긴다.
-   - **역할 목록의 완전함**(P11의 "역할 없음"과 "정보 없음"의 구분)은 행이 정한 대로 옮긴다. 접점 5의 `roles`가 그 구분을 나타내지 못하면 멈추고 보고한다(접점 5를 바꾸는 별도 작업).
+   - **`"undetermined"`와 키가 없는 것**은 둘 다 그 필드의 "제공 안 됨"이다(HC-226 ⑥). 접점 5의 "제공 안 됨"은 이유를 갖지 않는다. 그 구분을 남기려고 접점 5를 바꾸지 않는다.
+   - **역할 목록의 완전함**(`complete`)은 HC-229대로 형태만 확인하고 접점 5에 옮기지 않는다. 완전함을 계산에 쓰는 것은 접점 5를 바꾸는 별도 작업이다.
    - **형태가 틀린 원소**는 지금의 catalog 해석 규칙(HC-196·HC-199)과 같다. 그 응답 전체가 원소의 위치와 발췌를 단 형태 오류다. 나머지로 만든 목록을 내지 않는다.
-   - **근거**: 읽은 모든 값의 근거에 HC-226~HC-229 가운데 해당 행과 capability 행을 붙인다.
+   - **근거**: 읽은 모든 값의 근거에 HC-226과 해당 키의 행(HC-227~HC-230)을 붙인다.
 4. **대역 시나리오**
    - 이름은 네가 정해 README에 적는다(예: `classified`).
    - capability와 P11 키를 낸다. 다른 조회는 정상 시나리오와 같다.
@@ -74,7 +77,7 @@
 6. **계약 시험**
    - 기존 대역↔클라이언트 계약 시험의 방식으로, 새 시나리오의 catalog를 클라이언트가 읽은 결과를 단정한다. 각 가짜 명령의 네 필드가 기대값이고 상태는 미검증이다.
    - 정상 시나리오(capability 없음)에서는 네 필드가 그대로 "제공 안 됨"이다.
-   - capability가 없는데 P11 키가 있는 응답, 모르는 판, 모르는 글자, 형태가 틀린 원소를 각각 시험한다. 응답 바이트는 시험에 손으로 쓴다.
+   - capability가 없는데 P11 키가 있는 응답, HC-226 ②의 읽지 않는 경우(모르는 `schema`, 두 번 나온 `schema`), 모르는 글자, `"undetermined"`, 형태가 틀린 원소를 각각 시험한다. 응답 바이트는 시험에 손으로 쓴다.
 7. **담당과 리뷰.** 담당은 __DEV__(코어·연동)다. 리뷰어는 보드가 정한다(초안을 쓴 reviewer-hbstudio-1은 리뷰하지 않는다).
 
 ## 필독
@@ -82,7 +85,7 @@
 - `AGENTS.md`(Instruction-Rev 12. 2절, 3절의 fixture 규칙, 4절 규칙 1·3·6, 9절)
 - `docs\01_개발_범위와_사용자_경험.md` §5, `docs\03_슬롯_시간_증거_표시.md` §1~§5, `docs\04_CLI_MCP_연동_핵심.md` §1·§2
 - `docs\contracts\proposals\P11-command-classification.md`, `P1-debug-control.md`(제안 계약을 대역으로 시험한 예)
-- `docs\contracts\assumed-contract.md` HC-154, HC-190, HC-196~HC-199, HC-213, HC-226~HC-229
+- `docs\contracts\assumed-contract.md` HC-154, HC-190, HC-196~HC-199, HC-213, HC-226~HC-230
 - `docs\interfaces\hbs_catalog.md` 2절, 2.1절, 2.3절, 4절
 - `docs\interfaces\hbs_hilbench.md` 1~8절
 - `crates\hbs_hilbench_double\README.md`
@@ -108,7 +111,7 @@
 
 ### 범위 밖
 - `hbs_catalog`, `hbs_plan`, `hbs_project`, 화면의 변경
-- MCP 쪽 catalog 도구의 같은 읽기(CLI 조회만. MCP는 같은 행을 쓰는 후속 작업)
+- MCP의 catalog 조회(지금 클라이언트에 없다)
 - 프로필(P9)별 값
 - 가정 대장과 제안서의 고치기(매니저의 문서 커밋)
 
@@ -125,8 +128,8 @@
 ## 수용 기준
 
 1. capability가 없는 catalog 응답(정상 시나리오와 손으로 쓴 바이트)에서 네 필드가 "제공 안 됨"이다. P11 키가 들어 있어도 같다.
-2. capability가 있는 응답에서 가짜 명령마다 네 필드가 P11의 값이고, 상태는 미검증이며, 근거에 해당 가정 행이 있다.
-3. 모르는 글자는 `Other(원문)`, "정할 수 없음"과 키 없음은 "제공 안 됨"과 이유다. 모르는 판의 capability면 읽지 않는다.
+2. capability가 있는 응답에서 가짜 명령마다 네 필드가 P11의 값이고, 상태는 미검증이며, 근거에 HC-226과 해당 키의 행이 있다. T074의 경로(`KnowledgeSnapshot::new` → `catalog()`)로 읽은 결과다.
+3. 모르는 글자는 `Other(원문)`, `"undetermined"`와 키 없음은 "제공 안 됨"이다. HC-226 ②에 맞지 않는 capability면 읽지 않고, capabilities는 성공이다.
 4. 형태가 틀린 원소가 있으면 응답 전체가 형태 오류이고, 원소의 위치와 발췌가 있다.
 5. 대역의 새 시나리오가 capability와 P11 키를 내고, 계약 시험이 클라이언트로 읽은 결과를 단정한다.
 6. 대역 README에 견본 CSV의 표가 있다: 행마다 쓴 가짜 명령, 그 명령의 네 값, 따라가는 문서 03의 예(절과 줄)
