@@ -1,6 +1,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use super::*;
-use crate::settings::{SettingValue, SettingsCommand, SettingsLocations};
+use crate::{
+    derived::CatalogGeneration,
+    revision::Freshness,
+    service::OpenDocument,
+    settings::{SettingValue, SettingsCommand, SettingsLocations},
+};
 use futures::FutureExt;
 use gpui::TestAppContext;
 #[path = "../../fixtures/knowledge.rs"]
@@ -94,6 +99,43 @@ impl Test {
         self.path("FAKE-a.exe");
         self.project("")
     }
+    fn open(&self, project: &Entity<Project>, name: &str) -> Entity<OpenDocument> {
+        let root = self.cx.read(|cx| project.read(cx).root().to_path_buf());
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join(name);
+        std::fs::write(&file, crate::fixtures::PLAIN_TC).unwrap();
+        let task = self
+            .cx
+            .update(|cx| project.update(cx, |p, cx| p.open(file, cx)));
+        self.cx.run_until_parked();
+        task.now_or_never().unwrap().unwrap()
+    }
+    fn assert_catalog(
+        &self,
+        document: &Entity<OpenDocument>,
+        catalog: Option<&Catalog>,
+    ) -> CatalogGeneration {
+        self.cx.read(|cx| {
+            let document = document.read(cx);
+            let derived = document.derived().read(cx);
+            let result = derived.last_applied().unwrap();
+            // T074 decisions 3,4 and interface 2 section 10.4: inspect the
+            // consumer's current plan/Studio analysis, not the supply snapshot.
+            assert!(!derived.is_updating());
+            assert_eq!(derived.last_freshness(), Some(Freshness::Current));
+            assert_eq!(result.stamp, document.snapshot().stamp);
+            assert_eq!(&result.catalog_generation, derived.catalog_generation());
+            assert_eq!(
+                result.analysis.plan.inputs.catalog.is_none(),
+                catalog.is_none()
+            );
+            assert_eq!(
+                *result.analysis,
+                hbs_plan::calculate_analysis(&document.snapshot().document, catalog)
+            );
+            derived.catalog_generation().clone()
+        })
+    }
 }
 
 #[test]
@@ -125,12 +167,7 @@ fn creation_and_missing_checking_paths_do_not_query_or_poll() {
 fn sequential_queries_publish_snapshot_and_recalculate_existing_document() {
     let t = Test::new();
     let project = t.ready();
-    let file = t.tree.0.join("FAKE.csv");
-    std::fs::write(&file, crate::fixtures::PLAIN_TC).unwrap();
-    let task =
-        t.cx.update(|cx| project.update(cx, |p, cx| p.open(file, cx)));
-    t.cx.run_until_parked();
-    let document = task.now_or_never().unwrap().unwrap();
+    let document = t.open(&project, "FAKE.csv");
     let derived = t.cx.read(|cx| document.read(cx).derived().clone());
     let old_generation =
         t.cx.read(|cx| derived.read(cx).catalog_generation().clone());
@@ -186,10 +223,18 @@ fn sequential_queries_publish_snapshot_and_recalculate_existing_document() {
 fn every_query_failure_drops_old_knowledge_and_keeps_query_error_and_excerpts() {
     for failed in KnowledgeQuery::ALL {
         let t = Test::new();
-        t.ready();
+        let project = t.ready();
+        let document = t.open(&project, "FAKE.csv");
+        t.assert_catalog(&document, None);
         t.success(true);
+        let loaded = t.snapshot().loaded.unwrap();
+        let loaded_generation = t.assert_catalog(&document, Some(&loaded.catalog));
         t.reload().unwrap();
         assert!(t.snapshot().loaded.is_some()); // decision 4: same-path refresh retains until failure
+        assert_eq!(
+            t.assert_catalog(&document, Some(&loaded.catalog)),
+            loaded_generation
+        );
         for query in KnowledgeQuery::ALL {
             if query == failed {
                 t.queries.respond(b"FAKE malformed response");
@@ -198,10 +243,18 @@ fn every_query_failure_drops_old_knowledge_and_keeps_query_error_and_excerpts() 
             }
             t.queries.succeed(true);
             t.cx.run_until_parked();
+            assert_eq!(
+                t.assert_catalog(&document, Some(&loaded.catalog)),
+                loaded_generation
+            ); // decision 4: partial replies do not replace the old catalog
         }
         let snapshot = t.snapshot();
         assert_eq!(snapshot.state, KnowledgeState::Failed);
         assert!(snapshot.loaded.is_none());
+        assert_ne!(t.assert_catalog(&document, None), loaded_generation);
+        // Acceptance 3: Project must also retain None for documents opened later.
+        let later = t.open(&project, "FAKE-after-failure.csv");
+        t.assert_catalog(&later, None);
         let failure = snapshot.failure.unwrap();
         assert_eq!(failure.query, failed);
         assert!(failure.description.contains("FAKE malformed response"));
@@ -225,12 +278,24 @@ fn every_query_failure_drops_old_knowledge_and_keeps_query_error_and_excerpts() 
 #[test]
 fn path_change_clears_immediately_serializes_and_discards_even_aba_results() {
     let t = Test::new();
-    t.ready();
+    let project = t.ready();
+    let document = t.open(&project, "FAKE.csv");
     t.success(true);
+    let loaded = t.snapshot().loaded.unwrap();
+    let loaded_generation = t.assert_catalog(&document, Some(&loaded.catalog));
     t.reload().unwrap();
+    assert_eq!(
+        t.assert_catalog(&document, Some(&loaded.catalog)),
+        loaded_generation
+    );
     let started = t.snapshot().flight.unwrap().started_at;
     t.path("FAKE-b.exe");
     assert!(t.snapshot().loaded.is_none()); // decision 3
+    // Acceptance 4: clear before releasing the still-pending old query.
+    let cleared_generation = t.assert_catalog(&document, None);
+    assert_ne!(cleared_generation, loaded_generation);
+    let later = t.open(&project, "FAKE-after-path-change.csv");
+    t.assert_catalog(&later, None);
     assert_eq!(t.queries.calls().len(), 4); // decision 5: no concurrent flight
     assert_eq!(t.snapshot().flight.unwrap().started_at, started);
     assert_eq!(
@@ -238,40 +303,77 @@ fn path_change_clears_immediately_serializes_and_discards_even_aba_results() {
         t.tree.0.join("FAKE-b.exe")
     );
     t.path("FAKE-a.exe");
+    assert_eq!(t.assert_catalog(&document, None), cleared_generation);
     t.success(true); // old A result is stale, despite same current path
     assert!(t.snapshot().loaded.is_none());
+    assert_eq!(t.assert_catalog(&document, None), cleared_generation);
+    t.assert_catalog(&later, None);
     assert_eq!(t.queries.calls().len(), 7);
     t.success(false);
     assert_eq!(t.snapshot().state, KnowledgeState::Loaded);
+    let loaded = t.snapshot().loaded.unwrap();
+    let loaded_generation = t.assert_catalog(&document, Some(&loaded.catalog));
+    assert_ne!(loaded_generation, cleared_generation);
+    t.assert_catalog(&later, Some(&loaded.catalog));
     t.path("FAKE-b.exe");
     assert!(t.snapshot().loaded.is_none());
+    assert_ne!(t.assert_catalog(&document, None), loaded_generation);
+    t.assert_catalog(&later, None);
     assert_eq!(
         t.queries.calls().last().unwrap().0.executable,
         t.tree.0.join("FAKE-b.exe")
     );
     t.success(false);
+    let loaded = t.snapshot().loaded.unwrap();
+    t.assert_catalog(&document, Some(&loaded.catalog));
+    t.assert_catalog(&later, Some(&loaded.catalog));
 }
 
 #[test]
 fn project_replacement_and_close_reject_old_completion_without_cancellation() {
     let t = Test::new();
-    t.ready();
+    let first = t.ready();
+    let first_document = t.open(&first, "FAKE.csv");
+    t.success(true);
+    let loaded = t.snapshot().loaded.unwrap();
+    let first_generation = t.assert_catalog(&first_document, Some(&loaded.catalog));
+    t.reload().unwrap();
     let second = t.project("FAKE-second");
-    assert_eq!(t.queries.calls().len(), 1);
+    // Decisions 3,5: the replaced project is cleared while its query is pending.
+    let cleared_first = t.assert_catalog(&first_document, None);
+    assert_ne!(cleared_first, first_generation);
+    let later = t.open(&first, "FAKE-after-replacement.csv");
+    t.assert_catalog(&later, None);
+    let second_document = t.open(&second, "FAKE.csv");
+    t.assert_catalog(&second_document, None);
+    assert_eq!(t.queries.calls().len(), 4);
     t.success(true);
     assert!(t.snapshot().loaded.is_none());
-    assert_eq!(t.queries.calls().len(), 4);
+    assert_eq!(t.assert_catalog(&first_document, None), cleared_first);
+    t.assert_catalog(&second_document, None);
+    assert_eq!(t.queries.calls().len(), 7);
     assert_eq!(
         t.queries.calls().last().unwrap().0.root,
         t.cx.read(|cx| second.read(cx).root().to_path_buf())
     );
+    t.success(false);
+    let loaded = t.snapshot().loaded.unwrap();
+    let second_generation = t.assert_catalog(&second_document, Some(&loaded.catalog));
+    t.reload().unwrap();
     t.cx.update(|cx| t.workspace.update(cx, |w, cx| w.set_project(None, cx)));
     t.cx.run_until_parked();
     assert_eq!(t.snapshot().state, KnowledgeState::Absent);
+    let cleared_second = t.assert_catalog(&second_document, None);
+    assert_ne!(cleared_second, second_generation);
+    let later = t.open(&second, "FAKE-after-close.csv");
+    t.assert_catalog(&later, None);
     t.success(true);
     assert_eq!(t.snapshot().state, KnowledgeState::Absent);
     assert!(t.snapshot().loaded.is_none());
-    assert_eq!(t.queries.calls().len(), 6);
+    assert_eq!(t.assert_catalog(&first_document, None), cleared_first);
+    assert_eq!(t.assert_catalog(&second_document, None), cleared_second);
+    t.assert_catalog(&later, None);
+    assert_eq!(t.queries.calls().len(), 12);
 }
 
 #[test]
