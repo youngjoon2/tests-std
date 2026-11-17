@@ -1,4 +1,4 @@
-//! Studio state format 2 (reads 1 and 2). These keys describe local checkpoints, not hilbench
+//! Studio state format 3 (reads 1, 2 and 3). These keys describe local checkpoints, not hilbench
 //! protocol fields. Raw client arguments and JSON-RPC responses are opaque text;
 //! only hbs_hilbench decoders interpret the latter. Missing optional values are
 //! omitted, never null. Store rejects duplicate JSON keys before this layer.
@@ -24,7 +24,7 @@ pub(super) fn encode(
         .map(encode_record)
         .collect::<Result<Vec<_>, _>>()?;
     let value = json!({
-        "format": 2,
+        "format": 3,
         "workspace": identity,
         "next": next,
         "runs": saved,
@@ -39,7 +39,9 @@ fn encode_record(record: &RunRecord) -> Result<Value, RunError> {
         StartState::Requesting => "intent",
         StartState::Unknown => "unknown",
         StartState::Started => "job",
-        StartState::NotStarted(_) | StartState::Unavailable(_) => {
+        StartState::NotStarted(_)
+        | StartState::Unavailable(_)
+        | StartState::DebugUnavailable(_) => {
             return Err(invalid("a non-started run cannot be retained"));
         }
     };
@@ -71,6 +73,12 @@ fn encode_record(record: &RunRecord) -> Result<Value, RunError> {
         }),
     );
     saved.insert("input".into(), Value::Object(input));
+    if let Some(debug) = &record.debug_start {
+        saved.insert("debug_start".into(), json!({
+            "entry_pause": debug.pause_on_entry,
+            "initial_slots": debug.breakpoints.keys().map(|key| [key.tc, key.sequence]).collect::<Vec<_>>(),
+        }));
+    }
     if let Some(authoring) = &record.source.authoring {
         let text = std::str::from_utf8(&authoring.bytes)
             .map_err(|error| invalid(format!("authoring source is not UTF-8: {error}")))?;
@@ -111,7 +119,7 @@ pub(super) fn decode(value: &Value, workspace: &Path) -> Result<(Vec<RunRecord>,
         "state",
     )?;
     let format = integer(root, "format")?;
-    if !matches!(format, 1 | 2) {
+    if !matches!(format, 1..=3) {
         return Err("unsupported run-state format".into());
     }
     if string(root, "workspace")? != workspace_identity(workspace)? {
@@ -152,13 +160,17 @@ fn decode_record(value: &Value, format: u64) -> Result<RunRecord, String> {
             "summary_sent",
             "summary",
         ],
-        &["remote_id", "observed"],
+        if format == 3 {
+            &["remote_id", "observed", "debug_start"]
+        } else {
+            &["remote_id", "observed"]
+        },
         "run",
     )?;
     let source = object(
         field(row, "source")?,
         &["path", "text", "revision"],
-        if format == 2 { &["authoring"] } else { &[] },
+        if format >= 2 { &["authoring"] } else { &[] },
         "source",
     )?;
     let source_path = PathBuf::from(string(source, "path")?);
@@ -310,6 +322,36 @@ fn decode_record(value: &Value, format: u64) -> Result<RunRecord, String> {
     } else {
         None
     };
+    let debug_start = row
+        .get("debug_start")
+        .map(|value| -> Result<DebugStartMetadata, String> {
+            let value = object(value, &["entry_pause", "initial_slots"], &[], "debug start")?;
+            let slots = field(value, "initial_slots")?
+                .as_array()
+                .ok_or("initial slots must be an array")?;
+            let keys = slots
+                .iter()
+                .map(|value| {
+                    let pair = value
+                        .as_array()
+                        .filter(|p| p.len() == 2)
+                        .ok_or("initial slot must be a pair")?;
+                    Ok(hbs_plan::SlotKey {
+                        tc: pair[0].as_u64().ok_or("invalid initial TC")?,
+                        sequence: pair[1].as_u64().ok_or("invalid initial Sequence")?,
+                    })
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            let breakpoints = hbs_debug::SlotBreakpoints::new(keys.iter().copied());
+            if breakpoints.keys().collect::<Vec<_>>() != keys {
+                return Err("initial slots must be sorted and unique".into());
+            }
+            Ok(DebugStartMetadata {
+                pause_on_entry: boolean(value, "entry_pause")?,
+                breakpoints,
+            })
+        })
+        .transpose()?;
     Ok(RunRecord {
         id: RunId(integer(row, "local_id")?),
         source: RunSource {
@@ -342,6 +384,9 @@ fn decode_record(value: &Value, format: u64) -> Result<RunRecord, String> {
         summary_evidence,
         disagreement: None,
         retained: true,
+        debug_start,
+        debug: None,
+        debug_error: None,
     })
 }
 
@@ -480,7 +525,11 @@ fn empty(evidence: &Evidence) -> bool {
     evidence.arguments.is_none() && evidence.response.is_none() && evidence.detail.is_none()
 }
 
-fn evidence(arguments: &str, response: Option<&Message>, failure: Option<&JobFailure>) -> Evidence {
+pub(super) fn evidence(
+    arguments: &str,
+    response: Option<&Message>,
+    failure: Option<&JobFailure>,
+) -> Evidence {
     Evidence {
         arguments: Some(arguments.to_owned()),
         response: response
@@ -660,7 +709,7 @@ mod tests {
             "\u{feff}# fake\r\ntc 1\n  slot 1\n    Fake".as_bytes()
         );
         let encoded = encode(workspace(), &records, next).unwrap();
-        assert_eq!(encoded["format"], 2);
+        assert_eq!(encoded["format"], 3);
         assert_eq!(encoded["runs"][0]["source"], value["runs"][0]["source"]);
         let (restored, _) = decode(&encoded, workspace()).unwrap();
         assert!(restored[0].source.stamp.is_none());
@@ -668,7 +717,7 @@ mod tests {
             restored[0].source.authoring.as_ref().unwrap().path,
             Path::new("C:/fake-workspace/fake.hbtc")
         );
-        for format in [1, 3, 99] {
+        for format in [1, 4, 99] {
             let mut bad = value.clone();
             bad["format"] = json!(format);
             assert!(decode(&bad, workspace()).is_err());

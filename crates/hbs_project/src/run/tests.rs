@@ -22,6 +22,8 @@ use std::{
     fs, io,
     sync::{Mutex, MutexGuard},
 };
+mod debug_tests;
+mod double_contract;
 
 const SOURCE: &[u8] = b"\xef\xbb\xbfTC#,Sequence,Command,Params,WindowTime,Description\r\n1,1,FAKE_ONLY,,,fake original\n";
 
@@ -107,6 +109,7 @@ fn summary(passed: Option<bool>) -> Value {
 
 #[derive(Default)]
 struct FakeState {
+    debug: debug_tests::DebugPeer,
     starts: VecDeque<StartOutcome>,
     gets: VecDeque<GetJobOutcome>,
     cancels: VecDeque<CancelOutcome>,
@@ -154,6 +157,100 @@ fn response<R: Send + 'static, O: Send + 'static>(
 }
 
 impl Backend for FakeBackend {
+    fn debug_availability(
+        &self,
+        capabilities: &hbs_hilbench::Capabilities,
+    ) -> hbs_hilbench::DebugAvailability {
+        self.0.lock().unwrap().debug.availability(capabilities)
+    }
+    fn start_debug(
+        &mut self,
+        capabilities: &hbs_hilbench::Capabilities,
+        input: MockRun,
+        options: hbs_hilbench::DebugOptions,
+    ) -> Result<
+        JobPending<hbs_hilbench::DebugStartRecord, StartOutcome>,
+        hbs_hilbench::DebugUnavailable,
+    > {
+        let availability = self.debug_availability(capabilities);
+        self.0.lock().unwrap().debug.starts.push(options.clone());
+        let pending = self.start(input).unwrap();
+        Ok(Box::pin(async move {
+            let response = pending.await;
+            let request = response.request;
+            JobResponse {
+                request: hbs_hilbench::DebugStartRecord {
+                    call: debug_tests::debug_record(
+                        request.call,
+                        hbs_hilbench::DebugFeature::Start,
+                        availability,
+                    ),
+                    input: request.input,
+                    options,
+                    sent_script: request.sent_script,
+                },
+                outcome: response.outcome,
+                response: response.response,
+                contracts: hbs_hilbench::DebugFeature::Start.contracts(),
+            }
+        }))
+    }
+    fn debug_control(
+        &mut self,
+        capabilities: &hbs_hilbench::Capabilities,
+        id: JobId,
+        control: hbs_hilbench::DebugControl,
+    ) -> Result<
+        JobPending<hbs_hilbench::DebugRecord, hbs_hilbench::DebugControlOutcome>,
+        hbs_hilbench::DebugUnavailable,
+    > {
+        let mut state = self.0.lock().unwrap();
+        let availability = state.debug.availability(capabilities);
+        let request = debug_tests::debug_record(
+            call(
+                Feature::Get,
+                &state.workspace,
+                json!({"fake_control":format!("{control:?}")}),
+            ),
+            control.feature(),
+            availability,
+        );
+        state.debug.controls.push((id, control));
+        let (outcome, message) = state
+            .debug
+            .control_replies
+            .pop_front()
+            .expect("explicit control reply");
+        Ok(response(request, outcome, message, Feature::Get))
+    }
+    fn debug_events(
+        &mut self,
+        capabilities: &hbs_hilbench::Capabilities,
+        id: JobId,
+        input: hbs_hilbench::DebugEventsRequest,
+    ) -> Result<
+        JobPending<hbs_hilbench::DebugRecord, hbs_hilbench::DebugEventsOutcome>,
+        hbs_hilbench::DebugUnavailable,
+    > {
+        let mut state = self.0.lock().unwrap();
+        let availability = state.debug.availability(capabilities);
+        let request = debug_tests::debug_record(
+            call(
+                Feature::Get,
+                &state.workspace,
+                json!({"fake_cursor":input.after_seq.as_str()}),
+            ),
+            hbs_hilbench::DebugFeature::Events,
+            availability,
+        );
+        state.debug.event_requests.push((id, input));
+        let outcome = state
+            .debug
+            .event_replies
+            .pop_front()
+            .expect("explicit event reply");
+        Ok(response(request, outcome, None, Feature::Get))
+    }
     fn connect(
         &mut self,
         executable: Option<PathBuf>,
@@ -1056,7 +1153,7 @@ fn damaged_and_unknown_version_state_block_without_rewrite() {
     h.start(&disk, &editor, input.clone());
     let path = h.persisted_path();
     let mut future: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    assert_eq!(future["format"], json!(2));
+    assert_eq!(future["format"], json!(3));
     future["format"] = json!(999);
     drop(h);
     for bytes in [

@@ -11,6 +11,7 @@ hbs_plan.workspace = true
 hbs_catalog.workspace = true
 hbs_agent = { path = "../hbs_agent" }
 hbs_doc.workspace = true
+hbs_debug = { path = "../hbs_debug" }
 hbs_script = { path = "../hbs_script" }
 hbs_hilbench = { path = "../hbs_hilbench" }
 hbs_rpc.workspace = true

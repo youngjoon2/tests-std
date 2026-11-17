@@ -1233,3 +1233,145 @@ UI 프레임 시간이나 hilbench 실행 시간의 상한으로 일반화하지
 Ready가 반영 완료, 형식과 CSV에서 SetWindow가 같은 셀을 변경함, RowId가 Reload를 넘음,
 형식 없는 기록에 현재 형식을 붙일 수 있음, 기록 CSV 불일치를 무시할 수 있음,
 cannot_check가 경고 없음, Studio 편집 영향이 실제 실행 변화라는 것.
+
+## 16. live 디버그 (T090, 접점 2 추가 제안)
+
+P1·HC-169·HC-231~235의 **MCP mock 전용, 연동 미검증** 연결이다. 실행기나
+HW 판정을 만들지 않는다. 기존 정식 실행과 15.11절의 형식 실행 API는 그대로다.
+`run::RunModel`이 `hbs_debug::Session<Live>`를 소유하고, 기존 `RunService::execute`
+작업 안에서 계획 계산·관측·제어·스냅샷 복사를 한다. foreground는 준비된 스냅샷을
+교체한다. 새로운 Task·타이머·환경 설정·프로세스 경로 탐색은 없다.
+
+### 16.1 지식과 사용 가능 여부
+
+조립부는 `LoadedKnowledge`가 바뀔 때 `execute` 안에서
+`set_debug_knowledge(Option<Arc<LoadedKnowledge>>)`를 호출한다. 공급자가 비워지면
+None을 전달한다. 실행 서비스가 공급자를 만들거나 capabilities를 다시 조회하지 않는다.
+이 입력과 연결 준비 변경 때만 T087 판정을 갱신한다. capabilities는 원래 지식 snapshot을
+빌려 쓰며 따로 캐시하지 않는다. 연결 종료는 기존 EventDriver 통지로 반영된다.
+
+`RunSnapshot.debug_support`와 `debug_support()`의 갈래는 KnowledgeAbsent,
+NotConnected, ExecutableMismatch { knowledge, connected }, Client(DebugAvailability)다.
+실행 파일은 호출자가 전달한 PathBuf 값이 같아야 한다. alias·다른 표기·다른 실행 파일을
+같다고 추측하지 않는다. Client 안에 T087의 원래 capability 원문, 상세 실패 이유와
+contracts가 있다. `is_available()`은 Client.result가 Ok인 경우뿐이다.
+
+CSV의 `debug_start_availability(disk, document)`와 형식의
+`authoring_debug_start_availability(snapshot)`은 기존 시작 조건을 먼저 검사한 뒤
+디버그 지원을 확인한다. 따라서 미저장·바깥 변경·형식 계획 실패·산출물 불일치·기존
+실행 차단은 원래 RunError이고, 디버그 조건은 `RunError::Debug(DebugError)`다.
+이 사전 검사는 디스크 IO를 포함하므로 render에서 부르지 않는다. 문서 변경 때
+서비스 작업으로 다시 검사해 반환한 이유를 표시한다.
+
+### 16.2 시작과 실행 복사본
+
+| 표면 | 계약 |
+|---|---|
+| `start_debug(disk, document, stamp, input, DebugStart, now)` | CSV의 저장 바이트로 시작. `DebugStart`의 pause_on_entry는 호출자가 정하며 breakpoints는 Row 또는 Slot 입력 목록 |
+| `start_authoring_debug(snapshot, input, DebugStart, now)` | 형식의 생성 CSV를 실행하고 saved 형식 바이트도 기존 intent에 함께 보관 |
+| `DebugStartMetadata` | 처음 시작에 보낸 pause_on_entry와 중복 제거·정렬한 슬롯 집합. 후속 breakpoint 교체로 바뀌지 않음 |
+| `debug_session(RunId)` | 백그라운드에서 읽는 live 세션의 공유 참조. mutable 세션이나 재송신 경로를 노출하지 않음 |
+
+행 입력은 현재 Document로 계산한 계획에서 슬롯 키로 옮긴다. RowAbsent 또는
+RowUnplaced(행 ID와 계획 gap 근거)는 전송하지 않고 오류로 반환한다. Action뿐 아니라
+슬롯에 배치된 행은 같은 슬롯 경계 breakpoint다. Slot 입력은 실행 복사본에 없더라도
+그대로 보낸다. 계획 재생의 명령 단위 breakpoint로 바꾸지 않는다.
+
+live의 불변 계획은 RunSource의 CSV 바이트를 독립 파싱하여 계산한다. 편집기의 RowId를
+이 계획과 비교하지 않는다. intent 저장 → 한 번 송신 → 시작 결과 저장 순서를 유지한다.
+시작 수락 뒤 세션을 만들고 시작 응답의 debug를 즉시 넣는다. debug 부재는 첫 조회까지
+관측 전이다. 세션 생성 실패도 이미 수락된 job·기록을 지우지 않고 record.debug_error에
+남긴다. 시작 거절·불명은 기존 StartState/차단 규칙이며, 로컬 디버그 거절은
+StartState::DebugUnavailable다. 시작과 제어를 자동 재시도하지 않는다.
+
+### 16.3 조회·이벤트·terminal
+
+기존 `query_due(now)`·`poll_job(now)`의 1초 간격을 그대로 쓴다. now는 호출자가
+같은 단조 시각 기준으로 전달한다. 이 간격은 Studio 결정이며 hilbench 권장값이 아니다.
+정지 중 status도 active이며 조회한다(HC-234). 끊김·유휴·관찰 중단·terminal에서는
+자동 상태 조회가 없다. `RunService` 자체는 타이머를 만들지 않는다.
+
+이번 get 응답의 debug 전체를 세션에 적용한 뒤, 그 응답의 last_event_seq가 세션의
+after_seq보다 클 때에만 이벤트를 한 번 요청한다. after_seq는 그대로 보내며 +1을
+하지 않는다. limit와 wait_ms는 보내지 않는다. 응답 more로 즉시 반복하지 않는다.
+terminal status와 data 원문은 observe_terminal에 넣고, 같은 응답이 알린 남은 이벤트를
+한 번 읽은 뒤 기존 결과 요약 경로를 수행한다. 끝난 job의 다음 자동 조회는 없다.
+terminal 시 서버가 한 번에 전부 주지 않으면 받은 이벤트와 커서까지 보이며 추가
+배치가 전부 수집됐다고 약속하지 않는다.
+
+`debug_bridge.rs`가 T087 → T088 변환의 유일한 모듈이다. Number로 옮길 수 없는 토큰은
+해당 관측 전체를 넣지 않고 오류·원래 토큰을 보인다. 이벤트 tc/sequence 두 값이 모두
+유효한 Number 토큰일 때만 slot을 준다. 문자열·음수·소수·미제공은 slot=None이며
+fields/raw/source_line은 원문 그대로다. source_line을 행 번호로 연결하지 않는다.
+
+이벤트 묶음의 이음 거절·변환 오류, 클라이언트 해석 실패·거절은 events_stopped와
+원문 증거에 남기고 그 세션의 이벤트 요청을 중단한다. 상태 조회는 계속한다. 같은 앱의
+재연결에서도 이 중단을 해제하지 않는다. 재시작한 새 세션만 처음부터 읽는다.
+
+### 16.4 제어와 현재 문서의 breakpoint
+
+`request_debug_control(id, Operation)`은 세션 execute가 새로 발급한 ControlRequest만
+한 번 보낸다. Continue/StepOver/StepOut/Pause가 대상이다. 세션의 불가 이유는
+DebugError::OperationUnavailable에 원래 이유의 소유 문자열로 반환한다. StepIn은
+SlotBoundaryOnly, Stop은 CancelThroughModel이며 stop 버튼은 기존
+`request_cancel`/`finish_cancel`을 사용한다. 정지 중 취소도 같은 경로다.
+
+반환된 `PendingDebugControl`을 await한 `DebugControlReply`는
+`finish_debug_control`로 적용한다. 모델 소유권·RunId·원래 RequestId를 확인하고,
+accepted/rejected/unknown과 거절 종류·code·message·응답 원문을 보존한다. 수락에
+포함된 debug는 별도 상태 관측으로 적용한다. 수락 자체가 위치 이동이나 성공 판정은 아니다.
+`debug_control(id, op).await`는 위 두 단계를 합친 편의 함수다.
+
+응답을 기다리는 동안에도 조회하려면 `execute`에서 request만 반환하고, 그 pending을
+서비스 직렬 큐 밖에서 기다린 뒤 별도 execute로 finish한다. 편의 함수를 한 execute에서
+기다리면 기존 10.6절처럼 뒤의 조작도 기다린다. pending을 버려도 전송을 철회하거나
+같은 정지 순번을 다시 열지 않는다. 결과 불명은 다음 상태 조회로만 확인한다.
+
+`request_debug_breakpoints(id, &DebugDocument, &[BreakpointInput])`은 현재 문서 계획으로
+행을 해소한 전체 슬롯 집합을 session.replace_breakpoints에 넘긴다. 세션이 불가이면
+보내지 않는다. 반환 pending/finish는 일반 제어와 같다. `DebugDocument::csv` 또는
+`DebugDocument::authoring`을 쓰며, 형식의 Row 입력은 그 snapshot의 생성 CSV RowId다.
+원천 LineId를 직접 넣지 않는다. 현재 문서가 수정될 때
+`observe_debug_document(id, Some(&current))`도 서비스 작업으로 호출한다. 표시할 현재
+문서가 없거나 유효한 생성 계획이 없으면 None으로 관측을 지운다.
+
+### 16.5 스냅샷·재연결·비용
+
+RunRecord.debug는 `Arc<LiveRunSnapshot>`이다. position(출처·위치·소유한 원문 근거),
+모든 조작의 availability와 이유, breakpoint availability·보낸 집합·해소·받은 verified
+목록·차이, events·dropped_events·after_seq, 최신 상태·terminal·last_control,
+control/events 원문 증거, error·events_stopped, document_matches를 가진다.
+정지 경과·한도는 snapshot.paused_ms/max_pause_ms의 받은 값이며 시계로 늘리지 않는다.
+document_matches는 실행 CSV와 현재 CSV 및 선택 형식 원천 바이트를 비교한 Some(bool)이다.
+현재 문서가 미제공이면 None이다. false여도 실행 세션을 편집본으로 다시 만들지 않는다.
+세션 생성 전 오류는 RunRecord.debug_error, 디버그 지원은 RunSnapshot.debug_support다.
+
+상태 JSON은 **판 3**으로 쓴다. 선택 `debug_start`에 entry_pause와 initial_slots(숫자 쌍)를
+intent부터 보관한다. 재시작 때 처음 보낸 집합을 정확히 복원하려고 판을 올렸다.
+판 1·2는 이전 계약대로 읽는다. 판 3도 추가 키·null·자료형·중복·정렬·음수 오류를 거절한다.
+이벤트·제어 요청·세션의 사용한 정지 순번은 저장하지 않으며 자동 재송신 자료가 아니다.
+
+같은 앱에서 reconnect하면 같은 workspace와 보관 job ID로 조회하고 기존 세션·정지·
+after_seq를 유지한다. 연결 종료만으로 정지를 풀거나 terminal로 만들지 않는다(HC-097·168).
+앱을 다시 열면 debug_start로 디버그 시작 기록임을 알 수 있고, 첫 debug 조회에서 새
+세션을 만들어 after_seq=0부터 읽는다. 판 1·2에는 초기 목록이 없으므로 첫 debug 조회
+전에는 일반 기록으로 보인다. 이후 debug가 관측되어도 초기 집합을 지어내지 않고
+record.debug_error=InitialBreakpointsAbsent로 표시하며 live 제어를 열지 않는다.
+기존 job 조회·취소는 계속 가능하고 받은 debug는 record.snapshot에 보존한다.
+재시작한 계획은 보관한 CSV와 그때 공급된 지식으로 다시 계산하며, 과거 catalog를
+보관했다고 가정하지 않는다. 지식이 없으면 명령 분류는 미확정으로 남는다.
+
+계획 계산과 행 해소는 문서 크기에 비례하는 백그라운드 작업이다. live 세션은
+LIVE_EVENT_LIMIT(1024)개의 최근 이벤트와 현재 위치 근거를 보유한다. 게시 복사는 이
+한도 안의 이벤트·최신 원문 크기에 비례하며, 기존 서비스의 한 슬롯 채널이 늦은 UI의
+스냅샷 누적을 막는다. 이 한도는 이벤트 개수이며 개별 원문의 절대 바이트 한도가 아니다.
+
+소비자 fixture는 `crates/hbs_project/fixtures/live_run.rs`이며 대역 계약 시험에서도
+컴파일한다. 프로세스 없는 시험은 `src/run/tests/debug_tests.rs`, 실제 대역을 띄우는
+시험은 `src/run/tests/double_contract.rs`다. 후자는 기존 TS-11 감독으로 상한·소유 PID
+정리를 수행한다. 단독 실행 시 먼저 workspace의 hbs_hilbench_double을 빌드해야 한다.
+
+호출자가 가정하면 안 되는 것: capability가 없는 live 제어를 계획 재생으로 대신함,
+수락이 슬롯 완료·PASS임, 경계 정지가 판정에 영향 없음, 이벤트 시계가 TIMING과 같음,
+새 앱 세션이 과거 제어 결과를 기억함, terminal의 한 번 읽기로 모든 페이지가 수집됨,
+정지 경과가 현재 시각까지의 값임, 대역 통과가 실제 hilbench·HW 연동 확인임.

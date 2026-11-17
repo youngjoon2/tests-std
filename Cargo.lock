@@ -2207,6 +2207,7 @@ dependencies = [
  "gpui",
  "hbs_agent",
  "hbs_catalog",
+ "hbs_debug",
  "hbs_doc",
  "hbs_hilbench",
  "hbs_plan",
