@@ -75,7 +75,7 @@ rustup override list
 - **`--no-self-update`를 빼지 않는다.** 2026-11-16에 이 옵션 없이 설치했더니 rustup이 스스로 1.29.1에서 1.29.3으로 갱신했고, 갱신이 끝나기 전에 같은 스크립트가 cargo를 호출해서 `%USERPROFILE%\.cargo\bin`의 프록시 실행 파일 13개(`cargo.exe`, `rustc.exe` 등)가 0바이트로 남았다. 각 파일을 `rustup.exe`의 하드 링크로 다시 만들어 복구했다(rustup이 원래 만드는 방식이다). 같은 증상을 만나면 그 폴더에서 크기가 0인 exe를 찾는다. rustup 갱신과 cargo 호출을 한 스크립트에 이어 쓰지 않는다.
 - 기계 기본값(GNU)은 바꾸지 않는다.
 - **상위 폴더 지정만으로는 부족하다.** 저장소 루트에 `rust-toolchain.toml`(channel 1.98.1)이 있다. 이 파일은 버전만 정하고 호스트(msvc/gnu)는 정하지 못한다. `rustup override`는 하위 폴더에도 적용되지만, 더 가까운 폴더의 툴체인 파일에 밀린다. 그래서 상위 폴더에만 지정하면 worktree 안의 파일이 이겨 기본 호스트인 GNU로 빌드된다. `D:\hbstudio`와 worktree 루트마다 직접 지정한다. 지정은 절대 경로 기준으로 rustup 홈에 저장되므로 worktree를 새로 만들거나 옮기면 다시 한다.
-- 확인: 각 폴더에서 `.\ops\env.ps1`을 실행한다. cargo를 PATH에 넣고, `rustc -vV`가 `release: 1.98.1`, `host: x86_64-pc-windows-msvc`인지 본다. 맞으면 `hbstudio env OK: ...`를 출력하고, 틀리면 오류로 멈춘다. 조용히 GNU로 빌드되는 일을 막는 장치다. `CARGO_TARGET_DIR`이나 `RUSTUP_TOOLCHAIN`이 설정되어 있어도 멈춘다. 스크립트는 아무것도 고치지 않는다. 고치는 방법은 이 절이다.
+- 확인: 각 폴더에서 `.\ops\env.ps1`을 실행한다. cargo를 PATH에 넣고, `rustc -vV`가 `release: 1.98.1`, `host: x86_64-pc-windows-msvc`인지 본다. 맞으면 `hbstudio env OK: ...`를 출력하고, 틀리면 오류로 멈춘다. 조용히 GNU로 빌드되는 일을 막는 장치다. `CARGO_TARGET_DIR`이나 `RUSTUP_TOOLCHAIN`이 설정되어 있어도 멈춘다. 스크립트는 아무것도 고치지 않는다. 고치는 방법은 이 절이다. 2026-11-18부터는 그 셸과 셸이 띄우는 모든 프로세스(cargo, rustc, 링커, 시험 실행 파일)를 논리 CPU 14·15번(물리 코어 하나)에 묶는다. 사용자 요청이다(이 PC의 다른 프로그램이 CPU를 쓴다). 빌드와 시험이 느려지는 것은 정상이다. 개발자 worktree는 그 브랜치의 `ops\env.ps1`을 쓰므로, 이 변경 뒤의 main에서 만든 브랜치부터 적용된다. 묶음은 사용자가 풀라고 할 때 매니저가 푼다.
 - `coord`에는 지정하지 않는다. 빌드하지 않는다.
 
 ### 3.3 worktree (2026-11-16 실행함)
