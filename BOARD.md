@@ -1,11 +1,11 @@
 # BOARD
-updated: 2026-11-17 15:43 | Instruction-Rev: 10 | main@5915b73 | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-17 15:51 | Instruction-Rev: 10 | main@2f99783 | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
 ## 사용자 요약
-- main에 있는 것: M1~M4의 코어 전부, M5·M6의 앞 조각들(14:05 T043: AI용 조회 전용 지식 통로, 14:18 T053: 실행 상태, 14:45 T046: AI 대화와 턴의 조율, 15:3x T062: 붙인 범위와 프롬프트, "모른다"고 밝힌 값), UI의 첫 조각 셋(T049: gpui와 빈 창, T054: 위젯 키트 1차와 견본 창, T055: 셸. 14:59 병합)과 화면이 쓸 모델 서비스(T061. 15:1x 병합). 제품 화면은 셸의 틀까지다(패널은 아직 없다). 실제 hilbench 연동은 전부 미검증이다(대역과 가짜 서버로만 확인).
-- 작업 중: dev-a T064(원문 뷰. 첫 제품 화면). 리뷰 중: T058(한글 입력창), T063(종료 통지). 초안 중: U5 탐색 뷰(reviewer-hbstudio-1). dev-b는 U5 초안을 기다린다.
+- main에 있는 것: M1~M4의 코어 전부, M5·M6의 앞 조각들(14:05 T043: AI용 조회 전용 지식 통로, 14:18 T053: 실행 상태, 14:45 T046: AI 대화와 턴의 조율, 15:3x T062: 붙인 범위와 프롬프트, "모른다"고 밝힌 값), UI의 첫 조각 셋(T049: gpui와 빈 창, T054: 위젯 키트 1차와 견본 창, T055: 셸. 14:59 병합), 화면이 쓸 모델 서비스(T061. 15:14 병합), 한글 입력창(T058. 15:50 병합). 제품 화면은 셸의 틀까지다(패널은 아직 없다). 실제 hilbench 연동은 전부 미검증이다(대역과 가짜 서버로만 확인).
+- 작업 중: dev-a T064 r2(원문 뷰. 첫 제품 화면). 리뷰 중: T063(종료 통지). 초안 중: U5 탐색 뷰(reviewer-hbstudio-1). dev-b는 U5 초안을 기다린다.
 - 사용자 확인 둘이 기다린다: 셸과 창(약 10분. T049의 빈 창 점검을 함께 한다), T054의 키트 견본(약 9분). 아래 표.
 - 13:2x 사용자 결정: lock을 바꾸는 작업도 바꾸는 패키지 항목이 다르고 새 외부 패키지가 겹치지 않으면 함께 진행한다(옛 결정 대기 16번 (가)). 개발 → 리뷰 → 수정 밖의 절차는 가볍게 한다.
 
@@ -14,7 +14,7 @@ updated: 2026-11-17 15:43 | Instruction-Rev: 10 | main@5915b73 | origin: 동기 
 |---|---|---|
 | 셸과 창 (약 10분. T049의 빈 창 점검을 함께 한다) | `D:\hbstudio-wt\review\target\release\hbstudio.exe`(main bd2a3c2의 release, SHA-256 `75A6DD23EDA19A4FC7FE6AAE2AC92676BC1D758A079641B00981886A9DC0D158`)를 빈 폴더에 복사해 탐색기로 실행한다. 볼 것: 콘솔 창 없이 창 하나, 작업 표시줄의 이름 hbstudio / 제목 표시줄 끌기와 두 번 클릭(최대화·복원) / 최대화 버튼에 포인터를 올릴 때 스냅 레이아웃 / 네 변·모서리로 크기 조절, 최대화 때 잘림 없음 / 최소화·최대화·닫기 버튼 / Alt+Space 시스템 메뉴 / 좁은 창에서 영역과 상태 표시줄의 모양 / 첫 화면 깜빡임 / 배율이 다른 화면이 있으면 옮겨 보기 / X로 닫은 뒤, 다시 실행해 Alt+F4로 닫은 뒤 프로세스가 남지 않음 | 항목마다 정상 / 문제 / 미확인. 프로세스가 남았는지는 닫은 뒤 알려 주시면 매니저가 확인한다 |
 | T054 키트 견본 (약 9분) | PowerShell에서 `& 'D:\hbstudio-wt\dev-b\target\release\examples\gallery.exe'`. 먼저 파일의 SHA-256이 `4901D386D14539DDCD195A06EB531BE5D9D7B72793093711709FA89E7762A1A5`인지 본다(다시 빌드되면 바뀐다). 점검표 12항목은 `tasks\T054-widget-kit\report-r1.md`의 "사용자 확인 필요" | 항목마다 정상 / 문제 / 미확인. 스파이크의 테마·목록 점검을 대신한다 |
-| 뒤에: T058 한글 입력(15분) | 나오는 대로 안내한다 | |
+| 다음: T058 한글 입력(15분) | 견본 창의 release 빌드를 준비하면 안내한다(키트 견본 점검과 함께 한다) | |
 
 ## 결정 대기 (말씀이 없으면 적힌 방향대로 간다)
 | # | 여쭐 것 | 지금 방향 |
@@ -35,24 +35,22 @@ updated: 2026-11-17 15:43 | Instruction-Rev: 10 | main@5915b73 | origin: 동기 
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
 | reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | U5 초안(15:42 부탁). 다음: T064 리뷰 | - |
-| reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | T058 리뷰(요청 15:42). 다음: T063 리뷰 | - |
-| dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T064 r1 (15:43 배분). T058은 리뷰 중 | 1042 |
+| reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | T063 리뷰(15:5x~) | - |
+| dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T064 r2 (15:51) | 1050 |
 | dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | 쉰다(15:42). T063은 리뷰 대기. 다음: U5(초안이 오면) | 1037 |
 | dev-c, dev-d | codex | w1:p7, w1:p8 | worktree만 만들어 두었다 | 쓰지 않는다(결정 대기 8) | - |
 
 ## 작업 (진행 중과 다음)
 | id | 제목 | 담당 | 상태 | 브랜치 | 다음(누가) |
 |---|---|---|---|---|---|
-| T058 | 한글 입력창(`hbs_ui`, 접점 3에 더하기)과 조합 중 키 보호의 계약 | dev-a | 리뷰 중(r2 보고 15:41, gate PASS) | task/T058-text-input | 리뷰(reviewer-hbstudio-2, 요청 15:42) → 병합 → 사용자 IME 점검(15분) |
 | T063 | 전송 종료의 통지: 사건 없이 끝난 연결도 관측자를 깨운다(`hbs_rpc`, `hbs_hilbench`, `hbs_project`. T061 기준 16의 남은 경우) | dev-b | 리뷰 대기(보고 15:42, gate PASS) | task/T063-rpc-termination-notify | 리뷰(reviewer-hbstudio-2, T058 다음) → 병합 |
-| T064 | 원문 뷰(U4, `hbs_view_source`. 첫 제품 화면) | dev-a | 작업 중(15:43. 기준은 T058 r2의 커밋 871a951. T058이 바뀌면 rebase) | task/T064-source-view | 보고 → 리뷰(reviewer-hbstudio-1) |
+| T064 | 원문 뷰(U4, `hbs_view_source`. 첫 제품 화면) | dev-a | r2 작업 중(15:51, brief-v2, 기준 main 2f99783). r1은 매니저가 고른 기준(T058의 브랜치)에 T061이 없어 멈췄다 | task/T064-source-view | 보고 → 리뷰(reviewer-hbstudio-1) |
 | (새) | U5 탐색 뷰(폴더 열기와 전환, 파일 안의 TC, 검색) | dev-b 예정 | 초안 부탁(reviewer-hbstudio-1, 15:42) | - | 초안 → 배분 → 리뷰(reviewer-hbstudio-2) |
 
 ## 리뷰 대기열
 | 작업 | 회차 | 커밋 | 요청 | 상태 |
 |---|---|---|---|---|
-| T058 | r2 | 871a951cfaeb674fdb010dfbceabd0487103419b | 15:42 | 리뷰 중(reviewer-hbstudio-2) |
-| T063 | r1 | bf6ea0251b0c4be7c4edfa5cf6aafbff1a30f36d | 15:43 | 대기(reviewer-hbstudio-2, T058 다음) |
+| T063 | r1 | bf6ea0251b0c4be7c4edfa5cf6aafbff1a30f36d | 15:43 | 리뷰 중(reviewer-hbstudio-2) |
 
 ## 운영 메모 (계속 유효한 것만)
 - Codex의 `/new` 대화상자("Where should the new conversation run?")는 매니저가 1번으로 답한다(사용자 허락 2026-11-16). 모델 변경·업데이트·로그인·결제의 대화상자는 사용자에게 묻는다. 세션·창을 열거나 닫지 않는다.
