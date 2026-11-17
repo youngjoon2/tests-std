@@ -10,6 +10,248 @@ use hbs_rpc::{Environment, LaunchSpec, Output, Termination};
 use serde_json::value::RawValue;
 use std::{collections::BTreeMap, path::PathBuf};
 
+// HC-124/175/225: document 05 §6 L83. Parameters is not input Params.
+const RESULT_COLUMNS: [&str; 9] = [
+    "TC#",
+    "Sequence",
+    "Command",
+    "Parameters",
+    "WindowTime",
+    "Description",
+    "Details",
+    "Result",
+    "ReasonCode",
+];
+
+fn result_evidence() -> Result<ResultEvidence, hbs_catalog::InvalidContractId> {
+    let documented = [
+        "HC-113", "HC-116", "HC-121", "HC-124", "HC-125", "HC-126", "HC-127", "HC-128",
+    ];
+    let assumed = ["HC-146", "HC-175", "HC-225"];
+    let contracts = documented
+        .into_iter()
+        .map(|id| (id, ContractStatus::DocumentedUnverified))
+        .chain(
+            assumed
+                .into_iter()
+                .map(|id| (id, ContractStatus::AssumedUnverified)),
+        )
+        .map(|(id, status)| {
+            Ok(ResultContract {
+                id: ContractId::new(id)?,
+                status,
+            })
+        })
+        .collect::<Result<Vec<_>, hbs_catalog::InvalidContractId>>()?;
+    Ok(ResultEvidence {
+        contracts: contracts.into(),
+        // T092 decision 2: explicitly proposed, HC-186 applies only to input TC files.
+        encoding: ResultEncodingPolicy::Utf8OnlyUnverifiedProposal,
+    })
+}
+
+pub(crate) fn read_result(bytes: &[u8]) -> Result<ResultFile, hbs_catalog::InvalidContractId> {
+    use hbs_doc::{CsvLineKind, CsvText, ParseError, Span, Uncertainty};
+    let evidence = result_evidence()?;
+    let mut file = ResultFile {
+        source: bytes.to_vec(),
+        parts: Vec::new(),
+        shape_errors: Vec::new(),
+        limitations: vec![
+            ResultLimitation::InputCorrespondenceUnknown,
+            ResultLimitation::ReportingCompletenessUnknown,
+        ],
+        evidence,
+    };
+    let csv = match CsvText::parse(bytes) {
+        Ok(csv) => csv,
+        Err(ParseError::InvalidUtf8 {
+            valid_up_to,
+            error_len,
+        }) => {
+            file.parts.push(ResultPart::Undecoded(Span {
+                start: 0,
+                end: bytes.len(),
+            }));
+            file.shape_errors.push(ResultShapeError {
+                kind: ResultShapeProblem::InvalidUtf8 {
+                    valid_up_to,
+                    error_len,
+                },
+                evidence: file.evidence.clone(),
+            });
+            file.limitations.push(ResultLimitation::ShapeErrorsPresent);
+            return Ok(file);
+        }
+    };
+    if let Some(bom) = csv.bom() {
+        file.parts.push(ResultPart::Bom(bom));
+    }
+    let mut header_seen = false;
+    let mut header_valid = false;
+    let mut row_seen = false;
+    let mut broken = false;
+    let mut open_quote = false;
+    let mut non_row = false;
+    let mut conventions = false;
+    for physical in csv.lines() {
+        let cells: Vec<_> = physical
+            .cells()
+            .map(|cell| ResultCell {
+                span: cell.span,
+                decoded: cell.decoded.ok().map(str::to_owned),
+            })
+            .collect();
+        let mut problems: Vec<_> = physical.issues().map(ResultLineProblem::Csv).collect();
+        let mut invalid_cells = false;
+        for issue in physical.issues() {
+            match issue.reason {
+                Uncertainty::LoneCarriageReturn | Uncertainty::MixedLineEndings => {
+                    conventions = true
+                }
+                Uncertainty::QuotedLineBreak | Uncertainty::UnclosedCsvQuote => {
+                    open_quote = true;
+                    invalid_cells = true;
+                }
+                _ => invalid_cells = true,
+            }
+        }
+        let non_row_kind = match physical.kind {
+            CsvLineKind::Blank => Some(ResultNonRow::Blank),
+            CsvLineKind::CommentLike => Some(ResultNonRow::CommentLike),
+            CsvLineKind::Unresolved(Uncertainty::WhitespaceOnlyLine) => {
+                Some(ResultNonRow::WhitespaceOnly)
+            }
+            _ => None,
+        };
+        let kind = if let Some(reason) = non_row_kind {
+            non_row = true;
+            ResultLineKind::NonRow(reason)
+        } else if !header_seen {
+            // The first non-blank/non-comment-like physical candidate is the header,
+            // even with an unknown first name. Never search later rows for a replacement.
+            header_seen = true;
+            let differences = (0..cells.len().max(RESULT_COLUMNS.len()))
+                .filter_map(|index| {
+                    let expected = RESULT_COLUMNS.get(index).copied();
+                    let actual = cells.get(index);
+                    if expected.is_some()
+                        && expected == actual.and_then(|cell| cell.decoded.as_deref())
+                    {
+                        None
+                    } else {
+                        Some(ResultHeaderDifference {
+                            index,
+                            expected,
+                            actual_span: actual.map(|cell| cell.span),
+                            actual: actual.and_then(|cell| cell.decoded.clone()),
+                        })
+                    }
+                })
+                .collect::<Vec<_>>();
+            header_valid = differences.is_empty() && !invalid_cells;
+            if !header_valid {
+                file.shape_errors.push(ResultShapeError {
+                    kind: ResultShapeProblem::Header {
+                        line: physical.number,
+                        span: physical.span,
+                        differences,
+                        problems: problems.clone(),
+                    },
+                    evidence: file.evidence.clone(),
+                });
+                broken |= invalid_cells;
+            }
+            ResultLineKind::Header
+        } else {
+            row_seen = true;
+            // An unresolved quoted tail is not a new tokenized row with zero columns.
+            let continuation = cells.is_empty()
+                && matches!(
+                    physical.kind,
+                    CsvLineKind::Unresolved(Uncertainty::QuotedLineBreak)
+                );
+            if !continuation && cells.len() != RESULT_COLUMNS.len() {
+                problems.push(ResultLineProblem::ColumnCount {
+                    expected: RESULT_COLUMNS.len(),
+                    actual: cells.len(),
+                });
+                invalid_cells = true;
+            }
+            if invalid_cells {
+                broken = true;
+                ResultLineKind::Broken
+            } else if header_valid {
+                ResultLineKind::Row
+            } else {
+                ResultLineKind::Unbound
+            }
+        };
+        file.parts.push(ResultPart::Line(ResultLine {
+            number: physical.number,
+            span: physical.span,
+            content: physical.content,
+            ending: physical.ending,
+            kind,
+            cells,
+            problems,
+        }));
+    }
+    if !header_seen {
+        file.shape_errors.push(ResultShapeError {
+            kind: ResultShapeProblem::MissingHeader,
+            evidence: file.evidence.clone(),
+        });
+    }
+    for (present, limitation) in [
+        (!row_seen, ResultLimitation::NoRows),
+        (
+            !file.shape_errors.is_empty(),
+            ResultLimitation::ShapeErrorsPresent,
+        ),
+        (broken, ResultLimitation::BrokenLinesPresent),
+        (open_quote, ResultLimitation::OpenQuoteAtEnd),
+        (non_row, ResultLimitation::NonRowLinesPresent),
+        (conventions, ResultLimitation::CsvConventionsUnverified),
+    ] {
+        if present {
+            file.limitations.push(limitation);
+        }
+    }
+    Ok(file)
+}
+
+pub(crate) fn result_values(line: &ResultLine) -> Option<ResultValues<'_>> {
+    if line.kind != ResultLineKind::Row {
+        return None;
+    }
+    let [
+        tc,
+        sequence,
+        command,
+        parameters,
+        window_time,
+        description,
+        details,
+        result,
+        reason_code,
+    ] = line.cells.as_slice()
+    else {
+        return None;
+    };
+    Some(ResultValues {
+        tc: tc.decoded.as_deref()?,
+        sequence: sequence.decoded.as_deref()?,
+        command: command.decoded.as_deref()?,
+        parameters: parameters.decoded.as_deref()?,
+        window_time: window_time.decoded.as_deref()?,
+        description: description.decoded.as_deref()?,
+        details: details.decoded.as_deref()?,
+        result: result.decoded.as_deref()?,
+        reason_code: reason_code.decoded.as_deref()?,
+    })
+}
+
 // HC-004: document 04 §1 L10–14, CLI argv (example values are caller inputs).
 const CAPABILITIES: &str = "capabilities";
 const CATALOG: &str = "catalog";

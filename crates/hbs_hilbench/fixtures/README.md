@@ -42,3 +42,27 @@
 | summary-not-found.json | not_found와 가짜 메시지를 보존하고 job 완료/TC 실패로 바꾸지 않음(HC-107·223) |
 
 envelope 자리는 HC-215·207·208이며, 시험에서 위 JSON을 content의 단일 text에 넣는다. `tests/summary_decode.rs`는 프로세스 없는 해석·속성 시험, `src/summary_tests.rs`는 T027 test-only peer와 T040 대기 상한을 쓰는 송신·수명 시험이다.
+
+## T092 RESULT 바이트 fixture
+
+직접 쓴 가짜 자료다. 예시 한 행은 문서 05 §6 L83~84를 옮긴 구조 설명용이며
+실제 HW 결과가 아니다(L87). 나머지는 명백한 Fake 값이다. 받는 도구·job·경로를
+가정하지 않는다. HC-124·175·225의 **연동 미검증** 해석과 뒤의 행 대응 작업이 쓴다.
+`tests/result_read.rs`는 `include_bytes!`로 읽고, 아래 바이트 성질을 검사한다.
+
+| 파일 | 내용 | 바이트 성질 |
+|---|---|---|
+| result-example.csv | 문서 예시. Details·Result·ReasonCode는 글자 그대로 | UTF-8, BOM 없음, LF, 끝 LF |
+| result-repeated.csv | 같은 TC#/Sequence/Command 두 행, 서로 다른 설명. 유일 대응하지 않음(문서 05 §6 L91) | UTF-8, BOM 없음, LF, 끝 LF |
+| result-quoted.csv | u64 초과 번호, 둘레 공백, 빈 셀, dash, 쉼표·이중 인용·한글·BMP 밖 문자. 내부 Params/Details 문법은 읽지 않음 | UTF-8, BOM 없음, LF, 끝 LF |
+| result-bom-crlf.csv | 맨 앞 BOM과 두 물리 행 | UTF-8 BOM, CRLF 두 개, 끝 CRLF |
+| result-header-only.csv | 헤더만 있음. 행 없음은 PASS나 실패 없음이 아님 | UTF-8, BOM 없음, 줄바꿈 없음 |
+| result-header-params.csv | 넷째 이름 Params 오류, 아래 행은 컬럼 연결 없음 | UTF-8, BOM 없음, LF, 끝 LF |
+| result-header-order.csv | 앞 두 이름 순서 오류 | UTF-8, BOM 없음, LF, 끝 LF |
+| result-broken.csv | 셀 수 부족, 인용 위치 오류 두 종류, 주석처럼 보이는 줄·빈 줄·공백 줄 | UTF-8, BOM 없음, LF, 끝 LF |
+| result-open-quote.csv | 마지막 물리 행에서 열린 인용. 잘림으로 단정하지 않음 | UTF-8, BOM 없음, LF 하나, 끝 줄바꿈 없음 |
+| result-continuation.csv | 열린 인용 다음의 #·빈 줄·데이터처럼 보이는 줄도 미확정 구역 | UTF-8, BOM 없음, LF/CRLF/CR 혼합, 끝 단독 CR |
+
+같은 시험 파일의 작은 리터럴은 전체 인용 헤더, 대소문자·누락·추가·모르는 첫
+이름, 비 UTF-8, 잘못된 헤더의 열린 인용, 셀 수 초과를 추가한다. 외부 파일 IO나
+실제 hilbench 실행은 없다. fixture를 입력 행과 연결하는 구현은 이번 범위 밖이다.

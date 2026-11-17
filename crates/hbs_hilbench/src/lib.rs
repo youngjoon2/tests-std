@@ -8,6 +8,7 @@ mod inspect_path;
 mod job;
 mod model;
 pub mod probe;
+mod result;
 mod session;
 mod summary;
 mod wire;
@@ -28,6 +29,7 @@ pub use error::{Diagnostics, Error, ErrorKind, Excerpt, ShapeProblem};
 pub use inspect::*;
 pub use job::*;
 pub use model::*;
+pub use result::*;
 pub use session::*;
 pub use summary::*;
 

@@ -483,3 +483,33 @@ fn generated_example() -> Result<(), hbs_doc::GeneratedDocumentError> {
 `tests/generated_contract.rs`는 fixture의 정확한 바이트, 변경/유지/이동/신규/삭제, 동일·서로 다른 raw 이동, 열린 인용, 대응 없는 후보, 비데이터 줄, 같은 키의 재등장·분류 복귀 시 최초 ID 복원과 다른 키에 ID를 주지 않음, 잘못된 대응과 UTF-8의 원자적 거절, 실제 행·LineKind·슬롯 조회를 검증한다. 기존 Editor의 미확정 raw 이동 거절도 고정한다. `generated.rs` 내부 시험은 발급 한도에서 부분 상태가 공개되지 않음과 마지막 ID 뒤의 유지·복원/신규 거절을 확인한다.
 
 `tests/generated_properties.rs`는 고정 seed `0x83_01`, 네 그룹 각 256회다. 작은 임의 UTF-8·CSV 조각과 부분 대응에서 바이트 무손실·ID 유일성·독립 재파싱과의 읽기 일치, 최대 8단계의 임의 대응에서 최초 키↔ID 짝 유지·다른 키/대응 없는 후보의 ID 미재사용·잘못된 표의 원자적 거절, 임의 바이트에서 정확한 UTF-8 오류를 검사한다. 유효 대응의 별도 그룹은 최대 16개 상태를 만든 뒤 역방향·정방향으로 다시 생성하며 최초 키↔ID 짝을 양방향으로 확인한다. 삭제·재등장·비후보 전환·None·이동을 포함한다. 사례마다 세션을 버리며 IO·프로세스·네트워크·sleep이나 큰 입력을 사용하지 않는다. 기존 해석·편집 시험의 기대값은 변경하지 않는다.
+
+## 11. 형식 독립 CSV 읽기 (T092 추가 제안)
+
+리뷰·병합 전에는 확정 접점이 아니다. `CsvText::parse(&[u8]) -> Result<CsvText, ParseError>`와
+`CsvText::from_text(&str)`는 헤더·번호·Params·슬롯·dash 의미 없이 물리 줄과 셀만
+읽는다. `as_bytes()`는 원문 전체, `bom()`은 맨 앞 BOM 범위, `lines()`는 파일 순서의
+`&[CsvLine]`이다. 범위는 원본의 UTF-8 바이트 반개구간이며 번호는 1부터다.
+
+`CsvLine`은 `number`, 줄바꿈 포함 `span`, 내용만의 `content`, `ending`, `kind`를
+준다. `cells()`는 `CsvCell { span, decoded: Result<&str, Uncertainty> }` 순회이며,
+`issues()`는 `CsvIssue { span, reason }` 순회다. 공개 셀에는 입력 컬럼 역할이나
+Input·Reading·Params가 없다. `-`, 빈 문자열, 둘레 공백은 인용을 푼 글자 그대로다.
+
+`CsvLineKind`는 Cells / Blank / CommentLike / Unresolved(reason)이다. CommentLike는
+모양만 나타내며 해당 형식의 주석 수용 여부를 주장하지 않는다. 첫 셀이 무엇이든
+헤더를 찾지 않는다. Unresolved 사유는 WhitespaceOnlyLine·QuotedLineBreak다.
+셀/문제의 CSV 사유는 CsvQuotePlacement·UnclosedCsvQuote·QuotedLineBreak,
+문제의 줄바꿈 사유는 LoneCarriageReturn·MixedLineEndings다. 입력 전용 사유를
+새로 내지 않는다. BOM, 줄바꿈, 공백 줄, 열린 인용의 복구 정책은 3절과 같다.
+
+CSV 토큰화·물리 줄 스캐너는 `Document`와 이 표면이 하나를 공유한다. Document의
+헤더 정책·기존 진단 순서·구조 색인·편집·공개 서명은 그대로다. CsvText는 스캐너
+결과만 보관하므로 입력 크기에 선형이며 번호 색인·Params 파싱을 만들지 않는다.
+UTF-8 검사 실패는 기존 ParseError다. 이 API를 다른 형식에 쓰는 호출자는 그 형식의
+인코딩 근거를 별도로 제시해야 한다. TC의 HC-186이 다른 형식까지 보증하지 않는다.
+
+`tests/csv_text.rs`는 작은 수기 바이트의 인용·줄바꿈·열린 인용과 고정 seed 256회
+속성 시험으로 전체 원문 분할·Document와의 물리 줄/셀 일치를 확인한다. 기존
+Document 시험의 기대값은 바꾸지 않았다. 소비 fixture는
+`crates/hbs_hilbench/fixtures/result-*.csv` 및 그 README에 있다.
