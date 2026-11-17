@@ -264,15 +264,27 @@ fn every_invalid_scope_returns_its_cause_without_a_prompt() {
 }
 
 #[test]
-fn unknown_multiline_rows_remain_in_whole_attachment_without_inventing_membership() {
-    // hbs_doc §3.4 / HC-146: quoted newlines have unresolved record boundaries.
-    // T062 decision 4 forbids inferring numbers absent from test_cases().
-    // T062 criterion 2's selected multiline range is blocked by this public contract.
-    let source =
-        "TC#,Sequence,Command,Params,WindowTime,Description\r\n1,1,Fake,,0,\"first\r\nsecond\"\r\n";
+fn unreadable_rows_reject_tc_and_slot_selection_but_preserve_whole_attachment() {
+    // T062 v2 criterion 2 / hbs_doc §3.4 / HC-146: quoted newlines leave
+    // the tail unresolved. Neither apparent row's numbers may be inferred.
+    // Hand-counted physical lines: BOM + header=1, quote start=2,
+    // apparent quote end=3, apparent next record=4. CRLF is one ending.
+    let source = concat!(
+        "\u{feff}TC#,Sequence,Command,Params,WindowTime,Description\r\n",
+        "1,1,Fake,,0,\"first\r\n",
+        "second\"\r\n",
+        "2,3,Fake,,0,apparent next record\r\n",
+    );
     let file = attachment(1, "multiline.csv", source);
     assert!(file.document.test_cases().is_empty());
-    assert_eq!(file.document.lines().len(), 3);
+    assert_eq!(file.document.lines().len(), 4);
+    assert_eq!(file.document.bom().unwrap().end, 3);
+    assert!(
+        file.document
+            .lines()
+            .iter()
+            .all(|line| line.ending == hbs_doc::LineEnding::CrLf)
+    );
     let prompt = PreparedPrompt::new(
         vec![file.clone()],
         &[scope(1, PromptScope::WholeDocument)],
@@ -283,18 +295,34 @@ fn unknown_multiline_rows_remain_in_whole_attachment_without_inventing_membershi
         prompt.attachments()[0].document.as_bytes(),
         source.as_bytes()
     );
+    assert!(Arc::ptr_eq(
+        &prompt.attachments()[0].document,
+        &file.document
+    ));
+    assert_eq!(prompt.attachments()[0].revision, file.revision);
     assert_eq!(
         prompt.context(),
         format!("{EXPECTED_HEADER}- 파일: \"multiline.csv\"\n  범위: 문서 전체\n")
     );
-    assert_eq!(
-        PreparedPrompt::new(vec![file], &[selected(1, vec![ScopeItem::TestCase(1)])], "")
-            .unwrap_err(),
-        PromptError::UnknownTestCase {
-            id: AttachmentId(1),
-            tc: 1
+    for (tc, sequence) in [(1, 1), (2, 3)] {
+        let slot = SlotKey { tc, sequence };
+        for (item, expected) in [
+            (
+                ScopeItem::TestCase(tc),
+                PromptError::UnknownTestCase { id: file.id, tc },
+            ),
+            (
+                ScopeItem::Slot(slot),
+                PromptError::UnknownSlot { id: file.id, slot },
+            ),
+        ] {
+            assert_eq!(
+                PreparedPrompt::new(vec![file.clone()], &[selected(1, vec![item])], "")
+                    .unwrap_err(),
+                expected
+            );
         }
-    );
+    }
 }
 
 #[test]

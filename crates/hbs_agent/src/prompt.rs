@@ -150,8 +150,9 @@ impl PreparedPrompt {
                 PromptScope::Selected(items) => {
                     validate_items(attachment, items)?;
                     context.push("\n  범위:\n")?;
-                    // Only the document's existing structural index is consulted;
-                    // whole-document attachments never traverse rows or source text.
+                    // T062 v2 permits one pass over existing TC/slot indexes.
+                    // Whole-document attachments never traverse rows or source text;
+                    // selected scopes never infer membership from raw CSV text.
                     let requested_cases: BTreeSet<_> = items
                         .iter()
                         .map(|item| match item {
@@ -342,7 +343,7 @@ fn render_lines(
         let row = document
             .row(row_id)
             .ok_or(PromptError::MissingRow { id, row: row_id })?;
-        // Row::span includes every physical continuation of an accepted CSV row.
+        // Use only the row bounds supplied by hbs_doc; do not infer continuations.
         // Partitioning avoids rescanning all physical lines for each selected row.
         let end = document
             .lines()
