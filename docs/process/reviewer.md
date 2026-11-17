@@ -35,6 +35,8 @@ REGATE T012 r1 sha=<커밋> main=<새 main 커밋> out=<재게이트 파일 경�
 
 보고서의 gate 결과를 믿지 않는다. 직접 돌린다. 리뷰 대상은 브랜치 이름이 아니라 **보고된 커밋 해시**다.
 
+**메모리를 먼저 본다.** gate, 빌드, 변이 시험을 시작하기 전에 여유 commit 메모리가 8 GiB 이상인지 본다(`Get-CimInstance Win32_OperatingSystem`의 `FreeVirtualMemory`). 모자라면 기다렸다가 시작하고, gpui가 든 빌드는 늘 `-j 4`로 한다. 리뷰어 셋과 개발자 둘의 빌드가 겹치면 메모리가 바닥난다(2026-11-17 16:5x에 빌드 셋이 겹쳐 실제로 그랬다). 개발자는 턴 안에서 기다리지 않으므로 이 규칙은 리뷰어에게만 있다.
+
 ```powershell
 $wt = 'D:\hbstudio-wt\review'    # reviewer-hbstudio-2는 'D:\hbstudio-wt\review-2', reviewer-hbstudio-3은 'D:\hbstudio-wt\review-3'
 $sha = '<보고된 커밋>'; $brief = '<지시서 경로>'
