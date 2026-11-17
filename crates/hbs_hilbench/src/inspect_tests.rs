@@ -106,6 +106,9 @@ fn peer_entry() {
             r#"{{"jsonrpc":"2.0","id":{},"{field}":{body}}}"#,
             request["id"]
         ));
+        if phase == "list" && !plan["termination_barriers"].is_null() {
+            crate::termination_tests::close_stdout_after_prepare(&plan, &mut input);
+        }
         if phase == "list" && plan["after_list_ping"] == true {
             send(r#"{"jsonrpc":"2.0","id":"post-list-ping","method":"ping"}"#);
             let reply = receive(&mut input, &mut record).unwrap();

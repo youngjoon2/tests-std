@@ -332,7 +332,10 @@ fn rpc(mode: &str) {
             eof_hold();
             return;
         }
-        "flood" => {
+        "flood" | "termination_flood" => {
+            if mode == "termination_flood" {
+                event("RPC_FIXTURE_START", false);
+            }
             for _ in 0..EVENT_CAPACITY + 8 {
                 if writeln!(io::stdout(), "{{\"jsonrpc\":\"2.0\",\"method\":\"flood\"}}").is_err() {
                     break;
@@ -343,7 +346,10 @@ fn rpc(mode: &str) {
             event("RPC_FIXTURE_RELEASE", false);
             return;
         }
-        "closed_stdout" => {
+        "closed_stdout" | "idle_stdout_close" => {
+            if mode == "idle_stdout_close" {
+                event("RPC_FIXTURE_START", false);
+            }
             unsafe {
                 CloseHandle(GetStdHandle(STD_OUTPUT_HANDLE).unwrap()).unwrap();
             }

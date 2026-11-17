@@ -5,7 +5,7 @@
 use super::*;
 use crate::revision::{DocumentId, EditorId, RevisionStamp};
 use ::windows::Win32::System::Com::CoCreateGuid;
-use backend::EventStream;
+use backend::Connected;
 use futures::{
     FutureExt,
     channel::{mpsc, oneshot},
@@ -122,6 +122,7 @@ struct FakeState {
     start_release: Option<oneshot::Receiver<()>>,
     cancel_release: Option<oneshot::Receiver<()>>,
     end: Option<EndReason>,
+    termination: Option<oneshot::Sender<EndReason>>,
 }
 
 struct FakeBackend(Arc<Mutex<FakeState>>);
@@ -157,7 +158,7 @@ impl Backend for FakeBackend {
         &mut self,
         executable: Option<PathBuf>,
         workspace: PathBuf,
-    ) -> BoxFuture<'_, Result<EventStream, Unavailable>> {
+    ) -> BoxFuture<'_, Result<Connected, Unavailable>> {
         let mut state = self.0.lock().unwrap();
         assert!(
             state.events.is_none(),
@@ -167,7 +168,20 @@ impl Backend for FakeBackend {
         state.workspace = workspace;
         let (sender, receiver) = mpsc::unbounded();
         state.events = Some(sender);
-        Box::pin(async move { Ok(Box::pin(receiver) as EventStream) })
+        let (send_end, receive_end) = oneshot::channel();
+        state.end = None;
+        state.termination = Some(send_end);
+        Box::pin(async move {
+            Ok(Connected {
+                events: Box::pin(receiver),
+                termination: Box::pin(async move {
+                    match receive_end.await {
+                        Ok(reason) => reason,
+                        Err(_) => futures::future::pending().await,
+                    }
+                }),
+            })
+        })
     }
 
     fn prepare(&mut self) -> BoxFuture<'_, Result<(), Unavailable>> {
@@ -567,6 +581,118 @@ fn gpui_service_drains_idle_events_notifies_disconnect_and_releases_all_owners()
         !observer.hub.is_alive(),
         "driver task released despite retained observer"
     );
+}
+
+#[test]
+fn gpui_service_publishes_idle_termination_without_events_or_requests() {
+    // T063 decisions 1/6/8, acceptance 8/9; T053 decision 7 / HC-108.
+    // Only the transport end signal changes. No event, request, clock advance,
+    // window, or manual model notification may drive foreground publication.
+    use crate::run_service::RunService;
+    use gpui::TestAppContext;
+    use std::{cell::RefCell, rc::Rc};
+
+    let fixture = Fixture::new();
+    let (disk, editor, input) = fixture.input("workspace");
+    let peer = Arc::new(Mutex::new(FakeState::default()));
+    peer.lock().unwrap().starts.push_back(started());
+    let (model, driver) = RunModel::with_backend(
+        fixture.workspace("workspace"),
+        Some(&fixture.directory()),
+        Box::new(FakeBackend(Arc::clone(&peer))),
+    );
+    let persisted_path = model.store.as_ref().unwrap().path().to_owned();
+    let observer = model.observer();
+    let cx = TestAppContext::single();
+    let opening = cx.update(|cx| RunService::from_model(model, driver, cx));
+    cx.run_until_parked();
+    let service = opening.now_or_never().expect("open completed");
+    let started = cx.update(|cx| {
+        service.read(cx).execute(
+            move |model| {
+                Box::pin(async move {
+                    model.connect(None).await?;
+                    model
+                        .start(
+                            &disk,
+                            editor.document(),
+                            stamp(&editor),
+                            input,
+                            Duration::ZERO,
+                        )
+                        .await
+                })
+            },
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    started
+        .now_or_never()
+        .expect("all requests completed")
+        .unwrap()
+        .unwrap();
+    let before = cx.read(|cx| {
+        let service = service.read(cx);
+        assert_eq!(service.connection().state, ConnectionState::Connected);
+        assert!(service.connection().events.is_empty());
+        assert_eq!(
+            service.snapshot().records[0].status.as_ref().unwrap().state,
+            JobState::Running
+        );
+        format!("{:?}", service.snapshot())
+    });
+    let persisted = fs::read(&persisted_path).unwrap();
+    let notifications = Rc::new(RefCell::new(Vec::new()));
+    let captured = Rc::clone(&notifications);
+    let subscription = cx.update(|cx| {
+        cx.observe(&service, move |entity, cx| {
+            captured
+                .borrow_mut()
+                .push(entity.read(cx).connection().state.clone());
+        })
+    });
+    let signal = {
+        let mut peer = peer.lock().unwrap();
+        peer.end = Some(EndReason::StdoutClosed);
+        peer.termination.take().unwrap()
+    };
+    signal.send(EndReason::StdoutClosed).unwrap();
+    cx.run_until_parked();
+    let disconnected =
+        ConnectionState::Disconnected(DisconnectReason::Transport(EndReason::StdoutClosed));
+    assert_eq!(observer.connection().state, disconnected);
+    cx.read(|cx| {
+        let service = service.read(cx);
+        assert_eq!(
+            service.connection().state,
+            disconnected,
+            "idle termination must publish to the foreground"
+        );
+        assert_eq!(
+            format!("{:?}", service.snapshot()),
+            before,
+            "job records are unchanged"
+        );
+        assert!(service.connection().events.is_empty());
+        assert_eq!(service.connection().discarded_events, 0);
+    });
+    assert!(
+        notifications.borrow().contains(&disconnected),
+        "entity notification follows publication"
+    );
+    assert_eq!(fs::read(&persisted_path).unwrap(), persisted);
+    let state = peer.lock().unwrap();
+    assert!(state.events.is_some(), "event stream remains open");
+    assert_eq!(state.start_inputs.len(), 1);
+    assert!(state.get_ids.is_empty());
+    assert!(state.cancel_ids.is_empty());
+    assert!(state.summary_jobs.is_empty());
+    drop(state);
+    drop(subscription);
+    cx.update(|_| drop(service));
+    cx.run_until_parked();
+    assert!(!observer.hub.is_alive());
 }
 
 #[test]

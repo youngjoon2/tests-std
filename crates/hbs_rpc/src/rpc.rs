@@ -5,6 +5,7 @@ use crate::{
     protocol,
     queue::{self, lock},
     task,
+    termination::TerminationNotice,
 };
 use futures::{
     Future, FutureExt, Stream,
@@ -136,6 +137,7 @@ struct Core {
     requests: Mutex<Requests>,
     events: queue::Sender,
     writer: std::sync::Weak<Writer>,
+    termination: TerminationNotice,
 }
 impl Core {
     fn end(&self, reason: EndReason) {
@@ -146,6 +148,7 @@ impl Core {
         requests.end = Some(reason.clone());
         let pending = std::mem::take(&mut requests.pending);
         drop(requests);
+        self.termination.publish(reason.clone());
         if let Some(writer) = self.writer.upgrade() {
             writer.close(true);
         }
@@ -299,6 +302,11 @@ impl Connection {
     }
     pub fn end_reason(&self) -> Option<EndReason> {
         lock(&self.core.requests).end.clone()
+    }
+    /// Await the first end reason without consuming Events or waiting for
+    /// process exit. The signal does not retain this connection's ownership.
+    pub fn termination(&self) -> crate::TerminationSignal {
+        self.core.termination.signal()
     }
     /// Cumulative loss, including unread stderr discarded when Events is
     /// dropped and bytes drained after its terminal event. Final after wait()
@@ -464,6 +472,7 @@ fn start(spec: LaunchSpec) -> Result<(Connection, Events), Error> {
         }),
         events,
         writer: Arc::downgrade(&writer),
+        termination: TerminationNotice::new(),
     });
     // Close the writer even when any subsequent worker cannot be created.
     // Otherwise its Condvar waiter would retain itself forever on setup failure.

@@ -11,6 +11,7 @@ mod protocol;
 mod queue;
 mod rpc;
 mod task;
+mod termination;
 
 pub use error::{Error, ErrorKind};
 pub use json::{ObjectError, object_fields};
@@ -23,6 +24,7 @@ pub use rpc::{
     connect,
 };
 pub use serde_json::value::RawValue;
+pub use termination::TerminationSignal;
 
 // ST-3: 256 KiB permits substantial structured replies while bounding an
 // untrusted stream. This is not a claim about remote protocol implementations.

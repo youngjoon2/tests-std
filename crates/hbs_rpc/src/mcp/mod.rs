@@ -321,6 +321,11 @@ impl McpClient {
     pub fn end_reason(&self) -> Option<EndReason> {
         lock(&self.session).connection.end_reason()
     }
+    /// The transport's independent termination signal, without MCP translation
+    /// or any ownership of this client/session/process.
+    pub fn termination(&self) -> crate::TerminationSignal {
+        lock(&self.session).connection.termination()
+    }
     pub fn close(&self) -> impl Future<Output = Result<Exit, Error>> + use<> {
         self.close_stdin();
         self.wait()

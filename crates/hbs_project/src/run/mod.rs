@@ -420,12 +420,12 @@ impl RunModel {
             .wait_detached()
             .await
             .map_err(|_| RunError::DriverStopped)?;
-        let stream = self
+        let connected = self
             .backend
             .connect(executable, self.workspace.clone())
             .await?;
         self.hub
-            .attach(stream)
+            .attach(connected.events, connected.termination)
             .map_err(|_| RunError::DriverStopped)?;
         self.backend.prepare().await?;
         self.connected = true;
