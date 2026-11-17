@@ -17,7 +17,9 @@ use hbs_catalog::Catalog;
 use hbs_doc::{Document, Edit, EditError, EditOutcome, Editor};
 use std::{path::PathBuf, sync::Arc};
 
+mod authoring;
 mod slots;
+pub use authoring::{OpenedSource, SourceOpenError};
 
 /// Immutable, already prepared values. Reading this in render performs no IO or parsing.
 #[derive(Clone, Debug)]
@@ -447,6 +449,8 @@ impl OpenDocument {
 pub struct Project {
     root: PathBuf,
     documents: Vec<Entity<OpenDocument>>,
+    authoring_documents: Vec<Entity<crate::authoring::OpenAuthoring>>,
+    import_identity: Arc<()>,
     selection: Entity<SelectionModel>,
     catalog: Option<Arc<Catalog>>,
     directory: Option<Result<Arc<DirectoryListing>, FileError>>,
@@ -463,6 +467,8 @@ impl Project {
         Self {
             root,
             documents: Vec::new(),
+            authoring_documents: Vec::new(),
+            import_identity: Arc::new(()),
             selection: cx.new(|_| SelectionModel::default()),
             catalog: None,
             directory: None,
@@ -523,6 +529,11 @@ impl Project {
     pub fn set_catalog(&mut self, catalog: Option<Arc<Catalog>>, cx: &mut Context<Self>) {
         self.catalog = catalog;
         for document in &self.documents {
+            document.update(cx, |document, cx| {
+                document.set_catalog(self.catalog.clone(), cx)
+            });
+        }
+        for document in &self.authoring_documents {
             document.update(cx, |document, cx| {
                 document.set_catalog(self.catalog.clone(), cx)
             });

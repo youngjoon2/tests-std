@@ -421,6 +421,91 @@ pub(super) fn open_file(path: &Path) -> Result<OpenedFile, FileError> {
     Ok(OpenedFile { document, disk })
 }
 
+pub(super) fn observe_file(path: &Path) -> Result<DiskSnapshot, FileError> {
+    observe(&absolute(path)?, Some(EntryKind::File))
+}
+
+pub(super) fn create_file(path: &Path, bytes: &[u8]) -> Result<Saved, SaveError> {
+    let path = absolute(path).map_err(crate::save_failure)?;
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err(failed(
+            error(
+                &path,
+                "create",
+                FileErrorKind::TooLarge {
+                    size: bytes.len() as u64,
+                    limit: MAX_FILE_BYTES,
+                },
+            ),
+            &path,
+        ));
+    }
+    let mut file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .share_mode(SHARE_ALL)
+        .open(&path)
+        .map_err(|e| {
+            let cause = if e.kind() == io::ErrorKind::AlreadyExists {
+                error(&path, "create", FileErrorKind::NameOccupied)
+            } else {
+                io_error(&path, "create", e)
+            };
+            failed(cause, &path)
+        })?;
+    let owned = match information(&file, &path) {
+        Ok(info) => identity(&info),
+        Err(cause) => {
+            // Same documented create/identity-query limitation as temporary creation.
+            drop(file);
+            let mut result = failed(cause, &path);
+            if let Err(e) = fs::remove_file(&path)
+                && let SaveError::Failed { cleanup_errors, .. } = &mut result
+            {
+                cleanup_errors.push(io_error(&path, "remove newly created file", e));
+            }
+            return Err(result);
+        }
+    };
+    let written = (|| {
+        file.write_all(bytes)
+            .map_err(|e| io_error(&path, "write new file", e))?;
+        // SAFETY: the owned handle is a live writable regular file.
+        // https://learn.microsoft.com/windows/win32/api/fileapi/nf-fileapi-flushfilebuffers
+        unsafe { FlushFileBuffers(HANDLE(file.as_raw_handle())) }
+            .map_err(|e| win_error(&path, "flush new file", e))?;
+        Ok::<(), FileError>(())
+    })();
+    drop(file);
+    checkpoint!(NewFileFlushed, &path, None);
+    let result = written.and_then(|()| {
+        let disk = observe(&path, Some(EntryKind::File))?;
+        if !matches!(&disk.state, DiskState::File { kind: EntryKind::File, contents }
+            if contents.identity == owned && contents.bytes.as_ref() == bytes)
+        {
+            return Err(error(
+                &path,
+                "verify new file",
+                FileErrorKind::VerificationMismatch,
+            ));
+        }
+        Ok(Saved {
+            disk,
+            remaining_backup: None,
+        })
+    });
+    result.map_err(|cause| {
+        let mut failure = failed(cause, &path);
+        if let Err(error) = remove_owned(&path, &owned)
+            && let SaveError::Failed { cleanup_errors, .. } = &mut failure
+        {
+            cleanup_errors.push(error);
+        }
+        failure
+    })
+}
+
 fn same_state(a: &DiskState, b: &DiskState) -> bool {
     match (a, b) {
         (DiskState::Missing, DiskState::Missing) => true,
@@ -563,15 +648,15 @@ fn remove_owned(path: &Path, expected: &FileIdentity) -> Result<(), FileError> {
     fs::remove_file(path).map_err(|e| io_error(path, "remove side file", e))
 }
 
-pub(super) fn save_file(expected: &DiskSnapshot, document: &Document) -> Result<Saved, SaveError> {
+pub(super) fn save_bytes(expected: &DiskSnapshot, bytes: &[u8]) -> Result<Saved, SaveError> {
     let path = &expected.path;
-    if document.as_bytes().len() as u64 > MAX_FILE_BYTES {
+    if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err(failed(
             error(
                 path,
                 "save",
                 FileErrorKind::TooLarge {
-                    size: document.as_bytes().len() as u64,
+                    size: bytes.len() as u64,
                     limit: MAX_FILE_BYTES,
                 },
             ),
@@ -606,7 +691,7 @@ pub(super) fn save_file(expected: &DiskSnapshot, document: &Document) -> Result<
     };
     let temp_id = identity(&info);
     let mut result = replace(
-        expected, document, contents, &temporary, &backup, file, &temp_id,
+        expected, bytes, contents, &temporary, &backup, file, &temp_id,
     );
     if result.is_err()
         && let Err(cleanup) = remove_owned(&temporary, &temp_id)
@@ -624,7 +709,7 @@ pub(super) fn save_file(expected: &DiskSnapshot, document: &Document) -> Result<
 
 fn replace(
     expected: &DiskSnapshot,
-    document: &Document,
+    bytes: &[u8],
     original: &FileContents,
     temporary: &Path,
     backup: &Path,
@@ -632,7 +717,7 @@ fn replace(
     temp_id: &FileIdentity,
 ) -> Result<Saved, SaveError> {
     let path = &expected.path;
-    file.write_all(document.as_bytes())
+    file.write_all(bytes)
         .map_err(|e| failed(io_error(temporary, "write temporary", e), path))?;
     set_basic_attributes(temporary, original.facts.attributes).map_err(|e| failed(e, path))?;
     // SAFETY: file is a live writable regular file, no directory/backup-intent handle.
@@ -644,7 +729,7 @@ fn replace(
     let now = check_expected(expected)?;
     let original = writable(&now).map_err(|e| failed(e, path))?;
     let temp = read_contents(temporary, false).map_err(|e| failed(e, path))?;
-    if temp.identity != *temp_id || temp.bytes.as_ref() != document.as_bytes() {
+    if temp.identity != *temp_id || temp.bytes.as_ref() != bytes {
         return Err(failed(
             error(
                 temporary,
@@ -684,7 +769,7 @@ fn replace(
     // r2 decision 2: never delete the original until destination bytes are verified.
     let disk = observe(path, Some(EntryKind::File)).map_err(|e| failed(e, backup))?;
     let matches = matches!(&disk.state, DiskState::File { kind: EntryKind::File, contents }
-        if contents.bytes.as_ref() == document.as_bytes());
+        if contents.bytes.as_ref() == bytes);
     if !matches {
         return Err(failed(
             error(

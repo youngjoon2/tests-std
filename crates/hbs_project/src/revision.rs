@@ -59,6 +59,7 @@ pub struct RevisionStamp {
     document: DocumentId,
     editor: EditorId,
     revision: Revision,
+    source_revision: Option<hbs_script::Revision>,
 }
 
 impl RevisionStamp {
@@ -67,6 +68,7 @@ impl RevisionStamp {
             document,
             editor,
             revision,
+            source_revision: None,
         }
     }
 
@@ -80,6 +82,16 @@ impl RevisionStamp {
 
     pub fn revision(&self) -> Revision {
         self.revision
+    }
+
+    /// Bind a read-only generated CSV to the exact authoring revision that produced it.
+    pub fn with_source_revision(mut self, revision: hbs_script::Revision) -> Self {
+        self.source_revision = Some(revision);
+        self
+    }
+
+    pub fn source_revision(&self) -> Option<hbs_script::Revision> {
+        self.source_revision
     }
 
     pub fn freshness(&self, current: &Self) -> Freshness {

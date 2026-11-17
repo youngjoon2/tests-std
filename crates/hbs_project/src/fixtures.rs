@@ -9,3 +9,9 @@ pub const MIXED_TC: &[u8] = concat!(
 .as_bytes();
 pub const PLAIN_TC: &[u8] =
     b"TC#,Sequence,Command,Params,WindowTime,Description\n1,1,Fake,,,fake\n";
+/// T082 / script interface section 3: source bytes remain exact; generated CSV
+/// normalizes structured output only. The final raw payload has no terminator.
+pub const AUTHORING_SOURCE: &[u8] =
+    b"\xef\xbb\xbf# fake\r\ntc 1\r\n  slot 1 window 300\n    FakeA\r\nraw \"broken,last\"";
+pub const AUTHORING_CSV: &[u8] =
+    b"TC#,Sequence,Command,Params,WindowTime,Description\n# fake\n1,1,FakeA,,300,\nbroken,last";

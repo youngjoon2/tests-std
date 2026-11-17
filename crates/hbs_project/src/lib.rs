@@ -8,6 +8,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+pub mod authoring;
 pub mod derived;
 pub mod fixtures;
 pub mod knowledge;
@@ -251,18 +252,68 @@ pub fn detect_change(expected: &DiskSnapshot) -> Detection {
 /// an external edit, call again with the conflict snapshot after the user's choice.
 /// Missing/non-file observations never authorize creation or changing a link.
 pub fn save_file(expected: &DiskSnapshot, document: &Document) -> Result<Saved, SaveError> {
+    save_bytes(expected, document.as_bytes())
+}
+
+/// Observe exact bytes or absence without parsing or following a non-file entry.
+pub fn observe_file(path: &Path) -> Result<DiskSnapshot, FileError> {
     #[cfg(windows)]
     {
-        windows::save_file(expected, document)
+        windows::observe_file(path)
     }
     #[cfg(not(windows))]
     {
-        let _ = document;
+        Err(unsupported(path))
+    }
+}
+
+/// Exclusively create one file, flush and verify its actual bytes. Never replaces an entry.
+pub fn create_file(path: &Path, bytes: &[u8]) -> Result<Saved, SaveError> {
+    #[cfg(windows)]
+    {
+        windows::create_file(path, bytes)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = bytes;
+        Err(save_failure(unsupported(path)))
+    }
+}
+
+pub(crate) fn save_bytes(expected: &DiskSnapshot, bytes: &[u8]) -> Result<Saved, SaveError> {
+    #[cfg(windows)]
+    {
+        windows::save_bytes(expected, bytes)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = bytes;
         Err(SaveError::Failed {
             cause: Box::new(unsupported(expected.path())),
             original_path: expected.path.clone(),
             cleanup_errors: Vec::new(),
         })
+    }
+}
+
+pub(crate) fn save_failure(cause: FileError) -> SaveError {
+    SaveError::Failed {
+        original_path: cause.path.clone(),
+        cause: Box::new(cause),
+        cleanup_errors: Vec::new(),
+    }
+}
+
+pub(crate) fn check_disk(expected: &DiskSnapshot) -> Result<DiskSnapshot, SaveError> {
+    match detect_change(expected) {
+        Detection::Unchanged(disk) => Ok(disk),
+        Detection::Unreadable(error) => Err(save_failure(error)),
+        Detection::Changed(disk) | Detection::Deleted(disk) | Detection::KindChanged(disk) => {
+            Err(SaveError::Conflict {
+                observed: Box::new(disk),
+                cleanup_errors: Vec::new(),
+            })
+        }
     }
 }
 

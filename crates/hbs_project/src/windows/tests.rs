@@ -11,6 +11,7 @@ use std::process::{Child, Command, Stdio};
 use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
+mod authoring;
 mod followup;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -22,6 +23,7 @@ pub(super) enum Stage {
     BeforeReplace,
     AfterReplace,
     BeforeBackupCleanup,
+    NewFileFlushed,
 }
 
 type Hook = Box<dyn FnMut(Stage, &Path, Option<&Path>)>;

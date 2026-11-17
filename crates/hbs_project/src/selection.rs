@@ -69,6 +69,10 @@ pub struct SelectionModel {
     navigation_may_select: bool,
     presence_task: Option<Task<()>>,
     navigation_task: Option<Task<()>>,
+    #[cfg(test)]
+    pub(crate) pause_presence: Option<futures::channel::oneshot::Receiver<()>>,
+    #[cfg(test)]
+    pub(crate) pause_navigation: Option<futures::channel::oneshot::Receiver<()>>,
 }
 
 impl SelectionModel {
@@ -78,6 +82,37 @@ impl SelectionModel {
 
     pub fn selection(&self) -> Option<&SelectionSnapshot> {
         self.selection.as_ref()
+    }
+
+    /// Preserve the last checked selection and its original stamp when this source
+    /// has no current CSV. Cancel pending checks/navigation, without inventing absence.
+    /// Authoring consumers must inspect their snapshot's plan state before using it.
+    pub fn suspend_document(
+        &mut self,
+        document: &crate::revision::DocumentId,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .selection
+            .as_ref()
+            .is_some_and(|s| s.stamp.document_id() == document)
+        {
+            self.presence_token = None;
+            self.presence_task = None;
+        }
+        if self
+            .navigation
+            .as_ref()
+            .is_some_and(|n| n.current_stamp.document_id() == document)
+        {
+            self.navigation_token = None;
+            self.navigation_task = None;
+            self.navigation_may_select = false;
+            if let Some(navigation) = &mut self.navigation {
+                navigation.pending = false;
+            }
+        }
+        cx.notify();
     }
 
     pub fn navigation(&self) -> Option<&NavigationSnapshot> {
@@ -158,7 +193,13 @@ impl SelectionModel {
             pending: true,
             result: None,
         });
+        #[cfg(test)]
+        let pause = self.pause_navigation.take();
         let calculation = cx.background_executor().spawn(async move {
+            #[cfg(test)]
+            if let Some(pause) = pause {
+                let _ = pause.await;
+            }
             document.lookup(ExternalReference {
                 tc: &reference.tc,
                 sequence: &reference.sequence,
@@ -231,9 +272,15 @@ impl SelectionModel {
         } else {
             selection.presence = Presence::Checking;
             let target = selection.target;
-            let calculation = cx
-                .background_executor()
-                .spawn(async move { structural_presence(&document, target) });
+            #[cfg(test)]
+            let pause = self.pause_presence.take();
+            let calculation = cx.background_executor().spawn(async move {
+                #[cfg(test)]
+                if let Some(pause) = pause {
+                    let _ = pause.await;
+                }
+                structural_presence(&document, target)
+            });
             self.presence_task = Some(cx.spawn(async move |this, cx| {
                 let presence = calculation.await;
                 // A dropped entity needs no further presentation update.
