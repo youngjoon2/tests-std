@@ -1,6 +1,6 @@
 # hbstudio 에이전트 지침
 
-Instruction-Rev: 12
+Instruction-Rev: 13
 
 이 저장소에서 일하는 모든 에이전트의 공통 지침이다. Codex 개발자에게는 이 파일이 역할 문서 전부다. Claude 세션(매니저, 리뷰어)은 `CLAUDE.md`가 가리키는 역할 문서를 더 읽는다. 이 파일을 고치는 것은 매니저뿐이다.
 
@@ -85,7 +85,7 @@ Instruction-Rev: 12
 - `.ps1` 파일은 ASCII로만 쓴다. PowerShell 5.1은 BOM 없는 UTF-8 파일을 ANSI로 읽어서 한글이 깨지고 구문이 망가질 수 있다.
 - 새 셸에서는 먼저 `.\ops\env.ps1`을 실행한다. cargo를 PATH에 넣고 툴체인이 Rust 1.98.1 MSVC인지 확인한다(이 PC의 기본은 GNU라서, 확인 없이 빌드하면 gpui 없는 모듈이 틀린 툴체인으로 통과한다). 스크립트가 실패하면 고치려 하지 말고 보고한다.
 - cargo, rustc, `ops\env.ps1`은 자기 worktree 안을 현재 폴더로 두고만 실행한다. cargo 캐시나 체크아웃 폴더처럼 worktree 밖에서 실행하면 rustup이 그 폴더의 툴체인 파일을 따라 다른 툴체인을 내려받는다. 툴체인을 설치하거나 지우지 않는다. 그런 내려받기가 시작됐으면 멈추고, 남은 것을 보고서에 적는다.
-- 이 PC는 사용자의 다른 프로그램과 여러 세션이 함께 쓰고 메모리 여유가 적다. cargo를 동시에 여러 개 돌리지 않는다. gpui가 든 워크스페이스는 `-j 4`처럼 병렬 수를 줄여 빌드한다(권고). 입력 크기에 비례해 메모리를 크게 쓰는 시험이나 실행을 만들지 않는다.
+- 이 PC는 사용자의 다른 프로그램과 여러 세션이 함께 쓰고 메모리 여유가 적다. cargo를 동시에 여러 개 돌리지 않는다. gpui가 든 워크스페이스는 `-j 2`로 병렬 수를 줄여 빌드한다. gate도 `-j 2`로 돈다(T080). 입력 크기에 비례해 메모리를 크게 쓰는 시험이나 실행을 만들지 않는다.
 - 검증은 gate 하나로 한다: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Brief <지시서 경로>`. 지시서 경로를 주지 않으면 gate는 입력 단계에서 실패한다. 독립 워크스페이스로 두는 스파이크(`spikes\`)는 gate 대상이 아니고 지시서에 적힌 검증 명령을 따른다.
 - 빌드 산출물은 자기 worktree의 `target\`에 둔다. `CARGO_TARGET_DIR`과 `RUSTUP_TOOLCHAIN`을 설정하지 않는다. 내려받은 것, 실행 기록, 로컬 계획 파일처럼 커밋하지 않는 생성물도 `target\` 아래에 둔다. 새 `.gitignore`로 가리지 않는다.
 - "Blocking waiting for file lock"과 gpui 첫 빌드의 긴 시간은 정상이다. 실행 중인 앱이 exe를 잡고 있으면 링크가 실패한다(LNK1104). 테스트가 띄운 프로세스는 테스트가 끝낸다.
