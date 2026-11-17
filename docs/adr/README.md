@@ -37,6 +37,7 @@ ADR(Architecture Decision Record)은 결정 하나를 짧게 적은 기록이다
 | 0006 | `0006-ai-via-acp-three-agents.md` | Claude·Codex·Copilot을 모두 ACP로 연결, 토큰은 다루지 않음 | 제품 책임자 | 2026-11-16 | 승인 |
 | 0007 | `0007-design-ownership-with-codex.md` | 매니저는 경계와 수용 기준만, 구체 설계는 Codex | 제품 책임자 | 2026-11-16 | 승인 |
 | 0008 | `0008-worktree-per-session.md` | 세션별 git worktree, 위치는 `D:\hbstudio-wt` | 제품 책임자 | 2026-11-16 | 승인 |
-| 0009 | `0009-zed-as-reference.md` | appearance·설정·AI 대화는 Zed 기준, 설정은 일곱 개 | 제품 책임자(지시), 매니저(적용) | 2026-11-17 | 승인. 결정 4의 설정 수와 표의 2~4행은 0011로 대체됨 |
+| 0009 | `0009-zed-as-reference.md` | appearance·설정·AI 대화는 Zed 기준, 설정은 일곱 개 | 제품 책임자(지시), 매니저(적용) | 2026-11-17 | 승인. 결정 4의 설정 수와 표의 2~4행은 0011로 대체됨. 결정 6 표의 Q2 행은 0012로 정해짐 |
 | 0010 | `0010-license-check-windows-graph.md` | 라이선스·출처 검사의 범위는 Windows 대상 그래프 | 제품 책임자 | 2026-11-17 | 승인 |
 | 0011 | `0011-codex-two-paths.md` | 에이전트 실행 파일 설정에서 Codex만 경로 둘, 설정은 여덟 개 | 제품 책임자 | 2026-11-17 | 승인 |
+| 0012 | `0012-agent-launch-confirmation.md` | 사용자 MCP 상속은 미검증. 실제 에이전트는 알리고 확인한 뒤에만 띄우고, 격리 옵션은 미검증으로 넘긴다 | 제품 책임자 | 2026-11-17 | 승인 |

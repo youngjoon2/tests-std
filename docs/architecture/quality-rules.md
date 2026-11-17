@@ -74,7 +74,7 @@
 | 확인하지 않은 값 | 실행으로 확인하지 않은 값은 가정 목록(`docs\contracts\assumed-contract.md`)에 올리고, 그 값에 기대는 화면 요소는 "연동 미검증"으로 보인다 |
 | 무엇이 아닌가 | ST-4를 어기는 것이 아니다. hbstudio가 자기 환경 변수를 읽어 동작을 바꾸는 것이 아니고, 자식 프로세스에 정해진 값을 주는 것이다 |
 
-ST-7은 고정 값의 관리 규칙이다. 사용자 MCP 서버 상속을 막는 정책과 실제 수단은 **Q2 미정**이며, 이 규칙이 차단 구현이나 실제 에이전트 실행을 승인하는 것은 아니다(참고서 4.5절·8장 Q2). Claude의 어댑터 `_meta` 전달은 소스에 근거한 결론으로 실행 확인이 필요하다. Codex의 별도 설정 폴더는 별도 로그인이 필요하고, Copilot의 ACP 모드에서 플래그 적용과 MCP 목록 병합은 미확인이다. 어느 수단도 실행으로 확인하지 않았다.
+ST-7은 고정 값의 관리 규칙이다. 사용자 MCP 서버 상속에 대한 정책은 ADR 0012다. 격리 옵션(Claude의 `strictMcpConfig`, Codex의 전용 `CODEX_HOME`·`CODEX_PATH`)은 이 규칙의 고정 값으로 넘기되 미검증으로 표시하고, 실제 에이전트는 사용자가 띄우기 전 확인을 한 뒤에만 띄운다. 이 규칙이 차단을 보장하는 것은 아니다(참고서 4.5절). Claude의 어댑터 `_meta` 전달은 소스에 근거한 결론으로 실행 확인이 필요하다. Codex의 별도 설정 폴더는 별도 로그인이 필요하고, Copilot의 ACP 모드에서 플래그 적용과 MCP 목록 병합은 미확인이다. 어느 수단도 실행으로 확인하지 않았다(T050 스파이크는 세션 전에 멈춰 판단 불가로 닫았다).
 
 **두지 않는 Zed 설정과 이유** (참고서 3.4절)
 
@@ -91,7 +91,7 @@ ST-7은 고정 값의 관리 규칙이다. 사용자 MCP 서버 상속을 막는
 | `agent.default_model`, `agent_servers.<id>.default_mode`, `default_config_options` | 마지막으로 고른 값은 UI 상태다(ST-1). 외부 에이전트의 모델은 에이전트가 가진다 |
 | `agent.tool_permissions` | 권한 정책은 고정이다(셸 기본 거부, 계획 5.4) |
 | `notify_when_agent_waiting`, `play_sound_when_agent_done` | 동작을 고정한다. 출발점은 Zed 기본값(OS 알림 켬, 소리 끔)이다 |
-| `context_servers` | 에이전트에 주는 것은 조회 전용 통로뿐이다(AI-3). 사용자 MCP 서버 상속은 Q2 미정이다 |
+| `context_servers` | 에이전트에 주는 것은 조회 전용 통로뿐이다(AI-3). 사용자 MCP 서버 상속은 막는다고 확인되지 않았다(ADR 0012) |
 | 프로젝트 설정, release channel·OS 블록, 설정 `profiles` | 대상이 Windows 하나이고 설정이 적다 |
 | `reduce_motion`, `accessible_mode` | 지금은 두지 않는다. Windows 시스템 설정을 따를 수 있는지 조사하지 않았다 |
 
