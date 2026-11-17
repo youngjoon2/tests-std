@@ -264,5 +264,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File D:\hbstudio\tools\gate.ps1 -
 | push | 매니저만 한다. 병합할 때마다 `main`과 `coord`를 올린다 |
 | 줄바꿈 | 저장소 설정으로 변환을 끄고 `.gitattributes`는 `* -text`다. git은 아무것도 바꾸지 않는다. 소스는 LF다. 바이트가 중요한 fixture에는 그 성질을 확인하는 테스트를 둔다 |
 | 금지 | `git stash`(worktree끼리 공유된다), gc와 prune, 개발자의 push·fetch·pull·worktree 조작 |
-| Cargo.lock | lock을 건드리는 작업은 한 번에 하나다. 충돌하면 손으로 합치지 않고 다시 생성한다 |
+| Cargo.lock | lock을 바꾸는 작업끼리도 함께 진행할 수 있다. 바꾸는 패키지 항목이 서로 다르고 새 외부 패키지가 겹치지 않을 때다(사용자 결정 2026-11-17. 계획 6.5의 "한 번에 하나"를 바꿨다). 겹치면 한 번에 하나다. 나중에 병합하는 쪽은 재게이트를 받는다(`--locked` 빌드가 lock의 정합을 본다). 충돌하면 손으로 합치지 않고 개발자가 rebase 뒤 다시 생성한다 |
 | 보호 경로 | 지시서가 이름을 적은 경우에만 바뀐다. 매니페스트가 곧 허용된 의존 목록이다 |
