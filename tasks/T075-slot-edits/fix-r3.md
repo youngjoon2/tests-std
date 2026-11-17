@@ -1,6 +1,6 @@
 # T075 r3 수정 전달
 - task: T075-slot-edits | round: 3 | based_on: review-r2.md
-- rebase: 필요 없음(리뷰 때 main dc08277과 충돌 없음. 매니저가 보낼 때 main이 움직였으면 매니저가 이 줄을 고친다)
+- rebase: 필요 없음. 브랜치 `task/T075-slot-edits`의 r2 커밋(c29d767b08426d8cec12c2b63cf1e76a1a39228f)에 이어서 커밋한다(지금 main 4e642fd 위의 시험 병합에 충돌이 없다).
 
 ## 반드시 고칠 결함
 
@@ -41,3 +41,4 @@ review-r2.md의 F1을 그대로 옮긴다.
 - 검증: gate. `. .\ops\env.ps1` 뒤 `powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Brief D:\hbstudio-wt\coord\tasks\T075-slot-edits\brief.md -ChangeBase 93c83413f65ad598046ba4ca2642bcd0c77fd823`
 - 창의 마지막 줄: `REPORT T075 r3 <커밋> gate=PASS|FAIL`
 - 리뷰는 reviewer-hbstudio-2다.
+- 빌드: gate는 `tools\gate.ps1` 그대로 돌린다(이제 `-j 2`). gate 밖에서 직접 돌리는 cargo도 `-j 2`다.
