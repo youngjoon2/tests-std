@@ -109,3 +109,20 @@ input handoff; its public surfaces and region boundary algorithm remain intact.
 
 Full Apache-2.0 text: `assets/LICENSE-GPUI-APACHE`. No GPL crate source is used.
 No OS input, actual clipboard access, or native windows are used by tests.
+
+## T068 combobox
+
+`src/combobox.rs` reuses this kit's menu/list overlay and virtual-row patterns.
+`src/combobox_tests.rs` reuses the headless event and paint observation patterns
+from the kit's menu and input tests. Upstream for these API adaptations is
+<https://github.com/zed-industries/zed>, commit
+`e8bc16acee5ae1937600d571d441c4b5d7b0d288`, Apache-2.0:
+`crates/gpui/examples/popover.rs`,
+`crates/gpui/src/elements/anchored.rs`,
+`crates/gpui/src/elements/uniform_list.rs`,
+`crates/gpui/src/elements/canvas.rs`,
+`crates/gpui/src/elements/text.rs`,
+`crates/gpui/src/style.rs`, `crates/gpui/src/window.rs`, and
+`crates/gpui/src/app/test_context.rs`.
+Candidate validation, value matching, input event coordination and example
+filtering are authored here. No external package or asset was added.

@@ -7,7 +7,9 @@
 use gpui::{prelude::*, *};
 use hbs_ui::{
     Button, InputTextStyle, StatusLabel, StatusTone, TextInput, TextInputEvent, TruncatedLabel,
-    UiAppearance, focus_handle, focus_scope,
+    UiAppearance,
+    combobox::{ComboBox, ComboBoxCandidate, ComboBoxEvent},
+    focus_handle, focus_scope,
     icons::Icon,
     install_text_input_keymap,
     list::VirtualList,
@@ -32,6 +34,56 @@ struct Gallery {
     message: SharedString,
     inputs: [Entity<TextInput>; 3],
     input_labels: [SharedString; 2],
+    combo: Entity<ComboBox>,
+    combo_choice: Option<SharedString>,
+}
+
+// This example owns its search policy. ASCII folding preserves byte positions in
+// the mixed Korean/English labels; the kit only receives validated match ranges.
+fn fruit_candidates(value: &str) -> Vec<ComboBoxCandidate> {
+    const FRUITS: [&str; 20] = [
+        "사과 Apple",
+        "배 Pear",
+        "복숭아 Peach",
+        "포도 Grape",
+        "딸기 Strawberry",
+        "수박 Watermelon",
+        "참외 Melon",
+        "귤 Mandarin",
+        "오렌지 Orange",
+        "레몬 Lemon",
+        "라임 Lime",
+        "바나나 Banana",
+        "파인애플 Pineapple",
+        "망고 Mango",
+        "키위 Kiwi",
+        "체리 Cherry",
+        "자두 Plum",
+        "살구 Apricot",
+        "블루베리 Blueberry",
+        "무화과 Fig",
+    ];
+    let query = value.to_ascii_lowercase();
+    (0..200)
+        .filter_map(|index| {
+            let label = format!(
+                "{} {:02}",
+                FRUITS[index % FRUITS.len()],
+                index / FRUITS.len() + 1
+            );
+            let start = label.to_ascii_lowercase().find(&query)?;
+            let mut candidate = ComboBoxCandidate::new(label.clone(), label);
+            candidate.detail =
+                Some(format!("과일 이름 견본 · 묶음 {}", index / FRUITS.len() + 1).into());
+            if !query.is_empty() {
+                candidate.matches.push(start..start + query.len());
+            }
+            if index % FRUITS.len() == 3 {
+                candidate.disabled_reason = Some("선택 불가 견본".into());
+            }
+            Some(candidate)
+        })
+        .collect()
 }
 
 impl Gallery {
@@ -149,6 +201,61 @@ impl Gallery {
                 }
             });
         }
+        let combo =
+            cx.new(|cx| ComboBox::new(appearance.clone(), InputTextStyle::Ui, 53, window, cx));
+        cx.subscribe_in(
+            &combo,
+            window,
+            |this, combo, event: &ComboBoxEvent, window, cx| {
+                match event {
+                    ComboBoxEvent::Changed(value) => {
+                        let picked = this.combo_choice.take().as_ref() == Some(value);
+                        let result = combo.update(cx, |combo, cx| {
+                            let result =
+                                combo.set_candidates(value.clone(), fruit_candidates(value), cx);
+                            // The caller applies a choice through TextInput::set_value. Its resulting
+                            // Changed event supplies the new batch but keeps the completed choice shut.
+                            if picked {
+                                combo.close(cx);
+                            }
+                            result
+                        });
+                        if let Err(error) = result {
+                            this.message = error.to_string().into();
+                        }
+                    }
+                    ComboBoxEvent::Selected { index, id } => {
+                        let input = combo.read(cx).input();
+                        this.combo_choice =
+                            (input.read(cx).value() != id.as_ref()).then(|| id.clone());
+                        let result = input.update(cx, |input, cx| input.set_value(id, window, cx));
+                        this.message = match result {
+                            Ok(()) => {
+                                format!("과일 후보 {} 선택 · 호출자가 입력 값에 반영", index + 1)
+                                    .into()
+                            }
+                            Err(error) => error.to_string().into(),
+                        };
+                    }
+                    ComboBoxEvent::Confirmed(value) => {
+                        this.message = format!("과일 입력 그대로 확정: {value}").into();
+                    }
+                    ComboBoxEvent::Cancelled => this.message = "과일 입력 취소 사건".into(),
+                    ComboBoxEvent::OpenChanged(_) => {}
+                    ComboBoxEvent::Rejected(error) => this.message = error.to_string().into(),
+                    ComboBoxEvent::RenderFailed(error) => this.message = error.clone(),
+                }
+                cx.notify();
+            },
+        )
+        .detach();
+        combo.read(cx).input().update(cx, |input, cx| {
+            let _ = input.set_placeholder("과일 찾기: 한글 / English · ↓로 열기", window, cx);
+        });
+        let combo_result = combo.update(cx, |combo, cx| {
+            // This initial batch is validated just like batches returned after typing.
+            combo.set_candidates("", fruit_candidates(""), cx)
+        });
         Self {
             appearance,
             focus,
@@ -161,12 +268,17 @@ impl Gallery {
             list,
             splitter,
             first_rem,
-            message: "모든 값은 견본이며 저장하지 않습니다".into(),
+            message: match combo_result {
+                Ok(_) => "모든 값은 견본이며 저장하지 않습니다".into(),
+                Err(error) => error.to_string().into(),
+            },
             inputs,
             input_labels: [
                 "확정 값: 빈 값 / 조합: 없음".into(),
                 "확정 값: 빈 값 / 조합: 없음".into(),
             ],
+            combo,
+            combo_choice: None,
         }
     }
 }
@@ -379,6 +491,12 @@ impl Render for Gallery {
                 "한글 각 English 혼합된 매우 긴 이름 — 전체 이름은 툴팁에서 보입니다",
                 self.appearance.clone(),
             ))
+            .child("과일 콤보박스 · 200개 견본 (포도는 선택 불가)")
+            .child(self.combo.clone())
+            .child("↑↓·PageUp/Down: 후보 강조 · Enter: 강조 후보 / 입력 그대로 확정 · Esc: 닫기")
+            .child(
+                "창 높이를 줄이거나 이 영역을 넘겨 아래 공간이 적을 때 위로 열리는지 확인하세요.",
+            )
             .child("분할선: 끌기 또는 방향키. 목록: 위·아래·Home·End. 탭: 좌·우·Home·End.")
             .child(self.message.clone());
         let mut body = div().flex().flex_1().min_h_0().w_full();
@@ -401,6 +519,12 @@ impl Render for Gallery {
             for input in &self.inputs {
                 restore_hidden_focus(&input.read(cx).focus_handle(cx), &self.focus, window, cx);
             }
+            restore_hidden_focus(
+                &self.combo.read(cx).focus_handle(cx),
+                &self.focus,
+                window,
+                cx,
+            );
             for handle in &self.controls[18..20] {
                 restore_hidden_focus(handle, &self.focus, window, cx);
             }
@@ -554,7 +678,7 @@ mod tests {
                     .is_focused(window)
             )
         });
-        for target in 0..5 {
+        for target in 0..6 {
             cx.simulate_resize(size(px(1120.), px(760.)));
             cx.run_until_parked();
             cx.update(|window, cx| {
@@ -562,8 +686,10 @@ mod tests {
                 let gallery = view.read(cx);
                 let focus = if target < 3 {
                     gallery.inputs[target].read(cx).focus_handle(cx)
-                } else {
+                } else if target < 5 {
                     gallery.controls[18 + target - 3].clone()
+                } else {
+                    gallery.combo.read(cx).focus_handle(cx)
                 };
                 window.focus(&focus, cx);
             });
