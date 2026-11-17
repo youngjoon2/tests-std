@@ -3,9 +3,14 @@ use crate::service::{OpenDocument, Project, ServiceError};
 use gpui::{AppContext, Context, Entity, Subscription, Task};
 use std::{path::PathBuf, sync::Arc};
 
+mod folders;
+pub use folders::{DiscardDocument, FolderChange, FolderStatus};
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WorkspaceError {
     AbsoluteFileRequired(PathBuf),
+    RelativeFileRequired(PathBuf),
+    ProjectNotOpen,
     DocumentNotOpen,
     Superseded,
     FilePicker(String),
@@ -17,6 +22,12 @@ impl std::fmt::Display for WorkspaceError {
             Self::AbsoluteFileRequired(path) => {
                 write!(f, "파일의 절대 경로가 필요합니다: {}", path.display())
             }
+            Self::RelativeFileRequired(path) => write!(
+                f,
+                "프로젝트 아래 상대 파일 경로가 필요합니다: {}",
+                path.display()
+            ),
+            Self::ProjectNotOpen => f.write_str("열린 폴더 없음"),
             Self::DocumentNotOpen => f.write_str("현재 프로젝트에서 열지 않은 문서입니다"),
             Self::Superseded => f.write_str("그사이 프로젝트 또는 열기 요청이 바뀌었습니다"),
             Self::FilePicker(reason) => write!(f, "파일 고르기 실패: {reason}"),
@@ -33,6 +44,8 @@ pub struct Workspace {
     observation: Option<Subscription>,
     opening: Option<Arc<()>>,
     open_error: Option<WorkspaceError>,
+    folder_change: Option<FolderChange>,
+    folder_request: Option<Arc<()>>,
 }
 impl Workspace {
     pub fn project(&self) -> Option<&Entity<Project>> {
@@ -69,6 +82,8 @@ impl Workspace {
             })
         });
         self.project = project;
+        self.folder_change = None;
+        self.folder_request = None;
         self.visible = None;
         self.opening = None;
         self.open_error = None;
@@ -121,6 +136,44 @@ impl Workspace {
                 project
             }
         };
+        self.open_document(project, path, cx)
+    }
+
+    /// T065: preserve the tree's root-relative OsString path. Both file-opening
+    /// entry points use the same latest-request publication and error state.
+    pub fn open_entry(
+        &mut self,
+        relative: PathBuf,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<Entity<OpenDocument>, WorkspaceError>> {
+        let error = if relative.as_os_str().is_empty()
+            || relative
+                .components()
+                .any(|part| !matches!(part, std::path::Component::Normal(_)))
+        {
+            Some(WorkspaceError::RelativeFileRequired(relative.clone()))
+        } else if self.project.is_none() {
+            Some(WorkspaceError::ProjectNotOpen)
+        } else {
+            None
+        };
+        if let Some(error) = error {
+            self.opening = None;
+            self.report_open_error(error.clone(), cx);
+            return Task::ready(Err(error));
+        }
+        let Some(project) = self.project.clone() else {
+            return Task::ready(Err(WorkspaceError::ProjectNotOpen));
+        };
+        self.open_document(project, relative, cx)
+    }
+
+    fn open_document(
+        &mut self,
+        project: Entity<Project>,
+        path: PathBuf,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<Entity<OpenDocument>, WorkspaceError>> {
         let token = Arc::new(());
         self.opening = Some(token.clone());
         self.open_error = None;

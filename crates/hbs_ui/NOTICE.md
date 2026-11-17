@@ -15,7 +15,7 @@ table in the repository's specification and compare each provided value.
 
 ## Lucide 0.577.0
 
-All 13 SVG files and `assets/lucide/LICENSE` are unchanged bytes from upstream
+All 20 SVG files and `assets/lucide/LICENSE` are unchanged bytes from upstream
 <https://github.com/lucide-icons/lucide/releases/tag/0.577.0>.
 Raw sources are `https://raw.githubusercontent.com/lucide-icons/lucide/0.577.0/icons/<file>`
 and `https://raw.githubusercontent.com/lucide-icons/lucide/0.577.0/LICENSE`.
@@ -138,3 +138,18 @@ headless event API patterns from <https://github.com/zed-industries/zed>, commit
 `crates/gpui/src/app/test_context.rs`. Full license: `assets/LICENSE-GPUI-APACHE`.
 The scrollbar geometry, pointer state machine and tests are authored here;
 no upstream scrollbar implementation or GPL source was read or copied.
+
+## T065 explorer icons
+
+Unchanged SVG bytes downloaded from the same Lucide 0.577.0 raw source URL
+above (ISC + Feather MIT). Existing 13 icons remain byte-for-byte unchanged.
+
+| File | SHA-256 |
+|---|---|
+| folder.svg | F0D92B94B797A8AB7D4C4AE33C3236C47F64068351B4E14BDB5014EE42898A39 |
+| folder-open.svg | EE57452B40E71DF310214091DD9DA1941A397C83197B8FF8D7AE66DD4242578B |
+| file.svg | 499039795D7412D67664FF79D2EB6B7412E746B24C18C8FD8ABA383C24DDADA0 |
+| search.svg | 283D371C2E433817BB9C0C8310CAA6C77FA4177C0F4F1168D9C83B97AF7389DC |
+| refresh-cw.svg | 2E10DD403C85A24F163D59FC6151AA21147FE9402E1305DFC8979208CAEE8944 |
+| link.svg | 4F3237183DCAABFAC92F4E94C776A9A9E45C3C5E77A921061A6B34B61EB5413F |
+| chevron-down.svg | 66EA878E72ED3488BB3B464C39DFDCCEE8D1F78E560DCCEA40E5E12DA0E87E87 |

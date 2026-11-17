@@ -25,10 +25,17 @@ pub enum Icon {
     Info,
     Prev,
     Next,
+    Folder,
+    FolderOpen,
+    File,
+    Search,
+    Refresh,
+    Link,
+    Down,
 }
 
 impl Icon {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 20] = [
         Self::Menu,
         Self::Minus,
         Self::Square,
@@ -42,6 +49,13 @@ impl Icon {
         Self::Info,
         Self::Prev,
         Self::Next,
+        Self::Folder,
+        Self::FolderOpen,
+        Self::File,
+        Self::Search,
+        Self::Refresh,
+        Self::Link,
+        Self::Down,
     ];
 
     pub const fn file_name(self) -> &'static str {
@@ -59,6 +73,13 @@ impl Icon {
             Self::Info => "info.svg",
             Self::Prev => "chevron-left.svg",
             Self::Next => "chevron-right.svg",
+            Self::Folder => "folder.svg",
+            Self::FolderOpen => "folder-open.svg",
+            Self::File => "file.svg",
+            Self::Search => "search.svg",
+            Self::Refresh => "refresh-cw.svg",
+            Self::Link => "link.svg",
+            Self::Down => "chevron-down.svg",
         }
     }
 
@@ -77,6 +98,13 @@ impl Icon {
             Self::Info => include_bytes!("../assets/lucide/info.svg"),
             Self::Prev => include_bytes!("../assets/lucide/chevron-left.svg"),
             Self::Next => include_bytes!("../assets/lucide/chevron-right.svg"),
+            Self::Folder => include_bytes!("../assets/lucide/folder.svg"),
+            Self::FolderOpen => include_bytes!("../assets/lucide/folder-open.svg"),
+            Self::File => include_bytes!("../assets/lucide/file.svg"),
+            Self::Search => include_bytes!("../assets/lucide/search.svg"),
+            Self::Refresh => include_bytes!("../assets/lucide/refresh-cw.svg"),
+            Self::Link => include_bytes!("../assets/lucide/link.svg"),
+            Self::Down => include_bytes!("../assets/lucide/chevron-down.svg"),
         }
     }
 
@@ -112,6 +140,13 @@ mod tests {
             (Icon::Info, 294, 3237313235683934726),
             (Icon::Prev, 238, 11736623158361375497),
             (Icon::Next, 237, 14076937793529305852),
+            (Icon::Folder, 342, 15376567016671589867),
+            (Icon::FolderOpen, 401, 281864614651198316),
+            (Icon::File, 373, 10688330105198510855),
+            (Icon::Search, 275, 12639145495968026060),
+            (Icon::Refresh, 392, 2981207847092864130),
+            (Icon::Link, 359, 1720368786764028846),
+            (Icon::Down, 236, 4165691770096967947),
         ];
         assert_eq!(expected.len(), Icon::ALL.len());
         for (icon, size, fingerprint) in expected {

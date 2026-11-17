@@ -18,6 +18,7 @@ members = [
     "crates/hbs_view_diagram",
     "crates/hbs_view_source",
     "crates/hbs_view_settings",
+    "crates/hbs_view_explorer",
 ]
 
 [workspace.package]
