@@ -20,7 +20,7 @@ use gpui::{
     TextAlign, TextRun, UTF16Selection, UnderlineStyle, WeakEntity, Window, WindowId, div, fill,
     font, point, prelude::*, px, relative, size,
 };
-use std::{collections::HashMap, ops::Range};
+use std::{collections::HashMap, ops::Range, rc::Rc};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InputTextStyle {
@@ -93,6 +93,7 @@ pub struct TextInput {
     role: InputTextStyle,
     buffer: InputBuffer,
     value: SharedString,
+    value_version: Rc<()>,
     placeholder: SharedString,
     disabled: bool,
     dragging: bool,
@@ -180,6 +181,7 @@ impl TextInput {
             role,
             buffer: InputBuffer::default(),
             value: "".into(),
+            value_version: Rc::new(()),
             placeholder: "".into(),
             disabled: false,
             dragging: false,
@@ -218,6 +220,16 @@ impl TextInput {
     }
     pub fn is_disabled(&self) -> bool {
         self.disabled
+    }
+
+    // Composite controls must leave both preedit and an unfinished focus handoff
+    // to the input/native path, including after a RESULTSTR cleared the preedit.
+    pub(crate) fn blocks_composite_keys(&self) -> bool {
+        self.buffer.composing() || self.pending.is_some()
+    }
+
+    pub(crate) fn value_version(&self) -> Rc<()> {
+        self.value_version.clone()
     }
 
     /// Caller-driven replacement; rejects while composing instead of losing preedit.
@@ -283,6 +295,7 @@ impl TextInput {
                 let value = self.buffer.value();
                 if self.value.as_ref() != value {
                     self.value = value.into();
+                    self.value_version = Rc::new(());
                     cx.emit(TextInputEvent::Changed(self.value.clone()));
                 }
                 self.rebuild(window, cx);

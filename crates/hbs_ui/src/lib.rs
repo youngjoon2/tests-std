@@ -2,6 +2,7 @@
 
 mod appearance;
 mod button;
+pub mod combobox;
 mod focus;
 pub mod icons;
 mod input_buffer;
