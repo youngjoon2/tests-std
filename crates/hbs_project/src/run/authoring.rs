@@ -54,6 +54,26 @@ impl RunModel {
         input: MockRun,
         now: Duration,
     ) -> impl std::future::Future<Output = Result<RunId, RunError>> + use<'a> {
+        self.start_authoring_inner(snapshot, input, now, None)
+    }
+
+    pub fn start_authoring_debug<'a>(
+        &'a mut self,
+        snapshot: &AuthoringSnapshot,
+        input: MockRun,
+        options: DebugStart,
+        now: Duration,
+    ) -> impl std::future::Future<Output = Result<RunId, RunError>> + use<'a> {
+        self.start_authoring_inner(snapshot, input, now, Some(options))
+    }
+
+    fn start_authoring_inner<'a>(
+        &'a mut self,
+        snapshot: &AuthoringSnapshot,
+        input: MockRun,
+        now: Duration,
+        debug: Option<DebugStart>,
+    ) -> impl std::future::Future<Output = Result<RunId, RunError>> + use<'a> {
         let snapshot = snapshot.clone();
         async move {
             self.authoring_start_availability(&snapshot)?;
@@ -74,7 +94,10 @@ impl RunModel {
                     bytes: Arc::from(snapshot.saved_source.as_bytes()),
                 }),
             };
-            self.start_owned(source, input, now).await
+            let debug = debug
+                .map(|options| self.debug_launch(&source, &plan.document, options))
+                .transpose()?;
+            self.start_owned(source, input, now, debug).await
         }
     }
 }

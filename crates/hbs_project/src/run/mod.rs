@@ -6,6 +6,9 @@ mod authoring;
 mod backend;
 mod changes;
 mod codec;
+mod debug;
+mod debug_bridge;
+pub use debug::*;
 mod events;
 mod store;
 pub use authoring::{
@@ -71,6 +74,7 @@ pub enum StartState {
     Started,
     NotStarted(hbs_hilbench::JobRejection),
     Unavailable(Unavailable),
+    DebugUnavailable(hbs_hilbench::DebugUnavailable),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -129,6 +133,10 @@ pub struct RunRecord {
     /// Retained until a successful summary or explicit user forget. Terminal
     /// records with failed summaries survive subsequent starts in this vector.
     pub retained: bool,
+    pub debug_start: Option<DebugStartMetadata>,
+    pub debug: Option<Arc<LiveRunSnapshot>>,
+    /// Debug setup failures must not erase an accepted job or its ordinary observation.
+    pub debug_error: Option<DebugError>,
 }
 
 impl RunRecord {
@@ -163,6 +171,7 @@ pub enum RunError {
     IdentifierExhausted,
     WrongModel,
     Authoring(Box<AuthoringRunError>),
+    Debug(Box<DebugError>),
 }
 impl std::fmt::Display for RunError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -180,6 +189,7 @@ impl From<Unavailable> for RunError {
 pub struct RunSnapshot {
     pub records: Vec<RunRecord>,
     pub storage_error: Option<StoreError>,
+    pub debug_support: DebugSupport,
 }
 
 /// Read while a model operation is awaiting a response. Event consumption never
@@ -191,10 +201,16 @@ pub struct RunObserver {
 }
 impl RunObserver {
     pub fn snapshot(&self) -> RunSnapshot {
-        match self.state.lock() {
+        let mut snapshot = match self.state.lock() {
             Ok(state) => state.clone(),
             Err(error) => error.into_inner().clone(),
+        };
+        if !matches!(self.connection().state, ConnectionState::Connected)
+            && matches!(snapshot.debug_support, DebugSupport::Client(_))
+        {
+            snapshot.debug_support = DebugSupport::NotConnected;
         }
+        snapshot
     }
     pub fn connection(&self) -> ConnectionSnapshot {
         self.hub.snapshot()
@@ -273,6 +289,10 @@ pub struct RunModel {
     connected: bool,
     observer: RunObserver,
     owner: Arc<()>,
+    executable: Option<PathBuf>,
+    debug_knowledge: Option<Arc<crate::knowledge::LoadedKnowledge>>,
+    debug_assessment: Option<hbs_hilbench::DebugAvailability>,
+    live_runs: Vec<(RunId, debug::LiveRun)>,
 }
 
 impl RunModel {
@@ -305,6 +325,10 @@ impl RunModel {
             connected: false,
             observer,
             owner: Arc::new(()),
+            executable: None,
+            debug_knowledge: None,
+            debug_assessment: None,
+            live_runs: Vec::new(),
         };
         match Store::open(directory, &model.workspace) {
             Ok((store, saved)) => {
@@ -350,10 +374,18 @@ impl RunModel {
     pub fn observer(&self) -> RunObserver {
         self.observer.clone()
     }
-    fn publish(&self) {
+    fn publish(&mut self) {
+        for record in &mut self.records {
+            record.debug = self
+                .live_runs
+                .iter()
+                .find(|(id, _)| *id == record.id)
+                .map(|(_, run)| Arc::new(run.snapshot()));
+        }
         self.observer.publish(RunSnapshot {
             records: self.records.clone(),
             storage_error: self.storage_error.clone(),
+            debug_support: self.debug_support(),
         });
     }
     pub fn connection(&self) -> ConnectionSnapshot {
@@ -422,6 +454,9 @@ impl RunModel {
         }
         self.stop_observing();
         self.connected = false;
+        self.debug_assessment = None;
+        self.executable = executable.clone();
+        self.publish();
         self.backend.close().await.map_err(RunError::Close)?;
         self.hub
             .wait_detached()
@@ -436,6 +471,8 @@ impl RunModel {
             .map_err(|_| RunError::DriverStopped)?;
         self.backend.prepare().await?;
         self.connected = true;
+        self.assess_debug();
+        self.publish();
         self.session_ready()
     }
 
@@ -512,7 +549,7 @@ impl RunModel {
             if input.script != disk.path() {
                 return Err(RunError::ScriptMismatch);
             }
-            self.start_owned(source, input, now).await
+            self.start_owned(source, input, now, None).await
         }
     }
 
@@ -521,7 +558,9 @@ impl RunModel {
         source: RunSource,
         input: MockRun,
         now: Duration,
+        debug: Option<debug::DebugLaunch>,
     ) -> Result<RunId, RunError> {
+        let debug_knowledge = debug.as_ref().map(|_| self.debug_ready()).transpose()?;
         for path in std::iter::once(&input.script)
             .chain(input.bench_config.iter())
             .chain(input.elf_path.iter())
@@ -557,18 +596,62 @@ impl RunModel {
             summary_evidence: Evidence::default(),
             disagreement: None,
             retained: true,
+            debug_start: debug.as_ref().map(|d| d.metadata.clone()),
+            debug: None,
+            debug_error: None,
         });
         let index = self.records.len() - 1;
         self.persist()?;
-        let pending = match self.backend.start(input) {
-            Ok(pending) => pending,
-            Err(error) => {
-                self.records[index].start = StartState::Unavailable(error.clone());
-                self.records[index].retained = false;
-                self.persist()?;
-                return Err(error.into());
-            }
-        };
+        let pending =
+            match if let Some((launch, knowledge)) = debug.as_ref().zip(debug_knowledge.as_ref()) {
+                self.backend
+                    .start_debug(
+                        knowledge.snapshot.capabilities(),
+                        input,
+                        hbs_hilbench::DebugOptions {
+                            pause_on_entry: launch.metadata.pause_on_entry,
+                            breakpoints: debug_bridge::breakpoints(&launch.metadata.breakpoints),
+                        },
+                    )
+                    .map(|pending| {
+                        Box::pin(async move {
+                            let response = pending.await;
+                            let call = response.request.call;
+                            JobResponse {
+                                request: StartRecord {
+                                    call: JobRecord {
+                                        feature: Feature::Start,
+                                        workspace: call.workspace,
+                                        protocol_version: call.protocol_version,
+                                        tool: call.tool,
+                                        arguments: call.arguments,
+                                    },
+                                    input: response.request.input,
+                                    sent_script: response.request.sent_script,
+                                },
+                                outcome: response.outcome,
+                                response: response.response,
+                                contracts: response.contracts,
+                            }
+                        }) as JobPending<StartRecord, StartOutcome>
+                    })
+                    .map_err(|error| {
+                        self.records[index].start = StartState::DebugUnavailable(error.clone());
+                        RunError::from(DebugError::Client(error))
+                    })
+            } else {
+                self.backend.start(input).map_err(|error| {
+                    self.records[index].start = StartState::Unavailable(error.clone());
+                    RunError::from(error)
+                })
+            } {
+                Ok(pending) => pending,
+                Err(error) => {
+                    self.records[index].retained = false;
+                    self.persist()?;
+                    return Err(error);
+                }
+            };
         let mut guard = StartWait {
             state: &mut self.records[index].start,
             observer: self.observer.clone(),
@@ -583,12 +666,35 @@ impl RunModel {
             StartOutcome::Started(job) => {
                 let record = &mut self.records[index];
                 record.start = StartState::Started;
-                record.job = Some(job.id);
-                record.status = Some(job.status);
+                record.job = Some(job.id.clone());
+                record.status = Some(job.status.clone());
                 record.observation = Observation::Watching;
                 self.observing = Some(id);
                 // Even terminal start replies need a get snapshot for SUMMARY.
                 self.next_query = Some(now);
+                if let Some(launch) = debug {
+                    match self.attach_debug(
+                        id,
+                        &job.id,
+                        launch.plan,
+                        &launch.metadata.breakpoints,
+                        Some(true),
+                    ) {
+                        Ok(()) => match job.debug() {
+                            Ok(Some(value)) => {
+                                self.live_mut(id)?.observe(job.id.as_str(), &value);
+                            }
+                            Ok(None) => {}
+                            Err(error) => {
+                                self.live_mut(id)?.error = Some(DebugError::StartSnapshot(error))
+                            }
+                        },
+                        Err(RunError::Debug(error)) => {
+                            self.records[index].debug_error = Some(*error)
+                        }
+                        Err(error) => return Err(error),
+                    };
+                }
             }
             StartOutcome::NotStarted(reason) => {
                 self.records[index].start = StartState::NotStarted(reason);
@@ -667,6 +773,14 @@ impl RunModel {
         // snapshots need no per-second disk write; the start record blocks.
         if record.terminal_observed() || matches!(record.observation, Observation::NotFound(_)) {
             self.persist()?;
+        }
+        if let Some(GetJobOutcome::Snapshot(snapshot)) = self.records[index].last_query.clone()
+            && let Err(error) = self.observe_debug_job(id, &snapshot).await
+        {
+            match error {
+                RunError::Debug(error) => self.records[index].debug_error = Some(*error),
+                error => return Err(error),
+            }
         }
         self.publish();
         if observed_terminal_now {
@@ -779,6 +893,7 @@ impl RunModel {
             self.stop_observing();
         }
         let record = self.records.remove(index);
+        self.live_runs.retain(|(key, _)| *key != id);
         self.publish();
         Ok(record)
     }
@@ -786,6 +901,8 @@ impl RunModel {
     pub async fn close(&mut self) -> Result<(), RunError> {
         self.stop_observing();
         self.connected = false;
+        self.debug_assessment = None;
+        self.publish();
         self.backend.close().await.map_err(RunError::Close)
     }
 }

@@ -1,5 +1,9 @@
 use super::*;
 use futures::{Stream, future::BoxFuture};
+use hbs_hilbench::{
+    Capabilities, DebugAvailability, DebugControl, DebugControlOutcome, DebugEventsOutcome,
+    DebugEventsRequest, DebugOptions, DebugRecord, DebugStartRecord, DebugUnavailable,
+};
 use hbs_hilbench::{Session, SessionRequest};
 use hbs_rpc::mcp::McpEvent;
 use std::{pin::Pin, sync::MutexGuard};
@@ -27,6 +31,25 @@ pub(super) trait Backend: Send {
         input: MockRun,
     ) -> Result<JobPending<StartRecord, StartOutcome>, Unavailable>;
     fn get(&mut self, id: JobId) -> Result<JobPending<JobRecord, GetJobOutcome>, Unavailable>;
+    fn debug_availability(&self, capabilities: &Capabilities) -> DebugAvailability;
+    fn start_debug(
+        &mut self,
+        capabilities: &Capabilities,
+        input: MockRun,
+        options: DebugOptions,
+    ) -> Result<JobPending<DebugStartRecord, StartOutcome>, DebugUnavailable>;
+    fn debug_control(
+        &mut self,
+        capabilities: &Capabilities,
+        id: JobId,
+        control: DebugControl,
+    ) -> Result<JobPending<DebugRecord, DebugControlOutcome>, DebugUnavailable>;
+    fn debug_events(
+        &mut self,
+        capabilities: &Capabilities,
+        id: JobId,
+        request: DebugEventsRequest,
+    ) -> Result<JobPending<DebugRecord, DebugEventsOutcome>, DebugUnavailable>;
     fn cancel(&mut self, id: JobId) -> Result<JobPending<JobRecord, CancelOutcome>, Unavailable>;
     fn summary(
         &mut self,
@@ -82,9 +105,63 @@ impl Client {
             contracts: Feature::Start.contracts(),
         }
     }
+    fn debug_missing(&self) -> DebugUnavailable {
+        DebugUnavailable {
+            reason: Box::new(hbs_hilbench::DebugUnavailableReason::Request(
+                self.missing().reason,
+            )),
+            capability: None,
+            workspace: self.workspace.clone(),
+            tool_list: None,
+            contracts: hbs_hilbench::DebugFeature::Start.contracts(),
+        }
+    }
 }
 
 impl Backend for Client {
+    fn debug_availability(&self, capabilities: &Capabilities) -> DebugAvailability {
+        match lock(&self.session).as_ref() {
+            Some(session) => session.debug_availability(capabilities),
+            None => DebugAvailability {
+                raw: None,
+                result: Err(*self.debug_missing().reason),
+                contracts: hbs_hilbench::DebugFeature::Start.contracts(),
+            },
+        }
+    }
+    fn start_debug(
+        &mut self,
+        capabilities: &Capabilities,
+        input: MockRun,
+        options: DebugOptions,
+    ) -> Result<JobPending<DebugStartRecord, StartOutcome>, DebugUnavailable> {
+        lock(&self.session)
+            .as_mut()
+            .ok_or_else(|| self.debug_missing())?
+            .start_debug_mock(capabilities, input, options)
+    }
+    fn debug_control(
+        &mut self,
+        capabilities: &Capabilities,
+        id: JobId,
+        control: DebugControl,
+    ) -> Result<JobPending<DebugRecord, DebugControlOutcome>, DebugUnavailable> {
+        lock(&self.session)
+            .as_mut()
+            .ok_or_else(|| self.debug_missing())?
+            .debug_control(capabilities, id, control)
+    }
+    fn debug_events(
+        &mut self,
+        capabilities: &Capabilities,
+        id: JobId,
+        request: DebugEventsRequest,
+    ) -> Result<JobPending<DebugRecord, DebugEventsOutcome>, DebugUnavailable> {
+        lock(&self.session)
+            .as_mut()
+            .ok_or_else(|| self.debug_missing())?
+            .debug_events(capabilities, id, request)
+    }
     fn connect(
         &mut self,
         executable: Option<PathBuf>,
