@@ -26,12 +26,45 @@ fn receive(input: &mut impl BufRead, journal: &mut impl Write) -> Option<Value> 
 pub fn entry() {
     // The parent chooses this test by name and supplies a plan in its own target
     // directory. Ordinary cargo test runs never find that file in crate cwd.
-    let Ok(bytes) = std::fs::read("acp-fixture-plan.json") else {
+    let plan_path = std::env::var_os("HBS_TEST_ACP_PLAN")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| "acp-fixture-plan.json".into());
+    let Ok(bytes) = std::fs::read(plan_path) else {
         return;
     };
     let plan: Value = serde_json::from_slice(&bytes).unwrap();
+    if let Some(names) = plan["observe_env"].as_array() {
+        let observed: serde_json::Map<_, _> = names
+            .iter()
+            .map(|name| {
+                let name = name.as_str().unwrap();
+                (
+                    name.to_owned(),
+                    std::env::var_os(name)
+                        .map(|value| json!(value.to_str().unwrap()))
+                        .unwrap_or(Value::Null),
+                )
+            })
+            .collect();
+        std::fs::write("environment.json", serde_json::to_vec(&observed).unwrap()).unwrap();
+    }
     let mut input = io::stdin().lock();
-    let mut journal = std::fs::File::create("received.jsonl").unwrap();
+    if let Some(paths) = plan["require_files"].as_array() {
+        for path in paths {
+            assert!(std::path::Path::new(path.as_str().unwrap()).is_file());
+        }
+    }
+    if let Some(path) = plan["startup_probe"].as_str() {
+        let mut entries: Vec<_> = std::fs::read_dir(".")
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_str().unwrap().to_owned())
+            .collect();
+        entries.sort();
+        let observation = json!({"cwd":std::env::current_dir().unwrap(),"entries":entries,"pid":std::process::id()});
+        std::fs::write(path, observation.to_string()).unwrap();
+    }
+    let mut journal =
+        std::fs::File::create(plan["journal"].as_str().unwrap_or("received.jsonl")).unwrap();
     let mut turns = 0;
     while let Some(request) = receive(&mut input, &mut journal) {
         match request["method"].as_str().unwrap() {
@@ -60,6 +93,32 @@ pub fn entry() {
             }
             "session/prompt" => {
                 for step in plan["turns"][turns].as_array().unwrap() {
+                    if let Some(check) = step.get("assert_file") {
+                        assert_eq!(
+                            std::fs::read(check["path"].as_str().unwrap()).unwrap(),
+                            check["content"].as_str().unwrap().as_bytes()
+                        );
+                    }
+                    if let Some(write) = step.get("write") {
+                        std::fs::write(
+                            write["path"].as_str().unwrap(),
+                            write["content"].as_str().unwrap(),
+                        )
+                        .unwrap();
+                    }
+                    if let Some(path) = step["mkdir"].as_str() {
+                        std::fs::create_dir_all(path).unwrap();
+                    }
+                    if let Some(path) = step["remove"].as_str() {
+                        std::fs::remove_file(path).unwrap();
+                    }
+                    if let Some(rename) = step.get("rename") {
+                        std::fs::rename(
+                            rename["from"].as_str().unwrap(),
+                            rename["to"].as_str().unwrap(),
+                        )
+                        .unwrap();
+                    }
                     if let Some(raw) = step["send"].as_str() {
                         send(raw);
                     }
@@ -114,7 +173,10 @@ pub fn entry() {
 
 #[test]
 pub fn descendant() {
-    if !std::path::Path::new("acp-fixture-plan.json").exists() {
+    let plan_path = std::env::var_os("HBS_TEST_ACP_PLAN")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| "acp-fixture-plan.json".into());
+    if !plan_path.exists() {
         return;
     }
     println!("descendant-ready");

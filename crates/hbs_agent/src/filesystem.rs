@@ -16,6 +16,8 @@ mod windows;
 
 mod resync;
 pub(crate) use resync::resync;
+mod snapshot;
+pub(crate) use snapshot::OwnedSnapshot;
 
 #[cfg(windows)]
 use windows::DirectoryEntry;
@@ -251,7 +253,7 @@ pub(crate) struct OwnedGuard {
     marker: File,
 }
 
-fn same_name(actual: &OsStr, expected: &str) -> Result<bool, std::io::Error> {
+pub(crate) fn same_name(actual: &OsStr, expected: &str) -> Result<bool, std::io::Error> {
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt;
@@ -385,7 +387,10 @@ fn write_bytes(mut file: &File, path: &Path, bytes: &[u8]) -> Result<(), Workspa
     file.sync_all().map_err(|e| WorkspaceError::io(path, e))
 }
 
-pub(crate) fn prepare(root: &Path, attachments: &[Attachment]) -> Result<(), WorkspaceError> {
+fn prepare_directory(
+    root: &Path,
+    attachments: &[Attachment],
+) -> Result<DirectoryGuard, WorkspaceError> {
     validate_attachments(root, attachments)?;
     let guard = DirectoryGuard::acquire(root, false)?;
     checkpoint("prepare_pinned", root);
@@ -396,15 +401,28 @@ pub(crate) fn prepare(root: &Path, attachments: &[Attachment]) -> Result<(), Wor
     // The first create is relative to the actual root object, including the interval in
     // which the empty root could be changed to a reparse point using attribute-only access.
     checkpoint("before_marker_create", root);
-    let marker = create_new(root, &guard, WORKSPACE_MARKER)?;
+    Ok(guard)
+}
+
+fn initialize_marker(
+    root: &Path,
+    guard: &DirectoryGuard,
+    marker: &File,
+) -> Result<(), WorkspaceError> {
     check_directory(guard.root_file(root)?, root)?;
+    write_bytes(
+        marker,
+        &root.join(WORKSPACE_MARKER),
+        &marker_bytes(root, guard)?,
+    )
+}
+
+pub(crate) fn prepare(root: &Path, attachments: &[Attachment]) -> Result<(), WorkspaceError> {
+    let guard = prepare_directory(root, attachments)?;
+    let marker = create_new(root, &guard, WORKSPACE_MARKER)?;
     // Keep the marker open (no DELETE sharing) until all writes finish. Every ancestor
     // and the root then contains a pinned child and cannot become an empty junction.
-    write_bytes(
-        &marker,
-        &root.join(WORKSPACE_MARKER),
-        &marker_bytes(root, &guard)?,
-    )?;
+    initialize_marker(root, &guard, &marker)?;
     for attachment in attachments {
         let file = create_new(root, &guard, &attachment.name)?;
         write_bytes(
@@ -414,6 +432,41 @@ pub(crate) fn prepare(root: &Path, attachments: &[Attachment]) -> Result<(), Wor
         )?;
     }
     Ok(())
+}
+
+/// The conversation starts with no attachments. A failed marker write can therefore
+/// dispose its only created object without requiring a valid marker to authorize it.
+pub(crate) fn prepare_empty_for_conversation(
+    root: &Path,
+) -> Result<(), crate::workspace::EmptyPreparationError> {
+    #[cfg(windows)]
+    {
+        let guard = prepare_directory(root, &[])?;
+        let path = root.join(WORKSPACE_MARKER);
+        let marker =
+            windows::create_owned_file(guard.root_file(root)?, OsStr::new(WORKSPACE_MARKER))
+                .map_err(|e| WorkspaceError::io(&path, e))?;
+        checkpoint("prepare_empty_marker_created", &path);
+        if let Err(cause) = initialize_marker(root, &guard, &marker) {
+            checkpoint("prepare_empty_marker_failed", &path);
+            return Err(crate::workspace::EmptyPreparationError {
+                cause,
+                cleanup: Some(snapshot::dispose_created(marker, &path, &guard).map_err(Box::new)),
+            });
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        Err(WorkspaceError::io(
+            root,
+            std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                "conversation workspace preparation requires handle-relative file operations",
+            ),
+        )
+        .into())
+    }
 }
 
 pub(crate) fn guard_owned(root: &Path) -> Result<OwnedGuard, WorkspaceError> {

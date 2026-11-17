@@ -48,7 +48,14 @@ pub struct Fixture {
 }
 impl Fixture {
     pub async fn start(plan: Value) -> Self {
+        Self::start_with(|_| plan, Vec::new()).await
+    }
+    pub async fn start_with(
+        build: impl FnOnce(&Path) -> Value,
+        environment: Vec<(std::ffi::OsString, std::ffi::OsString)>,
+    ) -> Self {
         let cwd = bounded::directory("fixture 공백").canonicalize().unwrap();
+        let plan = build(&cwd);
         std::fs::write(cwd.join("acp-fixture-plan.json"), plan.to_string()).unwrap();
         let (client, events) = Client::launch(Launch {
             executable: std::env::current_exe().unwrap(),
@@ -56,6 +63,8 @@ impl Fixture {
                 .map(Into::into)
                 .into(),
             workspace: cwd.clone(),
+            environment,
+            confirmation: Some(LaunchConfirmation::UserConfirmedMcpInheritance),
         })
         .await
         .unwrap();
@@ -73,7 +82,10 @@ impl Fixture {
     pub async fn open(&mut self) -> (Initialization, SessionInfo) {
         let pending = self.client().initialize().unwrap();
         let initialization = drive(&mut self.events, pending).await.0.unwrap();
-        let pending = self.client().new_session().unwrap();
+        let pending = self
+            .client()
+            .new_session(SessionOptions::default())
+            .unwrap();
         let session = drive(&mut self.events, pending).await.0.unwrap();
         (initialization, session)
     }
@@ -108,8 +120,9 @@ pub async fn drive<T>(events: &mut Events, future: impl Future<Output = T>) -> (
     futures::pin_mut!(future);
     let mut seen = Vec::new();
     let result = poll_fn(|cx| {
-        // Drain ordered notifications before returning the result; neither
-        // sleep nor a product timeout is needed for the scripted peer's barriers.
+        // This is only a best-effort drain, not an ordering guarantee between
+        // response and event delivery (interface 10 / T046 decision 23).
+        // Assertions about events must wait for those events independently.
         while let Poll::Ready(Some(event)) = events.poll_next_unpin(cx) {
             seen.push(event);
         }

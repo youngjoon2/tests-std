@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 hbs_doc.workspace = true
 hbs_rpc.workspace = true
+hbs_knowledge_mcp = { path = "../hbs_knowledge_mcp" }
 serde_json = { version = "=1.0.154", features = ["preserve_order", "raw_value"] }
 futures = { version = "=0.3.34", default-features = false, features = ["std", "async-await"] }
 

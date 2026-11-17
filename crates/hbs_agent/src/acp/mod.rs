@@ -55,6 +55,7 @@ struct State {
     session: Option<SessionInfo>,
     opening_response: Option<Response>,
     active: Option<Active>,
+    turn_cancelled: bool,
     permissions: BTreeMap<PermissionToken, PendingPermission>,
     peer_ids: BTreeMap<Id, Option<WriteReceipt>>,
     next_token: u64,
@@ -123,12 +124,15 @@ pub struct Client {
 }
 impl Client {
     pub async fn launch(launch: Launch) -> Result<(Self, Events), Error> {
+        if launch.confirmation.is_none() {
+            return Err(Error::new(ErrorKind::LaunchNotConfirmed));
+        }
         // Transport retains its original distinct path errors. No vendor lookup.
         let (connection, events) = hbs_rpc::connect(LaunchSpec {
             executable: launch.executable,
             args: launch.args,
             cwd: launch.workspace.clone(),
-            environment: Environment::InheritAndOverride(Vec::new()),
+            environment: Environment::InheritAndOverride(launch.environment),
             termination: Termination::OwnedTree,
         })
         .await?;
@@ -140,6 +144,7 @@ impl Client {
             session: None,
             opening_response: None,
             active: None,
+            turn_cancelled: false,
             permissions: BTreeMap::new(),
             peer_ids: BTreeMap::new(),
             next_token: 1,
@@ -155,6 +160,21 @@ impl Client {
             .connection
             .as_ref()
             .and_then(Connection::end_reason)
+    }
+    /// The session is open and its transport has not ended. An active turn
+    /// still prevents starting another prompt.
+    pub fn is_usable(&self) -> bool {
+        let state = lock(&self.state);
+        state.phase == Phase::Ready
+            && state
+                .connection
+                .as_ref()
+                .is_some_and(|c| c.end_reason().is_none())
+    }
+    /// Cancellation of the current or most recently started prompt, including
+    /// automatic policy cancellation. Reset only when a new prompt is queued.
+    pub fn is_cancelled(&self) -> bool {
+        lock(&self.state).turn_cancelled
     }
     pub fn initialize(
         &mut self,
@@ -199,7 +219,10 @@ impl Client {
         }
         .boxed())
     }
-    pub fn new_session(&mut self) -> Result<BoxFuture<'static, Result<SessionInfo, Error>>, Error> {
+    pub fn new_session(
+        &mut self,
+        options: SessionOptions,
+    ) -> Result<BoxFuture<'static, Result<SessionInfo, Error>>, Error> {
         let mut state = lock(&self.state);
         if state.phase != Phase::Initialized {
             return Err(Error::new(ErrorKind::WrongPhase));
@@ -208,7 +231,7 @@ impl Client {
             .workspace
             .to_str()
             .ok_or_else(|| Error::new(ErrorKind::WorkspaceNotUnicode))?;
-        let params = wire::value(json!({"cwd":cwd,"mcpServers":[]}))?;
+        let params = wire::session_params(cwd, &options)?;
         state.phase = Phase::Opening;
         let pending = state
             .connection()?
@@ -277,6 +300,7 @@ impl Client {
             response: pending.clone(),
             cancelled: false,
         });
+        state.turn_cancelled = false;
         let observer = Arc::downgrade(&self.state);
         Ok(async move {
             let result = receive(pending).await.and_then(wire::turn);
@@ -433,6 +457,7 @@ fn cancel(state: &mut State) -> Result<BoxFuture<'static, Cancellation>, Error> 
         return Err(Error::new(ErrorKind::AlreadyCancelled));
     }
     active.cancelled = true;
+    state.turn_cancelled = true;
     let session = state
         .session
         .as_ref()

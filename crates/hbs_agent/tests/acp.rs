@@ -43,7 +43,7 @@ fn handshake_raw_fields_updates_and_all_stop_reasons() {
             .collect();
         let mut fixture = Fixture::start(plan(json!(turns))).await;
         assert!(matches!(
-            fixture.client().new_session(),
+            fixture.client().new_session(SessionOptions::default()),
             Err(Error {
                 kind: ErrorKind::WrongPhase,
                 ..
@@ -61,7 +61,12 @@ fn handshake_raw_fields_updates_and_all_stop_reasons() {
         assert_eq!(session.id, "synthetic-session");
         assert!(session.response.raw().contains(r#""x":1,"x":2"#));
         assert!(fixture.client().initialize().is_err());
-        assert!(fixture.client().new_session().is_err());
+        assert!(
+            fixture
+                .client()
+                .new_session(SessionOptions::default())
+                .is_err()
+        );
         let expected = [
             StopReason::EndTurn,
             StopReason::MaxTokens,
@@ -131,6 +136,8 @@ fn launch_errors_are_original_and_do_not_fallback() {
                 executable: executable.clone(),
                 args: Vec::new(),
                 workspace: cwd.clone(),
+                environment: Vec::new(),
+                confirmation: Some(LaunchConfirmation::UserConfirmedMcpInheritance),
             })
             .await
             .err()
@@ -179,7 +186,10 @@ fn startup_mismatch_authentication_errors_and_duplicates_close_tree() {
             let initialized = drive(&mut fixture.events, pending).await.0;
             let error = if case == 2 || case == 4 {
                 initialized.unwrap();
-                let pending = fixture.client().new_session().unwrap();
+                let pending = fixture
+                    .client()
+                    .new_session(SessionOptions::default())
+                    .unwrap();
                 drive(&mut fixture.events, pending).await.0.unwrap_err()
             } else {
                 initialized.unwrap_err()
@@ -218,7 +228,12 @@ fn startup_mismatch_authentication_errors_and_duplicates_close_tree() {
             assert!(error.message.is_some());
             assert!(error.cleanup.as_ref().unwrap().is_ok());
             assert!(fixture.client().initialize().is_err());
-            assert!(fixture.client().new_session().is_err());
+            assert!(
+                fixture
+                    .client()
+                    .new_session(SessionOptions::default())
+                    .is_err()
+            );
             assert!(fixture.client().prompt(&text_prompt()).is_err());
             assert_eq!(
                 journal(&fixture.cwd).len(),
@@ -781,7 +796,10 @@ fn updates_after_session_response_do_not_depend_on_future_poll_order() {
         let mut fixture = Fixture::start(p).await;
         let pending = fixture.client().initialize().unwrap();
         drive(&mut fixture.events, pending).await.0.unwrap();
-        let pending = fixture.client().new_session().unwrap();
+        let pending = fixture
+            .client()
+            .new_session(SessionOptions::default())
+            .unwrap();
         // ACP 4.1 explicitly permits idle updates after session creation.
         // Do not poll session/new's future until the update has been classified.
         loop {
@@ -796,5 +814,214 @@ fn updates_after_session_response_do_not_depend_on_future_poll_order() {
         }
         pending.await.unwrap();
         assert_eq!(fixture.finish().await.len(), 2);
+    });
+}
+
+#[test]
+fn launch_requires_confirmation_before_any_process_validation() {
+    let _serial = serial();
+    if bounded::supervise("acp-tests") {
+        return;
+    }
+    block_on(async {
+        // T046 decision 11 / ADR 0012: no remembered or implicit confirmation.
+        let error = Client::launch(Launch {
+            executable: "never-launched.exe".into(),
+            args: Vec::new(),
+            workspace: bounded::directory("not-confirmed"),
+            environment: Vec::new(),
+            confirmation: None,
+        })
+        .await
+        .err()
+        .unwrap();
+        assert!(matches!(error.kind, ErrorKind::LaunchNotConfirmed));
+        assert!(error.cleanup.is_none());
+    });
+}
+
+#[test]
+fn session_options_and_environment_preserve_caller_values_without_defaults() {
+    let _serial = serial();
+    if bounded::supervise("acp-tests") {
+        return;
+    }
+    block_on(async {
+        for supplied in [false, true] {
+            let environment = if supplied {
+                vec![(
+                    "HBS_SYNTHETIC_LAUNCH_VALUE".into(),
+                    "synthetic value 한글".into(),
+                )]
+            } else {
+                Vec::new()
+            };
+            let mut fixture = Fixture::start_with(
+                |_| {
+                    let mut p = plan(json!([]));
+                    p["observe_env"] = json!(["HBS_SYNTHETIC_LAUNCH_VALUE"]);
+                    p
+                },
+                environment,
+            )
+            .await;
+            let pending = fixture.client().initialize().unwrap();
+            drive(&mut fixture.events, pending).await.0.unwrap();
+            let command = fixture.cwd.join("synthetic-knowledge.exe");
+            let args = vec![
+                "--snapshot".into(),
+                fixture.cwd.join("synthetic snapshot.json").into_os_string(),
+            ];
+            let meta = r#"{"synthetic":{"x":1,"x":2},"number":1.23000000000000009}"#;
+            let options = if supplied {
+                SessionOptions {
+                    mcp_servers: vec![StdioMcpServer {
+                        name: "synthetic-knowledge".into(),
+                        command: command.clone(),
+                        args: args.clone(),
+                        env: Vec::new(),
+                    }],
+                    meta: Some(raw(meta)),
+                }
+            } else {
+                SessionOptions::default()
+            };
+            let pending = fixture.client().new_session(options).unwrap();
+            drive(&mut fixture.events, pending).await.0.unwrap();
+            assert!(fixture.client().is_usable());
+            assert!(!fixture.client().is_cancelled());
+            let journal = fixture.finish().await;
+            let text = std::fs::read_to_string(fixture.cwd.join("received.jsonl")).unwrap();
+            let observed: Value = serde_json::from_slice(
+                &std::fs::read(fixture.cwd.join("environment.json")).unwrap(),
+            )
+            .unwrap();
+            // T046 decision 12, ACP excerpt 3.2: pass opaque caller values only.
+            if supplied {
+                assert!(text.contains(meta));
+                assert_eq!(
+                    journal[1]["params"]["mcpServers"],
+                    json!([{"name":"synthetic-knowledge","command":command,"args":args.iter().map(|a| a.to_str().unwrap()).collect::<Vec<_>>(),"env":[]}])
+                );
+                assert_eq!(
+                    observed["HBS_SYNTHETIC_LAUNCH_VALUE"],
+                    "synthetic value 한글"
+                );
+            } else {
+                assert!(journal[1]["params"].get("_meta").is_none());
+                assert_eq!(journal[1]["params"]["mcpServers"], json!([]));
+                assert_eq!(observed["HBS_SYNTHETIC_LAUNCH_VALUE"], Value::Null);
+            }
+            assert_eq!(journal[0]["params"]["clientCapabilities"], json!({}));
+        }
+    });
+}
+
+#[test]
+fn permission_between_turns_gets_one_rpc_error_and_no_cancellation() {
+    let _serial = serial();
+    if bounded::supervise("acp-tests") {
+        return;
+    }
+    block_on(async {
+        let mut fixture = Fixture::start(plan(json!([
+            [{"result":r#"{"stopReason":"end_turn"}"#},
+             {"send":permission("idle", "edit", &[], true)}, {"receive":1},
+             {"send":r#"{"jsonrpc":"2.0","method":"_fixture/idle-received"}"#}],
+            [{"result":r#"{"stopReason":"end_turn"}"#}]
+        ])))
+        .await;
+        fixture.open().await;
+        let turn = fixture.client().prompt(&text_prompt()).unwrap();
+        let (result, mut seen) = drive(&mut fixture.events, turn).await;
+        result.unwrap();
+        loop {
+            if seen.iter().any(|event| matches!(event, Event::UnknownNotification(message) if message.raw().contains("_fixture/idle-received"))) { break; }
+            seen.push(fixture.events.next().await.unwrap());
+        }
+        // T046 decision 3, ACP 4.3: idle is a protocol failure, not cancelled.
+        assert_eq!(
+            seen.iter()
+                .filter(|event| matches!(
+                    event,
+                    Event::InactivePermission {
+                        written: Ok(()),
+                        ..
+                    }
+                ))
+                .count(),
+            1
+        );
+        assert!(!fixture.client().is_cancelled());
+        let turn = fixture.client().prompt(&text_prompt()).unwrap();
+        drive(&mut fixture.events, turn).await.0.unwrap();
+        let journal = fixture.finish().await;
+        let replies: Vec<_> = journal.iter().filter(|m| m["id"] == "idle").collect();
+        assert_eq!(replies.len(), 1);
+        assert_eq!(replies[0]["error"]["code"], -32600);
+        assert!(
+            replies[0]["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("active prompt turn")
+        );
+        assert!(replies[0].get("result").is_none());
+        assert!(journal.iter().all(|m| m["method"] != "session/cancel"));
+    });
+}
+
+#[test]
+fn device_name_components_are_denied_without_caller_decision() {
+    let _serial = serial();
+    if bounded::supervise("acp-tests") {
+        return;
+    }
+    block_on(async {
+        let names = [r"NUL", r"sub\nul", r"COM1", r"CON.txt"];
+        let mut fixture = Fixture::start_with(|cwd| {
+            let mut script = Vec::new();
+            for name in names {
+                script.push(json!({"send":permission(name, "edit", &[cwd.join(name).to_str().unwrap().to_owned()], true)}));
+                script.push(json!({"receive":1}));
+            }
+            script.push(json!({"result":r#"{"stopReason":"end_turn"}"#}));
+            plan(json!([script]))
+        }, Vec::new()).await;
+        fixture.open().await;
+        let turn = fixture.client().prompt(&text_prompt()).unwrap();
+        let (result, mut seen) = drive(&mut fixture.events, turn).await;
+        result.unwrap();
+        while seen
+            .iter()
+            .filter(|event| matches!(event, Event::Permission { .. }))
+            .count()
+            < names.len()
+        {
+            seen.push(fixture.events.next().await.unwrap());
+        }
+        // T046 decision 7 / T032 review F1. The strings are never opened.
+        for event in seen {
+            if let Event::Permission { resolution, .. } = event {
+                assert!(matches!(
+                    resolution,
+                    Resolution::Rejected {
+                        reason: Denial::OutsideWorkspace,
+                        reply: PermissionReply {
+                            written: Ok(()),
+                            ..
+                        }
+                    }
+                ));
+            }
+        }
+        let journal = fixture.finish().await;
+        for name in names {
+            let replies: Vec<_> = journal.iter().filter(|m| m["id"] == name).collect();
+            assert_eq!(replies.len(), 1);
+            assert_eq!(
+                replies[0]["result"],
+                json!({"outcome":{"outcome":"selected","optionId":"no"}})
+            );
+        }
     });
 }

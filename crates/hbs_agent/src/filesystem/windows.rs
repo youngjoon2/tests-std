@@ -330,6 +330,36 @@ pub(super) fn open_directory(
 /// Exclusively creates a new regular file below a live directory handle. Returning File
 /// keeps its name pinned while the caller writes the bytes through the standard library.
 pub(super) fn create_file(parent: &File, name: &OsStr) -> io::Result<File> {
+    create_relative_file(
+        parent,
+        name,
+        FILE_WRITE_DATA | FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ,
+    )
+}
+
+/// A conversation owns this new name until explicit disposal. Other readers and
+/// writers may open it, but no caller can replace the name while this handle lives.
+pub(super) fn create_snapshot(parent: &File, name: &OsStr) -> io::Result<File> {
+    create_relative_file(
+        parent,
+        name,
+        FILE_WRITE_DATA | FILE_READ_ATTRIBUTES | DELETE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE,
+    )
+}
+
+/// A newly created workspace marker can be disposed even if its content write fails.
+pub(super) fn create_owned_file(parent: &File, name: &OsStr) -> io::Result<File> {
+    create_relative_file(
+        parent,
+        name,
+        FILE_WRITE_DATA | FILE_READ_ATTRIBUTES | DELETE,
+        FILE_SHARE_READ,
+    )
+}
+
+fn create_relative_file(parent: &File, name: &OsStr, access: u32, share: u32) -> io::Result<File> {
     relative_name(parent, name, |attributes| {
         let mut handle = ptr::null_mut();
         let mut io_status = IoStatusBlock {
@@ -345,12 +375,12 @@ pub(super) fn create_file(parent: &File, name: &OsStr) -> io::Result<File> {
         let status = unsafe {
             NtCreateFile(
                 &mut handle,
-                FILE_WRITE_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+                access | SYNCHRONIZE,
                 attributes,
                 &mut io_status,
                 ptr::null(),
                 FILE_ATTRIBUTE_NORMAL,
-                FILE_SHARE_READ,
+                share,
                 FILE_CREATE,
                 FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT,
                 ptr::null(),

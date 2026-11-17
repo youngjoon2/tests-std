@@ -24,6 +24,8 @@ fn sixteen_inflight_peer_requests_are_accepted_but_seventeenth_closes_input() {
             .map(Into::into)
             .into(),
             workspace: bounded::directory("request-limit"),
+            environment: Vec::new(),
+            confirmation: Some(LaunchConfirmation::UserConfirmedMcpInheritance),
         })
         .await
         .unwrap();

@@ -41,7 +41,7 @@ fn components(path: &Path) -> Option<Vec<String>> {
             }
             Component::Normal(name) => {
                 let name = name.to_str()?;
-                if name.contains([':', '\0']) || name.ends_with(['.', ' ']) {
+                if name.contains([':', '\0']) || name.ends_with(['.', ' ']) || device_name(name) {
                     return None;
                 }
                 result.push(name.into());
@@ -49,6 +49,21 @@ fn components(path: &Path) -> Option<Vec<String>> {
         }
     }
     Some(result)
+}
+fn device_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name).trim_end_matches(' ');
+    let upper = stem.to_ascii_uppercase();
+    matches!(
+        upper.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || ["COM", "LPT"].iter().any(|prefix| {
+        upper.strip_prefix(prefix).is_some_and(|suffix| {
+            matches!(
+                suffix,
+                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+            )
+        })
+    })
 }
 pub(super) fn inside(path: &Path, workspace: &Path) -> bool {
     match (components(path), components(workspace)) {
@@ -81,6 +96,11 @@ mod tests {
             r"C:\fictional\workspace\case.csv:stream",
             r"C:\fictional\workspace.\case.csv",
             r"\\.\C:\fictional\workspace\case.csv",
+            r"C:\fictional\workspace\NUL",
+            r"C:\fictional\workspace\sub\nul",
+            r"C:\fictional\workspace\COM1",
+            r"C:\fictional\workspace\CON.txt",
+            r"C:\fictional\workspace\LPT¹.log",
         ] {
             assert!(!inside(Path::new(path), root), "{path}");
         }
