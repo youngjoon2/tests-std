@@ -1,7 +1,11 @@
 //! Regressions for the test supervisor, registered only in transport's suite.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use super::bounded;
-use std::{fs, sync::Barrier};
+use std::{
+    fs,
+    io::{self, Write},
+    sync::{Arc, Barrier, Mutex},
+};
 
 #[test]
 fn occupied_case_names_survive_concurrent_supervised_cases() {
@@ -83,4 +87,155 @@ fn zero_selected_tests_fail_and_keep_the_failed_case_directory() {
     // This enclosing regression passed, including its expected failure. Only
     // its own freshly created fixture tree is removed, after all assertions.
     fs::remove_dir_all(root).unwrap();
+}
+
+const BURST_WORKER: &str = "support::bounded_tests::output_burst_worker";
+const FAULT_WORKER: &str = "support::bounded_tests::transport_fault_worker";
+const FAILURE: &str = "T056 intentional worker assertion after output burst";
+
+#[test]
+fn slow_supervisor_preserves_success_and_failure_after_output_burst() {
+    let root = bounded::case_directory("rpc-tests");
+    for fail in [false, true] {
+        let directory = bounded::reserve_directory(&root, if fail { "fail" } else { "pass" });
+        if fail {
+            fs::write(directory.join("intentional-failure"), []).unwrap();
+        }
+        // run_case waits for process exit without consuming any events. This
+        // forces late supervision, independent of load, scheduling or sleep.
+        let result = std::panic::catch_unwind(|| bounded::run_case(BURST_WORKER, &directory));
+        if fail {
+            let error = result.expect_err("the worker's assertion must fail the supervisor");
+            let message = error.downcast_ref::<String>().unwrap();
+            assert!(
+                message.contains(FAILURE),
+                "original assertion missing: {message}"
+            );
+            assert!(message.contains("code: Some(101)"), "{message}");
+            assert!(message.contains("T056 stdout tail"), "{message}");
+            assert!(message.contains("T056 stderr tail"), "{message}");
+            for stream in ["worker-stdout.tail", "worker-stderr.tail"] {
+                assert_eq!(fs::metadata(directory.join(stream)).unwrap().len(), 65544);
+            }
+            assert_eq!(
+                fs::read(directory.join("worker-entered")).unwrap(),
+                BURST_WORKER.as_bytes()
+            );
+            assert_eq!(fs::read(directory.join("burst-output-ok")).unwrap(), [1]);
+        } else {
+            result.expect("successful noisy worker must pass");
+            assert!(!directory.exists());
+        }
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn output_burst_worker() {
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
+    // 128 KiB per stream: exceeds the diagnostic tail and, for the old stdout
+    // parser, guarantees >16 separate events even if all writes are coalesced.
+    // Errors are checked only after writing; no fixture is alive here and no
+    // double panic/abort is intentionally triggered by the old implementation.
+    let mut line = [b'x'; 1024];
+    line[1023] = b'\n';
+    let mut stdout = io::stdout().lock();
+    let mut stderr = io::stderr().lock();
+    let mut output_ok = true;
+    for _ in 0..128 {
+        output_ok &= stdout.write_all(&line).is_ok();
+        output_ok &= stderr.write_all(&line).is_ok();
+    }
+    output_ok &= stdout.write_all(b"T056 stdout tail\n").is_ok();
+    output_ok &= stdout.flush().is_ok();
+    output_ok &= stderr.write_all(b"T056 stderr tail\n").is_ok();
+    drop(stdout);
+    drop(stderr);
+    fs::write("burst-output-ok", [u8::from(output_ok)]).unwrap();
+    assert!(output_ok, "supervisor closed worker output during burst");
+    assert!(
+        !std::path::Path::new("intentional-failure").exists(),
+        "{FAILURE}"
+    );
+}
+
+#[test]
+fn transport_end_reason_survives_a_full_event_batch() {
+    let root = bounded::case_directory("rpc-tests");
+    let directory = bounded::reserve_directory(&root, "queue-full");
+    fs::write(directory.join("intentional-failure"), []).unwrap();
+    let result = std::panic::catch_unwind(|| bounded::run_case(FAULT_WORKER, &directory));
+    let error = result.expect_err("intentional worker failure");
+    let message = error.downcast_ref::<String>().unwrap();
+    assert!(message.contains(FAILURE), "{message}");
+    assert!(message.contains("transport end: Some(Fault("), "{message}");
+    assert!(message.contains("QueueFull"), "{message}");
+    assert!(message.contains("event capacity exceeded"), "{message}");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn transport_fault_worker() {
+    // Inject a real transport fault in the relay's CONTROL stream, before it
+    // launches the raw-output worker. The main suite invocation emits nothing.
+    // No environment switch, synthetic Error value or scheduling assumption.
+    if std::env::args().any(|arg| arg == "T056-output-relay") {
+        let _ = io::stdout()
+            .lock()
+            .write_all(b"fault\n".repeat(32).as_slice());
+    }
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
+    assert!(
+        !std::path::Path::new("intentional-failure").exists(),
+        "{FAILURE}"
+    );
+}
+
+#[test]
+fn closed_diagnostics_preserve_values_panics_and_fixture_drop() {
+    struct Fixture {
+        writer: io::PipeWriter,
+        dropped: Arc<Mutex<Vec<bool>>>,
+    }
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            // Catch inside Drop so a regression cannot deliberately cause an
+            // abort/WER window while this test is already unwinding.
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                bounded::block_on_with_diagnostics(async { 42 }, &mut self.writer)
+            }));
+            self.dropped.lock().unwrap().push(matches!(result, Ok(42)));
+        }
+    }
+    let (reader, mut writer) = io::pipe().unwrap();
+    drop(reader);
+    assert_eq!(
+        writer.write_all(b"probe").unwrap_err().kind(),
+        io::ErrorKind::BrokenPipe
+    );
+    let dropped = Arc::new(Mutex::new(Vec::new()));
+    let fixture = || Fixture {
+        writer: writer.try_clone().unwrap(),
+        dropped: dropped.clone(),
+    };
+    let value = bounded::block_on_with_diagnostics(async { 17 }, &writer);
+    assert_eq!(value, 17);
+    drop(fixture());
+    let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _fixture = fixture();
+        bounded::block_on_with_diagnostics(
+            async { panic!("T056 original future failure") },
+            &writer,
+        )
+    }))
+    .expect_err("future must retain its own failure");
+    assert_eq!(
+        failure.downcast_ref::<&str>(),
+        Some(&"T056 original future failure")
+    );
+    assert_eq!(*dropped.lock().unwrap(), [true, true]);
 }
