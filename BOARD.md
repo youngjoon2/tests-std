@@ -1,11 +1,11 @@
 # BOARD
-updated: 2026-11-17 19:38 | Instruction-Rev: 11 | main@cd15706 | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-17 19:43 | Instruction-Rev: 11 | main@cd15706 | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
 ## 사용자 요약
 - main에 있는 것: M1~M4의 코어 전부, M5·M6의 앞 조각들(T043: AI용 조회 전용 지식 통로, T053: 실행 상태, T046: AI 대화와 턴의 조율, T062: 붙인 범위와 프롬프트, "모른다"고 밝힌 값), UI 조각들(T049: gpui와 빈 창, T054: 위젯 키트 1차와 견본 창, T055: 셸, T058: 한글 입력창, T068: 콤보박스와 자동완성. 17:55 병합), 화면이 쓸 모델 서비스(T061), 연결 종료 통지(T063), 다이어그램 뷰 1차(T066과 경미 수정 T069. 아직 실행 파일에 잇지 않았다), revision의 표시 글자(T070. 18:28 병합), 설정 1차(T067. 18:39 병합. 설정 파일과 설정 화면. 실행 파일에 잇기는 조립 2차), 키트 스크롤 막대(T071. 18:45 병합. 뷰에서 켜기는 조립 2차), 원문 뷰(T064. 18:11 병합. 첫 제품 화면: 실행 파일에서 CSV를 열고 줄을 고치고 저장한다). 실제 hilbench 연동은 전부 미검증이다(대역과 가짜 서버로만 확인).
-- 작업 중: dev-a T074(명령 지식 공급 1차 = K), dev-b T065 r2(탐색 뷰의 rebase). 리뷰 중: T072(reviewer-hbstudio-2, START 19:4x). 18:5x 운영 변경(결정 기록 33, `notes\process-change-2026-11-17.md`): 리뷰어가 짝 개발자를 읽기만으로 지켜보다 보고가 오면 스스로 리뷰를 시작한다. 짝은 reviewer-2 코어(dev-a), reviewer-3 UI(dev-b), reviewer-1 초안과 대신 리뷰. 순서: dev-a T072 → K → M2-B, dev-b T065 → T073 → M2-A → 조립 2차 → M2-C → M2-D → M2-E.
+- 작업 중: dev-a T074(명령 지식 공급 1차 = K), dev-b T073(창을 닫을 때의 미저장 확인). 리뷰 중: T072(reviewer-hbstudio-2), T065 r2(reviewer-hbstudio-3, START 19:4x). 18:5x 운영 변경(결정 기록 33, `notes\process-change-2026-11-17.md`): 리뷰어가 짝 개발자를 읽기만으로 지켜보다 보고가 오면 스스로 리뷰를 시작한다. 짝은 reviewer-2 코어(dev-a), reviewer-3 UI(dev-b), reviewer-1 초안과 대신 리뷰. 순서: dev-a T072 → K → M2-B, dev-b T065 → T073 → M2-A → 조립 2차 → M2-C → M2-D → M2-E.
 - 17:5x 사용자 결정(중간 요구사항 다섯, 결정 기록 29): 네 질문 모두 권고대로. 18:24에 main에 반영했다(70e5b20, Instruction-Rev 11): ADR 0013(프로필은 hilbench에 기능으로 요청, P9), ADR 0014(저작 형식 `.hbtc`와 생성 CSV, P10), 요구사항 PRF·FMT·NFR-8, `quality-rules.md` 1장의 반응성 목표 R1~R6, 로드맵의 저작 형식 F1~F5. P9·P10은 기존 제안서와 함께 사용자가 hilbench 쪽에 전한다.
 - 사용자 확인이 기다린다: 셸·창·원문 뷰(약 10분 + 10분. 새 release 준비됨), 키트 견본·한글 입력·콤보박스(약 9분 + 15분 + 10분. 새 release 견본 준비됨). 아래 표.
 - 13:2x 사용자 결정: lock을 바꾸는 작업도 바꾸는 패키지 항목이 다르고 새 외부 패키지가 겹치지 않으면 함께 진행한다. 개발 → 리뷰 → 수정 밖의 절차는 가볍게 한다.
@@ -27,16 +27,16 @@ updated: 2026-11-17 19:38 | Instruction-Rev: 11 | main@cd15706 | origin: 동기 
 | reviewer-hbstudio-3 | claude | w1:p9 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-3`) | UI(dev-b) 짝. T065 r2를 지켜본다(r1 diff 읽기 먼저). 다음: M2-A, 조립 2차 | - |
 | reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | 코어(dev-a) 짝. T072를 지켜본다. 다음: K, M2-B | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T074 r1 (K, 19:38). T072는 리뷰 중. 다음: M2-B | 1222 |
-| dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T065 r2 (19:34, rebase). 다음: T073, M2-A | 1212 |
+| dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T073 r1 (19:43). T065는 리뷰 중. 다음: M2-A | 1235 |
 | dev-c, dev-d | codex | w1:p7, w1:p8 | worktree만 만들어 두었다 | 쓰지 않는다(결정 대기 8) | - |
 
 ## 작업 (진행 중과 다음)
 | id | 제목 | 담당 | 상태 | 브랜치 | 다음(누가) |
 |---|---|---|---|---|---|
-| T065 | 탐색 뷰(U5, `hbs_view_explorer`: 폴더 열기와 전환, 파일 안의 TC, 검색) | dev-b | r2 작업 중(19:34. rebase만: main cd15706과 `Cargo.toml`·`Cargo.lock`·`hbs_ui/NOTICE.md` 충돌). r1 보고 19:12 | task/T065-explorer-view | 보고 → 리뷰(reviewer-hbstudio-3, 전체) |
+| T065 | 탐색 뷰(U5, `hbs_view_explorer`: 폴더 열기와 전환, 파일 안의 TC, 검색) | dev-b | 리뷰 중(r2 f6189de, rebase 끝. reviewer-hbstudio-3 START) | task/T065-explorer-view | 리뷰 → 병합 |
 | T072 | 저작 형식 1차: 형식 명세, 무손실 해석, CSV 생성과 대응표(새 순수 모듈 `hbs_script`, 새 접점. 로드맵 F1) | dev-a | 리뷰 중(보고 19:4x, e8173b1. reviewer-hbstudio-2 START) | task/T072-script-format | 리뷰 → 병합 |
 | T074 | 명령 지식 공급 1차(K): 설치본 조회로 프로젝트의 명령 지식을 채우기, 상태와 대역 표시(`hbs_project`, `hbs_view_knowledge`. 실행 파일 조립은 조립 2차) | dev-a | 작업 중(19:38, 기준 cd15706. 초안 reviewer-hbstudio-1) | task/T074-knowledge-supply | 보고 → 리뷰(reviewer-hbstudio-2, 전체) |
-| T073 | 창을 닫을 때의 미저장 확인(`hbstudio`, `hbs_view_source`. 실제로 쓰기 전에 막는다) | dev-b | 지시서 초안 있음(reviewer-hbstudio-3, `notes\drafts\close-unsaved-brief.md`) | - | T065 병합 뒤 dev-b → 리뷰(reviewer-hbstudio-1) |
+| T073 | 창을 닫을 때의 미저장 확인(`hbstudio`, `hbs_view_source`. 실제로 쓰기 전에 막는다) | dev-b | 작업 중(19:43, 기준 cd15706. 초안 reviewer-hbstudio-3. T065와 같은 `hbstudio`를 바꿔 뒤에 병합하는 쪽은 rebase가 들 수 있다) | task/T073-close-unsaved | 보고 → 리뷰(reviewer-hbstudio-1, 전체) |
 
 ## 리뷰 대기열
 | 작업 | 회차 | 커밋 | 요청 | 상태 |
