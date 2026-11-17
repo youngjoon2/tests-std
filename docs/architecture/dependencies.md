@@ -4,18 +4,18 @@ hbstudio가 쓸 수 있는 외부 크레이트, 요청 절차, 기각한 것과 
 
 ## 1. 허용 크레이트
 
-루트 워크스페이스는 T001(2026-11-16 병합)로 생겼고 외부 크레이트는 아직 하나도 없다. 전부 "미도입"이다. 버전은 도입하는 작업에서 정하고 그때 이 표를 채운다.
+루트 워크스페이스는 T001(2026-11-16 병합)로 생겼다. 버전은 도입하는 작업에서 정하고 그때 이 표를 채운다. "미도입"은 허용됐지만 아직 어느 매니페스트에도 없다는 뜻이다.
 
 | 크레이트 | 용도 | 쓸 수 있는 곳 | 라이선스 | 상태 | 비고 |
 |---|---|---|---|---|---|
-| gpui | UI 프레임워크 | 모델·UI 계층 | Apache-2.0 | 허용, 미도입 | Zed 저장소의 한 커밋에 고정(D5). S1(T002, 리뷰 PASS)이 고른 커밋은 v1.28.1 태그의 `e8bc16acee5ae1937600d571d441c4b5d7b0d288`다 |
-| gpui_platform | gpui의 플랫폼 백엔드 선택 | UI 계층 | Apache-2.0 | 허용, 미도입 | gpui와 같은 커밋. S1의 최소 창은 실행 파일의 직접 의존으로 썼다 |
+| gpui | UI 프레임워크 | 모델·UI 계층 | Apache-2.0 | 허용, 도입됨(T049, 2026-11-17. 루트 `[workspace.dependencies]`에 고정 커밋으로 두고, 지금은 `hbstudio`의 일반 의존이다. `hbstudio`의 시험에는 `test-support` 기능을 켠 dev 의존을 쓴다(T049 결정 10)) | Zed 저장소의 한 커밋에 고정(D5). S1(T002, 리뷰 PASS)이 고른 커밋은 v1.28.1 태그의 `e8bc16acee5ae1937600d571d441c4b5d7b0d288`다 |
+| gpui_platform | gpui의 플랫폼 백엔드 선택 | UI 계층 | Apache-2.0 | 허용, 도입됨(T049. `hbstudio`의 일반 의존) | gpui와 같은 커밋. S1의 최소 창은 실행 파일의 직접 의존으로 썼다 |
 | serde | 직렬화 | IO·모델·UI 계층 | MIT OR Apache-2.0 | 허용, 도입됨(=1.0.229. `hbs_rpc`의 일반 의존, T026: 겹친 키를 거절하는 읽기에 쓴다. derive는 쓰지 않는다. `hbs_hilbench`의 매니페스트에는 T022 때의 줄이 남아 있지만 T026 뒤로 쓰지 않는다. T027에서 지운다) | 순수 계층에서는 쓰지 않는다 |
-| serde_json | JSON(hilbench 응답, ACP, MCP, UI 상태 파일) | IO·모델·UI 계층, 개발 전용 대역 | MIT OR Apache-2.0 | 허용, 도입됨(=1.0.154. `hbs_rpc`(T014)와 `hbs_hilbench`(T022)의 일반 의존이고 feature는 `raw_value`다. 대역 `hbs_hilbench_double`은 dev 의존으로 쓴다(T023). 개발 전용 규칙 4는 대역의 외부 일반 의존으로 이것 하나를 허용한다(T028, `overview.md` 5장)) | 위와 같음 |
-| futures | 실행기에 묶이지 않는 채널과 비동기 조합 | IO·모델 계층 | MIT OR Apache-2.0 | 허용, 도입됨(=0.3.31. 기본 기능 없이 `std`와 `async-await`. `hbs_rpc`의 일반 의존, T014. 시험에는 `executor`를 더한 dev 의존을 쓴다. 접점 10의 사건 스트림을 쓰는 모듈은 이 trait이 있어야 하므로 같은 구성으로 쓸 수 있다. `hbs_hilbench`는 T027에서 승인했다) | 비동기 실행은 gpui 실행기만 쓴다. 제품에 다른 실행기를 더하지 않는다 |
+| serde_json | JSON(hilbench 응답, ACP, MCP, UI 상태 파일) | IO·모델·UI 계층, 개발 전용 대역 | MIT OR Apache-2.0 | 허용, 도입됨(=1.0.154. `hbs_rpc`(T014), `hbs_hilbench`(T022), `hbs_agent`의 일반 의존이다. feature는 모든 선언에서 `preserve_order`와 `raw_value`다(T049 결정 12: gpui가 워크스페이스 빌드에서 켜는 기능을 그대로 선언해, 빌드 선택에 따라 JSON 바이트가 달라지지 않게 한다. 그래서 JSON 객체의 키는 넣은 순서로 나온다). 대역 `hbs_hilbench_double`은 dev 의존으로 쓴다(T023). 개발 전용 규칙 4는 대역의 외부 일반 의존으로 이것 하나를 허용한다(T028, `overview.md` 5장)) | 위와 같음 |
+| futures | 실행기에 묶이지 않는 채널과 비동기 조합 | IO·모델 계층 | MIT OR Apache-2.0 | 허용, 도입됨(=0.3.34. T049 결정 11로 올렸다: 고정 커밋의 Zed 매니페스트가 0.3.34를 요구한다. 처음 판은 =0.3.31(T014). 기본 기능 없이 `std`와 `async-await`. `hbs_rpc`(T014)와 `hbs_agent`의 일반 의존이다. 시험에는 `executor`를 더한 dev 의존을 쓴다. 접점 10의 사건 스트림을 쓰는 모듈은 이 trait이 있어야 하므로 같은 구성으로 쓸 수 있다. `hbs_hilbench`는 T027에서 승인했다) | 비동기 실행은 gpui 실행기만 쓴다. 제품에 다른 실행기를 더하지 않는다 |
 | log | 로그 facade | 순수 계층을 뺀 전부 | MIT OR Apache-2.0 | 허용, 미도입 | |
 | anyhow | 오류 묶음 | `hbstudio` 실행 파일과 gpui 호출 경계에서만 | MIT OR Apache-2.0 | 허용, 미도입 | 모듈 경계의 오류에는 쓰지 않는다(`quality-rules.md` ER-1) |
-| windows | Win32 호출(프로세스 실행 규칙, 열어 둔 handle 기준의 파일 확인, TC 파일의 목록과 안전한 바꾸기) | `hbs_rpc`, `hbs_agent`, `hbs_project` | MIT OR Apache-2.0 | 허용, 도입됨(=0.62.2. `hbs_rpc`가 Windows 대상의 의존으로 쓴다: 프로세스 트리와 Job. `hbs_agent`에는 T033 r3에서 허용했다: 열어 둔 handle이 가리키는 대상의 확인과 handle 기준의 열기에만 쓰고, 필요한 feature만 켠다. 쓸지는 그 작업의 개발자가 정한다. `hbs_project`에는 T038에서 허용했다: 폴더 열거, 파일 정보, 파일 바꾸기에만 쓰고 필요한 feature만 켠다(목록은 그 패키지의 매니페스트). 시험의 상한 있는 기다림(TS-11)에 쓰는 feature 하나는 dev 의존으로만 켠다(T038 리뷰 관찰 1. 매니저 승인 2026-11-17)) | gpui가 쓰는 것과 같은 버전. 버전은 S1에서 확인. gpui를 루트에 넣을 때 판을 다시 맞춘다 |
+| windows | Win32 호출(프로세스 실행 규칙, 열어 둔 handle 기준의 파일 확인, TC 파일의 목록과 안전한 바꾸기) | `hbs_rpc`, `hbs_agent`, `hbs_project` | MIT OR Apache-2.0 | 허용, 도입됨(=0.62.2. `hbs_rpc`가 Windows 대상의 의존으로 쓴다: 프로세스 트리와 Job. `hbs_agent`에는 T033 r3에서 허용했다: 열어 둔 handle이 가리키는 대상의 확인과 handle 기준의 열기에만 쓰고, 필요한 feature만 켠다. 쓸지는 그 작업의 개발자가 정한다. `hbs_project`에는 T038에서 허용했다: 폴더 열거, 파일 정보, 파일 바꾸기에만 쓰고 필요한 feature만 켠다(목록은 그 패키지의 매니페스트). 시험의 상한 있는 기다림(TS-11)에 쓰는 feature 하나는 dev 의존으로만 켠다(T038 리뷰 관찰 1. 매니저 승인 2026-11-17)) | gpui가 쓰는 것과 같은 판이다. T049에서 확인했다: Windows 그래프의 windows는 0.62.2 하나다(lock에는 0.57과 0.61도 있지만 Windows 그래프에 들지 않는 패키지가 가리킨다. T049 리뷰) |
 | proptest | 속성 테스트 | 모든 모듈의 테스트(dev 의존으로만) | MIT OR Apache-2.0 | 허용, 미도입 | 제품에 링크되지 않는다 |
 
 - gpui 그래프의 라이선스는 S5(2026-11-16, 조율 폴더 `tasks\T002-gpui-spike\s5-licenses.md`)가 각 패키지 매니페스트의 `license` 필드로 확인했다. serde 등 나머지 크레이트의 표기는 원출처를 확인하지 않았다. 도입하는 작업에서 gate가 확인한다.

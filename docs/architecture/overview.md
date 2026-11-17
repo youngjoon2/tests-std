@@ -94,7 +94,7 @@ IO      hbs_hilbench ─▶ hbs_rpc
 
 보충:
 - 모델 계층 `hbs_project`는 순수 계층 넷(`hbs_doc`, `hbs_catalog`, `hbs_plan`, `hbs_debug`)과 IO 계층 넷(`hbs_rpc`, `hbs_hilbench`, `hbs_agent`, `hbs_knowledge_mcp`)에 의존할 수 있다. 이 허용 목록은 계층 방향의 한계이며, 실제로 필요한 의존만 지시서와 매니페스트에 둔다(R5). 순수·IO 계층에서 `hbs_project`로 향하는 역방향 의존은 허용하지 않는다.
-- 아직 어느 모듈도 gpui를 쓰지 않으며, 현재 gate의 R2는 모델 계층에서도 gpui 의존을 거절한다. gpui를 루트에 넣는 작업에서 모델·UI 계층에만 허용한다. UI 계층의 패키지 분류도 그 작업에서 추가하므로, 지금은 `hbs_ui`, `hbs_shell`, `hbs_view_*`, `hbstudio`를 `Unclassified workspace module`로 거절한다.
+- gpui는 T049(2026-11-17)로 루트 워크스페이스에 들어왔다. gate의 R2는 gpui 의존을 모델·UI 계층에만 허용하고, UI 계층의 패키지(`hbs_ui`, `hbs_shell`, `hbs_view_*`, `hbstudio`)를 분류한다. 지금 gpui를 쓰는 패키지는 `hbstudio` 하나다.
 - `hbs_debug`는 일반 의존과 dev 의존 모두 `hbs_plan`, `hbs_doc`, `hbs_catalog`를 직접 참조할 수 있다. 이 세 모듈에서 `hbs_debug`로 향하는 역방향 의존은 허용하지 않는다.
 - R1의 기준은 일반 의존이다. 개발 전용 proptest는 dev 의존으로 순수 모듈의 테스트에 쓸 수 있다(`dependencies.md`).
 - R3은 제품 모듈에 적용하며, 개발 전용 대역의 fixture에 있는 hilbench 연동 문자열은 예외다. R3이 말하는 문자열은 연동 인터페이스의 것이다. CSV 형식 어휘(문서 02 §1의 컬럼 이름 등)는 `hbs_doc` 소관이다.
