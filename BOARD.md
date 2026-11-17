@@ -1,11 +1,11 @@
 # BOARD
-updated: 2026-11-17 14:42 | Instruction-Rev: 10 | main@dd96b08 | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-17 14:45 | Instruction-Rev: 10 | main@db6eb47 | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
 ## 사용자 요약
-- main에 있는 것: M1~M4의 코어 전부, M5·M6의 앞 조각들(14:05 T043: AI용 조회 전용 지식 통로, 14:1x T053: 실행 상태), UI의 첫 조각 둘(T049: gpui와 빈 창, T054: 위젯 키트 1차와 견본 창. 13:59 병합). 제품 화면은 아직 빈 창 하나다. 실제 hilbench 연동은 전부 미검증이다(대역과 가짜 서버로만 확인).
-- 작업 중: dev-a T055 r2(셸과 패널 등록. 키트에 영역 범위 포커스 순환을 함께 더한다). 리뷰 중: T046(AI 대화의 턴 조율). dev-b T061(U3b 모델 계층의 서비스. 뷰 U4~U6이 기다린다). 다음: T058(한글 입력창. T055 병합 뒤).
+- main에 있는 것: M1~M4의 코어 전부, M5·M6의 앞 조각들(14:05 T043: AI용 조회 전용 지식 통로, 14:18 T053: 실행 상태, 14:45 T046: AI 대화와 턴의 조율), UI의 첫 조각 둘(T049: gpui와 빈 창, T054: 위젯 키트 1차와 견본 창. 13:59 병합). 제품 화면은 아직 빈 창 하나다. 실제 hilbench 연동은 전부 미검증이다(대역과 가짜 서버로만 확인).
+- 작업 중: dev-a T055 r2(셸과 패널 등록. 키트에 영역 범위 포커스 순환을 함께 더한다). dev-b T061(U3b 모델 계층의 서비스. 뷰 U4~U6이 기다린다). 다음: T058(한글 입력창. T055 병합 뒤).
 - 사용자 확인 둘이 기다린다: T049의 빈 창(2분), T054의 키트 견본(약 9분). 아래 표.
 - 13:2x 사용자 결정: lock을 바꾸는 작업도 바꾸는 패키지 항목이 다르고 새 외부 패키지가 겹치지 않으면 함께 진행한다(옛 결정 대기 16번 (가)). 개발 → 리뷰 → 수정 밖의 절차는 가볍게 한다.
 
@@ -35,7 +35,7 @@ updated: 2026-11-17 14:42 | Instruction-Rev: 10 | main@dd96b08 | origin: 동기 
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
 | reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | 쉰다(14:35). 다음: 리뷰가 오는 대로 | - |
-| reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | T046 리뷰(요청 14:31). 다음: T055, T058, U3b 리뷰 | - |
+| reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | 쉰다(14:45). 다음: 뷰 지시서 초안, T055·T061 리뷰 | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T055 r2 (14:11) | 939 |
 | dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T061 r2 (14:42) | 966 |
 | dev-c, dev-d | codex | w1:p7, w1:p8 | worktree만 만들어 두었다 | 쓰지 않는다(결정 대기 8) | - |
@@ -45,17 +45,15 @@ updated: 2026-11-17 14:42 | Instruction-Rev: 10 | main@dd96b08 | origin: 동기 
 |---|---|---|---|---|---|
 | T055 | 셸과 패널 등록(`hbs_shell`, 접점 4)과 키트의 영역 범위 포커스 순환 | dev-a | r2 작업 중(14:11, brief-v2). r1은 키트에 그 기능이 없어 멈췄다(지시서가 키트 변경을 막았다) | task/T055-shell | 보고 → 리뷰(reviewer-hbstudio-2) |
 | T058 | 한글 입력창(`hbs_ui`, 접점 3에 더하기) | dev-b 예정 | 지시서 준비됨 | - | T055 병합 뒤(같은 `hbs_ui`라 한 번에 한 담당) → 리뷰(reviewer-hbstudio-2) |
-| T046 | AI 대화의 턴 조율(`hbs_agent`, 접점 9에 더하기) | dev-b | 리뷰 중(보고 14:30) | task/T046-agent-turns | 리뷰(reviewer-hbstudio-2, 요청 14:31) → 병합 |
 | T061 | 모델 계층의 서비스(U3b, gpui): 열린 문서, revision과 낡음, 백그라운드 계산, 공유 선택. 뷰 U4~U6이 이것을 기다린다 | dev-b | r2 작업 중(14:42, brief-v2). r1은 지시서가 내부 의존을 gpui만 승인했고 포그라운드 편집 요구가 hbs_doc의 전체 재해석과 부딪쳐 멈췄다 | task/T061-model-services | 보고 → 리뷰(reviewer-hbstudio-2) |
 
 ## 리뷰 대기열
 | 작업 | 회차 | 커밋 | 요청 | 상태 |
 |---|---|---|---|---|
-| T046 | r1 | 1c37d59bbb10edb6c08e34a81282145a9f680e6c | 14:31 | 리뷰 중(reviewer-hbstudio-2) |
+| - | - | - | - | 비었다 |
 
 ## 운영 메모 (계속 유효한 것만)
 - Codex의 `/new` 대화상자("Where should the new conversation run?")는 매니저가 1번으로 답한다(사용자 허락 2026-11-16). 모델 변경·업데이트·로그인·결제의 대화상자는 사용자에게 묻는다. 세션·창을 열거나 닫지 않는다.
 - 실제 AI 에이전트를 띄우는 실행은 지시서가 명시한 경우만 한다. 제품은 띄우기 전에 사용자 확인을 받는다(ADR 0012).
 - 메모리 여유가 적다. cargo는 worktree마다 하나씩, gpui가 든 빌드는 `-j 4`.
-- 다음 문서 커밋(병합 직후의 빈 때): `reviewer.md`의 초안 점검 셋(보호 경로가 수정 가능 경로에도 있는지, 결정이 요구하는 의존이 승인 목록에 있는지, 결정·제약이 쓰는 접점의 실제 비용·표면과 부딪치지 않는지). 오늘 오후 지시서 탓의 차단 셋(T053, T055, T061)에서 나왔다.
-- 기록만 해 둔 후속 후보: T053 리뷰 관찰(사건 비우기는 호출자가 EventDriver를 모델 수명 내내 돌리는 데 기댄다. gpui 연결 작업의 수용 기준으로 옮긴다), T060 리뷰 관찰 2(대역 계약 시험과 `hbs_agent` 시험 지원의 drive가 같은 꼴. 드문 실패가 보이면 작업으로), T049 리뷰 관찰 1(gate의 gpui 규칙이 이름으로만 본다), 옛 보드의 gate 후속들.
+- 기록만 해 둔 후속 후보: T046 리뷰 경미 1(취소한 턴 다음의 정상 턴을 지키는 시험이 없다)과 관찰 5(대화를 모델 계층에 붙이는 지시서는 hbs_project의 승인 목록에 hbs_catalog와 hbs_knowledge_mcp를 넣는다), T053 리뷰 관찰(사건 비우기는 호출자가 EventDriver를 모델 수명 내내 돌리는 데 기댄다. gpui 연결 작업의 수용 기준으로 옮긴다), T060 리뷰 관찰 2(대역 계약 시험과 `hbs_agent` 시험 지원의 drive가 같은 꼴. 드문 실패가 보이면 작업으로), T049 리뷰 관찰 1(gate의 gpui 규칙이 이름으로만 본다), 옛 보드의 gate 후속들.
