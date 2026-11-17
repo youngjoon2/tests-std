@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-17 17:43 | Instruction-Rev: 10 | main@863639d | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-17 17:51 | Instruction-Rev: 10 | main@863639d | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
@@ -20,15 +20,15 @@ updated: 2026-11-17 17:43 | Instruction-Rev: 10 | main@863639d | origin: 동기 
 
 | # | 여쭐 것 | 권고 |
 |---|---|---|
-| 18 | **플러그인·프로필·DUT(사용자 요구 1~3, 17:0x)를 어디서 실행하는가.** 실행과 장비 제어는 hilbench의 일이다(AGENTS.md 1절). 문서 01~05에 프로필·플러그인이 있는지는 reviewer-hbstudio-1이 확인 중 | (가) 실행은 hilbench가 맡는다. hbstudio는 계약을 설계해 제안하고(대역으로 검증, "연동 미검증" 표시), 프로필별 명령 지식·활성 프로필과 DUT의 선택·정의 파일의 편집과 검사를 맡는다. (나) hbstudio가 보드별 정의로 hilbench 입력을 만든다(실행기 흉내가 될 위험) |
-| 19 | **새 스크립트 형식(사용자 요구 4)의 지위** | (가) hbstudio의 저작 형식으로 정의하고 실행할 때는 CSV를 만들어 쓴다. 기존 CSV는 가져온다. hilbench가 직접 읽게 하는 제안도 낸다. (나) hilbench의 기본 형식으로 먼저 제안한다. (다) 새 파일 없이 화면만 계층화한다. 문법 후보와 예시는 reviewer-hbstudio-3이 쓰는 중 |
+| 18 | **플러그인·프로필·DUT(사용자 요구 1~3).** 초안 `notes/drafts/direction-review-profiles.md`(reviewer-hbstudio-1). 문서 01~05에 프로필·플러그인·cmm이 없다 | 권고: 보드 의존 명령과 프로필의 실제 동작은 hilbench의 새 기능으로 요청한다(제안 P9). hbstudio는 프로필 고르기·표시, 프로필별 명령 지식과 그 출처, 실행 입력의 bench 설정으로 DUT 전환을 맡는다. 정의 파일은 편집하지 않는다. 17:5x 여쭘 |
+| 19 | **새 스크립트 형식과 반응성(사용자 요구 4·5).** 초안 `notes/drafts/direction-review-format-perf.md`(reviewer-hbstudio-3) | 권고: hbstudio의 저작 형식(들여쓰기 DSL, 한 줄이 한 행)과 같은 의미의 CSV 생성. 슬롯 화면(M2)을 먼저 하고 hilbench 제안을 함께 낸다. 반응성은 끊김 없음(60Hz 기준 R1~R5, 개발용 측정 실행 파일, 사용자 점검표). 17:5x 여쭘 |
 
 ## 세션
 | 세션 | 종류 | pane | 작업 폴더 | 지금 | last_seq |
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
-| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | T068 리뷰(요청 17:43). 그 뒤 방향 점검 초안(요구 1~3) | - |
-| reviewer-hbstudio-3 | claude | w1:p9 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-3`) | 방향 점검 초안(요구 4·5, 17:3x 부탁) | - |
+| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | T068 리뷰(요청 17:43. 방향 점검 초안은 17:45에 냈다) | - |
+| reviewer-hbstudio-3 | claude | w1:p9 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-3`) | 쉰다(17:49. 방향 점검 초안을 냈다) | - |
 | reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | 쉰다(16:49. 키트 3차 초안을 끝냈다). 다음: T065·T067 리뷰 | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T064 r3 (17:43). 다음: T067 r2(rebase) | 1119 |
 | dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T069 r1 (17:43). T068은 리뷰 중 | 1122 |
