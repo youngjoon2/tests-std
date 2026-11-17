@@ -19,7 +19,8 @@ pub use process::{
 };
 pub use protocol::{Id, Message, MessageKind, Outcome};
 pub use rpc::{
-    Connection, EndReason, Event, Events, PendingResponse, Receipt, RequestError, connect,
+    Connection, EndReason, Event, Events, PendingResponse, Receipt, RequestError, StderrLoss,
+    connect,
 };
 pub use serde_json::value::RawValue;
 
