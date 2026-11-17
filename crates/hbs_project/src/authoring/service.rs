@@ -9,6 +9,9 @@ use futures::{
 use gpui::{AppContext, Context, Entity, EventEmitter, Task};
 use hbs_catalog::Catalog;
 use hbs_doc::GeneratedDocument;
+#[path = "slot_service.rs"]
+mod slots;
+pub use slots::AuthoringSlotPreviewState;
 
 pub enum AuthoringCommand {
     Edit {
@@ -22,10 +25,6 @@ pub enum AuthoringCommand {
     },
     Generate {
         preview: Arc<GenerationPreview>,
-    },
-    SlotPreview {
-        base: SourceStamp,
-        command: crate::slots::SlotCommand,
     },
 }
 
@@ -61,8 +60,12 @@ pub struct AuthoringEvent(pub Arc<AuthoringReceipt>);
 pub type AuthoringOperation = BoxFuture<'static, Result<Arc<AuthoringReceipt>, AuthoringError>>;
 type Reply = oneshot::Sender<Arc<AuthoringReceipt>>;
 struct Request {
-    command: AuthoringCommand,
+    command: QueuedCommand,
     reply: Reply,
+}
+enum QueuedCommand {
+    Command(AuthoringCommand),
+    Slot(Arc<crate::slots::SlotPreview>),
 }
 struct Publication {
     snapshot: AuthoringSnapshot,
@@ -237,6 +240,13 @@ impl Worker {
                 },
                 request = requests.next().fuse() => {
                     let Some(Request { command, reply }) = request else { break; };
+                    let command = match command {
+                        QueuedCommand::Command(command) => command,
+                        QueuedCommand::Slot(preview) => {
+                            let Some(source) = preview.authoring() else { break; };
+                            AuthoringCommand::Edit { base: Some(source.base.clone()), edits: source.edits.clone() }
+                        }
+                    };
                     let source = self.stamp();
                     let mut file_turn = None;
                     let result = match command {
@@ -256,7 +266,6 @@ impl Worker {
                         AuthoringCommand::Document(DocumentCommand::Edit { .. } | DocumentCommand::ApplyProposal { .. }) => {
                             AuthoringResult::Rejected(AuthoringError::GeneratedCsvNotEditable)
                         }
-                        AuthoringCommand::SlotPreview { .. } => AuthoringResult::Rejected(AuthoringError::SlotCommandsPending),
                         AuthoringCommand::Document(DocumentCommand::Save | DocumentCommand::Reload)
                             | AuthoringCommand::Generate { .. } | AuthoringCommand::PreviewGeneration { .. }
                             if self.saving => AuthoringResult::Rejected(AuthoringError::SaveInProgress),
@@ -380,6 +389,7 @@ pub struct OpenAuthoring {
     derived: Option<Entity<DerivedModel>>,
     selection: Entity<SelectionModel>,
     catalog: Option<Arc<Catalog>>,
+    slots: slots::SlotPreviews,
     _worker: Task<()>,
     _publications: Task<()>,
 }
@@ -425,6 +435,7 @@ impl OpenAuthoring {
             derived,
             selection,
             catalog,
+            slots: slots::SlotPreviews::default(),
             _worker: task,
             _publications: publications,
         }
@@ -508,14 +519,29 @@ impl OpenAuthoring {
     pub fn derived(&self) -> Option<&Entity<DerivedModel>> {
         self.derived.as_ref()
     }
+    /// Capture analysis and source together; full warning traversal stays off the foreground.
+    pub fn request_wait_warnings(&self, cx: &gpui::App) -> Task<WaitWarnings> {
+        let snapshot = self.snapshot.clone();
+        let derived = self.derived.as_ref().map(|derived| derived.read(cx));
+        let current =
+            derived.is_some_and(|derived| derived.last_freshness() == Some(Freshness::Current));
+        let result = derived.and_then(|derived| derived.last_applied()).cloned();
+        cx.background_executor().spawn(async move {
+            if snapshot.plan.is_ok() && result.is_some() && !current {
+                WaitWarnings::Stale
+            } else {
+                snapshot.wait_warnings(result.as_ref())
+            }
+        })
+    }
     pub fn submit(&self, command: impl Into<AuthoringCommand>) -> AuthoringOperation {
+        self.enqueue(QueuedCommand::Command(command.into()))
+    }
+    fn enqueue(&self, command: QueuedCommand) -> AuthoringOperation {
         let (reply, response) = oneshot::channel();
         if self
             .requests
-            .unbounded_send(Request {
-                command: command.into(),
-                reply,
-            })
+            .unbounded_send(Request { command, reply })
             .is_err()
         {
             return futures::future::ready(Err(AuthoringError::Closed)).boxed();

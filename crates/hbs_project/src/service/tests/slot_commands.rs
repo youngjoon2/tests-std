@@ -4,8 +4,7 @@ use hbs_plan::{ImpactChange, ImpactKind, ImpactNotice, Outcome, Reason, SlotKey}
 
 #[path = "../../../fixtures/slot_edits.rs"]
 mod fixture;
-#[path = "../../../../hbs_plan/fixtures/relations.rs"]
-mod knowledge;
+use crate::fixtures::plan_knowledge as knowledge;
 
 const SLOT: SlotKey = SlotKey { tc: 1, sequence: 1 };
 

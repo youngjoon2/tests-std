@@ -1,5 +1,8 @@
 //! Handwritten fake TC bytes for consumers of the proposed file interface.
 //! Explicit escapes protect BOM and mixed line endings from editor conversion.
+#[cfg(test)]
+#[path = "../../hbs_plan/fixtures/relations.rs"]
+pub(crate) mod plan_knowledge;
 pub const MIXED_TC: &[u8] = concat!(
     "\u{feff}TC#,Sequence,Command,Params,WindowTime,Description\r\n",
     "# 가짜 주석\n\r\n",

@@ -11,14 +11,20 @@ use std::{
 
 mod import;
 mod io;
+mod locations;
 mod service;
+pub use locations::{SourceLocation, SourceLocationError};
+mod warnings;
+pub use warnings::{UncheckedWait, WaitWarning, WaitWarnings};
+mod slot_edits;
 pub use import::{ImportChange, ImportError, ImportPreview, ImportResult};
 pub(crate) use import::{apply_import, prepare_import};
 pub(crate) use service::Worker;
 pub use service::{
     AuthoringCommand, AuthoringEvent, AuthoringOperation, AuthoringReceipt, AuthoringResult,
-    OpenAuthoring,
+    AuthoringSlotPreviewState, OpenAuthoring,
 };
+pub use slot_edits::{AuthoringSlotPreview, PreviewSourceLine, SourceLineChange};
 
 /// Unlike RevisionStamp, this exists even before any CSV has ever been generated.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -111,7 +117,6 @@ pub enum AuthoringError {
     },
     SaveInProgress,
     GeneratedCsvNotEditable,
-    SlotCommandsPending,
     NotAuthoringPath(PathBuf),
 }
 
