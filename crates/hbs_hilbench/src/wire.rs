@@ -2,7 +2,10 @@
 //! Field/argument literals below cite the register; fixtures are independent.
 
 use crate::*;
-use hbs_catalog::{Command, ContractId, Coverage, Evidence, KbCard, Knowledge, UnverifiedBasis};
+use hbs_catalog::{
+    Command, CommandKind, CommandRole, ContractId, Coverage, Evidence, EvidenceKind, KbCard,
+    Knowledge, UnverifiedBasis, WaitBehavior,
+};
 use hbs_rpc::{Environment, LaunchSpec, Output, Termination};
 use serde_json::value::RawValue;
 use std::{collections::BTreeMap, path::PathBuf};
@@ -305,7 +308,7 @@ fn decode_inner(query: &Query, output: &Output) -> Result<Reply, ErrorKind> {
     let basis = evidence(query)?;
     let reply = match query {
         Query::Capabilities => Reply::Capabilities(capabilities(&root, basis)?),
-        Query::Catalog => Reply::Catalog(catalog(&root, basis)?),
+        Query::Catalog => Reply::Catalog(catalog(&root, basis, output)?),
         Query::KbStatus => Reply::KbStatus(KbStatus {
             data: owned(envelope(&root)?),
             evidence: basis,
@@ -462,12 +465,18 @@ fn capabilities(root: &Object<'_>, evidence: Evidence) -> Result<Capabilities, E
     })
 }
 
-fn catalog(root: &Object<'_>, evidence: Evidence) -> Result<CatalogReply, ErrorKind> {
+fn catalog(
+    root: &Object<'_>,
+    evidence: Evidence,
+    output: &Output,
+) -> Result<CatalogReply, ErrorKind> {
     let schema = owned(root.required(SCHEMA)?);
     let tool = owned(root.required(TOOL)?);
     let path = root.path(COMMANDS);
-    let commands = array(root.required(COMMANDS)?, &path)?
-        .into_iter()
+    let elements = array(root.required(COMMANDS)?, &path)?;
+    let commands = elements
+        .iter()
+        .copied()
         .enumerate()
         .map(|(index, raw)| command(raw, &format!("{path}[{index}]"), &evidence))
         .collect::<Result<Vec<_>, _>>()?;
@@ -476,6 +485,14 @@ fn catalog(root: &Object<'_>, evidence: Evidence) -> Result<CatalogReply, ErrorK
         tool,
         commands,
         evidence,
+        source: CatalogSource {
+            elements: elements.into_iter().map(owned).collect(),
+            diagnostics: Diagnostics {
+                stdout: Some(Excerpt::new(&output.stdout)),
+                stderr: Some(Excerpt::new(&output.stderr)),
+                exit: Some(output.exit),
+            },
+        },
     })
 }
 
@@ -502,8 +519,166 @@ fn command_inner(raw: &RawValue, path: &str, evidence: &Evidence) -> Result<Comm
         command.lifecycle.family = lifecycle.optional_string(FAMILY, evidence)?;
         command.lifecycle.context_param = lifecycle.optional_string(CONTEXT_PARAM, evidence)?;
     }
-    // HC-154/190: no known fields for classification, roles or evidence kind.
+    // HC-226: P11 semantics require capabilities at snapshot construction.
     Ok(command)
+}
+
+/// Retain exact command objects until capabilities are available. Commands are
+/// read-only outside the crate so the element/index correspondence cannot drift.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct CatalogSource {
+    elements: Vec<RawJson>,
+    diagnostics: Diagnostics,
+}
+
+// P11 / HC-226~230: these spellings are proposals, never installed-runner facts.
+const CLASSIFICATION: &str = "command_classification";
+const COMMAND_KIND: &str = "kind";
+const WAIT: &str = "wait";
+const TIMEOUT_PARAM: &str = "timeout_param";
+const ROLES: &str = "roles";
+const ITEMS: &str = "items";
+const COMPLETE: &str = "complete";
+const EVIDENCE: &str = "evidence";
+const UNDETERMINED: &str = "undetermined";
+
+const CLASSIFICATION_CONTRACTS: &[Contract] = &[
+    REQUEST,
+    documented("HC-075"),
+    documented("HC-102"),
+    assumed("HC-155"),
+    assumed("HC-159"),
+    assumed("HC-196"),
+    assumed("HC-198"),
+    assumed("HC-199"),
+    assumed("HC-204"),
+    assumed("HC-197"),
+    assumed("HC-226"),
+    assumed("HC-227"),
+    assumed("HC-228"),
+    assumed("HC-229"),
+    assumed("HC-230"),
+];
+
+fn classification_supported(capabilities: &Capabilities) -> bool {
+    let Some(value) = capabilities.features.get(CLASSIFICATION) else {
+        return false;
+    };
+    let Ok(raw) = serde_json::from_str::<&RawValue>(value.as_str()) else {
+        return false;
+    };
+    // HC-226 (2): unsupported shape/schema (including duplicates) is not a
+    // capabilities error. Keep the original feature bytes, choosing no value.
+    let Ok(fields) = hbs_rpc::object_fields(raw) else {
+        return false;
+    };
+    fields
+        .get(SCHEMA)
+        .is_some_and(|schema| schema.get() == VERSION)
+}
+
+fn classification_evidence(row: &'static str) -> Result<Evidence, ErrorKind> {
+    let first = ContractId::new(REQUEST.id).map_err(ErrorKind::ContractDefinition)?;
+    let rest = contracts(&Query::Catalog)
+        .iter()
+        .skip(1)
+        .map(|row| row.id)
+        .chain(["HC-197", "HC-226", row])
+        .map(ContractId::new)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(ErrorKind::ContractDefinition)?;
+    Ok(Evidence::Unverified(UnverifiedBasis::new(first, rest)))
+}
+
+pub(crate) fn classify_catalog(
+    capabilities: &Capabilities,
+    catalog: &mut CatalogReply,
+) -> Result<(), Error> {
+    if !classification_supported(capabilities) {
+        return Ok(());
+    }
+    for (index, (command, element)) in catalog
+        .commands
+        .iter_mut()
+        .zip(&catalog.source.elements)
+        .enumerate()
+    {
+        classify_command(command, element, &format!("$.{COMMANDS}[{index}]")).map_err(
+            |mut kind| {
+                // Same whole-element diagnostic policy as HC-199, including
+                // errors beyond the stdout prefix. No partially filled snapshot.
+                if let ErrorKind::Shape { excerpt, .. } = &mut kind {
+                    *excerpt = Excerpt::new(element.as_str().as_bytes());
+                }
+                Error {
+                    kind,
+                    diagnostics: Box::new(catalog.source.diagnostics.clone()),
+                    contracts: CLASSIFICATION_CONTRACTS,
+                }
+            },
+        )?;
+    }
+    Ok(())
+}
+
+fn classify_command(command: &mut Command, element: &RawJson, path: &str) -> Result<(), ErrorKind> {
+    let raw: &RawValue =
+        serde_json::from_str(element.as_str()).map_err(|error| ErrorKind::InvalidJson {
+            detail: error.to_string(),
+        })?;
+    let item = object(raw, path)?;
+    if let Some(raw) = item.optional(COMMAND_KIND)? {
+        let value = string(raw, &item.path(COMMAND_KIND))?;
+        let kind = match value.as_str() {
+            "action" => Some(CommandKind::Action),
+            "expect" => Some(CommandKind::Expect),
+            "wait" => Some(CommandKind::Wait),
+            UNDETERMINED => None,
+            _ => Some(CommandKind::Other(value)),
+        };
+        command.kind = knowledge(kind, &classification_evidence("HC-227")?);
+    }
+    if let Some(raw) = item.optional(WAIT)? {
+        let wait = object(raw, &item.path(WAIT))?;
+        let value = wait.string(COMMAND_KIND)?;
+        let behavior = match value.as_str() {
+            "direct" => Some(WaitBehavior::Direct),
+            "conditional" => Some(WaitBehavior::Conditional {
+                timeout_param: wait.string(TIMEOUT_PARAM)?,
+            }),
+            UNDETERMINED => None,
+            _ => Some(WaitBehavior::Other(value)),
+        };
+        command.wait_behavior = knowledge(behavior, &classification_evidence("HC-228")?);
+    }
+    if let Some(raw) = item.optional(ROLES)? {
+        let roles = object(raw, &item.path(ROLES))?;
+        // HC-229: shape check only; completeness is not in interface 5.
+        boolean(roles.required(COMPLETE)?, &roles.path(COMPLETE))?;
+        let values = strings(roles.required(ITEMS)?, &roles.path(ITEMS))?
+            .into_iter()
+            .map(|value| match value.as_str() {
+                "resource_start" => CommandRole::ResourceStart,
+                "resource_stop" => CommandRole::ResourceStop,
+                "context_define" => CommandRole::ContextDefinition,
+                "context_reference" => CommandRole::ContextReference,
+                _ => CommandRole::Other(value),
+            })
+            .collect();
+        command.roles = provided(values, &classification_evidence("HC-229")?);
+    }
+    if let Some(raw) = item.optional(EVIDENCE)? {
+        let value = string(raw, &item.path(EVIDENCE))?;
+        let kind = match value.as_str() {
+            "reception_window" => Some(EvidenceKind::ReceptionWindow),
+            "state_capture" => Some(EvidenceKind::StateCapture),
+            "stored_result" => Some(EvidenceKind::StoredResult),
+            UNDETERMINED => None,
+            _ => Some(EvidenceKind::Other(value)),
+        };
+        command.evidence_kind = knowledge(kind, &classification_evidence("HC-230")?);
+    }
+    Ok(())
 }
 
 fn envelope<'a>(root: &Object<'a>) -> Result<&'a RawValue, ErrorKind> {

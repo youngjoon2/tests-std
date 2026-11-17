@@ -131,7 +131,10 @@ pub(super) async fn load(
         Surrogate::Declared { scenario } => Some(scenario.clone()),
         Surrogate::NotDeclared => None,
     };
-    let snapshot = Arc::new(KnowledgeSnapshot::new(capabilities, catalog, kb_status));
+    let snapshot = Arc::new(
+        KnowledgeSnapshot::new(capabilities, catalog, kb_status)
+            .map_err(|error| failure(&source, KnowledgeQuery::Catalog, error))?,
+    );
     let catalog = Arc::new(snapshot.catalog().clone());
     Ok(Arc::new(LoadedKnowledge {
         source,

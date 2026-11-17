@@ -139,6 +139,58 @@ impl Test {
 }
 
 #[test]
+fn classification_shape_failure_is_catalog_failure_and_clears_supplied_knowledge() {
+    let t = Test::new();
+    let project = t.ready();
+    let document = t.open(&project, "FAKE.csv");
+    t.success(false);
+    assert!(t.snapshot().loaded.is_some());
+    t.reload().unwrap();
+    t.queries.respond(include_bytes!(
+        "../../../hbs_hilbench/fixtures/classification-capabilities.json"
+    ));
+    t.cx.run_until_parked();
+    t.queries.respond(include_bytes!(
+        "../../../hbs_hilbench/fixtures/classification-invalid.json"
+    ));
+    t.cx.run_until_parked();
+    // The base catalog query succeeds; P11 validation waits for snapshot creation.
+    assert_eq!(
+        t.queries.calls().last().unwrap().1,
+        KnowledgeQuery::KbStatus
+    );
+    t.queries.succeed(false);
+    t.cx.run_until_parked();
+    let snapshot = t.snapshot();
+    assert_eq!(snapshot.state, KnowledgeState::Failed);
+    assert!(snapshot.loaded.is_none());
+    let failure = snapshot.failure.unwrap();
+    assert_eq!(failure.query, KnowledgeQuery::Catalog);
+    let error = failure.error.as_ref().unwrap();
+    let hbs_hilbench::ErrorKind::Shape {
+        path,
+        problem,
+        excerpt,
+    } = &error.kind
+    else {
+        panic!()
+    };
+    assert_eq!(path, "$.commands[1].wait.timeout_param");
+    assert_eq!(*problem, hbs_hilbench::ShapeProblem::Null);
+    assert!(
+        std::str::from_utf8(&excerpt.bytes)
+            .unwrap()
+            .contains("FakeInvalid")
+    );
+    assert!(failure.description.contains("FakeInvalid"));
+    assert!(failure.description.contains("FAKE diagnostic stderr"));
+    assert!(error.diagnostics.stdout.is_some());
+    assert_eq!(error.diagnostics.exit.unwrap().code, Some(0));
+    assert_eq!(t.queries.calls().len(), 6); // no retry or substitute query
+    t.assert_catalog(&document, None);
+}
+
+#[test]
 fn creation_and_missing_checking_paths_do_not_query_or_poll() {
     let t = Test::new();
     t.cx.run_until_parked();

@@ -628,3 +628,56 @@ sleep·재시도·이어 읽기를 쓰지 않는다.
 
 대역 상대 계약 시험, 문서에 있는 것만 구성. 실제 hilbench로 확인한 것이
 아니다(연동 미검증, TS-10).
+
+## P11 `classified` 시나리오 (T078)
+
+`hbs_hilbench_double-classified.exe`로 복사하면 capabilities의 features에
+`"command_classification":{"schema":1}`을 더하고 대역 표시는 `classified`다(HC-226).
+catalog는 [fixtures/classified.json](fixtures/classified.json)의 가짜 명령 집합이다.
+응답은 HC-198·199·226~230에서 직접 옮긴 JSON이며 클라이언트 코드·타입·fixture를
+사용하지 않는다. KB status/search/get 및 MCP 동작은 정상 시나리오와 같다.
+이것은 제안 계약을 포함한 대역 상대 시험이며 실제 hilbench 연동은 **미검증**이다.
+
+분류·대기 성격·역할·증거는 아래 가짜 명령에만 공급한다. `FakeUnclassified`에는
+네 키가 모두 없다. 수기 [견본 CSV](fixtures/classified.csv)는 문서 03 §1의 네 규칙,
+§3의 직접 대기 둘과 조건 대기, §2·§4의 증거 셋을 따라가는 자료다. CSV의 각 데이터
+행 앞 주석에 절·줄을 적었다. 아래 행 번호는 CSV 파일의 물리적 줄이다.
+
+표의 `미제공`은 키 없음 또는 `undetermined`, `[]`는 제공한 빈 역할 목록이다.
+제공 값은 모두 미검증이며 HC-226과 각 키의 HC-227~230 근거를 가진다. 빈 역할 목록의
+`complete:true`와 시작/종료 역할의 `complete:false`는 타입만 확인한다. 현재 접점 5와
+계획 계산에 완전함을 옮기지 않는다. 자원·context의 구체적 연결은 여전히 미확정이다.
+
+| CSV 줄 / TC·Sequence | 가짜 명령 | 분류 | 대기 성격 | 역할 | 증거 종류 | 따라가는 문서 03의 예 |
+|---|---|---|---|---|---|---|
+| 3 / 1·1 | FakePulse | Action | 미제공 | [] | 미제공 | §1 L14·L19~L20: 100ms Action |
+| 5 / 1·1 | FakePulse | Action | 미제공 | [] | 미제공 | §1 L9·L14·L20: 두 번째 300ms Action |
+| 7 / 1·1 | FakeReceive | Expect | 미제공 | [] | 수신 구간 | §1 L19~L20, §2 L36, §4 L55~L56: Expect 1000이어도 공유 300ms |
+| 9 / 1·1 | FakeCapture | Expect | 미제공 | [] | 상태 확보 | §1 L19, §2 L36, §4 L57~L58: 창 끝 부근 지점 |
+| 11 / 1·1 | FakeStored | Expect | 미제공 | [] | 저장 결과 | §1 L19, §2 L36, §4 L59: 저장 데이터 연결 |
+| 13 / 1·2 | FakeReceive | Expect | 미제공 | [] | 수신 구간 | §1 L15: Expect-only 100/300 중 300ms |
+| 15 / 1·2 | FakeCapture | Expect | 미제공 | [] | 상태 확보 | §1 L15, §4 L57: Expect-only 100/300 중 300ms |
+| 17 / 1·3 | FakePulse | Action | 미제공 | [] | 미제공 | §1 L16: cycle 0 Action+Expect 최소 5ms |
+| 19 / 1·3 | FakeReceive | Expect | 미제공 | [] | 수신 구간 | §1 L16·L19: Expect 1000이 cycle을 늘리지 않음 |
+| 21 / 1·4 | FakePulse | Action | 미제공 | [] | 미제공 | §1 L17: cycle 0 Action-only 추가 공유 대기 없음 |
+| 23 / 1·5 | FakeDirect | Wait | Direct | [] | 미제공 | §3 L42~L45: waitTime 50 / WindowTime 100 |
+| 25 / 1·6 | FakeDirect | Wait | Direct | [] | 미제공 | §3 L46~L47: waitTime 100 / WindowTime 0 |
+| 27 / 1·7 | FakeDirect | Wait | Direct | [] | 미제공 | §3 L43: waitTime 없이 WindowTime 25 |
+| 29 / 1·8 | FakeConditional | Action | Conditional, 키 `timeout` | [] | 미제공 | §3 L49~L51: 가짜 상한 200 / cycle 75, 실제 충족 시점 미확인 |
+| 31 / 2·1 | FakeStart | Action | 미제공 | ResourceStart, ContextDefinition | 미제공 | §2 L32·L37~L38, §5 L67~L68: 역할 후보 |
+| 33 / 3·1 | FakeStop | Action | 미제공 | ResourceStop, ContextReference | 미제공 | §2 L37~L38, §5 L67~L68: TC 경계 뒤 역할 후보 |
+| 35 / 4·1 | FakeUnclassified | 미제공 | 미제공 | 미제공 | 미제공 | §3 L51: 이름 추론 없이 미확정 유지 |
+
+`FakeConditional`의 Action 분류와 상한 200·cycle 75는 이 가짜 명령에만 정한 예시다.
+실제 조건 대기 명령의 분류·단위·cycle 기여를 정한 것이 아니다. 계획 수치는 문서의
+규칙을 옮긴 사용자 점검 기대값이며 이 패키지에서는 `hbs_plan`을 사용하거나 시험하지
+않는다. `tests/contract.rs`의 `classified_snapshot_supplies_only_fake_p11_semantics_and_other_queries_stay_normal`은
+실제 대역 조회와 클라이언트 스냅샷의 아홉 명령·네 필드·미검증 근거, 견본의 명령 대응,
+KB 조회의 정상 유지를 단정한다. 정상 시나리오에서는 네 필드가 모두 미제공이다.
+
+사용자 점검은 **K와 조립 2차가 병합된 뒤** 한다. 빌드된 대역을 자기 `target/` 아래
+`hbs_hilbench_double-classified.exe`로 복사하고 설정 1에 그 사본의 절대 경로를 넣는다.
+견본 CSV를 열어 명령 지식이 대역·연동 미검증으로 표시되는지 확인하고, 슬롯 화면에서
+위 공유 창·직접 대기·조건 상한의 구분을, 다이어그램에서 증거 셋의 모양을 확인한다.
+FakeUnclassified와 구체적 자원 연결은 미확정으로 남아야 한다. 실제 실행이나 HW 결과와
+같다고 해석하지 않는다(HC-151~HC-153, 문서 03 §5 L70~L73).

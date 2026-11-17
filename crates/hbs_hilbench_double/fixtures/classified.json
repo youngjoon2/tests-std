@@ -1,0 +1,15 @@
+{
+  "schema":"placeholder-catalog-schema",
+  "tool":"placeholder-tool",
+  "commands":[
+    {"name":"FakePulse","kind":"action","wait":{"kind":"undetermined"},"roles":{"items":[],"complete":true},"evidence":"undetermined"},
+    {"name":"FakeReceive","kind":"expect","wait":{"kind":"undetermined"},"roles":{"items":[],"complete":true},"evidence":"reception_window"},
+    {"name":"FakeCapture","kind":"expect","wait":{"kind":"undetermined"},"roles":{"items":[],"complete":true},"evidence":"state_capture"},
+    {"name":"FakeStored","kind":"expect","wait":{"kind":"undetermined"},"roles":{"items":[],"complete":true},"evidence":"stored_result"},
+    {"name":"FakeDirect","allowed_keys":["waitTime"],"kind":"wait","wait":{"kind":"direct"},"roles":{"items":[],"complete":true},"evidence":"undetermined"},
+    {"name":"FakeConditional","allowed_keys":["timeout"],"kind":"action","wait":{"kind":"conditional","timeout_param":"timeout"},"roles":{"items":[],"complete":true},"evidence":"undetermined"},
+    {"name":"FakeStart","kind":"action","wait":{"kind":"undetermined"},"roles":{"items":["resource_start","context_define"],"complete":false},"evidence":"undetermined"},
+    {"name":"FakeStop","kind":"action","wait":{"kind":"undetermined"},"roles":{"items":["resource_stop","context_reference"],"complete":false},"evidence":"undetermined"},
+    {"name":"FakeUnclassified"}
+  ]
+}

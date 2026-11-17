@@ -87,8 +87,17 @@ pub struct Capabilities {
 pub struct CatalogReply {
     pub schema: RawJson,
     pub tool: RawJson,
-    pub commands: Vec<Command>,
+    pub(crate) commands: Vec<Command>,
     pub evidence: Evidence,
+    pub(crate) source: crate::wire::CatalogSource,
+}
+
+impl CatalogReply {
+    /// Base catalog fields only. Capability-gated semantics are available from
+    /// KnowledgeSnapshot::catalog after snapshot validation succeeds.
+    pub fn commands(&self) -> &[Command] {
+        &self.commands
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -154,8 +163,13 @@ pub struct KnowledgeSnapshot {
 }
 
 impl KnowledgeSnapshot {
-    pub fn new(capabilities: Capabilities, catalog: CatalogReply, kb_status: KbStatus) -> Self {
-        Self {
+    pub fn new(
+        capabilities: Capabilities,
+        mut catalog: CatalogReply,
+        kb_status: KbStatus,
+    ) -> Result<Self, crate::Error> {
+        crate::wire::classify_catalog(&capabilities, &mut catalog)?;
+        Ok(Self {
             catalog: Catalog::new(
                 Versions {
                     runner: Knowledge::NotProvided,
@@ -169,7 +183,7 @@ impl KnowledgeSnapshot {
             catalog_tool: catalog.tool,
             catalog_evidence: catalog.evidence,
             kb_status,
-        }
+        })
     }
 
     pub fn catalog(&self) -> &Catalog {

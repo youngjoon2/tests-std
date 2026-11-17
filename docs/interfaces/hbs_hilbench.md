@@ -470,3 +470,73 @@ SummaryOutcome의 모든 갈래와 그 안의 실패 증거, JobResponse, Featur
 - files의 exists:true면 파일 내용을 얻을 수 있거나 완전한 증거다.
 - 이 요약이 실장비 결과다. 이 표면은 MCP mock 결과만 다룬다(문서 05 §4).
 - 실제 hilbench의 data가 이 JSON 모양이다. Q-34·37·56과 HC-223·224는 연동 미검증이며 다른 모양은 형태 오류다.
+
+## 12. P11 명령 분류 제안 계약 (T078)
+
+이 절은 앞선 조회 접점에 HC-226~HC-230의 **제안·연동 미검증** 읽기를 더한다.
+실제 hilbench가 제안을 받아들였거나 같은 키를 쓴다는 주장이 아니다. 현재 설치본처럼
+capability가 없으면 1~8절의 결과와 동일하며 네 의미 필드는 모두 `NotProvided`다.
+명령 이름·alias·Params 키·lifecycle·effect·KB 본문으로 값을 추론하지 않는다.
+
+### 12.1 생성과 실패
+
+2절의 생성자 표면은 `KnowledgeSnapshot::new(Capabilities, CatalogReply, KbStatus)
+-> Result<KnowledgeSnapshot, Error>`로 바뀐다. 같은 일을 하는 다른 생성자는 없다.
+`Query::Catalog`는 HC-199의 기본 필드를 읽고 P11 값은 아직 해석하지 않는다.
+`CatalogReply.commands`는 읽기 전용 `commands() -> &[Command]`로 바뀌며, 여기의
+네 의미 필드는 미제공이다. 내부에는 명령 원소의 정확한 JSON과 조회 당시 진단을
+보관한다. 원소와 명령 목록의 대응이 외부 수정으로 어긋나지 않는다. 원문 보관량은
+응답 크기에 비례하고 기존 캡처 상한을 따른다. 스냅샷 생성 뒤 원소 원문은 해제한다.
+
+세 응답을 묶을 때 capability를 확인하고 P11 값을 접점 5의 `Command`에 채운다.
+이 단계에서 하나라도 형태가 틀리면 전체 생성이 실패한다. 오류는 기존 `ErrorKind::Shape`로
+원소 index를 포함한 경로, 해당 원소 발췌, catalog 조회 당시 stdout/stderr 발췌·잘림·
+종료 관측값을 보존한다. 부분 Catalog를 내지 않는다. 오류의 contracts에는 기존 catalog
+행과 HC-197·HC-226~HC-230이 붙는다. 생성 실패 때 재조회나 대체 생성은 없다.
+T074 공급은 이 실패를 기존 `KnowledgeFailure`의 catalog 조회 실패로 게시하고 지식을
+비운다. 실제 오류 검사는 KB status까지 세 응답을 받은 뒤 일어난다.
+
+### 12.2 capability와 값의 이동
+
+`features.command_classification`의 값은 원문 `RawJson`으로 계속 보존한다(HC-197).
+HC-226 ②에 따라 객체이며 중복되지 않은 `schema`가 정확한 JSON 정수 토큰 `1`일 때만
+읽는다. 부재·잘못된 형태·누락·겹친 schema·모르는 schema는 capabilities 오류가 아니며
+P11 키를 읽지 않는다. `1.0`, `1e0`, 문자열 `"1"`을 정수 1로 고치지 않는다.
+읽는 객체의 중복 키는 escape를 푼 이름으로 검사한다(HC-196).
+
+| 선택 키 | 접점 5로 옮기는 규칙 | 근거 |
+|---|---|---|
+| `kind` | 문자열 `action / expect / wait` → `Action / Expect / Wait`; 나머지 문자열은 `Other(원문)` | HC-227 |
+| `wait` | 객체의 필수 문자열 `kind`가 `direct` → `Direct`, `conditional` → `Conditional { timeout_param }`. 후자는 필수 문자열 `timeout_param`을 빈 문자열까지 그대로 보존. 다른 kind에서는 timeout_param을 읽지 않음. 그 밖의 kind는 `Other(원문)` | HC-228 |
+| `roles` | 객체의 필수 문자열 배열 `items`: `resource_start / resource_stop / context_define / context_reference` → 네 내부 역할. 다른 문자열은 `Other`. 순서·중복 보존. 필수 boolean `complete`는 형태만 확인하고 접점 5에는 옮기지 않음 | HC-229 |
+| `evidence` | 문자열 `reception_window / state_capture / stored_result` → `ReceptionWindow / StateCapture / StoredResult`; 다른 문자열은 `Other(원문)` | HC-230 |
+
+키가 없으면 그 필드는 제공 안 됨이다. `kind`, `wait.kind`, `evidence`의 정확한
+`"undetermined"`도 제공 안 됨이며 그 이유를 별도로 보관하지 않는다. roles는 결정할 수
+없으면 키를 빼는 계약이다. `roles.items`의 `"undetermined"`는 다른 모르는 문자열처럼
+`Other`이고, 빈 목록은 제공된 빈 목록이다. null·잘못된 타입·필수 내부 키 누락·읽는
+객체의 중복은 형태 오류다. 미지원 capability에서는 이 내부 형태를 검사하지 않는다.
+명령 객체 자체의 중복 등 기존 HC-199 검사는 그대로다.
+
+제공된 각 값은 `KnowledgeStatus::Unverified`이며 근거는 기존 catalog 조회 행에
+HC-197·HC-226과 해당 키의 행을 더한다. 기존 이름·메타데이터와 `catalog_evidence()`의
+기본 조회 근거는 유지한다. 의미 필드의 근거는 해당 `Knowledge::evidence()`에서 읽는다.
+역할 목록의 완전함은 계산에 쓰지 않으며 빈 목록을 역할 없음의 증명으로 삼지 않는다.
+
+### 12.3 fixture와 한계
+
+`crates/hbs_hilbench/tests/classification.rs`는 수기 바이트로 capability 부재·미지원
+schema·겹친 schema, 네 필드의 알려진/모르는/미제공 값, 오류 원소의 위치·발췌·진단을
+검증한다. 공용 `fixtures/classification-*.json`은 T074의 창 없는 공급 실패 시험에도 쓴다.
+대역의 `classified` 시나리오와 `fixtures/classified.csv`는 독립적으로 작성했고,
+`crates/hbs_hilbench_double/tests/contract.rs`가 실제 대역 조회 → 스냅샷 → Catalog를
+검증한다. 문서 03의 계획 계산과 화면은 이 계약 시험의 대상이 아니다.
+
+가정하면 안 되는 것:
+
+- 대역의 분류가 실제 명령의 분류다.
+- capability가 없으면 해당 명령에 분류나 역할이 없다. 공급 정보가 없을 뿐이다.
+- 미검증 값을 읽었으므로 실제 실행·HW 결과나 시간 의미가 확인됐다.
+- `complete:true`를 읽었으므로 현재 접점 5가 역할의 완전함을 계산한다.
+- P11의 네 키가 문서 03 §4의 모든 명령별 예외를 표현한다.
+- 대역의 계획 시간 화면이 실제 실행 시간과 같다. HC-151~HC-153의 가정도 남아 있다.

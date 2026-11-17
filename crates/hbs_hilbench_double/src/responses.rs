@@ -13,6 +13,7 @@ pub(crate) enum Query {
 
 pub(crate) const SCENARIOS: &[&str] = &[
     "normal",
+    "classified",
     "empty-output",
     "non-utf8",
     "two-json",
@@ -99,6 +100,9 @@ fn capabilities(scenario: &str) -> String {
     let marker = format!(r#"{{"scenario":"{scenario}"}}"#);
     let features = if scenario == "features-array" {
         "[]"
+    } else if scenario == "classified" {
+        // P11 / HC-226: proposal only; preserve the normal unrelated feature.
+        r#"{"placeholder-feature":{"placeholder-value":"placeholder-supported"},"command_classification":{"schema":1}}"#
     } else {
         r#"{"placeholder-feature":{"placeholder-value":"placeholder-supported"}}"#
     };
@@ -118,6 +122,11 @@ fn capabilities(scenario: &str) -> String {
 }
 
 fn catalog(scenario: &str) -> String {
+    if scenario == "classified" {
+        // Hand-written exclusively from HC-198/199 and P11 HC-226~230.
+        // No client types or parser are used to construct this response.
+        return include_str!("../fixtures/classified.json").into();
+    }
     // HC-199: nonempty, empty and absent are three different observations.
     // Names/alias/Params examples: document 03 section 3; 02 section 3;
     // document 01 section 5. No classification, role or evidence-type fields.
