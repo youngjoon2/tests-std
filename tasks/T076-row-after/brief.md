@@ -1,6 +1,6 @@
 # T076 `hbs_doc`에 "이 행 바로 뒤" 삽입 위치 (접점 1에 더하기)
 - task: T076-row-after | assignee: dev-a | worktree: D:\hbstudio-wt\dev-a
-- branch: task/T076-row-after | base: main@80549f9078fc041ad1989613822e9aa4a821c735 | Instruction-Rev: 12
+- branch: task/T076-row-after | base: main@935c6c9d358f2622237ccdc0ed289f63efb0e941 | Instruction-Rev: 12
 - 리뷰: reviewer-hbstudio-2 | 리뷰 깊이: 전체
 
 ## 문제
@@ -37,7 +37,7 @@ T075(M2-B 모델의 슬롯 명령)가 막혔다(`D:\hbstudio-wt\coord\tasks\T075
 - 넣는 행 밖의 바이트는 바꾸지 않는다. 바로 앞 행이 줄바꿈 없이 파일 끝에 있으면 줄바꿈이 하나 필요하다. 그 경우 무엇을 어디에 쓰는지 설명 문서에 적고 시험으로 고정한다. 앞 행의 바이트 자체는 바꾸지 않는다.
 - 새 행의 줄바꿈 종류는 접점 1의 기존 삽입 규칙을 따른다. 새 규칙을 만들지 않는다(다수결 금지).
 - 다른 모듈은 바꾸지 않는다. T075의 사용은 다음 작업이다.
-- gate와 시험은 PowerShell에서 직접 돌린다. cargo는 자기 worktree 안에서 한 번에 하나만, `-j 4`로 돌린다.
+- gate와 시험은 PowerShell에서 직접 돌린다. cargo는 자기 worktree 안에서 한 번에 하나만, `-j 2`로 돌린다(이 PC에서 다른 큰 프로그램이 돌고 있어 메모리를 아낀다).
 
 ## 수용 기준
 
