@@ -33,6 +33,10 @@ mod race_tests;
 mod attack_tests;
 
 #[cfg(all(test, windows))]
+#[path = "filesystem/resync_probe_tests.rs"]
+mod resync_probe_tests;
+
+#[cfg(all(test, windows))]
 fn checkpoint(point: &'static str, path: &Path) {
     race_tests::checkpoint(point, path);
 }
