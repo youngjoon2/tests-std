@@ -152,23 +152,55 @@ function Exclude-ExternalFixture {
     Write-ProbeText (Join-Path $script:ProbeRoot 'Cargo.toml') $manifest
 }
 
-function Add-ExternalDependency([string]$RelativePath) {
+function Add-ExternalDependency([string]$RelativePath, [string]$Kind = 'normal', [string]$Target = '') {
     $manifest = Get-ProbeOriginalText $RelativePath
-    $table = '(?m)^\[dependencies\][ \t]*\r?$'
+    $tableName = switch ($Kind) {
+        'normal' { 'dependencies' }
+        'build' { 'build-dependencies' }
+        'dev' { 'dev-dependencies' }
+        default { throw "Unsupported fixture dependency kind: $Kind" }
+    }
+    if ($Target) { $tableName = "target.'$Target'.$tableName" }
+    $header = '[' + $tableName + ']'
+    $table = '(?m)^' + [regex]::Escape($header) + '[ \t]*\r?$'
     $entry = 'probe_ext = { path = "../../target/review-probe/ext" }'
     $count = [regex]::Matches($manifest, $table).Count
-    if ($count -gt 1) { throw "Duplicate [dependencies] tables in $RelativePath" }
+    if ($count -gt 1) { throw "Duplicate $header tables in $RelativePath" }
     if ($count -eq 1) {
-        $manifest = [regex]::Replace($manifest, $table, "[dependencies]`n$entry")
+        $manifest = [regex]::Replace($manifest, $table, "$header`n$entry")
     } else {
-        $manifest += "`n[dependencies]`n$entry`n"
+        $manifest += "`n$header`n$entry`n"
     }
     Write-ProbeText (Join-Path $script:ProbeRoot $RelativePath) $manifest
 }
 
-function Add-RpcFixture {
+function Add-RpcFixture([string]$Kind = 'normal', [string]$Target = '') {
     Exclude-ExternalFixture
-    Add-ExternalDependency 'crates/hbs_rpc/Cargo.toml'
+    Add-ExternalDependency 'crates/hbs_rpc/Cargo.toml' $Kind $Target
+}
+
+function Add-RpcForbiddenGitFixture {
+    # GPUI's non-Windows graph already locks this source. Reuse that exact pin
+    # offline; making it a normal RPC dependency brings it into Windows too.
+    # Its non-wasm implementation only re-exports std::thread (Apache-2.0 OR MIT).
+    $lock = Get-ProbeOriginalText 'Cargo.lock'
+    $packages = @([regex]::Matches($lock, '(?ms)^\[\[package\]\]\r?\n.*?(?=^\[\[package\]\]|\z)') |
+        Where-Object { $_.Value -match '(?m)^name = "wasm_thread"\r?$' })
+    if ($packages.Count -ne 1) { throw 'Expected one existing wasm_thread lock entry for the source fixture.' }
+    $source = [regex]::Match($packages[0].Value,
+        '(?m)^source = "git\+(https://github\.com/zed-industries/wasm_thread)\?rev=([0-9a-f]{40})#([0-9a-f]{40})"\r?$')
+    if (-not $source.Success -or $source.Groups[2].Value -cne $source.Groups[3].Value) {
+        throw 'The source fixture requires an existing full, resolved wasm_thread revision.'
+    }
+    $entry = 'wasm_thread = { git = "' + $source.Groups[1].Value + '", rev = "' + $source.Groups[2].Value + '" }'
+    $manifest = Get-ProbeOriginalText 'crates/hbs_rpc/Cargo.toml'
+    $table = '(?m)^\[dependencies\][ \t]*\r?$'
+    if ([regex]::Matches($manifest, $table).Count -ne 1) {
+        throw 'Expected one RPC [dependencies] table for the source fixture.'
+    }
+    $updated = [regex]::Replace($manifest, $table, "[dependencies]`n$entry")
+    Write-ProbeText (Join-Path $script:ProbeRoot 'crates/hbs_rpc/Cargo.toml') $updated
+    Write-ProbeText (Join-Path $script:ProbeLogs 'windows-forbidden-git-source.fixture.log') ($entry + "`n")
 }
 
 try {
@@ -318,6 +350,37 @@ mod tests {
 }
 '@ + "`n")
         Invoke-GateProbe 'test-unwrap' '' '' $true -FixturePaths @('crates/hbs_doc/src/lib.rs')
+    } finally { Restore-ProbeInputs }
+
+    # T049: filtering to Windows must retain every dependency kind on Windows,
+    # while excluding the same license when it exists only on another OS.
+    # A private external path crate also checks that target filtering cannot
+    # undo the gate's exact-ID treatment of publication restrictions.
+    $licenseTargets = @(
+        @{ Name = 'unconditional'; Target = ''; Pass = $false }
+        @{ Name = 'windows'; Target = 'cfg(windows)'; Pass = $false }
+        @{ Name = 'macos'; Target = 'cfg(target_os = "macos")'; Pass = $true }
+    )
+    foreach ($kind in @('normal', 'build', 'dev')) {
+        foreach ($case in $licenseTargets) {
+            $name = "target-license-$kind-$($case.Name)"
+            try {
+                Set-ExternalLicense 'GPL-3.0-only' $true
+                Add-RpcFixture $kind $case.Target
+                Prepare-ProbeLock $name
+                if ($case.Pass) {
+                    Invoke-GateProbe $name '' '' $true -FixturePaths @('Cargo.toml', 'Cargo.lock', 'crates/hbs_rpc/Cargo.toml')
+                } else {
+                    Invoke-GateProbe $name 'dependencies' '(?s)error\[rejected\].*GPL-3\.0-only.*probe_ext'
+                }
+            } finally { Restore-ProbeInputs }
+        }
+    }
+
+    try {
+        Add-RpcForbiddenGitFixture
+        Prepare-ProbeLock 'windows-forbidden-git-source'
+        Invoke-GateProbe 'windows-forbidden-git-source' 'dependencies' '(?s)error\[source-not-allowed\].*wasm_thread'
     } finally { Restore-ProbeInputs }
 
     Invoke-GateProbe 'baseline' '' '' $true

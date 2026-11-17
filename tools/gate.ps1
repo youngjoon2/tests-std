@@ -125,22 +125,65 @@ function Check-Architecture($Metadata) {
         hbs_plan = @('hbs_doc', 'hbs_catalog'); hbs_debug = @('hbs_plan', 'hbs_doc', 'hbs_catalog')
         hbs_rpc = $pure
         hbs_hilbench = $pure + @('hbs_rpc'); hbs_agent = $pure + @('hbs_rpc', 'hbs_knowledge_mcp')
-        # Read-only knowledge IO: GPUI remains forbidden, including after
-        # the GPUI integration task enables it for model/UI layers only.
+        # Read-only knowledge IO: GPUI belongs to model/UI layers only.
         hbs_knowledge_mcp = $pure + @('hbs_rpc')
-        # Model: all pure and IO modules. R2 still forbids GPUI here until
-        # the GPUI integration task enables it for model/UI layers only.
+        # Model: all pure and IO modules; no UI modules or gpui_platform.
         hbs_project = $pure + @('hbs_rpc', 'hbs_hilbench', 'hbs_agent', 'hbs_knowledge_mcp')
+        hbs_ui = @(); hbs_shell = @('hbs_ui')
+        hbstudio = $pure + @('hbs_project', 'hbs_ui', 'hbs_shell')
     }
     $packages = @{}
     foreach ($package in $Metadata.packages) { $packages[$package.id] = $package }
-    $devOnlyPaths = @(
+    $views = @(
         foreach ($id in $Metadata.workspace_members) {
-            if ($packages[$id].name -ceq $devOnly) {
-                [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($packages[$id].manifest_path))
+            $name = $packages[$id].name
+            if ($name -cmatch '^hbs_view_.+$') {
+                $allowed[$name] = $pure + @('hbs_project', 'hbs_ui', 'hbs_shell')
+                $name
             }
         }
     )
+    $allowed.hbstudio += $views
+    $ui = @('hbs_ui', 'hbs_shell', 'hbstudio') + $views
+    $zedSource = '^git\+https://github\.com/zed-industries/zed(?:\.git)?(?:[?#]|$)'
+    # Inspect the entire lock, not just the selected target graph. All Zed
+    # packages must share one resolved commit, without a second pinned hash here.
+    $lockText = [IO.File]::ReadAllText((Join-Path $script:TreeRoot 'Cargo.lock'))
+    $zedCommits = @(
+        foreach ($sourceLine in [regex]::Matches($lockText, '(?m)^source = "([^"]+)"\r?$')) {
+            $source = $sourceLine.Groups[1].Value
+            if ($source -cmatch $zedSource) {
+                if ($source -cnotmatch '#([0-9a-f]{40})$') {
+                    throw "Zed source: lock entry has no full resolved commit: $source"
+                }
+                $Matches[1]
+            }
+        }
+    ) | Sort-Object -Unique
+    if (@($zedCommits).Count -gt 1) {
+        throw "Zed source: all lock packages must use one commit; found $(@($zedCommits) -join ', ')."
+    }
+    $workspacePaths = @{}
+    foreach ($id in $Metadata.workspace_members) {
+        $path = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($packages[$id].manifest_path))
+        $workspacePaths[$path] = $packages[$id]
+    }
+    function Check-WorkspaceDependency($From, $To, [string]$Kind) {
+        if (-not $Kind) { $Kind = 'normal' }
+        if ($To.name -ceq $devOnly) {
+            throw "Dev-only rule 3: $($From.name) -> $($To.name) is forbidden for every dependency kind (normal, dev, build)."
+        }
+        if ($From.name -ceq $devOnly) {
+            if ($Kind -ne 'dev') {
+                throw "Dev-only rule 1: $($From.name) -> $($To.name) has a forbidden workspace $Kind dependency."
+            }
+            if ($devAllowed -cnotcontains $To.name) {
+                throw "Dev-only rule 2: $($From.name) -> $($To.name) is not an allowed workspace dev dependency."
+            }
+        } elseif ($allowed[$From.name] -notcontains $To.name) {
+            throw "Dependency direction: $($From.name) -> $($To.name) is not allowed (overview section 5)."
+        }
+    }
     $nodes = @{}
     foreach ($node in $Metadata.resolve.nodes) { $nodes[$node.id] = $node }
     foreach ($id in $Metadata.workspace_members) {
@@ -153,51 +196,57 @@ function Check-Architecture($Metadata) {
             throw "Workspace member is outside the inspected tree: $manifest"
         }
         # Cargo omits dependencies on bin-only packages from resolve.nodes[].deps.
-        # Check declarations too, matching the actual workspace package path.
+        # Apply the same rules to declarations, matching actual path and package
+        # name so renamed dependencies and bin-only UI packages cannot bypass them.
         foreach ($declaration in $package.dependencies) {
-            if ($declaration.name -cne $devOnly -or -not $declaration.PSObject.Properties['path']) { continue }
+            if (-not $declaration.PSObject.Properties['path'] -or -not $declaration.path) { continue }
             $path = [IO.Path]::GetFullPath($declaration.path).TrimEnd('\', '/')
-            if ($devOnlyPaths -contains $path) {
-                throw "Dev-only rule 3: $($package.name) -> $($declaration.name) is forbidden for every dependency kind (normal, dev, build)."
+            if ($workspacePaths.ContainsKey($path) -and $workspacePaths[$path].name -ceq $declaration.name) {
+                Check-WorkspaceDependency $package $workspacePaths[$path] $declaration.kind
             }
         }
         foreach ($dependency in $nodes[$id].deps) {
             $normal = @($dependency.dep_kinds | Where-Object { $null -eq $_.kind }).Count -gt 0
             $target = $packages[$dependency.pkg]
             $internal = $Metadata.workspace_members -contains $dependency.pkg
-            if ($internal -and $target.name -ceq $devOnly) {
-                throw "Dev-only rule 3: $($package.name) -> $($target.name) is forbidden for every dependency kind (normal, dev, build)."
+            if ($internal) {
+                foreach ($depKind in $dependency.dep_kinds) {
+                    Check-WorkspaceDependency $package $target $depKind.kind
+                }
+                continue
+            }
+            if ($target.source -cmatch $zedSource -and
+                @('gpui', 'gpui_platform') -cnotcontains $target.name) {
+                throw "Zed source: $($package.name) -> $($target.name) is not an approved direct dependency; only gpui and gpui_platform are allowed."
             }
             if ($package.name -ceq $devOnly) {
+                if ($target.name -cmatch '^gpui(?:_|$)') {
+                    throw "Dev-only rule 4: $($package.name) -> $($target.name) is forbidden for every dependency kind (normal, dev, build); GPUI belongs to model/UI."
+                }
                 foreach ($depKind in $dependency.dep_kinds) {
                     $kind = $depKind.kind
                     if ($null -eq $kind) { $kind = 'normal' }
-                    if ($internal) {
-                        if ($kind -ne 'dev') {
-                            throw "Dev-only rule 1: $($package.name) -> $($target.name) has a forbidden workspace $kind dependency."
-                        }
-                        if ($devAllowed -cnotcontains $target.name) {
-                            throw "Dev-only rule 2: $($package.name) -> $($target.name) is not an allowed workspace dev dependency."
-                        }
-                    } elseif ($kind -ne 'dev' -and
+                    if ($kind -ne 'dev' -and
                         -not ($kind -eq 'normal' -and $target.name -ceq 'serde_json')) {
                         throw "Dev-only rule 4: $($package.name) -> $($target.name) has a forbidden external $kind dependency."
                     }
                 }
                 continue
             }
-            if ($normal -and $pure -contains $package.name -and -not $internal) {
+            if ($target.name -cmatch '^gpui(?:_|$)') {
+                if ($ui -cnotcontains $package.name -and $package.name -cne 'hbs_project') {
+                    throw "R2: $($package.name) cannot depend on $($target.name); GPUI belongs to model/UI."
+                }
+                if ($target.name -ceq 'gpui_platform' -and $ui -cnotcontains $package.name) {
+                    throw "Zed source: $($package.name) cannot depend on gpui_platform; the platform dependency belongs to UI only (dependencies section 1)."
+                }
+            }
+            if ($normal -and $pure -contains $package.name) {
                 throw "R1: pure module $($package.name) has an external normal dependency: $($target.name) ($($target.id))"
-            }
-            if ($internal -and $allowed[$package.name] -notcontains $target.name) {
-                throw "Dependency direction: $($package.name) -> $($target.name) is not allowed (overview section 5)."
-            }
-            if (-not $internal -and $target.name -match '^gpui(?:_|$)') {
-                throw "R2: $($package.name) cannot depend on $($target.name); GPUI belongs to model/UI."
             }
         }
     }
-    Write-Host "[gate] Architecture: $($Metadata.workspace_members.Count) workspace modules; R1 and dependency directions PASS"
+    Write-Host "[gate] Architecture: $($Metadata.workspace_members.Count) workspace modules; R1, R2, dependency directions and Zed sources PASS"
 }
 
 function Check-DependencyPolicy($Metadata) {
@@ -219,9 +268,11 @@ function Check-DependencyPolicy($Metadata) {
     try {
         [IO.File]::WriteAllText($metadataPath, ($Metadata | ConvertTo-Json -Depth 100 -Compress),
             (New-Object Text.UTF8Encoding($false)))
-        Write-Host "[gate] Licenses: $externalCount external packages checked regardless of publication restrictions; workspace membership uses exact Cargo IDs"
+        Write-Host "[gate] Licenses and sources: target x86_64-pc-windows-msvc; normal, build and dev dependencies; all features"
+        Write-Host "[gate] Metadata: $externalCount external packages before target filtering, not a checked-package count; publication restrictions cleared by exact Cargo IDs"
         Invoke-Checked 'cargo' @('deny', '--manifest-path', (Join-Path $script:TreeRoot 'Cargo.toml'),
             '--metadata-path', $metadataPath, '--workspace', '--all-features', '--locked',
+            '--target', 'x86_64-pc-windows-msvc',
             '--config', (Join-Path $script:PolicyRoot 'deny.toml'), 'check', 'licenses', 'sources')
     } finally {
         if (Test-Path -LiteralPath $metadataPath) { Remove-Item -LiteralPath $metadataPath }
@@ -292,12 +343,12 @@ try {
     Invoke-Checked 'cargo' @('fmt', '--all', '--', '--check')
 
     Start-Stage 'clippy'
-    Invoke-Checked 'cargo' @('clippy', '--workspace', '--all-targets', '--all-features', '--locked',
+    Invoke-Checked 'cargo' @('clippy', '--workspace', '--all-targets', '--all-features', '--locked', '-j', '4',
         '--target-dir', (Join-Path $script:TreeRoot 'target'), '--', '-D', 'warnings',
         '-D', 'clippy::unwrap_used', '-D', 'clippy::expect_used', '-D', 'clippy::dbg_macro', '-D', 'clippy::todo')
 
     Start-Stage 'tests'
-    Invoke-Checked 'cargo' @('test', '--workspace', '--all-features', '--locked', '--target-dir', (Join-Path $script:TreeRoot 'target'))
+    Invoke-Checked 'cargo' @('test', '--workspace', '--all-features', '--locked', '-j', '4', '--target-dir', (Join-Path $script:TreeRoot 'target'))
 
     Start-Stage 'dependencies'
     Write-Host '> cargo metadata --format-version 1 --all-features --locked'
