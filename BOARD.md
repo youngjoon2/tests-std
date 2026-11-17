@@ -1,20 +1,20 @@
 # BOARD
-updated: 2026-11-17 15:00 | Instruction-Rev: 10 | main@bd2a3c2 | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-17 15:01 | Instruction-Rev: 10 | main@bd2a3c2 | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
 ## 사용자 요약
 - main에 있는 것: M1~M4의 코어 전부, M5·M6의 앞 조각들(14:05 T043: AI용 조회 전용 지식 통로, 14:18 T053: 실행 상태, 14:45 T046: AI 대화와 턴의 조율), UI의 첫 조각 셋(T049: gpui와 빈 창, T054: 위젯 키트 1차와 견본 창, T055: 셸. 14:59 병합). 제품 화면은 셸의 틀까지다(패널은 아직 없다). 실제 hilbench 연동은 전부 미검증이다(대역과 가짜 서버로만 확인).
 - 작업 중: dev-a T058(한글 입력창), dev-b T061 r2(U3b 모델 계층의 서비스. 뷰 U4~U6이 기다린다). 준비됨: T062(M5 A3·A5: 붙인 범위와 프롬프트, "모른다"고 밝힌 값. 먼저 비는 개발자에게). 다음: 원문 뷰(U4).
-- 사용자 확인 둘이 기다린다: T049의 빈 창(2분), T054의 키트 견본(약 9분). 아래 표.
+- 사용자 확인 둘이 기다린다: 셸과 창(약 10분. T049의 빈 창 점검을 함께 한다), T054의 키트 견본(약 9분). 아래 표.
 - 13:2x 사용자 결정: lock을 바꾸는 작업도 바꾸는 패키지 항목이 다르고 새 외부 패키지가 겹치지 않으면 함께 진행한다(옛 결정 대기 16번 (가)). 개발 → 리뷰 → 수정 밖의 절차는 가볍게 한다.
 
 ## 사용자 확인
 | 무엇 | 할 일 | 기대 |
 |---|---|---|
-| T049 빈 창 (2분) | `D:\hbstudio-wt\review-2\target\release\hbstudio.exe`를 빈 폴더에 복사해 탐색기로 실행하고 제목 표시줄의 X로 닫는다. 다시 실행해 Alt+F4로 닫는다 | 제목이 hbstudio인 빈 창 하나, 콘솔 창 없음, 닫으면 프로세스가 남지 않음(닫은 뒤 알려 주시면 매니저가 프로세스를 확인한다) |
+| 셸과 창 (약 10분. T049의 빈 창 점검을 함께 한다) | `D:\hbstudio-wt\review\target\release\hbstudio.exe`(main bd2a3c2의 release, SHA-256 `75A6DD23EDA19A4FC7FE6AAE2AC92676BC1D758A079641B00981886A9DC0D158`)를 빈 폴더에 복사해 탐색기로 실행한다. 볼 것: 콘솔 창 없이 창 하나, 작업 표시줄의 이름 hbstudio / 제목 표시줄 끌기와 두 번 클릭(최대화·복원) / 최대화 버튼에 포인터를 올릴 때 스냅 레이아웃 / 네 변·모서리로 크기 조절, 최대화 때 잘림 없음 / 최소화·최대화·닫기 버튼 / Alt+Space 시스템 메뉴 / 좁은 창에서 영역과 상태 표시줄의 모양 / 첫 화면 깜빡임 / 배율이 다른 화면이 있으면 옮겨 보기 / X로 닫은 뒤, 다시 실행해 Alt+F4로 닫은 뒤 프로세스가 남지 않음 | 항목마다 정상 / 문제 / 미확인. 프로세스가 남았는지는 닫은 뒤 알려 주시면 매니저가 확인한다 |
 | T054 키트 견본 (약 9분) | PowerShell에서 `& 'D:\hbstudio-wt\dev-b\target\release\examples\gallery.exe'`. 먼저 파일의 SHA-256이 `4901D386D14539DDCD195A06EB531BE5D9D7B72793093711709FA89E7762A1A5`인지 본다(다시 빌드되면 바뀐다). 점검표 12항목은 `tasks\T054-widget-kit\report-r1.md`의 "사용자 확인 필요" | 항목마다 정상 / 문제 / 미확인. 스파이크의 테마·목록 점검을 대신한다 |
-| 뒤에: T058 한글 입력(15분), T055 셸 | 나오는 대로 안내한다 | |
+| 뒤에: T058 한글 입력(15분) | 나오는 대로 안내한다 | |
 
 ## 결정 대기 (말씀이 없으면 적힌 방향대로 간다)
 | # | 여쭐 것 | 지금 방향 |
@@ -34,7 +34,7 @@ updated: 2026-11-17 15:00 | Instruction-Rev: 10 | main@bd2a3c2 | origin: 동기 
 | 세션 | 종류 | pane | 작업 폴더 | 지금 | last_seq |
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
-| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | 사용자 셸 점검용 release 빌드(14:59 부탁). 다음: T062 리뷰 | - |
+| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | 쉰다(15:01. 셸 점검용 release 빌드를 마쳤다). 다음: T062 리뷰 | - |
 | reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | 쉰다(14:59). 다음: T061·T058 리뷰 | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T058 r1 (14:52 배분) | 986 |
 | dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T061 r2 (14:42) | 966 |
