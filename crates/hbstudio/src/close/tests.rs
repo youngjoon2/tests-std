@@ -383,6 +383,48 @@ fn discard_reports_inflight_failure_before_closing_on_acknowledgement() {
 }
 
 #[test]
+fn discard_reports_save_failure_completed_while_confirmation_is_open() {
+    let mut f = Fixture::new();
+    let path = f.tree.file("가짜 확인중 실패.csv");
+    let document = f.open(path.clone());
+    f.edit();
+    fs::write(&path, b"# external\n").unwrap();
+    f.submit(&document, DocumentCommand::Save);
+    f.until_saving(&document);
+    f.native_close();
+    let confirmation = f.detail();
+    assert!(confirmation.contains("저장 중"));
+
+    // Let the save fail while the user is still reading the confirmation.
+    // The completed failure must survive both collecting and choosing discard.
+    f.cx.run_until_parked();
+    assert!(document.read_with(&f.cx, |d, _| {
+        !d.snapshot().saving
+            && d.snapshot().dirty
+            && d.last_operation().is_some_and(|receipt| {
+                matches!(
+                    receipt.result,
+                    OperationResult::Saved(Err(SaveError::Conflict { .. }))
+                )
+            })
+    }));
+    assert_eq!(f.detail(), confirmation);
+    assert!(!f.closed());
+    assert_eq!(f.quit.get(), 0);
+
+    f.answer(DISCARD);
+    assert!(!f.closed(), "the save failure needs acknowledgement first");
+    assert_eq!(f.quit.get(), 0);
+    assert!(f.detail().contains("가짜 확인중 실패.csv"));
+    assert!(f.detail().contains("바깥 변경"));
+    f.answer("확인");
+    assert!(f.closed());
+    assert_eq!(f.quit.get(), 1);
+    assert_eq!(fs::read(path).unwrap(), b"# external\n");
+    assert_eq!(f.tree.files(), 1);
+}
+
+#[test]
 fn discard_of_uncommitted_input_does_not_write_or_confirm_it() {
     let mut f = Fixture::new();
     let path = f.tree.file("가짜 미확정.csv");
@@ -414,6 +456,49 @@ impl gpui::Render for PromptProbe {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui::IntoElement {
         gpui::div()
     }
+}
+
+#[test]
+fn uncommitted_draft_actual_close_prompt_omits_save_button() {
+    use std::cell::RefCell;
+    let mut f = Fixture::new();
+    let path = f.tree.file("가짜 입력 단추.csv");
+    let document = f.open(path.clone());
+    f.draft();
+    let prompts = Rc::new(RefCell::new(Vec::new()));
+    let recorded = prompts.clone();
+    f.cx.update(|_, cx| {
+        cx.set_prompt_builder(move |_, _, _, answers, handle, w, cx| {
+            let view = cx.new(|cx| PromptProbe(cx.focus_handle()));
+            recorded
+                .borrow_mut()
+                .push((answers.to_vec(), view.downgrade()));
+            handle.with_view(view, w, cx)
+        })
+    });
+    f.native_close();
+    let probe = {
+        let prompts = prompts.borrow();
+        assert_eq!(prompts.len(), 1);
+        let (buttons, probe) = &prompts[0];
+        assert_eq!(
+            buttons
+                .iter()
+                .map(|button| button.label().to_string())
+                .collect::<Vec<_>>(),
+            [CANCEL, DISCARD]
+        );
+        assert!(matches!(buttons[0], PromptButton::Cancel(_)));
+        probe.upgrade().unwrap()
+    };
+    f.cx.update(|_, cx| probe.update(cx, |_, cx| cx.emit(gpui::PromptResponse(0))));
+    f.draw();
+    assert!(!f.closed());
+    assert_eq!(f.quit.get(), 0);
+    assert!(f.cx.debug_bounds("source-input").is_some());
+    assert!(!document.read_with(&f.cx, |d, _| d.snapshot().dirty));
+    assert_eq!(fs::read(path).unwrap(), b"");
+    f.cx.update(|_, cx| cx.reset_prompt_builder());
 }
 
 #[test]
