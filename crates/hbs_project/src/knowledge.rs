@@ -1,4 +1,4 @@
-//! Event-driven installation knowledge supply. No timers, retry or path discovery.
+//! Event-driven installation knowledge supply. No timers, automatic retry or path discovery.
 mod backend;
 mod cards;
 pub use backend::{KnowledgeBackend, KnowledgeQuery, QueryFuture, QueryResponse};

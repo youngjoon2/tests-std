@@ -10,9 +10,9 @@ pub use hbs_hilbench::{
     Continuation, Error as CardQueryError, ErrorKind as CardQueryErrorKind, KbGet as CardReply,
 };
 
-/// ST-3: eight issued requests per loaded Arc, including failures. No eviction:
-/// revisiting an issued name must never send it again. Each CLI reply already
-/// has the RPC 8 MiB capture bound; the cache retains no stdout copy on success.
+/// ST-3: eight completed results per loaded Arc, including failures, in LRU order.
+/// The single active query is separate and cannot be evicted. Each CLI reply has
+/// the RPC 8 MiB capture bound; the cache retains no stdout copy on success.
 /// A reload retires the cache; clients retaining snapshots own their lifetime.
 pub const CARD_CACHE_LIMIT: usize = 8;
 
@@ -126,7 +126,6 @@ pub enum CardUnavailable {
     KnowledgeChanged,
     Missing,
     Ambiguous,
-    CacheLimit,
 }
 impl CardUnavailable {
     pub fn description(self) -> &'static str {
@@ -136,7 +135,6 @@ impl CardUnavailable {
             Self::KnowledgeChanged => "사용 불가: 요청한 지식이 바뀌어 대기 요청을 폐기함",
             Self::Missing => "사용 불가: catalog에서 일치하는 명령 없음",
             Self::Ambiguous => "사용 불가: catalog에서 여러 명령이 일치함",
-            Self::CacheLimit => "사용 불가: 이 지식의 카드 보관 한도에 도달함",
         }
     }
 }
@@ -174,6 +172,7 @@ pub(super) struct Cards {
     pub snapshot: CardSnapshot,
     selection_generation: Arc<()>,
     desired: Option<CardRequest>,
+    // Oldest use first. Completion and explicit selection both count as use.
     cache: Vec<Arc<CardResult>>,
 }
 
@@ -183,7 +182,8 @@ impl KnowledgeSupply {
     }
 
     /// Call only for an explicit UI selection. Resolves against the loaded Arc
-    /// off the foreground; observation and selection changes never issue a retry.
+    /// off the foreground. Cached failures need retry_card; an evicted name is
+    /// a new lookup. Observation alone never issues a query.
     pub fn request_card(&mut self, input: impl Into<Arc<str>>, cx: &mut Context<Self>) {
         self.reconcile(cx);
         let input = input.into();
@@ -230,13 +230,14 @@ impl KnowledgeSupply {
                         }
                         Ok(request) => {
                             this.cards.desired = Some(request.clone());
-                            if let Some(result) = this
+                            if let Some(index) = this
                                 .cards
                                 .cache
                                 .iter()
-                                .find(|result| result.request.same(&request))
-                                .cloned()
+                                .position(|result| result.request.same(&request))
                             {
+                                let result = this.cards.cache.remove(index);
+                                this.cards.cache.push(result.clone());
                                 this.publish_card(result);
                             } else if !this
                                 .cards
@@ -259,6 +260,33 @@ impl KnowledgeSupply {
         })
         .detach();
         cx.notify();
+    }
+
+    /// Explicitly retry the current, non-stale failed card. Returns whether the
+    /// request was accepted. A queued retry obeys the same latest-selection rule
+    /// as a new card; its cached failure is kept until the query actually starts.
+    /// Success, absence, stale results and already pending requests return false.
+    pub fn retry_card(&mut self, cx: &mut Context<Self>) -> bool {
+        self.reconcile(cx);
+        if self.cards.snapshot.state != CardState::Failed
+            || self.cards.snapshot.stale
+            || self.snapshot.state != KnowledgeState::Loaded
+        {
+            return false;
+        }
+        let Some(result) = &self.cards.snapshot.result else {
+            return false;
+        };
+        let request = result.request.clone();
+        let selection = self.cards.snapshot.selection.clone();
+        self.replace_card_selection(cx);
+        self.cards.snapshot.selection = selection;
+        self.cards.snapshot.state = CardState::Querying;
+        self.cards.desired = Some(request.clone());
+        self.cards.snapshot.queued = Some(request);
+        self.start_card(cx);
+        cx.notify();
+        true
     }
 
     fn replace_card_selection(&mut self, cx: &mut Context<Self>) {
@@ -322,11 +350,22 @@ impl KnowledgeSupply {
         let Some(request) = self.cards.snapshot.queued.take() else {
             return;
         };
-        if self.cards.cache.len() >= CARD_CACHE_LIMIT {
-            self.cards.snapshot.state = CardState::Unavailable;
-            self.cards.snapshot.unavailable = Some(CardUnavailable::CacheLimit);
-            return;
-        }
+        // Remove a retried failure only when its query is issued: superseding a
+        // queued retry must not turn an ordinary selection into a retry later.
+        // Otherwise reserve room by evicting the least recently used completion.
+        let retired = if let Some(index) = self
+            .cards
+            .cache
+            .iter()
+            .position(|result| result.request.same(&request))
+        {
+            Some(self.cards.cache.remove(index))
+        } else if self.cards.cache.len() >= CARD_CACHE_LIMIT {
+            Some(self.cards.cache.remove(0))
+        } else {
+            None
+        };
+        cx.background_spawn(async move { drop(retired) }).detach();
         self.cards.snapshot.flight = Some(request.clone());
         self.cards.snapshot.started_at = Some(SystemTime::now());
         let backend = self.backend.clone();
