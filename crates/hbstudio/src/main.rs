@@ -6,6 +6,8 @@
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod close;
+
 use gpui::{App, AppContext, Entity, SharedString, Subscription, WindowHandle};
 use hbs_project::workspace::Workspace;
 use hbs_shell::{Panel, PreparedLayout, Region, Registry, Shell, install_keymap};
@@ -35,8 +37,17 @@ fn main() -> ExitCode {
 
 fn initialize(
     cx: &mut App,
-    mut quit: impl FnMut(&mut App) + 'static,
+    quit: impl FnMut(&mut App) + 'static,
 ) -> Result<WindowHandle<Shell>, String> {
+    let workspace = cx.new(|_| Workspace::default());
+    initialize_workspace(cx, workspace, quit).map(|(window, _)| window)
+}
+
+fn initialize_workspace(
+    cx: &mut App,
+    workspace: Entity<Workspace>,
+    mut quit: impl FnMut(&mut App) + 'static,
+) -> Result<(WindowHandle<Shell>, Entity<close::CloseGuard>), String> {
     cx.on_window_closed(move |cx, _| {
         if cx.windows().is_empty() {
             quit(cx);
@@ -50,8 +61,9 @@ fn initialize(
     // All app/view bindings belong above this final protection registration.
     hbs_ui::install_text_input_keymap(cx)?;
     let prepared = PreparedLayout::for_app(None, cx).map_err(|e| e.to_string())?;
+    let close = cx.new(|_| close::CloseGuard::new(workspace.clone()));
+    let close_handle = close.clone();
     let mut registry = Registry::default();
-    let workspace = cx.new(|_| Workspace::default());
     let menu_workspace = workspace.clone();
     let folder_workspace = workspace.clone();
     let explorer_workspace = workspace.clone();
@@ -84,19 +96,33 @@ fn initialize(
             hbs_view_source::prompt_open(menu_workspace.clone(), window, cx)
         })
         .map_err(|e| e.to_string())?;
+    let source_close = close.clone();
     registry
         .add_panel(Panel::new(
             "source",
             "원문",
             Region::Center,
-            move |window, cx| hbs_view_source::create(workspace, window, cx),
+            move |window, cx| {
+                let source = hbs_view_source::create(workspace, window, cx);
+                source_close.update(cx, |guard, _| guard.set_source(source.clone()));
+                source
+            },
         ))
         .map_err(|e| e.to_string())?;
+    let menu_close = close.clone();
     registry
-        .add_menu("종료", |_, cx| cx.quit())
+        .add_menu("종료", move |window, cx| {
+            if menu_close.update(cx, |guard, cx| guard.request(window, cx)) {
+                window.remove_window();
+            }
+        })
         .map_err(|e| e.to_string())?;
     cx.open_window(prepared.window_options(), move |window, cx| {
         window.set_window_title("hbstudio");
+        close.update(cx, |guard, cx| guard.attach(window, cx));
+        window.on_window_should_close(cx, move |window, cx| {
+            close.update(cx, |guard, cx| guard.request(window, cx))
+        });
         let appearance = cx.new(|cx| {
             UiAppearance::new(
                 ThemeMode::System,
@@ -114,6 +140,7 @@ fn initialize(
         .detach();
         shell
     })
+    .map(|window| (window, close_handle))
     .map_err(|error| format!("failed to open the main window: {error:#}"))
 }
 

@@ -79,6 +79,7 @@ pub struct SourceView {
     pub(crate) diagnostics: Entity<VirtualList>,
     pub(crate) input: Entity<TextInput>,
     pub(crate) draft: Option<Draft>,
+    pending_edits: Vec<Entity<OpenDocument>>,
     pub(crate) notice: Option<Notice>,
     pub(crate) reload_confirmation: bool,
     pub(crate) filename: SharedString,
@@ -90,6 +91,24 @@ pub struct SourceView {
     pub(crate) painted: Rc<RefCell<Vec<DrawnLine>>>,
 }
 impl SourceView {
+    /// Documents with hidden/visible drafts (including IME composition) or
+    /// submitted confirmations whose results have not arrived. Each entity is
+    /// returned once, including after switching the visible document. This query
+    /// never confirms input or changes the document.
+    pub fn uncommitted_documents(&self) -> Vec<Entity<OpenDocument>> {
+        let mut documents = Vec::new();
+        for document in self
+            .pending_edits
+            .iter()
+            .chain(self.document.iter().filter(|_| self.draft.is_some()))
+        {
+            if !documents.contains(document) {
+                documents.push(document.clone());
+            }
+        }
+        documents
+    }
+
     /// Last frame's submitted physical lines; bounded by the visible list range.
     pub fn painted_lines(&self) -> Vec<DrawnLine> {
         self.painted.borrow().clone()
@@ -171,6 +190,7 @@ impl SourceView {
             diagnostics,
             input,
             draft: None,
+            pending_edits: Vec::new(),
             notice: None,
             reload_confirmation: false,
             filename: "열린 문서 없음".into(),
@@ -560,9 +580,18 @@ impl SourceView {
         }
         self.input
             .update(cx, |input, cx| input.set_disabled(true, window, cx));
+        self.pending_edits.push(document.clone());
         cx.spawn_in(window, async move |entity, cx| {
             let result = operation.await;
             let _ = entity.update_in(cx, |this, window, cx| {
+                if let Some(index) = this
+                    .pending_edits
+                    .iter()
+                    .position(|pending| pending == &document)
+                {
+                    this.pending_edits.remove(index);
+                }
+                cx.notify();
                 if this.document.as_ref() != Some(&document)
                     || !this
                         .draft
