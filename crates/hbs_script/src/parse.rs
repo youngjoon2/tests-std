@@ -14,6 +14,8 @@ pub(crate) fn parse(source: &str) -> Document {
         bom,
         lines: Vec::new(),
         diagnostics: Vec::new(),
+        ids: Vec::new(),
+        id_index: std::collections::HashMap::new(),
     };
     let mut at = if bom { 3 } else { 0 };
     let mut context = Context::default();
@@ -51,6 +53,7 @@ pub(crate) fn parse(source: &str) -> Document {
     check_raw_boundaries(&mut doc);
     doc.diagnostics
         .sort_by_key(|error| (error.line, error.column));
+    doc.assign_ids((0..doc.lines.len()).map(crate::LineId).collect());
     doc
 }
 
