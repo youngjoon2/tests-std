@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-17 16:50 | Instruction-Rev: 10 | main@1814c55 | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-17 16:58 | Instruction-Rev: 10 | main@1814c55 | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
@@ -47,5 +47,5 @@ updated: 2026-11-17 16:50 | Instruction-Rev: 10 | main@1814c55 | origin: 동기 
 ## 운영 메모 (계속 유효한 것만)
 - Codex의 `/new` 대화상자("Where should the new conversation run?")는 매니저가 1번으로 답한다(사용자 허락 2026-11-16). 모델 변경·업데이트·로그인·결제의 대화상자는 사용자에게 묻는다. 세션·창을 열거나 닫지 않는다.
 - 실제 AI 에이전트를 띄우는 실행은 지시서가 명시한 경우만 한다. 제품은 띄우기 전에 사용자 확인을 받는다(ADR 0012).
-- 메모리 여유가 적다. cargo는 worktree마다 하나씩, gpui가 든 빌드는 `-j 4`.
+- 메모리 여유가 적다. cargo는 worktree마다 하나씩, gpui가 든 빌드는 `-j 4`. 16:5x에 빌드 셋이 겹쳐 메모리가 바닥나 매니저의 백그라운드 대기 둘(dev-a T067, dev-b T068)이 멈췄다(Claude Code가 정지). 리뷰어 셋에게 gate·빌드 전에 여유 commit 8 GiB 이상을 확인하게 했다. 다음 병합 직후 문서 커밋으로 `reviewer.md` 3절과 `AGENTS.md` 5절(Instruction-Rev 11)에 넣는다. 대기를 다시 걸지는 사용자에게 물었다.
 - 기록만 해 둔 후속 후보: 창을 닫을 때의 미저장 확인(U4 초안에서 범위 밖. 실제로 쓰기 전에 한다), T046 리뷰 경미 1(취소한 턴 다음의 정상 턴을 지키는 시험이 없다)과 관찰 5(대화를 모델 계층에 붙이는 지시서는 hbs_project의 승인 목록에 hbs_catalog와 hbs_knowledge_mcp를 넣는다), T053 리뷰 관찰(사건 비우기는 호출자가 EventDriver를 모델 수명 내내 돌리는 데 기댄다. gpui 연결 작업의 수용 기준으로 옮긴다), T060 리뷰 관찰 2(대역 계약 시험과 `hbs_agent` 시험 지원의 drive가 같은 꼴. 드문 실패가 보이면 작업으로), T049 리뷰 관찰 1(gate의 gpui 규칙이 이름으로만 본다), 옛 보드의 gate 후속들.
