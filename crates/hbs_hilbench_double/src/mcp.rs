@@ -6,6 +6,7 @@ use std::io::{self, BufRead, Write};
 
 use serde_json::{Value, json};
 
+use crate::job::{self, Job, Reply};
 use crate::mcp_responses::{self as fixtures, INSPECT, PATH};
 
 // Double-only resource bound, not a hilbench fact or a user setting. Oversized
@@ -30,6 +31,7 @@ struct Session<'a> {
     phase: Phase,
     pending_ping: Option<(Value, PingTarget)>,
     ping_sequence: u64,
+    job: Job,
 }
 
 // MCP 2025-11-25 framing: UTF-8, one JSON message per LF-terminated line.
@@ -237,6 +239,21 @@ impl Session<'_> {
         params: &Value,
         output: &mut impl Write,
     ) -> io::Result<Option<u8>> {
+        if let Some(name) = params.get("name").and_then(Value::as_str)
+            && job::is_tool(name)
+        {
+            match self.job.call(
+                self.scenario,
+                name,
+                params.get("arguments").unwrap_or(&Value::Null),
+            ) {
+                Reply::Result(body) => result(output, id, &body)?,
+                Reply::Error(code, message) => error(output, id, code, message)?,
+                Reply::Silent => {}
+                Reply::Exit(code) => return Ok(Some(code)),
+            }
+            return Ok(None);
+        }
         if params.get("name").and_then(Value::as_str) != Some(INSPECT) {
             error(output, id, -32602, "Unknown tool")?;
         } else if !params
@@ -403,6 +420,7 @@ pub(crate) fn serve(
         phase: Phase::New,
         pending_ping: None,
         ping_sequence: 0,
+        job: Job::default(),
     };
     let mut line = Vec::new();
     while let Some(oversized) = read_line(&mut input, &mut line)? {
@@ -425,6 +443,56 @@ pub(crate) fn serve(
 mod tests {
     #![allow(clippy::expect_used)]
     use super::*;
+
+    #[test]
+    fn job_transcripts_repeat_bytes_and_ignore_opaque_start_values() {
+        // T037 criteria 2/9: independent sessions must repeat wire bytes, even
+        // if opaque script/optional values change. No extra OS processes.
+        // HC-215..224 supply shapes, not real execution timing or path rules.
+        for scenario in std::iter::once(&"normal").chain(job::SCENARIOS) {
+            let mut observed = Vec::new();
+            for arguments in [
+                json!({"script": "", "mode": "mock"}),
+                json!({"script": "placeholder 한글 \" script", "mode": "mock",
+                    "bench_config": "", "elf_path": "placeholder-image", "report": "placeholder-report"}),
+            ] {
+                let mut messages = vec![
+                    json!({"jsonrpc":"2.0", "id":1, "method":"initialize", "params":{
+                        "protocolVersion":"2025-11-25", "capabilities":{},
+                        "clientInfo":{"name":"placeholder-client","version":"placeholder-version"}
+                    }}),
+                    json!({"jsonrpc":"2.0", "method":"notifications/initialized"}),
+                    json!({"jsonrpc":"2.0", "id":2, "method":"tools/list"}),
+                    json!({"jsonrpc":"2.0", "id":3, "method":"tools/call", "params":{
+                        "name":"hilbench_start_run", "arguments":arguments
+                    }}),
+                ];
+                for (id, name) in [
+                    (4, "hilbench_get_job"),
+                    (5, "hilbench_cancel_job"),
+                    (6, "hilbench_get_job"),
+                    (7, "hilbench_get_job"),
+                    (8, "hilbench_result_summary"),
+                ] {
+                    messages.push(
+                        json!({"jsonrpc":"2.0", "id":id, "method":"tools/call", "params":{
+                            "name":name, "arguments":{"job_id":"placeholder-transcript-job"}
+                        }}),
+                    );
+                }
+                let input = messages
+                    .iter()
+                    .map(|message| format!("{message}\n"))
+                    .collect::<String>();
+                let (mut output, mut stderr) = (Vec::new(), Vec::new());
+                let code =
+                    serve(scenario, input.as_bytes(), &mut output, &mut stderr).expect("serve");
+                assert!(stderr.is_empty(), "{scenario}");
+                observed.push((code, output));
+            }
+            assert_eq!(observed[0], observed[1], "{scenario}");
+        }
+    }
 
     #[test]
     fn rejected_initialization_cannot_be_retried() {

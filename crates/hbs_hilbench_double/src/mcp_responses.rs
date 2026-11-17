@@ -106,7 +106,7 @@ pub(crate) fn list(scenario: &str) -> String {
         "name": INSPECT,
         "inputSchema": {"type": "object", "properties": properties, "required": required}
     });
-    let tools = match scenario {
+    let mut tools = match scenario {
         "mcp-no-tools" => vec![],
         // T029 decision 2: deliberately unrelated fictional tool, not another
         // hilbench capability whose input contract has not been specified.
@@ -116,6 +116,11 @@ pub(crate) fn list(scenario: &str) -> String {
         ],
         _ => vec![tool],
     };
+    // T037 decision 1 / HC-216: extend normal and CLI/job scenarios only.
+    // Existing mcp-* inspection injections retain their original wire bytes.
+    if !scenario.starts_with("mcp-") {
+        tools.extend(crate::job::tools(scenario));
+    }
     json!({"tools": tools}).to_string()
 }
 

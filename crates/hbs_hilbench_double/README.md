@@ -170,7 +170,7 @@ HC 목록이며 모두 미검증이다. 세 버전은 제공하지 않는다(HC-
 ## 지원하지 않는 요청과 오류
 
 아래 MCP 절의 정확한 `mcp serve --workspace <dir>` 외 MCP argv,
-`bench`, `config setup/probe`, `inspect`, 실행 시작·취소,
+`bench`, `config setup/probe`, `inspect`, CLI 실행 시작·취소,
 `--mock` 옵션, 빠진 `--json`, 인자 순서 변경, 추가 인자, 시나리오 선택 인자는
 지원하지 않는다. 이 요청들과 모르는 실행 파일 이름에는 stdout을 비운 채 받은
 이름 또는 argv 원문을 debug 표기로 stderr에 적고 exit 64로 끝난다. 문자열 안의
@@ -181,7 +181,7 @@ HC 목록이며 모두 미검증이다. 세 버전은 제공하지 않는다(HC-
 코드 의미를 주장하지 않는다. stderr 쓰기 자체가 실패하면 exit 74다.
 정상처럼 보이는 응답으로 요청 오류를 숨기지 않는다.
 
-## MCP 검사 서버
+## MCP 검사·실행 서버
 
 다음 argv만 서버를 시작한다(문서 04 §1 L15, HC-005).
 
@@ -194,9 +194,9 @@ mcp serve --workspace <dir>
 응답을 바꾸지 않는다(T029 결정 5). 인자 순서 변경·누락·추가는 위의 exit 64
 계약을 따른다. 실제 hilbench의 경로 처리와 workspace 경계는 미정이다(Q-13).
 
-MCP 시나리오 이름으로 CLI 조회를 호출하면 정상 CLI 응답을 내며 capabilities의
+`mcp-*`와 `job-*` 시나리오 이름으로 CLI 조회를 호출하면 정상 CLI 응답을 내며 capabilities의
 `hbstudio_surrogate.scenario`만 선택한 이름이다. 위 CLI 시나리오 이름으로
-서버를 시작하면 정상 MCP 동작이다. 두 종류 모두 실행 파일 이름으로만 고른다.
+서버를 시작하면 정상 MCP 동작이다. 모든 시나리오는 실행 파일 이름으로만 고른다.
 
 서버는 UTF-8 JSON-RPC 메시지를 한 줄씩 읽고, stdout에 메시지 하나와 LF 하나를
 쓴 뒤 flush한다. 일반 로그는 stdout에 섞지 않는다(HC-192, 문서 04 §1 L20).
@@ -209,8 +209,8 @@ MCP 시나리오 이름으로 CLI 조회를 호출하면 정상 CLI 응답을 �
 |---|---|---|
 | `initialize` | 개정 `2025-11-25`, `capabilities.tools`, 자리표시 `serverInfo`로 답한다 | HC-163, T029 결정 1, MCP lifecycle |
 | `notifications/initialized` | 초기화 응답 뒤 받는 알림이며 답하지 않는다 | MCP lifecycle·basic |
-| `tools/list` | 검사 도구 하나. 다음 페이지가 없으므로 `nextCursor`를 내지 않는다 | HC-209, T029 결정 2, MCP tools |
-| `tools/call` | `hilbench_inspect_script`와 문자열 `arguments.path`를 받아 고정 검사 결과를 낸다 | HC-085·HC-207~HC-211 |
+| `tools/list` | 정상은 검사 도구 하나와 실행 도구 넷. 다음 페이지가 없으므로 `nextCursor`를 내지 않는다 | HC-209·HC-216, T037 결정 1, MCP tools |
+| `tools/call` | `hilbench_inspect_script`와 문자열 `arguments.path`에 고정 검사 결과, 아래 실행 도구 넷에는 job 응답을 낸다 | HC-085·HC-207~HC-211·HC-215~HC-224 |
 | `ping` | 받은 요청 ID로 빈 결과 `{}`를 보낸다 | MCP ping |
 
 초기화 결과는 `protocolVersion`, `capabilities`, `serverInfo`를 가진다.
@@ -221,7 +221,7 @@ MCP 시나리오 이름으로 CLI 조회를 호출하면 정상 CLI 응답을 �
 `tools/list`·`tools/call`과 두 번째 `initialize`를 거절하는 것은 순서 결함을
 드러내기 위한 **대역 자신의 계약**이다(T029 결정 4).
 
-정상 도구의 `inputSchema`는 다음과 같다. 다른 도구나 실행 도구를 알리지 않는다.
+정상 검사 도구의 `inputSchema`는 다음과 같다. 실행 도구의 schema는 아래 실행 도구 절에 있다.
 
 ```json
 {"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}
@@ -302,10 +302,16 @@ TC의 문자열과 Sequence의 정수는 타입 구분을 보이기 위한 가�
 | 수신 객체의 겹친 키(escape를 푼 이름으로 비교) | 요청은 `id:null`, `-32600`; 응답·알림은 stderr 진단만 하고 상태를 바꾸지 않음 |
 | 모르는 메서드의 요청 | 해당 ID, `-32601` Method not found |
 | 모르는 도구, 없거나 문자열이 아닌 `path`, 잘못된 초기화 인자 | 해당 ID, `-32602` Invalid params |
-| initialized 전 도구 요청 | 해당 ID, `-32002` 대역 상태 오류 |
+| 실행 도구의 `arguments`가 객체가 아님, 모르는 키, 필수 키 누락, 문자열 아닌 값, `mode`가 `"mock"`이 아님 | 해당 ID, `-32602`, `Invalid job arguments` |
+| initialized 전 도구 요청(검사·실행 모두) | 해당 ID, `-32002`, `Server is not initialized` |
 | 두 번째 `initialize` | 해당 ID, `-32600` Invalid Request |
 | ping을 기다리는 중 추가 검사 호출 | 해당 ID, `-32002` 대역 상태 오류 |
 | 줄 길이 1 MiB 상한 초과 | `id:null`, `-32600`; 그 줄을 끝까지 버리고 다음 줄을 계속 받음 |
+| 한 프로세스의 두 번째 실행 시작(첫 job이 terminal이어도 같음) | `ok:false` envelope, code `busy`, message `placeholder-job-error-message` |
+| terminal 전 결과 요약 요청 | `ok:false` envelope, code `placeholder-job-not-terminal`, message `placeholder-job-error-message` |
+| `job-start-rpc-error`의 시작 | 해당 ID, `-32000`, `placeholder-job-start-error` |
+| `job-start-exit`의 시작, `job-cancel-exit`의 취소 | 응답 없이 exit 17 |
+| `job-start-silent`의 시작 | 응답 없이 입력을 계속 받음. EOF에서 exit 0 |
 
 초기화 인자는 문자열 `protocolVersion`, 객체 `capabilities`, 문자열 `name`과
 `version`을 가진 `clientInfo`를 요구한다. 지원 개정 응답은 항상 `2025-11-25`다.
@@ -374,13 +380,189 @@ README 표를 바꿔야 한다. 실제 hilbench의 변경을 대역 시험 통�
 
 ### 지원 범위
 
-조회용 MCP 도구, 실행·취소·job 도구, resources, prompts, logging, 목록 변경
+조회용 MCP 도구, `hilbench_start_batch`, artifact/log 도구, resources, prompts, logging, 목록 변경
 알림, 페이지 나눔, 2026-07-28 계열과 다른 개정 응답은 구현하지 않는다.
 스키마에 따른 범용 인자 검사, 파일 검사, 경로 정규화·경계 확인, 파일 기록도
-하지 않는다. `path`는 문자열인지 확인할 뿐이다. 클라이언트가 workspace 안의
+하지 않는다. `path`는 문자열인지 확인할 뿐이며, 실행 인자는 아래 표의 키와 문자열 타입만
+검사한다(`mode`는 `mock`만 허용). 클라이언트가 workspace 안의
 절대 경로만 보내는지는 T027, 그 클라이언트로 이 대역을 호출하는 시험은 T030의
 범위다. 실제 hilbench의 개정·서버 요청·검사 키·경로 표기·겹친 키 여부는 계속
 미정이다(Q-08·Q-13·Q-15·Q-16·Q-47·Q-53).
+
+## MCP 실행 도구
+
+정상 목록은 `hilbench_inspect_script` 다음에 `hilbench_start_run`,
+`hilbench_get_job`, `hilbench_cancel_job`, `hilbench_result_summary`를 알린다.
+CLI 전용 시나리오도 같은 목록이다. 기존 `mcp-*` 시나리오의 검사 응답과 도구
+목록 주입은 T029·T030의 바이트를 유지한다. `job-*`의 검사 응답은 정상과 같다.
+도구 이름과 키는 HC-215~HC-224에서 옮겼다. `inputSchema`의 문자열 타입과
+`required` 목록은 **대역이 고른 모양**이며, 실제 hilbench의 스키마를 확인한
+것이 아니다(T037 결정 1, HC-216·HC-217).
+
+| 도구 | `inputSchema` |
+|---|---|
+| `hilbench_start_run` | `{"type":"object","properties":{"script":{"type":"string"},"mode":{"type":"string"},"bench_config":{"type":"string"},"elf_path":{"type":"string"},"report":{"type":"string"}},"required":["script","mode"]}` |
+| `hilbench_get_job` | `{"type":"object","properties":{"job_id":{"type":"string"}},"required":["job_id"]}` |
+| `hilbench_cancel_job` | `{"type":"object","properties":{"job_id":{"type":"string"}},"required":["job_id"]}` |
+| `hilbench_result_summary` | `{"type":"object","properties":{"job_id":{"type":"string"}},"required":["job_id"]}` |
+
+인자는 객체여야 하고 표에 없는 키, 빠진 필수 키, 문자열이 아닌 값은 거절한다.
+`mode`는 `"mock"`만 받는다(HC-169·HC-217, T037 결정 3). `script`,
+`bench_config`, `elf_path`, `report`는 불투명한 문자열이다. 빈 문자열,
+한글·공백·따옴표도 정규화하지 않으며 값을 해석하거나 경로를 열지 않는다.
+시나리오와 응답은 인자의 내용으로 고르지 않는다. 조회 응답의 `job_id`만 받은
+문자열을 그대로 되돌려 준다(HC-218·HC-220). 빈 job ID도 유효한 대역 입력이다.
+
+실행 응답은 `content`의 text 원소 하나에 envelope JSON 하나를 싣는다.
+envelope은 `schema_version:1`, `ok:true`와 `data`, 또는 `ok:false`와 문자열
+`error.code`·`error.message`를 가진다(HC-215·HC-208). 주입 시나리오는 아래
+표에서 정한 부분만 다르다. `ok:true`는 요청 성공이며 TC PASS나 HW 결과가
+아니다(문서 04 §5 L74). terminal 여부와 종료 코드, SUMMARY는 서로 구별한다
+(문서 05 §4 L63~L64, §5 L68~L76).
+
+대역은 **파일을 쓰지 않는다**. 상태와 결과 파일을 만들지 않고,
+`script`·`--workspace` 등 경로 인자로 파일을 읽지도 않는다. job 상태는 현재
+프로세스의 메모리에만 있다. 새 프로세스는 이전 프로세스의 상태를 이어받지
+않으며, 어떤 `job_id`에도 선택한 시나리오의 고정 상태 열을 처음부터 낸다.
+이를 재연결 입력의 시험에 쓴다(HC-097·HC-168, M6 결정 5). 실제 worker나
+workspace/state-dir 저장소를 재현하는 것이 아니다.
+
+시계를 읽거나 sleep하지 않는다. 유효한 조회 호출이 상태 열을 하나씩 진행시키고
+마지막 상태에서는 멈춘다. 취소 호출은 취소 쪽 상태 열로 전환한다(T037 결정 2).
+이 순서는 **대역 자신의 계약**이며 실제 hilbench의 상태 순서·속도나 취소에
+걸리는 시간을 정하지 않는다. 실제 hilbench가 아니며 **대역 통과는 연동 완료가
+아니다**(TS-10). MCP mock이 지원하는 명령 범위도 가정하지 않는다(HC-094).
+
+### 상태의 순서와 고정 값
+
+정상 시작의 `data`는 `{"job_id":"placeholder-job-id","status":"queued"}`다
+(HC-218, 문서 04 §5 L67). 한 프로세스는 시작을 한 번만 받아들인다. 그 뒤의
+시작은 첫 job이 terminal이어도 `busy` envelope이다. 시작 전에 다른 job ID로
+조회한 사실만으로 최초 시작을 막지는 않는다. 최초 시작은 앞선 조회·취소의 상태를
+비우고 정상 상태 열의 처음으로 되돌린다. 시작·조회·취소에서 실제 작업이나
+TC 실행이 생기는 것은 아니다.
+
+| 사건·조회 순서 | `status` | 나머지 `data` | 근거 |
+|---|---|---|---|
+| 정상 시작 | `queued` | `job_id:"placeholder-job-id"` | HC-218 |
+| 정상 첫 조회 | `running` | 받은 `job_id`, `progress:25`, `phase:"placeholder-running"`, `sequence:11`, `current_tc:"007"`, `current_sequence:3` | HC-220·HC-221 |
+| 정상 두 번째 조회 | `running` | 받은 `job_id`, `progress:100`, `phase:"reporting"`, `sequence:12`, `current_tc:"007"`, `current_sequence:3` | HC-100·HC-220·HC-221 |
+| 정상 세 번째 이후 조회 | `passed` | 받은 `job_id`, `exit_code:0` | HC-220 |
+| 취소 뒤 첫 조회 | `cancelling` | 받은 `job_id` | HC-098·HC-172·HC-222 |
+| 취소 뒤 두 번째 이후 조회 | `cancelled` | 받은 `job_id`, `exit_code:0` | HC-172·HC-220 |
+| `job-reconnect` 첫 조회 → 두 번째 이후 | `running` → `passed` | 첫 조회는 정상 첫 조회의 진행 값, terminal은 `exit_code:0` | HC-097·HC-168 |
+| `job-reporting`의 모든 조회 | `running` | 정상 두 번째 조회와 같은 100·reporting 진행 값 | HC-100 |
+| `job-cancel-passed` 취소 뒤 첫 조회 → 두 번째 이후 | `cancelling` → `passed` | terminal은 `exit_code:0` | HC-098·HC-172 |
+
+`sequence`는 기록 순번이고 `current_sequence`가 슬롯 위치다. 숫자 11·12와
+3, 문자열 `"007"`은 둘을 혼동하지 않도록 서로 다르게 고른 가짜 좌표다
+(문서 04 §5 L80). phase의 `placeholder-running`도 실제 phase 목록이 아니다.
+terminal 응답은 진행 키를 내지 않는다. `exit_code`의 0·17은 주입 값이며,
+CLI bench 종료 코드의 뜻이나 PASS를 붙이지 않는다(HC-220, 가정 대장 14.4절).
+
+취소의 정상 `data`는 `{}`이고 `ok:true`다(HC-222). 이 답은 취소 요청을
+받았다는 뜻이다. terminal 후의 취소나 반복 취소도 같은 답을 내지만 상태 열을
+되감지 않는다. 취소 인자의 `job_id` 내용은 취소 답이나 상태 열을 바꾸지 않는다.
+결과 요약도 인자의 ID로 별도 job을 찾지 않는다. 현재 프로세스의 상태 열이
+terminal일 때만 정상 요약을 낸다. terminal 전에는 위 오류 표의
+`placeholder-job-not-terminal`을 낸다. 이 두 규칙은 대역 자신의 계약이다.
+
+### 결과 요약의 고정 값
+
+정상 `hilbench_result_summary`의 `data`는 다음과 같다(HC-223·HC-224).
+
+```json
+{
+  "run": {"passed": true},
+  "test_cases": ["placeholder-tc-first", "placeholder-tc-second"],
+  "command_results": {"placeholder-command-result": "placeholder-only"},
+  "reporting_complete": true,
+  "warnings": [],
+  "files": {
+    "placeholder-result": {"exists": true},
+    "placeholder-timing": {"exists": true}
+  }
+}
+```
+
+모든 값은 가짜이며 실제 판정·장비·파일을 나타내지 않는다. `files`의 키 이름도
+자리표시다. 배열 원소는 원문 보존을 시험하는 문자열이며 실제 TC 결과 구조를
+정하지 않는다. `command_results`는 TC 수와 별개인 불투명 값이다(문서 05
+§5 L75, HC-120). `run.passed`는 terminal 종류와 무관한 고정 값이므로 이것만
+보고 취소·빈 TC·누락 결과를 PASS로 만들면 안 된다(HC-112·HC-113).
+
+`job-empty-tc`는 `test_cases:[]`, `job-report-incomplete`는
+`reporting_complete:false`와 `files.placeholder-timing.exists:false`만 바꾼다.
+`job-summary-empty`는 `data:{}`이며 없는 값을 기본 판정으로 채우지 않는 상황이다.
+`job-summary-not-found`는 `ok:false`, code `not_found`다. envelope 오류의
+message는 모두 `placeholder-job-error-message`다.
+RESULT·TIMING·TRACE·BLF·BATCH_SUMMARY의 내용이나 파일 경로는 내지 않는다.
+artifact/log 도구의 이름과 인자도 가정하지 않는다(HC-216, Q-55·Q-56).
+
+### job 시나리오
+
+다음 27개 접미사의 대상 이외 메시지는 정상과 같다. 같은 시나리오와 메시지
+순서는 실행마다 같은 바이트를 낸다. 요청 ID와 조회의 job ID만 응답에 들어간다.
+아래 기대는 계약을 받는 층이 해야 할 처리이며 이 대역 자체 시험이 그 층의
+구현까지 확인했다는 뜻은 아니다. 해석기를 연결하는 끝에서 끝까지 시험은 R7이다.
+
+| 파일 이름의 시나리오 접미사 | 대상·출력 | 근거 | 받는 층의 기대 |
+|---|---|---|---|
+| `job-busy` | 시작: `ok:false`, code `busy` | HC-103·HC-218, 문서 04 §5 L71 | 해석기: busy, 모델: 기존 job 종료·자동 재시작 없음 |
+| `job-start-exit` | 시작: 답 없이 exit 17 | HC-099·HC-219 | 접점 10: 응답 없이 끝남, 해석기·모델: 결과 불명·새 실행 차단 |
+| `job-start-silent` | 시작: 답 없이 EOF까지 입력을 받음 | HC-099·HC-219 | 접점 10: 응답 없음, 해석기·모델: 결과 불명·재전송 없음 |
+| `job-start-no-id` | 시작: `ok:true`이나 `data.job_id` 없음 | HC-218·HC-219 | 해석기: 형태 오류, 모델: 결과 불명 |
+| `job-start-duplicate-envelope` | 시작: text 안 envelope 최상위에 겹친 `ok` 키 | HC-215·HC-219·HC-196 ⑦ | 해석기: 형태 오류, 모델: 결과 불명 |
+| `job-start-duplicate-result` | 시작: 도구 결과 객체에 겹친 `isError` 키 | HC-215·HC-219, 접점 10·FB-9 | 접점 10: 형태 오류, 모델: 결과 불명 |
+| `job-start-rpc-error` | 시작: JSON-RPC `-32000`, message `placeholder-job-start-error` | HC-219 | 접점 10: JSON-RPC 오류, 모델: 결과 불명 |
+| `job-start-tool-error-text` | 시작: envelope 없는 `isError:true` | HC-215·HC-219 | 해석기: 도구 실패, 모델: 결과 불명 |
+| `job-reconnect` | 어느 job ID의 조회에도 `running` → `passed` 고정 순서 | HC-097·HC-168 | 해석기·모델: ID 보존과 재연결 후 조회. 이전 프로세스 상태 상속 아님 |
+| `job-reporting` | 모든 조회: `progress:100`, `phase:"reporting"`, `status:"running"` | HC-100 | 해석기·모델: active 유지, 완료로 바꾸지 않음 |
+| `job-no-location` | active 조회: `current_tc`는 있으나 `current_sequence` 없음 | HC-101·HC-221 | 해석기·모델: 슬롯 위치 없음, sequence를 위치로 대신하지 않음 |
+| `job-cancel-passed` | 취소: `ok:true`; 뒤 조회는 `cancelling` → `passed` | HC-098·HC-172 | 해석기·모델: 취소 접수와 실제 terminal 구분 |
+| `job-cancel-exit` | 취소: 답 없이 exit 17 | HC-222 | 접점 10: 응답 없이 끝남, 해석기·모델: 취소 결과 불명·재전송 없음 |
+| `job-empty-tc` | terminal `passed`, 요약의 `test_cases:[]` | HC-113·HC-224 | 결과 해석기·모델: 실행된 TC 없음, PASS로 채우지 않음 |
+| `job-report-incomplete` | 요약: `reporting_complete:false`, timing 자리표시 파일 `exists:false` | HC-121·HC-224 | 결과 해석기·모델: 보고 미완·파일 없음 |
+| `job-summary-not-found` | 요약: `ok:false`, code `not_found` | HC-107·HC-223·HC-224 | 결과 해석기·모델: 결과 없음, PASS로 채우지 않음 |
+| `job-summary-empty` | 요약: `ok:true`, `data:{}` | HC-223·HC-224 | 결과 해석기·모델: 각 값 제공 안 됨 |
+| `job-unknown-status` | 조회: `status:"placeholder-status"` | HC-220·FB-2 | 해석기·모델: 모르는 상태 원문 보존, 완료 단정 없음 |
+| `job-unknown-error` | 시작: `ok:false`, code `placeholder-error-code` | HC-107·HC-218 | 해석기·모델: 시작되지 않음, 모르는 code 원문 표시 |
+| `job-unknown-job` | 조회: `ok:false`, code `unknown_job` | HC-107·HC-220 | 해석기·모델: job을 찾지 못함, 실패·끝남으로 바꾸지 않음 |
+| `job-not-found` | 조회: `ok:false`, code `not_found` | HC-107·HC-220 | 해석기·모델: job을 찾지 못함, 실패·끝남으로 바꾸지 않음 |
+| `job-access-denied` | 시작: `ok:false`, code `access_denied` | HC-107·HC-218 | 해석기·모델: 시작되지 않음, 접근 거부 원인 표시 |
+| `job-id-mismatch` | 조회: `data.job_id:"placeholder-mismatched-job-id"` | HC-220 | 해석기: 보낸 ID와 다르면 형태 오류 |
+| `job-exit-code` | terminal 조회: `status:"failed"`, `exit_code:17` | HC-111·HC-220 | 해석기·모델: 17 원문 표시, CLI bench 의미를 붙이지 않음 |
+| `job-no-tools` | 목록: 검사 도구만 | HC-216 | 해석기·모델: 실행 기능 사용 불가, 다른 도구·CLI로 대체 없음 |
+| `job-no-start` | 목록: 실행 시작 도구만 없음 | HC-216 | 해석기·모델: 시작 사용 불가, 조회·취소·요약은 별도 판별 |
+| `job-extra-required` | 목록: 시작 도구 `properties`와 `required`에 `placeholder-required` 추가 | HC-216·HC-217 | 해석기·모델: 시작 사용 불가, 모르는 인자 생성 없음 |
+
+두 겹친 키 시나리오는 같은 객체 안의 직접 멤버에 키를 두 번 적는다. JSON
+값으로 다시 직렬화해서 중복을 지우지 않으며, 시험도 원문에서 해당 객체의
+겹침을 확인한다. 모르는 상태·오류 code와 ID 어긋남의 값은 모두 대역의 주입
+값이다. 실제 hilbench의 상태나 오류 목록을 제안하는 것이 아니다.
+
+### 실행 응답의 출처
+
+실행 상태와 응답 표는 [src/job.rs](src/job.rs), 목록 연결은
+[src/mcp_responses.rs](src/mcp_responses.rs), 요청 분기는
+[src/mcp.rs](src/mcp.rs)에 있다. 응답의 필드 묶음마다 아래 HC 행을 주석으로
+적었다. 해석기나 RPC 클라이언트의 소스·타입·fixture를 사용하지 않았다.
+
+| 필드·동작 | 근거 |
+|---|---|
+| 결과의 `content`, `type`, `text`, `isError`, envelope의 `schema_version`, `ok`, `data`, `error.code`·`message` | HC-215 → HC-207·HC-208·HC-196 |
+| 실행 도구 이름, `inputSchema`의 `properties`·`required` | HC-216·HC-217, T037 결정 1 |
+| 시작의 `job_id`·`status`, busy | HC-218, 문서 04 §5 L67·L71 |
+| 시작 응답 유실·겹친 키·오류 주입 | HC-219·HC-196 ⑦ |
+| 조회의 `job_id`·`status`·`exit_code` | HC-220, 문서 04 §5 L75, 문서 05 §5 L68 |
+| `progress`, `phase`, `sequence`, `current_tc`, `current_sequence` | HC-221·HC-100·HC-101, 문서 04 §5 L79~L80 |
+| 취소의 `ok:true`·불투명 `data`와 취소 뒤 조회 | HC-222·HC-172, 문서 04 §5 L77 |
+| 요약의 `run.passed`, `test_cases`, `command_results`, `reporting_complete`, `warnings`, `files.*.exists` | HC-223·HC-224, 문서 05 §4 L63~L64·§5 L69·L75~L76 |
+| 고정 상태 열·두 번째 시작 busy·terminal 전 요약 오류 | T037 결정 2와 대역 자신의 계약 |
+
+예를 들어 HC-220의 `exit_code` 이름이 바뀌면 `src/job.rs`의 terminal 응답 키,
+[tests/job.rs](tests/job.rs)의 독립 기대 키, 이 README의 상태 표·시나리오 표를
+같이 검토한다. 이 수정과 시험의 통과는 실제 hilbench에서 확인했다는 뜻이 아니다.
 
 ## 검증 범위
 
@@ -404,6 +586,19 @@ sleep·재시도·이어 읽기를 쓰지 않는다.
 결과 전에는 검사가 끝나지 않는 것과 열린 호출이 있는 상태의 EOF 종료도
 확인한다. 이 시험은 대역 자신의 계약을 검증하며 T030의 클라이언트 계약 시험과
 구분된다. 프로세스 수와 gate에서 걸린 전체 시험 시간은 T029 보고서에 적는다.
+
+[tests/job.rs](tests/job.rs)는 해석기 없이 실제 실행 파일과 argv로 실행 도구의
+목록·인자 오류·상태 열·취소·요약·27개 주입 시나리오를 확인한다. stdout 원문
+바이트를 읽으며 겹친 키는 같은 객체의 직접 멤버인지 검사한다. 대역의 줄을
+기다리는 자리에는 시험 쪽 시간 상한을 두고, 실패해도 시험이 띄운 자식 프로세스를
+정리한다. 대역 자체는 시간 상한이나 sleep을 쓰지 않는다. 재연결은 A에서 시작해
+받은 ID를 A 종료 뒤 B에 보내서 확인한다. B가 A의 상태를 이어받는다고 보지
+않는다. 프로세스 수와 gate의 패키지 전체 시험 시간은 T037 보고서에 적는다.
+
+`src/mcp.rs`의 메모리 스트림 시험은 정상과 27개 job 시나리오를 각각 새 세션으로
+두 번 재생해 출력 바이트·종료 코드의 동일성을 확인한다. 두 번째에는 시작의
+불투명 문자열 값과 선택 인자 유무를 바꾸며, 응답이 달라지지 않는지도 확인한다.
+이 시험은 자식 프로세스를 더 띄우지 않는다.
 
 대역 상대 계약 시험, 문서에 있는 것만 구성. 실제 hilbench로 확인한 것이
 아니다(연동 미검증, TS-10).
