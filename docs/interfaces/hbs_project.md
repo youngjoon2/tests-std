@@ -454,3 +454,136 @@ set_project 순서다. 교체하면 visible은 없음이고 이전 프로젝트�
 `folder_change_checks_saving_again_and_reconfirms_new_dirty_revisions`.
 탐색 소비 시험은 `crates/hbs_view_explorer/src/tests.rs`에 있다. 한글·공백 경로,
 미저장 취소·교체, 이전 문서 해제, root 밖 문서, 오류·동일 경로 재선택을 다룬다.
+
+## 13. 명령 지식 공급 (T074 제안)
+
+`knowledge::KnowledgeSupply`는 호출자가 준 `SettingsService` 하나와 `Workspace`
+하나를 관찰한다. 설정 service를 만들거나 설정 파일을 읽지 않는다. 조회 경로는
+설정 snapshot의 `SettingKey::Hilbench`에서만 받는다. `FilePresent`의 경로와 현재
+Project의 root로 capabilities → catalog → KB status를 순서대로 조회한다(문서 04
+§1·§2). `Unavailable`은 경로와 이유, `Checking`은 "사용 불가(설정 경로 확인 중)"으로
+표시하며 둘 다 조회하지 않는다. 기본 설치 위치 선택은 T067의 책임이고 이 공급자는
+PATH, 다른 실행 파일, 캐시, 내장 명령 목록, 대역을 찾아 대신하지 않는다.
+
+### 13.1 생성과 조립 순서
+
+1. 조립부가 설정 service를 한 번 만들고 T067의 시작 `Reload`를 요청한다. 같은
+   service를 설정 화면과 이 공급자에 전달한다. 최초 설정 읽기와 창 생성 순서는
+   설정 접점의 계약을 따른다.
+2. `Workspace::default()` 엔터티를 만든다. 아직 프로젝트를 넣지 않는다.
+3. `cx.new(|cx| KnowledgeSupply::new(settings.clone(), workspace.clone(), cx))`로
+   공급자를 만든다. 생성은 구독과 상태 준비뿐이며 파일·프로세스 IO가 없다.
+4. 셸 Registry에 상태 항목을 등록한다. 콜백은 다음 형태다. 공급자는 뷰를 닫아도
+   살아 있도록 조립부가 보관하고, 한 Workspace에는 한 공급자만 연결한다.
+
+   ```rust,ignore
+   registry.add_status(StatusItem::new("knowledge", move |_, cx| {
+       cx.new(|cx| KnowledgeStatus::new(supply.clone(), appearance.clone(), cx))
+   }))?;
+   ```
+
+5. 프로젝트를 `Workspace::set_project`로 넣거나 `open_path`로 처음 연다. 이 변경이
+   최초 조회를 시작한다. 이미 프로젝트가 든 Workspace에 공급자를 만들었다면 생성
+   후 `supply.update(cx, |s, cx| s.reload(cx))`를 명시적으로 호출한다. 생성 자체는
+   조회를 하지 않는다. 실행 파일에 이 순서를 잇는 작업은 조립 2차다.
+
+`hbs_view_knowledge::KnowledgeStatus`는 Render entity다. 뷰 생성도 조회하지 않는다.
+요약 버튼은 아이콘·상태 문구와 대역 시나리오·연동 미검증을 보인다. 자세히 보기에는
+실행 파일, 시작 시각(Unix UTC 초와 밀리초), 기본 위치 여부, 명령 수, 실패 조회·원인·
+발췌, 판 셋, 프로필 상태가 있다. 상세 창은 크기를 제한하고 스크롤하며 방향 키·
+PageUp/PageDown/Home으로 읽고 Escape/Tab으로 닫는다. 다시 불러오기는 키트 Button의
+Enter/Space 사건을 쓴다. 별도 바인딩은 없으며 앱은 기존 규칙대로 마지막에
+`install_text_input_keymap`을 등록한다. 창·화면 캡처나 실제 입력 합성으로 검증하지 않는다.
+
+### 13.2 공급 표면과 상태
+
+| 표면 | 계약 |
+|---|---|
+| `KnowledgeSupply::new(settings,workspace,cx)` | 기본 CLI 조회 백엔드. 생성 시 IO·조회 없음 |
+| `with_backend(settings,workspace,backend,cx)` | 프로세스 없는 소비자 시험용 주입 자리. 제품 조립은 `new` 사용 |
+| `snapshot()` | 준비된 `KnowledgeSupplySnapshot`의 공유 참조. 관찰은 `cx.observe` |
+| `reload(cx)` | 명시적 재조회. 진행 중이면 `QueryInProgress`, 프로젝트가 없으면 `NoProject`, 경로가 준비되지 않았으면 `PathUnavailable(이유)`로 거절 |
+| `KnowledgeState` | `Absent / Unavailable { path, reason } / Querying / Loaded / Failed` |
+| `snapshot.loaded` | 모두 성공한 `LoadedKnowledge`. 같은 경로를 재조회하는 동안만 이전 값 유지 |
+| `snapshot.flight` | 실제 진행 중인 조회의 실행 파일·프로젝트 root·시작 시각. 경로가 사용 불가로 바뀌어도 앞 조회가 끝나기 전에는 남음 |
+| `snapshot.queued` | 앞 조회 종료 뒤 시작할 최신 실행 대상. 중간 경로들은 큐에 쌓지 않음 |
+| `snapshot.failure` | 실패한 조회와 원래 `hbs_hilbench::Error`, 백그라운드에서 준비한 진단 문구. 원문 stdout/stderr 바이트·잘림·종료 관측값은 오류에 보존 |
+| `KnowledgeSource.profile` / `snapshot.profile` | `KnowledgeProfile::Unsupported` 한 갈래. "사용 불가(설치본에 프로필 기능 없음)" |
+| `LoadedKnowledge` | 같은 실행 파일·root의 세 성공 응답으로 만든 원래 `KnowledgeSnapshot`, 공급한 `Arc<Catalog>`, 대역 시나리오와 `Query::contracts()` 목록 |
+| `Workspace::project_generation()` | 프로젝트가 실제 교체될 때마다 새 불투명 `ProjectGeneration`. 알림이 합쳐져 A→B→A가 되어도 이전 세대와 다름. 동일 엔터티 재설정은 세대를 바꾸지 않음 |
+
+표시상 `Absent`는 프로젝트 없음 또는 명시 조회 전이다. `Checking`은 실행 중인
+CLI 조회가 아니므로 시작 시각을 지어내지 않는다. 실행 중 재조회 거절은 재전송·
+추가 예약을 하지 않는다. `flight`가 있는 동안 뷰의 재조회 버튼은 이유와 함께 비활성이다.
+
+### 13.3 조회 시점·게시·늦은 결과
+
+자동 조회는 새 프로젝트가 들어오거나 hilbench 경로/가용 상태가 바뀐 때뿐이다.
+같은 FilePresent 경로에서 글꼴 등 다른 설정 변경이나 설정 다시 읽기로 알림만
+온 것은 재조회하지 않는다. 기본 위치라는 표지는 응답을 얻은 당시 입력의 것이다.
+프로젝트가 없으면 조회하지 않는다. 타이머·폴링·자동 재시도는 없다(PF-4).
+
+세 조회, 응답 해석, `KnowledgeSnapshot` 생성, Catalog 복제는 백그라운드다(PF-3).
+제품 백엔드는 `hbs_hilbench::Request::execute`만 호출한다. JSON 필드나 응답 값을
+모델에서 다시 해석·보정하지 않는다. 셋 모두 성공했을 때만 같은 Catalog Arc를
+`Project::set_catalog`에 넣는다. 열린 문서의 계획·Studio 검사는 10.4절의 기존
+규칙으로 다시 계산되고, 같은 바이트라도 새 Arc면 새 지식 세대다.
+
+같은 경로의 재조회는 기존 지식과 대역 표시를 유지하고 "다시 불러오는 중"이다.
+한 조회라도 실패하면 지식은 `None`이며 이전 지식과 부분 응답을 쓰지 않는다.
+실패 단계 뒤 조회도 보내지 않는다. 오류에는 어느 조회인지와 원래 오류·발췌가
+있다. 관측하지 못한 출력은 "제공 안 됨"이며 빈 스트림이나 0 종료 코드로 채우지 않는다.
+
+경로·프로젝트가 바뀌면 기존 지식을 먼저 비우고 새 세대로 무효화한다. 공급자 전체에
+진행 중인 묶음 하나만 두므로 프로젝트가 바뀌어도 겹쳐 실행하지 않는다. 이전 묶음이
+끝난 뒤 최신 대상의 묶음을 시작한다. 앞 결과는 버리고 어느 프로젝트에도 넣지 않는다.
+경로 A→B→A, 프로젝트 A→B→A도 앞 결과가 살아나지 않는다. 완료 처리 때 입력을
+다시 읽으므로 아직 observe 콜백이 오지 않은 변경도 확인한다. 교체되거나 버리는 큰
+스냅샷은 백그라운드에서 해제한다. 서비스가 해제돼도 이미 시작한 작업을 강제 종료하지
+않으며 완료 게시만 포기한다. 뷰를 닫는 것은 공급자 해제나 조회 취소가 아니다.
+
+**타임아웃이 없다.** 접점 7의 Cooperative 프로세스나 파이프가 끝나지 않으면
+"조회 중"과 원래 시작 시각·실행 파일이 계속 남고, 다음 경로도 기다린다. 시간 한도를
+추정하지 않고 취소·kill·재시도를 하지 않는다(접점 7 §8, 결정 5).
+
+### 13.4 출처·미검증·판·프로필과 한계
+
+`Surrogate::Declared`이면 시나리오 원문과 "대역"을 그 지식이 쓰이는 내내 요약에
+남긴다. 표시가 없으면 대역을 선언하지 않은 것일 뿐 실제 설치본 확인이 아니다.
+모든 조회 계약은 `Query::contracts()`의 미검증 상태를 유지하고, 불러온 지식에
+"연동 미검증"을 붙인다(P-3). runner·catalog·KB 판은 각자 "제공 안 됨"이며
+schema/tool/KB data에서 채우거나 서로 같다고 판단하지 않는다(HC-158).
+프로필은 ADR 0013의 미지원 갈래만 있으며 capabilities로 기능을 만들어 내지 않는다.
+
+현재 접점 7의 catalog는 분류·대기 성격·역할·증거 종류를 공급하지 않는다. 명령을
+불러왔다는 이유로 다이어그램의 분류·시간이 확정되지는 않는다. 이름이나 lifecycle로
+채우지 않는다(문서 03 §3, 접점 5 §4·접점 7 §3). 조립 2차의 다이어그램 점검에서도
+공급된 필드와 여전히 "미확정"인 필드를 구분해야 한다. 이 작업은 새 hilbench 가정을
+추가하지 않는다.
+
+호출자가 가정하면 안 되는 것:
+
+- 조회가 반드시 끝난다. 타임아웃이 없다.
+- 대역 표시가 없으면 실제 설치본으로 확인됐다.
+- 불러온 지식이 설치본의 최신이다. 명시적 사건 사이 설치본 변경은 관찰하지 않는다.
+- 실패해도 앞의 지식이 남는다. 실패 시 지식은 없음이다.
+- 프로필을 고를 수 있다. 현재는 이유 있는 사용 불가다.
+- 명령 수가 있으면 분류·시간·Params schema까지 제공됐다.
+
+### 13.5 소비자 fixture와 사용자 점검
+
+`crates/hbs_project/fixtures/knowledge.rs`는 `#![cfg(test)]`인 공유 시험 자료다.
+`Queries`는 한 조회를 보류하고 시험이 응답을 해제하면 다음 단계만 진행한다.
+응답은 접점 7의 공용 바이트를 `KnowledgeQuery::decode` 어댑터로 넘기며 이 어댑터는
+`Query::finish`를 호출한다. 제품의 해석과 동일하고 모델에 JSON 파서가 없다.
+`Sandbox`의 가짜 exe 파일은 경로 관찰용 바이트일 뿐 실행하지 않는다. 시험 폴더는
+target 아래에 배타 생성하고 성공 시 지운다. 실제 설정 폴더·hilbench·장비·네트워크·
+sleep·실제 창을 쓰지 않는다. 모델 시험은 `src/knowledge/tests.rs`, 그리기와 키 사건
+시험은 `crates/hbs_view_knowledge/src/tests.rs`다.
+
+조립 2차 사용자 점검: 설정 1번을 비우고 기본 위치가 없을 때 사용 불가와 이유 확인;
+명시적 대역 실행 파일로 불러옴·대역 시나리오·연동 미검증 확인; 다이어그램의 공급된
+항목과 미제공 분류를 구분; 키보드 다시 불러오기와 그동안 대역 표시 유지; 잘못된
+경로로 변경 시 즉시 지식 없음; 상세 보기의 시작 시각·실행 파일·타임아웃 없음;
+긴 원인·시나리오와 좁은 창·높은 DPI에서 상세 스크롤·포커스 확인. 실제 외관과
+Windows 키보드 조작은 이 작업에서 확인했다고 주장하지 않는다.
