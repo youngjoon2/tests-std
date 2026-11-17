@@ -7,7 +7,9 @@
 - 제안서 P11(`docs\contracts\proposals\P11-command-classification.md`)
 - 가정 행 HC-226~HC-230(`docs\contracts\assumed-contract.md`). HC-226이 capability와 읽는 규칙, HC-227~HC-230이 키 넷이다. HC-199에 그 예외를 가리키는 문장이 있다
 
-둘은 매니저의 문서 커밋으로 먼저 들어간다. 조사는 조율 폴더 `notes\drafts\classification-supply.md`다.
+- 명령 지식 공급(T074): 모델 계층의 공급 서비스와 `crates/hbs_project/src/knowledge/`
+
+앞의 둘은 매니저의 문서 커밋으로 먼저 들어간다. 조사는 조율 폴더 `notes\drafts\classification-supply.md`다.
 
 ## 문제
 
@@ -30,7 +32,9 @@
      - catalog 원소의 해석은 HC-199이고, 분류·역할·증거 종류·대기 성격을 읽지 않는다.
      - 가정한 형식은 그 해석 모듈 한 곳에만 있다(R3).
      - catalog 조회의 해석(`Query::Catalog`)은 capabilities를 보지 않는다. 셋을 묶는 것은 `KnowledgeSnapshot::new(capabilities, catalog, kb_status)`이고 그 `catalog()`가 접점 5의 `Catalog`다(접점 7 문서 2절).
-   - **명령 지식 공급**(T074): 모델 계층이 세 조회를 차례로 하고 `KnowledgeSnapshot::new`로 묶어 그 `Catalog`를 프로젝트에 넣는다. 이 작업은 모델 계층을 바꾸지 않는다.
+     - `KnowledgeSnapshot::new`는 실패하지 않는다(`Self`를 돌려준다).
+     - `CatalogReply`의 `commands`는 접점 5의 `Command`다. 원소의 다른 키를 담을 자리가 없다.
+   - **명령 지식 공급**(T074): 모델 계층(`crates/hbs_project/src/knowledge/backend.rs`)이 세 조회를 차례로 하고 `KnowledgeSnapshot::new`로 묶어 그 `Catalog`를 프로젝트에 넣는다. 조회가 실패하면 `KnowledgeFailure`(조회 종류, 오류, 설명)를 돌려주고, 상태 항목이 그것을 보인다.
    - **대역**(`hbs_hilbench_double`)
      - 시나리오는 실행 파일 이름의 접미사로 고른다(대역 README).
      - capabilities에 `hbstudio_surrogate`를 싣는다.
@@ -54,7 +58,13 @@
 2. **capability가 문을 연다**
    - `features`에 `command_classification`이 없으면 catalog 원소에 P11 키가 있어도 읽지 않는다(지금 동작 그대로). 이유: 실제 설치본의 같은 이름의 키가 다른 뜻일 수 있다.
    - 있으면 읽는다. 그 기능 값은 지금처럼 원문으로 보존한다(HC-197). HC-226 ②에 맞지 않으면(모르는 `schema` 등) 읽지 않는다. 그때 capabilities 응답은 오류가 아니다.
-   - **호출 경로를 바꾸지 않는다.** T074의 경로(세 조회 → `KnowledgeSnapshot::new` → `catalog()`)에서 분류가 보여야 한다. 공개 표면을 바꾸면 접점 7 문서에 적는다. 호출자가 바꿀 것이 생기면 멈추고 보고한다(모델 계층은 범위 밖).
+   - **분류는 T074의 경로에서 보인다.** 세 조회 → 스냅샷 생성 → `catalog()`다. 공개 표면을 바꾸면 접점 7 문서에 적는다.
+   - **형태 오류가 나올 자리.**
+     - capability가 있을 때 P11 값의 형태가 틀리면 catalog 응답 전체가 형태 오류다(HC-226 ④).
+     - 지금 표면으로는 이 오류를 낼 곳이 없다. catalog의 해석은 capabilities를 모르고, 스냅샷 생성은 실패하지 않는다.
+     - 그래서 capabilities와 catalog를 묶는 생성이 이 오류로 실패할 수 있게 한다. 기존 생성자를 바꾸고, 같은 일을 하는 두 번째 생성자를 남기지 않는다(`AGENTS.md` 8절).
+     - T074의 호출 한 곳은 그 실패를 지금의 불러오기 실패(`KnowledgeFailure`, 조회 종류 catalog, 오류 원문)로 돌려준다. 공급의 다른 동작은 바꾸지 않는다.
+     - capability가 없으면 지금처럼 늘 성공한다. P11 키의 형태가 틀려도 그렇다(HC-226 ①).
 3. **값을 옮기는 규칙**
    - **알려진 글자는 접점 5의 내부 의미로 옮긴다.** 분류는 Action/Expect/Wait, 대기는 Direct/Conditional(최대 대기 키 이름), 역할은 넷, 증거는 셋이다.
    - **모르는 글자**는 `Other(원문)`으로 보존한다.
@@ -78,7 +88,7 @@
    - 기존 대역↔클라이언트 계약 시험의 방식으로, 새 시나리오의 catalog를 클라이언트가 읽은 결과를 단정한다. 각 가짜 명령의 네 필드가 기대값이고 상태는 미검증이다.
    - 정상 시나리오(capability 없음)에서는 네 필드가 그대로 "제공 안 됨"이다.
    - capability가 없는데 P11 키가 있는 응답, HC-226 ②의 읽지 않는 경우(모르는 `schema`, 두 번 나온 `schema`), 모르는 글자, `"undetermined"`, 형태가 틀린 원소를 각각 시험한다. 응답 바이트는 시험에 손으로 쓴다.
-7. **담당과 리뷰.** 담당은 __DEV__(코어·연동)다. 리뷰어는 보드가 정한다(초안을 쓴 reviewer-hbstudio-1은 리뷰하지 않는다).
+7. **담당과 리뷰.** 담당은 __DEV__(코어·연동)다. 리뷰는 __REVIEWER__이고 깊이는 전체다. 초안을 쓴 reviewer-hbstudio-1은 리뷰하지 않는다.
 
 ## 필독
 
@@ -88,6 +98,7 @@
 - `docs\contracts\assumed-contract.md` HC-154, HC-190, HC-196~HC-199, HC-213, HC-226~HC-230
 - `docs\interfaces\hbs_catalog.md` 2절, 2.1절, 2.3절, 4절
 - `docs\interfaces\hbs_hilbench.md` 1~8절
+- `docs\interfaces\hbs_project.md`의 명령 지식 공급 절(T074)
 - `crates\hbs_hilbench_double\README.md`
 - `docs\architecture\overview.md` 5장(대역의 의존 규칙)
 - `docs\architecture\quality-rules.md` FB-1, TS-1·TS-5·TS-6
@@ -98,19 +109,21 @@
 - crates/hbs_hilbench/**
 - crates/hbs_hilbench_double/**
 - docs/interfaces/hbs_hilbench.md
+- crates/hbs_project/src/knowledge/backend.rs (스냅샷 생성의 실패를 불러오기 실패로 잇는 한 곳만. 매니저 결정 2)
+- crates/hbs_project/src/knowledge/tests.rs (그 실패의 시험만)
 
 ### 이번에 허용하는 보호 경로
 - docs/interfaces/hbs_hilbench.md (P11 제안 계약의 절을 더한다. 앞 작업이 쓴 절은 그대로)
 
 ### 접점
-- 쓰는 접점: 명령 지식(접점 5의 네 필드와 상태·근거)
+- 쓰는 접점: 명령 지식(접점 5의 네 필드와 상태·근거), 모델 계층의 명령 지식 공급(T074의 실패 갈래)
 - 제안할 접점: 접점 7에 P11 제안 계약의 읽기
 
 ### 승인된 의존성 변경
 - 없음. 매니페스트와 lock은 바꾸지 않는다.
 
 ### 범위 밖
-- `hbs_catalog`, `hbs_plan`, `hbs_project`, 화면의 변경
+- `hbs_catalog`, `hbs_plan`, 화면의 변경. `hbs_project`는 결정 2의 한 곳과 그 시험뿐이다
 - MCP의 catalog 조회(지금 클라이언트에 없다)
 - 프로필(P9)별 값
 - 가정 대장과 제안서의 고치기(매니저의 문서 커밋)
@@ -130,7 +143,10 @@
 1. capability가 없는 catalog 응답(정상 시나리오와 손으로 쓴 바이트)에서 네 필드가 "제공 안 됨"이다. P11 키가 들어 있어도 같다.
 2. capability가 있는 응답에서 가짜 명령마다 네 필드가 P11의 값이고, 상태는 미검증이며, 근거에 HC-226과 해당 키의 행이 있다. T074의 경로(`KnowledgeSnapshot::new` → `catalog()`)로 읽은 결과다.
 3. 모르는 글자는 `Other(원문)`, `"undetermined"`와 키 없음은 "제공 안 됨"이다. HC-226 ②에 맞지 않는 capability면 읽지 않고, capabilities는 성공이다.
-4. 형태가 틀린 원소가 있으면 응답 전체가 형태 오류이고, 원소의 위치와 발췌가 있다.
+4. 형태가 틀린 원소
+   - capability가 있고 P11 값의 형태가 틀린 원소가 있으면, 응답 전체가 형태 오류이고 원소의 위치와 발췌가 있다.
+   - T074의 경로로 불러오면 catalog 조회의 불러오기 실패로 보인다(모델 계층의 시험).
+   - 같은 바이트를 capability 없이 주면 성공하고, 네 필드는 "제공 안 됨"이다.
 5. 대역의 새 시나리오가 capability와 P11 키를 내고, 계약 시험이 클라이언트로 읽은 결과를 단정한다.
 6. 대역 README에 견본 CSV의 표가 있다: 행마다 쓴 가짜 명령, 그 명령의 네 값, 따라가는 문서 03의 예(절과 줄)
    - 대역의 dev 의존은 `hbs_hilbench`·`hbs_catalog`뿐이다(gate의 dev-only 규칙 2). 그래서 이 작업은 계획 계산(`hbs_plan`)을 시험하지 않는다.
