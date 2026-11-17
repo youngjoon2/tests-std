@@ -1,14 +1,14 @@
-# __TASK__ 명령 지식 공급 1차: 설치본 조회로 프로젝트의 명령 지식을 채우기, 상태와 대역 표시 (`hbs_project`, 상태 표시줄 항목, 접점 2에 더하기)
+# __TASK__ 명령 지식 공급 1차: 설치본 조회로 프로젝트의 명령 지식을 채우기, 상태와 대역 표시 (`hbs_project`, 상태 표시줄 항목 `hbs_view_knowledge`, 접점 2에 더하기)
 - task: __TASK__-knowledge-supply | assignee: __DEV__ | worktree: D:\hbstudio-wt\__DEV__
-- branch: task/__TASK__-knowledge-supply | base: main@__MAIN__ | Instruction-Rev: 10
+- branch: task/__TASK__-knowledge-supply | base: main@__MAIN__ | Instruction-Rev: 11
 
 기준 main에는 다음이 있어야 한다.
 - T022·T026: hilbench 조회와 명령 지식 스냅샷
 - T061: 모델 서비스
 - T064: `Workspace`
-- T067: 설정 1차, 특히 hilbench 실행 파일 경로(설정 1번)의 관찰. 설명 문서는 `docs\interfaces\hbs_project_settings.md`다. T067은 main 67a830f에 들어 있다. 그 main의 실행 파일에는 설정 service의 조립이 아직 없다(매니저 결정 7).
+- T067: 설정 1차, 특히 hilbench 실행 파일 경로(설정 1번)의 관찰. 설명 문서는 `docs\interfaces\hbs_project_settings.md`다. T067은 main 67a830f에 들어 있다.
 
-M2 계획(조율 폴더 `notes\drafts\M2-slot-plan.md`) 2절의 K다.
+M2 계획(조율 폴더 `notes\drafts\M2-slot-plan.md`) 2절의 K다. 실행 파일(`hbstudio`)은 이 작업에서 바꾸지 않는다. 실행 파일에 잇는 일은 UI 트랙의 "조립 2차"가 한다(조율 폴더 `notes\drafts\assembly-2-brief.md`). 실행 파일을 바꾸는 작업이 UI 트랙에 줄지어 있어, 한 모듈을 한 번에 한 담당이 쥐기 위해서다(`AGENTS.md` 0절).
 
 ## 문제
 
@@ -41,20 +41,20 @@ M2 계획(조율 폴더 `notes\drafts\M2-slot-plan.md`) 2절의 K다.
 1. 프로젝트가 열리면 모델이 설정 1번의 실행 파일에 세 조회를 백그라운드로 보내 그 프로젝트의 명령 지식을 채운다.
 2. 공급의 상태가 보인다: 없음, 조회 중, 불러옴, 실패, 사용 불가. 함께 보이는 것: 대역 표시, "연동 미검증", 프로필 "사용 불가(이유)", 판 "제공 안 됨"
 3. 사용자가 명시적으로 다시 불러올 수 있다.
-4. 실행 파일이 이것을 잇고, 상태 표시줄에 공급 상태 항목이 있다.
+4. 새 뷰 패키지 `hbs_view_knowledge`가 상태 표시줄 항목 하나를 준다. 실행 파일 없이 창 없는 시험으로 확인한다. 실행 파일에 등록하는 것은 조립 2차다.
 
 ## 매니저 결정
 
 1. **나눔**
    - **이 작업에 드는 것**
      - 모델의 공급 서비스(`hbs_project`)
-     - 상태 표시줄 항목 하나(새 뷰 패키지 `hbs_view_knowledge`)
-     - 실행 파일의 조립
+     - 상태 표시줄 항목 하나(새 뷰 패키지 `hbs_view_knowledge`). 뷰의 일부를 코어·연동이 맡는 경우다(`AGENTS.md` 4절).
    - **이 작업에 없는 것**
+     - 실행 파일의 조립: 설정 service 만들기, 공급 서비스와 상태 표시줄 항목 등록. 모두 조립 2차다.
      - KB 본문 조회(명령 설명 패널 M2-D가 `KbGet`으로 한다)
      - AI 지식 통로가 읽을 스냅샷 파일(T043의 공급 쪽 후속)
      - 프로필 고르기(P9 뒤)
-     - 설정 패널의 등록과 모양 연결(설정 조립 작업)
+     - 설정 패널의 등록과 모양 연결(조립 2차)
 2. **경로**
    - 실행 파일 경로는 설정 snapshot의 hilbench 경로 상태에서만 얻는다.
      - `FilePresent`면 그 경로를 쓴다. 기본 위치인지도 함께 보인다.
@@ -100,15 +100,12 @@ M2 계획(조율 폴더 `notes\drafts\M2-slot-plan.md`) 2절의 K다.
    - **판.** runner·catalog·KB 판은 "제공 안 됨"이다(HC-158). 같은 판이라고 쓰지 않는다.
    - **프로필.** 늘 "사용 불가(설치본에 프로필 기능 없음)"이다(ADR 0013). capabilities의 내용으로 프로필을 읽어 내지 않는다.
    - **조작과 표시.** "다시 불러오기"는 키보드로도 누를 수 있다. 상태 문구는 아이콘과 문구를 함께 쓴다(`ux.md` 3절).
-7. **조립**(`hbstudio`)
-   - **설정 service**
-     - 실행 파일에 설정 service가 아직 없으면 이 작업이 하나 만든다: known folder 조회, service 하나, 시작 때의 `Reload`
-     - 창을 그 완료까지 기다리게 하지 않는다(PF-5).
-     - 설정 패널의 등록, 모양 연결, 최초 창의 순서는 이 작업에 없다.
-     - 이 service는 앱에 하나다. 뒤의 설정 조립은 이것을 쓴다(접점 문서 "다른 service로 같은 파일을 동시에 쓰지 않는다").
-   - **공급 서비스**는 그 설정 service와 `Workspace`를 관찰한다.
-   - **상태 표시줄**에 이 항목을 등록한다.
-   - 그 밖의 `hbstudio` 변경은 없다.
+7. **설정 service는 받는다**(실행 파일의 조립은 조립 2차)
+   - 공급 서비스는 호출자가 준 설정 service 하나와 `Workspace` 하나를 관찰한다. 설정 service를 스스로 만들지 않는다.
+     - 설정 service는 앱에 하나다(접점 문서 "다른 service로 같은 파일을 동시에 쓰지 않는다"). 그것을 만드는 것은 조립 2차다.
+   - 공급 서비스를 만드는 일과 상태 표시줄 항목을 만드는 일은 IO가 없다. 조회는 결정 3의 때에만 한다.
+   - 상태 표시줄 항목은 셸의 상태 표시줄 등록 콜백에서 만들 수 있는 꼴로 낸다(접점 4 문서. T067의 `SettingsStatus`와 같은 꼴).
+   - 조립 2차가 쓸 생성 순서를 설명 문서에 적는다: 설정 service와 `Workspace`를 받아 공급 서비스를 만들고, 상태 표시줄 항목을 등록하는 순서
 8. **표면.**
    - T061·T064·T067의 표면은 더하기만 한다.
    - 접점 2 문서에 "명령 지식 공급" 절을 더한다. 적을 것: 경로와 조회 시점, 실패와 대신하지 않음, 한 번에 하나와 늦은 결과, 타임아웃 없음, 상태 값, 대역·미검증·판·프로필 표시
@@ -116,7 +113,7 @@ M2 계획(조율 폴더 `notes\drafts\M2-slot-plan.md`) 2절의 K다.
 
 ## 필독
 
-- `AGENTS.md`(Instruction-Rev 10)
+- `AGENTS.md`(Instruction-Rev 11)
   - 1절(hilbench가 이 PC에 없음)
   - 2절
   - 3절: hilbench 프로세스, 재전송, 실제 에이전트, 화면 읽기
@@ -136,14 +133,13 @@ M2 계획(조율 폴더 `notes\drafts\M2-slot-plan.md`) 2절의 K다.
 - `docs\interfaces\hbs_project.md` 10.1, 10.4, 11절(`Workspace`)
 - `docs\interfaces\hbs_project_settings.md`(T067. 표면, 상태와 오류, 경로 상태)
 - `docs\interfaces\hbs_shell.md`(상태 표시줄 항목의 등록)
-- `docs\adr\0013-profiles-via-hilbench.md`(문서 반영 뒤 main에 있다. 없으면 조율 폴더 `notes\drafts\docs-profiles\0013-profiles-via-hilbench.md`)
+- `docs\adr\0013-profiles-via-hilbench.md`
 
 ## 제약
 
 ### 수정 가능 경로
 - crates/hbs_project/**
 - crates/hbs_view_knowledge/**
-- crates/hbstudio/**
 - docs/interfaces/hbs_project.md
 - Cargo.toml (워크스페이스 members에 한 줄)
 - Cargo.lock
@@ -151,9 +147,8 @@ M2 계획(조율 폴더 `notes\drafts\M2-slot-plan.md`) 2절의 K다.
 ### 이번에 허용하는 보호 경로
 - docs/interfaces/hbs_project.md (명령 지식 공급의 절을 더한다. 앞 작업이 쓴 절은 그대로)
 - Cargo.toml (워크스페이스 members에 "crates/hbs_view_knowledge" 한 줄)
-- Cargo.lock (새 패키지 hbs_view_knowledge 항목과 hbstudio의 새 의존 연결. 새 외부 패키지는 없다)
+- Cargo.lock (새 패키지 hbs_view_knowledge 항목만. 새 외부 패키지는 없다)
 - crates/hbs_view_knowledge/Cargo.toml (새 매니페스트)
-- crates/hbstudio/Cargo.toml (일반 의존에 hbs_view_knowledge)
 
 ### 접점
 - 쓰는 접점: hilbench 클라이언트(접점 7의 조회와 스냅샷), 명령 지식(접점 5의 `Catalog`), 모델 계층(접점 2의 `Project`, `Workspace`, T067의 설정), 셸(접점 4의 상태 표시줄), 위젯 키트(접점 3)
@@ -163,8 +158,8 @@ M2 계획(조율 폴더 `notes\drafts\M2-slot-plan.md`) 2절의 K다.
 - `hbs_view_knowledge`
   - 일반 의존: gpui(워크스페이스), `hbs_ui`, `hbs_project`. 가정 행이나 판 표시에 필요하면 `hbs_catalog`(워크스페이스). gate의 뷰 행이 허용한다.
   - dev 의존: gpui의 `test-support` 기능
-- `hbstudio`의 일반 의존에 `hbs_view_knowledge`
 - 바꾸지 않는 것
+  - `hbstudio`와 그 매니페스트(조립 2차가 `hbs_view_knowledge`를 더한다)
   - `hbs_project`의 매니페스트. `hbs_hilbench`, `hbs_catalog`, gpui에 이미 의존한다.
   - 새 외부 패키지는 없다.
   - 대역 패키지(`hbs_hilbench_double`)에는 어느 패키지도 의존하지 않는다. dev 의존도 안 된다(gate의 dev-only 규칙 3).
@@ -174,7 +169,7 @@ M2 계획(조율 폴더 `notes\drafts\M2-slot-plan.md`) 2절의 K다.
 - 명령 후보와 자동완성(M2-C)
 - AI 지식 통로가 읽을 스냅샷 파일 쓰기(T043 후속)
 - 프로필 목록·고르기(P9 뒤)
-- 설정 패널의 등록, 모양 연결, 최초 창의 순서(설정 조립 작업)
+- 실행 파일(`hbstudio`)의 모든 변경: 설정 service 만들기, 설정 패널의 등록, 모양 연결, 최초 창의 순서, 공급 서비스와 상태 표시줄 항목의 등록(조립 2차)
 - 실행·검사·MCP 연결(M4·M6). 이 작업의 조회는 CLI 조회 셋뿐이다.
 - `hbs_hilbench`, `hbs_catalog`의 변경. 필요해 보이면 멈추고 보고한다.
 
@@ -231,11 +226,11 @@ gate가 도는 시험과 보고서로 확인할 수 있어야 한다. 기대값 
 
 조립과 경계
 
-10. `hbstudio`
-    - 설정 service가 앱에 하나다.
-    - 창이 설정 읽기를 기다리지 않는다(PF-5).
-    - 공급 서비스와 상태 표시줄 항목이 이어져 있다.
-    - 기존 실행 파일·셸·뷰의 시험이 그대로 통과한다.
+10. 창 없는 시험 앱에서 다음을 잇고 확인한다.
+    - 시험이 만든 설정 service 하나, `Workspace` 하나, 공급 서비스, 셸에 등록한 상태 표시줄 항목
+    - 프로젝트를 넣고 경로를 바꾸고 다시 불러오면 항목의 문구가 따라 바뀐다(그리기 기록).
+    - 공급 서비스와 항목을 만드는 것만으로는 조회가 없다.
+    - `hbstudio`는 바뀌지 않는다. 기존 시험이 그대로 통과한다.
 11. 제품 코드의 프로세스 실행은 `hbs_hilbench`를 거친 것뿐이다. 대역 패키지에 의존하는 패키지가 없다(gate 구조 검사).
 12. `docs\interfaces\hbs_project.md`에 명령 지식 공급의 절이 있다(결정 8). 호출자가 가정하면 안 되는 것에 적어도 다음을 적는다.
     - 조회가 끝난다(타임아웃 없음)
@@ -243,12 +238,10 @@ gate가 도는 시험과 보고서로 확인할 수 있어야 한다. 기대값 
     - 불러온 지식이 설치본의 최신이다
     - 실패하면 앞의 지식이 남는다
     - 프로필을 고를 수 있다
-13. **사용자 확인 필요 점검표**를 보고서에 붙인다. 10분 안에 볼 수 있게 쓴다.
-    - 실행 파일을 띄우는 명령 한 줄
+13. 사용자 확인은 실행 파일에 잇는 조립 2차에서 한다. 이 작업의 보고서에는 그 점검표에 넣을 항목을 적는다.
     - 설정 1번을 비운 상태(기본 위치가 없어 사용 불가)
-    - 설정 1번에 대역 실행 파일을 지정한 상태: 대역 표시, 불러옴, 다이어그램과 원문 뷰에서 분류가 보이는지
-    - 다시 불러오기
-    - 잘못된 경로
+    - 설정 1번에 대역 실행 파일을 지정한 상태: 대역 표시, 불러옴, 다이어그램에서 분류가 보이는지
+    - 다시 불러오기, 잘못된 경로
 14. 시험의 수와 시간, gate의 시간을 적는다. gate가 통과한다. 커밋된 변경은 "수정 가능 경로"의 파일뿐이다.
 
 ## 추측 금지
@@ -266,6 +259,6 @@ gate가 도는 시험과 보고서로 확인할 수 있어야 한다. 기대값 
   - 공급의 상태 전이와 조회 시점
   - 늦은 결과와 한 번에 하나의 처리
   - 시험에서 조회를 갈아 끼운 자리
-  - 설정 service의 조립(새로 만들었는지)
-  - 점검표
+  - 조립 2차가 쓸 생성·등록 순서
+  - 조립 2차의 점검표에 넣을 항목
 - 창의 마지막 줄: `REPORT __TASK__ r1 <커밋> gate=PASS|FAIL`
