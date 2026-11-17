@@ -47,6 +47,12 @@ pub type QueryFuture = Pin<Box<dyn Future<Output = Result<QueryResponse, Error>>
 pub trait KnowledgeBackend: Send + Sync + 'static {
     /// Called and polled on the background executor, once per sequential query.
     fn query(&self, source: KnowledgeSource, query: KnowledgeQuery) -> QueryFuture;
+
+    /// Same serialized lane as the supply queries. Existing injected backends
+    /// remain process-free unless they explicitly implement card requests.
+    fn card(&self, _source: KnowledgeSource, _query: super::CardQuery) -> super::CardFuture {
+        Box::pin(async { Err(super::CardFailure::BackendUnsupported) })
+    }
 }
 pub(super) struct Installed;
 impl KnowledgeBackend for Installed {
@@ -56,6 +62,16 @@ impl KnowledgeBackend for Installed {
                 .execute()
                 .await
                 .map(QueryResponse)
+        })
+    }
+
+    fn card(&self, source: KnowledgeSource, query: super::CardQuery) -> super::CardFuture {
+        Box::pin(async move {
+            let reply = Request::new(Some(source.executable), source.root, query.query())
+                .map_err(super::CardFailure::from)?
+                .execute()
+                .await;
+            query.finish_reply(reply)
         })
     }
 }
