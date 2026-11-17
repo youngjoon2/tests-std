@@ -2181,6 +2181,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbs_knowledge_mcp"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "hbs_catalog",
+ "hbs_rpc",
+ "serde_json",
+]
+
+[[package]]
 name = "hbs_plan"
 version = "0.1.0"
 dependencies = [
