@@ -1,6 +1,7 @@
 //! CLI queries and shared MCP inspection/job sessions. All wire knowledge lives in `wire`.
 //! See docs/interfaces/hbs_hilbench.md for the unverified contracts.
 
+mod debug;
 mod error;
 mod inspect;
 mod inspect_path;
@@ -11,6 +12,8 @@ mod summary;
 mod wire;
 
 #[cfg(all(test, windows))]
+mod debug_tests;
+#[cfg(all(test, windows))]
 mod inspect_tests;
 #[cfg(all(test, windows))]
 mod job_tests;
@@ -19,6 +22,7 @@ mod summary_tests;
 #[cfg(all(test, windows))]
 mod termination_tests;
 
+pub use debug::*;
 pub use error::{Diagnostics, Error, ErrorKind, Excerpt, ShapeProblem};
 pub use inspect::*;
 pub use job::*;

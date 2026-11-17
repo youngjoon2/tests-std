@@ -1,0 +1,1 @@
+{"schema_version":1,"ok":true,"data":{"job_id":"placeholder-job-id","status":"running","debug":{"schema":1,"state":"paused","pause_seq":1,"reason":"entry","next_slot":{"tc":1,"sequence":1},"paused_ms":4200,"max_pause_ms":600000,"pending_stop":"none","breakpoints":[{"tc":2,"sequence":1,"verified":true},{"tc":9,"sequence":9,"verified":false}],"last_event_seq":1}}}

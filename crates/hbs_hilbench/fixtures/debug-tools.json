@@ -1,0 +1,8 @@
+{"tools":[
+  {"name":"hilbench_start_run","inputSchema":{"type":"object","properties":{"script":{},"mode":{},"debug":{},"bench_config":{},"elf_path":{},"report":{}},"required":["script","mode"]}},
+  {"name":"hilbench_debug_continue","inputSchema":{"type":"object","properties":{"job_id":{},"pause_seq":{}},"required":["job_id","pause_seq"]}},
+  {"name":"hilbench_debug_step","inputSchema":{"type":"object","properties":{"job_id":{},"pause_seq":{},"unit":{}},"required":["job_id","pause_seq","unit"]}},
+  {"name":"hilbench_debug_pause","inputSchema":{"type":"object","properties":{"job_id":{}},"required":["job_id"]}},
+  {"name":"hilbench_debug_set_breakpoints","inputSchema":{"type":"object","properties":{"job_id":{},"breakpoints":{}},"required":["job_id","breakpoints"]}},
+  {"name":"hilbench_get_job_events","inputSchema":{"type":"object","properties":{"job_id":{},"after_seq":{},"limit":{},"wait_ms":{}},"required":["job_id","after_seq"]}}
+]}

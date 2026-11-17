@@ -824,11 +824,28 @@ pub(crate) fn feature_tool(
     list: &hbs_rpc::mcp::ToolList,
     feature: Feature,
 ) -> Result<RawJson, UnavailableReason> {
+    let (always, known): (&[&str], &[&str]) = match feature {
+        Feature::Inspect => (&[PATH], &[PATH]),
+        Feature::Start => (
+            &[SCRIPT, MODE],
+            &[SCRIPT, MODE, BENCH_CONFIG, ELF_PATH, REPORT],
+        ),
+        Feature::Get | Feature::Cancel | Feature::Summary => (&[JOB_ID], &[JOB_ID]),
+    };
+    named_tool(list, tool_name(feature), always, known)
+}
+
+fn named_tool(
+    list: &hbs_rpc::mcp::ToolList,
+    name: &str,
+    always: &[&str],
+    known: &[&str],
+) -> Result<RawJson, UnavailableReason> {
     let parse = || -> Result<_, ErrorKind> {
         let mut matches = Vec::new();
         for (index, raw) in list.tools.iter().enumerate() {
             let tool = object(raw, &format!("$[{index}]"))?;
-            if tool.string(NAME)? == tool_name(feature) {
+            if tool.string(NAME)? == name {
                 matches.push(tool);
             }
         }
@@ -842,14 +859,6 @@ pub(crate) fn feature_tool(
         return Err(UnavailableReason::ToolAbsent);
     };
     let (properties, required) = tool_schema(&tool).map_err(UnavailableReason::Shape)?;
-    let (always, known): (&[&str], &[&str]) = match feature {
-        Feature::Inspect => (&[PATH], &[PATH]),
-        Feature::Start => (
-            &[SCRIPT, MODE],
-            &[SCRIPT, MODE, BENCH_CONFIG, ELF_PATH, REPORT],
-        ),
-        Feature::Get | Feature::Cancel | Feature::Summary => (&[JOB_ID], &[JOB_ID]),
-    };
     for key in always {
         if !properties.iter().any(|p| p == key) {
             return Err(UnavailableReason::ArgumentAbsent((*key).into()));
@@ -1167,6 +1176,14 @@ pub(crate) fn start_arguments(
     input: &MockRun,
     tool: &RawJson,
 ) -> Result<(String, Box<RawValue>), UnavailableReason> {
+    debug_start_arguments(input, tool, None)
+}
+
+pub(crate) fn debug_start_arguments(
+    input: &MockRun,
+    tool: &RawJson,
+    debug: Option<&DebugOptions>,
+) -> Result<(String, Box<RawValue>), UnavailableReason> {
     let path = |value: &std::path::Path, key: &str| {
         inspect_path::absolute(value)
             .and_then(|_| inspect_path::spelling(value))
@@ -1197,22 +1214,31 @@ pub(crate) fn start_arguments(
         tool_schema(&object(raw, "$")?)
     };
     let (properties, required) = validate().map_err(UnavailableReason::Shape)?;
-    for key in args.keys() {
+    let keys: Vec<_> = args.keys().copied().chain(debug.map(|_| DEBUG)).collect();
+    for key in &keys {
         if !properties.iter().any(|p| p == key) {
             return Err(UnavailableReason::ArgumentAbsent((*key).into()));
         }
     }
     let missing = required
         .into_iter()
-        .filter(|key| !args.contains_key(key.as_str()))
+        .filter(|key| !keys.contains(&key.as_str()))
         .collect::<Vec<_>>();
     if !missing.is_empty() {
         return Err(UnavailableReason::MissingRequired(missing));
     }
-    Ok((
-        script,
-        json_arguments(&args).map_err(UnavailableReason::Shape)?,
-    ))
+    let mut raw = json_arguments(&args).map_err(UnavailableReason::Shape)?;
+    if let Some(debug) = debug {
+        let base = raw.get();
+        raw = raw_json(format!(
+            "{},\"{DEBUG}\":{{\"{PAUSE_ON_ENTRY}\":{},\"{BREAKPOINTS}\":{}}}}}",
+            &base[..base.len() - 1],
+            debug.pause_on_entry,
+            breakpoint_arguments(&debug.breakpoints)
+        ))
+        .map_err(UnavailableReason::Shape)?;
+    }
+    Ok((script, raw))
 }
 
 pub(crate) fn job_arguments(id: &JobId) -> Result<Box<RawValue>, ErrorKind> {
@@ -1281,9 +1307,11 @@ pub(crate) fn start_decode(message: &hbs_rpc::Message) -> StartOutcome {
     };
     let decode = || -> Result<_, ErrorKind> {
         let object = data_object(&data)?;
+        let status = job_status(object.string(STATUS)?);
+        optional_debug(&object, &status)?;
         Ok(StartedJob {
             id: JobId::from_saved(object.string(JOB_ID)?),
-            status: job_status(object.string(STATUS)?),
+            status,
             data: data.clone(),
         })
     };
@@ -1337,9 +1365,12 @@ pub(crate) fn get_job_decode(message: &hbs_rpc::Message, id: &JobId) -> GetJobOu
                 }
             })
             .transpose()?;
+        let status = job_status(object.string(STATUS)?);
+        let debug = optional_debug(&object, &status)?.map(Box::new);
         Ok(JobSnapshot {
             id: id.clone(),
-            status: job_status(object.string(STATUS)?),
+            status,
+            debug,
             observed_exit_code: location_number(&object, EXIT_CODE, false)?,
             error: object.optional(ERROR)?.map(owned),
             progress: JobProgress {
@@ -1455,5 +1486,535 @@ pub(crate) fn cancel_decode(message: &hbs_rpc::Message) -> CancelOutcome {
             }
             _ => CancelOutcome::Unknown(failure),
         },
+    }
+}
+
+// P1 proposal, HC-231..235. These strings are not verified hilbench behavior.
+const DEBUG_CONTROL: &str = "debug_control";
+const DEBUG: &str = "debug";
+const PAUSE_POINTS: &str = "pause_points";
+const MODES: &str = "modes";
+const SLOT_START: &str = "slot_start";
+const MAX_PAUSE_MS: &str = "max_pause_ms";
+const PAUSE_ON_ENTRY: &str = "pause_on_entry";
+const BREAKPOINTS: &str = "breakpoints";
+const PAUSE_SEQ: &str = "pause_seq";
+const STATE: &str = "state";
+const PAUSED: &str = "paused";
+const REASON: &str = "reason";
+const NEXT_SLOT: &str = "next_slot";
+const PAUSED_MS: &str = "paused_ms";
+const PENDING_STOP: &str = "pending_stop";
+const VERIFIED: &str = "verified";
+const LAST_EVENT_SEQ: &str = "last_event_seq";
+const UNIT: &str = "unit";
+const SLOT: &str = "slot";
+const AFTER_SEQ: &str = "after_seq";
+const LIMIT: &str = "limit";
+const WAIT_MS: &str = "wait_ms";
+const EVENTS: &str = "events";
+const LAST_SEQ: &str = "last_seq";
+const MORE: &str = "more";
+const SEQ: &str = "seq";
+const T_MS: &str = "t_ms";
+const SOURCE_LINE: &str = "source_line";
+
+pub(crate) fn debug_contracts() -> &'static [Contract] {
+    static ROWS: std::sync::OnceLock<Vec<Contract>> = std::sync::OnceLock::new();
+    ROWS.get_or_init(|| {
+        let mut rows = job_contracts().to_vec();
+        rows.extend([
+            assumed("HC-178"),
+            assumed("HC-181"),
+            assumed("HC-197"),
+            assumed("HC-231"),
+            assumed("HC-232"),
+            assumed("HC-233"),
+            assumed("HC-234"),
+            assumed("HC-235"),
+        ]);
+        rows
+    })
+}
+
+fn raw_json(value: String) -> Result<Box<RawValue>, ErrorKind> {
+    RawValue::from_string(value).map_err(|e| ErrorKind::InvalidJson {
+        detail: e.to_string(),
+    })
+}
+pub(crate) fn debug_number(value: &str) -> Result<DebugNumber, ErrorKind> {
+    let raw = raw_json(value.into())?;
+    unsigned(&raw, "$", false)
+}
+fn unsigned(raw: &RawValue, path: &str, positive: bool) -> Result<DebugNumber, ErrorKind> {
+    nonnull(raw, path)?;
+    if !integer_token(raw) || raw.get().starts_with('-') {
+        return Err(shape(path, ShapeProblem::ExpectedNonnegativeInteger, raw));
+    }
+    if positive && raw.get() == "0" {
+        return Err(shape(path, ShapeProblem::ExpectedPositiveInteger, raw));
+    }
+    Ok(DebugNumber(raw.get().into()))
+}
+fn optional_unsigned(item: &Object<'_>, key: &str) -> Result<Option<DebugNumber>, ErrorKind> {
+    item.optional(key)?
+        .map(|raw| unsigned(raw, &item.path(key), false))
+        .transpose()
+}
+
+pub(crate) fn debug_tool(
+    list: &hbs_rpc::mcp::ToolList,
+    feature: DebugFeature,
+) -> Result<RawJson, UnavailableReason> {
+    let (always, known): (&[&str], &[&str]) = match feature {
+        DebugFeature::Start => (
+            &[SCRIPT, MODE, DEBUG],
+            &[SCRIPT, MODE, DEBUG, BENCH_CONFIG, ELF_PATH, REPORT],
+        ),
+        DebugFeature::Continue => (&[JOB_ID, PAUSE_SEQ], &[JOB_ID, PAUSE_SEQ]),
+        DebugFeature::Step => (&[JOB_ID, PAUSE_SEQ, UNIT], &[JOB_ID, PAUSE_SEQ, UNIT]),
+        DebugFeature::Pause => (&[JOB_ID], &[JOB_ID]),
+        DebugFeature::SetBreakpoints => (&[JOB_ID, BREAKPOINTS], &[JOB_ID, BREAKPOINTS]),
+        DebugFeature::Events => (&[JOB_ID, AFTER_SEQ], &[JOB_ID, AFTER_SEQ, LIMIT, WAIT_MS]),
+    };
+    named_tool(list, debug_tool_name(feature), always, known)
+}
+fn debug_tool_name(feature: DebugFeature) -> &'static str {
+    match feature {
+        DebugFeature::Start => START_RUN,
+        DebugFeature::Continue => "hilbench_debug_continue",
+        DebugFeature::Step => "hilbench_debug_step",
+        DebugFeature::Pause => "hilbench_debug_pause",
+        DebugFeature::SetBreakpoints => "hilbench_debug_set_breakpoints",
+        DebugFeature::Events => "hilbench_get_job_events",
+    }
+}
+pub(crate) fn debug_call(
+    client: &mut hbs_rpc::mcp::McpClient,
+    feature: DebugFeature,
+    args: &RawValue,
+) -> Result<McpCall, hbs_rpc::mcp::McpError> {
+    client.call_tool(debug_tool_name(feature), args)
+}
+pub(crate) fn debug_record_call(
+    client: &mut hbs_rpc::mcp::McpClient,
+    record: &DebugRecord,
+) -> Result<McpCall, hbs_rpc::mcp::McpError> {
+    // RawJson was made from a validated RawValue above. A maintenance error
+    // remains an explicit local MCP failure, with no call or default arguments.
+    let raw = serde_json::from_str::<&RawValue>(record.arguments.as_str());
+    match raw {
+        Ok(args) => debug_call(client, record.feature, args),
+        Err(_) => Err(hbs_rpc::mcp::McpError::InvalidArguments {
+            excerpt: record
+                .arguments
+                .as_str()
+                .as_bytes()
+                .iter()
+                .take(512)
+                .copied()
+                .collect(),
+        }),
+    }
+}
+pub(crate) fn debug_availability(
+    capabilities: &Capabilities,
+    tools: Option<&hbs_rpc::mcp::ToolList>,
+) -> DebugAvailability {
+    let raw = capabilities.features.get(DEBUG_CONTROL).cloned();
+    let parse = || -> Result<DebugCapability, DebugUnavailableReason> {
+        let raw = raw
+            .as_ref()
+            .ok_or(DebugUnavailableReason::CapabilityAbsent)?;
+        let read = || -> Result<_, ErrorKind> {
+            let value: &RawValue =
+                serde_json::from_str(raw.as_str()).map_err(|e| ErrorKind::InvalidJson {
+                    detail: e.to_string(),
+                })?;
+            let item = object(value, "$.features.debug_control")?;
+            let schema = item.required(SCHEMA)?;
+            if !integer_token(schema) {
+                return Err(shape(
+                    &item.path(SCHEMA),
+                    ShapeProblem::ExpectedInteger,
+                    schema,
+                ));
+            }
+            Ok((
+                owned(schema),
+                DebugCapability {
+                    pause_points: strings(item.required(PAUSE_POINTS)?, &item.path(PAUSE_POINTS))?,
+                    modes: strings(item.required(MODES)?, &item.path(MODES))?,
+                    max_pause_ms: optional_unsigned(&item, MAX_PAUSE_MS)?,
+                },
+            ))
+        };
+        let (schema, capability) = read().map_err(DebugUnavailableReason::Shape)?;
+        if schema.as_str() != VERSION {
+            return Err(DebugUnavailableReason::UnknownSchema(schema));
+        }
+        if !capability.pause_points.iter().any(|p| p == SLOT_START) {
+            return Err(DebugUnavailableReason::SlotStartAbsent);
+        }
+        if !capability.modes.iter().any(|m| m == MOCK) {
+            return Err(DebugUnavailableReason::MockAbsent);
+        }
+        let tools = tools.ok_or_else(|| {
+            DebugUnavailableReason::Request(Box::new(UnavailableReason::NotPrepared))
+        })?;
+        for feature in [
+            DebugFeature::Start,
+            DebugFeature::Continue,
+            DebugFeature::Step,
+            DebugFeature::Pause,
+            DebugFeature::SetBreakpoints,
+            DebugFeature::Events,
+        ] {
+            debug_tool(tools, feature).map_err(|reason| DebugUnavailableReason::Tool {
+                feature,
+                reason: Box::new(reason),
+            })?;
+        }
+        Ok(capability)
+    };
+    let result = parse();
+    DebugAvailability {
+        raw,
+        result,
+        contracts: debug_contracts(),
+    }
+}
+
+fn debug_slot(raw: &RawValue, path: &str) -> Result<DebugSlot, ErrorKind> {
+    let item = object(raw, path)?;
+    let integer = |key| {
+        let raw = item.required(key)?;
+        if !integer_token(raw) {
+            return Err(shape(&item.path(key), ShapeProblem::ExpectedInteger, raw));
+        }
+        Ok(raw.get().into())
+    };
+    Ok(DebugSlot {
+        tc: integer(TC)?,
+        sequence: integer(SEQUENCE)?,
+    })
+}
+fn debug_snapshot(
+    raw: &RawValue,
+    path: &str,
+    status: &JobStatus,
+) -> Result<DebugSnapshot, ErrorKind> {
+    let item = object(raw, path)?;
+    let state = if status.is_terminal() {
+        optional_text(&item, STATE)?
+    } else {
+        Some(item.string(STATE)?)
+    };
+    Ok(DebugSnapshot {
+        schema: location_number(&item, SCHEMA, false)?,
+        state: state.map(|s| match s.as_str() {
+            RUNNING => DebugState::Running,
+            PAUSED => DebugState::Paused,
+            _ => DebugState::Other(s),
+        }),
+        pause_seq: unsigned(item.required(PAUSE_SEQ)?, &item.path(PAUSE_SEQ), false)?,
+        reason: optional_text(&item, REASON)?.map(|s| match s.as_str() {
+            "entry" => DebugReason::Entry,
+            "breakpoint" => DebugReason::Breakpoint,
+            "step" => DebugReason::Step,
+            "pause_request" => DebugReason::PauseRequest,
+            _ => DebugReason::Other(s),
+        }),
+        next_slot: item
+            .optional(NEXT_SLOT)?
+            .map(|r| debug_slot(r, &item.path(NEXT_SLOT)))
+            .transpose()?,
+        paused_ms: optional_unsigned(&item, PAUSED_MS)?,
+        max_pause_ms: optional_unsigned(&item, MAX_PAUSE_MS)?,
+        pending_stop: optional_text(&item, PENDING_STOP)?.map(|s| match s.as_str() {
+            "none" => DebugStop::None,
+            SLOT => DebugStop::Slot,
+            TC => DebugStop::Tc,
+            _ => DebugStop::Other(s),
+        }),
+        breakpoints: item
+            .optional(BREAKPOINTS)?
+            .map(|r| {
+                array(r, &item.path(BREAKPOINTS))?
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, r)| {
+                        let path = format!("{}[{i}]", item.path(BREAKPOINTS));
+                        let bp = object(r, &path)?;
+                        Ok(VerifiedBreakpoint {
+                            slot: debug_slot(r, &path)?,
+                            verified: boolean(bp.required(VERIFIED)?, &bp.path(VERIFIED))?,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, ErrorKind>>()
+            })
+            .transpose()?,
+        last_event_seq: optional_unsigned(&item, LAST_EVENT_SEQ)?,
+        raw: owned(raw),
+    })
+}
+fn optional_debug(
+    item: &Object<'_>,
+    status: &JobStatus,
+) -> Result<Option<DebugSnapshot>, ErrorKind> {
+    item.optional(DEBUG)?
+        .map(|r| debug_snapshot(r, &item.path(DEBUG), status))
+        .transpose()
+}
+pub(crate) fn debug_from_data(
+    data: &RawJson,
+    status: &JobStatus,
+) -> Result<Option<DebugSnapshot>, ErrorKind> {
+    optional_debug(&data_object(data)?, status)
+}
+
+pub(crate) fn data_has_debug(data: &RawJson) -> bool {
+    data_object(data).is_ok_and(|item| item.fields.contains_key(DEBUG))
+}
+pub(crate) fn failure_has_debug(failure: &JobFailure) -> bool {
+    let error_has_debug = |error: &ErrorKind| match error {
+        ErrorKind::Shape { path, problem, .. } => {
+            let prefix = format!("$.{DATA}.{DEBUG}");
+            path == &prefix
+                || path.starts_with(&format!("{prefix}."))
+                || (path == &format!("$.{DATA}")
+                    && matches!(problem, ShapeProblem::DuplicateKey {key} if key == DEBUG))
+        }
+        _ => false,
+    };
+    match failure {
+        JobFailure::Invalid(error) => error_has_debug(error),
+        JobFailure::ToolFailure { envelope } => match envelope.as_ref() {
+            Ok(data) => data_has_debug(data),
+            Err(error) => error_has_debug(error),
+        },
+        JobFailure::Mcp(_) => false,
+    }
+}
+fn breakpoint_arguments(points: &[DebugBreakpoint]) -> String {
+    format!(
+        "[{}]",
+        points
+            .iter()
+            .map(|b| format!(
+                "{{\"{TC}\":{},\"{SEQUENCE}\":{}}}",
+                b.tc.as_str(),
+                b.sequence.as_str()
+            ))
+            .collect::<Vec<_>>()
+            .join(",")
+    )
+}
+fn debug_validate_arguments(tool: &RawJson, args: &RawValue) -> Result<(), UnavailableReason> {
+    let parse = || -> Result<_, ErrorKind> {
+        let tool_raw: &RawValue =
+            serde_json::from_str(tool.as_str()).map_err(|e| ErrorKind::InvalidJson {
+                detail: e.to_string(),
+            })?;
+        Ok((tool_schema(&object(tool_raw, "$")?)?, object(args, "$")?))
+    };
+    let ((properties, required), args) = parse().map_err(UnavailableReason::Shape)?;
+    for key in args.fields.keys() {
+        if !properties.contains(key) {
+            return Err(UnavailableReason::ArgumentAbsent(key.clone()));
+        }
+    }
+    let missing: Vec<_> = required
+        .into_iter()
+        .filter(|k| !args.fields.contains_key(k))
+        .collect();
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(UnavailableReason::MissingRequired(missing))
+    }
+}
+pub(crate) fn debug_control_arguments(
+    id: &JobId,
+    control: &DebugControl,
+    tool: &RawJson,
+) -> Result<Box<RawValue>, UnavailableReason> {
+    let base = job_arguments(id).map_err(UnavailableReason::Shape)?;
+    let extra = match control {
+        DebugControl::Continue { pause_seq } => format!(",\"{PAUSE_SEQ}\":{}", pause_seq.as_str()),
+        DebugControl::Step { pause_seq, unit } => format!(
+            ",\"{PAUSE_SEQ}\":{},\"{UNIT}\":\"{}\"",
+            pause_seq.as_str(),
+            match unit {
+                DebugStep::Slot => SLOT,
+                DebugStep::Tc => TC,
+            }
+        ),
+        DebugControl::Pause => String::new(),
+        DebugControl::SetBreakpoints(points) => {
+            format!(",\"{BREAKPOINTS}\":{}", breakpoint_arguments(points))
+        }
+    };
+    let raw = raw_json(format!("{}{extra}}}", &base.get()[..base.get().len() - 1]))
+        .map_err(UnavailableReason::Shape)?;
+    debug_validate_arguments(tool, &raw)?;
+    Ok(raw)
+}
+pub(crate) fn debug_events_arguments(
+    id: &JobId,
+    input: &DebugEventsRequest,
+    tool: &RawJson,
+) -> Result<Box<RawValue>, UnavailableReason> {
+    let base = job_arguments(id).map_err(UnavailableReason::Shape)?;
+    let mut extra = format!(",\"{AFTER_SEQ}\":{}", input.after_seq.as_str());
+    if let Some(limit) = &input.limit {
+        let raw = raw_json(limit.0.clone()).map_err(UnavailableReason::Shape)?;
+        unsigned(&raw, "$.limit", true).map_err(UnavailableReason::Shape)?;
+        extra.push_str(&format!(",\"{LIMIT}\":{}", limit.as_str()));
+    }
+    if let Some(wait) = &input.wait_ms {
+        extra.push_str(&format!(",\"{WAIT_MS}\":{}", wait.as_str()));
+    }
+    let raw = raw_json(format!("{}{extra}}}", &base.get()[..base.get().len() - 1]))
+        .map_err(UnavailableReason::Shape)?;
+    debug_validate_arguments(tool, &raw)?;
+    Ok(raw)
+}
+pub(crate) fn debug_control_decode(message: &hbs_rpc::Message, id: &JobId) -> DebugControlOutcome {
+    let data = match job_envelope(message) {
+        Ok(data) => data,
+        Err(failure) => {
+            return match rejection(&failure) {
+                Some(r) => DebugControlOutcome::Rejected(DebugRejection {
+                    kind: match r.code.as_str() {
+                        "stale_pause" => DebugRejectionKind::StalePause,
+                        "not_paused" => DebugRejectionKind::NotPaused,
+                        "debug_not_enabled" => DebugRejectionKind::NotEnabled,
+                        "debug_unsupported_mode" => DebugRejectionKind::UnsupportedMode,
+                        _ => DebugRejectionKind::Other,
+                    },
+                    code: r.code,
+                    message: r.message,
+                }),
+                None => DebugControlOutcome::Unknown(failure),
+            };
+        }
+    };
+    let read = || -> Result<_, ErrorKind> {
+        let item = data_object(&data)?;
+        if let Some(returned) = optional_text(&item, JOB_ID)?
+            && returned != id.as_str()
+        {
+            return Err(shape(
+                &item.path(JOB_ID),
+                ShapeProblem::JobIdMismatch,
+                item.required(JOB_ID)?,
+            ));
+        }
+        let status = job_status(item.string(STATUS)?);
+        let debug = debug_snapshot(item.required(DEBUG)?, &item.path(DEBUG), &status)?;
+        Ok(DebugAccepted {
+            status,
+            debug,
+            data: data.clone(),
+        })
+    };
+    match read() {
+        Ok(value) => DebugControlOutcome::Accepted(Box::new(value)),
+        Err(e) => DebugControlOutcome::Unknown(JobFailure::Invalid(e)),
+    }
+}
+// Increment decimal tokens directly: no rounding, overflow or u64 wire limit.
+fn successor(number: &DebugNumber) -> String {
+    let mut digits = number.as_str().as_bytes().to_vec();
+    for digit in digits.iter_mut().rev() {
+        if *digit < b'9' {
+            *digit += 1;
+            return digits.into_iter().map(char::from).collect();
+        }
+        *digit = b'0';
+    }
+    digits.insert(0, b'1');
+    digits.into_iter().map(char::from).collect()
+}
+fn debug_event_kind(s: String) -> DebugEventKind {
+    match s.as_str() {
+        "slot_started" => DebugEventKind::SlotStarted,
+        "slot_finished" => DebugEventKind::SlotFinished,
+        "command_started" => DebugEventKind::CommandStarted,
+        "command_finished" => DebugEventKind::CommandFinished,
+        "evidence_captured" => DebugEventKind::EvidenceCaptured,
+        "resource_started" => DebugEventKind::ResourceStarted,
+        "resource_stopped" => DebugEventKind::ResourceStopped,
+        PAUSED => DebugEventKind::Paused,
+        "resumed" => DebugEventKind::Resumed,
+        _ => DebugEventKind::Other(s),
+    }
+}
+pub(crate) fn debug_events_decode(
+    message: &hbs_rpc::Message,
+    after: &DebugNumber,
+) -> DebugEventsOutcome {
+    let data = match job_envelope(message) {
+        Ok(data) => data,
+        Err(JobFailure::Invalid(ErrorKind::Envelope { code, message })) => {
+            return DebugEventsOutcome::Rejected(JobRejection { code, message });
+        }
+        Err(failure) => return DebugEventsOutcome::Failed(failure),
+    };
+    let read = || -> Result<_, ErrorKind> {
+        let item = data_object(&data)?;
+        let mut previous = after.clone();
+        let mut events = Vec::new();
+        for (index, raw) in array(item.required(EVENTS)?, &item.path(EVENTS))?
+            .into_iter()
+            .enumerate()
+        {
+            let event = object(raw, &format!("{}[{index}]", item.path(EVENTS)))?;
+            let seq = unsigned(event.required(SEQ)?, &event.path(SEQ), true)?;
+            if seq.as_str() != successor(&previous) {
+                return Err(shape(
+                    &event.path(SEQ),
+                    ShapeProblem::EventSequenceGap,
+                    event.required(SEQ)?,
+                ));
+            }
+            previous = seq.clone();
+            let mut fields = BTreeMap::new();
+            for key in [
+                TC,
+                SEQUENCE,
+                COMMAND,
+                "evidence_kind",
+                "resource",
+                PAUSE_SEQ,
+                REASON,
+                NEXT_SLOT,
+                PAUSED_MS,
+            ] {
+                if let Some(value) = event.optional(key)? {
+                    fields.insert(key.into(), owned(value));
+                }
+            }
+            events.push(DebugEvent {
+                seq,
+                t_ms: unsigned(event.required(T_MS)?, &event.path(T_MS), false)?,
+                kind: debug_event_kind(event.string(COMMAND_KIND)?),
+                fields,
+                // P4 has not specified even a type. Preserve any JSON value.
+                source_line: event.fields.get(SOURCE_LINE).map(|r| owned(r)),
+                raw: owned(raw),
+            });
+        }
+        Ok(DebugEvents {
+            events,
+            last_seq: unsigned(item.required(LAST_SEQ)?, &item.path(LAST_SEQ), false)?,
+            more: boolean(item.required(MORE)?, &item.path(MORE))?,
+            data: data.clone(),
+        })
+    };
+    match read() {
+        Ok(value) => DebugEventsOutcome::Events(value),
+        Err(e) => DebugEventsOutcome::Failed(JobFailure::Invalid(e)),
     }
 }

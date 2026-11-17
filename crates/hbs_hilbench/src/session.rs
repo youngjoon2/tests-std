@@ -215,6 +215,151 @@ impl Session {
         self.ready.as_ref()
     }
 
+    /// Capabilities must be from this target. No implicit CLI request or cache.
+    pub fn debug_availability(&self, capabilities: &Capabilities) -> DebugAvailability {
+        wire::debug_availability(
+            capabilities,
+            self.ready.as_ref().map(|r| r.tool_list.as_ref()),
+        )
+    }
+
+    fn debug_unavailable(
+        &self,
+        availability: &DebugAvailability,
+        reason: DebugUnavailableReason,
+    ) -> DebugUnavailable {
+        DebugUnavailable {
+            reason: Box::new(reason),
+            capability: availability.raw.clone(),
+            workspace: self.workspace.clone(),
+            tool_list: self.tool_list.clone(),
+            contracts: wire::debug_contracts(),
+        }
+    }
+
+    fn debug_record(
+        &self,
+        capabilities: &Capabilities,
+        feature: DebugFeature,
+        arguments: impl FnOnce(&RawJson) -> Result<Box<serde_json::value::RawValue>, UnavailableReason>,
+    ) -> Result<DebugRecord, DebugUnavailable> {
+        let availability = self.debug_availability(capabilities);
+        if let Err(reason) = &availability.result {
+            return Err(self.debug_unavailable(&availability, reason.clone()));
+        }
+        let ready = self.ready.as_ref().ok_or_else(|| {
+            self.debug_unavailable(
+                &availability,
+                DebugUnavailableReason::Request(Box::new(UnavailableReason::NotPrepared)),
+            )
+        })?;
+        let tool = wire::debug_tool(&ready.tool_list, feature).map_err(|reason| {
+            self.debug_unavailable(
+                &availability,
+                DebugUnavailableReason::Tool {
+                    feature,
+                    reason: Box::new(reason),
+                },
+            )
+        })?;
+        let args = arguments(&tool).map_err(|reason| {
+            self.debug_unavailable(
+                &availability,
+                DebugUnavailableReason::Request(Box::new(reason)),
+            )
+        })?;
+        Ok(DebugRecord {
+            feature,
+            workspace: self.workspace.clone(),
+            protocol_version: ready.server.protocol_version().into(),
+            tool,
+            arguments: RawJson(args.get().into()),
+            availability,
+        })
+    }
+
+    /// The same path and optional-input checks as start_mock; enqueue once.
+    pub fn start_debug_mock(
+        &mut self,
+        capabilities: &Capabilities,
+        input: MockRun,
+        options: DebugOptions,
+    ) -> Result<JobPending<DebugStartRecord, StartOutcome>, DebugUnavailable> {
+        let mut sent_script = String::new();
+        let call = self.debug_record(capabilities, DebugFeature::Start, |tool| {
+            inspect_path::contained(&self.workspace, &input.script)
+                .map_err(UnavailableReason::File)?;
+            let (sent, args) = wire::debug_start_arguments(&input, tool, Some(&options))?;
+            sent_script = sent;
+            Ok(args)
+        })?;
+        let pending = wire::debug_record_call(&mut self.client, &call);
+        let record = DebugStartRecord {
+            call,
+            input,
+            options,
+            sent_script,
+        };
+        Ok(Box::pin(async move {
+            let result = match pending {
+                Ok(future) => future.await,
+                Err(e) => Err(e),
+            };
+            debug::finish(record, result, StartOutcome::decode, StartOutcome::Unknown)
+        }))
+    }
+
+    /// Four explicitly selected controls, one enqueue per invocation. Recovery
+    /// after Unknown is a caller-owned get_job observation, never a retry here.
+    pub fn debug_control(
+        &mut self,
+        capabilities: &Capabilities,
+        id: JobId,
+        control: DebugControl,
+    ) -> Result<JobPending<DebugRecord, DebugControlOutcome>, DebugUnavailable> {
+        let record = self.debug_record(capabilities, control.feature(), |tool| {
+            wire::debug_control_arguments(&id, &control, tool)
+        })?;
+        let pending = wire::debug_record_call(&mut self.client, &record);
+        Ok(Box::pin(async move {
+            let result = match pending {
+                Ok(future) => future.await,
+                Err(e) => Err(e),
+            };
+            debug::finish(
+                record,
+                result,
+                |m| DebugControlOutcome::decode(m, &id),
+                DebugControlOutcome::Unknown,
+            )
+        }))
+    }
+
+    /// Read one page after the supplied sequence. No timer or continuation.
+    pub fn debug_events(
+        &mut self,
+        capabilities: &Capabilities,
+        id: JobId,
+        input: DebugEventsRequest,
+    ) -> Result<JobPending<DebugRecord, DebugEventsOutcome>, DebugUnavailable> {
+        let record = self.debug_record(capabilities, DebugFeature::Events, |tool| {
+            wire::debug_events_arguments(&id, &input, tool)
+        })?;
+        let pending = wire::debug_record_call(&mut self.client, &record);
+        Ok(Box::pin(async move {
+            let result = match pending {
+                Ok(future) => future.await,
+                Err(e) => Err(e),
+            };
+            debug::finish(
+                record,
+                result,
+                |m| DebugEventsOutcome::decode(m, &input.after_seq),
+                DebugEventsOutcome::Failed,
+            )
+        }))
+    }
+
     fn inspect_unavailable(&self, reason: UnavailableReason, path: Option<PathBuf>) -> Unavailable {
         let mut error = self.unavailable(reason, path);
         error.contracts = Feature::Inspect.contracts();
@@ -288,7 +433,10 @@ impl Session {
                 Ok(future) => future.await,
                 Err(e) => Err(e),
             };
-            job::finish(record, result, StartOutcome::decode, StartOutcome::Unknown)
+            let mut response =
+                job::finish(record, result, StartOutcome::decode, StartOutcome::Unknown);
+            response.contracts = response.outcome.contracts();
+            response
         }))
     }
 
@@ -307,12 +455,14 @@ impl Session {
                 Ok(future) => future.await,
                 Err(e) => Err(e),
             };
-            job::finish(
+            let mut response = job::finish(
                 record,
                 result,
                 |m| GetJobOutcome::decode(m, &id),
                 GetJobOutcome::Failed,
-            )
+            );
+            response.contracts = response.outcome.contracts();
+            response
         }))
     }
 
