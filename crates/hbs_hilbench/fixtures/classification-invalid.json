@@ -1,0 +1,1 @@
+{"schema":"FAKE","tool":"FAKE","commands":[{"name":"FakeValid","kind":"action"},{"name":"FakeInvalid","wait":{"kind":"conditional","timeout_param":null}}]}

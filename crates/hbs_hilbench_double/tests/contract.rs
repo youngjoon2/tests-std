@@ -1,4 +1,4 @@
-// 대역 상대 계약 시험, 문서에 있는 것만 구성. 실제 hilbench로 확인한 것이 아니다(연동 미검증, TS-10).
+// 대역 상대 계약 시험, 문서 명시와 P11 제안 포함. 실제 hilbench로 확인한 것이 아니다(연동 미검증, TS-10).
 // Expectations are transcribed from HC rows, interface 7, and the double README.
 // No client fixtures, wire internals, or response-generation code are imported.
 #![allow(clippy::expect_used)]
@@ -8,7 +8,10 @@ mod bounded;
 #[path = "support/directory.rs"]
 mod directory;
 
-use hbs_catalog::{Command, Coverage, Evidence, Knowledge, KnowledgeStatus, Lookup, NameSource};
+use hbs_catalog::{
+    Command, CommandKind, CommandRole, Coverage, Evidence, EvidenceKind, Knowledge,
+    KnowledgeStatus, Lookup, NameSource, WaitBehavior,
+};
 use hbs_hilbench::{
     Contract, ContractStatus, Error, ErrorKind, KbId, KnowledgeSnapshot, Query, Reply, Request,
     SearchCoverage, ShapeProblem, Surrogate,
@@ -210,6 +213,7 @@ fn assert_commands(commands: &[Command], empty: bool) {
         optional_string(&command.effect, effect);
         // HC-154/190/199, interface 7 §3: no inference from names or lifecycle.
         absent(&command.kind);
+        absent(&command.wait_behavior);
         absent(&command.roles);
         absent(&command.evidence_kind);
         absent(&command.kb_cards);
@@ -249,7 +253,7 @@ fn assert_value(scenario: &str, index: usize, reply: &Reply) {
             };
             assert_eq!(value.schema.as_str().as_bytes(), schema.as_bytes());
             assert_eq!(value.tool.as_str().as_bytes(), tool.as_bytes());
-            assert_commands(&value.commands, scenario == "empty-lists");
+            assert_commands(value.commands(), scenario == "empty-lists");
         }
         (2, Reply::KbStatus(value)) => {
             assert_evidence(&value.evidence, index);
@@ -550,7 +554,7 @@ fn normal_snapshot_exposes_unverified_values_absence_and_alias_collisions() {
     let Reply::KbStatus(status) = double.execute(Query::KbStatus).expect("status") else {
         panic!("reply kind")
     };
-    let snapshot = KnowledgeSnapshot::new(capabilities, catalog, status);
+    let snapshot = KnowledgeSnapshot::new(capabilities, catalog, status).expect("snapshot");
     let catalog = snapshot.catalog();
     assert_commands(catalog.commands(), false);
     // HC-158/197/198/201, interface 7 §2: schema/tool/status are not versions.
@@ -601,6 +605,175 @@ fn normal_snapshot_exposes_unverified_values_absence_and_alias_collisions() {
             assert_evidence(name.evidence, 1);
         }
     }
+}
+
+#[test]
+fn classified_snapshot_supplies_only_fake_p11_semantics_and_other_queries_stay_normal() {
+    if bounded::supervise() {
+        return;
+    }
+    let double = Double::new("classified");
+    let Reply::Capabilities(capabilities) = double.execute(Query::Capabilities).expect("caps")
+    else {
+        panic!()
+    };
+    assert_eq!(
+        capabilities.surrogate,
+        Surrogate::Declared {
+            scenario: "classified".into()
+        }
+    );
+    assert_eq!(
+        capabilities.features["command_classification"].as_str(),
+        r#"{"schema":1}"#
+    );
+    let Reply::Catalog(catalog) = double.execute(Query::Catalog).expect("catalog") else {
+        panic!()
+    };
+    for command in catalog.commands() {
+        absent(&command.kind);
+        absent(&command.wait_behavior);
+        absent(&command.roles);
+        absent(&command.evidence_kind);
+    }
+    let Reply::KbStatus(status) = double.execute(Query::KbStatus).expect("status") else {
+        panic!()
+    };
+    let normal = Double::new("normal");
+    assert_eq!(
+        Reply::KbStatus(status.clone()),
+        normal.execute(Query::KbStatus).expect("normal status")
+    );
+    for query in queries().into_iter().skip(3) {
+        assert_eq!(
+            double.execute(query.clone()).expect("classified KB"),
+            normal.execute(query).expect("normal KB")
+        );
+    }
+    let snapshot = KnowledgeSnapshot::new(capabilities, catalog, status).expect("P11 snapshot");
+    // Expected values are hand-transcribed from HC-227~230 and README's fake set.
+    let expected = [
+        (
+            "FakePulse",
+            Some(CommandKind::Action),
+            None,
+            Some(vec![]),
+            None,
+        ),
+        (
+            "FakeReceive",
+            Some(CommandKind::Expect),
+            None,
+            Some(vec![]),
+            Some(EvidenceKind::ReceptionWindow),
+        ),
+        (
+            "FakeCapture",
+            Some(CommandKind::Expect),
+            None,
+            Some(vec![]),
+            Some(EvidenceKind::StateCapture),
+        ),
+        (
+            "FakeStored",
+            Some(CommandKind::Expect),
+            None,
+            Some(vec![]),
+            Some(EvidenceKind::StoredResult),
+        ),
+        (
+            "FakeDirect",
+            Some(CommandKind::Wait),
+            Some(WaitBehavior::Direct),
+            Some(vec![]),
+            None,
+        ),
+        (
+            "FakeConditional",
+            Some(CommandKind::Action),
+            Some(WaitBehavior::Conditional {
+                timeout_param: "timeout".into(),
+            }),
+            Some(vec![]),
+            None,
+        ),
+        (
+            "FakeStart",
+            Some(CommandKind::Action),
+            None,
+            Some(vec![
+                CommandRole::ResourceStart,
+                CommandRole::ContextDefinition,
+            ]),
+            None,
+        ),
+        (
+            "FakeStop",
+            Some(CommandKind::Action),
+            None,
+            Some(vec![
+                CommandRole::ResourceStop,
+                CommandRole::ContextReference,
+            ]),
+            None,
+        ),
+        ("FakeUnclassified", None, None, None, None),
+    ];
+    assert_eq!(snapshot.catalog().commands().len(), expected.len());
+    for (command, (name, kind, wait, roles, evidence)) in
+        snapshot.catalog().commands().iter().zip(expected)
+    {
+        assert_eq!(command.name, name);
+        assert_p11(&command.kind, kind, "HC-227");
+        assert_p11(&command.wait_behavior, wait, "HC-228");
+        assert_p11(&command.roles, roles, "HC-229");
+        assert_p11(&command.evidence_kind, evidence, "HC-230");
+    }
+    // Only correspondence/fixture shape is checked here, never hbs_plan outputs.
+    let csv = include_str!("../fixtures/classified.csv");
+    let mut lines = csv.lines();
+    assert_eq!(
+        lines.next(),
+        Some("TC#,Sequence,Command,Params,WindowTime,Description")
+    );
+    let mut rows = 0;
+    let mut preceding_comment = false;
+    for line in lines {
+        if line.starts_with('#') {
+            assert!(line.contains("문서 03 §"));
+            preceding_comment = true;
+        } else {
+            assert!(preceding_comment);
+            let fields: Vec<_> = line.split(',').collect();
+            assert_eq!(fields.len(), 6);
+            assert!(matches!(
+                snapshot.catalog().lookup(fields[2]),
+                Lookup::Unique(_)
+            ));
+            preceding_comment = false;
+            rows += 1;
+        }
+    }
+    assert_eq!(rows, 17);
+}
+
+fn assert_p11<T: std::fmt::Debug + PartialEq>(
+    knowledge: &Knowledge<T>,
+    expected: Option<T>,
+    row: &str,
+) {
+    let Some(value) = expected else {
+        absent(knowledge);
+        return;
+    };
+    assert_eq!(knowledge.value(), Some(&value));
+    assert_eq!(knowledge.status(), KnowledgeStatus::Unverified);
+    let Some(Evidence::Unverified(basis)) = knowledge.evidence() else {
+        panic!()
+    };
+    let ids: Vec<_> = basis.contracts().map(|id| id.as_str()).collect();
+    assert!(ids.contains(&"HC-226"));
+    assert!(ids.contains(&row));
 }
 
 #[test]

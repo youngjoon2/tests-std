@@ -261,7 +261,7 @@ fn catalog_snapshot_retains_order_missing_empty_and_all_value_evidence() {
     let Reply::KbStatus(status) = decode(&Query::KbStatus, STATUS) else {
         panic!()
     };
-    let snapshot = KnowledgeSnapshot::new(caps, catalog, status);
+    let snapshot = KnowledgeSnapshot::new(caps, catalog, status).unwrap();
     let catalog = snapshot.catalog();
     assert_eq!(
         catalog
@@ -826,9 +826,9 @@ fn field_shapes_enforce_required_optional_null_and_exclusivity() {
         assert_eq!(problem, expected_problem, "{bytes}");
     }
     let Reply::Catalog(catalog) = decode(&Query::Catalog, br#"{"schema":false,"tool":[],"commands":[{"name":"","lifecycle":{},"future":null}],"future":null}"#) else { panic!() };
-    assert_eq!(catalog.commands[0].name, "");
+    assert_eq!(catalog.commands()[0].name, "");
     assert_eq!(
-        catalog.commands[0].lifecycle.role.status(),
+        catalog.commands()[0].lifecycle.role.status(),
         KnowledgeStatus::NotProvided
     );
     // Empty list is supplied success, unlike failed or absent catalog.
@@ -836,7 +836,7 @@ fn field_shapes_enforce_required_optional_null_and_exclusivity() {
     else {
         panic!()
     };
-    assert!(empty.commands.is_empty());
+    assert!(empty.commands().is_empty());
 }
 
 #[test]

@@ -18,6 +18,16 @@
 
 `tests/queries.rs`의 작은 JSON 리터럴도 각 시험 옆의 행에서 손으로 옮긴 부정 fixture다. `tests/properties.rs`는 바이트와 종료 코드를 생성하며 실제 프로세스를 띄우지 않는다.
 
+## T078 명령 분류 제안 fixture
+
+`classification-capabilities.json`은 HC-226의 `command_classification.schema:1`을
+선언한다. `classification-invalid.json`은 HC-228의 조건 대기에서 문자열이어야 하는
+`commands[1].wait.timeout_param`을 null로 둔다. 둘 다 가짜 이름만 사용한 수기 응답이다.
+`tests/classification.rs`와 모델의 명령 지식 공급 시험이 함께 사용한다. capability가
+있으면 `KnowledgeSnapshot::new`가 원소 위치·발췌가 있는 형태 오류를 반환하고,
+없으면 같은 catalog가 성공하며 네 의미 필드는 제공 안 됨이다. 나머지 P11 경계 입력도
+`tests/classification.rs`에 손으로 썼다. 대역은 이 fixture를 참조하지 않는다.
+
 ## T041 결과 요약 fixture
 
 이 파일들도 가정 행을 읽어 손으로 쓴 가짜 자료다. `files`의 이름과 배열 원소는 뜻을 가정하지 않는 자리표시이며, 실제 결과가 아니다. T037 대역은 이 fixture를 읽지 않고 같은 가정 행에서 독립적으로 응답을 만든다. 두 구현의 대조는 후속 계약 시험이다. 모든 파일은 UTF-8, BOM 없음, LF 끝이다.
