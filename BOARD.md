@@ -1,11 +1,11 @@
 # BOARD
-updated: 2026-11-17 18:40 | Instruction-Rev: 11 | main@67a830f | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-17 18:46 | Instruction-Rev: 11 | main@cd15706 | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
 ## 사용자 요약
-- main에 있는 것: M1~M4의 코어 전부, M5·M6의 앞 조각들(T043: AI용 조회 전용 지식 통로, T053: 실행 상태, T046: AI 대화와 턴의 조율, T062: 붙인 범위와 프롬프트, "모른다"고 밝힌 값), UI 조각들(T049: gpui와 빈 창, T054: 위젯 키트 1차와 견본 창, T055: 셸, T058: 한글 입력창, T068: 콤보박스와 자동완성. 17:55 병합), 화면이 쓸 모델 서비스(T061), 연결 종료 통지(T063), 다이어그램 뷰 1차(T066과 경미 수정 T069. 아직 실행 파일에 잇지 않았다), revision의 표시 글자(T070. 18:28 병합), 설정 1차(T067. 18:39 병합. 설정 파일과 설정 화면. 실행 파일에 잇기는 다음 작업), 원문 뷰(T064. 18:11 병합. 첫 제품 화면: 실행 파일에서 CSV를 열고 줄을 고치고 저장한다). 실제 hilbench 연동은 전부 미검증이다(대역과 가짜 서버로만 확인).
-- 작업 중: dev-a T072(저작 형식 1차), dev-b T065(탐색 뷰). 리뷰: T071 PASS(39434a0 위. 67a830f 위 재게이트). T067은 18:39 병합. M2 순서(결정 기록 31): dev-a는 T072 → K(명령 지식 공급) → M2-B(슬롯 명령), dev-b는 T065 → T073(미저장 확인) → M2-A(슬롯 뷰) → M2-C → M2-D → M2-E. K의 지시서는 reviewer-hbstudio-1이 쓴다.
+- main에 있는 것: M1~M4의 코어 전부, M5·M6의 앞 조각들(T043: AI용 조회 전용 지식 통로, T053: 실행 상태, T046: AI 대화와 턴의 조율, T062: 붙인 범위와 프롬프트, "모른다"고 밝힌 값), UI 조각들(T049: gpui와 빈 창, T054: 위젯 키트 1차와 견본 창, T055: 셸, T058: 한글 입력창, T068: 콤보박스와 자동완성. 17:55 병합), 화면이 쓸 모델 서비스(T061), 연결 종료 통지(T063), 다이어그램 뷰 1차(T066과 경미 수정 T069. 아직 실행 파일에 잇지 않았다), revision의 표시 글자(T070. 18:28 병합), 설정 1차(T067. 18:39 병합. 설정 파일과 설정 화면. 실행 파일에 잇기는 조립 2차), 키트 스크롤 막대(T071. 18:45 병합. 뷰에서 켜기는 조립 2차), 원문 뷰(T064. 18:11 병합. 첫 제품 화면: 실행 파일에서 CSV를 열고 줄을 고치고 저장한다). 실제 hilbench 연동은 전부 미검증이다(대역과 가짜 서버로만 확인).
+- 작업 중: dev-a T072(저작 형식 1차), dev-b T065(탐색 뷰). 리뷰 대기 없음. 순서(결정 기록 31): dev-a는 T072 → K(명령 지식 공급. `hbstudio`는 바꾸지 않는다) → M2-B(슬롯 명령), dev-b는 T065 → T073(미저장 확인) → M2-A(슬롯 뷰) → 조립 2차(설정·지식·다이어그램·막대를 실행 파일에) → M2-C → M2-D → M2-E. K를 고치고 조립 2차를 쓰는 것은 reviewer-hbstudio-1이다.
 - 17:5x 사용자 결정(중간 요구사항 다섯, 결정 기록 29): 네 질문 모두 권고대로. 18:24에 main에 반영했다(70e5b20, Instruction-Rev 11): ADR 0013(프로필은 hilbench에 기능으로 요청, P9), ADR 0014(저작 형식 `.hbtc`와 생성 CSV, P10), 요구사항 PRF·FMT·NFR-8, `quality-rules.md` 1장의 반응성 목표 R1~R6, 로드맵의 저작 형식 F1~F5. P9·P10은 기존 제안서와 함께 사용자가 hilbench 쪽에 전한다.
 - 사용자 확인이 기다린다: 셸·창·원문 뷰(약 10분 + 10분. 새 release 준비됨), 키트 견본·한글 입력·콤보박스(약 9분 + 15분 + 10분. 새 release 견본 준비됨). 아래 표.
 - 13:2x 사용자 결정: lock을 바꾸는 작업도 바꾸는 패키지 항목이 다르고 새 외부 패키지가 겹치지 않으면 함께 진행한다. 개발 → 리뷰 → 수정 밖의 절차는 가볍게 한다.
@@ -23,9 +23,9 @@ updated: 2026-11-17 18:40 | Instruction-Rev: 11 | main@67a830f | origin: 동기 
 | 세션 | 종류 | pane | 작업 폴더 | 지금 | last_seq |
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
-| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | T071 리뷰(요청 18:3x) → K(명령 지식 공급 1차) 지시서 초안. T072 리뷰가 오면 그것도 먼저 | - |
+| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | K 지시서 고치기(`hbstudio` 빼기)와 조립 2차 지시서 초안(18:4x). T072 리뷰가 오면 먼저 | - |
 | reviewer-hbstudio-3 | claude | w1:p9 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-3`) | 측정 실행 파일 지시서 고치기(독립 측정 워크스페이스로, 결정 기록 32). T067·T072·T073의 리뷰는 맡지 않는다(초안을 썼다) | - |
-| reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | T070 재게이트(70e5b20) → T067 r2 리뷰 → T065 리뷰 | - |
+| reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | 쉰다(18:40). 다음: T065 리뷰 | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T072 r1 (18:25). 다음: K, M2-B | 1176 |
 | dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T065 r1 (18:30). T071은 리뷰 중. 다음: T073(창을 닫을 때의 미저장 확인), M2-A | 1185 |
 | dev-c, dev-d | codex | w1:p7, w1:p8 | worktree만 만들어 두었다 | 쓰지 않는다(결정 대기 8) | - |
@@ -35,13 +35,11 @@ updated: 2026-11-17 18:40 | Instruction-Rev: 11 | main@67a830f | origin: 동기 
 |---|---|---|---|---|---|
 | T065 | 탐색 뷰(U5, `hbs_view_explorer`: 폴더 열기와 전환, 파일 안의 TC, 검색) | dev-b | 작업 중(18:3x, 기준 39434a0. 초안 reviewer-hbstudio-1) | task/T065-explorer-view | 보고 → 리뷰(reviewer-hbstudio-2) |
 | T072 | 저작 형식 1차: 형식 명세, 무손실 해석, CSV 생성과 대응표(새 순수 모듈 `hbs_script`, 새 접점. 로드맵 F1) | dev-a | 작업 중(18:2x, 기준 70e5b20. 초안 reviewer-hbstudio-3) | task/T072-script-format | 보고 → 리뷰(reviewer-hbstudio-1) |
-| T071 | 위젯 키트 4차: 스크롤 막대(사용자 요구 5의 끊김 없는 이동. 고정 높이 목록과 일반 스크롤 영역) | dev-b | 리뷰 PASS(18:39, 39434a0 위. 경미 1). 67a830f 위 재게이트 | task/T071-kit-scrollbar | 재게이트(reviewer-hbstudio-1) → 병합 → 사용자 점검(10분) |
 | T073 | 창을 닫을 때의 미저장 확인(`hbstudio`, `hbs_view_source`. 실제로 쓰기 전에 막는다) | dev-b | 지시서 초안 있음(reviewer-hbstudio-3, `notes\drafts\close-unsaved-brief.md`) | - | T065 병합 뒤 dev-b(같은 `hbstudio`를 바꾼다) → 리뷰(reviewer-hbstudio-1 또는 2) |
 
 ## 리뷰 대기열
 | 작업 | 회차 | 커밋 | 요청 | 상태 |
 |---|---|---|---|---|
-| T071 | r1 | 8a31c4e46ea9bd5e7532ac79e3b595430a051fe8 | 18:3x | PASS(39434a0 위). 67a830f 위 재게이트 요청 |
 
 ## 운영 메모 (계속 유효한 것만)
 - Codex의 `/new` 대화상자("Where should the new conversation run?")는 매니저가 1번으로 답한다(사용자 허락 2026-11-16). 모델 변경·업데이트·로그인·결제의 대화상자는 사용자에게 묻는다. 세션·창을 열거나 닫지 않는다.
