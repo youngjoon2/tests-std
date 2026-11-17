@@ -11,6 +11,8 @@ use std::process::{Child, Command, Stdio};
 use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
+mod followup;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Stage {
     Listing,
@@ -136,6 +138,13 @@ fn failure(result: Result<Saved, SaveError>) -> (FileError, PathBuf, Vec<FileErr
     }
 }
 
+fn assert_io_code(error: &FileError, expected: i32) {
+    assert_eq!(code(error), Some(expected), "{error:?}");
+    assert!(matches!(&error.kind, FileErrorKind::Io { message, .. } if !message.is_empty()));
+    assert!(!error.operation.is_empty());
+    assert!(!error.path.as_os_str().is_empty());
+}
+
 fn conflict(result: Result<Saved, SaveError>) -> DiskSnapshot {
     match result.unwrap_err() {
         SaveError::Conflict {
@@ -218,9 +227,10 @@ fn errors_missing_directory_invalid_utf8_and_size_are_distinct() {
 }
 
 #[test]
-fn exclusive_and_deny_delete_locks_fail_read_detect_and_save_without_side_files() {
-    // AC 3/5/12, WU-10: explicit actual share modes, independent of application names.
-    for share in [0, 3] {
+fn sharing_controls_reads_but_deny_delete_still_prevents_save_without_side_files() {
+    // T051 decision 1 / AC 1-2 replaces T038's read-DELETE expectation (V9).
+    // WU-10: explicit actual share modes, independent of application names.
+    for share in [0, 1, 3] {
         let tree = Tree::new(b"fake original");
         let opened = open_file(&tree.file).unwrap();
         let lock = OpenOptions::new()
@@ -228,15 +238,25 @@ fn exclusive_and_deny_delete_locks_fail_read_detect_and_save_without_side_files(
             .share_mode(share)
             .open(&tree.file)
             .unwrap();
-        let e = open_file(&tree.file).unwrap_err();
-        assert_eq!(code(&e), Some(32));
-        assert!(matches!(&e.kind, FileErrorKind::Io { message, .. } if !message.is_empty()));
-        assert!(
-            matches!(detect_change(&opened.disk), Detection::Unreadable(e) if code(&e) == Some(32))
-        );
+        if share == 0 {
+            assert_io_code(&open_file(&tree.file).unwrap_err(), 32);
+            let Detection::Unreadable(e) = detect_change(&opened.disk) else {
+                panic!("exclusive sharing must prevent observation");
+            };
+            assert_io_code(&e, 32);
+        } else {
+            assert_eq!(
+                open_file(&tree.file).unwrap().document.as_bytes(),
+                b"fake original"
+            );
+            assert!(matches!(
+                detect_change(&opened.disk),
+                Detection::Unchanged(_)
+            ));
+        }
         let (e, original, cleanup) =
             failure(save_file(&opened.disk, &Document::from_text("fake new")));
-        assert_eq!(code(&e), Some(32));
+        assert_io_code(&e, 32);
         assert_eq!(original, tree.file);
         assert!(cleanup.is_empty());
         drop(lock);
@@ -470,7 +490,8 @@ fn changes_during_temporary_write_are_checked_again_before_replacement() {
 
 #[test]
 fn post_replace_unreadable_retains_backup_and_cleanup_failure_is_saved_with_warning() {
-    // AC 7 + r2 decision 2: hold genuine deny-delete handles at deterministic points.
+    // T051 decision 2: verification must actually be unreadable (share=0).
+    // T038 AC 7: the backup's deny-delete cleanup failure is unchanged.
     for stage_to_lock in [Stage::AfterReplace, Stage::BeforeBackupCleanup] {
         let tree = Tree::new(b"fake original");
         let opened = open_file(&tree.file).unwrap();
@@ -486,7 +507,7 @@ fn post_replace_unreadable_retains_backup_and_cleanup_failure_is_saved_with_warn
                 *hook_held.borrow_mut() = Some(
                     OpenOptions::new()
                         .read(true)
-                        .share_mode(1)
+                        .share_mode(if stage == Stage::AfterReplace { 0 } else { 1 })
                         .open(path)
                         .unwrap(),
                 );
@@ -496,7 +517,7 @@ fn post_replace_unreadable_retains_backup_and_cleanup_failure_is_saved_with_warn
         held.borrow_mut().take();
         let backup = if stage_to_lock == Stage::AfterReplace {
             let (e, backup, cleanup) = failure(result);
-            assert_eq!(code(&e), Some(32));
+            assert_io_code(&e, 32);
             assert!(cleanup.is_empty());
             backup
         } else {
@@ -538,6 +559,38 @@ fn failure_after_temporary_flush_cleans_up_and_preserves_original() {
 }
 
 #[test]
+fn post_replace_read_sharing_without_delete_sharing_is_saved() {
+    // T051 decisions 1-2 / AC 4: a new deny-delete reader cannot invalidate
+    // verification. Also leave the guard alive while checking Saved's snapshot.
+    for share in [1, 3] {
+        let tree = Tree::new(b"fake original");
+        let opened = open_file(&tree.file).unwrap();
+        let held = Rc::new(RefCell::new(None));
+        let hook_held = held.clone();
+        let _hook = hook(move |stage, path, _| {
+            if stage == Stage::AfterReplace {
+                *hook_held.borrow_mut() = Some(
+                    OpenOptions::new()
+                        .read(true)
+                        .share_mode(share)
+                        .open(path)
+                        .unwrap(),
+                );
+            }
+        });
+        let saved = save_file(&opened.disk, &Document::from_text("fake requested")).unwrap();
+        assert!(held.borrow().is_some());
+        assert!(saved.remaining_backup.is_none());
+        assert!(
+            matches!(saved.disk.state(), DiskState::File { contents, .. }
+            if contents.bytes.as_ref() == b"fake requested")
+        );
+        assert_eq!(fs::read(&tree.file).unwrap(), b"fake requested");
+        tree.no_side_files();
+    }
+}
+
+#[test]
 fn preserves_hidden_system_creation_time_and_named_stream() {
     // AC 9 / decision 6: values independently supplied by the fixture.
     let tree = Tree::new(b"fake original");
@@ -575,7 +628,7 @@ impl Drop for Peer {
     }
 }
 
-fn run_peer(root: &Path) {
+fn run_script(root: &Path, script: &str, arguments: &[&OsStr]) {
     let child = Command::new("powershell.exe")
         // Test peer only; no console window on the user's desktop (CREATE_NO_WINDOW).
         .creation_flags(0x0800_0000)
@@ -586,10 +639,15 @@ fn run_peer(root: &Path) {
             "Bypass",
             "-File",
         ])
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/peer.ps1"))
+        .arg(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests")
+                .join(script),
+        )
         // PowerShell 5.1's provider cannot resolve the verbatim drive prefix.
         // Fixture roots are canonical local disk paths; keep the exact same path.
         .arg(root.to_str().unwrap().strip_prefix("\\\\?\\").unwrap())
+        .args(arguments)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .spawn()
@@ -599,9 +657,16 @@ fn run_peer(root: &Path) {
     // https://learn.microsoft.com/windows/win32/api/synchapi/nf-synchapi-waitforsingleobject
     let wait =
         unsafe { WaitForSingleObject(HANDLE(peer.0.as_ref().unwrap().as_raw_handle()), 10_000) };
-    assert_eq!(wait, WAIT_OBJECT_0, "peer exceeded the 10s test bound");
-    assert!(peer.0.as_mut().unwrap().wait().unwrap().success());
+    assert_eq!(wait, WAIT_OBJECT_0, "{script} exceeded the 10s test bound");
+    assert!(
+        peer.0.as_mut().unwrap().wait().unwrap().success(),
+        "{script} failed"
+    );
     peer.0.take();
+}
+
+fn run_peer(root: &Path) {
+    run_script(root, "peer.ps1", &[]);
     assert_eq!(
         fs::read(root.join("parent/incoming")).unwrap(),
         b"fake incoming"
@@ -769,7 +834,10 @@ fn listing_is_sorted_bounded_lossless_and_never_follows_junctions() {
         open_file(&folder.join(odd)).unwrap().document.as_bytes(),
         b"fake odd"
     );
-    assert!(list_directory(&folder.join("linked"), 20).is_err());
+    // T051 decision 3 supersedes only the former selected-root rejection.
+    let selected = list_directory(&folder.join("linked"), 20).unwrap();
+    assert_eq!(selected.entries.len(), 1);
+    assert_eq!(selected.entries[0].name, "never-enumerated.csv");
     assert_eq!(
         fs::read(tree.root.join("outside/never-enumerated.csv")).unwrap(),
         b"fake outside"

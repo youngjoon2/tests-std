@@ -221,6 +221,19 @@ pub(super) fn list_directory(path: &Path, limit: usize) -> Result<DirectoryListi
     let path = absolute(path)?;
     match entry_info(&path)? {
         Some((EntryKind::Directory, _)) => {}
+        Some((EntryKind::Junction | EntryKind::SymbolicLink, _)) => {
+            // Only the explicitly selected root is followed; entry enumeration
+            // below still reports reparse tags without traversing those entries.
+            // https://doc.rust-lang.org/std/fs/fn.metadata.html
+            let target = fs::metadata(&path).map_err(|e| io_error(&path, "list root target", e))?;
+            if !target.is_dir() {
+                return Err(error(
+                    &path,
+                    "list root target",
+                    FileErrorKind::NotFile(kind(target.file_attributes(), 0)),
+                ));
+            }
+        }
         Some((kind, _)) => {
             return Err(error(&path, "list directory", FileErrorKind::NotFile(kind)));
         }
@@ -306,10 +319,12 @@ fn identity(info: &BY_HANDLE_FILE_INFORMATION) -> FileIdentity {
 }
 
 fn read_handle(path: &Path, follow: bool) -> Result<File, FileError> {
-    // DELETE access makes a deny-delete sharing lock visible during reads too.
+    // T051 decision 1: content reads need no DELETE access or delete sharing
+    // from other handles. Our sharing allows their reads, writes and deletes.
+    // https://learn.microsoft.com/windows/win32/api/fileapi/nf-fileapi-createfilew
     // No BACKUP_SEMANTICS for any content read, regardless of token privileges.
     OpenOptions::new()
-        .access_mode(READ | DELETE)
+        .access_mode(READ)
         .share_mode(SHARE_ALL)
         .custom_flags(if follow { 0 } else { OPEN_REPARSE_POINT })
         .open(path)
@@ -471,6 +486,18 @@ fn writable(snapshot: &DiskSnapshot) -> Result<&FileContents, FileError> {
             if contents.facts.attributes & READONLY != 0 {
                 return Err(error(&snapshot.path, "save", FileErrorKind::ReadOnly));
             }
+            // T051 decision 1: keep replacement access checks separate from
+            // observation, including the final verification read after replacing.
+            // ReplaceFileW opens the target for READ | DELETE | SYNCHRONIZE.
+            // Check READ | DELETE here and close immediately: this is a
+            // preflight check, not a reservation against later changes.
+            // https://learn.microsoft.com/windows/win32/api/winbase/nf-winbase-replacefilew
+            OpenOptions::new()
+                .access_mode(READ | DELETE)
+                .share_mode(SHARE_ALL)
+                .custom_flags(OPEN_REPARSE_POINT)
+                .open(&snapshot.path)
+                .map_err(|e| io_error(&snapshot.path, "check replacement access", e))?;
             Ok(contents)
         }
         DiskState::Missing => Err(error(&snapshot.path, "save", FileErrorKind::Missing)),
