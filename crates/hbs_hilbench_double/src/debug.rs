@@ -15,7 +15,7 @@ pub(crate) const SCENARIOS: &[&str] = &[
     "job-debug-recovery",
 ];
 pub(crate) fn enabled(scenario: &str) -> bool {
-    SCENARIOS.contains(&scenario)
+    SCENARIOS.contains(&scenario) || crate::locator::enabled(scenario)
 }
 const CONTINUE: &str = "hilbench_debug_continue";
 const STEP: &str = "hilbench_debug_step";
@@ -234,7 +234,14 @@ impl DebugJob {
             } else {
                 self.advance();
             }
-            return success(self.data(id, scenario));
+            let mut data = self.data(id, scenario);
+            let position = if self.terminal.is_none() {
+                Some([21, 22, 31, 32, 41][self.at])
+            } else {
+                None
+            };
+            crate::locator::progress(scenario, &mut data, position);
+            return success(data);
         }
         if name == "hilbench_cancel_job" {
             self.terminal = Some("cancelled");
@@ -338,6 +345,23 @@ impl DebugJob {
         {
             first["seq"] = json!(after + 2);
         }
-        success(json!({"events":selected,"last_seq":last,"more":last < self.events.len() as u64}))
+        if crate::locator::enabled(scenario) {
+            for event in &mut selected {
+                if event.get("command").is_some() {
+                    event["source_line"] = if scenario == "locator-partial" {
+                        json!({"placeholder-row":null})
+                    } else {
+                        let Some(line) = crate::locator::event_line(event) else {
+                            return Reply::Error(-32603, "Invalid placeholder event slot");
+                        };
+                        crate::locator::line(scenario, line)
+                    };
+                }
+            }
+        }
+        let mut data =
+            json!({"events":selected,"last_seq":last,"more":last < self.events.len() as u64});
+        crate::locator::add_hash(scenario, &mut data);
+        success(data)
     }
 }

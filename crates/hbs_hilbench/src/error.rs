@@ -42,6 +42,7 @@ pub enum ShapeProblem {
     ExpectedInteger,
     ExpectedNonnegativeInteger,
     ExpectedPositiveInteger,
+    ExpectedSha256,
     EventSequenceGap,
     ExpectedNumber,
     JobIdMismatch,

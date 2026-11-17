@@ -738,3 +738,44 @@ data의 `placeholder-control-count`는 대역만의 수신 기록이다. 거절�
 step 한 번 뒤 조회의 수신 수 1과 pause_seq 2를 단정하고, stdin EOF 뒤 그 대기 결과가
 Unknown임을 확인한다. 그 뒤 별도 recovery 프로세스에는 시작·제어 없이 get만 보낸다.
 이는 재연결 읽기 계약의 fixture 시험이며 실제 worker 지속의 증명이 아니다.
+## P4 원본 행 식별자 시나리오 (T094)
+
+HC-181·236~240/P4 초안에 따라 손으로 작성한 **제안 포함·연동 미검증** 응답이다.
+`src/locator.rs`는 클라이언트 타입이나 파서를 사용하지 않는다. 아래 새 시나리오만
+키를 추가하며 기존 시나리오의 capability와 응답 바이트는 그대로다.
+모든 새 시나리오는 P1 도구도 알리며 정식 시작은 기존 job 상태 열을 사용한다.
+
+| 시나리오 | source_locator의 attached 또는 주입 |
+|---|---|
+| inspect-locator | inspect, results |
+| job-locator | progress, results |
+| job-debug-locator | events, results |
+| locator-all | inspect, progress, events, results |
+| locator-not-object | capability false |
+| locator-missing | attached 누락 |
+| locator-duplicate | schema 키 두 번 |
+| locator-type | attached false |
+| locator-schema | schema 2 |
+| locator-partial | inspect, placeholder-future만 알림. 다른 곳에는 source_line 객체·script_sha256 객체를 넣어 읽지 않는지 시험 |
+| locator-line-zero / locator-line-negative / locator-line-string | 네 곳 알림. 줄 번호에 각각 0, -1, 문자열 "5" 주입 |
+| locator-hash-uppercase / locator-hash-short | 네 곳 알림. 해시에 대문자 A 64글자 또는 소문자 a 63글자 주입 |
+
+정상 schema는 정수 1이다. 붙인 곳이 일부인 경우에도 이 대역은 다른 곳에 같은
+이름의 키를 보낼 수 있다. capability로 알리지 않은 곳은 해석하지 않아야 한다.
+
+| 고정 가짜 값 | 의미와 위치 |
+|---|---|
+| 소문자 a 64글자 | 정상 script_sha256. **어떤 실제 바이트의 해시도 아닌 자리표시 값** |
+| 5 | inspect 위치 오류의 source_line. 기존 line 7과 의도적으로 다름. 문자열 오류는 미제공 |
+| 11, 12 | 정식 job의 첫째·둘째 running 조회. terminal에는 source_line 미제공 |
+| 21, 22, 31, 32, 41 | P1 가짜 슬롯 (1,1), (1,2), (2,1), (2,2), (3,1)의 명령 이벤트 줄 번호. command_started/finished에만 붙임 |
+| 같은 다섯 번호 | 디버그 get에서 아직 끝나지 않은 현재 가짜 슬롯의 줄 번호. terminal에는 미제공 |
+
+스크립트 파일을 열지 않고, hash를 계산하지 않고, 물리 행과의 일치를 확인하지
+않는다. 검사 data, 진행 data, 이벤트 조회 data, 정식 job SUMMARY data에 가짜
+해시를 붙인다. 기존 P1의 디버그 job SUMMARY 미지원은 그대로다. RESULT를 주는
+도구는 추가하지 않는다(HC-216). 열 번째 CSV 열은 클라이언트
+`fixtures/result-locator.csv`와 `tests/source_locator.rs`에서 바이트로만 시험한다.
+
+`tests/locator_contract.rs`는 실제 대역 실행 파일로 네 곳의 값, capability 이유,
+모든 주입 갈래, 부분 지원에서 원문 보존을 확인한다. 실제 hilbench·HW 확인이 아니다.

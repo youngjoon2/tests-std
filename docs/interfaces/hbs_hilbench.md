@@ -255,6 +255,8 @@ MCP 층이 읽는 결과 객체·content 객체의 겹친 키는 접점 10에서
 
 ### 9.4 위치를 행 찾기에 넘기기
 
+P4가 알리는 원본 행 값은 16절의 별도 읽기 결과로 제공한다. 기존 `line`과 아래 참조는 그대로다.
+
 `InspectLocation::row_reference()`는 `(Option<&str>, Option<&str>, Option<&str>)`, 즉 TC#/Sequence/명령 이름이다. 정수는 큰 수나 `-0`도 JSON의 숫자 글자 그대로이고, 문자열은 JSON 인용만 해제한 값이다. 공백·0 접두사·이름의 의미를 고치지 않는다. TC#와 Sequence가 모두 있으면 모델 계층이 접점 1의 `ExternalReference { tc, sequence, command }`로 넘길 수 있다. 하나라도 없으면 빈 문자열/0으로 만들지 않고 위치 부족으로 표시한다. `hbs_hilbench`는 `hbs_doc`에 의존하지 않으며 실제 행 찾기는 하지 않는다.
 
 line도 원문 정수 토큰이지만 번호의 기준이 미정이므로 행 이동에 쓰지 않는다(HC-166, Q-15). 메시지의 글자에서 위치를 추출하지 않는다. 찾은 결과가 모호하면 모델 계층이 후보를 표시하며 첫 행을 고르는 일도 이 모듈은 하지 않는다.
@@ -318,6 +320,8 @@ HC-219에 따라 `isError:true`여도 형태가 맞는 ok:false envelope이 있�
 `StartRecord`는 원래 MockRun, 실제 송신 script 문자열, `JobRecord`를 가진다. JobRecord에는 기능, workspace, 협상 개정, 도구 객체 원문, 실제 arguments JSON이 있다. `JobResponse`는 request/outcome/원래 Message/contracts를 묶는다. MCP 오류이면 Message 대신 McpError 내부의 원래 응답을 확인한다. 응답을 얻지 못했으면 없는 그대로다. 모델 계층은 Unknown과 이 기록을 보관하고 해소 전 새 실행을 막아야 한다(I7, 문서 04 §5 L78). 이 모듈은 실패 뒤 시작을 다시 보내지 않는다.
 
 ### 10.3 조회, 상태, 종료 코드와 진행
+
+P4의 진행 줄 번호와 해시는 16절에서 capability에 따라 읽는다. 아래 슬롯 참조를 보완하거나 바꾸지 않는다.
 
 `Session::get_job(JobId)`는 `{"job_id": <보관한 문자열 그대로>}`로 한 번만 호출하며 `JobPending<JobRecord, GetJobOutcome>`를 준다(HC-220). 반복과 간격은 호출자의 일이다.
 
@@ -638,7 +642,7 @@ paused_ms·max_pause_ms는 받은 관측값만이며 시계로 늘리거나 남�
 data 원문이다. 각 `DebugEvent`에는 seq, t_ms, kind, 선택 부가 값 fields,
 source_line, 원소 raw가 있다. 알려진 kind는 enum, 모르는 kind는 Other(문자열)다.
 HC-235가 부가 값의 타입을 정하지 않으므로 fields는 RawJson으로 보존한다.
-source_line은 타입을 추가로 가정하지 않고 원문 JSON으로 보관하며 행에 잇지 않는다.
+source_line 원문 JSON은 그대로 보관한다. P4가 events를 알리는 경우의 타입 검사와 별도 값은 16절을 따른다. 이 모듈은 행에 잇지 않는다.
 seq는 after_seq 다음부터 정확히 1씩 늘어야 한다. 누락·중복·역순·간격은 응답 전체
 형태 오류다. 큰 정수도 십진 토큰으로 검사하며 수치 변환으로 정밀도를 잃지 않는다.
 last_seq와 more는 제공된 값이며 자동 이어 읽기는 하지 않는다.
@@ -688,7 +692,7 @@ outcome과 response의 근거도 디버그 목록이다. 디버그가 없는 job
 - 경계 정지가 판정에 영향을 주지 않는다.
 - paused_ms가 지금 시각까지의 경과이거나 max_pause_ms의 권장값이 정해졌다.
 - 이벤트 t_ms와 TIMING이 같은 시계다.
-- source_line이 원문 CSV 행 번호다.
+- P4 capability와 같은 바이트의 해시 확인 없이 source_line으로 원문 행을 찾을 수 있다.
 - capability와 대역 시험 통과로 실제 연동 또는 HW 결과가 검증됐다.
 
 ## 14. 조회 형태 probe (T089)
@@ -810,14 +814,14 @@ non-utf8, exit-mismatch, 생성 경쟁을 시험한다. 대역은 이 클라이�
 
 ## 15. 호출자가 준 RESULT 바이트 읽기 (T092 추가 제안)
 
-리뷰·병합 전에는 확정 접점이 아니다. 입력은 파일 바이트뿐이고, 파일 IO·경로·도구
+리뷰·병합 전에는 확정 접점이 아니다. 입력은 파일 바이트와 기대 헤더(16절)이고, 파일 IO·경로·도구
 호출·job 식별·행 대응·화면은 없다. SUMMARY와 `ResultSummary.unavailable`도 그대로다.
 실제 hilbench에서 확인하지 않은 **연동 미검증** 해석이다. 근거는 문서 05 §5
 L70·L75~76, §6 L83~91 및 HC-116·121·124~128·146·175·225다.
 
 ### 15.1 표면과 원문
 
-`ResultFile::parse(&[u8]) -> Result<ResultFile, hbs_catalog::InvalidContractId>`를
+`ResultFile::parse(&[u8], ResultHeader) -> Result<ResultFile, hbs_catalog::InvalidContractId>`를
 호출한다. 바이트의 오류는 `shape_errors` 안에 있다. 반환 `Err`는 내부 고정 근거
 ID를 잘못 정의한 프로그래밍 오류만 나타낸다. `Ok`는 형식 정상이나 실행 성공을
 뜻하지 않으므로 `shape_errors`, 각 줄의 `kind`·`problems`를 함께 확인한다.
@@ -846,7 +850,7 @@ Studio 정책이며 가정 대장 HC-225에 추가 제안 중이다. TC 파일�
 
 선행 빈 줄·주석처럼 보이는 줄·공백만 있는 줄은 원문과 함께 `NonRow`로 남긴다.
 그 다음 첫 후보 한 줄만 헤더로 검사하며, 뒤에서 대체 헤더를 찾지 않는다.
-헤더 이름과 순서는 정확히 `TC#,Sequence,Command,Parameters,WindowTime,Description,Details,Result,ReasonCode`다(HC-124·225).
+`ResultHeader::Original`의 헤더 이름과 순서는 정확히 `TC#,Sequence,Command,Parameters,WindowTime,Description,Details,Result,ReasonCode`다(HC-124·225). P4의 열 번째 열과 기대 헤더 선택은 16절을 따른다.
 모든 이름이 인용된 형태도 정상이다. 대소문자·순서·누락·추가·넷째 `Params`는
 형태 오류다. `ResultHeaderDifference`의 `index`는 0부터이며 예상 이름, 실제 셀
 범위·인용을 푼 값이 있다. 없는 쪽은 None, 인용 오류는 실제 범위와 문법 문제로
@@ -856,6 +860,7 @@ Studio 정책이며 가정 대장 HC-225에 추가 제안 중이다. TC 파일�
 아홉 셀의 경계·문자를 읽을 수 있는 행만 Row다. 헤더가 잘못됐으면 셀은 남아도
 Unbound이며 컬럼별 `values()`는 없다. 아홉 셀이 아니거나 인용 위치가 잘못됐으면
 Broken이다. `ResultLineProblem`은 셀 수의 기대/실제 또는 위치를 가진 Csv 사유다.
+P4 헤더에서는 열 개의 셀 경계를 요구하며, SourceLine 값만 틀리면 Row와 아홉 값을 유지하고 16절의 행 문제를 더한다.
 
 `ResultValues`의 `tc`, `sequence`, `command`, `parameters`, `window_time`,
 `description`, `details`, `result`, `reason_code`는 모두 원문에서 인용만 푼
@@ -895,3 +900,94 @@ AssumedUnverified HC-146·175·225다. Confirmed 값이 없다. 인코딩은 별
 `crates/hbs_hilbench/fixtures/README.md`의 T092 표에 있다. `tests/result_read.rs`는
 작은 생성 입력·fixture 접두사·단일 바이트 변형에서 원문 범위의 완전한 분할을
 확인한다. 실제 hilbench·장비·네트워크·파일 읽기 없이 `include_bytes!`만 사용한다.
+
+## 16. P4 원본 행 식별자 제안 계약 (T094)
+
+HC-181·236~240과 P4 초안(미전달)에 따른 **제안 포함·연동 미검증** 표면이다.
+실제 hilbench 지원이나 해시의 일치를 확인하지 않는다. 해시 계산, 실행 복사본과의
+비교, 줄 번호로 행 찾기, 낡음 표시는 뒤의 모델 계층 작업이다. 여러 줄 셀,
+Batch·include·FUNC의 식별 의미는 미확정이다.
+
+### 16.1 capability와 읽기 입력
+
+`SourceLocatorAvailability::assess(&Capabilities)`는 CLI features의 source_locator
+원문과 판정을 보관한다. `at(SourceLocatorPlace::{Inspect, Progress, Events, Results})`
+각각은 사용 가능 `Ok(())` 또는 `SourceLocatorUnavailable` 이유다. capabilities는
+**그 MCP 응답을 낸 실행 파일**에서 얻어야 한다. DebugAvailability처럼 호출자가
+대상의 동일성을 책임지며 자동 CLI 호출·캐시·응답 키로 지원 추정은 없다.
+
+| 이유 | 조건 |
+|---|---|
+| CapabilityAbsent | capability 없음 |
+| NotObject | capability 값이 객체가 아님(null 포함) |
+| Missing(path) | schema 또는 attached 없음 |
+| DuplicateKey(key) | 읽는 객체의 키 겹침 |
+| WrongType { path, problem } | schema가 정수 토큰이 아님, attached가 문자열 배열이 아님, null 등 |
+| UnknownSchema(raw) | 정수 schema가 정확한 토큰 1이 아님 |
+| NotAttached(place) | 유효한 attached에 그곳의 정확한 글자가 없음 |
+| InvalidRaw(error) | 내부 RawJson 불변식 위반을 숨기지 않는 오류 |
+
+capability가 잘못되어도 CLI 응답 자체는 성공이고 원문이 남는다. attached의 순서,
+중복, 모르는 글자는 capability.attached와 raw에 보존한다. 모르는 글자를 해석하지 않는다.
+
+이 판정 객체에 원래 MCP `Message`를 주어 아래 메서드를 호출한다. 기존 Session의
+검사·조회·이벤트·요약 응답에서 `response: Some(message)`를 사용할 수 있다.
+응답이 없는 transport 실패는 기존 McpError 그대로이며 메시지를 만들어 넣지 않는다.
+P4 소비자는 **새 읽기 결과의 outcome과 contracts**를 사용한다. 원래 요청 기록은
+기존 response.request에 남는다. 기존 capability 없는 decode도 같은 해석기를 사용한다.
+
+| 메서드 | 추가 입력 | 결과의 outcome |
+|---|---|---|
+| read_inspection | 없음 | InspectOutcome |
+| read_progress | &JobId | GetJobOutcome |
+| read_events | &DebugNumber(after_seq) | DebugEventsOutcome |
+| read_summary | &JobSnapshot | SummaryOutcome |
+
+`SourceLocatorRead<T>`는 outcome, source, 원래 Message 복사본 response, 근거 contracts를
+갖는다. `source: None`은 그곳을 알리지 않거나 응답이 성공하지 않았다는 뜻이다.
+두 경우는 capability.at과 outcome으로 구별한다. 알린 곳의 정상 응답은
+`Some(SourceLocatorData)`이며 값이 하나도 없어도 Some이다.
+
+### 16.2 값, 오류와 원문
+
+SourceLocatorData의 script_sha256은 선택 `ScriptSha256`이며 source_lines는
+`Vec<Option<SourceLine>>`이다. 검사에서는 errors와 같은 길이·순서(문자열 오류는 None),
+이벤트에서는 events와 같은 길이·순서다. 진행에서는 원소 하나, 요약에서는 빈 배열이다.
+각 None은 제공 안 됨이다. 유효한 앞 원소만 부분 성공으로 제공하지 않는다.
+
+SourceLine.as_str()은 1 이상의 숫자 토큰 그대로다. 기계 정수로 축소하지 않으며
+0·음수·소수·지수·문자열·null은 필드 경로와 발췌가 있는 형태 오류다.
+ScriptSha256.as_str()은 인용을 푼 소문자 16진 64글자이며 raw()는 escape를 포함한
+원래 JSON 토큰이다. 길이·대문자·16진 밖 글자·타입 오류를 거절한다.
+
+형태 오류는 검사·조회·이벤트·요약 응답 전체의 기존 오류 갈래에 들어간다.
+source에는 부분 값이 남지 않고 response에는 전체 바이트가 남는다. isError의
+기존 우선순위도 유지한다. 알리지 않은 곳에서는 P4 키를 읽지 않으며, 위치 raw,
+job data, DebugEvent.source_line/raw, SUMMARY facts.data와 Message의 원문은 그대로다.
+line·슬롯·tc/sequence로 source_line을 채우거나 그 반대로 하지 않는다.
+
+새 읽기의 contracts는 기존 outcome 목록에 HC-181·236과 해당 HC-237~240을
+`ContractStatus::ProposedUnverified`로 더한다. 해당 ID가 이미 있으면 제안 상태로
+표시하고 중복하지 않는다. 오류에도 같은 근거를 둔다. 원래 outcome의 공통
+contracts()는 기존 계약 목록이므로 P4 소비자는 바깥 읽기 결과의 contracts를 쓴다.
+확인됨 상태는 없다. 사용 가능 판정의 contracts()도 HC-181·236 제안 근거다.
+
+### 16.3 RESULT 헤더와 셀
+
+`ResultHeader::from_availability(&availability)`로 기대 헤더를 정해
+`ResultFile::parse(bytes, header)`에 전달한다. Results 사용 가능이면 SourceLocator,
+그 밖에는 Original이다. 호출자가 이미 판정을 보관했다면 enum을 직접 전달할 수 있다.
+해석기는 하나이며 CSV 헤더를 보고 모드를 고르지 않는다. Original은 기존 아홉 열,
+SourceLocator는 끝에 SourceLine을 더한 정확히 열 개의 열이다. 서로의 헤더를 주면
+형태 오류다. 기존 fixture는 Original을 명시한다.
+
+정상 Row의 `source_line`은 선택 SourceLine이다. 빈 셀은 제공 안 됨, 앞자리 0 없는
+양의 십진 글자는 값이다. 다른 글자는 `InvalidSourceLine { span, evidence }` 행 문제와
+원문 셀로 남으며 Row 및 values()의 아홉 값은 유지된다. 이 문제는
+BrokenLinesPresent 한계에도 반영한다. header/UTF-8 형태 오류와 행 문제의 근거에는
+기존 목록 및 HC-181·236·240의 ProposedUnverified가 있다. 해시가 없어도 줄 번호 값은
+보존하지만 행 대응에 사용할 수 있다는 뜻은 아니다. RESULT 획득 도구는 여전히 없다.
+
+공용 바이트는 `fixtures/result-locator.csv`, 독립 기대값은 `tests/source_locator.rs`,
+실제 대역 실행 파일 시험은 대역 `tests/locator_contract.rs`다. 모든 값은 가짜이며
+대역 README의 고정 값 표를 따른다.

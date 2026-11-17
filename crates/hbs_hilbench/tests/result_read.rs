@@ -30,9 +30,12 @@ fn lines(file: &ResultFile) -> Vec<&ResultLine> {
 }
 
 fn check_partition(bytes: &[u8]) -> ResultFile {
-    let file = ResultFile::parse(bytes).unwrap();
+    let file = ResultFile::parse(bytes, hbs_hilbench::ResultHeader::Original).unwrap();
     assert_eq!(file.as_bytes(), bytes);
-    assert_eq!(file, ResultFile::parse(bytes).unwrap());
+    assert_eq!(
+        file,
+        ResultFile::parse(bytes, hbs_hilbench::ResultHeader::Original).unwrap()
+    );
     let mut end = 0;
     let mut joined = Vec::new();
     for part in &file.parts {

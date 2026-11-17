@@ -471,6 +471,7 @@ fn shape_kind(problem: &crate::ShapeProblem) -> &'static str {
         ExpectedInteger => "ExpectedInteger",
         ExpectedNonnegativeInteger => "ExpectedNonnegativeInteger",
         ExpectedPositiveInteger => "ExpectedPositiveInteger",
+        ExpectedSha256 => "ExpectedSha256",
         EventSequenceGap => "EventSequenceGap",
         ExpectedNumber => "ExpectedNumber",
         JobIdMismatch => "JobIdMismatch",

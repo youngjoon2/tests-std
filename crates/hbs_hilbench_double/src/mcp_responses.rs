@@ -150,6 +150,10 @@ fn data(scenario: &str) -> String {
     if scenario != "mcp-no-message" {
         location.insert(0, (MESSAGE, r#""placeholder-location-error""#));
     }
+    let locator_line = crate::locator::line(scenario, 5).to_string();
+    if crate::locator::enabled(scenario) {
+        location.push(("source_line", &locator_line));
+    }
     let errors = if scenario == "mcp-empty-errors" {
         "[]".to_owned()
     } else {
@@ -162,6 +166,10 @@ fn data(scenario: &str) -> String {
             r#"{"placeholder-sample":"placeholder-only"}"#,
         ),
     ];
+    let locator_hash = crate::locator::hash(scenario).to_string();
+    if crate::locator::enabled(scenario) {
+        fields.push(("script_sha256", &locator_hash));
+    }
     if scenario != "mcp-no-truncated" {
         fields.push((
             TRUNCATED,

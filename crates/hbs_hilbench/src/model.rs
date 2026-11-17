@@ -46,6 +46,7 @@ impl KbId {
 pub enum ContractStatus {
     DocumentedUnverified,
     AssumedUnverified,
+    ProposedUnverified,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

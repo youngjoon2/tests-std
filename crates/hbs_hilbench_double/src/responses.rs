@@ -109,10 +109,19 @@ fn capabilities(scenario: &str) -> String {
     } else {
         r#"{"placeholder-feature":{"placeholder-value":"placeholder-supported"}}"#
     };
+    let features = if crate::locator::enabled(scenario) {
+        format!(
+            "{},\"source_locator\":{}}}",
+            &features[..features.len() - 1],
+            crate::locator::capability(scenario)
+        )
+    } else {
+        features.to_owned()
+    };
     let normal = object(
         &[
             (SCHEMA, r#""placeholder-capabilities-schema""#),
-            (FEATURES, features),
+            (FEATURES, &features),
             ("hbstudio_surrogate", &marker),
         ],
         scenario == "extra-keys",

@@ -1,5 +1,5 @@
 //! Caller-supplied result bytes. This surface never retrieves files or assigns a verdict.
-use crate::{ContractStatus, wire};
+use crate::{ContractStatus, ResultHeader, SourceLine, wire};
 use hbs_catalog::{ContractId, InvalidContractId};
 use hbs_doc::{CsvIssue, LineEnding, Span};
 use std::sync::Arc;
@@ -34,8 +34,8 @@ pub struct ResultFile {
 
 impl ResultFile {
     /// Input errors are data in shape_errors. Err only signals an invalid internal contract ID.
-    pub fn parse(bytes: &[u8]) -> Result<Self, InvalidContractId> {
-        wire::read_result(bytes)
+    pub fn parse(bytes: &[u8], header: ResultHeader) -> Result<Self, InvalidContractId> {
+        wire::read_result(bytes, header)
     }
 
     pub fn as_bytes(&self) -> &[u8] {
@@ -73,6 +73,7 @@ pub struct ResultLine {
     pub kind: ResultLineKind,
     pub cells: Vec<ResultCell>,
     pub problems: Vec<ResultLineProblem>,
+    pub source_line: Option<SourceLine>,
 }
 
 impl ResultLine {
@@ -109,8 +110,15 @@ pub struct ResultCell {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ResultLineProblem {
-    ColumnCount { expected: usize, actual: usize },
+    ColumnCount {
+        expected: usize,
+        actual: usize,
+    },
     Csv(CsvIssue),
+    InvalidSourceLine {
+        span: Span,
+        evidence: ResultEvidence,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
