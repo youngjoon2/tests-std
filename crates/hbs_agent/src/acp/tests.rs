@@ -1,7 +1,134 @@
-// Small deterministic malformed-input survey; no external generator/runtime.
+// Deterministic malformed-input survey and in-flight request boundary.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use super::*;
+use hbs_rpc as test_rpc;
 use hbs_rpc::Message;
+#[path = "../../../hbs_rpc/tests/support/bounded.rs"]
+mod bounded;
+
+#[test]
+fn sixteen_inflight_peer_requests_are_accepted_but_seventeenth_closes_input() {
+    if bounded::supervise("acp-tests") {
+        return;
+    }
+    bounded::block_on(async {
+        use futures::StreamExt;
+        let (mut client, mut events) = Client::launch(Launch {
+            executable: std::env::current_exe().unwrap(),
+            args: [
+                "--exact",
+                "acp::tests::request_limit_peer",
+                "--nocapture",
+                "--quiet",
+            ]
+            .map(Into::into)
+            .into(),
+            workspace: bounded::directory("request-limit"),
+        })
+        .await
+        .unwrap();
+        // hbs_agent interface, permission section: 16 *in-flight* requests,
+        // independent of the eight undecided permissions. Model the first 15
+        // uncompleted writes explicitly, avoiding nondeterministic pipe filling
+        // and relying on neither writer speed nor large input/sleep.
+        assert_eq!(MAX_PEER_REQUESTS, 16);
+        {
+            let mut state = lock(&client.state);
+            state.phase = Phase::Ready;
+            state.session = Some(SessionInfo {
+                id: "s".into(),
+                response: response(r#"{"sessionId":"s"}"#),
+            });
+            state.active = Some(Active {
+                response: futures::future::pending().boxed().shared(),
+                cancelled: false,
+            });
+            for id in 1..16 {
+                state.peer_ids.insert(
+                    Id::Number(id.to_string()),
+                    Some(futures::future::pending().boxed().shared()),
+                );
+            }
+            state
+                .connection()
+                .unwrap()
+                .notify("fixture/go", None)
+                .unwrap();
+        }
+        loop {
+            if let Event::Permission {
+                permission,
+                resolution,
+            } = events.next().await.unwrap()
+            {
+                assert_eq!(permission.request.field("id").unwrap().get(), "16");
+                assert!(matches!(resolution, Resolution::AwaitingDecision));
+                break;
+            }
+        }
+        assert_eq!(lock(&client.state).peer_ids.len(), 16);
+        assert!(matches!(lock(&client.state).phase, Phase::Ready));
+        let overflow = events.next().await.unwrap();
+        assert!(
+            matches!(overflow, Event::RequestLimit(ref m) if m.field("id").unwrap().get() == "17"),
+            "{overflow:?}"
+        );
+        assert_eq!(lock(&client.state).peer_ids.len(), 16);
+        assert!(matches!(lock(&client.state).phase, Phase::Failed));
+        assert!(matches!(
+            client.prompt(&[]),
+            Err(Error {
+                kind: ErrorKind::WrongPhase,
+                ..
+            })
+        ));
+        // Check the actual transport writer, not only the ACP phase gate.
+        assert!(matches!(
+            lock(&client.state)
+                .connection()
+                .unwrap()
+                .notify("fixture/probe", None),
+            Err(hbs_rpc::Error {
+                kind: hbs_rpc::ErrorKind::Closed,
+                ..
+            })
+        ));
+        // EOF must be visible to the peer before explicit client cleanup.
+        loop {
+            if let Event::UnknownNotification(message) = events.next().await.unwrap()
+                && message.field("method").unwrap().get() == "\"fixture/eof\""
+            {
+                break;
+            }
+        }
+        let mut connection = lock(&client.state).connection.take().unwrap();
+        assert_eq!(connection.wait().await.unwrap().code, Some(0));
+        connection.terminate().await.unwrap();
+    });
+}
+
+#[test]
+fn request_limit_peer() {
+    use std::io::{BufRead, Write};
+    // No new env variable: only the exact supervised fixture invocation reads.
+    if !std::env::args().any(|arg| arg == "acp::tests::request_limit_peer") {
+        return;
+    }
+    let mut input = std::io::stdin().lock();
+    let mut line = String::new();
+    assert_ne!(input.read_line(&mut line).unwrap(), 0);
+    for id in [16, 17] {
+        println!(
+            r#"{{"jsonrpc":"2.0","id":{id},"method":"session/request_permission","params":{{"sessionId":"s","toolCall":{{"toolCallId":"synthetic","kind":"edit","locations":[]}},"options":[{{"optionId":"yes","name":"Once","kind":"allow_once"}}]}}}}"#
+        );
+    }
+    std::io::stdout().flush().unwrap();
+    line.clear();
+    assert_eq!(input.read_line(&mut line).unwrap(), 0);
+    println!(r#"{{"jsonrpc":"2.0","method":"fixture/eof"}}"#);
+    std::io::stdout().flush().unwrap();
+    std::process::exit(0);
+}
 
 fn response(body: &str) -> Message {
     Message::parse(format!(r#"{{"jsonrpc":"2.0","id":1,"result":{body}}}"#).as_bytes()).unwrap()

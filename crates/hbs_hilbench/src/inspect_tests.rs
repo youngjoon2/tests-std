@@ -1,20 +1,22 @@
-//! T027 test-only peer. No installed hilbench, desktop, network, sleep or timer.
+//! T027 test-only peer. No installed hilbench, desktop, network or sleep.
 #![allow(clippy::unwrap_used)]
 use super::*;
-use futures::{Future, StreamExt, executor::block_on, future::poll_fn};
+use futures::{Future, StreamExt, future::poll_fn};
+use hbs_rpc as test_rpc;
+#[path = "../../hbs_rpc/tests/support/bounded.rs"]
+pub(crate) mod bounded;
+use bounded::block_on;
 use hbs_rpc::{Environment, Event, LaunchSpec, MessageKind, Termination, mcp::*};
 use serde_json::{Value, json};
 use std::{
     io::{self, BufRead, Write},
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
     task::{Context, Poll},
 };
 
 const INIT: &str = r#"{"protocolVersion":"2025-11-25","capabilities":{"tools":{"listChanged":true}},"serverInfo":{"name":"FAKE-ONLY","version":"1"}}"#;
 const TOOL: &str = include_str!("../fixtures/inspect-tool.json");
 const EMPTY: &str = include_str!("../fixtures/inspect-empty.json");
-static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn plan() -> Value {
     // Independent hand-written HC-209 descriptor, HC-207/208/211 envelope.
@@ -143,14 +145,7 @@ pub(crate) struct Fixture {
 }
 impl Fixture {
     pub(crate) fn start(plan: Value) -> Self {
-        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../target/inspect-tests")
-            .join(format!(
-                "{}-{}",
-                std::process::id(),
-                SERIAL.fetch_add(1, Ordering::Relaxed)
-            ));
-        Self::start_at(plan, directory)
+        Self::start_at(plan, bounded::directory("peer"))
     }
     pub(crate) fn start_at(plan: Value, directory: PathBuf) -> Self {
         std::fs::create_dir_all(&directory).unwrap();
@@ -311,6 +306,9 @@ fn launch_spec_and_lexical_paths_are_exact_without_process_or_file_reads() {
 
 #[test]
 fn prepare_once_and_inspect_drive_ping_and_retain_request_and_raw_response() {
+    if bounded::supervise("inspect-tests") {
+        return;
+    }
     // AC2/3/5/10/11/12: ping gates both initialize and the inspect response.
     let mut input = plan();
     input["ping"] = true.into();
@@ -384,6 +382,9 @@ fn prepare_once_and_inspect_drive_ping_and_retain_request_and_raw_response() {
 
 #[test]
 fn bad_paths_never_reach_server() {
+    if bounded::supervise("inspect-tests") {
+        return;
+    }
     // HC-210 / AC4: preflight rejection, no file read or network substitute.
     let mut fixture = Fixture::start(plan());
     fixture.prepare().unwrap();
@@ -408,6 +409,9 @@ fn bad_paths_never_reach_server() {
 
 #[test]
 fn tool_checks_preserve_list_and_distinguish_rpc_from_domain_duplicates() {
+    if bounded::supervise("inspect-tests") {
+        return;
+    }
     // HC-209 / FB-9: malformed opaque properties are this module's error;
     // duplicate descriptor/list keys retain T026 InvalidResult unchanged.
     for (list, expected) in [
@@ -514,6 +518,9 @@ fn tool_checks_preserve_list_and_distinguish_rpc_from_domain_duplicates() {
 
 #[test]
 fn initialization_failures_remain_unavailable_with_original_mcp_reason() {
+    if bounded::supervise("inspect-tests") {
+        return;
+    }
     // HC-163/192; AC2. No alternate protocol attempt, enumeration or call.
     for mode in ["reject", "version", "shape", "exit", "capability"] {
         let mut input = plan();
@@ -576,6 +583,9 @@ fn initialization_failures_remain_unavailable_with_original_mcp_reason() {
 
 #[test]
 fn call_failures_preserve_original_mcp_results_and_never_resend() {
+    if bounded::supervise("inspect-tests") {
+        return;
+    }
     // AC5/6: T026 duplicate failures must not become domain parser errors.
     for mode in [
         "reject",
@@ -666,6 +676,9 @@ async fn seen(events: &mut McpEvents) {
 
 #[test]
 fn silence_remains_pending_until_close_or_caller_abandonment_without_retry() {
+    if bounded::supervise("inspect-tests") {
+        return;
+    }
     // No timer/sleep. Peer acknowledgement is the barrier before Pending.
     // HC-163/192/193, I7/I8, ST-3, AC3/5/12.
     let mut input = plan();
