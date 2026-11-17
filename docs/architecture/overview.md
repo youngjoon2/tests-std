@@ -55,6 +55,7 @@ hbstudio 구조 가운데 매니저가 고정하는 부분(계층, 모듈의 책
 | 순수 | `hbs_catalog` | 명령 지식의 내부 모델: 이름·alias·허용 키·lifecycle·effect·KB 카드, 버전 식별, "알려짐/제공 안 됨/미검증" 구분, 명령 검색 | hilbench JSON 형식 다루기, 빠진 값 채우기 | dev-a |
 | 순수 | `hbs_plan` | 실행 모델: 실행 순서, 행 분류, 공유 관측 창(규칙과 결정 행), Wait, 증거 종류, 지속 자원, context 흐름, 편집 영향, Studio 검사 | 이름으로 추론, 실측 시간 다루기 | dev-a |
 | 순수 | `hbs_debug` | 디버그 세션 상태, breakpoint, 정지 지점, 계획 재생 | IO | dev-a |
+| 순수 | `hbs_script` | 저작 형식(ADR 0014): 무손실 해석·직렬화, CSV 생성과 대응표(생성 CSV의 줄 ↔ 형식의 줄, WindowTime이 어디서 왔는지) | 명령 지식·실행 모델 참조, 시간 의미 계산, 파일 IO | 코어·연동 |
 | IO | `hbs_rpc` | 자식 프로세스 실행 규칙(argv만, 실제 exe, 콘솔 창 없음), 줄 단위 JSON-RPC, MCP 연결 | 도메인 지식 | dev-a |
 | IO | `hbs_hilbench` | hilbench 클라이언트: 조회, 검사, job 수명, 결과 읽기. 가정한 인자·도구 이름·JSON 필드·결과 파일 형식은 이 안의 한 모듈에만 둔다 | 시작·취소 재전송, hilbench 프로세스 강제 종료, 기본값 채우기 | dev-a |
 | IO | `hbs_agent` | ACP 클라이언트, 에이전트 3종(Claude·Codex·Copilot), 권한 정책, 작업공간과 변경 제안 | hilbench 실행 기능 접근, 토큰 취급, 사용자 파일 쓰기 | dev-a |
