@@ -100,6 +100,12 @@ fn summary_schema_defects_disable_only_summary_and_preserve_all_other_calls() {
                 && ready.cancel.is_ok()
         );
         assert!(ready.summary.is_err());
+        assert_contracts(ready.summary_contracts);
+        if defect == "argument" {
+            assert!(
+                matches!(&ready.summary, Err(UnavailableReason::ArgumentAbsent(key)) if key == "job_id")
+            );
+        }
         let error = f
             .session
             .result_summary(&observed("passed", "FAKE-ONLY-id"))

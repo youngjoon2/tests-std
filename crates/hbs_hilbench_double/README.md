@@ -334,7 +334,7 @@ stderr로 진단하고 계속한다. 위 "빠진 ID" 규칙은 `initialize`, `to
 (exit 64, stderr 쓰기까지 실패하면 74). 서버는 타임아웃, sleep, 재시도,
 강제 종료, 별도 shutdown 메서드를 사용하지 않는다.
 
-`mcp-no-tools`는 `tools/list` 응답 뒤에
+`mcp-no-tools`, `mcp-no-path`, `mcp-extra-required`, `mcp-duplicate-properties`는 `tools/list` 응답 뒤에
 `notifications/placeholder-ready-boundary` 알림, ID가 `placeholder-ready-ping`인
 서버 `ping`을 이 순서로 보낸다. 그 ID의 `result:{}`를 실제로 받아야
 `notifications/placeholder-ready-confirmed` 알림을 한 번 보낸다. 알림에는
@@ -345,6 +345,10 @@ stderr로 진단하고 계속한다. 위 "빠진 ID" 규칙은 `initialize`, `to
 소비하지 않는다. 따라서 ping 응답은 반드시 준비 반환 뒤에 나가고, 확인 알림은
 명시적 close 전에 대역이 그 응답을 받았다는 증거다. 종료 상태를 읽는 시점이나
 정해진 시간 동안 프로세스가 살아 있다는 관찰에 기대지 않는다.
+
+목록에 없는 실행 도구 넷의 호출은 `-32602`, `Unknown tool`로 거절한다.
+목록에 있으나 schema 주입이 있는 도구의 직접 호출은 기존 인자 검사를 따른다.
+클라이언트는 schema가 맞지 않으면 호출 전에 기능을 사용 불가로 둔다(HC-216).
 
 ### MCP 응답의 출처
 
@@ -501,13 +505,35 @@ artifact/log 도구의 이름과 인자도 가정하지 않는다(HC-216, Q-55·
 
 ### job 시나리오
 
-다음 27개 접미사의 대상 이외 메시지는 정상과 같다. 같은 시나리오와 메시지
+기존 27개와 T048에서 더한 10개 접미사의 대상 이외 메시지는 정상과 같다. 같은 시나리오와 메시지
 순서는 실행마다 같은 바이트를 낸다. 요청 ID와 조회의 job ID만 응답에 들어간다.
 아래 기대는 계약을 받는 층이 해야 할 처리이며 이 대역 자체 시험이 그 층의
-구현까지 확인했다는 뜻은 아니다. 해석기를 연결하는 끝에서 끝까지 시험은 R7이다.
+구현까지 확인했다는 뜻은 아니다. 해석기를 연결하는 끝에서 끝까지 시험은
+`tests/run_contract.rs`(T048)다.
+
+조회·검사·실행 계약 및 직접 job 시험은 `tests/support/bounded.rs`의 시험 전용
+감독 아래에서 돈다. 시험 하나의 응답·사건·정리 전체 상한은 60초이며,
+작업자는 stdin 장벽 뒤 Windows Job에 속한 다음에만 대역을 띄운다.
+정상 대역 종료는 stdin EOF와 종료 대기다. 작업자 실패나 무응답 때 감독이
+자신의 Job만 회수한다(회수 상한 10초). 제품의 Cooperative 정책은 바뀌지 않는다.
+작업자의 stdout/stderr는 파일로 직접 가고, 감독은 종료 뒤 마지막 64 KiB만
+진단으로 읽는다. 출력량이나 사건 큐 소비 속도가 시험 결과를 바꾸지 않는다.
+실제 시험 진입 기록이 없으면 exit 0이어도 실패한다(TS-11, T056).
+폴더는 `target` 아래 배타적으로 새로 만들고 충돌 시 다음 이름을 고른다.
+이전 폴더를 열거나 지우지 않으며 성공한 시험의 폴더는 지운다(TS-12).
 
 | 파일 이름의 시나리오 접미사 | 대상·출력 | 근거 | 받는 층의 기대 |
 |---|---|---|---|
+| `job-start-tool-error-envelope` | 시작: `isError:true`, `ok:false`, code `placeholder-tool-refusal`, message `placeholder-job-error-message` | HC-219 | 해석기: `NotStarted`, 오류 원문 유지 |
+| `job-start-tool-error-success` | 시작: `isError:true`, 정상 `ok:true` envelope | HC-219 | 해석기: 도구 실패 증거를 가진 `Unknown`, 시작됨으로 만들지 않음 |
+| `job-get-exit` | 조회: 응답 없이 exit 17 | HC-097·HC-220 | 해석기: `Failed(Mcp(NoResponse))`, job terminal 증거 아님 |
+| `job-cancel-rpc-error` | 취소: JSON-RPC `-32000`, message `placeholder-job-cancel-error` | HC-222 | 해석기: `Unknown(Mcp(Rejected))`, 재전송 없음 |
+| `job-summary-exit` | terminal 뒤 요약: 응답 없이 exit 17 | HC-223 | 해석기: `Failed(Mcp(NoResponse))` |
+| `job-cancel-rejected` | 취소: `ok:false`, code `unknown_job`, message `placeholder-job-error-message` | HC-222 | 해석기: `Rejected`, 오류 원문 유지 |
+| `job-get-error` | 조회: `ok:false`, code `placeholder-query-error`, message `placeholder-job-error-message` | HC-220 | 해석기: `Envelope`, 찾지 못함과 구별 |
+| `job-terminal-error` | 모든 조회: `status:"error"`, 받은 job ID, `exit_code:0`; 정상 요약 | HC-096·HC-220·HC-224 | 해석기: terminal, 요약의 `JobNotPassed(error)`와 `run.passed:true` 모두 유지 |
+| `job-queued` | 모든 조회: `status:"queued"`, 받은 job ID, 진행·종료 코드 없음 | HC-096·HC-220 | 해석기: active, terminal 전 요약은 로컬 거절 |
+| `job-summary-no-id` | 목록: 요약 도구의 `properties:{}`, 나머지는 정상 | HC-216·HC-223, T048 결정 8 | 준비: 요약 `ArgumentAbsent("job_id")`와 요약 근거 목록. 다른 네 기능 유지 |
 | `job-busy` | 시작: `ok:false`, code `busy` | HC-103·HC-218, 문서 04 §5 L71 | 해석기: busy, 모델: 기존 job 종료·자동 재시작 없음 |
 | `job-start-exit` | 시작: 답 없이 exit 17 | HC-099·HC-219 | 접점 10: 응답 없이 끝남, 해석기·모델: 결과 불명·새 실행 차단 |
 | `job-start-silent` | 시작: 답 없이 EOF까지 입력을 받음 | HC-099·HC-219 | 접점 10: 응답 없음, 해석기·모델: 결과 불명·재전송 없음 |

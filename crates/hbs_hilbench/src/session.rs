@@ -127,6 +127,8 @@ pub struct SessionReady {
     pub get: Result<RawJson, UnavailableReason>,
     pub cancel: Result<RawJson, UnavailableReason>,
     pub summary: Result<RawJson, UnavailableReason>,
+    /// Basis for summary availability, also when no summary call can be made.
+    pub summary_contracts: &'static [Contract],
     pub tool_list: Arc<ToolList>,
     pub contracts: &'static [Contract],
 }
@@ -203,6 +205,7 @@ impl Session {
             get: wire::feature_tool(&list, Feature::Get),
             cancel: wire::feature_tool(&list, Feature::Cancel),
             summary: wire::feature_tool(&list, Feature::Summary),
+            summary_contracts: Feature::Summary.contracts(),
             tool_list: list,
             contracts: wire::session_contracts(),
         })

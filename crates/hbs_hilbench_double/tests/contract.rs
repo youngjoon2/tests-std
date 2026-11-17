@@ -3,44 +3,18 @@
 // No client fixtures, wire internals, or response-generation code are imported.
 #![allow(clippy::expect_used)]
 
+#[path = "support/bounded.rs"]
+mod bounded;
+#[path = "support/directory.rs"]
+mod directory;
+
 use hbs_catalog::{Command, Coverage, Evidence, Knowledge, KnowledgeStatus, Lookup, NameSource};
 use hbs_hilbench::{
     Contract, ContractStatus, Error, ErrorKind, KbId, KnowledgeSnapshot, Query, Reply, Request,
     SearchCoverage, ShapeProblem, Surrogate,
 };
 use std::fs;
-use std::future::Future;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::task::{Context, Poll, Wake, Waker};
-use std::thread;
-
-struct Notify(thread::Thread);
-
-impl Wake for Notify {
-    fn wake(self: Arc<Self>) {
-        self.0.unpark();
-    }
-    fn wake_by_ref(self: &Arc<Self>) {
-        self.0.unpark();
-    }
-}
-
-// TS-6: wait for the RPC future's completion event, with no sleep or retry.
-fn complete<F: Future>(future: F) -> F::Output {
-    let waker = Waker::from(Arc::new(Notify(thread::current())));
-    let mut context = Context::from_waker(&waker);
-    let mut future = std::pin::pin!(future);
-    loop {
-        match future.as_mut().poll(&mut context) {
-            Poll::Ready(result) => return result,
-            Poll::Pending => thread::park(),
-        }
-    }
-}
-
-static NEXT_DIRECTORY: AtomicUsize = AtomicUsize::new(0);
+use std::path::PathBuf;
 
 struct Double {
     directory: PathBuf,
@@ -50,16 +24,7 @@ struct Double {
 
 impl Double {
     fn new(scenario: &str) -> Self {
-        let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .expect("crates")
-            .parent()
-            .expect("workspace");
-        let directory = workspace.join("target").join(format!(
-            "계약 시험 {} {}",
-            std::process::id(),
-            NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed)
-        ));
+        let directory = directory::new("계약 시험");
         let cwd = directory.join("작업 폴더");
         fs::create_dir_all(&cwd).expect("create only the isolated target directory");
         let stem = if scenario == "normal" {
@@ -95,14 +60,16 @@ impl Double {
             format!("{:?}", request.launch_spec().termination),
             "Cooperative"
         );
-        complete(request.execute())
+        bounded::block_on(request.execute())
     }
 }
 
 impl Drop for Double {
     fn drop(&mut self) {
         // Constructed solely beneath this worktree's target, never a supplied path.
-        fs::remove_dir_all(&self.directory).expect("remove own completed test directory");
+        if !std::thread::panicking() {
+            fs::remove_dir_all(&self.directory).expect("remove own completed test directory");
+        }
     }
 }
 
@@ -541,6 +508,9 @@ fn assert_error(scenario: &str, index: usize, expected: Expected, error: &Error)
 
 #[test]
 fn every_scenario_runs_all_five_queries_against_independent_contract_expectations() {
+    if bounded::supervise() {
+        return;
+    }
     for &(scenario, expected) in MATRIX {
         let double = Double::new(scenario);
         for (index, query) in queries().into_iter().enumerate() {
@@ -565,6 +535,9 @@ fn every_scenario_runs_all_five_queries_against_independent_contract_expectation
 
 #[test]
 fn normal_snapshot_exposes_unverified_values_absence_and_alias_collisions() {
+    if bounded::supervise() {
+        return;
+    }
     let double = Double::new("normal");
     let Reply::Capabilities(capabilities) =
         double.execute(Query::Capabilities).expect("capabilities")
@@ -632,6 +605,9 @@ fn normal_snapshot_exposes_unverified_values_absence_and_alias_collisions() {
 
 #[test]
 fn unknown_scenario_preserves_double_stderr_and_exit_64() {
+    if bounded::supervise() {
+        return;
+    }
     // README "지원하지 않는 요청과 오류", interface 7 §4: empty comes before exit.
     let double = Double::new("placeholder-unknown");
     let error = double
@@ -655,6 +631,9 @@ fn unknown_scenario_preserves_double_stderr_and_exit_64() {
 
 #[test]
 fn invalid_executables_are_rejected_before_launch_with_unavailable_diagnostics() {
+    if bounded::supervise() {
+        return;
+    }
     let double = Double::new("normal");
     let shim = double.directory.join("hbs_hilbench_double.cmd");
     // Existing file ensures this tests ScriptShim, not a missing path.

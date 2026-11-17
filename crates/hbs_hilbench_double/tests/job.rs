@@ -2,17 +2,20 @@
 // T037: direct stdio assertions from HC-215..224, without client code or types.
 #![allow(clippy::expect_used)]
 
+#[path = "support/bounded.rs"]
+mod bounded;
+#[path = "support/directory.rs"]
+mod directory;
+
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-static NEXT_DIRECTORY: AtomicUsize = AtomicUsize::new(0);
 const START: &str = "hilbench_start_run";
 const GET: &str = "hilbench_get_job";
 const CANCEL: &str = "hilbench_cancel_job";
@@ -31,17 +34,7 @@ struct Peer {
 
 impl Peer {
     fn new(scenario: &str) -> Self {
-        let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .expect("crates directory")
-            .parent()
-            .expect("workspace directory");
-        let directory = workspace.join("target").join(format!(
-            "JOB 대역 시험 {} {}",
-            std::process::id(),
-            NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&directory).expect("create own target directory");
+        let directory = directory::new("JOB 대역 시험");
         let mut executable = directory.join(format!("hbs_hilbench_double-{scenario}"));
         if !std::env::consts::EXE_EXTENSION.is_empty() {
             executable.set_extension(std::env::consts::EXE_EXTENSION);
@@ -204,7 +197,9 @@ impl Drop for Peer {
         if let Some(errors) = self.errors.take() {
             let _ = errors.join();
         }
-        fs::remove_dir_all(&self.directory).expect("remove only own target directory");
+        if !std::thread::panicking() {
+            fs::remove_dir_all(&self.directory).expect("remove only own target directory");
+        }
     }
 }
 
@@ -263,61 +258,9 @@ fn assert_rpc_error(response: &Value, code: i64) {
     assert!(response.get("result").is_none());
 }
 
-// Test-only direct-member slices preserve duplicates erased by serde_json::Value.
-fn raw_parts(source: &str, delimiter: u8) -> Vec<&str> {
-    let mut result = Vec::new();
-    let (mut depth, mut quoted, mut escaped, mut start) = (0, false, false, 0);
-    for (at, byte) in source.bytes().enumerate() {
-        if quoted {
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == b'"' {
-                quoted = false;
-            }
-        } else {
-            match byte {
-                b'"' => quoted = true,
-                b'{' | b'[' => depth += 1,
-                b'}' | b']' => depth -= 1,
-                byte if byte == delimiter && depth == 0 => {
-                    result.push(source[start..at].trim());
-                    start = at + 1;
-                }
-                _ => {}
-            }
-        }
-    }
-    if !source[start..].trim().is_empty() {
-        result.push(source[start..].trim());
-    }
-    result
-}
-
-fn raw_members<'a>(source: &'a str, key: &str) -> Vec<&'a str> {
-    let source = source.trim();
-    assert!(
-        serde_json::from_str::<Value>(source)
-            .expect("valid object")
-            .is_object()
-    );
-    raw_parts(&source[1..source.len() - 1], b',')
-        .into_iter()
-        .filter_map(|part| {
-            let pair = raw_parts(part, b':');
-            assert_eq!(pair.len(), 2);
-            let name: String = serde_json::from_str(pair[0]).expect("member name");
-            (name == key).then_some(pair[1])
-        })
-        .collect()
-}
-
-fn raw_member<'a>(source: &'a str, key: &str) -> &'a str {
-    let members = raw_members(source, key);
-    assert_eq!(members.len(), 1, "one {key} member");
-    members[0]
-}
+#[path = "support/raw.rs"]
+mod raw;
+use raw::{raw_member, raw_members};
 
 fn assert_tools(response: &Value, scenario: &str) {
     // HC-216 and T037 decision 1; schema types/required are the double's choices.
@@ -499,6 +442,9 @@ fn invalid_arguments_keep_connection(peer: &mut Peer) {
 
 #[test]
 fn normal_lifecycle_has_strict_inputs_opaque_ids_and_terminal_summary() {
+    if bounded::supervise() {
+        return;
+    }
     let mut peer = Peer::new("normal");
     for name in [START, GET, CANCEL, SUMMARY] {
         let args = if name == START {
@@ -560,6 +506,9 @@ fn normal_lifecycle_has_strict_inputs_opaque_ids_and_terminal_summary() {
 
 #[test]
 fn normal_cancel_has_an_active_transition_and_does_not_reset_when_repeated() {
+    if bounded::supervise() {
+        return;
+    }
     // A second normal process is necessary to cover cancellation before
     // terminal independently of the successful terminal/summary branch.
     let mut peer = Peer::new("normal");
@@ -712,6 +661,9 @@ fn complete_scenario(peer: &mut Peer, scenario: &str) {
 
 #[test]
 fn each_job_injection_has_one_process_and_keeps_other_messages_normal() {
+    if bounded::supervise() {
+        return;
+    }
     for scenario in SCENARIOS {
         let mut peer = Peer::new(scenario);
         peer.initialize();
@@ -737,7 +689,16 @@ fn each_job_injection_has_one_process_and_keeps_other_messages_normal() {
             continue;
         }
         let started = peer.call(START, start_args());
-        assert_start_scenario(scenario, &started);
+        if matches!(*scenario, "job-no-tools" | "job-no-start") {
+            assert_rpc_error(&started.1, -32602);
+            assert_eq!(started.1["error"]["message"], "Unknown tool");
+            if *scenario == "job-no-tools" {
+                peer.finish(0);
+                continue;
+            }
+        } else {
+            assert_start_scenario(scenario, &started);
+        }
         if *scenario == "job-cancel-exit" {
             // HC-222: no cancellation response and no retry.
             peer.send_request(
@@ -821,6 +782,9 @@ fn each_job_injection_has_one_process_and_keeps_other_messages_normal() {
 
 #[test]
 fn reconnect_uses_a_fresh_fixed_sequence_without_shared_state_or_files() {
+    if bounded::supervise() {
+        return;
+    }
     // HC-097/168, document 04 section 5 L76, T037/M6 decision 5. A's
     // terminal progress is deliberately NOT transferred to process B.
     let mut first = Peer::new("job-reconnect");
@@ -862,6 +826,9 @@ fn reconnect_uses_a_fresh_fixed_sequence_without_shared_state_or_files() {
 
 #[test]
 fn duplicate_oracle_counts_only_direct_members_in_the_same_object() {
+    if bounded::supervise() {
+        return;
+    }
     // Guard the raw oracle against the T029 review failure: two keys in
     // different objects must not accidentally satisfy a duplicate assertion.
     assert_eq!(
@@ -883,4 +850,30 @@ fn duplicate_oracle_counts_only_direct_members_in_the_same_object() {
         raw_members(r#"{"text":"{,:}\"","data":{"text":"nested"}}"#, "text"),
         [r#""{,:}\"""#]
     );
+}
+
+#[test]
+fn unadvertised_execution_tools_are_unknown_tools() {
+    if bounded::supervise() {
+        return;
+    }
+    // T037 F1 / README: direct calls, independent of the client-side gate.
+    for scenario in ["job-no-tools", "job-no-start", "mcp-no-tools", "mcp-busy"] {
+        let mut peer = Peer::new(scenario);
+        peer.initialize();
+        for tool in [START, GET, CANCEL, SUMMARY] {
+            if scenario == "job-no-start" && tool != START {
+                continue;
+            }
+            let arguments = if tool == START {
+                start_args()
+            } else {
+                job_args(JOB)
+            };
+            let (_, response) = peer.call(tool, arguments);
+            assert_rpc_error(&response, -32602);
+            assert_eq!(response["error"]["message"], "Unknown tool");
+        }
+        peer.finish(0);
+    }
 }
