@@ -344,12 +344,12 @@ try {
     Invoke-Checked 'cargo' @('fmt', '--all', '--', '--check')
 
     Start-Stage 'clippy'
-    Invoke-Checked 'cargo' @('clippy', '--workspace', '--all-targets', '--all-features', '--locked', '-j', '4',
+    Invoke-Checked 'cargo' @('clippy', '--workspace', '--all-targets', '--all-features', '--locked', '-j', '2',
         '--target-dir', (Join-Path $script:TreeRoot 'target'), '--', '-D', 'warnings',
         '-D', 'clippy::unwrap_used', '-D', 'clippy::expect_used', '-D', 'clippy::dbg_macro', '-D', 'clippy::todo')
 
     Start-Stage 'tests'
-    Invoke-Checked 'cargo' @('test', '--workspace', '--all-features', '--locked', '-j', '4', '--target-dir', (Join-Path $script:TreeRoot 'target'))
+    Invoke-Checked 'cargo' @('test', '--workspace', '--all-features', '--locked', '-j', '2', '--target-dir', (Join-Path $script:TreeRoot 'target'))
 
     Start-Stage 'dependencies'
     Write-Host '> cargo metadata --format-version 1 --all-features --locked'
