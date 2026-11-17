@@ -81,17 +81,99 @@ fn prepare(document: &Document, catalog: Option<&Catalog>) -> Plan {
 
 ## 3. 계산 근거와 표시
 
-`Basis`는 다음 세 항목을 분리한다. 각 목록은 처음 쓰인 순서이며 같은 항목의 중복을 제거한다.
+`Basis`는 다음 세 항목을 분리한다. 세 목록 모두 같은 항목의 중복이 없다. 목록의 순서는 약속하지 않으며, 화면은 자기 기준으로 정렬한다. 아래의 포함·제외 규칙은 계산된 값뿐 아니라 미확정 사실에도 적용한다. 미확정에 이르기까지 적용한 판독·조회·계산 규칙과 근거도 사용한 근거다.
 
-| 항목 | 의미 |
-|---|---|
-| `rules: Vec<Rule>` | 계산에서 사용한 규칙. `Rule::reference()`가 문서 절·줄 및 HC ID를 준다. |
-| `assumptions: Vec<&'static str>` | 문서 읽기와 Studio 계산에 사용한 HC ID. HC-020처럼 문서 명시 해석도 포함한다. 목록의 존재는 실제 연동 확인을 뜻하지 않는다. |
-| `catalog_evidence: Vec<Evidence>` | 조회 비교 정책, 일치한 이름·alias, 공급 분류·대기 성격 등의 근거. 미검증 근거의 HC ID를 보존한다. |
+| 항목 | 포함하는 것 | 포함하지 않는 것 / 보장하지 않는 것 |
+|---|---|---|
+| `rules: Vec<Rule>` | 그 사실을 도출하는 데 적용한 아래 표의 규칙 전부. `Rule::reference()`가 문서 절·줄, HC ID와 Studio 결정의 출처를 준다. | 다른 사실에만 적용한 규칙, 입력 상태 때문에 적용하지 않은 분기, 이름에서 추측한 규칙을 더하지 않는다. |
+| `assumptions: Vec<&'static str>` | 문서 판독·Studio 계산에서 그 사실이 기댄 HC ID 가운데 가정 대장의 상태가 **가정**인 행 전부. 그 사실에 쓰지 않은 가정 행은 넣지 않는다. | **문서 명시** 행은 `Rule::reference()`로 드러낸다. 그 ID가 이 목록에도 있는지 없는지는 약속하지 않는다. 공급값의 `Evidence`에 있다는 이유만으로 HC ID를 자동 복사하지 않으며, 규칙의 참조에 적힌 HC 전체를 복사하는 목록도 아니다. 공급 근거와 같은 ID라도 계산 자체가 기댄 가정이면 이 목록에도 남긴다. |
+| `catalog_evidence: Vec<Evidence>` | 실제 사용한 이름·alias 조회의 비교 정책과 일치 근거, 사용한 공급 분류·역할·증거 종류·대기 성격·키 정보의 근거 전부. `Evidence` 값과 그 안의 미검증 HC ID 목록을 보존한다. | 사용하지 않은 공급 필드나 다른 명령의 근거는 넣지 않는다. 미제공 값의 근거를 만들어 넣거나, 미검증을 확인됨으로 바꾸거나, 문서 판독·Studio 계산의 가정을 공급 근거로 바꾸지 않는다. |
+
+가정 대장 §0의 상태 표를 그대로 사용하며 이 접점이 상태를 재분류하지 않는다. 특히 `assumptions`의 완전성과 정확성은 **가정** 상태 행에 대한 약속이다. 문서 명시 행의 포함 여부가 달라도 그 약속 위반은 아니지만, 포함된 ID를 중복시키면 중복 금지 위반이다. 목록의 존재나 부재는 실제 연동 확인을 뜻하지 않는다.
+
+사실의 근거는 그 사실이 직접 수행한 단계와 이 문서에서 함께 전달하도록 정한 입력 사실의 근거다. 다른 사실에 간접 참조만 두는 경우에는 그 참조를 따라 근거를 읽으며 목록을 전부 복제하지 않는다. 예를 들어 13절의 증거 표현은 공유 관측 근거를 `slot`으로 참조한다. 공급 근거의 HC가 **가정** 상태여도 `catalog_evidence`와 계산 가정의 `assumptions`는 별개 목록이다.
+
+공급된 의미를 기계적으로 읽을 수 있다는 계산 가정은 공급자가 붙인 `Evidence`와 독립적이다. `CatalogClassification`을 적용한 사실은 HC-154에, `CatalogRoles`·`CatalogEvidence`를 적용한 사실은 HC-190에, `CatalogWaitBehavior`를 적용한 사실은 HC-213에 기대므로 해당 ID를 `assumptions`에 싣는다. 값이 미제공이거나 분류·조회가 미확정이어도 적용한 규칙의 가정은 남는다. 공급 근거가 `Evidence::Confirmed`이거나 다른 HC ID를 가진 `Evidence::Unverified`여도 이 계산 가정은 빠지지 않는다. 같은 ID가 공급 근거에도 있으면 두 목록에서 각각의 의미로 보존하며, 한쪽의 존재가 다른 쪽을 대신하지 않는다.
+
+### 3.1 규칙 목록
+
+다음 표는 `Rule`의 모든 갈래다. “실리는 사실”은 규칙을 적용하는 사실을 가리키며, 그 사실의 근거를 함께 전달하는 결과에도 같은 규칙이 남는다. 근거를 합칠 때도 중복은 제거한다. 관측의 네 결정 규칙은 5절의 조건이 충족되어 관측값을 계산할 때 선택한 하나만 실린다.
+
+<!-- rule-reference-table:start -->
+| 이름 | 뜻과 이 문서의 단계 | `reference()` | 실리는 사실 |
+|---|---|---|---|
+| `NumericSlotOrder` | 읽힌 TC#·Sequence의 숫자 순서로 슬롯을 정렬한다(4절). | `문서 03 §1 L8; HC-040, HC-149` | `ExecutionOrder::basis`. 10절의 역할·연결에서 쓰는 숫자 슬롯 순서 근거에도 전달한다. |
+| `FileRowOrder` | 슬롯의 행을 파일 순서로 두되 실행 순서는 Action/Wait에만 적용한다(4·10.2절). | `문서 03 §1 L9; HC-041, HC-149` | `ExecutionOrder::basis`, 슬롯 `action_order`와 `observation`. 관계에서 Action/Wait 순서를 사용하는 이벤트의 `position`과 순서 미확정 그룹의 `order`. |
+| `CatalogClassification` | HC-154에 기대어 이름 조회에서 공급된 분류만 읽고 미제공·모르는 분류를 유지한다(3·7절). | `interfaces.md 4.6; HC-059, HC-154` | 행 `classification`과 그 분류를 쓰는 직접 대기·상한·슬롯·관계·증거·검사 사실. 이 규칙을 적용하거나 그 근거를 전달받은 사실은 HC-154를 `assumptions`에 보존한다. |
+| `WindowTimeInput` | 문서가 판독한 WindowTime 입력을 별도 계획 시간 사실로 읽는다(5절). | `문서 02 §1 L20; HC-187` | 행 `window`. 이를 쓰는 슬롯 `observation`과 WindowTime 출처의 `direct_wait`. |
+| `EmptyWindowTimeIsZero` | 빈 WindowTime 또는 빈 값으로 읽힌 dash를 0ms로 해석한다(5절). | `문서 02 §1 L20; HC-020` | 해당 입력의 `window`와 이를 사용하는 시간 사실. 숫자 0 입력에는 적용하지 않는다. |
+| `ActionMaximum` | Action이 있고 최대 WindowTime이 양수이면 그 최댓값을 공유 관측으로 삼는다(5절). | `문서 03 §1 L14, L19~L20; HC-043, HC-047, HC-151` | 해당 슬롯 `observation`. 6절의 제한된 단일 Wait 양수 cycle에도 적용한다. |
+| `ExpectMaximum` | Expect만 있는 슬롯의 최대 WindowTime을 공유 관측으로 삼는다(5절). | `문서 03 §1 L15; HC-044` | 해당 슬롯 `observation`. |
+| `ActionExpectZeroMinimum` | Action 최대값이 0이고 Expect도 있으면 계획 공유 관측을 5ms로 둔다(5절). | `문서 03 §1 L16; HC-045, HC-152` | 해당 슬롯 `observation`. |
+| `ActionOnlyZero` | Action 최대값이 0이고 Expect가 없으면 추가 공유 대기를 0ms로 둔다(5절). | `문서 03 §1 L17; HC-046, HC-152` | 해당 슬롯 `observation`. 6절의 제한된 단일 Wait 0 cycle에도 적용한다. |
+| `ExplicitDirectWait` | 유일한 명시 waitTime을 직접 대기 값으로 읽는다. 값이 잘못되면 미확정이다(6절). | `문서 03 §3 L42~L48; HC-051, HC-052, HC-056, HC-189` | 해당 Wait 행 `direct_wait`와 이를 쓰는 슬롯 관측·명시 waitTime 검사. |
+| `WindowTimeDirectWait` | waitTime 키가 없다고 확인되면 WindowTime을 직접 대기의 출처로 쓴다(6절). | `문서 03 §3 L43; HC-052` | 해당 Wait 행 `direct_wait`와 이를 쓰는 슬롯 관측. |
+| `SingleWaitCycle` | 한 행뿐인 Wait 슬롯에 유효한 명시 waitTime이 있을 때 CSV cycle 기여를 제한적으로 사용한다(6절). | `문서 03 §3 L44~L47; HC-053, HC-054, HC-055, HC-153` | 해당 슬롯 `observation`. 직접 대기 자체의 시간 근거는 아니다. |
+| `CatalogRoles` | 공급한 자원·context 역할만 읽고 역할 미제공·빈 목록·Other를 구별한다(10절). | `문서 03 §5 L66~L68; HC-068, HC-069, HC-190` | 관계 이벤트의 `key`·`position`, `unknown_roles`와 이를 쓰는 연결·순서 그룹·검사. |
+| `ResourceCandidates` | 공급한 시작·종료와 키·순서로 지속 자원 연결 후보 상태를 계산한다(10.2절). | `문서 03 §2 L37~L38, §5 L67~L69; HC-069, HC-070` | `ResourceConnection::state`와 그 상태를 쓰는 검사·편집 영향. |
+| `ContextCandidates` | 공급한 정의·참조와 키·순서로 context 연결 후보 상태를 계산한다(10.2절). | `문서 02 §3 L52~L53, L59~L60; HC-071, HC-109` | `ContextConnection::state`와 그 상태를 쓰는 검사·편집 영향. |
+| `EditAction` | Action 소속·순서·시간의 편집 영향을 비교한다(11절). | `문서 03 §6 L79; §1 L9, L14, L19~L20` | `ActionOrderOrTime` 영향의 `change`. |
+| `EditExpectTime` | Expect 시간 편집 전후의 공유 관측을 비교한다(11절). | `문서 03 §6 L80; §1 L15, L19; HC-047` | `ExpectTime` 영향의 `change`. |
+| `EditExpectPlacement` | Expect의 슬롯 소속·파일 위치 변경 영향을 비교한다(11절). | `문서 03 §6 L81; 문서 02 §1 L25; HC-061` | `ExpectPlacement` 영향의 `change`. |
+| `EditWait` | Wait의 소속·Action 순서 위치·직접 대기값의 편집 영향을 비교한다(11절). | `문서 03 §6 L82; §3 L42~L43; HC-051, HC-153` | `WaitPlacement` 영향의 `change`. |
+| `EditRelations` | 지속 자원·context 후보 연결의 편집 영향을 비교한다(11절). | `문서 03 §6 L83; §5 L67~L69; HC-069` | `PersistentRelations` 영향의 `change`. |
+| `ExpectConsumption` | Expect 이동·재정렬에 관측·소비가 달라질 수 있다는 안내와 미확정을 남긴다(11절). | `문서 03 §4 L61~L62; HC-066` | Expect 이동·재정렬이 있는 `ExpectPlacement` 영향의 `change`. |
+| `CatalogEvidence` | 공급한 증거 종류를 읽고 미제공·Other를 보존한다(13절). | `문서 03 §4 L55~L60; interfaces.md 4.6; HC-190` | `RowEvidence::kind`와 이를 쓰는 `representation` 또는 `CannotCheck`. |
+| `EvidenceEligibility` | Expect에만 증거 표현을 만들고 분류 미확정·종류와 분류 불일치를 구별한다(13절). | `interfaces.md 4.6; T017 결정 3 (Expect only)` | 증거 `representation` 또는 `CannotCheck`. 별도 `judgment`에는 이 표현 자격 규칙을 옮기지 않는다. |
+| `ReceptionEvidence` | 수신 증거를 해당 슬롯의 계획 관측 구간으로 표현한다(13절). | `문서 03 §2 L27~L36, §4 L55~L56; HC-060, HC-061, HC-205` | ReceptionWindow로 공급된 Expect의 `representation`. 소속·관측 미확정인 표현에도 남는다. |
+| `StateEvidence` | 상태 증거를 계획 관측 끝 부근으로 표현하고 정확한 확보 시점은 정하지 않는다(13절). | `문서 03 §2 L30~L36, §4 L57; HC-062, HC-206` | StateCapture로 공급된 Expect의 `representation`. 소속·관측 미확정인 표현에도 남는다. |
+| `StoredEvidence` | 저장 결과를 시간 구간 없는 데이터 연결로 표현한다(13절). | `문서 03 §2 L36, §4 L59; HC-064` | StoredResult로 공급된 Expect의 `representation`. |
+| `JudgmentTiming` | 증거 확보와 별개인 판정 완료 시점을 미확정으로 둔다(13절). | `문서 03 §4 L58, §7 L93; HC-063; Q-52` | Expect의 `judgment`. |
+| `ExplicitWaitTimeCondition` | 명시 waitTime의 빈 값·0 조건을 Studio에서 검사한다(14절). | `문서 03 §3 L48; HC-056, HC-189; Q-43; T017 결정 2` | `ExplicitWaitTime` 검사의 `fact`. 검사 불가인 대상에도 남는다. |
+| `ActiveResourceCondition` | 시작 없는 종료 또는 끝나기 전 재시작의 후보 조건을 Studio에서 검사한다(14절). | `문서 03 §5 L69; HC-072; Q-27; Studio 계산` | `ActiveResource` 검사의 `fact`. 역할 미확정으로 검사 불가인 대상에도 남는다. |
+| `ReferenceCondition` | 공급된 context 후보에서 정의 전 참조 조건을 Studio에서 검사한다(14절). | `문서 02 §3 L60, §6 L96; HC-109; Studio 계산` | `ReferenceBeforeDefinition` 검사의 `fact`. 역할 미확정으로 검사 불가인 대상에도 남는다. |
+| `CatalogWaitBehavior` | 분류와 독립된 공급 대기 성격·최대 대기 키를 읽는다(6.1절). | `문서 03 §3 L49~L51; HC-059, HC-213; Q-54` | 행 `wait_behavior`, 이를 쓰는 `conditional_wait_maximum`, 공급 성격을 실제로 사용하는 직접 대기·관측. |
+| `WaitClassificationCompatibility` | 공급 분류와 대기 성격의 조합을 6.1절의 경계로 해석한다. | `T035 결정 2; hbs_plan.md 6.1; HC-213` | 모든 행의 `conditional_wait_maximum`. 공급 성격 때문에 직접 Wait가 불일치·Other로 미확정이면 그 `direct_wait`에도 남고 관련 관측으로 전달된다. |
+| `ConditionalWaitMaximum` | 불일치 없는 Conditional의 공급 키로 최대 대기값을 읽는다(6.1절). | `문서 03 §3 L49, §7 L92; HC-057, HC-214; T035 결정 5` | 해당 행의 `conditional_wait_maximum`. 키·값 판독이 미확정이어도 남는다. |
+| `ConditionalWaitCycle` | 조건 대기 공급 행의 cycle 기여를 미확정으로 둔다(6.1절). | `문서 03 §3 L50; HC-058, HC-213; T035 결정 3; Q-54` | Conditional 행이 있는 슬롯의 `observation`. 상한값을 공유 관측값으로 쓰지 않는다. |
+<!-- rule-reference-table:end -->
+
+### 3.2 사실 사이의 근거 전달
+
+- 분류 사실은 `CatalogClassification`과 HC-154를 함께 전달한다. 아래에서 분류 근거를 쓴다고 한 사실은 공급 분류의 `Evidence`뿐 아니라 이 계산 가정도 받는다. 분류 자체가 미확정이어도 같다.
+- 실행 순서의 근거는 숫자 슬롯 순서, 같은 슬롯 행의 파일 순서 유지와 TC#·Sequence 판독이다(4·8절). 분류·WindowTime·Params를 실행 순서의 근거로 끌어오지 않는다.
+- 슬롯 `action_order`는 파일 순서·번호 해석과 슬롯 행의 분류 근거를 쓴다. Wait가 있으면 HC-153이 남는다. `observation`은 여기에 슬롯 행의 WindowTime과 직접 Wait 사실의 근거, 실제 적용한 관측 규칙과 가정을 더한다(5·6절). 대기 성격 미제공만으로 HC-213이나 조건 대기의 규칙·공급 근거를 더하지 않는다. Conditional 공급 또는 명시적 분류 불일치의 근거 전달은 6.1절을 따른다.
+- 직접 대기는 Wait 분류·Params 조회의 근거를 사용한다. 유일한 명시값은 `ExplicitDirectWait`와 HC-189, 키 부재는 `WindowTimeDirectWait`와 WindowTime 사실의 근거를 쓴다(6절). 명시값을 쓰면서 사용하지 않은 WindowTime 근거를 더하지 않는다. 공급 성격이 Direct이면 그 공급 근거를 보존하고, 불일치·Other는 6.1절의 근거와 미확정을 남긴다.
+- 관계는 사용한 숫자 슬롯 순서·분류·역할·키·이벤트 순서와 연결 후보의 근거를 잇는다(10절). 편집 영향은 비교한 전후 사실의 근거와 해당 편집 규칙을 잇는다(11절).
+- 증거 종류 `kind`는 이름 조회·공급 종류의 근거다. 표현·`CannotCheck`는 여기에 분류와 표현 자격의 근거를 잇고, 적용한 표현 규칙의 근거를 더한다. 판정 `judgment`는 분류와 별도 판정 시점 규칙의 근거다. 표현의 공유 관측 근거는 복제하지 않고 같은 슬롯을 참조한다(13절).
+- Studio 검사는 검사 대상인 직접 대기·분류 또는 관계 상태·역할 미확정 사실의 근거에 해당 검사 규칙의 근거를 더한다. 분류 미확정인 명시 waitTime 대상도 키를 판단한 Params 판독 근거를 보존한다(14절).
+
+다음은 위 전달 규칙을 세 목록으로 펼친 예다. 현재 CSV 헤더, 읽히는 ASCII 번호와 명령, 숫자 시간·Params를 사용하고 dash·공백·판독 오류는 없다고 둔다. 이름은 유일하게 조회되며 대기 성격은 미제공이다. “조회 근거”는 catalog 비교 정책과 일치한 이름·alias의 공급 `Evidence`이고, “분류/종류 근거”는 해당 필드의 공급 `Evidence`다. 같은 Evidence가 겹치면 한 번만 싣는다. `assumptions` 칸은 **가정** 상태 행만 열거하며 문서 명시 행의 선택적 포함은 세지 않는다.
+
+| 사실 / 입력 | `rules`의 집합 | `assumptions` 중 가정 행의 집합 | `catalog_evidence`의 집합 |
+|---|---|---|---|
+| 실행 순서 | `NumericSlotOrder`, `FileRowOrder` | HC-146, HC-147, HC-149 | 없음 |
+| 직접 Wait / 유일한 명시 양수 waitTime | `CatalogClassification`, `ExplicitDirectWait` | HC-146, HC-147, HC-150, HC-154, HC-189 | 조회 근거, 분류 근거 |
+| 증거 종류 `kind` / 공급 종류 있음 | `CatalogEvidence` | HC-146, HC-147, HC-190 | 조회 근거, 종류 근거 |
+| 수신 증거 `representation` / Expect + ReceptionWindow | `CatalogEvidence`, `CatalogClassification`, `EvidenceEligibility`, `ReceptionEvidence` | HC-146, HC-147, HC-154, HC-190, HC-205 | 조회 근거, 분류 근거, 종류 근거 |
+| 상태 증거 `representation` / Expect + StateCapture | `CatalogEvidence`, `CatalogClassification`, `EvidenceEligibility`, `StateEvidence` | HC-146, HC-147, HC-154, HC-190, HC-206 | 조회 근거, 분류 근거, 종류 근거 |
+| 명시 waitTime Studio 검사 / Wait의 유일한 명시 양수 값 | `CatalogClassification`, `ExplicitDirectWait`, `ExplicitWaitTimeCondition` | HC-146, HC-147, HC-150, HC-154, HC-189 | 조회 근거, 분류 근거 |
+
+HC-146·HC-147은 CSV·헤더 판독, HC-149는 번호 판독, HC-150은 Params 판독에서 온다(8절). HC-154는 분류를 기계적으로 공급받는다는 계산 가정이므로 `CatalogClassification`을 적용한 위 사실의 `assumptions`에 남는다. 공급 분류의 미검증 근거에도 HC-154가 있으면 위 표의 “분류 근거” 안에서 별도로 보존한다. 수신·상태 표현에는 관측 계산의 HC-151·HC-152 등을 복제하지 않으며 같은 슬롯의 관측 사실에서 읽는다.
+
+`Rule` 표의 참조 문자열을 포함한 공개 표면 대조와 사실별 근거 집합의 검증은 `crates/hbs_plan/tests/`에 둔다. 전자는 표와 열거형의 누락·추가·참조 차이를, 후자는 적용하지 않은 규칙·가정·공급 근거의 혼입과 적용한 근거의 누락·중복을 검출한다.
 
 `Outcome::Determined`는 계산 가능한 값이라는 뜻이며 **hilbench에서 확인됨**이 아니다. 모든 시간은 "계획(Studio 계산)"으로 표시하고, `catalog_evidence`에 `Evidence::Unverified`가 있으면 공급값의 "연동 미검증"도 표시한다. 계산 가정과 공급값 검증을 분리하는 것은 가정 대장 §17의 규칙이다. `Evidence::Confirmed`는 공급자의 주장이지 이 모듈의 설치본 검증 결과가 아니다.
 
-행의 분류 근거는 `Catalog::lookup`이 정한다. `CommandKind::Other`의 원문을 버리지 않으며 이름·alias·접두사·lifecycle·effect·KB 본문으로 분류를 메우지 않는다. 하나의 명령에 이름과 alias가 함께 일치해도 catalog가 Unique로 반환하면 그 명령을 쓰고, 서로 다른 명령에 일치하면 후보 인덱스를 모두 남긴다. 인덱스는 `inputs.catalog.commands`의 해당 스냅샷 위치다.
+행 분류에 쓰는 이름·alias의 일치와 그 공급 근거는 `Catalog::lookup`이 정한다. `CommandKind::Other`의 원문을 버리지 않으며 이름·alias·접두사·lifecycle·effect·KB 본문으로 분류를 메우지 않는다. 하나의 명령에 이름과 alias가 함께 일치해도 catalog가 Unique로 반환하면 그 명령을 쓰고, 서로 다른 명령에 일치하면 후보 인덱스를 모두 남긴다. 인덱스는 `inputs.catalog.commands`의 해당 스냅샷 위치다.
+
+### 3.3 알려진 어긋남 — T052
+
+현재 제품의 분류 계산은 `CatalogClassification`을 싣지만 HC-154를 `assumptions`에 싣지 않는다. 따라서 행 `classification`과 그 분류 근거를 전달받는 직접 대기, 조건 대기 상한, 슬롯의 Action 순서·관측, 관계, 증거 표현·검사 불가·판정, Studio 검사, 편집 영향의 해당 사실에서도 계산 가정 HC-154가 빠진다. 분류 자체가 미확정인 경우도 포함한다. 분류 근거를 쓰지 않는 실행 순서·WindowTime·증거 종류 `kind` 자체에 HC-154를 추가하라는 뜻은 아니다.
+
+이 어긋남 때문에 `assumptions`의 가정 행으로 계산 근거를 그리는 화면은 그 사실이 HC-154에 기댄다는 것을 보이지 못한다. 공급 분류가 `Evidence::Confirmed`이거나 다른 HC의 `Evidence::Unverified`이면 공급 근거에서도 HC-154를 얻을 수 없고, `CatalogClassification.reference()`의 글자에만 남는다. 공급 근거에 HC-154가 있더라도 계산 가정의 누락을 대신한 것으로 보지 않는다.
+
+이는 위 약속의 예외나 HC-154 부재를 보장하는 동작이 아니다. 제품 코드와 관련 시험의 정정은 후속 작업 T052에서 수행한다. T045의 시험에서 현재 누락을 다루는 자리는 T052의 알려진 어긋남임을 명시하고, HC-154가 추가되는 정정을 정상 계약의 실패로 고정하지 않는다. 다른 사용한 가정의 누락, 사용하지 않은 가정의 혼입, 근거 목록의 중복은 계속 계약 위반이다.
 
 ## 4. 실행 순서와 소속 미확정
 
@@ -210,7 +292,7 @@ T034 fixture의 공급 키는 `" 최대Timeout🧪 "`다. 행에 ` 최대Timeout
 
 **슬롯·근거·미확정.** Conditional이 공급된 모든 행은 상한의 유효성, 분류의 제공 여부 또는 불일치 여부와 관계없이 그 슬롯의 관측 사실에 `ConditionalWaitCycleUnspecified`를 남긴다(T035 결정 3, 문서 03 §3 L50). 이것은 "조건 대기의 cycle 기여 미정"이며 분류 미제공·WindowTime 미확정·기존 Wait 합성 미정 등과 구분되는 별도 이유다. 그 슬롯에서 Action·Expect가 다른 값을 제공해도 확정 관측 창을 내지 않는다. 상한은 슬롯이 미확정이어도 별도로 계산된다. Action 순서와 분류의 처리는 4절 그대로이며 상한으로 조건 대기의 시작·종료 위치를 만들지 않는다.
 
-`wait_behavior.basis`는 `Rule::CatalogWaitBehavior`, HC-213, 이름·alias 조회와 공급 성격의 근거를 보존한다. 상한 사실에는 `Rule::WaitClassificationCompatibility`와 분류 근거가 남고, Conditional의 값을 읽는 경우에는 `Rule::ConditionalWaitMaximum`, HC-057·HC-214, Params의 문서 해석 근거도 남는다. 관측의 cycle 미정은 `Rule::ConditionalWaitCycle`과 HC-058·HC-213을 남긴다. 사용한 행은 해당 Fact의 `rows`와 Issue의 `row`로 찾는다. `Evidence::Unverified`의 HC ID 목록을 줄이거나 `Confirmed`로 올리지 않는다.
+`wait_behavior.basis`는 `Rule::CatalogWaitBehavior`, 가정 HC-213, 이름·alias 조회와 공급 성격의 근거를 보존한다. 상한 사실에는 이 근거와 `Rule::WaitClassificationCompatibility`, 분류 근거가 남고, Conditional의 값을 읽는 경우에는 `Rule::ConditionalWaitMaximum`, 가정 HC-214, Params의 문서 해석 근거도 남는다. 문서 명시 HC-057은 이 규칙의 참조로 드러난다. 관측의 cycle 미정은 공급 성격의 근거와 `Rule::ConditionalWaitCycle`, 가정 HC-213을 남기며 문서 명시 HC-058은 규칙의 참조로 드러난다. 문서 명시 ID를 `assumptions`에도 싣는지는 3절대로 약속하지 않는다. 사용한 행은 해당 Fact의 `rows`와 Issue의 `row`로 찾는다. `Evidence::Unverified`의 HC ID 목록을 줄이거나 `Confirmed`로 올리지 않는다.
 
 대기 성격 자체의 미제공은 `WaitBehaviorNotProvided`, 모르는 갈래는 `OtherWaitBehavior(raw)`다. 지식 스냅샷 부재, 명령 없음, 여러 명령 일치, 명령 셀 판독 실패는 7절의 기존 이유를 그대로 사용한다. 분류가 미제공이라는 이유만으로 상한을 막거나 `ClassificationWaitMismatch`로 바꾸지 않는다. 미확정 상한은 timeout 필수 검사, 대기 없음 판정 또는 0ms로 바꾸지 않는다.
 
@@ -251,6 +333,8 @@ T034 fixture의 공급 키는 `" 최대Timeout🧪 "`다. 행에 ` 최대Timeout
 T017부터 분류·역할·증거 종류 조회는 모두 `Row::command_name()`으로 이름을 읽는다. CSV 인용 해제 뒤 둘레 공백이 있으면 `CommandMissing` 대신 `DocumentInput(SurroundingWhitespace)`와 HC-191을 남긴다. ASCII 공백·탭·U+00A0·U+3000 등 범위는 hbs_doc과 동일하다. 공백을 제거한 이름으로 다시 조회하지 않는다. 빈 셀의 `CommandCellEmpty`, `-`의 `DocumentInput(DashIdentity)`, 의미 컬럼이 없는 행의 `CommandCellUnavailable`, 셀 해석의 원래 `DocumentInput`은 유지한다. 이 변경으로 고친 기존 시험 기대값은 `contract.rs::catalog_lookup_controls_alias_and_ascii_case_without_normalization`의 ` FakeAlias` 한 항목뿐이다.
 
 ## 8. 기대는 가정과 호출자의 금지 추론
+
+아래는 계산·조회가 기대는 HC 근거의 적용 위치다. 가정과 문서 명시 행을 함께 설명하므로 이 표 전체를 `assumptions`에 복사하지 않는다. 각 상태와 세 목록의 구분은 3절을 따른다.
 
 | 근거 | 적용 위치 / 남는 미정 |
 |---|---|
@@ -447,13 +531,13 @@ PersistentRelations는 문서 전체의 역할·키·순서 미확정을 계속 
 
 수신·상태의 관측 창이 미확정이면 표현은 `SlotObservationIncomplete(slot)`이다. 호출자는 `plan.slots`의 같은 키에서 `observation.outcome`, `rows`, `basis`, 결정 행을 함께 표시한다. 소속 자체가 없으면 `EvidenceRowUnplaced`이며 해당 행의 `plan.order.gaps`가 원래 번호 사유를 보관한다. 저장 결과 검사는 관측 창에 의존하지 않는다. 증거 종류가 미제공인 경우 먼저 그 사유를 내며 다른 슬롯 미확정도 원래 Plan에서 볼 수 있다.
 
-공유 관측의 모든 원인 행·catalog 근거를 Expect마다 복제하지 않는다. `RowEvidence.slot`과 위 간접 사유가 공유 사실로 연결한다. `kind.basis`와 `representation.basis`에는 이름 조회·분류·증거 종류의 공급 근거, 해당 증거 규칙과 HC-205/206 등이 남는다. `Evidence::Unverified`는 표현이 계산되어도 유지되므로 **연동 미검증** 표시가 필요하다. 같은 슬롯의 파일 순서는 Expect 평가·프레임 소비 순서가 아니며, channel/id 판별과 기존 편집 영향의 `EvidenceRangeNotModeled` 계약은 이번에 변경하지 않는다.
+공유 관측의 모든 원인 행·catalog 근거를 Expect마다 복제하지 않는다. `RowEvidence.slot`과 위 간접 사유가 공유 사실로 연결한다. `kind.basis`에는 이름 조회·증거 종류의 공급 근거와 `CatalogEvidence`, 그 조회·판독의 가정이 남는다. `representation.basis`에는 이 근거와 분류·`EvidenceEligibility`의 근거, 해당 증거 규칙과 가정 HC-205/206 등이 남는다(3절). 분류 근거를 `kind`로 옮기거나 공유 관측의 계산 가정을 표현에 복제하지 않는다. `Evidence::Unverified`는 표현이 계산되어도 유지되므로 **연동 미검증** 표시가 필요하다. 같은 슬롯의 파일 순서는 Expect 평가·프레임 소비 순서가 아니며, channel/id 판별과 기존 편집 영향의 `EvidenceRangeNotModeled` 계약은 이번에 변경하지 않는다.
 
 문서 03 §1 L19~L20의 Action 100/300 + Expect 1000은 수신이면 0~300ms, 상태면 300ms 창의 끝 부근, 저장이면 구간 없는 연결이다. 판정 완료는 세 경우 모두 정할 수 없다(§4 L58, §7 L93). T035의 조건 대기 상한은 6.1절의 별도 사실이며 증거 구간이나 판정 시점이 아니다. 조건 대기 때문에 슬롯 공유 관측이 미확정이면 수신·상태 표현에도 기존 `SlotObservationIncomplete`가 적용된다.
 
 ## 14. Studio 검사 사실 (T017)
 
-`Analysis.checks`는 `StudioCheck { source, kind, target, fact }` 목록이다. `source`는 항상 `CheckSource::Studio`다. `target`은 행 ID 또는 같은 Analysis의 `relations.resources`, `contexts`, `unknown_roles` 인덱스다. `fact.rows`와 `basis`는 근거 행·규칙·문서 HC·공급 근거를 보존한다. 입력 식별은 `analysis.plan.inputs`이며 호출자는 계산 당시 revision을 따로 연결한다.
+`Analysis.checks`는 `StudioCheck { source, kind, target, fact }` 목록이다. `source`는 항상 `CheckSource::Studio`다. `target`은 행 ID 또는 같은 Analysis의 `relations.resources`, `contexts`, `unknown_roles` 인덱스다. `fact.rows`와 `basis`는 검사 대상 사실의 근거 행·규칙·가정·공급 근거와 해당 검사 규칙을 3절대로 보존한다. 문서 명시 HC는 규칙의 참조로 읽으며 `assumptions`에도 있는지는 약속하지 않는다. 입력 식별은 `analysis.plan.inputs`이며 호출자는 계산 당시 revision을 따로 연결한다.
 
 | `fact.outcome` | 표시 의미 |
 |---|---|
