@@ -84,6 +84,13 @@ pub(crate) fn initialize() -> String {
     .to_string()
 }
 
+pub(crate) fn advertises_job(scenario: &str, name: &str) -> bool {
+    !scenario.starts_with("mcp-")
+        && crate::job::tools(scenario)
+            .iter()
+            .any(|tool| tool["name"] == name)
+}
+
 pub(crate) fn list(scenario: &str) -> String {
     // HC-209 and MCP Tool: name and inputSchema are required. nextCursor is
     // optional (PaginatedResult); absence here means this is the only page.

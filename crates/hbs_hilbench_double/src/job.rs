@@ -31,6 +31,16 @@ pub(crate) const SCENARIOS: &[&str] = &[
     "job-no-tools",
     "job-no-start",
     "job-extra-required",
+    "job-start-tool-error-envelope",
+    "job-start-tool-error-success",
+    "job-get-exit",
+    "job-cancel-rpc-error",
+    "job-summary-exit",
+    "job-cancel-rejected",
+    "job-get-error",
+    "job-terminal-error",
+    "job-queued",
+    "job-summary-no-id",
 ];
 
 // HC-216 (04 section 3 L40-L42), HC-217 (04 section 4 L49-L57).
@@ -67,6 +77,9 @@ pub(crate) fn tools(scenario: &str) -> Vec<Value> {
             if name == START && scenario == "job-extra-required" {
                 properties.insert("placeholder-required".into(), json!({"type": "string"}));
                 required = json!(["script", "mode", "placeholder-required"]);
+            }
+            if name == SUMMARY && scenario == "job-summary-no-id" {
+                properties.clear();
             }
             json!({"name": name, "inputSchema": {
                 "type": "object", "properties": properties, "required": required
@@ -163,6 +176,9 @@ impl Job {
         match scenario {
             "job-unknown-error" => return failure("placeholder-error-code"),
             "job-access-denied" => return failure("access_denied"),
+            // HC-219: isError with a valid refusal is still NotStarted.
+            "job-start-tool-error-envelope" => return Reply::Result(
+                r#"{"content":[{"type":"text","text":"{\"schema_version\":1,\"ok\":false,\"error\":{\"code\":\"placeholder-tool-refusal\",\"message\":\"placeholder-job-error-message\"}}"}],"isError":true}"#.into()),
             _ => {}
         }
         self.started = true;
@@ -193,6 +209,11 @@ impl Job {
                     "placeholder-job-error-without-envelope"}], "isError": true})
                 .to_string(),
             ),
+            // HC-219: a tool failure carrying ok:true is NOT Started.
+            "job-start-tool-error-success" => Reply::Result(json!({
+                "content":[{"type":"text","text":json!({"schema_version":1,"ok":true,"data":data}).to_string()}],
+                "isError":true
+            }).to_string()),
             _ => success(data),
         }
     }
@@ -201,6 +222,8 @@ impl Job {
         match scenario {
             "job-unknown-job" => return failure("unknown_job"),
             "job-not-found" => return failure("not_found"),
+            "job-get-error" => return failure("placeholder-query-error"),
+            "job-get-exit" => return Reply::Exit(17),
             _ => {}
         }
         // HC-220: echo the unparsed id, except the explicit mismatch fixture.
@@ -218,6 +241,10 @@ impl Job {
             } else {
                 "cancelled"
             }
+        } else if scenario == "job-terminal-error" {
+            "error"
+        } else if scenario == "job-queued" {
+            "queued"
         } else if scenario == "job-unknown-status" {
             "placeholder-status" // HC-220/FB-2: neither active nor terminal.
         } else if scenario == "job-reporting"
@@ -229,7 +256,7 @@ impl Job {
         } else {
             "passed"
         };
-        self.terminal = matches!(status, "passed" | "failed" | "cancelled");
+        self.terminal = matches!(status, "passed" | "failed" | "cancelled" | "error");
         let mut data = json!({"job_id": id, "status": status}); // HC-220.
         if self.terminal {
             // HC-220: arbitrary integers, no bench CLI meaning (HC-111).
@@ -256,6 +283,12 @@ impl Job {
     }
 
     fn cancel(&mut self, scenario: &str) -> Reply {
+        // HC-222: one refusal or uncertain RPC result; no synthetic completion.
+        match scenario {
+            "job-cancel-rejected" => return failure("unknown_job"),
+            "job-cancel-rpc-error" => return Reply::Error(-32000, "placeholder-job-cancel-error"),
+            _ => {}
+        }
         // HC-222/172: acceptance is not completion. Terminal or repeated cancel
         // does not rewind; this is explicitly the double's deterministic policy.
         if !self.terminal && !self.cancelling {
@@ -277,6 +310,7 @@ impl Job {
         match scenario {
             "job-summary-not-found" => return failure("not_found"),
             "job-summary-empty" => return success(json!({})),
+            "job-summary-exit" => return Reply::Exit(17),
             _ => {}
         }
         // HC-224 (05 section 5 L69/L75-L76): every key below is from that row;

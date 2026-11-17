@@ -393,6 +393,7 @@ job 성공·실패 outcome의 contracts(), JobFailure::contracts(), JobResponse.
 |---|---|
 | `Feature::Summary` | 기존 Inspect/Start/Get/Cancel에 더한 결과 요약 기능. `contracts()`는 아래 근거 목록 |
 | `SessionReady.summary` | 기존 네 기능에 더한 `Result<RawJson, UnavailableReason>`. 준비 시 같은 도구 목록에서 독립적으로 확인 |
+| `SessionReady.summary_contracts` | 준비 결과만으로도 요약의 사용 가능/불가 판정 근거를 얻는 결과 요약 근거 목록. `summary`가 오류여도 동일한 목록 |
 | `Session::result_summary(&JobSnapshot)` | 호출자가 이미 받은 조회 snapshot을 참조한다. terminal이 아니면 보내기 전에 `UnavailableReason::JobNotTerminal(JobStatus)`. active 셋과 Unknown 모두 거절하며 원래 상태를 유지 |
 | 반환 `JobPending<SummaryRecord, SummaryOutcome>` | terminal이면 즉시 결과 요약 하나만 큐에 넣는다. 추가 조회·재전송·다른 도구·CLI·파일 읽기는 없음 |
 | `SummaryRecord` | `call: JobRecord`에 workspace, 협상 개정, 선택 도구와 실제 arguments 원문을, `observed_job`에 요청 근거인 조회 snapshot을 보관 |
@@ -452,7 +453,7 @@ carrier/envelope은 9.3·10.5절과 같은 함수로 읽는다(HC-215). isError�
 
 ### 11.5 근거·검증과 호출자가 가정하면 안 되는 것
 
-SummaryOutcome의 모든 갈래와 그 안의 실패 증거, JobResponse, Feature::Summary, 획득 불가 자료, 요약 호출의 Unavailable에는 결과 요약 근거 목록이 있다. outcome/response/feature/content의 `contracts()` 또는 `contracts`를 사용한다(안의 공용 JobFailure 자체 메서드는 기존 job 공통 목록이다). 목록은 10.6절 job 목록에 DocumentedUnverified HC-091·112~121, AssumedUnverified HC-174·177·223·224를 더한 것이다. 따라서 HC-215·216·223·224와 HC-091·112·113·120·121을 포함하며 Confirmed로 올리지 않는다. 연결·준비의 공용 근거 목록은 기존 검사·job 목록을 유지한다. 준비의 도구 확인은 그 목록의 HC-216에 해당하고, SUMMARY 내용의 HC-223·224 등은 요약 기능별 근거에 붙인다.
+SummaryOutcome의 모든 갈래와 그 안의 실패 증거, JobResponse, Feature::Summary, 획득 불가 자료, 요약 호출의 Unavailable에는 결과 요약 근거 목록이 있다. outcome/response/feature/content의 `contracts()` 또는 `contracts`를 사용한다(안의 공용 JobFailure 자체 메서드는 기존 job 공통 목록이다). 목록은 10.6절 job 목록에 DocumentedUnverified HC-091·112~121, AssumedUnverified HC-174·177·223·224를 더한 것이다. 따라서 HC-215·216·223·224와 HC-091·112·113·120·121을 포함하며 Confirmed로 올리지 않는다. 연결·준비의 공용 근거 목록은 기존 검사·job 목록을 유지한다. 준비의 요약 도구 확인도 HC-223의 인자 가정에 기대므로, `SessionReady.summary_contracts`에 결과 요약의 전체 근거 목록을 별도로 제공한다. `summary`의 사용 불가를 표시할 때 이 목록을 함께 사용한다. 다른 네 기능과 준비 전체의 공용 근거는 바뀌지 않는다.
 
 `fixtures/README.md`의 summary-*.json은 독립적으로 손으로 쓴 가짜 자료다. `tests/summary_decode.rs`는 엄격한 해석·원문·누락·작은 입력의 결정성 시험, `src/summary_tests.rs`는 실제 송신 바이트/수·기능별 사용 불가·오류·terminal 차단을 시험한다. 검사 schema 오류 세 경우에도 준비 후 새 조회의 실제 응답으로 stdin이 열린 것을 확인한다. 모든 peer 시험은 T040 감독/대기 상한 아래에서 수행하고 성공 기록은 정리된다. 이 모듈의 새 시험은 실제 hilbench·장비·대역 패키지를 실행하지 않는다. 전체 gate에는 기존 대역 계약 시험도 포함된다.
 

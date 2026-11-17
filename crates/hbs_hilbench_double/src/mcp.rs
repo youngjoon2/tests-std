@@ -210,7 +210,13 @@ impl Session<'_> {
             }
             "tools/list" => {
                 result(output, id, &fixtures::list(self.scenario))?;
-                if self.scenario == "mcp-no-tools" {
+                if matches!(
+                    self.scenario,
+                    "mcp-no-tools"
+                        | "mcp-no-path"
+                        | "mcp-extra-required"
+                        | "mcp-duplicate-properties"
+                ) {
                     // Double-only ordering barrier (README). The caller can
                     // finish preparation before polling the following ping.
                     send(
@@ -242,6 +248,11 @@ impl Session<'_> {
         if let Some(name) = params.get("name").and_then(Value::as_str)
             && job::is_tool(name)
         {
+            // README unknown-tool contract: only advertised job tools exist.
+            if !fixtures::advertises_job(self.scenario, name) {
+                error(output, id, -32602, "Unknown tool")?;
+                return Ok(None);
+            }
             match self.job.call(
                 self.scenario,
                 name,

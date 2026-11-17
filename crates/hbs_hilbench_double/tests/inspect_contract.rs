@@ -3,7 +3,12 @@
 // Only public client APIs and the built double are used; no wire/fixture imports.
 #![allow(clippy::expect_used)]
 
-use futures::{Future, Stream, StreamExt, executor::block_on, future::poll_fn};
+#[path = "support/bounded.rs"]
+mod bounded;
+#[path = "support/directory.rs"]
+mod directory;
+
+use futures::{Future, Stream, StreamExt, future::poll_fn};
 use hbs_hilbench::{
     BuildInspection, Contract, ContractStatus, ErrorKind, Excerpt, InspectDiagnostic,
     InspectOutcome, InspectPathProblem, InspectResponse, InspectTruncation, Inspection,
@@ -11,17 +16,9 @@ use hbs_hilbench::{
     Unavailable, UnavailableReason,
 };
 use serde_json::{Value, json, value::RawValue};
-use std::{
-    collections::BTreeMap,
-    ffi::OsString,
-    fmt::Debug,
-    fs,
-    path::{Path, PathBuf},
-    sync::atomic::{AtomicUsize, Ordering},
-    task::Poll,
-};
+use std::{collections::BTreeMap, ffi::OsString, fmt::Debug, fs, path::PathBuf, task::Poll};
 
-static DIRECTORY: AtomicUsize = AtomicUsize::new(0);
+use bounded::block_on;
 
 struct Double {
     directory: PathBuf,
@@ -32,16 +29,7 @@ struct Double {
 
 impl Double {
     fn new(scenario: &str) -> Self {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .expect("crates")
-            .parent()
-            .expect("workspace");
-        let directory = root.join("target").join(format!(
-            "검사 계약 시험 {} {}",
-            std::process::id(),
-            DIRECTORY.fetch_add(1, Ordering::Relaxed)
-        ));
+        let directory = directory::new("검사 계약 시험");
         let workspace = directory.join("작업 폴더 w");
         fs::create_dir_all(&workspace).expect("create own workspace before connect");
         let stem = if scenario == "normal" {
@@ -93,7 +81,9 @@ impl Double {
 impl Drop for Double {
     fn drop(&mut self) {
         // Only this test's constructed directory under this worktree's target.
-        fs::remove_dir_all(&self.directory).expect("remove completed test directory");
+        if !std::thread::panicking() {
+            fs::remove_dir_all(&self.directory).expect("remove completed test directory");
+        }
     }
 }
 
@@ -665,6 +655,9 @@ const SCENARIOS: &[&str] = &[
 
 #[test]
 fn every_mcp_scenario_obeys_the_independent_inspection_contract() {
+    if bounded::supervise() {
+        return;
+    }
     let mut failures = Vec::new();
     for &scenario in SCENARIOS {
         // Exercise every independent row even if an earlier contract assertion
@@ -685,7 +678,7 @@ fn exercise_scenario(scenario: &str) {
         &mut events,
         session.prepare(),
         &mut journal,
-        (scenario == "mcp-no-tools").then_some("notifications/placeholder-ready-boundary"),
+        inspection_unavailable(scenario).then_some("notifications/placeholder-ready-boundary"),
     ));
     let events_during_preparation = journal.len();
     let mut paths = Vec::new();
@@ -753,7 +746,7 @@ fn exercise_scenario(scenario: &str) {
     // §9.1 / §10.1: prepare must leave stdin open, even without any tool.
     // Observe a post-prepare reply RECEIVED by the double, not a racing EOF flag.
     // On premature close the event stream ends without the confirmation.
-    let ready_input_confirmed = scenario == "mcp-no-tools"
+    let ready_input_confirmed = inspection_unavailable(scenario)
         && preparation.is_ok()
         && block_on(confirm_ready_input(&mut events, &mut journal));
     let ready_before_close = session.ready().is_some();
@@ -820,7 +813,7 @@ fn exercise_scenario(scenario: &str) {
             assert_ready(&ready, &double, scenario);
             if inspection_unavailable(scenario) {
                 assert!(ready_before_close, "feature rejection retains ready");
-                if scenario == "mcp-no-tools" {
+                if inspection_unavailable(scenario) {
                     assert!(
                         ready_input_confirmed,
                         "{scenario}: double must receive the post-prepare ping reply before explicit close"
@@ -897,6 +890,9 @@ fn exercise_scenario(scenario: &str) {
 
 #[test]
 fn invalid_executables_are_rejected_before_any_mcp_process_launch() {
+    if bounded::supervise() {
+        return;
+    }
     let double = Double::new("normal"); // A copy only; this test launches no process.
     for executable in [None, Some(PathBuf::new())] {
         let error = SessionRequest::new(executable, double.workspace.clone())

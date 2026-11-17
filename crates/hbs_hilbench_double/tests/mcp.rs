@@ -671,7 +671,10 @@ fn each_injection_uses_one_process_with_its_own_ordered_session() {
         peer.initialize();
         let (listed_raw, listed) = peer.request(2, "tools/list", json!({}));
         check_list(scenario, &listed_raw, &listed["result"]);
-        if *scenario == "mcp-no-tools" {
+        if matches!(
+            *scenario,
+            "mcp-no-tools" | "mcp-no-path" | "mcp-extra-required" | "mcp-duplicate-properties"
+        ) {
             // README: the boundary precedes the ping; only its matching empty
             // reply releases the confirmation. A client ping orders this check
             // without a timeout-based assertion that no notification arrived.
