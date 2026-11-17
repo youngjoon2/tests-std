@@ -1,11 +1,11 @@
 # BOARD
-updated: 2026-11-17 21:16 | Instruction-Rev: 12 | main@ba6351c | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-17 21:24 | Instruction-Rev: 12 | main@ba6351c | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
 ## 사용자 요약
 - main에 있는 것: M1~M4의 코어 전부, M5·M6의 앞 조각들(T043: AI용 조회 전용 지식 통로, T053: 실행 상태, T046: AI 대화와 턴의 조율, T062: 붙인 범위와 프롬프트, "모른다"고 밝힌 값), UI 조각들(T049: gpui와 빈 창, T054: 위젯 키트 1차와 견본 창, T055: 셸, T058: 한글 입력창, T068: 콤보박스와 자동완성. 17:55 병합), 화면이 쓸 모델 서비스(T061), 연결 종료 통지(T063), 다이어그램 뷰 1차(T066과 경미 수정 T069. 아직 실행 파일에 잇지 않았다), revision의 표시 글자(T070. 18:28 병합), 설정 1차(T067. 18:39 병합. 설정 파일과 설정 화면. 실행 파일에 잇기는 조립 2차), 키트 스크롤 막대(T071. 18:45 병합. 뷰에서 켜기는 조립 2차), 저작 형식 1차(T072. 19:53 병합. 형식 명세와 순수 모듈. 화면과 파일 열기는 F2·F3), 탐색 뷰(T065. 20:38 병합. 폴더 열기와 전환, 파일 안의 TC, 검색), 제안 P11 문서(20:38), 창을 닫을 때의 미저장 확인(T073. 21:03 병합), 명령 지식 공급 1차(T074. 21:12 병합. 실행 파일 조립은 조립 2차), 원문 뷰(T064. 18:11 병합. 첫 제품 화면: 실행 파일에서 CSV를 열고 줄을 고치고 저장한다). 실제 hilbench 연동은 전부 미검증이다(대역과 가짜 서버로만 확인).
-- 작업 중: dev-a T076("행 바로 뒤" 위치), dev-b T077(M2-A 슬롯 뷰 1차). 리뷰 대기 없음. 21:0x~21:1x 병합: T073(미저장 확인), T074(명령 지식 공급 1차). 다음: dev-a T075 r2(T076 뒤) → P11 계약, dev-b 조립 2차(T077 뒤) → M2-C → M2-D → M2-E.
+- 작업 중: dev-a T078(P11 계약: 명령 분류의 제안 계약을 클라이언트와 대역에), dev-b T077(M2-A 슬롯 뷰 1차). 리뷰 중: T076 r2(reviewer-hbstudio-2). 다음: dev-a T075 r2(T076 병합 뒤), dev-b 조립 2차(T077 뒤) → M2-C → M2-D → M2-E.
 - 17:5x 사용자 결정(중간 요구사항 다섯, 결정 기록 29): 네 질문 모두 권고대로. 18:24에 main에 반영했다(70e5b20, Instruction-Rev 11): ADR 0013(프로필은 hilbench에 기능으로 요청, P9), ADR 0014(저작 형식 `.hbtc`와 생성 CSV, P10), 요구사항 PRF·FMT·NFR-8, `quality-rules.md` 1장의 반응성 목표 R1~R6, 로드맵의 저작 형식 F1~F5. P9·P10은 기존 제안서와 함께 사용자가 hilbench 쪽에 전한다.
 - 사용자 확인이 기다린다: 셸·창·원문 뷰(약 10분 + 10분. 새 release 준비됨), 키트 견본·한글 입력·콤보박스(약 9분 + 15분 + 10분. 새 release 견본 준비됨). 아래 표.
 - 13:2x 사용자 결정: lock을 바꾸는 작업도 바꾸는 패키지 항목이 다르고 새 외부 패키지가 겹치지 않으면 함께 진행한다. 개발 → 리뷰 → 수정 밖의 절차는 가볍게 한다.
@@ -26,7 +26,7 @@ updated: 2026-11-17 21:16 | Instruction-Rev: 12 | main@ba6351c | origin: 동기 
 | reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | P11 문서 초안(제안서, 가정 행 HC-226~229, 색인). T073을 지켜본다 | - |
 | reviewer-hbstudio-3 | claude | w1:p9 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-3`) | UI(dev-b) 짝. T065 r2를 지켜본다(r1 diff 읽기 먼저). 다음: M2-A, 조립 2차 | - |
 | reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | 코어(dev-a) 짝. T072를 지켜본다. 다음: K, M2-B | - |
-| dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T076 r2 (21:16, 결정). 다음: T075 r2, P11 계약 | 1378 |
+| dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T078 r1 (P11 계약, 21:24). T076은 리뷰 중. 다음: T075 r2 | 1386 |
 | dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T077 r1 (M2-A, 21:04). 다음: 조립 2차 | 1333 |
 | dev-c, dev-d | codex | w1:p7, w1:p8 | worktree만 만들어 두었다 | 쓰지 않는다(결정 대기 8) | - |
 
@@ -35,8 +35,8 @@ updated: 2026-11-17 21:16 | Instruction-Rev: 12 | main@ba6351c | origin: 동기 
 |---|---|---|---|---|---|
 | T077 | M2-A 슬롯 뷰 1차: 보이는 문서의 TC·슬롯 카드, 슬롯 머리와 행, 공유 선택(`hbs_view_slot`) | dev-b | 작업 중(21:04, 기준 935c6c9. 초안 reviewer-hbstudio-1, 재점검 20:4x) | task/T077-slot-view | 보고 → 리뷰(reviewer-hbstudio-3, 전체) |
 | T075 | M2-B 모델의 슬롯 명령 1차: 형식에 중립인 슬롯 편집, 미리보기와 편집 영향, 한 이력 단계의 반영(`hbs_project`, 접점 2에 더하기) | dev-a | 막힘(20:27, r1 906238a): B1 접점 1에 "행 바로 뒤" 위치가 없다, B2 수용 기준 6이 접점 6과 어긋난다. 결정 기록 35: B1은 T076으로, B2는 기준을 접점 6대로 | task/T075-slot-edits | T076 병합 뒤 r2 → 리뷰(reviewer-hbstudio-2, 전체) |
-| T076 | `hbs_doc`에 "이 행 바로 뒤" 삽입 위치(접점 1에 더하기. T075 B1) | dev-a | r2 작업 중(21:16. r1은 막힘: 지시서의 -j 2와 gate의 -j 4. 매니저 결정: gate는 그대로, -j 2는 gate 밖의 cargo에만) | task/T076-row-after | 보고 → 리뷰(reviewer-hbstudio-2, 전체) |
-| P11 계약 | 명령 분류의 제안 계약(P11): catalog의 분류·대기 성격·역할·증거 종류 읽기와 대역 시나리오(`hbs_hilbench`, `hbs_hilbench_double`. 결정 기록 34) | dev-a | 지시서 초안 있음(reviewer-hbstudio-1). P11 문서가 main에 들어간 뒤 배분 | - | T074 뒤, M2-B 앞 → 리뷰(reviewer-hbstudio-2, 전체) |
+| T076 | `hbs_doc`에 "이 행 바로 뒤" 삽입 위치(접점 1에 더하기. T075 B1) | dev-a | 리뷰 중(r2 ccda8a9, 21:2x. reviewer-hbstudio-2 START) | task/T076-row-after | 리뷰 → 병합 |
+| T078 | P11 계약: 명령 분류의 제안 계약(catalog의 분류·대기 성격·역할·증거 종류 읽기와 대역 시나리오. `hbs_hilbench`, `hbs_hilbench_double`, 결정 기록 34) | dev-a | 작업 중(21:24, 기준 ba6351c. 초안 reviewer-hbstudio-1, 재점검 20:4x) | task/T078-classification-contract | 보고 → 리뷰(reviewer-hbstudio-2, 전체) |
 
 ## 리뷰 대기열
 | 작업 | 회차 | 커밋 | 요청 | 상태 |
