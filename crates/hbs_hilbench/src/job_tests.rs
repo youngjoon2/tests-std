@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used)]
 use super::*;
 use crate::inspect_tests::bounded::{self, block_on};
-use crate::inspect_tests::{Fixture, count, drive};
+use crate::inspect_tests::{Fixture, count, drive, drive_ping, drive_tests};
 use futures::{Future, StreamExt};
 use hbs_rpc::{Event, mcp::*};
 use serde_json::{Value, json};
@@ -94,13 +94,15 @@ fn shared_session_prepares_once_interleaves_features_and_drives_ping() {
     let mut p = plan();
     p["ping"] = true.into();
     let mut f = Fixture::start(p);
-    let ready = f.prepare().unwrap();
+    let ready = block_on(drive_ping(&mut f.events, f.session.prepare()))
+        .0
+        .unwrap();
     assert!(
         ready.inspect.is_ok() && ready.start.is_ok() && ready.get.is_ok() && ready.cancel.is_ok()
     );
     let inspection = f.session.inspect(f.path()).unwrap();
     assert!(matches!(
-        block_on(drive(&mut f.events, inspection)).0.outcome,
+        block_on(drive_ping(&mut f.events, inspection)).0.outcome,
         InspectOutcome::Inspection(_)
     ));
     let mut input = run(&f);
@@ -108,7 +110,7 @@ fn shared_session_prepares_once_interleaves_features_and_drives_ping() {
     input.elf_path = Some(r"D:\FAKE-ONLY\outside\firmware.elf".into());
     input.report = Some("caller-confirmed".into());
     let pending = f.session.start_mock(input.clone()).unwrap();
-    let (response, events) = block_on(drive(&mut f.events, pending));
+    let (response, events) = block_on(drive_tests::response_before_ping(&mut f.events, pending));
     assert!(
         events
             .iter()
@@ -123,12 +125,12 @@ fn shared_session_prepares_once_interleaves_features_and_drives_ping() {
     };
     let get = f.session.get_job(job.id.clone()).unwrap();
     assert!(matches!(
-        block_on(drive(&mut f.events, get)).0.outcome,
+        block_on(drive_ping(&mut f.events, get)).0.outcome,
         GetJobOutcome::Snapshot(_)
     ));
     let cancel = f.session.cancel_job(job.id.clone()).unwrap();
     assert!(matches!(
-        block_on(drive(&mut f.events, cancel)).0.outcome,
+        block_on(drive_ping(&mut f.events, cancel)).0.outcome,
         CancelOutcome::Accepted { .. }
     ));
     let journal = f.finish();

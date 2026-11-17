@@ -1,10 +1,12 @@
 //! T027 test-only peer. No installed hilbench, desktop, network or sleep.
 #![allow(clippy::unwrap_used)]
 use super::*;
-use futures::{Future, StreamExt, future::poll_fn};
+use futures::{Future, Stream, StreamExt, future::poll_fn};
 use hbs_rpc as test_rpc;
 #[path = "../../hbs_rpc/tests/support/bounded.rs"]
 pub(crate) mod bounded;
+#[path = "drive_tests.rs"]
+pub(crate) mod drive_tests;
 use bounded::block_on;
 use hbs_rpc::{Environment, Event, LaunchSpec, MessageKind, Termination, mcp::*};
 use serde_json::{Value, json};
@@ -121,16 +123,64 @@ pub(crate) async fn drive<T>(
     events: &mut McpEvents,
     future: impl Future<Output = T>,
 ) -> (T, Vec<McpEvent>) {
+    drive_until(events, future, None).await
+}
+
+fn is_ping_reply(event: &McpEvent) -> bool {
+    matches!(event, McpEvent::ServerRequest { request, .. }
+        if matches!(&request.kind, MessageKind::Request { id: test_rpc::Id::String(id), method }
+            if id == "server-ping" && method == "ping"))
+}
+
+pub(crate) async fn drive_ping<T>(
+    events: &mut McpEvents,
+    future: impl Future<Output = T>,
+) -> (T, Vec<McpEvent>) {
+    drive_until(events, future, Some("server-ping reply write completion")).await
+}
+
+// I10 does not order response readiness against server reply write events.
+// The caller names the event its assertions need; response-only callers do
+// not wait for unrelated events. bounded::supervise limits the entire case,
+// including this wait and fixture Drop, to 30 seconds (TS-11).
+async fn drive_until<T>(
+    events: &mut (impl Stream<Item = McpEvent> + Unpin),
+    future: impl Future<Output = T>,
+    required_ping: Option<&str>,
+) -> (T, Vec<McpEvent>) {
     futures::pin_mut!(future);
     let mut seen = Vec::new();
+    let mut response = None;
+    let mut event_seen = required_ping.is_none();
+    let mut ended = false;
     let result = poll_fn(|cx| {
         loop {
-            if let Poll::Ready(value) = future.as_mut().poll(cx) {
+            // Never poll a completed response again while awaiting its event.
+            if response.is_none()
+                && let Poll::Ready(value) = future.as_mut().poll(cx)
+            {
+                response = Some(value);
+                if !event_seen {
+                    // Diagnostic failure must not panic during fixture cleanup.
+                    let _ = writeln!(io::stderr(), "drive: response ready; waiting for {required_ping:?}; observed={seen:?}");
+                }
+            }
+            if event_seen && let Some(value) = response.take() {
                 return Poll::Ready(value);
             }
+            if ended {
+                return Poll::Pending;
+            }
             match events.poll_next_unpin(cx) {
-                Poll::Ready(Some(event)) => seen.push(event),
-                Poll::Ready(None) | Poll::Pending => return Poll::Pending,
+                Poll::Ready(Some(event)) => {
+                    event_seen |= is_ping_reply(&event);
+                    seen.push(event);
+                }
+                Poll::Ready(None) => {
+                    assert!(event_seen, "event stream ended before {required_ping:?}; response_ready={}; observed={seen:?}", response.is_some());
+                    ended = true;
+                }
+                Poll::Pending => return Poll::Pending,
             }
         }
     })
@@ -314,7 +364,9 @@ fn prepare_once_and_inspect_drive_ping_and_retain_request_and_raw_response() {
     input["ping"] = true.into();
     input["call"] = json!({"content":[{"type":"text","text":include_str!("../fixtures/inspect-mixed.json")}],"unknown":{"kept":true}}).to_string().into();
     let mut fixture = Fixture::start(input.clone());
-    let ready = fixture.prepare().unwrap();
+    let ready = block_on(drive_ping(&mut fixture.events, fixture.session.prepare()))
+        .0
+        .unwrap();
     assert_eq!(ready.server.protocol_version(), "2025-11-25");
     assert_eq!(ready.inspect.as_ref().unwrap().as_str(), TOOL.trim());
     assert_eq!(ready.tool_list.pages.len(), 1);
@@ -325,7 +377,12 @@ fn prepare_once_and_inspect_drive_ping_and_retain_request_and_raw_response() {
     ));
     let path = fixture.path();
     let pending = fixture.session.inspect(path.clone()).unwrap();
-    let (response, events) = block_on(drive(&mut fixture.events, pending));
+    // Hold the real ping write event until the response has been observed.
+    // This ordering must pass the same assertions as ordinary delivery.
+    let (response, events) = block_on(drive_tests::response_before_ping(
+        &mut fixture.events,
+        pending,
+    ));
     assert!(matches!(response.outcome, InspectOutcome::Inspection(_)));
     assert_eq!(response.request.path, path);
     assert_eq!(
