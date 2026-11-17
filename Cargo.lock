@@ -2226,6 +2226,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbs_script"
+version = "0.1.0"
+dependencies = [
+ "hbs_doc",
+ "proptest",
+]
+
+[[package]]
 name = "hbs_shell"
 version = "0.1.0"
 dependencies = [
