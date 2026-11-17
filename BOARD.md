@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-17 19:55 | Instruction-Rev: 12 | main@80549f9 | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-17 20:03 | Instruction-Rev: 12 | main@80549f9 | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
@@ -26,15 +26,15 @@ updated: 2026-11-17 19:55 | Instruction-Rev: 12 | main@80549f9 | origin: 동기 
 | reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | 초안·대신 리뷰 담당. 역할 문서 고칠 초안(19:3x). 리뷰: T073, 측정 실행 파일 | - |
 | reviewer-hbstudio-3 | claude | w1:p9 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-3`) | UI(dev-b) 짝. T065 r2를 지켜본다(r1 diff 읽기 먼저). 다음: M2-A, 조립 2차 | - |
 | reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | 코어(dev-a) 짝. T072를 지켜본다. 다음: K, M2-B | - |
-| dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T074 r1 (K, 19:38). 다음: M2-B | 1225 |
-| dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T073 r1 (19:43). T065는 리뷰 중. 다음: M2-A | 1241 |
+| dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T074 r2 (20:03, 결정과 rebase). 다음: M2-B | 1258 |
+| dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T073 r1 (19:43). 다음: T065 r3(수정), M2-A | 1241 |
 | dev-c, dev-d | codex | w1:p7, w1:p8 | worktree만 만들어 두었다 | 쓰지 않는다(결정 대기 8) | - |
 
 ## 작업 (진행 중과 다음)
 | id | 제목 | 담당 | 상태 | 브랜치 | 다음(누가) |
 |---|---|---|---|---|---|
-| T065 | 탐색 뷰(U5, `hbs_view_explorer`: 폴더 열기와 전환, 파일 안의 TC, 검색) | dev-b | 리뷰 중(r2 f6189de, rebase 끝. reviewer-hbstudio-3 START) | task/T065-explorer-view | 리뷰 → 병합 |
-| T074 | 명령 지식 공급 1차(K): 설치본 조회로 프로젝트의 명령 지식을 채우기, 상태와 대역 표시(`hbs_project`, `hbs_view_knowledge`. 실행 파일 조립은 조립 2차) | dev-a | 작업 중(19:38, 기준 cd15706. 초안 reviewer-hbstudio-1) | task/T074-knowledge-supply | 보고 → 리뷰(reviewer-hbstudio-2, 전체) |
+| T065 | 탐색 뷰(U5, `hbs_view_explorer`: 폴더 열기와 전환, 파일 안의 TC, 검색) | dev-b | 리뷰 20:0x: 수정 필요(주요 2: 폴더 바꾸기와 문서 닫기의 두 확인이 서로를 말없이 지운다, 저장 중 닫기의 시험 없음. 경미 1은 후속). fix-r3은 reviewer-hbstudio-3이 썼다. 80549f9 위 재게이트 PASS | task/T065-explorer-view | dev-b의 T073 뒤 r3 → 리뷰(reviewer-hbstudio-3, 가벼운) |
+| T074 | 명령 지식 공급 1차(K): 설치본 조회로 프로젝트의 명령 지식을 채우기, 상태와 대역 표시(`hbs_project`, `hbs_view_knowledge`. 실행 파일 조립은 조립 2차) | dev-a | r2 작업 중(20:03. r1은 막힘: 셸 등록 시험의 dev 의존. 매니저 결정으로 승인하고 80549f9 위로 rebase) | task/T074-knowledge-supply | 보고 → 리뷰(reviewer-hbstudio-2, 전체) |
 | T073 | 창을 닫을 때의 미저장 확인(`hbstudio`, `hbs_view_source`. 실제로 쓰기 전에 막는다) | dev-b | 작업 중(19:43, 기준 cd15706. 초안 reviewer-hbstudio-3. T065와 같은 `hbstudio`를 바꿔 뒤에 병합하는 쪽은 rebase가 들 수 있다) | task/T073-close-unsaved | 보고 → 리뷰(reviewer-hbstudio-1, 전체) |
 
 ## 리뷰 대기열
@@ -46,4 +46,4 @@ updated: 2026-11-17 19:55 | Instruction-Rev: 12 | main@80549f9 | origin: 동기 
 - 실제 AI 에이전트를 띄우는 실행은 지시서가 명시한 경우만 한다. 제품은 띄우기 전에 사용자 확인을 받는다(ADR 0012).
 - **운영 규칙(18:5x 사용자 결정)은 19:53부터 역할 문서에 있다**(main 7ea416b: 리뷰어 짝, 스스로 시작, 리뷰 깊이 셋, 판정 전 재게이트, 리뷰어가 쓰는 fix 파일, 모아서 병합). 매니저는 REVIEW-REQUEST를 보내지 않는다. 리뷰어가 START·VERDICT·BLOCKED·CONFLICT를 보낸다.
 - 메모리 여유가 적다. cargo는 worktree마다 하나씩, gpui가 든 빌드는 `-j 4`. 16:5x에 빌드 셋이 겹쳐 메모리가 바닥나 매니저의 백그라운드 대기 둘이 멈췄다(Claude Code가 정지). 리뷰어는 gate·빌드 전에 여유 commit 8 GiB 이상을 확인한다(`reviewer.md` 3절). 대기를 다시 걸지는 사용자에게 물었다. 그동안 개발자 상태는 리뷰어 메시지가 올 때마다 확인한다.
-- 기록만 해 둔 후속 후보: T069의 남은 한 곳(다이어그램 낡음 표시의 revision 글자는 T070의 표시 글자로 고칠 수 있다. T070 리뷰 관찰: 다시 읽기 뒤 r0부터 다시 세므로 "다시 읽기 전"을 함께 보일지. 다이어그램을 실행 파일에 잇는 작업에 넣는다), T069 리뷰 관찰(항목 번호와 "슬롯 M" 용어를 M2 명령 설명 패널과 맞추기), 뷰에서 스크롤 막대 켜기(조립 2차에 들어갔다), T072 리뷰 경미 F1(잘못된 slot 머리말 뒤의 행이 앞 slot에 붙지 않는다는 명세 2.4의 시험. F2에 넣는다), T071 리뷰 경미 F1(막대 없는 목록의 키 동작이 그대로임을 시험이 잡지 못한다), T067 리뷰 관찰(읽기 전용 파일의 원인 문구까지 시험하기, 설정 1번의 기본 위치 가정을 가정 목록에 올릴지는 K 지시서에서 정한다), T068 리뷰 관찰 2(Tab 닫기가 시험 배치에서 포커스 이탈과 구분되지 않는다, 조합 중 클릭은 기준 밖), 다이어그램을 보이는 문서에 잇고 패널로 등록하기(T064·T065 뒤), 명령 지식의 공급(실행 파일에 없어 제품 화면은 모두 미확정. 프로필 갈래는 "미지원"으로 시작), 창을 닫을 때의 미저장 확인(실제로 쓰기 전에 한다), T046 리뷰 경미 1(취소한 턴 다음의 정상 턴을 지키는 시험이 없다)과 관찰 5(대화를 모델 계층에 붙이는 지시서는 hbs_project의 승인 목록에 hbs_catalog와 hbs_knowledge_mcp를 넣는다), T053 리뷰 관찰(사건 비우기는 호출자가 EventDriver를 모델 수명 내내 돌리는 데 기댄다. gpui 연결 작업의 수용 기준으로 옮긴다), T060 리뷰 관찰 2(대역 계약 시험과 `hbs_agent` 시험 지원의 drive가 같은 꼴), T049 리뷰 관찰 1(gate의 gpui 규칙이 이름으로만 본다), 옛 보드의 gate 후속들.
+- 기록만 해 둔 후속 후보: **명령 분류의 공급**(T074 보고: catalog 응답 계약이 분류·대기 성격·역할·증거 종류를 주지 않아 공급 뒤에도 슬롯의 대표 시간과 다이어그램은 미확정일 수 있다. reviewer-hbstudio-1이 길을 조사한다), T065 리뷰 경미 F3(위치 조회 문구의 Debug 꼴)과 "확정하지 않은 줄 편집을 폴더 바꾸기·문서 닫기에 잇기"(T073 뒤), T069의 남은 한 곳(다이어그램 낡음 표시의 revision 글자는 T070의 표시 글자로 고칠 수 있다. T070 리뷰 관찰: 다시 읽기 뒤 r0부터 다시 세므로 "다시 읽기 전"을 함께 보일지. 다이어그램을 실행 파일에 잇는 작업에 넣는다), T069 리뷰 관찰(항목 번호와 "슬롯 M" 용어를 M2 명령 설명 패널과 맞추기), 뷰에서 스크롤 막대 켜기(조립 2차에 들어갔다), T072 리뷰 경미 F1(잘못된 slot 머리말 뒤의 행이 앞 slot에 붙지 않는다는 명세 2.4의 시험. F2에 넣는다), T071 리뷰 경미 F1(막대 없는 목록의 키 동작이 그대로임을 시험이 잡지 못한다), T067 리뷰 관찰(읽기 전용 파일의 원인 문구까지 시험하기, 설정 1번의 기본 위치 가정을 가정 목록에 올릴지는 K 지시서에서 정한다), T068 리뷰 관찰 2(Tab 닫기가 시험 배치에서 포커스 이탈과 구분되지 않는다, 조합 중 클릭은 기준 밖), 다이어그램을 보이는 문서에 잇고 패널로 등록하기(T064·T065 뒤), 명령 지식의 공급(실행 파일에 없어 제품 화면은 모두 미확정. 프로필 갈래는 "미지원"으로 시작), 창을 닫을 때의 미저장 확인(실제로 쓰기 전에 한다), T046 리뷰 경미 1(취소한 턴 다음의 정상 턴을 지키는 시험이 없다)과 관찰 5(대화를 모델 계층에 붙이는 지시서는 hbs_project의 승인 목록에 hbs_catalog와 hbs_knowledge_mcp를 넣는다), T053 리뷰 관찰(사건 비우기는 호출자가 EventDriver를 모델 수명 내내 돌리는 데 기댄다. gpui 연결 작업의 수용 기준으로 옮긴다), T060 리뷰 관찰 2(대역 계약 시험과 `hbs_agent` 시험 지원의 drive가 같은 꼴), T049 리뷰 관찰 1(gate의 gpui 규칙이 이름으로만 본다), 옛 보드의 gate 후속들.
