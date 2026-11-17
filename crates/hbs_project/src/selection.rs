@@ -80,6 +80,37 @@ impl SelectionModel {
         self.selection.as_ref()
     }
 
+    /// Preserve the last checked selection and its original stamp when this source
+    /// has no current CSV. Cancel pending checks/navigation, without inventing absence.
+    /// Authoring consumers must inspect their snapshot's plan state before using it.
+    pub fn suspend_document(
+        &mut self,
+        document: &crate::revision::DocumentId,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .selection
+            .as_ref()
+            .is_some_and(|s| s.stamp.document_id() == document)
+        {
+            self.presence_token = None;
+            self.presence_task = None;
+        }
+        if self
+            .navigation
+            .as_ref()
+            .is_some_and(|n| n.current_stamp.document_id() == document)
+        {
+            self.navigation_token = None;
+            self.navigation_task = None;
+            self.navigation_may_select = false;
+            if let Some(navigation) = &mut self.navigation {
+                navigation.pending = false;
+            }
+        }
+        cx.notify();
+    }
+
     pub fn navigation(&self) -> Option<&NavigationSnapshot> {
         self.navigation.as_ref()
     }

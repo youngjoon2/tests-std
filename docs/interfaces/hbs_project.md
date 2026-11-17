@@ -12,6 +12,8 @@
 | `open_file(&Path)` | `OpenedFile { document, disk }`. UTF-8 문서와 읽은 디스크 스냅샷 |
 | `detect_change(&DiskSnapshot)` | `Detection`: Unchanged / Changed / Deleted / KindChanged / Unreadable |
 | `save_file(&DiskSnapshot, &Document)` | `Result<Saved, SaveError>`. 그 관찰 상태와 같을 때만 저장 |
+| `observe_file(&Path)` | 해석 없이 정확한 바이트·부재·종류를 관찰한다. 일반 파일 이외의 항목을 따라 읽지 않는다 |
+| `create_file(&Path, &[u8])` | `Result<Saved, SaveError>`. 새 파일 하나를 배타 생성하고 flush·실제 바이트 확인. 이미 있으면 거절 |
 | `DiskSnapshot::path()/state()` | 불변 경로·관찰값 조회. 스냅샷은 IO만 만들며 호출자는 Clone할 수 있다 |
 | `fixtures::MIXED_TC`, `PLAIN_TC` | 소비자용 손으로 쓴 가짜 바이트. BOM·혼합 줄바꿈·한글·빈 행·주석·깨진 행 포함 |
 
@@ -21,7 +23,7 @@
 4. `Conflict { observed, cleanup_errors }`면 바깥 변경이다. 새 바이트 또는 지워짐·종류 바뀜을 보여 주고, 문서를 미저장 상태로 유지한다. 사용자가 그 상태에 덮어쓰기를 선택했을 때만 `observed`로 다시 호출한다. 다시 바뀌었으면 또 거절한다.
 5. `Ok(Saved)`일 때만 저장 기준을 `saved.disk`로 갱신한다. `remaining_backup`이 있으면 저장됨과 함께 남은 백업 경로·원인을 보여 준다. 실패를 저장됨으로 바꾸지 않는다.
 
-새 파일 만들기·다른 이름으로 저장은 없다. Missing/폴더/링크 스냅샷으로 재호출해도 그것을 파일로 바꾸지 않는다. 오류는 타입으로 구분하며 메시지 문자열로 분기하지 않는다. Win32 오류는 코드와 원문 메시지, 작업, 경로를 가진다. 비 UTF-8은 `ParseError::InvalidUtf8 { valid_up_to, error_len }`를 그대로 보존하며 문서를 만들지 않는다.
+새 파일 만들기는 별도 `create_file`로 한다(15절의 가져오기 원천·없는 생성 CSV). 다른 이름으로 저장은 없다. `save_file`에 Missing/폴더/링크 스냅샷으로 재호출해도 그것을 파일로 바꾸지 않는다. 오류는 타입으로 구분하며 메시지 문자열로 분기하지 않는다. Win32 오류는 코드와 원문 메시지, 작업, 경로를 가진다. 비 UTF-8은 `ParseError::InvalidUtf8 { valid_up_to, error_len }`를 그대로 보존하며 문서를 만들지 않는다.
 
 경로는 호출 시 절대 경로로 고정한다. 드라이브 상대 경로(`X:파일`), 부모 이동(`..`), 장치 namespace·예약 장치 이름, ADS, wildcard, NUL, 끝 점·공백처럼 파일 접점에서 모호하거나 파일이 아닌 경로는 `InvalidPath`다. 경로의 조상 junction은 고정하지 않는다. 파일 이름은 `OsString`/UTF-16으로 다루며 짝 없는 surrogate도 손실 없이 구분한다. UI는 lossy 문자열을 항목 ID로 쓰면 안 된다. Windows 이외에는 같은 API가 `UnsupportedPlatform` 오류를 주며 다른 저장 방식으로 대체하지 않는다(WU-8).
 
@@ -58,9 +60,13 @@ Win32 검색 handle만 열고 폴더를 잠그는 handle은 유지하지 않는�
 
 실패 시 임시 이름은 확인 시점에 자기 파일 ID와 맞을 때만 정리한다. 그 시점에 다른 ID·링크이면 삭제하지 않고 `cleanup_errors`에 남긴다. 확인과 경로 삭제 사이의 교체 경쟁은 6절의 보장 밖이다. 임시를 잠그는 외부 handle·권한 변화로 삭제가 불가능해도 같은 결과로 알린다. 원본 백업은 실패 정리 대상으로 쓰지 않는다. 일반적인 실패에서는 임시·백업이 남지 않지만, 원본을 백업으로 보존해야 하는 아래 분기는 다르다.
 
+`create_file`은 1절과 같은 경로 검사를 거쳐 `create_new`로만 예약하고, 쓰기·flush 후 경로를 다시 읽어 자기 파일 ID와 전체 바이트를 확인한다. 기존 항목은 `NameOccupied`이며 덮거나 지우지 않는다. 내용 크기 한도는 같은 `MAX_FILE_BYTES`다. 새 파일 쓰기·확인 실패는 자기 ID인 파일만 정리하고 원인과 정리 실패를 `SaveError::Failed`에 담는다. 파일 ID 조회 자체의 실패와 ID 확인 뒤 경로 삭제의 경쟁은 6절의 임시 파일과 같은 한계다. 새 파일 생성은 다른 이름의 임시나 백업으로 대신하지 않는다.
+
 ## 5. 실패 갈래와 남는 파일
 
 `SaveError::Failed`는 `cause`, `original_path`, `cleanup_errors`다. 대상 경로가 외부에서 이미 지워지거나 바뀐 경우에는 그 관찰이 `Conflict`에 있다. 외부가 옮기거나 지운 원본을 이 모듈이 복원한다는 의미가 아니다.
+
+새 파일의 `original_path`는 요청한 경로이며 이전 원본이 있었다는 뜻이 아니다. 생성 전 실패는 아무것도 만들지 않는다. 생성 후 실패는 자기 파일의 정리를 시도하고, 다른 ID로 바뀌었거나 정리할 수 없으면 해당 원인을 `cleanup_errors`로 남긴다. `Ok(Saved)`는 실제 바이트 확인까지 성공한 경우뿐이고 새 파일에는 `remaining_backup`이 없다.
 
 | 단계·결과 | 원본 위치 | 임시·백업과 반환 |
 |---|---|---|
@@ -839,3 +845,229 @@ O(K log K)이다. RowId 조회와 삽입 경계의 물리 줄 접근은 기존 �
 재현한다. BOM·LF/CRLF 혼합·끝 줄바꿈 없음·주석·빈 줄·떨어진 슬롯/TC 행의 모든
 명령은 손으로 정한 전체 기대 바이트·행 ID·한 번 undo로 검증한다. 1만 행/1행 변경
 미리보기의 시간은 시험이 출력하고 보고서에 기록한다. 시간 자체는 합격 조건이 아니다.
+
+## 15. 저작 형식 문서 (T082 제안)
+
+T082 r3 결정에 따라 `DocumentSnapshot`과 기존 CSV 소비자는 유지한다. 형식은
+`authoring::OpenAuthoring` 엔터티와 `AuthoringSnapshot`으로 따로 나타낸다.
+이 절은 F3-A 모델 접점이고 뷰·실행 파일·탐색 목록·기존 Workspace의 visible 표면은
+바꾸지 않는다. F4가 새 열기 표면과 두 종류의 엔터티를 화면에 연결한다.
+
+### 15.1 여는 길과 소유권
+
+| 표면 | 계약 |
+|---|---|
+| `Project::open_source(path, cx)` | 형식 인식 열기. `.hbtc`의 ASCII 대소문자를 무시하고 `OpenedSource::Authoring`으로, 나머지는 기존 `open`을 써 `OpenedSource::Csv`로 반환 |
+| `Project::open_authoring(path, cx)` | 형식 전용 열기. 다른 확장자는 `NotAuthoringPath`. UTF-8 오류·읽기 오류는 원인을 담은 `AuthoringError::File` |
+| `Project::authoring_documents()` / `close_authoring` | 별도 열린 형식 목록과 프로젝트 소유권 해제. CSV의 `documents`·`close`는 그대로 |
+| `OpenedSource::dirty(cx)` / `saving(cx)` / `Project::close_source` | 두 종류에 공통인 닫기 확인 사실과 소유권 해제. 화면의 닫기 절차를 실행하거나 자동 저장하지 않음 |
+| `OpenAuthoring::snapshot()` | 준비된 원천·선택적 계획·저장 기준·산출물 관찰·이력·저장 상태 |
+| `OpenAuthoring::derived()` | 첫 유효 계획 전에는 None. 그 뒤에는 기존 DerivedModel. 오류 중에는 입력이 정지되고 이전 결과는 낡음 |
+| `last_operation()` / `disk_observation()` | 마지막 처리와 마지막 저장·감지·재읽기·명시적 생성 결과. 편집으로 IO 오류를 지우지 않음 |
+
+형식 엔터티는 기존 Project의 파일 작업 토큰, 지식 공급, 공유 SelectionModel을 쓴다.
+파일 읽기부터 파일 ID 중복 검사·게시까지 같은 토큰을 유지하므로 자기 저장 뒤
+파일 ID가 바뀌는 도중 열어도 형식 엔터티가 둘이 되지 않는다. 형식 목록 안에서
+볼륨·파일 ID로 중복을 판정한다. Project::open은 기존 CSV용 표면이다. 형식 인식이
+필요한 새 소비자는 open_source를 사용한다. 기존 Workspace::open_path/open_entry의
+반환 타입을 형식 엔터티로 바꾸지 않으며, 형식 원천의 화면 노출은 F4다.
+
+### 15.2 원천·계획·저장본과 부재
+
+`AuthoringSnapshot`의 `source: Arc<hbs_script::Document>`가 원천이다. `plan`은
+`Result<Arc<GeneratedPlan>, Arc<PlanError>>`다. Err는 형식 진단 전체(위치·원문 포함),
+원천 줄 대응 오류, 생성 문서의 거절을 구분한다. 진단이면 “형식 오류 N개로 CSV를
+만들 수 없음”과 원인을 제공한다. 처음부터 오류인 UTF-8 문서도 열고 편집·저장한다.
+빈 CSV나 과거 CSV를 현재 `plan`에 넣지 않는다.
+
+`GeneratedPlan`은 생성 CSV를 읽은 `document`, 생성 바이트·양방향 대응표·창 출처를
+담은 `csv: Arc<GeneratedCsv>`, CSV 물리 줄별 `source_lines: Arc<[Option<LineId>]>`,
+그 원천 revision에 묶인 공통 `RevisionStamp`다. 계획과 Studio 검사는 이 document에
+기존 `calculate_analysis`를 적용한다. 생성기의 slot 창 글자에 모델이 새 의미를 붙이지 않는다.
+
+`saved_source`와 `saved_plan`은 마지막으로 연/성공적으로 저장한 **동일한 원천**에
+대한 값이다. 저장 원천 자체가 잘못돼도 보존해야 하고, 그때 생성 CSV가 없다는
+사실도 보존해야 하므로 둘을 분리했다. saved_plan은 디스크 CSV를 읽은 결과가
+아니다. 산출물이 손으로 바뀌어도 saved_plan을 그 바이트로 바꾸지 않는다.
+`disk`는 원천 파일의 저장 기준이며 CSV의 관찰은 `artifact`에 있다.
+
+`dirty`는 현재 원천과 saved_source의 바이트 비교다. undo로 저장본으로 돌아가면
+false지만 이전 revision의 계산·미리보기는 여전히 낡다. `can_undo`·`can_redo`는
+형식 편집기의 이력이고, `saving`은 두 파일 저장 조작의 진행 상태다.
+
+### 15.3 두 stamp와 행 ID 수명
+
+형식의 `SourceStamp`는 DocumentId·EditorId·`hbs_script::Revision`을 갖는다.
+초기 오류에도 존재하며 source 편집의 기준 검사·미리보기·receipt에 사용한다.
+기존 `RevisionStamp::new`와 `revision() -> hbs_doc::Revision`은 그대로다.
+유효한 생성 계획에는 같은 두 ID와 `source_revision()`을 더한 RevisionStamp를
+붙인다(`with_source_revision`). 새 필드는 동등성·Hash·freshness에 포함된다.
+따라서 같은 값의 인용만 바꾸거나 동일 raw 줄 둘을 교환하여 CSV 바이트가 같아도 낡다.
+
+생성 CSV는 편집 이력을 갖지 않는다. 생성 수명의 첫 **실제 유효 CSV**로 초기
+읽기 revision을 얻어 계획 stamp의 기존 revision 칸에 유지하고, 이후 현재성은
+실제 source_revision으로 바뀐다. `revision()` 하나만 비교하거나 r0 표시를 형식의
+원천 revision으로 읽으면 안 된다. 존재하지 않는 초기 CSV의 revision을 만들지 않기
+위해 SourceStamp와 생성 계획의 stamp를 분리했다.
+
+행 ID는 T083의 `GeneratedDocument<LineId>`가 발급한다(접점 1 §10).
+매 생성의 전체 `csv.map.csv_to_source`를 생성 당시 source.line_id에 연결한다.
+헤더만 None이고 raw·미확정·주석·빈 줄도 대응 키를 전달한다. 원천 위치가 있는데
+ID를 찾지 못하면 PlanError::MissingSourceLine이며 None으로 바꾸지 않는다.
+칸 편집·순서 이동·다른 줄 삽입·삭제·undo·redo를 넘어 같은 키는 같은 실제 RowId다.
+새 줄은 새 키·새 ID이며 다른 키가 사라진 ID를 물려받지 않는다.
+
+생성 수명은 형식 EditorId 하나에 묶인다. 첫 유효 생성에 시작하고 편집·오류 구간·
+undo·redo·저장·명시적 생성·외부 변경 감지 중에는 유지한다. 과거 키 짝은 줄이지
+않는다. Reload **성공**과 닫은 뒤 재열기는 새 형식 편집기·새 생성 수명을 만든다.
+Reload 실패와 단순 외부 변경 감지는 기존 수명을 유지한다. 독립 재파싱·다른
+EditorId·재열기의 LineId/RowId는 비교하지 않는다.
+
+유효 계획 게시 때 기존 SelectionModel::refresh에 실제 생성 document와 그 stamp를
+전달한다. 오류 때는 해당 문서의 진행 중 위치 조회·선택 검사를 중단하고 마지막
+선택과 검사 당시 stamp만 유지한다(`suspend_document`). 과거 Present/Missing을
+현재 오류 revision의 사실로 표시하면 안 된다. F4는 먼저 현재 plan의 존재를 검사해야 한다.
+복구하면 같은 ID를 새 계획에서 다시 확인한다. 새 Presence 값이나 빈 문서를 만들지 않는다.
+
+### 15.4 편집·통지·파생 계산
+
+`OpenAuthoring::submit(impl Into<AuthoringCommand>)`는 단일 백그라운드 큐에 즉시
+넣고 AuthoringOperation을 반환한다. 결과 대기를 버려도 이미 보낸 명령을 철회하지
+않는다. `AuthoringEvent(Arc<AuthoringReceipt>)`와 receipt의 source/current는 CSV 서비스와
+같이 개별 처리 기준·게시 시점의 상태를 구분한다. snapshot·파생 입력·공유 선택을
+먼저 게시하고 notify·event를 낸 뒤 Operation을 완료한다.
+
+| 명령 | 결과·거절 |
+|---|---|
+| `AuthoringCommand::Edit { base, edits }` | 형식 Edit 묶음 하나가 이력 한 단계. 큐 처리 시 base 재검사, Stale이면 전체 원천 유지 |
+| `DocumentCommand::Undo / Redo` | 형식 이력. 빈 이력·무변경은 새 원천 revision을 만들지 않음 |
+| `DocumentCommand::Edit / ApplyProposal` | Rejected(GeneratedCsvNotEditable). 생성 CSV를 고치거나 형식 원문 치환으로 번역하지 않음 |
+| `AuthoringCommand::SlotPreview` | Rejected(SlotCommandsPending). F3-B 범위 |
+| `DocumentCommand::Save / DetectChange / Reload` | 15.5절. 공통 명령은 From 변환으로 직접 submit 가능 |
+| `PreviewGeneration { base } / Generate { preview }` | 15.6절. 명시적 미리보기와 그 바이트 수락 |
+
+형식 해석·생성·ID 연결·dirty 비교는 worker에서 수행한다. 유효 계획만 기존
+DerivedModel에 입력하며 계산 합치기·catalog 세대는 10.4절 그대로다. 초기 오류에는
+DerivedModel 자체가 없다. 이후 오류는 `suspend`로 입력을 중단하고 `has_input=false`,
+last_freshness=Stale을 보인다. 진행 중이던 옛 계산도 현재 결과로 적용하지 않는다.
+원천 복구 뒤에는 새 source revision으로 계산한다. 지식 공급도 형식 엔터티에 전달되지만
+CSV 생성 바이트는 지식과 독립이다.
+
+### 15.5 산출물 관찰과 두 파일 저장
+
+`ArtifactObservation`은 CSV 경로, 원천 Detection, CSV의 `Result<DiskSnapshot, FileError>`,
+ArtifactState를 함께 담는다. 열기·DetectChange·Save·명시적 생성 후 관찰한다.
+
+| ArtifactState | 의미 |
+|---|---|
+| Matches | 원천 저장 기준이 현재 디스크와 같고, saved_plan의 예상 CSV와 디스크 CSV 전체 바이트가 같음 |
+| Differs(ByteDiff) | 원천 기준·예상이 유효하고 CSV가 있으나 전체 바이트가 다름. 정확한 실제→예상 차이 포함 |
+| Missing | 원천 기준·예상이 유효하고 CSV가 없음 |
+| Unavailable | 원천 바깥 변경·삭제·읽기 실패, 저장 원천의 생성 실패, CSV 읽기 실패·일반 파일 아님. 원인을 구분 |
+
+먼저 원천 기준, 다음 예상 생성 가능 여부, 다음 CSV를 판정한다. 원천에 문제가
+있어도 별도 disk 관찰에는 CSV의 실제 부재·종류·읽기 오류가 보존된다. 인용·줄바꿈만
+다른 경우도 Differs이고 해시·마커·명령 지식으로 같다고 바꾸지 않는다.
+
+Save 순서는 원천 저장 기준 재검사 → 기존 CSV 상태 관찰 → 현재 원천 저장 →
+현재 생성이 성공했고 **저장 전 CSV가 Matches일 때만** CSV 저장이다. 기존 조건부
+교체·검증 절차를 내부 바이트 함수로 공유한다. 원천 문법을 저장 전에 고치지 않는다.
+두 파일 저장은 함께 원자적이지 않다.
+
+`SourceSaveResult`는 `source: Result<Saved, SaveError>`와 `csv: CsvSave`, 완료 후 artifact다.
+
+| 결과 | 저장 기준·파일 |
+|---|---|
+| 원천 Conflict/Failed | CSV 쓰기 없음, Skipped(SourceSaveFailed). 기존 원천 저장 기준 유지 |
+| 원천 성공, 생성 오류 | 원천 저장 기준 갱신. CSV Skipped(Plan). saved_plan도 오류, CSV는 그대로 |
+| 원천 성공, 기존 CSV가 다름/없음/확인 불가 | 원천만 저장. CSV Skipped(Artifact)의 저장 전 상태·이유 유지 |
+| 원천 성공, CSV 쓰기 실패 | 원천 저장 기준은 갱신. CSV Written(Err)의 원인·백업·정리 오류를 보존하고 두 파일 상태 재관찰 |
+| 두 파일 성공 | 각각 검증된 Saved와 남은 백업 원인. 저장 원천과 생성 CSV 바이트 일치 |
+
+dirty는 원천 저장 성공 여부만 반영한다. CSV 오류를 원천의 가짜 미저장 편집으로
+바꾸지 않는다. Saving 알림 뒤에도 원천 편집·undo·redo·감지는 처리한다. 완료 때
+캡처한 원천·plan만 저장 기준으로 바꾸고 사이의 새 편집은 유지한다. 저장 중 Save,
+Reload, PreviewGeneration, Generate는 SaveInProgress다. 숨은 재시도는 없다.
+
+진단을 저장한 다음에는 saved_plan이 없으므로 CSV를 자동 갱신하지 않는다. 원천을
+고친 첫 저장도 그 이전 기준이 생성 불가였다는 이유로 CSV를 건너뛴다. 현재 원천을
+명시적으로 생성하는 것은 다음 절이다. 이후의 상태는 다시 관찰한 전체 바이트로 결정한다.
+
+### 15.6 명시적 생성과 바이트 차이
+
+PreviewGeneration은 현재 source stamp, 생성 바이트, 관찰한 CSV DiskSnapshot을
+묶은 읽기 전용 GenerationPreview를 만든다. 원천 진단이면 Plan 오류이며 미리보기가
+없다. CSV가 없으면 before=None, 파일이면 정확한 바이트(비 UTF-8 포함)를 보인다.
+폴더·링크·읽기 불가는 File 오류다. 미리보기는 파일을 쓰지 않는다.
+
+Generate는 해당 불변 preview만 받으며 큐에서 source stamp를 다시 검사한다.
+source가 바뀌면 Rejected(Stale), CSV가 바뀌면 Generated(Err(Conflict))다. 파일이
+있으면 관찰 스냅샷 기준 교체, 없으면 create_file을 쓴다. 부재 검사 뒤 파일이
+생겨도 create_new로 거절하며, 그 관찰을 Conflict로 반환한다. 원천은 저장하지
+않으므로 미저장 원천으로 생성한 CSV는 saved_plan과 여전히 다를 수 있다.
+
+`ByteDiff`는 before의 부재와 빈 파일을 구분한다. `after()`와 `changes()`의 전후
+물리 줄·바이트 범위를 제공하며 원문 바이트를 보정하지 않는다. CRLF는 한 줄바꿈,
+단독 CR/LF도 줄 경계이고 마지막 줄바꿈 뒤 가상 줄은 없다. 앞뒤의 동일한 물리 줄을
+제외한 가운데를 한 변경 구간으로 보인다. 최소 LCS 편집 목록이나 의미상 동일성을
+주장하지 않는다. 이 방식은 모든 줄의 인용·줄바꿈이 바뀌는 첫 생성에서도 선형
+비교 비용을 유지하며, 비 UTF-8 CSV도 정확하게 보여 준다. 맨 앞 BOM은 별도 Bom 변경이며
+물리 줄 범위는 1..1이다. BOM뿐인 입력은 물리 줄 0개이고 BOM 제거만 별도 변경이다.
+
+### 15.7 가져오기
+
+`Project::preview_import(relative, cx)`는 프로젝트 root 아래의 정상 상대 구성요소로
+이루어진 CSV 경로를 받는다. 절대 경로·부모 이동·다른 확장자는 거절한다. 파일 접점과
+마찬가지로 조상 junction을 고정하는 보안 경계는 아니다. 다른 자리로 대신하지 않는다.
+
+`ImportPreview`의 읽기 메서드는 원래 디스크, 대상 `.hbtc` 관찰(이미 있음·읽기 실패
+포함), ImportedCsv의 원천·raw·이유, 생성 결과, ByteDiff, ImportChange 목록을 제공한다.
+ImportChange는 BOM 제거, 생성 줄의 LF화(원래 줄 번호), 인용 변화, 주석 앞 공백 제거,
+헤더의 첫 줄 이동을 구분한다. 헤더 앞 raw·주석·빈 줄이 뒤로 가는 정확한 바이트는
+diff에 있고 raw payload는 그대로다. importer의 UTF-8·헤더·Timeout·경계 거절을
+ImportError::Csv로 그대로 반환하며 거절 뒤 파일을 쓰지 않는다.
+
+`Project::apply_import(preview, cx)`는 그 프로젝트가 만든 preview만 받는다.
+이미 있던 대상은 TargetExists다. 원래 CSV를 먼저 재검사하여 이미 낡았으면 쓰기
+전에 Conflict로 끝낸다. 그 다음 `.hbtc`를 create_new로 만들어 검증하고, 원래 CSV를
+preview의 관찰 기준으로 다시 검사·교체한다. 뒤 단계 실패면 검증된 `.hbtc`를 남기고
+CSV 결과·산출물 관찰을 함께 반환한다. 되돌리려고 원천을 지우거나 자동으로 재시도하지 않는다.
+성공 뒤 자동 열기는 하지 않는다. 이미 열린 CSV의 메모리 원문을 바꾸지 않으며,
+기존 DetectChange가 이 변화를 드러낸다. 가져오기는 전체 바이트 보존이나 hilbench의
+동일한 실행 의미를 보장하지 않는다(HC-146, 연동 미검증).
+
+### 15.8 비용·시험·후속 소비
+
+전체 해석·생성·대응·계획·IO·차이는 백그라운드다. 포그라운드는 준비된 Arc와 상태
+교체·통지·큐 전송만 하며 큰 교체 스냅샷·결과의 해제도 백그라운드로 보낸다.
+생성 ID 표는 살아 있는 생성 수명에서 한 번이라도 발급한 키 수에 비례하고 자동
+절단하지 않는다. 형식 이력은 hbs_script의 스냅샷 정책을 따른다. ByteDiff는 원문과
+물리 줄 수에 비례하는 메모리·시간을 쓰며 행 수의 제곱 크기 표를 만들지 않는다.
+
+소비 시험·호출 예제는 `src/authoring/tests.rs`, `src/authoring/tests/{import_tests,lifecycle_tests}.rs`다.
+F4의 바이트 fixture는 `fixtures::{AUTHORING_SOURCE, AUTHORING_CSV}`이며 BOM·혼합
+줄바꿈·raw·끝 줄바꿈 없음과 정확한 생성 바이트를 모델 시험으로 확인한다.
+원천/생성 ID 계약 fixture는 `tests/script_generation_contract.rs`다. 창 없는 gpui
+시험 실행기로 초기 오류·회복·이력·stamp·공유 선택·거절·저장 중 편집·중복 열기·
+부분 실패·미리보기 충돌·가져오기를 확인한다. 실제 hilbench·장비·에이전트를 실행하지 않는다.
+새 파일 실패 정리는 Windows 파일 시험의 체크포인트로 재현한다.
+
+성능 측정은 10,000줄 형식(머리말 2+행 9,998)에서 한 행의 Description 편집을 제출한
+때부터 그 revision의 새 계획 게시까지, 그리고 10,000행 CSV의 파일 읽기·가져오기·
+생성·차이·대상 관찰을 포함한 미리보기 반환까지다. fixture 준비·처음 열기는 제외한다.
+Windows/MSVC Rust 1.98.1 debug test profile의 창 없는 TestAppContext에서
+`cargo test -p hbs_project -j 2 --locked --offline measure_t082 -- --nocapture`로
+2026-11-18에 측정했다. 두 시험은 같은 실행기의 기본 스케줄로 실행했다.
+
+| 작업 | 입력 | 한 번의 관찰 |
+|---|---|---|
+| Description 편집 제출 → 새 계획 게시 | 형식 10,000줄, 90,007바이트 | 171.984ms |
+| 가져오기 미리보기 | CSV 10,000행, 178,945바이트 | 161.537ms |
+
+시간 자체는 시험의 합격 조건이 아니다. release·실제 UI 프레임·hilbench 성능을
+나타내지 않으며 두 시험 모두 결과 바이트와 현재성을 별도로 단정한다.
+
+F3-B는 같은 GeneratedPlan의 csv.map/rows와 source_lines, 같은 AuthoringSnapshot의
+source.line(id)를 함께 사용한다. 다른 revision의 줄 번호·표를 섞거나 현재 plan이
+없는 상태에서 이전 결과를 지금 계획으로 사용하는 것은 계약 밖이다. 형식 슬롯 명령,
+외부 위치의 원천 이동, 실행 기록·Wait 경고는 이번 접점에 포함하지 않는다.
