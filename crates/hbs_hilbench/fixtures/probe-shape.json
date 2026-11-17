@@ -1,0 +1,9 @@
+{
+  "type": "object",
+  "fields": [
+    {"key": {"literal": "x"}, "duplicate": false, "shape": {"type": "string"}},
+    {"key": {"redacted": "StringValue"}, "duplicate": false, "shape": {"type": "integer"}},
+    {"key": {"literal": "x"}, "duplicate": true, "shape": {"type": "null"}}
+  ],
+  "omitted_fields": 0
+}

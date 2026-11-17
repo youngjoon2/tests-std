@@ -7,6 +7,7 @@ mod inspect;
 mod inspect_path;
 mod job;
 mod model;
+pub mod probe;
 mod session;
 mod summary;
 mod wire;
