@@ -288,7 +288,7 @@ fn decode_record(value: &Value) -> Result<RunRecord, String> {
             bytes: Arc::from(text.as_bytes()),
             revision_label: revision.to_owned(),
             revision: None,
-            document: None,
+            stamp: None,
         },
         input,
         start,
@@ -601,7 +601,7 @@ mod tests {
         );
         assert_eq!(record.source.revision_label, "Revision(7)");
         assert_eq!(record.source.revision, None);
-        assert!(record.source.document.is_none());
+        assert!(record.source.stamp.is_none());
         assert_eq!(record.input.report.as_deref(), Some(""));
         assert!(record.input.bench_config.is_none());
         assert!(record.input.elf_path.is_none());

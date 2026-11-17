@@ -2204,8 +2204,12 @@ name = "hbs_project"
 version = "0.1.0"
 dependencies = [
  "futures",
+ "gpui",
+ "hbs_agent",
+ "hbs_catalog",
  "hbs_doc",
  "hbs_hilbench",
+ "hbs_plan",
  "hbs_rpc",
  "serde_json",
  "windows 0.62.2",

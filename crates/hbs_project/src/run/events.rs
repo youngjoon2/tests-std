@@ -1,5 +1,6 @@
 //! Executor-neutral event consumption, independent of requests and UI updates.
 
+use super::changes::{RunChanges, Signal};
 use futures::{Future, Stream, future::poll_fn};
 use hbs_rpc::{EndReason, Error, Event, mcp::McpEvent};
 use std::{
@@ -52,6 +53,7 @@ struct Shared {
     driver_waker: Option<Waker>,
     detached_waker: Option<Waker>,
     monitor: Option<EndMonitor>,
+    changes: Signal,
 }
 
 fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
@@ -89,6 +91,7 @@ pub(super) fn channel() -> (EventHub, EventDriver) {
         driver_waker: None,
         detached_waker: None,
         monitor: None,
+        changes: Signal::default(),
     }));
     (
         EventHub {
@@ -146,6 +149,7 @@ impl EventHub {
         if let Some(waker) = waker {
             waker.wake();
         }
+        self.notify();
         Ok(())
     }
 
@@ -170,6 +174,15 @@ impl EventHub {
 
     pub(super) fn is_alive(&self) -> bool {
         lock(&self.shared).alive
+    }
+
+    pub(super) fn changes(&self) -> RunChanges {
+        lock(&self.shared).changes.subscribe()
+    }
+
+    pub(super) fn notify(&self) {
+        let changes = lock(&self.shared).changes.clone();
+        changes.notify();
     }
 
     /// A close response and event-stream completion can become ready in either
@@ -211,6 +224,9 @@ impl EventDriver {
             shared.snapshot.discarded_events = shared.snapshot.discarded_events.saturating_add(1);
         }
         shared.snapshot.events.push(Arc::new(event));
+        let changes = shared.changes.clone();
+        drop(shared);
+        changes.notify();
     }
 
     fn finish_stream(&mut self) {
@@ -229,6 +245,8 @@ impl EventDriver {
         if let Some(waker) = waker {
             waker.wake();
         }
+        let changes = lock(&self.shared).changes.clone();
+        changes.notify();
     }
 }
 
@@ -286,6 +304,8 @@ impl Drop for EventDriver {
         if let Some(waker) = waker {
             waker.wake();
         }
+        let changes = lock(&self.shared).changes.clone();
+        changes.notify();
     }
 }
 
