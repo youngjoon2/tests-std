@@ -2,6 +2,7 @@
 
 - 상태: 읽기 쪽은 T005, 편집 쪽은 T006, 행 비교·적용과 외부 참조 찾기는 T012 병합으로 확정. T018 r1은 확정된 접점 1의 명령 이름 둘레 공백 처리 변경과 행별 이름 판독 추가 제안이며, 리뷰·병합 전에는 이 변경이 확정 접점이 아니다.
 - T070 r1 추가 제안: `Revision`의 `Display` 구현(6.3절). 동등성·순서·발급·낡음 판정은 바꾸지 않는다. 리뷰·병합 전에는 이 표시 접점이 확정 접점이 아니다.
+- T076 r1 추가 제안: `RowPosition::After(RowId)`(6.2절). 기존 공개 서명과 Before/End의 뜻은 그대로다. 리뷰·병합 전에는 이 위치 접점이 확정 접점이 아니다.
 - 범위: UTF-8 원문의 무손실 읽기, 원문·폼 편집, 묶음 이력, revision, 행 비교·선택 적용과 외부 참조 찾기. 일반 의존성 0개, IO·명령 지식·실행 의미 없음.
 - 근거: 문서 02 §1 L9~L30, §2 L35~L46, §5 L82~L88; `interfaces.md` 4.1; HC-146~HC-150, HC-186~HC-188, HC-191. T018의 명령 이름 둘레 공백 규칙은 HC-191에 기대며 연동 미검증이다.
 
@@ -149,12 +150,32 @@ Params 값에 `;`나 `=`가 있으면 HC-150의 큰따옴표로 감싼다. CSV �
 
 줄바꿈 정책은 Studio의 바이트 편집 정책이다. hilbench의 혼합 줄바꿈 수용 여부를 확정하지 않는다(HC-146).
 
-- `RowPosition::Before(RowId)` 또는 `End`로 삽입 위치를 지정한다. End는 마지막 주석/빈 행 뒤 EOF다. 지정한 물리 위치가 확정된 행 경계인지는 별도로 검사한다(6.5절).
+- `RowPosition::Before(RowId)`, `After(RowId)` 또는 `End`로 삽입 위치를 지정한다. Before는 해당 행의 시작, After는 해당 행의 줄바꿈까지 포함한 물리 행 끝 바로 뒤다. End는 마지막 주석/빈 행 뒤 EOF다. 지정한 물리 위치가 확정된 행 경계인지는 별도로 검사한다(6.5절).
 - 행 추가/복제/이동의 `separator`는 호출자가 반드시 LF 또는 CRLF를 지정한다. 파일에서 다수결로 추측하지 않는다. None/단독 CR 지정은 `InvalidSeparator`다.
 - InsertRow는 지정한 separator로 끝나는 새 행을 삽입한다. 복제·이동은 원본의 기존 줄바꿈(LF/CRLF/CR)을 그대로 가져간다.
 - 끝 줄바꿈 없는 원본 행을 중간으로 복제·이동하면 뒤에 separator를 추가한다. EOF로 옮기거나 복제하면 그 행의 끝 줄바꿈 없음은 유지한다.
 - 기존 EOF 행에 줄바꿈이 없는데 EOF에 새 행을 넣으면, 삽입 문자열의 맨 앞에 separator를 넣어 경계를 만든다. 기존 마지막 행의 내용 바이트는 바꾸지 않는다. undo는 추가한 경계까지 정확히 제거한다.
 - BOM은 이동·삭제하는 행의 범위에 들지 않는다. 원문 Replace로 명시한 경우에만 바뀐다.
+
+T076의 `After`는 `InsertRow`·`DuplicateRow`·`MoveRow`가 함께 쓴다. 뒤따르는 주석·빈 줄을 건너뛰지 않고 그 앞에 넣는다. 예를 들어 `X\r\n# comment\n\nY`에 LF 새 행 `N`을 넣으면 `X\r\nN\n# comment\n\nY`다. X가 끝 줄바꿈 없는 EOF이면 삽입 바이트는 `separator + 새 행 바이트`이고, InsertRow의 새 행 바이트는 다시 separator로 끝난다. 예를 들어 `X` 뒤 LF InsertRow는 `X\nN\n`이다. 기존 X의 바이트는 바꾸지 않으며 undo는 두 줄바꿈을 포함한 삽입 전체를 제거한다. 복제·이동의 기존 줄바꿈 보존과 EOF에서 끝 줄바꿈 없음 유지도 위 규칙 그대로다.
+
+After는 행 ID가 없는 주석·빈 줄의 행/슬롯/TC 소속을 정하지 않으며, 슬롯의 마지막 행을 대신 찾거나 실행 순서를 추론하지 않는다. 호출자가 현재 문서에서 대상 RowId를 고른다. MoveRow를 자기 After로 지정하면 경계 검사 후 무변경이다. 삽입·복제는 새 ID, 이동은 기존 ID, 묶음·undo/redo는 기존 이력 계약을 따른다. 새 enum variant이므로 호출자의 exhaustive match에는 After 분기가 필요하다.
+
+```rust
+use hbs_doc::{Document, Edit, Editor, LineEnding, RowPosition, fixtures};
+
+fn insert_after_example() -> Result<(), Box<dyn std::error::Error>> {
+    let mut editor = Editor::new(Document::parse(fixtures::ROW_AFTER.bytes)?);
+    if let Some(row) = editor.document().rows().first() {
+        editor.apply(&[Edit::InsertRow {
+            at: RowPosition::After(row.id),
+            values: ["1", "1", "FakeNew", "", "300", "new"].map(str::to_owned),
+            separator: LineEnding::CrLf,
+        }])?;
+    }
+    Ok(())
+}
+```
 
 ### 6.3 이력·revision·무변경
 
@@ -191,7 +212,7 @@ ID는 TC#/Sequence/명령/내용 해시와 무관하다. 읽기 쪽 `row(id)`는
 - Params 전체의 문법/중복/대소문자 후보가 미확정이면 쌍 편집을 거절한다. 쌍 인덱스를 주었다는 이유로 불확실한 구분자나 키 동등성을 확정하지 않는다. 신규/변경 키가 중복·대소문자 후보 충돌을 만들 때도 원자적으로 거절한다(HC-150).
 - 줄바꿈이 있는 셀 값은 `Notation(QuotedLineBreak)`, Params 값의 큰따옴표는 `Notation(ParamsQuoteSyntax)`다. 작은따옴표·키/값 주변 공백도 각각 SingleQuotedParams/SurroundingWhitespace로 거절한다. 키가 비었거나 `;`/`=`를 포함하면 InvalidParamPair다.
 - SetCell로 Params 전체나 legacy Timeout을 편집하지 않는다. Params는 쌍 편집 또는 명시적인 원문 Replace를 쓴다. legacy 헤더의 시간 의미는 계속 미확정이다.
-- Delete/Move/Duplicate의 원본 행과 Insert/Move/Duplicate의 목적지는 경계가 확정되어야 한다. 물리 행이 `LineKind::Unresolved`이거나 CSV 셀 경계를 읽을 수 없으면 `UnresolvedRowBoundary { row, reason }`으로 거절한다. Before는 지정한 행, End는 EOF에 맞닿은 데이터 후보 행을 검사한다. 열린 인용의 시작 행과 이후 모든 줄(데이터/주석/빈 행처럼 보여도 포함), 끝 줄바꿈 없는 미종결 인용도 이 검사 대상이다. 오류의 row는 원본 또는 목적지 검사에서 미확정인 행 ID다. 자기 위치로의 Move도 이 검사 뒤에 무변경을 판단한다.
+- Delete/Move/Duplicate의 원본 행과 Insert/Move/Duplicate의 목적지는 경계가 확정되어야 한다. 물리 행이 `LineKind::Unresolved`이거나 CSV 셀 경계를 읽을 수 없으면 `UnresolvedRowBoundary { row, reason }`으로 거절한다. Before와 After는 지정한 행, End는 EOF에 맞닿은 데이터 후보 행을 검사한다. 열린 인용의 시작 행과 이후 모든 줄(데이터/주석/빈 행처럼 보여도 포함), 끝 줄바꿈 없는 미종결 인용도 이 검사 대상이다. 오류의 row는 원본 또는 목적지 검사에서 미확정인 행 ID다. 자기 위치로의 Move도 이 검사 뒤에 무변경을 판단한다. 현재 문서에 없는 After 대상 ID는 `MissingRow`이며 임의 위치로 대신 넣지 않는다.
 - 열린 인용 앞의 확정된 행들 사이에서는 행 조작을 계속 할 수 있다. 미확정 구역의 원문 Replace도 계속 가능하다. 거절된 묶음은 앞서 성공한 명령까지 취소하며 원문·ID 발급·revision·undo·redo를 바꾸지 않는다.
 - Move/Duplicate 결과 대상이 주석/헤더가 되거나 확정된 행 경계를 잃어 행으로 연결할 수 없으면 `RowUnavailableAtDestination`으로 거절한다. 물리 오프셋이 맞는 미확정 후보를 성공한 이동/복제 결과로 취급하지 않는다. 원문 편집으로 한 임의 재배치는 Move의 ID 유지 보장이 아니다.
 - 새로운 번호·명령의 유효성, 편집의 실행 영향, hilbench 검사 성공을 보장하지 않는다. 모든 CSV/Params 표기 근거는 HC-146/150의 **연동 미검증 가정**이다.
@@ -212,6 +233,7 @@ ID는 TC#/Sequence/명령/내용 해시와 무관하다. 읽기 쪽 `row(id)`는
 | input-states.csv | 빈 값·0·false·빈 셀·dash와 각 컬럼의 구분 |
 | bom-crlf.csv | BOM, CRLF, 앞 공백 주석, 빈 행, 한글·BMP 밖 문자 |
 | mixed-no-final.csv | BOM 없음, CRLF/LF/CR 혼합, 마지막 개행 없음 |
+| row-after.csv | T075 B1 재현: BOM, CRLF 헤더·첫 행, LF 주석·빈 줄, 끝 줄바꿈 없는 마지막 행 |
 | quoted-newline.csv | 인용 안 줄바꿈의 미확정과 뒤쪽 보수적 복구 |
 | 한글 공백.csv | 한글·공백 파일명, 한글 Params, BMP 밖 문자, 끝 개행 없음 |
 | unknown-params.csv | 작은따옴표·주변 공백·끝 세미콜론·중복 키·앞자리 0·음수 번호 |
@@ -229,6 +251,8 @@ fn documents() -> Result<Vec<Document>, hbs_doc::ParseError> {
 측정: `cargo run --release --locked -p hbs_doc --example measure`. 가짜 데이터 1만 행을 메모리에서 만들어 읽기와 소유 버퍼 직렬화 복사를 각각 잰다. 파일 IO·계획 생성·화면 그리기는 포함하지 않는다. 소요 시간의 통과/실패 테스트는 두지 않는다.
 
 편집 fixture는 같은 `fixtures::ALL`을 `Editor::new(Document::parse(bytes)?)`로 감싸 사용할 수 있다. `tests/edit_contract.rs`는 공개 편집 표면만 사용하는 수동 기대값 fixture(혼합 줄바꿈·BOM·EOF·반복 행·중첩 인용·깨진 행)를 제공한다. 열린 인용 구역의 원본/목적지 거절과 원문 수리, 첫 컬럼의 앞 공백과 `#` 인용, 한 행 전체와 다음 행 앞부분에 걸친 삭제의 ID도 고정한다.
+
+T076 공용 삽입 fixture는 `fixtures::ROW_AFTER` (`row-after.csv`, `ALL`에도 포함)다. `tests/row_after_contract.rs`는 이 바이트의 BOM·CRLF/LF·끝 줄바꿈 없음을 정확한 문자열로 확인하고, After로 주석·빈 줄 앞에 삽입·복제·이동하는 기대 바이트와 ID·undo/redo를 고정한다. EOF 줄바꿈 유무와 지정 separator, Before/End와 공유하는 미확정 경계 거절도 시험한다. `tests/edit_properties.rs`는 각 512회 고정 seed로 임의 UTF-8 꼬리 앞 After 삽입의 접두·접미 바이트 보존과 undo를 검사하며, 기존 원문 조각 기반 행 조작 생성 시험에도 After를 더해 BOM·혼합 줄바꿈·EOF의 추가/복제/이동·ID·이력 복원을 확인한다.
 
 `tests/edit_properties.rs`는 고정 seed로 각 512회, 임의 원문 치환의 지역성/ID, 폼 셀 지역성, Params의 다른 쌍 보존, 임의 원문·폼 편집 열의 모든 undo/redo 상태 복원을 검사한다. 행 조작 생성 시험은 최대 8행의 문서에서 BOM·주석·빈 행·혼합 줄바꿈·끝 개행 유무·인용·Unicode·원본과 목적지를 바꾸며 매 사례에 추가/삭제/복제/이동을 모두 적용한다. 독립적인 원문 조각 목록으로 기대 바이트와 ID 순서를 계산한다. Params 생성 시험은 최대 6쌍의 빈 값/빈 셀/dash·인용/비인용·중첩 구분자를 조합하여 추가/제거/키 변경/값 변경을 적용하고 다른 쌍의 바이트를 보존하는지 확인한다(쌍이 없을 때는 추가만 가능). 매 편집 뒤 독립 파싱과 구조·셀·Params·진단을 비교하며 새 행/Params 생성 시험도 undo/redo의 바이트와 ID 복원을 확인한다. 각 사례의 Editor와 이력은 다음 사례로 넘기지 않는다.
 

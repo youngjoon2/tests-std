@@ -303,9 +303,41 @@ proptest! {
     }
 
     #[test]
+    fn after_insertion_preserves_arbitrary_tail_bytes_and_undo(
+        tail in text(), description in form_text(), bom in any::<bool>(),
+        crlf in any::<bool>(), anchor_crlf in any::<bool>()
+    ) {
+        // T076 acceptance 4: arbitrary UTF-8 includes malformed/open CSV, comments and blank lines.
+        // A known anchor makes every generated case an actual successful After insertion.
+        let ending = if anchor_crlf { "\r\n" } else { "\n" };
+        let prefix = format!("{}{HEADER}\n1,1,Fake,,0,anchor{ending}", if bom { "\u{feff}" } else { "" });
+        let source = format!("{prefix}{tail}");
+        let mut edit = Editor::new(Document::from_text(&source));
+        let before = edit.snapshot();
+        let anchor = before.rows()[0].id;
+        let newline = if crlf { "\r\n" } else { "\n" };
+        let added = format!("1,1,FakeNew,,0,{}{newline}", csv_field(&description, false));
+        edit.apply(&[Edit::InsertRow {
+            at: RowPosition::After(anchor),
+            values: ["1".into(), "1".into(), "FakeNew".into(), "".into(), "0".into(), description],
+            separator: if crlf { LineEnding::CrLf } else { LineEnding::Lf },
+        }]).unwrap();
+        let doc = edit.document();
+        prop_assert_eq!(doc.source(), format!("{prefix}{added}{tail}"));
+        prop_assert_eq!(&doc.as_bytes()[..prefix.len()], prefix.as_bytes());
+        prop_assert_eq!(&doc.as_bytes()[prefix.len() + added.len()..], tail.as_bytes());
+        let inserted = doc.rows()[1].id;
+        prop_assert!(!ids(&before).contains(&inserted));
+        prop_assert_eq!(ids(doc).into_iter().filter(|id| *id != inserted).collect::<Vec<_>>(), ids(&before));
+        assert_reparsed(doc);
+        assert_history_roundtrip(&mut edit, &before);
+    }
+
+    #[test]
     fn generated_row_operations_preserve_all_other_bytes_ids_and_reparse(
         pieces in row_source(), source_choice in any::<usize>(), destination_choice in any::<usize>(),
-        crlf in any::<bool>(), description in form_text(), tc in 1u8..99, seq in 1u8..99
+        crlf in any::<bool>(), description in form_text(), tc in 1u8..99, seq in 1u8..99,
+        after in any::<bool>()
     ) {
         // T006 4/7/8/14/15; I1/I2; document 02 §5 L82-84. Oracle splices whole source pieces,
         // independently of the production replacement-span/identity-translation algorithm.
@@ -314,7 +346,7 @@ proptest! {
         let selected = source_choice % indices.len();
         let destination = destination_choice % (indices.len() + 1);
         let from = indices[selected];
-        let to = indices.get(destination).copied().unwrap_or(pieces.len());
+        let to = indices.get(destination).map_or(pieces.len(), |&i| i + usize::from(after));
         let separator = if crlf { LineEnding::CrLf } else { LineEnding::Lf };
         let newline = if crlf { "\r\n" } else { "\n" };
         let values = [tc.to_string(), seq.to_string(), "FakeNew".into(), "added=0".into(), "0".into(), description];
@@ -323,7 +355,9 @@ proptest! {
             let before = edit.snapshot();
             let original = ids(&before);
             let row = original[selected];
-            let at = original.get(destination).map_or(RowPosition::End, |&id| RowPosition::Before(id));
+            let at = original.get(destination).map_or(RowPosition::End, |&id| {
+                if after { RowPosition::After(id) } else { RowPosition::Before(id) }
+            });
             let mut old_ids = original.iter();
             let mut expected: Vec<_> = pieces.iter().map(|(text, data)| (text.clone(), *data, if *data { old_ids.next().copied() } else { None })).collect();
             let command = match operation {

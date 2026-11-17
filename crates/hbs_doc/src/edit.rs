@@ -35,10 +35,14 @@ pub struct EditOutcome {
     pub revision: Revision,
 }
 
-/// Insertion before an existing data candidate, or at EOF (after all comments/blank lines).
+/// Insertion at an established data-row boundary, or at EOF after all comments/blank lines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowPosition {
     Before(RowId),
+    /// Immediately after this row's full physical line, before any following comments/blank lines.
+    /// At unterminated EOF, the edit prepends its explicit separator to the inserted bytes.
+    /// Does not assign comments/blank lines to a row, slot, or test case.
+    After(RowId),
     End,
 }
 
@@ -563,6 +567,7 @@ fn row_span(doc: &Document, id: RowId) -> Result<Span, EditError> {
 fn position(doc: &Document, at: RowPosition) -> Result<usize, EditError> {
     match at {
         RowPosition::Before(id) => Ok(row_span(doc, id)?.start),
+        RowPosition::After(id) => Ok(row_span(doc, id)?.end),
         RowPosition::End => {
             // EOF can still be inside an open quote, including one without a final newline.
             // Physical offsets alone do not establish a CSV record boundary (HC-146).
