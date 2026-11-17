@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-17 23:25 | Instruction-Rev: 13 | main@8fb6657 | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-17 23:27 | Instruction-Rev: 13 | main@8fb6657 | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
@@ -40,6 +40,8 @@ updated: 2026-11-17 23:25 | Instruction-Rev: 13 | main@8fb6657 | origin: 동기 
 | F3-B | 저작 형식 3차(나머지): 슬롯 명령의 형식 열, 위치 대응(FMT-6), 실행 기록, Wait 경고(FMT-7) | dev-a | 지시서 초안 있음(reviewer-hbstudio-1, `notes\drafts\F3B-brief.md`) | - | T082 병합 뒤 → 리뷰(reviewer-hbstudio-2, 전체) |
 | M2-C | 슬롯 편집 화면 1부: 값 편집(행 칸, Params 쌍, 슬롯 창), 미리보기·반영·영향 화면, 실행 취소, 닫기 확인 연결 | dev-b | 지시서 초안 있음(reviewer-hbstudio-1, `notes\drafts\M2C-brief.md`) | - | 조립 2차 뒤 → 리뷰(reviewer-hbstudio-3, 전체) |
 | M2-C2 | 슬롯 편집 화면 2부: 구조 명령(넣기·지우기·복제·이동·번호·새 슬롯/TC) | dev-b | 지시서 초안 있음(`notes\drafts\M2C2-brief.md`) | - | M2-C 뒤 → 리뷰(reviewer-hbstudio-3, 전체) |
+| KB 모델 | 명령 카드 조회(KB get)를 모델에(`hbs_project`. M2-D의 앞) | dev-a | 지시서 초안 있음(reviewer-hbstudio-1, `notes\drafts\M2D-kb-model-brief.md`) | - | F3-B 뒤(또는 dev-a가 먼저 빌 때) → 리뷰(reviewer-hbstudio-2, 전체) |
+| M2-D | 명령 설명 패널(`hbs_view_command`, 우측 영역. KB 본문, 허용 키, 출처, 미검증 표시. 이어 읽기는 하지 않는다: HC-203) | dev-b | 지시서 초안 있음(`notes\drafts\M2D-brief.md`) | - | M2-C2와 KB 모델 뒤 → 리뷰(reviewer-hbstudio-3, 전체) |
 
 ## 리뷰 대기열
 | 작업 | 회차 | 커밋 | 요청 | 상태 |
