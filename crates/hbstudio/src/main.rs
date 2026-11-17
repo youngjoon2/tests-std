@@ -58,6 +58,7 @@ fn initialize_workspace(
     install_keymap(cx);
     hbs_view_source::install_keymap(cx);
     hbs_view_explorer::install_keymap(cx);
+    hbs_view_slot::install_keymap(cx);
     // All app/view bindings belong above this final protection registration.
     hbs_ui::install_text_input_keymap(cx)?;
     let prepared = PreparedLayout::for_app(None, cx).map_err(|e| e.to_string())?;
@@ -108,6 +109,15 @@ fn initialize_workspace(
                 source
             },
         ))
+        .map_err(|e| e.to_string())?;
+    registry
+        .add_panel(Panel::new("slot", "슬롯", Region::Center, {
+            let workspace = title_workspace.clone();
+            move |window, cx| {
+                let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
+                hbs_view_slot::create(workspace, appearance, window, cx)
+            }
+        }))
         .map_err(|e| e.to_string())?;
     let menu_close = close.clone();
     registry
