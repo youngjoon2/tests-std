@@ -278,6 +278,181 @@ pub(crate) fn launch(executable: PathBuf, cwd: PathBuf, query: &Query) -> Launch
     }
 }
 
+// T089: the probe reuses HC-004/162 argv and reads only an unambiguous name.
+// A later malformed catalog entry or nonzero exit does not erase that name.
+pub(crate) fn probe_first_command(raw: &RawValue) -> Option<String> {
+    let fields = hbs_rpc::object_fields(raw).ok()?;
+    let commands: Vec<&RawValue> = serde_json::from_str(fields.get(COMMANDS)?.get()).ok()?;
+    commands.into_iter().find_map(|command| {
+        let fields = hbs_rpc::object_fields(command).ok()?;
+        serde_json::from_str(fields.get(NAME)?.get()).ok()
+    })
+}
+
+pub(crate) fn probe_search(name: String) -> Query {
+    Query::KbSearch {
+        query: name,
+        kind: COMMAND.into(),
+        top_k: "1".into(),
+    }
+}
+
+// Only these MCP value positions may be disclosed (T089 decision 4, HC-163/095).
+// Token references identify exact allowed occurrences, not a global value allowlist:
+// the same spelling in a description remains private.
+pub(crate) fn probe_metadata(raw: &RawValue, initialize: bool) -> (serde_json::Value, Vec<&str>) {
+    use serde_json::json;
+    let mut tokens = Vec::new();
+    // ST-3: schema metadata must not expand a wide remote object into an
+    // unbounded report. The generic shape and privacy scans are independent.
+    let mut budget = 512_usize;
+    let parsed = (|| {
+        let outer = hbs_rpc::object_fields(raw).ok()?;
+        let result = hbs_rpc::object_fields(outer.get(RESULT)?).ok()?;
+        if initialize {
+            let token = result.get("protocolVersion")?;
+            let name: String = serde_json::from_str(token.get()).ok()?;
+            tokens.push(token.get());
+            return Some(json!({"protocol": {"remote_name":name}}));
+        }
+        let tools: Vec<&RawValue> = serde_json::from_str(result.get("tools")?.get()).ok()?;
+        let mut reports = Vec::new();
+        for tool in tools {
+            if budget == 0 {
+                reports.push(json!({"omitted":"MetadataNodes"}));
+                break;
+            }
+            budget -= 1;
+            let fields = hbs_rpc::object_fields(tool).ok()?;
+            let token = fields.get(NAME)?;
+            let name: String = serde_json::from_str(token.get()).ok()?;
+            tokens.push(token.get());
+            let schema = match fields.get(INPUT_SCHEMA) {
+                Some(raw) => probe_schema(raw, 0, &mut tokens, &mut budget),
+                None => json!({"failure":"Missing"}),
+            };
+            reports.push(json!({"tool":{"remote_name":name}, "input":schema}));
+        }
+        Some(json!({"tools":reports}))
+    })();
+    match parsed {
+        Some(value) => (value, tokens),
+        None => (json!({"failure":"Shape"}), Vec::new()),
+    }
+}
+
+fn probe_schema<'a>(
+    raw: &'a RawValue,
+    depth: usize,
+    tokens: &mut Vec<&'a str>,
+    budget: &mut usize,
+) -> serde_json::Value {
+    use serde_json::json;
+    // Same human review depth as the generic shape tree; no schema validation.
+    if *budget == 0 {
+        return json!({"omitted":"MetadataNodes"});
+    }
+    *budget -= 1;
+    if depth >= crate::probe::MAX_SHAPE_DEPTH {
+        return json!({"omitted":"Depth"});
+    }
+    let fields = match hbs_rpc::object_fields(raw) {
+        Ok(fields) => fields,
+        Err(error) => return probe_object_failure(error),
+    };
+    let mut report = serde_json::Map::new();
+    if let Some(raw) = fields.get(TYPE) {
+        let candidates = if raw.get().starts_with('[') {
+            match serde_json::from_str::<Vec<&RawValue>>(raw.get()) {
+                Ok(values) => values,
+                Err(_) => return json!({"failure":"ExpectedArray"}),
+            }
+        } else {
+            vec![*raw]
+        };
+        let omitted = candidates.len().saturating_sub(*budget);
+        let types: Vec<_> = candidates
+            .into_iter()
+            .take(*budget)
+            .map(|raw| match serde_json::from_str::<String>(raw.get()) {
+                Ok(name)
+                    if matches!(
+                        name.as_str(),
+                        "null" | "boolean" | "integer" | "number" | "string" | "array" | "object"
+                    ) =>
+                {
+                    tokens.push(raw.get());
+                    json!({"remote_name":name})
+                }
+                _ => json!({"failure":"ExpectedTypeName"}),
+            })
+            .collect();
+        *budget -= types.len();
+        report.insert("types".into(), json!(types));
+        if omitted > 0 {
+            report.insert("omitted_types".into(), json!(omitted));
+        }
+    }
+    if let Some(raw) = fields.get(REQUIRED) {
+        let values = serde_json::from_str::<Vec<&RawValue>>(raw.get());
+        let required = match values {
+            Ok(values) => {
+                let omitted = values.len().saturating_sub(*budget);
+                let retained: Vec<_> = values
+                    .into_iter()
+                    .take(*budget)
+                    .map(|raw| match serde_json::from_str::<String>(raw.get()) {
+                        Ok(name) => {
+                            tokens.push(raw.get());
+                            json!({"remote_name":name})
+                        }
+                        Err(_) => json!({"failure":"ExpectedString"}),
+                    })
+                    .collect();
+                *budget -= retained.len();
+                if omitted > 0 {
+                    report.insert("omitted_required".into(), json!(omitted));
+                }
+                json!(retained)
+            }
+            Err(_) => json!({"failure":"ExpectedArray"}),
+        };
+        report.insert("required".into(), required);
+    }
+    if let Some(raw) = fields.get(PROPERTIES) {
+        let properties = match hbs_rpc::object_fields(raw) {
+            Ok(fields) => {
+                let mut properties = Vec::new();
+                let total = fields.len();
+                for (name, raw) in fields {
+                    if *budget == 0 {
+                        break;
+                    }
+                    properties.push(json!({"property":{"remote_name":name},"schema":probe_schema(raw,depth+1,tokens,budget)}));
+                }
+                if properties.len() < total {
+                    report.insert("omitted_properties".into(), json!(total - properties.len()));
+                }
+                json!(properties)
+            }
+            Err(error) => probe_object_failure(error),
+        };
+        report.insert("properties".into(), properties);
+    }
+    // Array element schemas may themselves declare properties/required.
+    if let Some(raw) = fields.get("items") {
+        report.insert("items".into(), probe_schema(raw, depth + 1, tokens, budget));
+    }
+    serde_json::Value::Object(report)
+}
+
+fn probe_object_failure(error: hbs_rpc::ObjectError) -> serde_json::Value {
+    serde_json::json!({"failure":match error {
+        hbs_rpc::ObjectError::ExpectedObject => "ExpectedObject",
+        hbs_rpc::ObjectError::DuplicateKey {..} => "DuplicateKey",
+    }})
+}
+
 pub(crate) fn decode(query: &Query, output: &Output) -> Result<Reply, Error> {
     decode_inner(query, output).map_err(|kind| Error::captured(query, kind, output))
 }

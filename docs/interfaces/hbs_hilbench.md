@@ -665,3 +665,120 @@ outcome과 response의 근거도 디버그 목록이다. 디버그가 없는 job
 - 이벤트 t_ms와 TIMING이 같은 시계다.
 - source_line이 원문 CSV 행 번호다.
 - capability와 대역 시험 통과로 실제 연동 또는 HW 결과가 검증됐다.
+
+## 14. 조회 형태 probe (T089)
+
+`hbs_hilbench_probe`는 이 패키지의 별도 콘솔 실행 파일이다. Studio 실행 파일의
+설정이나 명령줄 옵션을 늘리지 않는다. 사용법은 `crates/hbs_hilbench/README.md`다.
+T089 r2에 따라 CLI의 캡처 통계와 MCP의 메시지 관측을 구별한다. **연동 미검증**이며
+가정 대장 16절의 형태 대조 자료일 뿐 동작 확인이나 가정 상태 변경을 수행하지 않는다.
+HC-004·005·095·156·162·163·196~204에 의존한다.
+
+### 14.1 호출 표면과 수명
+
+| 표면 | 계약 |
+|---|---|
+| `probe::ProbeRequest::from_args(impl IntoIterator<Item = OsString>)` | 프로그램 이름을 뺀 정확히 세 인자: 실행 파일, 작업 폴더, 보고 경로. 모두 명시한 절대 경로다. 실제 exe·폴더와 보고 부모를 확인한다. 보고는 작업 폴더 밖이며 기존 파일·폴더·링크를 거절한다. 부모와 작업 폴더의 실경로를 비교한다. |
+| `ProbeRequest::run(self).await` | 보고를 `create_new`로 먼저 예약한다. 검증 이후 누군가 같은 파일을 만든 경우도 실행 전에 거절한다. CLI 3회 → 조건부 KB 2회 → MCP 초기화·목록 → cooperative close. 자동 재시도, 도구 호출, 설정·실행·검사는 없다. |
+| `probe::ProbeError { operation, kind }` | 로컬 입력·파일 오류. 고정 작업명과 오류 종류만이며 경로·원격 오류 본문이 없다. CLI는 사용법도 출력하고 종료 코드 1을 반환한다. 원격 단계 실패는 보고에 남기며 나머지 단계가 계속된다. |
+| `MAX_REPORT_BYTES`, `MAX_SHAPE_DEPTH`, `MAX_ARRAY_SHAPES` | 각각 512 KiB, 16, 16. 설정이나 옵션으로 바꾸지 않는다. |
+
+실행 파일은 인자 처리, probe PID 안내, futures executor 구동과 로컬 오류 표시만 한다.
+CLI argv와 MCP 실행 인자는 기존 `wire` 함수로 만든다. KB id는 `KbId::for_command`다.
+catalog의 `commands`를 읽을 수 있으면 입력 순서에서 처음으로 중복 없이 문자열 name을
+읽은 원소를 고른다. 뒤 원소의 오류나 비정상 종료는 그 이름을 지우지 않는다. 요청
+종류별 기존 해석기의 오류는 별도로 남는다. 이름이 없으면 KB 두 단계에
+`Skipped / NoCommandName`을 남긴다. 이름을 보고에 복사하지 않는다.
+
+MCP는 기존 `McpClient`의 initialize와 list_tools를 각각 한 번 구동한다. 목록의
+페이지 처리는 접점 10 그대로다. `McpEvents`를 응답과 close 대기 중 함께 소비하고,
+닫은 뒤 남은 사건도 소비한다. 기존 `Session::prepare`가 일괄 반환하는 초기화·목록을
+probe에서는 나누어 받아 초기화 결과부터 저장한다. 접점 10 및 기존 Session의 동작은
+바뀌지 않는다. 목록 오류에서는 클라이언트가 오류를 반환하므로 오류 종류만 적고,
+공급되지 않은 성공 페이지나 메시지를 만들어 넣지 않는다.
+
+각 외부 대기 전에 끝난 단계들의 JSON을 같은 예약 파일에 쓰고 길이를 정리한 뒤
+`sync_data`한다. MCP 응답도 **close를 기다리기 전에** 저장한다. 무응답·종료 지연에는
+직전의 완전한 JSON과 대기 위치가 남는다. 시간 제한·강제 종료는 없다. 프로세스 강제
+중단·전원 차단·쓰기 실패 순간까지 원자적 갱신을 보장하지 않는다. 쓰기 실패는 즉시
+로컬 오류이며, 남아 있던 MCP의 stdin은 소유권 해제로 닫히지만 강제로 종료하지 않는다.
+
+### 14.2 보고 판 1
+
+최상위는 UTF-8 JSON 객체 하나다. 원격 숫자·boolean 값은 복사하지 않고 타입만 남긴다.
+종료 코드·길이·개수·중복 표시 등 probe 자체의 관측치는 값으로 적는다.
+
+| 키 | 의미 |
+|---|---|
+| `probe_report: 1` | 로컬 보고 형식 판 |
+| `integration: "Unverified"` | 실제 hilbench 및 동작을 확인했다고 주장하지 않음 |
+| `complete`, `active` | 전체 수집 종료 여부와 현재 대기 작업. complete는 각 조회 성공이나 TC PASS가 아니다. |
+| `mcp_observation` | `This probe does not observe the entire MCP stream.`라는 고정 안내 |
+| `stages` | 순서대로 Capabilities, Catalog, KbStatus, KbGet, KbSearch, McpInitialize, McpListTools(페이지별), McpClose. 연결 실패 때는 McpConnect 오류. |
+| `disclosed_names` | 실제 보고에 남은 모든 **응답 유래** 이름의 정렬·중복 제거 목록. 보고 자체의 고정 필드·타입·상태 어휘는 대상이 아니다. |
+| `report_size_limited`, `privacy_limited` | 보고 크기 생략, 이름 가림의 포화 또는 불완전한 관측 |
+| `mcp_errors`, `omitted_mcp_errors` | 사건에서 받은 오류 종류와 저장 한도 밖 오류 수. 메시지·발췌는 없다. |
+
+CLI 단계에는 `exit_observed`, `exit_code`, `stdout_bytes`, `stdout_complete`,
+`stdout_utf8`, `stdout_one_json`, `stderr_empty`, `failure`가 있다. 관측하지 못한
+항목은 null이다. exit_observed=true인데 exit_code=null이면 종료는 관측했으나
+숫자 코드가 없었다. run 실패의 stdout은 접점 10이 제공한 캡처분으로 한정하고
+stdout_complete=false를 적는다. 없는 stdout을 빈 객체로 만들지 않는다.
+
+MCP 응답 단계에는 메시지별 `shape`와 허용한 `metadata`만 있다. 스트림 바이트 수,
+줄 끝, 스트림 전체 UTF-8·단일 JSON 여부를 기록하지 않는다. 응답 대신 오류가 오면
+기존 오류 종류와 안전한 하위 종류만 적는다. McpClose의 exit_observed와 exit_code는
+실제 종료 관측에만 따른다. MCP 응답 원문·에러 발췌·서버 버전은 파일에 저장하지 않는다.
+
+형태 나무는 다음과 같다.
+
+- 스칼라: `{"type":"null|boolean|integer|number|string"}`. true/false는 boolean이다.
+  숫자 토큰에 점·e·E가 있으면 number, 그 밖은 integer다. 크기나 부동소수점으로
+  변환하지 않는다. 문자열의 값과 길이는 없다.
+- 객체: `type: object`, 입력 순서의 `fields` 배열. 원소는 `key`, `duplicate`,
+  `shape`다. JSON escape를 푼 키가 앞에서 나왔으면 duplicate=true다. 생략한
+  뒤 필드 수는 `omitted_fields`다.
+- 배열: `type: array`, 전체 `count`, `variants`의 `{shape,count}` 목록과
+  `omitted_elements`. 표시되는 같은 형태는 한 번만 모은다. 생략 수는 형태 수 또는
+  노드 한도 때문에 분류하지 못한 원소 수이고 전체 count에서는 빼지 않는다.
+- 깊이·노드 한도: `{"omitted":"Depth|Nodes"}`. 크기 예산에서 단계 상세 전체를
+  빼면 그 단계의 통계·오류를 유지하고 `details_omitted: "ReportBytes"`를 붙인다.
+
+이름은 `{"literal":"이름"}` 또는 `{"redacted":"이유"}`다. 이유는 StringValue,
+NameBytes, PrivacyLimit, IncompleteObservation이다. `metadata.protocol`, 도구의
+`tool`, property의 `property`, schema의 `types`와 `required`도 이 이름 표기를 쓴다.
+schema의 properties 및 items를 깊이 한도 안에서 읽고 description/default/enum
+등의 값을 복사하지 않는다. 제공되지 않은 schema 항목은 만들지 않는다. 잘못된
+항목은 종류 오류, 한도는 omitted 또는 omitted_* 개수로 나타낸다.
+
+### 14.3 이름 가림과 한도
+
+모든 유효한 응답의 문자열 값은 나무 생략 부분까지 별도로 훑는다. 그 값과 같은
+JSON 키는 글자로 내보내지 않는다. MCP 협상 개정·도구 이름·property 이름·타입·
+required 이름은 명시한 예외 위치에서만 공개할 수 있다. 같은 글자가 다른 비공개
+값 위치에도 있거나 앞선 CLI 값에 있으면 그 예외 이름도 가린다. 문자열 토큰의
+위치로 예외를 구별하며, 같은 글자 전체를 허용하는 방식이 아니다. 나중 응답에서
+발견한 값은 기존 단계의 키에도 다시 적용한다. required의 허용된 이름과 같은
+일반 형태 나무의 키는 가려져도, schema metadata의 명시적 이름은 남을 수 있다.
+
+값 비교에는 보고에 내보내지 않는 64비트 해시를 쓴다. 충돌은 이름을 추가로 가리는
+방향뿐이다. 8,192개에 닿으면 이후 이름 전부를 가린다. 잘못된 JSON·비 UTF-8,
+캡처 실패, MCP 오류로 값 집합을 완전하게 읽을 수 없는 경우도 전부 가린다.
+키로만 등장한 민감한 이름의 의미를 추론하지 않으므로 사용자 검토는 필수다.
+
+나무는 메시지당 노드 2,048개, 깊이 16, 배열당 형태 16개까지다. 원소 수를 세고
+문자열 값을 가리는 순회는 생략 이후에도 계속된다. 이름은 256 UTF-8 바이트까지,
+MCP schema metadata는 메시지당 항목 예산 512개까지다. 단계 상세는 32 KiB,
+전체 보고는 이름 목록 포함 512 KiB다. MCP 사건 오류는 64개까지 저장한다.
+모두 사람의 검토량과 메모리를 제한하는 Studio 상수이며 hilbench의 한도가 아니다.
+CLI stdout·stderr 캡처, MCP 프레임·목록 페이지 한도는 접점 10 그대로다.
+
+### 14.4 시험과 fixture
+
+`fixtures/probe-input.json`과 `fixtures/probe-shape.json`은 키 순서·중복·값과 같은
+키의 가림을 보이는 독립 fixture다. `src/probe/tests.rs`는 숫자 토큰, 잘못된 stdout,
+고정 seed 값 비노출, 누적 가림, 깊이·배열·크기 한도와 파일 체크포인트를 검증한다.
+`tests/probe_cli.rs`는 실제 probe 실행 파일의 잘못된 인자·기존 보고 거절을 검증한다.
+대역 `tests/probe.rs`는 정상 5개 CLI 응답과 MCP 메시지, duplicate-command,
+non-utf8, exit-mismatch, 생성 경쟁을 시험한다. 대역은 이 클라이언트의 생성 코드에
+의존하지 않는다. 실제 hilbench에서 수행한 시험은 없다.
