@@ -27,13 +27,13 @@ updated: 2026-11-17 20:29 | Instruction-Rev: 12 | main@80549f9 | origin: 동기 
 | reviewer-hbstudio-3 | claude | w1:p9 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-3`) | UI(dev-b) 짝. T065 r2를 지켜본다(r1 diff 읽기 먼저). 다음: M2-A, 조립 2차 | - |
 | reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | 코어(dev-a) 짝. T072를 지켜본다. 다음: K, M2-B | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T074 r3 (20:29, 시험 보강). 다음: T076, T075 r2, P11 계약 | 1296 |
-| dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T065 r3 (20:16, 수정). T073은 리뷰 중. 다음: M2-A | 1274 |
+| dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | 쉰다(20:2x. T065 r3 보고). 다음: M2-A(T065·T073 병합 묶음 뒤) | 1300 |
 | dev-c, dev-d | codex | w1:p7, w1:p8 | worktree만 만들어 두었다 | 쓰지 않는다(결정 대기 8) | - |
 
 ## 작업 (진행 중과 다음)
 | id | 제목 | 담당 | 상태 | 브랜치 | 다음(누가) |
 |---|---|---|---|---|---|
-| T065 | 탐색 뷰(U5, `hbs_view_explorer`: 폴더 열기와 전환, 파일 안의 TC, 검색) | dev-b | r3 작업 중(20:16. fix-r3: 주요 2) | task/T065-explorer-view | 보고 → 리뷰(reviewer-hbstudio-3, 가벼운) |
+| T065 | 탐색 뷰(U5, `hbs_view_explorer`: 폴더 열기와 전환, 파일 안의 TC, 검색) | dev-b | 보고 r3 20:2x(수정). 리뷰 대기(reviewer-hbstudio-3, 가벼운) | task/T065-explorer-view | 리뷰 → 병합 |
 | T074 | 명령 지식 공급 1차(K): 설치본 조회로 프로젝트의 명령 지식을 채우기, 상태와 대역 표시(`hbs_project`, `hbs_view_knowledge`. 실행 파일 조립은 조립 2차) | dev-a | r3 작업 중(20:29. fix-r3: 주요 1, 시험 보강) | task/T074-knowledge-supply | 보고 → 리뷰(reviewer-hbstudio-2, 가벼운) |
 | T073 | 창을 닫을 때의 미저장 확인(`hbstudio`, `hbs_view_source`. 실제로 쓰기 전에 막는다) | dev-b | 리뷰 중(r1 e478d4a, 20:1x. reviewer-hbstudio-1 START) | task/T073-close-unsaved | 리뷰 → 병합 |
 | T075 | M2-B 모델의 슬롯 명령 1차: 형식에 중립인 슬롯 편집, 미리보기와 편집 영향, 한 이력 단계의 반영(`hbs_project`, 접점 2에 더하기) | dev-a | 막힘(20:27, r1 906238a): B1 접점 1에 "행 바로 뒤" 위치가 없다, B2 수용 기준 6이 접점 6과 어긋난다. 결정 기록 35: B1은 T076으로, B2는 기준을 접점 6대로 | task/T075-slot-edits | T076 병합 뒤 r2 → 리뷰(reviewer-hbstudio-2, 전체) |
