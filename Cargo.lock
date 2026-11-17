@@ -2242,6 +2242,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbs_view_diagram"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "gpui_platform",
+ "hbs_catalog",
+ "hbs_doc",
+ "hbs_plan",
+ "hbs_project",
+ "hbs_ui",
+]
+
+[[package]]
 name = "hbstudio"
 version = "0.1.0"
 dependencies = [
