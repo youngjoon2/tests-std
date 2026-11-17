@@ -602,6 +602,8 @@ fn row_forms_reject_unresolved_sources_and_destinations_without_changing_history
             for at in [
                 RowPosition::Before(first),
                 RowPosition::Before(row.id),
+                RowPosition::After(first),
+                RowPosition::After(row.id),
                 RowPosition::End,
             ] {
                 rejected.push((
@@ -625,7 +627,12 @@ fn row_forms_reject_unresolved_sources_and_destinations_without_changing_history
         }
         let destinations = before.rows()[2..]
             .iter()
-            .map(|r| (RowPosition::Before(r.id), r.id))
+            .flat_map(|r| {
+                [
+                    (RowPosition::Before(r.id), r.id),
+                    (RowPosition::After(r.id), r.id),
+                ]
+            })
             .chain([(RowPosition::End, before.rows().last().unwrap().id)]);
         for (at, row) in destinations {
             let error = EditError::UnresolvedRowBoundary { row, reason };

@@ -23,10 +23,17 @@ pub const COMMAND_NAMES: Fixture = Fixture {
     bytes: include_bytes!("../fixtures/command-names.csv"),
 };
 
+/// T075 insertion boundary: BOM, CRLF rows, LF comment/blank line, unterminated final row.
+pub const ROW_AFTER: Fixture = Fixture {
+    name: "row-after.csv",
+    bytes: include_bytes!("../fixtures/row-after.csv"),
+};
+
 pub const ALL: &[Fixture] = &[
     DIFF_BASE,
     DIFF_TARGET,
     COMMAND_NAMES,
+    ROW_AFTER,
     Fixture {
         name: "doc02-csv.csv",
         bytes: include_bytes!("../fixtures/doc02-csv.csv"),
