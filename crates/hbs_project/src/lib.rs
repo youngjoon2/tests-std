@@ -17,6 +17,7 @@ pub mod selection;
 pub mod service;
 #[cfg(windows)]
 mod windows;
+pub mod workspace;
 
 /// T038 decision 9 / plan 5.5: bound IO and parsing memory toward the 10,000-row,
 /// 100ms open+parse+plan goal. This is a limit, not a performance claim.

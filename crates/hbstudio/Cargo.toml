@@ -10,6 +10,8 @@ gpui.workspace = true
 gpui_platform.workspace = true
 hbs_ui = { path = "../hbs_ui" }
 hbs_shell = { path = "../hbs_shell" }
+hbs_view_source = { path = "../hbs_view_source" }
+hbs_project = { path = "../hbs_project" }
 
 [lints]
 workspace = true
