@@ -51,6 +51,47 @@ pub(super) fn initialize_params() -> Result<Box<RawValue>, Error> {
         json!({"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"hbstudio","version":"0.1.0"}}),
     )
 }
+pub(super) fn session_params(cwd: &str, options: &SessionOptions) -> Result<Box<RawValue>, Error> {
+    let option_error = |field: &str| {
+        Error::new(ErrorKind::InvalidSessionOptions(invalid(
+            field,
+            InvalidKind::InvalidValue,
+        )))
+    };
+    let mut servers = Vec::new();
+    for server in &options.mcp_servers {
+        if !server.command.is_absolute() {
+            return Err(option_error("mcpServers[].command"));
+        }
+        let command = server
+            .command
+            .to_str()
+            .ok_or_else(|| option_error("mcpServers[].command"))?;
+        let args = server
+            .args
+            .iter()
+            .map(|arg| {
+                arg.to_str()
+                    .ok_or_else(|| option_error("mcpServers[].args[]"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let env: Vec<_> = server
+            .env
+            .iter()
+            .map(|(name, value)| json!({"name":name,"value":value}))
+            .collect();
+        servers.push(json!({"name":server.name,"command":command,"args":args,"env":env}));
+    }
+    let cwd = serde_json::to_string(cwd).map_err(|_| option_error("cwd"))?;
+    let servers = serde_json::to_string(&servers).map_err(|_| option_error("mcpServers"))?;
+    let meta = options
+        .meta
+        .as_ref()
+        .map(|m| format!(r#", "_meta":{}"#, m.get()))
+        .unwrap_or_default();
+    RawValue::from_string(format!(r#"{{"cwd":{cwd},"mcpServers":{servers}{meta}}}"#))
+        .map_err(|_| option_error("session/new"))
+}
 pub(super) fn result(message: &Message, operation: Operation) -> Result<Fields<'_>, Error> {
     if matches!(message.kind, MessageKind::Response { is_error: true, .. }) {
         let authentication_required = message

@@ -224,6 +224,22 @@ pub struct Workspace {
     managed: Vec<ManagedAttachment>,
 }
 
+#[derive(Debug)]
+pub(crate) struct EmptyPreparationError {
+    pub cause: WorkspaceError,
+    /// No cleanup is attempted unless this call successfully created the marker.
+    pub cleanup: Option<Result<(), Box<WorkspaceError>>>,
+}
+
+impl From<WorkspaceError> for EmptyPreparationError {
+    fn from(cause: WorkspaceError) -> Self {
+        Self {
+            cause,
+            cleanup: None,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct ManagedAttachment {
     pub id: AttachmentId,
@@ -284,6 +300,17 @@ pub struct Resync {
 }
 
 impl Workspace {
+    pub(crate) fn prepare_empty_for_conversation(
+        root: &Path,
+    ) -> Result<Self, EmptyPreparationError> {
+        filesystem::prepare_empty_for_conversation(root)?;
+        Ok(Self {
+            root: root.to_owned(),
+            attachments: Vec::new(),
+            managed: Vec::new(),
+        })
+    }
+
     /// Root must already exist and be empty. All input validation precedes writes.
     /// An IO failure may leave a marked, partial workspace; call cleanup explicitly.
     pub fn prepare(root: &Path, attachments: Vec<Attachment>) -> Result<Self, WorkspaceError> {

@@ -1,12 +1,36 @@
 use hbs_rpc::{EndReason, Exit, Id, Message, RawValue};
 use std::{ffi::OsString, path::PathBuf};
 
-/// Caller-resolved invocation. No discovery, environment overrides or vendor defaults.
+/// Caller-resolved invocation. No discovery or vendor defaults.
 #[derive(Clone, Debug)]
 pub struct Launch {
     pub executable: PathBuf,
     pub args: Vec<OsString>,
     pub workspace: PathBuf,
+    pub environment: Vec<(OsString, OsString)>,
+    pub confirmation: Option<LaunchConfirmation>,
+}
+
+/// The caller obtained this confirmation for this launch (ADR 0012).
+/// This is neither an isolation claim nor a remembered preference.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LaunchConfirmation {
+    UserConfirmedMcpInheritance,
+}
+
+#[derive(Clone, Debug)]
+pub struct StdioMcpServer {
+    pub name: String,
+    pub command: PathBuf,
+    pub args: Vec<OsString>,
+    pub env: Vec<(String, String)>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct SessionOptions {
+    pub mcp_servers: Vec<StdioMcpServer>,
+    /// Opaque caller-supplied JSON. Its spelling and nested duplicate keys survive.
+    pub meta: Option<Box<RawValue>>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -46,6 +70,8 @@ pub enum ErrorKind {
         problem: Invalid,
     },
     WorkspaceNotUnicode,
+    LaunchNotConfirmed,
+    InvalidSessionOptions(Invalid),
     WrongPhase,
     TurnInProgress,
     AlreadyCancelled,
@@ -219,7 +245,11 @@ pub enum Event {
         written: Result<(), hbs_rpc::Error>,
     },
     UnknownNotification(Message),
-    InactiveRequest(Message),
+    InactiveMessage(Message),
+    InactivePermission {
+        request: Message,
+        written: Result<(), hbs_rpc::Error>,
+    },
     DuplicateRequest(Message),
     RequestLimit(Message),
     PolicyError {

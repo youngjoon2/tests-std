@@ -23,7 +23,7 @@ impl Events {
     }
     fn handle(&mut self, message: Message) -> Result<Option<Event>, Error> {
         let Some(shared) = self.observer.upgrade() else {
-            return Ok(Some(Event::InactiveRequest(message)));
+            return Ok(Some(Event::InactiveMessage(message)));
         };
         let mut state = lock(&shared);
         state.refresh_turn();
@@ -56,7 +56,7 @@ impl Events {
                 if matches!(state.phase, Phase::Closed | Phase::Failed)
                     || state.connection.is_none()
                 {
-                    return Ok(Some(Event::InactiveRequest(message)));
+                    return Ok(Some(Event::InactiveMessage(message)));
                 }
                 if state.peer_ids.contains_key(id) {
                     return Ok(Some(Event::DuplicateRequest(message)));
@@ -114,8 +114,23 @@ impl Events {
                     }
                 };
                 let Some(active) = &state.active else {
-                    state.peer_ids.remove(id);
-                    return Ok(Some(Event::InactiveRequest(message)));
+                    // T046 decision 3: absence of a turn is an RPC failure,
+                    // not the cancelled outcome reserved for turn cancellation.
+                    let error = wire::value(
+                        json!({"code":-32600,"message":"Permission request requires an active prompt turn"}),
+                    )?;
+                    let receipt = state.connection()?.respond(id, Outcome::Error(&error));
+                    let receipt = state.track_reply(id.clone(), receipt);
+                    self.replying = Some(
+                        async move {
+                            Event::InactivePermission {
+                                request: message,
+                                written: receipt.await,
+                            }
+                        }
+                        .boxed(),
+                    );
+                    return Ok(None);
                 };
                 let cancelled = active.cancelled;
                 let reason = policy::denial(&permission, &state.workspace).or_else(|| {

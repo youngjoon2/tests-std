@@ -1,6 +1,6 @@
 # 접점 9: 에이전트 백엔드 — ACP v1 제안
 
-T032가 제안하는 부분은 `hbs_agent::acp`의 연결·세션·프롬프트·권한·취소·소유 트리 종료다. 실제 에이전트 연동은 **연동 미검증**이다. 가짜 에이전트 시험 통과가 Claude·Codex·Copilot 연동 완료를 뜻하지 않는다.
+T032의 `hbs_agent::acp`는 연결·세션·프롬프트·권한·취소·소유 트리 종료를 맡는다. T046은 띄우기 전 확인과 세션 옵션 전달, 턴 밖 권한 요청의 오류 응답을 더하고, 아래 11절에서 대화의 수명과 턴을 조율한다. 실제 에이전트 연동은 **연동 미검증**이다. 가짜 에이전트 시험 통과가 Claude·Codex·Copilot 연동 완료를 뜻하지 않는다.
 
 ## 범위와 등록부 대조
 
@@ -8,32 +8,36 @@ T032가 제안하는 부분은 `hbs_agent::acp`의 연결·세션·프롬프트�
 
 | 등록부 | 이번 표면 / 남은 작업 |
 |---|---|
-| L131 별도 작업공간 | 호출자가 준 절대 경로를 프로세스 CWD와 `session/new.cwd`에 사용한다. 복사본 생성·관찰은 T033이다. 이 모듈은 파일 IO를 하지 않는다 |
-| L132 revision에 묶인 변경 제안·선택 반영 | T033과 호출자 책임. ACP의 턴 완료를 편집 완료로 해석하지 않는다 |
-| L133 미확정값 전달 | 에이전트 메시지는 원문 보존. 미확정 구역·변경 제안 계약은 T033이다 |
+| L131 별도 작업공간 | 호출자가 준 절대 경로를 프로세스 CWD와 `session/new.cwd`에 사용한다. T046이 T033·T047의 작업공간 조작을 순서대로 부른다. ACP 부분 자체는 파일 IO를 하지 않는다 |
+| L132 revision에 묶인 변경 제안·선택 반영 | T046이 턴 시작 revision으로 다시 맞추고 응답 뒤 수집한다. 제안과 반영은 T033 표면 그대로다. ACP의 턴 완료를 편집 완료로 해석하지 않는다 |
+| L133 미확정값 전달 | 에이전트 메시지는 원문 보존. 에이전트가 모른다고 밝힌 값의 구분과 반영 제한은 미구현이다 |
 | L134 권한 정책 | 아래 고정 거절 규칙과 호출자의 일회 선택. 자체 도구의 동작을 차단한다는 보장은 없다 |
-| L135 조회 전용 지식 통로 | 후속 작업. `mcpServers=[]`, `hbs_hilbench` 의존·실행 표면 없음. 빈 목록은 사용자 MCP 상속 차단 수단이 아니다 |
+| L135 조회 전용 지식 통로 | T046이 `hbs_knowledge_mcp` 스냅샷과 stdio 항목 하나를 세션에 넣는다. `hbs_hilbench` 의존·실행 표면은 없다. 이 목록과 격리 옵션은 사용자 MCP 상속 차단의 증거가 아니다 |
 | L136 알 수 없는 알림 보존 | `UnknownNotification`, `UpdateKind::Unknown`, 전체 `Message` |
 | L137 토큰·로그인 | 취급하지 않는다. `-32000`을 인증 필요로 구분해 원문과 전달한다. `authenticate`는 보내지 않는다 |
 | L138 에이전트 트리 종료 | 항상 `hbs_rpc::Termination::OwnedTree`. `close().await` 성공 또는 오류의 `cleanup=Some(Ok(exit))`가 프로세스·IO 회수 완료다 |
 | L139 에이전트별 차이 | 실행 파일·argv는 호출자가 준다. 이름·`agentInfo`·실행 파일 이름에 따른 분기가 없다 |
 
-화면, 기록 저장, 설정 2~5 해석, 실행 줄 조립, 작업공간 복사·변경 제안, 조회 통로, 세션 저장·불러오기·이어서 하기, 모드·설정 변경, 인증, ACP v2는 이번 범위가 아니다. 이미지·오디오·내장 자원 프롬프트도 지원하지 않는다.
+화면, 기록 저장, 설정 2~5 해석, 실행 줄 조립, 프롬프트 내용 만들기, 미확정값 표시, 세션 저장·불러오기·이어서 하기, 모드·설정 변경, 인증, ACP v2는 이 표면의 범위가 아니다. 작업공간 복사·변경 제안은 아래 T033·T047 부분이고 대화 조율은 T046 부분이다. 이미지·오디오·내장 자원 프롬프트도 지원하지 않는다.
 
 ## 공개 표면
 
 | 표면 | 계약 |
 |---|---|
-| `Launch { executable, args, workspace }` | 호출자가 해석한 실행 파일·인자·작업공간. PATH 탐색·기본 경로·환경 덮어쓰기 없음 |
-| `Client::launch(Launch).await` | `(Client, Events)`. 환경은 부모 상속, 덮어쓰기 쌍은 0개다. `.exe`·절대 경로·CWD 검증과 숨은 콘솔 실행은 접점 10에 맡긴다 |
+| `Launch { executable, args, workspace, environment, confirmation }` | 호출자가 해석한 실행 파일·인자·작업공간과 자식 환경 덮어쓰기 쌍. PATH 탐색·기본 경로·환경 변수 읽기 없음 |
+| `LaunchConfirmation::UserConfirmedMcpInheritance` | 이번 띄우기에서 사용자가 사용자 설정의 MCP 서버를 함께 띄울 수 있음을 확인했다는 호출자의 선언. `confirmation: None`이면 프로세스 실행 전 `LaunchNotConfirmed`. 확인을 기억하거나 생략하는 설정은 없다 |
+| `Client::launch(Launch).await` | `(Client, Events)`. 부모 환경에 호출자가 준 `environment` 쌍만 덮어쓴다. `.exe`·절대 경로·CWD 검증과 숨은 콘솔 실행은 접점 10에 맡긴다 |
 | `initialize(&mut self)` | 최초 한 번 큐에 넣고 독립적인 응답 future를 준다. v1, 빈 클라이언트 능력, 코드 상수 `hbstudio/0.1.0`. 성공은 `Initialization` |
-| `new_session(&mut self)` | 초기화 성공 뒤 한 번. `cwd`와 빈 `mcpServers`. `SessionInfo { id, response }` |
+| `new_session(&mut self, SessionOptions)` | 초기화 성공 뒤 한 번. `cwd`, 호출자가 준 stdio `mcpServers`, 선택적 raw `_meta`를 전달한다. `SessionInfo { id, response }` |
+| `SessionOptions { mcp_servers, meta }` | stdio 목록과 `Option<Box<RawValue>>`. `meta=None`이면 `_meta` 필드가 없다. 주어진 raw 값의 내부 키·숫자·공백을 재해석하지 않는다 |
+| `StdioMcpServer { name, command, args, env }` | 이름, 절대 실행 파일 경로, argv, 이름·값 쌍의 환경 목록. 상대 command나 JSON 문자열로 표현할 수 없는 command·argv는 `InvalidSessionOptions`. 대화 조율은 지식 통로 항목 하나와 빈 `env`만 넣는다 |
 | `prompt(&mut self, &[Box<RawValue>])` | 열린 세션, 진행 중 턴 없음 조건. `text`(필수 `text`)와 `resource_link`(필수 `uri`, `name`)만 받는다. 그 밖은 전송 전에 오류. `TurnResult { stop_reason, response }` |
 | `decide(token, Decision::Select(id))` | 그 요청의 `allow_once` / `reject_once`만 선택. 항상·미지 종류·없는 ID는 로컬 오류이며 요청은 미결정 상태로 남는다 |
 | `decide(token, Decision::Reject)` | `reject_once`를 고른다. 없으면 턴 취소. 반환 future는 `DecisionResult`와 실제 쓰기 결과를 준다 |
 | `cancel(&mut self)` | 진행 중 턴에 한 번만 알림을 큐에 넣고 미결정 권한 요청 모두에 `cancelled`. `Cancellation`의 알림 쓰기 결과와 권한별 쓰기 결과를 확인해야 한다 |
 | `close(self).await` | 세션 소유권을 소비하고 소유 Job 전체 종료·회수를 기다린다. `session/close`는 보내지 않는다. 다른 PID를 인자로 받지 않는다 |
 | `session()`, `pid()`, `end_reason()` | 열린 세션 사본, 자기 PID, 아직 소유 중인 전송의 종료 원인. 회수 뒤 원인은 해당 오류의 `kind` / `cleanup`에 남는다 |
+| `is_usable()`, `is_cancelled()` | Ready이고 연결이 있으며 종료 원인이 없는지, 현재 또는 가장 최근 프롬프트에 취소를 요청했는지. 정책에 따른 자동 취소도 포함하며 다음 프롬프트를 큐에 넣을 때 취소 표시를 초기화한다 |
 
 응답·결정 future는 `BoxFuture<'static, ...>`이며 클라이언트를 빌리지 않는다. 따라서 프롬프트 응답을 기다리는 동안 같은 클라이언트로 `decide`, `cancel`을 호출할 수 있다. `Events`는 `Stream<Item=Event>`다. 다른 실행기를 설치하지 않는다.
 
@@ -62,7 +66,7 @@ T032가 제안하는 부분은 `hbs_agent::acp`의 연결·세션·프롬프트�
 | 방향·메시지 | 처리 | 규격 |
 |---|---|---|
 | 송신 initialize / 수신 결과 | 판 1, capabilities `{}`, clientInfo 상수. 판 불일치는 원문과 오류·연결 종료 | 발췌 2·2.1·2.2, [initialization](https://agentclientprotocol.com/protocol/v1/initialization) |
-| 송신 session/new / 수신 결과 | 하나의 절대 cwd, MCP 빈 목록, 필수 문자열 sessionId | 발췌 3·3.1·3.2, [session-setup](https://agentclientprotocol.com/protocol/v1/session-setup) |
+| 송신 session/new / 수신 결과 | 하나의 절대 cwd, 호출자의 stdio MCP 목록과 선택적 `_meta`, 필수 문자열 sessionId | 발췌 3·3.1·3.2, [session-setup](https://agentclientprotocol.com/protocol/v1/session-setup), T046 결정 12 |
 | 송신 session/prompt / 수신 결과 | text/resource_link만. end_turn/max_tokens/max_turn_requests/refusal/cancelled 구분; 나머지는 `Unknown(String)` | 발췌 4·4.2, [prompt-turn](https://agentclientprotocol.com/protocol/v1/prompt-turn) |
 | 수신 session/update | 수신 순서. 알려진 14종은 `Known`, 그 밖은 `Unknown`. 다른 세션·필드 누락은 별도 사건, 다음 메시지 계속 | 발췌 4.1, 같은 prompt-turn; 접점 4.9 L136 |
 | 수신 session/request_permission / 송신 답 | 정책 또는 호출자 결정으로 selected(optionId), 턴 취소는 cancelled | 발췌 5.1, [tool-calls](https://agentclientprotocol.com/protocol/v1/tool-calls) |
@@ -81,22 +85,24 @@ T032가 제안하는 부분은 `hbs_agent::acp`의 연결·세션·프롬프트�
 | 조건 | 결과 |
 |---|---|
 | `toolCall.kind=execute` | `reject_once` 선택. kind는 UI 힌트이며 거절하는 데만 사용 |
-| 위치 중 하나라도 상대 경로 또는 작업공간 밖 | 같은 거절 |
+| 위치 중 하나라도 상대 경로 또는 작업공간 밖, 장치 이름 구성요소 포함 | 같은 거절 |
 | 그 밖의 유효한 요청 | `AwaitingDecision`. 호출자의 일회 허용/거절 |
 | 정책·호출자가 거절하지만 reject_once 없음 | cancel 알림 + 모든 미결정 요청 cancelled. `NoRejectOption`에 **거절할 선택지가 없어 턴을 취소함**이 구조적으로 남음 |
 | allow_always / reject_always / 미지 선택지 선택 | `OptionNotSelectable`, 전송 없음. 다른 유효한 선택을 기다림 |
 | 같은 토큰 재사용·턴 완료 뒤 결정 | `PermissionNotPending`, 전송 없음 |
 | 이미 취소한 턴에 새 권한 요청 | cancelled 한 번, `TurnCancelled` 사건 |
 | 잘못된 권한 필드·겹친 키·다른 sessionId | 원문과 `InvalidMessage`, -32602 쓰기 결과. 잘못된 옵션을 골라 진행하지 않음 |
-| 활성 턴 없는 권한 요청 | `InactiveRequest`, 권한 답 없음 |
+| 활성 턴 없는 권한 요청 | `-32600`, `Permission request requires an active prompt turn` 오류 한 번. `InactivePermission { request, written }`으로 원문과 쓰기 결과를 전달하며 `cancelled`로 답하지 않음(T046 결정 3) |
 
-경로 판단은 파일 IO 없는 보수적 **문자열 구성요소 검사**다. 절대 경로를 요구하고 `..`를 계산한 뒤 루트의 구성요소 접두사와 비교한다. 드라이브와 verbatim-disk 표기는 맞추지만 파일명 대소문자를 추정해 합치지 않는다. ADS·device namespace·끝 점/공백처럼 모호한 경로는 거절한다. 원문 경로는 사건에 그대로 있다. 존재·symlink·junction·시점별 실제 대상은 검사하지 않는다. 권한 요청의 위치가 실제 대상과 같다는 보장도 없다. 이는 샌드박스 또는 실제 경로 사용 시점의 보안 검증이 아니다([security](https://agentclientprotocol.com/protocol/v1/security), 발췌 3.1·7.2).
+소유자가 없어졌거나 연결이 이미 닫혀 답할 수 없는 메시지는 `InactiveMessage`다. 이는 살아 있는 세션의 턴 사이 권한 요청에 답하는 `InactivePermission`과 다르다.
+
+경로 판단은 파일 IO 없는 보수적 **문자열 구성요소 검사**다. 절대 경로를 요구하고 `..`를 계산한 뒤 루트의 구성요소 접두사와 비교한다. 드라이브와 verbatim-disk 표기는 맞추지만 파일명 대소문자를 추정해 합치지 않는다. ADS·device namespace·끝 점/공백처럼 모호한 경로와 `NUL`, `COM1`, `CON.txt` 같은 장치 이름 구성요소는 거절한다. 중간 폴더의 구성요소도 검사하며 이름의 대소문자나 확장자로 거절을 우회할 수 없다. 원문 경로는 사건에 그대로 있다. 존재·symlink·junction·시점별 실제 대상은 검사하지 않는다. 권한 요청의 위치가 실제 대상과 같다는 보장도 없다. 이는 샌드박스 또는 실제 경로 사용 시점의 보안 검증이 아니다([security](https://agentclientprotocol.com/protocol/v1/security), 발췌 3.1·7.2, T046 결정 7).
 
 ST-3 메모리 한도: 미결정 권한은 8개. 초과 요청은 고정 거절로 처리하며 reject_once가 없으면 취소한다. cancel 한 번과 8개(초과 요청을 포함하는 경우 9개)의 답을 넣을 공간을 접점 10의 16칸 송신 큐 안에 둔다. 큐가 다른 이유로 차면 개별 쓰기 오류를 그대로 전달한다. 동시에 기억하는 역방향 요청/미완료 쓰기는 16개이며 한도를 넘으면 `RequestLimit`, stdin 닫기와 이후 송신 거부다. 메시지별 256 KiB와 사건 큐 16개는 접점 10의 한도다. 결정 토큰은 단조 증가하며 소진 시 같은 명시적 제한으로 종료한다. 완료한 요청 ID는 보관하지 않는다. 상대가 이전 답이 쓰인 뒤 같은 wire ID를 재사용하면 새 토큰을 발급한다. 진행 중인 ID 중복은 `DuplicateRequest`이며 추가 답을 보내지 않는다.
 
 ## 오류와 원문 보존
 
-`Error.kind`는 원래 `Transport` 오류, `NoResponse`, `Rejected { operation, authentication_required }`, `VersionMismatch`, 필드 경로와 종류가 있는 `Invalid`, `InvalidPrompt`, `WorkspaceNotUnicode`, `WrongPhase`, `TurnInProgress`, `AlreadyCancelled`, `PermissionNotPending`, `OptionNotSelectable`을 구분한다. 상대 응답 오류에는 전체 `message`, 정리를 수행한 경우에는 `cleanup`이 붙는다. 원래 실패와 정리 실패를 덮어쓰지 않는다.
+`Error.kind`는 원래 `Transport` 오류, `NoResponse`, `Rejected { operation, authentication_required }`, `VersionMismatch`, 필드 경로와 종류가 있는 `Invalid`, `InvalidPrompt`, `InvalidSessionOptions`, `WorkspaceNotUnicode`, `LaunchNotConfirmed`, `WrongPhase`, `TurnInProgress`, `AlreadyCancelled`, `PermissionNotPending`, `OptionNotSelectable`을 구분한다. 상대 응답 오류에는 전체 `message`, 정리를 수행한 경우에는 `cleanup`이 붙는다. 원래 실패와 정리 실패를 덮어쓰지 않는다.
 
 모르는 업데이트·정지 사유·알림·필드·`_meta`·rawInput 내부와 숫자 표기를 보존한다. 키를 읽는 객체마다 `hbs_rpc::object_fields`를 쓰며, escape를 푼 같은 키가 겹치면 `InvalidKind::DuplicateKey`다. 검사 객체는 result, update의 params/update, 권한 params/toolCall/location/option과 프롬프트 블록이다. 키를 읽지 않는 capabilities/agentInfo/authMethods/모드/콘텐츠/rawInput/rawOutput/`_meta` 내부는 다시 해석하지 않는다. 전송 메시지·error 객체의 중복 처리는 접점 10이 맡는다. 비 UTF-8·JSON 손상과 큐 초과도 접점 10 사건이며 해당 원문 발췌를 없애지 않는다.
 
@@ -105,7 +111,7 @@ ST-3 메모리 한도: 미결정 권한은 8개. 초과 요청은 고정 거절�
 - 권한 거절이 에이전트의 실제 행동을 막는다. T003은 권한 요청 없이 편집·셸 실행하는 경우도 관측했다.
 - fs·terminal 능력을 알리지 않으면 자체 파일·셸 도구를 쓰지 못한다.
 - 작업 폴더가 샌드박스다. cwd는 문맥과 범위 선언이다.
-- `mcpServers=[]`면 사용자 설정의 다른 MCP 서버도 사용하지 않는다.
+- `mcpServers`와 `_meta`, 자식 환경 덮어쓰기로 사용자 설정의 다른 MCP 서버 사용이 차단된다. 값 전달은 격리의 증거가 아니며 연동 미검증이다(ADR 0012).
 - stopReason이나 tool_call 상태가 파일 변경·편집 완료·TC 성공을 증명한다.
 - 응답이 반드시 온다. 타임아웃은 없고 권한 거절·취소도 원격 응답을 보장하지 않는다.
 - agentInfo가 신원 증명이다.
@@ -115,7 +121,7 @@ ST-3 메모리 한도: 미결정 권한은 8개. 초과 요청은 고정 거절�
 
 ## 시험 대역과 다른 작업의 재사용
 
-`crates/hbs_agent/tests/acp_support/peer.rs`는 손으로 쓴 메시지 대본을 실행하는 **가짜 에이전트**다. 제품 라이브러리에 링크되지 않는다. 별도 bin/example/feature/build script가 없고 Cargo integration test 실행 파일 자신을 `--exact peer::entry --nocapture --quiet`로 실행한다. 대역의 CWD에만 `acp-fixture-plan.json`을 둔다. 모든 생성 파일은 worktree의 `target/acp-tests/` 안에 있다. 실제 T003 기록을 가져오지 않았다.
+`crates/hbs_agent/tests/acp_support/peer.rs`는 손으로 쓴 메시지 대본을 실행하는 **가짜 에이전트**다. 제품 라이브러리에 링크되지 않는다. 별도 bin/example/feature/build script가 없고 Cargo integration test 실행 파일 자신을 `--exact peer::entry --nocapture --quiet`로 실행한다. T032 fixture는 대역의 CWD에 `acp-fixture-plan.json`을 둔다. 빈 작업공간으로 시작해야 하는 T046 fixture는 시험 자식에만 `HBS_TEST_ACP_PLAN`을 줘 대본을 작업공간 밖에서 읽힌다. 이는 제품 설정이나 제품의 환경 변수 읽기가 아니다. 모든 생성 파일은 각 시험이 독점 예약한 worktree의 `target/` 하위 폴더에 있다. 실제 T003 기록을 가져오지 않았다.
 
 계획의 `initialize`, `new`는 각각 raw result 문자열, `initialize_error`, `new_error`는 선택적 raw error 문자열이다. `turns`는 각 프롬프트의 단계 배열이다. 단계는 다음 중 하나다.
 
@@ -126,8 +132,14 @@ ST-3 메모리 한도: 미결정 권한은 8개. 초과 요청은 고정 거절�
 | `{"result":"<raw result>"}` / `{"error":"<raw error>"}` | 현재 prompt ID에 답 |
 | `{"exit":7}` | 응답 없이 지정 코드로 종료 |
 | `{"descendant":true}` | 같은 시험 exe의 가짜 자손을 띄우고 준비 완료 후 `_fixture/descendant`로 PID 전달 |
+| `{"write":{"path":"...","content":"..."}}` | 지정한 시험 파일에 UTF-8 가짜 바이트 쓰기 |
+| `{"mkdir":"..."}` / `{"remove":"..."}` | 시험 폴더 만들기 또는 시험 파일 지우기 |
+| `{"rename":{"from":"...","to":"..."}}` | 시험 항목의 이름 변경 |
+| `{"assert_file":{"path":"...","content":"..."}}` | 프롬프트 수신 뒤 첨부가 이번 턴의 가짜 기준 바이트인지 단정 |
 
-수신 원문은 대역만 `received.jsonl`에 쓴다. 제품은 기록을 쓰지 않는다. libtest의 시작 문구는 전송의 `InvalidJson` 사건으로 남으며 제품에서 숨기지 않는다. T033·화면 작업은 동일 peer 모듈을 자기 integration test에 포함하고 위 대본과 자기 target 하위 CWD를 사용하면 된다. 사용 예·장벽·Drop 정리는 `tests/acp_support/mod.rs`; 모든 규격 기대값과 출처는 `tests/acp.rs`, 해석 손상 시험은 `src/acp/tests.rs`에 있다. 실제 입력 합성, 화면 캡처, 창 열거, 실제 AI 실행은 하지 않는다.
+T046 대본의 `journal`은 별도 수신 기록 파일이며 `require_files`는 프로세스 시작 직후 존재해야 할 표시·스냅샷 목록이다. `startup_probe`에 현재 폴더·직계 항목 이름·자기 PID를 쓰고, `observe_env`로 지정한 시험 환경 키의 값만 `environment.json`에 쓴다. 이 기록은 실제 에이전트나 사용자 환경을 수집하는 기능이 아니며, 시험이 직접 공급한 가짜 값과 자기 폴더만 확인한다.
+
+수신 원문은 대역만 `received.jsonl` 또는 대본의 `journal` 파일에 쓴다. 제품은 ACP 기록을 쓰지 않는다. libtest의 시작 문구는 전송의 `InvalidJson` 사건으로 남으며 제품에서 숨기지 않는다. T033·화면 작업은 동일 peer 모듈을 자기 integration test에 포함하고 위 대본과 자기 target 하위 CWD를 사용하면 된다. 사용 예·장벽·Drop 정리는 `tests/acp_support/mod.rs`; 모든 규격 기대값과 출처는 `tests/acp.rs`, 해석 손상 시험은 `src/acp/tests.rs`에 있다. 대화 조율 fixture는 11.6절을 따른다. 실제 입력 합성, 화면 캡처, 창 열거, 실제 AI 실행은 하지 않는다.
 
 # 에이전트 백엔드 접점 제안 — hbs_agent
 
@@ -371,3 +383,98 @@ T047의 `src/filesystem/resync_tests.rs`는 파일 symlink를 실제로 만든�
 모든 파일시스템/권한 조합이나 종류 확인 뒤의 모든 일시 전환을 관측한다는 보장은 아니다. 외부 기존 파일을 보호하는 근거는 반복 검사만이 아니라, 기존 객체에는 쓰지 않고 삭제도 검증한 handle에만 지정하며 새 파일만 쓰는 것이다.
 
 `fixtures::BASE`/`TARGET`을 턴별 스냅샷으로 재사용할 수 있다. `crates/hbs_agent/tests/workspace_resync.rs`는 공개 표면의 준비 → 턴별 다시 맞추기 → 결과 확인 → 수집 → 정리를 연결하는 가짜 fixture다. 경쟁·실제 잠금·쓰기 실패·조상 비간섭 시험은 `src/filesystem/resync_tests.rs`에 있다.
+
+## 11. 대화와 턴의 조율 (T046)
+
+`hbs_agent::conversation`은 대화 하나에 ACP 세션 하나와 `Workspace` 값 하나를 소유한다. gpui, 실행기, 타이머, 재시도, 자동 적용은 없다. 호출자가 future와 `acp::Events`를 함께 구동하고, 필요한 권한 결정을 전달한다. 파일 IO와 비교는 호출자가 선택한 백그라운드 작업에서 구동하며 UI 프레임에서 호출하지 않는다.
+
+### 11.1 공개 표면과 대화 열기
+
+| 표면 | 계약 |
+|---|---|
+| `Open { launch, knowledge_executable, snapshot_path, snapshot, meta }` | 호출자가 제공한 ACP 실행 요청, 지식 통로 실행 파일의 절대 경로, 작업공간 밖 스냅샷 절대 경로, `hbs_knowledge_mcp::Snapshot`, 선택적 raw `session/new._meta`. 경로와 값은 탐색하거나 설정에서 읽지 않는다 |
+| `Conversation::open(Open).await` | 확인·준비·스냅샷 쓰기·프로세스 실행을 순서대로 수행한 뒤 `Opening`을 반환한다. 전송과 세션 초기화의 완료는 아래 completion으로 확인한다 |
+| `Opening { events, completion }` | `events: acp::Events`와 `completion: BoxFuture<'static, Result<Conversation, OpenError>>`. 호출자는 둘을 함께 구동한다. completion이 initialize 성공 뒤 session/new를 한 번 보내고 열린 Conversation을 반환한다 |
+| `Conversation::turn(&mut self, Vec<Attachment>, &[Box<RawValue>])` | 턴의 준비와 프롬프트를 조율하는 `Turn`을 반환한다. 프롬프트 내용은 호출자가 준 그대로다. 한 대화에는 한 턴만 진행한다 |
+| `Turn` | `Future<Output=Result<TurnReport, TurnStartError>>`. 대화를 가변으로 빌리므로 구동 중 다음 턴의 resync와 대화 close를 함께 호출할 수 없다. `decide`와 `cancel`로 현재 턴에만 결정을 보낸다 |
+| `Conversation::resume_turn()` | 놓은 Turn의 응답과 수집을 다시 구동한다. 프롬프트를 재전송하지 않는다 |
+| `Conversation::close(self).await` | 대화 소유권을 소비한다. 프로세스 회수 → 작업공간 정리 → 스냅샷 정리의 단계별 결과를 `CloseReport`로 반환한다 |
+| `workspace()`, `pid()`, `is_usable()` | 같은 작업공간 경로, 자기 프로세스 ID, ACP 대화의 현재 사용 가능 여부. 초기화와 세션 원문은 공개 `initialization`, `session` 값에 보존한다 |
+
+`TurnStartError`는 `TurnInProgress`, `NoPendingTurn`, `ConversationUnavailable`을 구분한다. `OpenFailure`는 확인 없음, 지식 통로 실행 파일, 스냅샷 직렬화·인자·파일, 작업공간, ACP 실패를 각각 구분하며 원래 오류를 보존한다. `OpenError.cleanup: Box<CloseReport>`와 `CloseReport`는 작업공간·스냅샷 경로와 `process`, `preparation`, `workspace`, `snapshot`의 결과를 담는다. `preparation`은 빈 작업공간의 소유 표시를 만드는 도중 실패했을 때 이번에 만든 표시만 제거한 결과다. `Step::NotNeeded`는 그 단계를 수행할 소유물이 없었다는 뜻이고, `Step::Finished(Result)`는 실제 시도의 성공 또는 실패이며, `Step::ProcessNotReaped`는 회수 증명이 없어 작업공간 삭제를 시작하지 않았다는 뜻이다. 셋을 성공 하나로 합치지 않는다.
+
+지식 통로 실행 파일은 문자열로 표현할 수 있는 절대 `.exe` 일반 파일이어야 한다. 스냅샷 부모 경로는 3절·7절의 로컬 드라이브 경로와 reparse 거절 규칙을 따르고, 마지막 파일 이름은 3절의 한 구성요소 이름 규칙을 따른다. 지원하지 않는 경로를 탐색·정규화한 다른 자리로 대체하지 않는다.
+
+대화 열기의 순서는 T046 결정 6·8·11·12다.
+
+1. 이번 `launch.confirmation`이 `Some(UserConfirmedMcpInheritance)`인지 확인한다. 확인이 없으면 프로세스를 띄우거나 작업공간·스냅샷에 쓰지 않고 사용 불가 원인을 반환한다. 확인을 받고 경고를 보이는 것은 화면의 일이다. 모듈은 확인을 저장하거나 다음 대화에 재사용하는 상태를 두지 않는다.
+2. 호출자가 준 빈 작업공간을 첨부 0개로 한 번 준비한다. 공개 `Workspace::prepare(root, vec![])`와 같은 경로·빈 폴더 검사와 표시 초기화를 공유하며, 대화 내부 진입점은 표시 쓰기 실패 때 이번에 생성한 표시 handle만으로 정리하고 그 결과를 `preparation`에 더한다. 이 경우 호출자가 준 원래 빈 루트는 남긴다. 공개 `Workspace::prepare`의 부분 실패 계약은 바꾸지 않는다. 첫 턴을 포함해 첨부는 매번 `resync`로 넣으며, 대화 동안 이 루트와 Workspace 값을 유지한다.
+3. `encode_snapshot`의 바이트를 지정된 새 스냅샷 파일에 쓴다. 지식 통로 실행 파일이 없거나 상대 경로이면 사용 불가다. 스냅샷 자리가 작업공간 안이거나 이미 있거나, 직렬화·파일 쓰기가 실패하면 프로세스 실행으로 진행하지 않는다. 기존 스냅샷을 덮어쓰거나 다른 자리로 대신하지 않는다.
+4. 작업공간을 현재 폴더로 에이전트를 한 번 띄운다. 부모 환경을 상속하고 호출자가 준 덮어쓰기 쌍만 접점 10에 전달한다. 이 모듈은 환경 변수를 읽지 않는다.
+5. completion과 events를 함께 구동해 `initialize`와 `session/new`를 순서대로 한 번씩 완료한다. 클라이언트 능력은 빈 객체 그대로다. `session/new.cwd`는 같은 작업공간이며 `mcpServers`에는 지식 통로의 stdio 항목이 정확히 하나다. command는 호출자가 준 경로, args는 `server_args(snapshot_path)`의 결과, env는 빈 목록이다. 주어진 `_meta`는 그대로 전달하고 없으면 생략한다.
+
+`OpenError`는 원래 실패와 이미 수행한 정리 결과를 함께 보존한다. 빈 폴더가 아니라는 준비 거절에서는 기존 내용을 정리하지 않는다. 새 스냅샷의 쓰기가 실패하면 생성 handle을 소유한 채 작업공간을 먼저 정리하고 그 뒤 부분 스냅샷을 정리한다. 초기화·세션 열기 실패는 ACP의 소유 트리 회수를 먼저 마친 뒤 작업공간과 스냅샷 정리를 시도한다. 단순 준비 거절과 정리 실패를 성공한 대화로 바꾸지 않는다. 비정상 종료나 future 포기로 남은 파일을 다음 시작에 찾아 정리하는 일은 호출자의 책임이다. Drop을 명시적인 단계별 정리 완료로 해석하면 안 된다.
+
+지식 스냅샷은 대화를 열 때 한 번만 쓴다. 이후 턴의 시작에는 문서만 다시 맞추며 스냅샷을 갱신하지 않는다. 지식 통로 서버를 띄우는 주체는 에이전트다. 이 모듈은 서버를 별도로 띄우거나 서버의 읽기 성공을 확인하지 않는다. 스냅샷 문제는 지식 통로의 initialize 오류 `-32020`으로 알려지며, 실제 에이전트가 그 오류를 사용자에게 전달하는지는 연동 미검증이다(접점 11).
+
+### 11.2 한 턴과 준비 실패
+
+턴의 순서는 `resync` → prompt 한 번 → 사건과 응답 구동 → 응답 또는 전송 종료 확인 → `collect` 한 번 → 결과다. `TurnReport`는 작업공간, 붙인 파일의 경로, 원래 `Resync` 두 목록, ACP 결과 또는 오류, 원래 `Collection` 또는 수집 오류, 새 항목의 경로별 묶음, 취소 여부와 대화 사용 가능 여부를 담는다. 원문과 revision, 문서별 실패, 목록의 잘림과 오류를 버리지 않는다.
+
+| 준비 결과 | 그 턴의 처리 |
+|---|---|
+| `resync` 전체 `Err(WorkspaceError)` | 준비 실패. 원인 보존. 프롬프트와 수집 없음 |
+| `Resync.documents`에 하나라도 실패 | 준비 실패. 성공한 다른 문서도 포함해 두 목록을 모두 반환. 프롬프트와 수집 없음 |
+| 이전 이름 제거 실패가 `Directory` | 경고를 보존하고 이번 첨부로 진행. 폴더와 내용을 자동 삭제하지 않음 |
+| 이전 이름 제거 실패가 `Changed`, 일반 IO 오류, 그 밖의 실패 | 준비 실패. 이전 문서 바이트가 남았을 수 있으므로 프롬프트와 수집 없음 |
+| 이번 문서 전부 성공하고 차단하는 제거 실패 없음 | 준비한 문서들의 이번 revision을 기준으로 프롬프트를 전송 |
+
+준비가 실패하면 `prompt`와 `collection`이 `None`이다. 빈 문서 목록이나 `Unchanged`로 대체하지 않는다. 명시적으로 다음 턴을 시작할 수 있으나 실패한 호출을 자동 재시도하지 않는다. 이전 제안은 호출자가 보유한다. 턴 중과 턴 사이의 Editor 편집을 잠그지 않으며, 결과의 제안은 그 턴 시작 revision에 묶인다. 선택 반영은 기존 `Proposal::apply`가 현재 revision을 다시 확인한다.
+
+Turn을 놓는 것은 원격 취소가 아니다. 진행 중인 응답은 Conversation에 남으며 `resume_turn`으로 이어서 구동한다. 그동안 새 턴은 `TurnInProgress`로 거절되어 다음 `resync`가 시작되지 않는다. close는 자기 트리를 회수한 뒤 파일 정리로 진행한다. 작업공간의 resync·collect·cleanup은 중첩되지 않는다.
+
+### 11.3 권한, 취소와 턴 이후 상태
+
+사건은 기존 `acp::Event` 그대로다. 결정이 필요한 `AwaitingDecision`을 받으면 호출자가 `Turn::decide`로 답할 때까지 원격 턴이 기다릴 수 있다. 모듈이 자동으로 일회 허용을 고르거나 "항상" 선택지를 고르지 않는다. 셸 실행, 작업공간 밖·상대 경로, 장치 이름 구성요소는 고정 거절이다. 유휴 시간에도 Events를 구동해야 턴 밖 권한 요청에 오류 답을 보낼 수 있다.
+
+취소는 한 번만 전송되고 미결정 권한에는 모두 `cancelled`가 한 번 나간다. 선택·취소 future의 쓰기 결과를 확인한 뒤에도 원래 턴과 Events를 구동해야 한다. 취소 자체는 완료 응답이 아니며 파일 변경의 원복도 아니다. 프롬프트 응답 또는 전송 종료를 본 뒤 수집하고, `TurnReport.cancelled`에 취소한 턴임을 남긴다. 거절할 선택지가 없어 정책이 턴을 취소한 경우도 포함한다. 취소된 턴의 제안도 사용자가 선택할 때만 반영할 수 있다(T046 결정 4).
+
+| 실패 | 다음 상태 |
+|---|---|
+| 준비 실패 | 그 턴만 종료. 프롬프트·수집 없음. 원인 해결 뒤 다음 턴을 명시적으로 시작할 수 있음 |
+| 프롬프트 내용의 로컬 오류 또는 에이전트의 JSON-RPC 거절 | 오류와 원문 보존. 사용 가능한 세션에서는 다음 턴을 명시적으로 시작할 수 있음 |
+| 응답의 정지 사유·형태 오류 | 성공한 턴으로 바꾸지 않음. 전송이 살아 있으면 다음 턴 가능 |
+| 응답 없이 전송 종료 | `NoResponse`와 소유 트리 회수 결과 보존. 대화 재사용 불가. 재연결·세션 다시 열기·재전송 없음 |
+| 수집 전체 실패 | 제안 없음, 수집 원인 보존. 전송 사용 가능 여부와 별개이며 자동 재수집 없음 |
+| 첨부 하나의 읽기 실패·없어짐·UTF-8 오류·크기 초과 | 기존 문서별 결과 그대로. 다른 문서의 결과와 제안을 버리지 않음 |
+
+시간 상한은 없다. 권한 결정을 기다리거나 취소 후 응답이 없는 턴은 원격 응답 또는 전송 종료를 기다리며, 호출자는 대화를 닫아 자기 트리를 회수할 수 있다. 가짜 에이전트를 기다리는 시험의 상한은 T040·T056 감독에만 있고 제품 계약과 다르다.
+
+### 11.4 제안에 들지 않은 것의 경로별 표시
+
+`Collection.extras` 원본은 그대로 둔다. 조율 결과의 `ExtraGroup { path, entries, errors, preparation_failure }`은 같은 절대 경로의 항목과 오류를 함께 보여 주기 위한 별도 묶음이다. 부모 목록에서 본 `Directory` 항목과 뒤에 확인한 `Link` 오류가 같은 경로에 있어도 둘 다 남긴다. 오류가 있는 묶음을 종류만으로 정상인 폴더로 표시하면 안 된다. 새 목록의 `truncated`도 원본대로 확인한다(T033 r4 관찰 1).
+
+대화의 앞선 `resync`가 실패했던 자리와 같은 경로에는 그 준비 실패 사실을 함께 전달한다. 실패 이력은 경로별 최근 실패 하나이며 해당 자리의 다시 맞추기 또는 제거가 성공하면 지운다. 반복 실패마다 이력을 계속 쌓지 않고 호출자가 붙인 이름 수에 비례해 보관한다. 특히 새 파일을 만든 뒤 쓰기에 실패한 부분 파일은 이후 수집에서 extras로 보일 수 있다. 이를 에이전트가 만든 파일이라고 단정하지 않는다(T047 r2 관찰 4, T046 결정 13). 새 항목 목록은 현재 수집에서 보인 제안 밖 항목이며, 이번 턴에 새로 만들어졌다는 출처 증명이 아니다. 그 내용은 읽거나 변경 제안으로 만들지 않는다.
+
+### 11.5 대화 끝내기와 남은 것
+
+`close`는 세션과 프로세스 소유권을 끝내고 회수 결과를 얻은 다음 작업공간, 마지막에 이 대화가 만든 스냅샷을 정리한다. `session/close`라는 별도 ACP 메시지는 보내지 않으며 T032의 자기 트리 종료를 사용한다. 다른 PID나 외부 파일을 찾아 지우지 않는다. 한 단계의 실패가 뒤 단계의 결과를 숨기지 않으며, 원래 원인과 남은 경로를 각각 돌려준다. 회수 성공을 확인하지 못하면 살아 있을 수 있는 세션의 루트를 삭제하지 않고 `workspace=ProcessNotReaped`로 남긴다. 그래도 스냅샷 정리는 시도한다. 작업공간 정리 실패 뒤에도 스냅샷 정리를 시도한다.
+
+작업공간 정리는 T033의 소유 표시·handle 검증을 사용한다. 스냅샷 생성은 부모 handle을 따라 각 구성요소를 열고 reparse point를 거절한다. 부모들의 파일 ID를 작업공간 ID와 대조해 대소문자·짧은 이름 별칭으로도 작업공간 안에 만들지 않는다. 기존 항목은 `FILE_CREATE`가 거절한다. 생성에 성공한 파일 handle과 부모 고정을 대화 동안 유지한다. READ·WRITE는 공유하고 DELETE는 공유하지 않으므로 스냅샷 바이트는 바뀔 수 있어도 그 이름을 교체해 다른 파일을 삭제 대상으로 바꿀 수는 없다. 부모 폴더의 다른 항목에 대한 만들기·쓰기·이름 변경을 막지 않는다.
+
+스냅샷 정리는 동일 생성 handle에 삭제를 지정한다. handle을 닫은 뒤 이름이 남아 있으면 `CleanupIncomplete`이며 그 이름을 다시 삭제하지 않는다. 기존 파일이나 같은 이름에 새로 들어온 다른 파일의 소유권을 주장하지 않는다. 사용하는 handle 상대 열기·file ID·삭제 API와 공식 근거는 7절·10.3절의 것과 같다. 정리 실패는 원인과 남은 것을 보여 주며 재시도·속성 변경·대체 경로를 사용하지 않는다. 정상 close와 초기화 실패 뒤에는 단계별 결과로 완료 여부를 확인한다. 비정상 종료의 잔여물을 다음 시작에 찾는 것은 호출자의 일이다.
+
+### 11.6 호출자가 가정하면 안 되는 것과 fixture
+
+- 턴이 끝났으므로 에이전트나 그 자손이 파일을 더 바꾸지 않는다. 수집 뒤에도 쓰기가 계속될 수 있다.
+- 권한 결정을 기다리는 턴이 언젠가 저절로 끝난다. 시간 상한이 없고 취소도 원격 응답을 보장하지 않는다.
+- 취소하면 에이전트가 하던 일이 되돌려진다. 취소 뒤의 수집도 관찰한 바이트에 대한 제안이다.
+- 새 항목 목록에는 이번 턴에 만든 것만 있다. 앞 턴의 항목이나 Studio의 실패한 쓰기로 남은 항목도 있을 수 있다.
+- 대화 도중에 Studio의 명령 지식이 바뀌면 지식 통로도 갱신된다. 이 대화에는 처음에 쓴 스냅샷 하나만 제공한다.
+- 지식 통로 목록과 격리 옵션을 넘겼으므로 에이전트가 사용자 설정의 다른 MCP 서버를 사용하지 않는다. 격리는 연동 미검증이며 목록은 허용 목록이 아니다(ADR 0012).
+- 스냅샷이 서버가 읽을 때까지 그대로다. 에이전트가 바꿀 수 있고, 서버의 initialize 오류가 실제 에이전트를 거쳐 표시되는지는 연동 미검증이다(접점 11).
+- 제안이 지금 문서에 맞는다. 표시와 반영 시 낡음, 문서 ID와 Editor의 대응을 확인해야 한다.
+- 다시 맞춘 뒤에도 그 자리가 그대로다. 에이전트가 다시 바꿀 수 있으며 원자적인 다중 파일 스냅샷을 보장하지 않는다.
+- 이 모듈이 만든 파일에 에이전트가 밖에서 새 hardlink를 붙이는 것을 막거나 그 이름으로 보이는 내용의 범위를 감사한다. 이 경우는 보장 밖이다. 새 이름으로 제공한 바이트가 보일 수 있으며 다음 resync는 기존 파일에 쓰지 않고 내부 이름만 바꾼다(8절, T047 r2 결정 12·13).
+
+컴파일되는 사용 예와 계약 시험은 `crates/hbs_agent/tests/conversation.rs`다. 실제 AI 에이전트를 띄우지 않고 `tests/acp_support/peer.rs`의 손으로 쓴 대본으로 초기화·세션·프롬프트·권한·취소·전송 종료를 재현한다. 기다리는 모든 시험에는 T040·T056의 감독을 적용하며, 응답과 사건의 도착 순서를 서로의 완료 조건으로 삼지 않는다. 경로·제안·정리의 기대는 이 절과 T033·T047 계약에 근거한다.
