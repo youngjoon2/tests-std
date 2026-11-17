@@ -1,0 +1,146 @@
+// Fatal assertions/fixture creation are intentional in headless contract tests.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+use super::*;
+use futures::FutureExt;
+use gpui::TestAppContext;
+use std::{cell::Cell, fs, path::Path, rc::Rc};
+
+struct Tree(PathBuf);
+impl Tree {
+    fn new() -> Self {
+        // SAFETY: CoCreateGuid only fills its owned return value.
+        let id = unsafe { windows::Win32::System::Com::CoCreateGuid() }.unwrap();
+        let target = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target")
+            .canonicalize()
+            .unwrap();
+        let root = target.join(format!("t064-workspace-{id:?}"));
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("가짜 하나.csv"), crate::fixtures::PLAIN_TC).unwrap();
+        fs::write(root.join("가짜 둘.csv"), crate::fixtures::MIXED_TC).unwrap();
+        Self(root)
+    }
+    fn path(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+}
+impl Drop for Tree {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+}
+
+#[test]
+fn opens_parent_project_reuses_documents_and_publishes_failures() {
+    let tree = Tree::new();
+    let cx = TestAppContext::single();
+    let workspace = cx.update(|cx| cx.new(|_| Workspace::default()));
+    let open = |path| {
+        let task = workspace.update(&mut cx.clone(), |w, cx| w.open_path(path, cx));
+        cx.run_until_parked();
+        task.now_or_never().unwrap()
+    };
+    let first = open(tree.path("가짜 하나.csv")).unwrap();
+    let project = cx.read(|cx| workspace.read(cx).project().unwrap().clone());
+    // T064 decisions 3,4: first file's parent is root; identity reuse is T061's.
+    assert_eq!(cx.read(|cx| project.read(cx).root().to_path_buf()), tree.0);
+    assert_eq!(open(tree.path("가짜 하나.csv")).unwrap(), first);
+    let second = open(tree.path("가짜 둘.csv")).unwrap();
+    cx.read(|cx| {
+        assert_eq!(workspace.read(cx).project(), Some(&project));
+        assert_eq!(workspace.read(cx).visible(), Some(&second));
+    });
+    assert!(open(tree.path("없는 파일.csv")).is_err());
+    cx.read(|cx| {
+        assert_eq!(workspace.read(cx).visible(), Some(&second));
+        assert!(workspace.read(cx).open_error().is_some());
+        assert!(!workspace.read(cx).is_opening());
+    });
+    assert!(matches!(
+        open("relative.csv".into()),
+        Err(WorkspaceError::AbsoluteFileRequired(_))
+    ));
+    assert_eq!(cx.read(|cx| project.read(cx).documents().len()), 2);
+}
+
+#[test]
+fn visible_changes_notify_and_close_clears_even_with_external_handle() {
+    let tree = Tree::new();
+    let cx = TestAppContext::single();
+    let workspace = cx.update(|cx| cx.new(|_| Workspace::default()));
+    let notifications = Rc::new(Cell::new(0));
+    let count = notifications.clone();
+    let _subscription =
+        cx.update(|cx| cx.observe(&workspace, move |_, _| count.set(count.get() + 1)));
+    let task =
+        cx.update(|cx| workspace.update(cx, |w, cx| w.open_path(tree.path("가짜 하나.csv"), cx)));
+    cx.run_until_parked();
+    let document = task.now_or_never().unwrap().unwrap();
+    let before = notifications.get();
+    let project = cx.read(|cx| workspace.read(cx).project().unwrap().clone());
+    cx.update(|cx| project.update(cx, |p, cx| p.close(&document, cx)));
+    cx.run_until_parked();
+    // Decision 3: close does not keep a detached visible document alive.
+    assert!(cx.read(|cx| workspace.read(cx).visible().is_none()));
+    assert!(notifications.get() > before);
+    assert_eq!(
+        cx.update(|cx| workspace.update(cx, |w, cx| w.show_document(Some(document), cx))),
+        Err(WorkspaceError::DocumentNotOpen)
+    );
+    cx.update(|cx| workspace.update(cx, |w, cx| w.set_project(None, cx)));
+    cx.run_until_parked();
+    assert!(cx.read(|cx| workspace.read(cx).project().is_none()));
+}
+
+#[test]
+fn concurrent_open_uses_latest_choice_and_project_switch_rejects_old_completion() {
+    let tree = Tree::new();
+    let cx = TestAppContext::single();
+    let workspace = cx.update(|cx| cx.new(|_| Workspace::default()));
+    let first =
+        cx.update(|cx| workspace.update(cx, |w, cx| w.open_path(tree.path("가짜 하나.csv"), cx)));
+    let second =
+        cx.update(|cx| workspace.update(cx, |w, cx| w.open_path(tree.path("가짜 둘.csv"), cx)));
+    cx.run_until_parked();
+    assert!(matches!(
+        first.now_or_never().unwrap(),
+        Err(WorkspaceError::Superseded)
+    ));
+    let second = second.now_or_never().unwrap().unwrap();
+    assert_eq!(
+        cx.read(|cx| workspace.read(cx).visible().cloned()),
+        Some(second.clone())
+    );
+    let superseded =
+        cx.update(|cx| workspace.update(cx, |w, cx| w.open_path(tree.path("가짜 하나.csv"), cx)));
+    let invalid =
+        cx.update(|cx| workspace.update(cx, |w, cx| w.open_path("relative.csv".into(), cx)));
+    cx.run_until_parked();
+    assert!(matches!(
+        invalid.now_or_never().unwrap(),
+        Err(WorkspaceError::AbsoluteFileRequired(_))
+    ));
+    assert!(matches!(
+        superseded.now_or_never().unwrap(),
+        Err(WorkspaceError::Superseded)
+    ));
+    cx.read(|cx| {
+        assert_eq!(workspace.read(cx).visible(), Some(&second));
+        assert!(matches!(
+            workspace.read(cx).open_error(),
+            Some(WorkspaceError::AbsoluteFileRequired(_))
+        ));
+        assert!(!workspace.read(cx).is_opening());
+    });
+    let old =
+        cx.update(|cx| workspace.update(cx, |w, cx| w.open_path(tree.path("가짜 하나.csv"), cx)));
+    cx.update(|cx| workspace.update(cx, |w, cx| w.set_project(None, cx)));
+    cx.run_until_parked();
+    assert!(matches!(
+        old.now_or_never().unwrap(),
+        Err(WorkspaceError::Superseded)
+    ));
+    assert!(cx.read(|cx| workspace.read(cx).visible().is_none()));
+}

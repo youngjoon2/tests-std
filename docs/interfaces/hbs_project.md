@@ -380,3 +380,40 @@ T063 전에는 `end_reason()`의 동기 조회만 있었으므로 stdout만 닫�
 소비자용 바이트는 기존 `fixtures::PLAIN_TC`, `MIXED_TC`와 hbs_doc의 비교 fixture를 재사용한다. `src/service/tests.rs`는 파일 열기·동일 파일 중복 열기·오류, 순서 있는 편집·실패·공통 이력·개별 알림, 저장 중 편집과 겹친 저장/재읽기, 명시적 감지·충돌·실패·재읽기, 문서 해제를 다룬다. `src/derived.rs`의 시험은 계산 입력을 멈춰 둔 동안 여러 편집 또는 catalog 변경을 넣고 계산 횟수·적용 횟수·공개 calculate_analysis와의 동등성을 확인한다. `src/revision.rs`는 세 정체성과 결과 보존, `src/selection/tests.rs`는 행 안정성·네 조회 결과·미확정·낡은 조회·최신 선택·알림을 확인한다. 모두 창 없는 gpui 맥락이며 시험 실행기의 순서 제어로 재현하고 sleep이나 실제 hilbench를 쓰지 않는다. 실행 bridge와 사건 없는 종료의 회귀 시험은 10.6절을 함께 읽는다.
 
 `src/service/tests.rs::concurrent_open_and_own_file_replacement_keep_one_document_in_both_orders`는 열기 읽기를 멈춘 뒤 저장하는 순서와 저장을 멈춘 뒤 여는 반대 순서를 결정적으로 재현한다. 두 순서 모두 같은 문서 엔터티를 반환하고 열린 문서가 하나임을 확인하며, 저장 대기 중 편집이 계속되고 저장 완료 뒤 미저장으로 남는 것도 확인한다.
+
+## 11. 열린 프로젝트와 보이는 문서 (T064 제안)
+
+`workspace::Workspace` 엔터티 하나를 앱이 만들고 패널과 파일 열기 조작에 전달한다.
+T061의 Project/OpenDocument/RevisionStamp 표면은 바꾸지 않는다. Workspace는
+현재 프로젝트(없음 또는 하나), 그 프로젝트에 열린 문서 중 보이는 문서(없음 또는
+하나), 파일 열기 진행과 실패 원인을 소유한다. 창·뷰·Editor·파일 핸들은 소유하지 않는다.
+
+| 표면 | 계약 |
+|---|---|
+| `Workspace::default()` | 프로젝트·문서 없음. IO 없이 생성 |
+| `project()` / `visible()` | 현재 엔터티의 대여. 패널은 Workspace를 observe하고 문서 엔터티를 별도로 observe/subscribe |
+| `set_project(Option<Entity<Project>>, cx)` | 프로젝트가 달라지면 visible과 열기 상태를 비우고 알림. 새 프로젝트를 관찰하며 보이는 문서가 Project::close로 닫히면 visible=None으로 알림 |
+| `show_document(Option<Entity<OpenDocument>>, cx)` | 현재 프로젝트의 열린 문서인지 확인. 아니면 `DocumentNotOpen`, 기존 visible 불변. 실제 선택 변경 시 알림 |
+| `open_path(PathBuf, cx)` | 파일 고르기가 반환한 절대 경로를 받아 T061 Project::open을 호출하는 Task. 프로젝트가 없으면 그 파일의 부모를 root로 Project 생성. 성공한 문서를 visible로 게시 |
+| `is_opening()` / `open_error()` | 현재 요청의 진행과 원인. 실패해도 이미 보이는 문서는 유지하며 빈 문서로 대체하지 않음 |
+| `report_open_error(WorkspaceError, cx)` | 파일 고르기 자체의 실패처럼 파일 서비스에 도달하기 전 오류를 게시 |
+
+`WorkspaceError`는 `AbsoluteFileRequired(PathBuf)`, `DocumentNotOpen`,
+`Superseded`, `Service(ServiceError)`, `FilePicker(String)`을 구분한다. 파일 고르기
+UI는 뷰 모듈에 있으며 Workspace는 플랫폼 API를 부르지 않는다. 파일 IO는 전부
+Project::open이 수행한다. 동일 파일 재열기의 엔터티 재사용도 T061에 맡긴다.
+
+동시에 여러 open_path를 요청하면 마지막 요청만 visible·열기 오류를 게시한다.
+앞 요청이나 프로젝트 교체 전 요청의 완료는 `Superseded`다. 이미 시작된 T061의
+열기 자체를 재전송하거나 닫지 않는다. 호출자는 반환 Task를 끝까지 소유하거나
+detach해야 한다. 프로젝트가 없는 첫 파일의 읽기에 실패하면 생성된 프로젝트와
+열기 실패 원인이 남고 visible은 없음이다. root를 다른 위치로 자동 대체하지 않는다.
+
+Project::close는 여전히 프로젝트의 소유권만 놓는다. Workspace가 닫힘을 관찰해
+visible을 비우면 뷰도 이전 문서의 소유권을 놓아야 한다. 여러 변경 알림은 GPUI가
+합칠 수 있으므로 이벤트 개수를 상태 변경 횟수처럼 해석하지 않는다.
+
+소비자 예제·fixture는 `crates/hbs_project/src/workspace/tests.rs`다. 기존
+`fixtures::PLAIN_TC`, `MIXED_TC`를 써서 첫 파일의 root, 같은 파일 재사용, 서로 다른
+파일 전환, 오류 게시, 닫힌 문서·다른 프로젝트 문서 거절, 알림, 늦은 열기 완료의
+격리를 시험한다. 원문 뷰는 이 엔터티를 공유하며 다른 뷰를 참조하지 않는다.

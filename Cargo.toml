@@ -15,6 +15,7 @@ members = [
     "crates/hbs_ui",
     "crates/hbs_shell",
     "crates/hbs_view_diagram",
+    "crates/hbs_view_source",
 ]
 
 [workspace.package]

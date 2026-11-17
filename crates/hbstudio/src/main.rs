@@ -7,7 +7,8 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use gpui::{App, AppContext, WindowHandle};
-use hbs_shell::{PreparedLayout, Registry, Shell, install_keymap};
+use hbs_project::workspace::Workspace;
+use hbs_shell::{Panel, PreparedLayout, Region, Registry, Shell, install_keymap};
 use hbs_ui::{UiAppearance, metrics::FontSize, theme::ThemeMode};
 use std::{cell::Cell, process::ExitCode, rc::Rc};
 
@@ -44,10 +45,26 @@ fn initialize(
     .detach();
 
     install_keymap(cx);
+    hbs_view_source::install_keymap(cx);
     // All app/view bindings belong above this final protection registration.
     hbs_ui::install_text_input_keymap(cx)?;
     let prepared = PreparedLayout::for_app(None, cx).map_err(|e| e.to_string())?;
     let mut registry = Registry::default();
+    let workspace = cx.new(|_| Workspace::default());
+    let menu_workspace = workspace.clone();
+    registry
+        .add_menu("파일 열기…", move |window, cx| {
+            hbs_view_source::prompt_open(menu_workspace.clone(), window, cx)
+        })
+        .map_err(|e| e.to_string())?;
+    registry
+        .add_panel(Panel::new(
+            "source",
+            "원문",
+            Region::Center,
+            move |window, cx| hbs_view_source::create(workspace, window, cx),
+        ))
+        .map_err(|e| e.to_string())?;
     registry
         .add_menu("종료", |_, cx| cx.quit())
         .map_err(|e| e.to_string())?;
