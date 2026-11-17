@@ -6,6 +6,7 @@ use hbs_doc::{Column, Span};
 use std::{cell::RefCell, fs, future::Future, path::Path, rc::Rc, time::Duration};
 
 mod derived_integration;
+mod slot_commands;
 
 struct Tree {
     root: PathBuf,

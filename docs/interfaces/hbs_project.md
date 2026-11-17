@@ -594,3 +594,158 @@ T074 r2부터 뷰 시험의 루트는 실제 `hbs_shell::Shell`이다. 승인된
 경로로 변경 시 즉시 지식 없음; 상세 보기의 시작 시각·실행 파일·타임아웃 없음;
 긴 원인·시나리오와 좁은 창·높은 DPI에서 상세 스크롤·포커스 확인. 실제 외관과
 Windows 키보드 조작은 이 작업에서 확인했다고 주장하지 않는다.
+
+## 14. 슬롯 명령과 미리보기 (T075 제안)
+
+`slots::SlotCommand`는 계획에 쓰인 문서의 RowId와 `hbs_plan::SlotKey`를 받는다.
+화면은 바꿀 값과 대상을 말하고 CSV Edit를 만들거나 받지 않는다. 변환은
+`src/slots.rs` 한 곳이고, 이번 구현의 원천은 CSV뿐이다. 형식 원천의 구현과
+생성 CSV 대응표는 F3의 일이다. 기존 T061·T064 공개 서명과 이력은 그대로다.
+
+### 14.1 명령과 원천별 옮기기
+
+| SlotCommand | CSV 원천 (이번 동작) | 형식 원천 (ADR 0014 뜻, F3 구현 예정) |
+|---|---|---|
+| `SetRow { row, field, value }` | Command·WindowTime·Description 중 한 셀의 SetCell | 대응하는 형식 행 한 줄의 명령·자기 시간 `@`·설명 |
+| `Param { row, command }` | SetValue/Rename/Insert/Remove를 각각 SetParamValue/RenameParam/InsertParam/RemoveParam으로 | 형식 행의 Params 쌍. 새 Params 문법을 만들지 않음 |
+| `SetWindow { slot, value }` | 떨어진 행까지 모든 WindowTime을 같은 값으로. 이미 같은 디코딩 값이면 제외 | slot 줄의 `window` 하나. 자기 `@` 값을 가진 행은 그대로 |
+| `InsertRow { slot, at, row, newline }` | 슬롯의 첫 행에서 읽은 TC·Sequence 글자와 NewRow의 나머지 네 칸으로 InsertRow. Before 또는 슬롯의 마지막 행 After | 형식의 슬롯 안 한 줄 삽입 |
+| `DeleteRow` / `DuplicateRow` | DeleteRow / 원본 바로 After에 DuplicateRow. 원본의 인용·줄바꿈 바이트 유지 | 형식의 행 한 줄 삭제·복제 |
+| `MoveRow { slot, row, at, newline }` | 같은 슬롯의 다른 행 Before 또는 마지막 행 After로 MoveRow. 번호 그대로 | 같은 형식 슬롯 안 행 순서 변경 |
+| `Renumber { target, numbers }` | Row/Slot/TestCase의 해당 행 모두에 TC·Sequence SetCell. None은 그 번호 유지, Some(빈 문자열)은 비움. 줄 위치 그대로 | tc·slot 줄의 번호 글자 변경. 행 대상은 해당 소속 변경을 대응표로 옮김 |
+| `DuplicateSlot { slot, numbers, newline }` | 모든 행의 여섯 셀을 복사하되 두 번호를 주어진 글자로, 마지막 원본 행 After에 파일 순서로 InsertRow | 슬롯 묶음과 번호 글자 복제 |
+| `DeleteSlot` | 떨어진 행 포함 해당 슬롯의 모든 행 DeleteRow. 주석·빈 줄은 삭제하지 않음 | 해당 슬롯 묶음 삭제 |
+| `DuplicateTestCase { tc, new_tc, newline }` | 모든 행을 파일 순서로 복제. TC만 주어진 글자로, Sequence는 원문 값 유지. 마지막 원본 행 After에 삽입 | TC 묶음과 TC 번호 글자 복제 |
+| `DeleteTestCase` | 떨어진 행 포함 해당 TC의 모든 행 DeleteRow | 해당 TC 묶음 삭제 |
+| `NewSlot` / `NewTestCase` | 주어진 두 번호, 나머지 네 칸은 빈 문자열인 행 하나. DocumentPosition의 Before/After/End에 InsertRow | tc·slot 묶음과 빈 행 하나에 대응 |
+
+행 순서와 번호 변경은 별도 명령이다. 번호를 자동 생성하거나 보정하지 않는다.
+`01`, 빈 값도 그대로 남으며 소속이 읽히지 않으면 계획의 미배치·미확정으로 보인다.
+`NewSlot`·`NewTestCase`는 기존 번호와 충돌하는지 검사하거나 새 번호를 고르지 않는다.
+
+슬롯·TC 행 목록은 `Document::test_cases()` 색인을 쓴다. TC는 슬롯별 목록을 합친
+후 물리 줄 순서로 정렬한다. 복제는 원래 마지막 행의 **After 한 곳**에 역순으로
+InsertRow들을 준비하여 결과를 파일 순서로 만든다. 미리보기에서 발급한 ID를 다음
+Edit 좌표로 사용하지 않는다. 슬롯·TC 복제에서 원본 셀은 그대로이고 새 행은
+InsertRow의 인용 규칙을 따른다. 새 복제 행의 인용이 원본과 같다는 보장은 없다.
+
+삽입·복제·이동의 슬롯 끝과 바로 뒤는 T076의 `After(RowId)`다. 뒤따르는 주석·빈
+줄 앞에 넣는다. 주석·빈 줄을 슬롯에 귀속시키거나 다음 데이터 행까지 건너뛰지 않는다.
+`DocumentPosition::End`만 마지막 주석·빈 줄 뒤 파일 끝이다.
+
+줄바꿈 선택은 삽입 경계 바로 앞 물리 줄(헤더·주석·빈 줄 포함)의 줄바꿈 → 바로 뒤
+물리 줄 → 명령의 `Newline::Lf/CrLf` 순서다. 끝 줄바꿈 없는 줄은 후보가 아니다.
+셋 다 없으면 `NewlineRequired`, 인접 후보가 단독 CR이면 원래 `InvalidSeparator`
+거절을 보인다. 먼 줄을 찾거나 파일의 다수결로 대체하지 않는다. 실제 복제·이동은
+원본 줄바꿈을 유지하고, EOF 경계 추가·끝 줄바꿈 없음은 접점 1 §6.2를 따른다.
+
+### 14.2 요청·계산 중·대신하기
+
+| OpenDocument 표면 | 계약 |
+|---|---|
+| `request_slot_preview(base, command, cx) -> SlotPreviewId` | 화면이 좌표를 읽은 RevisionStamp를 명시. 입력 스냅샷·catalog 세대를 캡처하고 Calculating을 즉시 게시 |
+| `slot_preview() -> Option<&SlotPreviewState>` | 마지막 요청의 id, stamp, catalog_generation, status. 미요청은 None |
+| `slot_preview_freshness(cx) -> Option<Freshness>` | RevisionStamp의 세 값과 DerivedModel의 동일 catalog 세대를 함께 검사 |
+| `apply_slot_preview(&id, cx) -> Result<Operation, SlotError>` | 최신 Ready 미리보기 한 번만 편집 큐에 제출. Operation 완료·통지는 기존 10.2절 그대로 |
+
+계산은 `EditSession::new(현재 Document.clone())`의 전후 snapshot과
+`compare_edits`를 쓴다. 본 Editor에 임시 편집·undo를 하지 않는다. 번역·문서 복사·
+편집·두 계획·영향·셀 비교는 모두 gpui 백그라운드다. 한 계산과 교체 가능한 다음
+요청 하나만 소유한다. 계산 중 재요청하면 가장 마지막 요청만 남고, 먼저 끝난 옛
+결과는 게시하지 않는다. 바뀐 문서나 지식에 맞춰 명령 좌표를 자동으로 다시 계산하지 않는다.
+
+요청한 base가 게시된 문서와 이미 다르면 Failed(Stale)다. 계산 도중 문서나 지식이
+바뀌면 결과는 원래 stamp·세대와 함께 남으며 freshness가 Stale다. 상태만 Ready라고
+반영할 수 있는 것이 아니다. catalog 세대는 별도 규칙을 만들지 않고 DerivedModel의
+토큰을 그대로 사용한다. 같은 Arc를 다시 공급하면 같은 세대, 내용이 같아도 다른
+Arc면 새 세대다. 지식 변경도 OpenDocument를 notify하여 낡음 표시가 갱신된다.
+
+`SlotPreviewStatus`는 Calculating / Ready(Arc<SlotPreview>) / Failed(SlotError) /
+Submitted(Arc<SlotPreview>)다. Submitted는 큐에 제출했다는 뜻이며 반영 성공이라는
+뜻이 아니다. 성공·Stale·EditError는 반환 Operation 또는 DocumentEvent에서 읽는다.
+
+### 14.3 미리보기 내용과 영향
+
+SlotPreview는 읽기 메서드만 제공한다. `changed()`는 실제 편집의 변경 여부이고,
+`cells()`는 기존 행의 바뀐 셀마다 행 ID·컬럼·전후 원문(`before/after`)과 전후
+디코딩 결과(`before_value/after_value`)를 준다. Params 쌍 편집도 바뀐 Params 셀을
+보인다. 같은 값의 셀은 재인용하지 않으며 목록에도 없다. `inserted()`·`removed()`는
+행 ID와 줄바꿈을 포함한 원문이다. `moved()`는 명시적으로 이동한 행의 ID와 전후
+물리 줄 번호다. 삽입 때문에 밀린 다른 행을 이동 명령으로 표시하지 않는다.
+
+삽입 행의 ID와 영향의 새 행 ID는 **미리보기 안에서만** 유효하다. 본 Editor의
+과거 삭제·undo 이력에 따라 실제 삽입 ID가 다를 수 있다(접점 6 §11). 반영 뒤의
+위치는 새 게시 스냅샷·파생 계획에서 다시 읽는다. 미리보기 ID를 실제 행 ID로 쓰지 않는다.
+
+`impacts()`는 hbs_plan의 다섯 EditImpact와 관련 행·슬롯·전후 사실·근거·notice를
+그대로 준다. 모델은 종류·Changed·NoChange·Undetermined를 재판정하지 않는다.
+Expect의 다른 슬롯 이동은 EvidenceRangeNotModeled가 든 Undetermined이며,
+EvidenceScopeChanges notice와 전후 슬롯을 함께 읽는다(T075 r2 결정 B2).
+같은 슬롯 context 정의·참조의 순서 등 다른 미확정도 그대로 남는다. 지식이 없으면
+CatalogUnavailable 등 원래 이유가 남지만 셀 변경 목록은 얻을 수 있다.
+
+`changed() == false`와 영향의 NoChange는 별개다. 같은 값 쓰기는 편집 이력을
+만들지 않지만 지식 부족 때문에 영향은 Undetermined일 수 있다. 영향은 Studio의
+계획 사실이며 hilbench 검사·실행 변화·HW 결과가 아니다(문서 03 §6).
+
+### 14.4 반영·거절과 소비 순서
+
+반영 호출 시 최신 요청 ID·Ready·stamp·지식 세대를 확인한다. ID가 다르면 Superseded,
+계산 중·미요청이면 NotReady, 이미 제출했으면 AlreadySubmitted, 입력이 바뀌면 Stale다.
+Failed의 원인도 그대로 반환한다. 이 단계의 거절은 큐에 편집을 보내지 않는다.
+
+수락하면 준비된 불변 편집 묶음을 기존 단일 Worker 큐에 한 번 보낸다. 지식 세대와
+현재 요청의 수락 시점은 제출 호출이다. 그 뒤 새 미리보기·지식 공급이 이미 보낸
+편집을 철회하지는 않는다. Worker는 앞선 편집이 끝난 뒤 문서 stamp를 **다시** 확인하고
+한 `Editor::apply`로 반영한다. 큐 앞의 편집 때문에 낡았으면 `Edited(Err(ServiceError::Stale))`
+이고 원문·이력은 그대로다. 무변경은 changed=false, revision·undo·redo 그대로다.
+실제 변경은 한 이력 단계이며 기존 DocumentCommand::Undo 한 번으로 돌아간다.
+
+UnresolvedRowBoundary·Notation·ParamIndex·InvalidSeparator 등의 hbs_doc 오류는
+`SlotError::Edit` 또는 실제 반영 receipt의 `ServiceError::Edit`에 남긴다. 모델 자체의
+MissingSlot·MissingTestCase·RowOutsideSlot·NewlineRequired도 구별한다. 원문 Replace,
+다른 자리, 다른 줄바꿈, 자동 재제출로 대신하지 않는다.
+
+M2-C 소비 순서: 현재 snapshot의 stamp와 행/슬롯을 읽음 → 슬롯 명령 요청 →
+OpenDocument 관찰로 Calculating/Failed/Ready 및 freshness 표시 → cells/inserted/
+removed/moved와 다섯 영향 표시 → 해당 id 반영 → Operation receipt 확인.
+Stale·실패 뒤에는 새 스냅샷을 읽어 새 미리보기를 요청한다.
+
+```rust
+use gpui::Context;
+use hbs_plan::SlotKey;
+use hbs_project::{service::OpenDocument, slots::{SlotCommand, SlotPreviewId}};
+
+fn preview_window(doc: &mut OpenDocument, slot: SlotKey,
+    value: String, cx: &mut Context<OpenDocument>) -> SlotPreviewId {
+    doc.request_slot_preview(doc.snapshot().stamp.clone(),
+        SlotCommand::SetWindow { slot, value }, cx)
+}
+```
+
+소비자가 가정하면 안 되는 것: 미리보기 없이 반영할 수 있음, 낡은 좌표가 자동으로
+맞춰짐, 모델이 번호를 매김, 형식 원천에서도 바뀌는 셀이 CSV와 같음, Ready나 Submitted가
+반영 성공임, 미리보기 새 ID가 본 문서 ID임, Changed가 실제 실행 변화임.
+
+### 14.5 비용과 시험
+
+포그라운드는 Arc·정체성 복사/비교, 한 상태 교체, 큐 전송과 알림만 한다. 준비된 큰
+결과·교체한 입력의 해제도 백그라운드로 보낸다. 새 파일 IO·설정·환경 변수·실행기는 없다.
+슬롯 조회는 TC·슬롯 색인 탐색과 해당 행 K개, TC 조회는 색인 합치기와 K개 정렬
+O(K log K)이다. RowId 조회와 삽입 경계의 물리 줄 접근은 기존 색인으로 O(1),
+슬롯 내부 목적지 검사는 O(K)다. 전체 문서를 별도 파싱하여 행 목록을 찾지 않는다.
+
+문서 크기를 B, 행 수를 N, 공급 역할 수를 R, 실제 Edit 수를 K라 하면 문서 복사와
+두 계획·영향·변경 목록은 입력 크기에 비례하는 비용을 가진다(접점 6 §12).
+**전체 미리보기가 단순히 계획 두 번의 비용인 것은 아니다.** 현재 hbs_doc은 각
+실제 Edit마다 문서를 복사·재해석하므로 큰 슬롯 창 쓰기·그룹 복제/삭제는 K회의
+전체 문서 편집 비용을 더한다(접점 1 §6.3). 추가 메모리는 전후 스냅샷·계획·결과와
+준비된 편집 문자열 크기이며, N×N 비교 표나 행마다 전체 슬롯 사실 복사는 만들지 않는다.
+실제 반영도 같은 K개 Edit의 비용을 백그라운드에서 지불한다.
+
+소비자 fixture는 `crates/hbs_project/fixtures/slot_edits.rs`, 호출 예제와 수용 시험은
+`src/service/tests/slot_commands.rs`다. 창 없는 gpui 실행기의 순서 제어로 최신 요청,
+계산 도중 변경, 큐 대기 중 stamp 변경, 동일/다른 catalog Arc, 실제·미리보기 ID 차이를
+재현한다. BOM·LF/CRLF 혼합·끝 줄바꿈 없음·주석·빈 줄·떨어진 슬롯/TC 행의 모든
+명령은 손으로 정한 전체 기대 바이트·행 ID·한 번 undo로 검증한다. 1만 행/1행 변경
+미리보기의 시간은 시험이 출력하고 보고서에 기록한다. 시간 자체는 합격 조건이 아니다.

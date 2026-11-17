@@ -17,6 +17,8 @@ use hbs_catalog::Catalog;
 use hbs_doc::{Document, Edit, EditError, EditOutcome, Editor};
 use std::{path::PathBuf, sync::Arc};
 
+mod slots;
+
 /// Immutable, already prepared values. Reading this in render performs no IO or parsing.
 #[derive(Clone, Debug)]
 pub struct DocumentSnapshot {
@@ -101,8 +103,12 @@ pub struct DocumentEvent(pub Arc<OperationReceipt>);
 pub type Operation = BoxFuture<'static, Result<Arc<OperationReceipt>, ServiceError>>;
 type Reply = oneshot::Sender<Arc<OperationReceipt>>;
 struct Request {
-    command: DocumentCommand,
+    command: QueuedCommand,
     reply: Reply,
+}
+enum QueuedCommand {
+    Document(DocumentCommand),
+    Slot(Arc<crate::slots::SlotPreview>),
 }
 struct Publication {
     snapshot: DocumentSnapshot,
@@ -213,6 +219,15 @@ impl Worker {
                 request = requests.next().fuse() => {
                     let Some(Request { command, reply }) = request else { break; };
                     let source = self.stamp();
+                    let command = match command {
+                        QueuedCommand::Document(command) => command,
+                        QueuedCommand::Slot(preview) => {
+                            let result = self.check(&preview.stamp).and_then(|()|
+                                self.editor.apply(&preview.edits).map_err(ServiceError::Edit));
+                            if !self.publish(&publications, source, OperationResult::Edited(result), Some(reply), None) { break; }
+                            continue;
+                        }
+                    };
                     let mut file_turn = None;
                     let result = match command {
                         DocumentCommand::Edit { base, edits } => {
@@ -288,6 +303,7 @@ pub struct OpenDocument {
     derived: Entity<DerivedModel>,
     selection: Entity<SelectionModel>,
     catalog: Option<Arc<Catalog>>,
+    slots: slots::SlotPreviews,
     _worker: Task<()>,
     _publications: Task<()>,
 }
@@ -332,6 +348,7 @@ impl OpenDocument {
             derived,
             selection,
             catalog,
+            slots: slots::SlotPreviews::default(),
             _worker: task,
             _publications: update_task,
         }
@@ -397,6 +414,10 @@ impl OpenDocument {
     /// Dropping the returned future does not retract an already submitted request.
     /// A receipt becomes ready only after its completed state is published.
     pub fn submit(&self, command: DocumentCommand) -> Operation {
+        self.enqueue(QueuedCommand::Document(command))
+    }
+
+    fn enqueue(&self, command: QueuedCommand) -> Operation {
         let (reply, response) = oneshot::channel();
         if self
             .requests
@@ -418,6 +439,7 @@ impl OpenDocument {
                 cx,
             )
         });
+        cx.notify();
     }
 }
 
