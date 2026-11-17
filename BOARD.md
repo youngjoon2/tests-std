@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-17 22:06 | Instruction-Rev: 12 | main@dc08277 | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-17 22:20 | Instruction-Rev: 12 | main@dc08277 | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
@@ -26,8 +26,8 @@ updated: 2026-11-17 22:06 | Instruction-Rev: 12 | main@dc08277 | origin: 동기 
 | reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | P11 문서 초안(제안서, 가정 행 HC-226~229, 색인). T073을 지켜본다 | - |
 | reviewer-hbstudio-3 | claude | w1:p9 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-3`) | UI(dev-b) 짝. T065 r2를 지켜본다(r1 diff 읽기 먼저). 다음: M2-A, 조립 2차 | - |
 | reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | 코어(dev-a) 짝. T072를 지켜본다. 다음: K, M2-B | - |
-| dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T081 r1 (F2, 22:06). T075는 리뷰 중 | 1444 |
-| dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T080 r1 (22:06). T077·T079는 리뷰. 다음: 조립 2차 | 1447 |
+| dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T081 r2 (22:20, 결정). 다음: T075 r3 | 1466 |
+| dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | 쉰다(22:1x. T080 보고). 조립 2차는 T077 병합 뒤(메모리를 아끼려고 그사이 새 일을 주지 않는다) | - |
 | dev-c, dev-d | codex | w1:p7, w1:p8 | worktree만 만들어 두었다 | 쓰지 않는다(결정 대기 8) | - |
 
 ## 작업 (진행 중과 다음)
@@ -35,9 +35,9 @@ updated: 2026-11-17 22:06 | Instruction-Rev: 12 | main@dc08277 | origin: 동기 
 |---|---|---|---|---|---|
 | T077 | M2-A 슬롯 뷰 1차: 보이는 문서의 TC·슬롯 카드, 슬롯 머리와 행, 공유 선택(`hbs_view_slot`) | dev-b | 리뷰 중(r2 3f0b1ca, 21:5x. reviewer-hbstudio-3 START) | task/T077-slot-view | 리뷰 → 병합 |
 | T079 | 탐색 뷰의 위치 조회 문구를 사람이 읽는 꼴로(`hbs_view_explorer`. T065 리뷰 경미 F3) | dev-b | 보고 22:0x. 리뷰 대기(reviewer-hbstudio-3, 가벼운) | task/T079-explorer-labels | 리뷰 → 병합 |
-| T075 | M2-B 모델의 슬롯 명령 1차: 형식에 중립인 슬롯 편집, 미리보기와 편집 영향, 한 이력 단계의 반영(`hbs_project`, 접점 2에 더하기) | dev-a | 리뷰 중(r2 c29d767, 22:0x. reviewer-hbstudio-2 START) | task/T075-slot-edits | 리뷰 → 병합 |
-| T081 | F2 저작 형식 2차: CSV 가져오기와 형식의 편집 모델(`hbs_script`. T072 리뷰 경미 F1 포함) | dev-a | 작업 중(22:06, 기준 dc08277. 초안 reviewer-hbstudio-1) | task/T081-script-import-edit | 보고 → 리뷰(reviewer-hbstudio-2, 전체) |
-| T080 | gate의 cargo 병렬 수를 2로(`tools\gate.ps1`. 결정 기록 37) | dev-b | 작업 중(22:06, 기준 dc08277. 지시서 매니저) | task/T080-gate-jobs | 보고 → 리뷰(reviewer-hbstudio-1, 가벼운) |
+| T075 | M2-B 모델의 슬롯 명령 1차: 형식에 중립인 슬롯 편집, 미리보기와 편집 영향, 한 이력 단계의 반영(`hbs_project`, 접점 2에 더하기) | dev-a | 리뷰 22:1x: 수정 필요(주요 1: 대신된 요청의 늦은 결과가 지금 미리보기로 게시되지 않는다는 시험이 없다). fix-r3은 reviewer-hbstudio-2가 썼다 | task/T075-slot-edits | dev-a의 T081 r2 뒤 r3 → 리뷰(reviewer-hbstudio-2, 가벼운) |
+| T081 | F2 저작 형식 2차: CSV 가져오기와 형식의 편집 모델(`hbs_script`. T072 리뷰 경미 F1 포함) | dev-a | r2 작업 중(22:20. r1은 막힘 B1: 홑 CR로 끝난 raw 줄 뒤의 빈 줄이 생성 때 합쳐진다. 매니저 결정: 그런 입력은 원인·위치와 함께 가져오기를 거절) | task/T081-script-import-edit | 보고 → 리뷰(reviewer-hbstudio-2, 전체) |
+| T080 | gate의 cargo 병렬 수를 2로(`tools\gate.ps1`. 결정 기록 37) | dev-b | 리뷰 중(r1 f3ac774, 22:1x. reviewer-hbstudio-1 START) | task/T080-gate-jobs | 리뷰 → 병합 |
 
 ## 리뷰 대기열
 | 작업 | 회차 | 커밋 | 요청 | 상태 |
