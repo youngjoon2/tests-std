@@ -595,6 +595,96 @@ T074 r2부터 뷰 시험의 루트는 실제 `hbs_shell::Shell`이다. 승인된
 긴 원인·시나리오와 좁은 창·높은 DPI에서 상세 스크롤·포커스 확인. 실제 외관과
 Windows 키보드 조작은 이 작업에서 확인했다고 주장하지 않는다.
 
+### 13.6 명령 카드 조회 (T084 추가 제안)
+
+기존 공급 표면에 `KnowledgeSupply::request_card(input, cx)`와 `card_snapshot()`을
+더한다. 관찰은 같은 엔터티의 `cx.observe`다. 생성·지식 불러오기·시간 경과만으로는
+카드를 요청하지 않는다. 호출자는 선택한 명령 이름을 명시적으로 전달한다.
+`LoadedKnowledge.catalog.lookup(input)`을 백그라운드에서 수행하고 Unique의 원래
+`command.name`으로 `KbId::for_command`를 호출한다. 대소문자 변형이나 alias를
+받아도 id에는 catalog의 정식 이름을 쓴다. alias 자체로 id를 만들지 않는다.
+Missing·Ambiguous·지식 없음은 각각 이유 있는 사용 불가이며 프로세스를 띄우지 않는다.
+
+| 표면 | 계약 |
+|---|---|
+| `CardSnapshot.state` | `Absent / Querying / Received / Failed / Unavailable`. Querying에는 catalog 조회·실제 조회 대기가 포함됨 |
+| `selection` | 요청 당시 `Arc<LoadedKnowledge>`와 입력 원문. 지식이 없거나 공급 중이라 거절하면 None |
+| `result` | `Arc<CardResult>`. 새 선택은 먼저 이전 표시 결과를 비우며, 선택하지 않은 카드의 늦은 완료를 현재 결과로 게시하지 않음 |
+| `unavailable` | `NoKnowledge / KnowledgeReloading / KnowledgeChanged / Missing / Ambiguous / CacheLimit`. `description()`은 이유를 포함한 사용 불가 문구 |
+| `stale` | 선택·결과가 낡았음. state가 Received여도 true이면 현재 지식의 카드로 표시하면 안 됨 |
+| `flight`, `started_at` | 실제 시작한 카드 요청과 시작 시각. 선택 교체·지식 변경 뒤에도 종료까지 유지 |
+| `queued` | 진행 중 카드 뒤에 기다리는 최신 정식 이름 하나. 이름 해석 중에는 None일 수 있음 |
+| `CardResult.request` | 조회 당시 지식의 Arc와 catalog의 정식 이름. `knowledge.source`, `surrogate`, `contracts`도 이 Arc에서 읽음 |
+| `CardResult.requested_id` | 요청 ID. 응답 ID를 채우거나 고치는 데 사용하지 않음 |
+| `CardResult.outcome` | 성공은 `CardReply`(접점 7 KbGet), 실패는 `CardFailure` |
+| `CardReply` | `card`의 id·body·sources·coverage, `continuation`의 next_part·next_offset 원문, 본문까지 포함한 `evidence`를 그대로 보존 |
+| `CardFailure::Query` | 원래 접점 7 Error의 Arc. 종류·계약·stdout/stderr 바이트 발췌·잘림·종료 관측값 유지 |
+| `CardFailure::BackendUnsupported / UnexpectedReply` | 주입 backend 미구현 또는 다른 종류 응답. 빈 카드나 실제 실행으로 대체하지 않음 |
+| `KnowledgeBackend::card(source, query)` | 기존 backend 주입 자리에 추가한 메서드. 백그라운드 호출·poll. 기본 구현은 BackendUnsupported이며 기존 supply-only backend는 그대로 컴파일됨 |
+| `CardQuery::decode(stdout,stderr,exit_code)` | 바이트만 받는 소비자 시험 어댑터. 뷰 fixture는 IO 크레이트 의존 없이 사용할 수 있음 |
+| `CardQuery::finish(output)` | 프로세스 없는 시험 어댑터. Output 또는 RunError를 접점 7 Query::finish로 전달. 모델에서 JSON을 읽지 않음 |
+
+조회 순서는 다음과 같다.
+
+- 진행 중 카드 하나는 끝까지 기다린다. 그동안 이름을 바꾸면 대기 선택은 마지막
+  하나만 남는다. 같은 정식 이름을 다시 고르거나 진행 중 이름으로 돌아가도 요청은
+  재전송하지 않는다. 선택을 벗어난 완료도 같은 지식의 보관 묶음에 남긴다.
+- 공급의 capabilities → catalog → KB status는 한 묶음으로 우선한다. 카드가 이미
+  진행 중이면 공급을 예약하고 그 카드가 끝난 뒤 세 조회를 시작한다. 공급 중에는
+  새 카드 요청을 NoKnowledge 또는 KnowledgeReloading으로 거절한다. 공급과 카드가
+  동시에 실행되거나 세 조회 사이에 카드가 끼는 일이 없다.
+- 명시적 reload를 접수하거나 경로·프로젝트가 바뀌면 기존 카드 선택·결과를 즉시
+  stale로 표시하고 보관 묶음과 대기 선택을 폐기한다. 폐기된 해석·대기 요청은
+  KnowledgeChanged 사용 불가이며 조회 중으로 남기지 않는다. 이미 보낸 조회는 끝까지
+  기다린다. 그 결과를 아직 선택 중이면 낡은 결과로 게시하지만 새 지식에 넣지
+  않는다. 새 지식에서도 보려면 명시적으로 다시 요청한다. 같은 바이트·경로의 새
+  LoadedKnowledge라도 다른 Arc이며 이전 결과를 재사용하지 않는다.
+- 조회의 타임아웃·강제 종료·재시도·자동 재조회는 없다. 공급자를 해제해도 발행한
+  조회는 완료까지 수행하고 게시만 포기하며 대기 카드·공급은 시작하지 않는다.
+
+보관 수명은 한 LoadedKnowledge 세대이고 `CARD_CACHE_LIMIT = 8`이다(ST-3).
+성공·실패를 함께 센다. 요청했던 이름을 재전송하지 않도록 오래된 항목을 축출하지
+않는다. 아홉 번째 새 이름은 CacheLimit이고, 앞의 여덟 이름은 계속 재사용한다.
+reload가 새 묶음을 시작한다. 이 작은 고정 상한은 카드 본문을 무제한 누적하지
+않기 위한 모델 정책이며 설정이 아니다. 개별 CLI 출력은 접점 10의 스트림당 8 MiB
+한도를 따른다. 디코딩된 문자열·출처 목록은 그 출력의 크기에 비례하며, 성공 뒤
+stdout 사본은 보관하지 않는다. 현재 선택한 낡은 결과 하나는 표시를 위해 남을 수
+있다. 소비자가 보관한 Arc의 수명은 소비자가 관리한다.
+
+catalog 해석, 카드 IO·응답 해석·id 준비와 폐기한 묶음의 해제는 백그라운드다.
+포그라운드는 준비된 상태 교체·게시와 최대 여덟 캐시 키 비교만 한다(PF-3).
+키 비교에는 같은 지식 Arc 안의 command_index를 사용해 긴 이름을 순회하지 않는다.
+공급자를 해제할 때도 카드 묶음은 백그라운드로 넘겨 해제한다.
+원문을 복제해 렌더하지 말고 결과 Arc를 공유한다. 캐시 조회는 같은 지식 Arc와
+정식 이름으로만 하며 실행 파일 경로·응답 id·대역 시나리오를 캐시 키로 쓰지 않는다.
+
+근거와 호출자의 표시 의무:
+
+- 이름→id는 HC-162의 **연동 미검증** 일반화다. 성공 Evidence와 원래 조회 오류의
+  contracts에 HC-162·HC-203이 들어간다. 문서 04 §1의 예시를 설치본 전체의 규칙으로
+  확인했다고 표시하지 않는다.
+- next_part 또는 next_offset이 하나라도 있으면 coverage는 Partial이다. 두 토큰의
+  원문을 그대로 제공하고 **이어 읽기는 호출하지 않는다**(HC-203, 가정 목록 14.4절).
+  Complete는 이어 읽기 키가 없다는 뜻일 뿐 명령 설명이 완전하다는 확인이 아니다.
+- body를 해석해 필수 Params·형식·Action/Expect 관계를 만들지 않는다(문서 01 §5,
+  가정 목록 14.4절). sources는 출처 식별자이며 파일 열기 링크가 아니다(HC-012).
+- 대역 정상 시나리오는 요청 이름과 무관하게 `cmd:ExpectCanRx`의 같은 가짜 카드를
+  돌려준다. requested_id와 응답 card.id를 둘 다 유지하고, 불일치를 숨기지 않는다.
+  그 본문을 선택한 실제 명령의 확인된 설명으로 취급하면 안 된다.
+- 오류 code가 말하는 범위를 넘어 카드 없음·미지원·빈 본문으로 치환하지 않는다.
+  `CardQueryError`, `CardQueryErrorKind`, `CardReply`, `Continuation`은 knowledge 모듈이
+  다시 내보내므로 뷰가 IO 크레이트에 직접 의존할 필요가 없다.
+- 클론한 snapshot은 그 시점의 관측값이다. 뷰는 공급자의 알림 후 최신 snapshot의
+  stale을 읽어야 한다. 따로 보관한 결과는 공급 state가 Loaded인지 확인하고
+  현재 loaded와 Arc 정체를 비교해야 한다. 재조회 중 유지되는 앞 loaded는 현재
+  카드의 근거로 사용하지 않는다.
+
+공유 소비자 fixture는 `crates/hbs_project/fixtures/cards.rs`다. `Queries`의 공통
+응답 장벽은 공급/카드의 중첩 호출을 즉시 실패시키며 시험이 응답을 직접 해제한다.
+가짜 catalog·완료·각 이어 읽기 토큰·오류 응답을 포함한다. 모델 시험은
+`src/knowledge/cards_tests.rs`이며 실제 프로세스·네트워크·sleep·창이 없다.
+이 추가 표면은 T084 리뷰·병합 전에는 확정이 아니다. 화면 구현은 M2-D의 범위다.
+
 ## 14. 슬롯 명령과 미리보기 (T075 제안)
 
 `slots::SlotCommand`는 계획에 쓰인 문서의 RowId와 `hbs_plan::SlotKey`를 받는다.

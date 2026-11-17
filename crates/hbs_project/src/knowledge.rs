@@ -1,6 +1,12 @@
 //! Event-driven installation knowledge supply. No timers, retry or path discovery.
 mod backend;
+mod cards;
 pub use backend::{KnowledgeBackend, KnowledgeQuery, QueryFuture, QueryResponse};
+pub use cards::{
+    CARD_CACHE_LIMIT, CardFailure, CardFuture, CardQuery, CardQueryError, CardQueryErrorKind,
+    CardReply, CardRequest, CardResult, CardSelection, CardSnapshot, CardState, CardUnavailable,
+    Continuation,
+};
 
 use crate::{
     service::Project,
@@ -108,6 +114,7 @@ pub struct KnowledgeSupply {
     generation: Arc<()>,
     pending: bool,
     snapshot: KnowledgeSupplySnapshot,
+    cards: cards::Cards,
     _observations: Vec<Subscription>,
 }
 impl KnowledgeSupply {
@@ -128,6 +135,13 @@ impl KnowledgeSupply {
         backend: Arc<dyn KnowledgeBackend>,
         cx: &mut Context<Self>,
     ) -> Self {
+        cx.on_release(|this, cx| {
+            let cards = std::mem::take(&mut this.cards);
+            cx.background_executor()
+                .spawn(async move { drop(cards) })
+                .detach();
+        })
+        .detach();
         let observations = vec![
             cx.observe(&settings, |this, _, cx| this.reconcile(cx)),
             cx.observe(&workspace, |this, _, cx| this.reconcile(cx)),
@@ -154,6 +168,7 @@ impl KnowledgeSupply {
             generation: Arc::new(()),
             pending: false,
             snapshot,
+            cards: cards::Cards::default(),
             _observations: observations,
         };
         result.idle_state();
@@ -167,7 +182,7 @@ impl KnowledgeSupply {
     pub fn reload(&mut self, cx: &mut Context<Self>) -> Result<(), ReloadRejected> {
         // Read current inputs even if their observe callback has not run yet.
         self.reconcile(cx);
-        if self.snapshot.flight.is_some() {
+        if self.snapshot.flight.is_some() || self.pending {
             return Err(ReloadRejected::QueryInProgress);
         }
         if self.project.is_none() {
@@ -181,7 +196,11 @@ impl KnowledgeSupply {
             return Err(ReloadRejected::PathUnavailable(reason));
         }
         self.pending = true;
+        self.snapshot.queued = self.source(cx);
+        self.snapshot.state = KnowledgeState::Querying;
+        self.invalidate_cards(cx);
         self.start(cx);
+        cx.notify();
         Ok(())
     }
 
@@ -242,6 +261,7 @@ impl KnowledgeSupply {
         self.generation = Arc::new(());
         self.snapshot.has_project = self.project.is_some();
         self.retire_loaded(cx);
+        self.invalidate_cards(cx);
         self.snapshot.failure = None;
         self.snapshot.queued = self.source(cx);
         self.pending = self.snapshot.queued.is_some();
@@ -276,7 +296,7 @@ impl KnowledgeSupply {
     }
 
     fn start(&mut self, cx: &mut Context<Self>) {
-        if !self.pending || self.snapshot.flight.is_some() {
+        if !self.pending || self.snapshot.flight.is_some() || self.cards.snapshot.flight.is_some() {
             return;
         }
         let Some(source) = self.source(cx) else {
@@ -326,6 +346,7 @@ impl KnowledgeSupply {
                     }
                 }
                 this.start(cx);
+                this.start_card(cx);
                 cx.notify();
             });
             // Includes a stale completion or a dropped service; release large
@@ -341,3 +362,7 @@ impl KnowledgeSupply {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "knowledge/cards_tests.rs"]
+mod cards_tests;
