@@ -17,6 +17,7 @@ pub mod run_service;
 pub mod selection;
 pub mod service;
 pub mod settings;
+pub mod slots;
 #[cfg(windows)]
 mod windows;
 pub mod workspace;
