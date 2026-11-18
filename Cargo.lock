@@ -2298,6 +2298,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbs_view_slot"
+version = "0.1.0"
+dependencies = [
+ "gpui",
+ "hbs_catalog",
+ "hbs_doc",
+ "hbs_plan",
+ "hbs_project",
+ "hbs_ui",
+]
+
+[[package]]
 name = "hbs_view_source"
 version = "0.1.0"
 dependencies = [
@@ -2317,6 +2329,7 @@ dependencies = [
  "hbs_shell",
  "hbs_ui",
  "hbs_view_explorer",
+ "hbs_view_slot",
  "hbs_view_source",
 ]
 
