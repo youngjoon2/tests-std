@@ -7,9 +7,9 @@
 #   2. Asserts that the toolchain is Rust 1.98.1 MSVC. The machine default is GNU, so without this
 #      check the modules that do not use gpui would build and pass on the wrong toolchain silently.
 #   3. Stops git from opening credential prompts.
-#   4. Limits this shell, and every process it starts (cargo, rustc, the linker, test binaries), to
-#      two logical processors. The owner asked for this on 2026-11-18 because another program on this
-#      machine needs the CPU. Child processes inherit the affinity mask of this shell.
+#
+# From 2026-11-18 to 2026-11-19 this script also limited the shell to two logical processors at the
+# owner's request. The owner lifted that limit on 2026-11-19. Memory limits (-j 2) still apply.
 #
 # Run it with the current folder inside your own worktree. The script refuses to start rustc in a
 # folder that has no rustup override for the pinned toolchain.
@@ -70,15 +70,5 @@
     $env:GIT_TERMINAL_PROMPT = '0'
     $env:GCM_INTERACTIVE = 'never'
 
-    # Logical processors 14 and 15. With SMT on, Windows numbers the two threads of one core next to
-    # each other, so on this 8-core, 16-thread machine the mask is one physical core.
-    $cpuMask = [int64]0xC000
-    $self = [System.Diagnostics.Process]::GetCurrentProcess()
-    $self.ProcessorAffinity = [IntPtr]$cpuMask
-    $self.Refresh()
-    if ([int64]$self.ProcessorAffinity -ne $cpuMask) {
-        throw "Could not limit this shell to logical processors 14 and 15 (affinity is 0x$('{0:X}' -f [int64]$self.ProcessorAffinity))"
-    }
-
-    Write-Host "hbstudio env OK: $releaseLine, $hostLine, cpus=14,15, cwd=$((Get-Location).Path)"
+    Write-Host "hbstudio env OK: $releaseLine, $hostLine, cwd=$((Get-Location).Path)"
 }
