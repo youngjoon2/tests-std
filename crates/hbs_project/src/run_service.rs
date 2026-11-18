@@ -41,6 +41,7 @@ pub struct RunService {
     _owner: Task<()>,
     _sampler: Task<()>,
     _publish: Task<()>,
+    inspections: Option<Entity<crate::inspection::InspectionService>>,
 }
 
 impl RunService {
@@ -135,6 +136,7 @@ impl RunService {
             _owner: owner,
             _sampler: sampler,
             _publish: publish,
+            inspections: None,
         }
     }
 
@@ -150,6 +152,22 @@ impl RunService {
         &self.snapshot.connection
     }
 
+    /// One inspection registry for this workspace/session owner. Opening it
+    /// neither connects nor saves, and does not send any inspection.
+    pub fn inspections(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Entity<crate::inspection::InspectionService> {
+        if let Some(service) = &self.inspections {
+            return service.clone();
+        }
+        let backend = std::sync::Arc::new(RunInspectionBackend(self.operations.clone()));
+        let run = cx.entity();
+        let service = cx.new(|cx| crate::inspection::InspectionService::for_run(backend, &run, cx));
+        self.inspections = Some(service.clone());
+        service
+    }
+
     /// Queue one service operation in request order. The operation and all its
     /// synchronous IO run on the background executor. Dropping the returned Task
     /// only stops waiting for its reply; it does not retry or remotely cancel it.
@@ -159,22 +177,68 @@ impl RunService {
         R: Send + 'static,
         F: for<'a> FnOnce(&'a mut RunModel) -> BoxFuture<'a, R> + Send + 'static,
     {
-        let (send, receive) = oneshot::channel();
-        let queued: Operation = Box::new(move |model| {
-            Box::pin(async move {
-                let result = operation(model).await;
-                // The caller may have stopped waiting. The operation still ran
-                // once, and observer snapshots remain the authoritative state.
-                let _ = send.send(result);
-            })
+        let pending = enqueue(&self.operations, operation);
+        cx.spawn(async move |_| pending.await)
+    }
+}
+
+fn enqueue<R, F>(
+    operations: &mpsc::UnboundedSender<Operation>,
+    operation: F,
+) -> BoxFuture<'static, Result<R, RunServiceError>>
+where
+    R: Send + 'static,
+    F: for<'a> FnOnce(&'a mut RunModel) -> BoxFuture<'a, R> + Send + 'static,
+{
+    let (send, receive) = oneshot::channel();
+    let queued: Operation = Box::new(move |model| {
+        Box::pin(async move {
+            let result = operation(model).await;
+            // The caller may have stopped waiting. The operation still ran
+            // once, and observer snapshots remain the authoritative state.
+            let _ = send.send(result);
+        })
+    });
+    let sent = operations.unbounded_send(queued).is_ok();
+    Box::pin(async move {
+        if sent {
+            receive.await.map_err(|_| RunServiceError::Closed)
+        } else {
+            Err(RunServiceError::Closed)
+        }
+    })
+}
+
+struct RunInspectionBackend(mpsc::UnboundedSender<Operation>);
+impl crate::inspection::InspectionBackend for RunInspectionBackend {
+    fn availability(
+        &self,
+        target: crate::inspection::InspectionTarget,
+    ) -> BoxFuture<'static, Result<(), crate::inspection::InspectionUnavailable>> {
+        let pending = enqueue(&self.0, move |model| {
+            Box::pin(async move { model.inspection_availability(&target) })
         });
-        let sent = self.operations.unbounded_send(queued).is_ok();
-        cx.spawn(async move |_| {
-            if sent {
-                receive.await.map_err(|_| RunServiceError::Closed)
-            } else {
-                Err(RunServiceError::Closed)
-            }
+        Box::pin(async move {
+            pending
+                .await
+                .map_err(|_| crate::inspection::InspectionUnavailable::ServiceClosed)?
+        })
+    }
+    fn request(
+        &self,
+        target: crate::inspection::InspectionTarget,
+        knowledge: Option<std::sync::Arc<crate::knowledge::LoadedKnowledge>>,
+    ) -> BoxFuture<
+        'static,
+        Result<crate::inspection::PendingInspection, crate::inspection::InspectionUnavailable>,
+    > {
+        let pending = enqueue(&self.0, move |model| {
+            Box::pin(async move { model.request_inspection(&target, knowledge.as_deref()) })
+        });
+        Box::pin(async move {
+            pending
+                .await
+                .map_err(|_| crate::inspection::InspectionUnavailable::ServiceClosed)?
         })
     }
 }

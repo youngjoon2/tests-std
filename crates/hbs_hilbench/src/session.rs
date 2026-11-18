@@ -3,7 +3,11 @@ use hbs_rpc::{
     Exit, LaunchSpec,
     mcp::{McpClient, McpError, McpEvents, ServerInfo, ToolList},
 };
-use std::{future::Future, path::PathBuf, sync::Arc};
+use std::{
+    future::Future,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InspectPathProblem {
@@ -526,6 +530,27 @@ impl Session {
     /// Enqueues exactly one call now. The future does not own the session.
     /// Saved bytes and revision are the caller's responsibility, never inferred.
     pub fn inspect(&mut self, path: PathBuf) -> Result<InspectPending, Unavailable> {
+        let (record, args) = self.inspection_request(path)?;
+        let pending = wire::feature_call(&mut self.client, Feature::Inspect, &args);
+        Ok(Box::pin(async move {
+            let result = match pending {
+                Ok(future) => future.await,
+                Err(error) => Err(error),
+            };
+            record.finish(result)
+        }))
+    }
+
+    /// The exact pre-send checks of inspect, without IO, enqueuing a request,
+    /// or changing preparation/connection state. This is not a reservation.
+    pub fn inspect_availability(&self, path: &Path) -> Result<(), Unavailable> {
+        self.inspection_request(path.to_path_buf()).map(|_| ())
+    }
+
+    fn inspection_request(
+        &self,
+        path: PathBuf,
+    ) -> Result<(InspectRecord, Box<serde_json::value::RawValue>), Unavailable> {
         let ready = self.ready.as_ref().ok_or_else(|| {
             self.inspect_unavailable(UnavailableReason::NotPrepared, Some(path.clone()))
         })?;
@@ -549,14 +574,7 @@ impl Session {
             protocol_version: ready.server.protocol_version().into(),
             tool: tool.clone(),
         };
-        let pending = wire::feature_call(&mut self.client, Feature::Inspect, &args);
-        Ok(Box::pin(async move {
-            let result = match pending {
-                Ok(future) => future.await,
-                Err(error) => Err(error),
-            };
-            record.finish(result)
-        }))
+        Ok((record, args))
     }
 
     pub fn pid(&self) -> u32 {

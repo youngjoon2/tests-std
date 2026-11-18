@@ -17,6 +17,8 @@ mod wire;
 #[cfg(all(test, windows))]
 mod debug_tests;
 #[cfg(all(test, windows))]
+mod inspect_availability_tests;
+#[cfg(all(test, windows))]
 mod inspect_tests;
 #[cfg(all(test, windows))]
 mod job_tests;

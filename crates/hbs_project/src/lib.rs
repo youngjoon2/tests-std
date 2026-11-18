@@ -12,6 +12,7 @@ pub mod authoring;
 pub mod conversation;
 pub mod derived;
 pub mod fixtures;
+pub mod inspection;
 pub mod knowledge;
 pub mod revision;
 pub mod rowlink;
