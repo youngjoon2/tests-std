@@ -3,15 +3,13 @@
 - branch: task/__TASK__-assembly-3 | base: main@__MAIN__ | Instruction-Rev: 13
 - 리뷰: __REVIEWER__ | 리뷰 깊이: 전체
 
-기준 main에는 다음 셋이 모두 있어야 한다. 셋 중 하나라도 없으면 시작하지 말고 보고한다.
-- T104: 검사 패널 1차(새 `hbs_view_problems`)
-- T105: 슬롯 편집 1부(`SlotPanel::uncommitted_documents`, `Project`의 catalog 읽기)
-- T106: 설정 창 2차(설정 뷰의 키 등록 함수)
+기준 main에는 T104(검사 패널 1차, 새 `hbs_view_problems`), T105(슬롯 편집 1부), T106(설정 창 2차)이 있다. 셋 다 main 5562b1b에 병합되어 있다.
 
-이 초안은 main c99e3d5(T103 병합 뒤)와 각 브랜치로 대조했다(`reviewer.md` 2절): T104 6331018, T105 r2 e7da67d. T106은 아직 커밋이 없어 그 지시서로 대조했다. 세 작업의 표면은 리뷰에서 바뀔 수 있어, 셋이 병합된 뒤 매니저가 다시 대조한다.
-- **표면**: 기대는 표면을 코드로 확인했다(문제 3).
-- **의존**: 새 일반 의존 둘. dev 의존과 견본은 지금 그대로다(승인된 의존성 변경).
-- **경로 밖 시험**: 이 작업은 뷰·셸·키트를 바꾸지 않아 경로 밖 시험에 영향이 없다. 경로 안의 T073·T103 시험이 새 패널 때문에 흔들릴 자리는 문제 2에 적었다.
+이 초안은 main 5562b1b의 코드로 다시 대조했다(`reviewer.md` 2절).
+- **표면**: 기대는 표면을 병합된 코드로 확인했다(문제 3): T106의 `hbs_view_settings::install_keymap`, T104의 사유 문구, T105의 `SlotPanel::uncommitted_documents`
+- **의존**: 새 일반 의존 둘. dev 의존은 지금 그대로이고, 시험이 쓰면 순수 계층과 `futures`를 더할 수 있다(승인된 의존성 변경). 견본은 없다.
+- **경로 밖 시험**: 이 작업은 뷰·셸·키트·모델을 바꾸지 않아 경로 밖 시험에 영향이 없다. 경로 안의 T073·T103·T106 시험이 새 패널과 새 키 때문에 흔들릴 자리는 문제 2에 적었다.
+- **겹침**: 진행 중인 T107(C1 연결 모델, dev-a)은 `hbs_project`만 고친다. 이 작업과 경로가 겹치지 않는다. 실행 서비스를 여는 일은 T107이 정하므로 이 작업은 열지 않는다(결정 3).
 
 나눔: 실행 파일의 조립만 한다(overview 4장). 화면을 그리는 코드는 뷰와 키트에 있다. 뷰가 모자라면 고치지 말고 멈추고 보고한다.
 
@@ -30,8 +28,11 @@
    - `assembly_tests.rs`의 같은 함수가 왼쪽 영역에서 탐색 패널의 바탕 사각형을 단정한다. 오른쪽 영역이 열려도 왼쪽 사각형이 그대로인지 확인한다.
    - `tests.rs`의 메뉴 시험: `ctrl-alt-m home enter`로 첫 메뉴 "폴더 열기…"를 고른다.
    - `close\tests.rs`(T073): 확정하지 않은 원문 입력에서 대화에 `DRAFT` 상수의 글과 문서 이름이 있고 "저장하고 닫기"가 없다. 시험은 상수를 쓰므로 글을 바꿔도 깨지지 않는다. 뜻은 그대로여야 한다.
-   - 설정 창 시험(T103, T106이 컨트롤 찾기를 고친 것): 열기·앞으로 가져오기마다 Reload, 포커스와 Tab 진입, 창 안의 `Ctrl+,` 무반응, 닫을 때 입력 버림, 창 닫기와 주 창 닫기
-3. **지금 표면**(main c99e3d5와 각 브랜치로 대조했다)
+   - 설정 창 시험(T103이 쓰고 T106이 컨트롤 찾기를 고친 것)
+     - 단정: 열기·앞으로 가져오기마다 Reload, 포커스와 Tab 진입, 창 안의 `Ctrl+,` 무반응, 닫을 때 입력 버림, 창 닫기와 주 창 닫기
+     - T106 뒤의 찾기: `settings_keyboard_edits_update_both_windows_through_one_service`는 Tab 다섯(검색 칸, 범주 셋, 테마 메뉴)과 Enter로 메뉴를 열고 `down enter`로 고른다. `closing_settings_discards_unconfirmed_path_input`은 Tab 셋과 Enter로 연동 범주를 고르고 Tab 둘로 첫 경로 칸에 간다.
+     - 이 시험들은 지금 설정 뷰의 키 없이 돈다. 이 작업이 `HbsSettings`의 `escape`·`ctrl-w`·`ctrl-f`를 등록해도 Tab·Enter·`down`·입력은 그대로여야 한다. 시험이 `Escape`를 누르면 창이 닫힐 수 있으니, 시험을 고칠 때 주의한다.
+3. **지금 표면**(main 5562b1b와 대조했다)
    - **실행 파일**(`hbstudio\src\assembly.rs`)
      - `initialize_workspace`가 키 등록 함수들을 부르고 마지막에 `hbs_ui::install_text_input_keymap`을 부른다. 그 뒤에는 어떤 앱·뷰 바인딩도 등록하지 않는다.
      - `registry(workspace, settings, knowledge, appearance, close)`가 패널·상태 항목·메뉴를 등록한다.
@@ -39,18 +40,27 @@
      - `Studio._knowledge`가 지식 공급(`Entity<KnowledgeSupply>`)을 보관한다.
    - **닫기 확인**(`hbstudio\src\close.rs`): `CloseGuard`는 `set_source`로 원문 뷰를 받는다. `drafts()`가 `SourceView::uncommitted_documents()`만 묻는다. 확정 전 입력이 있으면 "저장하고 닫기" 없이 취소·"저장하지 않고 닫기"와 안내(`DRAFT`)를 보인다.
    - **명령 설명**(main, T100): `hbs_view_command::create(workspace, supply, appearance, window, cx) -> Entity<CommandPanel>`. 키 바인딩이 없다. README의 등록 예는 `Panel::new("command", "명령 설명", Region::Right, ..)`다.
-   - **검사**(T104 6331018): `hbs_view_problems::create(workspace, appearance, window, cx) -> Entity<ProblemsPanel>`
+   - **검사**(T104, main): `hbs_view_problems::create(workspace, appearance, window, cx) -> Entity<ProblemsPanel>`
      - 키 바인딩이 없다. 문서 주석의 등록 예는 `Panel::new("problems", "검사", Region::Bottom, ..)`다.
-     - hilbench 검사 목록은 `Project::run()`이 열려 있을 때만 그 `RunService::inspections(cx)`를 쓴다. 없으면 "사용 불가(실행 서비스가 열리지 않음)"이다. Studio 검사 목록은 문서의 파생 모델에서 와서 실행 서비스와 상관없다.
-   - **슬롯**(T105 r2 e7da67d): `SlotPanel::uncommitted_documents() -> Vec<Entity<OpenDocument>>`
-     - 확정하지 않은 입력(조합 포함), 계산 중·준비된·낡은 미리보기, receipt 전의 제출을 가진 문서를 한 번씩 알린다.
+     - hilbench 검사 목록은 `Project::run()`이 열려 있을 때만 그 `RunService::inspections(cx)`를 쓴다. 없으면 사유 "사용 불가(실행 서비스가 열리지 않음)"와 상태 "결과 없음 · 연동 미검증"이다(presentation.rs, 그 시험). Studio 검사 목록은 문서의 파생 모델에서 와서 실행 서비스와 상관없다.
+   - **슬롯**(T105, main): `SlotPanel::uncommitted_documents() -> Vec<Entity<OpenDocument>>`(`panel\editing.rs`)
+     - 다음 문서를 한 번씩 알린다.
+       - 확정하지 않은 입력(조합 포함)
+       - 미리보기가 계산 중·준비됨·낡음·제출됨인 문서
+       - receipt를 기다리는 제출
+     - 보이는 문서를 바꿔도 제출된 문서는 receipt까지 남는다.
      - 문서 주석: "Composition must connect this query to CloseGuard".
      - `create`의 서명은 그대로다.
-   - **설정 창 키**(T106 지시서 결정 2·5): 설정 뷰의 공개 키 등록 함수 하나(이름은 병합 때 확인). 문맥이 있고 `install_text_input_keymap`보다 먼저 불릴 수 있다. 창 닫기는 패널의 `window.remove_window()`이고, 실행 파일의 `on_window_closed`가 핸들을 지운다.
-   - **실행 서비스와 연결**(접점 2 문서 9.3·10.6·19.1절)
-     - `Project::open_run(state_directory, cx)`는 호출자가 상태 폴더의 절대 경로를 준다. 위치를 찾거나 기본값을 쓰지 않는다.
+   - **설정 창 키**(T106, main): `hbs_view_settings::install_keymap(cx)`(lib.rs에서 다시 내보냄)
+     - 바인딩은 문맥 `HbsSettings`의 셋이다: `escape`(DismissSettings), `ctrl-w`(CloseSettings), `ctrl-f`(SearchSettings).
+     - 문서 주석: "Register before `hbs_ui::install_text_input_keymap`, once at app startup".
+     - 설정 접점 문서: "실행 파일에서 이 함수를 부르는 연결은 조립 3차의 범위다". 키 표는 "설정 뷰의 짜임과 조작 (T106)" 절이다.
+     - 실행 파일에는 이름이 같은 `settings_window::install_keymap`(셸 문맥의 `Ctrl+,`로 창 열기)이 따로 있다. 둘 다 부른다.
+     - 창 닫기는 패널의 `window.remove_window()`이고, 실행 파일의 `on_window_closed`가 핸들을 지운다.
+   - **실행 서비스와 연결**(접점 2 문서 9.3·10.6·19.1절, 결정 기록 55)
      - hilbench 검사는 `RunModel`의 연결된 세션이 있어야 보낸다. 연결은 사용자의 명시적 연결(`connect`)이고, 상태 폴더가 준비되어 있어야 한다.
-     - 지금 앱에는 연결을 부르는 화면이 없고, 상태 폴더의 자리는 미정이다(HC-168. 설정은 `quality-rules.md` 2장의 아홉뿐이다).
+     - 결정 기록 55가 상태 폴더(Local AppData 아래 `hbstudio\run-state`)와 명시적 연결을 정했다.
+     - 실행 서비스를 여는 일, 연결, 지식 잇기는 T107(C1 연결 모델, `hbs_project`)이 만든다. 실행 파일에 잇는 것은 그 뒤의 C2다.
 
 ## 목표
 
@@ -71,10 +81,13 @@
    - 아래 영역(`Region::Bottom`)에 "검사"로 등록한다(`ux.md` 패널 표: 검사는 하단).
    - **이 작업은 실행 서비스를 열지 않는다.** 그래서 hilbench 검사 목록은 패널의 문구 그대로 "사용 불가(실행 서비스가 열리지 않음)"이고, Studio 검사 목록은 동작한다.
    - 이유
-     - 실행 서비스를 열어도 연결이 없으면 hilbench 검사를 보낼 수 없다.
-     - 연결에는 상태 폴더가 있어야 하는데, 그 자리는 미정이다(HC-168). 새 설정이나 기본 위치를 지어내지 않는다(ST-6, FB-4).
-   - 실행 서비스 열기, 검사 서비스에 지식 잇기(`set_knowledge`), 연결 화면은 상태 폴더의 자리가 정해진 뒤의 작업이다. 보고서에 그 사실을 적는다.
-4. **설정 창의 키**: T106이 더한 설정 뷰의 키 등록 함수를 다른 키 등록 함수들과 함께, `install_text_input_keymap`보다 먼저 부른다. 설정 창 안의 `Ctrl+,`는 지금처럼 무반응이다.
+     - 실행 서비스 열기, 연결, 검사 서비스에 지식 잇기(`set_knowledge`)는 T107의 연결 모델이 한다. 실행 파일에 잇는 것은 C2다(결정 기록 55).
+     - 이 작업이 따로 열면 그 모델과 겹친다. `open_run`은 프로젝트당 하나라 상태 폴더를 둘이 다르게 줄 수 없다.
+   - 보고서에 그 사실을 적는다.
+4. **설정 창의 키**
+   - `hbs_view_settings::install_keymap(cx)`를 다른 키 등록 함수들과 함께 부른다. `install_text_input_keymap`보다 먼저다.
+   - 실행 파일의 `settings_window::install_keymap`(`Ctrl+,`)은 그대로 둔다.
+   - 설정 창 안의 `Ctrl+,`는 지금처럼 무반응이다.
 5. **닫기 확인에 슬롯 입력**
    - 슬롯 패널의 생성 콜백이 그 뷰를 `CloseGuard`에 넘긴다(원문 뷰와 같은 꼴).
    - `CloseGuard`는 원문 뷰와 슬롯 뷰의 조회를 함께 묻는다.
@@ -100,7 +113,8 @@
 - `docs\architecture\quality-rules.md` 2장(설정은 아홉뿐), ST-6, FB-4, PF-5, TS-12
 - `docs\interfaces\hbs_project.md` 9.3절(상태 폴더), 10.6절(실행 서비스), 13.1절(지식 공급의 조립 순서), 19.1절(검사 서비스의 조립 순서)
 - `docs\interfaces\hbs_ui.md`(T058 키 등록 의무), 접점 4(셸) 문서의 영역과 탭 막대
-- `crates\hbs_view_command\README.md`, `crates\hbs_view_problems\README.md`, `hbs_view_slot`의 `uncommitted_documents` 문서 주석, 설정 접점 문서의 키 등록 함수 문장(T106)
+- `crates\hbs_view_command\README.md`, `crates\hbs_view_problems\README.md`, `hbs_view_slot`의 `uncommitted_documents` 문서 주석
+- `docs\interfaces\hbs_project_settings.md`의 키 등록 함수 문장과 "설정 뷰의 짜임과 조작 (T106)" 절
 - `crates\hbstudio\src\assembly.rs`, `close.rs`, `assembly_tests.rs`, `tests.rs`, `close\tests.rs`
 - 조율 폴더 `tasks\T100-command-panel\report-r4.md`, `tasks\T104-problems-panel\`의 마지막 보고서, `tasks\T105-slot-edit\`·`tasks\T106-settings-window-2\`의 마지막 보고서, `tasks\T103-assembly-2\report-r2.md`(사용자 점검표)
 - `crates\hbs_hilbench_double\README.md`의 "지정과 호출"과 시나리오 표
@@ -125,7 +139,9 @@
 
 ### 승인된 의존성 변경
 - `hbstudio`의 일반 의존에 `hbs_view_command`, `hbs_view_problems`(경로 의존, 지금 줄들과 같은 꼴). gate가 실행 파일에서 뷰로의 의존을 허용한다.
-- `hbstudio`의 dev 의존: 지금의 gpui `test-support` 그대로. 시험이 순수 계층(`hbs_doc`, `hbs_catalog`, `hbs_plan`)을 직접 써야 하면 그 경로 의존을 더해도 된다. 보고서에 무엇을 왜 더했는지 적는다.
+- `hbstudio`의 dev 의존: 지금의 gpui `test-support` 그대로다. 다음은 시험이 쓰면 더해도 된다. 보고서에 무엇을 왜 더했는지 적는다.
+  - 순수 계층(`hbs_doc`, `hbs_catalog`, `hbs_plan`)의 경로 의존
+  - `futures`(=0.3.34, 기본 기능 없이 `std`·`async-await`·`executor`): `dependencies.md` futures 행이 UI 패키지의 시험·견본 dev 의존을 허용한다(결정 기록 54). `hbs_project`의 소비자 fixture가 oneshot·BoxFuture를 쓸 때다.
 - 대조한 것(main)
   - `hbstudio`의 일반 의존에는 이미 `gpui_platform`, `hbs_project`, `hbs_shell`, `hbs_ui`와 뷰 다섯이 있다.
   - T103의 시험은 dev 의존 없이 `KnowledgeSupply::with_backend`와 `hbs_project`의 가짜 자료로 지식을 주입했다.
@@ -136,7 +152,7 @@
   - 새 외부 패키지는 없다.
 
 ### 범위 밖
-- 실행 서비스 열기, 검사 서비스에 지식 잇기, hilbench 연결 화면(상태 폴더의 자리가 정해진 뒤, 결정 3)
+- 실행 서비스 열기, 검사 서비스에 지식 잇기, hilbench 연결 화면(T107 연결 모델과 C2, 결정 3)
 - 뷰·셸·키트·모델의 변경
 - 새 설정, 새 메뉴, 새 앱 키
 - 지우기 미리보기의 raw 줄 표시와 슬롯 구조 명령(M2-C2)
@@ -158,7 +174,7 @@
 3. **검사**(결정 3)
    - 아래 영역에 "검사"가 등록되어 그려진다.
    - 열린 CSV의 Studio 검사 목록이 나온다.
-   - hilbench 검사 목록은 패널의 그 사유 문구(T104 r2 기준 "사용 불가(실행 서비스가 열리지 않음)". 병합 때 확인)다. PASS나 빈 결과처럼 보이지 않는다.
+   - hilbench 검사 목록은 패널의 사유 문구 "사용 불가(실행 서비스가 열리지 않음)"와 "결과 없음 · 연동 미검증"이다. PASS나 빈 결과처럼 보이지 않는다.
    - 실행 서비스가 열리지 않는다(`Project::run()`이 None).
 4. **설정 창의 키**(결정 4)
    - 설정 창에서 확정하지 않은 입력이 없을 때 `Escape`와 `Ctrl+W`는 창을 닫는다. 주 창은 남고 `Studio.settings_window`가 빈다.
