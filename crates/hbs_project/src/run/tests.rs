@@ -25,6 +25,7 @@ use std::{
 mod debug_tests;
 mod double_contract;
 mod inspection_tests;
+mod results_tests;
 
 const SOURCE: &[u8] = b"\xef\xbb\xbfTC#,Sequence,Command,Params,WindowTime,Description\r\n1,1,FAKE_ONLY,,,fake original\n";
 

@@ -128,6 +128,13 @@ impl RunService {
                 }
             }
         });
+        cx.on_release(|service, cx| {
+            let retired = std::mem::take(&mut service.snapshot.run);
+            cx.background_executor()
+                .spawn(async move { drop(retired) })
+                .detach();
+        })
+        .detach();
         Self {
             workspace,
             snapshot,
@@ -150,6 +157,88 @@ impl RunService {
 
     pub fn connection(&self) -> &ConnectionSnapshot {
         &self.snapshot.connection
+    }
+
+    /// Prepared per-run result; observe this entity for record and selection changes.
+    pub fn result(
+        &self,
+        id: crate::run::RunId,
+    ) -> Option<&std::sync::Arc<crate::results::RunResult>> {
+        self.snapshot.run.result(id)
+    }
+
+    pub fn select_result(
+        &self,
+        id: crate::run::RunId,
+        path: PathBuf,
+        current: Option<std::sync::Arc<hbs_doc::Document>>,
+        cx: &App,
+    ) -> Task<Result<(), crate::run::ResultRequestError>> {
+        self.result_operation(move |model| model.request_result(id, path), current, cx)
+    }
+
+    pub fn reread_result(
+        &self,
+        id: crate::run::RunId,
+        current: Option<std::sync::Arc<hbs_doc::Document>>,
+        cx: &App,
+    ) -> Task<Result<(), crate::run::ResultRequestError>> {
+        self.result_operation(move |model| model.reread_result(id), current, cx)
+    }
+
+    pub fn relink_result(
+        &self,
+        id: crate::run::RunId,
+        current: Option<std::sync::Arc<hbs_doc::Document>>,
+        cx: &App,
+    ) -> Task<Result<(), crate::run::ResultRequestError>> {
+        self.result_operation(move |model| model.relink_result(id), current, cx)
+    }
+
+    fn result_operation<F>(
+        &self,
+        begin: F,
+        current: Option<std::sync::Arc<hbs_doc::Document>>,
+        cx: &App,
+    ) -> Task<Result<(), crate::run::ResultRequestError>>
+    where
+        F: FnOnce(
+                &mut RunModel,
+            ) -> Result<crate::run::PendingResult, crate::run::ResultRequestError>
+            + Send
+            + 'static,
+    {
+        use crate::run::ResultRequestError;
+        let start = enqueue(&self.operations, move |model| {
+            Box::pin(async move { begin(model) })
+        });
+        let operations = self.operations.clone();
+        let executor = cx.background_executor().clone();
+        let (send, receive) = oneshot::channel();
+        // A caller dropping its receipt does not abandon an in-flight selection.
+        // The model is borrowed only for begin/finish, never during file IO/linking.
+        cx.background_executor()
+            .spawn(async move {
+                let result = async {
+                    let pending = start
+                        .await
+                        .map_err(|_| ResultRequestError::ServiceClosed)??;
+                    let reply = pending.complete(&executor, current).await;
+                    enqueue(&operations, move |model| {
+                        Box::pin(async move { model.finish_result(reply) })
+                    })
+                    .await
+                    .map_err(|_| ResultRequestError::ServiceClosed)?
+                }
+                .await;
+                let _ = send.send(result);
+            })
+            .detach();
+        cx.spawn(async move |_| {
+            receive
+                .await
+                .unwrap_or(Err(ResultRequestError::ServiceClosed))
+        })
     }
 
     /// One inspection registry for this workspace/session owner. Opening it

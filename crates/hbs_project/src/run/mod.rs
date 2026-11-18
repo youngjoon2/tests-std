@@ -11,6 +11,8 @@ mod debug_bridge;
 pub use debug::*;
 mod events;
 mod inspection;
+mod results;
+pub use results::{PendingResult, ResultReply, ResultRequestError};
 mod store;
 pub(crate) use authoring::authoring_inputs;
 pub use authoring::{
@@ -190,8 +192,16 @@ impl From<Unavailable> for RunError {
 #[derive(Clone, Debug, Default)]
 pub struct RunSnapshot {
     pub records: Vec<RunRecord>,
+    /// Prepared in the background on record/selection changes. Order matches records.
+    pub results: Vec<Arc<crate::results::RunResult>>,
     pub storage_error: Option<StoreError>,
     pub debug_support: DebugSupport,
+}
+
+impl RunSnapshot {
+    pub fn result(&self, id: RunId) -> Option<&Arc<crate::results::RunResult>> {
+        self.results.iter().find(|result| result.run.id == id)
+    }
 }
 
 /// Read while a model operation is awaiting a response. Event consumption never
@@ -270,6 +280,12 @@ impl Drop for StartWait<'_> {
             let mut snapshot = self.observer.snapshot();
             if let Some(record) = snapshot.records.iter_mut().find(|r| r.id == self.id) {
                 record.start = StartState::Unknown;
+                if let Some(result) = snapshot.results.iter_mut().find(|r| r.run.id == self.id) {
+                    *result = Arc::new(crate::results::RunResult::assemble(
+                        Arc::new(record.clone()),
+                        result.selected.clone(),
+                    ));
+                }
             }
             self.observer.publish(snapshot);
         }
@@ -295,6 +311,7 @@ pub struct RunModel {
     debug_knowledge: Option<Arc<crate::knowledge::LoadedKnowledge>>,
     debug_assessment: Option<hbs_hilbench::DebugAvailability>,
     live_runs: Vec<(RunId, debug::LiveRun)>,
+    selected_results: std::collections::HashMap<u64, results::SelectionEntry>,
 }
 
 impl RunModel {
@@ -331,6 +348,7 @@ impl RunModel {
             debug_knowledge: None,
             debug_assessment: None,
             live_runs: Vec::new(),
+            selected_results: std::collections::HashMap::new(),
         };
         match Store::open(directory, &model.workspace) {
             Ok((store, saved)) => {
@@ -386,6 +404,7 @@ impl RunModel {
         }
         self.observer.publish(RunSnapshot {
             records: self.records.clone(),
+            results: self.result_snapshots(),
             storage_error: self.storage_error.clone(),
             debug_support: self.debug_support(),
         });
@@ -888,6 +907,7 @@ impl RunModel {
             self.stop_observing();
         }
         let record = self.records.remove(index);
+        self.selected_results.remove(&id.0);
         self.live_runs.retain(|(key, _)| *key != id);
         self.publish();
         Ok(record)
