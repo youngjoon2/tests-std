@@ -1725,3 +1725,161 @@ ProposedUnverified 상태를 지우지 않는다. Confirmed 값은 없다.
 호출자는 RESULT의 수·순서가 실행 입력과 같음, 파일의 실행 귀속이 확인됨,
 capability의 실행 파일 동일성을 모델이 검증함, 해시 일치가 실제 연동 완료임,
 여러 줄 셀·Batch/include/FUNC의 식별 의미가 확정됨을 가정하면 안 된다.
+
+## 19. 저장된 파일의 hilbench 검사 서비스 (T099 r2 추가 제안)
+
+`hbs_project::inspection`은 저장 파일 하나의 제한된 정적 검사를 요청하고, 요청
+당시 revision과 관찰한 바이트에 결과를 묶어 보관한다. Studio 검사인
+`DerivedModel`은 그대로다. 두 진단 목록을 합치거나 같은 행의 진단을 병합하지
+않는다. 검사 진단의 `source()`는 항상 `hilbench 검사(inspect)`다(문서 02 §5·§6,
+문서 04 §3). 실제 hilbench 연동은 **미검증**이다.
+
+### 19.1 소유권과 호출 순서
+
+1. 기존 프로젝트의 `RunService` 엔터티에서 `inspections(cx)`를 부른다. 같은 실행
+   서비스에서는 항상 같은 `Entity<InspectionService>`를 반환한다. 이 생성은
+   연결·저장·검사를 하지 않는다. 검사는 `RunModel`이 소유한 기존 세션을 사용한다.
+2. `track(InspectionDocument::Csv(open_document), cx)` 또는
+   `track(InspectionDocument::Authoring(open_authoring), cx)`로 문서를 등록하고
+   반환한 `DocumentId`를 보관한다. 같은 문서의 반복 등록은 같은 자리를 쓴다.
+3. 지식 공급의 현재 `LoadedKnowledge`를 `set_knowledge(Some(loaded), cx)`로 전달한다.
+   지식이 없어지면 None을 전달한다. 검사 서비스가 지식을 다시 조회하지 않는다.
+4. 엔터티를 관찰하고 `state(&id)`의 준비된 값을 읽는다. 문서 변경과 실행 서비스
+   통지 때 사전 판정을 갱신한다. 외부 파일 변경을 새로 확인하거나 주입 상대의
+   상태를 바꾼 때는 `refresh(&id, cx)`를 명시적으로 부른다. 폴링은 없다.
+5. 사용자 검사 동작은 `request(&id, cx)`다. 같은 문서에 요청이 진행 중이면 즉시
+   `InProgress`, 등록되지 않았으면 `NotTracked`로 거절한다. 요청을 줄 세우지 않는다.
+   다른 사전 조건은 송신 직전 백그라운드에서 다시 확인하며, 거절은 상태에 게시한다.
+6. 닫힌 문서는 `untrack(&id, cx)`로 해제한다. 등록은 문서 엔터티를 보관한다.
+   결과는 메모리에만 있고 서비스/앱을 다시 열면 없다. 원격 취소·재전송은 없다.
+
+저장과 검사는 **두 명시적 동작**이다. 화면의 “저장 후 검사”는 기존 문서의
+`DocumentCommand::Save`(형식 문서도 같은 명령)를 제출하고 성공 receipt를 확인한
+후, 현재 게시 상태를 대상으로 `request`를 부른다. 저장 실패·충돌이면 검사를
+요청하지 않는다. 저장 중 추가 편집이 남아 있으면 검사가 다시 미저장으로 막힌다.
+검사 서비스는 저장을 호출하지 않는다(I9).
+
+### 19.2 조건과 원래 이유
+
+`InspectionAvailability`는 Checking / Available / Unavailable다. Checking은
+사전 판정이 아직 준비되지 않았다는 뜻이다. `InspectionUnavailable`은 다음과 같다.
+
+| 갈래 | 의미 |
+|---|---|
+| Connection(ConnectionSnapshot) | 연결 없음·끊김·driver 해제 등 현재 연결 상태와 사건 그대로 |
+| Client(Unavailable) | 접점 7의 검사 도구/경로 사유, 요청 경로, 도구 목록 전체와 contracts 그대로 |
+| Source(RunError) | 기존 저장본·바깥 변경·형식 조건의 원래 오류 그대로 |
+| InProgress | 그 문서의 요청이 보내기 준비 또는 응답 처리 중. 중복 요청은 보내지 않음 |
+| NotTracked | 등록하지 않은 문서 정체성 |
+| ServiceClosed | 실행 서비스 소유자가 해제되어 조작을 전달/완료할 수 없음 |
+
+CSV는 기존 `start_availability`와 같은 내부 `saved_document_bytes`를 사용한다.
+관찰했던 저장 바이트와 문서가 다르면 UnsavedChanges(“저장하지 않은 편집 있음:
+저장 후 검사”), 디스크가 바뀌었으면 ExternalChange(원래 Detection)다. 형식 문서는
+실행과 같은 `authoring_inputs`를 사용한다. dirty는 UnsavedSource, 계획 오류는
+NoPlan, Matches가 아닌 산출물은 Artifact(동일 관찰), 원천 바깥 변경은 SourceChanged다.
+그 후 생성 CSV에도 같은 저장본 검사를 한다. 실행 중 job의 존재나 실행 기록 저장소
+상태는 검사 차단 조건이 아니다. CLI 검사·다른 도구·Studio 결과로 대신하지 않는다.
+
+접점 7의 `inspect_availability`를 통해 송신 없는 도구·경로 판정을 얻는다.
+`request`도 `Session::inspect`가 다시 판정한다. 미리 표시한 Available은 예약이나
+이후 송신 성공의 보장이 아니다. 변경 감지는 요청 때 다시 한다.
+
+### 19.3 보내기·응답 처리와 재연결
+
+백그라운드 `RunModel::inspection_availability(&InspectionTarget)`와
+`request_inspection(&InspectionTarget, Option<&LoadedKnowledge>)`를 더했다.
+후자는 한 번 보낸 뒤 `PendingInspection`을 반환하므로 모델 borrow가 풀린다.
+중복 요청 관리와 보관은 문서별 서비스가 맡는다. 직접 사용하는 호출자도 문서당
+하나의 진행 요청을 유지해야 한다.
+
+제품 adapter는 기존 `RunService` 조작 큐에서 **보내기까지만** 한다. 그 뒤
+`PendingInspection::complete(&BackgroundExecutor)`는 독립된 Task에서 응답을
+해석하고 T098의 `link_inspection`을 호출한다. 서비스가 이 Task와 게시 작업을
+보유하므로 화면이 상태를 읽지 않는 동안에도 처리가 계속된다. 검사를 기다리는
+동안 job 조회·취소·다른 조작이 가능하며, 반대로 실행 조작이 응답을 기다려도
+이미 보낸 검사의 응답 처리·결과 게시를 막지 않는다. EventDriver는 기존과 같이
+준비·대기·유휴·회수 동안 계속 구동된다.
+
+재연결은 기존처럼 이전 세션을 회수한다. 이미 보낸 검사의 future와 요청 당시
+지식 판정은 이전 세션의 것이다. 그 세션의 응답 또는 전송 종료로 완료되며 새
+세션으로 재전송하지 않는다. 응답이 없으면 임의 결과나 빈 진단을 만들지 않는다.
+서비스를 해제하거나 문서를 untrack하여 대기를 버리는 것도 원격 취소가 아니다.
+응답·전송 종료가 오지 않는 상대에 대한 완료 시간은 보장하지 않는다.
+
+### 19.4 결과·현재성·행 연결
+
+문서마다 `InspectionState`에 마지막 `Arc<RevisionBound<InspectionResult>>` 하나와
+진행 중 요청 하나가 있다. 새 요청을 보내도 이전 결과는 남고, 새 응답을 처리하면
+교체한다. `phase()`는 Idle / InProgress / Result / Unknown이다. Unknown은 원래
+MCP의 NoResponse/Transport를 보존한 결과 불명이다. 응답이 온 busy·모르는 code·
+isError·형태 오류·MCP 거절을 Unknown으로 합치지 않는다.
+
+`requested`는 제출 당시의 stamp이며 `in_progress`를 함께 읽는다. `freshness`는
+현재 문서의 stamp와 마지막 결과를 비교한다. 현재 형식에 생성 계획이 없으면
+Stale이다. 편집·undo·재읽기의 stamp 규칙은 10.4절과 같고, 낡아도 결과를 지우지
+않는다. 같은 바이트가 됐다는 이유로 revision freshness를 Current로 올리지 않는다.
+
+`InspectionResult.source`에는 요청 때 관찰한 디스크 CSV의 path/bytes가 있다.
+형식이면 `authoring`에 원천 path/저장 바이트도 보관한다. 이후 파일 변경으로 이
+바이트를 바꾸지 않는다. `input_notice()`는 요청 뒤 hilbench가 읽기 전의 변화는
+확인할 수 없다는 점과 메모리 보관 수명을 설명한다. 이 기록은 hilbench가 바로
+그 바이트를 읽었다는 증거가 아니다.
+
+`links.original`은 원래 `InspectResponse`(request·outcome·Message·contracts)이고,
+`links.outcome`은 T098이 P4 판정을 적용한 결과다. 진단 순서·중복·위치 원문,
+Truncated/NotTruncated/Unknown, command_samples 원문을 그대로 제공한다.
+`limitation()`은 실패·결과 불명을 포함한 모든 결과에 제한된 검사 범위를 준다.
+빈 errors·NotTruncated·ok:true는 실행 가능, build/HW 준비나 PASS가 아니다.
+
+`InspectionLocatorSupport`는 KnowledgeAbsent / ExecutableMismatch { knowledge,
+connected } / Assessed(SourceLocatorAvailability)다. 요청 당시 지식의 실행 파일
+PathBuf와 연결에 사용한 PathBuf가 같을 때만 capabilities를 판정한다(16.1절과
+같은 규칙). 다르거나 없으면 판정 없이 T098의 Lookup 경로로 가고 별도 이유가 남는다.
+Assessed가 Inspect를 알리지 않으면 원래 capability 사유가 남는다. P4 읽기는
+`SourceLocatorAvailability::read_inspection`을 사용하는 T098에만 맡긴다.
+
+보관한 `result.value.links`는 검사 당시 행만 가리키고 현재 문서 RowId를 갖지 않는다.
+현재 행이 필요하면 **현재 문서의 stamp**를 주어 `state.current_links(&stamp)`를
+읽는다. 새 편집이나 늦은 관찰 통지가 있어도 stamp가 다르면 None이다. 이 별도
+백그라운드 연결은 18절과 같이 바이트가 완전히 같을 때만 current_row를 준다.
+다르면 DifferentBytes와 검사 당시 행만 준다. 원천 `.hbtc` 줄로는 연결하지 않는다.
+행 연결이 준비 중이거나 현재 계획이 없으면 None이다. UI가 보관한 이전 스냅샷도
+반드시 현재 stamp로 확인한다.
+
+### 19.5 비용·주입·시험
+
+파일 읽기·사전 판정·응답 해석·행 연결·큰 결과의 해제는 백그라운드에서 한다.
+포그라운드는 Arc 스냅샷 게시와 상태 통지만 한다. 문서의 갱신 중간값은 합치고
+최신 입력을 준비하며, 오래된 사전 판정이나 연결 결과는 게시하지 않는다.
+사전 판정과 현재 행 연결은 각각 하나의 진행 작업과 교체 가능한 최신 입력을
+갖는다. 현재 행 연결은 실행 조작 큐의 응답 대기와도 독립적으로 게시한다.
+
+`InspectionService::with_backend(Arc<dyn InspectionBackend>, cx)`는 프로세스 없는
+소비자 시험 자리다. backend의 availability와 request는 백그라운드에서 실행한다.
+request는 응답을 기다리지 않고 `PendingInspection`을 반환해야 한다. fixture는
+기존 클라이언트의 `InspectRecord::finish`와 손작성 응답을 사용한다. 제품 조립은
+`RunService::inspections`를 사용하며 주입 상대를 쓰지 않는다.
+
+소비자 fixture는 `crates/hbs_project/fixtures/inspection.rs`다. 테스트 모듈에서
+`hbs_project::inspection::*`와 `hbs_project::knowledge::LoadedKnowledge`를 가져온
+뒤 path 모듈로 포함한다. 검사 결과·거절·P4 판정 타입과 주입에 필요한 원래 메시지·
+MCP 오류 타입은 모델 접점에서 공개하므로 화면이 IO 크레이트에 직접 의존할 필요가
+없다. `tests/inspection_consumer.rs`가 이 가져오기만으로 fixture를 컴파일하고
+요청 기록과 응답 원문·순서·중복을 확인한다.
+
+| fixture | 용도 |
+|---|---|
+| CSV, MIXED | 문자열 중복, TC#/Sequence가 있는 위치, 좌표 없는 위치, 반복 명령 모호 |
+| NOT_TRUNCATED, UNKNOWN_TRUNCATION | 잘림 false와 잘림 필드 없음; MIXED는 true |
+| BUSY, UNKNOWN_CODE, TOOL_FAILURE, INVALID | envelope·모르는 code·isError·형태 오류의 원문 |
+| RPC_REJECTED, Replies::reject | MCP 거절의 원래 Message; 결과 불명과 구분 |
+| LOCATED, CAPABILITIES | 고정 CSV 해시와 Inspect의 P4 제안 |
+| AUTHORING, AUTHORING_CSV | 형식 원천과 생성 CSV의 저장본 |
+| Injected, Replies | 요청을 메모리에 기록하고 respond로 응답/close로 NoResponse를 주입 |
+
+`src/run/tests/inspection_tests.rs`는 이 주입 자리에서 상태를 생성하고 문서 편집으로
+낡음을 만든다. 같은 시험 파일의 실행 모델 상대는 연결 수, 요청 수, job 종료 중
+검사 대기, job 대기 중 검사 게시, 재연결, 저장/형식 조건과 P4 실행 파일 비교를
+확인한다. 실제 hilbench·장비·네트워크·sleep·창은 사용하지 않는다. 클라이언트의
+사전 판정 검증은 접점 7 §17에 있다.

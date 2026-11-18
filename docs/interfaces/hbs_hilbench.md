@@ -991,3 +991,28 @@ BrokenLinesPresent 한계에도 반영한다. header/UTF-8 형태 오류와 행 
 공용 바이트는 `fixtures/result-locator.csv`, 독립 기대값은 `tests/source_locator.rs`,
 실제 대역 실행 파일 시험은 대역 `tests/locator_contract.rs`다. 모든 값은 가짜이며
 대역 README의 고정 값 표를 따른다.
+
+## 17. 송신 없는 검사 사전 판정 (T099 r2 추가 제안)
+
+`Session::inspect_availability(&self, path: &Path) -> Result<(), Unavailable>`는
+9절의 검사 호출이 **보내기 전에** 하는 검사를 수행한다. 준비 여부, 검사 도구의
+사용 가능 여부, Windows 경로 구성요소·작업 폴더 포함 관계, 인자 구성의 순서와
+실패 이유가 `Session::inspect`와 같다. 두 공개 함수는 하나의 비공개 요청 준비
+함수를 공유하며 경로 판독기나 도구 판정을 별도로 만들지 않는다.
+
+이 호출은 프로세스·송신 큐·준비 상태·연결 상태를 바꾸지 않는다. 연결·초기화·
+tools/list·tools/call·파일 IO는 없고, 성공해도 요청을 예약하지 않는다. 실패에는
+기존 `Unavailable`의 reason, workspace, requested_path, tool_list 원문과 검사
+contracts가 그대로 있다. 도구와 연결의 상태는 호출한 순간의 관찰일 뿐이다.
+
+실제 검사 호출의 공개 표면과 동작은 9절 그대로다. `inspect`는 다시 같은 준비
+함수를 거친 뒤 한 번 큐에 넣는다. 사전 판정 성공은 전송 성공·파일 존재·저장본
+일치·검사 완료를 보장하지 않는다. 전송 종료 상태의 해석, 디스크/문서의 대응과
+저장 상태는 호출자 책임이다. 경로 검사는 여전히 글자와 구성요소의 비교이며
+symlink/junction의 물리적 경계 확인이 아니다.
+
+`src/inspect_availability_tests.rs`는 기존 시험 파일을 바꾸지 않고 추가했다.
+기존 시험 전용 상대와 TS-11 감독을 사용하여 준비 전·도구 부재·잘못된 경로의
+이유와 원문을 실제 호출의 거절과 비교한다. 유효 경로를 반복 조회한 뒤에도
+PID·준비 값·종료 상태가 유지되고, 명시적 검사 한 번만 수신되는 것을 확인한다.
+실제 hilbench 연동 검증은 아니다. 새 wire 계약·설정·의존성은 없다.

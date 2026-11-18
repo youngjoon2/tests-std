@@ -26,6 +26,8 @@ pub(super) trait Backend: Send {
     ) -> BoxFuture<'_, Result<Connected, Unavailable>>;
     fn prepare(&mut self) -> BoxFuture<'_, Result<(), Unavailable>>;
     fn feature(&self, feature: Feature) -> Result<(), Unavailable>;
+    fn inspect_availability(&self, path: &Path) -> Result<(), Unavailable>;
+    fn inspect(&mut self, path: PathBuf) -> Result<hbs_hilbench::InspectPending, Unavailable>;
     fn start(
         &mut self,
         input: MockRun,
@@ -119,6 +121,18 @@ impl Client {
 }
 
 impl Backend for Client {
+    fn inspect_availability(&self, path: &Path) -> Result<(), Unavailable> {
+        lock(&self.session)
+            .as_ref()
+            .ok_or_else(|| self.missing())?
+            .inspect_availability(path)
+    }
+    fn inspect(&mut self, path: PathBuf) -> Result<hbs_hilbench::InspectPending, Unavailable> {
+        lock(&self.session)
+            .as_mut()
+            .ok_or_else(|| self.missing())?
+            .inspect(path)
+    }
     fn debug_availability(&self, capabilities: &Capabilities) -> DebugAvailability {
         match lock(&self.session).as_ref() {
             Some(session) => session.debug_availability(capabilities),

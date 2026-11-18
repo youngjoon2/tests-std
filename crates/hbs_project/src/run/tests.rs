@@ -24,6 +24,7 @@ use std::{
 };
 mod debug_tests;
 mod double_contract;
+mod inspection_tests;
 
 const SOURCE: &[u8] = b"\xef\xbb\xbfTC#,Sequence,Command,Params,WindowTime,Description\r\n1,1,FAKE_ONLY,,,fake original\n";
 
@@ -109,6 +110,7 @@ fn summary(passed: Option<bool>) -> Value {
 
 #[derive(Default)]
 struct FakeState {
+    inspections: inspection_tests::InspectionPeer,
     debug: debug_tests::DebugPeer,
     starts: VecDeque<StartOutcome>,
     gets: VecDeque<GetJobOutcome>,
@@ -157,6 +159,12 @@ fn response<R: Send + 'static, O: Send + 'static>(
 }
 
 impl Backend for FakeBackend {
+    fn inspect_availability(&self, path: &Path) -> Result<(), Unavailable> {
+        self.0.lock().unwrap().inspections.available(path)
+    }
+    fn inspect(&mut self, path: PathBuf) -> Result<hbs_hilbench::InspectPending, Unavailable> {
+        self.0.lock().unwrap().inspections.request(path)
+    }
     fn debug_availability(
         &self,
         capabilities: &hbs_hilbench::Capabilities,
@@ -416,6 +424,7 @@ impl Backend for FakeBackend {
 
     fn close(&mut self) -> BoxFuture<'_, Result<(), hbs_rpc::Error>> {
         let mut state = self.0.lock().unwrap();
+        state.inspections.close();
         state.closes += 1;
         if let Some(sender) = state.events.take() {
             let _ =

@@ -10,7 +10,9 @@ mod debug;
 mod debug_bridge;
 pub use debug::*;
 mod events;
+mod inspection;
 mod store;
+pub(crate) use authoring::authoring_inputs;
 pub use authoring::{
     AuthoringRunError, RecordedAuthoringLocation, RecordedAuthoringMap, RecordedAuthoringState,
     RunAuthoringSource,
@@ -504,14 +506,7 @@ impl RunModel {
         if let Some(record) = self.records.iter().find(|r| r.blocks_start()) {
             return Err(RunError::Blocked(record.id));
         }
-        match disk.state() {
-            DiskState::File { contents, .. } if contents.bytes.as_ref() == document.as_bytes() => {}
-            _ => return Err(RunError::UnsavedChanges),
-        }
-        match detect_change(disk) {
-            Detection::Unchanged(_) => {}
-            other => return Err(RunError::ExternalChange(Box::new(other))),
-        }
+        saved_document_bytes(disk, document)?;
         self.session_ready()?;
         self.backend.feature(Feature::Start)?;
         Ok(())
@@ -905,4 +900,23 @@ impl RunModel {
         self.publish();
         self.backend.close().await.map_err(RunError::Close)
     }
+}
+
+/// Shared saved-input rule for runs and inspections. Return the newly observed
+/// disk bytes, never synthesize a saved copy from editor contents.
+pub(crate) fn saved_document_bytes(
+    disk: &DiskSnapshot,
+    document: &Document,
+) -> Result<Arc<[u8]>, RunError> {
+    match disk.state() {
+        DiskState::File { contents, .. } if contents.bytes.as_ref() == document.as_bytes() => {}
+        _ => return Err(RunError::UnsavedChanges),
+    }
+    let observation = detect_change(disk);
+    if let Detection::Unchanged(current) = &observation
+        && let DiskState::File { contents, .. } = current.state()
+    {
+        return Ok(contents.bytes.clone());
+    }
+    Err(RunError::ExternalChange(Box::new(observation)))
 }

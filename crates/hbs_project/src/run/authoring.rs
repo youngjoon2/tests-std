@@ -18,33 +18,8 @@ pub enum AuthoringRunError {
 impl RunModel {
     /// Includes synchronous disk checks; invoke through the background run service.
     pub fn authoring_start_availability(&self, source: &AuthoringSnapshot) -> Result<(), RunError> {
-        if source.dirty {
-            return Err(RunError::Authoring(Box::new(
-                AuthoringRunError::UnsavedSource,
-            )));
-        }
-        let plan = source.plan.as_ref().map_err(|error| {
-            RunError::Authoring(Box::new(AuthoringRunError::NoPlan(error.clone())))
-        })?;
-        if !matches!(source.artifact.state, ArtifactState::Matches) {
-            return Err(RunError::Authoring(Box::new(AuthoringRunError::Artifact(
-                source.artifact.clone(),
-            ))));
-        }
-        match detect_change(&source.disk) {
-            Detection::Unchanged(_) => {}
-            change => {
-                return Err(RunError::Authoring(Box::new(
-                    AuthoringRunError::SourceChanged(Box::new(change)),
-                )));
-            }
-        }
-        let disk = source.artifact.disk.as_ref().map_err(|_| {
-            RunError::Authoring(Box::new(AuthoringRunError::Artifact(
-                source.artifact.clone(),
-            )))
-        })?;
-        self.start_availability(disk, &plan.document)
+        let (disk, document) = authoring_inputs(source)?;
+        self.start_availability(disk, document)
     }
 
     /// Captures both files from one snapshot before the first await and persists both in intent.
@@ -66,7 +41,43 @@ impl RunModel {
     ) -> impl std::future::Future<Output = Result<RunId, RunError>> + use<'a> {
         self.start_authoring_inner(snapshot, input, now, Some(options))
     }
+}
 
+/// Shared source/plan/artifact gates; run-only conditions stay in start_availability.
+pub(crate) fn authoring_inputs(
+    source: &AuthoringSnapshot,
+) -> Result<(&DiskSnapshot, &Document), RunError> {
+    if source.dirty {
+        return Err(RunError::Authoring(Box::new(
+            AuthoringRunError::UnsavedSource,
+        )));
+    }
+    let plan = source
+        .plan
+        .as_ref()
+        .map_err(|error| RunError::Authoring(Box::new(AuthoringRunError::NoPlan(error.clone()))))?;
+    if !matches!(source.artifact.state, ArtifactState::Matches) {
+        return Err(RunError::Authoring(Box::new(AuthoringRunError::Artifact(
+            source.artifact.clone(),
+        ))));
+    }
+    match detect_change(&source.disk) {
+        Detection::Unchanged(_) => {}
+        change => {
+            return Err(RunError::Authoring(Box::new(
+                AuthoringRunError::SourceChanged(Box::new(change)),
+            )));
+        }
+    }
+    let disk = source.artifact.disk.as_ref().map_err(|_| {
+        RunError::Authoring(Box::new(AuthoringRunError::Artifact(
+            source.artifact.clone(),
+        )))
+    })?;
+    Ok((disk, &plan.document))
+}
+
+impl RunModel {
     fn start_authoring_inner<'a>(
         &'a mut self,
         snapshot: &AuthoringSnapshot,
