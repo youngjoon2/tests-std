@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-18 16:20 | Instruction-Rev: 13 | main@c99e3d5 | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-18 16:22 | Instruction-Rev: 13 | main@c99e3d5 | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
@@ -24,7 +24,7 @@ updated: 2026-11-18 16:20 | Instruction-Rev: 13 | main@c99e3d5 | origin: 동기 
 | 세션 | 종류 | pane | 작업 폴더 | 지금 | last_seq |
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
-| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | 초안 담당. 설정 창 2차 초안(16:3x) | - |
+| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | 초안 담당. 설정 창 2차 초안 끝(16:3x). 대기 | - |
 | reviewer-hbstudio-3 | claude | w1:p9 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-3`) | UI(dev-b) 짝. T100 r3를 지켜본다 | - |
 | reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | 코어(dev-a) 짝. T077 r2 리뷰 중(옮겨 받음). 다음: T101 | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T102 r2 (감독 한도, 16:19). T104는 리뷰 중 | 2172 |
@@ -37,6 +37,7 @@ updated: 2026-11-18 16:20 | Instruction-Rev: 13 | main@c99e3d5 | origin: 동기 
 | T102 | 감독 한도 시험이 CPU 둘 묶음과 부하에서 넘치지 않게(시험 코드만: `hbs_rpc`·대역의 감독. 진짜 멈춤은 잡는다) | dev-a | r2 작업 중(16:19. 대역 회수 대기 10초와 그 진단, 대역 상한의 여유) | task/T102-deadline-tests | 보고 → 리뷰(reviewer-hbstudio-2, 가벼운) |
 | T104 | 문제 목록 패널 1차(새 `hbs_view_problems`, 하단. Studio 검사와 hilbench 검사를 출처별로, 낡음·잘림·제한, 행으로 보내기, 저장 후 검사. 등록은 조립) | dev-a | 리뷰 중(r1 6331018, 16:19. reviewer-hbstudio-2 START. main이 움직여 판정 전 재게이트) | task/T104-problems-panel | 리뷰 → 병합 |
 | T105 | M2-C 슬롯 편집 화면 1부: 값 편집(행 칸, Params 쌍, 슬롯 창), 미리보기·반영·영향 화면, 실행 취소(`hbs_view_slot`, `hbs_project`에 catalog 읽기 하나. 닫기 확인 잇기는 조립 3차) | dev-b | r2 작업 중(16:19. r1 막힘: 형식 원천 오류 갈래 넷의 원인 타입이 hbs_script. 결정: 갈래마다 문구와 원문만, fix-r2) | task/T105-slot-edit | 보고 → 리뷰(reviewer-hbstudio-3, 전체) |
+| settings-2 | 설정 창 2차(Zed 기준: 검색, 경고 배너, 왼쪽 범주, 항목별 컨트롤과 기본값, 창 안의 키. `hbs_view_settings`. 실행 파일의 키 잇기는 조립 3차) | dev-b | 지시서 초안 있음(reviewer-hbstudio-1, `notes\drafts\settings-window-2-brief.md`) | - | T105 r2 보고 뒤 → 리뷰(reviewer-hbstudio-3, 전체) |
 | M2-C2 | 슬롯 편집 화면 2부: 구조 명령(넣기·지우기·복제·이동·번호·새 슬롯/TC) | dev-b | 지시서 초안 있음(`notes\drafts\M2C2-brief.md`) | - | M2-C 뒤 → 리뷰(reviewer-hbstudio-3, 전체) |
 
 ## 리뷰 대기열
