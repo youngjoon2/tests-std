@@ -513,3 +513,53 @@ UTF-8 검사 실패는 기존 ParseError다. 이 API를 다른 형식에 쓰는 
 속성 시험으로 전체 원문 분할·Document와의 물리 줄/셀 일치를 확인한다. 기존
 Document 시험의 기대값은 바꾸지 않았다. 소비 fixture는
 `crates/hbs_hilbench/fixtures/result-*.csv` 및 그 README에 있다.
+
+## 12. 재사용하는 외부 참조 조회 색인 (T098 r2 추가 제안)
+
+`Document::lookup_index() -> RowLookupIndex<'_>`는 같은 불변 문서에 대한 여러 참조를
+조회할 때 한 번 만든다. 기존 `Document::lookup`의 공개 표면과 의미는 그대로다.
+색인을 만들고 참조를 조회하는 일은 모델의 백그라운드 작업에서 한다.
+
+`RowLookupIndex::lookup(ExternalReference) -> IndexedLookup`의 참조 읽기는 기존 조회와
+같은 내부 함수다. 상위 모듈은 번호를 읽거나 공백을 다듬지 않고, 인용을 푼 문자열을
+그대로 준다. ASCII 이름 비교, alias 미해석, 번호·명령의 모든 미확정 사유도 같다.
+
+| 반환형 | 보장 |
+|---|---|
+| `IndexedRowLookup::Exact { slot, row }` | 기존 Exact와 같은 행 |
+| `Ambiguous { slot, candidates: Arc<[RowId]> }` | 후보 전부, 파일 순서, 첫 후보 선택 없음 |
+| `SlotOnly { slot, rows: Arc<[RowId]> }` | 기존 슬롯 행 전부, 파일 순서 |
+| `NotFound` | 기존 조회와 같은 슬롯 부재 |
+| `IndexedLookupError::UnresolvedReference { problems }` | 기존 참조 읽기 오류와 같은 컬럼·사유·순서 |
+| `Incomplete { observed, unresolved: IndexedUnresolved }` | observed는 부분 관찰이다. 완전한 Exact/NotFound 등으로 올리면 안 된다 |
+
+`IndexedUnresolved::iter()`는 모든 미확정 행을 파일 순서로 대여한다. `len()`과
+`is_empty()`는 후보를 열거하지 않는다. 결과의 행 ID는 색인을 만든 Document에만
+쓴다. 편집·재파싱한 다른 문서에 색인을 재사용하지 않는다. 색인은 문서를 빌리고,
+반환된 DTO는 공유 목록을 소유하므로 DTO와 함께 해당 문서도 보관해야 한다.
+
+`IndexedRowLookup::materialize()`와 `IndexedLookupError::materialize()`는 기존
+`RowLookup`·`LookupError`로 명시적으로 복사한다. 결과의 의미·후보 순서는 기존
+조회와 같다. 여러 참조의 연결을 준비할 때는 이 복사를 하지 않고 공유 DTO를 보관한다.
+
+### 12.1 비용과 구현 경계
+
+색인은 원본을 한 번 순회하여 완전한 슬롯·명령별 후보를 만든다. 번호가 미확정인
+행은 읽힌 번호에 따라 TC만 알려짐 / Sequence만 알려짐 / 둘 다 모름으로 나눈다.
+각 목록은 명령 참조 유무에 따른 두 가지 사유 목록을 갖는다. 완전한 슬롯에서
+명령만 읽지 못한 행은 별도 목록이다. 참조당 관련된 네 목록만 공유하며, iter는
+네 목록을 물리 줄 번호로 병합한다. 다른 TC/Sequence로 확실히 제외되는 행을
+검사하거나 후보 정렬을 다시 하지 않는다.
+
+표준 HashMap의 기대·상각 비용 기준으로, 색인 준비는 원본 바이트 크기에 선형이고
+M개 참조의 조회는 참조 바이트 총량에 선형이다. N행 전체를 M번 순회하지 않는다.
+원본 후보·미확정 목록은 공유되어 결과 보관량도 원본과 참조 수에 선형이다.
+모든 결과의 후보를 실제 열거하거나 materialize하면 별도로 그 출력량에 비례한
+시간·메모리가 든다. 예를 들어 M개 결과가 각각 N개 후보를 표시하면 출력량 자체가
+N*M이다. 이 비용을 입력만의 선형이라고 주장하지 않는다. 해시 충돌의 최악 비용을
+엄격한 선형으로 보장하는 자료구조는 아니다.
+
+`crates/hbs_doc/tests/indexed_lookup.rs`의 고정 seed 속성 시험 두 개(각 256사례)는
+정상·손상 구조와 임의 UTF-8 입력에서 materialize한 결과를 기존 조회와 대조한다.
+부분 번호·명령 미확정의 병합 순서와 반복 모호 조회의 Arc 공유도 별도 시험한다.
+기존 시험 파일은 변경하지 않았다. HC-146·147·149·188·191은 계속 연동 미검증이다.

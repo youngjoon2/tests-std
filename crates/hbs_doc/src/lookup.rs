@@ -1,6 +1,9 @@
 //! External values are decoded upstream; no hilbench response fields or line-number assumptions.
 use std::fmt;
 
+mod indexed;
+pub use indexed::*;
+
 use crate::{
     Column, Document, Input, Row, RowId, SlotKey, Uncertainty, has_surrounding_whitespace,
     integer_input,
@@ -91,27 +94,9 @@ impl Document {
     /// Known mismatching TC/Sequence excludes a row. All other unreadable identities block a
     /// complete answer, even if the command appears different (slot existence is also unknown).
     pub fn lookup(&self, reference: ExternalReference<'_>) -> Result<RowLookup, LookupError> {
-        let tc = integer_input(reference_input(reference.tc), false);
-        let sequence = integer_input(reference_input(reference.sequence), false);
-        let mut problems = Vec::new();
-        let tc_value = field_value(&tc, Column::Tc, &mut problems);
-        let sequence_value = field_value(&sequence, Column::Sequence, &mut problems);
-        let command = reference
-            .command
-            .map(|value| command_name(reference_input(value)));
-        if let Some(Err(reason)) = command {
-            problems.push(LookupProblem {
-                column: Column::Command,
-                reason,
-            });
-        }
-        let (Some(&tc), Some(&sequence)) = (tc_value, sequence_value) else {
-            return Err(LookupError::UnresolvedReference { problems });
-        };
-        if !problems.is_empty() {
-            return Err(LookupError::UnresolvedReference { problems });
-        }
-        let slot = SlotKey { tc, sequence };
+        let (slot, command) = read_reference(reference)
+            .map_err(|problems| LookupError::UnresolvedReference { problems })?;
+        let SlotKey { tc, sequence } = slot;
         let mut rows = Vec::new();
         let mut candidates = Vec::new();
         let mut unresolved = Vec::new();
@@ -128,7 +113,7 @@ impl Document {
             if known_slot {
                 rows.push(row.id);
             }
-            if let Some(Ok(command)) = command {
+            if let Some(command) = command {
                 match row.command_name() {
                     Ok(name) if known_slot && name.eq_ignore_ascii_case(command) => {
                         // HC-188: no Unicode folding/normalization and no alias catalog here.
@@ -170,6 +155,32 @@ impl Document {
             })
         }
     }
+}
+
+fn read_reference(
+    reference: ExternalReference<'_>,
+) -> Result<(SlotKey, Option<&str>), Vec<LookupProblem>> {
+    let tc = integer_input(reference_input(reference.tc), false);
+    let sequence = integer_input(reference_input(reference.sequence), false);
+    let mut problems = Vec::new();
+    let tc_value = field_value(&tc, Column::Tc, &mut problems);
+    let sequence_value = field_value(&sequence, Column::Sequence, &mut problems);
+    let command = reference
+        .command
+        .map(|value| command_name(reference_input(value)));
+    if let Some(Err(reason)) = command {
+        problems.push(LookupProblem {
+            column: Column::Command,
+            reason,
+        });
+    }
+    let (Some(&tc), Some(&sequence)) = (tc_value, sequence_value) else {
+        return Err(problems);
+    };
+    if !problems.is_empty() {
+        return Err(problems);
+    }
+    Ok((SlotKey { tc, sequence }, command.and_then(Result::ok)))
 }
 
 fn command_name(input: Input<&str>) -> Result<&str, LookupUncertainty> {
