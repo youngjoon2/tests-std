@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-19 08:36 | Instruction-Rev: 13 | main@7d7214a | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-19 08:44 | Instruction-Rev: 13 | main@7d7214a | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
@@ -24,8 +24,8 @@ updated: 2026-11-19 08:36 | Instruction-Rev: 13 | main@7d7214a | origin: 동기 
 | 세션 | 종류 | pane | 작업 폴더 | 지금 | last_seq |
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
-| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | 초안과 리뷰(리뷰어 둘 체제). 쉬는 중(08:35 M6-2a 초안 끝) | - |
-| reviewer-hbstudio-3 | claude | w1:p9 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-3`) | 리뷰와 초안(리뷰어 둘 체제). T113 PASS(08:36 병합). 다음: T115·T116 리뷰 | - |
+| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | 초안과 리뷰(리뷰어 둘 체제). 조립 4차 초안 중. 다음: AI-1c-2 리뷰 | - |
+| reviewer-hbstudio-3 | claude | w1:p9 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-3`) | 리뷰와 초안(리뷰어 둘 체제). AI-1c-2 초안 끝(08:44). 다음: T115·T116 리뷰 | - |
 | reviewer-hbstudio-2 | - | (w1:p5 없음) | - | 11-19 밤사이 herdr가 다시 뜨며 창이 없어졌다. 다시 열지 않는다(사용자 결정 08:0x) | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T116 r1 (M6-2a, 08:35). T113 r2는 리뷰 중 | 62 |
 | dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T115 r1 (M6-1 실행 패널, 08:18). 08:1x에 다시 띄움 | 41 |
@@ -37,6 +37,7 @@ updated: 2026-11-19 08:36 | Instruction-Rev: 13 | main@7d7214a | origin: 동기 
 | T115 | M6-1 실행 패널 1차(새 `hbs_view_run`, 뷰만: 시작과 확정 입력, 기록 목록과 진행 원문 값, 대기 표시, 취소 한 번·멈춤·해소·다시 관찰. 견본은 메모리 상대) | dev-b | 작업 중(08:18, 기준 298fc41, seq 41. 초안 reviewer-hbstudio-1) | task/T115-run-panel | 보고 → 리뷰(reviewer-hbstudio-3, 전체) |
 | T116 | M6-2a 결과 단계의 사람 문구와 실행 조작의 RESULT 요청(`hbs_project`: 결과 모듈, run_control에 고르기·다시 읽기·다시 잇기 더하기. 새 메서드와 새 타입으로만) | dev-a | 작업 중(08:35, 기준 298fc41, seq 62. 초안 reviewer-hbstudio-1) | task/T116-result-text | 보고 → 리뷰(reviewer-hbstudio-3) |
 | M6-2b | 실행 패널 2차: 결과 단계로 가는 길(뷰만. 다섯 단계를 문서 05 §5 순서로, RESULT 고르기·다시 읽기·다시 잇기, 행·증거로 이동) | - | T115와 T116 뒤 초안(차례상 reviewer-hbstudio-3이 쓰고 reviewer-hbstudio-1이 리뷰) | - | - |
+| AI-1c-2 | AI 대화 패널 1차 2부(`hbs_view_conversation`: 범위 첨부·여러 첨부, 도구 카드 상세, 원문 사건 보기, 열 때 지식 상세, 대화 오류의 사람 문구, T113 경미 F1·F2) | dev-a | 지시서 초안 있음(`notes\drafts\AI-1c-2-brief.md`, reviewer-hbstudio-3, 08:44). 기준 7d7214a. T116 다음 | - | 리뷰(reviewer-hbstudio-1, 전체) |
 
 ## 리뷰 대기열
 | 작업 | 회차 | 커밋 | 요청 | 상태 |
