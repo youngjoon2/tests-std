@@ -8,6 +8,31 @@ use std::{cell::RefCell, fs, future::Future, path::Path, rc::Rc, time::Duration}
 mod derived_integration;
 mod slot_commands;
 
+#[test]
+fn catalog_reader_preserves_supplied_arc_and_absence() {
+    use hbs_catalog::{Command, Evidence, Knowledge, Versions};
+    let cx = TestAppContext::single();
+    let project = cx.update(|cx| cx.new(|cx| Project::new(PathBuf::from("fake"), cx)));
+    let catalog = Arc::new(Catalog::new(
+        Versions {
+            runner: Knowledge::NotProvided,
+            catalog: Knowledge::NotProvided,
+            kb: Knowledge::NotProvided,
+        },
+        vec![Command::new("FakeCommand", Evidence::Confirmed)],
+    ));
+    // T105 decision 3: read the exact supplied Arc, not a reconstructed catalog.
+    cx.read(|cx| assert!(project.read(cx).catalog().is_none()));
+    cx.update(|cx| {
+        project.update(cx, |project, cx| {
+            project.set_catalog(Some(catalog.clone()), cx);
+            assert!(Arc::ptr_eq(project.catalog().unwrap(), &catalog));
+            project.set_catalog(None, cx);
+            assert!(project.catalog().is_none());
+        });
+    });
+}
+
 struct Tree {
     root: PathBuf,
 }

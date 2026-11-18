@@ -82,9 +82,10 @@ pub(crate) fn row(
     style: UiStyle,
     appearance: Entity<UiAppearance>,
     frame: Rc<RefCell<SlotFrame>>,
-    highlighted: bool,
-    collapsed: bool,
+    flags: (bool, bool),
+    owner: gpui::WeakEntity<crate::SlotPanel>,
 ) -> AnyElement {
+    let (highlighted, collapsed) = flags;
     let annotation = if row.kind == SlotRowKind::Slot && collapsed {
         row.collapsed_annotation.clone()
     } else {
@@ -117,6 +118,7 @@ pub(crate) fn row(
             SlotRowKind::TestCase | SlotRowKind::Unplaced => 0.,
             SlotRowKind::Slot => 1.,
             SlotRowKind::Row => 2.,
+            SlotRowKind::Param | SlotRowKind::ParamEnd => 3.,
         })))
         // ux §9: reserve the highlight rail so selection cannot shift cells.
         .border_l(px(3.))
@@ -162,6 +164,9 @@ pub(crate) fn row(
         ("description", &row.description, 14.),
     ] {
         if let Some(value) = value {
+            let owner = owner.clone();
+            let kind = row.kind;
+            let expected = row.clone();
             content = content.child(
                 div()
                     .id((name, index))
@@ -173,7 +178,37 @@ pub(crate) fn row(
                     .child(
                         TruncatedLabel::new((name, index), value.clone(), appearance.clone())
                             .content_style(true),
-                    ),
+                    )
+                    .on_click(move |event, window, cx| {
+                        if event.click_count() != 2 {
+                            return;
+                        }
+                        let _ = owner.update(cx, |panel, cx| {
+                            if !panel
+                                .visible()
+                                .and_then(|visible| visible.rows.get(index).cloned())
+                                .is_some_and(|current| Arc::ptr_eq(&current, &expected))
+                            {
+                                return;
+                            }
+                            panel.choose_index(index, window, cx);
+                            use crate::panel::editing::EditIntent;
+                            match (kind, name) {
+                                (SlotRowKind::Row, "params") => panel.toggle_params(window, cx),
+                                (SlotRowKind::Row, "command") | (SlotRowKind::Param, "params") => {
+                                    panel.edit_selected(EditIntent::Primary, window, cx)
+                                }
+                                (SlotRowKind::Row, "window-time")
+                                | (SlotRowKind::Param, "command") => {
+                                    panel.edit_selected(EditIntent::Secondary, window, cx)
+                                }
+                                (SlotRowKind::Row, "description") => {
+                                    panel.edit_selected(EditIntent::Description, window, cx)
+                                }
+                                _ => {}
+                            }
+                        });
+                    }),
             );
         }
     }
