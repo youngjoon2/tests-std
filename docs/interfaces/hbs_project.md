@@ -1605,3 +1605,123 @@ UI는 details를 보관하고 OpenFailure::login_requirement(&details)를 호출
 T040/T056 감독을 쓰며 `examples/agent_launch_peer.rs`는 개발 전용 네이티브 대역이다.
 Cargo test가 빌드한 exe를 시험의 target 하위에 복사해 argv 수정 없이 실행한다.
 가짜 계획 파일은 exe 옆에 두며 실제 에이전트·환경·로그인 파일을 읽지 않는다.
+
+## 18. RESULT·검사 오류의 실행 당시 행 연결 (T098 r2 추가 제안)
+
+`hbs_project::rowlink`는 호출자가 준 RESULT와 검사 응답을 별도로 보관한 실행·검사
+당시 CSV 바이트의 행에 잇는다. 파일 취득, 검사 호출·보관 서비스, 화면 이동,
+진행/P1 연결, `.hbtc` 원천 위치 연결은 이 표면에 없다. **연동 미검증**이며
+`integration_notice()`와 `contracts: Vec<LinkContract>`를 결과와 함께 표시한다.
+
+### 18.1 입력·백그라운드 작업·원문
+
+- `link_results(&BackgroundExecutor, ResultLinkRequest) -> Task<Result<ResultLinks, InvalidContractId>>`
+- `link_inspection(&BackgroundExecutor, InspectionLinkRequest) -> Task<InspectionLinks>`
+
+두 진입점은 동기 계산을 하지 않고 실행기에 작업을 보낸다. 요청은 작업이 소유하며,
+해석·SHA-256·현재 바이트 비교·조회 색인 준비·행 연결은 모두 그 작업 안에서 끝낸다.
+파일·프로세스·네트워크 IO나 에디터 변경은 없다. 결과 게시·수명은 호출자가 맡는다.
+
+RESULT 요청에는 `result_bytes`, 해당 `Arc<RunRecord>`, 선택적인 P4 판정 `availability`,
+선택적인 현재 `Arc<Document>`가 있다. 실행 당시 바이트는 `run.source.bytes`다.
+그 RESULT가 그 실행의 것이라는 것은 호출자의 주장일 뿐이며 `association_notice()`로
+명시한다(HC-122·177). 원본 RESULT 전체, T092의 줄·셀·문제·형태 오류·한계를 `file`에
+보존한다. `links`는 `file.parts`와 같은 길이·순서다. BOM/Undecoded는 None이고,
+각 Line은 연결 결과 또는 잇지 않은 이유가 있다. 이것은 원본 TC의 행 순서 대응이 아니다.
+`Err(InvalidContractId)`는 T092의 고정 근거 ID 정의 오류이며 파일의 형태 오류는
+`file.shape_errors`에 있다.
+
+검사 요청에는 요청 당시 저장 바이트 `saved_bytes`, 원래 `InspectResponse`, 선택적인
+동일 실행 파일의 `availability`와 현재 문서가 있다. 원래 응답은 `original`에 남고,
+새 P4 판정을 적용한 `outcome`을 사용한다. `status=Read`이면 `links`는 errors와 같은
+길이·순서다. 문자열 오류는 TextDiagnostic이다. 응답 거절·형태 오류면 ResponseFailed,
+전송 실패처럼 응답이 없으면 ResponseMissing이고 links는 비어 있다. 원래 오류와
+원문은 outcome/original에 남는다. 빈 목록은 통과나 오류 없음으로 승격하지 않는다.
+
+### 18.2 입력 전체에서 한 가지 연결 경로
+
+RESULT는 Results, 검사는 Inspect의 판정으로 `LinkRoute`를 한 번 정한다.
+capabilities가 없으면 Lookup(CapabilitiesNotProvided), 그곳을 알리지 않으면
+Lookup(Reported(원래 SourceLocatorUnavailable))다. 잘못된 capability의 원문도
+availability에 남는다. 응답에 같은 이름의 키가 보인다는 이유로 P4를 켜지 않는다.
+RESULT의 기대 헤더는 같은 판정의 `ResultHeader::from_availability`를 쓴다.
+
+Lookup 경로는 접점 1 §12의 색인을 한 번 만든 뒤 원래 tc·sequence·command를 그대로
+넘긴다. 결과는 `RowLink::Lookup(IndexedLookup)`이며 정확/모호/슬롯까지/없음과
+LookupError의 부분 관찰·미확정 사유를 유지한다. 검사 TC#나 Sequence가 없으면
+LocationMissing이다. 기존 line은 쓰지 않고 빈 문자열·0으로 채우지 않는다(HC-166).
+이 경로에는 `route.limitation()`의 “hilbench가 같은 바이트를 읽었는지 확인할 수 없다
+(P4 없음)”를 함께 표시한다.
+
+P4 경로에서는 입력 바이트 전체의 SHA-256을 sha2 =0.10.9로 한 번 계산하여
+`source.local_sha256`에 소문자 16진수로 둔다. BOM·CRLF를 포함해 바이트를 바꾸지 않는다.
+RESULT의 받은 해시는 run.summary_evidence.response를 접점 10의 Message로 읽고,
+run.snapshot과 같은 availability로 read_summary한 결과에서만 얻는다. 원래 요약
+응답·실행 기록은 run에, 다시 읽은 outcome/source/contracts는 summary에 보존한다.
+검사는 read_inspection의 source에서 얻는다. 이들 응답의 필드 문법을 모델에서
+재구현하지 않는다.
+
+| 상태/행 조건 | 결과 |
+|---|---|
+| 해시 같음 + 유효 SourceLine + Data 행 | SourceLine { row, different, unavailable }: 줄 번호로 정확 |
+| 해시 다름 | HashMismatch: 실행된 바이트가 보관한 바이트와 다름 |
+| 해시 필드 없음 | HashMissing(NotProvided) |
+| 요약 아직 없음/이전 시도/대기 | HashMissing(SummaryAbsent), 원래 ResultState 보존 |
+| 요약 기능 사용 불가 | HashMissing(SummaryUnavailable), 원래 이유 보존 |
+| 요약 원문 없음/조회 job 없음 | SummaryResponseMissing / SummaryJobMissing |
+| 요약 JSON-RPC 해석 실패/요약 응답 실패 | SummaryInvalidMessage / SummaryFailed, 원문과 해석 오류 보존 |
+| 줄 번호 없음/RESULT의 잘못된 SourceLine 셀 | SourceLineMissing / InvalidSourceLine |
+| 줄 번호 범위 밖(기계 정수 한도 초과 포함) | SourceLineOutOfRange; 원래 숫자 글자 보존 |
+| 헤더·주석·빈 줄·미확정 구역 | SourceLineNotData(원래 LineKind/미확정 사유) |
+| 보관한 CSV가 비 UTF-8 | InvalidSource(원래 ParseError), bytes 보존 |
+
+어느 P4 실패에서도 조회 색인을 만들거나 Lookup으로 대신하지 않는다. Data 행의
+TC#·Sequence·명령의 인용을 푼 글자가 보고한 글자와 다르면 different에 해당 Column을
+둔다. source의 셀을 읽을 수 없으면 unavailable이며 일치로 간주하지 않는다. 검사에서
+제공하지 않은 필드는 비교하지 않는다. 양쪽 원문은 file 또는 original/outcome과
+source.row(row).raw에 있고, 어느 쪽도 수정하지 않는다. 명령 대소문자 동등성으로
+이 글자 어긋남을 지우지 않는다. 줄 번호 연결 자체는 계속 정확이다.
+
+RESULT Header/Broken/Unbound/NonRow와 형태 오류 파일은 연결하지 않는다. T092의
+원래 문제·형태 오류와 원문을 함께 읽어야 한다. RESULT의 Result·Details·ReasonCode는
+해석하지 않는다. 해시가 같다는 것은 hilbench가 그렇게 알렸다는 의미이며 실제 실행
+검증·HW PASS로 올리지 않는다(HC-236·240).
+
+### 18.3 보관본 행과 현재 문서의 행
+
+`LinkSource`는 독립 해석한 Document와 원래 bytes를 소유한다. 반환 RowId는 그
+Document 안에서만 사용한다. `source.row(id)`는 물리 줄 번호·줄 원문(줄바꿈 포함)과
+선택적인 current_row를 준다. LookupError::Incomplete의 관찰·미확정 RowId도 같은
+문서로 조회하며 완전한 답으로 표시하지 않는다.
+
+현재 문서가 주어지고 bytes가 완전히 같을 때만 SameBytes이고, 같은 물리 줄의
+현재 문서 RowId를 제공한다. 서로 다른 파싱/편집 세션의 ID를 비교하지 않는다.
+한 바이트라도 다르면 DifferentBytes이며 “지금 문서와 다름: 실행 당시 행만”이다.
+주지 않았으면 NotProvided이며 현재 행은 없다. 현재 문서 Arc를 함께 보관하므로
+current_row는 요청 때 제공한 그 스냅샷의 ID다. 뒤의 편집에 자동 추적하거나 현재
+선택을 옮기지 않는다. 이 바이트 동등성은 기존 revision freshness 판정을 바꾸지 않는다.
+
+### 18.4 비용·근거·소비자 fixture
+
+해석·해시·현재 비교는 바이트 크기에 선형이다. Lookup은 원본 색인 한 번과 참조별
+기대 선형 조회를 사용한다(접점 1 §12). 후보·미확정 목록을 공유하고 원문 행도
+source에서 대여하므로 준비 과정에서 원본 N행×결과 M행 복사·순회를 하지 않는다.
+화면이 모든 후보를 열거하거나 materialize하는 비용은 그 출력량에 별도로 비례한다.
+P4의 물리 줄 접근은 배열 조회이며 번호를 줄 수보다 큰 값으로 잘라 맞추지 않는다.
+TC#·Sequence·명령의 비교값도 원본 준비 때 한 번 읽어 공유한다. 열 수가 깨진 원본
+행을 여러 결과가 가리켜도 매번 그 행의 전체 셀 목록을 다시 훑지 않는다.
+
+contracts는 HC-123, 원본 읽기 근거, 해당 P4 read의 contracts, T092의 evidence,
+Lookup 경로의 ROW_LOOKUP_ASSUMPTIONS를 모은다. 중복 HC ID는 하나로 두며 P4의
+ProposedUnverified 상태를 지우지 않는다. Confirmed 값은 없다.
+
+소비자 바이트 fixture는 `crates/hbs_project/fixtures/rowlink.rs`다. 같은 슬롯의 반복
+명령, 원본 해시, 9열 RESULT, P4 RESULT와 capability가 있다. 입력은 모두 가짜다.
+`src/rowlink/tests.rs`는 공개 백그라운드 진입점, 연결 갈래·원문·근거·현재 ID를
+검증한다. SHA-256은 NIST의 공개 abc 벡터로 먼저 확인하고, 고정 TC 및 BOM/CRLF
+바이트의 기대 해시는 제품 구현과 별개인 .NET SHA256으로 계산했다. 실제 hilbench,
+장비, 네트워크, sleep과 창은 이 시험에 없다.
+
+호출자는 RESULT의 수·순서가 실행 입력과 같음, 파일의 실행 귀속이 확인됨,
+capability의 실행 파일 동일성을 모델이 검증함, 해시 일치가 실제 연동 완료임,
+여러 줄 셀·Batch/include/FUNC의 식별 의미가 확정됨을 가정하면 안 된다.
