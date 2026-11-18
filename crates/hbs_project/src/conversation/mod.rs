@@ -1,5 +1,6 @@
 //! One Workspace-owned conversation. IO, ACP and comparison stay in its worker.
 mod backend;
+pub mod launch;
 mod types;
 pub use backend::{BackendCommand, BackendOpen, BackendTurn, ConversationBackend, Updates};
 pub use types::*;

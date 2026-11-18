@@ -10,7 +10,7 @@ pub const MCP_INHERITANCE: &str = "이 에이전트는 사용자 설정의 MCP �
 pub const UNVERIFIED_ISOLATION: &str = "연동 미검증";
 pub const FORMAT_UNDECIDED: &str = "AI가 쓰는 파일 형식 미정(F5, ux.md 10절)";
 
-/// Resolved by assembly (A4). No vendor-dependent defaults or discovery.
+/// Resolved by the settings launch service, or supplied by a test backend.
 #[derive(Clone, Debug)]
 pub struct LaunchRequest {
     pub agent_name: String,
@@ -110,6 +110,13 @@ pub enum OpenFailure {
     Agent(agent::OpenError),
 }
 impl OpenFailure {
+    /// Opening errors only. Ordinary prompt errors never become a login hint.
+    pub fn login_requirement<'a>(
+        &self,
+        details: &'a hbs_agent::launch_line::LaunchDetails,
+    ) -> Option<&'a hbs_agent::launch_line::LoginContext> {
+        self.authentication_required().then_some(&details.login)
+    }
     pub fn authentication_required(&self) -> bool {
         matches!(self, Self::Agent(agent::OpenError { cause: agent::OpenFailure::Acp(e), .. }) if authentication_required(e))
     }

@@ -439,8 +439,6 @@ fn cli_invalid_file_values_and_rejected_edits_keep_raw_bytes() {
     let sandbox = Sandbox::new();
     for raw in [
         r#""relative.exe""#,
-        r#""C:\\FAKE-ONLY\\cli.cmd""#,
-        r#""C:\\FAKE-ONLY\\cli.js""#,
         r#""""#,
         "42",
         "null",
@@ -471,7 +469,7 @@ fn cli_invalid_file_values_and_rejected_edits_keep_raw_bytes() {
             })
         );
         assert_eq!(fs::read(sandbox.path()).unwrap(), input.as_bytes());
-        for rejected in ["relative.exe", "C:\\FAKE-ONLY\\cli.bat", ""] {
+        for rejected in ["relative.exe", ""] {
             assert!(!worker.prepare_edit(
                 SettingKey::CodexCli,
                 Some(&SettingValue::Path(rejected.into()))
@@ -490,6 +488,42 @@ fn cli_invalid_file_values_and_rejected_edits_keep_raw_bytes() {
         ));
         assert_eq!(worker.snapshot.save, SaveState::Saved);
     }
+}
+
+#[test]
+fn cli_non_exe_is_saved_and_unavailable_like_other_executable_paths() {
+    let sandbox = Sandbox::new();
+    sandbox.write(b"{}");
+    let mut worker = sandbox.worker();
+    worker.reload();
+    for (key, name) in [
+        (SettingKey::Claude, "claude.cmd"),
+        (SettingKey::CodexCli, "codex.cmd"),
+    ] {
+        let path = sandbox.0.join(name);
+        fs::write(&path, b"FAKE never executed").unwrap();
+        edit(
+            &mut worker,
+            key,
+            Some(SettingValue::Path(path.to_str().unwrap().into())),
+        );
+        assert_eq!(worker.snapshot.save, SaveState::Saved);
+        worker.reload();
+        assert!(matches!(worker.snapshot.item(key), ItemState::Value(_)));
+        assert_eq!(
+            worker.snapshot.path(key),
+            Some(&PathState::Unavailable {
+                path: Some(path),
+                reason: ".exe 파일만 허용 · .cmd/.bat 실행 안 함".into(),
+            })
+        );
+    }
+    let CodexAvailability::Unavailable { paths } = worker.snapshot.codex_availability() else {
+        panic!()
+    };
+    assert!(paths.iter().any(|(key, _)| *key == SettingKey::CodexCli));
+    let stored = fs::read_to_string(sandbox.path()).unwrap();
+    assert!(stored.contains("codex.cmd") && stored.contains("claude.cmd"));
 }
 
 #[test]

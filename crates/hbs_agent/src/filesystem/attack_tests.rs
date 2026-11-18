@@ -13,6 +13,23 @@ use std::sync::{
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
+#[test]
+fn persistent_home_rejects_reparse_leaf_and_ancestor_without_following() {
+    let tree = Tree::new();
+    let home = tree.root.join("home");
+    fs::create_dir(&home).unwrap();
+    reparse(&home, Some(&tree.outside));
+    for create in [false, true] {
+        let error = persistent_directory(&tree.root, &["home", "nested"], create).unwrap_err();
+        assert_eq!(error.kind, WorkspaceErrorKind::Link);
+        assert_eq!(error.path, home);
+        assert!(!tree.outside.join("nested").exists());
+    }
+    reparse(&home, None);
+    fs::remove_dir(&home).unwrap();
+    tree.finish();
+}
+
 struct Tree {
     base: PathBuf,
     ancestor: PathBuf,
