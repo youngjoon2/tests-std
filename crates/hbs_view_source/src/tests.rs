@@ -187,7 +187,7 @@ impl Fixture {
         let model = workspace.clone();
         let window = app.open_window(size(px(1500.), px(1000.)), move |w, cx| {
             let appearance = cx.new(|cx| UiAppearance::defaults(w, cx));
-            let view = cx.new(|cx| SourceView::new(model, appearance.clone(), w, cx));
+            let view = create(model, appearance.clone(), w, cx);
             let other =
                 cx.new(|cx| TextInput::new(appearance.clone(), InputTextStyle::Content, 0, w, cx));
             Root {
@@ -271,6 +271,79 @@ impl Fixture {
                 .map_or(String::new(), |n| n.text.to_string())
         })
     }
+}
+
+#[test]
+fn factory_shares_appearance_and_repaints_list_and_input() {
+    use hbs_ui::{
+        metrics::FontSize,
+        theme::{Theme, ThemeMode, Token},
+    };
+    let mut f = Fixture::new(&"# fake\n".repeat(100));
+    let appearance = f.root.read_with(&f.cx, |r, _| r.appearance.clone());
+    assert_eq!(
+        f.view.read_with(&f.cx, |v, _| v.appearance.clone()),
+        appearance,
+        "T103 decision 3: create must retain the window's appearance entity"
+    );
+    f.cx.update(|_, cx| {
+        appearance.update(cx, |a, cx| {
+            a.set_mode(ThemeMode::Dark, cx);
+            a.set_fonts(FontSize::new(20).unwrap(), FontSize::new(19).unwrap(), cx);
+        });
+    });
+    f.draw();
+    f.view.read_with(&f.cx, |v, cx| {
+        // T103 acceptance 2: actual list/scrollbar paint uses the shared style.
+        let list = v.list.read(cx);
+        assert_eq!(list.frame().painted[0].1.size.height, px(40.));
+        let bar = list.scrollbar_frame().unwrap();
+        assert_eq!(bar.track.size.width, px(10.));
+        assert_eq!(
+            bar.thumb_background,
+            Theme::Dark.color(Token::ScrollbarThumbBackground)
+        );
+    });
+    f.select(0);
+    f.key("enter");
+    assert_eq!(
+        f.input().read_with(&f.cx, |i, _| i.frame().font_size),
+        px(19.)
+    );
+}
+
+#[test]
+fn scrollbar_page_keys_move_selection_without_changing_source_commands() {
+    let original: String = (0..200).map(|i| format!("# line {i}\n")).collect();
+    let mut f = Fixture::new(&original);
+    f.select(0);
+    let list = f.view.read_with(&f.cx, |v, _| v.list.clone());
+    assert!(list.read_with(&f.cx, |l, _| l.scrollbar_frame().is_some()));
+    f.key("pagedown");
+    let first_page = list.read_with(&f.cx, |l, _| l.selected().unwrap());
+    assert!(first_page > 1, "T103 decision 8: one page, not one row");
+    assert!(list.read_with(&f.cx, |l, _| l.scrollbar_frame().unwrap().offset > 0.));
+    f.key("pagedown");
+    assert_eq!(
+        list.read_with(&f.cx, |l, _| l.selected()),
+        Some(first_page * 2)
+    );
+    f.key("pageup");
+    assert_eq!(list.read_with(&f.cx, |l, _| l.selected()), Some(first_page));
+    f.key("pageup");
+    assert_eq!(list.read_with(&f.cx, |l, _| l.selected()), Some(0));
+    assert_eq!(f.text(), original);
+    f.key("down");
+    assert_eq!(list.read_with(&f.cx, |l, _| l.selected()), Some(1));
+    f.key("alt-up");
+    assert!(f.text().starts_with("# line 1\n# line 0\n"));
+    f.select(0);
+    f.key("alt-down");
+    assert_eq!(
+        f.text(),
+        original,
+        "T103 decision 8: line movement is unchanged"
+    );
 }
 
 #[test]

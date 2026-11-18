@@ -47,10 +47,10 @@ pub fn install_keymap(cx: &mut App) {
 
 pub fn create(
     workspace: Entity<Workspace>,
+    appearance: Entity<hbs_ui::UiAppearance>,
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<ExplorerView> {
-    let appearance = cx.new(|cx| hbs_ui::UiAppearance::defaults(window, cx));
     cx.new(|cx| ExplorerView::new(workspace, appearance, window, cx))
 }
 

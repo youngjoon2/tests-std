@@ -157,6 +157,7 @@ impl Render for Root {
 }
 struct Fixture {
     view: Entity<ExplorerView>,
+    root: Entity<Root>,
     workspace: Entity<Workspace>,
     cx: VisualTestContext,
     tree: Tree,
@@ -174,7 +175,7 @@ impl Fixture {
         let window = app.open_window(size(px(600.), px(800.)), move |w, cx| {
             let appearance = cx.new(|cx| UiAppearance::defaults(w, cx));
             Root {
-                view: cx.new(|cx| ExplorerView::new(model, appearance.clone(), w, cx)),
+                view: create(model, appearance.clone(), w, cx),
                 focus: cx.focus_handle(),
                 region: FocusRegion::new(0, cx),
                 appearance,
@@ -185,6 +186,7 @@ impl Fixture {
         let cx = VisualTestContext::from_window(window.into(), &app);
         Self {
             view,
+            root,
             workspace,
             cx,
             tree,
@@ -253,6 +255,41 @@ impl Fixture {
             .update(|w, cx| self.view.update(cx, |v, cx| f(v, w, cx)));
         self.draw();
     }
+}
+
+#[test]
+fn factory_shares_appearance_and_repaints_rows_and_input() {
+    use hbs_ui::{metrics::FontSize, theme::ThemeMode};
+    let mut f = Fixture::new(HEADER);
+    f.open();
+    f.select(1, 0);
+    let appearance = f.root.read_with(&f.cx, |r, _| r.appearance.clone());
+    assert_eq!(
+        f.view.read_with(&f.cx, |v, _| v.appearance.clone()),
+        appearance,
+        "T103 decision 3: create must retain the window's appearance entity"
+    );
+    f.cx.update(|_, cx| {
+        appearance.update(cx, |a, cx| {
+            a.set_mode(ThemeMode::Dark, cx);
+            a.set_fonts(FontSize::new(20).unwrap(), FontSize::new(19).unwrap(), cx);
+        });
+    });
+    f.draw();
+    f.view.read_with(&f.cx, |v, cx| {
+        // T103 acceptance 2: list paint follows the shared UI font size.
+        assert_eq!(
+            v.lists[1].read(cx).frame().painted[0].1.size.height,
+            px(40.)
+        );
+        assert_eq!(v.appearance.read(cx).mode(), ThemeMode::Dark);
+    });
+    f.update(|v, w, cx| v.choose_page(3, w, cx));
+    assert_eq!(
+        f.view
+            .read_with(&f.cx, |v, cx| v.inputs[0].read(cx).frame().font_size),
+        px(20.)
+    );
 }
 
 #[test]

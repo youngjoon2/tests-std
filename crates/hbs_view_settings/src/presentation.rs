@@ -163,6 +163,27 @@ fn path_notice(state: &PathState) -> Notice {
         )),
     }
 }
+fn with_default_appearance(text: &str, snapshot: &SettingsSnapshot) -> String {
+    let keys = [
+        SettingKey::Theme,
+        SettingKey::UiFont,
+        SettingKey::ContentFont,
+    ];
+    let defaults: Vec<_> = keys
+        .into_iter()
+        .filter(|key| matches!(snapshot.item(*key), ItemState::Empty))
+        .map(SettingKey::label)
+        .collect();
+    // Missing/location-error files can still have unsaved values in memory.
+    // Describe the snapshot's empty appearance items, not just its file state.
+    if defaults.is_empty() {
+        text.into()
+    } else if defaults.len() == keys.len() {
+        format!("{text} · 기본값 사용")
+    } else {
+        format!("{text} · 기본값 사용({})", defaults.join(", "))
+    }
+}
 pub(super) fn path_help(key: SettingKey) -> &'static str {
     match key {
         SettingKey::Hilbench => {
@@ -224,15 +245,20 @@ impl Presentation {
     }
     pub fn status(snapshot: &SettingsSnapshot) -> Notice {
         let presentation = Self::new(snapshot);
+        let file = match &snapshot.file {
+            SettingsFileState::Missing => Some(Notice::info(with_default_appearance(
+                "설정 파일 없음",
+                snapshot,
+            ))),
+            SettingsFileState::LocationUnavailable(_) => Some(Notice::error(
+                with_default_appearance(&presentation.file.text, snapshot),
+            )),
+            SettingsFileState::Broken(_) | SettingsFileState::Unavailable(_) => {
+                Some(presentation.file)
+            }
+            _ => None,
+        };
         let mut issues = Vec::new();
-        if matches!(
-            snapshot.file,
-            SettingsFileState::Broken(_)
-                | SettingsFileState::Unavailable(_)
-                | SettingsFileState::LocationUnavailable(_)
-        ) {
-            issues.push(presentation.file.text.to_string());
-        }
         if matches!(
             snapshot.save,
             SaveState::NotSaved(_) | SaveState::ExternalChange | SaveState::ReloadDiscarded
@@ -252,6 +278,15 @@ impl Presentation {
                     presentation.items[key.index()].text
                 ));
             }
+        }
+        if let Some(mut file) = file {
+            if issues.is_empty() {
+                if matches!(snapshot.save, SaveState::Saving) {
+                    file.text = format!("{} · {}", file.text, save_text(&snapshot.save)).into();
+                }
+                return file;
+            }
+            issues.insert(0, file.text.to_string());
         }
         if issues.is_empty() {
             Notice::info(if matches!(snapshot.file, SettingsFileState::Loading) {

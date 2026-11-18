@@ -133,6 +133,7 @@ impl SourceView {
                 cx,
             )
         });
+        list.update(cx, |list, cx| list.set_scrollbar(true, cx));
         let diagnostic_owner = owner.clone();
         let diagnostics = cx.new(|cx| {
             VirtualList::new(

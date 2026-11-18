@@ -77,6 +77,13 @@ pub struct SettingsPanel {
     banner: SharedString,
     input_error: Option<Notice>,
 }
+
+impl Focusable for SettingsPanel {
+    fn focus_handle(&self, _cx: &App) -> FocusHandle {
+        self.region.focus_handle()
+    }
+}
+
 impl SettingsPanel {
     /// Caller owns startup/open-time Reload. Construction never writes or reads
     /// settings. Banner is for the example's permanent isolation disclosure.

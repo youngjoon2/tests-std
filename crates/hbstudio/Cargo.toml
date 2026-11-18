@@ -6,6 +6,9 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+hbs_view_settings = { path = "../hbs_view_settings" }
+hbs_view_knowledge = { path = "../hbs_view_knowledge" }
+hbs_view_diagram = { path = "../hbs_view_diagram" }
 hbs_view_slot = { path = "../hbs_view_slot" }
 hbs_view_explorer = { path = "../hbs_view_explorer" }
 gpui.workspace = true
