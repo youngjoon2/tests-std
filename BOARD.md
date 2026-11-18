@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-18 12:47 | Instruction-Rev: 13 | main@192adb9 | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-18 12:52 | Instruction-Rev: 13 | main@192adb9 | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
@@ -28,7 +28,7 @@ updated: 2026-11-18 12:47 | Instruction-Rev: 13 | main@192adb9 | origin: 동기 
 | reviewer-hbstudio-3 | claude | w1:p9 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-3`) | UI(dev-b) 짝. T100을 지켜본다 | - |
 | reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | 코어(dev-a) 짝. T099를 지켜본다 | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T099 r2 (검사 서비스, 12:14) | 1971 |
-| dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T100 r1 (M2-D, 12:47). T077 r2는 리뷰 대기 | 1462 |
+| dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T100 r2 (M2-D, 12:52). T077 r2는 리뷰 대기 | 2014 |
 | dev-c, dev-d | codex | w1:p7, w1:p8 | worktree만 만들어 두었다 | 쓰지 않는다(결정 대기 8) | - |
 
 ## 작업 (진행 중과 다음)
@@ -38,7 +38,7 @@ updated: 2026-11-18 12:47 | Instruction-Rev: 13 | main@192adb9 | origin: 동기 
 | T099 | 모델의 hilbench 검사 서비스 1차(`hbs_project`, 접점 7에 송신 없는 사전 판정 더하기. 실행 모델의 세션을 함께 쓴다) | dev-a | r2 작업 중(12:14. r1 막힘: 사전 판정이 접점 7에 없음. brief-v2로 `hbs_hilbench` 더하기만 허용. 결정 기록 52) | task/T099-inspect-service | 보고 → 리뷰(reviewer-hbstudio-2, 전체) |
 | M2-C | 슬롯 편집 화면 1부: 값 편집(행 칸, Params 쌍, 슬롯 창), 미리보기·반영·영향 화면, 실행 취소, 닫기 확인 연결 | dev-b | 지시서 초안 있음(reviewer-hbstudio-1, `notes\drafts\M2C-brief.md`) | - | 조립 2차 뒤 → 리뷰(reviewer-hbstudio-3, 전체) |
 | M2-C2 | 슬롯 편집 화면 2부: 구조 명령(넣기·지우기·복제·이동·번호·새 슬롯/TC) | dev-b | 지시서 초안 있음(`notes\drafts\M2C2-brief.md`) | - | M2-C 뒤 → 리뷰(reviewer-hbstudio-3, 전체) |
-| T100 | M2-D 명령 설명 패널 1차(`hbs_view_command`. KB 본문, 허용 키, 출처, 미검증 표시, 실패 카드 다시 시도. 실행 파일 등록은 조립 작업) | dev-b | 작업 중(12:47, 기준 192adb9. 초안 reviewer-hbstudio-1, 새 점검으로 재대조) | task/T100-command-panel | 보고 → 리뷰(reviewer-hbstudio-3, 전체) |
+| T100 | M2-D 명령 설명 패널 1차(`hbs_view_command`. KB 본문, 허용 키, 출처, 미검증 표시, 실패 카드 다시 시도. 실행 파일 등록은 조립 작업) | dev-b | r2 작업 중(12:52. r1 막힘: 견본의 dev 의존 gpui_platform이 승인 목록에 없었다. brief-v2) | task/T100-command-panel | 보고 → 리뷰(reviewer-hbstudio-3, 전체) |
 
 ## 리뷰 대기열
 | 작업 | 회차 | 커밋 | 요청 | 상태 |
