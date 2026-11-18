@@ -14,6 +14,7 @@ type Operation = Box<dyn for<'a> FnOnce(&'a mut RunModel) -> BoxFuture<'a, ()> +
 struct PreparedSnapshot {
     run: RunSnapshot,
     connection: ConnectionSnapshot,
+    storage_error: Option<std::sync::Arc<crate::run::StoreError>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +46,24 @@ pub struct RunService {
 }
 
 impl RunService {
+    /// Same storage and event-driver lifetime as `open`, with a process-free peer.
+    pub fn open_with_backend(
+        workspace: PathBuf,
+        state_directory: Option<PathBuf>,
+        backend: Box<dyn crate::run::backend::Backend>,
+        cx: &mut App,
+    ) -> Task<Entity<Self>> {
+        let opened = cx.background_executor().spawn(async move {
+            let (model, driver) =
+                RunModel::with_backend(workspace, state_directory.as_deref(), backend);
+            Self::prepare(model, driver)
+        });
+        cx.spawn(async move |cx| {
+            let (model, driver, snapshot) = opened.await;
+            cx.new(|cx| Self::from_prepared(model, driver, snapshot, cx))
+        })
+    }
+
     pub fn open(
         workspace: PathBuf,
         state_directory: Option<PathBuf>,
@@ -75,6 +94,7 @@ impl RunService {
     fn prepare(model: RunModel, driver: EventDriver) -> (RunModel, EventDriver, PreparedSnapshot) {
         let observer = model.observer();
         let snapshot = PreparedSnapshot {
+            storage_error: model.storage_error().cloned().map(std::sync::Arc::new),
             run: observer.snapshot(),
             connection: observer.connection(),
         };
@@ -103,8 +123,10 @@ impl RunService {
         let sampler = cx.background_executor().spawn(async move {
             loop {
                 changes.changed().await;
+                let run = observer.snapshot();
                 let snapshot = PreparedSnapshot {
-                    run: observer.snapshot(),
+                    storage_error: run.storage_error.clone().map(std::sync::Arc::new),
+                    run,
                     connection: observer.connection(),
                 };
                 if send.send(snapshot).await.is_err() {
@@ -157,6 +179,11 @@ impl RunService {
 
     pub fn connection(&self) -> &ConnectionSnapshot {
         &self.snapshot.connection
+    }
+
+    /// Shared error bytes prepared in the background, for foreground status views.
+    pub fn storage_error(&self) -> Option<&std::sync::Arc<crate::run::StoreError>> {
+        self.snapshot.storage_error.as_ref()
     }
 
     /// Prepared per-run result; observe this entity for record and selection changes.

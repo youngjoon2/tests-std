@@ -501,6 +501,25 @@ impl Project {
         state_directory: Option<PathBuf>,
         cx: &mut Context<Self>,
     ) -> Task<Result<Entity<crate::run_service::RunService>, ServiceError>> {
+        self.open_run_using(state_directory, None, cx)
+    }
+
+    /// Consumer-test injection; retains the same single-owner/opening contract.
+    pub fn open_run_with_backend(
+        &mut self,
+        state_directory: Option<PathBuf>,
+        backend: Box<dyn crate::run::backend::Backend>,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<Entity<crate::run_service::RunService>, ServiceError>> {
+        self.open_run_using(state_directory, Some(backend), cx)
+    }
+
+    fn open_run_using(
+        &mut self,
+        state_directory: Option<PathBuf>,
+        backend: Option<Box<dyn crate::run::backend::Backend>>,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<Entity<crate::run_service::RunService>, ServiceError>> {
         if let Some(run) = self.run.clone() {
             return cx.spawn(async move |_, _| Ok(run));
         }
@@ -508,7 +527,15 @@ impl Project {
             return cx.spawn(async move |_, _| Err(ServiceError::RunOpening));
         }
         self.opening_run = true;
-        let task = crate::run_service::RunService::open(self.root.clone(), state_directory, cx);
+        let task = match backend {
+            Some(backend) => crate::run_service::RunService::open_with_backend(
+                self.root.clone(),
+                state_directory,
+                backend,
+                cx,
+            ),
+            None => crate::run_service::RunService::open(self.root.clone(), state_directory, cx),
+        };
         let (reply, response) = oneshot::channel();
         self.run_task = Some(cx.spawn(async move |entity, cx| {
             let run = task.await;

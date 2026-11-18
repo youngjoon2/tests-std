@@ -154,6 +154,11 @@ impl InspectionService {
             .detach();
     }
 
+    /// Current supplied knowledge, distinct from a previous result's assessment.
+    pub fn knowledge(&self) -> Option<&Arc<LoadedKnowledge>> {
+        self.knowledge.as_ref()
+    }
+
     pub fn track(&mut self, document: InspectionDocument, cx: &mut Context<Self>) -> DocumentId {
         let id = document.target(cx).document_id().clone();
         if self.entries.contains_key(&id) {

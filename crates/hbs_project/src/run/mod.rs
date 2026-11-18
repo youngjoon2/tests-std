@@ -3,7 +3,7 @@
 //! All hilbench contracts remain unverified; no aggregate verdict is produced.
 
 mod authoring;
-mod backend;
+pub mod backend;
 mod changes;
 mod codec;
 mod debug;
@@ -191,6 +191,8 @@ impl From<Unavailable> for RunError {
 
 #[derive(Clone, Debug, Default)]
 pub struct RunSnapshot {
+    /// Executable of the most recent explicit session connection attempt.
+    pub executable: Option<PathBuf>,
     pub records: Vec<RunRecord>,
     /// Prepared in the background on record/selection changes. Order matches records.
     pub results: Vec<Arc<crate::results::RunResult>>,
@@ -320,7 +322,9 @@ impl RunModel {
         Self::with_backend(workspace, state_directory, backend)
     }
 
-    fn with_backend(
+    /// Process-free injection boundary. Like `open`, this performs storage IO and
+    /// must run on a background executor. Drive the returned EventDriver throughout.
+    pub fn with_backend(
         workspace: PathBuf,
         directory: Option<&Path>,
         backend: Box<dyn Backend>,
@@ -403,6 +407,7 @@ impl RunModel {
                 .map(|(_, run)| Arc::new(run.snapshot()));
         }
         self.observer.publish(RunSnapshot {
+            executable: self.executable.clone(),
             records: self.records.clone(),
             results: self.result_snapshots(),
             storage_error: self.storage_error.clone(),
