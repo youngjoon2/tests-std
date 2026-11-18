@@ -675,6 +675,88 @@ fn slot_only_not_found_and_unreadable_do_not_promote_partial_matches(cx: &mut Te
     assert_eq!(m.selection(cx), before);
 }
 
+#[gpui::test]
+fn slot_only_different_bytes_preserves_selection_and_inspected_rows(cx: &mut TestAppContext) {
+    let tree = Tree::new(fixture::CSV);
+    let m = Model::new(&tree, cx);
+    let (panel, cx) = m.panel(cx);
+    request(&panel, cx, false);
+    m.reply(
+        &diagnostic_response(r#"[{"tc":1,"sequence":1},{"tc":2,"sequence":1,"command":"Other"}]"#),
+        cx,
+    );
+    let rows = data(&panel, cx);
+    let slot = rows
+        .hilbench
+        .iter()
+        .position(|r| r.diagnostic == Some(0))
+        .unwrap();
+    assert!(rows.hilbench[slot].location.starts_with("슬롯까지"));
+    choose(&panel, cx, List::Hilbench, slot);
+    assert_eq!(
+        m.selection(cx),
+        Some(SelectionTarget::Slot(SlotKey { tc: 1, sequence: 1 }))
+    );
+    let exact = rows
+        .hilbench
+        .iter()
+        .position(|r| r.diagnostic == Some(1))
+        .unwrap();
+    choose(&panel, cx, List::Hilbench, exact);
+    let other_row = m
+        .document
+        .read_with(cx, |d, _| d.snapshot().document.rows()[2].id);
+    let before = Some(SelectionTarget::Row(other_row));
+    assert_eq!(m.selection(cx), before);
+
+    // Decision 7: a description edit keeps TC#/Sequence intact, but the old
+    // inspection must not select that slot in the current document (FB-4).
+    m.edit(cx);
+    let current = m.document.read_with(cx, |d, _| d.snapshot().stamp.clone());
+    m.service.read_with(cx, |s, _| {
+        let links = s
+            .state(current.document_id())
+            .unwrap()
+            .current_links(&current)
+            .expect("current links must be ready, not merely pending");
+        assert_eq!(
+            links.source.current_state,
+            hbs_project::rowlink::CurrentDocument::DifferentBytes
+        );
+    });
+    let changed = data(&panel, cx);
+    assert_eq!(changed.current.as_ref(), Some(&current));
+    assert!(changed.hilbench_status.contains("낡음(기준 r0)"));
+    assert!(text(&changed).contains("지금 문서와 다름: 검사 당시 행만"));
+    let slot = changed
+        .hilbench
+        .iter()
+        .position(|r| r.diagnostic == Some(0))
+        .unwrap();
+    assert!(changed.hilbench[slot].location.starts_with("슬롯까지"));
+    assert_eq!(m.selection(cx), before);
+    choose(&panel, cx, List::Hilbench, slot);
+    assert_eq!(m.selection(cx), before);
+    assert_eq!(changed.hilbench[slot].action, Action::None);
+    let details = data(&panel, cx);
+    assert_eq!(details.candidates.len(), 2);
+    for (index, raw) in ["1,1,Fake,,,first\n", "1,1,Fake,,,second\n"]
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(details.candidates[index].text, raw);
+        assert!(
+            details.candidates[index]
+                .location
+                .contains(&format!("줄 {}", index + 4))
+        );
+        assert_eq!(details.candidates[index].action, Action::None);
+        choose(&panel, cx, List::Candidates, index);
+        assert_eq!(m.selection(cx), before);
+    }
+    assert_eq!(m.requests(), 1);
+}
+
 #[derive(Clone)]
 struct Located(fixture::Injected);
 impl InspectionBackend for Located {
