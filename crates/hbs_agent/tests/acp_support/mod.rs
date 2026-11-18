@@ -113,18 +113,38 @@ pub fn journal(path: &Path) -> Vec<Value> {
         .collect()
 }
 pub async fn drive<T>(events: &mut Events, future: impl Future<Output = T>) -> (T, Vec<Event>) {
+    drive_until(events, future, |_| true).await
+}
+// Interface 10 / T046: response readiness does not imply event delivery.
+// Observe the requested events before consuming the response (which may clean
+// up a disconnected client). The existing bounded supervisor covers both waits.
+pub async fn drive_until<T>(
+    events: &mut Events,
+    future: impl Future<Output = T>,
+    observed: impl Fn(&[Event]) -> bool,
+) -> (T, Vec<Event>) {
     eprintln!(
-        "waiting for ACP response {} while driving events",
+        "waiting for required ACP events and response {}",
         std::any::type_name::<T>()
     );
     futures::pin_mut!(future);
     let mut seen = Vec::new();
     let result = poll_fn(|cx| {
-        // This is only a best-effort drain, not an ordering guarantee between
-        // response and event delivery (interface 10 / T046 decision 23).
-        // Assertions about events must wait for those events independently.
-        while let Poll::Ready(Some(event)) = events.poll_next_unpin(cx) {
-            seen.push(event);
+        loop {
+            match events.poll_next_unpin(cx) {
+                Poll::Ready(Some(event)) => seen.push(event),
+                Poll::Ready(None) => {
+                    assert!(
+                        observed(&seen),
+                        "ACP events ended before required events: {seen:?}"
+                    );
+                    break;
+                }
+                Poll::Pending => break,
+            }
+        }
+        if !observed(&seen) {
+            return Poll::Pending;
         }
         future.as_mut().poll(cx)
     })

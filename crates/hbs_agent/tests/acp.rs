@@ -83,7 +83,13 @@ fn handshake_raw_fields_updates_and_all_stop_reasons() {
                     raw(r#"{"type":"resource_link","uri":"fixture:case","name":"case.csv"}"#),
                 ])
                 .unwrap();
-            let (result, events) = drive(&mut fixture.events, pending).await;
+            let (result, events) = drive_until(&mut fixture.events, pending, |seen| {
+                seen.iter()
+                    .filter(|event| matches!(event, Event::Update { .. }))
+                    .count()
+                    >= 2
+            })
+            .await;
             assert_eq!(result.unwrap().stop_reason, reason);
             let variants: Vec<_> = events
                 .iter()
@@ -341,7 +347,13 @@ fn fixed_policy_denies_execute_outside_and_relative_paths_once() {
             {"result":r#"{"stopReason":"end_turn"}"#}]]))).await;
         fixture.open().await;
         let turn = fixture.client().prompt(&text_prompt()).unwrap();
-        let (result, events) = drive(&mut fixture.events, turn).await;
+        let (result, events) = drive_until(&mut fixture.events, turn, |seen| {
+            seen.iter()
+                .filter(|event| matches!(event, Event::Permission { .. }))
+                .count()
+                >= 3
+        })
+        .await;
         result.unwrap();
         let reasons: Vec<_> = events
             .into_iter()
@@ -391,6 +403,8 @@ fn cancellation_answers_all_pending_and_later_requests_but_keeps_process_alive()
         let turn = fixture.client().prompt(&text_prompt()).unwrap();
         let (first, _) = next_permission(&mut fixture.events).await;
         next_permission(&mut fixture.events).await;
+        // p3 waits for Events to send its reply before the peer can finish.
+        // Thus the duplicate check is about an active turn, not writer speed.
         let cancellation = fixture.client().cancel().unwrap();
         assert!(matches!(
             fixture.client().cancel(),
@@ -414,7 +428,14 @@ fn cancellation_answers_all_pending_and_later_requests_but_keeps_process_alive()
                 .decide(first.token, Decision::Select("yes".into()))
                 .is_err()
         );
-        let (result, events) = drive(&mut fixture.events, turn).await;
+        let (result, events) = drive_until(&mut fixture.events, turn, |seen| {
+            seen.iter()
+                .any(|event| matches!(event, Event::Update { .. }))
+                && seen
+                    .iter()
+                    .any(|event| matches!(event, Event::Permission { .. }))
+        })
+        .await;
         assert_eq!(result.unwrap().stop_reason, StopReason::Cancelled);
         assert!(events.iter().any(|e| matches!(e, Event::Update { .. })));
         assert!(events.iter().any(|e| matches!(
@@ -534,7 +555,16 @@ fn unsupported_requests_reply_once_unknown_notifications_never_reply() {
         let mut fixture = Fixture::start(plan(json!([script]))).await;
         fixture.open().await;
         let turn = fixture.client().prompt(&text_prompt()).unwrap();
-        let (result, events) = drive(&mut fixture.events, turn).await;
+        let (result, events) = drive_until(&mut fixture.events, turn, |seen| {
+            seen.iter()
+                .filter(|event| matches!(event, Event::UnsupportedRequest { .. }))
+                .count()
+                >= methods.len()
+                && seen
+                    .iter()
+                    .any(|event| matches!(event, Event::UnknownNotification(_)))
+        })
+        .await;
         result.unwrap();
         assert_eq!(
             events
@@ -584,7 +614,22 @@ fn malformed_updates_permissions_and_response_keep_raw_and_connection() {
         .await;
         fixture.open().await;
         let turn = fixture.client().prompt(&text_prompt()).unwrap();
-        let (result, events) = drive(&mut fixture.events, turn).await;
+        let (result, events) = drive_until(&mut fixture.events, turn, |seen| {
+            seen.iter()
+                .filter(|event| matches!(event, Event::InvalidMessage { .. }))
+                .count()
+                >= 3
+                && seen
+                    .iter()
+                    .any(|event| matches!(event, Event::ForeignSession { .. }))
+                && seen
+                    .iter()
+                    .any(|event| matches!(event, Event::Permission { .. }))
+                && seen
+                    .iter()
+                    .any(|event| matches!(event, Event::Update { .. }))
+        })
+        .await;
         let error = result.unwrap_err();
         assert!(matches!(
             error.kind,
@@ -626,7 +671,11 @@ fn response_loss_is_not_normal_stop_and_preserves_process_exit() {
         .await;
         fixture.open().await;
         let turn = fixture.client().prompt(&text_prompt()).unwrap();
-        let (result, events) = drive(&mut fixture.events, turn).await;
+        let (result, events) = drive_until(&mut fixture.events, turn, |seen| {
+            seen.iter()
+                .any(|event| matches!(event, Event::Update { .. }))
+        })
+        .await;
         let error = result.unwrap_err();
         assert!(matches!(
             error.kind,

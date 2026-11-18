@@ -568,8 +568,10 @@ fn permissions_suspend_then_decide_or_cancel_and_dropped_turn_resumes() {
         let (mut conversation, mut events) = tree.open(json!([
             [{"send":permission("choice", "edit", &[], true)}, {"receive":1}, {"write":{"path":"fake.csv","content":"# accepted\n"}}, {"result":r#"{"stopReason":"end_turn"}"#}],
             [{"send":permission("cancel-a", "edit", &[], true)}, {"send":permission("cancel-b", "read", &[], true)}, {"receive":3},
+             {"send":permission("cancel-barrier", "read", &[], true)}, {"receive":1},
              {"write":{"path":"fake.csv","content":"# cancelled but changed\n"}}, {"result":r#"{"stopReason":"cancelled"}"#}],
-            [{"send":permission("automatic", "execute", &[], false)}, {"receive":2}, {"result":r#"{"stopReason":"end_turn"}"#}]
+            [{"send":permission("automatic", "execute", &[], false)}, {"receive":2}, {"result":r#"{"stopReason":"end_turn"}"#}],
+            [{"result":r#"{"stopReason":"end_turn"}"#}]
         ])).await;
         let current = editor();
         let mut turn = conversation
@@ -616,6 +618,9 @@ fn permissions_suspend_then_decide_or_cancel_and_dropped_turn_resumes() {
             fixtures::BASE
         );
         let mut resumed = conversation.resume_turn().unwrap();
+        // The peer cannot finish until Events answers cancel-barrier. Neither
+        // the cancellation write receipts nor an unpolled Turn keep it active.
+        // Do not drive Events until the duplicate cancellation is checked.
         let cancellation = resumed.cancel().unwrap().await;
         assert!(cancellation.notification.is_ok());
         assert_eq!(cancellation.permissions.len(), 2);
@@ -632,7 +637,30 @@ fn permissions_suspend_then_decide_or_cancel_and_dropped_turn_resumes() {
                 ..
             })
         ));
-        let report = drive(&mut events, resumed).await.0.unwrap();
+        let (barrier, resolution) = next_permission(&mut events).await;
+        assert_eq!(
+            barrier.request.field("id").unwrap().get(),
+            "\"cancel-barrier\""
+        );
+        assert!(matches!(
+            resolution,
+            Resolution::TurnCancelled(PermissionReply {
+                outcome: PermissionOutcome::Cancelled,
+                written: Ok(()),
+                ..
+            })
+        ));
+        let report = drive(&mut events, &mut resumed).await.0.unwrap();
+        // Interface 9: once the response is observed there is no active turn,
+        // even though the cancellation marker remains on the report.
+        assert!(matches!(
+            resumed.cancel(),
+            Err(Error {
+                kind: ErrorKind::WrongPhase,
+                ..
+            })
+        ));
+        drop(resumed);
         prompt_ok(&report);
         assert!(report.cancelled);
         assert!(matches!(
@@ -644,6 +672,10 @@ fn permissions_suspend_then_decide_or_cancel_and_dropped_turn_resumes() {
         let report = drive(&mut events, turn).await.0.unwrap();
         assert!(report.cancelled); // Automatic no-reject cancellation also survives response.
         assert!(report.usable);
+        let turn = conversation.turn(vec![], &text_prompt()).unwrap();
+        let report = drive(&mut events, turn).await.0.unwrap();
+        prompt_ok(&report);
+        assert!(!report.cancelled); // A new prompt resets the preceding cancellation.
         let journal = tree.journal();
         assert_eq!(
             journal
@@ -652,7 +684,15 @@ fn permissions_suspend_then_decide_or_cancel_and_dropped_turn_resumes() {
                 .count(),
             2
         );
-        assert_eq!(tree.prompt_count(), 3);
+        for id in ["cancel-a", "cancel-b", "cancel-barrier"] {
+            let replies: Vec<_> = journal.iter().filter(|m| m["id"] == id).collect();
+            assert_eq!(replies.len(), 1);
+            assert_eq!(
+                replies[0]["result"],
+                json!({"outcome":{"outcome":"cancelled"}})
+            );
+        }
+        assert_eq!(tree.prompt_count(), 4);
         tree.close(conversation).await;
     });
 }
