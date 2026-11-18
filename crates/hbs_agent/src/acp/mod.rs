@@ -1,6 +1,9 @@
 //! ACP v1. Drive [`Events`] alongside all operation futures, even when idle.
 //! No executor, retry, timeout, credential access or filesystem IO is installed.
+mod display;
 mod events;
+pub use display::*;
+pub use wire::ReplayDecoder;
 mod policy;
 #[cfg(test)]
 mod tests;

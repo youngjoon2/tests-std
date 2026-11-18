@@ -2,6 +2,10 @@ use super::types::*;
 use hbs_rpc::{Message, MessageKind, ObjectError, RawValue, object_fields};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
+mod display;
+mod replay;
+pub(super) use display::display;
+pub use replay::ReplayDecoder;
 
 type Fields<'a> = BTreeMap<String, &'a RawValue>;
 pub(super) fn invalid(field: &str, kind: InvalidKind) -> Invalid {
@@ -246,6 +250,23 @@ pub(super) fn update(message: &Message) -> Result<UpdateKind, Invalid> {
             UpdateKind::Unknown(name)
         },
     )
+}
+pub(super) fn update_event(message: Message, expected: Option<String>) -> Event {
+    match session_id(&message).and_then(|id| update(&message).map(|kind| (id, kind))) {
+        Err(problem) => Event::InvalidMessage {
+            problem,
+            message,
+            reply: None,
+        },
+        Ok((received, kind)) if expected.as_ref() == Some(&received) => {
+            Event::Update { kind, message }
+        }
+        Ok((received, _)) => Event::ForeignSession {
+            expected,
+            received,
+            message,
+        },
+    }
 }
 pub(super) fn permission(message: &Message, token: PermissionToken) -> Result<Permission, Invalid> {
     let fields = params(message)?;

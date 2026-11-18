@@ -102,6 +102,8 @@ ST-3 메모리 한도: 미결정 권한은 8개. 초과 요청은 고정 거절�
 
 ## 오류와 원문 보존
 
+표시용 콘텐츠 해석에서 추가로 읽는 객체와 형태 오류는 14절을 따른다.
+
 `Error.kind`는 원래 `Transport` 오류, `NoResponse`, `Rejected { operation, authentication_required }`, `VersionMismatch`, 필드 경로와 종류가 있는 `Invalid`, `InvalidPrompt`, `InvalidSessionOptions`, `WorkspaceNotUnicode`, `LaunchNotConfirmed`, `WrongPhase`, `TurnInProgress`, `AlreadyCancelled`, `PermissionNotPending`, `OptionNotSelectable`을 구분한다. 상대 응답 오류에는 전체 `message`, 정리를 수행한 경우에는 `cleanup`이 붙는다. 원래 실패와 정리 실패를 덮어쓰지 않는다.
 
 모르는 업데이트·정지 사유·알림·필드·`_meta`·rawInput 내부와 숫자 표기를 보존한다. 키를 읽는 객체마다 `hbs_rpc::object_fields`를 쓰며, escape를 푼 같은 키가 겹치면 `InvalidKind::DuplicateKey`다. 검사 객체는 result, update의 params/update, 권한 params/toolCall/location/option과 프롬프트 블록이다. 키를 읽지 않는 capabilities/agentInfo/authMethods/모드/콘텐츠/rawInput/rawOutput/`_meta` 내부는 다시 해석하지 않는다. 전송 메시지·error 객체의 중복 처리는 접점 10이 맡는다. 비 UTF-8·JSON 손상과 큐 초과도 접점 10 사건이며 해당 원문 발췌를 없애지 않는다.
@@ -642,3 +644,51 @@ LoginContext는 agent_name, dedicated_home, separate_login을 제공하며 인�
 아닌 표시 자료다. 별도 로그인은 벤더 CLI의 책임이며 ACP authenticate·login 실행을
 추가하지 않는다. 실제 인증 필요는 기존 ACP -32000 열기 오류에서만 연결한다.
 실제 에이전트의 동작·MCP 상속 차단을 가짜 대역 시험으로 검증했다고 주장하지 않는다.
+
+## 14. 대화 표시용 사건 해석 (T109 제안)
+
+`acp::DisplayEvent::decode(Arc<Event>)`는 기존 Event를 바꾸지 않고 `event`와
+`content: DisplayContent`를 함께 준다. 호출자는 수신 백그라운드에서 한 번 준비한다.
+원래 Message의 공백·숫자 표기·확장 필드·불투명 객체는 그대로다. 기존 Event::Update의
+분류와 수명, 권한 정책·취소·전송의 계약은 바뀌지 않는다. JSON 필드 해석은
+`acp::wire`와 그 하위 모듈뿐이다.
+
+| DisplayContent | 읽는 값과 부재 |
+|---|---|
+| Chunk(MessageChunk) | user/agent/thought를 Speaker로 구분. 선택적 message_id와 ContentBlock. text 블록의 text는 필수 문자열. 나머지 블록은 Other { kind, raw }로 보존 |
+| ToolCall(ToolCall) | id 필수, is_update 구분. 처음 호출의 title 필수, 갱신의 title은 선택. kind/status/content/locations는 제공된 경우만 Some. 기본 종류·상태를 채우지 않음 |
+| Plan(Vec<PlanEntry>) | entries 필수 배열. 각 항목의 content/priority/status는 필수 문자열이며 알려지지 않은 값도 그대로 |
+| Usage(Usage) | used/size는 필수 u64. cost는 선택. Cost.amount는 정확한 JSON 숫자 토큰, currency는 필수 문자열. 금액을 부동소수점으로 반올림하지 않음 |
+| Notice(Notice) | severity와 비어 있지 않은 title 필수. description은 선택·nullable. Info/Warning/Error/Unknown(String). 심각도를 턴 실패나 권한으로 해석하지 않음 |
+| Raw(UpdateKind) | 미지 갈래와 해석하지 않는 알려진 갈래를 Known/Unknown으로 구분 |
+| Malformed(Invalid) | 읽는 필수 필드의 누락, 잘못된 타입·값, 중복 키. field에 객체·배열 인덱스를 포함한 경로. 사건·원문은 버리지 않음 |
+| Event | 업데이트 이외의 기존 typed Event. Permission·Transport 등의 기존 타입을 읽음 |
+
+ToolKind는 Read/Edit/Delete/Move/Search/Execute/Think/Fetch/SwitchMode/Other/Unknown,
+ToolStatus는 Pending/InProgress/Completed/Failed/Unknown이다. ToolContent는
+Content(ContentBlock), Diff { path, old_text, new_text }, Terminal { id },
+Unknown { kind, raw }다. diff의 필수 oldText가 null이면 OldText::NewFile이고,
+빈 문자열을 포함한 문자열이면 OldText::Text다. ToolLocation은 필수 path와 선택적 line이다.
+갱신의 생략·nullable 필드는 None이며 앞 값의 유지·합치기는 모델의 책임이다.
+빈 content/locations 배열은 Some(empty)로서 이전 목록을 명시적으로 바꾼다.
+nullable 부재와 생략의 원문 차이는 Message에 남는다.
+
+available_commands_update/current_mode_update/config_option_update/session_info_update/
+compaction_update/compaction_summary_chunk는 이번 범위에서 Raw(Known)으로 둔다.
+그 내부 필드를 검증하거나 내용을 추정하지 않는다. Other 콘텐츠의 내부도 불투명하다.
+읽는 객체에는 기존 object_fields 규칙을 적용한다. escape를 푼 중복 키는
+DuplicateKey이고, 읽지 않는 객체의 중복 키는 원문으로 남는다.
+
+근거: 조율 폴더 ACP v1 발췌 4.1·4.2·5·5.1. 추가 필드 꼴은
+[prompt-turn의 사용량·notice](https://agentclientprotocol.com/protocol/v1/prompt-turn),
+[agent-plan](https://agentclientprotocol.com/protocol/v1/agent-plan),
+[v1 schema의 ToolCallUpdate·ToolCallLocation](https://agentclientprotocol.com/protocol/v1/schema)을
+2026-11-18에 확인했다. notice 수신 능력을 새로 광고하지 않으며, 보내온 사건은 보존한다.
+해석은 에이전트가 쓴 글의 진실성이나 도구 실행을 검증하지 않는다.
+
+`acp::ReplayDecoder`는 프로세스 없는 소비자 대본의 공개 입력 길이다. initialization,
+session, turn 응답과 event의 JSON을 기존 Message::parse 및 같은 wire 해석기로 읽는다.
+업데이트의 세션 검사·갈래 분류는 실제 Events와 같은 update_event를 쓴다.
+권한 토큰은 대본별 단조 증가다. 이 디코더는 정책 실행기나 전송 대역이 아니며,
+권한의 쓰기 결과·취소·닫기 장면은 모델의 ScriptBackend가 명시적으로 모의한다.
+제품 설치본의 정책은 기존 Client/Events뿐이다. 계약 시험은 `tests/display.rs`다.

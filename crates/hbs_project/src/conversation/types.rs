@@ -235,6 +235,7 @@ pub struct ConversationSnapshot {
     /// Explicit close interrupted a turn; no prompt response or collection is invented.
     pub closed_turn: Option<ActiveTurn>,
     pub empty_root_cleanup: Option<Result<(), LocationError>>,
+    pub display: ConversationDisplay,
 }
 impl Default for ConversationSnapshot {
     fn default() -> Self {
@@ -251,6 +252,7 @@ impl Default for ConversationSnapshot {
             close: None,
             closed_turn: None,
             empty_root_cleanup: None,
+            display: ConversationDisplay::default(),
         }
     }
 }
