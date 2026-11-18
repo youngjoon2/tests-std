@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-18 20:19 | Instruction-Rev: 13 | main@dd2cafe | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-18 20:22 | Instruction-Rev: 13 | main@dd2cafe | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
@@ -24,7 +24,7 @@ updated: 2026-11-18 20:19 | Instruction-Rev: 13 | main@dd2cafe | origin: 동기 
 | 세션 | 종류 | pane | 작업 폴더 | 지금 | last_seq |
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
-| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | 초안 담당. M6 실행 패널 1차(뷰만) 초안(20:19) | - |
+| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | 초안 담당. 쉬는 중(20:22 M6-1 초안 끝) | - |
 | reviewer-hbstudio-3 | claude | w1:p9 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-3`) | UI(dev-b) 짝. 18:40부터 자기 창의 질문 대화상자에 걸려 있다(사용자 답 필요). T108·T110은 reviewer-hbstudio-2로 옮김. 풀리면 T112 | - |
 | reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | 코어(dev-a) 짝. T112 리뷰 중(옮겨 받음, 20:19). 다음: T113 | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T113 r1 (AI-1c-1 대화 패널, 19:58). T111은 리뷰 요청 | 2390 |
@@ -36,6 +36,8 @@ updated: 2026-11-18 20:19 | Instruction-Rev: 13 | main@dd2cafe | origin: 동기 
 |---|---|---|---|---|---|
 | T114 | C2 hilbench 연결 화면과 조립(새 `hbs_view_connection`: 상태 표시줄 연결 항목, 실행 파일이 연결 서비스를 만듦, 검사 패널의 사람 문구, 모델에 사람 문구 더하기. 대역 점검표 15분) | dev-b | 작업 중(20:18, 기준 dd2cafe, seq 2402. 초안 reviewer-hbstudio-1) | task/T114-connect-ui | 보고 → 리뷰(reviewer-hbstudio-3, 전체. 막혀 있으면 reviewer-hbstudio-2) |
 | T113 | AI-1c-1 대화 패널 1차 1부(새 `hbs_view_conversation`: 새 대화와 띄우기 전 확인, 보이는 CSV 칩, 여러 줄 입력, 보내기·대기 글·정지, 턴별 기록, 권한 카드, 닫기. 견본은 대본과 가짜 자료) | dev-a | 작업 중(19:58, 기준 5e28e15, seq 2390. 초안 reviewer-hbstudio-1) | task/T113-conversation-panel | 보고 → 리뷰(reviewer-hbstudio-2, 전체) |
+| M6-1 | M6 실행 패널 1차(새 `hbs_view_run`, 뷰만: 시작과 확정 입력, 기록 목록과 진행 원문 값, 대기 표시, 취소 한 번·멈춤·해소·다시 관찰. 견본은 메모리 상대) | 먼저 비는 개발자 | 지시서 초안 있음(`notes\drafts\M6-run-panel-brief.md`, 20:22). 기준 dd2cafe | - | 리뷰(담당의 짝, 전체) |
+| M6-2 | M6 실행 패널 2차: 결과 단계로 가는 길(모델에 결과 단계의 사람 문구 더하기, 다섯 단계를 문서 05 §5 순서로, RESULT 고르기·다시 읽기·다시 잇기, 행·증거로 이동) | - | M6-1 뒤 초안 | - | - |
 | T112 | M2-C2 슬롯 편집 화면 2부: 구조 명령(넣기·지우기·복제·이동·번호·새 슬롯/TC. 새 슬롯·새 TC는 번호와 자리만, fix-r2) | dev-b | 리뷰 중(r2 c40f8de. reviewer-hbstudio-2 START 20:19, main dd2cafe 위. reviewer-hbstudio-3 막힘으로 옮김) | task/T112-slot-structure | 판정(reviewer-hbstudio-2, 전체) |
 
 ## 리뷰 대기열
