@@ -66,3 +66,11 @@ envelope 자리는 HC-215·207·208이며, 시험에서 위 JSON을 content의 �
 같은 시험 파일의 작은 리터럴은 전체 인용 헤더, 대소문자·누락·추가·모르는 첫
 이름, 비 UTF-8, 잘못된 헤더의 열린 인용, 셀 수 초과를 추가한다. 외부 파일 IO나
 실제 hilbench 실행은 없다. fixture를 입력 행과 연결하는 구현은 이번 범위 밖이다.
+## P4 source locator fixture (T094)
+
+| 파일 | 출처와 독립 기대값 | 바이트 성질 |
+|---|---|---|
+| `result-locator.csv` | HC-236·240/P4. 열 번째 SourceLine: 1, u64 초과 정수, 빈 값, 잘못된 01, fake-line. 마지막 두 행도 아홉 값은 보존 | UTF-8, BOM 없음, LF, 마지막 LF 있음. 실제 결과가 아닌 가짜 값 |
+
+`tests/source_locator.rs`가 명시적 기대 헤더, 원문 보존, 값/미제공/행 문제 및 제안
+근거를 확인한다. RESULT를 받는 도구는 없으며(HC-216), fixture를 바이트로만 읽는다.

@@ -280,6 +280,15 @@ impl Job {
                 data["current_sequence"] = json!(3);
             }
         }
+        crate::locator::progress(
+            scenario,
+            &mut data,
+            if status == "running" {
+                Some(11 + u64::from(self.step))
+            } else {
+                None
+            },
+        );
         // T037 decision 2: bounded cursor, final entry repeats forever.
         self.step = self.step.saturating_add(1).min(2);
         success(data)
@@ -318,7 +327,7 @@ impl Job {
         }
         // HC-224 (05 section 5 L69/L75-L76): every key below is from that row;
         // all values and file labels are invented, not actual verdicts/artifacts.
-        success(json!({
+        let mut data = json!({
             "run": {"passed": true},
             "test_cases": if scenario == "job-empty-tc" { json!([]) } else {
                 json!(["placeholder-tc-first", "placeholder-tc-second"])
@@ -330,6 +339,8 @@ impl Job {
                 "placeholder-result": {"exists": true},
                 "placeholder-timing": {"exists": scenario != "job-report-incomplete"}
             }
-        }))
+        });
+        crate::locator::add_hash(scenario, &mut data);
+        success(data)
     }
 }

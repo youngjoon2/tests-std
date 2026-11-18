@@ -2,6 +2,7 @@
 
 mod debug;
 mod job;
+mod locator;
 mod mcp;
 mod mcp_responses;
 mod responses;
@@ -31,6 +32,7 @@ fn scenario(executable: &OsStr) -> Result<&'static str, String> {
             .chain(mcp_responses::SCENARIOS)
             .chain(job::SCENARIOS)
             .chain(debug::SCENARIOS)
+            .chain(locator::SCENARIOS)
             .find(|known| **known == suffix)
     {
         return Ok(known);

@@ -23,12 +23,12 @@ const RESULT_COLUMNS: [&str; 9] = [
     "ReasonCode",
 ];
 
-fn result_evidence() -> Result<ResultEvidence, hbs_catalog::InvalidContractId> {
+fn result_evidence(header: ResultHeader) -> Result<ResultEvidence, hbs_catalog::InvalidContractId> {
     let documented = [
         "HC-113", "HC-116", "HC-121", "HC-124", "HC-125", "HC-126", "HC-127", "HC-128",
     ];
     let assumed = ["HC-146", "HC-175", "HC-225"];
-    let contracts = documented
+    let mut contracts = documented
         .into_iter()
         .map(|id| (id, ContractStatus::DocumentedUnverified))
         .chain(
@@ -43,6 +43,14 @@ fn result_evidence() -> Result<ResultEvidence, hbs_catalog::InvalidContractId> {
             })
         })
         .collect::<Result<Vec<_>, hbs_catalog::InvalidContractId>>()?;
+    if header == ResultHeader::SourceLocator {
+        for row in source_locator_contracts(&[], Some(SourceLocatorPlace::Results)) {
+            contracts.push(ResultContract {
+                id: ContractId::new(row.id)?,
+                status: row.status,
+            });
+        }
+    }
     Ok(ResultEvidence {
         contracts: contracts.into(),
         // T092 decision 2: explicitly proposed, HC-186 applies only to input TC files.
@@ -50,9 +58,16 @@ fn result_evidence() -> Result<ResultEvidence, hbs_catalog::InvalidContractId> {
     })
 }
 
-pub(crate) fn read_result(bytes: &[u8]) -> Result<ResultFile, hbs_catalog::InvalidContractId> {
+pub(crate) fn read_result(
+    bytes: &[u8],
+    header: ResultHeader,
+) -> Result<ResultFile, hbs_catalog::InvalidContractId> {
     use hbs_doc::{CsvLineKind, CsvText, ParseError, Span, Uncertainty};
-    let evidence = result_evidence()?;
+    let evidence = result_evidence(header)?;
+    let mut columns = RESULT_COLUMNS.to_vec();
+    if header == ResultHeader::SourceLocator {
+        columns.push("SourceLine");
+    }
     let mut file = ResultFile {
         source: bytes.to_vec(),
         parts: Vec::new(),
@@ -131,9 +146,9 @@ pub(crate) fn read_result(bytes: &[u8]) -> Result<ResultFile, hbs_catalog::Inval
             // The first non-blank/non-comment-like physical candidate is the header,
             // even with an unknown first name. Never search later rows for a replacement.
             header_seen = true;
-            let differences = (0..cells.len().max(RESULT_COLUMNS.len()))
+            let differences = (0..cells.len().max(columns.len()))
                 .filter_map(|index| {
-                    let expected = RESULT_COLUMNS.get(index).copied();
+                    let expected = columns.get(index).copied();
                     let actual = cells.get(index);
                     if expected.is_some()
                         && expected == actual.and_then(|cell| cell.decoded.as_deref())
@@ -171,9 +186,9 @@ pub(crate) fn read_result(bytes: &[u8]) -> Result<ResultFile, hbs_catalog::Inval
                     physical.kind,
                     CsvLineKind::Unresolved(Uncertainty::QuotedLineBreak)
                 );
-            if !continuation && cells.len() != RESULT_COLUMNS.len() {
+            if !continuation && cells.len() != columns.len() {
                 problems.push(ResultLineProblem::ColumnCount {
-                    expected: RESULT_COLUMNS.len(),
+                    expected: columns.len(),
                     actual: cells.len(),
                 });
                 invalid_cells = true;
@@ -187,6 +202,22 @@ pub(crate) fn read_result(bytes: &[u8]) -> Result<ResultFile, hbs_catalog::Inval
                 ResultLineKind::Unbound
             }
         };
+        let mut source_line = None;
+        if kind == ResultLineKind::Row
+            && header == ResultHeader::SourceLocator
+            && let Some(cell) = cells.get(9)
+            && let Some(value) = &cell.decoded
+        {
+            if positive_decimal(value) {
+                source_line = Some(SourceLine(value.clone()));
+            } else if !value.is_empty() {
+                problems.push(ResultLineProblem::InvalidSourceLine {
+                    span: cell.span,
+                    evidence: file.evidence.clone(),
+                });
+                broken = true;
+            }
+        }
         file.parts.push(ResultPart::Line(ResultLine {
             number: physical.number,
             span: physical.span,
@@ -195,6 +226,7 @@ pub(crate) fn read_result(bytes: &[u8]) -> Result<ResultFile, hbs_catalog::Inval
             kind,
             cells,
             problems,
+            source_line,
         }));
     }
     if !header_seen {
@@ -235,6 +267,7 @@ pub(crate) fn result_values(line: &ResultLine) -> Option<ResultValues<'_>> {
         details,
         result,
         reason_code,
+        ..,
     ] = line.cells.as_slice()
     else {
         return None;
@@ -1344,7 +1377,17 @@ pub(crate) fn feature_call(
 }
 
 pub(crate) fn inspect_decode(message: &hbs_rpc::Message) -> InspectOutcome {
-    match tool_result(message, inspect_data) {
+    inspect_decode_located(message, &mut LocatorState::disabled())
+}
+fn inspect_decode_located(
+    message: &hbs_rpc::Message,
+    locator: &mut LocatorState,
+) -> InspectOutcome {
+    match tool_result(message, |raw| {
+        let value = inspect_data(raw)?;
+        locator.read(raw)?;
+        Ok(value)
+    }) {
         Err(error) => InspectOutcome::Invalid(error),
         Ok((true, envelope)) => InspectOutcome::ToolFailure {
             envelope: Box::new(envelope),
@@ -1749,6 +1792,13 @@ pub(crate) fn start_decode(message: &hbs_rpc::Message) -> StartOutcome {
 }
 
 pub(crate) fn get_job_decode(message: &hbs_rpc::Message, id: &JobId) -> GetJobOutcome {
+    get_job_decode_located(message, id, &mut LocatorState::disabled())
+}
+fn get_job_decode_located(
+    message: &hbs_rpc::Message,
+    id: &JobId,
+    locator: &mut LocatorState,
+) -> GetJobOutcome {
     let data = match job_envelope(message) {
         Ok(data) => data,
         Err(failure) => {
@@ -1765,7 +1815,7 @@ pub(crate) fn get_job_decode(message: &hbs_rpc::Message, id: &JobId) -> GetJobOu
             return GetJobOutcome::Failed(failure);
         }
     };
-    let decode = || -> Result<_, ErrorKind> {
+    let mut decode = || -> Result<_, ErrorKind> {
         let object = data_object(&data)?;
         if let Some(returned) = optional_text(&object, JOB_ID)?
             && returned != id.as_str()
@@ -1794,7 +1844,7 @@ pub(crate) fn get_job_decode(message: &hbs_rpc::Message, id: &JobId) -> GetJobOu
             .transpose()?;
         let status = job_status(object.string(STATUS)?);
         let debug = optional_debug(&object, &status)?.map(Box::new);
-        Ok(JobSnapshot {
+        let snapshot = JobSnapshot {
             id: id.clone(),
             status,
             debug,
@@ -1808,7 +1858,9 @@ pub(crate) fn get_job_decode(message: &hbs_rpc::Message, id: &JobId) -> GetJobOu
                 current_sequence: location_number(&object, CURRENT_SEQUENCE, true)?,
             },
             data: data.clone(),
-        })
+        };
+        locator.read(object.raw)?;
+        Ok(snapshot)
     };
     match decode() {
         Ok(job) => GetJobOutcome::Snapshot(job),
@@ -1874,6 +1926,13 @@ fn summary_data(raw: &RawValue) -> Result<SummaryFacts, ErrorKind> {
 }
 
 pub(crate) fn summary_decode(message: &hbs_rpc::Message, job: &JobSnapshot) -> SummaryOutcome {
+    summary_decode_located(message, job, &mut LocatorState::disabled())
+}
+fn summary_decode_located(
+    message: &hbs_rpc::Message,
+    job: &JobSnapshot,
+    locator: &mut LocatorState,
+) -> SummaryOutcome {
     // Same carrier/envelope and tool-failure precedence as get_job (HC-215).
     let data = match job_envelope(message) {
         Ok(data) => data,
@@ -1888,12 +1947,14 @@ pub(crate) fn summary_decode(message: &hbs_rpc::Message, job: &JobSnapshot) -> S
         }
         Err(error) => return SummaryOutcome::Failed(error),
     };
-    let decode = || {
+    let mut decode = || {
         let raw: &RawValue =
             serde_json::from_str(data.as_str()).map_err(|e| ErrorKind::InvalidJson {
                 detail: e.to_string(),
             })?;
-        summary_data(raw)
+        let facts = summary_data(raw)?;
+        locator.read(raw)?;
+        Ok(facts)
     };
     match decode() {
         Ok(facts) => SummaryOutcome::Summary(Box::new(ResultSummary::new(facts, job.clone()))),
@@ -1945,6 +2006,280 @@ const MORE: &str = "more";
 const SEQ: &str = "seq";
 const T_MS: &str = "t_ms";
 const SOURCE_LINE: &str = "source_line";
+const SOURCE_LOCATOR: &str = "source_locator";
+const SCRIPT_SHA256: &str = "script_sha256";
+const ATTACHED: &str = "attached";
+
+// HC-236..240 / P4: these are proposals, never confirmed integration facts.
+fn locator_name(place: SourceLocatorPlace) -> &'static str {
+    match place {
+        SourceLocatorPlace::Inspect => "inspect",
+        SourceLocatorPlace::Progress => "progress",
+        SourceLocatorPlace::Events => "events",
+        SourceLocatorPlace::Results => "results",
+    }
+}
+
+pub(crate) fn source_locator_contracts(
+    base: &[Contract],
+    place: Option<SourceLocatorPlace>,
+) -> Vec<Contract> {
+    let mut rows = base.to_vec();
+    let specific = match place {
+        Some(SourceLocatorPlace::Inspect) => Some("HC-237"),
+        Some(SourceLocatorPlace::Progress) => Some("HC-238"),
+        Some(SourceLocatorPlace::Events) => Some("HC-239"),
+        Some(SourceLocatorPlace::Results) => Some("HC-240"),
+        None => None,
+    };
+    for id in [Some("HC-181"), Some("HC-236"), specific]
+        .into_iter()
+        .flatten()
+    {
+        rows.retain(|row| row.id != id);
+        rows.push(Contract {
+            id,
+            status: ContractStatus::ProposedUnverified,
+        });
+    }
+    rows.sort_by_key(|row| row.id);
+    rows
+}
+
+pub(crate) fn source_locator_availability(
+    capabilities: &Capabilities,
+) -> SourceLocatorAvailability {
+    let raw = capabilities.features.get(SOURCE_LOCATOR).cloned();
+    let read = || {
+        let raw = raw
+            .as_ref()
+            .ok_or(SourceLocatorUnavailable::CapabilityAbsent)?;
+        if !raw.as_str().starts_with('{') {
+            return Err(SourceLocatorUnavailable::NotObject);
+        }
+        // RawJson was validated by the CLI reader. Preserve it on every branch.
+        let parse = || -> Result<_, ErrorKind> {
+            let value = serde_json::from_str::<&RawValue>(raw.as_str()).map_err(|e| {
+                ErrorKind::InvalidJson {
+                    detail: e.to_string(),
+                }
+            })?;
+            let item = object(value, "$.features.source_locator")?;
+            let schema = item.required(SCHEMA)?;
+            if !integer_token(schema) {
+                return Err(shape(
+                    &item.path(SCHEMA),
+                    ShapeProblem::ExpectedInteger,
+                    schema,
+                ));
+            }
+            let attached = strings(item.required(ATTACHED)?, &item.path(ATTACHED))?;
+            Ok((owned(schema), SourceLocatorCapability { attached }))
+        };
+        let (schema, capability) = parse().map_err(|error| match error {
+            ErrorKind::Shape {
+                path,
+                problem: ShapeProblem::Missing,
+                ..
+            } => SourceLocatorUnavailable::Missing(path),
+            ErrorKind::Shape {
+                problem: ShapeProblem::DuplicateKey { key },
+                ..
+            } => SourceLocatorUnavailable::DuplicateKey(key),
+            ErrorKind::Shape { path, problem, .. } => {
+                SourceLocatorUnavailable::WrongType { path, problem }
+            }
+            other => SourceLocatorUnavailable::InvalidRaw(other),
+        })?;
+        if schema.as_str() != VERSION {
+            return Err(SourceLocatorUnavailable::UnknownSchema(schema));
+        }
+        Ok(capability)
+    };
+    let result = read();
+    SourceLocatorAvailability { raw, result }
+}
+
+pub(crate) fn source_locator_at(
+    availability: &SourceLocatorAvailability,
+    place: SourceLocatorPlace,
+) -> Result<(), SourceLocatorUnavailable> {
+    let capability = availability.result.as_ref().map_err(Clone::clone)?;
+    if capability
+        .attached
+        .iter()
+        .any(|name| name == locator_name(place))
+    {
+        Ok(())
+    } else {
+        Err(SourceLocatorUnavailable::NotAttached(place))
+    }
+}
+
+fn positive_decimal(value: &str) -> bool {
+    value
+        .as_bytes()
+        .first()
+        .is_some_and(|b| matches!(b, b'1'..=b'9'))
+        && value.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn source_line(item: &Object<'_>) -> Result<Option<SourceLine>, ErrorKind> {
+    item.optional(SOURCE_LINE)?
+        .map(|raw| {
+            if positive_decimal(raw.get()) {
+                Ok(SourceLine(raw.get().into()))
+            } else {
+                Err(shape(
+                    &item.path(SOURCE_LINE),
+                    ShapeProblem::ExpectedPositiveInteger,
+                    raw,
+                ))
+            }
+        })
+        .transpose()
+}
+
+fn script_sha256(item: &Object<'_>) -> Result<Option<ScriptSha256>, ErrorKind> {
+    item.optional(SCRIPT_SHA256)?
+        .map(|raw| {
+            let value = string(raw, &item.path(SCRIPT_SHA256))?;
+            if value.len() != 64
+                || !value
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+            {
+                return Err(shape(
+                    &item.path(SCRIPT_SHA256),
+                    ShapeProblem::ExpectedSha256,
+                    raw,
+                ));
+            }
+            Ok(ScriptSha256 {
+                value,
+                raw: owned(raw),
+            })
+        })
+        .transpose()
+}
+
+struct LocatorState {
+    place: Option<SourceLocatorPlace>,
+    data: Option<SourceLocatorData>,
+}
+impl LocatorState {
+    fn disabled() -> Self {
+        Self {
+            place: None,
+            data: None,
+        }
+    }
+    fn new(availability: &SourceLocatorAvailability, place: SourceLocatorPlace) -> Self {
+        Self {
+            place: availability.at(place).is_ok().then_some(place),
+            data: None,
+        }
+    }
+    fn read(&mut self, raw: &RawValue) -> Result<(), ErrorKind> {
+        let Some(place) = self.place else {
+            return Ok(());
+        };
+        let data = object(raw, "$.data")?;
+        let hash = script_sha256(&data)?;
+        let mut lines = Vec::new();
+        match place {
+            SourceLocatorPlace::Inspect | SourceLocatorPlace::Events => {
+                let key = if place == SourceLocatorPlace::Inspect {
+                    ERRORS
+                } else {
+                    EVENTS
+                };
+                for (index, raw) in array(data.required(key)?, &data.path(key))?
+                    .into_iter()
+                    .enumerate()
+                {
+                    if place == SourceLocatorPlace::Inspect && raw.get().starts_with('"') {
+                        lines.push(None);
+                    } else {
+                        lines.push(source_line(&object(
+                            raw,
+                            &format!("{}[{index}]", data.path(key)),
+                        )?)?);
+                    }
+                }
+            }
+            SourceLocatorPlace::Progress => lines.push(source_line(&data)?),
+            SourceLocatorPlace::Results => {}
+        }
+        self.data = Some(SourceLocatorData {
+            script_sha256: hash,
+            source_lines: lines,
+        });
+        Ok(())
+    }
+    fn finish<T>(
+        self,
+        message: &hbs_rpc::Message,
+        outcome: T,
+        base: &[Contract],
+        success: bool,
+    ) -> SourceLocatorRead<T> {
+        let contracts = match self.place {
+            Some(place) => source_locator_contracts(base, Some(place)),
+            None => base.to_vec(),
+        };
+        SourceLocatorRead {
+            outcome,
+            source: if success { self.data } else { None },
+            response: message.clone(),
+            contracts,
+        }
+    }
+}
+
+pub(crate) fn located_inspection(
+    a: &SourceLocatorAvailability,
+    m: &hbs_rpc::Message,
+) -> SourceLocatorRead<InspectOutcome> {
+    let mut state = LocatorState::new(a, SourceLocatorPlace::Inspect);
+    let outcome = inspect_decode_located(m, &mut state);
+    let success = matches!(outcome, InspectOutcome::Inspection(_));
+    let contracts = outcome.contracts();
+    state.finish(m, outcome, contracts, success)
+}
+pub(crate) fn located_progress(
+    a: &SourceLocatorAvailability,
+    m: &hbs_rpc::Message,
+    id: &JobId,
+) -> SourceLocatorRead<GetJobOutcome> {
+    let mut state = LocatorState::new(a, SourceLocatorPlace::Progress);
+    let outcome = get_job_decode_located(m, id, &mut state);
+    let success = matches!(outcome, GetJobOutcome::Snapshot(_));
+    let contracts = outcome.contracts();
+    state.finish(m, outcome, contracts, success)
+}
+pub(crate) fn located_events(
+    a: &SourceLocatorAvailability,
+    m: &hbs_rpc::Message,
+    after: &DebugNumber,
+) -> SourceLocatorRead<DebugEventsOutcome> {
+    let mut state = LocatorState::new(a, SourceLocatorPlace::Events);
+    let outcome = debug_events_decode_located(m, after, &mut state);
+    let success = matches!(outcome, DebugEventsOutcome::Events(_));
+    let contracts = outcome.contracts();
+    state.finish(m, outcome, contracts, success)
+}
+pub(crate) fn located_summary(
+    a: &SourceLocatorAvailability,
+    m: &hbs_rpc::Message,
+    job: &JobSnapshot,
+) -> SourceLocatorRead<SummaryOutcome> {
+    let mut state = LocatorState::new(a, SourceLocatorPlace::Results);
+    let outcome = summary_decode_located(m, job, &mut state);
+    let success = matches!(outcome, SummaryOutcome::Summary(_));
+    let contracts = outcome.contracts();
+    state.finish(m, outcome, contracts, success)
+}
 
 pub(crate) fn debug_contracts() -> &'static [Contract] {
     static ROWS: std::sync::OnceLock<Vec<Contract>> = std::sync::OnceLock::new();
@@ -2405,6 +2740,13 @@ pub(crate) fn debug_events_decode(
     message: &hbs_rpc::Message,
     after: &DebugNumber,
 ) -> DebugEventsOutcome {
+    debug_events_decode_located(message, after, &mut LocatorState::disabled())
+}
+fn debug_events_decode_located(
+    message: &hbs_rpc::Message,
+    after: &DebugNumber,
+    locator: &mut LocatorState,
+) -> DebugEventsOutcome {
     let data = match job_envelope(message) {
         Ok(data) => data,
         Err(JobFailure::Invalid(ErrorKind::Envelope { code, message })) => {
@@ -2412,7 +2754,7 @@ pub(crate) fn debug_events_decode(
         }
         Err(failure) => return DebugEventsOutcome::Failed(failure),
     };
-    let read = || -> Result<_, ErrorKind> {
+    let mut read = || -> Result<_, ErrorKind> {
         let item = data_object(&data)?;
         let mut previous = after.clone();
         let mut events = Vec::new();
@@ -2451,17 +2793,19 @@ pub(crate) fn debug_events_decode(
                 t_ms: unsigned(event.required(T_MS)?, &event.path(T_MS), false)?,
                 kind: debug_event_kind(event.string(COMMAND_KIND)?),
                 fields,
-                // P4 has not specified even a type. Preserve any JSON value.
+                // HC-235: keep the opaque value independently of gated P4 validation.
                 source_line: event.fields.get(SOURCE_LINE).map(|r| owned(r)),
                 raw: owned(raw),
             });
         }
-        Ok(DebugEvents {
+        let page = DebugEvents {
             events,
             last_seq: unsigned(item.required(LAST_SEQ)?, &item.path(LAST_SEQ), false)?,
             more: boolean(item.required(MORE)?, &item.path(MORE))?,
             data: data.clone(),
-        })
+        };
+        locator.read(item.raw)?;
+        Ok(page)
     };
     match read() {
         Ok(value) => DebugEventsOutcome::Events(value),

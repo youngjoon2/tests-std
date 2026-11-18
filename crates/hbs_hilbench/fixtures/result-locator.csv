@@ -1,0 +1,6 @@
+TC#,Sequence,Command,Parameters,WindowTime,Description,Details,Result,ReasonCode,SourceLine
+1,2,FakeCommand,fake=1,0,fake-description,fake-details,fake-result,fake-reason,1
+1,2,FakeCommand,fake=1,0,fake-description,fake-details,fake-result,fake-reason,184467440737095516160000000001
+1,2,FakeCommand,fake=1,0,fake-description,fake-details,fake-result,fake-reason,
+1,2,FakeCommand,fake=1,0,fake-description,fake-details,fake-result,fake-reason,01
+1,2,FakeCommand,fake=1,0,fake-description,fake-details,fake-result,fake-reason,fake-line
