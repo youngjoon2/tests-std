@@ -1,4 +1,5 @@
 use super::*;
+use gpui::App;
 
 #[derive(Clone)]
 pub(super) struct Notice {

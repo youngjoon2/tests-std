@@ -416,11 +416,13 @@ async fn settings_keyboard_edits_update_both_windows_through_one_service(cx: &mu
     test.assert_registered_panel_paint(cx, Theme::Dark, 20.);
     let handle = test.open_settings(cx);
     let mut settings = VisualTestContext::from_window(handle.into(), cx);
-    // Existing SettingsPanel Tab order: reload, system, light.
-    settings.simulate_keystrokes("tab tab tab enter");
+    // Search, three categories, then the theme menu. Open it and choose light.
+    settings.simulate_keystrokes("tab tab tab tab tab enter");
+    settings.update(|window, cx| window.draw(cx).clear(cx));
+    settings.simulate_keystrokes("down enter");
     cx.run_until_parked();
     test.assert_appearance(cx, ThemeMode::Light, 20);
-    // From light: dark, reset theme, UI minus, UI plus.
+    // From the menu trigger: reset theme, UI number, UI minus, UI plus.
     settings.simulate_keystrokes("tab tab tab tab enter");
     cx.run_until_parked();
     test.assert_appearance(cx, ThemeMode::Light, 21);
@@ -451,9 +453,12 @@ async fn closing_settings_discards_unconfirmed_path_input(cx: &mut TestAppContex
     let handle = test.open_settings(cx);
     let original = fs::read(test.tree.0.join("settings/settings.json")).unwrap();
     let mut settings = VisualTestContext::from_window(handle.into(), cx);
-    // Existing panel order: eleven buttons, then the first path TextInput.
+    // Search, appearance, integration; choose integration, then pass the file
+    // category to reach the first path TextInput in the new content.
+    settings.simulate_keystrokes("tab tab tab enter");
+    settings.update(|window, cx| window.draw(cx).clear(cx));
     // No Enter, Tab away, or explicit confirmation follows this edit.
-    settings.simulate_keystrokes("tab tab tab tab tab tab tab tab tab tab tab tab");
+    settings.simulate_keystrokes("tab tab");
     settings.simulate_input("C:\\FAKE-ONLY\\unconfirmed.exe");
     settings.update(|window, cx| window.draw(cx).clear(cx));
     handle
