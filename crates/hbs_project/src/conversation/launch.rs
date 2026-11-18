@@ -24,6 +24,55 @@ pub enum InputProblem {
 }
 pub type Unavailable = launch_line::Unavailable<InputProblem>;
 
+impl std::fmt::Display for InputProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Location(error) => error.fmt(f),
+            Self::MissingPathState(key) => write!(f, "{}: 경로 판정 제공 안 됨", key.label()),
+            Self::Paths(paths) => {
+                for (index, problem) in paths.iter().enumerate() {
+                    if index > 0 {
+                        f.write_str("\n")?;
+                    }
+                    write!(f, "{}: ", problem.key.label())?;
+                    match &problem.state {
+                        PathState::Checking => f.write_str("확인 중")?,
+                        PathState::FilePresent { path, .. } => {
+                            write!(f, "파일 있음 · {}", path.display())?
+                        }
+                        PathState::Unavailable { path, reason } => {
+                            f.write_str(reason)?;
+                            if let Some(path) = path {
+                                write!(f, " · {}", path.display())?;
+                            }
+                        }
+                    }
+                    match &problem.item {
+                        ItemState::Invalid { raw, problem } => {
+                            write!(f, " · 원문: {raw} · {problem}")?
+                        }
+                        ItemState::FileError(error) => write!(f, " · {error}")?,
+                        _ => {}
+                    }
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+/// The generic Unavailable is owned by the launch-line module.
+pub fn unavailable_description(value: &Unavailable) -> String {
+    match value {
+        Unavailable::Input(error) => format!("사용 불가: {error}"),
+        Unavailable::Home(error) => format!("사용 불가(전용 폴더): {error}"),
+        Unavailable::InvalidMeta(error) => format!("사용 불가(격리 옵션): {error}"),
+        Unavailable::Undetermined { reason, evidence } => {
+            format!("{reason} · {} · 연동 미검증", evidence.contract)
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum Availability {
     Checking,

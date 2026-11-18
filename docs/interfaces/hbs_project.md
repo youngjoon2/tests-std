@@ -1617,6 +1617,8 @@ Cargo test가 빌드한 exe를 시험의 target 하위에 복사해 argv 수정 
 
 ### 17.8 화면용 타입·턴 기록·메모리 대본 (T109 추가 제안)
 
+T113 사람용 문구: `OpenFailure`, `LocationError`, `TurnFailure`, `launch::InputProblem`의 Display, `launch::unavailable_description`, `close_summary`, `CancelState::description`, `DecisionReceipt::description`, `permission_summary`는 원래 오류 문구와 부재·미회수 상태를 보존하며 동작을 바꾸지 않는다.
+
 기존 메서드·원문 사건·권한·취소·닫기 계약은 그대로이며 표시 자료를 더한다.
 뷰는 `hbs_project::conversation`만으로 IO 계층 타입을 이름 부를 수 있다.
 이름 충돌을 피하고 기존 enum의 정체성을 유지하려고 acp, agent(원래 대화 모듈),

@@ -92,6 +92,15 @@ pub struct LocationError {
     pub path: Option<PathBuf>,
     pub reason: String,
 }
+impl std::fmt::Display for LocationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "대화 자리 오류: {}", self.reason)?;
+        if let Some(path) = &self.path {
+            write!(f, " · {}", path.display())?;
+        }
+        Ok(())
+    }
+}
 
 #[derive(Clone, Debug)]
 pub enum Stage {
@@ -108,6 +117,14 @@ pub enum Stage {
 pub enum OpenFailure {
     Location(LocationError),
     Agent(agent::OpenError),
+}
+impl std::fmt::Display for OpenFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Location(error) => error.fmt(f),
+            Self::Agent(error) => write!(f, "{error}\n{}", close_summary(&error.cleanup)),
+        }
+    }
 }
 impl OpenFailure {
     /// Opening errors only. Ordinary prompt errors never become a login hint.
@@ -162,6 +179,117 @@ pub struct Draft {
 pub enum TurnFailure {
     Context(Arc<agent::ContextTurnError>),
     Start(agent::TurnStartError),
+}
+impl std::fmt::Display for TurnFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Context(error) => error.fmt(f),
+            Self::Start(error) => error.fmt(f),
+        }
+    }
+}
+
+/// Human-readable evidence, without interpreting a missing cleanup as success.
+/// CloseReport belongs to the IO module, so this is a function, not an impl.
+pub fn close_summary(report: &agent::CloseReport) -> String {
+    fn step<T, E: std::fmt::Display>(value: &agent::Step<T, E>) -> String {
+        match value {
+            agent::Step::NotNeeded => "필요 없음(삭제 증거 아님)".into(),
+            agent::Step::Finished(Ok(_)) => "완료".into(),
+            agent::Step::Finished(Err(error)) => format!("실패: {error}"),
+            agent::Step::ProcessNotReaped => "프로세스 회수 미확인: 정리하지 않음".into(),
+        }
+    }
+    let mut text = format!(
+        "회수: {}\n준비 되돌리기: {}\n작업공간: {}\n스냅샷: {}",
+        step(&report.process),
+        step(&report.preparation),
+        step(&report.workspace),
+        step(&report.snapshot)
+    );
+    if !matches!(report.workspace, agent::Step::Finished(Ok(()))) {
+        text.push_str(&format!(
+            "\n작업공간 경로(제거 확인 안 됨): {}",
+            report.workspace_path.display()
+        ));
+    }
+    if !matches!(report.snapshot, agent::Step::Finished(Ok(()))) {
+        text.push_str(&format!(
+            "\n스냅샷 경로(제거 확인 안 됨): {}",
+            report.snapshot_path.display()
+        ));
+    }
+    text
+}
+
+impl CancelState {
+    pub fn description(&self) -> String {
+        match self {
+            Self::NotRequested => "취소 요청 안 함".into(),
+            Self::Sending => "취소 요청 전송 중".into(),
+            Self::Written(Err(error)) => format!("취소 요청 실패: {error}"),
+            Self::Written(Ok(value)) => match &value.notification {
+                Ok(()) => "취소 요청됨".into(),
+                Err(error) => format!("취소 요청 쓰기 실패: {error}"),
+            },
+        }
+    }
+}
+
+fn permission_reply_summary(reply: &acp::PermissionReply) -> String {
+    let outcome = match &reply.outcome {
+        acp::PermissionOutcome::Selected(id) => format!("선택지 {id}"),
+        acp::PermissionOutcome::Cancelled => "권한 요청 취소".into(),
+    };
+    match &reply.written {
+        Ok(()) => format!("{outcome} · 응답 쓰기 완료"),
+        Err(error) => format!("{outcome} · 응답 쓰기 실패: {error}"),
+    }
+}
+impl DecisionReceipt {
+    pub fn description(&self) -> String {
+        match &self.result {
+            Err(error) => format!("권한 결정 실패: {error}"),
+            Ok(acp::DecisionResult::Replied(reply)) => permission_reply_summary(reply),
+            Ok(acp::DecisionResult::NoRejectOption(cancel)) => format!(
+                "reject_once 제공 안 됨: 턴 취소 요청 · {}",
+                CancelState::Written(Ok(cancel.clone())).description()
+            ),
+        }
+    }
+}
+/// Historical permission evidence; current selectability is pending_permissions.
+pub fn permission_summary(value: &PermissionDisplay) -> String {
+    if let Some(receipt) = &value.decision {
+        return receipt.description();
+    }
+    if let Some(reply) = &value.cancellation {
+        return permission_reply_summary(reply);
+    }
+    match &value.resolution {
+        acp::Resolution::AwaitingDecision => "당시 사건: 확인 대기".into(),
+        acp::Resolution::TurnCancelled(reply) => permission_reply_summary(reply),
+        acp::Resolution::Rejected { reason, reply } => format!(
+            "정책 거절({}) · {}",
+            denial_description(reason),
+            permission_reply_summary(reply)
+        ),
+        acp::Resolution::NoRejectOption {
+            reason,
+            cancellation,
+        } => format!(
+            "reject_once 제공 안 됨 · {} · {}",
+            reason.as_ref().map_or("정책 사유 없음", denial_description),
+            CancelState::Written(Ok(cancellation.clone())).description()
+        ),
+    }
+}
+fn denial_description(reason: &acp::Denial) -> &'static str {
+    match reason {
+        acp::Denial::Execute => "실행 요청",
+        acp::Denial::OutsideWorkspace => "작업공간 밖",
+        acp::Denial::PendingLimit => "대기 권한 한도",
+    }
 }
 #[derive(Clone, Debug)]
 pub struct CompletedTurn {
