@@ -357,6 +357,8 @@ Reload는 사용자 의사를 화면에서 확인한 뒤 보내는 명시적 조
 
 ### 10.6 실행 서비스의 수명·통지
 
+앱의 상태 폴더 선택·프로젝트별 열기·연결 조립과 추가 주입 표면은 21절을 본다.
+
 `Project::open_run(state_directory, cx)`은 프로젝트 root를 workspace로 하여 `Task<Result<Entity<RunService>, ServiceError>>`를 반환한다. 이미 열린 실행 모델이 있으면 같은 엔터티를 반환한다. 최초 열기가 진행 중인 동안의 중복 호출은 `RunOpening`으로 거절하며, 반환된 대기 Task를 버려도 프로젝트가 소유한 열기는 계속된다. Project가 해제돼 응답 채널이 닫히면 대기자는 Closed를 받는다.
 
 이 표면이 사용하는 `RunService::open(workspace, state_directory, &mut App)`은 백그라운드에서 RunModel을 열고 `Task<Entity<RunService>>`를 반환한다. `from_model(model, driver, &mut App)`은 이미 만든 모델과 유일한 driver를 주입하는 표면이다. workspace·상태 폴더를 자동으로 찾지 않고, 열기만으로 연결·실행을 시작하지 않는다.
@@ -1251,6 +1253,8 @@ HW 판정을 만들지 않는다. 기존 정식 실행과 15.11절의 형식 실
 
 ### 16.1 지식과 사용 가능 여부
 
+21절의 연결 서비스를 쓰는 조립은 이 지식 전달을 그 서비스에 맡긴다.
+
 조립부는 `LoadedKnowledge`가 바뀔 때 `execute` 안에서
 `set_debug_knowledge(Option<Arc<LoadedKnowledge>>)`를 호출한다. 공급자가 비워지면
 None을 전달한다. 실행 서비스가 공급자를 만들거나 capabilities를 다시 조회하지 않는다.
@@ -1739,6 +1743,8 @@ capability의 실행 파일 동일성을 모델이 검증함, 해시 일치가 �
 
 ### 19.1 소유권과 호출 순서
 
+21절의 연결 서비스를 쓰면 아래 3번의 지식 전달을 그 서비스가 맡는다.
+
 1. 기존 프로젝트의 `RunService` 엔터티에서 `inspections(cx)`를 부른다. 같은 실행
    서비스에서는 항상 같은 `Entity<InspectionService>`를 반환한다. 이 생성은
    연결·저장·검사를 하지 않는다. 검사는 `RunModel`이 소유한 기존 세션을 사용한다.
@@ -2046,3 +2052,172 @@ fixture용 ResultMessage는 모델에서 공개하여 UI가 IO 크레이트를 �
 갱신을 시험한다. `src/run/tests/results_tests.rs`는 target 아래 임시 파일로 실제 읽기,
 선택 교체·다시 읽기·디스크 없는 다시 잇기, 늦은 완료·다른 소유자·forget·재시작,
 창 없는 gpui 관찰·요약 갱신을 시험한다. 기존 실행·T098·T099 시험의 의미는 유지한다.
+
+## 21. 앱의 명시적 hilbench 연결 (T107 추가 제안)
+
+`connection::ConnectionService`는 Workspace 하나의 현재 프로젝트를 따라 실행
+서비스를 열고, 명시적 연결·끊기와 표시용 `ConnectionViewSnapshot`을 제공한다.
+새 프로세스 경로나 hilbench 프로토콜을 구현하지 않는다. `Project`·`Workspace`만
+만든 기존 앱은 실행 서비스를 자동으로 열지 않는다. 이 서비스를 만든 앱에서만
+열기가 시작된다. 근거: 문서 04 §1·§5·§6, P-3, ST-4·ST-6, PF-3~5, HC-097·168.
+
+### 21.1 생성과 C2 조립 순서
+
+1. 기존 시작 경로가 얻은 `SettingsLocations`로 설정 서비스를 만들고 시작 Reload를
+   요청한다. 위치를 다시 찾거나 환경 변수를 읽지 않는다.
+2. Workspace를 만들고, 같은 설정 서비스와 Workspace로 KnowledgeSupply를 만든다
+   (13.1절). 아직 프로젝트를 넣지 않는 순서를 권한다.
+3. `cx.new(|cx| ConnectionService::new(settings.clone(), workspace.clone(),
+   knowledge.clone(), &locations, cx))`로 연결 서비스를 하나 만든다. 조립부가 뷰와
+   별도로 보관한다. 지식 공급과 연결 서비스에 **같은** Workspace·설정 서비스를 준다.
+4. 연결 상태 항목에는 이 엔터티를 넘기고 observe한다. 사용자 연결·끊기 동작에서만
+   `connect(cx)`·`disconnect(cx)`를 호출한다. render에서 호출하지 않는다.
+5. Workspace에 프로젝트를 넣거나 파일을 연다. 연결 서비스가 그 프로젝트의
+   `open_run(Some(state_directory))`를 한 번 호출한다. 생성 전에 프로젝트가 이미
+   있어도 같은 열기를 시작한다. 이미 열린 실행 서비스는 재사용한다.
+6. 검사 패널은 프로젝트의 기존 RunService·InspectionService를 사용한다. 지식이
+   게시될 때마다(None 포함), 그리고 실행 서비스가 열렸을 때 현재 지식을 검사
+   `set_knowledge`와 실행 큐 안의 `set_debug_knowledge`에 전달한다. C2가 같은 전달을
+   중복 구현하지 않는다. 기능별 판정은 9.1·16.1·19.2절에 그대로 맡긴다.
+
+상태 폴더는 `<SettingsLocations.local_app_data>\hbstudio\run-state`다. 프로젝트별
+하위 폴더는 만들지 않는다. Local AppData 오류는 원래 SettingsProblem으로 게시한다.
+그 밖의 폴더 생성·포함관계·임차·손상 검사는 기존 저장소(9.3절)가 백그라운드에서
+수행한다. 실패한 위치 대신 다른 폴더를 쓰지 않는다. 이 폴더는 hilbench의
+state-dir이 아니며, 그 위치나 인자를 추측하지 않는다(HC-168).
+
+프로젝트 세대가 바뀌면 이전 실행 서비스와 구독·대기 Task를 놓는다. 이전 Project를
+보관하지 않으며 늦은 완료는 새 프로젝트의 상태에 적용하지 않는다. 같은 엔터티로
+돌아오는 A→B→A도 Workspace의 세대로 구분한다. 서비스 해제는 기존 협조적 수명을
+따르고 job 취소·강제 종료를 보내지 않는다.
+
+### 21.2 공개 표면과 표시 자료
+
+| 표면 | 계약 |
+|---|---|
+| `ConnectionService::new(settings, workspace, knowledge, locations, cx)` | 프로젝트를 관찰하고 저장소 열기를 시작. 세션 연결·실행·추가 capabilities 조회 없음 |
+| `snapshot()` | 준비된 ConnectionViewSnapshot 참조. 엔터티 observe로 갱신 |
+| `run()` | 현재 프로젝트의 열린 RunService. 열기 전·프로젝트 없으면 None |
+| `connect(cx)` / `disconnect(cx)` | 즉시 `Result<(), ConnectionUnavailable>`. Ok는 큐에 한 번 넣었다는 뜻. 완료는 snapshot에서 관찰 |
+| `RunSnapshot.executable` | 실행 모델의 최근 명시적 세션 연결 시도에 전달한 경로. 저장 파일에 추가로 기록하지 않음 |
+| `RunService::storage_error()` | 백그라운드에서 준비한 `Option<&Arc<StoreError>>`. 큰 원문 바이트를 포그라운드에서 복제하지 않음 |
+| `InspectionService::knowledge()` | 현재 전달된 지식 참조. 이전 검사 결과에 묶인 평가와 별개 |
+
+스냅샷의 `status`는 아래 상태다. `connect_unavailable`은 **지금 새 연결을 요청할
+수 없는 이유**다. 기존 세션이 Connected인 상태에서도 설정이 사용할 수 없게 되면
+그 사유가 따로 존재한다. 기능별 검사/시작/디버그 가능 여부를 이 값으로 대신하지 않는다.
+
+| 입력·진행 | status |
+|---|---|
+| 준비됐으나 아직 연결한 적 없음 | NotConnected: 연결 안 됨 |
+| 프로젝트·저장소·설정 조건 미충족 | Unavailable(원래 이유): 사용 불가 |
+| 연결 큐 제출부터 connect 완료 전 | Connecting: 연결 중. 내부 전송이 먼저 Connected여도 유지 |
+| 동작 진행·실패가 없고 실행 서비스가 Connected를 게시 | Connected: 연결됨 |
+| 끊기 큐 제출부터 close 완료 전 | Disconnecting: 끊는 중 |
+| 실행 서비스가 Disconnected를 게시하고 동작 대기 없음 | Disconnected(DisconnectReason): 끊김 |
+| connect/close 오류, 끊김 관측 없음 | Unavailable(Operation). `failure`에도 원래 오류와 문구 보존 |
+
+`connection`은 RunService의 원래 ConnectionSnapshot이다. DisconnectReason,
+최근 사건 16개, discarded_events를 그대로 보존한다. 연결 상태를 job 상태로 바꾸지
+않으며, 사건 Fault 하나만으로 끊김을 추정하지 않는다. 실패와 끊김이 함께 있으면
+status는 끊김이고 `failure`에 동작 오류가 별도로 남는다.
+
+`executable`은 이번 세션/연결 시도의 실행 파일, `workspace`는 Project root,
+`state_directory`는 선택한 상태 폴더다. `failure`는 ConnectionAction,
+ConnectionFailureCause::Run(RunError) 또는 Service(RunServiceError), 오류 Display를
+바꾸지 않은 description을 담는다. 새 명시적 동작 또는 프로젝트 교체 전까지 보존한다.
+연결 실패를 재전송하지 않는다. 연결·끊기의 완료 receipt와 서비스 스냅샷 게시 시점은
+같지 않을 수 있다(10.7절). Connected·Disconnected의 근원은 서비스 게시값이다.
+
+### 21.3 연결 전 조건과 오류
+
+새 연결은 프로젝트 있음 → 상태 폴더 위치 확보 → 실행 서비스 열림 → 연결/끊기
+진행 없음 → 저장 오류 없음 → 설정 1 FilePresent 조건을 모두 만족해야 한다.
+성공하면 그 FilePresent 경로를 `connect(Some(path))`에 한 번 넣는다. 별도의 경로
+찾기·파일 확인·CLI 조회는 하지 않는다. 호출 시 현재 게시된 설정과 프로젝트를
+다시 읽으므로 observe 콜백보다 먼저 누른 경우도 이전 값으로 보내지 않는다.
+
+| ConnectionUnavailable | 보존하는 사유 |
+|---|---|
+| NoProject | 프로젝트 없음 |
+| Opening | 실행 기록을 여는 중. 같은 프로젝트의 기존 열기를 기다리는 경우 포함 |
+| Location(SettingsProblem) | Local AppData 확보 실패 원문 |
+| Storage(Arc<StoreError>) | 경로·이유·원문 바이트. 생성 실패, 작업 폴더 안, 임차 실패, 손상 파일 포함 |
+| SettingChecking | 설정 1 확인 중 |
+| SettingUnavailable { path, reason, item } | 설정의 경로·이유 그대로와 원래 ItemState(잘못된 값 포함) |
+| MissingSetting | 설정 스냅샷이 Hilbench 항목을 제공하지 않음 |
+| InProgress(Connect/Disconnect) | 진행 중. 같은 동작·반대 동작 모두 추가 제출하지 않음 |
+| OpenFailed(ServiceError) | 서비스 열기 실패 원문 |
+| Operation(ConnectionFailure) | 제출한 동작의 완료 오류. 다음 명시적 연결 시도 자체를 영구 차단하지 않음 |
+
+끊기는 설정·저장소 오류가 생겼어도 열린 실행 서비스에 요청할 수 있다. 프로젝트나
+실행 서비스가 없거나 다른 연결 동작이 진행 중이면 제출하지 않는다.
+
+### 21.4 대역 표시와 설정 변경
+
+`surrogate`는 다음 세 값이다. 경로 비교는 기존 ExecutableMismatch와 같은 PathBuf
+동등성이다. alias·대소문자·다른 표기를 추가 정규화하거나 파일 이름으로 추론하지 않는다.
+
+| SurrogateStatus | 표시·근거 |
+|---|---|
+| Unchecked | 대역 여부 확인 안 됨. 세션 실행 파일과 같은 LoadedKnowledge를 받지 못함 |
+| Declared(scenario) | 대역 + 시나리오 원문 |
+| NotDeclared | 대역 표시 없음. 같은 실행 파일의 지식이 대역을 선언하지 않았다는 뜻뿐 |
+
+같은 실행 파일의 새 지식은 표시를 갱신한다. 다른 실행 파일의 지식이나 None은
+현재 세션에서 이미 확인한 표시를 지우지 않는다. 새 연결 시도·프로젝트 세대에서는
+초기화하고 현재의 같은 실행 파일 지식을 적용한다. MCP serverInfo로 대역을 추론하지
+않으며 capabilities를 연결용으로 추가 조회하지 않는다. 기존 지식 조회 실패 원문은
+KnowledgeSupply에 있고 연결 오류로 바꾸지 않는다.
+
+Connected 동안 설정 1이 다른 경로·확인 중·사용 불가이면 `applies_on_reconnect=true`다.
+C2는 “다시 연결하면 적용”으로 표시한다. 같은 경로의 기본 위치 표시만 달라지는
+경우는 아니다. 세션은 그대로이고 자동 재연결하지 않는다.
+
+`integration_notice`는 기존 `run::INTEGRATION_NOTICE`(연동 미검증), `contracts`는
+기존 `Feature::Summary.contracts()`다(기존 RunRecord와 같음). 새 HC를 만들거나
+계약 상태를 승격하지 않는다. 대역 표시가 없거나 연결됐다는 사실은 실제 hilbench
+연동 확인, 실행 성공, HW 결과의 증거가 아니다.
+
+### 21.5 협조적 끊기와 비용
+
+끊기는 기존 큐의 `close()` 한 번이다. stdin 닫기와 회수가 끝나지 않으면 계속
+Disconnecting이다. 시간 한도·kill·취소·재시도는 없다. 이 연결 서비스는 그동안 새
+connect를 InProgress로 거절한다. 실행 패널 등이 RunService::execute로 직접 넣은
+후속 조작(연결 포함)은 같은 큐에서 앞 close가 끝날 때까지 기다린다. 앞 동작이
+끝나지 않으면 뒤 동작도 끝나지 않는다. 지식의 디버그 전달도 이 큐를 따른다.
+
+끊김과 끊기는 실행 기록·JobId·status·terminal 증거를 지우거나 취소·실패로 바꾸지
+않는다(HC-097). close가 관찰을 Stopped로 바꾸는 기존 의미는 그대로다. 프로젝트
+교체·앱 종료에서도 기존 Cooperative 정책을 따른다(접점 10 “두 종료 정책”).
+
+파일 IO·실행 모델·오류 문구 준비는 백그라운드다. 연결 관찰은 RunChanges와 GPUI
+observe만 사용한다. 유휴 타이머·프레임 callback·폴링은 없다. 연결 서비스 생성과
+프로젝트의 실행 저장소 열기는 프로세스를 시작하지 않는다. KnowledgeSupply의
+기존 CLI 지식 조회와 명시적 MCP 연결은 서로 다른 동작이다.
+
+### 21.6 공개 주입과 소비자 시험
+
+`with_backend(settings, workspace, knowledge, locations, BackendFactory, cx)`는
+실제 RunModel·저장소·EventDriver·RunService 큐를 쓰면서 세션 상대만 주입한다.
+BackendFactory는 인자가 없는 `Arc<dyn Fn() -> Box<dyn run::backend::Backend> + Send + Sync>`다.
+포그라운드에서 메모리 상대만 만들고 IO를 하지 않는다. backend 메서드는 백그라운드에서
+호출된다. 제품 조립은 `new`를 쓴다.
+
+이를 위해 기존 내부 `run::backend::{Backend, Connected, EventStream, EndMonitor}`와
+`RunModel::with_backend`를 공개했다. Client는 계속 비공개다. trait가 쓰는 클라이언트
+사실 타입·전송 사건 타입은 backend 모듈에서 재공개하므로 UI fixture는 IO 크레이트에
+직접 의존하지 않는다. `RunService::open_with_backend`와
+`Project::open_run_with_backend`는 기존 열기의 단일 소유·중복 열기 거절·저장 규칙을
+동일하게 쓴다. 가짜 상태를 화면 스냅샷에 직접 덮는 길은 없다.
+
+`crates/hbs_project/fixtures/connection.rs`를 `#[path]`로 포함한다. `Harness`는
+설정·Workspace·지식·연결 엔터티와 target 아래 가짜 폴더를 만든다. `Peer`의
+hold_prepare/hold_close, 오류 주입, event/end/stream_end로 모든 표시 상태를 만들며
+knowledge(bool)로 세 대역 표시를 재현한다. 실제 실행 파일을 실행하지 않는다.
+`tests/connection_consumer.rs`가 공개 표면만으로 이 fixture를 사용한다. 시간 전진·
+sleep·네트워크·실제 Local AppData·창을 사용하지 않으며 성공한 임시 폴더를 지운다.
+
+소비자는 연결됨을 기능 지원·job 성공으로 읽거나, close 완료 시간을 가정하거나,
+지식과 MCP 세션의 실행 파일이 항상 같다고 가정하면 안 된다. 자동 재연결, 실행
+시작·취소, 보관 job 재조회, 결과·디버그 화면 정책은 이 접점이 제공하지 않는다.

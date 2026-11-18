@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub mod authoring;
+pub mod connection;
 pub mod conversation;
 pub mod derived;
 pub mod fixtures;

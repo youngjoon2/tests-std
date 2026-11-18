@@ -1,24 +1,31 @@
 use super::*;
 use futures::{Stream, future::BoxFuture};
-use hbs_hilbench::{
+pub use hbs_hilbench::{
     Capabilities, DebugAvailability, DebugControl, DebugControlOutcome, DebugEventsOutcome,
-    DebugEventsRequest, DebugOptions, DebugRecord, DebugStartRecord, DebugUnavailable,
+    DebugEventsRequest, DebugFeature, DebugOptions, DebugRecord, DebugStartRecord,
+    DebugUnavailable, DebugUnavailableReason, InspectPending, UnavailableReason,
 };
 use hbs_hilbench::{Session, SessionRequest};
-use hbs_rpc::mcp::McpEvent;
+pub use hbs_rpc::mcp::ToolList;
+pub use hbs_rpc::{
+    EndReason, Error as TransportError, ErrorKind as TransportErrorKind, Event as TransportEvent,
+    mcp::McpEvent,
+};
 use std::{pin::Pin, sync::MutexGuard};
 
-pub(super) type EventStream = Pin<Box<dyn Stream<Item = McpEvent> + Send>>;
-pub(super) type EndMonitor = Arc<dyn Fn() -> Option<hbs_rpc::EndReason> + Send + Sync>;
+pub type EventStream = Pin<Box<dyn Stream<Item = McpEvent> + Send>>;
+pub type EndMonitor = Arc<dyn Fn() -> Option<hbs_rpc::EndReason> + Send + Sync>;
 
-pub(super) struct Connected {
+pub struct Connected {
     pub events: EventStream,
     pub termination: BoxFuture<'static, hbs_rpc::EndReason>,
 }
 
-// The only production implementation delegates protocol and process ownership to
-// the established client. The second implementation exists only in unit tests.
-pub(super) trait Backend: Send {
+/// Injection seam for process-free consumers. The production implementation stays
+/// private and delegates all protocol/process ownership to the established client.
+/// Implementations must provide real events/termination, never derive job outcomes
+/// from connection state. These methods run on the run service's background queue.
+pub trait Backend: Send {
     fn connect(
         &mut self,
         executable: Option<PathBuf>,
