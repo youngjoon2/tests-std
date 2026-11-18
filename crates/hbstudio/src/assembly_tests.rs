@@ -33,7 +33,15 @@ struct Test {
 
 impl Test {
     async fn new(cx: &mut TestAppContext, text: Option<&str>, location_error: bool) -> Self {
-        let tree = fixture::Sandbox::default();
+        Self::with_tree(cx, fixture::Sandbox::default(), text, location_error).await
+    }
+
+    async fn with_tree(
+        cx: &mut TestAppContext,
+        tree: fixture::Sandbox,
+        text: Option<&str>,
+        location_error: bool,
+    ) -> Self {
         if let Some(text) = text {
             fs::create_dir(tree.0.join("settings")).unwrap();
             fs::write(tree.0.join("settings/settings.json"), text).unwrap();
@@ -172,7 +180,18 @@ impl Test {
                 );
             })
             .unwrap();
-        let tabs = visual.debug_bounds("tab-bar").unwrap();
+        // Bottom now has its own tab bar. Locate Center through the shell's
+        // submitted region, not the kit's shared tab-bar diagnostic name.
+        let center = self
+            .main
+            .read_with(cx, |shell, _| {
+                shell.frame().regions[Region::Center.index()].unwrap()
+            })
+            .unwrap();
+        let tabs = Bounds::new(
+            point(px(center.x), px(center.y)),
+            size(px(center.width), px(font * 2.)),
+        );
         // A page arrow is at most two rem wide. This point enters a tab with or
         // without overflow; Home/Right/End then select the intended panel.
         visual.simulate_click(
@@ -599,3 +618,10 @@ async fn project_open_starts_injected_knowledge_and_updates_registered_status(
     assert!(summary.contains("대역 fake-query-complete"));
     assert!(summary.contains("연동 미검증"));
 }
+
+#[path = "../../hbs_view_command/src/tests/paint.rs"]
+mod paint;
+#[path = "assembly_panel_tests.rs"]
+mod panels;
+#[path = "settings_window/tests.rs"]
+mod settings_keys;

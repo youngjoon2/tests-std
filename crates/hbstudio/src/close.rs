@@ -6,6 +6,7 @@ use hbs_project::{
     service::{DocumentCommand, DocumentEvent, OpenDocument, OperationResult, Project},
     workspace::Workspace,
 };
+use hbs_view_slot::SlotPanel;
 use hbs_view_source::SourceView;
 use std::{
     collections::{HashMap, HashSet},
@@ -18,7 +19,7 @@ const DOCUMENT_LIMIT: usize = 8;
 const SAVE: &str = "저장하고 닫기";
 const DISCARD: &str = "저장하지 않고 닫기";
 const CANCEL: &str = "취소";
-const DRAFT: &str = "편집 중인 줄을 먼저 확정하거나 취소하세요";
+const DRAFT: &str = "편집 중인 입력을 먼저 확정하거나 취소하고, 미리보기를 반영하거나 버리세요";
 
 #[derive(Default)]
 enum Phase {
@@ -49,6 +50,7 @@ struct Watched {
 pub(super) struct CloseGuard {
     workspace: Entity<Workspace>,
     source: Option<Entity<SourceView>>,
+    slot: Option<Entity<SlotPanel>>,
     project: Option<(Entity<Project>, Subscription)>,
     documents: HashMap<EntityId, Watched>,
     phase: Phase,
@@ -59,6 +61,7 @@ impl CloseGuard {
         Self {
             workspace,
             source: None,
+            slot: None,
             project: None,
             documents: HashMap::new(),
             phase: Phase::Idle,
@@ -67,6 +70,10 @@ impl CloseGuard {
 
     pub fn set_source(&mut self, source: Entity<SourceView>) {
         self.source = Some(source);
+    }
+
+    pub fn set_slot(&mut self, slot: Entity<SlotPanel>) {
+        self.slot = Some(slot);
     }
 
     pub fn attach(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -86,10 +93,19 @@ impl CloseGuard {
     }
 
     fn drafts(&self, cx: &App) -> Vec<Entity<OpenDocument>> {
-        self.source
+        let mut documents = self
+            .source
             .as_ref()
             .map(|source| source.read(cx).uncommitted_documents())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if let Some(slot) = &self.slot {
+            for document in slot.read(cx).uncommitted_documents() {
+                if !documents.contains(&document) {
+                    documents.push(document);
+                }
+            }
+        }
+        documents
     }
 
     fn sync_documents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -176,7 +192,7 @@ impl CloseGuard {
                     } else if snapshot.dirty {
                         "미저장"
                     } else {
-                        "확정 전 입력"
+                        "확정 전 입력·미반영 미리보기"
                     }
                 );
                 if let Some(issue) = self

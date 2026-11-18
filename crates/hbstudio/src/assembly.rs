@@ -11,7 +11,7 @@ pub(super) struct Studio {
     pub main: Option<WindowHandle<Shell>>,
     pub settings_window: Option<WindowHandle<SettingsPanel>>,
     // Retain these even when all consuming panels are hidden.
-    _knowledge: Entity<KnowledgeSupply>,
+    pub(super) _knowledge: Entity<KnowledgeSupply>,
     _appearance_link: Option<Entity<SettingsAppearance>>,
     #[cfg(test)]
     pub views: Views,
@@ -26,6 +26,8 @@ pub(super) struct Views {
     pub explorer: Option<Entity<hbs_view_explorer::ExplorerView>>,
     pub diagram: Option<Entity<hbs_view_diagram::DiagramPanel>>,
     pub slot: Option<Entity<hbs_view_slot::SlotPanel>>,
+    pub command: Option<Entity<hbs_view_command::CommandPanel>>,
+    pub problems: Option<Entity<hbs_view_problems::ProblemsPanel>>,
     pub settings: Option<Entity<SettingsStatus>>,
     pub knowledge: Option<Entity<hbs_view_knowledge::KnowledgeStatus>>,
 }
@@ -43,6 +45,7 @@ pub(super) fn initialize_workspace(
     hbs_view_slot::install_keymap(cx);
     hbs_view_diagram::install_diagram_keymap(cx);
     settings_window::install_keymap(cx);
+    hbs_view_settings::install_keymap(cx);
     // No app/view bindings may be registered after IME protection.
     hbs_ui::install_text_input_keymap(cx)?;
     let prepared = PreparedLayout::for_app(None, cx).map_err(|e| e.to_string())?;
@@ -175,8 +178,10 @@ fn registry(
     registry.add_panel(Panel::new("slot", "슬롯", Region::Center, {
         let workspace = workspace.clone();
         let appearance = appearance.clone();
+        let close = close.clone();
         move |window, cx| {
             let view = hbs_view_slot::create(workspace, appearance, window, cx);
+            close.update(cx, |guard, _| guard.set_slot(view.clone()));
             #[cfg(test)]
             {
                 cx.global_mut::<Studio>().views.slot = Some(view.clone());
@@ -185,12 +190,37 @@ fn registry(
         }
     }))?;
     registry.add_panel(Panel::new("diagram", "다이어그램", Region::Center, {
+        let workspace = workspace.clone();
         let appearance = appearance.clone();
         move |window, cx| {
             let view = hbs_view_diagram::create(workspace, appearance, window, cx);
             #[cfg(test)]
             {
                 cx.global_mut::<Studio>().views.diagram = Some(view.clone());
+            }
+            view
+        }
+    }))?;
+    registry.add_panel(Panel::new("command", "명령 설명", Region::Right, {
+        let workspace = workspace.clone();
+        let knowledge = knowledge.clone();
+        let appearance = appearance.clone();
+        move |window, cx| {
+            let view = hbs_view_command::create(workspace, knowledge, appearance, window, cx);
+            #[cfg(test)]
+            {
+                cx.global_mut::<Studio>().views.command = Some(view.clone());
+            }
+            view
+        }
+    }))?;
+    registry.add_panel(Panel::new("problems", "검사", Region::Bottom, {
+        let appearance = appearance.clone();
+        move |window, cx| {
+            let view = hbs_view_problems::create(workspace, appearance, window, cx);
+            #[cfg(test)]
+            {
+                cx.global_mut::<Studio>().views.problems = Some(view.clone());
             }
             view
         }
