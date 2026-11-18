@@ -4,23 +4,55 @@
 
 use gpui::SharedString;
 use hbs_catalog::WaitBehavior;
-use hbs_doc::{Column, Document, Input, RowId, Uncertainty};
+use hbs_doc::{Column, Document, Input, ParamValue, RowId, Uncertainty};
 use hbs_plan::{
     Analysis, DirectWaitSource, Fact, Issue, OrderScope, Outcome, PlannedRow, Reason, RowKind,
     Rule, SlotKey,
 };
 use hbs_project::selection::SelectionTarget;
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::Arc,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SlotRowKind {
     TestCase,
     Slot,
     Row,
     Unplaced,
+    Param,
+    ParamEnd,
+}
+
+/// Values are prepared from the parser, never inferred from command knowledge.
+/// An empty value remains different from an absent pair (문서 02 §2 L44).
+#[derive(Clone, Debug)]
+pub struct PreparedParam {
+    pub key: SharedString,
+    pub value: SharedString,
+    pub state_label: SharedString,
+}
+
+#[derive(Clone, Debug)]
+pub struct PreparedParams {
+    /// Exact CSV cell spelling, including its quotes when present.
+    pub raw: SharedString,
+    pub pairs: Arc<[PreparedParam]>,
+    /// Whole-cell uncertainty disables every pair operation (접점 1 §6.5).
+    pub unavailable: Option<SharedString>,
+    pub empty_label: Option<SharedString>,
+}
+
+#[derive(Clone, Debug)]
+pub struct EditableRow {
+    /// Original analysis identity, not the ID issued by the display reparse.
+    pub row: RowId,
+    pub line: usize,
+    pub command: Option<SharedString>,
+    pub window_time: Option<SharedString>,
+    pub description: Option<SharedString>,
+    pub params: PreparedParams,
 }
 
 #[derive(Clone, Debug)]
@@ -41,6 +73,10 @@ pub struct SlotRow {
     /// original TC/Sequence text that cannot appear in a known card heading.
     pub raw: Option<SharedString>,
     pub warning: bool,
+    pub editable: Option<Arc<EditableRow>>,
+    /// Pair index, or the insertion index at ParamEnd. Shared selection still
+    /// identifies the source row; this index belongs only to this projection.
+    pub param_index: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -68,6 +104,7 @@ pub struct PreparedSlots {
     pub incomplete_order: bool,
     /// Constant-time panel rendering; no formatting or source traversal there.
     pub status: Vec<SharedString>,
+    param_rows: HashMap<RowId, Arc<[Arc<SlotRow>]>>,
 }
 
 #[derive(Debug, Default)]
@@ -76,6 +113,7 @@ pub struct VisibleSlots {
     pub slots: Vec<usize>,
     pub cases: Vec<usize>,
     indices: HashMap<TargetKey, usize>,
+    item_indices: HashMap<(TargetKey, SlotRowKind, Option<usize>), usize>,
 }
 
 impl VisibleSlots {
@@ -83,12 +121,34 @@ impl VisibleSlots {
     pub fn index_of(&self, target: SelectionTarget) -> Option<usize> {
         self.indices.get(&target.into()).copied()
     }
+
+    /// Keeps a local pair cursor distinct from the parent row's shared target.
+    pub fn index_of_item(
+        &self,
+        target: SelectionTarget,
+        kind: SlotRowKind,
+        param_index: Option<usize>,
+    ) -> Option<usize> {
+        self.item_indices
+            .get(&(target.into(), kind, param_index))
+            .copied()
+    }
 }
 
 impl PreparedSlots {
     /// O(rows log(collapsed slots)), without parsing, planning or sorting.
     /// Strings and prepared rows are shared; call on the background executor.
     pub fn project(&self, collapsed: &BTreeSet<SlotKey>) -> VisibleSlots {
+        self.project_with_params(collapsed, &HashSet::new())
+    }
+
+    /// Expansion is transient row-ID state, never a document edit. Both the
+    /// projection and all pair strings are prepared off the UI thread.
+    pub fn project_with_params(
+        &self,
+        collapsed: &BTreeSet<SlotKey>,
+        expanded: &HashSet<RowId>,
+    ) -> VisibleSlots {
         let mut output = VisibleSlots::default();
         let mut slot_header = None;
         for row in &self.rows {
@@ -110,10 +170,31 @@ impl PreparedSlots {
                     output.slots.push(index);
                     slot_header = Some(index);
                 }
-                SlotRowKind::Row | SlotRowKind::Unplaced => {}
+                SlotRowKind::Row
+                | SlotRowKind::Unplaced
+                | SlotRowKind::Param
+                | SlotRowKind::ParamEnd => {}
             }
             output.indices.insert(row.target.into(), index);
+            output
+                .item_indices
+                .insert((row.target.into(), row.kind, row.param_index), index);
             output.rows.push(row.clone());
+            if row.kind == SlotRowKind::Row
+                && let SelectionTarget::Row(id) = row.target
+                && expanded.contains(&id)
+                && let Some(children) = self.param_rows.get(&id)
+            {
+                for child in children.iter() {
+                    output.item_indices.insert(
+                        (child.target.into(), child.kind, child.param_index),
+                        output.rows.len(),
+                    );
+                    // Do not replace indices[Row(id)]: shared row selection
+                    // must keep resolving to the source row, never a pair.
+                    output.rows.push(child.clone());
+                }
+            }
         }
         output
     }
@@ -149,6 +230,8 @@ fn header(
         description: None,
         raw: None,
         warning,
+        editable: None,
+        param_index: None,
     })
 }
 
@@ -242,6 +325,7 @@ pub(crate) fn prepare_analysis(analysis: &Analysis) -> PreparedSlots {
         unknown_waits,
         incomplete_order,
         status: notices.into_iter().map(SharedString::from).collect(),
+        param_rows: HashMap::new(),
     };
     let reader = RowReader {
         source: &plan.inputs.document_source,
@@ -327,7 +411,13 @@ pub(crate) fn prepare_analysis(analysis: &Analysis) -> PreparedSlots {
             // 문서 03 §1 L9; HC-149. Keep every row in the plan's file order.
             for id in &slot.rows {
                 if let Some(row) = rows.get(id) {
-                    result.rows.push(reader.read(row, Some(key), None));
+                    let prepared = reader.read(row, Some(key), None);
+                    if let Some(editable) = &prepared.editable {
+                        result
+                            .param_rows
+                            .insert(row.id, prepare_param_rows(&prepared, editable));
+                    }
+                    result.rows.push(prepared);
                 }
             }
         }
@@ -354,6 +444,58 @@ fn gap_line_label(lines: &[usize]) -> SharedString {
     .into()
 }
 
+fn prepare_param_rows(parent: &SlotRow, editable: &Arc<EditableRow>) -> Arc<[Arc<SlotRow>]> {
+    let params = &editable.params;
+    if params.unavailable.is_some() {
+        // The parent row already contains the exact raw cell and its reason.
+        // Never offer even a seemingly valid pair from an unresolved cell.
+        return Arc::from([]);
+    }
+    let mut result = Vec::with_capacity(params.pairs.len() + 1);
+    for (index, pair) in params.pairs.iter().enumerate() {
+        let annotation = pair.state_label.clone();
+        result.push(Arc::new(SlotRow {
+            kind: SlotRowKind::Param,
+            target: parent.target,
+            slot: parent.slot,
+            title: format!("줄 {} · 쌍 {}", editable.line, index + 1).into(),
+            annotation: annotation.clone(),
+            collapsed_annotation: annotation,
+            cause_lines: Arc::from([]),
+            command: Some(pair.key.clone()),
+            params: Some(pair.value.clone()),
+            window_time: None,
+            description: None,
+            raw: None,
+            warning: false,
+            editable: Some(editable.clone()),
+            param_index: Some(index),
+        }));
+    }
+    let annotation = params
+        .empty_label
+        .clone()
+        .unwrap_or_else(|| "Params 끝에 쌍 넣기".into());
+    result.push(Arc::new(SlotRow {
+        kind: SlotRowKind::ParamEnd,
+        target: parent.target,
+        slot: parent.slot,
+        title: format!("줄 {} · 쌍 넣기", editable.line).into(),
+        annotation: annotation.clone(),
+        collapsed_annotation: annotation,
+        cause_lines: Arc::from([]),
+        command: None,
+        params: None,
+        window_time: None,
+        description: None,
+        raw: None,
+        warning: false,
+        editable: Some(editable.clone()),
+        param_index: Some(params.pairs.len()),
+    }));
+    result.into()
+}
+
 struct RowReader<'a> {
     source: &'a str,
     source_rows: HashMap<usize, &'a hbs_doc::Row>,
@@ -361,6 +503,73 @@ struct RowReader<'a> {
 }
 
 impl RowReader<'_> {
+    fn decoded_cell(&self, row: Option<&hbs_doc::Row>, column: Column) -> Option<SharedString> {
+        row.and_then(|row| row.cell(column))
+            .and_then(|cell| cell.decoded().ok())
+            .map(|value| value.to_owned().into())
+    }
+
+    fn params(&self, row: Option<&hbs_doc::Row>) -> PreparedParams {
+        let cell = row.and_then(|row| row.cell(Column::Params));
+        let raw = cell
+            .and_then(|cell| self.source.get(cell.span().start..cell.span().end))
+            .map(|value| SharedString::from(value.to_owned()));
+        let mut prepared = PreparedParams {
+            raw: raw.unwrap_or_else(|| "Params 원문 셀을 읽을 수 없음".into()),
+            pairs: Arc::from([]),
+            unavailable: None,
+            empty_label: None,
+        };
+        let Some(row) = row else {
+            prepared.unavailable = Some("행 원문을 읽을 수 없음".into());
+            return prepared;
+        };
+        if cell.is_none() {
+            prepared.unavailable = Some("Params 셀을 읽을 수 없음".into());
+            return prepared;
+        }
+        match row.params.input {
+            Input::Unresolved(reason) => {
+                prepared.unavailable = Some(uncertainty_label(reason).into());
+                return prepared;
+            }
+            Input::Empty => {
+                prepared.empty_label = Some("Params 생략(쌍 없음) · 쌍 넣기".into());
+            }
+            Input::DashAsEmpty => {
+                prepared.empty_label =
+                    Some("Params `-`(빈 셀로 읽음, HC-148 연동 미검증) · 쌍 넣기".into());
+            }
+            Input::Value(()) => {}
+        }
+        let mut pairs = Vec::with_capacity(row.params.pairs.len());
+        for pair in &row.params.pairs {
+            let Some(key) = &pair.key else {
+                prepared.unavailable = Some("Params 키를 읽을 수 없음".into());
+                return prepared;
+            };
+            // 문서 02 §2 L44: literal states do not imply catalog types.
+            let (value, state_label): (SharedString, &str) = match &pair.value {
+                Input::Empty => ("".into(), "빈 값(키는 있음)"),
+                Input::Value(ParamValue::ZeroLiteral) => ("0".into(), "0 글자"),
+                Input::Value(ParamValue::FalseLiteral) => ("false".into(), "false 글자"),
+                Input::Value(ParamValue::Text(value)) => (value.clone().into(), "글자 값"),
+                Input::DashAsEmpty => ("-".into(), "dash 입력(빈 값 의미는 연동 미검증)"),
+                Input::Unresolved(reason) => {
+                    prepared.unavailable = Some(uncertainty_label(*reason).into());
+                    return prepared;
+                }
+            };
+            pairs.push(PreparedParam {
+                key: key.clone().into(),
+                value,
+                state_label: state_label.into(),
+            });
+        }
+        prepared.pairs = pairs.into();
+        prepared
+    }
+
     fn cell(
         &self,
         row: Option<&hbs_doc::Row>,
@@ -417,6 +626,13 @@ impl RowReader<'_> {
             Some(Input::Value(_) | Input::DashAsEmpty) => {}
         }
         let params = self.cell(source_row, Column::Params, &mut notes);
+        let prepared_params = self.params(source_row);
+        if let Some(reason) = &prepared_params.unavailable {
+            notes.push(format!(
+                "Params 쌍 편집 불가: {reason} · 원문 {}",
+                prepared_params.raw
+            ));
+        }
         let window_time = self.cell(source_row, Column::WindowTime, &mut notes);
         let description = self.cell(source_row, Column::Description, &mut notes);
         // 문서 02 §1 L20, Rule::EmptyWindowTimeIsZero; HC-148. Do not
@@ -480,6 +696,14 @@ impl RowReader<'_> {
             None
         };
         let annotation: SharedString = notes.join(" · ").into();
+        let editable = Arc::new(EditableRow {
+            row: row.id,
+            line: row.line,
+            command: self.decoded_cell(source_row, Column::Command),
+            window_time: self.decoded_cell(source_row, Column::WindowTime),
+            description: self.decoded_cell(source_row, Column::Description),
+            params: prepared_params,
+        });
         Arc::new(SlotRow {
             kind: if gap.is_some() {
                 SlotRowKind::Unplaced
@@ -499,7 +723,10 @@ impl RowReader<'_> {
             raw,
             warning: gap.is_some()
                 || row.classification.value().is_none()
-                || matches!(row.window_time.input, Input::Unresolved(_)),
+                || matches!(row.window_time.input, Input::Unresolved(_))
+                || editable.params.unavailable.is_some(),
+            editable: Some(editable),
+            param_index: None,
         })
     }
 }
@@ -543,7 +770,7 @@ fn rule_label(rule: Rule) -> &'static str {
 
 // Reader vocabulary: hbs_doc public Uncertainty, HC-146–150, HC-187/189/191.
 // These are displayed reasons; no input is reinterpreted or normalized.
-fn uncertainty_label(value: Uncertainty) -> &'static str {
+pub(crate) fn uncertainty_label(value: Uncertainty) -> &'static str {
     match value {
         Uncertainty::HeaderUnavailable => "헤더를 읽을 수 없음",
         Uncertainty::MalformedRow => "행 형식이 깨짐",
@@ -574,7 +801,7 @@ fn uncertainty_label(value: Uncertainty) -> &'static str {
 
 // Every arm translates hbs_plan.md §7/§13 typed reasons. Wait strings follow
 // 문서 03 §3 L42–51; raw supplied payloads and ambiguity candidates survive.
-fn reason_label(value: &Reason) -> String {
+pub(crate) fn reason_label(value: &Reason) -> String {
     match value {
         Reason::CatalogUnavailable => "명령 지식 없음".into(),
         Reason::CommandMissing => "공급된 명령 지식에 일치하는 명령 없음".into(),
@@ -663,3 +890,7 @@ fn reason_label(value: &Reason) -> String {
 #[cfg(test)]
 #[path = "presentation_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "params_presentation_tests.rs"]
+mod params_tests;

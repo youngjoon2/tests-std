@@ -526,6 +526,11 @@ impl Project {
         cx.spawn(async move |_, _| response.await.map_err(|_| ServiceError::Closed)?)
     }
 
+    /// The exact knowledge snapshot supplied through `set_catalog`; no lookup or copy.
+    pub fn catalog(&self) -> Option<&Arc<Catalog>> {
+        self.catalog.as_ref()
+    }
+
     pub fn set_catalog(&mut self, catalog: Option<Arc<Catalog>>, cx: &mut Context<Self>) {
         self.catalog = catalog;
         for document in &self.documents {

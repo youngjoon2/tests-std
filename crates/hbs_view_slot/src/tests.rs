@@ -25,6 +25,15 @@ use std::{
 
 const HEADER: &str = "TC#,Sequence,Command,Params,WindowTime,Description\n";
 
+#[path = "editing_completion_tests.rs"]
+mod completion;
+#[path = "editing_cost_tests.rs"]
+mod cost;
+#[path = "editing_tests.rs"]
+mod editing;
+#[path = "editing_lifecycle_tests.rs"]
+mod lifecycle;
+
 fn catalog() -> Catalog {
     Catalog::new(
         Versions {

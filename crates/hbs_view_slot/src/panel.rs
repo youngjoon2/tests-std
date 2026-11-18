@@ -18,7 +18,15 @@ use hbs_ui::{
     Button, FocusRegion, StatusLabel, StatusTone, UiAppearance, focus_handle, icons::Icon,
     list::VirtualList, restore_hidden_focus, theme::Token,
 };
-use std::{cell::RefCell, collections::BTreeSet, rc::Rc, sync::Arc};
+use std::{
+    cell::RefCell,
+    collections::{BTreeSet, HashSet},
+    rc::Rc,
+    sync::Arc,
+};
+
+pub(crate) mod editing;
+use editing::{EditIntent, Editing};
 
 actions!(
     hbs_view_slot,
@@ -28,18 +36,42 @@ actions!(
         NextSlot,
         PreviousSlot,
         NextCase,
-        PreviousCase
+        PreviousCase,
+        EditPrimary,
+        EditSecondary,
+        EditDescription,
+        ToggleParams,
+        InsertParam,
+        AppendParam,
+        RemoveParam,
+        ApplyPreview,
+        DiscardPreview,
+        Undo,
+        Redo,
+        Save
     ]
 );
 pub const SLOT_CONTEXT: &str = "HbsSlot";
 // T077 decision 12: contextual keys; shell Ctrl-Alt and playback F keys stay free.
-pub const KEYMAP: [&str; 6] = [
+pub const KEYMAP: [&str; 18] = [
     "enter",
     "alt-enter",
     "alt-down",
     "alt-up",
     "alt-pagedown",
     "alt-pageup",
+    "f2",
+    "shift-f2",
+    "ctrl-f2",
+    "alt-p",
+    "insert",
+    "ctrl-insert",
+    "delete",
+    "ctrl-enter",
+    "escape",
+    "ctrl-z",
+    "ctrl-y",
+    "ctrl-s",
 ];
 pub fn install_keymap(cx: &mut App) {
     cx.bind_keys([
@@ -49,6 +81,18 @@ pub fn install_keymap(cx: &mut App) {
         KeyBinding::new(KEYMAP[3], PreviousSlot, Some(SLOT_CONTEXT)),
         KeyBinding::new(KEYMAP[4], NextCase, Some(SLOT_CONTEXT)),
         KeyBinding::new(KEYMAP[5], PreviousCase, Some(SLOT_CONTEXT)),
+        KeyBinding::new(KEYMAP[6], EditPrimary, Some(SLOT_CONTEXT)),
+        KeyBinding::new(KEYMAP[7], EditSecondary, Some(SLOT_CONTEXT)),
+        KeyBinding::new(KEYMAP[8], EditDescription, Some(SLOT_CONTEXT)),
+        KeyBinding::new(KEYMAP[9], ToggleParams, Some(SLOT_CONTEXT)),
+        KeyBinding::new(KEYMAP[10], InsertParam, Some("HbsSlotList")),
+        KeyBinding::new(KEYMAP[11], AppendParam, Some("HbsSlotList")),
+        KeyBinding::new(KEYMAP[12], RemoveParam, Some("HbsSlotList")),
+        KeyBinding::new(KEYMAP[13], ApplyPreview, Some(SLOT_CONTEXT)),
+        KeyBinding::new(KEYMAP[14], DiscardPreview, Some(SLOT_CONTEXT)),
+        KeyBinding::new(KEYMAP[15], Undo, Some(SLOT_CONTEXT)),
+        KeyBinding::new(KEYMAP[16], Redo, Some(SLOT_CONTEXT)),
+        KeyBinding::new(KEYMAP[17], Save, Some(SLOT_CONTEXT)),
     ]);
 }
 
@@ -69,6 +113,7 @@ struct Displayed {
 }
 enum FoldChange {
     Toggle(SlotKey),
+    Params(hbs_doc::RowId),
     #[cfg(test)]
     All(bool),
 }
@@ -90,6 +135,8 @@ pub struct SlotPanel {
     working: bool,
     folds: Vec<FoldChange>,
     fold_state: Arc<BTreeSet<SlotKey>>,
+    expanded_params: Arc<HashSet<hbs_doc::RowId>>,
+    pub(crate) edit: Editing,
     token: Arc<()>,
     state: SlotState,
     status: Vec<SharedString>,
@@ -139,8 +186,8 @@ impl SlotPanel {
                         style,
                         row_appearance.clone(),
                         painted.clone(),
-                        data.highlighted == Some(index),
-                        collapsed,
+                        (data.highlighted == Some(index), collapsed),
+                        owner.clone(),
                     );
                     let owner = owner.clone();
                     div()
@@ -175,6 +222,7 @@ impl SlotPanel {
         cx.observe(&appearance, |_, _, cx| cx.notify()).detach();
         // Large immutable preparation/projection buffers are also retired off the UI thread.
         cx.on_release(|this, cx| {
+            this.retire_edit_buffers(cx);
             let old = std::mem::take(&mut *this.display.borrow_mut());
             let retired = (
                 old.prepared,
@@ -183,12 +231,14 @@ impl SlotPanel {
                 this.bound.take(),
                 this.requested.take(),
                 std::mem::take(&mut this.fold_state),
+                std::mem::take(&mut this.expanded_params),
             );
             cx.background_executor()
                 .spawn(async move { drop(retired) })
                 .detach();
         })
         .detach();
+        let edit = Editing::new(appearance.clone(), window, cx);
         let mut this = Self {
             workspace,
             appearance,
@@ -206,6 +256,8 @@ impl SlotPanel {
             working: false,
             folds: Vec::new(),
             fold_state: Arc::new(BTreeSet::new()),
+            expanded_params: Arc::new(HashSet::new()),
+            edit,
             token: Arc::new(()),
             state: SlotState::NoDocument,
             status: Vec::new(),
@@ -243,6 +295,7 @@ impl SlotPanel {
             return;
         }
         self.observations.clear();
+        self.leave_edit_document(window, cx);
         self.task = None;
         self.working = false;
         self.token = Arc::new(());
@@ -255,6 +308,7 @@ impl SlotPanel {
             self.requested.take(),
             std::mem::take(&mut self.folds),
             std::mem::take(&mut self.fold_state),
+            std::mem::take(&mut self.expanded_params),
         );
         cx.background_executor()
             .spawn(async move { drop(retired) })
@@ -300,6 +354,9 @@ impl SlotPanel {
         let Some(document) = self.document.as_ref().and_then(WeakEntity::upgrade) else {
             return false;
         };
+        if self.workspace.read(cx).visible() != Some(&document) {
+            return false;
+        }
         let document = document.read(cx);
         let derived = document.derived().read(cx);
         self.bound.as_ref().is_some_and(|bound| {
@@ -315,6 +372,7 @@ impl SlotPanel {
             return;
         };
         let latest = document.read(cx).derived().read(cx).last_applied().cloned();
+        self.refresh_edit(window, cx);
         if let Some(latest) = latest
             && !same_result(self.requested.as_ref(), Some(&latest))
         {
@@ -352,6 +410,11 @@ impl SlotPanel {
         }
         let prepared = if same { self.prepared() } else { None };
         let collapsed = self.fold_state.clone();
+        let expanded = self.expanded_params.clone();
+        let reset_expanded = self
+            .bound
+            .as_ref()
+            .is_some_and(|previous| previous.stamp.editor_id() != bound.stamp.editor_id());
         let changes = std::mem::take(&mut self.folds);
         let token = self.token.clone();
         let calculation_bound = bound.clone();
@@ -361,11 +424,23 @@ impl SlotPanel {
                 Arc::new(presentation::prepare_analysis(&calculation_bound.analysis))
             });
             let mut collapsed = (*collapsed).clone();
+            // Reopened/reloaded editors own a different RowId space even if
+            // the numeric IDs happen to coincide (project interface §10.4).
+            let mut expanded = if reset_expanded {
+                HashSet::new()
+            } else {
+                (*expanded).clone()
+            };
             for change in changes {
                 match change {
                     FoldChange::Toggle(key) => {
                         if !collapsed.remove(&key) {
                             collapsed.insert(key);
+                        }
+                    }
+                    FoldChange::Params(row) => {
+                        if !reset_expanded && !expanded.remove(&row) {
+                            expanded.insert(row);
                         }
                     }
                     #[cfg(test)]
@@ -377,11 +452,11 @@ impl SlotPanel {
                     }
                 }
             }
-            let visible = Arc::new(prepared.project(&collapsed));
-            (prepared, visible, Arc::new(collapsed))
+            let visible = Arc::new(prepared.project_with_params(&collapsed, &expanded));
+            (prepared, visible, Arc::new(collapsed), Arc::new(expanded))
         });
         self.task = Some(cx.spawn_in(window, async move |this, cx| {
-            let (prepared, visible, collapsed) = work.await;
+            let (prepared, visible, collapsed, expanded) = work.await;
             let _ = cx.update(|window, cx| {
                 this.update(cx, |panel, cx| {
                     if !Arc::ptr_eq(&panel.token, &token) {
@@ -391,8 +466,10 @@ impl SlotPanel {
                     // Retain fold events even when a newer result arrived. The
                     // next worker applies the next batch to these keyed states.
                     let old_collapsed = std::mem::replace(&mut panel.fold_state, collapsed.clone());
+                    let old_expanded =
+                        std::mem::replace(&mut panel.expanded_params, expanded.clone());
                     cx.background_executor()
-                        .spawn(async move { drop(old_collapsed) })
+                        .spawn(async move { drop((old_collapsed, old_expanded)) })
                         .detach();
                     if same_result(panel.requested.as_ref(), Some(&bound)) {
                         panel.apply(prepared.clone(), visible.clone(), bound.clone(), window, cx);
@@ -403,7 +480,7 @@ impl SlotPanel {
                 })
             });
             cx.background_executor()
-                .spawn(async move { drop((prepared, visible, collapsed, bound)) })
+                .spawn(async move { drop((prepared, visible, collapsed, expanded, bound)) })
                 .detach();
         }));
     }
@@ -417,11 +494,11 @@ impl SlotPanel {
         cx: &mut Context<Self>,
     ) {
         let selected = self.list.read(cx).selected().and_then(|index| {
-            self.display
-                .borrow()
-                .visible
-                .as_ref()
-                .and_then(|data| data.rows.get(index).map(|r| r.target))
+            self.display.borrow().visible.as_ref().and_then(|data| {
+                data.rows
+                    .get(index)
+                    .map(|r| (r.target, r.kind, r.param_index))
+            })
         });
         let same_editor = self.bound.as_ref().is_some_and(|old| {
             old.stamp.document_id() == bound.stamp.document_id()
@@ -429,7 +506,11 @@ impl SlotPanel {
         });
         let index = selected
             .filter(|_| same_editor)
-            .and_then(|target| visible.index_of(target));
+            .and_then(|(target, kind, param)| {
+                visible
+                    .index_of_item(target, kind, param)
+                    .or_else(|| visible.index_of(target))
+            });
         if selected.is_some() && index.is_none() {
             // Rows share the list handle; future M2-C editors restore here too.
             let list_focus = self.list.read(cx).focus_handle(cx);
@@ -496,6 +577,11 @@ impl SlotPanel {
             selection.update(cx, |selection, cx| {
                 selection.select(stamp, source, target, cx)
             });
+            // A pair shares its source row's selection but retains its own
+            // local cursor, so clicking it then F2 edits that pair's value.
+            if matches!(target, hbs_project::selection::SelectionTarget::Row(_)) {
+                self.mirrored = selection.read(cx).selection().cloned();
+            }
         }
     }
     fn sync_selection(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
@@ -668,6 +754,7 @@ impl Render for SlotPanel {
                     let _ = owner.update(cx, |panel, cx| panel.toggle_selected(window, cx));
                 }),
             )
+            .child(self.editing_controls(cx))
             .child(drawing::columns(style, self.appearance.clone()))
             .child(
                 div()
@@ -691,7 +778,8 @@ impl Render for SlotPanel {
                             .min_h_0()
                             .child(self.list.clone()),
                     ),
-            );
+            )
+            .child(self.editing_area(cx));
         self.region
             .element("slot-panel", style, content)
             .size_full()
@@ -708,6 +796,36 @@ impl Render for SlotPanel {
             .on_action(cx.listener(|this, _: &PreviousSlot, _, cx| this.jump(false, false, cx)))
             .on_action(cx.listener(|this, _: &NextCase, _, cx| this.jump(true, true, cx)))
             .on_action(cx.listener(|this, _: &PreviousCase, _, cx| this.jump(true, false, cx)))
+            .on_action(cx.listener(|this, _: &EditPrimary, w, cx| {
+                this.edit_selected(EditIntent::Primary, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &EditSecondary, w, cx| {
+                this.edit_selected(EditIntent::Secondary, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &EditDescription, w, cx| {
+                this.edit_selected(EditIntent::Description, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToggleParams, w, cx| this.toggle_params(w, cx)))
+            .on_action(cx.listener(|this, _: &InsertParam, w, cx| {
+                this.edit_selected(EditIntent::Insert, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &AppendParam, w, cx| {
+                this.edit_selected(EditIntent::Append, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &RemoveParam, w, cx| {
+                this.edit_selected(EditIntent::Remove, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ApplyPreview, w, cx| this.apply_preview(w, cx)))
+            .on_action(cx.listener(|this, _: &DiscardPreview, w, cx| this.discard_edit(w, cx)))
+            .on_action(cx.listener(|this, _: &Undo, w, cx| {
+                this.document_command(hbs_project::service::DocumentCommand::Undo, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &Redo, w, cx| {
+                this.document_command(hbs_project::service::DocumentCommand::Redo, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &Save, w, cx| {
+                this.document_command(hbs_project::service::DocumentCommand::Save, w, cx)
+            }))
     }
 }
 fn status_label(text: SharedString, appearance: Entity<UiAppearance>) -> AnyElement {

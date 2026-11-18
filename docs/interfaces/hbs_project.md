@@ -271,6 +271,7 @@ Revision에는 T070에서 사람용 `Display` 표시가 추가되지만 공개 �
 | `Project::open(path, cx)` | 백그라운드 읽기·해석·Editor 준비 후 `Entity<OpenDocument>`를 반환하는 Task. 상대 경로는 root에 붙이고 절대 경로는 파일 API로 전달 |
 | `Project::documents()` / `selection()` / `run()` | 열린 문서들의 엔터티, 단 하나의 공유 선택 엔터티, 이 프로젝트의 실행 서비스 엔터티. 실행 서비스는 열기 완료 전 None |
 | `Project::set_catalog(Option<Arc<Catalog>>, cx)` | 모든 열린 문서의 파생 입력을 교체. None은 아직 공급받지 못함. hilbench 조회나 자동 수집 없음 |
+| `Project::catalog() -> Option<&Arc<Catalog>>` | set_catalog로 공급한 바로 그 Arc를 읽음. None은 지식 미공급이며 빈 Catalog와 구별. 조회·복제·수집 없음 |
 | `Project::open_run(state_directory, cx)` | 프로젝트 root의 실행 서비스를 열고 소유하는 Task. 이미 열었으면 같은 엔터티, 최초 열기 중 중복 호출이면 `RunOpening`. 반환 대기 Task를 버려도 프로젝트가 열기 작업을 계속 소유. 실행 시작·연결·조회 요청은 보내지 않음 |
 | `Project::close(document, cx)` | 프로젝트의 해당 문서 소유권을 놓음. 뷰가 같은 엔터티를 계속 소유하면 문서는 계속 살아 있음 |
 | `OpenDocument::snapshot()` | stamp, 불변 Document, 저장 기준 Document와 DiskSnapshot, dirty·can_undo·can_redo·saving을 함께 반환 |
