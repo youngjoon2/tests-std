@@ -144,10 +144,14 @@ entry, CLI 순서). 읽는 중도 Checking 그대로다. IO 없는 최근 관찰
 가능성이나 도구 정체·어댑터 호환을 보장하지 않는다. 화면은 이 판정을 표시한다.
 `SettingKey::PATHS`와 snapshot의 paths는 hilbench, Claude, node, entry, CLI, Copilot
 순서이며 `path(key)`로 조회할 수 있다. 화면의 CLI 줄과 Tab도 3·4·9 순서다.
-CLI 도움말의 `CODEX_PATH` 전달은 **연동 미검증**이며 실제 전달은 후속 A4 범위다.
-Claude/Copilot이 어댑터인지
-CLI인지는 M1 미정이다. 적용 시점은 hilbench 다음 연결, 에이전트 다음 실행이며
-진행 중인 대화를 바꾸지 않는다. 경로 소비는 후속 작업의 책임이다.
+T097의 `conversation::launch::LaunchService`가 이 snapshot에서 실행 요청을 만든다
+(접점 2의 17.7절, 접점 9의 13절). Codex는 설정 3·4로 어댑터를 띄우고 설정 9를
+`CODEX_PATH`로 넘긴다. 전용 `CODEX_HOME`도 함께 주며 실제 어댑터 동작과 격리 효과는
+**연동 미검증**이다(HC-243). Claude의 설정 2는 네이티브 claude-agent-acp 어댑터다.
+CLI 선택은 어댑터에 맡기며 Studio는 CLI를 찾거나 확인하지 않는다(HC-241).
+Copilot의 설치 형태와 실행 줄은 미정이어서 설정 5가 있어도 요청을 만들지 않는다
+(HC-244). 적용 시점은 hilbench 다음 연결, 에이전트 다음 실행이며 진행 중인 대화를
+바꾸지 않는다. 화면과 제품 조립은 해당 후속 작업의 책임이다.
 
 ## 소비자용 fixture와 검증
 

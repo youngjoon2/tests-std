@@ -13,17 +13,49 @@ use std::sync::{
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
+// TS-12: only successful exclusive creation gives this test ownership. A
+// previous run's candidate is never opened, reused, overwritten or cleaned up.
+fn reserve_directory(parent: &Path, stem: &str) -> PathBuf {
+    let mut suffix = 0_u64;
+    loop {
+        let path = parent.join(format!("{stem}-{suffix}"));
+        match fs::create_dir(&path) {
+            Ok(()) => return path,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => suffix += 1,
+            Err(error) => panic!("reserve test directory: {error}"),
+        }
+    }
+}
+
+#[test]
+fn exclusive_test_directory_reservation_preserves_colliding_occupants() {
+    let tree = Tree::new();
+    let occupied = reserve_directory(&tree.base, "collision");
+    fs::write(occupied.join("sentinel"), b"previous fixture bytes").unwrap();
+    let next = reserve_directory(&tree.base, "collision");
+    assert_ne!(next, occupied);
+    assert_eq!(
+        fs::read(occupied.join("sentinel")).unwrap(),
+        b"previous fixture bytes"
+    );
+    assert!(fs::read_dir(&next).unwrap().next().is_none());
+    // Both reservations are owned by this test, inside its exclusive base.
+    tree.finish();
+}
+
 #[test]
 fn persistent_home_rejects_reparse_leaf_and_ancestor_without_following() {
     let tree = Tree::new();
     let home = tree.root.join("home");
     fs::create_dir(&home).unwrap();
     reparse(&home, Some(&tree.outside));
-    for create in [false, true] {
-        let error = persistent_directory(&tree.root, &["home", "nested"], create).unwrap_err();
-        assert_eq!(error.kind, WorkspaceErrorKind::Link);
-        assert_eq!(error.path, home);
-        assert!(!tree.outside.join("nested").exists());
+    for children in [&["home"][..], &["home", "nested"][..]] {
+        for create in [false, true] {
+            let error = persistent_directory(&tree.root, children, create).unwrap_err();
+            assert_eq!(error.kind, WorkspaceErrorKind::Link);
+            assert_eq!(error.path, home);
+            assert!(!tree.outside.join("nested").exists());
+        }
     }
     reparse(&home, None);
     fs::remove_dir(&home).unwrap();
@@ -42,11 +74,14 @@ impl Tree {
     fn new() -> Self {
         let target =
             fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target")).unwrap();
-        let base = target.join(format!(
-            "t033-r3-attack-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
+        let base = reserve_directory(
+            &target,
+            &format!(
+                "t033-r3-attack-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ),
+        );
         let ancestor = base.join("ancestor");
         let child = ancestor.join("child");
         let root = child.join("workspace");
