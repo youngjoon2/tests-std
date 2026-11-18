@@ -110,8 +110,7 @@ impl Harness {
             self.service.update(cx, |s, cx| {
                 s.open(
                     request,
-                    confirmed
-                        .then_some(hbs_agent::acp::LaunchConfirmation::UserConfirmedMcpInheritance),
+                    confirmed.then_some(acp::LaunchConfirmation::UserConfirmedMcpInheritance),
                     cx,
                 )
             })
@@ -129,11 +128,7 @@ impl Harness {
         self.cx.run_until_parked();
         task.now_or_never().unwrap().unwrap()
     }
-    pub fn attach(
-        &self,
-        document: &Entity<OpenDocument>,
-        scope: hbs_agent::PromptScope,
-    ) -> AttachedDocument {
+    pub fn attach(&self, document: &Entity<OpenDocument>, scope: PromptScope) -> AttachedDocument {
         self.cx
             .update(|cx| {
                 self.service.update(cx, |s, cx| {
@@ -195,7 +190,7 @@ impl ConversationBackend for Manual {
             while let Some(command) = commands.next().await {
                 match command {
                     BackendCommand::Turn(turn) => {
-                        updates.begin(turn.id);
+                        updates.begin_turn(&turn);
                         state.lock().unwrap().turns.push(turn);
                     }
                     BackendCommand::Cancel(_) => {

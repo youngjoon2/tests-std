@@ -29,27 +29,7 @@ impl Events {
         state.refresh_turn();
         match &message.kind {
             MessageKind::Notification { method } if method == "session/update" => {
-                let read = wire::session_id(&message)
-                    .and_then(|id| wire::update(&message).map(|kind| (id, kind)));
-                Ok(Some(match read {
-                    Err(problem) => Event::InvalidMessage {
-                        problem,
-                        message,
-                        reply: None,
-                    },
-                    Ok((received, kind)) => {
-                        let expected = state.expected_session();
-                        if expected.as_ref() != Some(&received) {
-                            Event::ForeignSession {
-                                expected,
-                                received,
-                                message,
-                            }
-                        } else {
-                            Event::Update { kind, message }
-                        }
-                    }
-                }))
+                Ok(Some(wire::update_event(message, state.expected_session())))
             }
             MessageKind::Notification { .. } => Ok(Some(Event::UnknownNotification(message))),
             MessageKind::Request { id, method } => {

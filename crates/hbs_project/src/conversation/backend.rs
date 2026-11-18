@@ -30,6 +30,7 @@ pub struct BackendTurn {
     pub attachments: Vec<hbs_agent::Attachment>,
     pub scopes: Vec<hbs_agent::AttachmentScope>,
     pub message: String,
+    pub attachment_info: Vec<AttachmentInfo>,
 }
 pub enum BackendCommand {
     Turn(BackendTurn),
@@ -75,8 +76,15 @@ impl Updates {
             .clone()
     }
     pub fn event(&self, event: acp::Event) {
+        // Called by the independent background event driver, never render.
+        let event = Arc::new(event);
+        let display = Arc::new(acp::DisplayEvent::decode(event.clone()));
         self.change(|s| {
-            let event = Arc::new(event);
+            if matches!(event.as_ref(), acp::Event::Update { kind: acp::UpdateKind::Known(k), .. } if k == "usage_update") {
+                s.display.usage = Some(display.clone());
+            }
+            let id = s.active.as_ref().map(|a| a.id);
+            s.display.transcript(id).event(display);
             if matches!(event.as_ref(), acp::Event::Transport(hbs_rpc::Event::Ended(_))) && matches!(s.stage, Stage::Open) { s.stage = Stage::Unusable; }
             if matches!(event.as_ref(), acp::Event::Update { kind: acp::UpdateKind::Known(k), .. } if k == "usage_update") { s.usage = Some(event.clone()); }
             if let acp::Event::Permission { permission, resolution } = event.as_ref()
@@ -94,16 +102,14 @@ impl Updates {
             s.events.push_back(RecordedEvent { turn: s.active.as_ref().map(|a| a.id), event });
         });
     }
-    pub fn begin(&self, id: TurnId) {
+    pub fn begin_turn(&self, request: &BackendTurn) {
         self.change(|s| {
-            s.active = Some(ActiveTurn {
-                id,
-                cancellation: CancelState::NotRequested,
-                pending_permissions: vec![],
-                decisions: vec![],
-                dropped_decisions: 0,
-            })
+            s.active = Some(active_turn(request.id));
+            s.display.transcript(Some(request.id)).user(request);
         });
+    }
+    pub fn begin(&self, id: TurnId) {
+        self.change(|s| s.active = Some(active_turn(id)));
     }
     pub fn finish(&self, id: TurnId, result: Result<Arc<agent::TurnReport>, TurnFailure>) {
         let proposals = result
@@ -142,9 +148,12 @@ impl Updates {
                 controls,
                 proposals,
             });
+            sync_result(s, id);
+            s.display
+                .retain(&s.turns, None, s.closed_turn.as_ref().map(|t| t.id));
         });
     }
-    fn decision(
+    pub fn decision(
         &self,
         turn: TurnId,
         token: acp::PermissionToken,
@@ -161,22 +170,84 @@ impl Updates {
                     active.decisions.remove(0);
                     active.dropped_decisions += 1;
                 }
-                active
-                    .decisions
-                    .push(Arc::new(DecisionReceipt { token, result }));
+                active.decisions.push(Arc::new(DecisionReceipt {
+                    token,
+                    result: result.clone(),
+                }));
+            }
+            if s.display.turns.contains_key(&turn) {
+                let transcript = s.display.transcript(Some(turn));
+                if let Ok(acp::DecisionResult::NoRejectOption(cancel)) = &result {
+                    transcript.cancellation(cancel);
+                }
+                transcript.receipt(Arc::new(DecisionReceipt { token, result }));
+                sync_result(s, turn);
             }
         });
     }
-    fn cancelled(&self, turn: TurnId, result: Result<acp::Cancellation, acp::Error>) {
+    pub fn cancelled(&self, turn: TurnId, result: Result<acp::Cancellation, acp::Error>) {
         self.change(|s| {
             if let Some(active) = controls(s, turn) {
                 active.pending_permissions.clear();
-                active.cancellation = CancelState::Written(result);
+                active.cancellation = CancelState::Written(result.clone());
+            }
+            if s.display.turns.contains_key(&turn) {
+                if let Ok(cancellation) = &result {
+                    s.display.transcript(Some(turn)).cancellation(cancellation);
+                }
+                sync_result(s, turn);
             }
         });
     }
-    fn forget(&self, id: TurnId) {
-        self.change(|s| s.turns.retain(|t| t.id != id));
+    pub fn forget(&self, id: TurnId) {
+        self.change(|s| {
+            s.turns.retain(|t| t.id != id);
+            s.display.turns.remove(&id);
+        });
+    }
+    pub fn closed(&self, close: Arc<agent::CloseReport>) {
+        self.change(|s| {
+            s.close = Some(close);
+            s.stage = Stage::Ended;
+            s.closed_turn = s.active.take();
+            if let Some(turn) = &s.closed_turn {
+                sync_result(s, turn.id);
+            }
+        });
+    }
+}
+
+fn active_turn(id: TurnId) -> ActiveTurn {
+    ActiveTurn {
+        id,
+        cancellation: CancelState::NotRequested,
+        pending_permissions: vec![],
+        decisions: vec![],
+        dropped_decisions: 0,
+    }
+}
+
+fn sync_result(s: &mut ConversationSnapshot, id: TurnId) {
+    let result = if let Some(turn) = s.turns.iter().find(|t| t.id == id) {
+        Some(TurnDisplayResult {
+            report: Some(turn.result.clone()),
+            cancellation: turn.controls.as_ref().map(|a| a.cancellation.clone()),
+            cancellation_confirmed: turn.cancellation_confirmed(),
+            closed: false,
+        })
+    } else {
+        s.closed_turn
+            .as_ref()
+            .filter(|t| t.id == id)
+            .map(|turn| TurnDisplayResult {
+                report: None,
+                cancellation: Some(turn.cancellation.clone()),
+                cancellation_confirmed: false,
+                closed: true,
+            })
+    };
+    if let Some(result) = result {
+        s.display.transcript(Some(id)).result(result);
     }
 }
 
@@ -258,7 +329,7 @@ impl ConversationBackend for Installed {
                 match command {
                     BackendCommand::Turn(request) => {
                         let id = request.id;
-                        updates.begin(id);
+                        updates.begin_turn(&request);
                         let close = match conversation.turn_with_context(
                             request.attachments,
                             &request.scopes,
@@ -298,11 +369,7 @@ impl ConversationBackend for Installed {
                     record_write(&updates, id, write);
                 }
             }
-            updates.change(|s| {
-                s.close = Some(close);
-                s.stage = Stage::Ended;
-                s.closed_turn = s.active.take();
-            });
+            updates.closed(close);
             drop(driver);
         }
         .boxed()

@@ -1,8 +1,22 @@
 //! One Workspace-owned conversation. IO, ACP and comparison stay in its worker.
 mod backend;
 pub mod launch;
+mod transcript;
 mod types;
+pub use transcript::*;
+pub mod script;
+// Model boundary: retain the original types and their enum namespaces.
 pub use backend::{BackendCommand, BackendOpen, BackendTurn, ConversationBackend, Updates};
+pub use hbs_agent::{
+    ApplyError, Attachment, AttachmentId, AttachmentScope, CleanupError, CollectedDocument,
+    Collection, DocumentResult, EntryKind, ExtraEntry, ExtraListing,
+    Freshness as ProposalFreshness, IoFailure, PromptError, PromptScope, Proposal, Resync,
+    ResyncError, ResyncErrorKind, ResyncedDocument, RetiredAttachment, ScopeItem, UnknownMarker,
+    UnknownReason, WorkspaceError, WorkspaceErrorKind,
+};
+pub use hbs_agent::{acp, conversation as agent, launch_line};
+pub use hbs_knowledge_mcp::{LaunchArgsError, SnapshotError, SnapshotErrorKind};
+pub use hbs_rpc as rpc;
 pub use types::*;
 
 use crate::{
@@ -17,7 +31,6 @@ use futures::{
     channel::{mpsc, oneshot},
 };
 use gpui::{AppContext, Context, Entity, Subscription, Task, WeakEntity};
-use hbs_agent::{AttachmentId, acp};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::PathBuf,
@@ -255,12 +268,6 @@ impl ConversationService {
         // original entity bindings. It never reuses a confirmation or directory.
         let prior = std::mem::take(&mut self.snapshot);
         let (updates, mut changes) = Updates::channel();
-        updates.change(|s| {
-            s.turns = prior.turns;
-            s.dropped_turns = prior.dropped_turns;
-            s.events = prior.events;
-            s.dropped_events = prior.dropped_events;
-        });
         self.snapshot.stage = Stage::Opening;
         let (sender, receiver) = mpsc::unbounded();
         self.commands = Some(sender);
@@ -271,12 +278,23 @@ impl ConversationService {
             knowledge,
         };
         let executor = cx.background_executor().clone();
-        self.owner = Some(executor.spawn(self.backend.run(
-            input,
-            receiver,
-            updates.clone(),
-            executor.clone(),
-        )));
+        let backend = self.backend.clone();
+        let worker_updates = updates.clone();
+        let worker_executor = executor.clone();
+        self.owner = Some(executor.spawn(async move {
+            worker_updates.change(|s| {
+                s.turns = prior.turns;
+                s.dropped_turns = prior.dropped_turns;
+                s.events = prior.events;
+                s.dropped_events = prior.dropped_events;
+                s.display = prior.display;
+                s.display.usage = None;
+                s.display.retain(&s.turns, None, None);
+            });
+            backend
+                .run(input, receiver, worker_updates, worker_executor)
+                .await;
+        }));
         let (mut send, mut receive) = mpsc::channel(0);
         self.sampler = Some(executor.spawn(async move {
             while changes.next().await.is_some() {
@@ -299,6 +317,10 @@ impl ConversationService {
         self.forgotten
             .retain(|id| snapshot.turns.iter().any(|t| t.id == *id));
         snapshot.turns.retain(|t| !self.forgotten.contains(&t.id));
+        snapshot
+            .display
+            .turns
+            .retain(|id, _| !self.forgotten.contains(id));
         if self.closing && !matches!(snapshot.stage, Stage::Ended | Stage::OpenFailed(_)) {
             snapshot.stage = Stage::Closing;
         }
@@ -473,6 +495,7 @@ impl ConversationService {
             attachments,
             scopes,
             message: draft.message.clone(),
+            attachment_info: draft.attachments.iter().map(|a| a.info.clone()).collect(),
         }))?;
         self.running = Some(id);
         self.drafts.insert(id, draft);
@@ -596,6 +619,7 @@ impl ConversationService {
         let _ = self.command(BackendCommand::Forget(id));
         self.forgotten.insert(id);
         let draft = self.drafts.remove(&id);
+        let display = self.snapshot.display.turns.remove(&id);
         let removed = self
             .snapshot
             .turns
@@ -604,7 +628,7 @@ impl ConversationService {
             .and_then(|i| self.snapshot.turns.remove(i));
         cx.background_executor()
             .spawn(async move {
-                drop((draft, removed));
+                drop((draft, removed, display));
             })
             .detach();
         cx.notify();

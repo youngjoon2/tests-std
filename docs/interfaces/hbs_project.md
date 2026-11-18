@@ -1609,6 +1609,89 @@ T040/T056 감독을 쓰며 `examples/agent_launch_peer.rs`는 개발 전용 네�
 Cargo test가 빌드한 exe를 시험의 target 하위에 복사해 argv 수정 없이 실행한다.
 가짜 계획 파일은 exe 옆에 두며 실제 에이전트·환경·로그인 파일을 읽지 않는다.
 
+### 17.8 화면용 타입·턴 기록·메모리 대본 (T109 추가 제안)
+
+기존 메서드·원문 사건·권한·취소·닫기 계약은 그대로이며 표시 자료를 더한다.
+뷰는 `hbs_project::conversation`만으로 IO 계층 타입을 이름 부를 수 있다.
+이름 충돌을 피하고 기존 enum의 정체성을 유지하려고 acp, agent(원래 대화 모듈),
+launch_line, rpc를 모듈로 다시 내보낸다. wrapper나 새 권한 토큰은 없다.
+따라서 acp::LaunchConfirmation/PermissionToken/Decision/Event/Resolution/StopReason,
+agent::TurnReport/CloseReport/OpenError/Step, rpc::Message/RawValue/EndReason 등을
+그 이름으로 읽는다. launch의 Agent/LaunchDetails/LoginContext는 기존 경로도 유지한다.
+
+직접 다시 내보내는 이름: Attachment, AttachmentId, AttachmentScope, PromptScope,
+ScopeItem, PromptError, Proposal, ApplyError, ProposalFreshness(원래 Freshness),
+UnknownMarker, UnknownReason, IoFailure, WorkspaceError, WorkspaceErrorKind,
+CleanupError, Collection, CollectedDocument, DocumentResult, EntryKind, ExtraEntry,
+ExtraListing, Resync, ResyncError, ResyncErrorKind, ResyncedDocument, RetiredAttachment.
+열기 오류의 내부 갈래도 읽도록 SnapshotError, SnapshotErrorKind, LaunchArgsError를
+원래 지식 통로 타입 그대로 다시 내보낸다.
+
+`snapshot().display: ConversationDisplay`의 turns는 TurnId별 Arc<Transcript>이고,
+outside_turn은 활성 턴이 없는 때의 사건이다. items는 수신 순서의 Arc<TranscriptItem>
+목록이며 각 id는 그 기록 안에서 안정적이다. 0은 잘림 안내다.
+
+| TranscriptContent | 준비된 표시 값 |
+|---|---|
+| User | 보낸 Draft 글의 TextPages와 캡처한 AttachmentInfo 목록(이름·범위·stamp). 전송 원문·첨부를 수정하지 않음 |
+| Text | Speaker, 선택적 message_id, UTF-8 TextPages, 최근 조각의 DisplayEvent 원문 |
+| Content | 비텍스트 콘텐츠의 종류·원문과 Speaker/message_id |
+| Tool | toolCallId로 묶은 카드. title/kind/status/content/locations는 각각 Reported { value, source }이며 없으면 None |
+| Plan | 마지막 plan 전체 목록과 원문. 처음 나타난 자리에 교체 |
+| Notice | 심각도·제목·설명과 원문. 발생마다 별도 항목 |
+| Raw | 미지 갈래, 해석하지 않는 알려진 갈래, 형태 오류, 그 밖의 사건 원문·타입 |
+| Result | 원래 TurnReport 또는 TurnFailure, 선택적 취소 상태, 기존 cancellation_confirmed 판정. 제어 기록이 없으면 cancellation=None. 닫기로 중단하면 report=None, closed=true |
+| Truncated | 앞부분 잘림. 밀린 항목 수·계산상 payload 바이트·권한 기록 수 |
+
+연속된 같은 Speaker와 같은 message_id(둘 다 None인 경우 포함)의 텍스트만 이어 붙인다.
+ID·화자 변경이나 다른 사건은 메시지 경계다. user_message_chunk는 에이전트가 보고한
+사용자 글이며 Studio가 보낸 User 항목과 구분한다. 도구는 같은 ID의 갱신에서 제공한
+필드만 바꾼다. 앞 값의 source도 유지하므로 필드가 어느 보고에서 왔는지 읽을 수 있다.
+권한은 같은 도구 카드의 permissions 안에 원래 Permission·Resolution·DecisionReceipt·
+취소 응답을 함께 둔다. 카드가 먼저 없으면 그 자리에 만든다. 과거 AwaitingDecision은
+당시 사건이며 현재 조작 가능 여부는 기존 active.pending_permissions로 결정한다.
+도구 diff는 에이전트 보고이며 Proposal이 아니다.
+
+display.usage는 가장 최근 usage_update의 DisplayEvent다. Usage의 숫자를 읽고,
+None은 제공 안 됨, Malformed는 원래 경로·원문과 형태 오류로 보인다. 잘못된 새 보고를
+이전 정상 숫자로 대체하지 않는다. 기존 snapshot.usage 원문도 그대로 남는다.
+
+ST-3: 턴별·턴 밖 각각 데이터 항목 256개, payload 계산량 2 MiB다. TextPages는 최대
+4096바이트 UTF-8 페이지로 준비되어 화면은 페이지를 순서대로 그린다. 같은 메시지의
+과거 페이지를 매 조각마다 하나의 String으로 합치지 않는다. 계산량은 텍스트 바이트,
+ID, 첨부 이름·선택 목록, 보관한 원문 메시지 길이다. 카드의 각 필드 source는 각각
+계산하므로 같은 원문을 공유하면 보수적으로 중복 계산한다. 전송 사건은 256 KiB로
+계산한다. 원문 해석 객체·할당 오버헤드를 포함한 실제 힙 사용량의 정확한 수치는 아니다.
+Result는 기존 report/controls의 Arc를 공유하여 이 별도 payload 계산에서는 제외한다.
+카드별 권한 이력은 최근 8개다. 바뀐 필드의 이전 원문은 기존 events의 한도를 따른다.
+
+한도를 넘으면 오래된 항목부터 제거하고, 앞의 텍스트만으로 바이트를 줄일 수 있으면
+UTF-8 경계에서 앞부분을 자른다. 잘림은 items 맨 앞 Truncated 하나로 누적하며 한도에서
+별도 1칸이다. 권한 이력이 밀린 경우도 같은 안내의 permissions/bytes에 표시한다.
+완료 기록은 기존 최근 8개 완료 턴과 함께 밀리고 forget_turn으로 함께 사라진다.
+닫기로 중단한 턴은 closed_turn과 함께 남으며 새 대화에서 제거한다.
+이 한도는 Studio의 메모리 정책이며 에이전트의 문맥 한도나 영구 대화 보관이 아니다.
+
+해석·합치기·한도 처리는 Updates를 부르는 백그라운드에서 수행한다. sampler는 준비된
+Arc를 게시하고 foreground는 교체·알림만 한다. 각 사건은 한 번 처리하며 이전 사건
+목록을 재생하지 않는다. 변경된 항목의 작은 Arc 목록과 최대 4096바이트 꼬리 페이지만
+복사한다. 도구/plan 탐색은 고정 항목 상한 안이다. 원문 128개 한도와 dropped_events는
+변하지 않아 128조각보다 긴 글도 표시 기록의 한도에 이르기 전에는 앞부분이 남는다.
+
+소비 순서: 서비스 관찰 → display의 턴/항목과 기존 stage/active/turns 읽기 → 사용자가
+선택한 기존 send/decide/cancel/close 호출. Result의 종료 이유를 TC 성공으로 해석하거나
+cancel 쓰기를 취소 완료로 해석하지 않는다. 아직 화면·키 입력·IME·조립을 검증하지 않았다.
+
+공유 fixture는 `crates/hbs_project/fixtures/conversation_display.rs`(Scene, UPDATES),
+시험은 `tests/conversation_display.rs`다. ScriptBackend::new(OpeningScript)의 JSON
+초기화/세션 응답과 ScriptControl::push(Event/Finish/Disconnect)로 장면을 만든다.
+일회 backend이며 다시 열기는 새 backend/service를 만든다. 이벤트는 실제 ACP와 같은
+wire 해석기를 지나므로 fixture가 해석된 콘텐츠를 지어내지 않는다. 사건·권한 선택지,
+인증 필요, 다섯 정지 사유·미지 값, 취소 요청/완료, 끊김, 닫기 장면이 있다.
+프로세스·로그인·실제 Local AppData는 사용하지 않고 Harness의 target 아래 자리만 쓴다.
+모의 전송 성공은 실제 전송·에이전트·MCP 상속 차단의 증거가 아니다. ScriptBackend는
+제품 권한 정책을 검증하는 대역도 아니다. 기존 backend 주입·설치본 시험의 뜻은 유지한다.
+
 ## 18. RESULT·검사 오류의 실행 당시 행 연결 (T098 r2 추가 제안)
 
 `hbs_project::rowlink`는 호출자가 준 RESULT와 검사 응답을 별도로 보관한 실행·검사
