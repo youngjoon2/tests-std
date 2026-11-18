@@ -70,6 +70,7 @@ JSON 중첩 깊이는 재귀 스택 보호를 위해 128로 제한하며 초과 
 항목은 `Loading / Empty / Value / Invalid(raw,problem) / FileError`다. Empty는 키가
 없다는 뜻이다. 파일은 `Loading / Missing / Ready / Broken / Unavailable /
 LocationUnavailable`. 처음 읽기 전에는 Loading이며 화면도 읽는 중으로 보인다.
+상태 표시줄은 Missing의 "설정 파일 없음"과 LocationUnavailable의 "사용 불가(위치를 알 수 없음)" 및 원인을 보이며, 현재 비어 있는 모양 항목의 기본값 사용도 함께 알린다(메모리에 적용된 변경값을 기본값이라고 표시하지 않는다).
 
 `SettingsProblem`은 `ProblemKind`, 원인 문구, 가능한 줄·발췌를 가진다. 종류는
 구문/UTF-8/상한/중복 키/최상위 형식/잘못된 값/모르는 값/경로/IO/일반 파일 아님/

@@ -6,8 +6,10 @@ use super::*;
 use gpui::{EntityInputHandler, TestAppContext, VisualTestContext, size};
 use hbs_ui::{focus_scope, install_text_input_keymap};
 use std::{
+    cell::RefCell,
     fs,
     path::{Path, PathBuf},
+    rc::Rc,
     sync::Arc,
 };
 #[test]
@@ -88,12 +90,21 @@ struct Fixture {
 }
 impl Fixture {
     fn new(text: Option<&str>) -> Self {
+        Self::with_location_error(text, false)
+    }
+    fn with_location_error(text: Option<&str>, location_error: bool) -> Self {
         let sandbox = Sandbox::new();
         if let Some(text) = text {
             sandbox.write(text);
         }
         let locations = SettingsLocations {
-            settings_directory: Ok(sandbox.0.join("settings")),
+            settings_directory: if location_error {
+                Err(SettingsProblem::location(
+                    "FAKE settings location unavailable",
+                ))
+            } else {
+                Ok(sandbox.0.join("settings"))
+            },
             local_app_data: Ok(sandbox.0.join("fake-local")),
         };
         let mut app = TestAppContext::single();
@@ -413,6 +424,80 @@ fn cli_row_saves_non_exe_and_exposes_model_unavailability_help_and_reset() {
         assert!(text.contains("node.exe: 사용 불가(파일 없음)"));
         assert!(text.contains("CLI 실행 파일: 사용 불가(비어 있음)"));
     });
+}
+
+#[test]
+fn missing_status_tracks_defaults_and_successful_save() {
+    let mut f = Fixture::new(None);
+    f.command(SettingsCommand::Reload);
+    // T103 fix-r2: no file is an informational default state, not a saved file.
+    assert_eq!(f.snapshot().file, SettingsFileState::Missing);
+    assert_eq!(f.status(), "설정 파일 없음 · 기본값 사용");
+    assert!(!f.sandbox.file().exists());
+    let saving = Rc::new(RefCell::new(Vec::new()));
+    let observed = saving.clone();
+    let panel = f.panel();
+    let _subscription = f.cx.update(|_, cx| {
+        let service = panel.read(cx).service.clone();
+        cx.observe(&service, move |service, cx| {
+            let snapshot = service.read(cx).snapshot();
+            if snapshot.save == SaveState::Saving {
+                observed
+                    .borrow_mut()
+                    .push(Presentation::status(snapshot).text.to_string());
+            }
+        })
+    });
+    f.command(SettingsCommand::Set(
+        SettingKey::Theme,
+        Some(SettingValue::Theme(SettingsTheme::Dark)),
+    ));
+    assert_eq!(
+        *saving.borrow(),
+        ["설정 파일 없음 · 기본값 사용(UI 글꼴 크기, 내용 글꼴 크기) · 저장 중"]
+    );
+    assert_eq!(f.snapshot().file, SettingsFileState::Ready);
+    assert_eq!(f.snapshot().theme(), SettingsTheme::Dark);
+    assert_eq!(f.status(), "설정 · 저장됨");
+    fs::remove_file(f.sandbox.file()).unwrap();
+    f.command(SettingsCommand::Reload);
+    assert_eq!(f.status(), "설정 파일 없음 · 기본값 사용");
+    assert!(!f.sandbox.file().exists());
+}
+
+#[test]
+fn location_error_status_tracks_only_defaults_still_applied_in_memory() {
+    let mut f = Fixture::with_location_error(None, true);
+    f.command(SettingsCommand::Reload);
+    // Settings interface: location failure still allows unsaved memory edits.
+    let cause = "설정 파일 사용 불가(위치를 알 수 없음): FAKE settings location unavailable";
+    assert_eq!(f.status(), format!("{cause} · 기본값 사용"));
+    f.command(SettingsCommand::Set(
+        SettingKey::Theme,
+        Some(SettingValue::Theme(SettingsTheme::Dark)),
+    ));
+    assert_eq!(f.snapshot().theme(), SettingsTheme::Dark);
+    assert!(f.status().contains(cause));
+    assert!(f.status().contains("저장 안 됨"));
+    assert!(
+        f.status()
+            .contains("기본값 사용(UI 글꼴 크기, 내용 글꼴 크기)")
+    );
+    for (key, size) in [(SettingKey::UiFont, 20), (SettingKey::ContentFont, 19)] {
+        f.command(SettingsCommand::Set(key, Some(SettingValue::Font(size))));
+        assert_eq!(f.snapshot().font(key), size);
+    }
+    assert!(matches!(
+        f.snapshot().file,
+        SettingsFileState::LocationUnavailable(_)
+    ));
+    assert!(f.status().contains(cause));
+    assert!(f.status().contains("저장 안 됨"));
+    assert!(!f.status().contains("기본값 사용"));
+    assert!(!f.sandbox.file().exists());
+    f.command(SettingsCommand::Reload);
+    assert!(f.status().contains(&format!("{cause} · 기본값 사용")));
+    assert!(f.status().contains("파일의 값으로 돌아옴"));
 }
 
 #[test]

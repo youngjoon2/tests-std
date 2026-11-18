@@ -323,8 +323,8 @@ async fn startup_without_settings_uses_defaults_without_creating_a_file(cx: &mut
     });
     test.draw(cx);
     assert!(!test.tree.0.join("settings/settings.json").exists());
-    // Missing-file disclosure in SettingsStatus is a separate unmet acceptance
-    // item: the permitted T103 focus-only change cannot modify that view text.
+    // T103 fix-r2 / acceptance 1: disclose defaults in the registered status item.
+    assert_eq!(test.status(cx), "설정 파일 없음 · 기본값 사용");
 }
 
 #[gpui::test]
@@ -357,6 +357,8 @@ async fn startup_location_error_keeps_cause_and_defaults(cx: &mut TestAppContext
             .contains("FAKE settings location unavailable")
     );
     assert!(test.status(cx).contains("위치를 알 수 없음"));
+    // T103 fix-r2: the location cause and actual default use must both survive.
+    assert!(test.status(cx).contains("기본값 사용"));
     assert!(cx.read(|cx| matches!(
         cx.global::<Studio>().settings.read(cx).snapshot().file,
         SettingsFileState::LocationUnavailable(_)
