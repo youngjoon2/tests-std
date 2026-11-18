@@ -20,8 +20,8 @@ use std::{
 // A case may launch dozens of peers serially on two shared logical CPUs.
 // Use a fixed whole-case deadline, as does the independent double supervisor:
 // 120 s includes every read, event, thread join and fixture Drop. Progress and
-// output never renew it. Setup/reaping each get another 10 s; these are single
-// operations rather than the accumulated work of all peers in a case.
+// output never renew it. Setup/reaping each get another 10 s; record both
+// separately so their loaded measurements can be checked against this budget.
 // These are test constants, never product timeout/settings/environment knobs.
 const CASE_LIMIT: Duration = Duration::from_secs(120);
 const REAP_LIMIT: Duration = Duration::from_secs(10);
@@ -201,9 +201,11 @@ pub(super) fn run_case_with_limit(name: &str, directory: &Path, limit: Duration)
         environment: rpc::Environment::InheritAndOverride(Vec::new()),
         termination: rpc::Termination::OwnedTree,
     };
+    let launch_start = Instant::now();
     let (mut connection, mut events) = until(REAP_LIMIT, rpc::connect(launch))
         .expect("waiting for supervised test launch")
         .expect("launch supervised test");
+    let launch_elapsed = launch_start.elapsed();
     let mut log = Vec::new();
     let start = Instant::now();
     // Deliberately do not consume control events until the worker has exited.
@@ -212,10 +214,12 @@ pub(super) fn run_case_with_limit(name: &str, directory: &Path, limit: Duration)
     let result = until(limit, connection.wait());
     // Reap on BOTH paths. No process-name/PID search; only the owned Job. This
     // also contains a worker panicking while its own fixture Drop is blocked.
+    let reap_start = Instant::now();
     let reaped = until(
         REAP_LIMIT,
         drive(&mut events, connection.terminate(), &mut log),
     );
+    let reap_elapsed = reap_start.elapsed();
     // End reason is independent of the bounded text tail and of event polling:
     // QueueFull's reserved final event can be behind a full batch of events.
     let reason = connection.end_reason();
@@ -233,12 +237,13 @@ pub(super) fn run_case_with_limit(name: &str, directory: &Path, limit: Duration)
     }
     assert!(
         matches!(reaped, Ok(Ok(_))),
-        "reaping owned test tree {name}: {reaped:?}\n{}",
+        "reaping owned test tree {name}: {reaped:?}; reap_limit={REAP_LIMIT:?}, reap_elapsed={reap_elapsed:?}, case_limit={limit:?}, elapsed={:?}\n{}",
+        start.elapsed(),
         diagnostics
     );
     assert!(
         matches!(result, Ok(Ok(rpc::Exit { code: Some(0) }))),
-        "waiting for test {name} (all peer replies/events and cleanup), owned tree reaped, limit={limit:?}, elapsed={:?}: {result:?}\n{}",
+        "waiting for test {name} (all peer replies/events and cleanup), owned tree reaped, limit={limit:?}, launch_elapsed={launch_elapsed:?}, reap_elapsed={reap_elapsed:?}, elapsed={:?}: {result:?}\n{}",
         start.elapsed(),
         diagnostics
     );
@@ -252,7 +257,7 @@ pub(super) fn run_case_with_limit(name: &str, directory: &Path, limit: Duration)
     // cases keep their full plans/journals; no previous run is ever inspected.
     std::fs::remove_dir_all(directory).expect("remove successful case's own directory");
     eprintln!(
-        "supervised test {name}: owned tree reaped, elapsed={:?}",
+        "supervised test {name}: owned tree reaped, launch_elapsed={launch_elapsed:?}, reap_elapsed={reap_elapsed:?}, elapsed={:?}",
         start.elapsed()
     );
 }

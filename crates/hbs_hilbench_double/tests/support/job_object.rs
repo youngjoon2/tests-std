@@ -3,7 +3,13 @@
 //! API layout/semantics: Microsoft Learn, SetInformationJobObject,
 //! JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOBOBJECT_ASSOCIATE_COMPLETION_PORT,
 //! TerminateJobObject. Written here without importing another implementation.
-use std::{ffi::c_void, io, mem::size_of, ptr::null_mut, time::Instant};
+use std::{
+    ffi::c_void,
+    io,
+    mem::size_of,
+    ptr::null_mut,
+    time::{Duration, Instant},
+};
 type Handle = *mut c_void;
 #[repr(C)]
 #[derive(Default)]
@@ -117,31 +123,70 @@ impl Tree {
             Ok(())
         }
     }
-    pub fn reap(&self) {
-        unsafe {
-            check(TerminateJobObject(self.job.0, 99));
+    pub fn reap(&self, limit: Duration) -> io::Result<()> {
+        if unsafe { TerminateJobObject(self.job.0, 99) } == 0 {
+            let error = io::Error::last_os_error();
+            return Err(io::Error::new(
+                error.kind(),
+                format!("terminating owned test Job: {error}"),
+            ));
         }
-        let deadline = Instant::now() + std::time::Duration::from_secs(10);
+        self.wait_empty(limit)
+    }
+
+    fn wait_empty(&self, limit: Duration) -> io::Result<()> {
+        let deadline = Instant::now() + limit;
         loop {
-            let remaining = deadline
-                .saturating_duration_since(Instant::now())
-                .as_millis();
-            assert!(remaining > 0, "waiting for owned test Job to become empty");
-            let (mut message, mut key, mut process) = (0, 0, null_mut());
-            unsafe {
-                check(GetQueuedCompletionStatus(
-                    self.port.0,
-                    &mut message,
-                    &mut key,
-                    &mut process,
-                    remaining as u32,
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "waiting for owned test Job to become empty: deadline exceeded",
                 ));
             }
+            let (message, key) = self
+                .next_completion(remaining.as_millis().clamp(1, u128::from(u32::MAX - 1)) as u32)?;
             if message == 4 {
                 // JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO
-                assert_eq!(key, self.job.0 as usize);
-                return;
+                if key != self.job.0 as usize {
+                    return Err(io::Error::other(
+                        "waiting for owned test Job to become empty: wrong completion key",
+                    ));
+                }
+                return Ok(());
             }
         }
     }
+
+    fn next_completion(&self, ms: u32) -> io::Result<(u32, usize)> {
+        let (mut message, mut key, mut process) = (0, 0, null_mut());
+        let ok = unsafe {
+            GetQueuedCompletionStatus(self.port.0, &mut message, &mut key, &mut process, ms)
+        };
+        if ok == 0 {
+            let error = io::Error::last_os_error();
+            return Err(io::Error::new(
+                error.kind(),
+                format!("waiting for owned test Job to become empty: {error}"),
+            ));
+        }
+        Ok((message, key))
+    }
+}
+
+#[test]
+fn empty_completion_queue_timeout_returns_wait_context() {
+    // No process was assigned, so this fresh port has no completion to read.
+    // Exercise GetQueuedCompletionStatus's real WAIT_TIMEOUT, not just the
+    // already-expired-deadline branch. The caller must receive an error rather
+    // than panic here, so it can append the test name and worker diagnostics.
+    let error = Tree::new()
+        .next_completion(1)
+        .expect_err("an empty completion queue must time out");
+    let message = error.to_string();
+    assert!(
+        message.contains("waiting for owned test Job to become empty"),
+        "{message}"
+    );
+    assert!(message.contains("os error 258"), "{message}");
 }

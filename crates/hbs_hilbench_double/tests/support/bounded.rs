@@ -16,10 +16,12 @@ use std::{
 mod job_object;
 const MARKER: &str = "T048-worker";
 // A fixed whole-case deadline, like the independent RPC supervisor. The double's
-// all-scenario/five-query cases launch many more peers: 180 s reserves headroom
-// for their accumulated work under shared two-CPU load. Neither output nor
-// progress renews this budget; reaping still has its separate 10 s limit.
-const CASE_LIMIT: Duration = Duration::from_secs(180);
+// all-scenario/five-query cases launch many more peers. Keep headroom over the
+// loaded measurements (T102 r2), including the earlier 146.17 s case. Neither
+// output nor progress renews either budget. Job completion is separately timed:
+// the earlier 10 s reap budget was exceeded under shared two-CPU load.
+const CASE_LIMIT: Duration = Duration::from_secs(360);
+const REAP_LIMIT: Duration = Duration::from_secs(60);
 
 pub fn supervise() -> bool {
     let name = std::thread::current().name().expect("test name").to_owned();
@@ -58,6 +60,10 @@ fn run(name: &str) {
 
 // Also used by the supervisor regression with a shorter, test-local budget.
 pub(super) fn run_with_limit(name: &str, directory: &Path, limit: Duration) {
+    run_with_limits(name, directory, limit, REAP_LIMIT);
+}
+
+pub(super) fn run_with_limits(name: &str, directory: &Path, limit: Duration, reap_limit: Duration) {
     let stdout = directory.join("stdout");
     let stderr = directory.join("stderr");
     let tree = job_object::Tree::new();
@@ -96,12 +102,19 @@ pub(super) fn run_with_limit(name: &str, directory: &Path, limit: Duration) {
         limit.as_millis().try_into().expect("finite test budget"),
     );
     // Kill/reap the owned Job on success too, including peers left by a panic.
-    tree.reap();
-    let status = child.wait().expect("reap worker");
+    let reap_start = Instant::now();
+    let reaped = tree.reap(reap_limit);
+    let reap_elapsed = reap_start.elapsed();
     let diagnostics = format!("{}\n{}", tail(&stdout), tail(&stderr));
     assert!(
+        reaped.is_ok(),
+        "reaping owned test tree {name}: {reaped:?}; reap_limit={reap_limit:?}, reap_elapsed={reap_elapsed:?}, case_limit={limit:?}, case_finished={finished}, elapsed={:?}\n{diagnostics}",
+        start.elapsed()
+    );
+    let status = child.wait().expect("reap worker after Job became empty");
+    assert!(
         finished && status.success(),
-        "waiting for {name}: all double replies/events/cleanup; owned tree reaped, limit={limit:?}, deadline_exceeded={}, elapsed={:?}, status={status}\n{diagnostics}",
+        "waiting for {name}: all double replies/events/cleanup; owned tree reaped, limit={limit:?}, reap_elapsed={reap_elapsed:?}, deadline_exceeded={}, elapsed={:?}, status={status}\n{diagnostics}",
         !finished,
         start.elapsed()
     );
@@ -112,7 +125,7 @@ pub(super) fn run_with_limit(name: &str, directory: &Path, limit: Duration) {
     );
     fs::remove_dir_all(directory).expect("remove successful supervisor directory");
     eprintln!(
-        "supervised test {name}: owned tree reaped, elapsed={:?}",
+        "supervised test {name}: owned tree reaped, reap_elapsed={reap_elapsed:?}, elapsed={:?}",
         start.elapsed()
     );
 }

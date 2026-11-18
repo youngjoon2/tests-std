@@ -34,7 +34,9 @@ fn stalled_worker_deadline_reports_wait_and_reaps_tree() {
         message.contains("waiting for T102 silent peer"),
         "{message}"
     );
-    assert!(elapsed < Duration::from_secs(16), "{elapsed:?}");
+    // The same 5 s case + 60 s Job-reap contract as ordinary supervision,
+    // with one second for recording the diagnostic and checking the files.
+    assert!(elapsed < Duration::from_secs(66), "{elapsed:?}");
     assert_eq!(fs::read(directory.join("stall-ready")).unwrap(), b"ready");
     // Both workers hold exclusive file handles until killed. The Job's empty
     // event plus access to both files verifies cleanup without PID reuse/search.
@@ -47,6 +49,54 @@ fn stalled_worker_deadline_reports_wait_and_reaps_tree() {
     }
     eprintln!("T102 stalled double tree failed and reaped in {elapsed:?}");
     fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn reap_deadline_keeps_test_name_limits_and_worker_output() {
+    if bounded::supervise() {
+        return;
+    }
+    let directory = directory::new("T102-reap-diagnostics");
+    let error = std::panic::catch_unwind(|| {
+        // The worker has already exited normally, so this deliberately expired
+        // reap budget tests failure reporting without leaving a live process.
+        bounded::run_with_limits(
+            "reap_diagnostic_worker",
+            &directory,
+            Duration::from_secs(60),
+            Duration::ZERO,
+        );
+    })
+    .expect_err("a Job-reap timeout must fail the supervisor");
+    let message = error.downcast_ref::<String>().unwrap();
+    for expected in [
+        "reaping owned test tree reap_diagnostic_worker",
+        "waiting for owned test Job to become empty",
+        "deadline exceeded",
+        "reap_limit=0ns",
+        "reap_elapsed=",
+        "case_limit=60s",
+        "case_finished=true",
+        "elapsed=",
+        "T102 reap stdout tail",
+        "T102 reap stderr tail",
+    ] {
+        assert!(message.contains(expected), "missing {expected}: {message}");
+    }
+    assert_eq!(
+        fs::read(directory.join("entered")).unwrap(),
+        b"reap_diagnostic_worker"
+    );
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn reap_diagnostic_worker() {
+    if bounded::supervise() {
+        return;
+    }
+    println!("T102 reap stdout tail");
+    eprintln!("T102 reap stderr tail");
 }
 
 fn lifetime_file(path: &str) -> fs::File {
