@@ -1,8 +1,8 @@
 # T102 r2 수정 전달
 - task: T102-deadline-tests | round: 2 | based_on: review-r1.md (reviewed_commit 94423cacf2b234d0bd009550ca1e58e8d33944b7)
 - 리뷰: reviewer-hbstudio-2 | 리뷰 깊이: 가벼운
-- rebase: 보낼 때 정한다. 리뷰 때 main은 da18c83이었다. 보낼 때 main이 움직였으면 이 줄과 보고의 gate 줄을 매니저가 고친다.
-- 배분: dev-a가 지금 T104를 하고 있어 그 r1 보고 뒤에 새 대화로 보낸다.
+- rebase: 필요 없음. 브랜치 `task/T102-deadline-tests`의 r1 커밋(94423cacf2b234d0bd009550ca1e58e8d33944b7)에 이어서 커밋한다. 보낼 때 main은 c99e3d5이다(T100, T103 병합. 이 작업의 경로와 겹치지 않는다). 리뷰어가 그 위에서 시험 병합한다.
+- 배분: dev-a의 T104 r1 보고 뒤에 새 대화로 보낸다(16:19).
 - 지시서: `brief.md`(범위와 수용 기준 그대로)
 
 ## 결함
