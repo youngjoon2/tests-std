@@ -21,6 +21,7 @@ members = [
     "crates/hbs_view_explorer",
     "crates/hbs_view_knowledge",
     "crates/hbs_view_slot",
+    "crates/hbs_view_command",
 ]
 
 [workspace.package]
