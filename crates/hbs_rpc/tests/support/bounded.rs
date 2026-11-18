@@ -17,11 +17,13 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-// The double allows 10 s per exchange. A case here may launch dozens of peers;
-// allow 30 s for the entire case on the shared build PC, including every read,
-// event, thread join and fixture Drop. Setup/reaping each get another 10 s.
+// A case may launch dozens of peers serially on two shared logical CPUs.
+// Use a fixed whole-case deadline, as does the independent double supervisor:
+// 120 s includes every read, event, thread join and fixture Drop. Progress and
+// output never renew it. Setup/reaping each get another 10 s; these are single
+// operations rather than the accumulated work of all peers in a case.
 // These are test constants, never product timeout/settings/environment knobs.
-const CASE_LIMIT: Duration = Duration::from_secs(30);
+const CASE_LIMIT: Duration = Duration::from_secs(120);
 const REAP_LIMIT: Duration = Duration::from_secs(10);
 const WORKER: &str = "T040-bounded-test-worker";
 const ENTERED: &str = "worker-entered";
@@ -186,6 +188,12 @@ fn worker_args(name: &str, marker: &str) -> Vec<std::ffi::OsString> {
 }
 
 pub(super) fn run_case(name: &str, directory: &Path) {
+    run_case_with_limit(name, directory, CASE_LIMIT);
+}
+
+// The regression uses the identical launch/wait/reap path with a short budget.
+// No command-line/environment setting can override ordinary cases' budget.
+pub(super) fn run_case_with_limit(name: &str, directory: &Path, limit: Duration) {
     let launch = rpc::LaunchSpec {
         executable: std::env::current_exe().unwrap(),
         args: worker_args(name, RELAY),
@@ -201,7 +209,7 @@ pub(super) fn run_case(name: &str, directory: &Path) {
     // Deliberately do not consume control events until the worker has exited.
     // Its output drains independently; supervisor scheduling cannot fill an
     // RPC queue with worker diagnostics. The relay only emits libtest prelude.
-    let result = until(CASE_LIMIT, connection.wait());
+    let result = until(limit, connection.wait());
     // Reap on BOTH paths. No process-name/PID search; only the owned Job. This
     // also contains a worker panicking while its own fixture Drop is blocked.
     let reaped = until(
@@ -230,7 +238,7 @@ pub(super) fn run_case(name: &str, directory: &Path) {
     );
     assert!(
         matches!(result, Ok(Ok(rpc::Exit { code: Some(0) }))),
-        "waiting for test {name} (all peer replies/events and cleanup), limit={CASE_LIMIT:?}, elapsed={:?}: {result:?}\n{}",
+        "waiting for test {name} (all peer replies/events and cleanup), owned tree reaped, limit={limit:?}, elapsed={:?}: {result:?}\n{}",
         start.elapsed(),
         diagnostics
     );
@@ -243,6 +251,10 @@ pub(super) fn run_case(name: &str, directory: &Path) {
     // The path was freshly created here, exclusively for this case. Failed
     // cases keep their full plans/journals; no previous run is ever inspected.
     std::fs::remove_dir_all(directory).expect("remove successful case's own directory");
+    eprintln!(
+        "supervised test {name}: owned tree reaped, elapsed={:?}",
+        start.elapsed()
+    );
 }
 
 /// Workers and their nested peers create only descendants of the supervising

@@ -205,7 +205,7 @@ fn closed_diagnostics_preserve_values_panics_and_fixture_drop() {
         // Launch the same selected worker with a genuinely closed stderr
         // receiver. Inherit its WORKER argument so block_on takes the real
         // diagnostic path; --nocapture prevents libtest from intercepting it.
-        // The child inherits the supervisor's OwnedTree and 30 s case limit.
+        // The child inherits the supervisor's OwnedTree and whole-case limit.
         let directory = bounded::directory("closed-stderr");
         let (reader, writer) = io::pipe().unwrap();
         drop(reader);
@@ -275,4 +275,111 @@ fn closed_diagnostics_preserve_values_panics_and_fixture_drop() {
         Some(&"T056 original future failure")
     );
     assert_eq!(*dropped.lock().unwrap(), [(false, true), (true, true)]);
+}
+
+#[test]
+fn stalled_worker_deadline_reports_wait_and_reaps_tree() {
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
+    let directory = bounded::case_directory("rpc-tests");
+    fs::write(directory.join("intentional-stall"), []).unwrap();
+    let start = std::time::Instant::now();
+    let error = std::panic::catch_unwind(|| {
+        bounded::run_case_with_limit(
+            "support::bounded_tests::stalled_worker",
+            &directory,
+            std::time::Duration::from_secs(5),
+        );
+    })
+    .expect_err("a stalled worker must fail, even after successful tree reaping");
+    let elapsed = start.elapsed();
+    let message = error.downcast_ref::<String>().unwrap();
+    assert!(message.contains("deadline exceeded"), "{message}");
+    assert!(message.contains("limit=5s"), "{message}");
+    assert!(message.contains("owned tree reaped"), "{message}");
+    assert!(
+        message.contains("waiting for T102 silent peer"),
+        "{message}"
+    );
+    assert!(elapsed < std::time::Duration::from_secs(26), "{elapsed:?}");
+    assert_eq!(fs::read(directory.join("stall-ready")).unwrap(), b"ready");
+    // Each process holds an exclusive file handle across an endless wait.
+    // Reading BOTH files after the Job reports empty proves those lifetime
+    // handles were released, including the descendant's. No PID reuse/search.
+    for file in ["worker-live", "descendant-live"] {
+        let pid: u32 = fs::read_to_string(directory.join(file))
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert_ne!(pid, 0);
+    }
+    eprintln!("T102 stalled RPC tree failed and reaped in {elapsed:?}");
+    fs::remove_dir_all(directory).unwrap();
+}
+
+fn lifetime_file(path: &str) -> fs::File {
+    use std::os::windows::fs::OpenOptionsExt;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .share_mode(0)
+        .open(path)
+        .unwrap();
+    write!(file, "{}", std::process::id()).unwrap();
+    file
+}
+
+#[test]
+// This fixture deliberately cannot join its child: the supervisor must reap
+// both blocked processes through its owned Job, which the regression checks.
+#[allow(clippy::zombie_processes)]
+fn stalled_worker() {
+    if !std::path::Path::new("intentional-stall").is_file() {
+        return; // Fixture entry only; never hang the ordinary suite invocation.
+    }
+    if bounded::supervise("rpc-tests") {
+        return;
+    }
+    use std::{
+        io::BufRead,
+        os::windows::process::CommandExt,
+        process::{Command, Stdio},
+    };
+    let _live = lifetime_file("worker-live");
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "support::bounded_tests::stalled_descendant",
+            "--nocapture",
+            "--skip",
+            "T102-stalled-descendant",
+        ])
+        .creation_flags(0x0800_0000)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let ready = io::BufReader::new(child.stdout.take().unwrap())
+        .lines()
+        .any(|line| line.unwrap() == "T102 descendant entered");
+    assert!(
+        ready,
+        "descendant must hold its lifetime handle before the stall"
+    );
+    fs::write("stall-ready", b"ready").unwrap();
+    eprintln!("waiting for T102 silent peer, with live descendant");
+    bounded::block_on(std::future::pending::<()>());
+}
+
+#[test]
+fn stalled_descendant() {
+    if !std::env::args().any(|arg| arg == "T102-stalled-descendant") {
+        return;
+    }
+    let _live = lifetime_file("descendant-live");
+    writeln!(io::stdout(), "T102 descendant entered").unwrap();
+    io::stdout().flush().unwrap();
+    futures::executor::block_on(std::future::pending::<()>());
 }
