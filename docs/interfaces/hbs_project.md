@@ -1879,6 +1879,19 @@ NoPlan, Matches가 아닌 산출물은 Artifact(동일 관찰), 원천 바깥 �
 `request`도 `Session::inspect`가 다시 판정한다. 미리 표시한 Available은 예약이나
 이후 송신 성공의 보장이 아니다. 변경 감지는 요청 때 다시 한다.
 
+#### 19.2.1 사람이 읽는 사용 불가 문구 (T114 추가 제안)
+
+`InspectionUnavailable`의 Display는 화면에 바로 쓰는 전체 가용성 문구다.
+연결·도구/경로·원천·진행 중·등록 안 됨·서비스 닫힘을 구분하고, 저장하지 않은
+편집의 기존 "저장하지 않은 편집 있음: 저장 후 검사"와 바깥 변경의 구분을 유지한다.
+내부 enum의 Debug 이름을 문구로 쓰지 않는다. 원래 enum·오류·도구 목록은 그대로다.
+
+`details() -> Vec<String>`은 Connection의 연결 관찰·최근 사건, Client의 요청 경로·
+작업공간·근거 계약 ID를 준비한다. 경로가 없으면 "제공 안 됨"이고 Debug 따옴표가 없다.
+도구 목록 원문의 페이지·도구 순서와 원문 펼치기는 기존 tool_list를 사용한다.
+두 문구 길은 IO 없이 동작하며 화면의 변경 처리에서 준비하고 render에서 호출하지 않는다.
+연결 사유의 화면에는 상태 표시줄의 hilbench 항목에서 연결하라는 안내를 별도로 둔다.
+
 ### 19.3 보내기·응답 처리와 재연결
 
 백그라운드 `RunModel::inspection_availability(&InspectionTarget)`와
@@ -2213,6 +2226,31 @@ ConnectionFailureCause::Run(RunError) 또는 Service(RunServiceError), 오류 Di
 바꾸지 않은 description을 담는다. 새 명시적 동작 또는 프로젝트 교체 전까지 보존한다.
 연결 실패를 재전송하지 않는다. 연결·끊기의 완료 receipt와 서비스 스냅샷 게시 시점은
 같지 않을 수 있다(10.7절). Connected·Disconnected의 근원은 서비스 게시값이다.
+
+#### 21.2.1 사람이 읽는 연결 문구 (T114 추가 제안)
+
+`ConnectionViewSnapshot::text() -> ConnectionText`는 순수 문구 투영이다. 서비스의
+상태·조건·전이·공개 원문을 바꾸지 않는다. 뷰는 스냅샷이 바뀔 때 render 밖에서
+한 번 준비해 보관한다. IO·정렬·재조회·연결 요청은 하지 않는다.
+
+| ConnectionText 필드 | 문구와 근거 |
+|---|---|
+| status | 21.2절의 여섯 상태. 사용 불가와 끊김에는 사람이 읽는 이유 포함 |
+| connect_unavailable | 21.3절 각 거절의 이유 또는 None. 연결된 세션과 새 연결의 가용성을 구별 |
+| surrogate | 21.4절대로 "대역 여부 확인 안 됨" / None / "대역 <시나리오 원문>" |
+| details | 실행 파일·작업 폴더·상태 폴더, 현재 연결 거절, 실패 원문, 연결 관찰·최근 사건, 근거 계약 ID 순서 |
+
+`ConnectionStatus`와 `ConnectionUnavailable`도 같은 문구의 Display를 제공한다.
+Location은 SettingsProblem 문구를, Storage는 경로와 reason을 그대로 표시한다.
+Operation은 "연결 실패" 또는 "끊기 실패"이며 details의 "실패 원문"에 기존
+`ConnectionFailure.description`을 수정 없이 함께 둔다. 없는 경로는 "제공 안 됨"이다.
+`integration_notice`와 `applies_on_reconnect`는 기존 스냅샷 값을 그대로 사용한다.
+
+최근 사건은 수신 순서다. 전송 끝·스트림 끝·구동기 해제를 구별하고, 마지막 전송 오류,
+제외된 이전 사건 수, 표준 오류 유실 바이트와 최소값 여부를 표시한다. 사건의 긴 원문은
+앞부분 256자에 잘림을 명시하고 제어 문자는 한 줄 공백으로 표시한다. 원래 이벤트·바이트는
+ConnectionSnapshot에 그대로 남는다. 서버 요청 응답의 로컬 쓰기 완료는 서버 수신이나
+job 성공을 뜻하지 않는다. 문구 시험은 `tests/connection_consumer.rs`에 있다.
 
 ### 21.3 연결 전 조건과 오류
 

@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+hbs_view_connection = { path = "../hbs_view_connection" }
 hbs_view_command = { path = "../hbs_view_command" }
 hbs_view_problems = { path = "../hbs_view_problems" }
 hbs_view_settings = { path = "../hbs_view_settings" }
@@ -24,4 +25,5 @@ hbs_project = { path = "../hbs_project" }
 workspace = true
 
 [dev-dependencies]
+futures = { version = "=0.3.34", default-features = false, features = ["std", "async-await", "executor"] }
 gpui = { workspace = true, features = ["test-support"] }

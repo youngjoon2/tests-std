@@ -484,7 +484,7 @@ fn unavailable_reasons_are_visible_and_disable_both_actions(cx: &mut TestAppCont
                 events: vec![],
                 discarded_events: 0,
             })),
-            "사용 불가(연결): Dormant",
+            "사용 불가(연결): 연결 안 됨",
         ),
         (
             InspectionUnavailable::Client(Box::new(Unavailable {
@@ -494,7 +494,7 @@ fn unavailable_reasons_are_visible_and_disable_both_actions(cx: &mut TestAppCont
                 tool_list: None,
                 contracts: &[],
             })),
-            "사용 불가(도구·경로): ToolAbsent",
+            "사용 불가(도구·경로): 검사 도구 제공 안 됨",
         ),
         (InspectionUnavailable::InProgress, "사용 불가(진행 중)"),
         (InspectionUnavailable::NotTracked, "사용 불가(등록 안 됨)"),
@@ -504,12 +504,21 @@ fn unavailable_reasons_are_visible_and_disable_both_actions(cx: &mut TestAppCont
         ),
         (
             InspectionUnavailable::Source(Box::new(RunError::ScriptMismatch)),
-            "사용 불가(원천): ScriptMismatch",
+            "사용 불가(원천): 요청 파일과 열린 문서가 다름",
         ),
     ] {
         m.peer.0.lock().unwrap().unavailable = Some(error);
         m.refresh(cx);
         assert_eq!(data(&panel, cx).availability, label);
+        if label.starts_with("사용 불가(연결)") {
+            assert!(text(&data(&panel, cx)).contains("상태 표시줄의 hilbench 항목에서 연결"));
+        }
+        if label.starts_with("사용 불가(도구·경로)") {
+            let details = text(&data(&panel, cx));
+            assert!(details.contains("요청 경로: C:/fake/case.csv"));
+            assert!(details.contains("작업공간: C:/fake"));
+            assert!(!details.contains("Some(\""));
+        }
         request(&panel, cx, false);
         request(&panel, cx, true);
         assert_eq!(m.requests(), 0);

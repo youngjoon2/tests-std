@@ -62,6 +62,7 @@ pub(super) fn start(
             async move { locations },
             workspace,
             KnowledgeSupply::new,
+            ConnectionService::new,
             quit,
         );
         cx.spawn(async move |_| {

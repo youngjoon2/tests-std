@@ -1,7 +1,10 @@
 //! Composition only: services, factories and window lifetimes.
 use crate::{Started, close, connect_title, settings_window};
 use gpui::{App, AppContext, Entity, Global, Window, WindowHandle};
-use hbs_project::{knowledge::KnowledgeSupply, settings::SettingsService, workspace::Workspace};
+use hbs_project::{
+    connection::ConnectionService, knowledge::KnowledgeSupply, settings::SettingsService,
+    workspace::Workspace,
+};
 use hbs_shell::{Panel, PreparedLayout, Region, RegistrationError, Registry, Shell, StatusItem};
 use hbs_ui::UiAppearance;
 use hbs_view_settings::{SettingsAppearance, SettingsPanel, SettingsStatus};
@@ -12,6 +15,7 @@ pub(super) struct Studio {
     pub settings_window: Option<WindowHandle<SettingsPanel>>,
     // Retain these even when all consuming panels are hidden.
     pub(super) _knowledge: Entity<KnowledgeSupply>,
+    pub(super) _connection: Entity<ConnectionService>,
     _appearance_link: Option<Entity<SettingsAppearance>>,
     #[cfg(test)]
     pub views: Views,
@@ -30,6 +34,7 @@ pub(super) struct Views {
     pub problems: Option<Entity<hbs_view_problems::ProblemsPanel>>,
     pub settings: Option<Entity<SettingsStatus>>,
     pub knowledge: Option<Entity<hbs_view_knowledge::KnowledgeStatus>>,
+    pub connection: Option<Entity<hbs_view_connection::ConnectionStatusView>>,
 }
 
 pub(super) fn initialize_workspace(
@@ -37,6 +42,7 @@ pub(super) fn initialize_workspace(
     workspace: Entity<Workspace>,
     settings: Entity<SettingsService>,
     knowledge: Entity<KnowledgeSupply>,
+    connection: Entity<ConnectionService>,
     mut quit: impl FnMut(&mut App) + 'static,
 ) -> Result<Started, String> {
     hbs_shell::install_keymap(cx);
@@ -56,6 +62,7 @@ pub(super) fn initialize_workspace(
         main: None,
         settings_window: None,
         _knowledge: knowledge.clone(),
+        _connection: connection.clone(),
         _appearance_link: None,
         #[cfg(test)]
         views: Views::default(),
@@ -82,6 +89,7 @@ pub(super) fn initialize_workspace(
                 workspace.clone(),
                 settings,
                 knowledge,
+                connection,
                 appearance.clone(),
                 close,
             ) {
@@ -129,6 +137,7 @@ fn registry(
     workspace: Entity<Workspace>,
     settings: Entity<SettingsService>,
     knowledge: Entity<KnowledgeSupply>,
+    connection: Entity<ConnectionService>,
     appearance: Entity<UiAppearance>,
     close: Entity<close::CloseGuard>,
 ) -> Result<Registry, RegistrationError> {
@@ -236,11 +245,24 @@ fn registry(
             view
         }
     }))?;
-    registry.add_status(StatusItem::new("knowledge", move |_, cx| {
-        let view = cx.new(|cx| hbs_view_knowledge::KnowledgeStatus::new(knowledge, appearance, cx));
+    registry.add_status(StatusItem::new("knowledge", {
+        let appearance = appearance.clone();
+        move |_, cx| {
+            let view =
+                cx.new(|cx| hbs_view_knowledge::KnowledgeStatus::new(knowledge, appearance, cx));
+            #[cfg(test)]
+            {
+                cx.global_mut::<Studio>().views.knowledge = Some(view.clone());
+            }
+            view
+        }
+    }))?;
+    registry.add_status(StatusItem::new("connection", move |_, cx| {
+        let view =
+            cx.new(|cx| hbs_view_connection::ConnectionStatusView::new(connection, appearance, cx));
         #[cfg(test)]
         {
-            cx.global_mut::<Studio>().views.knowledge = Some(view.clone());
+            cx.global_mut::<Studio>().views.connection = Some(view.clone());
         }
         view
     }))?;

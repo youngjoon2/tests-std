@@ -12,6 +12,7 @@ mod tests;
 use assembly::initialize_workspace;
 use gpui::{App, AppContext, Entity, SharedString, Subscription, Task, WindowHandle};
 use hbs_project::{
+    connection::ConnectionService,
     knowledge::KnowledgeSupply,
     settings::{SettingsCommand, SettingsLocations, SettingsService, known_folders},
     workspace::Workspace,
@@ -26,9 +27,14 @@ fn main() -> ExitCode {
     gpui_platform::application().run(move |cx| {
         let locations = cx.background_executor().spawn(async { known_folders() });
         let workspace = cx.new(|_| Workspace::default());
-        let startup = initialize(cx, locations, workspace, KnowledgeSupply::new, |cx| {
-            cx.quit()
-        });
+        let startup = initialize(
+            cx,
+            locations,
+            workspace,
+            KnowledgeSupply::new,
+            ConnectionService::new,
+            |cx| cx.quit(),
+        );
         cx.spawn(async move |cx| {
             if let Err(error) = startup.await {
                 eprintln!("hbstudio: {error}");
@@ -59,12 +65,20 @@ fn initialize(
         &mut gpui::Context<KnowledgeSupply>,
     ) -> KnowledgeSupply
     + 'static,
+    connection: impl FnOnce(
+        Entity<SettingsService>,
+        Entity<Workspace>,
+        Entity<KnowledgeSupply>,
+        &SettingsLocations,
+        &mut gpui::Context<ConnectionService>,
+    ) -> ConnectionService
+    + 'static,
     quit: impl FnMut(&mut App) + 'static,
 ) -> Task<Result<Started, String>> {
     cx.spawn(async move |cx| {
         let locations = locations.await;
         let (settings, reload) = cx.update(|cx| {
-            let settings = cx.new(|cx| SettingsService::new(locations, cx));
+            let settings = cx.new(|cx| SettingsService::new(locations.clone(), cx));
             let reload = settings.read(cx).submit(SettingsCommand::Reload);
             (settings, reload)
         });
@@ -73,7 +87,16 @@ fn initialize(
         reload.await.map_err(|e| e.to_string())?;
         cx.update(|cx| {
             let knowledge = cx.new(|cx| supply(settings.clone(), workspace.clone(), cx));
-            initialize_workspace(cx, workspace, settings, knowledge, quit)
+            let connection = cx.new(|cx| {
+                connection(
+                    settings.clone(),
+                    workspace.clone(),
+                    knowledge.clone(),
+                    &locations,
+                    cx,
+                )
+            });
+            initialize_workspace(cx, workspace, settings, knowledge, connection, quit)
         })
     })
 }

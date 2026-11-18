@@ -376,38 +376,16 @@ fn availability(value: &InspectionAvailability) -> String {
     match value {
         InspectionAvailability::Checking => "사용 불가(사전 판정 준비 중)".into(),
         InspectionAvailability::Available => "검사 요청 가능".into(),
-        InspectionAvailability::Unavailable(error) => match error {
-            InspectionUnavailable::Connection(snapshot) => {
-                format!("사용 불가(연결): {:?}", snapshot.state)
-            }
-            InspectionUnavailable::Client(error) => {
-                format!("사용 불가(도구·경로): {:?}", error.reason)
-            }
-            InspectionUnavailable::Source(error)
-                if matches!(error.as_ref(), RunError::UnsavedChanges) =>
-            {
-                "저장하지 않은 편집 있음: 저장 후 검사".into()
-            }
-            InspectionUnavailable::Source(error)
-                if matches!(error.as_ref(), RunError::ExternalChange(_)) =>
-            {
-                format!("사용 불가(바깥 변경): {error}")
-            }
-            InspectionUnavailable::Source(error) => format!("사용 불가(원천): {error}"),
-            InspectionUnavailable::InProgress => "사용 불가(진행 중)".into(),
-            InspectionUnavailable::NotTracked => "사용 불가(등록 안 됨)".into(),
-            InspectionUnavailable::ServiceClosed => "사용 불가(서비스 닫힘)".into(),
-        },
+        InspectionAvailability::Unavailable(error) => error.to_string(),
     }
 }
 fn availability_details(value: &InspectionAvailability, expanded: bool, rows: &mut Vec<Row>) {
     if let InspectionAvailability::Unavailable(error) = value {
+        if expanded || matches!(error, InspectionUnavailable::Client(_)) {
+            rows.extend(error.details().into_iter().map(Row::info));
+        }
         match error {
             InspectionUnavailable::Client(error) => {
-                rows.push(Row::info(format!(
-                    "요청 경로: {:?} · 작업공간: {:?}",
-                    error.requested_path, error.workspace
-                )));
                 rows.push(Row::info(if error.tool_list.is_some() {
                     "도구 목록 원문: 원문 펼치기로 확인"
                 } else {
@@ -420,8 +398,8 @@ fn availability_details(value: &InspectionAvailability, expanded: bool, rows: &m
                     }
                 }
             }
-            InspectionUnavailable::Connection(snapshot) if expanded => {
-                rows.push(Row::info(format!("연결 관찰: {snapshot:?}")));
+            InspectionUnavailable::Connection(_) => {
+                rows.push(Row::info("상태 표시줄의 hilbench 항목에서 연결"));
             }
             _ => {}
         }

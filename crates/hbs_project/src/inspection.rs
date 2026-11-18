@@ -128,11 +128,206 @@ impl std::fmt::Display for InspectionUnavailable {
             Self::Source(error) if matches!(error.as_ref(), RunError::Authoring(inner) if matches!(inner.as_ref(), crate::run::AuthoringRunError::UnsavedSource)) => {
                 f.write_str("저장하지 않은 편집 있음: 저장 후 검사")
             }
-            _ => write!(f, "검사 사용 불가: {self:?}"),
+            Self::Connection(snapshot) => write!(
+                f,
+                "사용 불가(연결): {}",
+                crate::connection::connection_state_text(&snapshot.state)
+            ),
+            Self::Client(error) => write!(
+                f,
+                "사용 불가(도구·경로): {}",
+                unavailable_text(&error.reason)
+            ),
+            Self::Source(error) if matches!(error.as_ref(), RunError::ExternalChange(_)) => {
+                write!(f, "사용 불가(바깥 변경): {}", source_text(error))
+            }
+            Self::Source(error) => write!(f, "사용 불가(원천): {}", source_text(error)),
+            Self::InProgress => f.write_str("사용 불가(진행 중)"),
+            Self::NotTracked => f.write_str("사용 불가(등록 안 됨)"),
+            Self::ServiceClosed => f.write_str("사용 불가(서비스 닫힘)"),
         }
     }
 }
 impl std::error::Error for InspectionUnavailable {}
+
+impl InspectionUnavailable {
+    /// Prepare alongside availability, outside rendering. Raw tool pages and
+    /// original typed reasons remain available through the unchanged enum.
+    pub fn details(&self) -> Vec<String> {
+        match self {
+            Self::Connection(snapshot) => crate::connection::connection_details(snapshot),
+            Self::Client(error) => vec![
+                format!(
+                    "요청 경로: {} · 작업공간: {}",
+                    crate::connection::optional_path(error.requested_path.as_deref()),
+                    error.workspace.display()
+                ),
+                crate::connection::contract_text(error.contracts),
+            ],
+            _ => Vec::new(),
+        }
+    }
+}
+
+fn path_problem_text(problem: InspectPathProblem) -> &'static str {
+    match problem {
+        InspectPathProblem::Empty => "빈 경로",
+        InspectPathProblem::Relative => "절대 경로가 아님",
+        InspectPathProblem::NonUnicode => "유니코드로 표현할 수 없는 경로",
+        InspectPathProblem::DevicePath => "장치 경로는 지원하지 않음",
+        InspectPathProblem::AmbiguousComponent => "모호한 경로 구성 요소",
+        InspectPathProblem::EscapesRoot => "루트를 벗어나는 경로",
+        InspectPathProblem::OutsideWorkspace => "작업 폴더 밖의 경로",
+        InspectPathProblem::WorkspaceItself => "파일 대신 작업 폴더를 지정함",
+    }
+}
+
+fn unavailable_text(reason: &UnavailableReason) -> String {
+    match reason {
+        UnavailableReason::MissingExecutable => "hilbench 실행 파일 제공 안 됨".into(),
+        UnavailableReason::Workspace(problem) => {
+            format!("작업 폴더 오류: {}", path_problem_text(*problem))
+        }
+        UnavailableReason::File(problem) => {
+            format!("요청 파일 오류: {}", path_problem_text(*problem))
+        }
+        UnavailableReason::Execution(error) => format!(
+            "실행 실패: {}",
+            crate::connection::transport_error_text(error)
+        ),
+        UnavailableReason::Mcp(error) => mcp_error_text(error),
+        UnavailableReason::Shape(error) => decode_error_text(error),
+        UnavailableReason::ToolAbsent => "검사 도구 제공 안 됨".into(),
+        UnavailableReason::AmbiguousTool => "검사 도구가 여럿이라 선택할 수 없음".into(),
+        UnavailableReason::ArgumentAbsent(argument) => format!("도구 인자 제공 안 됨: {argument}"),
+        UnavailableReason::MissingRequired(arguments) => {
+            format!("필수 인자 값 제공 안 됨: {}", arguments.join(", "))
+        }
+        UnavailableReason::InputPath { argument, problem } => format!(
+            "인자 {argument}의 경로 오류: {}",
+            path_problem_text(*problem)
+        ),
+        UnavailableReason::UnsupportedRequired(arguments) => {
+            format!("지원하지 않는 필수 인자: {}", arguments.join(", "))
+        }
+        UnavailableReason::NotPrepared => "도구 준비 안 됨".into(),
+        UnavailableReason::PreparationAlreadyStarted => "도구 준비를 이미 시작함".into(),
+        UnavailableReason::JobNotTerminal(status) => {
+            format!("job 종료가 관찰되지 않음: {}", status.raw)
+        }
+    }
+}
+
+fn mcp_error_text(error: &InspectionMcpError) -> String {
+    use hbs_rpc::mcp::{Operation, PaginationLimit};
+    let operation_text = |operation: &Operation| match operation {
+        Operation::Initialize => "초기화",
+        Operation::ListTools => "도구 목록 조회",
+        Operation::CallTool => "도구 호출",
+    };
+    match error {
+        InspectionMcpError::Transport(error) => format!(
+            "전송 오류: {}",
+            crate::connection::transport_error_text(error)
+        ),
+        InspectionMcpError::NoResponse(reason) => {
+            format!("응답 없이 전송 끝: {}", crate::connection::end_text(reason))
+        }
+        InspectionMcpError::NotReady => "MCP 초기화 안 됨".into(),
+        InspectionMcpError::InitializationAlreadyStarted => "MCP 초기화를 이미 시작함".into(),
+        InspectionMcpError::ToolsUnavailable { .. } => "서버가 도구 기능을 제공하지 않음".into(),
+        InspectionMcpError::InvalidArguments { .. } => "도구 인자 JSON이 올바르지 않음".into(),
+        InspectionMcpError::Rejected { operation, .. } => {
+            format!("MCP {} 거절", operation_text(operation))
+        }
+        InspectionMcpError::UnsupportedVersion { version, .. } => {
+            format!("지원하지 않는 MCP 프로토콜 판: {version}")
+        }
+        InspectionMcpError::InvalidResult {
+            operation, field, ..
+        } => format!("MCP {} 응답 형태 오류: {field}", operation_text(operation)),
+        InspectionMcpError::Pagination { limit, .. } => format!(
+            "도구 목록 조회 중단: {}",
+            match limit {
+                PaginationLimit::RepeatedCursor => "반복된 다음 페이지 위치",
+                PaginationLimit::Pages => "페이지 수 한도",
+                PaginationLimit::Bytes => "바이트 수 한도",
+                PaginationLimit::Tools => "도구 수 한도",
+            }
+        ),
+    }
+}
+
+fn decode_error_text(error: &InspectionDecodeError) -> String {
+    match error {
+        InspectionDecodeError::MissingExecutable => "실행 파일 제공 안 됨".into(),
+        InspectionDecodeError::Execution(error) => format!(
+            "실행 실패: {}",
+            crate::connection::transport_error_text(error)
+        ),
+        InspectionDecodeError::CaptureLimit => "응답 수집 한도 초과".into(),
+        InspectionDecodeError::EmptyStdout => "표준 출력이 비어 있음".into(),
+        InspectionDecodeError::InvalidUtf8 { valid_up_to } => {
+            format!("응답 UTF-8 오류: {valid_up_to}바이트 뒤")
+        }
+        InspectionDecodeError::InvalidJson { detail } => format!("응답 JSON 오류: {detail}"),
+        InspectionDecodeError::Shape { path, .. } => format!("응답 형태 오류: {path}"),
+        InspectionDecodeError::UnknownSchema { .. } => "이 버전이 모르는 응답 스키마".into(),
+        InspectionDecodeError::Envelope { code, message } => {
+            format!("오류 응답: {code} · {message}")
+        }
+        InspectionDecodeError::ExitMismatch => "응답과 종료 코드가 맞지 않음".into(),
+        InspectionDecodeError::ContractDefinition(_) => "근거 계약 정의 오류".into(),
+    }
+}
+
+fn source_text(error: &RunError) -> String {
+    use crate::run::AuthoringRunError;
+    match error {
+        RunError::Storage(error) => crate::connection::store_text(error),
+        RunError::UnsavedChanges => "저장하지 않은 편집 있음: 저장 후 검사".into(),
+        RunError::ExternalChange(change) => detection_text(change),
+        RunError::ScriptMismatch => "요청 파일과 열린 문서가 다름".into(),
+        RunError::NonUnicodePath(path) => {
+            format!("유니코드로 표현할 수 없는 경로: {}", path.display())
+        }
+        RunError::Blocked(_) => "해소되지 않은 실행 기록이 있음".into(),
+        RunError::NotConnected => "연결 안 됨".into(),
+        RunError::DriverStopped => "사건 구동기가 멈춤".into(),
+        RunError::MissingRun(_) => "실행 기록 없음".into(),
+        RunError::NoJob(_) => "job 식별자 제공 안 됨".into(),
+        RunError::AlreadyRequested => "이미 요청함".into(),
+        RunError::Unavailable(error) => unavailable_text(&error.reason),
+        RunError::Close(error) => format!(
+            "끊기 실패: {}",
+            crate::connection::transport_error_text(error)
+        ),
+        RunError::IdentifierExhausted => "실행 식별자 한도에 도달함".into(),
+        RunError::WrongModel => "다른 실행 서비스의 요청임".into(),
+        RunError::Authoring(error) => match error.as_ref() {
+            AuthoringRunError::UnsavedSource => "저장하지 않은 편집 있음: 저장 후 검사".into(),
+            AuthoringRunError::NoPlan(_) => "저작 형식에서 검사할 CSV 계획을 만들 수 없음".into(),
+            AuthoringRunError::Artifact(_) => {
+                "생성 CSV가 현재 저장본과 일치하지 않거나 읽을 수 없음".into()
+            }
+            AuthoringRunError::SourceChanged(change) => {
+                format!("저작 원천의 바깥 변경: {}", detection_text(change))
+            }
+        },
+        RunError::Debug(_) => "디버그 조건을 충족하지 못함".into(),
+    }
+}
+
+fn detection_text(change: &crate::Detection) -> String {
+    use crate::Detection;
+    match change {
+        Detection::Unchanged(disk) => format!("관찰한 파일과 같음: {}", disk.path().display()),
+        Detection::Changed(disk) => format!("파일이 바뀜: {}", disk.path().display()),
+        Detection::Deleted(disk) => format!("파일이 없어짐: {}", disk.path().display()),
+        Detection::KindChanged(disk) => format!("파일 종류가 바뀜: {}", disk.path().display()),
+        Detection::Unreadable(error) => crate::connection::file_error_text(error),
+    }
+}
 
 #[derive(Clone, Debug)]
 pub enum InspectionLocatorSupport {

@@ -8,7 +8,7 @@ use gpui::{
     VisualTestContext, Window, div, point, prelude::*, px, size, solid_background,
 };
 use hbs_project::{
-    knowledge::{KnowledgeBackend, KnowledgeQuery, KnowledgeSource, QueryFuture},
+    knowledge::KnowledgeQuery,
     service::Project,
     settings::{SettingKey, SettingsFileState, SettingsProblem, SettingsTheme},
 };
@@ -20,8 +20,11 @@ use hbs_ui::{
 use hbs_view_settings::SettingsPanel;
 use std::{fs, sync::Arc};
 
-#[path = "../../hbs_project/fixtures/knowledge.rs"]
-mod fixture;
+// Assembly uses Peer and knowledge; the shared fixture also has a model harness.
+#[allow(dead_code)]
+#[path = "../../hbs_project/fixtures/connection.rs"]
+mod connection_fixture;
+use connection_fixture::knowledge as fixture;
 
 struct Test {
     main: WindowHandle<Shell>,
@@ -69,6 +72,7 @@ impl Test {
                 move |settings, workspace, cx| {
                     KnowledgeSupply::with_backend(settings, workspace, Arc::new(backend), cx)
                 },
+                ConnectionService::new,
                 move |_| quit_count.set(quit_count.get() + 1),
             )
         });
