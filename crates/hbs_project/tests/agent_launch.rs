@@ -244,6 +244,60 @@ fn service_for_missing(h: &fixture::Harness) -> Entity<LaunchService> {
     )
 }
 
+#[test]
+fn location_and_missing_executable_open_failures_have_no_login_requirement() {
+    let _serial = support::serial();
+    if support::bounded::supervise("t097-launch-tests") {
+        return;
+    }
+    for selected in [Agent::Claude, Agent::Codex] {
+        for missing_location in [true, false] {
+            let mut h = fixture::Harness::with_local(
+                None,
+                missing_location.then(|| {
+                    Err(SettingsProblem::location(
+                        "FAKE opening location unavailable",
+                    ))
+                }),
+            );
+            h.load(false);
+            paths(&h);
+            // Prepare display context with valid settings first. The failure
+            // belongs to opening, not to picker availability or preparation.
+            let service = service(&h, Ok(h.tree.0.clone()));
+            h.cx.run_until_parked();
+            let prepared = prepare(&h, &service, selected).unwrap();
+            if !missing_location {
+                fs::remove_file(&prepared.request.executable).unwrap();
+            }
+            h.open(prepared.request, true).unwrap();
+            // The background opening worker publishes the failure asynchronously.
+            h.until(|s| matches!(s.stage, Stage::OpenFailed(_)));
+            let Stage::OpenFailed(error) = h.snapshot().stage else {
+                panic!("expected opening failure");
+            };
+            if missing_location {
+                assert!(matches!(error.as_ref(), OpenFailure::Location(location)
+                    if location.reason.contains("FAKE opening location unavailable")));
+            } else {
+                assert!(
+                    matches!(error.as_ref(), OpenFailure::Agent(agent::OpenError {
+                    cause: agent::OpenFailure::Acp(hbs_agent::acp::Error {
+                        kind: hbs_agent::acp::ErrorKind::Transport(transport), ..
+                    }), ..
+                }) if transport.kind == hbs_rpc::ErrorKind::MissingExecutable)
+                );
+            }
+            // F1: a known agent and its dedicated home are not evidence of an
+            // authentication problem. This must exercise the display API itself.
+            assert!(
+                error.login_requirement(&prepared.details).is_none(),
+                "{selected:?}, missing_location={missing_location}: non-authentication opening failure must not request login"
+            );
+        }
+    }
+}
+
 fn native_peer(h: &fixture::Harness, name: &str, plan: &Value) -> PathBuf {
     let binary = std::env::current_exe()
         .unwrap()
@@ -269,7 +323,7 @@ fn native_argv_environment_meta_and_session_auth_errors_reach_conversation() {
         return;
     }
     for selected in [Agent::Claude, Agent::Codex] {
-        for authentication in [false, true] {
+        for opening_error in [None, Some(-32000), Some(-32001)] {
             let mut h = fixture::Harness::new(None);
             h.load(false);
             paths(&h);
@@ -277,8 +331,10 @@ fn native_argv_environment_meta_and_session_auth_errors_reach_conversation() {
             if selected == Agent::Codex {
                 plan["observe_env"] = json!(["CODEX_PATH", "CODEX_HOME"]);
             }
-            if authentication {
-                plan["new_error"] = json!({"code":-32000,"message":"Authentication required","data":{"fixture":"preserve"}});
+            if let Some(code) = opening_error {
+                // The same message with a different code must not become a
+                // login hint: prose is not the authentication classification.
+                plan["new_error"] = json!({"code":code,"message":"Authentication required","data":{"fixture":"preserve"}});
             }
             let executable = native_peer(&h, "가짜 프로세스.exe", &plan);
             set(&h, SettingKey::Claude, Some(&executable));
@@ -324,16 +380,31 @@ fn native_argv_environment_meta_and_session_auth_errors_reach_conversation() {
                     .as_ref()
                     .map(|m| serde_json::from_str(m.get()).unwrap())
             );
-            if authentication {
+            if let Some(code) = opening_error {
                 let Stage::OpenFailed(error) = h.snapshot().stage else {
                     panic!()
                 };
-                let login = error.login_requirement(&prepared.details).unwrap();
-                assert_eq!(login.agent_name, prepared.request.agent_name);
-                assert_eq!(login.dedicated_home, prepared.details.login.dedicated_home);
+                if code == -32000 {
+                    let login = error.login_requirement(&prepared.details).unwrap();
+                    assert_eq!(login.agent_name, prepared.request.agent_name);
+                    assert_eq!(login.dedicated_home, prepared.details.login.dedicated_home);
+                } else {
+                    assert!(
+                        error.login_requirement(&prepared.details).is_none(),
+                        "{selected:?}: a non-authentication ACP opening error must not request login"
+                    );
+                }
                 let OpenFailure::Agent(error) = error.as_ref() else {
                     panic!()
                 };
+                assert!(
+                    matches!(&error.cause, agent::OpenFailure::Acp(hbs_agent::acp::Error {
+                    kind: hbs_agent::acp::ErrorKind::Rejected {
+                        operation: hbs_agent::acp::Operation::NewSession,
+                        authentication_required,
+                    }, ..
+                }) if *authentication_required == (code == -32000))
+                );
                 assert!(
                     matches!(&error.cause, agent::OpenFailure::Acp(e) if e.message.as_ref().unwrap().raw().contains("preserve"))
                 );
