@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-18 18:38 | Instruction-Rev: 13 | main@98efd49 | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-18 18:41 | Instruction-Rev: 13 | main@98efd49 | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
@@ -25,8 +25,8 @@ updated: 2026-11-18 18:38 | Instruction-Rev: 13 | main@98efd49 | origin: 동기 
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
 | reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | 초안 담당. C2 연결 화면 초안(18:5x) | - |
-| reviewer-hbstudio-3 | claude | w1:p9 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-3`) | UI(dev-b) 짝. T110을 지켜본다(T108은 메모리 회수로 reviewer-hbstudio-2에게 옮김) | - |
-| reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | 코어(dev-a) 짝. T107 리뷰 중. 다음: T108(옮겨 받음), T109 | - |
+| reviewer-hbstudio-3 | claude | w1:p9 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-3`) | UI(dev-b) 짝. T110을 지켜볼 차례. 18:40 자기 창의 질문 대화상자(T108 메모리 회수 뒤 처리)에 걸려 있다. 사용자 답 필요(T108은 이미 reviewer-hbstudio-2로 옮김) | - |
+| reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | 코어(dev-a) 짝. T108 리뷰 중(옮겨 받음). 다음: T109(dev-a 보고 뒤 매니저가 REVIEW-REQUEST) | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T109 r1 (AI-1a, 18:26). T107은 리뷰 중 | 2296 |
 | dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | T110 r1 (AI-1b, 18:33). T108은 리뷰 중 | 2314 |
 | dev-c, dev-d | codex | w1:p7, w1:p8 | worktree만 만들어 두었다 | 쓰지 않는다(결정 대기 8) | - |
@@ -34,7 +34,7 @@ updated: 2026-11-18 18:38 | Instruction-Rev: 13 | main@98efd49 | origin: 동기 
 ## 작업 (진행 중과 다음)
 | id | 제목 | 담당 | 상태 | 브랜치 | 다음(누가) |
 |---|---|---|---|---|---|
-| T108 | 조립 3차: 명령 설명(오른쪽)·검사(아래) 패널 등록, 설정 창 키, 닫기 확인에 슬롯 입력(`hbstudio`. 실행 서비스 열기는 T107·C2) | dev-b | 리뷰 대기(r1 10f031a. 18:35 reviewer-hbstudio-3의 gate가 메모리 회수로 멈춰 reviewer-hbstudio-2로 옮김, T107 다음. 결정 기록 53의 선례) | task/T108-assembly-3 | 리뷰(reviewer-hbstudio-2, 전체) → 병합 → 확인용 release |
+| T108 | 조립 3차: 명령 설명(오른쪽)·검사(아래) 패널 등록, 설정 창 키, 닫기 확인에 슬롯 입력(`hbstudio`. 실행 서비스 열기는 T107·C2) | dev-b | 리뷰 중(r1 10f031a. reviewer-hbstudio-2 START 18:3x, main 5562b1b 위. main이 98efd49로 움직여 재게이트나 새 기준으로 시험 병합) | task/T108-assembly-3 | 판정(reviewer-hbstudio-2, 전체) → 병합 → 확인용 release |
 | C2 | hilbench 연결 화면과 조립(상태 표시줄 연결 항목, 검사 패널의 사유 문구, 대역 점검표. T107 관찰: 화면이 IO 계층 타입에 묶이지 않게) | dev-b | 지시서 초안 부탁(reviewer-hbstudio-1) | - | T108 병합 뒤 → 리뷰(reviewer-hbstudio-3, 전체) |
 | T109 | AI-1a 대화 모델의 화면용 표면(`hbs_agent`, `hbs_project` conversation. 타입 다시 내보내기, 사건 내용 해석, 턴별 합친 기록) | dev-a | 작업 중(18:26, 기준 5562b1b. 초안 reviewer-hbstudio-1) | task/T109-conversation-display | 보고 → 리뷰(reviewer-hbstudio-2, 전체) |
 | T110 | AI-1b 키트의 여러 줄 입력(`hbs_ui`. Enter 보내기, Shift+Enter 줄바꿈, 조합 중 Enter는 확정만, 최소 4줄) | dev-b | 작업 중(18:33, 기준 5562b1b. 초안 reviewer-hbstudio-1) | task/T110-multiline-input | 보고 → 리뷰(reviewer-hbstudio-3, 전체) |
