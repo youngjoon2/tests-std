@@ -3,19 +3,23 @@ use crate::panel::editing::PreviewPhase;
 use hbs_doc::RowId;
 use hbs_project::slots::{SlotPreview, SlotPreviewStatus};
 
-fn source(document: &Entity<OpenDocument>, cx: &VisualTestContext) -> String {
+pub(super) fn source(document: &Entity<OpenDocument>, cx: &VisualTestContext) -> String {
     document.read_with(cx, |document, _| {
         document.snapshot().document.source().to_owned()
     })
 }
 
-fn row_id(document: &Entity<OpenDocument>, index: usize, cx: &VisualTestContext) -> RowId {
+pub(super) fn row_id(
+    document: &Entity<OpenDocument>,
+    index: usize,
+    cx: &VisualTestContext,
+) -> RowId {
     document.read_with(cx, |document, _| {
         document.snapshot().document.rows()[index].id
     })
 }
 
-fn choose_item(
+pub(super) fn choose_item(
     view: &Entity<SlotPanel>,
     target: SelectionTarget,
     kind: SlotRowKind,
@@ -38,7 +42,7 @@ fn choose_item(
     cx.run_until_parked();
 }
 
-fn set_value(view: &Entity<SlotPanel>, value: &str, cx: &mut VisualTestContext) {
+pub(super) fn set_value(view: &Entity<SlotPanel>, value: &str, cx: &mut VisualTestContext) {
     view.update_in(cx, |panel, window, cx| {
         panel
             .edit
@@ -48,7 +52,7 @@ fn set_value(view: &Entity<SlotPanel>, value: &str, cx: &mut VisualTestContext) 
     cx.run_until_parked();
 }
 
-fn set_key(view: &Entity<SlotPanel>, value: &str, cx: &mut VisualTestContext) {
+pub(super) fn set_key(view: &Entity<SlotPanel>, value: &str, cx: &mut VisualTestContext) {
     view.update_in(cx, |panel, window, cx| {
         panel
             .edit
@@ -58,7 +62,7 @@ fn set_key(view: &Entity<SlotPanel>, value: &str, cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-fn set_command(view: &Entity<SlotPanel>, value: &str, cx: &mut VisualTestContext) {
+pub(super) fn set_command(view: &Entity<SlotPanel>, value: &str, cx: &mut VisualTestContext) {
     view.update_in(cx, |panel, window, cx| {
         panel
             .edit
@@ -70,7 +74,7 @@ fn set_command(view: &Entity<SlotPanel>, value: &str, cx: &mut VisualTestContext
     cx.run_until_parked();
 }
 
-fn ready(
+pub(super) fn ready(
     document: &Entity<OpenDocument>,
     view: &Entity<SlotPanel>,
     cx: &VisualTestContext,
@@ -88,7 +92,7 @@ fn ready(
     })
 }
 
-fn apply_with_key(view: &Entity<SlotPanel>, cx: &mut VisualTestContext) {
+pub(super) fn apply_with_key(view: &Entity<SlotPanel>, cx: &mut VisualTestContext) {
     cx.simulate_keystrokes("ctrl-enter");
     cx.run_until_parked();
     assert_eq!(
@@ -98,7 +102,11 @@ fn apply_with_key(view: &Entity<SlotPanel>, cx: &mut VisualTestContext) {
     assert!(view.read_with(cx, |panel, _| panel.uncommitted_documents().is_empty()));
 }
 
-fn undo_with_key(document: &Entity<OpenDocument>, original: &str, cx: &mut VisualTestContext) {
+pub(super) fn undo_with_key(
+    document: &Entity<OpenDocument>,
+    original: &str,
+    cx: &mut VisualTestContext,
+) {
     cx.simulate_keystrokes("ctrl-z");
     cx.run_until_parked();
     assert_eq!(source(document, cx), original);

@@ -7,7 +7,7 @@ mod preview;
 
 pub use drawing::{DrawnRow, RowPaint, SlotFrame};
 pub use panel::editing::{EditFrame, PreviewPhase};
-pub use panel::{KEYMAP, SLOT_CONTEXT, SlotPanel, SlotState, install_keymap};
+pub use panel::{KEYMAP, SLOT_CONTEXT, STRUCTURE_KEYMAP, SlotPanel, SlotState, install_keymap};
 pub use presentation::{PreparedSlots, SlotRowKind, VisibleSlots};
 
 use gpui::{App, AppContext, Entity, Window};

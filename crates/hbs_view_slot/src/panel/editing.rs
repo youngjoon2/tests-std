@@ -19,6 +19,11 @@ use hbs_ui::{
     combobox::{ComboBox, ComboBoxCandidate, ComboBoxEvent},
 };
 
+#[path = "structure.rs"]
+mod structure;
+use structure::StructureDraft;
+pub(crate) use structure::{StructureIntent, StructurePosition};
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PreviewPhase {
     #[default]
@@ -40,6 +45,8 @@ pub struct EditFrame {
     pub candidates_status: Option<SharedString>,
     pub preview_rows: Vec<(usize, SharedString)>,
     pub can_apply: bool,
+    pub position: Option<SharedString>,
+    pub preview_summary: Option<SharedString>,
 }
 
 #[derive(Clone, Copy)]
@@ -96,6 +103,10 @@ struct ActivePreview {
     document: Entity<OpenDocument>,
     id: SlotPreviewId,
     source: Arc<Document>,
+    command: SlotCommand,
+    stamp: RevisionStamp,
+    generation: CatalogGeneration,
+    newline_required: bool,
     preparing: bool,
     prepared: bool,
 }
@@ -104,7 +115,9 @@ pub(crate) struct Editing {
     pub(crate) combo: Entity<ComboBox>,
     pub(crate) value: Entity<TextInput>,
     pub(crate) key: Entity<TextInput>,
+    pub(crate) structure_description: Entity<TextInput>,
     draft: Option<Draft>,
+    structure: Option<StructureDraft>,
     active: Option<ActivePreview>,
     pending: Vec<(Entity<OpenDocument>, SlotPreviewId)>,
     candidate_token: Arc<()>,
@@ -119,9 +132,14 @@ pub(crate) struct Editing {
     pub(crate) status: Option<SharedString>,
     frame: Rc<RefCell<EditFrame>>,
     buttons: [FocusHandle; 10],
+    structure_buttons: [FocusHandle; 15],
 }
 
 impl Editing {
+    pub(super) fn structure_open(&self) -> bool {
+        self.structure.is_some()
+    }
+
     pub(super) fn new(
         appearance: Entity<UiAppearance>,
         window: &mut Window,
@@ -133,6 +151,8 @@ impl Editing {
             .new(|cx| TextInput::new(appearance.clone(), InputTextStyle::Content, 20, window, cx));
         let value = cx
             .new(|cx| TextInput::new(appearance.clone(), InputTextStyle::Content, 21, window, cx));
+        let structure_description = cx
+            .new(|cx| TextInput::new(appearance.clone(), InputTextStyle::Content, 22, window, cx));
         // The kit's ComboBox normally consumes the first Escape to close its
         // popup. T105 cancels the entire edit on that same public input event.
         // Composition is still guarded inside TextInput; no raw key listener.
@@ -140,13 +160,7 @@ impl Editing {
             &combo.read(cx).input(),
             window,
             |this, _, event: &TextInputEvent, window, cx| {
-                if matches!(event, TextInputEvent::Cancelled)
-                    && this
-                        .edit
-                        .draft
-                        .as_ref()
-                        .is_some_and(|draft| draft.target.is_command())
-                {
+                if matches!(event, TextInputEvent::Cancelled) && this.command_input_open() {
                     this.discard_edit(window, cx);
                 }
             },
@@ -156,12 +170,7 @@ impl Editing {
             &combo,
             window,
             |this, _, event: &ComboBoxEvent, window, cx| {
-                if !this
-                    .edit
-                    .draft
-                    .as_ref()
-                    .is_some_and(|d| d.target.is_command())
-                {
+                if !this.command_input_open() {
                     return;
                 }
                 match event {
@@ -191,16 +200,17 @@ impl Editing {
             },
         )
         .detach();
-        for input in [&key, &value] {
+        for input in [&key, &value, &structure_description] {
             cx.subscribe_in(
                 input,
                 window,
                 |this, _, event: &TextInputEvent, window, cx| {
-                    if this
-                        .edit
-                        .draft
-                        .as_ref()
-                        .is_none_or(|d| d.target.is_command())
+                    if this.edit.structure.is_none()
+                        && this
+                            .edit
+                            .draft
+                            .as_ref()
+                            .is_none_or(|d| d.target.is_command())
                     {
                         return;
                     }
@@ -220,6 +230,7 @@ impl Editing {
         let rows = Rc::new(RefCell::new(Arc::new(preview::PreviewRows {
             changed: false,
             rows: Vec::new(),
+            summary: None,
         })));
         let frame = Rc::new(RefCell::new(EditFrame::default()));
         let data = rows.clone();
@@ -281,7 +292,9 @@ impl Editing {
             combo,
             value,
             key,
+            structure_description,
             draft: None,
+            structure: None,
             active: None,
             pending: Vec::new(),
             candidate_token: Arc::new(()),
@@ -301,6 +314,9 @@ impl Editing {
             // preview controls join Tab order only while they are visible.
             buttons: std::array::from_fn(|index| {
                 focus_handle(index as isize + 2, cx).tab_stop(index >= 7)
+            }),
+            structure_buttons: std::array::from_fn(|index| {
+                focus_handle(index as isize + 40, cx).tab_stop(index >= 8)
             }),
         }
     }
@@ -324,13 +340,23 @@ impl SlotPanel {
         {
             documents.push(draft.document.clone());
         }
-        if matches!(
+        if let Some(draft) = &self.edit.structure
+            && !documents.contains(&draft.document)
+        {
+            documents.push(draft.document.clone());
+        }
+        if (matches!(
             self.edit.phase,
             PreviewPhase::Calculating
                 | PreviewPhase::Ready
                 | PreviewPhase::Stale
                 | PreviewPhase::Submitted
-        ) && let Some(active) = &self.edit.active
+        ) || self
+            .edit
+            .active
+            .as_ref()
+            .is_some_and(|active| active.newline_required))
+            && let Some(active) = &self.edit.active
             && !documents.contains(&active.document)
         {
             documents.push(active.document.clone());
@@ -344,7 +370,7 @@ impl SlotPanel {
         self.edit.phase
     }
     pub(crate) fn has_draft(&self) -> bool {
-        self.edit.draft.is_some()
+        self.edit.draft.is_some() || self.edit.structure.is_some()
     }
     fn edit_error(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.edit.status = Some(text.into());
@@ -611,19 +637,14 @@ impl SlotPanel {
             let (prepared, stored) = work.await;
             let mut pending = Some((prepared, stored));
             let _ = this.update(cx, |panel, cx| {
-                if !Arc::ptr_eq(&panel.edit.candidate_token, &token)
-                    || panel
-                        .edit
-                        .draft
-                        .as_ref()
-                        .is_none_or(|d| !d.target.is_command())
+                if !Arc::ptr_eq(&panel.edit.candidate_token, &token) || !panel.command_input_open()
                 {
                     return;
                 }
-                if let Some(draft) = &panel.edit.draft {
-                    let doc = draft.document.read(cx);
-                    if draft.stamp.freshness(&doc.snapshot().stamp) != Freshness::Current
-                        || &draft.generation != doc.derived().read(cx).catalog_generation()
+                if let Some((document, stamp, generation)) = panel.draft_context() {
+                    let doc = document.read(cx);
+                    if stamp.freshness(&doc.snapshot().stamp) != Freshness::Current
+                        || generation != doc.derived().read(cx).catalog_generation()
                     {
                         return;
                     }
@@ -654,6 +675,10 @@ impl SlotPanel {
         }));
     }
     pub(crate) fn confirm_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.edit.structure.is_some() {
+            self.confirm_structure(window, cx);
+            return;
+        }
         let Some(draft) = &self.edit.draft else {
             return;
         };
@@ -701,11 +726,16 @@ impl SlotPanel {
             self.edit.combo.read(cx).focus_handle(cx),
             self.edit.value.read(cx).focus_handle(cx),
             self.edit.key.read(cx).focus_handle(cx),
+            self.edit.structure_description.read(cx).focus_handle(cx),
         ] {
             restore_hidden_focus(&handle, &destination, window, cx);
         }
         restore_hidden_focus(&self.edit.buttons[7], &destination, window, cx);
         self.edit.draft = None;
+        self.edit.structure = None;
+        for handle in &self.edit.structure_buttons[8..] {
+            restore_hidden_focus(handle, &destination, window, cx);
+        }
         self.edit.candidate_token = Arc::new(());
         self.edit.candidate_task = None;
         self.edit.candidate_status = None;
@@ -721,6 +751,9 @@ impl SlotPanel {
         for handle in &self.edit.buttons[8..] {
             restore_hidden_focus(handle, &self.list.read(cx).focus_handle(cx), window, cx);
         }
+        for handle in &self.edit.structure_buttons[13..] {
+            restore_hidden_focus(handle, &self.list.read(cx).focus_handle(cx), window, cx);
+        }
         self.edit.preview_task = None;
         let source = self.edit.active.take().map(|active| active.source);
         let rows = std::mem::replace(
@@ -728,6 +761,7 @@ impl SlotPanel {
             Arc::new(preview::PreviewRows {
                 changed: false,
                 rows: Vec::new(),
+                summary: None,
             }),
         );
         cx.background_executor()
@@ -773,25 +807,37 @@ impl SlotPanel {
             return;
         };
         let snapshot = document.read(cx).snapshot().clone();
+        let generation = document
+            .read(cx)
+            .derived()
+            .read(cx)
+            .catalog_generation()
+            .clone();
         self.clear_preview(window, cx);
         let id = document.update(cx, |document, cx| {
-            document.request_slot_preview(snapshot.stamp, command, cx)
+            document.request_slot_preview(snapshot.stamp.clone(), command.clone(), cx)
         });
         self.edit.active = Some(ActivePreview {
             document,
             id,
             source: snapshot.document,
+            command,
+            stamp: snapshot.stamp,
+            generation,
+            newline_required: false,
             preparing: false,
             prepared: false,
         });
         self.refresh_edit(window, cx);
     }
     pub(super) fn refresh_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let invalid_draft = self.edit.draft.as_ref().is_some_and(|draft| {
-            let doc = draft.document.read(cx);
-            draft.stamp.freshness(&doc.snapshot().stamp) != Freshness::Current
-                || &draft.generation != doc.derived().read(cx).catalog_generation()
-        });
+        let invalid_draft = self
+            .draft_context()
+            .is_some_and(|(document, stamp, generation)| {
+                let doc = document.read(cx);
+                stamp.freshness(&doc.snapshot().stamp) != Freshness::Current
+                    || generation != doc.derived().read(cx).catalog_generation()
+            });
         if invalid_draft {
             self.clear_draft(window, cx);
             self.edit.discarded_input = true;
@@ -802,10 +848,17 @@ impl SlotPanel {
         };
         let doc = active.document.read(cx);
         let Some(state) = doc.slot_preview().filter(|state| state.id == active.id) else {
+            active.newline_required = false;
             self.edit.phase = PreviewPhase::Failed;
             self.edit.status = Some("다른 미리보기 요청으로 대체됨 · 다시 요청하세요".into());
             return;
         };
+        // The explicit separator choice retains the user's command and values;
+        // include that unfinished choice in the close query until discarded.
+        active.newline_required = matches!(
+            state.status,
+            SlotPreviewStatus::Failed(hbs_project::slots::SlotError::NewlineRequired)
+        );
         // Submitted takes precedence over staleness: no successful mutation is
         // claimed until the receipt is returned (project interface §14.4).
         let (phase, status) = match &state.status {
@@ -815,7 +868,7 @@ impl SlotPanel {
             ),
             SlotPreviewStatus::Failed(error) => (
                 PreviewPhase::Failed,
-                preview::slot_error(error, Some(&active.source)),
+                preview::slot_command_error(error, Some(&active.source), &active.command),
             ),
             _ if doc.slot_preview_freshness(cx) == Some(Freshness::Stale) => (
                 PreviewPhase::Stale,
@@ -1088,7 +1141,16 @@ impl SlotPanel {
             candidates_status: self.edit.candidate_status.clone(),
             can_apply,
             preview_rows: Vec::new(),
+            position: self
+                .edit
+                .structure
+                .as_ref()
+                .and_then(|draft| draft.position.clone()),
+            preview_summary: self.edit.rows.borrow().summary.clone(),
         };
+        if let Some(draft) = &self.edit.structure {
+            self.edit.frame.borrow_mut().input = Some(draft.label.clone());
+        }
         let mut area = div()
             .flex()
             .flex_col()
@@ -1097,6 +1159,15 @@ impl SlotPanel {
             .bg(style.theme.color(Token::EditorSubheaderBackground));
         if let Some(status) = &self.edit.status {
             area = area.child(status_label(status.clone(), self.appearance.clone()));
+        }
+        if let Some(summary) = &self.edit.rows.borrow().summary {
+            area = area.child(status_label(summary.clone(), self.appearance.clone()));
+        }
+        if self.edit.structure.is_some() {
+            area = area.child(self.structure_fields(cx));
+        }
+        if self.newline_choice_available(cx) {
+            area = area.child(self.newline_controls(cx));
         }
         if let Some(draft) = &self.edit.draft {
             area = area.child(status_label(draft.label.clone(), self.appearance.clone()));
@@ -1118,6 +1189,20 @@ impl SlotPanel {
                 Button::new(
                     "slot-confirm",
                     "미리보기 요청 (Enter)",
+                    &self.edit.buttons[7],
+                    self.appearance.clone(),
+                )
+                .on_activate(move |window, cx| {
+                    let _ = owner.update(cx, |panel, cx| panel.confirm_edit(window, cx));
+                }),
+            );
+        }
+        if self.edit.structure.is_some() {
+            let owner = cx.weak_entity();
+            area = area.child(
+                Button::new(
+                    "slot-confirm",
+                    "미리보기 요청 (Enter / Ctrl+Shift+Enter)",
                     &self.edit.buttons[7],
                     self.appearance.clone(),
                 )

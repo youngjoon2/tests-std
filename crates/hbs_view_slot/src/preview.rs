@@ -7,8 +7,11 @@ use hbs_doc::{Column, Document, EditError, HeaderStatus, LineEnding, RowId, Unce
 use hbs_plan::{EditImpacts, ImpactChange, ImpactKind, ImpactNotice, Outcome};
 use hbs_project::{
     service::ServiceError,
-    slots::{CellChange, SlotError, SlotPreview},
+    slots::{CellChange, SlotCommand, SlotError, SlotPreview},
 };
+
+#[path = "preview_structure.rs"]
+mod structure;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PreviewRowKind {
@@ -16,6 +19,17 @@ pub(crate) enum PreviewRowKind {
         row: RowId,
         line: Option<usize>,
         column: Column,
+    },
+    Inserted,
+    Removed {
+        row: RowId,
+        line: Option<usize>,
+        broken: bool,
+    },
+    Moved {
+        row: RowId,
+        before_line: usize,
+        after_line: usize,
     },
     Impact(ImpactKind),
     Reason,
@@ -33,16 +47,33 @@ pub(crate) struct PreviewRow {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct PreviewRows {
     pub changed: bool,
+    /// Prepared together with the rows; shown outside the scrolling list.
+    pub summary: Option<SharedString>,
     pub rows: Vec<PreviewRow>,
 }
 
 pub(crate) fn prepare(preview: &SlotPreview, document: &Document) -> PreviewRows {
-    prepare_parts(
-        preview.changed(),
-        preview.cells(),
-        preview.impacts(),
+    let mut result = PreviewRows {
+        changed: preview.changed(),
+        ..PreviewRows::default()
+    };
+    structure::append(
+        &mut result,
+        preview.inserted(),
+        preview.removed(),
+        preview.moved(),
         document,
-    )
+    );
+    result.rows.extend(
+        prepare_parts(
+            preview.changed(),
+            preview.cells(),
+            preview.impacts(),
+            document,
+        )
+        .rows,
+    );
+    result
 }
 
 fn prepare_parts(
@@ -53,6 +84,7 @@ fn prepare_parts(
 ) -> PreviewRows {
     let mut result = PreviewRows {
         changed,
+        summary: None,
         rows: Vec::new(),
     };
     if !changed {
@@ -226,6 +258,37 @@ pub(crate) fn slot_error(error: &SlotError, document: Option<&Document>) -> Stri
             "서로 다른 형식 슬롯 블록 사이에서는 이동할 수 없음".into()
         }
     }
+}
+
+/// Group copies decode six columns, unlike raw row duplication (접점 2 §14.1).
+/// Preserve the original error while explaining why a legacy file cannot copy.
+pub(crate) fn slot_command_error(
+    error: &SlotError,
+    document: Option<&Document>,
+    command: &SlotCommand,
+) -> String {
+    if matches!(
+        command,
+        SlotCommand::DuplicateSlot { .. } | SlotCommand::DuplicateTestCase { .. }
+    ) && let SlotError::Edit(EditError::UnavailableColumn {
+        row,
+        column: Column::WindowTime,
+    }) = error
+        && document
+            .and_then(Document::header)
+            .is_some_and(|header| header.status == HeaderStatus::LegacyTimeout)
+    {
+        // 문서 02 §1 L28. No substitute column or edit is attempted.
+        return format!(
+            "{} · legacy Timeout 헤더라 이 행을 칸으로 복제할 수 없음(문서 02 §1 L28)",
+            line_text(
+                document
+                    .and_then(|document| document.row(*row))
+                    .map(|row| row.line)
+            ),
+        );
+    }
+    slot_error(error, document)
 }
 
 /// Receipt rejection text. There is no retry or reinterpretation in this layer.

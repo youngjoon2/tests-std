@@ -26,7 +26,7 @@ use std::{
 };
 
 pub(crate) mod editing;
-use editing::{EditIntent, Editing};
+use editing::{EditIntent, Editing, StructureIntent, StructurePosition};
 
 actions!(
     hbs_view_slot,
@@ -48,7 +48,23 @@ actions!(
         DiscardPreview,
         Undo,
         Redo,
-        Save
+        Save,
+        InsertRowBefore,
+        InsertRowEnd,
+        DeleteStructure,
+        DuplicateStructure,
+        RenumberStructure,
+        MoveStructure,
+        NewSlotStructure,
+        NewCaseStructure,
+        PositionBefore,
+        PositionAfter,
+        PositionEnd,
+        ToggleTcNumber,
+        ToggleSequenceNumber,
+        ChooseLf,
+        ChooseCrLf,
+        ConfirmStructure
     ]
 );
 pub const SLOT_CONTEXT: &str = "HbsSlot";
@@ -73,6 +89,25 @@ pub const KEYMAP: [&str; 18] = [
     "ctrl-y",
     "ctrl-s",
 ];
+/// T112 structural shortcuts are separate from the unchanged T077/T105 keys.
+pub const STRUCTURE_KEYMAP: [&str; 16] = [
+    "alt-i",
+    "alt-shift-i",
+    "alt-delete",
+    "alt-d",
+    "alt-r",
+    "alt-m",
+    "alt-n",
+    "alt-shift-n",
+    "alt-b",
+    "alt-a",
+    "alt-e",
+    "alt-1",
+    "alt-2",
+    "alt-l",
+    "alt-c",
+    "ctrl-shift-enter",
+];
 pub fn install_keymap(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new(KEYMAP[0], Choose, Some("HbsSlotList")),
@@ -93,6 +128,26 @@ pub fn install_keymap(cx: &mut App) {
         KeyBinding::new(KEYMAP[15], Undo, Some(SLOT_CONTEXT)),
         KeyBinding::new(KEYMAP[16], Redo, Some(SLOT_CONTEXT)),
         KeyBinding::new(KEYMAP[17], Save, Some(SLOT_CONTEXT)),
+        KeyBinding::new(STRUCTURE_KEYMAP[0], InsertRowBefore, Some(SLOT_CONTEXT)),
+        KeyBinding::new(STRUCTURE_KEYMAP[1], InsertRowEnd, Some(SLOT_CONTEXT)),
+        KeyBinding::new(STRUCTURE_KEYMAP[2], DeleteStructure, Some(SLOT_CONTEXT)),
+        KeyBinding::new(STRUCTURE_KEYMAP[3], DuplicateStructure, Some(SLOT_CONTEXT)),
+        KeyBinding::new(STRUCTURE_KEYMAP[4], RenumberStructure, Some(SLOT_CONTEXT)),
+        KeyBinding::new(STRUCTURE_KEYMAP[5], MoveStructure, Some(SLOT_CONTEXT)),
+        KeyBinding::new(STRUCTURE_KEYMAP[6], NewSlotStructure, Some(SLOT_CONTEXT)),
+        KeyBinding::new(STRUCTURE_KEYMAP[7], NewCaseStructure, Some(SLOT_CONTEXT)),
+        KeyBinding::new(STRUCTURE_KEYMAP[8], PositionBefore, Some(SLOT_CONTEXT)),
+        KeyBinding::new(STRUCTURE_KEYMAP[9], PositionAfter, Some(SLOT_CONTEXT)),
+        KeyBinding::new(STRUCTURE_KEYMAP[10], PositionEnd, Some(SLOT_CONTEXT)),
+        KeyBinding::new(STRUCTURE_KEYMAP[11], ToggleTcNumber, Some(SLOT_CONTEXT)),
+        KeyBinding::new(
+            STRUCTURE_KEYMAP[12],
+            ToggleSequenceNumber,
+            Some(SLOT_CONTEXT),
+        ),
+        KeyBinding::new(STRUCTURE_KEYMAP[13], ChooseLf, Some(SLOT_CONTEXT)),
+        KeyBinding::new(STRUCTURE_KEYMAP[14], ChooseCrLf, Some(SLOT_CONTEXT)),
+        KeyBinding::new(STRUCTURE_KEYMAP[15], ConfirmStructure, Some(SLOT_CONTEXT)),
     ]);
 }
 
@@ -755,6 +810,7 @@ impl Render for SlotPanel {
                 }),
             )
             .child(self.editing_controls(cx))
+            .child(self.structure_controls(cx))
             .child(drawing::columns(style, self.appearance.clone()))
             .child(
                 div()
@@ -825,6 +881,56 @@ impl Render for SlotPanel {
             }))
             .on_action(cx.listener(|this, _: &Save, w, cx| {
                 this.document_command(hbs_project::service::DocumentCommand::Save, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &InsertRowBefore, w, cx| {
+                this.structure_selected(StructureIntent::InsertBefore, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &InsertRowEnd, w, cx| {
+                this.structure_selected(StructureIntent::InsertEnd, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &DeleteStructure, w, cx| {
+                this.structure_selected(StructureIntent::Delete, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &DuplicateStructure, w, cx| {
+                this.structure_selected(StructureIntent::Duplicate, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &RenumberStructure, w, cx| {
+                this.structure_selected(StructureIntent::Renumber, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &MoveStructure, w, cx| {
+                this.structure_selected(StructureIntent::Move, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &NewSlotStructure, w, cx| {
+                this.structure_selected(StructureIntent::NewSlot, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &NewCaseStructure, w, cx| {
+                this.structure_selected(StructureIntent::NewTestCase, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &PositionBefore, w, cx| {
+                this.structure_position(StructurePosition::Before, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &PositionAfter, w, cx| {
+                this.structure_position(StructurePosition::After, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &PositionEnd, w, cx| {
+                this.structure_position(StructurePosition::End, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToggleTcNumber, w, cx| {
+                this.toggle_structure_number(true, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToggleSequenceNumber, w, cx| {
+                this.toggle_structure_number(false, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ChooseLf, w, cx| {
+                this.retry_structure_newline(hbs_project::slots::Newline::Lf, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ChooseCrLf, w, cx| {
+                this.retry_structure_newline(hbs_project::slots::Newline::CrLf, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ConfirmStructure, w, cx| {
+                if this.edit.structure_open() {
+                    this.confirm_edit(w, cx);
+                }
             }))
     }
 }

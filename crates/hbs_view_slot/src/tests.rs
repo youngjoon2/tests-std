@@ -33,6 +33,10 @@ mod cost;
 mod editing;
 #[path = "editing_lifecycle_tests.rs"]
 mod lifecycle;
+#[path = "structure_tests.rs"]
+mod structure;
+#[path = "structure_cost_tests.rs"]
+mod structure_cost;
 
 fn catalog() -> Catalog {
     Catalog::new(
