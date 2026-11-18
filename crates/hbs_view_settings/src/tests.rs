@@ -274,7 +274,7 @@ fn exercise_committed_path(index: usize, key: SettingKey) {
 }
 
 #[test]
-fn cli_row_uses_model_verdict_and_exposes_help_rejection_and_reset() {
+fn cli_row_saves_non_exe_and_exposes_model_unavailability_help_and_reset() {
     let mut f = Fixture::new(None);
     f.command(SettingsCommand::Reload);
     let node = f.sandbox.0.join("node.exe");
@@ -337,15 +337,56 @@ fn cli_row_uses_model_verdict_and_exposes_help_rejection_and_reset() {
         );
         assert!(panel.presentation.paths[4].text.contains("파일 있음"));
     });
-    let saved = fs::read(f.sandbox.file()).unwrap();
+    let executable_saved = fs::read(f.sandbox.file()).unwrap();
+    // T097 decision 4-1 / decision record 48: an absolute non-exe path is
+    // persisted like the other executable settings, then shown unavailable.
     f.replace(4, "C:\\FAKE-ONLY\\bad.cmd");
     f.key("enter");
-    assert!(f.status().contains(".exe 파일만 허용"));
-    assert!(f.status().contains("bad.cmd"));
-    assert_eq!(fs::read(f.sandbox.file()).unwrap(), saved);
+    assert_eq!(
+        f.snapshot().item(SettingKey::CodexCli),
+        &ItemState::Value(SettingValue::Path("C:\\FAKE-ONLY\\bad.cmd".into()))
+    );
+    assert_eq!(f.snapshot().save, SaveState::Saved);
+    let unavailable = PathState::Unavailable {
+        path: Some("C:\\FAKE-ONLY\\bad.cmd".into()),
+        reason: ".exe 파일만 허용 · .cmd/.bat 실행 안 함".into(),
+    };
+    assert_eq!(f.snapshot().path(SettingKey::CodexCli), Some(&unavailable));
+    assert_eq!(
+        f.snapshot().codex_availability(),
+        CodexAvailability::Unavailable {
+            paths: vec![(SettingKey::CodexCli, unavailable)],
+        }
+    );
+    f.cx.update(|_, cx| {
+        let panel = panel.read(cx);
+        assert!(panel.input_error.is_none());
+        for text in [
+            &panel.presentation.paths[4].text,
+            &panel.presentation.codex.text,
+        ] {
+            assert!(text.contains("사용 불가(.exe 파일만 허용 · .cmd/.bat 실행 안 함)"));
+            assert!(text.contains("bad.cmd"));
+        }
+        assert!(
+            !panel.presentation.items[SettingKey::CodexCli.index()]
+                .text
+                .contains("설정 오류")
+        );
+    });
+    let saved = fs::read(f.sandbox.file()).unwrap();
+    assert_ne!(saved, executable_saved);
+    assert!(
+        String::from_utf8(saved.clone())
+            .unwrap()
+            .contains("bad.cmd")
+    );
+    // Escape discards only the uncommitted draft, returning to the saved .cmd.
+    f.replace(4, "C:\\FAKE-ONLY\\uncommitted.exe");
     f.key("escape");
     let input = f.input(4);
-    f.cx.update(|_, cx| assert_eq!(input.read(cx).value(), cli.to_str().unwrap()));
+    f.cx.update(|_, cx| assert_eq!(input.read(cx).value(), "C:\\FAKE-ONLY\\bad.cmd"));
+    assert_eq!(fs::read(f.sandbox.file()).unwrap(), saved);
     f.replace(4, "first\nsecond");
     f.cx.update(|_, cx| assert!(panel.read(cx).input_error.is_some()));
     assert_eq!(fs::read(f.sandbox.file()).unwrap(), saved);

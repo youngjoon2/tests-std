@@ -2,6 +2,7 @@
 
 pub mod acp;
 pub mod conversation;
+pub mod launch_line;
 
 mod filesystem;
 mod prompt;

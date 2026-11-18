@@ -248,6 +248,46 @@ fn check_directory(file: &File, path: &Path) -> Result<(), WorkspaceError> {
     }
 }
 
+/// Persistent application directory: inspect/pin ancestors, never enumerate its
+/// contents or claim cleanup ownership. Missing children are allowed on probes.
+pub(crate) fn persistent_directory(
+    base: &Path,
+    children: &[&str],
+    create: bool,
+) -> Result<PathBuf, WorkspaceError> {
+    let mut path = base.to_owned();
+    let mut guard = DirectoryGuard::acquire(&path, false)?;
+    for (index, name) in children.iter().enumerate() {
+        if !valid_name(name) {
+            return Err(error(&path, WorkspaceErrorKind::InvalidRoot));
+        }
+        path.push(name);
+        match fs::symlink_metadata(&path) {
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if !create {
+                    for remaining in &children[index + 1..] {
+                        path.push(remaining);
+                    }
+                    return Ok(path);
+                }
+                // Parent remains pinned across creation. A competing creator is
+                // accepted only after the same directory/reparse checks below.
+                if let Err(e) = fs::create_dir(&path)
+                    && e.kind() != std::io::ErrorKind::AlreadyExists
+                {
+                    return Err(WorkspaceError::io(&path, e));
+                }
+            }
+            Err(e) => return Err(WorkspaceError::io(&path, e)),
+        }
+        let next = DirectoryGuard::acquire(&path, false)?;
+        guard = next;
+    }
+    drop(guard);
+    Ok(path)
+}
+
 pub(crate) struct OwnedGuard {
     directories: DirectoryGuard,
     marker: File,

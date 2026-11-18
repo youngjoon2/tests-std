@@ -187,15 +187,6 @@ fn parse_item(key: SettingKey, raw: &str) -> ItemState {
         };
     }
     match value.as_str() {
-        Some(path)
-            if valid_path(path)
-                && key == SettingKey::CodexCli
-                && !std::path::Path::new(path)
-                    .extension()
-                    .is_some_and(|extension| extension.eq_ignore_ascii_case("exe")) =>
-        {
-            invalid(ProblemKind::InvalidPath, "Codex CLI는 .exe 파일만 허용 · .cmd/.bat 실행 안 함".into())
-        }
         Some(path) if valid_path(path) => ItemState::Value(SettingValue::Path(path.into())),
         _ => invalid(ProblemKind::InvalidPath, "절대 파일 경로 필요 · 빈 값/따옴표/장치/상위 이동/ADS/와일드카드/끝 점·공백은 허용하지 않음".into()),
     }

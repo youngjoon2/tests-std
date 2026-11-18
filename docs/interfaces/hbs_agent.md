@@ -603,3 +603,42 @@ T033의 함수 시그니처 `Proposal::apply(&mut Editor, &[usize]) -> Result<Ed
 - 문맥이 64 KiB 이하면 에이전트가 반드시 처리한다. 에이전트 수용량과 메시지 이해·준수는 검증하지 않았다.
 
 순수 프롬프트·범위·한도 시험과 표시·거절 시험은 프로세스를 쓰지 않는다. 가짜 대화 시험은 `tests/conversation.rs`의 기존 감독과 peer 대본으로 받은 두 text 블록, 첨부 사본, 표시가 든 제안의 거절과 나머지 반영을 함께 확인한다. 이 시험은 실제 에이전트나 장비를 띄우지 않는다.
+
+## 13. 에이전트 실행 줄 (T097 추가 제안)
+
+앞 절의 ACP·대화 조율 계약은 그대로다. `hbs_agent::launch_line`은 별도 표면이며
+에이전트 이름별 분기와 ST-7의 고정 값·출처를 이 모듈에만 둔다. ACP client와
+conversation은 실행 파일 이름·agentInfo·에이전트 이름으로 분기하지 않는다.
+외부 크레이트나 catalog 의존을 더하지 않고 Evidence의 contract 문자열로 HC를 연결한다.
+
+`Agent::ALL`은 Claude/Codex/Copilot이다. `resolve(Inputs<E>)`는 호출자가 판정한
+Claude 경로, CodexPaths(node, entry, cli), Local AppData의 Result를 받고
+Result<Line, Unavailable<E>>를 준다. 설정이나 파일을 읽거나 실행 파일을 찾지 않는다.
+Line은 executable/args/environment/meta/isolation_options/details다. 원래 입력 오류는
+Unavailable::Input으로 보존한다. CLI 정체·판·실행 가능성을 이름에서 추정하지 않는다.
+
+| 선택 | argv·고정 값 | 근거 |
+|---|---|---|
+| Claude | 설정 2의 네이티브 어댑터 하나, args/env 덮어쓰기 없음. `_meta`는 `{"claudeCode":{"options":{"strictMcpConfig":true}}}` 하나 | HC-241, HC-242. T003 §1 관측 및 claude-agent-acp 0.107.2 소스. CLI 선택은 소스 근거이며 실행 미검증 |
+| Codex | 설정 3 실행, args=[설정 4]. CODEX_PATH=설정 9, CODEX_HOME=전용 폴더의 두 환경 쌍만. meta 없음 | HC-243. T003 §1 및 codex-acp 2.6.0 배포 소스, ADR 0015 |
+| Copilot | 실행 줄 미정으로 Unavailable::Undetermined, 요청 없음 | HC-244. 설치 형태 미관측 |
+
+Evidence에는 contract, version, source가 있다. Claude CLI 규칙은 LaunchDetails.cli_rule로
+준다: 어댑터가 CLAUDE_CODE_EXECUTABLE, 없으면 같은 폴더의 claude.exe를 고른다.
+Studio는 그 변수를 읽거나 덮어쓰지 않고 해당 CLI를 찾거나 확인하지 않는다.
+Codex CLI를 실제 띄우는 것은 어댑터이며 app-server 등을 Studio argv에 더하지 않는다.
+CODEX_PATH/HOME 전달의 어댑터 동작과 CLI 판 호환은 실행으로 확인하지 않았다.
+
+`Line::check_home(create)`는 백그라운드에서 호출한다. false는 기존 폴더를 검사하되
+없으면 만들지 않고, true는 `local_app_data/hbstudio/codex-home`을 없으면 만든다.
+이 이름은 T097의 Studio 위치 정책이며 사용자 설정이 아니다. 기존 DirectoryGuard로
+부모/루트 경로·reparse 검사를 공유하고 생성 중 부모를 고정한다. 기존 파일·링크·IO
+실패는 WorkspaceError다. 안의 내용은 열거하거나 읽지 않으며 정리 소유권도 없다.
+진행 중 검사/생성이 끝난 뒤에는 잠금을 유지하지 않으므로 외부 교체까지 보장하지 않는다.
+다른 경로로 대신하지 않는다. Claude에는 이 파일 IO가 없다.
+
+격리 옵션에는 항상 "연동 미검증"을 붙인다. LaunchDetails.verification()도 같다.
+LoginContext는 agent_name, dedicated_home, separate_login을 제공하며 인증 상태가
+아닌 표시 자료다. 별도 로그인은 벤더 CLI의 책임이며 ACP authenticate·login 실행을
+추가하지 않는다. 실제 인증 필요는 기존 ACP -32000 열기 오류에서만 연결한다.
+실제 에이전트의 동작·MCP 상속 차단을 가짜 대역 시험으로 검증했다고 주장하지 않는다.

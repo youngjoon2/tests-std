@@ -1409,9 +1409,10 @@ LIVE_EVENT_LIMIT(1024)개의 최근 이벤트와 현재 위치 근거를 보유�
 1. 13.1절대로 Workspace와 그 Workspace의 KnowledgeSupply를 만든다. 공급자는
    조립부가 계속 보관한다. 동일 Workspace의 `conversation(&supply, &locations, cx)`는
    언제나 같은 서비스 엔터티를 반환한다. 다른 Workspace의 공급자는 거절한다.
-2. `LaunchRequest`는 조립부가 만든 agent_name, executable, args, environment,
-   meta, isolation_options, knowledge_executable이다. 모델은 이름별로 분기하거나
-   설정 2~5를 읽거나 실행 파일을 찾지 않는다. 경로 검증은 기존 hbs_agent/hbs_rpc이다.
+2. `LaunchRequest`는 agent_name, executable, args, environment, meta,
+   isolation_options, knowledge_executable이다. 17.7절의 모델 서비스가 설정 snapshot과
+   hbs_agent의 실행 줄 규칙으로 만든다. 이름별 분기·실행 파일 탐색은 모델에 없다.
+   knowledge_executable은 조립부가 주며 경로 검증은 기존 hbs_agent/hbs_rpc이다.
 3. 확인 화면은 `LaunchRequest::notice()`의 에이전트 이름, `inheritance()`의 MCP 상속
    문장, 격리 옵션 목록과 `isolation_verification()`의 "연동 미검증"을 보인다.
    목록이 비었으면 넘기는 옵션이 없다. 옵션 전달은 격리의 증거가 아니다(ADR 0012).
@@ -1562,3 +1563,45 @@ cwd가 샌드박스임, 서버가 스냅샷을 실제로 읽었음, KB 본문이
 더 바뀌지 않음, 범위 밖 파일 변경이 차단됨, 도구 diff가 반영할 제안임, 취소 요청이 응답임,
 원문 사건 한도가 무제한임, 백엔드 Drop이나 서비스 해제가 정리 완료임. 실제 화면의
 확인 동선·외관·키 입력·창 닫기 조립은 후속 UI 작업과 사용자 확인 대상이다.
+
+### 17.7 설정에서 실행 요청으로 (T097 추가 제안)
+
+`conversation::launch::LaunchService::new(settings, locations, cx)`를 SettingsService와
+함께 보관한다. `statuses()`는 Claude/Codex/Copilot 순서의 AgentStatus 세 개다.
+각 값에는 agent, settings_revision, Checking/Ready(LaunchDetails)/Unavailable이 있다.
+생성 및 설정 게시 때마다 백그라운드에서 다시 계산하고 엔터티 알림을 보낸다.
+이전 revision의 결과는 게시하지 않는다. 타이머·폴링은 없다. 선택기 다시 열기에는
+`refresh(cx)`로 전용 폴더만 재관찰할 수 있다. 설정 경로의 관찰은 기존 Reload/Set
+계약 그대로이며 Ready는 실행·인증·호환 검증이 아닌 요청 준비 가능 상태다.
+
+`prepare(agent, knowledge_executable, cx)`는 현재 SettingsService의 게시 snapshot을
+새로 읽고 백그라운드 Task<Result<PreparedLaunch, Unavailable>>를 반환한다.
+선택기에 보였던 캐시를 쓰지 않는다. 설정 파일의 임의 재읽기나 경로 탐색은 하지 않는다.
+Task를 기다려 얻은 request가 기존 LaunchRequest이며 details와 settings_revision을
+함께 준다. 이 단계는 프로세스를 띄우거나 확인을 대신하지 않는다. 준비된 요청으로
+기존 17.1절의 확인을 받고 open에 넘긴다. 확인 뒤 임의로 설정을 다시 바꿔 끼우지 않는다.
+
+Claude 단일 경로 상태와 Codex의 기존 codex_availability() 판정을 소비한다.
+Unavailable::Input의 Paths에는 실패한 모든 SettingKey, 원래 PathState와 ItemState가
+있다. Invalid의 원문과 이유도 유지한다. Local AppData 실패는 Location, 폴더 오류는
+Unavailable::Home의 원래 WorkspaceError(경로·종류·OS 원인)다. Copilot은 설정 5가
+있어도 Undetermined(HC-244)이며 실행 요청이 없다. 이름별 규칙은 접점 9의 13절뿐이다.
+
+Codex 전용 폴더는 `local_app_data/hbstudio/codex-home`이다. statuses/refresh는
+만들지 않고 prepare만 없으면 만든다. 기존 내용은 읽거나 지우지 않는다. 대화의
+conversations 폴더 밖이므로 close와 열기 실패의 정리 대상에도 넣지 않는다.
+폴더가 아닌 항목·reparse point·부모/생성 IO 실패는 원인 있는 사용 불가다.
+검사 시점 뒤 외부 교체까지 막는 지속 잠금이나 격리 보장은 없다.
+
+PreparedLaunch.details는 HC 근거·판·출처, Claude CLI 선택 규칙, LoginContext를 준다.
+verification()은 항상 "연동 미검증"이다. LoginContext의 dedicated_home은 Codex의
+위치이고 separate_login은 "그 폴더로 따로 로그인해야 한다"는 표시 자료다.
+로그인 명령·경로 안내 문구는 정하지 않는다. 열기 전에 인증 상태를 추정하지 않는다.
+UI는 details를 보관하고 OpenFailure::login_requirement(&details)를 호출한다.
+인증 필요인 열기 오류에만 Some(LoginContext)이며 "벤더 CLI에서 로그인 필요"로
+표시할 수 있다. 원래 오류/cleanup은 그대로다. 첫 턴 등 일반 오류는 이 길에 넣지 않는다.
+
+소비자 예·계약 시험은 `crates/hbs_project/tests/agent_launch.rs`다. 기존 T093 fixture와
+T040/T056 감독을 쓰며 `examples/agent_launch_peer.rs`는 개발 전용 네이티브 대역이다.
+Cargo test가 빌드한 exe를 시험의 target 하위에 복사해 argv 수정 없이 실행한다.
+가짜 계획 파일은 exe 옆에 두며 실제 에이전트·환경·로그인 파일을 읽지 않는다.
