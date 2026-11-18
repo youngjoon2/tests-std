@@ -27,6 +27,7 @@
 패널 자체로는 읽기나 쓰기를 요청하지 않는다. `SettingsStatus::new`는 셸의 상태
 표시줄 등록 콜백에서 생성할 수 있는 Render entity다. 이 뷰의 키 바인딩은 없으며
 앱은 기존 계약대로 마지막에 `install_text_input_keymap`을 호출한다.
+`SettingsPanel`의 `Focusable::focus_handle`은 패널의 포커스 영역을 돌려주며, 창을 열거나 앞으로 가져올 때 진입한 뒤 Tab으로 내부 컨트롤에 이동할 수 있다.
 
 ## 파일 형식
 

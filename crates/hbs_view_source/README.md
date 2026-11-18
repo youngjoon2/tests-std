@@ -2,6 +2,7 @@
 
 T064의 원문 패널이다. 앱 초기화에서 `install_keymap`을 호출한 뒤 키트의
 `install_text_input_keymap`을 마지막에 호출한다. 앱은 Workspace 하나를 만들고,
+창의 모양 객체를 `create(workspace, appearance, window, cx)`에 함께 넘기고,
 `create`를 중앙 패널로, `prompt_open`을 “파일 열기…” 메뉴로 등록한다.
 
 물리 줄은 `VirtualList`, 편집창은 `TextInput`이며 셸의 FocusRegion 안에서 돈다.
@@ -23,7 +24,7 @@ T064의 원문 패널이다. 앱 초기화에서 `install_keymap`을 호출한 �
 
 | 조작 | 키 |
 |---|---|
-| 줄 이동 | Up/Down/Home/End (키트) |
+| 줄 선택 이동 | Up/Down/Home/End/PageUp/PageDown (키트, 스크롤 막대 켜짐) |
 | 편집 시작 | Enter 또는 더블 클릭 |
 | 확정 / 취소 | Enter / Escape (키트의 비조합 사건) |
 | 아래 / 위에 새 줄 | Ctrl+Enter / Ctrl+Shift+Enter |

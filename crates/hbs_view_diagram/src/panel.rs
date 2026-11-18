@@ -12,6 +12,7 @@ use hbs_project::{
     revision::Freshness,
     selection::{Presence, SelectionModel},
     service::{OpenDocument, Project},
+    workspace::Workspace,
 };
 use hbs_ui::{
     Button, FocusRegion, StatusLabel, StatusTone, UiAppearance, focus_handle,
@@ -77,11 +78,13 @@ pub struct DiagramPanel {
     appearance: Entity<UiAppearance>,
     region: FocusRegion,
     pub(crate) list: Entity<VirtualList>,
-    detail_list: Entity<VirtualList>,
+    pub(crate) detail_list: Entity<VirtualList>,
     detail_toggle: FocusHandle,
     display: Rc<RefCell<Displayed>>,
     frame: Rc<RefCell<DiagramFrame>>,
     selection: Option<Entity<SelectionModel>>,
+    selection_subscription: Option<Subscription>,
+    workspace: Option<Entity<Workspace>>,
     document: Option<WeakEntity<OpenDocument>>,
     subscriptions: Vec<Subscription>,
     bound: Option<DerivedResult>,
@@ -103,7 +106,7 @@ impl Focusable for DiagramPanel {
 }
 
 impl DiagramPanel {
-    /// The caller supplies a shell-owned region. This view registers no keys.
+    /// The caller creates the panel's focus region. This view registers no keys.
     pub fn new(
         project: Entity<Project>,
         document: Option<Entity<OpenDocument>>,
@@ -114,13 +117,59 @@ impl DiagramPanel {
     ) -> Self {
         let selection = project.read(cx).selection().clone();
         let mut panel = Self::empty(appearance, region, window, cx);
-        cx.observe_in(&selection, window, |this, _, window, cx| {
-            this.sync_selection(window, cx)
-        })
-        .detach();
-        panel.selection = Some(selection);
+        panel.set_selection(Some(selection), window, cx);
         panel.set_document(document, window, cx);
         panel
+    }
+
+    pub(crate) fn for_workspace(
+        workspace: Entity<Workspace>,
+        appearance: Entity<UiAppearance>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let region = FocusRegion::new(0, cx);
+        let mut panel = Self::empty(appearance, region, window, cx);
+        cx.observe_in(&workspace, window, |this, _, window, cx| {
+            this.sync_workspace(window, cx)
+        })
+        .detach();
+        panel.workspace = Some(workspace);
+        panel.sync_workspace(window, cx);
+        panel.update_status(cx);
+        panel
+    }
+
+    fn sync_workspace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(workspace) = &self.workspace else {
+            return;
+        };
+        let workspace = workspace.read(cx);
+        let visible = workspace.visible().cloned();
+        let selection = workspace
+            .project()
+            .map(|project| project.read(cx).selection().clone());
+        if selection != self.selection {
+            self.set_selection(selection, window, cx);
+        }
+        if visible.as_ref().map(Entity::downgrade) != self.document {
+            self.set_document(visible, window, cx);
+        }
+    }
+
+    fn set_selection(
+        &mut self,
+        selection: Option<Entity<SelectionModel>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.selection_subscription = selection.as_ref().map(|selection| {
+            cx.observe_in(selection, window, |this, _, window, cx| {
+                this.sync_selection(window, cx)
+            })
+        });
+        self.selection = selection;
+        self.sync_selection(window, cx);
     }
 
     /// The same renderer without model observation, for a caller-owned in-memory
@@ -149,7 +198,7 @@ impl DiagramPanel {
         self.heading = Some(heading.into());
         self.state = DiagramState::Calculating;
         self.prepare(analysis, None, window, cx);
-        self.update_status();
+        self.update_status(cx);
         cx.notify();
     }
 
@@ -215,6 +264,7 @@ impl DiagramPanel {
         });
         let data = display.clone();
         let detail_appearance = appearance.clone();
+        list.update(cx, |list, cx| list.set_scrollbar(true, cx));
         let detail_list = cx.new(|cx| {
             VirtualList::new(
                 0,
@@ -238,6 +288,7 @@ impl DiagramPanel {
                 cx,
             )
         });
+        detail_list.update(cx, |list, cx| list.set_scrollbar(true, cx));
         cx.subscribe_in(&list, window, |this, _, event: &ListSelection, _, cx| {
             this.inspect(event.index, cx);
         })
@@ -265,6 +316,8 @@ impl DiagramPanel {
             display,
             frame,
             selection: None,
+            selection_subscription: None,
+            workspace: None,
             document: None,
             subscriptions: Vec::new(),
             bound: None,
@@ -329,7 +382,7 @@ impl DiagramPanel {
             self.refresh(window, cx);
         } else {
             self.state = DiagramState::NoDocument;
-            self.update_status();
+            self.update_status(cx);
             cx.notify();
         }
     }
@@ -392,7 +445,7 @@ impl DiagramPanel {
             }
         }
         self.sync_selection(window, cx);
-        self.update_status();
+        self.update_status(cx);
         cx.notify();
     }
 
@@ -484,11 +537,11 @@ impl DiagramPanel {
             self.select_cursor(index, cx);
         }
         self.sync_selection(window, cx);
-        self.update_status();
+        self.update_status(cx);
         cx.notify();
     }
 
-    fn update_status(&mut self) {
+    fn update_status(&mut self, cx: &App) {
         // Fixed vocabulary: brief decisions 7–9; ux.md §3, 문서 03 §4 L58.
         let mut status = vec![
             "계획(Studio 계산)".into(),
@@ -501,17 +554,28 @@ impl DiagramPanel {
             DiagramState::NoDocument => status.push("보일 문서 없음".into()),
             DiagramState::Calculating => status.push("계산 중".into()),
             DiagramState::Stale => {
-                let revision = self
-                    .bound
-                    .as_ref()
-                    .map(|result| format!("{:?}", result.stamp.revision()))
-                    .unwrap_or_default();
-                status.push(
-                    format!(
-                        "낡음(갱신 중) · 기준 {revision} · 이전 결과이므로 공유 선택을 보낼 수 없음"
-                    )
-                    .into(),
-                );
+                if let Some(result) = &self.bound {
+                    let before_reload = self
+                        .document
+                        .as_ref()
+                        .and_then(WeakEntity::upgrade)
+                        .is_some_and(|document| {
+                            result.stamp.editor_id()
+                                != document.read(cx).snapshot().stamp.editor_id()
+                        });
+                    let context = if before_reload {
+                        "다시 읽기 전, "
+                    } else {
+                        ""
+                    };
+                    status.push(
+                        format!(
+                            "낡음({context}기준 {}) · 갱신 중 · 이전 결과이므로 공유 선택을 보낼 수 없음",
+                            result.stamp.revision()
+                        )
+                        .into(),
+                    );
+                }
             }
             DiagramState::Current | DiagramState::Specimen => {}
         }
@@ -572,7 +636,7 @@ impl DiagramPanel {
         if !self.current(cx) {
             if self.document.is_some() {
                 self.state = DiagramState::Stale;
-                self.update_status();
+                self.update_status(cx);
                 cx.notify();
             }
             return;

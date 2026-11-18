@@ -315,6 +315,39 @@ fn list_sizes_start_middle_end_and_default_layout(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn list_without_scrollbar_ignores_page_keys(cx: &mut TestAppContext) {
+    let (host, cx) = host(Some(100), cx);
+    let list = list(&host, cx);
+    list.update(cx, |list, cx| {
+        list.set_scrollbar(false, cx);
+        list.select(50, cx).expect("middle row");
+    });
+    draw_once(cx);
+    assert!(frame(&host, ScrollAxis::Vertical, cx).is_none());
+    let before = list.read_with(cx, |list, _| list.frame());
+    // T103 decision 9 / T071 F1: start away from either end so both page
+    // directions would move the selection if the scrollbar guard were lost.
+    // Fixed-height row indices and their painted origins determine the offset
+    // without adding a product accessor or enabling the scrollbar to read it.
+    let (first_index, first_bounds) = before.painted[0];
+    let offset = first_index as f32 * 32. - f32::from(first_bounds.top());
+    for page_key in ["pageup", "pagedown"] {
+        key(cx, page_key);
+        list.read_with(cx, |list, _| {
+            assert_eq!(list.selected(), Some(50), "{page_key} changed selection");
+            let after = list.frame();
+            let (index, bounds) = after.painted[0];
+            near(index as f32 * 32. - f32::from(bounds.top()), offset);
+            assert_eq!(after.viewport, before.viewport);
+            assert_eq!(
+                after.painted, before.painted,
+                "{page_key} changed row positions"
+            );
+        });
+    }
+}
+
+#[gpui::test]
 fn list_changes_are_reflected_in_exactly_one_draw(cx: &mut TestAppContext) {
     let (host, cx) = host(Some(100), cx);
     let list = list(&host, cx);

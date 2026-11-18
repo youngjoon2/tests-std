@@ -15,12 +15,10 @@ pub use view::{DrawnLine, SourceView};
 
 pub fn create(
     workspace: Entity<Workspace>,
+    appearance: Entity<hbs_ui::UiAppearance>,
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<SourceView> {
-    // Until U7, both the shell and this panel use the kit's fixed defaults and
-    // independent OS appearance observations. No settings or environment reads.
-    let appearance = cx.new(|cx| hbs_ui::UiAppearance::defaults(window, cx));
     cx.new(|cx| SourceView::new(workspace, appearance, window, cx))
 }
 

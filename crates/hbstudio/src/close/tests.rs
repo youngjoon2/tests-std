@@ -66,14 +66,15 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let dispatcher = TestDispatcher::new(0);
-        let app = TestAppContext::build(dispatcher.clone(), None);
+        let mut app = TestAppContext::build(dispatcher.clone(), None);
         let workspace = app.update(|cx| cx.new(|_| Workspace::default()));
         let quit = Rc::new(Cell::new(0));
         let count = quit.clone();
-        let (window, guard) = app.update(|cx| {
-            crate::initialize_workspace(cx, workspace.clone(), move |_| count.set(count.get() + 1))
-                .unwrap()
-        });
+        let tree = Tree::new();
+        let (window, guard) =
+            crate::tests::start(&mut app, &tree.0, workspace.clone(), move |_| {
+                count.set(count.get() + 1)
+            });
         let cx = VisualTestContext::from_window(window.into(), &app);
         let mut fixture = Self {
             cx,
@@ -82,7 +83,7 @@ impl Fixture {
             workspace,
             guard,
             quit,
-            tree: Tree::new(),
+            tree,
         };
         fixture.draw();
         fixture

@@ -2328,7 +2328,10 @@ dependencies = [
  "hbs_project",
  "hbs_shell",
  "hbs_ui",
+ "hbs_view_diagram",
  "hbs_view_explorer",
+ "hbs_view_knowledge",
+ "hbs_view_settings",
  "hbs_view_slot",
  "hbs_view_source",
 ]

@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)] // Headless contract assertions.
 use super::*;
-use gpui::{Entity, Focusable, TestAppContext, VisualTestContext, prelude::*, px, size};
+use gpui::{Entity, Focusable, Render, TestAppContext, VisualTestContext, prelude::*, px, size};
 use hbs_catalog::{
     Catalog, Command, CommandKind, ContractId, Evidence, EvidenceKind, Knowledge, Versions,
     WaitBehavior,
@@ -10,6 +10,7 @@ use hbs_plan::calculate_analysis;
 use hbs_project::{
     selection::{Presence, SelectionTarget},
     service::{DocumentCommand, OpenDocument, Project},
+    workspace::Workspace,
 };
 use hbs_ui::{FocusRegion, UiAppearance, install_text_input_keymap};
 use std::{
@@ -935,5 +936,246 @@ fn actual_paint_records_shapes_axes_source_and_exact_text(cx: &mut TestAppContex
             .status
             .iter()
             .any(|text| text.as_ref() == "계획(Studio 계산)")
+    );
+}
+
+#[gpui::test]
+fn workspace_switches_documents_and_projects_without_retaining_closed_documents(
+    cx: &mut TestAppContext,
+) {
+    let first_tree = Tree::new(&format!("{HEADER}1,1,A,,300,first\n"));
+    fs::write(
+        first_tree.root.join("second.csv"),
+        format!("{HEADER}2,1,A,,300,second\n"),
+    )
+    .unwrap();
+    let second_tree = Tree::new(&format!("{HEADER}3,1,A,,300,third\n"));
+    let (first_project, first_document) = opened(&first_tree, cx);
+    let second_open = first_project.update(cx, |project, cx| project.open("second.csv".into(), cx));
+    cx.run_until_parked();
+    let second_document = completed(second_open).unwrap();
+    let (second_project, third_document) = opened(&second_tree, cx);
+    let workspace = cx.new(|_| Workspace::default());
+    let (view, cx) = cx.add_window_view(|window, cx| {
+        let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
+        DiagramPanel::for_workspace(workspace.clone(), appearance, window, cx)
+    });
+    cx.simulate_resize(size(px(1440.), px(900.)));
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |panel, _| {
+        panel
+            .frame()
+            .status
+            .iter()
+            .any(|text| text.as_ref() == "보일 문서 없음")
+    }));
+    workspace.update(cx, |workspace, cx| {
+        workspace.set_project(Some(first_project.clone()), cx);
+        workspace
+            .show_document(Some(first_document.clone()), cx)
+            .unwrap();
+    });
+    cx.run_until_parked();
+    for (document, expected_case) in [(&first_document, 1), (&second_document, 2)] {
+        workspace.update(cx, |workspace, cx| {
+            workspace.show_document(Some(document.clone()), cx).unwrap()
+        });
+        cx.run_until_parked();
+        view.update_in(cx, |panel, window, cx| panel.choose_index(0, window, cx));
+        view.read_with(cx, |panel, cx| {
+            // T103 decision 6: visible document and the current project's shared selection.
+            assert_eq!(panel.state(), DiagramState::Current);
+            assert_eq!(
+                panel.prepared().unwrap().rows[0].target,
+                SelectionTarget::TestCase(expected_case)
+            );
+            let selection = first_project
+                .read(cx)
+                .selection()
+                .read(cx)
+                .selection()
+                .unwrap();
+            assert_eq!(selection.stamp, document.read(cx).snapshot().stamp);
+            assert_eq!(selection.target, SelectionTarget::TestCase(expected_case));
+        });
+    }
+    let closed = second_document.downgrade();
+    first_project.update(cx, |project, cx| project.close(&second_document, cx));
+    cx.run_until_parked();
+    // Closing clears the panel even while another consumer still owns the entity.
+    assert_eq!(
+        view.read_with(cx, |panel, _| panel.state()),
+        DiagramState::NoDocument
+    );
+    cx.update(|_, _| drop(second_document));
+    cx.run_until_parked();
+    assert!(closed.upgrade().is_none());
+    workspace.update(cx, |workspace, cx| {
+        workspace.set_project(Some(second_project.clone()), cx);
+        workspace
+            .show_document(Some(third_document.clone()), cx)
+            .unwrap();
+    });
+    cx.run_until_parked();
+    view.update_in(cx, |panel, window, cx| panel.choose_index(0, window, cx));
+    cx.run_until_parked();
+    second_project.read_with(cx, |project, cx| {
+        let selection = project.selection().read(cx).selection().unwrap();
+        assert_eq!(selection.stamp, third_document.read(cx).snapshot().stamp);
+        assert_eq!(selection.target, SelectionTarget::TestCase(3));
+    });
+    first_project.update(cx, |project, cx| {
+        project
+            .selection()
+            .update(cx, |selection, cx| selection.clear(cx));
+    });
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |panel, _| panel.highlighted()), Some(0));
+    workspace.update(cx, |workspace, cx| workspace.set_project(None, cx));
+    cx.run_until_parked();
+    assert_eq!(
+        view.read_with(cx, |panel, _| panel.state()),
+        DiagramState::NoDocument
+    );
+    assert!(view.read_with(cx, |panel, _| panel.prepared()).is_none());
+}
+
+#[gpui::test]
+fn stale_render_labels_distinguish_reload_even_when_revision_numbers_match(
+    cx: &mut TestAppContext,
+) {
+    let tree = Tree::new(&format!("{HEADER}1,1,A,,300,\n"));
+    let (project, document) = opened(&tree, cx);
+    let (view, cx) = cx.add_window_view(|window, cx| {
+        let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
+        let region = FocusRegion::new(0, cx);
+        DiagramPanel::new(
+            project.clone(),
+            Some(document.clone()),
+            appearance,
+            region,
+            window,
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    let observed = Rc::new(RefCell::new(Vec::new()));
+    let record = observed.clone();
+    let weak = view.downgrade();
+    let _subscription = cx.update(|_, cx| {
+        cx.subscribe(
+            &document,
+            move |_, _: &hbs_project::service::DocumentEvent, cx| {
+                weak.update_in(cx, |panel, window, cx| {
+                    panel.refresh(window, cx);
+                    if panel.state() == DiagramState::Stale {
+                        // The publication event runs before new derived/display results.
+                        // Record the production render's header at that exact state.
+                        drop(panel.render(window, cx));
+                        record.borrow_mut().push(panel.frame().status);
+                    }
+                })
+                .unwrap();
+            },
+        )
+    });
+    // Reload preserves r0 numerically, but must identify the previous Editor.
+    let reload = document.read_with(cx, |document, _| document.submit(DocumentCommand::Reload));
+    cx.run_until_parked();
+    completed(reload).unwrap();
+    let edit = document.read_with(cx, |document, _| {
+        document.submit(DocumentCommand::Edit {
+            base: Some(document.snapshot().stamp.clone()),
+            edits: vec![Edit::SetCell {
+                row: document.snapshot().document.rows()[0].id,
+                column: Column::Description,
+                value: "changed".into(),
+            }],
+        })
+    });
+    cx.run_until_parked();
+    completed(edit).unwrap();
+    // T103 decision 7; hbs_project §10.4 and hbs_doc §6.3.
+    let observed = observed.borrow();
+    assert_eq!(observed.len(), 2);
+    assert!(
+        observed[0]
+            .iter()
+            .any(|text| text.starts_with("낡음(다시 읽기 전, 기준 r0)"))
+    );
+    assert!(
+        observed[1]
+            .iter()
+            .any(|text| text.starts_with("낡음(기준 r0)"))
+    );
+    for status in observed.iter().flatten() {
+        assert!(!status.contains("Revision("));
+        assert!(!status.contains("EditorId"));
+    }
+}
+
+#[gpui::test]
+fn scrollbars_page_keys_and_alt_case_keys_keep_separate_navigation(cx: &mut TestAppContext) {
+    let mut source = HEADER.to_owned();
+    for case in 1..=3 {
+        for slot in 1..=40 {
+            source.push_str(&format!("{case},{slot},A,,300,\n"));
+        }
+    }
+    let (view, cx) = specimen(
+        Arc::new(calculate_analysis(
+            &Document::from_text(&source),
+            Some(&catalog()),
+        )),
+        cx,
+    );
+    cx.simulate_resize(size(px(1440.), px(500.)));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("home");
+    let page = view.read_with(cx, |panel, cx| {
+        let bar = panel.list.read(cx).scrollbar_frame().unwrap();
+        // T071: a page is the visible height divided by the fixed 2rem row height.
+        (bar.viewport / 32.).floor().max(1.) as usize
+    });
+    cx.simulate_keystrokes("pagedown");
+    assert_eq!(
+        view.read_with(cx, |panel, cx| panel.list.read(cx).selected()),
+        Some(page)
+    );
+    cx.simulate_keystrokes("pageup");
+    assert_eq!(
+        view.read_with(cx, |panel, cx| panel.list.read(cx).selected()),
+        Some(0)
+    );
+    cx.simulate_keystrokes("alt-pagedown");
+    assert_eq!(
+        view.read_with(cx, |panel, cx| panel.list.read(cx).selected()),
+        Some(81)
+    );
+    cx.simulate_keystrokes("alt-pageup");
+    assert_eq!(
+        view.read_with(cx, |panel, cx| panel.list.read(cx).selected()),
+        Some(0)
+    );
+    cx.simulate_keystrokes("down down alt-enter");
+    cx.run_until_parked();
+    let detail_page = view.read_with(cx, |panel, cx| {
+        let list = panel.detail_list.read(cx);
+        let bar = list.scrollbar_frame().unwrap();
+        (bar.viewport / 32.).floor().max(1.) as usize
+    });
+    cx.simulate_keystrokes("home pagedown");
+    assert_eq!(
+        view.read_with(cx, |panel, cx| panel.detail_list.read(cx).selected()),
+        Some(detail_page)
+    );
+    cx.simulate_keystrokes("pageup");
+    assert_eq!(
+        view.read_with(cx, |panel, cx| panel.detail_list.read(cx).selected()),
+        Some(0)
+    );
+    assert_eq!(
+        view.read_with(cx, |panel, cx| panel.list.read(cx).selected()),
+        Some(2)
     );
 }
