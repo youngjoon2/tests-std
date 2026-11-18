@@ -719,7 +719,10 @@ fn navigation_shows_all_outcomes_and_requires_an_explicit_ambiguous_choice() {
     f.update(|v, _, cx| v.navigate(cx));
     f.view.read_with(&f.cx, |v, _| {
         assert!(v.navigation_status.contains("슬롯까지"));
-        assert!(v.navigation.request.contains("명령 없음"));
+        assert_eq!(
+            v.navigation.request.as_ref(),
+            "TC 1 · Sequence 1 · 명령 없음"
+        );
     });
     f.input(1, "9");
     f.update(|v, _, cx| v.navigate(cx));
@@ -729,9 +732,13 @@ fn navigation_shows_all_outcomes_and_requires_an_explicit_ambiguous_choice() {
     );
     f.input(1, " 1");
     f.update(|v, _, cx| v.navigate(cx));
-    assert!(f.view.read_with(&f.cx, |v, _| {
-        v.navigation.rows[0].label.contains("둘레 공백")
-    }));
+    f.view.read_with(&f.cx, |v, _| {
+        assert_eq!(
+            v.navigation.request.as_ref(),
+            "TC  1 · Sequence 1 · 명령 없음"
+        );
+        assert_eq!(v.navigation.rows[0].label.as_ref(), "TC#: 둘레 공백");
+    });
     f.input(1, "1");
     f.input(3, "Fake");
     f.update(|v, _, cx| v.navigate(cx));
@@ -743,6 +750,89 @@ fn navigation_shows_all_outcomes_and_requires_an_explicit_ambiguous_choice() {
     assert!(f.view.read_with(&f.cx, |v, _| {
         v.navigation.rows.iter().all(|r| r.target.is_none())
     }));
+}
+
+#[test]
+fn navigation_request_preserves_literals_and_marks_line_breaks_and_controls() {
+    use hbs_project::selection::{NavigationSnapshot, OwnedReference};
+
+    let mut f = Fixture::new(HEADER);
+    f.open();
+    let cases = [
+        (
+            OwnedReference {
+                tc: r#" 01"\ "#.into(),
+                sequence: r#"+2'\"#.into(),
+                command: Some(r#" 한글"'\명령 "#.into()),
+            },
+            r#"TC  01"\  · Sequence +2'\ · Command  한글"'\명령 "#,
+        ),
+        (
+            OwnedReference {
+                tc: "1\n2\r\n3\r4".into(),
+                sequence: "5\t6\0\u{1b}\u{7f}\u{85}".into(),
+                command: Some("한\u{2028}글\u{2029}끝".into()),
+            },
+            concat!(
+                "TC 1〈줄바꿈 LF〉2〈캐리지 리턴 CR〉〈줄바꿈 LF〉3〈캐리지 리턴 CR〉4",
+                " · Sequence 5〈탭〉6〈제어 문자 U+0000〉〈제어 문자 U+001B〉",
+                "〈제어 문자 U+007F〉〈제어 문자 U+0085〉",
+                " · Command 한〈줄 구분 U+2028〉글〈문단 구분 U+2029〉끝",
+            ),
+        ),
+        (
+            OwnedReference {
+                tc: "".into(),
+                sequence: "".into(),
+                command: None,
+            },
+            "TC  · Sequence  · 명령 없음",
+        ),
+    ];
+    f.view.read_with(&f.cx, |v, _| {
+        let snapshot = v.snapshot.as_ref().unwrap();
+        for (reference, expected) in cases {
+            // Exercise the display boundary directly: one-line inputs reject
+            // line breaks, but navigation snapshots may carry external values.
+            let navigation = NavigationSnapshot {
+                stamp: snapshot.stamp.clone(),
+                current_stamp: snapshot.stamp.clone(),
+                reference: reference.clone(),
+                pending: true,
+                result: None,
+            };
+            let display = navigation::NavigationDisplay::prepare(Some(&navigation), Some(snapshot));
+            assert_eq!(display.request.as_ref(), expected);
+            assert_eq!(display.status.as_ref(), "조회 중 · 현재");
+            assert_eq!(navigation.reference, reference);
+        }
+        assert_eq!(snapshot.document.source(), HEADER);
+    });
+}
+
+#[test]
+fn navigation_incomplete_labels_keep_original_quotes_and_visible_controls() {
+    let text = format!("{HEADER} 1,1,Fake,,,\"원문 \"\"인용\"\"\\\t\0\"\n");
+    let mut f = Fixture::new(&text);
+    f.open();
+    f.input(1, "1");
+    f.input(2, "1");
+    f.update(|v, _, cx| v.navigate(cx));
+    f.view.read_with(&f.cx, |v, _| {
+        assert_eq!(
+            v.navigation.status.as_ref(),
+            "조회 완료 · 현재 · 미확정 · 부분 관찰"
+        );
+        assert_eq!(
+            v.navigation.rows.iter().map(|r| r.label.as_ref()).collect::<Vec<_>>(),
+            [
+                "부분 관찰(완전한 결과 아님) · 없음",
+                "2줄 · TC#: 둘레 공백 · 원문:  1,1,Fake,,,\"원문 \"\"인용\"\"\\〈탭〉〈제어 문자 U+0000〉\"",
+            ]
+        );
+        assert!(v.navigation.rows.iter().all(|r| r.target.is_none()));
+        assert_eq!(v.snapshot.as_ref().unwrap().document.source(), text);
+    });
 }
 
 #[test]

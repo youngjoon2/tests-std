@@ -42,14 +42,14 @@ impl NavigationDisplay {
         let mut display = Self {
             stamp: Some(navigation.stamp.clone()),
             request: format!(
-                "TC {:?} · Sequence {:?} · {}",
-                navigation.reference.tc,
-                navigation.reference.sequence,
+                "TC {} · Sequence {} · {}",
+                single_line(&navigation.reference.tc),
+                single_line(&navigation.reference.sequence),
                 navigation
                     .reference
                     .command
                     .as_ref()
-                    .map(|v| format!("Command {v:?}"))
+                    .map(|v| format!("Command {}", single_line(v)))
                     .unwrap_or_else(|| "명령 없음".into())
             )
             .into(),
@@ -99,9 +99,11 @@ impl NavigationDisplay {
                                 .row(row.row)
                                 .and_then(|r| snapshot.document.text(r.span))
                                 .map(|v| {
-                                    v.chars()
-                                        .take(super::data::EXCERPT_LIMIT)
-                                        .collect::<String>()
+                                    single_line(
+                                        &v.chars()
+                                            .take(super::data::EXCERPT_LIMIT)
+                                            .collect::<String>(),
+                                    )
                                 })
                         } else {
                             None
@@ -182,7 +184,27 @@ impl NavigationDisplay {
 }
 
 fn problem(problem: &LookupProblem) -> String {
-    format!("{:?}: {}", problem.column, reason(problem.reason))
+    format!("{}: {}", problem.column.name(), reason(problem.reason))
+}
+
+/// Display-only markers keep controls visible without altering lookup inputs.
+/// Printable source characters (including quotes and backslashes) stay literal.
+fn single_line(value: &str) -> String {
+    let mut label = String::new();
+    for character in value.chars() {
+        match character {
+            '\n' => label.push_str("〈줄바꿈 LF〉"),
+            '\r' => label.push_str("〈캐리지 리턴 CR〉"),
+            '\t' => label.push_str("〈탭〉"),
+            '\u{2028}' => label.push_str("〈줄 구분 U+2028〉"),
+            '\u{2029}' => label.push_str("〈문단 구분 U+2029〉"),
+            control if control.is_control() => {
+                label.push_str(&format!("〈제어 문자 U+{:04X}〉", control as u32));
+            }
+            printable => label.push(printable),
+        }
+    }
+    label
 }
 
 /// Local presentation table only. Interpretation stays in hbs_doc (interface 1 §9).
