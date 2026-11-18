@@ -131,6 +131,8 @@ Windows 11, Rust 1.98.1 MSVC의 PowerShell 직접 실행에서 아래를 확인�
 
 ## 9. MCP mock 실행 상태 (T053 제안)
 
+실행별 5단계 결과 상태와 사용자가 고른 RESULT의 메모리 보관·행 연결은 20절을 본다.
+
 `hbs_project::run`은 접점 7의 한 번짜리 요청을 작업 폴더의 상태·보관·관찰 규칙으로 묶는다. 실제 실행과 도구·응답 해석은 계속 `hbs_hilbench`가 맡고, 프로세스·전송은 접점 10을 쓴다. hardware·Batch 시작, 진행 위치의 화면 표시, RESULT 행 대응, artifact/log 취득은 없다. `INTEGRATION_NOTICE`는 **연동 미검증**이며 `RunRecord::contracts()`와 기능별 `Feature::contracts()`의 근거도 확정으로 올리지 않는다.
 
 근거는 문서 04 §3 L40~42·§5 L74~80·§6 L84~90, 문서 05 §4~5, I3·I7·I9, RUN-1~5, HC-168·215~224와 T053 결정 1~8이다. 아래 저장 방식·1초 간격·재연결 정책은 Studio의 결정이며 hilbench의 보장이 아니다.
@@ -1883,3 +1885,163 @@ MCP 오류 타입은 모델 접점에서 공개하므로 화면이 IO 크레이�
 검사 대기, job 대기 중 검사 게시, 재연결, 저장/형식 조건과 P4 실행 파일 비교를
 확인한다. 실제 hilbench·장비·네트워크·sleep·창은 사용하지 않는다. 클라이언트의
 사전 판정 검증은 접점 7 §17에 있다.
+
+## 20. 실행별 결과 단계와 사용자 선택 RESULT (T101 추가 제안)
+
+`hbs_project::results`는 실행 기록과 사용자가 고른 RESULT 하나를 문서 05 §5
+L68~L73의 순서로 제공한다. 모든 `RunResult::notice()`는 **MCP mock 결과(실장비
+결과 아님)**이다(RUN-4, 문서 05 §4). `run`은 게시 당시 `Arc<RunRecord>`이고,
+`input()`은 실제로 보관한 `MockRun` 그대로다. 실행 성공·준비 실패·TC 실패·미실행
+등의 종합 판정 타입은 없다. `run.contracts()`와 각 원래 응답의 근거는 계속
+**연동 미검증**이다. 저장 형식, hilbench 요청과 취소 규칙은 바뀌지 않는다.
+
+### 20.1 읽기·관찰·요청 표면
+
+`RunSnapshot.results`는 `records`와 같은 순서의 `Vec<Arc<RunResult>>`다.
+`RunSnapshot::result(RunId)` 및 `RunService::result(RunId)`는 준비된 값을 빌린다.
+화면은 기존 `RunService` 엔터티를 관찰한다. job 조회·요약·취소 기록이 게시되거나
+파일 선택이 바뀌면 결과도 함께 갱신된다. `RunObserver::changes`도 같은 변경을
+알린다. 별도 타이머·폴링·문서 편집 구독은 없다.
+
+| RunService 표면 | 계약 |
+|---|---|
+| `select_result(id, absolute_path, current, cx)` | 사용자가 고른 절대 경로 하나를 해당 실행에 연결하고 한 번 읽는다 |
+| `reread_result(id, current, cx)` | 현재 선택한 경로를 명시적으로 한 번 다시 읽는다 |
+| `relink_result(id, current, cx)` | 보관한 바이트만 다시 잇는다. 디스크를 읽지 않는다 |
+| `result(id)` | 실행이 있으면 현재 결과, 없거나 forget 뒤면 None |
+
+세 요청은 `Task<Result<(), ResultRequestError>>`를 반환한다. Ok는 백그라운드 모델에
+완료를 반영했다는 뜻이다. 엔터티로의 게시는 별도 통지이므로 화면은 관찰 통지를
+받아 준비된 스냅샷을 읽는다.
+파일 오류는 결과의 `ReadFailed(FileError)`에 있고 Ok를 파일·TC 성공으로 쓰지 않는다.
+요청 오류는 MissingRun / NotChosen / NoReadBytes / Superseded / WrongModel /
+ServiceClosed다. 같은 경로를 다시 선택해도 새 요청이다. 나중 요청이 먼저 끝났다면
+이전 요청은 Superseded이며 새 선택을 덮지 않는다. forget 뒤 응답은 MissingRun이고
+기록을 되살리지 않는다. 호출자가 반환 Task를 놓아도 시작된 선택·게시는 계속된다.
+
+`current: Option<Arc<Document>>`에는 **그 실행 소스 문서가 현재 열려 있으면 그
+문서의 요청 시점 스냅샷**을 준다. 없으면 None이다. 다른 열린 문서나 `.hbtc` 원천
+문서를 대신 주지 않는다. 이 접점은 열린 문서를 찾거나 파일 대화상자를 만들지 않는다.
+현재 행 ID는 이 스냅샷의 것일 뿐, 이후 편집본의 ID가 아니다. 이후 문서로 이동하려면
+현재 스냅샷을 주고 명시적으로 다시 잇는다(18.3절).
+
+백그라운드 직접 소비자는 `RunModel::request_result(id, path)` /
+`reread_result(id)` / `relink_result(id)`로 `PendingResult`를 얻고,
+`complete(&BackgroundExecutor, current).await`의 `ResultReply`를
+`finish_result(reply)`로 원래 모델에 게시한다. begin/finish만 모델을 빌리므로
+읽기·행 잇기 중에도 job 조회·취소·요약 조작을 할 수 있다. 직접 소비자는 이
+완료 작업을 보유하고 끝까지 구동해야 한다. 제품의 `RunService`가 이 수명을 맡는다.
+
+### 20.2 다섯 단계와 앞 단계의 사실
+
+`RunResult::stages()`는 고정 길이 배열을 빌림으로 만든다. IO·해석·할당이 없다.
+앞 단계의 미완료는 뒤 단계를 막지 않는다.
+
+| 순서 / StageValue | 상태와 원문 |
+|---|---|
+| ① Job | `JobFacts`: status 원문, NotProvided/Active/Terminal/Unknown, terminal 조회 관측 여부, 종료 코드 원래 토큰, error 원문, 관찰 상태, 취소 시도·결과·증거 |
+| ② Summary | `SummaryStage`: 기존 ResultState 전부, summary_evidence, SummaryDisagreement 그대로. facts()는 유효 SUMMARY에서만 Some |
+| ③ Result | None은 고르지 않음. Some(SelectedResult)은 Reading / Read(T092 파일과 T098 연결) / ReadFailed(FileError) / LinkFailed(내부 InvalidContractId) |
+| ④ Timing | 항상 `미확인(받는 길 없음)`. 시간 숫자 필드가 없고 HC-216 획득 불가 사유만 있다 |
+| ⑤ Evidence | SUMMARY files의 불투명한 이름별 `exists: Option<bool>`와 원문. TRACE/snapshots/BLF 내용은 모두 획득 불가 |
+
+②의 `preceding.job`, ③~⑤의 `preceding.job`과 `preceding.summary`가 앞 단계의
+원래 사실을 함께 제공한다. 연결 종료는 기존 별도 `RunService::connection()`에
+남는다. 연결이 끊기거나 관찰이 멈췄다는 이유로 job 상태를 terminal·취소로 바꾸지
+않는다. terminal 시작 응답과 terminal 조회 관측도 구분한다. 종료 코드의 -0·큰
+정수를 보존하며 bench 코드 뜻(HC-111)을 적용하지 않는다(HC-220).
+
+SUMMARY의 `facts`는 HC-224 그대로다. `reported_passed()`의 참·거짓·부재,
+`executed_tc_count()`의 Some(0)·양수·None, command_results 원문,
+reporting_complete·warnings·files의 값과 부재를 구분한다. command_results로
+TC 수를 채우지 않는다(HC-120). `files`의 키와 ContentKind를 대응시키지 않는다.
+TRACE 등의 실제 키 이름은 미정이므로 파일 이름별 존재 관찰만 표시한다.
+
+RUN-3의 네 구분에 필요한 사실은 다음 출처에 남는다. 취소는 ①의 원문 status와
+취소 기록, 실행 TC 0은 ②의 NoExecutedTestCases, 아직 terminal이 아님은 ①,
+RESULT NoRows는 ③의 별도 한계다. TC 실패를 검토하는 run.passed·job status·
+RESULT의 Result/ReasonCode/Details도 각각 원문이다. Details의 `Executed=No`는
+미실행으로 바꾸지 않는다(문서 05 §6 L89, HC-126·225). 준비 실패의 키는 미정이므로
+②의 `facts.data`와 ①의 error 원문만 제공하며, 키를 짐작해 추출하지 않는다.
+
+### 20.3 완전하다고 볼 수 없는 이유
+
+`RunResult.reasons`는 백그라운드에서 준비한 목록이고 각 `ResultReason::source()`가
+Integration / Job / Summary / RetrievalContract / UserSelection / Result /
+RowLink를 구분한다. 순서는 판정 우선순위가 아니다.
+
+- 항상 IntegrationUnverified 및 HC-216의 여섯 RetrievalUnavailable이 있다.
+- 요약이 없거나 불명이면 BeforeSummary·Requested·PreviousAttempt·Unavailable·
+  NotFound·Envelope·Failed를 구분한다. 실제 오류와 응답 원문은 SummaryStage에 있다.
+- 유효 요약의 SummaryLimitation 전부와 UnavailableContent 전부, 어긋남을 보존한다.
+- RESULT의 limitations·shape_errors 전부와 물리 줄 번호를 붙인 각 줄의 problems를
+  모은다. 고르지 않음·읽는 중·읽기 실패·내부 연결 오류도 구분한다.
+- 고른 파일에는 늘 `사용자가 이 실행의 결과로 고름(연결 미검증)`과
+  LocatorExecutableNotRecorded가 있다. 읽었으면 원래 LinkRoute와 그 limitation도 있다.
+
+선택한 파일이 있어도 ResultRows의 “도구로 얻을 수 없음”을 제거하지 않는다. 도구의
+계약 한계와 사용자 선택은 서로 다른 출처다. 모든 상태에서 이유 목록은 비지 않으며,
+앞으로 빈 목록이 생겨도 PASS 의미는 없다. reporting_complete나 files.exists가
+참이어도 부분 증거를 완전한 증거로 올리지 않는다(문서 05 §7 L97~98).
+
+### 20.4 파일·바이트·연결의 수명
+
+읽기는 기존 `observe_file` 한 번이다. 상대 경로는 InvalidPath, 관측한 Missing은
+Missing, Other는 NotFile(종류)로 내고 크기 초과·OS 오류는 원래 FileError 그대로다.
+16 MiB 한도를 재사용한다. BOM·CRLF·비 UTF-8도 변환 없이 T098에 넘긴다. 선택에는
+`path`, 원래 `observation: Option<Arc<DiskSnapshot>>`, `bytes: Option<Arc<[u8]>>`,
+상태가 있다. Missing/Other 관찰도 보관하며, observe_file 자체가 실패하면 관찰은
+None이다. 비 UTF-8은 읽기 실패가 아니라 T092의 형태 오류와 원본 바이트다.
+
+실행마다 선택은 하나다. 다시 고르면 교체하며 읽기 실패도 새 선택의 실패로 남는다.
+파일을 바꾸거나 지워도 명시적 다시 읽기 전까지 앞의 바이트는 유지된다. 경로를
+결과 폴더·stem·SUMMARY files·실행 소스에서 만들거나 폴더를 훑지 않는다. 대화상자의
+초기 폴더를 그 정보로 추론해서도 안 된다(HC-122·177, FB-4).
+
+행 잇기는 기존 `rowlink::link_results`이며 availability는 항상 None이다. 실행 기록에
+실행 파일이 없으므로 capabilities가 동일 실행 파일의 것인지 확인할 수 없다(16.1절).
+따라서 `Lookup(CapabilitiesNotProvided)`이고 P4를 응답 키나 현재 연결에서 짐작하지
+않는다. 반복 명령은 모호와 후보로 남고, SameBytes일 때만 제공한 현재 문서의 행을
+갖는다. T098의 원문·근거·연결 한계를 그대로 유지한다.
+
+job·요약 갱신은 RunResult의 최신 run과 이유를 다시 준비하지만 파일을 읽거나 행을
+다시 잇지 않는다. `SelectedResult`와 `ResultLinks`의 Arc를 재사용한다. 따라서
+`ResultLinks.run`은 **마지막으로 잇기를 요청했을 당시 기록**이며 최신 job·요약은
+`RunResult.run` 또는 단계 표면에서 읽는다. 현재 Lookup 경로는 요약에 의존하지 않는다.
+
+선택·바이트·관찰·연결은 메모리 전용이다. 기록의 codec·저장 형식에는 넣지 않으며,
+앱/실행 모델을 다시 열면 고르지 않음이다. `forget`은 모델과 새 게시 목록에서 함께
+해제한다. 소비자가 보관한 과거 Arc 스냅샷의 수명까지 강제로 끊지는 않는다.
+
+### 20.5 비용·주입·소비자 fixture
+
+파일 IO·해석·행 잇기·이유 목록 계산은 백그라운드다. 포그라운드는 기존 실행 서비스의
+준비된 스냅샷 교체와 통지만 한다. 큰 이전 스냅샷의 해제도 기존 백그라운드 경로를
+따른다. 파일 작업은 실행 조작 큐 밖에서 수행하고 begin/finish만 큐에 넣는다.
+원본/RESULT 비용은 T098의 선형 해석·조회 규칙을 따르며, 결과 게시 때 이유 수에
+비례한 목록을 만든다. 원격 요청이나 파일 감시를 추가하지 않는다.
+
+`prepare_result(&BackgroundExecutor, Arc<RunRecord>, ResultInput, current)`는
+프로세스·파일 없이 같은 RunResult를 만드는 공개 소비자 주입 자리다. 입력은
+NotChosen / Reading(path) / Bytes { path, bytes } / ReadFailed(FileError) /
+Retained(Arc<SelectedResult>)다. Retained는 새 기록에 기존 선택을 연결하고 다시
+잇지 않는다. Bytes만 명시적으로 T098을 호출한다. 주입된 바이트에는 실제 디스크
+관찰을 만들어 붙이지 않는다(observation=None). 제품 조립은 이 자리를 쓰지 않는다.
+
+소비자 시험에서 `hbs_project::{results::*, run::*, FileError, FileErrorKind}`를
+가져온 뒤 `fixtures/results.rs`를 path 모듈로 포함한다. 필요한 클라이언트 사실 타입과
+fixture용 ResultMessage는 모델에서 공개하여 UI가 IO 크레이트를 직접 참조하지 않는다.
+
+| 손작성 fixture | 관찰 내용 |
+|---|---|
+| CANCELLED / ERROR / RUNNING / UNKNOWN | 취소, error terminal과 큰 종료 코드·error 원문, active, 모르는 상태 |
+| PASSED_ZERO | passed 참, 실행 TC 0, 별도 command_results, reporting_complete 거짓, warnings, files 있음·없음·모름, cancelled와 SummaryDisagreement |
+| FAILED_MISSING / EMPTY | passed 거짓 또는 부재, TC 수·reporting_complete·files·warnings 제공 안 됨 |
+| NOT_FOUND / REJECTED / INVALID / summary_unavailable() | 요약을 받지 못한 각 갈래와 ToolAbsent 원인 |
+| RESULT / BROKEN / HEADER_ONLY / NON_UTF8 / BOM_CRLF | 반복 명령 모호, 깨진 줄, NoRows, 비 UTF-8, 바이트 보존 |
+| read_error(Missing / TooLarge) | 파일 없이 읽기 실패 상태 주입 |
+
+`tests/results_consumer.rs`는 이 표면만으로 단계·출처·부재·오류·모호·현재 ID·보관 선택
+갱신을 시험한다. `src/run/tests/results_tests.rs`는 target 아래 임시 파일로 실제 읽기,
+선택 교체·다시 읽기·디스크 없는 다시 잇기, 늦은 완료·다른 소유자·forget·재시작,
+창 없는 gpui 관찰·요약 갱신을 시험한다. 기존 실행·T098·T099 시험의 의미는 유지한다.
