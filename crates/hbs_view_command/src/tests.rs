@@ -17,6 +17,7 @@ mod sample;
 // Existing process-free barrier; every exported fixture member is used below.
 #[path = "../../hbs_project/fixtures/cards.rs"]
 mod backend;
+mod paint;
 
 struct Test {
     cx: VisualTestContext,
@@ -29,10 +30,12 @@ struct Test {
 }
 impl Test {
     fn new() -> Self {
+        Self::with_app(TestAppContext::single())
+    }
+    fn with_app(mut app: TestAppContext) -> Self {
         let tree = backend::Sandbox::default();
         std::fs::write(tree.0.join("FAKE.csv"), sample::CSV).unwrap();
         std::fs::write(tree.0.join("FAKE-other.csv"), sample::CSV).unwrap();
-        let mut app = TestAppContext::single();
         let queries = backend::Queries::default();
         let (workspace, settings, supply) = app.update(|cx| {
             hbs_shell::install_keymap(cx);
@@ -487,8 +490,19 @@ fn document_project_and_deleted_row_never_rebind_equal_row_ids() {
 #[test]
 fn empty_catalog_and_unavailable_failed_supply_stay_distinct() {
     let mut t = Test::new();
+    // With no selected row, only the supply-state row distinguishes these states.
+    assert_eq!(
+        t.cx.update(|_, cx| t.panel.read(cx).command_rows.borrow()[0].text.clone()),
+        "명령 지식 없음 (프로젝트 없음)"
+    );
     t.begin();
     t.loaded(sample::EMPTY);
+    assert_eq!(t.status(), presentation::SELECT_ROW);
+    assert_eq!(
+        t.cx.update(|_, cx| t.panel.read(cx).command_rows.borrow()[0].text.clone()),
+        "빈 명령 지식 (불러옴, 명령 0개)"
+    );
+    assert!(!t.commands().contains("명령 지식 없음"));
     t.select(0);
     assert!(t.commands().contains("빈 명령 지식"));
     assert_eq!(t.card_calls(), 0);
@@ -563,7 +577,7 @@ fn absent_and_unverified_are_independent_and_wrong_presence_prevents_lookup() {
         t.commands()
             .contains("분류 (제공 안 됨이면 미확정): 제공 안 됨")
     );
-    assert!(t.body().contains("BackendUnsupported"));
+    assert!(t.body().contains("주입된 공급자에 카드 조회 구현 없음"));
     t.cx.update(|_, cx| {
         let w = t.workspace.read(cx);
         let document = w.visible().unwrap().read(cx).snapshot().clone();
@@ -626,15 +640,24 @@ fn malformed_command_and_unresolved_params_preserve_raw_input() {
     std::fs::write(t.tree.0.join("FAKE-unresolved.csv"), input).unwrap();
     t.open("FAKE-unresolved.csv");
     t.select(0);
-    assert!(t.status().contains("SurroundingWhitespace"));
+    assert!(t.status().contains("미확정 (둘레 공백)"));
+    assert!(!t.status().contains("SurroundingWhitespace"));
     assert!(t.commands().contains(" FakeComplete "));
     assert_eq!(t.card_calls(), 0);
     t.select(1);
-    assert!(t.commands().contains("Params 미확정"));
+    assert!(t.commands().contains("Params 미확정: Params 작은따옴표"));
+    assert!(t.commands().contains("Params 값 미확정: Params 작은따옴표"));
     assert!(t.commands().contains("FakeKey='raw';FakeKey=2"));
     t.respond(sample::COMPLETE.as_bytes());
     t.select(2);
-    assert!(t.commands().contains("Params 미확정"));
+    assert!(
+        t.commands()
+            .contains("Params 미확정: Params 쌍 형식 미확정")
+    );
+    assert!(
+        t.commands()
+            .contains("Params 값 미확정: Params 쌍 형식 미확정")
+    );
     assert!(t.commands().contains("행 Params 원문: broken"));
     assert_eq!(t.card_calls(), 1);
 }
@@ -694,4 +717,163 @@ fn card_unavailable_reason_and_stale_failure_retry_rejection_are_visible() {
     assert!(t.status().contains("사용 불가: 지식을 다시 불러오는 중"));
     t.loaded(sample::CATALOG);
     t.respond(sample::COMPLETE.as_bytes());
+}
+
+#[test]
+fn physical_body_lines_paint_without_false_ellipsis_and_keep_long_line_tooltip() {
+    let paint = Arc::new(paint::TextPaint::default());
+    let app =
+        TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, paint.clone());
+    let mut t = Test::with_app(app);
+    t.ready();
+    t.select(0);
+    let long = "긴 본문 ".repeat(200);
+    let reply = format!(
+        "{{\"schema_version\":1,\"ok\":true,\"data\":{{\"id\":\"FAKE\",\"body\":\"가짜 CRLF\\r\\n가짜 LF\\n가짜 CR\\r\\r\\n\\n\\r{long}\\r\\n끝\"}}}}"
+    );
+    t.respond(reply.as_bytes());
+    let (list, rows) = t.cx.update(|_, cx| {
+        let panel = t.panel.read(cx);
+        (panel.body_list.clone(), panel.body_rows.borrow().clone())
+    });
+    let content = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.content)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        content
+            .iter()
+            .map(|(_, r)| r.text.as_ref())
+            .collect::<String>(),
+        format!("가짜 CRLF\r\n가짜 LF\n가짜 CR\r\r\n\n\r{long}\r\n끝")
+    );
+    assert_eq!(
+        content
+            .iter()
+            .map(|(_, r)| r.label_text())
+            .collect::<Vec<_>>(),
+        vec![
+            "가짜 CRLF",
+            "가짜 LF",
+            "가짜 CR",
+            "",
+            "",
+            "",
+            long.as_str(),
+            "끝"
+        ]
+    );
+    // Exercise the real list callback and label kit at every physical row.
+    for (index, _) in content {
+        t.cx.update(|_, cx| list.update(cx, |l, cx| l.select(index, cx).unwrap()));
+        t.draw();
+        t.cx.update(|_, cx| {
+            assert!(
+                list.read(cx)
+                    .frame()
+                    .painted
+                    .iter()
+                    .any(|(i, _)| *i == index)
+            );
+        });
+    }
+    let painted = paint.painted();
+    for short in ["가짜 CRLF", "가짜 LF", "가짜 CR", "끝"] {
+        assert!(
+            painted.iter().any(|s| s.as_ref() == short),
+            "missing paint {short}: {painted:?}"
+        );
+        assert!(!painted.iter().any(|s| s.as_ref() == format!("{short}…")));
+    }
+    assert!(
+        !painted.iter().any(|s| s.as_ref() == "…"),
+        "empty physical rows must paint no ellipsis"
+    );
+    assert!(!painted.iter().any(|s| s.as_ref() == long));
+    assert!(
+        painted
+            .iter()
+            .any(|s| s.starts_with("긴 본문 ") && s.ends_with('…') && s.len() < long.len())
+    );
+    // TruncatedLabel's tooltip receives this complete, unelided line.
+    assert!(
+        rows.iter()
+            .any(|r| r.label_text().as_ref() == long && r.text.as_ref() == format!("{long}\r\n"))
+    );
+}
+
+#[test]
+fn card_failures_use_readable_reasons_and_lossless_hex_excerpts() {
+    let mut t = Test::new();
+    t.ready();
+    t.select(0);
+    t.respond(sample::COMPLETE.as_bytes());
+    let base =
+        t.cx.update(|_, cx| t.panel.read(cx).result.as_ref().unwrap().clone());
+    for (stdout, exit, kind, detail) in [
+        (
+            Vec::new(),
+            0,
+            "표준 출력이 비어 있음",
+            "stdout 원문: 빈 문자열 (길이 0)",
+        ),
+        (
+            vec![0x61, 0xff, 0x80],
+            0,
+            "응답이 UTF-8이 아님",
+            "UTF-8 오류 시작 위치: 1 바이트",
+        ),
+        (b"{FAKE".to_vec(), 0, "JSON 문법 오류", "stdout 원문: {FAKE"),
+        (
+            br#"{"schema_version":1,"ok":true,"data":{"body":123}}"#.to_vec(),
+            0,
+            "응답 필드 형식 오류",
+            "형식이 맞지 않는 응답 위치:",
+        ),
+        (
+            sample::ERROR.to_vec(),
+            0,
+            "조회 도구가 실패를 응답함",
+            "도구 오류 원문: FAKE failure\r\noriginal",
+        ),
+        (
+            sample::COMPLETE.as_bytes().to_vec(),
+            2,
+            "응답과 종료 상태가 맞지 않음",
+            "프로세스 종료 코드: 2",
+        ),
+    ] {
+        let result = CardResult {
+            request: base.request.clone(),
+            requested_id: base.requested_id.clone(),
+            outcome: CardQuery::for_command("FakeComplete").decode(
+                stdout,
+                vec![0xfe, 0x00, 0xab],
+                Some(exit),
+            ),
+        };
+        assert!(result.outcome.is_err());
+        let rows = presentation::card_rows(&result);
+        let text = rows
+            .iter()
+            .map(|r| r.text.as_ref())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(text.contains(&format!("카드 실패 종류: {kind}")), "{text}");
+        assert!(text.contains(detail), "{text}");
+        assert!(
+            text.contains("stderr 원문: UTF-8 아님 · 원문 바이트 (16진수): FE 00 AB"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("query failed:")
+                && !text.contains("Some(")
+                && !text.contains("Envelope {"),
+            "{text}"
+        );
+        if kind == "응답이 UTF-8이 아님" {
+            assert!(text.contains("stdout 원문: UTF-8 아님 · 원문 바이트 (16진수): 61 FF 80"));
+        }
+    }
 }

@@ -1,9 +1,11 @@
 //! Prepared off the foreground. No KB interpretation or catalog-derived validation.
 use gpui::SharedString;
 use hbs_catalog::{CommandMatch, Coverage, Evidence, Knowledge, Lookup, NameSource};
-use hbs_doc::{Column, Document, Input, LookupUncertainty, Row};
+use hbs_doc::{Column, Document, Input, LookupUncertainty, Row, Uncertainty};
 use hbs_project::{
-    knowledge::{CardFailure, CardResult, KnowledgeState, KnowledgeSupplySnapshot},
+    knowledge::{
+        CardFailure, CardQueryErrorKind, CardResult, KnowledgeState, KnowledgeSupplySnapshot,
+    },
     selection::{Presence, SelectionSnapshot, SelectionTarget},
     service::DocumentSnapshot,
 };
@@ -17,6 +19,8 @@ pub(crate) const COMPLETE: &str =
 #[derive(Clone, Debug)]
 pub(crate) struct DisplayRow {
     pub text: SharedString,
+    /// Body labels omit only their physical line ending; `text` retains the raw line.
+    pub display: Option<SharedString>,
     pub beside: Option<SharedString>,
     pub content: bool,
 }
@@ -24,9 +28,14 @@ impl DisplayRow {
     pub fn new(text: impl Into<SharedString>) -> Self {
         Self {
             text: text.into(),
+            display: None,
             beside: None,
             content: false,
         }
+    }
+
+    pub fn label_text(&self) -> SharedString {
+        self.display.as_ref().unwrap_or(&self.text).clone()
     }
 }
 
@@ -111,6 +120,36 @@ fn supplied_names(found: &CommandMatch<'_>, rows: &mut Vec<DisplayRow>) {
     )));
 }
 
+// Presentation only, following T079's wording. Interpretation stays in hbs_doc.
+fn uncertainty(reason: Uncertainty) -> &'static str {
+    match reason {
+        Uncertainty::HeaderUnavailable => "헤더를 읽을 수 없음",
+        Uncertainty::MalformedRow => "행 형식 미확정",
+        Uncertainty::CsvQuotePlacement => "CSV 인용 위치 미확정",
+        Uncertainty::UnclosedCsvQuote => "닫히지 않은 CSV 인용",
+        Uncertainty::QuotedLineBreak => "인용 안 줄바꿈",
+        Uncertainty::MixedLineEndings => "혼합 줄바꿈",
+        Uncertainty::LoneCarriageReturn => "단독 CR",
+        Uncertainty::WhitespaceOnlyLine => "공백만 있는 줄",
+        Uncertainty::DashIdentity => "번호·이름의 대시",
+        Uncertainty::EmptyIdentity => "빈 번호·이름",
+        Uncertainty::ZeroIdentity => "0 번호",
+        Uncertainty::LeadingZeroIdentity => "앞자리 0",
+        Uncertainty::SignedIdentity => "부호가 있는 번호",
+        Uncertainty::NonDecimalInteger => "표준 10진 정수가 아님",
+        Uncertainty::IntegerOverflow => "정수 표현 한도 초과",
+        Uncertainty::WindowTimeNotation => "WindowTime 표기 미확정",
+        Uncertainty::LegacyTimeoutMeaning => "Timeout 의미 미확정",
+        Uncertainty::SingleQuotedParams => "Params 작은따옴표",
+        Uncertainty::ParamsQuoteSyntax => "Params 인용 문법",
+        Uncertainty::SurroundingWhitespace => "둘레 공백",
+        Uncertainty::EmptyParamPair => "빈 Params 쌍",
+        Uncertainty::DuplicateParamKey => "중복 Params 키",
+        Uncertainty::ParamKeyCase => "Params 키 대소문자",
+        Uncertainty::InvalidParamPair => "Params 쌍 형식 미확정",
+    }
+}
+
 fn params(doc: &Document, row: &Row) -> Vec<DisplayRow> {
     let mut rows = Vec::new();
     let raw = row
@@ -122,9 +161,10 @@ fn params(doc: &Document, row: &Row) -> Vec<DisplayRow> {
         text_value(raw)
     )));
     match &row.params.input {
-        Input::Unresolved(reason) => {
-            rows.push(DisplayRow::new(format!("Params 미확정: {reason:?}")))
-        }
+        Input::Unresolved(reason) => rows.push(DisplayRow::new(format!(
+            "Params 미확정: {}",
+            uncertainty(*reason)
+        ))),
         Input::Empty => rows.push(DisplayRow::new("Params: 빈 입력")),
         Input::DashAsEmpty => rows.push(DisplayRow::new("Params: 대시 입력 (-)")),
         Input::Value(_) => {}
@@ -140,7 +180,10 @@ fn params(doc: &Document, row: &Row) -> Vec<DisplayRow> {
             .unwrap_or("값 미확정");
         rows.push(DisplayRow::new(format!("행 Params 쌍: {key} = {value}")));
         if let Input::Unresolved(reason) = &pair.value {
-            rows.push(DisplayRow::new(format!("Params 값 미확정: {reason:?}")));
+            rows.push(DisplayRow::new(format!(
+                "Params 값 미확정: {}",
+                uncertainty(*reason)
+            )));
         }
     }
     rows.push(DisplayRow::new(format!(
@@ -168,6 +211,7 @@ fn command_fields(found: &CommandMatch<'_>, doc: &Document, row: &Row, rows: &mu
             text: keys
                 .get(index)
                 .map_or_else(|| SharedString::from(""), |r| r.text.clone()),
+            display: None,
             beside: pairs.get(index).map(|r| r.text.clone()),
             content: false,
         });
@@ -324,7 +368,8 @@ pub(crate) fn command_data(
                         LookupUncertainty::Empty => "빈 입력".into(),
                         LookupUncertainty::DashAsEmpty => "대시 입력 (-)".into(),
                         LookupUncertainty::Unavailable => "명령 칸을 확정할 수 없음".into(),
-                        LookupUncertainty::Unresolved(reason) => format!("미확정 ({reason:?})"),
+                        LookupUncertainty::Unresolved(reason) =>
+                            format!("미확정 ({})", uncertainty(reason)),
                     }
                 )
                 .into();
@@ -361,8 +406,8 @@ pub(crate) fn command_data(
     data
 }
 
-/// Keep physical endings in each tooltip string, including CRLF and lone CR.
-/// Concatenating the content rows reproduces the original body byte-for-byte.
+/// Keep CRLF/LF/CR in the raw row but not the single-line label or its tooltip.
+/// The label kit treats embedded endings as hidden content and adds an ellipsis.
 fn physical_lines(body: &str) -> Vec<DisplayRow> {
     if body.is_empty() {
         return vec![DisplayRow::new("본문: 빈 문자열 (길이 0)")];
@@ -373,12 +418,14 @@ fn physical_lines(body: &str) -> Vec<DisplayRow> {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'\r' || bytes[i] == b'\n' {
+            let end = i;
             if bytes[i] == b'\r' && bytes.get(i + 1) == Some(&b'\n') {
                 i += 1;
             }
             i += 1;
             rows.push(DisplayRow {
                 text: body[start..i].to_owned().into(),
+                display: Some(body[start..end].to_owned().into()),
                 beside: None,
                 content: true,
             });
@@ -390,6 +437,7 @@ fn physical_lines(body: &str) -> Vec<DisplayRow> {
     if start < body.len() {
         rows.push(DisplayRow {
             text: body[start..].to_owned().into(),
+            display: None,
             beside: None,
             content: true,
         });
@@ -402,14 +450,80 @@ pub(crate) fn card_rows(result: &CardResult) -> Arc<Vec<DisplayRow>> {
     match &result.outcome {
         Err(failure) => match failure {
             CardFailure::BackendUnsupported => rows.push(DisplayRow::new(
-                "카드 실패: 주입 backend에 카드 조회 구현 없음 (BackendUnsupported)",
+                "카드 실패: 주입된 공급자에 카드 조회 구현 없음",
             )),
-            CardFailure::UnexpectedReply => rows.push(DisplayRow::new(
-                "카드 실패: 다른 종류 응답 (UnexpectedReply)",
-            )),
+            CardFailure::UnexpectedReply => rows.push(DisplayRow::new("카드 실패: 다른 종류 응답")),
             CardFailure::Query(error) => {
-                rows.push(DisplayRow::new(format!("카드 실패 종류: {:?}", error.kind)));
-                rows.push(DisplayRow::new(format!("카드 실패 원인: {error}")));
+                let kind = match &error.kind {
+                    CardQueryErrorKind::MissingExecutable => "실행 파일 설정 없음",
+                    CardQueryErrorKind::Execution(_) => "실행·통신 실패",
+                    CardQueryErrorKind::CaptureLimit => "응답 수집 한도 초과",
+                    CardQueryErrorKind::EmptyStdout => "표준 출력이 비어 있음",
+                    CardQueryErrorKind::InvalidUtf8 { .. } => "응답이 UTF-8이 아님",
+                    CardQueryErrorKind::InvalidJson { .. } => "JSON 문법 오류",
+                    CardQueryErrorKind::Shape { .. } => "응답 필드 형식 오류",
+                    CardQueryErrorKind::UnknownSchema { .. } => "지원하지 않는 응답 형식",
+                    CardQueryErrorKind::Envelope { .. } => "조회 도구가 실패를 응답함",
+                    CardQueryErrorKind::ExitMismatch => "응답과 종료 상태가 맞지 않음",
+                    CardQueryErrorKind::ContractDefinition(_) => "Studio의 연동 가정 정의 오류",
+                };
+                rows.push(DisplayRow::new(format!("카드 실패 종류: {kind}")));
+                match &error.kind {
+                    CardQueryErrorKind::Execution(error) => {
+                        rows.push(DisplayRow::new(format!("실패한 작업: {}", error.operation)));
+                        rows.push(DisplayRow::new(format!("실패 원인 원문: {}", error.detail)));
+                        if let Some(path) = &error.path {
+                            rows.push(DisplayRow::new(format!("실패 경로: {}", path.display())));
+                        }
+                        if !error.excerpt.is_empty() {
+                            rows.push(DisplayRow::new(format!(
+                                "실행 오류 원문: {}",
+                                raw_bytes(&error.excerpt)
+                            )));
+                        }
+                    }
+                    CardQueryErrorKind::InvalidUtf8 { valid_up_to } => rows.push(DisplayRow::new(
+                        format!("UTF-8 오류 시작 위치: {valid_up_to} 바이트 (처음은 0)"),
+                    )),
+                    CardQueryErrorKind::InvalidJson { detail } => {
+                        rows.push(DisplayRow::new(format!("JSON 오류 원문: {detail}")))
+                    }
+                    CardQueryErrorKind::Shape { path, excerpt, .. } => {
+                        rows.push(DisplayRow::new(format!(
+                            "형식이 맞지 않는 응답 위치: {path}"
+                        )));
+                        rows.push(DisplayRow::new(format!(
+                            "해당 값 원문: {}{}",
+                            raw_bytes(&excerpt.bytes),
+                            truncation(excerpt.truncated)
+                        )));
+                    }
+                    CardQueryErrorKind::UnknownSchema { excerpt } => {
+                        rows.push(DisplayRow::new(format!(
+                            "응답 형식 원문: {}{}",
+                            raw_bytes(&excerpt.bytes),
+                            truncation(excerpt.truncated)
+                        )))
+                    }
+                    CardQueryErrorKind::Envelope { code, message } => {
+                        rows.push(DisplayRow::new(format!("도구 오류 코드: {code}")));
+                        rows.push(DisplayRow::new(format!("도구 오류 원문: {message}")));
+                    }
+                    CardQueryErrorKind::ContractDefinition(id) => {
+                        rows.push(DisplayRow::new(format!("잘못된 연동 가정: {id}")))
+                    }
+                    CardQueryErrorKind::MissingExecutable
+                    | CardQueryErrorKind::CaptureLimit
+                    | CardQueryErrorKind::EmptyStdout
+                    | CardQueryErrorKind::ExitMismatch => {}
+                }
+                rows.push(DisplayRow::new(match error.diagnostics.exit {
+                    None => "프로세스 종료 상태: 관측 없음".into(),
+                    Some(exit) => match exit.code {
+                        None => "프로세스 종료 코드: 제공 안 됨".into(),
+                        Some(code) => format!("프로세스 종료 코드: {code}"),
+                    },
+                }));
                 for (name, excerpt) in [
                     ("stdout 원문", &error.diagnostics.stdout),
                     ("stderr 원문", &error.diagnostics.stderr),
@@ -418,16 +532,8 @@ pub(crate) fn card_rows(result: &CardResult) -> Arc<Vec<DisplayRow>> {
                         None => format!("{name}: 제공 안 됨"),
                         Some(excerpt) => format!(
                             "{name}: {}{}",
-                            match std::str::from_utf8(&excerpt.bytes) {
-                                Ok(s) => s.to_owned(),
-                                Err(_) =>
-                                    format!("UTF-8 아님 · 원문 바이트 {:02x?}", excerpt.bytes),
-                            },
-                            if excerpt.truncated {
-                                " [발췌 잘림]"
-                            } else {
-                                ""
-                            }
+                            raw_bytes(&excerpt.bytes),
+                            truncation(excerpt.truncated)
                         ),
                     }));
                 }
@@ -467,4 +573,22 @@ pub(crate) fn card_rows(result: &CardResult) -> Arc<Vec<DisplayRow>> {
         "카드 id 규칙·응답 형식: 연동 미검증 (HC-162, HC-203)",
     ));
     Arc::new(rows)
+}
+
+fn raw_bytes(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text_value(text),
+        Err(_) => format!(
+            "UTF-8 아님 · 원문 바이트 (16진수): {}",
+            bytes
+                .iter()
+                .map(|byte| format!("{byte:02X}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        ),
+    }
+}
+
+fn truncation(truncated: bool) -> &'static str {
+    if truncated { " [발췌 잘림]" } else { "" }
 }

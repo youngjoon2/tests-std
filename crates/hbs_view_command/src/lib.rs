@@ -124,7 +124,7 @@ fn make_list(
                         ));
                     }
                     element = element.child(
-                        TruncatedLabel::new(("value", index), row.text.clone(), labels.clone())
+                        TruncatedLabel::new(("value", index), row.label_text(), labels.clone())
                             .content_style(row.content),
                     );
                     if let Some(right) = &row.beside {
