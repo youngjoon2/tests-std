@@ -13,6 +13,9 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+#[path = "slot_tests.rs"]
+mod slot;
+
 struct Tree(PathBuf);
 impl Tree {
     fn new() -> Self {
