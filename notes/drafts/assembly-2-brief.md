@@ -156,7 +156,7 @@
 - Cargo.lock
 
 ### 이번에 허용하는 보호 경로
-- crates/hbstudio/Cargo.toml (일반 의존에 hbs_view_settings, hbs_view_knowledge, hbs_view_diagram)
+- crates/hbstudio/Cargo.toml (일반 의존에 hbs_view_settings, hbs_view_knowledge, hbs_view_diagram. 시험이 쓰면 dev 의존에 순수 계층의 경로 의존)
 - Cargo.lock (hbstudio의 새 의존 연결만. 새 패키지와 새 외부 패키지는 없다)
 - docs/interfaces/hbs_project_settings.md (설정 화면의 포커스 표면 한 줄. 나머지는 그대로)
 
@@ -170,6 +170,8 @@
 
 ### 승인된 의존성 변경
 - `hbstudio`의 일반 의존에 `hbs_view_settings`, `hbs_view_knowledge`, `hbs_view_diagram`. gate가 실행 파일에서 뷰로의 의존을 허용한다.
+- `hbstudio`의 dev 의존: 지금의 gpui `test-support` 그대로. 시험이 순수 계층(`hbs_doc`, `hbs_catalog`, `hbs_plan`)을 직접 써야 하면 그 경로 의존을 더해도 된다. 보고서에 무엇을 왜 더했는지 적는다.
+  - 대조한 기존 매니페스트(main): `hbstudio`의 일반 의존에는 이미 `gpui_platform`, `hbs_project`, `hbs_shell`, `hbs_ui`가 있다. `hbs_view_knowledge`의 시험은 dev 의존 없이 `hbs_project`의 `fixtures/knowledge.rs`를 `#[path]`로 써서 가짜 지식을 만든다. 같은 길이면 더할 것이 없다.
 - 바꾸지 않는 것
   - 워크스페이스 `Cargo.toml`(새 패키지 없음)
   - 다른 패키지의 매니페스트
