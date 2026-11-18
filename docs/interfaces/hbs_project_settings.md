@@ -31,7 +31,7 @@
 ## 파일 형식
 
 UTF-8 JSON 객체 하나. 첫 UTF-8 BOM은 허용하고 보존한다. 주석·끝 쉼표는 거절한다.
-모든 객체에서 escape 해제 후 중복 키를 거절한다. 알려진 키는 아래 여덟 개뿐이며
+모든 객체에서 escape 해제 후 중복 키를 거절한다. 알려진 키는 아래 아홉 개뿐이며
 schema/version·프로젝트/OS 설정층은 없다. UI 상태를 넣지 않는다.
 
 ```json
@@ -43,7 +43,8 @@ schema/version·프로젝트/OS 설정층은 없다. UI 상태를 넣지 않는�
   "claude_path": "C:\\FAKE-ONLY\\claude.exe",
   "codex_node_path": "C:\\FAKE-ONLY\\node.exe",
   "codex_entry_path": "C:\\FAKE-ONLY\\entry.js",
-  "copilot_path": "C:\\FAKE-ONLY\\copilot.exe"
+  "copilot_path": "C:\\FAKE-ONLY\\copilot.exe",
+  "codex_cli_path": "C:\\FAKE-ONLY\\codex.exe"
 }
 ```
 
@@ -52,8 +53,11 @@ schema/version·프로젝트/OS 설정층은 없다. UI 상태를 넣지 않는�
 문자열 절대 경로이며 파일 접점 1절의 금지 성분을 받지 않는다. 빈 문자열·주변
 따옴표를 제거하거나 상대 경로를 고치지 않는다. 입력창을 비우고 확정하는 조작은
 키 삭제지만, 파일에 직접 쓴 빈 문자열은 잘못된 값이다.
+9번 키는 `codex_cli_path`이며 `.exe`가 아닌 값도 원문과 함께 Invalid다(확장자의
+ASCII 대소문자 무시). 기존 여덟 키의 인덱스는 그대로이고 `CodexCli`를 끝에 더했다.
+키가 없는 기존 파일은 CLI 항목 Empty로 읽으며 이주·자동 쓰기·기본 위치는 없다.
 
-`MAX_SETTINGS_BYTES`는 1 MiB다. 여덟 항목보다 충분히 크고 모르는 항목 수천 개를
+`MAX_SETTINGS_BYTES`는 1 MiB다. 아홉 항목보다 충분히 크고 모르는 항목 수천 개를
 보존하면서 읽기·해석 메모리를 제한하려는 ST-3 상수다. 초과는 깨진 파일이다.
 JSON 중첩 깊이는 재귀 스택 보호를 위해 128로 제한하며 초과 원문은 덮어쓰지 않는다.
 모르는 값의 큰 숫자는 부동소수로 변환하지 않고 원문으로 보존한다.
@@ -122,22 +126,30 @@ escape한다. 잘못된 다른 항목과 모르는 키를 재직렬화하지 않
 
 ## 경로 상태
 
-읽기/다시 읽기에는 다섯 경로를, 변경에는 그 항목만 관찰한다. 나머지 항목 변경으로
-외부 파일의 삭제가 자동 반영되지 않는다. .exe(네 항목)와 .js(Codex 진입 파일)의
+읽기/다시 읽기에는 여섯 경로를, 변경에는 그 항목만 관찰한다. 나머지 항목 변경으로
+외부 파일의 삭제가 자동 반영되지 않는다. .exe(다섯 항목)와 .js(Codex 진입 파일)의
 확장자는 ASCII 대소문자를 무시한다. 일반 파일인지 확인하며 실행 검사는 없다.
 `FilePresent`는 정체·실행 가능성·MCP/ACP 호환·대역 여부를 보장하지 않는다.
 
 hilbench만 Empty일 때 Local AppData/hilbench/bin/hilbench.exe를 사용한다(문서 04
 머리말). 환경 변수 표기와 known folder가 같다는 것은 **연동 미검증**이다. 실제
 사용하는 경로와 그 이유를 화면에 보인다. 사용자 경로가 틀리면 기본 위치를 쓰지 않는다.
-다른 경로는 Empty일 때 사용 불가다. PATH·진입 파일 옆 node·다른 에이전트를 찾지 않는다.
-Codex는 node와 entry 두 상태가 모두 FilePresent여야 한다. Claude/Copilot이 어댑터인지
+다른 경로는 Empty일 때 사용 불가다. PATH·진입 파일 옆 node·어댑터 패키지의 CLI·
+다른 에이전트를 찾지 않는다. `SettingsSnapshot::codex_availability()`가 node·entry·CLI
+세 상태를 판정한다. 모두 FilePresent일 때만 `CodexAvailability::FilesPresent`이며,
+그 밖에는 `Unavailable { paths }`에 해당 키와 기존 PathState를 빠짐없이 준다(node,
+entry, CLI 순서). 읽는 중도 Checking 그대로다. IO 없는 최근 관찰의 판정이며 실행
+가능성이나 도구 정체·어댑터 호환을 보장하지 않는다. 화면은 이 판정을 표시한다.
+`SettingKey::PATHS`와 snapshot의 paths는 hilbench, Claude, node, entry, CLI, Copilot
+순서이며 `path(key)`로 조회할 수 있다. 화면의 CLI 줄과 Tab도 3·4·9 순서다.
+CLI 도움말의 `CODEX_PATH` 전달은 **연동 미검증**이며 실제 전달은 후속 A4 범위다.
+Claude/Copilot이 어댑터인지
 CLI인지는 M1 미정이다. 적용 시점은 hilbench 다음 연결, 에이전트 다음 실행이며
 진행 중인 대화를 바꾸지 않는다. 경로 소비는 후속 작업의 책임이다.
 
 ## 소비자용 fixture와 검증
 
-`hbs_project::settings::fixtures::ALL`은 여덟 항목과 가짜 한글 경로를 담은 손작성
+`hbs_project::settings::fixtures::ALL`은 CLI를 포함한 아홉 항목과 가짜 한글 경로를 담은 손작성
 fixture다. 모델 시험은 `src/settings/tests.rs`, UI 사건·IME·Tab·가상화 시험은
 `crates/hbs_view_settings/src/tests.rs`다. 견본은 `examples/settings.rs`이며 실제
 사용자 폴더를 읽지 않고 exe 아래 `t067-settings-example`만 사용한다. 견본의 창

@@ -66,9 +66,9 @@ pub struct SettingsPanel {
     service: Entity<SettingsService>,
     appearance: Entity<UiAppearance>,
     _appearance_link: Entity<SettingsAppearance>,
-    inputs: [Entity<TextInput>; 5],
-    dirty: [bool; 5],
-    input_base: [SharedString; 5],
+    inputs: [Entity<TextInput>; SettingKey::PATHS.len()],
+    dirty: [bool; SettingKey::PATHS.len()],
+    input_base: [SharedString; SettingKey::PATHS.len()],
     focus: Vec<FocusHandle>,
     region: FocusRegion,
     scroll: ScrollHandle,
@@ -100,7 +100,7 @@ impl SettingsPanel {
                 )
             })
         });
-        let focus: Vec<_> = (0..16)
+        let focus: Vec<_> = (0..11 + SettingKey::PATHS.len() as isize)
             .map(|i| focus_handle(if i < 11 { i } else { 31 + (i - 11) * 2 }, cx))
             .collect();
         let list_service = service.clone();
@@ -143,7 +143,7 @@ impl SettingsPanel {
             appearance,
             _appearance_link: appearance_link,
             inputs,
-            dirty: [false; 5],
+            dirty: [false; SettingKey::PATHS.len()],
             input_base: std::array::from_fn(|_| "".into()),
             focus,
             region: FocusRegion::new(0, cx),
@@ -153,7 +153,7 @@ impl SettingsPanel {
             banner: banner.into(),
             input_error: None,
         };
-        for i in 0..5 {
+        for i in 0..SettingKey::PATHS.len() {
             cx.subscribe_in(
                 &this.inputs[i],
                 window,
@@ -201,8 +201,7 @@ impl SettingsPanel {
                     1..=4 => 1,
                     5..=7 => 2,
                     8..=10 => 3,
-                    11..=15 => i - 7,
-                    _ => 9,
+                    _ => i - 7,
                 };
                 this.scroll.scroll_to_item(row);
                 cx.notify();
@@ -268,7 +267,7 @@ impl SettingsPanel {
         self.presentation = Presentation::new(&snapshot);
         self.unknown
             .update(cx, |list, cx| list.set_count(snapshot.unknown.len(), cx));
-        for i in 0..5 {
+        for i in 0..SettingKey::PATHS.len() {
             self.inputs[i].update(cx, |input, cx| {
                 input.set_disabled(!snapshot.editable(), window, cx)
             });
@@ -314,6 +313,7 @@ impl SettingsPanel {
     }
     fn row(&self, key: SettingKey) -> Div {
         div()
+            .debug_selector(move || format!("settings-row-{}", key.name()))
             .flex()
             .flex_col()
             .min_w_0()

@@ -137,7 +137,7 @@ fn unknown_large_numbers_are_preserved_and_nesting_is_bounded() {
     assert!(Document::parse(nested.as_bytes()).is_err());
 }
 #[test]
-fn all_eight_values_and_unknown_values_are_distinct() {
+fn all_nine_values_and_unknown_values_are_distinct() {
     let document = Document::parse(fixtures::ALL.as_bytes()).unwrap();
     let (items, unknown) = document.states();
     assert!(items.iter().all(|item| matches!(item, ItemState::Value(_))));
@@ -363,7 +363,7 @@ fn paths_are_observed_only_on_read_or_that_path_change() {
     }
 }
 #[test]
-fn codex_requires_both_explicit_paths_and_correct_extensions() {
+fn codex_node_and_entry_require_explicit_paths_and_correct_extensions() {
     let sandbox = Sandbox::new();
     let mut worker = sandbox.worker();
     worker.reload();
@@ -394,6 +394,359 @@ fn codex_requires_both_explicit_paths_and_correct_extensions() {
         !std::str::from_utf8(&fs::read(sandbox.path()).unwrap())
             .unwrap()
             .contains("entry.js")
+    );
+}
+
+#[test]
+fn legacy_eight_settings_read_without_migration_or_cli_default() {
+    let input = r#"{"theme":"dark","ui_font_size":17,"buffer_font_size":18,"hilbench_path":"C:\\FAKE-ONLY\\가짜 폴더\\hilbench.exe","claude_path":"C:\\FAKE-ONLY\\claude.exe","codex_node_path":"C:\\FAKE-ONLY\\node.exe","codex_entry_path":"C:\\FAKE-ONLY\\entry.js","copilot_path":"C:\\FAKE-ONLY\\copilot.exe"}"#;
+    let sandbox = Sandbox::new();
+    sandbox.write(input.as_bytes());
+    let mut worker = sandbox.worker();
+    worker.reload();
+    let keys = [
+        SettingKey::Theme,
+        SettingKey::UiFont,
+        SettingKey::ContentFont,
+        SettingKey::Hilbench,
+        SettingKey::Claude,
+        SettingKey::CodexNode,
+        SettingKey::CodexEntry,
+        SettingKey::Copilot,
+    ];
+    for (i, key) in keys.into_iter().enumerate() {
+        assert_eq!(key.index(), i);
+        assert!(matches!(worker.snapshot.item(key), ItemState::Value(_)));
+    }
+    assert_eq!(SettingKey::CodexCli.index(), 8);
+    assert_eq!(
+        worker.snapshot.item(SettingKey::CodexCli),
+        &ItemState::Empty
+    );
+    assert_eq!(
+        worker.snapshot.path(SettingKey::CodexCli),
+        Some(&PathState::Unavailable {
+            path: None,
+            reason: "비어 있음".into(),
+        })
+    );
+    assert!(worker.snapshot.unknown.is_empty());
+    assert_eq!(fs::read(sandbox.path()).unwrap(), input.as_bytes());
+}
+
+#[test]
+fn cli_invalid_file_values_and_rejected_edits_keep_raw_bytes() {
+    let sandbox = Sandbox::new();
+    for raw in [
+        r#""relative.exe""#,
+        r#""C:\\FAKE-ONLY\\cli.cmd""#,
+        r#""C:\\FAKE-ONLY\\cli.js""#,
+        r#""""#,
+        "42",
+        "null",
+        "{}",
+        r#""\"C:\\FAKE-ONLY\\cli.exe\"""#,
+        r#""C:\\FAKE-ONLY\\..\\cli.exe""#,
+        r#""C:\\FAKE-ONLY\\NUL.exe""#,
+        r#""C:\\FAKE-ONLY\\cli.exe:stream""#,
+    ] {
+        let input = format!("{{\"codex_cli_path\":{raw},\"unknown\":true}}");
+        sandbox.write(input.as_bytes());
+        let mut worker = sandbox.worker();
+        worker.reload();
+        let ItemState::Invalid {
+            raw: observed,
+            problem,
+        } = worker.snapshot.item(SettingKey::CodexCli)
+        else {
+            panic!("invalid CLI setting was accepted: {raw}")
+        };
+        assert_eq!(observed.as_ref(), raw);
+        assert!(!problem.message.is_empty());
+        assert_eq!(
+            worker.snapshot.path(SettingKey::CodexCli),
+            Some(&PathState::Unavailable {
+                path: None,
+                reason: "설정 오류".into(),
+            })
+        );
+        assert_eq!(fs::read(sandbox.path()).unwrap(), input.as_bytes());
+        for rejected in ["relative.exe", "C:\\FAKE-ONLY\\cli.bat", ""] {
+            assert!(!worker.prepare_edit(
+                SettingKey::CodexCli,
+                Some(&SettingValue::Path(rejected.into()))
+            ));
+            assert!(matches!(worker.snapshot.save, SaveState::NotSaved(_)));
+            assert_eq!(fs::read(sandbox.path()).unwrap(), input.as_bytes());
+        }
+        edit(
+            &mut worker,
+            SettingKey::CodexCli,
+            Some(SettingValue::Path("C:\\FAKE-ONLY\\한글.ExE".into())),
+        );
+        assert!(matches!(
+            worker.snapshot.item(SettingKey::CodexCli),
+            ItemState::Value(_)
+        ));
+        assert_eq!(worker.snapshot.save, SaveState::Saved);
+    }
+}
+
+#[test]
+fn cli_insert_replace_and_remove_preserve_every_neighbor_byte() {
+    let original =
+        "\u{feff}{\r\n \"future\": {\"한글\" : [1, 2]},\r\n \"theme\" : \"Dark\"\r\n}\r\n";
+    let inserted = "\u{feff}{\r\n \"future\": {\"한글\" : [1, 2]},\r\n \"theme\" : \"Dark\",\n  \"codex_cli_path\": \"C:\\\\FAKE-ONLY\\\\한글.ExE\"\r\n}\r\n";
+    let document = Document::parse(original.as_bytes()).unwrap();
+    let edited = document
+        .edit(
+            SettingKey::CodexCli,
+            Some(&SettingValue::Path("C:\\FAKE-ONLY\\한글.ExE".into())),
+        )
+        .unwrap();
+    assert_eq!(edited.bytes(), inserted.as_bytes());
+    assert_eq!(
+        edited.edit(SettingKey::CodexCli, None).unwrap().bytes(),
+        original.as_bytes()
+    );
+    for (input, expected) in [
+        (
+            r#"{ "codex_cli_path":"C:\\FAKE-ONLY\\old.exe",  "future":  9 }"#,
+            r#"{ "future":  9 }"#,
+        ),
+        (
+            r#"{ "x":1, "codex_cli_path":"C:\\FAKE-ONLY\\old.exe",  "y":2}"#,
+            r#"{ "x":1, "y":2}"#,
+        ),
+        (
+            r#"{ "future":  9 , "codex_cli_path":"C:\\FAKE-ONLY\\old.exe" }"#,
+            r#"{ "future":  9 }"#,
+        ),
+        (
+            "{ \"codex_cli_path\":\"C:\\\\FAKE-ONLY\\\\old.exe\"\r\n}",
+            "{ \r\n}",
+        ),
+    ] {
+        assert_eq!(
+            Document::parse(input.as_bytes())
+                .unwrap()
+                .edit(SettingKey::CodexCli, None)
+                .unwrap()
+                .bytes(),
+            expected.as_bytes()
+        );
+    }
+    let input = "\u{feff}{\r\n \"codex_\\u0063li_path\" : \"C:\\\\FAKE-ONLY\\\\old.exe\",\n \"future\" : [1e999] }\r\n";
+    let expected = input.replace("old.exe", "new.EXE");
+    assert_eq!(
+        Document::parse(input.as_bytes())
+            .unwrap()
+            .edit(
+                SettingKey::CodexCli,
+                Some(&SettingValue::Path("C:\\FAKE-ONLY\\new.EXE".into()))
+            )
+            .unwrap()
+            .bytes(),
+        expected.as_bytes()
+    );
+}
+
+#[test]
+fn codex_model_reports_all_three_paths_and_every_blocking_state() {
+    let sandbox = Sandbox::new();
+    let mut worker = sandbox.worker();
+    let keys = [
+        SettingKey::CodexNode,
+        SettingKey::CodexEntry,
+        SettingKey::CodexCli,
+    ];
+    assert_eq!(
+        worker.snapshot.codex_availability(),
+        CodexAvailability::Unavailable {
+            paths: keys.map(|key| (key, PathState::Checking)).to_vec(),
+        }
+    );
+    worker.reload();
+    let files = [
+        sandbox.0.join("node.exe"),
+        sandbox.0.join("entry.JS"),
+        sandbox.0.join("cli.EXE"),
+    ];
+    for (key, path) in keys.into_iter().zip(&files) {
+        edit(
+            &mut worker,
+            key,
+            Some(SettingValue::Path(path.to_str().unwrap().into())),
+        );
+    }
+    // All combinations include CLI alone missing and node + CLI missing.
+    for present in 0..8 {
+        let mut missing = Vec::new();
+        for (i, (key, path)) in keys.into_iter().zip(&files).enumerate() {
+            if present & (1 << i) != 0 {
+                fs::write(path, b"not executable; existence only").unwrap();
+            } else {
+                if path.exists() {
+                    fs::remove_file(path).unwrap();
+                }
+                missing.push((
+                    key,
+                    PathState::Unavailable {
+                        path: Some(path.clone()),
+                        reason: "파일 없음".into(),
+                    },
+                ));
+            }
+        }
+        worker.reload();
+        assert_eq!(
+            worker.snapshot.codex_availability(),
+            if missing.is_empty() {
+                CodexAvailability::FilesPresent
+            } else {
+                CodexAvailability::Unavailable { paths: missing }
+            }
+        );
+    }
+    edit(&mut worker, SettingKey::CodexCli, None);
+    assert_eq!(
+        worker.snapshot.codex_availability(),
+        CodexAvailability::Unavailable {
+            paths: vec![(
+                SettingKey::CodexCli,
+                PathState::Unavailable {
+                    path: None,
+                    reason: "비어 있음".into()
+                }
+            )],
+        }
+    );
+    sandbox.write(br#"{"codex_node_path":17,"codex_entry_path":"C:\\FAKE-ONLY\\absent.js"}"#);
+    worker.reload();
+    assert_eq!(
+        worker.snapshot.codex_availability(),
+        CodexAvailability::Unavailable {
+            paths: vec![
+                (
+                    SettingKey::CodexNode,
+                    PathState::Unavailable {
+                        path: None,
+                        reason: "설정 오류".into()
+                    }
+                ),
+                (
+                    SettingKey::CodexEntry,
+                    PathState::Unavailable {
+                        path: Some(PathBuf::from("C:\\FAKE-ONLY\\absent.js")),
+                        reason: "파일 없음".into()
+                    }
+                ),
+                (
+                    SettingKey::CodexCli,
+                    PathState::Unavailable {
+                        path: None,
+                        reason: "비어 있음".into()
+                    }
+                )
+            ],
+        }
+    );
+}
+
+#[test]
+fn cli_observation_on_read_reload_and_only_its_own_edit() {
+    let sandbox = Sandbox::new();
+    let mut worker = sandbox.worker();
+    worker.reload();
+    let node = sandbox.0.join("node.exe");
+    let cli = sandbox.0.join("한글 CLI.EXE");
+    fs::write(&node, b"fake").unwrap();
+    edit(
+        &mut worker,
+        SettingKey::CodexNode,
+        Some(SettingValue::Path(node.to_str().unwrap().into())),
+    );
+    edit(
+        &mut worker,
+        SettingKey::CodexCli,
+        Some(SettingValue::Path(cli.to_str().unwrap().into())),
+    );
+    assert!(
+        !worker
+            .snapshot
+            .path(SettingKey::CodexCli)
+            .unwrap()
+            .available()
+    );
+    fs::write(&cli, b"fake").unwrap();
+    fs::remove_file(&node).unwrap();
+    edit(
+        &mut worker,
+        SettingKey::CodexCli,
+        Some(SettingValue::Path(cli.to_str().unwrap().into())),
+    );
+    assert!(
+        worker
+            .snapshot
+            .path(SettingKey::CodexCli)
+            .unwrap()
+            .available()
+    );
+    assert!(
+        worker
+            .snapshot
+            .path(SettingKey::CodexNode)
+            .unwrap()
+            .available()
+    );
+    let mut reader = sandbox.worker();
+    reader.reload();
+    assert!(
+        reader
+            .snapshot
+            .path(SettingKey::CodexCli)
+            .unwrap()
+            .available()
+    );
+    assert!(
+        !reader
+            .snapshot
+            .path(SettingKey::CodexNode)
+            .unwrap()
+            .available()
+    );
+    fs::remove_file(&cli).unwrap();
+    edit(
+        &mut worker,
+        SettingKey::Copilot,
+        Some(SettingValue::Path(node.to_str().unwrap().into())),
+    );
+    assert!(
+        worker
+            .snapshot
+            .path(SettingKey::CodexCli)
+            .unwrap()
+            .available()
+    );
+    assert!(
+        !worker
+            .snapshot
+            .path(SettingKey::Copilot)
+            .unwrap()
+            .available()
+    );
+    worker.reload();
+    assert!(
+        !worker
+            .snapshot
+            .path(SettingKey::CodexCli)
+            .unwrap()
+            .available()
+    );
+    fs::create_dir(&cli).unwrap();
+    worker.reload();
+    assert!(
+        matches!(worker.snapshot.path(SettingKey::CodexCli), Some(PathState::Unavailable { reason, .. }) if reason.contains("일반 파일이 아님"))
     );
 }
 #[gpui::test]

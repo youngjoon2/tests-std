@@ -64,9 +64,9 @@ pub(super) struct Presentation {
     pub path: SharedString,
     pub file: Notice,
     pub save: Notice,
-    pub items: [Notice; 8],
-    pub values: [SharedString; 8],
-    pub paths: [Notice; 5],
+    pub items: [Notice; SettingKey::ALL.len()],
+    pub values: [SharedString; SettingKey::ALL.len()],
+    pub paths: [Notice; SettingKey::PATHS.len()],
     pub codex: Notice,
 }
 fn value_text(item: &ItemState) -> SharedString {
@@ -171,6 +171,9 @@ pub(super) fn path_help(key: SettingKey) -> &'static str {
         SettingKey::Claude | SettingKey::Copilot => {
             "다음에 띄우는 에이전트부터 · 진행 중인 대화는 그대로 · 비었을 때 사용 불가, PATH 탐색 없음 · 어댑터/CLI 의미 미정 · 실행해 보지 않았다"
         }
+        SettingKey::CodexCli => {
+            "다음에 띄우는 에이전트부터 · 진행 중인 대화는 그대로 · 비었을 때 Codex 사용 불가 · PATH/진입 파일 옆/어댑터 패키지/다른 에이전트 탐색 없음 · Codex를 띄울 때 CODEX_PATH로 넘김(연동 미검증) · 실행해 보지 않았다"
+        }
         _ => {
             "다음에 띄우는 에이전트부터 · 진행 중인 대화는 그대로 · 비었을 때 Codex 사용 불가 · PATH/옆의 node 탐색 없음 · 실행해 보지 않았다"
         }
@@ -192,22 +195,18 @@ impl Presentation {
                 Notice::error(format!("설정 파일 사용 불가(위치를 알 수 없음): {problem}"))
             }
         };
-        let codex = if snapshot.paths[2].available() && snapshot.paths[3].available() {
-            Notice::info("Codex 두 파일 있음 · 실행해 보지 않았다")
-        } else {
-            Notice::error(format!(
-                "Codex 사용 불가 · {} {}",
-                if snapshot.paths[2].available() {
-                    ""
-                } else {
-                    "node.exe 확인 필요"
-                },
-                if snapshot.paths[3].available() {
-                    ""
-                } else {
-                    "진입 파일 확인 필요"
-                }
-            ))
+        let codex = match snapshot.codex_availability() {
+            CodexAvailability::FilesPresent => {
+                Notice::info("Codex 세 파일 있음 · 실행해 보지 않았다")
+            }
+            CodexAvailability::Unavailable { paths } => Notice::error(format!(
+                "Codex 사용 불가 · {}",
+                paths
+                    .iter()
+                    .map(|(key, state)| { format!("{}: {}", key.label(), path_notice(state).text) })
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            )),
         };
         Self {
             editable: snapshot.editable(),

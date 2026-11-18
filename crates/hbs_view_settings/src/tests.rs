@@ -205,22 +205,30 @@ fn panel_loading_defaults_read_values_and_keyboard_theme_save() {
 
 #[test]
 fn committed_path_enter_blur_empty_escape_and_ime_have_distinct_effects() {
+    for (index, key) in [(0, SettingKey::Hilbench), (4, SettingKey::CodexCli)] {
+        exercise_committed_path(index, key);
+    }
+}
+fn exercise_committed_path(index: usize, key: SettingKey) {
     let mut f = Fixture::new(None);
     f.command(SettingsCommand::Reload);
-    f.focus_input(0);
-    f.replace(0, "C:\\FAKE-ONLY\\한글 폴더\\tool.exe");
+    f.focus_input(index);
+    f.replace(index, "C:\\FAKE-ONLY\\한글 폴더\\tool.exe");
     assert!(!f.sandbox.file().exists());
     f.key("enter");
     let saved = fs::read_to_string(f.sandbox.file()).unwrap();
     assert!(saved.contains("한글 폴더"));
     assert!(!saved.contains("\\u"));
-    f.replace(0, "C:\\FAKE-ONLY\\다른 파일.exe");
+    f.replace(index, "C:\\FAKE-ONLY\\다른 파일.exe");
     let panel = f.panel();
     f.cx.update(|window, cx| {
         let panel = panel.read(cx);
-        assert!(panel.dirty[0], "replacement must be a draft");
+        assert!(panel.dirty[index], "replacement must be a draft");
         assert!(
-            panel.inputs[0].read(cx).focus_handle(cx).is_focused(window),
+            panel.inputs[index]
+                .read(cx)
+                .focus_handle(cx)
+                .is_focused(window),
             "input must have focus before blur"
         );
     });
@@ -230,8 +238,8 @@ fn committed_path_enter_blur_empty_escape_and_ime_have_distinct_effects() {
             .unwrap()
             .contains("다른 파일")
     );
-    f.focus_input(0);
-    f.replace(0, "C:\\FAKE-ONLY\\취소.exe");
+    f.focus_input(index);
+    f.replace(index, "C:\\FAKE-ONLY\\취소.exe");
     f.key("escape");
     f.focus_button(1);
     assert!(
@@ -239,19 +247,19 @@ fn committed_path_enter_blur_empty_escape_and_ime_have_distinct_effects() {
             .unwrap()
             .contains("취소")
     );
-    f.focus_input(0);
-    f.replace(0, "");
+    f.focus_input(index);
+    f.replace(index, "");
     f.key("enter");
-    assert_eq!(f.snapshot().item(SettingKey::Hilbench), &ItemState::Empty);
-    f.replace(0, "C:\\FAKE-ONLY\\");
-    let input = f.input(0);
+    assert_eq!(f.snapshot().item(key), &ItemState::Empty);
+    f.replace(index, "C:\\FAKE-ONLY\\");
+    let input = f.input(index);
     f.cx.update(|window, cx| {
         input.update(cx, |input, cx| {
             input.replace_and_mark_text_in_range(None, "한", Some(1..1), window, cx)
         })
     });
     f.key("enter");
-    assert_eq!(f.snapshot().item(SettingKey::Hilbench), &ItemState::Empty);
+    assert_eq!(f.snapshot().item(key), &ItemState::Empty);
     f.cx.update(|window, cx| {
         input.update(cx, |input, cx| {
             input.replace_text_in_range(None, "한.exe", window, cx)
@@ -263,6 +271,107 @@ fn committed_path_enter_blur_empty_escape_and_ime_have_distinct_effects() {
             .unwrap()
             .contains("한.exe")
     );
+}
+
+#[test]
+fn cli_row_uses_model_verdict_and_exposes_help_rejection_and_reset() {
+    let mut f = Fixture::new(None);
+    f.command(SettingsCommand::Reload);
+    let node = f.sandbox.0.join("node.exe");
+    let entry = f.sandbox.0.join("entry.js");
+    let cli = f.sandbox.0.join("가짜 CLI.EXE");
+    for path in [&node, &entry, &cli] {
+        fs::write(path, b"fake; do not execute").unwrap();
+    }
+    for (key, path) in [
+        (SettingKey::CodexNode, &node),
+        (SettingKey::CodexEntry, &entry),
+    ] {
+        f.command(SettingsCommand::Set(
+            key,
+            Some(SettingValue::Path(path.to_str().unwrap().into())),
+        ));
+    }
+    let panel = f.panel();
+    f.cx.update(|_, cx| {
+        let text = &panel.read(cx).presentation.codex.text;
+        assert!(text.contains("Codex 사용 불가"));
+        assert!(text.contains("CLI 실행 파일: 사용 불가(비어 있음)"));
+        assert!(!text.contains("node.exe:"));
+        assert!(!text.contains("진입 파일:"));
+    });
+    f.focus_input(4);
+    let selectors = [
+        "settings-row-codex_node_path",
+        "settings-row-codex_entry_path",
+        "settings-row-codex_cli_path",
+        "settings-row-copilot_path",
+    ];
+    let positions: Vec<_> = selectors
+        .into_iter()
+        .map(|selector| f.cx.debug_bounds(selector).unwrap().origin.y)
+        .collect();
+    assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
+    let help = presentation::path_help(SettingKey::CodexCli);
+    for expected in [
+        "다음에 띄우는 에이전트부터",
+        "진행 중인 대화는 그대로",
+        "비었을 때 Codex 사용 불가",
+        "탐색 없음",
+        "CODEX_PATH",
+        "연동 미검증",
+    ] {
+        assert!(help.contains(expected));
+    }
+    f.replace(4, cli.to_str().unwrap());
+    f.key("enter");
+    assert_eq!(
+        f.snapshot().codex_availability(),
+        CodexAvailability::FilesPresent
+    );
+    f.cx.update(|_, cx| {
+        let panel = panel.read(cx);
+        assert_eq!(
+            panel.presentation.codex.text.as_ref(),
+            "Codex 세 파일 있음 · 실행해 보지 않았다"
+        );
+        assert!(panel.presentation.paths[4].text.contains("파일 있음"));
+    });
+    let saved = fs::read(f.sandbox.file()).unwrap();
+    f.replace(4, "C:\\FAKE-ONLY\\bad.cmd");
+    f.key("enter");
+    assert!(f.status().contains(".exe 파일만 허용"));
+    assert!(f.status().contains("bad.cmd"));
+    assert_eq!(fs::read(f.sandbox.file()).unwrap(), saved);
+    f.key("escape");
+    let input = f.input(4);
+    f.cx.update(|_, cx| assert_eq!(input.read(cx).value(), cli.to_str().unwrap()));
+    f.replace(4, "first\nsecond");
+    f.cx.update(|_, cx| assert!(panel.read(cx).input_error.is_some()));
+    assert_eq!(fs::read(f.sandbox.file()).unwrap(), saved);
+    // The sixth path must remain Copilot despite appending CLI to item indices.
+    f.focus_input(5);
+    f.replace(5, "C:\\FAKE-ONLY\\copilot.exe");
+    f.key("enter");
+    assert_eq!(
+        f.snapshot().item(SettingKey::Copilot),
+        &ItemState::Value(SettingValue::Path("C:\\FAKE-ONLY\\copilot.exe".into()))
+    );
+    f.focus_button(15); // CLI's existing-style per-row reset control.
+    f.key("enter");
+    assert_eq!(f.snapshot().item(SettingKey::CodexCli), &ItemState::Empty);
+    assert!(
+        !fs::read_to_string(f.sandbox.file())
+            .unwrap()
+            .contains("codex_cli_path")
+    );
+    fs::remove_file(node).unwrap();
+    f.command(SettingsCommand::Reload);
+    f.cx.update(|_, cx| {
+        let text = &panel.read(cx).presentation.codex.text;
+        assert!(text.contains("node.exe: 사용 불가(파일 없음)"));
+        assert!(text.contains("CLI 실행 파일: 사용 불가(비어 있음)"));
+    });
 }
 
 #[test]
@@ -341,11 +450,12 @@ fn font_boundaries_invalid_steps_tab_cycle_and_unknown_virtualization() {
         assert_eq!(panel.unknown.read(cx).count(), 1000);
         assert!(panel.unknown.read(cx).frame().constructed < 30);
     });
-    // 16 buttons + 5 inputs + one virtual list. Region boundaries are skipped.
+    // 17 buttons + 6 inputs + one virtual list. Region boundaries are skipped.
     f.focus_button(0);
     let header = f.cx.debug_bounds("settings-header").unwrap();
     let mut seen = std::collections::HashSet::new();
-    for _ in 0..22 {
+    let mut input_order = Vec::new();
+    for _ in 0..24 {
         f.cx.update(|window, cx| {
             let panel = panel.read(cx);
             for (i, handle) in panel.focus.iter().enumerate() {
@@ -355,16 +465,28 @@ fn font_boundaries_invalid_steps_tab_cycle_and_unknown_virtualization() {
             }
             for (i, input) in panel.inputs.iter().enumerate() {
                 if input.read(cx).focus_handle(cx).is_focused(window) {
-                    seen.insert(16 + i);
+                    seen.insert(17 + i);
+                    input_order.push(SettingKey::PATHS[i]);
                 }
             }
             if panel.unknown.read(cx).focus_handle(cx).is_focused(window) {
-                seen.insert(21);
+                seen.insert(23);
             }
         });
         f.key("tab");
     }
-    assert_eq!(seen.len(), 22);
+    assert_eq!(seen.len(), 24);
+    assert_eq!(
+        input_order,
+        [
+            SettingKey::Hilbench,
+            SettingKey::Claude,
+            SettingKey::CodexNode,
+            SettingKey::CodexEntry,
+            SettingKey::CodexCli,
+            SettingKey::Copilot
+        ]
+    );
     assert_eq!(f.cx.debug_bounds("settings-header").unwrap(), header);
     f.cx.update(|window, cx| assert!(panel.read(cx).focus[0].is_focused(window)));
 }
