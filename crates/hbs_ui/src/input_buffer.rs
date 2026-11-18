@@ -2,7 +2,7 @@
 // task/T004-ime-input, 83c7f252988538014955ff788bc7954438a1b53b,
 // spikes/ime/src/buffer.rs (original project code). See ../NOTICE.md.
 // Selection now has an anchor and a caret. Editing uses Unicode scalar boundaries.
-use std::{fmt, ops::Range};
+use std::{borrow::Cow, fmt, ops::Range};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InputError {
@@ -13,6 +13,7 @@ pub enum InputError {
     Disabled,
     Composing,
     CompositionRange,
+    TooLarge { limit: usize },
 }
 
 impl fmt::Display for InputError {
@@ -25,6 +26,9 @@ impl fmt::Display for InputError {
             Self::Disabled => "비활성 입력창은 편집할 수 없습니다",
             Self::Composing => "조합 중에는 이 편집을 할 수 없습니다",
             Self::CompositionRange => "기존 조합과 다른 범위의 조합 요청입니다",
+            Self::TooLarge { limit } => {
+                return write!(f, "입력은 {limit}바이트를 넘을 수 없습니다");
+            }
         })
     }
 }
@@ -42,9 +46,18 @@ pub(crate) struct InputBuffer {
     anchor: usize,
     caret: usize,
     composition: Option<Composition>,
+    // None retains the original single-line contract. Multiline callers choose
+    // a fixed code limit; both committed text and the displayed preedit fit it.
+    max_bytes: Option<usize>,
 }
 
 impl InputBuffer {
+    pub fn multiline(max_bytes: usize) -> Self {
+        Self {
+            max_bytes: Some(max_bytes),
+            ..Self::default()
+        }
+    }
     pub fn text(&self) -> &str {
         &self.text
     }
@@ -96,11 +109,11 @@ impl InputBuffer {
         Ok(())
     }
     pub fn set_value(&mut self, text: &str) -> Result<(), InputError> {
-        single_line(text)?;
-        self.text = text.to_owned();
-        self.composition = None;
+        let text = self.prepare(text)?;
         self.anchor = text.len();
         self.caret = text.len();
+        self.text = text.into_owned();
+        self.composition = None;
         Ok(())
     }
     fn target(&self, range: Option<Range<usize>>) -> Result<Range<usize>, InputError> {
@@ -110,9 +123,10 @@ impl InputBuffer {
         }
     }
     pub fn replace(&mut self, range: Option<Range<usize>>, text: &str) -> Result<(), InputError> {
-        single_line(text)?;
+        let text = self.prepare(text)?;
         let target = self.target(range)?;
-        self.text.replace_range(target.clone(), text);
+        self.check_replacement_size(&target, text.len())?;
+        self.text.replace_range(target.clone(), &text);
         self.caret = target.start + text.len();
         self.anchor = self.caret;
         self.composition = None;
@@ -124,18 +138,27 @@ impl InputBuffer {
         text: &str,
         selected: Option<Range<usize>>,
     ) -> Result<(), InputError> {
-        single_line(text)?;
+        // Native selection offsets refer to the supplied (not normalized)
+        // preedit. Validate UTF-16 first, then translate any collapsed CRLF.
+        let prepared = self.prepare(text)?;
         let target = self.target(range)?;
         let selected = match selected {
             Some(range) => utf16_range(text, range)?,
             None => text.len()..text.len(),
         };
+        let selected = if self.max_bytes.is_some() {
+            normalized_len(&text[..selected.start])..normalized_len(&text[..selected.end])
+        } else {
+            selected
+        };
+        let text = prepared;
+        self.check_replacement_size(&target, text.len())?;
         let original = match &self.composition {
             Some(mark) if mark.range == target => mark.original.clone(),
             Some(_) => return Err(InputError::CompositionRange),
             None => self.text[target.clone()].to_owned(),
         };
-        self.text.replace_range(target.clone(), text);
+        self.text.replace_range(target.clone(), &text);
         self.anchor = target.start + selected.start;
         self.caret = target.start + selected.end;
         self.composition = Some(Composition {
@@ -213,6 +236,57 @@ impl InputBuffer {
         }
         Ok(())
     }
+
+    fn check_replacement_size(
+        &self,
+        target: &Range<usize>,
+        added: usize,
+    ) -> Result<(), InputError> {
+        if let Some(limit) = self.max_bytes
+            && added > limit.saturating_sub(self.text.len() - target.len())
+        {
+            return Err(InputError::TooLarge { limit });
+        }
+        Ok(())
+    }
+
+    fn prepare<'a>(&self, text: &'a str) -> Result<Cow<'a, str>, InputError> {
+        let Some(limit) = self.max_bytes else {
+            single_line(text)?;
+            return Ok(Cow::Borrowed(text));
+        };
+        let len = normalized_len(text);
+        if len > limit {
+            return Err(InputError::TooLarge { limit });
+        }
+        if !text.contains('\r') {
+            return Ok(Cow::Borrowed(text));
+        }
+        // Check the normalized size before allocating; a rejected clipboard
+        // payload never causes an allocation proportional to its raw size.
+        let mut normalized = String::with_capacity(len);
+        let mut chars = text.chars().peekable();
+        while let Some(ch) = chars.next() {
+            if ch == '\r' {
+                normalized.push('\n');
+                if chars.peek() == Some(&'\n') {
+                    chars.next();
+                }
+            } else {
+                normalized.push(ch);
+            }
+        }
+        Ok(Cow::Owned(normalized))
+    }
+}
+
+fn normalized_len(text: &str) -> usize {
+    text.len()
+        - text
+            .as_bytes()
+            .windows(2)
+            .filter(|pair| *pair == b"\r\n")
+            .count()
 }
 
 pub(crate) fn single_line(text: &str) -> Result<(), InputError> {
@@ -250,6 +324,115 @@ fn utf16_to_byte(text: &str, requested: usize) -> Result<usize, InputError> {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn multiline_normalizes_only_line_endings_and_checks_result_size() {
+        let mut b = InputBuffer::multiline(12);
+        b.set_value("A\r\n한\r😀\t\0").unwrap();
+        assert_eq!(b.text(), "A\n한\n😀\t\0");
+        assert_eq!(b.value().len(), 12);
+        assert_eq!(b.selected_utf16(), 8..8);
+        let saved = b.clone();
+        assert_eq!(
+            b.replace(None, "X"),
+            Err(InputError::TooLarge { limit: 12 })
+        );
+        assert_eq!(b, saved);
+        assert_eq!(
+            b.set_value("abcdefghijkl\r\n"),
+            Err(InputError::TooLarge { limit: 12 })
+        );
+        assert_eq!(b, saved);
+        // The replacement removes the selected byte count before applying the
+        // limit. CRLF contributes one byte, not the two bytes in the payload.
+        b.replace(Some(0..1), "\r\n").unwrap();
+        assert_eq!(b.value(), "\n\n한\n😀\t\0");
+        b.set_value("\r\n".repeat(12).as_str()).unwrap();
+        assert_eq!(b.value(), "\n".repeat(12));
+    }
+
+    #[test]
+    fn multiline_preedit_maps_native_selection_after_lf_normalization() {
+        let mut b = InputBuffer::multiline(64);
+        b.set_value("abc\nA😀한Z").unwrap();
+        b.mark(Some(7..8), "글\r\n😀", Some(3..5)).unwrap();
+        assert_eq!(b.text(), "abc\nA😀글\n😀Z");
+        assert_eq!(b.value(), "abc\nA😀한Z");
+        assert_eq!(b.marked_utf16(), Some(7..11));
+        assert_eq!(b.selected_utf16(), 9..11);
+        let saved = b.clone();
+        assert_eq!(
+            b.mark(None, "글\r\n😀", Some(4..5)),
+            Err(InputError::SplitSurrogate)
+        );
+        assert_eq!(b, saved);
+        b.mark(None, "한", Some(1..1)).unwrap();
+        assert_eq!(b.marked_utf16(), Some(7..8));
+        assert_eq!(b.selected_utf16(), 8..8);
+        b.unmark();
+        b.unmark();
+        assert_eq!(b.value(), "abc\nA😀한Z");
+        b.mark(Some(8..8), "글", None).unwrap();
+        b.mark(None, "", None).unwrap();
+        assert!(!b.composing());
+        assert_eq!(b.value(), "abc\nA😀한Z");
+    }
+
+    #[test]
+    fn multiline_size_errors_preserve_preedit_selection_and_value() {
+        let mut b = InputBuffer::multiline(12);
+        b.set_value("abc\n한").unwrap();
+        b.mark(Some(4..5), "😀", Some(0..2)).unwrap();
+        let saved = b.clone();
+        for text in ["한한한", "😀😀x", "abcdefghi", "\r\n".repeat(9).as_str()] {
+            assert_eq!(
+                b.replace(None, text),
+                Err(InputError::TooLarge { limit: 12 })
+            );
+            assert_eq!(b, saved);
+            assert_eq!(
+                b.mark(None, text, None),
+                Err(InputError::TooLarge { limit: 12 })
+            );
+            assert_eq!(b, saved);
+        }
+        b.replace(None, "😀😀").unwrap();
+        assert_eq!(b.value().len(), 12);
+        assert_eq!(b.value(), "abc\n😀😀");
+    }
+
+    #[test]
+    fn multiline_ranges_round_trip_and_failed_edits_are_atomic() {
+        for text in ["", "\n", "한\n😀", "A\r\n한\r😀Z", "\r\n\r\n"] {
+            let mut base = InputBuffer::multiline(16);
+            base.set_value(text).unwrap();
+            for byte in 0..=base.text().len() {
+                if base.text().is_char_boundary(byte) {
+                    let utf16 = base.range_to_utf16(byte..byte).unwrap();
+                    assert_eq!(base.range_from_utf16(utf16), Ok(byte..byte));
+                }
+            }
+            let offsets: Vec<_> = (0..=base.text().encode_utf16().count() + 1)
+                .chain([usize::MAX])
+                .collect();
+            for &start in &offsets {
+                for &end in &offsets {
+                    for inserted in ["글\r\n😀", "\r", "abcdefghijklmnopq"] {
+                        let mut b = base.clone();
+                        if b.replace(Some(start..end), inserted).is_err() {
+                            assert_eq!(b, base);
+                        }
+                        let mut b = base.clone();
+                        if b.mark(Some(start..end), inserted, Some(start..end))
+                            .is_err()
+                        {
+                            assert_eq!(b, base);
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn utf16_overlay_rejection_and_idempotent_commit() {

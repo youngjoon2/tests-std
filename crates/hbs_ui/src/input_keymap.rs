@@ -7,6 +7,14 @@ use std::collections::BTreeSet;
 
 pub const TEXT_INPUT_CONTEXT: &str = "HbsTextInput";
 pub const TEXT_INPUT_COMPOSING_CONTEXT: &str = "HbsTextInput && composing";
+pub const TEXT_AREA_CONTEXT: &str = "HbsTextArea";
+const AREA_EDIT_KEYS: [&str; 5] = [
+    "shift-enter",
+    "ctrl-home",
+    "ctrl-end",
+    "ctrl-shift-home",
+    "ctrl-shift-end",
+];
 const EDIT_KEYS: [&str; 24] = [
     "enter",
     "escape",
@@ -84,6 +92,9 @@ pub fn install_text_input_keymap(cx: &mut App) -> Result<(), String> {
     // listener delegates to native IME instead of stopping propagation.
     bindings
         .extend(EDIT_KEYS.map(|key| KeyBinding::new(key, NoAction {}, Some(TEXT_INPUT_CONTEXT))));
+    bindings.extend(
+        AREA_EDIT_KEYS.map(|key| KeyBinding::new(key, NoAction {}, Some(TEXT_AREA_CONTEXT))),
+    );
     cx.bind_keys(bindings);
     cx.set_global(Installed);
     Ok(())
