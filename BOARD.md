@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-18 09:28 | Instruction-Rev: 13 | main@b5575f9 | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-18 09:36 | Instruction-Rev: 13 | main@b5575f9 | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
@@ -27,7 +27,7 @@ updated: 2026-11-18 09:28 | Instruction-Rev: 13 | main@b5575f9 | origin: 동기 
 | reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | 초안 담당. A4 실행 줄 초안(09:2x) | - |
 | reviewer-hbstudio-3 | claude | w1:p9 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-3`) | UI(dev-b) 짝. T077 r2 리뷰(08:0x 재실행 허용을 전했다). 다음: T079, 조립 2차 | - |
 | reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | 코어(dev-a) 짝. T094 리뷰 중 | - |
-| dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | 쉰다(T096 보고). 다음: A4 실행 줄(초안 부탁, T096 병합 뒤) | - |
+| dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | 쉰다(T096 보고). 다음: A4 실행 줄(초안 있음. T096 병합과 docs-a4 묶음 뒤) | - |
 | dev-b | codex | w1:p4 | D:\hbstudio-wt\dev-b | 쉰다(22:1x. T080 보고). 조립 2차는 T077 병합 뒤(메모리를 아끼려고 그사이 새 일을 주지 않는다) | - |
 | dev-c, dev-d | codex | w1:p7, w1:p8 | worktree만 만들어 두었다 | 쓰지 않는다(결정 대기 8) | - |
 
