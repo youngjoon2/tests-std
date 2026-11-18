@@ -108,7 +108,10 @@ impl Fixture {
             local_app_data: Ok(sandbox.0.join("fake-local")),
         };
         let mut app = TestAppContext::single();
-        app.update(|cx| install_text_input_keymap(cx).unwrap()); // no view keymap is needed
+        app.update(|cx| {
+            install_keymap(cx);
+            install_text_input_keymap(cx).unwrap();
+        });
         let window = app.open_window(size(px(1000.), px(850.)), |window, cx| {
             let service = cx.new(|cx| SettingsService::new(locations, cx));
             let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
@@ -157,19 +160,88 @@ impl Fixture {
         self.cx
             .update(|_, cx| self.root.read(cx).status.read(cx).text().into())
     }
-    fn focus_button(&mut self, index: usize) {
+    fn focus_navigation(&mut self, category: Category) {
         let panel = self.panel();
         self.cx.update(|window, cx| {
-            let handle = panel.read(cx).focus[index].clone();
+            let index = Category::ALL
+                .iter()
+                .position(|value| *value == category)
+                .unwrap();
+            let handle = panel.read(cx).navigation[index].clone();
+            window.focus(&handle, cx);
+        });
+        self.draw();
+    }
+    fn select_category(&mut self, category: Category) {
+        let panel = self.panel();
+        let selected = self.cx.update(|_, cx| {
+            let panel = panel.read(cx);
+            panel.category == category && panel.query.is_empty()
+        });
+        if !selected {
+            self.focus_navigation(category);
+            self.key("enter");
+        }
+    }
+    fn focus_theme(&mut self) {
+        self.select_category(Category::Appearance);
+        let panel = self.panel();
+        self.cx.update(|window, cx| {
+            let handle = panel.read(cx).theme.read(cx).focus_handle();
+            window.focus(&handle, cx);
+        });
+        self.draw();
+    }
+    fn choose_theme(&mut self, theme: SettingsTheme) {
+        self.focus_theme();
+        self.key("enter");
+        self.key("home");
+        match theme {
+            SettingsTheme::System => {}
+            SettingsTheme::Light => self.key("down"),
+            SettingsTheme::Dark => self.key("end"),
+        }
+        self.key("enter");
+    }
+    fn focus_default(&mut self, key: SettingKey) {
+        self.select_category(if key.is_path() {
+            Category::Integration
+        } else {
+            Category::Appearance
+        });
+        let panel = self.panel();
+        self.cx.update(|window, cx| {
+            let handle = panel.read(cx).defaults[key.index()].clone();
+            window.focus(&handle, cx);
+        });
+        self.draw();
+    }
+    fn focus_step(&mut self, key: SettingKey, delta: i32) {
+        self.select_category(Category::Appearance);
+        let font = match key {
+            SettingKey::UiFont => 0,
+            SettingKey::ContentFont => 1,
+            _ => panic!("font step requires a font setting"),
+        };
+        let step = match delta {
+            -1 => 0,
+            1 => 1,
+            _ => panic!("font step must be one pixel"),
+        };
+        let panel = self.panel();
+        self.cx.update(|window, cx| {
+            let handle = panel.read(cx).steps[font * 2 + step].clone();
             window.focus(&handle, cx);
         });
         self.draw();
     }
     fn input(&mut self, index: usize) -> Entity<TextInput> {
         let panel = self.panel();
-        self.cx.update(|_, cx| panel.read(cx).inputs[index].clone())
+        self.cx
+            .update(|_, cx| panel.read(cx).inputs[index + 2].clone())
     }
     fn focus_input(&mut self, index: usize) {
+        self.select_category(Category::Integration);
         let input = self.input(index);
         self.cx
             .update(|window, cx| window.focus(&input.read(cx).focus_handle(cx), cx));
@@ -205,9 +277,9 @@ fn panel_loading_defaults_read_values_and_keyboard_theme_save() {
     let original = fs::read(f.sandbox.file()).unwrap();
     // Construction/read/programmatic set_value never count as a user edit.
     f.focus_input(0);
-    f.focus_button(1);
+    f.focus_theme();
     assert_eq!(fs::read(f.sandbox.file()).unwrap(), original);
-    f.key("enter");
+    f.choose_theme(SettingsTheme::System);
     assert_eq!(f.snapshot().theme(), SettingsTheme::System);
     assert_eq!(f.snapshot().save, SaveState::Saved);
     f.command(SettingsCommand::Reload);
@@ -234,16 +306,16 @@ fn exercise_committed_path(index: usize, key: SettingKey) {
     let panel = f.panel();
     f.cx.update(|window, cx| {
         let panel = panel.read(cx);
-        assert!(panel.dirty[index], "replacement must be a draft");
+        assert!(panel.dirty[index + 2], "replacement must be a draft");
         assert!(
-            panel.inputs[index]
+            panel.inputs[index + 2]
                 .read(cx)
                 .focus_handle(cx)
                 .is_focused(window),
             "input must have focus before blur"
         );
     });
-    f.focus_button(1);
+    f.focus_default(key);
     assert!(
         fs::read_to_string(f.sandbox.file())
             .unwrap()
@@ -252,7 +324,7 @@ fn exercise_committed_path(index: usize, key: SettingKey) {
     f.focus_input(index);
     f.replace(index, "C:\\FAKE-ONLY\\취소.exe");
     f.key("escape");
-    f.focus_button(1);
+    f.focus_default(key);
     assert!(
         !fs::read_to_string(f.sandbox.file())
             .unwrap()
@@ -409,7 +481,7 @@ fn cli_row_saves_non_exe_and_exposes_model_unavailability_help_and_reset() {
         f.snapshot().item(SettingKey::Copilot),
         &ItemState::Value(SettingValue::Path("C:\\FAKE-ONLY\\copilot.exe".into()))
     );
-    f.focus_button(15); // CLI's existing-style per-row reset control.
+    f.focus_default(SettingKey::CodexCli);
     f.key("enter");
     assert_eq!(f.snapshot().item(SettingKey::CodexCli), &ItemState::Empty);
     assert!(
@@ -510,22 +582,20 @@ fn status_item_exposes_invalid_broken_conflict_unavailable_and_unsaved() {
     f.sandbox.write("{bad");
     f.command(SettingsCommand::Reload);
     assert!(f.status().contains("깨진 설정 파일"));
-    f.focus_button(2);
+    f.focus_default(SettingKey::Theme);
     f.key("enter");
     assert_eq!(fs::read_to_string(f.sandbox.file()).unwrap(), "{bad");
     f.sandbox.write("{\"theme\":\"light\"}");
     f.command(SettingsCommand::Reload);
     f.sandbox.write("{\"theme\":\"dark\"}");
-    f.focus_button(1);
-    f.key("enter");
+    f.choose_theme(SettingsTheme::System);
     assert!(f.status().contains("파일이 밖에서 바뀜"));
     assert_eq!(f.snapshot().theme(), SettingsTheme::Dark);
     let permissions = fs::metadata(f.sandbox.file()).unwrap().permissions();
     let mut readonly = permissions.clone();
     readonly.set_readonly(true);
     fs::set_permissions(f.sandbox.file(), readonly).unwrap();
-    f.focus_button(2);
-    f.key("enter");
+    f.choose_theme(SettingsTheme::Light);
     assert!(f.status().contains("저장 안 됨"));
     assert_eq!(f.snapshot().theme(), SettingsTheme::Light);
     fs::set_permissions(f.sandbox.file(), permissions).unwrap();
@@ -542,77 +612,103 @@ fn font_boundaries_invalid_steps_tab_cycle_and_unknown_virtualization() {
     let mut f = Fixture::new(Some("{\"ui_font_size\":12,\"buffer_font_size\":24}"));
     f.command(SettingsCommand::Reload);
     let initial = fs::read(f.sandbox.file()).unwrap();
-    f.focus_button(5);
+    f.focus_step(SettingKey::UiFont, -1);
     f.key("enter");
-    f.focus_button(9);
+    f.focus_step(SettingKey::ContentFont, 1);
     f.key("enter");
     assert_eq!(fs::read(f.sandbox.file()).unwrap(), initial);
-    f.focus_button(6);
+    f.focus_step(SettingKey::UiFont, 1);
     f.key("enter");
     assert_eq!(f.snapshot().font(SettingKey::UiFont), 13);
     f.sandbox.write("{\"ui_font_size\":11}");
     f.command(SettingsCommand::Reload);
-    f.focus_button(6);
+    f.focus_step(SettingKey::UiFont, 1);
     f.key("enter");
     assert_eq!(
         fs::read_to_string(f.sandbox.file()).unwrap(),
         "{\"ui_font_size\":11}"
     );
-    f.focus_button(7);
+    f.focus_default(SettingKey::UiFont);
     f.key("enter");
     assert_eq!(f.snapshot().font(SettingKey::UiFont), 16);
     let text = format!(
         "{{{}}}",
-        (0..1000)
+        (0..4000)
             .map(|i| format!("\"unknown{i}\":\"한글{i}\""))
             .collect::<Vec<_>>()
             .join(",")
     );
     f.sandbox.write(&text);
     f.command(SettingsCommand::Reload);
+    f.select_category(Category::File);
     let panel = f.panel();
     f.cx.update(|_, cx| {
         let panel = panel.read(cx);
-        assert_eq!(panel.unknown.read(cx).count(), 1000);
-        assert!(panel.unknown.read(cx).frame().constructed < 30);
+        assert_eq!(panel.unknown.read(cx).count(), 4000);
+        let constructed = panel.unknown.read(cx).frame().constructed;
+        assert!(constructed > 0 && constructed < 40);
     });
-    // 17 buttons + 6 inputs + one virtual list. Region boundaries are skipped.
-    f.focus_button(0);
+    // File category: search, three category buttons, reload, virtual list.
+    assert_tab_cycle(&mut f, 6, &[]);
+    f.select_category(Category::Integration);
+    // Integration: search, three category buttons, six inputs and six resets.
+    assert_tab_cycle(&mut f, 16, &SettingKey::PATHS);
+}
+
+fn assert_tab_cycle(f: &mut Fixture, count: usize, expected_paths: &[SettingKey]) {
+    let panel = f.panel();
+    f.cx.update(|window, cx| {
+        window.focus(&panel.read(cx).search.read(cx).focus_handle(cx), cx);
+    });
+    f.draw();
     let header = f.cx.debug_bounds("settings-header").unwrap();
     let mut seen = std::collections::HashSet::new();
     let mut input_order = Vec::new();
-    for _ in 0..24 {
+    for _ in 0..count {
         f.cx.update(|window, cx| {
             let panel = panel.read(cx);
-            for (i, handle) in panel.focus.iter().enumerate() {
+            if panel.search.read(cx).focus_handle(cx).is_focused(window) {
+                seen.insert(0);
+            }
+            for (i, handle) in panel.navigation.iter().enumerate() {
                 if handle.is_focused(window) {
-                    seen.insert(i);
+                    seen.insert(1 + i);
+                }
+            }
+            for (i, handle) in panel.defaults.iter().enumerate() {
+                if handle.is_focused(window) {
+                    seen.insert(10 + i);
                 }
             }
             for (i, input) in panel.inputs.iter().enumerate() {
                 if input.read(cx).focus_handle(cx).is_focused(window) {
-                    seen.insert(17 + i);
-                    input_order.push(SettingKey::PATHS[i]);
+                    seen.insert(30 + i);
+                    input_order.push(INPUT_KEYS[i]);
                 }
             }
+            if panel.reload.is_focused(window) {
+                seen.insert(50);
+            }
             if panel.unknown.read(cx).focus_handle(cx).is_focused(window) {
-                seen.insert(23);
+                seen.insert(51);
             }
         });
         f.key("tab");
     }
-    assert_eq!(seen.len(), 24);
-    assert_eq!(
-        input_order,
-        [
-            SettingKey::Hilbench,
-            SettingKey::Claude,
-            SettingKey::CodexNode,
-            SettingKey::CodexEntry,
-            SettingKey::CodexCli,
-            SettingKey::Copilot
-        ]
-    );
+    assert_eq!(seen.len(), count);
+    assert_eq!(input_order, expected_paths);
     assert_eq!(f.cx.debug_bounds("settings-header").unwrap(), header);
-    f.cx.update(|window, cx| assert!(panel.read(cx).focus[0].is_focused(window)));
+    f.cx.update(|window, cx| {
+        assert!(
+            panel
+                .read(cx)
+                .search
+                .read(cx)
+                .focus_handle(cx)
+                .is_focused(window)
+        );
+    });
 }
+
+#[path = "window_tests.rs"]
+mod window_tests;

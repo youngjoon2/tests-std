@@ -4,7 +4,7 @@
 use gpui::{prelude::*, *};
 use hbs_project::settings::{SettingsCommand, SettingsLocations, SettingsService};
 use hbs_ui::{UiAppearance, focus_scope, install_text_input_keymap};
-use hbs_view_settings::{SettingsPanel, SettingsStatus};
+use hbs_view_settings::{SettingsPanel, SettingsStatus, install_keymap};
 use std::path::{Path, PathBuf};
 const TITLE: &str = "개발용 견본 — 실제 설정 파일이 아님";
 fn roots(executable: &Path) -> Result<(PathBuf, SettingsLocations), &'static str> {
@@ -57,6 +57,7 @@ fn main() {
     };
     let banner = format!("{TITLE} · {}", base.display());
     gpui_platform::application().run(move |cx| {
+        install_keymap(cx);
         if let Err(error) = install_text_input_keymap(cx) {
             eprintln!("입력 초기화: {error}");
             cx.quit();
@@ -95,7 +96,7 @@ fn main() {
                     });
                     let status = cx.new(|cx| SettingsStatus::new(service, appearance.clone(), cx));
                     let focus = cx.focus_handle();
-                    window.focus(&focus, cx);
+                    window.focus(&panel.read(cx).focus_handle(cx), cx);
                     Example {
                         appearance,
                         panel,
