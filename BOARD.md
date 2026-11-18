@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-18 18:26 | Instruction-Rev: 13 | main@5562b1b | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-18 18:30 | Instruction-Rev: 13 | main@5562b1b | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
@@ -24,7 +24,7 @@ updated: 2026-11-18 18:26 | Instruction-Rev: 13 | main@5562b1b | origin: 동기 
 | 세션 | 종류 | pane | 작업 폴더 | 지금 | last_seq |
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
-| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | 초안 담당. AI-1b 키트 여러 줄 입력 초안(18:3x) | - |
+| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | 초안 담당. AI-1b 초안 끝(18:4x). 대기 | - |
 | reviewer-hbstudio-3 | claude | w1:p9 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-3`) | UI(dev-b) 짝. T108을 지켜본다 | - |
 | reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | 코어(dev-a) 짝. T107을 지켜본다 | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T109 r1 (AI-1a, 18:26). T107은 리뷰 중 | 2296 |
@@ -38,7 +38,7 @@ updated: 2026-11-18 18:26 | Instruction-Rev: 13 | main@5562b1b | origin: 동기 
 | T107 | C1 hilbench 연결 모델 1차(`hbs_project`. 실행 서비스 열기, 상태 폴더 run-state, 명시적 연결과 끊김 이유, 같은 실행 파일의 capabilities로 대역 표시, 지식을 검사·디버그에 잇기. 결정 기록 55) | dev-a | 리뷰 중(r1 003ceb5, 18:19. reviewer-hbstudio-2 START) | task/T107-connect-model | 리뷰 → 병합 |
 | C2 | hilbench 연결 화면과 조립(상태 표시줄 연결 항목, 검사 패널의 사유 문구, 대역 점검표) | dev-b | C1 뒤 | - | C1과 조립 3차 병합 뒤 → 리뷰(reviewer-hbstudio-3, 전체) |
 | T109 | AI-1a 대화 모델의 화면용 표면(`hbs_agent`, `hbs_project` conversation. 타입 다시 내보내기, 사건 내용 해석, 턴별 합친 기록) | dev-a | 작업 중(18:26, 기준 5562b1b. 초안 reviewer-hbstudio-1) | task/T109-conversation-display | 보고 → 리뷰(reviewer-hbstudio-2, 전체) |
-| AI-1b | 키트의 여러 줄 입력(`hbs_ui`. Enter 보내기, Shift+Enter 줄바꿈, 조합 중 Enter는 확정만) | dev-b | 지시서 초안 부탁(reviewer-hbstudio-1) | - | T108 뒤 → 리뷰(reviewer-hbstudio-3, 전체) |
+| AI-1b | 키트의 여러 줄 입력(`hbs_ui`. Enter 보내기, Shift+Enter 줄바꿈, 조합 중 Enter는 확정만) | dev-b | 지시서 초안 있음(reviewer-hbstudio-1, `notes\drafts\ai-1b-multiline-brief.md`) | - | T108 뒤 → 리뷰(reviewer-hbstudio-3, 전체) |
 | AI-1c | AI 대화 패널 1차(뷰. 새 대화와 확인, 기록과 도구·권한 카드, 여러 줄 입력, 정지) | dev-a | T109와 AI-1b 뒤 | - | 리뷰(reviewer-hbstudio-2, 전체) |
 | M2-C2 | 슬롯 편집 화면 2부: 구조 명령(넣기·지우기·복제·이동·번호·새 슬롯/TC) | dev-b | 지시서 초안 있음(`notes\drafts\M2C2-brief.md`) | - | M2-C 뒤 → 리뷰(reviewer-hbstudio-3, 전체) |
 
