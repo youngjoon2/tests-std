@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-18 13:29 | Instruction-Rev: 13 | main@67b7a6c | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-18 13:38 | Instruction-Rev: 13 | main@67b7a6c | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
@@ -24,7 +24,7 @@ updated: 2026-11-18 13:29 | Instruction-Rev: 13 | main@67b7a6c | origin: 동기 
 | 세션 | 종류 | pane | 작업 폴더 | 지금 | last_seq |
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
-| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | 초안 담당. 실행 결과 모델 초안 끝(13:1x). 대기 | - |
+| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | 초안 담당. 감독 한도 시험 초안 끝(13:4x). 대기 | - |
 | reviewer-hbstudio-3 | claude | w1:p9 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-3`) | UI(dev-b) 짝. T100 r2 리뷰 중 | - |
 | reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | 코어(dev-a) 짝. T077 r2 리뷰 중(옮겨 받음). 다음: T101 | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T101 r1 (실행 결과 모델, 13:27) | 2026 |
@@ -36,6 +36,7 @@ updated: 2026-11-18 13:29 | Instruction-Rev: 13 | main@67b7a6c | origin: 동기 
 |---|---|---|---|---|---|
 | T077 | M2-A 슬롯 뷰 1차: 보이는 문서의 TC·슬롯 카드, 슬롯 머리와 행, 공유 선택(`hbs_view_slot`) | dev-b | 리뷰 대기(r2 3f0b1ca. 12:2x 사용자 지시로 리뷰어를 reviewer-hbstudio-2로 옮김, T099 r2 뒤. 결정 기록 53) | task/T077-slot-view | 리뷰(reviewer-hbstudio-2, 전체) → 병합 |
 | T101 | 실행 결과 모델 1차(`hbs_project`. 사용자가 고른 RESULT를 실행 기록에 잇고 SUMMARY→RESULT 상태, 원문의 네 구분, 행 잇기. 결과의 P4는 뒤) | dev-a | 작업 중(13:27, 기준 67b7a6c. 초안 reviewer-hbstudio-1) | task/T101-run-results | 보고 → 리뷰(reviewer-hbstudio-2, 전체. T077 뒤) |
+| deadline | 감독 한도 시험이 CPU 둘 묶음과 부하에서 넘치지 않게(시험 코드만: `hbs_rpc`·대역의 감독. 진짜 멈춤은 잡는다) | dev-a | 지시서 초안 있음(reviewer-hbstudio-1, `notes\drafts\deadline-tests-brief.md`) | - | T101 뒤 → 리뷰(reviewer-hbstudio-2, 전체) |
 | M2-C | 슬롯 편집 화면 1부: 값 편집(행 칸, Params 쌍, 슬롯 창), 미리보기·반영·영향 화면, 실행 취소, 닫기 확인 연결 | dev-b | 지시서 초안 있음(reviewer-hbstudio-1, `notes\drafts\M2C-brief.md`) | - | 조립 2차 뒤 → 리뷰(reviewer-hbstudio-3, 전체) |
 | M2-C2 | 슬롯 편집 화면 2부: 구조 명령(넣기·지우기·복제·이동·번호·새 슬롯/TC) | dev-b | 지시서 초안 있음(`notes\drafts\M2C2-brief.md`) | - | M2-C 뒤 → 리뷰(reviewer-hbstudio-3, 전체) |
 | T100 | M2-D 명령 설명 패널 1차(`hbs_view_command`. KB 본문, 허용 키, 출처, 미검증 표시, 실패 카드 다시 시도. 실행 파일 등록은 조립 작업) | dev-b | 리뷰 중(r2 a7e43b5, 13:29. reviewer-hbstudio-3 START. brief-v2) | task/T100-command-panel | 리뷰 → 병합 |
