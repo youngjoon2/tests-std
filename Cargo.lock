@@ -2278,6 +2278,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbs_view_conversation"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "gpui",
+ "gpui_platform",
+ "hbs_project",
+ "hbs_ui",
+]
+
+[[package]]
 name = "hbs_view_diagram"
 version = "0.1.0"
 dependencies = [

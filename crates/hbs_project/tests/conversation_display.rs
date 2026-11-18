@@ -469,3 +469,241 @@ fn transcript_survives_raw_eviction_and_has_independent_visible_limits() {
     scene.h.close();
     scene.h.cx.run_until_parked();
 }
+
+#[test]
+fn added_error_displays_preserve_original_causes_and_paths() {
+    let location = LocationError {
+        path: Some("C:/FAKE/location".into()),
+        reason: "FAKE original location cause".into(),
+    };
+    for message in [
+        location.to_string(),
+        OpenFailure::Location(location).to_string(),
+    ] {
+        assert!(message.contains("FAKE original location cause"));
+        assert!(message.contains("FAKE/location"));
+    }
+    let without_path = LocationError {
+        path: None,
+        reason: "FAKE missing location".into(),
+    };
+    assert_eq!(
+        without_path.to_string(),
+        "대화 자리 오류: FAKE missing location"
+    );
+    let scene = fixture::Scene::new(true);
+    scene.open();
+    let Stage::OpenFailed(failure) = scene.h.snapshot().stage else {
+        panic!("expected open error")
+    };
+    let OpenFailure::Agent(original) = failure.as_ref() else {
+        panic!("expected agent error")
+    };
+    assert!(failure.to_string().contains(&original.to_string()));
+    assert!(failure.to_string().contains("스냅샷 경로(제거 확인 안 됨)"));
+    let start = agent::TurnStartError::ConversationUnavailable;
+    assert_eq!(
+        TurnFailure::Start(start.clone()).to_string(),
+        start.to_string()
+    );
+    let context = Arc::new(agent::ContextTurnError::Start(start));
+    assert_eq!(
+        TurnFailure::Context(context.clone()).to_string(),
+        context.to_string()
+    );
+}
+
+#[test]
+fn launch_descriptions_cover_each_variant_without_losing_invalid_setting_text() {
+    let problem = SettingsProblem::location("FAKE settings cause");
+    let input = InputProblem::Paths(vec![
+        PathProblem {
+            key: SettingKey::Claude,
+            state: PathState::Checking,
+            item: ItemState::Loading,
+        },
+        PathProblem {
+            key: SettingKey::CodexNode,
+            state: PathState::Unavailable {
+                path: Some("C:/FAKE/path".into()),
+                reason: "FAKE unavailable".into(),
+            },
+            item: ItemState::Invalid {
+                raw: "FAKE original value".into(),
+                problem: problem.clone(),
+            },
+        },
+        PathProblem {
+            key: SettingKey::CodexEntry,
+            state: PathState::Unavailable {
+                path: None,
+                reason: "FAKE absent".into(),
+            },
+            item: ItemState::FileError(problem.clone()),
+        },
+        PathProblem {
+            key: SettingKey::CodexCli,
+            state: PathState::FilePresent {
+                path: "C:/FAKE/file".into(),
+                default_location: false,
+            },
+            item: ItemState::Empty,
+        },
+    ]);
+    let text = unavailable_description(&Unavailable::Input(input));
+    for expected in [
+        "확인 중",
+        "FAKE/path",
+        "FAKE unavailable",
+        "FAKE original value",
+        "FAKE settings cause",
+        "FAKE absent",
+        "FAKE/file",
+    ] {
+        assert!(text.contains(expected), "{expected}");
+    }
+    assert_eq!(
+        InputProblem::Location(problem.clone()).to_string(),
+        problem.to_string()
+    );
+    assert!(
+        InputProblem::MissingPathState(SettingKey::Claude)
+            .to_string()
+            .contains("경로 판정 제공 안 됨")
+    );
+    let home = WorkspaceError {
+        path: "C:/FAKE/home".into(),
+        kind: WorkspaceErrorKind::NotDirectory,
+    };
+    assert!(unavailable_description(&Unavailable::Home(home.clone())).contains(&home.to_string()));
+    assert!(
+        unavailable_description(&Unavailable::InvalidMeta("FAKE metadata cause".into()))
+            .contains("FAKE metadata cause")
+    );
+    let undecided = Agent::Copilot
+        .resolve(launch_line::Inputs::<InputProblem> {
+            claude: Ok("C:/FAKE/file".into()),
+            codex: Err(InputProblem::MissingPathState(SettingKey::CodexCli)),
+            local_app_data: Ok("C:/FAKE/home".into()),
+        })
+        .unwrap_err();
+    let text = unavailable_description(&undecided);
+    assert!(text.contains("HC-244") && text.contains("미정") && text.contains("연동 미검증"));
+}
+
+#[test]
+fn close_summary_distinguishes_not_needed_finished_error_and_unreaped() {
+    let error = WorkspaceError {
+        path: "C:/FAKE/workspace".into(),
+        kind: WorkspaceErrorKind::NotOwned,
+    };
+    let mut report = agent::CloseReport {
+        workspace_path: "C:/FAKE/workspace".into(),
+        snapshot_path: "C:/FAKE/snapshot.json".into(),
+        process: agent::Step::NotNeeded,
+        preparation: agent::Step::NotNeeded,
+        workspace: agent::Step::NotNeeded,
+        snapshot: agent::Step::NotNeeded,
+    };
+    let text = close_summary(&report);
+    assert!(
+        text.contains("필요 없음(삭제 증거 아님)")
+            && text.contains("FAKE/workspace")
+            && text.contains("FAKE/snapshot.json")
+    );
+    report.process = agent::Step::ProcessNotReaped;
+    report.preparation = agent::Step::Finished(Err(error.clone()));
+    report.workspace = agent::Step::Finished(Err(CleanupError {
+        cause: error.clone(),
+        remaining_root: report.workspace_path.clone(),
+        remaining: Box::default(),
+    }));
+    report.snapshot = agent::Step::Finished(Err(error.clone()));
+    let text = close_summary(&report);
+    assert!(text.contains("회수 미확인"));
+    assert!(text.contains(&error.to_string()));
+    report.process = agent::Step::Finished(Ok(rpc::Exit { code: None }));
+    report.preparation = agent::Step::Finished(Ok(()));
+    report.workspace = agent::Step::Finished(Ok(()));
+    report.snapshot = agent::Step::Finished(Ok(()));
+    assert_eq!(
+        close_summary(&report),
+        "회수: 완료\n준비 되돌리기: 완료\n작업공간: 완료\n스냅샷: 완료"
+    );
+}
+
+#[test]
+fn control_descriptions_preserve_write_failures_and_historical_resolution() {
+    let scene = fixture::Scene::new(false);
+    scene.open();
+    let id = scene.start("fake");
+    scene.permission(88, "tool");
+    let card = transcript(&scene, id);
+    let permission = tool(&card).permissions[0].clone();
+    assert_eq!(permission_summary(&permission), "당시 사건: 확인 대기");
+    assert_eq!(CancelState::NotRequested.description(), "취소 요청 안 함");
+    assert_eq!(CancelState::Sending.description(), "취소 요청 전송 중");
+    let error = acp::Error {
+        kind: acp::ErrorKind::WrongPhase,
+        message: None,
+        cleanup: None,
+    };
+    assert!(
+        CancelState::Written(Err(error.clone()))
+            .description()
+            .contains(&error.to_string())
+    );
+    let receipt = DecisionReceipt {
+        token: permission.permission.token,
+        result: Err(error.clone()),
+    };
+    assert!(receipt.description().contains(&error.to_string()));
+    scene
+        .h
+        .cx
+        .update(|cx| {
+            scene.h.service.update(cx, |s, cx| {
+                s.decide(
+                    id,
+                    permission.permission.token,
+                    acp::Decision::Select("yes".into()),
+                    cx,
+                )
+            })
+        })
+        .unwrap();
+    scene.h.cx.run_until_parked();
+    assert!(
+        permission_summary(&tool(&transcript(&scene, id)).permissions[0])
+            .contains("선택지 yes · 응답 쓰기 완료")
+    );
+    scene.permission(89, "other");
+    scene
+        .h
+        .cx
+        .update(|cx| scene.h.service.update(cx, |s, cx| s.cancel(cx)))
+        .unwrap();
+    scene.h.cx.run_until_parked();
+    assert_eq!(
+        scene
+            .h
+            .snapshot()
+            .active
+            .unwrap()
+            .cancellation
+            .description(),
+        "취소 요청됨"
+    );
+    let t = transcript(&scene, id);
+    assert!(
+        t.items
+            .iter()
+            .filter_map(|i| match &i.content {
+                TranscriptContent::Tool(c) if c.id == "other" => Some(c),
+                _ => None,
+            })
+            .any(|c| permission_summary(&c.permissions[0]).contains("권한 요청 취소"))
+    );
+    scene.h.close();
+    scene.h.cx.run_until_parked();
+}
