@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-18 19:36 | Instruction-Rev: 13 | main@2b7f74d | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-18 19:41 | Instruction-Rev: 13 | main@2b7f74d | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
@@ -24,7 +24,7 @@ updated: 2026-11-18 19:36 | Instruction-Rev: 13 | main@2b7f74d | origin: 동기 
 | 세션 | 종류 | pane | 작업 폴더 | 지금 | last_seq |
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
-| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | 초안 담당. AI-1c 초안(19:36) | - |
+| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | 초안 담당. 쉬는 중(19:41 AI-1c-1 초안 끝) | - |
 | reviewer-hbstudio-3 | claude | w1:p9 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-3`) | UI(dev-b) 짝. 18:40부터 자기 창의 질문 대화상자에 걸려 있다(사용자 답 필요). T108·T110은 reviewer-hbstudio-2로 옮김. 풀리면 T112 | - |
 | reviewer-hbstudio-2 | claude | w1:p5 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-2`) | 코어(dev-a) 짝. T109 PASS(19:35 병합). T110 리뷰 중(옮겨 받음). 다음: T111 | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T111 r1 (M6 실행 조작 모델, 19:18). T109는 리뷰 중 | 2359 |
@@ -37,7 +37,7 @@ updated: 2026-11-18 19:36 | Instruction-Rev: 13 | main@2b7f74d | origin: 동기 
 | C2 | hilbench 연결 화면과 조립(새 뷰 `hbs_view_connection`: 상태 표시줄 연결 항목, 실행 파일이 연결 서비스를 만듦, 검사 패널의 사람 문구, 모델에 사람 문구 더하기. 대역 점검표 15분) | dev-b | 지시서 초안 있음(`notes\drafts\C2-connect-ui-brief.md`). 기준 조건(T107·T108)은 이제 main에 있다 | - | T112 뒤 → 리뷰(reviewer-hbstudio-3, 전체) |
 | T110 | AI-1b 키트의 여러 줄 입력(`hbs_ui`. Enter 보내기, Shift+Enter 줄바꿈, 조합 중 Enter는 확정만, 최소 4줄) | dev-b | 리뷰 중(r1 623ee6f. reviewer-hbstudio-2 START 19:36, main 2b7f74d 위. reviewer-hbstudio-3 대화상자 대기로 옮김) | task/T110-multiline-input | 판정(reviewer-hbstudio-2, 전체) |
 | T111 | M6 실행 조작 모델 1차(`hbs_project`: 연결 위에서 mock 실행 시작·조회 구동·취소 한 번·보관 job 다시 관찰, 화면용 게시) | dev-a | 작업 중(19:18, 기준 fc25a8b. 초안 reviewer-hbstudio-1) | task/T111-run-control | 보고 → 리뷰(reviewer-hbstudio-2, 전체) |
-| AI-1c | AI 대화 패널 1차(뷰. 새 대화와 확인, 기록과 도구·권한 카드, 여러 줄 입력, 정지) | dev-a | 지시서 초안 부탁(reviewer-hbstudio-1, 19:36). 기준은 T110이 병합된 main. T111 다음 | - | 리뷰(reviewer-hbstudio-2, 전체) |
+| AI-1c-1 | AI 대화 패널 1차 1부(새 `hbs_view_conversation`: 새 대화와 띄우기 전 확인, 보이는 CSV 칩, 여러 줄 입력, 보내기·대기 글·정지, 턴별 기록, 권한 카드, 닫기. 견본은 대본과 가짜 자료. 1c-2는 범위 첨부와 도구 카드 상세, 조립은 뒤) | dev-a | 지시서 초안 있음(`notes\drafts\AI-1c-brief.md`, 19:41). 기준은 T110이 병합된 main(T110이 r1 그대로 병합되지 않으면 다시 대조). 배분 때 매니저가 고칠 것: launch.rs 줄의 주석을 "사람용 문구 더하기만(Display나 설명 함수)"으로(launch::Unavailable은 고아 규칙으로 Display 불가). T111 다음 | - | 리뷰(reviewer-hbstudio-2, 전체) |
 | T112 | M2-C2 슬롯 편집 화면 2부: 구조 명령(넣기·지우기·복제·이동·번호·새 슬롯/TC) | dev-b | 작업 중(r2 19:4x, seq 2372. r1은 막힘: 지시서가 새 슬롯·새 TC에 네 칸 입력을 요구했으나 확정 접점은 번호와 자리만. fix-r2 결정: 네 칸은 InsertRow만) | task/T112-slot-structure | 보고 → 리뷰(reviewer-hbstudio-3, 전체) |
 
 ## 리뷰 대기열
