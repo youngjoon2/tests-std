@@ -83,9 +83,10 @@ impl Test {
 
     fn draw(&self, cx: &mut TestAppContext) {
         cx.run_until_parked();
-        self.main
-            .update(cx, |_, window, cx| window.draw(cx).clear(cx))
-            .unwrap();
+        // WindowHandle<Shell>::update leases the root entity; a draw must
+        // instead enter through the window-only TestPlatform context.
+        let mut visual = VisualTestContext::from_window(self.main.into(), cx);
+        visual.update(|window, cx| window.draw(cx).clear(cx));
         cx.run_until_parked();
     }
 
@@ -103,9 +104,8 @@ impl Test {
         visual.simulate_keystrokes("ctrl-,");
         cx.run_until_parked();
         let handle = cx.read(|cx| cx.global::<Studio>().settings_window.unwrap());
-        handle
-            .update(cx, |_, window, cx| window.draw(cx).clear(cx))
-            .unwrap();
+        let mut settings = VisualTestContext::from_window(handle.into(), cx);
+        settings.update(|window, cx| window.draw(cx).clear(cx));
         cx.run_until_parked();
         handle
     }
@@ -424,14 +424,12 @@ async fn settings_keyboard_edits_update_both_windows_through_one_service(cx: &mu
     test.assert_appearance(cx, ThemeMode::Light, 21);
     test.draw(cx);
     test.assert_main_paint(cx, Theme::Light, 21.);
-    handle
-        .update(cx, |_, window, cx| {
-            window.draw(cx).clear(cx);
-            assert!(window.painted_quads().iter().any(|quad| {
-                quad.background == solid_background(Theme::Light.color(Token::PanelBackground))
-            }));
-        })
-        .unwrap();
+    settings.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        assert!(window.painted_quads().iter().any(|quad| {
+            quad.background == solid_background(Theme::Light.color(Token::PanelBackground))
+        }));
+    });
     cx.read(|cx| {
         let snapshot = cx.global::<Studio>().settings.read(cx).snapshot();
         assert_eq!(snapshot.theme(), SettingsTheme::Light);
