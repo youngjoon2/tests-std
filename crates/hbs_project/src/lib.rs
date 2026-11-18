@@ -19,6 +19,7 @@ pub mod results;
 pub mod revision;
 pub mod rowlink;
 pub mod run;
+pub mod run_control;
 pub mod run_service;
 pub mod selection;
 pub mod service;

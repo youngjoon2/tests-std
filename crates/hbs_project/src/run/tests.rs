@@ -1302,6 +1302,83 @@ fn stopped_observation_reconnects_same_workspace_and_job_once_without_start() {
 }
 
 #[test]
+fn resume_observing_uses_only_current_session_and_saved_identifier() {
+    let fixture = Fixture::new();
+    let (disk, editor, input) = fixture.input("workspace");
+    let mut h = Harness::new(&fixture, "workspace");
+    h.connect();
+    h.plan().starts.push_back(started());
+    let id = h.start(&disk, &editor, input);
+    drop(h);
+    let mut h = Harness::new(&fixture, "workspace");
+    assert_eq!(
+        h.model.record(id).unwrap().observation,
+        Observation::Stopped
+    );
+    assert!(matches!(
+        h.pool
+            .run_until(h.model.resume_observing(id, Duration::ZERO)),
+        Err(RunError::NotConnected)
+    ));
+    assert!(h.plan().connections.is_empty());
+    h.connect();
+    h.plan()
+        .gets
+        .push_back(GetJobOutcome::Snapshot(snapshot("running")));
+    h.pool
+        .run_until(h.model.resume_observing(id, Duration::from_secs(10)))
+        .unwrap();
+    assert_eq!(h.plan().connections.len(), 1);
+    assert_eq!(h.plan().get_ids, vec![job_id()]);
+    assert!(h.plan().start_inputs.is_empty());
+    assert!(h.plan().cancel_ids.is_empty());
+    assert_eq!(
+        h.model.record(id).unwrap().observation,
+        Observation::Watching
+    );
+    assert!(!h.model.query_due(Duration::from_millis(10_999)));
+    assert!(h.model.query_due(Duration::from_secs(11)));
+}
+
+#[test]
+fn resume_observing_keeps_not_found_and_rejects_absent_job_without_connecting() {
+    let fixture = Fixture::new();
+    let (disk, editor, input) = fixture.input("workspace");
+    let mut h = Harness::new(&fixture, "workspace");
+    h.connect();
+    h.plan().starts.push_back(StartOutcome::Unknown(unknown()));
+    let unknown_id = h.start(&disk, &editor, input.clone());
+    assert!(matches!(
+        h.pool
+            .run_until(h.model.resume_observing(unknown_id, Duration::ZERO)),
+        Err(RunError::NoJob(_))
+    ));
+    h.model.forget(unknown_id).unwrap();
+    h.plan().starts.push_back(started());
+    let id = h.start(&disk, &editor, input);
+    for code in ["unknown_job", "not_found"] {
+        let reason = JobRejection {
+            code: code.into(),
+            message: "FAKE missing".into(),
+        };
+        h.plan()
+            .gets
+            .push_back(GetJobOutcome::NotFound(reason.clone()));
+        h.pool
+            .run_until(h.model.resume_observing(id, Duration::ZERO))
+            .unwrap();
+        assert_eq!(
+            h.model.record(id).unwrap().observation,
+            Observation::NotFound(reason)
+        );
+        assert!(!h.model.record(id).unwrap().terminal_observed());
+        assert!(!h.model.query_due(Duration::MAX));
+    }
+    assert_eq!(h.plan().connections.len(), 1);
+    assert_eq!(h.plan().get_ids.len(), 2);
+}
+
+#[test]
 fn not_found_retains_exact_reason_and_never_infers_terminal() {
     // AC 11 / HC-168/220: unknown_job/not_found need user resolution.
     for code in ["unknown_job", "not_found"] {

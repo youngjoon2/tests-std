@@ -521,6 +521,21 @@ impl RunModel {
         self.query(id, now).await
     }
 
+    /// Explicitly observe a saved identifier on the current prepared session.
+    /// Does not connect, restart, cancel, or change the session executable.
+    pub async fn resume_observing(&mut self, id: RunId, now: Duration) -> Result<(), RunError> {
+        self.session_ready()?;
+        let index = self.index(id)?;
+        if self.records[index].job.is_none() {
+            return Err(RunError::NoJob(id));
+        }
+        self.stop_observing();
+        self.observing = Some(id);
+        self.records[index].observation = Observation::Watching;
+        self.publish();
+        self.query(id, now).await
+    }
+
     pub fn start_availability(
         &self,
         disk: &DiskSnapshot,

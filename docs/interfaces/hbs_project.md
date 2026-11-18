@@ -150,6 +150,7 @@ Windows 11, Rust 1.98.1 MSVC의 PowerShell 직접 실행에서 아래를 확인�
 | `query_due(now)` / `poll_job(now).await` | 호출자가 준 단조 시각으로 조회 필요를 판별한다. 필요할 때만 한 번 조회하며, 이번 응답이 terminal이면 요약을 한 번 시도한다 |
 | `stop_observing()` | 조회를 멈추고 job·기록을 남긴다. 취소를 보내거나 연결을 강제로 끝내지 않는다 |
 | `reconnect(executable, id, now).await` | 사용자 동작 한 번에 이전 세션을 회수하고 같은 workspace로 새 세션을 준비하여 보관한 `JobId`를 한 번 조회한다. 시작을 보내지 않는다 |
+| C1 뒤의 앱에서 다시 관찰 | 연결 서비스와 `resume_observing(id, now)`를 사용한다. 현재 세션에서만 다시 관찰하는 표면은 22절을 본다 |
 | `request_cancel(id)` → `PendingCancel` | 취소 시도 표시를 먼저 저장하고 한 번 큐에 넣는다. 반환 후 모델 borrow가 풀려 취소 응답 대기와 job 조회를 함께 구동할 수 있다 |
 | `PendingCancel.await` → `CancelReply`, `finish_cancel(reply)` | 받은 취소 응답을 원래 모델·기록에 적용한다. 다른 모델에는 `WrongModel`, 이미 지운 기록에는 `MissingRun`이며 기록을 다시 만들지 않는다 |
 | `cancel(id).await` | 위 취소 요청·응답 적용의 편의 함수. 응답 대기 중 모델을 빌리므로 동시 job 조회가 필요하면 분리된 두 표면을 쓴다 |
@@ -366,6 +367,7 @@ Reload는 사용자 의사를 화면에서 확인한 뒤 보내는 명시적 조
 엔터티는 별도 백그라운드 Task로 EventDriver를 지속 구동한다. 서비스 조작을 직렬 처리하는 작업, RunObserver 변화 신호를 받아 스냅샷을 준비하는 작업, 포그라운드 게시 작업도 소유한다. driver는 보는 뷰나 응답 대기 요청이 없어도 계속 사건을 비운다. 모든 엔터티 소유자가 놓으면 이 작업들의 소유권도 함께 놓이며, 원격 job 강제 종료나 취소를 보내지 않는다.
 
 `RunService::execute(operation, &App)`는 RunModel을 받는 async 조작을 한 번 큐에 넣고 `Task<Result<R, RunServiceError>>`를 반환한다. 큐는 순서대로 실행하며 반환 Task를 버리는 것은 응답 대기만 포기하는 것이다. 이미 보낸 조작을 철회·재전송·원격 취소하지 않는다. 한 조작이 무응답으로 끝나지 않으면 뒤의 조작도 기다린다. 시작·취소·조회 간격·재연결을 화면 조작에 연결하는 정책은 실행 패널의 책임이다.
+T111에서 이 정책을 맡는 실행 조작 모델을 추가했다. 실행 패널은 22절의 `RunControlService`를 사용한다.
 
 기록의 publish와 EventDriver가 관측한 사건·스트림 종료·독립된 전송 종료 신호는 `RunChanges`를 깨운다. 이 신호는 중간 상태를 합칠 수 있다. 스냅샷 복사는 백그라운드에서 하고, 느린 포그라운드 소비자에게는 제한된 대기 슬롯으로 넘긴다. 화면은 `snapshot()`과 `connection()`의 준비된 값을 읽고 엔터티를 관찰한다. 연결 끊김은 연결 상태만 바꾸며 job의 상태나 terminal 판정을 만들지 않는다.
 
@@ -2221,3 +2223,133 @@ sleep·네트워크·실제 Local AppData·창을 사용하지 않으며 성공�
 소비자는 연결됨을 기능 지원·job 성공으로 읽거나, close 완료 시간을 가정하거나,
 지식과 MCP 세션의 실행 파일이 항상 같다고 가정하면 안 된다. 자동 재연결, 실행
 시작·취소, 보관 job 재조회, 결과·디버그 화면 정책은 이 접점이 제공하지 않는다.
+
+## 22. 연결 위의 mock 실행 조작 (T111 추가 제안)
+
+`run_control::RunControlService`는 지금 보이는 저장 CSV의 명시적 시작·취소·관찰
+멈춤·해소·보관 job 다시 관찰과 조회 예약을 소유한다. 화면·프로세스·실행기를
+만들지 않는다. 연결 소유자는 21절의 `ConnectionService`이고 실행 상태·보관·요약은
+기존 `RunModel`과 `RunService`가 맡는다. 문서 04 §3·§5·§6, 문서 05 §4~5,
+I7, HC-097·169·215~224를 따른다. 메모리 상대 통과는 실제 연동 검증이 아니다.
+
+### 22.1 생성과 실행 패널 조립
+
+1. 21.1절대로 설정·Workspace·지식·연결 서비스를 만든다.
+2. 같은 Workspace와 ConnectionService로
+   `cx.new(|cx| RunControlService::new(workspace.clone(), connection.clone(), cx))`를
+   한 번 만들고 조립부가 보관한다. 프로젝트마다 따로 `open_run`을 부르지 않는다.
+3. 실행 패널에 이 엔터티를 넘기고 observe한다. `snapshot()`의 준비된 Arc를 읽는다.
+4. 연결·다시 연결은 계속 ConnectionService에서 사용자가 요청한다. 보관 job의
+   다시 관찰은 연결된 뒤 실행 조작 서비스에서 별도로 요청한다.
+5. 시작 입력의 세 선택값은 사용자 확정을 거쳐 `ConfirmedInputs`로 넘긴다.
+   script는 호출자가 고르지 않고 현재 Workspace의 게시된 CSV 경로를 사용한다.
+
+서비스는 `ConnectionService::run()`과 현재 Project의 실행 서비스가 같은 경우만
+사용한다. 프로젝트 세대가 바뀌면 이전 구독·작업·예약·시각을 놓고 늦은 완료를
+새 프로젝트에 적용하지 않는다. A→B→A도 세대로 구분한다. 자기 프로그램 밖의
+시각·창·프로세스를 확인하지 않는다. 생성·프로젝트 열기로 세션 연결을 보내지 않는다.
+
+### 22.2 동작과 거절
+
+| 표면 | 계약 |
+|---|---|
+| `snapshot()` | `Arc<ControlSnapshot>`의 빌림. 렌더에서 IO·해석·문구 준비 없음 |
+| `start(ConfirmedInputs, cx)` | 현재 문서의 disk/document/stamp를 한 게시 상태에서 캡처해 시작 조작을 한 번 큐에 넣음. 저장하지 않음 |
+| `cancel(id, cx)` | 한 기록에 취소 요청 한 번. 큐 제출 즉시 중복을 막고, 모델도 영구 시도 표시로 재검사 |
+| `stop_observing(cx)` | 조회 예약 해제 후 로컬 관찰 멈춤을 큐에 넣음. 원격 취소 없음 |
+| `forget(id, cx)` | 사용자 해소. 기록 제거·보관 해소만 하고 원격 취소 없음 |
+| `resume_observing(id, cx)` | 연결된 현재 세션에서 같은 JobId로 조회 한 번. 연결 요청 없음 |
+| `refresh_availability(cx)` | 조건의 명시적 재확인. 디스크의 유휴 폴링 없음 |
+
+동작 반환의 `Ok(())`는 큐에 넣었다는 뜻이며 시작됨·취소됨·PASS가 아니다.
+기록의 결과와 `failure`를 관찰한다. 문서 없음·형식 확장자·연결 안 됨·연결 동작
+진행 중·중복 조작 등은 즉시 `Rejection`으로 거절한다. 파일/저장소/도구의 최종
+검사는 백그라운드 큐가 실행할 때 기존 `start_availability`와 `start`가 한다.
+따라서 즉시 거절하지 않은 요청도 백그라운드에서 거절될 수 있고 원격 시작은 0회다.
+클릭 후 다른 문서로 옮겨도 이미 캡처한 입력을 다른 문서로 바꾸지 않는다.
+
+`ControlSnapshot.start`는 확인 중/사용 가능/사용 불가다. `Rejection.kind`는
+NoDocument, AuthoringDocument, Unsaved, ExternalChange, RetainedRun, NotConnected,
+ConnectionBusy, StartTool, Storage, InProgress 등을 구분한다. `description`은
+사람용 문구이고 `original`은 있는 경우 원래 RunError다. 파일의 바깥 변경은 문서
+통지·명시적 재확인·시작 시 재검사에서 발견하며 저절로 감지된다고 가정하지 않는다.
+Workspace의 현재 visible 표면은 OpenDocument다. 그 경로가 `.hbtc`이면 거절하며
+별도 OpenAuthoring을 실행 입력으로 받거나 생성 CSV를 대신 고르지 않는다.
+
+### 22.3 조회 구동과 취소 대기
+
+조회 조건은 연결 서비스 Connected, 같은 실행 서비스, JobId 있음,
+Observation::Watching, terminal 조회 증거 없음이다. 조건이 거짓이거나 직렬 조작이
+진행 중이면 예약 Task가 없다. 유휴·terminal·찾지 못함·관찰 멈춤·끊김에서는
+`next_query_at=None`이고 시각이 지나도 조회하지 않는다(PF-4).
+
+조건이 맞으면 예약 하나를 유지한다. 시작 뒤 첫 조회는 즉시 가능하다(9.5절).
+그 뒤는 실제 조작 시작 시각+`QUERY_INTERVAL`이며 예약이 깨면 큐에서 다시
+`query_due(now)`를 확인하고 참일 때 `poll_job(now)`를 한 번 부른다. active와 모르는
+status에서 이어지고 terminal을 조회하면 기존 모델이 요약을 한 번 시도한다.
+1초는 Studio 결정이며 hilbench 보장이 아니다(Q-58). 시각은 GPUI 백그라운드
+실행기의 `now()`와 `timer()`를 사용한 단조 경과이고 시험은 실행기의 가짜 시각이다.
+
+조회가 응답하지 않으면 뒤의 조작은 기존 직렬 큐에서 기다린다. `operations`는
+Action과 Queued/Waiting/Applying을 구분하고 “조회 응답을 기다리는 중”,
+“실행 큐에서 기다리는 중” 등을 준비한다. 시간 한도·강제 종료·자동 재연결은 없다.
+
+취소는 큐 안에서 `request_cancel`만 하고 반환한 PendingCancel을 큐 밖의
+백그라운드 작업에서 기다린다. 받은 응답은 `finish_cancel`을 큐에 넣어 적용한다.
+따라서 취소 응답 대기 중 조회가 가능하지만 먼저 기다리는 조회를 추월하지 않는다.
+수락은 CancelDisplay::Accepted이고 끝은 terminal 조회로만 확인한다(HC-222).
+응답 유실은 Unknown이며 두 번째 취소와 자동 재전송은 없다.
+
+### 22.4 현재 세션에서 다시 관찰
+
+새 모델 표면 `RunModel::resume_observing(id, now).await`는 현재 세션을 검사하고,
+해당 기록의 JobId가 있으면 이전 관찰을 멈추고 그 ID를 한 번 조회한다. 세션 없음은
+NotConnected/DriverStopped, 기록 없음은 MissingRun, ID 없음은 NoJob다.
+연결 실행 파일·대역 표시·설정 적용 상태를 바꾸지 않는다. 조회 후 관찰·요약·찾지
+못함의 처리는 기존 `query`와 같다. `unknown_job`·`not_found`는 terminal이 아니다.
+
+기존 `reconnect(executable, id, now)`는 기존 의미와 시험을 유지한다. 그 표면은
+세션 연결부터 수행한다. C1 뒤 앱은 ConnectionService로 연결한 다음 새 표면으로
+다시 관찰한다. 앱 재시작의 보관 기록은 Stopped이며 자동으로 다시 관찰하지 않는다.
+
+### 22.5 게시와 원문
+
+`ControlSnapshot`은 시작 가능 여부, 기록 목록, 진행 중 조작, 다음 조회 예약,
+게시 시각, 마지막 조작 오류, 연동 미검증과 MCP mock 결과 안내를 담는다.
+문구와 기록 투영은 백그라운드에서 준비한다. 구독은 Workspace·보이는 문서·연결·
+실행 서비스의 변경 통지다. 문서/모델 IO는 기존 실행 큐에서 한다.
+
+| RecordView 필드 | 의미 |
+|---|---|
+| start / start_text | Requesting, Started, NotStarted(busy 포함), Unknown, Unavailable |
+| job_class / job_status / job_text | T101 JobClass와 status 원문. 모르는 값은 그대로 보임 |
+| observation / observation_text | Stopped, Watching, NotFound, Terminal. 연결 상태와 독립 |
+| last_query_at / last_query_elapsed | 이 서비스에서 마지막 조회 조작 시작 시각과 게시 시점 경과. 복원 전 시각은 None |
+| cancel / cancel_text | 미요청·큐 대기·응답 대기·수락·거절·결과 불명 |
+| summary / summary_text | 요약 전·요청 중·이전 시도·사용 불가·받음·찾지 못함·거절·불명 |
+| progress | progress, phase, current_tc, current_sequence의 원문 값 또는 None |
+| actions | 각 기록의 취소·다시 관찰·관찰 멈춤·해소 가능 여부와 이유 |
+| result | 동일한 T101 RunResult Arc. 다섯 결과 단계와 원래 RunRecord·증거를 보존 |
+
+경과 값은 게시 때의 값이며 유휴 상태에서 시간을 갱신하는 별도 타이머가 없다.
+진행의 숫자 토큰(예: `1e2`), 앞자리 0을 가진 TC/Sequence, 모르는 상태를 고치지 않는다.
+화면은 모델이 정의한 갈래와 준비된 문구를 사용한다. 원문 증거는 result에 있고
+IO 타입을 직접 match하거나 Debug 형식으로 표시할 필요가 없다.
+
+### 22.6 공유 fixture와 소비자가 가정하면 안 되는 것
+
+`fixtures/run_control.rs`를 `#[path]`로 포함한다. Peer는 start/get/cancel/summary의
+MCP 응답 JSON 텍스트를 받고 공개 decode를 지나게 한다. reply는 즉시 응답,
+hold는 응답 게이트와 응답 유실을 만든다. start 입력과 get/cancel/summary의 정확한
+JobId를 기록한다. 연결 동작은 기존 connection fixture의 Peer를 재사용한다.
+Harness는 같은 Workspace·연결·실행 조작 서비스를 조립하며 target 아래 분리된
+프로젝트/상태 폴더를 사용하고 성공한 파일을 지운다. 실제 프로세스나 sleep은 없다.
+`tests/run_control_consumer.rs`가 공개 표면으로 요청 횟수·가짜 시각·재시작·대기를
+확인하고 `run/tests.rs`가 새 모델 표면의 무연결 거절과 정확한 ID를 확인한다.
+
+소비자는 ok:true·Started·passed·빈 이유를 TC PASS로, 취소 수락을 취소됨으로,
+끊김을 job 끝으로 바꾸면 안 된다. progress=100과 reporting은 완료가 아니다.
+원문 진행을 행 위치로 연결하거나 결과 경로를 추정하는 기능은 이 표면에 없다.
+시작/취소 응답 유실 뒤 다시 보내기, 자동 연결, 저장 후 자동 실행, hardware·Batch·
+Flash·준비 인자는 제공하지 않는다. 선택 입력의 None은 사용자가 제공하지 않은
+것이며 예시값/빈 문자열/0으로 채우지 않는다.
