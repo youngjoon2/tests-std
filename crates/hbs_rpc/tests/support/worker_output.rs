@@ -83,7 +83,7 @@ pub(super) fn relay(name: &str) -> ! {
     let stderr = Tail::create(STDERR).expect("create worker stderr tail");
     // The relay already belongs to OwnedTree before it runs. The native child
     // inherits that Job; even a blocked spawn/read/join/Drop is within the same
-    // 30 s case and 10 s reap limits. No shell, detached process or new env var.
+    // whole-case and reap limits. No shell, detached process or new env var.
     let mut command = Command::new(std::env::current_exe().unwrap());
     command
         .args(super::worker_args(name, super::WORKER))

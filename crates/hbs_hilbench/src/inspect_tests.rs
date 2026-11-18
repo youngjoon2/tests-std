@@ -145,7 +145,7 @@ pub(crate) async fn drive_ping<T>(
 // I10 does not order response readiness against server reply write events.
 // The caller names the event its assertions need; response-only callers do
 // not wait for unrelated events. bounded::supervise limits the entire case,
-// including this wait and fixture Drop, to 30 seconds (TS-11).
+// including this wait and fixture Drop, to its fixed case limit (TS-11).
 async fn drive_until<T>(
     events: &mut (impl Stream<Item = McpEvent> + Unpin),
     future: impl Future<Output = T>,

@@ -10,12 +10,18 @@ use std::{
     os::windows::{io::AsRawHandle, process::CommandExt},
     path::Path,
     process::{Command, Stdio},
-    time::Instant,
+    time::{Duration, Instant},
 };
 #[path = "job_object.rs"]
 mod job_object;
 const MARKER: &str = "T048-worker";
-const LIMIT_MS: u32 = 60_000;
+// A fixed whole-case deadline, like the independent RPC supervisor. The double's
+// all-scenario/five-query cases launch many more peers. Keep headroom over the
+// loaded measurements (T102 r2), including the earlier 146.17 s case. Neither
+// output nor progress renews either budget. Job completion is separately timed:
+// the earlier 10 s reap budget was exceeded under shared two-CPU load.
+const CASE_LIMIT: Duration = Duration::from_secs(360);
+const REAP_LIMIT: Duration = Duration::from_secs(60);
 
 pub fn supervise() -> bool {
     let name = std::thread::current().name().expect("test name").to_owned();
@@ -49,6 +55,15 @@ fn tail(path: &Path) -> String {
 
 fn run(name: &str) {
     let directory = directory::new("T048-supervisor");
+    run_with_limit(name, &directory, CASE_LIMIT);
+}
+
+// Also used by the supervisor regression with a shorter, test-local budget.
+pub(super) fn run_with_limit(name: &str, directory: &Path, limit: Duration) {
+    run_with_limits(name, directory, limit, REAP_LIMIT);
+}
+
+pub(super) fn run_with_limits(name: &str, directory: &Path, limit: Duration, reap_limit: Duration) {
     let stdout = directory.join("stdout");
     let stderr = directory.join("stderr");
     let tree = job_object::Tree::new();
@@ -61,7 +76,7 @@ fn run(name: &str) {
             "--skip",
             MARKER,
         ])
-        .current_dir(&directory)
+        .current_dir(directory)
         .creation_flags(0x0800_0000)
         .stdin(Stdio::piped())
         .stdout(File::create_new(&stdout).expect("stdout file"))
@@ -82,15 +97,25 @@ fn run(name: &str) {
         .expect("worker stdin")
         .write_all(&[1])
         .expect("release assigned worker");
-    let finished = job_object::wait(child.as_raw_handle(), LIMIT_MS);
+    let finished = job_object::wait(
+        child.as_raw_handle(),
+        limit.as_millis().try_into().expect("finite test budget"),
+    );
     // Kill/reap the owned Job on success too, including peers left by a panic.
-    tree.reap();
-    let status = child.wait().expect("reap worker");
+    let reap_start = Instant::now();
+    let reaped = tree.reap(reap_limit);
+    let reap_elapsed = reap_start.elapsed();
     let diagnostics = format!("{}\n{}", tail(&stdout), tail(&stderr));
     assert!(
+        reaped.is_ok(),
+        "reaping owned test tree {name}: {reaped:?}; reap_limit={reap_limit:?}, reap_elapsed={reap_elapsed:?}, case_limit={limit:?}, case_finished={finished}, elapsed={:?}\n{diagnostics}",
+        start.elapsed()
+    );
+    let status = child.wait().expect("reap worker after Job became empty");
+    assert!(
         finished && status.success(),
-        "waiting for {name}: all double replies/events/cleanup; limit={}s, elapsed={:?}, status={status}\n{diagnostics}",
-        LIMIT_MS / 1000,
+        "waiting for {name}: all double replies/events/cleanup; owned tree reaped, limit={limit:?}, reap_elapsed={reap_elapsed:?}, deadline_exceeded={}, elapsed={:?}, status={status}\n{diagnostics}",
+        !finished,
         start.elapsed()
     );
     assert_eq!(
@@ -99,6 +124,10 @@ fn run(name: &str) {
         "zero/wrong test must not pass"
     );
     fs::remove_dir_all(directory).expect("remove successful supervisor directory");
+    eprintln!(
+        "supervised test {name}: owned tree reaped, reap_elapsed={reap_elapsed:?}, elapsed={:?}",
+        start.elapsed()
+    );
 }
 
 // The synchronous direct-peer test uses supervise without this async helper.
