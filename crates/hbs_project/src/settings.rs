@@ -7,7 +7,7 @@ pub use service::{SettingsOperation, SettingsService};
 use std::{path::PathBuf, sync::Arc};
 pub use storage::known_folders;
 
-/// ST-3: eight small settings need little space; 1 MiB permits thousands of
+/// ST-3: nine small settings need little space; 1 MiB permits thousands of
 /// unknown entries while bounding retained bytes and JSON parsing memory.
 pub const MAX_SETTINGS_BYTES: usize = 1024 * 1024;
 /// The UI kit owns the range. A cross-package test compares every boundary.
@@ -24,9 +24,10 @@ pub enum SettingKey {
     CodexNode,
     CodexEntry,
     Copilot,
+    CodexCli,
 }
 impl SettingKey {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Theme,
         Self::UiFont,
         Self::ContentFont,
@@ -35,12 +36,15 @@ impl SettingKey {
         Self::CodexNode,
         Self::CodexEntry,
         Self::Copilot,
+        Self::CodexCli,
     ];
-    pub const PATHS: [Self; 5] = [
+    /// Display/observation order; item indices retain the original eight keys.
+    pub const PATHS: [Self; 6] = [
         Self::Hilbench,
         Self::Claude,
         Self::CodexNode,
         Self::CodexEntry,
+        Self::CodexCli,
         Self::Copilot,
     ];
     pub fn index(self) -> usize {
@@ -56,6 +60,7 @@ impl SettingKey {
             Self::CodexNode => "codex_node_path",
             Self::CodexEntry => "codex_entry_path",
             Self::Copilot => "copilot_path",
+            Self::CodexCli => "codex_cli_path",
         }
     }
     pub fn label(self) -> &'static str {
@@ -68,6 +73,7 @@ impl SettingKey {
             Self::CodexNode => "Codex node.exe",
             Self::CodexEntry => "Codex 진입 파일",
             Self::Copilot => "Copilot",
+            Self::CodexCli => "Codex CLI 실행 파일",
         }
     }
     pub fn is_path(self) -> bool {
@@ -194,6 +200,15 @@ impl PathState {
         matches!(self, Self::FilePresent { .. })
     }
 }
+/// Filesystem observations only: no identity, execution or adapter validation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CodexAvailability {
+    FilesPresent,
+    /// Every non-present path, in node/entry/CLI order, with its existing state.
+    Unavailable {
+        paths: Vec<(SettingKey, PathState)>,
+    },
+}
 #[derive(Clone, Debug)]
 pub struct UnknownSetting {
     pub key: Arc<str>,
@@ -204,21 +219,39 @@ pub struct SettingsSnapshot {
     pub revision: u64,
     pub file_path: Result<PathBuf, SettingsProblem>,
     pub file: SettingsFileState,
-    pub items: [ItemState; 8],
-    pub paths: [PathState; 5],
+    pub items: [ItemState; SettingKey::ALL.len()],
+    pub paths: [PathState; SettingKey::PATHS.len()],
     pub unknown: Arc<[UnknownSetting]>,
     pub save: SaveState,
-    pub item_save: [SaveState; 8],
+    pub item_save: [SaveState; SettingKey::ALL.len()],
 }
 impl SettingsSnapshot {
     pub fn item(&self, key: SettingKey) -> &ItemState {
         &self.items[key.index()]
     }
     pub fn path(&self, key: SettingKey) -> Option<&PathState> {
-        if key.is_path() {
-            self.paths.get(key.index() - 3)
+        SettingKey::PATHS
+            .iter()
+            .position(|candidate| *candidate == key)
+            .map(|i| &self.paths[i])
+    }
+    /// IO-free; reflects the last read or individual path edit, not a live check.
+    pub fn codex_availability(&self) -> CodexAvailability {
+        let paths: Vec<_> = SettingKey::PATHS
+            .into_iter()
+            .zip(&self.paths)
+            .filter(|(key, state)| {
+                matches!(
+                    key,
+                    SettingKey::CodexNode | SettingKey::CodexEntry | SettingKey::CodexCli
+                ) && !state.available()
+            })
+            .map(|(key, state)| (key, state.clone()))
+            .collect();
+        if paths.is_empty() {
+            CodexAvailability::FilesPresent
         } else {
-            None
+            CodexAvailability::Unavailable { paths }
         }
     }
     pub fn editable(&self) -> bool {
@@ -282,7 +315,7 @@ pub enum SettingsCommand {
 
 pub mod fixtures {
     /// Handwritten, entirely fake paths for consumers (T067 decisions 10/12).
-    pub const ALL: &str = r#"{"theme":"dark","ui_font_size":17,"buffer_font_size":18,"hilbench_path":"C:\\FAKE-ONLY\\가짜 폴더\\hilbench.exe","claude_path":"C:\\FAKE-ONLY\\claude.exe","codex_node_path":"C:\\FAKE-ONLY\\node.exe","codex_entry_path":"C:\\FAKE-ONLY\\entry.js","copilot_path":"C:\\FAKE-ONLY\\copilot.exe"}"#;
+    pub const ALL: &str = r#"{"theme":"dark","ui_font_size":17,"buffer_font_size":18,"hilbench_path":"C:\\FAKE-ONLY\\가짜 폴더\\hilbench.exe","claude_path":"C:\\FAKE-ONLY\\claude.exe","codex_node_path":"C:\\FAKE-ONLY\\node.exe","codex_entry_path":"C:\\FAKE-ONLY\\entry.js","copilot_path":"C:\\FAKE-ONLY\\copilot.exe","codex_cli_path":"C:\\FAKE-ONLY\\codex.exe"}"#;
 }
 
 #[cfg(test)]
