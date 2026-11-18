@@ -6,6 +6,7 @@ pub mod combobox;
 mod focus;
 pub mod icons;
 mod input_buffer;
+mod input_focus;
 mod input_keymap;
 mod label_text;
 pub mod list;
@@ -14,6 +15,7 @@ pub mod metrics;
 pub mod scrollbar;
 pub mod split;
 pub mod tabs;
+mod text_area;
 mod text_input;
 pub mod theme;
 mod tooltip;
@@ -21,8 +23,13 @@ mod tooltip;
 pub use appearance::{UiAppearance, UiStyle};
 pub use button::{Button, StatusLabel, StatusTone};
 pub use focus::{FocusRegion, focus_handle, focus_scope, restore_hidden_focus};
+pub use input_keymap::TEXT_AREA_CONTEXT;
 pub use input_keymap::{
     TEXT_INPUT_COMPOSING_CONTEXT, TEXT_INPUT_CONTEXT, install_text_input_keymap,
+};
+pub use text_area::{
+    TEXT_AREA_MAX_BYTES, TEXT_AREA_MAX_LINES, TEXT_AREA_MIN_LINES, TextArea, TextAreaEvent,
+    TextAreaFrame,
 };
 pub use text_input::{InputError, InputFrame, InputTextStyle, TextInput, TextInputEvent};
 pub use tooltip::{Tooltip, TruncatedLabel};

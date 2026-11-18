@@ -153,3 +153,15 @@ above (ISC + Feather MIT). Existing 13 icons remain byte-for-byte unchanged.
 | refresh-cw.svg | 2E10DD403C85A24F163D59FC6151AA21147FE9402E1305DFC8979208CAEE8944 |
 | link.svg | 4F3237183DCAABFAC92F4E94C776A9A9E45C3C5E77A921061A6B34B61EB5413F |
 | chevron-down.svg | 66EA878E72ED3488BB3B464C39DFDCCEE8D1F78E560DCCEA40E5E12DA0E87E87 |
+
+## T110 multiline input
+
+`src/text_area.rs`, `src/text_area_layout.rs`, and their tests reuse T058's
+input/IME and headless fixture patterns. GPUI API sources inspected and adapted:
+<https://github.com/zed-industries/zed>, commit
+`e8bc16acee5ae1937600d571d441c4b5d7b0d288`, Apache-2.0,
+`crates/gpui/src/{window.rs,elements/div.rs,text_system.rs,app/test_context.rs}`
+and `crates/gpui/src/text_system/{line.rs,line_layout.rs}`. The multiline cache,
+wrapping, viewport geometry and shared `src/input_focus.rs` registry are local
+code. Full license: `assets/LICENSE-GPUI-APACHE`. No GPL sources, dependencies
+or assets were added. Tests use only TestPlatform events and submitted geometry.

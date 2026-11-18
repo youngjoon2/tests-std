@@ -8,8 +8,8 @@
 
 use gpui::{prelude::*, *};
 use hbs_ui::{
-    Button, InputTextStyle, StatusLabel, StatusTone, TextInput, TextInputEvent, TruncatedLabel,
-    UiAppearance,
+    Button, InputTextStyle, StatusLabel, StatusTone, TextArea, TextAreaEvent, TextInput,
+    TextInputEvent, TruncatedLabel, UiAppearance,
     combobox::{ComboBox, ComboBoxCandidate, ComboBoxEvent},
     focus_handle, focus_scope,
     icons::Icon,
@@ -37,6 +37,11 @@ struct Gallery {
     message: SharedString,
     inputs: [Entity<TextInput>; 3],
     input_labels: [SharedString; 2],
+    areas: [Entity<TextArea>; 2],
+    area_labels: [SharedString; 2],
+    area_actions: [SharedString; 2],
+    area_counts: [(usize, usize); 2],
+    area_controls: [FocusHandle; 3],
     combo: Entity<ComboBox>,
     combo_choice: Option<SharedString>,
     scroll_example: Entity<ScrollExample>,
@@ -322,6 +327,71 @@ impl Gallery {
             combo.set_candidates("", fruit_candidates(""), cx)
         });
         let scroll_example = cx.new(|cx| ScrollExample::new(appearance.clone(), cx));
+        let areas = std::array::from_fn(|i| {
+            cx.new(|cx| {
+                TextArea::new(
+                    appearance.clone(),
+                    if i == 0 {
+                        InputTextStyle::Ui
+                    } else {
+                        InputTextStyle::Content
+                    },
+                    55 + i as isize,
+                    window,
+                    cx,
+                )
+            })
+        });
+        for (i, area) in areas.iter().enumerate() {
+            cx.observe(area, move |this, area, cx| {
+                let area = area.read(cx);
+                // Prepare the full escaped value on change, never during render.
+                this.area_labels[i] = format!(
+                    "확정 값 ({} bytes, LF {}, CR {}): {:?} / 조합: {:?}",
+                    area.value().len(),
+                    area.value().bytes().filter(|byte| *byte == b'\n').count(),
+                    area.value().bytes().filter(|byte| *byte == b'\r').count(),
+                    area.value(),
+                    area.composition(),
+                )
+                .into();
+                cx.notify();
+            })
+            .detach();
+            cx.subscribe(area, move |this, area, event: &TextAreaEvent, cx| {
+                let action = match event {
+                    TextAreaEvent::Changed(_) => return,
+                    TextAreaEvent::Submitted(value) => {
+                        this.area_counts[i].0 += 1;
+                        format!("마지막 보내기 값: {value:?}")
+                    }
+                    TextAreaEvent::Cancelled => {
+                        this.area_counts[i].1 += 1;
+                        format!("마지막 취소 때 값: {:?}", area.read(cx).value())
+                    }
+                    TextAreaEvent::Rejected(error) => format!("거절: {error}"),
+                    TextAreaEvent::RenderFailed(error) => format!("그리기 오류: {error}"),
+                };
+                this.area_actions[i] = format!(
+                    "보내기 {}회 / 취소 {}회 · {action}",
+                    this.area_counts[i].0, this.area_counts[i].1,
+                )
+                .into();
+                cx.notify();
+            })
+            .detach();
+            area.update(cx, |area, cx| {
+                let _ = area.set_placeholder(
+                    if i == 0 {
+                        "여러 줄 UI · Enter 보내기 / Shift+Enter 줄바꿈"
+                    } else {
+                        "여러 줄 내용 · 한글 조합 중 Enter는 조합만 확정"
+                    },
+                    window,
+                    cx,
+                );
+            });
+        }
         Self {
             appearance,
             focus,
@@ -343,6 +413,11 @@ impl Gallery {
                 "확정 값: 빈 값 / 조합: 없음".into(),
                 "확정 값: 빈 값 / 조합: 없음".into(),
             ],
+            areas,
+            area_labels: std::array::from_fn(|_| "확정 값: 빈 값 / 조합: 없음".into()),
+            area_actions: std::array::from_fn(|_| "보내기 0회 / 취소 0회 · 아직 사건 없음".into()),
+            area_counts: [(0, 0); 2],
+            area_controls: std::array::from_fn(|i| focus_handle(57 + i as isize, cx)),
             combo,
             combo_choice: None,
             scroll_example,
@@ -517,6 +592,63 @@ impl Render for Gallery {
                 }),
             );
         }
+        examples = examples
+            .child("여러 줄 입력 · 최소 4줄 / 최대 12줄 뒤 세로 스크롤 · 보내기 뒤에도 값 유지");
+        for (i, label) in ["여러 줄 A (UI 글꼴)", "여러 줄 B (내용 글꼴)"]
+            .into_iter()
+            .enumerate()
+        {
+            examples = examples
+                .child(label)
+                .child(self.areas[i].clone())
+                .child(TruncatedLabel::new(
+                    ("area-value", i),
+                    self.area_labels[i].clone(),
+                    self.appearance.clone(),
+                ))
+                .child(TruncatedLabel::new(
+                    ("area-action", i),
+                    self.area_actions[i].clone(),
+                    self.appearance.clone(),
+                ));
+        }
+        examples = examples.child(
+            "확정 값의 줄바꿈은 \\n, CR은 \\r로 표시합니다. 긴 기록의 전체 값은 툴팁으로 확인하세요.",
+        );
+        for (i, label) in [
+            "여러 줄 견본 넣기",
+            "여러 줄 비우기",
+            "여러 줄 활성 / 비활성",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let areas = self.areas.clone();
+            examples = examples.child(
+                Button::new(
+                    ("area-example", i),
+                    label,
+                    &self.area_controls[i],
+                    self.appearance.clone(),
+                )
+                .on_activate(move |window, cx| {
+                    let value = if i == 0 {
+                        "한글 abc A😀한Z\r\n".repeat(16)
+                    } else {
+                        String::new()
+                    };
+                    for area in &areas {
+                        area.update(cx, |area, cx| {
+                            if i == 2 {
+                                area.set_disabled(!area.is_disabled(), window, cx);
+                            } else {
+                                let _ = area.set_value(&value, window, cx);
+                            }
+                        });
+                    }
+                }),
+            );
+        }
         for (icon, tone, text) in [
             (Icon::Error, StatusTone::Error, "오류 견본"),
             (Icon::Warning, StatusTone::Warning, "주의 견본"),
@@ -594,6 +726,12 @@ impl Render for Gallery {
             }
             for input in &self.inputs {
                 restore_hidden_focus(&input.read(cx).focus_handle(cx), &self.focus, window, cx);
+            }
+            for area in &self.areas {
+                restore_hidden_focus(&area.read(cx).focus_handle(cx), &self.focus, window, cx);
+            }
+            for handle in &self.area_controls {
+                restore_hidden_focus(handle, &self.focus, window, cx);
             }
             restore_hidden_focus(
                 &self.combo.read(cx).focus_handle(cx),
@@ -706,6 +844,55 @@ fn main() -> ExitCode {
 mod tests {
     use super::{FontSize, Gallery, SplitExtent};
     use gpui::{Focusable, TestAppContext, VisualTestContext, px, size};
+
+    #[gpui::test]
+    fn gallery_records_multiline_events_values_and_recovers_area_focus(cx: &mut TestAppContext) {
+        cx.update(|cx| super::install_text_input_keymap(cx).unwrap());
+        let extent = SplitExtent::new(60., 28., 8., 8.).unwrap();
+        let window = cx.open_window(size(px(1120.), px(760.)), |window, cx| {
+            Gallery::new(extent, window, cx)
+        });
+        let view = window.root(cx).unwrap();
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        for i in 0..2 {
+            // The widget's keyboard/IME pipeline has its own fixture. Here the
+            // public events exercise the gallery's recording subscription.
+            cx.update(|window, cx| {
+                let area = view.read(cx).areas[i].clone();
+                area.update(cx, |area, cx| {
+                    area.set_value("한\r\n글\rA😀한Z", window, cx).unwrap();
+                    cx.emit(super::TextAreaEvent::Submitted(area.value().into()));
+                    cx.emit(super::TextAreaEvent::Cancelled);
+                });
+            });
+            cx.run_until_parked();
+            cx.update(|_, cx| {
+                let gallery = view.read(cx);
+                assert_eq!(gallery.area_counts[i], (1, 1));
+                assert!(gallery.area_actions[i].contains("보내기 1회 / 취소 1회"));
+                assert!(gallery.area_actions[i].contains("한\\n글\\nA😀한Z"));
+                assert!(gallery.area_labels[i].contains("LF 2, CR 0"));
+                assert!(gallery.area_labels[i].contains("한\\n글\\nA😀한Z"));
+                assert_eq!(gallery.areas[i].read(cx).value(), "한\n글\nA😀한Z");
+            });
+            cx.simulate_resize(size(px(1120.), px(760.)));
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                let focus = view.read(cx).areas[i].read(cx).focus_handle(cx);
+                window.focus(&focus, cx);
+                assert!(focus.is_focused(window));
+            });
+            // At the default UI16, 300 DIP still fits the 16rem body. This
+            // width crosses the actual hide threshold for the current font.
+            cx.simulate_resize(size(px(240.), px(760.)));
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.update(|window, cx| assert!(view.read(cx).focus.is_focused(window)));
+        }
+    }
 
     #[gpui::test]
     fn gallery_keeps_list_bounded_at_font_extremes_and_recovers_hidden_focus(

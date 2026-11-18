@@ -6,21 +6,23 @@
 // Changes: shared widget, cached shaping, events, selection, clipboard, scrolling,
 // per-window handoff, T058 v2 keymap contract. No direct platform/OS API calls.
 pub use crate::input_buffer::InputError;
+pub(crate) use crate::input_focus::after_composition;
 use crate::{
     UiAppearance, UiStyle, focus_handle,
     input_buffer::{InputBuffer, single_line},
+    input_focus::{AfterComposition, CompositionInput, active_input, register_input, remove_input},
     metrics::FONT_FAMILY,
     theme::Token,
 };
 use gpui::{
     App, Bounds, ClipboardItem, ContentMask, Context, CursorStyle, Element, ElementId,
-    ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable, Global,
+    ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
     GlobalElementId, InspectorElementId, IntoElement, KeyDownEvent, LayoutId, MouseButton,
     MouseDownEvent, MouseMoveEvent, Pixels, Point, Render, ShapedLine, SharedString, Style,
-    TextAlign, TextRun, UTF16Selection, UnderlineStyle, WeakEntity, Window, WindowId, div, fill,
-    font, point, prelude::*, px, relative, size,
+    TextAlign, TextRun, UTF16Selection, UnderlineStyle, Window, div, fill, font, point, prelude::*,
+    px, relative, size,
 };
-use std::{collections::HashMap, ops::Range, rc::Rc};
+use std::{ops::Range, rc::Rc};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InputTextStyle {
@@ -49,42 +51,6 @@ pub struct InputFrame {
     pub placeholder: bool,
     pub disabled: bool,
     pub focused: bool,
-}
-
-type AfterComposition = Box<dyn FnOnce(&mut Window, &mut App)>;
-#[derive(Default)]
-struct ActiveInputs(HashMap<WindowId, WeakEntity<TextInput>>);
-impl Global for ActiveInputs {}
-
-fn active_input(
-    window: &Window,
-    cx: &App,
-    excluding: Option<gpui::EntityId>,
-) -> Option<Entity<TextInput>> {
-    let input = cx
-        .try_global::<ActiveInputs>()?
-        .0
-        .get(&window.window_handle().window_id())?
-        .upgrade()?;
-    if Some(input.entity_id()) == excluding {
-        return None;
-    }
-    input.read(cx).focus.is_focused(window).then_some(input)
-}
-
-/// Used by existing kit focus scopes; their public surfaces are unchanged.
-pub(crate) fn after_composition(
-    window: &mut Window,
-    cx: &mut App,
-    action: impl FnOnce(&mut Window, &mut App) + 'static,
-) {
-    if let Some(input) = active_input(window, cx, None)
-        && (input.read(cx).buffer.composing() || input.read(cx).pending.is_some())
-    {
-        input.update(cx, |input, cx| input.request_handoff(Box::new(action), cx));
-    } else {
-        action(window, cx);
-    }
 }
 
 pub struct TextInput {
@@ -120,6 +86,20 @@ impl Focusable for TextInput {
     }
 }
 
+impl CompositionInput for TextInput {
+    fn input_focus(&self) -> &FocusHandle {
+        &self.focus
+    }
+
+    fn blocks_composite_keys(&self) -> bool {
+        TextInput::blocks_composite_keys(self)
+    }
+
+    fn request_handoff(&mut self, action: AfterComposition, cx: &mut Context<Self>) {
+        TextInput::request_handoff(self, action, cx);
+    }
+}
+
 impl TextInput {
     /// Install the kit keymap AFTER application bindings, before constructing inputs.
     /// The parent supplies a finite width. Height is derived from the chosen font.
@@ -130,9 +110,6 @@ impl TextInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        if !cx.has_global::<ActiveInputs>() {
-            cx.set_global(ActiveInputs::default());
-        }
         let focus = focus_handle(tab_index, cx);
         cx.observe_in(&appearance, window, |this, _, window, cx| {
             this.rebuild(window, cx);
@@ -141,9 +118,7 @@ impl TextInput {
         .detach();
         cx.on_focus(&focus, window, |this, window, cx| {
             let input = cx.weak_entity();
-            cx.global_mut::<ActiveInputs>()
-                .0
-                .insert(window.window_handle().window_id(), input);
+            register_input(window, input, cx);
             this.invalidate(window, cx);
         })
         .detach();
@@ -164,14 +139,7 @@ impl TextInput {
         let window_id = window.window_handle().window_id();
         let entity_id = cx.entity_id();
         cx.on_release(move |_, cx| {
-            if let Some(active) = cx.try_global::<ActiveInputs>()
-                && active
-                    .0
-                    .get(&window_id)
-                    .is_some_and(|input| input.entity_id() == entity_id)
-            {
-                cx.global_mut::<ActiveInputs>().0.remove(&window_id);
-            }
+            remove_input(window_id, entity_id, cx);
         })
         .detach();
         let theme = appearance.read(cx).snapshot().theme;
@@ -405,9 +373,7 @@ impl TextInput {
         let _ = self.applied(result, window, cx);
         window.focus(&self.focus, cx);
         let input = cx.weak_entity();
-        cx.global_mut::<ActiveInputs>()
-            .0
-            .insert(window.window_handle().window_id(), input);
+        register_input(window, input, cx);
     }
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.prevent_default(); // Defeat track_focus's immediate focus (T004 G10).
@@ -426,9 +392,9 @@ impl TextInput {
         if self.buffer.composing() || self.pending.is_some() {
             self.request_handoff(action, cx);
         } else if let Some(old) = active_input(window, cx, Some(cx.entity_id()))
-            && (old.read(cx).buffer.composing() || old.read(cx).pending.is_some())
+            && old.blocks(cx)
         {
-            old.update(cx, |old, cx| old.request_handoff(action, cx));
+            old.request(action, cx);
         } else {
             self.place_mouse(position, extend, window, cx);
         }
@@ -793,9 +759,7 @@ impl Element for InputElement {
         // Initial focus may precede activation of on_focus subscriptions. The
         // painted handler is authoritative for that first frame as well.
         if focused {
-            cx.global_mut::<ActiveInputs>()
-                .0
-                .insert(window.window_handle().window_id(), self.input.downgrade());
+            register_input(window, self.input.downgrade(), cx);
         }
         window.handle_input(
             &focus,
