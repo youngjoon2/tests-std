@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-18 18:45 | Instruction-Rev: 13 | main@98efd49 | origin: 동기 | Codex 한도: 정상
+updated: 2026-11-18 18:46 | Instruction-Rev: 13 | main@98efd49 | origin: 동기 | Codex 한도: 정상
 
 진행 중인 것만 짧게 적는다(사용자 지시 2026-11-17: "개발단계니까 개발 리뷰 반영을 제외하고 복잡한 프로세스 지양하자", `docs\process\manager.md` 1절). 병합된 작업의 이력은 `git log`와 `tasks\`에 있다. 13:23까지의 긴 보드는 coord  `BOARD.md`다. 결정은 `notes\manager-decisions-M5-M7.md`.
 
@@ -39,7 +39,7 @@ updated: 2026-11-18 18:45 | Instruction-Rev: 13 | main@98efd49 | origin: 동기 
 | T109 | AI-1a 대화 모델의 화면용 표면(`hbs_agent`, `hbs_project` conversation. 타입 다시 내보내기, 사건 내용 해석, 턴별 합친 기록) | dev-a | 작업 중(18:26, 기준 5562b1b. 초안 reviewer-hbstudio-1) | task/T109-conversation-display | 보고 → 리뷰(reviewer-hbstudio-2, 전체) |
 | T110 | AI-1b 키트의 여러 줄 입력(`hbs_ui`. Enter 보내기, Shift+Enter 줄바꿈, 조합 중 Enter는 확정만, 최소 4줄) | dev-b | 작업 중(18:33, 기준 5562b1b. 초안 reviewer-hbstudio-1) | task/T110-multiline-input | 보고 → 리뷰(reviewer-hbstudio-3, 전체) |
 | AI-1c | AI 대화 패널 1차(뷰. 새 대화와 확인, 기록과 도구·권한 카드, 여러 줄 입력, 정지) | dev-a | T109와 AI-1b 뒤 | - | 리뷰(reviewer-hbstudio-2, 전체) |
-| M2-C2 | 슬롯 편집 화면 2부: 구조 명령(넣기·지우기·복제·이동·번호·새 슬롯/TC) | dev-b | 지시서 초안 있음(`notes\drafts\M2C2-brief.md`) | - | M2-C 뒤 → 리뷰(reviewer-hbstudio-3, 전체) |
+| M2-C2 | 슬롯 편집 화면 2부: 구조 명령(넣기·지우기·복제·이동·번호·새 슬롯/TC) | dev-b | 지시서 초안 있음(`notes\drafts\M2C2-brief.md`, 18:46 다시 대조. 기준은 T108이 병합된 main: T108의 닫기 시험이 슬롯 뷰를 키로 움직인다) | - | T110 다음 → 리뷰(reviewer-hbstudio-3, 전체) |
 
 ## 리뷰 대기열
 | 작업 | 회차 | 커밋 | 요청 | 상태 |

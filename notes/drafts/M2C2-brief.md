@@ -3,13 +3,13 @@
 - branch: task/__TASK__-slot-structure | base: main@__MAIN__ | Instruction-Rev: 13
 - 리뷰: __REVIEWER__ | 리뷰 깊이: 전체
 
-기준 main에는 T105(M2-C 슬롯 편집 1부: 값 편집, 미리보기·반영·영향의 화면, 닫기 확인이 물을 조회)가 있어야 한다. main 5562b1b에 있다. 그 안에 T075·T077·T086이 있다.
+기준 main에는 T105(M2-C 슬롯 편집 1부: 값 편집, 미리보기·반영·영향의 화면, 닫기 확인이 물을 조회)가 있어야 한다. main 98efd49에 있다. **T108(조립 3차)도 기준에 있어야 한다.** T108의 닫기 시험이 이 작업이 바꾸는 슬롯 뷰를 키로 움직여 단정하므로, 그 시험이 이 작업의 gate에서 함께 돌아야 한다. 둘 중 하나라도 없으면 시작하지 말고 보고한다. 그 안에 T075·T077·T086이 있다.
 
-이 초안은 main 5562b1b의 코드로 다시 대조했다(`reviewer.md` 2절).
+이 초안은 main 98efd49(T107까지)와 T108 브랜치 10f031a로 다시 대조했다(`reviewer.md` 2절). T107은 슬롯 코드를 바꾸지 않았다.
 - **표면**: 기대는 표면을 코드로 확인했다(문제 4). T105의 미리보기 자리는 바뀌는 셀(`cells()`)만 그린다. 넣는·지우는·옮기는 행(`inserted()`·`removed()`·`moved()`)은 이 작업이 처음 그린다.
 - **의존**: `hbs_view_slot`의 지금 의존으로 충분하다. 일반 의존은 gpui, `hbs_ui`, `hbs_project`, `hbs_doc`, `hbs_plan`, `hbs_catalog`이고, dev 의존은 gpui `test-support`다. 견본은 두지 않는다.
-- **경로 밖 시험**: `hbstudio`의 T103 시험과 진행 중인 T108(조립 3차)이 슬롯 뷰에 기댄다. 그 기대를 그 밖의 제약에 적었다.
-- **겹침**: T108은 `crates/hbstudio/**`와 lock을 고친다. 이 작업은 `crates/hbs_view_slot/**`만 고친다. 경로가 겹치지 않는다.
+- **경로 밖 시험**: `hbstudio`의 T103 시험과 T108의 닫기 시험(`close\slot_tests.rs`)이 슬롯 뷰의 키·목록 차례·단추 이름·공개 조회에 기댄다. 그 기대를 그 밖의 제약에 하나씩 적었다.
+- **겹침**: 이 작업은 `crates/hbs_view_slot/**`만 고친다. T108(기준), T109(`hbs_agent`·대화), C2(`hbstudio`·연결 뷰·검사 패널·`hbs_project`의 connection·inspection)와 겹치지 않는다.
 
 ## 문제
 
@@ -22,7 +22,7 @@
    - T086 리뷰 관찰 3: 지우기는 모델이 정한 줄을 지운다. 그 원문 줄이 화면이 생각하는 "그 슬롯의 행"이라는 보장은 없다(`AGENTS.md` 2절 6). 형식 원천에서는 블록 안의 주석·빈 줄·raw 줄도 지운다.
    - CSV 원천의 `DeleteSlot`·`DeleteTestCase`는 떨어진 행을 포함한 데이터 행만 지우고 주석·빈 줄은 두지만(14.1절), 지우는 줄의 원문이 칸으로 다시 읽히는 모양과 같다는 보장도 없다. 인용 안의 줄바꿈, 줄바꿈 종류, 깨진 셀이 있을 수 있다.
    - 결정 기록 41(조율 폴더 `notes\manager-decisions-M5-M7.md`): 사용자가 고르고 미리보기에서 본 뒤 지우는 것은 `AGENTS.md` 2절 6에 걸리지 않는다. 다만 **지우기 미리보기는 지워질 줄 가운데 raw(깨진) 줄을 따로 표시해 보인다**(M2-C2와 F4).
-4. **지금 표면**(main 5562b1b의 코드와 대조했다)
+4. **지금 표면**(main 98efd49의 코드와 대조했다. 슬롯 쪽은 5562b1b와 같다)
    - 구조 명령(`hbs_project::slots::SlotCommand`)
      - `InsertRow { slot, at: SlotPosition, row: NewRow, newline }`. `SlotPosition`은 `Before(RowId) / End`다. `NewRow { command, params, window_time, description }`는 네 칸이다.
      - `DeleteRow { row }`, `DuplicateRow { row, newline }`, `MoveRow { slot, row, at, newline }`
@@ -152,7 +152,7 @@
 - 형식 원천의 구조 편집(F3-B·F4)
 - 번호 충돌 검사, 번호 자동 매기기
 - 명령 설명 패널(M2-D)
-- `hbstudio`의 변경(T108 조립 3차가 하고 있다)
+- `hbstudio`의 변경
 - 형식 문서(`.hbtc`)의 raw 줄 표시(F4. 결정 기록 41의 나머지 반)
 
 ### 그 밖의 제약
@@ -163,7 +163,18 @@
     - `frame().rows`가 비지 않음
     - `slot-fold` 단추(그리기 이름 `slot-fold-label`)
     - 패널의 `Token::EditorBackground` 바탕
-  - T108이 기대는 것: `SlotPanel::uncommitted_documents()`의 이름과 뜻, T105 키로 만드는 확정 전 입력과 미리보기
+  - T108이 기대는 것
+    - 제품 코드(`close.rs`): `SlotPanel::uncommitted_documents()`의 이름과 뜻, `CloseGuard`가 받는 `Entity<SlotPanel>`
+    - 닫기 시험(`close\slot_tests.rs`). 파일은 데이터 행 하나인 CSV(`TC#,…\n1,1,FakeAction,,100,original\n`)다.
+      - 가운데 영역의 슬롯 탭을 `home right`로 고른다.
+      - 패널에 포커스를 두고 `home down down`으로 첫 데이터 행에 간다. 목록의 처음이 TC 행 → 슬롯 행 → 첫 데이터 행이라는 데 기댄다.
+      - `ctrl-f2`로 Description 편집을 연다. `editing_frame().input`이 Some이다.
+      - 입력에서 `ctrl-a`와 글자 입력, `enter`(미리보기 요청)
+      - 단추 그리기 이름 `slot-confirm-label`
+      - `preview_phase()`가 `PreviewPhase::Ready`·계산 중이다.
+      - `OpenDocument::slot_preview()`의 셀 `after_value`
+      - 원문 뷰와 같은 문서의 닫기 줄이 하나다.
+    - 이 작업은 위의 키 뜻, 목록의 처음 세 행의 차례(새 줄 종류를 둔다면 TC 행·슬롯 행과 첫 데이터 행 사이에 끼우지 않는다), 단추 이름, `PreviewPhase`의 갈래 이름, `editing_frame`·`preview_phase`·`uncommitted_documents`의 이름과 뜻을 바꾸지 않는다.
   - 구조 명령의 입력과 미리보기도 같은 조회에 들어야 한다(수용 기준 1-1). 이 기대를 바꿔야 하면 멈추고 보고한다.
   - T108이 먼저 병합되면 gate가 그 시험을 함께 돈다.
 - 부품의 모양은 네가 정한다. 아래 수용 기준은 관찰되는 결과만 말한다.
