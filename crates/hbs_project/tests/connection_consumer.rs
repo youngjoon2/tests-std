@@ -707,3 +707,429 @@ fn late_construction_forwards_current_knowledge_to_already_opened_service() {
     assert_eq!(t.peer.connections(), 0);
     t.cx.read(|cx| assert_eq!(project.read(cx).run(), Some(&prior)));
 }
+
+#[test]
+fn connection_text_covers_every_local_rejection_and_preserves_failure_evidence() {
+    use hbs_project::{
+        run::StoreError, run_service::RunServiceError, service::ServiceError, settings::ItemState,
+    };
+    let failure = Arc::new(ConnectionFailure {
+        action: ConnectionAction::Disconnect,
+        cause: ConnectionFailureCause::Service(RunServiceError::Closed),
+        description: "FAKE original failure".into(),
+    });
+    let cases = [
+        (ConnectionUnavailable::NoProject, "프로젝트 없음"),
+        (ConnectionUnavailable::Opening, "실행 기록을 여는 중"),
+        (
+            ConnectionUnavailable::Location(SettingsProblem::location("FAKE location")),
+            "상태 폴더 위치를 얻지 못함: FAKE location",
+        ),
+        (
+            ConnectionUnavailable::Storage(Arc::new(StoreError {
+                path: Some("C:/FAKE/state".into()),
+                reason: "FAKE lease".into(),
+                raw: Some(vec![0xff]),
+            })),
+            "상태 저장소 오류: FAKE lease · 경로: C:/FAKE/state",
+        ),
+        (
+            ConnectionUnavailable::SettingChecking,
+            "hilbench 실행 파일 설정 확인 중",
+        ),
+        (
+            ConnectionUnavailable::SettingUnavailable {
+                path: Some("C:/FAKE/runner.exe".into()),
+                reason: "FAKE missing".into(),
+                item: Box::new(ItemState::Empty),
+            },
+            "hilbench 실행 파일 설정 사용 불가: FAKE missing · 경로: C:/FAKE/runner.exe",
+        ),
+        (
+            ConnectionUnavailable::MissingSetting,
+            "hilbench 실행 파일 설정 제공 안 됨",
+        ),
+        (
+            ConnectionUnavailable::InProgress(ConnectionAction::Connect),
+            "연결 중",
+        ),
+        (
+            ConnectionUnavailable::InProgress(ConnectionAction::Disconnect),
+            "끊는 중",
+        ),
+        (
+            ConnectionUnavailable::OpenFailed(ServiceError::Closed),
+            "실행 서비스 열기 실패: 서비스 닫힘",
+        ),
+        (
+            ConnectionUnavailable::Operation(failure.clone()),
+            "끊기 실패",
+        ),
+    ];
+    for (reason, expected) in cases {
+        assert_eq!(reason.to_string(), expected);
+        assert_eq!(
+            ConnectionStatus::Unavailable(reason).to_string(),
+            format!("사용 불가({expected})")
+        );
+    }
+    let t = Harness::default();
+    let mut snapshot = t.snapshot();
+    snapshot.failure = Some(failure.clone());
+    let text = snapshot.text();
+    assert!(
+        text.details
+            .contains(&"끊기 실패 원문: FAKE original failure".into())
+    );
+    assert!(Arc::ptr_eq(snapshot.failure.as_ref().unwrap(), &failure));
+    assert!(matches!(
+        failure.cause,
+        ConnectionFailureCause::Service(RunServiceError::Closed)
+    ));
+    assert!(text.details.contains(&"실행 파일: 제공 안 됨".into()));
+    assert!(
+        text.details
+            .iter()
+            .any(|line| line.starts_with("근거 계약 ID: HC-"))
+    );
+}
+
+#[test]
+fn connection_text_tracks_six_statuses_surrogates_and_retains_raw_operation_error() {
+    let t = Harness::default();
+    assert_eq!(t.snapshot().text().status, "사용 불가(프로젝트 없음)");
+    t.ready();
+    assert_eq!(t.snapshot().text().status, "연결 안 됨");
+    let prepare = t.peer.hold_prepare();
+    t.connect().unwrap();
+    assert_eq!(t.snapshot().text().status, "연결 중");
+    t.cx.run_until_parked();
+    prepare.send(()).unwrap();
+    t.cx.run_until_parked();
+    assert_eq!(t.snapshot().text().status, "연결됨");
+    assert_eq!(
+        t.snapshot().text().surrogate.as_deref(),
+        Some("대역 여부 확인 안 됨")
+    );
+    t.knowledge(true);
+    assert_eq!(
+        t.snapshot().text().surrogate.as_deref(),
+        Some("대역 fake-query-complete")
+    );
+    t.reload_knowledge();
+    t.knowledge(false);
+    assert_eq!(t.snapshot().text().surrogate, None);
+    let close = t.peer.hold_close();
+    t.disconnect().unwrap();
+    t.cx.run_until_parked();
+    assert_eq!(t.snapshot().text().status, "끊는 중");
+    close.send(()).unwrap();
+    t.cx.run_until_parked();
+    assert_eq!(t.snapshot().text().status, "끊김(전송 끝: 표준 출력 닫힘)");
+    let error = fixture::Peer::failure(t.tree.0.join("workspace"));
+    let expected = RunError::Unavailable(Box::new(error.clone())).to_string();
+    t.peer.0.lock().unwrap().prepare_error = Some(error);
+    t.connect().unwrap();
+    t.cx.run_until_parked();
+    let snapshot = t.snapshot();
+    assert_eq!(snapshot.text().status, "사용 불가(연결 실패)");
+    assert!(
+        snapshot
+            .text()
+            .details
+            .contains(&format!("연결 실패 원문: {expected}"))
+    );
+    assert_eq!(snapshot.failure.unwrap().description, expected);
+}
+
+#[test]
+fn connection_text_describes_disconnect_variants_and_all_event_shapes() {
+    use hbs_project::{inspection::InspectionMessage, run::ConnectionSnapshot};
+    let t = Harness::default();
+    let fault = TransportError {
+        kind: TransportErrorKind::Read,
+        operation: "FAKE read".into(),
+        detail: "FAKE failure".into(),
+        path: None,
+        excerpt: vec![0xff],
+    };
+    let cases = [
+        (
+            DisconnectReason::Transport(EndReason::StdoutClosed),
+            "끊김(전송 끝: 표준 출력 닫힘)",
+        ),
+        (
+            DisconnectReason::Transport(EndReason::OwnerDropped),
+            "끊김(전송 끝: 연결 소유자 해제)",
+        ),
+        (
+            DisconnectReason::Transport(EndReason::Fault(fault.clone())),
+            "끊김(전송 끝: 전송 오류: FAKE read: FAKE failure · 경로: 제공 안 됨)",
+        ),
+        (
+            DisconnectReason::StreamEnded { last_fault: None },
+            "끊김(사건 스트림 끝)",
+        ),
+        (
+            DisconnectReason::StreamEnded {
+                last_fault: Some(fault.clone()),
+            },
+            "끊김(사건 스트림 끝 · 마지막 전송 오류: FAKE read: FAKE failure · 경로: 제공 안 됨)",
+        ),
+        (DisconnectReason::DriverDropped, "끊김(사건 구동기 해제)"),
+    ];
+    for (reason, expected) in cases {
+        assert_eq!(ConnectionStatus::Disconnected(reason).to_string(), expected);
+    }
+    let message = InspectionMessage::parse(br#"{"jsonrpc":"2.0","method":"FAKE","id":1}"#).unwrap();
+    let events = vec![
+        McpEvent::Transport(TransportEvent::Message(message.clone())),
+        McpEvent::Transport(TransportEvent::Stderr(b"FAKE\nstderr".to_vec())),
+        McpEvent::Transport(TransportEvent::StderrDropped(Default::default())),
+        McpEvent::Transport(TransportEvent::Fault(fault.clone())),
+        McpEvent::Transport(TransportEvent::Ended(EndReason::StdoutClosed)),
+        McpEvent::ServerRequest {
+            request: message.clone(),
+            reply: Ok(()),
+        },
+        McpEvent::ServerRequest {
+            request: message.clone(),
+            reply: Err(fault.clone()),
+        },
+        McpEvent::RequestAfterClose(message.clone()),
+        McpEvent::InvalidServerMessage {
+            message,
+            field: "FAKE field",
+        },
+    ];
+    let mut snapshot = t.snapshot();
+    snapshot.connection = Some(ConnectionSnapshot {
+        state: ConnectionState::Connected,
+        events: events.into_iter().map(Arc::new).collect(),
+        discarded_events: 7,
+    });
+    let text = snapshot.text();
+    let expected = [
+        "메시지 수신:",
+        "표준 오류 수신: FAKE stderr",
+        "표준 오류 유실:",
+        "전송 오류:",
+        "전송 끝:",
+        "서버 요청:",
+        "서버 요청:",
+        "닫힌 뒤 서버 요청:",
+        "서버 메시지 형태 오류(",
+    ];
+    let details = text.details;
+    let offset = details
+        .iter()
+        .position(|line| line.starts_with("메시지 수신:"))
+        .unwrap();
+    for (line, prefix) in details[offset..].iter().zip(expected) {
+        assert!(line.starts_with(prefix), "{line}");
+        assert!(!line.contains('\n'));
+    }
+    assert!(details.contains(&"최근 사건 기록에서 앞선 7개 제외됨".into()));
+    assert!(
+        details
+            .iter()
+            .any(|line| line.contains("로컬 쓰기 완료(서버 수신 여부 미확정)"))
+    );
+    assert!(
+        details
+            .iter()
+            .any(|line| line.contains("쓰기 실패: FAKE read"))
+    );
+    let raw = snapshot.connection.unwrap();
+    assert_eq!(raw.events.len(), 9);
+    assert!(
+        matches!(raw.events[1].as_ref(), McpEvent::Transport(TransportEvent::Stderr(bytes)) if bytes == b"FAKE\nstderr")
+    );
+}
+
+#[test]
+fn inspection_text_covers_availability_categories_and_preserves_paths() {
+    use hbs_project::{inspection::*, run::ConnectionSnapshot};
+    let connection = ConnectionSnapshot {
+        state: ConnectionState::Dormant,
+        events: Vec::new(),
+        discarded_events: 0,
+    };
+    let cases = [
+        (
+            InspectionUnavailable::Connection(Box::new(connection)),
+            "사용 불가(연결): 연결 안 됨",
+        ),
+        (
+            InspectionUnavailable::Source(Box::new(RunError::UnsavedChanges)),
+            "저장하지 않은 편집 있음: 저장 후 검사",
+        ),
+        (
+            InspectionUnavailable::Source(Box::new(RunError::ScriptMismatch)),
+            "사용 불가(원천): 요청 파일과 열린 문서가 다름",
+        ),
+        (InspectionUnavailable::InProgress, "사용 불가(진행 중)"),
+        (InspectionUnavailable::NotTracked, "사용 불가(등록 안 됨)"),
+        (
+            InspectionUnavailable::ServiceClosed,
+            "사용 불가(서비스 닫힘)",
+        ),
+    ];
+    for (value, expected) in cases {
+        assert_eq!(value.to_string(), expected);
+    }
+    let mut error = fixture::Peer::failure("C:/FAKE/workspace".into());
+    error.reason = Box::new(UnavailableReason::ToolAbsent);
+    let value = InspectionUnavailable::Client(Box::new(error));
+    assert_eq!(
+        value.to_string(),
+        "사용 불가(도구·경로): 검사 도구 제공 안 됨"
+    );
+    assert_eq!(
+        value.details()[0],
+        "요청 경로: C:/FAKE-rejected/request.csv · 작업공간: C:/FAKE/workspace"
+    );
+    assert!(value.details()[1].starts_with("근거 계약 ID: HC-"));
+}
+
+#[test]
+fn file_failure_text_retains_io_cause_path_operation_and_optional_os_code() {
+    use hbs_project::{
+        Detection, FileError, FileErrorKind, inspection::InspectionUnavailable,
+        service::ServiceError,
+    };
+    for code in [Some(1234), None] {
+        let error = FileError {
+            path: "C:/FAKE/source.csv".into(),
+            operation: "FAKE read operation",
+            kind: FileErrorKind::Io {
+                code,
+                message: "FAKE original IO cause".into(),
+            },
+        };
+        let opening =
+            ConnectionUnavailable::OpenFailed(ServiceError::File(error.clone())).to_string();
+        let inspection = InspectionUnavailable::Source(Box::new(RunError::ExternalChange(
+            Box::new(Detection::Unreadable(error)),
+        )))
+        .to_string();
+        assert!(opening.starts_with("실행 서비스 열기 실패:"));
+        assert!(inspection.starts_with("사용 불가(바깥 변경):"));
+        for text in [opening, inspection] {
+            assert!(text.contains("C:/FAKE/source.csv"));
+            assert!(text.contains("FAKE read operation"));
+            assert!(text.contains("FAKE original IO cause"));
+            assert!(text.contains(if code.is_some() {
+                "OS 코드 1234"
+            } else {
+                "OS 코드 제공 안 됨"
+            }));
+            assert!(!text.contains("Io {"));
+        }
+    }
+}
+
+#[test]
+fn inspection_text_covers_tool_and_path_rejection_variants_without_debug_names() {
+    use hbs_project::{
+        inspection::*,
+        run::{JobState, JobStatus},
+    };
+    let fault = TransportError {
+        kind: TransportErrorKind::Read,
+        operation: "FAKE read".into(),
+        detail: "FAKE failure".into(),
+        path: None,
+        excerpt: Vec::new(),
+    };
+    let cases = [
+        (
+            UnavailableReason::MissingExecutable,
+            "hilbench 실행 파일 제공 안 됨",
+        ),
+        (
+            UnavailableReason::Workspace(InspectPathProblem::Relative),
+            "작업 폴더 오류: 절대 경로가 아님",
+        ),
+        (
+            UnavailableReason::File(InspectPathProblem::OutsideWorkspace),
+            "요청 파일 오류: 작업 폴더 밖의 경로",
+        ),
+        (
+            UnavailableReason::Execution(fault),
+            "실행 실패: FAKE read: FAKE failure · 경로: 제공 안 됨",
+        ),
+        (
+            UnavailableReason::Mcp(InspectionMcpError::NotReady),
+            "MCP 초기화 안 됨",
+        ),
+        (
+            UnavailableReason::Shape(InspectionDecodeError::EmptyStdout),
+            "표준 출력이 비어 있음",
+        ),
+        (UnavailableReason::ToolAbsent, "검사 도구 제공 안 됨"),
+        (
+            UnavailableReason::AmbiguousTool,
+            "검사 도구가 여럿이라 선택할 수 없음",
+        ),
+        (
+            UnavailableReason::ArgumentAbsent("FAKE_arg".into()),
+            "도구 인자 제공 안 됨: FAKE_arg",
+        ),
+        (
+            UnavailableReason::MissingRequired(vec!["FAKE_a".into(), "FAKE_b".into()]),
+            "필수 인자 값 제공 안 됨: FAKE_a, FAKE_b",
+        ),
+        (
+            UnavailableReason::InputPath {
+                argument: "FAKE_path".into(),
+                problem: InspectPathProblem::WorkspaceItself,
+            },
+            "인자 FAKE_path의 경로 오류: 파일 대신 작업 폴더를 지정함",
+        ),
+        (
+            UnavailableReason::UnsupportedRequired(vec!["FAKE_arg".into()]),
+            "지원하지 않는 필수 인자: FAKE_arg",
+        ),
+        (UnavailableReason::NotPrepared, "도구 준비 안 됨"),
+        (
+            UnavailableReason::PreparationAlreadyStarted,
+            "도구 준비를 이미 시작함",
+        ),
+        (
+            UnavailableReason::JobNotTerminal(JobStatus {
+                raw: "FAKE-state".into(),
+                state: JobState::Unknown,
+            }),
+            "job 종료가 관찰되지 않음: FAKE-state",
+        ),
+    ];
+    for (reason, expected) in cases {
+        let mut error = fixture::Peer::failure("C:/FAKE/workspace".into());
+        error.reason = Box::new(reason);
+        assert_eq!(
+            InspectionUnavailable::Client(Box::new(error)).to_string(),
+            format!("사용 불가(도구·경로): {expected}")
+        );
+    }
+    for (problem, expected) in [
+        (InspectPathProblem::Empty, "빈 경로"),
+        (
+            InspectPathProblem::NonUnicode,
+            "유니코드로 표현할 수 없는 경로",
+        ),
+        (InspectPathProblem::DevicePath, "장치 경로는 지원하지 않음"),
+        (
+            InspectPathProblem::AmbiguousComponent,
+            "모호한 경로 구성 요소",
+        ),
+        (InspectPathProblem::EscapesRoot, "루트를 벗어나는 경로"),
+    ] {
+        let mut error = fixture::Peer::failure("C:/FAKE/workspace".into());
+        error.reason = Box::new(UnavailableReason::File(problem));
+        assert_eq!(
+            InspectionUnavailable::Client(Box::new(error)).to_string(),
+            format!("사용 불가(도구·경로): 요청 파일 오류: {expected}")
+        );
+    }
+}

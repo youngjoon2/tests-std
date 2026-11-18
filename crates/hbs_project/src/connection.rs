@@ -91,6 +91,290 @@ pub struct ConnectionViewSnapshot {
     pub failure: Option<Arc<ConnectionFailure>>,
 }
 
+/// Text prepared when the snapshot changes, outside the render path. Original
+/// errors/events remain in the snapshot; these labels do not infer job outcomes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConnectionText {
+    pub status: String,
+    pub connect_unavailable: Option<String>,
+    pub surrogate: Option<String>,
+    pub details: Vec<String>,
+}
+
+impl ConnectionViewSnapshot {
+    pub fn text(&self) -> ConnectionText {
+        let mut details = vec![
+            format!("실행 파일: {}", optional_path(self.executable.as_deref())),
+            format!("작업 폴더: {}", optional_path(self.workspace.as_deref())),
+            format!(
+                "상태 폴더: {}",
+                optional_path(self.state_directory.as_deref())
+            ),
+        ];
+        let connect_unavailable = self.connect_unavailable.as_ref().map(ToString::to_string);
+        if let Some(reason) = &connect_unavailable {
+            details.push(format!("연결 사용 불가: {reason}"));
+        }
+        if let Some(failure) = &self.failure {
+            details.push(format!(
+                "{} 실패 원문: {}",
+                action_text(failure.action),
+                failure.description
+            ));
+        }
+        if let Some(connection) = &self.connection {
+            details.extend(connection_details(connection));
+        } else {
+            details.push("연결 관찰 제공 안 됨".into());
+        }
+        details.push(contract_text(self.contracts));
+        ConnectionText {
+            status: self.status.to_string(),
+            connect_unavailable,
+            surrogate: match &self.surrogate {
+                SurrogateStatus::Unchecked => Some("대역 여부 확인 안 됨".into()),
+                SurrogateStatus::NotDeclared => None,
+                SurrogateStatus::Declared(scenario) => Some(format!("대역 {scenario}")),
+            },
+            details,
+        }
+    }
+}
+
+impl std::fmt::Display for ConnectionStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotConnected => f.write_str("연결 안 됨"),
+            Self::Unavailable(reason) => write!(f, "사용 불가({reason})"),
+            Self::Connecting => f.write_str("연결 중"),
+            Self::Connected => f.write_str("연결됨"),
+            Self::Disconnecting => f.write_str("끊는 중"),
+            Self::Disconnected(reason) => write!(f, "끊김({})", disconnect_text(reason)),
+        }
+    }
+}
+
+impl std::fmt::Display for ConnectionUnavailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoProject => f.write_str("프로젝트 없음"),
+            Self::Opening => f.write_str("실행 기록을 여는 중"),
+            Self::Location(error) => write!(f, "상태 폴더 위치를 얻지 못함: {error}"),
+            Self::Storage(error) => f.write_str(&store_text(error)),
+            Self::SettingChecking => f.write_str("hilbench 실행 파일 설정 확인 중"),
+            Self::SettingUnavailable { path, reason, .. } => write!(
+                f,
+                "hilbench 실행 파일 설정 사용 불가: {reason} · 경로: {}",
+                optional_path(path.as_deref())
+            ),
+            Self::MissingSetting => f.write_str("hilbench 실행 파일 설정 제공 안 됨"),
+            Self::InProgress(action) => match action {
+                ConnectionAction::Connect => f.write_str("연결 중"),
+                ConnectionAction::Disconnect => f.write_str("끊는 중"),
+            },
+            Self::OpenFailed(error) => {
+                write!(f, "실행 서비스 열기 실패: {}", service_error_text(error))
+            }
+            Self::Operation(error) => write!(f, "{} 실패", action_text(error.action)),
+        }
+    }
+}
+
+fn action_text(action: ConnectionAction) -> &'static str {
+    match action {
+        ConnectionAction::Connect => "연결",
+        ConnectionAction::Disconnect => "끊기",
+    }
+}
+
+pub(crate) fn optional_path(path: Option<&std::path::Path>) -> String {
+    path.map_or_else(|| "제공 안 됨".into(), |path| path.display().to_string())
+}
+
+pub(crate) fn store_text(error: &StoreError) -> String {
+    format!(
+        "상태 저장소 오류: {} · 경로: {}",
+        error.reason,
+        optional_path(error.path.as_deref())
+    )
+}
+
+fn service_error_text(error: &ServiceError) -> String {
+    match error {
+        ServiceError::Closed => "서비스 닫힘".into(),
+        ServiceError::RunOpening => "실행 서비스를 여는 중".into(),
+        ServiceError::File(error) => file_error_text(error),
+        ServiceError::SaveInProgress => "저장 중".into(),
+        ServiceError::Stale { .. } => "요청의 기준 문서가 낡음".into(),
+        ServiceError::Edit(_) => "문서 편집 거절".into(),
+        ServiceError::Proposal(_) => "변경 제안 반영 거절".into(),
+    }
+}
+
+pub(crate) fn file_error_text(error: &crate::FileError) -> String {
+    use crate::{EntryKind, FileErrorKind};
+    let reason = match &error.kind {
+        FileErrorKind::Io { code, message } => match code {
+            Some(code) => format!("파일 IO 오류: {message} · OS 코드 {code}"),
+            None => format!("파일 IO 오류: {message} · OS 코드 제공 안 됨"),
+        },
+        FileErrorKind::InvalidPath => "올바르지 않은 파일 경로".into(),
+        FileErrorKind::Missing => "파일 없음".into(),
+        FileErrorKind::NotFile(kind) => format!(
+            "일반 파일이 아님: {}",
+            match kind {
+                EntryKind::File => "파일".into(),
+                EntryKind::Directory => "폴더".into(),
+                EntryKind::SymbolicLink => "심볼릭 링크".into(),
+                EntryKind::Junction => "정션".into(),
+                EntryKind::ReparsePoint(tag) => format!("재분석 지점(태그 {tag})"),
+                EntryKind::Other => "기타 항목".into(),
+            }
+        ),
+        FileErrorKind::InvalidUtf8(error) => format!("파일 UTF-8 오류: {error}"),
+        FileErrorKind::TooLarge { size, limit } => {
+            format!("파일 크기 한도 초과: {size}바이트 · 한도 {limit}바이트")
+        }
+        FileErrorKind::LinkNotWritable => "링크를 통한 파일 쓰기 지원 안 됨".into(),
+        FileErrorKind::ReadOnly => "읽기 전용 파일".into(),
+        FileErrorKind::MultipleHardLinks(count) => format!("하드 링크가 여러 개임: {count}개"),
+        FileErrorKind::NameOccupied => "파일 이름이 이미 사용 중".into(),
+        FileErrorKind::TemporaryChanged => "임시 파일이 바뀜".into(),
+        FileErrorKind::VerificationMismatch => "기록 뒤 확인한 파일이 예상과 다름".into(),
+        FileErrorKind::UnsupportedPlatform => "이 플랫폼에서 파일 처리 지원 안 됨".into(),
+    };
+    format!(
+        "파일 처리 실패: {} · {} · {reason}",
+        error.operation,
+        error.path.display()
+    )
+}
+
+pub(crate) fn transport_error_text(error: &hbs_rpc::Error) -> String {
+    format!(
+        "{}: {} · 경로: {}",
+        error.operation,
+        error.detail,
+        optional_path(error.path.as_deref())
+    )
+}
+
+pub(crate) fn end_text(reason: &hbs_rpc::EndReason) -> String {
+    match reason {
+        hbs_rpc::EndReason::StdoutClosed => "표준 출력 닫힘".into(),
+        hbs_rpc::EndReason::OwnerDropped => "연결 소유자 해제".into(),
+        hbs_rpc::EndReason::Fault(error) => format!("전송 오류: {}", transport_error_text(error)),
+    }
+}
+
+fn disconnect_text(reason: &DisconnectReason) -> String {
+    match reason {
+        DisconnectReason::Transport(reason) => format!("전송 끝: {}", end_text(reason)),
+        DisconnectReason::StreamEnded { last_fault: None } => "사건 스트림 끝".into(),
+        DisconnectReason::StreamEnded {
+            last_fault: Some(error),
+        } => format!(
+            "사건 스트림 끝 · 마지막 전송 오류: {}",
+            transport_error_text(error)
+        ),
+        DisconnectReason::DriverDropped => "사건 구동기 해제".into(),
+    }
+}
+
+pub(crate) fn connection_state_text(state: &ConnectionState) -> String {
+    match state {
+        ConnectionState::Dormant => "연결 안 됨".into(),
+        ConnectionState::Connected => "연결됨".into(),
+        ConnectionState::Disconnected(reason) => format!("끊김({})", disconnect_text(reason)),
+    }
+}
+
+pub(crate) fn contract_text(contracts: &[hbs_hilbench::Contract]) -> String {
+    if contracts.is_empty() {
+        "근거 계약 ID 제공 안 됨".into()
+    } else {
+        format!(
+            "근거 계약 ID: {}",
+            contracts
+                .iter()
+                .map(|contract| contract.id)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    }
+}
+
+pub(crate) fn connection_details(snapshot: &ConnectionSnapshot) -> Vec<String> {
+    let mut lines = vec![format!(
+        "연결 관찰: {}",
+        connection_state_text(&snapshot.state)
+    )];
+    if snapshot.discarded_events != 0 {
+        lines.push(format!(
+            "최근 사건 기록에서 앞선 {}개 제외됨",
+            snapshot.discarded_events
+        ));
+    }
+    if snapshot.events.is_empty() {
+        lines.push("최근 사건 없음".into());
+    }
+    lines.extend(snapshot.events.iter().map(|event| event_text(event)));
+    lines
+}
+
+// Event previews are bounded, single-line projections. Exact messages and bytes
+// stay in ConnectionSnapshot, including malformed UTF-8 and transport loss.
+fn preview(text: &str) -> String {
+    let mut chars = text.chars();
+    let mut value: String = chars
+        .by_ref()
+        .take(256)
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .collect();
+    if chars.next().is_some() {
+        value.push_str("… (앞부분 256자)");
+    }
+    value
+}
+
+fn event_text(event: &hbs_rpc::mcp::McpEvent) -> String {
+    use hbs_rpc::{Event, mcp::McpEvent};
+    match event {
+        McpEvent::Transport(Event::Message(message)) => {
+            format!("메시지 수신: {}", preview(message.raw()))
+        }
+        McpEvent::Transport(Event::Stderr(bytes)) => format!(
+            "표준 오류 수신: {}",
+            preview(&String::from_utf8_lossy(bytes))
+        ),
+        McpEvent::Transport(Event::StderrDropped(loss)) => format!(
+            "표준 오류 유실: {}{}바이트",
+            if loss.overflowed { "최소 " } else { "" },
+            loss.bytes
+        ),
+        McpEvent::Transport(Event::Fault(error)) => {
+            format!("전송 오류: {}", preview(&transport_error_text(error)))
+        }
+        McpEvent::Transport(Event::Ended(reason)) => {
+            format!("전송 끝: {}", preview(&end_text(reason)))
+        }
+        McpEvent::ServerRequest { request, reply } => format!(
+            "서버 요청: {} · 응답 {}",
+            preview(request.raw()),
+            match reply {
+                Ok(()) => "로컬 쓰기 완료(서버 수신 여부 미확정)".into(),
+                Err(error) => format!("쓰기 실패: {}", preview(&transport_error_text(error))),
+            }
+        ),
+        McpEvent::RequestAfterClose(message) => {
+            format!("닫힌 뒤 서버 요청: {}", preview(message.raw()))
+        }
+        McpEvent::InvalidServerMessage { message, field } => {
+            format!("서버 메시지 형태 오류({field}): {}", preview(message.raw()))
+        }
+    }
+}
+
 /// Keep one alongside the matching Workspace, SettingsService and KnowledgeSupply.
 /// Observe this entity; do not connect from rendering or a project-open callback.
 pub struct ConnectionService {
