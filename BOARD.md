@@ -39,6 +39,7 @@ updated: 2026-11-19 11:5x | Instruction-Rev: 13 | main@df3617b | origin: 동기 
 | T120 | 결과 문구 후속(`hbs_project`: 행 잇기 낱말을 ux 2절로, T116 리뷰 경미 F1·F2 시험, F3 규칙 한 곳. 공개 표면 그대로) | dev-a | r2 재개(11:5x, seq 149). r1 2c98ac4는 중간 커밋, 시험 전 "다른 cargo"를 보고 멈춤. fix-r2: 다른 worktree의 cargo는 기다릴 이유가 아니다 | task/T120-result-text-followup | 보고 → 리뷰(reviewer-hbstudio-1, 가벼운) |
 | AI-2a | AI 변경 제안 검토 모델(`hbs_project` 새 모듈: 슬롯 검토 단위와 요약 수, 반영·제안 오류의 사람 문구, 프로세스 없는 대본의 제안 단계) | dev-a(T118 병합 뒤) | 초안 끝(`notes\drafts\AI-2a-proposal-review-model-brief.md`, reviewer-hbstudio-1) | - | 리뷰(reviewer-hbstudio-3) |
 | AI-2b | AI 변경 제안 검토 패널(새 뷰, 제안 이름 `hbs_view_review`: 단위마다 수락·거절 표시, 확정 때 반영 한 번, 미확정 단위 수락 불가, 낡음·닫힘 비활성, 되돌리기는 문서 되돌리기 안내) | AI-2a 병합 뒤 | 초안 끝(`notes\drafts\AI-2b-proposal-review-panel-brief.md`, reviewer-hbstudio-1) | - | 리뷰(reviewer-hbstudio-3) |
+| DBG-1a | 계획 재생의 모델 자리(`hbs_project` 새 모듈: 문서마다의 breakpoint, 프로젝트의 재생 세션, 화면이 함께 보는 디버그 위치, 낡음은 RevisionStamp 전체와 지식 세대) | dev-a(T120 뒤, AI-2a보다 먼저 될 수 있음) | 초안 끝(`notes\drafts\DBG-1a-replay-model-brief.md`, reviewer-hbstudio-3). 나눔: 1a 모델 → 1b 실행·디버그 패널의 디버그 자리 → 1c 다이어그램·슬롯·원문의 위치 그리기 → 조립(F5~F11) → DBG-2 live | - | 리뷰(reviewer-hbstudio-1, 전체) |
 | 조립 5차 | 실행 패널을 실행 파일에 등록(`hbstudio`: 실행 조작 서비스, 아래 영역 "실행", 닫을 때 남은 요청을 기다림과 한 번의 탈출구) | dev-b(T119 보고 뒤) | 초안 끝(`notes\drafts\assembly-5-brief.md`, reviewer-hbstudio-1). 배분 때 매니저 줄: T117 리뷰 경미 F1·F2와 관찰 1(거절된 닫기 요청 뒤 창을 닫을 길이 없음)도 닫는다 | - | 리뷰(reviewer-hbstudio-3) |
 
 ## 리뷰 대기열
