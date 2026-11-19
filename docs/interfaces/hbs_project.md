@@ -2599,3 +2599,154 @@ Rejected에서 읽고, 읽는 중/파일 오류/줄·행 이동 자료는 Record
 `tests/run_control_results.rs`는 메모리 상대와 공유 fixture로
 요청 횟수, 연결 없는 읽기, 지금 문서 선택, 재읽기/재잇기, 경합·해소·프로젝트 교체를
 검증한다. 실제 hilbench 연동 확인의 근거로 사용하지 않는다.
+
+## 23. AI 제안의 슬롯 검토 자료 (T121 추가 제안)
+
+`proposal_review`는 17.5절의 제안과 반영 길을 소비하는 표시 모델이다. 대화 서비스,
+`Proposal::apply`, 문서 명령의 동작은 그대로다. UI는 검토 선택을 모아 기존
+`ConversationService::apply(turn, attachment, selected, cx)`를 한 번 호출한다.
+제안의 `diff()`를 편집기에 직접 적용하지 않는다. 이 절은 AI-4·AI-5와
+ux.md 8절·8.1절, hbs_agent 12.3~12.5절, hbs_doc 8절에 근거한다.
+
+### 23.1 준비와 검토 단위
+
+- `prepare(&BackgroundExecutor, Arc<Proposal>) -> Task<ProposalReview>`를 제안마다
+  한 번 호출한다. 이미 백그라운드 작업 안이라면 동기 `ProposalReview::new`를 쓴다.
+  화면의 render에서 준비하지 않는다(PF-1·PF-3). 이 계산에는 IO가 없다.
+- `proposal()`은 같은 제안 Arc, `units()`는 파일 순서의 검토 단위,
+  `summary()`는 요약 수와 문구다. `unit_for_change(index)`는 구간에서 단위로 가는
+  상수 시간 조회이며 없는 구간에는 None이다. 제안 밖에서 인덱스를 재사용하지 않는다.
+- 한 구간이 닿는 슬롯은 기준·대상 양쪽 `DiffRange.lines`의 SlotKey 합집합이다.
+  슬롯을 공유한 구간들과 그 슬롯들이 이어진 연결 성분 하나가 한 단위다.
+  두 슬롯에 걸친 구간은 나눌 수 없고, 떨어진 구간도 같은 SlotKey이면 묶인다(HC-149).
+  한 쪽에서만 보인 슬롯과 번호 변경 전후의 슬롯도 함께 연결된다.
+- 슬롯이 전혀 없는 구간은 구간마다 독립 단위다. BOM·머리·주석·빈 행·번호 미확정·
+  미확정 구역에 슬롯을 추정해 붙이지 않는다. `slot_notice()`는 이때 `슬롯 없음`이다.
+- 모든 구간은 정확히 한 단위에 들어간다. 단위는 첫 구간 순서이고 `changes`는
+  오름차순이다. `ReviewSlot { key, in_base, in_target, description }`는 단위의
+  서로 다른 슬롯을 첫 등장 순서(구간 순서, 기준 쪽 다음 대상 쪽)로 보관한다.
+  어느 쪽에 있던 슬롯인지 `기준`, `대상`, `기준·대상` 문구로도 명시한다.
+- 구간·단위·표시 인덱스는 모두 **0부터**다. 물리 행 번호는 **1부터**다.
+  양쪽 RowId를 같은 논리 행으로 잇거나 같은 슬롯의 떨어진 행을 한 행으로 세지 않는다.
+
+`ReviewUnit`의 `unknown_markers`는 제안의 표시 목록 인덱스다. `marker(index)`는
+`MarkerText { change_index, target_line, reason, description }`를 준다. reason은
+제안 원문에서 빌린 `Option<&str>`이고 공백·CSV 인용·빈 이유를 그대로 둔다.
+None은 `깨진 미확정 표시`다. 한 단위에 표시가 하나라도 있으면 `blocked_reason()`은
+`반영 불가: 미확정값(사용자가 확정하기 전에는 반영하지 않음)`이다. 표시 없는 단위의
+None은 값의 진실성이나 실행 가능성을 뜻하지 않는다(hbs_agent 12.5절).
+
+### 23.2 요약 수의 정의와 비용
+
+`ReviewSummary.slots`는 변경 구간 양쪽에 등장한 **서로 다른 SlotKey 수**다.
+번호 변경 1/1 → 1/2는 슬롯 2개이며, 기준·대상에 같은 키가 있으면 1개다.
+`units`는 연결 성분 수(슬롯 없는 단위 포함), `unknown_markers`는 깨진 표시까지
+포함한 표시 출현 수다. 중첩된 표시도 기존 제안 목록 그대로 센다.
+
+`RowCounts`는 CSV 데이터 행이 아닌 **변경된 물리 행**을 센다.
+
+| 값 | 정의 |
+|---|---|
+| added | Insert 구간의 대상 행 수 합 |
+| removed | Delete 구간의 기준 행 수 합 |
+| modified | Modify 구간마다 max(기준 행 수, 대상 행 수)를 구한 뒤 합산 |
+| base / target | 모든 구간의 해당 쪽 물리 행 수 합 |
+| total() | added + removed + modified |
+
+BOM은 독립 구간·단위지만 물리 행 수는 0이다. 주석·머리·빈 행도 물리 행에 포함한다.
+2행 → 1행의 변경은 변경 2행이며 행 대응을 추정하지 않는다. 여러 Modify 구간의
+기준·대상 수를 먼저 합쳐 max를 취하지 않는다. 단위별 `rows`와 전체 `summary.rows`는
+같은 규칙이다. `row_description`은 `추가 N행 · 삭제 N행 · 변경 N행 (기준 N행 · 대상 N행)`;
+요약은 `변경 제안: 슬롯 N개, 행 M개 · 검토 단위 U개 · 미확정 표시 K개`다.
+
+준비는 구간↔슬롯 그래프를 한 번 구성하고 순회한다. 해시 조회의 기대 시간 기준으로
+O(구간+양쪽 행+표시+출력 문구 크기) 시간·보조 공간이다. 해시 순회 순서는 노출하지
+않으며 정렬·성분별 전체 재탐색은 없다. 슬롯의 반복 출현도 입력 행 수 안에서만 저장한다.
+제안의 전체 원문은 같은 Arc를 공유하고 이유도 span을 통해 빌린다. 단위별로 원문이나
+중첩 이유를 복제하지 않는다. 기존 제안 생성의 LCS 비용(hbs_doc 8.4절)은 별도다.
+1만 행 삭제 제안을 통한 1만 슬롯 준비 시험이 있으며 시간 상한을 제품에 추가하지 않는다.
+
+### 23.3 사람이 읽는 수집·반영 문구
+
+아래 함수는 백그라운드의 표시 준비 때 호출한다. 원래 IO 타입과 Display는 바꾸지 않는다.
+`DocumentResultText.raw_excerpt`는 원시 바이트이고 대체 문자로 바꾸지 않는다.
+`CollectedDocumentText`는 원래 첨부 ID·이름·기준 revision을 함께 둔다.
+ExtraEntryText/ExtraGroupText는 원래 PathBuf도 보관하므로 표시 문자열에서 경로를
+역으로 만들지 않는다. UI는 모델이 준비한 종류·크기·문구를 사용한다.
+
+| 표면/갈래 | 문구와 남기는 정보 | 근거 |
+|---|---|---|
+| document_result_text: Unchanged / Proposal | 바뀌지 않음 / 변경 제안 | hbs_agent 4절 |
+| InvalidUtf8 | UTF-8 아님, 실제 size, 앞부분 raw_excerpt | hbs_agent 4·5절 |
+| Missing | 없어짐: 문서 전체 삭제 제안이 아님 | hbs_agent 4절 |
+| TooLarge | 크기 한도 초과, size·limit 바이트 | hbs_agent 4·5절 |
+| Unreadable | 읽지 못함 + T118 workspace_error_description | 17.8절 |
+| collection_text: None | 수집하지 않음. prompt도 None이면 준비 실패로 프롬프트를 보내지 않음과 전체/첨부별 준비 오류 | hbs_agent 11절, 17.3절 |
+| collection_text: Err | 수집 전체 실패 + T118 작업공간 오류 문구 | hbs_agent 4절, 17.8절 |
+| extra_entry_text | 원래 경로, 파일·폴더·링크·기타, size 바이트 또는 크기 없음 | hbs_agent 4절 |
+| extra_listing_text | 항목, 목록 잘림(전체 목록 아님), 모든 목록 오류 | hbs_agent 4·5절 |
+| extra_group_text | 같은 자리의 항목과 오류를 함께, 앞선 준비 실패와 원래 원인 | hbs_agent 11.4절 |
+| apply_result_description: 실제 변경 | 반영됨: 이번 반영은 되돌리기 한 번으로 돌아갑니다 | 17.5절, AI-4 |
+| 실제 무변경 | 변경 없음: 새 되돌리기 단계가 생기지 않음 | hbs_agent 6절 |
+| proposal_error_description: Stale | 낡음, 기준 revision·지금 revision | hbs_agent 6절 |
+| Unconfirmed | 미확정값으로 반영 전체 거절, 거절 구간과 그 검토 단위 | hbs_agent 12.4절 |
+| Diff 네 갈래 | 기준 다름 / 없는 구간 / 겹친 선택 / 편집 엔진 거절과 원인 | hbs_doc 8.3절 |
+| service_error_description | 문서 서비스 닫힘 / 파일 처리 실패 / 저장 중 / 실행 서비스를 여는 중 / 낡음 / 편집 거절 / 제안 거절 | 접점 10절, ServiceError |
+| ApplyResult::Rejected | Rejection의 T118 Display 그대로 | 17.8절 |
+| availability_description | 현재: 지금 문서에 대한 제안 / 낡음: 제안의 기준 이후 문서가 바뀜 / 반영 불가: 문서가 닫힘 | 17.5절 |
+
+제안 밖 자료에는 항목이 없거나 오류만 있어도 항상 `제안에 들지 않음: Studio가 반영하지 않음`과
+`에이전트가 만들었다고 단정하지 않음`을 같이 보인다. CollectionText.extras가 None이면
+목록이 수집되지 않은 것이지 빈 목록이 아니다. extra_groups와 원본 목록은 같은 관찰의
+두 표현이므로 합쳐서 항목 수를 이중으로 세지 않는다.
+
+반영 문구 함수의 두 번째 인자는 해당 제안의 `Option<&ProposalReview>`다.
+미확정 거절 구간의 단위 대응을 못 받았으면 `검토 단위 제공 안 됨`으로 표시한다.
+ServiceError::Stale는 같은 revision 숫자여도 문서/편집기/저작 원천이 달라졌으면
+그 차이를 명시한다. 반영 작업의 바깥 Err와 receipt 안 Edited(Err)/Rejected를 모두
+처리하고, 편집 결과가 아닌 receipt에는 `반영 결과 확인 불가`를 보인다.
+이 문구는 저장·Studio 검사·hilbench 검사·실행 유효성·HW 판정이 아니다.
+
+### 23.4 프로세스 없는 제안 대본과 소비자 fixture
+
+`conversation::script::ScriptStep::Collect { response, edits }`를 추가한다.
+response는 기존 Finish와 같은 ACP JSON 응답이며 같은 ReplayDecoder로 해석한다.
+현재 턴의 실제 첨부·캡처 revision을 사용한다. 처음 Collect에서 기존 대본의
+`local_app_data/FAKE-script-workspace`를 배타적으로 만들고 실제 Workspace::prepare 후
+resync한다. 다음 Collect는 같은 Workspace를 resync한다. 이전 첨부를 새 턴의 기준으로
+재사용하지 않는다. 기존 자리가 있으면 실패하고 다른 자리로 진행하지 않는다.
+
+| ScriptEdit | 가짜 작업공간에서 하는 일 |
+|---|---|
+| WriteAttachment { id, bytes } | 이번 첨부의 원시 대상 바이트 쓰기 |
+| RemoveAttachment { id } | 이번 첨부 파일 지우기(Missing 장면) |
+| ResizeAttachment { id, size } | 파일 길이만 바꾸기(TooLarge 장면). 늘어난 내용은 지정하지 않음 |
+| ExtraFile { name, bytes } | 첨부·소유 표시와 다른 한 구성요소 이름에 새 파일 생성 |
+| ExtraDirectory { name } | 같은 이름 규칙으로 새 폴더 생성 |
+
+바이트·삭제·추가 뒤 **실제 Workspace::collect** 결과를 Updates::finish로 게시한다.
+제안을 직접 만들거나 ACP 도구 diff에서 추출하지 않는다. 원래 Collection.extras와
+경로별 ExtraGroup(앞선 resync 실패 포함)을 함께 게시한다. 준비·대본 파일 변경에
+실패하면 prompt/collection 없이 준비 오류로 남고 다시 쓰지 않는다. 파일 변경 오류의
+IO 원인은 그대로 남긴다. Close 또는 대본 채널 종료 시 소유 표시를 검사하는 기존
+Workspace::cleanup을 사용해 실제 정리 결과를 CloseReport에 남긴다. 자신이 만들지
+못한 폴더는 정리하지 않는다. 전송·프로세스·스냅샷 파일은 만들지 않는다.
+
+Event/Finish/Disconnect만 쓴 대본은 기존처럼 collection=None이고 파일을 만들지 않는다.
+Collect도 활성 턴이 있을 때만 처리한다. 실제 에이전트의 문맥 준수·권한 정책·격리·
+전송·파일 수정 시점의 증거로 사용하지 않는다. **대역, 연동 미검증**이다.
+IO·수집·diff는 기존 대본 backend의 백그라운드에서 수행하고 render에서 실행하지 않는다.
+ResizeAttachment는 큰 원시 버퍼 없이 크기 한도 장면을 만들기 위한 대본 작업이다.
+
+공유 fixture `crates/hbs_project/fixtures/proposal_review.rs`는 소비자 시험이 `#[path]`로
+읽는 Scene, HEADER/BASE/TARGET/RESPONSE를 제공한다. Scene::new(base)는 대화를 열고
+실제 열린 문서를 캡처해 전송한다. target(text) 또는 collect(edits)로 끝내고 proposal()로
+완료 턴의 Arc를 얻는다. close()는 실제 가짜 작업공간 제거를 확인한다. fixture의
+프로젝트·설정·작업공간은 기존 Harness의 target 아래 고유 자리뿐이다. 제품 견본은
+테스트 전용 Harness 대신 공개 ScriptBackend와 Collect를 직접 조립한다.
+
+소비자 계약 시험은 `tests/proposal_review.rs`, 오류의 직접 구성 시험은
+`src/proposal_review/text/tests.rs`다. 수집 전체 실패는 허용한 대본 파일 작업만으로
+루트·소유 표시를 훼손하지 않으므로 장면을 추가하지 않았다. 그 문구는 실제 오류 타입의
+직접 구성으로 확인한다. 제안 밖 링크·기타 종류와 읽지 못함의 문구도 직접 구성으로
+확인하며 실제 링크나 사용자 파일을 만들지 않는다.
