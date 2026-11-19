@@ -1,0 +1,6 @@
+# S1-1 hbs_text implementation
+base 7b751309092a4f1cb2d7895851af5f74762c08a4
+path crates/hbs_text/src/*.rs
+path crates/hbs_text/tests/**
+crate hbs_schema
+crate hbs_script
