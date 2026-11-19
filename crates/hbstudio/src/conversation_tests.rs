@@ -57,14 +57,21 @@ impl ConversationBackend for Manual {
 }
 
 struct Ui {
-    test: Test,
     cx: VisualTestContext,
     service: Entity<ConversationService>,
     paint: Arc<paint::TextPaint>,
+    // The application and service handles must drop before the Sandbox in Test.
+    test: Test,
 }
 
 impl Ui {
     fn new(backend: Arc<dyn ConversationBackend>) -> Self {
+        Self::with_connection(backend, None)
+    }
+    fn with_connection(
+        backend: Arc<dyn ConversationBackend>,
+        connection: Option<hbs_project::connection::BackendFactory>,
+    ) -> Self {
         let paint = Arc::new(paint::TextPaint::default());
         let mut app = TestAppContext::build_with_text_system(
             gpui::TestDispatcher::new(0),
@@ -75,12 +82,13 @@ impl Ui {
         let test = app
             .foreground_executor()
             .clone()
-            .block_test(Test::with_conversation(
+            .block_test(Test::with_backends(
                 &mut app,
                 tree,
                 None,
                 false,
                 Some(backend),
+                connection,
             ));
         let service = app.update(|cx| {
             let knowledge = cx.global::<Studio>()._knowledge.clone();
@@ -125,13 +133,18 @@ impl Ui {
         ui
     }
     fn manual() -> (Self, Arc<Mutex<Record>>, mpsc::UnboundedSender<Reply>) {
+        Self::manual_with_connection(None)
+    }
+    fn manual_with_connection(
+        connection: Option<hbs_project::connection::BackendFactory>,
+    ) -> (Self, Arc<Mutex<Record>>, mpsc::UnboundedSender<Reply>) {
         let (send, receive) = mpsc::unbounded();
         let record = Arc::new(Mutex::new(Record::default()));
         let backend = Arc::new(Manual {
             record: record.clone(),
             replies: Mutex::new(Some(receive)),
         });
-        (Self::new(backend), record, send)
+        (Self::with_connection(backend, connection), record, send)
     }
     fn draw(&mut self) {
         self.cx.run_until_parked();
@@ -223,6 +236,9 @@ impl Ui {
     }
     fn dirty(&mut self) -> Entity<OpenDocument> {
         let path = self.test.tree.0.join("FAKE-unsaved.csv");
+        self.dirty_at(path)
+    }
+    fn dirty_at(&mut self, path: PathBuf) -> Entity<OpenDocument> {
         fs::write(&path, b"").unwrap();
         let open = self
             .test
@@ -249,10 +265,14 @@ impl Drop for Ui {
         if std::thread::panicking() {
             return;
         }
-        // Release the connection service's project storage before Sandbox drops.
+        // Release project storage before Sandbox drops. Closed TestPlatform
+        // windows no longer refresh the views retained by the Studio global.
         self.test.workspace.update(&mut self.cx, |workspace, cx| {
             workspace.set_project(None, cx)
         });
+        self.cx.run_until_parked();
+        self.cx.quit();
+        self.cx.cx.update(|cx| cx.clear_globals());
         self.cx.run_until_parked();
     }
 }
@@ -813,4 +833,96 @@ fn settings_window_stays_until_conversation_teardown_allows_main_close() {
     ui.answer("확인");
     assert!(ui.cx.windows().is_empty());
     assert_eq!(ui.test.quit.get(), 1);
+}
+
+#[path = "run_tests.rs"]
+mod runs;
+
+#[test]
+fn each_unconfirmed_cleanup_path_requires_its_own_report() {
+    for workspace in [false, true] {
+        let (mut ui, _, sender) = Ui::manual();
+        ui.open();
+        ui.close();
+        let mut report = complete();
+        if workspace {
+            report.workspace = agent::Step::NotNeeded;
+        } else {
+            report.snapshot = agent::Step::NotNeeded;
+        }
+        let expected = close_summary(&report);
+        ui.end(&sender, Some(report));
+        assert!(!ui.closed());
+        assert_eq!(ui.detail(), expected);
+        assert!(ui.detail().contains(if workspace {
+            "작업공간 경로(제거 확인 안 됨)"
+        } else {
+            "스냅샷 경로(제거 확인 안 됨)"
+        }));
+        ui.answer("확인");
+        assert!(ui.closed());
+    }
+}
+
+#[test]
+fn dropped_cleanup_report_is_not_acknowledgement_and_next_close_repeats_it() {
+    let (mut ui, _, sender) = Ui::manual();
+    ui.open();
+    ui.close();
+    let reports = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let captured = reports.clone();
+    ui.cx.update(|_, cx| {
+        cx.set_prompt_builder(move |_, _, detail, _, handle, window, cx| {
+            captured.borrow_mut().push(detail.map(str::to_owned));
+            let view = cx.new(|cx| PromptProbe(cx.focus_handle()));
+            handle.with_view(view, window, cx)
+        })
+    });
+    ui.end(&sender, None);
+    assert_eq!(
+        reports.borrow().as_slice(),
+        &[Some("닫기 결과 제공 안 됨(정리 완료 아님)".into())]
+    );
+    let replacement = ui.cx.update(|window, cx| {
+        window.prompt(
+            gpui::PromptLevel::Info,
+            "FAKE replacement",
+            None,
+            &[gpui::PromptButton::cancel("FAKE cancel")],
+            cx,
+        )
+    });
+    ui.draw();
+    assert!(!ui.closed());
+    drop(replacement);
+    ui.cx.update(|_, cx| cx.reset_prompt_builder());
+    ui.close();
+    assert_eq!(ui.detail(), "닫기 결과 제공 안 됨(정리 완료 아님)");
+    ui.answer("확인");
+    assert!(ui.closed());
+}
+
+#[test]
+fn rejected_conversation_close_exposes_cause_and_allows_explicit_exit_without_retry() {
+    let (mut ui, record, sender) = Ui::manual();
+    ui.open();
+    // Backend drops its command receiver without claiming Ended or cleanup.
+    drop(sender);
+    ui.draw();
+    assert!(matches!(ui.stage(), Stage::Open));
+    ui.close();
+    assert!(!ui.closed());
+    let detail = ui.detail();
+    assert!(detail.contains(&format!("대화 닫기 요청 실패: {}", Rejection::Closed)));
+    assert!(detail.contains("정리 결과를 확인하지 못했습니다(정리 완료 아님)"));
+    assert!(detail.contains("경로 제공 안 됨(제거 확인 안 됨)"));
+    ui.close();
+    assert_eq!(ui.detail(), detail);
+    ui.answer("기다리기");
+    assert!(!ui.closed());
+    ui.close();
+    assert_eq!(ui.detail(), detail);
+    ui.answer("기다리지 않고 닫기");
+    assert!(ui.closed());
+    assert_eq!(record.lock().unwrap().closes, 0);
 }

@@ -9,12 +9,13 @@ mod settings_window;
 #[cfg(test)]
 mod tests;
 
-use assembly::{ConversationAssembly, initialize_workspace};
+use assembly::{ConversationAssembly, RunAssembly, initialize_workspace};
 use gpui::{App, AppContext, Entity, SharedString, Subscription, Task, WindowHandle};
 use hbs_project::{
     connection::ConnectionService,
     conversation::{ConversationService, Rejection, launch::LaunchService},
     knowledge::KnowledgeSupply,
+    run_control::RunControlService,
     settings::{SettingsCommand, SettingsLocations, SettingsService, known_folders},
     workspace::Workspace,
 };
@@ -106,6 +107,8 @@ fn initialize(
                     cx,
                 )
             });
+            let control =
+                cx.new(|cx| RunControlService::new(workspace.clone(), connection.clone(), cx));
             let service = conversation(&workspace, &knowledge, &locations, cx)
                 .map_err(|error| format!("대화 서비스 시작 실패: {error}"))?;
             let launch = cx.new(|cx| LaunchService::new(settings.clone(), &locations, cx));
@@ -114,7 +117,10 @@ fn initialize(
                 workspace,
                 settings,
                 knowledge,
-                connection,
+                RunAssembly {
+                    connection,
+                    control,
+                },
                 ConversationAssembly {
                     service,
                     launch,

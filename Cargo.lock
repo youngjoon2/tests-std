@@ -2396,6 +2396,7 @@ dependencies = [
  "hbs_view_explorer",
  "hbs_view_knowledge",
  "hbs_view_problems",
+ "hbs_view_run",
  "hbs_view_settings",
  "hbs_view_slot",
  "hbs_view_source",
