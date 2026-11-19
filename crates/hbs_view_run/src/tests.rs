@@ -9,8 +9,31 @@ use std::{path::PathBuf, sync::Arc};
 
 #[allow(dead_code)]
 #[path = "../../hbs_project/fixtures/run_control.rs"]
-mod fixture;
+pub(crate) mod fixture;
 use fixture::*;
+
+#[test]
+fn embedded_result_actions_are_reachable_in_a_short_panel() {
+    let h = Harness::default();
+    h.ready();
+    let id = h.running();
+    h.stop().unwrap();
+    h.cx.run_until_parked();
+    let mut t = Test::new(h);
+    t.visual.simulate_resize(size(px(340.), px(300.)));
+    t.visual.update(|w, cx| {
+        let result = t.panel.read(cx).results.clone();
+        let focus = result.read(cx).buttons[0].clone();
+        w.focus(&focus, cx);
+    });
+    t.key("enter");
+    assert!(t.harness.cx.did_prompt_for_paths());
+    t.harness.cx.simulate_path_prompt_response(|_| None);
+    t.draw();
+    assert!(t.harness.snapshot().records.iter().any(|r| r.id == id));
+    let bounds = t.visual.debug_bounds("result-panel").unwrap();
+    assert!(bounds.top() >= px(0.) && bounds.top() < px(300.));
+}
 
 struct Test {
     harness: Harness,
@@ -90,6 +113,11 @@ fn empty_defaults_and_only_enter_confirmed_values_are_sent_once() {
     t.edit(2, " csv ", true);
     t.harness.peer.reply(Feature::Start, BUSY);
     t.button(3, "enter");
+    assert_eq!(
+        t.visual.read(|cx| t.panel.read(cx).notice.clone()).as_ref(),
+        "조작 제출됨(완료를 뜻하지 않음)"
+    );
+    assert!(t.visual.debug_bounds("run-notice").is_some());
     let state = t.harness.peer.jobs.lock().unwrap();
     assert_eq!(state.starts.len(), 1);
     assert_eq!(
@@ -168,6 +196,10 @@ fn cancellation_is_single_request_and_acceptance_is_not_terminal() {
     assert_eq!(record.lines[3].1.as_ref(), "관찰 중");
     let release = t.harness.peer.hold(Feature::Cancel, Some(ACCEPTED));
     t.button(7, "space");
+    assert_eq!(
+        t.visual.read(|cx| t.panel.read(cx).notice.clone()).as_ref(),
+        "조작 제출됨(완료를 뜻하지 않음)"
+    );
     assert!(
         t.data().records[0].lines[6]
             .1
@@ -251,6 +283,10 @@ fn stop_resume_and_confirmed_forget_are_local_and_keyboard_reachable() {
     t.button(10, "enter");
     assert_eq!(t.harness.snapshot().records[0].id, id);
     t.key("tab enter");
+    assert_eq!(
+        t.visual.read(|cx| t.panel.read(cx).notice.clone()).as_ref(),
+        "조작 제출됨(완료를 뜻하지 않음)"
+    );
     assert!(t.harness.snapshot().records.is_empty());
     assert!(t.harness.peer.jobs.lock().unwrap().cancels.is_empty());
 }
@@ -276,6 +312,9 @@ fn lost_start_retains_unknown_and_notices_without_resending() {
     );
     assert_eq!(t.data().records[0].lines[8].1.as_ref(), "제공 안 됨");
     assert_eq!(t.data().integration_notice, "연동 미검증");
+    let integration = t.visual.debug_bounds("run-integration").unwrap();
+    assert!(integration.size.width > px(0.) && integration.size.height > px(0.));
+    assert!(t.visual.debug_bounds("run-result-notice").is_some());
     assert_eq!(t.data().result_notice, "MCP mock 결과(실장비 결과 아님)");
     t.button(3, "space");
     t.harness.advance(3600);

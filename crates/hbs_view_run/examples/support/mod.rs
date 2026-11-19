@@ -31,9 +31,15 @@ pub enum Scene {
     Restored,
     Unsaved,
     Authoring,
+    ResultMixed,
+    ResultReading,
+    ResultUnbound,
+    ResultOpenQuote,
+    ResultReadFailure,
+    ResultEdited,
 }
 impl Scene {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 20] = [
         Self::Disconnected,
         Self::Ready,
         Self::Lifecycle,
@@ -48,6 +54,12 @@ impl Scene {
         Self::Restored,
         Self::Unsaved,
         Self::Authoring,
+        Self::ResultMixed,
+        Self::ResultReading,
+        Self::ResultUnbound,
+        Self::ResultOpenQuote,
+        Self::ResultReadFailure,
+        Self::ResultEdited,
     ];
     pub fn name(self) -> &'static str {
         match self {
@@ -65,6 +77,12 @@ impl Scene {
             Self::Restored => "보관 기록 복원 뒤 다시 관찰",
             Self::Unsaved => "저장 안 됨",
             Self::Authoring => "형식 문서",
+            Self::ResultMixed => "RESULT 고르지 않음 → 네 행 연결·깨진 줄·빈 줄",
+            Self::ResultReading => "RESULT 읽는 중 → 1만 줄(일시적 상태)",
+            Self::ResultUnbound => "RESULT 머리 없음·형태 오류",
+            Self::ResultOpenQuote => "RESULT 닫히지 않은 인용",
+            Self::ResultReadFailure => "RESULT 고른 파일 지우기 → 다시 읽기 실패",
+            Self::ResultEdited => "RESULT 지금 문서 같음 → 가짜 문서 편집 → 다름",
         }
     }
     pub fn starts(self) -> bool {
@@ -72,6 +90,17 @@ impl Scene {
             self,
             Self::Disconnected | Self::Ready | Self::Restored | Self::Unsaved | Self::Authoring
         )
+    }
+    pub fn result_file(self) -> Option<&'static str> {
+        match self {
+            Self::ResultMixed | Self::ResultReadFailure | Self::ResultEdited => {
+                Some("FAKE 한글 mixed.csv")
+            }
+            Self::ResultReading => Some("FAKE-large.csv"),
+            Self::ResultUnbound => Some("FAKE-unbound.csv"),
+            Self::ResultOpenQuote => Some("FAKE-open.csv"),
+            _ => None,
+        }
     }
 }
 
@@ -366,7 +395,7 @@ impl KnowledgeBackend for NoKnowledge {
     }
 }
 
-pub fn prepare() -> Result<PathBuf, String> {
+pub fn prepare(scene: Scene) -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let parent = exe.parent().ok_or("견본 실행 파일의 부모 폴더 없음")?;
     let mut serial = 0u64;
@@ -383,10 +412,27 @@ pub fn prepare() -> Result<PathBuf, String> {
     for name in ["FAKE.csv", "FAKE.hbtc"] {
         std::fs::write(
             root.join("project").join(name),
-            hbs_project::fixtures::PLAIN_TC,
+            if scene.result_file().is_some() {
+                RESULT_SOURCE
+            } else {
+                hbs_project::fixtures::PLAIN_TC
+            },
         )
         .map_err(|e| e.to_string())?;
     }
+    std::fs::create_dir(root.join("results")).map_err(|e| e.to_string())?;
+    for (name, bytes) in [
+        ("FAKE 한글 mixed.csv", RESULT_MIXED),
+        ("FAKE-unbound.csv", RESULT_UNBOUND),
+        ("FAKE-open.csv", RESULT_OPEN),
+    ] {
+        std::fs::write(root.join("results").join(name), bytes).map_err(|e| e.to_string())?;
+    }
+    let mut large = RESULT_HEADER.to_vec();
+    for _ in 0..10_000 {
+        large.extend_from_slice(b"2,1,Other,,,FAKE,,FAKE_OK,FAKE_REASON\n");
+    }
+    std::fs::write(root.join("results/FAKE-large.csv"), large).map_err(|e| e.to_string())?;
     Ok(root)
 }
 
@@ -411,8 +457,15 @@ fn handwritten_payloads_match_the_shared_contract_fixture() {
             fixture::NOT_FOUND
         ]
     );
-    assert_eq!(Scene::ALL.len(), 14);
+    assert_eq!(Scene::ALL.len(), 20);
     for scene in Scene::ALL {
         assert!(!scene.name().is_empty());
     }
 }
+
+pub const RESULT_SOURCE: &[u8] = b"TC#,Sequence,Command,Params,WindowTime,Description\n# fake\n\n1,1,Fake,,,first\n1,1,Fake,,,second\n2,1,Other,,,third\n";
+pub const RESULT_HEADER: &[u8] =
+    b"TC#,Sequence,Command,Parameters,WindowTime,Description,Details,Result,ReasonCode\n";
+pub const RESULT_MIXED: &[u8] = b"TC#,Sequence,Command,Parameters,WindowTime,Description,Details,Result,ReasonCode\n\n# FAKE comment\n   \n1,1,Fake,,,fake,Executed=No,Fail,FAKE_REASON\n2,1,Other,,,fake,\"FAKE quoted\",FAKE_OK,FAKE_REASON\n2,1,Unknown,,,fake,,Fail,FAKE_REASON\n9,9,Other,,,fake,,Fail,FAKE_REASON\nbroken,line\n1,1,\"Fake\"tail,,,fake,,Fail,FAKE_REASON\n";
+pub const RESULT_UNBOUND: &[u8] = b"FAKE,header\n1,1,Fake,,,fake,Executed=No,Fail,FAKE_REASON\n";
+pub const RESULT_OPEN: &[u8] = b"TC#,Sequence,Command,Parameters,WindowTime,Description,Details,Result,ReasonCode\n1,1,Fake,,,fake,\"FAKE open\n";
