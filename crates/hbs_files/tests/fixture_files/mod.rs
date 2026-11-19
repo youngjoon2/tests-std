@@ -1,0 +1,99 @@
+//! The digests of the fixture files of the slice: `digest` of the exact bytes equals the
+//! value in the digest file of the owner and the owner's Rust digest fixture. The digest
+//! files of contracts 17 and 19 are checked by the implementation package S1-7.
+
+use hbs_bench::fixtures::{
+    TEXT_DIGESTS_DUTS, TEXT_DUT_BOARD_A, TEXT_DUT_BOARD_A_FOREIGN, TEXT_SIM_BOARD_A,
+    TEXT_SIM_BOARD_A_FOREIGN, digest_dut_board_a, digest_dut_board_a_foreign, digest_sim_board_a,
+    digest_sim_board_a_foreign,
+};
+use hbs_files::digest;
+use hbs_schema::Digest;
+use hbs_script::fixtures::{
+    TEXT_DIGESTS_TESTS, TEXT_FAIL_CURRENT, TEXT_FAIL_TEARDOWN, TEXT_FOREIGN_SETPOINT,
+    TEXT_LIMIT_STATIC, TEXT_NO_VERDICT, TEXT_NOTHING, TEXT_PASS, TEXT_PEER_FAULTS,
+    digest_fail_current, digest_fail_teardown, digest_foreign_setpoint, digest_limit_static,
+    digest_no_verdict, digest_nothing, digest_pass, digest_peer_faults,
+};
+
+/// The listed lines of a digest file: `sha256:<hex>`, two spaces, the path.
+fn listed(file: &str) -> Vec<(Digest, &str)> {
+    let mut lines = file.lines();
+    assert_eq!(lines.next(), Some("hbs-digests 1"));
+    lines
+        .map(|line| {
+            let (digest, path) = line
+                .split_once("  ")
+                .unwrap_or_else(|| panic!("no two spaces in `{line}`"));
+            let digest = Digest::new(digest).unwrap_or_else(|| panic!("not a digest: `{line}`"));
+            (digest, path)
+        })
+        .collect()
+}
+
+fn check(file: &str, files: &[(&str, &str, Digest)]) {
+    let listed = listed(file);
+    assert_eq!(listed.len(), files.len());
+    for ((written, path), (expected_path, text, fixture)) in listed.iter().zip(files) {
+        assert_eq!(path, expected_path);
+        assert_eq!(digest(text.as_bytes()), *written, "{path}");
+        assert_eq!(*fixture, *written, "{path}");
+    }
+}
+
+#[test]
+fn the_dut_files_have_the_digests_of_duts_txt() {
+    check(
+        TEXT_DIGESTS_DUTS,
+        &[
+            (
+                "fixtures/s1/project/duts/board_a.dut.toml",
+                TEXT_DUT_BOARD_A,
+                digest_dut_board_a(),
+            ),
+            (
+                "fixtures/s1/project/duts/board_a.sim.toml",
+                TEXT_SIM_BOARD_A,
+                digest_sim_board_a(),
+            ),
+            (
+                "fixtures/s1/project/duts/board_a_foreign.dut.toml",
+                TEXT_DUT_BOARD_A_FOREIGN,
+                digest_dut_board_a_foreign(),
+            ),
+            (
+                "fixtures/s1/project/duts/board_a_foreign.sim.toml",
+                TEXT_SIM_BOARD_A_FOREIGN,
+                digest_sim_board_a_foreign(),
+            ),
+        ],
+    );
+}
+
+#[test]
+fn the_test_files_have_the_digests_of_tests_txt() {
+    let path = |id: &str| format!("fixtures/s1/project/tests/{id}.hbt");
+    let paths = [
+        path("pass"),
+        path("fail_current"),
+        path("fail_teardown"),
+        path("limit_static"),
+        path("foreign_setpoint"),
+        path("nothing"),
+        path("no_verdict"),
+        path("peer_faults"),
+    ];
+    check(
+        TEXT_DIGESTS_TESTS,
+        &[
+            (&paths[0], TEXT_PASS, digest_pass()),
+            (&paths[1], TEXT_FAIL_CURRENT, digest_fail_current()),
+            (&paths[2], TEXT_FAIL_TEARDOWN, digest_fail_teardown()),
+            (&paths[3], TEXT_LIMIT_STATIC, digest_limit_static()),
+            (&paths[4], TEXT_FOREIGN_SETPOINT, digest_foreign_setpoint()),
+            (&paths[5], TEXT_NOTHING, digest_nothing()),
+            (&paths[6], TEXT_NO_VERDICT, digest_no_verdict()),
+            (&paths[7], TEXT_PEER_FAULTS, digest_peer_faults()),
+        ],
+    );
+}

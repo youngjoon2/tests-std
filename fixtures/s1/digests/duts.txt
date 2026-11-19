@@ -1,0 +1,5 @@
+hbs-digests 1
+sha256:3173ba07b5c71a3332a68573292abb667b8eb144b1f5fbf1171d7dfe9e4aff6c  fixtures/s1/project/duts/board_a.dut.toml
+sha256:1446f334f5d7cd2dcb114e1ac3f5becc9f222967b345d1b337f2b92b2b0cf7a8  fixtures/s1/project/duts/board_a.sim.toml
+sha256:58ab00eae3c4d37d43fb53123292d42c41e8ebccdf719878ab884ef14adc43a8  fixtures/s1/project/duts/board_a_foreign.dut.toml
+sha256:83db6165d195a276f392ef19dc34407d53927244b3f014f7245bdb862d5b1368  fixtures/s1/project/duts/board_a_foreign.sim.toml
