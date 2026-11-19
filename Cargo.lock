@@ -2284,6 +2284,7 @@ dependencies = [
  "futures",
  "gpui",
  "gpui_platform",
+ "hbs_doc",
  "hbs_project",
  "hbs_ui",
 ]

@@ -80,8 +80,39 @@ impl std::fmt::Display for Rejection {
             Self::FormatUndecided => f.write_str(FORMAT_UNDECIDED),
             Self::DocumentClosed => f.write_str("반영 불가(문서가 닫힘)"),
             Self::OptionNotSelectable => f.write_str("항상·미지 선택지는 고를 수 없음: 에이전트가 기억한 결정을 Studio가 보거나 되돌릴 수 없음"),
-            Self::Knowledge { state, failure } => write!(f, "사용 불가(명령 지식 없음: {state:?}, {failure:?})"),
-            _ => write!(f, "대화 요청 거절: {self:?}"),
+            Self::Knowledge { state, failure } => {
+                let state = match state {
+                    KnowledgeState::Absent => "조회 전".into(),
+                    KnowledgeState::Querying => "조회 중".into(),
+                    KnowledgeState::Loaded => "불러온 스냅샷 없음".into(),
+                    KnowledgeState::Failed => "조회 실패".into(),
+                    KnowledgeState::Unavailable { path, reason } => match path {
+                        Some(path) => format!("사용 불가: {reason} · {}", path.display()),
+                        None => format!("사용 불가: {reason}"),
+                    },
+                };
+                write!(f, "사용 불가(명령 지식 없음: {state}")?;
+                if let Some(failure) = failure { write!(f, " · {}", failure.description)?; }
+                f.write_str(")")
+            }
+            Self::AlreadyOpen => f.write_str("이미 열린 대화입니다. 닫은 뒤 새 대화를 여세요"),
+            Self::ConfirmationRequired => f.write_str("에이전트를 띄우기 전에 MCP 상속 안내를 확인하세요"),
+            Self::SupplyMismatch => f.write_str("명령 지식 공급자가 현재 작업공간과 다릅니다"),
+            Self::ProjectNotOpen => f.write_str("열린 프로젝트가 없습니다"),
+            Self::ProjectChanged => f.write_str("대화를 연 뒤 프로젝트가 바뀌었습니다"),
+            Self::AttachmentLimit => write!(f, "첨부는 {ATTACHMENT_LIMIT}개까지 가능합니다"),
+            Self::DuplicateDocument => f.write_str("같은 문서를 두 번 붙일 수 없습니다"),
+            Self::ForeignAttachment => f.write_str("다른 대화에서 만든 첨부입니다. 다시 붙이세요"),
+            Self::IdentifierExhausted => f.write_str("대화 식별 번호를 더 만들 수 없습니다"),
+            Self::NotOpen => f.write_str("대화가 열려 있지 않습니다"),
+            Self::ConversationUnavailable => f.write_str("사용 불가(대화 연결을 다시 쓸 수 없음)"),
+            Self::QueueFull => f.write_str("대기 글이 이미 있습니다. 편집하거나 삭제하세요"),
+            Self::QueueEmpty => f.write_str("대기 글이 없습니다"),
+            Self::TurnNotRunning => f.write_str("진행 중인 턴이 없습니다"),
+            Self::AlreadyCancelling => f.write_str("이미 취소를 요청한 턴입니다"),
+            Self::PermissionNotPending => f.write_str("현재 확인을 기다리는 권한 요청이 아닙니다"),
+            Self::ProposalNotFound => f.write_str("변경 제안을 찾을 수 없습니다"),
+            Self::Closed => f.write_str("대화 서비스가 닫혔습니다"),
         }
     }
 }
@@ -187,6 +218,206 @@ impl std::fmt::Display for TurnFailure {
             Self::Start(error) => error.fmt(f),
         }
     }
+}
+
+impl TurnFailure {
+    /// UI wording; the original error and its Display remain unchanged.
+    pub fn description(&self) -> String {
+        match self {
+            Self::Context(error) => match error.as_ref() {
+                agent::ContextTurnError::Prompt(error) => prompt_error_description(error),
+                agent::ContextTurnError::Start(error) => turn_start_description(error).into(),
+            },
+            Self::Start(error) => turn_start_description(error).into(),
+        }
+    }
+}
+pub fn turn_start_description(error: &agent::TurnStartError) -> &'static str {
+    match error {
+        agent::TurnStartError::TurnInProgress => "이미 진행 중인 턴이 있습니다",
+        agent::TurnStartError::NoPendingTurn => "결과를 기다리는 턴이 없습니다",
+        agent::TurnStartError::ConversationUnavailable => "사용 불가(대화 연결을 다시 쓸 수 없음)",
+    }
+}
+pub fn scope_item_description(item: &ScopeItem) -> String {
+    match item {
+        ScopeItem::TestCase(tc) => format!("TC {tc}"),
+        ScopeItem::Slot(slot) => format!("TC {} / Sequence {}", slot.tc, slot.sequence),
+    }
+}
+pub fn prompt_error_description(error: &PromptError) -> String {
+    match error {
+        PromptError::DuplicateAttachment(id) => format!("첨부 {}가 중복되었습니다", id.0),
+        PromptError::InvalidAttachmentName { id, name } => {
+            format!("첨부 {}의 파일 이름을 사용할 수 없습니다: {name}", id.0)
+        }
+        PromptError::UnknownAttachment(id) => format!("첨부 {}를 찾을 수 없습니다", id.0),
+        PromptError::DuplicateScope(id) => format!("첨부 {}의 범위 지정이 중복되었습니다", id.0),
+        PromptError::MissingScope(id) => format!("첨부 {}의 범위가 제공되지 않았습니다", id.0),
+        PromptError::EmptySelection(id) => format!("첨부 {}의 선택 범위가 비어 있습니다", id.0),
+        PromptError::UnknownTestCase { id, tc } => format!("첨부 {}에 TC {tc}가 없습니다", id.0),
+        PromptError::UnknownSlot { id, slot } => format!(
+            "첨부 {}에 TC {} / Sequence {} 슬롯이 없습니다",
+            id.0, slot.tc, slot.sequence
+        ),
+        PromptError::DuplicateItem { id, item } => format!(
+            "첨부 {}에 같은 범위가 두 번 있습니다: {}",
+            id.0,
+            scope_item_description(item)
+        ),
+        PromptError::OverlappingItems { id, slot } => format!(
+            "첨부 {}의 TC {}와 그 안의 Sequence {} 슬롯 범위가 겹칩니다",
+            id.0, slot.tc, slot.sequence
+        ),
+        PromptError::MissingRow { id, .. } => {
+            format!("첨부 {}의 문서 색인에 해당하는 행을 찾을 수 없습니다", id.0)
+        }
+        PromptError::ContextTooLarge { size, limit } => {
+            format!("대화 문맥이 너무 큽니다: {size}바이트, 한도 {limit}바이트")
+        }
+        PromptError::Encoding(reason) => format!("대화 문맥 인코딩 실패: {reason}"),
+    }
+}
+fn workspace_kind_description(kind: &WorkspaceErrorKind) -> String {
+    match kind {
+        WorkspaceErrorKind::InvalidRoot => "작업공간의 루트 경로가 올바르지 않습니다".into(),
+        WorkspaceErrorKind::InvalidName => "파일 이름을 사용할 수 없습니다".into(),
+        WorkspaceErrorKind::DuplicateName => "파일 이름이 중복되었습니다".into(),
+        WorkspaceErrorKind::DuplicateDocument(id) => format!("첨부 {}가 중복되었습니다", id.0),
+        WorkspaceErrorKind::NotEmpty => "작업공간이 비어 있지 않습니다".into(),
+        WorkspaceErrorKind::Link => "링크 또는 재분석 지점은 사용할 수 없습니다".into(),
+        WorkspaceErrorKind::NotDirectory => "폴더가 아닙니다".into(),
+        WorkspaceErrorKind::NotFile => "일반 파일이 아닙니다".into(),
+        WorkspaceErrorKind::NotOwned => "Studio가 소유한 작업공간임을 확인할 수 없습니다".into(),
+        WorkspaceErrorKind::CleanupIncomplete => "작업공간 제거를 확인하지 못했습니다".into(),
+        WorkspaceErrorKind::Io(error) => match error.raw_os_error {
+            Some(code) => format!("파일 작업 실패: {} · OS 오류 {code}", error.message),
+            None => format!("파일 작업 실패: {}", error.message),
+        },
+    }
+}
+pub fn workspace_error_description(error: &WorkspaceError) -> String {
+    format!(
+        "{} · {}",
+        error.path.display(),
+        workspace_kind_description(&error.kind)
+    )
+}
+pub fn resync_error_description(error: &ResyncError) -> String {
+    let reason = match &error.kind {
+        ResyncErrorKind::Directory => "첨부 경로에 폴더가 있습니다".into(),
+        ResyncErrorKind::Occupied => "첨부 경로를 다른 항목이 차지하고 있습니다".into(),
+        ResyncErrorKind::Changed => "확인하는 동안 첨부 경로가 바뀌었습니다".into(),
+        ResyncErrorKind::Other => "첨부 경로의 항목을 사용할 수 없습니다".into(),
+        ResyncErrorKind::Workspace(kind) => workspace_kind_description(kind),
+    };
+    format!("{} · {reason}", error.path.display())
+}
+fn rpc_error_description(error: &rpc::Error) -> String {
+    use rpc::ErrorKind as K;
+    let kind = match error.kind {
+        K::RelativeExecutable => "실행 파일에 절대 경로가 필요합니다",
+        K::ScriptShim => "배치 실행 파일은 사용할 수 없습니다",
+        K::NotExecutable => "실행 파일이 아닙니다",
+        K::MissingExecutable => "실행 파일이 없습니다",
+        K::InvalidWorkingDirectory => "작업 폴더가 올바르지 않습니다",
+        K::InvalidEnvironment => "실행 환경 값이 올바르지 않습니다",
+        K::UnsupportedTreeTermination => "프로세스 트리 회수를 지원하지 않습니다",
+        K::Spawn => "프로세스를 시작하지 못했습니다",
+        K::OperatingSystem => "운영체제 작업 실패",
+        K::Worker => "백그라운드 작업 실패",
+        K::Read => "읽기 실패",
+        K::Write => "쓰기 실패",
+        K::CaptureLimit => "출력 수집 한도 초과",
+        K::LineLimit => "메시지 길이 한도 초과",
+        K::UnterminatedLine => "메시지 줄이 끝나지 않았습니다",
+        K::InvalidUtf8 => "UTF-8 형식 오류",
+        K::InvalidJson => "JSON 형식 오류",
+        K::DuplicateKey => "메시지에 중복 키가 있습니다",
+        K::BatchUnsupported => "묶음 메시지를 지원하지 않습니다",
+        K::InvalidVersion => "통신 규약 판이 올바르지 않습니다",
+        K::InvalidMessage => "메시지 형태 오류",
+        K::InvalidResponse => "응답 형태 오류",
+        K::UnknownId => "알 수 없는 요청 번호입니다",
+        K::DuplicateResponse => "중복 응답입니다",
+        K::QueueFull => "전송 대기열이 가득 찼습니다",
+        K::PendingLimit => "응답 대기 요청 한도 초과",
+        K::IdExhausted => "요청 번호를 더 만들 수 없습니다",
+        K::Closed => "전송 연결이 닫혔습니다",
+        K::ForceForbidden => "강제 종료가 허용되지 않습니다",
+    };
+    let mut text = format!("{kind} · {} · {}", error.operation, error.detail);
+    if let Some(path) = &error.path {
+        text.push_str(&format!(" · {}", path.display()));
+    }
+    text
+}
+fn invalid_description(problem: &acp::Invalid) -> String {
+    let kind = match &problem.kind {
+        acp::InvalidKind::MissingField => "필수 필드 없음".into(),
+        acp::InvalidKind::WrongType => "필드 타입 오류".into(),
+        acp::InvalidKind::InvalidValue => "필드 값 오류".into(),
+        acp::InvalidKind::DuplicateKey { key } => format!("겹친 키: {key}"),
+    };
+    format!("{} · {kind}", problem.field)
+}
+pub fn acp_error_description(error: &acp::Error) -> String {
+    use acp::ErrorKind as K;
+    let mut text = match &error.kind {
+        K::Transport(cause) => format!("전송 오류: {}", rpc_error_description(cause)),
+        K::NoResponse(reason) => format!(
+            "응답 없이 연결 종료: {}",
+            match reason.as_ref() {
+                rpc::EndReason::StdoutClosed => "출력 통로 닫힘".into(),
+                rpc::EndReason::OwnerDropped => "연결 소유자 해제".into(),
+                rpc::EndReason::Fault(cause) => rpc_error_description(cause),
+            }
+        ),
+        K::Rejected {
+            operation,
+            authentication_required,
+        } => format!(
+            "{} 요청을 에이전트가 거절했습니다{}",
+            match operation {
+                acp::Operation::Initialize => "초기화",
+                acp::Operation::NewSession => "세션 열기",
+                acp::Operation::Prompt => "턴",
+            },
+            if *authentication_required {
+                " · 사용 불가(벤더 CLI에서 로그인 필요)"
+            } else {
+                ""
+            }
+        ),
+        K::VersionMismatch { received } => {
+            format!("ACP 판이 맞지 않습니다 · 받은 값: {}", received.get())
+        }
+        K::Invalid(problem) => format!("응답 형태 오류: {}", invalid_description(problem)),
+        K::InvalidPrompt { index, problem } => format!(
+            "프롬프트 항목 {index} 오류: {}",
+            invalid_description(problem)
+        ),
+        K::WorkspaceNotUnicode => "작업공간 경로를 유니코드로 표현할 수 없습니다".into(),
+        K::LaunchNotConfirmed => "에이전트를 띄우기 전 확인이 필요합니다".into(),
+        K::InvalidSessionOptions(problem) => {
+            format!("세션 옵션 오류: {}", invalid_description(problem))
+        }
+        K::WrongPhase => "현재 대화 단계에서는 요청할 수 없습니다".into(),
+        K::TurnInProgress => "이미 진행 중인 턴이 있습니다".into(),
+        K::AlreadyCancelled => "이미 취소를 요청한 턴입니다".into(),
+        K::PermissionNotPending => "현재 확인을 기다리는 권한 요청이 아닙니다".into(),
+        K::OptionNotSelectable => "선택할 수 없는 권한 항목입니다".into(),
+    };
+    if let Some(message) = &error.message {
+        text.push_str(&format!("\n에이전트 응답 원문: {}", message.raw()));
+    }
+    if let Some(cleanup) = &error.cleanup {
+        text.push_str(&match cleanup {
+            Ok(_) => "\n프로세스 회수 완료".into(),
+            Err(cause) => format!("\n프로세스 회수 실패: {}", rpc_error_description(cause)),
+        });
+    }
+    text
 }
 
 /// Human-readable evidence, without interpreting a missing cleanup as success.

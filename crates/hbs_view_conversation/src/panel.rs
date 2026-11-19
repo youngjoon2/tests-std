@@ -1,5 +1,6 @@
 use crate::{
     AllowOnce, CONTEXT, RejectOnce,
+    details::{Action, Command, Detail, ViewState},
     presentation::{self, Choice, Prepared},
 };
 use gpui::{
@@ -37,11 +38,15 @@ pub struct ConversationPanel {
     knowledge_executable: PathBuf,
     appearance: Entity<UiAppearance>,
     region: FocusRegion,
-    pub(crate) buttons: [FocusHandle; 14],
+    pub(crate) buttons: [FocusHandle; 16],
     pub(crate) input: Entity<TextArea>,
     pub(crate) list: Entity<VirtualList>,
     display: Rc<RefCell<Display>>,
     choice_handles: BTreeMap<ChoiceKey, FocusHandle>,
+    action_handles: BTreeMap<String, FocusHandle>,
+    pub(crate) view: ViewState,
+    navigation: Option<String>,
+    return_to: Option<String>,
     deciding: BTreeSet<(TurnId, acp::PermissionToken)>,
     pub(crate) confirmation: Option<PreparedLaunch>,
     details: Option<LaunchDetails>,
@@ -52,18 +57,22 @@ pub struct ConversationPanel {
     desired: Option<(Arc<()>, Arc<ConversationSnapshot>)>,
     building: bool,
     pub(crate) attachments: Vec<AttachedDocument>,
+    pending_names: BTreeSet<AttachmentId>,
     pub(crate) editing_queue: bool,
     pub(crate) notice: SharedString,
     pub(crate) header: Vec<SharedString>,
     picker: [SharedString; 3],
     ready: [bool; 3],
     confirmation_text: Vec<SharedString>,
-    attachment_text: SharedString,
+    pub(crate) chips: Vec<Chip>,
     queued_text: SharedString,
     pub(crate) fake: bool,
     cancel_sent: bool,
     cancel_turn: Option<TurnId>,
 }
+#[path = "attachments.rs"]
+pub(crate) mod attachments;
+use attachments::Chip;
 impl Focusable for ConversationPanel {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.region.focus_handle().clone()
@@ -156,6 +165,25 @@ impl ConversationPanel {
                             }),
                         );
                     }
+                    if let (Some(action), Some(Some(focus))) =
+                        (&row.action, display.handles.get(index))
+                    {
+                        let action = action.clone();
+                        let weak = weak.clone();
+                        content = content.child(
+                            Button::new(
+                                ("detail", index),
+                                action.label.clone(),
+                                focus,
+                                row_appearance.clone(),
+                            )
+                            .on_activate(move |window, cx| {
+                                let _ = weak.update(cx, |this, cx| {
+                                    this.activate(action.clone(), window, cx)
+                                });
+                            }),
+                        );
+                    }
                     content.into_any_element()
                 },
                 cx,
@@ -182,6 +210,10 @@ impl ConversationPanel {
             list,
             display,
             choice_handles: BTreeMap::new(),
+            action_handles: BTreeMap::new(),
+            view: ViewState::default(),
+            navigation: None,
+            return_to: None,
             deciding: BTreeSet::new(),
             confirmation: None,
             details: None,
@@ -192,13 +224,14 @@ impl ConversationPanel {
             desired: None,
             building: false,
             attachments: vec![],
+            pending_names: BTreeSet::new(),
             editing_queue: false,
             notice: "".into(),
             header: vec![],
             picker: std::array::from_fn(|_| "확인 중".into()),
             ready: [false; 3],
             confirmation_text: vec![],
-            attachment_text: "첨부 없음".into(),
+            chips: vec![],
             queued_text: "".into(),
             fake: false,
             cancel_sent: false,
@@ -336,41 +369,9 @@ impl ConversationPanel {
             }
         }
     }
-    pub(crate) fn attach(&mut self, cx: &mut Context<Self>) {
-        let source = self
-            .workspace
-            .read(cx)
-            .visible()
-            .cloned()
-            .map(OpenedSource::Csv);
-        let result = match source {
-            Some(source) => self.service.update(cx, |s, cx| {
-                s.capture(&source, PromptScope::WholeDocument, cx)
-            }),
-            None => Err(Rejection::DocumentClosed),
-        };
-        match result {
-            Ok(attached) if !self.attachments.is_empty() => {
-                self.notice = if self.attachments.iter().any(|existing| {
-                    existing.info().stamp.document_id() == attached.info().stamp.document_id()
-                }) {
-                    Rejection::DuplicateDocument.to_string().into()
-                } else {
-                    "문서 전체 첨부는 하나만 지원합니다. 먼저 기존 첨부를 떼세요".into()
-                };
-            }
-            Ok(attached) => {
-                self.attachment_text = presentation::attachment(attached.info()).into();
-                self.attachments.push(attached);
-                self.notice = "".into();
-            }
-            Err(error) => self.notice = error.to_string().into(),
-        }
-        cx.notify();
-    }
     pub(crate) fn remove_attachment(&mut self, cx: &mut Context<Self>) {
         self.attachments.clear();
-        self.attachment_text = "첨부 없음".into();
+        self.chips.clear();
         cx.notify();
     }
     pub(crate) fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -383,12 +384,16 @@ impl ConversationPanel {
             attachments: self.attachments.clone(),
         };
         let result = if self.editing_queue {
-            self.service.update(cx, |s, cx| s.edit_queued(draft, cx))
-        } else {
             self.service
-                .update(cx, |s, cx| s.send(draft, cx))
-                .map(|_| ())
+                .update(cx, |s, cx| s.edit_queued(draft, cx))
+                .map(|_| None)
+        } else {
+            self.service.update(cx, |s, cx| s.send(draft, cx))
         };
+        if matches!(result, Ok(Some(_))) {
+            self.pending_names
+                .extend(self.attachments.iter().map(|a| a.info().id));
+        }
         if self.show_result(result, cx) {
             self.editing_queue = false;
             self.remove_attachment(cx);
@@ -415,10 +420,7 @@ impl ConversationPanel {
             return;
         }
         self.attachments = draft.attachments;
-        self.attachment_text = self.attachments.first().map_or_else(
-            || "첨부 없음".into(),
-            |a| presentation::attachment(a.info()).into(),
-        );
+        self.refresh_chips(cx);
         self.editing_queue = true;
         window.focus(&self.input.focus_handle(cx), cx);
         cx.notify();
@@ -528,6 +530,7 @@ impl ConversationPanel {
         );
     }
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.refresh_labels(cx);
         let service = self.service.read(cx);
         let snapshot = service.snapshot();
         self.header = vec![
@@ -570,6 +573,12 @@ impl ConversationPanel {
             }
         }
         if let Some(knowledge) = service.opening_knowledge() {
+            if matches!(self.view.detail, Some(Detail::Knowledge(..))) {
+                self.view.detail = Some(Detail::Knowledge(
+                    Some(knowledge.clone()),
+                    service.knowledge_changed(),
+                ));
+            }
             self.header.push(
                 if service.knowledge_changed() {
                     "열 때의 지식(지금 불러온 지식과 다름)"
@@ -658,7 +667,8 @@ impl ConversationPanel {
             return;
         };
         self.building = true;
-        let work = cx.background_spawn(async move { presentation::prepare(&snapshot) });
+        let view = self.view.clone();
+        let work = cx.background_spawn(async move { presentation::prepare_view(&snapshot, &view) });
         self.render_task = Some(cx.spawn_in(window, async move |panel, cx| {
             let mut data = work.await;
             let _ = panel.update_in(cx, |this, window, cx| {
@@ -676,8 +686,9 @@ impl ConversationPanel {
                         });
                     let mut handles = Vec::with_capacity(data.rows.len());
                     let mut next = BTreeMap::new();
+                    let mut next_actions = BTreeMap::new();
                     for row in &mut data.rows {
-                        let handle = row.choice.as_mut().map(|choice| {
+                        let mut handle = row.choice.as_mut().map(|choice| {
                             if this.deciding.contains(&(choice.turn, choice.token)) {
                                 choice.selectable = false;
                             }
@@ -693,26 +704,99 @@ impl ConversationPanel {
                             next.insert(key, handle.clone());
                             handle
                         });
+                        if let Some(action) = &row.action {
+                            let focus = this
+                                .action_handles
+                                .remove(&action.key)
+                                .unwrap_or_else(|| focus_handle(21, cx));
+                            next_actions.insert(action.key.clone(), focus.clone());
+                            handle = Some(focus);
+                        }
                         handles.push(handle);
                     }
-                    let hidden = this.choice_handles.values().cloned().collect::<Vec<_>>();
+                    let hidden = this
+                        .choice_handles
+                        .values()
+                        .chain(this.action_handles.values())
+                        .cloned()
+                        .collect::<Vec<_>>();
                     for handle in &hidden {
                         restore_hidden_focus(handle, &this.input.focus_handle(cx), window, cx);
                     }
                     this.choice_handles = next;
+                    this.action_handles = next_actions;
+                    let navigation = this.navigation.take().and_then(|key| {
+                        data.rows
+                            .iter()
+                            .position(|row| row.action.as_ref().is_some_and(|a| a.key == key))
+                    });
                     let count = data.rows.len();
                     *this.display.borrow_mut() = Display { data, handles };
                     this.list.update(cx, |list, cx| {
                         list.set_count(count, cx);
-                        if follow && count > 0 {
+                        if let Some(index) = navigation {
+                            let _ = list.select(index, cx);
+                        } else if follow && count > 0 {
                             let _ = list.select(count - 1, cx);
                         }
                     });
+                    if let Some(index) = navigation
+                        && let Some(Some(handle)) = this.display.borrow().handles.get(index)
+                    {
+                        window.focus(handle, cx);
+                    }
                 }
                 this.start_build(window, cx);
                 cx.notify();
             });
         }));
+    }
+    pub(crate) fn activate(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
+        match action.command {
+            Command::Tool(key) => {
+                if !self.view.expanded.remove(&key) {
+                    self.view.expanded.insert(key);
+                }
+                self.navigation = Some(action.key);
+            }
+            Command::Raw(event) => {
+                self.return_to = Some(action.key);
+                self.view.detail = Some(Detail::Raw(event));
+                self.navigation = Some("back".into());
+            }
+            Command::Back => {
+                self.view.detail = None;
+                self.navigation = self.return_to.take();
+                if self.navigation.is_none() {
+                    window.focus(&self.buttons[13], cx);
+                }
+            }
+        }
+        self.sync(window, cx);
+    }
+    pub(crate) fn knowledge(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let service = self.service.read(cx);
+        self.view.detail = Some(Detail::Knowledge(
+            service.opening_knowledge().cloned(),
+            service.knowledge_changed(),
+        ));
+        self.return_to = None;
+        self.navigation = Some("back".into());
+        self.sync(window, cx);
+    }
+    #[cfg(test)]
+    pub(crate) fn rows(&self) -> Vec<presentation::Row> {
+        self.display.borrow().data.rows.clone()
+    }
+    #[cfg(test)]
+    pub(crate) fn action_focus(&self, key: &str) -> Option<(usize, FocusHandle)> {
+        let display = self.display.borrow();
+        display.data.rows.iter().enumerate().find_map(|(i, row)| {
+            row.action
+                .as_ref()
+                .filter(|action| action.key == key)
+                .and_then(|_| display.handles[i].clone().map(|h| (i, h)))
+        })
     }
     #[cfg(test)]
     pub(crate) fn texts(&self) -> Vec<SharedString> {
@@ -783,6 +867,10 @@ impl Render for ConversationPanel {
                         self.appearance.clone(),
                     )),
             );
+        }
+        if service.opening_knowledge().is_some() {
+            header =
+                header.child(self.button(13, "열 때의 지식 자세히", false, cx, Self::knowledge));
         }
         if !self.notice.is_empty() {
             header = header.child(
@@ -856,12 +944,36 @@ impl Render for ConversationPanel {
         if self.editing_queue {
             composer = composer.child("대기 글 편집 중 · 보내기로 저장 · Escape로 편집 종료");
         }
+        if self.chips.is_empty() {
+            composer = composer.child("첨부 없음");
+        }
+        for chip in &self.chips {
+            let weak = cx.entity().downgrade();
+            let id = chip.id;
+            composer = composer.child(
+                div()
+                    .flex()
+                    .min_w_0()
+                    .child(TruncatedLabel::new(
+                        ("attachment", id.0),
+                        chip.text.clone(),
+                        self.appearance.clone(),
+                    ))
+                    .child(
+                        Button::new(
+                            ("remove-attachment", id.0),
+                            "떼기",
+                            &chip.focus,
+                            self.appearance.clone(),
+                        )
+                        .on_activate(move |window, cx| {
+                            let _ = weak.update(cx, |s, cx| s.remove_chip(id, window, cx));
+                        }),
+                    ),
+            );
+        }
         composer = composer
-            .child(TruncatedLabel::new(
-                "attached-document",
-                self.attachment_text.clone(),
-                self.appearance.clone(),
-            ))
+            .child("범위는 안내입니다. 파일 전체가 붙으며 범위 밖 변경도 제안에 포함됩니다")
             .child(
                 div()
                     .flex()
@@ -878,6 +990,25 @@ impl Render for ConversationPanel {
                         self.attachments.is_empty(),
                         cx,
                         |s, _, cx| s.remove_attachment(cx),
+                    )),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .child(self.button(
+                        14,
+                        "선택 TC·슬롯 붙이기",
+                        !sendable,
+                        cx,
+                        |s, _, cx| s.attach_selection(cx),
+                    ))
+                    .child(self.button(
+                        15,
+                        "선택 범위 빼기",
+                        self.attachments.is_empty(),
+                        cx,
+                        |s, _, cx| s.remove_selection(cx),
                     )),
             )
             .child(self.input.clone())
