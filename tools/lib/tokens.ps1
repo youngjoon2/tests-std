@@ -7,9 +7,20 @@
 # file whose recorded owner (process id plus start time) is gone is stale and removed.
 # The holder shares Read only, so a live slot cannot be deleted by a mistaken stale check.
 # Before a slot is granted, the free space of the drive that holds the worktree is checked.
+#
+# The slot file belongs to the PowerShell process that holds it, but the build runs in its
+# children. While a slot is held, that process is in a job object that ends every process started
+# under it when the holder ends (lib\TokenNative.cs). So a holder killed without its process tree
+# (a tool's time limit, Stop-Process) takes cargo and the compilers with it, and no build runs on
+# after its slot file is gone.
+#
+# Slot files appear and disappear at any moment (other processes take and release slots), so a
+# slot file is opened once per look and every answer comes from that open: a file that vanishes
+# meanwhile makes the slot free or busy for this round, never an error.
 
 Set-StrictMode -Version Latest
 
+$script:HbsTokenNativeSource = Join-Path $PSScriptRoot 'TokenNative.cs'
 $script:HbsTokenSlots = 2
 $script:HbsTokenMinFreeGB = 30
 $script:HbsTokenTimeoutMinutes = 60
@@ -50,55 +61,98 @@ function Assert-HbsFreeSpace([string]$Path, [int64]$MinFreeBytes) {
     return $free
 }
 
-function Read-HbsSlotOwner([string]$Path) {
-    # The holder has write and delete access; a reader must share both.
+function ConvertTo-HbsSlotOwner([string]$Text) {
+    # The owner record Enter-HbsBuildToken writes, or $null for anything else (empty, partly
+    # written, not JSON, fields missing).
+    if ([string]::IsNullOrWhiteSpace($Text)) { return $null }
     try {
-        $stream = New-Object IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read,
-            ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
-    } catch {
+        $record = ConvertFrom-Json -InputObject $Text -ErrorAction Stop
+    } catch [ArgumentException] {
         return $null
     }
+    if ($null -eq $record) { return $null }
+    foreach ($name in @('pid', 'start', 'worktree', 'acquired', 'command')) {
+        if ($null -eq $record.PSObject.Properties[$name]) { return $null }
+    }
+    $id = 0
+    if (-not [int]::TryParse([string]$record.pid, [ref]$id)) { return $null }
+    return $record
+}
+
+function Read-HbsSlotFile([string]$Path) {
+    # Opens the slot file once. Kind:
+    #   missing    there is no slot file (it may have vanished a moment ago);
+    #   releasing  its holder has closed it and Windows deletes it when the last reader closes it
+    #              (delete pending: it cannot be opened, nor created anew);
+    #   locked     it cannot be opened for reading right now;
+    #   read       Owner = the owner record or $null, Written = its last write time (UTC).
+    # The holder has write and delete access; a reader must share both.
+    $share = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
     try {
-        $reader = New-Object IO.StreamReader($stream, (New-Object Text.UTF8Encoding($false)))
-        $text = $reader.ReadToEnd()
+        $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, $share)
+    } catch [IO.FileNotFoundException] {
+        return [pscustomobject]@{ Kind = 'missing'; Owner = $null; Written = $null }
+    } catch [IO.DirectoryNotFoundException] {
+        return [pscustomobject]@{ Kind = 'missing'; Owner = $null; Written = $null }
+    } catch [UnauthorizedAccessException] {
+        return [pscustomobject]@{ Kind = 'releasing'; Owner = $null; Written = $null }
+    } catch [IO.IOException] {
+        return [pscustomobject]@{ Kind = 'locked'; Owner = $null; Written = $null }
+    }
+    try {
+        $text = (New-Object IO.StreamReader($stream, (New-Object Text.UTF8Encoding($false)))).ReadToEnd()
+        # By path, while this handle keeps the file: a delete that removes the name at once
+        # (another process clearing a stale slot) yields the "no such file" time of 1601.
+        $written = [IO.File]::GetLastWriteTimeUtc($Path)
     } finally {
         $stream.Dispose()
     }
-    if ([string]::IsNullOrWhiteSpace($text)) { return $null }
-    try { return ($text | ConvertFrom-Json) } catch { return $null }
+    if ($written -eq [DateTime]::FromFileTimeUtc(0)) { return [pscustomobject]@{ Kind = 'missing'; Owner = $null; Written = $null } }
+    return [pscustomobject]@{ Kind = 'read'; Owner = (ConvertTo-HbsSlotOwner $text); Written = $written }
 }
 
 function Test-HbsOwnerAlive($Owner) {
-    if ($null -eq $Owner -or -not $Owner.PSObject.Properties['pid']) { return $false }
     $process = Get-Process -Id ([int]$Owner.pid) -ErrorAction SilentlyContinue
     if ($null -eq $process) { return $false }
     try {
         $start = $process.StartTime.ToUniversalTime().Ticks
     } catch {
-        # Start time not readable: assume the recorded owner is alive.
+        # Start time not readable (access denied, or it exited a moment ago): assume the
+        # recorded owner is alive for this round.
         return $true
     }
     return ([string]$start -eq [string]$Owner.start)
 }
 
 function Get-HbsSlotState([string]$Path) {
-    # Returns 'free', 'busy' (with owner) or 'stale' (with owner, possibly null).
-    if (-not (Test-Path -LiteralPath $Path)) { return [pscustomobject]@{ State = 'free'; Owner = $null } }
-    $owner = Read-HbsSlotOwner $Path
-    if ($null -eq $owner) {
-        # Being written or deleted right now, or unreadable: treat as busy for this round,
-        # unless the file is old enough that no writer can still be in progress.
-        $age = (Get-Date) - (Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue).LastWriteTime
-        if ($null -ne $age -and $age.TotalSeconds -gt 30) { return [pscustomobject]@{ State = 'stale'; Owner = $null } }
-        return [pscustomobject]@{ State = 'busy'; Owner = $null }
+    # Returns State 'free', 'busy' or 'stale', with Owner (possibly $null) and Note (why the owner
+    # is unknown). Never throws because the file appears or vanishes meanwhile.
+    $slot = Read-HbsSlotFile $Path
+    switch ($slot.Kind) {
+        'missing' { return [pscustomobject]@{ State = 'free'; Owner = $null; Note = '' } }
+        'releasing' { return [pscustomobject]@{ State = 'busy'; Owner = $null; Note = 'being released' } }
+        'locked' { return [pscustomobject]@{ State = 'busy'; Owner = $null; Note = 'not readable right now' } }
     }
-    if (Test-HbsOwnerAlive $owner) { return [pscustomobject]@{ State = 'busy'; Owner = $owner } }
-    return [pscustomobject]@{ State = 'stale'; Owner = $owner }
+    if ($null -eq $slot.Owner) {
+        # Empty or not an owner record: a holder between creating and writing it, or a file left
+        # by a crash. Old enough means no writer can still be in progress.
+        $age = [DateTime]::UtcNow - $slot.Written
+        if ($age.TotalSeconds -gt 30) { return [pscustomobject]@{ State = 'stale'; Owner = $null; Note = 'no owner record' } }
+        return [pscustomobject]@{ State = 'busy'; Owner = $null; Note = 'owner record not written yet' }
+    }
+    if (Test-HbsOwnerAlive $slot.Owner) { return [pscustomobject]@{ State = 'busy'; Owner = $slot.Owner; Note = '' } }
+    return [pscustomobject]@{ State = 'stale'; Owner = $slot.Owner; Note = '' }
 }
 
-function Format-HbsOwner($Owner) {
-    if ($null -eq $Owner) { return 'owner unknown' }
-    return ('pid {0}, worktree {1}, since {2}: {3}' -f $Owner.pid, $Owner.worktree, $Owner.acquired, $Owner.command)
+function Format-HbsOwner($State) {
+    if ($null -eq $State.Owner) { return ('owner unknown, ' + $State.Note) }
+    $owner = $State.Owner
+    return ('pid {0}, worktree {1}, since {2}: {3}' -f $owner.pid, $owner.worktree, $owner.acquired, $owner.command)
+}
+
+function Use-HbsBuildJob {
+    # Loads lib\TokenNative.cs once per process.
+    if ($null -eq ('HbsTokens.BuildJob' -as [type])) { Add-Type -Path $script:HbsTokenNativeSource }
 }
 
 function Enter-HbsBuildToken {
@@ -131,15 +185,17 @@ function Enter-HbsBuildToken {
             $path = Join-Path $LockDir ("slot-$n.lock")
             $state = Get-HbsSlotState $path
             if ($state.State -eq 'stale') {
-                Write-Host ("[tokens] removing stale slot-{0} ({1})" -f $n, (Format-HbsOwner $state.Owner))
-                try { [IO.File]::Delete($path) } catch { }
+                Write-Host ("[tokens] removing stale slot-{0} ({1})" -f $n, (Format-HbsOwner $state))
+                # A live holder shares no delete access, so this cannot remove a live slot; if it
+                # fails, CreateNew below fails too and the slot counts as taken this round.
+                try { [IO.File]::Delete($path) } catch [IO.IOException] { } catch [UnauthorizedAccessException] { }
             } elseif ($state.State -eq 'busy') {
-                $holders += ("slot-{0}: {1}" -f $n, (Format-HbsOwner $state.Owner))
+                $holders += ("slot-{0}: {1}" -f $n, (Format-HbsOwner $state))
                 continue
             }
             try {
                 # Share Read only: others can read the owner, nobody can delete a live slot.
-                $stream = New-Object IO.FileStream($path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write,
+                $stream = [IO.FileStream]::new($path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write,
                     [IO.FileShare]::Read, 4096, [IO.FileOptions]::DeleteOnClose)
             } catch [IO.IOException] {
                 $holders += ("slot-{0}: just taken" -f $n)
@@ -149,8 +205,15 @@ function Enter-HbsBuildToken {
                 $holders += ("slot-{0}: being released" -f $n)
                 continue
             }
-            $stream.Write($payload, 0, $payload.Length)
-            $stream.Flush()
+            try {
+                $stream.Write($payload, 0, $payload.Length)
+                $stream.Flush()
+                Use-HbsBuildJob
+                [HbsTokens.BuildJob]::Hold()
+            } catch {
+                $stream.Dispose()
+                throw ("Slot-{0} was taken but this process could not tie its children to it, so it was released again: {1}" -f $n, $_.Exception.Message)
+            }
             Write-Host ("[tokens] slot-{0} of {1} taken; free space {2}" -f $n, $Slots, (Format-HbsGB $free))
             return [pscustomobject]@{ Stream = $stream; Path = $path; Slot = $n }
         }
@@ -171,6 +234,7 @@ function Exit-HbsBuildToken($Token) {
     if ($null -ne $Token -and $null -ne $Token.Stream) {
         $Token.Stream.Dispose()
         $Token.Stream = $null
+        [HbsTokens.BuildJob]::Release()
     }
 }
 
