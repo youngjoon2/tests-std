@@ -1,6 +1,6 @@
 # S1-C 보고
 - rev: 14 | package: S1-C | status: done
-- branch: pkg/S1-C | commit: ecbbfda7e3da6f7046b0da5218bad0eabad84fba | gate: PASS
+- branch: pkg/S1-C | commit: 692cea276a1ba8258af5faeb418a4c8e6b0f3f14 | gate: PASS
 
 ## 변경 요약
 
@@ -431,6 +431,227 @@
   34. **설계 6.9절에 없는 종류 이름 14개**(`hbs_script.md` 7절)가 이 계약에서 고정된다. 계약 22의 오류 말뭉치에 합칠 때 설계 쪽을 맞춰야 한다(OD-27의 뒷일).
   35. **(행을 닫으며 본 것) 이 가지의 gate에는 main의 S1-T1·S1-T2 도구가 없다.** 위 "확인하지 못한 것"의 둘째 항목. 병합 전에 그 도구로 이 가지를 한 번 돌려야 fixture 경로 규칙과 전송 필드 키 꼴 훑기를 이 행의 코드가 지나는지 알 수 있다.
 
+### 행 d
+
+- 커밋: `99283028db681a41c339c7552994e34e73d2a251` (부모 `13386cc990ea3caa29ad369a412e51f4d8e3a0f4`, 경로 53개, 5446줄 추가 1줄 삭제). 작업 트리는 깨끗하다. 핵심 gate는 PASS다(아래 "gate 출력"). 머리의 commit을 이 커밋으로 바꿨다. 행 e~g가 남았다.
+- main의 도구를 들인 커밋(`13386cc`, decisions.md 7절 35) 뒤에 처음 닫는 행이다. 범위 파일의 base는 `bfbb3e9`다.
+  - 이 gate는 fixture 경로 규칙("fixture paths checked in 102 file(s)")과 전송 키 꼴 훑기("0 wire key names")를 돌렸다. 행 a~c의 코드도 이 두 단계를 함께 지났다.
+  - 기본 기능으로 실행 파일을 빌드하는 단계는 `-Mode full`에만 있어 이 gate에서는 돌지 않았다.
+- 단위 둘(hbs_catalog, hbs_bench_files)이 같은 worktree에 커밋하지 않고 써 두었고, 행을 닫는 에이전트가 다음을 했다.
+  - 바뀐 경로 53개(수정 5, 새 파일 48)가 모두 행 d의 경로 안인 것을 `git status --porcelain -uall`로 확인했다. 그 경로는 다음과 같고, 밖은 바뀌지 않았다.
+    - `crates/hbs_catalog/src/**`, `crates/hbs_catalog/tests/**`, `packs/std/**`, `fixtures/s1/digests/types.txt`, `docs/interfaces/hbs_catalog.md`
+    - `crates/hbs_bench/src/**`, `crates/hbs_bench/tests/**`, `crates/hbs_files/src/**`, `crates/hbs_files/tests/**`, `fixtures/s1/project/duts/**`, `fixtures/s1/digests/duts.txt`, `docs/interfaces/hbs_bench.md`, `docs/interfaces/hbs_files.md`
+  - 바뀐 파일 53개에 CR, UTF-8 BOM, 사용자 경로가 없다(Git Bash의 grep).
+  - `types.txt`(1줄)와 `duts.txt`(4줄)의 값을 Git Bash의 `sha256sum -c`로 다시 확인했다. 다섯 모두 OK다.
+  - 두 복호기의 철자와 층을 견줬다(bench 단위의 요청 6).
+    - `hbs_bench.md` 6절이 "계약 17과 같은 철자"라고 적은 종류 열 개가 모두 `CatalogKind::as_str`에 같은 철자로 있다: `key-unknown`, `key-missing`, `value-type`, `schema-unknown`, `name-invalid`, `unit-missing`, `unit-unknown`, `dimension-mismatch`, `condition-invalid`, `operand-not-allowed`.
+    - 이 열 개의 층도 `hbs_catalog.md` 5.2절의 표와 `hbs_bench.md` 6절의 표가 같다. `name-invalid`, `condition-invalid`, `unit-missing`, `unit-unknown`은 syntax이고, 나머지 여섯은 structure다.
+  - 핵심 gate를 한 번 돌렸고 처음부터 PASS였다. 그래서 단위의 파일을 하나도 고치지 않았다. 통과한 작업 트리를 그대로 커밋했다.
+  - 커밋 메시지를 한 번 다시 썼다(보고 전).
+    - 처음 커밋(`eef7950460ddc2a4926c8df20a7c759062e8db9f`)의 메시지 맨 앞에 UTF-8 BOM이 들어갔다. PowerShell 5.1의 `Out-File -Encoding utf8`로 메시지 파일을 쓴 탓이다.
+    - BOM 없는 같은 글로 `git commit --amend -F`를 해서 메시지만 바꿨다. 트리 해시가 같은 것을 확인했으므로 gate가 본 트리가 곧 커밋의 트리다.
+    - 보고한 커밋은 위의 `9928302…` 하나다.
+- 단위마다 한 일:
+  - **hbs_catalog (계약 17)**: 골격이다.
+    - 데이터: `packs/std/types/supply.type.toml`. 계획 1.2절의 내용 그대로이고 1411바이트, 71줄이다. ASCII, LF이고 BOM과 주석이 없다. 줄 순서는 설계 14장의 발췌를 따르고, 계획이 더한 키는 그 자리에 넣었다. `fixtures/s1/digests/types.txt`의 줄 꼴은 `tests.txt`와 같다(`hbs-digests 1`, 그다음 `sha256:cb7c4bada546b7e703405ff75895a9a0f3d8818925b07523965074bddc08eef7  packs/std/types/supply.type.toml`).
+    - 표면: `src/model.rs`, `kind.rs`, `decode.rs`, `registry.rs`, 그리고 `lib.rs`의 재수출. `CatalogKind`는 갈래가 21개다(아래 달라진 곳 1).
+    - 동작하는 것(시험 있음): `Registry::lookup`, `types`, `units`, `DeviceType::verb`, `DeviceType::reading`, `CatalogKind::as_str`.
+    - `NotInThisStage`: 계획 4장이 S로 적은 두 자리뿐이다.
+      - `decode_type`은 `value: None`과 진단 하나를 돌려준다. 진단은 종류 `not-in-this-stage`, error, structure, 범위 `0..0`이다.
+      - `Registry::new`는 `Err(RegistryError::NotInThisStage)`를 돌려준다.
+    - fixture(`src/fixtures/`의 `mod.rs`, `supply.rs`, `registry.rs`):
+      - 값: `TEXT_SUPPLY_V1`, `tree_supply_v1()`, `supply_v1()`, `digest_supply_v1()`, `registry_std()`, `registry_two_majors()`, `registry_with_destructive()`, 그리고 계획에 없던 `TEXT_DIGESTS_TYPES`.
+      - 트리는 `hbs_schema::fixtures::TreeBuilder`로 지었고, 조건은 `hbs_script::fixtures::condition(..)` 꼴로 지었다.
+      - 해석기, 복호기, `parse_condition`은 부르지 않는다.
+    - 시험: 통합 36(대상 `tests/hbs_catalog.rs` 하나, 모듈 `device_type`, `forms`, `kind`, `registry`, `skeleton`, `support`, `surface`, `type_file`), 단위 0, 문서 예 0.
+    - 설명 문서 `docs/interfaces/hbs_catalog.md`(15절).
+    - 단위가 따로 한 확인: `.\tools\cargo.ps1`로 다음을 돌렸고 모두 통과했다.
+      - `fmt --all`
+      - `clippy -p hbs_catalog --all-targets --all-features --locked '--' -D warnings`, 그리고 기능 없는 clippy
+      - `test -p hbs_catalog --all-features --locked`(36 통과)
+      - 다이제스트는 `Get-FileHash -Algorithm SHA256`과 `sha256sum`의 값이 같았다.
+      - 자기 파일에 옛 낱말(`names.json`), 전송 필드 이름 16개(`limit_kind` 포함), 사용자 경로가 없는 것을 손으로 훑었다.
+  - **hbs_bench, hbs_files (계약 16)**: 골격이다. 계획이 real로 적은 것은 본문이 있다.
+    - 데이터: `fixtures/s1/project/duts/`의 `board_a.dut.toml`(172바이트, 13줄), `board_a.sim.toml`(123바이트, 4줄), `board_a_foreign.dut.toml`(188바이트, 13줄), `board_a_foreign.sim.toml`(170바이트, 8줄). 계획 1.2절 그대로이고 LF, BOM 없음이다. `fixtures/s1/digests/duts.txt`의 줄 꼴은 `tests.txt`와 같고, 위 순서로 네 줄이다.
+    - hbs_bench 표면: `src/profile.rs`, `model.rs`, `kind.rs`, `decode.rs`, `lib.rs`.
+      - 타입: `DutProfile`, `Rail`, `Role`, `LimitBinding`, `LimitLookup`, `SimModel`, `InitialState`, `Rule`, `RuleEffect`, `BenchKind`(`as_str` 포함, 갈래 17개).
+      - 동작하는 것: `DutProfile::limit`, `BenchKind::as_str`.
+      - `NotInThisStage`: 골격 복호기 둘(`decode_dut_profile`, `decode_sim_model`)이다. 각각 `value: None`과 종류 `not-in-this-stage`인 진단 하나를 낸다.
+    - hbs_bench fixture(`src/fixtures/`의 `mod.rs`, `files.rs`, `models.rs`):
+      - 데이터 쪽: `TEXT_*` 넷과 `TEXT_DIGESTS_DUTS`, `TreeBuilder`로 지은 `tree_*` 넷, `digest_*` 넷.
+      - 모델 쪽: `dut_board_a`, `dut_board_a_foreign`, `sim_board_a`, `sim_board_a_foreign`, 그리고 처리 없는 사례의 `dut_no_feeds`, `dut_two_roles`.
+    - hbs_files 표면: `src/codec.rs`, `input.rs`, `digests.rs`, `lib.rs`.
+      - `TomlError`와 `parse_toml`(S).
+      - `InputFile`, `InputError`, `read_input`, `resolve_sibling`, `profile_name_of`(셋 다 S).
+      - 동작하는 것: `digest`, `registry_digest`, `run_input_digest`.
+    - 시험:
+      - hbs_bench 통합 42(대상 `tests/hbs_bench.rs`, 모듈 `files`, `trees`, `models`, `limit`, `kind`, `skeleton`, `surface`, `support`).
+      - hbs_files 통합 18(대상 `tests/hbs_files.rs`, 모듈 `digests`, `fixture_files`, `skeleton`, `surface`).
+      - 두 크레이트 모두 단위 0, 문서 예 0이다.
+    - 설명 문서: `docs/interfaces/hbs_bench.md`(14절), `docs/interfaces/hbs_files.md`(13절).
+    - 단위가 따로 한 확인: `.\tools\cargo.ps1`로 다음을 돌렸고 모두 통과했다.
+      - `fmt --all`과 `fmt --all '--' --check`
+      - clippy: 두 크레이트의 `--all-targets --all-features '--' -D warnings`, 기능 없는 `--lib`, gate 1차 패스의 `-F` 일곱을 더한 `--lib --all-features`
+      - test: hbs_bench 42, hbs_files 18
+      - 하류 7개 크레이트(`hbs_plan`, `hbs_record`, `hbs_sim`, `hbs_engine`, `hbs_simhost`, `hbs_cli`, `hbs_run_store`)의 `check --all-targets --all-features --locked`
+    - 변이 16개를 하나씩 넣어 16개 모두 시험이 잡았다. 각각 끝난 뒤 원래 바이트로 되돌렸다. 넣은 변이:
+      - 한계의 출처와 최소값, 없는 레일을 `NoSuchRole`로 답하기
+      - `sim` 범위 1바이트 밀기, 레일 값, 끌어 쓰는 양, 조건의 scale, 시작 값
+      - 다이제스트 한 자리, 종류 철자, 골격 진단의 층
+      - 정렬 빼기, 대문자 16진수, LF 빼기와 CRLF, `sim` 줄을 둘로
+    - 다이제스트 확인:
+      - `Get-FileHash -Algorithm SHA256`과 Git Bash `sha256sum` 두 도구의 값이 같았다. `duts.txt`는 `sha256sum -c`로 다시 봤다.
+      - hbs_files 시험의 기대값 9개도 두 도구로 계산했다. 해시한 글은 `hbs_files.md` 12절에 있다.
+    - `toml_edit` 0.22.27의 기능 `parse`만으로 범위 규칙을 채울 수 있는지 버리는 탐침으로 봤다. 모자란 기능은 없었고 기능을 넓히지 않았다(decisions.md 5절).
+      - 탐침은 `target\probe-s1c-d\` 아래에 있고 커밋하지 않았다. 규칙 4~7은 원문에서 맞춰 구했다.
+      - 그렇게 구한 트리가 DUT 파일 넷의 트리 fixture와 모두 같았다.
+      - BOM은 받고, 범위에 BOM의 바이트가 든다.
+      - 겹친 키는 범위 `12..13`과 글로 거부된다.
+      - 다섯째 차이를 새로 찾았다(아래 요청 43).
+  - 두 단위 모두 다른 곳에서 가져온 코드를 적지 않았다.
+- 계획과 달라진 곳과 이유:
+  - **행을 닫으며 고친 것: 없다.** gate가 처음부터 통과했다(커밋 메시지의 BOM은 위에 적었다).
+  - **hbs_catalog:**
+    1. **종류를 더했다.** 그래서 `CatalogKind`는 갈래가 21개다. 근거는 OD-27이다.
+       - 새 종류: `key-conflict`(서로 배제하는 키), `member-unknown`(`safe.verb`가 가리키는 동작이 없다).
+       - 이웃 계약과 같은 실패에는 그 계약의 철자를 썼다: `operand-not-allowed`(계약 43, `when`의 피연산자 꼴), `name-invalid`, `schema-unknown`(선택 키 `schema`, OD-21), `unit-missing`, `dimension-mismatch`(시간이 아닌 `poll_period`, 계약 16).
+       - 계획 3장의 목록만으로는 이런 경우에 이름을 붙일 수 없었다.
+    2. **층을 계약 16에 맞췄다.** 같은 행의 `hbs_bench.md` 6절의 원칙과, 이름이 같은 종류의 층을 따랐다. 골격 진단의 층도 bench와 같이 structure다.
+    3. **`registry_two_majors()`의 순서는 `[supply@2, supply@1]`이다.** 이렇게 해야 `Ambiguous`가 major 순서로 답하고 첫 일치를 고르지 않는다는 것을 시험할 수 있다.
+    4. **`registry_with_destructive()`의 동작 이름은 `erase`다.** destructive이고, 인자가 없고, 쌍둥이 항목도 없다. 계획은 이름을 정하지 않았다.
+    5. **레지스트리 fixture는 크레이트 안의 `Registry::assemble`(`#[cfg(feature = "fixtures")] pub(crate)`)로 짓는다.** 계획의 말은 "private fields"였다. 이렇게 하면 S1-5는 비공개 필드를 바꿀 수 있고 이 시그니처만 지키면 된다.
+    6. **복호 규칙의 세부를 문서에 정했다.** S1-5가 문서만 읽고 구현하기 때문이다. 문서 15절에 21항목으로 모았다. 예:
+       - `group` 키, `class = "event"`, 참거짓이 아닌 `per_channel`은 `not-supported-yet`이다.
+       - 필수 키와 선택 키를 나눴다.
+       - 읽기의 값 타입은 `unit`, `values`, `field` 가운데 정확히 하나에서 온다.
+       - `poll_period`는 0보다 크고 ns의 정수배다.
+       - 쌍둥이 식은 `{p}`면 인자, 상태 변수나 입력의 이름이면 변수, 그 밖이면 리터럴로 푼다.
+       - `when`과 `otherwise`는 `value`와만 함께 쓴다.
+       - 키나 값 하나에 진단은 하나이고, 진단이 꼬리를 물지 않는다.
+       - 진단의 순서는 시작이 같은 경우까지 정했다.
+    7. 포맷: 단위는 `fmt --all`을 다른 단위가 일하는 중에 돌렸다. 행을 닫을 때 바뀐 경로가 모두 행 d 안이었고 gate의 `format` 단계가 통과했으므로, 밖의 파일에 남은 영향은 없다.
+  - **hbs_bench, hbs_files:**
+    1. **`parse_toml`과 `read_input`을 동작하게 만들지 않았다(지시와 계획이 어긋난 곳).**
+       - 단위 지시의 괄호는 "계획이 계약 때 동작한다고 적은 것: Tree 해석, 입력 읽기, 다이제스트"였다.
+       - 계획 4장 계약 16은 `parse_toml`, `read_input`, `resolve_sibling`, `profile_name_of`를 `// S`로 적고, 다이제스트 셋만 real로 적는다. 계획 7.2절은 트리의 같음과 겹친 키 거부를 S1-7의 수용으로 둔다.
+       - brief가 "계획이 규범"이라고 하므로 계획을 따랐다. 네 함수는 `NotInThisStage`를 돌려준다. 판정은 요청 41이다.
+    2. **`BenchKind::as_str`를 더했다.** 계획의 블록에는 없다. 진단의 `kind`에 철자가 필요하고, `ScriptKind`와 같은 모양이다.
+    3. **종류 `operand-not-allowed`를 더했다.** 모델의 `when`에서 왼쪽이 맨 이름인 조건에 쓴다. 계획 2.4절("문맥이 받지 않는 피연산자는 그 문맥의 진단")을 따랐고, 철자는 계약 17·43과 같다.
+    4. **`LimitLookup`에 `#[expect(clippy::large_enum_variant, reason = ..)]`를 붙였다.** 계획 그대로면 `-D warnings`가 실패한다. 행 b의 `DiagnosticData`와 같은 처리다.
+    5. **설명 문서를 둘로 나눴다**(`hbs_bench.md`, `hbs_files.md`). 계획 7.2절은 S1-7이 "`hbs_bench.md`(파일 부분)"을 읽는다고 적었다(요청 44).
+    6. **계획이 정하지 않아 문서에 정한 것**: `hbs_bench.md` 14절에 17가지, `hbs_files.md` 13절에 11가지다. 주요한 것:
+       - 종류마다의 심각도, 층, 범위.
+       - 진단은 범위 시작 순서다. 시작이 같은 것끼리의 순서는 계약이 아니다(catalog 문서와 다르다, 요청 37).
+       - 양으로 읽지 못한 글과 `after`의 `to_nanos` 실패는 `value-type`이다.
+       - 시작 상태 값은 이름이면 낱말, 아니면 양이다.
+       - `when`의 빈 배열은 언제나 참이다.
+       - `draw`는 입력 키마다 효과 하나이고, `effect-missing`의 두 경우를 정했다.
+       - 판이 붙은 역할 `type`은 `name-invalid`다.
+       - `feeds`가 프로필에 없는 레일을 가리키면 `limit`은 `Unbound`다.
+       - `resolve_sibling`이 거부하는 글: 빈 글, `\`, 맨 앞 `/`, `:`, 빈 조각.
+       - `profile_name_of`의 끝맺음은 대소문자까지 같아야 한다.
+       - 처리 없는 사례의 프로필 값: `board_no_feeds`, `board_two_roles`, `vaux` 5 V, 4.5~5.5 V, 1 A.
+       - 외부 모델에서 `[initial.main]`이 규칙 앞에 있다.
+    7. **`digest`는 직접 만든 16진수 글이 `Digest::new`를 통과하지 못하면 `unreachable!`이다.** 깨진 내부 불변식이라서다(ER-5).
+- 확인하지 못한 것 (단위 보고에서. gate가 닫은 것은 뺐다):
+  - 단위들이 "확인하지 못한 것"으로 적은 gate 단계(paths, layers, scans, fixture 경로 규칙, 전송 키 꼴 훑기)는 이 행의 gate가 통과했다.
+  - `parse_toml(파일 바이트) == 트리 fixture`. 다섯 TOML 파일 모두 확인하지 못했다(`parse_toml`이 골격이다. S1-7의 몫이다).
+    - 타입 파일은 `TreeBuilder`가 파일 전체를 받아들였고 `tests/forms`의 범위 검사가 통과한 것까지만 안다.
+    - DUT 파일 넷은 bench 단위의 탐침이 같은 트리를 냈다. 탐침은 제품 코드가 아니다.
+  - 복호기 셋(`decode_type`, `decode_dut_profile`, `decode_sim_model`)과 `hbs_files`의 S 넷의 동작. S1-5, S1-6, S1-7의 몫이다.
+  - `types.txt`, `duts.txt`의 값과 `hbs_files::digest`의 대조, `runs.txt`의 다이제스트 대조. S1-7의 몫이다.
+  - 기본 기능으로 실행 파일을 빌드하는 단계. full gate에만 있다.
+- 주도 세션에 넘길 요청 (행 d):
+  - hbs_catalog
+    36. **`hbs_catalog.md` 15절의 21개 판단의 확인.** 특히 이 셋이다: 더한 종류의 이름(위 1), 그룹 키의 철자 `group`, 쌍둥이 식을 푸는 규칙.
+    37. **두 복호기의 규칙 맞추기.**
+        - 층은 지금 두 문서가 같다. 행을 닫으며 공유하는 열 종류에서 확인했다. 한쪽이 층을 바꾸면 다른 쪽도 함께 바꿔야 한다.
+        - 시작이 같은 진단의 순서가 다르다. `hbs_catalog.md`는 순서를 정했고(갈래 순서), `hbs_bench.md` 6절은 "계약이 아니다"라고 적었다. 둘에 같은 규칙을 정해 달라.
+    38. **설계 14장의 타입 파일 예에 계획 1.2절이 더한 키를 고쳐 넣기**(OD-3, decisions.md 4절의 설계 고침).
+    39. **행 e(`hbs_plan`, `hbs_record`, `hbs_sim`)의 지시에 넣을 것.**
+        - 처리 없는 사례 `effect_refused`의 동작은 `main.erase`다(`registry_with_destructive()`).
+        - `registry_two_majors()`의 `types()` 순서는 v2, v1이다.
+        - `SafeState::confirm`의 범위는 문자열 안의 위치다.
+    40. **S1-5의 지시에 넣을 것.** `Registry::assemble`의 시그니처 유지(위 5). `tests/skeleton/`을 동작의 시험으로 바꿀 것. `NotInThisStage`를 없앨 때 `tests/kind/`의 표도 함께 고칠 것. 이 행의 catalog 단위 보고에는 이 항목이 따로 없다. 행 a~c에서 한 요청과 같은 모양으로 행을 닫으며 더했다.
+  - hbs_bench, hbs_files
+    41. **위 1의 판정.** `parse_toml`과 `read_input`을 계획대로 S로 둘지, 단위 지시의 괄호대로 지금 동작하게 할지 정해 달라. 동작하게 하면 S1-7의 몫이 바뀐다.
+    42. **두 문서의 "정한 것" 표 확인.** 특히 `operand-not-allowed`를 더한 것, 층의 구분, `value-type`의 넓은 뜻, 빈 `when`, 시작 값의 규칙, `resolve_sibling`의 거부 목록이다.
+    43. **다섯째 범위 차이.** 부모로만 있던 표가 나중에 자기 머리를 얻는 경우다(`[a.x]`, `[b]`, `[a.y]`, `[a]`).
+        - `toml_edit`의 자료로는 순서가 `b, a`이고 `a`의 키 범위가 `17..18`이다.
+        - `hbs_schema.md` 10절은 순서 `a, b`, 키 범위 `1..2`로 적었다(decisions.md 6절 17이 확인한 (j)의 읽기).
+        - 앞 머리의 글에서 맞춰 구할 수 있으므로 기능의 문제는 아니다. `hbs_files.md` 3.3절에 적었다.
+        - 지금 규칙을 두고 S1-7이 원문에서 구할지, 계약 14의 읽기를 바꿀지 정해 달라. 바꾸면 행 b의 `TreeBuilder`도 바뀐다. S1-7 시작 전에 정해야 한다.
+        - 점 키가 든 인라인 표의 부모가 범위를 갖지 않는 것은 규칙 5와 같은 처리다.
+    44. **S1-7의 지시에 `hbs_files.md`를 넣기.** 계획 7.2절은 "`hbs_bench.md`(파일 부분)"이라고 적었다.
+    45. **S1-6, S1-7의 지시에 넣을 것.**
+        - `tests/skeleton/`을 동작의 시험으로 바꾼다. 갈래를 없앨 때 `tests/kind/`의 표도 함께 고친다.
+        - `LimitLookup`의 `expect` 표시를 유지한다.
+        - 속성 시험은 `failure_persistence: None`으로 돌린다.
+  - 행을 닫으며 본 것
+    46. bench 단위의 탐침 폴더 `target\probe-s1c-d\`는 지우지 않고 두었다. `target\` 아래라 커밋되지 않는다.
+
+### 계약 13 보완
+
+- 커밋: `692cea276a1ba8258af5faeb418a4c8e6b0f3f14` (부모 `99283028db681a41c339c7552994e34e73d2a251`, 경로 5개, 77줄 추가 17줄 삭제). 작업 트리는 깨끗하다. 핵심 gate는 PASS다(아래 "gate 출력"). 머리의 commit을 이 커밋으로 바꿨다. 행 e~g가 남았다.
+- 바뀐 경로는 모두 이 행의 경로 안이다.
+  - `crates/hbs_text/src/buffer.rs`, `crates/hbs_text/tests/buffer/mod.rs`, `crates/hbs_text/tests/surface/mod.rs`
+  - `docs/interfaces/hbs_text.md`, `docs/interfaces/hbs_schema.md`
+  - fixture(`crates/hbs_text/src/fixtures/`, `fixtures/`), `hbs_schema`의 코드, 매니페스트는 바뀌지 않았다. 바뀐 파일에 CR이 없다.
+- 한 일:
+  1. **`TextBuffer::apply_merged`** (S1-CG 계획 GD-11과 3.7절, S1-CG decisions.md 2절 2번, S1-C decisions.md 7절 끝)
+     - 코드: `src/buffer.rs`에 `pub fn apply_merged(&mut self, patches: &[Patch]) -> Result<EditOutcome, EditError>`를 더했다.
+       - 본문은 `apply`와 같은 골격 자리다: `Err(EditError::NotInThisStage)`. 인자와 결과의 타입은 `apply`와 같다.
+       - 문서 주석: `apply`와 같되 다음 `undo`가 되돌릴 걸음에 합쳐지고, 합칠 걸음이 없으면(`can_undo()`가 false) `apply`다.
+       - `TextBuffer`의 문서 주석("모든 편집이 `apply`를 지난다")에 `apply_merged`를 더했다. `HISTORY_BYTES`의 문서 주석에 "저장된 되돌리기·다시 하기 스냅샷만 센다, 확인하는 때와 순서는 설명 문서 4.4절"을 더했다.
+     - 시험 (통합 26 → 27. 새 시험이나 바뀐 시험마다 잡는 변이):
+       - `buffer::the_edit_calls_answer_with_the_stage_error_and_leave_the_buffer_as_it_was`에 `apply_merged` 줄을 더했다. `apply_merged`가 골격 오류가 아닌 값(`Ok`나 다른 갈래)을 돌려주거나, 오류를 돌려주면서 스냅샷·판·`can_undo`·`can_redo`를 바꾸면 실패한다. `apply` 줄은 패치를 빌려 주게(`std::slice::from_ref`) 바꿨다. 확인하는 것은 같다.
+       - `surface::the_edit_calls_have_their_listed_signatures`(새): 네 편집 호출(`apply`, `apply_merged`, `undo`, `redo`)을 계약의 함수 포인터 타입에 묶는다. `apply_merged`가 없어지거나, 인자(`&[Patch]`)나 결과(`Result<EditOutcome, EditError>`)가 `apply`와 달라지면 컴파일되지 않는다. 모듈 주석을 "trait과 편집 호출의 시그니처"로 고쳤다.
+     - `hbs_text.md`:
+       - 1절 근거 표에 두 줄(GD-11과 그 결정, 요청 26의 답).
+       - 2절: 표면에 `apply_merged`, 타입 표의 `TextBuffer` 칸에 4.7절, 골격 표의 오른쪽 칸에 `apply_merged`.
+       - 4.2절 3번: `apply_merged`에서는 한 호출의 패치 전부가 함께 합칠 걸음에 든다. 이 절의 다른 번호는 `apply_merged`에도 그대로다.
+       - 4.4절 1, 2, 4번: 걸음을 시작하는 편집, 다시 하기를 비우는 편집, 판을 올리는 편집에 `apply_merged`를 더했다.
+       - 새 4.7절 "합치는 편집" 1~8번: 합칠 걸음의 정의(다음 `undo`가 되돌릴 걸음, 없으면 `apply`), 타입·패치·id 규칙은 `apply`와 같음, 바이트가 같은 호출, 판과 다시 하기 버리기, 합친 뒤 `undo` 한 번이 합쳐진 변경 전체를 되돌림(그 걸음이 시작되기 전의 스냅샷과 id로, 중간 스냅샷은 없음, 그 뒤의 `redo`는 합친 끝으로), 걸음 수와 바이트 셈(합칠 걸음이 있으면 늘지 않고 버려진 다시 하기만큼 준다, 그래서 상한 때문에 걸음을 버리지 않는다), `undo`·`redo` 뒤의 합치기, 오류면 버퍼가 그대로.
+       - 5절 세 줄: `apply_merged`가 합쳐도 되는 변경인지 가린다, 합친 걸음 안의 중간 스냅샷으로 돌아갈 수 있다, `undo`와 `redo`는 걸음을 버리지 않는다.
+       - 6절 한 줄(옛 핵에는 묶기가 없었다), 7절(`apply_merged`의 본문은 S1-1), 9절 두 줄(S1-1이 `undo`·`redo` 뒤의 상한과 합치는 편집을 시험한다).
+  2. **이력 바이트 상한의 규칙** (decisions.md 7절 26). `hbs_text.md` 4.4절의 옛 6~8번을 6~10번으로 바꿨다.
+     - 6번: 상한은 `apply`, `apply_merged`, `undo`, `redo` 뒤마다 확인한다. 지금 스냅샷을 세지 않으므로 `undo`와 `redo`도 셈을 늘릴 수 있다.
+     - 7번: 걸음 수가 넘으면 가장 오래된 걸음부터 버린다.
+     - 8번: 바이트가 넘는 동안 되돌리기 쪽을 가장 오래된 것부터, 그것이 다하면 다시 하기 쪽을 지금 상태에서 가장 먼 것부터 버린다. 요청 26의 예(30 MiB, 5 MiB, 지금 50 MiB에서 `undo`)를 이 순서로 푼 것을 예로 붙였다.
+     - 9번: 혼자서 `HISTORY_BYTES`를 넘는 스냅샷은 저장하지 않고 그것을 쥘 걸음은 생기지 않는다. 그런 편집 뒤에 `can_undo()`는 false다.
+     - 10번: 버린 걸음은 되돌릴 수 없고, 2번과 7~9번 밖에서는 버리지 않는다.
+     - `Exhausted`의 문장은 9번에서 11번이 됐다.
+  3. **`hbs_schema.md` 4.4절** (decisions.md 7절 25).
+     - 표의 `convert(to)` 오류 칸에 "`to.factor`가 0이면 `Number(DivisionByZero)`"를 넣었다.
+     - 표 아래에 한 문장을 더했다: 제품 단위 표에는 없지만 필드가 공개라 손으로 만들 수 있고, 그런 단위로 `convert`하면 `Number(DivisionByZero)`이며 `Number(Inexact)`가 아니다.
+     - 1절 근거 표에 한 줄.
+- 계획과 달라진 곳과 이유:
+  1. **"가장 새 이력 걸음"을 "다음 `undo`가 되돌릴 걸음"으로 적었다**(4.7절 1번, 7번).
+     - 그래서 `undo` 뒤의 `apply_merged`는 방금 되돌린 걸음이 아니라 그 앞 걸음에 합쳐진다. 되돌린 걸음은 다시 하기 쪽과 함께 버려진다. `redo` 뒤에는 방금 다시 한 걸음에 합쳐진다.
+     - 다시 하기 쪽 걸음에 합친다고 읽으면 지금 상태가 그 걸음 앞이라 "합친 뒤 `undo` 한 번이 합쳐진 변경 전체를 되돌린다"가 서지 않는다.
+     - 계약 45의 작업공간은 `undo`, `redo`, 저장 시작 뒤에는 합치지 않는다(S1-CG 계획 3.7절 "Edit"). 그래서 그쪽 동작은 이 정의로 바뀌지 않는다. 이 크레이트는 합칠지 가리지 않는다고 5절에 적었다.
+  2. **혼자 넘는 스냅샷(26의 3)의 결과를 `undo`와 `redo`까지 적었다**(4.4절 9번의 둘째와 셋째 항목). 결정은 편집 뒤의 `can_undo`만 적는다.
+     - 이렇게 적었다: `undo`와 `redo`는 한 걸음씩만 가므로, 저장하지 않는 스냅샷 너머의 같은 쪽 걸음에는 갈 수 없어 남지 않는다. `undo`가 떠나는 스냅샷이면 `can_redo()`가 false이고, `redo`가 떠나는 스냅샷이면 `can_undo()`가 false다.
+     - 또 저장하지 않는 스냅샷은 셈에 들지 않으므로, 그 때문에 반대쪽 걸음을 버리지 않는다고 적었다.
+     - 반대 읽기도 있다: 그 스냅샷을 셈에 넣고 26의 2 순서로 되돌리기 쪽부터 버린 뒤 그것까지 버리는 읽기다. 이 읽기는 "never stored"와 맞지 않고, 큰 문서에서 `undo` 한 번에 되돌리기 쪽 전부를 잃는다. 편집의 경우는 두 읽기의 결과가 같다(결정의 "`can_undo` is false"). 아래 요청 47.
+  3. **걸음 수 상한의 순서에 이유를 붙였다**(4.4절 7번).
+     - 옛 6번의 "가장 오래된 걸음부터"를 그대로 두었다.
+     - 거기에 "걸음 수는 걸음을 새로 만드는 편집 뒤에만 늘고, 그때 다시 하기는 비어 있으므로 되돌리기 쪽의 가장 오래된 것"을 붙였다. 결정 26은 바이트만 말하므로 새 규칙이 아니고 옛 규칙에서 나온 것이다.
+  4. **4.7절을 4.6절 뒤에 두었다.**
+     - 4.4절 뒤에 넣으면 4.5, 4.6절의 번호가 바뀐다. 그런데 `hbs_script.md` 477줄이 `hbs_text.md` 4.6절을 가리키고, 그 파일은 이 행의 경로 밖이다.
+     - 4.4절 안의 번호는 바뀌었다(9 → 11). 그 번호를 가리키는 곳은 이 문서 안뿐이고 함께 고쳤다(5절, 4.7절 8번).
+  5. **`hbs_schema.md`에 `checked_add`, `checked_sub`도 적었다.** 두 함수는 `other`를 `self`의 단위로 `convert`한다(표). 그래서 `self`의 `factor`가 0이면 같은 오류다. 이것은 표에서 바로 나오는 것이고 새 규칙이 아니다.
+  6. **9절에 S1-1이 시험할 두 줄을 더했다.** 상한의 시험이 `undo`·`redo` 뒤도 다루는 것, 합치는 편집의 속성 시험이다. 계약 13의 수용(ACC-1.1)이 이력 상한을 이미 들고 있으므로, 새 보장의 시험 자리를 적었다.
+  7. **포맷**: `.\tools\cargo.ps1 fmt -p hbs_text`가 `buffer` 시험의 `assert_eq!` 한 줄을 나눴다. 그 뒤에 gate를 한 번 돌렸고 처음부터 통과했다. gate 뒤에 고친 것은 없다.
+- 확인하지 못한 것: `apply_merged`와 상한 규칙의 동작. 본문이 골격이라 동작의 시험이 없다. S1-1의 몫이다.
+- 주도 세션에 넘길 요청 (계약 13 보완):
+  47. **`hbs_text.md` 4.4절 9번과 4.7절의 읽기 확인.** 위 달라진 곳 1, 2다.
+      - 합칠 걸음은 다음 `undo`가 되돌릴 걸음이다. `undo` 뒤에는 그 앞 걸음에 합쳐진다.
+      - 혼자 넘는 스냅샷을 `undo`·`redo`가 떠날 때는 그 너머의 같은 쪽 걸음이 없어진다. 반대쪽 걸음은 그 때문에 버리지 않는다.
+  48. **`hbs_schema.md` 4.4절: 차원이 다르면서 `to.factor`가 0일 때 어느 오류가 오는지 적혀 있지 않다**(`DimensionMismatch`와 `Number(DivisionByZero)`). 4.3절은 해석 오류의 순서를 적지만 4.4절은 순서를 적지 않는다. 지시가 4.4절의 한 문장이어서 정하지 않고 두었다. 정할지, 11절에 "가정하면 안 되는 것"으로 둘지 정해 달라.
+  49. **S1-1의 지시에 넣을 것.** `apply_merged`의 본문, 4.4절 6~10번(`undo`·`redo` 뒤의 확인과 버리는 순서), 4.7절의 시험. 골격 시험 둘 가운데 `tests/buffer/`의 것은 `apply_merged`도 함께 동작의 시험으로 바꾼다. `tests/surface/`의 시그니처 시험은 그대로 둔다.
+  50. **S1-CGb의 지시.** S1-CG 계획 3.7절의 "Dependency on contract 13" 문단("The skeleton of contract 13 ... has `apply`, `undo` and `redo` only")은 이 행 뒤에 맞지 않는다. 계약 45 문서를 쓸 때 이 계약의 4.7절을 가리키게 해 달라.
+
 ## 수용 기준별 근거
 
 뼈대 행에 걸린 것만 적는다.
@@ -636,6 +857,82 @@
 - 시험 단계의 결과: `hbs_script` 통합 102, 단위 0, 문서 예 0. `hbs_schema` 통합 115, 문서 예 1, 단위 0. `hbs_rpc` 단위 23, contract 6, mcp 14, transport 39. `hbs_testkit` 단위 17, 통합 24. `hbs_text` 단위 8, 통합 26, 문서 예 2. 나머지 크레이트는 시험이 0개다. 실패와 `ignored`는 없다.
 - 바뀐 경로 186개 = 행 a·b 보완까지의 110개 + 이 행의 새 파일 76개(수정한 두 파일 `lib.rs`, `fixtures/mod.rs`는 이미 뼈대에서 바뀐 경로였다).
 - `NotInThisStage` 52번의 내역: 행 a·b 보완까지의 43번에 `hbs_script`의 9번이 더해졌다. `src/kind.rs` 3번(갈래, `as_str`의 철자, 골격 진단을 만드는 `stage_stub`), `tests` 6번(`tests/skeleton/mod.rs` 2, `tests/kind/mod.rs` 2, `tests/diag/mod.rs` 2: 골격의 S 자리와 철자 표를 확인하는 곳).
+
+### 행 d
+
+커밋 `99283028db681a41c339c7552994e34e73d2a251`의 트리(커밋 직전 작업 트리. gate 뒤에 고친 파일이 없고, 메시지만 바꾼 다시 쓰기 뒤에도 트리 해시가 같다)에서 한 번 돌렸다. `.\ops\env.ps1`은 `release: 1.98.1, host: x86_64-pc-windows-msvc`를 냈다. 아래는 `[gate]` 줄이다.
+
+```
+[gate] START inputs
+[gate] mode=core tree=D:\hbstudio-wt\n2 scope=D:\hbstudio-wt\coord\packages\S1-C\scope.txt base=bfbb3e97dad3ec9cc40bad7d50e0b8c03e780c2c; 234 changed path(s)
+[gate] policy from D:\hbstudio-wt\n2\tools; build slots in D:\hbstudio\.git\hbs-build-tokens
+[gate] START toolchain
+[gate] Rust 1.98.1 / x86_64-pc-windows-msvc
+[gate] START paths
+[gate] Paths: 234 changed path(s) authorized (committed since base, index, working tree, untracked)
+[gate] START format
+[gate] START layers
+[gate] Layers: 18 workspace crate(s) checked against the policy; API rules applied to 18 crate(s); fixture paths checked in 102 file(s) outside tests/ and src/fixtures/
+[gate] START scans
+[gate] Scans: 382 files outside legacy/ (382 text, 0 binary and not read, 0 unreadable); 16 banned terms; 16 wire field names and 0 wire key names (as keys also allowed in hbs_rpc); stage-stub marker NotInThisStage found 86 time(s)
+[gate] START dependencies
+[gate] Licenses and sources: target x86_64-pc-windows-msvc; normal, build and dev dependencies; all features; 636 external packages before target filtering
+[gate] Selection: owners of changed files [hbs_bench, hbs_catalog, hbs_cli, hbs_engine, hbs_files, hbs_plan, hbs_record, hbs_rpc, hbs_run_store, hbs_schema, hbs_script, hbs_sim, hbs_simhost, hbs_testkit, hbs_text, hbs_wire]; crate entries []
+[gate] Note: workspace-wide files changed (Cargo.lock, Cargo.toml); core mode still checks only the selection; the full gate covers the rest
+[gate] START clippy
+[gate] Clippy pass: non-test targets, unwrap family forbidden
+[gate] Clippy pass: all targets
+[gate] Compiled sources: 456 file(s) from 46 dep-info file(s); none under legacy/, every .rs file scanned
+[gate] START tests
+[gate] PASS (core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests)
+```
+
+- 시험 단계의 결과:
+  - 이 행: `hbs_catalog` 통합 36, `hbs_bench` 통합 42, `hbs_files` 통합 18. 셋 다 단위 0, 문서 예 0이다.
+  - 앞 행: `hbs_script` 통합 102, `hbs_schema` 통합 115와 문서 예 1, `hbs_rpc` 단위 23·contract 6·mcp 14·transport 39, `hbs_testkit` 단위 17·통합 24, `hbs_text` 단위 8·통합 26·문서 예 2.
+  - 나머지 크레이트는 시험이 0개다. 실패와 `ignored`는 없다.
+- 바뀐 경로 234개는 새 base `bfbb3e9`(main의 도구를 들인 뒤 decisions.md 7절 35로 옮긴 base) 기준이다. 행 c까지와 수를 바로 견줄 수 없다. 이 행의 커밋이 더한 경로는 53개다.
+- `NotInThisStage` 86번의 내역: 행 c까지의 52번에 이 행의 34번이 더해졌다.
+  - `hbs_catalog` 10번: `src/kind.rs` 3(갈래, `as_str`의 철자, `stage_stub`), `src/registry.rs` 2(`RegistryError`의 갈래와 `Registry::new`), `tests/kind/mod.rs` 2, `tests/skeleton/mod.rs` 3.
+  - `hbs_bench` 8번: `src/kind.rs` 3, `tests/kind/mod.rs` 4, `tests/skeleton/mod.rs` 1.
+  - `hbs_files` 16번: `src/codec.rs` 3(`TomlError`의 갈래, `parse_toml`의 본문과 문서 주석), `src/input.rs` 7(`InputError`의 갈래, S 셋의 본문과 문서 주석), `tests/skeleton/mod.rs` 6.
+  - 복호기 셋(`hbs_catalog`과 `hbs_bench`의 `decode.rs`)은 `stage_stub`을 불러 이름을 직접 쓰지 않는다.
+
+### 계약 13 보완
+
+커밋 `692cea276a1ba8258af5faeb418a4c8e6b0f3f14`의 트리(커밋 직전 작업 트리. gate 뒤에 고친 파일이 없다)에서 한 번 돌렸다. `.\ops\env.ps1`은 `release: 1.98.1, host: x86_64-pc-windows-msvc`를 냈다. 아래는 `[gate]` 줄이다.
+
+```
+[gate] START inputs
+[gate] mode=core tree=D:\hbstudio-wt\n2 scope=D:\hbstudio-wt\coord\packages\S1-C\scope.txt base=bfbb3e97dad3ec9cc40bad7d50e0b8c03e780c2c; 234 changed path(s)
+[gate] policy from D:\hbstudio-wt\n2\tools; build slots in D:\hbstudio\.git\hbs-build-tokens
+[gate] START toolchain
+[gate] Rust 1.98.1 / x86_64-pc-windows-msvc
+[gate] START paths
+[gate] Paths: 234 changed path(s) authorized (committed since base, index, working tree, untracked)
+[gate] START format
+[gate] START layers
+[gate] Layers: 18 workspace crate(s) checked against the policy; API rules applied to 18 crate(s); fixture paths checked in 102 file(s) outside tests/ and src/fixtures/
+[gate] START scans
+[gate] Scans: 382 files outside legacy/ (382 text, 0 binary and not read, 0 unreadable); 16 banned terms; 16 wire field names and 0 wire key names (as keys also allowed in hbs_rpc); stage-stub marker NotInThisStage found 88 time(s)
+[gate] START dependencies
+[gate] Licenses and sources: target x86_64-pc-windows-msvc; normal, build and dev dependencies; all features; 636 external packages before target filtering
+[gate] Selection: owners of changed files [hbs_bench, hbs_catalog, hbs_cli, hbs_engine, hbs_files, hbs_plan, hbs_record, hbs_rpc, hbs_run_store, hbs_schema, hbs_script, hbs_sim, hbs_simhost, hbs_testkit, hbs_text, hbs_wire]; crate entries []
+[gate] Note: workspace-wide files changed (Cargo.lock, Cargo.toml); core mode still checks only the selection; the full gate covers the rest
+[gate] START clippy
+[gate] Clippy pass: non-test targets, unwrap family forbidden
+[gate] Clippy pass: all targets
+[gate] Compiled sources: 456 file(s) from 46 dep-info file(s); none under legacy/, every .rs file scanned
+[gate] START tests
+[gate] PASS (core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests)
+```
+
+- 시험 단계의 결과:
+  - 이 행: `hbs_text` 통합 27(행 a의 26에 `surface::the_edit_calls_have_their_listed_signatures` 하나), 단위 8, 문서 예 2.
+  - 앞 행: `hbs_catalog` 통합 36, `hbs_bench` 통합 42, `hbs_files` 통합 18, `hbs_script` 통합 102, `hbs_schema` 통합 115와 문서 예 1, `hbs_rpc` 단위 23·contract 6·mcp 14·transport 39, `hbs_testkit` 단위 17·통합 24.
+  - 나머지 크레이트는 시험이 0개다. 실패와 `ignored`는 없다.
+- 바뀐 경로 234개는 행 d와 같다(base `bfbb3e9`). 이 행이 바꾼 5개는 모두 이미 바뀐 경로였다.
+- `NotInThisStage` 88번의 내역: 행 d까지의 86번에 이 행의 2번이 더해졌다. `hbs_text`의 `src/buffer.rs`(`apply_merged`의 본문) 1, `tests/buffer/mod.rs`(그 골격 오류를 확인하는 줄) 1.
 
 ## 계약과 다른 점, 남은 것
 

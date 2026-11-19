@@ -99,3 +99,9 @@ Gate
 - 35: done. The lead merged main into `pkg/S1-C` (tools of S1-T1 and S1-T2) and moved the `base` of `scope.txt` to that main commit, so that every later row runs under the fixture path rule, the wire key scan and the default-feature build of executables.
 
 One addition to contract 13 ordered by the G-lane plan (`packages\S1-CG\decisions.md` 2.2): `TextBuffer::apply_merged`. It is done as its own row in this package.
+
+## 8. Light process (owner decision, ADR 0026, 2026-11-20)
+
+- The contract parts already committed (scaffold, rows a to d, contract-13 supplement, commit `692cea2`) were merged into main as "S1-C 1부" so that wave 1 starts while rows e to g are written.
+- Rows e to g drop the fixtures of the process-free engine cases of plan 1.4 (`runnable_<id>()`, `script_<id>()`, `events_<id>()`, `result_<id>()` for those cases). The engine's implementation package writes those cases as its own tests from the contract documents. The contract keeps the plan IR, record core, engine and wire surfaces, and the fixtures and reference files of the simulator scenarios and the two replay-peer scenarios of plan 1.3 (they cross crate borders and freeze bundle A).
+- After row g there is one review of the whole package by a separate agent (the package holds engine, wire, CLI, simulator host and device-side rpc). Accepted defects get one fix round; no re-review after it.
