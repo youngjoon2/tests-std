@@ -1,4 +1,6 @@
 //! Fixed regions, registered content, and value-based window layout.
+#[cfg(feature = "fixtures")]
+pub mod fixtures;
 mod keymap;
 mod layout;
 mod registry;

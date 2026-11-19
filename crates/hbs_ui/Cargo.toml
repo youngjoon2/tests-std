@@ -5,6 +5,11 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# Hand-made test values (src/fixtures/) for the crate's integration tests; never a
+# default and never asked for by a normal dependency (tools/README.md, "Fixture paths").
+fixtures = []
+
 [dependencies]
 gpui.workspace = true
 

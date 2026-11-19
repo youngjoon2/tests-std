@@ -3,6 +3,9 @@
 mod appearance;
 mod button;
 pub mod combobox;
+pub mod editor;
+#[cfg(feature = "fixtures")]
+pub mod fixtures;
 mod focus;
 pub mod icons;
 mod input_buffer;
@@ -12,13 +15,17 @@ mod label_text;
 pub mod list;
 pub mod menu;
 pub mod metrics;
+pub mod modal;
+pub mod picker;
 pub mod scrollbar;
 pub mod split;
+pub mod table;
 pub mod tabs;
 mod text_area;
 mod text_input;
 pub mod theme;
 mod tooltip;
+pub mod tree;
 
 pub use appearance::{UiAppearance, UiStyle};
 pub use button::{Button, StatusLabel, StatusTone};
