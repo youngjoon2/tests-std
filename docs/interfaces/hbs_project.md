@@ -2750,3 +2750,195 @@ ResizeAttachment는 큰 원시 버퍼 없이 크기 한도 장면을 만들기 �
 루트·소유 표시를 훼손하지 않으므로 장면을 추가하지 않았다. 그 문구는 실제 오류 타입의
 직접 구성으로 확인한다. 제안 밖 링크·기타 종류와 읽지 못함의 문구도 직접 구성으로
 확인하며 실제 링크나 사용자 파일을 만들지 않는다.
+
+## 24. 프로젝트의 계획 재생·breakpoint·공유 디버그 위치 (T123 제안)
+
+`replay` 모듈의 모델 표면이다. 화면·키 등록·live 제어는 포함하지 않는다.
+근거는 DBG-1·DBG-3, ux 2·3·7절, 접점 8의 2~7절이다.
+
+### 24.1 자리, 수명과 시작
+
+뷰가 가진 `Workspace::project()` → `Project::replay()`로 하나의
+`Entity<ReplayModel>`에 닿는다. 패널과 다이어그램·슬롯·원문은 이 엔터티를 각각
+관찰한다. `Project::new`의 인자는 바뀌지 않는다. 공유 선택 엔터티와는 별개이며
+재생 시작·조작·breakpoint 변경은 선택이나 문서 바이트를 바꾸지 않는다.
+
+`replay::start_availability(&Workspace, &App)`는 시작 가능 여부를 읽는다.
+`replay::start(&Entity<Workspace>, &mut App)`는 명시적 사용자 동작 한 번이다.
+그때 보이는 CSV의 현재 파생 결과를 캡처한다. 문서의 현재 게시 stamp와
+`DerivedResult.stamp` 전체, 공급 `CatalogGeneration`이 모두 같아야 한다.
+이 함수는 IO·계획 재계산·외부 실행을 하지 않는다.
+
+시작 단추의 가능 여부를 갱신할 때는 Workspace와 보이는 문서의 DerivedModel도
+관찰한다. 파생 계획 준비가 끝난 사실은 DerivedModel이 통지하며, 세션의 위치와
+조작·breakpoint 게시를 관찰하는 엔터티는 ReplayModel 하나다.
+
+| StartErrorKind | 준비된 message |
+|---|---|
+| NoProject | 사용 불가: 열린 프로젝트가 없습니다 |
+| NoDocument | 사용 불가: 보이는 문서가 없습니다 |
+| AuthoringDocument | 사용 불가: 형식 문서의 계획 재생은 지원하지 않습니다 |
+| NoPlan | 사용 불가: 아직 게시된 계획이 없습니다 |
+| PlanUpdating | 사용 불가: 현재 문서와 명령 지식의 계획을 갱신 중입니다 |
+| InvalidPlan | 사용 불가: 계획 구조 오류입니다 |
+
+앞의 다섯 오류는 start의 Err이며 세션을 만들지 않고 기존 재생을 유지한다.
+프로젝트가 있으면 `start_error()`에도 게시한다. NoPlan은 처음 계산이 게시되지
+않은 상태이고 PlanUpdating은 현재 입력과 다른 결과만 남은 상태다.
+`start_error()`는 마지막 시작 요청의 오류다. 입력 변경만으로 지우지 않으므로
+현재 단추의 가능 여부는 `start_availability`로 읽고, 새 시작 요청과 구별해 표시한다.
+현재 Workspace의 visible은 OpenDocument이므로 형식 문서 판별은 그 스냅샷의
+`.hbtc` 경로를 사용한다(기존 실행 조작의 판별과 동일). OpenAuthoring의 계획이나
+원천 위치로 연결하는 API는 제공하지 않는다.
+
+받아들인 시작은 앞 재생을 놓고 `starting()`에 시작 stamp·catalog 세대와
+`Starting::message()`의 "계획 재생 시작 중"을 게시한다. 계획 복제·세션 색인·행
+설명 준비는 백그라운드다. 구조 오류는 준비 뒤 `start_error()`에 게시하며
+`StartError.invalid`에 `InvalidKind`, 사람 문구, 해당 행/슬롯을 남긴다.
+DuplicateRow / DuplicateSlot / SlotOrderMismatch / MissingRow / DuplicatePlacement /
+UnaccountedRow / InvalidActionOrder / EmptyUncertainty를 각각 구별한다.
+`Display`도 사람 문구만 사용한다.
+
+첫 슬롯 경계에서 시작하며, 걸을 슬롯이 없으면 성공한 세션의 PlanEnd다.
+보이는 문서가 바뀌어도 세션은 시작한 문서에 남는다. 새 시작은 앞 재생과
+시작 준비를 교체한다. 준비 결과는 요청 토큰과 Workspace의 프로젝트 세대가
+모두 맞을 때만 게시한다. A→B→A 교체도 같은 세대로 보지 않는다.
+새 프로젝트는 자기 엔터티와 빈 breakpoint 저장소를 가진다. 이전 프로젝트를
+외부에서 계속 소유해도 그 상태는 새 프로젝트에 보이지 않는다.
+
+### 24.2 패널이 읽는 스냅샷과 조작
+
+`snapshot() -> Option<&ReplaySnapshot>`을 빌려 읽는다. 큰 값은 Arc로 공유한다.
+
+| 게시 값 | 의미 |
+|---|---|
+| source / mode / progress_unit | 항상 "계획" / "계획 재생" / "명령" |
+| stamp, catalog_generation | 시작한 문서·Editor·revision 전체와 공급 지식 세대 |
+| freshness(), stale_reason | 현재/낡음과 DocumentChanged / EditorReplaced / CatalogChanged / DocumentClosed. 각 이유의 message는 "낡음:"으로 시작 |
+| state | Paused 또는 Stopped. 계획 끝은 저절로 Stopped가 되지 않음 |
+| position | Location, 원문을 가진 command 행, 슬롯과 관측 행 목록, order_incomplete |
+| data | 한 번 준비한 ReplayData: 파일 순서 rows, gaps, row(RowId), slot(SlotKey) 색인 |
+| operations | 여섯 조작 각각의 Result<(), Unavailable> |
+| breakpoints | 세션의 과거 계획에 해소한 행 목록과 이유 |
+| last_operation | 마지막 허용 조작·도착 위치·멈춘 행 전부·건너뛴 미확정 슬롯과 원래 이유 |
+
+`Location`은 SlotBoundary(SlotKey), Command { slot, row }, SlotEnd(SlotKey),
+PlanEnd다. `label()`은 슬롯 경계 / 명령 / 슬롯 끝 / 계획 끝이다.
+`Position.source`도 항상 "계획"이며 `order_notice()`는 해당하면
+"순서가 불완전함"이다. `Slot.observations`는 Expect 행 ID의 파일 순서이지
+Expect 사이 실행 순서가 아니다(문서 03 §4). 관측 행 원문은 data.row로 읽는다.
+
+`ReplayRow`는 row·원래 span·raw·kind·slot·location·issues를 가진다.
+kind의 다섯 갈래와 label은 Command(걸음), Observation(관측),
+ClassificationUndetermined(분류 미확정), SlotOrderUndetermined(순서 미확정),
+Unplaced(미배치)다. `Gap`은 행과 원래 OrderScope·issues를 보존한다.
+`IssueDetail`은 원래 `hbs_plan::Issue`와 준비한 사람 문구를 모두 가진다.
+미지원 분류의 원문 값, 원인 행, 번호 입력 미확정을 지우거나 기본값으로 바꾸지 않는다.
+
+`availability(Operation)`와 `execute(Operation, cx)`는 Continue / StepOver /
+StepIn / StepOut / Pause / Stop을 받는다. 가능한 조작만 순수 세션에 한 번 적용한다.
+불가 조작은 Err를 반환하고 위치·상태·last_operation·게시를 바꾸지 않는다.
+이동 순서와 breakpoint에서 멈추는 규칙은 접점 8의 4절 그대로다.
+마지막 결과의 Outcome은 Moved / Stopped이며 이동과 판정을 섞지 않는다.
+
+| UnavailableKind | 문구의 이유 |
+|---|---|
+| NoSession / Starting | 계획 재생 세션 없음 / 시작 중 |
+| NoPauseTarget | 계획 재생에는 멈출 대상이 없음 |
+| Stopped | 끝낸 계획 재생 세션 |
+| Stale | 낡음인 계획 재생은 진행할 수 없음 |
+| NothingToWalk | 걸을 슬롯 없음. gaps 전체 공유 |
+| PlanEnd | 계획 끝 |
+| SlotOrderUndetermined | 슬롯의 명령 순서 미확정. slot과 원래 issues 공유 |
+
+message는 모두 "사용 불가:"로 시작한다. 세션에서 우선순위는 pause →
+Stopped → stop 허용 → 낡음 → 계획 사실이다. pause는 낡거나 끝낸 세션에서도
+NoPauseTarget이며, 낡은 세션에서 진행은 불가이고 stop은 가능하다.
+
+### 24.3 문서별 breakpoint와 계보
+
+`breakpoints(&DocumentId) -> Option<&DocumentBreakpoints>`는 현재 게시 stamp와
+`rows()`를 함께 제공한다. 메모리에만 두고 저장·복원하지 않는다.
+`set_breakpoint(&RevisionStamp, RowId, enabled, cx)`는 정확히 현재 게시 stamp로
+요청한다. DocumentClosed / StaleStamp / RowAbsent 거절은 `BreakpointError`와
+`message()`로 읽는다. 켤 행은 현재 문서에 있어야 한다. 끄기는 삭제되어 보관 중인
+ID에도 가능하다. 무변경 요청은 통지를 만들지 않는다.
+
+같은 Editor에서 편집·undo·redo가 일어나면 행 ID 집합을 그대로 유지한다.
+지워진 행을 집합에서 버리지 않으므로 새 세션에서 RowAbsent, undo 뒤 새
+세션에서 다시 Command가 될 수 있다. 현재 세션과 같은 문서·Editor의 토글은
+즉시 세션에 적용한다. 세션이 낡아도 해소 대상은 그 세션의 고정된 과거 계획이다.
+
+재읽기로 Editor가 바뀌면 새 계보의 집합은 비운다. `reset`에는 이전 stamp와
+이전 breakpoint 수, `message()`의 "다시 읽기로 편집 계보가 바뀌어 이전
+breakpoint를 새 문서에 연결하지 않았습니다"를 남긴다. 기존 세션은 자기의 옛
+집합·해소·계획을 유지한다. 새 계보의 토글을 옛 세션에 전달하지 않는다.
+닫기는 그 문서의 집합을 놓는다. 닫힌 OpenDocument를 다른 곳에서 계속 가지고
+추가 편집하더라도 저장소에 다시 등록되지 않는다.
+
+| BreakpointKind | message와 해소 위치 |
+|---|---|
+| Command | 명령 행의 걸음에 해소됨 |
+| ObservationBoundary | 관측 행이므로 더 거친 슬롯 경계에 해소됨 |
+| UndeterminedBoundary | 순서 미확정이므로 더 거친 슬롯 경계에 해소됨 |
+| Unplaced | 해소 안 됨: 자리를 정하지 못한 행입니다. 원래 issues 포함 |
+| RowAbsent | 해소 안 됨: 세션 계획에 없는 행입니다 |
+
+앞의 세 갈래만 location이 있다. 접점 8처럼 미확정 슬롯의 Expect도
+UndeterminedBoundary로 해소된다. 같은 위치의 여러 행은 마지막 조작의
+hit_breakpoints에 모두 남는다. 시작 중 토글은 준비 뒤 같은 Editor의 최신
+집합으로 해소한다. 시작 중 재읽기는 옛 집합을 새 계보에 붙이지 않는다.
+
+### 24.4 입력 변경과 화면 위치의 사용
+
+문서 게시·catalog 입력 교체에서 동기로 전체 RevisionStamp와 공급 세대를
+비교한다. 새 파생 계산의 게시를 기다리지 않는다. `hbs_debug::observe_inputs`의
+revision 숫자 비교에 의존하지 않는다. 한번 낡아지면 같은 바이트로 undo하거나
+옛 catalog Arc를 다시 공급해도 되살아나지 않는다. r0→재읽기 r0도 Editor가
+다르므로 낡음이다. 시작 중 입력 변경도 `Starting.stale_reason`에 즉시 기록되어
+나중에 게시되는 세션으로 이어진다. 닫기는 DocumentClosed를 게시한다.
+
+DBG-1b는 starting/start_error와 snapshot의 조작·이유·결과·gaps·rows를 읽는다.
+DBG-1c는 `ReplayModel::debug_location()`의 `DebugLocation`을 빌린다. 그 origin의
+`DebugOrigin::PlanReplay { stamp, stale_reason }`와 `can_highlight(&current_stamp)`로
+자기 문서의 현재 위치를 그릴 수 있는지 판단한다. 이 함수는 **낡지 않고 전체
+stamp가 같은 경우만** true다. 과거 위치를 현재 문서의 같은 번호 행으로 옮기지
+않는다. 현재 문서 breakpoint 표식은 문서별 집합의 stamp와 rows를 사용한다.
+세션 해소 표식을 함께 그리려면 세션의 stamp·낡음도 확인한다.
+
+DBG-2는 같은 Project 엔터티와 `debug_location()` 반환 표면에 live 위치를 더할 수
+있다. DebugOrigin과 Location은 non_exhaustive이며 아직 쓰지 않는 live 갈래는 없다.
+미래 live는 별도 origin에 실행 복사본/job 정체성을 담을 수 있으므로 가짜 문서
+stamp를 만들 필요가 없다. 재생의 상세는 ReplaySnapshot에 남긴다. 위치의
+출처·방식·단위, 세션 정체성과 문서 정체성을 함께 게시하는 계약을 이어갈 수 있다.
+현재 `DocumentBreakpoints`의 stamp·행 ID 목록을 모델 코드가 읽어 live 시작/
+교체 입력으로 옮기는 길은 열려 있다. 이 작업은 live에 전달하거나 기존 live
+세션을 교체하지 않는다. 미래 접점 확장은 별도 승인 작업이다.
+
+### 24.5 비용, 검증, 금지 추론
+
+시작은 Analysis의 Arc만 캡처하고 백그라운드에서 Plan을 한 번 복제한 뒤
+Session 색인·ReplayData·최초 ReplaySnapshot과 breakpoint 해소를 한 번 만든다.
+준비 중 토글이 있었을 때만 게시 직전에 원래 계보의 최신 집합으로 다시 해소한다.
+입력 변경으로 생긴 낡음은 준비된 위치를 유지한 채 조작 가능 여부에 반영한다.
+행별 원문과 분류, gap·슬롯 이유를
+준비하며 동일 슬롯의 큰 이유·관측 목록은 Arc로 공유한다. 준비 중 슬롯 순회는
+BTreeMap을 쓰고 게시한 슬롯(숫자 쌍)·행·gap 검색은 HashMap이다.
+조작은 backend 이동 비용에 위치의 Arc 복제와
+hit 수·건너뛴 슬롯 수에 비례하는 게시를 더한다. 전체 행 목록을 복제하지 않는다.
+breakpoint 변경은 집합 크기와 backend 해소 비용에 비례하며 전체 계획을 순회하지
+않는다. 문서 게시의 낡음 판정은 stamp·세대 비교이고 catalog 내용을 비교하지 않는다.
+교체된 계획·문서의 큰 소유 값 해제는 백그라운드에 보낸다. 타이머·폴링은 없다.
+
+소비자는 `hbs_project::replay`의 갈래와 `hbs_doc`·`hbs_plan`의 키로 나누고,
+준비된 message/label과 원문으로 표시한다. hbs_debug의 빌린 타입 또는 Debug
+문자열을 화면에서 해석할 필요가 없다. 모든 위치는 계획이며 걸음은 순서다.
+슬롯 끝을 관측 창의 끝으로, 계획 끝을 완전한 실행 경로로, 조작을 실제 명령
+실행·시간·증거 확보·판정으로 해석하지 않는다(문서 03 §1·§3~§6).
+
+공유 fixture는 `crates/hbs_project/fixtures/replay.rs`, 공개 소비자 시험은
+`tests/replay_consumer.rs`, 결정적 시작 경합·구조 오류 시험은
+`src/replay/tests.rs`다. fixture는 접점 8의 가짜 문서와 분류를 사용한다.
+실제 장비나 외부 프로세스를 쓰지 않고, 파일이 필요한 시험은 target 아래의
+고유한 가짜 폴더를 만들고 성공하면 지운다. 1만 행 시험은 준비 데이터 Arc의
+동일성과 가짜 시각을 진행해도 추가 게시가 없음을 확인한다.

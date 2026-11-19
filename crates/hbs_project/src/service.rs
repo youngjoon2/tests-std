@@ -306,6 +306,7 @@ pub struct OpenDocument {
     selection: Entity<SelectionModel>,
     catalog: Option<Arc<Catalog>>,
     slots: slots::SlotPreviews,
+    replay: Entity<crate::replay::ReplayModel>,
     _worker: Task<()>,
     _publications: Task<()>,
 }
@@ -318,6 +319,7 @@ impl OpenDocument {
         snapshot: DocumentSnapshot,
         selection: Entity<SelectionModel>,
         catalog: Option<Arc<Catalog>>,
+        replay: Entity<crate::replay::ReplayModel>,
         cx: &mut Context<Self>,
     ) -> Self {
         let derived = cx.new(|cx| {
@@ -351,6 +353,7 @@ impl OpenDocument {
             selection,
             catalog,
             slots: slots::SlotPreviews::default(),
+            replay,
             _worker: task,
             _publications: update_task,
         }
@@ -391,6 +394,13 @@ impl OpenDocument {
                 self.snapshot.document.clone(),
                 cx,
             )
+        });
+        self.replay.update(cx, |model, cx| {
+            model.observe_document(
+                &self.snapshot,
+                self.derived.read(cx).catalog_generation().clone(),
+                cx,
+            );
         });
         cx.notify();
         cx.emit(DocumentEvent(receipt.clone()));
@@ -441,6 +451,13 @@ impl OpenDocument {
                 cx,
             )
         });
+        self.replay.update(cx, |model, cx| {
+            model.observe_document(
+                &self.snapshot,
+                self.derived.read(cx).catalog_generation().clone(),
+                cx,
+            );
+        });
         cx.notify();
     }
 }
@@ -452,6 +469,7 @@ pub struct Project {
     authoring_documents: Vec<Entity<crate::authoring::OpenAuthoring>>,
     import_identity: Arc<()>,
     selection: Entity<SelectionModel>,
+    replay: Entity<crate::replay::ReplayModel>,
     catalog: Option<Arc<Catalog>>,
     directory: Option<Result<Arc<DirectoryListing>, FileError>>,
     run: Option<Entity<crate::run_service::RunService>>,
@@ -470,6 +488,7 @@ impl Project {
             authoring_documents: Vec::new(),
             import_identity: Arc::new(()),
             selection: cx.new(|_| SelectionModel::default()),
+            replay: cx.new(|_| crate::replay::ReplayModel::default()),
             catalog: None,
             directory: None,
             run: None,
@@ -488,6 +507,9 @@ impl Project {
     }
     pub fn selection(&self) -> &Entity<SelectionModel> {
         &self.selection
+    }
+    pub fn replay(&self) -> &Entity<crate::replay::ReplayModel> {
+        &self.replay
     }
     pub fn directory(&self) -> Option<&Result<Arc<DirectoryListing>, FileError>> {
         self.directory.as_ref()
@@ -666,10 +688,19 @@ impl Project {
                             snapshot,
                             this.selection.clone(),
                             this.catalog.clone(),
+                            this.replay.clone(),
                             cx,
                         )
                     });
                     this.documents.push(document.clone());
+                    this.replay.update(cx, |model, cx| {
+                        let document = document.read(cx);
+                        model.open_document(
+                            document.snapshot(),
+                            document.derived().read(cx).catalog_generation().clone(),
+                        );
+                        cx.notify();
+                    });
                     cx.notify();
                     document
                 })
@@ -682,6 +713,10 @@ impl Project {
     /// Closing releases the project's ownership. Views must release their handles too.
     pub fn close(&mut self, document: &Entity<OpenDocument>, cx: &mut Context<Self>) {
         self.documents.retain(|candidate| candidate != document);
+        self.replay.update(cx, |model, cx| {
+            let id = document.read(cx).snapshot().stamp.document_id().clone();
+            model.close_document(&id, cx);
+        });
         cx.notify();
     }
 }

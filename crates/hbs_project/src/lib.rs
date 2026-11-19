@@ -16,6 +16,7 @@ pub mod fixtures;
 pub mod inspection;
 pub mod knowledge;
 pub mod proposal_review;
+pub mod replay;
 pub mod results;
 pub mod revision;
 pub mod rowlink;
