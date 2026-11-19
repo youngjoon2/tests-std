@@ -1,0 +1,32 @@
+[package]
+name = "hbs_cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "hbs"
+path = "src/main.rs"
+
+[dependencies]
+hbs_text.workspace = true
+hbs_schema.workspace = true
+hbs_script.workspace = true
+hbs_catalog.workspace = true
+hbs_bench.workspace = true
+hbs_plan.workspace = true
+hbs_record.workspace = true
+hbs_engine.workspace = true
+hbs_rpc.workspace = true
+hbs_wire.workspace = true
+hbs_files.workspace = true
+hbs_run_store.workspace = true
+futures.workspace = true
+
+[dev-dependencies]
+hbs_testkit.workspace = true
+hbs_record = { workspace = true, features = ["fixtures"] }
+
+[lints]
+workspace = true

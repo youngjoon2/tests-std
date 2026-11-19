@@ -2127,13 +2127,135 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbs_bench"
+version = "0.1.0"
+dependencies = [
+ "hbs_schema",
+ "hbs_script",
+ "hbs_text",
+ "proptest",
+]
+
+[[package]]
+name = "hbs_catalog"
+version = "0.1.0"
+dependencies = [
+ "hbs_schema",
+ "hbs_script",
+ "hbs_text",
+ "proptest",
+]
+
+[[package]]
+name = "hbs_cli"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "hbs_bench",
+ "hbs_catalog",
+ "hbs_engine",
+ "hbs_files",
+ "hbs_plan",
+ "hbs_record",
+ "hbs_rpc",
+ "hbs_run_store",
+ "hbs_schema",
+ "hbs_script",
+ "hbs_testkit",
+ "hbs_text",
+ "hbs_wire",
+]
+
+[[package]]
+name = "hbs_engine"
+version = "0.1.0"
+dependencies = [
+ "hbs_bench",
+ "hbs_catalog",
+ "hbs_plan",
+ "hbs_record",
+ "hbs_schema",
+ "hbs_script",
+ "hbs_sim",
+ "hbs_text",
+ "proptest",
+]
+
+[[package]]
+name = "hbs_files"
+version = "0.1.0"
+dependencies = [
+ "hbs_bench",
+ "hbs_catalog",
+ "hbs_record",
+ "hbs_schema",
+ "hbs_script",
+ "hbs_testkit",
+ "hbs_text",
+ "sha2",
+]
+
+[[package]]
+name = "hbs_plan"
+version = "0.1.0"
+dependencies = [
+ "hbs_bench",
+ "hbs_catalog",
+ "hbs_schema",
+ "hbs_script",
+ "hbs_text",
+ "proptest",
+]
+
+[[package]]
+name = "hbs_record"
+version = "0.1.0"
+dependencies = [
+ "hbs_bench",
+ "hbs_catalog",
+ "hbs_schema",
+ "hbs_script",
+ "hbs_text",
+ "proptest",
+]
+
+[[package]]
 name = "hbs_rpc"
 version = "0.1.0"
 dependencies = [
  "futures",
+ "hbs_testkit",
  "serde",
  "serde_json",
  "windows 0.62.2",
+]
+
+[[package]]
+name = "hbs_run_store"
+version = "0.1.0"
+dependencies = [
+ "hbs_files",
+ "hbs_record",
+ "hbs_schema",
+ "hbs_testkit",
+ "hbs_wire",
+]
+
+[[package]]
+name = "hbs_schema"
+version = "0.1.0"
+dependencies = [
+ "hbs_text",
+ "proptest",
+]
+
+[[package]]
+name = "hbs_script"
+version = "0.1.0"
+dependencies = [
+ "hbs_schema",
+ "hbs_text",
+ "proptest",
 ]
 
 [[package]]
@@ -2145,11 +2267,62 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbs_sim"
+version = "0.1.0"
+dependencies = [
+ "hbs_bench",
+ "hbs_catalog",
+ "hbs_schema",
+ "hbs_script",
+ "hbs_text",
+ "proptest",
+]
+
+[[package]]
+name = "hbs_simhost"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "hbs_bench",
+ "hbs_catalog",
+ "hbs_files",
+ "hbs_rpc",
+ "hbs_schema",
+ "hbs_script",
+ "hbs_sim",
+ "hbs_testkit",
+ "hbs_text",
+ "hbs_wire",
+]
+
+[[package]]
+name = "hbs_testkit"
+version = "0.1.0"
+
+[[package]]
+name = "hbs_text"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+]
+
+[[package]]
 name = "hbs_ui"
 version = "0.1.0"
 dependencies = [
  "gpui",
  "gpui_platform",
+]
+
+[[package]]
+name = "hbs_wire"
+version = "0.1.0"
+dependencies = [
+ "hbs_record",
+ "hbs_schema",
+ "hbs_text",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

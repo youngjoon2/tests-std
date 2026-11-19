@@ -4,6 +4,21 @@ members = [
     "crates/hbs_rpc",
     "crates/hbs_ui",
     "crates/hbs_shell",
+    "crates/hbs_text",
+    "crates/hbs_schema",
+    "crates/hbs_script",
+    "crates/hbs_catalog",
+    "crates/hbs_bench",
+    "crates/hbs_plan",
+    "crates/hbs_record",
+    "crates/hbs_sim",
+    "crates/hbs_engine",
+    "crates/hbs_wire",
+    "crates/hbs_files",
+    "crates/hbs_run_store",
+    "crates/hbs_simhost",
+    "crates/hbs_cli",
+    "crates/hbs_testkit",
 ]
 exclude = ["legacy"]
 
@@ -17,6 +32,26 @@ publish = false
 gpui = { git = "https://github.com/zed-industries/zed", rev = "e8bc16acee5ae1937600d571d441c4b5d7b0d288" }
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "e8bc16acee5ae1937600d571d441c4b5d7b0d288" }
 hbs_rpc = { path = "crates/hbs_rpc" }
+hbs_text = { path = "crates/hbs_text" }
+hbs_schema = { path = "crates/hbs_schema" }
+hbs_script = { path = "crates/hbs_script" }
+hbs_catalog = { path = "crates/hbs_catalog" }
+hbs_bench = { path = "crates/hbs_bench" }
+hbs_plan = { path = "crates/hbs_plan" }
+hbs_record = { path = "crates/hbs_record" }
+hbs_sim = { path = "crates/hbs_sim" }
+hbs_engine = { path = "crates/hbs_engine" }
+hbs_wire = { path = "crates/hbs_wire" }
+hbs_files = { path = "crates/hbs_files" }
+hbs_run_store = { path = "crates/hbs_run_store" }
+hbs_simhost = { path = "crates/hbs_simhost" }
+hbs_cli = { path = "crates/hbs_cli" }
+hbs_testkit = { path = "crates/hbs_testkit" }
+serde = "=1.0.229"
+serde_json = { version = "=1.0.154", features = ["preserve_order", "raw_value"] }
+futures = { version = "=0.3.34", default-features = false, features = ["std", "async-await"] }
+proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
+sha2 = "=0.10.9"
 
 [workspace.lints.clippy]
 unwrap_used = "deny"
