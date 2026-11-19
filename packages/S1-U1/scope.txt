@@ -1,0 +1,9 @@
+# S1-U1 screen decisions into ux.md, glossary, design 10 and 12, quality rules
+base 7c71a739503073f36cadfdcc38c07cd3152a97f8
+path docs/spec/ux.md
+path docs/spec/glossary.md
+path docs/architecture/quality-rules.md
+protected docs/design/10-ui.md
+protected docs/design/12-migration.md
+protected docs/adr/0025-stage-1-screen-decisions.md
+protected docs/adr/README.md
