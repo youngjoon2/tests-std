@@ -1,0 +1,102 @@
+//! The shape of a finding on a document, and the two carriers every decoder uses.
+
+use hbs_text::ByteRange;
+
+use crate::label::spellings;
+use crate::note::LimitNote;
+
+/// How much a finding weighs. `Unresolved` is a severity of its own: the line stays as it is
+/// and the plan that holds it is refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Severity {
+    Error,
+    Warning,
+    Unresolved,
+}
+
+spellings!(Severity {
+    Error => "error",
+    Warning => "warning",
+    Unresolved => "unresolved",
+});
+
+/// Which check found it: the text alone, the block structure, or the binding to the
+/// registry and the DUT profile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layer {
+    Syntax,
+    Structure,
+    Binding,
+}
+
+spellings!(Layer {
+    Syntax => "syntax",
+    Structure => "structure",
+    Binding => "binding",
+});
+
+/// The fixed name of a kind of finding (`unit-missing`). The crate that reports a kind owns
+/// its name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DiagnosticKind(pub &'static str);
+
+/// Typed data of a finding, for the kinds that carry some.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "contract 14 fixes the variant as plain data that fixtures write as a literal; a document has few findings, so the size of one is not a cost"
+)]
+pub enum DiagnosticData {
+    None,
+    Limit(LimitNote),
+}
+
+/// One finding on one byte range of one document.
+///
+/// `==` compares severity, layer, kind, range and data. It does not compare `message`: the
+/// wording is for people, and tests and reference plans never depend on it.
+#[derive(Clone, Debug)]
+pub struct Diagnostic {
+    pub severity: Severity,
+    pub layer: Layer,
+    pub kind: DiagnosticKind,
+    pub range: ByteRange,
+    pub message: String,
+    pub data: DiagnosticData,
+}
+
+impl PartialEq for Diagnostic {
+    fn eq(&self, other: &Diagnostic) -> bool {
+        // Every field is named, so a field added later cannot be left out unnoticed.
+        let Diagnostic {
+            severity,
+            layer,
+            kind,
+            range,
+            message: _,
+            data,
+        } = self;
+        *severity == other.severity
+            && *layer == other.layer
+            && *kind == other.kind
+            && *range == other.range
+            && *data == other.data
+    }
+}
+
+impl Eq for Diagnostic {}
+
+/// The result of decoding a [`Tree`](crate::Tree) into a typed model.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Decoded<T> {
+    pub value: Option<T>,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// A value with the byte range it was read from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Spanned<T> {
+    pub value: T,
+    pub range: ByteRange,
+}

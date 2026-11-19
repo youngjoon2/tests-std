@@ -1,0 +1,288 @@
+//! The fixed labels: effect class, origin, source, clock name and verdict.
+//!
+//! Every label has one spelling. The spelling tables are closed: `parse` knows exactly the
+//! spellings `as_str` gives, with the same letter case, and nothing near them. A spelling
+//! this version does not know is the caller's to keep as written; no label stands in for it.
+
+/// Gives a label its spelling table: `as_str` and its inverse `parse`, from one list.
+macro_rules! spellings {
+    ($label:ident { $($variant:ident => $spelling:literal),+ $(,)? }) => {
+        impl $label {
+            /// The spelling of this label.
+            pub fn as_str(&self) -> &'static str {
+                match self {
+                    $(Self::$variant => $spelling,)+
+                }
+            }
+
+            /// The label with exactly this spelling. `None` for every other text.
+            pub fn parse(text: &str) -> Option<Self> {
+                match text {
+                    $($spelling => Some(Self::$variant),)+
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+pub(crate) use spellings;
+
+/// What a verb does to the device under test, as its type declares it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EffectClass {
+    Observe,
+    Setpoint,
+    Stimulate,
+    Energize,
+    DeEnergize,
+    Destructive,
+    Unguarded,
+}
+
+spellings!(EffectClass {
+    Observe => "observe",
+    Setpoint => "setpoint",
+    Stimulate => "stimulate",
+    Energize => "energize",
+    DeEnergize => "de_energize",
+    Destructive => "destructive",
+    Unguarded => "unguarded",
+});
+
+/// How a value is known. The type definition sets the ceiling; an adapter may only report
+/// a lower one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Origin {
+    /// The value that was sent. The device's answer was not looked at.
+    Commanded,
+    /// The device answered that it took the value.
+    Acknowledged,
+    /// Sent, with no way to confirm.
+    CommandedUnconfirmed,
+    /// The setting read back from the device.
+    SetpointReadback,
+    /// Measured by the device.
+    Measured,
+    Unknown,
+}
+
+spellings!(Origin {
+    Commanded => "commanded",
+    Acknowledged => "acknowledged",
+    CommandedUnconfirmed => "commanded_unconfirmed",
+    SetpointReadback => "setpoint_readback",
+    Measured => "measured",
+    Unknown => "unknown",
+});
+
+impl Origin {
+    /// Whether a condition on a value of this origin is neither true nor false: `Unknown`
+    /// and `CommandedUnconfirmed`.
+    pub fn is_weak(&self) -> bool {
+        matches!(self, Origin::Unknown | Origin::CommandedUnconfirmed)
+    }
+
+    /// The place in the order used for "an adapter may only lower", from 0 for `Unknown` to
+    /// 5 for `Measured`: `Unknown`, `CommandedUnconfirmed`, `Commanded`, `Acknowledged`,
+    /// `SetpointReadback`, `Measured`. An origin is above another when its rank is greater.
+    pub fn rank(&self) -> u8 {
+        match self {
+            Origin::Unknown => 0,
+            Origin::CommandedUnconfirmed => 1,
+            Origin::Commanded => 2,
+            Origin::Acknowledged => 3,
+            Origin::SetpointReadback => 4,
+            Origin::Measured => 5,
+        }
+    }
+}
+
+/// What produced a value or a record line. Only the host writes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Source {
+    Simulated,
+    Bench,
+}
+
+spellings!(Source {
+    Simulated => "simulated",
+    Bench => "bench",
+});
+
+/// The clock a time value belongs to. Every time value travels with one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ClockName {
+    Engine,
+    Adapter,
+    Device,
+    Virtual,
+}
+
+spellings!(ClockName {
+    Engine => "engine",
+    Adapter => "adapter",
+    Device => "device",
+    Virtual => "virtual",
+});
+
+/// Why a judging line could say neither pass nor fail.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InconclusiveReason {
+    PausedInWindow,
+    NoSample,
+    EdgeStraddle,
+    ObservationGap,
+    TooFewSamples,
+    WeakOrigin,
+}
+
+spellings!(InconclusiveReason {
+    PausedInWindow => "paused_in_window",
+    NoSample => "no_sample",
+    EdgeStraddle => "edge_straddle",
+    ObservationGap => "observation_gap",
+    TooFewSamples => "too_few_samples",
+    WeakOrigin => "weak_origin",
+});
+
+/// Why a judging line was not evaluated.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotEvaluatedReason {
+    EarlierFailure,
+    EarlierError,
+}
+
+spellings!(NotEvaluatedReason {
+    EarlierFailure => "earlier_failure",
+    EarlierError => "earlier_error",
+});
+
+/// Why a test was skipped.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SkipReason {
+    NotApplicable,
+    FeatureMissing,
+}
+
+spellings!(SkipReason {
+    NotApplicable => "not_applicable",
+    FeatureMissing => "feature_missing",
+});
+
+/// A verdict with its reason. `NoVerdict` is the verdict of a test that ran to its end
+/// without a judging line; it is never a pass.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    Pass,
+    Fail,
+    Inconclusive(InconclusiveReason),
+    NotEvaluated(NotEvaluatedReason),
+    Error,
+    Skipped(SkipReason),
+    Aborted,
+    NoVerdict,
+}
+
+/// The eight verdict words without their reasons.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VerdictKind {
+    Pass,
+    Fail,
+    Inconclusive,
+    NotEvaluated,
+    Error,
+    Skipped,
+    Aborted,
+    NoVerdict,
+}
+
+spellings!(VerdictKind {
+    Pass => "pass",
+    Fail => "fail",
+    Inconclusive => "inconclusive",
+    NotEvaluated => "not_evaluated",
+    Error => "error",
+    Skipped => "skipped",
+    Aborted => "aborted",
+    NoVerdict => "no_verdict",
+});
+
+impl Verdict {
+    /// The verdict word without its reason.
+    pub fn kind(&self) -> VerdictKind {
+        match self {
+            Verdict::Pass => VerdictKind::Pass,
+            Verdict::Fail => VerdictKind::Fail,
+            Verdict::Inconclusive(_) => VerdictKind::Inconclusive,
+            Verdict::NotEvaluated(_) => VerdictKind::NotEvaluated,
+            Verdict::Error => VerdictKind::Error,
+            Verdict::Skipped(_) => VerdictKind::Skipped,
+            Verdict::Aborted => VerdictKind::Aborted,
+            Verdict::NoVerdict => VerdictKind::NoVerdict,
+        }
+    }
+
+    /// The spelling of the reason, for the three verdicts that carry one.
+    pub fn reason(&self) -> Option<&'static str> {
+        match self {
+            Verdict::Inconclusive(reason) => Some(reason.as_str()),
+            Verdict::NotEvaluated(reason) => Some(reason.as_str()),
+            Verdict::Skipped(reason) => Some(reason.as_str()),
+            Verdict::Pass
+            | Verdict::Fail
+            | Verdict::Error
+            | Verdict::Aborted
+            | Verdict::NoVerdict => None,
+        }
+    }
+
+    /// The verdict made of a word and a reason spelling: the inverse of [`Verdict::kind`]
+    /// and [`Verdict::reason`]. `None` when a word that carries a reason comes without one
+    /// or with a spelling that is not one of its reasons, and when a word that carries none
+    /// comes with one. Nothing is dropped and nothing is filled in.
+    pub fn from_parts(kind: VerdictKind, reason: Option<&str>) -> Option<Verdict> {
+        match (kind, reason) {
+            (VerdictKind::Pass, None) => Some(Verdict::Pass),
+            (VerdictKind::Fail, None) => Some(Verdict::Fail),
+            (VerdictKind::Error, None) => Some(Verdict::Error),
+            (VerdictKind::Aborted, None) => Some(Verdict::Aborted),
+            (VerdictKind::NoVerdict, None) => Some(Verdict::NoVerdict),
+            (VerdictKind::Inconclusive, Some(reason)) => {
+                InconclusiveReason::parse(reason).map(Verdict::Inconclusive)
+            }
+            (VerdictKind::NotEvaluated, Some(reason)) => {
+                NotEvaluatedReason::parse(reason).map(Verdict::NotEvaluated)
+            }
+            (VerdictKind::Skipped, Some(reason)) => SkipReason::parse(reason).map(Verdict::Skipped),
+            (
+                VerdictKind::Pass
+                | VerdictKind::Fail
+                | VerdictKind::Error
+                | VerdictKind::Aborted
+                | VerdictKind::NoVerdict,
+                Some(_),
+            )
+            | (
+                VerdictKind::Inconclusive | VerdictKind::NotEvaluated | VerdictKind::Skipped,
+                None,
+            ) => None,
+        }
+    }
+
+    /// The weight used when a parent takes the heaviest verdict of its children: `Pass` 1,
+    /// `Inconclusive` 2, `Fail` 3, `Error` 4, `Aborted` 5. `NotEvaluated`, `Skipped` and
+    /// `NoVerdict` carry no weight.
+    pub fn weight(&self) -> Option<u8> {
+        match self {
+            Verdict::Pass => Some(1),
+            Verdict::Inconclusive(_) => Some(2),
+            Verdict::Fail => Some(3),
+            Verdict::Error => Some(4),
+            Verdict::Aborted => Some(5),
+            Verdict::NotEvaluated(_) | Verdict::Skipped(_) | Verdict::NoVerdict => None,
+        }
+    }
+}
