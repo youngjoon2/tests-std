@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-19 19:0x | main@c23938e (`pre-pivot` 태그) | origin: 동기
+updated: 2026-11-19 19:3x | main@6fd4827 (origin은 c23938e, `pre-pivot` 태그) | origin: 0단계 끝에 push
 
 **2026-11-19 피벗(사용자 결정).** 외부 실행 도구를 없애고 hbstudio를 범용 임베디드 테스트 벤치 스튜디오로 다시 만든다. 설계는 `notes\redesign\generic-bench-studio-design.md`다(구현이 따를 설계). 구현은 이 세션(주도 세션)이 처음부터 끝까지 한다: 설계와 판단은 Fable 5.2, 구현은 Opus 5.5 에이전트(사용자 지시). 옛 보드는 `notes\BOARD-pre-pivot.md`, 옛 작업 기록은 `tasks\`다.
 
@@ -33,9 +33,10 @@ updated: 2026-11-19 19:0x | main@c23938e (`pre-pivot` 태그) | origin: 동기
 | id | 내용 | 상태 |
 |---|---|---|
 | S0-1 | 진행 중 작업 닫기, `pre-pivot` 태그 | 끝(19:0x) |
-| S0-2 | 저장소 재편: 옛 클라이언트와 대역 삭제, 옛 크레이트·문서를 `legacy\`로, 작업공간은 hbs_rpc·hbs_ui·hbs_shell | 구현 중(Opus 에이전트, main 작업 트리) |
-| S0-4 | 도구: gate 핵심/전체, 계층 정책, 금지 목록, 이름 훑기, 범위 파일, 빌드 토큰과 디스크 확인, hook | S0-2 뒤 |
-| S0-3 | 문서와 규칙: 새 문서 묶음, ADR, AGENTS.md·CLAUDE.md·docs\process | S0-2 뒤(과정 문서는 S0-4 뒤) |
+| S0-2 | 저장소 재편: 옛 클라이언트와 대역 삭제, 옛 크레이트·문서를 `legacy\`로, 작업공간은 hbs_rpc·hbs_ui·hbs_shell | 끝(main 6fd4827, push는 0단계 끝에. 삭제 123, 이동 454, lock은 작업공간 크레이트 22개만 빠짐). 남은 것: hbs_ui 테마 시험이 읽는 `docs\spec\ux.md`를 S0-3b가 다시 놓는다 |
+| S0-4 | 도구: gate 핵심/전체, 계층 정책, 금지 목록, 이름 훑기, 범위 파일, 빌드 토큰과 디스크 확인, hook | 워크플로 진행 중(19:3x 시작, Opus) |
+| S0-3 | 문서와 규칙: a 설계 문서를 `docs\design`으로 나눔(Opus), b 규칙 문서(Fable), c 결정 기록(Fable), d AGENTS.md·CLAUDE.md·docs\process(Fable, 도구 뒤) | 워크플로 진행 중. 뒤에 검토 둘과 수정 한 회차 |
+| 0단계 끝 | 전체 gate(gpui 빌드 포함)를 주도 세션이 돌리고 꾸러미별로 커밋, push | 워크플로 뒤 |
 
 ## 세션
 - 주도 세션: w1:p1 (D:\hbstudio).
