@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 gpui.workspace = true
+hbs_doc.workspace = true
 hbs_ui = { path = "../hbs_ui" }
 hbs_project = { path = "../hbs_project" }
 

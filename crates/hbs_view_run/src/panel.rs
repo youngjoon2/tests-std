@@ -18,6 +18,7 @@ const INPUT_NAMES: [&str; 3] = ["bench_config (경로)", "elf_path (경로)", "r
 const ACTION_NAMES: [&str; 4] = ["취소", "다시 관찰", "관찰 멈춤", "해소"];
 
 pub struct RunPanel {
+    pub(crate) results: Entity<crate::result_panel::ResultPanel>,
     workspace: Entity<Workspace>,
     control: Entity<RunControlService>,
     appearance: Entity<UiAppearance>,
@@ -195,8 +196,33 @@ impl RunPanel {
             );
             cx.notify();
         }));
+        let results = cx.new(|cx| {
+            crate::result_panel::ResultPanel::new(
+                workspace.clone(),
+                control.clone(),
+                appearance.clone(),
+                window,
+                cx,
+            )
+        });
+        subscriptions.push(
+            cx.on_focus_in(&results.focus_handle(cx), window, |p, _, cx| {
+                let data = p.display.borrow();
+                let base =
+                    10 + usize::from(data.start.connection_help) + data.operations.len().max(1);
+                let item = base
+                    + if p.selected_index.is_some() {
+                        21 + usize::from(p.forget_confirmation.is_some())
+                    } else {
+                        2
+                    };
+                p.scroll.scroll_to_item(item);
+                cx.notify();
+            }),
+        );
         let generation = workspace.read(cx).project_generation().clone();
         let mut this = Self {
+            results,
             workspace,
             control,
             appearance,
@@ -307,6 +333,8 @@ impl RunPanel {
                 }
                 this.selected = selected;
                 this.selected_index = index;
+                this.results
+                    .update(cx, |p, cx| p.set_record(selected, &generation, cx));
                 let retired = std::mem::replace(&mut *this.display.borrow_mut(), prepared.clone());
                 let old = std::mem::replace(&mut this.source, snapshot);
                 this.list.update(cx, |list, cx| {
@@ -334,6 +362,8 @@ impl RunPanel {
         }
         self.selected = id;
         self.selected_index = id.map(|_| index);
+        self.results
+            .update(cx, |p, cx| p.set_record(id, &self.generation, cx));
         cx.notify();
     }
 
@@ -419,6 +449,7 @@ impl Render for RunPanel {
         }
         let label = |id: &'static str, text: SharedString| {
             div()
+                .debug_selector(move || id.into())
                 .flex()
                 .min_w_0()
                 .flex_shrink_0()
@@ -665,6 +696,7 @@ impl Render for RunPanel {
                 );
             }
         }
+        body = body.child(self.results.clone());
         let content = div()
             .flex()
             .flex_col()

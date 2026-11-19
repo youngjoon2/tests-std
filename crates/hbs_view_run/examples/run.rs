@@ -24,6 +24,8 @@ use std::{cell::Cell, process::ExitCode, rc::Rc, sync::Arc, time::Duration};
 use support::{Peer, Scene};
 
 struct Session {
+    document: Entity<OpenDocument>,
+    root: std::path::PathBuf,
     connection: Entity<ConnectionService>,
     control: Entity<RunControlService>,
     peer: Peer,
@@ -41,7 +43,8 @@ struct Specimen {
     menu: Entity<Menu>,
     appearance: Entity<UiAppearance>,
     focus: FocusHandle,
-    buttons: [FocusHandle; 2],
+    buttons: [FocusHandle; 4],
+    selection_text: String,
     status: String,
     generation: usize,
     loading: Option<Task<()>>,
@@ -72,7 +75,8 @@ impl Specimen {
             menu,
             appearance,
             focus: cx.focus_handle(),
-            buttons: [focus_handle(1, cx), focus_handle(2, cx)],
+            buttons: [1, 2, 3, 4].map(|i| focus_handle(i, cx)),
+            selection_text: "공유 선택 없음".into(),
             status: String::new(),
             generation: 0,
             loading: None,
@@ -89,7 +93,9 @@ impl Specimen {
         self.generation += 1;
         let generation = self.generation;
         self.status = format!("가짜 자료 · {} 준비 중", scene.name());
-        let prepare = cx.background_executor().spawn(async { support::prepare() });
+        let prepare = cx
+            .background_executor()
+            .spawn(async move { support::prepare(scene) });
         self.loading = Some(cx.spawn_in(window, async move |this, cx| {
             let result: Result<(), String> = async {
                 let root = prepare.await?;
@@ -198,9 +204,36 @@ impl Specimen {
                     }
                     #[cfg(test)]
                     s.paths.push(root.clone());
+                    let selection = project.read(cx).selection().clone();
                     let subscriptions = vec![
                         cx.observe(&connection, |s, _, cx| s.drive(cx)),
                         cx.observe(&control, |s, _, cx| s.drive(cx)),
+                        cx.observe(&selection, |s, selection, cx| {
+                            s.selection_text =
+                                match selection.read(cx).selection().map(|s| s.target) {
+                                    Some(hbs_project::selection::SelectionTarget::Row(row)) => s
+                                        .session
+                                        .as_ref()
+                                        .and_then(|session| {
+                                            session.document.read(cx).snapshot().document.row(row)
+                                        })
+                                        .map_or_else(
+                                            || "공유 선택 행 없음".into(),
+                                            |r| format!("공유 선택: 지금 문서 물리 줄 {}", r.line),
+                                        ),
+                                    Some(hbs_project::selection::SelectionTarget::Slot(slot)) => {
+                                        format!(
+                                            "공유 선택: TC# {} / Sequence {}",
+                                            slot.tc, slot.sequence
+                                        )
+                                    }
+                                    Some(hbs_project::selection::SelectionTarget::TestCase(tc)) => {
+                                        format!("공유 선택: TC# {tc}")
+                                    }
+                                    None => "공유 선택 없음".into(),
+                                };
+                            cx.notify();
+                        }),
                     ];
                     s.panel = Some(cx.new(|cx| {
                         RunPanel::for_fixture(
@@ -212,6 +245,8 @@ impl Specimen {
                         )
                     }));
                     s.session = Some(Session {
+                        document: document.clone(),
+                        root: root.clone(),
                         connection,
                         control,
                         peer,
@@ -234,6 +269,14 @@ impl Specimen {
                         "가짜 자료 · {} · 조회 간격은 실제 1초, 메모리 상대만 사용",
                         scene.name()
                     );
+                    if let Some(name) = scene.result_file() {
+                        s.status = format!(
+                            "가짜 자료 · {} · RESULT 고르기로 선택: {}",
+                            scene.name(),
+                            root.join("results").join(name).display()
+                        );
+                    }
+                    s.selection_text = "공유 선택 없음".into();
                     cx.notify();
                 })
                 .map_err(|e| e.to_string())?;
@@ -299,6 +342,56 @@ impl Specimen {
         }
         cx.notify();
     }
+    fn delete_fixture_result(&mut self, cx: &mut Context<Self>) {
+        let Some(session) = &self.session else {
+            return;
+        };
+        let path = session
+            .control
+            .read(cx)
+            .snapshot()
+            .records
+            .iter()
+            .find_map(|r| r.result.selected.as_ref().map(|s| s.path.clone()));
+        let Some(path) = path else {
+            self.status = "먼저 가짜 RESULT를 고르세요".into();
+            cx.notify();
+            return;
+        };
+        let allowed = [
+            "FAKE 한글 mixed.csv",
+            "FAKE-large.csv",
+            "FAKE-unbound.csv",
+            "FAKE-open.csv",
+        ];
+        if !allowed
+            .iter()
+            .any(|name| path == session.root.join("results").join(name))
+        {
+            self.status = "이 견본이 만든 RESULT 파일만 지울 수 있음".into();
+            cx.notify();
+            return;
+        }
+        let generation = self.generation;
+        let work = cx
+            .background_executor()
+            .spawn(async move { std::fs::remove_file(path).map_err(|e| e.to_string()) });
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            let _ = this.update(cx, |s, cx| {
+                if s.generation == generation {
+                    s.status = result.map_or_else(
+                        |e| e,
+                        |()| {
+                            "가짜 파일 지움 · 다시 잇기는 보관 바이트, 다시 읽기는 파일 오류".into()
+                        },
+                    );
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
     fn edit(&mut self, document: Entity<OpenDocument>, cx: &mut Context<Self>) {
         let snapshot = document.read(cx).snapshot();
         let Some(row) = snapshot.document.rows().first().map(|r| r.id) else {
@@ -345,6 +438,8 @@ impl Render for Specimen {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let release = cx.weak_entity();
         let connect = release.clone();
+        let edit = release.clone();
+        let delete = release.clone();
         let mut root = focus_scope("specimen", &self.focus, self.appearance.read(cx).snapshot())
             .size_full()
             .flex()
@@ -388,9 +483,37 @@ impl Render for Specimen {
                                 }
                             });
                         }),
+                    )
+                    .child(
+                        Button::new(
+                            "fake-edit",
+                            "가짜 문서 편집",
+                            &self.buttons[2],
+                            self.appearance.clone(),
+                        )
+                        .on_activate(move |_, cx| {
+                            let _ = edit.update(cx, |s, cx| {
+                                if let Some(session) = &s.session {
+                                    let document = session.document.clone();
+                                    s.edit(document, cx);
+                                }
+                            });
+                        }),
+                    )
+                    .child(
+                        Button::new(
+                            "fake-delete-result",
+                            "가짜 선택 파일 지우기",
+                            &self.buttons[3],
+                            self.appearance.clone(),
+                        )
+                        .on_activate(move |_, cx| {
+                            let _ = delete.update(cx, |s, cx| s.delete_fixture_result(cx));
+                        }),
                     ),
             )
-            .child(div().flex_shrink_0().child(self.status.clone()));
+            .child(div().flex_shrink_0().child(self.status.clone()))
+            .child(div().flex_shrink_0().child(self.selection_text.clone()));
         if let Some(panel) = &self.panel {
             root = root.child(div().flex_1().min_h_0().child(panel.clone()));
         }
@@ -545,6 +668,78 @@ mod tests {
                         assert_eq!(
                             control.read_with(&visual, |c, _| c.snapshot().records[0].observation),
                             ObservationDisplay::Terminal
+                        );
+                    }
+                }
+                Scene::ResultMixed
+                | Scene::ResultReading
+                | Scene::ResultUnbound
+                | Scene::ResultOpenQuote
+                | Scene::ResultReadFailure
+                | Scene::ResultEdited => {
+                    assert!(snapshot.records[0].result.selected.is_none());
+                    let path = view.read_with(&visual, |s, _| {
+                        s.session
+                            .as_ref()
+                            .unwrap()
+                            .root
+                            .join("results")
+                            .join(scene.result_file().unwrap())
+                    });
+                    let task = control.update(&mut visual, |c, cx| {
+                        c.select_result(snapshot.records[0].id, path, cx).unwrap()
+                    });
+                    visual.run_until_parked();
+                    drop(task);
+                    assert!(control.read_with(&visual, |c, _| {
+                        c.snapshot().records[0]
+                            .result
+                            .text
+                            .result
+                            .as_ref()
+                            .unwrap()
+                            .file
+                            .is_some()
+                    }));
+                    if scene == Scene::ResultReadFailure {
+                        view.update(&mut visual, |s, cx| s.delete_fixture_result(cx));
+                        visual.run_until_parked();
+                        drop(control.update(&mut visual, |c, cx| {
+                            c.reread_result(snapshot.records[0].id, cx).unwrap()
+                        }));
+                        visual.run_until_parked();
+                        assert_eq!(
+                            control.read_with(&visual, |c, _| c.snapshot().records[0]
+                                .result
+                                .text
+                                .result
+                                .as_ref()
+                                .unwrap()
+                                .kind),
+                            hbs_project::results::ResultFileDisplay::ReadFailed
+                        );
+                    }
+                    if scene == Scene::ResultEdited {
+                        view.update(&mut visual, |s, cx| {
+                            s.edit(s.session.as_ref().unwrap().document.clone(), cx)
+                        });
+                        visual.run_until_parked();
+                        drop(control.update(&mut visual, |c, cx| {
+                            c.relink_result(snapshot.records[0].id, cx).unwrap()
+                        }));
+                        visual.run_until_parked();
+                        assert_eq!(
+                            control.read_with(&visual, |c, _| c.snapshot().records[0]
+                                .result
+                                .text
+                                .result
+                                .as_ref()
+                                .unwrap()
+                                .file
+                                .as_ref()
+                                .unwrap()
+                                .current),
+                            "지금 문서와 다름: 실행 당시 행만"
                         );
                     }
                 }

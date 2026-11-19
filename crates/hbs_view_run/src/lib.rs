@@ -1,6 +1,8 @@
 //! Explicit MCP mock controls. All execution policy belongs to the supplied model.
 mod panel;
 mod presentation;
+mod result_panel;
+mod result_text;
 use gpui::{App, AppContext, Entity, Window};
 use hbs_project::{run_control::RunControlService, workspace::Workspace};
 use hbs_ui::UiAppearance;
