@@ -80,3 +80,22 @@ hbs_schema (contract 14)
 
 Gate
 - 16 and 24: the feature-free build of the gate builds executables only (package S1-T1), so a test target that stops with `compile_error!` without the `fixtures` feature is fine.
+
+## 7. Answers to the requests of the rows "a·b 보완" and c (2026-11-20)
+
+- 25: converting with a hand-made `Unit` whose factor is 0 gives `Number(DivisionByZero)`. `hbs_schema.md` 4.4 says so.
+- 26: the history byte bound of contract 13, completed.
+  1. The bound is checked after every operation that changes the history: `apply`, `apply_merged`, `undo`, `redo`.
+  2. While the stored snapshots exceed `HISTORY_BYTES`, steps are dropped in this order: undo steps, oldest first; when no undo step is left, redo steps, the one farthest from the current state first.
+  3. A snapshot that alone exceeds `HISTORY_BYTES` is never stored: the step that would hold it does not exist (after such an edit `can_undo` is false).
+- 27: the 21 readings of `hbs_script.md` section 15 are confirmed, among them the new kind `line-invalid`, the widened `child-not-allowed`, the layer and range table, and "a tab at the head of a line: one diagnostic per file" (design 6.2).
+- 28: `peer_faults.hbt` stands as written. The units of rows e and f write the records and the transcripts to its ten tests. If a test cannot carry what bundle A or the record core needs, they report it; they do not edit the file.
+- 29: `limit_static` stays one action in `setup`. The process-free case `limit_runtime` is that one refused action (test 오류, 준비 실패, no body, no call in the port log). "The body does not run and teardown runs after a failed setup" is the case `setup_expect_fails`.
+- 30: goes into the unit instructions of rows d and e (condition fixtures of `hbs_script::fixtures`, `token` and `line_id`, the line form of the digest files).
+- 31: goes into the brief of S1-4.
+- 32: no document builder for CRLF and BOM bytes in `hbs_text::fixtures`. The two byte-case script fixtures keep taking the document as an argument.
+- 33: no spelling functions for `Keyword` and `CompareOp` in stage 1.
+- 34: lead follow-up with contract 22.
+- 35: done. The lead merged main into `pkg/S1-C` (tools of S1-T1 and S1-T2) and moved the `base` of `scope.txt` to that main commit, so that every later row runs under the fixture path rule, the wire key scan and the default-feature build of executables.
+
+One addition to contract 13 ordered by the G-lane plan (`packages\S1-CG\decisions.md` 2.2): `TextBuffer::apply_merged`. It is done as its own row in this package.
