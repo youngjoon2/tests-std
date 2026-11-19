@@ -1,6 +1,7 @@
-//! The traits the contract lists for each type. This module fails to compile when one is
-//! taken away. That `LineId` has no order and no public constructor is checked by the
-//! `compile_fail` examples on the type.
+//! The traits the contract lists for each type and the signatures of the edit calls. This
+//! module fails to compile when a trait is taken away or a signature changes. That `LineId`
+//! has no order and no public constructor is checked by the `compile_fail` examples on the
+//! type.
 
 use std::fmt::Debug;
 use std::hash::Hash;
@@ -47,4 +48,15 @@ fn ranges_ids_revisions_and_endings_have_their_listed_traits() {
 #[test]
 fn a_snapshot_can_be_handed_to_another_thread() {
     shared_between_threads::<TextDocument>();
+}
+
+/// The four calls that change a buffer, with the argument and result types the contract lists.
+/// `apply_merged` takes what `apply` takes and answers what `apply` answers.
+#[test]
+fn the_edit_calls_have_their_listed_signatures() {
+    let _: fn(&mut TextBuffer, &[Patch]) -> Result<EditOutcome, EditError> = TextBuffer::apply;
+    let _: fn(&mut TextBuffer, &[Patch]) -> Result<EditOutcome, EditError> =
+        TextBuffer::apply_merged;
+    let _: fn(&mut TextBuffer) -> Result<EditOutcome, EditError> = TextBuffer::undo;
+    let _: fn(&mut TextBuffer) -> Result<EditOutcome, EditError> = TextBuffer::redo;
 }

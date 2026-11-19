@@ -38,7 +38,14 @@ fn the_edit_calls_answer_with_the_stage_error_and_leave_the_buffer_as_it_was() {
         range: ByteRange { start: 0, end: 1 },
         text: "b".to_owned(),
     };
-    assert_eq!(buffer.apply(&[patch]), Err(EditError::NotInThisStage));
+    assert_eq!(
+        buffer.apply(std::slice::from_ref(&patch)),
+        Err(EditError::NotInThisStage)
+    );
+    assert_eq!(
+        buffer.apply_merged(&[patch]),
+        Err(EditError::NotInThisStage)
+    );
     assert_eq!(buffer.undo(), Err(EditError::NotInThisStage));
     assert_eq!(buffer.redo(), Err(EditError::NotInThisStage));
     assert!(Arc::ptr_eq(&buffer.snapshot(), &before));

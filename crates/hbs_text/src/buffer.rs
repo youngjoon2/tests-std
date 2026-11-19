@@ -46,10 +46,13 @@ pub enum EditError {
 pub const HISTORY_LIMIT: usize = 200;
 
 /// The most snapshot bytes a buffer keeps in its history, whichever limit is reached first.
+/// It counts the stored undo and redo snapshots, not the current one. When it is checked and
+/// which steps go first is guarantee 4.4 of the description document.
 pub const HISTORY_BYTES: usize = 64 * 1024 * 1024;
 
 /// One source text with one bounded history. Every edit, whoever makes it, goes through
-/// [`TextBuffer::apply`], so raw edits and form edits share the history.
+/// [`TextBuffer::apply`] or [`TextBuffer::apply_merged`], so raw edits and form edits share
+/// the history.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextBuffer {
     document: Arc<TextDocument>,
@@ -89,6 +92,14 @@ impl TextBuffer {
 
     /// Applies all patches as one history step. The ranges refer to the current snapshot.
     pub fn apply(&mut self, _patches: &[Patch]) -> Result<EditOutcome, EditError> {
+        Err(EditError::NotInThisStage)
+    }
+
+    /// Applies all patches like [`TextBuffer::apply`], but the change joins the newest
+    /// history step, the one the next [`TextBuffer::undo`] goes back over, so one undo takes
+    /// back the joined change as a whole. With no step to join (`can_undo()` is false) it is
+    /// [`TextBuffer::apply`].
+    pub fn apply_merged(&mut self, _patches: &[Patch]) -> Result<EditOutcome, EditError> {
         Err(EditError::NotInThisStage)
     }
 

@@ -30,6 +30,7 @@
 | 표면, 결과 자릿수 규칙, 출처의 순서, 트리의 범위 규칙 여덟 | 꾸러미 S1-C 계획 3.2절과 계약 14 |
 | 판정의 무게와 무게 없는 셋(OD-14), 출처의 순서(OD-15), 온도와 자료 단위는 뒤로(OD-20), TOML은 범위가 붙은 트리로 읽고 순수 크레이트가 복호한다(OD-22), 뒤의 것의 주인(OD-42) | 꾸러미 S1-C의 결정 |
 | 0으로 나누기는 따로 된 오류 `DivisionByZero`다. 계산은 `i128`의 검사하는 연산이고 중간값이 넘으면 `Overflow`다. 필드 없는 라벨 열거와 `Verdict`는 `Copy`, `Hash`다. 오류 열거에는 `Display`가 없고 사용자가 보는 글은 `hbs_cli.md`가 가진다 | 꾸러미 S1-C의 결정(행 a·b의 요청 17, 19, 23에 대한 답) |
+| `factor`가 0인 손으로 만든 `Unit`으로 `convert`하면 `Number(DivisionByZero)`다 | 꾸러미 S1-C의 결정(행 a·b 보완의 요청 25에 대한 답) |
 
 ## 2. 공개 표면
 
@@ -316,7 +317,7 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 | 함수 | 결과 | 오류 |
 |---|---|---|
 | `to_base()` | 기준 단위의 수 v × f. scale은 v의 scale 이상이면서 그 수가 정확한 가장 작은 값 | `Number(Inexact)`, `Number(Overflow)` |
-| `convert(to)` | 단위가 `to`이고 수가 v × f ÷ `to.factor`인 양. scale은 v의 scale 이상이면서 그 수가 정확한 가장 작은 값 | 차원이 다르면 `DimensionMismatch`. `Number(Inexact)`, `Number(Overflow)` |
+| `convert(to)` | 단위가 `to`이고 수가 v × f ÷ `to.factor`인 양. scale은 v의 scale 이상이면서 그 수가 정확한 가장 작은 값 | 차원이 다르면 `DimensionMismatch`. `to.factor`가 0이면 `Number(DivisionByZero)`. `Number(Inexact)`, `Number(Overflow)` |
 | `compare(other)` | 두 양을 기준 단위로 본 수의 순서 | 차원이 다르면 `DimensionMismatch`. `to_base`의 오류 |
 | `checked_add(other)`, `checked_sub(other)` | `other`를 `self`의 단위로 `convert`한 뒤 수를 더하거나 뺀 양. 단위는 `self`의 것 | 차원이 다르면 `DimensionMismatch`. `convert`와 수 계산의 오류는 `Number(..)` |
 | `to_nanos()` | 시간의 양을 ns로 센 값 | `Duration`이 아니면 `DimensionMismatch`. ns의 정수배가 아니면 `Number(Inexact)`. 0 이상 `u64::MAX` 이하가 아니면 `Number(Overflow)` |
@@ -324,6 +325,7 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 - `DimensionMismatch { left, right }`의 `left`는 `self`의 차원이다. `right`는 상대(`other`나 `to`)의 차원이고, `to_nanos`에서는 `Dimension::Duration`이다.
 - 차원이 다른 비교는 오류다. 거짓이나 어떤 순서로 답하지 않는다.
 - 정확하지 않은 변환은 오류다. 가까운 값으로 답하지 않는다.
+- 제품 단위 표에는 `factor`가 0인 단위가 없다. 그러나 `Unit`의 필드는 공개라 그런 단위를 손으로 만들 수 있다. 그런 단위로(`to`로) `convert`하면 `Number(DivisionByZero)`다. 3.4절의 0으로 나누기와 같은 갈래이고 `Number(Inexact)`가 아니다. `self`의 단위로 `convert`하는 `checked_add`와 `checked_sub`도 `self`의 `factor`가 0이면 그렇다.
 - `to_nanos`는 정수배가 아닌 것을 먼저 본다. 음의 시간은 `Number(Overflow)`다.
 
 | 식 | 결과 |
