@@ -1,0 +1,56 @@
+# 11. 모듈 지도
+
+목차와 확정된 결정은 [README](README.md)에 있다.
+
+**크레이트 표.** 기존 크레이트를 어떻게 하는지는 [부록 A](appendix-a-reuse-map.md)에 있다.
+
+| 계층 | 크레이트 | 책임 |
+|---|---|---|
+| 순수 | `hbs_text` | 무손실 핵: 소유한 원문, 물리 줄, 패치와 재해석, `LineId`, 상한 있는 스냅샷 이력, 판, 줄 비교와 조각별 반영 |
+| 순수 | `hbs_schema` | 정확한 십진수, 단위와 차원, 값과 인자 타입, 효과 등급, 출처, 판정 |
+| 순수 | `hbs_script` | `.hbt` 구문: 명령 지식 없이 구조와 토큰을 임의 깊이로 해석. 조건 문법(시뮬레이션 규칙과 공용). 구조 편집 |
+| 순수 | `hbs_catalog` | 레지스트리: 타입, 동작, 명령, 팩, 단위의 타입 있는 모델과 검색. 세대 id |
+| 순수 | `hbs_bench` | 벤치, DUT 프로필(`extends`), 시뮬레이션 모델, 매니페스트, 기술 파일의 모델. 역할 해석, 한계, 안전 지문 |
+| 순수 | `hbs_plan` | 결합과 계획: 스키마에 인자 묶기, 바이트 범위 진단, 계획 IR, 정적 검사, 자원 관계, 편집 영향 |
+| 순수 | `hbs_engine` | IO 없는 실행 핵: 가드, 관측자, 판정 규칙, 자원, 안전 계획과 사다리, 디버그 제어 |
+| 순수 | `hbs_record` | 사건 모델, 판정 접기, 내보내기 |
+| 순수 | `hbs_sim` | 쌍둥이 해석기, DUT 규칙, 가상 시간 |
+| 순수 | `hbs_debug` | 중단점, 조작, 재생 표, 실행 중 위치의 거울 |
+| IO | `hbs_rpc` | 자식 프로세스 규칙, 줄 단위 JSON-RPC, MCP 연결. 추가: 서버 루프, 기한 있는 대기, 한도 있는 회수, 우선순위 칸, `SafeOnEof` |
+| IO | `hbs_wire` | 장비 프로토콜, 제어 프로토콜, 기록 줄, 지식 스냅샷의 타입 있는 모양. 전송 필드 이름은 여기에만 있다 |
+| IO | `hbs_files` | TOML 코덱(범위 포함), 팩 발견, 다이제스트, 이미지 구간 판독기 |
+| IO | `hbs_run_store` | 프로젝트의 기록 폴더 |
+| IO | `hbs_machine_store` | PC 단위 저장: 신뢰 기록, 허가, 장비 잠금, 통전 기록부 |
+| IO | `hbs_link` | 어댑터 호스팅. `CheckedCall`만 받는다 |
+| IO | `hbs_engine_client` | 모델 계층이 엔진에 닿는 유일한 길 |
+| IO | `hbs_adapter` | 제품 어댑터 런타임(EOF 감시, 시각 찍기, credit) |
+| IO | `hbs_transport` | TCP, 시리얼, HID, DLL 적재. 얇은 통신 trait |
+| IO | `hbs_agent`, `hbs_knowledge_mcp` | ACP 클라이언트와 변경 제안, 조회 전용 지식 통로 |
+| 실행 파일 | `hbs_cli`(`hbs.exe`), `hbs_simhost`(`hbs-sim.exe`), `hbs_driver_std`, `hbs_driver_gdb`, `hbs_driver_t32` | 엔진과 CLI, 시뮬레이터 호스트, 기술 파일 실행기, GDB RSP 드라이버, TRACE32 드라이버 |
+| 모델 | `hbs_workspace` | 문서, 판, 선택, 파일 IO, 파생 계획, 레지스트리 공급, 설정 |
+| 모델 | `hbs_station` | 엔진 세션, 장비, 무장, 모니터, 수동 조작 |
+| 모델 | `hbs_runs` | 실행 제어, 결과, 디버그 연결 |
+| 모델 | `hbs_assist` | 대화, 제안 검토 |
+| UI | `hbs_ui` | 위젯 키트와 테마. 추가: 문서 편집기 위젯, picker, 표, 트리, 토글, 단위 칸, 모달, 팝오버, 진행 표시, 띠 그래프, 폼 배치 |
+| UI | `hbs_shell` | 창, dock, 패널 등록, 키맵. 추가: 문서 탭, 명령 팔레트, 배치 저장 |
+| UI | `hbs_view_source`, `_steps`, `_diagram`, `_explorer`, `_command`, `_problems`, `_settings`, `_bench`, `_dut`, `_packs`, `_monitor`, `_run`, `_results`, `_conversation`, `_review`, `_welcome` | 패널 하나에 하나 |
+| 실행 파일 | `hbstudio` | 조립만 |
+| 개발 전용 | `hbs_testkit` | 한도 있는 감독기, 원문 fixture로 답하는 결함 상대, 가짜 GDB 상대, 대역 디버거 DLL |
+
+**의존 규칙.** gate가 기계로 검사한다. 리뷰어의 눈에 맡기지 않는다.
+
+1. 순수 크레이트에는 외부 크레이트, IO, 시계가 없다. 순서는 text → schema → script, catalog, bench → plan → record, engine, sim, debug다. `hbs_script`는 catalog와 plan에 의존하지 않는다. 크레이트별 clippy 금지 목록(`std::fs`, `std::net`, `std::process`, 시간 원천, 스레드)이 이것을 강제한다.
+2. gpui는 모델과 UI 크레이트에만 나온다. 뷰는 `hbs_ui`, 모델 크레이트, 순수 크레이트에만 의존한다. 다른 뷰나 IO에는 의존하지 않는다.
+3. 프로세스를 띄우는 일은 `hbs_rpc`에만 있다. 장비 통신은 `hbs_transport`에만 있고 드라이버 실행 파일만 링크한다. 이것은 옛 "프로세스와 네트워크는 `hbs_rpc`에만" 규칙을 고친 것이다.
+4. `hbs_link`는 `hbs_cli`만 링크한다. 모델 크레이트는 `hbs_engine_client`로 엔진에 닿는다.
+5. 전송 필드 이름은 `hbs_wire`에만 있다(gate가 훑는다). 기준 대화록은 명세에서 손으로 쓴다. 시험 대상 코덱이 뱉은 것을 쓰지 않는다. `hbs_testkit`의 상대 하나는 코덱 없이 원문 fixture 줄로 답한다.
+6. `hbs_sim`과 `hbs_simhost`는 `hbs_driver_std`와 기술 파일 파서에 의존하지 않는다.
+7. `hbs_knowledge_mcp`는 규칙을 그대로 지킨다: 프로세스, 네트워크, 쓰기가 없다.
+
+**Rust 방식(Zed를 따른다).** 새 `AGENTS.md`에 적고, 꾸러미마다 검토 에이전트가 확인한다.
+
+- 모델 서비스는 gpui entity다. 불변 `Arc` 스냅샷을 내고 사건을 보낸다. 스냅샷은 싸게 복제된다.
+- 뷰는 스냅샷으로 그리고 render 안에서 계산하지 않는다.
+- 1 ms를 넘는 일은 백그라운드 executor로 간다. 엔진과 어댑터는 스레드를 쓰고 tokio는 쓰지 않는다.
+- 행은 높이가 고정이고 가상화한다. 할당은 보이는 항목 수에 비례한다.
+- 상한은 코드 상수다. 크레이트는 작고 한 가지 일을 한다.

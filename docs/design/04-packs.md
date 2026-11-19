@@ -1,0 +1,100 @@
+# 4. 팩 구조
+
+목차와 확정된 결정은 [README](README.md)에 있다.
+
+**기술 선택.** 드라이버는 프로세스 밖 어댑터다. hbstudio의 자체 프로토콜(버전 있는 줄 단위 JSON-RPC 2.0, stdio)을 기존 `hbs_rpc` 위에서 말한다. 프로세스는 접속점마다 하나, 코드 명령 팩마다 하나다. 이유:
+
+- 드라이버의 일은 하드웨어 접근이다. Python과 C는 COM 포트, 소켓, HID, 벤더 DLL(32비트 포함)에 닿는다. WASI는 닿지 못한다.
+- Rust에는 안정 ABI가 없다. 벤더 DLL의 충돌이나 막힌 읽기가 엔진과 GUI를 멈추면 안 된다.
+- 멈춘 접속점은 혼자 죽고, 그 위의 장비만 "상태 알 수 없음"이 된다.
+- 한 COM 포트는 한 프로세스만 연다. RS-485 버스 하나에 릴레이 보드 여럿이 달리면 한 어댑터가 그 인스턴스들을 모두 맡는다.
+
+MCP는 장비 프로토콜로 쓰지 않는다. 단위, 출처, 세션 소유, 안전 상태가 없다. 연결 하나가 호스트 스레드 넷을 쓰므로 접속점은 코드 상수로 16개까지다.
+
+**매니페스트(`pack.toml`).** 모든 것을 정적으로 선언한다. 카탈로그, 자동 완성, 검사, AI 스냅샷이 프로세스를 띄우지 않고 동작한다. 매니페스트가 유일한 원천이다. 실행 중에 같은 내용을 다시 묻는 호출은 없다.
+
+- 팩: `id`, `version`(semver), `host_api` 범위, `license`(SPDX), `files`(신뢰 해시에 들어가는 파일 목록).
+- `[[driver]]`: `id`, `implements`(타입 여럿 가능), `groups`, `transports`, 주소 종류, `settings` 스키마(인스턴스 설정), `target` 스키마(DUT 쪽 설정: CPU 이름, 인터페이스, 속도, 보레이트), `open_effects`(열 때 생기는 일: 제어선 변화, 보내는 바이트, 장비 리셋 가능성), `identify`(신원을 묻는 질의 또는 "없음"), `descriptor` 또는 `run`.
+- `[[type]]`, `[[command]]`, `[[unit]]`.
+- `run`은 `{ program = "bin\\adapter.exe" }` 또는 `{ interpreter = "python", args = ["adapter.py"] }`다. 인터프리터 경로는 팩별로 이 PC의 신뢰 기록에 적는다(허용 대화상자에서 고른다). PATH 검색, `.cmd`, `.bat`는 없다. Python은 고정 인자(`-X utf8 -u -B`)로 띄운다. 환경 변수는 호스트가 명시한 것만 넘긴다. 작업 폴더는 팩 폴더다. stdout에는 프로토콜 줄만 온다. 그 밖의 줄은 세고 버리며, 반복되면 그 장비는 "응답 없음"이 된다.
+
+**프로토콜 v1 스케치.** 수는 십진 문자열로 다닌다.
+
+```
+엔진 -> 어댑터 (접속점마다 프로세스 하나)
+  initialize        {protocol:1, host, manifest_sha256}        -> {protocol, adapter:{name,version}, manifest_sha256}
+  driver.discover   {driver, transport}                        -> {candidates:[{address, hint:{vendor?,model?,serial?,location?}}]}  # 장비를 열지 않는다
+  device.open       {instance, driver, address, unit?, settings, target?, mode:"normal"|"safe_only", deadline_ms}
+                                                               -> {device, identity|null, endpoints:[{id,type,groups,channels,ratings}], sent:[bytes]}
+  device.safe_plan  {device, revision, plan:[{endpoint, channel, target, delay_ms, grace_ms}]}   -> {stored:revision}
+  device.invoke     {device, endpoint, call, verb, channel?, args:{voltage:{value:"12.0",unit:"V"}}, deadline_ms}
+                                                               -> {outcome:"done"|"rejected"|"failed",
+                                                                   values:{name:{value,unit,origin,t:[ns,ns],clock}}}
+  device.subscribe  {device, endpoint, stream, channel?, credit}  -> {subscription}
+  device.mark       {subscription}                             -> {mark_seq, t:[ns,ns]}   # 장벽: 이 번호 이하의 사건은 "창 이전"
+  device.credit     {subscription, credit}                     (알림)
+  device.cancel     {call}                                     (알림)
+  device.kick       {device}                                   (알림. 계측기 워치독)
+  device.safe       {device, deadline_ms}                      -> {channels:[{endpoint, channel, commanded}]}   # 저장된 안전 계획을 실행한다
+  device.health     {device}                                   -> {status, detail?}
+  device.close      {device}        shutdown {}
+  command.run       {command, args, roles, deadline_ms}        -> {outcome, outputs}        # 코드 명령 팩
+  sim.advance       {to_ns}                                    -> {delivered_through_ns}    # 시뮬레이터 호스트만
+어댑터 -> 엔진
+  device.event      {subscription, seq, items:[{t:[ns,ns], clock, data}], through_ns?}      # credit 안에서. through_ns는 워터마크
+  host.invoke / host.wait / host.record                        # command.run 안에서만. 모든 호출이 가드를 지난다
+  log               {level, text}                              # 손실 허용. 가득 차면 호스트가 버리고 수를 센다
+오류: not_sent | rejected | outcome_unknown | io | unsupported | out_of_range
+```
+
+- 엔진이 모든 호출에 기한을 붙이고 끝남 / 실패 / 알 수 없음으로 보고한다.
+- 어댑터는 stdin이 닫히면(EOF) 저장해 둔 안전 계획을 실행하고 자기 기한 안에 끝난다. EOF를 보는 스레드는 장비 IO와 독립이어야 한다.
+- `device.safe`의 응답은 "보냈다"만 말한다. 도달 여부는 엔진이 그 타입의 상태 읽기로 직접 확인한다.
+- 큐에는 우선순위가 있다: safe, kick, cancel과 credit, invoke 순이다. `hbs_rpc`에 예약 칸을 두어 stderr, `log`, 형식 위반 줄이 safe와 cancel을 굶기지 못하게 한다(양방향).
+- `device.mark`는 "지금까지 장비에 쌓인 것을 다 흘려보냈다"는 장벽이다. `through_ns`는 "이 시각까지 봤고 밀린 것이 없다"는 워터마크다. 둘 다 창 판정에 쓴다([6.5절](06-script-format.md#65-창과-시간), [7장](07-engine.md)).
+- 스트림은 credit 안에서만 온다. 원격 측정이 safe를 싣는 연결을 넘치게 하지 못한다.
+- 코드 명령은 장비 핸들을 갖지 않는다.
+
+**수명주기.**
+
+1. **발견.** 정해진 세 위치를 훑어 매니페스트를 읽는다. 프로세스는 뜨지 않는다.
+2. **허용.** 사람이 이 PC에서 팩마다 확인한다.
+3. **탐색.** `driver.discover`가 후보 주소와 신원 단서를 준다. 장비를 열지 않는다. USB 장비는 COM 번호가 아니라 제조사·제품·시리얼 또는 포트 위치로 적는다.
+4. **적재.** 벤치를 연결할 때 접속점마다 어댑터를 띄우고 `initialize`로 매니페스트 해시를 맞춘다.
+5. **열기.** `device.open`은 기술 파일이 선언한 신원 질의만 보낸다. 상태를 바꾸는 동작은 보내지 않는다. 보낸 바이트를 기록한다. 포트를 여는 것만으로 생기는 일(`open_effects`)은 실장비에 처음 연결하기 전에 보여 준다. 신원은 "일치 / 선언 없음 / 확인할 수 없음 / 불일치"다. 불일치는 무장을 막는다.
+6. **안전 계획.** 무장할 때와 자원 보유가 바뀔 때마다 `device.safe_plan`을 보낸다.
+7. **상태 확인.** 모든 호출에 기한이 있고, 무장 전에 `device.health`를 부른다.
+8. **내리기.** `device.safe`, 엔진의 확인 읽기, `close`, `shutdown`, 유예, 그다음에 종료.
+
+레지스트리 세대 번호는 허용, 해제, 파일 변경마다 바뀐다.
+
+**버전.** 축은 넷이다: 프로토콜 주 버전(`initialize`에서 협상), id에 든 타입 주 버전(타입은 그룹을 더하는 방식으로만 자란다), 팩 semver와 `host_api` 범위, 명령 id의 주 버전. `hbstudio.toml`이 팩과 타입 버전을 고정하므로 업그레이드가 테스트를 몰래 다른 것에 묶지 않는다. 규범은 손으로 쓴 기준 대화록과 타입별 적합성 벡터다. 동결은 메시지 묶음별로 한다([12장](12-migration.md)). 공개 안정 선언은 소유자의 실장비 검증 뒤다.
+
+**신뢰와 안전.** 팩은 사용자 권한으로 도는 임의의 코드다. 화면은 샌드박스가 있다고 말하지 않는다.
+
+- 허용 상태는 사용자와 PC마다 따로이고 프로젝트에 저장하지 않는다. 매니페스트가 나열한 파일의 내용 해시에 고정된다. 나열되지 않은 파일은 호스트가 읽지 않는다. 나열된 파일이 바뀌면 팩은 다시 꺼진다.
+- 대화상자는 실제 실행 줄, 인터프리터 경로, 선언한 통신 수단, 라이선스, 해시를 보인다. 해시가 덮지 못하는 것(인터프리터의 site-packages, 실행 중에 읽는 벤더 DLL)도 적는다. 기술 파일만 든 팩은 "코드 없음"이라고 표시하되, 기술 파일이 장비에 보내는 모든 바이트를 정한다는 말을 함께 적는다.
+- 프로젝트 안의 팩은 사람이 "개발 중"으로 둘 수 있다. 그동안은 파일을 고쳐도 꺼지지 않는다. 무장 대화상자와 실행 기록에 표시되고, 무인 허가(O3)로는 쓸 수 없다.
+- GUI 없이도 허용한다: `hbs pack enable <폴더>`가 같은 내용을 보이고 팩 id를 입력받는다. 제품에 실린 팩은 설치 목록의 해시로 확인하고 허용 절차가 없다.
+- 한계는 플러그인 층 아래에 있다. 장비 링크는 `CheckedCall`만 받고, 그것은 엔진의 가드만 만든다.
+- zip에서 가져올 때 절대 경로, `..`, 재분석 지점을 거부하고 크기 상한을 둔다. 마켓, 서명, 내려받기, 자동 갱신은 없다.
+
+**위치.** `<설치>\packs\`(제품), `%LOCALAPPDATA%\hbstudio\packs\<id>\<version>\`(사용자), `<프로젝트>\.hbstudio\packs\<id>\`(테스트와 함께 다니고, 허용은 PC마다). 두 위치에 같은 id가 다른 내용으로 있으면 충돌로 보고한다.
+
+**만드는 법.**
+
+- 가장 작은 드라이버는 자기 `[sim]` 표를 가진 기술 파일이다. 제품의 `hbs-driver-std.exe`가 돌린다([14장](14-example.md)). SCPI(TCP, 시리얼), ASCII와 16진 프레임(체크섬), Modbus RTU, HID 보고서, SLCAN을 다룬다.
+- 가장 작은 코드 드라이버는 `pack.toml`과 참조 어댑터 한 파일(Python, 의존성 없음)이다. 이 파일은 제품이 템플릿으로 싣는다. 실제 줄 수를 재고, 빈 폴더에서 시작해 적합성 시험을 통과하는 것이 5단계 수용 기준이다.
+- 가장 작은 명령은 `commands\` 아래 `.hbt` 파일의 `group`이다.
+- 코드 명령은 `command.run`과 호스트 콜백이다.
+
+**장비 없이 시험하기.** `hbs pack test <폴더>`가 다음을 돌린다.
+
+- 매니페스트 검증과 핸드셰이크.
+- 타입별 적합성 벡터. 드라이버의 실제 인코더와 파서를 `[sim]` 표로 만든 바이트 단위 상대에 대고 돌린다. 표준이 있는 곳(SCPI 공통 명령, Modbus 기능 코드)에는 제품이 쓴 바이트 기대값이 들어간다. 상대가 작성자 혼자 쓴 것만으로 이뤄지지 않게 한다.
+- 타입 있는 오류, 기한, 취소.
+- 안전 계획 저장, `device.safe`, EOF 세 경우(한가할 때, 호출이 막혀 있을 때, flash 도중).
+
+시뮬레이터는 드라이버나 호스트의 파서로 답을 만들지 않는다. 기술 파일의 템플릿 언어(타입 있는 자리표시, 응답 해석, `[sim]`)에는 문법, 위치 규칙, 오류 말뭉치가 있다(3단계 계약). 정규식 엔진은 쓰지 않는다.
+
+검증 수준은 능력별로 올라간다. `hbs pack test`를 통과하면 "자기 시뮬레이션과 일치"다. 실장비에서 읽기 전용 탐침(`hbs probe`)을 돌리면 "이 장비에서 읽기 검증"이다. 사람이 DUT를 떼고 무장한 뒤 동작 탐침(가장 낮은 설정값, 켜기, 안전 상태, 되읽기 확인)을 돌려야 "이 장비에서 동작·안전 검증"이다. 현재 해시로 안전·EOF 벡터를 통과하지 못한 드라이버는 `observe`만 된다. 사람이 무장할 때 장비별로 풀 수 있다. 아무도 만져 보지 못한 기술 파일은 "템플릿(미검증)"으로 싣는다. 지원 드라이버로 싣는 것은 소유자가 검증한 것뿐이다.
