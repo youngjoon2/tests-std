@@ -63,7 +63,7 @@ Stages run cheapest first, so a path or layer problem shows in seconds, not afte
 | scans | whole tree | whole tree | text files the scans cannot read, names, wire fields and wire keys, private paths, stage-stub marker |
 | dependencies | whole tree | whole tree | cargo-deny licenses and sources (as before, see below) |
 | clippy | selection | workspace | two passes (below), then the compiled-sources check on the compiler's dep-info |
-| tests | selection | workspace | first builds the executables the tests need (full mode: then once more with default features, without fixture code, judged by cargo's report of what it built), then `cargo test --all-features --locked` |
+| tests | selection | workspace | first builds the executables the tests need (full mode: then once more with default features, which must build them without fixture code, judged by cargo's report of what it built), then `cargo test --all-features --locked` |
 
 Clippy passes (both `--all-features --locked --message-format=json`; the gate prints every rendered
 diagnostic):
@@ -114,9 +114,12 @@ built with `concat!`/`env!`.
   - a workspace crate was built with a feature named `fixtures` (cargo lists each artifact's
     features): fixture code reached the build through some route the manifests open.
 
-  The gate prints the executables it asks for before the build, and after it the executables
-  built, how many workspace crates were built (none with `fixtures` on) and how long it took (a wait
-  for a build slot included); it runs second so that the time is what this check adds.
+  The gate prints the executables it asks for before the build, saying only how it asks for them
+  (`Executables to build with default features (no --all-features): ...`): whether `fixtures`
+  stayed off is known only from cargo's report. After the build it prints the executables built,
+  how many workspace crates were built (none with `fixtures` on) and how long it took (a wait for
+  a build slot included), or the problems above the failure; it runs second so that the time is
+  what this check adds.
 - **The `fixtures` feature in the manifests** (`layers`, every mode, so a package sees it before a
   full gate). The stage follows, through the manifests of all workspace crates, the features the
   default-feature build turns on, and fails at every route to a feature named `fixtures` of a
@@ -127,7 +130,11 @@ built with `concat!`/`env!`.
   feature on the route switches on (`dep:x`, `x/name`, or `x` naming the dependency), with the
   features their declarations ask for. A dev-dependency may ask for `fixtures` (the tests need it),
   and so may an optional dependency that only the crate's own `fixtures` feature switches on.
-  Each route is printed as the manifests write it
+  Each route is printed step by step: a feature of the crate the route starts in by its name, an
+  optional dependency as `dep:<key>` with the key its manifest gives it, and a step in another
+  workspace crate with that crate's package name in front, also where the manifest names the
+  dependency by another key: with `txt = { package = "hbs_text", ... }` and
+  `default = ["txt/extras"]` the route is `default -> hbs_text/extras -> hbs_text/fixtures`
   (`hbs_link -> hbs_text (normal) asks for features that turn on fixtures (hbs_text/extras -> hbs_text/fixtures)`,
   `hbs_script: its default features turn on fixtures (default -> dep:hbs_text -> hbs_text/fixtures)`).
 - **Text comparison.** Paths, file contents the gate compares and package ids are compared ordinally
@@ -527,8 +534,24 @@ exact `protected` entries; only one such package runs at a time, and the lead ac
 
 Recreates `target\gate-selftest\` and holds one real build slot while it runs. Fixtures are small cargo
 workspaces (crates named after policy crates, no external dependencies, no gpui), each its own git
-repository with its own copy of `tools\`, so a fixture gate uses the fixture's policy and its own slot
-folder. Git commands that commit or add worktrees run only inside those fixture repositories:
+repository, so a fixture gate uses the fixture's policy and its own slot folder.
+
+- **Fixture policy.** A fixture gets copies of the code under test (`gate.ps1`, `cargo.ps1`, `lib\`)
+  and of `deny.toml`, `rustfmt.toml` and `.gitattributes`. Its policy is hand-made by
+  `test-gate.ps1` and never copied from the repository: `policy\layers.json` (the fixture crates and
+  the API rule entries the cases use), `policy\names.json` (fixture terms), `policy\wire-fields.txt`,
+  `policy\wire-keys.txt`, `policy\clippy-pure.toml` and the `clippy.toml` files that must match it.
+  The scanner cases take their rules from the same hand-made layer policy. So whether the
+  self-tests pass does not depend on the names the repository's lists hold, which the contract
+  packages and the lead change as planned work; the repository's lists are checked by the gate
+  itself on every run.
+- **Other lists.** The list cases (paths, layers, API rules, clippy configuration files, scans and the
+  stage-end marker; each fails before the `dependencies` stage) run a second time, on a template
+  made from a stand-in source whose `policy\` lists differ from the repository's: names added to
+  both wire lists, the `except` lines of `wire-keys.txt` taken out, and another `names.json` and
+  `layers.json`. They must pass the same; their names end in `.other-lists`.
+
+Git commands that commit or add worktrees run only inside those fixture repositories:
 `GIT_CEILING_DIRECTORIES` keeps git from reaching the enclosing repository and every call first checks
 the fixture's top level. `ops\worktree.ps1` is tested in `-DryRun` only (read-only git on the real
 repository); its real add and remove are the lead's first use.
@@ -548,8 +571,11 @@ different, a stray file, a pure template without a spawn entry, an empty spawn-b
 through a function re-exported from `hbs_rpc` (caught by clippy), in-source `allow` of the spawn ban
 and of the unwrap family outside tests (refused, E0453; also through `cfg_attr`), the pure clippy
 lists catching the clock, a thread, `println!` and a file read with the scan rule removed from the
-fixture policy, a `clippy.toml` path that does not resolve (warning fails the stage), names (including the English citation form), wire fields inside and outside
-`hbs_wire`, wire keys (`id`, `type`, `value` in the fixture's `wire-keys.txt`: the bare literals, a
+fixture policy, a `clippy.toml` path that does not resolve (warning fails the stage), names (an
+identifier, a name stored hex-encoded and written in another letter case, a citation form written
+as a regex in a code comment), wire fields inside and outside
+`hbs_wire`, wire keys (`except hbs_rpc` and `id`, `type`, `value` added to the fixture's
+`wire-keys.txt`, counted on the scans line: the bare literals, a
 quoted word without a colon and every literal inside `hbs_wire` and inside the excepted `hbs_rpc`
 pass; a raw-string key, an escaped key and a key in a macro in another crate fail; a
 `wire-fields.txt` name in `hbs_rpc` fails; a list entry with white space or quotes, an `except` of
@@ -561,12 +587,15 @@ whole core gate with clippy and tests), the `fixtures` feature (default features
 through another feature and through a dependency, and a normal dependency asking for it fail; routes
 through another crate's feature: a normal dependency asking for it, default features naming it
 directly and through `x?/name`, an optional dependency asking for `fixtures` that the default
-features switch on, and a bin requiring `fixtures`, each reported once; a dev-dependency and an
+features switch on, and a bin requiring `fixtures`, each reported once; a dependency named by
+another key (`txt`) printed with the package's name (`hbs_text/extras`) and, when optional, with
+its key (`dep:txt`); a dev-dependency and an
 optional dependency switched on only by the crate's own `fixtures` feature pass), the build with
 default features in full mode (an executable that builds only with the `fixtures` feature, a bin
 that cargo skips for its `required-features`, and, with the `layers` check taken out of the
 fixture's gate, a dependency that turns another crate's `fixtures` on fail in `tests` and are never
-reported as built; a passing run builds a bin over crates that have fixture modules), ordinal path
+reported as built, and the line before that build says nothing about `fixtures`; a passing run
+builds a bin over crates that have fixture modules), ordinal path
 comparison (a banned term under `leg<U+00AD>acy/` and in
 `tools/policy/na<U+00AD>mes.json`, a wire field under `crates/hbs_wi<U+00AD>re/` and in `upper.RS` are
 caught; `notes.r<U+00AD>s` is not read as Rust), private paths, findings never printing terms, text
@@ -577,11 +606,14 @@ UTF-16 without a byte order mark or NUL byte that is valid UTF-8 by chance read 
 binary files not read: a font and an image header and
 UTF-16 without a byte order mark holding the same text, NUL bytes among ASCII text and at the end,
 an odd length, a NUL byte only after 8000 bytes that are not UTF-8, and a NUL byte at the end of a
-file over 8 MB), terms of several words split by two spaces, a tab and a line break,
+file over 8 MB), a term of two Hangul words split by two spaces, a tab and a line break and the
+citation form split by a line break,
 a banned term in a file name (printed as `?`), CRLF and rustfmt failures, a forbidden
 license (from a vendored registry source), the stage-stub marker with and without `-StageEnd`, one
-passing run per mode (the core one with an `allow(clippy::unwrap_used)` test module and the pure clippy
-lists resolving without warnings; the full one with the build with default features); a table of
+passing run per mode (the core one with an `allow(clippy::unwrap_used)` test module and the
+fixture's pure clippy lists resolving without warnings; the full one with the build with default
+features), the list cases again from a source with other lists (and a check that those lists
+differ from the repository's); a table of
 fixture-path scanner cases (every counted form above, and the forms not counted); wire-key scanner
 cases (line by line); a table of scanner cases (aliases, groups, globs, `extern crate`,
 macro metavariables and arguments, qualified paths, comments, strings, raw strings, chars and
