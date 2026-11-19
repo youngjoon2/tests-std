@@ -46,3 +46,37 @@ Neither version of `toml_edit` is in the Windows graph today: the lock holds bot
 - Reason: hbstudio's TOML files (DUT profiles, simulation models, type files, pack manifests) are also read by pack authors' own tools, and the standard-library readers they use accept TOML 1.0. A file that hbstudio accepts must be readable there. TOML 1.1 is a superset of 1.0, so moving to it later breaks no file; moving back would. The owner default O4 approves `toml_edit` as a parse-only dependency, so the `display` feature is not enabled; editing is done by range patches on the text (design 11, `hbs_files`).
 - Cost accepted: three or four packages new to the Windows graph (`toml_edit` 0.22.27, `toml_datetime` 0.6.11, `winnow` 0.7.15, and `toml_write` 0.1.2 only if `parse` alone still pulls it), licences MIT or MIT OR Apache-2.0.
 - If `features = ["parse"]` alone does not give the parser with spans that contract 16 needs, do not widen the features silently: report what is missing.
+
+## 6. Answers to the requests of rows a and b (2026-11-20)
+
+Numbers are the request numbers of `report.md` ("주도 세션에 넘길 요청").
+
+hbs_text (contract 13)
+- 1: the document's reading stands. Inserting `x\ny` at the start of line B: B keeps its id on the line that still holds B's bytes (`yb`); `x` gets a new id. The pre-pivot matching algorithm is not the norm.
+- 2: readings (a), (b), (c), (e), (f) of `hbs_text.md` are confirmed.
+- 3: the history byte bound counts the stored undo and redo snapshots, not the current snapshot.
+- 4: an edit that moves a line and keeps its id is not part of contract 13. It is decided with the editor contract of stage 2 (contract 28) as a widening of 13. Stage 1 has no consumer.
+- 5 and 23: pure crates give their error enums no `Display`. The text a user sees is owned by the layer that shows it: `hbs_cli.md` (contract 21) holds the table of user-visible messages for every load, decode and usage error `hbs run` can report, in Korean, and the CLI maps error values to it. Nothing else prints an error value to a user.
+- 6: the cost of `line(id)` is not contracted. The implementation package may index.
+- 7, 8, 22: go into the briefs of S1-1 and S1-2; the lead tidies the "skeleton" wording of the documents when those packages merge.
+
+hbs_rpc (contract 20)
+- 9, 13: lead follow-ups (interfaces.md 4.10, TS-11), done with the design amendments.
+- 10: readings a to h of `hbs_rpc.md` are confirmed. The reserve of the lossy intake stays a code constant outside the contract.
+- 15: `hbs_rpc.md` links to `hbs_testkit.md`.
+
+hbs_testkit (contract 47)
+- 12: the fake GDB peer and the stand-in debugger library are added by the stage-5 contract package (contract 40) as a widening of 47.
+- 14: accepted: the second job per program in `run_bounded`, the added surface (`Bounded` derives, `pub mod peer` with its constants), the two stall tests.
+
+hbs_schema (contract 14)
+- 17: readings (a), (d), (e), (f), (g), (h), (i), (j), (k) of `hbs_schema.md` are confirmed.
+  - (b) changes: division by zero is its own error. `DecimalError` gets the variant `DivisionByZero`; `Inexact` keeps the meaning "no exact quotient within the scale limit".
+  - (c) is decided: arithmetic uses checked `i128` operations; when an intermediate value exceeds `i128` the result is `Overflow` even if the final value would fit. Which inputs hit this is fixed by the implementation's tests; no reference file depends on that boundary.
+- 18: `Dimension` gets no spelling. The type words of a type file belong to contract 17.
+- 19: the fieldless label enums get `Copy` and `Hash`: `EffectClass`, `Origin`, `Source`, `ClockName`, `InconclusiveReason`, `NotEvaluatedReason`, `SkipReason`, and `Verdict` if every payload it carries is `Copy`. Other derives stay as planned.
+- 20: `DiagnosticData` keeps `LimitNote` inline with the `expect` attribute.
+- 21: the `TreeBuilder` of `hbs_schema.md` 13.2 (declared in file order, checked against the text, panics on undeclared text) is accepted. The units of row d write their tree fixtures with it.
+
+Gate
+- 16 and 24: the feature-free build of the gate builds executables only (package S1-T1), so a test target that stops with `compile_error!` without the `fixtures` feature is fine.
