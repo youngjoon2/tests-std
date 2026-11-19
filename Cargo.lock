@@ -2193,6 +2193,7 @@ dependencies = [
  "hbs_testkit",
  "hbs_text",
  "sha2",
+ "toml_edit 0.22.27",
 ]
 
 [[package]]

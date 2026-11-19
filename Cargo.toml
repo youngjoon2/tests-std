@@ -52,6 +52,7 @@ serde_json = { version = "=1.0.154", features = ["preserve_order", "raw_value"] 
 futures = { version = "=0.3.34", default-features = false, features = ["std", "async-await"] }
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 sha2 = "=0.10.9"
+toml_edit = { version = "=0.22.27", default-features = false, features = ["parse"] }
 
 [workspace.lints.clippy]
 unwrap_used = "deny"
