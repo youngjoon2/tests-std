@@ -1,0 +1,5 @@
+# S1-F1 hbs_testkit: run_bounded returns before the leftover processes released their handles
+base 7b751309092a4f1cb2d7895851af5f74762c08a4
+path crates/hbs_testkit/src/**
+path crates/hbs_testkit/tests/**
+path docs/interfaces/hbs_testkit.md
