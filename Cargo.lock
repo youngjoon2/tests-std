@@ -2390,6 +2390,7 @@ dependencies = [
  "hbs_ui",
  "hbs_view_command",
  "hbs_view_connection",
+ "hbs_view_conversation",
  "hbs_view_diagram",
  "hbs_view_explorer",
  "hbs_view_knowledge",

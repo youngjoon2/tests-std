@@ -276,6 +276,7 @@ fn registered_connection_opens_one_run_without_queries_and_drives_inspection_ava
                     cx,
                 )
             },
+            create_conversation,
             |_| {},
         )
     });
