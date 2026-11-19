@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-19 19:3x | main@6fd4827 (origin은 c23938e, `pre-pivot` 태그) | origin: 0단계 끝에 push
+updated: 2026-11-19 21:0x | main@6fd4827 (origin은 c23938e, `pre-pivot` 태그) | origin: 0단계 끝에 push
 
 **2026-11-19 피벗(사용자 결정).** 외부 실행 도구를 없애고 hbstudio를 범용 임베디드 테스트 벤치 스튜디오로 다시 만든다. 설계는 `notes\redesign\generic-bench-studio-design.md`다(구현이 따를 설계). 구현은 이 세션(주도 세션)이 처음부터 끝까지 한다: 설계와 판단은 Fable 5.2, 구현은 Opus 5.5 에이전트(사용자 지시). 옛 보드는 `notes\BOARD-pre-pivot.md`, 옛 작업 기록은 `tasks\`다.
 
@@ -14,7 +14,7 @@ updated: 2026-11-19 19:3x | main@6fd4827 (origin은 c23938e, `pre-pivot` 태그)
 | # | 무엇 | 권장 | 답 |
 |---|---|---|---|
 | O1 | 가진 장비의 모델과 연결 방식(전원 장치, 릴레이 모듈, 디버거, CAN) | 다섯 타입(supply, relay, debugger, console, can) | 대기(4단계 전까지) |
-| O8 | 옛 작업 폴더의 빌드 산출물 삭제 | `pre-pivot` 태그 뒤 삭제 | 대기. 답 전에는 지우지 않는다 |
+| O8 | 옛 작업 폴더의 빌드 산출물 삭제 | `pre-pivot` 태그 뒤 삭제 | 답 받음(2026-11-19 저녁): "앞으로 계획에 필요한 것이 아니면 없애도 된다". 옛 worktree 다섯 곳(dev-a, dev-b, review, review-2, review-3)의 `target`만 지웠다. 소스, 가지, 태그는 그대로다. D: 여유 118 → 632 GB |
 | O2~O7, O9 | 설계 15장 | 권장값 | 답이 없으면 권장값으로 간다 |
 
 ## 단계
@@ -43,5 +43,5 @@ updated: 2026-11-19 19:3x | main@6fd4827 (origin은 c23938e, `pre-pivot` 태그)
 - Codex 둘(w1:p2, w1:p4)과 리뷰어 둘(w1:p3, w1:p9)은 대기. 새 작업을 보내지 않는다. 세션을 닫는 것은 사용자가 정한다.
 
 ## 운영 메모
-- 메모리가 적다: cargo는 worktree마다 하나, `-j 2`, 동시에 빌드하는 worktree는 둘까지. D: 여유 119 GB(19:0x).
+- 메모리가 적다: cargo는 worktree마다 하나, `-j 2`, 동시에 빌드하는 worktree는 둘까지. D: 여유 632 GB(21:0x, 옛 산출물 삭제 뒤).
 - 데스크톱 입력 합성과 화면 읽기 도구를 쓰지 않는다. 커밋하는 글에 사용자 경로와 실제 장비 값을 넣지 않는다.
