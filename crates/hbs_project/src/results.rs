@@ -15,6 +15,15 @@ pub use hbs_hilbench::{
 pub use hbs_rpc::Message as ResultMessage;
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
+mod file_text;
+mod text;
+pub use file_text::*;
+pub use text::*;
+pub(crate) use text::{cancel_text, job_text, observation_text, summary_text, unavailable_text};
+
+#[cfg(test)]
+mod test_support;
+
 pub const MOCK_NOTICE: &str = "MCP mock 결과(실장비 결과 아님)";
 pub const ASSOCIATION_NOTICE: &str = "사용자가 이 실행의 결과로 고름(연결 미검증)";
 pub const LOCATOR_NOTICE: &str =
@@ -57,10 +66,25 @@ pub struct SelectedResult {
     /// Present even if linking fails. Never decoded or normalized to retain it.
     pub bytes: Option<Arc<[u8]>>,
     pub state: ResultFileState,
+    /// Prepared on read/link; shared unchanged across job/summary publications.
+    pub text: Arc<SelectedResultText>,
 }
 impl SelectedResult {
     pub fn association_notice(&self) -> &'static str {
         ASSOCIATION_NOTICE
+    }
+    pub(crate) fn new(path: PathBuf, state: ResultFileState) -> Self {
+        let text = Arc::new(SelectedResultText::prepare(&path, &state));
+        Self {
+            path,
+            observation: None,
+            bytes: None,
+            state,
+            text,
+        }
+    }
+    pub(crate) fn prepare_text(&mut self) {
+        self.text = Arc::new(SelectedResultText::prepare(&self.path, &self.state));
     }
 }
 
@@ -202,6 +226,8 @@ pub struct RunResult {
     pub run: Arc<RunRecord>,
     pub selected: Option<Arc<SelectedResult>>,
     pub reasons: Arc<[ResultReason]>,
+    /// Ready-to-borrow facts, including model-owned RESULT part/line branches.
+    pub text: Arc<RunResultText>,
 }
 impl RunResult {
     pub fn notice(&self) -> &'static str {
@@ -320,52 +346,15 @@ impl RunResult {
         match selected.as_deref() {
             None => reasons.push(ResultReason::NotChosen),
             Some(selection) => {
-                reasons.push(ResultReason::AssociationUnverified);
-                reasons.push(ResultReason::LocatorExecutableNotRecorded);
-                match &selection.state {
-                    ResultFileState::Reading => reasons.push(ResultReason::Reading),
-                    ResultFileState::ReadFailed(error) => {
-                        reasons.push(ResultReason::ReadFailed(error.clone()))
-                    }
-                    ResultFileState::LinkFailed(error) => {
-                        reasons.push(ResultReason::LinkFailed(error.clone()))
-                    }
-                    ResultFileState::Read(links) => {
-                        reasons.push(ResultReason::LinkRoute(links.route.clone()));
-                        reasons.extend(
-                            links
-                                .file
-                                .limitations
-                                .iter()
-                                .copied()
-                                .map(ResultReason::ResultLimitation),
-                        );
-                        reasons.extend(
-                            links
-                                .file
-                                .shape_errors
-                                .iter()
-                                .cloned()
-                                .map(ResultReason::ShapeError),
-                        );
-                        for part in &links.file.parts {
-                            if let ResultPart::Line(line) = part {
-                                reasons.extend(line.problems.iter().cloned().map(|problem| {
-                                    ResultReason::LineProblem {
-                                        line: line.number,
-                                        problem,
-                                    }
-                                }));
-                            }
-                        }
-                    }
-                }
+                reasons.extend(selection.text.reasons.iter().cloned());
             }
         }
+        let text = Arc::new(RunResultText::prepare(&run, selected.as_deref(), &reasons));
         Self {
             run,
             selected,
             reasons: reasons.into(),
+            text,
         }
     }
 }
@@ -403,25 +392,17 @@ pub fn prepare_result(
         let selected = match input {
             ResultInput::NotChosen => None,
             ResultInput::Retained(value) => Some(value),
-            ResultInput::Reading(path) => Some(Arc::new(SelectedResult {
+            ResultInput::Reading(path) => Some(Arc::new(SelectedResult::new(
                 path,
-                observation: None,
-                bytes: None,
-                state: ResultFileState::Reading,
-            })),
-            ResultInput::ReadFailed(error) => Some(Arc::new(SelectedResult {
-                path: error.path.clone(),
-                observation: None,
-                bytes: None,
-                state: ResultFileState::ReadFailed(error),
-            })),
+                ResultFileState::Reading,
+            ))),
+            ResultInput::ReadFailed(error) => Some(Arc::new(SelectedResult::new(
+                error.path.clone(),
+                ResultFileState::ReadFailed(error),
+            ))),
             ResultInput::Bytes { path, bytes } => {
-                let mut value = SelectedResult {
-                    path,
-                    observation: None,
-                    bytes: Some(bytes),
-                    state: ResultFileState::Reading,
-                };
+                let mut value = SelectedResult::new(path, ResultFileState::Reading);
+                value.bytes = Some(bytes);
                 link_selected(&linking, run.clone(), &mut value, current).await;
                 Some(Arc::new(value))
             }
@@ -452,4 +433,5 @@ pub(crate) async fn link_selected(
             Err(error) => ResultFileState::LinkFailed(error),
         };
     }
+    selected.prepare_text();
 }

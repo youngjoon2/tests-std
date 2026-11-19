@@ -2,10 +2,13 @@
 //! Wire interpretation stays in the client; all job contracts remain unverified.
 use crate::{
     connection::{ConnectionService, ConnectionStatus},
-    results::{JobClass, RunResult},
+    results::{
+        JobClass, RunResult, cancel_text, job_text, observation_text, summary_text,
+        unavailable_text,
+    },
     run::{
-        CancelOutcome, GetJobOutcome, Observation, QUERY_INTERVAL, ResultState, RunError, RunId,
-        RunModel, StartState, SummaryOutcome,
+        CancelOutcome, GetJobOutcome, Observation, QUERY_INTERVAL, RunError, RunId, RunModel,
+        StartState,
     },
     run_service::RunService,
     service::{DocumentSnapshot, OpenDocument},
@@ -18,6 +21,9 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
+
+mod results;
+pub use results::*;
 
 /// Only explicitly confirmed optional inputs. No default values are supplied.
 #[derive(Clone, Debug, Default)]
@@ -198,6 +204,8 @@ pub struct RunControlService {
     check_again: bool,
     prepared: Option<Task<()>>,
     snapshot: Arc<ControlSnapshot>,
+    result_snapshot: Arc<ResultControlSnapshot>,
+    result_operations: Vec<ResultActionView>,
     failure: Option<Rejection>,
     _observations: Vec<Subscription>,
     run_observation: Option<Subscription>,
@@ -235,6 +243,8 @@ impl RunControlService {
             check_again: false,
             prepared: None,
             failure: None,
+            result_snapshot: Arc::new(ResultControlSnapshot::prepare(false, &[], vec![])),
+            result_operations: Vec::new(),
             snapshot: Arc::new(ControlSnapshot {
                 start: availability,
                 records: vec![],
@@ -273,6 +283,7 @@ impl RunControlService {
             self.run = None;
             self.run_observation = None;
             self.failure = None;
+            self.result_operations.clear();
             self.availability = Err(Rejection::new(
                 UnavailableKind::Checking,
                 "실행 조건 확인 중",
@@ -722,6 +733,8 @@ impl RunControlService {
     }
     fn publish(&mut self, cx: &mut Context<Self>) {
         let results = self.records(cx);
+        let result_open = self.run.is_some();
+        let result_operations = self.result_operations.clone();
         let connected = self.connected(cx);
         let times = self.times.clone();
         let pending: Vec<_> = self.pending.iter().map(|p| (p.action, p.phase)).collect();
@@ -736,6 +749,11 @@ impl RunControlService {
             result_notice: crate::results::MOCK_NOTICE,
         };
         let work = cx.background_executor().spawn(async move {
+            let result_snapshot = Arc::new(ResultControlSnapshot::prepare(
+                result_open,
+                &results,
+                result_operations,
+            ));
             snapshot.records = results
                 .into_iter()
                 .map(|r| record_view(r, &connected, &pending, &times, snapshot.sampled_at))
@@ -748,11 +766,11 @@ impl RunControlService {
                     description: action_text(action, phase).into(),
                 })
                 .collect();
-            Arc::new(snapshot)
+            (Arc::new(snapshot), result_snapshot)
         });
         let generation = self.generation.clone();
         self.prepared = Some(cx.spawn(async move |entity, cx| {
-            let snapshot = work.await;
+            let (snapshot, result_snapshot) = work.await;
             let _ = entity.update(cx, |this, cx| {
                 if this.generation != generation
                     || this.workspace.read(cx).project_generation() != &generation
@@ -760,9 +778,11 @@ impl RunControlService {
                     return;
                 }
                 let retired = std::mem::replace(&mut this.snapshot, snapshot);
+                let retired_results = std::mem::replace(&mut this.result_snapshot, result_snapshot);
                 cx.background_executor()
                     .spawn(async move {
                         drop(retired);
+                        drop(retired_results);
                     })
                     .detach();
                 cx.notify();
@@ -829,26 +849,6 @@ fn rejection(error: RunError) -> Rejection {
         kind,
         description: text,
         original: Some(Arc::new(error)),
-    }
-}
-fn unavailable_text(value: &crate::run::Unavailable) -> String {
-    use crate::run::backend::UnavailableReason as U;
-    match value.reason.as_ref() {
-        U::ToolAbsent => "실행 도구 제공 안 됨".into(),
-        U::AmbiguousTool => "실행 도구 목록이 모호함".into(),
-        U::NotPrepared => "세션 준비 안 됨".into(),
-        U::ArgumentAbsent(name) => format!("지원하지 않는 입력: {name}"),
-        U::MissingRequired(names) => format!("필수 입력 제공 안 됨: {}", names.join(", ")),
-        U::UnsupportedRequired(names) => format!("지원하지 않는 필수 입력: {}", names.join(", ")),
-        U::MissingExecutable => "실행 파일 제공 안 됨".into(),
-        U::Workspace(_) => "작업 폴더 경로를 사용할 수 없음".into(),
-        U::File(_) => "입력 파일 경로를 사용할 수 없음".into(),
-        U::InputPath { argument, .. } => format!("입력 경로를 사용할 수 없음: {argument}"),
-        U::Execution(error) => format!("실행 전송 사용 불가: {}", error.detail),
-        U::Mcp(_) => "MCP 요청 사용 불가: 원래 오류 증거를 확인".into(),
-        U::Shape(_) => "도구 응답 형태를 해석할 수 없음".into(),
-        U::PreparationAlreadyStarted => "세션 준비를 이미 요청함".into(),
-        U::JobNotTerminal(status) => format!("terminal job이 아님: {}", status.raw),
     }
 }
 fn actions(
@@ -933,32 +933,19 @@ fn record_view(
             (StartDisplay::Unavailable, "디버그 시작 사용 불가".into())
         }
     };
-    let (observation, observation_text) = match &r.observation {
-        Observation::Stopped => (ObservationDisplay::Stopped, "관찰 멈춤".into()),
-        Observation::Watching => (ObservationDisplay::Watching, "관찰 중".into()),
-        Observation::NotFound(reason) => (
-            ObservationDisplay::NotFound,
-            format!("job을 찾지 못함: {} — {}", reason.code, reason.message),
-        ),
-        Observation::Terminal => (ObservationDisplay::Terminal, "terminal 관측".into()),
-    };
+    let (observation, observation_text) = observation_text(&r.observation);
     let waiting = pending
         .iter()
         .find(|(a, _)| *a == Action::Cancel(r.id))
         .map(|(_, p)| p);
     let (cancel, cancel_text) = match &r.cancel_outcome {
-        Some(CancelOutcome::Accepted { .. }) => (
-            CancelDisplay::Accepted,
-            "취소 요청 수락: terminal 조회로 끝을 확인".into(),
-        ),
-        Some(CancelOutcome::Rejected(reason)) => (
-            CancelDisplay::Rejected,
-            format!("취소 요청 거절: {} — {}", reason.code, reason.message),
-        ),
-        Some(CancelOutcome::Unknown(_)) => (
-            CancelDisplay::Unknown,
-            "취소 요청의 결과 불명: 다시 보내지 않음".into(),
-        ),
+        Some(outcome @ CancelOutcome::Accepted { .. }) => {
+            (CancelDisplay::Accepted, cancel_text(outcome))
+        }
+        Some(outcome @ CancelOutcome::Rejected(_)) => {
+            (CancelDisplay::Rejected, cancel_text(outcome))
+        }
+        Some(outcome @ CancelOutcome::Unknown(_)) => (CancelDisplay::Unknown, cancel_text(outcome)),
         None if waiting == Some(&ActionPhase::Queued) => (
             CancelDisplay::Queued,
             "취소 요청이 실행 큐에서 기다리는 중".into(),
@@ -970,35 +957,9 @@ fn record_view(
         ),
         None => (CancelDisplay::NotRequested, "취소 요청 안 함".into()),
     };
-    let (summary, summary_text) = match &r.result {
-        ResultState::BeforeSummary => (SummaryDisplay::BeforeSummary, "요약 요청 전".into()),
-        ResultState::Requested => (SummaryDisplay::Requested, "요약 응답을 기다리는 중".into()),
-        ResultState::PreviousAttempt => (
-            SummaryDisplay::PreviousAttempt,
-            "이전 요약 시도: 다시 보내지 않음".into(),
-        ),
-        ResultState::Unavailable(reason) => (SummaryDisplay::Unavailable, unavailable_text(reason)),
-        ResultState::Received(value) => match value.as_ref() {
-            SummaryOutcome::Summary(_) => {
-                (SummaryDisplay::Received, "요약 받음: 종합 판정 아님".into())
-            }
-            SummaryOutcome::NotFound(reason) => (
-                SummaryDisplay::NotFound,
-                format!("요약을 찾지 못함: {} — {}", reason.code, reason.message),
-            ),
-            SummaryOutcome::Envelope(reason) => (
-                SummaryDisplay::Rejected,
-                format!("요약 요청 거절: {} — {}", reason.code, reason.message),
-            ),
-            SummaryOutcome::Failed(_) => (SummaryDisplay::Unknown, "요약 결과 불명".into()),
-        },
-    };
+    let (summary, summary_text) = summary_text(&r.result);
     let job_class = result.job().class;
-    let job_text = match (job_class, &r.status) {
-        (_, None) => "job 상태 제공 안 됨".into(),
-        (JobClass::Unknown, Some(s)) => format!("이 버전이 모르는 job 상태: {}", s.raw),
-        (_, Some(s)) => format!("job 상태: {}", s.raw),
-    };
+    let job_text = job_text(job_class, r.status.as_ref());
     let progress = r
         .snapshot
         .as_ref()

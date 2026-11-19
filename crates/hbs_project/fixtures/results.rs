@@ -119,3 +119,72 @@ pub fn read_error(kind: FileErrorKind) -> ResultInput {
         kind,
     })
 }
+
+pub const MIXED_LINES: &[u8] = b"TC#,Sequence,Command,Parameters,WindowTime,Description,Details,Result,ReasonCode\n\n# FAKE comment\n   \n1,1,Fake,,,fake,Executed=No,Fail,FAKE_REASON\n2,1,Other,,,fake,\"FAKE quoted\",Fail,FAKE_REASON\n2,1,Unknown,,,fake,,Fail,FAKE_REASON\n9,9,Other,,,fake,,Fail,FAKE_REASON\nbroken,line\n1,1,\"Fake\"tail,,,fake,,Fail,FAKE_REASON\n";
+pub const UNBOUND: &[u8] = b"FAKE,header\n1,1,Fake,,,fake,Executed=No,Fail,FAKE_REASON\n";
+pub const OPEN_QUOTE: &[u8] = b"TC#,Sequence,Command,Parameters,WindowTime,Description,Details,Result,ReasonCode\n1,1,Fake,,,fake,\"FAKE open\n";
+
+pub const INVALID_ENVELOPE: &[u8] =
+    br#"{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{}"}]}}"#;
+
+pub fn cancel_record(reply: Option<&[u8]>) -> RunRecord {
+    let mut run = record(RUNNING, None);
+    run.cancel_attempted = true;
+    run.cancel_outcome = reply.map(|r| CancelOutcome::decode(&ResultMessage::parse(r).unwrap()));
+    run.cancel_evidence = Evidence {
+        arguments: Some(r#"{"FAKE":" exact "}"#.into()),
+        response: reply.map(|r| String::from_utf8(r.to_vec()).unwrap()),
+        detail: Some("FAKE cancel detail".into()),
+    };
+    run
+}
+pub fn observation_records() -> Vec<RunRecord> {
+    let mut stopped = record(RUNNING, None);
+    stopped.observation = Observation::Stopped;
+    let mut not_found = record(RUNNING, None);
+    let GetJobOutcome::NotFound(mut reason) = GetJobOutcome::decode(
+        &ResultMessage::parse(NOT_FOUND).unwrap(),
+        not_found.job.as_ref().unwrap(),
+    ) else {
+        panic!()
+    };
+    reason.code = "FAKE_CODE".into();
+    reason.message = " FAKE missing ".into();
+    not_found.observation = Observation::NotFound(reason);
+    vec![
+        stopped,
+        record(RUNNING, None),
+        not_found,
+        record(CANCELLED, None),
+    ]
+}
+pub fn without_status() -> RunRecord {
+    let mut run = record(RUNNING, None);
+    run.status = None;
+    run.snapshot = None;
+    run.last_query = None;
+    run
+}
+pub fn terminal_start_only() -> RunRecord {
+    let mut run = record(CANCELLED, None);
+    run.snapshot = None;
+    run.last_query = None;
+    run.observation = Observation::Watching;
+    run
+}
+pub fn summary_states() -> Vec<RunRecord> {
+    let mut requested = record(RUNNING, None);
+    requested.result = ResultState::Requested;
+    let mut previous = record(RUNNING, None);
+    previous.result = ResultState::PreviousAttempt;
+    vec![
+        record(RUNNING, None),
+        requested,
+        previous,
+        summary_unavailable(),
+        record(CANCELLED, Some(PASSED_ZERO)),
+        record(ERROR, Some(NOT_FOUND)),
+        record(ERROR, Some(REJECTED)),
+        record(ERROR, Some(INVALID)),
+    ]
+}

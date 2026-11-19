@@ -19,7 +19,14 @@ pub enum ResultRequestError {
 }
 impl std::fmt::Display for ResultRequestError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            Self::MissingRun(id) => write!(f, "실행 기록 없음: {}", id.0),
+            Self::NotChosen(id) => write!(f, "RESULT 고르지 않음: 실행 {}", id.0),
+            Self::NoReadBytes(id) => write!(f, "읽은 RESULT 바이트 없음: 실행 {}", id.0),
+            Self::Superseded => f.write_str("나중 RESULT 요청에 밀림"),
+            Self::WrongModel => f.write_str("다른 실행 모델의 RESULT 응답"),
+            Self::ServiceClosed => f.write_str("실행 서비스가 닫힘"),
+        }
     }
 }
 impl std::error::Error for ResultRequestError {}
@@ -112,12 +119,7 @@ impl RunModel {
         id: RunId,
         path: PathBuf,
     ) -> Result<PendingResult, ResultRequestError> {
-        let selected = SelectedResult {
-            path,
-            observation: None,
-            bytes: None,
-            state: ResultFileState::Reading,
-        };
+        let selected = SelectedResult::new(path, ResultFileState::Reading);
         self.begin_result(id, selected, true)
     }
     pub fn reread_result(&mut self, id: RunId) -> Result<PendingResult, ResultRequestError> {
@@ -131,6 +133,7 @@ impl RunModel {
             return Err(ResultRequestError::NoReadBytes(id));
         }
         selected.state = ResultFileState::Reading;
+        selected.prepare_text();
         self.begin_result(id, selected, false)
     }
     fn selected_result(&self, id: RunId) -> Result<&Arc<SelectedResult>, ResultRequestError> {
