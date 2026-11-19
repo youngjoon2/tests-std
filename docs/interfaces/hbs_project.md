@@ -2024,6 +2024,8 @@ ServiceClosed다. 같은 경로를 다시 선택해도 새 요청이다. 나중 
 이전 요청은 Superseded이며 새 선택을 덮지 않는다. forget 뒤 응답은 MissingRun이고
 기록을 되살리지 않는다. 호출자가 반환 Task를 놓아도 시작된 선택·게시는 계속된다.
 
+요청 오류의 사람 문구와 준비된 결과 표면은 20.6절을 따른다.
+
 `current: Option<Arc<Document>>`에는 **그 실행 소스 문서가 현재 열려 있으면 그
 문서의 요청 시점 스냅샷**을 준다. 없으면 None이다. 다른 열린 문서나 `.hbtc` 원천
 문서를 대신 주지 않는다. 이 접점은 열린 문서를 찾거나 파일 대화상자를 만들지 않는다.
@@ -2150,6 +2152,73 @@ fixture용 ResultMessage는 모델에서 공개하여 UI가 IO 크레이트를 �
 갱신을 시험한다. `src/run/tests/results_tests.rs`는 target 아래 임시 파일로 실제 읽기,
 선택 교체·다시 읽기·디스크 없는 다시 잇기, 늦은 완료·다른 소유자·forget·재시작,
 창 없는 gpui 관찰·요약 갱신을 시험한다. 기존 실행·T098·T099 시험의 의미는 유지한다.
+
+### 20.6 준비된 결과 문구 (T116 추가 제안)
+
+`RunResult.text: Arc<RunResultText>`는 게시 작업의 백그라운드에서 준비된다.
+`text.stages()`는 Job → Summary → Result → Timing → Evidence의 빌림 배열이다.
+원래 `stages()`, 원래 값과 이유의 내용·순서는 그대로다. 앞 단계는 뒤 단계를 막지
+않는다. 이 표면은 종합 판정이 없으며, job/status와 run.passed는 받은 사실이다
+(문서 05 §4~§7, HC-120·126·216·220·224·225).
+
+| 빌리는 곳 | 문구와 원문 |
+|---|---|
+| `text.job` | JobClass, class_text, status, terminal_observed, exit_code, error, observation, cancel, cancel_evidence |
+| `text.summary` | status, passed, executed_tc_count, command_results와 TC 수가 아니라는 안내, reporting_complete, warnings_count·warnings, files_notice·files, run_raw·test_cases·data, disagreement, evidence |
+| `text.result_status` / `text.result` | 고르지 않음 문구 또는 선택 Arc. 선택에는 path·kind·status·association_notice·file |
+| `SelectedResult.text.file` | 부분 목록, 한계, 형태 오류, 인코딩 방침, 파일/연결 계약 ID·상태, 연결 경로·한계, 해시·로컬 해시, 지금 문서 상태 |
+| `text.timing` | 미확인(받는 길 없음), TIMING 획득 불가 문구 |
+| `text.evidence` | SUMMARY와 같은 files Arc, TRACE/snapshots/BLF 획득 불가 문구 |
+| `text.reasons` | 원래 이유와 같은 차례의 ReasonText: source·source_text·description |
+
+`PartText`는 모델이 정의한 Bom / Undecoded / Line이다. LineText에는 물리 줄 번호,
+범위, 원문 줄(줄바꿈 포함), 셀 원문과 해석 가능 문구, 문제 목록, 연결 문구와
+SourceLine 원래 숫자가 있다. ResultLineDisplay는 Header / Row / Unbound / Broken /
+Blank / CommentLike / WhitespaceOnly다. 데이터 아닌 세 종류도 별도로 그릴 수 있다.
+원문은 인용을 벗기거나 공백을 다듬지 않는다. 비 UTF-8은 글자로 변환하지 않고
+범위·바이트 수를 보이며, 원래 선택의 bytes에 그대로 남는다.
+
+행 이동은 같은 부분 인덱스의 기존 `ResultLinks.links`와 `source.row(id)`를 쓴다.
+RowLink·Unlinked와 순수 계층의 IndexedRowLookup/RowId는 가를 수 있다. 문구는
+LineText.link를 빌리므로 Unlinked::ResultNonRow 안의 IO 줄 종류를 가를 필요가 없다.
+후보 목록은 기존 공유 색인 그대로이고, 문구 준비에서 후보 전체를 복제하지 않는다.
+
+| 사실 갈래 | 준비된 문구(매개 값은 원문) / 근거 |
+|---|---|
+| JobClass 4개 | 제공 안 됨 / active / terminal / 이 버전이 모르는 값. status는 기존 기록 문구와 같음(22.5절, HC-220) |
+| 관찰 4개 | 관찰 멈춤 / 관찰 중 / job을 찾지 못함: code — message / terminal 관측(22.5절) |
+| 취소 | 요청 안 함 / 수락: terminal 조회로 끝을 확인 / 거절: code — message / 결과 불명: 다시 보내지 않음. 시도만 있으면 “취소를 시도했으나 결과 없음: 다시 보내지 않음”(HC-222) |
+| 요약 상태 8개 | 요청 전 / 응답을 기다리는 중 / 이전 시도: 다시 보내지 않음 / 도구 사용 불가 이유 / 받음: 종합 판정 아님 / 찾지 못함: code — message / 요청 거절: code — message / 결과 불명(22.5절) |
+| SUMMARY 값 | 참(true) / 거짓(false) / 제공 안 됨. TC 수 0과 부재, warnings 0과 부재를 구분. files는 있음 / 없음 / 모름과 각 raw(HC-224) |
+| SummaryLimitation 10개 | 실행 TC 수 0 / TC 수 제공 안 됨 / run.passed 제공 안 됨 / reporting_complete 거짓 / 제공 안 됨 / 이름별 파일 없음 / 존재 모름 / warnings 있음 / 관측 job 상태 원문 / 해당 내용의 받는 길 없음 |
+| SummaryAbsence 7개 | 요약 요청 전 / 응답 대기 / 이전 시도 / 사용 불가 / 찾지 못함 / 요청 거절 / 결과 불명 |
+| ReasonSource 7개 | 연동 / Job / Summary / 받는 길의 계약 / 사용자 선택 / Result / 행 잇기 |
+| ResultReason 17개 | 연동 미검증 / terminal 조회 관측 없음 / 요약 부재 / 요약 한계 / SUMMARY 내용 한계 / 어긋남(job 상태·passed) / 받는 길 없음 / 사용자 선택 안내 / 고르지 않음 / 읽는 중 / 파일 오류 / 내부 연결 오류 / RESULT 한계 / 형태 오류 / 물리 줄 번호와 줄 문제 / 실행 파일 미기록 안내 / 연결 경로 |
+| RESULT 상태 | 고르지 않음 / 읽는 중 / 읽음 / T114 파일 오류(동작·경로·원인) / 내부 연결 오류(InvalidContractId) |
+| ResultLimitation 8개 | 입력 행 대응 미확정 / 보고 완전성 미확인 / 데이터 행 없음 / 형태 오류 있음 / 깨진 줄 있음 / 파일 끝까지 닫히지 않은 인용(잘림 미확정) / 데이터 아닌 줄 있음 / CSV 읽기 규칙 연동 미검증 |
+| 형태/줄 문제 | UTF-8 오류 위치·길이 또는 끝의 끊긴 바이트 / 머리 없음 / 머리의 물리 줄·칸별 기대와 실제·문제. 열 수 기대/실제, CSV 위치/이유, SourceLine 형식 오류(HC-225·240) |
+| 연결 경로 | SourceLine과 해시(P4) / TC#/Sequence/Command 조회와 capability 부재 또는 원래 위치 지원 오류. 각 route.limitation도 함께 빌림(18.2절) |
+| SourceLocatorUnavailable 8개 | capability 제공 안 됨 / 객체 아님 / 필수 값 없음 / 겹친 키 / 형태 오류 / 모르는 schema와 원문 / 해당 위치를 알리지 않음 / 원문 오류 |
+| 해시 상태/부재 | 사용 안 함 / 같음(연동 미검증) / 다름 / 없음. 부재는 해시 제공 안 됨, 요약 아직 없음, 요약 사용 불가, 응답 원문 없음, 조회 job 없음, 메시지 해석 오류, 요약 응답 실패 |
+| 행 잇기 | 이은 행 / 모호와 후보 수 / 슬롯만과 행 수 / 찾지 못함 / 불완전과 부분 관찰. SourceLine 연결은 다른 열·없는 열도 보임(18.2~18.3절) |
+| Unlinked 12개 | 실행 당시 CSV UTF-8 오류 / 해시 부재 이유 / 해시 다름 / 해시 확인 안 함 / SourceLine 부재 / 형식 오류 / 범위 밖 / 데이터 행 아님 / 위치 부재 / 문자열 진단 / RESULT 형태 오류 / RESULT 줄 종류 |
+| 요청 오류 6개(Display) | 실행 기록 없음: ID / RESULT 고르지 않음: 실행 ID / 읽은 RESULT 바이트 없음: 실행 ID / 나중 RESULT 요청에 밀림 / 다른 실행 모델의 RESULT 응답 / 실행 서비스가 닫힘 |
+
+화면은 JobStatus, RawJson, JobRejection, CancelOutcome, ResultState 안의 Unavailable·
+SummaryOutcome, SummaryFacts/Run/File/Limitation, SummaryDisagreement 안의 JobStatus,
+FileError/InvalidContractId, ResultPart/LineKind/NonRow/LineProblem/ShapeError/ShapeProblem/
+Limitation/Evidence/EncodingPolicy/Contract, SourceLocatorUnavailable, ScriptSha256,
+UnavailableContent/ContentKind/ContentUnavailableReason을 match하거나 Debug로 표시하지
+않는다. 모델 enum과 준비된 문구·원문만 읽으면 된다. 계약 상태는 문서 명시 / 가정 /
+제안 각각에 연동 미검증을 붙이며 확인됨으로 승격하지 않는다.
+
+읽기·다시 잇기 때 SelectedResult.text와 그 안의 파일 문구·파일 유래 이유를 한 번
+준비한다. job·요약 게시에서는 같은 Arc를 사용하고 RESULT 부분을 다시 순회하지 않는다.
+비용은 읽기·잇기 때 바이트/부분/이유 수에 선형이고, 이후 게시에서는 최신 사실과
+이유 수에 비례한다. 지금 문서 비교·파일 읽기는 자동으로 되풀이하지 않는다.
+`tests/results_text.rs`는 준비된 문구의 소비와 1만 행 Arc 재사용을 검증한다.
+기존 실행 기록과 같은 사실의 job/관찰/취소/요약/사용 불가 문구는 공통 함수로
+준비하므로 22.5절의 문구가 바이트까지 그대로다.
 
 ## 21. 앱의 명시적 hilbench 연결 (T107 추가 제안)
 
@@ -2381,6 +2450,7 @@ I7, HC-097·169·215~224를 따른다. 메모리 상대 통과는 실제 연동 
 | `forget(id, cx)` | 사용자 해소. 기록 제거·보관 해소만 하고 원격 취소 없음 |
 | `resume_observing(id, cx)` | 연결된 현재 세션에서 같은 JobId로 조회 한 번. 연결 요청 없음 |
 | `refresh_availability(cx)` | 조건의 명시적 재확인. 디스크의 유휴 폴링 없음 |
+| `result_snapshot()` / RESULT 요청 셋 | 별도 결과 조작 게시와 명시적 선택·재읽기·재잇기(22.7절) |
 
 동작 반환의 `Ok(())`는 큐에 넣었다는 뜻이며 시작됨·취소됨·PASS가 아니다.
 기록의 결과와 `failure`를 관찰한다. 문서 없음·형식 확장자·연결 안 됨·연결 동작
@@ -2468,9 +2538,61 @@ Harness는 같은 Workspace·연결·실행 조작 서비스를 조립하며 tar
 `tests/run_control_consumer.rs`가 공개 표면으로 요청 횟수·가짜 시각·재시작·대기를
 확인하고 `run/tests.rs`가 새 모델 표면의 무연결 거절과 정확한 ID를 확인한다.
 
+T116 결과 요청 fixture와 소비자 시험은 22.7절을 따른다.
+
 소비자는 ok:true·Started·passed·빈 이유를 TC PASS로, 취소 수락을 취소됨으로,
 끊김을 job 끝으로 바꾸면 안 된다. progress=100과 reporting은 완료가 아니다.
 원문 진행을 행 위치로 연결하거나 결과 경로를 추정하는 기능은 이 표면에 없다.
 시작/취소 응답 유실 뒤 다시 보내기, 자동 연결, 저장 후 자동 실행, hardware·Batch·
 Flash·준비 인자는 제공하지 않는다. 선택 입력의 None은 사용자가 제공하지 않은
 것이며 예시값/빈 문자열/0으로 채우지 않는다.
+
+### 22.7 RESULT 선택·다시 읽기·다시 잇기 (T116 추가 제안)
+
+기존 ControlSnapshot·RecordView·RecordActions·Action·각 Display는 바꾸지 않는다.
+`RunControlService::result_snapshot() -> &Arc<ResultControlSnapshot>`는 별도의
+준비된 게시값이다. 기존과 같은 엔터티를 observe하고 읽는다.
+
+| 메서드/필드 | 계약 |
+|---|---|
+| `select_result(id, path, cx)` | 대화상자에서 사용자가 고른 경로 그대로 RunService::select_result 한 번 |
+| `reread_result(id, cx)` | 현재 고른 경로를 RunService::reread_result 한 번 |
+| `relink_result(id, cx)` | 보관 바이트로 RunService::relink_result 한 번; 파일 읽기 없음 |
+| `result_snapshot().record(id)` | 준비된 ResultActions의 select/reread/relink 가능 여부 또는 준비된 서비스/기록 부재 이유 |
+| `result_snapshot().operations` | ResultActionView의 요청 식별자·RunId·동작·Waiting/Applied/Rejected와 사람 문구 |
+
+세 메서드는 `Result<Task<ResultAvailability>, ResultRejection>`이다. 바깥 Err는
+즉시 거절이며 RunService에 제출하지 않는다. 바깥 Ok는 기존 실행 서비스에 한 번
+넘겼다는 뜻이다. 안쪽 Ok는 원래 모델에 반영됐다는 뜻이며 파일/TC의 성공을 말하지
+않는다. 파일 읽기 실패는 원래 결과 단계의 상태와 T114 파일 문구로 보인다.
+상대 경로도 고치거나 미리 거르지 않고 넘겨 InvalidPath 읽기 실패로 남긴다.
+
+ResultRejection은 kind와 description, 있는 경우 원래 ResultRequestError다.
+ServiceNotOpen은 “실행 서비스 열기 전: RESULT 요청 사용 불가”다. 나머지
+MissingRun/NotChosen/NoReadBytes/Superseded/WrongModel/ServiceClosed는 20.6절
+요청 오류와 같은 문구다. 기록별 다시 읽기·다시 잇기는 선택이 필요하고, 다시
+잇기는 읽은 bytes도 필요하다. 연결 여부·terminal·요약은 어느 요청의 조건도 아니다.
+보관 기록을 연결 없이 복원한 경우에도 고를 수 있다.
+
+현재 문서는 요청 순간 Workspace.visible의 게시 snapshot.document만 고려한다.
+그 disk.path가 해당 RunSource.path와 같고 형식 문서가 아닐 때만 넘긴다. 다른 문서,
+숨긴 문서, .hbtc는 None이며 다른 열린 문서나 생성 CSV를 찾아 대신하지 않는다.
+요청 중의 편집은 이미 캡처한 스냅샷을 바꾸지 않는다. 이후 이동을 위해서는 다시 잇는다.
+
+요청마다 독립 식별자가 있다. 대기 중 요청과 마지막 명시적 RESULT 동작 이후의
+결과를 operations에 보존하고 다음 명시적 동작에서 끝난 항목을 치운다. 영구 기록이나
+별도 타이머는 아니다. 반환 Task를 놓아도 서비스가 결과/오류를 게시한다. 두 선택의
+밀림, 해소 뒤 MissingRun, 읽기·행 잇기는 기존 RunService/RunModel의 규칙 그대로다.
+프로젝트 세대가 바뀌면 이전 요청의 늦은 완료를 새 스냅샷에 게시하지 않는다.
+
+가능 여부와 문구는 기존 ControlSnapshot과 같은 백그라운드 게시 작업에서 준비한다.
+시작·취소·조회 큐와 조회 예약은 변경하지 않고, RESULT 요청은 그 예약의 조작으로
+등록하지 않는다. 문서 편집·job 갱신·파일 변경·시각 경과에 자동 재읽기/재잇기·재전송이
+없다. 경로를 결과 폴더·stem·SUMMARY files·실행 소스에서 만들지 않는다(HC-122·177).
+
+M6-2b는 대화상자에서 받은 절대 경로를 select_result에 전달하고, 세 단추의 가능
+여부를 result_snapshot().record(id)에서 빌린다. 요청 오류는 바깥 Err 또는 operations의
+Rejected에서 읽고, 읽는 중/파일 오류/줄·행 이동 자료는 RecordView.result의
+20.6절 표면을 쓴다. `tests/run_control_results.rs`는 메모리 상대와 공유 fixture로
+요청 횟수, 연결 없는 읽기, 지금 문서 선택, 재읽기/재잇기, 경합·해소·프로젝트 교체를
+검증한다. 실제 hilbench 연동 확인의 근거로 사용하지 않는다.

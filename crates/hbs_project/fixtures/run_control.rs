@@ -407,3 +407,85 @@ impl Harness {
         self.snapshot().records[0].id
     }
 }
+
+// T116: local file actions. No session request is hidden in these helpers.
+pub const RESULT_BYTES: &[u8] = b"TC#,Sequence,Command,Parameters,WindowTime,Description,Details,Result,ReasonCode\n1,1,FAKE,,,fake,Executed=No,Fail,FAKE_REASON\n";
+pub const HEADER_BYTES: &[u8] =
+    b"TC#,Sequence,Command,Parameters,WindowTime,Description,Details,Result,ReasonCode\n";
+impl Harness {
+    pub fn result_path(&self, name: &str, bytes: &[u8]) -> PathBuf {
+        let path = self.tree.0.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path
+    }
+    pub fn select_result(
+        &self,
+        id: RunId,
+        path: PathBuf,
+    ) -> Result<gpui::Task<ResultAvailability>, ResultRejection> {
+        self.cx.update(|cx| {
+            self.control
+                .update(cx, |s, cx| s.select_result(id, path, cx))
+        })
+    }
+    pub fn reread_result(
+        &self,
+        id: RunId,
+    ) -> Result<gpui::Task<ResultAvailability>, ResultRejection> {
+        self.cx
+            .update(|cx| self.control.update(cx, |s, cx| s.reread_result(id, cx)))
+    }
+    pub fn relink_result(
+        &self,
+        id: RunId,
+    ) -> Result<gpui::Task<ResultAvailability>, ResultRejection> {
+        self.cx
+            .update(|cx| self.control.update(cx, |s, cx| s.relink_result(id, cx)))
+    }
+    pub fn result_snapshot(&self) -> Arc<ResultControlSnapshot> {
+        self.cx
+            .read(|cx| self.control.read(cx).result_snapshot().clone())
+    }
+    pub fn finish_result(&self, task: gpui::Task<ResultAvailability>) -> ResultAvailability {
+        self.cx.run_until_parked();
+        task.now_or_never().unwrap()
+    }
+    pub fn disconnect(&self) {
+        self.cx
+            .update(|cx| self.connection.update(cx, |c, cx| c.disconnect(cx)))
+            .unwrap();
+        self.cx.run_until_parked();
+    }
+    pub fn remote_counts(&self) -> [usize; 5] {
+        let jobs = self.peer.jobs.lock().unwrap();
+        [
+            self.peer.connection.connections(),
+            jobs.starts.len(),
+            jobs.gets.len(),
+            jobs.cancels.len(),
+            jobs.summaries.len(),
+        ]
+    }
+    /// Hold only the local run queue, without a clock or a remote request.
+    pub fn hold_run_queue(&self) -> oneshot::Sender<()> {
+        let (send, receive) = oneshot::channel();
+        self.cx.read(|cx| {
+            self.connection
+                .read(cx)
+                .run()
+                .unwrap()
+                .read(cx)
+                .execute(
+                    move |_| {
+                        Box::pin(async move {
+                            let _ = receive.await;
+                        })
+                    },
+                    cx,
+                )
+                .detach();
+        });
+        self.cx.run_until_parked();
+        send
+    }
+}
