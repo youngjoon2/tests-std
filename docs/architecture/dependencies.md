@@ -1,0 +1,129 @@
+# 의존성 대장
+
+hbstudio가 쓸 수 있는 외부 크레이트, 요청 절차, 기각한 것과 그 이유, 허용 라이선스, 허용 git 출처를 적는다. 주도 세션만 고친다. 매니페스트가 이 대장과 다르면 결함이다. 5장과 6장은 `deny.toml`의 정책과 같아야 한다(`deny.toml`이 이 두 장을 가리킨다).
+
+## 1. 허용 크레이트
+
+"도입됨"은 지금 작업공간의 매니페스트에 있다는 뜻이다. "미도입"은 허용됐지만 어느 매니페스트에도 없다는 뜻이다. 피벗 전에 도입했던 것 가운데 그 크레이트가 `legacy\`로 간 것은 미도입으로 되돌렸다. 판은 도입하는 꾸러미에서 정하고 그때 이 표를 채운다.
+
+| 크레이트 | 용도 | 쓸 수 있는 곳 | 라이선스 | 상태 | 비고 |
+|---|---|---|---|---|---|
+| gpui | UI 프레임워크 | 모델·UI 계층 | Apache-2.0 | 도입됨. 뿌리 `[workspace.dependencies]`에 고정 커밋으로 둔다. `hbs_ui`, `hbs_shell`의 일반 의존. 시험에는 `test-support` 기능을 켠 dev 의존 | Zed 저장소의 한 커밋에 고정한다: v1.28.1 태그의 `e8bc16acee5ae1937600d571d441c4b5d7b0d288` |
+| gpui_platform | gpui의 플랫폼 백엔드 선택 | UI 계층(실행 파일, 예제, 시험) | Apache-2.0 | 도입됨. `hbs_ui`의 dev 의존 | gpui와 같은 커밋 |
+| serde | 직렬화 | IO·모델·UI 계층 | MIT OR Apache-2.0 | 도입됨(=1.0.229. `hbs_rpc`: 겹친 키를 거절하는 읽기) | 순수 계층에서는 쓰지 않는다 |
+| serde_json | JSON(장비 프로토콜, 제어 프로토콜, 기록 줄, ACP, MCP, UI 상태 파일) | IO·모델·UI 계층 | MIT OR Apache-2.0 | 도입됨(=1.0.154. `hbs_rpc`) | 기능은 모든 선언에서 `preserve_order`와 `raw_value`다. gpui가 작업공간 빌드에서 켜는 기능을 그대로 선언해, 빌드 선택에 따라 JSON 바이트가 달라지지 않게 한다. 순수 계층에서는 쓰지 않는다 |
+| futures | 실행기에 묶이지 않는 채널과 비동기 조합. `block_on`(아래 예외) | IO·모델 계층. UI 크레이트는 시험과 예제의 dev 의존으로 | MIT OR Apache-2.0 | 도입됨(=0.3.34. 기본 기능 없이 `std`와 `async-await`. `hbs_rpc`의 일반 의존. 시험에는 `executor`를 더한 dev 의존) | 고정 커밋의 Zed 매니페스트가 0.3.34를 요구한다 |
+| log | 로그 facade | 순수 계층을 뺀 전부 | MIT OR Apache-2.0 | 미도입 | |
+| anyhow | 오류 묶음 | 실행 파일과 gpui 호출 경계에서만 | MIT OR Apache-2.0 | 미도입 | 크레이트 경계의 오류에는 쓰지 않는다(`quality-rules.md` ER-1) |
+| windows | Win32 호출 | Win32 호출이 필요한 IO·모델·실행 파일 크레이트 전부(아래 규칙) | MIT OR Apache-2.0 | 도입됨(=0.62.2. `hbs_rpc`의 Windows 대상 의존: 프로세스 트리와 Windows 작업 개체. 시험의 콘솔 기능 하나는 dev 의존) | gpui가 쓰는 것과 같은 판이다. Windows 그래프의 windows는 0.62.2 하나여야 한다 |
+| proptest | 속성 시험 | 모든 크레이트의 시험(dev 의존으로만) | MIT OR Apache-2.0 | 미도입 | 제품에 링크되지 않는다. 순수 크레이트의 "외부 크레이트 없음"은 일반 의존 기준이다 |
+| sha2 | SHA-256. 입력 다이제스트, 팩의 신뢰 해시, 매니페스트 해시, 이미지 해시 | 다이제스트를 계산하는 IO 계층(`hbs_files`). 순수 계층은 불투명한 값만 받는다 | MIT OR Apache-2.0 | 미도입 | 판 =0.10.9, 기본 기능(`std`). lock에 이미 있는 판이다. 0.11은 lock에 없는 패키지로 옮겨 가므로 쓰지 않는다. 기각한 대안: `windows` 크레이트의 CNG(unsafe 호출과 상태 코드 처리가 든다) |
+| toml_edit | TOML 해석. 범위를 보존해서 편집 국소성을 지킨다 | TOML 코덱(`hbs_files`). 순수 계층에서는 쓰지 않는다 | MIT OR Apache-2.0 | 미도입. 승인은 소유자 결정 O4의 권장 기본값이다. 소유자가 달리 답하면 이 행을 고친다 | 해석 전용이다. 판은 도입하는 꾸러미가 정한다(lock에는 gpui 그래프로 0.22.27과 0.25.19가 이미 있다. Windows 그래프에 드는 판을 확인해 고정한다). TOML을 흉내 낸 자체 형식은 만들지 않는다 |
+| hdrhistogram | gpui `profiler` 기능의 프레임 시간 집계 | 측정 전용 예제. 주 작업공간에는 들이지 않는다 | MIT OR Apache-2.0 | 보류. 피벗 전에 승인됐다. 측정 꾸러미가 생길 때 주도 세션이 다시 확인한다 | 주 작업공간에 두면 기능이 합쳐져 모든 gpui 시험이 `profiler`로 빌드된다 |
+
+**`futures`의 `block_on` 예외.** 비동기 런타임은 없다([설계 7장](../design/07-engine.md)). gpui가 있는 프로세스에서는 gpui 실행기만 쓴다. gpui가 없는 프로세스(엔진 호스트 `hbs_link`와 `hbs_cli`, 어댑터 런타임, 드라이버와 시뮬레이터 실행 파일)는 스레드를 쓰고, `hbs_rpc`의 future를 호출 스레드에서 막아 기다린다. 그 용도로 이 크레이트들은 `futures`의 `executor` 기능을 일반 의존으로 켤 수 있다. 쓰는 것은 `block_on`뿐이다. `thread-pool` 기능은 켜지 않는다. 다른 실행기를 더하지 않는다.
+
+**`windows`의 기능 규칙.** 판은 하나(=0.62.2)다. 크레이트마다 필요한 기능만 켜고 그 목록은 그 크레이트의 매니페스트가 원천이다. 설계가 예상하는 용도는 다음과 같다: 프로세스와 Windows 작업 개체와 종료 정책(`hbs_rpc`), 시리얼·HID·DLL 적재(`hbs_transport`), 콘솔 제어 처리기·절전 알림·고해상도 타이머와 단조 카운터(`hbs_cli`, `hbs_adapter`), 파일과 known folder와 잠금(`hbs_files`, `hbs_run_store`, `hbs_machine_store`, `hbs_workspace`). 기능을 더하는 것도 매니페스트 변경이고 2장의 절차를 따른다. 순수 계층에서는 쓰지 않는다.
+
+- "쓸 수 있는 곳"에서 고정된 것은 둘이다: 순수 계층은 외부 크레이트 0건(일반 의존 기준), anyhow는 실행 파일과 gpui 경계에서만.
+- 라이선스 칸은 각 패키지 매니페스트의 `license` 칸에서 옮겼다. gate의 cargo-deny가 다시 본다.
+- cargo-deny는 gate의 라이선스·출처 검사에 쓰는 도구이고 의존성이 아니다.
+
+## 2. 요청 절차
+
+1. 구현 에이전트가 꾸러미의 보고서에 요청을 적는다: 크레이트 이름과 판, 쓸 크레이트, 사유(허용된 것이나 직접 구현으로 안 되는 이유), 라이선스, Windows 그래프에 새로 드는 패키지.
+2. 주도 세션이 정한다. 승인하면 1장 표에, 기각하면 4장 표에 기록한다. 허용 라이선스 목록(5장) 밖이면 소유자가 정한다.
+3. 매니페스트에 넣는 것은 범위 파일이 그 `Cargo.toml`과 `Cargo.lock`을 `protected`로 적은 꾸러미에서만 한다. 승인만으로는 추가하지 않는다.
+
+지켜야 할 것:
+
+- 모든 `Cargo.toml`, `Cargo.lock`, `deny.toml`은 보호 경로다. 판 변경과 기능 추가도 매니페스트 변경이다.
+- 크레이트를 작업공간에 넣는 일(뿌리 매니페스트, lock 파일, gate의 계층 정책)은 계약을 병합하는 커밋이 한다. 병렬 worktree는 그 파일들을 건드리지 않는다([설계 12장](../design/12-migration.md)). 그 파일들(뿌리 `Cargo.toml`, `Cargo.lock`, `tools\policy\layers.json`)을 크레이트를 들일 때 고치는 것은 계약 꾸러미의 에이전트다. 그 꾸러미의 범위 파일이 이 파일들을 `protected`로 정확히 적는다. 주도 세션은 수락하고 병합한다. 그런 꾸러미는 한 번에 하나만 돈다. 크레이트를 들이지 않는 정책 조정은 주도 세션이 직접 커밋한다([lead.md](../process/lead.md) 10절).
+- lock 파일이 충돌하면 손으로 합치지 않고 다시 생성한다.
+- gpui 고정 커밋은 단계 경계에서만 올린다. 올릴 때마다 3장의 patch 항목을 다시 대조하고 IME 시험을 회귀 기준으로 쓴다.
+- 요청 없이 들어온 의존성은 결함이다. gate가 보호 경로 변경으로 잡는다.
+
+## 3. 나중에 정할 후보
+
+| 항목 | 정하는 시점 | 지금 아는 것 |
+|---|---|---|
+| gpui를 쓰는 데 더 필요한 크레이트 | 필요해질 때 | 직접 의존은 gpui, gpui_platform 둘로 충분했다. 더 필요해지면 2장 절차로 받는다 |
+| Zed `[patch.crates-io]` 복제 | 복제 0건으로 시작했다 | 고정 커밋의 patch는 gpui를 git 의존으로 쓰는 쪽에 자동 적용되지 않는다. Windows 그래프에 들어오는 대상은 async-task 하나이고 crates.io의 판이 쓰였다. Zed의 async-task fork에는 waker 관련 수정이 있다. 실행기 이상이 보이면 이 patch를 먼저 의심한다 |
+| 한글 글꼴 | 소유자 화면 확인표 뒤 | Zed 기본 글꼴에 한글 글리프가 있는지는 글꼴 파일로 확인하지 않았다([ux.md](../spec/ux.md) 10절). 번들하는 글꼴의 라이선스는 5장 목록 밖일 수 있어(예: OFL) 정할 때 소유자가 정한다 |
+| 벤더 통신 라이브러리 | 필요한 장비가 나올 때 | VISA, USB-TMC, HiSLIP은 첫 릴리스에 없다. 대비책은 사용자의 VISA DLL을 어댑터에서 적재하는 것이고 크레이트가 아니다([설계 12장](../design/12-migration.md) 4단계) |
+
+자산(크레이트가 아닌 것):
+
+| 자산 | 라이선스 | 규칙 |
+|---|---|---|
+| One Dark / One Light 색 값 | MIT | 값만 가져오고 MIT 고지를 단다 |
+| Lucide 아이콘 | ISC | Lucide 원본에서 가져온다. Zed의 아이콘 폴더에는 Zed 전용 그림과 벤더 로고가 섞여 있다 |
+
+## 4. 기각한 것
+
+기각은 직접 의존에 대한 것이다.
+
+| 크레이트 | 기각 이유 | 대신 |
+|---|---|---|
+| tokio, 그 밖의 두 번째 비동기 런타임(smol 등) | 8장 | gpui 실행기, 스레드, `futures` |
+| rmcp (공식 MCP Rust SDK) | tokio와 tokio-util이 필수 의존이다 | `hbs_rpc`의 자체 MCP stdio 클라이언트 |
+| agent-client-protocol (공식 ACP Rust SDK) | 변동이 크다 | 자체 JSON-RPC 계층 위의 ACP 클라이언트 |
+| github-copilot-sdk (Rust) | tokio 기반이고 CLI를 기본으로 번들한다. AI 연동 경로는 ACP 하나다 | ACP |
+| csv | CSV는 결과 내보내기에만 쓴다. 자체 작성기로 충분하다 | 자체 CSV 작성기 |
+| 정규식 엔진(regex 등) | 설계가 쓰지 않기로 했다. `matches`는 양 끝이 고정된 와일드카드이고, 기술 파일의 템플릿 언어에는 자체 문법이 있다([설계 4장](../design/04-packs.md), [6.4절](../design/06-script-format.md)) | 자체 구현 |
+| gpui-kit, gpui-component | 자체 위젯을 쓴다. 제3자 gpui 스냅샷을 정확한 판에 고정해 쓰고 호환이 자주 깨진다 | 자체 위젯 키트(`hbs_ui`) |
+| crates.io의 gpui 0.2.2 | 갱신이 없고 Windows 한글 IME 수정이 빠져 있다 | Zed 저장소 커밋 고정 |
+| gpui-pre 등 제3자 gpui 스냅샷 | 공식 배포가 아니다 | Zed 저장소 커밋 고정 |
+| nucleo-matcher | MPL-2.0이라 5장 목록 밖이다 | 순수 계층의 자체 검색(문자 단위, 한글 포함) |
+| fuzzy-matcher, sublime_fuzzy | 2020년 이후 릴리스가 없다 | 위와 같음 |
+| notify | CC0-1.0이라 5장 목록 밖이다 | 없음. 파일 감시는 설계에 없는 기능이다 |
+| YAML 크레이트(serde_yaml 계열) | 읽을 YAML이 없다. 프로젝트 파일은 TOML이다 | `toml_edit` |
+| win32job, process-wrap, command-group | 필요한 Win32 호출은 허용된 windows 크레이트로 직접 할 수 있다 | windows |
+| Zed의 GPL 크레이트: ui, theme, editor, rope, text, fuzzy, markdown, picker, menu, settings, workspace, debugger_ui, dap, icons, assets 등 | GPL-3.0-or-later. 의존도 코드 복사도 할 수 없다(7장) | 자체 구현 |
+
+## 5. 허용 라이선스
+
+허용: **Apache-2.0, MIT, BSD, ISC, Zlib, Unicode.** 여러 라이선스 중 고르는 표기(OR)는 하나라도 허용이면 된다.
+
+| 경우 | 처리 |
+|---|---|
+| 목록 안 | 2장 절차만 따른다 |
+| MPL, CC0 등 목록 밖이지만 GPL 계열이 아닌 것 | 쓰지 않는다. gpui 의존 트리에서 나오면 소유자가 건별로 정하고 결과를 ADR과 이 문서에 적는다 |
+| GPL, LGPL, AGPL 계열 | 0건이어야 한다. 기능 플래그로 뺄 수 없는 것이 나오면 소유자 결정 지점이다 |
+| 라이선스 표기가 없거나 불분명 | 목록 밖으로 본다 |
+
+- dev 의존과 빌드 의존에도 같은 목록을 적용한다.
+- gate의 라이선스 검사 설정(`deny.toml`)은 이 장과 같아야 한다. SPDX 식별자로는 이렇게 읽는다: Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, Unicode-DFS-2016. 0BSD, Unlicense, CC0-1.0, MIT-0, BSL-1.0, `Apache-2.0 WITH LLVM-exception`은 목록에 없다.
+- **검사 범위는 Windows 대상(`x86_64-pc-windows-msvc`)의 의존 그래프다**(소유자 결정 2026-11-17, [ADR 0022](../adr/0022-carried-over-decisions.md)의 4). dev 의존과 build 의존을 포함한다.
+  - 그 그래프 안에서는 이 장의 허용 목록, 6장의 허용 출처, GPL 계열 0건이 그대로다.
+  - 그래프 밖의 패키지(lock에만 있는 다른 OS 전용 패키지)는 검사하지 않는다. 그렇다고 허용 목록에 드는 것은 아니다.
+  - 다른 OS를 지원하게 되면 다시 본다.
+- 고지문(의존성 라이선스, One 테마의 MIT 고지, Lucide의 ISC 고지, 고쳐 쓴 Apache-2.0 코드의 출처)은 설치본에 포함한다.
+- 팩의 `license` 칸(SPDX)은 팩 작성자가 적는 표시이고 이 목록의 검사 대상이 아니다. 화면은 그 값을 그대로 보인다.
+
+## 6. 허용 출처
+
+| 출처 | 용도 | 조건 |
+|---|---|---|
+| crates.io | 1장의 크레이트 | `Cargo.lock`으로 판 고정 |
+| `https://github.com/zed-industries/zed` | gpui, gpui_platform과, 그 둘이 끌어오는 같은 저장소의 크레이트(모두 Apache-2.0) | 한 커밋에 고정(`rev`). 이 저장소에서 오는 것은 전부 같은 커밋이다. 직접 의존으로 쓰는 것은 1장의 것뿐이다 |
+| patch 출처 | Zed `[patch.crates-io]` 중 복제할 것 | 없음. 생기면 이 표에 한 줄씩 적는다(저장소, 리비전, 대상 크레이트, 이유) |
+
+그 밖의 git 출처와 다른 레지스트리는 허용하지 않는다. gpui의 lock에는 Windows 그래프에 들어오지 않는 git 출처가 더 있다. 허용 출처가 아니며, Windows 그래프 밖이라 검사 범위에 들지 않는다(5장). 외부 코드를 저장소에 옮겨 쓰는 경우의 규칙은 [quality-rules.md](quality-rules.md) 9장에 있다.
+
+## 7. Zed 크레이트 규칙
+
+소유자 결정 D5다.
+
+- Zed 저장소에서 쓸 수 있는 것은 Apache-2.0인 크레이트뿐이다: `gpui` 계열과 `sum_tree`, `collections`, `util`, `refineable`, `http_client`. 직접 의존으로 선언할 수 있는 것은 1장의 표에 있는 것뿐이고, 나머지는 2장의 절차로 받는다.
+- gpui가 끌어오는 같은 저장소의 전이 의존(Apache-2.0)은 lock에 들어와도 된다. 직접 의존으로 쓰지 않는다.
+- GPL인 Zed 크레이트에는 의존하지 않고, 그 소스를 열지도 옮기지도 않는다. 목록은 `quality-rules.md` LC-2에 있다. 목록에 없는 크레이트는 열기 전에 그 `Cargo.toml`의 license 칸을 확인한다.
+- Zed의 화면을 따를 때의 근거는 동작과 공개 문서다([zed-reference.md](../spec/zed-reference.md)). 에디터, 완성, 탭, 명령 팔레트도 같다.
+- 드라이버와 기술 파일을 쓸 때도 같다. GPL 드라이버 소스를 열지 않고 벤더의 공개 설명서만 근거로 삼는다(LC-6).
+
+## 8. 비동기 런타임 규칙
+
+- tokio를 쓰지 않는다. 두 번째 비동기 런타임을 더하지 않는다. 직접 의존으로도, tokio를 필수로 끌어오는 크레이트로도 들이지 않는다.
+- GUI 프로세스의 비동기는 gpui 실행기만 쓴다.
+- 엔진, 어댑터, 드라이버, 시뮬레이터는 스레드를 쓴다. `hbs_rpc`의 future는 호출 스레드에서 막아 기다린다(1장의 `block_on` 예외).
+- 순수 크레이트에는 스레드와 시계도 없다([overview.md](overview.md) DR-1).

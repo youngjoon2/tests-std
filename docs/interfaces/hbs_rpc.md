@@ -2,6 +2,8 @@
 
 T014의 전송 접점에 T020의 MCP 클라이언트, T057의 stderr 누락 계수와 T063의 독립적인 전송 종료 통지를 더한다. `hbs_rpc`는 도메인을 모르는 IO 계층이다. 접점의 보장은 `architecture/interfaces.md` 4.10, 실행·수명 제약은 I6~I8과 WU-1~4·9, HB-1~2다. MCP 초기화·도구 나열·호출은 별도 `mcp` 표면이 맡는다. ACP 초기화, 도메인 도구·응답 본문과 종료 코드의 의미는 포함하지 않는다.
 
+T로 시작하는 번호(T014 등)는 피벗 전의 작업 번호다. 이 표면을 만든 순서를 가리키는 이름으로만 남겼고, 그때의 기록은 git 이력(`pre-pivot` 태그까지의 커밋 제목)에 있다. 장비용 추가(서버 루프, 기한 있는 대기, 한도 있는 회수, 우선순위 칸, `SafeOnEof`)는 아직 이 문서에 없다. `architecture/interfaces.md`의 계약 20과 31이 더한다.
+
 ## 공개 표면
 
 | 표면 | 계약 |
@@ -47,7 +49,7 @@ T014의 전송 접점에 T020의 MCP 클라이언트, T057의 stderr 누락 계�
 
 기존 사건 계약도 그대로다. stdout만 닫히고 자식과 stderr가 살아 있으면 신호는 먼저 오고 `Ended`와 `wait`는 계속 기다릴 수 있다. 메시지 큐 초과는 기존처럼 마지막 `Fault(QueueFull)` 뒤 스트림이 끝나며 `Ended`가 없다. 종료 신호는 사건을 소비하거나 순서를 바꾸지 않고 stderr 누락 계수에도 관여하지 않는다(결정 3).
 
-컴파일되는 소비자 예와 결정적 대역은 `tests/transport/termination.rs`, `tests/support/peer.rs`의 `idle_stdout_close`·`termination_flood`다. 시험 전용 신호 장벽이 stdout 종료와 자식 해제를 나누며, 양쪽 종료 정책과 `Events` 유지·해제 조합을 확인한다. `src/termination.rs`의 단위 시험은 관측자별 깨움, 늦은 관측, 관측자 해제와 waker 교체를 확인한다. 기존 flood·stderr 누락·마지막 사건 시험의 기대값은 바꾸지 않는다.
+컴파일되는 소비자 예와 결정적 시험 상대는 `tests/transport/termination.rs`, `tests/support/peer.rs`의 `idle_stdout_close`·`termination_flood`다. 시험 전용 신호 장벽이 stdout 종료와 자식 해제를 나누며, 양쪽 종료 정책과 `Events` 유지·해제 조합을 확인한다. `src/termination.rs`의 단위 시험은 관측자별 깨움, 늦은 관측, 관측자 해제와 waker 교체를 확인한다. 기존 flood·stderr 누락·마지막 사건 시험의 기대값은 바꾸지 않는다.
 
 stderr는 원문 바이트 조각으로만 전달하며 내용을 해석하지 않는다. 수신 큐에 payload가 15개 이상 있으면 새 stderr 조각을 저장하지 않고 바이트 수만 센다. 뒤따르는 `Message` 또는 `Fault` 하나를 위한 자리를 남기므로 stderr만으로 16칸을 모두 채우지 않는다. 버린 양은 `StderrDropped`로 알리며, 그 뒤 수락한 stderr 조각보다 먼저 전달한다. 알림을 보낼 공간을 기다리며 버린 바이트를 쌓아 두지 않는다. 누락이 없을 때 stderr의 바이트와 순서는 그대로다.
 
@@ -55,9 +57,9 @@ stderr는 원문 바이트 조각으로만 전달하며 내용을 해석하지 �
 
 ### 사용하는 쪽의 순서
 
-- `hbs_hilbench`의 CLI 조회: 호출자가 확정한 exe/CWD/argv/환경 정책과 `Cooperative`를 `run`에 준다. 돌아온 stdout을 그 클라이언트의 엄격한 JSON 계약으로 해석하고, stderr와 종료 코드는 함께 판단한다. 빈 stdout과 비 UTF-8 바이트도 이 계층에서는 손대지 않는다(문서 04 §2 L33, §6 L86; HC-080·104·111·156).
-- `hbs_hilbench`의 MCP stdio: 같은 실행 입력과 `Cooperative`로 `connect`한 뒤 아래 MCP 표면에 소유권을 넘긴다. MCP 초기화·개정 협상·도구 나열·호출은 `mcp`가, 도메인 응답 해석과 결과 불명 판정은 `hbs_hilbench`가 한다. 이 모듈의 줄 구분은 이 전송의 계약이며 실제 서버가 그것을 따른다고 검증한 것이 아니다. 문서 04 §1 L20은 stdio와 stdout 로그 금지만 명시한다(HC-005·192).
-- `hbs_agent`의 ACP stdio: 실행할 때 `OwnedTree`를 명시한다. 요청 future와 `Events`를 동시에 구동하고, 상대 요청의 정책 판단 뒤 `respond`를 호출한다. 턴 취소 알림은 상위 계층이 명시적으로 `notify`한다. 턴 취소와 프로세스 정리는 다르다(T003 보고서 7절 8번).
+- 한 번 실행하고 출력을 받는 호출자: 호출자가 확정한 exe/CWD/argv/환경 정책과 `Cooperative`를 `run`에 준다. 돌아온 stdout을 호출자 자신의 엄격한 계약으로 해석하고, stderr와 종료 코드는 함께 판단한다. 빈 stdout과 비 UTF-8 바이트도 이 계층에서는 손대지 않는다.
+- 강제 종료하면 안 되는 상대에 붙는 MCP stdio 호출자: 같은 실행 입력과 `Cooperative`로 `connect`한 뒤 아래 MCP 표면에 소유권을 넘긴다. MCP 초기화·개정 협상·도구 나열·호출은 `mcp`가, 도메인 응답의 해석은 호출자가 한다. 이 모듈의 줄 구분은 이 전송의 계약이며 실제 서버가 그것을 따른다고 검증한 것이 아니다.
+- ACP stdio 호출자(에이전트 백엔드): 실행할 때 `OwnedTree`를 명시한다. 요청 future와 `Events`를 동시에 구동하고, 상대 요청의 정책 판단 뒤 `respond`를 호출한다. 턴 취소 알림은 상위 계층이 명시적으로 `notify`한다. 턴 취소와 프로세스 정리는 다르다(피벗 전 에이전트 조사 T003의 관측).
 - `node.exe <entry.js>`는 `executable`에 절대 경로 node.exe, `args[0]`에 entry.js를 주는 같은 argv 규칙이다. node 실행, 어댑터 탐색과 사용자 MCP 상속 차단은 이번 검증에 포함하지 않는다.
 
 컴파일되는 호출 예와 시험 fixture는 `crates/hbs_rpc/tests/contract.rs`, `tests/transport.rs`, `tests/support/`에 있다. 별도 런타임을 제품에 추가하지 않는다. 제품 호출자는 gpui 실행기에서 future/stream을 기다릴 수 있고, 테스트만 futures executor를 쓴다.
@@ -66,11 +68,11 @@ stderr는 원문 바이트 조각으로만 전달하며 내용을 해석하지 �
 
 실행 파일은 절대 경로의 `.exe` 파일만 받는다. 대소문자와 무관하게 `.cmd`/`.bat`를 먼저 구분해 거절한다. 상대 경로, 이름만 있는 값, 다른 확장자, 없는 파일과 존재하지 않는 CWD도 실행 전에 거절한다. CWD 역시 절대 경로여야 한다. 거절에는 입력 경로가 그대로 있다. 실행 파일을 PATH나 다른 위치에서 찾지 않는다.
 
-`std::process::Command::args`에 각 인자를 전달한다. 셸 문자열, raw_arg, shell 실행 표면이 없다. Windows에서는 항상 `CREATE_NO_WINDOW`를 사용한다. 한글·공백·BMP 밖 문자 경로와 인자를 대역으로 확인했다. 경로를 원문으로 보관하되 Windows의 `current_exe/current_dir` 반환에는 verbatim 접두사 `\\?\`가 생략될 수 있다.
+`std::process::Command::args`에 각 인자를 전달한다. 셸 문자열, raw_arg, shell 실행 표면이 없다. Windows에서는 항상 `CREATE_NO_WINDOW`를 사용한다. 한글·공백·BMP 밖 문자 경로와 인자를 시험 상대로 확인했다. 경로를 원문으로 보관하되 Windows의 `current_exe/current_dir` 반환에는 verbatim 접두사 `\\?\`가 생략될 수 있다.
 
 `InheritAndOverride`는 부모 환경을 상속하고 호출자가 명시한 쌍을 더하거나 덮는다. `ExplicitOnly`는 `env_clear` 후 주어진 쌍만 설정한다. 이 계층이 추가하거나 삭제하는 고정 변수는 **없다**. 환경 변수 조회 API를 사용하지 않는다. 빈 이름, 이름의 `=`, 이름/값의 NUL은 `InvalidEnvironment`다. 값은 비밀일 수 있어 오류 내용에 넣지 않는다. 중복 이름과 Windows의 이름 대소문자 처리는 `Command`의 환경 처리 규칙을 따른다.
 
-Windows 11/MSVC 시험에서 `ExplicitOnly` 자식에게 보인 환경은 전달한 `RPC_FIXTURE_MODE=echo`, `RPC_FIXTURE_한글=값 🦀 공백` **두 쌍뿐**이었다. Windows나 Rust가 별도 변수를 추가한 것은 관측하지 않았다. 테스트는 그 밖의 이름이 하나라도 나타나면 실패한다. 상속 시험은 가짜 변수만 가진 부모 대역으로부터 상속과 덮어쓰기를 확인하며 사용자 환경 값을 기록하지 않는다.
+Windows 11/MSVC 시험에서 `ExplicitOnly` 자식에게 보인 환경은 전달한 `RPC_FIXTURE_MODE=echo`, `RPC_FIXTURE_한글=값 🦀 공백` **두 쌍뿐**이었다. Windows나 Rust가 별도 변수를 추가한 것은 관측하지 않았다. 테스트는 그 밖의 이름이 하나라도 나타나면 실패한다. 상속 시험은 가짜 변수만 가진 부모 시험 상대로부터 상속과 덮어쓰기를 확인하며 사용자 환경 값을 기록하지 않는다.
 
 ## 두 종료 정책
 
@@ -81,7 +83,7 @@ Windows 11/MSVC 시험에서 `ExplicitOnly` 자식에게 보인 환경은 전달
 | `terminate` | `ForceForbidden`, 프로세스·연결 유지 | 소유 Job 구성원을 핸들로 고정해 종료·대기하고 빈 Job을 확인한 뒤, 자식 wait와 IO worker 회수 |
 | 자식의 정상 종료 | 그 프로세스의 종료를 관측. 다른 프로세스는 건드리지 않음 | 남아 있는 Job 구성원도 종료·회수한 뒤 완료 |
 | Connection 해제 / run future 취소 | stdin 소유권 해제 요청. kill 호출 없음 | 마지막 비상속 Job 핸들을 놓으면 트리 종료 |
-| 애플리케이션 정상·비정상 종료 | OS가 부모 핸들을 닫을 뿐, 트리 종료 정책 없음 | OS가 Job 핸들을 닫아 트리 종료. Drop을 생략한 대역의 process exit로 검증 |
+| 애플리케이션 정상·비정상 종료 | OS가 부모 핸들을 닫을 뿐, 트리 종료 정책 없음 | OS가 Job 핸들을 닫아 트리 종료. Drop을 생략한 시험 상대의 process exit로 검증 |
 | 깨진 입력/IO 오류/호출자 panic | 프로세스를 강제 종료하지 않음 | 전송 오류는 별도이며, 소유 핸들을 놓으면 위 정리 정책 적용 |
 
 Job은 breakaway를 허용하지 않고 비상속 핸들로 보유한다. 일반 CreateProcess 계열로 생긴 자손의 Job 상속을 이용한다. 프로세스 이름 검색·전체 프로세스 종료·창 열거가 없다. 최초 스레드 핸들을 Command가 제공하지 않아 ToolHelp 스레드 목록에서 **막 띄운 정지 상태 PID**의 스레드만 선택해 재개한다. Job 등록 또는 재개 실패 때만, 아직 실행되지 않은 OwnedTree 자식을 회수한다. Cooperative 실행은 이 분기에 들어가지 않는다.
@@ -90,11 +92,11 @@ Job은 breakaway를 허용하지 않고 비상속 핸들로 보유한다. 일반
 
 Job 조회의 배정 수와 실제 반환 PID 수를 같은 값으로 간주하지 않는다(T020 추가 1, 기준 21). 성공한 조회가 `assigned > 0, returned = 0`이면 `Changing`으로 구분한다. 이것은 정리 오류도 완료도 아니며, `yield_now`로 스케줄링 기회를 준 뒤 다시 조회한다. 고정 주기·sleep·타임아웃·시계에 따른 분기·메시지 재전송은 없고 진행 중인 종료 순회에서만 한다. 두 수가 모두 0인 성공 결과에서만 완료로 표시한다. 반환 PID가 하나 있으면 배정 수와 무관하게 그 PID를 처리한다. `ERROR_MORE_DATA`는 PID 한 개가 실제 반환된 경우만 부분 목록으로 사용하고 나머지 OS 실패를 삼키지 않는다. 변동이 계속되면 종료 순회 역시 계속되며 종료 시간의 상한은 없다.
 
-T020 리뷰어의 별도 탐침에서는 자연 종료 200회 중 166회, 강제 종료 200회 중 171회(합계 400회 중 337회)에 `Changing`이 나왔다. 모두 해당 프로세스의 종료 신호 뒤였고, 모두 바로 다음 조회에서 `(0, 0)`으로 끝났다(연속 최대 한 번, 관측 지속 시간 1 µs 미만). 아래 개발자의 기존 64회 관측과 표본·조회 시점이 다르므로 발생률을 일반화하지 않는다. OS 보장도 아니다. 이 상태 동안 정리 스레드는 `yield_now` 뒤 쉬지 않고 재조회하며 CPU를 사용한다. 상태가 끝나지 않으면 정리도 완료되지 않는다. T026은 이 설명만 추가하고 종료 동작은 바꾸지 않았다.
+T020 검토 때의 별도 탐침에서는 자연 종료 200회 중 166회, 강제 종료 200회 중 171회(합계 400회 중 337회)에 `Changing`이 나왔다. 모두 해당 프로세스의 종료 신호 뒤였고, 모두 바로 다음 조회에서 `(0, 0)`으로 끝났다(연속 최대 한 번, 관측 지속 시간 1 µs 미만). 아래의 기존 64회 관측과 표본·조회 시점이 다르므로 발생률을 일반화하지 않는다. OS 보장도 아니다. 이 상태 동안 정리 스레드는 `yield_now` 뒤 쉬지 않고 재조회하며 CPU를 사용한다. 상태가 끝나지 않으면 정리도 완료되지 않는다. T026은 이 설명만 추가하고 종료 동작은 바꾸지 않았다.
 
-T026의 직접 관측(2026-11-17): 자기 시험 실행 파일만 Job에 넣고 조회한 자연 종료 40회 중 38회, 정지 상태의 자기 대역을 종료한 40회 중 31회에서 나타났다. 69회 모두 종료 신호 뒤였고 중간 상태는 한 번의 조회뿐, 다음 조회는 빈 Job이었다. 이 탐침은 sleep·시간 제한 없이 진행했고 시간 자체는 측정하지 않았다. 작은 대역 표본의 관측이며 장시간 커널 정리나 일반 프로세스에 대한 보장이 아니다.
+T026의 직접 관측(2026-11-17): 자기 시험 실행 파일만 Job에 넣고 조회한 자연 종료 40회 중 38회, 정지 상태의 자기 시험 상대를 종료한 40회 중 31회에서 나타났다. 69회 모두 종료 신호 뒤였고 중간 상태는 한 번의 조회뿐, 다음 조회는 빈 Job이었다. 이 탐침은 sleep·시간 제한 없이 진행했고 시간 자체는 측정하지 않았다. 작은 시험 상대 표본의 관측이며 장시간 커널 정리나 일반 프로세스에 대한 보장이 아니다.
 
-근거: Microsoft [PID 목록 구조체](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_basic_process_id_list)는 배정 수와 실제 반환 수를 따로 정의하고, [조회 함수](https://learn.microsoft.com/en-us/windows/win32/api/jobapi2/nf-jobapi2-queryinformationjobobject)는 성공 여부를 반환한다. 종료 중 두 필드가 일치한다는 보장은 문서에서 확인하지 못했다. 직접 관측에서는 정상 종료 64회 중 한 번 `success, assigned=1, returned=0`을 보았고 그때 해당 프로세스의 종료 핸들은 이미 signaled였다. 따라서 이전의 `missing process identifier`는 OS 실패가 아니라 제품의 잘못된 추론이었다. Job 내부 갱신 순서·불일치 지속 시간은 확정하지 않는다. `changing_membership_is_neither_an_error_nor_completion`은 관측한 응답을 정리 루프에 세 번 주입한 뒤 실제 정지 대역을 종료·회수하는 결정적 회귀 시험이다. 자연 발생을 강제하는 OS API가 없어 관측 자체를 항상 재현하는 단정은 넣지 않았다.
+근거: Microsoft [PID 목록 구조체](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_basic_process_id_list)는 배정 수와 실제 반환 수를 따로 정의하고, [조회 함수](https://learn.microsoft.com/en-us/windows/win32/api/jobapi2/nf-jobapi2-queryinformationjobobject)는 성공 여부를 반환한다. 종료 중 두 필드가 일치한다는 보장은 문서에서 확인하지 못했다. 직접 관측에서는 정상 종료 64회 중 한 번 `success, assigned=1, returned=0`을 보았고 그때 해당 프로세스의 종료 핸들은 이미 signaled였다. 따라서 이전의 `missing process identifier`는 OS 실패가 아니라 제품의 잘못된 추론이었다. Job 내부 갱신 순서·불일치 지속 시간은 확정하지 않는다. `changing_membership_is_neither_an_error_nor_completion`은 관측한 응답을 정리 루프에 세 번 주입한 뒤 실제 정지 시험 상대를 종료·회수하는 결정적 회귀 시험이다. 자연 발생을 강제하는 OS API가 없어 관측 자체를 항상 재현하는 단정은 넣지 않았다.
 
 `OwnedTree`도 완료 시간의 상한을 보장하지 않는다. 순회 중 아직 차례가 오지 않은 구성원은 계속 실행하며 새 프로세스를 만들 수 있다. Job 목록 순서를 보장하지 않으므로, 구성원이 계속 생기는 트리에서는 빈 Job에 도달하지 못해 `terminate`·`wait`·`run`이 끝나지 않고 남은 트리가 계속 실행될 수 있다. 또한 프로세스 종료는 커널의 미완료 IO 정리가 끝나야 신호가 되므로 OS 종료 대기가 남을 수 있다.
 
@@ -146,7 +148,7 @@ Windows 외 OS를 컴파일 단계에서 막지 않는다. `Cooperative`는 표�
 
 요청 ID는 연결마다 문자열 `rpc:1`, `rpc:2`, ... 순서다. 정상 응답, 오류 응답, future 포기 뒤에도 다시 쓰지 않는다. 완료 ID 집합을 무한히 보관하지 않고 단조 카운터와 미완료 목록으로 늦은/중복 응답을 구분한다. 문자열과 숫자 id를 강제 변환하지 않는다.
 
-이 계층에는 재시도·재전송·재연결·타이머가 없다. 부분 쓰기 실패도 메시지를 처음부터 보내지 않는다. 요청 future를 포기하는 일은 원격 취소 요청이 아니다. 전송 완료를 확인하지 못한 요청은 성공·오류 응답과 다른 `NoResponse`이며, 도메인의 결과 불명 판정·조회 복구는 상위 계층의 일이다(I7, 문서 04 §5 L78).
+이 계층에는 재시도·재전송·재연결·타이머가 없다. 부분 쓰기 실패도 메시지를 처음부터 보내지 않는다. 요청 future를 포기하는 일은 원격 취소 요청이 아니다. 전송 완료를 확인하지 못한 요청은 성공·오류 응답과 다른 `NoResponse`이며, 그 결과를 어떻게 확인하고 복구할지는 상위 계층의 일이다(I7).
 
 ## 수용 기준과 증거
 
@@ -155,9 +157,9 @@ Windows 외 OS를 컴파일 단계에서 막지 않는다. `Cooperative`는 표�
 | 기준 | 상태 | 증거 |
 |---|---|---|
 | 1 argv/특수 문자/entry 인자 | 이번에 테스트로 보임 | `argv_unicode_environment_and_hidden_console` |
-| 2 한글·공백 실행 경로/CWD | 이번에 테스트로 보임 | 같은 시험, 대역 exe를 target 하위로 복사 |
+| 2 한글·공백 실행 경로/CWD | 이번에 테스트로 보임 | 같은 시험, 시험 상대 exe를 target 하위로 복사 |
 | 3 실행 전 경로 거절 | 이번에 테스트로 보임 | `rejects_launch_before_spawn_and_keeps_original_paths` |
-| 4 콘솔 없음 | 이번에 테스트로 보임 | argv 시험의 대역 자신 GetConsoleWindow=null, `both_policies_isolate_a_windowless_console_with_inheritance_control`. 창 없는 전용 콘솔을 가진 부모 대역에서 플래그 없는 자식은 콘솔을 공유함을 대조하고, 두 실제 실행 정책의 자식은 각자 독립된 콘솔과 GetConsoleWindow=null임을 확인 |
+| 4 콘솔 없음 | 이번에 테스트로 보임 | argv 시험의 시험 상대 자신 GetConsoleWindow=null, `both_policies_isolate_a_windowless_console_with_inheritance_control`. 창 없는 전용 콘솔을 가진 부모 시험 상대에서 플래그 없는 자식은 콘솔을 공유함을 대조하고, 두 실제 실행 정책의 자식은 각자 독립된 콘솔과 GetConsoleWindow=null임을 확인 |
 | 5 환경 두 정책 | 이번에 테스트로 보임 | argv 시험과 `inherited_environment_preserves_and_overrides` |
 | 6 stdout/stderr 분리 | 이번에 테스트로 보임 | `captures_bytes_stderr_numeric_exit_and_true_empty_output`, `rpc_stderr_is_separate_and_complete` |
 | 7 끝까지 실행/빈 출력/임의 바이트/종료 코드 | 이번에 테스트로 보임 | capture 시험, 4와 0xffffffff 원래 값, `capture_limit_is_explicit_and_drains_the_source` |
@@ -166,24 +168,24 @@ Windows 외 OS를 컴파일 단계에서 막지 않는다. `Cooperative`는 표�
 | 10 숫자/모르는 필드/error 보존 | 이번에 테스트로 보임 | duplex 시험, `raw_message_is_the_lossless_extension_surface`, pretty payload 단위 시험 |
 | 11 잘못된 입력 구분 | 이번에 테스트로 보임 | `malformed_input_is_visible_and_connection_continues`, parser 단위 시험 |
 | 12 길이/CRLF/LF | 이번에 테스트로 보임 | `bounded_frames_and_endings`, `oversized_line_and_unread_events_are_bounded_and_fatal` |
-| 13 재전송 없음 | 이번에 테스트로 보임 | `requests_are_sent_once_and_dropping_wait_does_not_send_cancel`, `write_failure_ends_pending_without_retry`, 대역의 수신 journal |
+| 13 재전송 없음 | 이번에 테스트로 보임 | `requests_are_sent_once_and_dropping_wait_does_not_send_cancel`, `write_failure_ends_pending_without_retry`, 시험 상대의 수신 journal |
 | 14 EOF와 마지막 응답 | 이번에 테스트로 보임 | `all_pending_finish_on_stdout_eof_before_process_exit`, stdout-close/reordered 시험 |
 | 15 future 포기가 취소를 보내지 않음 | 이번에 테스트로 보임 | requests-once 시험에서 수신 journal 전체 대조 |
 | 16 실행 시 두 종류 | 이번에 테스트로 보임 | 종료·capture 취소 시험들 |
 | 17 소유 트리 종료/drop/호스트 종료 | 이번에 테스트로 보임 | `owned_tree_explicit_drop_and_owner_process_exit_reap_descendants`, `owned_root_exit_reaps_stdout_holding_descendant_before_wait_and_ended`, `owned_capture_reaps_stdout_holding_descendant_on_root_exit`. 완료 포트 없는 빈 Job도 단위 시험으로 확인 |
 | 18 강제 종료 금지 | 이번에 테스트로 보임 | `cooperative_close_drop_and_caller_unwind_never_force_termination`, oversized/write-failure/stdout-close 시험, `cancelling_capture_future_obeys_the_launch_policy` |
 | 19 정상 종료 | 이번에 테스트로 보임 | `close_stdin` 뒤 `wait`와 code=0 대조 |
-| 20 남은 대역 없음 | 이번에 테스트로 보임 | Fixture Drop, 소유 Job 구성원 종료 대기와 빈 목록 확인, 직접 받은 PID의 프로세스 핸들에 대한 종료 사건. 이름 검색 없음 |
-| 21 대역은 제품에서 제외 | 이번에 테스트로 보임 및 빌드 확인 | 대역은 integration test 내부. Cargo bin/example/feature/build script 없음. release 라이브러리 및 패키지 target 확인은 보고서 |
-| 22 허용 의존과 gate | 이번에 테스트로 보임 및 gate 확인 | Cargo manifest/lock, 보고서의 normal tree·라이선스 |
+| 20 남은 시험 상대 없음 | 이번에 테스트로 보임 | Fixture Drop, 소유 Job 구성원 종료 대기와 빈 목록 확인, 직접 받은 PID의 프로세스 핸들에 대한 종료 사건. 이름 검색 없음 |
+| 21 시험 상대는 제품에서 제외 | 이번에 테스트로 보임 및 빌드 확인 | 시험 상대는 integration test 내부. Cargo bin/example/feature/build script 없음. release 라이브러리 및 패키지 target 확인은 T014 작업 기록 |
+| 22 허용 의존과 gate | 이번에 테스트로 보임 및 gate 확인 | Cargo manifest/lock, T014 작업 기록의 normal tree·라이선스 |
 | 23 비동기 대기 | 이번에 테스트로 보임 | 모든 transport 시험의 future/stream 대기. capture future 취소는 waker로 전달 |
 | 24 설명 문서 | 이번 제안에 포함 | 이 문서와 컴파일되는 public surface/fixture |
 
-다음 작업: 실제 hilbench/에이전트/MCP/ACP 연결, node 실행, ACP 초기화·개정 협상, 사용자 MCP 상속 차단, 다른 OS 검증. MCP 초기화·개정 협상의 대역 검증은 아래 T020 절에 있다. 대역 통과는 실제 연동 완료가 아니다. HC-005·155·156이 가리키는 실제 전송·argv·인코딩 가정은 **연동 미검증**이다. 이 작업에서 hilbench에 대한 새 사실을 만들지 않았다.
+이 절이 보이지 않은 것: 실제 에이전트/MCP/ACP 연결, node 실행, ACP 초기화·개정 협상, 사용자 MCP 상속 차단, 다른 OS 검증. MCP 초기화·개정 협상의 시험 상대 검증은 아래 T020 절에 있다. 시험 상대 통과는 실제 상대와의 연결을 확인한 것이 아니다.
 
-## 대역 위치와 호출자가 가정하면 안 되는 것
+## 시험 상대 위치와 호출자가 가정하면 안 되는 것
 
-대역은 `tests/support/peer.rs`의 `support::peer::entry`이며 `tests/transport.rs`를 빌드한 Cargo test 실행 파일 자신이다. 실행 시 `--exact support::peer::entry --nocapture --quiet --`와 시험 전용 가짜 환경을 사용한다. libtest의 시작 두 줄도 `InvalidJson` 사건으로 대조하며 제품에서 숨기지 않는다. 별도 exe target을 추가하지 않아 제품에 링크되거나 설치 대상으로 선택될 실행 파일이 없다. 시험이 쓰는 파일은 해당 worktree의 `target/rpc-tests/`뿐이고 자손도 같은 대역뿐이다. 제품 라이브러리에 시험 환경 스위치가 없다.
+시험 상대는 `tests/support/peer.rs`의 `support::peer::entry`이며 `tests/transport.rs`를 빌드한 Cargo test 실행 파일 자신이다. 실행 시 `--exact support::peer::entry --nocapture --quiet --`와 시험 전용 가짜 환경을 사용한다. libtest의 시작 두 줄도 `InvalidJson` 사건으로 대조하며 제품에서 숨기지 않는다. 별도 exe target을 추가하지 않아 제품에 링크되거나 설치 대상으로 선택될 실행 파일이 없다. 시험이 쓰는 파일은 해당 worktree의 `target/rpc-tests/`뿐이고 자손도 같은 시험 상대뿐이다. 제품 라이브러리에 시험 환경 스위치가 없다.
 
 호출자는 응답이 반드시 온다거나 stdout이 JSON뿐이라고 가정하면 안 된다. stdin EOF가 자식 종료를 보장하지 않는다. 전송 오류·JSON-RPC 오류 응답·취소·도메인 실패를 같게 취급하지 않는다. 종료 코드나 result에 성공/PASS 뜻을 부여하지 않는다. 요청을 이 계층이 다시 보내 주지 않는다. 수신 사건을 소비하지 않고도 계속 요청을 쌓을 수 있다고 가정하지 않는다.
 
@@ -203,7 +205,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 
 ## MCP 클라이언트 (T020)
 
-`crates/hbs_rpc/src/mcp/`는 초기화, 전체 도구 목록 나열, 도구 하나 호출만 제공한다. 전송 바닥의 공개 의미와 종료 정책은 바꾸지 않는다. 실제 MCP 서버와의 연동은 **연동 미검증**이다. 도구의 의미, hilbench envelope 위치와 `ok`의 뜻은 이 계층에 없다(HC-077·164, Q-10).
+`crates/hbs_rpc/src/mcp/`는 초기화, 전체 도구 목록 나열, 도구 하나 호출만 제공한다. 전송 바닥의 공개 의미와 종료 정책은 바꾸지 않는다. 실제 MCP 서버와는 확인하지 않았다(시험 상대로만 검증했다). 도구의 의미와 도구 결과 안의 도메인 구조는 이 계층에 없다.
 
 ### 공개 표면과 사용 순서
 
@@ -220,13 +222,13 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 | `pid()`, `end_reason()` | 자신이 소유한 프로세스와 전송 종료 이유. 다른 프로세스 조회·종료는 없다 |
 | `McpClient::termination()` → `TerminationSignal` | 소유한 연결의 종료 신호를 그대로 전달한다. MCP 상태로 바꾸거나 사건 스트림에 합치지 않는다. future는 MCP 클라이언트·세션·프로세스의 소유권을 연장하지 않는다 |
 
-`hbs_hilbench` 호출 순서: 사용자가 확정한 실행 입력과 **Cooperative** 정책으로 `connect` → `McpClient::new` → `initialize` → 성공 뒤 `list_tools`/`call_tool` → `close`. `McpEvents`를 별도 실행기 작업 또는 응답 future와 함께 구동한다. 사건을 구동하지 않으면 서버가 ping 등의 답을 기다리는 동안 교착할 수 있다. 컴파일되는 사용 예는 `tests/mcp.rs`의 `Fixture`, `drive`, `accepted_revisions_order_raw_fields_and_tools`다. `McpClient`가 유일한 프로세스 소유자이고 사건·응답 future는 소유권을 갖지 않는다. 상위 계층은 받은 서버 설명·instructions·도구 annotations를 신뢰할 수 없는 외부 데이터로 다룬다.
+호출 순서: 호출자가 확정한 실행 입력과 종료 정책(강제 종료하면 안 되는 상대에는 **Cooperative**)으로 `connect` → `McpClient::new` → `initialize` → 성공 뒤 `list_tools`/`call_tool` → `close`. `McpEvents`를 별도 실행기 작업 또는 응답 future와 함께 구동한다. 사건을 구동하지 않으면 서버가 ping 등의 답을 기다리는 동안 교착할 수 있다. 컴파일되는 사용 예는 `tests/mcp.rs`의 `Fixture`, `drive`, `accepted_revisions_order_raw_fields_and_tools`다. `McpClient`가 유일한 프로세스 소유자이고 사건·응답 future는 소유권을 갖지 않는다. 상위 계층은 받은 서버 설명·instructions·도구 annotations를 신뢰할 수 없는 외부 데이터로 다룬다.
 
-초기화 오류 또는 초기화 future 포기는 그 세션의 초기화를 끝내고 stdin을 닫는다. 다시 초기화하거나 다른 개정으로 보내지 않는다. 초기화 응답을 소비한 뒤 실패를 확인하면 이후 사건 스트림도 새 응답을 보내지 않는다. 도구 future 포기는 원격 취소가 아니다. 도구 요청과 페이지 요청은 자동으로 재시도되지 않으며, 호출자가 새 API 호출을 하는 것은 별개의 명시적 요청이다. `close`와 future 포기에서 프로세스의 수명은 원래 T014 종료 정책을 따른다. 따라서 hilbench에는 반드시 Cooperative를 준다(I8, HB-1).
+초기화 오류 또는 초기화 future 포기는 그 세션의 초기화를 끝내고 stdin을 닫는다. 다시 초기화하거나 다른 개정으로 보내지 않는다. 초기화 응답을 소비한 뒤 실패를 확인하면 이후 사건 스트림도 새 응답을 보내지 않는다. 도구 future 포기는 원격 취소가 아니다. 도구 요청과 페이지 요청은 자동으로 재시도되지 않으며, 호출자가 새 API 호출을 하는 것은 별개의 명시적 요청이다. `close`와 future 포기에서 프로세스의 수명은 원래 T014 종료 정책을 따른다. 따라서 강제 종료하면 안 되는 상대에는 반드시 Cooperative를 준다(I8, HB-1).
 
 ### 개정과 규격 근거
 
-2026-11-17에 공식 페이지와 각 개정의 `schema.ts`를 직접 확인했다. 지시서에 동봉된 `mcp-spec-excerpts.md` 1~3절도 대조했다. 개정 상수·허용 목록·wire 메서드·메시지 구성·검증은 **`src/mcp/wire.rs` 한 곳**에 있다. 호출자는 개정별 분기를 하지 않는다. 같은 초기화 계열을 추가·제거할 때는 이 파일의 `ACCEPTED`와 필요한 wire 검증 정책을 수정하고 대역 계약 시험을 더한다. 새로운 계열은 그 파일의 wire 절차부터 별도로 설계해야 하며 목록에 문자열만 더해 지원한다고 주장하지 않는다.
+2026-11-17에 공식 페이지와 각 개정의 `schema.ts`를 직접 확인했다. T020 작업에 동봉된 규격 발췌(`mcp-spec-excerpts.md` 1~3절)도 대조했다. 개정 상수·허용 목록·wire 메서드·메시지 구성·검증은 **`src/mcp/wire.rs` 한 곳**에 있다. 호출자는 개정별 분기를 하지 않는다. 같은 초기화 계열을 추가·제거할 때는 이 파일의 `ACCEPTED`와 필요한 wire 검증 정책을 수정하고 시험 상대 계약 시험을 더한다. 새로운 계열은 그 파일의 wire 절차부터 별도로 설계해야 하며 목록에 문자열만 더해 지원한다고 주장하지 않는다.
 
 | 개정 | 판단과 근거 |
 |---|---|
@@ -305,13 +307,13 @@ JSON 아닌 줄·미지 알림·목록 변경/로그 알림은 기존 사건을 
 
 타임아웃·취소 알림·주기적 ping·재연결 권고는 ST-3과 접점 4.10에 따라 적용하지 않는다. 응답이 없으면 응답/전송 종료/호출자 포기까지 기다린다. [lifecycle](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle)의 stdio 종료 권고 중 stdin 닫기와 종료 대기만 쓰고, SIGTERM/SIGKILL은 I8·HB-1 때문에 적용하지 않는다. 프로세스가 EOF를 무시하면 종료 대기도 끝나지 않을 수 있다.
 
-2025-11-25 [basic/index](https://modelcontextprotocol.io/specification/2025-11-25/basic/index)의 JSON Schema 방언에 따른 검증 요구는 T020 매니저 결정 5에 따라 **검증을 할 때 선언된/기본 방언으로 한다**로 읽는다. 이 계층은 스키마를 원문으로 넘기고 인자·구조화 결과를 스키마로 검사하지 않는다. MUST를 검사기 구현 의무로 읽는 해석과는 차이가 있음을 명시한다.
+2025-11-25 [basic/index](https://modelcontextprotocol.io/specification/2025-11-25/basic/index)의 JSON Schema 방언에 따른 검증 요구는 T020의 결정 5에 따라 **검증을 할 때 선언된/기본 방언으로 한다**로 읽는다. 이 계층은 스키마를 원문으로 넘기고 인자·구조화 결과를 스키마로 검사하지 않는다. MUST를 검사기 구현 의무로 읽는 해석과는 차이가 있음을 명시한다.
 
-호출자는 응답이 반드시 오거나 도구 목록이 불변이라고 가정하면 안 된다. `isError`의 부재/false가 hilbench의 `ok` 또는 TC PASS를 뜻하지 않는다. 연결 성공은 문서 04 §3의 도구 존재를 보장하지 않는다(HC-095). 이 계층이 요청을 다시 보내거나 초기화 계열을 판별하지 않는다. 실제 개정·framing·서버 역방향 요청은 HC-163·192·193에 따라 연동 미검증이며, envelope 위치는 HC-164에 따라 상위 계층의 미검증 계약이다.
+호출자는 응답이 반드시 오거나 도구 목록이 불변이라고 가정하면 안 된다. `isError`의 부재/false가 도구의 도메인 성공이나 테스트 통과를 뜻하지 않는다. 연결 성공은 기대한 도구의 존재를 보장하지 않는다. 이 계층이 요청을 다시 보내거나 초기화 계열을 판별하지 않는다. 실제 서버의 개정·framing·서버 역방향 요청은 확인하지 않았다(시험 상대로만 검증했다).
 
-### 대역과 수용 기준
+### 시험 상대와 수용 기준
 
-대역은 `tests/mcp_support/peer.rs`, 컴파일되는 계약 fixture는 `tests/mcp.rs`다. Cargo integration test 실행 파일을 `peer::entry`로 선택하고 가짜 계획만 명시적 환경에 넘긴다. 제품의 bin/example/feature와 환경 스위치를 추가하지 않았다. 기록은 `target/mcp-tests/`에만 둔다. 기존 T014 시험은 수정하지 않았다.
+시험 상대는 `tests/mcp_support/peer.rs`, 컴파일되는 계약 fixture는 `tests/mcp.rs`다. Cargo integration test 실행 파일을 `peer::entry`로 선택하고 가짜 계획만 명시적 환경에 넘긴다. 제품의 bin/example/feature와 환경 스위치를 추가하지 않았다. 기록은 `target/mcp-tests/`에만 둔다. 기존 T014 시험은 수정하지 않았다.
 
 | T020 기준 | 시험/증거 |
 |---|---|
@@ -321,7 +323,7 @@ JSON 아닌 줄·미지 알림·목록 변경/로그 알림은 기존 사건을 
 | 7 | `tools_capability_empty_list_and_bad_arguments_are_explicit`, `pagination_has_cursor_page_tool_and_byte_bounds`: capability 없음, 빈 목록, cursor 반복과 세 한도 |
 | 8, 11 | `malformed_tool_envelopes_are_distinct_and_preserve_source`, `rpc_errors_and_no_response_never_become_tool_results`: 필수 필드·타입과 raw 오류, list/call의 EOF·비정상 종료 |
 | 12~13 | `server_requests_and_unrecognized_messages_are_visible_and_connection_continues`: 초기화 중 ping, 네 미지원 요청, 일반 로그 줄·세 알림, 계속 호출 |
-| 16~18 | integration test만으로 대역 제공, release 라이브러리 문자열 검사·normal dependency tree·기존 시험·gate는 T020 보고서에 기록 |
+| 16~18 | integration test만으로 시험 상대 제공, release 라이브러리 문자열 검사·normal dependency tree·기존 시험·gate는 T020 작업 기록에 있다 |
 | 19 | 이 절의 표면·규격·검증 경계·권고와 한계 |
 | 20 | 위 OwnedTree 설명과 호출자가 가정하면 안 되는 것. 구성원별 종료·중간 오류 뒤 상태 설명 |
-| 21 (추가 1) | `changing_membership_is_neither_an_error_nor_completion`, `partial_membership_and_real_query_errors_stay_distinct`. 정상 종료 관측, 기존 transport 파일 순차 반복 결과와 최종 gate는 보고서에 기록 |
+| 21 (추가 1) | `changing_membership_is_neither_an_error_nor_completion`, `partial_membership_and_real_query_errors_stay_distinct`. 정상 종료 관측, 기존 transport 파일 순차 반복 결과와 최종 gate는 T020 작업 기록에 있다 |
