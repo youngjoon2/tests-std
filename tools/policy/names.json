@@ -1,0 +1,30 @@
+{
+  "about": [
+    "Name scan for tools/gate.ps1 (stage 'scans'). Design chapter 12, stage 0, 'name scan targets'. The only exception is legacy/.",
+    "Every tracked and untracked non-ignored text file outside legacy/ is scanned, and so is every such file's path.",
+    "This file is the only file that may contain the terms, so the scan skips exactly this path ('exempt').",
+    "A term is 'text' (exact string), 'hex' (exact string written as UTF-8 hex, used for the old runner's name so that the name itself is written nowhere in the tree) or 'regex' (.NET syntax).",
+    "'case' is 'sensitive' or 'insensitive'.",
+    "'stageStubMarker' is the identifier of the typed 'not in this stage' error that skeleton code returns. 'gate.ps1 -Mode full -StageEnd' fails while it appears in any .rs file outside legacy/."
+  ],
+  "exempt": ["tools/policy/names.json"],
+  "terms": [
+    { "hex": "68696c62656e6368", "case": "insensitive", "why": "the old external runner's name (design D1); also covers the two deleted crate names" },
+    { "text": "SlotKey", "case": "sensitive", "why": "old vocabulary (design 12, stage 0)" },
+    { "text": "WindowTime", "case": "sensitive", "why": "old vocabulary (design 12, stage 0)" },
+    { "text": "window_time", "case": "sensitive", "why": "old vocabulary (design 12, stage 0)" },
+    { "regex": "(?<![A-Za-z0-9_])Sequence(?![A-Za-z0-9_])", "case": "sensitive", "why": "old CSV column name (design 12, stage 0)" },
+    { "regex": "(?<![A-Za-z0-9_])HC-[0-9]{3}(?![0-9])", "case": "sensitive", "why": "old assumption registry id (design 12, stage 0)" },
+    { "regex": "문서 0[1-5] ?§", "case": "sensitive", "why": "old handover document citation form (design 12, stage 0)" },
+    { "regex": "(?<![A-Za-z0-9_])doc(?:ument)?s? ?0[1-5](?![0-9])", "case": "insensitive", "why": "old handover document citation form, English (design 12, stage 0)" },
+    { "regex": "docs[\\\\/]0[1-5]_", "case": "insensitive", "why": "path of an old handover document (design 12, stage 0)" },
+    { "text": "assumed-contract", "case": "insensitive", "why": "old assumption registry document (design 12, stage 0)" },
+    { "text": "문서 명시", "case": "sensitive", "why": "old source label of the assumption registry (design 12, stage 0)" },
+    { "text": "연동 미검증", "case": "sensitive", "why": "old status label (design 12, stage 0)" },
+    { "text": "Studio 검사", "case": "sensitive", "why": "old source label (design 12, stage 0)" },
+    { "text": "MCP mock", "case": "insensitive", "why": "old source label (design 12, stage 0: mock wording)" },
+    { "text": "HW 결과", "case": "sensitive", "why": "old source label (design 12, stage 0)" },
+    { "text": "live 위치", "case": "sensitive", "why": "old source label (design 12, stage 0)" }
+  ],
+  "stageStubMarker": "NotInThisStage"
+}

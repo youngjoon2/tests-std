@@ -1,41 +1,56 @@
 #!/bin/sh
-# Ties each worktree to the branches it may commit on.
-# Source of truth: ops/hooks/pre-commit in the repository. The manager copies it to the shared
-# .git/hooks folder (see docs/process/setup.md). All worktrees share that folder.
+# Ties each worktree to the branches it may commit on (tools/README.md, "Worktrees and hook").
+# Source of truth: ops/hooks/pre-commit in the repository. Install it into the shared hooks folder
+# with: powershell -NoProfile -ExecutionPolicy Bypass -File ops\worktree.ps1 -Action Hook
+# All worktrees of the repository use that one hooks folder.
 #
-#   D:\hbstudio          -> main only            (manager)
-#   ...\dev-a .. ...\dev-d -> task/* only        (developers)
-#   ...\coord            -> coord only           (manager)
-#   ...\review, ...\review-2 -> no commits at all (each reviewer works on its own detached checkout)
+#   <main>                         (the integration tree, D:\hbstudio)  -> main only
+#   <main parent>\hbstudio-wt\coord                                       -> coord only
+#   <main parent>\hbstudio-wt\n<digits>, ...\g<digits>  (package lanes)   -> pkg/<id> only
+#   dev-a, dev-b, dev-c, dev-d, review, review-<n>  (pre-pivot, frozen)   -> no commits
+#   anything else                                                         -> refused
+# A detached HEAD is refused everywhere.
 
 top=$(git rev-parse --show-toplevel) || exit 1
+common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1
+gitdir=$(git rev-parse --path-format=absolute --git-dir) || exit 1
+branch=$(git symbolic-ref --quiet --short HEAD || echo "(detached HEAD)")
 name=$(basename "$top")
-branch=$(git symbolic-ref --quiet --short HEAD || echo "(detached)")
+parent=$(basename "$(dirname "$top")")
 
-ok=0
+refuse() {
+  echo "pre-commit: $1" >&2
+  echo "pre-commit: see tools/README.md, section 'Worktrees and hook'." >&2
+  exit 1
+}
+
+if [ "$gitdir" = "$common" ]; then
+  # The main working tree.
+  [ "$name" = "hbstudio" ] || refuse "unknown main tree '$top'; the integration tree is named hbstudio."
+  [ "$branch" = "main" ] || refuse "the integration tree commits only on main, not on '$branch'."
+  exit 0
+fi
+
 case "$name" in
-  hbstudio)
-    [ "$branch" = "main" ] && ok=1
-    ;;
-  dev-a|dev-b|dev-c|dev-d)
-    case "$branch" in
-      task/*) ok=1 ;;
-    esac
-    ;;
-  coord)
-    [ "$branch" = "coord" ] && ok=1
-    ;;
-  review|review-2)
-    ok=0
-    ;;
-  *)
-    echo "pre-commit: unknown worktree '$name'. Known: hbstudio, dev-a, dev-b, dev-c, dev-d, coord, review, review-2." >&2
-    exit 1
+  dev-a|dev-b|dev-c|dev-d|review|review-[0-9]*)
+    refuse "worktree '$name' is a frozen pre-pivot worktree; no commits."
     ;;
 esac
 
-if [ "$ok" != "1" ]; then
-  echo "pre-commit: worktree '$name' must not commit on '$branch'. See docs/process/workflow.md." >&2
-  exit 1
-fi
+[ "$parent" = "hbstudio-wt" ] || refuse "worktree '$top' is not in the hbstudio-wt folder next to the integration tree."
+
+case "$name" in
+  coord)
+    [ "$branch" = "coord" ] || refuse "the coord worktree commits only on coord, not on '$branch'."
+    ;;
+  n[0-9]|n[0-9][0-9]|n[0-9][0-9][0-9]|g[0-9]|g[0-9][0-9]|g[0-9][0-9][0-9])
+    case "$branch" in
+      pkg/?*) ;;
+      *) refuse "package worktree '$name' commits only on pkg/<id> branches, not on '$branch'." ;;
+    esac
+    ;;
+  *)
+    refuse "unknown worktree '$name'. Known: coord, n<digits>, g<digits> (and the integration tree hbstudio)."
+    ;;
+esac
 exit 0

@@ -1,261 +1,721 @@
-# Gate for a checked-out task or trial merge. Run ops/env.ps1 in the caller first.
-# Example: powershell -NoProfile -ExecutionPolicy Bypass -File tools/gate.ps1
-#          -Brief D:/coord/tasks/T001-workspace-gate/brief.md
-# Review: use the trusted main copy with -Tree <review tree> -ChangeBase <main SHA>.
+# hbstudio gate. Run .\ops\env.ps1 in the calling shell first.
+#
+#   Package (core):   powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Mode core -Scope <scope.txt> [-Tree <path>]
+#   Workspace (full): powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Mode full [-StageEnd] [-Tree <path>]
+#
+# The last line printed is "[gate] PASS (...)" or "[gate] FAIL [<stage>]: <reason>"; the exit code
+# is 0 or 1 accordingly. Stages run cheapest first:
+#   inputs, toolchain, paths (core only), format, layers, scans, dependencies, clippy, tests.
+# Core mode lints and tests only the workspace crates that own changed files plus the scope's
+# "crate" entries; layers and scans always cover the whole tree. legacy\ is outside every stage
+# except paths, and no workspace crate may compile a file from it or depend on a package there
+# (layers: path packages and #[path]/include! targets; clippy: the compiler's dep-info). Clippy
+# runs twice: non-test targets with every relied-on lint forbidden (-F), then all targets with
+# the unwrap family denied (tests may allow it) and the disallowed-* lints still forbidden.
+# Policy, deny.toml and the scanner come from the repository that holds this script.
+# Every cargo step runs through tools\lib\tokens.ps1 (two shared build slots, two jobs, disk check,
+# CARGO_INCREMENTAL=0). Details: tools\README.md.
+#
+# Keep this file ASCII only: Windows PowerShell 5.1 reads a UTF-8 file without BOM as ANSI.
 [CmdletBinding()]
 param(
-    [string]$Brief,
+    [string]$Mode,
+    [string]$Scope,
     [string]$Tree = (Get-Location).Path,
-    [string]$ChangeBase
+    [switch]$StageEnd
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $script:Stage = 'inputs'
-$script:PolicyRoot = Split-Path -Parent $PSScriptRoot
+$script:StagesRun = New-Object 'Collections.Generic.List[string]'
+$script:ToolsRoot = $PSScriptRoot
+$script:PolicyRepo = Split-Path -Parent $PSScriptRoot
+$script:Utf8 = New-Object Text.UTF8Encoding($false)
+. (Join-Path $PSScriptRoot 'lib\tokens.ps1')
+
+# Protected set (fixed by the lead). Matched case-insensitively.
+$script:ProtectedPatterns = @('**/Cargo.toml', 'Cargo.lock', 'deny.toml', 'rust-toolchain.toml',
+    'rustfmt.toml', '**/clippy.toml', '.cargo/**', 'tools/**', 'ops/**', 'AGENTS.md', 'CLAUDE.md',
+    '.gitattributes', 'docs/process/**', 'docs/design/**', 'docs/adr/**')
 
 function Start-Stage([string]$Name) {
     $script:Stage = $Name
+    $script:StagesRun.Add($Name)
     Write-Host "[gate] START $Name"
 }
 
-function Invoke-Checked([string]$Program, [string[]]$Arguments) {
-    Write-Host ("> {0} {1}" -f $Program, ($Arguments -join ' '))
-    & $Program @Arguments | Out-Host
-    if ($LASTEXITCODE -ne 0) {
-        throw "$Program failed (exit $LASTEXITCODE)"
+function Stop-Gate([string[]]$Details, [string]$Summary) {
+    $shown = 0
+    foreach ($detail in $Details) {
+        if ($shown -ge 200) { Write-Host "[gate]   ... and $($Details.Count - $shown) more"; break }
+        Write-Host "[gate]   $detail"
+        $shown++
     }
+    throw $Summary
 }
 
-function Read-Command([string]$Program, [string[]]$Arguments) {
-    $lines = @(& $Program @Arguments)
-    if ($LASTEXITCODE -ne 0) {
-        throw "$Program $($Arguments -join ' ') failed (exit $LASTEXITCODE)"
-    }
+function Read-Git([string[]]$Arguments) {
+    $lines = @(& git -C $script:TreeRoot @Arguments)
+    if ($LASTEXITCODE -ne 0) { throw "git $($Arguments -join ' ') failed (exit $LASTEXITCODE)" }
     return ($lines -join "`n")
 }
 
+function Test-GitSucceeds([string[]]$Arguments) {
+    # Exit status only. PowerShell 5.1 turns redirected native stderr into error records, which
+    # would stop the script under ErrorActionPreference=Stop; relax it for this call.
+    $previous = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        & git -C $script:TreeRoot @Arguments 2>&1 | Out-Null
+        return ($LASTEXITCODE -eq 0)
+    } finally {
+        $ErrorActionPreference = $previous
+    }
+}
+
 function Get-GitPaths([string[]]$Arguments) {
-    $output = Read-Command 'git' (@('-C', $script:TreeRoot) + $Arguments)
+    $output = Read-Git $Arguments
     return @($output.Split([char]0) | Where-Object { $_.Length -gt 0 })
 }
 
-# Keep PowerShell 5.1 source ASCII while reading the Korean brief headings as UTF-8.
-function From-CodePoints([int[]]$Points) {
-    return -join @($Points | ForEach-Object { [char]$_ })
+function Invoke-GateCargo([string[]]$Arguments, [switch]$Capture) {
+    return Invoke-HbsCargo -Arguments $Arguments -LockDir $script:LockDir -Worktree $script:TreeRoot -Capture:$Capture
 }
 
-function Read-Patterns([string]$Text, [string]$Heading) {
-    $sections = @([regex]::Matches($Text, '(?m)^###[ \t]+' + [regex]::Escape($Heading) + '[ \t]*\r?$'))
-    if ($sections.Count -ne 1) { throw "Brief needs exactly one '### $Heading' section." }
-    $tail = $Text.Substring($sections[0].Index + $sections[0].Length)
-    $next = [regex]::Match($tail, '(?m)^#{1,3}[ \t]+')
-    if ($next.Success) { $tail = $tail.Substring(0, $next.Index) }
-    $patterns = @()
-    $none = From-CodePoints @(0xC5C6, 0xC74C)
-    foreach ($line in ($tail -split '\r?\n')) {
-        if ([string]::IsNullOrWhiteSpace($line)) { continue }
-        if ($line -notmatch '^-[ \t]+(?<path>\S+?)(?:[ \t]+\([^\r\n]*\))?[ \t]*$') {
-            throw "Invalid brief path entry in '$Heading': $line"
-        }
-        $pattern = $Matches.path.Trim('`').Replace('\', '/')
-        if ($pattern -eq $none) { $patterns += $none; continue }
-        if ($pattern -notmatch '^[A-Za-z0-9_.*?/-]+$' -or $pattern.StartsWith('/') -or
-            ($pattern -split '/') -contains '..' -or ($pattern -split '/') -contains '.' -or
-            $pattern.Contains('//') -or $pattern.Contains('***')) {
-            throw "Invalid repository-relative path glob: $pattern"
-        }
-        if ($pattern.EndsWith('/')) { $pattern += '**' }
-        $patterns += $pattern
+# ---- globs and scope ------------------------------------------------------------------------
+
+$script:GlobCache = @{}
+function Get-GlobRegex([string]$Pattern) {
+    if ($script:GlobCache.ContainsKey($Pattern)) { return $script:GlobCache[$Pattern] }
+    $regex = '^'
+    for ($i = 0; $i -lt $Pattern.Length; $i++) {
+        $c = $Pattern[$i]
+        if ($c -eq '*') {
+            if ($i + 1 -lt $Pattern.Length -and $Pattern[$i + 1] -eq '*') {
+                $i++
+                if ($i + 1 -lt $Pattern.Length -and $Pattern[$i + 1] -eq '/') { $i++; $regex += '(?:.*/)?' }
+                else { $regex += '.*' }
+            } else { $regex += '[^/]*' }
+        } elseif ($c -eq '?') { $regex += '[^/]' }
+        else { $regex += [regex]::Escape([string]$c) }
     }
-    if ($patterns.Count -eq 0) { throw "Brief section '$Heading' has no entries; use an explicit none entry." }
-    if ($patterns -contains $none) {
-        if ($patterns.Count -ne 1) { throw "The none entry cannot be combined with paths in '$Heading'." }
-        return @()
-    }
-    return $patterns
+    $regex += '$'
+    $script:GlobCache[$Pattern] = $regex
+    return $regex
 }
 
-function Matches-Glob([string]$Path, [string[]]$Patterns) {
+function Test-Glob([string]$Path, [string[]]$Patterns, [bool]$IgnoreCase) {
+    $options = [Text.RegularExpressions.RegexOptions]::CultureInvariant
+    if ($IgnoreCase) { $options = $options -bor [Text.RegularExpressions.RegexOptions]::IgnoreCase }
     foreach ($pattern in $Patterns) {
-        $regex = '^'
-        for ($i = 0; $i -lt $pattern.Length; $i++) {
-            $c = $pattern[$i]
-            if ($c -eq '*') {
-                if ($i + 1 -lt $pattern.Length -and $pattern[$i + 1] -eq '*') {
-                    $i++
-                    if ($i + 1 -lt $pattern.Length -and $pattern[$i + 1] -eq '/') {
-                        $i++
-                        $regex += '(?:.*/)?'
-                    } else { $regex += '.*' }
-                } else { $regex += '[^/]*' }
-            } elseif ($c -eq '?') { $regex += '[^/]' }
-            else { $regex += [regex]::Escape([string]$c) }
-        }
-        if ([regex]::IsMatch($Path, $regex + '$', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)) {
-            return $true
-        }
+        if ([regex]::IsMatch($Path, (Get-GlobRegex $pattern), $options)) { return $true }
     }
     return $false
 }
 
-function Check-SourceFormat {
-    $paths = @(Get-GitPaths @('ls-files', '-z', '--cached', '--others', '--exclude-standard') | Sort-Object -Unique)
-    foreach ($path in $paths) {
-        if ($path -notmatch '\.(rs|ps1|psm1|psd1|toml)$') { continue }
-        $full = Join-Path $script:TreeRoot $path
-        if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { continue }
-        if ((Get-Item -LiteralPath $full).Attributes -band [IO.FileAttributes]::ReparsePoint) {
-            throw "Source must not be a filesystem link: $path"
-        }
-        $bytes = [IO.File]::ReadAllBytes($full)
-        if ($bytes -contains [byte]13) { throw "LF required; CR byte found in source: $path" }
-        if ($path -match '\.ps(1|m1|d1)$' -and @($bytes | Where-Object { $_ -gt 127 }).Count -gt 0) {
-            throw "PowerShell 5.1 scripts must be ASCII: $path"
+function Test-Protected([string]$Path) { return (Test-Glob $Path $script:ProtectedPatterns $true) }
+
+function Read-ScopeFile([string]$Path) {
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    try {
+        $text = (New-Object Text.UTF8Encoding($false, $true)).GetString($bytes)
+    } catch {
+        throw "Scope file is not valid UTF-8: $Path"
+    }
+    if ($text.Length -gt 0 -and $text[0] -eq [char]0xFEFF) { $text = $text.Substring(1) }
+    $result = [pscustomobject]@{ Base = $null; Paths = @(); Protected = @(); Crates = @() }
+    $errors = @()
+    $seen = @{}
+    $lineNo = 0
+    foreach ($raw in ($text -split "`n")) {
+        $lineNo++
+        $line = $raw.TrimEnd("`r")
+        $hash = $line.IndexOf('#')
+        if ($hash -ge 0) { $line = $line.Substring(0, $hash) }
+        $line = $line.Trim()
+        if ($line.Length -eq 0) { continue }
+        $where = "scope line ${lineNo}"
+        $parts = @($line -split '\s+')
+        if ($parts.Count -ne 2) { $errors += "${where}: expected '<keyword> <value>', got '$line'"; continue }
+        $keyword = $parts[0]; $value = $parts[1]
+        $key = "$keyword $value"
+        if ($seen.ContainsKey($key)) { $errors += "${where}: duplicate entry '$key'"; continue }
+        $seen[$key] = $true
+        switch -CaseSensitive ($keyword) {
+            'base' {
+                if ($value -notmatch '^[0-9a-f]{40}$') { $errors += "${where}: base must be a full 40-digit lowercase commit id, got '$value'"; break }
+                if ($null -ne $result.Base) { $errors += "${where}: more than one base entry"; break }
+                $result.Base = $value
+            }
+            'path' {
+                $problem = Test-ScopeGlob $value
+                if ($problem) { $errors += "${where}: path '$value': $problem"; break }
+                if ($value.EndsWith('/')) { $value += '**' }
+                $result.Paths += $value
+            }
+            'protected' {
+                if ($value.IndexOfAny([char[]]@('*', '?')) -ge 0) { $errors += "${where}: protected '$value' must be an exact path, not a glob"; break }
+                $problem = Test-ScopeGlob $value
+                if ($problem) { $errors += "${where}: protected '$value': $problem"; break }
+                if ($value.EndsWith('/')) { $errors += "${where}: protected '$value' must name a file"; break }
+                if (-not (Test-Protected $value)) { $errors += "${where}: '$value' is not in the protected set; use a 'path' entry"; break }
+                $result.Protected += $value
+            }
+            'crate' {
+                if ($value -notmatch '^[A-Za-z0-9_-]+$') { $errors += "${where}: invalid crate name '$value'"; break }
+                $result.Crates += $value
+            }
+            default { $errors += "${where}: unknown keyword '$keyword'; expected base, path, protected or crate" }
         }
     }
+    if ($null -eq $result.Base -and -not ($errors -match 'more than one base')) { $errors += 'scope has no base entry; exactly one "base <40-hex commit>" is required' }
+    if ($result.Paths.Count -eq 0 -and $result.Protected.Count -eq 0) { $errors += 'scope authorizes no paths (no path or protected entry)' }
+    if ($errors.Count -gt 0) { Stop-Gate $errors "Scope file has $($errors.Count) error(s) (listed above): $Path" }
+    return $result
 }
 
-function Check-Architecture($Metadata) {
-    $pure = @('hbs_doc', 'hbs_catalog', 'hbs_plan', 'hbs_debug', 'hbs_script')
-    $devOnly = 'hbs_hilbench_double'
-    $devAllowed = @('hbs_hilbench', 'hbs_catalog')
-    $allowed = @{
-        hbs_doc = @(); hbs_catalog = @()
-        hbs_script = @('hbs_doc')
-        hbs_plan = @('hbs_doc', 'hbs_catalog'); hbs_debug = @('hbs_plan', 'hbs_doc', 'hbs_catalog')
-        hbs_rpc = $pure
-        hbs_hilbench = $pure + @('hbs_rpc'); hbs_agent = $pure + @('hbs_rpc', 'hbs_knowledge_mcp')
-        # Read-only knowledge IO: GPUI belongs to model/UI layers only.
-        hbs_knowledge_mcp = $pure + @('hbs_rpc')
-        # Model: all pure and IO modules; no UI modules or gpui_platform.
-        hbs_project = $pure + @('hbs_rpc', 'hbs_hilbench', 'hbs_agent', 'hbs_knowledge_mcp')
-        hbs_ui = @(); hbs_shell = @('hbs_ui')
-        hbstudio = $pure + @('hbs_project', 'hbs_ui', 'hbs_shell')
+function Test-ScopeGlob([string]$Value) {
+    if ($Value.Contains('\')) { return 'use forward slashes' }
+    if ($Value.StartsWith('/')) { return 'must be repository-relative (no leading slash)' }
+    if ($Value -match ':') { return 'must be repository-relative (no drive or colon)' }
+    if ($Value -match '[\x00-\x20\[\]\{\}]') { return 'contains whitespace, brackets or braces' }
+    if ($Value.Contains('//')) { return 'contains an empty segment' }
+    if ($Value.Contains('***')) { return "contains '***'" }
+    $segments = $Value.TrimEnd('/') -split '/'
+    if ($segments -contains '..' -or $segments -contains '.') { return "contains a '.' or '..' segment" }
+    return $null
+}
+
+# ---- tree files -----------------------------------------------------------------------------
+
+function Get-TreeFiles {
+    # Tracked and untracked non-ignored files that exist on disk, outside legacy/.
+    $paths = @(Get-GitPaths @('ls-files', '-z', '--cached', '--others', '--exclude-standard') | Sort-Object -Unique)
+    return @($paths | Where-Object {
+        -not $_.StartsWith('legacy/') -and (Test-Path -LiteralPath (Join-Path $script:TreeRoot $_) -PathType Leaf)
+    })
+}
+
+function Read-TextFile([string]$RelativePath) {
+    # Returns $null for binary files (NUL in the first 8000 bytes) and files over 8 MB.
+    $full = Join-Path $script:TreeRoot $RelativePath
+    $info = Get-Item -LiteralPath $full
+    if ($info.Length -gt 8MB) { return $null }
+    $bytes = [IO.File]::ReadAllBytes($full)
+    $limit = [Math]::Min($bytes.Length, 8000)
+    for ($i = 0; $i -lt $limit; $i++) { if ($bytes[$i] -eq 0) { return $null } }
+    return $script:Utf8.GetString($bytes)
+}
+
+function Get-LineNumber([string]$Text, [int]$Index) {
+    $line = 1
+    $at = $Text.IndexOf("`n")
+    while ($at -ge 0 -and $at -lt $Index) { $line++; $at = $Text.IndexOf("`n", $at + 1) }
+    return $line
+}
+
+# ---- format ---------------------------------------------------------------------------------
+
+function Test-SourceFormat([string[]]$Files) {
+    $errors = @()
+    foreach ($path in $Files) {
+        $lf = $path -match '\.(rs|toml|ps1|psm1|psd1|cs)$' -or $path -match '^tools/policy/' -or $path -match '^ops/hooks/'
+        if (-not $lf) { continue }
+        $full = Join-Path $script:TreeRoot $path
+        if ((Get-Item -LiteralPath $full).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            $errors += "source must not be a filesystem link: $path"
+            continue
+        }
+        $bytes = [IO.File]::ReadAllBytes($full)
+        if ($bytes -contains [byte]13) { $errors += "LF required; CR byte found: $path" }
+        if ($path -match '\.(ps1|psm1|psd1|cs)$' -and @($bytes | Where-Object { $_ -gt 127 }).Count -gt 0) {
+            $errors += "PowerShell 5.1 sources (and C# loaded by them) must be ASCII: $path"
+        }
     }
+    if ($errors.Count -gt 0) { Stop-Gate $errors "$($errors.Count) source format problem(s) (listed above)" }
+}
+
+# ---- policy ---------------------------------------------------------------------------------
+
+function Read-Json([string]$Path) {
+    return ([IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8) | ConvertFrom-Json)
+}
+
+function Expand-Names($Policy, $Names, [int]$Depth = 0) {
+    if ($Depth -gt 8) { throw 'Policy sets nest too deeply.' }
+    $out = @()
+    foreach ($name in @($Names)) {
+        if ($null -eq $name) { continue }
+        if ($name.StartsWith('@')) {
+            $set = $Policy.sets.PSObject.Properties[$name.Substring(1)]
+            if ($null -eq $set) { throw "Policy names unknown set '$name'." }
+            $out += Expand-Names $Policy $set.Value ($Depth + 1)
+        } else { $out += $name }
+    }
+    return @($out | Select-Object -Unique)
+}
+
+function Test-NameIn([string]$Name, [string[]]$Patterns) {
+    foreach ($pattern in $Patterns) { if ($Name -clike $pattern) { return $true } }
+    return $false
+}
+
+function Get-PolicyEntry($Policy, [string]$Name) {
+    $property = $Policy.crates.PSObject.Properties[$Name]
+    if ($null -eq $property) { return $null }
+    return $property.Value
+}
+
+function Get-AllowedDeps($Policy, [string]$Name) {
+    $entry = Get-PolicyEntry $Policy $Name
+    if ($entry.layer -eq 'pure') {
+        $tier = -1
+        for ($t = 0; $t -lt $Policy.pureOrder.Count; $t++) { if (@($Policy.pureOrder[$t]) -ccontains $Name) { $tier = $t } }
+        if ($tier -lt 0) { throw "Pure crate $Name is missing from pureOrder in the policy." }
+        $allowed = @()
+        for ($t = 0; $t -lt $tier; $t++) { $allowed += @($Policy.pureOrder[$t]) }
+        if ($entry.PSObject.Properties['extraDeps']) { $allowed += Expand-Names $Policy $entry.extraDeps }
+        return $allowed
+    }
+    if ($entry.PSObject.Properties['deps']) { return @(Expand-Names $Policy $entry.deps) }
+    return @()
+}
+
+# ---- layers ---------------------------------------------------------------------------------
+
+function Get-WorkspaceModel($Metadata) {
     $packages = @{}
     foreach ($package in $Metadata.packages) { $packages[$package.id] = $package }
-    $views = @(
-        foreach ($id in $Metadata.workspace_members) {
-            $name = $packages[$id].name
-            if ($name -cmatch '^hbs_view_.+$') {
-                $allowed[$name] = $pure + @('hbs_project', 'hbs_ui', 'hbs_shell')
-                $name
-            }
-        }
-    )
-    $allowed.hbstudio += $views
-    $ui = @('hbs_ui', 'hbs_shell', 'hbstudio') + $views
-    $zedSource = '^git\+https://github\.com/zed-industries/zed(?:\.git)?(?:[?#]|$)'
-    # Inspect the entire lock, not just the selected target graph. All Zed
-    # packages must share one resolved commit, without a second pinned hash here.
-    $lockText = [IO.File]::ReadAllText((Join-Path $script:TreeRoot 'Cargo.lock'))
-    $zedCommits = @(
-        foreach ($sourceLine in [regex]::Matches($lockText, '(?m)^source = "([^"]+)"\r?$')) {
-            $source = $sourceLine.Groups[1].Value
-            if ($source -cmatch $zedSource) {
-                if ($source -cnotmatch '#([0-9a-f]{40})$') {
-                    throw "Zed source: lock entry has no full resolved commit: $source"
-                }
-                $Matches[1]
-            }
-        }
-    ) | Sort-Object -Unique
-    if (@($zedCommits).Count -gt 1) {
-        throw "Zed source: all lock packages must use one commit; found $(@($zedCommits) -join ', ')."
-    }
-    $workspacePaths = @{}
-    foreach ($id in $Metadata.workspace_members) {
-        $path = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($packages[$id].manifest_path))
-        $workspacePaths[$path] = $packages[$id]
-    }
-    function Check-WorkspaceDependency($From, $To, [string]$Kind) {
-        if (-not $Kind) { $Kind = 'normal' }
-        if ($To.name -ceq $devOnly) {
-            throw "Dev-only rule 3: $($From.name) -> $($To.name) is forbidden for every dependency kind (normal, dev, build)."
-        }
-        if ($From.name -ceq $devOnly) {
-            if ($Kind -ne 'dev') {
-                throw "Dev-only rule 1: $($From.name) -> $($To.name) has a forbidden workspace $Kind dependency."
-            }
-            if ($devAllowed -cnotcontains $To.name) {
-                throw "Dev-only rule 2: $($From.name) -> $($To.name) is not an allowed workspace dev dependency."
-            }
-        } elseif ($allowed[$From.name] -notcontains $To.name) {
-            throw "Dependency direction: $($From.name) -> $($To.name) is not allowed (overview section 5)."
-        }
-    }
-    $nodes = @{}
-    foreach ($node in $Metadata.resolve.nodes) { $nodes[$node.id] = $node }
+    $members = @()
+    $byDir = @{}
     foreach ($id in $Metadata.workspace_members) {
         $package = $packages[$id]
-        if (-not $allowed.ContainsKey($package.name) -and $package.name -cne $devOnly) {
-            throw "Unclassified workspace module '$($package.name)'; approve its layer in the gate policy."
-        }
         $manifest = [IO.Path]::GetFullPath($package.manifest_path)
         if (-not $manifest.StartsWith($script:TreeRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
             throw "Workspace member is outside the inspected tree: $manifest"
         }
-        # Cargo omits dependencies on bin-only packages from resolve.nodes[].deps.
-        # Apply the same rules to declarations, matching actual path and package
-        # name so renamed dependencies and bin-only UI packages cannot bypass them.
-        foreach ($declaration in $package.dependencies) {
-            if (-not $declaration.PSObject.Properties['path'] -or -not $declaration.path) { continue }
-            $path = [IO.Path]::GetFullPath($declaration.path).TrimEnd('\', '/')
-            if ($workspacePaths.ContainsKey($path) -and $workspacePaths[$path].name -ceq $declaration.name) {
-                Check-WorkspaceDependency $package $workspacePaths[$path] $declaration.kind
+        $dir = [IO.Path]::GetDirectoryName($manifest)
+        $relative = $dir.Substring($script:TreeRoot.Length).TrimStart('\', '/').Replace('\', '/')
+        $member = [pscustomobject]@{ Name = $package.name; Package = $package; Dir = $dir; Rel = $relative }
+        $members += $member
+        $byDir[$dir.ToLowerInvariant()] = $member
+    }
+    return [pscustomobject]@{ Members = $members; ByDir = $byDir }
+}
+
+function Get-Edges($Model) {
+    # Workspace edges from manifest declarations (they include bin-only packages and every kind).
+    $edges = @{}
+    foreach ($member in $Model.Members) {
+        $list = @()
+        foreach ($decl in $member.Package.dependencies) {
+            if (-not $decl.PSObject.Properties['path'] -or -not $decl.path) { continue }
+            $dir = [IO.Path]::GetFullPath($decl.path).TrimEnd('\', '/').ToLowerInvariant()
+            if (-not $Model.ByDir.ContainsKey($dir)) { continue }
+            $target = $Model.ByDir[$dir]
+            if ($target.Name -cne $decl.name) { continue }
+            $kind = 'normal'
+            if ($decl.kind) { $kind = [string]$decl.kind }
+            $list += [pscustomobject]@{ To = $target.Name; Kind = $kind }
+        }
+        $edges[$member.Name] = $list
+    }
+    return $edges
+}
+
+function Find-Reach($Edges, [string]$Start, [string[]]$Targets, [string[]]$Via) {
+    # Returns the first path (array of names) from Start to any target, or $null.
+    $parent = @{ $Start = $null }
+    $queue = New-Object 'Collections.Generic.Queue[string]'
+    $queue.Enqueue($Start)
+    while ($queue.Count -gt 0) {
+        $node = $queue.Dequeue()
+        foreach ($edge in @($Edges[$node])) {
+            if ($null -eq $edge) { continue }
+            if ($node -cne $Start -and $edge.Kind -eq 'dev') { continue }
+            if ($parent.ContainsKey($edge.To)) { continue }
+            if (Test-NameIn $edge.To $Via) { continue }
+            $parent[$edge.To] = $node
+            if (Test-NameIn $edge.To $Targets) {
+                $path = @($edge.To)
+                $at = $node
+                while ($null -ne $at) { $path = @($at) + $path; $at = $parent[$at] }
+                return $path
+            }
+            if ($Edges.ContainsKey($edge.To)) { $queue.Enqueue($edge.To) }
+        }
+    }
+    return $null
+}
+
+function Test-Layers($Metadata, $Policy, $Model) {
+    $errors = @()
+    $zedSource = $Policy.zed.source
+    $zedDirect = @($Policy.zed.direct)
+    $devOnly = @(Expand-Names $Policy $Policy.devOnly)
+    $pureDevExternal = @($Policy.pureDevExternal)
+    $names = @($Model.Members | ForEach-Object { $_.Name })
+
+    # Zed: every lock package from the Zed repository uses one resolved commit.
+    $lockPath = Join-Path $script:TreeRoot 'Cargo.lock'
+    if (Test-Path -LiteralPath $lockPath) {
+        $lockText = [IO.File]::ReadAllText($lockPath)
+        $zedCommits = @(
+            foreach ($match in [regex]::Matches($lockText, '(?m)^source = "([^"]+)"\r?$')) {
+                $source = $match.Groups[1].Value
+                if ($source -cmatch $zedSource) {
+                    if ($source -cnotmatch '#([0-9a-f]{40})$') { $errors += "Zed source without a full resolved commit in Cargo.lock: $source" }
+                    else { $Matches[1] }
+                }
+            }
+        ) | Sort-Object -Unique
+        if (@($zedCommits).Count -gt 1) { $errors += "Zed packages in Cargo.lock use more than one commit: $(@($zedCommits) -join ', ')" }
+    }
+
+    # Path packages outside the workspace (legacy\ crates, vendored copies, anything beside the
+    # tree): clippy does not lint them and the scans do not read them, so no crate may use one.
+    # A [patch] entry with a path shows up here too. External crates come from a registry or git.
+    $prefix = $script:TreeRoot + [IO.Path]::DirectorySeparatorChar
+    foreach ($package in $Metadata.packages) {
+        if ($Metadata.workspace_members -ccontains $package.id) { continue }
+        if ($package.PSObject.Properties['source'] -and $package.source) { continue }
+        $dir = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($package.manifest_path))
+        $shown = $dir
+        if ($dir.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { $shown = $dir.Substring($prefix.Length).Replace('\', '/') }
+        $users = @(foreach ($member in $Model.Members) {
+            foreach ($decl in $member.Package.dependencies) {
+                if ($decl.PSObject.Properties['path'] -and $decl.path -and
+                    [IO.Path]::GetFullPath($decl.path).TrimEnd('\', '/') -ieq $dir) { $member.Name }
+            }
+        }) | Select-Object -Unique
+        $where = ''
+        if ($shown -match '^legacy(/|$)') { $where = ' under legacy/ (outside the workspace and every scan)' }
+        $usedBy = 'a [patch] or another package'
+        if (@($users).Count -gt 0) { $usedBy = (@($users) -join ', ') }
+        $errors += "path package $($package.name) ($shown)$where is not a workspace member; used by $usedBy. Only workspace members may be path dependencies: the gate neither lints nor scans other local packages"
+    }
+
+    $edges = Get-Edges $Model
+    foreach ($member in $Model.Members) {
+        $name = $member.Name
+        $entry = Get-PolicyEntry $Policy $name
+        if ($null -eq $entry) {
+            $errors += "workspace crate $name is not in tools/policy/layers.json; add it with its layer and deps (tools/README.md, 'Adding a crate')"
+            continue
+        }
+        $layer = [string]$entry.layer
+        $layerInfo = $Policy.layers.PSObject.Properties[$layer]
+        if ($null -eq $layerInfo) { $errors += "$name has unknown layer '$layer' in the policy"; continue }
+        $gpuiMode = [string]$layerInfo.Value.gpui
+        if ($entry.PSObject.Properties['gpui']) { $gpuiMode = [string]$entry.gpui }
+        $allowed = @(Get-AllowedDeps $Policy $name)
+
+        foreach ($edge in @($edges[$name])) {
+            if ($null -eq $edge) { continue }
+            if ($devOnly -ccontains $edge.To) {
+                if ($edge.Kind -ne 'dev') { $errors += "$name -> $($edge.To) ($($edge.Kind)): $($edge.To) is allowed only as a dev-dependency" }
+                continue
+            }
+            if ($allowed -cnotcontains $edge.To) {
+                $shown = 'none'
+                if ($allowed.Count -gt 0) { $shown = ($allowed -join ', ') }
+                $errors += "$name -> $($edge.To) ($($edge.Kind)) is not allowed; $name is $layer and may depend on: $shown"
             }
         }
-        foreach ($dependency in $nodes[$id].deps) {
-            $normal = @($dependency.dep_kinds | Where-Object { $null -eq $_.kind }).Count -gt 0
-            $target = $packages[$dependency.pkg]
-            $internal = $Metadata.workspace_members -contains $dependency.pkg
-            if ($internal) {
-                foreach ($depKind in $dependency.dep_kinds) {
-                    Check-WorkspaceDependency $package $target $depKind.kind
-                }
-                continue
+        foreach ($decl in $member.Package.dependencies) {
+            $isWorkspace = $false
+            if ($decl.PSObject.Properties['path'] -and $decl.path) {
+                $dir = [IO.Path]::GetFullPath($decl.path).TrimEnd('\', '/').ToLowerInvariant()
+                if ($Model.ByDir.ContainsKey($dir) -and $Model.ByDir[$dir].Name -ceq $decl.name) { $isWorkspace = $true }
             }
-            if ($target.source -cmatch $zedSource -and
-                @('gpui', 'gpui_platform') -cnotcontains $target.name) {
-                throw "Zed source: $($package.name) -> $($target.name) is not an approved direct dependency; only gpui and gpui_platform are allowed."
+            if ($isWorkspace) { continue }
+            $kind = 'normal'
+            if ($decl.kind) { $kind = [string]$decl.kind }
+            $dep = [string]$decl.name
+            $source = ''
+            if ($decl.PSObject.Properties['source'] -and $decl.source) { $source = [string]$decl.source }
+            if ($dep -cmatch '^gpui(?:_|$)') {
+                if ($gpuiMode -eq 'none') { $errors += "$name -> $dep ($kind): gpui belongs to model and UI crates and hbstudio ($name is $layer)" }
+                elseif ($dep -ceq 'gpui_platform' -and $gpuiMode -ne 'all') { $errors += "$name -> gpui_platform ($kind): the platform crate belongs to UI crates and hbstudio only" }
             }
-            if ($package.name -ceq $devOnly) {
-                if ($target.name -cmatch '^gpui(?:_|$)') {
-                    throw "Dev-only rule 4: $($package.name) -> $($target.name) is forbidden for every dependency kind (normal, dev, build); GPUI belongs to model/UI."
-                }
-                foreach ($depKind in $dependency.dep_kinds) {
-                    $kind = $depKind.kind
-                    if ($null -eq $kind) { $kind = 'normal' }
-                    if ($kind -ne 'dev' -and
-                        -not ($kind -eq 'normal' -and $target.name -ceq 'serde_json')) {
-                        throw "Dev-only rule 4: $($package.name) -> $($target.name) has a forbidden external $kind dependency."
-                    }
-                }
-                continue
+            if ($source -cmatch $zedSource -and $zedDirect -cnotcontains $dep) {
+                $errors += "$name -> $dep ($kind): only $($zedDirect -join ' and ') may be direct dependencies from the Zed repository"
             }
-            if ($target.name -cmatch '^gpui(?:_|$)') {
-                if ($ui -cnotcontains $package.name -and $package.name -cne 'hbs_project') {
-                    throw "R2: $($package.name) cannot depend on $($target.name); GPUI belongs to model/UI."
-                }
-                if ($target.name -ceq 'gpui_platform' -and $ui -cnotcontains $package.name) {
-                    throw "Zed source: $($package.name) cannot depend on gpui_platform; the platform dependency belongs to UI only (dependencies section 1)."
-                }
+            if ($layer -eq 'pure') {
+                if ($kind -ne 'dev') { $errors += "pure crate $name has an external $kind dependency: $dep" }
+                elseif ($pureDevExternal -cnotcontains $dep) { $errors += "pure crate $name has an external dev-dependency outside the policy list ($($pureDevExternal -join ', ')): $dep" }
             }
-            if ($normal -and $pure -contains $package.name) {
-                throw "R1: pure module $($package.name) has an external normal dependency: $($target.name) ($($target.id))"
+        }
+        if ($layer -eq 'pure') {
+            foreach ($target in $member.Package.targets) {
+                if (@($target.kind) -contains 'custom-build') { $errors += "pure crate $name has a build script; pure crates do no IO at build time either" }
+            }
+        }
+        $tests = @($member.Package.targets | Where-Object { @($_.kind) -contains 'test' })
+        $max = [int]$Policy.integrationTests.max
+        if ($tests.Count -gt $max -and @($Policy.integrationTests.exempt) -cnotcontains $name) {
+            $errors += "$name has $($tests.Count) integration test targets ($(@($tests | ForEach-Object { $_.name }) -join ', ')); the artifact policy allows $max per crate"
+        }
+    }
+
+    foreach ($rule in $Policy.reach) {
+        if ($rule.PSObject.Properties['onlyFrom']) {
+            $targets = @(Expand-Names $Policy $rule.to)
+            $only = @(Expand-Names $Policy $rule.onlyFrom)
+            foreach ($member in $Model.Members) {
+                if ((Test-NameIn $member.Name $only) -or (Test-NameIn $member.Name $targets)) { continue }
+                $path = Find-Reach $edges $member.Name $targets @()
+                if ($null -ne $path) { $errors += "$($rule.rule): $($path -join ' -> ')" }
+            }
+        } else {
+            $from = @(Expand-Names $Policy $rule.from)
+            $targets = @(Expand-Names $Policy $rule.to)
+            $via = @()
+            if ($rule.PSObject.Properties['via']) { $via = @(Expand-Names $Policy $rule.via) }
+            foreach ($member in $Model.Members) {
+                if (-not (Test-NameIn $member.Name $from)) { continue }
+                $path = Find-Reach $edges $member.Name $targets $via
+                if ($null -ne $path) { $errors += "$($rule.rule): $($path -join ' -> ')" }
             }
         }
     }
-    Write-Host "[gate] Architecture: $($Metadata.workspace_members.Count) workspace modules; R1, R2, dependency directions and Zed sources PASS"
+    return [pscustomobject]@{ Errors = $errors; Checked = $Model.Members.Count; Names = $names }
 }
 
-function Check-DependencyPolicy($Metadata) {
-    # cargo-deny 0.20.2's private.ignore tests publication restrictions without
-    # testing workspace membership. Make that distinction by exact Cargo ID in
-    # its input, not by name, source kind, or direct/transitive dependency status.
-    # Only this in-memory view changes: manifests, lock, licenses, sources and
-    # the complete resolved dependency graph remain untouched.
+function Test-ClippyConfig($Policy, $Model, [string[]]$Files) {
+    $errors = @()
+    if ($env:CLIPPY_CONF_DIR) { $errors += "CLIPPY_CONF_DIR is set ($env:CLIPPY_CONF_DIR); clippy must read the repository's clippy.toml files" }
+    $rootPath = Join-Path $script:TreeRoot 'clippy.toml'
+    if (-not (Test-Path -LiteralPath $rootPath)) { return @($errors + 'clippy.toml is missing at the repository root') }
+    $lines = @([IO.File]::ReadAllText($rootPath) -split "`n")
+    $begin = @(); $end = @()
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -match '^# BEGIN spawn-ban\b') { $begin += $i }
+        if ($lines[$i] -match '^# END spawn-ban\b') { $end += $i }
+    }
+    if ($begin.Count -ne 1 -or $end.Count -ne 1 -or $end[0] -lt $begin[0]) {
+        return @($errors + 'clippy.toml must contain exactly one "# BEGIN spawn-ban" ... "# END spawn-ban" block')
+    }
+    $expected = @()
+    $spawnEntries = @()
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($i -lt $begin[0] -or $i -gt $end[0]) { $expected += $lines[$i] }
+        elseif ($lines[$i] -match '^\s*\{ *path *=') { $spawnEntries += $lines[$i].TrimEnd() }
+    }
+    $expectedText = ($expected -join "`n").TrimEnd()
+    if ($spawnEntries.Count -eq 0) { $errors += 'the spawn-ban block of clippy.toml lists no entries' }
+
+    # Pure crates: a copy of tools/policy/clippy-pure.toml (design 11 rule 1, per-crate clippy
+    # lists). The template is the root file with the spawn-ban block replaced by a pure-ban block
+    # that keeps every spawn-ban entry.
+    $pureTemplate = Join-Path $script:ToolsRoot 'policy\clippy-pure.toml'
+    $pureText = $null
+    if (-not (Test-Path -LiteralPath $pureTemplate)) {
+        $errors += 'tools/policy/clippy-pure.toml is missing'
+    } else {
+        $pureLines = @([IO.File]::ReadAllText($pureTemplate) -split "`n")
+        $pureBegin = @(); $pureEnd = @()
+        for ($i = 0; $i -lt $pureLines.Count; $i++) {
+            if ($pureLines[$i] -match '^# BEGIN pure-ban\b') { $pureBegin += $i }
+            if ($pureLines[$i] -match '^# END pure-ban\b') { $pureEnd += $i }
+        }
+        if ($pureBegin.Count -ne 1 -or $pureEnd.Count -ne 1 -or $pureEnd[0] -lt $pureBegin[0]) {
+            $errors += 'tools/policy/clippy-pure.toml must contain exactly one "# BEGIN pure-ban" ... "# END pure-ban" block'
+        } else {
+            $outside = @(); $block = @()
+            for ($i = 0; $i -lt $pureLines.Count; $i++) {
+                if ($i -lt $pureBegin[0] -or $i -gt $pureEnd[0]) { $outside += $pureLines[$i] } else { $block += $pureLines[$i].TrimEnd() }
+            }
+            if (($outside -join "`n").TrimEnd() -cne $expectedText) {
+                $errors += 'tools/policy/clippy-pure.toml outside its pure-ban block must equal the root clippy.toml outside its spawn-ban block'
+            }
+            foreach ($entry in $spawnEntries) {
+                if ($block -cnotcontains $entry) { $errors += "tools/policy/clippy-pure.toml: the pure-ban block lacks the spawn-ban entry $($entry.Trim())" }
+            }
+            $pureText = ($pureLines -join "`n").TrimEnd()
+        }
+    }
+
+    $spawn = @(Expand-Names $Policy '@spawn')
+    $pure = @(Expand-Names $Policy '@pure')
+    $allowed = @('clippy.toml')
+    foreach ($member in $Model.Members) {
+        if ($pure -cnotcontains $member.Name) { continue }
+        $relative = 'clippy.toml'
+        if ($member.Rel) { $relative = $member.Rel + '/clippy.toml' }
+        $allowed += $relative
+        $full = Join-Path $script:TreeRoot $relative
+        if (-not (Test-Path -LiteralPath $full)) {
+            $errors += "$($member.Name) is pure, so $relative must exist: a copy of tools/policy/clippy-pure.toml"
+        } elseif ($null -ne $pureText -and ([IO.File]::ReadAllText($full)).TrimEnd() -cne $pureText) {
+            $errors += "$relative must equal tools/policy/clippy-pure.toml (clippy reads only the nearest clippy.toml)"
+        }
+    }
+    foreach ($member in $Model.Members) {
+        if ($spawn -cnotcontains $member.Name) { continue }
+        $relative = 'clippy.toml'
+        if ($member.Rel) { $relative = $member.Rel + '/clippy.toml' }
+        $allowed += $relative
+        $full = Join-Path $script:TreeRoot $relative
+        if (-not (Test-Path -LiteralPath $full)) {
+            $errors += "$($member.Name) may spawn processes, so $relative must exist: the root clippy.toml without the spawn-ban block"
+        } elseif (([IO.File]::ReadAllText($full)).TrimEnd() -cne $expectedText) {
+            $errors += "$relative must equal the root clippy.toml without the spawn-ban block (clippy reads only the nearest clippy.toml)"
+        }
+    }
+    foreach ($path in $Files) {
+        $leaf = ($path -split '/')[-1]
+        if (($leaf -eq 'clippy.toml' -or $leaf -eq '.clippy.toml') -and $allowed -notcontains $path) {
+            $errors += "unexpected clippy configuration $path; only the root, pure crates and crates allowed to spawn processes have one"
+        }
+    }
+    return $errors
+}
+
+function New-ApiRule($Spec) {
+    $rule = New-Object HbsGate.ApiRule
+    $rule.Name = [string]$Spec.name
+    $rule.Paths = [string[]]@($Spec.paths)
+    $rule.Macros = [string[]]@($Spec.macros)
+    $rule.Idents = [string[]]@($Spec.idents)
+    $rule.ForbidModuleImports = ([string]$Spec.moduleImports -eq 'forbid')
+    $rule.ForbidFfi = ([string]$Spec.ffi -eq 'forbid')
+    $rule.ForbidPathAttr = ($Spec.PSObject.Properties['pathAttr'] -and [string]$Spec.pathAttr -eq 'forbid')
+    return $rule
+}
+
+# Scanned .rs files per workspace crate (full paths, lower case). The clippy stage checks that
+# every .rs file a crate compiles is one of them.
+$script:ScannedFiles = @{}
+
+function Test-Api($Policy, $Model, [string[]]$Files) {
+    $errors = @()
+    $rsFiles = @($Files | Where-Object { $_.EndsWith('.rs') })
+    $dirs = @($Model.Members | Where-Object { $_.Rel } | ForEach-Object { $_.Rel + '/' })
+    $checked = 0
+    foreach ($member in $Model.Members) {
+        $prefix = ''
+        if ($member.Rel) { $prefix = $member.Rel + '/' }
+        $nested = @($dirs | Where-Object { $_ -ne $prefix -and $_.StartsWith($prefix) })
+        $own = @($rsFiles | Where-Object {
+            $file = $_
+            $file.StartsWith($prefix) -and -not (@($nested | Where-Object { $file.StartsWith($_) }).Count -gt 0) -and
+                -not $file.Substring($prefix.Length).StartsWith('target/')
+        })
+        $set = New-Object 'Collections.Generic.HashSet[string]'
+        foreach ($file in $own) { [void]$set.Add([IO.Path]::GetFullPath((Join-Path $script:TreeRoot $file)).ToLowerInvariant()) }
+        $script:ScannedFiles[$member.Name] = $set
+        if ($own.Count -eq 0) { continue }
+        $texts = [string[]]@($own | ForEach-Object { [IO.File]::ReadAllText((Join-Path $script:TreeRoot $_)) })
+        # Every crate: module files come from .rs files inside the crate (design 12 S0-2: legacy
+        # is outside the workspace; the scans must see all code a crate compiles).
+        foreach ($finding in [HbsGate.RustApi]::Sources([string[]]$own, $texts, $member.Rel)) { $errors += "$($member.Name): $($finding.ToString())" }
+        foreach ($spec in $Policy.api) {
+            $applies = @(Expand-Names $Policy $spec.appliesTo)
+            $except = @(Expand-Names $Policy $spec.except)
+            if (-not (Test-NameIn $member.Name $applies) -or (Test-NameIn $member.Name $except)) { continue }
+            $findings = [HbsGate.RustApi]::Check([string[]]$own, $texts, (New-ApiRule $spec))
+            foreach ($finding in $findings) { $errors += "$($member.Name): $($finding.ToString())" }
+        }
+        $checked++
+    }
+    return [pscustomobject]@{ Errors = $errors; Crates = $checked }
+}
+
+# ---- scans ----------------------------------------------------------------------------------
+
+function Get-NameMatchers($NamesPolicy) {
+    $matchers = @()
+    foreach ($term in $NamesPolicy.terms) {
+        $ignore = ([string]$term.case -eq 'insensitive')
+        $options = [Text.RegularExpressions.RegexOptions]::CultureInvariant
+        if ($ignore) { $options = $options -bor [Text.RegularExpressions.RegexOptions]::IgnoreCase }
+        if ($term.PSObject.Properties['regex']) { $pattern = [string]$term.regex }
+        elseif ($term.PSObject.Properties['hex']) {
+            $hex = [string]$term.hex
+            $bytes = New-Object byte[] ($hex.Length / 2)
+            for ($i = 0; $i -lt $bytes.Length; $i++) { $bytes[$i] = [Convert]::ToByte($hex.Substring(2 * $i, 2), 16) }
+            $pattern = [regex]::Escape($script:Utf8.GetString($bytes))
+        } else { $pattern = [regex]::Escape([string]$term.text) }
+        $matchers += [pscustomobject]@{ Regex = New-Object Text.RegularExpressions.Regex($pattern, $options); Why = [string]$term.why }
+    }
+    return $matchers
+}
+
+function Test-Scans([string[]]$Files, [bool]$ForbidStub) {
+    $names = Read-Json (Join-Path $script:ToolsRoot 'policy\names.json')
+    $exempt = @($names.exempt)
+    $matchers = Get-NameMatchers $names
+    $marker = [string]$names.stageStubMarker
+    $wire = @(Get-Content -LiteralPath (Join-Path $script:ToolsRoot 'policy\wire-fields.txt') -Encoding UTF8 |
+        ForEach-Object { ($_ -replace '#.*$', '').Trim() } | Where-Object { $_.Length -gt 0 })
+    $privateRules = @(
+        [pscustomobject]@{ Why = 'user-profile path (Users\<name>\)'; Regex = New-Object Text.RegularExpressions.Regex(
+            '(?<![A-Za-z0-9_.-])Users(?:\\\\|\\|/)+(?!(?:Public|Default|All Users|Default User)(?:\\|/))[A-Za-z0-9_][^\\/\r\n"''<>|*?%$]*?(?:\\\\|\\|/)',
+            [Text.RegularExpressions.RegexOptions]::IgnoreCase) }
+        [pscustomobject]@{ Why = 'AppData path'; Regex = New-Object Text.RegularExpressions.Regex(
+            '(?:\\\\|\\|/)AppData(?:\\\\|\\|/)', [Text.RegularExpressions.RegexOptions]::IgnoreCase) }
+    )
+    $nameErrors = @(); $wireErrors = @(); $privateErrors = @(); $stubHits = @()
+    $textCount = 0
+    foreach ($path in $Files) {
+        if ($exempt -notcontains $path) {
+            foreach ($matcher in $matchers) {
+                if ($matcher.Regex.IsMatch($path)) { $nameErrors += "${path}: file path contains a banned term ($($matcher.Why))" }
+            }
+        }
+        $text = Read-TextFile $path
+        if ($null -eq $text) { continue }
+        $textCount++
+        if ($exempt -notcontains $path) {
+            foreach ($matcher in $matchers) {
+                foreach ($match in $matcher.Regex.Matches($text)) {
+                    $nameErrors += "${path}:$(Get-LineNumber $text $match.Index): banned term ($($matcher.Why))"
+                }
+            }
+        }
+        foreach ($rule in $privateRules) {
+            foreach ($match in $rule.Regex.Matches($text)) {
+                $privateErrors += "${path}:$(Get-LineNumber $text $match.Index): $($rule.Why)"
+            }
+        }
+        if ($path.EndsWith('.rs')) {
+            if ($wire.Count -gt 0 -and -not $path.StartsWith('crates/hbs_wire/')) {
+                foreach ($finding in [HbsGate.RustApi]::WireFields($path, $text, [string[]]$wire)) { $wireErrors += $finding.ToString() }
+            }
+            $at = $text.IndexOf($marker, [StringComparison]::Ordinal)
+            while ($at -ge 0) {
+                $stubHits += "${path}:$(Get-LineNumber $text $at): stage-stub marker $marker"
+                $at = $text.IndexOf($marker, $at + $marker.Length, [StringComparison]::Ordinal)
+            }
+        }
+    }
+    Write-Host "[gate] Scans: $textCount text files outside legacy/; $($matchers.Count) banned terms; $($wire.Count) wire field names; stage-stub marker $marker found $($stubHits.Count) time(s)"
+    $errors = @()
+    if ($nameErrors.Count -gt 0) { $errors += @($nameErrors | ForEach-Object { "names: $_" }) }
+    if ($wireErrors.Count -gt 0) { $errors += @($wireErrors | ForEach-Object { "wire: $_" }) }
+    if ($privateErrors.Count -gt 0) { $errors += @($privateErrors | ForEach-Object { "private: $_" }) }
+    if ($ForbidStub -and $stubHits.Count -gt 0) { $errors += @($stubHits | ForEach-Object { "stage-end: $_" }) }
+    if ($errors.Count -gt 0) {
+        $parts = @()
+        if ($nameErrors.Count) { $parts += "$($nameErrors.Count) banned name(s)" }
+        if ($wireErrors.Count) { $parts += "$($wireErrors.Count) wire field(s) outside hbs_wire" }
+        if ($privateErrors.Count) { $parts += "$($privateErrors.Count) private path(s)" }
+        if ($ForbidStub -and $stubHits.Count) { $parts += "$($stubHits.Count) stage-stub marker(s) at stage end" }
+        Stop-Gate $errors (($parts -join ', ') + ' (listed above)')
+    }
+}
+
+# ---- dependencies ---------------------------------------------------------------------------
+
+function Test-DependencyPolicy($Metadata) {
+    # cargo-deny 0.20.2's private.ignore tests publication restrictions without testing
+    # workspace membership. Clear publication restrictions only for non-workspace package
+    # IDs, in an in-memory copy of the metadata; manifests and lock stay untouched.
+    foreach ($name in @('deny.exceptions.toml', '.deny.exceptions.toml', '.cargo/deny.exceptions.toml')) {
+        if (Test-Path -LiteralPath (Join-Path $script:TreeRoot $name)) { throw "Unapproved cargo-deny license exception file: $name" }
+    }
     $externalCount = 0
     foreach ($package in $Metadata.packages) {
         if ($Metadata.workspace_members -cnotcontains $package.id) {
@@ -267,107 +727,278 @@ function Check-DependencyPolicy($Metadata) {
     [void][IO.Directory]::CreateDirectory($target)
     $metadataPath = Join-Path $target ('gate-dependencies-' + [guid]::NewGuid().ToString('N') + '.json')
     try {
-        [IO.File]::WriteAllText($metadataPath, ($Metadata | ConvertTo-Json -Depth 100 -Compress),
-            (New-Object Text.UTF8Encoding($false)))
-        Write-Host "[gate] Licenses and sources: target x86_64-pc-windows-msvc; normal, build and dev dependencies; all features"
-        Write-Host "[gate] Metadata: $externalCount external packages before target filtering, not a checked-package count; publication restrictions cleared by exact Cargo IDs"
-        Invoke-Checked 'cargo' @('deny', '--manifest-path', (Join-Path $script:TreeRoot 'Cargo.toml'),
+        [IO.File]::WriteAllText($metadataPath, ($Metadata | ConvertTo-Json -Depth 100 -Compress), $script:Utf8)
+        Write-Host "[gate] Licenses and sources: target x86_64-pc-windows-msvc; normal, build and dev dependencies; all features; $externalCount external packages before target filtering"
+        [void](Invoke-GateCargo @('deny', '--manifest-path', (Join-Path $script:TreeRoot 'Cargo.toml'),
             '--metadata-path', $metadataPath, '--workspace', '--all-features', '--locked',
             '--target', 'x86_64-pc-windows-msvc',
-            '--config', (Join-Path $script:PolicyRoot 'deny.toml'), 'check', 'licenses', 'sources')
+            '--config', (Join-Path $script:PolicyRepo 'deny.toml'), 'check', 'licenses', 'sources'))
     } finally {
         if (Test-Path -LiteralPath $metadataPath) { Remove-Item -LiteralPath $metadataPath }
     }
 }
 
-function Check-ChangedPaths([string]$Base, [string[]]$Allowed, [string[]]$ProtectedAllowed) {
-    $paths = @(
-        Get-GitPaths @('diff', '--name-only', '--no-renames', '-z', $Base, 'HEAD', '--')
-        Get-GitPaths @('diff', '--name-only', '--no-renames', '-z', '--cached', '--')
-        Get-GitPaths @('diff', '--name-only', '--no-renames', '-z', '--')
-        Get-GitPaths @('ls-files', '--others', '--exclude-standard', '-z')
-    ) | Sort-Object -Unique
-    $protected = @('**/Cargo.toml', 'Cargo.lock', 'deny.toml', 'rust-toolchain.toml',
-        '.cargo/**', 'tools/**', 'ops/**', 'AGENTS.md', 'CLAUDE.md', '.gitattributes', 'docs/**')
-    $errors = @()
-    foreach ($path in $paths) {
-        if (-not (Matches-Glob $path $Allowed)) { $errors += "Outside allowed paths: $path" }
-        if ((Matches-Glob $path $protected) -and -not (Matches-Glob $path $ProtectedAllowed)) {
-            $errors += "Protected path not authorized by brief: $path"
+# ---- clippy and compiled sources ------------------------------------------------------------
+
+# Lints that no source attribute may lower: forbidden in every clippy pass (an allow, expect or
+# warn of them, or of a group holding them, is error E0453).
+$script:ForbiddenLints = @('clippy::disallowed_methods', 'clippy::disallowed_types', 'clippy::disallowed_macros')
+# Lints for production code: forbidden in the non-test pass, denied in the all-targets pass, so
+# tests (and only tests) may allow them.
+$script:ProductionLints = @('clippy::unwrap_used', 'clippy::expect_used', 'clippy::dbg_macro', 'clippy::todo')
+
+function Invoke-GateClippy([string]$Label, [string[]]$Arguments, [string]$ProductionLevel, $MemberNames, $DepInfo, $Warnings) {
+    # Runs one clippy pass with JSON messages: prints every rendered diagnostic, collects the
+    # dep-info files of workspace artifacts and the warnings that -D warnings leaves (clippy
+    # configuration problems such as a path that does not resolve).
+    $lints = @('-D', 'warnings')
+    foreach ($lint in $script:ForbiddenLints) { $lints += @('-F', $lint) }
+    foreach ($lint in $script:ProductionLints) { $lints += @($ProductionLevel, $lint) }
+    Write-Host "[gate] Clippy pass: $Label"
+    $lines = @(Invoke-HbsCargo -Arguments (@('clippy') + $Arguments + @('--all-features', '--locked', '--message-format=json', '--') + $lints) `
+        -LockDir $script:LockDir -Worktree $script:TreeRoot -Capture -AllowFailure)
+    $code = $script:HbsCargoExitCode
+    foreach ($line in $lines) {
+        if (-not $line.StartsWith('{')) { if ($line.Trim().Length -gt 0) { Write-Host $line }; continue }
+        $message = $line | ConvertFrom-Json
+        $name = $null
+        if ($message.PSObject.Properties['package_id'] -and $MemberNames.ContainsKey([string]$message.package_id)) { $name = $MemberNames[[string]$message.package_id] }
+        if ($message.reason -eq 'compiler-message') {
+            $rendered = [string]$message.message.rendered
+            if ($rendered) { Write-Host $rendered.TrimEnd() }
+            if ($null -ne $name -and [string]$message.message.level -eq 'warning') {
+                $Warnings.Add("${name}: $(($rendered -split "`n")[0])")
+            }
+        } elseif ($message.reason -eq 'compiler-artifact' -and $null -ne $name) {
+            foreach ($file in @($message.filenames)) {
+                if (-not ([string]$file).EndsWith('.rmeta')) { continue }
+                $stem = [IO.Path]::GetFileNameWithoutExtension([string]$file) -replace '^lib', ''
+                $DepInfo.Add([pscustomobject]@{ Package = $name; File = (Join-Path ([IO.Path]::GetDirectoryName([string]$file)) ($stem + '.d')) })
+            }
         }
     }
-    if ($errors.Count -gt 0) { throw ($errors -join "`n") }
-    Write-Host "[gate] Paths: $(@($paths).Count) changed paths authorized (committed, index, working tree, untracked)"
+    if ($code -ne 0) { throw "cargo clippy ($Label) failed (exit $code)" }
 }
+
+function Test-CompiledSources($DepInfo, [string]$WorkspaceRoot) {
+    # The compiler's dep-info lists every file a crate compiled: modules, #[path] and include!
+    # targets, include_str!/include_bytes! data. No file may come from legacy\, and every .rs
+    # file must be one the source scans of that crate read.
+    $errors = @()
+    $prefix = $script:TreeRoot + [IO.Path]::DirectorySeparatorChar
+    $legacy = ($prefix + 'legacy' + [IO.Path]::DirectorySeparatorChar).ToLowerInvariant()
+    $done = @{}
+    $count = 0
+    foreach ($entry in $DepInfo) {
+        if ($done.ContainsKey($entry.File)) { continue }
+        $done[$entry.File] = $true
+        if (-not (Test-Path -LiteralPath $entry.File)) { $errors += "$($entry.Package): dep-info file missing: $($entry.File)"; continue }
+        $seen = @{}
+        foreach ($raw in [IO.File]::ReadAllLines($entry.File)) {
+            if ($raw.Length -eq 0 -or $raw.StartsWith('#')) { continue }
+            foreach ($token in ($raw.Replace('\ ', [string][char]0) -split ' ')) {
+                # Tokens ending in ':' are make targets; the others are the files compiled.
+                if ($token.Length -eq 0 -or $token.EndsWith(':')) { continue }
+                $path = $token.Replace([string][char]0, ' ')
+                if ($path.StartsWith('\\?\')) { $path = $path.Substring(4) }
+                if (-not [IO.Path]::IsPathRooted($path)) { $path = Join-Path $WorkspaceRoot $path }
+                $full = [IO.Path]::GetFullPath($path)
+                $key = $full.ToLowerInvariant()
+                if ($seen.ContainsKey($key)) { continue }
+                $seen[$key] = $true
+                $count++
+                $shown = $full
+                if ($full.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { $shown = $full.Substring($prefix.Length).Replace('\', '/') }
+                if ($key.StartsWith($legacy)) {
+                    $errors += "$($entry.Package) compiles $shown; legacy/ is outside the workspace and every scan"
+                } elseif ($key.EndsWith('.rs') -and -not $script:ScannedFiles[$entry.Package].Contains($key)) {
+                    $errors += "$($entry.Package) compiles $shown, which its source scans do not read (outside the crate directory, ignored by git, or under target/)"
+                }
+            }
+        }
+    }
+    return [pscustomobject]@{ Errors = @($errors | Select-Object -Unique); Files = $count; DepInfo = $done.Count }
+}
+
+# ---- main -----------------------------------------------------------------------------------
 
 $pushed = $false
 $previousConsoleEncoding = [Console]::OutputEncoding
 try {
-    # Git -z paths and Cargo JSON/diagnostics use UTF-8, including Korean paths.
-    [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
+    # Git -z paths and cargo JSON use UTF-8, including Korean paths.
+    [Console]::OutputEncoding = $script:Utf8
     Start-Stage 'inputs'
-    if ([string]::IsNullOrWhiteSpace($Brief)) { throw 'Supply -Brief <brief.md>; gate never guesses task authorization.' }
-    $script:TreeRoot = (Resolve-Path -LiteralPath $Tree).ProviderPath.TrimEnd('\', '/')
-    $briefPath = (Resolve-Path -LiteralPath $Brief).ProviderPath
+    if ($Mode -cne 'core' -and $Mode -cne 'full') { throw "Supply -Mode core (with -Scope <scope.txt>) or -Mode full; got '$Mode'." }
+    if ($Mode -eq 'core' -and [string]::IsNullOrWhiteSpace($Scope)) { throw 'Core mode needs -Scope <scope.txt>; the gate never guesses what a package may change.' }
+    if ($Mode -eq 'full' -and -not [string]::IsNullOrWhiteSpace($Scope)) { throw 'Full mode takes no -Scope; it checks the whole workspace and no path scope.' }
+    if ($StageEnd -and $Mode -ne 'full') { throw '-StageEnd is only valid with -Mode full.' }
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'git is not on PATH.' }
+    $script:TreeRoot = [IO.Path]::GetFullPath((Resolve-Path -LiteralPath $Tree).ProviderPath).TrimEnd('\', '/')
     Push-Location -LiteralPath $script:TreeRoot
     $pushed = $true
-    $repoRoot = Read-Command 'git' @('-C', $script:TreeRoot, 'rev-parse', '--show-toplevel')
-    if ([IO.Path]::GetFullPath($repoRoot).TrimEnd('\', '/') -ne $script:TreeRoot) {
-        throw '-Tree must be the repository root of the checked-out tree.'
+    $top = Read-Git @('rev-parse', '--show-toplevel')
+    if ([IO.Path]::GetFullPath($top).TrimEnd('\', '/') -ne $script:TreeRoot) { throw "-Tree must be the top-level folder of a git working tree; got $script:TreeRoot (top level: $top)." }
+    $script:LockDir = Get-HbsTokenDir $script:PolicyRepo
+    Add-Type -Path (Join-Path $script:ToolsRoot 'lib\RustScan.cs')
+    $policy = Read-Json (Join-Path $script:ToolsRoot 'policy\layers.json')
+    $scopeInfo = $null
+    $changed = @()
+    if ($Mode -eq 'core') {
+        $scopePath = (Resolve-Path -LiteralPath $Scope).ProviderPath
+        $scopeInfo = Read-ScopeFile $scopePath
+        if (-not (Test-GitSucceeds @('cat-file', '-e', ($scopeInfo.Base + '^{commit}')))) { throw "Scope base $($scopeInfo.Base) is not a commit in this repository." }
+        if (-not (Test-GitSucceeds @('merge-base', '--is-ancestor', $scopeInfo.Base, 'HEAD'))) { throw "Scope base $($scopeInfo.Base) is not an ancestor of HEAD." }
+        $changed = @(
+            Get-GitPaths @('diff', '--name-only', '--no-renames', '-z', $scopeInfo.Base, 'HEAD', '--')
+            Get-GitPaths @('diff', '--name-only', '--no-renames', '-z', '--cached', '--')
+            Get-GitPaths @('diff', '--name-only', '--no-renames', '-z', '--')
+            Get-GitPaths @('ls-files', '--others', '--exclude-standard', '-z')
+        ) | Sort-Object -Unique
+        Write-Host "[gate] mode=core tree=$script:TreeRoot scope=$scopePath base=$($scopeInfo.Base); $(@($changed).Count) changed path(s)"
+    } else {
+        Write-Host "[gate] mode=full$(if ($StageEnd) { ' stage-end' }) tree=$script:TreeRoot"
     }
-    $briefText = [IO.File]::ReadAllText($briefPath, [Text.Encoding]::UTF8)
-    $allowedHeading = From-CodePoints @(0xC218, 0xC815, 32, 0xAC00, 0xB2A5, 32, 0xACBD, 0xB85C)
-    $protectedHeading = From-CodePoints @(0xC774, 0xBC88, 0xC5D0, 32, 0xD5C8, 0xC6A9, 0xD558, 0xB294, 32, 0xBCF4, 0xD638, 32, 0xACBD, 0xB85C)
-    $allowedPaths = @(Read-Patterns $briefText $allowedHeading)
-    $protectedPaths = @(Read-Patterns $briefText $protectedHeading)
-    $baseMatch = [regex]::Matches($briefText, '\bbase:[ \t]*main@([0-9a-fA-F]{40})(?=[ \t\r\n|]|$)')
-    if ($baseMatch.Count -ne 1) { throw 'Brief must identify exactly one base: main@<40-digit commit>.' }
-    if (-not $ChangeBase) { $ChangeBase = $baseMatch[0].Groups[1].Value }
-    if ($ChangeBase -notmatch '^[0-9a-fA-F]{40}$') { throw '-ChangeBase must be a full commit SHA, not a moving branch name.' }
-    Invoke-Checked 'git' @('merge-base', '--is-ancestor', $baseMatch[0].Groups[1].Value, 'HEAD')
-    Invoke-Checked 'git' @('merge-base', '--is-ancestor', $ChangeBase, 'HEAD')
-    Write-Host "[gate] Brief=$briefPath; change-base=$ChangeBase"
+    Write-Host "[gate] policy from $script:ToolsRoot; build slots in $script:LockDir"
 
     Start-Stage 'toolchain'
+    if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { throw 'cargo is not on PATH; run .\ops\env.ps1 in this shell first. No build started.' }
+    foreach ($variable in @('CARGO_TARGET_DIR', 'RUSTUP_TOOLCHAIN', 'CLIPPY_CONF_DIR')) {
+        if ([Environment]::GetEnvironmentVariable($variable)) { throw "$variable is set; unset it (tools\README.md). No build started." }
+    }
     Write-Host '> rustc -vV'
-    $info = Read-Command 'rustc' @('-vV')
+    $info = (@(& rustc -vV) -join "`n")
+    if ($LASTEXITCODE -ne 0) { throw "rustc -vV failed (exit $LASTEXITCODE). No build started." }
     $release = [regex]::Match($info, '(?m)^release: (.+)$').Groups[1].Value
     $hostTriple = [regex]::Match($info, '(?m)^host: (.+)$').Groups[1].Value
     if ($release -ne '1.98.1' -or $hostTriple -ne 'x86_64-pc-windows-msvc') {
         throw "Wrong toolchain: release=$release, host=$hostTriple; required Rust 1.98.1 / x86_64-pc-windows-msvc. No build started."
     }
-    Write-Host "[gate] Rust $release / $hostTriple; tree=$script:TreeRoot"
+    Write-Host "[gate] Rust $release / $hostTriple"
+
+    if ($Mode -eq 'core') {
+        Start-Stage 'paths'
+        $errors = @()
+        foreach ($path in $changed) {
+            $protected = Test-Protected $path
+            if ($protected) {
+                if ($scopeInfo.Protected -cnotcontains $path) {
+                    $hint = ''
+                    if (Test-Glob $path $scopeInfo.Paths $false) { $hint = ' (a path glob matches it, but globs never cover protected paths)' }
+                    $errors += "protected path not authorized: $path needs an exact 'protected $path' entry$hint"
+                }
+            } elseif (-not (Test-Glob $path $scopeInfo.Paths $false)) {
+                $errors += "outside scope: $path"
+            }
+        }
+        if ($errors.Count -gt 0) { Stop-Gate $errors "$($errors.Count) changed path(s) not authorized by the scope (listed above)" }
+        Write-Host "[gate] Paths: $(@($changed).Count) changed path(s) authorized (committed since base, index, working tree, untracked)"
+    }
 
     Start-Stage 'format'
-    Write-Host '> git ls-files -z --cached --others --exclude-standard; check LF and ASCII PowerShell sources'
-    Check-SourceFormat
-    Invoke-Checked 'cargo' @('fmt', '--all', '--', '--check')
+    $files = @(Get-TreeFiles)
+    Test-SourceFormat $files
+    [void](Invoke-GateCargo @('fmt', '--all', '--', '--check'))
 
-    Start-Stage 'clippy'
-    Invoke-Checked 'cargo' @('clippy', '--workspace', '--all-targets', '--all-features', '--locked', '-j', '2',
-        '--target-dir', (Join-Path $script:TreeRoot 'target'), '--', '-D', 'warnings',
-        '-D', 'clippy::unwrap_used', '-D', 'clippy::expect_used', '-D', 'clippy::dbg_macro', '-D', 'clippy::todo')
-
-    Start-Stage 'tests'
-    Invoke-Checked 'cargo' @('test', '--workspace', '--all-features', '--locked', '-j', '2', '--target-dir', (Join-Path $script:TreeRoot 'target'))
-
-    Start-Stage 'dependencies'
-    Write-Host '> cargo metadata --format-version 1 --all-features --locked'
-    $metadata = (Read-Command 'cargo' @('metadata', '--format-version', '1', '--all-features', '--locked')) | ConvertFrom-Json
-    Check-Architecture $metadata
-    foreach ($name in @('deny.exceptions.toml', '.deny.exceptions.toml', '.cargo/deny.exceptions.toml')) {
-        if (Test-Path -LiteralPath (Join-Path $script:TreeRoot $name)) {
-            throw "Unapproved cargo-deny license exception file: $name"
+    Start-Stage 'layers'
+    $metadataText = (Invoke-GateCargo @('metadata', '--format-version', '1', '--all-features', '--locked') -Capture) -join "`n"
+    $metadata = $metadataText | ConvertFrom-Json
+    $model = Get-WorkspaceModel $metadata
+    $memberNames = @($model.Members | ForEach-Object { $_.Name })
+    $errors = @()
+    if ($Mode -eq 'core') {
+        foreach ($crate in $scopeInfo.Crates) {
+            if ($memberNames -cnotcontains $crate) { $errors += "scope: crate entry '$crate' is not a workspace member" }
         }
     }
-    Check-DependencyPolicy $metadata
+    $layerResult = Test-Layers $metadata $policy $model
+    $errors += $layerResult.Errors
+    $errors += @(Test-ClippyConfig $policy $model $files)
+    $apiResult = Test-Api $policy $model $files
+    $errors += $apiResult.Errors
+    if ($errors.Count -gt 0) { Stop-Gate $errors "$($errors.Count) layer violation(s) (listed above)" }
+    Write-Host "[gate] Layers: $($layerResult.Checked) workspace crate(s) checked against the policy; API rules applied to $($apiResult.Crates) crate(s)"
 
-    Start-Stage 'paths'
-    Check-ChangedPaths $ChangeBase $allowedPaths $protectedPaths
-    Write-Host '[gate] PASS (inputs, toolchain, format, clippy, tests, dependencies, paths)'
+    Start-Stage 'scans'
+    Test-Scans $files ([bool]$StageEnd)
+
+    Start-Stage 'dependencies'
+    Test-DependencyPolicy $metadata
+
+    # Crates to lint and test.
+    if ($Mode -eq 'full') {
+        $selection = @('--workspace')
+        Write-Host '[gate] Selection: whole workspace'
+    } else {
+        $owners = @()
+        foreach ($path in $changed) {
+            $owner = $null
+            foreach ($member in $model.Members) {
+                $prefix = ''
+                if ($member.Rel) { $prefix = $member.Rel + '/' }
+                if ($path.StartsWith($prefix, [StringComparison]::Ordinal) -and
+                    ($null -eq $owner -or $prefix.Length -gt $owner.Rel.Length + 1)) { $owner = $member }
+            }
+            if ($null -ne $owner -and $owner.Rel) { $owners += $owner.Name }
+        }
+        $owners = @($owners | Select-Object -Unique)
+        $selected = @(@($owners) + @($scopeInfo.Crates) | Select-Object -Unique)
+        $workspaceWide = @($changed | Where-Object { $_ -in @('Cargo.toml', 'Cargo.lock', 'clippy.toml', 'rustfmt.toml', 'rust-toolchain.toml', 'deny.toml') -or $_.StartsWith('.cargo/') })
+        Write-Host "[gate] Selection: owners of changed files [$($owners -join ', ')]; crate entries [$($scopeInfo.Crates -join ', ')]"
+        if ($workspaceWide.Count -gt 0) {
+            Write-Host "[gate] Note: workspace-wide files changed ($($workspaceWide -join ', ')); core mode still checks only the selection; the full gate covers the rest"
+        }
+        $selection = @()
+        foreach ($crate in $selected) { $selection += @('-p', $crate) }
+    }
+
+    Start-Stage 'clippy'
+    if ($selection.Count -eq 0) {
+        Write-Host '[gate] Clippy: no crate selected'
+    } else {
+        $memberById = @{}
+        foreach ($member in $model.Members) { $memberById[[string]$member.Package.id] = $member.Name }
+        $selectedMembers = @($model.Members | Where-Object { $Mode -eq 'full' -or $selected -ccontains $_.Name })
+        $libKinds = @('lib', 'rlib', 'dylib', 'cdylib', 'staticlib', 'proc-macro')
+        $hasLib = @($selectedMembers | Where-Object { @($_.Package.targets | Where-Object { @($_.kind | Where-Object { $libKinds -contains $_ }).Count -gt 0 }).Count -gt 0 }).Count -gt 0
+        $nonTest = @('--bins', '--examples')
+        if ($hasLib) { $nonTest = @('--lib') + $nonTest }
+        $depInfo = New-Object 'Collections.Generic.List[object]'
+        $warnings = New-Object 'Collections.Generic.List[string]'
+        Invoke-GateClippy 'non-test targets, unwrap family forbidden' ($selection + $nonTest) '-F' $memberById $depInfo $warnings
+        Invoke-GateClippy 'all targets' ($selection + @('--all-targets')) '-D' $memberById $depInfo $warnings
+        if ($warnings.Count -gt 0) { Stop-Gate @($warnings | Select-Object -Unique) "$($warnings.Count) clippy warning(s) left by -D warnings (listed above); the clippy configuration must be clean" }
+        $compiled = Test-CompiledSources $depInfo ([string]$metadata.workspace_root)
+        if ($compiled.Errors.Count -gt 0) { Stop-Gate $compiled.Errors "$($compiled.Errors.Count) compiled file(s) outside the scanned sources (listed above)" }
+        Write-Host "[gate] Compiled sources: $($compiled.Files) file(s) from $($compiled.DepInfo) dep-info file(s); none under legacy/, every .rs file scanned"
+    }
+
+    Start-Stage 'tests'
+    if ($selection.Count -eq 0) {
+        Write-Host '[gate] Tests: no crate selected'
+    } else {
+        if ($Mode -eq 'full') {
+            [void](Invoke-GateCargo @('build', '--workspace', '--bins', '--all-features', '--locked'))
+        } else {
+            $bins = @()
+            foreach ($crate in $selected) {
+                $entry = $policy.testBins.map.PSObject.Properties[$crate]
+                if ($null -ne $entry) { $bins += @($entry.Value) }
+            }
+            $bins = @($bins | Select-Object -Unique)
+            if ($bins.Count -gt 0) {
+                $binArgs = @('build')
+                foreach ($bin in $bins) { $binArgs += @('-p', $bin) }
+                [void](Invoke-GateCargo ($binArgs + @('--bins', '--all-features', '--locked')))
+            }
+        }
+        [void](Invoke-GateCargo (@('test') + $selection + @('--all-features', '--locked')))
+    }
+
+    Write-Host "[gate] PASS ($Mode$(if ($StageEnd) { ', stage-end' }): $($script:StagesRun -join ', '))"
     exit 0
 } catch {
-    Write-Host "[gate] FAIL [$script:Stage]: $($_.Exception.Message)"
+    $reason = ($_.Exception.Message -replace '\s*[\r\n]+\s*', ' ')
+    Write-Host "[gate] FAIL [$script:Stage]: $reason"
     exit 1
 } finally {
     if ($pushed) { Pop-Location }

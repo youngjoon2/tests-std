@@ -1,0 +1,208 @@
+{
+  "about": [
+    "Layer policy for tools/gate.ps1 (stage 'layers'). Source: design chapter 11 (crate table and the seven dependency rules).",
+    "Every planned crate is listed. A workspace crate that is missing here fails the gate.",
+    "'deps' lists the workspace crates a crate may depend on directly, for every dependency kind (normal, build, dev).",
+    "An entry starting with '@' names a set from 'sets'. Pure crates get their 'deps' from 'pureOrder' (only strictly lower tiers) plus 'extraDeps'.",
+    "'gpui': none | gpui (gpui family without gpui_platform) | all (gpui family including gpui_platform); default comes from the layer.",
+    "'reach' rules check paths through the workspace graph: the first hop counts every dependency kind, later hops only normal and build.",
+    "Choices where the design is silent are listed in tools/README.md under 'Policy decisions to confirm'."
+  ],
+  "version": 1,
+  "sets": {
+    "pure": ["hbs_text", "hbs_schema", "hbs_script", "hbs_catalog", "hbs_bench", "hbs_plan", "hbs_engine", "hbs_record", "hbs_sim", "hbs_debug"],
+    "pure_data": ["hbs_text", "hbs_schema", "hbs_script", "hbs_catalog", "hbs_bench", "hbs_plan", "hbs_record", "hbs_debug"],
+    "io": ["hbs_rpc", "hbs_wire", "hbs_files", "hbs_run_store", "hbs_machine_store", "hbs_link", "hbs_engine_client", "hbs_adapter", "hbs_transport", "hbs_agent", "hbs_knowledge_mcp"],
+    "model": ["hbs_workspace", "hbs_station", "hbs_runs", "hbs_assist"],
+    "views": ["hbs_view_source", "hbs_view_steps", "hbs_view_diagram", "hbs_view_explorer", "hbs_view_command", "hbs_view_problems", "hbs_view_settings", "hbs_view_bench", "hbs_view_dut", "hbs_view_packs", "hbs_view_monitor", "hbs_view_run", "hbs_view_results", "hbs_view_conversation", "hbs_view_review", "hbs_view_welcome"],
+    "ui": ["hbs_ui", "hbs_shell", "@views"],
+    "drivers": ["hbs_driver_std", "hbs_driver_gdb", "hbs_driver_t32"],
+    "spawn": ["hbs_rpc", "hbs_testkit"]
+  },
+  "pureOrder": [
+    ["hbs_text"],
+    ["hbs_schema"],
+    ["hbs_script", "hbs_catalog", "hbs_bench"],
+    ["hbs_plan"],
+    ["hbs_record", "hbs_engine", "hbs_sim", "hbs_debug"]
+  ],
+  "layers": {
+    "pure": { "gpui": "none" },
+    "io": { "gpui": "none" },
+    "model": { "gpui": "gpui" },
+    "ui": { "gpui": "all" },
+    "exe": { "gpui": "none" },
+    "dev": { "gpui": "none" }
+  },
+  "crates": {
+    "hbs_text": { "layer": "pure" },
+    "hbs_schema": { "layer": "pure" },
+    "hbs_script": { "layer": "pure" },
+    "hbs_catalog": { "layer": "pure" },
+    "hbs_bench": { "layer": "pure" },
+    "hbs_plan": { "layer": "pure" },
+    "hbs_engine": { "layer": "pure" },
+    "hbs_record": { "layer": "pure" },
+    "hbs_sim": { "layer": "pure" },
+    "hbs_debug": { "layer": "pure" },
+
+    "hbs_rpc": { "layer": "io", "deps": [] },
+    "hbs_wire": { "layer": "io", "deps": ["@pure_data"] },
+    "hbs_files": { "layer": "io", "deps": ["@pure_data"] },
+    "hbs_run_store": { "layer": "io", "deps": ["@pure_data", "hbs_wire", "hbs_files"] },
+    "hbs_machine_store": { "layer": "io", "deps": ["@pure_data", "hbs_wire", "hbs_files"] },
+    "hbs_link": { "layer": "io", "deps": ["@pure", "hbs_rpc", "hbs_wire"] },
+    "hbs_engine_client": { "layer": "io", "deps": ["@pure_data", "hbs_rpc", "hbs_wire"] },
+    "hbs_adapter": { "layer": "io", "deps": ["@pure_data", "hbs_rpc", "hbs_wire"] },
+    "hbs_transport": { "layer": "io", "deps": ["@pure_data"] },
+    "hbs_agent": { "layer": "io", "deps": ["@pure_data", "hbs_rpc", "hbs_wire"] },
+    "hbs_knowledge_mcp": { "layer": "io", "deps": ["@pure_data", "hbs_rpc", "hbs_wire"] },
+
+    "hbs_cli": { "layer": "exe", "deps": ["@pure", "hbs_rpc", "hbs_wire", "hbs_files", "hbs_run_store", "hbs_machine_store", "hbs_link"] },
+    "hbs_simhost": { "layer": "exe", "deps": ["@pure_data", "hbs_sim", "hbs_rpc", "hbs_wire", "hbs_files", "hbs_adapter"] },
+    "hbs_driver_std": { "layer": "exe", "deps": ["@pure_data", "hbs_wire", "hbs_files", "hbs_adapter", "hbs_transport"] },
+    "hbs_driver_gdb": { "layer": "exe", "deps": ["@pure_data", "hbs_wire", "hbs_files", "hbs_adapter", "hbs_transport"] },
+    "hbs_driver_t32": { "layer": "exe", "deps": ["@pure_data", "hbs_wire", "hbs_files", "hbs_adapter", "hbs_transport"] },
+    "hbstudio": { "layer": "exe", "gpui": "all", "deps": ["@pure_data", "@model", "@ui"] },
+
+    "hbs_workspace": { "layer": "model", "deps": ["@pure_data", "hbs_wire", "hbs_files"] },
+    "hbs_station": { "layer": "model", "deps": ["@pure_data", "hbs_wire", "hbs_engine_client"] },
+    "hbs_runs": { "layer": "model", "deps": ["@pure_data", "hbs_wire", "hbs_engine_client", "hbs_run_store"] },
+    "hbs_assist": { "layer": "model", "deps": ["@pure_data", "hbs_wire", "hbs_files", "hbs_agent"] },
+
+    "hbs_ui": { "layer": "ui", "deps": [] },
+    "hbs_shell": { "layer": "ui", "deps": ["hbs_ui"] },
+    "hbs_view_source": { "layer": "ui", "deps": ["hbs_ui", "@model", "@pure_data"] },
+    "hbs_view_steps": { "layer": "ui", "deps": ["hbs_ui", "@model", "@pure_data"] },
+    "hbs_view_diagram": { "layer": "ui", "deps": ["hbs_ui", "@model", "@pure_data"] },
+    "hbs_view_explorer": { "layer": "ui", "deps": ["hbs_ui", "@model", "@pure_data"] },
+    "hbs_view_command": { "layer": "ui", "deps": ["hbs_ui", "@model", "@pure_data"] },
+    "hbs_view_problems": { "layer": "ui", "deps": ["hbs_ui", "@model", "@pure_data"] },
+    "hbs_view_settings": { "layer": "ui", "deps": ["hbs_ui", "@model", "@pure_data"] },
+    "hbs_view_bench": { "layer": "ui", "deps": ["hbs_ui", "@model", "@pure_data"] },
+    "hbs_view_dut": { "layer": "ui", "deps": ["hbs_ui", "@model", "@pure_data"] },
+    "hbs_view_packs": { "layer": "ui", "deps": ["hbs_ui", "@model", "@pure_data"] },
+    "hbs_view_monitor": { "layer": "ui", "deps": ["hbs_ui", "@model", "@pure_data"] },
+    "hbs_view_run": { "layer": "ui", "deps": ["hbs_ui", "@model", "@pure_data"] },
+    "hbs_view_results": { "layer": "ui", "deps": ["hbs_ui", "@model", "@pure_data"] },
+    "hbs_view_conversation": { "layer": "ui", "deps": ["hbs_ui", "@model", "@pure_data"] },
+    "hbs_view_review": { "layer": "ui", "deps": ["hbs_ui", "@model", "@pure_data"] },
+    "hbs_view_welcome": { "layer": "ui", "deps": ["hbs_ui", "@model", "@pure_data"] },
+
+    "hbs_testkit": { "layer": "dev", "deps": [] }
+  },
+  "devOnly": ["hbs_testkit"],
+  "pureDevExternal": ["proptest"],
+  "zed": {
+    "source": "^git\\+https://github\\.com/zed-industries/zed(?:\\.git)?(?:[?#]|$)",
+    "direct": ["gpui", "gpui_platform"]
+  },
+  "reach": [
+    { "rule": "design 11 rule 3: hbs_transport is linked only by driver executables", "to": ["hbs_transport"], "onlyFrom": ["@drivers"] },
+    { "rule": "design 11 rule 4: hbs_link is linked only by hbs_cli", "to": ["hbs_link"], "onlyFrom": ["hbs_cli"] },
+    { "rule": "design 11 rule 4: model crates reach the engine only through hbs_engine_client", "from": ["@model"], "to": ["hbs_engine"], "via": ["hbs_engine_client"] },
+    { "rule": "design 11 rule 6: hbs_sim and hbs_simhost do not depend on driver crates", "from": ["hbs_sim", "hbs_simhost"], "to": ["@drivers"] },
+    { "rule": "design 11 rule 7 (brief): hbs_knowledge_mcp does not depend on hbs_agent, model or UI crates", "from": ["hbs_knowledge_mcp"], "to": ["hbs_agent", "@model", "@ui"] },
+    { "rule": "design 11 rule 5: the hbs_testkit peer answers with raw fixture lines, without the codec", "from": ["hbs_testkit"], "to": ["hbs_wire"] }
+  ],
+  "integrationTests": {
+    "about": "Design 12 artifact policy: one integration test executable per crate. Listed crates are pre-pivot exceptions to remove.",
+    "max": 1,
+    "exempt": ["hbs_rpc"]
+  },
+  "api": [
+    {
+      "name": "pure",
+      "about": "Design 11 rule 1: pure crates have no IO, no clock, no threads, no process, no environment. Tests, examples and benches are included (no exemption in the design). Backed by the per-crate clippy lists of tools/policy/clippy-pure.toml.",
+      "appliesTo": ["@pure"],
+      "except": [],
+      "moduleImports": "forbid",
+      "ffi": "forbid",
+      "pathAttr": "forbid",
+      "paths": [
+        "std::fs", "std::net", "std::process", "std::thread", "std::env", "std::os", "std::path",
+        "std::backtrace", "std::arch", "core::arch",
+        "std::time::Instant", "std::time::SystemTime", "std::time::UNIX_EPOCH",
+        "std::io::stdin", "std::io::stdout", "std::io::stderr",
+        "std::io::Stdin", "std::io::Stdout", "std::io::Stderr",
+        "std::io::StdinLock", "std::io::StdoutLock", "std::io::StderrLock",
+        "std::io::_print", "std::io::_eprint"
+      ],
+      "macros": ["print", "println", "eprint", "eprintln", "dbg", "include", "asm", "global_asm", "naked_asm"],
+      "idents": []
+    },
+    {
+      "name": "spawn",
+      "about": "Design 11 rule 3, first sentence: spawning processes happens only in hbs_rpc (and in the dev-only bounded supervisor of hbs_testkit). Clippy enforces the same rule through clippy.toml, with the lints forbidden (-F) so no attribute can switch them off.",
+      "appliesTo": ["*"],
+      "except": ["@spawn"],
+      "moduleImports": "resolve",
+      "ffi": "allow",
+      "paths": ["std::process::Command"],
+      "macros": [],
+      "idents": [
+        "CreateProcessA", "CreateProcessW", "CreateProcessAsUserA", "CreateProcessAsUserW",
+        "CreateProcessWithLogonW", "CreateProcessWithTokenW",
+        "ShellExecuteA", "ShellExecuteW", "ShellExecuteExA", "ShellExecuteExW", "WinExec"
+      ]
+    },
+    {
+      "name": "ffi",
+      "about": "Design 11 rule 3: foreign functions (extern blocks, link attributes) bypass every path list, for example the C runtime's process functions. Only the crates that own processes and devices declare them.",
+      "appliesTo": ["*"],
+      "except": ["@pure", "@spawn", "hbs_transport"],
+      "moduleImports": "resolve",
+      "ffi": "forbid",
+      "paths": [],
+      "macros": [],
+      "idents": []
+    },
+    {
+      "name": "device",
+      "about": "Design 11 rule 3, second sentence: device communication (network, serial, HID, DLL loading) lives only in hbs_transport. hbs_testkit is the TS-6 exception: its peers listen on 127.0.0.1 for tests. Pure crates are covered by 'pure'.",
+      "appliesTo": ["*"],
+      "except": ["@pure", "hbs_transport", "hbs_testkit"],
+      "moduleImports": "resolve",
+      "ffi": "allow",
+      "paths": [
+        "std::net",
+        "windows::Win32::Devices", "windows::Win32::Networking", "windows::Win32::System::LibraryLoader",
+        "windows_sys::Win32::Devices", "windows_sys::Win32::Networking", "windows_sys::Win32::System::LibraryLoader"
+      ],
+      "macros": [],
+      "idents": [
+        "LoadLibraryA", "LoadLibraryW", "LoadLibraryExA", "LoadLibraryExW", "LoadPackagedLibrary", "GetProcAddress",
+        "SetCommState", "GetCommState", "SetCommTimeouts", "GetCommTimeouts", "SetupComm", "PurgeComm",
+        "ClearCommError", "EscapeCommFunction", "WaitCommEvent", "SetCommMask", "GetCommModemStatus",
+        "BuildCommDCBA", "BuildCommDCBW", "TransmitCommChar",
+        "HidD_GetHidGuid", "HidD_GetAttributes", "HidD_GetFeature", "HidD_SetFeature", "HidD_GetInputReport",
+        "HidD_SetOutputReport", "HidD_GetPreparsedData", "HidP_GetCaps",
+        "SetupDiGetClassDevsA", "SetupDiGetClassDevsW", "SetupDiEnumDeviceInterfaces",
+        "SetupDiGetDeviceInterfaceDetailA", "SetupDiGetDeviceInterfaceDetailW",
+        "WSAStartup", "WSASocketA", "WSASocketW"
+      ]
+    },
+    {
+      "name": "knowledge",
+      "about": "Design 11 rule 7: the knowledge channel has no processes, no network and no writes. hbs_rpc is allowed for the server loop, not for launching (LaunchSpec, run, connect).",
+      "appliesTo": ["hbs_knowledge_mcp"],
+      "except": [],
+      "moduleImports": "resolve",
+      "ffi": "allow",
+      "paths": [
+        "std::process", "hbs_rpc::LaunchSpec", "hbs_rpc::run", "hbs_rpc::connect",
+        "std::net", "std::os::windows::fs", "std::fs::write", "std::fs::OpenOptions",
+        "std::fs::File::create", "std::fs::File::create_new", "std::fs::File::options",
+        "std::fs::create_dir", "std::fs::create_dir_all", "std::fs::remove_file", "std::fs::remove_dir",
+        "std::fs::remove_dir_all", "std::fs::rename", "std::fs::copy", "std::fs::hard_link",
+        "std::fs::soft_link", "std::fs::set_permissions", "std::fs::DirBuilder"
+      ],
+      "macros": [],
+      "idents": []
+    }
+  ],
+  "testBins": {
+    "about": "Crates whose integration tests need executables of other workspace crates: { \"crate\": [\"package with the bin\"] }. The gate builds those bins before the tests.",
+    "map": {}
+  }
+}

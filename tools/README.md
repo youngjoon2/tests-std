@@ -1,0 +1,503 @@
+# tools: gate, build tokens, policy
+
+Everything here runs on Windows PowerShell 5.1. Scripts are ASCII only (5.1 reads a UTF-8 file without
+BOM as ANSI); the gate checks that. Run `.\ops\env.ps1` once per shell, inside your own worktree, before
+any command below.
+
+| File | What it is |
+|---|---|
+| `gate.ps1` | The gate: `-Mode core` for a package, `-Mode full` for the workspace |
+| `test-gate.ps1` | Self-tests of the gate, the scanner, the token script, the hook and `ops\worktree.ps1` |
+| `cargo.ps1` | Run cargo under the build-token rules (use it for every ad-hoc cargo command) |
+| `lib\tokens.ps1` | Build slots, disk check, two jobs (used by `gate.ps1`, `cargo.ps1`, `ops\worktree.ps1`) |
+| `lib\RustScan.cs` | Rust tokenizer, path checker and module-source checker, loaded by `Add-Type` (C# 5) |
+| `policy\layers.json` | Layer policy: every planned crate, its layer and allowed dependencies, reach rules, API rules |
+| `policy\clippy-pure.toml` | The `clippy.toml` every pure crate carries (per-crate clippy lists, design 11 rule 1) |
+| `policy\names.json` | Banned vocabulary for the name scan and the stage-stub marker |
+| `policy\wire-fields.txt` | Wire field names allowed as string literals only in `crates\hbs_wire` |
+
+## Commands
+
+```powershell
+.\ops\env.ps1
+
+# Gate for a package (scope file from the coordination worktree)
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Mode core -Scope D:\hbstudio-wt\coord\packages\<id>\scope.txt
+
+# Same, checking another tree with the trusted copy of the gate in this tree
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Mode core -Scope <scope.txt> -Tree D:\hbstudio-wt\n1
+
+# Whole workspace (lead, at merges); -StageEnd also forbids the stage-stub marker
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Mode full
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Mode full -StageEnd
+
+# Self-tests (no gpui build; fixtures under target\gate-selftest\)
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-gate.ps1
+
+# Ad-hoc cargo. From a PowerShell prompt quote the separator: PowerShell drops a bare -- before a
+# script sees it (through powershell -File it arrives unchanged).
+.\tools\cargo.ps1 test -p hbs_text
+.\tools\cargo.ps1 clippy -p hbs_text --all-targets '--' -D warnings
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\cargo.ps1 test -p hbs_text -- --nocapture
+```
+
+The last gate line is `[gate] PASS (<mode>: <stages>)` or `[gate] FAIL [<stage>]: <reason>`; the exit code
+is 0 or 1. Details of a failure are the `[gate]   ...` lines just above it. The self-tests end with
+`[test-gate] PASS (N passed, 0 failed)` or `[test-gate] FAIL (...)`.
+
+## Gate stages
+
+Stages run cheapest first, so a path or layer problem shows in seconds, not after a build:
+
+| Stage | Core | Full | What |
+|---|---|---|---|
+| inputs | yes | yes | arguments, `-Tree` is a top-level working tree, scope file parsing, base is a commit and an ancestor of HEAD |
+| toolchain | yes | yes | cargo on PATH, `rustc -vV` is 1.98.1 / x86_64-pc-windows-msvc; `CARGO_TARGET_DIR`, `RUSTUP_TOOLCHAIN`, `CLIPPY_CONF_DIR` unset |
+| paths | yes | no | every changed path since base (committed, index, working tree, untracked) matches the scope |
+| format | yes | yes | LF in `.rs .toml .ps1 .psm1 .psd1 .cs`, `tools/policy/*`, `ops/hooks/*`; ASCII in PowerShell and C# sources; no links; `cargo fmt --all -- --check` |
+| layers | whole tree | whole tree | `cargo metadata` against `policy\layers.json`, path packages outside the workspace, clippy configuration files, module sources (`#[path]`, `include!`), forbidden-API scan |
+| scans | whole tree | whole tree | names, wire fields, private paths, stage-stub marker |
+| dependencies | whole tree | whole tree | cargo-deny licenses and sources (as before, see below) |
+| clippy | selection | workspace | two passes (below), then the compiled-sources check on the compiler's dep-info |
+| tests | selection | workspace | first builds the executables the tests need, then `cargo test --all-features --locked` |
+
+Clippy passes (both `--all-features --locked --message-format=json`; the gate prints every rendered
+diagnostic):
+
+1. Non-test targets (`--lib --bins --examples`; `--lib` only when a selected crate has a library):
+   `-D warnings`, and `-F` (forbid) for `clippy::disallowed_methods`, `clippy::disallowed_types`,
+   `clippy::disallowed_macros`, `clippy::unwrap_used`, `clippy::expect_used`, `clippy::dbg_macro`,
+   `clippy::todo`.
+2. All targets (`--all-targets`): `-D warnings`, `-F` for the three `disallowed_*` lints, `-D` for the
+   unwrap family.
+
+A forbidden lint cannot be lowered from the source: `#[allow]`, `#[expect]` or `#[warn]` of it, of a
+group that holds it (`clippy::all`, `clippy::restriction`), or inside `cfg_attr`, is error E0453. So
+the spawn ban and the pure lists cannot be switched off anywhere, and the unwrap family cannot be
+switched off outside test code. Test code (`#[cfg(test)]` items, `tests\`, benches) is compiled only in
+pass 2, where `#[allow(clippy::unwrap_used)]` stays possible; `clippy.toml` already allows unwrap,
+expect and dbg in tests. Pass 2 re-checks the selected crates' non-test targets because the clippy
+arguments differ (cargo tracks them); that is the price of the exact cfg(test) boundary. A warning
+that `-D warnings` leaves (a `clippy.toml` path that does not resolve) fails the stage.
+
+Compiled sources: after both passes, the gate reads the dep-info file of every workspace artifact
+(the compiler's list of every file a crate compiled: modules, `#[path]` and `include!` targets,
+`include_str!`/`include_bytes!` data). It fails when a file lies under `legacy\`, and when a `.rs`
+file is not one that the crate's source scans read (outside the crate directory, ignored by git, or
+under `target\`). This is what makes "the scans see all compiled code" checkable, also for paths
+built with `concat!`/`env!`.
+
+- **Selection (core).** The workspace crates that own changed files (longest crate directory prefix) plus
+  the scope's `crate` entries. A crate entry that is not a workspace member fails `layers`. When no crate
+  is selected, clippy and tests print "no crate selected". When a workspace-wide file changed
+  (`Cargo.toml`, `Cargo.lock`, `clippy.toml`, `rustfmt.toml`, `rust-toolchain.toml`, `deny.toml`,
+  `.cargo/`) the gate prints a note: core mode still checks only the selection; run the full gate.
+- **Executables for tests.** Full mode runs `cargo build --workspace --bins` before the tests. Core mode
+  builds the bins of the packages listed for the selected crates in `policy\layers.json` → `testBins.map`
+  (cargo builds a package's own bins for its integration tests by itself).
+- **legacy\\** is outside every scan (names, wire fields, API, format) and outside the workspace; only
+  `paths` covers it: a package that writes into `legacy\` needs a scope entry for it like any other
+  path. Nothing in the workspace may use it (design 12, S0-2): a path package there fails `layers`
+  (as does any path package outside the workspace), a `#[path]` or `include!` that leaves the crate
+  fails `layers`, and any compiled file under it fails the compiled-sources check of `clippy`.
+- **Policy source.** The policy, `deny.toml` and the scanner come from the repository that holds the
+  `gate.ps1` being run; `-Tree` only says which working tree to check.
+- **Builds.** Every cargo step goes through `lib\tokens.ps1` with `CARGO_INCREMENTAL=0` and two jobs.
+- **Dependencies stage** keeps the old mechanism: cargo-deny 0.20.2 treats every `publish = false`
+  package as private, also external ones, so the gate clears `publish` only for non-workspace package
+  ids in an in-memory copy of the metadata and passes that copy to `cargo deny check licenses sources`
+  (Windows target, all features, normal, build and dev dependencies). License exception files are refused.
+
+## Scope file
+
+UTF-8 text, one entry per line, `#` starts a comment (anywhere on the line).
+
+```text
+# Package S1-1 (hbs_text)
+base 0123456789abcdef0123456789abcdef01234567
+path crates/hbs_text/**
+path docs/interfaces/hbs_text.md
+protected crates/hbs_text/Cargo.toml
+crate hbs_schema
+```
+
+| Entry | Meaning |
+|---|---|
+| `base <40-hex>` | Exactly one. Lowercase full commit id the package branch starts from; must be an ancestor of HEAD |
+| `path <glob>` | Repository-relative, forward slashes; `*` within a segment, `**` across segments, `?` one character; a trailing `/` means `/**`. No leading `/`, no `.` or `..` segment, no drive, no whitespace or brackets. Matched case-sensitively |
+| `protected <path>` | An exact path from the protected set that the package may create, change or delete. Globs are refused here, and a `path` glob never covers a protected path |
+| `crate <name>` | Optional. A workspace crate whose clippy and tests core mode runs besides the owners of changed files |
+
+Protected set (matched case-insensitively): `**/Cargo.toml`, `Cargo.lock`, `deny.toml`,
+`rust-toolchain.toml`, `rustfmt.toml`, `**/clippy.toml`, `.cargo/**`, `tools/**`, `ops/**`, `AGENTS.md`,
+`CLAUDE.md`, `.gitattributes`, `docs/process/**`, `docs/design/**`, `docs/adr/**`.
+
+All scope errors are listed together; the gate stops in `inputs` before any build.
+
+## Layer policy (`policy\layers.json`)
+
+Source: design chapter 11 (crate table and the seven dependency rules). Every planned crate is listed with
+its layer: `pure`, `io`, `model`, `ui`, `exe` or `dev`. A workspace crate missing from the file fails the
+gate; the gate prints how many crates it checked.
+
+- `sets`: named crate lists (`@pure`, `@pure_data` = pure without `hbs_engine` and `hbs_sim`, `@io`,
+  `@model`, `@views`, `@ui`, `@drivers`, `@spawn`). Sets may name sets.
+- `pureOrder`: the pure tiers text → schema → script, catalog, bench → plan → record, engine, sim, debug.
+  A pure crate may depend only on pure crates of strictly lower tiers (plus its optional `extraDeps`).
+  So `hbs_script` cannot depend on `hbs_catalog` or `hbs_plan`.
+- `crates.<name>.deps`: the workspace crates it may depend on directly, for every dependency kind
+  (normal, build, dev). Dependencies are read from manifest declarations, so renamed and bin-only
+  packages are covered.
+- `gpui`: `none`, `gpui` (gpui family without `gpui_platform`) or `all`; defaults per layer: model `gpui`,
+  ui `all`, others `none`; `hbstudio` has `all`. Only `gpui` and `gpui_platform` may be direct
+  dependencies from the Zed repository, and all Zed packages in `Cargo.lock` use one commit.
+- `devOnly`: `hbs_testkit` may appear only as a dev-dependency (any crate may use it so).
+- Pure crates: no external normal or build dependency, no build script; external dev-dependencies only
+  from `pureDevExternal` (`proptest`).
+- Path packages: a package without a source (a path dependency or a `[patch]` with a path) must be a
+  workspace member. clippy does not lint other local packages and the scans do not read them, so a
+  crate under `legacy\`, a vendored copy or a folder beside the tree is refused. External crates
+  come from a registry or git (cargo-deny checks the sources).
+- `reach`: rules over paths through the workspace graph (first hop: every kind; later hops: normal and
+  build, because dev-dependencies are not transitive). `onlyFrom` = only these crates may reach the
+  target; `from`/`to`/`via` = these crates must not reach the target except through `via`.
+  Encoded: `hbs_transport` only from `hbs_driver_*`; `hbs_link` only from `hbs_cli`; model crates reach
+  `hbs_engine` only through `hbs_engine_client`; `hbs_sim` and `hbs_simhost` never reach a driver crate;
+  `hbs_knowledge_mcp` never reaches `hbs_agent`, model or UI crates; `hbs_testkit` never reaches `hbs_wire`.
+- `integrationTests`: at most one integration test target per crate (design chapter 12 artifact policy);
+  `hbs_rpc` is listed as a pre-pivot exception.
+- `api`: the forbidden-API rules (next section).
+- `testBins.map`: `{ "crate": ["package with the bin"] }` for core-mode test runs.
+
+### Forbidden APIs, process spawning and device communication
+
+Mechanism: a **source scan** (`lib\RustScan.cs`) for every rule, plus **clippy** lists resolved by type
+for process spawning (every crate but `@spawn`) and for the pure rule (per-crate lists), plus the
+**compiled-sources** check that the scan read every `.rs` file the compiler used.
+
+The scan tokenizes Rust (comments, strings, raw strings, chars and lifetimes are recognised, so their text
+never counts), expands every `use` tree (groups, `self`, renames, globs, `extern crate .. as ..`), and
+checks every path, including paths after a range operator (`..std::x`), in macro bodies and macro
+arguments, and inside functions with precise capturing (`impl Trait + use<>`): scanning resumes right
+after each parsed use tree, never skipping to the next `;`, so a `use` that is not a declaration (`use<>`,
+a `use` in a macro matcher) hides nothing. It runs on every `.rs` file of a crate: `src`, `tests`,
+`examples`, `benches`, `build.rs`.
+Each rule's roots are `std`, `core`, `alloc` and the first segment of each of its paths (`windows`,
+`hbs_rpc`).
+
+- **Module sources** (every crate): a `#[path = ".."]` value (also inside `cfg_attr`) and an
+  `include!("..")` argument must be a string literal naming a `.rs` file inside the crate directory
+  (taken from the file's directory; a module inside an inline module block resolves deeper, never
+  higher). A computed value (`concat!`, a metavariable, an attribute key from a metavariable) is
+  refused, and `std::include`/`core::include` may not be imported under another name. With the
+  compiled-sources check this keeps every line of code a crate compiles inside the files its scans
+  read. `include_str!` and `include_bytes!` read data and may name any file except under `legacy\`
+  (dep-info check).
+- **pure** (`@pure`): forbidden paths `std::fs`, `std::net`, `std::process`, `std::thread`, `std::env`,
+  `std::os`, `std::path`, `std::backtrace`, `std::arch`, `core::arch`, `std::time::{Instant, SystemTime,
+  UNIX_EPOCH}`, `std::io::{stdin, stdout, stderr, Stdin, Stdout, Stderr, StdinLock, StdoutLock,
+  StderrLock, _print, _eprint}`; macros `print`, `println`, `eprint`, `eprintln`, `dbg`, `include`, `asm`,
+  `global_asm`, `naked_asm`, also as `std::<name>`/`core::<name>` paths, so `use std::include as inc;`
+  is refused, and a macro invoked through a metavariable (`$m!(..)`, `$($m)*!(..)`) is refused;
+  extern blocks, `#[link]`, `#[link_name]`, `#[path]` (also inside `cfg_attr`), attribute keys from
+  metavariables (`#[$k = ".."]`). Mode `moduleImports: forbid`: importing a module that *contains* a
+  forbidden item (`use std::time;`, `use std::io::{self, Write};`, `use std as s;`,
+  `extern crate std as s;`) is itself a violation, and the words `std`, `core` and `alloc` may appear
+  only as the start of a path to an allowed item: a path that ends at such a module, whatever follows
+  it (`m!(std)`, `m!(std::time)`, `std::$x`, `alias!(std ! fs)`, `imp!(.std)`), is a violation, and so
+  is any variable, field or argument named `std` or `core`. Import the items you need:
+  `use std::time::Duration;`, `use std::io::Write;`. Therefore no alias of `std`, `core` or such a
+  module can exist, and every route to a forbidden item writes its full path somewhere. Globs from
+  such modules (`use std::time::*;`) are refused. Pure crates cannot depend on external crates (so no
+  proc macros).
+- **spawn** (every crate except `@spawn` = `hbs_rpc`, `hbs_testkit`): forbidden path
+  `std::process::Command` and the Win32 process-creation identifiers (`CreateProcessW`,
+  `ShellExecuteExW`, `WinExec`, ...). Mode `resolve`: root-based imports become crate-wide aliases;
+  a path is resolved both from its first segment and from any later segment that is an alias. So
+  `use std::process; process::Command::new(..)`,
+  `crate::process::Command`, `use std::{process::{self as p}}` and
+  `mod sys { pub use std::process; } sys::process::Command` are caught (a crate module that happens
+  to share an alias's name is treated as the alias).
+- **ffi** (every crate except `@pure`, `@spawn`, `hbs_transport`): no extern blocks, `#[link]`,
+  `#[link_name]`, `#[link_ordinal]`. Foreign declarations bypass every path list (the C runtime's
+  `system`, a renamed `CreateProcessW`). Exporting functions (`extern "C" fn`, `#[unsafe(no_mangle)]`)
+  and `extern "system" fn` pointer types stay allowed.
+- **device** (every crate except `@pure`, `hbs_transport`, `hbs_testkit`; design 11 rule 3, second
+  sentence): no `std::net`, no `windows::Win32::Devices` (serial, HID, setup API, ...),
+  `windows::Win32::Networking`, `windows::Win32::System::LibraryLoader` (and the same under
+  `windows_sys`), and the identifiers of DLL loading, serial configuration, HID and Winsock
+  (`LoadLibraryW`, `GetProcAddress`, `SetCommState`, `HidD_GetAttributes`, `WSAStartup`, ...).
+  `hbs_testkit` is excepted for TS-6: its peers listen on 127.0.0.1 for tests.
+- **knowledge** (`hbs_knowledge_mcp`, design rule 7): no processes (`std::process`, and the launching
+  API of `hbs_rpc`: `hbs_rpc::LaunchSpec`, `hbs_rpc::run`, `hbs_rpc::connect`; the server loop stays
+  allowed), no `std::net`, no file writes (`std::fs::write`, `OpenOptions`, `File::create`,
+  `create_dir*`, `remove_*`, `rename`, `copy`, `hard_link`, `soft_link`, `DirBuilder`, ...).
+- **Clippy, spawn** (type-resolved, every crate except `@spawn`): the root `clippy.toml` has a
+  `# BEGIN spawn-ban` ... `# END spawn-ban` block with `disallowed-methods`
+  (`std::process::Command::{new, spawn, output, status}`) and `disallowed-types`
+  (`std::process::Command`). It catches a `Command` obtained from a function that `hbs_rpc` re-exports
+  and spawned elsewhere. Clippy reads only the nearest `clippy.toml`, so each `@spawn` crate has its own
+  copy *without* the block (`crates\hbs_rpc\clippy.toml`). The gate fails when such a copy is missing or
+  differs, when the block lists no entries, and when any other `clippy.toml` or `.clippy.toml` exists
+  outside `legacy\`.
+- **Clippy, pure** (design 11 rule 1, "per-crate clippy lists"): each pure crate carries
+  `crates\<name>\clippy.toml` = `policy\clippy-pure.toml`: the root file with the spawn-ban block
+  replaced by a `# BEGIN pure-ban` block that keeps every spawn-ban entry and adds the file-system,
+  network, process, thread, environment, stdio, clock and path functions and types and the print,
+  `dbg` and `asm` macros. The gate fails when a copy is missing or differs, when the template differs
+  from the root outside the block, or when the block lacks a spawn-ban entry. Clippy bans items, not
+  modules, and does not see `include!` (a builtin macro); the scan covers both. The lists are the
+  second line: a route that the scan misses still meets a type-resolved ban on the item itself.
+- **Tests are not exempt** from the API rules. The design gives no exemption: time-dependent cases are
+  tested with an injected clock in the pure core (design 12), and process-level tests run under the
+  bounded supervisor of `hbs_testkit`, which takes a program and arguments, not a `Command`.
+
+What the scan still cannot see (each is backed as stated): a forbidden item reached through a type it
+cannot name, for example a `File` obtained elsewhere and written with `std::io::Write` (knowledge rule;
+no clippy list), a value whose type comes from an external crate's function (spawn: clippy; pure: no
+external crates), a module of the crate that shares an alias's name (reported, a false positive), and
+outside pure crates a macro that receives `include` as an argument and includes a non-`.rs` file
+(clippy still sees that code for spawning; the device and knowledge rules do not).
+
+## Scans (`policy\names.json`, `policy\wire-fields.txt`)
+
+- **Names.** Every tracked and untracked non-ignored text file outside `legacy\` (and every such file's
+  path) is searched for the terms in `names.json`: the old runner's name in any letter case (stored
+  hex-encoded, so the name is written nowhere in the tree), the old identifiers and CSV column name, the
+  old assumption registry ids and document name, the old handover citation form (the Korean form and
+  the English form used in code comments), and the old status and source labels of design chapter 12,
+  stage 0. `names.json` is the only exempt file. Findings print the
+  file, line and the reason, never the term.
+- **Wire fields.** Rust string literals outside `crates\hbs_wire\` that equal a listed name or contain it
+  as a quoted key. Fixture data files are not Rust literals and are not scanned. The list starts empty;
+  the contract package that adds a protocol bundle fills it.
+- **Private paths.** A user-profile folder path (a `Users` folder followed by a name and a separator,
+  except Public and Default; forward slashes and doubled backslashes included) and any path through an
+  application-data folder. Tracked and untracked non-ignored files outside `legacy\`. Findings never
+  print the matched text.
+- **Stage-stub marker** `NotInThisStage` (in `names.json`): the identifier of the typed "not in this
+  stage" error that skeleton code returns. Counted in `.rs` files outside `legacy\` on every run;
+  `-Mode full -StageEnd` fails while any remain. Define it as an error variant in the crate that needs it
+  and remove the variant with the last stub.
+
+## Build tokens (`cargo.ps1`, `lib\tokens.ps1`)
+
+- Two slots shared by all worktrees: `<git common dir>\hbs-build-tokens\slot-1.lock`, `slot-2.lock`
+  (`D:\hbstudio\.git\hbs-build-tokens`; every worktree resolves the same common directory).
+- A slot is a file created with CreateNew and held open with DeleteOnClose while cargo runs; it records
+  the owner's process id, process start time, worktree, time and command. When the owner ends for any
+  reason Windows deletes the file. A slot whose owner process is gone, or whose process id now belongs to
+  a process with another start time, is stale and removed. The holder shares Read only, so a live slot
+  cannot be deleted by mistake.
+- Waits up to 60 minutes, printing the holders when it starts waiting and every minute; then fails with
+  the holders listed.
+- Refuses before taking a slot when the drive that holds the worktree has less than **30 GB** free, and
+  prints the free space (`$HbsTokenMinFreeGB` in `lib\tokens.ps1`; tests pass a threshold directly).
+- Two jobs: inserts `-j 2` after building subcommands (`build check test clippy run bench doc rustc
+  rustdoc fix`), refuses any other `-j`/`--jobs` value and `+toolchain`, sets `CARGO_BUILD_JOBS=2` and
+  `CARGO_INCREMENTAL=0`. `.cargo\config.toml` also sets `[build] jobs = 2` (stable cargo key).
+- Subcommands that never compile (`fmt metadata tree deny locate-project pkgid version help
+  verify-project read-manifest generate-lockfile update fetch clean search config`) run without a slot.
+- `cargo.ps1` prints `[cargo.ps1] REFUSED: <reason>` and exits 2 when it refuses; otherwise the exit code
+  is cargo's.
+
+## Worktrees and hook
+
+Layout (fixed by the lead): `D:\hbstudio` is the integration tree (main only). Package worktrees live in
+`D:\hbstudio-wt\`: `n<digits>` for crates without gpui (lane N, throwaway), `g<digits>` for gpui crates
+(lane G, kept warm, at most two); they commit only on `pkg/<id>`. `D:\hbstudio-wt\coord` commits only on
+`coord` (it is never built and has no toolchain override). The pre-pivot worktrees (`dev-a`..`dev-d`,
+`review`, `review-<n>`) are frozen. A worktree never sits inside the integration tree: cargo merges
+`.cargo` configuration from parent folders.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File ops\worktree.ps1 -Action Add    -Lane n1 -Package S1-1 -Base <40-hex>
+powershell -NoProfile -ExecutionPolicy Bypass -File ops\worktree.ps1 -Action Switch -Lane g1 -Package S2-1 -Base <40-hex>
+powershell -NoProfile -ExecutionPolicy Bypass -File ops\worktree.ps1 -Action Remove -Lane n1
+powershell -NoProfile -ExecutionPolicy Bypass -File ops\worktree.ps1 -Action Hook
+# add -DryRun to any of them to print the steps without changing anything
+```
+
+- **Add** checks the lane name, package id, base commit, that `pkg/<id>` does not exist, the G-lane limit
+  and the 30 GB free-space threshold; runs `git worktree add -b pkg/<id> <path> <base>`; sets the
+  toolchain override; checks `rustc -vV` inside the new worktree.
+- **Toolchain override.** `rust-toolchain.toml` fixes only the version; for a new folder rustup would use
+  the machine default host (GNU) and the gpui-free crates would build on the wrong toolchain silently.
+  So every worktree root gets `rustup override set 1.98.1-x86_64-pc-windows-msvc --path <worktree>`
+  (stored by absolute path in the rustup home, so it is redone for every new or moved worktree).
+  `ops\env.ps1` refuses to start rustc in a folder that no override covers.
+- **Switch** reuses a clean warm worktree: `git switch -c pkg/<id> <base>`, keeping `target\`.
+- **Remove** requires a clean worktree, unsets the override, then `git worktree remove`; the branch stays.
+- **Hook** copies `ops\hooks\pre-commit` into the shared hooks folder (`<git common dir>\hooks`) unless
+  the installed copy is identical. Re-run it whenever the hook changes.
+
+Hook rules (`ops\hooks\pre-commit`): the main working tree must be named `hbstudio` and commits only on
+`main`; `coord` commits only on `coord`; `n<digits>` and `g<digits>` commit only on `pkg/<something>`;
+those three must sit in the `hbstudio-wt` folder; the frozen pre-pivot worktrees and any other name are
+refused; a detached HEAD is refused everywhere.
+
+## Artifact policy (root `Cargo.toml`)
+
+```toml
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
+
+[profile.dev.package."*"]
+debug = false
+```
+
+- Design chapter 12 measured a gpui worktree's `target` growing to 75-155 GB in three days. Most of it is
+  debug info and incremental caches.
+- Workspace crates keep line tables: panic locations and backtraces still name files and lines.
+  Dependencies (gpui and its tree) carry no debug info.
+- Incremental compilation is off for every build, not only gate builds: ad-hoc and gate builds then have
+  the same fingerprints and share one set of artifacts (otherwise each switch rebuilds the workspace
+  crates), and the incremental caches never accumulate. The gate and `cargo.ps1` also set
+  `CARGO_INCREMENTAL=0`.
+- Optimization levels are unchanged, so tests behave as before. The `test` profile inherits from `dev`,
+  including the package override.
+- The first build after this change rebuilds everything once (fingerprints changed).
+- Not done here: "clean at every stage merge" is the lead's step (`.\tools\cargo.ps1 clean` in the
+  worktree, no slot needed).
+
+## Adding a crate
+
+The contract package that introduces a crate does all of this together. Its scope file lists the root
+`Cargo.toml`, `Cargo.lock`, `tools/policy/layers.json` and the new crate's manifest and `clippy.toml` as
+exact `protected` entries; only one such package runs at a time, and the lead accepts and merges it
+(`docs\process\lead.md` section 4):
+
+1. Make sure the crate has an entry in `policy\layers.json` → `crates` with the right layer and `deps`
+   (every planned crate is already there; a new name needs a new entry and, for pure crates, a tier in
+   `pureOrder`). For a view, also add it to `sets.views`.
+2. Add the member to the root `Cargo.toml` and update `Cargo.lock`.
+3. If the crate may spawn processes (only `@spawn`), add `crates\<name>\clippy.toml` = the root
+   `clippy.toml` without the spawn-ban block. If the crate is pure, add `crates\<name>\clippy.toml` =
+   a copy of `tools\policy\clippy-pure.toml`.
+4. If its integration tests need executables from other packages, add them to `testBins.map`.
+5. Keep one integration test target per crate (`tests\<name>.rs` with modules), or list the crate under
+   `integrationTests.exempt` with a reason.
+6. Run the full gate.
+
+## Self-tests (`test-gate.ps1`)
+
+Recreates `target\gate-selftest\` and holds one real build slot while it runs. Fixtures are small cargo
+workspaces (crates named after policy crates, no external dependencies, no gpui), each its own git
+repository with its own copy of `tools\`, so a fixture gate uses the fixture's policy and its own slot
+folder. Git commands that commit or add worktrees run only inside those fixture repositories:
+`GIT_CEILING_DIRECTORIES` keeps git from reaching the enclosing repository and every call first checks
+the fixture's top level. `ops\worktree.ps1` is tested in `-DryRun` only (read-only git on the real
+repository); its real add and remove are the lead's first use.
+
+Covered: scope parse errors (no base, two bases, unknown keyword, bad globs, protected globs and
+non-protected entries, unknown base), argument errors, GNU host refusal, paths (outside scope,
+committed change, protected path without entry, glob over a protected path), layers (dependency
+direction including `hbs_script -> hbs_catalog`, crate missing from the policy, reach rule, pure
+external build and dev dependencies, a path package beside the crates and one under `legacy\`),
+forbidden APIs through the gate (alias of `std::fs`, module import of `std::time`, `Command` outside
+`hbs_rpc` directly and through a module alias, `std::net` outside `hbs_transport`, an extern block),
+the six pure-crate bypass forms of the S0-4 review through the gate, `#[path]` into `legacy\` (core and
+full stage-end), compiled sources (data from `legacy\` through a computed `include_str!` path, a module
+file hidden by `.gitignore`), clippy configuration files (spawn copy and pure copy missing or
+different, a stray file, a pure template without a spawn entry, an empty spawn-ban block), spawning
+through a function re-exported from `hbs_rpc` (caught by clippy), in-source `allow` of the spawn ban
+and of the unwrap family outside tests (refused, E0453; also through `cfg_attr`), the pure clippy
+lists catching the clock, a thread, `println!` and a file read with the scan rule removed from the
+fixture policy, a `clippy.toml` path that does not resolve (warning fails the stage), names (including the English citation form), wire fields inside and outside
+`hbs_wire`, private paths, findings never printing terms, CRLF and rustfmt failures, a forbidden
+license (from a vendored registry source), the stage-stub marker with and without `-StageEnd`, one
+passing run per mode (the core one with an `allow(clippy::unwrap_used)` test module and the pure clippy
+lists resolving without warnings); a table of scanner cases (aliases, groups, globs, `extern crate`,
+macro metavariables and arguments, qualified paths, comments, strings, raw strings, chars and
+lifetimes, the review forms B1-B6, S1-S6 and K1-K4, the ffi, device and knowledge rules, negatives)
+and of module-source cases; build tokens (two
+slots, third waits and times out, release, stale owner by start time and by exited process, holder in
+another process, killed holder frees its slot, disk threshold, the 30 GB and two-slot constants, `-j`
+handling, no slot for `fmt` and `metadata`, the wrapper's refusal); the hook (each worktree kind and
+branch, detached HEAD, wrong folder, frozen and unknown names).
+
+## Policy decisions to confirm
+
+Where the design is silent the stricter reading was chosen. Each is one edit in `policy\layers.json`
+(or the named file) to relax.
+
+1. Same-tier pure dependencies are forbidden (for example `hbs_engine -> hbs_record`,
+   `hbs_engine -> hbs_sim`, `hbs_bench -> hbs_catalog`, `hbs_debug -> hbs_engine`). Likely needed ones
+   can be granted per crate with `extraDeps`.
+2. Dependency rules apply to every kind, including dev-dependencies (for example a view may not
+   dev-depend on `hbs_shell`, a pure crate may not dev-depend on a same-tier crate).
+3. Pure crates may have external dev-dependencies only from `pureDevExternal` = `proptest` (needed by the
+   migrated property tests); the design says "no external crates" without separating dev-dependencies.
+4. Pure crates may not use `std::path` (its methods touch the file system), `std::os`, `std::backtrace`,
+   `std::arch`/`core::arch` (time-stamp counter), the stdio handles, the print macros or `dbg!` (it
+   writes to stderr, so it is refused in pure tests too); tests, examples and benches of pure crates
+   are scanned too (a timing benchmark of a pure crate would need its own crate or an exception).
+   `env!`/`option_env!` (compile time), `include_str!`/`include_bytes!` (compile-time data) and
+   `HashMap` (its default hasher is seeded from the OS) are not forbidden.
+5. In pure crates, importing a std module that contains a forbidden item (`use std::io;`,
+   `use std::time;`) is refused; items must be imported directly. The words `std`, `core` and `alloc`
+   are reserved for paths to allowed items: no variable, field (`self.core`) or macro argument may use
+   them, and a macro may not be invoked through a metavariable. Without this, a macro can assemble a
+   path to `std::fs` from parts the scan cannot connect.
+6. Only `hbs_rpc` and `hbs_testkit` may spawn processes; test code of other crates is not exempt and goes
+   through `hbs_testkit`, whose supervisor must take a program and arguments rather than a `Command`.
+7. `hbs_transport` is reachable only from `hbs_driver_*`; `hbs_adapter` may not depend on it (the design
+   names only driver executables). If the adapter runtime should own transports, add it to the rule and
+   to `hbs_adapter.deps`. The other half of rule 3 ("device communication lives only in
+   `hbs_transport`") is the `device` API rule: network, serial, HID and DLL loading (`std::net`,
+   `windows::Win32::{Devices, Networking, System::LibraryLoader}` and their function names) are
+   refused in every crate but `hbs_transport`, `hbs_testkit` (TS-6 loopback peers) and pure crates
+   (covered by `pure`). So a test of another crate that wants a TCP peer uses `hbs_testkit`. Not
+   covered: opening a COM port by name through `std::fs` (`\\.\COM3`), which only the review and the
+   planned private-value check (FX-5) can see; `CreateFileW` on a device path likewise.
+8. Model crates may not depend on each other, on `hbs_rpc`, `hbs_link`, `hbs_adapter`, `hbs_transport`,
+   `hbs_knowledge_mcp`, `hbs_engine` or `hbs_sim`. Allowed: pure data crates, `hbs_wire`, and per crate
+   `hbs_files` (workspace, assist), `hbs_engine_client` (station, runs), `hbs_run_store` (runs),
+   `hbs_agent` (assist).
+9. Views may not depend on `hbs_engine` or `hbs_sim` (the design allows "pure crates"; rule 4 says the
+   engine is reached through `hbs_engine_client`), nor on `hbs_shell`.
+10. `hbs_shell` depends only on `hbs_ui`; `hbstudio` depends only on pure data, model and UI crates, not on
+    IO crates.
+11. `hbs_rpc` depends on no `hbs_` crate. IO crates other than `hbs_link` may not depend on `hbs_engine`
+    or `hbs_sim`; `hbs_wire` and `hbs_files` depend only on pure data crates.
+12. `hbs_cli` may not depend on `hbs_adapter`, `hbs_transport`, `hbs_engine_client`, `hbs_agent` or
+    `hbs_knowledge_mcp`; `hbs_simhost` may not depend on `hbs_engine` or any driver; the driver crates
+    get pure data crates, `hbs_wire`, `hbs_files`, `hbs_adapter` and `hbs_transport` only (not `hbs_rpc`
+    directly, not `hbs_engine` or `hbs_sim`).
+13. `hbs_sim` and `hbs_simhost` may not reach any driver crate, not only `hbs_driver_std`. Rule 6 also
+    names "the technical-file parser"; its crate is not decided, so that part is not encoded yet.
+14. `hbs_testkit` depends on no `hbs_` crate (rule 5: its peer answers without the codec, so at least not
+    `hbs_wire`). Every product crate may dev-depend on it, pure crates included.
+15. `hbs_knowledge_mcp` rule 7 is enforced as: no `std::process`, no launching API of `hbs_rpc`
+    (`LaunchSpec`, `run`, `connect`; the names follow today's `hbs_rpc` and must follow its rework),
+    no `std::net`, no listed file-write APIs (best effort: a write through a type the scan cannot see,
+    for example a `File` obtained elsewhere and written with `std::io::Write`, is not caught; there is
+    no clippy list for this crate), plus the general spawn, ffi and device rules. Reading environment
+    variables is not forbidden there.
+16. The name scan matches the old identifiers as substrings (so a new identifier that merely starts with one would be
+    flagged) and the old CSV column name as a whole word. The bare words for "stand-in", "mock" and "job"
+    from the stage-0 list are not scanned: they have current meanings (the Windows job object in
+    `hbs_rpc`, the documentation address range, the stand-in debugger DLL of `hbs_testkit`); the exact old
+    labels are scanned instead.
+17. The private-path scan covers untracked non-ignored files too, not only tracked ones (packages do not
+    commit; their new files would otherwise escape).
+18. The stage-stub marker is searched in `.rs` files only, so documentation may name it.
+19. The paths stage covers `legacy\` (the brief says every stage ignores it; scope discipline was kept).
+20. One integration test target per crate is enforced; `hbs_rpc` (three targets today) is exempt until a
+    package merges its targets.
+21. Incremental compilation is off for all builds in the workspace (root profile and both scripts), not
+    only for gate builds.
+22. Clippy runs twice so that the unwrap family can be forbidden outside tests and allowed inside
+    (exact cfg(test) boundary from the compiler, no token heuristics). Cost: the selected crates'
+    non-test targets are checked twice per gate run. `-F` on the `disallowed_*` lints makes any
+    in-source allow of them an error everywhere, tests included (no current code allows them).
+23. Every crate's module files are `.rs` files inside its own directory (`#[path]`, `include!`), and
+    `include!` is used only under its own name. A shared source file between crates is refused.
+24. Only workspace members may be path dependencies (also via `[patch]`). Local experiments with a
+    vendored crate need a directory source replacing crates.io, which cargo-deny then sees as a
+    crates.io package.
+25. The extern-block ban (`ffi`) spares `hbs_rpc`, `hbs_testkit` and `hbs_transport`. A driver that
+    needs a foreign declaration gets it from `hbs_transport`.
+26. A clippy warning that `-D warnings` does not turn into an error (for example a `clippy.toml` path
+    that no longer resolves after a toolchain update) fails the clippy stage.

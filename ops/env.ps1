@@ -9,13 +9,15 @@
 #   3. Stops git from opening credential prompts.
 #
 # From 2026-11-18 to 2026-11-19 this script also limited the shell to two logical processors at the
-# owner's request. The owner lifted that limit on 2026-11-19. Memory limits (-j 2) still apply.
+# owner's request. The owner lifted that limit on 2026-11-19. Memory limits (-j 2) still apply:
+# run cargo through tools\cargo.ps1 (two shared build slots, two jobs, disk check).
 #
 # Run it with the current folder inside your own worktree. The script refuses to start rustc in a
 # folder that has no rustup override for the pinned toolchain.
 #
 # If a condition does not hold the script stops; it never repairs anything.
-# How to repair: docs\process\setup.md.
+# How to repair: tools\README.md, section "Worktrees and hook" (ops\worktree.ps1 sets the override
+# when it creates a package worktree).
 # Environment variables are per process, so the changes stay in this shell without dot-sourcing.
 #
 # Keep this file ASCII only: Windows PowerShell 5.1 reads a UTF-8 file without BOM as ANSI.

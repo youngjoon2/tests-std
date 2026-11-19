@@ -1,7 +1,28 @@
-# Test assertions may use these operations (quality-rules.md LN-3).
+# Clippy configuration for the workspace. Clippy reads only the nearest clippy.toml, so a crate
+# that may spawn processes (policy set "spawn" in tools/policy/layers.json) carries its own copy
+# of this file WITHOUT the spawn-ban block, and a pure crate (set "pure") carries a copy of
+# tools/policy/clippy-pure.toml, which replaces the spawn-ban block with the larger pure-ban
+# block. tools/gate.ps1 checks that the copies stay identical, and it runs clippy with the
+# disallowed-* lints forbidden (-F), so no attribute in the source can switch them off.
+#
+# Test assertions may use these operations.
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-dbg-in-tests = true
 # Const evaluation is still production code.
 allow-unwrap-in-consts = false
 allow-expect-in-consts = false
+# BEGIN spawn-ban (design chapter 11, rule 3: spawning processes happens only in hbs_rpc)
+# Clippy resolves these through aliases, re-exports and inferred types; the source scan in
+# tools/lib/RustScan.cs reports the same rule earlier without building. tools/policy/clippy-pure.toml
+# must keep every entry of this block.
+disallowed-methods = [
+    { path = "std::process::Command::new", reason = "spawning processes happens only in hbs_rpc (design 11 rule 3)" },
+    { path = "std::process::Command::spawn", reason = "spawning processes happens only in hbs_rpc (design 11 rule 3)" },
+    { path = "std::process::Command::output", reason = "spawning processes happens only in hbs_rpc (design 11 rule 3)" },
+    { path = "std::process::Command::status", reason = "spawning processes happens only in hbs_rpc (design 11 rule 3)" },
+]
+disallowed-types = [
+    { path = "std::process::Command", reason = "spawning processes happens only in hbs_rpc (design 11 rule 3)" },
+]
+# END spawn-ban

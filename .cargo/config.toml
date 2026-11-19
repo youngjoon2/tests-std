@@ -1,0 +1,4 @@
+# Workspace cargo defaults. Builds on this PC run with two jobs (little free memory; design
+# chapter 12). tools/cargo.ps1 and tools/gate.ps1 also pass "-j 2" explicitly.
+[build]
+jobs = 2

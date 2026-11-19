@@ -1,406 +1,981 @@
-# T001 mutation checks. Run only while this worktree is exclusively available.
-# The mutations are never committed; original input bytes are restored per case.
+# Self-tests for tools\gate.ps1, tools\lib\RustScan.cs, tools\lib\tokens.ps1, tools\cargo.ps1,
+# ops\hooks\pre-commit and ops\worktree.ps1. Run .\ops\env.ps1 first, then:
+#
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-gate.ps1
+#
+# Nothing here builds gpui. Every fixture lives under target\gate-selftest\ (recreated on each run):
+# small throwaway cargo workspaces, each its own git repository with its own copy of tools\, so a
+# fixture gate reads the fixture's policy and takes build slots from the fixture's own lock folder.
+# The run itself holds one real build slot while fixture builds happen. Git commands that change
+# refs or worktrees run only inside those fixture repositories (GIT_CEILING_DIRECTORIES keeps git
+# from ever reaching the enclosing repository, and every call checks the fixture's top level).
+# Logs: target\gate-selftest\logs\. The last line is "[test-gate] PASS ..." or "[test-gate] FAIL ...".
+#
+# Keep this file ASCII only: Windows PowerShell 5.1 reads a UTF-8 file without BOM as ANSI.
 [CmdletBinding()]
-param(
-    [Parameter(Mandatory = $true)][string]$Brief,
-    [string]$Tree = (Get-Location).Path
-)
+param()
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$script:ProbeRoot = (Resolve-Path -LiteralPath $Tree).ProviderPath.TrimEnd('\', '/')
-$script:ProbeBrief = (Resolve-Path -LiteralPath $Brief).ProviderPath
-$script:ProbeGate = Join-Path $script:ProbeRoot 'tools/gate.ps1'
-$script:ProbeLogs = Join-Path $script:ProbeRoot 'target/gate-tests'
-$script:ProbeUtf8 = New-Object Text.UTF8Encoding($false)
-$script:ProbeResults = New-Object 'Collections.Generic.List[string]'
-$script:ProbeOriginals = @{}
-$outsidePath = Join-Path $script:ProbeRoot 'gate-outside-probe.txt'
-$externalRoot = Join-Path $script:ProbeRoot 'target/review-probe/ext'
-$externalManifest = Join-Path $externalRoot 'Cargo.toml'
-$externalSource = Join-Path $externalRoot 'src/lib.rs'
-$transitiveRoot = Join-Path $script:ProbeRoot 'target/review-probe/transitive'
-$transitiveManifest = Join-Path $transitiveRoot 'Cargo.toml'
-$transitiveSource = Join-Path $transitiveRoot 'src/lib.rs'
-$outsideCreated = $false
-$fixtureCreated = $false
-$pushed = $false
-$previousConsoleEncoding = [Console]::OutputEncoding
+$script:Repo = Split-Path -Parent $PSScriptRoot
+$script:Root = Join-Path $script:Repo 'target\gate-selftest'
+$script:Logs = Join-Path $script:Root 'logs'
+$script:Utf8 = New-Object Text.UTF8Encoding($false)
+$script:Passed = New-Object 'Collections.Generic.List[string]'
+$script:Failed = New-Object 'Collections.Generic.List[string]'
+. (Join-Path $PSScriptRoot 'lib\tokens.ps1')
+Add-Type -Path (Join-Path $PSScriptRoot 'lib\RustScan.cs')
 
-function Write-ProbeText([string]$Path, [string]$Text) {
-    [IO.File]::WriteAllText($Path, $Text.Replace("`r`n", "`n"), $script:ProbeUtf8)
+# ---- helpers --------------------------------------------------------------------------------
+
+function Write-Text([string]$Path, [string]$Text) {
+    $dir = Split-Path -Parent $Path
+    if ($dir) { [void][IO.Directory]::CreateDirectory($dir) }
+    [IO.File]::WriteAllText($Path, $Text.Replace("`r`n", "`n"), $script:Utf8)
 }
 
-function Restore-ProbeInputs {
-    foreach ($path in $script:ProbeOriginals.Keys) {
-        [IO.File]::WriteAllBytes($path, $script:ProbeOriginals[$path])
+function Add-Text([string]$Path, [string]$Text) {
+    Write-Text $Path ([IO.File]::ReadAllText($Path) + $Text)
+}
+
+function Copy-Tree([string]$From, [string]$To) {
+    foreach ($file in [IO.Directory]::GetFiles($From, '*', [IO.SearchOption]::AllDirectories)) {
+        $target = $To + $file.Substring($From.Length)
+        [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
+        [IO.File]::Copy($file, $target)
     }
 }
 
-function Get-ProbeOriginalText([string]$RelativePath) {
-    return $script:ProbeUtf8.GetString($script:ProbeOriginals[(Join-Path $script:ProbeRoot $RelativePath)])
+function Record([string]$Name, [bool]$Ok, [string]$Detail = '') {
+    if ($Ok) {
+        $script:Passed.Add($Name)
+        Write-Host "[test-gate] ok   $Name"
+    } else {
+        $script:Failed.Add("$Name -- $Detail")
+        Write-Host "[test-gate] FAIL $Name -- $Detail"
+    }
 }
 
-function Invoke-ProbeCommand([string]$Program, [string[]]$Arguments, [string]$LogName) {
-    # PowerShell 5.1 represents redirected native stderr as ErrorRecord objects.
-    # Capture them as text, then judge success by the native process exit code.
-    $previousPreference = $ErrorActionPreference
+function Invoke-Native([string]$Program, [string[]]$Arguments, [string]$LogName) {
+    # PowerShell 5.1 turns redirected native stderr into error records; collect them as text and
+    # judge by the exit code.
+    $previous = $ErrorActionPreference
     try {
         $ErrorActionPreference = 'Continue'
         $lines = @(& $Program @Arguments 2>&1 | ForEach-Object {
-            if ($_ -is [Management.Automation.ErrorRecord]) { $_.Exception.Message }
-            else { $_.ToString() }
+            if ($_ -is [Management.Automation.ErrorRecord]) { $_.Exception.Message } else { $_.ToString() }
         })
         $code = $LASTEXITCODE
-    } finally {
-        $ErrorActionPreference = $previousPreference
-    }
+    } finally { $ErrorActionPreference = $previous }
     $text = $lines -join "`n"
-    Write-ProbeText (Join-Path $script:ProbeLogs $LogName) ($text + "`n")
+    if ($LogName) { Write-Text (Join-Path $script:Logs $LogName) ($text + "`n") }
     return [pscustomobject]@{ Code = $code; Text = $text }
 }
 
-function Invoke-GateProbe([string]$Name, [string]$Stage, [string]$Reason, [bool]$ShouldPass = $false,
-    [string]$InputBrief = $script:ProbeBrief, [string]$InputTree = $script:ProbeRoot,
-    [string[]]$FixturePaths = @()) {
-    if ($FixturePaths.Count -gt 0) {
-        if (-not $ShouldPass) { throw 'Only positive probes may authorize fixture paths.' }
-        $InputBrief = New-FixtureBrief $Name $InputBrief $FixturePaths
+function Invoke-FixtureGit([string]$Repo, [string[]]$Arguments) {
+    $top = Invoke-Native 'git' @('-C', $Repo, 'rev-parse', '--show-toplevel') ''
+    if ($top.Code -ne 0 -or [IO.Path]::GetFullPath($top.Text.Trim()).TrimEnd('\') -ne [IO.Path]::GetFullPath($Repo).TrimEnd('\')) {
+        throw "Refusing git $($Arguments -join ' '): $Repo is not its own repository (top level: $($top.Text))."
     }
-    $arguments = @(
-        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script:ProbeGate,
-        '-Tree', $InputTree
-    )
-    if ($InputBrief) { $arguments += @('-Brief', $InputBrief) }
-    $result = Invoke-ProbeCommand 'powershell.exe' $arguments ($Name + '.log')
-    if ($ShouldPass) {
-        if ($result.Code -ne 0 -or $result.Text -notmatch '\[gate\] PASS ') {
-            throw "$Name expected PASS; exit=$($result.Code). See $Name.log.`n$($result.Text)"
-        }
-    } else {
-        $stagePattern = '\[gate\] FAIL \[' + [regex]::Escape($Stage) + '\]'
-        if ($result.Code -eq 0 -or $result.Text -notmatch $stagePattern -or $result.Text -notmatch $Reason) {
-            throw "$Name expected FAIL [$Stage] matching '$Reason'; exit=$($result.Code). See $Name.log.`n$($result.Text)"
-        }
-        if ($Name -eq 'gnu-host' -and $result.Text -match '\[gate\] START format') {
-            throw 'GNU toolchain reached a build-related stage.'
-        }
-        if ($Stage -eq 'inputs' -and $result.Text -match '\[gate\] START toolchain') {
-            throw 'Invalid gate input reached the toolchain stage.'
-        }
-    }
-    $summary = "[test-gate] PASS $Name (exit=$($result.Code))"
-    $script:ProbeResults.Add($summary)
-    Write-Host $summary
+    $result = Invoke-Native 'git' (@('-C', $Repo, '-c', 'user.name=gate-selftest', '-c', 'user.email=gate-selftest@example.invalid') + $Arguments) ''
+    if ($result.Code -ne 0) { throw "git $($Arguments -join ' ') failed in ${Repo}: $($result.Text)" }
+    return $result.Text
 }
 
-function Prepare-ProbeLock([string]$Name) {
-    # Only fixture preparation resolves a lock. Every gate call uses --locked.
-    $result = Invoke-ProbeCommand 'cargo' @('generate-lockfile', '--offline') ($Name + '.prepare.log')
-    if ($result.Code -ne 0) { throw "Fixture lock preparation failed for $Name.`n$($result.Text)" }
+function New-FixtureRepo([string]$Dir, [string]$Branch = 'main') {
+    [void][IO.Directory]::CreateDirectory($Dir)
+    $init = Invoke-Native 'git' @('init', '-q', '-b', $Branch, $Dir) ''
+    if ($init.Code -ne 0) { throw "git init failed in ${Dir}: $($init.Text)" }
+    [void](Invoke-FixtureGit $Dir @('config', 'core.autocrlf', 'false'))
 }
 
-function New-FixtureBrief([string]$Name, [string]$InputBrief, [string[]]$Paths) {
-    # Positive cases must reach PASS even when the task only authorizes tools/.
-    # Extend a temporary copy with the exact fixture paths; negative path probes
-    # and the final baseline always use the original brief unchanged.
-    $text = [IO.File]::ReadAllText($InputBrief, [Text.Encoding]::UTF8)
-    $none = -join @(@(0xC5C6, 0xC74C) | ForEach-Object { [char]$_ })
-    $headings = @(
-        (-join @(@(0xC218, 0xC815, 32, 0xAC00, 0xB2A5, 32, 0xACBD, 0xB85C) | ForEach-Object { [char]$_ }))
-        (-join @(@(0xC774, 0xBC88, 0xC5D0, 32, 0xD5C8, 0xC6A9, 0xD558, 0xB294, 32, 0xBCF4, 0xD638, 32, 0xACBD, 0xB85C) | ForEach-Object { [char]$_ }))
-    )
-    foreach ($heading in $headings) {
-        $pattern = '(?ms)^###[ \t]+' + [regex]::Escape($heading) + '[ \t]*\r?\n.*?(?=^#{1,3}[ \t]|\z)'
-        if ([regex]::Matches($text, $pattern).Count -ne 1) { throw "Expected one '$heading' section." }
-        $text = [regex]::Replace($text, $pattern, {
-            param($m)
-            $section = [regex]::Replace($m.Value, '(?m)^-[ \t]+' + $none + '[ \t]*\r?$', '')
-            $section.TrimEnd() + "`n" + (($Paths | ForEach-Object { '- ' + $_ }) -join "`n") + "`n`n"
-        })
-    }
-    $path = Join-Path $script:ProbeLogs ($Name + '.brief.md')
-    Write-ProbeText $path $text
-    return $path
+function Invoke-FixtureCargo([string]$Dir, [string[]]$Arguments) {
+    Push-Location -LiteralPath $Dir
+    try {
+        [void](Invoke-HbsCargo -Arguments $Arguments -LockDir (Join-Path $Dir '.git\hbs-build-tokens') -Worktree $Dir -Capture)
+    } finally { Pop-Location }
 }
 
-function Set-ExternalLicense([string]$License, [bool]$Private = $false) {
-    $licenseLine = ''
-    if ($License) { $licenseLine = 'license = "' + $License + '"' }
-    $publishLine = ''
-    if ($Private) { $publishLine = 'publish = false' }
-    Write-ProbeText $externalManifest @"
-[package]
-name = "probe_ext"
-version = "0.0.0"
-edition = "2024"
-$licenseLine
-$publishLine
+# ---- fixture workspace ----------------------------------------------------------------------
 
-[workspace]
-"@
+$script:Crates = [ordered]@{
+    hbs_text = @{ Deps = @(); Lib = @'
+//! Fixture pure crate (tier 0).
+pub fn text_len(text: &str) -> usize {
+    text.len()
 }
-
-function Exclude-ExternalFixture {
-    $manifest = Get-ProbeOriginalText 'Cargo.toml'
-    if ([regex]::Matches($manifest, '(?m)^\[workspace\]\r?$').Count -ne 1 -or
-        $manifest -match '(?m)^exclude\s*=') {
-        throw 'The T001 fixture expects one [workspace] table and no existing exclude key.'
-    }
-    $manifest = [regex]::Replace($manifest, '(?m)^\[workspace\]\r?$',
-        "[workspace]`nexclude = [`"target/review-probe`"]")
-    Write-ProbeText (Join-Path $script:ProbeRoot 'Cargo.toml') $manifest
-}
-
-function Add-ExternalDependency([string]$RelativePath, [string]$Kind = 'normal', [string]$Target = '') {
-    $manifest = Get-ProbeOriginalText $RelativePath
-    $tableName = switch ($Kind) {
-        'normal' { 'dependencies' }
-        'build' { 'build-dependencies' }
-        'dev' { 'dev-dependencies' }
-        default { throw "Unsupported fixture dependency kind: $Kind" }
-    }
-    if ($Target) { $tableName = "target.'$Target'.$tableName" }
-    $header = '[' + $tableName + ']'
-    $table = '(?m)^' + [regex]::Escape($header) + '[ \t]*\r?$'
-    $entry = 'probe_ext = { path = "../../target/review-probe/ext" }'
-    $count = [regex]::Matches($manifest, $table).Count
-    if ($count -gt 1) { throw "Duplicate $header tables in $RelativePath" }
-    if ($count -eq 1) {
-        $manifest = [regex]::Replace($manifest, $table, "$header`n$entry")
-    } else {
-        $manifest += "`n$header`n$entry`n"
-    }
-    Write-ProbeText (Join-Path $script:ProbeRoot $RelativePath) $manifest
-}
-
-function Add-RpcFixture([string]$Kind = 'normal', [string]$Target = '') {
-    Exclude-ExternalFixture
-    Add-ExternalDependency 'crates/hbs_rpc/Cargo.toml' $Kind $Target
-}
-
-function Add-RpcForbiddenGitFixture {
-    # GPUI's non-Windows graph already locks this source. Reuse that exact pin
-    # offline; making it a normal RPC dependency brings it into Windows too.
-    # Its non-wasm implementation only re-exports std::thread (Apache-2.0 OR MIT).
-    $lock = Get-ProbeOriginalText 'Cargo.lock'
-    $packages = @([regex]::Matches($lock, '(?ms)^\[\[package\]\]\r?\n.*?(?=^\[\[package\]\]|\z)') |
-        Where-Object { $_.Value -match '(?m)^name = "wasm_thread"\r?$' })
-    if ($packages.Count -ne 1) { throw 'Expected one existing wasm_thread lock entry for the source fixture.' }
-    $source = [regex]::Match($packages[0].Value,
-        '(?m)^source = "git\+(https://github\.com/zed-industries/wasm_thread)\?rev=([0-9a-f]{40})#([0-9a-f]{40})"\r?$')
-    if (-not $source.Success -or $source.Groups[2].Value -cne $source.Groups[3].Value) {
-        throw 'The source fixture requires an existing full, resolved wasm_thread revision.'
-    }
-    $entry = 'wasm_thread = { git = "' + $source.Groups[1].Value + '", rev = "' + $source.Groups[2].Value + '" }'
-    $manifest = Get-ProbeOriginalText 'crates/hbs_rpc/Cargo.toml'
-    $table = '(?m)^\[dependencies\][ \t]*\r?$'
-    if ([regex]::Matches($manifest, $table).Count -ne 1) {
-        throw 'Expected one RPC [dependencies] table for the source fixture.'
-    }
-    $updated = [regex]::Replace($manifest, $table, "[dependencies]`n$entry")
-    Write-ProbeText (Join-Path $script:ProbeRoot 'crates/hbs_rpc/Cargo.toml') $updated
-    Write-ProbeText (Join-Path $script:ProbeLogs 'windows-forbidden-git-source.fixture.log') ($entry + "`n")
-}
-
-try {
-    [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
-    if (Test-Path -LiteralPath $outsidePath) { throw "Probe path already exists: $outsidePath" }
-    foreach ($path in @($externalManifest, $externalSource, $transitiveManifest, $transitiveSource)) {
-        if (Test-Path -LiteralPath $path) { throw "Fixture path already exists: $path" }
-    }
-    foreach ($relative in @('Cargo.toml', 'Cargo.lock', 'crates/hbs_doc/Cargo.toml', 'crates/hbs_rpc/Cargo.toml',
-        'crates/hbs_doc/src/lib.rs', 'ops/env.ps1')) {
-        $path = Join-Path $script:ProbeRoot $relative
-        $script:ProbeOriginals[$path] = [IO.File]::ReadAllBytes($path)
-    }
-    [void][IO.Directory]::CreateDirectory($script:ProbeLogs)
-    [void][IO.Directory]::CreateDirectory((Join-Path $externalRoot 'src'))
-    [void][IO.Directory]::CreateDirectory((Join-Path $transitiveRoot 'src'))
-    $fixtureCreated = $true
-    Write-ProbeText $externalSource "// Synthetic dependency with no Rust items.`n"
-    Write-ProbeText $transitiveSource "// Synthetic transitive dependency with no Rust items.`n"
-    Set-ExternalLicense 'MIT'
-    Push-Location -LiteralPath $script:ProbeRoot
-    $pushed = $true
-    . (Join-Path $script:ProbeRoot 'ops/env.ps1')
-
-    Invoke-GateProbe 'missing-brief' 'inputs' 'Supply -Brief' -InputBrief ''
-    Invoke-GateProbe 'invalid-tree' 'inputs' '-Tree must be the repository root' -InputTree (Join-Path $script:ProbeRoot 'crates')
-    $heading = -join @(@(0xC774, 0xBC88, 0xC5D0, 32, 0xD5C8, 0xC6A9, 0xD558, 0xB294, 32, 0xBCF4, 0xD638, 32, 0xACBD, 0xB85C) | ForEach-Object { [char]$_ })
-    $sectionPattern = '(?ms)(^###[ \t]+' + [regex]::Escape($heading) + '[ \t]*\r?\n).*?(?=^#{1,3}[ \t]|\z)'
-    $briefText = [IO.File]::ReadAllText($script:ProbeBrief, [Text.Encoding]::UTF8)
-    if ([regex]::Matches($briefText, $sectionPattern).Count -ne 1) { throw 'Expected one protected-path section for input probe.' }
-    $emptySectionBrief = Join-Path $script:ProbeLogs 'empty-protected-section.md'
-    Write-ProbeText $emptySectionBrief ([regex]::Replace($briefText, $sectionPattern, { param($m) $m.Groups[1].Value + "`n" }))
-    Invoke-GateProbe 'empty-protected-section' 'inputs' 'has no entries; use an explicit none entry' -InputBrief $emptySectionBrief
-
-    $gnu = Invoke-ProbeCommand 'rustup' @('which', '--toolchain', 'stable-x86_64-pc-windows-gnu', 'rustc') 'gnu-host.prepare.log'
-    if ($gnu.Code -ne 0) { throw "GNU host preparation failed.`n$($gnu.Text)" }
-    $gnuRustc = $gnu.Text.Trim()
-    if (-not (Test-Path -LiteralPath $gnuRustc -PathType Leaf)) { throw "GNU rustc missing: $gnuRustc" }
-    $originalPath = $env:PATH
-    try {
-        $env:PATH = (Split-Path -Parent $gnuRustc) + ';' + $originalPath
-        Invoke-GateProbe 'gnu-host' 'toolchain' 'x86_64-pc-windows-gnu.*No build started'
-    } finally {
-        $env:PATH = $originalPath
-    }
-
-    try {
-        $outsideCreated = $true
-        Write-ProbeText $outsidePath "Temporary outside-scope input.`n"
-        Invoke-GateProbe 'outside-path' 'paths' 'Outside allowed paths: gate-outside-probe\.txt'
-    } finally {
-        if ($outsideCreated -and (Test-Path -LiteralPath $outsidePath)) { Remove-Item -LiteralPath $outsidePath }
-        $outsideCreated = $false
-        Restore-ProbeInputs
-    }
-
-    try {
-        Write-ProbeText (Join-Path $script:ProbeRoot 'ops/env.ps1') ((Get-ProbeOriginalText 'ops/env.ps1') + "`n# Temporary protected-path probe.`n")
-        Invoke-GateProbe 'protected-path' 'paths' 'Protected path not authorized by brief: ops/env\.ps1'
-    } finally { Restore-ProbeInputs }
-
-    try {
-        Set-ExternalLicense 'MIT'
-        Exclude-ExternalFixture
-        Add-ExternalDependency 'crates/hbs_doc/Cargo.toml'
-        Prepare-ProbeLock 'pure-external'
-        Invoke-GateProbe 'pure-external' 'dependencies' 'R1: pure module hbs_doc has an external normal dependency: probe_ext'
-    } finally { Restore-ProbeInputs }
-
-    try {
-        Set-ExternalLicense 'GPL-3.0-only'
-        Add-RpcFixture
-        Prepare-ProbeLock 'forbidden-license'
-        Invoke-GateProbe 'forbidden-license' 'dependencies' '(?s)error\[rejected\].*GPL-3\.0-only'
-    } finally { Restore-ProbeInputs }
-
-    try {
-        Set-ExternalLicense 'GPL-3.0-only' $true
-        Add-RpcFixture
-        Prepare-ProbeLock 'private-forbidden-license'
-        Invoke-GateProbe 'private-forbidden-license' 'dependencies' '(?s)error\[rejected\].*GPL-3\.0-only.*probe_ext'
-    } finally { Restore-ProbeInputs }
-
-    try {
-        Set-ExternalLicense '' $true
-        Add-RpcFixture
-        Prepare-ProbeLock 'private-unlicensed'
-        Invoke-GateProbe 'private-unlicensed' 'dependencies' 'error\[unlicensed\]: probe_ext = 0\.0\.0 is unlicensed'
-    } finally { Restore-ProbeInputs }
-
-    try {
-        Set-ExternalLicense 'MIT' $true
-        Add-RpcFixture
-        Prepare-ProbeLock 'private-allowed-license'
-        Invoke-GateProbe 'private-allowed-license' '' '' $true -FixturePaths @('Cargo.toml', 'Cargo.lock', 'crates/hbs_rpc/Cargo.toml')
-    } finally { Restore-ProbeInputs }
-
-    try {
-        Set-ExternalLicense 'MIT' $true
-        Write-ProbeText $externalManifest ([IO.File]::ReadAllText($externalManifest) + @'
-
-[dependencies]
-probe_transitive = { path = "../transitive" }
-'@ + "`n")
-        Write-ProbeText $transitiveManifest @'
-[package]
-name = "probe_transitive"
-version = "0.0.0"
-edition = "2024"
-license = "GPL-3.0-only"
-publish = false
-
-[workspace]
-'@
-        Add-RpcFixture
-        Prepare-ProbeLock 'private-transitive-license'
-        Invoke-GateProbe 'private-transitive-license' 'dependencies' '(?s)error\[rejected\].*GPL-3\.0-only.*probe_transitive'
-    } finally { Restore-ProbeInputs }
-
-    try {
-        Write-ProbeText (Join-Path $script:ProbeRoot 'crates/hbs_doc/src/lib.rs') ((Get-ProbeOriginalText 'crates/hbs_doc/src/lib.rs') + @'
-
-pub fn probe(value: Option<u32>) -> u32 {
-    value.unwrap()
-}
-'@ + "`n")
-        Invoke-GateProbe 'production-unwrap' 'clippy' '(?m)^error: used `unwrap\(\)` on an `Option` value$'
-    } finally { Restore-ProbeInputs }
-
-    try {
-        $source = Get-ProbeOriginalText 'crates/hbs_doc/src/lib.rs'
-        [IO.File]::WriteAllBytes((Join-Path $script:ProbeRoot 'crates/hbs_doc/src/lib.rs'),
-            $script:ProbeUtf8.GetBytes($source.Replace("`n", "`r`n")))
-        Invoke-GateProbe 'crlf-source' 'format' 'LF required; CR byte found in source: crates/hbs_doc/src/lib\.rs'
-    } finally { Restore-ProbeInputs }
-
-    try {
-        Write-ProbeText (Join-Path $script:ProbeRoot 'crates/hbs_doc/src/lib.rs') ((Get-ProbeOriginalText 'crates/hbs_doc/src/lib.rs') + @'
 
 #[cfg(test)]
 mod tests {
     #[test]
-    fn unwrap_in_test_is_allowed() {
-        let parsed = "7".parse::<u32>();
-        assert_eq!(parsed.unwrap(), 7);
+    fn counts_bytes() {
+        assert_eq!(super::text_len("ab"), 2);
     }
 }
-'@ + "`n")
-        Invoke-GateProbe 'test-unwrap' '' '' $true -FixturePaths @('crates/hbs_doc/src/lib.rs')
-    } finally { Restore-ProbeInputs }
+'@ }
+    hbs_schema = @{ Deps = @('hbs_text'); Lib = @'
+//! Fixture pure crate (tier 1).
+pub fn width(text: &str) -> usize {
+    hbs_text::text_len(text) + 1
+}
+'@ }
+    hbs_script = @{ Deps = @('hbs_text'); Lib = @'
+//! Fixture pure crate (tier 2).
+pub fn lines(text: &str) -> usize {
+    hbs_text::text_len(text)
+}
+'@ }
+    hbs_catalog = @{ Deps = @('hbs_schema'); Lib = @'
+//! Fixture pure crate (tier 2).
+pub fn entries(text: &str) -> usize {
+    hbs_schema::width(text)
+}
+'@ }
+    hbs_rpc = @{ Deps = @(); Lib = @'
+//! Fixture IO crate that may spawn processes.
+pub fn run_status(program: &str) -> bool {
+    std::process::Command::new(program).status().is_ok()
+}
+'@ }
+    hbs_wire = @{ Deps = @('hbs_text'); Lib = @'
+//! Fixture wire crate: wire field names may appear here.
+pub const PROBE_FIELD: &str = "probe_field";
+'@ }
+    hbs_link = @{ Deps = @('hbs_rpc', 'hbs_wire'); Lib = @'
+//! Fixture IO crate.
+pub use hbs_rpc::run_status;
 
-    # T049: filtering to Windows must retain every dependency kind on Windows,
-    # while excluding the same license when it exists only on another OS.
-    # A private external path crate also checks that target filtering cannot
-    # undo the gate's exact-ID treatment of publication restrictions.
-    $licenseTargets = @(
-        @{ Name = 'unconditional'; Target = ''; Pass = $false }
-        @{ Name = 'windows'; Target = 'cfg(windows)'; Pass = $false }
-        @{ Name = 'macos'; Target = 'cfg(target_os = "macos")'; Pass = $true }
+pub fn field_len() -> usize {
+    hbs_wire::PROBE_FIELD.len()
+}
+'@ }
+}
+
+$script:PureCrates = @('hbs_text', 'hbs_schema', 'hbs_script', 'hbs_catalog')
+
+function Write-CrateManifest([string]$Dir, [string]$Name, [string[]]$Deps, [string]$Extra = '') {
+    $lines = @('[package]', "name = `"$Name`"", 'version = "0.1.0"', 'edition = "2024"', 'publish = false', '', '[dependencies]')
+    $lines += @($Deps | ForEach-Object { $_ + ' = { path = "../' + $_ + '" }' })
+    $lines += @('', '[lints]', 'workspace = true')
+    Write-Text (Join-Path $Dir "crates\$Name\Cargo.toml") (($lines -join "`n") + "`n" + $Extra)
+}
+
+function Write-WorkspaceManifest([string]$Dir, [string[]]$Members) {
+    $list = ($Members | ForEach-Object { '    "crates/' + $_ + '",' }) -join "`n"
+    Write-Text (Join-Path $Dir 'Cargo.toml') @"
+[workspace]
+resolver = "3"
+members = [
+$list
+]
+exclude = ["vendor"]
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+dbg_macro = "deny"
+todo = "deny"
+"@
+}
+
+function New-Template {
+    $dir = Join-Path $script:Root 'template'
+    foreach ($relative in @('tools\gate.ps1', 'tools\cargo.ps1', 'tools\lib\RustScan.cs', 'tools\lib\tokens.ps1',
+        'tools\policy\layers.json', 'tools\policy\names.json', 'tools\policy\wire-fields.txt', 'tools\policy\clippy-pure.toml',
+        'deny.toml', 'clippy.toml', 'rustfmt.toml', '.gitattributes', 'crates\hbs_rpc\clippy.toml')) {
+        $target = Join-Path $dir $relative
+        [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
+        [IO.File]::Copy((Join-Path $script:Repo $relative), $target)
+    }
+    Add-Text (Join-Path $dir 'tools\policy\wire-fields.txt') "probe_field`n"
+    Write-Text (Join-Path $dir '.gitignore') "target/`n"
+    Write-WorkspaceManifest $dir @($script:Crates.Keys)
+    foreach ($name in $script:Crates.Keys) {
+        Write-CrateManifest $dir $name $script:Crates[$name].Deps
+        Write-Text (Join-Path $dir "crates\$name\src\lib.rs") $script:Crates[$name].Lib
+    }
+    # Pure crates carry the per-crate clippy lists (design 11 rule 1).
+    foreach ($name in $script:PureCrates) {
+        [IO.File]::Copy((Join-Path $dir 'tools\policy\clippy-pure.toml'), (Join-Path $dir "crates\$name\clippy.toml"))
+    }
+    Invoke-FixtureCargo $dir @('generate-lockfile', '--offline')
+    Invoke-FixtureCargo $dir @('fmt', '--all')
+    New-FixtureRepo $dir
+    [void](Invoke-FixtureGit $dir @('add', '-A'))
+    [void](Invoke-FixtureGit $dir @('commit', '-q', '-m', 'fixture base'))
+    $script:Base = (Invoke-FixtureGit $dir @('rev-parse', 'HEAD')).Trim()
+    $script:Template = $dir
+}
+
+function Format-Case([string]$Dir) {
+    Invoke-FixtureCargo $Dir @('fmt', '--all')
+}
+
+function New-Case([string]$Name) {
+    $dir = Join-Path $script:Root ('case-' + $Name)
+    Copy-Tree $script:Template $dir
+    return $dir
+}
+
+function Get-ProtectedChanges([string]$Dir) {
+    $paths = @((Invoke-FixtureGit $Dir @('status', '--porcelain', '--untracked-files=all', '--no-renames')) -split "`n" |
+        Where-Object { $_.Length -gt 3 } | ForEach-Object { $_.Substring(3).Trim('"') })
+    $protected = '(?i)^(?:(?:.*/)?Cargo\.toml|Cargo\.lock|deny\.toml|rust-toolchain\.toml|rustfmt\.toml|(?:.*/)?clippy\.toml|\.cargo/.*|tools/.*|ops/.*|AGENTS\.md|CLAUDE\.md|\.gitattributes|docs/(?:process|design|adr)/.*)$'
+    return @($paths | Where-Object { $_ -match $protected })
+}
+
+function Write-Scope([string]$Dir, [string[]]$Lines, [switch]$Permissive) {
+    $all = @($Lines)
+    if ($Permissive) {
+        $all = @("base $script:Base", 'path **') + @(Get-ProtectedChanges $Dir | ForEach-Object { "protected $_" }) + $all
+    }
+    $path = Join-Path $Dir 'target\scope.txt'
+    Write-Text $path (($all -join "`n") + "`n")
+    return $path
+}
+
+function Invoke-FixtureGate([string]$Name, [string]$Dir, [string[]]$GateArguments) {
+    $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $Dir 'tools\gate.ps1')) + $GateArguments + @('-Tree', $Dir)
+    return Invoke-Native 'powershell.exe' $arguments ($Name + '.log')
+}
+
+function Assert-GateFail([string]$Name, $Result, [string]$Stage, [string[]]$Patterns) {
+    $last = @($Result.Text -split "`n" | Where-Object { $_.Trim().Length -gt 0 })[-1]
+    $ok = $Result.Code -ne 0 -and $last -match ('^\[gate\] FAIL \[' + [regex]::Escape($Stage) + '\]')
+    foreach ($pattern in $Patterns) { if ($Result.Text -notmatch $pattern) { $ok = $false } }
+    Record $Name $ok "expected FAIL [$Stage] matching '$($Patterns -join "' and '")'; exit=$($Result.Code); last line: $last (log: logs\$Name.log)"
+}
+
+function Assert-GatePass([string]$Name, $Result, [string[]]$Patterns = @()) {
+    $last = @($Result.Text -split "`n" | Where-Object { $_.Trim().Length -gt 0 })[-1]
+    $ok = $Result.Code -eq 0 -and $last -match '^\[gate\] PASS \('
+    foreach ($pattern in $Patterns) { if ($Result.Text -notmatch $pattern) { $ok = $false } }
+    Record $Name $ok "expected PASS matching '$($Patterns -join "' and '")'; exit=$($Result.Code); last line: $last (log: logs\$Name.log)"
+}
+
+function Get-OldRunnerName {
+    $names = [IO.File]::ReadAllText((Join-Path $script:Repo 'tools\policy\names.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json
+    $hex = [string]@($names.terms | Where-Object { $_.PSObject.Properties['hex'] })[0].hex
+    $bytes = New-Object byte[] ($hex.Length / 2)
+    for ($i = 0; $i -lt $bytes.Length; $i++) { $bytes[$i] = [Convert]::ToByte($hex.Substring(2 * $i, 2), 16) }
+    return [pscustomobject]@{ Name = $script:Utf8.GetString($bytes); Marker = [string]$names.stageStubMarker }
+}
+
+# ---- unit tests: Rust scanner ---------------------------------------------------------------
+
+function New-RuleFromPolicy([string]$Name) {
+    $policy = [IO.File]::ReadAllText((Join-Path $script:Repo 'tools\policy\layers.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json
+    $spec = @($policy.api | Where-Object { $_.name -eq $Name })[0]
+    $rule = New-Object HbsGate.ApiRule
+    $rule.Name = $Name
+    $rule.Paths = [string[]]@($spec.paths)
+    $rule.Macros = [string[]]@($spec.macros)
+    $rule.Idents = [string[]]@($spec.idents)
+    $rule.ForbidModuleImports = ([string]$spec.moduleImports -eq 'forbid')
+    $rule.ForbidFfi = ([string]$spec.ffi -eq 'forbid')
+    $rule.ForbidPathAttr = ($spec.PSObject.Properties['pathAttr'] -and [string]$spec.pathAttr -eq 'forbid')
+    return $rule
+}
+
+function Test-Scanner {
+    $rules = @{}
+    foreach ($name in @('pure', 'spawn', 'ffi', 'device', 'knowledge')) { $rules[$name] = New-RuleFromPolicy $name }
+    # Each case: rule, expected finding pattern ('' = no finding), source.
+    $cases = @(
+        ,@('pure', 'imports std::fs \(forbidden', 'use std::fs as f;')
+        ,@('pure', 'imports std::fs::File', 'use std::{collections::BTreeMap, fs::File};')
+        ,@('pure', 'imports module std,', "use std as s;`nfn a() { let _ = s::fs::read(`"x`"); }")
+        ,@('pure', 'imports module std,', 'extern crate std as s;')
+        ,@('pure', 'imports module std::time,', "use std::time;`nfn a() -> time::Duration { time::Duration::ZERO }")
+        ,@('pure', 'imports module std::time,', 'use std::{time::{self as t}};')
+        ,@('pure', 'glob import std::time::\*', 'use std::time::*;')
+        ,@('pure', 'imports module std::io,', 'use std::io::{self, Write};')
+        ,@('pure', 'uses std::time::Instant::now', 'fn a() { let _ = std::time::Instant::now(); }')
+        ,@('pure', 'uses std::time::SystemTime', 'fn a() { let _ = ::std::time::SystemTime::now(); }')
+        ,@('pure', 'module path std is not followed by an item', 'macro_rules! m { ($x:ident) => { std::$x::read("a") }; }')
+        ,@('pure', 'module path std is not followed by an item', 'fn a() { m!(std); }')
+        ,@('pure', 'module path std::time is not followed by an item', 'fn a() { m!(std::time); }')
+        ,@('pure', 'forbidden macro println!', 'fn a() { println!("x"); }')
+        ,@('pure', 'forbidden macro eprintln!', 'fn a() { std::eprintln!("x"); }')
+        ,@('pure', 'forbidden macro dbg!', 'fn a() -> u8 { dbg!(1) }')
+        ,@('pure', 'extern block', 'unsafe extern "C" { fn f(); }')
+        ,@('pure', 'attribute #\[path\]', "#[path = `"../x.rs`"]`nmod x;")
+        ,@('pure', 'forbidden macro include!', 'include!("x.rs");')
+        ,@('pure', 'uses std::path::PathBuf', 'fn a() -> std::path::PathBuf { std::path::PathBuf::new() }')
+        ,@('pure', 'uses core::arch', 'fn a() -> u64 { unsafe { core::arch::x86_64::_rdtsc() } }')
+        ,@('pure', 'uses std::thread::spawn', 'fn a() { std::thread::spawn(|| ()); }')
+        ,@('pure', 'uses std::env::var', 'fn a() { let _ = std::env::var("X"); }')
+        ,@('pure', 'uses std::fs::read', "fn f<'a>(s: &'a str) -> &'a str { let _x = 'a'; let _y = b'`"'; s }`nfn g() { let _ = std::fs::read(`"x`"); }")
+        # Review forms B1-B6: precise capturing, a use token in a macro matcher, range bounds,
+        # a renamed include or println, macros named through metavariables, cfg_attr path,
+        # an attribute key from a metavariable, roots handed to a macro after '!' or '.'.
+        ,@('pure', 'uses std::time::Instant::now', 'pub fn started() -> impl Sized + use<> { std::time::Instant::now() }')
+        ,@('pure', 'uses std::fs::read', "macro_rules! m { (use) => { std::fs::read(`"x`") }; }")
+        ,@('pure', 'uses std::process::id', 'pub fn pid() -> u32 { (..std::process::id()).end }')
+        ,@('pure', 'uses std::time::Instant::now', 'pub fn t() -> std::ops::RangeTo<impl Sized> { ..std::time::Instant::now() }')
+        ,@('pure', 'imports std::include \(forbidden', "use std::include as inc;`ninc!(`"extra.inc`");")
+        ,@('pure', 'imports std::println \(forbidden', "use std::{println as say};`npub fn a() { say!(`"x`"); }")
+        ,@('pure', 'macro invoked through a metavariable', "macro_rules! call { (`$m:ident) => { `$m!(`"x.inc`") }; }`ncall!(include);")
+        ,@('pure', 'macro invoked through a metavariable', "macro_rules! call { (`$(`$m:ident)*) => { `$(`$m)*!(`"x.inc`") }; }`ncall!(include);")
+        ,@('pure', 'attribute #\[path\]', "#[cfg_attr(all(), path = `"hidden.inc`")]`nmod hidden;")
+        ,@('pure', 'attribute key \$k comes from a macro metavariable', "macro_rules! m { (`$k:ident) => { #[`$k = `"hidden.inc`"] mod hidden; }; }`nm!(path);")
+        ,@('pure', 'module path std is not followed by an item', "macro_rules! alias { (`$a:ident ! `$b:ident) => { use `$a::`$b as fsys; }; }`nalias!(std ! fs);`npub fn e() -> bool { fsys::metadata(`"x`").is_ok() }")
+        ,@('pure', 'module path std is not followed by an item', "macro_rules! imp { (. `$a:ident) => { use `$a as s; }; }`nimp!(.std);`npub fn e() -> bool { s::env::current_dir().is_ok() }")
+        ,@('pure', 'module path core is not followed by an item', 'pub struct Engine { core: u8 }')
+        ,@('pure', '', "use std::time::Duration;`nuse std::collections::BTreeMap;`nuse std::io::Write;`nfn a() -> std::fmt::Result { Ok(()) }")
+        ,@('pure', '', "// std::fs::read`n/* use std::fs; /* nested */ */`nfn a() { let _s = `"std::fs::read`"; let _r = r#`"use std::fs;`"#; let _c = '`"'; }")
+        ,@('pure', '', "struct Instant;`nfn a() -> Instant { Instant }")
+        ,@('pure', '', "fn process(x: u8) -> u8 { x }`nthread_local! { static X: u8 = 0; }")
+        ,@('pure', '', "#[cfg(feature = `"std`")]`nextern crate alloc;`nuse core::fmt;`nuse std::fmt::Write as _;`nfn a(v: &[u8]) -> std::io::Result<usize> { let r = 0..v.len(); let _ = v.iter().map(|x| x.count_ones()).sum::<u32>(); Ok(r.end) }")
+        ,@('spawn', 'uses std::process::Command::new', 'fn a() { std::process::Command::new("x"); }')
+        ,@('spawn', 'uses std::process::Command::new', "use std::process;`nfn a() { process::Command::new(`"x`"); }")
+        ,@('spawn', 'imports std::process::Command', 'use std::process::Command as C;')
+        ,@('spawn', 'glob import std::process::\*', 'use std::process::*;')
+        ,@('spawn', 'uses std::process::Command::new', "use std::{process::{self as p}};`nfn a() { p::Command::new(`"x`"); }")
+        ,@('spawn', 'uses std::process::Command::new', 'fn a() { <std::process::Command>::new("x"); }')
+        ,@('spawn', 'forbidden identifier CreateProcessW', 'fn a() { unsafe { CreateProcessW() }; }')
+        # Review forms S1-S5: crate:: and self:: prefixes, range bound, precise capturing, a
+        # module that re-exports std::process.
+        ,@('spawn', 'uses std::process::Command::new', "use std::process;`npub fn a() { let _ = crate::process::Command::new(`"x`"); }")
+        ,@('spawn', 'uses std::process::Command::new', "use std::process;`npub fn a() { let _ = self::process::Command::new(`"x`"); }")
+        ,@('spawn', 'uses std::process::Command::new', 'pub fn a() { let _ = (..std::process::Command::new("x")).end; }')
+        ,@('spawn', 'uses std::process::Command::new', 'pub fn a() -> impl Sized + use<> { std::process::Command::new("x") }')
+        ,@('spawn', 'uses std::process::Command::new', "mod sys { pub use std::process; }`npub fn a() { let _ = sys::process::Command::new(`"x`"); }")
+        ,@('spawn', '', "use std::process::ExitCode;`nfn main() -> ExitCode { let x = Probe; x.process(); std::process::exit(0) }")
+        # S6: the C runtime's process functions through an extern block.
+        ,@('ffi', 'extern block', "unsafe extern `"C`" { fn system(c: *const i8) -> i32; }")
+        ,@('ffi', 'attribute #\[link_name\]', "#[cfg_attr(windows, link_name = `"x`")]`nfn f() {}")
+        ,@('ffi', '', "#[unsafe(no_mangle)]`npub extern `"C`" fn exported() {}`nfn a(f: unsafe extern `"system`" fn()) { let _ = f; }")
+        ,@('device', 'uses std::net::TcpStream::connect', 'pub fn a() { let _ = std::net::TcpStream::connect("192.0.2.1:9"); }')
+        ,@('device', 'uses windows::Win32::System::LibraryLoader::LoadLibraryW', "use windows::Win32::System as sys;`npub fn a() { let _ = sys::LibraryLoader::LoadLibraryW(); }")
+        ,@('device', 'imports windows::Win32::Devices::Communication', 'use windows::Win32::Devices::Communication::{GetCommState as g};')
+        ,@('device', 'glob import windows::Win32::\*', 'use windows::Win32::*;')
+        ,@('device', 'forbidden identifier GetProcAddress', 'fn a() { unsafe { GetProcAddress() }; }')
+        ,@('device', '', "use windows::Win32::System::Threading::GetCurrentProcess;`nfn a() -> bool { std::fs::read(`"x`").is_ok() }")
+        ,@('knowledge', 'uses std::fs::File::create', "use std::fs::File;`nfn a() { let _ = File::create(`"x`"); }")
+        ,@('knowledge', 'uses std::fs::File::create', 'fn a() { let _ = <std::fs::File>::create("x"); }')
+        ,@('knowledge', 'imports std::net::TcpStream', 'use std::net::TcpStream;')
+        ,@('knowledge', 'uses std::fs::write', "use std::fs;`nfn a() { let _ = fs::write(`"x`", b`"y`"); }")
+        # Review forms K1-K4 and launching through hbs_rpc.
+        ,@('knowledge', 'uses std::fs::write', "use std::fs;`npub fn a() { let _ = crate::fs::write(`"x`", b`"y`"); }")
+        ,@('knowledge', 'uses std::net::TcpStream::connect', 'pub fn a() { let _ = (..std::net::TcpStream::connect("192.0.2.1:1")).end; }')
+        ,@('knowledge', 'uses std::fs::soft_link', 'pub fn a() { let _ = std::fs::soft_link("a", "b"); }')
+        ,@('knowledge', 'uses std::fs::write', "mod sys { pub use std::fs; }`npub fn a() { let _ = sys::fs::write(`"x`", b`"y`"); }")
+        ,@('knowledge', 'uses hbs_rpc::LaunchSpec::new', "use hbs_rpc as r;`npub fn a() { let _ = r::LaunchSpec::new(`"x`"); }")
+        ,@('knowledge', 'uses hbs_rpc::connect', 'pub async fn a(s: Spec) { let _ = hbs_rpc::connect(s).await; }')
+        ,@('knowledge', '', 'fn a() -> String { std::fs::read_to_string("x").unwrap_or_default() }')
     )
-    foreach ($kind in @('normal', 'build', 'dev')) {
-        foreach ($case in $licenseTargets) {
-            $name = "target-license-$kind-$($case.Name)"
-            try {
-                Set-ExternalLicense 'GPL-3.0-only' $true
-                Add-RpcFixture $kind $case.Target
-                Prepare-ProbeLock $name
-                if ($case.Pass) {
-                    Invoke-GateProbe $name '' '' $true -FixturePaths @('Cargo.toml', 'Cargo.lock', 'crates/hbs_rpc/Cargo.toml')
-                } else {
-                    Invoke-GateProbe $name 'dependencies' '(?s)error\[rejected\].*GPL-3\.0-only.*probe_ext'
-                }
-            } finally { Restore-ProbeInputs }
+    $index = 0
+    foreach ($case in $cases) {
+        $index++
+        $findings = @([HbsGate.RustApi]::Check([string[]]@('case.rs'), [string[]]@($case[2]), $rules[$case[0]]))
+        $text = ($findings | ForEach-Object { $_.ToString() }) -join ' | '
+        if ($case[1] -eq '') {
+            Record ("scanner-$index-$($case[0])-clean") ($findings.Count -eq 0) "expected no finding, got: $text"
+        } else {
+            Record ("scanner-$index-$($case[0])") ($text -match $case[1]) "expected '$($case[1])', got: $text"
         }
     }
 
+    # Module sources of a crate in crates/x: #[path] and include! name .rs files inside the crate.
+    $sources = @(
+        ,@('#\[path\] names "\.\./\.\./\.\./legacy/old\.rs" \(legacy/old\.rs\)', "#[path = `"../../../legacy/old.rs`"]`npub mod old;")
+        ,@('#\[path\] names "\.\./\.\./y\.rs" \(crates/y\.rs\)', "#[cfg_attr(test, path = `"../../y.rs`")]`nmod y;")
+        ,@('#\[path\] names "hidden\.inc" \(crates/x/src/hidden\.inc\)', "#[path = `"hidden.inc`"]`nmod hidden;")
+        ,@('#\[path\] value is not a string literal', "macro_rules! m { (`$p:literal) => { #[path = `$p] mod m; }; }")
+        ,@('attribute key \$k comes from a macro metavariable', "macro_rules! m { (`$k:ident) => { #[`$k = `"../../../legacy/old.rs`"] mod m; }; }")
+        ,@('include! names "gen\.in"', 'include!("gen.in");')
+        ,@('include! argument is not a single string literal', 'include!(concat!("../../../leg", "acy/old.rs"));')
+        ,@('imports std::include as inc', "use std::include as inc;`ninc!(`"../../../legacy/old.rs`");")
+        ,@('', "#[cfg(test)]`n#[path = `"lib_tests.rs`"]`nmod tests;`n#[path = `"../tests/support/b.rs`"]`nmod b;`ninclude!(`"parts/table.rs`");`npub const DATA: &str = include_str!(`"../../../docs/x.md`");")
+    )
+    $index = 0
+    foreach ($case in $sources) {
+        $index++
+        $findings = @([HbsGate.RustApi]::Sources([string[]]@('crates/x/src/lib.rs'), [string[]]@($case[1]), 'crates/x'))
+        $text = ($findings | ForEach-Object { $_.ToString() }) -join ' | '
+        if ($case[0] -eq '') {
+            Record "sources-$index-clean" ($findings.Count -eq 0) "expected no finding, got: $text"
+        } else {
+            Record "sources-$index" ($text -match $case[0]) "expected '$($case[0])', got: $text"
+        }
+    }
+
+    $wire = "const A: &str = `"probe_field`";`nconst B: &str = r#`"{`"probe_field`": 1}`"#;`nconst C: &str = `"{\`"probe_field\`":1}`";`nconst D: &str = `"probe_field_x`";`n// `"probe_field`"`n"
+    $found = @([HbsGate.RustApi]::WireFields('w.rs', $wire, [string[]]@('probe_field')) | ForEach-Object { $_.Line })
+    Record 'scanner-wire-fields' (($found -join ',') -eq '1,2,3') "expected findings on lines 1,2,3, got: $($found -join ',')"
+}
+
+# ---- unit tests: build tokens ---------------------------------------------------------------
+
+function Test-Tokens {
+    $dir = Join-Path $script:Root 'tokens'
+    [void][IO.Directory]::CreateDirectory($dir)
+    $a = $null; $b = $null; $c = $null
     try {
-        Add-RpcForbiddenGitFixture
-        Prepare-ProbeLock 'windows-forbidden-git-source'
-        Invoke-GateProbe 'windows-forbidden-git-source' 'dependencies' '(?s)error\[source-not-allowed\].*wasm_thread'
-    } finally { Restore-ProbeInputs }
+        $a = Enter-HbsBuildToken -LockDir $dir -Worktree $script:Root -Command 'a' -TimeoutSeconds 5 6>$null
+        $b = Enter-HbsBuildToken -LockDir $dir -Worktree $script:Root -Command 'b' -TimeoutSeconds 5 6>$null
+        Record 'tokens-two-slots' ($a.Slot -eq 1 -and $b.Slot -eq 2 -and (Test-Path (Join-Path $dir 'slot-2.lock'))) "slots $($a.Slot), $($b.Slot)"
+        $message = ''
+        try { $c = Enter-HbsBuildToken -LockDir $dir -Worktree $script:Root -Command 'c' -TimeoutSeconds 1 -PollSeconds 1 6>$null }
+        catch { $message = $_.Exception.Message }
+        Record 'tokens-third-waits-and-times-out' ($null -eq $c -and $message -match 'No build slot became free within 1 s' -and $message -match "slot-1: pid $PID") $message
+        Exit-HbsBuildToken $a; $a = $null
+        $c = Enter-HbsBuildToken -LockDir $dir -Worktree $script:Root -Command 'c' -TimeoutSeconds 5 6>$null
+        Record 'tokens-release-frees-slot' ($c.Slot -eq 1) "got slot $($c.Slot)"
+        Exit-HbsBuildToken $b; $b = $null
+        Exit-HbsBuildToken $c; $c = $null
+        Record 'tokens-release-deletes-files' (@(Get-ChildItem -LiteralPath $dir -Filter 'slot-*.lock').Count -eq 0) 'slot files left behind'
 
-    Invoke-GateProbe 'baseline' '' '' $true
-    $summary = "[test-gate] PASS all $($script:ProbeResults.Count) cases; original source and lock bytes restored"
-    $script:ProbeResults.Add($summary)
-    Write-ProbeText (Join-Path $script:ProbeLogs 'summary.log') (($script:ProbeResults -join "`n") + "`n")
-    Write-Host $summary
-    exit 0
-} catch {
-    Write-Host "[test-gate] FAIL: $($_.Exception.Message)"
-    exit 1
-} finally {
-    Restore-ProbeInputs
-    if ($outsideCreated -and (Test-Path -LiteralPath $outsidePath)) { Remove-Item -LiteralPath $outsidePath }
-    if ($fixtureCreated) {
-        # Delete only the fixture files created above; never recursively remove paths.
-        foreach ($path in @($externalManifest, $externalSource, $transitiveManifest, $transitiveSource)) {
-            if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
+        # Stale: the recorded owner is this process but with another start time (process id reuse).
+        Write-Text (Join-Path $dir 'slot-1.lock') ('{"pid":' + $PID + ',"start":"1","worktree":"x","acquired":"x","command":"stale"}')
+        $state = Get-HbsSlotState (Join-Path $dir 'slot-1.lock')
+        $a = Enter-HbsBuildToken -LockDir $dir -Worktree $script:Root -Command 'a' -TimeoutSeconds 5 6>$null
+        Record 'tokens-stale-start-time' ($state.State -eq 'stale' -and $a.Slot -eq 1) "state $($state.State), slot $($a.Slot)"
+        Exit-HbsBuildToken $a; $a = $null
+
+        # Stale: the recorded owner process has exited.
+        $info = New-Object Diagnostics.ProcessStartInfo('cmd.exe', '/c exit 0')
+        $info.UseShellExecute = $false; $info.CreateNoWindow = $true
+        $gone = [Diagnostics.Process]::Start($info)
+        try { $goneStart = $gone.StartTime.ToUniversalTime().Ticks } catch { $goneStart = 0 }
+        $gone.WaitForExit()
+        Write-Text (Join-Path $dir 'slot-2.lock') ('{"pid":' + $gone.Id + ',"start":"' + $goneStart + '","worktree":"x","acquired":"x","command":"exited"}')
+        Write-Text (Join-Path $dir 'slot-1.lock') ('{"pid":' + $gone.Id + ',"start":"' + $goneStart + '","worktree":"x","acquired":"x","command":"exited"}')
+        $state = Get-HbsSlotState (Join-Path $dir 'slot-2.lock')
+        $a = Enter-HbsBuildToken -LockDir $dir -Worktree $script:Root -Command 'a' -TimeoutSeconds 5 6>$null
+        $b = Enter-HbsBuildToken -LockDir $dir -Worktree $script:Root -Command 'b' -TimeoutSeconds 5 6>$null
+        Record 'tokens-stale-exited-owner' ($state.State -eq 'stale' -and $a.Slot -eq 1 -and $b.Slot -eq 2) "state $($state.State), slots $($a.Slot), $($b.Slot)"
+        Exit-HbsBuildToken $a; $a = $null
+        Exit-HbsBuildToken $b; $b = $null
+
+        # A live holder in another process blocks; when that process dies the slot frees itself.
+        $ready = Join-Path $dir 'child-ready.txt'
+        $script = ". '" + (Join-Path $PSScriptRoot 'lib\tokens.ps1') + "'; `$t = Enter-HbsBuildToken -LockDir '" + $dir +
+            "' -Worktree '" + $script:Root + "' -Command child -Slots 1; [IO.File]::WriteAllText('" + $ready + "', 'x'); Start-Sleep -Seconds 120"
+        $info = New-Object Diagnostics.ProcessStartInfo('powershell.exe', ('-NoProfile -ExecutionPolicy Bypass -Command "' + $script + '"'))
+        $info.UseShellExecute = $false; $info.CreateNoWindow = $true
+        $child = [Diagnostics.Process]::Start($info)
+        try {
+            $deadline = (Get-Date).AddSeconds(60)
+            while (-not (Test-Path -LiteralPath $ready) -and (Get-Date) -lt $deadline -and -not $child.HasExited) { Start-Sleep -Milliseconds 200 }
+            $state = Get-HbsSlotState (Join-Path $dir 'slot-1.lock')
+            $message = ''
+            try { $c = Enter-HbsBuildToken -LockDir $dir -Worktree $script:Root -Command 'c' -Slots 1 -TimeoutSeconds 1 -PollSeconds 1 6>$null }
+            catch { $message = $_.Exception.Message }
+            Record 'tokens-other-process-holds' ($state.State -eq 'busy' -and [int]$state.Owner.pid -eq $child.Id -and $message -match "pid $($child.Id)") "state $($state.State); $message"
+        } finally {
+            if (-not $child.HasExited) { $child.Kill() }
+            $child.WaitForExit()
         }
+        $deadline = (Get-Date).AddSeconds(10)
+        while ((Test-Path -LiteralPath (Join-Path $dir 'slot-1.lock')) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
+        $c = Enter-HbsBuildToken -LockDir $dir -Worktree $script:Root -Command 'c' -Slots 1 -TimeoutSeconds 5 6>$null
+        Record 'tokens-killed-holder-frees-slot' ($c.Slot -eq 1) "slot $($c.Slot)"
+        Exit-HbsBuildToken $c; $c = $null
+
+        # Disk threshold: refused at once, with the free space in the message.
+        $message = ''
+        $started = Get-Date
+        $free = Get-HbsFreeBytes $script:Root
+        try { $c = Enter-HbsBuildToken -LockDir $dir -Worktree $script:Root -Command 'c' -MinFreeBytes ($free + 1TB) 6>$null }
+        catch { $message = $_.Exception.Message }
+        Record 'tokens-disk-threshold' ($null -eq $c -and $message -match 'Free space on .* is [0-9.,]+ GB, below the [0-9.,]+ GB threshold\. No build started' -and ((Get-Date) - $started).TotalSeconds -lt 10) $message
+        Record 'tokens-default-threshold-30gb' ($HbsTokenMinFreeGB -eq 30 -and $HbsTokenSlots -eq 2) "threshold $HbsTokenMinFreeGB GB, slots $HbsTokenSlots"
+    } finally {
+        foreach ($t in @($a, $b, $c)) { Exit-HbsBuildToken $t }
     }
-    if ($pushed) { Pop-Location }
+
+    $plan = Get-HbsCargoPlan @('build', '-p', 'x')
+    Record 'cargo-plan-inserts-jobs' ((($plan.Arguments -join ' ') -eq 'build -j 2 -p x') -and $plan.NeedsToken) ($plan.Arguments -join ' ')
+    $plan = Get-HbsCargoPlan @('clippy', '-p', 'x', '--', '-D', 'warnings')
+    Record 'cargo-plan-jobs-before-separator' (($plan.Arguments -join ' ') -eq 'clippy -j 2 -p x -- -D warnings') ($plan.Arguments -join ' ')
+    $plan = Get-HbsCargoPlan @('test', '-j', '2')
+    Record 'cargo-plan-keeps-two-jobs' (($plan.Arguments -join ' ') -eq 'test -j 2') ($plan.Arguments -join ' ')
+    $message = ''
+    try { [void](Get-HbsCargoPlan @('build', '-j', '4')) } catch { $message = $_.Exception.Message }
+    Record 'cargo-plan-refuses-other-jobs' ($message -match 'fixed at 2') $message
+    $message = ''
+    try { [void](Get-HbsCargoPlan @('+nightly', 'build')) } catch { $message = $_.Exception.Message }
+    Record 'cargo-plan-refuses-toolchain-override' ($message -match 'not allowed') $message
+    $plan = Get-HbsCargoPlan @('fmt', '--all', '--', '--check')
+    Record 'cargo-plan-fmt-needs-no-token' ((-not $plan.NeedsToken) -and ($plan.Arguments -join ' ') -eq 'fmt --all -- --check') ($plan.Arguments -join ' ')
+    $plan = Get-HbsCargoPlan @('metadata', '--format-version', '1')
+    Record 'cargo-plan-metadata-needs-no-token' (-not $plan.NeedsToken) ($plan.Arguments -join ' ')
+
+    $wrapper = Invoke-Native 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'cargo.ps1'), 'build', '--jobs=3') 'cargo-wrapper-refuses.log'
+    Record 'cargo-wrapper-refuses-jobs' ($wrapper.Code -eq 2 -and $wrapper.Text -match 'REFUSED: Cargo jobs are fixed at 2') "exit $($wrapper.Code): $($wrapper.Text)"
+    # Cargo's stderr under a caller's stream redirection is printed, not turned into a refusal;
+    # the exit code stays cargo's.
+    $command = "& '" + (Join-Path $PSScriptRoot 'cargo.ps1') + "' locate-project --no-such-flag *>&1 | ForEach-Object { `"`$_`" }; exit `$LASTEXITCODE"
+    $wrapper = Invoke-Native 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', $command) 'cargo-wrapper-stderr.log'
+    Record 'cargo-wrapper-stderr-under-redirection' ($wrapper.Code -eq 1 -and $wrapper.Text -match 'no-such-flag' -and $wrapper.Text -notmatch 'REFUSED') "exit $($wrapper.Code): $($wrapper.Text)"
+}
+
+# ---- hook -----------------------------------------------------------------------------------
+
+function Test-Hook {
+    $git = (Get-Command git).Source
+    $sh = $null
+    foreach ($candidate in @('..\bin\sh.exe', '..\usr\bin\sh.exe', '..\..\bin\sh.exe', '..\..\usr\bin\sh.exe')) {
+        $path = Join-Path (Split-Path -Parent $git) $candidate
+        if (Test-Path -LiteralPath $path) { $sh = [IO.Path]::GetFullPath($path); break }
+    }
+    if ($null -eq $sh) { Record 'hook-sh-found' $false "no sh.exe next to $git"; return }
+    $hook = Join-Path $script:Repo 'ops\hooks\pre-commit'
+    $base = Join-Path $script:Root 'hook'
+    $main = Join-Path $base 'hbstudio'
+    New-FixtureRepo $main
+    Write-Text (Join-Path $main 'README.md') "fixture`n"
+    [void](Invoke-FixtureGit $main @('add', '-A'))
+    [void](Invoke-FixtureGit $main @('commit', '-q', '-m', 'hook fixture'))
+    $cases = @(
+        ,@('hbstudio-wt\n1', 'pkg/a', 0)
+        ,@('hbstudio-wt\g2', 'pkg/b', 0)
+        ,@('hbstudio-wt\coord', 'coord', 0)
+        ,@('hbstudio-wt\n3', 'topic', 1)
+        ,@('hbstudio-wt\g4', 'main-copy', 1)
+        ,@('hbstudio-wt\dev-a', 'task/x', 1)
+        ,@('hbstudio-wt\review-2', 'r2', 1)
+        ,@('hbstudio-wt\scratch', 'pkg/c', 1)
+        ,@('elsewhere\n5', 'pkg/d', 1)
+        ,@('hbstudio-wt\g6', '', 1)
+    )
+    $results = @()
+    foreach ($case in $cases) {
+        $path = Join-Path $base $case[0]
+        if ($case[1]) { [void](Invoke-FixtureGit $main @('worktree', 'add', '-q', '-b', $case[1], $path)) }
+        else { [void](Invoke-FixtureGit $main @('worktree', 'add', '-q', '--detach', $path)) }
+        Push-Location -LiteralPath $path
+        try { $run = Invoke-Native $sh @($hook) '' } finally { Pop-Location }
+        $expected = [int]$case[2]
+        $okay = ($expected -eq 0 -and $run.Code -eq 0) -or ($expected -ne 0 -and $run.Code -ne 0 -and $run.Text -match 'pre-commit:')
+        Record ("hook-" + ($case[0] -replace '[\\]', '-') + '-' + ($(if ($case[1]) { $case[1] -replace '/', '-' } else { 'detached' }))) $okay "exit $($run.Code): $($run.Text)"
+    }
+    Push-Location -LiteralPath $main
+    try { $run = Invoke-Native $sh @($hook) '' } finally { Pop-Location }
+    Record 'hook-main-on-main' ($run.Code -eq 0) "exit $($run.Code): $($run.Text)"
+    [void](Invoke-FixtureGit $main @('switch', '-q', '-c', 'feature'))
+    Push-Location -LiteralPath $main
+    try { $run = Invoke-Native $sh @($hook) '' } finally { Pop-Location }
+    Record 'hook-main-on-feature' ($run.Code -ne 0 -and $run.Text -match 'only on main') "exit $($run.Code): $($run.Text)"
+}
+
+# ---- worktree script (dry run only) ---------------------------------------------------------
+
+function Test-WorktreeScript {
+    $script = Join-Path $script:Repo 'ops\worktree.ps1'
+    $head = (Invoke-Native 'git' @('-C', $script:Repo, 'rev-parse', 'HEAD') '').Text.Trim()
+    $cases = @(
+        ,@('worktree-bad-lane', @('-Action', 'Add', '-Lane', 'x1', '-Package', 'S9-9', '-Base', $head), 1, '-Lane must be')
+        ,@('worktree-bad-base', @('-Action', 'Add', '-Lane', 'n97', '-Package', 'S9-9', '-Base', 'deadbeef'), 1, '-Base must be')
+        ,@('worktree-bad-package', @('-Action', 'Add', '-Lane', 'n97', '-Package', 'bad/id', '-Base', $head), 1, '-Package must be')
+        ,@('worktree-unknown-base', @('-Action', 'Add', '-Lane', 'n97', '-Package', 'S9-9', '-Base', ('0' * 40)), 1, 'is not a commit')
+        ,@('worktree-remove-missing', @('-Action', 'Remove', '-Lane', 'n97'), 1, 'No worktree is registered')
+        ,@('worktree-add-dry-run', @('-Action', 'Add', '-Lane', 'n97', '-Package', 'S9-9-selftest', '-Base', $head), 0, 'worktree add -b pkg/S9-9-selftest .*hbstudio-wt\\n97.*override set 1\.98\.1-x86_64-pc-windows-msvc')
+    )
+    foreach ($case in $cases) {
+        $run = Invoke-Native 'powershell.exe' (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script) + $case[1] + @('-DryRun')) ($case[0] + '.log')
+        $flat = $run.Text -replace "`n", ' '
+        $okay = ($run.Code -eq $case[2]) -and ($flat -match $case[3])
+        Record $case[0] $okay "exit $($run.Code): $($run.Text)"
+    }
+}
+
+# ---- gate cases -----------------------------------------------------------------------------
+
+function Test-GateCases {
+    $names = Get-OldRunnerName
+
+    # inputs
+    $dir = New-Case 'inputs'
+    $scope = Write-Scope $dir @("base $script:Base", 'path crates/**')
+    Assert-GateFail 'inputs-no-mode' (Invoke-FixtureGate 'inputs-no-mode' $dir @('-Scope', $scope)) 'inputs' @('Supply -Mode core')
+    Assert-GateFail 'inputs-core-without-scope' (Invoke-FixtureGate 'inputs-core-without-scope' $dir @('-Mode', 'core')) 'inputs' @('Core mode needs -Scope')
+    Assert-GateFail 'inputs-full-with-scope' (Invoke-FixtureGate 'inputs-full-with-scope' $dir @('-Mode', 'full', '-Scope', $scope)) 'inputs' @('Full mode takes no -Scope')
+    Assert-GateFail 'inputs-stage-end-in-core' (Invoke-FixtureGate 'inputs-stage-end-in-core' $dir @('-Mode', 'core', '-Scope', $scope, '-StageEnd')) 'inputs' @('only valid with -Mode full')
+    $scope = Write-Scope $dir @('path crates/**')
+    Assert-GateFail 'scope-no-base' (Invoke-FixtureGate 'scope-no-base' $dir @('-Mode', 'core', '-Scope', $scope)) 'inputs' @('scope has no base entry')
+    $scope = Write-Scope $dir @("base $script:Base", ('base ' + ('1' * 40)), 'path crates/**')
+    Assert-GateFail 'scope-two-bases' (Invoke-FixtureGate 'scope-two-bases' $dir @('-Mode', 'core', '-Scope', $scope)) 'inputs' @('more than one base')
+    $scope = Write-Scope $dir @("base $script:Base", 'paths crates/**', 'path crates/** extra')
+    Assert-GateFail 'scope-unknown-keyword' (Invoke-FixtureGate 'scope-unknown-keyword' $dir @('-Mode', 'core', '-Scope', $scope)) 'inputs' @("unknown keyword 'paths'", "expected '<keyword> <value>'")
+    $scope = Write-Scope $dir @("base $script:Base", 'path crates\hbs_text\**', 'path ../outside/**', 'path /crates/**', 'path C:/x')
+    Assert-GateFail 'scope-bad-globs' (Invoke-FixtureGate 'scope-bad-globs' $dir @('-Mode', 'core', '-Scope', $scope)) 'inputs' @('use forward slashes', "'\.\.' segment", 'no leading slash', 'no drive')
+    $scope = Write-Scope $dir @("base $script:Base", 'path crates/**', 'protected tools/*.ps1', 'protected crates/hbs_text/src/lib.rs')
+    Assert-GateFail 'scope-bad-protected' (Invoke-FixtureGate 'scope-bad-protected' $dir @('-Mode', 'core', '-Scope', $scope)) 'inputs' @('must be an exact path, not a glob', 'is not in the protected set')
+    $scope = Write-Scope $dir @(('base ' + ('ab' * 20)), 'path crates/**')
+    Assert-GateFail 'scope-base-unknown' (Invoke-FixtureGate 'scope-base-unknown' $dir @('-Mode', 'core', '-Scope', $scope)) 'inputs' @('is not a commit')
+
+    # toolchain
+    # Not logged: the path lies in the user's rustup home.
+    $gnu = Invoke-Native 'rustup' @('which', '--toolchain', 'stable-x86_64-pc-windows-gnu', 'rustc') ''
+    if ($gnu.Code -ne 0 -or -not (Test-Path -LiteralPath $gnu.Text.Trim())) {
+        Record 'toolchain-gnu-host' $false 'the GNU toolchain this case needs is missing (rustup which failed)'
+    } else {
+        $scope = Write-Scope $dir @("base $script:Base", 'path crates/**')
+        $savedPath = $env:PATH
+        try {
+            $env:PATH = (Split-Path -Parent $gnu.Text.Trim()) + ';' + $savedPath
+            $result = Invoke-FixtureGate 'toolchain-gnu-host' $dir @('-Mode', 'core', '-Scope', $scope)
+        } finally { $env:PATH = $savedPath }
+        Assert-GateFail 'toolchain-gnu-host' $result 'toolchain' @('x86_64-pc-windows-gnu.*No build started')
+    }
+
+    # paths
+    $dir = New-Case 'paths'
+    Write-Text (Join-Path $dir 'notes.txt') "untracked note`n"
+    Add-Text (Join-Path $dir 'crates\hbs_text\Cargo.toml') "# changed manifest`n"
+    Write-Text (Join-Path $dir 'ops\new.ps1') "# new protected script`n"
+    Write-Text (Join-Path $dir 'docs\committed.md') "committed after base`n"
+    [void](Invoke-FixtureGit $dir @('add', 'docs/committed.md'))
+    [void](Invoke-FixtureGit $dir @('commit', '-q', '-m', 'after base'))
+    $scope = Write-Scope $dir @("base $script:Base", 'path crates/hbs_text/src/**', 'path ops/**')
+    Assert-GateFail 'paths-outside-and-protected' (Invoke-FixtureGate 'paths-outside-and-protected' $dir @('-Mode', 'core', '-Scope', $scope)) 'paths' @(
+        'outside scope: notes\.txt', 'outside scope: docs/committed\.md',
+        "protected path not authorized: crates/hbs_text/Cargo\.toml needs an exact 'protected crates/hbs_text/Cargo\.toml' entry",
+        'protected path not authorized: ops/new\.ps1 .*globs never cover protected paths')
+
+    # layers: dependency direction, unknown crate, reach rule, pure external dependency, a path
+    # package outside the workspace
+    $dir = New-Case 'layers'
+    Write-CrateManifest $dir 'hbs_script' @('hbs_text', 'hbs_catalog')
+    Write-CrateManifest $dir 'hbs_files' @('hbs_link')
+    Write-Text (Join-Path $dir 'crates\hbs_files\src\lib.rs') "//! Fixture.`npub fn files() -> usize {`n    hbs_link::field_len()`n}`n"
+    Write-CrateManifest $dir 'hbs_extra' @()
+    Write-Text (Join-Path $dir 'crates\hbs_extra\src\lib.rs') "//! Fixture.`npub fn extra() {}`n"
+    Write-Text (Join-Path $dir 'vendor\ext\Cargo.toml') "[package]`nname = `"probe_ext`"`nversion = `"0.0.0`"`nedition = `"2024`"`nlicense = `"MIT`"`n`n[workspace]`n"
+    Write-Text (Join-Path $dir 'vendor\ext\src\lib.rs') "//! Synthetic external crate.`n"
+    Write-CrateManifest $dir 'hbs_text' @() "`n[dev-dependencies]`nprobe_ext = { path = `"../../vendor/ext`" }`n"
+    Add-Text (Join-Path $dir 'crates\hbs_text\Cargo.toml') "`n[build-dependencies]`nprobe_ext = { path = `"../../vendor/ext`" }`n"
+    Write-WorkspaceManifest $dir (@($script:Crates.Keys) + @('hbs_files', 'hbs_extra'))
+    Invoke-FixtureCargo $dir @('generate-lockfile', '--offline')
+    Format-Case $dir
+    $scope = Write-Scope $dir @() -Permissive
+    Assert-GateFail 'layers-violations' (Invoke-FixtureGate 'layers-violations' $dir @('-Mode', 'core', '-Scope', $scope)) 'layers' @(
+        'hbs_script -> hbs_catalog \(normal\) is not allowed',
+        'workspace crate hbs_extra is not in tools/policy/layers\.json',
+        'hbs_link is linked only by hbs_cli: hbs_files -> hbs_link',
+        'pure crate hbs_text has an external build dependency: probe_ext',
+        'pure crate hbs_text has an external dev-dependency outside the policy list .*: probe_ext',
+        'path package probe_ext \(vendor/ext\) is not a workspace member; used by hbs_text')
+
+    # layers: a crate depends on a package under legacy/ (review case external-path-dep)
+    $dir = New-Case 'legacy-package'
+    Write-Text (Join-Path $dir 'legacy\crates\old_plan\Cargo.toml') "[package]`nname = `"old_plan`"`nversion = `"0.0.0`"`nedition = `"2024`"`nlicense = `"MIT`"`n`n[workspace]`n"
+    Write-Text (Join-Path $dir 'legacy\crates\old_plan\src\lib.rs') ("//! Old crate.`npub struct Slot" + "Key;`n`npub fn old() -> usize {`n    0`n}`n")
+    Write-CrateManifest $dir 'hbs_wire' @('hbs_text', 'old_plan')
+    $manifest = Join-Path $dir 'crates\hbs_wire\Cargo.toml'
+    Write-Text $manifest ([IO.File]::ReadAllText($manifest).Replace('old_plan = { path = "../old_plan" }', 'old_plan = { path = "../../legacy/crates/old_plan" }'))
+    Add-Text (Join-Path $dir 'crates\hbs_wire\src\lib.rs') "`npub use old_plan::old;`n"
+    $manifest = Join-Path $dir 'Cargo.toml'
+    Write-Text $manifest ([IO.File]::ReadAllText($manifest).Replace('exclude = ["vendor"]', 'exclude = ["vendor", "legacy"]'))
+    Invoke-FixtureCargo $dir @('generate-lockfile', '--offline')
+    Format-Case $dir
+    $scope = Write-Scope $dir @() -Permissive
+    Assert-GateFail 'layers-legacy-package' (Invoke-FixtureGate 'layers-legacy-package' $dir @('-Mode', 'core', '-Scope', $scope)) 'layers' @(
+        'path package old_plan \(legacy/crates/old_plan\) under legacy/ .*is not a workspace member; used by hbs_wire')
+
+    # API: pure crate through an alias, a module import, spawning outside hbs_rpc, an extern
+    # block, device communication outside hbs_transport
+    $dir = New-Case 'api'
+    Add-Text (Join-Path $dir 'crates\hbs_text\src\lib.rs') "`nuse std::fs as f;`n`npub fn exists() -> bool {`n    f::metadata(`"x`").is_ok()`n}`n"
+    Add-Text (Join-Path $dir 'crates\hbs_schema\src\lib.rs') "`nuse std::time as t;`n`npub fn later() -> t::Instant {`n    t::Instant::now()`n}`n"
+    Add-Text (Join-Path $dir 'crates\hbs_wire\src\lib.rs') ("`npub fn run() -> bool {`n    std::process::Command::new(`"x`").status().is_ok()`n}`n" +
+        "`npub fn reach() -> bool {`n    std::net::TcpStream::connect(`"192.0.2.1:9`").is_ok()`n}`n" +
+        "`nunsafe extern `"C`" {`n    fn system(command: *const u8) -> i32;`n}`n")
+    Add-Text (Join-Path $dir 'crates\hbs_link\src\lib.rs') "`nuse std::process as p;`n`npub fn start() -> bool {`n    p::Command::new(`"x`").spawn().is_ok()`n}`n"
+    Format-Case $dir
+    $scope = Write-Scope $dir @() -Permissive
+    Assert-GateFail 'api-violations' (Invoke-FixtureGate 'api-violations' $dir @('-Mode', 'core', '-Scope', $scope)) 'layers' @(
+        'hbs_text: crates/hbs_text/src/lib\.rs:\d+: \[pure\] imports std::fs \(forbidden: std::fs\)',
+        'hbs_schema: crates/hbs_schema/src/lib\.rs:\d+: \[pure\] imports module std::time',
+        'hbs_wire: crates/hbs_wire/src/lib\.rs:\d+: \[spawn\] uses std::process::Command::new',
+        'hbs_wire: crates/hbs_wire/src/lib\.rs:\d+: \[device\] uses std::net::TcpStream::connect',
+        'hbs_wire: crates/hbs_wire/src/lib\.rs:\d+: \[ffi\] extern block',
+        'hbs_link: crates/hbs_link/src/lib\.rs:\d+: \[spawn\] uses std::process::Command::new')
+
+    # API: the six pure-crate bypass forms of the review, through the gate
+    $dir = New-Case 'pure-bypass'
+    Add-Text (Join-Path $dir 'crates\hbs_text\src\lib.rs') @'
+
+// B1: precise capturing.
+pub fn started() -> impl Sized + use<> {
+    std::time::Instant::now()
+}
+
+// B2: a path right after a range operator.
+pub fn pid() -> u32 {
+    (..std::process::id()).end
+}
+
+// B3: the include macro under another name.
+use std::include as inc;
+inc!("extra.inc");
+
+// B4: path attribute inside cfg_attr.
+#[cfg_attr(all(), path = "hidden.inc")]
+pub mod hidden;
+
+// B5: a macro builds the alias; the root is followed by `!`.
+macro_rules! alias {
+    ($a:ident ! $b:ident) => {
+        use $a::$b as fsys;
+    };
+}
+alias!(std ! fs);
+pub fn exists() -> bool {
+    fsys::metadata("x").is_ok()
+}
+
+// B6: same with a leading dot.
+macro_rules! imp {
+    (. $a:ident) => {
+        use $a as stdlib;
+    };
+}
+imp!(.std);
+pub fn cwd_known() -> bool {
+    stdlib::env::current_dir().is_ok()
+}
+'@
+    Write-Text (Join-Path $dir 'crates\hbs_text\src\extra.inc') "pub fn read_all() -> bool {`n    std::fs::read(`"x`").is_ok()`n}`n"
+    Write-Text (Join-Path $dir 'crates\hbs_text\src\hidden.inc') "pub fn spawn_thread() -> bool {`n    std::thread::spawn(|| ()).join().is_ok()`n}`n"
+    Format-Case $dir
+    $scope = Write-Scope $dir @("base $script:Base", 'path crates/hbs_text/src/**')
+    Assert-GateFail 'api-pure-bypass-forms' (Invoke-FixtureGate 'api-pure-bypass-forms' $dir @('-Mode', 'core', '-Scope', $scope)) 'layers' @(
+        'hbs_text: crates/hbs_text/src/lib\.rs:\d+: \[pure\] uses std::time::Instant::now',
+        '\[pure\] uses std::process::id',
+        '\[pure\] imports std::include \(forbidden',
+        '\[pure\] attribute #\[path\]',
+        '\[sources\] #\[path\] names "hidden\.inc"',
+        '(?s)\[pure\] module path std is not followed by an item.*\[pure\] module path std is not followed by an item')
+
+    # sources: a workspace crate compiles a file under legacy/ through #[path] (review case
+    # legacy-leak), in core and in full stage-end mode
+    $dir = New-Case 'legacy-path'
+    Write-Text (Join-Path $dir 'legacy\old.rs') ("//! Old code kept under legacy.`npub struct Slot" + "Key;`n`npub const RUNNER: &str = `"" + $names.Name + "`";`n`npub const FIELD: &str = `"probe_field`";`n")
+    Add-Text (Join-Path $dir 'crates\hbs_link\src\lib.rs') "`n#[path = `"../../../legacy/old.rs`"]`npub mod old;`n"
+    Format-Case $dir
+    $scope = Write-Scope $dir @("base $script:Base", 'path crates/hbs_link/src/**', 'path legacy/**')
+    Assert-GateFail 'sources-legacy-path' (Invoke-FixtureGate 'sources-legacy-path' $dir @('-Mode', 'core', '-Scope', $scope)) 'layers' @(
+        'hbs_link: crates/hbs_link/src/lib\.rs:\d+: \[sources\] #\[path\] names "\.\./\.\./\.\./legacy/old\.rs" \(legacy/old\.rs\)')
+    Assert-GateFail 'sources-legacy-path-full' (Invoke-FixtureGate 'sources-legacy-path-full' $dir @('-Mode', 'full', '-StageEnd')) 'layers' @(
+        '\[sources\] #\[path\] names "\.\./\.\./\.\./legacy/old\.rs"')
+
+    # compiled sources (dep-info): data from legacy/ through a computed include_str! path, and a
+    # module file that .gitignore hides from the scans
+    $dir = New-Case 'compiled'
+    Write-Text (Join-Path $dir 'legacy\old.txt') "old data`n"
+    Write-Text (Join-Path $dir 'crates\hbs_wire\.gitignore') "secret.rs`n"
+    Write-Text (Join-Path $dir 'crates\hbs_wire\src\secret.rs') "pub fn reach() -> bool {`n    std::net::TcpStream::connect(`"192.0.2.1:9`").is_ok()`n}`n"
+    Add-Text (Join-Path $dir 'crates\hbs_wire\src\lib.rs') "`npub const OLD: &str = include_str!(concat!(env!(`"CARGO_MANIFEST_DIR`"), `"/../../leg`", `"acy/old.txt`"));`n`npub mod secret;`n"
+    Format-Case $dir
+    $scope = Write-Scope $dir @() -Permissive
+    Assert-GateFail 'compiled-legacy-and-unscanned' (Invoke-FixtureGate 'compiled-legacy-and-unscanned' $dir @('-Mode', 'core', '-Scope', $scope)) 'clippy' @(
+        '\[gate\] Layers: ', 'hbs_wire compiles legacy/old\.txt; legacy/ is outside the workspace',
+        'hbs_wire compiles crates/hbs_wire/src/secret\.rs, which its source scans do not read')
+
+    # clippy configuration files
+    $dir = New-Case 'clippy-config'
+    Remove-Item -LiteralPath (Join-Path $dir 'crates\hbs_rpc\clippy.toml')
+    Remove-Item -LiteralPath (Join-Path $dir 'crates\hbs_schema\clippy.toml')
+    Copy-Item -LiteralPath (Join-Path $dir 'clippy.toml') -Destination (Join-Path $dir 'crates\hbs_text\clippy.toml') -Force
+    Copy-Item -LiteralPath (Join-Path $dir 'clippy.toml') -Destination (Join-Path $dir 'crates\hbs_wire\clippy.toml')
+    $template = Join-Path $dir 'tools\policy\clippy-pure.toml'
+    Write-Text $template ((@([IO.File]::ReadAllText($template) -split "`n") | Where-Object { $_ -notmatch 'std::process::Command::status' }) -join "`n")
+    Format-Case $dir
+    $scope = Write-Scope $dir @() -Permissive
+    Assert-GateFail 'clippy-config-files' (Invoke-FixtureGate 'clippy-config-files' $dir @('-Mode', 'core', '-Scope', $scope)) 'layers' @(
+        'hbs_rpc may spawn processes, so crates/hbs_rpc/clippy\.toml must exist',
+        'hbs_schema is pure, so crates/hbs_schema/clippy\.toml must exist',
+        'crates/hbs_text/clippy\.toml must equal tools/policy/clippy-pure\.toml',
+        'unexpected clippy configuration crates/hbs_wire/clippy\.toml',
+        'the pure-ban block lacks the spawn-ban entry \{ path = "std::process::Command::status"')
+    $dir = New-Case 'clippy-empty-ban'
+    $root = Join-Path $dir 'clippy.toml'
+    $kept = @(); $inside = $false
+    foreach ($line in ([IO.File]::ReadAllText($root) -split "`n")) {
+        if ($line -match '^# END spawn-ban') { $inside = $false }
+        if (-not $inside) { $kept += $line }
+        if ($line -match '^# BEGIN spawn-ban') { $inside = $true }
+    }
+    Write-Text $root ($kept -join "`n")
+    $scope = Write-Scope $dir @() -Permissive
+    Assert-GateFail 'clippy-config-empty-spawn-ban' (Invoke-FixtureGate 'clippy-config-empty-spawn-ban' $dir @('-Mode', 'core', '-Scope', $scope)) 'layers' @(
+        'the spawn-ban block of clippy\.toml lists no entries')
+
+    # clippy catches spawning through a function re-exported from hbs_rpc (the source scan cannot)
+    $dir = New-Case 'clippy-spawn'
+    Add-Text (Join-Path $dir 'crates\hbs_rpc\src\lib.rs') "`npub fn command(program: &str) -> std::process::Command {`n    std::process::Command::new(program)`n}`n"
+    Add-Text (Join-Path $dir 'crates\hbs_link\src\lib.rs') "`npub fn start() -> bool {`n    hbs_rpc::command(`"probe`").spawn().is_ok()`n}`n"
+    Format-Case $dir
+    $scope = Write-Scope $dir @("base $script:Base", 'path crates/hbs_rpc/src/**', 'path crates/hbs_link/src/**')
+    Assert-GateFail 'clippy-spawn-through-rpc' (Invoke-FixtureGate 'clippy-spawn-through-rpc' $dir @('-Mode', 'core', '-Scope', $scope)) 'clippy' @(
+        'disallowed method `std::process::Command::spawn`', '\[gate\] Layers: ')
+
+    # clippy: an attribute cannot switch off a lint the gate relies on (review case spawn-allow)
+    $dir = New-Case 'clippy-allow'
+    Add-Text (Join-Path $dir 'crates\hbs_rpc\src\lib.rs') "`npub fn command(program: &str) -> std::process::Command {`n    std::process::Command::new(program)`n}`n"
+    Add-Text (Join-Path $dir 'crates\hbs_link\src\lib.rs') @'
+
+#[allow(clippy::disallowed_methods)]
+pub fn start() -> bool {
+    hbs_rpc::command("probe").spawn().is_ok()
+}
+
+#[allow(clippy::unwrap_used)]
+pub fn first(values: &[u8]) -> u8 {
+    *values.first().unwrap()
+}
+
+#[cfg_attr(not(test), allow(clippy::expect_used))]
+pub fn second(values: &[u8]) -> u8 {
+    *values.get(1).expect("two values")
+}
+'@
+    Format-Case $dir
+    $scope = Write-Scope $dir @("base $script:Base", 'path crates/hbs_rpc/src/**', 'path crates/hbs_link/src/**')
+    Assert-GateFail 'clippy-allow-is-refused' (Invoke-FixtureGate 'clippy-allow-is-refused' $dir @('-Mode', 'core', '-Scope', $scope)) 'clippy' @(
+        'Clippy pass: non-test targets', 'allow\(clippy::disallowed_methods\) incompatible with previous forbid',
+        'allow\(clippy::unwrap_used\) incompatible with previous forbid', 'allow\(clippy::expect_used\) incompatible with previous forbid')
+
+    # clippy: the per-crate pure lists stand behind the scan (the fixture policy drops the scan rule)
+    $dir = New-Case 'clippy-pure'
+    $policyPath = Join-Path $dir 'tools\policy\layers.json'
+    Write-Text $policyPath ([IO.File]::ReadAllText($policyPath).Replace('"appliesTo": ["@pure"],', '"appliesTo": [],'))
+    Add-Text (Join-Path $dir 'crates\hbs_text\src\lib.rs') @'
+
+pub fn sample() -> bool {
+    let started = std::time::Instant::now();
+    let _ = std::thread::spawn(|| ());
+    println!("{started:?}");
+    std::fs::read("x").is_ok()
+}
+'@
+    Format-Case $dir
+    $scope = Write-Scope $dir @() -Permissive
+    Assert-GateFail 'clippy-pure-lists' (Invoke-FixtureGate 'clippy-pure-lists' $dir @('-Mode', 'core', '-Scope', $scope)) 'clippy' @(
+        'disallowed method `std::time::Instant::now`', 'disallowed method `std::thread::spawn`',
+        'disallowed macro `std::println`', 'disallowed method `std::fs::read`')
+
+    # clippy: a warning that -D warnings leaves (a clippy.toml path that does not resolve) fails
+    $dir = New-Case 'clippy-warning'
+    $template = Join-Path $dir 'tools\policy\clippy-pure.toml'
+    Write-Text $template ([IO.File]::ReadAllText($template).Replace("disallowed-methods = [`n", "disallowed-methods = [`n    { path = `"std::fs::no_such_function`", reason = `"probe`" },`n"))
+    foreach ($name in $script:PureCrates) { Copy-Item -LiteralPath $template -Destination (Join-Path $dir "crates\$name\clippy.toml") -Force }
+    # The changed clippy.toml files select the pure crates.
+    $scope = Write-Scope $dir @() -Permissive
+    Assert-GateFail 'clippy-config-warning' (Invoke-FixtureGate 'clippy-config-warning' $dir @('-Mode', 'core', '-Scope', $scope)) 'clippy' @(
+        'hbs_text: warning: `std::fs::no_such_function` does not refer to a reachable function', 'clippy warning\(s\) left by -D warnings')
+
+    # scans
+    $dir = New-Case 'scans'
+    $mixed = $names.Name.Substring(0, 1).ToUpperInvariant() + $names.Name.Substring(1, 2) + $names.Name.Substring(3).ToUpperInvariant()
+    Write-Text (Join-Path $dir 'docs\note.md') ("Mentions $mixed here.`n")
+    Add-Text (Join-Path $dir 'crates\hbs_text\src\lib.rs') ("`npub struct " + 'Slot' + 'Key' + ";`n")
+    Add-Text (Join-Path $dir 'crates\hbs_link\src\lib.rs') "`npub const FIELD: &str = `"probe_field`";`n"
+    Add-Text (Join-Path $dir 'crates\hbs_wire\src\lib.rs') ("`n// AC1: " + 'docu' + 'ment 04 section 6 L84.' + "`npub const CITED: u8 = 1;`n")
+    Write-Text (Join-Path $dir 'docs\env.md') ('Paths: C:' + '\Users\' + 'someone' + '\work and D:\x\' + 'App' + 'Data\Local' + "\y`n")
+    Format-Case $dir
+    $scope = Write-Scope $dir @() -Permissive
+    $result = Invoke-FixtureGate 'scans-names-wire-private' $dir @('-Mode', 'core', '-Scope', $scope)
+    Assert-GateFail 'scans-names-wire-private' $result 'scans' @(
+        'names: docs/note\.md:1: banned term', 'names: crates/hbs_text/src/lib\.rs:\d+: banned term \(old vocabulary',
+        'names: crates/hbs_wire/src/lib\.rs:\d+: banned term \(old handover document citation form, English',
+        'wire: crates/hbs_link/src/lib\.rs:\d+: wire field name', 'private: docs/env\.md:1: user-profile path', 'private: docs/env\.md:1: AppData path')
+    Record 'scans-wire-allowed-in-hbs_wire' ($result.Text -notmatch 'wire: crates/hbs_wire') 'hbs_wire was flagged'
+    Record 'scans-do-not-print-terms' ($result.Text -notmatch [regex]::Escape($names.Name) -and $result.Text -notmatch 'someone') 'a banned term or private name was printed'
+
+    # passing core case: a protected entry, owners plus a crate entry, a test module that allows
+    # unwrap (tests may), the pure clippy lists resolving without warnings
+    $dir = New-Case 'core-pass'
+    Add-Text (Join-Path $dir 'crates\hbs_schema\src\lib.rs') "`npub fn twice(text: &str) -> usize {`n    width(text) * 2`n}`n`n#[cfg(test)]`nmod tests {`n    #[test]`n    fn twice_counts() {`n        assert_eq!(super::twice(`"a`"), 4);`n    }`n}`n`n#[cfg(test)]`n#[allow(clippy::unwrap_used)]`nmod helpers {`n    pub fn first(values: &[u8]) -> u8 {`n        *values.first().unwrap()`n    }`n`n    #[test]`n    fn first_value() {`n        assert_eq!(first(&[3]), 3);`n    }`n}`n"
+    Add-Text (Join-Path $dir 'crates\hbs_wire\src\lib.rs') "`npub const OTHER: &str = `"other`";`n"
+    Add-Text (Join-Path $dir 'crates\hbs_schema\Cargo.toml') "# reviewed manifest note`n"
+    Format-Case $dir
+    $scope = Write-Scope $dir @("base $script:Base", 'path crates/hbs_schema/src/**', 'path crates/hbs_wire/src/**', 'protected crates/hbs_schema/Cargo.toml', 'crate hbs_text')
+    Assert-GatePass 'core-pass' (Invoke-FixtureGate 'core-pass' $dir @('-Mode', 'core', '-Scope', $scope)) @(
+        'Selection: owners of changed files \[hbs_schema, hbs_wire\]; crate entries \[hbs_text\]',
+        'cargo clippy -j 2 -p hbs_schema -p hbs_wire -p hbs_text --lib --bins --examples .*-F clippy::disallowed_methods .*-F clippy::unwrap_used',
+        'cargo clippy -j 2 -p hbs_schema -p hbs_wire -p hbs_text --all-targets .*-F clippy::disallowed_methods .*-D clippy::unwrap_used',
+        'Compiled sources: \d+ file\(s\) from \d+ dep-info file\(s\); none under legacy/',
+        'cargo test -j 2 -p hbs_schema -p hbs_wire -p hbs_text',
+        'Layers: 7 workspace crate\(s\) checked', '\[gate\] PASS \(core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests\)')
+
+    # format
+    $dir = New-Case 'format'
+    $lib = Join-Path $dir 'crates\hbs_text\src\lib.rs'
+    [IO.File]::WriteAllBytes($lib, $script:Utf8.GetBytes(([IO.File]::ReadAllText($lib)).Replace("`n", "`r`n")))
+    $scope = Write-Scope $dir @() -Permissive
+    Assert-GateFail 'format-crlf' (Invoke-FixtureGate 'format-crlf' $dir @('-Mode', 'core', '-Scope', $scope)) 'format' @('LF required; CR byte found: crates/hbs_text/src/lib\.rs')
+    $dir = New-Case 'rustfmt'
+    Add-Text (Join-Path $dir 'crates\hbs_text\src\lib.rs') "pub fn   badly_formatted( ) -> u8 {1}`n"
+    $scope = Write-Scope $dir @() -Permissive
+    Assert-GateFail 'format-rustfmt' (Invoke-FixtureGate 'format-rustfmt' $dir @('-Mode', 'core', '-Scope', $scope)) 'format' @('cargo fmt failed')
+
+    # dependencies: a forbidden license reaches cargo-deny through the metadata rewrite. The
+    # package comes from a vendored copy that replaces crates.io (a directory source), because
+    # path packages outside the workspace fail the layers stage.
+    $dir = New-Case 'license'
+    Write-Text (Join-Path $dir 'vendor\probe_gpl\Cargo.toml') "[package]`nname = `"probe_gpl`"`nversion = `"0.0.0`"`nedition = `"2024`"`nlicense = `"GPL-3.0-only`"`n"
+    Write-Text (Join-Path $dir 'vendor\probe_gpl\src\lib.rs') "//! Synthetic external crate.`n"
+    Write-Text (Join-Path $dir 'vendor\probe_gpl\.cargo-checksum.json') "{`"files`":{},`"package`":null}`n"
+    Write-Text (Join-Path $dir '.cargo\config.toml') "[source.crates-io]`nreplace-with = `"fixture-vendor`"`n`n[source.fixture-vendor]`ndirectory = `"vendor`"`n"
+    Write-CrateManifest $dir 'hbs_wire' @('hbs_text', 'probe_gpl')
+    $manifest = Join-Path $dir 'crates\hbs_wire\Cargo.toml'
+    Write-Text $manifest ([IO.File]::ReadAllText($manifest).Replace('probe_gpl = { path = "../probe_gpl" }', 'probe_gpl = "=0.0.0"'))
+    Invoke-FixtureCargo $dir @('generate-lockfile', '--offline')
+    Format-Case $dir
+    $scope = Write-Scope $dir @() -Permissive
+    Assert-GateFail 'dependencies-license' (Invoke-FixtureGate 'dependencies-license' $dir @('-Mode', 'core', '-Scope', $scope)) 'dependencies' @('(?s)rejected.*GPL-3\.0-only')
+
+    # full mode: the stage-stub marker passes normally and fails at stage end
+    $dir = New-Case 'full'
+    Add-Text (Join-Path $dir 'crates\hbs_text\src\lib.rs') ("`n/// Skeleton error.`n#[derive(Debug)]`npub enum Stub {`n    " + $names.Marker + ",`n}`n")
+    Format-Case $dir
+    Assert-GateFail 'full-stage-end-marker' (Invoke-FixtureGate 'full-stage-end-marker' $dir @('-Mode', 'full', '-StageEnd')) 'scans' @(
+        "stage-end: crates/hbs_text/src/lib\.rs:\d+: stage-stub marker $($names.Marker)")
+    Assert-GatePass 'full-pass' (Invoke-FixtureGate 'full-pass' $dir @('-Mode', 'full')) @(
+        "marker $($names.Marker) found 1 time", 'cargo clippy -j 2 --workspace --lib --bins --examples', 'cargo clippy -j 2 --workspace --all-targets',
+        'cargo build -j 2 --workspace --bins', 'cargo test -j 2 --workspace',
+        '\[gate\] PASS \(full: inputs, toolchain, format, layers, scans, dependencies, clippy, tests\)')
+}
+
+# ---- main -----------------------------------------------------------------------------------
+
+$realToken = $null
+$previousCeiling = $env:GIT_CEILING_DIRECTORIES
+$previousConsoleEncoding = [Console]::OutputEncoding
+try {
+    [Console]::OutputEncoding = $script:Utf8
+    if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { throw 'cargo is not on PATH; run .\ops\env.ps1 first.' }
+    if (-not $script:Root.EndsWith('\target\gate-selftest')) { throw "Unexpected fixture root $script:Root" }
+    if (Test-Path -LiteralPath $script:Root) { Remove-Item -LiteralPath $script:Root -Recurse -Force }
+    [void][IO.Directory]::CreateDirectory($script:Logs)
+    $env:GIT_CEILING_DIRECTORIES = $script:Root
+    $realToken = Enter-HbsBuildToken -LockDir (Get-HbsTokenDir $script:Repo) -Worktree $script:Repo -Command 'tools/test-gate.ps1 (fixture builds)'
+
+    Test-Scanner
+    Test-Tokens
+    Test-Hook
+    Test-WorktreeScript
+    New-Template
+    Test-GateCases
+} catch {
+    Record 'harness' $false $_.Exception.Message
+} finally {
+    Exit-HbsBuildToken $realToken
+    $env:GIT_CEILING_DIRECTORIES = $previousCeiling
     [Console]::OutputEncoding = $previousConsoleEncoding
 }
+
+$summary = "$($script:Passed.Count) passed, $($script:Failed.Count) failed"
+Write-Text (Join-Path $script:Logs 'summary.log') ((@($script:Passed | ForEach-Object { "ok   $_" }) + @($script:Failed | ForEach-Object { "FAIL $_" }) -join "`n") + "`n")
+if ($script:Failed.Count -gt 0) {
+    foreach ($failure in $script:Failed) { Write-Host "[test-gate]   $failure" }
+    Write-Host "[test-gate] FAIL ($summary)"
+    exit 1
+}
+Write-Host "[test-gate] PASS ($summary)"
+exit 0
