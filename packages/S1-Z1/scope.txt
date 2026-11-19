@@ -1,0 +1,3 @@
+# S1-Z1 Zed reference: editor, document tabs, command palette
+base 93adee5b03bc4b2daf8a8d2a5d3e7d6b7b0df4bc
+path docs/spec/zed-reference.md
