@@ -37,7 +37,7 @@ updated: 2026-11-19 11:2x | Instruction-Rev: 13 | main@4ccd2cb | origin: 동기 
 | T116 | M6-2a 결과 단계의 사람 문구와 실행 조작의 RESULT 요청(`hbs_project`: 결과 모듈, run_control에 고르기·다시 읽기·다시 잇기 더하기. 새 메서드와 새 타입으로만) | dev-a | r1 보고 인수(8f2378e, gate PASS, 기준 298fc41. main과 merge-tree 충돌 없음). T115 다음에 리뷰 | task/T116-result-text | 리뷰(reviewer-hbstudio-3) |
 | T117 | 조립 4차: AI 대화 패널을 실행 파일에 등록(`hbstudio`: 대화·띄우기 서비스, 지식 통로 실행 파일은 hbstudio.exe와 같은 폴더, 보조 영역 등록, 창 닫기와 대화 닫기 기다림의 탈출구) | dev-b | 작업 중(11:06, 기준 7d7214a, seq 102. 초안 reviewer-hbstudio-1) | task/T117-assembly-4 | 보고 → 리뷰(reviewer-hbstudio-3, 전체) |
 | T118 | AI 대화 패널 1차 2부(`hbs_view_conversation`와 `hbs_project` 대화 문구: 범위·여러 첨부, 도구 카드 상세, 원문 사건 보기, 열 때 지식 상세, 대화 오류의 사람 문구, T113 경미 F1·F2) | dev-a | 작업 중(11:06, 기준 7d7214a, seq 105. 초안 reviewer-hbstudio-3. 생성·키 등록 함수의 꼴은 그대로) | task/T118-conversation-panel-2 | 보고 → 리뷰(reviewer-hbstudio-1, 전체) |
-| M6-2b | 실행 패널 2차: 결과 단계 화면(뷰만. 다섯 단계를 문서 05 §5 순서로, RESULT 고르기·다시 읽기·다시 잇기, 행·증거로 이동) | dev-b(T117 뒤) | 초안 중(reviewer-hbstudio-1, 11:0x. 차례를 바꿨다: 리뷰는 reviewer-hbstudio-3). T115·T116 병합 뒤 배분 | - | - |
+| M6-2b | 실행 패널 2차: 결과 단계 화면(뷰만. 다섯 단계를 문서 05 §5 순서로, RESULT 고르기·다시 읽기·다시 잇기, 행·증거로 이동) | dev-b(T117 뒤) | 초안 끝(`notes\drafts\M6-2b-run-panel-2-brief.md`, reviewer-hbstudio-1, 11:3x. T115 F1·F2 포함, hbs_view_run에 hbs_doc 한 줄). T116 병합 뒤 배분 | - | 리뷰(reviewer-hbstudio-3, 전체) |
 
 ## 리뷰 대기열
 | 작업 | 회차 | 커밋 | 요청 | 상태 |
