@@ -31,7 +31,7 @@ updated: 2026-11-19 21:5x | main@b42631e (origin과 같음) | 0단계 끝, 1단�
 
 ## 0단계 결과
 - 커밋: S0-2 6fd4827, S0-4 ce3e689, S0-3a 26bfc28, S0-3c 3878701, S0-3b 82daa60, S0-3d 7199a75, S0-2b b42631e. 태그 `pre-pivot`은 c23938e.
-- 수용: ACC-0.1~0.5 닫힘(`docs\specequirements.md` 4장). 전체 gate PASS(full: inputs, toolchain, format, layers, scans, dependencies, clippy, tests), gate 자체 시험 156건 통과, 이름 훑기 0건, 링크 350개 모두 유효.
+- 수용: ACC-0.1~0.5 닫힘(`docs\spec\requirements.md` 4장). 전체 gate PASS(full: inputs, toolchain, format, layers, scans, dependencies, clippy, tests), gate 자체 시험 156건 통과, 이름 훑기 0건, 링크 350개 모두 유효.
 - 커밋 hook의 설치본을 새 원본으로 바꿨다(꾸러미 worktree `n<숫자>`, `g<숫자>`를 안다).
 - 실측: 빈 상태에서 작업공간 전체 clippy 1분 41초, 시험 빌드 1분 26초, `target` 5.1 GB. 그 뒤의 전체 gate는 1분 안쪽.
 - 남긴 것(후속 꾸러미 후보): 빌드 토큰의 경미 결함 둘(감싼 프로세스가 죽으면 cargo가 남는다, 자리 파일이 사라지는 순간의 예외), UTF-16 파일을 훑지 못함, hook이 병합 커밋을 보지 않음, gate 자체 시험이 덮지 않는 규칙들. 1단계의 G 차선을 띄우기 전에 토큰 둘은 고친다.
