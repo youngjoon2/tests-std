@@ -1,5 +1,53 @@
 //! Handwritten fake ACP messages and knowledge. No executable backend.
+use hbs_project::conversation::*;
 use hbs_project::{conversation::script::*, knowledge::*};
+use std::sync::{Arc, Mutex};
+
+/// Explicit result injection around the process-free ScriptBackend. This is a
+/// handwritten failure scene, not validation or a substitute for the real worker.
+pub struct ScriptResults {
+    backend: Arc<ScriptBackend>,
+    updates: Mutex<Option<Updates>>,
+}
+impl ScriptResults {
+    pub fn new(opening: OpeningScript) -> (Arc<Self>, ScriptControl) {
+        let (backend, control) = ScriptBackend::new(opening);
+        (
+            Arc::new(Self {
+                backend,
+                updates: Mutex::new(None),
+            }),
+            control,
+        )
+    }
+    pub fn finish(
+        &self,
+        result: Result<Arc<agent::TurnReport>, TurnFailure>,
+    ) -> Result<(), &'static str> {
+        let updates = self.updates.lock().unwrap_or_else(|e| e.into_inner());
+        let updates = updates
+            .as_ref()
+            .ok_or("가짜 대본이 아직 열리지 않았습니다")?;
+        let active = updates
+            .snapshot()
+            .active
+            .ok_or("가짜 대본의 진행 중인 턴이 없습니다")?;
+        updates.finish(active.id, result);
+        Ok(())
+    }
+}
+impl ConversationBackend for ScriptResults {
+    fn run(
+        &self,
+        input: BackendOpen,
+        commands: futures::channel::mpsc::UnboundedReceiver<BackendCommand>,
+        updates: Updates,
+        executor: gpui::BackgroundExecutor,
+    ) -> futures::future::BoxFuture<'static, ()> {
+        *self.updates.lock().unwrap_or_else(|e| e.into_inner()) = Some(updates.clone());
+        self.backend.run(input, commands, updates, executor)
+    }
+}
 pub const INITIALIZATION: &str = r#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{},"agentInfo":{"name":"FAKE"}}}"#;
 pub const SESSION: &str = r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"fake-session"}}"#;
 pub const AUTH: &str =
@@ -18,9 +66,13 @@ pub const NAMES: &[&str] = &[
     "취소 요청됨/취소됨",
     "끊김",
     "닫기",
+    "TC·슬롯 범위와 여러 문서",
+    "겹침·없는 TC 거절",
+    "도구 상세·원문 보기",
+    "열 때의 지식 상세",
 ];
-pub const CSV: &str =
-    "TC#,Sequence,Command,Params,WindowTime,Description\n1,1,FakeCommand,-,0,fake\n";
+pub const CSV: &str = "TC#,Sequence,Command,Params,WindowTime,Description\n1,1,FakeCommand,-,0,fake\n1,2,FakeCommand,-,0,fake\n2,1,FakeCommand,-,0,fake\n";
+pub const TOOL_DETAIL: &str = r#"{"sessionUpdate":"tool_call","toolCallId":"fake-tool","title":"FAKE details","kind":"edit","status":"in_progress","content":[{"type":"content","content":{"type":"text","text":"FAKE text\nsecond line"}},{"type":"content","content":{"type":"image","data":"FAKE opaque","mimeType":"FAKE"}},{"type":"diff","path":"C:/FAKE/a.csv","oldText":"FAKE old\nold tail","newText":"FAKE new\nnew tail"},{"type":"diff","path":"C:/FAKE/new.csv","oldText":null,"newText":"FAKE created"},{"type":"terminal","terminalId":"fake-terminal"},{"type":"future-content","opaque":1.2300}],"locations":[{"path":"C:/FAKE/a.csv","line":7},{"path":"C:/FAKE/new.csv"}]}"#;
 pub struct Knowledge;
 impl KnowledgeBackend for Knowledge {
     fn query(&self, _: KnowledgeSource, query: KnowledgeQuery) -> QueryFuture {
@@ -79,6 +131,7 @@ pub fn steps(scene: usize) -> Vec<ScriptStep> {
             r#"{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"FAKE waiting: stop, then next script event"}}"#,
         ))],
         11 => vec![ScriptStep::Disconnect],
+        15 => vec![ScriptStep::Event(update(TOOL_DETAIL))],
         _ => vec![
             ScriptStep::Event(update(
                 r#"{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"FAKE reply"}}"#,

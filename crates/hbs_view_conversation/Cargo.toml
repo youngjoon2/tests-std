@@ -11,6 +11,7 @@ hbs_ui = { path = "../hbs_ui" }
 hbs_project = { path = "../hbs_project" }
 
 [dev-dependencies]
+hbs_doc.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform.workspace = true
 futures = { version = "=0.3.34", default-features = false, features = ["std", "async-await", "executor"] }

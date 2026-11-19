@@ -11,6 +11,371 @@ use std::sync::Arc;
 #[path = "../fixtures/conversation_display.rs"]
 mod fixture;
 
+#[test]
+fn conversation_rejections_use_human_words_for_every_variant() {
+    use hbs_project::knowledge::*;
+    for (error, expected) in [
+        (Rejection::AlreadyOpen, "이미 열린 대화"),
+        (Rejection::ConfirmationRequired, "MCP 상속 안내"),
+        (
+            Rejection::SupplyMismatch,
+            "공급자가 현재 작업공간과 다릅니다",
+        ),
+        (Rejection::ProjectNotOpen, "열린 프로젝트가 없습니다"),
+        (Rejection::ProjectChanged, "프로젝트가 바뀌었습니다"),
+        (Rejection::DocumentClosed, "문서가 닫힘"),
+        (Rejection::FormatUndecided, "파일 형식 미정"),
+        (Rejection::AttachmentLimit, "첨부는 8개까지"),
+        (Rejection::DuplicateDocument, "같은 문서를 두 번"),
+        (Rejection::ForeignAttachment, "다른 대화에서 만든 첨부"),
+        (
+            Rejection::IdentifierExhausted,
+            "식별 번호를 더 만들 수 없습니다",
+        ),
+        (Rejection::NotOpen, "대화가 열려 있지 않습니다"),
+        (
+            Rejection::ConversationUnavailable,
+            "대화 연결을 다시 쓸 수 없음",
+        ),
+        (Rejection::QueueFull, "대기 글이 이미 있습니다"),
+        (Rejection::QueueEmpty, "대기 글이 없습니다"),
+        (Rejection::TurnNotRunning, "진행 중인 턴이 없습니다"),
+        (Rejection::AlreadyCancelling, "이미 취소를 요청한 턴"),
+        (
+            Rejection::PermissionNotPending,
+            "확인을 기다리는 권한 요청이 아닙니다",
+        ),
+        (
+            Rejection::OptionNotSelectable,
+            "항상·미지 선택지는 고를 수 없음",
+        ),
+        (Rejection::ProposalNotFound, "변경 제안을 찾을 수 없습니다"),
+        (Rejection::Closed, "대화 서비스가 닫혔습니다"),
+    ] {
+        assert!(error.to_string().contains(expected));
+        assert!(!error.to_string().contains(&format!("{error:?}")));
+    }
+    for (state, expected) in [
+        (KnowledgeState::Absent, "조회 전"),
+        (KnowledgeState::Querying, "조회 중"),
+        (KnowledgeState::Loaded, "불러온 스냅샷 없음"),
+        (KnowledgeState::Failed, "조회 실패"),
+        (
+            KnowledgeState::Unavailable {
+                path: Some("C:/FAKE/knowledge".into()),
+                reason: "FAKE reason".into(),
+            },
+            "FAKE reason · C:/FAKE/knowledge",
+        ),
+        (
+            KnowledgeState::Unavailable {
+                path: None,
+                reason: "FAKE reason".into(),
+            },
+            "FAKE reason",
+        ),
+    ] {
+        let error = Rejection::Knowledge {
+            state,
+            failure: Some(Arc::new(KnowledgeFailure {
+                query: KnowledgeQuery::Catalog,
+                source: KnowledgeSource {
+                    executable: "C:/FAKE/tool.exe".into(),
+                    root: "C:/FAKE".into(),
+                    default_location: false,
+                    profile: KnowledgeProfile::Unsupported,
+                },
+                error: None,
+                description: "FAKE failure description".into(),
+            })),
+        };
+        let text = error.to_string();
+        assert!(text.contains(expected), "{text}");
+        assert!(text.contains("FAKE failure description"));
+        assert!(!text.contains("KnowledgeFailure"));
+        assert!(!text.contains("Some("));
+    }
+}
+
+#[test]
+fn prompt_and_start_descriptions_cover_all_kinds_without_changing_display() {
+    let id = AttachmentId(27);
+    let slot = hbs_doc::SlotKey { tc: 9, sequence: 4 };
+    let document = hbs_doc::Document::parse(b"1,1,Fake,,,\n").unwrap();
+    let row = document.rows()[0].id;
+    for (error, expected) in [
+        (PromptError::DuplicateAttachment(id), "첨부 27가 중복"),
+        (
+            PromptError::InvalidAttachmentName {
+                id,
+                name: "FAKE name".into(),
+            },
+            "FAKE name",
+        ),
+        (
+            PromptError::UnknownAttachment(id),
+            "첨부 27를 찾을 수 없습니다",
+        ),
+        (PromptError::DuplicateScope(id), "범위 지정이 중복"),
+        (PromptError::MissingScope(id), "범위가 제공되지 않았습니다"),
+        (PromptError::EmptySelection(id), "선택 범위가 비어"),
+        (
+            PromptError::UnknownTestCase { id, tc: 9 },
+            "TC 9가 없습니다",
+        ),
+        (
+            PromptError::UnknownSlot { id, slot },
+            "TC 9 / Sequence 4 슬롯이 없습니다",
+        ),
+        (
+            PromptError::DuplicateItem {
+                id,
+                item: ScopeItem::TestCase(9),
+            },
+            "같은 범위가 두 번 있습니다: TC 9",
+        ),
+        (
+            PromptError::DuplicateItem {
+                id,
+                item: ScopeItem::Slot(slot),
+            },
+            "TC 9 / Sequence 4",
+        ),
+        (
+            PromptError::OverlappingItems { id, slot },
+            "TC 9와 그 안의 Sequence 4 슬롯 범위가 겹칩니다",
+        ),
+        (
+            PromptError::MissingRow { id, row },
+            "문서 색인에 해당하는 행",
+        ),
+        (
+            PromptError::ContextTooLarge {
+                size: 65537,
+                limit: 65536,
+            },
+            "65537바이트, 한도 65536바이트",
+        ),
+        (
+            PromptError::Encoding("FAKE encoding".into()),
+            "FAKE encoding",
+        ),
+    ] {
+        let original = error.to_string();
+        let failure = TurnFailure::Context(Arc::new(agent::ContextTurnError::Prompt(error)));
+        assert!(
+            failure.description().contains(expected),
+            "{}",
+            failure.description()
+        );
+        assert!(!failure.description().contains("prompt context rejected"));
+        assert_eq!(failure.to_string(), original);
+    }
+    for (error, expected) in [
+        (
+            agent::TurnStartError::TurnInProgress,
+            "이미 진행 중인 턴이 있습니다",
+        ),
+        (
+            agent::TurnStartError::NoPendingTurn,
+            "결과를 기다리는 턴이 없습니다",
+        ),
+        (
+            agent::TurnStartError::ConversationUnavailable,
+            "사용 불가(대화 연결을 다시 쓸 수 없음)",
+        ),
+    ] {
+        assert_eq!(turn_start_description(&error), expected);
+        for failure in [
+            TurnFailure::Start(error.clone()),
+            TurnFailure::Context(Arc::new(agent::ContextTurnError::Start(error.clone()))),
+        ] {
+            assert_eq!(failure.description(), expected);
+            assert_eq!(failure.to_string(), error.to_string());
+        }
+    }
+}
+
+#[test]
+fn workspace_and_resync_descriptions_keep_paths_and_causes() {
+    for (kind, expected) in [
+        (WorkspaceErrorKind::InvalidRoot, "루트 경로"),
+        (WorkspaceErrorKind::InvalidName, "파일 이름을 사용할 수"),
+        (WorkspaceErrorKind::DuplicateName, "파일 이름이 중복"),
+        (
+            WorkspaceErrorKind::DuplicateDocument(AttachmentId(5)),
+            "첨부 5가 중복",
+        ),
+        (WorkspaceErrorKind::NotEmpty, "비어 있지 않습니다"),
+        (WorkspaceErrorKind::Link, "링크 또는 재분석 지점"),
+        (WorkspaceErrorKind::NotDirectory, "폴더가 아닙니다"),
+        (WorkspaceErrorKind::NotFile, "일반 파일이 아닙니다"),
+        (WorkspaceErrorKind::NotOwned, "소유한 작업공간임을 확인"),
+        (
+            WorkspaceErrorKind::CleanupIncomplete,
+            "제거를 확인하지 못했습니다",
+        ),
+        (
+            WorkspaceErrorKind::Io(IoFailure {
+                kind: std::io::ErrorKind::PermissionDenied,
+                raw_os_error: Some(5),
+                message: "FAKE denied".into(),
+            }),
+            "FAKE denied · OS 오류 5",
+        ),
+        (
+            WorkspaceErrorKind::Io(IoFailure {
+                kind: std::io::ErrorKind::Other,
+                raw_os_error: None,
+                message: "FAKE unknown".into(),
+            }),
+            "FAKE unknown",
+        ),
+    ] {
+        let error = WorkspaceError {
+            path: "C:/FAKE/workspace".into(),
+            kind,
+        };
+        let debug = format!("{:?}", error.kind);
+        for text in [
+            workspace_error_description(&error),
+            resync_error_description(&error.into()),
+        ] {
+            assert!(text.contains(expected));
+            assert!(text.contains("C:/FAKE/workspace"));
+            assert!(!text.contains(&debug));
+        }
+    }
+    for (kind, expected) in [
+        (ResyncErrorKind::Directory, "폴더가 있습니다"),
+        (ResyncErrorKind::Occupied, "다른 항목이 차지"),
+        (
+            ResyncErrorKind::Changed,
+            "확인하는 동안 첨부 경로가 바뀌었습니다",
+        ),
+        (ResyncErrorKind::Other, "항목을 사용할 수 없습니다"),
+    ] {
+        let text = resync_error_description(&ResyncError {
+            path: "C:/FAKE/a.csv".into(),
+            kind,
+        });
+        assert!(text.contains(expected));
+        assert!(text.contains("C:/FAKE/a.csv"));
+    }
+}
+
+#[test]
+fn turn_response_descriptions_cover_every_acp_kind_and_preserve_evidence() {
+    use acp::{ErrorKind as K, Invalid, InvalidKind};
+    let invalid = Invalid {
+        field: "FAKE.field".into(),
+        kind: InvalidKind::MissingField,
+    };
+    let transport = rpc::Error {
+        kind: rpc::ErrorKind::Write,
+        operation: "FAKE write".into(),
+        detail: "FAKE cause".into(),
+        path: Some("C:/FAKE/file".into()),
+        excerpt: vec![],
+    };
+    for (kind, expected) in [
+        (
+            K::Transport(Box::new(transport.clone())),
+            "쓰기 실패 · FAKE write · FAKE cause · C:/FAKE/file",
+        ),
+        (
+            K::NoResponse(Box::new(rpc::EndReason::StdoutClosed)),
+            "응답 없이 연결 종료: 출력 통로 닫힘",
+        ),
+        (
+            K::NoResponse(Box::new(rpc::EndReason::OwnerDropped)),
+            "연결 소유자 해제",
+        ),
+        (
+            K::NoResponse(Box::new(rpc::EndReason::Fault(transport.clone()))),
+            "FAKE cause",
+        ),
+        (
+            K::Rejected {
+                operation: acp::Operation::Initialize,
+                authentication_required: false,
+            },
+            "초기화 요청을 에이전트가 거절",
+        ),
+        (
+            K::Rejected {
+                operation: acp::Operation::NewSession,
+                authentication_required: true,
+            },
+            "사용 불가(벤더 CLI에서 로그인 필요)",
+        ),
+        (
+            K::Rejected {
+                operation: acp::Operation::Prompt,
+                authentication_required: false,
+            },
+            "턴 요청을 에이전트가 거절",
+        ),
+        (
+            K::VersionMismatch {
+                received: rpc::RawValue::from_string("123".into()).unwrap(),
+            },
+            "받은 값: 123",
+        ),
+        (K::Invalid(invalid.clone()), "FAKE.field · 필수 필드 없음"),
+        (
+            K::InvalidPrompt {
+                index: 7,
+                problem: Invalid {
+                    field: "FAKE.field".into(),
+                    kind: InvalidKind::WrongType,
+                },
+            },
+            "프롬프트 항목 7 오류: FAKE.field · 필드 타입 오류",
+        ),
+        (K::WorkspaceNotUnicode, "경로를 유니코드로 표현"),
+        (K::LaunchNotConfirmed, "띄우기 전 확인이 필요"),
+        (
+            K::InvalidSessionOptions(Invalid {
+                field: "FAKE.option".into(),
+                kind: InvalidKind::InvalidValue,
+            }),
+            "세션 옵션 오류: FAKE.option · 필드 값 오류",
+        ),
+        (
+            K::Invalid(Invalid {
+                field: "FAKE.field".into(),
+                kind: InvalidKind::DuplicateKey {
+                    key: "FAKE.key".into(),
+                },
+            }),
+            "겹친 키: FAKE.key",
+        ),
+        (K::WrongPhase, "현재 대화 단계에서는 요청할 수 없습니다"),
+        (K::TurnInProgress, "이미 진행 중인 턴"),
+        (K::AlreadyCancelled, "이미 취소를 요청한 턴"),
+        (
+            K::PermissionNotPending,
+            "확인을 기다리는 권한 요청이 아닙니다",
+        ),
+        (K::OptionNotSelectable, "선택할 수 없는 권한 항목"),
+    ] {
+        let error = acp::Error {
+            kind,
+            message: None,
+            cleanup: Some(Err(Box::new(transport.clone()))),
+        };
+        let text = acp_error_description(&error);
+        assert!(text.contains(expected), "{text}");
+        assert!(text.contains("프로세스 회수 실패: 쓰기 실패"));
+        assert!(!text.contains("Error {"));
+        assert!(!text.contains("NoResponse"));
+    }
+    let raw = r#"{"jsonrpc":"2.0","id":3,"error":{"code":-1,"message":"FAKE denial"}}"#;
+    let error = acp::ReplayDecoder::turn(raw).unwrap_err();
+    assert!(acp_error_description(&error).contains(raw));
+}
+
 fn transcript(scene: &fixture::Scene, id: TurnId) -> Arc<Transcript> {
     scene.h.snapshot().display.turns[&id].clone()
 }

@@ -1617,7 +1617,7 @@ Cargo test가 빌드한 exe를 시험의 target 하위에 복사해 argv 수정 
 
 ### 17.8 화면용 타입·턴 기록·메모리 대본 (T109 추가 제안)
 
-T113 사람용 문구: `OpenFailure`, `LocationError`, `TurnFailure`, `launch::InputProblem`의 Display, `launch::unavailable_description`, `close_summary`, `CancelState::description`, `DecisionReceipt::description`, `permission_summary`는 원래 오류 문구와 부재·미회수 상태를 보존하며 동작을 바꾸지 않는다.
+T113 사람용 문구: `OpenFailure`, `LocationError`, `TurnFailure`, `launch::InputProblem`의 Display, `launch::unavailable_description`, `close_summary`, `CancelState::description`, `DecisionReceipt::description`, `permission_summary`는 원래 오류 문구와 부재·미회수 상태를 보존하며 동작을 바꾸지 않는다. T118: `Rejection`의 Display는 모든 갈래를 사람 문구로 설명하며 Knowledge는 상태 설명과 failure.description을 쓴다. `TurnFailure::description`, `prompt_error_description`, `turn_start_description`, `scope_item_description`, `workspace_error_description`, `resync_error_description`, `acp_error_description`는 화면용 설명이다. 원래 TurnFailure와 IO 타입의 Display·스냅샷 값·동작은 그대로이며 경로·번호·원인·응답 원문을 보존한다. 뷰는 이 함수로 턴 실패·문서별 준비·수집·턴 응답 오류를 표시하고 rpc 오류를 직접 분기하지 않는다.
 
 기존 메서드·원문 사건·권한·취소·닫기 계약은 그대로이며 표시 자료를 더한다.
 뷰는 `hbs_project::conversation`만으로 IO 계층 타입을 이름 부를 수 있다.

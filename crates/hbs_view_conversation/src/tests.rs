@@ -5,6 +5,8 @@ use futures::FutureExt;
 use gpui::{EntityInputHandler, Focusable, VisualTestContext, px, size};
 use hbs_project::conversation::*;
 use hbs_project::settings::*;
+#[path = "detail_tests.rs"]
+mod detail_tests;
 #[path = "../../hbs_project/fixtures/conversation_display.rs"]
 mod fixture;
 
@@ -287,7 +289,7 @@ fn enter_ime_queue_edit_delete_and_send_now_use_the_service() {
     ui.set("second queue");
     ui.key("enter");
     assert_eq!(ui.input(), "second queue");
-    assert!(ui.notice().contains("QueueFull"));
+    assert!(ui.notice().contains("대기 글이 이미 있습니다"));
     ui.set("");
     ui.act(|p, w, cx| p.edit_queue(w, cx));
     assert_eq!(ui.input(), "queued");
@@ -334,6 +336,19 @@ fn permission_keys_target_first_pending_and_disable_remembered_unknown_choices()
     assert!(ui.header().contains("도구 first"));
     assert!(ui.text().contains("에이전트 쪽에 기억되어"));
     assert!(ui.text().contains("이 버전이 모르는 값"));
+    // TS-1: observe the value actually passed to Button::disabled, independently
+    // of the service's rejection of an accidentally enabled remembered choice.
+    ui.cx.update(|_, cx| {
+        let rows = ui.panel.read(cx).rows();
+        for kind in ["allow_always", "future"] {
+            let row = rows
+                .iter()
+                .find(|r| r.text.contains(kind) && r.choice.is_some())
+                .unwrap();
+            assert!(!row.choice.as_ref().unwrap().selectable);
+        }
+    });
+    assert!(ui.text().contains("권한 · 확인 대기"));
     for option in ["always", "future"] {
         ui.focus_option(option);
         ui.key("space");
@@ -362,6 +377,8 @@ fn permission_keys_target_first_pending_and_disable_remembered_unknown_choices()
     assert_eq!(ui.snapshot().active.unwrap().decisions.len(), 2);
     assert!(!ui.header().contains("확인 대기"));
     assert!(ui.text().contains("선택지 no · 응답 쓰기 완료"));
+    assert!(ui.text().contains("권한 · 과거 기록"));
+    assert!(!ui.text().contains("권한 · 확인 대기"));
     ui.close();
 }
 
@@ -377,7 +394,8 @@ fn disconnect_after_cancel_never_becomes_confirmed_cancellation() {
     ui.draw();
     assert!(ui.text().contains("취소 요청됨"));
     assert!(!ui.text().contains("\n취소됨\n"));
-    assert!(ui.text().contains("NoResponse"));
+    assert!(ui.text().contains("응답 없이 연결 종료"));
+    assert!(!ui.text().contains("NoResponse"));
     ui.close();
 }
 
@@ -465,18 +483,18 @@ fn attachment_chip_keeps_snapshot_and_closed_or_authoring_documents_are_rejected
         assert!(presentation::attachment(p.attachments[0].info()).contains("문서 전체"));
     });
     ui.act(|p, _, cx| p.attach(cx));
-    assert!(ui.notice().contains("DuplicateDocument"));
+    assert!(ui.notice().contains("같은 문서를 두 번"));
     ui.cx.update(|_, cx| {
         workspace.update(cx, |w, cx| {
             w.show_document(Some(second_document), cx).unwrap()
         });
     });
     ui.act(|p, _, cx| p.attach(cx));
-    assert!(ui.notice().contains("하나만 지원"));
-    assert!(!ui.notice().contains("DuplicateDocument"));
+    assert!(ui.notice().is_empty());
+    assert!(!ui.notice().contains("같은 문서를 두 번"));
     ui.cx.update(|_, cx| {
         let p = ui.panel.read(cx);
-        assert_eq!(p.attachments.len(), 1);
+        assert_eq!(p.attachments.len(), 2);
         assert_eq!(
             p.attachments[0].info().stamp,
             document.read(cx).snapshot().stamp

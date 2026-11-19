@@ -1,4 +1,5 @@
 //! Workspace conversation UI. Assembly owns the services and their lifetime.
+mod details;
 mod labels;
 mod panel;
 mod presentation;

@@ -1,4 +1,7 @@
-use crate::labels;
+use crate::{
+    details::{self, Action, Command, ItemKey, ViewState},
+    labels,
+};
 use gpui::SharedString;
 use hbs_project::conversation::{acp::*, *};
 use std::sync::Arc;
@@ -20,12 +23,16 @@ pub(crate) struct Choice {
 pub(crate) struct Row {
     pub text: SharedString,
     pub choice: Option<Choice>,
+    pub action: Option<Action>,
+    pub raw: bool,
 }
 impl Row {
     pub fn text(text: impl Into<SharedString>) -> Self {
         Self {
             text: text.into(),
             choice: None,
+            action: None,
+            raw: false,
         }
     }
 }
@@ -56,17 +63,33 @@ fn pages(text: &TextPages, rows: &mut Vec<Row>) {
     }
 }
 pub(crate) fn attachment(info: &AttachmentInfo) -> String {
+    let scope = match &info.scope {
+        PromptScope::WholeDocument => "문서 전체".into(),
+        PromptScope::Selected(items) => items
+            .iter()
+            .map(scope_item_description)
+            .collect::<Vec<_>>()
+            .join(", "),
+    };
     format!(
-        "{} · 기준 revision {} · 문서 전체",
+        "{} · 기준 revision {} · {scope}",
         info.name,
         info.stamp.revision()
     )
 }
+#[cfg(test)]
 pub(crate) fn prepare(snapshot: &ConversationSnapshot) -> Prepared {
+    prepare_view(snapshot, &ViewState::default())
+}
+pub(crate) fn prepare_view(snapshot: &ConversationSnapshot, view: &ViewState) -> Prepared {
     let mut result = Prepared {
         usage: usage(snapshot.display.usage.as_deref()).into(),
         ..Default::default()
     };
+    if let Some(detail) = &view.detail {
+        result.rows = details::detail_rows(detail);
+        return result;
+    }
     if snapshot.dropped_turns > 0 {
         result.rows.push(Row::text(format!(
             "앞부분 잘림 · 완료 턴 {}개",
@@ -77,6 +100,7 @@ pub(crate) fn prepare(snapshot: &ConversationSnapshot) -> Prepared {
         &snapshot.display.outside_turn,
         None,
         snapshot.active.as_ref(),
+        view,
         &mut result.rows,
     );
     for (id, transcript) in &snapshot.display.turns {
@@ -85,6 +109,7 @@ pub(crate) fn prepare(snapshot: &ConversationSnapshot) -> Prepared {
             transcript,
             Some(*id),
             snapshot.active.as_ref(),
+            view,
             &mut result.rows,
         );
         if let Some(active) = snapshot.active.as_ref().filter(|a| a.id == *id) {
@@ -110,26 +135,53 @@ fn append(
     transcript: &Transcript,
     turn: Option<TurnId>,
     active: Option<&ActiveTurn>,
+    view: &ViewState,
     rows: &mut Vec<Row>,
 ) {
     for item in &transcript.items {
+        let key = (turn, item.id);
         match &item.content {
             TranscriptContent::User { text, attachments } => {
                 rows.push(Row::text("사용자 · 보낸 글"));
                 pages(text, rows);
                 for info in attachments.iter() {
-                    rows.push(Row::text(attachment(info)));
+                    fragments(
+                        view.names
+                            .get(&info.id)
+                            .map_or("사용자 문서 경로 제공 안 됨", |name| {
+                                name.as_ref()
+                            }),
+                        rows,
+                    );
+                    rows.push(Row::text(format!(
+                        "{} · 기준 revision {}",
+                        info.name,
+                        info.stamp.revision()
+                    )));
+                    match &info.scope {
+                        PromptScope::WholeDocument => rows.push(Row::text("문서 전체")),
+                        PromptScope::Selected(items) => {
+                            for item in items {
+                                rows.push(Row::text(scope_item_description(item)));
+                            }
+                        }
+                    }
                 }
             }
             TranscriptContent::Text {
-                speaker: who, text, ..
+                speaker: who,
+                text,
+                source,
+                ..
             } => {
                 rows.push(Row::text(speaker(*who)));
                 pages(text, rows);
+                details::source(key, "최근 글 조각", source, rows);
             }
             TranscriptContent::Content {
                 speaker: who,
                 block,
+                source,
                 ..
             } => {
                 let kind = match block.as_ref() {
@@ -140,9 +192,10 @@ fn append(
                     "{} · 콘텐츠 {kind} · 상세 보기 미지원",
                     speaker(*who)
                 )));
+                details::source(key, "콘텐츠", source, rows);
             }
-            TranscriptContent::Tool(tool) => tool_rows(tool, turn, active, rows),
-            TranscriptContent::Plan { entries, .. } => {
+            TranscriptContent::Tool(tool) => tool_rows(tool, key, active, view, rows),
+            TranscriptContent::Plan { entries, source } => {
                 rows.push(Row::text("에이전트 계획"));
                 for entry in entries.iter() {
                     rows.push(Row::text(format!(
@@ -151,8 +204,9 @@ fn append(
                     )));
                     fragments(&entry.content, rows);
                 }
+                details::source(key, "계획", source, rows);
             }
-            TranscriptContent::Notice { notice, .. } => {
+            TranscriptContent::Notice { notice, source } => {
                 let severity = match &notice.severity {
                     Severity::Info => "info · 정보",
                     Severity::Warning => "warning · 주의",
@@ -167,8 +221,12 @@ fn append(
                 if let Some(text) = &notice.description {
                     fragments(text, rows);
                 }
+                details::source(key, "알림", source, rows);
             }
-            TranscriptContent::Raw(event) => fragments(&raw_description(event), rows),
+            TranscriptContent::Raw(event) => {
+                fragments(&raw_description(event), rows);
+                details::source(key, "원문 사건", event, rows);
+            }
             TranscriptContent::Result(result) => {
                 rows.push(Row::text("턴 결과"));
                 if result.closed {
@@ -181,18 +239,60 @@ fn append(
                     rows.push(Row::text("취소됨"));
                 }
                 match &result.report {
-                    Some(Err(error)) => fragments(&format!("턴 실패: {error}"), rows),
+                    Some(Err(error)) => {
+                        fragments(&format!("턴 실패: {}", error.description()), rows)
+                    }
                     Some(Ok(report)) => {
                         if let Err(error) = &report.preparation {
-                            fragments(&format!("준비 실패: {error}"), rows);
+                            fragments(
+                                &format!("준비 실패: {}", workspace_error_description(error)),
+                                rows,
+                            );
+                        }
+                        if let Ok(preparation) = &report.preparation {
+                            for document in &preparation.documents {
+                                fragments(
+                                    &format!(
+                                        "{} · 준비 {}",
+                                        document.name,
+                                        document
+                                            .result
+                                            .as_ref()
+                                            .map_or_else(resync_error_description, |_| "완료"
+                                                .into())
+                                    ),
+                                    rows,
+                                );
+                            }
+                            for retired in &preparation.retired {
+                                fragments(
+                                    &format!(
+                                        "{} · 이전 첨부 정리 {}",
+                                        retired.name,
+                                        retired
+                                            .result
+                                            .as_ref()
+                                            .map_or_else(resync_error_description, |_| {
+                                                "완료(이미 없음 포함)".into()
+                                            })
+                                    ),
+                                    rows,
+                                );
+                            }
                         }
                         match &report.prompt {
                             Some(Ok(value)) => fragments(&labels::stop(&value.stop_reason), rows),
-                            Some(Err(error)) => fragments(&format!("턴 응답 오류: {error}"), rows),
+                            Some(Err(error)) => fragments(
+                                &format!("턴 응답 오류: {}", acp_error_description(error)),
+                                rows,
+                            ),
                             None => rows.push(Row::text("턴 응답 제공 안 됨")),
                         }
                         if let Some(Err(error)) = &report.collection {
-                            fragments(&format!("수집 실패: {error}"), rows);
+                            fragments(
+                                &format!("수집 실패: {}", workspace_error_description(error)),
+                                rows,
+                            );
                         }
                     }
                     None => {}
@@ -207,8 +307,9 @@ fn append(
 }
 fn tool_rows(
     tool: &ToolCard,
-    turn: Option<TurnId>,
+    key: ItemKey,
     active: Option<&ActiveTurn>,
+    view: &ViewState,
     rows: &mut Vec<Row>,
 ) {
     rows.push(Row::text(format!("도구 {} · 에이전트 보고", tool.id)));
@@ -226,9 +327,19 @@ fn tool_rows(
     } else {
         rows.push(Row::text("제공 안 됨"));
     }
+    let expanded = view.expanded.contains(&key);
+    rows.push(details::action(
+        "도구 상세 · 에이전트 보고",
+        format!("{}-{}-tool", key.0.map_or(0, |id| id.0), key.1),
+        if expanded { "접기" } else { "펼치기" },
+        Command::Tool(key),
+    ));
+    if expanded {
+        details::tool_detail(tool, key, rows);
+    }
     for record in &tool.permissions {
         let permission = &record.permission;
-        let pending = active.filter(|a| Some(a.id) == turn).and_then(|a| {
+        let pending = active.filter(|a| Some(a.id) == key.0).and_then(|a| {
             a.pending_permissions
                 .iter()
                 .find(|p| p.token == permission.token)
@@ -273,6 +384,8 @@ fn permission_rows(permission: &Permission, pending: Option<&ActiveTurn>, rows: 
         rows.push(Row {
             text: text.into(),
             choice,
+            action: None,
+            raw: false,
         });
     }
     if let Some(active) = pending
@@ -289,6 +402,8 @@ fn permission_rows(permission: &Permission, pending: Option<&ActiveTurn>, rows: 
                 decision: Decision::Reject,
                 selectable: true,
             }),
+            action: None,
+            raw: false,
         });
     }
 }
