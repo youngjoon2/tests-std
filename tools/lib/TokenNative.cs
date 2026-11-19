@@ -3,12 +3,18 @@
 //
 // A build slot is held by a PowerShell process, but the build runs in its children (cargo, rustc,
 // the linker). If the holder is killed without its process tree, Windows deletes the slot file
-// while the build goes on. So the holder puts itself into a job object once; its later children
-// inherit the job. While the process holds at least one slot the job has KILL_ON_JOB_CLOSE: the
-// only handle to the job is this process's, so when the process ends for any reason Windows
-// closes the handle and ends every process still in the job. When the last slot is released the
-// flag is cleared again, so a process the holder starts outside a build (or a server a build left
-// running) is not tied to the holder. The handle is never inheritable and never closed by hand.
+// while the build goes on. So the process puts itself into a job object when it first takes a
+// slot and stays in it until it ends; every process it starts from then on, in a build or not,
+// is created in the job. While the process holds at least one slot the job has
+// KILL_ON_JOB_CLOSE: the only handle to the job is this process's, so when the process ends for
+// any reason Windows closes the handle and ends every process still in the job. That is the
+// build, and also any process it started after its first slot that still runs (one started
+// between two builds, or a server a build left running), unless that process broke away from
+// the job. When the last slot is released the flag is cleared, and taking a slot sets it again:
+// only when the process ends while it holds no slot does nothing end with it. An interactive
+// shell that runs .\tools\cargo.ps1 in its own process becomes such a holder and stays in the
+// job: a program started from it later ends with it if the shell is closed during a later build.
+// The handle is never inheritable and never closed by hand.
 using System;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
@@ -116,7 +122,8 @@ namespace HbsTokens
             }
         }
 
-        // Called after a slot is taken: from now on, ending this process ends its children.
+        // Called after a slot is taken: while any slot is held, ending this process ends every
+        // process in the job (all it started since its first slot).
         public static void Hold()
         {
             lock (Gate)
@@ -127,7 +134,8 @@ namespace HbsTokens
             }
         }
 
-        // Called after a slot is released.
+        // Called after a slot is released. With no slot left, ending this process ends nothing;
+        // it and the processes it starts stay in the job, and the next Hold arms it again.
         public static void Release()
         {
             lock (Gate)

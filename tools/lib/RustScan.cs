@@ -653,7 +653,7 @@ namespace HbsGate
                     findings.Add(new Finding(cp.File, cp.Line, "[" + rule.Name + "] uses " + Join(hit.Path) + " (forbidden: " + hit.Forbidden + ")"));
                 else if (forbid && cp.NameUse)
                     findings.Add(new Finding(cp.File, cp.Line, "[" + rule.Name + "] " + Join(hit.Path) + " is used as a name (variable, field, argument or member); " +
-                        "in pure crates std, core and alloc cannot be names, because the scan reads them as module paths (this one can reach forbidden " + hit.AncestorOf + "); rename it"));
+                        "in pure crates the word " + Join(hit.Path) + " cannot be a name, because the scan reads it as a module path (this one can reach forbidden " + hit.AncestorOf + "); rename it"));
                 else if (forbid)
                     findings.Add(new Finding(cp.File, cp.Line, "[" + rule.Name + "] module path " + Join(hit.Path) + " is not followed by an item and can reach forbidden " + hit.AncestorOf));
             }

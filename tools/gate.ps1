@@ -206,9 +206,11 @@ function Get-TreeFiles {
     })
 }
 
-# Text files the scans read: UTF-8, or any of the encodings below with its byte order mark.
+# Text files the scans read (policy decision 27). A file that starts with one of these byte order
+# marks is text in that encoding. A file without one that holds a NUL byte anywhere is binary and
+# is not read; UTF-16 without a byte order mark is not guessed. Any other file is UTF-8 text. A
+# file that is not valid in its encoding, or text over 8 MB, cannot be read and fails the scans.
 $script:TextLimit = 8MB
-$script:SniffBytes = 8000
 $script:Boms = @(
     [pscustomobject]@{ Name = 'UTF-32 LE'; Bytes = [byte[]](0xFF, 0xFE, 0x00, 0x00); Encoding = (New-Object Text.UTF32Encoding($false, $false, $true)) }
     [pscustomobject]@{ Name = 'UTF-32 BE'; Bytes = [byte[]](0x00, 0x00, 0xFE, 0xFF); Encoding = (New-Object Text.UTF32Encoding($true, $false, $true)) }
@@ -217,9 +219,6 @@ $script:Boms = @(
     [pscustomobject]@{ Name = 'UTF-16 BE'; Bytes = [byte[]](0xFE, 0xFF); Encoding = (New-Object Text.UnicodeEncoding($true, $false, $true)) }
 )
 $script:StrictUtf8 = New-Object Text.UTF8Encoding($false, $true)
-# Code units that text does not contain: C0 controls except tab, line feed, form feed and
-# carriage return; DEL and the C1 controls; replacement characters and noncharacters.
-$script:NotText = New-Object Text.RegularExpressions.Regex('[\x00-\x08\x0B\x0E-\x1F\x7F-\x9F\uFFFD\uFFFE\uFFFF]')
 
 function Get-Bom([byte[]]$Bytes) {
     foreach ($bom in $script:Boms) {
@@ -231,50 +230,35 @@ function Get-Bom([byte[]]$Bytes) {
     return $null
 }
 
-function Test-Utf16Text([byte[]]$Head) {
-    # A head with NUL bytes and no byte order mark: 'UTF-16 LE' or 'UTF-16 BE' when it reads as
-    # text in that byte order, else $null (binary: fonts, images and archives hold NUL code units,
-    # control code units or broken surrogates in their first bytes).
-    $even = $Head.Length - ($Head.Length % 2)
-    if ($even -lt 2) { return $null }
-    foreach ($bigEndian in @($false, $true)) {
-        $text = (New-Object Text.UnicodeEncoding($bigEndian, $false, $false)).GetString($Head, 0, $even)
-        # The head may end inside a surrogate pair.
-        if ($text.EndsWith([string][char]0xFFFD)) { $text = $text.Substring(0, $text.Length - 1) }
-        if ($text.Length -gt 0 -and -not $script:NotText.IsMatch($text)) {
-            if ($bigEndian) { return 'UTF-16 BE' }
-            return 'UTF-16 LE'
+function Test-NulByte([string]$FullPath) {
+    # Whether the file holds a NUL byte anywhere, read in pieces (for files too large to read whole).
+    $buffer = New-Object byte[] 1MB
+    $stream = [IO.File]::OpenRead($FullPath)
+    try {
+        while ($true) {
+            $read = $stream.Read($buffer, 0, $buffer.Length)
+            if ($read -le 0) { return $false }
+            if ([Array]::IndexOf($buffer, [byte]0, 0, $read) -ge 0) { return $true }
         }
-    }
-    return $null
+    } finally { $stream.Dispose() }
 }
 
 function Read-TextFile([string]$RelativePath) {
-    # Kind 'text' (Text = the decoded content), 'binary' (NUL bytes in the first 8000 bytes and no
-    # reading as text), or 'unreadable' (it looks like text but the scans cannot read it; Reason).
+    # Kind 'text' (Text = the decoded content), 'binary' (no byte order mark and a NUL byte; not
+    # read), or 'unreadable' (text the scans cannot read; Reason).
+    $binary = [pscustomobject]@{ Kind = 'binary'; Text = $null; Reason = '' }
     $full = Join-Path $script:TreeRoot $RelativePath
     $length = (Get-Item -LiteralPath $full).Length
     if ($length -gt $script:TextLimit) {
-        $head = New-Object byte[] ([Math]::Min($length, $script:SniffBytes))
+        $head = New-Object byte[] 4
         $stream = [IO.File]::OpenRead($full)
         try { $read = $stream.Read($head, 0, $head.Length) } finally { $stream.Dispose() }
         if ($read -lt $head.Length) { [Array]::Resize([ref]$head, $read) }
-        $bytes = $null
-    } else {
-        $bytes = [IO.File]::ReadAllBytes($full)
-        $head = $bytes
-        if ($bytes.Length -gt $script:SniffBytes) {
-            $head = New-Object byte[] $script:SniffBytes
-            [Array]::Copy($bytes, $head, $script:SniffBytes)
-        }
-    }
-    $bom = Get-Bom $head
-    $nul = [Array]::IndexOf($head, [byte]0) -ge 0
-    $looksText = ($null -ne $bom) -or (-not $nul) -or ($null -ne (Test-Utf16Text $head))
-    if (-not $looksText) { return [pscustomobject]@{ Kind = 'binary'; Text = $null; Reason = '' } }
-    if ($null -eq $bytes) {
+        if ($null -eq (Get-Bom $head) -and (Test-NulByte $full)) { return $binary }
         return [pscustomobject]@{ Kind = 'unreadable'; Text = $null; Reason = "text over $($script:TextLimit / 1MB) MB, the most the scans read" }
     }
+    $bytes = [IO.File]::ReadAllBytes($full)
+    $bom = Get-Bom $bytes
     if ($null -ne $bom) {
         $skip = $bom.Bytes.Length
         try {
@@ -283,9 +267,7 @@ function Read-TextFile([string]$RelativePath) {
             return [pscustomobject]@{ Kind = 'unreadable'; Text = $null; Reason = "starts with a $($bom.Name) byte order mark but is not valid $($bom.Name)" }
         }
     }
-    if ($nul) {
-        return [pscustomobject]@{ Kind = 'unreadable'; Text = $null; Reason = "reads as $(Test-Utf16Text $head) text but has no byte order mark" }
-    }
+    if ([Array]::IndexOf($bytes, [byte]0) -ge 0) { return $binary }
     try {
         return [pscustomobject]@{ Kind = 'text'; Text = $script:StrictUtf8.GetString($bytes); Reason = '' }
     } catch [Text.DecoderFallbackException] {

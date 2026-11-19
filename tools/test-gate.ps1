@@ -324,11 +324,13 @@ function Test-Scanner {
         ,@('pure', 'module path std is not followed by an item', "macro_rules! alias { (`$a:ident ! `$b:ident) => { use `$a::`$b as fsys; }; }`nalias!(std ! fs);`npub fn e() -> bool { fsys::metadata(`"x`").is_ok() }", $moduleNotName)
         ,@('pure', 'module path std is not followed by an item', "macro_rules! imp { (. `$a:ident) => { use `$a as s; }; }`nimp!(.std);`npub fn e() -> bool { s::env::current_dir().is_ok() }", $moduleNotName)
         # The words as names (variable, field, argument, member): the finding says to rename.
-        ,@('pure', 'core is used as a name \(variable, field, argument or member\); in pure crates std, core and alloc cannot be names.*rename it', 'pub struct Engine { core: u8 }', 'is not followed by an item')
-        ,@('pure', 'std is used as a name .*can reach forbidden std::fs\); rename it', 'fn f(std: u8) -> u8 { std + 1 }', 'is not followed by an item')
+        ,@('pure', 'core is used as a name \(variable, field, argument or member\); in pure crates the word core cannot be a name, because the scan reads it as a module path \(this one can reach forbidden core::.*rename it', 'pub struct Engine { core: u8 }', 'is not followed by an item|alloc|std')
+        ,@('pure', 'std is used as a name .*the word std cannot be a name.*can reach forbidden std::fs\); rename it', 'fn f(std: u8) -> u8 { std + 1 }', 'is not followed by an item|alloc|core')
         ,@('pure', 'core is used as a name', "fn f(e: &Engine) -> u8 { let core = e.core; self.core + core }", 'is not followed by an item')
         ,@('pure', 'core is used as a name', 'fn t(engine: &Engine) { assert_eq!(engine.core, 1); }', 'is not followed by an item')
         ,@('pure', 'std is used as a name', 'fn s() -> Settings { Settings { std: true } }', 'is not followed by an item')
+        # No forbidden path starts with alloc, so alloc as a name is not refused.
+        ,@('pure', '', "pub struct Heap { alloc: u8 }`nfn f(alloc: u8) -> u8 { alloc }`nfn g(h: &Heap) -> u8 { h.alloc }")
         ,@('pure', '', "use std::time::Duration;`nuse std::collections::BTreeMap;`nuse std::io::Write;`nfn a() -> std::fmt::Result { Ok(()) }")
         ,@('pure', '', "// std::fs::read`n/* use std::fs; /* nested */ */`nfn a() { let _s = `"std::fs::read`"; let _r = r#`"use std::fs;`"#; let _c = '`"'; }")
         ,@('pure', '', "struct Instant;`nfn a() -> Instant { Instant }")
@@ -531,9 +533,10 @@ Exit-HbsBuildToken $token
             if (-not $holderProcess.HasExited) { $holderProcess.Kill() }
         }
 
-        # Children are tied to the holder only while it holds a slot: a process it starts outside
-        # a build is not ended with it. Read back from Windows in a fresh process (this one holds
-        # the run's own slot for its whole run).
+        # The job ends its processes with the holder only while the holder holds a slot. The
+        # holder stays in the job after its last slot (so every process it starts later is in the
+        # job too), and the next slot sets the flag again. Read back from Windows in a fresh
+        # process (this one holds the run's own slot for its whole run).
         $armScript = Join-Path $dir 'arm.ps1'
         Write-Text $armScript @'
 param([string]$Tokens, [string]$LockDir)
@@ -547,11 +550,15 @@ Exit-HbsBuildToken $a
 $one = [HbsTokens.BuildJob]::KillsOnClose
 Exit-HbsBuildToken $b
 $none = [HbsTokens.BuildJob]::KillsOnClose
-Write-Output "held=$both one=$one none=$none"
+$stays = [HbsTokens.BuildJob]::HoldsCurrentProcess
+$c = Enter-HbsBuildToken -LockDir $LockDir -Worktree $LockDir -Command c 6>$null
+$again = [HbsTokens.BuildJob]::KillsOnClose
+Exit-HbsBuildToken $c
+Write-Output "held=$both one=$one none=$none stays=$stays again=$again"
 '@
         $run = Invoke-Native 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $armScript, '-Tokens',
             (Join-Path $PSScriptRoot 'lib\tokens.ps1'), '-LockDir', (Join-Path $dir 'arm')) 'tokens-arm.log'
-        Record 'tokens-children-tied-only-while-held' ($run.Code -eq 0 -and $run.Text -match 'held=True one=True none=False') "exit $($run.Code): $($run.Text)"
+        Record 'tokens-job-armed-only-while-held' ($run.Code -eq 0 -and $run.Text -match 'held=True one=True none=False stays=True again=True') "exit $($run.Code): $($run.Text)"
 
         # A slot file that vanishes while it is being read (review: 34 exceptions in 15056 reads
         # while another process took and released a slot 3000 times). Made deterministic: the
@@ -1045,8 +1052,8 @@ pub fn sample() -> bool {
     Record 'scans-wire-allowed-in-hbs_wire' ($result.Text -notmatch 'wire: crates/hbs_wire') 'hbs_wire was flagged'
     Record 'scans-do-not-print-terms' ($result.Text -notmatch [regex]::Escape($names.Name) -and $result.Text -notmatch 'someone') 'a banned term or private name was printed'
 
-    # scans: text in other encodings, binary files, files that look like text but cannot be
-    # read, terms of several words split by other white space, and a banned term in a file name
+    # scans: text in other encodings, binary files, text files that cannot be read, terms of
+    # several words split by other white space, and a banned term in a file name
     $dir = New-Case 'scans-text'
     foreach ($folder in @('docs', 'assets')) { [void][IO.Directory]::CreateDirectory((Join-Path $dir $folder)) }
     $private = 'C:' + '\Users\' + 'someone' + '\work'
@@ -1056,11 +1063,24 @@ pub fn sample() -> bool {
     [IO.File]::WriteAllText((Join-Path $dir 'docs\utf16be.md'), $content, [Text.Encoding]::BigEndianUnicode)
     [IO.File]::WriteAllText((Join-Path $dir 'docs\utf8bom.md'), $content, (New-Object Text.UTF8Encoding($true)))
     [IO.File]::WriteAllBytes((Join-Path $dir 'docs\broken16.txt'), [byte[]](0xFF, 0xFE, 0x41, 0x00, 0x00, 0xD8, 0x42, 0x00))
-    [IO.File]::WriteAllBytes((Join-Path $dir 'docs\nobom16.txt'), (New-Object Text.UnicodeEncoding($false, $false)).GetBytes("plain text`r`nmore`r`n"))
     [IO.File]::WriteAllBytes((Join-Path $dir 'docs\latin1.txt'), [byte[]](0x63, 0x61, 0x66, 0xE9, 0x0A))
     [IO.File]::WriteAllBytes((Join-Path $dir 'docs\huge.log'), [Text.Encoding]::ASCII.GetBytes((New-Object string ([char]'a', (8MB + 1)))))
-    # Binary files (a font and an image header) holding the same text are not read, as before.
+    # Binary files: no byte order mark and a NUL byte anywhere. A font and an image header holding
+    # the same text, and UTF-16 without a byte order mark (not guessed as text), are not read.
     $nameBytes = $script:Utf8.GetBytes($names.Name + ' ' + $private)
+    [IO.File]::WriteAllBytes((Join-Path $dir 'assets\nobom16.txt'), (New-Object Text.UnicodeEncoding($false, $false)).GetBytes($content))
+    # NUL bytes at the end, in an odd length, and single NUL bytes among ASCII text (a string
+    # table, a capture); a NUL byte only after 8000 bytes that are not UTF-8; and a NUL byte at
+    # the end of a file over 8 MB.
+    [IO.File]::WriteAllBytes((Join-Path $dir 'assets\nul-end.bin'), [byte[]](0x68, 0x65, 0x6C, 0x6C, 0x00, 0x00))
+    [IO.File]::WriteAllBytes((Join-Path $dir 'assets\odd.bin'), [byte[]](0x61, 0x00, 0x00, 0x00, 0x62))
+    [IO.File]::WriteAllBytes((Join-Path $dir 'assets\strings.bin'), [byte[]](0x61, 0x62, 0x63, 0x00, 0x64, 0x65, 0x66, 0x0A))
+    [IO.File]::WriteAllBytes((Join-Path $dir 'assets\capture.log'), [byte[]]([Text.Encoding]::ASCII.GetBytes("STATUS 1`r`n") + [byte[]](0x00) + [Text.Encoding]::ASCII.GetBytes("VALUE 42`r`n")))
+    [IO.File]::WriteAllBytes((Join-Path $dir 'assets\late-nul.bin'), [byte[]]((,0xE9 * 9000) + 0x00))
+    $big = [Text.Encoding]::ASCII.GetBytes((New-Object string ([char]'a', (8MB + 2))))
+    $big[$big.Length - 1] = 0
+    [IO.File]::WriteAllBytes((Join-Path $dir 'assets\huge.bin'), $big)
+    $big = $null
     $font = [byte[]](0x00, 0x01, 0x00, 0x00, 0x00, 0x0C, 0x00, 0x80, 0x00, 0x03, 0x00, 0x40) + $nameBytes + [byte[]](0x00, 0x00, 0x01, 0x10)
     [IO.File]::WriteAllBytes((Join-Path $dir 'assets\font.ttf'), $font)
     $image = [byte[]](0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52) + $nameBytes
@@ -1080,11 +1100,12 @@ pub fn sample() -> bool {
         'names: docs/utf16be\.md:1: banned term', 'private: docs/utf16be\.md:2: user-profile path',
         'names: docs/utf8bom\.md:1: banned term', 'private: docs/utf8bom\.md:2: user-profile path',
         'text: docs/broken16\.txt: starts with a UTF-16 LE byte order mark but is not valid UTF-16 LE',
-        'text: docs/nobom16\.txt: reads as UTF-16 LE text but has no byte order mark',
         'text: docs/latin1\.txt: not valid UTF-8 and no byte order mark',
         'text: docs/huge\.log: text over 8 MB',
-        '\(\d+ text, 2 binary and not read, 4 unreadable\)')
-    Record 'scans-text-binary-not-read' ($result.Text -notmatch 'assets/') 'a binary file was reported'
+        '\(\d+ text, \d+ binary and not read, 3 unreadable\)')
+    Record 'scans-text-binary-not-read' ($result.Text -notmatch 'assets/' -and $result.Text -match '\(\d+ text, 9 binary and not read, \d+ unreadable\)') (
+        "expected 9 binary files and none reported; $([regex]::Match($result.Text, '\[gate\] Scans: [^\r\n]*').Value); assets lines: " +
+        (@($result.Text -split '\r?\n' | Where-Object { $_ -match 'assets/' }) -join ' | '))
     Assert-GateFail 'scans-text-terms-across-white-space' $result 'scans' @(
         "names: docs/spaced\.md:2: banned term \($why\)", "names: docs/spaced\.md:3: banned term \($why\)", "names: docs/spaced\.md:4: banned term \($why\)",
         "names: docs/spaced\.md:$(4 + $words.Count): banned term \(old handover document citation form, English")

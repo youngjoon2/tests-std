@@ -269,14 +269,21 @@ outside pure crates a macro that receives `include` as an argument and includes 
 
 ## Scans (`policy\names.json`, `policy\wire-fields.txt`)
 
-- **Text files.** Every tracked and untracked non-ignored file outside `legacy\` is read as text when
-  it is UTF-8 (without a byte order mark), or UTF-8, UTF-16 LE/BE or UTF-32 LE/BE with its byte order
-  mark (Windows PowerShell 5.1's `>` and `Out-File` write UTF-16 LE with one). A file with a NUL byte
-  in its first 8000 bytes, no byte order mark and no reading as UTF-16 text is binary (fonts, images,
-  archives) and is not read, as before. Every other file fails the stage with its name and the
-  reason (`text: <file>: ...`): a byte order mark followed by bytes that are not valid in that
-  encoding, UTF-16 text without a byte order mark, bytes that are not valid UTF-8, or text over 8 MB.
-  The stage prints how many files were text, binary and unreadable.
+- **Text files.** Every tracked and untracked non-ignored file outside `legacy\` is classified by three
+  rules (policy decision 27):
+  - A file that starts with a byte order mark is text in that encoding: UTF-8, UTF-16 LE/BE or
+    UTF-32 LE/BE (Windows PowerShell 5.1's `>` and `Out-File` write UTF-16 LE with one). If the rest
+    is not valid in that encoding, the stage fails with the file's name.
+  - A file without a byte order mark that holds a NUL byte anywhere is binary (fonts, images,
+    archives, NUL-terminated string tables, captures) and is not read. UTF-16 without a byte order
+    mark is not guessed as text: it holds NUL bytes, so it is binary.
+  - Any other file must be valid UTF-8 text; if it is not (ANSI text from `Set-Content`, for example),
+    the stage fails with its name. There is no exemption list: a fixture that needs such bytes keeps
+    them as a byte array in code (`AGENTS.md` section 7).
+
+  Text over 8 MB (a file over 8 MB that is not binary by these rules) fails the stage too. A failure
+  prints the file and the reason (`text: <file>: ...`). The stage prints how many files were text,
+  binary and not read, and unreadable.
 - **Names.** Every such text file (and every file's path) is searched for the terms in `names.json`:
   the old runner's name in any letter case (stored
   hex-encoded, so the name is written nowhere in the tree), the old identifiers and CSV column name, the
@@ -308,15 +315,20 @@ outside pure crates a macro that receives `include` as an argument and includes 
   a process with another start time, is stale and removed. The holder shares Read only, so a live slot
   cannot be deleted by mistake.
 - The slot file belongs to the PowerShell process that runs `gate.ps1` or `cargo.ps1`; the build runs
-  in its children. When it takes a slot, that process puts itself into a Windows job object
-  (`lib\TokenNative.cs`, once per process) and sets the job to end every process in it when the job's
-  only handle, the holder's, closes. Its children (cargo, rustc, the linker) inherit the job. So a
-  holder that ends without its process tree (a tool's time limit, `Stop-Process`) ends its build with
-  it, and no build runs on after its slot file is gone. When the process releases its last slot the
-  flag is cleared: a process it starts outside a build is not ended with it. A process that explicitly
-  asks to break away from the job (a server meant to outlive the build) may. If the job cannot be set
-  up, the slot is released again and the step fails with the Windows error (`[cargo.ps1] REFUSED`,
-  or `[gate] FAIL` in the stage that wanted the slot).
+  in its children. When it first takes a slot, that process puts itself into a Windows job object
+  (`lib\TokenNative.cs`) and stays in it until it ends; every process it starts from then on, in a
+  build or not, is created in the job (cargo, rustc and the linker inherit it). While the process
+  holds a slot, the job ends every process in it when the job's only handle, the holder's, closes. So
+  a holder that ends without its process tree (a tool's time limit, `Stop-Process`) ends its build
+  with it, and no build runs on after its slot file is gone. It also ends every other process it
+  started since its first slot that still runs then (one started between two builds, or a server a
+  build left running), unless that process explicitly asked to break away from the job. When the
+  process releases its last slot the flag is cleared and taking a slot sets it again: only a holder
+  that ends while it holds no slot ends nothing with it. Running `.\tools\cargo.ps1` in an
+  interactive shell's own process (not through `powershell -File`) makes that shell such a holder: a
+  program started from it afterwards ends with it if the shell is closed during a later build. If the
+  job cannot be set up, the slot is released again and the step fails with the Windows error
+  (`[cargo.ps1] REFUSED`, or `[gate] FAIL` in the stage that wanted the slot).
 - Slot files are created and removed by other processes at any moment. A slot is looked at by opening
   its file once; a file that vanishes meanwhile, or that its holder has released while another
   process still reads it (delete pending), counts as free or busy for that round and never stops the
@@ -442,20 +454,24 @@ and of the unwrap family outside tests (refused, E0453; also through `cfg_attr`)
 lists catching the clock, a thread, `println!` and a file read with the scan rule removed from the
 fixture policy, a `clippy.toml` path that does not resolve (warning fails the stage), names (including the English citation form), wire fields inside and outside
 `hbs_wire`, private paths, findings never printing terms, text files (UTF-16 LE written like `>`,
-UTF-16 BE and UTF-8 with byte order marks read and scanned; a broken UTF-16 file, UTF-16 without a byte
-order mark, bytes that are not UTF-8 and text over 8 MB failing by name; a font and an image header
-holding the same text not read), terms of several words split by two spaces, a tab and a line break,
+UTF-16 BE and UTF-8 with byte order marks read and scanned; a broken UTF-16 file, bytes that are not
+UTF-8 and text over 8 MB failing by name; binary files not read: a font and an image header and
+UTF-16 without a byte order mark holding the same text, NUL bytes among ASCII text and at the end,
+an odd length, a NUL byte only after 8000 bytes that are not UTF-8, and a NUL byte at the end of a
+file over 8 MB), terms of several words split by two spaces, a tab and a line break,
 a banned term in a file name (printed as `?`), CRLF and rustfmt failures, a forbidden
 license (from a vendored registry source), the stage-stub marker with and without `-StageEnd`, one
 passing run per mode (the core one with an `allow(clippy::unwrap_used)` test module and the pure clippy
 lists resolving without warnings); a table of scanner cases (aliases, groups, globs, `extern crate`,
 macro metavariables and arguments, qualified paths, comments, strings, raw strings, chars and
 lifetimes, the review forms B1-B6, S1-S6 and K1-K4, the ffi, device and knowledge rules, `std` and
-`core` used as names against module paths in macro calls, negatives)
+`core` used as names against module paths in macro calls, the name finding naming only its word,
+`alloc` as a name not refused, negatives)
 and of module-source cases; build tokens (two
 slots, third waits and times out, release, stale owner by start time and by exited process, holder in
 another process, killed holder frees its slot, a holder killed without its process tree ends its
-stand-in build before its slot is free, children tied to the holder only while it holds a slot, a
+stand-in build before its slot is free, the job set to end its processes only while a slot is held,
+the holder staying in the job after its last slot and the next slot setting it again, a
 slot file released while another process reads it (delete pending: busy, never an error), slot files
 without an owner record, disk threshold, the 30 GB and two-slot constants, `-j`
 handling, no slot for `fmt` and `metadata`, the wrapper's refusal); the hook (each worktree kind and
@@ -546,10 +562,13 @@ Where the design is silent the stricter reading was chosen. Each is one edit in 
     needs a foreign declaration gets it from `hbs_transport`.
 26. A clippy warning that `-D warnings` does not turn into an error (for example a `clippy.toml` path
     that no longer resolves after a toolchain update) fails the clippy stage.
-27. A file the scans cannot read as text fails the scans stage instead of being printed and passed:
-    UTF-16 without a byte order mark, bytes that are not valid UTF-8 (for example ANSI text from
-    `Set-Content`), and text over 8 MB. There is no exemption list; a binary format without NUL bytes
-    in its first 8000 bytes (a PDF, for example) would fail too. None is in the tree today.
+27. Text files in the scans (the lead's rule for S0-4b): a file with a byte order mark is text in that
+    encoding; a file without one that holds a NUL byte is binary and is not read (UTF-16 without a
+    byte order mark is not guessed as text); any other file must be valid UTF-8. A file that is not
+    valid in its encoding, and text over 8 MB, fail the scans stage with the file's name instead of
+    being printed and passed (for example ANSI text from `Set-Content`). There is no exemption list:
+    a fixture that needs such bytes keeps them as a byte array in code, and a binary format without
+    any NUL byte would fail too. None is in the tree today.
 28. A slot holder killed without its process tree ends its build (the build is not kept running with
     the slot still counted as taken). The build's result has no reader once its gate or `cargo.ps1`
     is gone, and the slot is free again at once.
