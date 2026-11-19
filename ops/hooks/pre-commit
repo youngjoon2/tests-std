@@ -9,6 +9,8 @@
 #   <main parent>\hbstudio-wt\n<digits>, ...\g<digits>  (package lanes)   -> pkg/<id> only
 #   dev-a, dev-b, dev-c, dev-d, review, review-<n>  (pre-pivot, frozen)   -> no commits
 #   anything else                                                         -> refused
+# The main working tree is the folder that holds the common .git folder. A worktree is accepted
+# only in the hbstudio-wt folder beside that tree, and only when that tree is named hbstudio.
 # A detached HEAD is refused everywhere.
 
 top=$(git rev-parse --show-toplevel) || exit 1
@@ -38,6 +40,13 @@ case "$name" in
 esac
 
 [ "$parent" = "hbstudio-wt" ] || refuse "worktree '$top' is not in the hbstudio-wt folder next to the integration tree."
+[ "$(basename "$common")" = ".git" ] || refuse "cannot find the integration tree of '$top': the common git folder '$common' is not a .git folder."
+main=$(dirname "$common")
+[ "$(basename "$main")" = "hbstudio" ] || refuse "worktree '$top' belongs to '$main'; the integration tree is named hbstudio."
+# Windows paths: compare without letter case.
+beside=$(dirname "$main" | tr '[:upper:]' '[:lower:]')
+holder=$(dirname "$(dirname "$top")" | tr '[:upper:]' '[:lower:]')
+[ "$holder" = "$beside" ] || refuse "worktree '$top' is not in the hbstudio-wt folder next to the integration tree '$main'."
 
 case "$name" in
   coord)

@@ -244,6 +244,9 @@ namespace HbsGate
         public string[] Path;
         public int Line;
         public string File;
+        // A lone root word (std, core, alloc) that the code uses as a name: a variable, field,
+        // argument or member, not a module path (see ScanFile).
+        public bool NameUse;
     }
 
     public static class RustApi
@@ -379,10 +382,46 @@ namespace HbsGate
             return false;
         }
 
+        static readonly HashSet<string> Keywords = new HashSet<string>(new[] {
+            "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
+            "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub",
+            "ref", "return", "self", "Self", "static", "struct", "super", "trait", "true", "type", "unsafe",
+            "use", "where", "while", "yield", "become", "box", "do", "final", "macro", "override", "priv",
+            "typeof", "unsized", "virtual", "try" });
+
+        // Marks the tokens inside the delimiters of a macro invocation (`name!(..)`, `$m!(..)`,
+        // `$($m)*!(..)`) and of a `macro_rules! name { .. }` body. There the tokens are a token
+        // tree, so a lone `std` may be a module path handed to the macro.
+        static bool[] MacroTokens(List<Tok> toks, int[] match)
+        {
+            int n = toks.Count;
+            var inside = new bool[n];
+            for (int k = 1; k + 1 < n; k++)
+            {
+                if (!toks[k].Is("!")) continue;
+                Tok prev = toks[k - 1];
+                bool named = prev.Kind == TokKind.Ident && !Keywords.Contains(prev.Text);
+                if (!named && !IsIndirectMacro(toks, k, match)) continue;
+                int open = k + 1;
+                if (toks[open].Kind == TokKind.Ident && prev.Text == "macro_rules") open++;
+                if (open >= n || !(toks[open].Is("(") || toks[open].Is("[") || toks[open].Is("{")) || match[open] < open) continue;
+                for (int m = open + 1; m < match[open]; m++) inside[m] = true;
+            }
+            return inside;
+        }
+
+        // A token after which `.word` is a field or method access: the end of an expression.
+        static bool EndsExpression(Tok t)
+        {
+            if (t.Kind == TokKind.Ident) return !Keywords.Contains(t.Text) || t.Text == "self";
+            return t.Kind == TokKind.Num || t.Kind == TokKind.Str || t.Kind == TokKind.Char || t.Is(")") || t.Is("]") || t.Is("?");
+        }
+
         static void ScanFile(string file, string text, ApiRule rule, Scan scan, HashSet<string> roots)
         {
             List<Tok> toks = RustLex.Tokenize(text);
             int[] match = RustLex.MatchBrackets(toks);
+            bool[] inMacro = MacroTokens(toks, match);
             var macros = new HashSet<string>(rule.Macros);
             var idents = new HashSet<string>(rule.Idents);
             var angle = new Stack<List<string[]>>();
@@ -473,7 +512,14 @@ namespace HbsGate
                     // In forbid mode a root word counts wherever it stands (`.std` in a macro call).
                     if (!member || (rule.ForbidModuleImports && roots.Contains(segs[0])))
                     {
-                        var path = new CodePath { Path = segs.ToArray(), Line = t.Line, File = file };
+                        // A lone root word not followed by `::` is a name where a module path
+                        // cannot stand: a member after an expression (`self.core`), or any place
+                        // outside a macro's token tree (`core: u8`, `let std = ..`, `f(core)`).
+                        // Inside a token tree it may be a module path handed to the macro
+                        // (`m!(std)`, `imp!(.std)`), so only the member form counts there.
+                        bool lone = !leading && segs.Count == 1 && roots.Contains(segs[0]) && !(j < n && toks[j].Is("::"));
+                        bool nameUse = lone && (member ? i > 1 && EndsExpression(toks[i - 2]) : !inMacro[i]);
+                        var path = new CodePath { Path = segs.ToArray(), Line = t.Line, File = file, NameUse = nameUse };
                         scan.Paths.Add(path);
                         if (angle.Count > 0) angle.Peek().Add(path.Path);
                     }
@@ -605,6 +651,9 @@ namespace HbsGate
                 if (hit == null) continue;
                 if (hit.Forbidden != null)
                     findings.Add(new Finding(cp.File, cp.Line, "[" + rule.Name + "] uses " + Join(hit.Path) + " (forbidden: " + hit.Forbidden + ")"));
+                else if (forbid && cp.NameUse)
+                    findings.Add(new Finding(cp.File, cp.Line, "[" + rule.Name + "] " + Join(hit.Path) + " is used as a name (variable, field, argument or member); " +
+                        "in pure crates the word " + Join(hit.Path) + " cannot be a name, because the scan reads it as a module path (this one can reach forbidden " + hit.AncestorOf + "); rename it"));
                 else if (forbid)
                     findings.Add(new Finding(cp.File, cp.Line, "[" + rule.Name + "] module path " + Join(hit.Path) + " is not followed by an item and can reach forbidden " + hit.AncestorOf));
             }

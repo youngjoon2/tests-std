@@ -46,10 +46,11 @@ function Start-Stage([string]$Name) {
 }
 
 function Stop-Gate([string[]]$Details, [string]$Summary) {
+    # Details often name files; a banned term in a file name is printed as '?' characters.
     $shown = 0
     foreach ($detail in $Details) {
         if ($shown -ge 200) { Write-Host "[gate]   ... and $($Details.Count - $shown) more"; break }
-        Write-Host "[gate]   $detail"
+        Write-Host "[gate]   $(Hide-BannedTerms $detail)"
         $shown++
     }
     throw $Summary
@@ -77,6 +78,14 @@ function Test-GitSucceeds([string[]]$Arguments) {
 function Get-GitPaths([string[]]$Arguments) {
     $output = Read-Git $Arguments
     return @($output.Split([char]0) | Where-Object { $_.Length -gt 0 })
+}
+
+function Get-UniquePaths([string[]]$Paths) {
+    # Sorted, without repeats, compared ordinally: two paths that differ only in letter case are
+    # two paths (git can track both), and each must be checked.
+    $set = New-Object 'Collections.Generic.SortedSet[string]' ([StringComparer]::Ordinal)
+    foreach ($path in $Paths) { [void]$set.Add($path) }
+    return @($set)
 }
 
 function Invoke-GateCargo([string[]]$Arguments, [switch]$Capture) {
@@ -191,21 +200,79 @@ function Test-ScopeGlob([string]$Value) {
 
 function Get-TreeFiles {
     # Tracked and untracked non-ignored files that exist on disk, outside legacy/.
-    $paths = @(Get-GitPaths @('ls-files', '-z', '--cached', '--others', '--exclude-standard') | Sort-Object -Unique)
+    $paths = @(Get-UniquePaths @(Get-GitPaths @('ls-files', '-z', '--cached', '--others', '--exclude-standard')))
     return @($paths | Where-Object {
         -not $_.StartsWith('legacy/') -and (Test-Path -LiteralPath (Join-Path $script:TreeRoot $_) -PathType Leaf)
     })
 }
 
+# Text files the scans read (policy decision 27). A file that starts with one of these byte order
+# marks is text in that encoding. A file without one that holds a NUL byte anywhere is binary and
+# is not read; UTF-16 without a byte order mark is not guessed. Any other file is UTF-8 text. A
+# file that is not valid in its encoding, or text over 8 MB, cannot be read and fails the scans.
+$script:TextLimit = 8MB
+$script:Boms = @(
+    [pscustomobject]@{ Name = 'UTF-32 LE'; Bytes = [byte[]](0xFF, 0xFE, 0x00, 0x00); Encoding = (New-Object Text.UTF32Encoding($false, $false, $true)) }
+    [pscustomobject]@{ Name = 'UTF-32 BE'; Bytes = [byte[]](0x00, 0x00, 0xFE, 0xFF); Encoding = (New-Object Text.UTF32Encoding($true, $false, $true)) }
+    [pscustomobject]@{ Name = 'UTF-8'; Bytes = [byte[]](0xEF, 0xBB, 0xBF); Encoding = (New-Object Text.UTF8Encoding($false, $true)) }
+    [pscustomobject]@{ Name = 'UTF-16 LE'; Bytes = [byte[]](0xFF, 0xFE); Encoding = (New-Object Text.UnicodeEncoding($false, $false, $true)) }
+    [pscustomobject]@{ Name = 'UTF-16 BE'; Bytes = [byte[]](0xFE, 0xFF); Encoding = (New-Object Text.UnicodeEncoding($true, $false, $true)) }
+)
+$script:StrictUtf8 = New-Object Text.UTF8Encoding($false, $true)
+
+function Get-Bom([byte[]]$Bytes) {
+    foreach ($bom in $script:Boms) {
+        if ($Bytes.Length -lt $bom.Bytes.Length) { continue }
+        $same = $true
+        for ($i = 0; $i -lt $bom.Bytes.Length; $i++) { if ($Bytes[$i] -ne $bom.Bytes[$i]) { $same = $false; break } }
+        if ($same) { return $bom }
+    }
+    return $null
+}
+
+function Test-NulByte([string]$FullPath) {
+    # Whether the file holds a NUL byte anywhere, read in pieces (for files too large to read whole).
+    $buffer = New-Object byte[] 1MB
+    $stream = [IO.File]::OpenRead($FullPath)
+    try {
+        while ($true) {
+            $read = $stream.Read($buffer, 0, $buffer.Length)
+            if ($read -le 0) { return $false }
+            if ([Array]::IndexOf($buffer, [byte]0, 0, $read) -ge 0) { return $true }
+        }
+    } finally { $stream.Dispose() }
+}
+
 function Read-TextFile([string]$RelativePath) {
-    # Returns $null for binary files (NUL in the first 8000 bytes) and files over 8 MB.
+    # Kind 'text' (Text = the decoded content), 'binary' (no byte order mark and a NUL byte; not
+    # read), or 'unreadable' (text the scans cannot read; Reason).
+    $binary = [pscustomobject]@{ Kind = 'binary'; Text = $null; Reason = '' }
     $full = Join-Path $script:TreeRoot $RelativePath
-    $info = Get-Item -LiteralPath $full
-    if ($info.Length -gt 8MB) { return $null }
+    $length = (Get-Item -LiteralPath $full).Length
+    if ($length -gt $script:TextLimit) {
+        $head = New-Object byte[] 4
+        $stream = [IO.File]::OpenRead($full)
+        try { $read = $stream.Read($head, 0, $head.Length) } finally { $stream.Dispose() }
+        if ($read -lt $head.Length) { [Array]::Resize([ref]$head, $read) }
+        if ($null -eq (Get-Bom $head) -and (Test-NulByte $full)) { return $binary }
+        return [pscustomobject]@{ Kind = 'unreadable'; Text = $null; Reason = "text over $($script:TextLimit / 1MB) MB, the most the scans read" }
+    }
     $bytes = [IO.File]::ReadAllBytes($full)
-    $limit = [Math]::Min($bytes.Length, 8000)
-    for ($i = 0; $i -lt $limit; $i++) { if ($bytes[$i] -eq 0) { return $null } }
-    return $script:Utf8.GetString($bytes)
+    $bom = Get-Bom $bytes
+    if ($null -ne $bom) {
+        $skip = $bom.Bytes.Length
+        try {
+            return [pscustomobject]@{ Kind = 'text'; Text = $bom.Encoding.GetString($bytes, $skip, $bytes.Length - $skip); Reason = '' }
+        } catch [Text.DecoderFallbackException] {
+            return [pscustomobject]@{ Kind = 'unreadable'; Text = $null; Reason = "starts with a $($bom.Name) byte order mark but is not valid $($bom.Name)" }
+        }
+    }
+    if ([Array]::IndexOf($bytes, [byte]0) -ge 0) { return $binary }
+    try {
+        return [pscustomobject]@{ Kind = 'text'; Text = $script:StrictUtf8.GetString($bytes); Reason = '' }
+    } catch [Text.DecoderFallbackException] {
+        return [pscustomobject]@{ Kind = 'unreadable'; Text = $null; Reason = 'not valid UTF-8 and no byte order mark' }
+    }
 }
 
 function Get-LineNumber([string]$Text, [int]$Index) {
@@ -643,10 +710,53 @@ function Get-NameMatchers($NamesPolicy) {
     return $matchers
 }
 
+# Banned terms (policy\names.json), loaded in the inputs stage. Empty until then.
+$script:NamesPolicy = $null
+$script:NameMatchers = @()
+$script:WhiteRun = New-Object Text.RegularExpressions.Regex('\s+')
+$script:LongWhiteRun = New-Object Text.RegularExpressions.Regex('\s{2,}')
+
+function Find-BannedTerms([string]$Text) {
+    # Every banned-term hit as a span of $Text (Index, End, Why). The terms are matched against
+    # the text with each run of white space (spaces, tabs, line breaks) read as one space, so a
+    # term of several words is found however its words are separated.
+    if ($script:NameMatchers.Count -eq 0 -or [string]::IsNullOrEmpty($Text)) { return @() }
+    $flat = $script:WhiteRun.Replace($Text, ' ')
+    $hits = @(foreach ($matcher in $script:NameMatchers) {
+        foreach ($match in $matcher.Regex.Matches($flat)) { [pscustomobject]@{ Start = $match.Index; End = $match.Index + $match.Length; Why = $matcher.Why } }
+    })
+    if ($hits.Count -eq 0) { return @() }
+    # Only runs of two or more characters move positions: each became one space.
+    $runs = @($script:LongWhiteRun.Matches($Text))
+    return @(foreach ($hit in $hits) {
+        $shift = 0; $start = -1; $end = -1
+        foreach ($run in $runs) {
+            $at = $run.Index - $shift
+            if ($start -lt 0 -and $hit.Start -le $at) { $start = $(if ($hit.Start -eq $at) { $run.Index } else { $hit.Start + $shift }) }
+            $last = $hit.End - 1
+            if ($last -le $at) { $end = $(if ($last -eq $at) { $run.Index + $run.Length } else { $last + $shift + 1 }); break }
+            $shift += $run.Length - 1
+        }
+        if ($start -lt 0) { $start = $hit.Start + $shift }
+        if ($end -lt 0) { $end = $hit.End + $shift }
+        [pscustomobject]@{ Index = $start; End = $end; Why = $hit.Why }
+    })
+}
+
+function Hide-BannedTerms([string]$Text) {
+    # $Text with every character of each banned-term hit replaced by '?'. A file path printed
+    # this way still finds the file as a glob (git ls-files, Get-ChildItem).
+    $spans = @(Find-BannedTerms $Text)
+    if ($spans.Count -eq 0) { return $Text }
+    $chars = $Text.ToCharArray()
+    foreach ($span in $spans) { for ($i = $span.Index; $i -lt $span.End; $i++) { $chars[$i] = '?' } }
+    return (-join $chars)
+}
+
 function Test-Scans([string[]]$Files, [bool]$ForbidStub) {
-    $names = Read-Json (Join-Path $script:ToolsRoot 'policy\names.json')
+    $names = $script:NamesPolicy
     $exempt = @($names.exempt)
-    $matchers = Get-NameMatchers $names
+    $matchers = $script:NameMatchers
     $marker = [string]$names.stageStubMarker
     $wire = @(Get-Content -LiteralPath (Join-Path $script:ToolsRoot 'policy\wire-fields.txt') -Encoding UTF8 |
         ForEach-Object { ($_ -replace '#.*$', '').Trim() } | Where-Object { $_.Length -gt 0 })
@@ -657,48 +767,51 @@ function Test-Scans([string[]]$Files, [bool]$ForbidStub) {
         [pscustomobject]@{ Why = 'AppData path'; Regex = New-Object Text.RegularExpressions.Regex(
             '(?:\\\\|\\|/)AppData(?:\\\\|\\|/)', [Text.RegularExpressions.RegexOptions]::IgnoreCase) }
     )
-    $nameErrors = @(); $wireErrors = @(); $privateErrors = @(); $stubHits = @()
-    $textCount = 0
+    $nameErrors = @(); $wireErrors = @(); $privateErrors = @(); $stubHits = @(); $unreadable = @()
+    $textCount = 0; $binaryCount = 0
     foreach ($path in $Files) {
-        if ($exempt -notcontains $path) {
-            foreach ($matcher in $matchers) {
-                if ($matcher.Regex.IsMatch($path)) { $nameErrors += "${path}: file path contains a banned term ($($matcher.Why))" }
-            }
+        # Findings never print a banned term, also when it is part of the file's path.
+        $shown = Hide-BannedTerms $path
+        $exemptFile = $exempt -ccontains $path
+        if (-not $exemptFile) {
+            foreach ($hit in @(Find-BannedTerms $path)) { $nameErrors += "${shown}: file path contains a banned term ($($hit.Why))" }
         }
-        $text = Read-TextFile $path
-        if ($null -eq $text) { continue }
+        $read = Read-TextFile $path
+        if ($read.Kind -eq 'binary') { $binaryCount++; continue }
+        if ($read.Kind -eq 'unreadable') { $unreadable += "${shown}: $($read.Reason); the scans cannot read it"; continue }
+        $text = $read.Text
         $textCount++
-        if ($exempt -notcontains $path) {
-            foreach ($matcher in $matchers) {
-                foreach ($match in $matcher.Regex.Matches($text)) {
-                    $nameErrors += "${path}:$(Get-LineNumber $text $match.Index): banned term ($($matcher.Why))"
-                }
+        if (-not $exemptFile) {
+            foreach ($hit in @(Find-BannedTerms $text)) {
+                $nameErrors += "${shown}:$(Get-LineNumber $text $hit.Index): banned term ($($hit.Why))"
             }
         }
         foreach ($rule in $privateRules) {
             foreach ($match in $rule.Regex.Matches($text)) {
-                $privateErrors += "${path}:$(Get-LineNumber $text $match.Index): $($rule.Why)"
+                $privateErrors += "${shown}:$(Get-LineNumber $text $match.Index): $($rule.Why)"
             }
         }
         if ($path.EndsWith('.rs')) {
             if ($wire.Count -gt 0 -and -not $path.StartsWith('crates/hbs_wire/')) {
-                foreach ($finding in [HbsGate.RustApi]::WireFields($path, $text, [string[]]$wire)) { $wireErrors += $finding.ToString() }
+                foreach ($finding in [HbsGate.RustApi]::WireFields($shown, $text, [string[]]$wire)) { $wireErrors += $finding.ToString() }
             }
             $at = $text.IndexOf($marker, [StringComparison]::Ordinal)
             while ($at -ge 0) {
-                $stubHits += "${path}:$(Get-LineNumber $text $at): stage-stub marker $marker"
+                $stubHits += "${shown}:$(Get-LineNumber $text $at): stage-stub marker $marker"
                 $at = $text.IndexOf($marker, $at + $marker.Length, [StringComparison]::Ordinal)
             }
         }
     }
-    Write-Host "[gate] Scans: $textCount text files outside legacy/; $($matchers.Count) banned terms; $($wire.Count) wire field names; stage-stub marker $marker found $($stubHits.Count) time(s)"
+    Write-Host "[gate] Scans: $(@($Files).Count) files outside legacy/ ($textCount text, $binaryCount binary and not read, $($unreadable.Count) unreadable); $($matchers.Count) banned terms; $($wire.Count) wire field names; stage-stub marker $marker found $($stubHits.Count) time(s)"
     $errors = @()
+    if ($unreadable.Count -gt 0) { $errors += @($unreadable | ForEach-Object { "text: $_" }) }
     if ($nameErrors.Count -gt 0) { $errors += @($nameErrors | ForEach-Object { "names: $_" }) }
     if ($wireErrors.Count -gt 0) { $errors += @($wireErrors | ForEach-Object { "wire: $_" }) }
     if ($privateErrors.Count -gt 0) { $errors += @($privateErrors | ForEach-Object { "private: $_" }) }
     if ($ForbidStub -and $stubHits.Count -gt 0) { $errors += @($stubHits | ForEach-Object { "stage-end: $_" }) }
     if ($errors.Count -gt 0) {
         $parts = @()
+        if ($unreadable.Count) { $parts += "$($unreadable.Count) text file(s) the scans cannot read" }
         if ($nameErrors.Count) { $parts += "$($nameErrors.Count) banned name(s)" }
         if ($wireErrors.Count) { $parts += "$($wireErrors.Count) wire field(s) outside hbs_wire" }
         if ($privateErrors.Count) { $parts += "$($privateErrors.Count) private path(s)" }
@@ -841,6 +954,9 @@ try {
     $script:LockDir = Get-HbsTokenDir $script:PolicyRepo
     Add-Type -Path (Join-Path $script:ToolsRoot 'lib\RustScan.cs')
     $policy = Read-Json (Join-Path $script:ToolsRoot 'policy\layers.json')
+    # Read here, not in scans: every stage's failure details hide banned terms in file names.
+    $script:NamesPolicy = Read-Json (Join-Path $script:ToolsRoot 'policy\names.json')
+    $script:NameMatchers = @(Get-NameMatchers $script:NamesPolicy)
     $scopeInfo = $null
     $changed = @()
     if ($Mode -eq 'core') {
@@ -848,12 +964,12 @@ try {
         $scopeInfo = Read-ScopeFile $scopePath
         if (-not (Test-GitSucceeds @('cat-file', '-e', ($scopeInfo.Base + '^{commit}')))) { throw "Scope base $($scopeInfo.Base) is not a commit in this repository." }
         if (-not (Test-GitSucceeds @('merge-base', '--is-ancestor', $scopeInfo.Base, 'HEAD'))) { throw "Scope base $($scopeInfo.Base) is not an ancestor of HEAD." }
-        $changed = @(
+        $changed = @(Get-UniquePaths @(
             Get-GitPaths @('diff', '--name-only', '--no-renames', '-z', $scopeInfo.Base, 'HEAD', '--')
             Get-GitPaths @('diff', '--name-only', '--no-renames', '-z', '--cached', '--')
             Get-GitPaths @('diff', '--name-only', '--no-renames', '-z', '--')
             Get-GitPaths @('ls-files', '--others', '--exclude-standard', '-z')
-        ) | Sort-Object -Unique
+        ))
         Write-Host "[gate] mode=core tree=$script:TreeRoot scope=$scopePath base=$($scopeInfo.Base); $(@($changed).Count) changed path(s)"
     } else {
         Write-Host "[gate] mode=full$(if ($StageEnd) { ' stage-end' }) tree=$script:TreeRoot"
@@ -997,7 +1113,7 @@ try {
     Write-Host "[gate] PASS ($Mode$(if ($StageEnd) { ', stage-end' }): $($script:StagesRun -join ', '))"
     exit 0
 } catch {
-    $reason = ($_.Exception.Message -replace '\s*[\r\n]+\s*', ' ')
+    $reason = Hide-BannedTerms ($_.Exception.Message -replace '\s*[\r\n]+\s*', ' ')
     Write-Host "[gate] FAIL [$script:Stage]: $reason"
     exit 1
 } finally {

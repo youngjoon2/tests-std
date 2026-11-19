@@ -10,6 +10,7 @@ any command below.
 | `test-gate.ps1` | Self-tests of the gate, the scanner, the token script, the hook and `ops\worktree.ps1` |
 | `cargo.ps1` | Run cargo under the build-token rules (use it for every ad-hoc cargo command) |
 | `lib\tokens.ps1` | Build slots, disk check, two jobs (used by `gate.ps1`, `cargo.ps1`, `ops\worktree.ps1`) |
+| `lib\TokenNative.cs` | The job object that ties a slot holder's children to it, loaded by `Add-Type` (C# 5) |
 | `lib\RustScan.cs` | Rust tokenizer, path checker and module-source checker, loaded by `Add-Type` (C# 5) |
 | `policy\layers.json` | Layer policy: every planned crate, its layer and allowed dependencies, reach rules, API rules |
 | `policy\clippy-pure.toml` | The `clippy.toml` every pure crate carries (per-crate clippy lists, design 11 rule 1) |
@@ -42,8 +43,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\cargo.ps1 test -p hbs_
 ```
 
 The last gate line is `[gate] PASS (<mode>: <stages>)` or `[gate] FAIL [<stage>]: <reason>`; the exit code
-is 0 or 1. Details of a failure are the `[gate]   ...` lines just above it. The self-tests end with
-`[test-gate] PASS (N passed, 0 failed)` or `[test-gate] FAIL (...)`.
+is 0 or 1. Details of a failure are the `[gate]   ...` lines just above it. In those lines and in the
+reason, every character of a banned term (`policy\names.json`) is printed as `?`, so a file whose name
+holds one is shown as a glob that still finds it (`git ls-files 'docs/????????-notes.md'`). The
+self-tests end with `[test-gate] PASS (N passed, 0 failed)` or `[test-gate] FAIL (...)`.
 
 ## Gate stages
 
@@ -53,10 +56,10 @@ Stages run cheapest first, so a path or layer problem shows in seconds, not afte
 |---|---|---|---|
 | inputs | yes | yes | arguments, `-Tree` is a top-level working tree, scope file parsing, base is a commit and an ancestor of HEAD |
 | toolchain | yes | yes | cargo on PATH, `rustc -vV` is 1.98.1 / x86_64-pc-windows-msvc; `CARGO_TARGET_DIR`, `RUSTUP_TOOLCHAIN`, `CLIPPY_CONF_DIR` unset |
-| paths | yes | no | every changed path since base (committed, index, working tree, untracked) matches the scope |
+| paths | yes | no | every changed path since base (committed, index, working tree, untracked) matches the scope; two paths that differ only in letter case are two paths |
 | format | yes | yes | LF in `.rs .toml .ps1 .psm1 .psd1 .cs`, `tools/policy/*`, `ops/hooks/*`; ASCII in PowerShell and C# sources; no links; `cargo fmt --all -- --check` |
 | layers | whole tree | whole tree | `cargo metadata` against `policy\layers.json`, path packages outside the workspace, clippy configuration files, module sources (`#[path]`, `include!`), forbidden-API scan |
-| scans | whole tree | whole tree | names, wire fields, private paths, stage-stub marker |
+| scans | whole tree | whole tree | text files the scans cannot read, names, wire fields, private paths, stage-stub marker |
 | dependencies | whole tree | whole tree | cargo-deny licenses and sources (as before, see below) |
 | clippy | selection | workspace | two passes (below), then the compiled-sources check on the compiler's dep-info |
 | tests | selection | workspace | first builds the executables the tests need, then `cargo test --all-features --locked` |
@@ -205,7 +208,12 @@ Each rule's roots are `std`, `core`, `alloc` and the first segment of each of it
   `extern crate std as s;`) is itself a violation, and the words `std`, `core` and `alloc` may appear
   only as the start of a path to an allowed item: a path that ends at such a module, whatever follows
   it (`m!(std)`, `m!(std::time)`, `std::$x`, `alias!(std ! fs)`, `imp!(.std)`), is a violation, and so
-  is any variable, field or argument named `std` or `core`. Import the items you need:
+  is any variable, field or argument named `std` or `core`. The finding tells the two apart: a lone
+  word that is a member after an expression (`self.core`), or that stands anywhere outside a macro's
+  token tree (`core: u8`, `let std = ..`, `f(core)`), is reported as "used as a name ...; rename it";
+  inside a macro's token tree it may be a module path handed to the macro and is reported as a
+  module path. (`alloc` as a name is not refused: no forbidden path starts with it.) Import the
+  items you need:
   `use std::time::Duration;`, `use std::io::Write;`. Therefore no alias of `std`, `core` or such a
   module can exist, and every route to a forbidden item writes its full path somewhere. Globs from
   such modules (`use std::time::*;`) are refused. Pure crates cannot depend on external crates (so no
@@ -261,20 +269,37 @@ outside pure crates a macro that receives `include` as an argument and includes 
 
 ## Scans (`policy\names.json`, `policy\wire-fields.txt`)
 
-- **Names.** Every tracked and untracked non-ignored text file outside `legacy\` (and every such file's
-  path) is searched for the terms in `names.json`: the old runner's name in any letter case (stored
+- **Text files.** Every tracked and untracked non-ignored file outside `legacy\` is classified by three
+  rules (policy decision 27):
+  - A file that starts with a byte order mark is text in that encoding: UTF-8, UTF-16 LE/BE or
+    UTF-32 LE/BE (Windows PowerShell 5.1's `>` and `Out-File` write UTF-16 LE with one). If the rest
+    is not valid in that encoding, the stage fails with the file's name.
+  - A file without a byte order mark that holds a NUL byte anywhere is binary (fonts, images,
+    archives, NUL-terminated string tables, captures) and is not read. UTF-16 without a byte order
+    mark is not guessed as text: it holds NUL bytes, so it is binary.
+  - Any other file must be valid UTF-8 text; if it is not (ANSI text from `Set-Content`, for example),
+    the stage fails with its name. There is no exemption list: a fixture that needs such bytes keeps
+    them as a byte array in code (`AGENTS.md` section 7).
+
+  Text over 8 MB (a file over 8 MB that is not binary by these rules) fails the stage too. A failure
+  prints the file and the reason (`text: <file>: ...`). The stage prints how many files were text,
+  binary and not read, and unreadable.
+- **Names.** Every such text file (and every file's path) is searched for the terms in `names.json`:
+  the old runner's name in any letter case (stored
   hex-encoded, so the name is written nowhere in the tree), the old identifiers and CSV column name, the
   old assumption registry ids and document name, the old handover citation form (the Korean form and
   the English form used in code comments), and the old status and source labels of design chapter 12,
-  stage 0. `names.json` is the only exempt file. Findings print the
-  file, line and the reason, never the term.
+  stage 0. `names.json` is the only exempt file. A term is matched with every run of white space in the
+  text (spaces, tabs, line breaks) read as one space, so a term of several words is found however its
+  words are separated; the finding gives the line where the term starts. Findings print the file,
+  line and the reason, never the term: a term in the file's path is printed as `?` characters.
 - **Wire fields.** Rust string literals outside `crates\hbs_wire\` that equal a listed name or contain it
   as a quoted key. Fixture data files are not Rust literals and are not scanned. The list starts empty;
   the contract package that adds a protocol bundle fills it.
 - **Private paths.** A user-profile folder path (a `Users` folder followed by a name and a separator,
   except Public and Default; forward slashes and doubled backslashes included) and any path through an
-  application-data folder. Tracked and untracked non-ignored files outside `legacy\`. Findings never
-  print the matched text.
+  application-data folder. Every text file read as above (tracked and untracked non-ignored files
+  outside `legacy\`). Findings never print the matched text.
 - **Stage-stub marker** `NotInThisStage` (in `names.json`): the identifier of the typed "not in this
   stage" error that skeleton code returns. Counted in `.rs` files outside `legacy\` on every run;
   `-Mode full -StageEnd` fails while any remain. Define it as an error variant in the crate that needs it
@@ -289,6 +314,26 @@ outside pure crates a macro that receives `include` as an argument and includes 
   reason Windows deletes the file. A slot whose owner process is gone, or whose process id now belongs to
   a process with another start time, is stale and removed. The holder shares Read only, so a live slot
   cannot be deleted by mistake.
+- The slot file belongs to the PowerShell process that runs `gate.ps1` or `cargo.ps1`; the build runs
+  in its children. When it first takes a slot, that process puts itself into a Windows job object
+  (`lib\TokenNative.cs`) and stays in it until it ends; every process it starts from then on, in a
+  build or not, is created in the job (cargo, rustc and the linker inherit it). While the process
+  holds a slot, the job ends every process in it when the job's only handle, the holder's, closes. So
+  a holder that ends without its process tree (a tool's time limit, `Stop-Process`) ends its build
+  with it, and no build runs on after its slot file is gone. It also ends every other process it
+  started since its first slot that still runs then (one started between two builds, or a server a
+  build left running), unless that process explicitly asked to break away from the job. When the
+  process releases its last slot the flag is cleared and taking a slot sets it again: only a holder
+  that ends while it holds no slot ends nothing with it. Running `.\tools\cargo.ps1` in an
+  interactive shell's own process (not through `powershell -File`) makes that shell such a holder: a
+  program started from it afterwards ends with it if the shell is closed during a later build. If the
+  job cannot be set up, the slot is released again and the step fails with the Windows error
+  (`[cargo.ps1] REFUSED`, or `[gate] FAIL` in the stage that wanted the slot).
+- Slot files are created and removed by other processes at any moment. A slot is looked at by opening
+  its file once; a file that vanishes meanwhile, or that its holder has released while another
+  process still reads it (delete pending), counts as free or busy for that round and never stops the
+  wait with an error. A slot file without a readable owner record counts as busy while it is younger
+  than 30 seconds (a holder may still be writing it) and stale after that.
 - Waits up to 60 minutes, printing the holders when it starts waiting and every minute; then fails with
   the holders listed.
 - Refuses before taking a slot when the drive that holds the worktree has less than **30 GB** free, and
@@ -333,8 +378,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ops\worktree.ps1 -Action Hoo
 
 Hook rules (`ops\hooks\pre-commit`): the main working tree must be named `hbstudio` and commits only on
 `main`; `coord` commits only on `coord`; `n<digits>` and `g<digits>` commit only on `pkg/<something>`;
-those three must sit in the `hbstudio-wt` folder; the frozen pre-pivot worktrees and any other name are
-refused; a detached HEAD is refused everywhere.
+those three must sit in the `hbstudio-wt` folder beside the integration tree: the main working tree
+(the folder holding the common `.git` folder) must be named `hbstudio`, and the worktree's folder must
+be `<folder holding hbstudio>\hbstudio-wt` (compared without letter case); the frozen pre-pivot
+worktrees and any other name are refused; a detached HEAD is refused everywhere.
 
 ## Artifact policy (root `Cargo.toml`)
 
@@ -392,7 +439,8 @@ repository); its real add and remove are the lead's first use.
 
 Covered: scope parse errors (no base, two bases, unknown keyword, bad globs, protected globs and
 non-protected entries, unknown base), argument errors, GNU host refusal, paths (outside scope,
-committed change, protected path without entry, glob over a protected path), layers (dependency
+committed change, protected path without entry, glob over a protected path, a banned term in a file
+name printed as `?`, two committed paths that differ only in letter case), layers (dependency
 direction including `hbs_script -> hbs_catalog`, crate missing from the policy, reach rule, pure
 external build and dev dependencies, a path package beside the crates and one under `legacy\`),
 forbidden APIs through the gate (alias of `std::fs`, module import of `std::time`, `Command` outside
@@ -405,17 +453,30 @@ through a function re-exported from `hbs_rpc` (caught by clippy), in-source `all
 and of the unwrap family outside tests (refused, E0453; also through `cfg_attr`), the pure clippy
 lists catching the clock, a thread, `println!` and a file read with the scan rule removed from the
 fixture policy, a `clippy.toml` path that does not resolve (warning fails the stage), names (including the English citation form), wire fields inside and outside
-`hbs_wire`, private paths, findings never printing terms, CRLF and rustfmt failures, a forbidden
+`hbs_wire`, private paths, findings never printing terms, text files (UTF-16 LE written like `>`,
+UTF-16 BE and UTF-8 with byte order marks read and scanned; a broken UTF-16 file, bytes that are not
+UTF-8 and text over 8 MB failing by name; binary files not read: a font and an image header and
+UTF-16 without a byte order mark holding the same text, NUL bytes among ASCII text and at the end,
+an odd length, a NUL byte only after 8000 bytes that are not UTF-8, and a NUL byte at the end of a
+file over 8 MB), terms of several words split by two spaces, a tab and a line break,
+a banned term in a file name (printed as `?`), CRLF and rustfmt failures, a forbidden
 license (from a vendored registry source), the stage-stub marker with and without `-StageEnd`, one
 passing run per mode (the core one with an `allow(clippy::unwrap_used)` test module and the pure clippy
 lists resolving without warnings); a table of scanner cases (aliases, groups, globs, `extern crate`,
 macro metavariables and arguments, qualified paths, comments, strings, raw strings, chars and
-lifetimes, the review forms B1-B6, S1-S6 and K1-K4, the ffi, device and knowledge rules, negatives)
+lifetimes, the review forms B1-B6, S1-S6 and K1-K4, the ffi, device and knowledge rules, `std` and
+`core` used as names against module paths in macro calls, the name finding naming only its word,
+`alloc` as a name not refused, negatives)
 and of module-source cases; build tokens (two
 slots, third waits and times out, release, stale owner by start time and by exited process, holder in
-another process, killed holder frees its slot, disk threshold, the 30 GB and two-slot constants, `-j`
+another process, killed holder frees its slot, a holder killed without its process tree ends its
+stand-in build before its slot is free, the job set to end its processes only while a slot is held,
+the holder staying in the job after its last slot and the next slot setting it again, a
+slot file released while another process reads it (delete pending: busy, never an error), slot files
+without an owner record, disk threshold, the 30 GB and two-slot constants, `-j`
 handling, no slot for `fmt` and `metadata`, the wrapper's refusal); the hook (each worktree kind and
-branch, detached HEAD, wrong folder, frozen and unknown names).
+branch, detached HEAD, wrong folder, an `hbstudio-wt` folder that is not beside the integration tree
+for `n`, `g` and `coord`, a worktree of a main tree not named `hbstudio`, frozen and unknown names).
 
 ## Policy decisions to confirm
 
@@ -501,3 +562,13 @@ Where the design is silent the stricter reading was chosen. Each is one edit in 
     needs a foreign declaration gets it from `hbs_transport`.
 26. A clippy warning that `-D warnings` does not turn into an error (for example a `clippy.toml` path
     that no longer resolves after a toolchain update) fails the clippy stage.
+27. Text files in the scans (the lead's rule for S0-4b): a file with a byte order mark is text in that
+    encoding; a file without one that holds a NUL byte is binary and is not read (UTF-16 without a
+    byte order mark is not guessed as text); any other file must be valid UTF-8. A file that is not
+    valid in its encoding, and text over 8 MB, fail the scans stage with the file's name instead of
+    being printed and passed (for example ANSI text from `Set-Content`). There is no exemption list:
+    a fixture that needs such bytes keeps them as a byte array in code, and a binary format without
+    any NUL byte would fail too. None is in the tree today.
+28. A slot holder killed without its process tree ends its build (the build is not kept running with
+    the slot still counted as taken). The build's result has no reader once its gate or `cargo.ps1`
+    is gone, and the slot is free again at once.

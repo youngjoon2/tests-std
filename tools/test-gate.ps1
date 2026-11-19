@@ -1,5 +1,5 @@
-# Self-tests for tools\gate.ps1, tools\lib\RustScan.cs, tools\lib\tokens.ps1, tools\cargo.ps1,
-# ops\hooks\pre-commit and ops\worktree.ps1. Run .\ops\env.ps1 first, then:
+# Self-tests for tools\gate.ps1, tools\lib\RustScan.cs, tools\lib\tokens.ps1, tools\lib\TokenNative.cs,
+# tools\cargo.ps1, ops\hooks\pre-commit and ops\worktree.ps1. Run .\ops\env.ps1 first, then:
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-gate.ps1
 #
@@ -180,7 +180,7 @@ todo = "deny"
 
 function New-Template {
     $dir = Join-Path $script:Root 'template'
-    foreach ($relative in @('tools\gate.ps1', 'tools\cargo.ps1', 'tools\lib\RustScan.cs', 'tools\lib\tokens.ps1',
+    foreach ($relative in @('tools\gate.ps1', 'tools\cargo.ps1', 'tools\lib\RustScan.cs', 'tools\lib\tokens.ps1', 'tools\lib\TokenNative.cs',
         'tools\policy\layers.json', 'tools\policy\names.json', 'tools\policy\wire-fields.txt', 'tools\policy\clippy-pure.toml',
         'deny.toml', 'clippy.toml', 'rustfmt.toml', '.gitattributes', 'crates\hbs_rpc\clippy.toml')) {
         $target = Join-Path $dir $relative
@@ -258,7 +258,7 @@ function Get-OldRunnerName {
     $hex = [string]@($names.terms | Where-Object { $_.PSObject.Properties['hex'] })[0].hex
     $bytes = New-Object byte[] ($hex.Length / 2)
     for ($i = 0; $i -lt $bytes.Length; $i++) { $bytes[$i] = [Convert]::ToByte($hex.Substring(2 * $i, 2), 16) }
-    return [pscustomobject]@{ Name = $script:Utf8.GetString($bytes); Marker = [string]$names.stageStubMarker }
+    return [pscustomobject]@{ Name = $script:Utf8.GetString($bytes); Marker = [string]$names.stageStubMarker; Terms = @($names.terms) }
 }
 
 # ---- unit tests: Rust scanner ---------------------------------------------------------------
@@ -280,7 +280,9 @@ function New-RuleFromPolicy([string]$Name) {
 function Test-Scanner {
     $rules = @{}
     foreach ($name in @('pure', 'spawn', 'ffi', 'device', 'knowledge')) { $rules[$name] = New-RuleFromPolicy $name }
-    # Each case: rule, expected finding pattern ('' = no finding), source.
+    # Each case: rule, expected finding pattern ('' = no finding), source, and optionally a pattern
+    # that no finding may match.
+    $moduleNotName = 'is used as a name'
     $cases = @(
         ,@('pure', 'imports std::fs \(forbidden', 'use std::fs as f;')
         ,@('pure', 'imports std::fs::File', 'use std::{collections::BTreeMap, fs::File};')
@@ -292,9 +294,9 @@ function Test-Scanner {
         ,@('pure', 'imports module std::io,', 'use std::io::{self, Write};')
         ,@('pure', 'uses std::time::Instant::now', 'fn a() { let _ = std::time::Instant::now(); }')
         ,@('pure', 'uses std::time::SystemTime', 'fn a() { let _ = ::std::time::SystemTime::now(); }')
-        ,@('pure', 'module path std is not followed by an item', 'macro_rules! m { ($x:ident) => { std::$x::read("a") }; }')
-        ,@('pure', 'module path std is not followed by an item', 'fn a() { m!(std); }')
-        ,@('pure', 'module path std::time is not followed by an item', 'fn a() { m!(std::time); }')
+        ,@('pure', 'module path std is not followed by an item', 'macro_rules! m { ($x:ident) => { std::$x::read("a") }; }', $moduleNotName)
+        ,@('pure', 'module path std is not followed by an item', 'fn a() { m!(std); }', $moduleNotName)
+        ,@('pure', 'module path std::time is not followed by an item', 'fn a() { m!(std::time); }', $moduleNotName)
         ,@('pure', 'forbidden macro println!', 'fn a() { println!("x"); }')
         ,@('pure', 'forbidden macro eprintln!', 'fn a() { std::eprintln!("x"); }')
         ,@('pure', 'forbidden macro dbg!', 'fn a() -> u8 { dbg!(1) }')
@@ -319,9 +321,16 @@ function Test-Scanner {
         ,@('pure', 'macro invoked through a metavariable', "macro_rules! call { (`$(`$m:ident)*) => { `$(`$m)*!(`"x.inc`") }; }`ncall!(include);")
         ,@('pure', 'attribute #\[path\]', "#[cfg_attr(all(), path = `"hidden.inc`")]`nmod hidden;")
         ,@('pure', 'attribute key \$k comes from a macro metavariable', "macro_rules! m { (`$k:ident) => { #[`$k = `"hidden.inc`"] mod hidden; }; }`nm!(path);")
-        ,@('pure', 'module path std is not followed by an item', "macro_rules! alias { (`$a:ident ! `$b:ident) => { use `$a::`$b as fsys; }; }`nalias!(std ! fs);`npub fn e() -> bool { fsys::metadata(`"x`").is_ok() }")
-        ,@('pure', 'module path std is not followed by an item', "macro_rules! imp { (. `$a:ident) => { use `$a as s; }; }`nimp!(.std);`npub fn e() -> bool { s::env::current_dir().is_ok() }")
-        ,@('pure', 'module path core is not followed by an item', 'pub struct Engine { core: u8 }')
+        ,@('pure', 'module path std is not followed by an item', "macro_rules! alias { (`$a:ident ! `$b:ident) => { use `$a::`$b as fsys; }; }`nalias!(std ! fs);`npub fn e() -> bool { fsys::metadata(`"x`").is_ok() }", $moduleNotName)
+        ,@('pure', 'module path std is not followed by an item', "macro_rules! imp { (. `$a:ident) => { use `$a as s; }; }`nimp!(.std);`npub fn e() -> bool { s::env::current_dir().is_ok() }", $moduleNotName)
+        # The words as names (variable, field, argument, member): the finding says to rename.
+        ,@('pure', 'core is used as a name \(variable, field, argument or member\); in pure crates the word core cannot be a name, because the scan reads it as a module path \(this one can reach forbidden core::.*rename it', 'pub struct Engine { core: u8 }', 'is not followed by an item|alloc|std')
+        ,@('pure', 'std is used as a name .*the word std cannot be a name.*can reach forbidden std::fs\); rename it', 'fn f(std: u8) -> u8 { std + 1 }', 'is not followed by an item|alloc|core')
+        ,@('pure', 'core is used as a name', "fn f(e: &Engine) -> u8 { let core = e.core; self.core + core }", 'is not followed by an item')
+        ,@('pure', 'core is used as a name', 'fn t(engine: &Engine) { assert_eq!(engine.core, 1); }', 'is not followed by an item')
+        ,@('pure', 'std is used as a name', 'fn s() -> Settings { Settings { std: true } }', 'is not followed by an item')
+        # No forbidden path starts with alloc, so alloc as a name is not refused.
+        ,@('pure', '', "pub struct Heap { alloc: u8 }`nfn f(alloc: u8) -> u8 { alloc }`nfn g(h: &Heap) -> u8 { h.alloc }")
         ,@('pure', '', "use std::time::Duration;`nuse std::collections::BTreeMap;`nuse std::io::Write;`nfn a() -> std::fmt::Result { Ok(()) }")
         ,@('pure', '', "// std::fs::read`n/* use std::fs; /* nested */ */`nfn a() { let _s = `"std::fs::read`"; let _r = r#`"use std::fs;`"#; let _c = '`"'; }")
         ,@('pure', '', "struct Instant;`nfn a() -> Instant { Instant }")
@@ -373,7 +382,9 @@ function Test-Scanner {
         if ($case[1] -eq '') {
             Record ("scanner-$index-$($case[0])-clean") ($findings.Count -eq 0) "expected no finding, got: $text"
         } else {
-            Record ("scanner-$index-$($case[0])") ($text -match $case[1]) "expected '$($case[1])', got: $text"
+            $avoid = ''
+            if ($case.Count -gt 3) { $avoid = $case[3] }
+            Record ("scanner-$index-$($case[0])") ($text -match $case[1] -and ($avoid -eq '' -or $text -notmatch $avoid)) "expected '$($case[1])' and no '$avoid', got: $text"
         }
     }
 
@@ -474,6 +485,122 @@ function Test-Tokens {
         Record 'tokens-killed-holder-frees-slot' ($c.Slot -eq 1) "slot $($c.Slot)"
         Exit-HbsBuildToken $c; $c = $null
 
+        # The slot belongs to the holder process, the build runs in its children. A holder killed
+        # without its process tree (Stop-Process, a tool's time limit) must not leave a build
+        # running without a slot. The holder starts a stand-in build the way Invoke-HbsCargo starts
+        # cargo; it is killed alone; the build must end with it, and only then is the slot free.
+        $ready = Join-Path $dir 'build-pid.txt'
+        $holderScript = Join-Path $dir 'holder.ps1'
+        Write-Text $holderScript @'
+param([string]$Tokens, [string]$LockDir, [string]$Ready)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+. $Tokens
+$token = Enter-HbsBuildToken -LockDir $LockDir -Worktree $LockDir -Command 'stand-in build' -Slots 1
+& powershell.exe -NoProfile -Command "[IO.File]::WriteAllText('$Ready', [string]`$PID); Start-Sleep -Seconds 300"
+Exit-HbsBuildToken $token
+'@
+        $info = New-Object Diagnostics.ProcessStartInfo('powershell.exe', ('-NoProfile -ExecutionPolicy Bypass -File "' + $holderScript +
+            '" -Tokens "' + (Join-Path $PSScriptRoot 'lib\tokens.ps1') + '" -LockDir "' + $dir + '" -Ready "' + $ready + '"'))
+        $info.UseShellExecute = $false; $info.CreateNoWindow = $true
+        $holderProcess = [Diagnostics.Process]::Start($info)
+        $build = $null
+        try {
+            $deadline = (Get-Date).AddSeconds(60)
+            $buildId = 0
+            while ($buildId -eq 0 -and (Get-Date) -lt $deadline -and -not $holderProcess.HasExited) {
+                if (Test-Path -LiteralPath $ready) { [void][int]::TryParse([IO.File]::ReadAllText($ready), [ref]$buildId) }
+                if ($buildId -eq 0) { Start-Sleep -Milliseconds 200 }
+            }
+            if ($buildId -eq 0) {
+                Record 'tokens-killed-holder-ends-its-build' $false "the holder did not start its stand-in build (holder exited: $($holderProcess.HasExited))"
+            } else {
+                $build = [Diagnostics.Process]::GetProcessById($buildId)
+                [void]$build.Handle
+                $before = (Get-HbsSlotState (Join-Path $dir 'slot-1.lock')).State
+                $holderProcess.Kill()
+                $holderProcess.WaitForExit()
+                $ended = $build.WaitForExit(30000)
+                $message = ''
+                try { $c = Enter-HbsBuildToken -LockDir $dir -Worktree $script:Root -Command 'c' -Slots 1 -TimeoutSeconds 5 -PollSeconds 1 6>$null }
+                catch { $message = $_.Exception.Message }
+                Record 'tokens-killed-holder-ends-its-build' ($before -eq 'busy' -and $ended -and $null -ne $c -and $c.Slot -eq 1) ("slot before the kill: $before; " +
+                    "stand-in build still running=$(-not $build.HasExited); next holder: $(if ($c) { 'slot ' + $c.Slot + ' of 1' } else { $message })")
+                Exit-HbsBuildToken $c; $c = $null
+            }
+        } finally {
+            if ($null -ne $build -and -not $build.HasExited) { $build.Kill() }
+            if (-not $holderProcess.HasExited) { $holderProcess.Kill() }
+        }
+
+        # The job ends its processes with the holder only while the holder holds a slot. The
+        # holder stays in the job after its last slot (so every process it starts later is in the
+        # job too), and the next slot sets the flag again. Read back from Windows in a fresh
+        # process (this one holds the run's own slot for its whole run).
+        $armScript = Join-Path $dir 'arm.ps1'
+        Write-Text $armScript @'
+param([string]$Tokens, [string]$LockDir)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+. $Tokens
+$a = Enter-HbsBuildToken -LockDir $LockDir -Worktree $LockDir -Command a 6>$null
+$b = Enter-HbsBuildToken -LockDir $LockDir -Worktree $LockDir -Command b 6>$null
+$both = [HbsTokens.BuildJob]::KillsOnClose -and [HbsTokens.BuildJob]::HoldsCurrentProcess
+Exit-HbsBuildToken $a
+$one = [HbsTokens.BuildJob]::KillsOnClose
+Exit-HbsBuildToken $b
+$none = [HbsTokens.BuildJob]::KillsOnClose
+$stays = [HbsTokens.BuildJob]::HoldsCurrentProcess
+$c = Enter-HbsBuildToken -LockDir $LockDir -Worktree $LockDir -Command c 6>$null
+$again = [HbsTokens.BuildJob]::KillsOnClose
+Exit-HbsBuildToken $c
+Write-Output "held=$both one=$one none=$none stays=$stays again=$again"
+'@
+        $run = Invoke-Native 'powershell.exe' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $armScript, '-Tokens',
+            (Join-Path $PSScriptRoot 'lib\tokens.ps1'), '-LockDir', (Join-Path $dir 'arm')) 'tokens-arm.log'
+        Record 'tokens-job-armed-only-while-held' ($run.Code -eq 0 -and $run.Text -match 'held=True one=True none=False stays=True again=True') "exit $($run.Code): $($run.Text)"
+
+        # A slot file that vanishes while it is being read (review: 34 exceptions in 15056 reads
+        # while another process took and released a slot 3000 times). Made deterministic: the
+        # holder releases its slot while a reader still has the file open, so Windows keeps the
+        # file in the delete-pending state, where it exists but can be neither opened nor created.
+        $path = Join-Path $dir 'slot-1.lock'
+        $holder = [IO.FileStream]::new($path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read, 4096, [IO.FileOptions]::DeleteOnClose)
+        $reader = $null
+        try {
+            $bytes = $script:Utf8.GetBytes('{"pid":' + $PID + ',"start":"1","worktree":"x","acquired":"x","command":"vanishing"}')
+            $holder.Write($bytes, 0, $bytes.Length); $holder.Flush()
+            $reader = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+            $holder.Dispose()
+            $state = $null; $stateError = ''
+            try { $state = Get-HbsSlotState $path } catch { $stateError = $_.Exception.Message }
+            $message = ''
+            try { $c = Enter-HbsBuildToken -LockDir $dir -Worktree $script:Root -Command 'c' -Slots 1 -TimeoutSeconds 1 -PollSeconds 1 6>$null }
+            catch { $message = $_.Exception.Message }
+            Record 'tokens-vanishing-slot-file-is-busy' ($null -ne $state -and $state.State -eq 'busy' -and $null -eq $c -and
+                $message -match '^No build slot became free within 1 s\. Holders: slot-1: owner unknown, being released$') "state: $(if ($state) { $state.State }) $stateError; wait: $message"
+        } finally {
+            $holder.Dispose()
+            if ($null -ne $reader) { $reader.Dispose() }
+        }
+        $state = Get-HbsSlotState $path
+        $c = Enter-HbsBuildToken -LockDir $dir -Worktree $script:Root -Command 'c' -Slots 1 -TimeoutSeconds 1 -PollSeconds 1 6>$null
+        Record 'tokens-vanished-slot-file-is-free' ($state.State -eq 'free' -and $c.Slot -eq 1) "state $($state.State), slot $($c.Slot)"
+        Exit-HbsBuildToken $c; $c = $null
+
+        # Slot files that are not an owner record: busy while young (a holder may still be
+        # writing), stale when old, never an error.
+        $kinds = @()
+        foreach ($content in @('garbage {', '{"pid":"x","start":"1","worktree":"x","acquired":"x","command":"x"}', '{"pid":1}', '5')) {
+            Write-Text $path $content
+            $young = (Get-HbsSlotState $path).State
+            [IO.File]::SetLastWriteTimeUtc($path, [DateTime]::UtcNow.AddMinutes(-5))
+            $old = (Get-HbsSlotState $path).State
+            $kinds += "$young/$old"
+        }
+        Remove-Item -LiteralPath $path
+        Record 'tokens-owner-record-unreadable' (($kinds -join ',') -eq 'busy/stale,busy/stale,busy/stale,busy/stale') ($kinds -join ',')
+
         # Disk threshold: refused at once, with the free space in the message.
         $message = ''
         $started = Get-Date
@@ -529,6 +656,10 @@ function Test-Hook {
     Write-Text (Join-Path $main 'README.md') "fixture`n"
     [void](Invoke-FixtureGit $main @('add', '-A'))
     [void](Invoke-FixtureGit $main @('commit', '-q', '-m', 'hook fixture'))
+    # Each case: folder under the fixture base, branch ('' = detached), expected exit code, the
+    # refusal it must give (optional), and whether the branch exists already (checked out again
+    # with --force, as a second copy of coord).
+    $beside = 'not in the hbstudio-wt folder next to the integration tree'
     $cases = @(
         ,@('hbstudio-wt\n1', 'pkg/a', 0)
         ,@('hbstudio-wt\g2', 'pkg/b', 0)
@@ -538,20 +669,38 @@ function Test-Hook {
         ,@('hbstudio-wt\dev-a', 'task/x', 1)
         ,@('hbstudio-wt\review-2', 'r2', 1)
         ,@('hbstudio-wt\scratch', 'pkg/c', 1)
-        ,@('elsewhere\n5', 'pkg/d', 1)
+        ,@('elsewhere\n5', 'pkg/d', 1, $beside)
         ,@('hbstudio-wt\g6', '', 1)
+        # A folder named hbstudio-wt that is not beside the integration tree.
+        ,@('elsewhere\hbstudio-wt\n6', 'pkg/e', 1, $beside)
+        ,@('elsewhere\hbstudio-wt\g7', 'pkg/f', 1, $beside)
+        ,@('elsewhere\hbstudio-wt\coord', 'coord', 1, $beside, 'existing')
     )
-    $results = @()
     foreach ($case in $cases) {
         $path = Join-Path $base $case[0]
-        if ($case[1]) { [void](Invoke-FixtureGit $main @('worktree', 'add', '-q', '-b', $case[1], $path)) }
+        if ($case.Count -gt 4) { [void](Invoke-FixtureGit $main @('worktree', 'add', '-q', '--force', $path, $case[1])) }
+        elseif ($case[1]) { [void](Invoke-FixtureGit $main @('worktree', 'add', '-q', '-b', $case[1], $path)) }
         else { [void](Invoke-FixtureGit $main @('worktree', 'add', '-q', '--detach', $path)) }
         Push-Location -LiteralPath $path
         try { $run = Invoke-Native $sh @($hook) '' } finally { Pop-Location }
         $expected = [int]$case[2]
-        $okay = ($expected -eq 0 -and $run.Code -eq 0) -or ($expected -ne 0 -and $run.Code -ne 0 -and $run.Text -match 'pre-commit:')
+        $reason = 'pre-commit:'
+        if ($case.Count -gt 3) { $reason = $case[3] }
+        $okay = ($expected -eq 0 -and $run.Code -eq 0) -or ($expected -ne 0 -and $run.Code -ne 0 -and $run.Text -match 'pre-commit:' -and $run.Text -match $reason)
         Record ("hook-" + ($case[0] -replace '[\\]', '-') + '-' + ($(if ($case[1]) { $case[1] -replace '/', '-' } else { 'detached' }))) $okay "exit $($run.Code): $($run.Text)"
     }
+    # A worktree in the hbstudio-wt folder beside a main tree that is not the integration tree
+    # (not named hbstudio).
+    $other = Join-Path $base 'alt\other'
+    New-FixtureRepo $other
+    Write-Text (Join-Path $other 'README.md') "fixture`n"
+    [void](Invoke-FixtureGit $other @('add', '-A'))
+    [void](Invoke-FixtureGit $other @('commit', '-q', '-m', 'hook fixture'))
+    $path = Join-Path $base 'alt\hbstudio-wt\n8'
+    [void](Invoke-FixtureGit $other @('worktree', 'add', '-q', '-b', 'pkg/g', $path))
+    Push-Location -LiteralPath $path
+    try { $run = Invoke-Native $sh @($hook) '' } finally { Pop-Location }
+    Record 'hook-alt-hbstudio-wt-n8-of-other-main' ($run.Code -ne 0 -and $run.Text -match 'the integration tree is named hbstudio') "exit $($run.Code): $($run.Text)"
     Push-Location -LiteralPath $main
     try { $run = Invoke-Native $sh @($hook) '' } finally { Pop-Location }
     Record 'hook-main-on-main' ($run.Code -eq 0) "exit $($run.Code): $($run.Text)"
@@ -628,13 +777,29 @@ function Test-GateCases {
     Add-Text (Join-Path $dir 'crates\hbs_text\Cargo.toml') "# changed manifest`n"
     Write-Text (Join-Path $dir 'ops\new.ps1') "# new protected script`n"
     Write-Text (Join-Path $dir 'docs\committed.md') "committed after base`n"
+    Write-Text (Join-Path $dir ('docs\' + $names.Name + '-plan.md')) "plan`n"
     [void](Invoke-FixtureGit $dir @('add', 'docs/committed.md'))
     [void](Invoke-FixtureGit $dir @('commit', '-q', '-m', 'after base'))
     $scope = Write-Scope $dir @("base $script:Base", 'path crates/hbs_text/src/**', 'path ops/**')
-    Assert-GateFail 'paths-outside-and-protected' (Invoke-FixtureGate 'paths-outside-and-protected' $dir @('-Mode', 'core', '-Scope', $scope)) 'paths' @(
+    $result = Invoke-FixtureGate 'paths-outside-and-protected' $dir @('-Mode', 'core', '-Scope', $scope)
+    Assert-GateFail 'paths-outside-and-protected' $result 'paths' @(
         'outside scope: notes\.txt', 'outside scope: docs/committed\.md',
         "protected path not authorized: crates/hbs_text/Cargo\.toml needs an exact 'protected crates/hbs_text/Cargo\.toml' entry",
         'protected path not authorized: ops/new\.ps1 .*globs never cover protected paths')
+    # A banned term in a file name is printed as '?' characters; the path still finds the file.
+    Record 'paths-hide-banned-term-in-path' ($result.Text -notmatch [regex]::Escape($names.Name) -and
+        $result.Text -match ('outside scope: docs/' + ('\?' * $names.Name.Length) + '-plan\.md')) 'the term was printed, or the masked path is missing'
+
+    # paths: two changed paths that differ only in letter case are both checked
+    $dir = New-Case 'paths-case'
+    Write-Text (Join-Path $dir 'docs\case.md') "one file, two index entries`n"
+    [void](Invoke-FixtureGit $dir @('add', 'docs/case.md'))
+    $blob = (Invoke-FixtureGit $dir @('rev-parse', ':docs/case.md')).Trim()
+    [void](Invoke-FixtureGit $dir @('update-index', '--add', '--cacheinfo', "100644,$blob,docs/Case.md"))
+    [void](Invoke-FixtureGit $dir @('commit', '-q', '-m', 'two paths that differ only in case'))
+    $scope = Write-Scope $dir @("base $script:Base", 'path crates/**')
+    Assert-GateFail 'paths-differ-only-in-case' (Invoke-FixtureGate 'paths-differ-only-in-case' $dir @('-Mode', 'core', '-Scope', $scope)) 'paths' @(
+        '(?-i)outside scope: docs/Case\.md', '(?-i)outside scope: docs/case\.md', '2 changed path\(s\) not authorized')
 
     # layers: dependency direction, unknown crate, reach rule, pure external dependency, a path
     # package outside the workspace
@@ -886,6 +1051,67 @@ pub fn sample() -> bool {
         'wire: crates/hbs_link/src/lib\.rs:\d+: wire field name', 'private: docs/env\.md:1: user-profile path', 'private: docs/env\.md:1: AppData path')
     Record 'scans-wire-allowed-in-hbs_wire' ($result.Text -notmatch 'wire: crates/hbs_wire') 'hbs_wire was flagged'
     Record 'scans-do-not-print-terms' ($result.Text -notmatch [regex]::Escape($names.Name) -and $result.Text -notmatch 'someone') 'a banned term or private name was printed'
+
+    # scans: text in other encodings, binary files, text files that cannot be read, terms of
+    # several words split by other white space, and a banned term in a file name
+    $dir = New-Case 'scans-text'
+    foreach ($folder in @('docs', 'assets')) { [void][IO.Directory]::CreateDirectory((Join-Path $dir $folder)) }
+    $private = 'C:' + '\Users\' + 'someone' + '\work'
+    $content = "Mentions $($names.Name) here.`nPath $private`n"
+    # What Windows PowerShell 5.1 writes for '>' and Out-File: UTF-16 LE with a byte order mark.
+    $content | Out-File -LiteralPath (Join-Path $dir 'docs\utf16le.md') -Encoding Unicode
+    [IO.File]::WriteAllText((Join-Path $dir 'docs\utf16be.md'), $content, [Text.Encoding]::BigEndianUnicode)
+    [IO.File]::WriteAllText((Join-Path $dir 'docs\utf8bom.md'), $content, (New-Object Text.UTF8Encoding($true)))
+    [IO.File]::WriteAllBytes((Join-Path $dir 'docs\broken16.txt'), [byte[]](0xFF, 0xFE, 0x41, 0x00, 0x00, 0xD8, 0x42, 0x00))
+    [IO.File]::WriteAllBytes((Join-Path $dir 'docs\latin1.txt'), [byte[]](0x63, 0x61, 0x66, 0xE9, 0x0A))
+    [IO.File]::WriteAllBytes((Join-Path $dir 'docs\huge.log'), [Text.Encoding]::ASCII.GetBytes((New-Object string ([char]'a', (8MB + 1)))))
+    # Binary files: no byte order mark and a NUL byte anywhere. A font and an image header holding
+    # the same text, and UTF-16 without a byte order mark (not guessed as text), are not read.
+    $nameBytes = $script:Utf8.GetBytes($names.Name + ' ' + $private)
+    [IO.File]::WriteAllBytes((Join-Path $dir 'assets\nobom16.txt'), (New-Object Text.UnicodeEncoding($false, $false)).GetBytes($content))
+    # NUL bytes at the end, in an odd length, and single NUL bytes among ASCII text (a string
+    # table, a capture); a NUL byte only after 8000 bytes that are not UTF-8; and a NUL byte at
+    # the end of a file over 8 MB.
+    [IO.File]::WriteAllBytes((Join-Path $dir 'assets\nul-end.bin'), [byte[]](0x68, 0x65, 0x6C, 0x6C, 0x00, 0x00))
+    [IO.File]::WriteAllBytes((Join-Path $dir 'assets\odd.bin'), [byte[]](0x61, 0x00, 0x00, 0x00, 0x62))
+    [IO.File]::WriteAllBytes((Join-Path $dir 'assets\strings.bin'), [byte[]](0x61, 0x62, 0x63, 0x00, 0x64, 0x65, 0x66, 0x0A))
+    [IO.File]::WriteAllBytes((Join-Path $dir 'assets\capture.log'), [byte[]]([Text.Encoding]::ASCII.GetBytes("STATUS 1`r`n") + [byte[]](0x00) + [Text.Encoding]::ASCII.GetBytes("VALUE 42`r`n")))
+    [IO.File]::WriteAllBytes((Join-Path $dir 'assets\late-nul.bin'), [byte[]]((,0xE9 * 9000) + 0x00))
+    $big = [Text.Encoding]::ASCII.GetBytes((New-Object string ([char]'a', (8MB + 2))))
+    $big[$big.Length - 1] = 0
+    [IO.File]::WriteAllBytes((Join-Path $dir 'assets\huge.bin'), $big)
+    $big = $null
+    $font = [byte[]](0x00, 0x01, 0x00, 0x00, 0x00, 0x0C, 0x00, 0x80, 0x00, 0x03, 0x00, 0x40) + $nameBytes + [byte[]](0x00, 0x00, 0x01, 0x10)
+    [IO.File]::WriteAllBytes((Join-Path $dir 'assets\font.ttf'), $font)
+    $image = [byte[]](0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52) + $nameBytes
+    [IO.File]::WriteAllBytes((Join-Path $dir 'assets\image.png'), $image)
+    # The first term of names.json written as several words, split by two spaces, a tab and a
+    # line break; and the English citation form split by a line break.
+    $phrase = @($names.Terms | Where-Object { $_.PSObject.Properties['text'] -and ([string]$_.text).Contains(' ') })[0]
+    $words = ([string]$phrase.text) -split ' '
+    Write-Text (Join-Path $dir 'docs\spaced.md') ("intro`n" + ($words -join '  ') + "`n" + ($words -join "`t") + "`n" + ($words -join "`n") + "`nsee the docu" + "ment`n04 later`n")
+    Write-Text (Join-Path $dir ('docs\' + $names.Name + '-notes.md')) "Mentions $($names.Name) again.`n"
+    $scope = Write-Scope $dir @() -Permissive
+    $result = Invoke-FixtureGate 'scans-text' $dir @('-Mode', 'core', '-Scope', $scope)
+    $hidden = '\?' * $names.Name.Length
+    $why = [regex]::Escape([string]$phrase.why)
+    Assert-GateFail 'scans-text-encodings' $result 'scans' @(
+        'names: docs/utf16le\.md:1: banned term', 'private: docs/utf16le\.md:2: user-profile path',
+        'names: docs/utf16be\.md:1: banned term', 'private: docs/utf16be\.md:2: user-profile path',
+        'names: docs/utf8bom\.md:1: banned term', 'private: docs/utf8bom\.md:2: user-profile path',
+        'text: docs/broken16\.txt: starts with a UTF-16 LE byte order mark but is not valid UTF-16 LE',
+        'text: docs/latin1\.txt: not valid UTF-8 and no byte order mark',
+        'text: docs/huge\.log: text over 8 MB',
+        '\(\d+ text, \d+ binary and not read, 3 unreadable\)')
+    Record 'scans-text-binary-not-read' ($result.Text -notmatch 'assets/' -and $result.Text -match '\(\d+ text, 9 binary and not read, \d+ unreadable\)') (
+        "expected 9 binary files and none reported; $([regex]::Match($result.Text, '\[gate\] Scans: [^\r\n]*').Value); assets lines: " +
+        (@($result.Text -split '\r?\n' | Where-Object { $_ -match 'assets/' }) -join ' | '))
+    Assert-GateFail 'scans-text-terms-across-white-space' $result 'scans' @(
+        "names: docs/spaced\.md:2: banned term \($why\)", "names: docs/spaced\.md:3: banned term \($why\)", "names: docs/spaced\.md:4: banned term \($why\)",
+        "names: docs/spaced\.md:$(4 + $words.Count): banned term \(old handover document citation form, English")
+    Assert-GateFail 'scans-text-term-in-path' $result 'scans' @(
+        "names: docs/$hidden-notes\.md: file path contains a banned term", "names: docs/$hidden-notes\.md:1: banned term")
+    Record 'scans-text-do-not-print-terms' ($result.Text -notmatch [regex]::Escape($names.Name) -and $result.Text -notmatch 'someone') 'a banned term or private name was printed'
 
     # passing core case: a protected entry, owners plus a crate entry, a test module that allows
     # unwrap (tests may), the pure clippy lists resolving without warnings
