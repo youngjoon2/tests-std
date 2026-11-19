@@ -24,7 +24,7 @@ updated: 2026-11-19 12:4x | Instruction-Rev: 13 | main@b1b5778 | origin: 동기 
 | 세션 | 종류 | pane | 작업 폴더 | 지금 | last_seq |
 |---|---|---|---|---|---|
 | manager-hbstudio | claude | w1:p1 | D:\hbstudio | - | - |
-| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | 초안과 리뷰(리뷰어 둘 체제). AI-2b 초안을 T121 표면에 맞춰 고치는 중(12:4x). 다음: T123 리뷰 | - |
+| reviewer-hbstudio-1 | claude | w1:p3 | D:\hbstudio (review worktree `D:\hbstudio-wt\review`) | 초안과 리뷰(리뷰어 둘 체제). AI-2b 초안 고침 끝(12:5x). 다음: T123 리뷰 | - |
 | reviewer-hbstudio-3 | claude | w1:p9 | D:\hbstudio (review worktree `D:\hbstudio-wt\review-3`) | 리뷰와 초안(리뷰어 둘 체제). T121 PASS(12:4x). 대기. 다음: T122 r2 | - |
 | reviewer-hbstudio-2 | - | (w1:p5 없음) | - | 11-19 밤사이 herdr가 다시 뜨며 창이 없어졌다. 다시 열지 않는다(사용자 결정 08:0x) | - |
 | dev-a | codex | w1:p2 | D:\hbstudio-wt\dev-a | T123 r1 (DBG-1a, 12:28). T121은 병합됨 | 204 |
