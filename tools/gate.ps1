@@ -1188,12 +1188,14 @@ function Test-CompiledSources($DepInfo, [string]$WorkspaceRoot) {
 # ---- build without fixtures (full mode) -----------------------------------------------------
 
 function Invoke-DefaultFeatureBuild($Model) {
-    # After the all-features build: the executables once more with default features, so without
-    # the fixtures feature (S1-C plan OD-24). Product code that builds only with fixture code
-    # fails here. What was built is taken from cargo's own report (--message-format=json):
+    # After the all-features build: the executables once more with default features, which must
+    # leave the fixtures feature off (S1-C plan OD-24). Product code that builds only with fixture
+    # code fails here. What was built is taken from cargo's own report (--message-format=json):
     # every bin target of the workspace must be among the artifacts (cargo skips, with exit 0, a
     # bin whose required-features are off), and no workspace artifact may be built with a
-    # feature named fixtures. Runs second, so the time shown is what this build adds.
+    # feature named fixtures. Runs second, so the time shown is what this build adds. The line
+    # before the build states only how it is asked for; whether fixtures stayed off is known
+    # only from that report, so it is printed after the build.
     $names = New-OrdinalTable
     $expected = @()
     foreach ($member in $Model.Members) {
@@ -1207,7 +1209,7 @@ function Invoke-DefaultFeatureBuild($Model) {
     }
     $listed = 'none in the workspace'
     if ($expected.Count -gt 0) { $listed = (@($expected | ForEach-Object { "$($_.Name) ($($_.Crate))" }) -join ', ') }
-    Write-Host "[gate] Executables to build with default features (no --all-features, so without fixtures): $listed"
+    Write-Host "[gate] Executables to build with default features (no --all-features): $listed"
     $started = Get-Date
     $lines = @(Invoke-HbsCargo -Arguments @('build', '--workspace', '--bins', '--locked', '--message-format=json') `
         -LockDir $script:LockDir -Worktree $script:TreeRoot -Capture -AllowFailure)
