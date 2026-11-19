@@ -23,3 +23,13 @@ GD-1 (a), GD-2 (two packages), GD-3 (as 3.4 and 3.6), GD-4 (a), GD-5 (a, the sev
 - `ux.md`, glossary, design chapters 10 and 12, `quality-rules.md` (ER-6, ER-7, PF-3) and a decision record: package S1-U1, from `plan.md` 7.2 and 3.8.
 - Contract 13 addition (`apply_merged`): inside S1-C.
 - `interfaces.md` states, the dependency ledger, the stage-2 reminders of `plan.md` 7.2: with the merges.
+
+## 4. Corrections found by the review of S1-U1 (2026-11-20)
+
+Binding for S1-CGa (and for whoever writes `hbs_ui.md` and `hbs_shell.md` from `plan.md` 3.8):
+
+1. `plan.md` 3.8 says Zed shows minimap, sticky scroll and relative line numbers by default. The Zed reference says all three are off by default. `ux.md` 4.1 follows the reference and is right. Do not copy the 3.8 wording.
+2. `plan.md` 3.8 misses the reference 9.9 bindings Save As (`ctrl-shift-s`), Save All (`ctrl-k s`), Save Without Format (`ctrl-k ctrl-shift-s`), Close Window (`ctrl-shift-w`), Quit (`ctrl-q`) and the second file finder key (`ctrl-e`). They are not taken in stage 1; `ux.md` lists them as differences (fix round of S1-U1).
+3. The palette differences of `ux.md` 2.1.2 include `ctrl-alt-enter`, `shift-alt-enter`, `shift-pageup`, `shift-pagedown` and `home`/`end` without context. Use that list.
+4. The dirty mark of a document tab is a named exception to "state labels are icon plus words": mark always, words in the tooltip; the words are always visible in the status bar item for the active document, which is a requirement of the stage-2 assembly (fix round of S1-U1, ADR 0025). Contract 46 documents state the exception with that wording.
+5. `OpenError::TooLarge` gets its own byte test case in S1-CGb's fixtures and in S1-G3's acceptance (ER-6 names the limit).
