@@ -2337,6 +2337,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "hbs_view_review"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "gpui",
+ "gpui_platform",
+ "hbs_doc",
+ "hbs_project",
+ "hbs_ui",
+]
+
+[[package]]
 name = "hbs_view_run"
 version = "0.1.0"
 dependencies = [
