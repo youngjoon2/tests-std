@@ -1,0 +1,14 @@
+# Wire field names refused only as JSON keys (design chapter 11, rule 5: transmitted field names
+# live only in hbs_wire).
+#
+# One name per line; '#' starts a comment; a name holds no white space, quote or backslash.
+# tools/gate.ps1 (stage 'scans') fails when a Rust string literal outside crates/hbs_wire/ (and
+# outside legacy/) holds one of these names as a JSON key: quoted ("name" or \"name\") and
+# followed by a colon, white space between them allowed (a JSON object assembled by hand), or
+# when a string literal that is the name is followed by the token ':' (a key in a macro such as
+# serde_json::json!). The bare word stays free: "id" or "type" alone is not refused, so names
+# that are also common words can be listed here. A name in wire-fields.txt is refused in any
+# literal it equals or holds quoted; listing it here too changes nothing.
+#
+# Fixture data files (.json, .jsonl, ...) are not Rust string literals and are not scanned.
+# The names are added after the contract of the protocol bundle that uses them is merged.

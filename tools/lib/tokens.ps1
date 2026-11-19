@@ -9,10 +9,12 @@
 # Before a slot is granted, the free space of the drive that holds the worktree is checked.
 #
 # The slot file belongs to the PowerShell process that holds it, but the build runs in its
-# children. While a slot is held, that process is in a job object that ends every process started
-# under it when the holder ends (lib\TokenNative.cs). So a holder killed without its process tree
-# (a tool's time limit, Stop-Process) takes cargo and the compilers with it, and no build runs on
-# after its slot file is gone.
+# children. When it first takes a slot, that process puts itself into a job object
+# (lib\TokenNative.cs) and stays in it until it ends, so every process it starts from then on is in
+# the job, in a build or not. While it holds a slot, the job ends every process in it when the
+# holder ends; after its last slot is released that flag is cleared, and the next slot sets it
+# again. So a holder killed without its process tree (a tool's time limit, Stop-Process) takes
+# cargo and the compilers with it, and no build runs on after its slot file is gone.
 #
 # Slot files appear and disappear at any moment (other processes take and release slots), so a
 # slot file is opened once per look and every answer comes from that open: a file that vanishes
