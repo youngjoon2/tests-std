@@ -1,0 +1,6 @@
+hbs-diag 1
+3:1 error syntax unknown-keyword 18..22
+7:3 error syntax unknown-keyword 97..103
+8:3 error syntax unknown-keyword 124..128
+9:3 error syntax unknown-keyword 131..139
+10:3 error syntax unknown-keyword 142..153

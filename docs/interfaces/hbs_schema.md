@@ -1,0 +1,680 @@
+# 접점 14: 단위와 값 (`hbs_schema`)
+
+계약 14의 설명 문서다. 골격과 fixture는 `crates/hbs_schema/`에 있다.
+
+- 크레이트: `hbs_schema`. 순수 계층의 둘째 층이다. `hbs_text`에만 의존하고(`ByteRange`), 시험에서만 `proptest`를 쓴다.
+- 하는 일: 다른 모든 크레이트가 함께 쓰는 낱말을 가진다. 정확한 십진수, 단위와 차원, 양, 이름과 타입 id, 값과 값 타입, 고정 라벨(효과 등급, 출처, 원천, 시계 이름, 판정), 시각, 다이제스트와 단계 참조, 한계 주석과 상세, 진단의 모양, 범위가 붙은 데이터 트리다.
+- 상태: 계약을 병합할 때는 골격이다. 2절의 표가 그때 동작하는 것과 "이 단계에 없음"을 돌려주는 것을 가른다. 본문은 구현 꾸러미 S1-2가 채운다. 3절과 4절의 보장 가운데 해석, 계산, 변환은 본문이 채워진 뒤의 동작이다.
+- 이 크레이트에는 부동소수 타입이 없다(`f32`, `f64`). 수는 쓴 그대로 보존하고 정확히 계산한다.
+- 이 크레이트에는 화면 문구가 없다. 여기의 철자는 파일, 전송, 기록에 쓰는 것이다. 화면과 출력의 낱말(`spec/ux.md` 3절)은 그것을 보이는 크레이트가 이 라벨에서 고른다.
+
+## 1. 근거
+
+| 이 문서의 내용 | 온 곳 |
+|---|---|
+| 수는 쓴 그대로 보존하고 정확히 계산한다. 순수 계층에 부동소수가 없다. 양에는 단위가 필수다 | 설계 6.3절. 요구 HBT-2. `architecture/quality-rules.md` RS-7 |
+| 단위 철자는 하나하나 나열한다. 접두어를 아무 단위에나 곱하지 않는다. 철자는 ASCII다 | 설계 6.3절 |
+| 표준 표기에는 붙인 꼴(인자 값)과 띄운 꼴(그 밖)이 있다. 양의 출력은 띄운 꼴이다 | 설계 6.3절. 꾸러미 S1-C 계획 계약 14 |
+| 이름은 `[A-Za-z_][A-Za-z0-9_]*`이고 대소문자를 가린다. 팩의 것은 점으로 한정한다 | 설계 6.2절 |
+| 타입은 주 버전이 붙는다(`supply@1`) | 설계 2장, 3장 |
+| 효과 등급 일곱, 단계 참조, 증거의 구성 | 설계 2장 |
+| 출처 여섯, 원천 둘, 시계 이름 넷. 출처의 상한은 타입이 정하고 어댑터는 낮출 수만 있다 | 설계 1장. `quality-rules.md` HB-25 |
+| 판정 여덟과 무게 순서. 판정 없음은 통과가 아니다 | 설계 6.7절. `quality-rules.md` ER-8 |
+| 판정 불가의 이유, 약한 근거 | 설계 6.5절, 6.7절 |
+| 진단의 모양: 바이트 범위, 고정된 종류 이름, 층 셋, "풀리지 않음"은 별도의 심각도 | 설계 6.9절 |
+| 이른 쪽 경계 "알 수 없음". 한계와 그 출처를 이름으로 든다. "정격 하한 미만" | 설계 7장. `quality-rules.md` HB-12 |
+| 다이제스트는 IO 계층이 계산해 불투명한 값으로 넘긴다 | 설계 7장. `quality-rules.md` RS-8 |
+| 모르는 값은 그대로 보존한다. 없는 것을 0이나 기본값으로 바꾸지 않는다 | 설계 1장. `quality-rules.md` FB-2, FB-5 |
+| 크레이트의 몫: 정확한 십진수, 단위와 차원, 값과 인자 타입, 효과 등급, 출처, 판정 | 설계 11장 |
+| 수용 기준 ACC-1.2 | 설계 12장. `spec/requirements.md` |
+| 표면, 결과 자릿수 규칙, 출처의 순서, 트리의 범위 규칙 여덟 | 꾸러미 S1-C 계획 3.2절과 계약 14 |
+| 판정의 무게와 무게 없는 셋(OD-14), 출처의 순서(OD-15), 온도와 자료 단위는 뒤로(OD-20), TOML은 범위가 붙은 트리로 읽고 순수 크레이트가 복호한다(OD-22), 뒤의 것의 주인(OD-42) | 꾸러미 S1-C의 결정 |
+| 0으로 나누기는 따로 된 오류 `DivisionByZero`다. 계산은 `i128`의 검사하는 연산이고 중간값이 넘으면 `Overflow`다. 필드 없는 라벨 열거와 `Verdict`는 `Copy`, `Hash`다. 오류 열거에는 `Display`가 없고 사용자가 보는 글은 `hbs_cli.md`가 가진다 | 꾸러미 S1-C의 결정(행 a·b의 요청 17, 19, 23에 대한 답) |
+| `factor`가 0인 손으로 만든 `Unit`으로 `convert`하면 `Number(DivisionByZero)`다 | 꾸러미 S1-C의 결정(행 a·b 보완의 요청 25에 대한 답) |
+
+## 2. 공개 표면
+
+파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다.
+
+```rust
+// 십진수
+pub struct Decimal { /* 비공개: mantissa: i128, scale: u8 */ }             // + Copy, Hash. 순서 없음
+pub enum DecimalError { Syntax { at: usize }, TooPrecise, Overflow, Inexact, DivisionByZero, NotInThisStage }   // 끝 갈래는 골격에만 있다
+impl Decimal {
+    pub const MAX_SCALE: u8 = 30;
+    pub fn from_parts(mantissa: i128, scale: u8) -> Option<Decimal>;
+    pub fn mantissa(&self) -> i128;
+    pub fn scale(&self) -> u8;
+    pub fn parse(text: &str) -> Result<Decimal, DecimalError>;
+    pub fn cmp_value(&self, other: &Decimal) -> std::cmp::Ordering;
+    pub fn checked_add(&self, other: &Decimal) -> Result<Decimal, DecimalError>;
+    pub fn checked_sub(&self, other: &Decimal) -> Result<Decimal, DecimalError>;
+    pub fn checked_mul(&self, other: &Decimal) -> Result<Decimal, DecimalError>;
+    pub fn checked_div(&self, other: &Decimal) -> Result<Decimal, DecimalError>;
+}
+
+// 단위와 양
+#[non_exhaustive] pub enum Dimension { Voltage, Current, Power, Resistance, Frequency, Duration, Ratio }   // + Copy, Hash
+pub struct Unit { pub symbol: String, pub dimension: Dimension, pub factor: Decimal }
+pub struct UnitTable { /* 비공개 */ }
+impl UnitTable {
+    pub fn product() -> UnitTable;
+    pub fn units(&self) -> &[Unit];
+    pub fn lookup(&self, symbol: &str) -> Option<&Unit>;
+}
+pub struct Quantity { pub value: Decimal, pub unit: Unit }
+pub enum QuantityError { DimensionMismatch { left: Dimension, right: Dimension }, Number(DecimalError), NotInThisStage }
+pub enum QuantityParseError { Number(DecimalError), UnitMissing, UnitUnknown { symbol: String }, Trailing { at: usize }, NotInThisStage }
+impl Quantity {
+    pub fn parse(text: &str, units: &UnitTable) -> Result<Quantity, QuantityParseError>;
+    pub fn to_base(&self) -> Result<Decimal, QuantityError>;
+    pub fn compare(&self, other: &Quantity) -> Result<std::cmp::Ordering, QuantityError>;
+    pub fn convert(&self, to: &Unit) -> Result<Quantity, QuantityError>;
+    pub fn checked_add(&self, other: &Quantity) -> Result<Quantity, QuantityError>;
+    pub fn checked_sub(&self, other: &Quantity) -> Result<Quantity, QuantityError>;
+    pub fn to_nanos(&self) -> Result<Nanos, QuantityError>;
+}
+
+// 이름
+pub struct Name(String);                                                    // + Hash, PartialOrd, Ord
+impl Name { pub fn new(text: &str) -> Option<Name>; pub fn as_str(&self) -> &str; }
+pub struct TypeName(String);                                                // + Hash, PartialOrd, Ord
+impl TypeName { pub fn new(text: &str) -> Option<TypeName>; pub fn as_str(&self) -> &str; }
+pub struct TypeId { pub name: TypeName, pub major: u32 }                    // + Hash, PartialOrd, Ord
+impl TypeId { pub fn parse(text: &str) -> Option<TypeId>; }
+
+// 값
+#[non_exhaustive] pub enum ValueType { Quantity(Dimension), Int, Bool, Text, Enum(Vec<Name>) }
+#[non_exhaustive] pub enum Value { Quantity(Quantity), Int(i128), Bool(bool), Text(String), Word(Name) }
+
+// 라벨
+pub enum EffectClass { Observe, Setpoint, Stimulate, Energize, DeEnergize, Destructive, Unguarded }   // + Copy, Hash
+pub enum Origin { Commanded, Acknowledged, CommandedUnconfirmed, SetpointReadback, Measured, Unknown }   // + Copy, Hash
+pub enum Source { Simulated, Bench }                                        // + Copy, Hash
+pub enum ClockName { Engine, Adapter, Device, Virtual }                     // + Copy, Hash
+#[non_exhaustive] pub enum InconclusiveReason { PausedInWindow, NoSample, EdgeStraddle, ObservationGap, TooFewSamples, WeakOrigin }   // + Copy, Hash
+#[non_exhaustive] pub enum NotEvaluatedReason { EarlierFailure, EarlierError }   // + Copy, Hash
+#[non_exhaustive] pub enum SkipReason { NotApplicable, FeatureMissing }      // + Copy, Hash
+pub enum Verdict { Pass, Fail, Inconclusive(InconclusiveReason), NotEvaluated(NotEvaluatedReason), Error, Skipped(SkipReason), Aborted, NoVerdict }   // + Copy, Hash
+pub enum VerdictKind { Pass, Fail, Inconclusive, NotEvaluated, Error, Skipped, Aborted, NoVerdict }   // + Copy
+// EffectClass, Origin, Source, ClockName, InconclusiveReason, NotEvaluatedReason, SkipReason, VerdictKind 각각:
+//     pub fn as_str(&self) -> &'static str;
+//     pub fn parse(text: &str) -> Option<Self>;
+impl Origin { pub fn is_weak(&self) -> bool; pub fn rank(&self) -> u8; }
+impl Verdict {
+    pub fn kind(&self) -> VerdictKind;
+    pub fn reason(&self) -> Option<&'static str>;
+    pub fn from_parts(kind: VerdictKind, reason: Option<&str>) -> Option<Verdict>;
+    pub fn weight(&self) -> Option<u8>;
+}
+
+// 시각, 다이제스트, 단계 참조
+pub struct Nanos(pub u64);                                                  // + Copy, Hash, PartialOrd, Ord
+pub struct TimeSpan { pub start: Nanos, pub end: Nanos }                    // + Copy
+pub struct TimeInterval { pub earliest: Option<Nanos>, pub latest: Nanos }  // + Copy
+pub struct Digest(String);                                                  // + Hash
+impl Digest { pub fn new(text: &str) -> Option<Digest>; pub fn as_str(&self) -> &str; pub fn hex(&self) -> &str; }
+pub struct StepRef { pub input: Digest, pub line: u32, pub path: Vec<ScopeSeg> }   // + Hash
+#[non_exhaustive] pub enum ScopeSeg { File, Test(u32), Setup, Teardown }    // + Copy, Hash
+impl ScopeSeg { pub fn as_text(&self) -> String; pub fn parse(text: &str) -> Option<ScopeSeg>; }
+
+// 주석과 진단
+pub struct LimitNote { pub limit: String, pub limit_kind: Name, pub bound: Quantity, pub got: Quantity, pub from: String }
+pub struct Detail { pub kind: String, pub text: Option<String> }
+pub enum Severity { Error, Warning, Unresolved }                            // + Copy. as_str, parse
+pub enum Layer { Syntax, Structure, Binding }                               // + Copy. as_str, parse
+pub struct DiagnosticKind(pub &'static str);                                // + Copy
+#[non_exhaustive] pub enum DiagnosticData { None, Limit(LimitNote) }
+pub struct Diagnostic { pub severity: Severity, pub layer: Layer, pub kind: DiagnosticKind, pub range: ByteRange,
+    pub message: String, pub data: DiagnosticData }                         // Clone, Debug. PartialEq와 Eq는 손으로: message를 견주지 않는다
+pub struct Decoded<T> { pub value: Option<T>, pub diagnostics: Vec<Diagnostic> }
+pub struct Spanned<T> { pub value: T, pub range: ByteRange }
+
+// 트리
+pub struct Tree { pub root: TreeTable }
+pub struct TreeTable { pub range: ByteRange, pub entries: Vec<TreeEntry> }
+pub struct TreeEntry { pub key: String, pub key_range: ByteRange, pub value: TreeValue }
+pub struct TreeValue { pub range: ByteRange, pub kind: TreeKind }
+pub enum TreeKind { Text(String), Integer(i128), Bool(bool), Other { raw: String }, Array(Vec<TreeValue>), Table(TreeTable) }
+impl TreeTable { pub fn get(&self, key: &str) -> Option<&TreeEntry>; }
+```
+
+`ByteRange`는 `hbs_text`의 것이다. 이 크레이트는 다시 내보내지 않는다.
+
+`as_str`과 `parse`가 있는 것은 계획 3.2절이 철자를 적은 열거뿐이다. `Dimension`에는 없다. 타입 파일의 인자 타입 낱말(`voltage`, `int`, …)을 `ValueType`으로 옮기는 표는 그 낱말을 읽는 계약 17의 것이다.
+
+계약을 병합할 때의 골격:
+
+| 동작한다(시험이 있다) | "이 단계에 없음"을 돌려준다 |
+|---|---|
+| `Decimal`의 `from_parts`, `mantissa`, `scale`, `cmp_value` | `Decimal`의 `parse`, `checked_add`, `checked_sub`, `checked_mul`, `checked_div` → `Err(DecimalError::NotInThisStage)` |
+| `UnitTable`의 `product`, `units`, `lookup` | `Quantity::parse` → `Err(QuantityParseError::NotInThisStage)` |
+| `Name`, `TypeName`의 `new`와 `as_str`. `TypeId::parse` | `Quantity`의 `to_base`, `compare`, `convert`, `checked_add`, `checked_sub`, `to_nanos` → `Err(QuantityError::NotInThisStage)` |
+| 모든 라벨의 `as_str`과 `parse`. `Origin`의 `is_weak`, `rank`. `Verdict`의 `kind`, `reason`, `from_parts`, `weight` | |
+| `Digest`의 `new`, `as_str`, `hex`. `ScopeSeg`의 `as_text`, `parse` | |
+| `Diagnostic`의 같음. `TreeTable::get` | |
+| `fixtures`의 전부(13절) | |
+
+- `NotInThisStage` 세 갈래는 S1-2가 본문을 채우면서 없앤다. 호출자는 이 갈래를 이름으로 가려 쓰지 않는다.
+- 골격에는 `Display` 구현이 없다. S1-2가 셋을 더한다: `Decimal`(3.2절), `Quantity`(4.3절), `TypeId`(5절). 출력은 그 절에 적힌 글 그대로다. 이 셋을 더하는 것은 계약 변경이 아니다.
+- 오류 열거(`DecimalError`, `QuantityError`, `QuantityParseError`)에는 `Display`가 없고, 그래서 `std::error::Error` 구현도 없다. 이것은 정해진 것이다: 순수 크레이트는 오류 열거에 `Display`를 주지 않는다. 사용자가 보는 글은 그것을 보이는 층이 가진다: `hbs run`이 알릴 수 있는 읽기, 복호, 사용 오류의 한국어 글은 계약 21의 `hbs_cli.md`가 표로 가지고, CLI가 오류 값을 그 표에 대응시킨다. 그 밖의 어디도 오류 값을 사용자에게 출력하지 않는다.
+
+## 3. 십진수 `Decimal`
+
+### 3.1 값과 같음
+
+- 값은 `mantissa / 10^scale`이다. `scale`은 소수점 뒤의 자릿수이고 0 이상 `MAX_SCALE`(30) 이하다. `mantissa`는 `i128`의 모든 값이 될 수 있다.
+- 자릿수는 쓴 그대로 남는다. `12`는 (12, 0)이고 `12.0`은 (120, 1)이다.
+- `==`와 `Hash`는 철자의 같음이다: mantissa와 scale이 둘 다 같아야 같다. `12 == 12.0`은 거짓이다.
+- 수의 순서는 `cmp_value`다. `Ord`와 `PartialOrd`는 없다. 철자의 순서를 수의 순서로 잘못 쓰는 일을 막으려는 것이다.
+- 0에는 부호가 없다. mantissa가 0이면 0이다.
+- `from_parts(mantissa, scale)`는 `scale`이 30을 넘으면 `None`이다. 그 밖에는 언제나 값이다.
+
+### 3.2 글 표현
+
+`Decimal::parse(text)`가 받는 글:
+
+```
+number = [ "+" | "-" ] digits [ "." digits ]
+digits = DIGIT { DIGIT }                      # ASCII 0-9
+```
+
+- 소수점이 있으면 양쪽에 숫자가 있어야 한다. `.5`와 `5.`는 받지 않는다.
+- 정수부는 `0` 하나이거나 0이 아닌 숫자로 시작한다. `012`, `00`, `00.5`, `-01`은 받지 않는다.
+- 그 밖의 글자는 받지 않는다: 공백, `_`, `0x`, `0b`, 지수(`1e3`), ASCII가 아닌 숫자.
+- 결과의 mantissa는 부호와 모든 숫자를 이은 정수이고, scale은 소수점 뒤 숫자의 수다. `-0`, `+0`, `-0.0`의 mantissa는 0이다.
+
+오류는 이 순서로 본다.
+
+1. 글이 위 문법이 아니면 `Syntax { at }`. `at`은 글의 앞부분 가운데, 받아들이는 수의 앞부분이 될 수 있는 가장 긴 것의 바이트 길이다. 글이 너무 일찍 끝났으면 `at`은 글의 길이다.
+2. 소수점 뒤의 숫자가 30개를 넘으면 `TooPrecise`.
+3. mantissa가 `i128`에 들어가지 않으면 `Overflow`.
+
+| 글 | 결과 |
+|---|---|
+| `12` | (12, 0) |
+| `12.0` | (120, 1) |
+| `0.25` | (25, 2) |
+| `-0.005` | (-5, 3) |
+| `+5` | (5, 0) |
+| `-0.0` | (0, 1) |
+| (빈 글), `abc`, `.5` | `Syntax { at: 0 }` |
+| `+`, `012`, `1 V`, `1e3`, `--1` | `Syntax { at: 1 }` |
+| `1.`, `1..2` | `Syntax { at: 2 }` |
+| `1.5x` | `Syntax { at: 3 }` |
+
+`Display`(S1-2가 더한다)의 출력:
+
+- mantissa가 음수면 `-`가 먼저 온다. `+`는 쓰지 않는다.
+- 그다음은 mantissa 절댓값의 십진 숫자다. `scale`이 0이면 그것이 전부다.
+- `scale`이 0보다 크면 숫자의 왼쪽에 `0`을 채워 `scale + 1`자리 이상으로 만들고, 끝의 `scale`자리 앞에 `.`을 넣는다. 그래서 소수점 뒤는 정확히 `scale`자리이고 정수부는 한 자리 이상이다.
+
+| 값 | 출력 |
+|---|---|
+| (12, 0) | `12` |
+| (120, 1) | `12.0` |
+| (25, 2) | `0.25` |
+| (-5, 3) | `-0.005` |
+| (0, 0) | `0` |
+| (0, 2) | `0.00` |
+
+왕복:
+
+- 모든 값 `d`에 대해 `parse(d의 출력) == Ok(d)`다.
+- `parse`가 받은 글 `t`가 표준 철자이면 그 결과의 출력은 `t`다. 표준 철자는 `Display`가 내는 글이다: `+`가 없고, 값이 0일 때 `-`가 없다. 표준이 아닌 글(`+5`, `-0`)은 값으로는 읽히고 출력은 표준 철자다.
+
+### 3.3 비교 `cmp_value`
+
+- 자릿수와 무관한 수의 순서다. `cmp_value(12, 12.0)`은 `Equal`이다.
+- 모든 값의 쌍에 답이 있다. 실패하지 않고, 어떤 값에서도 `i128`의 범위를 넘는 계산 때문에 틀리지 않는다.
+- `a.cmp_value(&b)`는 `b.cmp_value(&a)`의 반대다.
+
+### 3.4 계산과 결과의 자릿수
+
+계산은 정확하거나 오류다. 반올림하지 않는다. 결과의 자릿수는 규칙으로 정해진다. 손으로 쓴 기준 파일이 결과의 철자를 적기 때문이다.
+
+| 연산 | 결과의 scale | 오류 |
+|---|---|---|
+| `checked_add`, `checked_sub` | 두 scale 가운데 큰 쪽 | `Overflow` |
+| `checked_mul` | 두 scale의 합. 30을 넘으면 결과의 끝자리 0을 30 이하가 될 때까지 뗀다 | 0을 다 떼어도 30을 넘으면 `TooPrecise`. `Overflow` |
+| `checked_div` | 나뉘는 수의 scale 이상이면서 몫이 정확한 가장 작은 scale | 나누는 수가 0이면 `DivisionByZero`. 30 이하의 어느 scale에서도 몫이 정확하지 않으면 `Inexact`. `Overflow` |
+
+- 계산은 `i128`의 검사하는 연산(checked)으로 한다. 계산 도중의 값(scale을 맞춘 피연산자, 곱, 몫을 구하는 중간값)이 `i128`을 넘으면, 마지막 결과가 들어가더라도 `Overflow`다. 어느 입력이 중간값에서 넘는지는 구현의 시험이 정한다. 기준 파일은 그 경계에 기대지 않는다.
+- `Overflow`는 그 scale에서 결과의 mantissa가, 또는 위의 중간값이 `i128`에 들어가지 않는다는 뜻이다.
+- `Inexact`는 30 이하의 scale 안에 정확한 몫이 없다는 뜻이다: 몫이 끝나지 않는 소수이거나 30자리를 넘겨야 정확한 경우다.
+- 0으로 나누기는 `Inexact`가 아니고 따로 된 오류 `DivisionByZero`다. 나뉘는 수가 0이어도 그렇다(`0 / 0`).
+
+| 식 | 결과 |
+|---|---|
+| `0.1 + 0.2` | `0.3` |
+| `1 + 0.50` | `1.50` |
+| `12 - 0.5` | `11.5` |
+| `0.5 * 0.2` | `0.10` |
+| `1 / 4` | `0.25` |
+| `1.000 / 4` | `0.250` |
+| `6 / 3` | `2` |
+| `1 / 3` | `Inexact` |
+| `1 / 0` | `DivisionByZero` |
+
+## 4. 단위와 양
+
+### 4.1 차원과 단위
+
+- `Dimension`은 단위가 재는 것이다. 1단계는 일곱이다. 온도와 자료의 차원은 뒤의 계약이 더한다(12절). `#[non_exhaustive]`다.
+- `Unit`은 철자 하나다. `factor`는 그 단위의 수에 곱하면 그 차원의 기준 단위의 수가 되는 값이다.
+- 철자는 ASCII이고 대소문자를 가린다. 하나하나 나열한다. 접두어를 규칙으로 곱하지 않는다: `Ms`, `MV`는 없다.
+
+제품 단위 표. `UnitTable::product()`가 주고, `units()`는 이 순서다.
+
+| 차원 | 철자 (`factor`의 mantissa, scale) | 기준 단위 |
+|---|---|---|
+| `Voltage` | `uV` (1, 6), `mV` (1, 3), `V` (1, 0), `kV` (1000, 0) | `V` |
+| `Current` | `uA` (1, 6), `mA` (1, 3), `A` (1, 0) | `A` |
+| `Power` | `mW` (1, 3), `W` (1, 0), `kW` (1000, 0) | `W` |
+| `Resistance` | `mohm` (1, 3), `ohm` (1, 0), `kohm` (1000, 0), `Mohm` (1000000, 0) | `ohm` |
+| `Frequency` | `Hz` (1, 0), `kHz` (1000, 0), `MHz` (1000000, 0), `GHz` (1000000000, 0) | `Hz` |
+| `Duration` | `ns` (1, 9), `us` (1, 6), `ms` (1, 3), `s` (1, 0), `min` (60, 0), `h` (3600, 0) | `s` |
+| `Ratio` | `%` (1, 2), `ppm` (1, 6) | 단위 없는 수 |
+
+- `factor`의 철자도 계약이다. `Unit`의 `==`가 `factor`를 철자로 견주기 때문이다.
+- `lookup(symbol)`은 철자가 정확히 같은 단위다. 없으면 `None`이다.
+- 표를 만드는 공개 길은 `product()`뿐이다. 팩의 단위는 뒤의 계약이 더한다.
+
+### 4.2 양
+
+- `Quantity`는 수와 단위다. 단위 없는 양은 없다. 기본 단위도 없다.
+- `==`는 수의 철자와 단위가 모두 같을 때 참이다. `1 V == 1000 mV`는 거짓이고 `12 V == 12.0 V`도 거짓이다. 크기의 비교는 `compare`다.
+- 필드는 공개다. 값과 단위를 그대로 짝지을 뿐이고 확인하는 것이 없다.
+
+### 4.3 양의 글 표현
+
+`Quantity::parse(text, units)`는 `12 V`와 `12V`를 둘 다 받는다. 글을 앞에서부터 셋으로 나눈다.
+
+1. 수 부분: 글의 맨 앞에서 `+`, `-`, 숫자, `.`이 이어지는 가장 긴 구간. `Decimal::parse`로 읽는다. 오류는 `Number(그 오류)`다. 수 부분이 글의 맨 앞이므로 `Syntax`의 `at`은 글에서의 위치다.
+2. 공백: U+0020이 0개 이상.
+3. 단위 부분: 그다음에서 U+0020이 아닌 바이트가 이어지는 가장 긴 구간. 비어 있으면 `UnitMissing`이다. `units`에 그 철자가 없으면 `UnitUnknown { symbol }`이고 `symbol`은 쓴 그대로다.
+
+단위 부분 뒤에 무엇이든 남으면 `Trailing { at }`이다. `at`은 단위 부분 바로 다음 바이트의 위치다. 오류는 위의 순서로 본다: 수, 단위 없음, 모르는 단위, 남은 글.
+
+| 글 | 결과 |
+|---|---|
+| `12 V`, `12V` | 12 `V` |
+| `0.25 A` | 0.25 `A` |
+| `100  ms` | 100 `ms` |
+| `12`, `12 ` | `UnitMissing` |
+| `V`, ` 12 V` | `Number(Syntax { at: 0 })` |
+| `1.5.2 V` | `Number(Syntax { at: 3 })` |
+| `12 Ms` | `UnitUnknown { symbol: "Ms" }` |
+| `1e3 V` | `UnitUnknown { symbol: "e3" }` |
+| `12 V x`, `12 V ` | `Trailing { at: 4 }` |
+
+`Display`(S1-2가 더한다)의 출력은 `<수의 출력> <철자>`다. 사이는 U+0020 하나다(설계 6.3절의 띄운 표준 표기). 표준 철자의 양을 읽어 출력하면 같은 글이다.
+
+### 4.4 양의 계산
+
+`value`를 v, 단위의 `factor`를 f로 적는다. 곱과 몫은 정확한 수로 따진다. 계산 도중의 값은 3.4절과 같이 `i128`의 검사하는 연산으로 구하고, 넘으면 `Number(Overflow)`다.
+
+| 함수 | 결과 | 오류 |
+|---|---|---|
+| `to_base()` | 기준 단위의 수 v × f. scale은 v의 scale 이상이면서 그 수가 정확한 가장 작은 값 | `Number(Inexact)`, `Number(Overflow)` |
+| `convert(to)` | 단위가 `to`이고 수가 v × f ÷ `to.factor`인 양. scale은 v의 scale 이상이면서 그 수가 정확한 가장 작은 값 | 차원이 다르면 `DimensionMismatch`. `to.factor`가 0이면 `Number(DivisionByZero)`. `Number(Inexact)`, `Number(Overflow)` |
+| `compare(other)` | 두 양을 기준 단위로 본 수의 순서 | 차원이 다르면 `DimensionMismatch`. `to_base`의 오류 |
+| `checked_add(other)`, `checked_sub(other)` | `other`를 `self`의 단위로 `convert`한 뒤 수를 더하거나 뺀 양. 단위는 `self`의 것 | 차원이 다르면 `DimensionMismatch`. `convert`와 수 계산의 오류는 `Number(..)` |
+| `to_nanos()` | 시간의 양을 ns로 센 값 | `Duration`이 아니면 `DimensionMismatch`. ns의 정수배가 아니면 `Number(Inexact)`. 0 이상 `u64::MAX` 이하가 아니면 `Number(Overflow)` |
+
+- `DimensionMismatch { left, right }`의 `left`는 `self`의 차원이다. `right`는 상대(`other`나 `to`)의 차원이고, `to_nanos`에서는 `Dimension::Duration`이다.
+- 차원이 다른 비교는 오류다. 거짓이나 어떤 순서로 답하지 않는다.
+- 정확하지 않은 변환은 오류다. 가까운 값으로 답하지 않는다.
+- 제품 단위 표에는 `factor`가 0인 단위가 없다. 그러나 `Unit`의 필드는 공개라 그런 단위를 손으로 만들 수 있다. 그런 단위로(`to`로) `convert`하면 `Number(DivisionByZero)`다. 3.4절의 0으로 나누기와 같은 갈래이고 `Number(Inexact)`가 아니다. `self`의 단위로 `convert`하는 `checked_add`와 `checked_sub`도 `self`의 `factor`가 0이면 그렇다.
+- `to_nanos`는 정수배가 아닌 것을 먼저 본다. 음의 시간은 `Number(Overflow)`다.
+
+| 식 | 결과 |
+|---|---|
+| `250 mA`를 `A`로 | `0.25 A` |
+| `12.0 V`를 `mV`로 | `12000.0 mV` |
+| `1500 mV`를 `V`로 | `1.5 V` |
+| `0 A` + `250 mA` | `0.25 A` |
+| `12 V` - `500 mV` | `11.5 V` |
+| `250 mA`의 `to_base` | `0.25` |
+| `5 min`의 `to_base` | `300` |
+| `50 %`의 `to_base` | `0.5` |
+| `1 V`와 `1000 mV`의 `compare` | `Equal` |
+| `12 V`와 `2 A`의 `compare` | `DimensionMismatch { left: Voltage, right: Current }` |
+| `100 ms`의 `to_nanos` | `Nanos(100000000)` |
+| `1.5 ms`의 `to_nanos` | `Nanos(1500000)` |
+| `0.5 ns`의 `to_nanos` | `Number(Inexact)` |
+| `12 V`의 `to_nanos` | `DimensionMismatch { left: Voltage, right: Duration }` |
+
+## 5. 이름과 타입 id
+
+- `Name`은 `[A-Za-z_][A-Za-z0-9_]*`다. ASCII이고 대소문자를 가린다(`KL30`과 `kl30`은 다른 이름이다). `new`는 글이 이 모양이 아니면 `None`이다. 글을 고치지 않는다.
+- `TypeName`은 이름 하나, 또는 이름 여럿을 점 하나씩으로 이은 것이다(`supply`, `acme.chamber`). 점 앞은 팩의 이름공간이고 계약 24부터 쓴다. 빈 조각이 있으면 `None`이다.
+- `TypeId`의 글 표현은 `<이름>@<major>`다(`supply@1`). `major`는 부호와 앞자리 0이 없는 십진수다(0은 `0`). `u32`에 들어가야 한다.
+- `TypeId::parse`는 그 글 표현 하나만 읽는다. `supply`, `supply@`, `supply@01`, `supply@+1`, `supply@1 `는 `None`이다.
+- `Display`(S1-2가 더한다)의 출력은 `<이름>@<major>`다. `parse`가 `Some(id)`를 주는 글은 `id`의 출력과 같은 글뿐이다.
+- `Name`과 `TypeName`의 순서(`Ord`)는 글의 바이트 순서다. `TypeId`는 이름을 먼저 보고, 이름이 같으면 `major`를 수로 본다. 순서는 정렬과 맵의 키에 쓰는 것이고 다른 뜻이 없다.
+
+## 6. 값과 값 타입
+
+- `ValueType`은 인자, 읽기의 필드, 쌍둥이 변수에 선언된 타입이다. 시간은 `Quantity(Dimension::Duration)`이다. `Enum`의 낱말은 선언한 순서다.
+- `Value`는 값 하나다. 값은 자기 `ValueType`을 갖고 다니지 않는다. 선언을 가진 쪽이 값을 선언에 대어 본다.
+- `Value::Word`는 열거 낱말이다. 제품은 낱말에서 뜻을 읽지 않는다(`unknown`이라는 낱말도 그렇다).
+- `Value::Quantity`의 같음은 양의 같음이다(4.2절): 철자로 견준다.
+- 둘 다 `#[non_exhaustive]`다. 바이트, 주소, 경로, 이미지, 역할의 타입은 뒤의 계약이 더한다(12절).
+
+## 7. 라벨
+
+철자 표는 닫혀 있다. `parse`는 `as_str`이 주는 글만 안다. 대소문자가 다르거나 앞뒤에 공백이 붙은 글은 `None`이다. 가까운 값으로 바꾸지 않는다. 이 버전이 모르는 철자를 원문과 함께 보존하는 것은 그 글을 받은 쪽의 일이다(`quality-rules.md` FB-2).
+
+| 열거 | 갈래와 철자 |
+|---|---|
+| `EffectClass` | `Observe` `observe`, `Setpoint` `setpoint`, `Stimulate` `stimulate`, `Energize` `energize`, `DeEnergize` `de_energize`, `Destructive` `destructive`, `Unguarded` `unguarded` |
+| `Origin`(출처) | `Commanded` `commanded`, `Acknowledged` `acknowledged`, `CommandedUnconfirmed` `commanded_unconfirmed`, `SetpointReadback` `setpoint_readback`, `Measured` `measured`, `Unknown` `unknown` |
+| `Source`(원천) | `Simulated` `simulated`, `Bench` `bench` |
+| `ClockName` | `Engine` `engine`, `Adapter` `adapter`, `Device` `device`, `Virtual` `virtual` |
+| `VerdictKind` | `Pass` `pass`, `Fail` `fail`, `Inconclusive` `inconclusive`, `NotEvaluated` `not_evaluated`, `Error` `error`, `Skipped` `skipped`, `Aborted` `aborted`, `NoVerdict` `no_verdict` |
+| `InconclusiveReason` | `PausedInWindow` `paused_in_window`, `NoSample` `no_sample`, `EdgeStraddle` `edge_straddle`, `ObservationGap` `observation_gap`, `TooFewSamples` `too_few_samples`, `WeakOrigin` `weak_origin` |
+| `NotEvaluatedReason` | `EarlierFailure` `earlier_failure`, `EarlierError` `earlier_error` |
+| `SkipReason` | `NotApplicable` `not_applicable`, `FeatureMissing` `feature_missing` |
+| `Severity` | `Error` `error`, `Warning` `warning`, `Unresolved` `unresolved` |
+| `Layer` | `Syntax` `syntax`, `Structure` `structure`, `Binding` `binding` |
+
+설계의 낱말과 대응:
+
+| 열거 | 설계의 낱말 (갈래 순서대로) |
+|---|---|
+| `Origin` | 지령, 응답 확인, 지령(미확인), 설정값 되읽기, 측정, 알 수 없음 |
+| `Source` | 시뮬레이션, 벤치 드라이버 |
+| `ClockName` | 엔진, 어댑터, 장비, 가상 |
+| `VerdictKind` | 통과, 실패, 판정 불가, 미평가, 오류, 건너뜀, 중단, 판정 없음 |
+| `InconclusiveReason` | 창 안에서 일시 정지, 표본 없음, 가장자리에 걸침, 관측 공백, 표본 부족, 약한 근거 |
+
+### 7.1 출처
+
+- `Source`(원천)는 호스트만 적는다. 팩이 말한 것으로 정하지 않는다.
+- 출처의 순서: `unknown` < `commanded_unconfirmed` < `commanded` < `acknowledged` < `setpoint_readback` < `measured`.
+- `rank()`는 이 순서의 자리다: `Unknown` 0, `CommandedUnconfirmed` 1, `Commanded` 2, `Acknowledged` 3, `SetpointReadback` 4, `Measured` 5. "어댑터는 낮출 수만 있다"를 볼 때 쓴다. 수는 견주는 데만 쓴다. 저장하거나 전송하지 않는다.
+- `is_weak()`는 `Unknown`과 `CommandedUnconfirmed`에서 참이다. 약한 출처의 값에 건 조건은 참도 거짓도 아니다.
+- 타입의 상한보다 높게 보고된 출처를 이 크레이트는 낮추지 않는다. 그것을 어떻게 다루는지는 계약 21이 정한다.
+
+### 7.2 판정
+
+- `Verdict`는 이유를 품는다. `VerdictKind`는 이유를 뺀 여덟 낱말이다. 기록은 낱말과 이유를 두 멤버로 쓴다.
+- `kind()`는 낱말이다. `reason()`은 이유의 철자이고, 이유가 있는 셋(`Inconclusive`, `NotEvaluated`, `Skipped`)에서만 `Some`이다.
+- `from_parts(kind, reason)`는 `kind()`와 `reason()`의 역이다.
+
+  | `kind` | `reason` | 결과 |
+  |---|---|---|
+  | `Pass`, `Fail`, `Error`, `Aborted`, `NoVerdict` | `None` | 그 판정 |
+  | 위 다섯 | `Some(..)` | `None`. 이유를 버리고 판정을 만들지 않는다 |
+  | `Inconclusive`, `NotEvaluated`, `Skipped` | `Some(그 낱말의 이유 철자)` | 그 판정 |
+  | 위 셋 | `None`, 또는 그 낱말의 이유가 아닌 글 | `None`. 이유를 지어내지 않는다 |
+
+- `weight()`는 부모가 자식 가운데 가장 무거운 판정을 따를 때의 무게다: `Pass` 1, `Inconclusive` 2, `Fail` 3, `Error` 4, `Aborted` 5. 이유는 무게를 바꾸지 않는다. 수는 견주는 데만 쓴다.
+- `NotEvaluated`, `Skipped`, `NoVerdict`의 무게는 `None`이다. 무게 없는 것은 0이 아니다. 가장 무거운 것을 고를 때 끼지 않는다.
+- `NoVerdict`는 끝까지 돌았지만 판정 줄이 없는 테스트의 판정이다. `Pass`가 아니고 `Pass`로 바뀌지 않는다.
+- 접기의 규칙(어느 줄이 테스트의 판정에 드는지, 종료 코드)은 이 크레이트에 없다. 계약 19의 것이다.
+
+## 8. 시각, 다이제스트, 단계 참조
+
+### 8.1 시각
+
+- `Nanos`는 이름 붙은 시계의 시각이고 단위는 ns다. 엔진 시계와 가상 시계는 실행의 시작이 0이다.
+- 시각은 시계 이름(`ClockName`)과 함께여야 뜻이 있다. 이 타입들은 수만 갖고, 그것을 담는 쪽이 시계 이름을 함께 갖는다.
+- `TimeSpan`은 양 끝을 아는 구간이다(창, 호출을 보낸 때부터 응답까지). `start <= end`다. 필드가 공개이므로 만드는 쪽이 지킨다.
+- `TimeInterval`은 일이 일어난 때를 경계로 적은 것이다. `earliest`가 `None`이면 "이른 쪽 경계 알 수 없음"이다. `None`은 0이 아니고 `latest`도 아니다. 이른 쪽 경계를 모르는 구간은 어느 창 안에도 들지 않는다.
+
+### 8.2 다이제스트
+
+- 글 표현은 `sha256:` 다음에 소문자 16진수 64자다.
+- `new`는 모양만 본다. 모양이 다르면 `None`이다. `hex()`는 64자, `as_str()`은 글 전체다.
+- 순수 계층은 다이제스트를 견주고, 담고, 출력한다. 계산하지 않는다. 계산은 `hbs_files`뿐이다.
+- `Digest` 값이 있다는 것은 누가 그것을 바이트와 대조했다는 뜻이 아니다.
+
+### 8.3 단계 참조
+
+- `StepRef`는 프로세스 사이와 기록에서 계획 노드 하나를 가리키는 이름이다.
+- `input`은 그 줄이 든 파일의 다이제스트, `line`은 1부터 세는 물리 줄 번호, `path`는 바깥에서 안으로 적은 범위들이다.
+- `ScopeSeg`의 글 표현은 `file`, `test:<k>`, `setup`, `teardown`이다. `<k>`는 그 파일에서 테스트의 1부터 세는 순번이고, 부호와 앞자리 0이 없는 십진수다.
+- `as_text`와 `parse`는 서로 역이다. `parse(t)`가 `Some(s)`이면 `s.as_text() == t`다.
+- `parse`는 모양만 본다. 그 순번의 테스트가 있는지는 보지 않는다. `test:0`은 읽히지만 어느 테스트도 가리키지 않는다.
+- 본문의 줄은 `path`에 `setup`이나 `teardown` 조각이 없다. step, 그룹, 반복의 조각은 계약 25가 더한다(`#[non_exhaustive]`).
+
+## 9. 주석, 진단, 두 운반 타입
+
+### 9.1 `LimitNote`와 `Detail`
+
+- `LimitNote`는 값 하나를 한계 하나에 댄 것이다. 정적 진단(`limit-exceeded`), 실행 중의 거부, "정격 하한 미만" 주석이 이 모양 하나를 쓴다. 그래서 셋이 한계와 값의 출처를 같은 방식으로 부른다.
+
+  | 필드 | 내용 |
+  |---|---|
+  | `limit` | 한계의 이름: DUT 프로필에서 그 한계를 정한 경로(`rail.vbat.max`) |
+  | `limit_kind` | 타입이 선언한 한계 종류(`voltage`) |
+  | `bound` | 한계의 값 |
+  | `got` | 거기에 댄 값 |
+  | `from` | 값이 온 곳: `arg:<인자 이름>`, 또는 `역할.읽기.필드` |
+
+- `Detail`은 상대가 한 말을 그대로 둔 것이다. `kind`는 전송의 철자이거나 호스트의 고정 낱말이고, `text`는 원문 발췌다. 아래쪽 어디서도 둘에서 뜻을 읽지 않는다. `text`가 `None`인 것과 빈 글인 것은 다르다.
+
+### 9.2 진단
+
+- `Diagnostic`은 문서 하나의 바이트 범위 하나에 대한 지적 하나다.
+- `kind`는 고정된 이름이다(`unit-missing`). 이름은 그 종류를 내는 크레이트의 계약이 정한다. 이 크레이트는 이름을 하나도 정하지 않는다.
+- `severity`: `Error`, `Warning`, `Unresolved`. "풀리지 않음"은 별도의 심각도다. `layer`: `Syntax`(구문), `Structure`(구조), `Binding`(결합).
+- `data`는 타입 있는 덧붙임이다. `None`이거나 `Limit(LimitNote)`다.
+- `==`는 `severity`, `layer`, `kind`, `range`, `data`를 견준다. `message`는 견주지 않는다. 그래서 시험과 기준 계획이 문구에 기대지 않는다.
+- `range`는 그것을 낸 문서 스냅샷에서만 뜻이 있다(`hbs_text.md`).
+- 파일 이름, 줄, 칸은 여기에 없다. 문서를 가진 쪽이 `range`에서 낸다.
+
+### 9.3 `Decoded<T>`와 `Spanned<T>`
+
+- `Decoded<T>`는 트리를 타입 있는 모델로 복호한 결과다. `value`가 `None`이면 모델이 없다. 어떤 진단이 `value`를 `None`으로 만드는지는 복호기의 계약이 정한다(계약 16, 17).
+- `Spanned<T>`는 값과 그것을 읽은 범위다.
+
+## 10. 트리와 범위 규칙
+
+`Tree`는 TOML 문서 하나를 표, 배열, 스칼라로 옮긴 것이다. 키와 값마다 문서에서의 바이트 범위가 있다. `hbs_files`가 만들고(`parse_toml`) 순수 크레이트가 복호한다. 복호와 진단을 IO 없이 시험하려는 것이고, 2단계의 폼 편집이 이 범위를 패치한다.
+
+- `TreeEntry::key`는 키 자체다(따옴표 없이). `key_range`는 키가 쓰인 글이다.
+- `TreeKind`: `Text`는 읽은 글, `Integer`는 정수, `Bool`은 참거짓이다. `Other { raw }`는 그 밖의 스칼라(부동소수, 날짜)이고 `raw`는 쓴 그대로다. 수로 바꾸지 않는다.
+- 한 표에 같은 키가 둘 있는 `Tree`는 없다. 그런 문서는 `hbs_files`가 거절한다.
+- 표가 값일 때 `TreeValue::range`와 그 안의 `TreeTable::range`는 같다.
+- `get(key)`는 그 표에서 키가 정확히 같은 항목이다. 아래의 표를 뒤지지 않는다.
+
+범위 규칙은 TOML 구성마다 하나다.
+
+| # | 구성 | 범위 |
+|---|---|---|
+| 1 | 키 | 키가 쓰인 글. 따옴표를 포함한다. 점 키와 점 머리는 조각마다 항목 하나이고, 조각의 `key_range`는 그 조각의 글이다 |
+| 2 | 스칼라 값 | 토큰 전체. 따옴표를 포함한다 |
+| 3 | 인라인 표, 배열 | `{`부터 `}`까지, `[`부터 `]`까지. 안의 것은 1~3을 따른다 |
+| 4 | 머리 표 `[a.b]` | 머리의 `[`부터 `]`까지. 그 아래의 줄은 들지 않는다 |
+| 5 | 머리나 점 키에서 부모로만 있는 표 | 그 키 조각이 처음 나온 곳의 범위 |
+| 6 | 표 배열 `[[rule]]` | 배열의 범위는 첫 머리의 `[[`부터 `]]`까지. 원소는 표이고 범위는 자기 머리다 |
+| 7 | 뿌리 표 | 문서 전체. BOM이 있으면 그것도 든다 |
+| 8 | 항목의 순서 | 그 키가 파일에 처음 나온 순서 |
+
+규칙을 겹쳐 읽는 곳:
+
+- 같은 키 조각이 여러 번 쓰이면(`[a.x]`와 `[a.y]`의 `a`) 항목은 하나이고, `key_range`는 처음 쓰인 곳이다.
+- 부모로만 있던 표가 나중에 자기 머리를 얻으면(`[a.x]` 뒤의 `[a]`) 표의 범위는 규칙 4의 자기 머리다. `key_range`는 처음 쓰인 곳 그대로다.
+- 표 배열의 원소 아래에 쓴 머리(`[[r]]` 뒤의 `[r.s]`)는 그 배열의 마지막 원소에 든다.
+
+바이트 수준의 예. 범위는 `시작..끝`이고 끝은 포함하지 않는다. `␊`는 LF다.
+
+**규칙 1, 2, 7.** `name = "board_a"␊` (17바이트)
+
+| 것 | 범위 | 값 |
+|---|---|---|
+| 뿌리 표 | `0..17` | |
+| 키 `name` | `0..4` | |
+| 값 | `7..16` | `Text("board_a")`. 범위는 따옴표까지다 |
+
+**규칙 1, 따옴표 키.** `"a b" = true␊` (13바이트): 키는 `a b`, `key_range`는 `0..5`, 값은 `8..12`.
+
+**규칙 1과 5, 점 키.** `a.b = 1␊a.c = 2␊` (16바이트)
+
+| 것 | 범위 |
+|---|---|
+| 뿌리의 항목 `a` | `key_range` `0..1`. 값은 표이고 범위는 `0..1`(규칙 5) |
+| `a`의 항목 `b` | `key_range` `2..3`, 값 `6..7` |
+| `a`의 항목 `c` | `key_range` `10..11`, 값 `14..15` |
+
+**규칙 3.** `p = { x = 1, y = [2, 3] }␊` (26바이트)
+
+| 것 | 범위 |
+|---|---|
+| 키 `p` | `0..1` |
+| 인라인 표 | `4..25` |
+| 키 `x`, 값 `1` | `6..7`, `10..11` |
+| 키 `y`, 배열 | `13..14`, `17..23` |
+| 배열의 원소 `2`, `3` | `18..19`, `21..22` |
+
+**규칙 4와 5.** `[rail.vbat]␊max = "16 V"␊` (25바이트)
+
+| 것 | 범위 |
+|---|---|
+| 뿌리의 항목 `rail` | `key_range` `1..5`. 값은 표이고 범위는 `1..5`(규칙 5) |
+| `rail`의 항목 `vbat` | `key_range` `6..10`. 값은 표이고 범위는 `0..11`(규칙 4) |
+| `vbat`의 항목 `max` | `key_range` `12..15`, 값 `18..24` |
+
+**규칙 6.** `[[rule]]␊after = "300 ms"␊[[rule]]␊after = "1 s"␊` (49바이트)
+
+| 것 | 범위 |
+|---|---|
+| 뿌리의 항목 `rule` | `key_range` `2..6`. 값은 배열이고 범위는 `0..8` |
+| 첫 원소 | 표, 범위 `0..8`. 항목 `after`: `key_range` `9..14`, 값 `17..25` |
+| 둘째 원소 | 표, 범위 `26..34`. 항목 `after`: `key_range` `35..40`, 값 `43..48` |
+
+**규칙 8, 그리고 자기 머리를 얻은 부모.** `[a.x]␊[b]␊[a.y]␊[a]␊k = 1␊` (26바이트)
+
+| 것 | 범위 |
+|---|---|
+| 뿌리의 항목 순서 | `a`, `b`. `[a.y]`가 `[b]` 뒤에 쓰였어도 `a`가 먼저다 |
+| 항목 `a` | `key_range` `1..2`(처음 쓰인 `[a.x]` 안). 값은 표이고 범위는 `16..19`(자기 머리 `[a]`) |
+| `a`의 항목 순서 | `x`(표 `0..5`), `y`(표 `10..15`), `k`(값 `24..25`) |
+| 항목 `b` | `key_range` `7..8`. 값은 표이고 범위는 `6..9` |
+
+`[a]` 줄이 없는 앞의 세 줄만이면 `a`의 표 범위는 `1..2`다(규칙 5).
+
+## 11. 호출자가 가정하면 안 되는 것
+
+- `Decimal`의 `==`가 수의 같음이다. 수는 `cmp_value`로 견준다.
+- `Decimal`이 0의 부호나 `0x`·`_`가 든 철자를 기억한다. 그것은 토큰의 글에 있다.
+- `Value`가 자기 타입을 안다.
+- `Digest`를 누가 검증했다.
+- `StepRef`가 지금 문서에서 풀린다. `ScopeSeg::Test`의 순번에 해당하는 테스트가 있다.
+- 열거 낱말(`Value::Word`)에 제품이 아는 뜻이 있다.
+- `Origin::rank`와 `Verdict::weight`의 수가 견주기 말고 다른 뜻을 가진다.
+- `Quantity`나 `Unit`의 필드가 서로 맞는지 누가 확인했다. `TimeSpan`의 `start <= end`도 그렇다.
+- 정확한 결과가 `i128`에 들어가면 계산이 언제나 성공한다. 계산 도중의 값이 넘으면 결과가 들어가더라도 `Overflow`다(3.4절). 어느 입력이 그 경계에 걸리는지는 이 계약이 적지 않는다.
+- `Debug` 출력의 모양.
+- `UnitTable::lookup`과 `TreeTable::get`의 비용. 이 계약은 정하지 않는다.
+- `Diagnostic`의 `message`가 같다. 문구는 사람이 읽는 것이고 바뀔 수 있다.
+- `TreeBuilder`가 TOML을 읽는다(13.2절).
+
+## 12. 이 단계에 없는 것
+
+| 없는 것 | 어디서 오나 |
+|---|---|
+| `Decimal`과 `Quantity`의 해석, 계산, 변환의 본문. `Display` 셋 | 구현 꾸러미 S1-2(1단계 물결 1). 마지막 본문과 함께 `NotInThisStage`가 없어진다 |
+| 온도와 자료의 단위(`degC K bit byte kB MB bps kbps Mbps`)와 그 열린 물음(`kB`의 배율, `degC`의 덧셈) | 계약 24가 계약 14를 넓힌다(꾸러미 S1-C의 결정 OD-20, OD-42) |
+| 팩이 더하는 단위 | 계약 24, 26 |
+| 값 타입 `bytes address path image role`, 허용 오차 `+-`의 계산 | 계약 22가 계약 14를 넓힌다(OD-42) |
+| step, 그룹, 반복의 `ScopeSeg` | 계약 25 |
+| `Dimension`의 철자 | 정해진 것이 없다. 필요해지면 계약 변경으로 더한다 |
+| 오류 열거의 `Display`와 `std::error::Error` 구현 | 오지 않는다(2절). 사용자가 보는 글은 계약 21의 `hbs_cli.md`가 가진다 |
+
+## 13. fixture
+
+cargo 기능 `fixtures` 뒤의 `hbs_schema::fixtures`다. 손으로 만든 값만 돌려준다. 수와 양을 글에서 읽지 않는다.
+
+### 13.1 값 도우미
+
+모두 실패하지 않는다. 만들 수 없는 것을 받으면 도우미 이름과 틀린 것을 적은 `panic!`으로 알린다.
+
+| 도우미 | 돌려주는 것 | `panic!` |
+|---|---|---|
+| `decimal(mantissa: i128, scale: u8) -> Decimal` | `mantissa / 10^scale`. `decimal(25, 2)`는 `0.25` | `scale`이 30을 넘는다 |
+| `unit(symbol: &str) -> Unit` | 제품 표의 그 단위 | 제품 표에 없는 철자 |
+| `volts(mantissa, scale) -> Quantity` | `V`의 양. `volts(12, 0)`은 `12 V` | `decimal`과 같다 |
+| `amps(mantissa, scale) -> Quantity` | `A`의 양. `amps(25, 2)`는 `0.25 A` | 같다 |
+| `millis(mantissa, scale) -> Quantity` | `ms`의 양. `millis(100, 0)`은 `100 ms` | 같다 |
+| `seconds(mantissa, scale) -> Quantity` | `s`의 양 | 같다 |
+| `name(text: &str) -> Name` | 그 이름 | 이름이 아닌 글 |
+| `type_id(text_name: &str, major: u32) -> TypeId` | `<text_name>@<major>` | 타입 이름이 아닌 글 |
+| `digest(fill: char) -> Digest` | `sha256:`과 `fill` 64개. 어느 바이트의 것도 아님이 보이는 가짜다 | 소문자 16진수가 아닌 글자 |
+| `step(input: &Digest, line: u32, path: &[ScopeSeg]) -> StepRef` | 그 단계 참조 | 없다 |
+| `limit_note(limit: &str, limit_kind: &str, bound: Quantity, got: Quantity, from: &str) -> LimitNote` | 그 주석 | 한계 종류가 이름이 아니다 |
+
+다른 단위의 양은 구조체로 쓴다: `Quantity { value: decimal(250, 0), unit: unit("mA") }`.
+
+### 13.2 `TreeBuilder`
+
+원문 글 위에 `Tree`를 손으로 짓는다. 10절의 범위 규칙 여덟을 그대로 적용한다. 계약 16과 17의 트리 fixture, 그리고 `hbs_files`의 시험이 쓴다.
+
+```rust
+pub struct TreeBuilder<'a> { /* 비공개 */ }
+impl<'a> TreeBuilder<'a> {
+    pub fn new(fixture: &'a str, text: &'a str) -> TreeBuilder<'a>;
+    pub fn pair(self, key: &str, item: TreeItem) -> TreeBuilder<'a>;            // key = value
+    pub fn dotted(self, keys: &[&str], item: TreeItem) -> TreeBuilder<'a>;      // a.b = value
+    pub fn header(self, path: &[&str]) -> TreeBuilder<'a>;                      // [a.b]
+    pub fn array_header(self, path: &[&str]) -> TreeBuilder<'a>;                // [[a.b]]
+    pub fn finish(self) -> Tree;
+}
+pub struct TreeItem { /* 비공개 */ }                                             // Clone, Debug
+impl TreeItem {
+    pub fn text(value: &str) -> TreeItem;                       // "value": 탈출 없는 큰따옴표 글
+    pub fn text_as(written: &str, value: &str) -> TreeItem;     // 쓴 토큰과 읽은 글을 둘 다 준다
+    pub fn integer(value: i128) -> TreeItem;                    // 평범한 십진수
+    pub fn integer_as(written: &str, value: i128) -> TreeItem;  // +1, 1_000, 0x10
+    pub fn boolean(value: bool) -> TreeItem;
+    pub fn other(raw: &str) -> TreeItem;                        // 그 밖의 스칼라: 쓴 그대로
+    pub fn array(items: Vec<TreeItem>) -> TreeItem;
+    pub fn inline(members: Vec<(&str, TreeItem)>) -> TreeItem;
+    pub fn inline_dotted(members: Vec<(&[&str], TreeItem)>) -> TreeItem;
+}
+```
+
+쓰는 법. 호출의 순서가 파일의 순서다.
+
+```rust
+TreeBuilder::new("tree_example", TEXT)
+    .pair("schema", TreeItem::integer(1))
+    .pair("name", TreeItem::text("board_x"))
+    .header(&["rail", "vbat"])
+    .pair("nominal", TreeItem::text("12 V"))
+    .array_header(&["rule"])
+    .pair("when", TreeItem::array(vec![TreeItem::text("main.output == on")]))
+    .pair("draw", TreeItem::inline(vec![("role", TreeItem::text("main"))]))
+    .finish()
+```
+
+- **TOML 해석기가 아니다.** 빌더는 스스로 아무것도 찾지 못한다. fixture를 쓰는 사람이 머리, 키, 값을 파일 순서대로 전부 선언한다. 빌더는 글을 한 번 지나가면서, 선언한 토큰이 그 자리에 있는지 확인하고 그 바이트 범위를 가져온다. 값의 종류와 내용은 선언한 것이다. 글에서 읽지 않는다.
+- 빌더가 아는 표기는 토큰 사이의 구두점(`=`, `.`, `,`, 대괄호, 중괄호)과 토큰 사이에 올 수 있는 것(공백, 탭, 줄바꿈, `#` 주석, 문서 맨 앞의 BOM)뿐이다.
+- 키는 쓴 그대로 준다: 맨 키, 또는 따옴표까지 든 따옴표 키(`"\"a b\""`). `dotted`와 머리에서는 조각마다 하나씩 준다. 탈출이 든 따옴표 키는 다루지 않는다.
+- `pair`와 `dotted`는 지금의 표에 든다. 처음에는 뿌리이고, `header`나 `array_header` 뒤에는 그 표다. `array_header`는 부를 때마다 원소를 하나 더한다.
+- 값은 키와 같은 줄에 있어야 한다. 배열 안에서는 줄바꿈과 주석을 건너뛴다. 인라인 표 안에서는 건너뛰지 않는다.
+- `finish`는 글에 선언하지 않은 것이 남아 있으면 `panic!`한다. 그래서 여기서 지은 트리는 그 글의 모든 키와 값을 빠짐없이 담는다. 주석과 빈 줄은 남은 것이 아니다.
+- 다음은 모두 `panic!`이다. 문구는 `new`에 준 fixture 이름으로 시작하고 토큰과 바이트 위치를 적는다.
+  - 선언한 토큰이 그 자리에 없다. 선언한 키나 값이 더 긴 토큰의 앞부분이다(`max_current`의 `max`).
+  - 한 표에 같은 키를 두 번 선언했다. 값인 키 아래로 점 키가 들어간다.
+  - 자기 머리가 있는 표에 머리를 또 선언했다. 표를 표 배열로, 표 배열을 표로 선언했다.
+- 빌더는 TOML이 맞는지 보지 않는다. 글이 올바른 TOML이라는 것은 `hbs_files`가 그 글을 읽어 같은 트리를 내는 시험이 확인한다.
+
+### 13.3 데이터 파일
+
+없다. 바이트가 중요한 사례(BOM, CRLF)는 시험 코드의 바이트 리터럴로 쓴다(`quality-rules.md` TS-8).
+
+## 14. 구현 꾸러미가 닫는 것
+
+S1-2가 읽는 계약 문서는 이것 하나다. ACC-1.2를 닫는다.
+
+- 해석과 출력의 왕복: 3.2절과 4.3절의 두 방향. 속성 시험으로 확인한다.
+- 차원의 성질: 차원이 다른 비교, 변환, 덧셈과 뺄셈은 오류다. 같은 차원 안에서 `compare`는 `convert`한 뒤의 비교와 같은 답이다.
+- 결과의 자릿수: 3.4절과 4.4절의 표에 든 사례를 그대로 시험한다.
+- "부동소수 없음"은 부동소수로 짠 구현이 틀리는 정확성 시험으로 닫는다: 값으로 `0.1 + 0.2`가 `0.3`과 같다, 소수점 뒤 28자리, 2^53을 넘는 mantissa, 4.4절의 변환 사례. 검토는 차이에서 부동소수 타입 이름을 찾는다.
+- 골격의 시험 가운데 `NotInThisStage`를 확인하는 넷(`tests/decimal/`의 둘, `tests/unit/`의 둘)은 본문을 채울 때 그 동작의 시험으로 바꾼다.
+- `src/fixtures/`는 고칠 수 없다. fixture가 부르는 것은 공개 표면뿐이다: `Decimal::from_parts`, `UnitTable::product`와 `lookup`, `Name::new`, `TypeName::new`, `Digest::new`, 그리고 트리 타입의 공개 필드.
+- `DiagnosticData`에는 clippy의 `large_enum_variant`를 이유와 함께 받아들인 표시가 있다. 계약이 `Limit(LimitNote)`를 평범한 데이터로 정했기 때문이다. 그대로 둔다.

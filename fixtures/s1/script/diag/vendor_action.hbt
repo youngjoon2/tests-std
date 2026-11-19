@@ -1,0 +1,7 @@
+uses supply main
+
+test Vendor action
+  main.acme.ramp rate=1V
+    within 1 s
+      expect main.output == on
+  main.on

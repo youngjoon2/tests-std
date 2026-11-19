@@ -1,0 +1,31 @@
+[package]
+name = "hbs_simhost"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "hbs-sim"
+path = "src/main.rs"
+
+[dependencies]
+hbs_text.workspace = true
+hbs_schema.workspace = true
+hbs_script.workspace = true
+hbs_catalog.workspace = true
+hbs_bench.workspace = true
+hbs_sim.workspace = true
+hbs_rpc.workspace = true
+hbs_wire.workspace = true
+hbs_files.workspace = true
+# block_on for the wait without a limit (docs/architecture/dependencies.md, the block_on exception).
+futures = { workspace = true, features = ["executor"] }
+
+[dev-dependencies]
+hbs_testkit.workspace = true
+hbs_catalog = { workspace = true, features = ["fixtures"] }
+hbs_bench = { workspace = true, features = ["fixtures"] }
+
+[lints]
+workspace = true

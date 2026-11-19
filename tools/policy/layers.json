@@ -38,10 +38,10 @@
     "hbs_text": { "layer": "pure" },
     "hbs_schema": { "layer": "pure" },
     "hbs_script": { "layer": "pure" },
-    "hbs_catalog": { "layer": "pure" },
-    "hbs_bench": { "layer": "pure" },
+    "hbs_catalog": { "layer": "pure", "extraDeps": ["hbs_script"] },
+    "hbs_bench": { "layer": "pure", "extraDeps": ["hbs_script"] },
     "hbs_plan": { "layer": "pure" },
-    "hbs_engine": { "layer": "pure" },
+    "hbs_engine": { "layer": "pure", "extraDeps": ["hbs_record", "hbs_sim"] },
     "hbs_record": { "layer": "pure" },
     "hbs_sim": { "layer": "pure" },
     "hbs_debug": { "layer": "pure" },
@@ -184,13 +184,13 @@
     },
     {
       "name": "knowledge",
-      "about": "Design 11 rule 7: the knowledge channel has no processes, no network and no writes. hbs_rpc is allowed for the server loop, not for launching (LaunchSpec, run, connect).",
+      "about": "Design 11 rule 7: the knowledge channel has no processes, no network and no writes. hbs_rpc is allowed for the server loop, not for launching (LaunchSpec, run, connect, connect_device).",
       "appliesTo": ["hbs_knowledge_mcp"],
       "except": [],
       "moduleImports": "resolve",
       "ffi": "allow",
       "paths": [
-        "std::process", "hbs_rpc::LaunchSpec", "hbs_rpc::run", "hbs_rpc::connect",
+        "std::process", "hbs_rpc::LaunchSpec", "hbs_rpc::run", "hbs_rpc::connect", "hbs_rpc::connect_device",
         "std::net", "std::os::windows::fs", "std::fs::write", "std::fs::OpenOptions",
         "std::fs::File::create", "std::fs::File::create_new", "std::fs::File::options",
         "std::fs::create_dir", "std::fs::create_dir_all", "std::fs::remove_file", "std::fs::remove_dir",
@@ -203,6 +203,6 @@
   ],
   "testBins": {
     "about": "Crates whose integration tests need executables of other workspace crates: { \"crate\": [\"package with the bin\"] }. The gate builds those bins before the tests.",
-    "map": {}
+    "map": { "hbs_cli": ["hbs_simhost", "hbs_testkit"] }
   }
 }

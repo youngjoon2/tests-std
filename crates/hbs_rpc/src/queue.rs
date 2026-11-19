@@ -1,4 +1,4 @@
-use crate::{Event, StderrLoss};
+use crate::{DropCount, Event, StderrLoss};
 use futures::Stream;
 use std::{
     collections::VecDeque,
@@ -24,6 +24,9 @@ struct State {
     items: VecDeque<Item>,
     pending_loss: StderrLoss,
     total_loss: StderrLoss,
+    // Contract 20 intake: items a device connection dropped. Nothing drops on
+    // a contract-10 connection, so there it stays zero.
+    total_dropped: DropCount,
     terminal: Option<Event>,
     closed: bool,
     terminal_delivered: bool,
@@ -56,6 +59,7 @@ pub(crate) fn channel() -> (Sender, Receiver) {
         items: VecDeque::new(),
         pending_loss: StderrLoss::default(),
         total_loss: StderrLoss::default(),
+        total_dropped: DropCount::default(),
         terminal: None,
         closed: false,
         terminal_delivered: false,
@@ -95,6 +99,9 @@ impl Sender {
     }
     pub(crate) fn stderr_loss(&self) -> StderrLoss {
         lock(&self.0).total_loss
+    }
+    pub(crate) fn dropped(&self) -> DropCount {
+        lock(&self.0).total_dropped
     }
     pub(crate) fn finish(&self, terminal: Event) {
         let mut state = lock(&self.0);

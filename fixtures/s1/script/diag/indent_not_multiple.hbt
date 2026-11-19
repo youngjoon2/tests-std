@@ -1,0 +1,7 @@
+uses supply main
+
+test Indentation that is not a multiple of the unit
+  main.set voltage=12V limit=2A
+   main.on
+     within 1 s
+  main.off

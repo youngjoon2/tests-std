@@ -1,0 +1,81 @@
+//! The fixed names of the decode kinds (the description document, decode kinds).
+
+use hbs_bench::BenchKind;
+
+/// Every kind with its name, written by hand from the description document.
+const KINDS: [(BenchKind, &str); 17] = [
+    (BenchKind::KeyUnknown, "key-unknown"),
+    (BenchKind::KeyMissing, "key-missing"),
+    (BenchKind::ValueType, "value-type"),
+    (BenchKind::SchemaUnknown, "schema-unknown"),
+    (BenchKind::NameInvalid, "name-invalid"),
+    (BenchKind::NameMismatch, "name-mismatch"),
+    (BenchKind::UnitMissing, "unit-missing"),
+    (BenchKind::UnitUnknown, "unit-unknown"),
+    (BenchKind::DimensionMismatch, "dimension-mismatch"),
+    (BenchKind::RailUnknown, "rail-unknown"),
+    (BenchKind::RailOrder, "rail-order"),
+    (BenchKind::ConditionInvalid, "condition-invalid"),
+    (BenchKind::OperandNotAllowed, "operand-not-allowed"),
+    (BenchKind::EffectMissing, "effect-missing"),
+    (BenchKind::SimModelMissing, "sim-model-missing"),
+    (BenchKind::NotSupportedYet, "not-supported-yet"),
+    (BenchKind::NotInThisStage, "not-in-this-stage"),
+];
+
+#[test]
+fn every_kind_has_its_fixed_name() {
+    for (kind, spelled) in KINDS {
+        assert_eq!(kind.as_str(), spelled, "{kind:?}");
+    }
+}
+
+#[test]
+fn no_two_kinds_share_a_name() {
+    for (index, (kind, _)) in KINDS.iter().enumerate() {
+        for (other, _) in &KINDS[index + 1..] {
+            assert_ne!(kind, other);
+            assert_ne!(kind.as_str(), other.as_str(), "{kind:?} and {other:?}");
+        }
+    }
+}
+
+/// The table above is every kind: a kind added without a row stops this match from
+/// compiling.
+#[test]
+fn the_table_holds_every_kind() {
+    for (kind, _) in KINDS {
+        match kind {
+            BenchKind::KeyUnknown
+            | BenchKind::KeyMissing
+            | BenchKind::ValueType
+            | BenchKind::SchemaUnknown
+            | BenchKind::NameInvalid
+            | BenchKind::NameMismatch
+            | BenchKind::UnitMissing
+            | BenchKind::UnitUnknown
+            | BenchKind::DimensionMismatch
+            | BenchKind::RailUnknown
+            | BenchKind::RailOrder
+            | BenchKind::ConditionInvalid
+            | BenchKind::OperandNotAllowed
+            | BenchKind::EffectMissing
+            | BenchKind::SimModelMissing
+            | BenchKind::NotSupportedYet
+            | BenchKind::NotInThisStage => {}
+        }
+    }
+}
+
+/// The boundary of the stage-1 subset has the one spelling every crate uses (plan C-7).
+#[test]
+fn the_subset_boundary_is_spelled_as_in_the_script_crate() {
+    assert_eq!(
+        BenchKind::NotSupportedYet.as_str(),
+        hbs_script::ScriptKind::NotSupportedYet.as_str()
+    );
+    assert_eq!(
+        BenchKind::NotInThisStage.as_str(),
+        hbs_script::ScriptKind::NotInThisStage.as_str()
+    );
+}

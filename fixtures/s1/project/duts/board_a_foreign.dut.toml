@@ -1,0 +1,13 @@
+schema = 1
+name = "board_a_foreign"
+sim = "board_a_foreign.sim.toml"
+
+[rail.vbat]
+nominal = "12 V"
+min = "6 V"
+max = "16 V"
+max_current = "3 A"
+
+[role.main]
+type = "supply"
+feeds = "vbat"

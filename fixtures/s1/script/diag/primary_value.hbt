@@ -1,0 +1,6 @@
+uses supply main
+
+test Unnamed leading value
+  main.set 12V limit=2A
+  main.set 12 V limit = 2 A
+  main.on fast

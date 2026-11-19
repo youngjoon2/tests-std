@@ -1,0 +1,22 @@
+[package]
+name = "hbs_sim"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+hbs_text.workspace = true
+hbs_schema.workspace = true
+hbs_script.workspace = true
+hbs_catalog.workspace = true
+hbs_bench.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+hbs_schema = { workspace = true, features = ["fixtures"] }
+hbs_catalog = { workspace = true, features = ["fixtures"] }
+hbs_bench = { workspace = true, features = ["fixtures"] }
+
+[lints]
+workspace = true

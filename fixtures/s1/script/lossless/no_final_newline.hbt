@@ -1,0 +1,7 @@
+uses supply main
+
+test Output switches on
+  main.on
+  wait 0.5 s
+  teardown
+    main.off

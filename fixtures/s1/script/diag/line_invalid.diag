@@ -1,0 +1,11 @@
+hbs-diag 1
+1:1 error syntax line-invalid 0..11
+2:1 error syntax line-invalid 12..34
+5:3 error syntax line-invalid 80..97
+6:3 error syntax line-invalid 100..123
+7:3 error syntax line-invalid 126..130
+8:3 error syntax line-invalid 133..151
+9:3 error syntax line-invalid 154..168
+10:3 error syntax line-invalid 171..192
+11:3 error syntax line-invalid 195..223
+12:3 error syntax line-invalid 226..238

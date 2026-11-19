@@ -1,0 +1,11 @@
+uses supply main
+
+tset Misspelled keyword on a head line
+  setup
+    main.set voltage=012V limit=2A
+     main.on
+  repeat 3
+    exqect main.output == on
+
+test Output switches off
+  main.off

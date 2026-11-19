@@ -1,0 +1,20 @@
+uses supply main
+uses acme.chamber box
+
+test Forms of HBT 1 outside the stage-1 subset
+  main.set
+    voltage=12V
+    limit=2A
+  main.set voltage=$dut.rail.vbat.nominal limit=2A
+  box.say text="BOOT OK" path='scripts/reset.cmm' data=hex"DE AD"
+  wait $settle
+  wait until main.output == on timeout 1 s
+  main.on
+    within 1 s
+      expect main.current in 0.1 A .. 0.5 A for 200 ms
+      expect main.voltage == 12 V +- 100 mV
+      expect box.line contains "BOOT OK"
+      expect box.line matches 'BOOT*'
+      expect box.frame id=0x123
+      expect call acme.adc_read ch=1 in 1.1 V .. 1.3 V
+      expect $v_fw == 3300 mV

@@ -1,0 +1,13 @@
+uses supply main
+
+test Output switches on
+  main.on
+
+test Output switches off
+  main.off
+
+test Output switches on
+  main.off
+
+test Output switches off
+  main.on

@@ -1,0 +1,15 @@
+hbs-diag 1
+2:1 error syntax not-supported-yet 17..38
+6:5 error syntax not-supported-yet 102..113
+7:5 error syntax not-supported-yet 118..126
+8:20 error syntax not-supported-yet 146..168
+9:16 error syntax not-supported-yet 193..202
+10:8 error syntax not-supported-yet 251..258
+11:3 error syntax not-supported-yet 261..301
+14:7 error syntax not-supported-yet 333..381
+15:7 error syntax not-supported-yet 388..425
+16:7 error syntax not-supported-yet 432..466
+17:7 error syntax not-supported-yet 473..504
+18:7 error syntax not-supported-yet 511..536
+19:7 error syntax not-supported-yet 543..591
+20:7 error syntax not-supported-yet 598..621

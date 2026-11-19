@@ -1,0 +1,4 @@
+[[rule]]
+when = ["main.output == on", "main.voltage >= 9 V"]
+after = "300 ms"
+draw = { role = "main", current = "250 mA" }

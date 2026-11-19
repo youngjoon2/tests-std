@@ -379,6 +379,9 @@ fn malformed_input_is_visible_and_connection_continues() {
             assert_eq!(error.kind, kind);
             assert!(!error.excerpt.is_empty());
         }
+        // Contract 20 amends "malformed input is not discarded" for device
+        // connections only: a `connect` connection delivered these and drops nothing.
+        assert_eq!(peer.conn().dropped(), DropCount::default());
         assert!(
             peer.conn()
                 .request("still-open", None)

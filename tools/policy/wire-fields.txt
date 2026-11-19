@@ -6,3 +6,23 @@
 # string literals and are not scanned: hand-written golden transcripts stay possible.
 #
 # The contract package that adds a protocol bundle to hbs_wire lists its field names here.
+
+# Protocol bundle A and the record core (stage 1, contracts 18 and 19): the distinctive names only.
+# Generic names (id, type, value, ...) also occur as other literals; they stay in hbs_wire by review
+# until the scan can tell field names from other literals.
+manifest_sha256
+deadline_ms
+delay_ms
+grace_ms
+to_ns
+delivered_through_ns
+started_utc
+input_digest
+sim_model
+limit_kind
+endpoints
+ratings
+stored
+refusal
+below_min
+exceeded
