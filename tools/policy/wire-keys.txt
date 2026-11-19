@@ -1,0 +1,22 @@
+# Wire field names refused only as JSON keys (design chapter 11, rule 5: transmitted field names
+# live only in hbs_wire).
+#
+# One entry per line; '#' starts a comment.
+#   <name>            a wire field name; it holds no white space, quote or backslash
+#   except <crate>    a workspace crate whose files are not checked against the names here
+# tools/gate.ps1 (stage 'scans') fails when a Rust string literal outside crates/hbs_wire/ (and
+# outside legacy/ and the excepted crates) holds one of these names as a JSON key: quoted ("name"
+# or \"name\") and followed by a colon, white space between them allowed (a JSON object assembled
+# by hand), or when a string literal that is the name is followed by the token ':' (a key in a
+# macro such as serde_json::json!). The bare word stays free: "id" or "type" alone is not refused,
+# so names that are also common words can be listed here. A name in wire-fields.txt is refused in
+# any literal it equals or holds quoted, in every crate but hbs_wire; listing it here too changes
+# nothing, and an exception here does not apply to that list.
+#
+# Fixture data files (.json, .jsonl, ...) are not Rust string literals and are not scanned.
+# The names are added after the contract of the protocol bundle that uses them is merged.
+
+# hbs_rpc is the transport layer: the JSON-RPC envelope and MCP fields it reads and writes (id,
+# code, message, name, version, ...) are its own vocabulary. Design 11 rule 5 is about the
+# protocol shape in hbs_wire, not the envelope (lead's decision in S1-T1).
+except hbs_rpc

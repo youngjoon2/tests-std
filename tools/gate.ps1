@@ -12,6 +12,10 @@
 # (layers: path packages and #[path]/include! targets; clippy: the compiler's dep-info). Clippy
 # runs twice: non-test targets with every relied-on lint forbidden (-F), then all targets with
 # the unwrap family denied (tests may allow it) and the disallowed-* lints still forbidden.
+# Fixture code (feature "fixtures", src\fixtures\) is reached only from tests\ and src\fixtures\,
+# no default feature, normal or build dependency or bin turns it on (layers), and full mode also
+# builds the executables with default features, judged by cargo's report of what it built (tests).
+# Paths and policy text are compared ordinally, never by culture (see "text comparison" below).
 # Policy, deny.toml and the scanner come from the repository that holds this script.
 # Every cargo step runs through tools\lib\tokens.ps1 (two shared build slots, two jobs, disk check,
 # CARGO_INCREMENTAL=0). Details: tools\README.md.
@@ -38,6 +42,34 @@ $script:Utf8 = New-Object Text.UTF8Encoding($false)
 $script:ProtectedPatterns = @('**/Cargo.toml', 'Cargo.lock', 'deny.toml', 'rust-toolchain.toml',
     'rustfmt.toml', '**/clippy.toml', '.cargo/**', 'tools/**', 'ops/**', 'AGENTS.md', 'CLAUDE.md',
     '.gitattributes', 'docs/process/**', 'docs/design/**', 'docs/adr/**')
+
+# ---- text comparison ------------------------------------------------------------------------
+# Paths and policy text are compared ordinally (character by character). The culture-aware
+# comparison that String.StartsWith/EndsWith(string) and PowerShell's -eq, -ceq, -contains, -in,
+# switch, @{} keys and Select-Object -Unique use ignores characters such as U+00AD (soft hyphen):
+# under ko-KR, ('leg' + [char]0xAD + 'acy/x.md').StartsWith('legacy/') is True. So this script
+# uses the comparison arguments below, Test-In, Select-Distinct and ordinal hashtables for every
+# path, file content and package id. The extension .rs is matched in any letter case (Windows
+# opens Foo.RS for `mod foo;`); folder prefixes such as legacy/ only exactly.
+$script:Ordinal = [StringComparison]::Ordinal
+$script:OrdinalIgnoreCase = [StringComparison]::OrdinalIgnoreCase
+
+function Test-In([string]$Value, $List, [switch]$IgnoreCase) {
+    $comparison = $script:Ordinal
+    if ($IgnoreCase) { $comparison = $script:OrdinalIgnoreCase }
+    foreach ($item in @($List)) { if ([string]::Equals([string]$item, $Value, $comparison)) { return $true } }
+    return $false
+}
+
+function Select-Distinct([string[]]$Items) {
+    # The items without repeats, in their first order, compared ordinally.
+    $seen = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    return @(foreach ($item in @($Items)) { if ($seen.Add($item)) { $item } })
+}
+
+function New-OrdinalTable { return (New-Object Collections.Hashtable ([StringComparer]::Ordinal)) }
+
+function Test-RustFile([string]$Path) { return $Path.EndsWith('.rs', $script:OrdinalIgnoreCase) }
 
 function Start-Stage([string]$Name) {
     $script:Stage = $Name
@@ -94,7 +126,7 @@ function Invoke-GateCargo([string[]]$Arguments, [switch]$Capture) {
 
 # ---- globs and scope ------------------------------------------------------------------------
 
-$script:GlobCache = @{}
+$script:GlobCache = New-OrdinalTable
 function Get-GlobRegex([string]$Pattern) {
     if ($script:GlobCache.ContainsKey($Pattern)) { return $script:GlobCache[$Pattern] }
     $regex = '^'
@@ -135,12 +167,12 @@ function Read-ScopeFile([string]$Path) {
     if ($text.Length -gt 0 -and $text[0] -eq [char]0xFEFF) { $text = $text.Substring(1) }
     $result = [pscustomobject]@{ Base = $null; Paths = @(); Protected = @(); Crates = @() }
     $errors = @()
-    $seen = @{}
+    $seen = New-OrdinalTable
     $lineNo = 0
     foreach ($raw in ($text -split "`n")) {
         $lineNo++
         $line = $raw.TrimEnd("`r")
-        $hash = $line.IndexOf('#')
+        $hash = $line.IndexOf([char]'#')
         if ($hash -ge 0) { $line = $line.Substring(0, $hash) }
         $line = $line.Trim()
         if ($line.Length -eq 0) { continue }
@@ -151,27 +183,28 @@ function Read-ScopeFile([string]$Path) {
         $key = "$keyword $value"
         if ($seen.ContainsKey($key)) { $errors += "${where}: duplicate entry '$key'"; continue }
         $seen[$key] = $true
-        switch -CaseSensitive ($keyword) {
-            'base' {
+        # Regular expressions compare characters ordinally (a switch on strings would not).
+        switch -Regex -CaseSensitive ($keyword) {
+            '^base$' {
                 if ($value -notmatch '^[0-9a-f]{40}$') { $errors += "${where}: base must be a full 40-digit lowercase commit id, got '$value'"; break }
                 if ($null -ne $result.Base) { $errors += "${where}: more than one base entry"; break }
                 $result.Base = $value
             }
-            'path' {
+            '^path$' {
                 $problem = Test-ScopeGlob $value
                 if ($problem) { $errors += "${where}: path '$value': $problem"; break }
-                if ($value.EndsWith('/')) { $value += '**' }
+                if ($value.EndsWith('/', $script:Ordinal)) { $value += '**' }
                 $result.Paths += $value
             }
-            'protected' {
+            '^protected$' {
                 if ($value.IndexOfAny([char[]]@('*', '?')) -ge 0) { $errors += "${where}: protected '$value' must be an exact path, not a glob"; break }
                 $problem = Test-ScopeGlob $value
                 if ($problem) { $errors += "${where}: protected '$value': $problem"; break }
-                if ($value.EndsWith('/')) { $errors += "${where}: protected '$value' must name a file"; break }
+                if ($value.EndsWith('/', $script:Ordinal)) { $errors += "${where}: protected '$value' must name a file"; break }
                 if (-not (Test-Protected $value)) { $errors += "${where}: '$value' is not in the protected set; use a 'path' entry"; break }
                 $result.Protected += $value
             }
-            'crate' {
+            '^crate$' {
                 if ($value -notmatch '^[A-Za-z0-9_-]+$') { $errors += "${where}: invalid crate name '$value'"; break }
                 $result.Crates += $value
             }
@@ -186,13 +219,13 @@ function Read-ScopeFile([string]$Path) {
 
 function Test-ScopeGlob([string]$Value) {
     if ($Value.Contains('\')) { return 'use forward slashes' }
-    if ($Value.StartsWith('/')) { return 'must be repository-relative (no leading slash)' }
+    if ($Value.StartsWith('/', $script:Ordinal)) { return 'must be repository-relative (no leading slash)' }
     if ($Value -match ':') { return 'must be repository-relative (no drive or colon)' }
     if ($Value -match '[\x00-\x20\[\]\{\}]') { return 'contains whitespace, brackets or braces' }
     if ($Value.Contains('//')) { return 'contains an empty segment' }
     if ($Value.Contains('***')) { return "contains '***'" }
     $segments = $Value.TrimEnd('/') -split '/'
-    if ($segments -contains '..' -or $segments -contains '.') { return "contains a '.' or '..' segment" }
+    if ((Test-In '..' $segments) -or (Test-In '.' $segments)) { return "contains a '.' or '..' segment" }
     return $null
 }
 
@@ -202,7 +235,7 @@ function Get-TreeFiles {
     # Tracked and untracked non-ignored files that exist on disk, outside legacy/.
     $paths = @(Get-UniquePaths @(Get-GitPaths @('ls-files', '-z', '--cached', '--others', '--exclude-standard')))
     return @($paths | Where-Object {
-        -not $_.StartsWith('legacy/') -and (Test-Path -LiteralPath (Join-Path $script:TreeRoot $_) -PathType Leaf)
+        -not $_.StartsWith('legacy/', $script:Ordinal) -and (Test-Path -LiteralPath (Join-Path $script:TreeRoot $_) -PathType Leaf)
     })
 }
 
@@ -277,8 +310,8 @@ function Read-TextFile([string]$RelativePath) {
 
 function Get-LineNumber([string]$Text, [int]$Index) {
     $line = 1
-    $at = $Text.IndexOf("`n")
-    while ($at -ge 0 -and $at -lt $Index) { $line++; $at = $Text.IndexOf("`n", $at + 1) }
+    $at = $Text.IndexOf([char]10)
+    while ($at -ge 0 -and $at -lt $Index) { $line++; $at = $Text.IndexOf([char]10, $at + 1) }
     return $line
 }
 
@@ -314,7 +347,7 @@ function Expand-Names($Policy, $Names, [int]$Depth = 0) {
     $out = @()
     foreach ($name in @($Names)) {
         if ($null -eq $name) { continue }
-        if ($name.StartsWith('@')) {
+        if ($name.StartsWith('@', $script:Ordinal)) {
             $set = $Policy.sets.PSObject.Properties[$name.Substring(1)]
             if ($null -eq $set) { throw "Policy names unknown set '$name'." }
             $out += Expand-Names $Policy $set.Value ($Depth + 1)
@@ -352,12 +385,15 @@ function Get-AllowedDeps($Policy, [string]$Name) {
 # ---- layers ---------------------------------------------------------------------------------
 
 function Get-WorkspaceModel($Metadata) {
-    $packages = @{}
-    foreach ($package in $Metadata.packages) { $packages[$package.id] = $package }
+    # Package ids hold paths, and ByDir is keyed by lower-case directories: both ordinal.
+    $packages = New-OrdinalTable
+    foreach ($package in $Metadata.packages) { $packages[[string]$package.id] = $package }
     $members = @()
-    $byDir = @{}
+    $byDir = New-OrdinalTable
+    $ids = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
     foreach ($id in $Metadata.workspace_members) {
-        $package = $packages[$id]
+        [void]$ids.Add([string]$id)
+        $package = $packages[[string]$id]
         $manifest = [IO.Path]::GetFullPath($package.manifest_path)
         if (-not $manifest.StartsWith($script:TreeRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
             throw "Workspace member is outside the inspected tree: $manifest"
@@ -368,7 +404,7 @@ function Get-WorkspaceModel($Metadata) {
         $members += $member
         $byDir[$dir.ToLowerInvariant()] = $member
     }
-    return [pscustomobject]@{ Members = $members; ByDir = $byDir }
+    return [pscustomobject]@{ Members = $members; ByDir = $byDir; Ids = $ids }
 }
 
 function Get-Edges($Model) {
@@ -445,17 +481,17 @@ function Test-Layers($Metadata, $Policy, $Model) {
     # A [patch] entry with a path shows up here too. External crates come from a registry or git.
     $prefix = $script:TreeRoot + [IO.Path]::DirectorySeparatorChar
     foreach ($package in $Metadata.packages) {
-        if ($Metadata.workspace_members -ccontains $package.id) { continue }
+        if ($Model.Ids.Contains([string]$package.id)) { continue }
         if ($package.PSObject.Properties['source'] -and $package.source) { continue }
         $dir = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($package.manifest_path))
         $shown = $dir
-        if ($dir.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { $shown = $dir.Substring($prefix.Length).Replace('\', '/') }
-        $users = @(foreach ($member in $Model.Members) {
+        if ($dir.StartsWith($prefix, $script:OrdinalIgnoreCase)) { $shown = $dir.Substring($prefix.Length).Replace('\', '/') }
+        $users = @(Select-Distinct @(foreach ($member in $Model.Members) {
             foreach ($decl in $member.Package.dependencies) {
                 if ($decl.PSObject.Properties['path'] -and $decl.path -and
-                    [IO.Path]::GetFullPath($decl.path).TrimEnd('\', '/') -ieq $dir) { $member.Name }
+                    [string]::Equals([IO.Path]::GetFullPath($decl.path).TrimEnd('\', '/'), $dir, $script:OrdinalIgnoreCase)) { $member.Name }
             }
-        }) | Select-Object -Unique
+        }))
         $where = ''
         if ($shown -match '^legacy(/|$)') { $where = ' under legacy/ (outside the workspace and every scan)' }
         $usedBy = 'a [patch] or another package'
@@ -550,6 +586,154 @@ function Test-Layers($Metadata, $Policy, $Model) {
     return [pscustomobject]@{ Errors = $errors; Checked = $Model.Members.Count; Names = $names }
 }
 
+function Get-FeatureSteps($Crates, [string]$Crate, [string]$Entry) {
+    # What one entry of $Crate's feature table turns on among workspace crates (an entry of a
+    # dependency declaration on $Crate, or of a required-features list of $Crate, reads the
+    # same way): "name" is $Crate's own feature, or the optional dependency of that name when no
+    # feature has it; "dep:x" switches the optional dependency x on; "x/name" switches it on
+    # and turns on its feature name; "x?/name" turns on the feature only (it is counted as if x
+    # were on, which is stricter than cargo). Features of external crates are not followed.
+    $info = $Crates[$Crate]
+    $slash = $Entry.IndexOf([char]'/')
+    if ($Entry.StartsWith('dep:', $script:Ordinal)) {
+        $key = $Entry.Substring(4)
+        if ($info.Optional.ContainsKey($key)) { return @([pscustomobject]@{ Kind = 'dep'; Crate = $Crate; Name = $key }) }
+        return @()
+    }
+    if ($slash -lt 0) {
+        if (-not $info.Features.ContainsKey($Entry) -and $info.Optional.ContainsKey($Entry)) { return @([pscustomobject]@{ Kind = 'dep'; Crate = $Crate; Name = $Entry }) }
+        return @([pscustomobject]@{ Kind = 'feature'; Crate = $Crate; Name = $Entry })
+    }
+    $key = $Entry.Substring(0, $slash)
+    $weak = $key.EndsWith('?', $script:Ordinal)
+    $key = $key.TrimEnd('?')
+    if (-not $info.Deps.ContainsKey($key)) { return @() }
+    $steps = @()
+    if (-not $weak -and $info.Optional.ContainsKey($key)) { $steps += [pscustomobject]@{ Kind = 'dep'; Crate = $Crate; Name = $key } }
+    $steps += [pscustomobject]@{ Kind = 'feature'; Crate = $info.Deps[$key]; Name = $Entry.Substring($slash + 1) }
+    return $steps
+}
+
+function Test-FixtureFeatures($Model) {
+    # The feature "fixtures" (S1-C plan C-2, OD-24) is for tests only. The full gate builds the
+    # executables with default features to show that they need no fixture code; that proves
+    # nothing if that build turns the fixtures feature of a workspace crate on. So this follows,
+    # through the manifests of all workspace crates, what that build turns on, and fails at
+    # every route to a feature named fixtures of a workspace crate. Routes start at:
+    #   - a crate's default feature;
+    #   - a normal or build dependency on a workspace crate that is not optional: the features
+    #     the declaration asks for;
+    #   - a bin target's required-features (an executable that needs fixtures is refused).
+    # From there a route goes through features (own and of workspace dependencies, any number,
+    # in any crate) and through optional dependencies they switch on (the features their
+    # declarations ask for). A crate's default feature is a start of its own and is not followed
+    # again from elsewhere, so each route is reported once. Dev-dependencies are not built with
+    # the executables; they may ask for fixtures.
+    $errors = @()
+    $crates = New-OrdinalTable
+    foreach ($member in $Model.Members) {
+        $features = New-OrdinalTable
+        if ($null -ne $member.Package.features) {
+            foreach ($property in $member.Package.features.PSObject.Properties) { $features[$property.Name] = @($property.Value) }
+        }
+        # Deps: dependency key (the rename, else the package name) -> workspace crate, any kind.
+        # Optional: key -> the declarations that switching the dependency on brings in.
+        $crates[$member.Name] = [pscustomobject]@{ Features = $features; Deps = (New-OrdinalTable); Optional = (New-OrdinalTable) }
+    }
+    $starts = @()
+    foreach ($member in $Model.Members) {
+        $info = $crates[$member.Name]
+        if ($info.Features.ContainsKey('default')) {
+            $starts += [pscustomobject]@{ Crate = $member.Name; Steps = @([pscustomobject]@{ Kind = 'feature'; Crate = $member.Name; Name = 'default' })
+                Says = "$($member.Name): its default features turn on fixtures"; Why = 'the default-feature build of the executables would link fixture code' }
+        }
+        foreach ($decl in $member.Package.dependencies) {
+            if (-not $decl.PSObject.Properties['path'] -or -not $decl.path) { continue }
+            $dir = [IO.Path]::GetFullPath($decl.path).TrimEnd('\', '/').ToLowerInvariant()
+            if (-not $Model.ByDir.ContainsKey($dir) -or $Model.ByDir[$dir].Name -cne $decl.name) { continue }
+            $depCrate = $Model.ByDir[$dir].Name
+            $key = [string]$decl.name
+            if ($decl.PSObject.Properties['rename'] -and $decl.rename) { $key = [string]$decl.rename }
+            $info.Deps[$key] = $depCrate
+            $kind = 'normal'
+            if ($decl.kind) { $kind = [string]$decl.kind }
+            if ([string]::Equals($kind, 'dev', $script:Ordinal)) { continue }
+            $asked = [pscustomobject]@{ Target = $depCrate; Features = @($decl.features | ForEach-Object { [string]$_ }) }
+            if ($decl.optional) {
+                if (-not $info.Optional.ContainsKey($key)) { $info.Optional[$key] = @() }
+                $info.Optional[$key] = @($info.Optional[$key]) + @($asked)
+                continue
+            }
+            $starts += [pscustomobject]@{ Crate = $member.Name; Asked = $asked
+                Says = "$($member.Name) -> $depCrate ($kind) asks for features that turn on fixtures"; Why = "only dev-dependencies may: a $kind dependency is built with the executables" }
+        }
+        foreach ($target in $member.Package.targets) {
+            if (-not (Test-In 'bin' @($target.kind)) -or -not $target.PSObject.Properties['required-features']) { continue }
+            $starts += [pscustomobject]@{ Crate = $member.Name; Required = @($target.'required-features' | ForEach-Object { [string]$_ })
+                Says = "$($member.Name): executable $($target.name) requires features that turn on fixtures"; Why = 'an executable must build without fixture code' }
+        }
+    }
+    foreach ($start in $starts) {
+        $first = @()
+        if ($start.PSObject.Properties['Steps']) { $first = $start.Steps }
+        elseif ($start.PSObject.Properties['Asked']) { foreach ($entry in $start.Asked.Features) { $first += @(Get-FeatureSteps $crates $start.Asked.Target $entry) } }
+        else { foreach ($entry in $start.Required) { $first += @(Get-FeatureSteps $crates $start.Crate $entry) } }
+        # Breadth-first; a step is "feature|crate|name" or "dep|crate|key".
+        $parent = New-OrdinalTable
+        $steps = New-OrdinalTable
+        $queue = New-Object 'Collections.Generic.Queue[string]'
+        $found = @()
+        $pending = @(foreach ($step in $first) { [pscustomobject]@{ Step = $step; From = $null } })
+        while ($true) {
+            foreach ($item in $pending) {
+                $step = $item.Step
+                # A default feature is followed only as the start of its own crate's route.
+                if ($step.Kind -ceq 'feature' -and [string]::Equals($step.Name, 'default', $script:Ordinal) -and
+                    -not ($null -eq $item.From -and $start.PSObject.Properties['Steps'])) { continue }
+                $key = $step.Kind + '|' + $step.Crate + '|' + $step.Name
+                if ($parent.ContainsKey($key)) { continue }
+                $parent[$key] = $item.From
+                $steps[$key] = $step
+                $queue.Enqueue($key)
+            }
+            if ($queue.Count -eq 0) { break }
+            $key = $queue.Dequeue()
+            $step = $steps[$key]
+            $pending = @()
+            if ($step.Kind -ceq 'feature') {
+                if ([string]::Equals($step.Name, 'fixtures', $script:Ordinal)) { $found += $key; continue }
+                $table = $crates[$step.Crate].Features
+                if (-not $table.ContainsKey($step.Name)) { continue }
+                foreach ($entry in @($table[$step.Name])) {
+                    foreach ($next in @(Get-FeatureSteps $crates $step.Crate ([string]$entry))) { $pending += [pscustomobject]@{ Step = $next; From = $key } }
+                }
+            } else {
+                foreach ($asked in @($crates[$step.Crate].Optional[$step.Name])) {
+                    foreach ($entry in $asked.Features) {
+                        foreach ($next in @(Get-FeatureSteps $crates $asked.Target $entry)) { $pending += [pscustomobject]@{ Step = $next; From = $key } }
+                    }
+                }
+            }
+        }
+        foreach ($key in $found) {
+            # The route, each step named as the manifests write it: a feature of the starting
+            # crate by its name, another crate's as crate/name, an optional dependency as dep:key.
+            $chain = @()
+            $at = $key
+            while ($null -ne $at) {
+                $step = $steps[$at]
+                $shown = $step.Name
+                if ($step.Kind -ceq 'dep') { $shown = 'dep:' + $step.Name }
+                if ($step.Crate -cne $start.Crate) { $shown = $step.Crate + '/' + $shown }
+                $chain = @($shown) + $chain
+                $at = $parent[$at]
+            }
+            $errors += "$($start.Says) ($($chain -join ' -> ')); $($start.Why)"
+        }
+    }
+    return $errors
+}
+
 function Test-ClippyConfig($Policy, $Model, [string[]]$Files) {
     $errors = @()
     if ($env:CLIPPY_CONF_DIR) { $errors += "CLIPPY_CONF_DIR is set ($env:CLIPPY_CONF_DIR); clippy must read the repository's clippy.toml files" }
@@ -594,11 +778,11 @@ function Test-ClippyConfig($Policy, $Model, [string[]]$Files) {
             for ($i = 0; $i -lt $pureLines.Count; $i++) {
                 if ($i -lt $pureBegin[0] -or $i -gt $pureEnd[0]) { $outside += $pureLines[$i] } else { $block += $pureLines[$i].TrimEnd() }
             }
-            if (($outside -join "`n").TrimEnd() -cne $expectedText) {
+            if (-not [string]::Equals(($outside -join "`n").TrimEnd(), $expectedText, $script:Ordinal)) {
                 $errors += 'tools/policy/clippy-pure.toml outside its pure-ban block must equal the root clippy.toml outside its spawn-ban block'
             }
             foreach ($entry in $spawnEntries) {
-                if ($block -cnotcontains $entry) { $errors += "tools/policy/clippy-pure.toml: the pure-ban block lacks the spawn-ban entry $($entry.Trim())" }
+                if (-not (Test-In $entry $block)) { $errors += "tools/policy/clippy-pure.toml: the pure-ban block lacks the spawn-ban entry $($entry.Trim())" }
             }
             $pureText = ($pureLines -join "`n").TrimEnd()
         }
@@ -615,7 +799,7 @@ function Test-ClippyConfig($Policy, $Model, [string[]]$Files) {
         $full = Join-Path $script:TreeRoot $relative
         if (-not (Test-Path -LiteralPath $full)) {
             $errors += "$($member.Name) is pure, so $relative must exist: a copy of tools/policy/clippy-pure.toml"
-        } elseif ($null -ne $pureText -and ([IO.File]::ReadAllText($full)).TrimEnd() -cne $pureText) {
+        } elseif ($null -ne $pureText -and -not [string]::Equals(([IO.File]::ReadAllText($full)).TrimEnd(), $pureText, $script:Ordinal)) {
             $errors += "$relative must equal tools/policy/clippy-pure.toml (clippy reads only the nearest clippy.toml)"
         }
     }
@@ -627,13 +811,14 @@ function Test-ClippyConfig($Policy, $Model, [string[]]$Files) {
         $full = Join-Path $script:TreeRoot $relative
         if (-not (Test-Path -LiteralPath $full)) {
             $errors += "$($member.Name) may spawn processes, so $relative must exist: the root clippy.toml without the spawn-ban block"
-        } elseif (([IO.File]::ReadAllText($full)).TrimEnd() -cne $expectedText) {
+        } elseif (-not [string]::Equals(([IO.File]::ReadAllText($full)).TrimEnd(), $expectedText, $script:Ordinal)) {
             $errors += "$relative must equal the root clippy.toml without the spawn-ban block (clippy reads only the nearest clippy.toml)"
         }
     }
     foreach ($path in $Files) {
+        # Letter case is ignored: clippy finds CLIPPY.TOML on Windows.
         $leaf = ($path -split '/')[-1]
-        if (($leaf -eq 'clippy.toml' -or $leaf -eq '.clippy.toml') -and $allowed -notcontains $path) {
+        if ((Test-In $leaf @('clippy.toml', '.clippy.toml') -IgnoreCase) -and -not (Test-In $path $allowed -IgnoreCase)) {
             $errors += "unexpected clippy configuration $path; only the root, pure crates and crates allowed to spawn processes have one"
         }
     }
@@ -658,19 +843,20 @@ $script:ScannedFiles = @{}
 
 function Test-Api($Policy, $Model, [string[]]$Files) {
     $errors = @()
-    $rsFiles = @($Files | Where-Object { $_.EndsWith('.rs') })
+    $rsFiles = @($Files | Where-Object { Test-RustFile $_ })
     $dirs = @($Model.Members | Where-Object { $_.Rel } | ForEach-Object { $_.Rel + '/' })
     $checked = 0
+    $fixtureChecked = 0
     foreach ($member in $Model.Members) {
         $prefix = ''
         if ($member.Rel) { $prefix = $member.Rel + '/' }
-        $nested = @($dirs | Where-Object { $_ -ne $prefix -and $_.StartsWith($prefix) })
+        $nested = @($dirs | Where-Object { -not [string]::Equals($_, $prefix, $script:Ordinal) -and $_.StartsWith($prefix, $script:Ordinal) })
         $own = @($rsFiles | Where-Object {
             $file = $_
-            $file.StartsWith($prefix) -and -not (@($nested | Where-Object { $file.StartsWith($_) }).Count -gt 0) -and
-                -not $file.Substring($prefix.Length).StartsWith('target/')
+            $file.StartsWith($prefix, $script:Ordinal) -and -not (@($nested | Where-Object { $file.StartsWith($_, $script:Ordinal) }).Count -gt 0) -and
+                -not $file.Substring($prefix.Length).StartsWith('target/', $script:Ordinal)
         })
-        $set = New-Object 'Collections.Generic.HashSet[string]'
+        $set = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
         foreach ($file in $own) { [void]$set.Add([IO.Path]::GetFullPath((Join-Path $script:TreeRoot $file)).ToLowerInvariant()) }
         $script:ScannedFiles[$member.Name] = $set
         if ($own.Count -eq 0) { continue }
@@ -678,6 +864,18 @@ function Test-Api($Policy, $Model, [string[]]$Files) {
         # Every crate: module files come from .rs files inside the crate (design 12 S0-2: legacy
         # is outside the workspace; the scans must see all code a crate compiles).
         foreach ($finding in [HbsGate.RustApi]::Sources([string[]]$own, $texts, $member.Rel)) { $errors += "$($member.Name): $($finding.ToString())" }
+        # Every crate: fixture code is reached only from tests/ and from inside src/fixtures/
+        # (S1-C plan C-2, OD-24); #[cfg(test)] modules under src/ are not exempt.
+        $fixtureFiles = @(); $fixtureTexts = @()
+        for ($k = 0; $k -lt $own.Count; $k++) {
+            $inside = $own[$k].Substring($prefix.Length)
+            if ($inside.StartsWith('tests/', $script:Ordinal) -or $inside.StartsWith('src/fixtures/', $script:Ordinal)) { continue }
+            $fixtureFiles += $own[$k]; $fixtureTexts += $texts[$k]
+        }
+        $fixtureChecked += $fixtureFiles.Count
+        if ($fixtureFiles.Count -gt 0) {
+            foreach ($finding in [HbsGate.RustApi]::FixturePaths([string[]]$fixtureFiles, [string[]]$fixtureTexts)) { $errors += "$($member.Name): $($finding.ToString())" }
+        }
         foreach ($spec in $Policy.api) {
             $applies = @(Expand-Names $Policy $spec.appliesTo)
             $except = @(Expand-Names $Policy $spec.except)
@@ -687,7 +885,7 @@ function Test-Api($Policy, $Model, [string[]]$Files) {
         }
         $checked++
     }
-    return [pscustomobject]@{ Errors = $errors; Crates = $checked }
+    return [pscustomobject]@{ Errors = $errors; Crates = $checked; FixtureFiles = $fixtureChecked }
 }
 
 # ---- scans ----------------------------------------------------------------------------------
@@ -753,13 +951,63 @@ function Hide-BannedTerms([string]$Text) {
     return (-join $chars)
 }
 
-function Test-Scans([string[]]$Files, [bool]$ForbidStub) {
+function Read-WireNames([string]$Name, $Model, [switch]$Excepts) {
+    # One name per line of tools\policy\<Name>; '#' starts a comment. A name holds no white
+    # space, quote or backslash (it could never match as listed). With -Excepts (wire-keys.txt
+    # only), a line "except <crate>" names a workspace crate whose files the list skips.
+    $relative = "tools/policy/$Name"
+    $path = Join-Path $script:ToolsRoot "policy\$Name"
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "$relative is missing; the wire-field scan needs it (tools\README.md, Scans)." }
+    $memberNames = @($Model.Members | ForEach-Object { [string]$_.Name })
+    $names = @(); $crates = @(); $errors = @()
+    $lineNo = 0
+    foreach ($raw in ([IO.File]::ReadAllText($path, $script:Utf8) -split "`n")) {
+        $lineNo++
+        $line = $raw.TrimEnd("`r")
+        $hash = $line.IndexOf([char]'#')
+        if ($hash -ge 0) { $line = $line.Substring(0, $hash) }
+        $line = $line.Trim()
+        if ($line.Length -eq 0) { continue }
+        $parts = @($line -split '\s+')
+        if ($Excepts -and $parts.Count -gt 1 -and [string]::Equals($parts[0], 'except', $script:Ordinal)) {
+            if ($parts.Count -ne 2) { $errors += "${relative} line ${lineNo}: '$line' is not 'except <crate>'"; continue }
+            if (-not (Test-In $parts[1] $memberNames)) { $errors += "${relative} line ${lineNo}: '$line' names no workspace crate"; continue }
+            $crates += $parts[1]
+            continue
+        }
+        if ($line -match '[\s"\\]') { $errors += "${relative} line ${lineNo}: '$line' is not a name (white space, quote or backslash)"; continue }
+        $names += $line
+    }
+    return [pscustomobject]@{ Names = @(Select-Distinct $names); Excepts = @(Select-Distinct $crates); Errors = $errors }
+}
+
+function Get-OwnerCrate($Model, [string]$Path) {
+    # The workspace crate whose directory holds $Path (the longest crate directory), or ''.
+    $owner = ''
+    $length = -1
+    foreach ($member in $Model.Members) {
+        $prefix = ''
+        if ($member.Rel) { $prefix = $member.Rel + '/' }
+        if ($prefix.Length -gt $length -and $Path.StartsWith($prefix, $script:Ordinal)) { $owner = [string]$member.Name; $length = $prefix.Length }
+    }
+    return $owner
+}
+
+function Test-Scans([string[]]$Files, [bool]$ForbidStub, $Model) {
     $names = $script:NamesPolicy
     $exempt = @($names.exempt)
     $matchers = $script:NameMatchers
     $marker = [string]$names.stageStubMarker
-    $wire = @(Get-Content -LiteralPath (Join-Path $script:ToolsRoot 'policy\wire-fields.txt') -Encoding UTF8 |
-        ForEach-Object { ($_ -replace '#.*$', '').Trim() } | Where-Object { $_.Length -gt 0 })
+    # Wire field names (design 11 rule 5): wire-fields.txt names are refused in any string
+    # literal they equal or hold quoted; wire-keys.txt names only as JSON keys, and not in the
+    # crates it excepts.
+    $fields = Read-WireNames 'wire-fields.txt' $Model
+    $keys = Read-WireNames 'wire-keys.txt' $Model -Excepts
+    $listErrors = @($fields.Errors) + @($keys.Errors)
+    if ($listErrors.Count -gt 0) { Stop-Gate $listErrors "$($listErrors.Count) wire name list problem(s) (listed above)" }
+    $wire = @($fields.Names)
+    $wireKeys = @($keys.Names)
+    $keyExcepts = @($keys.Excepts)
     $privateRules = @(
         [pscustomobject]@{ Why = 'user-profile path (Users\<name>\)'; Regex = New-Object Text.RegularExpressions.Regex(
             '(?<![A-Za-z0-9_.-])Users(?:\\\\|\\|/)+(?!(?:Public|Default|All Users|Default User)(?:\\|/))[A-Za-z0-9_][^\\/\r\n"''<>|*?%$]*?(?:\\\\|\\|/)',
@@ -772,7 +1020,7 @@ function Test-Scans([string[]]$Files, [bool]$ForbidStub) {
     foreach ($path in $Files) {
         # Findings never print a banned term, also when it is part of the file's path.
         $shown = Hide-BannedTerms $path
-        $exemptFile = $exempt -ccontains $path
+        $exemptFile = Test-In $path $exempt
         if (-not $exemptFile) {
             foreach ($hit in @(Find-BannedTerms $path)) { $nameErrors += "${shown}: file path contains a banned term ($($hit.Why))" }
         }
@@ -791,9 +1039,11 @@ function Test-Scans([string[]]$Files, [bool]$ForbidStub) {
                 $privateErrors += "${shown}:$(Get-LineNumber $text $match.Index): $($rule.Why)"
             }
         }
-        if ($path.EndsWith('.rs')) {
-            if ($wire.Count -gt 0 -and -not $path.StartsWith('crates/hbs_wire/')) {
-                foreach ($finding in [HbsGate.RustApi]::WireFields($shown, $text, [string[]]$wire)) { $wireErrors += $finding.ToString() }
+        if (Test-RustFile $path) {
+            if (($wire.Count + $wireKeys.Count) -gt 0 -and -not $path.StartsWith('crates/hbs_wire/', $script:Ordinal)) {
+                $keysHere = $wireKeys
+                if ($keyExcepts.Count -gt 0 -and (Test-In (Get-OwnerCrate $Model $path) $keyExcepts)) { $keysHere = @() }
+                foreach ($finding in [HbsGate.RustApi]::WireFields($shown, $text, [string[]]$wire, [string[]]$keysHere)) { $wireErrors += $finding.ToString() }
             }
             $at = $text.IndexOf($marker, [StringComparison]::Ordinal)
             while ($at -ge 0) {
@@ -802,7 +1052,9 @@ function Test-Scans([string[]]$Files, [bool]$ForbidStub) {
             }
         }
     }
-    Write-Host "[gate] Scans: $(@($Files).Count) files outside legacy/ ($textCount text, $binaryCount binary and not read, $($unreadable.Count) unreadable); $($matchers.Count) banned terms; $($wire.Count) wire field names; stage-stub marker $marker found $($stubHits.Count) time(s)"
+    $keyNote = ''
+    if ($keyExcepts.Count -gt 0) { $keyNote = " (as keys also allowed in $($keyExcepts -join ', '))" }
+    Write-Host "[gate] Scans: $(@($Files).Count) files outside legacy/ ($textCount text, $binaryCount binary and not read, $($unreadable.Count) unreadable); $($matchers.Count) banned terms; $($wire.Count) wire field names and $($wireKeys.Count) wire key names$keyNote; stage-stub marker $marker found $($stubHits.Count) time(s)"
     $errors = @()
     if ($unreadable.Count -gt 0) { $errors += @($unreadable | ForEach-Object { "text: $_" }) }
     if ($nameErrors.Count -gt 0) { $errors += @($nameErrors | ForEach-Object { "names: $_" }) }
@@ -822,7 +1074,7 @@ function Test-Scans([string[]]$Files, [bool]$ForbidStub) {
 
 # ---- dependencies ---------------------------------------------------------------------------
 
-function Test-DependencyPolicy($Metadata) {
+function Test-DependencyPolicy($Metadata, $Model) {
     # cargo-deny 0.20.2's private.ignore tests publication restrictions without testing
     # workspace membership. Clear publication restrictions only for non-workspace package
     # IDs, in an in-memory copy of the metadata; manifests and lock stay untouched.
@@ -831,7 +1083,7 @@ function Test-DependencyPolicy($Metadata) {
     }
     $externalCount = 0
     foreach ($package in $Metadata.packages) {
-        if ($Metadata.workspace_members -cnotcontains $package.id) {
+        if (-not $Model.Ids.Contains([string]$package.id)) {
             $package.publish = $null
             $externalCount++
         }
@@ -872,7 +1124,7 @@ function Invoke-GateClippy([string]$Label, [string[]]$Arguments, [string]$Produc
         -LockDir $script:LockDir -Worktree $script:TreeRoot -Capture -AllowFailure)
     $code = $script:HbsCargoExitCode
     foreach ($line in $lines) {
-        if (-not $line.StartsWith('{')) { if ($line.Trim().Length -gt 0) { Write-Host $line }; continue }
+        if (-not $line.StartsWith('{', $script:Ordinal)) { if ($line.Trim().Length -gt 0) { Write-Host $line }; continue }
         $message = $line | ConvertFrom-Json
         $name = $null
         if ($message.PSObject.Properties['package_id'] -and $MemberNames.ContainsKey([string]$message.package_id)) { $name = $MemberNames[[string]$message.package_id] }
@@ -884,7 +1136,7 @@ function Invoke-GateClippy([string]$Label, [string[]]$Arguments, [string]$Produc
             }
         } elseif ($message.reason -eq 'compiler-artifact' -and $null -ne $name) {
             foreach ($file in @($message.filenames)) {
-                if (-not ([string]$file).EndsWith('.rmeta')) { continue }
+                if (-not ([string]$file).EndsWith('.rmeta', $script:Ordinal)) { continue }
                 $stem = [IO.Path]::GetFileNameWithoutExtension([string]$file) -replace '^lib', ''
                 $DepInfo.Add([pscustomobject]@{ Package = $name; File = (Join-Path ([IO.Path]::GetDirectoryName([string]$file)) ($stem + '.d')) })
             }
@@ -900,20 +1152,20 @@ function Test-CompiledSources($DepInfo, [string]$WorkspaceRoot) {
     $errors = @()
     $prefix = $script:TreeRoot + [IO.Path]::DirectorySeparatorChar
     $legacy = ($prefix + 'legacy' + [IO.Path]::DirectorySeparatorChar).ToLowerInvariant()
-    $done = @{}
+    $done = New-OrdinalTable
     $count = 0
     foreach ($entry in $DepInfo) {
         if ($done.ContainsKey($entry.File)) { continue }
         $done[$entry.File] = $true
         if (-not (Test-Path -LiteralPath $entry.File)) { $errors += "$($entry.Package): dep-info file missing: $($entry.File)"; continue }
-        $seen = @{}
+        $seen = New-OrdinalTable
         foreach ($raw in [IO.File]::ReadAllLines($entry.File)) {
-            if ($raw.Length -eq 0 -or $raw.StartsWith('#')) { continue }
+            if ($raw.Length -eq 0 -or $raw.StartsWith('#', $script:Ordinal)) { continue }
             foreach ($token in ($raw.Replace('\ ', [string][char]0) -split ' ')) {
                 # Tokens ending in ':' are make targets; the others are the files compiled.
-                if ($token.Length -eq 0 -or $token.EndsWith(':')) { continue }
+                if ($token.Length -eq 0 -or $token.EndsWith(':', $script:Ordinal)) { continue }
                 $path = $token.Replace([string][char]0, ' ')
-                if ($path.StartsWith('\\?\')) { $path = $path.Substring(4) }
+                if ($path.StartsWith('\\?\', $script:Ordinal)) { $path = $path.Substring(4) }
                 if (-not [IO.Path]::IsPathRooted($path)) { $path = Join-Path $WorkspaceRoot $path }
                 $full = [IO.Path]::GetFullPath($path)
                 $key = $full.ToLowerInvariant()
@@ -921,16 +1173,82 @@ function Test-CompiledSources($DepInfo, [string]$WorkspaceRoot) {
                 $seen[$key] = $true
                 $count++
                 $shown = $full
-                if ($full.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { $shown = $full.Substring($prefix.Length).Replace('\', '/') }
-                if ($key.StartsWith($legacy)) {
+                if ($full.StartsWith($prefix, $script:OrdinalIgnoreCase)) { $shown = $full.Substring($prefix.Length).Replace('\', '/') }
+                if ($key.StartsWith($legacy, $script:Ordinal)) {
                     $errors += "$($entry.Package) compiles $shown; legacy/ is outside the workspace and every scan"
-                } elseif ($key.EndsWith('.rs') -and -not $script:ScannedFiles[$entry.Package].Contains($key)) {
+                } elseif ((Test-RustFile $key) -and -not $script:ScannedFiles[$entry.Package].Contains($key)) {
                     $errors += "$($entry.Package) compiles $shown, which its source scans do not read (outside the crate directory, ignored by git, or under target/)"
                 }
             }
         }
     }
-    return [pscustomobject]@{ Errors = @($errors | Select-Object -Unique); Files = $count; DepInfo = $done.Count }
+    return [pscustomobject]@{ Errors = @(Select-Distinct $errors); Files = $count; DepInfo = $done.Count }
+}
+
+# ---- build without fixtures (full mode) -----------------------------------------------------
+
+function Invoke-DefaultFeatureBuild($Model) {
+    # After the all-features build: the executables once more with default features, which must
+    # leave the fixtures feature off (S1-C plan OD-24). Product code that builds only with fixture
+    # code fails here. What was built is taken from cargo's own report (--message-format=json):
+    # every bin target of the workspace must be among the artifacts (cargo skips, with exit 0, a
+    # bin whose required-features are off), and no workspace artifact may be built with a
+    # feature named fixtures. Runs second, so the time shown is what this build adds. The line
+    # before the build states only how it is asked for; whether fixtures stayed off is known
+    # only from that report, so it is printed after the build.
+    $names = New-OrdinalTable
+    $expected = @()
+    foreach ($member in $Model.Members) {
+        $names[[string]$member.Package.id] = $member.Name
+        foreach ($target in $member.Package.targets) {
+            if (-not (Test-In 'bin' @($target.kind))) { continue }
+            $required = @()
+            if ($target.PSObject.Properties['required-features']) { $required = @($target.'required-features' | ForEach-Object { [string]$_ }) }
+            $expected += [pscustomobject]@{ Crate = $member.Name; Name = [string]$target.name; Required = $required }
+        }
+    }
+    $listed = 'none in the workspace'
+    if ($expected.Count -gt 0) { $listed = (@($expected | ForEach-Object { "$($_.Name) ($($_.Crate))" }) -join ', ') }
+    Write-Host "[gate] Executables to build with default features (no --all-features): $listed"
+    $started = Get-Date
+    $lines = @(Invoke-HbsCargo -Arguments @('build', '--workspace', '--bins', '--locked', '--message-format=json') `
+        -LockDir $script:LockDir -Worktree $script:TreeRoot -Capture -AllowFailure)
+    $code = $script:HbsCargoExitCode
+    $built = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    $crates = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    $problems = @()
+    foreach ($line in $lines) {
+        if (-not $line.StartsWith('{', $script:Ordinal)) { if ($line.Trim().Length -gt 0) { Write-Host $line }; continue }
+        $message = $line | ConvertFrom-Json
+        if ($message.reason -eq 'compiler-message') {
+            $rendered = [string]$message.message.rendered
+            if ($rendered) { Write-Host $rendered.TrimEnd() }
+            continue
+        }
+        if ($message.reason -ne 'compiler-artifact' -or -not $names.ContainsKey([string]$message.package_id)) { continue }
+        $crate = $names[[string]$message.package_id]
+        [void]$crates.Add($crate)
+        $kinds = @($message.target.kind | ForEach-Object { [string]$_ })
+        if (Test-In 'bin' $kinds) { [void]$built.Add($crate + '|' + [string]$message.target.name) }
+        if (Test-In 'fixtures' @($message.features)) {
+            $problems += "$crate ($($kinds -join ', ') target $($message.target.name)) was built with the features [$(@($message.features) -join ', ')]; fixtures must stay off without --all-features"
+        }
+    }
+    if ($code -ne 0) {
+        throw ("cargo build --workspace --bins --locked (default features, no --all-features) failed (exit $code): " +
+            'the executables must build without the fixtures feature; product code may not need fixture code (compiler errors above)')
+    }
+    foreach ($bin in $expected) {
+        if ($built.Contains($bin.Crate + '|' + $bin.Name)) { continue }
+        $needs = 'it has no required-features'
+        if ($bin.Required.Count -gt 0) { $needs = "required-features [$($bin.Required -join ', ')]" }
+        $problems += "executable $($bin.Name) ($($bin.Crate)) was not built ($needs): cargo skips a bin whose required features are off, and every executable must build with default features"
+    }
+    if ($problems.Count -gt 0) {
+        Stop-Gate $problems "the default-feature build of the executables did not show them building without fixture code ($($problems.Count) problem(s) listed above)"
+    }
+    $seconds = ((Get-Date) - $started).TotalSeconds
+    Write-Host ("[gate] Executables built with default features: {0}; {1} workspace crate(s) built, none with fixtures on; that build took {2:N1} s, a wait for a build slot included" -f $listed, $crates.Count, $seconds)
 }
 
 # ---- main -----------------------------------------------------------------------------------
@@ -950,7 +1268,7 @@ try {
     Push-Location -LiteralPath $script:TreeRoot
     $pushed = $true
     $top = Read-Git @('rev-parse', '--show-toplevel')
-    if ([IO.Path]::GetFullPath($top).TrimEnd('\', '/') -ne $script:TreeRoot) { throw "-Tree must be the top-level folder of a git working tree; got $script:TreeRoot (top level: $top)." }
+    if (-not [string]::Equals([IO.Path]::GetFullPath($top).TrimEnd('\', '/'), $script:TreeRoot, $script:OrdinalIgnoreCase)) { throw "-Tree must be the top-level folder of a git working tree; got $script:TreeRoot (top level: $top)." }
     $script:LockDir = Get-HbsTokenDir $script:PolicyRepo
     Add-Type -Path (Join-Path $script:ToolsRoot 'lib\RustScan.cs')
     $policy = Read-Json (Join-Path $script:ToolsRoot 'policy\layers.json')
@@ -997,7 +1315,7 @@ try {
         foreach ($path in $changed) {
             $protected = Test-Protected $path
             if ($protected) {
-                if ($scopeInfo.Protected -cnotcontains $path) {
+                if (-not (Test-In $path $scopeInfo.Protected)) {
                     $hint = ''
                     if (Test-Glob $path $scopeInfo.Paths $false) { $hint = ' (a path glob matches it, but globs never cover protected paths)' }
                     $errors += "protected path not authorized: $path needs an exact 'protected $path' entry$hint"
@@ -1028,17 +1346,18 @@ try {
     }
     $layerResult = Test-Layers $metadata $policy $model
     $errors += $layerResult.Errors
+    $errors += @(Test-FixtureFeatures $model)
     $errors += @(Test-ClippyConfig $policy $model $files)
     $apiResult = Test-Api $policy $model $files
     $errors += $apiResult.Errors
     if ($errors.Count -gt 0) { Stop-Gate $errors "$($errors.Count) layer violation(s) (listed above)" }
-    Write-Host "[gate] Layers: $($layerResult.Checked) workspace crate(s) checked against the policy; API rules applied to $($apiResult.Crates) crate(s)"
+    Write-Host "[gate] Layers: $($layerResult.Checked) workspace crate(s) checked against the policy; API rules applied to $($apiResult.Crates) crate(s); fixture paths checked in $($apiResult.FixtureFiles) file(s) outside tests/ and src/fixtures/"
 
     Start-Stage 'scans'
-    Test-Scans $files ([bool]$StageEnd)
+    Test-Scans $files ([bool]$StageEnd) $model
 
     Start-Stage 'dependencies'
-    Test-DependencyPolicy $metadata
+    Test-DependencyPolicy $metadata $model
 
     # Crates to lint and test.
     if ($Mode -eq 'full') {
@@ -1058,7 +1377,9 @@ try {
         }
         $owners = @($owners | Select-Object -Unique)
         $selected = @(@($owners) + @($scopeInfo.Crates) | Select-Object -Unique)
-        $workspaceWide = @($changed | Where-Object { $_ -in @('Cargo.toml', 'Cargo.lock', 'clippy.toml', 'rustfmt.toml', 'rust-toolchain.toml', 'deny.toml') -or $_.StartsWith('.cargo/') })
+        $workspaceWide = @($changed | Where-Object {
+            (Test-In $_ @('Cargo.toml', 'Cargo.lock', 'clippy.toml', 'rustfmt.toml', 'rust-toolchain.toml', 'deny.toml') -IgnoreCase) -or
+                $_.StartsWith('.cargo/', $script:OrdinalIgnoreCase) })
         Write-Host "[gate] Selection: owners of changed files [$($owners -join ', ')]; crate entries [$($scopeInfo.Crates -join ', ')]"
         if ($workspaceWide.Count -gt 0) {
             Write-Host "[gate] Note: workspace-wide files changed ($($workspaceWide -join ', ')); core mode still checks only the selection; the full gate covers the rest"
@@ -1071,7 +1392,7 @@ try {
     if ($selection.Count -eq 0) {
         Write-Host '[gate] Clippy: no crate selected'
     } else {
-        $memberById = @{}
+        $memberById = New-OrdinalTable
         foreach ($member in $model.Members) { $memberById[[string]$member.Package.id] = $member.Name }
         $selectedMembers = @($model.Members | Where-Object { $Mode -eq 'full' -or $selected -ccontains $_.Name })
         $libKinds = @('lib', 'rlib', 'dylib', 'cdylib', 'staticlib', 'proc-macro')
@@ -1082,7 +1403,7 @@ try {
         $warnings = New-Object 'Collections.Generic.List[string]'
         Invoke-GateClippy 'non-test targets, unwrap family forbidden' ($selection + $nonTest) '-F' $memberById $depInfo $warnings
         Invoke-GateClippy 'all targets' ($selection + @('--all-targets')) '-D' $memberById $depInfo $warnings
-        if ($warnings.Count -gt 0) { Stop-Gate @($warnings | Select-Object -Unique) "$($warnings.Count) clippy warning(s) left by -D warnings (listed above); the clippy configuration must be clean" }
+        if ($warnings.Count -gt 0) { Stop-Gate @(Select-Distinct $warnings) "$($warnings.Count) clippy warning(s) left by -D warnings (listed above); the clippy configuration must be clean" }
         $compiled = Test-CompiledSources $depInfo ([string]$metadata.workspace_root)
         if ($compiled.Errors.Count -gt 0) { Stop-Gate $compiled.Errors "$($compiled.Errors.Count) compiled file(s) outside the scanned sources (listed above)" }
         Write-Host "[gate] Compiled sources: $($compiled.Files) file(s) from $($compiled.DepInfo) dep-info file(s); none under legacy/, every .rs file scanned"
@@ -1094,6 +1415,7 @@ try {
     } else {
         if ($Mode -eq 'full') {
             [void](Invoke-GateCargo @('build', '--workspace', '--bins', '--all-features', '--locked'))
+            Invoke-DefaultFeatureBuild $model
         } else {
             $bins = @()
             foreach ($crate in $selected) {
