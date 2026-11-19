@@ -1,0 +1,29 @@
+uses supply main
+import 'groups/power.hbt'
+group power_up
+  about 정격 전압을 걸고 출력을 켠다
+  psu.on
+param psu supply
+
+test Keywords of HBT 1 outside the stage-1 subset
+  id later_keywords
+  tags smoke power
+  duts board_a board_b
+  needs sleep_mode
+  on fail continue
+  watch never main.output == tripped
+  step Apply power
+    main.on
+  let v = main.voltage
+  call power_up psu=main
+  start main.log as trace
+  stop trace
+  attach trace
+  repeat 3
+    main.off
+  for each v
+    main.off
+  in 9 V, 12 V
+  main.on
+    within 1 s
+      never main.output == off

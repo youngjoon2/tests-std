@@ -1,0 +1,9 @@
+hbs-digests 1
+sha256:c47131d30694374a6d38dc6961e8ca7c109812a98edfc9d8ffea00d8eed8a53e  fixtures/s1/project/tests/pass.hbt
+sha256:66cf99ca6ebfdf8de40e57e477f62e12cc38f402433fd85a304e0214cdaab7f7  fixtures/s1/project/tests/fail_current.hbt
+sha256:efa591204a3fcf3ec7276b2a057c5e7a0571d28f95942f390c8da2954d1d9a91  fixtures/s1/project/tests/fail_teardown.hbt
+sha256:32c87acebc5c31a8520e33ddc70800e8a895794a7fda15b256d2fdefaa5d5a8b  fixtures/s1/project/tests/limit_static.hbt
+sha256:67c28bf8bb38f461846a42437adc9edc86e3c2eb023493f5936bed1a77a9cffe  fixtures/s1/project/tests/foreign_setpoint.hbt
+sha256:52d487fb407d0b6f81e8146b6d2e78e21352853ea4b31d180c4c530eac23a7f8  fixtures/s1/project/tests/nothing.hbt
+sha256:f58db699d50e4b9772a7039229f28206b4c6e326d81ffbf209bfc9053270b755  fixtures/s1/project/tests/no_verdict.hbt
+sha256:b208e109d5900befc2d7627974ac4252c00dad698df840ae5f7c4d1bedf5a572  fixtures/s1/project/tests/peer_faults.hbt

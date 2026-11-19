@@ -1,0 +1,33 @@
+uses supply main
+
+test Output is switched on and left on
+  setup
+    main.set voltage=12V limit=2A
+  main.on
+
+test Device rejects a setting
+  main.set voltage=12V limit=2A
+
+test Device fails a setting
+  main.set voltage=12V limit=2A
+
+test Request is not sent
+  main.set voltage=12V limit=2A
+
+test Adapter rejects a request
+  main.set voltage=12V limit=2A
+
+test Outcome of switching off is not known
+  main.off
+
+test Connection fails while switching off
+  main.off
+
+test Reading has an origin this version does not know
+  expect main.output == on
+
+test Reading has a value outside its type
+  expect main.output == on
+
+test Reading has no earlier time bound
+  expect main.output == on

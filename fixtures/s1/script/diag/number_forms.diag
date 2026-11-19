@@ -1,0 +1,4 @@
+hbs-diag 1
+10:20 error syntax not-supported-yet 262..266
+11:20 error syntax not-supported-yet 295..301
+12:20 error syntax not-supported-yet 330..338

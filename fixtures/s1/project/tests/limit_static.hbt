@@ -1,0 +1,5 @@
+uses supply main
+
+test Setpoint above the rail maximum is refused
+  setup
+    main.set voltage=20V limit=2A

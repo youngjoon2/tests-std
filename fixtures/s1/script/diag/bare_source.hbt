@@ -1,0 +1,8 @@
+uses supply main
+
+test Source without a comparison
+  main.on
+    within 1 s
+      expect main.output
+      always main.output
+  expect main.output

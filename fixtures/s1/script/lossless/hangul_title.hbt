@@ -1,0 +1,8 @@
+uses supply main
+
+test 전원을 켜면 출력이 켜진다
+  about 출력 상태를 한 번 읽어 확인한다
+  main.on
+  expect main.output != off
+  teardown
+    main.off

@@ -1,0 +1,13 @@
+uses supply main
+
+test Number spellings
+  main.set voltage=12V limit=2A
+  main.set voltage=12.0V limit=0.5A
+  main.set voltage=+12V limit=2 A
+  main.set voltage=-0.5V limit=250 mA
+  main.set voltage=0V limit=0.0A
+  main.set voltage=12 limit=2
+  main.set voltage=0x0C limit=2A
+  main.set voltage=0b1100 limit=2A
+  main.set voltage=12_000mV limit=2A
+  wait 1.5 s

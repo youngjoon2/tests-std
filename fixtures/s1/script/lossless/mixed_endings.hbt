@@ -1,0 +1,10 @@
+uses supply main
+
+test Voltage settles after a delay
+  setup
+    main.set voltage=12V limit=2A
+  main.on
+    within 100 ms .. 1 s full
+      always main.voltage >= 11.5 V
+  teardown
+    main.off

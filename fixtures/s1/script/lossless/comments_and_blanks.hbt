@@ -1,0 +1,17 @@
+# 파일 머리의 주석
+uses supply main  # 줄 끝 주석
+
+  # 들여쓴 주석 줄
+test Comments and blank lines # in a title the mark is a letter
+  about first line # also a letter here
+
+  # 본문 앞의 주석
+  main.on    # 공백 넷 뒤의 주석
+    
+    within 1 s # 창
+      # 창 안의 주석
+      expect main.current < 0.5 A # 마지막 토큰은 주석 앞에서 끝난다
+  #
+  teardown
+    main.off
+# 끝

@@ -1,0 +1,9 @@
+uses supply main
+
+test Output switches without a check
+  setup
+    main.set voltage=5V limit=2A
+  main.on
+  wait 100 ms
+  teardown
+    main.off

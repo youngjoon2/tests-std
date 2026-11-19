@@ -1,0 +1,8 @@
+﻿hbt 1
+uses supply main needs protection
+
+test Output switches on
+  main.on
+  expect main.output == on
+  teardown
+    main.off

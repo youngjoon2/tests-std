@@ -1,0 +1,13 @@
+uses supply
+uses supply main extra
+
+test Lines that do not fit their own form
+  main.set voltage=
+  main.set voltage=12V 2A
+  wait
+  wait 100 ms 200 ms
+  within 1 s 2 s
+  expect main.output ==
+  expect main.current in 0.1 A
+  teardown now
+    main.off

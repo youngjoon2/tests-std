@@ -1,0 +1,171 @@
+//! Helpers of the tests: reading a script back from its document, and the byte facts of a
+//! corpus text. Nothing here is the code under test.
+
+use hbs_schema::Spanned;
+use hbs_script::{Condition, ConditionTest, Node, NodeKind, Operand, Script, ValueExpr};
+use hbs_text::{ByteRange, TextDocument};
+
+pub fn range(start: usize, end: usize) -> ByteRange {
+    ByteRange { start, end }
+}
+
+/// The lines of a text, cut after each line feed, without the line feed. A carriage return
+/// before the line feed stays in the line.
+pub fn lines(text: &str) -> Vec<&str> {
+    let mut lines: Vec<&str> = text.split('\n').collect();
+    if lines.last() == Some(&"") {
+        lines.pop();
+    }
+    lines
+}
+
+/// Every node of a script, parents before children and top to bottom.
+pub fn nodes(script: &Script) -> Vec<&Node> {
+    fn collect<'s>(nodes: &'s [Node], into: &mut Vec<&'s Node>) {
+        for node in nodes {
+            into.push(node);
+            collect(&node.children, into);
+        }
+    }
+    let mut all = Vec::new();
+    collect(&script.nodes, &mut all);
+    all
+}
+
+/// The 1-based number of the line of a node.
+pub fn line_number(document: &TextDocument, node: &Node) -> usize {
+    document
+        .line(node.line)
+        .unwrap_or_else(|| panic!("the document has no line with the id of {node:?}"))
+        .number
+}
+
+/// The 1-based numbers of the lines that are neither blank nor only a comment: after the
+/// leading spaces and tabs something stands that does not start with `#`.
+pub fn lines_with_a_node(document: &TextDocument) -> Vec<usize> {
+    document
+        .lines()
+        .iter()
+        .filter(|line| {
+            let content = written(document, line.content);
+            let rest = content.trim_start_matches([' ', '\t']);
+            !rest.is_empty() && !rest.starts_with('#')
+        })
+        .map(|line| line.number)
+        .collect()
+}
+
+pub fn written(document: &TextDocument, range: ByteRange) -> &str {
+    document
+        .text(range)
+        .unwrap_or_else(|| panic!("{range:?} is not a range of the document"))
+}
+
+/// The token ranges of one node, in the order of the line. A quantity is one token here; its
+/// unit lies inside it and is listed by [`units`].
+pub fn tokens(node: &Node) -> Vec<ByteRange> {
+    fn condition(condition: &Condition, into: &mut Vec<ByteRange>) {
+        match &condition.left {
+            Operand::Reading {
+                role,
+                reading,
+                field,
+            } => {
+                into.push(role.range);
+                into.push(reading.range);
+                into.extend(field.iter().map(|field| field.range));
+            }
+            Operand::Bare(name) => into.push(name.range),
+            other => panic!("an operand the stage-1 fixtures do not build: {other:?}"),
+        }
+        match &condition.test {
+            ConditionTest::Compare { op, value } => {
+                into.push(op.range);
+                into.push(value.range);
+            }
+            ConditionTest::InRange { low, high } => {
+                into.push(low.range);
+                into.push(high.range);
+            }
+            other => panic!("a test the stage-1 fixtures do not build: {other:?}"),
+        }
+    }
+    let mut all = Vec::new();
+    match &node.kind {
+        NodeKind::Version(number) => all.push(number.range),
+        NodeKind::Uses(uses) => {
+            all.push(uses.type_name.range);
+            all.push(uses.role.range);
+            all.extend(uses.needs.iter().map(|group| group.range));
+        }
+        NodeKind::Test(text) | NodeKind::About(text) => all.push(text.range),
+        NodeKind::Setup | NodeKind::Teardown => {}
+        NodeKind::Action(action) => {
+            all.push(action.role.range);
+            all.push(action.verb.range);
+            all.extend(action.primary.iter().map(|value| value.range));
+            for argument in &action.args {
+                all.push(argument.name.range);
+                all.push(argument.value.range);
+            }
+        }
+        NodeKind::Within(within) => {
+            all.extend(within.delay.iter().map(|value| value.range));
+            all.push(within.length.range);
+            all.extend(within.full);
+        }
+        NodeKind::Expect(expected) | NodeKind::Always(expected) => condition(expected, &mut all),
+        NodeKind::Wait(duration) => all.push(duration.range),
+        other => panic!("a node the stage-1 fixtures do not build: {other:?}"),
+    }
+    all
+}
+
+/// The values of one node, in the order of the line.
+pub fn values(node: &Node) -> Vec<&Spanned<ValueExpr>> {
+    fn condition(condition: &Condition) -> Vec<&Spanned<ValueExpr>> {
+        match &condition.test {
+            ConditionTest::Compare { value, .. } => vec![value],
+            ConditionTest::InRange { low, high } => vec![low, high],
+            other => panic!("a test the stage-1 fixtures do not build: {other:?}"),
+        }
+    }
+    match &node.kind {
+        NodeKind::Action(action) => action
+            .primary
+            .iter()
+            .chain(action.args.iter().map(|argument| &argument.value))
+            .collect(),
+        NodeKind::Within(within) => within.delay.iter().chain([&within.length]).collect(),
+        NodeKind::Expect(expected) | NodeKind::Always(expected) => condition(expected),
+        NodeKind::Wait(duration) => vec![duration],
+        _ => Vec::new(),
+    }
+}
+
+/// How the decimal `mantissa / 10^scale` is written in its one plain way (the output that
+/// `docs/interfaces/hbs_schema.md` 3.2 fixes): written here again, by hand, so that the
+/// numbers of the fixtures can be held against the corpus text.
+pub fn spell(mantissa: i128, scale: u8) -> String {
+    let scale = usize::from(scale);
+    let mut digits = mantissa.unsigned_abs().to_string();
+    if digits.len() <= scale {
+        digits = format!("{}{digits}", "0".repeat(scale + 1 - digits.len()));
+    }
+    let (whole, fraction) = digits.split_at(digits.len() - scale);
+    let sign = if mantissa < 0 { "-" } else { "" };
+    if scale == 0 {
+        format!("{sign}{whole}")
+    } else {
+        format!("{sign}{whole}.{fraction}")
+    }
+}
+
+#[test]
+fn spell_writes_the_plain_form() {
+    assert_eq!(spell(12, 0), "12");
+    assert_eq!(spell(120, 1), "12.0");
+    assert_eq!(spell(25, 2), "0.25");
+    assert_eq!(spell(-5, 3), "-0.005");
+    assert_eq!(spell(0, 2), "0.00");
+}

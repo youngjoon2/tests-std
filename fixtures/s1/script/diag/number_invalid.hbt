@@ -1,0 +1,8 @@
+uses supply main
+
+test Numbers the format refuses
+  main.set voltage=012V limit=2A
+  main.set voltage=5.V limit=2A
+  main.set voltage=.5V limit=2A
+  wait 00 ms
+  within 1. s

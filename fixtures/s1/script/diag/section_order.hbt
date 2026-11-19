@@ -1,0 +1,14 @@
+uses supply main
+
+test Sections out of order
+  setup
+    main.set voltage=12V limit=2A
+  about 준비 뒤에 온 설명
+  main.on
+  setup
+    main.set voltage=5V limit=1A
+  teardown
+    main.off
+  main.off
+uses supply aux
+hbt 1

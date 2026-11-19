@@ -1,0 +1,4 @@
+hbs-diag 1
+6:18 error syntax quote-not-ascii 142..145
+7:29 error syntax quote-not-ascii 181..184
+8:18 error syntax not-supported-yet 212..266

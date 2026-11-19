@@ -1,0 +1,7 @@
+uses supply main
+
+test Output stays off when the setpoint is foreign
+  main.on
+  teardown
+    expect main.output == off
+    main.off

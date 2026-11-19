@@ -1,0 +1,23 @@
+uses supply main
+
+test Current is in range from the first sample
+  setup
+    main.set voltage=12V limit=2A
+  main.on
+    within 1 s
+      always main.current in 0.1 A .. 0.5 A
+  teardown
+    main.off
+
+test Power on draws nominal current after a failed test
+  about 전원을 넣으면 1초 안에 소비 전류가 범위에 들어온다
+  setup
+    main.set voltage=12V limit=2A
+  main.on
+    within 1 s
+      expect main.current in 0.1 A .. 0.5 A
+      always main.voltage in 11 V .. 13 V
+  wait 100 ms
+  expect main.output == on
+  teardown
+    main.off
