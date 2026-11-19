@@ -1,6 +1,6 @@
 use crate::{
-    Error, ErrorKind, Exit, Id, LaunchSpec, MAX_LINE_BYTES, MAX_PENDING_REQUESTS, Message,
-    MessageKind, Outcome, RawValue, framing, platform,
+    DropCount, Error, ErrorKind, Exit, Id, Lane, LaunchSpec, MAX_LINE_BYTES, MAX_PENDING_REQUESTS,
+    Message, MessageKind, Outcome, RawValue, Reaped, framing, platform,
     process::Spawned,
     protocol,
     queue::{self, lock},
@@ -22,6 +22,7 @@ use std::{
     },
     task::{Context, Poll},
     thread,
+    time::Duration,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -29,6 +30,9 @@ pub enum EndReason {
     StdoutClosed,
     OwnerDropped,
     Fault(Error),
+    /// Served side (`serve_stdio`): this process's stdin reached EOF. Input
+    /// ended; responses can still be written until the output is closed.
+    InputClosed,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RequestError {
@@ -49,6 +53,9 @@ pub enum Event {
     StderrDropped(StderrLoss),
     Fault(Error),
     Ended(EndReason),
+    /// Device connections only: items dropped since the preceding `Dropped`,
+    /// delivered before the next event. Not a fault and not an end.
+    Dropped(DropCount),
 }
 
 /// Discarded stderr bytes. With `overflowed`, `bytes` is a lower bound.
@@ -133,13 +140,19 @@ struct Requests {
     pending: BTreeMap<String, Reply>,
     end: Option<EndReason>,
 }
-struct Core {
+pub(crate) struct Core {
     requests: Mutex<Requests>,
     events: queue::Sender,
     writer: std::sync::Weak<Writer>,
     termination: TerminationNotice,
 }
 impl Core {
+    pub(crate) fn end_reason(&self) -> Option<EndReason> {
+        lock(&self.requests).end.clone()
+    }
+    pub(crate) fn termination(&self) -> crate::TerminationSignal {
+        self.termination.signal()
+    }
     fn end(&self, reason: EndReason) {
         let mut requests = lock(&self.requests);
         if requests.end.is_some() {
@@ -161,7 +174,7 @@ impl Core {
             Event::Message(message) => message.raw().as_bytes(),
             Event::Stderr(bytes) => bytes,
             Event::Fault(error) => &error.excerpt,
-            Event::StderrDropped(_) | Event::Ended(_) => &[],
+            Event::StderrDropped(_) | Event::Ended(_) | Event::Dropped(_) => &[],
         };
         let excerpt = bytes[..bytes.len().min(512)].to_vec();
         if self.events.send(event) {
@@ -220,7 +233,7 @@ struct Writes {
     items: VecDeque<WriteItem>,
     closed: bool,
 }
-struct Writer {
+pub(crate) struct Writer {
     state: Mutex<Writes>,
     ready: Condvar,
 }
@@ -242,7 +255,7 @@ impl Writer {
         self.ready.notify_one();
         Ok(Receipt(receive))
     }
-    fn close(&self, discard: bool) {
+    pub(crate) fn close(&self, discard: bool) {
         let mut state = lock(&self.state);
         state.closed = true;
         if discard {
@@ -301,18 +314,48 @@ impl Connection {
         self.pid
     }
     pub fn end_reason(&self) -> Option<EndReason> {
-        lock(&self.core.requests).end.clone()
+        self.core.end_reason()
     }
     /// Await the first end reason without consuming Events or waiting for
     /// process exit. The signal does not retain this connection's ownership.
     pub fn termination(&self) -> crate::TerminationSignal {
-        self.core.termination.signal()
+        self.core.termination()
     }
     /// Cumulative loss, including unread stderr discarded when Events is
     /// dropped and bytes drained after its terminal event. Final after wait()
     /// completes and Events has been consumed or dropped.
     pub fn stderr_loss(&self) -> StderrLoss {
         self.core.events.stderr_loss()
+    }
+    /// Cumulative count of the items a device connection dropped, like
+    /// `stderr_loss()`. A connection made with `connect` drops nothing.
+    pub fn dropped(&self) -> DropCount {
+        self.core.events.dropped()
+    }
+    /// Queue a request in `lane`. `Lane::Normal` is `request`; `Lane::Urgent`
+    /// has its own pending slot and reserved send slot and is written first.
+    pub fn request_in(
+        &mut self,
+        lane: Lane,
+        method: &str,
+        params: Option<&RawValue>,
+    ) -> Result<PendingResponse, Error> {
+        let _ = (lane, method, params);
+        Err(Error::new(
+            ErrorKind::NotInThisStage,
+            "request_in",
+            "contract 20 skeleton: send lanes are not in this stage",
+        ))
+    }
+    /// Wait on the calling thread, up to `limit`, for what `wait` gives.
+    /// `StillRunning` changes nothing; a `Cooperative` child is never killed.
+    pub fn reap_within(&self, limit: Duration) -> Reaped {
+        let _ = limit;
+        Reaped::Failed(Error::new(
+            ErrorKind::NotInThisStage,
+            "reap_within",
+            "contract 20 skeleton: bounded reaping is not in this stage",
+        ))
     }
     pub fn request(
         &mut self,

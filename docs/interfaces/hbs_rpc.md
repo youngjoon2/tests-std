@@ -1,8 +1,8 @@
-# 접점 10: 프로세스·줄 단위 JSON-RPC
+# 접점 10: 프로세스·줄 단위 JSON-RPC (계약 20의 장비용 추가 포함)
 
 T014의 전송 접점에 T020의 MCP 클라이언트, T057의 stderr 누락 계수와 T063의 독립적인 전송 종료 통지를 더한다. `hbs_rpc`는 도메인을 모르는 IO 계층이다. 접점의 보장은 `architecture/interfaces.md` 4.10, 실행·수명 제약은 I6~I8과 WU-1~4·9, HB-1~2다. MCP 초기화·도구 나열·호출은 별도 `mcp` 표면이 맡는다. ACP 초기화, 도메인 도구·응답 본문과 종료 코드의 의미는 포함하지 않는다.
 
-T로 시작하는 번호(T014 등)는 피벗 전의 작업 번호다. 이 표면을 만든 순서를 가리키는 이름으로만 남겼고, 그때의 기록은 git 이력(`pre-pivot` 태그까지의 커밋 제목)에 있다. 장비용 추가(서버 루프, 기한 있는 대기, 한도 있는 회수, 우선순위 칸, `SafeOnEof`)는 아직 이 문서에 없다. `architecture/interfaces.md`의 계약 20과 31이 더한다.
+T로 시작하는 번호(T014 등)는 피벗 전의 작업 번호다. 이 표면을 만든 순서를 가리키는 이름으로만 남겼고, 그때의 기록은 git 이력(`pre-pivot` 태그까지의 커밋 제목)에 있다. 장비용 추가 가운데 서버 루프, 기한 있는 대기, 한도 있는 회수, 우선순위 칸, 받는 쪽 분류, 스레드 모델은 계약 20이 더하고 아래 "장비용 추가 (계약 20)" 절에 있다. 계약 20은 그 절이 "계약 10 보장의 수정"으로 적은 한 곳 말고는 계약 10의 보장을 바꾸지 않는다. `SafeOnEof`는 계약 31이 더한다.
 
 ## 공개 표면
 
@@ -20,7 +20,7 @@ T로 시작하는 번호(T014 등)는 피벗 전의 작업 번호다. 이 표면
 | `notify(method, params)` | 명시적인 알림 하나. `Receipt` 또는 큐에 넣기 전 거절 |
 | `respond(&Id, Outcome)` | 상대가 보낸 요청의 id로 답한다. `Outcome::Result(&RawValue)` 또는 `Outcome::Error(&RawValue)`. 에러 객체의 의미는 해석하지 않는다 |
 | `Receipt` | `Future<Output = Result<(), Error>>`. 해당 쓰기의 완료 또는 실패. 성공은 상대 수신·실행 보장이 아니다 |
-| `Events` | 실행기에 독립적인 `Stream<Item = Event>`. `Message`, `Stderr(Vec<u8>)`, `StderrDropped(StderrLoss)`, `Fault(Error)`. stderr 누락은 연결을 끝내지 않는다. 보통 마지막은 `Ended(EndReason)`이나, `Message`·`Fault`의 수신 큐 초과 때는 마지막 `Fault(QueueFull)` 뒤 스트림이 끝나며 `Ended`는 오지 않는다 |
+| `Events` | 실행기에 독립적인 `Stream<Item = Event>`. `Message`, `Stderr(Vec<u8>)`, `StderrDropped(StderrLoss)`, `Fault(Error)`. stderr 누락은 연결을 끝내지 않는다. 보통 마지막은 `Ended(EndReason)`이나, `Message`·`Fault`의 수신 큐 초과 때는 마지막 `Fault(QueueFull)` 뒤 스트림이 끝나며 `Ended`는 오지 않는다. 계약 20의 장비 연결에서는 `Dropped(DropCount)`가, 받는 쪽(`serve_stdio`)에서는 `Ended(EndReason::InputClosed)`가 더 있다. `connect`로 만든 연결에는 둘 다 오지 않는다 |
 | `StderrLoss` | `bytes: u64`, `overflowed: bool`. `StderrDropped`에서는 직전 누락 알림 이후 버린 바이트 수다. 계수가 `u64` 범위를 넘으면 `bytes`는 `u64::MAX`인 하한이며 `overflowed = true`로 정확한 합계를 셀 수 없음을 알린다 |
 | `Connection::stderr_loss()` | 연결의 누적 `StderrLoss` 사본. `Events` 해제로 버린 미소비 stderr와 마지막 사건 뒤 비운 stderr도 포함한다. 사건의 delta와 합산하지 않는다. `wait` 완료와 `Events`의 완전 소비 또는 해제 뒤 최종값이 된다 |
 | `close_stdin()` | 이미 수락한 쓰기들을 마친 뒤 stdin을 닫는다. 취소 메시지를 만들지 않는다 |
@@ -62,7 +62,7 @@ stderr는 원문 바이트 조각으로만 전달하며 내용을 해석하지 �
 - ACP stdio 호출자(에이전트 백엔드): 실행할 때 `OwnedTree`를 명시한다. 요청 future와 `Events`를 동시에 구동하고, 상대 요청의 정책 판단 뒤 `respond`를 호출한다. 턴 취소 알림은 상위 계층이 명시적으로 `notify`한다. 턴 취소와 프로세스 정리는 다르다(피벗 전 에이전트 조사 T003의 관측).
 - `node.exe <entry.js>`는 `executable`에 절대 경로 node.exe, `args[0]`에 entry.js를 주는 같은 argv 규칙이다. node 실행, 어댑터 탐색과 사용자 MCP 상속 차단은 이번 검증에 포함하지 않는다.
 
-컴파일되는 호출 예와 시험 fixture는 `crates/hbs_rpc/tests/contract.rs`, `tests/transport.rs`, `tests/support/`에 있다. 별도 런타임을 제품에 추가하지 않는다. 제품 호출자는 gpui 실행기에서 future/stream을 기다릴 수 있고, 테스트만 futures executor를 쓴다.
+컴파일되는 호출 예와 시험 fixture는 `crates/hbs_rpc/tests/contract.rs`, `tests/transport.rs`, `tests/support/`에 있다. 별도 런타임을 제품에 추가하지 않는다. gpui가 있는 제품 호출자는 gpui 실행기에서 future/stream을 기다린다. gpui가 없는 호스트는 호출 스레드에서 기다린다: 기한이 있는 대기는 이 크레이트의 `wait_until`(계약 20)이고, 기한 없는 대기는 `architecture/dependencies.md`가 허용한 `futures`의 `block_on`이다(결정 OD-38). 시험도 `block_on`을 쓴다.
 
 ## 실행과 환경
 
@@ -148,7 +148,7 @@ Windows 외 OS를 컴파일 단계에서 막지 않는다. `Cooperative`는 표�
 
 요청 ID는 연결마다 문자열 `rpc:1`, `rpc:2`, ... 순서다. 정상 응답, 오류 응답, future 포기 뒤에도 다시 쓰지 않는다. 완료 ID 집합을 무한히 보관하지 않고 단조 카운터와 미완료 목록으로 늦은/중복 응답을 구분한다. 문자열과 숫자 id를 강제 변환하지 않는다.
 
-이 계층에는 재시도·재전송·재연결·타이머가 없다. 부분 쓰기 실패도 메시지를 처음부터 보내지 않는다. 요청 future를 포기하는 일은 원격 취소 요청이 아니다. 전송 완료를 확인하지 못한 요청은 성공·오류 응답과 다른 `NoResponse`이며, 그 결과를 어떻게 확인하고 복구할지는 상위 계층의 일이다(I7).
+이 계층에는 재시도·재전송·재연결이 없고 타이머 스레드도 없다. 기한은 이 계층이 정하지 않는다: 호출자가 `wait_until`에 준다(계약 20). 기한이 지나도 요청은 그대로 대기 중이다. 부분 쓰기 실패도 메시지를 처음부터 보내지 않는다. 요청 future를 포기하는 일은 원격 취소 요청이 아니다. 전송 완료를 확인하지 못한 요청은 성공·오류 응답과 다른 `NoResponse`이며, 그 결과를 어떻게 확인하고 복구할지는 상위 계층의 일이다(I7).
 
 ## 수용 기준과 증거
 
@@ -202,6 +202,132 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 종료 구현의 OS 계약: [Job 알림의 비보장](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_associate_completion_port), [Job 구성원 목록](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_basic_process_id_list), [핸들의 Job 소속 확인](https://learn.microsoft.com/en-us/windows/win32/api/jobapi/nf-jobapi-isprocessinjob), [프로세스 종료와 핸들 대기](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-terminateprocess).
 
 구현 근거: [Rust Command](https://doc.rust-lang.org/std/process/struct.Command.html), [Microsoft Job Objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects), [serde_json RawValue](https://docs.rs/serde_json/1.0.154/serde_json/value/struct.RawValue.html). 외부 소스 코드를 가져오지 않고 API 계약을 참고해 작성했다.
+
+## 장비용 추가 (계약 20)
+
+`hbs.exe`가 어댑터와 시뮬레이터(`hbs-sim.exe`)에 기한을 두고 말하고 safe 요청을 언제나 내보낼 수 있게 하며, 띄워진 쪽이 자기 stdio로 요청을 받으면서 하던 일과 무관하게 EOF를 보게 하는 추가다. 근거: 설계 [4장](../design/04-packs.md)의 프로토콜 규칙(모든 호출에 기한, EOF를 보는 스레드는 장비 IO와 독립, 큐의 우선순위와 `hbs_rpc`의 예약 칸), [7장](../design/07-engine.md)(호스트는 스레드를 쓰고 `hbs_rpc`의 future를 호출 스레드에서 기다린다), [11장](../design/11-modules.md)의 `hbs_rpc` 행, [12장](../design/12-migration.md)의 1단계 물결 1. 불변식과 규칙: I7, I8, HB-1, HB-2, ST-3, TS-11, TS-14. 결정: OD-37(받는 쪽 분류), OD-38(기다림의 자리). 이 절이 적지 않은 것은 계약 10의 규칙을 따른다.
+
+### 이 단계의 상태
+
+| 표면 | 지금 |
+|---|---|
+| `wait_until`, `Elapsed` | 동작한다. 시험은 아래 "시험" |
+| `Lane`, `Intake`, `DevicePolicy`, `DropCount`, `Reaped`, `Event::Dropped`, `EndReason::InputClosed`, `ErrorKind::AlreadyServing` | 값 타입. 그대로 쓴다 |
+| `Connection::dropped()` | 동작한다. `connect`로 만든 연결에서는 늘 0이다 |
+| `Server::close_output`, `Server::end_reason`, `Server::termination` | 본문이 있다. `Server`를 만드는 `serve_stdio`는 아직 골격이다 |
+| `connect_device`, `Connection::request_in`, `Connection::reap_within`, `serve_stdio`, `Server::respond` | 골격이다. 종류가 `ErrorKind::NotInThisStage`인 `Error`로 답한다(`reap_within`은 그것을 `Reaped::Failed`에 담는다). 1단계 물결 1의 `hbs_rpc` 꾸러미가 이 절의 규칙대로 채우고, 마지막 본문을 채울 때 `NotInThisStage`를 지운다 |
+
+### 공개 표면
+
+| 표면 | 계약 |
+|---|---|
+| `Lane` | `Urgent`, `Normal`. `#[non_exhaustive]`. 변형의 순서(`Urgent < Normal`)가 보내는 순서다 |
+| `Intake` | `Urgent`, `Normal`, `Lossy`. 받은 메시지 하나의 분류 |
+| `DevicePolicy { classify: fn(&Message) -> Intake }` | 호출자의 분류표. 이 크레이트는 메서드 이름을 모른다. `Event::Message`가 될 받은 메시지(요청과 알림)마다 한 번 묻는다. 자기 요청의 응답은 그 `PendingResponse`로 가므로 묻지 않는다 |
+| `connect_device(spec, policy).await` | `(Connection, Events)` 또는 `Error`. `connect`의 실행 규칙(실행 파일, CWD, 환경, 종료 정책, 스레드 넷)에 아래 받는 쪽 분류를 더한다 |
+| `Connection::request_in(&mut self, lane, method, params)` | 칸을 고른 요청. `Lane::Normal`은 `request`와 같다. 거절은 보내기 전이고 `request`와 같은 종류를 쓴다 |
+| `Connection::reap_within(&self, limit)` → `Reaped` | `Exited(Exit)`, `StillRunning`, `Failed(Error)` |
+| `Connection::dropped(&self)` → `DropCount` | 연결이 버린 것의 누적값 사본. `stderr_loss()`와 같은 방식이다 |
+| `serve_stdio(policy)` | 이 프로세스의 stdin과 stdout을 받는 쪽 연결로 쓴다. `(Server, Events)` 또는 `Error` |
+| `Server` | 복제할 수 없다. `respond(&Id, Outcome)` → `Receipt`, `close_output()`, `end_reason()`, `termination()` |
+| `DropCount` | `messages`(버린 `Lossy` 메시지), `faults`(버린 형식 위반 사건), `overflowed`. 기본값은 0, 0, 거짓 |
+| `wait_until(&mut future, limit)` | `Result<F::Output, Elapsed>`. `F: Future + Unpin`을 빌린다 |
+| `Elapsed` | 한 번의 `wait_until`에서 limit이 먼저 지났다. 상대에 대해서는 아무것도 말하지 않는다 |
+| 넓힌 열거 | `Event::Dropped(DropCount)`, `EndReason::InputClosed`, `ErrorKind::AlreadyServing`, `ErrorKind::NotInThisStage`(골격에만 있다) |
+
+### 받는 쪽 연결 (서버 루프)
+
+- `serve_stdio`는 프로세스마다 한 번 성공한다. 그 뒤의 호출은 첫 `Server`를 놓은 뒤에도 `AlreadyServing`이다. 프로세스의 stdin과 stdout은 하나뿐이다.
+- 부모의 요청과 알림은 도착 순서대로 `Event::Message`로 온다. 호출자는 요청의 `id`로 `respond`한다. 답은 `respond`를 부른 순서로 쓴다. 송신 대기열은 계약 10의 16칸과 그 한도, 거절 규칙 그대로다.
+- 받는 줄의 규칙(줄 한도, CRLF, 형식 위반 표, 읽기를 끝내는 사건)은 계약 10과 같다. 큐에 넣는 규칙은 아래 "받는 쪽 분류"를 따른다. 이 단계의 받는 쪽은 요청을 보내지 않으므로 받은 응답은 짝지을 요청이 없는 `UnknownId`다.
+- stdin의 EOF는 `EndReason::InputClosed`다. stdin을 읽는 스레드가, 호출자의 스레드가 무엇을 하든(장비 IO에 막혀 있어도) `termination()` 신호를 깨우고 `Events`에 알린다(설계 4장: EOF를 보는 스레드는 장비 IO와 독립). `Events`에서는 EOF 앞에 받은 메시지가 모두 먼저 오고 `Ended(InputClosed)`가 마지막에 온다. 읽기 실패와 수신 큐 초과는 계약 10과 같다.
+- 입력이 끝나도 출력은 열려 있다. `respond`는 `close_output()`이나 쓰기 실패까지 쓴다. 그래서 호출자는 EOF 앞에 받은 요청에 다 답한 뒤에 EOF에 따라 움직일 수 있다(계약 44의 시뮬레이터 호스트).
+- `close_output()`은 받아 둔 답을 다 쓴 뒤 출력을 닫는다. 그 뒤의 `respond`는 `Closed`다. 메시지를 만들지 않는다.
+- `end_reason()`과 `termination()`은 계약 10의 규칙이다. 처음 정해진 이유 하나를 덮어쓰지 않는다. 신호는 사건 소비와 무관하게 깨어나고, 관측자 하나를 놓아도 다른 관측자에 영향이 없다.
+- 이 단계의 받는 쪽은 답만 보낸다. 받는 쪽에서 요청과 알림을 보내는 것은 묶음 B와 C(계약 29, 33)가 더한다.
+
+### 보내는 칸
+
+- 송신 대기열은 계약 10의 16칸을 그대로 두고 `Urgent` 전용 칸 하나를 더 둔다. 쓰는 스레드는 `Urgent`를 먼저 꺼내고, 한 칸 안에서는 넣은 순서다. 이미 쓰고 있는 프레임은 끊지 않는다.
+- 계약 10의 `request`, `notify`, `respond`와 `Server::respond`는 `Normal`이다.
+- 대기 요청 한도 `MAX_PENDING_REQUESTS`(32)는 `Normal`만 센다. `Urgent`는 자기 대기 칸 하나를 따로 가진다. 그래서 `Normal` 요청 32개가 걸려 있어도 긴급 요청 하나는 받는다. 기한이 지난 요청도 응답이나 전송 종료까지 자리를 지키므로, 이 칸이 없으면 safe 요청이 거절될 수 있다.
+- 긴급 대기 칸이 차 있으면(응답이 오지 않았거나 그 응답을 아직 소비하지 않은 긴급 요청이 있으면) 다음 긴급 요청은 보내기 전에 `PendingLimit`으로 거절한다. 기다렸다 보내거나 앞의 것을 다시 보내지 않는다(I7).
+- 긴급 요청도 같은 id 열(`rpc:1`, `rpc:2`, ...)을 쓴다.
+- 칸은 `connect`와 `connect_device`로 만든 연결에 모두 있다. `Urgent`를 쓰지 않는 호출자에게는 계약 10과 달라지는 것이 없다.
+
+### 받는 쪽 분류 (결정 OD-37)
+
+`DevicePolicy`를 준 연결(`connect_device`, `serve_stdio`)에만 있다.
+
+| 받은 것 | 받는 큐에 넣는 규칙 |
+|---|---|
+| `Urgent`로 분류한 메시지 | 16칸이 차 있어도 예약 칸 하나를 더 쓸 수 있다. 예약 칸까지 차 있으면 `Normal`의 넘침과 같다 |
+| `Normal`로 분류한 메시지, 해석된 메시지에 대한 사건(`UnknownId`, `DuplicateResponse`), 읽기와 쓰기를 끝내는 사건 | 계약 10과 같다. 16칸이 넘치면 마지막 `Fault(QueueFull)`로 연결이 끝난다 |
+| `Lossy`로 분류한 메시지, 프로토콜 메시지가 아닌 줄의 사건(`Message::parse`가 거절한 줄: `InvalidUtf8`, `InvalidJson`, `DuplicateKey`, `BatchUnsupported`, `InvalidVersion`, `InvalidMessage`, `InvalidResponse`) | 받는 큐에 정해진 여유 칸이 비어 있을 때만 넣는다. 아니면 버리고 센다(`messages`, `faults`). 버림은 연결의 끝이 아니다 |
+| 자식의 stderr(`connect_device`) | 계약 10과 같다 |
+
+- 버린 수는 다음에 넘기는 사건보다 먼저 `Event::Dropped(DropCount)`로 알린다. 값은 앞의 `Dropped` 뒤에 버린 수다. 마지막 사건 앞에서도 남은 버림을 먼저 알린다. `Dropped`는 받는 큐의 칸을 쓰지 않는다(`StderrDropped`와 같은 방식).
+- `dropped()`는 누적값이다. 수가 `u64`를 넘으면 그 값은 `u64::MAX`인 하한이고 `overflowed`가 참이다. 누적값의 `overflowed`는 한 번 참이 되면 유지된다.
+- 여유 칸의 수는 코드 상수이고 이유를 그 주석에 적는다(ST-3).
+
+**계약 10 보장의 수정.** `architecture/interfaces.md` 4.10의 "어긋난 입력은 버리지 않고 구분되는 오류로 올린다"는 장비 연결에서만 위 표처럼 바뀐다. 설계 4장이 요구한다: 형식 위반 줄, `log`, stderr가 safe와 cancel을 굶기지 못하게 한다. `connect`로 만든 연결은 예전 보장을 지킨다. 아무것도 버리지 않고, `dropped()`는 늘 0이며, `Dropped` 사건이 없다. 4.10절의 문구는 주도 세션이 고친다(결정 OD-37).
+
+### 기한 있는 대기 (결정 OD-38)
+
+- `wait_until(&mut future, limit)`은 호출 스레드에서 future를 구동한다. 준비되면 `Ok(출력)`, limit이 먼저 지나면 `Err(Elapsed)`다.
+- future를 빌린다. `Elapsed` 뒤에도 호출자가 `PendingResponse`를 그대로 가진다. 요청은 대기 중이고 대기 칸도 그대로다. 취소도 재전송도 없고, 늦은 응답은 같은 future에 온다(I7, HB-2).
+- limit은 호출한 때부터 단조 시계(`std::time::Instant`)로 잰다. 벽시계가 움직여도 바뀌지 않고, 스레드가 깰 때마다 다시 시작하지 않는다.
+- 타이머 스레드도 런타임도 없다. 폴링 사이에 호출 스레드는 future의 waker가 깨우거나 남은 시간이 지날 때까지 멈춘다(park). 까닭 없이 깨면 다시 폴링할 뿐이다.
+- future는 limit을 보기 전에 폴링한다. limit이 0이어도 한 번은 폴링한다. 스레드가 깰 때마다 limit을 보기 전에 다시 폴링하므로, 멈춰 있는 동안 와 있는 결과는 그사이 limit이 지났어도 `Elapsed`가 아니라 결과로 돌아온다.
+- `wait_until`은 넘긴 future만 구동한다. 그동안 `Events`를 비우는 것은 호출자의 일이다. 같은 future에 묶거나 다른 스레드에서 소비한다(계약 10).
+- 기한 없는 대기는 이 크레이트에 두지 않는다. gpui 없는 호스트 가운데 그것이 필요한 것(`hbs_simhost`)은 `architecture/dependencies.md`의 `block_on` 예외를 쓴다. 엔진 호스트는 기한 없이 기다리지 않는다.
+
+### 한도 있는 회수
+
+- `reap_within(limit)`은 `wait`이 주는 것(자식 종료와 IO worker 회수)을 호출 스레드에서 limit까지 기다린다. `Exited(Exit)`는 `wait`의 성공이고 `Failed(Error)`는 `wait`의 오류다.
+- `StillRunning`은 limit이 먼저 지났다는 뜻이고 아무것도 바꾸지 않는다. 종료 요청, stdin 닫기, Job 해제가 없다. 나중에 다시 `reap_within`이나 `wait`으로 기다릴 수 있다.
+- `Cooperative` 자식은 어떤 결과에서도 강제 종료하지 않는다(I8, HB-1). `OwnedTree`의 정리는 계약 10의 종료 정책 그대로다.
+- stdin을 닫지 않는다. 정상 종료를 기다리려면 먼저 `close_stdin()`한다.
+
+### 스레드 모델
+
+- 띄운 연결(`connect`, `connect_device`)은 호스트 스레드 넷을 쓴다. stdout 읽기, stderr 읽기, stdin 쓰기, 자식 회수다(설계 4장).
+- 받는 쪽 연결(`serve_stdio`)은 둘을 쓴다. stdin 읽기와 stdout 쓰기다. EOF는 stdin 읽기 스레드가 본다.
+- `wait_until`과 `reap_within`은 호출 스레드에서 돈다. 스레드를 더 만들지 않는다.
+- 호출자는 응답을 기다리는 동안에도 `Events`를 계속 소비한다(계약 10).
+
+### 고정 한도 (ST-3)
+
+| 대상 | 한도와 이유 |
+|---|---|
+| 긴급 송신 칸 | 송신 대기열 16칸 밖의 1칸. 일반 요청이 대기열을 채워도 safe 요청을 넣을 수 있다 |
+| 긴급 대기 칸 | `MAX_PENDING_REQUESTS` 밖의 1칸. 기한이 지난 일반 요청이 자리를 지켜도 safe 요청이 거절되지 않는다. 하나뿐이라 한 번에 긴급 요청 하나만 걸린다 |
+| 긴급 받는 칸 | `EVENT_CAPACITY` 밖의 1칸. 일반 사건이 받는 큐를 채워도 긴급 메시지 하나는 들어간다 |
+| 손실 허용 여유 | 받는 큐에 이만큼 칸이 비어 있을 때만 `Lossy` 메시지와 형식 위반 사건을 넣는다. 값과 이유는 `hbs_rpc` 소스의 상수에 있다 |
+
+### 호출자가 가정하면 안 되는 것 (계약 20)
+
+- 기한이 무언가를 취소한다. `Elapsed`가 상대가 아무것도 하지 않았다는 뜻이다. 요청은 이미 쓰였을 수 있고 상대가 실행했을 수 있다.
+- 장비 연결에서 `Lossy` 메시지나 형식 위반 줄이 모두 사건으로 온다.
+- 긴급 송신이 이미 쓰고 있는 프레임을 앞지른다.
+- EOF가 프로세스를 끝낸다. `InputClosed`는 입력이 끝났다는 것뿐이고, 무엇을 할지는 호출자가 정한다(`SafeOnEof`는 계약 31).
+- `StillRunning`이 자식이 멈췄다는 뜻이다. `reap_within`이 무언가를 끝낸다.
+- `Dropped`가 연결의 오류나 끝이다. 같은 사건 앞에 `Dropped`와 `StderrDropped`가 둘 다 있을 때 둘 사이의 순서.
+- 거절된 긴급 요청을 이 계층이 나중에 보낸다.
+
+### 이 단계에 없는 것과 넓히는 계약
+
+- `SafeOnEof` 종료 정책: 계약 31(3단계).
+- 받는 쪽에서 요청과 알림 보내기, 칸 더하기(cancel, kick, credit): 계약 29(묶음 B), 33(묶음 C).
+- credit과 스트림 도우미는 호출자에 남는다.
+- 기한 없는 대기: 이 크레이트에 두지 않는다(결정 OD-38).
+
+### 시험
+
+- 지금 있는 것(프로세스 없음): `tests/contract.rs`의 `device_surface_keeps_the_contract_signatures_and_send_order`(시그니처, 보내는 순서, `DropCount`의 기본값), `wait_until_returns_a_ready_result_even_with_a_zero_limit`, `elapsed_wait_keeps_the_future_and_a_late_result_reaches_it`, `a_wake_from_another_thread_ends_the_wait_before_the_limit`(waker가 기다리는 스레드를 깨운다). `src/deadline.rs`의 단위 시험은 시계와 park를 주입해 폴링, limit 확인, park의 순서를 실제 시간 없이 본다: 준비된 future는 시계를 읽기 전에 돌아오고, park는 남은 시간만큼이며, 멈춰 있는 동안 온 결과가 지난 limit보다 먼저이고, 까닭 없이 깨도 limit은 처음부터 잰다. `tests/transport.rs`의 `malformed_input_is_visible_and_connection_continues`는 `connect` 연결의 `dropped()`가 0임을 본다.
+- 물결 1의 `hbs_rpc` 꾸러미가 닫는 것(ACC-1.3): 사건으로 촉발하는 프로세스 시험을 `hbs_testkit::supervise` 아래에서 돌린다(TS-11, 계약 47의 `hbs_testkit.md`). 받는 쪽의 EOF를 받는 스레드가 막혀 있는 동안 본다. 자식의 종료와 거절 경로. `Lossy` 알림, stderr, 형식 위반 줄의 홍수 속에서, `Normal` 요청 16개가 대기열에 있고 32개가 걸려 있을 때 쓴 `Urgent` 요청이 상대의 수신 기록에서 다음 프레임이고 그 응답이 온다. 버린 것을 센다.
+- 실제 시간 한도가 지나는 시험은 둘이다(TS-14의 멈춤 시험). 상대가 응답을 장벽 뒤에 잡고 있는 동안 `wait_until`이 `Elapsed`를 돌려주고, 요청은 대기 중이며, 장벽이 열리면 같은 future가 응답을 받는다. `reap_within`은 장벽 뒤에 잡힌 자식에 `StillRunning`을, 장벽이 열린 뒤 `Exited`를 돌려준다. 둘 다 관측한 순서로 단언하고 걸린 시간으로 단언하지 않는다.
+- 같은 꾸러미가 기존 프로세스 시험을 `hbs_testkit`으로 옮기고 `tests/support/`의 자체 감독기를 지운다. 새 시험은 `transport` 시험 대상의 모듈이다.
 
 ## MCP 클라이언트 (T020)
 

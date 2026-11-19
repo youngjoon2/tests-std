@@ -1,6 +1,10 @@
 //! Domain-independent child processes and bounded JSON-RPC 2.0 line transport.
 //! See `docs/interfaces/hbs_rpc.md` for lifetime and backpressure contracts.
+//! The device side (contract 20: lanes, intake, served side, deadline wait,
+//! bounded reaping) is described in the same document.
 
+mod deadline;
+mod device;
 mod error;
 mod framing;
 mod json;
@@ -10,9 +14,12 @@ mod process;
 mod protocol;
 mod queue;
 mod rpc;
+mod server;
 mod task;
 mod termination;
 
+pub use deadline::{Elapsed, wait_until};
+pub use device::{DevicePolicy, DropCount, Intake, Lane, Reaped, connect_device};
 pub use error::{Error, ErrorKind};
 pub use json::{ObjectError, object_fields};
 pub use process::{
@@ -24,6 +31,7 @@ pub use rpc::{
     connect,
 };
 pub use serde_json::value::RawValue;
+pub use server::{Server, serve_stdio};
 pub use termination::TerminationSignal;
 
 // ST-3: 256 KiB permits substantial structured replies while bounding an

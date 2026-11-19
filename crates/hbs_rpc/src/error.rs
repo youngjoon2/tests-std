@@ -32,6 +32,11 @@ pub enum ErrorKind {
     IdExhausted,
     Closed,
     ForceForbidden,
+    /// `serve_stdio` already succeeded once in this process (contract 20).
+    AlreadyServing,
+    /// Stage stub of the contract-20 skeleton. The wave package that fills the
+    /// last device-side body removes it (`tools/README.md`, stage-stub marker).
+    NotInThisStage,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
