@@ -37,3 +37,12 @@ So a fixture file under `fixtures\` is valid UTF-8 (with or without BOM, any lin
 - Policy and ledger follow-ups listed in `plan.md` section 6 under "Document follow-ups for the lead".
 - Design amendments: chapter 12 (stage-1 wave table, contract list), chapter 14 (verdict line, the type-file and simulation-model keys of OD-3 and OD-4), and a decision record for them.
 - `docs\architecture\interfaces.md`: contract states and the widening rows of OD-42.
+
+## 5. OD-39 settled after the scaffold measured both versions (2026-11-19)
+
+Neither version of `toml_edit` is in the Windows graph today: the lock holds both only for other targets or build paths.
+
+- Decision: the TOML 1.0 line. `toml_edit = { version = "=0.22.27", default-features = false, features = ["parse"] }` in the root `[workspace.dependencies]`, used by `hbs_files` only.
+- Reason: hbstudio's TOML files (DUT profiles, simulation models, type files, pack manifests) are also read by pack authors' own tools, and the standard-library readers they use accept TOML 1.0. A file that hbstudio accepts must be readable there. TOML 1.1 is a superset of 1.0, so moving to it later breaks no file; moving back would. The owner default O4 approves `toml_edit` as a parse-only dependency, so the `display` feature is not enabled; editing is done by range patches on the text (design 11, `hbs_files`).
+- Cost accepted: three or four packages new to the Windows graph (`toml_edit` 0.22.27, `toml_datetime` 0.6.11, `winnow` 0.7.15, and `toml_write` 0.1.2 only if `parse` alone still pulls it), licences MIT or MIT OR Apache-2.0.
+- If `features = ["parse"]` alone does not give the parser with spans that contract 16 needs, do not widen the features silently: report what is missing.
