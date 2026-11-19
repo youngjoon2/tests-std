@@ -45,6 +45,16 @@ impl Test {
         text: Option<&str>,
         location_error: bool,
     ) -> Self {
+        Self::with_conversation(cx, tree, text, location_error, None).await
+    }
+
+    async fn with_conversation(
+        cx: &mut TestAppContext,
+        tree: fixture::Sandbox,
+        text: Option<&str>,
+        location_error: bool,
+        conversation: Option<Arc<dyn hbs_project::conversation::ConversationBackend>>,
+    ) -> Self {
         if let Some(text) = text {
             fs::create_dir(tree.0.join("settings")).unwrap();
             fs::write(tree.0.join("settings/settings.json"), text).unwrap();
@@ -73,6 +83,12 @@ impl Test {
                     KnowledgeSupply::with_backend(settings, workspace, Arc::new(backend), cx)
                 },
                 ConnectionService::new,
+                move |workspace, knowledge, locations, cx| match conversation {
+                    Some(backend) => workspace.update(cx, |workspace, cx| {
+                        workspace.conversation_with_backend(knowledge, locations, backend, cx)
+                    }),
+                    None => create_conversation(workspace, knowledge, locations, cx),
+                },
                 move |_| quit_count.set(quit_count.get() + 1),
             )
         });
@@ -623,6 +639,8 @@ async fn project_open_starts_injected_knowledge_and_updates_registered_status(
     assert!(summary.contains("연동 미검증"));
 }
 
+#[path = "conversation_tests.rs"]
+mod conversations;
 #[path = "../../hbs_view_command/src/tests/paint.rs"]
 mod paint;
 #[path = "assembly_panel_tests.rs"]

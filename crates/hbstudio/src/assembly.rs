@@ -2,12 +2,22 @@
 use crate::{Started, close, connect_title, settings_window};
 use gpui::{App, AppContext, Entity, Global, Window, WindowHandle};
 use hbs_project::{
-    connection::ConnectionService, knowledge::KnowledgeSupply, settings::SettingsService,
+    connection::ConnectionService,
+    conversation::{ConversationService, launch::LaunchService},
+    knowledge::KnowledgeSupply,
+    settings::SettingsService,
     workspace::Workspace,
 };
 use hbs_shell::{Panel, PreparedLayout, Region, RegistrationError, Registry, Shell, StatusItem};
 use hbs_ui::UiAppearance;
 use hbs_view_settings::{SettingsAppearance, SettingsPanel, SettingsStatus};
+use std::path::PathBuf;
+
+pub(super) struct ConversationAssembly {
+    pub service: Entity<ConversationService>,
+    pub launch: Entity<LaunchService>,
+    pub knowledge_executable: PathBuf,
+}
 
 pub(super) struct Studio {
     pub settings: Entity<SettingsService>,
@@ -16,6 +26,7 @@ pub(super) struct Studio {
     // Retain these even when all consuming panels are hidden.
     pub(super) _knowledge: Entity<KnowledgeSupply>,
     pub(super) _connection: Entity<ConnectionService>,
+    pub(super) _launch: Entity<LaunchService>,
     _appearance_link: Option<Entity<SettingsAppearance>>,
     #[cfg(test)]
     pub views: Views,
@@ -35,6 +46,7 @@ pub(super) struct Views {
     pub settings: Option<Entity<SettingsStatus>>,
     pub knowledge: Option<Entity<hbs_view_knowledge::KnowledgeStatus>>,
     pub connection: Option<Entity<hbs_view_connection::ConnectionStatusView>>,
+    pub conversation: Option<Entity<hbs_view_conversation::ConversationPanel>>,
 }
 
 pub(super) fn initialize_workspace(
@@ -43,6 +55,7 @@ pub(super) fn initialize_workspace(
     settings: Entity<SettingsService>,
     knowledge: Entity<KnowledgeSupply>,
     connection: Entity<ConnectionService>,
+    conversation: ConversationAssembly,
     mut quit: impl FnMut(&mut App) + 'static,
 ) -> Result<Started, String> {
     hbs_shell::install_keymap(cx);
@@ -52,10 +65,11 @@ pub(super) fn initialize_workspace(
     hbs_view_diagram::install_diagram_keymap(cx);
     settings_window::install_keymap(cx);
     hbs_view_settings::install_keymap(cx);
+    hbs_view_conversation::install_keymap(cx);
     // No app/view bindings may be registered after IME protection.
     hbs_ui::install_text_input_keymap(cx)?;
     let prepared = PreparedLayout::for_app(None, cx).map_err(|e| e.to_string())?;
-    let close = cx.new(|_| close::CloseGuard::new(workspace.clone()));
+    let close = cx.new(|_| close::CloseGuard::new(workspace.clone(), conversation.service.clone()));
     let close_handle = close.clone();
     cx.set_global(Studio {
         settings: settings.clone(),
@@ -63,6 +77,7 @@ pub(super) fn initialize_workspace(
         settings_window: None,
         _knowledge: knowledge.clone(),
         _connection: connection.clone(),
+        _launch: conversation.launch.clone(),
         _appearance_link: None,
         #[cfg(test)]
         views: Views::default(),
@@ -90,6 +105,7 @@ pub(super) fn initialize_workspace(
                 settings,
                 knowledge,
                 connection,
+                conversation,
                 appearance.clone(),
                 close,
             ) {
@@ -138,6 +154,7 @@ fn registry(
     settings: Entity<SettingsService>,
     knowledge: Entity<KnowledgeSupply>,
     connection: Entity<ConnectionService>,
+    conversation: ConversationAssembly,
     appearance: Entity<UiAppearance>,
     close: Entity<close::CloseGuard>,
 ) -> Result<Registry, RegistrationError> {
@@ -224,12 +241,32 @@ fn registry(
         }
     }))?;
     registry.add_panel(Panel::new("problems", "검사", Region::Bottom, {
+        let workspace = workspace.clone();
         let appearance = appearance.clone();
         move |window, cx| {
             let view = hbs_view_problems::create(workspace, appearance, window, cx);
             #[cfg(test)]
             {
                 cx.global_mut::<Studio>().views.problems = Some(view.clone());
+            }
+            view
+        }
+    }))?;
+    registry.add_panel(Panel::new("conversation", "AI 대화", Region::Auxiliary, {
+        let appearance = appearance.clone();
+        move |window, cx| {
+            let view = hbs_view_conversation::create(
+                workspace,
+                conversation.service,
+                conversation.launch,
+                conversation.knowledge_executable,
+                appearance,
+                window,
+                cx,
+            );
+            #[cfg(test)]
+            {
+                cx.global_mut::<Studio>().views.conversation = Some(view.clone());
             }
             view
         }

@@ -63,6 +63,7 @@ pub(super) fn start(
             workspace,
             KnowledgeSupply::new,
             ConnectionService::new,
+            create_conversation,
             quit,
         );
         cx.spawn(async move |_| {

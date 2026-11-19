@@ -3,6 +3,7 @@
 use gpui::{App, Context, Entity, EntityId, PromptButton, PromptLevel, Subscription, Window};
 use hbs_project::{
     SaveError,
+    conversation::ConversationService,
     service::{DocumentCommand, DocumentEvent, OpenDocument, OperationResult, Project},
     workspace::Workspace,
 };
@@ -21,6 +22,8 @@ const DISCARD: &str = "저장하지 않고 닫기";
 const CANCEL: &str = "취소";
 const DRAFT: &str = "편집 중인 입력을 먼저 확정하거나 취소하고, 미리보기를 반영하거나 버리세요";
 
+mod conversation;
+
 #[derive(Default)]
 enum Phase {
     #[default]
@@ -31,6 +34,10 @@ enum Phase {
     },
     Waiting(Closing),
     Reporting(Option<Closing>),
+    ConversationWaiting {
+        prompt_open: bool,
+    },
+    ConversationReporting,
     Closed,
 }
 
@@ -49,6 +56,7 @@ struct Watched {
 
 pub(super) struct CloseGuard {
     workspace: Entity<Workspace>,
+    conversation: Entity<ConversationService>,
     source: Option<Entity<SourceView>>,
     slot: Option<Entity<SlotPanel>>,
     project: Option<(Entity<Project>, Subscription)>,
@@ -57,9 +65,10 @@ pub(super) struct CloseGuard {
 }
 
 impl CloseGuard {
-    pub fn new(workspace: Entity<Workspace>) -> Self {
+    pub fn new(workspace: Entity<Workspace>, conversation: Entity<ConversationService>) -> Self {
         Self {
             workspace,
+            conversation,
             source: None,
             slot: None,
             project: None,
@@ -77,6 +86,10 @@ impl CloseGuard {
     }
 
     pub fn attach(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.observe_in(&self.conversation, window, |this, _, window, cx| {
+            this.conversation_changed(window, cx);
+        })
+        .detach();
         cx.observe_in(&self.workspace, window, |this, _, window, cx| {
             this.sync_documents(window, cx);
         })
@@ -152,6 +165,13 @@ impl CloseGuard {
 
     /// True permits synchronous native closing. Async answers close explicitly.
     pub fn request(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if matches!(
+            self.phase,
+            Phase::ConversationWaiting { prompt_open: false }
+        ) {
+            self.repeat_conversation_close(window, cx);
+            return false;
+        }
         if !matches!(self.phase, Phase::Idle) {
             return false;
         }
@@ -172,8 +192,7 @@ impl CloseGuard {
             })
             .collect();
         if unsaved.is_empty() && !draft {
-            self.phase = Phase::Closed;
-            return true;
+            return self.close_conversation(window, cx);
         }
         let paths: Vec<_> = unsaved
             .iter()
@@ -389,8 +408,7 @@ impl CloseGuard {
         if !closing.issues.is_empty() {
             let detail = limited_lines(&closing.issues);
             self.report(&detail, may_close.then_some(closing.save), window, cx);
-        } else if may_close {
-            self.phase = Phase::Closed;
+        } else if may_close && self.close_conversation(window, cx) {
             window.remove_window();
         }
     }
