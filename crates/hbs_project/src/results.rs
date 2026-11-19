@@ -96,6 +96,15 @@ pub enum JobClass {
     Unknown,
 }
 
+fn job_class(status: Option<&JobStatus>) -> JobClass {
+    match status {
+        None => JobClass::NotProvided,
+        Some(value) if value.is_active() => JobClass::Active,
+        Some(value) if value.is_terminal() => JobClass::Terminal,
+        Some(_) => JobClass::Unknown,
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct JobFacts<'a> {
     pub status: Option<&'a JobStatus>,
@@ -240,12 +249,7 @@ impl RunResult {
         let status = self.run.status.as_ref();
         JobFacts {
             status,
-            class: match status {
-                None => JobClass::NotProvided,
-                Some(value) if value.is_active() => JobClass::Active,
-                Some(value) if value.is_terminal() => JobClass::Terminal,
-                Some(_) => JobClass::Unknown,
-            },
+            class: job_class(status),
             terminal_observed: self.run.terminal_observed(),
             observed_exit_code: self
                 .run
