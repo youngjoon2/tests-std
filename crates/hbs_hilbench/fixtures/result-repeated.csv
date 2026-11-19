@@ -1,3 +1,0 @@
-TC#,Sequence,Command,Parameters,WindowTime,Description,Details,Result,ReasonCode
-1,1,FakeRepeat,-,-,fake first,fake details,fake result,fake reason
-1,1,FakeRepeat,-,-,fake second,fake details,fake result,fake reason

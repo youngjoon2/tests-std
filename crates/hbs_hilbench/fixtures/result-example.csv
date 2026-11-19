@@ -1,2 +1,0 @@
-TC#,Sequence,Command,Parameters,WindowTime,Description,Details,Result,ReasonCode
-1,1,ExpectCanRx,network=B;id=0x123,0,no frame,Executed=No; Received=No,Fail,NO_FRAME_TIMEOUT

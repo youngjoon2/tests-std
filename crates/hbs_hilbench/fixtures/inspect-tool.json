@@ -1,1 +1,0 @@
-{"name":"hilbench_inspect_script","inputSchema":{"type":"object","properties":{"path":{"type":"string","unknown":1}}},"extension":{"keep":true}}

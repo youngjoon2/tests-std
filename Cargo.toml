@@ -1,32 +1,11 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/hbs_doc",
-    "crates/hbs_script",
-    "crates/hbs_catalog",
-    "crates/hbs_knowledge_mcp",
-    "crates/hbs_plan",
-    "crates/hbs_debug",
     "crates/hbs_rpc",
-    "crates/hbs_hilbench",
-    "crates/hbs_hilbench_double",
-    "crates/hbs_agent",
-    "crates/hbs_project",
-    "crates/hbstudio",
     "crates/hbs_ui",
     "crates/hbs_shell",
-    "crates/hbs_view_diagram",
-    "crates/hbs_view_problems",
-    "crates/hbs_view_source",
-    "crates/hbs_view_settings",
-    "crates/hbs_view_explorer",
-    "crates/hbs_view_knowledge",
-    "crates/hbs_view_slot",
-    "crates/hbs_view_command",
-    "crates/hbs_view_connection",
-    "crates/hbs_view_conversation",
-    "crates/hbs_view_run",
 ]
+exclude = ["legacy"]
 
 [workspace.package]
 version = "0.1.0"
@@ -37,9 +16,6 @@ publish = false
 [workspace.dependencies]
 gpui = { git = "https://github.com/zed-industries/zed", rev = "e8bc16acee5ae1937600d571d441c4b5d7b0d288" }
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "e8bc16acee5ae1937600d571d441c4b5d7b0d288" }
-hbs_doc = { path = "crates/hbs_doc" }
-hbs_catalog = { path = "crates/hbs_catalog" }
-hbs_plan = { path = "crates/hbs_plan" }
 hbs_rpc = { path = "crates/hbs_rpc" }
 
 [workspace.lints.clippy]
