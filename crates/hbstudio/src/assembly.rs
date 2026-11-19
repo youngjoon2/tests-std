@@ -5,6 +5,7 @@ use hbs_project::{
     connection::ConnectionService,
     conversation::{ConversationService, launch::LaunchService},
     knowledge::KnowledgeSupply,
+    run_control::RunControlService,
     settings::SettingsService,
     workspace::Workspace,
 };
@@ -19,6 +20,11 @@ pub(super) struct ConversationAssembly {
     pub knowledge_executable: PathBuf,
 }
 
+pub(super) struct RunAssembly {
+    pub connection: Entity<ConnectionService>,
+    pub control: Entity<RunControlService>,
+}
+
 pub(super) struct Studio {
     pub settings: Entity<SettingsService>,
     pub main: Option<WindowHandle<Shell>>,
@@ -26,6 +32,7 @@ pub(super) struct Studio {
     // Retain these even when all consuming panels are hidden.
     pub(super) _knowledge: Entity<KnowledgeSupply>,
     pub(super) _connection: Entity<ConnectionService>,
+    pub(super) _run_control: Entity<RunControlService>,
     pub(super) _launch: Entity<LaunchService>,
     _appearance_link: Option<Entity<SettingsAppearance>>,
     #[cfg(test)]
@@ -43,6 +50,7 @@ pub(super) struct Views {
     pub slot: Option<Entity<hbs_view_slot::SlotPanel>>,
     pub command: Option<Entity<hbs_view_command::CommandPanel>>,
     pub problems: Option<Entity<hbs_view_problems::ProblemsPanel>>,
+    pub run: Option<Entity<hbs_view_run::RunPanel>>,
     pub settings: Option<Entity<SettingsStatus>>,
     pub knowledge: Option<Entity<hbs_view_knowledge::KnowledgeStatus>>,
     pub connection: Option<Entity<hbs_view_connection::ConnectionStatusView>>,
@@ -54,7 +62,7 @@ pub(super) fn initialize_workspace(
     workspace: Entity<Workspace>,
     settings: Entity<SettingsService>,
     knowledge: Entity<KnowledgeSupply>,
-    connection: Entity<ConnectionService>,
+    run: RunAssembly,
     conversation: ConversationAssembly,
     mut quit: impl FnMut(&mut App) + 'static,
 ) -> Result<Started, String> {
@@ -69,14 +77,22 @@ pub(super) fn initialize_workspace(
     // No app/view bindings may be registered after IME protection.
     hbs_ui::install_text_input_keymap(cx)?;
     let prepared = PreparedLayout::for_app(None, cx).map_err(|e| e.to_string())?;
-    let close = cx.new(|_| close::CloseGuard::new(workspace.clone(), conversation.service.clone()));
+    let close = cx.new(|_| {
+        close::CloseGuard::new(
+            workspace.clone(),
+            conversation.service.clone(),
+            run.control.clone(),
+            run.connection.clone(),
+        )
+    });
     let close_handle = close.clone();
     cx.set_global(Studio {
         settings: settings.clone(),
         main: None,
         settings_window: None,
         _knowledge: knowledge.clone(),
-        _connection: connection.clone(),
+        _connection: run.connection.clone(),
+        _run_control: run.control.clone(),
         _launch: conversation.launch.clone(),
         _appearance_link: None,
         #[cfg(test)]
@@ -104,7 +120,7 @@ pub(super) fn initialize_workspace(
                 workspace.clone(),
                 settings,
                 knowledge,
-                connection,
+                run,
                 conversation,
                 appearance.clone(),
                 close,
@@ -153,7 +169,7 @@ fn registry(
     workspace: Entity<Workspace>,
     settings: Entity<SettingsService>,
     knowledge: Entity<KnowledgeSupply>,
-    connection: Entity<ConnectionService>,
+    run: RunAssembly,
     conversation: ConversationAssembly,
     appearance: Entity<UiAppearance>,
     close: Entity<close::CloseGuard>,
@@ -252,6 +268,18 @@ fn registry(
             view
         }
     }))?;
+    registry.add_panel(Panel::new("run", "실행", Region::Bottom, {
+        let workspace = workspace.clone();
+        let appearance = appearance.clone();
+        move |window, cx| {
+            let view = hbs_view_run::create(workspace, run.control, appearance, window, cx);
+            #[cfg(test)]
+            {
+                cx.global_mut::<Studio>().views.run = Some(view.clone());
+            }
+            view
+        }
+    }))?;
     registry.add_panel(Panel::new("conversation", "AI 대화", Region::Auxiliary, {
         let appearance = appearance.clone();
         move |window, cx| {
@@ -295,8 +323,9 @@ fn registry(
         }
     }))?;
     registry.add_status(StatusItem::new("connection", move |_, cx| {
-        let view =
-            cx.new(|cx| hbs_view_connection::ConnectionStatusView::new(connection, appearance, cx));
+        let view = cx.new(|cx| {
+            hbs_view_connection::ConnectionStatusView::new(run.connection, appearance, cx)
+        });
         #[cfg(test)]
         {
             cx.global_mut::<Studio>().views.connection = Some(view.clone());

@@ -22,9 +22,10 @@ use std::{fs, sync::Arc};
 
 // Assembly uses Peer and knowledge; the shared fixture also has a model harness.
 #[allow(dead_code)]
-#[path = "../../hbs_project/fixtures/connection.rs"]
-mod connection_fixture;
+#[path = "../../hbs_project/fixtures/run_control.rs"]
+mod run_fixture;
 use connection_fixture::knowledge as fixture;
+use run_fixture::connection as connection_fixture;
 
 struct Test {
     main: WindowHandle<Shell>,
@@ -55,6 +56,17 @@ impl Test {
         location_error: bool,
         conversation: Option<Arc<dyn hbs_project::conversation::ConversationBackend>>,
     ) -> Self {
+        Self::with_backends(cx, tree, text, location_error, conversation, None).await
+    }
+
+    async fn with_backends(
+        cx: &mut TestAppContext,
+        tree: fixture::Sandbox,
+        text: Option<&str>,
+        location_error: bool,
+        conversation: Option<Arc<dyn hbs_project::conversation::ConversationBackend>>,
+        connection: Option<hbs_project::connection::BackendFactory>,
+    ) -> Self {
         if let Some(text) = text {
             fs::create_dir(tree.0.join("settings")).unwrap();
             fs::write(tree.0.join("settings/settings.json"), text).unwrap();
@@ -82,7 +94,12 @@ impl Test {
                 move |settings, workspace, cx| {
                     KnowledgeSupply::with_backend(settings, workspace, Arc::new(backend), cx)
                 },
-                ConnectionService::new,
+                move |settings, workspace, knowledge, locations, cx| match connection {
+                    Some(backend) => ConnectionService::with_backend(
+                        settings, workspace, knowledge, locations, backend, cx,
+                    ),
+                    None => ConnectionService::new(settings, workspace, knowledge, locations, cx),
+                },
                 move |workspace, knowledge, locations, cx| match conversation {
                     Some(backend) => workspace.update(cx, |workspace, cx| {
                         workspace.conversation_with_backend(knowledge, locations, backend, cx)
