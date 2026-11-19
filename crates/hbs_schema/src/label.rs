@@ -28,7 +28,7 @@ macro_rules! spellings {
 pub(crate) use spellings;
 
 /// What a verb does to the device under test, as its type declares it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EffectClass {
     Observe,
     Setpoint,
@@ -51,7 +51,7 @@ spellings!(EffectClass {
 
 /// How a value is known. The type definition sets the ceiling; an adapter may only report
 /// a lower one.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Origin {
     /// The value that was sent. The device's answer was not looked at.
     Commanded,
@@ -98,7 +98,7 @@ impl Origin {
 }
 
 /// What produced a value or a record line. Only the host writes it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Source {
     Simulated,
     Bench,
@@ -110,7 +110,7 @@ spellings!(Source {
 });
 
 /// The clock a time value belongs to. Every time value travels with one.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ClockName {
     Engine,
     Adapter,
@@ -127,7 +127,7 @@ spellings!(ClockName {
 
 /// Why a judging line could say neither pass nor fail.
 #[non_exhaustive]
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum InconclusiveReason {
     PausedInWindow,
     NoSample,
@@ -148,7 +148,7 @@ spellings!(InconclusiveReason {
 
 /// Why a judging line was not evaluated.
 #[non_exhaustive]
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum NotEvaluatedReason {
     EarlierFailure,
     EarlierError,
@@ -161,7 +161,7 @@ spellings!(NotEvaluatedReason {
 
 /// Why a test was skipped.
 #[non_exhaustive]
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SkipReason {
     NotApplicable,
     FeatureMissing,
@@ -174,7 +174,7 @@ spellings!(SkipReason {
 
 /// A verdict with its reason. `NoVerdict` is the verdict of a test that ran to its end
 /// without a judging line; it is never a pass.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Verdict {
     Pass,
     Fail,

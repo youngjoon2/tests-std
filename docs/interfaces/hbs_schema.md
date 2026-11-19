@@ -29,6 +29,7 @@
 | 수용 기준 ACC-1.2 | 설계 12장. `spec/requirements.md` |
 | 표면, 결과 자릿수 규칙, 출처의 순서, 트리의 범위 규칙 여덟 | 꾸러미 S1-C 계획 3.2절과 계약 14 |
 | 판정의 무게와 무게 없는 셋(OD-14), 출처의 순서(OD-15), 온도와 자료 단위는 뒤로(OD-20), TOML은 범위가 붙은 트리로 읽고 순수 크레이트가 복호한다(OD-22), 뒤의 것의 주인(OD-42) | 꾸러미 S1-C의 결정 |
+| 0으로 나누기는 따로 된 오류 `DivisionByZero`다. 계산은 `i128`의 검사하는 연산이고 중간값이 넘으면 `Overflow`다. 필드 없는 라벨 열거와 `Verdict`는 `Copy`, `Hash`다. 오류 열거에는 `Display`가 없고 사용자가 보는 글은 `hbs_cli.md`가 가진다 | 꾸러미 S1-C의 결정(행 a·b의 요청 17, 19, 23에 대한 답) |
 
 ## 2. 공개 표면
 
@@ -37,7 +38,7 @@
 ```rust
 // 십진수
 pub struct Decimal { /* 비공개: mantissa: i128, scale: u8 */ }             // + Copy, Hash. 순서 없음
-pub enum DecimalError { Syntax { at: usize }, TooPrecise, Overflow, Inexact, NotInThisStage }   // 끝 갈래는 골격에만 있다
+pub enum DecimalError { Syntax { at: usize }, TooPrecise, Overflow, Inexact, DivisionByZero, NotInThisStage }   // 끝 갈래는 골격에만 있다
 impl Decimal {
     pub const MAX_SCALE: u8 = 30;
     pub fn from_parts(mantissa: i128, scale: u8) -> Option<Decimal>;
@@ -86,14 +87,14 @@ impl TypeId { pub fn parse(text: &str) -> Option<TypeId>; }
 #[non_exhaustive] pub enum Value { Quantity(Quantity), Int(i128), Bool(bool), Text(String), Word(Name) }
 
 // 라벨
-pub enum EffectClass { Observe, Setpoint, Stimulate, Energize, DeEnergize, Destructive, Unguarded }
-pub enum Origin { Commanded, Acknowledged, CommandedUnconfirmed, SetpointReadback, Measured, Unknown }
-pub enum Source { Simulated, Bench }
-pub enum ClockName { Engine, Adapter, Device, Virtual }
-#[non_exhaustive] pub enum InconclusiveReason { PausedInWindow, NoSample, EdgeStraddle, ObservationGap, TooFewSamples, WeakOrigin }
-#[non_exhaustive] pub enum NotEvaluatedReason { EarlierFailure, EarlierError }
-#[non_exhaustive] pub enum SkipReason { NotApplicable, FeatureMissing }
-pub enum Verdict { Pass, Fail, Inconclusive(InconclusiveReason), NotEvaluated(NotEvaluatedReason), Error, Skipped(SkipReason), Aborted, NoVerdict }
+pub enum EffectClass { Observe, Setpoint, Stimulate, Energize, DeEnergize, Destructive, Unguarded }   // + Copy, Hash
+pub enum Origin { Commanded, Acknowledged, CommandedUnconfirmed, SetpointReadback, Measured, Unknown }   // + Copy, Hash
+pub enum Source { Simulated, Bench }                                        // + Copy, Hash
+pub enum ClockName { Engine, Adapter, Device, Virtual }                     // + Copy, Hash
+#[non_exhaustive] pub enum InconclusiveReason { PausedInWindow, NoSample, EdgeStraddle, ObservationGap, TooFewSamples, WeakOrigin }   // + Copy, Hash
+#[non_exhaustive] pub enum NotEvaluatedReason { EarlierFailure, EarlierError }   // + Copy, Hash
+#[non_exhaustive] pub enum SkipReason { NotApplicable, FeatureMissing }      // + Copy, Hash
+pub enum Verdict { Pass, Fail, Inconclusive(InconclusiveReason), NotEvaluated(NotEvaluatedReason), Error, Skipped(SkipReason), Aborted, NoVerdict }   // + Copy, Hash
 pub enum VerdictKind { Pass, Fail, Inconclusive, NotEvaluated, Error, Skipped, Aborted, NoVerdict }   // + Copy
 // EffectClass, Origin, Source, ClockName, InconclusiveReason, NotEvaluatedReason, SkipReason, VerdictKind 각각:
 //     pub fn as_str(&self) -> &'static str;
@@ -154,7 +155,8 @@ impl TreeTable { pub fn get(&self, key: &str) -> Option<&TreeEntry>; }
 | `fixtures`의 전부(13절) | |
 
 - `NotInThisStage` 세 갈래는 S1-2가 본문을 채우면서 없앤다. 호출자는 이 갈래를 이름으로 가려 쓰지 않는다.
-- 골격에는 `Display` 구현이 없다. S1-2가 셋을 더한다: `Decimal`(3.2절), `Quantity`(4.3절), `TypeId`(5절). 출력은 그 절에 적힌 글 그대로다. 이 셋을 더하는 것은 계약 변경이 아니다. 오류 타입에는 `Display`와 `std::error::Error` 구현이 없다.
+- 골격에는 `Display` 구현이 없다. S1-2가 셋을 더한다: `Decimal`(3.2절), `Quantity`(4.3절), `TypeId`(5절). 출력은 그 절에 적힌 글 그대로다. 이 셋을 더하는 것은 계약 변경이 아니다.
+- 오류 열거(`DecimalError`, `QuantityError`, `QuantityParseError`)에는 `Display`가 없고, 그래서 `std::error::Error` 구현도 없다. 이것은 정해진 것이다: 순수 크레이트는 오류 열거에 `Display`를 주지 않는다. 사용자가 보는 글은 그것을 보이는 층이 가진다: `hbs run`이 알릴 수 있는 읽기, 복호, 사용 오류의 한국어 글은 계약 21의 `hbs_cli.md`가 표로 가지고, CLI가 오류 값을 그 표에 대응시킨다. 그 밖의 어디도 오류 값을 사용자에게 출력하지 않는다.
 
 ## 3. 십진수 `Decimal`
 
@@ -234,10 +236,12 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 |---|---|---|
 | `checked_add`, `checked_sub` | 두 scale 가운데 큰 쪽 | `Overflow` |
 | `checked_mul` | 두 scale의 합. 30을 넘으면 결과의 끝자리 0을 30 이하가 될 때까지 뗀다 | 0을 다 떼어도 30을 넘으면 `TooPrecise`. `Overflow` |
-| `checked_div` | 나뉘는 수의 scale 이상이면서 몫이 정확한 가장 작은 scale | 30 이하의 어느 scale에서도 몫이 정확하지 않으면 `Inexact`. `Overflow` |
+| `checked_div` | 나뉘는 수의 scale 이상이면서 몫이 정확한 가장 작은 scale | 나누는 수가 0이면 `DivisionByZero`. 30 이하의 어느 scale에서도 몫이 정확하지 않으면 `Inexact`. `Overflow` |
 
-- `Overflow`는 그 scale에서 결과의 mantissa가 `i128`에 들어가지 않는다는 뜻이다.
-- `Inexact`는 몫이 끝나지 않는 소수이거나 30자리를 넘겨야 정확한 경우다. 0으로 나누는 것도 `Inexact`다: 정확한 몫을 담는 scale이 없다.
+- 계산은 `i128`의 검사하는 연산(checked)으로 한다. 계산 도중의 값(scale을 맞춘 피연산자, 곱, 몫을 구하는 중간값)이 `i128`을 넘으면, 마지막 결과가 들어가더라도 `Overflow`다. 어느 입력이 중간값에서 넘는지는 구현의 시험이 정한다. 기준 파일은 그 경계에 기대지 않는다.
+- `Overflow`는 그 scale에서 결과의 mantissa가, 또는 위의 중간값이 `i128`에 들어가지 않는다는 뜻이다.
+- `Inexact`는 30 이하의 scale 안에 정확한 몫이 없다는 뜻이다: 몫이 끝나지 않는 소수이거나 30자리를 넘겨야 정확한 경우다.
+- 0으로 나누기는 `Inexact`가 아니고 따로 된 오류 `DivisionByZero`다. 나뉘는 수가 0이어도 그렇다(`0 / 0`).
 
 | 식 | 결과 |
 |---|---|
@@ -249,7 +253,7 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 | `1.000 / 4` | `0.250` |
 | `6 / 3` | `2` |
 | `1 / 3` | `Inexact` |
-| `1 / 0` | `Inexact` |
+| `1 / 0` | `DivisionByZero` |
 
 ## 4. 단위와 양
 
@@ -307,7 +311,7 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 
 ### 4.4 양의 계산
 
-`value`를 v, 단위의 `factor`를 f로 적는다. 곱과 몫은 정확한 수로 따진다.
+`value`를 v, 단위의 `factor`를 f로 적는다. 곱과 몫은 정확한 수로 따진다. 계산 도중의 값은 3.4절과 같이 `i128`의 검사하는 연산으로 구하고, 넘으면 `Number(Overflow)`다.
 
 | 함수 | 결과 | 오류 |
 |---|---|---|
@@ -561,7 +565,7 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 - 열거 낱말(`Value::Word`)에 제품이 아는 뜻이 있다.
 - `Origin::rank`와 `Verdict::weight`의 수가 견주기 말고 다른 뜻을 가진다.
 - `Quantity`나 `Unit`의 필드가 서로 맞는지 누가 확인했다. `TimeSpan`의 `start <= end`도 그렇다.
-- 정확한 결과가 `i128`에 들어가면 계산이 언제나 성공한다. scale을 맞춘 피연산자나 중간 곱이 `i128`을 넘으면, 결과가 들어가더라도 `Overflow`일 수 있다. 어느 쪽인지 이 계약은 정하지 않는다.
+- 정확한 결과가 `i128`에 들어가면 계산이 언제나 성공한다. 계산 도중의 값이 넘으면 결과가 들어가더라도 `Overflow`다(3.4절). 어느 입력이 그 경계에 걸리는지는 이 계약이 적지 않는다.
 - `Debug` 출력의 모양.
 - `UnitTable::lookup`과 `TreeTable::get`의 비용. 이 계약은 정하지 않는다.
 - `Diagnostic`의 `message`가 같다. 문구는 사람이 읽는 것이고 바뀔 수 있다.
@@ -577,7 +581,7 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 | 값 타입 `bytes address path image role`, 허용 오차 `+-`의 계산 | 계약 22가 계약 14를 넓힌다(OD-42) |
 | step, 그룹, 반복의 `ScopeSeg` | 계약 25 |
 | `Dimension`의 철자 | 정해진 것이 없다. 필요해지면 계약 변경으로 더한다 |
-| 오류 타입의 `Display`와 `std::error::Error` 구현 | 정해진 것이 없다. 더하려면 출력의 정확한 글을 이 문서에 먼저 적는다 |
+| 오류 열거의 `Display`와 `std::error::Error` 구현 | 오지 않는다(2절). 사용자가 보는 글은 계약 21의 `hbs_cli.md`가 가진다 |
 
 ## 13. fixture
 

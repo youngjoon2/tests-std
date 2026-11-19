@@ -325,7 +325,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 ### 시험
 
 - 지금 있는 것(프로세스 없음): `tests/contract.rs`의 `device_surface_keeps_the_contract_signatures_and_send_order`(시그니처, 보내는 순서, `DropCount`의 기본값), `wait_until_returns_a_ready_result_even_with_a_zero_limit`, `elapsed_wait_keeps_the_future_and_a_late_result_reaches_it`, `a_wake_from_another_thread_ends_the_wait_before_the_limit`(waker가 기다리는 스레드를 깨운다). `src/deadline.rs`의 단위 시험은 시계와 park를 주입해 폴링, limit 확인, park의 순서를 실제 시간 없이 본다: 준비된 future는 시계를 읽기 전에 돌아오고, park는 남은 시간만큼이며, 멈춰 있는 동안 온 결과가 지난 limit보다 먼저이고, 까닭 없이 깨도 limit은 처음부터 잰다. `tests/transport.rs`의 `malformed_input_is_visible_and_connection_continues`는 `connect` 연결의 `dropped()`가 0임을 본다.
-- 물결 1의 `hbs_rpc` 꾸러미가 닫는 것(ACC-1.3): 사건으로 촉발하는 프로세스 시험을 `hbs_testkit::supervise` 아래에서 돌린다(TS-11, 계약 47의 `hbs_testkit.md`). 받는 쪽의 EOF를 받는 스레드가 막혀 있는 동안 본다. 자식의 종료와 거절 경로. `Lossy` 알림, stderr, 형식 위반 줄의 홍수 속에서, `Normal` 요청 16개가 대기열에 있고 32개가 걸려 있을 때 쓴 `Urgent` 요청이 상대의 수신 기록에서 다음 프레임이고 그 응답이 온다. 버린 것을 센다.
+- 물결 1의 `hbs_rpc` 꾸러미가 닫는 것(ACC-1.3): 사건으로 촉발하는 프로세스 시험을 `hbs_testkit::supervise` 아래에서 돌린다(TS-11, 계약 47의 [`hbs_testkit.md`](hbs_testkit.md)). 받는 쪽의 EOF를 받는 스레드가 막혀 있는 동안 본다. 자식의 종료와 거절 경로. `Lossy` 알림, stderr, 형식 위반 줄의 홍수 속에서, `Normal` 요청 16개가 대기열에 있고 32개가 걸려 있을 때 쓴 `Urgent` 요청이 상대의 수신 기록에서 다음 프레임이고 그 응답이 온다. 버린 것을 센다.
 - 실제 시간 한도가 지나는 시험은 둘이다(TS-14의 멈춤 시험). 상대가 응답을 장벽 뒤에 잡고 있는 동안 `wait_until`이 `Elapsed`를 돌려주고, 요청은 대기 중이며, 장벽이 열리면 같은 future가 응답을 받는다. `reap_within`은 장벽 뒤에 잡힌 자식에 `StillRunning`을, 장벽이 열린 뒤 `Exited`를 돌려준다. 둘 다 관측한 순서로 단언하고 걸린 시간으로 단언하지 않는다.
 - 같은 꾸러미가 기존 프로세스 시험을 `hbs_testkit`으로 옮기고 `tests/support/`의 자체 감독기를 지운다. 새 시험은 `transport` 시험 대상의 모듈이다.
 

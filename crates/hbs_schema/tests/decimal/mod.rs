@@ -1,5 +1,5 @@
-//! `Decimal`: construction from parts, equality by spelling, the numeric comparison and the
-//! stage stubs.
+//! `Decimal`: construction from parts, equality by spelling, the numeric comparison, the
+//! error of its own for a zero divisor and the stage stubs.
 
 use std::cmp::Ordering;
 use std::collections::HashSet;
@@ -238,6 +238,18 @@ proptest! {
         let value = decimal(mantissa, scale);
         prop_assert_eq!(value.cmp_value(&value), Ordering::Equal);
     }
+}
+
+#[test]
+fn division_by_zero_is_an_error_of_its_own_and_not_inexact() {
+    // A zero divisor is its own variant; `Inexact` keeps the meaning "no exact quotient
+    // within the scale limit". Taking the variant away or folding it into another one stops
+    // this test from compiling or makes it fail.
+    let division_by_zero = DecimalError::DivisionByZero;
+    assert_ne!(division_by_zero, DecimalError::Inexact);
+    assert_ne!(division_by_zero, DecimalError::Overflow);
+    assert_ne!(division_by_zero, DecimalError::TooPrecise);
+    assert_ne!(division_by_zero, DecimalError::Syntax { at: 0 });
 }
 
 #[test]

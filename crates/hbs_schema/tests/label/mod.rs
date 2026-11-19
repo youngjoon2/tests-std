@@ -4,6 +4,8 @@
 //! effect classes from design 2, origins and sources from design 1, clock names from
 //! design 1, verdict words and reasons from design 6.5 and 6.7.
 
+use std::collections::HashSet;
+
 use hbs_schema::{
     ClockName, EffectClass, InconclusiveReason, NotEvaluatedReason, Origin, SkipReason, Source,
     Verdict, VerdictKind,
@@ -298,6 +300,22 @@ fn a_word_that_carries_no_reason_is_no_verdict_with_one() {
             "{kind:?}"
         );
         assert_eq!(Verdict::from_parts(kind, Some("")), None, "{kind:?}");
+    }
+}
+
+#[test]
+fn a_verdict_is_a_key_with_its_reason_and_a_copy_is_the_same_verdict() {
+    // Fifteen verdicts, fifteen keys: two reasons of one word are two keys, so a hash or an
+    // equality that looked at the word alone would merge them.
+    let keys: HashSet<Verdict> = verdicts()
+        .into_iter()
+        .map(|(verdict, _, _)| verdict)
+        .collect();
+    assert_eq!(keys.len(), 15);
+    for (verdict, _, _) in verdicts() {
+        let copy = verdict;
+        assert_eq!(copy, verdict);
+        assert!(keys.contains(&copy), "{copy:?}");
     }
 }
 

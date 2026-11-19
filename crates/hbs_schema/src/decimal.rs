@@ -30,10 +30,12 @@ pub enum DecimalError {
     Syntax { at: usize },
     /// The number or the result needs more than [`Decimal::MAX_SCALE`] digits after the point.
     TooPrecise,
-    /// The mantissa does not fit the type.
+    /// The mantissa of the result, or a value met on the way to it, does not fit the type.
     Overflow,
     /// No scale up to [`Decimal::MAX_SCALE`] holds the exact result.
     Inexact,
+    /// The divisor is zero. This is not [`DecimalError::Inexact`].
+    DivisionByZero,
     /// Stage stub: the body is not written in this stage.
     NotInThisStage,
 }
@@ -95,6 +97,7 @@ impl Decimal {
     }
 
     /// The exact quotient, at the smallest scale not below the scale of `self` that holds it.
+    /// [`DecimalError::DivisionByZero`] when `other` is zero.
     pub fn checked_div(&self, _other: &Decimal) -> Result<Decimal, DecimalError> {
         Err(DecimalError::NotInThisStage)
     }

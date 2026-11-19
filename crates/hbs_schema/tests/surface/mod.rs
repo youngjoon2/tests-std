@@ -79,6 +79,23 @@ fn the_listed_types_are_copied_hashed_and_ordered() {
     ordered::<TypeName>();
     hashed::<TypeId>();
     ordered::<TypeId>();
+    // The fieldless labels, and the verdict, whose reasons are all copied.
+    copied::<EffectClass>();
+    hashed::<EffectClass>();
+    copied::<Origin>();
+    hashed::<Origin>();
+    copied::<Source>();
+    hashed::<Source>();
+    copied::<ClockName>();
+    hashed::<ClockName>();
+    copied::<InconclusiveReason>();
+    hashed::<InconclusiveReason>();
+    copied::<NotEvaluatedReason>();
+    hashed::<NotEvaluatedReason>();
+    copied::<SkipReason>();
+    hashed::<SkipReason>();
+    copied::<Verdict>();
+    hashed::<Verdict>();
     copied::<VerdictKind>();
     copied::<Nanos>();
     hashed::<Nanos>();
