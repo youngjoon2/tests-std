@@ -12,8 +12,9 @@
 # (layers: path packages and #[path]/include! targets; clippy: the compiler's dep-info). Clippy
 # runs twice: non-test targets with every relied-on lint forbidden (-F), then all targets with
 # the unwrap family denied (tests may allow it) and the disallowed-* lints still forbidden.
-# Fixture code (feature "fixtures", src\fixtures\) is reached only from tests\ and src\fixtures\
-# (layers), and full mode also builds the executables with default features, without it (tests).
+# Fixture code (feature "fixtures", src\fixtures\) is reached only from tests\ and src\fixtures\,
+# no default feature, normal or build dependency or bin turns it on (layers), and full mode also
+# builds the executables with default features, judged by cargo's report of what it built (tests).
 # Paths and policy text are compared ordinally, never by culture (see "text comparison" below).
 # Policy, deny.toml and the scanner come from the repository that holds this script.
 # Every cargo step runs through tools\lib\tokens.ps1 (two shared build slots, two jobs, disk check,
@@ -585,64 +586,149 @@ function Test-Layers($Metadata, $Policy, $Model) {
     return [pscustomobject]@{ Errors = $errors; Checked = $Model.Members.Count; Names = $names }
 }
 
+function Get-FeatureSteps($Crates, [string]$Crate, [string]$Entry) {
+    # What one entry of $Crate's feature table turns on among workspace crates (an entry of a
+    # dependency declaration on $Crate, or of a required-features list of $Crate, reads the
+    # same way): "name" is $Crate's own feature, or the optional dependency of that name when no
+    # feature has it; "dep:x" switches the optional dependency x on; "x/name" switches it on
+    # and turns on its feature name; "x?/name" turns on the feature only (it is counted as if x
+    # were on, which is stricter than cargo). Features of external crates are not followed.
+    $info = $Crates[$Crate]
+    $slash = $Entry.IndexOf([char]'/')
+    if ($Entry.StartsWith('dep:', $script:Ordinal)) {
+        $key = $Entry.Substring(4)
+        if ($info.Optional.ContainsKey($key)) { return @([pscustomobject]@{ Kind = 'dep'; Crate = $Crate; Name = $key }) }
+        return @()
+    }
+    if ($slash -lt 0) {
+        if (-not $info.Features.ContainsKey($Entry) -and $info.Optional.ContainsKey($Entry)) { return @([pscustomobject]@{ Kind = 'dep'; Crate = $Crate; Name = $Entry }) }
+        return @([pscustomobject]@{ Kind = 'feature'; Crate = $Crate; Name = $Entry })
+    }
+    $key = $Entry.Substring(0, $slash)
+    $weak = $key.EndsWith('?', $script:Ordinal)
+    $key = $key.TrimEnd('?')
+    if (-not $info.Deps.ContainsKey($key)) { return @() }
+    $steps = @()
+    if (-not $weak -and $info.Optional.ContainsKey($key)) { $steps += [pscustomobject]@{ Kind = 'dep'; Crate = $Crate; Name = $key } }
+    $steps += [pscustomobject]@{ Kind = 'feature'; Crate = $info.Deps[$key]; Name = $Entry.Substring($slash + 1) }
+    return $steps
+}
+
 function Test-FixtureFeatures($Model) {
     # The feature "fixtures" (S1-C plan C-2, OD-24) is for tests only. The full gate builds the
     # executables with default features to show that they need no fixture code; that proves
-    # nothing if the default features, or a normal or build dependency, turn fixtures on. So
-    # neither may, for a workspace crate's own feature or a workspace dependency's.
+    # nothing if that build turns the fixtures feature of a workspace crate on. So this follows,
+    # through the manifests of all workspace crates, what that build turns on, and fails at
+    # every route to a feature named fixtures of a workspace crate. Routes start at:
+    #   - a crate's default feature;
+    #   - a normal or build dependency on a workspace crate that is not optional: the features
+    #     the declaration asks for;
+    #   - a bin target's required-features (an executable that needs fixtures is refused).
+    # From there a route goes through features (own and of workspace dependencies, any number,
+    # in any crate) and through optional dependencies they switch on (the features their
+    # declarations ask for). A crate's default feature is a start of its own and is not followed
+    # again from elsewhere, so each route is reported once. Dev-dependencies are not built with
+    # the executables; they may ask for fixtures.
     $errors = @()
+    $crates = New-OrdinalTable
     foreach ($member in $Model.Members) {
-        $package = $member.Package
-        # Dependency keys (the name features use: the rename, else the package name) that are
-        # workspace crates.
-        $workspaceDeps = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
-        foreach ($decl in $package.dependencies) {
+        $features = New-OrdinalTable
+        if ($null -ne $member.Package.features) {
+            foreach ($property in $member.Package.features.PSObject.Properties) { $features[$property.Name] = @($property.Value) }
+        }
+        # Deps: dependency key (the rename, else the package name) -> workspace crate, any kind.
+        # Optional: key -> the declarations that switching the dependency on brings in.
+        $crates[$member.Name] = [pscustomobject]@{ Features = $features; Deps = (New-OrdinalTable); Optional = (New-OrdinalTable) }
+    }
+    $starts = @()
+    foreach ($member in $Model.Members) {
+        $info = $crates[$member.Name]
+        if ($info.Features.ContainsKey('default')) {
+            $starts += [pscustomobject]@{ Crate = $member.Name; Steps = @([pscustomobject]@{ Kind = 'feature'; Crate = $member.Name; Name = 'default' })
+                Says = "$($member.Name): its default features turn on fixtures"; Why = 'the default-feature build of the executables would link fixture code' }
+        }
+        foreach ($decl in $member.Package.dependencies) {
             if (-not $decl.PSObject.Properties['path'] -or -not $decl.path) { continue }
             $dir = [IO.Path]::GetFullPath($decl.path).TrimEnd('\', '/').ToLowerInvariant()
-            if (-not $Model.ByDir.ContainsKey($dir)) { continue }
+            if (-not $Model.ByDir.ContainsKey($dir) -or $Model.ByDir[$dir].Name -cne $decl.name) { continue }
+            $depCrate = $Model.ByDir[$dir].Name
             $key = [string]$decl.name
             if ($decl.PSObject.Properties['rename'] -and $decl.rename) { $key = [string]$decl.rename }
-            [void]$workspaceDeps.Add($key)
+            $info.Deps[$key] = $depCrate
             $kind = 'normal'
             if ($decl.kind) { $kind = [string]$decl.kind }
-            if (-not [string]::Equals($kind, 'dev', $script:Ordinal) -and (Test-In 'fixtures' @($decl.features))) {
-                $errors += "$($member.Name) -> $($decl.name) ($kind) asks for its fixtures feature; only dev-dependencies may (a $kind dependency links fixture code into every build)"
+            if ([string]::Equals($kind, 'dev', $script:Ordinal)) { continue }
+            $asked = [pscustomobject]@{ Target = $depCrate; Features = @($decl.features | ForEach-Object { [string]$_ }) }
+            if ($decl.optional) {
+                if (-not $info.Optional.ContainsKey($key)) { $info.Optional[$key] = @() }
+                $info.Optional[$key] = @($info.Optional[$key]) + @($asked)
+                continue
             }
+            $starts += [pscustomobject]@{ Crate = $member.Name; Asked = $asked
+                Says = "$($member.Name) -> $depCrate ($kind) asks for features that turn on fixtures"; Why = "only dev-dependencies may: a $kind dependency is built with the executables" }
         }
-        $features = New-OrdinalTable
-        if ($null -ne $package.features) {
-            foreach ($property in $package.features.PSObject.Properties) { $features[$property.Name] = @($property.Value) }
+        foreach ($target in $member.Package.targets) {
+            if (-not (Test-In 'bin' @($target.kind)) -or -not $target.PSObject.Properties['required-features']) { continue }
+            $starts += [pscustomobject]@{ Crate = $member.Name; Required = @($target.'required-features' | ForEach-Object { [string]$_ })
+                Says = "$($member.Name): executable $($target.name) requires features that turn on fixtures"; Why = 'an executable must build without fixture code' }
         }
-        if (-not $features.ContainsKey('default')) { continue }
-        # Breadth-first through the crate's own features, from default.
+    }
+    foreach ($start in $starts) {
+        $first = @()
+        if ($start.PSObject.Properties['Steps']) { $first = $start.Steps }
+        elseif ($start.PSObject.Properties['Asked']) { foreach ($entry in $start.Asked.Features) { $first += @(Get-FeatureSteps $crates $start.Asked.Target $entry) } }
+        else { foreach ($entry in $start.Required) { $first += @(Get-FeatureSteps $crates $start.Crate $entry) } }
+        # Breadth-first; a step is "feature|crate|name" or "dep|crate|key".
         $parent = New-OrdinalTable
-        $parent['default'] = $null
+        $steps = New-OrdinalTable
         $queue = New-Object 'Collections.Generic.Queue[string]'
-        $queue.Enqueue('default')
-        $found = $null
-        while ($null -eq $found -and $queue.Count -gt 0) {
-            $feature = $queue.Dequeue()
-            foreach ($entry in @($features[$feature])) {
-                $entry = [string]$entry
-                $slash = $entry.IndexOf([char]'/')
-                $own = [string]::Equals($entry, 'fixtures', $script:Ordinal)
-                $ofDependency = $slash -gt 0 -and [string]::Equals($entry.Substring($slash + 1), 'fixtures', $script:Ordinal) -and
-                    $workspaceDeps.Contains($entry.Substring(0, $slash).TrimEnd('?'))
-                if ($own -or $ofDependency) {
-                    $chain = @($entry)
-                    $at = $feature
-                    while ($null -ne $at) { $chain = @($at) + $chain; $at = $parent[$at] }
-                    $found = $chain -join ' -> '
-                    break
+        $found = @()
+        $pending = @(foreach ($step in $first) { [pscustomobject]@{ Step = $step; From = $null } })
+        while ($true) {
+            foreach ($item in $pending) {
+                $step = $item.Step
+                # A default feature is followed only as the start of its own crate's route.
+                if ($step.Kind -ceq 'feature' -and [string]::Equals($step.Name, 'default', $script:Ordinal) -and
+                    -not ($null -eq $item.From -and $start.PSObject.Properties['Steps'])) { continue }
+                $key = $step.Kind + '|' + $step.Crate + '|' + $step.Name
+                if ($parent.ContainsKey($key)) { continue }
+                $parent[$key] = $item.From
+                $steps[$key] = $step
+                $queue.Enqueue($key)
+            }
+            if ($queue.Count -eq 0) { break }
+            $key = $queue.Dequeue()
+            $step = $steps[$key]
+            $pending = @()
+            if ($step.Kind -ceq 'feature') {
+                if ([string]::Equals($step.Name, 'fixtures', $script:Ordinal)) { $found += $key; continue }
+                $table = $crates[$step.Crate].Features
+                if (-not $table.ContainsKey($step.Name)) { continue }
+                foreach ($entry in @($table[$step.Name])) {
+                    foreach ($next in @(Get-FeatureSteps $crates $step.Crate ([string]$entry))) { $pending += [pscustomobject]@{ Step = $next; From = $key } }
                 }
-                if ($slash -lt 0 -and -not $entry.StartsWith('dep:', $script:Ordinal) -and $features.ContainsKey($entry) -and -not $parent.ContainsKey($entry)) {
-                    $parent[$entry] = $feature
-                    $queue.Enqueue($entry)
+            } else {
+                foreach ($asked in @($crates[$step.Crate].Optional[$step.Name])) {
+                    foreach ($entry in $asked.Features) {
+                        foreach ($next in @(Get-FeatureSteps $crates $asked.Target $entry)) { $pending += [pscustomobject]@{ Step = $next; From = $key } }
+                    }
                 }
             }
         }
-        if ($null -ne $found) {
-            $errors += "$($member.Name): its default features turn on fixtures ($found); the default-feature build of the executables would link fixture code"
+        foreach ($key in $found) {
+            # The route, each step named as the manifests write it: a feature of the starting
+            # crate by its name, another crate's as crate/name, an optional dependency as dep:key.
+            $chain = @()
+            $at = $key
+            while ($null -ne $at) {
+                $step = $steps[$at]
+                $shown = $step.Name
+                if ($step.Kind -ceq 'dep') { $shown = 'dep:' + $step.Name }
+                if ($step.Crate -cne $start.Crate) { $shown = $step.Crate + '/' + $shown }
+                $chain = @($shown) + $chain
+                $at = $parent[$at]
+            }
+            $errors += "$($start.Says) ($($chain -join ' -> ')); $($start.Why)"
         }
     }
     return $errors
@@ -865,13 +951,15 @@ function Hide-BannedTerms([string]$Text) {
     return (-join $chars)
 }
 
-function Read-WireNames([string]$Name) {
+function Read-WireNames([string]$Name, $Model, [switch]$Excepts) {
     # One name per line of tools\policy\<Name>; '#' starts a comment. A name holds no white
-    # space, quote or backslash (it could never match as listed).
+    # space, quote or backslash (it could never match as listed). With -Excepts (wire-keys.txt
+    # only), a line "except <crate>" names a workspace crate whose files the list skips.
     $relative = "tools/policy/$Name"
     $path = Join-Path $script:ToolsRoot "policy\$Name"
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "$relative is missing; the wire-field scan needs it (tools\README.md, Scans)." }
-    $names = @(); $errors = @()
+    $memberNames = @($Model.Members | ForEach-Object { [string]$_.Name })
+    $names = @(); $crates = @(); $errors = @()
     $lineNo = 0
     foreach ($raw in ([IO.File]::ReadAllText($path, $script:Utf8) -split "`n")) {
         $lineNo++
@@ -880,25 +968,46 @@ function Read-WireNames([string]$Name) {
         if ($hash -ge 0) { $line = $line.Substring(0, $hash) }
         $line = $line.Trim()
         if ($line.Length -eq 0) { continue }
+        $parts = @($line -split '\s+')
+        if ($Excepts -and $parts.Count -gt 1 -and [string]::Equals($parts[0], 'except', $script:Ordinal)) {
+            if ($parts.Count -ne 2) { $errors += "${relative} line ${lineNo}: '$line' is not 'except <crate>'"; continue }
+            if (-not (Test-In $parts[1] $memberNames)) { $errors += "${relative} line ${lineNo}: '$line' names no workspace crate"; continue }
+            $crates += $parts[1]
+            continue
+        }
         if ($line -match '[\s"\\]') { $errors += "${relative} line ${lineNo}: '$line' is not a name (white space, quote or backslash)"; continue }
         $names += $line
     }
-    return [pscustomobject]@{ Names = @(Select-Distinct $names); Errors = $errors }
+    return [pscustomobject]@{ Names = @(Select-Distinct $names); Excepts = @(Select-Distinct $crates); Errors = $errors }
 }
 
-function Test-Scans([string[]]$Files, [bool]$ForbidStub) {
+function Get-OwnerCrate($Model, [string]$Path) {
+    # The workspace crate whose directory holds $Path (the longest crate directory), or ''.
+    $owner = ''
+    $length = -1
+    foreach ($member in $Model.Members) {
+        $prefix = ''
+        if ($member.Rel) { $prefix = $member.Rel + '/' }
+        if ($prefix.Length -gt $length -and $Path.StartsWith($prefix, $script:Ordinal)) { $owner = [string]$member.Name; $length = $prefix.Length }
+    }
+    return $owner
+}
+
+function Test-Scans([string[]]$Files, [bool]$ForbidStub, $Model) {
     $names = $script:NamesPolicy
     $exempt = @($names.exempt)
     $matchers = $script:NameMatchers
     $marker = [string]$names.stageStubMarker
     # Wire field names (design 11 rule 5): wire-fields.txt names are refused in any string
-    # literal they equal or hold quoted; wire-keys.txt names only as JSON keys.
-    $fields = Read-WireNames 'wire-fields.txt'
-    $keys = Read-WireNames 'wire-keys.txt'
+    # literal they equal or hold quoted; wire-keys.txt names only as JSON keys, and not in the
+    # crates it excepts.
+    $fields = Read-WireNames 'wire-fields.txt' $Model
+    $keys = Read-WireNames 'wire-keys.txt' $Model -Excepts
     $listErrors = @($fields.Errors) + @($keys.Errors)
     if ($listErrors.Count -gt 0) { Stop-Gate $listErrors "$($listErrors.Count) wire name list problem(s) (listed above)" }
     $wire = @($fields.Names)
     $wireKeys = @($keys.Names)
+    $keyExcepts = @($keys.Excepts)
     $privateRules = @(
         [pscustomobject]@{ Why = 'user-profile path (Users\<name>\)'; Regex = New-Object Text.RegularExpressions.Regex(
             '(?<![A-Za-z0-9_.-])Users(?:\\\\|\\|/)+(?!(?:Public|Default|All Users|Default User)(?:\\|/))[A-Za-z0-9_][^\\/\r\n"''<>|*?%$]*?(?:\\\\|\\|/)',
@@ -932,7 +1041,9 @@ function Test-Scans([string[]]$Files, [bool]$ForbidStub) {
         }
         if (Test-RustFile $path) {
             if (($wire.Count + $wireKeys.Count) -gt 0 -and -not $path.StartsWith('crates/hbs_wire/', $script:Ordinal)) {
-                foreach ($finding in [HbsGate.RustApi]::WireFields($shown, $text, [string[]]$wire, [string[]]$wireKeys)) { $wireErrors += $finding.ToString() }
+                $keysHere = $wireKeys
+                if ($keyExcepts.Count -gt 0 -and (Test-In (Get-OwnerCrate $Model $path) $keyExcepts)) { $keysHere = @() }
+                foreach ($finding in [HbsGate.RustApi]::WireFields($shown, $text, [string[]]$wire, [string[]]$keysHere)) { $wireErrors += $finding.ToString() }
             }
             $at = $text.IndexOf($marker, [StringComparison]::Ordinal)
             while ($at -ge 0) {
@@ -941,7 +1052,9 @@ function Test-Scans([string[]]$Files, [bool]$ForbidStub) {
             }
         }
     }
-    Write-Host "[gate] Scans: $(@($Files).Count) files outside legacy/ ($textCount text, $binaryCount binary and not read, $($unreadable.Count) unreadable); $($matchers.Count) banned terms; $($wire.Count) wire field names and $($wireKeys.Count) wire key names; stage-stub marker $marker found $($stubHits.Count) time(s)"
+    $keyNote = ''
+    if ($keyExcepts.Count -gt 0) { $keyNote = " (as keys also allowed in $($keyExcepts -join ', '))" }
+    Write-Host "[gate] Scans: $(@($Files).Count) files outside legacy/ ($textCount text, $binaryCount binary and not read, $($unreadable.Count) unreadable); $($matchers.Count) banned terms; $($wire.Count) wire field names and $($wireKeys.Count) wire key names$keyNote; stage-stub marker $marker found $($stubHits.Count) time(s)"
     $errors = @()
     if ($unreadable.Count -gt 0) { $errors += @($unreadable | ForEach-Object { "text: $_" }) }
     if ($nameErrors.Count -gt 0) { $errors += @($nameErrors | ForEach-Object { "names: $_" }) }
@@ -1072,6 +1185,70 @@ function Test-CompiledSources($DepInfo, [string]$WorkspaceRoot) {
     return [pscustomobject]@{ Errors = @(Select-Distinct $errors); Files = $count; DepInfo = $done.Count }
 }
 
+# ---- build without fixtures (full mode) -----------------------------------------------------
+
+function Invoke-DefaultFeatureBuild($Model) {
+    # After the all-features build: the executables once more with default features, so without
+    # the fixtures feature (S1-C plan OD-24). Product code that builds only with fixture code
+    # fails here. What was built is taken from cargo's own report (--message-format=json):
+    # every bin target of the workspace must be among the artifacts (cargo skips, with exit 0, a
+    # bin whose required-features are off), and no workspace artifact may be built with a
+    # feature named fixtures. Runs second, so the time shown is what this build adds.
+    $names = New-OrdinalTable
+    $expected = @()
+    foreach ($member in $Model.Members) {
+        $names[[string]$member.Package.id] = $member.Name
+        foreach ($target in $member.Package.targets) {
+            if (-not (Test-In 'bin' @($target.kind))) { continue }
+            $required = @()
+            if ($target.PSObject.Properties['required-features']) { $required = @($target.'required-features' | ForEach-Object { [string]$_ }) }
+            $expected += [pscustomobject]@{ Crate = $member.Name; Name = [string]$target.name; Required = $required }
+        }
+    }
+    $listed = 'none in the workspace'
+    if ($expected.Count -gt 0) { $listed = (@($expected | ForEach-Object { "$($_.Name) ($($_.Crate))" }) -join ', ') }
+    Write-Host "[gate] Executables to build with default features (no --all-features, so without fixtures): $listed"
+    $started = Get-Date
+    $lines = @(Invoke-HbsCargo -Arguments @('build', '--workspace', '--bins', '--locked', '--message-format=json') `
+        -LockDir $script:LockDir -Worktree $script:TreeRoot -Capture -AllowFailure)
+    $code = $script:HbsCargoExitCode
+    $built = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    $crates = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    $problems = @()
+    foreach ($line in $lines) {
+        if (-not $line.StartsWith('{', $script:Ordinal)) { if ($line.Trim().Length -gt 0) { Write-Host $line }; continue }
+        $message = $line | ConvertFrom-Json
+        if ($message.reason -eq 'compiler-message') {
+            $rendered = [string]$message.message.rendered
+            if ($rendered) { Write-Host $rendered.TrimEnd() }
+            continue
+        }
+        if ($message.reason -ne 'compiler-artifact' -or -not $names.ContainsKey([string]$message.package_id)) { continue }
+        $crate = $names[[string]$message.package_id]
+        [void]$crates.Add($crate)
+        $kinds = @($message.target.kind | ForEach-Object { [string]$_ })
+        if (Test-In 'bin' $kinds) { [void]$built.Add($crate + '|' + [string]$message.target.name) }
+        if (Test-In 'fixtures' @($message.features)) {
+            $problems += "$crate ($($kinds -join ', ') target $($message.target.name)) was built with the features [$(@($message.features) -join ', ')]; fixtures must stay off without --all-features"
+        }
+    }
+    if ($code -ne 0) {
+        throw ("cargo build --workspace --bins --locked (default features, no --all-features) failed (exit $code): " +
+            'the executables must build without the fixtures feature; product code may not need fixture code (compiler errors above)')
+    }
+    foreach ($bin in $expected) {
+        if ($built.Contains($bin.Crate + '|' + $bin.Name)) { continue }
+        $needs = 'it has no required-features'
+        if ($bin.Required.Count -gt 0) { $needs = "required-features [$($bin.Required -join ', ')]" }
+        $problems += "executable $($bin.Name) ($($bin.Crate)) was not built ($needs): cargo skips a bin whose required features are off, and every executable must build with default features"
+    }
+    if ($problems.Count -gt 0) {
+        Stop-Gate $problems "the default-feature build of the executables did not show them building without fixture code ($($problems.Count) problem(s) listed above)"
+    }
+    $seconds = ((Get-Date) - $started).TotalSeconds
+    Write-Host ("[gate] Executables built with default features: {0}; {1} workspace crate(s) built, none with fixtures on; that build took {2:N1} s, a wait for a build slot included" -f $listed, $crates.Count, $seconds)
+}
+
 # ---- main -----------------------------------------------------------------------------------
 
 $pushed = $false
@@ -1175,7 +1352,7 @@ try {
     Write-Host "[gate] Layers: $($layerResult.Checked) workspace crate(s) checked against the policy; API rules applied to $($apiResult.Crates) crate(s); fixture paths checked in $($apiResult.FixtureFiles) file(s) outside tests/ and src/fixtures/"
 
     Start-Stage 'scans'
-    Test-Scans $files ([bool]$StageEnd)
+    Test-Scans $files ([bool]$StageEnd) $model
 
     Start-Stage 'dependencies'
     Test-DependencyPolicy $metadata $model
@@ -1236,22 +1413,7 @@ try {
     } else {
         if ($Mode -eq 'full') {
             [void](Invoke-GateCargo @('build', '--workspace', '--bins', '--all-features', '--locked'))
-            # The same executables once more with default features, so without the fixtures
-            # feature (S1-C plan OD-24): product code that only builds with fixture code fails
-            # here. Run after the all-features build, so the time shown is what this build adds.
-            $executables = @(foreach ($member in $model.Members) {
-                foreach ($target in $member.Package.targets) { if (Test-In 'bin' @($target.kind)) { "$($target.name) ($($member.Name))" } }
-            })
-            $shownExecutables = 'none in the workspace'
-            if ($executables.Count -gt 0) { $shownExecutables = $executables -join ', ' }
-            Write-Host "[gate] Executables with default features (no fixtures): $shownExecutables"
-            $started = Get-Date
-            [void](Invoke-HbsCargo -Arguments @('build', '--workspace', '--bins', '--locked') -LockDir $script:LockDir -Worktree $script:TreeRoot -AllowFailure)
-            if ($script:HbsCargoExitCode -ne 0) {
-                throw ("cargo build --workspace --bins --locked (default features, no --all-features) failed (exit $($script:HbsCargoExitCode)): " +
-                    'the executables must build without the fixtures feature; product code may not need fixture code (compiler errors above)')
-            }
-            Write-Host ("[gate] Executables build with default features too; that build took {0:N1} s, a wait for a build slot included" -f ((Get-Date) - $started).TotalSeconds)
+            Invoke-DefaultFeatureBuild $model
         } else {
             $bins = @()
             foreach ($crate in $selected) {
