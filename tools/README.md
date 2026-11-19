@@ -16,6 +16,7 @@ any command below.
 | `policy\clippy-pure.toml` | The `clippy.toml` every pure crate carries (per-crate clippy lists, design 11 rule 1) |
 | `policy\names.json` | Banned vocabulary for the name scan and the stage-stub marker |
 | `policy\wire-fields.txt` | Wire field names allowed as string literals only in `crates\hbs_wire` |
+| `policy\wire-keys.txt` | Wire field names allowed as JSON keys in string literals only in `crates\hbs_wire` and the crates it excepts (the bare word stays free) |
 
 ## Commands
 
@@ -58,11 +59,11 @@ Stages run cheapest first, so a path or layer problem shows in seconds, not afte
 | toolchain | yes | yes | cargo on PATH, `rustc -vV` is 1.98.1 / x86_64-pc-windows-msvc; `CARGO_TARGET_DIR`, `RUSTUP_TOOLCHAIN`, `CLIPPY_CONF_DIR` unset |
 | paths | yes | no | every changed path since base (committed, index, working tree, untracked) matches the scope; two paths that differ only in letter case are two paths |
 | format | yes | yes | LF in `.rs .toml .ps1 .psm1 .psd1 .cs`, `tools/policy/*`, `ops/hooks/*`; ASCII in PowerShell and C# sources; no links; `cargo fmt --all -- --check` |
-| layers | whole tree | whole tree | `cargo metadata` against `policy\layers.json`, path packages outside the workspace, clippy configuration files, module sources (`#[path]`, `include!`), forbidden-API scan |
-| scans | whole tree | whole tree | text files the scans cannot read, names, wire fields, private paths, stage-stub marker |
+| layers | whole tree | whole tree | `cargo metadata` against `policy\layers.json`, path packages outside the workspace, the `fixtures` feature, clippy configuration files, module sources (`#[path]`, `include!`), fixture paths, forbidden-API scan |
+| scans | whole tree | whole tree | text files the scans cannot read, names, wire fields and wire keys, private paths, stage-stub marker |
 | dependencies | whole tree | whole tree | cargo-deny licenses and sources (as before, see below) |
 | clippy | selection | workspace | two passes (below), then the compiled-sources check on the compiler's dep-info |
-| tests | selection | workspace | first builds the executables the tests need, then `cargo test --all-features --locked` |
+| tests | selection | workspace | first builds the executables the tests need (full mode: then once more with default features, without fixture code, judged by cargo's report of what it built), then `cargo test --all-features --locked` |
 
 Clippy passes (both `--all-features --locked --message-format=json`; the gate prints every rendered
 diagnostic):
@@ -95,9 +96,48 @@ built with `concat!`/`env!`.
   is selected, clippy and tests print "no crate selected". When a workspace-wide file changed
   (`Cargo.toml`, `Cargo.lock`, `clippy.toml`, `rustfmt.toml`, `rust-toolchain.toml`, `deny.toml`,
   `.cargo/`) the gate prints a note: core mode still checks only the selection; run the full gate.
-- **Executables for tests.** Full mode runs `cargo build --workspace --bins` before the tests. Core mode
-  builds the bins of the packages listed for the selected crates in `policy\layers.json` → `testBins.map`
-  (cargo builds a package's own bins for its integration tests by itself).
+- **Executables for tests.** Full mode runs `cargo build --workspace --bins --all-features` before the
+  tests. Core mode builds the bins of the packages listed for the selected crates in
+  `policy\layers.json` → `testBins.map` (cargo builds a package's own bins for its integration tests
+  by itself).
+- **Executables without fixture code** (full mode only; S1-C plan C-2 and OD-24). Every other cargo
+  step runs with `--all-features`, so the feature `fixtures` is on and the executables the tests launch
+  link fixture code. After the build above, full mode builds the same executables again with default
+  features: `cargo build --workspace --bins --locked --message-format=json`. What that build did is
+  taken from cargo's own report (its `compiler-artifact` messages), not from the manifests, and the
+  `tests` stage fails when:
+  - the build fails: an executable that builds only with fixture code (product code that calls
+    something only the feature provides), with the compiler's errors above the reason;
+  - a bin target of the workspace is not among the artifacts: cargo skips, with exit code 0, a bin
+    whose `required-features` are off, so such an executable was not built and is never reported
+    as built (every executable must build with default features, whatever feature it requires);
+  - a workspace crate was built with a feature named `fixtures` (cargo lists each artifact's
+    features): fixture code reached the build through some route the manifests open.
+
+  The gate prints the executables it asks for before the build, and after it the executables
+  built, how many workspace crates were built (none with `fixtures` on) and how long it took (a wait
+  for a build slot included); it runs second so that the time is what this check adds.
+- **The `fixtures` feature in the manifests** (`layers`, every mode, so a package sees it before a
+  full gate). The stage follows, through the manifests of all workspace crates, the features the
+  default-feature build turns on, and fails at every route to a feature named `fixtures` of a
+  workspace crate. Routes start at a crate's `default` feature, at a normal or build dependency on
+  a workspace crate that is not optional (the features the declaration asks for), and at a bin's
+  `required-features`. They go on through features (`name`, `crate/name`, `crate?/name`, in any
+  workspace crate, through any number of features) and through optional dependencies that a
+  feature on the route switches on (`dep:x`, `x/name`, or `x` naming the dependency), with the
+  features their declarations ask for. A dev-dependency may ask for `fixtures` (the tests need it),
+  and so may an optional dependency that only the crate's own `fixtures` feature switches on.
+  Each route is printed as the manifests write it
+  (`hbs_link -> hbs_text (normal) asks for features that turn on fixtures (hbs_text/extras -> hbs_text/fixtures)`,
+  `hbs_script: its default features turn on fixtures (default -> dep:hbs_text -> hbs_text/fixtures)`).
+- **Text comparison.** Paths, file contents the gate compares and package ids are compared ordinally
+  (character by character). The culture-aware comparison of `String.StartsWith(string)`,
+  `EndsWith(string)` and of PowerShell's `-eq`, `-ceq`, `-contains`, `-in`, `switch`, `@{}` keys and
+  `Select-Object -Unique` ignores characters such as U+00AD (soft hyphen), so under ko-KR a file under
+  `leg<U+00AD>acy/` would pass for `legacy/` and leave the scans. The extension `.rs` is matched in any
+  letter case (Windows opens `Foo.RS` for `mod foo;`); a folder prefix (`legacy/`, `crates/hbs_wire/`,
+  a crate's `target/`, `tests/`, `src/fixtures/`) only as written, so a variant in another letter case
+  is scanned, not skipped.
 - **legacy\\** is outside every scan (names, wire fields, API, format) and outside the workspace; only
   `paths` covers it: a package that writes into `legacy\` needs a scope entry for it like any other
   path. Nothing in the workspace may use it (design 12, S0-2): a path package there fails `layers`
@@ -267,7 +307,36 @@ external crates), a module of the crate that shares an alias's name (reported, a
 outside pure crates a macro that receives `include` as an argument and includes a non-`.rs` file
 (clippy still sees that code for spawning; the device and knowledge rules do not).
 
-## Scans (`policy\names.json`, `policy\wire-fields.txt`)
+### Fixture paths (S1-C plan C-2, OD-24)
+
+A crate's hand-made fixtures live in `src\fixtures\`, declared behind the cargo feature `fixtures`
+(`#[cfg(feature = "fixtures")] pub mod fixtures;`). They serve tests only, so in every workspace
+crate the fixture module of any crate (`hbs_plan::fixtures`, the crate's own `crate::fixtures`, and
+every other way to name it) may be named only in `.rs` files under the crate's `tests\` folder and
+inside its `src\fixtures\` folder. Everywhere else (`src`, `#[cfg(test)]` modules in `src` included,
+`examples`, `benches`, `build.rs`) the `layers` stage fails with the file and line
+(`[fixtures] uses hbs_plan::fixtures::runnable_pass outside tests/ and src/fixtures/ ...`).
+
+The scan (`lib\RustScan.cs`, `FixturePaths`) works on tokens, without knowing which crate a name
+stands for, so it counts every module path through a segment named `fixtures`, wherever the path
+starts:
+
+- an import whose path has that segment: `use hbs_plan::fixtures as fx;`,
+  `use hbs_plan::{fixtures::{self as f}};`, `use super::fixtures::*;`;
+- a path in code in which `fixtures` is a module, followed by `::` and a name:
+  `hbs_plan::fixtures::x`, `::hbs_plan::fixtures::x`, `crate::fixtures::x`, `self::` and `super::`
+  forms, an alias (`use hbs_plan as p;` then `p::fixtures::x`, `use crate as c;` then
+  `c::fixtures::x`), a macro metavariable (`$crate::fixtures::x`, `$c::fixtures::x`), and
+  `fixtures::x` after a glob import (`use super::*;` in a test module of `lib.rs`);
+- inside a macro's token tree, any path joined to `fixtures` by `::` (`m!(hbs_plan::fixtures)`).
+
+Not counted: the word alone (a variable, field or argument named `fixtures`, `S { fixtures }`,
+`s.fixtures`), the declaration `pub mod fixtures;`, the feature name in `#[cfg(feature = "fixtures")]`
+(a string), comments, and outside macros a path that ends at `fixtures` (an item of that name:
+`Self::fixtures()`). Not seen: a macro defined in `src\fixtures\` and invoked elsewhere (its call names
+no fixture path); for code the executables compile, the build without features (above) fails on it.
+
+## Scans (`policy\names.json`, `policy\wire-fields.txt`, `policy\wire-keys.txt`)
 
 - **Text files.** Every tracked and untracked non-ignored file outside `legacy\` is classified by three
   rules (policy decision 27):
@@ -276,7 +345,12 @@ outside pure crates a macro that receives `include` as an argument and includes 
     is not valid in that encoding, the stage fails with the file's name.
   - A file without a byte order mark that holds a NUL byte anywhere is binary (fonts, images,
     archives, NUL-terminated string tables, captures) and is not read. UTF-16 without a byte order
-    mark is not guessed as text: it holds NUL bytes, so it is binary.
+    mark is not guessed as text: when it holds a NUL byte (every ASCII character in it does) it is
+    binary; when it holds none (Hangul only, for example) the next rule reads it as UTF-8. Most such
+    files are not valid UTF-8 and fail as `not valid UTF-8 and no byte order mark` (`5C D5 6D AD B4
+    C5`, three syllables). Some are valid UTF-8 by chance and are read as that other text, so they
+    pass and their real words are never seen (`C3 AC C3 AC C3 AC`, three U+ACC3 syllables, is read
+    as three U+00EC characters).
   - Any other file must be valid UTF-8 text; if it is not (ANSI text from `Set-Content`, for example),
     the stage fails with its name. There is no exemption list: a fixture that needs such bytes keeps
     them as a byte array in code (`AGENTS.md` section 7).
@@ -293,9 +367,31 @@ outside pure crates a macro that receives `include` as an argument and includes 
   text (spaces, tabs, line breaks) read as one space, so a term of several words is found however its
   words are separated; the finding gives the line where the term starts. Findings print the file,
   line and the reason, never the term: a term in the file's path is printed as `?` characters.
-- **Wire fields.** Rust string literals outside `crates\hbs_wire\` that equal a listed name or contain it
-  as a quoted key. Fixture data files are not Rust literals and are not scanned. The list starts empty;
-  the contract package that adds a protocol bundle fills it.
+- **Wire fields.** Design 11 rule 5: transmitted field names live only in `hbs_wire`. Two lists, both
+  checked in `.rs` files outside `crates\hbs_wire\` (and outside `legacy\`); each refused literal is
+  reported with its file and line:
+  - `wire-fields.txt`: a Rust string literal that equals a listed name, or contains it quoted
+    (`"name"` or `\"name\"`). For names that are no common word. Checked in every crate but
+    `hbs_wire`.
+  - `wire-keys.txt`: a name only as a JSON key, so the word itself stays free (`"id"` and `"type"`
+    pass): a string literal that contains `"name"` or `\"name\"` followed by a colon (white space and
+    the escapes `\n`, `\r`, `\t` between them allowed), such as a JSON object written by hand
+    (`r#"{"id": 1}"#`, `"{\"id\":1}"`), or a string literal that is the name and is followed by the
+    token `:`, a key in a macro (`serde_json::json!({"id": 1})`). A quoted word that no colon follows
+    (`"say \"id\" here"`) passes. A name in both lists is checked as a `wire-fields.txt` name. Not
+    checked in the crates that the list excepts with a line `except <crate>`: the files of that
+    workspace crate (its directory, without the directories of crates nested in it). The list
+    excepts `hbs_rpc`: the transport layer's JSON-RPC envelope and MCP fields (`id`, `code`,
+    `message`, `name`, `version`) are its own vocabulary, and rule 5 is about the protocol shape in
+    `hbs_wire` (the lead's decision). The scans line says which crates are excepted.
+
+  One name per line, `#` starts a comment; a name with white space, a quote or a backslash could never
+  match and fails the stage with the file and line, and so does an `except` line in `wire-keys.txt`
+  that does not name one workspace crate (an `except` line in `wire-fields.txt` is not a name
+  either). Fixture data files are not Rust literals and are not scanned. The contract package that
+  adds a protocol bundle lists its distinctive names in `wire-fields.txt`; the lead lists the
+  bundle's other field names, and any further exception, in `wire-keys.txt` after that contract is
+  merged. Not seen: a key split from its colon across literals (`concat!("{\"id\"", ":1}")`).
 - **Private paths.** A user-profile folder path (a `Users` folder followed by a name and a separator,
   except Public and Default; forward slashes and doubled backslashes included) and any path through an
   application-data folder. Every text file read as above (tracked and untracked non-ignored files
@@ -453,16 +549,41 @@ through a function re-exported from `hbs_rpc` (caught by clippy), in-source `all
 and of the unwrap family outside tests (refused, E0453; also through `cfg_attr`), the pure clippy
 lists catching the clock, a thread, `println!` and a file read with the scan rule removed from the
 fixture policy, a `clippy.toml` path that does not resolve (warning fails the stage), names (including the English citation form), wire fields inside and outside
-`hbs_wire`, private paths, findings never printing terms, text files (UTF-16 LE written like `>`,
+`hbs_wire`, wire keys (`id`, `type`, `value` in the fixture's `wire-keys.txt`: the bare literals, a
+quoted word without a colon and every literal inside `hbs_wire` and inside the excepted `hbs_rpc`
+pass; a raw-string key, an escaped key and a key in a macro in another crate fail; a
+`wire-fields.txt` name in `hbs_rpc` fails; a list entry with white space or quotes, an `except` of
+no workspace crate or of two, and an `except` line in `wire-fields.txt` fail), fixture paths
+(a product path, an alias, a `#[cfg(test)]` module under `src` with a glob import and a `crate::`
+path fail with file and line; `tests\`, `src\fixtures\` calling the crate above, the module
+declarations and a field, argument and variable named `fixtures` pass, and the same crates pass the
+whole core gate with clippy and tests), the `fixtures` feature (default features reaching it directly,
+through another feature and through a dependency, and a normal dependency asking for it fail; routes
+through another crate's feature: a normal dependency asking for it, default features naming it
+directly and through `x?/name`, an optional dependency asking for `fixtures` that the default
+features switch on, and a bin requiring `fixtures`, each reported once; a dev-dependency and an
+optional dependency switched on only by the crate's own `fixtures` feature pass), the build with
+default features in full mode (an executable that builds only with the `fixtures` feature, a bin
+that cargo skips for its `required-features`, and, with the `layers` check taken out of the
+fixture's gate, a dependency that turns another crate's `fixtures` on fail in `tests` and are never
+reported as built; a passing run builds a bin over crates that have fixture modules), ordinal path
+comparison (a banned term under `leg<U+00AD>acy/` and in
+`tools/policy/na<U+00AD>mes.json`, a wire field under `crates/hbs_wi<U+00AD>re/` and in `upper.RS` are
+caught; `notes.r<U+00AD>s` is not read as Rust), private paths, findings never printing terms, text
+files (UTF-16 LE written like `>`,
 UTF-16 BE and UTF-8 with byte order marks read and scanned; a broken UTF-16 file, bytes that are not
-UTF-8 and text over 8 MB failing by name; binary files not read: a font and an image header and
+UTF-8, UTF-16 without a byte order mark and without a NUL byte, and text over 8 MB failing by name;
+UTF-16 without a byte order mark or NUL byte that is valid UTF-8 by chance read as text and passed;
+binary files not read: a font and an image header and
 UTF-16 without a byte order mark holding the same text, NUL bytes among ASCII text and at the end,
 an odd length, a NUL byte only after 8000 bytes that are not UTF-8, and a NUL byte at the end of a
 file over 8 MB), terms of several words split by two spaces, a tab and a line break,
 a banned term in a file name (printed as `?`), CRLF and rustfmt failures, a forbidden
 license (from a vendored registry source), the stage-stub marker with and without `-StageEnd`, one
 passing run per mode (the core one with an `allow(clippy::unwrap_used)` test module and the pure clippy
-lists resolving without warnings); a table of scanner cases (aliases, groups, globs, `extern crate`,
+lists resolving without warnings; the full one with the build with default features); a table of
+fixture-path scanner cases (every counted form above, and the forms not counted); wire-key scanner
+cases (line by line); a table of scanner cases (aliases, groups, globs, `extern crate`,
 macro metavariables and arguments, qualified paths, comments, strings, raw strings, chars and
 lifetimes, the review forms B1-B6, S1-S6 and K1-K4, the ffi, device and knowledge rules, `std` and
 `core` used as names against module paths in macro calls, the name finding naming only its word,
@@ -497,10 +618,11 @@ Where the design is silent the stricter reading was chosen. Each is one edit in 
    `env!`/`option_env!` (compile time), `include_str!`/`include_bytes!` (compile-time data) and
    `HashMap` (its default hasher is seeded from the OS) are not forbidden.
 5. In pure crates, importing a std module that contains a forbidden item (`use std::io;`,
-   `use std::time;`) is refused; items must be imported directly. The words `std`, `core` and `alloc`
-   are reserved for paths to allowed items: no variable, field (`self.core`) or macro argument may use
+   `use std::time;`) is refused; items must be imported directly. The words `std` and `core` are
+   reserved for paths to allowed items: no variable, field (`self.core`) or macro argument may use
    them, and a macro may not be invoked through a metavariable. Without this, a macro can assemble a
-   path to `std::fs` from parts the scan cannot connect.
+   path to `std::fs` from parts the scan cannot connect. `alloc` is not reserved: no forbidden path
+   starts with it, so a variable, field or macro argument named `alloc` passes.
 6. Only `hbs_rpc` and `hbs_testkit` may spawn processes; test code of other crates is not exempt and goes
    through `hbs_testkit`, whose supervisor must take a program and arguments rather than a `Command`.
 7. `hbs_transport` is reachable only from `hbs_driver_*`; `hbs_adapter` may not depend on it (the design
@@ -572,3 +694,31 @@ Where the design is silent the stricter reading was chosen. Each is one edit in 
 28. A slot holder killed without its process tree ends its build (the build is not kept running with
     the slot still counted as taken). The build's result has no reader once its gate or `cargo.ps1`
     is gone, and the slot is free again at once.
+29. Fixture paths (S1-T1, OD-24 (b)): every module path through a segment named `fixtures` counts,
+    whatever it starts with, also a module of another name than the crate's fixture module and an
+    external crate's (the token scan cannot tell which crate a glob import or an alias stands for).
+    Outside `tests\` and `src\fixtures\`, a local module named `fixtures` must be renamed. `examples`,
+    `benches` and `build.rs` are not exempt. Inside a macro's token tree a path that ends at `fixtures`
+    counts too; elsewhere it is an item of that name and passes.
+30. The build without fixture code runs only in full mode, after the all-features build, with default
+    features (not `--no-default-features`), and only for `--bins`. Every bin target of the workspace
+    must be built by it, also one whose `required-features` have nothing to do with fixtures (cargo
+    would skip it, and the gate cannot say it builds without fixture code). Routes from default
+    features, non-optional normal and build dependencies and bins' `required-features` to a
+    workspace crate's `fixtures` fail `layers` in every mode; an `x?/name` entry counts as if `x`
+    were switched on (cargo turns it on only then); an optional dependency's declaration counts only
+    when a feature on the route switches the dependency on. An external crate's feature named
+    `fixtures` is not checked.
+31. Wire keys: the key form is a quoted name followed by a colon inside a literal, or a literal that is
+    the name followed by the token `:` (a `json!` key); a colon in prose after a quoted name
+    (`"missing \"id\": ..."`) counts as a key. Overlap with `wire-fields.txt` is allowed (that list
+    wins), and a list entry with white space, a quote or a backslash fails the stage.
+32. Paths are compared ordinally everywhere in `gate.ps1` and `lib\RustScan.cs`; `.rs` in any letter
+    case, folder prefixes only as written (a case variant of `legacy/` is scanned). The comparison of a
+    changed path with the scope's `protected` entries stays case-sensitive; the clippy configuration
+    file names and the workspace-wide file note ignore letter case.
+33. Wire-key exceptions (the lead's decision in S1-T1): `wire-keys.txt` may except workspace crates
+    from the key check (`except <crate>`); it excepts `hbs_rpc`. An exception covers the key form of
+    `wire-keys.txt` only: `wire-fields.txt` names stay refused in every crate but `hbs_wire`, and
+    `hbs_wire` needs no line. An `except` line that names no workspace crate fails the stage
+    instead of excepting nothing.

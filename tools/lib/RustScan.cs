@@ -5,8 +5,10 @@
 // their text never counts as code), expands `use` trees, and checks paths against a
 // rule: forbidden paths, forbidden macro names, forbidden identifiers, FFI constructs and
 // module path attributes. It also checks where a crate takes its module files from
-// (Sources). It does not resolve types or expand macros; tools/README.md says what it can
-// and cannot see, and which clippy lists back it up.
+// (Sources), where fixture code is reached from (FixturePaths) and where wire field names
+// stand (WireFields). It does not resolve types or expand macros; tools/README.md says what
+// it can and cannot see, and which clippy lists back it up. Text is compared ordinally
+// (character by character), never by culture.
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -182,7 +184,7 @@ namespace HbsGate
                         char e = s[k];
                         if (IdentChar(e)) { k++; continue; }
                         if (e == '.' && k + 1 < n && s[k + 1] >= '0' && s[k + 1] <= '9') { k++; continue; }
-                        if ((e == '+' || e == '-') && (s[k - 1] == 'e' || s[k - 1] == 'E') && !s.Substring(i, k - i).StartsWith("0x")) { k++; continue; }
+                        if ((e == '+' || e == '-') && (s[k - 1] == 'e' || s[k - 1] == 'E') && !s.Substring(i, k - i).StartsWith("0x", StringComparison.Ordinal)) { k++; continue; }
                         break;
                     }
                     toks.Add(new Tok(TokKind.Num, s.Substring(i, k - i), line));
@@ -194,14 +196,6 @@ namespace HbsGate
                 i++;
             }
             return toks;
-        }
-
-        // Every string literal (content as written, escapes not processed) with its line.
-        public static List<Tok> Strings(string s)
-        {
-            var result = new List<Tok>();
-            foreach (var t in Tokenize(s)) if (t.Kind == TokKind.Str) result.Add(t);
-            return result;
         }
 
         // For each (, [ or { the index of its closing bracket and the reverse; -1 when unmatched.
@@ -678,7 +672,7 @@ namespace HbsGate
         // or null when it is absolute or leaves the repository.
         static string ResolveRelative(string dir, string literal)
         {
-            if (literal.Length == 0 || literal.StartsWith("/") || literal.StartsWith("\\") || literal.IndexOf(':') >= 0) return null;
+            if (literal.Length == 0 || literal.StartsWith("/", StringComparison.Ordinal) || literal.StartsWith("\\", StringComparison.Ordinal) || literal.IndexOf(':') >= 0) return null;
             var segs = new List<string>();
             if (dir.Length > 0) segs.AddRange(dir.Split('/'));
             foreach (var part in literal.Split('/', '\\'))
@@ -768,24 +762,134 @@ namespace HbsGate
             return Sorted(findings);
         }
 
-        // Wire-field scan: string literals whose content is a listed name, or that contain
-        // the name as a quoted key ("name" or \"name\").
-        public static List<Finding> WireFields(string file, string text, string[] names)
+        // Wire-field scan, two lists. names (policy/wire-fields.txt): a string literal whose
+        // content is a listed name, or that contains it quoted ("name" or \"name\"). keys
+        // (policy/wire-keys.txt): only the JSON key form, so the word itself stays free: a string
+        // literal that contains "name" or \"name\" followed by a colon (white space and the
+        // escapes \n, \r, \t between them allowed), or a string literal that is the name and is
+        // followed by the token ':' (a key in a macro such as serde_json::json!). One finding per
+        // literal; a name in both lists is checked as a names entry.
+        public static List<Finding> WireFields(string file, string text, string[] names, string[] keys)
         {
             var findings = new List<Finding>();
-            if (names.Length == 0) return findings;
-            foreach (var t in RustLex.Strings(text))
+            if (names.Length == 0 && keys.Length == 0) return findings;
+            List<Tok> toks = RustLex.Tokenize(text);
+            for (int i = 0; i < toks.Count; i++)
             {
+                Tok t = toks[i];
+                if (t.Kind != TokKind.Str) continue;
+                string message = null;
                 foreach (var name in names)
                 {
                     if (t.Text == name || t.Text.Contains("\"" + name + "\"") || t.Text.Contains("\\\"" + name + "\\\""))
                     {
-                        findings.Add(new Finding(file, t.Line, "wire field name \"" + name + "\" in a string literal outside crates/hbs_wire"));
+                        message = "wire field name \"" + name + "\" in a string literal outside crates/hbs_wire";
                         break;
                     }
                 }
+                if (message == null)
+                {
+                    bool colonNext = i + 1 < toks.Count && toks[i + 1].Is(":");
+                    foreach (var key in keys)
+                    {
+                        if (HasJsonKey(t.Text, key))
+                        {
+                            message = "wire field name \"" + key + "\" as a JSON key in a string literal outside crates/hbs_wire";
+                            break;
+                        }
+                        if (colonNext && t.Text == key)
+                        {
+                            message = "wire field name \"" + key + "\" as a JSON key (a string literal followed by ':') outside crates/hbs_wire";
+                            break;
+                        }
+                    }
+                }
+                if (message != null) findings.Add(new Finding(file, t.Line, message));
             }
             return findings;
+        }
+
+        // Whether the literal content s holds "key" or \"key\" followed by a colon.
+        static bool HasJsonKey(string s, string key)
+        {
+            foreach (string quoted in new[] { "\"" + key + "\"", "\\\"" + key + "\\\"" })
+            {
+                int at = s.IndexOf(quoted, StringComparison.Ordinal);
+                while (at >= 0)
+                {
+                    int k = at + quoted.Length;
+                    while (k < s.Length)
+                    {
+                        if (char.IsWhiteSpace(s[k])) { k++; continue; }
+                        if (s[k] == '\\' && k + 1 < s.Length && (s[k + 1] == 'n' || s[k + 1] == 'r' || s[k + 1] == 't' || char.IsWhiteSpace(s[k + 1]))) { k += 2; continue; }
+                        break;
+                    }
+                    if (k < s.Length && s[k] == ':') return true;
+                    at = s.IndexOf(quoted, at + 1, StringComparison.Ordinal);
+                }
+            }
+            return false;
+        }
+
+        const string FixtureModule = "fixtures";
+
+        // Fixture-path scan (S1-C plan OD-24): a crate's fixture module is reached only from its
+        // tests/ folder and from inside src/fixtures/; the caller passes every other .rs file of a
+        // crate. Counted, wherever the path starts (another crate, crate, self, super, an alias,
+        // a metavariable, a name a glob import brought in):
+        //   - an import whose path has the segment fixtures (use hbs_plan::fixtures as f;
+        //     use hbs_plan::{fixtures::{self}}; use super::fixtures::*;);
+        //   - a path in code in which fixtures is a module: followed by `::` and a name
+        //     (hbs_plan::fixtures::x, p::fixtures::x, $crate::fixtures::x, fixtures::x);
+        //   - inside a macro's token tree, any path joined to fixtures by `::` (it may be a
+        //     module path handed to the macro).
+        // Not counted: the word alone (a variable, field or argument named fixtures, `mod
+        // fixtures;`), and outside macros a path that ends at fixtures (an item of that name,
+        // Self::fixtures()). The scan sees no macro expansion: a macro defined in src/fixtures/
+        // and invoked elsewhere does not name the module (the feature-free build backs that).
+        public static List<Finding> FixturePaths(string[] files, string[] texts)
+        {
+            var findings = new List<Finding>();
+            const string why = " outside tests/ and src/fixtures/; fixture code serves tests only, product code must not reach it";
+            for (int f = 0; f < files.Length; f++)
+            {
+                string file = files[f];
+                List<Tok> toks = RustLex.Tokenize(texts[f]);
+                int[] match = RustLex.MatchBrackets(toks);
+                bool[] inMacro = MacroTokens(toks, match);
+                int n = toks.Count;
+                int i = 0;
+                while (i < n)
+                {
+                    if (IsUseDeclaration(toks, i))
+                    {
+                        var imports = new List<Import>();
+                        int j = ParseUseTree(toks, i + 1, new List<string>(), imports, file);
+                        foreach (var imp in imports)
+                        {
+                            if (Array.IndexOf(imp.Path, FixtureModule) < 0) continue;
+                            findings.Add(new Finding(file, imp.Line, "[fixtures] imports " + Join(imp.Path) + (imp.Glob ? "::*" : "") + why));
+                        }
+                        i = Math.Max(j, i + 1);
+                        continue;
+                    }
+                    Tok t = toks[i];
+                    bool joined = t.IsIdent(FixtureModule) && ((i > 0 && toks[i - 1].Is("::")) || (i + 1 < n && toks[i + 1].Is("::")));
+                    bool module = joined && i + 2 < n && toks[i + 1].Is("::") && (toks[i + 2].Kind == TokKind.Ident || toks[i + 2].Is("$"));
+                    if (!(module || (joined && inMacro[i]))) { i++; continue; }
+                    // The whole path, for the message.
+                    int start = i;
+                    while (start >= 2 && toks[start - 1].Is("::") && toks[start - 2].Kind == TokKind.Ident) start -= 2;
+                    string head = start >= 1 && toks[start - 1].Is("::") ? "::" : start >= 1 && toks[start - 1].Is("$") ? "$" : "";
+                    int end = i;
+                    while (end + 2 < n && toks[end + 1].Is("::") && toks[end + 2].Kind == TokKind.Ident) end += 2;
+                    var segs = new List<string>();
+                    for (int k = start; k <= end; k += 2) segs.Add(toks[k].Text);
+                    findings.Add(new Finding(file, t.Line, "[fixtures] uses " + head + string.Join("::", segs.ToArray()) + why));
+                    i = end + 1;
+                }
+            }
+            return Sorted(findings);
         }
     }
 }

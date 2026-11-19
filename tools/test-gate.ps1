@@ -181,7 +181,7 @@ todo = "deny"
 function New-Template {
     $dir = Join-Path $script:Root 'template'
     foreach ($relative in @('tools\gate.ps1', 'tools\cargo.ps1', 'tools\lib\RustScan.cs', 'tools\lib\tokens.ps1', 'tools\lib\TokenNative.cs',
-        'tools\policy\layers.json', 'tools\policy\names.json', 'tools\policy\wire-fields.txt', 'tools\policy\clippy-pure.toml',
+        'tools\policy\layers.json', 'tools\policy\names.json', 'tools\policy\wire-fields.txt', 'tools\policy\wire-keys.txt', 'tools\policy\clippy-pure.toml',
         'deny.toml', 'clippy.toml', 'rustfmt.toml', '.gitattributes', 'crates\hbs_rpc\clippy.toml')) {
         $target = Join-Path $dir $relative
         [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
@@ -215,6 +215,47 @@ function New-Case([string]$Name) {
     $dir = Join-Path $script:Root ('case-' + $Name)
     Copy-Tree $script:Template $dir
     return $dir
+}
+
+function Add-FixtureModules([string]$Dir) {
+    # Fixture modules as the stage-1 contracts lay them out (S1-C plan C-2): hbs_text and
+    # hbs_schema have a feature "fixtures" that declares src/fixtures/; hbs_schema's forwards to
+    # hbs_text's, its fixture code calls hbs_text's, and its tests/ call both. names.rs has a
+    # field, an argument and a variable named fixtures, which are not paths.
+    Write-CrateManifest $Dir 'hbs_text' @() "`n[features]`nfixtures = []`n"
+    Add-Text (Join-Path $Dir 'crates\hbs_text\src\lib.rs') "`n#[cfg(feature = `"fixtures`")]`npub mod fixtures;`n"
+    Write-Text (Join-Path $Dir 'crates\hbs_text\src\fixtures\mod.rs') "//! Fixture values (tests only).`npub fn sample() -> usize {`n    3`n}`n"
+    Write-CrateManifest $Dir 'hbs_schema' @('hbs_text') ("`n[features]`nfixtures = [`"hbs_text/fixtures`"]`n" +
+        "`n[dev-dependencies]`nhbs_text = { path = `"../hbs_text`", features = [`"fixtures`"] }`n")
+    Add-Text (Join-Path $Dir 'crates\hbs_schema\src\lib.rs') "`n#[cfg(feature = `"fixtures`")]`npub mod fixtures;`n`npub mod names;`n"
+    Write-Text (Join-Path $Dir 'crates\hbs_schema\src\fixtures\mod.rs') "//! Fixture values (tests only).`npub fn wide() -> usize {`n    hbs_text::fixtures::sample() + 1`n}`n"
+    Write-Text (Join-Path $Dir 'crates\hbs_schema\src\names.rs') @'
+//! The word fixtures as a field, an argument and a variable.
+pub struct Suite {
+    pub fixtures: usize,
+}
+
+pub fn count(fixtures: &[u8]) -> usize {
+    let suite = Suite {
+        fixtures: fixtures.len(),
+    };
+    suite.fixtures
+}
+
+pub fn total(items: &[u8]) -> usize {
+    let fixtures = items.len();
+    Suite { fixtures }.fixtures
+}
+'@
+    Write-Text (Join-Path $Dir 'crates\hbs_schema\tests\schema.rs') @'
+#[test]
+fn fixtures_are_reachable_from_tests() {
+    assert_eq!(hbs_text::fixtures::sample(), 3);
+    assert_eq!(hbs_schema::fixtures::wide(), 4);
+    assert_eq!(hbs_schema::names::count(&[1, 2]), 2);
+}
+'@
+    Invoke-FixtureCargo $Dir @('generate-lockfile', '--offline')
 }
 
 function Get-ProtectedChanges([string]$Dir) {
@@ -413,8 +454,70 @@ function Test-Scanner {
     }
 
     $wire = "const A: &str = `"probe_field`";`nconst B: &str = r#`"{`"probe_field`": 1}`"#;`nconst C: &str = `"{\`"probe_field\`":1}`";`nconst D: &str = `"probe_field_x`";`n// `"probe_field`"`n"
-    $found = @([HbsGate.RustApi]::WireFields('w.rs', $wire, [string[]]@('probe_field')) | ForEach-Object { $_.Line })
+    $found = @([HbsGate.RustApi]::WireFields('w.rs', $wire, [string[]]@('probe_field'), [string[]]@()) | ForEach-Object { $_.Line })
     Record 'scanner-wire-fields' (($found -join ',') -eq '1,2,3') "expected findings on lines 1,2,3, got: $($found -join ',')"
+
+    # Wire keys (wire-keys.txt): only the JSON key form. Lines 1-4 and 11-12 are free words or
+    # quotes that are not keys; 5-9 are keys (raw, escaped, spaced, an escaped line break, a key
+    # in a macro); 10 is a wire-fields.txt name; 13 is a key in a comment.
+    $keysText = @(
+        'const A: &str = "id";'
+        'const B: &str = "type";'
+        'const C: &str = "say \"value\" here";'
+        'const D: &str = "{\"id_x\":1}";'
+        'const E: &str = r#"{"id": 1}"#;'
+        'const F: &str = "{\"value\":2}";'
+        'const G: &str = "{\"type\" : 3}";'
+        'const H: &str = "{\"id\"\n:4}";'
+        'fn i() { keys!("value": 1); }'
+        'const J: &str = "probe_field";'
+        'fn k() { m!("id"::x, "type"); }'
+        'const L: &str = "{\"id\", 1}";'
+        '// {"id": 1}'
+    ) -join "`n"
+    $findings = @([HbsGate.RustApi]::WireFields('w.rs', $keysText, [string[]]@('probe_field'), [string[]]@('id', 'type', 'value')))
+    $found = @($findings | ForEach-Object { $_.Line })
+    Record 'scanner-wire-keys-only-as-keys' (($found -join ',') -eq '5,6,7,8,9,10') "expected findings on lines 5,6,7,8,9,10, got: $($found -join ',')"
+    $text = ($findings | ForEach-Object { $_.ToString() }) -join ' | '
+    Record 'scanner-wire-keys-messages' ($text -match 'w\.rs:5: wire field name "id" as a JSON key in a string literal' -and
+        $text -match 'w\.rs:9: wire field name "value" as a JSON key \(a string literal followed by .:.\)' -and
+        $text -match 'w\.rs:10: wire field name "probe_field" in a string literal') $text
+
+    # Fixture paths: each case is an expected finding pattern ('' = no finding) and a source of a
+    # file outside tests/ and src/fixtures/.
+    $fixtureCases = @(
+        ,@('uses hbs_plan::fixtures::runnable_pass outside tests/ and src/fixtures/', 'fn a() { hbs_plan::fixtures::runnable_pass(); }')
+        ,@('uses ::hbs_plan::fixtures::runnable_pass', 'fn a() { ::hbs_plan::fixtures::runnable_pass(); }')
+        ,@('imports hbs_plan::fixtures outside', 'use hbs_plan::fixtures as fx;')
+        ,@('imports hbs_plan::fixtures outside', 'use hbs_plan::{fixtures::{self as f}};')
+        ,@('imports super::fixtures::\* outside', 'use super::fixtures::*;')
+        ,@('w\.rs:2: \[fixtures\] uses p::fixtures::x', "use hbs_plan as p;`nfn a() { p::fixtures::x(); }")
+        ,@('w\.rs:2: \[fixtures\] uses c::fixtures::x', "use crate as c;`nfn a() { c::fixtures::x(); }")
+        ,@('uses crate::fixtures::x', 'fn a() { crate::fixtures::x(); }')
+        ,@('uses self::fixtures::x', 'fn a() { self::fixtures::x(); }')
+        ,@('uses super::super::fixtures::x', 'fn a() { super::super::fixtures::x(); }')
+        ,@('w\.rs:5: \[fixtures\] uses fixtures::wide', "#[cfg(test)]`nmod tests {`n    use super::*;`n    #[test]`n    fn t() { assert_eq!(fixtures::wide(), 4); }`n}")
+        ,@('uses \$crate::fixtures::x', 'macro_rules! m { () => { $crate::fixtures::x() }; }')
+        ,@('uses \$c::fixtures::x', 'macro_rules! m { ($c:ident) => { $c::fixtures::x() }; }')
+        ,@('uses hbs_plan::fixtures outside', 'fn a() { m!(hbs_plan::fixtures); }')
+        ,@('uses hbs_plan::fixtures::X', 'fn a() -> <hbs_plan::fixtures::X as T>::Y { y() }')
+        ,@('', "#[cfg(feature = `"fixtures`")]`npub mod fixtures;")
+        ,@('', 'fn a(fixtures: &[u8]) -> usize { let copy = fixtures; fixtures.len() + copy.len() }')
+        ,@('', "struct S { fixtures: u8 }`nfn b(s: &S) -> u8 { s.fixtures }`nfn c(fixtures: u8) -> S { S { fixtures } }")
+        ,@('', 'fn d() { assert_eq!(fixtures.len(), 1); Self::fixtures(); Kind::fixtures::<u8>(); }')
+        ,@('', "// crate::fixtures::x()`nconst S: &str = `"hbs_plan::fixtures::x`";`nfn e() { fixtures!(); }")
+    )
+    $index = 0
+    foreach ($case in $fixtureCases) {
+        $index++
+        $findings = @([HbsGate.RustApi]::FixturePaths([string[]]@('w.rs'), [string[]]@($case[1])))
+        $text = ($findings | ForEach-Object { $_.ToString() }) -join ' | '
+        if ($case[0] -eq '') {
+            Record "fixtures-$index-clean" ($findings.Count -eq 0) "expected no finding, got: $text"
+        } else {
+            Record "fixtures-$index" ($findings.Count -eq 1 -and $text -match $case[0]) "expected one finding '$($case[0])', got: $text"
+        }
+    }
 }
 
 # ---- unit tests: build tokens ---------------------------------------------------------------
@@ -1064,6 +1167,12 @@ pub fn sample() -> bool {
     [IO.File]::WriteAllText((Join-Path $dir 'docs\utf8bom.md'), $content, (New-Object Text.UTF8Encoding($true)))
     [IO.File]::WriteAllBytes((Join-Path $dir 'docs\broken16.txt'), [byte[]](0xFF, 0xFE, 0x41, 0x00, 0x00, 0xD8, 0x42, 0x00))
     [IO.File]::WriteAllBytes((Join-Path $dir 'docs\latin1.txt'), [byte[]](0x63, 0x61, 0x66, 0xE9, 0x0A))
+    # UTF-16 LE without a byte order mark and without a NUL byte (three Hangul syllables): not
+    # binary, so read as UTF-8, which it is not.
+    [IO.File]::WriteAllBytes((Join-Path $dir 'docs\nonul16.txt'), [byte[]](0x5C, 0xD5, 0x6D, 0xAD, 0xB4, 0xC5))
+    # The same without a NUL byte, but valid UTF-8 by chance (three U+ACC3 syllables): read as
+    # UTF-8 text (three U+00EC characters), so it is counted as text and passes.
+    [IO.File]::WriteAllBytes((Join-Path $dir 'docs\utf8like16.txt'), [byte[]](0xC3, 0xAC, 0xC3, 0xAC, 0xC3, 0xAC))
     [IO.File]::WriteAllBytes((Join-Path $dir 'docs\huge.log'), [Text.Encoding]::ASCII.GetBytes((New-Object string ([char]'a', (8MB + 1)))))
     # Binary files: no byte order mark and a NUL byte anywhere. A font and an image header holding
     # the same text, and UTF-16 without a byte order mark (not guessed as text), are not read.
@@ -1101,17 +1210,195 @@ pub fn sample() -> bool {
         'names: docs/utf8bom\.md:1: banned term', 'private: docs/utf8bom\.md:2: user-profile path',
         'text: docs/broken16\.txt: starts with a UTF-16 LE byte order mark but is not valid UTF-16 LE',
         'text: docs/latin1\.txt: not valid UTF-8 and no byte order mark',
+        'text: docs/nonul16\.txt: not valid UTF-8 and no byte order mark',
         'text: docs/huge\.log: text over 8 MB',
-        '\(\d+ text, \d+ binary and not read, 3 unreadable\)')
+        '\(\d+ text, \d+ binary and not read, 4 unreadable\)')
     Record 'scans-text-binary-not-read' ($result.Text -notmatch 'assets/' -and $result.Text -match '\(\d+ text, 9 binary and not read, \d+ unreadable\)') (
         "expected 9 binary files and none reported; $([regex]::Match($result.Text, '\[gate\] Scans: [^\r\n]*').Value); assets lines: " +
         (@($result.Text -split '\r?\n' | Where-Object { $_ -match 'assets/' }) -join ' | '))
+    # Neither binary (9 above) nor unreadable (4 above): read as text and not reported.
+    Record 'scans-text-utf16-valid-as-utf8' ($result.Text -notmatch 'utf8like16') "docs/utf8like16.txt was reported: $(@($result.Text -split '\r?\n' | Where-Object { $_ -match 'utf8like16' }) -join ' | ')"
     Assert-GateFail 'scans-text-terms-across-white-space' $result 'scans' @(
         "names: docs/spaced\.md:2: banned term \($why\)", "names: docs/spaced\.md:3: banned term \($why\)", "names: docs/spaced\.md:4: banned term \($why\)",
         "names: docs/spaced\.md:$(4 + $words.Count): banned term \(old handover document citation form, English")
     Assert-GateFail 'scans-text-term-in-path' $result 'scans' @(
         "names: docs/$hidden-notes\.md: file path contains a banned term", "names: docs/$hidden-notes\.md:1: banned term")
     Record 'scans-text-do-not-print-terms' ($result.Text -notmatch [regex]::Escape($names.Name) -and $result.Text -notmatch 'someone') 'a banned term or private name was printed'
+
+    # scans: wire keys (wire-keys.txt) are refused only as JSON keys, outside hbs_wire and the
+    # crates the list excepts (hbs_rpc in the repository's list); wire-fields.txt still applies
+    # in an excepted crate
+    $dir = New-Case 'wire-keys'
+    if (-not ([IO.File]::ReadAllText((Join-Path $dir 'tools\policy\wire-keys.txt')) -match '(?m)^except hbs_rpc$')) { throw 'tools\policy\wire-keys.txt no longer excepts hbs_rpc, which the wire-keys case expects' }
+    Add-Text (Join-Path $dir 'tools\policy\wire-keys.txt') "id`ntype`nvalue`n"
+    $keyed = @'
+pub const BODY: &str = r#"{"id": 1, "type": "x"}"#;
+pub const ESCAPED: &str = "{\"value\":2}";
+
+macro_rules! keys {
+    ($($k:literal : $v:expr),*) => {
+        [$(($k, $v)),*]
+    };
+}
+
+pub fn pairs() -> [(&'static str, u8); 1] {
+    keys!("value": 1)
+}
+'@
+    Write-Text (Join-Path $dir 'crates\hbs_link\src\keyed.rs') $keyed
+    Write-Text (Join-Path $dir 'crates\hbs_link\src\plain.rs') "pub const ID: &str = `"id`";`npub const KIND: &str = `"type`";`npub const QUOTED: &str = `"say \`"value\`" here`";`n"
+    Add-Text (Join-Path $dir 'crates\hbs_link\src\lib.rs') "`npub mod keyed;`npub mod plain;`n"
+    Write-Text (Join-Path $dir 'crates\hbs_wire\src\keyed.rs') $keyed
+    Add-Text (Join-Path $dir 'crates\hbs_wire\src\lib.rs') "`npub mod keyed;`n"
+    Write-Text (Join-Path $dir 'crates\hbs_rpc\src\keyed.rs') $keyed
+    Write-Text (Join-Path $dir 'crates\hbs_rpc\src\field.rs') "pub const FIELD: &str = `"probe_field`";`n"
+    Add-Text (Join-Path $dir 'crates\hbs_rpc\src\lib.rs') "`npub mod field;`npub mod keyed;`n"
+    Format-Case $dir
+    $scope = Write-Scope $dir @() -Permissive
+    $result = Invoke-FixtureGate 'scans-wire-keys' $dir @('-Mode', 'core', '-Scope', $scope)
+    Assert-GateFail 'scans-wire-keys' $result 'scans' @(
+        'wire: crates/hbs_link/src/keyed\.rs:1: wire field name "id" as a JSON key in a string literal outside crates/hbs_wire',
+        'wire: crates/hbs_link/src/keyed\.rs:2: wire field name "value" as a JSON key in a string literal',
+        "wire: crates/hbs_link/src/keyed\.rs:\d+: wire field name `"value`" as a JSON key \(a string literal followed by ':'\)",
+        '1 wire field names and 3 wire key names \(as keys also allowed in hbs_rpc\)', '4 wire field\(s\) outside hbs_wire')
+    Record 'scans-wire-keys-words-and-hbs_wire-pass' ($result.Text -notmatch 'wire: crates/hbs_link/src/plain\.rs' -and $result.Text -notmatch 'wire: crates/hbs_wire') 'a free word, a quote that is not a key, or hbs_wire was flagged'
+    Assert-GateFail 'scans-wire-keys-except-crate' $result 'scans' @('wire: crates/hbs_rpc/src/field\.rs:1: wire field name "probe_field" in a string literal outside crates/hbs_wire')
+    Record 'scans-wire-keys-except-crate-passes-keys' ($result.Text -notmatch 'wire: crates/hbs_rpc/src/keyed\.rs') 'a key in hbs_rpc, which the list excepts, was refused'
+
+    # scans: a wire name list entry that can never match is refused, and so is an exception that
+    # is not 'except <crate>' with a workspace crate, or that stands in wire-fields.txt
+    $dir = New-Case 'wire-list'
+    Add-Text (Join-Path $dir 'tools\policy\wire-keys.txt') "two words`n`"quoted`"`nexcept hbs_nothing`nexcept hbs_link hbs_text`n"
+    Add-Text (Join-Path $dir 'tools\policy\wire-fields.txt') "except hbs_link`n"
+    $scope = Write-Scope $dir @() -Permissive
+    Assert-GateFail 'scans-wire-list-entry' (Invoke-FixtureGate 'scans-wire-list-entry' $dir @('-Mode', 'core', '-Scope', $scope)) 'scans' @(
+        "tools/policy/wire-keys\.txt line \d+: 'two words' is not a name", "tools/policy/wire-keys\.txt line \d+: '`"quoted`"' is not a name",
+        "tools/policy/wire-keys\.txt line \d+: 'except hbs_nothing' names no workspace crate",
+        "tools/policy/wire-keys\.txt line \d+: 'except hbs_link hbs_text' is not 'except <crate>'",
+        "tools/policy/wire-fields\.txt line \d+: 'except hbs_link' is not a name",
+        '5 wire name list problem\(s\)')
+
+    # scans: paths are compared ordinally. U+00AD (soft hyphen) is ignored by culture-aware
+    # comparison, so these names would pass for legacy/, crates/hbs_wire/, names.json and .rs.
+    $dir = New-Case 'ordinal'
+    $soft = [string][char]0x00AD
+    Write-Text (Join-Path $dir ('leg' + $soft + 'acy\notes.md')) "Mentions $($names.Name) here.`n"
+    Write-Text (Join-Path $dir ('crates\hbs_wi' + $soft + 're\src\lib.rs')) "pub const FIELD: &str = `"probe_field`";`n"
+    Write-Text (Join-Path $dir ('tools\policy\na' + $soft + 'mes.json')) "{ `"note`": `"$($names.Name)`" }`n"
+    Write-Text (Join-Path $dir ('docs\notes.r' + $soft + 's')) ("const F: &str = `"probe_field`"; // " + $names.Marker + "`n")
+    Write-Text (Join-Path $dir 'crates\hbs_link\src\upper.RS') "pub const FIELD: &str = `"probe_field`";`n"
+    $scope = Write-Scope $dir @("base $script:Base", 'path **', ('protected tools/policy/na' + $soft + 'mes.json'))
+    $result = Invoke-FixtureGate 'scans-ordinal' $dir @('-Mode', 'core', '-Scope', $scope)
+    Assert-GateFail 'scans-ordinal-paths' $result 'scans' @(
+        'names: leg\u00ADacy/notes\.md:1: banned term',
+        'wire: crates/hbs_wi\u00ADre/src/lib\.rs:1: wire field name "probe_field"',
+        'names: tools/policy/na\u00ADmes\.json:1: banned term',
+        'wire: crates/hbs_link/src/upper\.RS:1: wire field name "probe_field"')
+    Record 'scans-ordinal-rs-extension' ($result.Text -notmatch 'docs/notes\.r' -and $result.Text -match "stage-stub marker $($names.Marker) found 0 time") (
+        "docs/notes.r<U+00AD>s was read as Rust; $([regex]::Match($result.Text, '\[gate\] Scans: [^\r\n]*').Value)")
+
+    # layers: fixture code (feature fixtures, src/fixtures/) is reached only from tests/ and from
+    # inside src/fixtures/: a product path, an alias, a #[cfg(test)] module under src/ and a
+    # crate:: path fail; the module declaration, tests/, src/fixtures/ calling the crate above,
+    # and a variable, field or argument named fixtures pass.
+    $dir = New-Case 'fixture-paths'
+    Add-FixtureModules $dir
+    Add-Text (Join-Path $dir 'crates\hbs_schema\src\lib.rs') @'
+
+pub mod product;
+
+pub fn direct() -> usize {
+    hbs_text::fixtures::sample()
+}
+
+use hbs_text as text_crate;
+
+pub fn aliased() -> usize {
+    text_crate::fixtures::sample()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wide_is_four() {
+        assert_eq!(fixtures::wide(), 4);
+    }
+}
+'@
+    Write-Text (Join-Path $dir 'crates\hbs_schema\src\product.rs') "pub fn own() -> usize {`n    crate::fixtures::wide()`n}`n"
+    Format-Case $dir
+    $scope = Write-Scope $dir @() -Permissive
+    $result = Invoke-FixtureGate 'fixture-paths' $dir @('-Mode', 'core', '-Scope', $scope)
+    Assert-GateFail 'fixture-paths-refused' $result 'layers' @(
+        'hbs_schema: crates/hbs_schema/src/lib\.rs:\d+: \[fixtures\] uses hbs_text::fixtures::sample outside tests/ and src/fixtures/',
+        'hbs_schema: crates/hbs_schema/src/lib\.rs:\d+: \[fixtures\] uses text_crate::fixtures::sample outside',
+        'hbs_schema: crates/hbs_schema/src/lib\.rs:\d+: \[fixtures\] uses fixtures::wide outside',
+        'hbs_schema: crates/hbs_schema/src/product\.rs:2: \[fixtures\] uses crate::fixtures::wide outside')
+    $fixtureLines = @($result.Text -split '\r?\n' | Where-Object { $_ -match '\[fixtures\]' })
+    Record 'fixture-paths-allowed-places' ($fixtureLines.Count -eq 4) ("expected exactly the four refused paths (none from tests/, src/fixtures/, the module declarations " +
+        "or names.rs), got: $($fixtureLines -join ' | ')")
+
+    # The same crates without the refused paths pass the whole core gate (clippy and tests build
+    # the fixture modules with --all-features).
+    $dir = New-Case 'fixture-pass'
+    Add-FixtureModules $dir
+    Format-Case $dir
+    $scope = Write-Scope $dir @() -Permissive
+    Assert-GatePass 'fixture-paths-pass' (Invoke-FixtureGate 'fixture-paths-pass' $dir @('-Mode', 'core', '-Scope', $scope)) @(
+        'fixture paths checked in \d+ file\(s\) outside tests/ and src/fixtures/', 'cargo test -j 2 -p hbs_schema -p hbs_text|cargo test -j 2 -p hbs_text -p hbs_schema',
+        '\[gate\] PASS \(core:')
+
+    # layers: the default features, and a normal or build dependency, may not turn fixtures on;
+    # a dev-dependency may
+    $dir = New-Case 'fixture-features'
+    Write-CrateManifest $dir 'hbs_text' @() "`n[features]`ndefault = [`"extras`"]`nextras = [`"fixtures`"]`nfixtures = []`n"
+    Write-CrateManifest $dir 'hbs_script' @('hbs_text') "`n[features]`ndefault = [`"hbs_text/fixtures`"]`n"
+    Write-CrateManifest $dir 'hbs_schema' @('hbs_text')
+    $manifest = Join-Path $dir 'crates\hbs_schema\Cargo.toml'
+    Write-Text $manifest ([IO.File]::ReadAllText($manifest).Replace('hbs_text = { path = "../hbs_text" }', 'hbs_text = { path = "../hbs_text", features = ["fixtures"] }'))
+    Write-CrateManifest $dir 'hbs_catalog' @('hbs_schema') "`n[dev-dependencies]`nhbs_text = { path = `"../hbs_text`", features = [`"fixtures`"] }`n"
+    Invoke-FixtureCargo $dir @('generate-lockfile', '--offline')
+    $scope = Write-Scope $dir @() -Permissive
+    $result = Invoke-FixtureGate 'fixture-features' $dir @('-Mode', 'core', '-Scope', $scope)
+    Assert-GateFail 'fixture-features-refused' $result 'layers' @(
+        'hbs_text: its default features turn on fixtures \(default -> extras -> fixtures\)',
+        'hbs_script: its default features turn on fixtures \(default -> hbs_text/fixtures\)',
+        'hbs_schema -> hbs_text \(normal\) asks for features that turn on fixtures \(hbs_text/fixtures\); only dev-dependencies may')
+    Record 'fixture-features-dev-dependency-passes' ($result.Text -notmatch 'hbs_catalog') 'the dev-dependency of hbs_catalog that asks for fixtures was refused'
+
+    # layers: routes to fixtures through other crates' features (review S1-T1 F2) and a bin that
+    # requires fixtures (F1). hbs_text has no default features; its feature extras turns its
+    # fixtures on. Refused: a normal dependency that asks for extras, default features that turn
+    # on another crate's extras (directly and through a weak entry x?/extras), an optional
+    # dependency asking for fixtures that the default features switch on, and the bin. Passes:
+    # an optional dependency asking for fixtures that only the crate's own fixtures feature
+    # switches on (how S1-C plans hbs_record).
+    $dir = New-Case 'fixture-routes'
+    Write-CrateManifest $dir 'hbs_text' @() "`n[features]`nextras = [`"fixtures`"]`nfixtures = []`n"
+    Write-CrateManifest $dir 'hbs_link' @('hbs_rpc', 'hbs_wire', 'hbs_text') ("`n[features]`nfixtures = [`"hbs_text/fixtures`"]`n" +
+        "`n[[bin]]`nname = `"probe`"`npath = `"src/bin/probe.rs`"`nrequired-features = [`"fixtures`"]`n")
+    $manifest = Join-Path $dir 'crates\hbs_link\Cargo.toml'
+    Write-Text $manifest ([IO.File]::ReadAllText($manifest).Replace('hbs_text = { path = "../hbs_text" }', 'hbs_text = { path = "../hbs_text", features = ["extras"] }'))
+    Write-Text (Join-Path $dir 'crates\hbs_link\src\bin\probe.rs') "fn main() {}`n"
+    Write-CrateManifest $dir 'hbs_wire' @('hbs_text') "`n[features]`ndefault = [`"hbs_text/extras`"]`n"
+    Write-CrateManifest $dir 'hbs_schema' @() "`n[dependencies.hbs_text]`npath = `"../hbs_text`"`noptional = true`n`n[features]`ndefault = [`"hbs_text?/extras`"]`n"
+    Write-CrateManifest $dir 'hbs_script' @() "`n[dependencies.hbs_text]`npath = `"../hbs_text`"`noptional = true`nfeatures = [`"fixtures`"]`n`n[features]`ndefault = [`"dep:hbs_text`"]`n"
+    Write-CrateManifest $dir 'hbs_catalog' @('hbs_schema') "`n[dependencies.hbs_text]`npath = `"../hbs_text`"`noptional = true`nfeatures = [`"fixtures`"]`n`n[features]`nfixtures = [`"dep:hbs_text`"]`n"
+    Invoke-FixtureCargo $dir @('generate-lockfile', '--offline')
+    $scope = Write-Scope $dir @() -Permissive
+    $result = Invoke-FixtureGate 'fixture-routes' $dir @('-Mode', 'core', '-Scope', $scope)
+    Assert-GateFail 'fixture-features-through-dependency-features' $result 'layers' @(
+        'hbs_link -> hbs_text \(normal\) asks for features that turn on fixtures \(hbs_text/extras -> hbs_text/fixtures\); only dev-dependencies may',
+        'hbs_wire: its default features turn on fixtures \(default -> hbs_text/extras -> hbs_text/fixtures\)',
+        'hbs_schema: its default features turn on fixtures \(default -> hbs_text/extras -> hbs_text/fixtures\)',
+        'hbs_script: its default features turn on fixtures \(default -> dep:hbs_text -> hbs_text/fixtures\)')
+    Assert-GateFail 'fixture-features-bin-requires-fixtures' $result 'layers' @(
+        'hbs_link: executable probe requires features that turn on fixtures \(fixtures\); an executable must build without fixture code')
+    $routes = @($result.Text -split '\r?\n' | Where-Object { $_ -match 'turn on fixtures' })
+    Record 'fixture-features-each-route-once' ($routes.Count -eq 5 -and $result.Text -notmatch 'hbs_catalog') (
+        "expected the five routes above and none from hbs_catalog, got: $($routes -join ' | ')")
 
     # passing core case: a protected entry, owners plus a crate entry, a test module that allows
     # unwrap (tests may), the pure clippy lists resolving without warnings
@@ -1156,16 +1443,82 @@ pub fn sample() -> bool {
     $scope = Write-Scope $dir @() -Permissive
     Assert-GateFail 'dependencies-license' (Invoke-FixtureGate 'dependencies-license' $dir @('-Mode', 'core', '-Scope', $scope)) 'dependencies' @('(?s)rejected.*GPL-3\.0-only')
 
-    # full mode: the stage-stub marker passes normally and fails at stage end
+    # full mode: the stage-stub marker passes normally and fails at stage end. The crates have
+    # fixture modules (hbs_text, hbs_schema) and an executable (probe in hbs_link, through
+    # hbs_wire on hbs_text) that builds with default features, so with fixtures off.
     $dir = New-Case 'full'
+    Add-FixtureModules $dir
     Add-Text (Join-Path $dir 'crates\hbs_text\src\lib.rs') ("`n/// Skeleton error.`n#[derive(Debug)]`npub enum Stub {`n    " + $names.Marker + ",`n}`n")
+    Write-Text (Join-Path $dir 'crates\hbs_link\src\bin\probe.rs') "fn main() {`n    assert_eq!(hbs_link::field_len(), 11);`n}`n"
     Format-Case $dir
     Assert-GateFail 'full-stage-end-marker' (Invoke-FixtureGate 'full-stage-end-marker' $dir @('-Mode', 'full', '-StageEnd')) 'scans' @(
         "stage-end: crates/hbs_text/src/lib\.rs:\d+: stage-stub marker $($names.Marker)")
     Assert-GatePass 'full-pass' (Invoke-FixtureGate 'full-pass' $dir @('-Mode', 'full')) @(
         "marker $($names.Marker) found 1 time", 'cargo clippy -j 2 --workspace --lib --bins --examples', 'cargo clippy -j 2 --workspace --all-targets',
-        'cargo build -j 2 --workspace --bins', 'cargo test -j 2 --workspace',
+        'cargo build -j 2 --workspace --bins --all-features --locked',
+        'Executables to build with default features \(no --all-features, so without fixtures\): probe \(hbs_link\)',
+        '(?m)^> cargo build -j 2 --workspace --bins --locked --message-format=json\r?$',
+        'Executables built with default features: probe \(hbs_link\); [1-9]\d* workspace crate\(s\) built, none with fixtures on; that build took [0-9.,]+ s',
+        'cargo test -j 2 --workspace',
         '\[gate\] PASS \(full: inputs, toolchain, format, layers, scans, dependencies, clippy, tests\)')
+
+    # full mode: an executable that cargo skips in the default-feature build (its
+    # required-features are off by default; none of them reaches fixtures, so layers passes)
+    # fails, and is never reported as built (review S1-T1 F1)
+    $dir = New-Case 'full-required'
+    Write-CrateManifest $dir 'hbs_link' @('hbs_rpc', 'hbs_wire') "`n[features]`nextra = []`n`n[[bin]]`nname = `"probe`"`npath = `"src/bin/probe.rs`"`nrequired-features = [`"extra`"]`n"
+    Write-Text (Join-Path $dir 'crates\hbs_link\src\bin\probe.rs') "fn main() {}`n"
+    Invoke-FixtureCargo $dir @('generate-lockfile', '--offline')
+    Format-Case $dir
+    $result = Invoke-FixtureGate 'full-required-features' $dir @('-Mode', 'full')
+    Assert-GateFail 'full-required-features' $result 'tests' @(
+        'Executables to build with default features \(no --all-features, so without fixtures\): probe \(hbs_link\)',
+        'executable probe \(hbs_link\) was not built \(required-features \[extra\]\): cargo skips a bin whose required features are off',
+        'the default-feature build of the executables did not show them building without fixture code \(1 problem')
+    Record 'full-required-features-not-claimed' ($result.Text -notmatch 'Executables built with default features') 'the skipped executable was reported as built'
+
+    # full mode: the build itself is judged by cargo's report, not only by the layers check.
+    # With that check taken out of this fixture's gate, a normal dependency that asks for a
+    # feature turning hbs_text's fixtures on (review S1-T1 F2) builds with default features and
+    # still fails, because cargo reports hbs_text built with fixtures.
+    $dir = New-Case 'full-fixtures-on'
+    $gate = Join-Path $dir 'tools\gate.ps1'
+    $gateText = [IO.File]::ReadAllText($gate)
+    $call = "    `$errors += @(Test-FixtureFeatures `$model)`n"
+    if (-not $gateText.Contains($call)) { throw 'tools\gate.ps1 no longer calls Test-FixtureFeatures the way the full-fixtures-on case removes it' }
+    Write-Text $gate $gateText.Replace($call, '')
+    Write-CrateManifest $dir 'hbs_text' @() "`n[features]`nextras = [`"fixtures`"]`nfixtures = []`n"
+    Write-Text (Join-Path $dir 'crates\hbs_text\src\lib.rs') ("//! Fixture pure crate (tier 0).`npub fn text_len(text: &str) -> usize {`n    text.len()`n}`n" +
+        "`n#[cfg(feature = `"fixtures`")]`npub fn sample_value() -> usize {`n    7`n}`n")
+    Write-CrateManifest $dir 'hbs_link' @('hbs_rpc', 'hbs_wire', 'hbs_text')
+    $manifest = Join-Path $dir 'crates\hbs_link\Cargo.toml'
+    Write-Text $manifest ([IO.File]::ReadAllText($manifest).Replace('hbs_text = { path = "../hbs_text" }', 'hbs_text = { path = "../hbs_text", features = ["extras"] }'))
+    Write-Text (Join-Path $dir 'crates\hbs_link\src\bin\probe.rs') "fn main() {`n    let value = hbs_text::sample_value();`n    assert_eq!(value, 7);`n}`n"
+    Invoke-FixtureCargo $dir @('generate-lockfile', '--offline')
+    Format-Case $dir
+    $result = Invoke-FixtureGate 'full-fixtures-on' $dir @('-Mode', 'full')
+    Assert-GateFail 'full-default-build-fixtures-on' $result 'tests' @(
+        '\[gate\] Layers: ', 'Executables to build with default features \(no --all-features, so without fixtures\): probe \(hbs_link\)',
+        'hbs_text \(lib target hbs_text\) was built with the features \[extras, fixtures\]; fixtures must stay off without --all-features',
+        'the default-feature build of the executables did not show them building without fixture code')
+    Record 'full-default-build-fixtures-on-not-claimed' ($result.Text -notmatch 'Executables built with default features') 'a build with fixtures on was reported as without them'
+
+    # full mode: an executable that builds only with the fixtures feature fails (the product
+    # function it calls exists only behind the feature; no fixture path names it)
+    $dir = New-Case 'full-features'
+    Write-CrateManifest $dir 'hbs_text' @() "`n[features]`nfixtures = []`n"
+    Write-Text (Join-Path $dir 'crates\hbs_text\src\lib.rs') ("//! Fixture pure crate (tier 0).`npub fn text_len(text: &str) -> usize {`n    text.len()`n}`n" +
+        "`n#[cfg(feature = `"fixtures`")]`npub fn sample_value() -> usize {`n    7`n}`n")
+    Write-CrateManifest $dir 'hbs_link' @('hbs_rpc', 'hbs_wire', 'hbs_text')
+    Write-Text (Join-Path $dir 'crates\hbs_link\src\bin\probe.rs') "fn main() {`n    let value = hbs_text::sample_value();`n    assert_eq!(value, 7);`n}`n"
+    Invoke-FixtureCargo $dir @('generate-lockfile', '--offline')
+    Format-Case $dir
+    $result = Invoke-FixtureGate 'full-default-features-build' $dir @('-Mode', 'full')
+    Assert-GateFail 'full-default-features-build' $result 'tests' @(
+        '\[gate\] Compiled sources: ', 'cargo build -j 2 --workspace --bins --all-features --locked',
+        'Executables to build with default features \(no --all-features, so without fixtures\): probe \(hbs_link\)', 'cannot find function .sample_value. in crate .hbs_text.',
+        'cargo build --workspace --bins --locked \(default features, no --all-features\) failed \(exit \d+\): the executables must build without the fixtures feature')
+    Record 'full-default-features-build-not-claimed' ($result.Text -notmatch 'Executables built with default features') 'a failed build was reported as built'
 }
 
 # ---- main -----------------------------------------------------------------------------------
