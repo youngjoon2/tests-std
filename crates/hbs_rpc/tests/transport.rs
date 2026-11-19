@@ -112,7 +112,7 @@ fn argv_unicode_environment_and_hidden_console() {
         return;
     }
     test(async {
-        // AC1-5: WU-1..4, WU-9; document 04 section 6 L84, section 7 L95.
+        // AC1-5: WU-1..4, WU-9.
         let mut launch = spec("echo", Termination::Cooperative);
         let folder = launch.cwd.join("한글 공백 🦀");
         std::fs::create_dir(&folder).unwrap();
@@ -229,7 +229,7 @@ fn captures_bytes_stderr_numeric_exit_and_true_empty_output() {
         return;
     }
     test(async {
-        // AC6-7: document 04 section 6 L86 (HC-104); HC-080/111: no interpretation.
+        // AC6-7: no interpretation.
         let output = run(spec("bytes", Termination::Cooperative)).await.unwrap();
         assert_eq!(output.stdout, [PRELUDE, &[0xff, 0, 0xfe]].concat());
         assert_eq!(output.stderr, b"fixture stderr\x00\xff");
@@ -362,7 +362,7 @@ fn malformed_input_is_visible_and_connection_continues() {
         return;
     }
     test(async {
-        // AC11 / HC-005 / ER-1,2,4: distinct recoverable line failures with bytes.
+        // AC11 / ER-1,2,4: distinct recoverable line failures with bytes.
         let mut peer = Fixture::start("invalid", Termination::OwnedTree).await;
         for kind in [
             ErrorKind::InvalidJson,
@@ -404,7 +404,7 @@ fn requests_are_sent_once_and_dropping_wait_does_not_send_cancel() {
         return;
     }
     test(async {
-        // AC13-15 / I7 / HB-2 / document 04 section 5 L78. Read peer's own journal.
+        // AC13-15 / I7 / HB-2. Read peer's own journal.
         for mode in ["lost", "no_response"] {
             let release = Signal::new();
             let eof = Signal::new();
@@ -603,7 +603,7 @@ fn rpc_stderr_is_separate_and_complete() {
         return;
     }
     test(async {
-        // AC6,23 / document 04 section 6 L86: bytes, not decoded or mixed into stdout.
+        // AC6,23: bytes, not decoded or mixed into stdout.
         let mut peer = Fixture::start("stderr", Termination::OwnedTree).await;
         peer.conn().request("reply", None).unwrap().await.unwrap();
         peer.conn().close_stdin();
