@@ -2202,7 +2202,7 @@ LineText.link를 빌리므로 Unlinked::ResultNonRow 안의 IO 줄 종류를 가
 | 연결 경로 | SourceLine과 해시(P4) / TC#/Sequence/Command 조회와 capability 부재 또는 원래 위치 지원 오류. 각 route.limitation도 함께 빌림(18.2절) |
 | SourceLocatorUnavailable 8개 | capability 제공 안 됨 / 객체 아님 / 필수 값 없음 / 겹친 키 / 형태 오류 / 모르는 schema와 원문 / 해당 위치를 알리지 않음 / 원문 오류 |
 | 해시 상태/부재 | 사용 안 함 / 같음(연동 미검증) / 다름 / 없음. 부재는 해시 제공 안 됨, 요약 아직 없음, 요약 사용 불가, 응답 원문 없음, 조회 job 없음, 메시지 해석 오류, 요약 응답 실패 |
-| 행 잇기 | 이은 행 / 모호와 후보 수 / 슬롯만과 행 수 / 찾지 못함 / 불완전과 부분 관찰. SourceLine 연결은 다른 열·없는 열도 보임(18.2~18.3절) |
+| 행 잇기 | 정확 / 모호: 후보 N개 / 슬롯까지: 행 N개 / 없음 / 불완전과 부분 관찰. SourceLine 연결도 정확으로 시작하며 다른 열·없는 열도 보임(18.2~18.3절, ux.md 2절) |
 | Unlinked 12개 | 실행 당시 CSV UTF-8 오류 / 해시 부재 이유 / 해시 다름 / 해시 확인 안 함 / SourceLine 부재 / 형식 오류 / 범위 밖 / 데이터 행 아님 / 위치 부재 / 문자열 진단 / RESULT 형태 오류 / RESULT 줄 종류 |
 | 요청 오류 6개(Display) | 실행 기록 없음: ID / RESULT 고르지 않음: 실행 ID / 읽은 RESULT 바이트 없음: 실행 ID / 나중 RESULT 요청에 밀림 / 다른 실행 모델의 RESULT 응답 / 실행 서비스가 닫힘 |
 
@@ -2595,6 +2595,7 @@ MissingRun/NotChosen/NoReadBytes/Superseded/WrongModel/ServiceClosed는 20.6절
 M6-2b는 대화상자에서 받은 절대 경로를 select_result에 전달하고, 세 단추의 가능
 여부를 result_snapshot().record(id)에서 빌린다. 요청 오류는 바깥 Err 또는 operations의
 Rejected에서 읽고, 읽는 중/파일 오류/줄·행 이동 자료는 RecordView.result의
-20.6절 표면을 쓴다. `tests/run_control_results.rs`는 메모리 상대와 공유 fixture로
+20.6절 표면을 쓴다. 행 잇기 문구는 정확 / 모호: 후보 N개 / 슬롯까지: 행 N개 / 없음이다.
+`tests/run_control_results.rs`는 메모리 상대와 공유 fixture로
 요청 횟수, 연결 없는 읽기, 지금 문서 선택, 재읽기/재잇기, 경합·해소·프로젝트 교체를
 검증한다. 실제 hilbench 연동 확인의 근거로 사용하지 않는다.

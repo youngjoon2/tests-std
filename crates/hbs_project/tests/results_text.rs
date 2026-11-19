@@ -267,10 +267,10 @@ fn file_parts_problems_shapes_and_link_counts_are_ready_to_render(cx: &mut TestA
         (ResultLineDisplay::Row, "데이터")
     );
     assert_eq!(line(file, 4).link, "모호: 후보 2개");
-    assert_eq!(line(file, 5).link, "이은 행");
+    assert_eq!(line(file, 5).link, "정확");
     assert_eq!(line(file, 5).cells[6].raw, "\"FAKE quoted\"");
-    assert_eq!(line(file, 6).link, "슬롯만: 행 1개");
-    assert_eq!(line(file, 7).link, "찾지 못함");
+    assert_eq!(line(file, 6).link, "슬롯까지: 행 1개");
+    assert_eq!(line(file, 7).link, "없음");
     assert_eq!(
         (line(file, 8).kind, line(file, 8).kind_text),
         (ResultLineDisplay::Broken, "깨짐")

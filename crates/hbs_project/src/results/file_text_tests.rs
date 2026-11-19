@@ -234,7 +234,7 @@ fn source_line_links_hash_raw_and_incomplete_lookups_are_prepared(cx: &mut TestA
     assert_eq!(line.source_line, "5");
     assert_eq!(
         line.link,
-        "SourceLine으로 이은 행 · 다른 열: Command · 없는 열: 없음"
+        "정확: SourceLine · 다른 열: Command · 없는 열: 없음"
     );
     let RowLink::SourceLine { row, .. } = links.links[1].as_ref().unwrap() else {
         panic!()
@@ -245,7 +245,7 @@ fn source_line_links_hash_raw_and_incomplete_lookups_are_prepared(cx: &mut TestA
             different: vec![],
             unavailable: vec![Column::Tc]
         }),
-        "SourceLine으로 이은 행 · 다른 열: 없음 · 없는 열: TC#"
+        "정확: SourceLine · 다른 열: 없음 · 없는 열: TC#"
     );
     let HashStatus::Same(hash) = &links.hash else {
         panic!()
@@ -268,7 +268,7 @@ fn source_line_links_hash_raw_and_incomplete_lookups_are_prepared(cx: &mut TestA
     }));
     assert_eq!(
         row_link_text(&incomplete),
-        "불완전: 미확정 행 1개 · 부분 관찰 이은 행"
+        "불완전: 미확정 행 1개 · 부분 관찰 정확"
     );
     let unresolved = RowLink::Lookup(index.lookup(hbs_doc::ExternalReference {
         tc: "?",

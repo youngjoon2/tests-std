@@ -1,7 +1,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use futures::FutureExt;
 use hbs_project::{
-    results::{PartText, ResultFileDisplay, RunResult},
+    results::{
+        ASSOCIATION_NOTICE, JobClass, LOCATOR_NOTICE, PartText, ReasonSource, ResultFileDisplay,
+        ResultFileState, ResultReason, RunResult, StageValue, TextStage,
+    },
     run::{Feature, RunId},
     run_control::*,
 };
@@ -58,7 +61,7 @@ fn select_publishes_reading_then_rows_without_any_remote_request() {
         panic!()
     };
     assert!(row.raw.contains("Executed=No,Fail,FAKE_REASON"));
-    assert_eq!(row.link, "이은 행");
+    assert_eq!(row.link, "정확");
     assert!(
         result(&t)
             .text
@@ -75,6 +78,176 @@ fn select_publishes_reading_then_rows_without_any_remote_request() {
         snapshot.operations[0].state,
         ResultActionState::Applied
     ));
+}
+
+#[test]
+fn relink_waiting_publication_keeps_file_state_text_and_reasons_consistent() {
+    let t = Harness::default();
+    let id = local(&t);
+    let bytes = [RESULT_BYTES, b"FAKE,broken\n"].concat();
+    let path = t.result_path("FAKE-relink.csv", &bytes);
+    t.finish_result(t.select_result(id, path).unwrap()).unwrap();
+    let before = result(&t);
+    assert_eq!(selected(&t).kind, ResultFileDisplay::Read);
+    assert!(
+        before
+            .reasons
+            .iter()
+            .any(|r| matches!(r, ResultReason::LinkRoute(_)))
+    );
+    assert!(
+        before
+            .reasons
+            .iter()
+            .any(|r| matches!(r, ResultReason::ResultLimitation(_)))
+    );
+    assert!(
+        before
+            .reasons
+            .iter()
+            .any(|r| matches!(r, ResultReason::LineProblem { .. }))
+    );
+
+    // Queue begin before the hold: Reading can publish, but finish cannot apply.
+    let pending = t.relink_result(id).unwrap();
+    let release = t.hold_run_queue();
+    let waiting = result(&t);
+    let selection = waiting.selected.as_ref().unwrap();
+    let text = waiting.text.result.as_ref().unwrap();
+    assert!(matches!(selection.state, ResultFileState::Reading));
+    assert_eq!(selection.bytes.as_deref(), Some(bytes.as_slice()));
+    assert!(Arc::ptr_eq(&selection.text, text));
+    assert_eq!(text.kind, ResultFileDisplay::Reading);
+    assert_eq!(text.status, "RESULT 읽는 중");
+    assert_eq!(waiting.text.result_status, text.status);
+    assert!(text.file.is_none());
+    let file_sources = |s| {
+        matches!(
+            s,
+            ReasonSource::UserSelection | ReasonSource::RowLink | ReasonSource::Result
+        )
+    };
+    let reasons: Vec<_> = waiting
+        .reasons
+        .iter()
+        .filter(|r| file_sources(r.source()))
+        .collect();
+    assert!(matches!(
+        reasons.as_slice(),
+        [
+            ResultReason::AssociationUnverified,
+            ResultReason::LocatorExecutableNotRecorded,
+            ResultReason::Reading
+        ]
+    ));
+    let descriptions: Vec<_> = waiting
+        .text
+        .reasons
+        .iter()
+        .filter(|r| file_sources(r.source))
+        .map(|r| (r.source, r.description.as_str()))
+        .collect();
+    assert_eq!(
+        descriptions,
+        [
+            (ReasonSource::UserSelection, ASSOCIATION_NOTICE),
+            (ReasonSource::RowLink, LOCATOR_NOTICE),
+            (ReasonSource::Result, "RESULT 읽는 중"),
+        ]
+    );
+    let operations = t.result_snapshot();
+    assert_eq!(operations.operations.len(), 1);
+    assert_eq!(operations.operations[0].action, ResultAction::Relink);
+    assert!(matches!(
+        operations.operations[0].state,
+        ResultActionState::Waiting
+    ));
+
+    release.send(()).unwrap();
+    t.finish_result(pending).unwrap();
+    assert!(matches!(
+        result(&t).selected.as_ref().unwrap().state,
+        ResultFileState::Read(_)
+    ));
+    assert_eq!(selected(&t).kind, ResultFileDisplay::Read);
+    assert!(selected(&t).file.is_some());
+    assert!(
+        !result(&t)
+            .reasons
+            .iter()
+            .any(|r| matches!(r, ResultReason::Reading))
+    );
+}
+
+#[test]
+fn explicit_result_actions_remove_finished_operations_and_keep_waiting_requests() {
+    let t = Harness::default();
+    let id = local(&t);
+    let path = t.result_path("FAKE-operations.csv", RESULT_BYTES);
+    t.finish_result(t.select_result(id, path.clone()).unwrap())
+        .unwrap();
+    assert!(matches!(
+        t.result_snapshot().operations[0].state,
+        ResultActionState::Applied
+    ));
+
+    for action in [
+        ResultAction::Select,
+        ResultAction::Reread,
+        ResultAction::Relink,
+    ] {
+        let previous = t.result_snapshot();
+        assert!(
+            previous
+                .operations
+                .iter()
+                .all(|v| !matches!(v.state, ResultActionState::Waiting))
+        );
+        let request = || match action {
+            ResultAction::Select => t.select_result(id, path.clone()).unwrap(),
+            ResultAction::Reread => t.reread_result(id).unwrap(),
+            ResultAction::Relink => t.relink_result(id).unwrap(),
+        };
+        let release = t.hold_run_queue();
+        let first = request();
+        t.cx.run_until_parked();
+        let fresh = t.result_snapshot();
+        assert_eq!(fresh.operations.len(), 1);
+        let first_view = &fresh.operations[0];
+        assert_eq!(first_view.action, action);
+        assert!(matches!(first_view.state, ResultActionState::Waiting));
+        assert!(
+            previous
+                .operations
+                .iter()
+                .all(|v| v.request != first_view.request)
+        );
+
+        let second = request();
+        t.cx.run_until_parked();
+        let both = t.result_snapshot();
+        assert_eq!(both.operations.len(), 2);
+        assert_eq!(both.operations[0].request, first_view.request);
+        assert_ne!(both.operations[1].request, first_view.request);
+        assert!(both.operations.iter().all(|v| v.id == id
+            && v.action == action
+            && matches!(v.state, ResultActionState::Waiting)));
+        release.send(()).unwrap();
+        assert_eq!(
+            t.finish_result(first).unwrap_err().kind,
+            ResultRejectionKind::Superseded
+        );
+        t.finish_result(second).unwrap();
+        let finished = t.result_snapshot();
+        assert_eq!(finished.operations.len(), 2);
+        assert!(
+            matches!(&finished.operations[0].state, ResultActionState::Rejected(e) if e.kind == ResultRejectionKind::Superseded)
+        );
+        assert!(matches!(
+            finished.operations[1].state,
+            ResultActionState::Applied
+        ));
+    }
 }
 
 #[test]
@@ -324,6 +497,67 @@ fn restored_record_selects_without_connecting_and_receipt_drop_keeps_publication
     assert_eq!(selected(&t).kind, ResultFileDisplay::Read);
     assert_eq!(t.remote_counts(), before);
     assert_eq!(t.snapshot().next_query_at, None);
+}
+
+#[test]
+fn all_job_classes_agree_between_result_stages_and_run_control_records() {
+    // UX section 3: retain the reported job token, without inferring a verdict.
+    for (reply, class, class_text, status_text) in [
+        (
+            None,
+            JobClass::NotProvided,
+            "제공 안 됨",
+            "job 상태 제공 안 됨",
+        ),
+        (
+            Some(RUNNING),
+            JobClass::Active,
+            "active",
+            "job 상태: running",
+        ),
+        (
+            Some(CANCELLED),
+            JobClass::Terminal,
+            "terminal",
+            "job 상태: cancelled",
+        ),
+        (
+            Some(UNKNOWN),
+            JobClass::Unknown,
+            "이 버전이 모르는 값",
+            "이 버전이 모르는 job 상태: FAKE-future-status",
+        ),
+    ] {
+        let t = Harness::default();
+        t.ready();
+        if let Some(reply) = reply {
+            t.peer.reply(Feature::Start, START);
+            t.peer.reply(Feature::Get, reply);
+            t.peer.reply(Feature::Summary, SUMMARY);
+        } else {
+            t.peer.reply(Feature::Start, BUSY);
+        }
+        t.start(ConfirmedInputs::default()).unwrap();
+        t.cx.run_until_parked();
+        let snapshot = t.snapshot();
+        let record = &snapshot.records[0];
+        let result = &record.result;
+        assert_eq!(record.job_class, class);
+        assert_eq!(result.job().class, class);
+        assert_eq!(result.text.job.class, class);
+        assert_eq!(result.text.job.class_text, class_text);
+        assert_eq!(record.job_text, status_text);
+        assert_eq!(result.text.job.status, record.job_text);
+        let StageValue::Job(job) = result.stages()[0].value else {
+            panic!()
+        };
+        let TextStage::Job(text) = result.text.stages()[0] else {
+            panic!()
+        };
+        assert_eq!(job.class, record.job_class);
+        assert_eq!(text.class, record.job_class);
+        assert_eq!(text.status, record.job_text);
+    }
 }
 
 #[test]

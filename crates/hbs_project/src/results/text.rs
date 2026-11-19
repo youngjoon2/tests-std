@@ -226,14 +226,6 @@ fn boolean(value: Option<bool>) -> &'static str {
         None => NOT_PROVIDED,
     }
 }
-pub(crate) fn job_class(status: Option<&JobStatus>) -> JobClass {
-    match status {
-        None => JobClass::NotProvided,
-        Some(s) if s.is_active() => JobClass::Active,
-        Some(s) if s.is_terminal() => JobClass::Terminal,
-        Some(_) => JobClass::Unknown,
-    }
-}
 impl JobClass {
     pub const fn text(self) -> &'static str {
         match self {

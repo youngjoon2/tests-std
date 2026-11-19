@@ -448,12 +448,12 @@ fn columns(values: &[Column]) -> String {
 }
 fn lookup_text(value: &IndexedRowLookup) -> String {
     match value {
-        IndexedRowLookup::Exact { .. } => "이은 행".into(),
+        IndexedRowLookup::Exact { .. } => "정확".into(),
         IndexedRowLookup::Ambiguous { candidates, .. } => {
             format!("모호: 후보 {}개", candidates.len())
         }
-        IndexedRowLookup::SlotOnly { rows, .. } => format!("슬롯만: 행 {}개", rows.len()),
-        IndexedRowLookup::NotFound => "찾지 못함".into(),
+        IndexedRowLookup::SlotOnly { rows, .. } => format!("슬롯까지: 행 {}개", rows.len()),
+        IndexedRowLookup::NotFound => "없음".into(),
     }
 }
 fn row_link_text(value: &RowLink) -> String {
@@ -475,7 +475,7 @@ fn row_link_text(value: &RowLink) -> String {
             unavailable,
             ..
         } => format!(
-            "SourceLine으로 이은 행 · 다른 열: {} · 없는 열: {}",
+            "정확: SourceLine · 다른 열: {} · 없는 열: {}",
             if different.is_empty() {
                 "없음".into()
             } else {
