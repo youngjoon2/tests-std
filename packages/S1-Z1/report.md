@@ -1,53 +1,75 @@
 # S1-Z1 보고
 - rev: 14 | package: S1-Z1 | status: done
-- branch: pkg/S1-Z1 | commit: 67bfd62606933dcf5865e8b709fc163a49024840 | gate: PASS
+- branch: pkg/S1-Z1 | commit: f861b00d55b7c75f85f0095c9a660ba29b859412 | gate: PASS
+
+수정 회차다. 앞 회차의 커밋 `67bfd62` 위에 커밋 하나를 더했다. 고친 파일은 `docs/spec/zed-reference.md` 하나다(앞 커밋 대비 +768, -363. base 대비 +904, -7).
 
 ## 변경 요약
 
-고친 파일은 `docs/spec/zed-reference.md` 하나다(+498, -6).
+**fix.md의 결함마다 한 일**
 
-- **새 절.** 8절 에디터 기준(8.1~8.11), 9절 문서 탭 기준(9.1~9.8), 10절 명령 팔레트 기준(10.1~10.5), 11절 ux.md와의 대응. 기존 절 번호(0~7)와 제목은 그대로다.
-- **기존 절에서 고친 곳.**
-  - 머리 표의 세 줄(기준 버전, 다루는 범위, 내력)
-  - 0절의 세 항목(출처 표기에 `D:이름`, 확인 수준, 지킨 경계)
-  - 요약의 6번 항목(새로 더함)
-  - 1.1절의 두 표(줄 하나, 줄 넷을 더함)
-  - 5절의 표(문서 탭과 명령 팔레트 줄을 더함)
-  - 6.1절(8~10절에서 확인하지 못한 것의 표, 25줄), 6.2절(8~11절은 검증 대상이 아니라는 문단), 6.3절(출처 한 줄)
-- **가장 큰 결과.** Zed 문서 사이트는 동작의 이름과 설정의 기본값은 적지만 편집 키는 거의 적지 않는다. 지시가 키맵 파일을 열지 말라고 했으므로, 캐럿 이동, 선택 확장, 들여쓰기, 줄 옮기기와 복제, 되돌리기, 탭 닫기와 전환, pane 분할의 Windows 키는 전부 "확인하지 못함"이다. 저장 안 된 탭의 표시와 닫을 때의 확인 창의 모양도 문서에 없다. 계약 46이 이 키들을 필요로 하므로 "리드에게 요청" 1번을 먼저 봐 주기 바란다.
+- **F1: 고침.** 8.4절에 문서의 문장을 출처와 표시를 달아 넣었다: `cmd-/`(macOS)나 `ctrl-/`(Linux)로 지금 줄이나 선택의 주석을 켜고 끈다 [Linux] (`Z:docs/src/languages/json.md:24`). 고정 커밋의 문서에도 같은 문장이 있다.
+  - 대상: 그 문장대로 "선택이 없으면 지금 줄"이라고 적었다. 6.1절과 11절의 주석 줄에서 "선택이 없을 때의 대상"을 뺐다.
+  - 키: Windows 키맵에는 `ctrl-/`와 `ctrl-k ctrl-c` 둘 다 `editor::ToggleComments`에 묶여 있다(키맵 562~563행). 문서의 글(Linux 키 `ctrl-/`)과 사이트의 키 표기(둘째 값 `ctrl-k ctrl-c`)가 서로 다른 키를 적는다는 사실을 8.4절과 8.1절의 표에 적었다.
+- **F2: 고침.** 8~10절의 "확인하지 못한 것"을 절마다 끝의 항목 하나에 모으고, 6.1절의 표를 그 항목들과 같게 다시 썼다(31줄). 본문의 다른 자리에는 "확인하지 못함"을 흩어 두지 않았다. 스크립트로 본문의 항목과 6.1절의 줄을 절 번호로 나란히 뽑아 대조했다.
+- **F3: 고침.** [macOS] 표시를 없앴다. `migrate/vs-code`의 키 표는 8.1절에 한 번만 적었다: 그 표는 OS를 적지 않고 `Cmd`, `Opt` 같은 수식키 이름으로 키를 적으므로 이 문서는 그 표의 키를 쓰지 않는다. 남은 표시는 넷이고 정의가 실제 근거와 같다: [W](글이 Windows를 이름으로 적음), [Linux](글이 Linux를 적고 Windows는 적지 않음), [예시], [사이트 표기].
 
-문서에서 확인한 Windows 키:
+**fix.md의 "범위"에 적힌 결정마다 한 일**
 
-| 근거 | 키 |
-|---|---|
-| 문서의 글이 Windows를 적음 | 명령 팔레트 `ctrl-shift-p`, 파일 찾기 `ctrl-p`, 열기 `ctrl-o`, 저장 `ctrl-s`, 찾기 `ctrl-f`, 붙여넣기 `ctrl-v`, 커서 더하기 `alt`+누르기, 다음 일치 선택 `ctrl-d`, 일치 모두 선택 `ctrl-shift-l`, 프로젝트 검색 `ctrl-shift-f` |
-| 사이트의 키 표기(둘째 값)뿐 | 줄 주석 `ctrl-k ctrl-c`, 검색의 대소문자 구분 `alt-c`, 탭 전환기 `ctrl-tab`과 그 안의 `down`/`up`/`ctrl-enter`/`escape`/`ctrl-backspace`, 문서 정리 `ctrl-shift-i` |
-| 문서의 키맵 예시뿐 | 전체 선택 `ctrl-a`, 잘라내기 `ctrl-x`, 복사 `ctrl-c` |
+- **계약의 문제 1과 2(출처의 범위): 반영.** 8~10절의 근거를 고정 커밋(v1.28.1, `e8bc16a`)으로 바꿨다.
+  - 키는 `assets/keymaps/default-windows.json`에서 읽었다. 앞 회차에 "확인하지 못함"이던 캐럿 이동, 선택, 들여쓰기, 줄 옮기기와 복제, 되돌리기, 찾기 막대, 탭 닫기와 전환, pane 분할의 Windows 키가 모두 표에 들어갔다.
+  - 동작이 하는 일과 설정의 기본값은 고정 커밋의 `docs/src/`에서 읽고 `Z:docs/src/쪽.md:줄`로 적었다. 설정은 표마다 "줄" 칸을 두었다.
+  - 문서 사이트에만 있는 것은 `D:`로 표시했다. 8~10절에서 그런 것은 동작의 목록(`D:all-actions`: 팔레트 이름, 한 줄 설명) 하나다. 고정 커밋의 그 쪽은 자리 표시 한 줄뿐이다.
+  - 사이트와 고정 커밋이 다른 곳을 8.1절에 적었다(아래 "가장 큰 결과").
+- **계약의 문제 3(기계 검사가 기대는 표): 반영.** 절마다 "Windows 기본 키" 표를 하나씩 두었다: 8.12절(105줄, 묶음 119개), 9.9절(49줄, 73개), 10.7절(20줄, 30개). 다른 OS의 키, 문서의 글이 적은 키, 사이트의 키 표기, 예시 키맵의 키는 표 밖에 있다. 1.1절의 인용 표에서 키 표의 목록을 고쳤고, 8~10절에서는 이 세 표만이 기준이라고 적었다.
+- **계약의 문제 4(picker): 반영.** 10.6절 "팔레트가 쓰는 picker"를 더했다: 낱말(glossary), 팔레트의 문맥(`CommandPalette > Picker > Editor`), 목록 안의 이동·고르기·닫기의 키와 문맥(10.7절의 표), 검색 글자와 목록의 관계, 검색 칸에서 편집 키와 겹치는 키. 파일 찾기와 다른 picker의 사실은 넣지 않았다.
+
+**그 밖에 고친 곳**
+
+- 머리 표의 세 줄(기준 버전, 다루는 범위, 내력), 0절의 세 항목(출처 표기, 확인 수준, 지킨 경계), 요약의 6번, 1.1절의 인용 표, 6.2절의 마지막 문단, 6.3절의 8~11절 출처.
+- 8~11절의 동작 이름을 팔레트 이름(`editor: move line up`)에서 키맵 이름(`editor::MoveLineUp`)으로 바꿨다. 키 표가 키맵 이름을 쓰기 때문이다.
+- 0~7절의 절 번호와 제목은 그대로다. 8.1~8.11, 9.1~9.8, 10.1~10.5의 번호와 제목도 그대로이고, 새 소절은 끝에 붙였다(8.12, 9.9, 10.6, 10.7).
+
+**가장 큰 결과**
+
+- **문서 사이트가 Windows 독자에게 보이는 키는 Windows 키맵과 다른 곳이 있다.** 사이트는 `{#kb 동작}` 자리에 값 둘을 두고 macOS가 아니면 둘째 값을 보인다. 8~10절의 동작 가운데 넷이 다르다(8.1절의 표).
+
+  | 동작 | 사이트의 둘째 값 | Windows 키맵 |
+  |---|---|---|
+  | `editor::Format` | `ctrl-shift-i` | `shift-alt-f`. 키맵의 `ctrl-shift-i`는 다른 동작이다 |
+  | `editor::FormatSelections` | 묶음 없음 | `ctrl-k ctrl-f` |
+  | `menu::Confirm` | `ctrl-enter` | `enter` |
+  | `editor::ToggleComments` | `ctrl-k ctrl-c` | `ctrl-/`와 `ctrl-k ctrl-c` |
+
+  앞 회차가 [표기]로 적은 `ctrl-shift-i`(문서 정리)와 `ctrl-enter`(탭 전환기의 확정)는 Windows 키가 아니었다.
+- **문서의 글이나 예시가 키맵과 다른 곳이 둘 있다.** 문서는 Linux/Windows에서 `Ctrl+O`로 폴더를 연다고 적는데 키맵의 `ctrl-o`는 `workspace::OpenFiles`이고 `workspace::Open`은 `ctrl-k ctrl-o`다(9.2절). vim 쪽 예시 키맵의 `ctrl-y`(되돌리기)는 키맵에서 다시 하기다(8.8절).
+- **사이트는 고정 커밋의 문서와 같은 판이 아니다.** 인용한 22쪽을 견줬다. 19쪽은 글이 같고 세 쪽이 다르다. 설정의 기본값이 다른 곳이 하나 있다(`file_finder.prefill_query_from_selection`: 고정 커밋 true, 사이트 false). 8~10절이 적은 값에는 걸리지 않는다.
+- **같은 키가 여러 문맥에 묶여 있다.** 예: 팔레트의 검색 칸에서 `up`, `down`, `escape`, `tab`은 `Editor` 문맥의 편집 동작과 `Picker > Editor` 문맥의 목록 동작에 함께 묶여 있다. 문서의 우선순위 규칙은 옮겨 적었지만 실제로 어느 것이 도는지는 실행하지 않아 확인하지 못했다(6.1절).
 
 ## 수용 기준별 근거
 
-1. **에디터 절.** 8절. 캐럿 이동과 선택 확장 8.2, 들여쓰기와 내어쓰기 8.3, 줄 주석 8.4, 줄 옮기기와 복제 8.5, 클립보드(선택이 없을 때 포함) 8.6, 찾기와 바꾸기 8.7, 되돌리기와 다시 하기 8.8, 줄 번호와 gutter와 현재 줄 강조 8.9, 스크롤과 soft wrap 8.10. 항목마다 표의 "Windows 키(문서)" 칸과 출처가 있다. 문서가 키를 적지 않은 항목은 "확인하지 못함"이다. 계약 46의 계획이 요구한 IME 메모는 8.11에 있다(Zed 문서에 없음).
-2. **문서 탭 절.** 9절. 열고 닫는 키 9.2, 탭 전환 9.3, 저장 안 된 표시와 닫을 때의 확인 9.4, preview 탭 9.5, 순서와 닫힌 탭 다시 열기 9.6, pane 분할 9.7. 항목마다 출처가 있다.
-3. **명령 팔레트 절.** 10절. 여는 키 10.1, 검색 방식 10.2, 항목에 보이는 것 10.3, 실행과 닫기 10.4, 항목의 범위 10.5. 항목마다 출처가 있다.
-4. **확인하지 못한 것.** 본문에 "확인하지 못함"으로 적고 6.1절의 새 표에 25줄로 모았다. 표의 "넘어가는 곳" 칸이 ux.md의 절이나 소유자 화면 확인표를 적는다. 출처의 경계에 관한 세 줄(키 표기의 둘째 값, 사이트의 판, 그림)은 주도 세션으로 적었다.
-5. **대응 표.** 11절. ux.md 4절의 묶음 여섯(캐럿과 선택, 줄 편집, 클립보드, 찾기, 이력, 입력)과 2.1절의 문서 탭 줄, 명령 팔레트 줄을 14줄로 나눠 근거인 절과 "근거 없음"을 적었다. 근거가 전혀 없는 줄은 둘이다: IME 조합, 저장 안 된 표시.
+1. **에디터 절.** 8절. 캐럿 이동과 선택 확장 8.2, 들여쓰기와 내어쓰기 8.3, 줄 주석 8.4, 줄 옮기기와 복제 8.5, 클립보드 8.6, 찾기와 바꾸기 8.7, 되돌리기와 다시 하기 8.8, 줄 번호와 gutter와 현재 줄 강조 8.9, 스크롤과 soft wrap 8.10, 입력과 저장할 때의 손질과 IME 8.11. Windows 기본 키는 8.12절의 표에 동작, 키, 문맥, 줄로 있다. 선택이 없을 때의 잘라내기와 복사는 문서에 없어 "확인하지 못한 것"이다.
+2. **문서 탭 절.** 9절. 열고 닫기 9.2, 전환 9.3, 저장 안 된 표시와 닫을 때의 확인 9.4, preview 탭 9.5, 순서와 고정과 닫힌 탭 다시 열기 9.6, pane 분할 9.7, 탭 막대 9.8. Windows 기본 키는 9.9절의 표다. 저장 안 된 탭의 표시와 확인 창의 모양은 고정 커밋의 문서에도 없다.
+3. **명령 팔레트 절.** 10절. 여는 키 10.1, 검색 10.2, 항목에 보이는 것 10.3, 실행과 닫기 10.4, 범위 10.5, 팔레트가 쓰는 picker 10.6. Windows 기본 키는 10.7절의 표다.
+4. **확인하지 못한 것.** 고정 커밋의 키맵과 문서, 문서 사이트 어디에도 없는 것만 남겼다. 절마다 끝의 "확인하지 못한 것" 항목과 6.1절의 표(31줄)가 같은 내용이다. 표의 "넘어가는 곳" 칸이 ux.md의 절, 소유자 확인, 주도 세션을 적는다.
+5. **대응 표.** 11절. ux.md 4절의 묶음 여섯과 2.1절의 문서 탭 줄, 명령 팔레트 줄을 14줄로 나눠 근거인 절과 키 표의 묶음, "근거 없음"을 적었다. 근거가 전혀 없는 줄은 둘이다: IME 조합, 저장 안 된 표시.
 6. **인용과 링크와 gate.**
-   - 절 번호: base와 지금의 제목 줄(`## `, `### `)을 견줬다. 0~7절의 37줄이 같다. 다른 문서가 인용하는 절(2.2, 2.4, 2.5, 2.6, 2.7, 2.8, 2.10, 2.11, 3.2, 3.4, 3.5, 4, 4.1, 4.5, 6.1)은 번호와 제목이 그대로다. 인용하는 곳은 `git grep`으로 찾았다(ux.md, quality-rules.md, hbs_ui.md, 설계 10장과 12장, ADR 0018과 0024, interfaces.md, dependencies.md).
-   - 상대 링크: `git ls-files '*.md'`에서 `legacy/`를 뺀 49개 파일의 `[글](대상)`을 임시 스크립트로 검사했다. 코드 블록과 코드 글은 뺐다. 상대 링크 350개 가운데 없는 파일을 가리키는 것 0, 파일 안 제목을 가리키는 11개 가운데 맞는 제목이 없는 것 0. `zed-reference.md`의 상대 링크는 5개이고 모두 유효하다. `legacy/` 아래는 검사하지 않았다.
-   - gate: 커밋 `67bfd62`에서 `[gate] PASS`. `scans` 단계가 포함돼 있다.
-7. **hbstudio의 동작을 새로 정하는 문장.** 없다. 새로 쓴 hbstudio 문장은 모두 현재 문서의 요약이고 근거를 붙였다: 8.2(멀티 커서 없음, ux.md 4절), 8.11(ux.md 4절, WU-6, WU-7), 9.7(분할 없음, ux.md 1절과 2.1절), 10.5(동작하는 것만, ux.md 2.1절과 설계 10장), 5절의 새 줄, 6.1절의 "넘어가는 곳".
+   - 절 번호: base, 앞 커밋, 지금의 제목 줄(`## `, `### `)을 견줬다. base의 37줄이 모두 그대로 있다. 앞 커밋과 견주면 네 줄이 더해졌을 뿐이다(8.12, 9.9, 10.6, 10.7). 다른 문서가 인용하는 절(2.2, 2.4, 2.5, 2.6, 2.7, 2.8, 2.10, 2.11, 3.2, 3.4, 3.5, 4, 4.1, 4.5, 6.1)은 번호와 제목이 그대로다. `git grep`으로 인용하는 곳을 다시 찾아 확인했다.
+   - 상대 링크: `git ls-files '*.md'`에서 `legacy/`를 뺀 49개 파일을 앞 회차의 스크립트(`target\s1-z1\scripts\check_links.pl`)로 검사했다. 상대 링크 350개 가운데 없는 파일을 가리키는 것 0, 파일 안 제목을 가리키는 11개 가운데 맞는 제목이 없는 것 0. `zed-reference.md`의 상대 링크는 5개이고 모두 유효하다.
+   - gate: 커밋 `f861b00`에서 `[gate] PASS`. `scans` 단계가 포함돼 있다.
+7. **hbstudio의 동작을 새로 정하는 문장.** 없다. 8~11절에서 hbstudio를 말하는 문장은 앞 회차의 넷 그대로다(8.2의 여러 커서, 8.11, 9.7, 10.5). "8~10절에서 키의 기준은 이 표뿐이다"는 이 문서의 어느 표가 기준인지를 말하는 문장이고 fix.md의 결정을 옮긴 것이다.
 
 ## 설계 결정과 이유
 
-- **절 번호.** 새 절을 7절 뒤에 8~11로 더했다. 지시가 기존 번호를 바꾸지 말라고 했다.
-- **출처 표기 `D:이름`.** `https://zed.dev/docs/이름`의 줄임이고 0절과 8.1절에 정의했다. 기존의 `Z:경로:줄`과 같은 방식이다. 문서 쪽의 Markdown 판은 줄 번호가 안정적이지 않아서 줄 대신 쪽 안의 제목을 적었다.
-- **키마다 근거의 종류를 표시했다([W], [표기], [예시], [macOS], [Linux]).** 문서 사이트의 키 표기는 값이 둘(macOS와 그 밖)이고 둘째 값은 Linux 키맵의 값으로 보인다. 그것을 "Windows 기본 키"라고 적으면 지어내는 것이 된다. 문서의 글이 Windows를 이름으로 적은 키만 [W]다.
-- **"확인하지 못함"은 0절의 "미확인"과 같은 뜻으로 정의했다.** 지시의 낱말을 쓰되 ADR 0018의 결정 6(미확인을 사실로 올리지 않는다)이 그대로 적용되게 했다.
-- **색인의 190쪽을 모두 받았다.** 편집 키가 어느 쪽에 흩어져 있는지 알 수 없어서 전부 받아 키 표기와 글 속의 키를 훑었다. 인용한 쪽은 24개다.
-- **JetBrains 키맵 쪽의 키는 쓰지 않았다.** `migrate/webstorm` 등은 "JetBrains 키맵을 켰을 때"의 키다. 기본 키맵이 아니다.
-- **8.11을 넣었다.** 자동 닫기와 저장할 때의 손질은 ux.md 4절의 "건드린 바이트만"과 맞닿는 Zed의 기본 동작이라, 위젯 계약을 쓰는 쪽이 알아야 한다고 판단했다.
-- **요약, 1.1절, 5절도 고쳤다.** 다루는 범위가 넓어졌는데 이 세 곳을 그대로 두면 문서가 자기 범위를 틀리게 말한다. 5절에는 현재 문서(ux.md 2.1절)가 이미 적은 차이만 옮겼다.
-- **1.3절(충돌 표)은 고치지 않았다.** 저장할 때의 손질과 ux.md 4절이 부딪치지만, 이것을 충돌로 올릴지는 주도 세션이 정할 일이라 아래 요청에 적었다.
+- **키 표를 소절로 두고 본문에는 키를 되풀이하지 않았다.** 본문의 소절(8.2~8.11 등)은 동작과 설명만 적고 "키는 8.12절의 … 묶음"이라고 가리킨다. 키가 두 곳에 있으면 어긋날 수 있고, 기준이 표 하나라는 결정과도 맞지 않는다. 표의 첫 칸 "묶음(절)"이 본문의 소절로 되돌아가는 길이다.
+- **표의 칸.** fix.md가 든 칸(동작, 키, 문맥, 출처 줄)에 "묶음(절)" 칸을 앞에 더했다. 파일 경로(`Z:assets/keymaps/default-windows.json`)는 표 위에 한 번 적고 칸에는 줄 번호만 두었다. 2.11절의 키 표와 같은 방식이다.
+- **한 줄에 동작 하나.** 같은 동작에 키가 여럿이면 한 줄에 적고 "줄" 칸을 같은 차례로 적었다. `alt-1`~`alt-9`처럼 인자만 다른 아홉 묶음은 한 줄로 줄였다.
+- **인자를 적었다.** 묶음에 붙은 인자(`stop_at_indent: true`, `close_pinned: false` 등)는 "어느 동작에 묶였는가"의 일부라 표에 적었다. 인자의 뜻은 문서에 없어서 이름에서 뜻을 지어내지 않고 "확인하지 못한 것"에 올렸다.
+- **표의 범위.** 표는 그 절이 다루는 동작의 묶음만 싣는다. `Editor` 문맥의 다른 묶음(접기, 완성, 언어 서버, git, AI)은 싣지 않고 어디에 있는지만 적었다. "표에 없는 키가 Zed에서 비어 있다는 뜻이 아니다"라고 8.1절에 적었다.
+- **우선순위는 규칙만 옮겼다.** 같은 키가 여러 문맥에 있을 때의 결과를 단정하지 않았다. 문서의 규칙(`Z:docs/src/key-bindings.md:169-172`)과 묶음의 사실을 적고, 규칙을 적용한 결과를 적은 한 곳(10.6절)에는 "확인 필요"를 붙였다.
+- **줄 번호의 표기.** 글에서 키맵의 줄은 "키맵 N행", 설정 문서의 줄은 "설정 문서 N행"으로 적고 8.1절에 `Z:` 표기와의 대응을 정의했다. 모든 줄 번호 앞에 둘 가운데 하나를 붙여 어느 파일의 줄인지 헷갈리지 않게 했다.
+- **JetBrains 키맵의 키와 vim 모드의 `:`를 뺐다.** 다른 키맵과 다른 모드의 키이고, Windows 기본 키가 채워진 지금은 쓸 곳이 없다.
+- **사이트의 [표기] 키를 본문에서 뺐다.** 사이트의 둘째 값은 Windows 키맵과 다를 수 있으므로 값마다 적지 않고, 다른 곳 넷만 8.1절의 표에 모았다.
 
 ## gate 출력
 
@@ -69,7 +91,7 @@
 [gate] Scans: 159 files outside legacy/ (159 text, 0 binary and not read, 0 unreadable); 16 banned terms; 0 wire field names; stage-stub marker NotInThisStage found 0 time(s)
 [gate] START dependencies
 [gate] Licenses and sources: target x86_64-pc-windows-msvc; normal, build and dev dependencies; all features; 636 external packages before target filtering
-> cargo deny --manifest-path D:\hbstudio-wt\n3\Cargo.toml --metadata-path D:\hbstudio-wt\n3\target\gate-dependencies-1f9970f0434e4b728b81cf08ad4719f9.json --workspace --all-features --locked --target x86_64-pc-windows-msvc --config D:\hbstudio-wt\n3\deny.toml check licenses sources
+> cargo deny --manifest-path D:\hbstudio-wt\n3\Cargo.toml --metadata-path D:\hbstudio-wt\n3\target\gate-dependencies-6ddb1487ddf544eb943cda3656d5fbf6.json --workspace --all-features --locked --target x86_64-pc-windows-msvc --config D:\hbstudio-wt\n3\deny.toml check licenses sources
 licenses ok, sources ok
 [gate] Selection: owners of changed files []; crate entries []
 [gate] START clippy
@@ -79,43 +101,42 @@ licenses ok, sources ok
 [gate] PASS (core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests)
 ```
 
-커밋하기 전의 작업 트리에서 한 번, 커밋 `67bfd62`에서 한 번 돌렸고 둘 다 PASS다. 위는 커밋 뒤의 출력이다. 작업 트리는 깨끗하다.
+커밋하기 전의 작업 트리에서 한 번, 커밋 `f861b00`에서 한 번 돌렸고 둘 다 PASS다. 위는 커밋 뒤의 출력이다. 작업 트리는 깨끗하다.
 
 ## 계약과 다른 점, 남은 것
 
-**보고 파일.** `report.md`를 쓰지 못했다(맨 위에 적은 대로). 이 글이 보고의 전부다.
+**보고 파일.** 맨 위에 적은 대로 `report.md`를 쓰지 못했다. 이 글이 보고의 전부다.
 
-**확인한 방법과 한계**
+**확인한 방법**
 
-- 조사는 한 번 했다. 별도 검증 에이전트는 거치지 않았다(참고서 6.2절에 적었다).
-- 쓴 뒤에 받아 둔 쪽의 원문과 다시 대조했다.
-  - 동작 이름: 문서 전체의 `이름공간: 동작` 꼴 177개와 키맵 이름 22개가 모두 `all-actions` 쪽에 있다.
-  - 설정의 기본값: 최상위 설정 60개를 `reference/all-settings`의 "Default" 줄과 견줬고 모두 같다. 묶인 설정(`gutter.*`, `scrollbar.*`, `search.*`, `tabs.*`, `tab_bar.*`, `preview_tabs.*`, `session.*` 등)은 기본값 JSON 블록을 읽어 견줬다.
-  - 키와 인용문: 문자열 96개를 쪽의 원문에서 찾았고 모두 있다.
-- 문서 사이트는 어느 Zed 판의 문서인지 적지 않는다. 받은 Markdown 판의 `reference/all-settings`는 참고서 2.6절이 v1.28.1에서 인용한 줄 번호와 일정하지 않게 어긋난다(글꼴 크기 두 곳: 한 곳은 3줄 앞, 한 곳은 34줄 뒤). 그래서 사이트는 v1.28.1과 다른 판으로 보인다. 8~10절의 사실이 v1.28.1에서도 같은지는 확인하지 않았다.
+- 키 표: 표의 줄을 자료 파일로 적고, 스크립트가 키맵 파일을 읽어 묶음마다 줄, 키, 동작, 인자, 문맥을 대조한 뒤 표를 만들어 냈다. 묶음 222개, 어긋남 0. 문서에 들어간 표가 만들어 낸 표와 같은지도 다시 대조했다.
+- 동작 이름: 8~11절의 이름 229개가 모두 키맵 파일이나 사이트의 동작 목록에 있다.
+- "묶음이 없다"고 적은 동작 45개는 키맵 파일에 한 번도 나오지 않는다.
+- 줄 번호: 글에 적은 키맵의 줄, 문서의 줄, 설정 문서의 줄을 모두 뽑아 그 줄의 원문을 읽었다. 틀린 곳 하나를 찾아 고쳤다(`configuring-languages.md`의 줄 범위).
+- 사이트와 고정 커밋: 인용한 22쪽을 키 자리, 동작 이름 자리, 코드 블록의 꼬리표를 뺀 뒤 diff했다. 문서의 키 자리 298곳을 사이트의 키 표기와 짝지어 8~10절의 동작을 Windows 키맵과 견줬다.
+- 별도 검증 에이전트는 거치지 않았다. Zed를 실행하지 않았다.
 
-**연 주소.** 모두 `https://zed.dev/docs/` 아래다. 요청에는 프로젝트의 이름, 경로, 사용자 정보를 넣지 않았다(User-Agent는 일반 문자열). 열지 못한 주소는 없다(모두 200).
+**연 것과 열지 않은 것**
 
-- 색인: `https://zed.dev/docs/`, `https://zed.dev/docs/llms.txt`
-- 색인이 가리키는 Markdown 판 190쪽 전부(`https://zed.dev/docs/<이름>.md`). 이름은 아래와 같다.
+- 로컬에서 연 것(cargo의 git 체크아웃, 고정 커밋 `e8bc16a`): `assets/keymaps/default-windows.json` 전체, `docs/README.md`, `docs/src/` 아래의 Markdown. 인용한 쪽은 22쪽과 `all-actions.md`다. "확인하지 못한 것"이 정말 없는지 보려고 `docs/src/`의 Markdown 전체를 낱말로 검색했다(dirty, unsaved, picker, fuzzy, IME, undo, comment 등). 저장소 뿌리, `docs/`, `assets/keymaps/`는 파일 이름만 보았다.
+- 열지 않은 것: `crates/` 아래의 Rust 소스, `default-windows.json` 밖의 키맵 파일(`default-macos.json`, `default-linux.json`, `specific-overrides.json`, `vim.json` 등), `assets/settings/`, 고정 커밋의 `docs/theme/`, 문서가 싣는 그림과 영상.
+- 바깥 요청: 이번 회차에는 하나도 하지 않았다. 사이트의 자료는 앞 회차(2026-11-19)에 받아 둔 사본을 썼다(`D:\hbstudio-wt\n3\target\s1-z1\all\`, `site\`). 그래서 연 주소의 목록은 앞 회차의 것 그대로이고 열지 못한 주소는 없다.
+- 도구와 중간 파일은 `D:\hbstudio-wt\n3\target\s1-z1\`에 있다(`scripts\`, `fix\`. git이 무시하는 폴더).
 
-  account/billing, account/plans-and-pricing, account/zed-hosted-models, ai/agent-panel, ai/agent-profiles, ai/agent-settings, ai/agents, ai/ai-improvement, ai/by-company, ai/edit-prediction, ai/external-agents, ai/inline-assistant, ai/instructions, ai/llm-providers, ai/mcp, ai/overview, ai/parallel-agents, ai/privacy-and-security, ai/quick-start, ai/sandboxing, ai/skills, ai/terminal-threads, ai/tool-permissions, ai/tools, ai/use-a-gateway, ai/use-a-local-model, ai/use-an-existing-subscription, ai/use-api-access, ai/zed-agent, all-actions, appearance, authentication, business/admin-controls, business/business-support, business/organizations, business/overview, business/privacy, collaboration/channels, collaboration/contacts-and-private-calls, collaboration/overview, command-palette, completions, configuring-languages, debugger, dev-containers, development, development/debuggers, development/debugging-crashes, development/freebsd, development/glossary, development/linux, development/macos, development/release-notes, development/ui-checklist, development/windows, diagnostics, editing-code, environment, extensions, extensions/agent-servers, extensions/capabilities, extensions/debugger-extensions, extensions/developing-extensions, extensions/icon-themes, extensions/installing-extensions, extensions/languages, extensions/mcp-extensions, extensions/publishing/faq, extensions/publishing/license-requirements, extensions/publishing/overview, extensions/publishing/prerequisites, extensions/publishing/publishing-guide, extensions/publishing/updating-and-maintenance, extensions/snippets, extensions/themes, finding-navigating, getting-started, git, helix, icon-themes, installation, key-bindings, languages, languages/ansible, languages/asciidoc, languages/astro, languages/bash, languages/biome, languages/c, languages/clojure, languages/cpp, languages/csharp, languages/css, languages/dart, languages/deno, languages/diff, languages/docker, languages/elixir, languages/elm, languages/emmet, languages/env, languages/erlang, languages/fish, languages/gdscript, languages/gleam, languages/glsl, languages/go, languages/groovy, languages/haskell, languages/helm, languages/html, languages/java, languages/javascript, languages/json, languages/jsonnet, languages/julia, languages/kotlin, languages/lua, languages/luau, languages/makefile, languages/markdown, languages/nim, languages/ocaml, languages/opentofu, languages/php, languages/powershell, languages/prisma, languages/proto, languages/purescript, languages/python, languages/r, languages/racket, languages/rego, languages/roc, languages/rst, languages/ruby, languages/rust, languages/scala, languages/scheme, languages/sh, languages/sml, languages/sql, languages/svelte, languages/swift, languages/tailwindcss, languages/terraform, languages/toml, languages/typescript, languages/uiua, languages/vue, languages/xml, languages/yaml, languages/yara, languages/yarn, languages/zig, linux, macos, migrate/intellij, migrate/pycharm, migrate/rustrover, migrate/vs-code, migrate/webstorm, modelines, multibuffers, outline-panel, performance, project-panel, reference/all-settings, reference/cli, remote-development, repl, roles, running-testing, semantic-tokens, snippets, soc2, tab-switcher, tasks, telemetry, terminal, themes, toolchains, troubleshooting, uninstall, update, vim, visual-customization, windows-and-projects, windows, worktree-trust
+**계약과 다른 점**
 
-- HTML 판(처음에 형식을 보려고 받았다): command-palette, editing-code, finding-navigating, key-bindings, all-actions, visual-customization, tab-switcher, windows-and-projects, reference/all-settings, windows, multibuffers, migrate/vs-code, appearance, development/glossary, getting-started
-- 사이트의 스크립트: `https://zed.dev/docs/theme/plugins.js`
-- 참고서가 인용한 24개 주소(`https://zed.dev/docs/<이름>`, 확장자 없음)가 열리는지 확인하는 요청
-
-**열지 않은 것.** Zed 저장소(GitHub)의 코드와 키맵 파일, 로컬 cargo 체크아웃, 문서 쪽이 싣는 그림과 영상(`zed.dev/img`, `images.zed.dev` 등), 문서가 링크한 바깥 주소(zed.dev의 블로그와 릴리스 노트, docs.rs). Zed를 설치하거나 실행하지 않았다. 웹 검색을 쓰지 않았다. 화면을 읽는 도구를 쓰지 않았다.
-
-**경계에 관해 알릴 것**
-
-- `theme/plugins.js`는 문서 사이트가 쪽마다 싣는 스크립트다. 주소는 문서 사이트 아래지만 글이 아니라 코드다. 키 표기 두 값 가운데 어느 것을 Windows 독자에게 보이는지 알려고 플랫폼을 고르는 부분만 읽었다. 옮긴 코드는 없다. 참고서 8.1절에 이 사실과 주소를 적었다. 이것이 지시의 경계 안인지는 주도 세션이 판정해 주기 바란다.
-- `git stash list`를 한 번 실행했다(읽기만 한다). stash를 만들거나 바꾸지 않았다.
-- 받은 쪽과 임시 스크립트는 `D:\hbstudio-wt\n3\target\s1-z1\`에 있다(3.8 MB, git이 무시하는 폴더). 스크립트 셋은 처음에 세션의 임시 폴더에 만들었다가 이 폴더로 옮겼다.
+- 없다. fix.md가 든 표의 칸에 "묶음(절)" 칸 하나를 더한 것은 위 "설계 결정"에 적었다.
 
 **남은 것**
 
-- 6.1절의 새 표 25줄이 남은 것의 전부다. 그 가운데 계약 46에 바로 걸리는 것은 편집 키 전부, 저장 안 된 탭의 표시, 닫을 때의 확인 창이다.
+- 6.1절의 8~10절 표 31줄이 남은 것의 전부다. 계약 46에 바로 걸리는 것은 아래다.
+  - 저장 안 된 탭의 표시, 닫을 때의 확인 창의 모양과 선택지.
+  - 찾기 막대의 배치와 일치 개수의 표시.
+  - 되돌리기 한 번의 범위.
+  - 선택이 없을 때의 잘라내기와 복사, 여러 줄 선택에서의 줄 옮기기와 복제.
+  - 묶음에 붙은 인자의 뜻. 예: `home`의 `stop_at_indent: true`, 주석의 `comment_empty_lines: true`, 닫기의 `close_pinned: false`.
+  - 같은 키가 여러 문맥에 있을 때 실제로 도는 동작.
+- 다른 키맵 파일을 열지 않았다. Windows 키맵 파일은 picker의 미리보기와 동작 메뉴의 묶음이 `specific-overrides.json`에 있고 그 파일이 기본 키맵 뒤에 읽혀 겹치는 묶음을 이긴다고 적는다(키맵 1261~1264행). 그 파일이 세 표의 키를 바꾸는지는 확인하지 못했다(6.1절의 첫 줄).
 
 ## 의존성과 lock 변경
 
@@ -123,20 +144,12 @@ licenses ok, sources ok
 
 ## 리드에게 요청
 
-1. **편집 키의 근거를 어디서 얻을지 정해 달라.** 기존 절(2.11, 3.2, 4.1~4.3)의 키 표는 `assets/keymaps/default-windows.json`을 인용한다. 이 꾸러미의 지시는 그 파일을 열지 말라고 했고, 문서 사이트만으로는 위 표의 키밖에 얻지 못했다. ux.md 7.1절은 "키 배치는 Zed의 Windows 기본값과 같다"고 하고 12절의 기계 검사는 "키가 참고서의 표와 같다"인데, 에디터와 탭의 키는 참고서에 표가 없는 상태다. 길은 셋으로 보인다.
-   - 키맵 파일을 여는 것을 허용하는 후속 문서 꾸러미를 낸다(기존 절과 같은 경계. 그 파일의 라이선스는 참고서 1.2절이 미확인으로 적고 있다).
-   - ux.md가 에디터와 탭의 키를 직접 정하고 "Zed와 같은지는 확인하지 못함"으로 둔다.
-   - 소유자가 Zed에서 직접 확인한다.
-2. **문서 사이트의 판.** 8~10절은 판 표기가 없는 문서 사이트(2026-11-19)에 기댄다. ADR 0018의 결정 6은 기준을 v1.28.1로 둔다. 기존 조사는 로컬 체크아웃의 `docs\src`를 열었다(참고서 0절). 이 꾸러미는 지시가 문서 사이트만 열라고 해서 그 폴더를 열지 않았다. v1.28.1의 `docs\src`와 8~10절을 대조할지 정해 달라. 그 폴더의 글에서 키가 나올지는 모른다. 내 기억으로는 문서 원본이 키를 매크로로 적지만, 확인하지 않은 추정이다.
-3. **문서의 그림.** `command-palette` 쪽에 팔레트의 그림이, `tab-switcher` 쪽에 전환기의 그림이 있다. 주소가 `zed.dev/docs/` 밖(`zed.dev/img/`)이라 열지 않았다. 팔레트의 항목 줄에 키가 어떻게 보이는지는 이 그림에서 읽을 수 있을 것이다. 열어도 되는지 정해 달라.
-4. **다른 문서에서 본 Zed와의 차이.** 고치지 않았다. ux.md 0절은 "다른 점은 2절에 적혀 있어야 한다"고 한다.
-   - **Tab 키.** ux.md 7.1절과 `hbs_shell.md`는 Tab / Shift+Tab을 "현재 영역 안의 순환"으로 고정한다. Zed에는 `editor: tab`(탭 문자를 넣거나 들여 쓴다)과 `editor: backtab`(내어 쓴다)이라는 동작이 있다. 문서는 이 동작의 키를 적지 않는다. 편집기 위젯 안에서 Tab을 들여쓰기에 쓸지 포커스 순환에 쓸지는 지금 어느 문서도 정하지 않았고, ux.md 2절에 차이로 적혀 있지도 않다.
-   - **저장할 때의 손질과 자동 입력.** Zed는 기본으로 저장할 때 줄 끝 공백을 지우고 파일 끝을 줄바꿈 하나로 맞춘다. 여는 괄호의 짝을 넣고, 선택을 감싸고, 붙여 넣은 내용의 들여쓰기를 고친다(참고서 8.11절, 8.3절). ux.md 4절은 "편집은 건드린 바이트만 바꾼다"고 정했지만 2.1절의 "다른 점" 칸은 이것을 Zed와의 차이로 적지 않는다. 참고서 1.3절의 충돌 표에 올릴지도 정해 달라.
-   - **닫기 확인.** ux.md 2.1절은 본보기로 "탭 막대와 pane(탭, 저장 안 된 표시, 닫기 확인)"을 든다. Zed의 기본값에서는 앱을 닫을 때 저장을 묻지 않는다(`session.restore_unsaved_buffers`의 설명). 탭 하나를 닫을 때의 확인 창은 있다는 것만 문서에 있고 모양은 없다. 저장 안 된 문서가 있는 창을 닫을 때 hbstudio가 어떻게 하는지는 ux.md에 없다(1절은 실장비가 연결된 창만 다룬다).
-   - **다시 하기.** ux.md 4절의 이력 묶음은 "되돌리기"만 적는다. Zed에는 `editor: redo`와, 편집과 따로 도는 선택의 이력(`editor: undo selection`)이 있다.
-   - **팔레트의 범위.** ux.md 2.1절은 "목록에는 실제로 동작하는 것만 넣는다"를 Zed와 다른 점으로 적는다. Zed 문서에는 쓸 수 없는 동작이 팔레트에서 숨는 예가 하나 있다(`editor: format selections`). 일반 규칙은 문서에 없어서 차이의 크기는 확인하지 못했다.
-5. **Zed 문서 안의 어긋남.** 참고서에 그대로 적었다. 판정이 필요하면 알려 달라.
-   - vim 쪽의 예시 키맵이 `ctrl-y`를 `editor::Undo`에 묶는다. 기본 키로 쓰지 않았다(8.8절).
-   - `soft_wrap`의 값 목록이 `reference/all-settings`와 `visual-customization`에서 다르다(8.10절).
-   - `key-bindings`는 동작의 목록이 문서로 없다고 적는데 `all-actions` 쪽이 있다(10.5절).
-6. **검증.** 8~11절은 6.2절과 같은 별도 검증을 거치지 않았다. 검토 에이전트가 표본을 다시 열어 볼 수 있게 출처를 쪽과 제목으로 적었다.
+1. **`specific-overrides.json`을 열지 정해 달라.** fix.md는 키맵에서 `default-windows.json`만 이름으로 들었고, 참고서 0절의 "지킨 경계"는 앞선 조사가 `assets\keymaps\`를 열었다고 적는다. 지시에 이름이 없어서 열지 않았다. 그 파일이 Windows에서 표의 키를 덮는 묶음을 갖고 있으면 10.7절(과 어쩌면 8.12절)의 표가 달라진다.
+2. **다른 문서에서 본 Zed와의 차이.** 고치지 않았다. 키맵을 읽고 새로 보인 것만 적는다(앞 회차의 요청 4는 주도 세션이 가져갔다).
+   - **Ctrl+Alt+Left / Ctrl+Alt+Right.** ux.md 7.1절과 `hbs_shell.md`는 이 키를 "다음 / 이전 보이는 영역"으로 고정한다. Zed의 Windows 키맵에서 이 두 키는 편집기(`Editor` 문맥)의 subword 이동이다(8.12절). Zed의 영역 이동은 `f6`, `shift-f6`, `ctrl-f6`이다(2.11절, 키맵 642~644행). 편집기 위젯 안에서 겹치는데 ux.md 2절에 차이로 적혀 있지 않다.
+   - **Tab.** 앞 회차에 알린 것의 근거가 생겼다. Zed의 Windows 키맵에서 `tab`과 `shift-tab`은 `Editor` 문맥에서 `editor::Tab`과 `editor::Backtab`이고, 문맥 없는 묶음에서 `menu::SelectNext`와 `menu::SelectPrevious`다.
+   - **팔레트의 키.** ux.md 7.1절은 Ctrl-Shift-P만 적는다. Zed의 Windows 키맵은 `f1`도 팔레트에 묶는다(10.7절).
+   - **Ctrl+O.** ux.md에 열기의 키는 아직 없다. 정할 때 Zed의 문서와 키맵이 서로 다르다는 것(9.2절)을 알고 정하면 된다.
+3. **"참고서의 표"를 말하는 세 문서.** 설계 10장, ADR 0018의 결과, ux.md 12절의 문장은 그대로다. 참고서 1.1절과 8.1절이 8~10절에서는 세 표(8.12, 9.9, 10.7)만이 기준이라고 적었다. 그 세 문서도 표를 이름으로 가리키게 할지는 주도 세션이 정할 일이다.
+4. **검토에 쓸 수 있는 것.** 키 표는 아래로 다시 대조할 수 있다(읽기만 한다). 묶음마다 줄, 키, 동작, 인자, 문맥을 키맵 파일과 견주고 어긋남의 수를 낸다.
+   `perl target\s1-z1\scripts\keytable.pl <체크아웃>\assets\keymaps\default-windows.json target\s1-z1\fix\keys8.txt` (`keys9.txt`, `keys10.txt`도 같다)
