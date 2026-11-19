@@ -35,7 +35,7 @@ updated: 2026-11-19 12:4x | Instruction-Rev: 13 | main@b1b5778 | origin: 동기 
 | id | 제목 | 담당 | 상태 | 브랜치 | 다음(누가) |
 |---|---|---|---|---|---|
 | T122 | 조립 5차: 실행 패널을 실행 파일에 등록(`hbstudio`: 실행 조작 서비스, 아래 영역 "실행", 닫을 때 남은 요청을 기다림과 한 번의 탈출구, T117 리뷰 경미 F1·F2와 관찰 1) | dev-b | r2 작업 중(12:2x, seq 200). r1 88ca392는 막힘: 시작 응답 적용 때 모델이 조회를 먼저 예약해 닫기 결정 뒤 조회 한 번을 막을 수 없음. fix-r2 결정: 그 자동 조회 최대 한 번은 막지 않고 적고, 그 뒤 요청 없음 | task/T122-assembly-5 | 보고 → 리뷰(reviewer-hbstudio-3, 전체) |
-| AI-2b | AI 변경 제안 검토 패널(새 뷰, 제안 이름 `hbs_view_review`: 단위마다 수락·거절 표시, 확정 때 반영 한 번, 미확정 단위 수락 불가, 낡음·닫힘 비활성, 되돌리기는 문서 되돌리기 안내) | AI-2a 병합 뒤 | 초안 끝(`notes\drafts\AI-2b-proposal-review-panel-brief.md`, reviewer-hbstudio-1) | - | 리뷰(reviewer-hbstudio-3) |
+| AI-2b | AI 변경 제안 검토 패널(새 뷰, 제안 이름 `hbs_view_review`: 단위마다 수락·거절 표시, 확정 때 반영 한 번, 미확정 단위 수락 불가, 낡음·닫힘 비활성, 되돌리기는 문서 되돌리기 안내) | dev-b(T122 뒤) | 초안을 T121 표면(접점 23절)과 T121 리뷰 관찰 3(0부터 세는 번호)에 맞춰 고치는 중(reviewer-hbstudio-1, 12:4x) | - | 리뷰(reviewer-hbstudio-3) |
 | RUN-SRC | 결과의 출처(`hbs_project`: 실행 기록의 증거마다·검사 결과마다 세션 실행 파일 원문과 대역 표시 세 값, 보관 판 4, 옛 판은 "출처 모름", 대역 판정 한 함수). 뷰는 RUN-SRC-b(T119 리뷰 경미 F1~F4도 넣는다) | dev-a(DBG-1a 뒤) | 초안 끝(`notes\drafts\RUN-SRC-brief.md`, reviewer-hbstudio-1). 배분 때 T119 시험이 Evidence·RunRecord·InspectionResult를 struct 글자로 만드는지 확인 | - | 리뷰(reviewer-hbstudio-3) |
 | T123 | DBG-1a 계획 재생의 모델 자리(`hbs_project` 새 모듈: 문서마다의 breakpoint, 프로젝트의 재생 세션, 화면이 함께 보는 디버그 위치, 낡음은 RevisionStamp 전체와 지식 세대). 나눔: 1a 모델 → 1b 실행·디버그 패널의 디버그 자리 → 1c 다이어그램·슬롯·원문의 위치 그리기 → 조립(F5~F11) → DBG-2 live | dev-a | 작업 중(12:28, 기준 32803c9, seq 204. 초안 reviewer-hbstudio-3) | task/T123-replay-model | 보고 → 리뷰(reviewer-hbstudio-1, 전체) |
 
