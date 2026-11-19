@@ -4,19 +4,19 @@
 
 | 항목 | 내용 |
 |---|---|
-| 기준 버전 | Zed v1.28.1, 커밋 `e8bc16acee5ae1937600d571d441c4b5d7b0d288`(2026-11-11). hbstudio가 gpui를 고정한 커밋과 같다(`dependencies.md` 1장). 웹 자료는 2026-11-16에 읽었다. 8~10절의 근거인 Zed 문서 사이트는 2026-11-19에 읽었다. 사이트는 어느 판의 문서인지 적지 않아서 v1.28.1의 문서와 같은지는 확인하지 못했다(8.1절, 6.1절). 고정 커밋을 올리면 그 커밋의 자료와 이 문서를 다시 대조한다. 그 전에는 새 Zed 버전을 따라가지 않는다(ADR 0018의 결정 6) |
-| 다루는 범위 | appearance(2절), 디버거(2.11절), 설정(3절), AI 대화(4절), 에디터(8절), 문서 탭(탭과 pane, 9절), 명령 팔레트(10절). 8~10절이 ux.md의 어느 줄의 근거인지는 11절에 있다. 그 밖의 화면의 절은 그 화면을 만드는 단계의 앞 단계에서 더한다. 완성은 2단계 전에, Extensions 쪽, 프로젝트 패널 트리, 환영 쪽, picker, 디버거 패널 배치는 4단계 전에 쓴다(ux.md 12절, 설계 10장). 이 절들은 아직 없다. 파일 찾기, 줄 안 진단, outline의 절도 아직 없다 |
+| 기준 버전 | Zed v1.28.1, 커밋 `e8bc16acee5ae1937600d571d441c4b5d7b0d288`(2026-11-11). hbstudio가 gpui를 고정한 커밋과 같다(`dependencies.md` 1장). 웹 자료는 2026-11-16에 읽었다. 8~10절은 이 커밋의 Windows 기본 키맵과 문서를 2026-11-20에 읽어 썼다. Zed 문서 사이트(2026-11-19에 읽음)에서만 나온 것은 그렇게 표시했다. 사이트는 판을 적지 않고 이 커밋의 문서와 다른 곳이 있다(8.1절). 고정 커밋을 올리면 그 커밋의 자료와 이 문서를 다시 대조한다. 그 전에는 새 Zed 버전을 따라가지 않는다(ADR 0018의 결정 6) |
+| 다루는 범위 | appearance(2절), 디버거(2.11절), 설정(3절), AI 대화(4절), 에디터(8절), 문서 탭(탭과 pane, 9절), 명령 팔레트와 그것이 쓰는 picker(10절). 8~10절이 ux.md의 어느 줄의 근거인지는 11절에 있다. 그 밖의 화면의 절은 그 화면을 만드는 단계의 앞 단계에서 더한다. 완성은 2단계 전에, Extensions 쪽, 프로젝트 패널 트리, 환영 쪽, picker, 디버거 패널 배치는 4단계 전에 쓴다(ux.md 12절, 설계 10장). 이 절들은 아직 없다. picker는 명령 팔레트가 쓰는 만큼만 10.6절에 있고, 파일 찾기와 다른 picker의 절은 아직 없다. 줄 안 진단, outline의 절도 아직 없다 |
 | 독자 | 화면을 만드는 구현 에이전트와 그것을 보는 검토 에이전트. 새 화면을 만드는 꾸러미는 ux.md 2절의 표를 읽은 다음 이 문서의 해당 절을 읽는다(ux.md 0절) |
-| 내력 | 피벗 전인 2026-11-16~17에 조사하고 검증했다. 핵심 주장 107건을 출처에서 다시 열어 판정했고(6.2절), 독립 표본 점검에서 32건 중 29건이 일치했다(2026-11-17). 피벗(2026-11-19) 뒤에 hbstudio 쪽 문장을 현재 문서에 맞췄다. 7절까지의 Zed의 사실은 조사 때 그대로다. 2026-11-19에 8~11절(에디터, 문서 탭, 명령 팔레트, ux.md와의 대응)을 더했다. 8~11절은 위의 검증을 거치지 않았고, 확인한 방법은 8.1절에 있다 |
+| 내력 | 피벗 전인 2026-11-16~17에 조사하고 검증했다. 핵심 주장 107건을 출처에서 다시 열어 판정했고(6.2절), 독립 표본 점검에서 32건 중 29건이 일치했다(2026-11-17). 피벗(2026-11-19) 뒤에 hbstudio 쪽 문장을 현재 문서에 맞췄다. 7절까지의 Zed의 사실은 조사 때 그대로다. 2026-11-19에 8~11절(에디터, 문서 탭, 명령 팔레트, ux.md와의 대응)을 더했다. 2026-11-20에 8~11절의 근거를 고정 커밋의 Windows 기본 키맵과 문서로 바꾸고, 절마다 "Windows 기본 키" 표를, 10절에 팔레트가 쓰는 picker의 사실을 더했다. 8~11절은 위의 검증을 거치지 않았고, 확인한 방법은 8.1절에 있다 |
 
 ## 0. 읽는 법
 
-- **출처 표기.** `Z:경로:줄`은 위 커밋의 Zed 저장소 파일이다. (https://github.com/zed-industries/zed/tree/e8bc16acee5ae1937600d571d441c4b5d7b0d288). cargo의 git 체크아웃에서 읽었다. URL은 웹 출처다. hbstudio 문서는 파일 이름과 절로 적는다. `D:이름`은 Zed 문서 사이트의 쪽 `https://zed.dev/docs/이름`이다. 8~11절이 쓰고, 2026-11-19에 읽었다(8.1절).
+- **출처 표기.** `Z:경로:줄`은 위 커밋의 Zed 저장소 파일이다. (https://github.com/zed-industries/zed/tree/e8bc16acee5ae1937600d571d441c4b5d7b0d288). cargo의 git 체크아웃에서 읽었다. URL은 웹 출처다. hbstudio 문서는 파일 이름과 절로 적는다. `D:이름`은 Zed 문서 사이트의 쪽 `https://zed.dev/docs/이름`이다. 8~11절이 고정 커밋의 자료에 없는 것에만 쓰고, 2026-11-19에 읽었다(8.1절).
 - **라이선스 구분.** (가) 라이선스가 허용해 그대로 가져올 수 있는 값과 자산. (나) 공개된 모양과 동작을 보고 직접 구현할 것. (다) GPL 코드 없이는 얻을 수 없는 것. (다)는 우리가 정한다.
-- **확인 수준.** 조사 에이전트 넷이 주제별로 출처를 달았다. 별도 검증 에이전트 넷이 그 핵심 주장 107개를 출처에서 다시 열어 판정했다(6.2절). 본문의 정정은 검증 결과를 반영했다. 일부만 확인됐거나 남은 의문이 있으면 "(확인 필요)"를, 출처에서 찾지 못했으면 "미확인"을 붙였다. 6.2절의 검증 대상이 아닌 세부 사실은 조사 때 한 번만 출처를 확인한 것이다. "미확인"은 확인하기 전에는 사실로 쓰지 않는다(ADR 0018의 결정 6). 8~11절은 이 조사와 검증의 대상이 아니다. 2026-11-19에 한 번 조사하고 원문과 다시 대조했다(8.1절). 8~11절의 "확인하지 못함"은 "미확인"과 같은 뜻이다.
+- **확인 수준.** 조사 에이전트 넷이 주제별로 출처를 달았다. 별도 검증 에이전트 넷이 그 핵심 주장 107개를 출처에서 다시 열어 판정했다(6.2절). 본문의 정정은 검증 결과를 반영했다. 일부만 확인됐거나 남은 의문이 있으면 "(확인 필요)"를, 출처에서 찾지 못했으면 "미확인"을 붙였다. 6.2절의 검증 대상이 아닌 세부 사실은 조사 때 한 번만 출처를 확인한 것이다. "미확인"은 확인하기 전에는 사실로 쓰지 않는다(ADR 0018의 결정 6). 8~11절은 이 조사와 검증의 대상이 아니다. 2026-11-19와 20에 조사하고 원문과 다시 대조했다(8.1절). 8~11절의 "확인하지 못함"은 "미확인"과 같은 뜻이다.
 - **hbstudio를 말하는 문장.** "hbstudio 쪽"으로 시작하는 문단과 표의 hbstudio 칸처럼 hbstudio를 말하는 문장은 현재 문서를 요약한 것이다. 근거가 되는 문서와 절을 함께 적는다. 이 문서와 그 문서가 다르면 그 문서가 맞다. 예외는 3.4절의 이유 칸이다. 두지 않는 Zed 설정의 이유는 이 문서가 원문이다(`quality-rules.md` 2장). [요구], [출발점], [미정]은 ux.md 0절의 표기다.
 - **피벗 전 관측.** 본문의 "피벗 전 관측"은 피벗 전의 ACP 스파이크(옛 작업 번호 T003)에서 Claude와 Codex의 어댑터를 실제로 띄워 본 결과다. 이 문서의 조사와는 별개이고, 그 뒤로 다시 확인하지 않았다.
-- **지킨 경계.** GPL 크레이트의 Rust 소스는 열지 않았다. 로컬 체크아웃에서 연 것은 `docs\`, `assets\settings\`, `assets\keymaps\`, `assets\themes\one\`, `assets\fonts\`·`assets\icons\`의 라이선스 파일과 파일 이름 목록, Apache-2.0인 `crates\gpui`·`gpui_windows`·`gpui_platform`·`gpui_macros`뿐이다. 웹 검색이 GPL 소스의 요약을 돌려준 경우가 세 번 있었다. 그 내용은 쓰지 않았다. ACP 어댑터 두 개(claude-agent-acp, codex-acp)는 LICENSE가 Apache-2.0임을 확인한 뒤 동작 확인용으로 소스를 읽었다. 옮긴 코드는 없다. 실제 에이전트와 CLI는 실행하지 않았다. 8~11절을 쓸 때(2026-11-19)는 Zed 문서 사이트의 쪽만 열었다. Zed 저장소의 코드와 키맵 파일, 로컬 체크아웃은 열지 않았다. 그래서 8~10절의 키는 문서 사이트가 적은 것뿐이다(8.1절).
+- **지킨 경계.** GPL 크레이트의 Rust 소스는 열지 않았다. 로컬 체크아웃에서 연 것은 `docs\`, `assets\settings\`, `assets\keymaps\`, `assets\themes\one\`, `assets\fonts\`·`assets\icons\`의 라이선스 파일과 파일 이름 목록, Apache-2.0인 `crates\gpui`·`gpui_windows`·`gpui_platform`·`gpui_macros`뿐이다. 웹 검색이 GPL 소스의 요약을 돌려준 경우가 세 번 있었다. 그 내용은 쓰지 않았다. ACP 어댑터 두 개(claude-agent-acp, codex-acp)는 LICENSE가 Apache-2.0임을 확인한 뒤 동작 확인용으로 소스를 읽었다. 옮긴 코드는 없다. 실제 에이전트와 CLI는 실행하지 않았다. 8~11절을 쓸 때(2026-11-19와 20)는 로컬 체크아웃에서 `docs\`의 Markdown과 `assets\keymaps\default-windows.json`을, 웹에서 Zed 문서 사이트의 쪽을 열었다. 다른 키맵 파일과 문서가 싣는 그림은 열지 않았다(8.1절).
 
 ## 요약
 
@@ -34,9 +34,10 @@
    - Copilot은 수단이 일부만 있다(4.5절).
 
    그래서 hbstudio는 격리를 미검증으로 두고, 실제 에이전트는 알리고 확인한 뒤에만 띄운다(ADR 0022의 5).
-6. **에디터, 문서 탭, 명령 팔레트(8~10절).** Zed 문서 사이트는 동작의 이름과 설정의 기본값은 적지만 편집 키는 거의 적지 않는다.
-   - 문서에서 확인한 Windows 키는 명령 팔레트(`ctrl-shift-p`), 파일 찾기(`ctrl-p`), 열기(`ctrl-o`), 저장(`ctrl-s`), 찾기(`ctrl-f`), 붙여넣기(`ctrl-v`) 정도다.
-   - 캐럿 이동, 줄 옮기기와 복제, 되돌리기, 탭 닫기와 전환의 Windows 키는 확인하지 못했다. 저장 안 된 탭의 표시와 닫을 때의 확인 창의 모양도 문서에 없다(6.1절).
+6. **에디터, 문서 탭, 명령 팔레트(8~10절).** 키의 근거는 고정 커밋의 Windows 기본 키맵이다. 절마다 "Windows 기본 키" 표가 하나 있고(8.12절, 9.9절, 10.7절), 8~10절에서 키의 기준은 그 표뿐이다.
+   - 동작이 하는 일과 설정의 기본값은 고정 커밋의 문서에서 읽었다. 동작의 목록(팔레트에 보이는 이름과 한 줄 설명)은 Zed 문서 사이트에만 있다.
+   - 문서 사이트가 Windows 독자에게 보이는 키는 Windows 키맵과 다른 곳이 있다. 예: 문서 정리, 목록에서의 확정(8.1절).
+   - 확인하지 못한 것은 키맵과 문서 어디에도 없는 것이다: 저장 안 된 탭의 표시, 닫을 때의 확인 창의 모양, 찾기 막대의 배치, 되돌리기 한 번의 범위, 묶음에 붙은 인자의 뜻, 같은 키가 여러 묶음에 있을 때 실제로 도는 동작 같은 것이다(6.1절).
 
    ux.md의 어느 줄이 어느 항목에 기대는지는 11절에 있다.
 
@@ -73,10 +74,10 @@
 | 4절 | 에이전트 패널과 검토 흐름 | ux.md 8절, 8.1절 |
 | 4.1절 | 입력란의 최소 높이 | `hbs_ui.md` |
 | 4.5절 | MCP 서버의 상속 | ux.md 8.1절 |
-| 키 표(2.11절, 3.2절, 4.1~4.3절) | Windows 기본 키 | 설계 10장, ADR 0018의 결과, ux.md 12절 |
-| 8절 | 에디터의 동작, 기본 설정값, 문서가 적은 키 | 아직 없다. 그 화면을 만드는 꾸러미가 읽는다(ux.md 0절, `interfaces.md` 3.2절의 계약 46) |
-| 9절 | 탭과 pane | 8절과 같다 |
-| 10절 | 명령 팔레트 | 8절과 같다 |
+| 키 표(2.11절, 3.2절, 4.1~4.3절, 8.12절, 9.9절, 10.7절) | Windows 기본 키. 8~10절에서는 "Windows 기본 키" 표(8.12절, 9.9절, 10.7절)만이 기준이다. 그 절들의 다른 표와 글에 나오는 키는 기준이 아니다(8.1절) | 설계 10장, ADR 0018의 결과, ux.md 12절 |
+| 8절 | 에디터의 동작, 기본 설정값, Windows 기본 키(8.12절) | 아직 없다. 그 화면을 만드는 꾸러미가 읽는다(ux.md 0절, `interfaces.md` 3.2절의 계약 46) |
+| 9절 | 탭과 pane, Windows 기본 키(9.9절) | 8절과 같다 |
+| 10절 | 명령 팔레트와 그것이 쓰는 picker, Windows 기본 키(10.7절) | 8절과 같다 |
 | 11절 | ux.md 4절과 2.1절의 줄마다의 근거 | 8절과 같다 |
 
 ### 1.2 라이선스 경계
@@ -734,35 +735,41 @@ hbstudio 칸은 ux.md 8절과 8.1절을 요약한 것이다. 다른 근거는 �
 | `default.json`·키맵 파일, theme schema, `assets/sounds`의 라이선스 | 별도 표기를 찾지 못했다. 그래서 값만 사실로 쓰고 파일을 옮기지 않는다 |
 | zed.dev 최신판과 v1.28.1 문서의 차이 | 일부 페이지만 비교했다. 기준은 v1.28.1이다 |
 
-**8~10절(에디터, 문서 탭, 명령 팔레트)에서 확인하지 못한 것.** 2026-11-19에 Zed 문서 사이트에서 찾지 못한 것이다. 사실로 쓰지 않는다. hbstudio에 그 동작이나 키가 필요하면 ux.md가 정한다. 눈으로 봐야 하는 것은 소유자 화면 확인표로 넘어간다(ux.md 12절). "넘어가는 곳" 칸의 ux.md 절은 지금 그 주제를 다루는 절이다.
+**8~10절(에디터, 문서 탭, 명령 팔레트)에서 확인하지 못한 것.** 고정 커밋의 Windows 기본 키맵과 문서(2026-11-20), Zed 문서 사이트(2026-11-19) 어디에서도 찾지 못한 것이다. 사실로 쓰지 않는다. hbstudio에 그 동작이나 키가 필요하면 ux.md가 정한다. 눈으로 봐야 하는 것은 소유자 화면 확인표로 넘어간다(ux.md 12절). "넘어가는 곳" 칸의 ux.md 절은 지금 그 주제를 다루는 절이다. 본문에서는 절마다 끝의 "확인하지 못한 것" 항목에 같은 것이 있다.
 
 | 항목 | 절 | 이유 | 넘어가는 곳 |
 |---|---|---|---|
-| 캐럿 이동, 선택 확장, 낱말 지우기의 Windows 키 | 8.2 | 문서 사이트는 이 동작들의 키를 적지 않는다. 키맵 파일은 열지 않았다 | ux.md 7.1절의 키 표 |
-| 세 번 누르기와 Shift+누르기의 선택 | 8.2 | 문서에 없다 | ux.md 4절 |
-| 들여쓰기와 내어쓰기의 Windows 키, `editor: tab`이 들여쓰기가 되는 조건, Tab 키와의 묶음 | 8.3 | 문서에 없다 | ux.md 4절, 7.1절 |
-| 줄 주석의 Windows 기본 키가 `ctrl-k ctrl-c`뿐인지 | 8.4 | 사이트의 키 표기에서만 읽었다. 문서의 글은 Windows를 적지 않는다 | ux.md 7.1절 |
-| 줄 주석: 선택이 없을 때의 대상, 섞인 선택의 결과, 글머리를 넣는 칸, 빈 줄, 켠 뒤의 캐럿 | 8.4 | 문서에 없다 | ux.md 4절 |
-| 줄 옮기기, 복제, 지우기, 잇기의 Windows 키와 여러 줄 선택에서의 동작 | 8.5 | 문서는 macOS 키 하나와 "지금 줄"이라는 설명만 적는다 | ux.md 4절, 7.1절 |
-| 선택이 없을 때의 잘라내기와 복사, 여러 줄 붙여넣기의 자리 규칙 | 8.6 | 문서에 없다 | ux.md 4절 |
-| 찾기 막대: 다음·이전·바꾸기·닫기의 키, 칸과 단추의 배치, 일치 개수의 표시, 일치가 없을 때의 표시, 바꾸기의 되돌리기 묶음 | 8.7 | 문서에 없다 | ux.md 4절, 7.1절. 모양은 소유자 화면 확인표 |
-| 편집기의 되돌리기와 다시 하기의 Windows 키, 되돌리기 한 번의 범위, 저장하거나 다시 연 뒤의 이력 | 8.8 | 문서가 적은 키는 프로젝트 패널의 것과 예시 하나뿐이다 | ux.md 4절, 7.1절 |
-| gutter 안의 칸 순서와 폭, 줄 번호를 눌렀을 때의 동작 | 8.9 | 문서에 없다. 폭은 GPL 코드에만 있다(다) | ux.md 9절. 모양은 소유자 화면 확인표 |
-| 스크롤 동작의 키, soft wrap이 꺼져 있어도 감는 줄의 길이 | 8.10 | 문서에 없다 | ux.md 4절 |
-| IME 조합 중의 동작 | 8.11 | 문서 사이트에 IME를 적은 곳이 없다 | 이미 `hbs_ui.md`와 `quality-rules.md` WU-5·WU-6이 정한다 |
-| 새 문서, 탭 닫기, 다음·이전 탭, 닫힌 탭 다시 열기, pane 분할의 Windows 키 | 9.2, 9.3, 9.6, 9.7 | 문서는 Linux 키 하나와 macOS 키만 적는다 | ux.md 7.1절 |
-| 저장 안 된 문서의 탭 표시 | 9.4 | 문서에 없다 | ux.md 4절. 모양은 소유자 화면 확인표 |
-| 저장 안 된 탭을 닫을 때 확인 창이 뜨는지, 선택지의 문구·순서·기본 단추, 여러 탭을 닫을 때의 처리 | 9.4 | 문서는 확인 창이 있다는 것과 그 설정만 적는다 | ux.md 2.1절. 모양은 소유자 화면 확인표 |
+| 다른 키맵 파일(`specific-overrides.json` 등)이 8~10절의 표에 있는 키를 바꾸는지 | 8.1 | Windows 키맵 파일이 그 파일을 가리키지만 열지 않았다 | 주도 세션 |
+| 같은 키가 함께 켜진 여러 묶음에 있을 때 실제로 도는 동작. 팔레트의 검색 칸에서 편집 키와 겹치는 키가 그 예다 | 8.1, 10.6 | 문서의 우선순위 규칙을 옮겼을 뿐이고 Zed를 실행하지 않았다 | ux.md 7.1절. Zed의 실제 동작은 소유자 확인 |
+| 문서 사이트가 어느 Zed 판의 문서인지, `D:all-actions`의 설명이 v1.28.1의 것과 같은지 | 8.1 | 사이트에 판 표기가 없다. 고정 커밋의 문서에는 동작의 목록이 없다 | 주도 세션 |
+| 세 번 누르기와 Shift를 누른 채 누르기의 선택 | 8.2 | 문서에 없다 | ux.md 4절 |
+| `editor::LineUp`·`editor::LineDown`이 `editor::MoveUp`·`editor::MoveDown`과 어떻게 다른지 | 8.2 | 설명이 구별하지 않는다 | ux.md 4절, 7.1절 |
+| `editor::Cancel`이 취소하는 것 | 8.2 | 설명이 "지금 하던 일"이라고만 적는다 | ux.md 4절 |
+| `editor::Tab`이 어느 때 탭 문자를 넣고 어느 때 줄을 들여 쓰는지, 여러 줄을 선택했을 때 무엇을 하는지 | 8.3 | 설명이 "탭 문자를 넣거나 들여 쓴다"뿐이다 | ux.md 4절 |
+| 줄 주석: 주석인 줄과 아닌 줄이 섞인 선택의 결과, 글머리를 넣는 칸, 빈 줄의 처리, 켠 뒤의 캐럿 | 8.4 | 문서에 없다. 묶음에 인자가 있지만 뜻이 문서에 없다 | ux.md 4절 |
+| 선택이 여러 줄에 걸쳤을 때의 줄 옮기기, 복제, 지우기 | 8.5 | 설명은 "지금 줄"만 말한다 | ux.md 4절 |
+| `mode == auto_height`인 편집기가 어느 것인지 | 8.5 | 문서는 `mode == full`만 설명한다 | ux.md 4절 |
+| 선택이 없을 때의 잘라내기와 복사, 여러 줄 붙여넣기의 자리 규칙 | 8.6 | 설명은 "선택한 글"만 말한다 | ux.md 4절 |
+| 찾기 막대: 자리와 칸·단추의 배치, 일치 개수의 표시, 일치가 없을 때의 표시 | 8.7 | 문서에 없다 | ux.md 4절. 모양은 소유자 화면 확인표 |
+| 찾기 막대: 모두 바꾸기가 되돌리기 한 번으로 묶이는지, 칠 때마다 찾는지, `search::CycleMode`가 도는 방식들, 문맥 속성 `in_replace`가 참인 때 | 8.7 | 문서에 없다 | ux.md 4절 |
+| 되돌리기 한 번이 묶는 편집의 범위, 저장한 뒤와 탭을 닫았다 다시 연 뒤의 이력, 이력의 상한 | 8.8 | 문서에 없다 | ux.md 4절 |
+| gutter 안의 칸 순서와 폭, 줄 번호의 정렬, 줄 번호를 눌렀을 때의 동작 | 8.9 | 문서에 없다. 폭은 GPL 코드에만 있다(다) | ux.md 9절. 모양은 소유자 화면 확인표 |
+| soft wrap이 `none`이어도 감는 줄의 길이, 관성과 부드러운 스크롤, 스크롤바를 끌거나 눌렀을 때의 동작, `soft_wrap`의 값 목록 가운데 어느 것이 맞는지 | 8.10 | 문서에 없다. 값 목록은 문서 안에서 곳마다 다르다 | ux.md 4절 |
+| IME 조합 중의 동작 | 8.11 | 고정 커밋의 문서와 문서 사이트에 IME 조합을 적은 곳이 없다 | 이미 `hbs_ui.md`와 `quality-rules.md` WU-5·WU-6이 정한다 |
+| 키 묶음에 붙은 인자의 뜻(`stop_at_soft_wraps`, `stop_at_indent`, `ignore_newlines`, `ignore_brackets`, `skip_soft_wrap`, `replace_newest`, `advance_downwards`, `comment_empty_lines`, `close_pinned`) | 8.12, 9.6 | 문서는 인자가 있는 동작을 묶는 문법만 적는다 | ux.md 4절, 2.1절 |
+| `ctrl-o`(`workspace::OpenFiles`)로 폴더를 열 수 있는지 | 9.2 | 문서의 글과 키맵이 다르다. 설명은 "파일 여럿을 연다"다 | ux.md 7.1절 |
 | 탭이 없는 창에서 닫기 동작의 Windows 기본값 | 9.2 | `platform_default`가 무엇인지 문서에 없다 | ux.md 2.1절 |
-| 새 탭이 들어가는 자리, 같은 pane 안에서 끌어 순서 바꾸기, 고정한 탭의 모양 | 9.6 | 문서에 없다 | ux.md 2.1절 |
-| 탭의 높이와 폭, 긴 제목, 탭이 넘칠 때, 이름이 같은 파일의 구분, 탭 메뉴의 항목 | 9.2, 9.8 | 문서에 없다. 치수는 GPL 코드에만 있다(다) | ux.md 9절. 모양은 소유자 화면 확인표 |
-| 팔레트가 검색어를 맞추는 규칙, 이력이 없을 때의 순서, 검색어가 비었을 때와 맞는 것이 없을 때의 목록 | 10.2 | 문서 색인의 한 줄 소개가 "fuzzy"라고만 적는다 | ux.md 2.1절 |
-| 팔레트의 항목 줄에서 키가 보이는 자리와 모양, 설명과 아이콘의 유무 | 10.3 | 문서의 글에 없다. 쪽의 그림은 열지 않았다 | 소유자 화면 확인표 |
-| 팔레트에서 위·아래·닫기의 키, 여는 키로 닫히는지, 바깥을 누를 때 | 10.4 | 문서에 없다 | ux.md 7.1절 |
+| 탭 메뉴의 항목 전체 | 9.2 | 문서는 세 항목만 적는다 | ux.md 2.1절. 모양은 소유자 화면 확인표 |
+| 저장 안 된 문서의 탭 표시 | 9.4 | 문서에 없다 | ux.md 4절. 모양은 소유자 화면 확인표 |
+| 저장 안 된 탭 하나를 닫을 때 확인 창이 뜨는지, 선택지의 문구·순서·기본 단추, 여러 탭을 한꺼번에 닫을 때의 처리 | 9.4 | 문서는 확인 창이 있다는 것과 그 설정만 적는다 | ux.md 2.1절. 모양은 소유자 화면 확인표 |
+| 같은 pane 안에서 탭을 끌어 순서 바꾸기, 새 탭이 들어가는 자리, 고정한 탭의 모양과 닫기 동작이 고정한 탭을 다루는 방식, 파일을 다시 열 때 되살리는 상태 | 9.6 | 문서에 없다 | ux.md 2.1절 |
+| 탭의 높이와 폭, 긴 제목의 줄임, 탭이 넘칠 때의 동작, 이름이 같은 파일의 구분 표시 | 9.8 | 문서에 없다. 치수는 GPL 코드에만 있다(다) | ux.md 9절. 모양은 소유자 화면 확인표 |
+| 팔레트가 검색어를 맞추는 규칙과 점수, 이력이 없을 때의 순서, 검색어가 비었을 때의 목록과 맞는 것이 없을 때의 표시 | 10.2 | 쪽의 소개 글이 "Fuzzy"라고만 적는다 | ux.md 2.1절 |
+| `command_palette::RemoveSelected`가 무엇을 지우는지 | 10.2 | 설명이 비어 있다 | ux.md 2.1절 |
+| 팔레트의 항목 줄에서 키가 보이는 자리와 모양, 설명 글과 아이콘의 유무 | 10.3 | 문서의 글에 없다. 그림은 근거로 쓰지 않는다 | 소유자 화면 확인표 |
+| 열린 팔레트에서 여는 키로 닫히는지, 바깥을 누르면 닫히는지, 실행한 뒤의 포커스, 팔레트에서 `ctrl-enter`(`menu::SecondaryConfirm`)가 하는 일 | 10.4 | 문서에 없다 | ux.md 2.1절, 7.1절 |
 | 쓸 수 없는 동작이 팔레트에서 숨는 일반 규칙, 인자가 필요한 동작이 나오는지 | 10.5 | 문서에는 숨는 예가 하나뿐이다 | ux.md 2.1절이 이미 정한다(동작하는 것만 넣는다) |
-| 사이트의 키 표기의 둘째 값이 Windows 키맵의 값인지 | 8.1 | 문서의 글이 말하지 않는다. 사이트의 스크립트는 그 값을 Linux 키라고 부른다 | 주도 세션. 키맵 파일을 열지 않고는 확인할 수 없다 |
-| 문서 사이트가 어느 Zed 판의 문서인지, v1.28.1의 문서와 다른 곳 | 8.1 | 사이트에 판 표기가 없다. v1.28.1의 문서와 대조하지 않았다 | 주도 세션 |
-| 문서 쪽의 그림과 영상이 보이는 것 | 8.1 | 열지 않았다 | 주도 세션 |
+| 목록의 끝에서 다음으로 가면 처음으로 도는지, 목록이 바뀔 때 선택이 놓이는 자리, 팔레트에서 `tab`·`alt-enter`·`ctrl-alt-enter`·`shift-alt-enter`가 하는 일 | 10.6 | 문서에 없다 | ux.md 2.1절, 7.1절 |
 
 ### 6.2 검증 기록
 
@@ -777,7 +784,7 @@ hbstudio 칸은 ux.md 8절과 8.1절을 요약한 것이다. 다른 근거는 �
 
 합계: 주장 107개 중 supported 98, partly 9, wrong·unsupported·unreachable 0. One 테마 값 표는 별도로 전부 대조해 불일치 0이다. 검증 에이전트도 GPL 크레이트 소스와 PR의 코드 diff는 열지 않았다.
 
-8~11절은 위 표의 검증 대상이 아니다. 2026-11-19에 한 번 조사했고, 쓴 뒤에 키, 설정의 기본값, 동작 이름을 받아 둔 쪽의 원문과 다시 대조했다(8.1절). 별도 검증 에이전트는 거치지 않았다.
+8~11절은 위 표의 검증 대상이 아니다. 2026-11-19와 20에 조사했다. 쓴 뒤에 "Windows 기본 키" 표의 모든 묶음을 키맵 파일과 기계로 대조했고, 글에 적은 줄 번호, 설정의 기본값, 동작 이름을 원문과 다시 대조했다(8.1절). 별도 검증 에이전트는 거치지 않았다.
 
 ### 6.3 주요 출처
 
@@ -791,7 +798,8 @@ hbstudio 칸은 ux.md 8절과 8.1절을 요약한 것이다. 다른 근거는 �
 - https://learn.chatgpt.com/docs/ (extend/mcp, developer-commands, config-file/*, agent-approvals-security, enterprise/managed-configuration)
 - https://docs.github.com/en/copilot/reference/copilot-cli-reference/ (cli-command-reference, cli-config-dir-reference, acp-server)
 - https://lucide.dev/license, https://lucide.dev/guide/
-- 8~11절: Zed 문서 사이트 https://zed.dev/docs/ (2026-11-19에 읽음, 판 표기 없음). 쪽은 llms.txt(색인), getting-started, command-palette, finding-navigating, key-bindings, all-actions, reference/all-settings, visual-customization, tab-switcher, multibuffers, windows-and-projects, project-panel, terminal, debugger, git, troubleshooting, vim, configuring-languages, extensions/languages, languages/markdown, languages/html, migrate/vs-code, migrate/webstorm, development/glossary다. 키 표기를 고르는 방식은 사이트의 스크립트 theme/plugins.js에서 읽었다
+- 8~11절: 위 커밋의 `assets/keymaps/default-windows.json`, `docs/README.md`, `docs/src/`의 all-actions(자리 표시뿐), command-palette, configuring-languages, debugger, development/glossary, extensions/languages, finding-navigating, getting-started, git, key-bindings, languages/html, languages/json, languages/markdown, migrate/vs-code, multibuffers, project-panel, reference/all-settings, tab-switcher, terminal, troubleshooting, vim, visual-customization, windows-and-projects (2026-11-20에 읽음)
+- 8~11절: Zed 문서 사이트 https://zed.dev/docs/ (2026-11-19에 읽음, 판 표기 없음). 근거로 쓴 것은 all-actions 쪽과, 고정 커밋의 문서와 견준 위 22쪽의 Markdown 판이다. 키 표기를 고르는 방식은 사이트의 스크립트 theme/plugins.js에서 읽었다
 
 ## 7. 조사 뒤에 정해진 것
 
@@ -817,444 +825,841 @@ hbstudio 칸은 ux.md 8절과 8.1절을 요약한 것이다. 다른 근거는 �
 
 8~10절은 1단계의 문서 편집기 위젯, 문서 탭, 명령 팔레트를 만들기 전에 더한 절이다(ux.md 12절, `interfaces.md` 3.2절의 계약 46). Zed가 하는 것만 적는다. hbstudio가 어떻게 하는지는 ux.md 2.1절과 4절, 설계 10장이 정한다.
 
-- **근거.** Zed 문서 사이트(https://zed.dev/docs/)의 쪽이다. 2026-11-19에 읽었다. `D:이름`은 `https://zed.dev/docs/이름`이고, 그 뒤의 영어는 그 쪽 안의 제목이다. 사이트의 색인(`D:llms.txt`)이 쪽마다 가리키는 Markdown 판으로 읽었다.
-  - 동작의 이름과 설명은 `D:all-actions`에서 읽었다. 이 쪽은 동작마다 팔레트에 보이는 이름(`editor: move line up`), 한 줄 설명, 키맵 이름(`editor::MoveLineUp`)을 적는다. 키는 적지 않는다. 아래 표에서 출처를 따로 적지 않은 동작 이름은 이 쪽의 것이다.
-  - 설정의 이름과 기본값은 `D:reference/all-settings`에서 읽었다. 아래 표에서 출처를 따로 적지 않은 설정은 이 쪽의 같은 이름의 항목이다. 그 쪽은 적힌 값이 최상위 기본값이고 언어, 플랫폼, 릴리스 채널마다의 덮어쓰기가 값을 바꿀 수 있다고 적는다.
-  - 동작 이름, 설정 이름, 기본값은 사실로 참고한다(1.2절). 설명 문장은 뜻만 옮겼다.
-- **판.** 문서 사이트는 어느 Zed 판의 문서인지 적지 않는다. 이 문서의 기준 판(v1.28.1)의 문서와 대조하지 않았다. `D:reference/all-settings`에서 글꼴 크기 두 항목의 줄 위치가, 이 문서가 v1.28.1에서 인용한 줄 번호(2.6절)와 일정하지 않게 어긋난다. 그래서 사이트는 v1.28.1과 다른 판으로 보인다(확인 필요, 6.1절).
-- **열지 않은 것.** Zed 저장소의 코드와 키맵 파일(`assets/keymaps/`)은 열지 않았다. 문서 쪽이 싣는 그림과 영상도 열지 않았다. Zed를 실행해 보지 않았다.
-- **키의 표기.** 문서가 쓴 대로 소문자와 `-`로 적는다(`ctrl-shift-p`). 키 뒤의 표시는 근거의 종류다.
+- **기준은 고정 커밋이다.** 이 문서의 기준 커밋(v1.28.1)의 자료를 cargo의 git 체크아웃에서 2026-11-20에 읽었다(ADR 0018의 결정 6).
+
+  | 무엇을 | 어디서 | 출처 표기 |
+  |---|---|---|
+  | 키: 어느 키가 어느 문맥에서 어느 동작에 묶여 있는가 | Windows 기본 키맵 `assets/keymaps/default-windows.json` | "Windows 기본 키" 표의 "줄" 칸. 글에서 "키맵 N행"은 `Z:assets/keymaps/default-windows.json:N`이다 |
+  | 동작이 하는 일, 설정의 이름과 기본값 | 문서 `docs/src/`의 Markdown | `Z:docs/src/쪽.md:줄`. 설정 표의 "줄" 칸과 글의 "설정 문서 N행"은 `Z:docs/src/reference/all-settings.md:N`이다 |
+
+  - 그 설정 문서는 적힌 값이 최상위 기본값이고 언어, 플랫폼, 릴리스 채널마다의 덮어쓰기가 값을 바꿀 수 있다고 적는다(설정 문서 16행).
+  - 설정 이름, 기본값, 키 배치는 사실로 참고한다(1.2절). 설명 문장은 뜻만 옮겼다. 키맵 파일의 주석은 옮기지 않았다.
+- **문서 사이트에서만 읽은 것.** 출처가 `D:`로 시작하면 Zed 문서 사이트(https://zed.dev/docs/)에서만 읽은 것이다. `D:이름`은 `https://zed.dev/docs/이름`이고 2026-11-19에 읽었다. 사이트는 어느 판의 문서인지 적지 않는다.
+  - 8~10절에서 사이트에만 기대는 것은 동작의 목록 `D:all-actions`다. 이 쪽은 동작마다 팔레트에 보이는 이름(`editor: move line up`), 한 줄 설명, 키맵 이름(`editor::MoveLineUp`)을 적는다. 고정 커밋의 문서에서 이 쪽은 자리 표시 한 줄뿐이다(`Z:docs/src/all-actions.md:8`).
+  - 8~10절의 표에서 "설명" 칸과 글의 "설명:"은 `D:all-actions`의 한 줄 설명을 옮긴 것이다.
+  - 사이트는 고정 커밋의 문서와 같은 판이 아니다. 8~10절이 인용하는 고정 커밋의 문서 22쪽을 같은 쪽의 사이트 Markdown 판과 견줬다(키 자리, 동작 이름 자리, 코드 블록의 꼬리표는 뺐다). 19쪽은 글이 같았고 세 쪽이 달랐다.
+
+    | 쪽 | 다른 곳 |
+    |---|---|
+    | `reference/all-settings` | `file_finder.prefill_query_from_selection`의 기본값이 고정 커밋에서는 true이고(설정 문서 4663행) 사이트에서는 false다. 사이트에만 있는 것: Git Dates 절, `title_bar.show`, `preferred_line_length`의 설명에 붙은 한 문장 |
+    | `finding-navigating` | 사이트에만 Project Bookmarks 절이 있다 |
+    | `visual-customization` | 사이트에만 title bar의 `show` 줄이 있다 |
+
+    8~10절이 적은 설정의 기본값은 이 다른 곳에 걸리지 않는다.
+- **동작 이름.** 키맵 이름(`editor::MoveLineUp`)으로 적는다. 키맵 파일이 쓰는 이름이다. 팔레트에 보이는 이름은 `editor: move line up` 꼴이다(10.3절).
+- **Windows 기본 키 표.** 8~10절마다 하나다(8.12절, 9.9절, 10.7절). 칸은 묶음(절), 동작, 키, 문맥, 줄이다.
+  - 8~10절에서 Windows 기본 키의 기준은 이 표뿐이다. 설계 10장, ADR 0018, ux.md 12절이 말하는 "참고서의 표"가 8~10절에서 가리키는 것이 이 표다(1.1절).
+  - 문서의 글이 적은 키, 문서 사이트의 키 표기, 문서의 예시 키맵의 키는 표 밖에 적었고 기준이 아니다.
+  - 표는 그 절이 다루는 동작의 묶음만 싣는다. 표에 없는 키가 Zed에서 비어 있다는 뜻이 아니다.
+  - "묶음이 없다"는 그 동작이 `default-windows.json`에 묶여 있지 않다는 뜻이다.
+- **문맥 읽는 법**(`Z:docs/src/key-bindings.md`).
+  - 문맥이 없는 묶음은 언제나 켜져 있다. 문맥이 있으면 그 문맥이 맞을 때만 켜진다(`:50-51`).
+  - 문맥은 나무다. 뿌리는 `Workspace`이고 그 안에 Pane과 Panel이, Pane 안에 Editor가 있다(`:124`).
+  - 식의 문법: `X && Y`, `X || Y`, `!X`, `(X)`. `X > Y`는 조상 가운데 X가 있고 이 층이 Y일 때 맞는다(`:142-145`).
+  - `Editor`는 모든 편집기에 맞는다(문서의 말로는 "including inline inputs"). `Editor && mode == full`은 코드를 편집하는 주 편집기에 맞는다(`:149-150`).
+  - 같은 키가 함께 켜진 여러 묶음에 있을 때의 규칙은 둘이다. 문맥 나무에서 더 아래 층에 맞는 묶음이 이긴다. 같은 층이면 뒤에 정의된 묶음이 이긴다. 문서는 문맥이 없는 묶음이 "나무의 가장 낮은 층에서 맞는다"고 적는다(`:169-172`).
+  - 동작이 조건에 맞지 않으면 넘겨서(propagate) 그 키의 다른 묶음이 돈다. 문서의 예는 `buffer_search::DeployReplace`다(`:282`, 8.7절).
+  - 키 하나는 수식키와 키를 `-`로 잇고, 차례로 누르는 키는 빈칸으로 나눈다(`ctrl-k ctrl-c`)(`:88-97`).
+- **표 밖에 적은 키의 표시.**
 
   | 표시 | 뜻 |
   |---|---|
   | [W] | 문서의 글이 Windows를 이름으로 적은 키다("on Windows/Linux", "Linux/Windows") |
-  | [표기] | 문서 사이트의 키 표기에서 읽은 키다. 표기에는 값이 둘 있고, 사이트는 macOS가 아닌 독자에게 둘째 값을 보인다. 문서의 글은 둘째 값이 Windows 키맵의 값이라고 적지 않는다 |
-  | [예시] | 문서가 사용자 키맵에 넣으라고 든 예시에서 읽은 키다 |
-  | [macOS], [Linux] | 문서의 글이 그 OS만 적은 키다. Windows 키가 아니다 |
-  | 확인하지 못함 | 문서 사이트에서 Windows 키나 그 동작의 설명을 찾지 못했다. 6.1절에 모았다 |
+  | [Linux] | 문서의 글이 Linux를 이름으로 적고 Windows는 적지 않은 키다 |
+  | [예시] | 문서가 사용자 키맵에 넣으라고 든 예시의 키다 |
+  | [사이트 표기] | 문서의 `{#kb 동작}` 자리에 문서 사이트가 macOS가 아닌 독자에게 보이는 키다 |
 
-  - [표기]의 근거: 사이트가 쪽마다 싣는 스크립트(https://zed.dev/docs/theme/plugins.js, 2026-11-19)가 독자의 플랫폼을 보고 두 값 가운데 하나를 고른다. macOS와 iOS에는 첫째 값을, 그 밖(Windows 포함)에는 둘째 값을 보인다. 스크립트는 둘째 값을 Linux 키라고 부른다. 그래서 [표기]의 키는 Linux 키맵의 값일 수 있다(확인 필요).
-  - [W]와 [표기]가 함께 붙은 키는 두 근거의 값이 같았다.
-  - JetBrains 키맵을 고른 독자를 위한 쪽(`D:migrate/webstorm`)의 키는 기본 키맵의 것이 아니다. 기본 키로 쓰지 않았다.
-- **"확인하지 못함".** 0절의 "미확인"과 같다. 사실로 쓰지 않는다. 그 항목은 ux.md가 정하거나 소유자 확인으로 넘어간다(6.1절).
-- **확인한 방법.** 한 번 조사했다. 쓴 뒤에 키, 설정의 기본값, 동작 이름을 받아 둔 쪽의 원문과 다시 대조했다. 6.2절의 검증(별도 검증 에이전트)은 거치지 않았다.
+  - [사이트 표기]의 근거: 고정 커밋의 문서는 키를 `{#kb 동작}`으로 적는 곳이 많다. 문서를 빌드하면 그 자리가 값 둘이 되고 쪽의 스크립트가 독자의 플랫폼에 맞는 값을 보인다(`Z:docs/README.md:64-66`). 사이트의 스크립트(https://zed.dev/docs/theme/plugins.js, 2026-11-19)는 macOS와 iOS가 아니면 둘째 값을 보이고 그 값을 Linux 키라고 부른다. 그래서 Windows 독자가 사이트에서 보는 키는 Windows 키맵의 키가 아닐 수 있다.
+  - 8~10절의 동작 가운데 사이트의 둘째 값이 Windows 키맵과 다른 것은 아래 넷이다. 기준은 키맵이다.
+
+    | 동작 | 사이트의 둘째 값 | Windows 키맵 | 문서의 자리 |
+    |---|---|---|---|
+    | `editor::Format` | `ctrl-shift-i` | `shift-alt-f`(키맵 108행). 키맵에서 `ctrl-shift-i`는 `edit_prediction::ToggleMenu`다(키맵 36행) | `Z:docs/src/languages/markdown.md:31`, `Z:docs/src/languages/html.md:37` |
+    | `editor::FormatSelections` | 묶음 없음 | `ctrl-k ctrl-f`(키맵 561행) | `Z:docs/src/configuring-languages.md:368` |
+    | `menu::Confirm` | `ctrl-enter` | `enter`(키맵 18행). 키맵에서 문맥 없는 `ctrl-enter`는 `menu::SecondaryConfirm`이다(키맵 19행) | `Z:docs/src/tab-switcher.md:35` |
+    | `editor::ToggleComments` | `ctrl-k ctrl-c` | `ctrl-/`와 `ctrl-k ctrl-c` 둘(키맵 562~563행) | `Z:docs/src/extensions/languages.md:31` |
+
+  - 사이트가 키를 보인 나머지 동작(`command_palette::Toggle`, `file_finder::Toggle`, `tab_switcher::Toggle`, `tab_switcher::CloseSelectedItem`, `menu::SelectNext`, `menu::SelectPrevious`, `menu::Cancel`, `search::ToggleCaseSensitive`, `pane::DeploySearch`, `editor::Cancel`)은 둘째 값이 Windows 키맵의 키 가운데 하나와 같았다.
+- **VS Code 이전 안내의 키 표.** `Z:docs/src/migrate/vs-code.md:207-242`의 표 셋은 OS를 적지 않고 `Cmd`, `Opt` 같은 수식키 이름으로 키를 적는다. 예: 탭 닫기 `Cmd + W`, 탭 사이 이동 `Cmd + Opt + Arrow`, 줄 옮기기 `Cmd + Ctrl + Up/Down`, pane 분할 `Cmd + K, Arrow Keys`. 어느 OS의 키인지 표가 말하지 않으므로 이 문서는 그 표의 키를 쓰지 않는다. Windows 키맵의 키와 다른 것이 있다(줄 옮기기는 8.12절, 탭 사이 이동은 9.9절).
+- **열지 않은 것.** 크레이트의 Rust 소스(gpui 계열 밖). `default-windows.json` 밖의 키맵 파일. 고정 커밋의 `docs/theme/`. 문서가 싣는 그림과 영상(근거로 쓰지 않는다). Zed를 실행해 보지 않았다.
+- **"확인하지 못함".** 0절의 "미확인"과 같다. 고정 커밋의 키맵과 문서, 문서 사이트 어디에서도 찾지 못한 것이다. 사실로 쓰지 않는다. 절마다 끝의 "확인하지 못한 것" 항목에 모았고, 같은 것이 6.1절의 표에 있다. 그 항목은 ux.md가 정하거나 소유자 확인으로 넘어간다.
+- **확인한 방법.** 쓴 뒤에 "Windows 기본 키" 표의 모든 묶음(222개)을 키맵 파일과 기계로 대조했다: 줄, 키, 동작, 인자, 문맥. 글에 적은 키맵의 줄, 문서의 줄, 설정의 기본값, 동작 이름도 원문과 다시 대조했다. 6.2절의 검증(별도 검증 에이전트)은 거치지 않았다.
+- **확인하지 못한 것.**
+  - 다른 키맵 파일이 이 문서의 표에 있는 키를 바꾸는지. Windows 키맵 파일은 picker의 미리보기와 동작 메뉴의 묶음이 다른 키맵 파일(`specific-overrides.json`)에 있고, 그 파일이 기본 키맵 뒤에 읽혀 겹치는 묶음을 이긴다고 적는다(키맵 1261~1264행). 그 파일은 열지 않았다.
+  - 같은 키가 함께 켜진 여러 묶음에 있을 때 실제로 도는 동작. 이 문서는 문서의 규칙을 옮겼을 뿐이고 Zed를 실행해 확인하지 않았다.
+  - 문서 사이트가 어느 Zed 판의 문서인지, `D:all-actions`의 설명이 v1.28.1의 것과 같은지.
 
 ### 8.2 캐럿 이동과 선택
 
-동작 이름의 출처는 `D:all-actions`다.
+키는 8.12절의 "캐럿 이동", "선택", "여러 커서", "지우기" 묶음에 있다.
 
-| 단위 | 캐럿을 옮기는 동작 | 선택을 넓히는 동작 | Windows 키(문서) |
-|---|---|---|---|
-| 글자, 위아래 줄 | `editor: move left`, `editor: move right`, `editor: move up`, `editor: move down` | `editor: select left`, `editor: select right`, `editor: select up`, `editor: select down` | 확인하지 못함 |
-| 낱말 | `editor: move to previous word start`, `editor: move to next word end` | `editor: select to previous word start`, `editor: select to next word end` | 확인하지 못함 |
-| 낱말 안의 조각(subword) | `editor: move to previous subword start`, `editor: move to next subword end` | `editor: select to previous subword start`, `editor: select to next subword end` | 확인하지 못함. 기본 키맵에 묶여 있는지도 문서에 없다. JetBrains 키맵은 `alt-left`, `alt-right`, `shift-alt-left`, `shift-alt-right`를 쓴다(`D:key-bindings`, Subword Navigation) |
-| 줄의 처음과 끝 | `editor: move to beginning of line`, `editor: move to end of line` | `editor: select to beginning of line`, `editor: select to end of line` | 확인하지 못함 |
-| 문단 | `editor: move to start of paragraph`, `editor: move to end of paragraph` | `editor: select to start of paragraph`, `editor: select to end of paragraph` | 확인하지 못함 |
-| 화면 한 쪽(page) | `editor: move page up`, `editor: move page down` | `editor: select page up`, `editor: select page down` | 확인하지 못함 |
-| 문서의 처음과 끝 | `editor: move to beginning`, `editor: move to end` | `editor: select to beginning`, `editor: select to end` | 확인하지 못함 |
-| 문서 전체 | 해당 없음 | `editor: select all` | `ctrl-a` [예시] (`D:vim`, Restoring common text editing and Zed keybindings) |
-| 줄 하나 | 해당 없음 | `editor: select line` | 확인하지 못함 |
+| 단위 | 캐럿을 옮기는 동작 | 선택을 넓히는 동작 |
+|---|---|---|
+| 글자, 위아래 줄 | `editor::MoveLeft`, `editor::MoveRight`, `editor::MoveUp`, `editor::MoveDown` | `editor::SelectLeft`, `editor::SelectRight`, `editor::SelectUp`, `editor::SelectDown` |
+| 낱말 | `editor::MoveToPreviousWordStart`, `editor::MoveToNextWordEnd` | `editor::SelectToPreviousWordStart`, `editor::SelectToNextWordEnd` |
+| 낱말 안의 조각(subword) | `editor::MoveToPreviousSubwordStart`, `editor::MoveToNextSubwordEnd` | `editor::SelectToPreviousSubwordStart`, `editor::SelectToNextSubwordEnd` |
+| 줄의 처음과 끝 | `editor::MoveToBeginningOfLine`, `editor::MoveToEndOfLine` | `editor::SelectToBeginningOfLine`, `editor::SelectToEndOfLine` |
+| 문단 | `editor::MoveToStartOfParagraph`, `editor::MoveToEndOfParagraph` | `editor::SelectToStartOfParagraph`, `editor::SelectToEndOfParagraph` |
+| 화면 한 쪽(page) | `editor::MovePageUp`, `editor::MovePageDown` | `editor::SelectPageUp`, `editor::SelectPageDown` |
+| 문서의 처음과 끝 | `editor::MoveToBeginning`, `editor::MoveToEnd` | `editor::SelectToBeginning`, `editor::SelectToEnd` |
+| 문서 전체 | 해당 없음 | `editor::SelectAll` |
+| 줄 하나 | 해당 없음 | `editor::SelectLine` |
 
-- **낱말의 경계.** 낱말 이동은 공백과 문장 부호의 경계에서 멈춘다. subword 이동은 `camelCase`, `PascalCase`, `snake_case` 같은 식별자의 안에서도 멈춘다(`D:key-bindings`, Subword Navigation).
-- **지우기.** `editor: backspace`(캐럿 앞 글자), `editor: delete`(캐럿 뒤 글자), `editor: delete to previous word start`, `editor: delete to next word end`, `editor: delete to beginning of line`, `editor: delete to end of line`. 낱말 지우기의 설명에는 단서가 있다: 공백이 둘 이상 이어진 곳을 만나면 낱말의 끝(뒤로 지울 때는 처음)에 닿기 전에 멈춘다. Windows 키: 확인하지 못함.
-- **구문 단위.** `editor: select larger syntax node`, `editor: select smaller syntax node`. macOS에서 선택 넓히기는 `Opt + Up`이고, 구문 단위 선택은 `Opt + Up/Down`이라고 적혀 있다 [macOS] (`D:migrate/vs-code`, Different Keybindings와 Unique to Zed).
-- **선택의 이력.** `editor: undo selection`, `editor: redo selection`은 마지막 선택 변경을 되돌리고 다시 한다. 편집의 되돌리기(8.8절)와 따로다.
+- 문단 단위의 네 동작은 묶음이 없다.
+- **한 줄 위아래.** `ctrl-up`과 `ctrl-down`은 `editor::LineUp`과 `editor::LineDown`에 묶여 있다. 설명은 "커서를 한 줄 위로(아래로) 옮긴다"이고, `editor::MoveUp`과 `editor::MoveDown`의 설명은 "커서를 위로(아래로) 옮긴다"다.
+- **낱말의 경계.** 낱말 이동은 공백과 문장 부호의 경계에서 멈춘다. subword 이동은 `camelCase`, `PascalCase`, `snake_case` 같은 식별자의 안에서도 멈춘다(`Z:docs/src/key-bindings.md:360`).
+- **지우기.** `editor::Backspace`(캐럿 앞 글자), `editor::Delete`(캐럿 뒤 글자), `editor::DeleteToPreviousWordStart`, `editor::DeleteToNextWordEnd`, `editor::DeleteToPreviousSubwordStart`, `editor::DeleteToNextSubwordEnd`, `editor::DeleteToBeginningOfLine`, `editor::DeleteToEndOfLine`.
+  - 낱말과 subword 지우기의 설명에는 단서가 있다: 공백이 둘 이상 이어진 곳을 만나면 낱말의 끝(뒤로 지울 때는 처음)에 닿기 전에 멈춘다.
+  - 줄의 처음까지, 끝까지 지우는 두 동작은 묶음이 없다.
+- **구문 단위.** `editor::SelectLargerSyntaxNode`, `editor::SelectSmallerSyntaxNode`(다음으로 큰, 작은 구문 마디를 선택한다), `editor::SelectEnclosingSymbol`(둘러싼 심볼을 선택한다), `editor::MoveToEnclosingBracket`(둘러싼 괄호로 커서를 옮긴다).
+- **선택의 이력.** `editor::UndoSelection`, `editor::RedoSelection`은 마지막 선택 변경을 되돌리고 다시 한다. 편집의 되돌리기(8.8절)와 다른 동작이다.
+- **취소.** `escape`는 `editor::Cancel`에 묶여 있다. 설명: 지금 하던 일을 취소한다.
 - **마우스.**
-  - 두 번 누르면 낱말 전체를 선택한다. `double_click_in_multibuffer`의 기본값 `select`의 설명이 "보통 버퍼처럼 낱말 전체를 선택한다"다.
-  - 선택한 글을 끌어서 옮길 수 있다. `drag_and_drop_selection`의 기본값은 `enabled` true, `delay` 300(ms)이다. 그 시간이 지나기 전에 끌면 새 선택이 된다.
-  - 보이는 글 영역의 가장자리 근처를 눌러도 스크롤하지 않는다. `autoscroll_on_clicks`의 기본값이 false다.
-  - 세 번 누르기와 Shift를 누른 채 누르기: 확인하지 못함.
+  - 두 번 누르면 낱말 전체를 선택한다. `double_click_in_multibuffer`의 기본값 `select`의 설명이 "보통 버퍼처럼 낱말 전체를 선택한다"다(설정 문서 966, 970행).
+  - 낱말에 들어가는 문자는 언어마다 정한다. 언어 설정 `word_characters`가 글자가 아닌 어떤 문자를 낱말의 일부로 볼지 정하고, 문서는 그 예로 두 번 눌러 변수를 선택할 때를 든다(`Z:docs/src/extensions/languages.md:334`).
+  - 선택한 글을 끌어서 옮길 수 있다. `drag_and_drop_selection`의 기본값은 `enabled` true, `delay` 300(ms)이다. 그 시간이 지나기 전에 끌면 새 선택이 된다(설정 문서 2272~2280행).
+  - 보이는 글 영역의 가장자리 근처를 눌러도 스크롤하지 않는다. `autoscroll_on_clicks`의 기본값이 false다(설정 문서 507~509행).
 - **여러 커서.** hbstudio에는 없다(ux.md 4절).
-  - `alt`를 누른 채 누르면 커서를 더한다 [W] (`D:multibuffers`, Editing in a multibuffer). `multi_cursor_modifier`의 기본값이 `alt`다.
-  - `ctrl-d`는 커서 아래 낱말의 다음 일치를 선택한다 [W]. 여러 곳을 함께 고치려고 고르는 문맥에서 적은 문장이다. `editor: select all matches`는 `ctrl-shift-l`이다 [W] (같은 곳).
-  - `editor: add selection above`, `editor: add selection below`.
-- **캐럿과 선택의 모양**(`D:reference/all-settings`).
+  - `alt`를 누른 채 누르면 커서를 더한다 [W] (`Z:docs/src/multibuffers.md:23`). `multi_cursor_modifier`의 기본값이 `alt`다(설정 문서 4260행).
+  - 문서의 글은 Windows/Linux에서 `ctrl-d`가 커서 아래 낱말의 다음 일치를 선택하고(`Z:docs/src/multibuffers.md:23`) `ctrl-shift-l`이 `editor::SelectAllMatches`라고 적는다(`:25`) [W]. 둘 다 Windows 키맵과 같다.
+  - `editor::AddSelectionAbove`, `editor::AddSelectionBelow`는 지금 선택의 위, 아래에 커서를 더한다.
+- **캐럿과 선택의 모양.**
 
-  | 설정 | 기본값 | 뜻 |
-  |---|---|---|
-  | `cursor_shape` | `bar` | 세로 막대. 다른 값은 `block`, `underline`, `hollow` |
-  | `cursor_blink` | true | 캐럿이 깜빡인다 |
-  | `cursor_animation.enabled` | false | 캐럿이 옮겨 갈 때의 움직임 |
-  | `rounded_selection` | true | 선택의 모서리를 둥글게 그린다 |
-  | `selection_highlight` | true | 선택한 글과 같은 글을 모두 강조한다 |
-  | `show_whitespaces` | `selection` | 선택 안의 공백 문자를 그린다. 다른 값은 `all`, `none`, `boundary` |
-  | `hide_mouse` | `on_typing_and_action` | 글자를 치거나 키로 동작을 부르면 마우스 포인터를 숨긴다 |
+  | 설정 | 기본값 | 뜻 | 줄 |
+  |---|---|---|---|
+  | `cursor_shape` | `bar` | 세로 막대. 다른 값은 `block`, `underline`, `hollow` | 1347 |
+  | `cursor_blink` | true | 캐럿이 깜빡인다 | 1337 |
+  | `cursor_animation.enabled` | false | 막대와 블록 캐럿이 옮겨 갈 때의 움직임 | 1392 |
+  | `rounded_selection` | true | 선택의 모서리를 둥글게 그린다 | 1321 |
+  | `selection_highlight` | true | 선택한 글과 같은 글을 모두 강조한다 | 1315 |
+  | `show_whitespaces` | `selection` | 공백 문자를 그릴지. 값은 `all`, `selection`, `none`, `boundary`다 | 5333 |
+  | `hide_mouse` | `on_typing_and_action` | 글자를 치거나 키로 동작을 부르면 마우스 포인터를 숨긴다 | 1430 |
 
   색은 최상위 토큰이 아니라 `players[0].cursor`와 `players[0].selection`이다(2.3절).
-- **위치 표시.** 상태 표시줄에 커서 위치 단추가 있고 누르면 줄과 칸으로 가는 입력이 뜬다(`status_bar.cursor_position_button` 기본 true). 줄 표시의 표기는 `line_indicator_format`(기본 `long`)이 정한다. 문서가 든 `long`의 예는 "2 selections, 15 lines, 32 characters"다(`D:visual-customization`, Status Bar).
+- **위치 표시.** 상태 표시줄에 커서 위치 단추가 있고 누르면 줄과 칸으로 가는 입력이 뜬다(`status_bar.cursor_position_button` 기본 true, 설정 문서 2489, 2501행). 줄 표시의 표기는 `line_indicator_format`(기본 `long`, 설정 문서 4108행)이 정한다. 문서가 든 `long`의 예는 "2 selections, 15 lines, 32 characters"다(`Z:docs/src/visual-customization.md:124`).
+- **확인하지 못한 것.**
+  - 세 번 누르기와 Shift를 누른 채 누르기의 선택.
+  - `editor::LineUp`·`editor::LineDown`이 `editor::MoveUp`·`editor::MoveDown`과 어떻게 다른지.
+  - `editor::Cancel`이 취소하는 것(선택이 접히는지 등).
 
 ### 8.3 들여쓰기와 내어쓰기
 
-| 동작 | 문서의 설명 | Windows 키(문서) | 출처 |
-|---|---|---|---|
-| `editor: indent` | 선택한 줄들의 들여쓰기를 늘린다 | 확인하지 못함 | `D:all-actions` |
-| `editor: outdent` | 선택한 줄들의 들여쓰기를 줄인다 | 확인하지 못함 | `D:all-actions` |
-| `editor: tab` | 탭 문자를 넣거나 들여 쓴다 | 확인하지 못함 | `D:all-actions` |
-| `editor: backtab` | 탭 문자를 지우거나 내어 쓴다 | 확인하지 못함 | `D:all-actions` |
-| `editor: auto indent` | 문맥에 맞게 들여쓰기를 고친다 | 확인하지 못함 | `D:all-actions` |
-| `editor: convert indentation to spaces`, `editor: convert indentation to tabs` | 들여쓰기를 공백으로, 탭으로 바꾼다 | 확인하지 못함 | `D:all-actions` |
+키는 8.12절의 "들여쓰기" 묶음에 있다.
 
-- `editor: tab`이 어느 때 탭 문자를 넣고 어느 때 줄을 들여 쓰는지는 문서에 없다. 여러 줄을 선택했을 때의 동작도 없다(확인하지 못함).
-- `editor: tab`과 `editor: backtab`이 Tab 키와 Shift+Tab 키에 묶여 있는지도 문서 사이트는 적지 않는다(확인하지 못함).
-- 문서의 키맵 예시 하나가 `ctrl->`를 `editor::Indent`에 묶는다. 자판 배열을 설명하는 예시이고 기본 키라는 말은 없다(`D:key-bindings`, Non-QWERTY keyboards).
-- 설정(`D:reference/all-settings`). 언어마다 따로 정할 수 있다(`D:configuring-languages`).
+| 동작 | 설명 |
+|---|---|
+| `editor::Indent` | 선택한 줄들의 들여쓰기를 늘린다 |
+| `editor::Outdent` | 선택한 줄들의 들여쓰기를 줄인다 |
+| `editor::Tab` | 탭 문자를 넣거나 들여 쓴다 |
+| `editor::Backtab` | 탭 문자를 지우거나 내어 쓴다 |
+| `editor::AutoIndent` | 문맥에 맞게 들여쓰기를 고친다. 묶음이 없다 |
+| `editor::ConvertIndentationToSpaces`, `editor::ConvertIndentationToTabs` | 들여쓰기를 공백으로, 탭으로 바꾼다. 묶음이 없다 |
 
-  | 설정 | 기본값 | 뜻 |
-  |---|---|---|
-  | `tab_size` | 4 | 탭 문자 하나에 쓰는 공백 수 |
-  | `hard_tabs` | false | 탭 문자로 들여 쓸지, 공백 여러 개로 들여 쓸지 |
-  | `auto_indent` | `syntax_aware` | 칠 때의 자동 들여쓰기. 구문을 보고 맞춘다. `preserve_indent`는 새 줄이 지금 줄의 들여쓰기를 잇고, `none`은 새 줄이 0열에서 시작한다 |
-  | `auto_indent_on_paste` | true | 붙여 넣은 내용의 들여쓰기를 문맥에 맞춘다 |
-  | `indent_guides.enabled` | true | 들여쓰기 안내선. `line_width` 1, `active_line_width` 1, `coloring`은 `fixed` |
+- Tab 키와 Shift+Tab 키는 `Editor` 문맥에서 `editor::Tab`과 `editor::Backtab`에 묶여 있다. 같은 두 키가 더 좁은 문맥에서 완성, 스니펫, 편집 예측의 동작에도 묶여 있다(8.12절의 "같은 키의 다른 묶음").
+- 문서의 키맵 예시 하나가 `ctrl->`를 `editor::Indent`에 묶는다 [예시]. 자판 배열을 설명하는 예시다(`Z:docs/src/key-bindings.md:248`). Windows 키맵의 키와 다르다.
+- 설정. 언어마다 따로 정할 수 있다(`Z:docs/src/configuring-languages.md:17-48`).
+
+  | 설정 | 기본값 | 뜻 | 줄 |
+  |---|---|---|---|
+  | `tab_size` | 4 | 탭 문자 하나에 쓰는 공백 수 | 5447 |
+  | `hard_tabs` | false | 탭 문자로 들여 쓸지, 공백 여러 개로 들여 쓸지 | 3539 |
+  | `auto_indent` | `syntax_aware` | 칠 때의 자동 들여쓰기. 구문을 보고 맞춘다. `preserve_indent`는 새 줄이 지금 줄의 들여쓰기를 잇고, `none`은 새 줄이 0열에서 시작한다 | 298 |
+  | `auto_indent_on_paste` | true | 붙여 넣은 내용의 들여쓰기를 문맥에 맞춘다 | 330 |
+  | `indent_guides.enabled` | true | 들여쓰기 안내선. `line_width` 1, `active_line_width` 1, `coloring`은 `fixed` | 3589~3592 |
+
+- **확인하지 못한 것.** `editor::Tab`이 어느 때 탭 문자를 넣고 어느 때 줄을 들여 쓰는지, 여러 줄을 선택했을 때 무엇을 하는지.
 
 ### 8.4 줄 주석
 
-- **동작.** `editor: toggle comments`는 선택한 줄들의 주석 표시를 켜고 끈다. `editor: toggle block comments`는 선택한 글의 블록 주석 표시를 켜고 끈다(`D:all-actions`).
-- **키.** 문서 사이트의 표기는 macOS가 `cmd-/`, 그 밖이 `ctrl-k ctrl-c`다 [표기] (`D:extensions/languages`, Language Metadata). 이것이 Windows의 기본 키인지, 다른 기본 키가 더 있는지는 문서에 없다(확인하지 못함). JetBrains 키맵에서는 `ctrl-/`다(`D:migrate/webstorm`).
-- **주석의 글머리.** 언어 설정의 `line_comments`(문자열 배열)에서 온다. 문서의 예시 값은 `["# "]`다(`D:extensions/languages`, Language Metadata).
-- **새 줄.** 주석 줄에서 줄을 바꾸면 새 줄도 주석으로 시작한다. `extend_comment_on_newline`의 기본값이 true다.
-- **문서에 없는 것(확인하지 못함).** 선택이 없을 때 어느 줄을 바꾸는가. 주석인 줄과 아닌 줄이 섞인 선택의 결과. 글머리를 넣는 칸(줄의 처음인가, 들여쓰기 뒤인가). 빈 줄의 처리. 켠 뒤의 캐럿 위치.
+- **동작.** `editor::ToggleComments`는 선택한 줄들의 주석 표시를 켜고 끈다. `editor::ToggleBlockComments`는 선택한 글의 블록 주석 표시를 켜고 끈다(설명).
+- **키.** 8.12절의 "주석" 묶음에 있다. Windows 키맵에서 `editor::ToggleComments`는 `ctrl-/`와 `ctrl-k ctrl-c` 두 키에 묶여 있다.
+- **문서의 글.** JSONC를 설명하는 곳이 이렇게 적는다: `cmd-/`(macOS)나 `ctrl-/`(Linux)로 지금 줄이나 선택의 주석을 켜고 끌 수 있다 [Linux] (`Z:docs/src/languages/json.md:24`).
+  - 대상: 이 문장은 대상을 "지금 줄이나 선택"이라고 적는다. 선택이 없을 때의 대상은 지금 줄이다.
+  - 키: 이 문장의 Linux 키 `ctrl-/`는 Windows 키맵의 두 키 가운데 하나다.
+  - 같은 동작에 대해 문서 사이트가 `{#kb editor::ToggleComments}` 자리(`Z:docs/src/extensions/languages.md:31`)에 보인 둘째 값은 `ctrl-k ctrl-c`다 [사이트 표기]. 문서의 글과 사이트의 표기가 적는 키가 서로 다르고, Windows 키맵에는 둘 다 있다.
+- **주석의 글머리.** 언어 설정의 `line_comments`(문자열 배열)에서 온다. 문서의 예시 값은 `["# "]`다(`Z:docs/src/extensions/languages.md:25, 31`).
+- **새 줄.** 주석 줄에서 줄을 바꾸면 새 줄도 주석으로 시작한다. `extend_comment_on_newline`의 기본값이 true다(설정 문서 2435행).
+- **확인하지 못한 것.**
+  - 주석인 줄과 아닌 줄이 섞인 선택의 결과.
+  - 글머리를 넣는 칸(줄의 처음인가, 들여쓰기 뒤인가).
+  - 빈 줄의 처리와 켠 뒤의 캐럿 위치. 두 묶음에 인자 `comment_empty_lines: true`와 `advance_downwards: false`가 붙어 있지만 인자의 뜻은 문서에 없다(8.12절).
 
 ### 8.5 줄 옮기기와 복제
 
-| 동작 | 문서의 설명 | Windows 키(문서) | 출처 |
-|---|---|---|---|
-| `editor: move line up`, `editor: move line down` | 지금 줄을 위로, 아래로 옮긴다 | 확인하지 못함. macOS는 `Cmd + Ctrl + Up/Down`이다 [macOS] | `D:all-actions`. 키는 `D:migrate/vs-code`, Different Keybindings |
-| `editor: duplicate line up`, `editor: duplicate line down` | 지금 줄을 위에, 아래에 복제한다 | 확인하지 못함 | `D:all-actions` |
-| `editor: duplicate selection` | 지금 선택을 복제한다 | 확인하지 못함 | `D:all-actions` |
-| `editor: delete line` | 지금 줄을 지운다 | 확인하지 못함 | `D:all-actions` |
-| `editor: join lines` | 지금 줄을 다음 줄과 잇는다 | 확인하지 못함 | `D:all-actions` |
-| `editor: newline` | 새 줄을 넣고 캐럿을 그리로 옮긴다 | 확인하지 못함 | `D:all-actions` |
-| `editor: newline above`, `editor: newline below` | 지금 줄의 위에, 아래에 새 줄을 넣는다 | 확인하지 못함 | `D:all-actions` |
+키는 8.12절의 "줄" 묶음에 있다.
 
-- 설명은 "지금 줄"만 말한다. 선택이 여러 줄에 걸쳤을 때 그 줄들이 함께 옮겨지거나 복제되는지는 문서에 없다(확인하지 못함).
-- JetBrains 키맵의 줄 복제, 줄 지우기, 줄 옮기기 키가 `D:migrate/webstorm`에 있다. 기본 키맵의 것이 아니다.
+| 동작 | 설명 |
+|---|---|
+| `editor::MoveLineUp`, `editor::MoveLineDown` | 지금 줄을 위로, 아래로 옮긴다 |
+| `editor::DuplicateLineUp`, `editor::DuplicateLineDown` | 지금 줄을 위에, 아래에 복제한다 |
+| `editor::DuplicateSelection` | 지금 선택을 복제한다. 묶음이 없다 |
+| `editor::DeleteLine` | 지금 줄을 지운다 |
+| `editor::JoinLines` | 지금 줄을 다음 줄과 잇는다 |
+| `editor::Newline` | 새 줄을 넣고 캐럿을 그리로 옮긴다 |
+| `editor::NewlineAbove`, `editor::NewlineBelow` | 지금 줄의 위에, 아래에 새 줄을 넣는다 |
+
+- 새 줄의 키는 문맥 `Editor && mode == full`과 `Editor && mode == auto_height`에 서로 다르게 묶여 있다(8.12절).
+- `ctrl-enter`와 `shift-enter`는 뒤쪽의 다른 묶음에도 있다(8.12절의 "같은 키의 다른 묶음").
+- **확인하지 못한 것.**
+  - 선택이 여러 줄에 걸쳤을 때 줄 옮기기, 복제, 지우기가 그 줄들을 함께 다루는지. 설명은 "지금 줄"만 말한다.
+  - `mode == auto_height`인 편집기가 어느 것인지. 문서는 `mode == full`만 설명한다(8.1절).
 
 ### 8.6 클립보드
 
-| 동작 | 문서의 설명 | Windows 키(문서) | 출처 |
-|---|---|---|---|
-| `editor: cut` | 선택한 글을 클립보드로 잘라낸다 | `ctrl-x` [예시] | `D:all-actions`. 키는 `D:vim`, Restoring common text editing and Zed keybindings |
-| `editor: copy` | 선택한 글을 클립보드에 복사한다 | `ctrl-c` [예시] | 위와 같다 |
-| `editor: paste` | 클립보드에서 붙여 넣는다 | `ctrl-v` [W] [예시] | 위와 같다. 그 절의 글이 Linux나 Windows에서 `ctrl+v`로 붙여 넣는다고 적는다 |
+키는 8.12절의 "클립보드" 묶음에 있다. 동작마다 키가 둘씩 묶여 있다.
 
-- **선택이 없을 때.** 잘라내기와 복사가 무엇을 하는지(지금 줄을 다루는지, 아무것도 하지 않는지)는 문서에 없다. 설명은 "선택한 글"만 말한다(확인하지 못함).
-- **붙여넣기.** 붙여 넣은 내용의 들여쓰기를 문맥에 맞춘다(`auto_indent_on_paste` 기본 true). 그 밖의 여러 줄 붙여넣기 규칙(줄 단위로 복사한 것을 붙이는 자리)은 문서에 없다(확인하지 못함).
-- **그 밖의 동작.** `editor: copy and trim`(앞뒤 공백을 떼고 복사), `editor: cut to end of line`, `editor: diff clipboard with selection`. Emacs 방식의 `editor: kill ring cut`, `editor: kill ring yank`가 따로 있다.
-- **가운데 단추.** 가운데 단추 붙여넣기는 Linux 전용이다(`middle_click_paste`, 제목에 "Linux only").
-- **다른 문맥의 같은 키.** 프로젝트 패널의 `ctrl-x`, `ctrl-c`, `ctrl-v` [표기]는 파일을 옮기고 복사하는 다른 동작이다(`D:project-panel`, Cut, Copy, and Paste). 터미널의 복사와 붙여넣기는 Linux/Windows에서 `Ctrl+Shift+C`, `Ctrl+Shift+V`다 [W] (`D:terminal`, Copy and Paste).
+| 동작 | 설명 |
+|---|---|
+| `editor::Cut` | 선택한 글을 클립보드로 잘라낸다 |
+| `editor::Copy` | 선택한 글을 클립보드에 복사한다 |
+| `editor::Paste` | 클립보드에서 붙여 넣는다 |
+
+- **문서의 글.** vim 모드를 설명하는 곳이 Linux나 Windows에서 `ctrl+v`로 붙여 넣고 `ctrl+f`로 찾는다고 적는다 [W] (`Z:docs/src/vim.md:568`). Windows 키맵과 같다.
+- **문서의 예시 키맵.** 같은 곳의 예시(`Z:docs/src/vim.md:574-583`)에서 `ctrl-c`, `ctrl-x`, `ctrl-v`, `ctrl-a`, `ctrl-f`, `ctrl-s`의 줄은 Windows 키맵과 같다 [예시]. `ctrl-y`와 `ctrl-o`의 줄은 다르다(8.8절, 9.2절).
+- **붙여넣기.** 붙여 넣은 내용의 들여쓰기를 문맥에 맞춘다(`auto_indent_on_paste` 기본 true, 설정 문서 330행).
+- **그 밖의 동작.** `editor::CopyAndTrim`(앞뒤 공백을 떼고 복사), `editor::CutToEndOfLine`, `editor::DiffClipboardWithSelection`, Emacs 방식의 `editor::KillRingCut`, `editor::KillRingYank`. 모두 묶음이 없다.
+- **가운데 단추.** 가운데 단추 붙여넣기는 Linux 전용이다(`middle_click_paste`, 설정 문서 4236~4240행).
+- **다른 문맥의 같은 키.**
+  - 프로젝트 패널(문맥 `ProjectPanel`)에서 `ctrl-x`, `ctrl-c`, `ctrl-v`는 `project_panel::Cut`, `project_panel::Copy`, `project_panel::Paste`다(키맵 1017, 1019, 1021행). 파일을 옮기고 복사하는 동작이다(`Z:docs/src/project-panel.md:92-99`).
+  - 터미널(문맥 `Terminal`)에서 복사는 `ctrl-shift-c`와 `ctrl-insert`, 붙여넣기는 `ctrl-v`, `ctrl-shift-v`, `shift-insert`다(키맵 1337~1341행). 문서의 글은 Linux/Windows에서 `Ctrl+Shift+C`, `Ctrl+Shift+V`라고 적는다 [W] (`Z:docs/src/terminal.md:205-208`).
+- **확인하지 못한 것.**
+  - 선택이 없을 때 잘라내기와 복사가 무엇을 하는지(지금 줄을 다루는지, 아무것도 하지 않는지). 설명은 "선택한 글"만 말한다.
+  - 여러 줄 붙여넣기의 자리 규칙(줄 단위로 복사한 것을 붙이는 자리).
 
 ### 8.7 찾기와 바꾸기
 
-문서는 이 막대를 "search bar"라고 부르고, 동작의 이름공간은 `buffer search`와 `search`다. 터미널의 검색도 같은 막대를 쓴다(`D:terminal`, Search).
+문서는 이 막대를 "search bar"라고 부른다(`Z:docs/src/key-bindings.md:282`). 키맵의 문맥 이름은 `BufferSearchBar`이고 동작의 이름공간은 `buffer_search`와 `search`다. 터미널의 검색도 같은 막대를 쓴다(`Z:docs/src/terminal.md:236`). 키는 8.12절의 "찾기" 묶음에 있다.
 
-| 일 | 동작(`D:all-actions`) | Windows 키(문서) |
+| 일 | 동작 | 설명 |
 |---|---|---|
-| 찾기 막대 열기 | `buffer search: deploy` | `ctrl-f` [W] [예시] (`D:vim`, Restoring common text editing and Zed keybindings) |
-| 바꾸기와 함께 열기 | `buffer search: deploy replace` | 확인하지 못함 |
-| 바꾸기 칸 켜고 끄기 | `search: toggle replace` | 확인하지 못함 |
-| 다음 일치, 이전 일치 | `search: select next match`, `search: select previous match` | 확인하지 못함 |
-| 일치를 모두 선택 | `search: select all matches` | 확인하지 못함 |
-| 하나 바꾸기, 모두 바꾸기 | `search: replace next`, `search: replace all` | 확인하지 못함 |
-| 대소문자 구분 | `search: toggle case sensitive` | `alt-c` [표기] (`D:vim`, Regex differences). 그 쪽은 동작 이름 없이 "대소문자 구분을 켜고 끄는 단축키"라고 적는다 |
-| 낱말 단위, 정규식, 선택 안에서만 | `search: toggle whole word`, `search: toggle regex`, `search: toggle selection` | 확인하지 못함 |
-| 검색 방식 돌리기 | `search: cycle mode` | 확인하지 못함 |
-| 앞서 쓴 검색어 | `search: previous history query`, `search: next history query` | 확인하지 못함 |
-| 선택이나 커서 아래 낱말을 검색어로 | `buffer search: use selection for find` | 확인하지 못함 |
-| 닫기 | `buffer search: dismiss` | 확인하지 못함 |
-| 막대에서 편집기로 포커스 | `buffer search: focus editor` | 확인하지 못함 |
+| 찾기 막대 열기 | `buffer_search::Deploy` | 주어진 구성으로 찾기 화면을 연다 |
+| 바꾸기와 함께 열기 | `buffer_search::DeployReplace` | 찾기와 바꾸기 화면을 연다 |
+| 바꾸기 칸 켜고 끄기 | `search::ToggleReplace` | 바꾸기 화면을 켜고 끈다 |
+| 다음 일치, 이전 일치 | `search::SelectNextMatch`, `search::SelectPreviousMatch` | 다음, 이전 일치를 선택한다 |
+| 일치를 모두 선택 | `search::SelectAllMatches` | 일치를 모두 선택한다 |
+| 하나 바꾸기, 모두 바꾸기 | `search::ReplaceNext`, `search::ReplaceAll` | 다음 일치를, 모든 일치를 바꾼다 |
+| 옵션 켜고 끄기 | `search::ToggleCaseSensitive`, `search::ToggleWholeWord`, `search::ToggleRegex`, `search::ToggleSelection` | 대소문자 구분, 낱말 단위, 정규식, 선택 안에서만 찾기 |
+| 검색 방식 돌리기 | `search::CycleMode` | 검색 방식을 차례로 바꾼다. 묶음이 없다 |
+| 앞서 쓴 검색어 | `search::PreviousHistoryQuery`, `search::NextHistoryQuery` | 검색 이력의 이전, 다음 검색어로 간다 |
+| 선택이나 커서 아래 낱말을 검색어로 | `buffer_search::UseSelectionForFind` | 선택이나 커서 아래 낱말을 검색어로 삼는다. 묶음이 없다 |
+| 검색 칸으로 포커스 | `search::FocusSearch` | 검색 입력 칸에 포커스를 둔다 |
+| 막대에서 편집기로 포커스 | `buffer_search::FocusEditor` | 편집기로 포커스를 돌린다 |
+| 닫기 | `buffer_search::Dismiss` | 찾기 막대를 닫는다 |
 
-- `buffer search: deploy replace`는 찾기 막대가 보이지 않을 때만 동작한다. 보일 때는 같은 키의 다른 묶음으로 넘어간다(`D:key-bindings`, Disabling a binding).
-- 기본 옵션(`D:reference/all-settings`의 Search, Search Wrap, Seed Search Query From Cursor, Use Smartcase Search, Editor Scrollbar).
+- **키가 묶인 문맥은 셋이다.**
+  - 편집기(`Editor && mode == full`): 막대를 여는 두 키.
+  - 막대(`BufferSearchBar`): 다음과 이전, 모두 선택, 닫기, 바꾸기 칸, 선택 안에서만, 포커스. 바꾸기의 두 키는 `BufferSearchBar && in_replace > Editor`에, 검색 이력의 두 키는 `BufferSearchBar && !in_replace > Editor`에 있다.
+  - pane(`Pane`): 다음과 이전 일치, 옵션 켜고 끄기, 바꾸기 칸, 모두 선택.
+- `buffer_search::DeployReplace`는 찾기 막대가 보이지 않을 때만 돈다. 보일 때는 넘겨서 그 키의 다른 묶음이 돈다(`Z:docs/src/key-bindings.md:282`). Windows 키맵에서 같은 키가 막대 문맥에서는 `search::ToggleReplace`에 묶여 있다.
+- 문서의 글은 Linux나 Windows에서 `ctrl+f`로 찾는다고 적는다 [W] (`Z:docs/src/vim.md:568`). Windows 키맵과 같다.
+- 기본 옵션.
 
-  | 설정 | 기본값 | 뜻 |
-  |---|---|---|
-  | `search.whole_word`, `search.case_sensitive`, `search.regex` | 모두 false | 새 검색을 열 때 켜 둘 옵션 |
-  | `search.center_on_match` | false | 일치 사이를 옮길 때 커서를 가운데에 둘지 |
-  | `search_wrap` | true | 끄면 파일의 끝에서 처음으로 돌아가지 않는다 |
-  | `seed_search_query_from_cursor` | `always` | 새 검색의 검색어를 커서 아래 낱말로 채운다. `selection`은 선택이 있을 때만 채우고 `never`는 채우지 않는다 |
-  | `use_smartcase_search` | false | 켜면 검색어에 대문자가 있을 때만 대소문자를 구분한다 |
-  | `scrollbar.search_results` | true | 일치한 자리를 스크롤바에 표시한다 |
+  | 설정 | 기본값 | 뜻 | 줄 |
+  |---|---|---|---|
+  | `search.whole_word`, `search.case_sensitive`, `search.regex` | 모두 false | 새 검색을 열 때 켜 둘 옵션 | 5031, 5032, 5034 |
+  | `search.center_on_match` | false | 일치 사이를 옮길 때 커서를 가운데에 둘지 | 5035 |
+  | `search_wrap` | true | 끄면 파일의 끝에서 처음으로 돌아가지 않는다 | 5089 |
+  | `seed_search_query_from_cursor` | `always` | 새 검색의 검색어를 커서 아래 낱말로 채운다. `selection`은 선택이 있을 때만 채우고 `never`는 채우지 않는다 | 5095 |
+  | `use_smartcase_search` | false | 켜면 검색어에 대문자가 있을 때만 대소문자를 구분한다 | 5204 |
+  | `scrollbar.search_results` | true | 일치한 자리를 스크롤바에 표시한다 | 1534 |
 
-- `search.case_sensitive`는 검색뿐 아니라 "다음 일치 선택" 같은 편집기 동작에도 적용된다고 적혀 있다.
-- **정규식.** Rust `regex` 크레이트의 문법이다. 묶음은 `(`와 `)`로 쓰고, 바꿀 글에서 묶음은 `$1`, 전체 일치는 `$0`이다. 대소문자 무시는 `(?i)`로 쓴다(`D:vim`, Regex differences).
+- `search.case_sensitive`는 검색뿐 아니라 "다음 일치 선택" 같은 편집기 동작에도 적용된다(설정 문서 5055~5057행).
+- **정규식.** 묶음은 `(`와 `)`로 쓰고, 바꿀 글에서 묶음은 `$1`, 전체 일치는 `$0`이다. 대소문자 무시는 `(?i)`로 쓴다. 문법은 Rust `regex` 크레이트의 것이다(`Z:docs/src/vim.md:681-688`).
 - **일치의 색.** `search.match_background`, `search.active_match_background`(2.2절).
-- **문서에 없는 것(확인하지 못함).** 막대의 자리와 칸·단추의 배치. 일치 개수의 표시. 일치가 없을 때의 표시. 다음, 이전, 바꾸기, 닫기의 키. 모두 바꾸기가 되돌리기 한 번으로 묶이는지.
-- 프로젝트 전체 검색(`pane: deploy search`, `ctrl-shift-f` [W], `D:multibuffers`, Project search)은 다른 화면이다. 이 절이 다루지 않는다.
+- 프로젝트 전체 검색(`pane::DeploySearch`, `ctrl-shift-f`, 문맥 `Workspace`, 키맵 683행)은 다른 화면이다. 이 절이 다루지 않는다.
+- **확인하지 못한 것.**
+  - 막대의 자리와 칸·단추의 배치, 일치 개수의 표시, 일치가 없을 때의 표시.
+  - 모두 바꾸기가 되돌리기 한 번으로 묶이는지.
+  - 검색어를 칠 때마다 찾는지. 문서가 적은 것은 프로젝트 검색의 `search.search_on_type`뿐이다(설정 문서 5081행).
+  - `search::CycleMode`가 도는 방식들.
+  - 문맥 속성 `in_replace`가 참인 때.
 
 ### 8.8 되돌리기와 다시 하기
 
-- **동작.** `editor: undo`는 마지막 편집을 되돌린다. `editor: redo`는 마지막으로 되돌린 편집을 다시 한다(`D:all-actions`).
-- **편집기에서의 Windows 키: 확인하지 못함.** 문서 사이트가 적은 것은 아래 둘이고, 어느 것도 편집기의 기본 키를 말하지 않는다.
-  - 프로젝트 패널의 파일 작업 되돌리기는 `ctrl-z`, 다시 하기는 `ctrl-shift-z`다 [표기] (`D:project-panel`, Undo and Redo). 패널의 동작(`project panel: undo`, `project panel: redo`)이고 편집기의 동작이 아니다.
-  - vim 쪽의 예시 키맵이 `ctrl-y`를 `editor::Undo`에 묶는다 [예시] (`D:vim`, Restoring common text editing and Zed keybindings). 이 줄이 기본 키를 옮긴 것인지 문서의 잘못인지 알 수 없다. 기본 키로 쓰지 않는다(확인 필요).
-- **선택의 이력.** `editor: undo selection`, `editor: redo selection`은 따로다(8.2절).
-- **문서에 없는 것(확인하지 못함).** 되돌리기 한 번이 묶는 편집의 범위. 저장한 뒤와 탭을 닫았다 다시 연 뒤의 이력. 이력의 상한.
+- **동작.** `editor::Undo`는 마지막 편집을 되돌린다. `editor::Redo`는 마지막으로 되돌린 편집을 다시 한다(설명).
+- **키.** 8.12절의 "이력" 묶음에 있다. Windows 키맵에서 되돌리기는 키가 하나이고 다시 하기는 둘이다.
+- **문서의 예시와 다른 곳.** vim 쪽의 예시 키맵은 `ctrl-y`를 `editor::Undo`에 묶는다 [예시] (`Z:docs/src/vim.md:579`). Windows 키맵에서 `ctrl-y`는 `editor::Redo`다. 기준은 키맵이다.
+- **프로젝트 패널의 되돌리기는 다른 동작이다.** 파일 작업을 되돌리고 다시 하는 `project_panel::Undo`, `project_panel::Redo`가 문맥 `ProjectPanel`에서 `ctrl-z`, `ctrl-shift-z`에 묶여 있다(키맵 1024~1025행, `Z:docs/src/project-panel.md:199-204`). 그 이력은 세션을 넘겨 남지 않는다(`:257`).
+- **선택의 이력.** `editor::UndoSelection`, `editor::RedoSelection`은 다른 동작이다(8.2절).
+- **확인하지 못한 것.**
+  - 되돌리기 한 번이 묶는 편집의 범위.
+  - 저장한 뒤와 탭을 닫았다 다시 연 뒤의 이력.
+  - 이력의 상한.
 
 ### 8.9 줄 번호와 gutter, 현재 줄 강조
 
-- **gutter의 기본값**(`D:reference/all-settings`, Gutter와 Relative Line Numbers).
+- **gutter의 기본값.**
 
-  | 설정 | 기본값 | 뜻 |
-  |---|---|---|
-  | `gutter.line_numbers` | true | 줄 번호 |
-  | `gutter.runnables` | true | 실행 단추 |
-  | `gutter.bookmarks` | true | 책갈피 |
-  | `gutter.breakpoints` | true | breakpoint |
-  | `gutter.folds` | true | 접기 단추 |
-  | `gutter.min_line_number_digits` | 4 | 줄 번호 자리로 미리 잡아 두는 글자 수 |
-  | `gutter.git_gutter_width` | `default` | git 변경 표시의 폭. `default`면 내용 글꼴 크기에 비례한다 |
-  | `relative_line_numbers` | `disabled` | 상대 줄 번호 |
+  | 설정 | 기본값 | 뜻 | 줄 |
+  |---|---|---|---|
+  | `gutter.line_numbers` | true | 줄 번호 | 1406 |
+  | `gutter.runnables` | true | 실행 단추 | 1407 |
+  | `gutter.bookmarks` | true | 책갈피 | 1408 |
+  | `gutter.breakpoints` | true | breakpoint | 1409 |
+  | `gutter.folds` | true | 접기 단추 | 1410 |
+  | `gutter.min_line_number_digits` | 4 | 줄 번호 자리로 미리 잡아 두는 글자 수 | 1411 |
+  | `gutter.git_gutter_width` | `default` | git 변경 표시의 폭. `default`면 내용 글꼴 크기에 비례한다 | 1412 |
+  | `relative_line_numbers` | `disabled` | 상대 줄 번호 | 4807 |
 
-- 켜고 끄는 동작: `editor: toggle line numbers`, `editor: toggle relative line numbers`.
-- breakpoint는 gutter에서 줄 번호 옆을 눌러 건다(`D:debugger`, Breakpoints. 2.11절).
-- git에서 추가, 수정, 삭제한 줄은 gutter의 색 막대로 보인다(`D:git`).
-- **현재 줄 강조.** `current_line_highlight`의 기본값은 `all`이다. 값은 `none`(없음), `gutter`(gutter 쪽만), `line`(글 쪽만), `all`(줄 전체)이다.
+- 켜고 끄는 동작: `editor::ToggleLineNumbers`(키는 8.12절의 "gutter" 묶음), `editor::ToggleRelativeLineNumbers`(묶음이 없다).
+- breakpoint는 gutter에서 줄 번호 옆을 눌러 건다(`Z:docs/src/debugger.md:152`. 2.11절).
+- git에서 추가, 수정, 삭제한 줄은 gutter의 색 막대로 보인다(`Z:docs/src/git.md:56`).
+- **현재 줄 강조.** `current_line_highlight`의 기본값은 `all`이다(설정 문서 1275행). 값은 `none`(없음), `gutter`(gutter 쪽만), `line`(글 쪽만), `all`(줄 전체)이다(설정 문서 1279~1307행).
 - **색.** `editor.gutter.background`, `editor.line_number`, `editor.active_line_number`, `editor.hover_line_number`, `editor.active_line.background`(2.2절, 2.4절).
-- **문서에 없는 것(확인하지 못함).** gutter 안의 칸 순서와 폭. 줄 번호의 정렬. 줄 번호를 눌렀을 때의 동작. 폭과 간격은 (다)다(1.2절).
+- **확인하지 못한 것.**
+  - gutter 안의 칸 순서와 폭, 줄 번호의 정렬. 폭과 간격은 (다)다(1.2절).
+  - 줄 번호를 눌렀을 때의 동작.
 
 ### 8.10 스크롤과 soft wrap
 
-설정의 출처는 `D:reference/all-settings`의 Editor Scrollbar, Scroll Beyond Last Line, Scroll Sensitivity, Sticky Scroll, Minimap, Soft Wrap, Soft Wrap Indent, Preferred Line Length, Show Wrap Guides다.
+| 설정 | 기본값 | 뜻 | 줄 |
+|---|---|---|---|
+| `scrollbar.show` | `auto` | 중요한 정보가 있으면 보이고, 아니면 시스템 설정을 따른다. 다른 값은 `system`, `always`, `never` | 1531 |
+| `scrollbar.axes.horizontal`, `scrollbar.axes.vertical` | true | false면 그 축의 스크롤바를 끈다 | 1539, 1540 |
+| `scrollbar.cursors`, `git_diff`, `search_results`, `selected_text`, `selected_symbol` | true | 스크롤바에 그리는 표시. `scrollbar.diagnostics`는 `all` | 1532~1537 |
+| `scroll_beyond_last_line` | `one_page` | 마지막 줄 뒤로 화면 한 쪽만큼 더 스크롤한다. 다른 값은 `vertical_scroll_margin`, `off` | 4923 |
+| `vertical_scroll_margin` | 3 | 키보드로 스크롤할 때 커서의 위아래에 남기는 줄 수 | 4999 |
+| `horizontal_scroll_margin` | 5 | 마우스로 스크롤할 때 좌우에 남기는 글자 수 | 4989 |
+| `scroll_sensitivity` | 1.0 | 스크롤의 배율. 가로와 세로에 함께 적용된다 | 4959 |
+| `fast_scroll_sensitivity` | 4.0 | `alt`를 누른 채 스크롤할 때의 배율 | 4979 |
+| `mouse_wheel_zoom` | false | Ctrl(macOS에서는 Cmd)을 누른 채 휠을 돌려 편집기의 글꼴 크기를 바꿀지 | 4969 |
+| `sticky_scroll.enabled` | false | 바깥 범위의 줄을 편집기 위쪽에 붙여 둘지 | 5014 |
+| `minimap.show` | `never` | 문서 전체의 축소 보기 | 1760 |
+| `soft_wrap` | `none` | 대체로 줄을 감지 않는다. 설명에 "줄이 너무 길면 예외"라는 단서가 붙어 있다. `editor_width`는 편집기 폭에서, `bounded`는 편집기 폭과 `preferred_line_length` 가운데 작은 쪽에서 감는다 | 5361 |
+| `preferred_line_length` | 80 | soft wrap이 켜진 버퍼에서 감는 칸 | 4721 |
+| `soft_wrap_indent` | `same` | 감긴 줄을 원래 줄의 들여쓰기에 맞춘다. 다른 값은 `none`, `extra_one`, `extra_two` | 5374 |
+| `show_wrap_guides`, `wrap_guides` | true, `[]` | 세로 안내선을 보일지와 그 칸의 목록 | 5387, 5437 |
 
-| 설정 | 기본값 | 뜻 |
-|---|---|---|
-| `scrollbar.show` | `auto` | 중요한 정보가 있으면 보이고, 아니면 시스템 설정을 따른다. 다른 값은 `system`, `always`, `never` |
-| `scrollbar.axes.horizontal`, `scrollbar.axes.vertical` | true | false면 그 축의 스크롤바를 끈다 |
-| `scrollbar.cursors`, `git_diff`, `search_results`, `selected_text`, `selected_symbol` | true | 스크롤바에 그리는 표시. `scrollbar.diagnostics`는 `all` |
-| `scroll_beyond_last_line` | `one_page` | 마지막 줄 뒤로 화면 한 쪽만큼 더 스크롤한다. 다른 값은 `vertical_scroll_margin`, `off` |
-| `vertical_scroll_margin` | 3 | 키보드로 스크롤할 때 커서의 위아래에 남기는 줄 수 |
-| `horizontal_scroll_margin` | 5 | 마우스로 스크롤할 때 좌우에 남기는 글자 수 |
-| `scroll_sensitivity` | 1.0 | 스크롤의 배율. 가로와 세로에 함께 적용된다 |
-| `fast_scroll_sensitivity` | 4.0 | `alt`를 누른 채 스크롤할 때의 배율 |
-| `mouse_wheel_zoom` | false | Ctrl(macOS에서는 Cmd)을 누른 채 휠을 돌려 편집기의 글꼴 크기를 바꿀지 |
-| `sticky_scroll.enabled` | false | 바깥 범위의 줄을 편집기 위쪽에 붙여 둘지 |
-| `minimap.show` | `never` | 문서 전체의 축소 보기 |
-| `soft_wrap` | `none` | 대체로 줄을 감지 않는다. 설명에 "줄이 너무 길면 예외"라는 단서가 붙어 있다. `editor_width`는 편집기 폭에서, `bounded`는 편집기 폭과 `preferred_line_length` 가운데 작은 쪽에서 감는다 |
-| `preferred_line_length` | 80 | soft wrap이 켜진 버퍼에서 감는 칸 |
-| `soft_wrap_indent` | `same` | 감긴 줄을 원래 줄의 들여쓰기에 맞춘다. 다른 값은 `none`, `extra_one`, `extra_two` |
-| `show_wrap_guides`, `wrap_guides` | true, `[]` | 세로 안내선을 보일지와 그 칸의 목록 |
-
-- **스크롤 동작**(`D:all-actions`). `editor: page up`, `editor: page down`은 화면 한 쪽만큼 스크롤한다. `editor: half page up`, `editor: half page down`, `editor: next screen`, `editor: scroll cursor top`, `editor: scroll cursor center`, `editor: scroll cursor bottom`이 있다. `editor: move page up`, `editor: move page down`은 캐럿을 옮긴다(8.2절). Windows 키: 확인하지 못함.
-- **soft wrap 켜고 끄기.** `editor: toggle soft wrap`. macOS는 `Opt + Z`다 [macOS] (`D:migrate/vs-code`, Common Shared Keybindings). Windows 키: 확인하지 못함.
-- **soft wrap의 값 목록은 쪽마다 다르다.** `D:reference/all-settings`는 `none`, `prefer_line`(없어질 값이고 `none`과 같다), `editor_width`, `bounded`를 적는다. `D:visual-customization`의 설정 예시는 주석에 `none`, `editor_width`, `preferred_line_length`, `bounded`를 적는다.
-- 파일마다의 스크롤 위치는 저장된다(3.3절. `D:troubleshooting`, Startup and Workspace Issues).
-- **문서에 없는 것(확인하지 못함).** soft wrap이 `none`이어도 감는 "너무 긴 줄"의 길이. 관성과 부드러운 스크롤. 스크롤바를 끌거나 눌렀을 때의 동작.
+- **스크롤 동작.** `editor::PageUp`, `editor::PageDown`은 화면 한 쪽만큼 스크롤한다(키는 8.12절의 "스크롤과 soft wrap" 묶음). `editor::HalfPageUp`, `editor::HalfPageDown`, `editor::NextScreen`, `editor::ScrollCursorTop`, `editor::ScrollCursorCenter`, `editor::ScrollCursorBottom`은 묶음이 없다. `editor::MovePageUp`, `editor::MovePageDown`은 캐럿을 옮긴다(8.2절).
+- **soft wrap 켜고 끄기.** `editor::ToggleSoftWrap`(키는 8.12절, 문맥 `Editor && mode == full`).
+- **soft wrap의 값 목록은 곳마다 다르다.** 설정 문서의 Soft Wrap 항목은 `none`, `prefer_line`(없어질 값이고 `none`과 같다), `editor_width`, `bounded`를 적는다(설정 문서 5365~5368행). 같은 문서의 Show Wrap Guides 항목(설정 문서 5385행)과 `Z:docs/src/visual-customization.md:231`의 주석은 `preferred_line_length`를 값으로 든다.
+- 파일마다의 스크롤 위치는 저장된다(3.3절. `Z:docs/src/troubleshooting.md:66`).
+- **확인하지 못한 것.**
+  - soft wrap이 `none`이어도 감는 "너무 긴 줄"의 길이.
+  - 관성과 부드러운 스크롤, 스크롤바를 끌거나 눌렀을 때의 동작.
+  - `soft_wrap`의 값 목록 가운데 어느 것이 맞는지.
 
 ### 8.11 입력, 저장할 때의 손질, IME
 
-편집기가 글자를 넣을 때와 저장할 때 Zed가 기본으로 하는 일이다(`D:reference/all-settings`).
+편집기가 글자를 넣을 때와 저장할 때 Zed가 기본으로 하는 일이다.
 
-| 설정 | 기본값 | Zed가 하는 일 |
-|---|---|---|
-| `use_autoclose` | true | 여는 괄호나 따옴표를 치면 닫는 짝을 넣는다 |
-| `use_auto_surround` | true | 글을 선택한 채 여는 괄호나 따옴표를 치면 선택을 감싼다 |
-| `extend_comment_on_newline` | true | 8.4절 |
-| `auto_indent`, `auto_indent_on_paste` | `syntax_aware`, true | 8.3절 |
-| `ensure_final_newline_on_save` | true | 저장할 때 파일 끝의 공백뿐인 줄을 지우고 줄바꿈 하나로 끝나게 한다 |
-| `remove_trailing_whitespace_on_save` | true | 저장할 때 줄 끝의 공백을 지운다 |
-| `format_on_save` | `off` | 저장하기 전에 문서를 정리할지. 몇 언어는 언어별 기본값이 `on`이다 |
-| `line_ending` | `detect` | 있는 줄바꿈을 따른다. 없으면 플랫폼 기본값을 쓰고 Windows에서는 `crlf`다 |
-| `autosave` | `off` | 9.4절 |
+| 설정 | 기본값 | Zed가 하는 일 | 줄 |
+|---|---|---|---|
+| `use_autoclose` | true | 여는 괄호나 따옴표를 치면 닫는 짝을 넣는다 | 2858 |
+| `use_auto_surround` | true | 글을 선택한 채 여는 괄호나 따옴표를 치면 선택을 감싼다 | 5407 |
+| `extend_comment_on_newline` | true | 8.4절 | 2435 |
+| `auto_indent`, `auto_indent_on_paste` | `syntax_aware`, true | 8.3절 | 298, 330 |
+| `ensure_final_newline_on_save` | true | 저장할 때 파일 끝의 공백뿐인 줄을 지우고 줄바꿈 하나로 끝나게 한다 | 2355 |
+| `remove_trailing_whitespace_on_save` | true | 저장할 때 줄 끝의 공백을 지운다 | 4839 |
+| `format_on_save` | `off` | 저장하기 전에 문서를 정리할지. 몇 언어는 언어별 기본값이 `on`이다 | 2683, 2685 |
+| `line_ending` | `detect` | 있는 줄바꿈을 따른다. 없으면 플랫폼 기본값을 쓰고 Windows에서는 `crlf`다 | 2365, 2369 |
+| `autosave` | `off` | 9.4절 | 463 |
 
-- **문서 정리.** `editor: format`은 문서 전체를 정리한다. 키는 `ctrl-shift-i`다 [표기] (`D:languages/markdown`, `D:languages/html`).
-- **읽기 전용.** `read_only_files`(glob 목록, 기본 `[]`)에 맞는 파일은 볼 수만 있다. `workspace: toggle read only file`이 활성 항목의 읽기 전용을 켜고 끈다.
-- **IME.** Zed 문서 사이트에는 IME 조합의 동작을 적은 곳이 없다(확인하지 못함). 가까운 내용은 자판 배열과 키 묶음의 관계뿐이다(`D:key-bindings`, Non-QWERTY keyboards). gpui가 Windows의 IME를 다루는 방식은 Apache-2.0 소스에서 읽은 근거가 `hbs_ui.md`의 "gpui 근거와 확인 범위"에 있다.
+- **문서 정리.** `editor::Format`은 문서 전체를 정리한다. `editor::FormatSelections`는 선택한 글만 정리한다(설명). 키는 8.12절의 "문서 정리" 묶음에 있다. 문서 사이트가 이 두 동작에 보이는 키는 Windows 키맵과 다르다(8.1절).
+- **읽기 전용.** `read_only_files`(glob 목록, 기본 `[]`)에 맞는 파일은 볼 수만 있다(설정 문서 4739~4745행). `workspace::ToggleReadOnlyFile`이 활성 항목의 읽기 전용을 켜고 끈다(설명). 묶음이 없다.
+- **IME.** 가까운 내용은 자판 배열과 키 묶음의 관계뿐이다(`Z:docs/src/key-bindings.md:227-258`). gpui가 Windows의 IME를 다루는 방식은 Apache-2.0 소스에서 읽은 근거가 `hbs_ui.md`의 "gpui 근거와 확인 범위"에 있다.
 - **hbstudio 쪽.** 편집은 건드린 바이트만 바꾸고 "문서 정리"는 요청했을 때만 돈다(ux.md 4절). 파일의 BOM과 줄바꿈 종류는 그대로 둔다(`quality-rules.md` WU-7). 조합 중인 문자열은 값이 아니다(`quality-rules.md` WU-6).
+- **확인하지 못한 것.** IME 조합 중의 동작. 고정 커밋의 문서와 문서 사이트에 IME 조합을 적은 곳이 없다.
+
+### 8.12 Windows 기본 키
+
+`Z:assets/keymaps/default-windows.json`에서 읽었다. 읽는 법은 8.1절에 있다.
+
+- "줄"은 그 파일의 줄이고 "키" 칸과 같은 차례다.
+- 문맥 "없음"은 문맥 없이 정의된 묶음이다.
+- 인자가 붙은 묶음은 동작 뒤에 인자를 적었다.
+- 이 표는 8.2~8.11절이 다루는 동작의 묶음만 싣는다.
+
+| 묶음(절) | 동작 | 키 | 문맥 | 줄 |
+|---|---|---|---|---|
+| 캐럿 이동(8.2) | `editor::MoveLeft` | `left` | `Editor` | 92 |
+| 캐럿 이동(8.2) | `editor::MoveRight` | `right` | `Editor` | 93 |
+| 캐럿 이동(8.2) | `editor::MoveUp` | `up` | `Editor` | 80 |
+| 캐럿 이동(8.2) | `editor::MoveDown` | `down` | `Editor` | 87 |
+| 캐럿 이동(8.2) | `editor::MoveToPreviousWordStart` | `ctrl-left` | `Editor` | 94 |
+| 캐럿 이동(8.2) | `editor::MoveToNextWordEnd` | `ctrl-right` | `Editor` | 95 |
+| 캐럿 이동(8.2) | `editor::MoveToPreviousSubwordStart` | `ctrl-alt-left` | `Editor` | 806 |
+| 캐럿 이동(8.2) | `editor::MoveToNextSubwordEnd` | `ctrl-alt-right` | `Editor` | 807 |
+| 캐럿 이동(8.2) | `editor::MoveToBeginningOfLine`, 인자 `stop_at_soft_wraps: true`, `stop_at_indent: true` | `home` | `Editor` | 86 |
+| 캐럿 이동(8.2) | `editor::MoveToEndOfLine`, 인자 `stop_at_soft_wraps: true` | `end` | `Editor` | 91 |
+| 캐럿 이동(8.2) | `editor::MovePageUp` | `pageup` | `Editor` | 83 |
+| 캐럿 이동(8.2) | `editor::MovePageDown` | `pagedown` | `Editor` | 88 |
+| 캐럿 이동(8.2) | `editor::MoveToBeginning` | `ctrl-home` | `Editor` | 96 |
+| 캐럿 이동(8.2) | `editor::MoveToEnd` | `ctrl-end` | `Editor` | 97 |
+| 캐럿 이동(8.2) | `editor::LineUp` | `ctrl-up` | `Editor` | 81 |
+| 캐럿 이동(8.2) | `editor::LineDown` | `ctrl-down` | `Editor` | 82 |
+| 캐럿 이동(8.2) | `editor::MoveToEnclosingBracket` | `ctrl-shift-\` | `Editor` | 574 |
+| 선택(8.2) | `editor::SelectLeft` | `shift-left` | `Editor` | 100 |
+| 선택(8.2) | `editor::SelectRight` | `shift-right` | `Editor` | 101 |
+| 선택(8.2) | `editor::SelectUp` | `shift-up` | `Editor` | 98 |
+| 선택(8.2) | `editor::SelectDown` | `shift-down` | `Editor` | 99 |
+| 선택(8.2) | `editor::SelectToPreviousWordStart` | `ctrl-shift-left` | `Editor` | 102 |
+| 선택(8.2) | `editor::SelectToNextWordEnd` | `ctrl-shift-right` | `Editor` | 103 |
+| 선택(8.2) | `editor::SelectToPreviousSubwordStart` | `ctrl-shift-alt-left` | `Editor` | 808 |
+| 선택(8.2) | `editor::SelectToNextSubwordEnd` | `ctrl-shift-alt-right` | `Editor` | 809 |
+| 선택(8.2) | `editor::SelectToBeginningOfLine`, 인자 `stop_at_soft_wraps: true`, `stop_at_indent: true` | `shift-home` | `Editor` | 110 |
+| 선택(8.2) | `editor::SelectToEndOfLine`, 인자 `stop_at_soft_wraps: true` | `shift-end` | `Editor` | 111 |
+| 선택(8.2) | `editor::SelectPageUp` | `shift-pageup` | `Editor` | 85 |
+| 선택(8.2) | `editor::SelectPageDown` | `shift-pagedown` | `Editor` | 90 |
+| 선택(8.2) | `editor::SelectToBeginning` | `ctrl-shift-home` | `Editor` | 104 |
+| 선택(8.2) | `editor::SelectToEnd` | `ctrl-shift-end` | `Editor` | 105 |
+| 선택(8.2) | `editor::SelectAll` | `ctrl-a` | `Editor` | 106 |
+| 선택(8.2) | `editor::SelectLine` | `ctrl-l` | `Editor` | 107 |
+| 선택(8.2) | `editor::SelectLargerSyntaxNode` | `shift-alt-right` | `Editor` | 551 |
+| 선택(8.2) | `editor::SelectSmallerSyntaxNode` | `shift-alt-left` | `Editor` | 552 |
+| 선택(8.2) | `editor::SelectEnclosingSymbol` | `shift-alt-e` | `Editor && mode == full` | 140 |
+| 선택(8.2) | `editor::UndoSelection` | `ctrl-u` | `Editor` | 799 |
+| 선택(8.2) | `editor::RedoSelection` | `ctrl-shift-u` | `Editor` | 800 |
+| 선택(8.2) | `editor::Cancel` | `escape` | `Editor` | 61 |
+| 여러 커서(8.2) | `editor::AddSelectionAbove`, 인자 `skip_soft_wrap: true` | `ctrl-alt-up` | `Editor` | 544 |
+| 여러 커서(8.2) | `editor::AddSelectionBelow`, 인자 `skip_soft_wrap: true` | `ctrl-alt-down` | `Editor` | 545 |
+| 여러 커서(8.2) | `editor::SelectNext`, 인자 `replace_newest: false` | `ctrl-d`, `ctrl-f3` | `Editor` | 555, 556 |
+| 여러 커서(8.2) | `editor::SelectNext`, 인자 `replace_newest: true` | `ctrl-k ctrl-d` | `Editor` | 557 |
+| 여러 커서(8.2) | `editor::SelectPrevious`, 인자 `replace_newest: false` | `ctrl-shift-f3` | `Editor` | 558 |
+| 여러 커서(8.2) | `editor::SelectAllMatches` | `ctrl-shift-l`, `ctrl-f2` | `Editor` | 553, 554 |
+| 지우기(8.2) | `editor::Backspace` | `backspace`, `shift-backspace` | `Editor` | 63, 62 |
+| 지우기(8.2) | `editor::Delete` | `delete` | `Editor` | 64 |
+| 지우기(8.2) | `editor::DeleteToPreviousWordStart`, 인자 `ignore_newlines: false`, `ignore_brackets: false` | `ctrl-backspace` | `Editor` | 69 |
+| 지우기(8.2) | `editor::DeleteToNextWordEnd`, 인자 `ignore_newlines: false`, `ignore_brackets: false` | `ctrl-delete` | `Editor` | 70 |
+| 지우기(8.2) | `editor::DeleteToPreviousSubwordStart` | `ctrl-alt-backspace`, `shift-alt-h` | `Editor` | 802, 803 |
+| 지우기(8.2) | `editor::DeleteToNextSubwordEnd` | `ctrl-alt-delete`, `shift-alt-d` | `Editor` | 804, 805 |
+| 들여쓰기(8.3) | `editor::Tab` | `tab` | `Editor` | 65 |
+| 들여쓰기(8.3) | `editor::Backtab` | `shift-tab` | `Editor` | 66 |
+| 들여쓰기(8.3) | `editor::Indent` | `ctrl-]` | `Editor` | 543 |
+| 들여쓰기(8.3) | `editor::Outdent` | `ctrl-[` | `Editor` | 542 |
+| 주석(8.4) | `editor::ToggleComments`, 인자 `advance_downwards: false`, `comment_empty_lines: true` | `ctrl-/`, `ctrl-k ctrl-c` | `Editor` | 562, 563 |
+| 주석(8.4) | `editor::ToggleBlockComments` | `ctrl-k ctrl-/`, `shift-alt-a` | `Editor` | 564, 565 |
+| 줄(8.5) | `editor::MoveLineUp` | `alt-up` | `Editor` | 547 |
+| 줄(8.5) | `editor::MoveLineDown` | `alt-down` | `Editor` | 548 |
+| 줄(8.5) | `editor::DuplicateLineUp` | `shift-alt-up` | `Editor` | 549 |
+| 줄(8.5) | `editor::DuplicateLineDown` | `shift-alt-down` | `Editor` | 550 |
+| 줄(8.5) | `editor::DeleteLine` | `ctrl-shift-k` | `Editor` | 546 |
+| 줄(8.5) | `editor::JoinLines` | `ctrl-shift-j` | `Editor` | 801 |
+| 줄(8.5) | `editor::Newline` | `enter`, `shift-enter` | `Editor && mode == full` | 132, 131 |
+| 줄(8.5) | `editor::NewlineBelow` | `ctrl-enter` | `Editor && mode == full` | 133 |
+| 줄(8.5) | `editor::NewlineAbove` | `ctrl-shift-enter` | `Editor && mode == full` | 134 |
+| 줄(8.5) | `editor::Newline` | `ctrl-enter`, `shift-enter` | `Editor && mode == auto_height` | 166, 167 |
+| 줄(8.5) | `editor::NewlineBelow` | `ctrl-shift-enter` | `Editor && mode == auto_height` | 168 |
+| 클립보드(8.6) | `editor::Cut` | `ctrl-x`, `shift-delete` | `Editor` | 72, 71 |
+| 클립보드(8.6) | `editor::Copy` | `ctrl-c`, `ctrl-insert` | `Editor` | 74, 73 |
+| 클립보드(8.6) | `editor::Paste` | `ctrl-v`, `shift-insert` | `Editor` | 76, 75 |
+| 찾기(8.7) | `buffer_search::Deploy` | `ctrl-f` | `Editor && mode == full` | 137 |
+| 찾기(8.7) | `buffer_search::DeployReplace` | `ctrl-h` | `Editor && mode == full` | 138 |
+| 찾기(8.7) | `buffer_search::Dismiss` | `escape` | `BufferSearchBar` | 412 |
+| 찾기(8.7) | `buffer_search::FocusEditor` | `tab` | `BufferSearchBar` | 413 |
+| 찾기(8.7) | `search::SelectNextMatch` | `enter` | `BufferSearchBar` | 414 |
+| 찾기(8.7) | `search::SelectPreviousMatch` | `shift-enter` | `BufferSearchBar` | 415 |
+| 찾기(8.7) | `editor::ToggleFoldAll` | `ctrl-shift-enter` | `BufferSearchBar` | 416 |
+| 찾기(8.7) | `search::SelectAllMatches` | `alt-enter` | `BufferSearchBar` | 417 |
+| 찾기(8.7) | `search::FocusSearch` | `ctrl-f` | `BufferSearchBar` | 418 |
+| 찾기(8.7) | `search::ToggleReplace` | `ctrl-h` | `BufferSearchBar` | 419 |
+| 찾기(8.7) | `search::ToggleSelection` | `ctrl-l` | `BufferSearchBar` | 420 |
+| 찾기(8.7) | `text_finder::Toggle` | `ctrl-alt-f` | `BufferSearchBar` | 421 |
+| 찾기(8.7) | `search::ReplaceNext` | `enter` | `BufferSearchBar && in_replace > Editor` | 428 |
+| 찾기(8.7) | `search::ReplaceAll` | `ctrl-enter` | `BufferSearchBar && in_replace > Editor` | 429 |
+| 찾기(8.7) | `editor::Newline` | `ctrl-enter` | `BufferSearchBar && !in_replace > Editor` | 436 |
+| 찾기(8.7) | `search::SelectPreviousMatch` | `shift-enter` | `BufferSearchBar && !in_replace > Editor` | 437 |
+| 찾기(8.7) | `search::PreviousHistoryQuery` | `up` | `BufferSearchBar && !in_replace > Editor` | 443 |
+| 찾기(8.7) | `search::NextHistoryQuery` | `down` | `BufferSearchBar && !in_replace > Editor` | 444 |
+| 찾기(8.7) | `search::SelectNextMatch` | `f3` | `Pane` | 522 |
+| 찾기(8.7) | `search::SelectPreviousMatch` | `shift-f3` | `Pane` | 523 |
+| 찾기(8.7) | `search::ToggleReplace` | `shift-alt-h` | `Pane` | 525 |
+| 찾기(8.7) | `search::ToggleSelection` | `alt-l` | `Pane` | 526 |
+| 찾기(8.7) | `search::SelectAllMatches` | `alt-enter` | `Pane` | 527 |
+| 찾기(8.7) | `search::ToggleCaseSensitive` | `alt-c` | `Pane` | 528 |
+| 찾기(8.7) | `search::ToggleWholeWord` | `alt-w` | `Pane` | 529 |
+| 찾기(8.7) | `search::ToggleRegex` | `alt-r` | `Pane` | 532 |
+| 이력(8.8) | `editor::Undo` | `ctrl-z` | `Editor` | 77 |
+| 이력(8.8) | `editor::Redo` | `ctrl-y`, `ctrl-shift-z` | `Editor` | 78, 79 |
+| gutter(8.9) | `editor::ToggleLineNumbers` | `ctrl-;` | `Editor` | 113 |
+| 스크롤과 soft wrap(8.10) | `editor::PageUp` | `alt-pageup` | `Editor` | 84 |
+| 스크롤과 soft wrap(8.10) | `editor::PageDown` | `alt-pagedown` | `Editor` | 89 |
+| 스크롤과 soft wrap(8.10) | `editor::ToggleSoftWrap` | `ctrl-k ctrl-z`, `ctrl-k z` | `Editor && mode == full` | 135, 136 |
+| 문서 정리(8.11) | `editor::Format` | `shift-alt-f` | `Editor` | 108 |
+| 문서 정리(8.11) | `editor::FormatSelections` | `ctrl-k ctrl-f` | `Editor` | 561 |
+
+- **같은 키의 다른 묶음.** 표의 키 가운데 다른 동작에도 묶인 것이다. 어느 것이 도는지는 8.1절의 규칙을 따른다.
+  - 표 안에서 둘 이상의 문맥에 있는 키: `enter`, `shift-enter`, `ctrl-enter`, `ctrl-shift-enter`, `alt-enter`, `escape`, `tab`, `up`, `down`, `ctrl-f`, `ctrl-h`, `ctrl-l`, `shift-alt-h`.
+  - 문맥 없는 묶음: `up`, `down`, `home`, `end`, `pageup`, `pagedown`, `shift-pageup`, `shift-pagedown`, `tab`, `shift-tab`, `enter`, `ctrl-enter`, `alt-enter`, `escape`, `ctrl-c`는 목록 동작(`menu::…`, `picker::…`)에도 묶여 있다(10.7절).
+  - `tab`: `editor::ComposeCompletion`(문맥 `Editor && showing_completions`, 키맵 844행), `editor::NextSnippetTabstop`(`Editor && in_snippet && has_next_tabstop && !showing_completions`, 키맵 851행), `editor::AcceptEditPrediction`(`Editor && edit_prediction && edit_prediction_mode == eager && !showing_completions`, 키맵 879행).
+  - `shift-tab`: `editor::PreviousSnippetTabstop`(`Editor && in_snippet && has_previous_tabstop && !showing_completions`, 키맵 858행).
+  - `enter`: `editor::ConfirmRename`(`Editor && renaming`, 키맵 828행), `menu::Confirm`(`Editor && inline_input`, 키맵 835행), `editor::ConfirmCompletion`(`Editor && showing_completions`, 키맵 842행), `editor::ConfirmCodeAction`(`Editor && showing_code_actions`, 키맵 886행).
+  - `up`, `down`, `pageup`, `pagedown`: `editor::ContextMenuPrevious`, `editor::ContextMenuNext`, `editor::ContextMenuFirst`, `editor::ContextMenuLast`(`Editor && (showing_code_actions || showing_completions)`, 키맵 894, 896, 897, 898행).
+  - `ctrl-enter`, `shift-enter`, `alt-enter`: `assistant::InlineAssist`, `editor::ExpandExcerpts`, `editor::OpenExcerpts`(`!AcpThread > Editor && mode == full`, 키맵 960, 955, 954행). `alt-enter`는 `editor::OpenSelectionsInMultibuffer`에도 묶여 있다(`Editor && mode == full`, 키맵 143행).
+- **이 표에 없는 `Editor` 문맥의 묶음.** 접기, 완성과 코드 동작, 정의로 가기 같은 언어 서버 동작, 진단, git, 편집 예측과 AI, 디버거(2.11절), `editor::Rewrap`, 문맥 메뉴(`editor::OpenContextMenu`)의 묶음은 8절이 다루지 않아 싣지 않았다. 키맵 58~161, 539~632, 796~963행에 있다.
+- **확인하지 못한 것.** 묶음에 붙은 인자의 뜻: `stop_at_soft_wraps`, `stop_at_indent`, `ignore_newlines`, `ignore_brackets`, `skip_soft_wrap`, `replace_newest`, `advance_downwards`, `comment_empty_lines`. 문서는 인자가 있는 동작을 묶는 문법만 적는다(`Z:docs/src/key-bindings.md:165`).
 
 ## 9. 문서 탭 기준 (탭과 pane)
 
-출처 표기와 키의 표시는 8.1절과 같다.
+근거, 출처 표기, 키의 표시는 8.1절과 같다.
 
 ### 9.1 낱말
 
 | 낱말 | Zed의 뜻 | 출처 |
 |---|---|---|
-| Center | 창의 가운데. 여러 pane으로 나뉜다 | `D:development/glossary`, Zed UI |
-| Pane | Center 안에서 항목을 놓는 영역. 항목은 편집기, multibuffer, 터미널 같은 것이다 | 위와 같다 |
-| Dock | 열고 숨길 수 있는 영역. left, right, bottom 셋까지 열린다. Panel을 담고 Pane은 담지 않는다 | 위와 같다 |
-| Buffer | 파일의 메모리 안 표현 | `D:development/glossary`, Editor |
-| 탭 | 열린 버퍼는 위쪽에 탭으로 보인다. 동작 이름은 탭에 놓인 것을 item이라고 부른다(`pane: close active item`) | `D:migrate/vs-code`, Open or Create a Project. `D:all-actions` |
+| Center | 창의 가운데. 여러 pane으로 나뉜다 | `Z:docs/src/development/glossary.md:82` |
+| Pane | Center 안에서 항목을 놓는 영역. 항목은 편집기, multibuffer, 터미널 같은 것이다 | `:83` |
+| Dock | 열고 숨길 수 있는 영역. left, right, bottom 셋까지 열린다. Panel을 담고 Pane은 담지 않는다 | `:85` |
+| Editor | 글을 편집하는 부품. 한 줄 입력을 포함해 Zed의 편집할 수 있는 면 대부분이 Editor다 | `:100` |
+| Buffer | 파일의 메모리 안 표현 | `:103` |
+| 탭 | 열린 버퍼는 위쪽에 탭으로 보인다. 동작 이름은 탭에 놓인 것을 item이라고 부른다(`pane::CloseActiveItem`) | `Z:docs/src/migrate/vs-code.md:200` |
+| dirty | 저장 안 된 변경이 있는 파일 | 설정 문서 745행 |
+
+키맵의 문맥 이름은 `Workspace`, `Pane`, `TabSwitcher`다(9.9절).
 
 ### 9.2 탭 열기와 닫기
 
-| 일 | 동작(`D:all-actions`) | Windows 키(문서) | 키의 출처 |
-|---|---|---|---|
-| 새 빈 문서 | `workspace: new file` | 확인하지 못함. Linux에서는 `ctrl-n`이 새 탭을 만든다 [Linux] | `D:key-bindings`, Forward keys to terminal |
-| 파일이나 폴더 열기 | `workspace: open` | `ctrl-o` [W] [예시] | `D:getting-started`, 1. Open a Project. `D:vim`, Restoring common text editing and Zed keybindings |
-| 파일 찾기로 열기 | `file finder: toggle` | `ctrl-p` [W] [표기] | `D:getting-started`, 2. Learn the Essential Commands. `D:finding-navigating`, File Finder |
-| 지금 탭 닫기 | `pane: close active item` | 확인하지 못함. macOS는 `Cmd + W`다 [macOS] | `D:migrate/vs-code`, Common Shared Keybindings |
-| 여러 탭 닫기 | `pane: close other items`, `pane: close items to the left`, `pane: close items to the right`, `pane: close all items`, `pane: close clean items` | 확인하지 못함 | 문서에 없다 |
+키는 9.9절의 "열기", "닫기" 묶음에 있다.
 
-- **닫기 단추.** 탭에 포인터를 올리면 보인다(`tabs.show_close_button` 기본 `hover`. 다른 값은 `always`, `hidden`). 탭의 오른쪽에 있다(`tabs.close_position` 기본 `right`).
-- **닫은 뒤 활성이 되는 탭.** 바로 전에 열려 있던 탭이다(`tabs.activate_on_close` 기본 `history`). `neighbour`는 오른쪽 이웃, `left_neighbour`는 왼쪽 이웃이다.
-- **탭이 없는 창에서 닫기.** `when_closing_with_no_tabs`의 기본값은 `platform_default`다. Windows에서 그것이 창을 닫는 것인지는 문서에 없다(확인하지 못함).
-- **탭 수의 상한.** 없다(`max_tabs` 기본 `null`).
-- **열린 파일이 디스크에서 지워지면.** 탭은 남고 제목에 취소선이 그어진다(`close_on_file_delete` 기본 false). 그 설정을 켜도 저장 안 된 변경이 있는 탭은 닫지 않는다.
-- **이미 열린 파일을 다시 열 때.** `reveal_if_open`의 기본값은 false다. 켜면 활성 pane에 열지 않고 그 파일이 열려 있는 pane을 드러낸다.
-- **탭의 메뉴.** 탭을 오른쪽 단추로 누르면 메뉴가 뜬다. `D:git`이 적은 항목은 "View File History"다. 같은 쪽은 탭에서 "Open File Permalink"와 "Copy File Permalink"도 쓸 수 있다고 적는다. 항목 전체는 문서에 없다(확인하지 못함).
-- **빈 pane.** 가운데 pane이 비면 환영 쪽이 보이고, 다른 pane이 비면 보통의 빈 상태가 보인다(`D:getting-started`, Welcome Page).
+| 일 | 동작 | 설명 |
+|---|---|---|
+| 새 빈 문서 | `workspace::NewFile` | 새 파일을 만든다 |
+| 파일이나 폴더 열기 | `workspace::Open`, `workspace::OpenFiles` | 파일이나 폴더를 연다. 파일 여럿을 연다 |
+| 파일 찾기로 열기 | `file_finder::Toggle` | 파일 찾기를 켜고 끈다 |
+| 지금 탭 닫기 | `pane::CloseActiveItem` | pane의 활성 항목을 닫는다 |
+| 여러 탭 닫기 | `pane::CloseOtherItems`, `pane::CloseItemsToTheLeft`, `pane::CloseItemsToTheRight`, `pane::CloseAllItems`, `pane::CloseCleanItems` | 활성이 아닌 항목 모두, 왼쪽 모두, 오른쪽 모두, 모두, 저장 안 된 변경이 없는 항목 모두를 닫는다 |
+| pane까지 닫기 | `workspace::CloseInactiveTabsAndPanes`, `workspace::CloseAllItemsAndPanes` | 활성이 아닌 탭과 pane을 모두 닫는다. 모든 항목과 pane을 닫는다 |
+| 창 닫기, 끝내기 | `workspace::CloseWindow`, `zed::Quit` | 지금 창을 닫는다. 앱을 끝낸다 |
+
+- **열기의 키가 문서의 글과 다르다.** 문서의 글은 Linux/Windows에서 `Ctrl+O`로 폴더를 연다고 적는다 [W] (`Z:docs/src/getting-started.md:28`). vim 쪽의 예시 키맵도 `ctrl-o`를 `workspace::Open`에 묶는다 [예시] (`Z:docs/src/vim.md:581`). Windows 키맵에서는 `ctrl-o`가 `workspace::OpenFiles`이고 `workspace::Open`은 `ctrl-k ctrl-o`다. 기준은 키맵이다.
+- **새 문서.** 문서의 글은 Linux에서 `ctrl-n`이 새 탭을 만든다고 적는다 [Linux] (`Z:docs/src/key-bindings.md:342`). Windows 키맵도 `ctrl-n`을 `workspace::NewFile`에 묶는다. 같은 키가 다른 문맥에서는 다른 동작이다: 프로젝트 패널에서 `project_panel::NewFile`(키맵 1015행), 터미널에서 `workspace::NewTerminal`(키맵 1348행), 에이전트 패널에서 `agent::NewThread`(키맵 222행), 문맥 없는 묶음에서 `menu::SelectNext`(10.7절).
+- **파일 찾기.** 문서의 글도 Linux/Windows에서 `Ctrl+P`라고 적는다 [W] (`Z:docs/src/getting-started.md:37`).
+- **닫기 단추.** 탭에 포인터를 올리면 보인다(`tabs.show_close_button` 기본 `hover`. 다른 값은 `always`, `hidden`. 설정 문서 2059, 2151~2176행). 탭의 오른쪽에 있다(`tabs.close_position` 기본 `right`, 설정 문서 2055행).
+- **닫은 뒤 활성이 되는 탭.** 바로 전에 열려 있던 탭이다(`tabs.activate_on_close` 기본 `history`, 설정 문서 2058행). `neighbour`는 오른쪽 이웃, `left_neighbour`는 왼쪽 이웃이다(설정 문서 2113~2138행).
+- **탭이 없는 창에서 닫기.** `when_closing_with_no_tabs`의 기본값은 `platform_default`다(설정 문서 6572행). 다른 값은 `close_window`, `keep_window_open`이다(설정 문서 6584~6596행).
+- **탭 수의 상한.** 없다(`max_tabs` 기본 `null`, 설정 문서 4230행).
+- **열린 파일이 디스크에서 지워지면.** 탭은 남고 제목에 취소선이 그어진다(`close_on_file_delete` 기본 false, 설정 문서 737, 743행). 그 설정을 켜도 저장 안 된 변경이 있는 탭은 닫지 않는다(설정 문서 745행).
+- **이미 열린 파일을 다시 열 때.** `reveal_if_open`의 기본값은 false다(설정 문서 4863행). 켜면 활성 pane에 열지 않고 그 파일이 열려 있는 pane을 드러낸다(설정 문서 4861행).
+- **탭의 메뉴.** 탭을 오른쪽 단추로 누르면 메뉴가 뜬다. 문서가 적은 항목은 "View File History"다(`Z:docs/src/git.md:119`). 탭에서 "Open File Permalink"와 "Copy File Permalink"도 쓸 수 있다(`:383`).
+- **빈 pane.** 가운데 pane이 비면 환영 쪽이 보이고, 다른 pane이 비면 보통의 빈 상태가 보인다(`Z:docs/src/getting-started.md:16`).
 - 파일 찾기 화면의 절은 이 문서에 아직 없다. 설정 창을 닫는 키는 3.2절에 있고 다른 문맥이다.
+- **확인하지 못한 것.**
+  - `ctrl-o`(`workspace::OpenFiles`)로 폴더를 열 수 있는지. 설명은 "파일 여럿을 연다"다.
+  - `when_closing_with_no_tabs`의 `platform_default`가 Windows에서 창을 닫는 것인지.
+  - 탭 메뉴의 항목 전체.
 
 ### 9.3 탭 전환
 
-| 일 | 동작(`D:all-actions`) | Windows 키(문서) | 키의 출처 |
-|---|---|---|---|
-| 다음 탭, 이전 탭 | `pane: activate next item`, `pane: activate previous item` | 확인하지 못함. macOS는 `Cmd + Opt + Arrow`다 [macOS] | `D:migrate/vs-code`, Common Shared Keybindings |
-| 번호로 고르기, 마지막 탭 | `pane: activate item`, `pane: activate last item` | 확인하지 못함 | 문서에 없다 |
-| 탭 전환기 | `tab switcher: toggle` | `ctrl-tab` [표기] | `D:tab-switcher` |
-| 위치 이력의 앞뒤 | `pane: go back`, `pane: go forward` | 확인하지 못함 | 문서에 없다 |
+키는 9.9절의 "전환" 묶음에 있다.
 
-탭 전환기(`D:tab-switcher`):
+| 일 | 동작 | 설명 |
+|---|---|---|
+| 다음 탭, 이전 탭 | `pane::ActivateNextItem`, `pane::ActivatePreviousItem` | pane의 다음, 이전 항목을 활성으로 한다 |
+| 번호로 고르기, 마지막 탭 | `pane::ActivateItem`, `pane::ActivateLastItem` | 번호로 정한 항목을, 마지막 항목을 활성으로 한다 |
+| 탭 전환기 | `tab_switcher::Toggle` | 탭 전환기를 켜고 끈다 |
+| 위치 이력의 앞뒤 | `pane::GoBack`, `pane::GoForward` | 이력에서 뒤로, 앞으로 간다 |
 
-- 열린 탭을 최근에 쓴 순서로 보인다.
-- `ctrl-tab`으로 열면 `ctrl`을 누르고 있는 동안 떠 있다. `tab`을 누를 때마다 다음 항목으로 가고 `shift`를 더하면 거꾸로 간다. `ctrl`을 떼면 고른 항목이 확정되고 전환기가 닫힌다.
-- 열려 있는 동안의 키 [표기]: `down`과 `up`으로 옮긴다. `ctrl-enter`로 확정하고 닫는다. `escape`로 닫고 처음의 탭으로 돌아간다. `ctrl-backspace`로 고른 탭을 닫는다.
-- 목록을 옮겨 다니면 pane의 활성 항목이 따라 바뀐다. `tab_switcher.show_file_preview`(기본 true)를 끄면 확정할 때까지 파일을 보이지 않는다.
-- `tab switcher: toggle all`은 모든 pane의 탭을 보인다. 기본 키가 없다고 적혀 있다.
+- `alt-1`~`alt-9`는 두 문맥에 묶여 있다. `Pane`에서는 탭을 번호로 고르고(`pane::ActivateItem`), `Workspace`에서는 pane을 번호로 고른다(`workspace::ActivatePane`, 9.7절).
+- 탭 막대에는 이력 단추가 있다(`tab_bar.show_nav_history_buttons` 기본 true, 설정 문서 1982행).
 
-탭 막대에는 이력 단추가 있다(`tab_bar.show_nav_history_buttons` 기본 true).
+탭 전환기(`Z:docs/src/tab-switcher.md`):
+
+- 열린 탭을 최근에 쓴 순서로 보인다(`:8-10`).
+- 키로 열면 `ctrl`을 누르고 있는 동안 떠 있다. `tab`을 누를 때마다 다음 항목으로 가고 `shift`를 더하면 거꾸로 간다. `ctrl`을 떼면 고른 항목이 확정되고 전환기가 닫힌다(`:16-24`).
+- 열려 있는 동안 쓰는 동작으로 문서가 드는 것은 다섯이다(`:33-38`): `menu::SelectNext`, `menu::SelectPrevious`, `menu::Confirm`(확정하고 닫는다), `menu::Cancel`(닫고 처음의 탭으로 돌아간다), `tab_switcher::CloseSelectedItem`(고른 탭을 닫는다). 앞의 넷의 키는 10.7절에, 전환기 문맥(`TabSwitcher`)의 키는 9.9절에 있다.
+- 문서 사이트가 `menu::Confirm` 자리에 보인 키는 Windows 키맵과 다르다(8.1절).
+- 목록을 옮겨 다니면 pane의 활성 항목이 따라 바뀐다(`:40-41`). `tab_switcher.show_file_preview`(기본 true)를 끄면 확정할 때까지 파일을 보이지 않는다(설정 문서 2038, 2043행).
+- `tab_switcher::ToggleAll`은 모든 pane의 탭을 보인다(`:48`). 묶음이 없다.
 
 ### 9.4 저장, 저장 안 된 문서, 닫을 때의 확인
 
-- **저장.** `workspace: save`는 `ctrl-s`다 [W] [예시] (`D:multibuffers`, Editing in a multibuffer. `D:vim`, Restoring common text editing and Zed keybindings). `workspace: save as`, `workspace: save all`, `workspace: save without format`, `workspace: format and save`가 있다. 이 넷의 Windows 키: 확인하지 못함.
-- **자동 저장.** 기본은 꺼져 있다(`autosave` 기본 `off`). 다른 값은 `on_focus_change`, `on_window_change`, `after_delay`다. `after_delay`에서는 저장 안 된 탭을 닫을 때 기한 전이라도 저장한다고 적혀 있다.
-- **저장 안 된 표시.** 문서 사이트는 저장 안 된 문서의 탭이 어떻게 보이는지 적지 않는다(확인하지 못함).
+- **저장.** 키는 9.9절의 "저장" 묶음에 있다.
+
+  | 동작 | 설명 |
+  |---|---|
+  | `workspace::Save` | 주어진 옵션으로 지금 파일을 저장한다 |
+  | `workspace::SaveAs` | 지금 파일을 새 이름으로 저장한다 |
+  | `workspace::SaveAll` | 작업공간의 열린 파일을 모두 저장한다 |
+  | `workspace::SaveWithoutFormat` | 정리하지 않고 저장한다 |
+  | `workspace::FormatAndSave` | `format_on_save` 설정과 무관하게 정리하고 저장한다. 묶음이 없다 |
+
+  문서의 글도 저장을 Windows/Linux에서 `ctrl-s`라고 적는다 [W] (`Z:docs/src/multibuffers.md:21`).
+- **자동 저장.** 기본은 꺼져 있다(`autosave` 기본 `off`, 설정 문서 463행). 다른 값은 `on_focus_change`, `on_window_change`, `after_delay`다(설정 문서 475~501행). `after_delay`에서는 저장 안 된 탭을 닫을 때 기한 전이라도 저장한다(설정 문서 503행).
+- **탭의 표시.**
   - 문서가 적은 탭 제목의 표시는 둘이다. preview 탭은 기울임꼴이고(9.5절), 디스크에서 지워진 파일은 취소선이다(9.2절).
-  - 탭의 다른 표시는 기본으로 꺼져 있다. `tabs.git_status` false, `tabs.file_icons` false, `tabs.show_diagnostics` `off`다.
+  - 탭의 다른 표시는 기본으로 꺼져 있다. `tabs.git_status` false, `tabs.file_icons` false, `tabs.show_diagnostics` `off`다(설정 문서 2056, 2057, 2060행).
 - **닫을 때의 확인.**
-  - Zed에는 저장을 묻는 확인 창이 있다. 문서는 그것을 "confirmation prompts"라고 부르고 문구의 예로 "Do you want to save?"를 든다(`D:visual-customization`, Workspace).
-  - 확인 창은 기본으로 시스템 대화상자다(`use_system_prompts` 기본 true). false면 Zed가 직접 그린 창을 쓴다. Linux에서는 이 설정과 무관하게 직접 그린 창을 쓴다.
-  - 앱을 닫을 때는 기본으로 묻지 않는다. `session.restore_unsaved_buffers`는 다시 시작할 때 저장 안 된 버퍼를 복원할지를 정하고 기본값이 true다. 그 설명이 "true면 앱을 닫을 때 저장 안 된 파일을 저장할지 버릴지 묻지 않는다"다(`D:reference/all-settings`, Session).
-  - 앱을 닫기 전의 확인도 기본으로 없다(`confirm_quit` 기본 false).
-  - 저장 안 된 변경이 없는 탭만 닫는 동작이 따로 있다(`pane: close clean items`).
-  - 저장 안 된 탭 하나를 닫을 때 확인 창이 뜨는지, 선택지의 문구와 순서와 기본 단추, 여러 탭을 한꺼번에 닫을 때의 처리는 문서에 직접 적혀 있지 않다(확인하지 못함).
-  - 프로젝트 패널에서 파일을 지우거나 휴지통에 넣을 때의 확인 창은 저장 안 된 변경이 있으면 경고한다(`D:project-panel`, Trash and Delete).
+  - Zed에는 저장을 묻는 확인 창이 있다. 문서는 그것을 "confirmation prompts"라고 부르고 문구의 예로 "Do you want to save?"를 든다(`Z:docs/src/visual-customization.md:165`).
+  - 확인 창은 기본으로 시스템 대화상자다(`use_system_prompts` 기본 true, 설정 문서 5427행). false면 Zed가 직접 그린 창을 쓴다. Linux에서는 이 설정과 무관하게 직접 그린 창을 쓴다(설정 문서 5425행).
+  - 앱을 닫을 때는 기본으로 묻지 않는다. `session.restore_unsaved_buffers`는 다시 시작할 때 저장 안 된 버퍼를 복원할지를 정하고 기본값이 true다(설정 문서 2238행). 그 설명이 "true면 앱을 닫을 때 저장 안 된 파일을 저장할지 버릴지 묻지 않는다"다(설정 문서 2256행).
+  - 앱을 닫기 전의 확인도 기본으로 없다(`confirm_quit` 기본 false, 설정 문서 827행).
+  - 저장 안 된 변경이 없는 탭만 닫는 동작이 따로 있다(`pane::CloseCleanItems`, 9.2절).
+  - 프로젝트 패널에서 파일을 지우거나 휴지통에 넣을 때의 확인 창은 저장 안 된 변경이 있으면 경고한다(`Z:docs/src/project-panel.md:117-118`).
+- **확인하지 못한 것.**
+  - 저장 안 된 문서의 탭이 어떻게 보이는지.
+  - 저장 안 된 탭 하나를 닫을 때 확인 창이 뜨는지, 선택지의 문구와 순서와 기본 단추.
+  - 여러 탭을 한꺼번에 닫을 때의 처리.
 
 ### 9.5 preview 탭
 
-출처는 `D:reference/all-settings`의 Preview tabs와 `D:project-panel`의 Navigating이다.
+출처는 설정 문서 4514~4599행(Preview tabs 항목)과 `Z:docs/src/project-panel.md:21-25`다.
 
-- pane 하나에 preview 탭은 많아야 하나다. 다른 파일을 preview로 열면 그 자리를 차지한다. 이미 열린 파일로 옮겨 가는 것은 preview 탭을 닫지 않는다.
-- preview 탭의 파일 이름은 기울임꼴이다.
-- 보통 탭으로 바뀌는 때: 파일을 두 번 누른다. 탭의 머리를 두 번 누른다. `project panel: open permanent`를 쓴다. 파일을 고친다. 다른 pane으로 끈다. 탭을 고정한다(`pane: toggle pin tab`). `pane: toggle preview tab`을 쓴다.
-- 프로젝트 패널에서 가운데 단추로 누르면 preview를 건너뛰고 보통 탭으로 연다.
+- pane 하나에 preview 탭은 많아야 하나다. 다른 파일을 preview로 열면 그 자리를 차지한다. 이미 열린 파일로 옮겨 가는 것은 preview 탭을 닫지 않는다(설정 문서 4517행).
+- preview 탭의 파일 이름은 기울임꼴이다(설정 문서 4517행).
+- 보통 탭으로 바뀌는 때(설정 문서 4520~4526행): 파일을 두 번 누른다. 탭의 머리를 두 번 누른다. `project_panel::OpenPermanent`를 쓴다. 파일을 고친다. 다른 pane으로 끈다. 탭을 고정한다(`pane::TogglePinTab`). `pane::TogglePreviewTab`을 쓴다.
+- 프로젝트 패널에서 가운데 단추로 누르면 preview를 건너뛰고 보통 탭으로 연다(`Z:docs/src/project-panel.md:24-25`).
+- `project_panel::OpenPermanent`와 `pane::TogglePreviewTab`은 묶음이 없다.
 - 기본값:
 
-  | 설정(`preview_tabs` 아래) | 기본값 | preview로 여는 때 |
-  |---|---|---|
-  | `enabled` | true | 기능 전체 |
-  | `enable_preview_from_project_panel` | true | 프로젝트 패널에서 한 번 누르거나 `project panel: open`(`space` [표기])으로 열 때 |
-  | `enable_preview_from_file_finder` | false | 파일 찾기에서 고를 때 |
-  | `enable_preview_from_multibuffer` | true | multibuffer에서 열 때 |
-  | `enable_preview_multibuffer_from_code_navigation` | false | 코드 이동이 multibuffer를 열 때 |
-  | `enable_preview_file_from_code_navigation` | true | 코드 이동이 파일 하나를 열 때 |
-  | `enable_keep_preview_on_code_navigation` | false | 코드 이동으로 떠날 때 preview 탭을 그대로 둘지 |
+  | 설정(`preview_tabs` 아래) | 기본값 | preview로 여는 때 | 줄 |
+  |---|---|---|---|
+  | `enabled` | true | 기능 전체 | 4534 |
+  | `enable_preview_from_project_panel` | true | 프로젝트 패널에서 한 번 누르거나 `project_panel::Open`으로 열 때. 그 동작의 키는 `space`다(문맥 `ProjectPanel && not_editing`, 키맵 1048행) | 4535 |
+  | `enable_preview_from_file_finder` | false | 파일 찾기에서 고를 때 | 4536 |
+  | `enable_preview_from_multibuffer` | true | multibuffer에서 열 때 | 4537 |
+  | `enable_preview_multibuffer_from_code_navigation` | false | 코드 이동이 multibuffer를 열 때 | 4538 |
+  | `enable_preview_file_from_code_navigation` | true | 코드 이동이 파일 하나를 열 때 | 4539 |
+  | `enable_keep_preview_on_code_navigation` | false | 코드 이동으로 떠날 때 preview 탭을 그대로 둘지 | 4540 |
 
 ### 9.6 탭의 순서, 고정, 닫힌 탭 다시 열기, 복원
 
-- **순서 바꾸기.** `pane: swap item left`, `pane: swap item right`(`D:all-actions`). Windows 키: 확인하지 못함.
-- **끌기.** 문서는 탭을 다른 pane이나 다른 분할로 끄는 것을 적는다(`D:reference/all-settings`, Preview tabs. `D:debugger`, Working with Split Panes). 같은 pane 안에서 끌어 순서를 바꾸는 것은 문서에 없다(확인하지 못함).
-- **새 탭이 들어가는 자리.** 활성 탭의 옆인지 끝인지 문서에 없다(확인하지 못함).
-- **고정.** `pane: toggle pin tab`, `pane: unpin all tabs`. 고정한 탭도 기본으로 같은 줄에 둔다(`tab_bar.show_pinned_tabs_in_separate_row` 기본 false). 고정한 탭의 모양과, 닫기 동작이 고정한 탭을 어떻게 다루는지는 문서에 없다(확인하지 못함).
-- **닫힌 탭 다시 열기.** `pane: reopen closed item`은 가장 최근에 닫은 항목을 다시 연다. Windows 키: 확인하지 못함. `workspace: clear navigation history`는 앞뒤 이력, 최근에 연 파일, 최근에 닫은 탭을 모두 지우고 되돌릴 수 없다고 적혀 있다.
+키는 9.9절의 "순서, 고정, 다시 열기" 묶음에 있다.
+
+- **순서 바꾸기.** `pane::SwapItemLeft`, `pane::SwapItemRight`는 지금 항목을 왼쪽, 오른쪽 항목과 바꾼다(설명).
+- **끌기.** 문서는 탭을 다른 pane이나 다른 분할로 끄는 것을 적는다(설정 문서 4524행, `Z:docs/src/debugger.md:170`).
+- **고정.** `pane::TogglePinTab`은 지금 탭의 고정을 켜고 끈다. `pane::UnpinAllTabs`는 pane의 모든 탭의 고정을 푼다(묶음이 없다). 고정한 탭도 기본으로 같은 줄에 둔다(`tab_bar.show_pinned_tabs_in_separate_row` 기본 false, 설정 문서 1984, 2021행).
+- **닫힌 탭 다시 열기.** `pane::ReopenClosedItem`은 가장 최근에 닫은 항목을 다시 연다. `workspace::ClearNavigationHistory`는 앞뒤 이력, 최근에 연 파일, 최근에 닫은 탭을 모두 지우고 되돌릴 수 없다(설명. 묶음이 없다).
 - **복원.**
-  - 열린 탭과 pane, 파일마다의 스크롤 위치는 로컬 데이터베이스에 저장된다(3.3절. `D:troubleshooting`, Startup and Workspace Issues).
-  - 시작할 때는 닫을 때 열려 있던 작업공간을 모두 복원한다(`restore_on_startup` 기본 `last_session`). 다른 값은 `last_workspace`, `empty_tab`, `launchpad`다.
-  - 파일을 다시 열면 앞의 상태를 되살리려고 한다(`restore_on_file_reopen` 기본 true). 상태는 pane마다 저장된다. 어떤 상태인지는 그 항목이 적지 않는다.
+  - 열린 탭과 pane, 파일마다의 스크롤 위치는 로컬 데이터베이스에 저장된다(3.3절. `Z:docs/src/troubleshooting.md:66`).
+  - 시작할 때는 닫을 때 열려 있던 작업공간을 모두 복원한다(`restore_on_startup` 기본 `last_session`, 설정 문서 4883행). 다른 값은 `last_workspace`, `empty_tab`, `launchpad`다(설정 문서 4895~4915행).
+  - 파일을 다시 열면 앞의 상태를 되살리려고 한다(`restore_on_file_reopen` 기본 true, 설정 문서 4873행). 상태는 pane마다 저장된다(설정 문서 4871행).
   - 저장 안 된 버퍼의 복원은 9.4절에 있다.
+- **확인하지 못한 것.**
+  - 같은 pane 안에서 탭을 끌어 순서를 바꾸는 것.
+  - 새 탭이 들어가는 자리(활성 탭의 옆인지 끝인지).
+  - 고정한 탭의 모양과, 닫기 동작이 고정한 탭을 다루는 방식. 닫기의 묶음에 인자 `close_pinned: false`가 붙어 있지만 인자의 뜻은 문서에 없다(9.9절).
+  - 파일을 다시 열 때 되살리는 상태가 무엇인지.
 
 ### 9.7 pane 분할
 
-| 일 | 동작(`D:all-actions`) | Windows 키(문서) |
-|---|---|---|
-| 분할 | `pane: split right`, `pane: split left`, `pane: split up`, `pane: split down`, `pane: split horizontal`, `pane: split vertical` | 확인하지 못함. macOS는 `Cmd + K, Arrow Keys`다 [macOS] (`D:migrate/vs-code`, Different Keybindings) |
-| 지금 탭을 데리고 분할 | `pane: split and move right`, `pane: split and move left`, `pane: split and move up`, `pane: split and move down` | 확인하지 못함 |
-| pane 사이의 이동 | `workspace: activate pane left`, `workspace: activate pane right`, `workspace: activate pane up`, `workspace: activate pane down`, `workspace: activate next pane`, `workspace: activate previous pane` | 확인하지 못함 |
-| 탭을 다른 pane으로 | `workspace: move item to pane`, `workspace: move item to pane in direction` | 확인하지 못함 |
-| pane 합치기 | `pane: join all`, `pane: join into next` | 확인하지 못함 |
-| pane 크게 보기 | `workspace: toggle zoom`, `workspace: toggle editor zoom` | 확인하지 못함 |
+키는 9.9절의 "pane" 묶음에 있다.
 
-- **방향의 기본값.** `pane_split_direction_horizontal`은 `down`, `pane_split_direction_vertical`은 `right`다.
-- **끌어 놓아 분할.** 파일을 pane의 가장자리 쪽에 놓으면 분할로 열린다. 가장자리의 크기는 `drop_target_size`(기본 0.2)다.
-- **활성 pane의 표시.** `active_pane_modifiers.border_size`의 기본값은 0.0(테두리 없음), `inactive_opacity`의 기본값은 1.0(비활성 pane을 흐리게 하지 않음)이다. 기본값에서는 이 두 설정이 활성 pane을 따로 표시하지 않는다.
-- **탭 막대의 단추.** new, split, zoom 단추가 있다(`tab_bar.show_tab_bar_buttons` 기본 true. 단추의 이름은 `D:visual-customization`, Editor Tabs의 주석).
-- 분할과 탭의 배치는 프로젝트마다 보존된다(`D:windows-and-projects`, Working with Multiple Projects).
+| 일 | 동작 | 설명 |
+|---|---|---|
+| 분할 | `pane::SplitRight`, `pane::SplitLeft`, `pane::SplitUp`, `pane::SplitDown`, `pane::SplitHorizontal`, `pane::SplitVertical` | pane을 오른쪽, 왼쪽, 위, 아래로, 가로로, 세로로 나눈다 |
+| 지금 탭을 데리고 분할 | `pane::SplitAndMoveRight`, `pane::SplitAndMoveLeft`, `pane::SplitAndMoveUp`, `pane::SplitAndMoveDown` | 지금 항목을 옮기며 그 방향으로 나눈다 |
+| pane 사이의 이동 | `workspace::ActivatePaneLeft`, `workspace::ActivatePaneRight`, `workspace::ActivatePaneUp`, `workspace::ActivatePaneDown`, `workspace::ActivatePane`, `workspace::ActivateNextPane`, `workspace::ActivatePreviousPane` | 그쪽 pane을, 번호로 정한 pane을, 다음과 이전 pane을 활성으로 한다 |
+| pane 자리 바꾸기 | `workspace::SwapPaneLeft`, `workspace::SwapPaneRight`, `workspace::SwapPaneUp`, `workspace::SwapPaneDown` | 지금 pane을 그쪽 pane과 바꾼다 |
+| 탭을 다른 pane으로 | `workspace::MoveItemToPane`, `workspace::MoveItemToPaneInDirection` | 항목을 번호로 정한 pane으로, 그 방향의 pane으로 옮긴다 |
+| pane 합치기 | `pane::JoinAll`, `pane::JoinIntoNext` | 모든 pane을 하나로 합친다. 이 pane을 다음 pane에 합친다 |
+| pane 크게 보기 | `workspace::ToggleZoom`, `workspace::ToggleEditorZoom` | 활성 pane의 확대를 켜고 끈다. 가운데 영역 안에서 활성 편집기 pane을 가장 크게 하는 것을 켜고 끈다(다른 분할은 숨고 dock은 그대로다) |
+
+- 묶음이 없는 것: `pane::SplitHorizontal`, `pane::SplitVertical`, 데리고 분할하는 넷, `workspace::ActivateNextPane`, `workspace::ActivatePreviousPane`, 탭을 다른 pane으로 옮기는 둘, 합치는 둘, `workspace::ToggleEditorZoom`.
+- **방향의 기본값.** `pane_split_direction_horizontal`은 `down`, `pane_split_direction_vertical`은 `right`다(설정 문서 4673, 4697행).
+- **끌어 놓아 분할.** 파일을 pane의 가장자리 쪽에 놓으면 분할로 열린다. 가장자리의 크기는 `drop_target_size`(기본 0.2)다(설정 문서 990~992행).
+- **활성 pane의 표시.** `active_pane_modifiers.border_size`의 기본값은 0.0(테두리 없음), `inactive_opacity`의 기본값은 1.0(비활성 pane을 흐리게 하지 않음)이다(설정 문서 39, 40, 47, 57행). 기본값에서는 이 두 설정이 활성 pane을 따로 표시하지 않는다.
+- **탭 막대의 단추.** new, split, zoom 단추가 있다(`tab_bar.show_tab_bar_buttons` 기본 true, 설정 문서 1983행. 단추의 이름은 `Z:docs/src/visual-customization.md:340`의 주석).
+- 분할과 탭의 배치는 프로젝트마다 보존된다(`Z:docs/src/windows-and-projects.md:30`).
 - **hbstudio 쪽.** pane 분할은 첫 릴리스에 없다(ux.md 1절, 2.1절).
 
 ### 9.8 탭 막대의 모양
 
-- 탭 막대는 기본으로 보인다(`tab_bar.show` 기본 true). `editor: toggle tab bar`로 켜고 끈다.
+- 탭 막대는 기본으로 보인다(`tab_bar.show` 기본 true, 설정 문서 1981행). `editor::ToggleTabBar`로 켜고 끈다(설명. 묶음이 없다).
 - **색.** `tab_bar.background`, `tab.inactive_background`, `tab.active_background`(2.2절). 활성 탭의 바탕은 편집기의 바탕과 같은 값이다(2.4절).
-- **창 제목.** `window_title_format`의 기본값은 `${projectName}${separator}${fileName}`이다. 프로젝트 이름과 활성 파일의 이름을 구분자로 잇는다.
-- **문서에 없는 것(확인하지 못함).** 탭의 높이와 폭. 긴 제목의 줄임. 탭이 넘칠 때의 동작. 이름이 같은 파일의 구분 표시. 치수는 (다)다(1.2절).
+- **창 제목.** `window_title_format`의 기본값은 `${projectName}${separator}${fileName}`이다(설정 문서 6447행). 프로젝트 이름과 활성 파일의 이름을 구분자로 잇는다(설정 문서 6451~6462행).
+- **확인하지 못한 것.** 탭의 높이와 폭, 긴 제목의 줄임, 탭이 넘칠 때의 동작, 이름이 같은 파일의 구분 표시. 치수는 (다)다(1.2절).
+
+### 9.9 Windows 기본 키
+
+`Z:assets/keymaps/default-windows.json`에서 읽었다. 읽는 법은 8.1절과 8.12절에 있다. 이 표는 9.2~9.7절이 다루는 동작의 묶음만 싣는다.
+
+| 묶음(절) | 동작 | 키 | 문맥 | 줄 |
+|---|---|---|---|---|
+| 열기(9.2) | `workspace::OpenFiles` | `ctrl-o` | 없음 | 27 |
+| 열기(9.2) | `workspace::Open` | `ctrl-k ctrl-o` | 없음 | 28 |
+| 열기(9.2) | `workspace::NewFile` | `ctrl-n` | `Workspace` | 659 |
+| 열기(9.2) | `file_finder::Toggle` | `ctrl-p`, `ctrl-e` | `Workspace` | 692, 695 |
+| 닫기(9.2) | `pane::CloseActiveItem`, 인자 `close_pinned: false` | `ctrl-w`, `ctrl-f4` | `Pane` | 508, 507 |
+| 닫기(9.2) | `pane::CloseActiveItem`, 인자 `close_pinned: false` | `ctrl-w`, `ctrl-f4` | `Workspace` | 730, 729 |
+| 닫기(9.2) | `pane::CloseOtherItems`, 인자 `close_pinned: false` | `ctrl-shift-alt-t` | `Pane` | 509 |
+| 닫기(9.2) | `pane::CloseItemsToTheLeft`, 인자 `close_pinned: false` | `ctrl-k e` | `Pane` | 511 |
+| 닫기(9.2) | `pane::CloseItemsToTheRight`, 인자 `close_pinned: false` | `ctrl-k t` | `Pane` | 512 |
+| 닫기(9.2) | `pane::CloseCleanItems`, 인자 `close_pinned: false` | `ctrl-k u` | `Pane` | 513 |
+| 닫기(9.2) | `pane::CloseAllItems`, 인자 `close_pinned: false` | `ctrl-k w` | `Pane` | 514 |
+| 닫기(9.2) | `workspace::CloseInactiveTabsAndPanes` | `ctrl-shift-alt-w` | `Pane` | 510 |
+| 닫기(9.2) | `workspace::CloseAllItemsAndPanes` | `ctrl-k ctrl-w` | `Pane` | 515 |
+| 닫기(9.2) | `workspace::CloseWindow` | `ctrl-shift-w` | 없음 | 25 |
+| 닫기(9.2) | `zed::Quit` | `ctrl-q` | 없음 | 34 |
+| 전환(9.3) | `pane::ActivateNextItem` | `ctrl-pagedown` | `Pane` | 504 |
+| 전환(9.3) | `pane::ActivatePreviousItem` | `ctrl-pageup` | `Pane` | 503 |
+| 전환(9.3) | `pane::ActivateItem`, 인자 `0`~`8` | `alt-1`~`alt-9` | `Pane` | 493~501 |
+| 전환(9.3) | `pane::ActivateLastItem` | `alt-0` | `Pane` | 502 |
+| 전환(9.3) | `tab_switcher::Toggle` | `ctrl-tab` | `Workspace` | 694 |
+| 전환(9.3) | `tab_switcher::Toggle`, 인자 `select_last: true` | `ctrl-shift-tab` | `Workspace` | 693 |
+| 전환(9.3) | `menu::SelectPrevious` | `ctrl-shift-tab`, `ctrl-up` | `TabSwitcher` | 1318, 1319 |
+| 전환(9.3) | `menu::SelectNext` | `ctrl-down` | `TabSwitcher` | 1320 |
+| 전환(9.3) | `tab_switcher::CloseSelectedItem` | `ctrl-backspace` | `TabSwitcher` | 1321 |
+| 전환(9.3) | `pane::GoBack` | `alt-left`, `alt--`, `back` | `Pane` | 518, 517, 516 |
+| 전환(9.3) | `pane::GoForward` | `alt-right`, `alt-=`, `forward` | `Pane` | 521, 520, 519 |
+| 저장(9.4) | `workspace::Save` | `ctrl-s` | `Workspace` | 656 |
+| 저장(9.4) | `workspace::SaveAs` | `ctrl-shift-s` | `Workspace` | 658 |
+| 저장(9.4) | `workspace::SaveAll` | `ctrl-k s` | `Workspace` | 704 |
+| 저장(9.4) | `workspace::SaveWithoutFormat` | `ctrl-k ctrl-shift-s` | `Workspace` | 657 |
+| 순서, 고정, 다시 열기(9.6) | `pane::SwapItemLeft` | `ctrl-shift-pageup` | `Pane` | 505 |
+| 순서, 고정, 다시 열기(9.6) | `pane::SwapItemRight` | `ctrl-shift-pagedown` | `Pane` | 506 |
+| 순서, 고정, 다시 열기(9.6) | `pane::TogglePinTab` | `ctrl-k shift-enter` | `Pane` | 534 |
+| 순서, 고정, 다시 열기(9.6) | `pane::ReopenClosedItem` | `ctrl-shift-t` | `Workspace` | 685 |
+| pane(9.7) | `pane::SplitUp` | `ctrl-k up` | `Pane` | 817 |
+| pane(9.7) | `pane::SplitDown` | `ctrl-k down` | `Pane` | 818 |
+| pane(9.7) | `pane::SplitLeft` | `ctrl-k left` | `Pane` | 819 |
+| pane(9.7) | `pane::SplitRight` | `ctrl-k right` | `Pane` | 820 |
+| pane(9.7) | `pane::SplitRight` | `ctrl-\` | `Editor` | 596 |
+| pane(9.7) | `workspace::ActivatePaneLeft` | `ctrl-k ctrl-left` | `Workspace` | 709 |
+| pane(9.7) | `workspace::ActivatePaneRight` | `ctrl-k ctrl-right` | `Workspace` | 710 |
+| pane(9.7) | `workspace::ActivatePaneUp` | `ctrl-k ctrl-up` | `Workspace` | 711 |
+| pane(9.7) | `workspace::ActivatePaneDown` | `ctrl-k ctrl-down` | `Workspace` | 712 |
+| pane(9.7) | `workspace::SwapPaneLeft` | `ctrl-k shift-left` | `Workspace` | 713 |
+| pane(9.7) | `workspace::SwapPaneRight` | `ctrl-k shift-right` | `Workspace` | 714 |
+| pane(9.7) | `workspace::SwapPaneUp` | `ctrl-k shift-up` | `Workspace` | 715 |
+| pane(9.7) | `workspace::SwapPaneDown` | `ctrl-k shift-down` | `Workspace` | 716 |
+| pane(9.7) | `workspace::ActivatePane`, 인자 `0`~`8` | `alt-1`~`alt-9` | `Workspace` | 663~671 |
+| pane(9.7) | `workspace::ToggleZoom` | `shift-escape` | 없음 | 26 |
+
+- **같은 키의 다른 묶음.**
+  - 지금 탭을 닫는 두 키는 `Pane`과 `Workspace` 두 문맥에 같은 동작으로 묶여 있다.
+  - `alt-1`~`alt-9`는 `Pane`과 `Workspace`에서 다른 동작이다(9.3절).
+  - `ctrl-shift-tab`은 `Workspace`에서 전환기를 열고 `TabSwitcher`에서 이전 항목으로 간다.
+  - 터미널 문맥(`Terminal`)에서는 `ctrl-o`, `ctrl-w`가 그 키를 터미널로 보내는 동작(`terminal::SendKeystroke`)에 묶여 있고(키맵 1354, 1355행) `ctrl-n`은 `workspace::NewTerminal`이다(키맵 1348행).
+- **이 표에 없는 묶음.** 다른 화면의 문맥에도 탭과 pane의 동작이 묶여 있다: 터미널의 `pane::CloseActiveItem`과 `pane::SplitRight`(키맵 1362, 1379행), 실행 창(`RunModal`)의 `pane::ActivateNextItem`과 `pane::ActivatePreviousItem`(키맵 1439~1440행), 환영 쪽의 `workspace::NewFile`(키맵 1518행). 설정 창을 닫는 키는 3.2절에 있다.
 
 ## 10. 명령 팔레트 기준
 
-출처 표기와 키의 표시는 8.1절과 같다.
+근거, 출처 표기, 키의 표시는 8.1절과 같다.
 
 ### 10.1 여는 키
 
-- 동작은 `command palette: toggle`이다(`D:all-actions`).
-- Windows 키는 `ctrl-shift-p`다 [W] [표기]. 글로 적은 곳은 `D:troubleshooting`("`ctrl-shift-p` on Windows / Linux")과 `D:getting-started`(2. Learn the Essential Commands의 표, Linux/Windows 칸)이고, 키 표기는 `D:command-palette`에 있다.
-- vim 모드에서는 `:`로도 연다(`D:vim`, Command palette). JetBrains 키맵에서는 `shift shift`다(`D:migrate/webstorm`).
+- 동작은 `command_palette::Toggle`이다. 설명: 명령 팔레트를 켜고 끈다.
+- Windows 키맵에서 이 동작은 문맥 `Workspace`에서 두 키에 묶여 있다(10.7절의 "열기" 묶음).
+- 문서의 글도 Windows에서 `ctrl-shift-p`라고 적는다 [W] (`Z:docs/src/troubleshooting.md:12`, `Z:docs/src/getting-started.md:36`). 키맵의 다른 한 키(`f1`)는 문서의 글에 없다.
 
 ### 10.2 검색
 
-- 몇 글자를 치면 명령이 걸러지고 Enter로 실행한다(`D:finding-navigating`, Command Palette).
-- 예: `new file`을 치면 목록이 `workspace: new file`로 좁혀진다(`D:command-palette`).
-- **맞추는 규칙.** 문서 색인은 이 쪽을 "Fuzzy search commands, key bindings, and editor actions."라고 소개한다(`D:llms.txt`). 쪽의 본문은 규칙을 적지 않는다. 글자가 떨어져 있어도 맞는지, 점수를 어떻게 매기는지는 확인하지 못함.
-- **순서.** 명령을 쓴 이력으로 순위를 매긴다(`command_palette.use_command_history` 기본 true). 꺼도 이력은 지워지지 않는다고 적혀 있다. 이력이 없을 때의 순서는 문서에 없다(확인하지 못함).
-- **별칭.** `command_aliases`(기본 `{}`)는 검색어가 정확히 맞으면 다른 검색어나 동작 이름으로 바꾼다. 문서의 예시는 `W`를 `workspace::Save`로 바꾸는 것이다.
-- `command palette: remove selected`라는 동작이 있다. `D:all-actions`에 설명이 비어 있다.
-- 검색어가 비었을 때의 목록과 맞는 것이 없을 때의 표시: 확인하지 못함.
+- 몇 글자를 치면 명령이 걸러지고 Enter로 실행한다(`Z:docs/src/finding-navigating.md:12`).
+- 예: `new file`을 치면 목록이 `workspace: new file`로 좁혀진다(`Z:docs/src/command-palette.md:12`).
+- **맞추는 규칙.** 쪽의 소개 글(`description`)이 "Fuzzy search commands, key bindings, and editor actions."라고 적는다(`Z:docs/src/command-palette.md:3`). 본문은 규칙을 적지 않는다.
+- **순서.** 명령을 쓴 이력으로 순위를 매긴다(`command_palette.use_command_history` 기본 true, 설정 문서 779~781행). 꺼도 이력은 지워지지 않는다(설정 문서 783행).
+- **별칭.** `command_aliases`(기본 `{}`)는 검색어가 정확히 맞으면 다른 검색어나 동작 이름으로 바꾼다(설정 문서 795~797행). 문서의 예시는 `W`를 `workspace::Save`로 바꾸는 것이다(설정 문서 804행).
+- **`command_palette::RemoveSelected`.** 팔레트의 문맥에서 `shift-backspace`에 묶여 있다(10.7절). `D:all-actions`에 설명이 비어 있다.
+- **확인하지 못한 것.**
+  - 글자가 떨어져 있어도 맞는지, 점수를 어떻게 매기는지.
+  - 이력이 없을 때의 순서.
+  - 검색어가 비었을 때의 목록과 맞는 것이 없을 때의 표시.
+  - `command_palette::RemoveSelected`가 무엇을 지우는지.
 
 ### 10.3 항목에 보이는 것
 
-- **이름.** `이름공간: 동작`의 꼴이고 소문자 낱말이다. 예는 `workspace: new file`, `editor: move line up`, `zed: open settings`다. 문서는 "`zed: ...`나 `editor: ...` 꼴의 명령"이라고 적는다(`D:command-palette`). `D:all-actions`는 이 이름과 키맵 이름(`workspace::NewFile`)을 함께 적는다.
-- **키.** 문서는 단축키를 잊으면 팔레트에서 찾으라고 적는다(`D:getting-started`, 2. Learn the Essential Commands). 항목의 줄 어디에 어떤 모양으로 키가 보이는지는 문서의 글에 없다(확인하지 못함). `D:command-palette`에 팔레트의 그림이 있으나 열지 않았다(8.1절).
-- **단추.** 팔레트의 왼쪽 아래에 `Change Keybinding`과 `Add Keybinding` 단추가 있다(`D:key-bindings`, Keymap Editor).
-- 항목에 설명 글이나 아이콘이 보이는지: 확인하지 못함.
+- **이름.** `이름공간: 동작`의 꼴이고 소문자 낱말이다. 예는 `workspace: new file`, `editor: move line up`, `zed: open settings`다.
+  - 문서는 "`zed: ...`나 `editor: ...` 꼴의 명령"은 팔레트에서 실행하라는 뜻이라고 적는다(`Z:docs/src/command-palette.md:14`).
+  - 문서의 `{#action zed::OpenSettings}` 자리는 "zed: open settings"로 바뀐다(`Z:docs/README.md:80-82`).
+  - `D:all-actions`는 동작마다 이 이름과 키맵 이름(`workspace::NewFile`)을 함께 적는다.
+- **키.** 문서는 단축키를 잊으면 팔레트에서 찾으라고 적는다(`Z:docs/src/getting-started.md:43`).
+- **단추.** 팔레트의 왼쪽 아래에 `Change Keybinding`과 `Add Keybinding` 단추가 있다(`Z:docs/src/key-bindings.md:32`).
+- **확인하지 못한 것.**
+  - 항목의 줄 어디에 어떤 모양으로 키가 보이는지. 쪽에 팔레트의 그림이 있지만(`Z:docs/src/command-palette.md:10`) 그림은 근거로 쓰지 않는다(8.1절).
+  - 항목에 설명 글이나 아이콘이 보이는지.
 
 ### 10.4 실행과 닫기
 
-- Enter로 고른 명령을 실행한다(`D:finding-navigating`, Command Palette. `D:command-palette`는 Return이라고 적는다).
-- 목록 부품에 공통인 동작이 있다: `menu: confirm`, `menu: cancel`, `menu: select next`, `menu: select previous`, `menu: select first`, `menu: select last`, `menu: secondary confirm`(`D:all-actions`). 팔레트에서 이 동작들의 키(위와 아래, 닫기)는 문서에 직접 적혀 있지 않다(확인하지 못함). 같은 종류의 목록인 탭 전환기는 `down`, `up`, `escape`다(9.3절).
-- 여는 동작의 이름이 toggle이다. 열린 팔레트에서 같은 키로 닫히는지는 문서에 없다(확인하지 못함).
-- 닫은 목록을 다시 여는 동작이 있다(`workspace: reopen last picker`).
-- 팔레트의 바깥을 누르면 닫히는지, 실행한 뒤 포커스가 어디로 가는지: 확인하지 못함.
+- Enter로 고른 명령을 실행한다(`Z:docs/src/finding-navigating.md:12`. `Z:docs/src/command-palette.md:12`는 Return이라고 적는다).
+- 고르기와 닫기의 키는 10.7절의 "고르기", "닫기" 묶음에 있다. Windows 키맵에서 `enter`는 `menu::Confirm`(설명: 고른 메뉴 항목을 확정한다)이고 `escape`는 `menu::Cancel`(설명: 지금의 메뉴 조작을 취소한다)이다.
+- 여는 동작의 이름이 toggle이다(10.1절).
+- 닫은 목록을 다시 여는 동작이 있다. `workspace::ReopenLastPicker`는 이 창에서 가장 최근에 닫은 picker를 다시 연다(설명. 키는 10.7절의 "열기" 묶음).
+- **확인하지 못한 것.**
+  - 열린 팔레트에서 여는 키를 다시 누르면 닫히는지, 팔레트의 바깥을 누르면 닫히는지.
+  - 실행한 뒤 포커스가 어디로 가는지.
+  - `ctrl-enter`(`menu::SecondaryConfirm`, 설명: 둘째 확정 동작을 한다)가 팔레트에서 하는 일.
 
 ### 10.5 팔레트에 나오는 항목의 범위
 
-- 팔레트는 Zed의 동작에 닿는 주된 길이다(`D:command-palette`).
-- 범위를 적은 문장은 쪽마다 조금 다르다. `D:getting-started`는 "every action", `D:finding-navigating`은 "almost everything", `D:key-bindings`(Actions)는 "팔레트에서 찾으면 대부분을 찾을 수 있다"고 적는다. `D:key-bindings`는 동작의 목록이 문서로 없다고도 적는데, `D:all-actions` 쪽이 따로 있다.
-- 지금 쓸 수 없는 동작이 숨는 예가 하나 적혀 있다. `editor: format selections`는 쓰는 formatter가 범위 정리를 지원하지 않으면 숨는다(`D:all-actions`). 어떤 동작이 언제 숨는지의 일반 규칙은 문서에 없다(확인하지 못함).
-- 인자가 필요한 동작(번호를 받는 `pane: activate item` 같은 것)이 팔레트에 나오는지: 확인하지 못함.
-- 개발용 동작(`dev: open key context view`)도 팔레트에서 실행한다(`D:key-bindings`, User Keymaps).
+- 팔레트는 Zed의 동작에 닿는 주된 길이다(`Z:docs/src/command-palette.md:8`).
+- 범위를 적은 문장은 쪽마다 조금 다르다. `Z:docs/src/getting-started.md:43`은 "every action", `Z:docs/src/finding-navigating.md:12`는 "almost everything"이라고 적는다. `Z:docs/src/key-bindings.md:162-163`은 Zed의 기능 거의 모두가 동작으로 드러나 있고 팔레트에서 찾으면 대부분을 찾을 수 있다고 적는다.
+- `Z:docs/src/key-bindings.md:163`은 동작의 목록이 문서로 없다고도 적는다. 문서 사이트에는 `D:all-actions` 쪽이 따로 있다(8.1절).
+- 지금 쓸 수 없는 동작이 숨는 예가 하나 적혀 있다. `editor::FormatSelections`는 쓰는 formatter가 범위 정리를 할 수 있을 때만 보인다(`Z:docs/src/configuring-languages.md:371-372`).
+- 개발용 동작(`dev::OpenKeyContextView`)도 팔레트에서 실행한다(`Z:docs/src/key-bindings.md:83`).
 - **hbstudio 쪽.** 목록에는 실제로 동작하는 것만 넣는다(ux.md 2.1절, 설계 10장).
+- **확인하지 못한 것.**
+  - 어떤 동작이 언제 숨는지의 일반 규칙.
+  - 인자가 필요한 동작(번호를 받는 `pane::ActivateItem` 같은 것)이 팔레트에 나오는지.
+
+### 10.6 팔레트가 쓰는 picker
+
+팔레트의 목록 부품에 관한 사실만 적는다. 파일 찾기와 다른 picker의 절은 이 문서에 아직 없다.
+
+- **낱말.** Picker는 UI 위에 뜨는 항목의 목록이다. 항목 하나를 고르고 확정할 수 있고, 고르거나 확정할 때 일어나는 일은 picker마다의 delegate가 정한다(`Z:docs/src/development/glossary.md:80-81`). 위에 뜨는 UI 요소를 Modal이라고 부른다(`:79`).
+- **팔레트의 문맥.** 키맵에서 팔레트의 묶음은 문맥 `CommandPalette || (CommandPalette > Picker > Editor)`에 있다(키맵 1297행). 뒤쪽 식은 `CommandPalette` 아래 `Picker` 아래의 `Editor`에 맞는다(8.1절의 문법). 한 줄 입력도 Editor다(`Z:docs/src/development/glossary.md:100`).
+- **목록 안의 이동, 고르기, 닫기의 키.** 10.7절의 표에 있다. 세 겹으로 묶여 있다.
+  - 문맥 없는 묶음: 다음과 이전, 처음과 끝, 확정, 둘째 확정, 취소, `picker::ConfirmInput`.
+  - `Picker || menu`: 위와 아래.
+  - `Picker > Editor`: 위와 아래, 취소, `picker::ConfirmCompletion`, `picker::ConfirmInput`.
+- **검색 글자와 목록.**
+  - 글자를 치면 목록이 걸러진다(10.2절). 순서와 별칭도 10.2절에 있다.
+  - `picker::ConfirmInput`의 설명: 고른 항목을 확정하는 대신 검색 칸에 친 글을 글자 그대로 받아 그것으로 어떤 일을 한다.
+  - `picker::ConfirmCompletion`의 설명: picker에서 고른 완성을 확정한다.
+- **검색 칸의 키는 편집기의 키와 겹친다.** 검색 칸이 `Editor`라서 `Editor` 문맥의 묶음(8.12절)도 함께 켜진다.
+  - `up`, `down`, `escape`, `tab`은 `Editor` 문맥에서 캐럿 이동, 취소, 탭 입력이고(키맵 80, 87, 61, 65행) `Picker > Editor` 문맥에서 목록 동작이다(키맵 1256~1259행). 두 문맥은 같은 층(Editor)에 맞고 `Picker > Editor`의 묶음이 뒤에 정의되어 있다. 문서의 규칙(같은 층이면 뒤에 정의된 묶음이 이긴다, 8.1절)을 적용하면 목록 동작이 이긴다(확인 필요: 실행으로 확인하지 않았다).
+  - `enter`, `home`, `end`, `pageup`, `pagedown`은 `Picker > Editor`에 묶음이 없다. 이 키들은 문맥 없는 묶음에서 목록 동작이고(키맵 18, 6, 9, 8, 11행), `home`, `end`, `pageup`, `pagedown`은 `Editor` 문맥에서 캐럿 이동이다(키맵 86, 91, 83, 88행). `enter`는 `Editor` 문맥 자체에는 묶음이 없고 `Editor && mode == full`에서 새 줄이다(키맵 132행).
+- **확인하지 못한 것.**
+  - 검색 칸에서 겹치는 키(`up`, `down`, `escape`, `tab`, `enter`, `home`, `end`, `pageup`, `pagedown`)가 실제로 어느 동작이 되는지.
+  - 목록의 끝에서 다음으로 가면 처음으로 도는지.
+  - 글자를 쳐서 목록이 바뀔 때 선택이 어디에 놓이는지.
+  - `tab`(`picker::ConfirmCompletion`), `alt-enter`와 `ctrl-alt-enter`(`picker::ConfirmInput`), `shift-alt-enter`(`menu::Restart`, 설명: 메뉴를 처음부터 다시 시작한다)가 팔레트에서 하는 일.
+
+### 10.7 Windows 기본 키
+
+`Z:assets/keymaps/default-windows.json`에서 읽었다. 읽는 법은 8.1절과 8.12절에 있다. 이 표는 팔레트를 여는 키와, 팔레트가 쓰는 목록 동작(`menu::…`, `picker::…`)의 묶음을 싣는다.
+
+| 묶음(절) | 동작 | 키 | 문맥 | 줄 |
+|---|---|---|---|---|
+| 열기(10.1) | `command_palette::Toggle` | `ctrl-shift-p`, `f1` | `Workspace` | 697, 696 |
+| 열기(10.1) | `workspace::ReopenLastPicker` | `ctrl-k ctrl-p` | `Workspace` | 686 |
+| 목록 안의 이동(10.6) | `menu::SelectNext` | `down`, `ctrl-n`, `tab` | 없음 | 14, 12, 13 |
+| 목록 안의 이동(10.6) | `menu::SelectPrevious` | `up`, `ctrl-p`, `shift-tab` | 없음 | 17, 15, 16 |
+| 목록 안의 이동(10.6) | `menu::SelectFirst` | `home`, `pageup`, `shift-pageup` | 없음 | 6, 8, 7 |
+| 목록 안의 이동(10.6) | `menu::SelectLast` | `end`, `pagedown`, `shift-pagedown` | 없음 | 9, 11, 10 |
+| 목록 안의 이동(10.6) | `menu::SelectNext` | `down` | `Picker \|\| menu` | 47 |
+| 목록 안의 이동(10.6) | `menu::SelectPrevious` | `up` | `Picker \|\| menu` | 46 |
+| 목록 안의 이동(10.6) | `menu::SelectNext` | `down` | `Picker > Editor` | 1258 |
+| 목록 안의 이동(10.6) | `menu::SelectPrevious` | `up` | `Picker > Editor` | 1257 |
+| 고르기(10.4) | `menu::Confirm` | `enter` | 없음 | 18 |
+| 고르기(10.4) | `menu::SecondaryConfirm` | `ctrl-enter` | 없음 | 19 |
+| 고르기(10.4) | `picker::ConfirmInput`, 인자 `secondary: false` | `alt-enter` | 없음 | 23 |
+| 고르기(10.4) | `picker::ConfirmInput`, 인자 `secondary: true` | `ctrl-alt-enter` | 없음 | 24 |
+| 고르기(10.4) | `picker::ConfirmInput`, 인자 `secondary: false` | `alt-enter` | `Picker > Editor` | 1260 |
+| 고르기(10.4) | `picker::ConfirmCompletion` | `tab` | `Picker > Editor` | 1259 |
+| 닫기(10.4) | `menu::Cancel` | `escape`, `ctrl-c` | 없음 | 21, 20 |
+| 닫기(10.4) | `menu::Cancel` | `escape` | `Picker > Editor` | 1256 |
+| 그 밖(10.6) | `menu::Restart` | `shift-alt-enter` | 없음 | 22 |
+| 그 밖(10.2) | `command_palette::RemoveSelected` | `shift-backspace` | `CommandPalette \|\| (CommandPalette > Picker > Editor)` | 1300 |
+
+- **같은 키의 다른 묶음.**
+  - 문맥 없는 목록 동작의 키는 `Editor` 문맥의 편집 키와 겹친다(8.12절, 10.6절).
+  - `ctrl-n`과 `ctrl-p`는 문맥 없는 묶음에서 다음과 이전이고, `Workspace` 문맥에서 `workspace::NewFile`과 `file_finder::Toggle`이다(9.9절).
+  - `ctrl-c`는 문맥 없는 묶음에서 `menu::Cancel`이고 `Editor` 문맥에서 `editor::Copy`다(8.12절).
+- **이 표에 없는 묶음.** 문맥 `menu`의 `menu::SelectChild`, `menu::SelectParent`(키맵 53~54행)와 다른 picker의 묶음(파일 찾기, 최근 프로젝트, 가지 고르기 등)은 싣지 않았다. picker의 미리보기와 동작 메뉴의 묶음은 열지 않은 다른 키맵 파일에 있다(8.1절).
 
 ## 11. ux.md와의 대응
 
-ux.md 4절의 "최소 기능" 표에서 위젯의 몫인 묶음 여섯과, 2.1절의 문서 탭 줄과 명령 팔레트 줄이 이 문서의 어느 항목에 기대는지다. "근거 없음" 칸은 Zed 문서 사이트에서 찾지 못한 것이다. 그 항목은 ux.md가 정하거나 소유자 확인으로 넘어간다(6.1절).
+ux.md 4절의 "최소 기능" 표에서 위젯의 몫인 묶음 여섯과, 2.1절의 문서 탭 줄과 명령 팔레트 줄이 이 문서의 어느 항목에 기대는지다. "근거 없음" 칸은 고정 커밋의 키맵과 문서, 문서 사이트에서 찾지 못한 것이다. 그 항목은 ux.md가 정하거나 소유자 확인으로 넘어간다(6.1절).
 
 | ux.md의 줄 | 기능 | 근거인 절과 항목 | 근거 없음 |
 |---|---|---|---|
-| 4절 캐럿과 선택 | 자유 캐럿 | 8.2절의 이동 동작, 낱말의 경계, 캐럿의 모양 | 이동의 Windows 키 전부 |
-| 4절 캐럿과 선택 | 여러 줄 선택 | 8.2절의 선택 동작, 마우스, 선택의 모양 | 선택 확장의 Windows 키(`ctrl-a`의 예시 말고는 없다). 세 번 누르기와 Shift+누르기 |
-| 4절 줄 편집 | 블록 들여쓰기와 내어쓰기 | 8.3절의 동작 표와 설정 표 | Windows 키. Tab 키가 들여쓰기가 되는 조건 |
-| 4절 줄 편집 | 주석 켜고 끄기 | 8.4절 | 문서의 키 표기가 Windows의 기본 키인지. 선택이 없을 때와 섞인 선택의 결과 |
-| 4절 줄 편집 | 줄 옮기기와 복제 | 8.5절 | Windows 키. 여러 줄 선택에서의 동작 |
-| 4절 클립보드 | 잘라내기, 복사, 붙여넣기(여러 줄 포함) | 8.6절 | 선택이 없을 때의 잘라내기와 복사. 여러 줄 붙여넣기의 자리 규칙 |
-| 4절 찾기 | 찾기와 바꾸기 | 8.7절 | 다음, 이전, 바꾸기, 닫기의 키. 막대의 배치와 일치 개수의 표시 |
-| 4절 이력 | 되돌리기 | 8.8절 | 편집기의 Windows 키. 되돌리기 한 번의 범위 |
-| 4절 입력 | IME 조합 | 근거 없음. Zed 문서에 IME의 설명이 없다(8.11절). gpui 쪽 근거는 `hbs_ui.md`에 있다 | 전부 |
-| 2.1절 문서 탭과 가운데 영역 | 탭 | 9.1절, 9.2절, 9.3절, 9.5절, 9.6절, 9.8절 | 새 문서, 닫기, 다음·이전 탭의 Windows 키. 탭의 치수와 넘침 |
-| 2.1절 문서 탭과 가운데 영역 | 저장 안 된 표시 | 근거 없음(9.4절). 문서가 적은 탭 제목의 표시는 기울임꼴과 취소선뿐이다 | 전부 |
-| 2.1절 문서 탭과 가운데 영역 | 닫기 확인 | 9.4절: 확인 창이 있다는 것, 기본이 시스템 대화상자라는 것, 앱을 닫을 때는 기본으로 묻지 않는다는 것 | 탭 하나를 닫을 때 뜨는지. 선택지의 문구, 순서, 기본 단추 |
-| 2.1절 문서 탭과 가운데 영역 | pane | 9.1절, 9.7절 | 분할의 Windows 키 |
-| 2.1절 명령 팔레트, 파일 찾기 | command palette | 10.1절~10.5절 | 맞추는 규칙. 항목의 줄에서 키가 보이는 자리. 위·아래와 닫기의 키. 동작이 숨는 일반 규칙 |
+| 4절 캐럿과 선택 | 자유 캐럿 | 8.2절의 이동 동작, 낱말의 경계, 지우기, 캐럿의 모양. 키는 8.12절의 "캐럿 이동", "지우기" 묶음 | `editor::LineUp`과 `editor::MoveUp`의 차이 |
+| 4절 캐럿과 선택 | 여러 줄 선택 | 8.2절의 선택 동작, 마우스, 선택의 모양. 키는 8.12절의 "선택" 묶음 | 세 번 누르기와 Shift+누르기. `editor::Cancel`이 취소하는 것 |
+| 4절 줄 편집 | 블록 들여쓰기와 내어쓰기 | 8.3절의 동작 표와 설정 표. 키는 8.12절의 "들여쓰기" 묶음 | `editor::Tab`이 들여쓰기가 되는 조건 |
+| 4절 줄 편집 | 주석 켜고 끄기 | 8.4절: 동작, 선택이 없을 때의 대상(문서의 글), 글머리. 키는 8.12절의 "주석" 묶음 | 섞인 선택의 결과. 글머리를 넣는 칸. 빈 줄과 캐럿 |
+| 4절 줄 편집 | 줄 옮기기와 복제 | 8.5절. 키는 8.12절의 "줄" 묶음 | 여러 줄 선택에서의 동작 |
+| 4절 클립보드 | 잘라내기, 복사, 붙여넣기(여러 줄 포함) | 8.6절. 키는 8.12절의 "클립보드" 묶음 | 선택이 없을 때의 잘라내기와 복사. 여러 줄 붙여넣기의 자리 규칙 |
+| 4절 찾기 | 찾기와 바꾸기 | 8.7절의 동작 표, 문맥, 기본 옵션. 키는 8.12절의 "찾기" 묶음 | 막대의 배치, 일치 개수의 표시, 일치가 없을 때. 모두 바꾸기의 되돌리기 묶음. 칠 때마다 찾는지 |
+| 4절 이력 | 되돌리기 | 8.8절. 키는 8.12절의 "이력" 묶음 | 되돌리기 한 번의 범위. 저장하거나 다시 연 뒤의 이력. 이력의 상한 |
+| 4절 입력 | IME 조합 | 근거 없음. Zed 문서에 IME 조합의 설명이 없다(8.11절). gpui 쪽 근거는 `hbs_ui.md`에 있다 | 전부 |
+| 2.1절 문서 탭과 가운데 영역 | 탭 | 9.1절, 9.2절, 9.3절, 9.5절, 9.6절, 9.8절. 키는 9.9절의 "열기", "닫기", "전환", "순서, 고정, 다시 열기" 묶음 | 새 탭이 들어가는 자리. 같은 pane 안에서 끌기. 탭의 치수와 넘침 |
+| 2.1절 문서 탭과 가운데 영역 | 저장 안 된 표시 | 근거 없음(9.4절). 문서가 적은 것은 낱말 "dirty"(9.1절)와 탭 제목의 다른 표시 둘(기울임꼴, 취소선)뿐이다 | 전부 |
+| 2.1절 문서 탭과 가운데 영역 | 닫기 확인 | 9.4절: 확인 창이 있다는 것, 기본이 시스템 대화상자라는 것, 앱을 닫을 때는 기본으로 묻지 않는다는 것 | 탭 하나를 닫을 때 뜨는지. 선택지의 문구, 순서, 기본 단추. 여러 탭을 닫을 때 |
+| 2.1절 문서 탭과 가운데 영역 | pane | 9.1절, 9.7절. 키는 9.9절의 "pane" 묶음 | 없음 |
+| 2.1절 명령 팔레트, 파일 찾기 | command palette | 10.1절~10.6절. 키는 10.7절 | 맞추는 규칙. 항목의 줄에서 키가 보이는 자리. 검색 칸에서 겹치는 키가 실제로 도는 동작. 동작이 숨는 일반 규칙 |
 
-- 같은 줄의 파일 찾기(file finder)는 이 문서에 절이 없다. 여는 키만 9.2절에 있다.
+- 모든 줄에 걸리는 "근거 없음"이 둘 있다: 묶음에 붙은 인자의 뜻(8.12절)과, 같은 키가 여러 묶음에 있을 때 실제로 도는 동작(8.1절).
+- 같은 줄의 파일 찾기(file finder)는 이 문서에 절이 없다. 여는 키만 9.9절에 있다.
 - ux.md 4절의 "언어 도움" 묶음(완성, 줄 안 진단과 빠른 수정, outline)은 위젯의 몫이 아니고 이 문서에 절이 없다.
 - 8.9절과 8.10절(gutter, 현재 줄 강조, 스크롤, soft wrap)은 4절의 표에 줄이 없다. ux.md 9절의 "토큰 대응" 표에서 문서 편집기 줄과 스크롤바 줄, 7.1절의 gutter 줄이 기대는 Zed 쪽 사실이다.
-- ux.md 7.1절의 Ctrl-Shift-P(명령 팔레트)와 Ctrl-P(파일 찾기)의 근거는 10.1절과 9.2절이다.
+- ux.md 7.1절의 Ctrl-Shift-P(명령 팔레트)와 Ctrl-P(파일 찾기)의 근거는 10.7절과 9.9절의 표다.
