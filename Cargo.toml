@@ -25,6 +25,7 @@ members = [
     "crates/hbs_view_command",
     "crates/hbs_view_connection",
     "crates/hbs_view_conversation",
+    "crates/hbs_view_run",
 ]
 
 [workspace.package]
