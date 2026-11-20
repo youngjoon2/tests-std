@@ -1,9 +1,11 @@
-//! The spelling table of the binding kinds, against the names of the description document
-//! (section 6) written out here by hand.
+//! The spelling table of the binding kinds and their severities, against the names and the
+//! severities of the description document (section 6) written out here by hand.
 
 use hbs_plan::PlanKind;
+use hbs_schema::Severity;
 
-const KINDS: [(PlanKind, &str); 27] = [
+/// Every kind of section 6 with its fixed name.
+pub const KINDS: [(PlanKind, &str); 26] = [
     (PlanKind::RoleUndeclared, "role-undeclared"),
     (PlanKind::RoleTypeMismatch, "role-type-mismatch"),
     (PlanKind::RoleDuplicate, "role-duplicate"),
@@ -30,8 +32,17 @@ const KINDS: [(PlanKind, &str); 27] = [
     (PlanKind::EmptyWindow, "empty-window"),
     (PlanKind::DurationNotWholeNs, "duration-not-whole-ns"),
     (PlanKind::NotSupportedYet, "not-supported-yet"),
-    (PlanKind::NotInThisStage, "not-in-this-stage"),
 ];
+
+/// The severity of a kind, from the table of section 6: `unresolved` and `type-ambiguous`
+/// are unresolved, `window-from-send` is a warning, every other kind an error.
+pub fn severity(kind: PlanKind) -> Severity {
+    match kind {
+        PlanKind::Unresolved | PlanKind::TypeAmbiguous => Severity::Unresolved,
+        PlanKind::WindowFromSend => Severity::Warning,
+        _ => Severity::Error,
+    }
+}
 
 #[test]
 fn every_kind_has_its_fixed_name() {

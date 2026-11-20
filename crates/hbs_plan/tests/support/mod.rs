@@ -3,14 +3,16 @@
 
 use hbs_bench::DutProfile;
 use hbs_bench::fixtures::{dut_board_a, dut_board_a_foreign};
+use hbs_catalog::Registry;
 use hbs_plan::fixtures::{
     plan_fail_current, plan_fail_teardown, plan_foreign_setpoint, plan_limit_static,
     plan_no_verdict, plan_nothing, plan_pass, plan_peer_faults, plan_sim_lost,
     runnable_fail_current, runnable_fail_teardown, runnable_foreign_setpoint, runnable_no_verdict,
     runnable_nothing, runnable_pass, runnable_peer_faults, runnable_sim_lost,
 };
-use hbs_plan::{Plan, RunnablePlan};
-use hbs_schema::{Digest, ScopeSeg};
+use hbs_plan::{Plan, PlanInput, RunnablePlan, build};
+use hbs_schema::fixtures::digest;
+use hbs_schema::{Diagnostic, Digest, Layer, ScopeSeg};
 use hbs_script::fixtures::{
     digest_fail_current, digest_fail_teardown, digest_foreign_setpoint, digest_limit_static,
     digest_no_verdict, digest_nothing, digest_pass, digest_peer_faults, document_fail_current,
@@ -19,8 +21,8 @@ use hbs_script::fixtures::{
     script_fail_teardown, script_foreign_setpoint, script_limit_static, script_no_verdict,
     script_nothing, script_pass, script_peer_faults,
 };
-use hbs_script::{Node, NodeKind, Script};
-use hbs_text::TextDocument;
+use hbs_script::{Node, NodeKind, Script, parse};
+use hbs_text::{ByteRange, TextDocument};
 
 /// One scenario of plan 1.3 with the plan fixtures and the hand-made inputs of `build`.
 pub struct Scenario {
@@ -204,5 +206,67 @@ fn under(
     let window = matches!(node.kind, NodeKind::Within(_));
     for child in &node.children {
         under(document, child, path, in_window || window, found);
+    }
+}
+
+/// A test file written in a test, its script by `hbs_script::parse`, and the plan `build`
+/// gives for it.
+pub struct Built {
+    pub document: TextDocument,
+    pub script: Script,
+    pub plan: Plan,
+}
+
+impl Built {
+    /// The range of the `occurrence`-th `text` in line `line` (from 1).
+    pub fn at(&self, line: usize, text: &str, occurrence: usize) -> ByteRange {
+        hbs_script::fixtures::token("case", &self.document, line, text, occurrence)
+    }
+
+    /// The diagnostics of the binding layer, in plan order.
+    pub fn binding(&self) -> Vec<Diagnostic> {
+        self.plan
+            .diagnostics()
+            .iter()
+            .filter(|diagnostic| diagnostic.layer == Layer::Binding)
+            .cloned()
+            .collect()
+    }
+
+    /// The diagnostics of the script, in plan order.
+    pub fn syntax(&self) -> Vec<Diagnostic> {
+        self.plan
+            .diagnostics()
+            .iter()
+            .filter(|diagnostic| diagnostic.layer != Layer::Binding)
+            .cloned()
+            .collect()
+    }
+}
+
+/// The digest the plans of the written cases cite. It is no file's digest.
+pub fn case_digest() -> Digest {
+    digest('c')
+}
+
+/// `build` for a text, with the registry and the DUT profile given.
+pub fn build_with(text: &str, registry: &Registry, dut: &DutProfile) -> Built {
+    let document = match TextDocument::parse(text.as_bytes()) {
+        Ok(document) => document,
+        Err(error) => panic!("a case text is UTF-8: {error:?}"),
+    };
+    let script = parse(&document);
+    let file = case_digest();
+    let plan = build(&PlanInput {
+        document: &document,
+        script: &script,
+        file: &file,
+        registry,
+        dut,
+    });
+    Built {
+        document,
+        script,
+        plan,
     }
 }
