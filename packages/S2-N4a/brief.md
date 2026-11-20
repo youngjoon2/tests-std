@@ -22,7 +22,10 @@
 - 표면과 동작은 `hbs_script.md`가 정한다. 계약 문서와 fixture는 고치지 않는다. 문서와 다르게 해야 하면 멈추고 보고한다.
 - `tests\s2_surface`의 골격 고정 시험(단계 표지의 자리, 편집 함수의 표지, `tokens`의 표지 토큰)은 이 꾸러미가 없애는 표지에 한해 새 답으로 다시 쓴다. 편집, 빠른 수정, 표준 표기의 표지는 S2-N4b의 몫이라 남는다.
 - **넘김 둘**(결정 9절 행 c의 2): 이 꾸러미 뒤에 1단계 기대 둘이 바뀐다. 이 꾸러미가 그 두 파일을 고친다: `crates\hbs_bench\tests\model_findings\mod.rs`의 `main.output == on for 1 s` 행, `crates\hbs_plan\tests\cases\mod.rs`의 `only_the_cases_of_later_forms_have_script_findings`(사례 이름도 새 답에 맞춘다). 바꾼 기대마다 근거를 보고서에 적는다. 그 밖의 하류 파일은 고치지 않는다.
+- `docs\interfaces\hbs_plan.md` 13절 20(`empty-window`)의 문장은 이 꾸러미 뒤에 맞지 않게 된다(`expect … for D`가 타입 있는 줄이 된다). 이 꾸러미가 그 한 문장만 고친다(결정 12절의 2).
 - 하류(`hbs_catalog`, `hbs_bench`, `hbs_plan`, `hbs_sim`, `hbs_cli`, `hbs_record`)가 표지 없이 컴파일되고 시험을 통과해야 한다(W-3, W-4의 넘김은 1부 행 c가 했다).
+
+- **S2-C2와 함께 돈다**(결정 13절): 두 넘김 파일에서는 그 두 사례만 고친다(다른 줄을 다시 쓰거나 형식을 바꾸지 않는다). `tests/hbs_script.rs`에 모듈을 더하지 않는다: 새 시험은 기존 시험 폴더 안의 하위 모듈로 둔다. `src/fixtures/**`는 고치지 않는다.
 
 ## 범위 밖
 

@@ -1,8 +1,52 @@
 # S2-C1 보고
-- rev: 14 | package: S2-C1 | status: done(행 a, 행 b, 행 c. 행 c가 마지막 행이다)
-- branch: pkg/S2-C1 | commit: 3aeab4b72e61d05381781024700dbe54d59bd77e(행 c, 꾸러미의 끝), cdbe7ef44b8953b872739dd4acbb2fcf9ac87471(행 a), 4e79ed2d516b2a988b41e73f1af9fbe1d03a6920(행 b) | gate: PASS(행 a), PASS(행 b), PASS(행 c, 꾸러미 전체의 트리)
+- rev: 14 | package: S2-C1 | status: done(행 a, 행 b, 행 c, 수정 회차. 수정 회차가 마지막이다)
+- branch: pkg/S2-C1 | commit: bd973a6924663266aa74027405506924aaf41fb0(수정 회차, 꾸러미의 끝), 3aeab4b72e61d05381781024700dbe54d59bd77e(행 c, 검토한 커밋), cdbe7ef44b8953b872739dd4acbb2fcf9ac87471(행 a), 4e79ed2d516b2a988b41e73f1af9fbe1d03a6920(행 b) | gate: PASS(수정 회차, 꾸러미 전체의 트리), PASS(행 a), PASS(행 b), PASS(행 c)
 
 ## 변경 요약
+
+### 수정
+
+- 커밋: `bd973a6924663266aa74027405506924aaf41fb0`. 부모는 행 c의 커밋 `3aeab4b72e61d05381781024700dbe54d59bd77e`(검토한 커밋)이다. 보고한 커밋은 다시 쓰지 않았다. 수정 회차를 이 커밋 하나로 닫았다.
+- 바뀐 파일 13개. 모두 범위 파일의 경로다(이 회차에 더한 `docs/interfaces/hbs_plan.md`, `hbs_catalog.md`, `hbs_bench.md` 포함). 1단계 시험은 고치지 않았다. 새 시험 함수만 더했다.
+
+**결함마다 한 일**
+
+- **F1 (고침).** `Connection::request_in`의 본문을 `Core::request(&self, writer, lane, method, params)`로 옮겼다(`crates/hbs_rpc/src/rpc.rs`). 동작은 그대로이고 거절 차례도 그대로다(`Closed`, 대기 한도, `IdExhausted`, `LineLimit`, 송신 칸). `request_in`은 그것을 부르기만 한다. 그래서 프로세스 없이 `Core`와 `Writer`로 시험할 수 있다. 같은 파일의 단위 시험 셋을 더했다.
+  - `a_flow_request_meets_the_refusals_of_request_before_the_stage_stub`: 열린 연결의 `Flow` 요청은 `NotInThisStage`(operation `queue write`)이고 id, 대기 칸, 송신 칸을 쓰지 않는다(다음 `Normal` 요청이 `rpc:1`). `LineLimit`, `IdExhausted`, `Closed`가 `NotInThisStage`보다 먼저다.
+  - `a_flow_request_counts_against_the_normal_pending_limit_not_the_urgent_slot`: 긴급 대기 칸이 차 있어도 `Flow`는 `NotInThisStage`다. `Normal` 31개 뒤의 `Flow`는 `NotInThisStage`이고 마지막 칸을 남긴다. 32개가 차면 `Flow`는 `PendingLimit`(detail 포함)이 먼저다. id는 빈 곳 없이 `rpc:1`(긴급)과 `rpc:2..=rpc:33`이다. 마지막의 등록부는 (다음 id 34, 대기 33, 보통 32, 긴급 1)이다.
+  - `the_writer_refuses_a_flow_frame_as_closed_first_and_queues_none`: 열린 쓰개의 `push(.., Lane::Flow)`는 `NotInThisStage`이고 아무것도 넣지 않는다. 닫힌 쓰개는 `Closed`(detail `stdin closed`)다.
+  - 잡는 변이(손으로 바꿔 돌려 실패를 확인하고 되돌렸다): `Flow`를 긴급 대기 칸으로 세기, `Flow` 거절을 `Closed` 검사 앞으로 옮기기, 거절 전에 `requests.next`를 올리기, 쓰개에서 `Flow` 갈래를 닫힘 검사 앞으로 옮기기. 넷 모두 위 시험이 실패한다. F4 (b)의 문서 문장도 이 시험이 보는 동작에 맞췄다.
+- **F2 (고침, 결정 11절대로).** `ScopeSeg::parse`는 실제 본문으로 둔다. 얼린 기록 핵심의 줄 읽기(`crates/hbs_wire/src/line_read.rs`)는 새 함수 `record_segment`로 경로 마디를 읽는다. 받는 것은 `hbs_record.md` 4.1절의 넷(`file`, `test:<k>`, `setup`, `teardown`)뿐이고, `step:<k>`, `call:<line>`, `iter:<i>`는 1단계와 같은 `WrongType { field: "path" }`다.
+  - 시험: `crates/hbs_wire/tests/lines/mod.rs`의 새 `a_record_path_takes_only_the_four_segments_of_the_frozen_record_core`. 기준 기록 `pass`의 `enter` 줄과 `action` 줄에서 1단계 마디 자리에, 그리고 1단계 마디 뒤에 새 마디(`step:1`, `call:7`, `iter:1`, `step:12`)를 넣으면 셋 모두 `WrongType { field: "path" }`다. 각 마디가 `ScopeSeg::parse`로는 읽히는지도 본다(거절이 기록 쪽의 것임). `test:1` 뒤의 `teardown`은 읽힌다. 변이 `Step(_)`을 받게 하기를 손으로 넣어 이 시험이 실패함을 확인했다.
+  - `ScopeSeg::parse`를 부르는 다른 곳: `crates/` 안에서 이 한 자리뿐이다(grep). 얼린 쓰기 쪽은 아래 "주도 세션에 넘길 요청(수정)" 1.
+  - 문서: `hbs_schema.md` 8.3절에 얼린 기록 경로의 문장, 14.1절에 이 시험과 결정 9절 행 a 1의 줄을 더했다.
+- **F4 (고침).**
+  - (a) `hbs_rpc.md`의 "받는 쪽 연결": 받는 쪽은 답을 보낸다. `Server::notify`는 29a가 표면을 더한 골격이고 언제나 보내기 전에 `NotInThisStage`다(S2-N2가 채운다).
+  - (b) `hbs_rpc.md`의 "보내는 칸": `MAX_PENDING_REQUESTS`는 `Normal`과 `Flow` 요청을 함께 센다. 29a 절의 문장에 "긴급 대기 칸은 쓰지 않는다"와 "이 대기 한도 검사는 지금도 한다(한도가 찼으면 `PendingLimit`, 남았으면 그다음에 `NotInThisStage`)"를 더했다. 코드와 F1의 시험이 말하는 쪽이다. 29a 절의 "시험"에 F1의 시험 셋을 적었다.
+  - (c) `fixtures/README.md`의 `fixtures/s2/errors/*.hbt` 행: 설계 6.9절의 진단을 내도록 쓴 말뭉치이고, 설계에 글이 없어 바이트로 대조하지 않으며, 6.9절의 실수를 담은 줄과 `hbs_script` 층의 기대 줄(`ERRORS_*_SCRIPT_DIAG`)을 시험하고, 위치는 파일의 것이다(OD-25 (a), `hbs_script.md` 27.4). 물러나는 기준 표의 첫 행에 `hbs_script::fixtures::DIAG_CASES`(대신하는 것 `S2_DIAG_CASES`)를 더했다(결정 9절 행 b 3).
+  - (d) `hbs_text.md` 1절의 옛 행: "줄을 옮기며 id를 지키는 편집은 그때 뒤로 미뤘고, 2단계에 결정 OD-35가 계약 13의 넓힘으로 정했다(아래 `move_lines` 행, 4.8절)".
+- **F5 (고침).**
+  - (a) `crates/hbs_script/src/kind.rs`에 단위 시험 `every_kind_has_the_layer_and_severity_of_the_table_of_section_20`을 더했다. `hbs_script.md` 20절의 표를 손으로 옮긴 30행(이름, 층, 심각도)과 `as_str`, `layer`, `severity`, 그리고 `diagnostic`이 낸 진단(층, 심각도, 이름, 범위, 빈 데이터)을 견준다. 30종류가 서로 다름도 본다(`tests/kind`의 빠짐없는 match가 열거를 30으로 고정한다). 변이 `WindowNotAttached => Severity::Error`와 `HoldNotAllowed`를 `Layer::Syntax`로 옮기기를 넣어 실패함을 확인했다. `hbs_script.md` 27.3절에 이 시험을 적었다.
+  - (b) `crates/hbs_schema/src/unit.rs`에 단위 시험 `a_pack_dimension_is_named_by_its_qualified_name_in_a_table_with_a_unit_of_it`를 더했다. `with_units`가 골격이라 팩 단위가 든 표를 짓는 공개 길이 없으므로, 모듈 안에서 비공개 목록에 팩 단위 셋(`demo.speed`의 `rpm`, `krpm`, `demo.flow`의 `lpm`)을 더한 표를 짓는다. 두 팩 차원이 한정 이름으로 읽히고 그 이름을 준다. 단위가 없는 팩 차원(`demo.torque`), 다른 철자(`speed`, `Demo.speed`, 끝 공백), 단위 기호는 `None`이다. 제품 낱말과 자료 차원의 답은 그대로다. 변이 둘(`dimension_named`의 이름 가드 빼기, `dimension_name`의 차원 가드 빼기)을 넣어 실패함을 확인했다. `hbs_schema.md` 14.1절에 적었다.
+- **F6 (고침).** 행 a의 "고친 1단계 시험" 목록에 `hbs_rpc/tests/contract.rs`의 `device_surface_keeps_the_contract_signatures_and_send_order`(부록 C 3.1)와 `hbs_text/tests/surface/mod.rs`의 `the_edit_calls_have_their_listed_signatures`(계획 4절의 계약 13 넓힘, 행 a3)를 바뀐 줄과 함께 더했다. 행 a의 수용 기준 근거 1과 꾸러미 전체의 수용 기준 2도 맞췄다.
+- **F8 (고침).** W-4 뒤의 동작을 적었다. 세 문서 모두 "해석기가 그 꼴을 경계 표시로 거절하든 타입으로 읽든 답이 같다"를 적는다.
+  - `hbs_plan.md`: 4.2절의 옛 문장(108번 줄)을 `Broken`, `Uninterpreted`만으로 고치고, 새 항목 "뒤 계약의 꼴(W-4)"에 줄, 조건, 값의 규칙을 적었다(줄은 노드 범위, 조건은 다른 어떤 진단보다 먼저 줄의 노드 범위, 값은 그 값의 범위. 창 밖 `always`는 `for D`가 있어도 `always-needs-window`이고, 길이가 묶이지 않은 `within`은 창이 없다는 기존 규칙과 맞췄다). 4.6절(138번 줄)의 `wait until`과 D의 값, 6절 표의 `not-supported-yet` 행(194번 줄), 13절의 25(295번 줄: 점이 든 `uses` 줄이 이제 결합의 `not-supported-yet`도 받는다).
+  - `hbs_catalog.md`: 4.4절 조건 표에 "`Ok`이고 1단계의 꼴이 아니다" 행과 1단계의 꼴의 정의를 더했다. 265번 줄 근처의 표와 272번 줄(`ScriptKind`가 아니라 자기 `CatalogKind::NotSupportedYet`의 철자와 견준다, C-7), 5.2절 표의 `not-supported-yet` 행(303번 줄), 15절의 11(499번 줄).
+  - `hbs_bench.md`: 5절 조건 표에 같은 행과 정의를 더하고, 옛 178번 줄(왼쪽이 `Operand::Reading`이 아닌 `Ok`는 모두 `operand-not-allowed`)을 맨 이름만으로 고쳤다. 뒤 계약의 `Operand` 갈래는 이제 `not-supported-yet`이다. 179번 줄의 견줌은 자기 `BenchKind::NotSupportedYet`의 철자다(C-7). 6절 표(211번 줄), 14절의 14(350번 줄).
+  - 문장은 코드(`hbs_plan`의 `build.rs`, `observe.rs`, `value.rs`, `hbs_catalog`의 `forms.rs`, `hbs_bench`의 `decode_model.rs`)를 읽고 썼다. 계획이 정하지 않은 동작은 더하지 않았다.
+
+**계획과 달라진 곳과 이유(수정)**
+
+1. F1을 시험하려고 `request_in`의 본문을 `Core::request`로 옮겼다. `Connection`은 자식 프로세스 없이 지을 수 없고(`platform::Owner`), 프로세스 시험은 29a의 몫이 S2-N2에 있다. 옮긴 본문은 한 글자도 바꾸지 않았고(쓰개를 인자로 받는 것만 다르다) 공개 표면은 그대로다.
+2. F1의 시험 가운데 `NotInThisStage`를 단언하는 줄은 S2-N2가 `Flow` 칸을 채울 때 자기 범위(`crates/hbs_rpc/src/**`)에서 고친다. `hbs_rpc.md` 29a 절의 "시험"에 적었다.
+3. F2의 시험은 `hbs_wire`(계약 19의 얼린 경계)에 두었다. 거절하는 곳이 그 크레이트이기 때문이다. `hbs_schema.md`에는 문장만 더했다.
+4. F5 (b)는 공개 표면으로 팩 단위 표를 지을 수 없어서 모듈 안의 단위 시험으로 했다. S2-N1이 `with_units`를 채우면 공개 시험으로 옮길 수 있다.
+
+**주도 세션에 넘길 요청(수정)**
+
+1. 기록 줄의 쓰기(`crates/hbs_wire/src/line_write.rs`의 `step`)는 `ScopeSeg::as_text`를 그대로 쓴다. 그래서 `step:<k>`, `call:<line>`, `iter:<i>`가 든 경로의 사건은 쓰이지만, 그 줄을 얼린 읽기는 F2대로 거절한다. 1단계에는 그런 값이 없었고, 지금도 그런 경로를 짓는 생산자는 없다(`hbs_plan`은 넷만 짓는다). 결정 11절은 읽는 곳만 정했으므로 쓰기는 고치지 않았다. 계약 29c(S2-C2 행 d3, e2)가 쓰기와 읽기를 함께 넓히는지, 그 전에 쓰기가 `Unencodable`로 거절해야 하는지 정해 달라.
+2. `hbs_plan.md` 13절의 20("`empty-window`는 `within` 아래에 타입 있는 `expect`나 `always`가 하나도 없을 때")은 지금 참이다. S2-N4a 뒤에는 `for D`가 있는 `expect`가 타입 있는 줄이 되지만 판정 줄로 세지 않으므로(`observe.rs`의 `window`), 그런 줄만 있는 창도 `empty-window`를 받는다. 그 문장은 그때 고칠 것이다. 행 h1이나 S2-N4a의 지시에 넣어 달라.
+3. `hbs_plan.md` 9절 표의 "허용 오차 `+-`, 문자열과 그 밖의 값 꼴 | 계약 22"는 해석기의 문법(이 꾸러미가 병합하는 계약 22)으로 읽으면 참이다. 계획이 그 값을 묶는 계약은 계획과 결정에 적힌 곳이 없어서 고치지 않았다. 행 h1이 정할 것이다.
 
 ### 행 a
 
@@ -48,7 +92,9 @@
 - `hbs_schema/tests/unit/mod.rs:66, 131, 538-542, 551-552`(clone 다섯 개)와 `hbs_sim/tests/premises/mod.rs:338`(clone)도 같은 근거다. 기대값은 바뀌지 않았다.
 - `hbs_schema/tests/step/mod.rs`의 `only_the_one_spelling_of_a_scope_segment_is_read`에서 `"step:1"` 줄을 뺐다. 이 줄은 `"step:1"`을 "a segment of a later contract"라며 `None`으로 고정하고 있었다.
   - 근거는 계획 3.1의 `ScopeSeg` 행이다("`as_text`/`parse` real").
-  - 이 항목은 W-4 목록에도 `step0.md`에도 없다. W-1의 "1단계 시험이 고정한 입력의 답은 그대로"와 부딪힌다. 아래 요청 1이다.
+  - 이 항목은 W-4 목록에도 `step0.md`에도 없다. W-1의 "1단계 시험이 고정한 입력의 답은 그대로"와 부딪힌다. 아래 요청 1이다. 주도 세션이 W-4의 넘김으로 받아들였다(S2-C 결정 9절 행 a 1). 얼린 기록 경로는 수정 회차가 1단계의 답으로 되돌렸다(위 "수정"의 F2).
+- (수정 회차 F6에서 더함) `hbs_rpc/tests/contract.rs`의 `device_surface_keeps_the_contract_signatures_and_send_order`: 머리 주석을 계약 20과 29a로 고쳤다. 시그니처 줄 둘(`Connection::notify_in`, `Server::notify`)을 더했다. 단언 `Lane::Urgent < Lane::Normal`을 `Lane::Urgent < Lane::Flow && Lane::Flow < Lane::Normal`로 바꿔 썼다(옛 관계는 이것에서 따라 나온다). `assert_eq!(FLOW_SEND_SLOTS, 8)`을 더했다. 다른 줄과 기대는 그대로다. 계획 항목: 부록 C 3.1의 "Tests of the contract unit"(이 시험 이름을 그대로 적는다)과 "Policy"(`Urgent < Flow < Normal`).
+- (수정 회차 F6에서 더함) `hbs_text/tests/surface/mod.rs`의 `the_edit_calls_have_their_listed_signatures`: 새 함수 `TextBuffer::move_lines`의 시그니처 줄 하나와 그 `use std::ops::Range`를 더하고 문서 주석의 "four calls"를 "five calls"로 고쳤다. 1단계의 네 줄은 그대로다. 계획 항목: 4절 "Contract 13, widened"(OD-35)와 7.1절 행 표의 a3(`hbs_text` (src, tests)). 같은 모듈의 `a_refused_line_move_carries_its_arguments`는 새 시험 함수다.
 
 **단위 보고와 행 닫기에서 나온, 계획과 달라진 곳과 이유**
 1. `ScopeSeg::parse`를 지금 실제 본문으로 만들었다(위). 대안은 새 세 꼴을 S2-N1까지 `None`으로 두는 것이다. 그러면 되돌릴 곳은 `step.rs`의 `parse` 분기와 시험 한 줄이다.
@@ -294,7 +340,7 @@
    - `dimension_named`/`dimension_name`: `tests/unit`
    - `Severity::Hint`의 철자: `tests/diagnostic`
    - fixture `type_name`, `celsius`: `tests/fixture`
-   - `request_in(Lane::Flow)`의 대기 한도: `tests/contract.rs`의 표면과 단위 시험
+   - `request_in(Lane::Flow)`의 대기 한도와 거절 차례: 수정 회차가 더한 `src/rpc.rs`의 단위 시험 셋(위 "수정"의 F1). 행 a는 여기에 `tests/contract.rs`의 표면 시험을 댔으나 그것은 시그니처만 보았다(검토 F1)
    - `findings`의 거르개: `hbs_simhost` `text.rs`의 시험
    
    이 행에는 데이터 파일이 없다. 핵심 gate는 PASS다.
@@ -331,9 +377,9 @@
 ### 꾸러미 전체 (행 a~c, 커밋 `3aeab4b72e61d05381781024700dbe54d59bd77e`의 트리)
 
 1. 행마다 골격이 컴파일되고, fixture는 값을 돌려주고, 실제 본문마다 시험이 있고, 데이터 파일마다 자기 시험이 있다(행 a, b, c의 1번). `NotInThisStage`는 계약 절이 적은 자리에만 있다: 행 a의 다섯 자리(`Tolerance::bounds`, `UnitTable::with_units`, `Connection::notify_in`, `Server::notify`·`Writer::push`의 `Flow`, `TextBuffer::move_lines`)와 행 b의 자리(`block_of`, `edit`, `quick_fix`, `format`, `tokens`의 `TokenClass`). 마지막 트리에서 핵심 gate가 PASS다(아래 "gate 출력"의 행 c). 하류 크레이트의 시험도 함께 돌았다: gate의 선택이 바뀐 크레이트 열다섯(`hbs_bench`, `hbs_catalog`, `hbs_cli`, `hbs_engine`, `hbs_files`, `hbs_plan`, `hbs_record`, `hbs_rpc`, `hbs_run_store`, `hbs_schema`, `hbs_script`, `hbs_sim`, `hbs_simhost`, `hbs_text`, `hbs_wire`)이고 `hbs_testkit`은 손으로 돌렸다. G 차선 `hbs_workspace`는 N worktree에서 빌드하지 않는다(W-1: 주도 세션의 전체 gate).
-2. 고친 1단계 시험은 행마다 "고친 1단계 시험"의 목록이고 계획 항목을 댔다. 계획의 W-4 목록 밖의 1단계 시험 변경은 셋이다: 행 a의 `hbs_schema/tests/step`의 `"step:1"` 줄(행 a 요청 1, 미결), 행 a와 b의 모양 적응(W-3, 기대 그대로), 행 c의 빌더 전환(W-3, 기대 그대로).
-3. 행 b: 말뭉치는 손으로 썼고 설계의 글과 바이트로 대조한다(행 b의 3번).
-4. 설명 문서: `hbs_schema.md`, `hbs_rpc.md`, `hbs_text.md`(행 a), `hbs_script.md`(행 b), `hbs_cli.md`의 `fmt` 절(행 c), `fixtures/README.md`의 2단계 절(행 a. 행 b의 요청 3이 고칠 문장을 적었다: 행 j3의 몫).
+2. 고친 1단계 시험은 행마다 "고친 1단계 시험"의 목록이고 계획 항목을 댔다. 계획의 W-4 목록 밖의 1단계 시험 변경은 이렇다: 행 a의 `hbs_schema/tests/step`의 `"step:1"` 줄(행 a 요청 1. 결정 9절 행 a 1이 W-4의 넘김으로 받아들였다), 행 a의 `hbs_rpc/tests/contract.rs`와 `hbs_text/tests/surface`의 시험 함수 하나씩(부록 C 3.1과 계획의 계약 13 넓힘. 수정 회차 F6이 목록에 더했다), 행 a와 b의 모양 적응(W-3, 기대 그대로), 행 c의 빌더 전환(W-3, 기대 그대로). 수정 회차는 1단계 시험을 고치지 않았다.
+3. 행 b: 말뭉치는 손으로 썼다. S1~S3과 14장의 두 파일은 설계의 글과 바이트로 대조한다(행 b의 3번). 6.9절의 오류 말뭉치는 설계에 파일의 글이 없어 바이트로 대조할 수 없고, 그것이 내는 진단으로 본다(`hbs_script.md` 27.4절. 결정 11절이 수용 기준 3을 그렇게 읽었다).
+4. 설명 문서: `hbs_schema.md`, `hbs_rpc.md`, `hbs_text.md`(행 a), `hbs_script.md`(행 b), `hbs_cli.md`의 `fmt` 절(행 c), `fixtures/README.md`의 2단계 절(행 a). 수정 회차가 참이 아닌 문장(F4)과 W-4 뒤의 `hbs_plan.md`, `hbs_catalog.md`, `hbs_bench.md`의 문장(F8)을 고쳤다.
 5. 범위 파일 밖은 바뀌지 않았다(gate paths: 206개 모두 허용). 행마다 행 표의 경로 밖은 행 b의 `hbs_record/tests/support/mod.rs` 하나다(행 b의 "계획과 달라진 곳" 1).
 
 ## 설계 결정과 이유
@@ -343,6 +389,38 @@
 - 행 c: 변경 요약의 "행 c" 소절(빌더의 규칙, 넘김의 차례, `hbs_files` 매니페스트)과 `docs/interfaces/hbs_cli.md` 19.7절(정하지 않은 일곱)에 있다.
 
 ## gate 출력
+
+### 수정 회차 (꾸러미의 마지막 트리. 커밋 전 작업 트리에서 돌렸고, 커밋 `bd973a6924663266aa74027405506924aaf41fb0`은 통과한 그대로다)
+
+`Selection` 줄의 "readers of changed files" 목록은 행 b의 말뭉치 파일 97개라 줄였다(행 b의 gate 출력과 같은 목록이다). 범위 파일의 `crate hbs_testkit` 줄로 `hbs_testkit`이 선택에 들었다.
+
+```
+[gate] START inputs
+[gate] mode=core tree=D:\hbstudio-wt\n1 scope=D:\hbstudio-wt\coord\packages\S2-C1\scope.txt base=a2540eca32e0cbc41e9a7d9f3d81eed83aa43df0; 211 changed path(s)
+[gate] policy from D:\hbstudio-wt\n1\tools; build slots in D:\hbstudio\.git\hbs-build-tokens
+[gate] START toolchain
+[gate] Rust 1.98.1 / x86_64-pc-windows-msvc
+[gate] START paths
+[gate] Paths: 211 changed path(s) authorized (committed since base, index, working tree, untracked)
+[gate] START format
+[gate] START layers
+[gate] Layers: 19 workspace crate(s) checked against the policy; API rules applied to 19 crate(s); fixture paths checked in 199 file(s) outside tests/ and src/fixtures/
+[gate] Compile-time reads: 261 include_str!/include_bytes! call(s) in 9 crate(s); 0 unresolved (the source does not name the file)
+[gate] START scans
+[gate] Scans: 808 files outside legacy/ (808 text, 0 binary and not read, 0 unreadable); 16 banned terms; 16 wire field names and 87 wire key names (as keys also allowed in hbs_rpc); stage-stub marker NotInThisStage found 51 time(s)
+[gate] START dependencies
+[gate] Licenses and sources: target x86_64-pc-windows-msvc; normal, build and dev dependencies; all features; 636 external packages before target filtering
+[gate] Selection: owners of changed files [hbs_bench, hbs_catalog, hbs_cli, hbs_engine, hbs_files, hbs_plan, hbs_record, hbs_rpc, hbs_run_store, hbs_schema, hbs_script, hbs_sim, hbs_simhost, hbs_text, hbs_wire]; crate entries [hbs_testkit]; readers of changed files [hbs_script (…행 b의 말뭉치 파일 97개…)]; unresolved readers []
+[gate] Note: workspace-wide files changed (Cargo.lock); core mode still checks only the selection; the full gate covers the rest
+[gate] START clippy
+[gate] Clippy pass: non-test targets, unwrap family forbidden
+[gate] Clippy pass: all targets
+[gate] Compiled sources: 1025 file(s) from 54 dep-info file(s); none under legacy/, every .rs file scanned; 211 compile-time read(s) of files outside their crate, each named in its source
+[gate] START tests
+[gate] PASS (core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests)
+```
+
+gate의 tests 단계: test result 줄 51개, 통과 1408, 실패 0, 무시 0(`hbs_testkit` 포함). 단계 표지 수가 행 c의 45에서 51이 된 것은 F1의 단위 시험(`src/rpc.rs`의 `#[cfg(test)]`)이 `NotInThisStage`를 단언하고 주석에 적는 여섯 줄이다. 새 골격 자리는 없다.
 
 ### 행 a (커밋 전 작업 트리에서. 커밋은 통과한 그대로다)
 
@@ -462,6 +540,7 @@ test result: ok. 0 passed; 0 failed; 0 ignored
 
 ## 계약과 다른 점, 남은 것
 
+- 수정 회차: 변경 요약 "수정"의 "계획과 달라진 곳과 이유(수정)". 남은 것: 기록 줄 쓰기의 새 마디(요청(수정) 1), `hbs_plan.md` 13절 20의 S2-N4a 뒤 문장(요청(수정) 2). 받지 않거나 미룬 것(F3, 검토의 계약 문제)은 `fix.md`와 결정 11절대로 손대지 않았다.
 - 행 a: 위 "계획과 달라진 곳과 이유"와 "주도 세션에 넘길 요청"에 있다.
 - 남은 것: `docs/architecture/interfaces.md`의 L-2 문장(요청 7).
 - G 차선 빌드는 확인하지 않았다(요청 12의 앞 문단).
@@ -475,6 +554,7 @@ test result: ok. 0 passed; 0 failed; 0 ignored
 
 ## 의존성과 lock 변경
 
+- 수정 회차: 없다. 매니페스트와 `Cargo.lock`을 고치지 않았다.
 - 행 a: 없다.
 - 행 b: 없다. 매니페스트와 `Cargo.lock`을 고치지 않았다.
 - 행 c:
@@ -484,6 +564,7 @@ test result: ok. 0 passed; 0 failed; 0 ignored
 
 ## 리드에게 요청
 
+- 수정 회차: 변경 요약 "수정"의 "주도 세션에 넘길 요청(수정)" 1~3에 있다.
 - 행 a: 변경 요약의 "행 a" 소절, "주도 세션에 넘길 요청" 1~13에 있다.
 - 행 b: 변경 요약의 "행 b" 소절, "주도 세션에 넘길 요청(행 b)" 1~14에 있다.
 - 행 c: 변경 요약의 "행 c" 소절, "주도 세션에 넘길 요청(행 c)" 1~6에 있다. 행 b의 요청 8(`tests.txt`의 다이제스트 시험)은 행 c가 닫았다. 행 b의 요청 7(`hbs_bench/src/decode_model.rs`의 인자 있는 읽기)도 행 c의 넘김(`is_model_form`)이 닫았다.

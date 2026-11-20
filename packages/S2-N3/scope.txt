@@ -1,0 +1,7 @@
+# S2-N3 stage-2 wave 1a: hbs_text line move
+base f216108b91d2c7d0e2390ccb575d15e46602feb7
+path crates/hbs_text/src/*.rs
+path crates/hbs_text/tests/**
+path docs/interfaces/hbs_text.md
+crate hbs_schema
+crate hbs_script

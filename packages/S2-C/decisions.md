@@ -102,3 +102,15 @@ The review (`S2-C1\review.md`, 수정 필요) is judged in `S2-C1\fix.md`: F1, F
 - **`hbs_text.md` line 22** is corrected by the fix round (F4); this replaces the S2-N3 part of section 10.
 - **Review contract problem 6.** Acceptance 3 of S2-C1 asked for a byte comparison of the design-6.9 error corpus with the design; the design holds no file text for it. The corpus is checked by the diagnostics it gives (`hbs_script.md` 27.4) and the README says so.
 - **`#[non_exhaustive]`.** `QuantityError`, `EditError` and `hbs_rpc::ErrorKind` stay without it (C-5).
+
+## 12. S2-C1 fix round (2026-11-21)
+
+The fix commit `bd973a6` was read by the lead (no re-review, ADR 0026): F1 moves the body of `request_in` unchanged into `Core::request` and tests the refusal order and that no refusal spends an id or a pending slot; F2 adds `record_segment` in `hbs_wire` (only the four segments of `hbs_record.md` 4.1) with a test; F4, F5, F6, F8 as `fix.md` asked. Accepted. Its requests:
+
+1. **Record path segments in writing.** The line writer writes any `ScopeSeg`; the frozen reader refuses the three new ones; no producer makes such a path yet. Contract 29c widens writing and reading of record paths together with `hbs_record.md` 4.1 (S2-C2 rows d3 and e2). No change before that.
+2. **`hbs_plan.md` 13, item 20 (`empty-window`)** stops being true when S2-N4a makes `expect … for D` a typed line. S2-N4a corrects that sentence (one sentence of `hbs_plan.md`, granted in its scope).
+3. **`hbs_plan.md` 9, "`+-`, 문자열 … | 계약 22"**: left to row h1 (contract 25), which owns `hbs_plan.md`.
+
+## 13. S2-C2 beside wave 1a (2026-11-21)
+
+S2-C2 and wave 1a (S2-N1, S2-N3, S2-N4a, later S2-N2) start on the same main (`f216108`). Their scopes are disjoint except two test files that both may touch: `crates/hbs_plan/tests/cases/mod.rs` and `crates/hbs_bench/tests/model_findings/mod.rs`. S2-N4a changes in them only the two named handover cases (section 9, row c, item 2); S2-C2 changes in them only literal and builder sites and does not touch those two cases. In `hbs_script`, S2-C2 owns `src/fixtures/**`, `tests/hbs_script.rs` and a new `tests/s2_scenarios/**`; S2-N4a owns `src/*.rs` and the other test folders and adds no module to `tests/hbs_script.rs`. The full gate after each merge catches a semantic clash between the two; a git conflict at the second merge is resolved by re-cutting the smaller package (lead.md 10).
