@@ -22,10 +22,11 @@
 - 프로세스 시험은 `hbs_testkit`의 한도 있는 감독기와 그 피어로 한다(AGENTS 5절 3). `hbs_testkit`에 없는 것이 필요하면 고치지 않고 보고서에 요청한다.
 - 시험은 사건(EOF, 종료, 거부)으로 촉발한다. sleep을 쓰지 않는다(AGENTS 12절).
 - 하류(`hbs_simhost`, `hbs_cli`)는 그대로 통과해야 한다.
+- `docs\interfaces\hbs_rpc.md`는 이 꾸러미가 끝내는 골격과 단계의 문장, 그리고 계약이 고를 자리를 남긴 곳에서 네가 정한 읽기만 고친다(`S2-C\decisions.md` 17절).
 
 ## 범위 밖
 
-- 묶음 B의 메시지(`hbs_wire`), 엔진, 다른 크레이트, 문서, fixture.
+- 묶음 B의 메시지(`hbs_wire`), 엔진, 다른 크레이트, fixture, `hbs_rpc.md` 밖의 문서.
 
 ## 수용 기준
 

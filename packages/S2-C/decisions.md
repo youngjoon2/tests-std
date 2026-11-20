@@ -125,3 +125,18 @@ S2-C2 and wave 1a (S2-N1, S2-N3, S2-N4a, later S2-N2) start on the same main (`f
 ## 15. S2-N1 fix round (2026-11-21)
 
 The fix commit `81a452f` was read by the lead: D1 (the ratio is a part of the size of the centre; the product's sign turned when the centre is below zero), D2 (`QuantityError::RatioOfTemperature`, raised before any number, `0 %` included), D3 (stale text) as `fix.md` asked. Accepted, with the name `RatioOfTemperature` and the wider lines of the section-2 code block and 2.1 that list the new variant. The words a diagnostic shows for it belong to contract 25 (S2-C3 row h1), with `TemperatureScales` (section 14).
+
+## 16. S2-N4a intake (2026-11-21)
+
+S2-N4a (`bd90bc9`) is accepted. The report was saved by the lead from the agent's final message.
+
+- The readings 1 to 10 of its "설계 결정과 이유" are accepted: `depth-limit` lines do not join the chain (depth 17 and more is `indent-jump`); `Operand::Bare` is of class `Member`; `then` after a `for` value is not a unit; the words that end a value (17.5 item 3; `timeout` also after a source's argument values and a `call` source's first value, so `parse_condition("x == 5 timeout")` is the quantity `5 timeout`); a quoted run covering part of a piece makes no piece a value; heads are split by the first token; the `,` of `for each`; `start … as` takes no first value; the `line-invalid` range of `parse_condition`; diagnostics ordered by (range start, the order of the table of 20).
+- **`hbs_script.md`** is brought up to date by **S2-N4b**, which owns the crate next: the readings above (17.5, 17.10, 18.2, 21, 26.1), and the sentences that still describe the state before S2-N4a (2, 3 to 7, 16.2, 23, 28, 29). S2-N4b's scope gets `docs/interfaces/hbs_script.md` for this (as sections 10 and 14 did for S2-N1 and S2-N3).
+- The case name `later_forms_have_the_script_findings_only` in `hbs_plan`'s case list no longer fits its answer; row h1 (contract 25) renames it. `empty-window` from both `hbs_script` (structure) and `hbs_plan` (binding) is row h1's to tidy (section 9, row b, item 9).
+- Inputs to the S2-N4b brief: the two stub tests of `tests/s2_surface`, and the tree generator and printer of `tests/properties/trees.rs`, reusable for the `format` property.
+- **Sub-wave 1b** (S2-N4b) starts on the main that holds S2-N4a; it does not wait for S2-N2 and S2-N3, which touch neither `hbs_script` nor its surface (lead.md 3 allows a package once the packages it reads are merged; the full gate after each merge stands).
+
+## 17. Wave packages keep their crate's document true (2026-11-21)
+
+- From now on a wave package's scope includes its crate's description document (`docs/interfaces/<crate>.md`) for these lines only: sentences that describe a stub or a stage state the package ends, and the readings the package decided where the contract left a choice. Behaviour the contract states is not changed there; a contract difference is still stopped and reported. This replaces the one-off grants of sections 10, 14 and 16 for later packages and keeps documents true at each merge instead of waiting for the stage-end pass.
+- S2-N3 (`c17605f`): accepted. The reading "both refusals → `InvalidLines`" is accepted. One documents-only fix round brings `hbs_text.md` up to date: 4.8 item 8 widened (a lone CR content also occurs on a CRLF line, `a\r\r\n`), and the stale stage sentences the report lists (head state, the code block's `NotInThisStage`, 2, 5, 7, 9).

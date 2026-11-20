@@ -1,0 +1,11 @@
+# S2-N4b stage-2 wave 1b: hbs_script part 2
+base 54acab9764bccdfebac7de1dd08c6bbbc9a46329
+path crates/hbs_script/src/*.rs
+path crates/hbs_script/tests/*/**
+path docs/interfaces/hbs_script.md
+crate hbs_catalog
+crate hbs_bench
+crate hbs_plan
+crate hbs_sim
+crate hbs_cli
+crate hbs_record
