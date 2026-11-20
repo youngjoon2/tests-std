@@ -5,8 +5,8 @@
 - 크레이트: `hbs_catalog`. 순수 계층의 셋째 층이다. `hbs_text`, `hbs_schema`에 의존하고, 허가된 의존으로 `hbs_script`를 쓴다(타입 파일의 조건을 같은 조건 문법으로 읽는다). 시험에서만 `proptest`를 쓴다.
 - 하는 일: 타입 파일 하나를 읽은 트리를 타입 있는 모델 `DeviceType`으로 복호한다. 타입들을 변하지 않는 레지스트리로 묶고, 맨 타입 이름으로 찾는다. 계약 26: 적재기가 준 조각에서 팩을 고르고 단위를 모아 레지스트리를 짓고, 명령 정의의 모양 하나(`CommandDef`)와 검색, 세대가 붙은 스냅샷을 준다.
 - 하지 않는 일: 파일을 읽지 않는다(트리는 `hbs_files`가 만든다). 다이제스트를 계산하지 않는다. 이름이나 열거 낱말에서 뜻을 읽지 않는다. 쌍둥이를 돌리지 않는다(`hbs_sim`).
-- 상태: 계약 17의 표면은 구현되었다(구현 꾸러미 S1-5, ACC-1.9의 타입 부분). 계약 24가 모델을 타입 파일 전체로 넓혔다(16절). 넓힌 표면의 새 함수 셋은 진짜 본문이고 시험이 있다. 계약 26의 표면은 23절이다: `Registry::build`와 `group_command`는 단계 골격이고(23.1절의 골격 표), 나머지는 진짜 본문이다.
-- `decode_type`은 구현 꾸러미 S2-N6까지 1단계의 답을 지킨다(계획 W-1, W-2 (a)): 계약 24가 더하는 키는 1단계의 답(`not-supported-yet`이나 `key-unknown`)을 받고, 그런 파일은 값을 내지 않는다. 모르는 부분을 빼고 읽는 일이 없다. 1단계 부분집합의 파일이 낸 값에서 계약 24의 새 멤버는 모두 "선언 없음"이다(16.12절). S2-N6 뒤에는 16절의 규칙대로 복호한다.
+- 상태: 계약 17의 표면은 구현되었다(구현 꾸러미 S1-5, ACC-1.9의 타입 부분). 계약 24와 26의 `hbs_catalog` 몫은 구현 꾸러미 S2-N6이 채웠다: `decode_type`은 타입 파일 전체를 16절의 규칙대로 복호하고, `Registry::build`(23.4절)와 `group_command`(23.6절)는 진짜 본문이다. 이 크레이트에 골격 함수와 부분집합 표지(`not-supported-yet`)가 없다. 남은 `NotInThisStage`는 적재기의 골격 답인 `PlaceProblem::NotInThisStage` 하나이고 S2-N8이 없앤다(23.1절).
+- 4절과 5절은 1단계 부분집합의 글이다. 그 가운데 `not-supported-yet`을 적은 문장(4.2, 4.3, 4.4, 5.1, 5.2절)은 S2-N6까지의 답이고, 지금의 답은 16절과 24절이다(24절의 1, 2).
 
 ## 1. 근거
 
@@ -66,7 +66,7 @@ impl DeviceType { pub fn verb(&self, name: &Name) -> Option<&Verb>; pub fn readi
 
 // 복호
 pub fn decode_type(tree: &Tree, units: &UnitTable) -> Decoded<DeviceType>;
-pub enum CatalogKind { KeyUnknown, KeyMissing, KeyConflict, ValueType, SchemaUnknown, NotSupportedYet,
+pub enum CatalogKind { KeyUnknown, KeyMissing, KeyConflict, ValueType, SchemaUnknown,
     DimensionMismatch, OperandNotAllowed, NameInvalid, TypeIdInvalid, ConditionInvalid, EffectUnknown, OriginUnknown,
     UnitMissing, UnitUnknown, MemberDuplicate, MemberUnknown, LimitKindUndeclared, FreshUnknown, TwinNameUnknown,
     // 계약 24 (16.11절)
@@ -333,7 +333,7 @@ impl Registry {
 | `fresh-unknown` | `binding` | `requires_fresh`의 원소가 읽기가 아니다 | 그 원소 |
 | `twin-name-unknown` | `binding` | 쌍둥이 항목이 선언되지 않은 것을 가리킨다(5.3절) | 그 키, 또는 그 값 |
 
-`not-supported-yet`은 "설계의 꼴이지만 이 단계의 부분집합 밖이다"라는 뜻이다. 1단계가 끝나도 남고, 부분집합을 넓히는 계약(24)이 없앤다.
+`not-supported-yet`은 "설계의 꼴이지만 이 단계의 부분집합 밖이다"라는 뜻이었다. 부분집합을 넓힌 계약 24의 구현 꾸러미 S2-N6이 이 종류를 없앴다(16.11절, 24절의 2).
 
 ### 5.3 이름 참조와 겹침
 
@@ -441,10 +441,10 @@ impl Registry {
 
 | 없는 것 | 어디서 오나 |
 |---|---|
-| 다른 타입(`relay@1`, `debugger@1`, `console@1`, `can@1`)과 `raw` 끝점 | 계약 24가 계약 17을 넓혔다: 모델은 16절, 파일과 fixture는 17절. 복호는 S2-N6 |
-| 능력 그룹과 그 동작·읽기(`protection`, `watchdog`, `remote_sense`, `ramp`, `telemetry`), 사건(`trip`)과 스트림, 정격, 팩이 더하는 단위, 맨 앞 인자를 선언하는 키, 도움말 | 계약 24가 철자를 정했다(16.5절). `not-supported-yet`과 `key-unknown`의 자리가 타입으로 바뀌는 것은 S2-N6이다 |
+| 다른 타입(`relay@1`, `debugger@1`, `console@1`, `can@1`)과 `raw` 끝점 | 계약 24가 계약 17을 넓혔다: 모델은 16절, 파일과 fixture는 17절. 복호는 S2-N6이 채웠다 |
+| 능력 그룹과 그 동작·읽기(`protection`, `watchdog`, `remote_sense`, `ramp`, `telemetry`), 사건(`trip`)과 스트림, 정격, 팩이 더하는 단위, 맨 앞 인자를 선언하는 키, 도움말 | 계약 24가 철자를 정했다(16.5절). `not-supported-yet`과 `key-unknown`의 자리는 S2-N6이 타입으로 바꿨다 |
 | 벤더 동작의 선언 | 아직 열린 결정이다(계획 OD-44 (c): 계약 34나 35) |
-| 명령, 검색, 세대 id, 레지스트리 스냅샷 | 계약 26이 표면을 더했다(23절). `build`의 본문은 S2-N6 |
+| 명령, 검색, 세대 id, 레지스트리 스냅샷 | 계약 26이 표면을 더했다(23절). `build`와 `group_command`의 본문은 S2-N6이 채웠다 |
 | 팩 매니페스트(`pack.toml`)와 팩 찾기, `hbstudio.toml`의 버전 고정, 전체 `TypeId`로 찾기 | 계약 23, 24 |
 | `ReadingClass`와 인자 타입 낱말의 공개 철자 함수 | 정해진 것이 없다. 쓰는 쪽이 생기면 계약 변경으로 더한다 |
 
@@ -578,7 +578,7 @@ impl DeviceType {
 }
 ```
 
-- 골격 표: 없다. 새 함수 셋은 진짜 본문이고 `tests/safe_lookup`이 표로 시험한다. `decode_type`은 1단계의 본문이고 16.12절의 답을 준다. 이 크레이트에 `NotInThisStage`는 없다.
+- 골격 표: 없다. 새 함수 셋은 진짜 본문이고 `tests/safe_lookup`이 표로 시험한다. `decode_type`은 S2-N6 뒤에 16절의 규칙대로 복호한다(S2-N6 전의 답은 16.12절).
 - 등급 철자, 진단 종류의 문장, `Display`는 2절의 규칙 그대로다.
 
 **W-3의 모양 바뀜(이름으로).** 병합된 크레이트가 읽는 공개 타입 가운데 계약 24가 바꾼 것이다. 1단계 복호기와 1단계 fixture(`supply_v1()`, 레지스트리 셋)의 값에서 새 멤버는 모두 "선언 없음"이다(`None`, 빈 목록, `false`).
@@ -704,7 +704,7 @@ impl DeviceType {
 |---|---|---|---|
 | `title`, `help` | 문자열 | 아니오 | 없으면 제공 안 됨 |
 | `safe` | 표나 문자열 | 예 | 아래 |
-| `group` | 표 | 아니오 | 그룹 이름마다 그룹 표. 1단계의 `not-supported-yet`은 S2-N6이 없앤다 |
+| `group` | 표 | 아니오 | 그룹 이름마다 그룹 표. 1단계의 `not-supported-yet`은 S2-N6이 없앴다 |
 | `stream` | 표 | 아니오 | 스트림 이름마다 스트림 표 |
 | `unit` | 표 | 아니오 | 단위 기호마다 단위 표(16.7절) |
 | `twin` | 표나 문자열 | 예 | 쌍둥이 표, 또는 `"none"` |
@@ -808,7 +808,7 @@ impl DeviceType {
 ### 16.8 "모름" 낱말 (`not_known`, OD-39)
 
 - 필드의 `not_known`에 든 낱말은 "모름"을 뜻한다. 그런 값 위의 조건은 참도 거짓도 아니다. 엔진이 조건을 평가하는 모든 자리(판정, 끝 상태 표, 가드, `wait until`, 감시)가 이 규칙을 따른다(`hbs_engine.md`가 이 절을 가리킨다, 계약 29d의 L5).
-- 쌍둥이와 DUT 모델의 `when` 조건에서는: 조건이 성립하지 않는 것으로 친다. `otherwise`처럼 다른 갈래를 고르지도 않는다: 그 순간에 그 규칙이나 그 읽기의 `values`가 적용되지 않을 뿐이다. 확인을 기다리는 읽기다(계획 OD-33).
+- DUT 모델의 `when` 조건에서는: 조건이 성립하지 않는 것으로 친다. 다른 갈래를 고르지도 않는다: 그 순간에 그 규칙이 적용되지 않을 뿐이다. 확인을 기다리는 읽기다(계획 OD-33). 이 규칙은 DUT 모델의 조건에만 걸린다: 쌍둥이의 조건(쌍둥이 읽기와 쌍둥이 규칙의 `when`)은 변수를 읽고, 변수는 "모름" 낱말을 선언하지 않는다(꾸러미 S2-C 결정 23절 e1의 3, `hbs_sim.md` 7.3절).
 - 선언하지 않은 낱말은 그냥 낱말이다(1단계의 `unknown`, OD-44).
 
 ### 16.9 쌍둥이의 완전성 (`twin-incomplete`)
@@ -863,13 +863,16 @@ impl DeviceType {
 
 - 1단계의 종류는 넓힌 자리에서도 같은 뜻이다: 새 키의 TOML 종류는 `value-type`, 모르는 키는 `key-unknown`, 함께 쓸 수 없는 키는 `key-conflict`, 겹친 이름은 `member-duplicate`(그룹 멤버와 스트림 포함, 위치 낱말, 쌍둥이 표의 이름).
 - `twin = "none"`은 제품 팩만 쓸 수 있다(부록 B D-3.2). 2단계의 제품 팩은 제품 자리(`PackPlace::Product`)에서 찾은 팩이다(23.3절). 어느 팩의 파일인지는 `decode_type`이 모르므로 이 지적은 레지스트리의 문제 `TwinNoneOutsideProduct`다(23.4절의 6).
-- `not-supported-yet`은 S2-N6이 이 크레이트에서 없앤다(계획 C-7).
+- `not-supported-yet`은 S2-N6이 이 크레이트에서 없앴다(계획 C-7). 그 자리의 새 답은 24절의 1과 2다.
 
-### 16.12 1단계 복호기의 답 (S2-N6까지)
+### 16.12 1단계 복호기의 답 (S2-N6 전, 지금은 기록)
+
+S2-N6이 아래의 답을 16절의 복호로 바꿨다. `tests/std_stage_one`은 없어졌고 `tests/std_decode`가 대신한다(20절).
+
 
 - `decode_type`은 1단계의 본문이다. 계약 24의 키는 1단계의 답을 받는다: `group`, `class = "event"`, 참거짓이 아닌 `per_channel`, 4.3절 밖의 인자 타입 낱말은 `not-supported-yet`이고, 나머지 새 키(`title`, `help`, `stream`, `unit`, `confirmed_by`, `pair`, `timing`, `timed_by`, `typical`, `output`, `default`, `primary`, `range`, `filter`, `not_known`, `default_field`, `from`, `extract`, 위치 꼴의 `safe`, `twin = "none"`, 쌍둥이의 `table`, `groups`, `streams`, `rating`, `rule`, `put`, `emit`, `later`)는 그 자리의 1단계 답(`key-unknown`이나 `value-type`)이다. 새 꼴이 1단계의 필수 키를 대신하는 자리는 그 필수 키의 `key-missing`도 받는다(위치 꼴의 `safe`에 `verb`와 `confirm`, `type`으로 적은 레벨에 `unit`·`values`·`field`). 읽지 않은 멤버(그룹 안의 멤버, 사건)를 가리키는 쌍둥이 항목은 `twin-name-unknown`, 1단계에 없는 식(`<표>[…]`, `… & …`)은 `value-type`이다. 그런 파일은 값을 내지 않는다.
 - 1단계 부분집합의 파일이 낸 값: `safe`는 `Fixed`, 모든 동작의 `effect`는 `Always`, `twin`은 `Some`, 계약 24의 새 멤버는 모두 "선언 없음"이다. 그래서 1단계의 모든 시험과 기준이 그대로 참이다.
-- std 팩의 2단계 파일 여섯은 S2-N6 전에는 복호되지 않는다. 그 값은 fixture(19절)가 손으로 적는다. 파일마다 이유가 다르다(`tests/std_stage_one`이 지적의 종류와 범위를 차례대로 고정한다):
+- std 팩의 2단계 파일 여섯은 S2-N6 전에는 복호되지 않았다. 그 값은 fixture(19절)가 손으로 적는다. 파일마다 이유가 달랐다(그때의 `tests/std_stage_one`이 지적의 종류와 범위를 차례대로 고정했다):
 
 | 파일 | 1단계 복호기가 값을 내지 않는 이유 |
 |---|---|
@@ -959,19 +962,21 @@ impl DeviceType {
 ### 19.3 계약 행의 시험
 
 - `tests/std_files`: 일곱 파일의 바이트 성질과 바이트 수와 줄 수. 매니페스트의 목록. `supply` 파일이 1단계 줄을 지킨다(17.3절의 한 줄 예외). 타입 파일마다 표의 구조(멤버, 그룹, 인자, 필드, 출력, 위치, 쌍둥이 항목, 표, 정격, 규칙의 수)와 낱말로 적힌 키(효과, 등급, 출처, 타입 낱말, 한계, 기본값, 필터, 확인, 쌍, 시간 성질)가 fixture의 값과 같다. 쌍둥이는 값까지 견준다: 상태와 입력의 처음 값, `set`·`put`·`emit`·`later`의 식, 읽기의 `value`·`fields`·`when`·`otherwise`, 정격의 `min`·`max`, 규칙의 조건과 효과. 리터럴과 식은 fixture의 값을 16.6절의 글로 옮겨 글자 그대로 견주고, 조건은 파일의 글을 조건 문법(`hbs_script::parse_condition`)으로 읽어 fixture의 조건과 견준다. `std.txt`가 fixture의 다이제스트를 그 차례로 든다.
-- `tests/std_stage_one`: 16.12절의 답. 여섯 파일을 1단계 `decode_type`에 넣으면 값이 없고, 지적(종류와 범위가 덮는 글)이 표의 이유 그대로 차례대로 나온다. 트리는 파일의 글에서 줄마다 `TreeBuilder`에 선언한다(이 꾸러미의 시험에는 TOML 읽개가 없다).
+- `tests/std_stage_one`(S2-N6 전): 16.12절의 답이었다. S2-N6이 `tests/std_decode`로 바꿨다(20절).
 - `tests/std_types`: 타입 집합(O1), 16.1절의 불변식, 16.9절의 완전성, 16.3절의 쌍 규칙과 쌍 밖의 energize 동작(`debugger.power_on` 하나), 16.10절의 참조를 fixture 위에서 본다.
-- `tests/safe_lookup`: 16.2절의 두 표와 `stream`. `tests/s2_surface`: 새 타입의 파생 trait과 새 함수의 시그니처. `tests/kind`: 종류 32개의 철자와 층. `tests/builders`: 빌더가 새 멤버를 "선언 없음"으로 채운다.
+- `tests/safe_lookup`: 16.2절의 두 표와 `stream`. `tests/s2_surface`: 새 타입의 파생 trait과 새 함수의 시그니처. `tests/kind`: 종류의 철자와 층(S2-N6 뒤 31개, `not-supported-yet`이 빠졌다). `tests/builders`: 빌더가 새 멤버를 "선언 없음"으로 채운다.
 - 파일 바이트의 SHA-256은 `hbs_files`의 시험이다(`tests/std_pack_files`: `std.txt`의 값, `parse_toml`이 읽는다, `product_place()` 아래 `std`에 같은 바이트가 있다).
 - 18절의 적응: `hbs_plan/tests/safe_forms`, `hbs_engine/tests/fitting`의 새 시험 하나, `hbs_sim/tests/twin_forms`.
 - 행 g(계약 30): `tests/std_types`의 규칙 검사(16.1, 16.3, 16.9, 16.10절)가 std 타입 여섯과 함께 데모 타입 `demo_fan_v1()`에도 돈다. `tests/std_files`의 표 구조 검사는 함수 하나(`check_type_file`)가 되어 데모 팩의 타입 파일에도 쓰이고, 그때 `title`, `help`, `[unit.<기호>]`도 파일과 견준다(std 파일에는 없다). 데모 팩의 나머지 시험은 `tests/demo_pack`이다([`demo-pack.md`](demo-pack.md) 8절).
 
 ## 20. 구현 꾸러미가 닫을 것 (S2-N6)
 
+S2-N6이 닫았다. 시험의 자리: 여섯 std 파일과 데모 타입 파일의 복호와 복호한 `relay`, `debugger`의 16.2절 답은 `tests/std_decode`(트리는 `tests/support`의 `tree_of`가 파일의 글에서 줄마다 선언한다), 16.5절의 표와 16.10절, 16.11절의 행과 16.6절의 리터럴과 식은 `tests/schema`, 1단계 사례의 새 답은 `tests/diagnostics`, `tests/principles`, `tests/decode`, 넓힌 속성은 `tests/properties`다. 이 꾸러미가 고친 1단계 시험과 그 근거는 꾸러미 S2-N6의 보고에 있다.
+
 - 여섯 std 파일이 fixture로 복호된다: `decode_type(<그 파일의 트리>, &UnitTable::product()).value == Some(std_<타입>_v1())`, 진단 없음. 1단계 파일은 계속 `supply_v1()`로 복호된다. 이 시험이 `tests/std_stage_one`(16.12절의 1단계 답)을 대신한다.
 - 16.5절의 표마다, 16.10절과 16.11절의 행마다 사례 하나 이상(종류, 층, 범위, 순서). `twin-incomplete`, `pair-incomplete`, `unit-foreign`을 포함한다. 4.4절과 16.6절의 리터럴과 식.
 - `safe_for`, `effect_of`의 표는 이미 시험이 있다(19.3절). S2-N6은 복호한 `relay`와 `debugger`에서 같은 답을 본다.
-- 1단계의 `not-supported-yet` 사례(`tests/diagnostics`, `tests/principles`의 그룹, 사건, `per_channel`, 인자 타입 낱말)를 그 꼴의 새 답으로 옮기고, `CatalogKind::NotSupportedYet`을 없앤다(계획 C-7). 그 사례 목록은 S2-N6의 지시가 넘김으로 적는다.
+- 1단계의 `not-supported-yet` 사례(`tests/diagnostics`, `tests/principles`의 그룹, 사건, `per_channel`, 인자 타입 낱말, 조건)를 그 꼴의 새 답으로 옮기고, `CatalogKind::NotSupportedYet`을 없앤다(계획 C-7). 새 답은 24절의 2다.
 - 5.1절의 원칙과 9절의 보장(panic 없음, 같은 입력의 같은 답)을 넓힌 키에도. `tests/properties`의 속성을 std 파일 여섯의 트리에도.
 - 데모 타입(계약 30, 행 g)과 두 팩의 단위 문제(계약 26, 행 f의 fixture)는 그 행의 몫이다.
 
@@ -1049,7 +1054,7 @@ pub enum PartProblem { Manifest { diagnostics: Vec<Diagnostic> }, NotToml { file
     NotText { file: String }, Missing { file: String }, Unreadable { file: String, detail: String },
     Findings { file: String, diagnostics: Vec<Diagnostic> } }
 pub enum PlaceProblem { Unreadable { place: PackPlace, path: String, detail: String }, ManifestMissing { place: PackPlace, folder: String },
-    TooMany { place: PackPlace, limit: usize }, TooLarge { place: PackPlace, folder: String, limit: u64 }, NotInThisStage }
+    TooMany { place: PackPlace, limit: usize }, TooLarge { place: PackPlace, folder: String, limit: u64 }, NotInThisStage }   // 적재기의 골격 답, S2-N8
 // 명령
 pub struct CommandId { pub name: TypeName, pub major: Option<u32> }                 // + Ord, Hash
 impl CommandId { pub fn as_text(&self) -> String; }
@@ -1063,10 +1068,10 @@ pub struct CommandDef { pub id: CommandId, pub kind: CommandKind, pub origin: Co
     pub typical: Option<Nanos>, pub poll_period: Option<Nanos>, pub effects: Effects, pub pair: Option<Name>,
     pub outputs: Vec<Output> }
 pub enum CommandLookup<'a> { Found(&'a CommandDef), Missing, Ambiguous(Vec<CommandId>) }
-pub enum GroupCommandError { NotAGroup, NotInThisStage }
+pub enum GroupCommandError { NotAGroup }
 pub fn member_commands(kind: &DeviceType) -> Vec<CommandDef>;                                       // 진짜. 23.5절
 pub fn group_command(id: CommandId, group: &Node, origin: CommandOrigin, registry: &Registry)
-    -> Result<CommandDef, GroupCommandError>;                                                     // S. 23.6절
+    -> Result<CommandDef, GroupCommandError>;                                                     // 진짜. 23.6절
 // 검색
 pub struct Hit<'a> { pub command: &'a CommandDef, pub matched: HitField }
 pub enum HitField { Id, Title, Help }                                               // + Copy, Ord, Hash
@@ -1079,9 +1084,9 @@ pub enum HitField { Id, Title, Help }                                           
     DuplicateType { id: TypeId, packs: Vec<TypeName> },
     GroupNotDefinedOnce { id: CommandId, pack: TypeName, file: String, lines: Vec<u32> },
     DuplicateCommand { id: CommandId, packs: Vec<TypeName> },
-    GroupRecursion { ids: Vec<CommandId> }, CallTooDeep { id: CommandId, limit: usize }, NotInThisStage }
+    GroupRecursion { ids: Vec<CommandId> }, CallTooDeep { id: CommandId, limit: usize } }
 impl Registry {
-    pub fn build(parts: RegistryParts, product_units: UnitTable) -> Registry;           // S. 23.4절
+    pub fn build(parts: RegistryParts, product_units: UnitTable) -> Registry;           // 진짜. 23.4절
     pub fn packs(&self) -> &[PackEntry];  pub fn pins(&self) -> &[(TypeName, u32)];  pub fn problems(&self) -> &[RegistryProblem];
     pub fn lookup(&self, name: &TypeName) -> TypeLookup<'_>;                             // 넓힘: 고정을 따른다
     pub fn type_by_id(&self, id: &TypeId) -> Option<&DeviceType>;
@@ -1094,12 +1099,7 @@ impl Registry {
 }
 ```
 
-**골격 표.** `S`는 단계 골격이다(계획 C-1). 나머지는 진짜 본문이고 시험이 있다(23.10절). `NotInThisStage`는 이 표의 자리에만 있다.
-
-| 함수 | 골격의 답 | 채우는 꾸러미 |
-|---|---|---|
-| `Registry::build` | 타입, 팩, 고정, 명령이 없고, 단위 표는 받은 `product_units`이고, 문제는 `RegistryProblem::NotInThisStage` 하나인 레지스트리 | S2-N6 |
-| `group_command` | 어떤 마디와 레지스트리에도 `Err(GroupCommandError::NotInThisStage)` | S2-N6 |
+**골격 표.** 없다. 계약 26이 골격으로 둔 `Registry::build`(문제 `RegistryProblem::NotInThisStage` 하나인 레지스트리)와 `group_command`(`Err(GroupCommandError::NotInThisStage)`)는 S2-N6이 진짜 본문으로 채웠고, 두 갈래를 없앴다. 모든 함수가 진짜 본문이고 시험이 있다(23.10절, 23.11절).
 
 `hbs_files::load_registry`의 골격 답은 문제가 `PlaceProblem::NotInThisStage` 하나인 조각이다(`hbs_files.md` 29.1절, S2-N8).
 
@@ -1310,6 +1310,8 @@ impl Registry {
 
 ### 23.11 구현 꾸러미가 닫을 것 (S2-N6)
 
+S2-N6이 닫았다. 시험의 자리: 두 손 조각 fixture의 `build`는 `tests/packs`, std 팩과 데모 프로젝트의 조각에서 `std_registry()`와 `registry_demo()`, 내용 다이제스트가 해시하는 줄(`registry.txt`, `demo.txt`), 아래 단계마다의 사례와 팩의 그룹은 `tests/build`, `group_command`는 `tests/commands`, 검색의 속성은 `tests/search_rules`다.
+
 - `Registry::build(parts_two_dimensions(), UnitTable::product()) == registry_two_dimensions()`, `build(parts_unit_conflict(), ..) == registry_unit_conflict()`. 한 팩의 단위로 쓴 양이 다른 팩의 차원으로 선언된 인자에 묶이지 않는다는 것은 계획의 결합(S2-N9a)이 이 레지스트리로 본다.
 - 23.4절의 단계마다 사례: 매니페스트 없음, 코드, 같은 id(같은 다이제스트, 다른 다이제스트, 없는 다이제스트, 한쪽에만 코드), 혼자인 다이제스트 없는 조각, 팩 고정(맞음, 안 맞음, 없는 팩), 꼴이 틀린 단위 선언과 `with_units`가 받지 않은 선언, 제품 자리 밖의 `twin = "none"`과 제품 자리의 것, 타입 고정, 같은 타입 id, 그룹 줄이 없는 명령 파일과 둘인 파일, 오류가 있는 명령 파일, 같은 명령 id, 문제의 차례(id가 없는 조각, 조각이 없는 고정을 포함). 그 조각의 트리는 시험이 `TreeBuilder`로 짓는다(부록 B OD-D-16 (a)).
 - std 파일 여섯의 조각에서 `std_registry()`(트리는 시험이 짓는다).
@@ -1338,7 +1340,7 @@ impl Registry {
 | 13 | id의 차례는 이름의 바이트, 그다음 major다 | 부록 B: "sorted by id bytes". 글의 바이트로는 `x@10`이 `x@9`보다 앞선다 |
 | 14 | 손 조각 fixture 둘의 기대 레지스트리에서 받지 않은 단위를 쓰는 타입은 `unit-unknown` 하나만 받는다(23.4절 6) | 계획: "a type that uses the refused unit gets a problem instead of a decoded value". 지적의 모양은 적지 않았다 |
 | 15 | 2단계 std 레지스트리 fixture의 이름은 `std_registry()`, `std_snapshot()`이다. `parts_std()`, `registry_conflict()`, `parts_pinned()`는 두지 않았다 | 부록 B D-4.5. `registry_std()`는 1단계 시험이 쓰는 이름이다. std 파일 여섯의 트리를 손으로 짓는 것은 S2-N6의 몫이다(OD-D-16 (a)). 한 크레이트 안에서 닫히는 사례는 물결의 몫이다(W-6) |
-| 16 | `group_command`은 마디 `&hbs_script::Node`를 받고 `Result<CommandDef, GroupCommandError>`를 준다. 갈래는 `NotAGroup`(준 마디가 `group` 줄이 아니다)과 골격의 `NotInThisStage`다 | 부록 B: `group_command(id, group: &hbs_script::Group, ..) -> CommandDef`. `hbs_script`에는 `Group` 타입이 없고 `group` 줄은 `Node`다(계약 22). 그러면 `group` 줄이 아닌 마디에 줄 답이 필요하다. 골격 답도 `CommandDef`로는 지을 수 없다(지어낸 정의가 된다) |
+| 16 | `group_command`은 마디 `&hbs_script::Node`를 받고 `Result<CommandDef, GroupCommandError>`를 준다. 갈래는 `NotAGroup`(준 마디가 `group` 줄이 아니다)과 골격의 `NotInThisStage`다(골격은 S2-N6이 없앴다) | 부록 B: `group_command(id, group: &hbs_script::Group, ..) -> CommandDef`. `hbs_script`에는 `Group` 타입이 없고 `group` 줄은 `Node`다(계약 22). 그러면 `group` 줄이 아닌 마디에 줄 답이 필요하다. 골격 답도 `CommandDef`로는 지을 수 없다(지어낸 정의가 된다) |
 | 17 | `units_of`는 차원을 빌려 받는다(`&Dimension`) | 부록 B: `units_of(&self, dimension: Dimension)`. 찾기만 하는 함수라 값을 가져갈 까닭이 없다. 답은 같다 |
 | 18 | 같은 id는 코드와 다이제스트로 빼기 전에 묶는다(23.4절의 2). 코드가 있거나 파일을 다 읽지 못한 쪽이 있어도 두 자리의 다른 내용은 충돌이다 | 설계 4장: "두 위치에 같은 id가 다른 내용으로 있으면 충돌로 보고한다". 23.9절: 아무것도 말없이 이기지 않는다(꾸러미 S2-C2 수정 회차의 F21) |
 | 19 | 다이제스트가 없는 조각은 고르지 않고 `packs()`에 없다. 따로 된 문제 없이 그 조각의 `Missing`이나 `Unreadable`이 말한다(23.4절의 3) | 계획 계약 26은 그 조각을 말하지 않았다. `PackEntry::digest`와 내용 다이제스트의 줄에는 값이 있어야 하고, 지어내지 않는다(꾸러미 S2-C2 수정 회차의 F3) |
@@ -1347,3 +1349,30 @@ impl Registry {
 | 22 | 꼴이 틀린 `[unit.<기호>]`는 복호의 지적이고 `with_units`에 넘기지 않는다. 꼴이 맞고 `with_units`가 받지 않은 선언은 `Unit` 하나이고 복호는 그 표에 지적을 더하지 않는다. 매니페스트가 없는 조각의 문제는 id가 있는 팩들 앞에 조각의 차례로 둔다 | 계획 3.2절은 단위 문제와 복호를 나누지 않았다(꾸러미 S2-C2 수정 회차의 F22) |
 | 23 | `PartProblem`에 `NotListed`가 없다 | 행 f는 나열되지 않은 `[[type]]`·`[[command]]` 파일의 갈래를 두었다. 그런 매니페스트는 복호가 `file-not-listed`로 거부해 조각의 `manifest`가 `None`이므로 그 갈래에 닿는 입력이 없다(`hbs_bench.md` 24절, `hbs_files.md` 29.1절, 꾸러미 S2-C2 수정 회차의 F24) |
 | 24 | `PlaceProblem`에 `FolderName`이 없다 | 행 f는 발견의 `DiscoveryProblem::FolderName`을 옮기는 갈래를 두었다. 발견에서 그 갈래가 없어졌다: 폴더 이름과 다른 `id`는 매니페스트 복호의 `name-mismatch`이고 그 팩의 `Manifest { diagnostics }`다(`hbs_files.md` 19절, 29.1절의 2, 꾸러미 S2-C2 수정 회차의 F1) |
+
+## 24. 구현 꾸러미 S2-N6이 정한 읽기
+
+계약이 고를 자리를 남긴 곳에서 S2-N6이 구현하며 고른 읽기다(꾸러미 S2-C 결정 17절). 주도 세션의 확인을 기다린다. 4와 15의 두 자리는 계약의 글로는 정할 수 없어 주도 세션에 요청했다(꾸러미 S2-N6 보고).
+
+| # | 읽기 | 계약이 말한 것 |
+|---|---|---|
+| 1 | 타입 파일의 조건(`safe.confirm`, 쌍둥이 읽기와 쌍둥이 규칙의 `when`): 왼쪽은 맨 이름(아니면 `operand-not-allowed`), 시험은 비교나 범위, 값은 수, 양, 낱말, 접두어 정수, 글, 바이트다. 쌍둥이의 조건은 오른쪽에 필드 없는 `$<이름>`도 받는다. 그 밖의 시험(원천만 쓴 조건, `contains`, `matches`)과 값(원문, 허용 오차, `$dut.…`, `$<이름>.<필드>`, `safe.confirm`의 `$`)은 `value-type`이고 범위는 문자열 전체다 | 4.4절의 "1단계의 꼴이 아닌 조건은 `not-supported-yet`"을 16.11절이 없앴다. 16.6절: 쌍둥이 조건은 4.4절 그대로이고 오른쪽에 `$<이름>`을 쓸 수 있다. 16.6절의 리터럴 3과 `hbs_sim.md` 7.3절은 정수와 글의 값을 받는다 |
+| 2 | 1단계의 `not-supported-yet` 자리의 새 답: `group`은 그룹으로 읽는다. 참거짓이 아닌 `per_channel`은 `value-type`(22절 21행). `class = "event"`는 사건으로 읽는다(사건에 쓴 레벨의 키는 `key-unknown`). 4.3절 밖의 인자 타입 낱말은 16.4절의 타입이다. 조건은 1이다 | 20절, 16.11절. 1단계 시험의 기대를 고친 자리와 근거는 꾸러미 S2-N6의 보고에 있다 |
+| 3 | 리터럴과 식의 자리(`state`, `input`, `otherwise`, `set`, `value`, `fields`, `put`, `emit`의 필드, `after`)는 TOML 참거짓과 정수를 받는다(`Value::Bool`, `Value::Int`). 4.2절의 TOML 열(문자열)보다 16.6절의 1이 앞선다 | 16.6절의 리터럴 1. 4.2절 표의 "TOML" 열 |
+| 4 | 읽기의 필드에 놓이는 식(`emit`의 필드, 쌍둥이 읽기의 `value`와 `fields`)에서, 그 필드가 열거(`values`)를 선언했으면 그 낱말인 글은 같은 이름의 변수보다 먼저 그 낱말이다. 그 밖은 16.6절의 식 그대로다 | 16.6절의 식은 변수(4)가 리터럴(5)보다 먼저다. 그대로 읽으면 std `supply`의 트립 규칙 `cause = "ocp"`가 상태 변수 `ocp`가 되어 fixture(`literal_word("ocp")`)와 다르다. 16.6절의 리터럴 5(선언된 타입이 있는 자리는 그 타입으로 읽는다)를 필드의 자리에 넓혀 읽었다. 주도 세션에 요청했다 |
+| 5 | 안전 표의 꼴은 `verb`, `confirm`, `position`, `default` 가운데 먼저 쓰인 키가 정한다. 넷 다 없으면 고정 꼴이고 `verb`와 `confirm`이 `key-missing`이다(1단계 답 그대로). 다른 꼴의 키는 저마다 `key-conflict`이고 그 값도 읽는다. 빈 `position`은 `value-type`이다. `position`이 없으면 `default`를 위치에 대어 보지 않는다 | 16.5절: 위치 꼴의 `position`은 하나 이상, `verb`, `confirm`이 `position`과 한 표에 있으면 뒤의 것이 `key-conflict` |
+| 6 | `timed_by`: `blocks`에 없으면 `key-missing`, `timing`이 없거나 `immediate`, `uninterruptible`이면 받지 않는 키(`key-unknown`). "시간 인자"는 `type = "duration"`인 인자다. `timing`의 값에 지적이 있으면 대어 보지 않는다 | 16.4절: `blocks`에 필수, `device_timed`에 선택, 나머지에는 없다 |
+| 7 | 읽기: `from`, `extract`는 사건의 키다(레벨에 쓰면 `key-unknown`). 파생 읽기의 `unit`, `values`, `type`, `field`는 차례와 상관없이 저마다 `key-conflict`이고 그 값도 읽는다. 필드가 하나인 사건과 레벨의 `default_field`는 받지 않는 키, 파생 사건의 것은 `field-unknown`이다. `not_known`은 남은 값 키가 `values`일 때만 받고, 다른 값 키면 `key-unknown`이다. 읽기와 필드의 `type`은 양과 열거가 아닌 타입이다(양과 열거는 `value-type`) | 16.5절의 읽기 표("그 밖의 타입", "필드가 여럿인 사건에 예", "`values`가 있을 때만", "파생 읽기에는 넷 다 없다") |
+| 8 | 인자: `primary-conflict`의 범위는 뒤의 `primary = true`의 값이다. 같은 값 타입은 지적이 없는 타입끼리만 견준다. `range`는 `" .. "`가 정확히 한 번 든 글이고, 순서가 있는 타입(양, 정수, 주소)에만 쓴다(그 밖은 `value-type`). 두 끝이 견주어지지 않으면 `value-type`이다. 타입에 지적이 있으면 `default`와 `range`를 읽지 않는다 | 16.5절, 16.11절 |
+| 9 | 선언된 타입으로 읽는 리터럴(`default`, `range`의 끝): 참거짓은 TOML 참거짓이나 `true`·`false`, 정수는 TOML 정수나 접두어 정수나 소수 없는 십진수, 주소는 그 가운데 0부터 `u64::MAX`, 양은 그 차원의 양, 글은 `"…"`, 바이트는 `hex"…"`, 경로와 이미지는 `'…'`(`Value::Path`), 열거는 그 낱말이다. 역할과 단위 기호의 리터럴은 없다(`value-type`) | 16.6절의 리터럴 5. `hbs_schema.md` 6절(경로는 `'원문'`). `Value::Unit`은 아직 없다(16.6절의 끝) |
+| 10 | 열거 타입 낱말 `(a\|b)`: 이름이 아닌 낱말은 `name-invalid`, 두 번 나온 낱말은 `member-duplicate`, `()`는 `value-type`이다. 범위는 값 전체 | 16.4절: 낱말은 이름이고 하나 이상, 겹치지 않는다 |
+| 11 | 식: `<식> & <식>`은 처음의 `" & "`에서 나눈다. 표 찾기의 열쇠는 16.6절의 3~5(인자, 변수, 리터럴)다: 표 안의 표 찾기는 받지 않아서 식을 읽는 깊이가 글 길이에 기대지 않는다. 식 하나에 지적은 하나이고, 둘이면 5.1절 원칙 2의 차례(이름의 꼴, 값의 꼴, 참조)로 앞의 것이다 | 16.6절의 식 1~5 |
+| 12 | `emit`의 키는 파생이 아닌 사건 읽기다(파생 읽기는 쌍둥이 멤버가 아니다, 부록 B D-3.5의 7). 문자열 값의 필드는 그 사건의 필드 하나, 또는 `default_field`다 | 16.6절의 사건 |
+| 13 | `twin-incomplete`는 이름이 풀리는 안전 동작, 확인 읽기, `requires_fresh`·`confirmed_by` 읽기만 본다. 빠진 항목을 모두 든 지적 하나다 | 16.9절 |
+| 14 | `pair-incomplete`: 동작의 목록이나 `pair` 값 가운데 모르는 것이 있으면 쌍을 보지 않는다. 안전 상태를 모르면 동작의 수만 본다 | 16.3절, 5.1절 원칙 3 |
+| 15 | `group_command`가 받는 마디에는 문서가 없어서, `NotDerivable`의 줄 번호는 그룹 마디를 1로 두고 그 아래 마디 줄을 차례로 센 번호다(빈 줄과 주석 줄은 세지 않는다). `build`는 명령 파일의 문서로 파일의 줄 번호를 준다. 주도 세션에 요청했다 | 23.6절: "1부터 센 줄 번호". 23.1절의 시그니처에는 문서가 없다 |
+| 16 | 그룹의 `param` 줄: 낱말 하나는 4.3절과 16.4절의 타입 낱말, `registry.units()`의 차원 낱말, 그 밖은 타입 이름(`Role`)이다. 점이 든 이름은 팩 차원이면 양, 아니면 타입 이름이다. 범위와 기본값은 그 타입으로 읽는다: 양은 레지스트리 표의 단위, 소수 없는 수는 정수(주소), `true`·`false`는 참거짓, 접두어 정수, 글, `'…'`(경로), 바이트. 값이 없는 꼴(참조, 허용 오차, 단위 없는 양, 표에 없는 단위)은 정의가 없다: `build`에서는 그 명령 파일의 `Findings`에 이 크레이트의 지적(`unit-unknown`, `value-type`) 하나가 들고 명령이 없다. `group_command`는 `NotAGroup`이다(갈래가 그것뿐이다). 주도 세션에 요청했다 | 23.6절: "범위, 기본값". 값이 없을 때를 정하지 않았다 |
+| 17 | 그룹의 줄: `<역할>.<동작>`은 역할 인자의 타입의 동작이어야 한다(읽기, 벤더 동작은 풀리지 않는 줄). 깨진 줄과 해석하지 않은 줄도 풀리지 않는 줄이다. 그 밖의 줄(창, 판정, `let`, 반복의 머리)은 효과를 더하지 않고 그 아래 줄을 본다. `call`은 레지스트리의 명령(고정을 따른다)이나 같은 `build`의 팩 그룹 하나를 가리켜야 한다. 둘 이상이면 풀리지 않는다 | 23.6절 |
+| 18 | 깊이: 그룹의 깊이는 그룹을 부르지 않으면 0, 아니면 1 더하기 부른 그룹의 가장 큰 깊이다. 깊이가 `MAX_CALL_DEPTH`를 넘는 첫 그룹이 `CallTooDeep`이고, 그것을 부르는 그룹은 풀리지 않는 줄로 `NotDerivable`이다(지적을 되풀이하지 않는다). 되부름은 순환마다 한 번, 먼저 유도하는 그룹부터 적는다. `group_command`의 `call`은 레지스트리 명령의 효과를 한 번 쓴다(그 명령의 깊이는 레지스트리가 이미 보았다) | 23.6절 |
+| 19 | `build`: 같은 id의 팩 항목은 판을 수로 견준 차례(`major.minor.patch`가 아니면 바이트), 같은 판이면 자리 차례다. `DuplicateType`과 `DuplicateCommand`의 `packs`는 입력 차례이고 겹치지 않는다. 그룹과 id가 같은 멤버 명령도 빠진다. 꼴이 맞는 단위 선언은 키가 정확히 둘인 표다 | 23.2절, 23.4절 |
+| 20 | `unit-foreign`의 "제품 단위"는 `UnitTable::product()`의 철자다. 뿌리의 `unit`이 표가 아니면 보지 않는다. 필드의 `unit`과 모든 양(시간, 리터럴, 기본값과 범위, 정격)에서 본다 | 16.7절 |

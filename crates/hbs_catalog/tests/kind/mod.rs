@@ -6,10 +6,10 @@
 use hbs_catalog::CatalogKind;
 use hbs_schema::Layer;
 
-/// Every kind with its fixed name and its layer. `not-supported-yet` is the one name of the
-/// subset boundary (plan C-7); a failure that the DUT decoder or the planner also reports has
-/// their name.
-pub const NAMES: [(CatalogKind, &str, Layer); 32] = [
+/// Every kind with its fixed name and its layer. A failure that the DUT decoder or the planner
+/// also reports has their name. The subset marker `not-supported-yet` is gone: the decoder
+/// reads the whole type file (`hbs_catalog.md` 16.11, plan C-7).
+pub const NAMES: [(CatalogKind, &str, Layer); 31] = [
     (CatalogKind::KeyUnknown, "key-unknown", Layer::Structure),
     (CatalogKind::KeyMissing, "key-missing", Layer::Structure),
     (CatalogKind::KeyConflict, "key-conflict", Layer::Structure),
@@ -17,11 +17,6 @@ pub const NAMES: [(CatalogKind, &str, Layer); 32] = [
     (
         CatalogKind::SchemaUnknown,
         "schema-unknown",
-        Layer::Structure,
-    ),
-    (
-        CatalogKind::NotSupportedYet,
-        "not-supported-yet",
         Layer::Structure,
     ),
     (
@@ -118,7 +113,6 @@ fn listed(kind: CatalogKind) -> bool {
         | CatalogKind::KeyConflict
         | CatalogKind::ValueType
         | CatalogKind::SchemaUnknown
-        | CatalogKind::NotSupportedYet
         | CatalogKind::DimensionMismatch
         | CatalogKind::OperandNotAllowed
         | CatalogKind::NameInvalid
@@ -183,10 +177,16 @@ fn the_kind_contract_24_names_keeps_its_spelling() {
     assert_eq!(CatalogKind::TwinIncomplete.as_str(), "twin-incomplete");
 }
 
-/// The kinds plan contract 17 lists keep the plan's spelling.
+/// The kinds plan contract 17 lists keep the plan's spelling; its subset marker
+/// `not-supported-yet` is no kind any more (plan C-7, `hbs_catalog.md` 16.11).
 #[test]
 fn the_kinds_of_the_plan_keep_their_spelling() {
-    let plan = "key-unknown not-supported-yet key-missing value-type type-id-invalid \
+    assert!(
+        NAMES
+            .iter()
+            .all(|(kind, _, _)| kind.as_str() != "not-supported-yet")
+    );
+    let plan = "key-unknown key-missing value-type type-id-invalid \
                 effect-unknown origin-unknown member-duplicate limit-kind-undeclared \
                 fresh-unknown unit-unknown twin-name-unknown condition-invalid";
     for word in plan.split_whitespace() {

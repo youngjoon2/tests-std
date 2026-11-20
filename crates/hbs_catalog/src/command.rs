@@ -124,10 +124,9 @@ pub enum CommandLookup<'a> {
 /// Why [`group_command`] gave no definition.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GroupCommandError {
-    /// The node is not a `group` line.
+    /// The node is not a `group` line, or a `param` line of the group has a range or a
+    /// default that is no value of its type (`hbs_catalog.md` 24).
     NotAGroup,
-    /// The stage stub (plan C-1). The wave package of this crate (S2-N6) gives the body.
-    NotInThisStage,
 }
 
 /// The member commands of a type: one per verb, in `verbs` order, then one per reading, in
@@ -142,17 +141,17 @@ pub fn member_commands(kind: &DeviceType) -> Vec<CommandDef> {
 }
 
 /// The definition of a group of a project command file or of a DUT procedure file, with the
-/// registry as its only context (`hbs_catalog.md` 23.6).
-///
-/// Stage stub (plan C-1): `Err(GroupCommandError::NotInThisStage)`.
+/// registry as its only context (`hbs_catalog.md` 23.6): the help of its `about` line, a
+/// parameter per `param` line, and the effects of its lines. A `call` takes the effects of the
+/// registry's command of that name; a group of the same file is not in the registry.
 pub fn group_command(
     id: CommandId,
     group: &Node,
     origin: CommandOrigin,
     registry: &Registry,
 ) -> Result<CommandDef, GroupCommandError> {
-    let _ = (id, group, origin, registry);
-    Err(GroupCommandError::NotInThisStage)
+    crate::group::group_command(id, group, origin, registry)
+        .map_err(|_| GroupCommandError::NotAGroup)
 }
 
 fn verb_command(kind: &DeviceType, verb: &Verb) -> CommandDef {

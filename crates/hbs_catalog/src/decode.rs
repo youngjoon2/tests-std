@@ -1,28 +1,29 @@
 //! The type decoder: a ranged tree of one type file to a [`DeviceType`] and the findings
-//! (contract 17, sections 4 and 5).
+//! (contracts 17 and 24, sections 4, 5 and 16).
 //!
-//! The tree is read from the root by the tables of section 4.2, every table to its end, and
-//! every finding is kept. Two parts are not read: what is below `group`, and the rest of a
-//! reading table whose class is `event`. A value is built only when nothing was found.
-//!
-//! This is the stage-1 body. The keys contract 24 adds keep their stage-1 answers here
-//! (`not-supported-yet` or `key-unknown`) until the wave package of this crate decodes them
-//! (S2-C plan W-1, W-2 (a); `hbs_catalog.md` 16).
+//! The tree is read from the root by the tables of sections 4.2 and 16.5, every table to its
+//! end, and every finding is kept. A value is built only when nothing was found: no type is
+//! read with a part left out.
 
-use hbs_schema::{Decoded, Name, Tree, TreeEntry, TreeKind, TreeTable, TreeValue, UnitTable};
+use hbs_schema::{
+    Decimal, Decoded, Name, Tree, TreeEntry, TreeKind, TreeTable, TreeValue, UnitDecl, UnitTable,
+};
+use hbs_text::ByteRange;
 
-use crate::declared::{Declared, Lookup, Shape};
+use crate::declared::{Class, Declared, Lookup, SafeForm, Written, members};
 use crate::findings::{Findings, slots, written};
 use crate::kind::CatalogKind;
-use crate::model::{DeviceType, SafeDecl, SafeState};
+use crate::model::{DeviceType, Reading, Stream, Verb};
 
-/// Decodes the tree of one type file. `value` is `None` when any diagnostic is reported:
-/// a file outside the stage-1 subset is never decoded with the unknown part ignored.
-/// Every diagnostic carries a byte range of the file the tree was read from.
+/// Decodes the tree of one type file with the unit table of its registry. `value` is `None`
+/// when any diagnostic is reported: a file is never decoded with a part ignored. Every
+/// diagnostic carries a byte range of the file the tree was read from.
 pub fn decode_type(tree: &Tree, units: &UnitTable) -> Decoded<DeviceType> {
     let declared = Declared::of(&tree.root);
+    let product = UnitTable::product();
     let mut decoder = Decoder {
         units,
+        product: &product,
         declared: &declared,
         findings: Findings::default(),
     };
@@ -34,28 +35,47 @@ pub fn decode_type(tree: &Tree, units: &UnitTable) -> Decoded<DeviceType> {
     }
 }
 
-/// One decode in progress: what the file declares, the unit table, and what was found.
+/// One decode in progress: what the file declares, the unit tables, and what was found.
 pub(crate) struct Decoder<'d, 't> {
+    /// The table of the registry the file is read with.
     pub(crate) units: &'d UnitTable,
+    /// The product's own units: a unit of `units` that is neither one of these nor declared by
+    /// the file is another file's (`unit-foreign`).
+    pub(crate) product: &'d UnitTable,
     pub(crate) declared: &'d Declared<'t>,
     pub(crate) findings: Findings,
 }
 
 /// The keys of the root table, in the order of the table of keys.
-const ROOT_KEYS: [&str; 9] = [
+const ROOT_KEYS: [&str; 13] = [
     "schema",
     "type",
+    "title",
+    "help",
     "per_channel",
     "safe",
     "limit_kinds",
+    "unit",
     "verb",
     "reading",
-    "twin",
+    "stream",
     "group",
+    "twin",
 ];
+
+/// The keys of a group table.
+const GROUP_KEYS: [&str; 5] = ["title", "help", "verb", "reading", "stream"];
 
 /// The one format version of the type file.
 const SCHEMA: i128 = 1;
+
+/// The members of every group, in group order, and the group names.
+struct Groups {
+    names: Vec<Name>,
+    verbs: Vec<Verb>,
+    readings: Vec<Reading>,
+    streams: Vec<Stream>,
+}
 
 impl Decoder<'_, '_> {
     fn root(&mut self, root: &TreeTable) -> Option<DeviceType> {
@@ -64,13 +84,17 @@ impl Decoder<'_, '_> {
         let [
             schema,
             type_id,
+            title,
+            help,
             per_channel,
             safe,
             limit_kinds,
+            unit,
             verb,
             reading,
-            twin,
+            stream,
             group,
+            twin,
         ] = keys.found;
 
         if let Some(schema) = schema {
@@ -80,56 +104,80 @@ impl Decoder<'_, '_> {
             .findings
             .required(root, type_id, 1, "type")
             .and_then(|entry| self.type_id(&entry.value));
+        let title = self.optional(title, |decoder, value| decoder.string(value));
+        let help = self.optional(help, |decoder, value| decoder.string(value));
         let per_channel = self
             .findings
-            .required(root, per_channel, 2, "per_channel")
+            .required(root, per_channel, 4, "per_channel")
             .and_then(|entry| self.per_channel(&entry.value));
         let safe = self
             .findings
-            .required(root, safe, 3, "safe")
+            .required(root, safe, 5, "safe")
             .and_then(|entry| self.safe(&entry.value));
         let limit_kinds = match limit_kinds {
             None => Some(Vec::new()),
-            Some(entry) => self.names(&entry.value, NameList::LimitKinds),
+            Some(entry) => self.names(&entry.value, false, |_| None),
+        };
+        let units = match unit {
+            None => Some(Vec::new()),
+            Some(entry) => self.unit_declarations(&entry.value),
         };
         let verbs = match verb {
             None => Some(Vec::new()),
-            Some(entry) => self.verbs(&entry.value),
+            Some(entry) => self.verbs(&entry.value, None),
         };
         let readings = match reading {
             None => Some(Vec::new()),
-            Some(entry) => self.readings(&entry.value),
+            Some(entry) => self.readings(&entry.value, None),
         };
-        self.verbs_and_readings_apart(verb, reading);
+        let streams = match stream {
+            None => Some(Vec::new()),
+            Some(entry) => self.streams(&entry.value, None),
+        };
+        let groups = match group {
+            None => Some(Groups {
+                names: Vec::new(),
+                verbs: Vec::new(),
+                readings: Vec::new(),
+                streams: Vec::new(),
+            }),
+            Some(entry) => self.groups(&entry.value),
+        };
+        self.members_apart(root);
         let twin = self
             .findings
-            .required(root, twin, 7, "twin")
+            .required(root, twin, 12, "twin")
             .and_then(|entry| self.twin(&entry.value));
-        if let Some(group) = group {
-            // A capability group (design 3) is outside the stage-1 subset; nothing below it
-            // is read.
-            self.findings.report(
-                CatalogKind::NotSupportedYet,
-                group.key_range,
-                "능력 그룹 `group`은 1단계 부분집합 밖이다".to_owned(),
-            );
+        self.pairs();
+        if let Some(entry) = twin_entry(root) {
+            self.twin_complete(entry);
         }
 
-        // The stage-1 subset reads one fixed safe state, base members only, a twin table, and
-        // none of the keys contract 24 adds (`hbs_catalog.md` 16): each is "nothing declared".
+        let Groups {
+            names: groups,
+            verbs: group_verbs,
+            readings: group_readings,
+            streams: group_streams,
+        } = groups?;
+        let mut verbs = verbs?;
+        verbs.extend(group_verbs);
+        let mut readings = readings?;
+        readings.extend(group_readings);
+        let mut streams = streams?;
+        streams.extend(group_streams);
         Some(DeviceType {
             id: id?,
-            title: None,
-            help: None,
+            title: title?,
+            help: help?,
             per_channel: per_channel?,
-            safe: SafeDecl::Fixed(safe?),
+            safe: safe?,
             limit_kinds: limit_kinds?,
-            groups: Vec::new(),
-            verbs: verbs?,
-            readings: readings?,
-            streams: Vec::new(),
-            units: Vec::new(),
-            twin: Some(twin?),
+            groups,
+            verbs,
+            readings,
+            streams,
+            units: units?,
+            twin: twin?,
         })
     }
 
@@ -150,87 +198,142 @@ impl Decoder<'_, '_> {
         }
     }
 
-    /// `per_channel`: a boolean. Every other value is a form of a later contract.
+    /// `per_channel`: a boolean (`hbs_catalog.md` 16.5: the design has no other form).
     fn per_channel(&mut self, value: &TreeValue) -> Option<bool> {
         match &value.kind {
             TreeKind::Bool(per_channel) => Some(*per_channel),
             other => {
                 self.findings.report(
-                    CatalogKind::NotSupportedYet,
+                    CatalogKind::ValueType,
                     value.range,
-                    format!(
-                        "참거짓이 아닌 `per_channel`은 1단계 부분집합 밖이다. 쓴 값: {}",
-                        written(other)
-                    ),
+                    format!("이 자리는 참거짓을 받는다. 쓴 값: {}", written(other)),
                 );
                 None
             }
         }
     }
 
-    /// The safe table: the verb that reaches the safe state and the condition that confirms
-    /// it.
-    fn safe(&mut self, value: &TreeValue) -> Option<SafeState> {
+    /// `unit`: a declaration per symbol, `dimension` and `factor`, both strings, the factor an
+    /// exact decimal (`hbs_catalog.md` 16.7). What the declaration says is `with_units`'s to
+    /// look at; a declaration of this form has no finding here.
+    fn unit_declarations(&mut self, value: &TreeValue) -> Option<Vec<UnitDecl>> {
         let table = self.findings.table(value)?;
-        let keys = slots(table, ["verb", "confirm"]);
-        self.findings.unknown_keys(&keys.unknown);
-        let [verb, confirm] = keys.found;
-        let verb = self
-            .findings
-            .required(table, verb, 0, "verb")
-            .and_then(|entry| self.safe_verb(&entry.value));
-        let confirm = self
-            .findings
-            .required(table, confirm, 1, "confirm")
-            .and_then(|entry| self.safe_confirm(&entry.value));
-        Some(SafeState {
-            verb: verb?,
-            confirm: confirm?,
+        let declarations = table
+            .entries
+            .iter()
+            .map(|entry| {
+                let inner = self.findings.table(&entry.value)?;
+                let keys = slots(inner, ["dimension", "factor"]);
+                self.findings.unknown_keys(&keys.unknown);
+                let [dimension, factor] = keys.found;
+                let dimension = self
+                    .findings
+                    .required(inner, dimension, 0, "dimension")
+                    .and_then(|entry| self.findings.text(&entry.value))
+                    .map(str::to_owned);
+                let factor = self
+                    .findings
+                    .required(inner, factor, 1, "factor")
+                    .and_then(|entry| {
+                        let text = self.findings.text(&entry.value)?;
+                        let factor = Decimal::parse(text).ok();
+                        if factor.is_none() {
+                            self.findings.report(
+                                CatalogKind::ValueType,
+                                entry.value.range,
+                                format!("배율이 정확한 십진수가 아니다: `{text}`"),
+                            );
+                        }
+                        factor
+                    });
+                Some(UnitDecl {
+                    symbol: entry.key.clone(),
+                    dimension: dimension?,
+                    factor: factor?,
+                })
+            })
+            .collect();
+        all(declarations)
+    }
+
+    /// `group`: a group per name, each with its title, help and members.
+    fn groups(&mut self, value: &TreeValue) -> Option<Groups> {
+        let table = self.findings.table(value)?;
+        let mut names = Some(Vec::with_capacity(table.entries.len()));
+        let mut verbs = Some(Vec::new());
+        let mut readings = Some(Vec::new());
+        let mut streams = Some(Vec::new());
+        for entry in &table.entries {
+            let name = self.findings.key_name(entry);
+            let Some(inner) = self.findings.table(&entry.value) else {
+                names = None;
+                continue;
+            };
+            let keys = slots(inner, GROUP_KEYS);
+            self.findings.unknown_keys(&keys.unknown);
+            let [title, help, verb, reading, stream] = keys.found;
+            // A group's title and help have no place in the model of stage 2; their form is
+            // still the file's.
+            let title = self.optional(title, |decoder, value| decoder.string(value));
+            let help = self.optional(help, |decoder, value| decoder.string(value));
+            let texts = title.is_some() && help.is_some();
+            let group = name.as_ref();
+            let group_verbs = match verb {
+                None => Some(Vec::new()),
+                Some(entry) => self.verbs(&entry.value, group),
+            };
+            let group_readings = match reading {
+                None => Some(Vec::new()),
+                Some(entry) => self.readings(&entry.value, group),
+            };
+            let group_streams = match stream {
+                None => Some(Vec::new()),
+                Some(entry) => self.streams(&entry.value, group),
+            };
+            if !texts {
+                names = None;
+            }
+            match (&mut names, name) {
+                (Some(names), Some(name)) => names.push(name),
+                _ => names = None,
+            }
+            extend(&mut verbs, group_verbs);
+            extend(&mut readings, group_readings);
+            extend(&mut streams, group_streams);
+        }
+        Some(Groups {
+            names: names?,
+            verbs: verbs?,
+            readings: readings?,
+            streams: streams?,
         })
     }
 
-    fn safe_verb(&mut self, value: &TreeValue) -> Option<Name> {
-        let verb = self.findings.value_name(value)?;
-        if self.declared.verbs.lookup(verb.as_str()) == Lookup::Undeclared {
-            self.findings.report(
-                CatalogKind::MemberUnknown,
-                value.range,
-                format!(
-                    "`safe.verb`의 `{}`는 이 타입의 동작이 아니다",
-                    verb.as_str()
-                ),
+    /// Verbs, readings and streams are one name space, groups included (OD-2, 16.1): every
+    /// later key of a name is `member-duplicate`.
+    fn members_apart(&mut self, root: &TreeTable) {
+        let mut keys: Vec<&TreeEntry> = Vec::new();
+        for kind in ["verb", "reading", "stream"] {
+            let (entries, _) = members(root, kind);
+            keys.extend(
+                entries
+                    .into_iter()
+                    .filter(|entry| Name::new(&entry.key).is_some()),
             );
         }
-        Some(verb)
-    }
-
-    /// `safe.confirm`: a condition on a single-valued reading of this type.
-    fn safe_confirm(&mut self, value: &TreeValue) -> Option<hbs_script::Condition> {
-        let declared = self.declared;
-        self.condition(value, CatalogKind::MemberUnknown, |name| {
-            match declared.readings.lookup(name) {
-                Lookup::Declared => match declared.shape(name) {
-                    Shape::Single => Lookup::Declared,
-                    Shape::Fields(_) => Lookup::Undeclared,
-                    Shape::Unknown => Lookup::Unknown,
-                },
-                other => other,
+        keys.sort_by_key(|entry| entry.key_range.start);
+        for (index, entry) in keys.iter().enumerate() {
+            if keys[..index].iter().any(|earlier| earlier.key == entry.key) {
+                self.findings.report(
+                    CatalogKind::MemberDuplicate,
+                    entry.key_range,
+                    format!(
+                        "`{}`는 이 타입에 앞서 선언된 멤버의 이름이다. 동작, 읽기, 스트림은 그룹까지 이름공간 하나다",
+                        entry.key
+                    ),
+                );
             }
-        })
-    }
-
-    /// A verb and a reading never share a name (OD-2): the later of the two keys is
-    /// `member-duplicate`.
-    fn verbs_and_readings_apart(&mut self, verb: Option<&TreeEntry>, reading: Option<&TreeEntry>) {
-        let (Some(verb), Some(reading)) = (verb, reading) else {
-            return;
-        };
-        let (TreeKind::Table(verbs), TreeKind::Table(readings)) =
-            (&verb.value.kind, &reading.value.kind)
-        else {
-            return;
-        };
-        self.apart(verbs, readings, "동작", "읽기");
+        }
     }
 
     /// `member-duplicate` on the later key of each name that is a valid name in both tables.
@@ -254,25 +357,127 @@ impl Decoder<'_, '_> {
             );
         }
     }
-}
 
-/// The places that hold a list of names, and what each checks beyond the form.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum NameList {
-    /// `limit_kinds`: may be empty.
-    LimitKinds,
-    /// `requires_fresh`: may be empty, every item is a reading.
-    RequiresFresh,
-    /// `values` of a reading: one word or more.
-    Words,
-}
+    /// The state pairs (16.3): a pair holds two verbs or more and every verb a safe position
+    /// sends; a type with a position that sends nothing, or with `safe = "none"`, has none.
+    /// The finding is on the first `pair` value of the pair. Nothing is looked at when the
+    /// pairs or the safe state are not known as written.
+    fn pairs(&mut self) {
+        let declared = self.declared;
+        if !declared.verbs.is_complete() {
+            return;
+        }
+        let mut pairs: Vec<(&str, Vec<&str>, ByteRange)> = Vec::new();
+        for verb in declared.verb_list() {
+            let pair = match verb.pair.names() {
+                [] if verb.pair.is_complete() => continue,
+                [pair] if Name::new(pair).is_some() => *pair,
+                _ => return,
+            };
+            let Some(range) = verb.pair_entry.map(|entry| entry.value.range) else {
+                return;
+            };
+            match pairs.iter_mut().find(|(name, _, _)| *name == pair) {
+                Some((_, verbs, first)) => {
+                    verbs.push(verb.name);
+                    if range.start < first.start {
+                        *first = range;
+                    }
+                }
+                None => pairs.push((pair, vec![verb.name], range)),
+            }
+        }
+        for (pair, verbs, first) in pairs {
+            let fault = match &declared.safe {
+                SafeForm::None => {
+                    Some("`safe = \"none\"`인 타입에는 보유를 놓을 안전 동작이 없다".to_owned())
+                }
+                SafeForm::Positions { nothing: true, .. } => {
+                    Some("아무것도 보내지 않는 안전 위치가 있는 타입에는 상태 쌍이 없다".to_owned())
+                }
+                _ if verbs.len() < 2 => Some(format!("쌍 `{pair}`에 동작이 하나뿐이다")),
+                SafeForm::Positions {
+                    verbs: safe_verbs, ..
+                } => safe_verbs
+                    .iter()
+                    .find(|safe| !verbs.contains(safe))
+                    .map(|safe| format!("안전 동작 `{safe}`가 쌍 `{pair}`에 없다")),
+                SafeForm::Unknown => None,
+            };
+            if let Some(fault) = fault {
+                self.findings
+                    .report(CatalogKind::PairIncomplete, first, fault);
+            }
+        }
+    }
 
-impl Decoder<'_, '_> {
-    /// A list of names: an array of strings, each a name, none twice. The later of two equal
-    /// names is `member-duplicate`; a reference finding stops the item there.
-    pub(crate) fn names(&mut self, value: &TreeValue, list: NameList) -> Option<Vec<Name>> {
+    /// 16.9: a twin has an entry for every safe verb, for the reading each safe state confirms
+    /// with, and for every reading a verb names in `requires_fresh` or `confirmed_by`. Only
+    /// names that resolve are looked at; the finding is on the `twin` key.
+    fn twin_complete(&mut self, entry: &TreeEntry) {
+        let TreeKind::Table(twin) = &entry.value.kind else {
+            return;
+        };
+        let declared = self.declared;
+        let twin_verbs = Written::keys(twin.get("verb"));
+        let twin_readings = Written::keys(twin.get("reading"));
+        let mut missing: Vec<String> = Vec::new();
+        if let SafeForm::Positions {
+            verbs, confirms, ..
+        } = &declared.safe
+        {
+            for verb in verbs {
+                if declared.verbs.lookup(verb) == Lookup::Declared
+                    && twin_verbs.lookup(verb) == Lookup::Undeclared
+                {
+                    missing.push(format!("[twin.verb.{verb}]"));
+                }
+            }
+            for reading in confirms.iter().flatten() {
+                if declared.single_level(reading) == Lookup::Declared
+                    && twin_readings.lookup(reading) == Lookup::Undeclared
+                {
+                    missing.push(format!("[twin.reading.{reading}]"));
+                }
+            }
+        }
+        for verb in declared.verb_list() {
+            let named = verb
+                .requires_fresh
+                .names()
+                .iter()
+                .chain(verb.confirmed_by.names());
+            for reading in named {
+                if declared.reading_of_class(reading, Class::Level) == Lookup::Declared
+                    && twin_readings.lookup(reading) == Lookup::Undeclared
+                {
+                    missing.push(format!("[twin.reading.{reading}]"));
+                }
+            }
+        }
+        if missing.is_empty() {
+            return;
+        }
+        missing.dedup();
+        self.findings.report(
+            CatalogKind::TwinIncomplete,
+            entry.key_range,
+            format!("쌍둥이에 항목이 없다: {}", missing.join(", ")),
+        );
+    }
+
+    /// A list of names: an array of strings, each a name, none twice; one or more when
+    /// `one_or_more`. `refer` holds a name against what it must name and gives the finding of
+    /// a name that names nothing; that finding stops the item there. The later of two equal
+    /// names is `member-duplicate`.
+    pub(crate) fn names(
+        &mut self,
+        value: &TreeValue,
+        one_or_more: bool,
+        refer: impl Fn(&str) -> Option<(CatalogKind, String)>,
+    ) -> Option<Vec<Name>> {
         let items = self.findings.array(value)?;
-        if items.is_empty() && list == NameList::Words {
+        if items.is_empty() && one_or_more {
             self.findings.empty(value.range);
             return None;
         }
@@ -283,14 +488,8 @@ impl Decoder<'_, '_> {
                 names = None;
                 continue;
             };
-            if list == NameList::RequiresFresh
-                && self.declared.readings.lookup(name.as_str()) == Lookup::Undeclared
-            {
-                self.findings.report(
-                    CatalogKind::FreshUnknown,
-                    item.range,
-                    format!("`{}`는 이 타입의 읽기가 아니다", name.as_str()),
-                );
+            if let Some((kind, message)) = refer(name.as_str()) {
+                self.findings.report(kind, item.range, message);
             } else if seen.contains(&name) {
                 self.findings.report(
                     CatalogKind::MemberDuplicate,
@@ -308,8 +507,21 @@ impl Decoder<'_, '_> {
     }
 }
 
+/// The `twin` entry of the root.
+fn twin_entry(root: &TreeTable) -> Option<&TreeEntry> {
+    root.get("twin")
+}
+
 /// Every item, or nothing when one item is missing. Each item is decoded before this is
 /// called, so that every finding is reported.
 pub(crate) fn all<T>(items: Vec<Option<T>>) -> Option<Vec<T>> {
     items.into_iter().collect()
+}
+
+/// Appends a part to a list, or loses the list when the part has a finding.
+fn extend<T>(list: &mut Option<Vec<T>>, part: Option<Vec<T>>) {
+    match (list.as_mut(), part) {
+        (Some(list), Some(part)) => list.extend(part),
+        _ => *list = None,
+    }
 }

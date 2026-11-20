@@ -2,33 +2,33 @@
 //! 17 and 24).
 //!
 //! The description document is `docs/interfaces/hbs_catalog.md`. [`decode_type`] reads the
-//! ranged tree of one type file of the stage-1 subset into a [`DeviceType`], or reports every
-//! finding with its byte range and gives no type. Contract 24 widens the model to the whole
-//! type file (groups, events, streams, units, safe positions, the twin's tables, events and
-//! rules); until the wave package of this crate, the decoder keeps its stage-1 answers and
-//! gives every member contract 24 added its "nothing declared" value. [`Registry::new`] holds
-//! decoded types and the unit table, refuses two types with one id, and finds a type by its
-//! bare name.
+//! ranged tree of one type file into a [`DeviceType`] (contract 24: groups, events, streams,
+//! units, safe positions, the twin's tables, events and rules), or reports every finding with
+//! its byte range and gives no type. [`Registry::new`] holds decoded types and the unit table,
+//! refuses two types with one id, and finds a type by its bare name.
 //!
 //! A type is known only as its file declares it. Nothing here reads a meaning from a name or
 //! from an enumeration word.
 //!
 //! Contract 26 adds the registry of packs: [`Registry::build`] makes a registry from what the
 //! loader found ([`RegistryParts`]), with the packs ([`PackEntry`]), the type pins, one shape of
-//! command definition ([`CommandDef`]) and the problems as content; [`RegistrySnapshot`] is
-//! the value handed around with its [`Generation`].
+//! command definition ([`CommandDef`], with the groups of [`group_command`]) and the problems
+//! as content; [`RegistrySnapshot`] is the value handed around with its [`Generation`].
 
+mod build;
 mod command;
 mod declared;
 mod decode;
 mod findings;
 mod forms;
+mod group;
 mod kind;
 mod members;
 mod model;
 mod pack;
 mod parts;
 mod registry;
+mod safe;
 mod search;
 mod snapshot;
 mod twin;

@@ -4,7 +4,7 @@
 //! of a group, and the order on one range. The messages that must carry the text as written.
 
 use hbs_catalog::CatalogKind::{
-    EffectUnknown, KeyConflict, KeyMissing, NameInvalid, NotSupportedYet, OriginUnknown,
+    EffectUnknown, FreshUnknown, KeyConflict, KeyMissing, KeyUnknown, NameInvalid, OriginUnknown,
     TwinNameUnknown, ValueType,
 };
 use hbs_schema::fixtures::TreeItem;
@@ -12,9 +12,11 @@ use hbs_schema::fixtures::TreeItem;
 use crate::cases::{assert_found, found, header, inline, pair, supply, text, texts};
 use crate::diagnostics::{INPUT, LIMIT_KINDS, PER_CHANNEL, POLL, SETPOINT_FIELDS, STATE};
 
-/// Below `group` nothing is read: keys no table takes, values of any kind, give nothing.
+/// A group is read like the root (`hbs_catalog.md` 16.5): a key the group table does not take
+/// is `key-unknown`, and its verbs are verb tables. Until this package nothing below `group`
+/// was read (16.12).
 #[test]
-fn nothing_below_a_group_is_read() {
+fn a_group_is_read_like_the_root() {
     let case = supply()
         .append(vec![
             header(&["group", "watchdog"]),
@@ -23,20 +25,36 @@ fn nothing_below_a_group_is_read() {
             header(&["group", "watchdog", "verb", "feed"]),
             text("effect", "nonsense"),
         ])
-        .build("group_unread");
+        .build("group_read");
     assert_found(
         &case,
-        &[found(
-            NotSupportedYet,
-            case.token("[group.watchdog]", "[group.watchdog]", "group"),
-        )],
+        &[
+            found(
+                KeyUnknown,
+                case.token("[group.watchdog]", "kick = \"{bogus}\"", "kick"),
+            ),
+            found(
+                KeyUnknown,
+                case.token("[group.watchdog]", "x-y = 1.5", "x-y"),
+            ),
+            found(
+                EffectUnknown,
+                case.token(
+                    "[group.watchdog.verb.feed]",
+                    "effect = \"nonsense\"",
+                    "\"nonsense\"",
+                ),
+            ),
+        ],
     );
 }
 
-/// The rest of an event reading's table is not read: neither the missing keys nor a key no
-/// table takes. What refers to the reading still finds it by its key.
+/// An event reading is read to its end (16.5): a level's key on it (`poll_period` is gone,
+/// `burst` was never a key) and the default field an event of several fields needs are its
+/// findings. What refers to the reading still finds it by its key, and a reference that needs a
+/// level does not take it (`requires_fresh`, 16.10).
 #[test]
-fn the_rest_of_an_event_reading_is_not_read() {
+fn an_event_reading_is_read_to_its_end() {
     let case = supply()
         .replace(
             "[reading.setpoint]",
@@ -49,15 +67,27 @@ fn the_rest_of_an_event_reading_is_not_read() {
             "class = \"event\"",
             vec![text("burst", "x")],
         )
-        .build("event_unread");
-    // `requires_fresh = ["setpoint"]` and `[twin.reading.setpoint]` still resolve, and the
-    // field names of the twin are not held against a table that is not read.
+        .build("event_read");
     assert_found(
         &case,
-        &[found(
-            NotSupportedYet,
-            case.token("[reading.setpoint]", "class = \"event\"", "\"event\""),
-        )],
+        &[
+            found(
+                FreshUnknown,
+                case.token(
+                    "[verb.on]",
+                    "requires_fresh = [\"setpoint\"]",
+                    "\"setpoint\"",
+                ),
+            ),
+            found(
+                KeyMissing,
+                case.line("[reading.setpoint]", "[reading.setpoint]"),
+            ),
+            found(
+                KeyUnknown,
+                case.token("[reading.setpoint]", "burst = \"x\"", "burst"),
+            ),
+        ],
     );
 }
 
@@ -375,7 +405,7 @@ fn findings_come_in_the_order_of_their_ranges() {
         &case,
         &[
             found(
-                NotSupportedYet,
+                ValueType,
                 case.token("", "per_channel = \"each\"", "\"each\""),
             ),
             found(
@@ -417,11 +447,11 @@ fn the_message_of_an_unknown_spelling_carries_the_text_as_written() {
         .replace(
             "[verb.set.param.voltage]",
             "type = \"voltage\"",
-            vec![text("type", "bytes")],
+            vec![text("type", "byte")],
         )
         .build("messages");
     let decoded = case.decode();
-    let written = ["ratingx", "bytes", "energise", "measure", "Amps"];
+    let written = ["ratingx", "byte", "energise", "measure", "Amps"];
     assert_eq!(decoded.diagnostics.len(), written.len());
     for (diagnostic, text) in decoded.diagnostics.iter().zip(written) {
         assert!(

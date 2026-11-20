@@ -1,6 +1,6 @@
 //! `member_commands` (`hbs_catalog.md` 23.5): the member commands of `supply@1` and `relay@1`
 //! against the tables of the document, written by hand; the rules of the table on every std
-//! type and on the stage-1 type; and the stub answer of `group_command`.
+//! type and on the stage-1 type; and `group_command` of a line that is no group.
 
 use hbs_catalog::fixtures::{
     registry_std, std_can_v1, std_console_v1, std_debugger_v1, std_raw_v1, std_relay_v1,
@@ -459,11 +459,14 @@ fn ids_are_ordered_by_name_and_then_major() {
     assert!(id("a.b", Some(1)) < id("a.b.c", Some(1)));
 }
 
-/// Stage stub: any node, any registry.
+/// A node that is not a `group` line is no definition (23.6, `NotAGroup`).
 #[test]
-fn group_command_answers_its_stage_stub() {
-    let document = TextDocument::parse(b"uses supply main\n")
-        .unwrap_or_else(|error| panic!("not a document: {error:?}"));
+fn group_command_of_a_line_that_is_no_group_is_not_a_group() {
+    let document = TextDocument::parse(
+        b"uses supply main
+",
+    )
+    .unwrap_or_else(|error| panic!("not a document: {error:?}"));
     let script = hbs_script::parse(&document);
     let node = &script.nodes[0];
     let id = CommandId {
@@ -472,6 +475,144 @@ fn group_command_answers_its_stage_stub() {
     };
     assert_eq!(
         group_command(id, node, CommandOrigin::ProjectFile, &registry_std()),
-        Err(GroupCommandError::NotInThisStage)
+        Err(GroupCommandError::NotAGroup)
     );
+}
+
+/// The group of `text` whose name is `group`, with the registry as its context.
+fn defined(
+    text: &str,
+    group: &str,
+    registry: &hbs_catalog::Registry,
+) -> Result<CommandDef, GroupCommandError> {
+    let document = TextDocument::parse(text.as_bytes())
+        .unwrap_or_else(|error| panic!("not a document: {error:?}"));
+    let script = hbs_script::parse(&document);
+    let node = script
+        .nodes
+        .iter()
+        .find(|node| matches!(&node.kind, hbs_script::NodeKind::Group(name) if name.value.as_str() == group))
+        .unwrap_or_else(|| panic!("no group {group}"));
+    group_command(
+        CommandId {
+            name: type_name(group),
+            major: None,
+        },
+        node,
+        CommandOrigin::ProjectFile,
+        registry,
+    )
+}
+
+/// 23.6: a group of a project file with the registry as its context: the help of `about`, a
+/// parameter per `param` line (a type name is a role, a dimension word a quantity read with
+/// the registry's units, an enumeration, an integer of the `.hbt` form), and the effects of
+/// its lines in line order: the verbs of the role parameter's type (both classes of an effect
+/// by safe side) and the effects of a command of the registry that a `call` names.
+#[test]
+fn group_command_defines_a_group_from_its_lines_and_the_registry() {
+    use hbs_catalog::fixtures::std_registry;
+    use hbs_schema::{Value, ValueType};
+    let text = "uses supply main\n\ngroup power_up\n  about Turns it on.\n  param psu supply\n  param level voltage in 0 V .. 30 V = 12 V\n  param mode (fast|slow) = fast\n  param n int = 0x10\n  param r relay\n  psu.set voltage=$level limit=1A\n  psu.on\n  r.close\n  call supply.off\n";
+    let def =
+        defined(text, "power_up", &std_registry()).unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(def.kind, CommandKind::Group);
+    assert_eq!(def.origin, CommandOrigin::ProjectFile);
+    assert_eq!(def.help.as_deref(), Some("Turns it on."));
+    assert_eq!(def.title, None);
+    let types: Vec<(&str, ValueType, bool)> = def
+        .params
+        .iter()
+        .map(|param| {
+            (
+                param.name.as_str(),
+                param.value_type.clone(),
+                param.required,
+            )
+        })
+        .collect();
+    assert_eq!(
+        types,
+        [
+            ("psu", ValueType::Role(type_name("supply")), true),
+            (
+                "level",
+                ValueType::Quantity(hbs_schema::Dimension::Voltage),
+                false
+            ),
+            (
+                "mode",
+                ValueType::Enum(vec![name("fast"), name("slow")]),
+                false
+            ),
+            ("n", ValueType::Int, false),
+            ("r", ValueType::Role(type_name("relay")), true),
+        ]
+    );
+    let shown = |value: &Value| match value {
+        Value::Quantity(quantity) => quantity.to_string(),
+        other => format!("{other:?}"),
+    };
+    let level = &def.params[1];
+    let (low, high) = level.range.as_ref().unwrap_or_else(|| panic!("no range"));
+    assert_eq!(
+        (shown(low), shown(high), level.default.as_ref().map(shown)),
+        ("0 V".to_owned(), "30 V".to_owned(), Some("12 V".to_owned()))
+    );
+    assert_eq!(def.params[2].default, Some(Value::Word(name("fast"))));
+    assert_eq!(def.params[3].default, Some(Value::Int(16)));
+    assert_eq!(
+        def.effects,
+        Effects::Derived(vec![Setpoint, Energize, DeEnergize])
+    );
+}
+
+/// A call of a group of the registry takes its derived effects (the demo pack's
+/// `demo.spin_up`).
+#[test]
+fn group_command_follows_a_call_into_a_group_of_the_registry() {
+    use hbs_catalog::fixtures::registry_demo;
+    let text = "group cool\n  param fan demo.fan\n  call demo.spin_up fan=$fan\n  fan.stop\n";
+    let def = defined(text, "cool", &registry_demo()).unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(
+        def.effects,
+        Effects::Derived(vec![Setpoint, Energize, DeEnergize])
+    );
+}
+
+/// A line that does not resolve is not guessed and not dropped: a role that is no role
+/// parameter, a verb the type does not have, a vendor action, a call of a group that is not in
+/// the registry (another group of the same file is not), a line that did not read. The lines
+/// count from the `group` line as 1 (the node has no document, `hbs_catalog.md` 24).
+#[test]
+fn group_command_names_every_line_it_cannot_resolve() {
+    use hbs_catalog::fixtures::std_registry;
+    let text = "# commands\n\ngroup stray\n  param psu supply\n  main.on\n  psu.fly\n  psu.acme.fly\n  call helper\n  psu.on\ngroup helper\n  param psu supply\n  psu.off\n";
+    let def = defined(text, "stray", &std_registry()).unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(
+        def.effects,
+        Effects::NotDerivable {
+            lines: vec![3, 4, 5, 6]
+        }
+    );
+    let broken = "group odd\n  ???\n";
+    let def = defined(broken, "odd", &std_registry()).unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(def.effects, Effects::NotDerivable { lines: vec![2] });
+}
+
+/// A `param` line whose range or default has no value (a value of the DUT profile, a unit the
+/// registry's table does not have) makes no definition (`hbs_catalog.md` 24).
+#[test]
+fn group_command_of_a_group_whose_default_has_no_value_is_not_a_group() {
+    use hbs_catalog::fixtures::std_registry;
+    for text in [
+        "group g\n  param level voltage = $dut.max\n",
+        "group g\n  param level voltage = 12 Vx\n",
+    ] {
+        assert_eq!(
+            defined(text, "g", &std_registry()),
+            Err(GroupCommandError::NotAGroup),
+            "{text}"
+        );
+    }
 }

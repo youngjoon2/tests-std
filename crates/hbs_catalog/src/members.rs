@@ -1,156 +1,513 @@
-//! The verbs and the readings of a type file: `[verb.<verb>]` with its parameters, and
-//! `[reading.<reading>]` with its fields (section 4.2).
+//! The members of a type file (sections 4.2 and 16.5): `[verb.<v>]` with its parameters and
+//! outputs, `[reading.<r>]` with its fields and parameters, and `[stream.<s>]`, at the root
+//! and in the groups.
 
-use hbs_schema::{Name, Nanos, Origin, TreeEntry, TreeKind, TreeTable, TreeValue, ValueType};
+use hbs_schema::{Name, Origin, TreeEntry, TreeKind, TreeTable, TreeValue, Unit, ValueType};
+use hbs_text::ByteRange;
 
-use crate::declared::Lookup;
-use crate::decode::{Decoder, NameList, all};
+use crate::declared::{Class, Lookup, SafeForm, Shape, Written};
+use crate::decode::{Decoder, all};
 use crate::findings::slots;
+use crate::forms::TypePlace;
 use crate::kind::CatalogKind;
-use crate::model::{EffectDecl, Param, Reading, ReadingClass, ReadingField, Verb};
+use crate::model::{
+    Derived, EffectDecl, Param, Reading, ReadingClass, ReadingField, Stream, Timing, Verb,
+};
 
-/// The keys of a reading table, in the order of the table of keys. `unit`, `values` and
-/// `field` are a group of which exactly one stands.
-const READING_KEYS: [&str; 6] = ["class", "origin", "poll_period", "unit", "values", "field"];
+/// The keys of a verb table, in the order of the table of keys.
+const VERB_KEYS: [&str; 11] = [
+    "effect",
+    "requires_fresh",
+    "confirmed_by",
+    "pair",
+    "timing",
+    "timed_by",
+    "typical",
+    "param",
+    "output",
+    "title",
+    "help",
+];
 
-/// The place of the group `unit`, `values`, `field` among the keys of a reading table: the
-/// place of its first key.
+/// The place of `timed_by` among the keys of a verb table.
+const TIMED_BY_PLACE: u8 = 5;
+
+/// The keys of a parameter table.
+const PARAM_KEYS: [&str; 7] = [
+    "type", "limit", "default", "primary", "range", "filter", "help",
+];
+
+/// The keys of a reading table, in the order of the table of keys. `unit`, `values`, `type`
+/// and `field` are a group of which exactly one stands (none on a derived reading).
+const READING_KEYS: [&str; 14] = [
+    "class",
+    "origin",
+    "poll_period",
+    "unit",
+    "values",
+    "type",
+    "field",
+    "not_known",
+    "default_field",
+    "param",
+    "from",
+    "extract",
+    "title",
+    "help",
+];
+
+/// The place of the group `unit`, `values`, `type`, `field` among the keys of a reading
+/// table: the place of its first key.
 const READING_GROUP_PLACE: u8 = 3;
 
-/// The values of a reading, as the kept key of its group declares them.
+/// The keys of a field table and of an output table. `unit`, `values` and `type` are a group
+/// of which exactly one stands.
+const FIELD_KEYS: [&str; 5] = ["unit", "values", "type", "limit", "not_known"];
+
+/// The keys of a stream table.
+const STREAM_KEYS: [&str; 4] = ["records", "param", "title", "help"];
+
+/// The words of `timing` (`hbs_catalog.md` 16.4).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TimingWord {
+    Immediate,
+    Blocks,
+    DeviceTimed,
+    Uninterruptible,
+}
+
+/// Whose parameters a `param` table holds, for what `filter` may say.
+#[derive(Clone, Copy)]
+enum Owner<'d> {
+    /// A verb or a stream: no filter.
+    Plain,
+    /// A reading: its name, class and shape.
+    Reading {
+        name: &'d str,
+        class: Class,
+        shape: &'d Shape<'d>,
+    },
+}
+
+/// The values a field or a single-valued reading declares, by the kept key of its group.
 enum Values {
-    Unit(hbs_schema::Unit),
+    Unit(Unit),
     Words(Vec<Name>),
-    Fields(Vec<ReadingField>),
+    Typed(ValueType),
+}
+
+/// The kept key of a group of keys that exclude each other.
+struct Kept<'t> {
+    entry: Option<&'t TreeEntry>,
 }
 
 impl Decoder<'_, '_> {
-    /// The `verb` table: one verb per key, in file order.
-    pub(crate) fn verbs(&mut self, value: &TreeValue) -> Option<Vec<Verb>> {
+    /// A `verb` table: one verb per key, in file order.
+    pub(crate) fn verbs(&mut self, value: &TreeValue, group: Option<&Name>) -> Option<Vec<Verb>> {
         let table = self.findings.table(value)?;
-        let verbs = table.entries.iter().map(|entry| self.verb(entry)).collect();
+        let verbs = table
+            .entries
+            .iter()
+            .map(|entry| self.verb(entry, group))
+            .collect();
         all(verbs)
     }
 
-    fn verb(&mut self, entry: &TreeEntry) -> Option<Verb> {
+    fn verb(&mut self, entry: &TreeEntry, group: Option<&Name>) -> Option<Verb> {
         let name = self.findings.key_name(entry);
         let table = self.findings.table(&entry.value)?;
-        let keys = slots(table, ["effect", "requires_fresh", "param"]);
+        let keys = slots(table, VERB_KEYS);
+        let [
+            effect,
+            requires_fresh,
+            confirmed_by,
+            pair,
+            timing,
+            timed_by,
+            typical,
+            param,
+            output,
+            title,
+            help,
+        ] = keys.found;
         self.findings.unknown_keys(&keys.unknown);
-        let [effect, requires_fresh, param] = keys.found;
         let effect = self
             .findings
             .required(table, effect, 0, "effect")
             .and_then(|entry| self.effect(&entry.value));
         let requires_fresh = match requires_fresh {
             None => Some(Vec::new()),
-            Some(entry) => self.names(&entry.value, NameList::RequiresFresh),
+            Some(entry) => self.requires_fresh(&entry.value),
         };
+        let confirmed_by = self.optional(confirmed_by, |decoder, value| {
+            let reading = decoder.findings.value_name(value)?;
+            if decoder
+                .declared
+                .reading_of_class(reading.as_str(), Class::Level)
+                == Lookup::Undeclared
+            {
+                decoder.findings.report(
+                    CatalogKind::MemberUnknown,
+                    value.range,
+                    format!(
+                        "`confirmed_by`의 `{}`는 이 타입의 레벨 읽기가 아니다",
+                        reading.as_str()
+                    ),
+                );
+            }
+            Some(reading)
+        });
+        let pair = self.optional(pair, |decoder, value| decoder.findings.value_name(value));
+        let timing_word = self.optional(timing, |decoder, value| decoder.timing_word(value));
+        let by = self.timed_by(table, entry, timing_word, timed_by);
+        let timing = match (timing_word, by) {
+            (Some(None), Some(None)) => Some(None),
+            (Some(Some(word)), Some(by)) => match (word, by) {
+                (TimingWord::Immediate, _) => Some(Some(Timing::Immediate)),
+                (TimingWord::Uninterruptible, _) => Some(Some(Timing::Uninterruptible)),
+                (TimingWord::Blocks, Some(by)) => Some(Some(Timing::Blocks { by })),
+                // `key-missing` of `timed_by` is reported.
+                (TimingWord::Blocks, None) => None,
+                (TimingWord::DeviceTimed, by) => Some(Some(Timing::DeviceTimed { by })),
+            },
+            _ => None,
+        };
+        let typical = self.optional(typical, |decoder, value| decoder.duration(value));
         let params = match param {
             None => Some(Vec::new()),
-            Some(entry) => self.params(&entry.value),
+            Some(entry) => self.params(&entry.value, Owner::Plain),
         };
+        let outputs = match output {
+            None => Some(Vec::new()),
+            Some(entry) => self.fields(&entry.value, false),
+        };
+        let title = self.optional(title, |decoder, value| decoder.string(value));
+        let help = self.optional(help, |decoder, value| decoder.string(value));
         Some(Verb {
             name: name?,
-            // The stage-1 subset reads base verbs only, with one effect class, and none of
-            // the keys contract 24 adds (`hbs_catalog.md` 16): each is "nothing declared".
-            group: None,
-            effect: EffectDecl::Always(effect?),
+            group: group.cloned(),
+            effect: effect?,
             params: params?,
-            outputs: Vec::new(),
+            outputs: outputs?,
             requires_fresh: requires_fresh?,
-            confirmed_by: None,
-            pair: None,
-            timing: None,
-            typical: None,
-            title: None,
-            help: None,
+            confirmed_by: confirmed_by?,
+            pair: pair?,
+            timing: timing?,
+            typical: typical?,
+            title: title?,
+            help: help?,
         })
     }
 
-    fn params(&mut self, value: &TreeValue) -> Option<Vec<Param>> {
+    /// `effect`: a class, or `{ toward_safe, otherwise }` by the role's safe side. A type
+    /// that declares `safe = "none"` has no side (`effect-side-unknown`).
+    fn effect(&mut self, value: &TreeValue) -> Option<EffectDecl> {
+        match &value.kind {
+            TreeKind::Text(_) => self.effect_class(value).map(EffectDecl::Always),
+            TreeKind::Table(table) => {
+                let keys = slots(table, ["toward_safe", "otherwise"]);
+                self.findings.unknown_keys(&keys.unknown);
+                let [toward_safe, otherwise] = keys.found;
+                let toward_safe = self
+                    .findings
+                    .required(table, toward_safe, 0, "toward_safe")
+                    .and_then(|entry| self.effect_class(&entry.value));
+                let otherwise = self
+                    .findings
+                    .required(table, otherwise, 1, "otherwise")
+                    .and_then(|entry| self.effect_class(&entry.value));
+                if matches!(self.declared.safe, SafeForm::None) {
+                    self.findings.report(
+                        CatalogKind::EffectSideUnknown,
+                        value.range,
+                        "`safe = \"none\"`인 타입에는 안전 쪽이 없어서 안전 쪽에 따른 효과를 쓸 수 없다"
+                            .to_owned(),
+                    );
+                    return None;
+                }
+                Some(EffectDecl::BySafeSide {
+                    toward_safe: toward_safe?,
+                    otherwise: otherwise?,
+                })
+            }
+            other => {
+                self.findings.report(
+                    CatalogKind::ValueType,
+                    value.range,
+                    format!(
+                        "이 자리는 문자열이나 표를 받는다. 쓴 값: {}",
+                        crate::findings::written(other)
+                    ),
+                );
+                None
+            }
+        }
+    }
+
+    /// `requires_fresh`: names of level readings, none twice.
+    fn requires_fresh(&mut self, value: &TreeValue) -> Option<Vec<Name>> {
+        let declared = self.declared;
+        self.names(value, false, |name| {
+            (declared.reading_of_class(name, Class::Level) == Lookup::Undeclared).then(|| {
+                (
+                    CatalogKind::FreshUnknown,
+                    format!("`{name}`는 이 타입의 레벨 읽기가 아니다"),
+                )
+            })
+        })
+    }
+
+    fn timing_word(&mut self, value: &TreeValue) -> Option<TimingWord> {
+        let text = self.findings.text(value)?;
+        let word = match text {
+            "immediate" => TimingWord::Immediate,
+            "blocks" => TimingWord::Blocks,
+            "device_timed" => TimingWord::DeviceTimed,
+            "uninterruptible" => TimingWord::Uninterruptible,
+            other => {
+                self.findings.report(
+                    CatalogKind::ValueType,
+                    value.range,
+                    format!(
+                        "시간 성질 낱말이 아니다: `{other}`. 낱말은 `immediate`, `blocks`, `device_timed`, `uninterruptible`이다"
+                    ),
+                );
+                return None;
+            }
+        };
+        Some(word)
+    }
+
+    /// `timed_by`: required with `blocks`, optional with `device_timed`, a key the table does
+    /// not take otherwise. It names a duration parameter of the verb (`param-unknown`).
+    /// `Some(None)` when there is none.
+    fn timed_by(
+        &mut self,
+        table: &TreeTable,
+        verb: &TreeEntry,
+        timing: Option<Option<TimingWord>>,
+        timed_by: Option<&TreeEntry>,
+    ) -> Option<Option<Name>> {
+        let taken = match timing {
+            Some(Some(TimingWord::Blocks)) => {
+                self.findings
+                    .required(table, timed_by, TIMED_BY_PLACE, "timed_by");
+                true
+            }
+            Some(Some(TimingWord::DeviceTimed)) | None => true,
+            Some(None | Some(TimingWord::Immediate | TimingWord::Uninterruptible)) => false,
+        };
+        let entry = match timed_by {
+            None => return Some(None),
+            Some(entry) => entry,
+        };
+        if !taken {
+            self.findings.unknown_keys(&[entry]);
+            return None;
+        }
+        let param = self.findings.value_name(&entry.value)?;
+        // The kind of `timing` is not known when its value has a finding: nothing is held
+        // against it then.
+        if timing.is_some()
+            && self.declared.duration_param(&verb.key, param.as_str()) == Lookup::Undeclared
+        {
+            self.findings.report(
+                CatalogKind::ParamUnknown,
+                entry.value.range,
+                format!("`{}`는 이 동작의 시간 인자가 아니다", param.as_str()),
+            );
+        }
+        Some(Some(param))
+    }
+
+    /// A `param` table: one parameter per key, in file order, at most one primary.
+    fn params(&mut self, value: &TreeValue, owner: Owner<'_>) -> Option<Vec<Param>> {
         let table = self.findings.table(value)?;
-        let params = table
-            .entries
-            .iter()
-            .map(|entry| self.param(entry))
-            .collect();
+        let mut params = Vec::with_capacity(table.entries.len());
+        let mut primaries: Vec<(usize, ByteRange)> = Vec::new();
+        let mut types: Vec<Option<ValueType>> = Vec::with_capacity(table.entries.len());
+        for (index, entry) in table.entries.iter().enumerate() {
+            let (param, value_type, primary) = self.param(entry, owner);
+            params.push(param);
+            types.push(value_type);
+            if let Some(primary) = primary {
+                primaries.push((index, primary));
+            }
+        }
+        for (place, (index, range)) in primaries.iter().enumerate() {
+            let shares_type = types[*index].as_ref().is_some_and(|own| {
+                types
+                    .iter()
+                    .enumerate()
+                    .any(|(other, value_type)| other != *index && value_type.as_ref() == Some(own))
+            });
+            if place > 0 || shares_type {
+                self.findings.report(
+                    CatalogKind::PrimaryConflict,
+                    *range,
+                    "주 인자는 멤버마다 하나이고, 같은 값 타입의 다른 인자가 없어야 한다"
+                        .to_owned(),
+                );
+            }
+        }
         all(params)
     }
 
-    fn param(&mut self, entry: &TreeEntry) -> Option<Param> {
+    /// One parameter, its value type when that decoded, and the range of `primary = true`.
+    fn param(
+        &mut self,
+        entry: &TreeEntry,
+        owner: Owner<'_>,
+    ) -> (Option<Param>, Option<ValueType>, Option<ByteRange>) {
         let name = self.findings.key_name(entry);
-        let table = self.findings.table(&entry.value)?;
-        let keys = slots(table, ["type", "limit"]);
+        let Some(table) = self.findings.table(&entry.value) else {
+            return (None, None, None);
+        };
+        let keys = slots(table, PARAM_KEYS);
+        let [value_type, limit, default, primary, range, filter, help] = keys.found;
         self.findings.unknown_keys(&keys.unknown);
-        let [value_type, limit] = keys.found;
         let value_type = self
             .findings
             .required(table, value_type, 0, "type")
-            .and_then(|entry| self.param_type(&entry.value));
+            .and_then(|entry| self.type_word(&entry.value, TypePlace::Any));
         let limit = self.optional_limit(limit);
-        Some(Param {
-            name: name?,
-            value_type: value_type?,
-            limit: limit?,
-            // Stage 1 has no key that declares a default: every parameter is required.
-            required: true,
-            default: None,
-            primary: false,
-            range: None,
-            filter: None,
-            help: None,
+        // A default and a range are read with the parameter's type; without a type there is
+        // nothing to read them with (principle 3).
+        let default = self.optional(default, |decoder, value| {
+            let value_type = value_type.as_ref()?;
+            let result = decoder.typed_literal(value, value_type);
+            decoder.findings.kept(value.range, result)
+        });
+        let range = self.optional(range, |decoder, value| {
+            let value_type = value_type.as_ref()?;
+            decoder.range(value, value_type)
+        });
+        let mut primary_range = None;
+        let primary = match primary {
+            None => Some(false),
+            Some(entry) => match &entry.value.kind {
+                TreeKind::Bool(flag) => {
+                    if *flag {
+                        primary_range = Some(entry.value.range);
+                    }
+                    Some(*flag)
+                }
+                other => {
+                    self.findings.report(
+                        CatalogKind::ValueType,
+                        entry.value.range,
+                        format!(
+                            "이 자리는 참거짓을 받는다. 쓴 값: {}",
+                            crate::findings::written(other)
+                        ),
+                    );
+                    None
+                }
+            },
+        };
+        let filter = self.filter(filter, owner);
+        let help = self.optional(help, |decoder, value| decoder.string(value));
+        let param = (|| {
+            let default = default?;
+            let filter = filter?;
+            Some(Param {
+                name: name?,
+                value_type: value_type.clone()?,
+                limit: limit?,
+                required: default.is_none() && filter.is_none(),
+                default,
+                primary: primary?,
+                range: range?,
+                filter,
+                help: help?,
+            })
+        })();
+        (param, value_type, primary_range)
+    }
+
+    /// `filter`: on a parameter of an event reading that is not derived, a field of that
+    /// reading (`field-unknown`). A derived reading has no field to narrow; on a verb, a
+    /// level or a stream the table does not take the key.
+    fn filter(&mut self, filter: Option<&TreeEntry>, owner: Owner<'_>) -> Option<Option<Name>> {
+        let Some(entry) = filter else {
+            return Some(None);
+        };
+        let (reading, class, shape) = match owner {
+            Owner::Plain => {
+                self.findings.unknown_keys(&[entry]);
+                return None;
+            }
+            Owner::Reading { name, class, shape } => (name, class, shape),
+        };
+        if class == Class::Level {
+            self.findings.unknown_keys(&[entry]);
+            return None;
+        }
+        let field = self.findings.value_name(&entry.value)?;
+        if class == Class::Event && shape.field(reading, field.as_str()) == Lookup::Undeclared {
+            self.findings.report(
+                CatalogKind::FieldUnknown,
+                entry.value.range,
+                format!("`{}`는 이 읽기의 필드가 아니다", field.as_str()),
+            );
+        }
+        Some(Some(field))
+    }
+
+    /// An optional `limit`: a limit kind of `limit_kinds`. `Some(None)` when it is absent.
+    fn optional_limit(&mut self, entry: Option<&TreeEntry>) -> Option<Option<Name>> {
+        self.optional(entry, |decoder, value| {
+            let limit = decoder.findings.value_name(value)?;
+            if decoder.declared.limit_kinds.lookup(limit.as_str()) == Lookup::Undeclared {
+                decoder.findings.report(
+                    CatalogKind::LimitKindUndeclared,
+                    value.range,
+                    format!(
+                        "한계 종류 `{}`는 `limit_kinds`에 선언되지 않았다",
+                        limit.as_str()
+                    ),
+                );
+            }
+            Some(limit)
         })
     }
 
-    /// An optional `limit`: `Some(None)` when it is absent.
-    fn optional_limit(&mut self, entry: Option<&TreeEntry>) -> Option<Option<Name>> {
-        let Some(entry) = entry else {
-            return Some(None);
-        };
-        let limit = self.findings.value_name(&entry.value)?;
-        if self.declared.limit_kinds.lookup(limit.as_str()) == Lookup::Undeclared {
-            self.findings.report(
-                CatalogKind::LimitKindUndeclared,
-                entry.value.range,
-                format!(
-                    "한계 종류 `{}`는 `limit_kinds`에 선언되지 않았다",
-                    limit.as_str()
-                ),
-            );
-        }
-        Some(Some(limit))
-    }
-
-    /// The `reading` table: one reading per key, in file order.
-    pub(crate) fn readings(&mut self, value: &TreeValue) -> Option<Vec<Reading>> {
+    /// A `reading` table: one reading per key, in file order.
+    pub(crate) fn readings(
+        &mut self,
+        value: &TreeValue,
+        group: Option<&Name>,
+    ) -> Option<Vec<Reading>> {
         let table = self.findings.table(value)?;
         let readings = table
             .entries
             .iter()
-            .map(|entry| self.reading(entry))
+            .map(|entry| self.reading(entry, group))
             .collect();
         all(readings)
     }
 
-    fn reading(&mut self, entry: &TreeEntry) -> Option<Reading> {
+    fn reading(&mut self, entry: &TreeEntry, group: Option<&Name>) -> Option<Reading> {
+        let declared = self.declared;
         let name = self.findings.key_name(entry);
         let table = self.findings.table(&entry.value)?;
         let keys = slots(table, READING_KEYS);
-        let [class, origin, poll_period, unit, values, field] = keys.found;
-        if let Some(class) = class
-            && let TreeKind::Text(text) = &class.value.kind
-            && text == "event"
-        {
-            // An event (design 2) is outside the stage-1 subset; the rest of its table is
-            // not read.
-            self.findings.report(
-                CatalogKind::NotSupportedYet,
-                class.value.range,
-                "사건 읽기 `event`는 1단계 부분집합 밖이다".to_owned(),
-            );
-            return None;
-        }
+        let [
+            class,
+            origin,
+            poll_period,
+            unit,
+            values,
+            type_word,
+            field,
+            not_known,
+            default_field,
+            param,
+            from,
+            extract,
+            title,
+            help,
+        ] = keys.found;
         self.findings.unknown_keys(&keys.unknown);
         let class = self
             .findings
@@ -160,95 +517,267 @@ impl Decoder<'_, '_> {
             .findings
             .required(table, origin, 1, "origin")
             .and_then(|entry| self.origin(&entry.value));
-        let poll_period = self
-            .findings
-            .required(table, poll_period, 2, "poll_period")
-            .and_then(|entry| self.period(&entry.value));
-        let values = self.reading_values(table, unit, values, field);
+        // `poll_period` belongs to a level; on an event the table does not take it.
+        let poll_period = match (class, poll_period) {
+            (Some(ReadingClass::Event), Some(entry)) => {
+                self.findings.unknown_keys(&[entry]);
+                None
+            }
+            (Some(ReadingClass::Event), None) => Some(None),
+            (Some(ReadingClass::Level), entry) => self
+                .findings
+                .required(table, entry, 2, "poll_period")
+                .and_then(|entry| self.duration(&entry.value))
+                .map(Some),
+            (None, entry) => self.optional(entry, |decoder, value| decoder.duration(value)),
+        };
+        // `from` and `extract` make a derived event; on a level the table does not take them.
+        let derived = match class {
+            Some(ReadingClass::Level) => {
+                self.findings
+                    .unknown_keys(&[from, extract].into_iter().flatten().collect::<Vec<_>>());
+                Some(None)
+            }
+            _ => self.derived(table, from, extract),
+        };
+        let is_derived = matches!(derived, Some(Some(_)))
+            || (class != Some(ReadingClass::Level) && (from.is_some() || extract.is_some()));
+        let kept = if is_derived {
+            for entry in [unit, values, type_word, field].into_iter().flatten() {
+                self.findings.report(
+                    CatalogKind::KeyConflict,
+                    entry.key_range,
+                    format!(
+                        "파생 읽기(`from`, `extract`)에는 `{}`를 쓸 수 없다. 값은 추출기가 낸다",
+                        entry.key
+                    ),
+                );
+            }
+            Kept { entry: None }
+        } else {
+            self.kept(
+                table,
+                [unit, values, type_word, field],
+                READING_GROUP_PLACE,
+                "`unit`, `values`, `type`, `field` 가운데 하나",
+            )
+        };
+        let unit = unit.map(|entry| self.unit(&entry.value));
+        let words = values.map(|entry| self.words(&entry.value));
+        let typed = type_word.map(|entry| self.type_word(&entry.value, TypePlace::Other));
+        let fields = field.map(|entry| self.fields(&entry.value, true));
+        // A derived reading has no values, so no word of them means "not known".
+        let values_key = if is_derived { Some("from") } else { kept.key() };
+        let not_known = self.not_known(not_known, values, values_key);
+        let reading_name = entry.key.as_str();
+        let shape = declared.shape(reading_name);
+        let default_field = self.default_field(table, default_field, class, reading_name, shape);
+        let owner_class = match class {
+            Some(ReadingClass::Level) => Class::Level,
+            Some(ReadingClass::Event) => Class::Event,
+            None => Class::Unknown,
+        };
+        let params = match param {
+            None => Some(Vec::new()),
+            Some(entry) => self.params(
+                &entry.value,
+                Owner::Reading {
+                    name: reading_name,
+                    class: owner_class,
+                    shape,
+                },
+            ),
+        };
+        let title = self.optional(title, |decoder, value| decoder.string(value));
+        let help = self.optional(help, |decoder, value| decoder.string(value));
+
         let name = name?;
-        let fields = match values? {
-            Values::Unit(unit) => vec![ReadingField {
-                name: name.clone(),
-                value_type: ValueType::Quantity(unit.dimension.clone()),
-                unit: Some(unit),
-                limit: None,
-                not_known: Vec::new(),
-            }],
-            Values::Words(words) => vec![ReadingField {
-                name: name.clone(),
-                value_type: ValueType::Enum(words),
-                unit: None,
-                limit: None,
-                not_known: Vec::new(),
-            }],
-            Values::Fields(fields) => fields,
+        let derived = derived?;
+        let not_known = not_known?;
+        let fields = if derived.is_some() {
+            Vec::new()
+        } else {
+            match kept.key()? {
+                "unit" => vec![single_field(
+                    name.clone(),
+                    Values::Unit(unit.flatten()?),
+                    not_known,
+                )],
+                "values" => vec![single_field(
+                    name.clone(),
+                    Values::Words(words.flatten()?),
+                    not_known,
+                )],
+                "type" => vec![single_field(
+                    name.clone(),
+                    Values::Typed(typed.flatten()?),
+                    not_known,
+                )],
+                _ => fields.flatten()?,
+            }
         };
         Some(Reading {
             name,
-            group: None,
+            group: group.cloned(),
             class: class?,
             origin: origin?,
             fields,
-            default_field: None,
-            params: Vec::new(),
-            poll_period: Some(poll_period?),
-            derived: None,
-            title: None,
-            help: None,
+            default_field: default_field?,
+            params: params?,
+            poll_period: poll_period?,
+            derived,
+            title: title?,
+            help: help?,
         })
     }
 
-    /// The group `unit`, `values`, `field`: exactly one. The first written is kept; each later
-    /// one is `key-conflict`, and its value is still read.
-    fn reading_values(
+    /// `from` and `extract`, which come together: a derived event computed from an event
+    /// reading by an extractor of the engine. `Some(None)` when neither is written.
+    fn derived(
         &mut self,
         table: &TreeTable,
-        unit: Option<&TreeEntry>,
+        from: Option<&TreeEntry>,
+        extract: Option<&TreeEntry>,
+    ) -> Option<Option<Derived>> {
+        if from.is_none() && extract.is_none() {
+            return Some(None);
+        }
+        let declared = self.declared;
+        let from = self
+            .findings
+            .required(table, from, 10, "from")
+            .and_then(|entry| {
+                let reading = self.findings.value_name(&entry.value)?;
+                if declared.reading_of_class(reading.as_str(), Class::Event) == Lookup::Undeclared {
+                    self.findings.report(
+                        CatalogKind::MemberUnknown,
+                        entry.value.range,
+                        format!(
+                            "`from`의 `{}`는 이 타입의 사건 읽기가 아니다",
+                            reading.as_str()
+                        ),
+                    );
+                }
+                Some(reading)
+            });
+        let extract = self
+            .findings
+            .required(table, extract, 11, "extract")
+            .and_then(|entry| self.extractor(&entry.value));
+        Some(Some(Derived {
+            from: from?,
+            extract: extract?,
+        }))
+    }
+
+    /// `default_field`: required on an event of several fields, a field of that event
+    /// (`field-unknown`); a level, and an event of one field, do not take the key. A derived
+    /// event has no field.
+    fn default_field(
+        &mut self,
+        table: &TreeTable,
+        entry: Option<&TreeEntry>,
+        class: Option<ReadingClass>,
+        reading: &str,
+        shape: &Shape<'_>,
+    ) -> Option<Option<Name>> {
+        let several = matches!(shape, Shape::Fields(fields) if fields.names().len() > 1);
+        let one = matches!(shape, Shape::Single)
+            || matches!(shape, Shape::Fields(fields) if fields.names().len() == 1);
+        match class {
+            Some(ReadingClass::Level) => {
+                if let Some(entry) = entry {
+                    self.findings.unknown_keys(&[entry]);
+                    return None;
+                }
+                return Some(None);
+            }
+            Some(ReadingClass::Event) if several => {
+                self.findings.required(table, entry, 8, "default_field");
+            }
+            Some(ReadingClass::Event) if one => {
+                if let Some(entry) = entry {
+                    self.findings.unknown_keys(&[entry]);
+                    return None;
+                }
+                return Some(None);
+            }
+            _ => {}
+        }
+        let Some(entry) = entry else {
+            return Some(None);
+        };
+        let field = self.findings.value_name(&entry.value)?;
+        if class.is_some() && shape.field(reading, field.as_str()) == Lookup::Undeclared {
+            self.findings.report(
+                CatalogKind::FieldUnknown,
+                entry.value.range,
+                format!("`{}`는 이 읽기의 필드가 아니다", field.as_str()),
+            );
+        }
+        Some(Some(field))
+    }
+
+    /// `not_known`: with `values` only, words of those values (`word-unknown`), none twice.
+    /// `Some(empty)` when it is absent.
+    fn not_known(
+        &mut self,
+        entry: Option<&TreeEntry>,
         values: Option<&TreeEntry>,
-        field: Option<&TreeEntry>,
-    ) -> Option<Values> {
-        let mut written: Vec<&TreeEntry> = [unit, values, field].into_iter().flatten().collect();
+        kept: Option<&str>,
+    ) -> Option<Vec<Name>> {
+        let Some(entry) = entry else {
+            return Some(Vec::new());
+        };
+        match kept {
+            Some("values") => {}
+            // The values of the reading are not known: its group has a finding.
+            None => {
+                self.names(&entry.value, false, |_| None);
+                return None;
+            }
+            Some(_) => {
+                self.findings.unknown_keys(&[entry]);
+                return None;
+            }
+        }
+        let words = Written::items(values);
+        self.names(&entry.value, false, |word| {
+            (words.lookup(word) == Lookup::Undeclared).then(|| {
+                (
+                    CatalogKind::WordUnknown,
+                    format!("`{word}`는 이 필드의 `values`에 없다"),
+                )
+            })
+        })
+    }
+
+    /// The group `unit`, `values`, `type` (and `field` on a reading): exactly one. The first
+    /// written is kept; each later one is `key-conflict`, and its value is still read.
+    fn kept<'t, const N: usize>(
+        &mut self,
+        table: &TreeTable,
+        group: [Option<&'t TreeEntry>; N],
+        place: u8,
+        missing: &str,
+    ) -> Kept<'t> {
+        let mut written: Vec<&TreeEntry> = group.into_iter().flatten().collect();
         written.sort_by_key(|entry| entry.key_range.start);
         let Some(kept) = written.first().copied() else {
-            self.findings.missing(
-                table,
-                READING_GROUP_PLACE,
-                "`unit`, `values`, `field` 가운데 하나",
-            );
-            return None;
+            self.findings.missing(table, place, missing);
+            return Kept { entry: None };
         };
         for later in &written[1..] {
             self.findings.conflict(later, &kept.key);
         }
-        let unit = unit.map(|entry| self.unit(&entry.value).map(Values::Unit));
-        let values =
-            values.map(|entry| self.names(&entry.value, NameList::Words).map(Values::Words));
-        let field = field.map(|entry| self.fields(&entry.value).map(Values::Fields));
-        match kept.key.as_str() {
-            "unit" => unit.flatten(),
-            "values" => values.flatten(),
-            _ => field.flatten(),
-        }
+        Kept { entry: Some(kept) }
     }
 
-    /// A `unit` of a reading or a field: a symbol of the unit table.
-    fn unit(&mut self, value: &TreeValue) -> Option<hbs_schema::Unit> {
-        let symbol = self.findings.text(value)?;
-        let unit = self.units.lookup(symbol).cloned();
-        if unit.is_none() {
-            self.findings.report(
-                CatalogKind::UnitUnknown,
-                value.range,
-                format!("단위 표에 없는 철자다: `{symbol}`"),
-            );
-        }
-        unit
-    }
-
-    /// The `field` table: one field or more, one per key, in file order.
-    fn fields(&mut self, value: &TreeValue) -> Option<Vec<ReadingField>> {
+    /// A `field` or `output` table: one field per key, in file order. A reading's `field`
+    /// table holds one field or more; an `output` table may be empty.
+    fn fields(&mut self, value: &TreeValue, one_or_more: bool) -> Option<Vec<ReadingField>> {
         let table = self.findings.table(value)?;
-        if table.entries.is_empty() {
+        if one_or_more && table.entries.is_empty() {
             self.findings.empty(value.range);
             return None;
         }
@@ -263,36 +792,102 @@ impl Decoder<'_, '_> {
     fn field(&mut self, entry: &TreeEntry) -> Option<ReadingField> {
         let name = self.findings.key_name(entry);
         let table = self.findings.table(&entry.value)?;
-        let keys = slots(table, ["unit", "limit"]);
+        let keys = slots(table, FIELD_KEYS);
+        let [unit, values, type_word, limit, not_known] = keys.found;
         self.findings.unknown_keys(&keys.unknown);
-        let [unit, limit] = keys.found;
-        let unit = self
-            .findings
-            .required(table, unit, 0, "unit")
-            .and_then(|entry| self.unit(&entry.value));
+        let kept = self.kept(
+            table,
+            [unit, values, type_word],
+            0,
+            "`unit`, `values`, `type` 가운데 하나",
+        );
+        let unit = unit.map(|entry| self.unit(&entry.value));
+        let words = values.map(|entry| self.words(&entry.value));
+        let typed = type_word.map(|entry| self.type_word(&entry.value, TypePlace::Other));
         let limit = self.optional_limit(limit);
-        let unit = unit?;
-        Some(ReadingField {
+        let not_known = self.not_known(not_known, values, kept.key());
+        let values = match kept.key()? {
+            "unit" => Values::Unit(unit.flatten()?),
+            "values" => Values::Words(words.flatten()?),
+            _ => Values::Typed(typed.flatten()?),
+        };
+        let mut field = single_field(name?, values, not_known?);
+        field.limit = limit?;
+        Some(field)
+    }
+
+    /// `values`: the words of an enumeration, one or more, none twice.
+    fn words(&mut self, value: &TreeValue) -> Option<Vec<Name>> {
+        self.names(value, true, |_| None)
+    }
+
+    /// A `stream` table: one stream per key, in file order.
+    pub(crate) fn streams(
+        &mut self,
+        value: &TreeValue,
+        group: Option<&Name>,
+    ) -> Option<Vec<Stream>> {
+        let table = self.findings.table(value)?;
+        let streams = table
+            .entries
+            .iter()
+            .map(|entry| self.stream(entry, group))
+            .collect();
+        all(streams)
+    }
+
+    fn stream(&mut self, entry: &TreeEntry, group: Option<&Name>) -> Option<Stream> {
+        let declared = self.declared;
+        let name = self.findings.key_name(entry);
+        let table = self.findings.table(&entry.value)?;
+        let keys = slots(table, STREAM_KEYS);
+        let [records, param, title, help] = keys.found;
+        self.findings.unknown_keys(&keys.unknown);
+        let records = self.optional(records, |decoder, value| {
+            let reading = decoder.findings.value_name(value)?;
+            if declared.reading_of_class(reading.as_str(), Class::Event) == Lookup::Undeclared {
+                decoder.findings.report(
+                    CatalogKind::MemberUnknown,
+                    value.range,
+                    format!(
+                        "`records`의 `{}`는 이 타입의 사건 읽기가 아니다",
+                        reading.as_str()
+                    ),
+                );
+            }
+            Some(reading)
+        });
+        let params = match param {
+            None => Some(Vec::new()),
+            Some(entry) => self.params(&entry.value, Owner::Plain),
+        };
+        let title = self.optional(title, |decoder, value| decoder.string(value));
+        let help = self.optional(help, |decoder, value| decoder.string(value));
+        Some(Stream {
             name: name?,
-            value_type: ValueType::Quantity(unit.dimension.clone()),
-            unit: Some(unit),
-            limit: limit?,
-            not_known: Vec::new(),
+            group: group.cloned(),
+            records: records?,
+            params: params?,
+            title: title?,
+            help: help?,
         })
     }
 
-    /// `class`: `level`. `event` is caught before (it stops the table).
+    /// `class`: `level` or `event`.
     fn reading_class(&mut self, value: &TreeValue) -> Option<ReadingClass> {
         let text = self.findings.text(value)?;
-        if text == "level" {
-            return Some(ReadingClass::Level);
+        match text {
+            "level" => Some(ReadingClass::Level),
+            "event" => Some(ReadingClass::Event),
+            other => {
+                self.findings.report(
+                    CatalogKind::ValueType,
+                    value.range,
+                    format!("읽기 등급 낱말이 아니다: `{other}`. 낱말은 `level`, `event`다"),
+                );
+                None
+            }
         }
-        self.findings.report(
-            CatalogKind::ValueType,
-            value.range,
-            format!("읽기 등급 낱말이 아니다: `{text}`. 1단계의 낱말은 `level`이다"),
-        );
-        None
     }
 
     /// `origin`: a spelling of the product's origins.
@@ -309,9 +904,42 @@ impl Decoder<'_, '_> {
         origin
     }
 
-    /// `poll_period`: a duration above zero in whole nanoseconds.
-    fn period(&mut self, value: &TreeValue) -> Option<Nanos> {
-        let text = self.findings.text(value)?;
-        self.duration(text, value.range)
+    /// A string kept as written (`title`, `help`).
+    pub(crate) fn string(&mut self, value: &TreeValue) -> Option<String> {
+        self.findings.text(value).map(str::to_owned)
+    }
+
+    /// An optional key: `Some(None)` when it is absent, `None` when its value has a finding.
+    pub(crate) fn optional<T>(
+        &mut self,
+        entry: Option<&TreeEntry>,
+        read: impl FnOnce(&mut Self, &TreeValue) -> Option<T>,
+    ) -> Option<Option<T>> {
+        match entry {
+            None => Some(None),
+            Some(entry) => read(self, &entry.value).map(Some),
+        }
+    }
+}
+
+impl Kept<'_> {
+    fn key(&self) -> Option<&str> {
+        self.entry.map(|entry| entry.key.as_str())
+    }
+}
+
+/// The one field of a value: a quantity in its unit, an enumeration, or another type.
+fn single_field(name: Name, values: Values, not_known: Vec<Name>) -> ReadingField {
+    let (value_type, unit) = match values {
+        Values::Unit(unit) => (ValueType::Quantity(unit.dimension.clone()), Some(unit)),
+        Values::Words(words) => (ValueType::Enum(words), None),
+        Values::Typed(value_type) => (value_type, None),
+    };
+    ReadingField {
+        name,
+        value_type,
+        unit,
+        limit: None,
+        not_known,
     }
 }

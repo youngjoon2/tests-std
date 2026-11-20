@@ -103,9 +103,6 @@ pub enum RegistryProblem {
     /// Group calls nest deeper than [`MAX_CALL_DEPTH`](crate::MAX_CALL_DEPTH) from this
     /// group.
     CallTooDeep { id: CommandId, limit: usize },
-    /// The stage stub of [`Registry::build`] (plan C-1): nothing was looked at. The wave
-    /// package of this crate (S2-N6) removes it.
-    NotInThisStage,
 }
 
 impl Registry {
@@ -127,15 +124,8 @@ impl Registry {
     /// The registry of what the loader found (`hbs_catalog.md` 23.4): selects the packs,
     /// merges the unit declarations of every selected pack into one table, decodes the type
     /// files with that table, and makes the commands. It never fails: problems are content.
-    ///
-    /// Stage stub (plan C-1): a registry with no type, no pack and no command, the product
-    /// units, and the one problem [`RegistryProblem::NotInThisStage`].
     pub fn build(parts: RegistryParts, product_units: UnitTable) -> Registry {
-        let _ = parts;
-        Registry::made(Content {
-            problems: vec![RegistryProblem::NotInThisStage],
-            ..Content::plain(Vec::new(), product_units)
-        })
+        Registry::made(crate::build::build(parts, &product_units))
     }
 
     /// The registry of these parts as they are, without the check of [`Registry::new`], for
@@ -154,7 +144,7 @@ impl Registry {
         Registry::made(content)
     }
 
-    fn made(content: Content) -> Registry {
+    pub(crate) fn made(content: Content) -> Registry {
         let Content {
             types,
             units,
@@ -162,8 +152,13 @@ impl Registry {
             pins,
             groups,
             problems,
+            dropped,
         } = content;
-        let mut commands: Vec<CommandDef> = types.iter().flat_map(member_commands).collect();
+        let mut commands: Vec<CommandDef> = types
+            .iter()
+            .flat_map(member_commands)
+            .filter(|command| !dropped.contains(&command.id))
+            .collect();
         commands.extend(groups);
         commands.sort_by(|left, right| left.id.cmp(&right.id));
         Registry {
@@ -252,16 +247,19 @@ impl Registry {
     /// its pinned major only. Two or more commands left with the name are `Ambiguous` with
     /// their ids in id order.
     pub fn command(&self, name: &TypeName) -> CommandLookup<'_> {
-        let found: Vec<&CommandDef> = self
-            .commands
-            .iter()
-            .filter(|command| command.id.name == *name && self.pin_allows(command))
-            .collect();
-        match found.as_slice() {
+        match self.named(name).as_slice() {
             [] => CommandLookup::Missing,
             [one] => CommandLookup::Found(one),
             many => CommandLookup::Ambiguous(many.iter().map(|one| one.id.clone()).collect()),
         }
+    }
+
+    /// The commands [`Registry::command`] looks at for this name, in id order.
+    pub(crate) fn named(&self, name: &TypeName) -> Vec<&CommandDef> {
+        self.commands
+            .iter()
+            .filter(|command| command.id.name == *name && self.pin_allows(command))
+            .collect()
     }
 
     /// The member commands of the type with this id, in id order. Empty when the registry
@@ -314,6 +312,9 @@ pub(crate) struct Content {
     pub(crate) pins: Vec<(TypeName, u32)>,
     pub(crate) groups: Vec<CommandDef>,
     pub(crate) problems: Vec<RegistryProblem>,
+    /// Member commands that are not in the registry: another command has their id
+    /// (`RegistryProblem::DuplicateCommand`).
+    pub(crate) dropped: Vec<CommandId>,
 }
 
 impl Content {
@@ -326,6 +327,7 @@ impl Content {
             pins: Vec::new(),
             groups: Vec::new(),
             problems: Vec::new(),
+            dropped: Vec::new(),
         }
     }
 }

@@ -1,8 +1,10 @@
-//! Helpers of the tests: the lines of a text, walks over a hand-built tree, and the stage-1
-//! shapes of three members contract 24 widened. Nothing here is the code under test.
+//! Helpers of the tests: the lines of a text, walks over a hand-built tree, the stage-1
+//! shapes of three members contract 24 widened, and the trees of the staged type files
+//! declared line by line. Nothing here is the code under test.
 
 use hbs_catalog::{DeviceType, EffectDecl, SafeDecl, SafeState, Twin, Verb};
-use hbs_schema::{EffectClass, TreeEntry, TreeKind, TreeTable, TreeValue};
+use hbs_schema::fixtures::{TreeBuilder, TreeItem};
+use hbs_schema::{EffectClass, Tree, TreeEntry, TreeKind, TreeTable, TreeValue};
 use hbs_text::ByteRange;
 
 /// The twin of a type that has one. Every stage-1 type has one; contract 24 made the member
@@ -146,4 +148,101 @@ pub fn all_leaves(table: &TreeTable) -> Vec<&TreeValue> {
         collect(&entry.value, &mut all);
     }
     all
+}
+
+/// The tree of a type file of the narrow form, declared to `TreeBuilder` line by line from its
+/// text (`hbs_catalog.md` 19.1: the trees of the staged files are the tests'). The staged files
+/// hold the form this allows: one `key = value` per line with a string, a boolean, a decimal
+/// integer, a one-line array or a one-line inline table, `[a.b]` and `[[a.b]]` headers, empty lines, no comment, no
+/// escape and no dotted key. A line of another form stops the test.
+pub fn tree_of(fixture: &str, text: &str) -> Tree {
+    let mut builder = TreeBuilder::new(fixture, text);
+    for line in lines(text) {
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(inner) = line
+            .strip_prefix("[[")
+            .and_then(|rest| rest.strip_suffix("]]"))
+        {
+            let path: Vec<&str> = inner.split('.').collect();
+            builder = builder.array_header(&path);
+        } else if let Some(inner) = line
+            .strip_prefix('[')
+            .and_then(|rest| rest.strip_suffix(']'))
+        {
+            let path: Vec<&str> = inner.split('.').collect();
+            builder = builder.header(&path);
+        } else {
+            let (key, value) = line
+                .split_once(" = ")
+                .unwrap_or_else(|| panic!("{fixture}: not a `key = value` line: `{line}`"));
+            let (item, rest) = item(value);
+            assert!(
+                rest.is_empty(),
+                "{fixture}: `{rest}` after the value of `{key}`"
+            );
+            builder = builder.pair(key, item);
+        }
+    }
+    builder.finish()
+}
+
+/// The value at the start of `text` and what follows it.
+fn item(text: &str) -> (TreeItem, &str) {
+    if let Some(rest) = text.strip_prefix('"') {
+        let end = rest
+            .find('"')
+            .unwrap_or_else(|| panic!("an open string: `{text}`"));
+        return (TreeItem::text(&rest[..end]), &rest[end + 1..]);
+    }
+    let digits = text
+        .char_indices()
+        .take_while(|(at, letter)| letter.is_ascii_digit() || (*at == 0 && *letter == '-'))
+        .count();
+    if digits > 0 && text[..digits].bytes().any(|byte| byte.is_ascii_digit()) {
+        let number = text[..digits]
+            .parse()
+            .unwrap_or_else(|_| panic!("not an integer: `{text}`"));
+        return (TreeItem::integer(number), &text[digits..]);
+    }
+    if let Some(rest) = text.strip_prefix("true") {
+        return (TreeItem::boolean(true), rest);
+    }
+    if let Some(rest) = text.strip_prefix("false") {
+        return (TreeItem::boolean(false), rest);
+    }
+    if let Some(mut rest) = text.strip_prefix('[') {
+        let mut items = Vec::new();
+        while !rest.starts_with(']') {
+            let (next, after) = item(rest);
+            items.push(next);
+            rest = after.strip_prefix(", ").unwrap_or(after);
+        }
+        return (TreeItem::array(items), &rest[1..]);
+    }
+    if let Some(rest) = text.strip_prefix('{') {
+        if let Some(after) = rest.strip_prefix('}') {
+            return (TreeItem::inline(Vec::new()), after);
+        }
+        let mut rest = rest
+            .strip_prefix(' ')
+            .unwrap_or_else(|| panic!("no space after `{{`: `{text}`"));
+        let mut members = Vec::new();
+        loop {
+            let (key, after) = rest
+                .split_once(" = ")
+                .unwrap_or_else(|| panic!("no `key = ` in `{rest}`"));
+            let (value, after) = item(after);
+            members.push((key, value));
+            if let Some(next) = after.strip_prefix(", ") {
+                rest = next;
+            } else if let Some(end) = after.strip_prefix(" }") {
+                return (TreeItem::inline(members), end);
+            } else {
+                panic!("neither `, ` nor ` }}` after a member: `{after}`");
+            }
+        }
+    }
+    panic!("a value of another form: `{text}`")
 }
