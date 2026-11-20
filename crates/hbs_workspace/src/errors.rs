@@ -1,0 +1,97 @@
+//! Why a call of the service failed. The enums have no `Display`: the words a user reads
+//! belong to the layer that shows them.
+
+use std::io::ErrorKind;
+
+use hbs_text::{EditError, Revision};
+
+/// What the system said about a file operation that failed (WU-10: the cause is shown).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IoFailure {
+    /// The kind `std::io::Error::kind` gives.
+    pub kind: ErrorKind,
+    /// The system's error code (`std::io::Error::raw_os_error`), when the error came from the
+    /// system.
+    pub os_code: Option<i32>,
+    /// The text of the `std::io::Error`. Its wording is not part of the contract: nobody reads
+    /// meaning from it.
+    pub message: String,
+}
+
+/// Why a document was not opened.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum OpenError {
+    /// The path is not absolute. Answered by the call itself; no request is made.
+    NotAbsolute,
+    /// The file could not be read.
+    Io(IoFailure),
+    /// The bytes are not UTF-8, the only content error (ER-6). The fields are
+    /// `valid_up_to()` and `error_len()` of `std::str::Utf8Error`.
+    InvalidUtf8 {
+        valid_up_to: usize,
+        error_len: Option<usize>,
+    },
+    /// The file holds `bytes` bytes, more than `limit` (`DOCUMENT_MAX_BYTES`, ER-6).
+    TooLarge { bytes: u64, limit: u64 },
+    /// The skeleton's answer; removed by the implementation package.
+    NotInThisStage,
+}
+
+/// Why an edit, an undo or a redo changed nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum EditFailure {
+    /// No open document has this id.
+    UnknownDocument,
+    /// The patches were made for `base`, but the document is at `current`.
+    StaleBase { base: Revision, current: Revision },
+    /// The text core refused the patches (`hbs_text.md` 4.2).
+    Text(EditError),
+    /// There is no history step to undo.
+    NothingToUndo,
+    /// There is no history step to redo.
+    NothingToRedo,
+    /// The skeleton's answer; removed by the implementation package.
+    NotInThisStage,
+}
+
+/// The step of a save at which it failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SaveStep {
+    /// Reading the file to compare it with the bytes last read or written.
+    Compare,
+    /// Creating the temporary file in the target's folder, writing and flushing it.
+    WriteTemporary,
+    /// Replacing the target with the temporary file.
+    Replace,
+}
+
+/// Why a save did not start or did not write the file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SaveError {
+    /// No open document has this id.
+    UnknownDocument,
+    /// A save of this document is running.
+    InProgress,
+    /// The file's bytes are not the ones this service last read or wrote. Nothing was
+    /// written.
+    ChangedOnDisk,
+    /// A file operation failed at `step`.
+    Io { step: SaveStep, failure: IoFailure },
+    /// The skeleton's answer; removed by the implementation package.
+    NotInThisStage,
+}
+
+/// Why a document was not closed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CloseError {
+    /// No open document has this id.
+    UnknownDocument,
+    /// A save of this document is running; close it when the save has ended.
+    Saving,
+    /// The skeleton's answer; removed by the implementation package.
+    NotInThisStage,
+}
