@@ -41,3 +41,8 @@ OD-1 (a), OD-2 (a), OD-3 (a), OD-5 (a, simulated target only; the guard rules ar
 - Design 10 line 31 and `interfaces.md` 3.3 and 3.5 on the timing of the reference sections, and the S2 rows of the `requirements.md` mapping table, go to the stage-2 end document pass.
 - The bench `desk3` of design 14 has no `bus` wiring: contract 23 (row d1) decides whether the example bench wires it; until then S3 runs only simulated.
 - Separate reviews follow the crate list of ADR 0026: the packages of `hbs_cli`, `hbs_engine`, `hbs_wire`, `hbs_rpc`, `hbs_simhost` get one; `hbs_files` (S2-N8) does not.
+
+## 8. Contract packages: separate reviews and one adaptation (2026-11-21)
+
+- As in stage 1 (`S1-C\decisions.md` 107), a contract package that holds a crate of the ADR 0026 list gets one review of the whole package after its last row, one fix round for accepted defects, no re-review: S2-C1 (`hbs_rpc` 29a), S2-C2 (`hbs_wire` 29b), S2-C3 (engine, simulator host, command line).
+- Step 0 item 7.8: if row e2 changes the signatures of `decode_line` and `encode_line`, row e2 also adapts the five calls in `hbs_cli` tests (W-3); S2-C2's scope lists `hbs_cli`.
