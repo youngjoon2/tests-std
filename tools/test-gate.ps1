@@ -144,6 +144,8 @@ $script:FixtureLayersJson = @'
     "hbs_files": { "layer": "io", "deps": ["@pure_data"] },
     "hbs_link": { "layer": "io", "deps": ["@pure", "hbs_rpc", "hbs_wire"] },
     "hbs_cli": { "layer": "exe", "deps": ["@pure", "hbs_rpc", "hbs_wire", "hbs_files", "hbs_link"] },
+    "hbs_ui": { "layer": "ui", "deps": [] },
+    "hbs_shell": { "layer": "ui", "deps": ["hbs_ui"] },
     "hbs_testkit": { "layer": "dev", "deps": [] }
   },
   "devOnly": ["hbs_testkit"],
@@ -497,6 +499,18 @@ function Assert-GateFail([string]$Name, $Result, [string]$Stage, [string[]]$Patt
     $ok = $Result.Code -ne 0 -and $last -match ('^\[gate\] FAIL \[' + [regex]::Escape($Stage) + '\]')
     foreach ($pattern in $Patterns) { if ($Result.Text -notmatch $pattern) { $ok = $false } }
     Record $Name $ok "expected FAIL [$Stage] matching '$($Patterns -join "' and '")'; exit=$($Result.Code); last line: $last (log: logs\$Name$($script:RunTag).log)"
+}
+
+function Get-LineOf([string]$Path, [string]$Needle) {
+    # The number of the first line of $Path that holds $Needle (compared ordinally), or 0.
+    $lines = [IO.File]::ReadAllLines($Path)
+    for ($i = 0; $i -lt $lines.Length; $i++) { if ($lines[$i].IndexOf($Needle, [StringComparison]::Ordinal) -ge 0) { return $i + 1 } }
+    return 0
+}
+
+function Get-CargoCommands([string]$Text) {
+    # The clippy and test commands a gate run started.
+    return @($Text -split '\r?\n' | Where-Object { $_ -match '^> cargo (clippy|test) ' })
 }
 
 function Assert-GatePass([string]$Name, $Result, [string[]]$Patterns = @()) {
@@ -1639,12 +1653,203 @@ mod tests {
     Format-Case $dir
     $scope = Write-Scope $dir @("base $script:Base", 'path crates/hbs_schema/src/**', 'path crates/hbs_wire/src/**', 'protected crates/hbs_schema/Cargo.toml', 'crate hbs_text')
     Assert-GatePass 'core-pass' (Invoke-FixtureGate 'core-pass' $dir @('-Mode', 'core', '-Scope', $scope)) @(
-        'Selection: owners of changed files \[hbs_schema, hbs_wire\]; crate entries \[hbs_text\]',
+        'Compile-time reads: 0 include_str!/include_bytes! call\(s\) in 0 crate\(s\); 0 unresolved',
+        '(?m)^\[gate\] Selection: owners of changed files \[hbs_schema, hbs_wire\]; crate entries \[hbs_text\]; readers of changed files \[\]; unresolved readers \[\]\r?$',
         'cargo clippy -j 2 -p hbs_schema -p hbs_wire -p hbs_text --lib --bins --examples .*-F clippy::disallowed_methods .*-F clippy::unwrap_used',
         'cargo clippy -j 2 -p hbs_schema -p hbs_wire -p hbs_text --all-targets .*-F clippy::disallowed_methods .*-D clippy::unwrap_used',
         'Compiled sources: \d+ file\(s\) from \d+ dep-info file\(s\); none under legacy/',
         'cargo test -j 2 -p hbs_schema -p hbs_wire -p hbs_text',
         'Layers: 7 workspace crate\(s\) checked', '\[gate\] PASS \(core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests\)')
+
+    # compile-time reads: the core selection adds the crates whose source reads a changed file
+    # (include_str!/include_bytes! with a literal path). The case adds hbs_ui and hbs_shell and
+    # commits a new base in which these crates read files outside their code:
+    #   hbs_ui     docs/spec/ux.md (src/ and tests/), its own assets/words.txt
+    #   hbs_shell  docs/spec/ux.md (tests/), crates/hbs_ui/assets/words.txt (another crate's file)
+    #   hbs_link   docs/Spec/UX.md (include_bytes!, the same file in other letter case)
+    #   hbs_wire   docs/a.md (std::include_str!), b.md (a raw string), d.md (a ./ segment and a
+    #              trailing comma), i.md (in another macro's arguments); it names docs/spec/ux.md
+    #              only in a comment and in a string, which do not count
+    $dir = New-Case 'reads'
+    Write-WorkspaceManifest $dir (@($script:Crates.Keys) + @('hbs_ui', 'hbs_shell'))
+    Write-CrateManifest $dir 'hbs_ui' @()
+    Write-CrateManifest $dir 'hbs_shell' @('hbs_ui')
+    Write-Text (Join-Path $dir 'docs\spec\ux.md') "ready`n"
+    Write-Text (Join-Path $dir 'crates\hbs_ui\assets\words.txt') "one`ntwo`n"
+    foreach ($name in @('a', 'b', 'd', 'i')) { Write-Text (Join-Path $dir "docs\$name.md") "$name`n" }
+    Write-Text (Join-Path $dir 'crates\hbs_ui\src\lib.rs') @'
+//! Fixture UI crate: reads the screen specification and its own word list at compile time.
+pub const UX: &str = include_str!("../../../docs/spec/ux.md");
+pub const WORDS: &str = include_str!("../assets/words.txt");
+'@
+    Write-Text (Join-Path $dir 'crates\hbs_ui\tests\ui.rs') @'
+const UX: &str = include_str!("../../../docs/spec/ux.md");
+
+#[test]
+fn ui_reads_ux() {
+    assert_eq!(hbs_ui::UX, UX);
+}
+'@
+    Write-Text (Join-Path $dir 'crates\hbs_shell\src\lib.rs') @'
+//! Fixture shell crate: reads the word list of hbs_ui at compile time.
+pub const WORDS: &str = include_str!("../../hbs_ui/assets/words.txt");
+
+pub fn lines() -> usize {
+    hbs_ui::UX.lines().count()
+}
+'@
+    Write-Text (Join-Path $dir 'crates\hbs_shell\tests\shell.rs') @'
+const UX: &str = include_str!("../../../docs/spec/ux.md");
+
+#[test]
+fn shell_reads_ux() {
+    assert_eq!(hbs_shell::lines(), UX.lines().count());
+    assert_eq!(hbs_shell::WORDS, hbs_ui::WORDS);
+}
+'@
+    Add-Text (Join-Path $dir 'crates\hbs_link\src\lib.rs') "`npub const SPEC: &[u8] = include_bytes!(`"../../../docs/Spec/UX.md`");`n"
+    Add-Text (Join-Path $dir 'crates\hbs_wire\src\lib.rs') @'
+
+// include_str!("../../../docs/spec/ux.md") in a comment does not count.
+pub const MENTION: &str = "include_str!(\"../../../docs/spec/ux.md\")";
+pub const A: &str = std::include_str!("../../../docs/a.md");
+pub const B: &[u8] = include_bytes!(r"../../../docs/b.md");
+#[rustfmt::skip]
+pub const D: &str = include_str!("../../../docs/./d.md",);
+
+macro_rules! keep {
+    ($e:expr) => {
+        $e
+    };
+}
+
+pub const I: &str = keep!(include_str!("../../../docs/i.md"));
+'@
+    Invoke-FixtureCargo $dir @('generate-lockfile', '--offline')
+    Format-Case $dir
+    [void](Invoke-FixtureGit $dir @('add', '-A'))
+    [void](Invoke-FixtureGit $dir @('commit', '-q', '-m', 'crates that read files at compile time'))
+    $readsBase = (Invoke-FixtureGit $dir @('rev-parse', 'HEAD')).Trim()
+    $scope = Write-Scope $dir @("base $readsBase", 'path docs/**', 'path crates/hbs_ui/assets/**')
+    # Only docs/spec/ux.md changes (acceptance 1 and 2 of S1-T3): hbs_ui and hbs_shell are
+    # selected and their tests run, and so is hbs_link; hbs_wire, which reads other files and
+    # names ux.md only in a comment and a string, is not, nor is any crate that reads nothing.
+    Write-Text (Join-Path $dir 'docs\spec\ux.md') "ready`nchanged`n"
+    $result = Invoke-FixtureGate 'reads-ux' $dir @('-Mode', 'core', '-Scope', $scope)
+    Assert-GatePass 'reads-ux-selects-its-readers' $result @(
+        'Compile-time reads: 10 include_str!/include_bytes! call\(s\) in 4 crate\(s\); 0 unresolved',
+        '(?m)^\[gate\] Selection: owners of changed files \[\]; crate entries \[\]; readers of changed files \[hbs_link \(docs/spec/ux\.md\), hbs_shell \(docs/spec/ux\.md\), hbs_ui \(docs/spec/ux\.md\)\]; unresolved readers \[\]\r?$',
+        'cargo test -j 2 -p hbs_link -p hbs_shell -p hbs_ui --all-features', 'test ui_reads_ux \.\.\. ok', 'test shell_reads_ux \.\.\. ok',
+        '(?m)^\[gate\] Compiled sources: \d+ file\(s\) from \d+ dep-info file\(s\); none under legacy/, every \.rs file scanned; 8 compile-time read\(s\) of files outside their crate, each named in its source\r?$')
+    $commands = @(Get-CargoCommands $result.Text)
+    Record 'reads-ux-others-not-selected' ($commands.Count -eq 3 -and @($commands | Where-Object { $_ -match '-p hbs_(text|schema|script|catalog|rpc|wire)\b' }).Count -eq 0) (
+        "expected three clippy and test commands without the crates that do not read docs/spec/ux.md, got: $($commands -join ' | ')")
+    # The other forms of hbs_wire, and files inside crates: hbs_ui owns words.txt (not a reader of
+    # it), hbs_shell reads it from another crate's directory.
+    [void](Invoke-FixtureGit $dir @('checkout', '-q', '--', 'docs/spec/ux.md'))
+    foreach ($name in @('a', 'b', 'd', 'i')) { Write-Text (Join-Path $dir "docs\$name.md") "$name changed`n" }
+    Write-Text (Join-Path $dir 'crates\hbs_ui\assets\words.txt') "one`ntwo`nthree`n"
+    $result = Invoke-FixtureGate 'reads-forms' $dir @('-Mode', 'core', '-Scope', $scope)
+    Assert-GatePass 'reads-forms-and-crate-files' $result @(
+        '(?m)^\[gate\] Selection: owners of changed files \[hbs_ui\]; crate entries \[\]; readers of changed files \[hbs_shell \(crates/hbs_ui/assets/words\.txt\), hbs_wire \(docs/a\.md, docs/b\.md, docs/d\.md, docs/i\.md\)\]; unresolved readers \[\]\r?$',
+        'cargo test -j 2 -p hbs_ui -p hbs_shell -p hbs_wire --all-features', 'test shell_reads_ux \.\.\. ok',
+        '(?m)every \.rs file scanned; 7 compile-time read\(s\) of files outside their crate, each named in its source\r?$')
+
+    # compile-time reads the scan cannot resolve (acceptance 3): an argument that is not one
+    # string literal (concat!), a call in a macro_rules! body, a backslash, an absolute path and
+    # one that leaves the repository (the last two under cfg(any()), never compiled). Each is
+    # printed with its file and line. Such a crate is selected when a changed file is not a .rs
+    # file, and not when only .rs files changed; the compiled-sources check leaves it out.
+    $dir = New-Case 'reads-unresolved'
+    foreach ($name in @('e', 'f', 'g', 'other')) { Write-Text (Join-Path $dir "docs\$name.md") "$name`n" }
+    Add-Text (Join-Path $dir 'crates\hbs_rpc\src\lib.rs') @'
+
+pub const E: &str = include_str!(concat!("../../../docs/", "e.md"));
+
+macro_rules! notes {
+    () => {
+        include_str!("../../../docs/f.md")
+    };
+}
+
+pub fn notes() -> &'static str {
+    notes!()
+}
+'@
+    Add-Text (Join-Path $dir 'crates\hbs_link\src\lib.rs') @'
+
+pub const G: &str = include_str!("..\\..\\..\\docs\\g.md");
+
+#[cfg(any())]
+pub const ABSOLUTE: &str = include_str!("/fixture-absent.md");
+
+#[cfg(any())]
+pub const OUTSIDE: &str = include_str!("../../../../fixture-absent.md");
+'@
+    Format-Case $dir
+    [void](Invoke-FixtureGit $dir @('add', '-A'))
+    [void](Invoke-FixtureGit $dir @('commit', '-q', '-m', 'reads the scan cannot resolve'))
+    $unresolvedBase = (Invoke-FixtureGit $dir @('rev-parse', 'HEAD')).Trim()
+    $scope = Write-Scope $dir @("base $unresolvedBase", 'path docs/**', 'path crates/hbs_script/src/**')
+    $rpc = Join-Path $dir 'crates\hbs_rpc\src\lib.rs'
+    $link = Join-Path $dir 'crates\hbs_link\src\lib.rs'
+    $lines = @(
+        "hbs_rpc: crates/hbs_rpc/src/lib.rs:$(Get-LineOf $rpc 'concat!'): include_str! argument is not one string literal"
+        "hbs_rpc: crates/hbs_rpc/src/lib.rs:$(Get-LineOf $rpc 'docs/f.md'): include_str! inside a macro_rules! body (rustc takes the path relative to the file that invokes the macro)"
+        "hbs_link: crates/hbs_link/src/lib.rs:$(Get-LineOf $link 'g.md'): include_str! argument holds a backslash (the scan does not tell an escape from a raw string; write the path with /)"
+        "hbs_link: crates/hbs_link/src/lib.rs:$(Get-LineOf $link '"/fixture-absent'): include_str! names `"/fixture-absent.md`", which is absolute or leaves the repository"
+        "hbs_link: crates/hbs_link/src/lib.rs:$(Get-LineOf $link '"../../../../fixture-absent'): include_str! names `"../../../../fixture-absent.md`", which is absolute or leaves the repository"
+    )
+    Write-Text (Join-Path $dir 'docs\other.md') "other changed`n"
+    $result = Invoke-FixtureGate 'reads-unresolved' $dir @('-Mode', 'core', '-Scope', $scope)
+    Assert-GatePass 'reads-unresolved-selected' $result (@(
+        'Compile-time reads: 5 include_str!/include_bytes! call\(s\) in 2 crate\(s\); 5 unresolved \(the source does not name the file\)',
+        '(?m)^\[gate\] Selection: owners of changed files \[\]; crate entries \[\]; readers of changed files \[\]; unresolved readers \[hbs_link, hbs_rpc\]\r?$',
+        'Note: unresolved readers \[hbs_link, hbs_rpc\] selected: 1 changed file\(s\) are not \.rs files',
+        'cargo test -j 2 -p hbs_link -p hbs_rpc --all-features',
+        '(?m)every \.rs file scanned; 0 compile-time read\(s\) of files outside their crate, each named in its source \(not checked for the unresolved readers \[hbs_link, hbs_rpc\]\)\r?$') +
+        @($lines | ForEach-Object { '(?m)^\[gate\] Unresolved read: ' + [regex]::Escape($_) + '\r?$' }))
+    Record 'reads-unresolved-each-printed' (@($result.Text -split '\r?\n' | Where-Object { $_ -match '^\[gate\] Unresolved read: ' }).Count -eq 5) 'expected exactly five unresolved reads'
+    [void](Invoke-FixtureGit $dir @('checkout', '-q', '--', 'docs/other.md'))
+    Add-Text (Join-Path $dir 'crates\hbs_script\src\lib.rs') "`npub fn twice(text: &str) -> usize {`n    lines(text) * 2`n}`n"
+    $result = Invoke-FixtureGate 'reads-unresolved-rust-only' $dir @('-Mode', 'core', '-Scope', $scope)
+    Assert-GatePass 'reads-unresolved-not-selected-for-rust-changes' $result @(
+        '(?m)^\[gate\] Selection: owners of changed files \[hbs_script\]; crate entries \[\]; readers of changed files \[\]; unresolved readers \[\]\r?$',
+        'Note: unresolved readers \[hbs_link, hbs_rpc\] not selected: every changed file is a \.rs file',
+        'cargo test -j 2 -p hbs_script --all-features')
+    $commands = @(Get-CargoCommands $result.Text)
+    Record 'reads-unresolved-rust-only-commands' ($commands.Count -eq 3 -and @($commands | Where-Object { $_ -match '-p hbs_(link|rpc)\b' }).Count -eq 0) (
+        "expected three clippy and test commands without hbs_link and hbs_rpc, got: $($commands -join ' | ')")
+
+    # compiled sources: a crate compiles a file outside it that none of its compile-time reads
+    # names, through a renamed include_str! and through a macro of another crate; the core
+    # selection could not see these reads, so clippy fails
+    $dir = New-Case 'reads-unnamed'
+    Write-Text (Join-Path $dir 'docs\spec\ux.md') "ready`n"
+    Write-Text (Join-Path $dir 'docs\notes.md') "notes`n"
+    Add-Text (Join-Path $dir 'crates\hbs_wire\src\lib.rs') @'
+
+#[macro_export]
+macro_rules! data {
+    ($path:literal) => {
+        include_str!($path)
+    };
+}
+'@
+    Add-Text (Join-Path $dir 'crates\hbs_link\src\lib.rs') @'
+
+use std::include_str as text;
+
+pub const UX: &str = text!("../../../docs/spec/ux.md");
+pub const NOTES: &str = hbs_wire::data!("../../../docs/notes.md");
+'@
+    Format-Case $dir
+    $scope = Write-Scope $dir @() -Permissive
+    Assert-GateFail 'reads-unnamed-in-dep-info' (Invoke-FixtureGate 'reads-unnamed' $dir @('-Mode', 'core', '-Scope', $scope)) 'clippy' @(
+        'Unresolved read: hbs_wire: crates/hbs_wire/src/lib\.rs:\d+: include_str! inside a macro_rules! body',
+        'hbs_link compiles docs/spec/ux\.md, which no include_str!/include_bytes! in its source names',
+        'hbs_link compiles docs/notes\.md, which no include_str!/include_bytes! in its source names',
+        '2 compile-time read\(s\) that the source does not name \(listed above\)')
 
     # format
     $dir = New-Case 'format'
@@ -1684,6 +1889,8 @@ mod tests {
     Format-Case $dir
     Assert-GatePass 'full-pass' (Invoke-FixtureGate 'full-pass' $dir @('-Mode', 'full')) @(
         "marker $($names.Marker) found 1 time", 'cargo clippy -j 2 --workspace --lib --bins --examples', 'cargo clippy -j 2 --workspace --all-targets',
+        'Compile-time reads: 0 include_str!/include_bytes! call\(s\) in 0 crate\(s\); 0 unresolved', '(?m)^\[gate\] Selection: whole workspace\r?$',
+        '(?m)every \.rs file scanned; 0 compile-time read\(s\) of files outside their crate, each named in its source\r?$',
         'cargo build -j 2 --workspace --bins --all-features --locked',
         'Executables to build with default features \(no --all-features\): probe \(hbs_link\)',
         '(?m)^> cargo build -j 2 --workspace --bins --locked --message-format=json\r?$',

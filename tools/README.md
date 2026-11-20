@@ -59,10 +59,10 @@ Stages run cheapest first, so a path or layer problem shows in seconds, not afte
 | toolchain | yes | yes | cargo on PATH, `rustc -vV` is 1.98.1 / x86_64-pc-windows-msvc; `CARGO_TARGET_DIR`, `RUSTUP_TOOLCHAIN`, `CLIPPY_CONF_DIR` unset |
 | paths | yes | no | every changed path since base (committed, index, working tree, untracked) matches the scope; two paths that differ only in letter case are two paths |
 | format | yes | yes | LF in `.rs .toml .ps1 .psm1 .psd1 .cs`, `tools/policy/*`, `ops/hooks/*`; ASCII in PowerShell and C# sources; no links; `cargo fmt --all -- --check` |
-| layers | whole tree | whole tree | `cargo metadata` against `policy\layers.json`, path packages outside the workspace, the `fixtures` feature, clippy configuration files, module sources (`#[path]`, `include!`), fixture paths, forbidden-API scan |
+| layers | whole tree | whole tree | `cargo metadata` against `policy\layers.json`, path packages outside the workspace, the `fixtures` feature, clippy configuration files, module sources (`#[path]`, `include!`), fixture paths, forbidden-API scan; finds the compile-time reads (`include_str!`, `include_bytes!`) and prints the unresolved ones |
 | scans | whole tree | whole tree | text files the scans cannot read, names, wire fields and wire keys, private paths, stage-stub marker |
 | dependencies | whole tree | whole tree | cargo-deny licenses and sources (as before, see below) |
-| clippy | selection | workspace | two passes (below), then the compiled-sources check on the compiler's dep-info |
+| clippy | selection | workspace | two passes (below), then the compiled-sources check on the compiler's dep-info, compile-time reads included |
 | tests | selection | workspace | first builds the executables the tests need (full mode: then once more with default features, which must build them without fixture code, judged by cargo's report of what it built), then `cargo test --all-features --locked` |
 
 Clippy passes (both `--all-features --locked --message-format=json`; the gate prints every rendered
@@ -89,13 +89,42 @@ Compiled sources: after both passes, the gate reads the dep-info file of every w
 `include_str!`/`include_bytes!` data). It fails when a file lies under `legacy\`, and when a `.rs`
 file is not one that the crate's source scans read (outside the crate directory, ignored by git, or
 under `target\`). This is what makes "the scans see all compiled code" checkable, also for paths
-built with `concat!`/`env!`.
+built with `concat!`/`env!`. It also fails when a crate compiles any other file of the tree (tracked
+or untracked, not ignored by git) outside its own directory that none of its compile-time reads
+(below) names: then the core selection, which reads the source, would not select the crate when
+that file changes (a renamed `include_str!`, a macro of another crate, a procedural macro). Not
+checked there: workspace-wide files (clippy records the root `Cargo.toml` and the `clippy.toml` it
+reads; the selection notes them), and the crates with an unresolved read (selected as below). The
+line says how many reads of files outside their crate it checked and which crates it did not check.
 
-- **Selection (core).** The workspace crates that own changed files (longest crate directory prefix) plus
-  the scope's `crate` entries. A crate entry that is not a workspace member fails `layers`. When no crate
-  is selected, clippy and tests print "no crate selected". When a workspace-wide file changed
-  (`Cargo.toml`, `Cargo.lock`, `clippy.toml`, `rustfmt.toml`, `rust-toolchain.toml`, `deny.toml`,
-  `.cargo/`) the gate prints a note: core mode still checks only the selection; run the full gate.
+- **Selection (core).** The workspace crates that own changed files (longest crate directory prefix;
+  a crate at the tree root owns none), the readers of changed files and, when a changed file is not a
+  `.rs` file, the unresolved readers (both below), plus the scope's `crate` entries. A crate entry
+  that is not a workspace member fails `layers`. The line names each group and, for each reader, the
+  changed files it reads:
+  `[gate] Selection: owners of changed files [hbs_ui]; crate entries []; readers of changed files [hbs_shell (docs/spec/ux.md)]; unresolved readers [hbs_wire]`.
+  When no crate is selected, clippy and tests print "no crate selected". When a workspace-wide file
+  changed (`Cargo.toml`, `Cargo.lock`, `clippy.toml`, `rustfmt.toml`, `rust-toolchain.toml`,
+  `deny.toml`, `.cargo/`) the gate prints a note: core mode still checks only the selection; run the
+  full gate. A crate is not selected because a crate it depends on changed.
+- **Compile-time reads.** The files a crate reads at compile time besides its code are the
+  `include_str!` and `include_bytes!` calls of its `.rs` files (also as `std::`/`core::` paths),
+  found by `gate.ps1` on the tokens of `lib\RustScan.cs`, so a comment or a string never counts. A
+  call names its file when its argument is one string literal (a trailing comma allowed) without a
+  backslash, it stands outside every `macro_rules!` body, and the path, taken from the file's
+  directory as rustc takes it, stays inside the repository. A crate that reads a changed file this
+  way is a **reader** of it, unless the file lies in the crate's own directory (then it owns it).
+  Paths are matched without letter case (Windows opens `docs/Spec/UX.md` for `docs/spec/ux.md`).
+  Every other call is an **unresolved read**: a `concat!`, a metavariable or a constant as the
+  argument; a call in a `macro_rules!` body (rustc takes that path from the file that invokes the
+  macro); a backslash (the tokens do not tell an escape from a raw string; write paths with `/`); an
+  absolute path or one that leaves the repository. The layers stage prints how many calls there are
+  and every unresolved one with its file and line
+  (`[gate] Unresolved read: hbs_wire: crates/hbs_wire/tests/support/mod.rs:30: include_str! inside a macro_rules! body (...)`).
+  A crate with an unresolved read may read any file but a `.rs` file outside its own directory (the
+  compiled-sources check refuses those), so core mode selects it, as an **unresolved reader**,
+  whenever a changed file is not a `.rs` file, and a note says so; when every changed file is a
+  `.rs` file the note says why it is not selected. Rewriting the call with a literal path ends that.
 - **Executables for tests.** Full mode runs `cargo build --workspace --bins --all-features` before the
   tests. Core mode builds the bins of the packages listed for the selected crates in
   `policy\layers.json` → `testBins.map` (cargo builds a package's own bins for its integration tests
@@ -566,7 +595,17 @@ forbidden APIs through the gate (alias of `std::fs`, module import of `std::time
 `hbs_rpc` directly and through a module alias, `std::net` outside `hbs_transport`, an extern block),
 the six pure-crate bypass forms of the S0-4 review through the gate, `#[path]` into `legacy\` (core and
 full stage-end), compiled sources (data from `legacy\` through a computed `include_str!` path, a module
-file hidden by `.gitignore`), clippy configuration files (spawn copy and pure copy missing or
+file hidden by `.gitignore`), compile-time reads (with fixture crates `hbs_ui` and `hbs_shell` on a
+base of their own: a change of `docs/spec/ux.md` alone selects the crates that read it, `hbs_ui` in
+`src` and `tests`, `hbs_shell` in `tests`, `hbs_link` through `include_bytes!` in other letter case,
+and runs their tests, while crates that read other files or nothing are not selected and a comment
+or a string naming the file does not count; `std::include_str!`, a raw string, a `./` segment with a
+trailing comma and a call in another macro's arguments resolve; a crate's own file makes it an
+owner, not a reader, and another crate's file makes a reader; the five unresolved forms are printed
+with file and line, their crates are selected for a change of a file other than a `.rs` file, not for
+a change of `.rs` files only, and the compiled-sources check leaves them out; a renamed
+`include_str!` and a macro of another crate fail the compiled-sources check; the counts on the
+selection and compiled-sources lines), clippy configuration files (spawn copy and pure copy missing or
 different, a stray file, a pure template without a spawn entry, an empty spawn-ban block), spawning
 through a function re-exported from `hbs_rpc` (caught by clippy), in-source `allow` of the spawn ban
 and of the unwrap family outside tests (refused, E0453; also through `cfg_attr`), the pure clippy
@@ -754,3 +793,14 @@ Where the design is silent the stricter reading was chosen. Each is one edit in 
     `wire-keys.txt` only: `wire-fields.txt` names stay refused in every crate but `hbs_wire`, and
     `hbs_wire` needs no line. An `except` line that names no workspace crate fails the stage
     instead of excepting nothing.
+34. Compile-time reads (S1-T3): what counts is data compiled into a crate from a file, the
+    `include_str!` and `include_bytes!` calls; configuration that cargo and clippy read (manifests,
+    `clippy.toml`) is not, and the root files stay with the workspace-wide note. The scan reads the
+    source, not dep-info, for the selection: dep-info exists only for crates already built in that
+    worktree and may be old, and core mode selects before it builds. Dep-info checks the scan
+    instead, for every crate clippy compiles. A call that the scan cannot resolve does not fail the
+    gate (today `hbs_wire` has one); its crate is selected whenever a file other than a `.rs` file
+    changes, the widest rule that follows from what the gate enforces, rather than never or by a
+    guessed folder. Paths are matched without letter case (the file system opens either), and a
+    backslash makes a call unresolved because the tokenizer keeps no mark of a raw string. The
+    scan is in `gate.ps1` on the public tokenizer of `lib\RustScan.cs`.
