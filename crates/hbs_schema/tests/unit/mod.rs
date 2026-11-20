@@ -1,24 +1,26 @@
 //! The product unit table, the lookup, quantities: reading and writing them, converting,
-//! comparing and adding them, and the rule that two dimensions never meet.
+//! comparing and adding them, the rule that two dimensions never meet and the rule that two
+//! temperature scales never meet.
 //!
-//! The expected table is written here by hand from design 6.3 without the temperature and
-//! data rows (contract 14, stage-1 unit table). A factor is the number that turns a value
-//! in the unit into the base unit of its dimension by multiplication.
+//! The expected table is written here by hand from design 6.3 and `hbs_schema.md` 4.1: the
+//! twenty-six units of stage 1, then the temperature and data units of contract 14 widened.
+//! A factor is the number that turns a value in the unit into the base unit of its dimension
+//! by multiplication.
 
 use std::cmp::Ordering;
 use std::collections::HashSet;
 
-use hbs_schema::fixtures::{amps, decimal, millis, seconds, type_name, unit, volts};
+use hbs_schema::fixtures::{amps, celsius, decimal, millis, seconds, type_name, unit, volts};
 use hbs_schema::{
-    Decimal, DecimalError, Dimension, Nanos, Quantity, QuantityError, QuantityParseError,
-    Tolerance, Unit, UnitDecl, UnitProblem, UnitTable,
+    Decimal, DecimalError, Dimension, Nanos, Quantity, QuantityError, QuantityParseError, Unit,
+    UnitTable,
 };
 use proptest::prelude::*;
 
 use crate::decimal::canonical_text;
 
 /// Symbol, dimension, mantissa and scale of the factor, in table order.
-const EXPECTED: [(&str, Dimension, i128, u8); 26] = [
+const EXPECTED: [(&str, Dimension, i128, u8); 35] = [
     // voltage, base V
     ("uV", Dimension::Voltage, 1, 6),
     ("mV", Dimension::Voltage, 1, 3),
@@ -52,10 +54,24 @@ const EXPECTED: [(&str, Dimension, i128, u8); 26] = [
     // ratio, base the pure number
     ("%", Dimension::Ratio, 1, 2),
     ("ppm", Dimension::Ratio, 1, 6),
+    // The widened rows. Temperature has no base unit: the zero points differ.
+    ("degC", Dimension::Temperature, 1, 0),
+    ("K", Dimension::Temperature, 1, 0),
+    // data, base bit; kB and MB are 1000 times, not 1024 times
+    ("bit", Dimension::Data, 1, 0),
+    ("byte", Dimension::Data, 8, 0),
+    ("kB", Dimension::Data, 8000, 0),
+    ("MB", Dimension::Data, 8_000_000, 0),
+    // data per time, base bps
+    ("bps", Dimension::DataRate, 1, 0),
+    ("kbps", Dimension::DataRate, 1000, 0),
+    ("Mbps", Dimension::DataRate, 1_000_000, 0),
 ];
 
+/// The twenty-six units of stage 1 keep their places and values at the start of the widened
+/// table; the nine new ones follow in the order of the contract.
 #[test]
-fn the_product_table_is_the_stage_1_table_in_its_order() {
+fn the_product_table_is_the_widened_table_in_its_order() {
     let table = UnitTable::product();
     let actual: Vec<(&str, Dimension, i128, u8)> = table
         .units()
@@ -101,11 +117,36 @@ fn lookup_knows_only_the_listed_spellings() {
     assert_eq!(table.lookup(" V"), None);
     assert_eq!(table.lookup("V "), None);
     assert_eq!(table.lookup(""), None);
-    // Temperature and data units are not in the stage-1 table.
-    for later in [
-        "degC", "K", "bit", "byte", "kB", "MB", "bps", "kbps", "Mbps",
+    // The temperature and data units are listed one by one too: no other scale, no other
+    // case, no binary prefix, no prefix the table does not list.
+    for unlisted in [
+        "degF",
+        "degK",
+        "C",
+        "\u{00B0}C",
+        "k",
+        "mK",
+        "kK",
+        "Bit",
+        "Byte",
+        "B",
+        "b",
+        "KB",
+        "kb",
+        "Kb",
+        "mB",
+        "GB",
+        "KiB",
+        "MiB",
+        "kbit",
+        "Kbps",
+        "kBps",
+        "MBps",
+        "mbps",
+        "Gbps",
+        "bit ",
     ] {
-        assert_eq!(table.lookup(later), None, "{later}");
+        assert_eq!(table.lookup(unlisted), None, "{unlisted:?}");
     }
 }
 
@@ -121,8 +162,11 @@ fn symbols_are_ascii_and_no_symbol_is_listed_twice() {
     assert!(table.units().iter().all(|unit| unit.symbol.is_ascii()));
 }
 
+/// A base unit has the factor one: one per dimension, but none for the ratio (its base is the
+/// pure number) and two for the temperature, whose two units have the factor one each and are
+/// not one scale (the temperature rule).
 #[test]
-fn every_dimension_has_one_unit_with_the_factor_one_except_the_ratio() {
+fn every_dimension_has_one_unit_with_the_factor_one_but_the_ratio_and_the_temperature() {
     let table = UnitTable::product();
     let bases: Vec<(&str, Dimension)> = table
         .units()
@@ -139,6 +183,10 @@ fn every_dimension_has_one_unit_with_the_factor_one_except_the_ratio() {
             ("ohm", Dimension::Resistance),
             ("Hz", Dimension::Frequency),
             ("s", Dimension::Duration),
+            ("degC", Dimension::Temperature),
+            ("K", Dimension::Temperature),
+            ("bit", Dimension::Data),
+            ("bps", Dimension::DataRate),
         ]
     );
 }
@@ -312,6 +360,119 @@ fn the_conversion_table_of_the_contract() {
 }
 
 #[test]
+fn the_temperature_rows_of_the_conversion_table() {
+    let kelvin = |mantissa| quantity(mantissa, 0, "K");
+    let scales = || QuantityError::TemperatureScales {
+        left: "degC".to_owned(),
+        right: "K".to_owned(),
+    };
+    // 20 degC and 293 K do not compare, and 20 degC is not converted to K.
+    assert_eq!(celsius(20, 0).compare(&kelvin(293)), Err(scales()));
+    assert_eq!(celsius(20, 0).convert(&unit("K")), Err(scales()));
+    // 20 degC + 5 degC is 25 degC: one symbol is calculated like any other dimension.
+    assert_eq!(
+        celsius(20, 0).checked_add(&celsius(5, 0)),
+        Ok(celsius(25, 0))
+    );
+    // The dimension is looked at first.
+    assert_eq!(
+        celsius(20, 0).compare(&volts(12, 0)),
+        Err(QuantityError::DimensionMismatch {
+            left: Dimension::Temperature,
+            right: Dimension::Voltage,
+        })
+    );
+    // The fixture's hand-written unit is the unit of the product table.
+    assert_eq!(celsius(20, 0).unit, unit("degC"));
+}
+
+#[test]
+fn two_temperature_scales_never_meet_and_one_scale_is_calculated() {
+    let kelvin = |mantissa, scale| quantity(mantissa, scale, "K");
+    let scales = |left: &str, right: &str| QuantityError::TemperatureScales {
+        left: left.to_owned(),
+        right: right.to_owned(),
+    };
+    // `left` is the receiver's symbol, also for K against degC.
+    assert_eq!(
+        kelvin(293, 0).compare(&celsius(20, 0)),
+        Err(scales("K", "degC"))
+    );
+    assert_eq!(
+        kelvin(293, 0).convert(&unit("degC")),
+        Err(scales("K", "degC"))
+    );
+    assert_eq!(
+        kelvin(293, 0).checked_add(&celsius(1, 0)),
+        Err(scales("K", "degC"))
+    );
+    assert_eq!(
+        celsius(20, 0).checked_sub(&kelvin(1, 0)),
+        Err(scales("degC", "K"))
+    );
+    // Equal numbers, too: the rule does not look at the numbers.
+    assert_eq!(
+        kelvin(0, 0).compare(&celsius(0, 0)),
+        Err(scales("K", "degC"))
+    );
+    // Within one scale.
+    assert_eq!(
+        kelvin(2931, 1).compare(&kelvin(293, 0)),
+        Ok(Ordering::Greater)
+    );
+    assert_eq!(
+        celsius(20, 0).checked_sub(&celsius(255, 1)),
+        Ok(celsius(-55, 1))
+    );
+    assert_eq!(celsius(205, 1).convert(&unit("degC")), Ok(celsius(205, 1)));
+    // The number in the "base" of a temperature is its number times the factor, whatever
+    // the scale: two scales give numbers of two scales.
+    assert_eq!(celsius(20, 0).to_base(), Ok(decimal(20, 0)));
+    assert_eq!(kelvin(20, 0).to_base(), Ok(decimal(20, 0)));
+    // A temperature is not a duration.
+    assert_eq!(
+        celsius(1, 0).to_nanos(),
+        Err(QuantityError::DimensionMismatch {
+            left: Dimension::Temperature,
+            right: Dimension::Duration,
+        })
+    );
+}
+
+#[test]
+fn the_data_units_convert_by_their_factors() {
+    let cases = [
+        // 1 byte is 8 bit; 1 kB is 1000 byte, 1 MB is 1000 kB.
+        (quantity(1, 0, "byte"), "bit", quantity(8, 0, "bit")),
+        (quantity(1, 0, "kB"), "byte", quantity(1000, 0, "byte")),
+        (quantity(1, 0, "MB"), "kB", quantity(1000, 0, "kB")),
+        (quantity(4, 0, "bit"), "byte", quantity(5, 1, "byte")),
+        (quantity(1, 0, "Mbps"), "kbps", quantity(1000, 0, "kbps")),
+        (
+            quantity(115_200, 0, "bps"),
+            "kbps",
+            quantity(1152, 1, "kbps"),
+        ),
+    ];
+    for (from, to, expected) in cases {
+        assert_eq!(from.convert(&unit(to)), Ok(expected), "{from:?} to {to}");
+    }
+    // 1 kB is less than 1024 byte: the prefix is decimal.
+    assert_eq!(
+        quantity(1, 0, "kB").compare(&quantity(1024, 0, "byte")),
+        Ok(Ordering::Less)
+    );
+    // An amount of data is not data per time.
+    assert_eq!(
+        quantity(1, 0, "kB").compare(&quantity(1, 0, "kbps")),
+        Err(QuantityError::DimensionMismatch {
+            left: Dimension::Data,
+            right: Dimension::DataRate,
+        })
+    );
+}
+
+#[test]
 fn a_conversion_is_exact_at_the_smallest_scale_from_the_scale_of_the_value() {
     let cases = [
         // 90 s is 1.5 min; 1 h is 3600 s; 1 kV is 10^9 uV.
@@ -472,25 +633,52 @@ fn a_duration_counts_whole_nanoseconds_from_zero_to_the_largest_u64() {
 }
 
 /// Every product unit.
-fn any_unit() -> impl Strategy<Value = Unit> {
+pub fn any_unit() -> impl Strategy<Value = Unit> {
     prop::sample::select(UnitTable::product().units().to_vec())
 }
 
-/// Two product units of one dimension, maybe the same unit.
-fn same_dimension_units() -> impl Strategy<Value = (Unit, Unit)> {
+/// Whether quantities in these two units are calculated together: one dimension, and for a
+/// temperature one symbol.
+fn meet(first: &Unit, second: &Unit) -> bool {
+    first.dimension == second.dimension
+        && (first.dimension != Dimension::Temperature || first.symbol == second.symbol)
+}
+
+/// Two product units that meet, maybe the same unit.
+pub fn units_that_meet() -> impl Strategy<Value = (Unit, Unit)> {
     any_unit().prop_flat_map(|first| {
         let same: Vec<Unit> = UnitTable::product()
             .units()
             .iter()
-            .filter(|unit| unit.dimension == first.dimension)
+            .filter(|unit| meet(&first, unit))
             .cloned()
             .collect();
         (Just(first), prop::sample::select(same))
     })
 }
 
+/// Two temperature units of the product table with two symbols, in either order.
+fn two_temperature_scales() -> impl Strategy<Value = (Unit, Unit)> {
+    let table = UnitTable::product();
+    let temperatures: Vec<&Unit> = table
+        .units()
+        .iter()
+        .filter(|unit| unit.dimension == Dimension::Temperature)
+        .collect();
+    let pairs: Vec<(Unit, Unit)> = temperatures
+        .iter()
+        .flat_map(|first| {
+            temperatures
+                .iter()
+                .filter(move |second| second.symbol != first.symbol)
+                .map(move |second| ((*first).clone(), (*second).clone()))
+        })
+        .collect();
+    prop::sample::select(pairs)
+}
+
 /// A number of moderate size: no conversion between product units leaves the range.
-fn moderate() -> impl Strategy<Value = Decimal> {
+pub fn moderate() -> impl Strategy<Value = Decimal> {
     (any::<i64>(), 0_u8..=12).prop_map(|(mantissa, scale)| decimal(i128::from(mantissa), scale))
 }
 
@@ -562,10 +750,29 @@ proptest! {
     }
 
     #[test]
+    fn two_temperature_scales_never_compare_convert_add_or_subtract(
+        left in any_decimal(),
+        right in any_decimal(),
+        units in two_temperature_scales(),
+    ) {
+        let (left_unit, right_unit) = units;
+        let scales = QuantityError::TemperatureScales {
+            left: left_unit.symbol.clone(),
+            right: right_unit.symbol.clone(),
+        };
+        let left = Quantity { value: left, unit: left_unit };
+        let right = Quantity { value: right, unit: right_unit };
+        prop_assert_eq!(left.compare(&right), Err(scales.clone()));
+        prop_assert_eq!(left.convert(&right.unit), Err(scales.clone()));
+        prop_assert_eq!(left.checked_add(&right), Err(scales.clone()));
+        prop_assert_eq!(left.checked_sub(&right), Err(scales));
+    }
+
+    #[test]
     fn within_one_dimension_compare_is_the_order_after_converting(
         left in moderate(),
         right in moderate(),
-        units in same_dimension_units(),
+        units in units_that_meet(),
     ) {
         let (left_unit, right_unit) = units;
         let left = Quantity { value: left, unit: left_unit };
@@ -589,7 +796,7 @@ proptest! {
     fn a_sum_in_the_base_unit_is_the_sum_of_the_parts(
         left in small(),
         right in small(),
-        units in same_dimension_units(),
+        units in units_that_meet(),
     ) {
         let (left_unit, right_unit) = units;
         let left = Quantity { value: left, unit: left_unit };
@@ -675,34 +882,4 @@ fn a_pack_dimension_has_a_word_only_in_a_table_with_a_unit_of_it() {
         table.dimension_name(&Dimension::Pack(type_name("demo.voltage"))),
         None
     );
-}
-
-#[test]
-fn adding_pack_units_answers_the_stage_stub_and_leaves_the_table_as_it_was() {
-    let product = UnitTable::product();
-    let rpm = UnitDecl {
-        symbol: "rpm".to_owned(),
-        dimension: "demo.speed".to_owned(),
-        factor: decimal(1, 0),
-    };
-    let demo = type_name("demo");
-    let declared = [rpm];
-    let (table, problems) = product.with_units(&[(&demo, &declared[..])]);
-    assert_eq!(table, product);
-    assert_eq!(problems, [UnitProblem::NotInThisStage]);
-    assert_eq!(table.lookup("rpm"), None);
-}
-
-#[test]
-fn the_bounds_of_a_tolerance_answer_the_stage_stub() {
-    let absolute = Tolerance {
-        center: volts(12, 0),
-        tolerance: volts(5, 1),
-    };
-    let ratio = Tolerance {
-        center: volts(12, 0),
-        tolerance: quantity(5, 0, "%"),
-    };
-    assert_eq!(absolute.bounds(), Err(QuantityError::NotInThisStage));
-    assert_eq!(ratio.bounds(), Err(QuantityError::NotInThisStage));
 }
