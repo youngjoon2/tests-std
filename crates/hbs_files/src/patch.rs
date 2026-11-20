@@ -1,8 +1,17 @@
 //! Range patches of TOML documents: an edit is one replaced byte range of the document, so
 //! no byte outside it changes (ACC-2.3, edit locality; O4: `toml_edit` reads, never writes).
+//!
+//! The tree must be the tree of the source (`parse_toml(source)`); the patches find their
+//! place from its ranges. The line break a patch writes is that of the line it goes after, or
+//! the document's: the line break of the first line that has one, LF when no line has one
+//! (`hbs_files.md` 21, rules (a) to (d)). Where an edit would need another construct rewritten
+//! (an inline table, a table made by dotted keys or only named in headers, an array of tables)
+//! the answer is an error and nothing is reformatted.
 
-use hbs_schema::Tree;
-use hbs_text::Patch;
+use hbs_schema::{Tree, TreeEntry, TreeKind, TreeTable, TreeValue};
+use hbs_text::{ByteRange, Patch};
+
+use crate::codec::parse_toml;
 
 /// A scalar value a patch writes: a basic string with the escapes TOML requires, an integer
 /// in decimal, a boolean as `true` or `false`.
@@ -28,29 +37,43 @@ pub enum PatchError {
     /// The tree does not belong to the source (a range outside the bytes, or other bytes at a
     /// key's range).
     StaleTree,
-    /// Not in this stage's skeleton. The wave package of `hbs_files` removes it.
-    NotInThisStage,
 }
 
+const BOM: &[u8] = b"\xEF\xBB\xBF";
+
 /// The patch that sets the scalar at `path` to `value`: the value token, quotes included,
-/// and nothing else of its line.
-///
-/// Stage stub: `Err(PatchError::NotInThisStage)`.
+/// and nothing else of its line. The scalar may be a string, an integer, a boolean, a float or
+/// a date, written anywhere (a header table, a dotted key, an inline table); an array or a
+/// table is [`PatchError::NotAScalar`].
 pub fn patch_set_value(
     source: &[u8],
     tree: &Tree,
     path: &[&str],
     value: &TomlScalar,
 ) -> Result<Patch, PatchError> {
-    let _ = (source, tree, path, value);
-    Err(PatchError::NotInThisStage)
+    let document = Document::of(source, tree)?;
+    let (_, entry) = document.entry(path)?;
+    match entry.value.kind {
+        TreeKind::Text(_) | TreeKind::Integer(_) | TreeKind::Bool(_) | TreeKind::Other { .. } => {
+            Ok(Patch {
+                range: entry.value.range,
+                text: scalar_text(value),
+            })
+        }
+        TreeKind::Array(_) | TreeKind::Table(_) => Err(PatchError::NotAScalar),
+    }
 }
 
-/// The patch that inserts `key = value` into the table at `table`: an empty range at the end
-/// of the last line of the table's body, replaced by one line break of the file's kind and
-/// the entry.
+/// The patch that inserts `key = value` into the table at `table` (the root when `table` is
+/// empty): an empty range at the end of the last line of the table's body, replaced by one line
+/// break of the file's kind and the entry.
 ///
-/// Stage stub: `Err(PatchError::NotInThisStage)`.
+/// The last line of a body is the line on which its last key/value pair ends (a comment on that
+/// line included); comments, blank lines and the next table header below it stay below the new
+/// line. A header table without a pair takes the new line after its header line. A root
+/// without a pair takes it right before the first table header, or at the end of a document
+/// without one (rules (a), (b) and (d)). Only the root and a table with its own header take an
+/// insertion: any other table is [`PatchError::NotATable`].
 pub fn patch_insert_key(
     source: &[u8],
     tree: &Tree,
@@ -58,28 +81,391 @@ pub fn patch_insert_key(
     key: &str,
     value: &TomlScalar,
 ) -> Result<Patch, PatchError> {
-    let _ = (source, tree, table, key, value);
-    Err(PatchError::NotInThisStage)
+    let document = Document::of(source, tree)?;
+    let (target, header) = if table.is_empty() {
+        (&tree.root, None)
+    } else {
+        let (_, entry) = document.entry(table)?;
+        let TreeKind::Table(target) = &entry.value.kind else {
+            return Err(PatchError::NotATable);
+        };
+        if document.byte(target.range.start) != Some(b'[') {
+            return Err(PatchError::NotATable);
+        }
+        (target, Some(target.range))
+    };
+    if target.entries.iter().any(|entry| entry.key == key) {
+        return Err(PatchError::KeyExists);
+    }
+    let line = format!("{} = {}", key_text(key), scalar_text(value));
+    let headers = header_starts(&document);
+    let from = header.map_or(0, |header| header.end);
+    let body_end = headers
+        .iter()
+        .copied()
+        .find(|start| *start >= from)
+        .unwrap_or(source.len());
+    if let Some(end) = written_end(&target.entries, from, body_end) {
+        return Ok(document.after_line(end, &line));
+    }
+    match header {
+        Some(header) => Ok(document.after_line(header.end, &line)),
+        None if body_end < source.len() => {
+            let at = document.line_start(body_end);
+            Ok(Patch {
+                range: ByteRange { start: at, end: at },
+                text: format!("{line}{}", document.line_break()),
+            })
+        }
+        None => Ok(document.at_end(&[line])),
+    }
 }
 
 /// The patch that removes the entry at `path`: its whole line or lines with one line break.
+/// The last line of a document that has no line break is removed with the line break before
+/// it, so the document still ends without one; the only line of a document leaves it empty (a
+/// byte order mark stays) (rule (c)).
 ///
-/// Stage stub: `Err(PatchError::NotInThisStage)`.
+/// Only a key/value pair of the root or of a table with its own header is removed: a pair in
+/// an inline table or under a dotted key is [`PatchError::NotATable`], and a table (with a
+/// header, made by dotted keys or only a parent) or an array of tables is
+/// [`PatchError::NotAScalar`].
 pub fn patch_remove_key(source: &[u8], tree: &Tree, path: &[&str]) -> Result<Patch, PatchError> {
-    let _ = (source, tree, path);
-    Err(PatchError::NotInThisStage)
+    let document = Document::of(source, tree)?;
+    let (parent, entry) = document.entry(path)?;
+    let parent_takes = path.len() == 1 || document.byte(parent.range.start) == Some(b'[');
+    if !parent_takes {
+        return Err(PatchError::NotATable);
+    }
+    if !document.is_pair(entry) {
+        return Err(PatchError::NotAScalar);
+    }
+    let start = document.line_start(entry.key_range.start);
+    let content_end = document.content_end(entry.value.range.end);
+    let range = match document.break_at(content_end) {
+        Some(line_break) => ByteRange {
+            start,
+            end: content_end + line_break.len(),
+        },
+        None => ByteRange {
+            start: document.break_before(start).unwrap_or(start),
+            end: source.len(),
+        },
+    };
+    Ok(Patch {
+        range,
+        text: String::new(),
+    })
 }
 
 /// The patch that appends the table `[<header>]` with `entries`: an empty range at the end
-/// of the file.
+/// of the file. The new lines take the document's line break; a document that ends without one
+/// gets the line break first and the last new line without one, an empty document gets
+/// `[<header>]` and each entry each with a line break (as rules (a) and (b)).
 ///
-/// Stage stub: `Err(PatchError::NotInThisStage)`.
+/// The table must be new ([`PatchError::KeyExists`], also for a table only named as a parent
+/// in another header), and each table above it, when it is there, a table with its own header
+/// or only named in headers ([`PatchError::NotATable`] for an inline table, a table made by
+/// dotted keys, an array of tables or another value). An empty header is
+/// [`PatchError::NotATable`]; a key given twice in `entries` is [`PatchError::KeyExists`].
 pub fn patch_append_table(
     source: &[u8],
     tree: &Tree,
     header: &[&str],
     entries: &[(String, TomlScalar)],
 ) -> Result<Patch, PatchError> {
-    let _ = (source, tree, header, entries);
-    Err(PatchError::NotInThisStage)
+    let document = Document::of(source, tree)?;
+    if header.is_empty() {
+        return Err(PatchError::NotATable);
+    }
+    let mut table = &tree.root;
+    for (depth, segment) in header.iter().enumerate() {
+        let Some(entry) = table.entries.iter().find(|entry| entry.key == *segment) else {
+            break;
+        };
+        if depth + 1 == header.len() {
+            return Err(PatchError::KeyExists);
+        }
+        let TreeKind::Table(inner) = &entry.value.kind else {
+            return Err(PatchError::NotATable);
+        };
+        let own_header = document.byte(inner.range.start) == Some(b'[');
+        let named_in_header = inner.range == entry.key_range
+            && document.byte(document.first_of_line(entry.key_range.start)) == Some(b'[');
+        if !(own_header || named_in_header) {
+            return Err(PatchError::NotATable);
+        }
+        table = inner;
+    }
+    for (index, (key, _)) in entries.iter().enumerate() {
+        if entries[..index].iter().any(|(other, _)| other == key) {
+            return Err(PatchError::KeyExists);
+        }
+    }
+    let mut lines = vec![format!(
+        "[{}]",
+        header
+            .iter()
+            .map(|segment| key_text(segment))
+            .collect::<Vec<_>>()
+            .join(".")
+    )];
+    lines.extend(
+        entries
+            .iter()
+            .map(|(key, value)| format!("{} = {}", key_text(key), scalar_text(value))),
+    );
+    Ok(document.at_end(&lines))
+}
+
+/// A source with its own tree.
+struct Document<'s> {
+    source: &'s [u8],
+    tree: &'s Tree,
+}
+
+impl<'s> Document<'s> {
+    /// The document, when `tree` is the tree of `source`; else the tree is stale.
+    fn of(source: &'s [u8], tree: &'s Tree) -> Result<Document<'s>, PatchError> {
+        match parse_toml(source) {
+            Ok(own) if own == *tree => Ok(Document { source, tree }),
+            _ => Err(PatchError::StaleTree),
+        }
+    }
+
+    fn byte(&self, at: usize) -> Option<u8> {
+        self.source.get(at).copied()
+    }
+
+    /// The entry at `path` and the table it lies in.
+    fn entry(&self, path: &[&str]) -> Result<(&'s TreeTable, &'s TreeEntry), PatchError> {
+        let Some((last, above)) = path.split_last() else {
+            return Err(PatchError::NoSuchPath);
+        };
+        let mut table = &self.tree.root;
+        for segment in above {
+            let entry = find(table, segment).ok_or(PatchError::NoSuchPath)?;
+            let TreeKind::Table(inner) = &entry.value.kind else {
+                return Err(PatchError::NoSuchPath);
+            };
+            table = inner;
+        }
+        let entry = find(table, last).ok_or(PatchError::NoSuchPath)?;
+        Ok((table, entry))
+    }
+
+    /// Whether `entry` is written as one key/value pair: its key, `=`, its value.
+    fn is_pair(&self, entry: &TreeEntry) -> bool {
+        let between = self
+            .source
+            .get(entry.key_range.end..entry.value.range.start);
+        between.is_some_and(|between| {
+            let mut bytes = between.iter().filter(|byte| !matches!(byte, b' ' | b'\t'));
+            bytes.next() == Some(&b'=') && bytes.next().is_none()
+        })
+    }
+
+    /// The start of the document's content: after the byte order mark.
+    fn content_start(&self) -> usize {
+        if self.source.starts_with(BOM) {
+            BOM.len()
+        } else {
+            0
+        }
+    }
+
+    /// The start of the line that holds `at`.
+    fn line_start(&self, at: usize) -> usize {
+        let before = self.source.get(..at).unwrap_or(self.source);
+        before
+            .iter()
+            .rposition(|byte| *byte == b'\n')
+            .map_or(self.content_start(), |feed| feed + 1)
+    }
+
+    /// The first byte of the line that holds `at` that is not a space or a tab.
+    fn first_of_line(&self, at: usize) -> usize {
+        let mut first = self.line_start(at);
+        while matches!(self.byte(first), Some(b' ' | b'\t')) {
+            first += 1;
+        }
+        first
+    }
+
+    /// The end of the content of the line that holds `at` (or ends at it): where its line
+    /// break starts, or the end of the document.
+    fn content_end(&self, at: usize) -> usize {
+        let rest = self.source.get(at..).unwrap_or_default();
+        match rest.iter().position(|byte| *byte == b'\n') {
+            Some(feed) if feed > 0 && rest[feed - 1] == b'\r' => at + feed - 1,
+            Some(feed) => at + feed,
+            None => self.source.len(),
+        }
+    }
+
+    /// The line break that starts at `at`, if one does.
+    fn break_at(&self, at: usize) -> Option<&'static str> {
+        match self.source.get(at..) {
+            Some([b'\r', b'\n', ..]) => Some("\r\n"),
+            Some([b'\n', ..]) => Some("\n"),
+            _ => None,
+        }
+    }
+
+    /// The start of the line break that ends right before `at` (the start of a line), if the
+    /// line has one before it.
+    fn break_before(&self, at: usize) -> Option<usize> {
+        if at <= self.content_start() || self.byte(at - 1) != Some(b'\n') {
+            return None;
+        }
+        Some(if at >= 2 && self.byte(at - 2) == Some(b'\r') {
+            at - 2
+        } else {
+            at - 1
+        })
+    }
+
+    /// The document's line break: that of the first line that has one, LF when none has.
+    fn line_break(&self) -> &'static str {
+        match self.source.iter().position(|byte| *byte == b'\n') {
+            Some(feed) if feed > 0 && self.source[feed - 1] == b'\r' => "\r\n",
+            _ => "\n",
+        }
+    }
+
+    /// The patch that puts `line` on a new line after the line on which `at` ends: its own line
+    /// break and the line, or, after a last line without a line break, the document's line
+    /// break and the line without one.
+    fn after_line(&self, at: usize, line: &str) -> Patch {
+        let end = self.content_end(at);
+        let line_break = self.break_at(end).unwrap_or_else(|| self.line_break());
+        Patch {
+            range: ByteRange { start: end, end },
+            text: format!("{line_break}{line}"),
+        }
+    }
+
+    /// The patch that puts `lines` at the end of the document: each with the document's line
+    /// break; after a last line without one, the line break first and the last line without.
+    fn at_end(&self, lines: &[String]) -> Patch {
+        let line_break = self.line_break();
+        let end = self.source.len();
+        let open_line = end > self.content_start() && self.byte(end - 1) != Some(b'\n');
+        let text = if open_line {
+            format!("{line_break}{}", lines.join(line_break))
+        } else {
+            lines
+                .iter()
+                .map(|line| format!("{line}{line_break}"))
+                .collect()
+        };
+        Patch {
+            range: ByteRange { start: end, end },
+            text,
+        }
+    }
+}
+
+fn find<'t>(table: &'t TreeTable, key: &str) -> Option<&'t TreeEntry> {
+    table.entries.iter().find(|entry| entry.key == key)
+}
+
+/// The start of every table header of the document (`[...]` and `[[...]]`), sorted: the
+/// tables of the tree whose range starts with `[` (an inline table's starts with `{`, a table
+/// made by a dotted key or only named in headers spans a key).
+fn header_starts(document: &Document<'_>) -> Vec<usize> {
+    fn visit(document: &Document<'_>, value: &TreeValue, starts: &mut Vec<usize>) {
+        match &value.kind {
+            TreeKind::Table(table) => {
+                if document.byte(table.range.start) == Some(b'[') {
+                    starts.push(table.range.start);
+                }
+                for entry in &table.entries {
+                    visit(document, &entry.value, starts);
+                }
+            }
+            TreeKind::Array(items) => {
+                for item in items {
+                    visit(document, item, starts);
+                }
+            }
+            TreeKind::Text(_)
+            | TreeKind::Integer(_)
+            | TreeKind::Bool(_)
+            | TreeKind::Other { .. } => {}
+        }
+    }
+    let mut starts = Vec::new();
+    for entry in &document.tree.root.entries {
+        visit(document, &entry.value, &mut starts);
+    }
+    starts.sort_unstable();
+    starts.dedup();
+    starts
+}
+
+/// The end of the last key/value pair written in `from..to` among `entries` and the tables made
+/// by their dotted keys: the largest end of a key or value of such an entry.
+fn written_end(entries: &[TreeEntry], from: usize, to: usize) -> Option<usize> {
+    entries
+        .iter()
+        .filter(|entry| from <= entry.key_range.start && entry.key_range.start < to)
+        .map(|entry| {
+            let own = entry.key_range.end.max(entry.value.range.end);
+            match &entry.value.kind {
+                // A table made by a dotted key spans its key; its pairs follow on the line.
+                TreeKind::Table(inner) if inner.range == entry.key_range => {
+                    written_end(&inner.entries, from, to).map_or(own, |inner| own.max(inner))
+                }
+                _ => own,
+            }
+        })
+        .max()
+}
+
+/// A key as TOML writes it: bare when it is made of ASCII letters, digits, `_` and `-` only,
+/// else a basic string.
+fn key_text(key: &str) -> String {
+    let bare = !key.is_empty()
+        && key
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-');
+    if bare {
+        key.to_owned()
+    } else {
+        basic_string(key)
+    }
+}
+
+/// A scalar as TOML writes it.
+fn scalar_text(value: &TomlScalar) -> String {
+    match value {
+        TomlScalar::Text(text) => basic_string(text),
+        TomlScalar::Integer(number) => number.to_string(),
+        TomlScalar::Bool(flag) => flag.to_string(),
+    }
+}
+
+/// A basic string with the escapes TOML 1.0 requires: the quotation mark, the backslash and
+/// the control characters (the five with a short escape written short, the others as `\uXXXX`).
+fn basic_string(text: &str) -> String {
+    let mut written = String::with_capacity(text.len() + 2);
+    written.push('"');
+    for character in text.chars() {
+        match character {
+            '"' => written.push_str("\\\""),
+            '\\' => written.push_str("\\\\"),
+            '\u{8}' => written.push_str("\\b"),
+            '\t' => written.push_str("\\t"),
+            '\n' => written.push_str("\\n"),
+            '\u{c}' => written.push_str("\\f"),
+            '\r' => written.push_str("\\r"),
+            control if control < ' ' || control == '\u{7f}' => {
+                written.push_str(&format!("\\u{:04X}", u32::from(control)));
+            }
+            other => written.push(other),
+        }
+    }
+    written.push('"');
+    written
 }

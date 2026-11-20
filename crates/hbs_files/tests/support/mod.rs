@@ -147,3 +147,58 @@ pub fn digest_blocks(file: &str) -> Vec<DigestBlock> {
     }
     blocks
 }
+
+/// A new scratch folder whose path holds Hangul and spaces (WU-4), under the scratch root of
+/// this worktree's build folder; with the folder to remove when the test is done.
+pub fn scratch(prefix: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+    let root = hbs_testkit::scratch_dir(prefix);
+    let folder = root.join("시험 폴더 one");
+    make(&folder);
+    (root, folder)
+}
+
+/// Makes `folder` and the folders above it.
+pub fn make(folder: &std::path::Path) {
+    if let Err(error) = std::fs::create_dir_all(folder) {
+        panic!("creating {} failed: {error}", folder.display());
+    }
+}
+
+/// Writes `bytes` to `path`, making its folder first.
+pub fn write(path: &std::path::Path, bytes: impl AsRef<[u8]>) {
+    if let Some(folder) = path.parent() {
+        make(folder);
+    }
+    if let Err(error) = std::fs::write(path, bytes) {
+        panic!("writing {} failed: {error}", path.display());
+    }
+}
+
+/// Removes a scratch folder made by [`scratch`].
+pub fn remove(root: &std::path::Path) {
+    if let Err(error) = std::fs::remove_dir_all(root) {
+        panic!("removing {} failed: {error}", root.display());
+    }
+}
+
+/// An excerpt written out: line, column, text, nothing cut.
+pub fn shown(line: usize, column: usize, text: &str) -> Option<Box<hbs_files::Excerpt>> {
+    Some(Box::new(hbs_files::Excerpt {
+        line,
+        column,
+        text: text.to_owned(),
+        cut_head: false,
+        cut_tail: false,
+    }))
+}
+
+/// The tree of bytes that are TOML; anything else stops the test with the bytes.
+pub fn toml(bytes: &[u8]) -> Tree {
+    match hbs_files::parse_toml(bytes) {
+        Ok(tree) => tree,
+        Err(error) => panic!(
+            "{:?} is not TOML: {error:?}",
+            String::from_utf8_lossy(bytes)
+        ),
+    }
+}

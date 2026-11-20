@@ -3,12 +3,12 @@
 
 use std::path::{Path, PathBuf};
 
-use hbs_schema::Digest;
+use hbs_schema::{Digest, Name, TreeKind};
 use hbs_text::ByteRange;
 
-use crate::codec::TomlError;
-use crate::excerpt::Excerpt;
-use crate::input::{InputError, InputFile};
+use crate::codec::{TomlError, parse_toml};
+use crate::excerpt::{Excerpt, excerpt};
+use crate::input::{InputError, InputFile, profile_name_of, read_input};
 
 /// The most files a chain holds: the leaf and seven ancestors (S2-C plan OD-15 (a)).
 pub const PROFILE_CHAIN_MAX: usize = 8;
@@ -62,19 +62,110 @@ pub enum ChainError {
     },
     /// `expected` gave another number of digests than the chain has files.
     LengthMismatch { expected: usize, read: usize },
-    /// Not in this stage's skeleton: nothing was read. The wave package of `hbs_files`
-    /// removes it.
-    NotInThisStage,
 }
+
+/// The suffix of a profile file beside the one that extends it (design 14).
+const PROFILE_SUFFIX: &str = ".dut.toml";
 
 /// Reads the chain that starts at the profile file `leaf`: the leaf, then for each file whose
 /// root holds `extends = "<name>"` the file `<name>.dut.toml` beside it, until a file without
-/// `extends`. Each file is parsed only far enough to read its `extends`. A name already in the
-/// chain is [`ChainError::Cycle`] before the length is looked at ([`ChainError::TooDeep`]).
-/// `expected`, when not empty, gives the digest of each file, leaf first (HB-20).
+/// `extends`. Each file is read as exact bytes ([`read_input`]) and parsed only to read its
+/// root `extends`; decoding the layers is the caller's (`hbs_bench::decode_dut_layer`,
+/// `resolve_profile`). The names of the chain are the leaf's name by its file name
+/// ([`profile_name_of`]) and then each name an `extends` gave. A name already in the chain is
+/// [`ChainError::Cycle`] before the length is looked at ([`ChainError::TooDeep`]). `expected`,
+/// when not empty, gives the digest of each file, leaf first (HB-20): a file whose digest
+/// differs is [`InputError::DigestMismatch`], and a number of digests other than the number of
+/// files read is [`ChainError::LengthMismatch`].
 ///
-/// Stage stub: `Err(ChainError::NotInThisStage)`.
+/// A leaf whose file name gives no profile name is [`InputError::PathForm`], before anything is
+/// read.
 pub fn read_profile_chain(leaf: &Path, expected: &[Digest]) -> Result<ProfileChain, ChainError> {
-    let _ = (leaf, expected);
-    Err(ChainError::NotInThisStage)
+    let mut names = vec![profile_name_of(leaf).map_err(ChainError::Input)?];
+    let mut files: Vec<InputFile> = Vec::new();
+    let mut path = leaf.to_path_buf();
+    loop {
+        let file = read_input(&path, expected.get(files.len())).map_err(ChainError::Input)?;
+        let next = extends_of(&file)?;
+        let Some((name, range)) = next else {
+            files.push(file);
+            break;
+        };
+        let excerpt = boxed(excerpt(&file.bytes, range));
+        if names.contains(&name) {
+            names.push(name);
+            return Err(ChainError::Cycle {
+                names,
+                path: file.path,
+                range,
+                excerpt,
+            });
+        }
+        files.push(file);
+        if files.len() == PROFILE_CHAIN_MAX {
+            return Err(ChainError::TooDeep {
+                limit: PROFILE_CHAIN_MAX,
+                path,
+                range,
+                excerpt,
+            });
+        }
+        path = path.with_file_name(format!("{name}{PROFILE_SUFFIX}"));
+        names.push(name);
+    }
+    if !expected.is_empty() && expected.len() != files.len() {
+        return Err(ChainError::LengthMismatch {
+            expected: expected.len(),
+            read: files.len(),
+        });
+    }
+    Ok(ProfileChain { files })
+}
+
+/// The name the root `extends` of `file` gives, with the range of its value; `None` when the
+/// root has no `extends`.
+fn extends_of(file: &InputFile) -> Result<Option<(String, ByteRange)>, ChainError> {
+    let tree = match parse_toml(&file.bytes) {
+        Ok(tree) => tree,
+        Err(TomlError::InvalidUtf8 { valid_up_to }) => {
+            return Err(ChainError::NotText {
+                path: file.path.clone(),
+                valid_up_to,
+                excerpt: boxed(excerpt(
+                    &file.bytes,
+                    ByteRange {
+                        start: valid_up_to,
+                        end: valid_up_to,
+                    },
+                )),
+            });
+        }
+        Err(error) => {
+            return Err(ChainError::Toml {
+                path: file.path.clone(),
+                error,
+            });
+        }
+    };
+    let Some(entry) = tree
+        .root
+        .entries
+        .iter()
+        .find(|entry| entry.key == "extends")
+    else {
+        return Ok(None);
+    };
+    let range = entry.value.range;
+    match &entry.value.kind {
+        TreeKind::Text(text) if Name::new(text).is_some() => Ok(Some((text.clone(), range))),
+        _ => Err(ChainError::ExtendsForm {
+            path: file.path.clone(),
+            range,
+            excerpt: boxed(excerpt(&file.bytes, range)),
+        }),
+    }
+}
+
+fn boxed(excerpt: Option<Excerpt>) -> Option<Box<Excerpt>> {
+    excerpt.map(Box::new)
 }

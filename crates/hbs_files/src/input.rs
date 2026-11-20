@@ -1,6 +1,7 @@
 //! Input files of a run: the exact bytes with their digest, and the two path rules.
 
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use hbs_schema::Digest;
@@ -40,24 +41,30 @@ pub enum InputError {
 /// The bytes are not decoded: a byte order mark and the line endings stay as they are. The
 /// path is kept as given (no normalization, no letter case change, no link resolution).
 pub fn read_input(path: &Path, expected: Option<&Digest>) -> Result<InputFile, InputError> {
-    let bytes = fs::read(path).map_err(|error| InputError::Read {
+    let file = read_exact(path).map_err(|error| InputError::Read {
         path: path.to_path_buf(),
         detail: error.to_string(),
     })?;
-    let actual = digest(&bytes);
     if let Some(expected) = expected
-        && *expected != actual
+        && *expected != file.digest
     {
         return Err(InputError::DigestMismatch {
-            path: path.to_path_buf(),
+            path: file.path,
             expected: expected.clone(),
-            actual,
+            actual: file.digest,
         });
     }
+    Ok(file)
+}
+
+/// The exact bytes of `path` with their digest and the path as given: the read of
+/// [`read_input`] without the digest check.
+pub(crate) fn read_exact(path: &Path) -> io::Result<InputFile> {
+    let bytes = fs::read(path)?;
     Ok(InputFile {
         path: path.to_path_buf(),
+        digest: digest(&bytes),
         bytes,
-        digest: actual,
     })
 }
 
