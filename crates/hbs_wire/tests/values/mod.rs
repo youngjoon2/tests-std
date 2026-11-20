@@ -2,18 +2,23 @@
 //! (`value_to_wire`), the returned value a host receives (`value_from_wire`), the argument a
 //! simulator receives (`arg_from_wire`) and the value a simulator answers
 //! (`value_out_to_wire`), the last for each of the five kinds of value with the round trip
-//! through `value_from_wire`.
+//! through `value_from_wire`. A returned value reads the same whatever origin, time and clock
+//! come with it, also an origin or a clock this version does not know and a time without its
+//! earlier bound, as the reference replies hold them.
 
-use crate::support::raw;
+use crate::support::{File, lines, raw, transcript, variants};
+use hbs_record::fixtures::TEXT_RAW_RESULTS;
 use hbs_schema::fixtures::{amps, decimal, name, unit, volts};
 use hbs_schema::{
     ClockName, Dimension, Nanos, Origin, Quantity, TimeInterval, UnitTable, Value, ValueType,
 };
 use hbs_wire::device::{
-    ArgValue, ValueFault, ValueOut, arg_from_wire, value_from_wire, value_out_to_wire,
-    value_to_wire,
+    ArgValue, Body, Invoked, ValueFault, ValueOut, arg_from_wire, value_from_wire,
+    value_out_to_wire, value_to_wire,
 };
 use hbs_wire::{Known, RawJson, WireError};
+use serde_json::value::RawValue;
+use std::collections::BTreeMap;
 
 fn arg(value: &str, unit: Option<&str>) -> ArgValue {
     ArgValue {
@@ -23,15 +28,35 @@ fn arg(value: &str, unit: Option<&str>) -> ArgValue {
 }
 
 fn returned(json: &str, unit: Option<&str>) -> ValueOut {
+    returned_with(
+        json,
+        unit,
+        Known::Known(Origin::Measured),
+        at(Some(0), 0),
+        Known::Known(ClockName::Virtual),
+    )
+}
+
+fn returned_with(
+    json: &str,
+    unit: Option<&str>,
+    origin: Known<Origin>,
+    t: TimeInterval,
+    clock: Known<ClockName>,
+) -> ValueOut {
     ValueOut {
         value: RawJson::new(raw(json)),
         unit: unit.map(str::to_owned),
-        origin: Known::Known(Origin::Measured),
-        t: TimeInterval {
-            earliest: Some(Nanos(0)),
-            latest: Nanos(0),
-        },
-        clock: Known::Known(ClockName::Virtual),
+        origin,
+        t,
+        clock,
+    }
+}
+
+fn at(earliest: Option<u64>, latest: u64) -> TimeInterval {
+    TimeInterval {
+        earliest: earliest.map(Nanos),
+        latest: Nanos(latest),
     }
 }
 
@@ -227,6 +252,207 @@ fn a_returned_integer_bool_text_and_word_fit_only_their_types() {
         Err(not_of_type(r#"{"a":[1,2]}"#))
     );
     assert_eq!(from_wire("null", None, &output), Err(not_of_type("null")));
+}
+
+const ORIGINS: [Origin; 6] = [
+    Origin::Commanded,
+    Origin::Acknowledged,
+    Origin::CommandedUnconfirmed,
+    Origin::SetpointReadback,
+    Origin::Measured,
+    Origin::Unknown,
+];
+
+const CLOCKS: [ClockName; 4] = [
+    ClockName::Engine,
+    ClockName::Adapter,
+    ClockName::Device,
+    ClockName::Virtual,
+];
+
+fn unrecognized<T>(text: &str) -> Known<T> {
+    Known::Unrecognized(text.to_owned())
+}
+
+#[test]
+fn the_origin_the_time_and_the_clock_of_a_returned_value_are_not_looked_at() {
+    let units = UnitTable::product();
+    let output = words(&["off", "on"]);
+    // A value of each type that fits it, and values that do not fit theirs: each reads the
+    // same whatever origin, time and clock come with it (`hbs_wire.md` 4).
+    let cases = [
+        (
+            "\"12.50\"",
+            Some("V"),
+            voltage(),
+            Ok(quantity(1250, 2, "V")),
+        ),
+        ("\"-7\"", None, ValueType::Int, Ok(Value::Int(-7))),
+        ("true", None, ValueType::Bool, Ok(Value::Bool(true))),
+        (
+            "\"a text\"",
+            None,
+            ValueType::Text,
+            Ok(Value::Text("a text".to_owned())),
+        ),
+        ("\"on\"", None, output.clone(), Ok(Value::Word(name("on")))),
+        ("\"dimmed\"", None, output, Err(not_of_type("\"dimmed\""))),
+        ("\"1\"", None, voltage(), Err(ValueFault::UnitMissing)),
+        ("\"1\"", Some("A"), voltage(), Err(unit_unknown("A"))),
+    ];
+    // Every origin and clock of this version, and spellings it does not know (another letter
+    // case among them).
+    let mut origins: Vec<Known<Origin>> = ORIGINS.into_iter().map(Known::Known).collect();
+    origins.extend(["estimated", "Measured"].map(unrecognized));
+    let mut clocks: Vec<Known<ClockName>> = CLOCKS.into_iter().map(Known::Known).collect();
+    clocks.extend(["wall", "Virtual"].map(unrecognized));
+    // Both bounds, no earlier bound, and bounds in either order.
+    let times = [
+        at(Some(0), 0),
+        at(None, 0),
+        at(None, u64::MAX),
+        at(Some(u64::MAX), 0),
+    ];
+    for (json, unit, declared, expected) in &cases {
+        for origin in &origins {
+            for t in times {
+                for clock in &clocks {
+                    let out = returned_with(json, *unit, origin.clone(), t, clock.clone());
+                    assert_eq!(
+                        value_from_wire(&out, declared, &units),
+                        *expected,
+                        "{json} {origin:?} {t:?} {clock:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The `result` of the reply on line `number` (from 1) of a transcript or of `variants.lines`.
+fn result_on(file: &File, number: usize) -> Box<RawValue> {
+    let all = lines(file);
+    let context = format!("{} line {number}", file.name);
+    let Some(json) = all.get(number - 1).and_then(|line| line.strip_prefix("< ")) else {
+        panic!("{context}: not a reply line");
+    };
+    let mut envelope: BTreeMap<String, Box<RawValue>> = match serde_json::from_str(json) {
+        Ok(envelope) => envelope,
+        Err(error) => panic!("{context}: {error}"),
+    };
+    match envelope.remove("result") {
+        Some(result) => result,
+        None => panic!("{context}: no result"),
+    }
+}
+
+/// Line `number` (from 1, after the version line) of `peer_faults_results.lines`.
+fn raw_result(number: usize) -> Box<RawValue> {
+    match TEXT_RAW_RESULTS.lines().nth(number) {
+        Some(text) => raw(text),
+        None => panic!("peer_faults_results.lines has no line {number}"),
+    }
+}
+
+/// One returned value of a reference reply, what comes with it, and what it reads as.
+struct Returned {
+    context: &'static str,
+    result: Box<RawValue>,
+    field: &'static str,
+    declared: ValueType,
+    origin: Known<Origin>,
+    t: TimeInterval,
+    clock: Known<ClockName>,
+    value: Value,
+}
+
+#[test]
+fn a_returned_value_of_an_unknown_origin_or_clock_or_without_an_earlier_bound_is_read_by_its_type()
+{
+    let units = UnitTable::product();
+    let output = words(&["off", "on"]);
+    let cases = [
+        // Test 8 of `peer_faults`: an origin this version does not know.
+        Returned {
+            context: "peer_faults_results line 1",
+            result: raw_result(1),
+            field: "output",
+            declared: output.clone(),
+            origin: unrecognized("estimated"),
+            t: at(Some(0), 0),
+            clock: Known::Known(ClockName::Virtual),
+            value: Value::Word(name("on")),
+        },
+        // Test 10 of `peer_faults`: no earlier bound.
+        Returned {
+            context: "peer_faults line 31",
+            result: result_on(&transcript("peer_faults"), 31),
+            field: "output",
+            declared: output,
+            origin: Known::Known(Origin::SetpointReadback),
+            t: at(None, 0),
+            clock: Known::Known(ClockName::Virtual),
+            value: Value::Word(name("on")),
+        },
+        // An origin and a clock this version does not know, together.
+        Returned {
+            context: "variants line 16",
+            result: result_on(&variants(), 16),
+            field: "label",
+            declared: ValueType::Text,
+            origin: unrecognized("estimated"),
+            t: at(Some(0), 0),
+            clock: unrecognized("wall"),
+            value: Value::Text("text with spaces".to_owned()),
+        },
+        // A quantity without an earlier bound, in the unit it came in.
+        Returned {
+            context: "variants line 15",
+            result: result_on(&variants(), 15),
+            field: "level_mv",
+            declared: voltage(),
+            origin: Known::Known(Origin::Acknowledged),
+            t: at(None, 20),
+            clock: Known::Known(ClockName::Adapter),
+            value: quantity(1500, 0, "mV"),
+        },
+    ];
+    for case in cases {
+        let context = case.context;
+        let invoked = match Invoked::decode(&case.result) {
+            Ok(received) => received,
+            Err(error) => panic!("{context}: {error:?}: {}", case.result.get()),
+        };
+        assert_eq!(invoked.unknown_fields, Vec::<String>::new(), "{context}");
+        let Some((_, out)) = invoked
+            .value
+            .values
+            .iter()
+            .find(|(field, _)| field == case.field)
+        else {
+            panic!("{context}: no value {}", case.field);
+        };
+        // The reference value holds what this case is about.
+        assert_eq!(
+            (&out.origin, out.t, &out.clock),
+            (&case.origin, case.t, &case.clock),
+            "{context}"
+        );
+        assert_eq!(
+            value_from_wire(out, &case.declared, &units),
+            Ok(case.value.clone()),
+            "{context}"
+        );
+        // The value read is the one whose bytes came: answered again, it has the same text
+        // and unit.
+        let again = value_out_to_wire(&case.value, Origin::Unknown, case.t, ClockName::Virtual)
+            .map(|again| (again.value, again.unit));
+        assert_eq!(
+            again,
+            Ok((out.value.clone(), out.unit.clone())),
+            "{context}"
+        );
+    }
 }
 
 #[test]

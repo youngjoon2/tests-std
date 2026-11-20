@@ -488,9 +488,16 @@ impl Reader<'_> {
             .ok_or(WireError::WrongType { field: "unit" })
     }
 
+    /// A decimal in its standard spelling only: the text [`Decimal`] writes for the number it
+    /// reads (`hbs_record.md` 4.1). Another spelling of a number (`+12`, `-0`, `-0.0`) would
+    /// be written back as other bytes with nothing in `unknown_fields`, so it is
+    /// [`WireError::WrongType`] like a text that is no number.
     fn decimal(fields: &mut Fields<'_, '_>) -> Result<Decimal, WireError> {
-        Decimal::parse(&fields.string("value")?)
-            .map_err(|_| WireError::WrongType { field: "value" })
+        let text = fields.string("value")?;
+        match Decimal::parse(&text) {
+            Ok(number) if number.to_string() == text => Ok(number),
+            _ => Err(WireError::WrongType { field: "value" }),
+        }
     }
 
     /// A quantity: `value` and `unit`, both required.

@@ -5,8 +5,13 @@
 //! `decode(encode(x)) == x` with no unknown member, and writing the value read gives the same
 //! bytes again. Strings are drawn from a pool that holds every character class the escaping
 //! treats differently, and a string member is written exactly as `serde_json` writes it.
+//! Generated decimals are `Decimal` values, so a generated line holds each in the text
+//! `Decimal` writes, the only spelling a record line is read in; texts near the decimal
+//! grammar, most of them other spellings, are generated apart and are refused or read back
+//! as the same bytes.
 
 use crate::support::raw;
+use hbs_record::fixtures::TEXT_RUN_PASS;
 use hbs_record::{
     ActionEvent, ActionOutcome, DutRef, EndState, EndStateEvent, Enter, Event, EventBody,
     FaultEvent, FaultKind, Flow, Header, InputKind, InputRef, Leave, LimitRefusal, LineOutcome,
@@ -27,7 +32,7 @@ use hbs_wire::device::{
     ValueOut,
 };
 use hbs_wire::record::{decode_line, encode_line};
-use hbs_wire::{Known, RawJson};
+use hbs_wire::{Known, RawJson, WireError};
 use std::fmt::Debug;
 
 /// Cases per body kind and per seed.
@@ -778,6 +783,64 @@ fn body(g: &mut Gen, kind: usize) -> EventBody {
         }),
         _ => EventBody::Tail,
     }
+}
+
+/// A text near the grammar of `Decimal::parse`: a sign or none, a whole part with zeros in
+/// front or not, and digits after a point or not. Many are numbers in a spelling other than the
+/// standard one, some are no number.
+fn number_text(g: &mut Gen) -> String {
+    const DIGITS: [char; 4] = ['0', '0', '1', '9'];
+    let sign = g.pick(&["", "", "+", "-"]);
+    let length = 1 + g.below(3);
+    let whole: String = (0..length).map(|_| g.pick(&DIGITS)).collect();
+    let fraction = g.maybe(|g| {
+        let length = 1 + g.below(3);
+        (0..length).map(|_| g.pick(&DIGITS)).collect::<String>()
+    });
+    match fraction {
+        Some(fraction) => format!("{sign}{whole}.{fraction}"),
+        None => format!("{sign}{whole}"),
+    }
+}
+
+/// A record line holding a decimal in any spelling is either refused as `WrongType` or read
+/// and written back as the same bytes; it is read exactly when the text is the one `Decimal`
+/// writes for the number it reads (`hbs_record.md` 4.1).
+#[test]
+fn a_line_with_a_decimal_in_any_spelling_is_refused_or_written_back_as_itself() {
+    let Some(set) = TEXT_RUN_PASS.lines().nth(3) else {
+        panic!("pass.run.jsonl has no line 4");
+    };
+    let from = "{\"value\":\"12\",";
+    assert_eq!(set.matches(from).count(), 1, "{set}");
+    let mut g = Gen(4);
+    let (mut read, mut refused) = (0, 0);
+    for _ in 0..CASES * 8 {
+        let text = number_text(&mut g);
+        let line = set.replacen(from, &format!("{{\"value\":\"{text}\","), 1);
+        let standard = Decimal::parse(&text).is_ok_and(|number| number.to_string() == text);
+        match decode_line(&line) {
+            Ok(received) => {
+                assert!(standard, "read: {line}");
+                assert_eq!(
+                    encode_line(&received.value).as_deref(),
+                    Ok(line.as_str()),
+                    "{text}"
+                );
+                read += 1;
+            }
+            Err(error) => {
+                assert!(!standard, "{error:?}: {line}");
+                assert_eq!(error, WireError::WrongType { field: "value" }, "{text}");
+                refused += 1;
+            }
+        }
+    }
+    // The generator reaches both sides.
+    assert!(
+        read > CASES && refused > CASES,
+        "read {read}, refused {refused}"
+    );
 }
 
 #[test]

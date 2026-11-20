@@ -310,6 +310,120 @@ fn a_value_is_a_quantity_of_the_product_table_or_a_word() {
     assert_eq!(encoded("word argument", &read), line);
 }
 
+/// `line` with the number of the member `"<key>":{"value":"<number>",` (once in the line)
+/// written as `spelling`.
+fn respelled(line: &str, key: &str, number: &str, spelling: &str) -> String {
+    let from = format!("\"{key}\":{{\"value\":\"{number}\",");
+    assert_eq!(line.matches(&from).count(), 1, "{from} once in {line}");
+    line.replacen(&from, &format!("\"{key}\":{{\"value\":\"{spelling}\","), 1)
+}
+
+#[test]
+fn a_decimal_of_a_line_is_read_in_its_standard_spelling_only() {
+    let variants = variant_lines();
+    // Each place a decimal stands in a record line, with the number it holds there.
+    let places = [
+        ("an argument", pass_line(4), "voltage", "12"),
+        (
+            "an argument with a fraction",
+            variants[18],
+            "voltage",
+            "12.5",
+        ),
+        ("a read value", variants[24], "limit", "2.0"),
+        ("a read value of zero", pass_line(7), "current", "0"),
+        (
+            "the limit entry of a diagnostic",
+            record_lines("limit_static", TEXT_RUN_LIMIT_STATIC)[1],
+            "got",
+            "20",
+        ),
+        (
+            "the bound of an above_max refusal",
+            record_lines("foreign_setpoint", TEXT_RUN_FOREIGN_SETPOINT)[4],
+            "bound",
+            "16",
+        ),
+        ("the value of a negative refusal", variants[45], "got", "-5"),
+        (
+            "a below_min entry",
+            record_lines("no_verdict", TEXT_RUN_NO_VERDICT)[3],
+            "got",
+            "5",
+        ),
+    ];
+    let fine = format!("0.{}1", "0".repeat(29));
+    let too_fine = format!("0.{}1", "0".repeat(30));
+    // The texts `Decimal` writes for the number `Decimal::parse` reads from them
+    // (`hbs_schema.md` 3.2): read, and written back as the same bytes.
+    let standard = [
+        "0",
+        "0.00",
+        "7",
+        "12.0",
+        "1.50",
+        "-0.005",
+        "-12",
+        &fine,
+        "170141183460469231731687303715884105727",
+        "-170141183460469231731687303715884105728",
+    ];
+    // Numbers `Decimal::parse` reads that `Decimal` writes in another spelling: a `+`, a `-`
+    // before zero.
+    let other = ["+12", "+0", "+1.50", "+0.0", "-0", "-0.0", "-0.000"];
+    // Texts that are no decimal: zeros in front, a point without digits on one side, a sign
+    // alone or twice, an exponent, white space, digits that are not ASCII, too many digits.
+    let no_number = [
+        "012",
+        "00",
+        "-01",
+        "00.5",
+        "1.",
+        ".5",
+        "+",
+        "+-1",
+        "1e3",
+        " 1",
+        "1 ",
+        "\u{ff11}",
+        "170141183460469231731687303715884105728",
+        &too_fine,
+    ];
+    for text in standard {
+        assert_eq!(
+            Decimal::parse(text).map(|number| number.to_string()),
+            Ok(text.to_owned()),
+            "{text}"
+        );
+    }
+    for text in other {
+        let written = Decimal::parse(text).map(|number| number.to_string());
+        assert!(
+            matches!(&written, Ok(spelling) if spelling != text),
+            "{text}"
+        );
+    }
+    for text in no_number {
+        assert!(Decimal::parse(text).is_err(), "{text}");
+    }
+    for (place, line, key, number) in places {
+        for spelling in standard {
+            let line = respelled(line, key, number, spelling);
+            let context = format!("{place}: {spelling}");
+            let read = event(&context, &line);
+            assert_eq!(encoded(&context, &read), line, "{context}");
+        }
+        for spelling in other.into_iter().chain(no_number) {
+            let line = respelled(line, key, number, spelling);
+            assert_eq!(
+                error_of(&line),
+                WireError::WrongType { field: "value" },
+                "{place}: {spelling}"
+            );
+        }
+    }
+}
+
 fn with_value(event: &Event, value: Value) -> Event {
     let mut event = event.clone();
     let EventBody::Action(action) = &mut event.body else {
