@@ -93,3 +93,44 @@ pub const LANGUAGE_KEYMAP: [(&str, EditorAction); 4] = [
     ("f8", EditorAction::NextDiagnostic),
     ("shift-f8", EditorAction::PreviousDiagnostic),
 ];
+
+/// The menu the widget shows: the owner's menu as given, the generation of the `set_menu`
+/// call that showed it, the anchor as it follows typed text (28.6), and the active item.
+pub(super) struct Shown {
+    pub menu: EditorMenu,
+    pub generation: u64,
+    pub anchor: usize,
+    pub active: usize,
+}
+
+impl Shown {
+    /// The rows of the list: the items, and the line [`MENU_LEFT_OUT`] when the owner left
+    /// items out.
+    pub fn rows(&self) -> usize {
+        self.menu.items.len() + usize::from(self.menu.left_out > 0)
+    }
+
+    /// The active item after `action` (`Next` and `Previous` wrap at the ends, [출발점]);
+    /// `None` for `Accept` and `Dismiss`.
+    pub fn moved(&self, action: MenuAction) -> Option<usize> {
+        let count = self.menu.items.len();
+        match action {
+            MenuAction::Next => Some((self.active + 1) % count),
+            MenuAction::Previous => Some((self.active + count - 1) % count),
+            MenuAction::First => Some(0),
+            MenuAction::Last => Some(count - 1),
+            MenuAction::Accept | MenuAction::Dismiss => None,
+        }
+    }
+}
+
+/// Whether a typed text asks the owner for completions (28.6, OD-8, [출발점]): one scalar
+/// that is a word character of the kit (46.5: alphanumeric or `_`) or `.`, `=`, `$`. The
+/// widget knows no language: the set is the kit's, and the owner decides whether to answer.
+pub(super) fn is_trigger(text: &str) -> bool {
+    let mut chars = text.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) => c.is_alphanumeric() || matches!(c, '_' | '.' | '=' | '$'),
+        _ => false,
+    }
+}

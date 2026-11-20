@@ -32,7 +32,8 @@ pub const TAB_CLOSE_TOOLTIP: &str = "닫기";
 /// Why the selection changed, so that a host can tell a click from strip navigation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TabSelectCause {
-    /// A click on a tab. Focus is on the strip.
+    /// A click on a tab. Focus is on the strip. Also a click on the tab that was selected
+    /// already, with `changed: false`.
     Pointer,
     /// `left`, `right`, `home` or `end` in the strip. Focus is on the strip.
     Keyboard,
@@ -314,11 +315,14 @@ impl TabBar {
         if cause != TabSelectCause::Paging {
             window.focus(&self.focus, cx);
         }
-        if changed {
+        // A press on the tab that is selected already says so (contract 28, `hbs_ui.md`
+        // 28.11): the host gives focus to that tab's view. Keys, paging and `select` emit only
+        // on a change.
+        if changed || cause == TabSelectCause::Pointer {
             cx.emit(TabSelected {
                 index,
                 cause,
-                changed: true,
+                changed,
             });
         }
         cx.notify();

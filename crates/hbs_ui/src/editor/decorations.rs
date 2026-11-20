@@ -8,6 +8,7 @@
 //! its painted rows by position, as it finds the find matches, also when a mark starts far
 //! above the viewport and is longer than it.
 use super::EditorError;
+use crate::{StatusTone, icons::Icon, theme::Token};
 use gpui::SharedString;
 use std::{ops::Range, sync::Arc};
 
@@ -108,6 +109,9 @@ pub struct Decorations {
     tokens: Arc<[TokenSpan]>,
     marks: Arc<[Mark]>,
     segments: Arc<[MarkSegment]>,
+    /// The start of the row each segment lies in, in the order of `segments`: a frame finds
+    /// the first segment of a row by position without the rows of the text.
+    segment_rows: Arc<[usize]>,
     stale: bool,
 }
 
@@ -173,17 +177,24 @@ impl Decorations {
             for row in touched_rows(&rows, &mark.range) {
                 let row_start = rows.get(row).copied().unwrap_or(text.len());
                 let row_end = rows.get(row + 1).copied().unwrap_or(text.len());
-                segments.push(MarkSegment {
-                    mark: index,
-                    range: mark.range.start.max(row_start)..mark.range.end.min(row_end),
-                });
+                segments.push((
+                    row_start,
+                    MarkSegment {
+                        mark: index,
+                        range: mark.range.start.max(row_start)..mark.range.end.min(row_end),
+                    },
+                ));
             }
         }
-        segments.sort_by_key(|segment| (segment.range.start, segment.mark));
+        segments.sort_by_key(|(_, segment)| (segment.range.start, segment.mark));
+        let segment_rows: Arc<[usize]> = segments.iter().map(|(row, _)| *row).collect();
+        let segments: Arc<[MarkSegment]> =
+            segments.into_iter().map(|(_, segment)| segment).collect();
         Ok(Decorations {
             tokens: tokens.into(),
             marks: marks.into(),
-            segments: segments.into(),
+            segments,
+            segment_rows,
             stale,
         })
     }
@@ -204,6 +215,64 @@ impl Decorations {
     /// its own (`hbs_ui.md` 28.4).
     pub fn stale(&self) -> bool {
         self.stale
+    }
+
+    /// The index of the first segment that may hold a byte or a place at or after `at`: the
+    /// first segment of the row of the last segment that starts before `at` (a segment of an
+    /// earlier row ends before `at`). A frame starts there and looks at the rows it paints.
+    pub(super) fn segments_from(&self, at: usize) -> usize {
+        let before = self
+            .segments
+            .partition_point(|segment| segment.range.start < at);
+        let Some(last) = before.checked_sub(1) else {
+            return 0;
+        };
+        let row = self.segment_rows[last];
+        self.segment_rows[..before].partition_point(|&start| start < row)
+    }
+}
+
+/// The theme token a token kind is painted in (`hbs_ui.md` 28.4; `ux.md` 9, "구문 색"): the One
+/// theme's `syntax` key of the same meaning.
+pub(super) fn kind_token(kind: TokenKind) -> Token {
+    match kind {
+        TokenKind::Keyword => Token::SyntaxKeyword,
+        TokenKind::Name => Token::SyntaxVariable,
+        TokenKind::Command => Token::SyntaxFunction,
+        TokenKind::Literal => Token::SyntaxNumber,
+        TokenKind::Text => Token::SyntaxString,
+        TokenKind::Comment => Token::SyntaxComment,
+    }
+}
+
+/// The status token of a mark's underline and of its strip label (`hbs_ui.md` 28.4; `ux.md`
+/// 9, the status tokens): the token of the same name.
+pub(super) fn style_token(style: MarkStyle) -> Token {
+    match style {
+        MarkStyle::Error => Token::Error,
+        MarkStyle::Warning => Token::Warning,
+        MarkStyle::Info => Token::Info,
+        MarkStyle::Hint => Token::Hint,
+    }
+}
+
+/// The icon of a mark style in the strip (`hbs_ui.md` 28.4, [출발점]): `Info` and `Hint` share
+/// an icon and differ by their word.
+pub(super) fn style_icon(style: MarkStyle) -> Icon {
+    match style {
+        MarkStyle::Error => Icon::Error,
+        MarkStyle::Warning => Icon::Warning,
+        MarkStyle::Info | MarkStyle::Hint => Icon::Info,
+    }
+}
+
+/// The tone of the kit's status label for a mark style.
+pub(super) fn style_tone(style: MarkStyle) -> StatusTone {
+    match style {
+        MarkStyle::Error => StatusTone::Error,
+        MarkStyle::Warning => StatusTone::Warning,
+        MarkStyle::Info => StatusTone::Info,
+        MarkStyle::Hint => StatusTone::Hint,
     }
 }
 
