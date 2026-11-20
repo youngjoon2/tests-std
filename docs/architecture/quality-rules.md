@@ -56,6 +56,19 @@ ID는 다시 쓰지 않는다. 없앤 ID는 14장에 있다.
 | 8 | 내용 글꼴 크기 | 정수 px | 15 | 즉시 |
 | 9 | Codex의 CLI 실행 파일 경로 | 파일 경로(네이티브 exe) | 3과 같다 | 2와 같다 |
 
+설정 파일(로밍 폴더의 `settings.toml`)에서 설정마다의 키는 아래와 같다. 뿌리 키 하나가 설정 하나이고, 위 표의 번호로 짝짓는다. 이름은 계약 27이 정했고(`hbs_workspace.md` 27.7의 13, `SETTING_KEYS`) 주도 세션이 받아들였다(꾸러미 S2-CG의 결정 11절). 같은 이름이 `ux.md` 11절에 있다. 이 여덟 밖의 뿌리 키는 설정이 아니라 모르는 키다: 지우지 않고 보존하며 "이 버전이 모르는 설정"으로 보인다(ST-6, `ux.md` 11절).
+
+| 파일의 키 | 설정(위 표의 번호) |
+|---|---|
+| `claude_path` | 2 |
+| `codex_node_path` | 3 |
+| `codex_entry_path` | 4 |
+| `copilot_path` | 5 |
+| `theme_mode` | 6. 값은 낱말 `system`, `light`, `dark` |
+| `ui_font_size` | 7 |
+| `content_font_size` | 8 |
+| `codex_cli_path` | 9 |
+
 설정 규칙과 에이전트 경로의 결정은 [ADR 0022](../adr/0022-carried-over-decisions.md)(이어받는 결정)의 6과 7에 있다. 두지 않는 Zed 설정과 이유는 Zed 기준 참고서([zed-reference.md](../spec/zed-reference.md)) 3.4절과 3.5절에 있다.
 
 | ID | 규칙 | 확인 |
