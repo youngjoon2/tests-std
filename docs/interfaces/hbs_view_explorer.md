@@ -5,7 +5,7 @@
 - 크레이트: `hbs_view_explorer`. UI 계층의 뷰다(설계 11장, `tools/policy/layers.json`의 `sets.views`). 일반 의존은 `gpui`, `hbs_ui`, `hbs_workspace`다. 시험에서만 `gpui`의 `test-support`, `hbs_ui`와 `hbs_workspace`의 `fixtures`, `hbs_testkit`을 쓴다. 자기 `fixtures` 기능은 없다(49.12). 새 외부 크레이트는 없다.
 - 하는 일: 연 폴더를 트리로 보인다. 테스트 파일은 펼쳐 그 테스트를 보이고, 테스트의 `tags`로 거른다. 행을 활성으로 하면 작업공간의 `Navigator`에 "위치로 가기"를 요청한다.
 - 하지 않는 일: 아무것도 열지 않는다(문서를 여는 것은 조립이다). 등록하지 않고, 셸의 항목과 다른 뷰를 부르지 않는다(계획 G-8). 폴더를 훑거나 파일을 읽지 않는다(`hbs_workspace::Project`의 일이다). 파일을 조작하지 않는다(49.11).
-- 상태: 꾸러미 S2-CGc1(계약 49의 행 c1)이 표면, 값 타입, 행 원천, 문구, 시험 틀을 썼다. 무엇이 동작하고 무엇이 단계 표지인지는 49.9절에 있다. 본문은 꾸러미 S2-G5가 쓴다. S2-G5는 `hbs_workspace` 행 a2(꾸러미 S2-CGb2)와 그 본문(S2-G3b)이 병합된 뒤에 시작한다: 테스트 파일의 행, 거르기, 저장 안 된 파일의 메모가 그 행의 테스트 색인과 저장 안 된 항목을 읽는다.
+- 상태: 구현되었다. 꾸러미 S2-CGc1(계약 49의 행 c1)이 표면, 값 타입, 행 원천, 문구, 시험 틀을 썼고, 꾸러미 S2-G5가 `visible_rows`와 뷰의 본문을 쓰고 단계 표지(`ExplorerError::NotInThisStage`)를 지웠다(49.9). 이 크레이트에 `NotInThisStage`가 없다. 테스트 파일의 행, 거르기, 저장 안 된 파일의 메모는 `hbs_workspace` 행 a2(꾸러미 S2-CGb2)의 테스트 색인과 저장 안 된 항목을 읽는다. S2-G5가 계약의 글이 고르지 않은 자리에서 고른 읽기는 49.14절이다.
 
 ## 49.1 근거와 구현의 자리
 
@@ -68,7 +68,6 @@ pub enum ExplorerState { NoFolder, Scanning, Ready, Failed }   // + Copy
 impl ExplorerState { pub fn of(state: &ProjectState) -> Self; }
 pub struct ExplorerFrame { pub state: ExplorerState, pub message: Option<SharedString>, pub filter: SharedString,
     pub generation: Option<u64>, pub rows: Arc<[ExplorerRow]>, pub builds: u64, pub dropped: u64, pub tree: Option<TreeFrame> }
-pub enum ExplorerError { NotInThisStage }                      // + Copy, Display, Error. S2-G5가 지운다
 pub enum ExplorerEvent { FilterRejected(SharedString), RenderFailed(SharedString) }
 pub struct ExplorerView { /* 비공개 */ }                        // EventEmitter<ExplorerEvent>, Focusable, Render
 impl ExplorerView {
@@ -129,11 +128,11 @@ pub fn create_explorer(services: ExplorerServices, appearance: Entity<UiAppearan
 | `EXPLORER_NOTE_SEPARATOR` | ` · ` | 한 행의 메모 둘 사이 | [출발점](셸이 한 줄에 두 사실을 잇는 꼴) |
 
 - 이 문구는 메시지이고 `저장 안 됨`과 `쓸 수 없음` 말고는 상태 라벨이 아니다(`ux.md` 3).
-- 단계 표지의 글 `이 단계에 없음`은 `ExplorerError::NotInThisStage`의 `Display`이고 S2-G5가 지운다.
+- 행 c1의 단계 표지 `ExplorerError::NotInThisStage`(글 `이 단계에 없음`)는 S2-G5가 지웠다.
 
 ### 49.4.2 메모 함수
 
-`hbs_workspace`의 실패 값에는 `Display`가 없다(`hbs_workspace.md` 27.2). 그 글은 이 크레이트가 짓는다. 셋 다 동작한다(49.9).
+`hbs_workspace`의 실패 값에는 `Display`가 없다(`hbs_workspace.md` 27.2). 그 글은 이 크레이트가 짓는다. 셋 다 동작한다(49.9). 줄 길이의 줄은 계약 27 행 a2의 갈래이고 그 원인 낱말은 S2-CG 결정 21절의 5다(S2-G5가 더했다).
 
 | 함수와 값 | 글 |
 |---|---|
@@ -143,12 +142,14 @@ pub fn create_explorer(services: ExplorerServices, appearance: Entity<UiAppearan
 | `open_error_note(Io(f))` | `failure_note(f)` |
 | `open_error_note(InvalidUtf8 { .. })` | `쓸 수 없음(UTF-8이 아님)` |
 | `open_error_note(TooLarge { bytes, limit })` | `쓸 수 없음(한도를 넘음: {bytes}바이트, 한도 {limit}바이트)` |
+| `open_error_note(LineTooLong { line, bytes, limit })` | `쓸 수 없음(줄이 너무 긺: {line}줄 {bytes}바이트, 한도 {limit}바이트)` |
 | `open_error_note(NotAbsolute)` | `쓸 수 없음(절대 경로가 아님)` |
-| `open_error_note(이 판이 모르는 갈래)` | `쓸 수 없음(이 버전이 모르는 값: {그 값의 Debug 글})`(FB-2) |
+| `open_error_note(이 판이 모르는 갈래)` | `쓸 수 없음(이 버전이 모르는 값 {그 값의 Debug 글})`(FB-2, `ux.md` 3의 한 꼴: 빈칸 하나, 쌍점 없음. S2-CG 결정 13절) |
+| `open_error_note(Buffer(e))` | 이 판이 모르는 갈래의 줄과 같다: `쓸 수 없음(이 버전이 모르는 값 Buffer(..))`(49.14의 읽기 2) |
 
 - 시스템의 글(`IoFailure::message`)은 원인으로 보이고 뜻을 읽지 않는다(`hbs_workspace.md` 2절, ER-2, WU-10).
-- 꼴 `이유: 자세히`의 `: `와 `바이트`, `한도`의 낱말은 [출발점]이다.
-- 이 판이 모르는 갈래의 줄은 시험하지 않는다: `OpenError`는 `#[non_exhaustive]`이고 지금 판의 갈래는 모두 위의 줄에 있어, 시험이 그런 값을 지을 수 없다.
+- 꼴 `이유: 자세히`의 `: `와 `바이트`, `한도`의 낱말은 [출발점]이다. `줄이 너무 긺`과 `줄`은 결정 21절의 5다. 이 글은 49.4.1의 상수가 아니라 메모 함수가 짓는 글이다(49.14의 읽기 3).
+- 이 판이 모르는 갈래의 줄은 시험하지 않는다: `OpenError`는 `#[non_exhaustive]`이고, 지금 판의 갈래 가운데 그 줄로 가는 `Buffer`는 `hbs_text::EditError`를 싣는데 이 크레이트의 시험은 `hbs_text`에 의존하지 않아 그 값을 지을 수 없다.
 
 ### 49.4.3 아이콘 [출발점]
 
@@ -232,7 +233,7 @@ S2-CG 결정 8절(OD-46 (b))과 10절의 요청 1이 계획 7.2의 5를 바꾼 �
 
 ## 49.9 이 단계의 자리와 S2-G5의 몫
 
-행 c1의 자리는 계획 G-1의 단계 표지 `ExplorerError::NotInThisStage`다. S2-G5가 본문을 쓰고 그 갈래와 열거를 지운다. 단계 표지를 보는 시험은 S2-G5의 `tests/explorer/`에만 둔다(결정 9절).
+행 c1의 자리는 계획 G-1의 단계 표지 `ExplorerError::NotInThisStage`였다. S2-G5가 본문을 쓰고 그 갈래와 열거를 지웠다. 단계 표지를 보던 시험은 없었고(결정 9절: 그 시험은 `tests/explorer/`에만 둔다), `tests/explorer/`는 새 동작의 시험이다(49.12).
 
 | 표면 | 행 c1의 본문 | S2-G5 |
 |---|---|---|
@@ -240,15 +241,16 @@ S2-CG 결정 8절(OD-46 (b))과 10절의 요청 1이 계획 7.2의 5를 바꾼 �
 | `ExpandedSet`, `TagFilter` | 동작한다 | - |
 | `ExplorerSource`와 그 `TreeSource` | 동작한다 | - |
 | `ExplorerState::of`, `ExplorerServices`, `ExplorerFrame`, `ExplorerEvent` | 동작한다 | - |
-| `visible_rows` | 표지: `Issue` 행 하나, 이름은 `이 단계에 없음` | 49.3~49.5 |
-| `ExplorerView::new`, `create_explorer` | 동작한다: 칸과 트리를 가진 한가한 뷰, 프로젝트의 지금 상태 | 구독(49.7의 2), 칸과 트리의 사건 |
-| `set_tag_filter`, `set_project_state` | 값을 쥔다(기록의 `filter`, `state`). 행은 만들지 않는다 | 49.6의 만들기 |
-| `frame` | 동작한다: 쥔 값. `message`는 `None`, 행은 없음, `tree`는 `None` | 49.7의 4 |
+| `visible_rows` | 표지: `Issue` 행 하나, 이름은 `이 단계에 없음` | 동작한다: 49.3~49.5 |
+| `ExplorerView::new`, `create_explorer` | 동작한다: 칸과 트리를 가진 한가한 뷰, 프로젝트의 지금 상태 | 동작한다: 구독(49.7의 2), 칸과 트리의 사건 |
+| `set_tag_filter`, `set_project_state` | 값을 쥔다(기록의 `filter`, `state`). 행은 만들지 않는다 | 동작한다: 49.6의 만들기 |
+| `frame` | 동작한다: 쥔 값. `message`는 `None`, 행은 없음, `tree`는 `None` | 동작한다: 49.7의 4 |
 | `Focusable`, `filter_focus_handle` | 동작한다 | - |
-| `render` | 표지: `이 단계에 없음`의 글 하나 | 49.7의 3 |
+| `render` | 표지: `이 단계에 없음`의 글 하나 | 동작한다: 49.7의 3 |
+| `ExplorerError` | 단계 표지 `NotInThisStage` 하나 | 지웠다(열거째) |
 
 - 행 a2(S2-CGb2)가 들이는 이름(`FileKind`, `FileIndex`, `TestEntry`, `Tags`, `ProjectSnapshot::kind`, `index`, `unsaved`)은 이 행에서 부를 수 없다. 그래서 `ExplorerRowKind::File`은 파일 종류를 싣지 않고(계획 7.2의 스케치는 `File(FileKind)`), 종류는 `entry`로 스냅샷에 묻는다(49.13의 다른 곳 1).
-- S2-G5가 고치는 것은 `src/*.rs`와 `tests/explorer/**`뿐이다(계획 10.2). 이 문서, `tests/hbs_view_explorer.rs`, `tests/support/**`, `tests/surface/**`는 고치지 않는다.
+- S2-G5가 고친 것은 `src/*.rs`, `tests/explorer/**`(계획 10.2), 그리고 이 문서의 단계 줄과 읽기(49.14, S2-C 결정 17절을 G 차선에도)다. `tests/hbs_view_explorer.rs`, `tests/support/**`, `tests/surface/**`는 고치지 않았다.
 
 ## 49.10 보장, 호출자의 의무, 가정하면 안 되는 것
 
@@ -277,7 +279,6 @@ S2-CG 결정 8절(OD-46 (b))과 10절의 요청 1이 계획 7.2의 5를 바꾼 �
 - 테스트 행이 저장 안 된 편집을 따른다(저장된 바이트다).
 - 탐색이 스스로 새로 고친다(파일 감시가 없다. `프로젝트: 새로 고침` 뒤에 보인다). 펼침이 다음 시작에 남는다.
 - 탐색이 문서를 연다. `set_tag_filter`가 칸의 글을 바꾼다.
-- `visible_rows`의 표지 값(S2-G5 앞)에 기댄다.
 
 ## 49.11 Zed의 본보기와 차이
 
@@ -343,3 +344,17 @@ S2-CG 결정 8절(OD-46 (b))과 10절의 요청 1이 계획 7.2의 5를 바꾼 �
 
 1. 행 a2(S2-CGb2)가 탐색이 읽을 이름을 넘겨주는지: `ProjectSnapshot::kind`가 돌려주는 `FileKind`를 `hbs_workspace`에서 부를 수 있어야 한다(뷰는 `hbs_files`에 의존할 수 없다, `layers.json`). 계획 4.2의 "FileKind = re-export of hbs_files::FileKind"가 그것이다.
 2. 위 읽기 1~9.
+
+## 49.14 S2-G5의 읽기
+
+꾸러미 S2-G5가 본문을 쓰며 계약의 글이 고르지 않은 자리에서 고른 것이다. 주도 세션이 받아들이거나 고친다.
+
+1. **거르는 동안 문제가 있는 폴더는 접힌 채다**(`Folder { expanded: false }`). 49.5의 3은 그 폴더가 남는다고만 적는다. 그 안의 것은 하나도 보이지 않으므로 펼친 모양으로 그리지 않는다. 링크는 잎이다. 남는 행의 위 폴더는 49.5의 3대로 펼친 채다.
+2. **`OpenError::Buffer`의 메모는 이 판이 모르는 갈래의 꼴이다.** 결정 21절의 5는 `Buffer(EditError::Exhausted)`를 `버퍼에 남은 번호가 없음`으로 적는다. 그러나 이 크레이트는 `hbs_text`에 의존하지 않고(49 머리의 일반 의존, 매니페스트는 이 꾸러미의 범위 밖이다) `hbs_workspace`는 `EditError`를 넘겨주지 않는다. 그래서 `Exhausted`를 다른 거절과 가를 수 없고, `Buffer`의 모든 값이 `쓸 수 없음(이 버전이 모르는 값 {OpenError의 Debug 글})`이다(값은 숨지 않는다). 색인은 여는 규칙으로 읽으므로 `Buffer`를 주지 않는다(`hbs_workspace.md` 27.19: 다시 읽기만 그 갈래로 답한다). 그래서 탐색의 행에는 이 메모가 나오지 않는다. 글을 결정대로 하려면 `hbs_view_explorer`의 매니페스트에 `hbs_text`(`layers.json`의 `@pure_data`가 허락한다)를 더하거나 `hbs_workspace`가 `EditError`를 넘겨주어야 한다.
+3. **줄 길이의 낱말은 49.4.1의 상수가 아니다.** 49.4.1의 표는 상수 열여덟 개이고 `tests/surface/strings.rs`가 그 수를 센다. `줄이 너무 긺`과 `줄`은 `바이트`, `한도`처럼 메모 함수가 짓는 글의 낱말이고 49.4.2의 표가 싣는다.
+4. **"거르기가 바뀜"은 거르기의 이름이 바뀐 것이다**(`TagFilter`의 값). 같은 이름을 주는 다른 글(`smoke` 뒤의 `smoke `)은 기록의 `filter`만 바꾸고 만들기를 시작하지 않는다.
+5. **낡은 만들기의 견줌.** 끝난 만들기는 보이는 스냅샷이 같은 `Arc`이고 펼침과 거르기가 같은 값일 때 원천을 준다(49.6의 5의 "그 셋이 아직 그 값일 때"). 그래서 거르기가 `A`에서 `B`로 갔다가 `A`로 돌아오면 첫 만들기도 준다(같은 행이다). `B`의 만들기만 버린다.
+6. **사건의 행은 트리의 지금 원천을 지은 스냅샷에서 읽는다.** 펼침 요청의 경로와 활성의 경로와 테스트의 이름은 트리가 그린 원천의 스냅샷에서 찾는다. 새 스냅샷의 만들기가 아직 도는 동안의 사건이 새 스냅샷의 같은 번호의 다른 항목을 가리키지 않는다.
+7. **전경에서 풀지 않는 것.** 앞 원천(49.6의 6)과 함께, 버린 만들기의 원천, 끝난 만들기가 쥔 스냅샷과 펼침의 손잡이, 바뀐 프로젝트 상태도 배경 실행기에서 놓는다. 손으로 지은 5만 항목의 스냅샷처럼 그 손잡이가 마지막일 수 있다.
+8. **배치의 값** [출발점]. 패널의 바깥 여백은 키트의 `padding`, 칸과 상태 줄과 트리 사이는 `space`, 배경은 `panel.background`, 글은 UI 글꼴 크기, 상태 줄의 글은 `text.muted`다. 소유자 화면 확인표 1이 본다(49.7의 3).
+9. **거르는 동안 테스트가 없는 테스트 파일**(`Tests([])`)은 보이지 않는다: 맞는 테스트도 모르는 테스트도 없다. 거르지 않을 때는 49.13의 읽기 7대로 잎이다.

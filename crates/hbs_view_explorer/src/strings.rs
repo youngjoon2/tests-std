@@ -80,11 +80,16 @@ pub fn issue_note(issue: &EntryIssue) -> SharedString {
     }
 }
 
+/// The cause word of `OpenError::LineTooLong` (S2-CG decisions 21 item 5, in the form of
+/// `ux.md` 1's "문서를 열지 못함"); the line, its length and the bound follow it.
+const LINE_TOO_LONG: &str = "줄이 너무 긺";
+
 /// The note of a test file whose saved bytes could not be read into the test index:
 /// `쓸 수 없음(읽지 못함: …)`, `쓸 수 없음(UTF-8이 아님)`,
-/// `쓸 수 없음(한도를 넘음: <size>바이트, 한도 <bound>바이트)`, `쓸 수 없음(절대 경로가 아님)`,
-/// and for a variant this version does not know `쓸 수 없음(이 버전이 모르는 값: <its
-/// spelling>)` (FB-2).
+/// `쓸 수 없음(한도를 넘음: <size>바이트, 한도 <bound>바이트)`,
+/// `쓸 수 없음(줄이 너무 긺: <line>줄 <length>바이트, 한도 <bound>바이트)`,
+/// `쓸 수 없음(절대 경로가 아님)`, and for a value this version does not know
+/// `쓸 수 없음(이 버전이 모르는 값 <its Debug text>)` (FB-2, the one form of `ux.md` 3).
 pub fn open_error_note(error: &OpenError) -> SharedString {
     match error {
         OpenError::Io(failure) => failure_note(failure),
@@ -93,7 +98,13 @@ pub fn open_error_note(error: &OpenError) -> SharedString {
             EXPLORER_TOO_LARGE,
             Some(&format!("{bytes}바이트, 한도 {limit}바이트")),
         ),
+        OpenError::LineTooLong { line, bytes, limit } => unavailable(
+            LINE_TOO_LONG,
+            Some(&format!("{line}줄 {bytes}바이트, 한도 {limit}바이트")),
+        ),
         OpenError::NotAbsolute => unavailable(EXPLORER_NOT_ABSOLUTE, None),
-        other => unavailable(EXPLORER_UNKNOWN_VALUE, Some(&format!("{other:?}"))),
+        // `OpenError::Buffer` is here too: this crate cannot name `hbs_text::EditError`, so it
+        // cannot tell `Exhausted` from the other refusals (49.14 reading 2).
+        other => format!("{EXPLORER_UNAVAILABLE}({EXPLORER_UNKNOWN_VALUE} {other:?})").into(),
     }
 }

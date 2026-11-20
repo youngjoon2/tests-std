@@ -1,0 +1,515 @@
+//! `visible_rows` (`hbs_view_explorer.md` 49.3 to 49.5, case list "행" and "모르는 것과 문제"):
+//! the invented project of contract 27 under three expansion sets and the filters, snapshots
+//! built by hand with every entry whose content is not known, and files the index cannot read
+//! or whose tags are not known. Each list is written by hand: order, depth, label, kind, note
+//! and icon.
+
+use std::fs::{File, OpenOptions};
+use std::io::ErrorKind;
+use std::os::windows::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use gpui::TestAppContext;
+use hbs_ui::icons::Icon;
+use hbs_view_explorer::{
+    EXPLORER_TRUNCATED, ExpandedSet, ExplorerRow, ExplorerRowKind, TagFilter, visible_rows,
+};
+use hbs_workspace::fixtures::{NOT_UTF8, doc_over_limit};
+use hbs_workspace::{
+    EntryIssue, EntryKind, FileIndex, IoFailure, OpenError, ProjectEntry, ProjectSnapshot,
+    ScanState,
+};
+
+use super::{assert_entries, file, folder, labels, project, ready, row, test_row};
+use crate::support::{ExplorerHarness, Scratch};
+
+/// The expansion set of the relative `paths`.
+fn expanded(paths: &[&str]) -> ExpandedSet {
+    let mut set = ExpandedSet::new();
+    for path in paths {
+        set.insert(Arc::from(Path::new(path)));
+    }
+    set
+}
+
+fn rows(snapshot: &ProjectSnapshot, set: &ExpandedSet, filter: &str) -> Vec<ExplorerRow> {
+    visible_rows(snapshot, set, &TagFilter::new(filter))
+}
+
+/// The rows of the invented project with `tests`, `tests\전원 시험` and its test file
+/// expanded.
+fn power_open() -> Vec<ExplorerRow> {
+    vec![
+        folder(0, 0, "drafts", false),
+        folder(1, 0, "tests", true),
+        folder(2, 1, "전원 시험", true),
+        file(3, 2, "power cycle.hbt", Some(true), None),
+        test_row(3, 0, 3, "전원 껐다 켜기", Some("smoke power")),
+        file(4, 1, "boot.hbt", Some(false), None),
+        file(5, 0, "README.md", None, None),
+    ]
+}
+
+/// What the filter `smoke` keeps of the invented project: the one test that has the tag, its
+/// file and the folders above it, all expanded.
+fn smoke() -> Vec<ExplorerRow> {
+    vec![
+        folder(1, 0, "tests", true),
+        folder(2, 1, "전원 시험", true),
+        file(3, 2, "power cycle.hbt", Some(true), None),
+        test_row(3, 0, 3, "전원 껐다 켜기", Some("smoke power")),
+    ]
+}
+
+#[gpui::test]
+fn the_invented_project_shows_the_rows_of_each_expansion(cx: &mut TestAppContext) {
+    let (_h, scratch, snapshot) = project("explorer-rows-project", cx);
+    // Nothing expanded: the entries at depth 0; the empty folder can be expanded, the file
+    // that is no test is a leaf without a note.
+    assert_eq!(
+        rows(&snapshot, &ExpandedSet::new(), ""),
+        [
+            folder(0, 0, "drafts", false),
+            folder(1, 0, "tests", false),
+            file(5, 0, "README.md", None, None),
+        ]
+    );
+    // `tests`: its folder and its test file, which can be expanded to its one test.
+    assert_eq!(
+        rows(&snapshot, &expanded(&["tests"]), ""),
+        [
+            folder(0, 0, "drafts", false),
+            folder(1, 0, "tests", true),
+            folder(2, 1, "전원 시험", false),
+            file(4, 1, "boot.hbt", Some(false), None),
+            file(5, 0, "README.md", None, None),
+        ]
+    );
+    // `tests`, `tests\전원 시험` and its test file: the test with its title and its tags.
+    let power = [
+        "tests",
+        r"tests\전원 시험",
+        r"tests\전원 시험\power cycle.hbt",
+    ];
+    assert_eq!(rows(&snapshot, &expanded(&power), ""), power_open());
+    // The test without `id` and `tags`: its title, no note.
+    let all = [
+        "tests",
+        r"tests\전원 시험",
+        r"tests\전원 시험\power cycle.hbt",
+        r"tests\boot.hbt",
+    ];
+    let mut with_boot = power_open();
+    with_boot[5] = file(4, 1, "boot.hbt", Some(true), None);
+    with_boot.insert(6, test_row(4, 0, 2, "전원 켜기", None));
+    assert_eq!(rows(&snapshot, &expanded(&all), ""), with_boot);
+    // An expanded entry under a collapsed folder stays hidden, and an empty folder expanded
+    // shows nothing under it.
+    assert_eq!(
+        rows(
+            &snapshot,
+            &expanded(&["drafts", r"tests\전원 시험", r"tests\boot.hbt"]),
+            ""
+        ),
+        [
+            folder(0, 0, "drafts", true),
+            folder(1, 0, "tests", false),
+            file(5, 0, "README.md", None, None),
+        ]
+    );
+    scratch.finish();
+}
+
+#[gpui::test]
+fn a_filter_keeps_the_tests_with_all_its_tags_their_files_and_folders(cx: &mut TestAppContext) {
+    let (_h, scratch, snapshot) = project("explorer-rows-filter", cx);
+    let all = expanded(&[
+        "drafts",
+        "tests",
+        r"tests\전원 시험",
+        r"tests\전원 시험\power cycle.hbt",
+        r"tests\boot.hbt",
+    ]);
+    for set in [ExpandedSet::new(), all.clone()] {
+        // One name, two names in either order, other white space: the same test. The
+        // expansion is not used while filtering.
+        for filter in [
+            "smoke",
+            "smoke power",
+            "power smoke",
+            " smoke\u{3000}power\t",
+        ] {
+            assert_eq!(rows(&snapshot, &set, filter), smoke(), "{filter:?}");
+        }
+        // A test must carry every name; names are compared letter for letter; a title is
+        // no tag. Nothing stays: the tree shows its empty label.
+        for filter in ["smoke slow", "Smoke", "power-cycle", "전원"] {
+            let got = rows(&snapshot, &set, filter);
+            assert!(got.is_empty(), "{filter:?}: {:?}", labels(&got));
+        }
+    }
+    scratch.finish();
+}
+
+/// A snapshot built by hand (no disk) with each entry whose content is not known: a folder
+/// that could not be listed, a folder at the depth bound, a link, test files not indexed yet,
+/// and a file that is no test.
+fn not_known(scan: ScanState) -> Arc<ProjectSnapshot> {
+    let entry = |path: &str, depth: u16, kind: EntryKind, issue: Option<EntryIssue>| ProjectEntry {
+        path: Arc::from(Path::new(path)),
+        depth,
+        kind,
+        issue,
+    };
+    let denied = IoFailure {
+        kind: ErrorKind::PermissionDenied,
+        os_code: Some(5),
+        message: "Access is denied. (os error 5)".to_owned(),
+    };
+    let entries = vec![
+        entry(
+            "a",
+            0,
+            EntryKind::Folder,
+            Some(EntryIssue::Unreadable(denied)),
+        ),
+        entry("c", 0, EntryKind::Folder, None),
+        entry(
+            r"c\deep",
+            1,
+            EntryKind::Folder,
+            Some(EntryIssue::TooDeep { limit: 1 }),
+        ),
+        entry(r"c\x.hbt", 1, EntryKind::File, None),
+        entry("링크", 0, EntryKind::Link, None),
+        entry("x.hbt", 0, EntryKind::File, None),
+        entry("y.txt", 0, EntryKind::File, None),
+    ];
+    Arc::new(
+        ProjectSnapshot::new(
+            Arc::from(Path::new(r"C:\hbs-fixture\모름")),
+            3,
+            entries,
+            scan,
+        )
+        .unwrap(),
+    )
+}
+
+const DENIED: &str = "쓸 수 없음(읽지 못함: Access is denied. (os error 5))";
+const TOO_DEEP: &str = "쓸 수 없음(깊이 한도를 넘음: 1)";
+
+fn unreadable_folder(expanded: bool) -> ExplorerRow {
+    row(
+        Some(0),
+        None,
+        0,
+        "a",
+        ExplorerRowKind::Folder { expanded },
+        Some(DENIED),
+        Some(Icon::Warning),
+    )
+}
+
+fn deep_folder(expanded: bool) -> ExplorerRow {
+    row(
+        Some(2),
+        None,
+        1,
+        "deep",
+        ExplorerRowKind::Folder { expanded },
+        Some(TOO_DEEP),
+        Some(Icon::Warning),
+    )
+}
+
+fn link() -> ExplorerRow {
+    row(
+        Some(4),
+        None,
+        0,
+        "링크",
+        ExplorerRowKind::Link,
+        Some("링크"),
+        Some(Icon::Link),
+    )
+}
+
+#[test]
+fn entries_whose_content_is_not_known_stay_with_their_words() {
+    let snapshot = not_known(ScanState::Complete);
+    // Nothing expanded. A link is a leaf; a test file whose tests are not listed yet is a
+    // leaf that says so; a file that is no test has no note.
+    assert_eq!(
+        rows(&snapshot, &ExpandedSet::new(), ""),
+        [
+            unreadable_folder(false),
+            folder(1, 0, "c", false),
+            link(),
+            file(5, 0, "x.hbt", None, Some("찾는 중")),
+            file(6, 0, "y.txt", None, None),
+        ]
+    );
+    // A folder with an issue can be expanded; nothing is under it.
+    assert_eq!(
+        rows(&snapshot, &expanded(&["a", "c", r"c\deep"]), ""),
+        [
+            unreadable_folder(true),
+            folder(1, 0, "c", true),
+            deep_folder(true),
+            file(3, 1, "x.hbt", None, Some("찾는 중")),
+            link(),
+            file(5, 0, "x.hbt", None, Some("찾는 중")),
+            file(6, 0, "y.txt", None, None),
+        ]
+    );
+}
+
+#[test]
+fn entries_whose_content_is_not_known_stay_while_filtering() {
+    let snapshot = not_known(ScanState::Complete);
+    // Whatever the filter: the folders with an issue (collapsed) and the link stay, the
+    // test files not indexed stay as leaves, and the folder above them is out expanded; the
+    // file that is no test goes.
+    let kept = vec![
+        unreadable_folder(false),
+        folder(1, 0, "c", true),
+        deep_folder(false),
+        file(3, 1, "x.hbt", None, Some("찾는 중")),
+        link(),
+        file(5, 0, "x.hbt", None, Some("찾는 중")),
+    ];
+    for set in [ExpandedSet::new(), expanded(&["a", "c", r"c\deep"])] {
+        for filter in ["smoke", "smoke power", "없는태그"] {
+            assert_eq!(rows(&snapshot, &set, filter), kept, "{filter:?}");
+        }
+    }
+}
+
+#[test]
+fn a_truncated_scan_says_so_in_its_first_row() {
+    let snapshot = not_known(ScanState::Truncated { limit: 7 });
+    let truncated = row(
+        None,
+        None,
+        0,
+        EXPLORER_TRUNCATED,
+        ExplorerRowKind::Issue,
+        None,
+        Some(Icon::Warning),
+    );
+    let complete = not_known(ScanState::Complete);
+    for (set, filter) in [
+        (ExpandedSet::new(), ""),
+        (expanded(&["a", "c"]), ""),
+        (ExpandedSet::new(), "smoke"),
+    ] {
+        let mut want = vec![truncated.clone()];
+        want.extend(rows(&complete, &set, filter));
+        assert_eq!(rows(&snapshot, &set, filter), want, "{filter:?}");
+    }
+    // A truncated scan of nothing still says so.
+    let empty = ProjectSnapshot::new(
+        Arc::from(Path::new(r"C:\hbs-fixture\모름")),
+        4,
+        Vec::new(),
+        ScanState::Truncated { limit: 0 },
+    )
+    .unwrap();
+    assert_eq!(
+        rows(&empty, &ExpandedSet::new(), ""),
+        std::slice::from_ref(&truncated)
+    );
+    assert_eq!(rows(&empty, &ExpandedSet::new(), "smoke"), [truncated]);
+}
+
+/// Holds the file at `path` open, shared with nobody, so that the index cannot read it.
+fn lock(path: &Path) -> File {
+    match OpenOptions::new().read(true).share_mode(0).open(path) {
+        Ok(file) => file,
+        Err(error) => panic!("locking {} failed: {error}", path.display()),
+    }
+}
+
+/// Test files the index cannot read (one per refusal a scan can give) and test files whose
+/// tags are partly not known, scanned by a real project. The entries, checked: 0
+/// `locked.hbt`, 1 `long line.hbt`, 2 `not utf8.hbt`, 3 `too large.hbt`, 4 `깨진 태그.hbt`,
+/// 5 `섞임.hbt`. Returns the snapshot and the note of the locked file, made by hand from the
+/// system's text the index holds.
+fn unreadable(cx: &mut TestAppContext) -> (ExplorerHarness, Scratch, Arc<ProjectSnapshot>, String) {
+    let scratch = Scratch::new("explorer-rows-unreadable");
+    let locked = scratch.write(&["locked.hbt"], "test 잠김\n".as_bytes());
+    let long = ["test 긴 줄\n  # ".as_bytes(), &vec![b'a'; 65_533], b"\n"].concat();
+    scratch.write(&["long line.hbt"], &long);
+    scratch.write(&["not utf8.hbt"], NOT_UTF8);
+    scratch.write(&["too large.hbt"], &doc_over_limit());
+    scratch.write(&["깨진 태그.hbt"], "test 깨진 태그\n  tags\n".as_bytes());
+    scratch.write(
+        &["섞임.hbt"],
+        concat!(
+            "test 맞음\n",
+            "  tags smoke power\n",
+            "test 모름\n",
+            "  tags smoke\n",
+            "  frobnicate now\n",
+            "test 아님\n",
+            "  tags power\n",
+        )
+        .as_bytes(),
+    );
+    let held = lock(&locked);
+    let mut h = ExplorerHarness::new(cx);
+    h.open_folder(scratch.root()).unwrap();
+    drop(held);
+    let snapshot = ready(&mut h);
+    assert_entries(
+        &snapshot,
+        &[
+            "locked.hbt",
+            "long line.hbt",
+            "not utf8.hbt",
+            "too large.hbt",
+            "깨진 태그.hbt",
+            "섞임.hbt",
+        ],
+    );
+    let note = match snapshot.index(0) {
+        Some(FileIndex::Unreadable(OpenError::Io(failure))) => match failure.message.trim() {
+            "" => "쓸 수 없음(읽지 못함)".to_owned(),
+            text => format!("쓸 수 없음(읽지 못함: {text})"),
+        },
+        other => panic!("the locked file is {other:?}"),
+    };
+    (h, scratch, snapshot, note)
+}
+
+/// The leaf of a test file the index could not read: its reason, the warning icon.
+fn refused(entry: u32, label: &str, note: &str) -> ExplorerRow {
+    row(
+        Some(entry),
+        None,
+        0,
+        label,
+        ExplorerRowKind::File { expanded: None },
+        Some(note),
+        Some(Icon::Warning),
+    )
+}
+
+#[gpui::test]
+fn unreadable_test_files_and_unknown_tags_stay_with_their_words(cx: &mut TestAppContext) {
+    let (_h, scratch, snapshot, locked) = unreadable(cx);
+    let refusals = vec![
+        refused(0, "locked.hbt", &locked),
+        refused(
+            1,
+            "long line.hbt",
+            "쓸 수 없음(줄이 너무 긺: 2줄 65537바이트, 한도 65536바이트)",
+        ),
+        refused(2, "not utf8.hbt", "쓸 수 없음(UTF-8이 아님)"),
+        refused(
+            3,
+            "too large.hbt",
+            "쓸 수 없음(한도를 넘음: 2097153바이트, 한도 2097152바이트)",
+        ),
+    ];
+    let broken = file(4, 0, "깨진 태그.hbt", Some(true), None);
+    let broken_test = test_row(4, 0, 1, "깨진 태그", Some("태그를 읽지 못함"));
+    let mixed = file(5, 0, "섞임.hbt", Some(true), None);
+    let both = test_row(5, 0, 1, "맞음", Some("smoke power"));
+    let unknown = test_row(5, 1, 1, "모름", Some("태그를 읽지 못함"));
+    let power = test_row(5, 2, 1, "아님", Some("power"));
+
+    // No filter, both readable files expanded: every test with its tags or with the words
+    // that its tags are not known.
+    let set = expanded(&["깨진 태그.hbt", "섞임.hbt"]);
+    let mut want = refusals.clone();
+    want.extend([
+        broken.clone(),
+        broken_test.clone(),
+        mixed.clone(),
+        both.clone(),
+        unknown.clone(),
+        power.clone(),
+    ]);
+    assert_eq!(rows(&snapshot, &set, ""), want);
+
+    // While filtering, the files that could not be read stay, and a test whose tags are not
+    // known stays without counting as a match; its file stays expanded with it.
+    let cases: [(&str, Vec<ExplorerRow>); 4] = [
+        (
+            "smoke",
+            vec![
+                broken.clone(),
+                broken_test.clone(),
+                mixed.clone(),
+                both.clone(),
+                unknown.clone(),
+            ],
+        ),
+        (
+            "power smoke",
+            vec![
+                broken.clone(),
+                broken_test.clone(),
+                mixed.clone(),
+                both.clone(),
+                unknown.clone(),
+            ],
+        ),
+        (
+            "power",
+            vec![
+                broken.clone(),
+                broken_test.clone(),
+                mixed.clone(),
+                both.clone(),
+                unknown.clone(),
+                power.clone(),
+            ],
+        ),
+        (
+            "slow",
+            vec![
+                broken.clone(),
+                broken_test.clone(),
+                mixed.clone(),
+                unknown.clone(),
+            ],
+        ),
+    ];
+    for (filter, kept) in cases {
+        let mut want = refusals.clone();
+        want.extend(kept);
+        for set in [ExpandedSet::new(), set.clone()] {
+            assert_eq!(rows(&snapshot, &set, filter), want, "{filter:?}");
+        }
+    }
+    scratch.finish();
+}
+
+#[test]
+fn a_name_that_is_not_unicode_is_read_with_the_replacement_character() {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+    // `a` followed by a lone surrogate, then `.txt`: not Unicode.
+    let name = OsString::from_wide(&[0x61, 0xD800, 0x2E, 0x74, 0x78, 0x74]);
+    let path: PathBuf = PathBuf::from(&name);
+    let snapshot = ProjectSnapshot::new(
+        Arc::from(Path::new(r"C:\hbs-fixture\모름")),
+        5,
+        vec![ProjectEntry {
+            path: Arc::from(path),
+            depth: 0,
+            kind: EntryKind::File,
+            issue: None,
+        }],
+        ScanState::Complete,
+    )
+    .unwrap();
+    assert_eq!(
+        rows(&snapshot, &ExpandedSet::new(), ""),
+        [file(0, 0, "a\u{FFFD}.txt", None, None)]
+    );
+}
