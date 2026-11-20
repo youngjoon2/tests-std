@@ -1,10 +1,35 @@
-//! The reference transcripts the real simulator answers, split into exchanges with the
-//! `hbs_rpc` message parser (contract 10). Not the codec under test: `hbs_wire` is a skeleton
-//! here. Nothing in this crate reads a member of a bundle-A body by name: the field names live
-//! only in `hbs_wire` (design 11, rule 5). What needs the members is read with the `hbs_wire`
-//! codec, by the tests of the implementation package (`hbs_sim.md` 26).
+//! What the tests of this crate share: the reference transcripts the real simulator answers,
+//! split into exchanges with the `hbs_rpc` message parser (contract 10); the input store; and
+//! a simulator launched as `hbs.exe` launches it.
+//!
+//! Nothing in this crate writes a member name of a bundle-A body as text: the field names live
+//! only in `hbs_wire` (design 11, rule 5). Requests are built as typed `hbs_wire` bodies and
+//! encoded with its codec; replies are read with the same codec. The envelope (`params`,
+//! `result`, `error`) is `hbs_rpc`'s.
 
-use hbs_rpc::{Message, MessageKind};
+use futures::StreamExt;
+use futures::executor::block_on;
+use hbs_bench::fixtures::{
+    TEXT_DUT_BOARD_A, TEXT_DUT_BOARD_A_FOREIGN, TEXT_SIM_BOARD_A, TEXT_SIM_BOARD_A_FOREIGN,
+    digest_dut_board_a, digest_dut_board_a_foreign, digest_sim_board_a, digest_sim_board_a_foreign,
+};
+use hbs_catalog::fixtures::{TEXT_SUPPLY_V1, digest_supply_v1};
+use hbs_rpc::{
+    Connection, DevicePolicy, Environment, Event, Intake, Lane, LaunchSpec, Message, MessageKind,
+    RawValue, Termination, connect_device,
+};
+use hbs_schema::Digest;
+use hbs_testkit::{Limits, Role, supervise};
+use hbs_wire::device::{
+    ArgValue, Body, DeviceOpen, ErrorKind, ErrorObject, Initialize, Invoke, MessageClass, Method,
+    OpenMode, SafePlan, SafePlanEntry,
+};
+use hbs_wire::{Known, RawJson};
+use std::ffi::OsString;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 /// The format line of a session (`hbs_wire.md` 9.1).
 const FORMAT: &str = "hbs-transcript 1 bundle A";
@@ -38,6 +63,15 @@ pub const SIMULATOR: [(&str, &str); 6] = [
     ),
 ];
 
+/// The text of one of the [`SIMULATOR`] sessions.
+pub fn transcript(name: &str) -> &'static str {
+    SIMULATOR
+        .iter()
+        .find(|(id, _)| *id == name)
+        .map(|(_, text)| *text)
+        .unwrap_or_else(|| panic!("no simulator transcript {name}"))
+}
+
 /// One request of a session and the reply line under it.
 pub struct Exchange {
     /// `<file>:<line of the request>`, for messages.
@@ -55,6 +89,11 @@ impl Exchange {
             self.reply.kind,
             MessageKind::Response { is_error: true, .. }
         )
+    }
+
+    /// The `params` of the request.
+    pub fn params(&self) -> Option<&RawValue> {
+        self.request.field("params")
     }
 }
 
@@ -93,4 +132,395 @@ pub fn exchanges(name: &str, text: &str) -> Vec<Exchange> {
         });
     }
     all
+}
+
+/// Limits of every supervised test of this crate. Test constants, generous: they only bound a
+/// broken case, and nothing asserts on time (TS-14). A case may run a few dozen hosts in turn.
+pub const LIMITS: Limits = Limits {
+    case: Duration::from_secs(120),
+    reap: Duration::from_secs(30),
+};
+
+/// Limits of one `hbs-sim.exe` run with `run_bounded` inside a worker.
+pub const PROGRAM: Limits = Limits {
+    case: Duration::from_secs(30),
+    reap: Duration::from_secs(10),
+};
+
+/// Put this first in a test that starts a process; `name` is the test's full libtest name.
+/// True on the supervising side: the test returns at once.
+pub fn supervised(name: &str) -> bool {
+    supervise(name, LIMITS) == Role::Supervisor
+}
+
+/// The simulator host under test.
+pub fn program() -> &'static Path {
+    Path::new(env!("CARGO_BIN_EXE_hbs-sim"))
+}
+
+/// The worker's working folder: its case folder, removed by the supervisor when the case
+/// passes.
+pub fn case_folder() -> PathBuf {
+    std::env::current_dir().unwrap()
+}
+
+/// One input file of a run: the kind word of its argument group, its bytes, and the digest
+/// the argument gives.
+#[derive(Clone)]
+pub struct Input {
+    pub kind: &'static str,
+    pub bytes: Vec<u8>,
+    pub digest: Digest,
+}
+
+impl Input {
+    /// A fixture file with its hand-made digest.
+    pub fn fixture(kind: &'static str, text: &str, digest: Digest) -> Input {
+        Input {
+            kind,
+            bytes: text.as_bytes().to_vec(),
+            digest,
+        }
+    }
+
+    /// A file a test writes or changes by hand. Its digest is computed by `hbs_files` (the
+    /// crate `hbs.exe` digests its inputs with), not by the host under test.
+    pub fn made(kind: &'static str, bytes: impl Into<Vec<u8>>) -> Input {
+        let bytes = bytes.into();
+        let digest = hbs_files::digest(&bytes);
+        Input {
+            kind,
+            bytes,
+            digest,
+        }
+    }
+
+    /// The same bytes with another kind word.
+    pub fn as_kind(&self, kind: &'static str) -> Input {
+        Input {
+            kind,
+            ..self.clone()
+        }
+    }
+}
+
+/// The type file of the standard pack, `supply@1`.
+pub fn supply() -> Input {
+    Input::fixture("type", TEXT_SUPPLY_V1, digest_supply_v1())
+}
+
+/// The inputs of the scenarios run on `board_a`: the type, the DUT profile and its model.
+pub fn board_a() -> Vec<Input> {
+    vec![
+        supply(),
+        Input::fixture("dut", TEXT_DUT_BOARD_A, digest_dut_board_a()),
+        Input::fixture("sim", TEXT_SIM_BOARD_A, digest_sim_board_a()),
+    ]
+}
+
+/// The inputs of `foreign_setpoint`: the type, `board_a_foreign` and its model.
+pub fn board_a_foreign() -> Vec<Input> {
+    vec![
+        supply(),
+        Input::fixture(
+            "dut",
+            TEXT_DUT_BOARD_A_FOREIGN,
+            digest_dut_board_a_foreign(),
+        ),
+        Input::fixture(
+            "sim",
+            TEXT_SIM_BOARD_A_FOREIGN,
+            digest_sim_board_a_foreign(),
+        ),
+    ]
+}
+
+/// `text` with `from` replaced by `to` exactly once; the test fails if `from` is not there.
+pub fn changed(text: &str, from: &str, to: &str) -> String {
+    assert_eq!(text.matches(from).count(), 1, "{from:?} once in the text");
+    text.replacen(from, to, 1)
+}
+
+/// Stores the inputs in a new folder `store` as the input store of a run does (file name: the
+/// 64 hex digits of the digest the argument gives) and returns the argument vector that
+/// passes them, in the given order.
+pub fn store(store: &Path, inputs: &[Input]) -> Vec<OsString> {
+    fs::create_dir(store).unwrap();
+    let mut args = Vec::new();
+    for input in inputs {
+        let path = store.join(input.digest.hex());
+        fs::write(&path, &input.bytes).unwrap();
+        args.extend(argument(input.kind, &input.digest, path.into_os_string()));
+    }
+    args
+}
+
+/// The four arguments of one input group.
+pub fn argument(kind: &str, digest: &Digest, path: OsString) -> [OsString; 4] {
+    [
+        OsString::from("--input"),
+        OsString::from(kind),
+        OsString::from(digest.as_str()),
+        path,
+    ]
+}
+
+/// The request lines of a session, each with its line end: what `hbs.exe` writes on the
+/// simulator's stdin.
+pub fn request_lines(exchanges: &[Exchange]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for exchange in exchanges {
+        bytes.extend_from_slice(exchange.request.raw().as_bytes());
+        bytes.push(b'\n');
+    }
+    bytes
+}
+
+/// The lines of what the simulator wrote on stdout, each masked as the reference transcripts
+/// are (`hbs_wire.md` 9.3). Every line ends with a line end.
+pub fn masked_lines(stdout: &[u8]) -> Vec<String> {
+    let text = std::str::from_utf8(stdout).unwrap();
+    assert!(
+        text.is_empty() || text.ends_with('\n'),
+        "stdout ends with a line end: {text:?}"
+    );
+    text.lines()
+        .map(|line| hbs_wire::device::mask_transcript_line(line).unwrap())
+        .collect()
+}
+
+/// The reply lines of the exchanges, as written in the transcript.
+pub fn reply_lines(exchanges: &[Exchange]) -> Vec<String> {
+    exchanges
+        .iter()
+        .map(|exchange| exchange.reply.raw().to_owned())
+        .collect()
+}
+
+/// A running `hbs-sim.exe`, launched the way `hbs.exe` launches it (`hbs_cli.md`): through
+/// `hbs_rpc::connect_device`, with an empty environment, cooperative termination and the case
+/// folder as its working folder. A thread drains the connection's events while the test waits
+/// for replies.
+pub struct Simulator {
+    connection: Connection,
+    events: JoinHandle<Vec<Event>>,
+}
+
+/// The simulator's end: its exit code and every event of the connection.
+pub struct Finished {
+    pub code: Option<i64>,
+    pub events: Vec<Event>,
+}
+
+impl Finished {
+    /// The bytes the simulator wrote on stderr.
+    pub fn stderr(&self) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for event in &self.events {
+            if let Event::Stderr(chunk) = event {
+                bytes.extend_from_slice(chunk);
+            }
+        }
+        bytes
+    }
+
+    /// Every event that is not stderr and not the end: a message the simulator sent on its own
+    /// or a fault of its stdout. A simulator sends neither.
+    pub fn unexpected(&self) -> Vec<&Event> {
+        self.events
+            .iter()
+            .filter(|event| {
+                !matches!(
+                    event,
+                    Event::Stderr(_) | Event::StderrDropped(_) | Event::Ended(_)
+                )
+            })
+            .collect()
+    }
+}
+
+impl Simulator {
+    pub fn launch(cwd: &Path, args: Vec<OsString>) -> Simulator {
+        let spec = LaunchSpec {
+            executable: program().to_path_buf(),
+            args,
+            cwd: cwd.to_path_buf(),
+            environment: Environment::ExplicitOnly(Vec::new()),
+            termination: Termination::Cooperative,
+        };
+        // The simulator sends no request and no notification in bundle A.
+        let policy = DevicePolicy {
+            classify: |_| Intake::Normal,
+        };
+        let (connection, events) = block_on(connect_device(spec, policy)).unwrap();
+        let events = thread::spawn(move || block_on(events.collect::<Vec<Event>>()));
+        Simulator { connection, events }
+    }
+
+    /// Launches a simulator on the inputs, stored in a new folder `<cwd>\inputs`.
+    pub fn on(cwd: &Path, inputs: &[Input]) -> Simulator {
+        let args = store(&cwd.join("inputs"), inputs);
+        Simulator::launch(cwd, args)
+    }
+
+    /// Sends one request, on the lane `hbs.exe` uses for its method, and waits for its reply.
+    pub fn request(&mut self, method: &str, params: Option<&RawValue>) -> Message {
+        let lane = match Method::parse(method).map(|method| method.class()) {
+            Some(MessageClass::Urgent) => Lane::Urgent,
+            _ => Lane::Normal,
+        };
+        let pending = self.connection.request_in(lane, method, params).unwrap();
+        block_on(pending).unwrap()
+    }
+
+    /// Sends one request whose params are `body`, encoded by `hbs_wire`.
+    pub fn send<T: Body>(&mut self, method: Method, body: &T) -> Message {
+        let params = body.encode().unwrap();
+        self.request(method.as_str(), Some(&params))
+    }
+
+    /// Sends one notification and waits until it is written.
+    pub fn notify(&mut self, method: &str, params: Option<&RawValue>) {
+        block_on(self.connection.notify(method, params).unwrap()).unwrap();
+    }
+
+    /// The connection, for what a test sends besides requests and notifications.
+    pub fn connection(&self) -> &Connection {
+        &self.connection
+    }
+
+    /// Closes the simulator's stdin and waits for it to exit and for the last event.
+    pub fn finish(self) -> Finished {
+        self.connection.close_stdin();
+        let exit = block_on(self.connection.wait()).unwrap();
+        let events = self.events.join().unwrap();
+        Finished {
+            code: exit.code,
+            events,
+        }
+    }
+}
+
+/// The `result` of a reply, read with the codec. The reply must be a result.
+pub fn result<T: Body>(reply: &Message) -> T {
+    let Some(body) = reply.field("result") else {
+        panic!("not a result: {}", reply.raw());
+    };
+    let received = T::decode(body).unwrap();
+    assert!(received.unknown_fields.is_empty(), "{}", reply.raw());
+    received.value
+}
+
+/// The error object of a reply, read with the codec. The reply must be an error reply.
+pub fn error(reply: &Message) -> ErrorObject {
+    let Some(body) = reply.field("error") else {
+        panic!("not an error reply: {}", reply.raw());
+    };
+    let received = ErrorObject::decode(body).unwrap();
+    assert!(received.unknown_fields.is_empty(), "{}", reply.raw());
+    received.value
+}
+
+/// The reply is the error `kind`, with the code and the message of that kind. Section 22 of
+/// `hbs_sim.md`: `rejected` has a `detail`, `unsupported` and `out_of_range` have none. Of a
+/// refusal only its kind and that it has a `detail` are asserted (section 26).
+pub fn assert_error(reply: &Message, kind: ErrorKind, case: &str) {
+    let error = error(reply);
+    assert_eq!(
+        error.data.kind,
+        Known::Known(kind),
+        "{case}: {}",
+        reply.raw()
+    );
+    assert_eq!(error.code, kind.code(), "{case}");
+    assert_eq!(error.message, kind.as_str(), "{case}");
+    match kind {
+        ErrorKind::Rejected => assert!(
+            error
+                .data
+                .detail
+                .as_ref()
+                .is_some_and(|detail| !detail.is_empty()),
+            "{case}: a refusal says what it did not take: {}",
+            reply.raw()
+        ),
+        _ => assert_eq!(error.data.detail, None, "{case}: {}", reply.raw()),
+    }
+}
+
+pub fn assert_rejected(reply: &Message, case: &str) {
+    assert_error(reply, ErrorKind::Rejected, case);
+}
+
+/// An opaque JSON member.
+pub fn raw_json(text: &str) -> RawJson {
+    RawJson::new(RawValue::from_string(text.to_owned()).unwrap())
+}
+
+/// The registry digest the sessions on `supply@1` cite: the one in the reference transcripts.
+pub fn manifest() -> String {
+    let first = &exchanges("pass", transcript("pass"))[0];
+    let request: Initialize = Initialize::decode(first.params().unwrap()).unwrap().value;
+    request.manifest_sha256
+}
+
+/// The deadline `hbs.exe` gives every call (`hbs_wire.md` 7). The simulator does not look at
+/// it.
+pub const DEADLINE_MS: u64 = 5000;
+
+/// The `device.open` of role `instance` in a stage-1 simulation session (`hbs_wire.md` 7).
+pub fn opening(instance: &str) -> DeviceOpen {
+    DeviceOpen {
+        instance: instance.to_owned(),
+        driver: "sim".to_owned(),
+        address: format!("sim:{instance}"),
+        unit: None,
+        settings: raw_json("{}"),
+        target: None,
+        mode: Known::Known(OpenMode::Normal),
+        deadline_ms: DEADLINE_MS,
+    }
+}
+
+/// A safe plan of the session shape: one entry per target, endpoint `twin`, channel `1`, no
+/// delay, no grace.
+pub fn plan(device: &str, revision: u64, targets: &[&str]) -> SafePlan {
+    SafePlan {
+        device: device.to_owned(),
+        revision,
+        plan: targets
+            .iter()
+            .map(|target| SafePlanEntry {
+                endpoint: "twin".to_owned(),
+                channel: "1".to_owned(),
+                target: (*target).to_owned(),
+                delay_ms: 0,
+                grace_ms: 0,
+            })
+            .collect(),
+    }
+}
+
+/// A `device.invoke` of the session shape. Each argument is (name, value, unit).
+pub fn call(device: &str, member: &str, args: &[(&str, &str, Option<&str>)]) -> Invoke {
+    Invoke {
+        device: device.to_owned(),
+        endpoint: "twin".to_owned(),
+        call: "c1".to_owned(),
+        verb: member.to_owned(),
+        channel: Some("1".to_owned()),
+        args: args
+            .iter()
+            .map(|(name, value, unit)| {
+                (
+                    (*name).to_owned(),
+                    ArgValue {
+                        value: (*value).to_owned(),
+                        unit: unit.map(str::to_owned),
+                    },
+                )
+            })
+            .collect(),
+        deadline_ms: DEADLINE_MS,
+    }
 }
