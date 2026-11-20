@@ -116,3 +116,12 @@ S2-G3 (`d2f8184`) is accepted. The report was saved by the lead from the agent's
 - **The move-name race** (std has no rename that refuses to replace): accepted as a stated limit for stage 2; the name is `ui-state.rejected-<n>.json` in the app folder.
 - **Readings 1 to 10** of the report are accepted. Those that reach the screen (a reload step can be undone; a UI state file that could not be moved stays and nothing is written in that process) go to S2-D2.
 - **Document tidy** (request 1: `NotInThisStage` lines of 2 and 27.2, the table of 27.11, 27.13 item 3, the head state; the head comment of `tests/hbs_workspace.rs`): S2-G3b's scope includes `hbs_workspace.md` for its crate's stage lines (S2-C decisions 17 applies to the G lane); the test file's comment goes to row a2, which may edit `tests/hbs_workspace.rs`.
+
+## 15. S2-G2 intake (2026-11-21)
+
+S2-G2 (`17988ca`) is accepted. The report was saved by the lead from the agent's final message.
+
+- **Revision order instead of remembered revisions** (`hbs_view_source.md` 3.3 item 2): a `Changed` at or below the revision the widget holds is one the widget already has or has passed, and does nothing. Accepted; row c2 (S2-CGc2) rewrites the sentence of 3.3 item 2 to this rule.
+- **Cases not written in part 1:** the two reload branches (S2-G3 has since given `Documents::reload` its body) and the composition cases (a composition started over a multi-line selection, `reveal` during composition) go to S2-G9 (`tests/part2/`). Row c2 adds the composition helpers (`mark`, `commit`) to `tests/support/` in the form of the kit's harness, and corrects the head comment of `tests/hbs_view_source.rs`. A widget `RenderFailed` and the two `Reset` branches that an in-order service cannot produce stay untested, as the document says (8).
+- **Readings of 3.4** that reach the screen (a find request of another generation gets no answer; a replace-all already stale when received is a `Rejected(Stale)` notice) go to S2-D2 with the `ux.md` 4.4 differences.
+- **`source_options()` panics if the kit refuses its three constant options** (as `hbs_shell`'s `extent` and its tab check do). Accepted for constant inputs only: a surface test pins that the kit accepts them, so the panic cannot be reached by any input; it is not a pattern for values that come from outside.
