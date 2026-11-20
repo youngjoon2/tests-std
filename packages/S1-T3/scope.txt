@@ -1,0 +1,5 @@
+# S1-T3 tools: core gate selects crates that read a changed file
+base 9977f9fd3dac4662117776cb85794864e189e8d0
+protected tools/gate.ps1
+protected tools/test-gate.ps1
+protected tools/README.md
