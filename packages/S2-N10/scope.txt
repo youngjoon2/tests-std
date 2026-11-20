@@ -1,0 +1,8 @@
+# S2-N10 stage-2 wave 3a: hbs_sim
+base BASE
+path crates/hbs_sim/src/*.rs
+path crates/hbs_sim/tests/**
+path docs/interfaces/hbs_sim.md
+path crates/hbs_simhost/src/text.rs
+crate hbs_engine
+crate hbs_simhost
