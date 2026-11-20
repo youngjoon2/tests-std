@@ -31,9 +31,12 @@ use std::time::Duration;
 use futures::Stream;
 use hbs_engine::{CallParts, CheckedCall};
 use hbs_record::SafePlanLine;
+#[cfg(test)]
+use hbs_rpc::TerminationSignal;
 use hbs_rpc::{
-    Connection, DevicePolicy, EVENT_CAPACITY, Elapsed, Environment, Event, Events, Intake, Lane,
-    LaunchSpec, Message, RawValue, Reaped, RequestError, Termination, connect_device, wait_until,
+    Connection, DevicePolicy, EVENT_CAPACITY, Elapsed, EndReason, Environment, Event, Events,
+    Intake, Lane, LaunchSpec, Message, RawValue, Reaped, RequestError, Termination, connect_device,
+    wait_until,
 };
 use hbs_schema::Name;
 use hbs_wire::device::{
@@ -84,7 +87,8 @@ pub(crate) struct Link {
     sim_reply: Duration,
     /// The opened roles, in the order they were opened.
     opened: Vec<(Name, Opened)>,
-    /// A request got no reply within `sim_reply`.
+    /// A request got no reply within `sim_reply`, or a refused request no end reason of the
+    /// connection within it.
     stalled: bool,
 }
 
@@ -140,7 +144,8 @@ impl Link {
     /// A request of this connection got no reply within `sim_reply`. It stays outstanding, and
     /// the host writes nothing more to the connection, not even `device.close` or `shutdown`
     /// (`hbs_cli.md` 6.6 3, and the lead's decision 1 on the review of S1-15): the simulator
-    /// is ended by its input's end alone.
+    /// is ended by its input's end alone. Also after a request refused on a closed input whose
+    /// end reason did not come within `sim_reply` ([`refusal`]): nothing can be written then.
     pub(crate) fn stalled(&self) -> bool {
         self.stalled
     }
@@ -310,7 +315,15 @@ impl Link {
             .request_in(lane, method.as_str(), Some(&params))
         {
             Ok(pending) => pending,
-            Err(error) => return Answer::NotWritten(self.refused(&error)),
+            Err(error) => {
+                let why = refusal(&error, self.connection.termination(), self.sim_reply);
+                if why == Why::Deadline {
+                    // The input is closed and no end reason came within the limit: nothing can
+                    // be written any more, and no further request waits for that reason again.
+                    self.stalled = true;
+                }
+                return Answer::NotWritten(why);
+            }
         };
         let mut waiting = Waiting {
             reply: &mut pending,
@@ -327,15 +340,11 @@ impl Link {
         }
     }
 
-    /// Why `hbs_rpc` refused a request before writing it: the end reason of the connection
-    /// when it had ended (`Closed`), else the error itself (`hbs_cli.md` 6.5).
-    fn refused(&self, error: &hbs_rpc::Error) -> Why {
-        if error.kind == hbs_rpc::ErrorKind::Closed
-            && let Some(reason) = self.connection.end_reason()
-        {
-            return Why::ended(&reason);
-        }
-        Why::Transport(error.to_string())
+    /// The termination signal of the connection: a test waits on it for the end of the
+    /// simulator's output without taking any of its events.
+    #[cfg(test)]
+    pub(crate) fn termination(&self) -> TerminationSignal {
+        self.connection.termination()
     }
 
     /// Closes the simulator's stdin and waits up to `reap` for it to exit (`hbs_cli.md` 6.6, 4),
@@ -349,6 +358,27 @@ impl Link {
         let mut context = Context::from_waker(Waker::noop());
         drain(&mut self.events, err, &mut context);
         reaped
+    }
+}
+
+/// Why `hbs_rpc` refused a request before writing it (`hbs_cli.md` 6.5, `hbs_record.md` 5.4):
+/// the actual reason at that moment. A refusal other than `Closed` comes while the connection
+/// is alive: `transport` with the error's text. `Closed` means the connection's input is closed
+/// because its transport ended, and the word is that of its end reason. The input can close
+/// before that reason is stored (the simulator exited and its output is still being read to its
+/// end), so the reason is awaited on the connection's termination signal `ended`, up to `limit`;
+/// none within it is the host's limit passing without an answer, `deadline`. `transport` is
+/// never said of a connection that has ended.
+fn refusal<T>(error: &hbs_rpc::Error, mut ended: T, limit: Duration) -> Why
+where
+    T: Future<Output = EndReason> + Unpin,
+{
+    if error.kind != hbs_rpc::ErrorKind::Closed {
+        return Why::Transport(error.to_string());
+    }
+    match wait_until(&mut ended, limit) {
+        Ok(reason) => Why::ended(&reason),
+        Err(Elapsed) => Why::Deadline,
     }
 }
 
@@ -943,6 +973,46 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_safe_reply_that_names_the_opened_channel_twice_is_not_understood() {
+        // The session's reply to `device.safe` with its one entry twice: as it came, and with
+        // the second entry saying the opposite, in both orders (FB-8: what the reply says of
+        // the channel must not depend on which entry is taken).
+        let (_, reply) = first_reply(SESSION, Method::DeviceSafe);
+        let raw = result_member(&reply).to_owned();
+        let entry = &raw[raw.find('[').unwrap() + 1..raw.rfind(']').unwrap()];
+        assert_eq!(entry.matches("false").count(), 1, "{entry}");
+        let opposite = entry.replace("false", "true");
+        let one = format!("[{entry}]");
+        for (first, second) in [(entry, entry), (entry, &*opposite), (&*opposite, entry)] {
+            let twice = reply_like(reply.raw(), &one, &format!("[{first},{second}]"));
+            assert_eq!(
+                safe_done(&twice, "twin", "1"),
+                (
+                    ExchangeOutcome::Unknown {
+                        cause: UnknownCause::NotUnderstood,
+                        detail: detail("not_understood", Some(result_member(&twice))),
+                    },
+                    vec![]
+                ),
+                "{}",
+                twice.raw()
+            );
+        }
+        // Each entry alone is understood.
+        let alone = reply_like(reply.raw(), &one, &format!("[{opposite}]"));
+        assert_eq!(
+            safe_done(&alone, "twin", "1"),
+            (
+                ExchangeOutcome::Done,
+                vec![SafeChannelResult {
+                    channel: "1".to_owned(),
+                    commanded: Some(true),
+                }]
+            )
+        );
+    }
+
     /// A reply line of a request, built from the session's text with one member changed by
     /// hand.
     fn reply_like(line: &str, from: &str, to: &str) -> Message {
@@ -1042,6 +1112,124 @@ mod tests {
                 text: Some("no member select".to_owned())
             })
         );
+    }
+}
+
+#[cfg(test)]
+mod refused {
+    //! Why a request `hbs_rpc` refused before writing it was refused (`hbs_cli.md` 6.5,
+    //! `hbs_record.md` 5.4). The termination signal of the connection is a future the test
+    //! makes, so nothing here takes real time or depends on the order of threads.
+    //!
+    //! The slips these catch: the end reason looked at once when the refusal comes, before the
+    //! connection stored it (the input of a simulator that exited closes before its output is
+    //! read to its end), so that an ended connection is said to be alive (`transport`); the
+    //! end reason's word replaced by another; a wait for it without a limit; and a refusal of a
+    //! connection that is alive waiting for an end.
+
+    use std::future::{Future, pending, ready};
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+    use std::time::Duration;
+
+    use hbs_rpc::{EndReason, Error, ErrorKind};
+
+    use super::refusal;
+    use crate::why::Why;
+
+    /// A limit no test waits out: the futures here are ready at their second look, and the
+    /// first look wakes the thread before it parks.
+    const LONG: Duration = Duration::from_secs(3600);
+
+    fn error(kind: ErrorKind, detail: &str) -> Error {
+        Error {
+            kind,
+            operation: "queue write".to_owned(),
+            detail: detail.to_owned(),
+            path: None,
+            excerpt: Vec::new(),
+        }
+    }
+
+    /// An end reason stored after the refusal: not there at the first look, which wakes the
+    /// thread; there at the next.
+    struct Later {
+        reason: EndReason,
+        looked: bool,
+    }
+
+    impl Later {
+        fn new(reason: EndReason) -> Later {
+            Later {
+                reason,
+                looked: false,
+            }
+        }
+    }
+
+    impl Future for Later {
+        type Output = EndReason;
+
+        fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<EndReason> {
+            let this = self.get_mut();
+            if this.looked {
+                return Poll::Ready(this.reason.clone());
+            }
+            this.looked = true;
+            context.waker().wake_by_ref();
+            Poll::Pending
+        }
+    }
+
+    /// The signal of a connection that is alive: it is never to be looked at.
+    struct Alive;
+
+    impl Future for Alive {
+        type Output = EndReason;
+
+        fn poll(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<EndReason> {
+            panic!("a refusal of a connection that is alive waited for its end")
+        }
+    }
+
+    #[test]
+    fn a_closed_input_is_the_end_reason_that_comes_after_it() {
+        let closed = error(ErrorKind::Closed, "stdin closed");
+        assert_eq!(
+            refusal(&closed, Later::new(EndReason::StdoutClosed), LONG),
+            Why::StdoutClosed
+        );
+        let write = error(ErrorKind::Write, "the pipe is being closed");
+        assert_eq!(
+            refusal(&closed, Later::new(EndReason::Fault(write.clone())), LONG),
+            Why::PipeWriteFailed(write.to_string())
+        );
+        // A reason stored before the refusal is the same word.
+        assert_eq!(
+            refusal(&closed, ready(EndReason::StdoutClosed), LONG),
+            Why::StdoutClosed
+        );
+    }
+
+    #[test]
+    fn a_closed_input_whose_end_reason_does_not_come_within_the_limit_is_the_deadline() {
+        let closed = error(ErrorKind::Closed, "stdin closed");
+        assert_eq!(
+            refusal(&closed, pending::<EndReason>(), Duration::ZERO),
+            Why::Deadline
+        );
+    }
+
+    #[test]
+    fn a_refusal_while_the_connection_is_alive_is_transport() {
+        for kind in [ErrorKind::QueueFull, ErrorKind::PendingLimit] {
+            let full = error(kind, "outbound queue is full");
+            assert_eq!(
+                refusal(&full, Alive, LONG),
+                Why::Transport(full.to_string()),
+                "{kind:?}"
+            );
+        }
     }
 }
 

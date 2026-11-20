@@ -325,6 +325,34 @@ pub(crate) fn closing_lost(reason: &str) -> String {
     format!("hbs: 시뮬레이터를 끝내는 중에 연결을 잃었다: {reason}")
 }
 
+// The `device.safe` that a run sends for an opened role after it failed while the simulator
+// ran (`hbs_cli.md` 6.1): how it went is said, not recorded. The rows are for the table of 8.5.
+
+/// An error reply to the `device.safe` of `role`: the spelling of its kind and its `detail`.
+pub(crate) fn safe_error(role: &str, kind: &str, detail: Option<&str>) -> String {
+    match detail {
+        Some(detail) => format!("hbs: 역할 {role}의 안전화 요청에 오류 답: {kind} {detail}"),
+        None => format!("hbs: 역할 {role}의 안전화 요청에 오류 답: {kind}"),
+    }
+}
+
+/// A reply to the `device.safe` of `role` that is not understood: the received text.
+pub(crate) fn safe_not_understood(role: &str, raw: &str) -> String {
+    format!("hbs: 역할 {role}의 안전화 요청에 알아듣지 못한 답: {raw}")
+}
+
+/// A done reply to the `device.safe` of `role` that does not say the role's channel was
+/// commanded (`commanded` false, or no entry for it): the received text.
+pub(crate) fn safe_not_commanded(role: &str, raw: &str) -> String {
+    format!("hbs: 역할 {role}의 안전화 요청에 지령했다고 하지 않은 답: {raw}")
+}
+
+/// A channel of `role` that the safing did not command, or whose command is not known: its end
+/// state is unknown (ux.md 3, the end state of a channel; HB-17).
+pub(crate) fn safe_unconfirmed(role: &str, channel: &str) -> String {
+    format!("hbs: 끝 상태 {role} 채널 {channel}: 알 수 없음")
+}
+
 /// A message the simulator sent on its own: the first [`MESSAGE_SHOWN`] bytes of its text,
 /// read as UTF-8.
 pub(crate) fn message_received(raw: &str) -> String {
@@ -703,6 +731,34 @@ mod tests {
         assert_eq!(
             output("The pipe is being closed. (os error 232)"),
             "hbs: 결과를 쓰지 못했다: The pipe is being closed. (os error 232)"
+        );
+    }
+
+    #[test]
+    fn the_safing_of_a_failed_run_has_its_words() {
+        assert_eq!(
+            safe_error(
+                "main",
+                "rejected",
+                Some("device d1 has no stored safe plan")
+            ),
+            "hbs: 역할 main의 안전화 요청에 오류 답: rejected device d1 has no stored safe plan"
+        );
+        assert_eq!(
+            safe_error("aux", "io", None),
+            "hbs: 역할 aux의 안전화 요청에 오류 답: io"
+        );
+        assert_eq!(
+            safe_not_understood("main", "{}"),
+            "hbs: 역할 main의 안전화 요청에 알아듣지 못한 답: {}"
+        );
+        assert_eq!(
+            safe_not_commanded("main", "{\"x\":[]}"),
+            "hbs: 역할 main의 안전화 요청에 지령했다고 하지 않은 답: {\"x\":[]}"
+        );
+        assert_eq!(
+            safe_unconfirmed("main", "1"),
+            "hbs: 끝 상태 main 채널 1: 알 수 없음"
         );
     }
 

@@ -105,6 +105,7 @@ fn the_error_variants_are_those_of_the_document() {
             to: Nanos(1),
         },
         SimError::Unsettled { at: Nanos(0) },
+        SimError::TooManyActivations { at: Nanos(1) },
         SimError::Value(QuantityError::Number(DecimalError::Overflow)),
     ];
     let spellings: Vec<&str> = all
@@ -116,6 +117,7 @@ fn the_error_variants_are_those_of_the_document() {
             SimError::Mismatch { .. } => "mismatch",
             SimError::TimeBackwards { .. } => "time backwards",
             SimError::Unsettled { .. } => "unsettled",
+            SimError::TooManyActivations { .. } => "too many activations",
             SimError::Value(_) => "value",
         })
         .collect();
@@ -128,6 +130,7 @@ fn the_error_variants_are_those_of_the_document() {
             "mismatch",
             "time backwards",
             "unsettled",
+            "too many activations",
             "value",
         ]
     );

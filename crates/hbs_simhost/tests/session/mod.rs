@@ -20,8 +20,8 @@ use hbs_wire::device::{
 use hbs_wire::{Known, PROTOCOL};
 
 use crate::support::{
-    DEADLINE_MS, Input, PROGRAM, Simulator, assert_error, assert_rejected, board_a, call,
-    case_folder, changed, error, exchanges, manifest, masked_lines, opening, plan, program,
+    DEADLINE_MS, Input, PROGRAM, SIM_REPLY, Simulator, assert_error, assert_rejected, board_a,
+    call, case_folder, changed, error, exchanges, manifest, masked_lines, opening, plan, program,
     raw_json, reply_lines, request_lines, result, store, supervised, supply, transcript,
 };
 
@@ -639,6 +639,48 @@ fn the_world_s_answers_that_are_not_done_become_unsupported_rejected_and_command
     let current = reading(&simulator.send(Method::DeviceInvoke, &call("d1", "current", &[])));
     assert_eq!(current[0].1, quoted("0"));
     assert_eq!(current[0].4, at(299_999_999));
+    assert_eq!(simulator.finish().code, Some(0));
+}
+
+/// A model whose one rule re-arms itself 1 ns after each activation (the world of the
+/// `activations` tests of `hbs_sim`): the output of `main` is on from the start, and the rule's
+/// draw makes its own condition false. An advance of 10 virtual seconds passes ten billion
+/// activation times, far more than one advance of the twin passes.
+const RE_ARMING_MODEL: &str = "[initial.main]\noutput = \"on\"\n\n[[rule]]\nwhen = [\"main.current < 100 mA\"]\nafter = \"1 ns\"\ndraw = { role = \"main\", current = \"250 mA\" }\n";
+
+/// An advance over more rule activations than one advance of the twin passes (review finding
+/// arch-1) is answered within the limit `hbs.exe` waits for one reply: `rejected` with a
+/// detail, the clock where it was. The session goes on, and at the end of stdin the host exits
+/// with 0. The slip: a twin without the bound, which keeps the host busy for hours; this test
+/// then fails at the limit and the supervisor ends the host.
+#[test]
+fn an_advance_past_the_activation_bound_is_refused_in_time_and_the_host_ends_at_the_end_of_stdin() {
+    if supervised(
+        "session::an_advance_past_the_activation_bound_is_refused_in_time_and_the_host_ends_at_the_end_of_stdin",
+    ) {
+        return;
+    }
+    let units = UnitTable::product();
+    let tree = parse_toml(RE_ARMING_MODEL.as_bytes()).unwrap();
+    assert!(decode_sim_model(&tree, &units).value.is_some());
+    let case = case_folder();
+    let mut simulator = Simulator::on(&case, &board_a_with_model(RE_ARMING_MODEL));
+    let _: DeviceOpened = result(&simulator.send(Method::DeviceOpen, &opening("main")));
+    let Some(reply) =
+        simulator.send_within(Method::SimAdvance, &advance(10_000_000_000), SIM_REPLY)
+    else {
+        panic!("no answer to the advance within {SIM_REPLY:?}, the limit hbs.exe waits");
+    };
+    assert_rejected(&reply, "an advance past the activation bound");
+    let current = reading(&simulator.send(Method::DeviceInvoke, &call("d1", "current", &[])));
+    assert_eq!(current[0].1, quoted("0"));
+    assert_eq!(
+        current[0].4,
+        at(0),
+        "the refused advance did not move the clock"
+    );
+    let advanced: SimAdvanced = result(&simulator.send(Method::SimAdvance, &advance(1_000)));
+    assert_eq!(advanced.delivered_through_ns, 1_000);
     assert_eq!(simulator.finish().code, Some(0));
 }
 

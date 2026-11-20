@@ -12,8 +12,8 @@ use hbs_engine::{CallKind, CallReply, ExchangeOutcome, Observed, SafeChannelResu
 use hbs_rpc::{Message, MessageKind, RawValue};
 use hbs_schema::{Detail, TypeId, UnitTable};
 use hbs_wire::device::{
-    Body, DeviceOpened, Empty, ErrorKind, ErrorObject, Initialized, Invoked, Outcome, SafeDone,
-    SafePlanStored, SimAdvanced, ValueOut, value_from_wire,
+    Body, DeviceOpened, Empty, ErrorKind, ErrorObject, Initialized, Invoked, Outcome, SafeChannel,
+    SafeDone, SafePlanStored, SimAdvanced, ValueOut, value_from_wire,
 };
 use hbs_wire::{Known, PROTOCOL};
 
@@ -197,8 +197,10 @@ pub(crate) fn stored(message: &Message, revision: u64) -> ExchangeOutcome {
 
 /// The reply to `device.safe` of a role opened as `endpoint` and `channel`
 /// (`hbs_cli.md` 11.2): done when every channel of the reply is that endpoint's opened
-/// channel; the channels say, in the reply's order, whether the plan's verb was sent. A reply
-/// that is not done has no channels.
+/// channel, each named once; the channels say, in the reply's order, whether the plan's verb
+/// was sent. A reply that names one channel twice makes two claims about it and is not
+/// understood (FB-8): what it says of that channel would depend on which entry is taken. A
+/// reply that is not done has no channels.
 pub(crate) fn safe_done(
     message: &Message,
     endpoint: &str,
@@ -210,7 +212,8 @@ pub(crate) fn safe_done(
                 if body
                     .channels
                     .iter()
-                    .all(|entry| entry.endpoint == endpoint && entry.channel == channel) =>
+                    .all(|entry| entry.endpoint == endpoint && entry.channel == channel)
+                    && each_once(&body.channels) =>
             {
                 let channels = body
                     .channels
@@ -227,6 +230,16 @@ pub(crate) fn safe_done(
         Some(Member::Error(raw)) => (exchange_answered(message, raw), Vec::new()),
         None => (exchange_unknown(message), Vec::new()),
     }
+}
+
+/// No endpoint and channel is named by two entries of a `device.safe` reply.
+fn each_once(channels: &[SafeChannel]) -> bool {
+    channels.iter().enumerate().all(|(at, entry)| {
+        channels
+            .iter()
+            .take(at)
+            .all(|earlier| earlier.endpoint != entry.endpoint || earlier.channel != entry.channel)
+    })
 }
 
 /// A call whose reply was not understood.

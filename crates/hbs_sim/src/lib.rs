@@ -5,7 +5,8 @@
 //! model use against the types, starts the state the model names and settles the rules at time
 //! 0. [`World::invoke`] calls a verb or a reading of a twin at the current virtual time.
 //! [`World::advance`] moves the virtual time and applies, in time order, every rule activation
-//! and removal on the way. A call that fails leaves the world as it was.
+//! and removal on the way; one advance passes a bounded number of activation times. A call that
+//! fails leaves the world as it was.
 //!
 //! A twin does only what its type file and the DUT simulation model say. Nothing here reads a
 //! wall clock, draws a random number or reads a meaning from a name or from an enumeration
