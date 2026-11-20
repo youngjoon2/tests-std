@@ -76,12 +76,16 @@ impl Plan {
         }
     }
 
-    /// The plan the skeleton's `build` answers with: no role, no test, one diagnostic.
-    pub(crate) fn stub(diagnostic: Diagnostic) -> Plan {
+    /// A plan from its parts, as [`build`](crate::build) made them.
+    pub(crate) fn new(
+        roles: Vec<PlanRole>,
+        tests: Vec<PlanTest>,
+        diagnostics: Vec<Diagnostic>,
+    ) -> Plan {
         Plan {
-            roles: Vec::new(),
-            tests: Vec::new(),
-            diagnostics: vec![diagnostic],
+            roles,
+            tests,
+            diagnostics,
         }
     }
 
@@ -92,11 +96,7 @@ impl Plan {
         tests: Vec<PlanTest>,
         diagnostics: Vec<Diagnostic>,
     ) -> Plan {
-        Plan {
-            roles,
-            tests,
-            diagnostics,
-        }
+        Plan::new(roles, tests, diagnostics)
     }
 }
 
@@ -239,14 +239,15 @@ mod tests {
     use super::Plan;
 
     fn plan(severity: Severity) -> Plan {
-        Plan::stub(Diagnostic {
+        let diagnostic = Diagnostic {
             severity,
             layer: Layer::Binding,
             kind: DiagnosticKind("unresolved"),
             range: ByteRange { start: 0, end: 4 },
             message: String::new(),
             data: DiagnosticData::None,
-        })
+        };
+        Plan::new(Vec::new(), Vec::new(), vec![diagnostic])
     }
 
     #[test]

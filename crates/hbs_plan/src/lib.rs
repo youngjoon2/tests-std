@@ -1,17 +1,23 @@
 //! Binding and planning: arguments bound to schemas, byte-range diagnostics and the plan IR
 //! (contract 43).
 //!
-//! The description document is `docs/interfaces/hbs_plan.md`. This is the contract skeleton:
-//! the plan types, their accessors, [`Plan::into_runnable`] and the spelling table of the
-//! binding kinds are real. [`build`] answers with a plan whose one diagnostic has the stage
-//! kind until the stage-1 implementation package fills it.
+//! The description document is `docs/interfaces/hbs_plan.md`. [`build`] binds the script of
+//! one `.hbt` file to the types of the registry and to the roles and limits of the DUT
+//! profile, and gives the deterministic plan of the file with every diagnostic of the script
+//! and of the binding. A line that does not bind has no node, and a diagnostic of the plan
+//! says why; nothing missing is filled in. [`Plan::into_runnable`] lets only a plan without
+//! errors and unresolved names run.
 //!
 //! A plan is a name for what will run, not a permission: the engine's guard reads the
 //! declarations of the registry and the DUT profile for every call.
 
+mod action;
 mod build;
 mod kind;
+mod observe;
 mod plan;
+mod roles;
+mod value;
 
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
