@@ -1,12 +1,12 @@
 # 접점 19: 기록 핵심과 머리의 가릴 필드 (`hbs_record`)
 
-계약 19의 설명 문서 가운데 순수 부분(`hbs_record`)이다. 실행 폴더와 기록 파일의 몫(`hbs_run_store`)은 같은 계약의 저장 부분이고 `hbs_run_store.md`가 적는다. 줄을 바이트로 쓰고 읽는 것은 `hbs_wire`(계약 18)다. 골격과 fixture는 `crates/hbs_record/`에, 기준 기록은 `fixtures/s1/runs/`에, 다이제스트는 `fixtures/s1/digests/runs.txt`에 있다.
+계약 19의 설명 문서 가운데 순수 부분(`hbs_record`)이다. 실행 폴더와 기록 파일의 몫(`hbs_run_store`)은 같은 계약의 저장 부분이고 `hbs_run_store.md`가 적는다. 줄을 바이트로 쓰고 읽는 것은 `hbs_wire`(계약 18)다. 코드와 fixture는 `crates/hbs_record/`에, 기준 기록은 `fixtures/s1/runs/`에, 다이제스트는 `fixtures/s1/digests/runs.txt`에 있다.
 
 - 크레이트: `hbs_record`. 순수 계층의 다섯째 층이다. `hbs_text`, `hbs_schema`에 의존한다. fixture에서만, 기능 `fixtures`가 켜는 선택 의존으로 `hbs_script`, `hbs_catalog`, `hbs_bench`를 쓴다(머리가 인용하는 다이제스트가 그 크레이트의 fixture에 있다). 시험에서만 `proptest`를 쓴다. `hbs_plan`에는 의존하지 않는다: 단계 참조는 `hbs_schema`의 이름이므로 기록은 계획기 없이 읽고 접힌다.
 - 하는 일: 엔진과 호스트가 내는 기록 줄의 타입 있는 모델, 기록을 판정과 종료 코드로 접는 fold, 종료 코드.
 - 하지 않는 일: 바이트를 읽거나 쓰지 않는다(`hbs_wire`, `hbs_run_store`). 필드 이름을 모른다. 판정을 계산하지 않는다(엔진). 기록을 고치지 않는다.
 - 기록이 실행의 진실이다. 결과와 종료 코드는 기록에서 접어 얻고 다른 곳에 저장하지 않는다.
-- 상태: 계약을 병합할 때는 골격이다. 2절의 표가 그때 동작하는 것과 "이 단계에 없음"을 돌려주는 것을 가른다. `fold`의 본문은 구현 꾸러미 S1-9가 채운다.
+- 상태: 구현되었다(구현 꾸러미 S1-9, ACC-1.10의 기록 부분). 2절의 표면은 모두 3~8절대로 동작한다. "이 단계에 없음"을 돌려주는 갈래는 없다.
 
 ## 1. 근거
 
@@ -22,7 +22,7 @@
 | 시뮬레이션 실행의 안전 계획과 끝 안전화(OD-9), 줄의 꼴과 가릴 필드(OD-13), fold의 무게와 정리 실패(OD-14), 사전 조건의 원인(OD-29), 실행의 고장(OD-31), 끝 상태와 종료 코드(OD-34), `setup`·`teardown`의 판정 줄은 검사가 아니다(OD-35) | 꾸러미 S1-C의 결정 |
 | 엔진의 줄 순서와 판정 줄이 적는 것(계획 2.3절), 응답의 대응표(계약 21) | 꾸러미 S1-C 계획 |
 
-계획과 설계의 글자가 정하지 않아 이 문서가 정한 것은 14절에 모았다. 주도 세션의 확인이 필요하다.
+계획과 설계의 글자가 정하지 않아 이 문서가 정한 것은 14절에 모았다. 주도 세션이 확인했다(꾸러미 S1-C 결정 9절 53, 12절).
 
 ## 2. 공개 표면
 
@@ -92,21 +92,11 @@ pub struct RunResult { pub complete: bool, pub refused: bool, pub faults: Vec<Fa
     pub tests: Vec<TestResult>, pub end_states: Vec<EndStateResult> }
 pub enum ExitCode { Clean = 0, Failed = 1, Errored = 2, NothingRan = 3, Unconfirmed = 4 }       // + Copy
 pub enum FoldError { NoHeader, UnknownRecordVersion { record: u32 }, OutOfOrder { n: u64 }, AfterTail { n: u64 },
-    MixedSource { n: u64 }, Misplaced { n: u64 }, NotInThisStage }                              // 끝 갈래는 골격에만 있다
+    MixedSource { n: u64 }, Misplaced { n: u64 } }
 pub fn fold(events: &[Event]) -> Result<RunResult, FoldError>;
 pub fn exit_code(result: &RunResult) -> ExitCode;
 ```
 
-계약을 병합할 때의 골격:
-
-| 동작한다(시험이 있다) | "이 단계에 없음"을 돌려준다 |
-|---|---|
-| 줄의 모든 타입(평범한 데이터)과 결과의 타입 | `fold` → `Err(FoldError::NotInThisStage)` |
-| 라벨마다의 `as_str`, `parse`, `RefusalError::as_str`, `ActionOutcome::as_str`, `LimitRefusal::rule` | |
-| `exit_code`(7절) | |
-| `fixtures`의 전부(11절) | |
-
-- `FoldError::NotInThisStage`는 S1-9가 `fold`를 채우면서 없앤다.
 - 이 계약의 타입에는 `Display` 구현이 없다. 오류 열거(`FoldError`)에도 없다. 사용자가 보는 글은 `hbs_cli.md`(계약 21)가 가진다.
 
 ## 3. 기록
@@ -163,7 +153,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 
 ### 4.3 철자
 
-닫힌 표다. `parse`는 `as_str`이 주는 철자만, 같은 대소문자로 안다. 이 판이 모르는 철자는 읽는 쪽이 원문 그대로 지닌다(`hbs_wire`의 `Known::Unrecognized`). 어떤 라벨도 그 자리를 대신하지 않는다.
+닫힌 표다. `parse`는 `as_str`이 주는 철자만, 같은 대소문자로 안다. 기록 줄의 라벨에는 모르는 철자를 지닐 자리가 없다: 이 판이 모르는 철자가 든 줄을 `hbs_wire::record::decode_line`은 그 멤버의 `WrongType { field }`로 거절한다. 어떤 라벨도 그 자리를 대신하지 않는다. 모르는 철자를 원문 그대로 지니는 것(`hbs_wire`의 `Known::Unrecognized`)은 묶음 A의 다섯 멤버(`mode`, `outcome`, `origin`, `clock`, 오류의 `kind`)뿐이다(`hbs_wire.md` 5절). 장비가 준 모르는 출처나 시계는 기록 줄의 철자가 되지 않는다: 호스트는 그 답을 알아듣지 못한 답으로 적는다(5.4절, `peer_faults`의 테스트 8).
 
 | 라벨 | 철자 |
 |---|---|
@@ -277,7 +267,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 
 ### 6.1 기록이 아닌 것 (`FoldError`)
 
-기록의 처음부터 보아 첫 문제를 돌려준다.
+기록의 처음부터 보아 첫 문제를 돌려준다. 한 줄에 문제가 둘 이상이면 그 줄은 이 차례로 본다: 첫 줄이면 먼저 머리인지(`NoHeader`)와 판(`UnknownRecordVersion`)을, 그다음 번호(`OutOfOrder`), 원천(`MixedSource`), 꼬리 뒤(`AfterTail`), 자리(`Misplaced`)다. 판을 먼저 보는 것은 모르는 판의 다른 멤버를 믿을 수 없어서다(14절의 20).
 
 | 오류 | 언제 |
 |---|---|
@@ -287,6 +277,8 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 | `MixedSource { n }` | 줄의 `source`가 머리의 `target`이 아니다 |
 | `AfterTail { n }` | 꼬리 뒤에 줄이 있다 |
 | `Misplaced { n }` | 기록에 자리가 없는 줄: 둘째 머리, 테스트가 열려 있는데 온 `enter`, 열린 테스트가 없거나 단계가 다른 `leave`, 단계가 있는데 열린 테스트 밖이거나 다른 테스트를 가리키는 줄(`action`, 단계 있는 `read`, `wait`, `verdict`), `safe_confirm`이 아닌데 단계가 없는 `read`와 그 반대 |
+
+- 단계가 있는 줄은 두 조건을 다 채울 때만 열린 테스트의 줄이다: `in`이 그 테스트의 `enter` 단계의 것과 같고, 경로가 그 테스트의 경로이거나(본문) 그 뒤에 `setup` 하나나 `teardown` 하나가 붙은 것이다. 그 밖(다른 파일, 다른 테스트, `[file]`, `[file, test:1, setup, setup]`, `[file, test:1, teardown, setup]` 같은 경로)은 `Misplaced`다. 1단계의 경로 마디는 4.1절의 넷뿐이다(14절의 21).
 
 ### 6.2 결과
 
@@ -298,10 +290,10 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 ### 6.3 테스트의 판정 (계획 3.7절, OD-14, OD-35)
 
 1. 줄의 문맥은 단계 경로로 읽는다: `setup` 마디, `teardown` 마디, 둘 다 없으면 본문.
-2. 본문: 본문 `verdict` 줄의 무게(`Verdict::weight`) 가운데 가장 무거운 것, 그리고 `done`으로 끝나지 않은 본문의 `action`(거부 포함)이나 `read`마다 `Error`. 가장 무거운 것이 판정이다. 무게가 같으면 기록에서 먼저 온 것이다.
-3. `setup`: `done`으로 끝나지 않은 동작이나 읽기, `pass`가 아닌 판정 줄이 있으면 `setup_failed`이고 판정은 `Error`다(준비 실패). `teardown`: 같은 것들이 `cleanup_failed`만 세운다. 판정도 종료 코드도 바꾸지 않는다.
-4. `leave`의 `flow`가 `port_lost`이거나 `leave` 없이 끝난 테스트는 `Error`다.
-5. 1~4가 아무것도 주지 않으면 `NoVerdict`다(판정 없음). 통과가 아니다.
+2. 본문: 본문 `verdict` 줄 가운데 무게(`Verdict::weight`)가 있는 줄마다 그 판정, 그리고 `done`으로 끝나지 않은 본문의 `action`(거부 포함)이나 `read`마다 `Error`가 판정 후보다.
+3. `setup`: `done`으로 끝나지 않은 동작이나 읽기, `pass`가 아닌 판정 줄이 있으면 `setup_failed`이고 판정 후보 `Error`를 준다(준비 실패). `teardown`: 같은 것들이 `cleanup_failed`만 세운다. 판정도 종료 코드도 바꾸지 않는다.
+4. `leave`의 `flow`가 `port_lost`이거나 `leave` 없이 끝난 테스트는 판정 후보 `Error`를 준다.
+5. 2~4가 준 후보 가운데 가장 무거운 것이 판정이다. 무게가 같으면 기록에서 먼저 온 것이다(설계 6.7절: 부모는 자식 가운데 가장 무거운 것). 그래서 본문의 `aborted` 판정 줄은 3번과 4번의 `Error`보다 무겁다(14절의 22). 2~4가 아무것도 주지 않으면 `NoVerdict`다(판정 없음). 통과가 아니다.
 6. `checks`: 본문 `verdict` 줄 가운데 무게가 있는 줄의 수. `not_evaluated`, `skipped`, `no_verdict`는 무게가 없다. `setup`과 `teardown`의 판정 줄은 세지 않는다.
 7. `flow`는 판정을 정하지 않는다.
 
@@ -343,7 +335,6 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 
 | 없는 것 | 어디서 오나 |
 |---|---|
-| `fold`의 본문 | 구현 꾸러미 S1-9(1단계 물결 3). 본문과 함께 `NotInThisStage`가 없어진다 |
 | `let`, `watch`, 반복, 그룹, 첨부, 무장, 플래그, 일시 정지의 줄 | 계약 25, 29, 33 |
 | 벤치 실행의 머리(`target` `bench`, 드라이버), 3단계의 끝 상태 반쪽("벤치 끝 상태 확인 안 됨") | 3단계(계약 32와 관문) |
 | `Int`, `Bool`, `Text` 값의 철자 | 그 값 타입을 쓰는 타입을 들이는 계약(계약 24) |
@@ -401,16 +392,17 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `fo
 - 머리가 인용하는 파일 다이제스트는 주인의 fixture에서 온다: `hbs_script::fixtures::digest_<id>()`, `hbs_bench::fixtures::digest_dut_*()`와 `digest_sim_*()`, `hbs_catalog::fixtures::digest_supply_v1()`.
 - 계획 1.4절의 프로세스 없는 사례의 `events_<id>()`와 `result_<id>()`는 이 계약에 없다(가벼운 절차, `decisions.md` 8절). 엔진의 구현 꾸러미가 자기 시험으로 쓴다.
 
-## 12. 구현 꾸러미가 닫는 것
+## 12. 구현 꾸러미가 닫은 것
 
-S1-9가 읽는 계약 문서는 이것이다. ACC-1.10의 기록 부분을 닫는다.
+구현 꾸러미 S1-9가 ACC-1.10의 기록 부분을 닫았다. 시험은 통합 시험 대상 하나(`tests/hbs_record.rs`)의 모듈이다. 통합 시험은 fixture를 쓰므로 cargo 기능 `fixtures`를 켜고 돈다.
 
-- 시나리오마다 `fold(&events_<id>()) == Ok(result_<id>())`와 `exit_code(&result_<id>()) == exit_<id>()`.
-- 끊긴 기록은 미완이고 4로 접힌다. 원천이 섞인 기록은 `MixedSource`다. 6.1절의 오류마다 사례 하나.
-- `tests/skeleton/`은 본문을 채울 때 그 동작의 시험으로 바꾼다.
-- `src/fixtures/`, `fixtures/`, 이 문서는 고칠 수 없다. 틀려 보이는 기준은 고치지 않고 보고한다.
+- 시나리오마다 `fold(&events_<id>()) == Ok(result_<id>())`와 `exit_code(&result_<id>()) == exit_<id>()`(`tests/fold/`, `tests/exit/`).
+- 끊긴 기록은 미완이고 4로 접힌다(꼬리 앞의 모든 자르기). 원천이 섞인 기록은 `MixedSource`다. 6.1절의 오류마다 사례 하나, 그리고 한 줄 안의 검사 차례(`tests/fold/`).
+- 6.3절의 판정 규칙과 6.2절의 결과는 손으로 지은 작은 기록으로 하나씩 본다(`tests/verdicts/`). `fold`의 속성은 `tests/properties/`가 `failure_persistence: None`으로 본다.
+- 철자 표는 `tests/spelling/`, 데이터 파일의 바이트와 다이제스트는 `tests/files/`, 결과 fixture가 기록에서 옮기는 부분은 `tests/results/`, 사건의 단계가 시험 파일의 맞는 줄을 가리킨다는 것은 `tests/steps/`가 본다(13절).
+- `src/fixtures/`, `fixtures/`, 이 문서는 계약의 것이다. 틀려 보이는 기준은 고치지 않고 보고한다.
 
-다른 꾸러미가 이 계약의 fixture로 닫는 것: `hbs_wire`(S1-12)는 기준 기록의 모든 줄과 `variants.lines`의 줄이 복호되어 같은 바이트로 다시 쓰이고 `events_<id>()`·`line_variants()`의 줄과 같다는 것을, `hbs_run_store`(S1-13)는 쓴 파일이 `mask_header` 뒤에 기준과 바이트로 같다는 것을, 엔진(S1-11)은 내보낸 줄이 머리와 꼬리를 뺀 `events_<id>()`와 같다는 것을, `hbs_files`(S1-7)는 계산한 레지스트리·실행 입력 다이제스트가 `runs.txt`와 같다는 것을 확인한다.
+다른 꾸러미가 이 계약의 fixture로 닫는 것: `hbs_wire`(S1-12, 병합됨)는 기준 기록의 모든 줄과 `variants.lines`의 줄이 복호되어 같은 바이트로 다시 쓰이고 `events_<id>()`·`line_variants()`의 줄과 같다는 것을 확인한다. `hbs_run_store`(S1-13)는 쓴 파일이 `mask_header` 뒤에 기준과 바이트로 같다는 것을, 엔진(S1-11)은 내보낸 줄이 머리와 꼬리를 뺀 `events_<id>()`와 같다는 것을 확인한다. 계산한 레지스트리·실행 입력 다이제스트가 `runs.txt`와 같다는 것은 `hbs_files`의 몫인데 아직 그것을 보는 시험이 없다(`hbs_files.md` 11절).
 
 ## 13. 만든 방법
 
@@ -421,7 +413,7 @@ S1-9가 읽는 계약 문서는 이것이다. ACC-1.10의 기록 부분을 닫�
 
 ## 14. 계획의 글자보다 더 정한 것
 
-S1-9와 이웃 계약(18, 21)이 이 문서만 읽고 구현하므로 계약 단위가 정했다. 주도 세션의 확인이 필요하다.
+S1-9와 이웃 계약(18, 21)이 이 문서만 읽고 구현하므로 계약 단위가 1~19를 정했다(주도 세션이 확인했다, 꾸러미 S1-C 결정 9절 53). 20부터는 S1-9가 구현하며 고른 읽기이고 주도 세션이 받아들였다(결정 12절, S1-9의 1과 2).
 
 | # | 정한 것 | 계획과 설계가 말한 것 |
 |---|---|---|
@@ -444,3 +436,6 @@ S1-9와 이웃 계약(18, 21)이 이 문서만 읽고 구현하므로 계약 단
 | 17 | 실행 중 한계 거부의 항목은 값이 어긴 규칙(`rule`: `above_max`, `negative`, `incomparable`)을 먼저 적고 그 규칙에 맞는 멤버만 가진다(4.1절). 음의 값과 견줄 수 없는 값은 어기지 않은 한계의 이름과 최대를 들지 않는다. 타입은 `LimitRefusal`이고 `RefusalError::LimitRefused`가 그 목록을 담는다. 최대를 넘은 값의 철자가 `exceeded`가 아닌 것은 그 이름이 `wire-fields.txt`에 있어 순수 크레이트의 철자가 될 수 없어서다(계획 3.9절). 그 대신 `below_min`과 짝인 `above_max`다 | 설계 7장: "최대값 초과와 음의 값은 거부한다 ... 한계와 그 출처를 이름으로 든다". 계획 계약 19의 `LimitRefused(Vec<LimitNote>)`. 패키지 검토 A-F2의 결정 |
 | 18 | `samples`는 그 줄이 판정에 쓴 표본의 수다. 미평가 줄은 0이다(5.2절) | 계획 2.3절의 표. 패키지 검토의 계약 문제 A의 2에 대한 결정 |
 | 19 | 끝 안전화의 확인 읽기 중에 포트를 잃으면 그 역할의 채널은 끝 상태표를 따른다(5.1절) | 계획 2.3절의 끝 상태표와 포트 잃음 규칙. 계약 문제 A의 4에 대한 결정 |
+| 20 | 한 줄에 문제가 둘 이상일 때의 검사 차례(6.1절): 첫 줄은 머리인지와 판을 먼저, 그다음 번호, 원천, 꼬리 뒤, 자리 | 6.1절: "처음부터 보아 첫 문제". S1-9 보고의 설계 결정 1 |
+| 21 | 테스트의 줄로 받는 단계는 1단계의 경로뿐이다: `in`이 열린 테스트의 것과 같고, 경로가 그 테스트의 경로이거나 그 뒤에 `setup` 하나나 `teardown` 하나가 붙은 것. 그 밖은 `Misplaced`다(6.1절) | 4.1절이 1단계의 경로 마디를 넷으로 닫았다. S1-9 보고의 설계 결정 2 |
+| 22 | 6.3절의 규칙 2~4는 각자 판정 후보를 주고 가장 무거운 것이 판정이며, 무게가 같으면 기록에서 먼저 온 것이다. 그래서 본문의 `aborted`는 준비 실패나 포트 잃음의 `Error`보다 무겁다 | 설계 6.7절: 부모는 자식 가운데 가장 무거운 것. S1-9 보고의 설계 결정 3 |

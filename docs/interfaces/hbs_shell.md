@@ -228,23 +228,21 @@ registry.add_panel(Panel::new("primary", "기본", Region::Center, hbs_view_prim
 - 표기. **[출발점]**은 `ux.md`가 출발 값으로 받은 규칙이다. Zed의 문서가 말하지 않아 우리가 정했고
   Zed의 사실이 아니다. 바꾸는 일은 `ux.md`, 이 문서, fixture 사례를 함께 고치는 계약 변경이다.
   "참고서 §N"은 `zed-reference.md`의 절이다.
-- 상태: 계약을 병합할 때는 골격이다. 46.1의 표가 그때 동작하는 것과 "이 단계에 없음"을 돌려주는
-  것을 가른다. 46.3부터는 본문이 채워진 뒤의 동작이다.
+- 상태: 꾸러미 S1-G2가 본문을 채웠고 main에 병합되었다. 이 절의 표면은 모두 동작한다. 구현의
+  자리와 시험은 46.1에 있다.
 
-### 46.1 골격
+### 46.1 구현과 시험
 
-| 무엇 | 동작한다(시험이 있다) | "이 단계에 없음"을 돌려준다 |
+| 무엇 | 소스(`crates/hbs_shell/src/`) | 동작의 시험(`tests/hbs_shell.rs`의 모듈) |
 |---|---|---|
-| 키 | `KEYMAP`의 열 줄, `install_keymap`(열 키를 모두 문맥 `Shell`에 한 번씩 묶는다), `ShellAction`, 계약 4의 세 키의 동작 | 일곱 새 키의 동작. 골격에는 그 동작을 받는 곳이 없어서 키가 아무 일도 하지 않고 지나간다 |
-| 명령 | `Command::new`, `description`, `available_when`(셋 다 어느 닫힘도 부르지 않는다), `OneLine::new`와 `as_str`, `Registry::add_command`(`EmptyName`, `InvalidTitle`, `DuplicateId`), `CommandContext`, `Availability`, `RegistrationError`와 `ShellError`의 `Display`, 셸의 명령 넷과 팔레트의 문구 상수 | `toggle_palette`, `run_command` → `Err(ShellError::NotInThisStage)`. 팔레트는 뜨지 않고 명령은 돌지 않는다 |
-| 문서 탭 | `TabId::new`, `as_str`, `DocumentTab::new`, `tooltip`, `dirty`, `TabInfo`, `TabEvent`, `TabError`의 `Display`(`InvalidTitle` 포함), 닫기 확인의 문구 상수와 `unsaved_confirm_message` | `open_tab`, `activate_tab`, `set_tab_title`, `set_tab_dirty`, `request_close_tab`, `discard_tab` → `Err(TabError::NotInThisStage)` |
-| 셸 | `tabs`(빈 조각), `active_tab`, `overlay`, `palette`, `confirmation`(모두 `None`), `ShellFrame`의 새 필드 셋, 미루는 메뉴 콜백(46.9), `TabSelected`의 까닭을 읽는 처리기, 계약 4의 표면 전부 | |
-| fixture | 46.14의 전부 | |
+| 가운데 띠, 겹침 층과 그 그리기, 일곱 새 키를 받는 곳 | `shell.rs` | `tabs`, `palette` |
+| 문서 탭의 메서드와 접근자, 활성 이력과 포커스(46.4), 층을 열고 닫기와 그때의 포커스(46.6), 닫기 확인(46.7) | `shell_tabs.rs`(`shell`의 자식 모듈) | `tabs` |
+| 명령 팔레트의 목록(46.8), 쓸 수 있는지 묻기, 미룬 실행, 셸의 명령 넷과 탭 키의 동작(46.5) | `shell_palette.rs`(`shell`의 자식 모듈). 공개 표면으로 볼 수 없는 목록 규칙(꺼진 줄끼리의 차례, 설명, 키 힌트, 일치 범위)은 이 파일의 소스 안 시험이 손으로 쓴 행으로 본다. fixture는 쓰지 않는다 | `palette` |
+| 값 타입, 명령 등록, 키맵 | `command.rs`, `document_tab.rs`, `registry.rs`, `keymap.rs` | `surface`, `fixture` |
 
-- 그래서 골격 위의 셸에는 문서 탭도 겹침 층도 없고, 가운데 띠는 계약 4처럼 등록 패널만 담는다.
-  "열린 탭 없음"으로 읽지 않는다. 본문이 아직 없다는 뜻이다.
-- `TabError::NotInThisStage`와 `ShellError::NotInThisStage`는 골격에만 있다. 본문을 채우는 꾸러미
-  S1-G2가 없앤다. 호출자는 이 갈래를 이름으로 가려 쓰지 않는다.
+- 공개 표면은 계약 그대로다. 오류 열거에는 46.2가 적은 갈래만 있다.
+- 계약 4의 표면과 그 시험은 그대로 통과한다. S1-G2는 기존 시험(소스 안의 셸 시험과 `fixture`,
+  `surface`, `support`)을 고치지 않았다.
 
 ### 46.2 표면
 
@@ -274,8 +272,7 @@ pub const UNAVAILABLE_NO_DOCUMENT_TAB: &str = "열린 문서 탭 없음";
 pub const UNAVAILABLE_NO_OTHER_TAB: &str = "옮겨 갈 탭 없음";
 pub const PALETTE_PLACEHOLDER: &str = "명령 실행";
 pub const PALETTE_EMPTY: &str = "일치하는 명령 없음";
-pub enum ShellError { OverlayOpen, UnknownCommand(SharedString), Unavailable { id: SharedString, reason: OneLine },
-    NotInThisStage }                                                 // + Display, Error
+pub enum ShellError { OverlayOpen, UnknownCommand(SharedString), Unavailable { id: SharedString, reason: OneLine } }   // + Display, Error
 
 // document tabs
 pub struct TabId(SharedString);                                      // + Hash
@@ -287,7 +284,7 @@ impl DocumentTab {
     pub fn dirty(self, dirty: bool) -> DocumentTab;
 }
 pub struct TabInfo { pub id: TabId, pub title: SharedString, pub dirty: bool }
-pub enum TabError { UnknownTab(TabId), DuplicateId(TabId), InvalidTitle, OverlayOpen, NotInThisStage }   // + Display, Error
+pub enum TabError { UnknownTab(TabId), DuplicateId(TabId), InvalidTitle, OverlayOpen }   // + Display, Error
 pub enum TabEvent { Opened { id: TabId }, Activated { id: TabId }, SaveRequested { id: TabId, then_close: bool }, Closed { id: TabId } }
 pub const UNSAVED_CONFIRM_TITLE: &str = "저장 안 된 변경";
 pub const UNSAVED_CONFIRM_DETAIL: &str = "저장하지 않으면 변경 내용이 사라집니다.";
@@ -333,25 +330,35 @@ impl Shell {
 - `open_tab(tab)`: 띠 끝에 붙이고, 활성으로 하고, 그 보기에 포커스를 두고, `Opened`와 `Activated`를
   차례로 보낸다. 이미 열린 ID는 `DuplicateId`이고, 그때는 호출자가 그 탭을 스스로 활성으로 한다.
   비었거나 공백뿐이거나 줄바꿈(CR, LF)이 든 제목은 `InvalidTitle`이다. 명령 제목과 같은 규칙이다
-  (주도 세션의 답. 이 갈래가 `EmptyTitle`을 대신한다).
+  (주도 세션의 답. 이 갈래가 `EmptyTitle`을 대신한다). 검사의 차례는 `InvalidTitle`(제목과 툴팁의
+  첫 줄)이 먼저이고 `DuplicateId`가 뒤다. `add_command`의 차례와 같다. 오류이면 아무것도 바뀌지
+  않는다(결정 12절, S1-G2의 읽기 5).
 - **툴팁의 첫 줄**(주도 세션의 답 6절 f). 탭이 툴팁의 첫 줄을 가지면(`DocumentTab::tooltip`,
   `set_tab_title`의 `Some`) 그 줄도 제목과 같은 한 줄 규칙을 따르고 같은 오류 `InvalidTitle`로
   거절된다: 비었거나, 공백뿐이거나, 줄바꿈(CR, LF)이 들었다. `DocumentTab::tooltip`은 만드는 함수라
   검사하지 않고, 검사는 `open_tab`과 `set_tab_title`이 한다. 툴팁의 첫 줄이 없으면(`None`) 툴팁은
   제목으로 시작한다(`hbs_ui.md` 46.20). `InvalidTitle`의 글은 제목과 툴팁 첫 줄을 함께 말한다.
-- `activate_tab(id)`: 활성으로 하고, 그 보기에 포커스를 두고, `Activated`를 보낸다.
+- `activate_tab(id)`: 활성으로 하고, 그 보기에 포커스를 두고, `Activated`를 보낸다. 이미 활성인
+  탭에도 `Activated`를 보낸다(읽기 6).
   `set_tab_title(id, title, tooltip)`: 제목과 툴팁의 첫 줄을 바꾼다(제목과 주어진 툴팁 첫 줄의
-  규칙은 `open_tab`과 같다, `InvalidTitle`).
+  규칙은 `open_tab`과 같다, `InvalidTitle`). 검사의 차례는 `UnknownTab`이 먼저이고 `InvalidTitle`이
+  뒤다(읽기 5).
   `set_tab_dirty(id, dirty)`: 저장 안 됨 여부를 바꾼다. 열려 있지 않은 ID는 모두 `UnknownTab`이다.
 - 열린 탭의 목록은 바뀔 때(열기, 닫기, 제목, 저장 안 됨) 준비하고 공유 조각 하나로 내준다
   (`tabs()`, `ShellFrame::tabs`). render의 기록은 그 handle을 복제할 뿐이라 열린 탭 수에 비례해
   할당하지 않는다(`quality-rules.md` PF-1). `tabs()`에는 문서 탭만 띠의 차례로 든다. 등록 패널은 들지
   않고 `ShellFrame::active_panels`가 보인다. `active_tab()`은 활성 문서 탭이고, 등록 패널이 활성이거나
   아무것도 없으면 `None`이다.
+- **가운데의 본문**(읽기 4와 15). 문서 탭이 활성인 동안 `ShellFrame::active_panels`의 가운데 칸은
+  `None`이다. 그 프레임에 그린 등록 패널이 없기 때문이다. 배치 상태의 `active_panel`은 마지막에 활성이던
+  등록 패널을 그대로 가리킨다(배치 상태 값의 절). 가운데에서는 활성 문서 탭의 보기가 복원 오류의 글보다
+  앞선다: 배치 상태가 거절되었어도 문서 탭이 활성이면 그 보기가 보인다. 그래야 46.4의 "그 보기에
+  포커스"가 선다. 문서 탭이 활성이 아니면 지금처럼 오류의 글이 보인다.
 - **닫기.** `request_close_tab(id)`: 46.7. `discard_tab(id)`: 묻지 않고 닫는다. 저장 안 된 탭도 닫는다.
   이름이 하는 일을 말한다. 활성 탭이 닫히면 바로 전에 활성이던 탭이나 패널이 활성이 된다(참고서 §9.2
   `tabs.activate_on_close` `history`). 남은 것이 없으면 가운데는 `패널 없음`이다. 닫기는 언제나
-  `Closed` 하나로 끝난다.
+  `Closed` 하나로 끝난다. 사건의 차례는 `Closed`가 먼저이고, 그 뒤에 새로 활성이 된 문서 탭의
+  `Activated`가 온다. 새로 활성이 된 것이 등록 패널이면 `Activated`는 없다(읽기 3).
 - **하위 보기.** 1단계의 탭은 보기 하나를 담는다. 문서의 하위 보기(원문 / 단계 / 다이어그램,
   `ux.md` 2.1)와 그 전환 컨트롤은 3단계에 정한다. `DocumentTab`은 비공개 필드를 가진 값이라 보기를
   더하는 것은 이 값에 더하는 일이다. 뷰는 서로도 셸도 부를 수 없으므로 전환은 셸이나 조립부에 있게
@@ -368,6 +375,12 @@ impl Shell {
 | `open_tab`, `activate_tab`, Ctrl+PageDown, Ctrl+PageUp, 닫힌 뒤에 활성이 된 항목 | 문서 탭이면 그 보기. 등록 패널이면 가운데 영역(패널은 셸에 포커스 handle을 주지 않는다) |
 
 - 더 이상 그리지 않는 보기에 포커스를 남기지 않는다(키트 `restore_hidden_focus`).
+- 표의 "그 보기"와 "가운데 영역"은 가운데가 보일 때다. 가운데가 숨었으면 포커스는 상태 표시줄로 간다.
+  앞 절 "제목·메뉴·포커스"의 규칙과 같고, 층이 닫힐 때도 같다(46.6, 결정 12절, S1-G2의 읽기 8).
+- **이미 활성인 탭을 다시 누름**(결정 12절, 답 1). 1단계에서는 포커스가 그 보기로 가지 않고 키트가 둔
+  띠에 남는다. 키트는 선택이 바뀔 때만 `TabSelected`를 보내고(계약 3) 셸은 이 누르기를 알 수 없다.
+  바뀌지 않은 포인터 선택에도 사건을 내게 하는 것은 2단계의 조립과 함께 하는 계약 변경이고, 소유자
+  화면 확인표에 있다.
 - 셸의 `TabSelected` 처리기는 선택의 까닭(`cause`, `hbs_ui.md` 46.20)을 읽는다. 까닭이 포커스를
   가르는 것은 문서 탭뿐이다. 등록 패널은 어느 까닭에서도 띠가 둔 곳(띠, 또는 `Paging`의 넘김
   컨트롤)에 포커스가 남는다.
@@ -403,7 +416,12 @@ impl Shell {
   견준다. 같으면 포커스는 층이 열리기 전에 있던 곳으로 돌아간다. 층이 떠 있는 동안 활성 항목이
   바뀌었으면(그 사이의 `open_tab`, `activate_tab`, 활성 탭의 닫힘) 포커스는 지금의 활성 항목으로
   간다: 문서 탭이면 그 보기, 등록 패널이면 가운데 영역(46.4). 46.7과 46.8이 "있던 곳으로"라고 적는
-  것은 모두 이 규칙이다.
+  것은 모두 이 규칙이다. 층이 열릴 때 포커스가 아무 데도 없었으면 활성 항목이 바뀐 때와 같다. 활성
+  항목이 없으면 가운데 영역으로, 가운데가 숨었으면 상태 표시줄로 간다(결정 12절, S1-G2의 읽기 8).
+- **층과 앱 메뉴**(읽기 9). 층을 열면 셸은 앱 메뉴를 닫는다. 메뉴의 떠 있는 목록이 어느 층보다 위에
+  그려지기 때문이다.
+- **1단계의 한계**(결정 12절, "남은 것" 5). 층이 떠 있는 동안 포커스가 있던 영역이 숨으면, 층이 닫힐 때
+  포커스가 그 숨은 영역의 handle로 돌아갈 수 있다.
 - **바깥 누르기.** 층은 상자 밖의 누르기를 키트 `overlay_layer`의 `on_outside_press`로 알린다
   (`hbs_ui.md` 46.19, 결정 B4). 팔레트는 그 알림에 닫힌다. 닫기 확인은 아무것도 하지 않는다(46.7).
   어느 쪽이든 누르기는 층 아래에 닿지 않는다.
@@ -483,13 +501,23 @@ impl Shell {
   않고, 셸에서 필요한 것은 `CommandContext`로 받는다. 셸은 팔레트를 열 때 모든 검사에 묻고, 고른
   명령의 검사에 실행 바로 전에 다시 묻는다. `Unavailable(reason)`이면 목록에서 빼지 않고
   `쓸 수 없음(reason)`과 함께 꺼 두고 실행하지 않는다(`ux.md` 3절, `quality-rules.md` FB-3). 이유는
-  `OneLine`이다. 검사가 없는 명령은 언제나 쓸 수 있다.
+  `OneLine`이다. 검사가 없는 명령은 언제나 쓸 수 있다. `쓸 수 없음(reason)`의 꼴은 셸이 만들고 키트의
+  고르기 목록은 받은 이유를 그대로 보인다(`hbs_ui.md` 46.16).
+- **묻는 때**(결정 12절, S1-G2의 읽기 10). 셸은 팔레트를 열 때 모든 검사에 한 번 묻는다. 글자를 칠
+  때는 그 답으로 거르기만 하고 다시 묻지 않는다. 고른 명령은 실행 바로 전에 다시 묻는다. 그때
+  `Unavailable`이 오면 "목록을 새로 만든다"는 모든 검사에 다시 묻고 지금의 검색어로 목록을 다시 짓는
+  것이다.
 - **실행.** 쓸 수 있는 항목에서 `Enter`(또는 그 줄을 누름): 팔레트가 닫히고, 포커스가 돌아가고(46.6),
   셸의 갱신이 끝난 뒤에 `run`이 그때의 `CommandContext`로 불린다. 실행은 **미룸**이므로 명령이 셸의
   어느 메서드를 불러도 된다(예: 탭 열기). 실행 바로 전의 물음에 `Unavailable`이 오면 아무것도 돌지
   않고, 팔레트는 목록을 새로 만들어 열린 채로 있다. `run_command(id)`는 팔레트 없이 같은 일을 한다.
   모르는 ID는 `UnknownCommand(id)`, 쓸 수 없는 명령은 `Unavailable { id, reason }`이고 곧바로
-  돌려준다.
+  돌려준다. `run_command`는 층을 보지 않는다: 오류는 이 둘뿐이다(읽기 12).
+- **셸의 명령 넷도 미뤄서 돈다**(읽기 11). 동작은 같은 키와 같다(46.5). 그래서 실행되는 때에 층이 떠
+  있으면 아무 일도 하지 않는다(46.6).
+- **검색 칸의 거절과 그리기 실패**(결정 12절, 답 3). 검색 칸의 `Rejected`(줄바꿈이 든 붙여넣기 같은
+  것)와 `RenderFailed`는 1단계에서 셸이 받기만 하고 어디에도 보이지 않는다. 1단계에는 사람에게 보이는
+  앱이 없다. 보일 자리(상태 표시줄)는 2단계의 조립이 둔다(46.13).
 - **키.** 목록의 키, 조합 중의 키, `Tab`은 키트 고르기 목록의 것이다(`hbs_ui.md` 46.16, `ux.md`
   2.1.2): 위와 아래 화살표, `PageDown`, `PageUp`, `Enter`, `Escape`. `Home`과 `End`는 검색 칸의
   캐럿 키다. `Tab`과 `Shift+Tab`은 소비되고 아무 일도 하지 않는다. 검색 칸에서 한글을 조합하는 동안
@@ -545,7 +573,7 @@ impl Shell {
 `then_close` 뒤에 탭이 저절로 닫힌다(등록한 쪽이 다시 요청한다, 46.7). `TabId`가 경로다. 열린 탭이
 다음 시작에 복원된다. 탭은 언제까지나 보기 하나를 담는다(46.3). 창을 닫을 때 셸이 저장 안 된 탭을
 묻는다(2단계의 조립 계약이 정한다). 밖에서 명령의 키를 등록할 수 있다(키는 계약 변경으로만 더한다).
-쓸 수 있는지의 검사가 셸을 읽어도 된다. 골격의 "이 단계에 없음"이 "열린 탭 없음"이나 "명령 없음"이다.
+쓸 수 있는지의 검사가 셸을 읽어도 된다. 이미 활성인 탭을 누르면 포커스가 그 보기로 간다(46.4).
 
 ### 46.12 Zed의 본보기와 차이
 
@@ -600,13 +628,18 @@ impl Shell {
 ### 46.13 이 단계에 없는 것과 그것을 넓히는 계약
 
 - 파일 열기와 새 문서, 파일 찾기(`Ctrl+P`), 열린 탭의 저장과 복원, 저장 안 된 탭이 있는 창을 닫을 때의
-  확인, 활성 문서의 `저장 안 됨`과 저장 중을 보이는 상태 표시줄 항목: 2단계 물결 2의 조립 계약.
+  확인, 활성 문서의 `저장 안 됨`과 저장 중을 보이는 상태 표시줄 항목, 팔레트 검색 칸의 거절과 그리기
+  실패를 보이는 자리(상태 표시줄, 46.8): 2단계 물결 2의 조립 계약.
+- 이미 활성인 탭을 다시 누를 때 그 보기로 포커스를 주는 것: 키트가 바뀌지 않은 포인터 선택에도
+  `TabSelected`를 내게 하는 계약 변경이 2단계의 조립과 함께 한다(46.4).
 - 다른 이름으로 저장, 모두 저장, 정리하지 않고 저장, 창 닫기와 끝내기의 키: 2단계의 조립 계약.
 - 문서의 하위 보기와 그 전환 컨트롤: 3단계의 계약.
 - 환영 쪽: 4단계.
 - 셸의 고정 키에 `F4`, `Ctrl+Shift+F5`, "안전 상태로"의 키를 더하는 것: 그 화면을 만드는 단계의
   계약 변경(`ux.md` 7.1).
-- 46.1의 "이 단계에 없음": 꾸러미 S1-G2가 채운다.
+- 1단계의 한계로 받아들인 것(결정 12절, "남은 것" 4와 5). 복원된 상태가 없는 패널 ID를 가리켜 가운데에
+  활성 항목이 없으면, `탭: 다음 탭`과 `탭: 이전 탭`은 띠의 항목 수만 보므로 쓸 수 있음으로 보이지만
+  아무 일도 하지 않는다. 층이 떠 있는 동안 포커스가 있던 영역이 숨는 경우는 46.6에 있다.
 
 ### 46.14 fixture와 시험 대상
 
@@ -630,19 +663,22 @@ impl Shell {
 | `support` | 공개 표면만 쓰는 창 없는 시험 수단 `ShellHarness`(그리기, 키, 포커스, 크기, 글꼴, 테마, 사건 기록), 포커스를 받는 시험 보기 `TestView`, 셸이 생기기 전에 등록한 콜백이 셸을 부르게 하는 `ShellSlot`과 셸의 메서드를 부르는 명령 `shell_command`, 명세 문서의 표 읽기와 그 시험 | 계약 46 |
 | `surface` | 동작하는 함수마다 시험 하나: 키맵 등록, 값 타입(`OneLine` 포함), 오류 문구(제목과 툴팁 첫 줄을 함께 말하는 `TabError::InvalidTitle` 포함), 명령 등록(`InvalidTitle` 포함), 아무것도 열지 않은 셸, 미루는 메뉴 콜백 | 계약 46 |
 | `fixture` | fixture의 성질마다 시험 하나, 키 표의 두 시험(손 사본과의 대조, 참고서 §9.9·§10.7과 `ux.md` 7.1절의 근거 확인), 고정 문구와 `ux.md` 2.1.1·2.1.2절의 대조 | 계약 46 |
-| `tabs`, `palette` | 문서 탭과 닫기 확인, 명령 팔레트의 시험. 골격에서는 "이 단계에 없음"을 확인한다 | 꾸러미 S1-G2가 바꾼다 |
+| `tabs` | 문서 탭과 닫기 확인의 동작 시험: 열기와 활성, 제목과 저장 안 됨, 누르기와 키의 포커스, 넘김 컨트롤, 닫기와 그 뒤의 활성 항목, 닫기 표시, 확인의 세 답, 층이 떠 있는 동안의 키, 탭의 키, 등록 패널과 함께, 배치 상태 판 1, 한 줄 규칙 | 꾸러미 S1-G2 |
+| `palette` | 명령 팔레트의 동작 시험: 열고 닫기와 그 뒤의 포커스, 거르기와 실행, 셸을 부르는 명령, 쓸 수 없는 명령, 검사가 받는 활성 탭, 한글 조합, 층의 키, 셸의 명령 넷, 키 표의 줄마다의 동작, `palette_cases()`의 차례 | 꾸러미 S1-G2 |
 
 수단은 창을 열지 않고 OS 입력을 합성하지 않는다. 소스 안의 기존 시험은 그대로이고 fixture를 쓰지
-않는다. 창 없는 시험의 그림은 실제 Windows의 그림이 아니다. 눈으로 볼 것(닫기 확인의 모양과 낱말,
+않는다. S1-G2가 더한 소스 안의 시험(`shell_palette.rs`의 목록 규칙, 46.1)도 fixture를 쓰지 않는다.
+창 없는 시험의 그림은 실제 Windows의 그림이 아니다. 눈으로 볼 것(닫기 확인의 모양과 낱말,
 팔레트가 뜨는 자리, 저장 안 된 표시와 긴 띠의 쪽 넘김, 키보드로 문서를 바꾸기)은 소유자 화면 확인표에
 있다(`ux.md` 12절).
 
 ### 46.15 계획의 글자보다 더 정한 것과 주도 세션의 답
 
-주도 세션이 2026-11-20에 행 2의 요청 넷에 답했고(꾸러미 S1-CG의 결정 5절), 행 3 보완의 요청에도
-답했다(6절). 답은 위의 절들에 들어 있다.
+주도 세션이 2026-11-20에 행 2의 요청 넷에 답했고(꾸러미 S1-CG의 결정 5절), 행 3 보완과 행 3
+마무리의 요청에도 답했다(6절, 7절). 구현 꾸러미 S1-G2의 요청에는 12절이 답했다. 답은 위의 절들에
+들어 있다.
 
-**이 문서가 골격에 맞춰 적은 것.**
+**이 문서가 계약 꾸러미의 코드에 맞춰 적은 것.**
 
 1. 고정 문구의 상수 이름과 꼴: `SHELL_COMMANDS`(id, 제목, 키 힌트의 묶음 넷), `PALETTE_PLACEHOLDER`,
    `PALETTE_EMPTY`, `UNAVAILABLE_NO_DOCUMENT_TAB`, `UNAVAILABLE_NO_OTHER_TAB`, `UNSAVED_CONFIRM_TITLE`,
@@ -654,10 +690,10 @@ impl Shell {
    계약 4의 등록과 같다.
 4. `tabs()`와 `ShellFrame::tabs`에는 문서 탭만 들고 등록 패널은 들지 않는다. 문서 탭은 모두 닫을 수
    있다.
-5. 골격에서 일곱 새 키는 문맥 `Shell`에 묶여 있지만 그 동작을 받는 곳이 없다(46.1). 받는 곳은
-   S1-G2가 `shell.rs`에 더한다.
-6. 셸의 `TabSelected` 처리기는 까닭을 구조 분해로 읽는다. 골격의 띠에는 등록 패널만 있고 46.4의 표에서
-   등록 패널은 어느 까닭에서도 포커스를 옮기지 않으므로, 골격에서 까닭은 동작을 바꾸지 않는다.
+5. 일곱 새 키는 문맥 `Shell`에 묶인다(`install_keymap`). 그 동작을 받는 곳은 S1-G2가 `shell.rs`에
+   더했다(46.1).
+6. 셸의 `TabSelected` 처리기는 까닭을 구조 분해로 읽는다. 46.4의 표에서 까닭이 포커스를 가르는 것은
+   문서 탭뿐이다.
 7. 오류의 `Display` 문구.
 
 **정하지 않았던 셋과 그 답.**
@@ -682,9 +718,19 @@ impl Shell {
    온다(`hbs_ui.md` 46.19).
 
 1, 3, 4는 행 3 보완이 확인을 청한 읽기 열하나에 들고, 주도 세션이 적힌 대로 받아들였다(결정 6절,
-요청 1). 2(검사의 차례)는 그 열하나에 따로 들지 않았다. 주도 세션의 확인이 필요하다.
+요청 1). 2(검사의 차례)는 결정 7절이 받아들였다.
 
 **정하지 않았던 것과 그 답.** 탭 툴팁의 첫 줄은 제목과 같은 한 줄 규칙을 따르고 같은 오류
 `TabError::InvalidTitle`로 거절된다(결정 6절, 요청 2의 f. 46.3 "툴팁의 첫 줄"). 이 문서가 그 답에서
 정한 것: 검사하는 곳은 `open_tab`과 `set_tab_title`이고 만드는 함수 `DocumentTab::tooltip`은 검사하지
 않는다(만드는 함수는 실패하지 않는다). 그래서 `InvalidTitle`의 글이 제목과 툴팁 첫 줄을 함께 말한다.
+결정 7절이 이 읽기를 받아들였다. 키트의 `TabItem::tooltip`은 어떤 글이든 받는 채로 두고, 한 줄 규칙은
+셸의 것이다(`hbs_ui.md` 46.20).
+
+**S1-G2의 읽기와 답**(결정 12절).
+
+- 계약이 정하지 않아 S1-G2가 읽은 열(보고의 설계 결정 3, 4, 5, 6, 8, 9, 10, 11, 12, 15)이 받아들여졌다.
+  자리: 3, 4, 5, 6, 15는 46.3, 8과 9는 46.6(8은 46.4에도), 10, 11, 12는 46.8.
+- 답 1: 이미 활성인 탭을 다시 누르면 1단계에서는 포커스가 그 보기로 가지 않는다(46.4, 46.13).
+- 답 3: 팔레트 검색 칸의 거절과 그리기 실패를 보일 자리는 2단계의 조립이 둔다(46.8, 46.13).
+- "남은 것" 4와 5는 1단계의 한계로 받아들여졌다(46.6, 46.13). 6은 2단계의 소유자 화면 확인표에 간다.

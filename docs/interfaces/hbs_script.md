@@ -1,11 +1,11 @@
 # 접점 15: 스크립트 구문 부분집합과 조건 문법 (`hbs_script`)
 
-계약 15의 설명 문서다. 골격과 fixture는 `crates/hbs_script/`에, 말뭉치는 `fixtures/s1/`에 있다.
+계약 15의 설명 문서다. 코드와 fixture는 `crates/hbs_script/`에, 말뭉치는 `fixtures/s1/`에 있다.
 
 - 크레이트: `hbs_script`. 순수 계층의 셋째 층이다. `hbs_text`와 `hbs_schema`에만 의존하고, 시험에서만 `proptest`를 쓴다.
 - 하는 일: `.hbt` 문서를 줄마다 노드로 읽는다. 조건 하나를 읽는다(`.hbt`의 `expect`와 `always`, 시뮬레이션 모델의 `when`, 타입 파일의 `when`과 `safe.confirm`이 같은 문법을 쓴다).
 - 하지 않는 일: 명령, 읽기, 타입, 단위가 무엇을 선언했는지 묻지 않는다. 타입 있는 노드는 "글이 이 꼴이다"라는 뜻이고 "실행할 수 있다"는 뜻이 아니다. 결합은 `hbs_plan`의 일이다.
-- 상태: 계약을 병합할 때는 골격이다. 2절의 표가 그때 동작하는 것과 "이 단계에 없음"을 돌려주는 것을 가른다. 본문은 구현 꾸러미 S1-4가 채운다. 3절부터의 규칙은 본문이 채워진 뒤의 동작이다.
+- 상태: 구현되었다(구현 꾸러미 S1-4, ACC-1.4). 2절의 표면은 모두 3절부터의 규칙대로 동작한다. "이 단계에 없음"을 돌려주는 갈래는 없다.
 - 1단계는 HBT 1의 부분집합만 타입으로 읽는다. 그 밖의 올바른 HBT 1은 줄을 그대로 두고 진단 `not-supported-yet` 하나를 낸다. 어떤 줄도 버리거나 건너뛰지 않는다.
 
 ## 1. 근거
@@ -24,7 +24,7 @@
 | 수용 기준 ACC-1.4 | 설계 12장. `spec/requirements.md` |
 | 문서 fixture가 담아야 하는 것, 바이트 성질의 시험 | `quality-rules.md` TS-3, TS-8 |
 
-계획과 설계의 글자가 정하지 않아 이 문서가 정한 것은 15절에 모았다. 주도 세션의 확인이 필요하다.
+계획과 설계의 글자가 정하지 않아 이 문서가 정한 것은 15절에 모았다. 주도 세션이 확인했다(꾸러미 S1-C의 결정 7절 27).
 
 ## 2. 공개 표면
 
@@ -61,7 +61,7 @@ pub struct Condition { pub range: ByteRange, pub left: Operand, pub test: Condit
 pub enum CompareOp { Eq, Ne, Lt, Le, Gt, Ge }                                // + Copy
 pub enum ScriptKind { VersionUnknown, TitleDuplicate, SectionOrder, UnknownKeyword, NumberInvalid, LineInvalid,
     TabInIndent, TabInLine, SpaceNotAscii, QuoteNotAscii, ConflictMarker, IndentNotMultiple, IndentJump,
-    OrphanIndent, ChildNotAllowed, NotSupportedYet, NotInThisStage }       // + Copy. 끝 갈래는 골격에만 있다
+    OrphanIndent, ChildNotAllowed, NotSupportedYet }                       // + Copy
 impl ScriptKind { pub fn as_str(&self) -> &'static str; }
 ```
 
@@ -78,17 +78,7 @@ impl ScriptKind { pub fn as_str(&self) -> &'static str; }
 
 이 계약의 타입에는 `Display` 구현이 없다. 진단을 `파일:줄:칸`으로 보이는 일은 문서를 가진 쪽이 `range`에서 한다(`hbs_schema.md` 9.2절).
 
-계약을 병합할 때의 골격:
-
-| 동작한다(시험이 있다) | "이 단계에 없음"을 돌려준다 |
-|---|---|
-| 모든 타입(평범한 데이터) | `parse` → 노드가 없고 진단이 하나인 `Script`. 그 진단은 종류 `not-in-this-stage`, 심각도 `error`, 범위 `0..0`이다 |
-| `ScriptKind::as_str` | `parse_condition` → `Err`(같은 진단) |
-| `fixtures`의 전부(12절) | |
-
-- 골격의 `parse`가 내는 것은 오류 진단이다. 그래서 골격 위에서 만든 계획은 거부된다. "테스트가 없는 파일"로 읽히지 않는다.
-- `ScriptKind::NotInThisStage`는 S1-4가 두 본문을 채우면서 없앤다. 호출자는 이 갈래를 이름으로 가려 쓰지 않는다.
-- `parse_condition`에는 clippy의 `result_large_err`를 이유와 함께 받아들인 표시가 있다. 계획이 오류 타입을 `Diagnostic` 그대로로 정했기 때문이다. 그대로 둔다.
+`parse_condition`에는 clippy의 `result_large_err`를 이유와 함께 받아들인 표시가 있다. 계획이 오류 타입을 `Diagnostic` 그대로로 정했기 때문이다. 그대로 둔다.
 
 ## 3. 줄
 
@@ -356,7 +346,6 @@ value   = NUMBER [ UNIT ] | WORD            # 5.3절의 Number, Quantity, Word
 | `indent-jump` | `structure` | `Broken` | `Node::range` |
 | `orphan-indent` | `structure` | `Broken` | `Node::range` |
 | `child-not-allowed` | `structure` | `Broken` | `Node::range` |
-| `not-in-this-stage` | `syntax` | (골격의 두 본문만) | `0..0` |
 
 줄 하나의 진단 수:
 
@@ -367,7 +356,7 @@ value   = NUMBER [ UNIT ] | WORD            # 5.3절의 Number, Quantity, Word
 
 `Script::diagnostics`는 범위의 시작 순서다. 위의 범위 규칙에서, 한 문서의 두 진단은 같은 바이트에서 시작하지 않는다.
 
-`not-supported-yet`은 "HBT 1의 꼴이지만 이 단계의 부분집합 밖이다"라는 뜻이고 골격 표시가 아니다. 뒤 계약의 머리로 시작한 줄은 나머지가 올바른지 보지 않았다. 1단계가 끝나도 남고, 부분집합을 넓히는 계약(22)이 없앤다.
+`not-supported-yet`은 "HBT 1의 꼴이지만 이 단계의 부분집합 밖이다"라는 뜻이다. 뒤 계약의 머리로 시작한 줄은 나머지가 올바른지 보지 않았다. 1단계가 끝나도 남고, 부분집합을 넓히는 계약(22)이 없앤다.
 
 ## 8. 보장
 
@@ -411,7 +400,6 @@ value   = NUMBER [ UNIT ] | WORD            # 5.3절의 Number, Quantity, Word
 
 | 없는 것 | 어디서 오나 |
 |---|---|
-| `parse`와 `parse_condition`의 본문 | 구현 꾸러미 S1-4(1단계 물결 2a). 본문과 함께 `NotInThisStage`가 없어진다 |
 | 전체 문법: 그룹, `param`, `import`, `step`, `let`, `call`, `start`·`stop`·`attach`, `repeat`, `for each`, `watch`, `never`, 테스트 머리의 `id`·`tags`·`duts`·`needs`·`on fail`, 인자 줄, 벤더 동작, `wait until`, `for D`, 읽기의 인자, `contains`, `matches`, `$` 참조, 문자열과 바이트, `0x`·`0b`·`_`, `+-`, 팩의 타입 이름 | 계약 22. 그때 `not-supported-yet`의 자리가 타입으로 바뀐다 |
 | `step` 줄의 제목(1단계에서는 `step` 줄을 코드로 나눠 `Node::range`를 정한다) | 계약 22 |
 | 6.6절의 의미 표, 창과 판정 줄의 문맥 검사 | `hbs_plan`(계약 43)과 계약 25 |
@@ -523,7 +511,7 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `pa
 | `ScriptBuilder` | 문서 위에 `Script`를 손으로 짓는다 |
 | `token(fixture, document, line, text, occurrence)`, `line_id(fixture, document, line)` | 말뭉치 파일의 토큰 범위와 줄 id. 다른 크레이트의 fixture가 쓴다 |
 
-- **CRLF와 BOM이 든 두 파일에는 `document_<id>()`가 없다.** `document_lf`는 LF 글만 받고, 이 크레이트는 `TextDocument`를 손으로 만들 길이 없다. 그래서 `script_bom_crlf`와 `script_mixed_endings`는 문서를 받는다. S1-4는 `TextDocument::parse(TEXT_BOM_CRLF.as_bytes())`의 결과를 준다. 빌더는 그 문서의 줄에서 토큰을 찾으므로 범위는 실제 바이트의 것이다. 계약 시점의 시험은 BOM과 CR을 뺀 글로 이 두 함수를 돌려, 선언한 토큰이 선언한 줄에 있는지만 본다.
+- **CRLF와 BOM이 든 두 파일에는 `document_<id>()`가 없다.** `document_lf`는 LF 글만 받고, 이 크레이트는 `TextDocument`를 손으로 만들 길이 없다. 그래서 `script_bom_crlf`와 `script_mixed_endings`는 문서를 받는다. 시험(`tests/lossless/`)은 `TextDocument::parse(TEXT_BOM_CRLF.as_bytes())`의 결과를 준다. 빌더는 그 문서의 줄에서 토큰을 찾으므로 범위는 실제 바이트의 것이다. 그 시험은 `parse`가 그 문서에서 이 스크립트를 낸다는 것과 손으로 센 바이트 범위를 본다.
 ```rust
 pub struct ScriptBuilder<'a> { /* 비공개 */ }
 impl<'a> ScriptBuilder<'a> {
@@ -560,28 +548,28 @@ pub fn line_id(fixture: &str, document: &TextDocument, line: usize) -> LineId;
 - `token`은 줄 안에서 그 글이 나오는 `occurrence`번째(1부터) 자리다. 토큰의 경계를 보지 않으므로, 다른 토큰의 일부와 헷갈리지 않는 글을 준다(`20V`, `main.set voltage=20V limit=2A`).
 - fixture가 부르는 것은 공개 표면뿐이다: 이 크레이트의 공개 타입, `hbs_text::fixtures::document_lf`, `TextDocument`의 `lines`·`line`·`text`·`as_str`, `Name::new`, `Decimal::from_parts`, `Digest::new`. 구현 꾸러미가 지켜야 할 크레이트 안쪽 시그니처는 없다.
 
-## 13. 구현 꾸러미가 닫는 것
+## 13. 구현 꾸러미가 닫은 것
 
-S1-4가 읽는 계약 문서는 이것과 `hbs_text.md`, `hbs_schema.md`다. ACC-1.4를 닫는다.
+구현 꾸러미 S1-4가 ACC-1.4를 닫았다. 시험은 통합 시험 대상 하나(`tests/hbs_script.rs`)의 모듈이다. 통합 시험은 fixture를 쓰므로 cargo 기능 `fixtures`를 켜고 돈다.
 
-- 같음 시험: `parse(&document_<id>()) == script_<id>()`를 열두 fixture에 대해. `script_bom_crlf`와 `script_mixed_endings`는 그 바이트를 `TextDocument::parse`한 문서로.
-- 기준 진단: `DIAG_CASES`의 사례마다, `parse`가 낸 진단을 12.1절의 형식으로 적은 글이 `.diag`와 바이트로 같다. 문서는 `document_lf(case.text)`다.
-- 속성 시험: 임의의 UTF-8 문서에서 9절의 덮음과 범위 규칙, 그리고 8절 1번. 실패 기록 파일이 소스 옆에 생기지 않게 `failure_persistence: None`으로 돌린다.
-- 깨진 줄 하나에 진단 하나(7절의 수), 줄 머리의 탭은 파일당 하나.
-- `parse_condition`: `fixtures::condition`으로 지은 값과의 같음(계획 1.2절의 조건 넷: `output == off`, `output == on`, `main.output == on`, `main.voltage >= 9 V`), 6절의 표의 갈래마다 하나 이상, `.hbt` 줄의 조건과 같은 결과라는 것(8절 10번).
-- 바이트 사례의 줄바꿈과 BOM이 범위에 들지 않는다는 것(`bom_crlf`의 1번 줄 `hbt`의 범위는 `3..6`이다).
-- 골격의 시험 가운데 `NotInThisStage`를 확인하는 `tests/skeleton/`은 본문을 채울 때 그 동작의 시험으로 바꾼다. `tests/kind/`의 이름 표와 `tests/diag/`의 한 시험이 그 갈래를 이름으로 쓰므로 갈래를 없앨 때 함께 고친다.
-- `src/fixtures/`, `fixtures/`, 이 문서는 고칠 수 없다. 틀려 보이는 기준은 고치지 않고 보고한다.
+- 같음 시험: 1단계 부분집합만 든 말뭉치 파일마다 `parse(&document_<id>()) == script_<id>()`다(`tests/scripts_read/`). `script_bom_crlf`와 `script_mixed_endings`는 그 바이트를 `TextDocument::parse`한 문서로 본다(`tests/lossless/`). `bom_crlf`의 1번 줄 `hbt`의 범위는 `3..6`이다.
+- 기준 진단: `DIAG_CASES`의 사례마다, `parse`가 낸 진단을 12.1절의 형식으로 적은 글이 `.diag`와 바이트로 같다(`tests/reference/`). 말뭉치 자체의 형식과 위치는 `tests/diag/`가 손으로 적은 표와 견준다.
+- 속성 시험: 임의의 UTF-8 문서에서 9절의 덮음과 범위 규칙, 8절 1번과 9번, 7절의 진단 수(`tests/properties/`). 실패 기록 파일이 소스 옆에 생기지 않게 `failure_persistence: None`으로 돈다.
+- 3~5절과 7절의 규칙은 작은 문서로 하나씩 본다(`tests/rules/`). 줄 머리의 탭은 파일당 진단 하나다.
+- `parse_condition`: 계획 1.2절의 조건 넷을 `fixtures::condition`으로 지은 값과 견주고, 6절 표의 행마다 사례가 있고, `.hbt` 줄의 조건과 같은 결과라는 것(8절 10번)을 본다(`tests/conditions_read/`).
+- 종류 이름은 7절에서 손으로 적은 목록과 견준다(`tests/kind/`). fixture 빌더, 조건 fixture, 손으로 지은 스크립트, 시나리오 테스트 파일과 다이제스트 파일은 `tests/builder/`, `tests/condition/`, `tests/scripts/`, `tests/test_files/`가 본다. 표면의 파생 trait은 `tests/surface/`가 컴파일로 본다.
+- 구현이 규칙을 글자대로 읽은 넷을 주도 세션이 받아들였다(꾸러미 S1-4의 `fix.md`). 깊이를 모르는 줄은 가장 깊은 열린 줄의 자식이고, 그 줄이 `Unsupported`여도 그렇다. 깊이를 아는 줄의 부모가 `Unsupported`이면 `child-not-allowed`다. 닫히지 않은 따옴표는 줄 끝 공백까지 간다(3.2절). `Broken`과 `Unsupported` 줄도 노드 줄로 세므로, 그런 줄 뒤의 `hbt`는 `section-order`다(4.5절). 시험은 `tests/rules/`와 `tests/properties/`에 있다. 이 읽기와 어긋나 보이는 3~5절의 문장은 계약 22를 쓸 때 맞춘다.
+- `src/fixtures/`, `fixtures/`, 이 문서는 계약의 것이다. 틀려 보이는 기준은 고치지 않고 보고한다.
 
 ## 14. 말뭉치를 만든 방법
 
 - 시나리오 테스트 파일과 진단 말뭉치의 `.hbt`는 계획 1.3절과 이 문서의 규칙에서 손으로 썼다. 바이트 사례는 바이트를 명시해 썼다(BOM `EF BB BF`, `\r\n`).
-- `.diag`의 줄은 손으로 정한 (줄, 종류, 범위가 덮는 글)에서 나왔다. 바이트 위치와 칸은 그 글을 줄 안에서 찾는 독립된 스크립트로 셌다. 해석기는 쓰지 않았다(없다). `tests/diag/`가 같은 (줄, 종류, 글)을 손으로 다시 적은 표와 모든 `.diag`를 견주고, 줄과 칸을 `TextDocument::position`과 견준다.
+- `.diag`의 줄은 손으로 정한 (줄, 종류, 범위가 덮는 글)에서 나왔다. 바이트 위치와 칸은 그 글을 줄 안에서 찾는 독립된 스크립트로 셌다. 해석기는 쓰지 않았다(그때는 없었다). `tests/diag/`가 같은 (줄, 종류, 글)을 손으로 다시 적은 표와 모든 `.diag`를 견주고, 줄과 칸을 `TextDocument::position`과 견준다.
 - 다이제스트는 `Get-FileHash -Algorithm SHA256`으로 계산했고 `sha256sum`의 값과 같았다.
 
 ## 15. 계획의 글자보다 더 정한 것
 
-S1-4가 이 문서만 읽고 구현하므로 계약 단위가 정했다. 기준 `.diag`가 이 읽기에 기댄다. 주도 세션의 확인이 필요하고, 바뀌면 말뭉치가 함께 바뀐다.
+S1-4가 이 문서만 읽고 구현하므로 계약 단위가 정했다. 기준 `.diag`가 이 읽기에 기댄다. 주도 세션이 스물한 읽기를 모두 확인했다(꾸러미 S1-C의 결정 7절 27). 바뀌면 말뭉치가 함께 바뀐다.
 
 | # | 정한 것 | 계획과 설계가 말한 것 |
 |---|---|---|

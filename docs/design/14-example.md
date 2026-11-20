@@ -4,7 +4,7 @@
 
 프로젝트 `bcm-tests\`에 DUT 프로필 둘, 벤치 하나, 사용자 드라이버 하나, 사용자 명령 하나, 테스트 하나가 있다. 주소와 식별 값은 전부 지어낸 예시다.
 
-**타입 정의(발췌)** `std\types\supply.type.toml`. 제품에 실린 타입도 팩의 타입과 같은 형식이다.
+**타입 정의(발췌)** `std\types\supply.type.toml`. 제품에 실린 타입도 팩의 타입과 같은 형식이다. 키는 1단계의 `packs\std\types\supply.type.toml`과 같다. 능력 그룹(`protection` 같은 것), 사건, 정격은 이 발췌에 없고 계약 24가 더한다([hbs_catalog.md](../interfaces/hbs_catalog.md)).
 
 ```toml
 type = "supply@1"
@@ -32,17 +32,52 @@ effect = "de_energize"
 class = "level"
 unit = "V"
 origin = "measured"
+poll_period = "100 ms"                          # 창 안에서 이 레벨을 읽는 주기
+
+[reading.current]
+class = "level"
+unit = "A"
+origin = "measured"
+poll_period = "100 ms"
+
+[reading.setpoint]                              # 필드가 둘인 읽기. requires_fresh가 이것을 되읽는다
+class = "level"
+origin = "setpoint_readback"
+poll_period = "100 ms"
+[reading.setpoint.field.voltage]
+unit = "V"
+limit = "voltage"
+[reading.setpoint.field.limit]
+unit = "A"
+limit = "current"
+
+[reading.output]
+class = "level"
+values = ["on", "off", "tripped", "unknown"]    # 열거 낱말. 제품은 낱말 unknown에서 뜻을 읽지 않는다
+origin = "setpoint_readback"
+poll_period = "100 ms"
 
 [twin]                                          # 시뮬레이션 쌍둥이. 팩의 타입도 같은 표를 쓴다
 state = { voltage = "0 V", limit = "0 A", output = "off" }
+input = { current = "0 A" }                     # DUT 모델이 몰 수 있는 값. 아무도 몰지 않을 때의 값
 [twin.verb.set]
 set = { voltage = "{voltage}", limit = "{limit}" }
 [twin.verb.on]
 set = { output = "on" }
+[twin.verb.off]
+set = { output = "off" }
 [twin.reading.voltage]
 when = ["output == on"]
 value = "voltage"
 otherwise = "0 V"
+[twin.reading.current]
+when = ["output == on"]
+value = "current"
+otherwise = "0 A"
+[twin.reading.setpoint]
+fields = { voltage = "voltage", limit = "limit" }
+[twin.reading.output]
+value = "output"
 ```
 
 **DUT 프로필** `duts\ecu_a.dut.toml`.
@@ -114,7 +149,7 @@ max_current = "2 A"
 app = "../build/ecu_b/app.elf"
 ```
 
-**시뮬레이션 모델** `duts\ecu_a.sim.toml`. 조건은 `.hbt`의 조건 문법이고 전부 참이어야 한다.
+**시뮬레이션 모델** `duts\ecu_a.sim.toml`. 조건은 `.hbt`의 조건 문법이고 전부 참이어야 한다. 규칙의 키 `when`, `after`, `draw`는 1단계의 `fixtures\s1\project\duts\board_a.sim.toml`과 같다. `emit`은 계약 24가 더한다([hbs_bench.md](../interfaces/hbs_bench.md)). 쌍둥이가 타입의 값과 다른 상태로 시작해야 하면 모델에 `[initial.<역할>]` 표를 둔다(예: `[initial.main]`의 `voltage = "30 V"`, `limit = "5 A"`. 1단계의 `board_a_foreign.sim.toml`).
 
 ```toml
 [[rule]]
@@ -271,7 +306,7 @@ test Marker in RAM
 **일어나는 일.**
 
 1. **정적 검사.** 레지스트리가 `psu.set`을 `supply@1`에 묶는다. `2A`는 레일의 3 A 아래다. `ecu_b`에서는 레일의 2 A와 같으므로 통과한다. `probe.load`는 `flash`를 요구하고 역할이 그것을 요구한다. `$dut.var.boot_banner`는 목록의 두 프로필에 모두 있다.
-2. **시뮬레이션 실행.** `hbs run tests\boot.hbt --dut duts\ecu_a.dut.toml --simulated --out runs\`에는 벤치 파일이 필요 없다. 쌍둥이와 위 규칙이 `probe.go` 뒤 가상 시간 300 ms에 배너를 내고, 창은 전류가 200 ms 머문 뒤 일찍 끝난다. 종료 코드는 0이고 기록의 모든 줄에 `"source":"simulated"`가 찍힌다.
+2. **시뮬레이션 실행.** `hbs run tests\boot.hbt --dut duts\ecu_a.dut.toml --simulated --out runs\`에는 벤치 파일이 필요 없다. 쌍둥이와 위 규칙이 `probe.go` 뒤 가상 시간 300 ms에 배너를 내고, 창은 전류가 200 ms 머문 뒤 일찍 끝난다. 종료 코드는 0이고 기록의 모든 줄에 `"source":"simulated"`가 찍힌다. 시각이 있는 줄에는 모두 `"clock":"virtual"`이 붙는다.
 3. **벤치 실행.** 개발자가 `desk3`을 고르고 연결한다. 릴레이 보드는 "포트를 열 때 제어선이 바뀔 수 있음"을 먼저 보이고, 채널 상태는 "알 수 없음"으로 시작한다. 무장은 한 번 한다. 대화상자는 vbat 한계, 전원의 "OVP 16 V / OCP 3 A 요청, 받아들인 값 되읽음", 릴레이 보드의 "소프트웨어 한계뿐, 신원 선언 없음", 드라이버별 검증 수준, 안전 순서 `ign → main`과 최악의 안전화 시간을 보인다. 실행은 어댑터 프로세스 넷(접속점마다 하나)을 거쳐 전원 장치, 릴레이 보드, TRACE32, 콘솔을 움직인다. `main.on` 전에 엔진이 설정값을 되읽는다. `probe.load` 전에 보드 신원과 이미지 구간을 확인한다.
 4. **다른 보드.** `ecu_b`는 보드를 바꿔 꽂고 DUT 프로필을 바꾼 뒤 다시 무장해서 돈다. 실행이 따로이고 기록도 따로다.
 
@@ -279,7 +314,11 @@ test Marker in RAM
 
 ```
 {"k":"action","n":17,"step":{"in":"sha256:9c1e...","line":23,"path":["file","test:1","step:1"]},"verb":"probe.go","t":[1200000000,1200400000],"clock":"engine","outcome":"done","source":"bench"}
-{"k":"verdict","n":23,"step":{"in":"sha256:9c1e...","line":25,"path":["file","test:1","step:1"]},"mode":"expect","window":[1200000000,4200400000],"evidence":[1500300000,1500400000],"origin":"measured","samples":1,"verdict":"pass"}
+{"k":"verdict","n":23,"step":{"in":"sha256:9c1e...","line":25,"path":["file","test:1","step:1"]},"mode":"expect","window":[1200000000,4200400000],"evidence":[1500300000,1500400000],"clock":"engine","origin":"measured","samples":1,"verdict":"pass","source":"bench"}
 ```
+
+- 줄마다 `k`와 `n`이 처음이고 `source`가 마지막이다. 시각이 있는 줄에는 그 시계 `clock`이 붙는다. 멤버의 차례는 1단계의 기준 기록(`fixtures\s1\runs\`)과 같다([hbs_record.md](../interfaces/hbs_record.md) 4절).
+- 기준 기록의 판정 줄은 `clock` 다음에 값 `value`를 적는다(어느 표본의 값인지는 `hbs_record.md` 5.2절). 위 줄에는 `value`가 없다. 콘솔 줄 같은 글 값은 기록의 철자가 아직 없기 때문이다. 그 철자는 글 값을 쓰는 타입을 들이는 계약 24가 정한다(`hbs_record.md` 4.5절).
+- 경로 마디 `step:1`도 1단계의 기록에 없다. step의 마디는 계약 25가 더한다([hbs_schema.md](../interfaces/hbs_schema.md) 8.3절).
 
 배너가 끝내 오지 않으면 그 `expect`가 실패하고, 같은 창의 전류 판정은 따로 남고, 두 번째 테스트는 그대로 돈다(테스트는 서로 독립이다). 파일 teardown이 타깃을 멈추고 릴레이를 열고 출력을 끈다. 끝 상태표는 채널마다 확인됨 또는 지령됨(확인 불가)을 적는다.
