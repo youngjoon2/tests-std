@@ -1,30 +1,264 @@
 //! The modal: frames, focus trap and answers (S1-CG plan 1.3; package S1-G1b).
 //!
-//! Contract 46 skeleton: the drawing of the box is the stage stub. Package S1-G1b replaces
-//! this test with the tests of its acceptance.
+//! The box is shown the way a host shows it: inside the overlay layer, as the last child of
+//! a `relative` root, with a focusable element before and after it, so a key that left the
+//! box would move focus to one of them through the harness root's focus scope.
 
-use crate::support::Harness;
-use gpui::{TestAppContext, prelude::*};
-use hbs_ui::modal::{Modal, ModalError, ModalFrame, ModalSpec};
+use crate::support::{Harness, Recorder, WINDOW};
+use gpui::{
+    Entity, FocusHandle, Focusable, Modifiers, TestAppContext, Window, div, point, prelude::*, px,
+};
+use hbs_ui::{
+    UiAppearance, focus_handle,
+    modal::{Modal, ModalChosen, ModalFrame, ModalSpec, overlay_layer},
+};
+use std::{cell::Cell, rc::Rc};
 
-#[gpui::test]
-fn the_skeleton_draws_only_the_stage_stub(cx: &mut TestAppContext) {
-    let spec = ModalSpec::new(
+struct ModalHost {
+    appearance: Entity<UiAppearance>,
+    modal: Entity<Modal>,
+    before: FocusHandle,
+    after: FocusHandle,
+    outside: Rc<Cell<usize>>,
+}
+
+impl Render for ModalHost {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let style = self.appearance.read(cx).snapshot();
+        let outside = self.outside.clone();
+        div()
+            .relative()
+            .size_full()
+            .child(
+                div()
+                    .id("before")
+                    .track_focus(&self.before)
+                    .w_full()
+                    .h(px(20.)),
+            )
+            .child(
+                div()
+                    .id("after")
+                    .track_focus(&self.after)
+                    .w_full()
+                    .h(px(20.)),
+            )
+            .child(overlay_layer(style, self.modal.clone(), move |_, _, _| {
+                outside.set(outside.get() + 1)
+            }))
+    }
+}
+
+struct Fixture {
+    harness: Harness<ModalHost>,
+    modal: Entity<Modal>,
+    events: Recorder<ModalChosen>,
+}
+
+/// Three answers, the second focused first, the third chosen by `escape`.
+fn spec() -> ModalSpec {
+    ModalSpec::new(
         "견본 확인".into(),
         "견본 질문입니다.".into(),
-        None,
-        vec!["확인".into(), "취소".into()],
+        Some("견본 덧붙임입니다.".into()),
+        vec!["첫째".into(), "둘째".into(), "취소".into()],
         1,
-        1,
+        2,
     )
-    .unwrap();
-    let mut harness = Harness::new(cx, &[], move |appearance, window, cx| {
-        cx.new(|cx| Modal::new(spec, appearance, window, cx))
+    .unwrap()
+}
+
+fn open(cx: &mut TestAppContext, outer_keys: &[&'static str]) -> Fixture {
+    let mut harness = Harness::new(cx, outer_keys, |appearance, window, cx| {
+        cx.new(|cx| ModalHost {
+            modal: cx.new(|cx| Modal::new(spec(), appearance.clone(), window, cx)),
+            appearance,
+            before: focus_handle(1, cx),
+            after: focus_handle(3, cx),
+            outside: Rc::new(Cell::new(0)),
+        })
     });
-    harness.draw();
+    let modal = harness.read(|host, _| host.modal.clone());
+    let events = harness.record::<Modal, ModalChosen>(&modal);
+    Fixture {
+        harness,
+        modal,
+        events,
+    }
+}
+
+impl Fixture {
+    fn frame(&mut self) -> ModalFrame {
+        let modal = self.modal.clone();
+        self.harness.cx.update(|_, cx| modal.read(cx).frame())
+    }
+
+    fn focus_box(&mut self) {
+        let modal = self.modal.clone();
+        let focus = self
+            .harness
+            .cx
+            .update(|_, cx| modal.read(cx).focus_handle(cx));
+        self.harness.focus(&focus);
+    }
+
+    /// The box holds the focus, and neither neighbour does.
+    fn assert_trapped(&mut self, at: &str) {
+        let modal = self.modal.clone();
+        let part = self.harness.part.clone();
+        let (inside, before, after) = self.harness.cx.update(|window, cx| {
+            let host = part.read(cx);
+            (
+                modal.read(cx).focus_handle(cx).is_focused(window),
+                host.before.is_focused(window),
+                host.after.is_focused(window),
+            )
+        });
+        assert!(inside && !before && !after, "{at}: focus left the box");
+    }
+}
+
+fn chosen(index: usize) -> ModalChosen {
+    ModalChosen { index }
+}
+
+#[gpui::test]
+fn the_box_draws_its_answers_and_marks_the_initial_one_once_focused(cx: &mut TestAppContext) {
+    let mut f = open(cx, &[]);
+    let frame = f.frame();
     assert_eq!(
-        harness.read(|modal, _| modal.frame()),
-        ModalFrame::default()
+        frame.focused, None,
+        "no answer has focus before the host focuses the box"
     );
-    assert_eq!(ModalError::NotInThisStage.to_string(), "이 단계에 없음");
+    assert_eq!(frame.choices.len(), 3);
+    f.focus_box();
+    let frame = f.frame();
+    assert_eq!(frame.focused, Some(1));
+    let bounds = frame.bounds.unwrap();
+    let height = f.harness.style().metrics.button_height();
+    for pair in frame.choices.windows(2) {
+        assert!(
+            pair[0].right() <= pair[1].left(),
+            "answers in order: {pair:?}"
+        );
+    }
+    for choice in &frame.choices {
+        assert_eq!(choice.size.height, px(height));
+        assert!(
+            choice.left() >= bounds.left()
+                && choice.right() <= bounds.right()
+                && choice.top() >= bounds.top()
+                && choice.bottom() <= bounds.bottom(),
+            "{choice:?} outside the box {bounds:?}"
+        );
+    }
+    let layer = f.harness.bounds("overlay-layer").unwrap();
+    assert!(bounds.left() >= layer.left() && bounds.right() <= layer.right());
+    assert!(
+        (bounds.center().x - layer.center().x).abs() < px(1.),
+        "the box sits at the top centre: {bounds:?} in {layer:?}"
+    );
+    assert!(
+        f.events.take().is_empty(),
+        "showing the box chooses nothing"
+    );
+}
+
+#[gpui::test]
+fn tab_and_the_arrows_move_between_answers_wrap_and_never_leave_the_box(cx: &mut TestAppContext) {
+    let mut f = open(cx, &[]);
+    f.focus_box();
+    let mut seen = Vec::new();
+    for key in [
+        "tab",
+        "tab",
+        "tab",
+        "shift-tab",
+        "shift-tab",
+        "left",
+        "left",
+        "right",
+        "right",
+        "right",
+    ] {
+        assert!(!f.harness.key(key), "{key} is taken by the box");
+        f.assert_trapped(key);
+        seen.push(f.frame().focused.unwrap());
+    }
+    // From 1: tab 2, 0 (wrap), 1; shift-tab 0, 2 (wrap); left 1, 0; right 1, 2, 0 (wrap).
+    assert_eq!(seen, [2, 0, 1, 0, 2, 1, 0, 1, 2, 0]);
+    assert!(f.events.take().is_empty(), "moving chooses nothing");
+}
+
+#[gpui::test]
+fn enter_and_space_choose_the_marked_answer_and_escape_the_cancel_answer(cx: &mut TestAppContext) {
+    let mut f = open(cx, &[]);
+    f.focus_box();
+    assert!(!f.harness.key("enter"));
+    assert_eq!(f.events.take(), [chosen(1)]);
+    assert!(!f.harness.key("left"));
+    assert!(!f.harness.key("space"));
+    assert_eq!(f.events.take(), [chosen(0)]);
+    assert!(!f.harness.key("escape"));
+    assert_eq!(
+        f.events.take(),
+        [chosen(2)],
+        "escape chooses the cancel answer"
+    );
+    // The box does not close itself: it still holds focus and its mark.
+    f.assert_trapped("after escape");
+    assert_eq!(f.frame().focused, Some(0));
+    // Keys that are not the box's pass on.
+    assert!(f.harness.key("up"));
+    assert!(f.harness.key("ctrl-tab"));
+    assert!(f.events.take().is_empty());
+}
+
+#[gpui::test]
+fn a_press_on_an_answer_chooses_it_and_a_press_outside_chooses_nothing(cx: &mut TestAppContext) {
+    let mut f = open(cx, &[]);
+    f.focus_box();
+    let third = f.frame().choices[2];
+    f.harness.click(third.center(), Modifiers::none());
+    assert_eq!(f.events.take(), [chosen(2)]);
+    f.assert_trapped("after a press on an answer");
+    assert_eq!(
+        f.frame().focused,
+        Some(2),
+        "the pressed answer carries the mark"
+    );
+    let outside = point(px(4.), WINDOW.height - px(4.));
+    f.harness.click(outside, Modifiers::none());
+    assert!(f.events.take().is_empty());
+    let reports = f.harness.read(|host, _| host.outside.get());
+    assert_eq!(reports, 1, "the layer reports the press to its host");
+    f.assert_trapped("after a press outside");
+}
+
+#[gpui::test]
+fn a_root_key_of_the_host_still_runs_while_the_box_has_focus(cx: &mut TestAppContext) {
+    let mut f = open(cx, &["f5"]);
+    f.focus_box();
+    assert!(!f.harness.key("f5"));
+    assert_eq!(f.harness.outer_actions(), 1);
+    f.assert_trapped("after the root key");
+    assert!(f.events.take().is_empty());
+}
+
+#[gpui::test]
+fn the_box_stays_inside_the_window_at_every_font(cx: &mut TestAppContext) {
+    let mut f = open(cx, &[]);
+    f.focus_box();
+    for font in [12, 24, 16] {
+        f.harness.fonts(font, font);
+        let frame = f.frame();
+        let bounds = frame.bounds.unwrap();
+        assert!(
+            bounds.right() <= WINDOW.width && bounds.bottom() <= WINDOW.height,
+            "font {font}: {bounds:?}"
+        );
+        assert_eq!(frame.choices.len(), 3);
+        assert_eq!(frame.choices[0].size.height, px(2. * font as f32));
+        assert_eq!(frame.focused, Some(1));
+    }
 }

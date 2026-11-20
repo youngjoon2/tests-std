@@ -4,17 +4,17 @@
 // (Apache-2.0). Paging, selection and bounded construction are original.
 // See ../NOTICE.md.
 //
-// Contract 46 widens the strip (S1-CG plan 3.5): items with a tooltip, a dirty flag and a
-// close mark, the cause of a selection, a selection that takes no focus, and a frame
-// record. Items with marks come through `set_items`, which answers with the stage stub of
-// `TabItemError` until package S1-G1b fills it and draws the marks.
+// Contract 46 widens the strip (S1-CG plan 3.5, `hbs_ui.md` 46.20): items with a tooltip, a
+// dirty flag and a close mark, the cause of a selection, a selection that takes no focus,
+// and a frame record. Items with marks come through `set_items`; the hover listener and the
+// nested tooltips use the API of the same commit, crates/gpui/src/elements/div.rs.
 use crate::{
-    Tooltip, TruncatedLabel, UiAppearance, focus_handle, icons::Icon, metrics::FONT_FAMILY,
-    theme::Token,
+    Tooltip, TruncatedLabel, UiAppearance, UiStyle, focus_handle, icons::Icon,
+    label_text::elided_text, metrics::FONT_FAMILY, theme::Token,
 };
 use gpui::{
-    Bounds, Context, Entity, EventEmitter, FocusHandle, Pixels, Render, SharedString, Window,
-    canvas, div, prelude::*, px,
+    Bounds, Context, Div, Entity, EventEmitter, FocusHandle, Pixels, Render, SharedString,
+    Stateful, Window, canvas, div, prelude::*, px,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -101,15 +101,12 @@ pub struct TabStripFrame {
 pub enum TabItemError {
     /// The item `index` has a label that is empty or only white space.
     EmptyLabel { index: usize },
-    /// Contract 46 skeleton: the body comes with package S1-G1b.
-    NotInThisStage,
 }
 
 impl fmt::Display for TabItemError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::EmptyLabel { index } => write!(f, "탭 {index}의 제목이 비어 있습니다"),
-            Self::NotInThisStage => f.write_str("이 단계에 없음"),
         }
     }
 }
@@ -136,8 +133,19 @@ impl std::error::Error for TabIndexError {}
 
 /// A paged strip. One roving focus stays on the strip as its visible page changes.
 /// Items are supplied before rendering; only the visible page creates elements.
+///
+/// Items given by [`TabBar::set_items`] are drawn with two places that are always reserved
+/// beside the label, so a tab never changes width: the dirty mark at the left, shown while
+/// the item is dirty, and the close mark at the right, shown while the pointer is over a
+/// closable tab. Such a tab has one tooltip. Items made from labels are drawn as in
+/// contract 3.
 pub struct TabBar {
     items: Vec<TabItem>,
+    /// The last replacement came from `set_items`: the tabs carry the two places.
+    marked: bool,
+    /// The tab the pointer is over, from the tab's hover listener; only a painted tab
+    /// counts.
+    hovered: Option<usize>,
     /// The indices of the dirty items, ascending; prepared when the items change, so that a
     /// frame finds dirty items beside the visible page without walking all items.
     dirty: Vec<usize>,
@@ -167,6 +175,8 @@ impl TabBar {
             selected: if items.is_empty() { None } else { Some(0) },
             dirty: dirty_indices(&items),
             items,
+            marked: false,
+            hovered: None,
             appearance,
             focus: focus_handle(tab_index, cx),
             previous_focus: focus_handle(tab_index, cx),
@@ -225,32 +235,55 @@ impl TabBar {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.replace(
+            labels.into_iter().map(TabItem::new).collect(),
+            false,
+            window,
+            cx,
+        );
+    }
+
+    /// Replaces the set with items that may be dirty, closable and have a tooltip. Refused
+    /// as a whole, and nothing changes, when an item's label is empty or only white space
+    /// (the first such item). Selection and focus follow the rules of `set_tabs`.
+    pub fn set_items(
+        &mut self,
+        items: Vec<TabItem>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), TabItemError> {
+        if let Some(index) = items.iter().position(|item| item.label.trim().is_empty()) {
+            return Err(TabItemError::EmptyLabel { index });
+        }
+        self.replace(items, true, window, cx);
+        Ok(())
+    }
+
+    fn replace(
+        &mut self,
+        items: Vec<TabItem>,
+        marked: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let had_focus = self.focus.contains_focused(window, cx)
             || self.previous_focus.is_focused(window)
             || self.next_focus.is_focused(window);
-        self.items = labels.into_iter().map(TabItem::new).collect();
+        self.items = items;
+        self.marked = marked;
         self.dirty = dirty_indices(&self.items);
         self.selected = if self.items.is_empty() {
             None
         } else {
             Some(self.selected.unwrap_or(0).min(self.items.len() - 1))
         };
+        if self.hovered.is_some_and(|index| index >= self.items.len()) {
+            self.hovered = None;
+        }
         if had_focus {
             window.focus(&self.focus, cx);
         }
         cx.notify();
-    }
-
-    /// Replaces the set with items that may be dirty, closable and have a tooltip. Refused
-    /// as a whole when an item's label is empty or only white space. Selection and focus
-    /// follow the rules of `set_tabs`.
-    pub fn set_items(
-        &mut self,
-        _items: Vec<TabItem>,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
-    ) -> Result<(), TabItemError> {
-        Err(TabItemError::NotInThisStage)
     }
 
     fn check_index(&self, index: usize) -> Result<(), TabIndexError> {
@@ -298,6 +331,124 @@ impl TabBar {
     }
 }
 
+/// The bounds of the dirty mark and of the close mark one tab painted in a frame.
+type MarkBounds = (Option<Bounds<Pixels>>, Option<Bounds<Pixels>>);
+
+impl TabBar {
+    /// The content of a tab of `set_items`: the dirty place, the label, the close place, the
+    /// hover listener and the one tooltip of the tab.
+    fn marked_tab(
+        &self,
+        tab: Stateful<Div>,
+        index: usize,
+        marks: &Rc<Cell<MarkBounds>>,
+        style: UiStyle,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let metrics = style.metrics;
+        let theme = style.theme;
+        let item = &self.items[index];
+        let slot = || {
+            div()
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .justify_center()
+                .w(px(metrics.icon_size()))
+                .h_full()
+        };
+        let mut dirty = slot();
+        if item.dirty {
+            let marks = marks.clone();
+            dirty = dirty.child(
+                dirty_dot(style).relative().child(
+                    canvas(
+                        |_, _, _| {},
+                        move |bounds, _, _, _| marks.set((Some(bounds), marks.get().1)),
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                ),
+            );
+        }
+        let mut close = slot().id(("tab-close", index)).relative();
+        if item.closable && self.hovered == Some(index) {
+            let marks = marks.clone();
+            let appearance = self.appearance.clone();
+            close = close
+                .rounded(px(metrics.radius()))
+                .cursor_pointer()
+                .hover(move |s| s.bg(theme.color(Token::GhostHover)))
+                .tooltip(move |_, cx| {
+                    cx.new(|cx| Tooltip::new(TAB_CLOSE_TOOLTIP, appearance.clone(), cx))
+                        .into()
+                })
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    cx.emit(TabCloseRequested { index });
+                    cx.stop_propagation();
+                }))
+                .child(Icon::Close.draw(theme, Token::Icon, metrics))
+                .child(
+                    canvas(
+                        |_, _, _| {},
+                        move |bounds, _, _, _| marks.set((marks.get().0, Some(bounds))),
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                );
+        }
+        let first = item.tooltip.clone().unwrap_or_else(|| item.label.clone());
+        let item_dirty = item.dirty;
+        let appearance = self.appearance.clone();
+        tab.on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+            if *hovered {
+                this.hovered = Some(index);
+            } else if this.hovered == Some(index) {
+                this.hovered = None;
+            }
+            cx.notify();
+        }))
+        .tooltip(move |_, cx| {
+            let text = with_dirty_line(first.clone(), item_dirty);
+            cx.new(|cx| Tooltip::new(text, appearance.clone(), cx))
+                .into()
+        })
+        .child(dirty)
+        .child(
+            div()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .child(elided_text(item.label.clone(), style, false, Token::Text)),
+        )
+        .child(close)
+    }
+}
+
+/// `first`, and the line `저장 안 됨` under it when `dirty`.
+fn with_dirty_line(first: SharedString, dirty: bool) -> SharedString {
+    if dirty {
+        format!("{first}\n{TAB_DIRTY_TOOLTIP}").into()
+    } else {
+        first
+    }
+}
+
+/// The dirty mark: a filled circle in the `icon` token, drawn by the kit (no icon file).
+fn dirty_dot(style: UiStyle) -> Div {
+    let size = style.metrics.padding();
+    div()
+        .flex_shrink_0()
+        .size(px(size))
+        .rounded(px(size / 2.))
+        .bg(style.theme.color(Token::Icon))
+}
+
 fn dirty_indices(items: &[TabItem]) -> Vec<usize> {
     items
         .iter()
@@ -330,10 +481,20 @@ impl Render for TabBar {
             .unwrap_or(0);
         let end = start.saturating_add(capacity).min(self.items.len());
         self.visible = start..end;
+        // The hover listener of a tab that is not painted cannot report the pointer leaving.
+        if self
+            .hovered
+            .is_some_and(|index| !self.visible.contains(&index))
+        {
+            self.hovered = None;
+        }
+        // The prepared dirty indices are ascending, so their ends decide both sides.
+        let dirty_before = self.dirty.first().is_some_and(|&index| index < start);
+        let dirty_after = self.dirty.last().is_some_and(|&index| index >= end);
         *self.frame.borrow_mut() = TabStripFrame {
             tabs: Vec::with_capacity(self.visible.len()),
-            dirty_before: self.dirty.first().is_some_and(|&index| index < start),
-            dirty_after: self.dirty.last().is_some_and(|&index| index >= end),
+            dirty_before,
+            dirty_after,
         };
         let tab_width = metrics
             .tab_width()
@@ -403,6 +564,7 @@ impl Render for TabBar {
                 div()
                     .id("tabs-previous")
                     .debug_selector(|| "tabs-previous".into())
+                    .relative()
                     .track_focus(&self.previous_focus)
                     .w(px(navigation_width))
                     .h_full()
@@ -414,8 +576,18 @@ impl Render for TabBar {
                     .border_color(theme.color(Token::BorderTransparent))
                     .focus_visible(move |s| s.border_color(theme.color(Token::BorderFocused)))
                     .tooltip(move |_, cx| {
-                        cx.new(|cx| Tooltip::new("이전 탭", appearance.clone(), cx))
+                        let text = with_dirty_line("이전 탭".into(), dirty_before);
+                        cx.new(|cx| Tooltip::new(text, appearance.clone(), cx))
                             .into()
+                    })
+                    .when(dirty_before, |control| {
+                        control.child(
+                            dirty_dot(style)
+                                .debug_selector(|| "tabs-previous-dirty".into())
+                                .absolute()
+                                .top(px(metrics.space()))
+                                .right(px(metrics.space())),
+                        )
                     })
                     .child(Icon::Prev.draw(
                         theme,
@@ -458,56 +630,67 @@ impl Render for TabBar {
             let active = self.selected == Some(index);
             let focused = active && self.focus.is_focused(window);
             let painted = self.frame.clone();
+            // The bounds of the two marks painted in this frame, written by the marks and read
+            // by the tab's recorder, which paints after them.
+            let marks: Rc<Cell<MarkBounds>> = Rc::new(Cell::new((None, None)));
+            let recorded = marks.clone();
+            let tab = div()
+                .id(("tab", index))
+                .relative()
+                .w(px(tab_width))
+                .h_full()
+                .min_w_0()
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .px(px(metrics.padding()))
+                .bg(theme.color(if active {
+                    Token::TabActiveBackground
+                } else {
+                    Token::TabInactiveBackground
+                }))
+                .border(px(metrics.line()))
+                .border_color(theme.color(if focused {
+                    Token::BorderFocused
+                } else {
+                    Token::BorderTransparent
+                }))
+                .hover(move |s| s.bg(theme.color(Token::ElementHover)));
+            let tab = if self.marked {
+                self.marked_tab(tab, index, &marks, style, cx)
+            } else {
+                tab.child(TruncatedLabel::new(
+                    ("tab-label", index),
+                    self.items[index].label.clone(),
+                    self.appearance.clone(),
+                ))
+            };
             root = root.child(
-                div()
-                    .id(("tab", index))
-                    .relative()
-                    .w(px(tab_width))
-                    .h_full()
-                    .min_w_0()
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .px(px(metrics.padding()))
-                    .bg(theme.color(if active {
-                        Token::TabActiveBackground
-                    } else {
-                        Token::TabInactiveBackground
-                    }))
-                    .border(px(metrics.line()))
-                    .border_color(theme.color(if focused {
-                        Token::BorderFocused
-                    } else {
-                        Token::BorderTransparent
-                    }))
-                    .hover(move |s| s.bg(theme.color(Token::ElementHover)))
-                    .child(TruncatedLabel::new(
-                        ("tab-label", index),
-                        self.items[index].label.clone(),
-                        self.appearance.clone(),
-                    ))
-                    .child(
-                        canvas(
-                            |_, _, _| {},
-                            move |bounds, _, _, _| {
-                                painted.borrow_mut().tabs.push(TabFrame {
-                                    index,
-                                    bounds,
-                                    selected: active,
-                                    dirty_mark: None,
-                                    close_mark: None,
-                                });
-                            },
-                        )
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full(),
+                tab.child(
+                    canvas(
+                        |_, _, _| {},
+                        move |bounds, _, _, _| {
+                            let (dirty_mark, close_mark) = recorded.get();
+                            painted.borrow_mut().tabs.push(TabFrame {
+                                index,
+                                // The recorder fills the padding box; the tab's border is
+                                // one line on every side.
+                                bounds: bounds.dilate(px(metrics.line())),
+                                selected: active,
+                                dirty_mark,
+                                close_mark,
+                            });
+                        },
                     )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        let _ = this.select_by(index, TabSelectCause::Pointer, window, cx);
-                        cx.stop_propagation();
-                    })),
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let _ = this.select_by(index, TabSelectCause::Pointer, window, cx);
+                    cx.stop_propagation();
+                })),
             );
         }
         if self.items.is_empty() {
@@ -536,6 +719,7 @@ impl Render for TabBar {
                 div()
                     .id("tabs-next")
                     .debug_selector(|| "tabs-next".into())
+                    .relative()
                     .track_focus(&self.next_focus)
                     .w(px(navigation_width))
                     .h_full()
@@ -547,8 +731,18 @@ impl Render for TabBar {
                     .border_color(theme.color(Token::BorderTransparent))
                     .focus_visible(move |s| s.border_color(theme.color(Token::BorderFocused)))
                     .tooltip(move |_, cx| {
-                        cx.new(|cx| Tooltip::new("다음 탭", appearance.clone(), cx))
+                        let text = with_dirty_line("다음 탭".into(), dirty_after);
+                        cx.new(|cx| Tooltip::new(text, appearance.clone(), cx))
                             .into()
+                    })
+                    .when(dirty_after, |control| {
+                        control.child(
+                            dirty_dot(style)
+                                .debug_selector(|| "tabs-next-dirty".into())
+                                .absolute()
+                                .top(px(metrics.space()))
+                                .right(px(metrics.space())),
+                        )
                     })
                     .child(Icon::Next.draw(
                         theme,
@@ -694,5 +888,119 @@ mod tests {
         });
         redraw(cx);
         assert!(bar.read_with(cx, |bar, _| bar.visible_range().is_empty()));
+    }
+}
+
+#[cfg(test)]
+// Unwraps below are assertions about the test platform and deliberately fail the test.
+#[allow(clippy::unwrap_used)]
+mod tooltip_tests {
+    //! The one tooltip of a tab of `set_items` and the tooltips of the paging controls
+    //! (contract 46). The texts are read from the kit's tooltip view as it renders.
+    use super::*;
+    use crate::tooltip::take_rendered_tooltips;
+    use gpui::{AppContext, Modifiers, Point, TestAppContext, VisualTestContext, size};
+    use std::time::Duration;
+
+    fn redraw(cx: &mut VisualTestContext) {
+        cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+        });
+        cx.run_until_parked();
+    }
+
+    /// Moves the pointer to `position`, waits past the tooltip delay and returns the texts
+    /// of the tooltips the window rendered in the frame after it.
+    fn tooltips_at(position: Point<Pixels>, cx: &mut VisualTestContext) -> Vec<SharedString> {
+        cx.simulate_mouse_move(position, None, Modifiers::none());
+        redraw(cx);
+        cx.executor().advance_clock(Duration::from_secs(1));
+        take_rendered_tooltips();
+        redraw(cx);
+        take_rendered_tooltips()
+    }
+
+    fn strip(
+        items: Vec<TabItem>,
+        width: f32,
+        cx: &mut TestAppContext,
+    ) -> (Entity<TabBar>, &mut VisualTestContext) {
+        let (bar, cx) = cx.add_window_view(|window, cx| {
+            let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
+            TabBar::new(Vec::new(), appearance, 1, cx)
+        });
+        cx.simulate_resize(size(px(width), px(120.)));
+        cx.update(|window, cx| bar.update(cx, |bar, cx| bar.set_items(items, window, cx)))
+            .unwrap();
+        redraw(cx);
+        redraw(cx);
+        (bar, cx)
+    }
+
+    #[gpui::test]
+    fn a_marked_tab_has_one_tooltip_and_its_close_mark_says_close(cx: &mut TestAppContext) {
+        let items = vec![
+            TabItem {
+                tooltip: Some("견본 폴더/전원 시험.hbt".into()),
+                dirty: true,
+                closable: true,
+                ..TabItem::new("전원 시험.hbt")
+            },
+            TabItem {
+                closable: true,
+                ..TabItem::new("통신 시험.hbt")
+            },
+            TabItem {
+                dirty: true,
+                ..TabItem::new("설정")
+            },
+        ];
+        let (bar, cx) = strip(items, 800., cx);
+        let tabs = bar.read_with(cx, |bar, _| bar.frame().tabs);
+        assert_eq!(tabs.len(), 3);
+        // The first line is the item's tooltip; a dirty item adds the line of the state word.
+        assert_eq!(
+            tooltips_at(tabs[0].bounds.center(), cx),
+            [SharedString::from(format!(
+                "견본 폴더/전원 시험.hbt
+{TAB_DIRTY_TOOLTIP}"
+            ))]
+        );
+        let close = bar.read_with(cx, |bar, _| bar.frame().tabs[0].close_mark.unwrap());
+        assert_eq!(tooltips_at(close.center(), cx), [TAB_CLOSE_TOOLTIP]);
+        // Without a tooltip of its own the first line is the whole label; the label shows no
+        // tooltip of its own beside it.
+        assert_eq!(tooltips_at(tabs[1].bounds.center(), cx), ["통신 시험.hbt"]);
+        assert_eq!(
+            tooltips_at(tabs[2].bounds.center(), cx),
+            [SharedString::from(format!(
+                "설정
+{TAB_DIRTY_TOOLTIP}"
+            ))]
+        );
+    }
+
+    #[gpui::test]
+    fn a_paging_control_with_a_dirty_tab_beside_it_adds_the_dirty_line(cx: &mut TestAppContext) {
+        let items: Vec<TabItem> = (0..8)
+            .map(|i| TabItem {
+                dirty: i == 7,
+                closable: true,
+                ..TabItem::new(format!("견본 {i}.hbt"))
+            })
+            .collect();
+        let (bar, cx) = strip(items, 400., cx);
+        let frame = bar.read_with(cx, |bar, _| bar.frame());
+        assert!(frame.dirty_after && !frame.dirty_before);
+        let next = cx.debug_bounds("tabs-next").unwrap();
+        assert_eq!(
+            tooltips_at(next.center(), cx),
+            [SharedString::from(format!(
+                "다음 탭
+{TAB_DIRTY_TOOLTIP}"
+            ))]
+        );
+        let previous = cx.debug_bounds("tabs-previous").unwrap();
+        assert_eq!(tooltips_at(previous.center(), cx), ["이전 탭"]);
     }
 }
