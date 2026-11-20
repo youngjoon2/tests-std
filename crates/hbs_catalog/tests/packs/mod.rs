@@ -1,11 +1,12 @@
 //! The registry of contract 26 (`hbs_catalog.md` 23): what it holds, its lookups, the pins,
-//! the stub answer of `build`, the snapshot, and what a registry from `new` holds.
+//! `build` of the hand-made parts, the snapshot, and what a registry from `new` holds.
 
 use std::sync::Arc;
 
 use hbs_catalog::fixtures::{
-    digest_std_registry, parts_two_dimensions, registry_pinned, registry_std, registry_two_majors,
-    std_pack_entry, std_registry, std_relay_v1, std_snapshot, std_supply_v1, supply_v1,
+    digest_std_registry, parts_two_dimensions, parts_unit_conflict, registry_pinned, registry_std,
+    registry_two_dimensions, registry_two_majors, registry_unit_conflict, std_pack_entry,
+    std_registry, std_relay_v1, std_snapshot, std_supply_v1, supply_v1,
 };
 use hbs_catalog::{
     CommandDef, CommandId, CommandKind, CommandLookup, Generation, PackPlace, Registry,
@@ -183,17 +184,20 @@ fn units_of_gives_the_units_of_one_dimension_in_table_order() {
     );
 }
 
-/// Stage stub: whatever the parts, no type, no pack, no command, the product units given, and
-/// the one problem `NotInThisStage`.
+/// `build` of the two hand-made packs of contract 26 is the registry the contract writes
+/// (`hbs_catalog.md` 23.11): both packs, both types decoded with the units of both, and the
+/// product table with `rpm` and `bpm` appended; and of the two packs that declare one symbol,
+/// no type and the problems of 23.10.
 #[test]
-fn build_answers_its_stage_stub() {
-    let registry = Registry::build(parts_two_dimensions(), UnitTable::product());
-    assert!(registry.types().is_empty());
-    assert!(registry.packs().is_empty());
-    assert!(registry.commands().is_empty());
-    assert!(registry.pins().is_empty());
-    assert_eq!(registry.units(), &UnitTable::product());
-    assert_eq!(registry.problems(), [RegistryProblem::NotInThisStage]);
+fn build_of_the_two_hand_made_parts_is_the_registry_of_the_contract() {
+    assert_eq!(
+        Registry::build(parts_two_dimensions(), UnitTable::product()),
+        registry_two_dimensions()
+    );
+    assert_eq!(
+        Registry::build(parts_unit_conflict(), UnitTable::product()),
+        registry_unit_conflict()
+    );
 }
 
 /// A registry from `new` keeps its stage-1 answers (the types in the order given) and holds

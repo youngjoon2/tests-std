@@ -25,6 +25,46 @@ struct Found {
     message: String,
 }
 
+/// The one finding a value has, before it is reported on the value's range. A value read in
+/// parts (an expression, a range) keeps the finding of the earliest rule of section 5.1,
+/// principle 2 ([`Fail::first`]).
+#[derive(Debug)]
+pub(crate) struct Fail {
+    pub(crate) kind: CatalogKind,
+    pub(crate) message: String,
+}
+
+impl Fail {
+    pub(crate) fn new(kind: CatalogKind, message: String) -> Fail {
+        Fail { kind, message }
+    }
+
+    /// The order of the rules of principle 2: the form of a name, then the form of a word or
+    /// a value, then a reference to a declaration.
+    fn rank(&self) -> u8 {
+        match self.kind {
+            CatalogKind::NameInvalid => 0,
+            CatalogKind::MemberUnknown
+            | CatalogKind::TwinNameUnknown
+            | CatalogKind::UnitForeign
+            | CatalogKind::LimitKindUndeclared
+            | CatalogKind::FieldUnknown => 2,
+            _ => 1,
+        }
+    }
+
+    /// Of the failures of the parts of one value, the one of the earliest rule; between two
+    /// of one rule, the first.
+    pub(crate) fn first(fails: impl IntoIterator<Item = Fail>) -> Option<Fail> {
+        fails
+            .into_iter()
+            .fold(None, |kept: Option<Fail>, fail| match kept {
+                Some(kept) if kept.rank() <= fail.rank() => Some(kept),
+                _ => Some(fail),
+            })
+    }
+}
+
 /// The entries of one table sorted into the keys its schema takes, by position, and the
 /// entries of the keys it does not take, in file order.
 pub(crate) struct Slots<'t, const N: usize> {
@@ -54,6 +94,22 @@ impl Findings {
             missing_place: 0,
             message,
         });
+    }
+
+    /// `fail` on `range`.
+    pub(crate) fn fail(&mut self, range: ByteRange, fail: Fail) {
+        self.report(fail.kind, range, fail.message);
+    }
+
+    /// The value, or its one finding on `range`.
+    pub(crate) fn kept<T>(&mut self, range: ByteRange, result: Result<T, Fail>) -> Option<T> {
+        match result {
+            Ok(value) => Some(value),
+            Err(fail) => {
+                self.fail(range, fail);
+                None
+            }
+        }
     }
 
     /// `key-missing` on `table`: the key, or the one key of a group, at `place` among the

@@ -4,7 +4,7 @@
 
 use hbs_catalog::CatalogKind::{
     ConditionInvalid, DimensionMismatch, EffectUnknown, FreshUnknown, KeyConflict, KeyMissing,
-    KeyUnknown, LimitKindUndeclared, MemberDuplicate, MemberUnknown, NameInvalid, NotSupportedYet,
+    KeyUnknown, LimitKindUndeclared, MemberDuplicate, MemberUnknown, NameInvalid,
     OperandNotAllowed, OriginUnknown, SchemaUnknown, TwinNameUnknown, TypeIdInvalid, UnitMissing,
     UnitUnknown, ValueType,
 };
@@ -325,11 +325,14 @@ fn a_format_version_other_than_one_is_schema_unknown() {
     );
 }
 
-/// The forms of the design outside the stage-1 subset: a `per_channel` that is not a
-/// boolean, the type words of later contracts, an event, conditions the grammar answers with
-/// `not-supported-yet`, and a capability group (its range is the key).
+/// The forms of the design that the stage-1 subset left out (`not-supported-yet` until this
+/// package) have the answers of the whole schema (`hbs_catalog.md` 16.5, 16.6, 22 row 21): a
+/// `per_channel` that is not a boolean is `value-type`; the type words of contract 24 are
+/// types; an event is read, and a level's key on it is a key it does not take; a source
+/// without a test is no condition of a type file (`value-type`); a prefixed integer is a value
+/// of a twin condition; a group is read, and a key it does not take is `key-unknown`.
 #[test]
-fn a_form_outside_the_subset_is_not_supported_yet() {
+fn the_forms_outside_the_stage_one_subset_have_the_answers_of_the_whole_schema() {
     let case = supply()
         .replace(
             "",
@@ -362,13 +365,13 @@ fn a_form_outside_the_subset_is_not_supported_yet() {
             vec![texts("when", &["output == 0x30"])],
         )
         .append(vec![header(&["group", "protection"]), text("ovp", "31 V")])
-        .build("not_supported_yet");
+        .build("stage_one_forms");
     assert_found(
         &case,
         &[
-            found(NotSupportedYet, case.token("", "per_channel = 2", "2")),
+            found(ValueType, case.token("", "per_channel = 2", "2")),
             found(
-                NotSupportedYet,
+                ValueType,
                 case.token(
                     "",
                     "safe = { verb = \"off\", confirm = \"output\" }",
@@ -376,36 +379,12 @@ fn a_form_outside_the_subset_is_not_supported_yet() {
                 ),
             ),
             found(
-                NotSupportedYet,
-                case.token(
-                    "[verb.set.param.voltage]",
-                    "type = \"temperature\"",
-                    "\"temperature\"",
-                ),
+                KeyUnknown,
+                case.token("[reading.current]", POLL, "poll_period"),
             ),
             found(
-                NotSupportedYet,
-                case.token(
-                    "[verb.set.param.limit]",
-                    "type = \"(fast|slow)\"",
-                    "\"(fast|slow)\"",
-                ),
-            ),
-            found(
-                NotSupportedYet,
-                case.token("[reading.current]", "class = \"event\"", "\"event\""),
-            ),
-            found(
-                NotSupportedYet,
-                case.token(
-                    "[twin.reading.voltage]",
-                    "when = [\"output == 0x30\"]",
-                    "\"output == 0x30\"",
-                ),
-            ),
-            found(
-                NotSupportedYet,
-                case.token("[group.protection]", "[group.protection]", "group"),
+                KeyUnknown,
+                case.token("[group.protection]", "ovp = \"31 V\"", "ovp"),
             ),
         ],
     );

@@ -106,25 +106,32 @@ fn the_safe_table_may_be_a_header_table() {
     assert_eq!(decoded(&case), supply_v1());
 }
 
-/// An optional key that is absent is "none", never a default (section 5.1, principle 6).
+/// An optional key that is absent is "none", never a default (section 5.1, principle 6). The
+/// twin entry left out is that of `on`: the safe verb `off` needs its entry (16.9).
 #[test]
 fn an_absent_optional_key_is_an_empty_list() {
     let case = supply()
         .remove("[verb.on]", "requires_fresh = [\"setpoint\"]")
-        .remove("[twin.verb.off]", "set = { output = \"off\" }")
-        .remove("[twin.verb.off]", "[twin.verb.off]")
+        .remove("[twin.verb.on]", "set = { output = \"on\" }")
+        .remove("[twin.verb.on]", "[twin.verb.on]")
         .build("optional_absent");
     let mut expected = supply_v1();
     expected.verbs[1].requires_fresh.clear();
-    twin_of_mut(&mut expected).verbs.pop();
+    twin_of_mut(&mut expected).verbs.remove(1);
     assert_eq!(decoded(&case), expected);
 }
 
-/// Without `limit_kinds`, `verb`, `reading` and the twin's tables, a type has none of them.
+/// Without `limit_kinds`, `verb`, `reading` and the twin's tables, a type has none of them. The
+/// type declares no safe state: a twin with no entry is complete only then (16.9).
 #[test]
 fn a_type_may_declare_no_limit_kind_no_verb_and_no_reading() {
     let case = supply()
         .cut_from("", "limit_kinds = [\"voltage\", \"current\"]")
+        .replace(
+            "",
+            "safe = { verb = \"off\", confirm = \"output == off\" }",
+            vec![text("safe", "none")],
+        )
         .append(vec![
             header(&["verb", "off"]),
             text("effect", "de_energize"),

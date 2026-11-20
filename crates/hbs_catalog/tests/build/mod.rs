@@ -1,0 +1,980 @@
+//! `Registry::build` (`hbs_catalog.md` 23.4, 23.11): the std pack and the demo project from
+//! their parts give the registries the contract writes; the lines the registry content digest
+//! hashes are the hand-written lines of `registry.txt` and `demo.txt`; and a case for every
+//! step: parts without a manifest, code, one id in two places (same bytes, other bytes, bytes
+//! not all read, code on one side), a lone part without a digest, the pack pins, the unit
+//! declarations, `twin = "none"`, the type pins, one type id twice, the command files and one
+//! command id twice, and the order of the problems.
+
+use hbs_catalog::fixtures::{
+    TEXT_DEMO_FAN_TYPE, TEXT_DIGESTS_DEMO, TEXT_DIGESTS_REGISTRY, TEXT_STD_CAN, TEXT_STD_CONSOLE,
+    TEXT_STD_DEBUGGER, TEXT_STD_RAW, TEXT_STD_RELAY, TEXT_STD_SUPPLY, digest_demo_fan_type,
+    digest_demo_pack, digest_std_can, digest_std_console, digest_std_debugger, digest_std_pack,
+    digest_std_raw, digest_std_relay, digest_std_supply, registry_demo, std_registry,
+};
+use hbs_catalog::{
+    CommandId, CommandLookup, Effects, GroupFilePart, ManifestPart, PackPart, PackPlace, PackState,
+    PartProblem, PinFit, PlaceProblem, Registry, RegistryParts, RegistryProblem, TypeFilePart,
+};
+use hbs_schema::fixtures::{digest as fake, type_id, type_name};
+use hbs_schema::{Digest, TypeId, UnitProblem, UnitTable};
+use hbs_script::fixtures::{TEXT_DEMO_SPIN_UP, digest_demo_spin_up};
+
+use crate::support::tree_of;
+
+/// The manifest declarations of a pack without drivers.
+fn manifest(id: &str, version: &str, license: &str) -> ManifestPart {
+    ManifestPart {
+        id: type_name(id),
+        version: version.to_owned(),
+        license: license.to_owned(),
+        has_code: false,
+        drivers: Vec::new(),
+    }
+}
+
+/// A part with its manifest, in a place, with its state and digest, unpinned, without files.
+fn part(place: PackPlace, id: &str, digest: Option<Digest>) -> PackPart {
+    PackPart {
+        place,
+        folder: id.to_owned(),
+        manifest: Some(manifest(id, "1.0.0", "MIT")),
+        state: match place {
+            PackPlace::Product => PackState::ProductUnverified,
+            _ => PackState::NotEnabled,
+        },
+        digest,
+        pin: PinFit::NotPinned,
+        types: Vec::new(),
+        groups: Vec::new(),
+        problems: Vec::new(),
+    }
+}
+
+fn type_file(file: &str, text: &'static str, digest: Digest) -> TypeFilePart {
+    TypeFilePart {
+        file: file.to_owned(),
+        digest,
+        tree: tree_of(file, text),
+    }
+}
+
+fn group_file(id: &str, major: u32, text: &str) -> GroupFilePart {
+    GroupFilePart {
+        id: CommandId {
+            name: type_name(id),
+            major: Some(major),
+        },
+        file: "commands/main.hbt".to_owned(),
+        digest: fake('e'),
+        text: text.to_owned(),
+    }
+}
+
+fn parts(packs: Vec<PackPart>) -> RegistryParts {
+    RegistryParts {
+        packs,
+        type_pins: Vec::new(),
+        unmatched_pins: Vec::new(),
+        not_read: Vec::new(),
+        problems: Vec::new(),
+    }
+}
+
+/// The std pack in the product place as the loader reads `fixtures/s2/packs/std/`: the six
+/// type files in the order of its manifest.
+fn std_part() -> PackPart {
+    PackPart {
+        place: PackPlace::Product,
+        folder: "std".to_owned(),
+        manifest: Some(manifest("std", "0.2.0", "LicenseRef-hbstudio")),
+        state: PackState::ProductUnverified,
+        digest: Some(digest_std_pack()),
+        pin: PinFit::NotPinned,
+        types: vec![
+            type_file(
+                "types/supply.type.toml",
+                TEXT_STD_SUPPLY,
+                digest_std_supply(),
+            ),
+            type_file("types/relay.type.toml", TEXT_STD_RELAY, digest_std_relay()),
+            type_file(
+                "types/debugger.type.toml",
+                TEXT_STD_DEBUGGER,
+                digest_std_debugger(),
+            ),
+            type_file(
+                "types/console.type.toml",
+                TEXT_STD_CONSOLE,
+                digest_std_console(),
+            ),
+            type_file("types/can.type.toml", TEXT_STD_CAN, digest_std_can()),
+            type_file("types/raw.type.toml", TEXT_STD_RAW, digest_std_raw()),
+        ],
+        groups: Vec::new(),
+        problems: Vec::new(),
+    }
+}
+
+/// 23.11: the std pack's parts without a project file give `std_registry()`.
+#[test]
+fn the_std_pack_s_parts_give_the_std_registry() {
+    let built = Registry::build(
+        RegistryParts {
+            not_read: vec![PackPlace::User],
+            ..parts(vec![std_part()])
+        },
+        UnitTable::product(),
+    );
+    assert_eq!(built, std_registry());
+}
+
+/// The demo project's parts: the std pack and the pack `demo` in the project place, pinned, with
+/// its type and its group command, and the pin `demo.fan = 1`.
+fn demo_parts() -> RegistryParts {
+    RegistryParts {
+        packs: vec![
+            std_part(),
+            PackPart {
+                place: PackPlace::Project,
+                folder: "demo".to_owned(),
+                manifest: Some(manifest("demo", "0.1.0", "MIT")),
+                state: PackState::NotEnabled,
+                digest: Some(digest_demo_pack()),
+                pin: PinFit::Fits,
+                types: vec![type_file(
+                    "types/fan.type.toml",
+                    TEXT_DEMO_FAN_TYPE,
+                    digest_demo_fan_type(),
+                )],
+                groups: vec![GroupFilePart {
+                    file: "commands/fan.hbt".to_owned(),
+                    digest: digest_demo_spin_up(),
+                    ..group_file("demo.spin_up", 1, TEXT_DEMO_SPIN_UP)
+                }],
+                problems: Vec::new(),
+            },
+        ],
+        type_pins: vec![(type_name("demo.fan"), 1)],
+        unmatched_pins: Vec::new(),
+        not_read: vec![PackPlace::User],
+        problems: Vec::new(),
+    }
+}
+
+/// `demo-pack.md` 9: the std and demo parts give `registry_demo()`, the group command with its
+/// derived effects included.
+#[test]
+fn the_demo_project_s_parts_give_the_demo_registry() {
+    assert_eq!(
+        Registry::build(demo_parts(), UnitTable::product()),
+        registry_demo()
+    );
+}
+
+/// The lines of the registry content digest (`hbs_files.md` 29.2): `pack <id> <version>
+/// <digest>` of every selected pack and `pin <name> <major>` of every type pin, sorted.
+fn content_lines(registry: &Registry) -> Vec<String> {
+    let mut lines: Vec<String> = registry
+        .packs()
+        .iter()
+        .filter(|pack| pack.selected)
+        .map(|pack| {
+            format!(
+                "pack {} {} {}",
+                pack.id.as_str(),
+                pack.version,
+                pack.digest.as_str()
+            )
+        })
+        .chain(
+            registry
+                .pins()
+                .iter()
+                .map(|(name, major)| format!("pin {} {major}", name.as_str())),
+        )
+        .collect();
+    lines.sort();
+    lines
+}
+
+/// The hashed lines of the block `label` of a digest file, and its digest.
+fn block(text: &str, label: &str) -> (String, Vec<String>) {
+    let mut lines = text.lines();
+    while let Some(line) = lines.next() {
+        if let Some((digest, name)) = line.split_once("  ")
+            && name == label
+        {
+            let hashed = lines
+                .clone()
+                .take_while(|line| line.starts_with("  "))
+                .map(|line| line[2..].to_owned())
+                .collect();
+            return (digest.to_owned(), hashed);
+        }
+    }
+    panic!("no block `{label}`")
+}
+
+/// Acceptance 3: what `build` selects is what the hand-computed content digests hash. The
+/// lines of the built std and demo registries are the hashed lines of `registry std` in
+/// `registry.txt` and of `registry demo` in `demo.txt` (the digests of those texts are the
+/// test of `hbs_files`, `tests/registry_digests` and `tests/demo_files`).
+#[test]
+fn the_built_registries_select_what_the_hand_computed_content_digests_hash() {
+    let std_built = Registry::build(
+        RegistryParts {
+            not_read: vec![PackPlace::User],
+            ..parts(vec![std_part()])
+        },
+        UnitTable::product(),
+    );
+    let (digest, hashed) = block(TEXT_DIGESTS_REGISTRY, "registry std");
+    assert_eq!(content_lines(&std_built), hashed);
+    assert_eq!(
+        digest,
+        hbs_catalog::fixtures::digest_std_registry().as_str()
+    );
+    let demo_built = Registry::build(demo_parts(), UnitTable::product());
+    let (digest, hashed) = block(TEXT_DIGESTS_DEMO, "registry demo");
+    assert_eq!(content_lines(&demo_built), hashed);
+    assert_eq!(
+        digest,
+        hbs_catalog::fixtures::digest_demo_registry().as_str()
+    );
+}
+
+/// A small type of a pack, without a safe state and with an empty twin.
+const FAN: &str = "type = \"acme.fan@1\"
+per_channel = false
+safe = \"none\"
+
+[verb.spin]
+effect = \"energize\"
+
+[twin]
+";
+
+/// The same type id, another file.
+const FAN_AGAIN: &str = "type = \"acme.fan@1\"
+per_channel = false
+safe = \"none\"
+
+[verb.halt]
+effect = \"de_energize\"
+
+[twin]
+";
+
+/// A type without a twin.
+const PORT: &str = "type = \"acme.port@1\"
+per_channel = false
+safe = \"none\"
+twin = \"none\"
+
+[verb.send]
+effect = \"unguarded\"
+";
+
+/// A unit declaration of the form, which `with_units` refuses (its factor is zero), and a level
+/// in that unit.
+const METER_ZERO: &str = "type = \"acme.meter@1\"
+per_channel = false
+safe = \"none\"
+
+[unit.krpm]
+dimension = \"acme.speed\"
+factor = \"0\"
+
+[reading.speed]
+class = \"level\"
+unit = \"krpm\"
+origin = \"measured\"
+poll_period = \"100 ms\"
+
+[twin]
+";
+
+/// A unit declaration without its factor: a finding of the decoder, not given to `with_units`.
+const METER_NO_FACTOR: &str = "type = \"acme.meter@1\"
+per_channel = false
+safe = \"none\"
+
+[unit.krpm]
+dimension = \"acme.speed\"
+
+[reading.speed]
+class = \"level\"
+unit = \"krpm\"
+origin = \"measured\"
+poll_period = \"100 ms\"
+
+[twin]
+";
+
+fn with_types(mut part: PackPart, files: &[(&str, &'static str)]) -> PackPart {
+    part.types = files
+        .iter()
+        .map(|(file, text)| type_file(file, text, fake('f')))
+        .collect();
+    part
+}
+
+fn type_ids(registry: &Registry) -> Vec<TypeId> {
+    registry
+        .types()
+        .iter()
+        .map(|kind| kind.id.clone())
+        .collect()
+}
+
+/// Step 1: a part without a manifest has no id and no entry; its problems are the registry's,
+/// before the problems of the ids. Step 9 and the place problems come first of all.
+#[test]
+fn a_part_without_a_manifest_gives_its_problems_only() {
+    let nameless = PackPart {
+        manifest: None,
+        problems: vec![PartProblem::Manifest {
+            diagnostics: Vec::new(),
+        }],
+        ..part(PackPlace::Project, "broken", Some(fake('a')))
+    };
+    let built = Registry::build(
+        RegistryParts {
+            not_read: vec![PackPlace::User],
+            problems: vec![PlaceProblem::ManifestMissing {
+                place: PackPlace::Product,
+                folder: "loose".to_owned(),
+            }],
+            ..parts(vec![
+                nameless,
+                with_types(
+                    part(PackPlace::Project, "acme", Some(fake('b'))),
+                    &[("types/fan.type.toml", FAN)],
+                ),
+            ])
+        },
+        UnitTable::product(),
+    );
+    assert_eq!(
+        built.problems(),
+        [
+            RegistryProblem::PlaceNotRead {
+                place: PackPlace::User
+            },
+            RegistryProblem::Place(PlaceProblem::ManifestMissing {
+                place: PackPlace::Product,
+                folder: "loose".to_owned(),
+            }),
+            RegistryProblem::Pack {
+                place: PackPlace::Project,
+                folder: "broken".to_owned(),
+                problem: PartProblem::Manifest {
+                    diagnostics: Vec::new()
+                },
+            },
+        ]
+    );
+    let ids: Vec<&str> = built.packs().iter().map(|pack| pack.id.as_str()).collect();
+    assert_eq!(ids, ["acme"]);
+    assert_eq!(type_ids(&built), [type_id("acme.fan", 1)]);
+}
+
+/// Step 3: a part that declares code contributes nothing and has no entry.
+#[test]
+fn a_part_with_code_contributes_nothing() {
+    let mut coded = with_types(
+        part(PackPlace::Project, "acme", Some(fake('a'))),
+        &[("types/fan.type.toml", FAN)],
+    );
+    if let Some(manifest) = &mut coded.manifest {
+        manifest.has_code = true;
+    }
+    let built = Registry::build(parts(vec![coded]), UnitTable::product());
+    assert!(built.packs().is_empty());
+    assert!(built.types().is_empty());
+    assert_eq!(
+        built.problems(),
+        [RegistryProblem::PackHasCode {
+            id: type_name("acme"),
+            place: PackPlace::Project
+        }]
+    );
+}
+
+/// Step 2: one id in two places with equal digests is one pack, in both places, with the
+/// state of the earlier place; it is selected and contributes once.
+#[test]
+fn one_id_with_one_digest_in_two_places_is_one_pack() {
+    let files = [("types/fan.type.toml", FAN)];
+    let built = Registry::build(
+        parts(vec![
+            with_types(part(PackPlace::Project, "acme", Some(fake('a'))), &files),
+            with_types(part(PackPlace::Product, "acme", Some(fake('a'))), &files),
+        ]),
+        UnitTable::product(),
+    );
+    assert_eq!(built.problems(), []);
+    let [pack] = built.packs() else {
+        panic!("{:?}", built.packs());
+    };
+    assert_eq!(pack.places, [PackPlace::Product, PackPlace::Project]);
+    assert_eq!(pack.state, PackState::ProductUnverified);
+    assert!(pack.selected);
+    assert_eq!(pack.types, [type_id("acme.fan", 1)]);
+    assert_eq!(type_ids(&built), [type_id("acme.fan", 1)]);
+}
+
+/// Step 2: other digests, or a digest that is not there, or code on one side, are a conflict:
+/// neither side is selected, the sides that have an entry stand in `packs()` unselected, and
+/// nothing of the id is in the registry.
+#[test]
+fn one_id_with_other_bytes_in_two_places_is_a_conflict_and_neither_is_chosen() {
+    let files = [("types/fan.type.toml", FAN)];
+    let product = |digest| with_types(part(PackPlace::Product, "acme", digest), &files);
+    let project = |digest| with_types(part(PackPlace::Project, "acme", digest), &files);
+    let conflict = RegistryProblem::PackConflict {
+        id: type_name("acme"),
+        places: vec![PackPlace::Product, PackPlace::Project],
+    };
+    // Other digests: both entries, unselected.
+    let built = Registry::build(
+        parts(vec![product(Some(fake('a'))), project(Some(fake('b')))]),
+        UnitTable::product(),
+    );
+    assert_eq!(built.problems(), std::slice::from_ref(&conflict));
+    let places: Vec<(&[PackPlace], bool)> = built
+        .packs()
+        .iter()
+        .map(|pack| (pack.places.as_slice(), pack.selected))
+        .collect();
+    assert_eq!(
+        places,
+        [
+            (&[PackPlace::Product][..], false),
+            (&[PackPlace::Project][..], false)
+        ]
+    );
+    assert!(built.types().is_empty());
+    // A side whose files were not all read: no digest, no entry; still a conflict.
+    let mut unread = project(None);
+    unread.problems = vec![PartProblem::Missing {
+        file: "types/fan.type.toml".to_owned(),
+    }];
+    let built = Registry::build(
+        parts(vec![product(Some(fake('a'))), unread]),
+        UnitTable::product(),
+    );
+    assert_eq!(
+        built.problems(),
+        [
+            conflict.clone(),
+            RegistryProblem::Pack {
+                place: PackPlace::Project,
+                folder: "acme".to_owned(),
+                problem: PartProblem::Missing {
+                    file: "types/fan.type.toml".to_owned()
+                },
+            }
+        ]
+    );
+    assert_eq!(built.packs().len(), 1);
+    assert!(!built.packs()[0].selected);
+    assert!(built.types().is_empty());
+    // Code on one side: a conflict and the code; the other side stands unselected.
+    let mut coded = project(Some(fake('b')));
+    if let Some(manifest) = &mut coded.manifest {
+        manifest.has_code = true;
+    }
+    let built = Registry::build(
+        parts(vec![product(Some(fake('a'))), coded]),
+        UnitTable::product(),
+    );
+    assert_eq!(
+        built.problems(),
+        [
+            conflict,
+            RegistryProblem::PackHasCode {
+                id: type_name("acme"),
+                place: PackPlace::Project
+            }
+        ]
+    );
+    assert_eq!(built.packs().len(), 1);
+    assert_eq!(built.packs()[0].places, [PackPlace::Product]);
+    assert!(!built.packs()[0].selected);
+    assert!(built.types().is_empty());
+}
+
+/// Step 3: a lone part whose files were not all read has no entry and no problem of its own:
+/// its `Missing` says why.
+#[test]
+fn a_lone_part_without_a_digest_has_no_entry() {
+    let mut unread = with_types(
+        part(PackPlace::Project, "acme", None),
+        &[("types/fan.type.toml", FAN)],
+    );
+    unread.problems = vec![PartProblem::Unreadable {
+        file: "types/fan.type.toml".to_owned(),
+        detail: "x".to_owned(),
+    }];
+    let built = Registry::build(parts(vec![unread]), UnitTable::product());
+    assert!(built.packs().is_empty());
+    assert!(built.types().is_empty());
+    assert_eq!(
+        built.problems(),
+        [RegistryProblem::Pack {
+            place: PackPlace::Project,
+            folder: "acme".to_owned(),
+            problem: PartProblem::Unreadable {
+                file: "types/fan.type.toml".to_owned(),
+                detail: "x".to_owned()
+            },
+        }]
+    );
+}
+
+/// Step 4: a pin the version fits selects; one it does not fit leaves the pack in `packs()`
+/// unselected, and nothing of it is decoded; a pin of an id no part has is a problem at that
+/// id's place among the ids.
+#[test]
+fn the_pack_pins_select_or_leave_a_pack_and_a_pin_of_no_pack_is_a_problem() {
+    let files = [("types/fan.type.toml", FAN)];
+    let fits = PackPart {
+        pin: PinFit::Fits,
+        ..with_types(part(PackPlace::Project, "acme", Some(fake('a'))), &files)
+    };
+    let unfit = PackPart {
+        pin: PinFit::Unfit {
+            wanted: "=2.0.0".to_owned(),
+        },
+        ..with_types(
+            part(PackPlace::Project, "zeta", Some(fake('b'))),
+            &[("types/port.type.toml", PORT)],
+        )
+    };
+    let built = Registry::build(
+        RegistryParts {
+            unmatched_pins: vec![(type_name("beta"), "^1".to_owned())],
+            ..parts(vec![fits, unfit])
+        },
+        UnitTable::product(),
+    );
+    let selected: Vec<(&str, bool)> = built
+        .packs()
+        .iter()
+        .map(|pack| (pack.id.as_str(), pack.selected))
+        .collect();
+    assert_eq!(selected, [("acme", true), ("zeta", false)]);
+    assert_eq!(type_ids(&built), [type_id("acme.fan", 1)]);
+    // `beta` sorts between `acme` and `zeta`; the unselected `zeta` is not decoded (its
+    // `twin = "none"` outside the product place would be a problem).
+    assert_eq!(
+        built.problems(),
+        [
+            RegistryProblem::PackPinUnsatisfied {
+                id: type_name("beta"),
+                wanted: "^1".to_owned()
+            },
+            RegistryProblem::PackPinUnsatisfied {
+                id: type_name("zeta"),
+                wanted: "=2.0.0".to_owned()
+            },
+        ]
+    );
+}
+
+/// Step 5: a declaration of the form that `with_units` refuses is one `Unit` problem, and the
+/// type that writes its symbol does not decode (`unit-unknown`); a declaration not of the form
+/// is a finding of the decoder only, and is not given to `with_units`.
+#[test]
+fn the_unit_declarations_of_the_selected_packs_make_the_table() {
+    let built = Registry::build(
+        parts(vec![with_types(
+            part(PackPlace::Project, "acme", Some(fake('a'))),
+            &[("types/meter.type.toml", METER_ZERO)],
+        )]),
+        UnitTable::product(),
+    );
+    assert_eq!(built.units(), &UnitTable::product());
+    let [unit, findings] = built.problems() else {
+        panic!("{:?}", built.problems());
+    };
+    assert_eq!(
+        unit,
+        &RegistryProblem::Unit(UnitProblem::FactorNotPositive {
+            pack: type_name("acme"),
+            symbol: "krpm".to_owned()
+        })
+    );
+    let RegistryProblem::Pack {
+        problem: PartProblem::Findings { file, diagnostics },
+        ..
+    } = findings
+    else {
+        panic!("{findings:?}");
+    };
+    assert_eq!(file, "types/meter.type.toml");
+    let kinds: Vec<&str> = diagnostics.iter().map(|d| d.kind.0).collect();
+    assert_eq!(kinds, ["unit-unknown"]);
+    assert!(built.types().is_empty());
+
+    let built = Registry::build(
+        parts(vec![with_types(
+            part(PackPlace::Project, "acme", Some(fake('a'))),
+            &[("types/meter.type.toml", METER_NO_FACTOR)],
+        )]),
+        UnitTable::product(),
+    );
+    let [findings] = built.problems() else {
+        panic!("{:?}", built.problems());
+    };
+    let RegistryProblem::Pack {
+        problem: PartProblem::Findings { diagnostics, .. },
+        ..
+    } = findings
+    else {
+        panic!("{findings:?}");
+    };
+    let kinds: Vec<&str> = diagnostics.iter().map(|d| d.kind.0).collect();
+    assert_eq!(kinds, ["key-missing", "unit-unknown"]);
+}
+
+/// Step 6: a type without a twin from a pack outside the product place is not in the
+/// registry; from the product place it is.
+#[test]
+fn twin_none_is_for_a_pack_of_the_product_place_only() {
+    let files = [("types/port.type.toml", PORT)];
+    let outside = Registry::build(
+        parts(vec![with_types(
+            part(PackPlace::Project, "acme", Some(fake('a'))),
+            &files,
+        )]),
+        UnitTable::product(),
+    );
+    assert!(outside.types().is_empty());
+    assert_eq!(
+        outside.problems(),
+        [RegistryProblem::TwinNoneOutsideProduct {
+            id: type_id("acme.port", 1),
+            pack: type_name("acme"),
+            file: "types/port.type.toml".to_owned(),
+        }]
+    );
+    assert!(outside.packs()[0].types.is_empty());
+    let inside = Registry::build(
+        parts(vec![with_types(
+            part(PackPlace::Product, "acme", Some(fake('a'))),
+            &files,
+        )]),
+        UnitTable::product(),
+    );
+    assert_eq!(inside.problems(), []);
+    assert_eq!(type_ids(&inside), [type_id("acme.port", 1)]);
+}
+
+/// Step 6: one type id from two packs is in the registry from neither; step 8: a type pin
+/// whose type is not there is a problem, and stays a pin.
+#[test]
+fn one_type_id_twice_is_neither_and_a_pin_of_no_type_is_a_problem() {
+    let built = Registry::build(
+        RegistryParts {
+            type_pins: vec![(type_name("acme.fan"), 1), (type_name("acme.fan"), 2)],
+            ..parts(vec![
+                with_types(
+                    part(PackPlace::Project, "acme", Some(fake('a'))),
+                    &[("types/fan.type.toml", FAN)],
+                ),
+                with_types(
+                    part(PackPlace::Project, "acme2", Some(fake('b'))),
+                    &[("types/fan.type.toml", FAN_AGAIN)],
+                ),
+            ])
+        },
+        UnitTable::product(),
+    );
+    assert!(built.types().is_empty());
+    assert_eq!(
+        built.problems(),
+        [
+            RegistryProblem::DuplicateType {
+                id: type_id("acme.fan", 1),
+                packs: vec![type_name("acme"), type_name("acme2")],
+            },
+            RegistryProblem::TypePinUnsatisfied {
+                name: type_name("acme.fan"),
+                major: 1
+            },
+            RegistryProblem::TypePinUnsatisfied {
+                name: type_name("acme.fan"),
+                major: 2
+            },
+        ]
+    );
+    assert_eq!(
+        built.pins(),
+        [(type_name("acme.fan"), 1), (type_name("acme.fan"), 2)]
+    );
+    assert!(built.packs().iter().all(|pack| pack.types.is_empty()));
+}
+
+/// The group file of the pack `acme` in the tests of step 7 (line numbers on the left).
+///
+/// ```text
+///  1 group power_up
+///  2   about Turns the supply on.
+///  3   param psu supply
+///  4   psu.set voltage=12V limit=1A
+///  5   psu.on
+///  6 group cycle
+///  7   param psu supply
+///  8   call acme.power_up psu=$psu
+///  9   psu.off
+/// 10 group loop_a
+/// 11   call acme.loop_b
+/// 12 group loop_b
+/// 13   call acme.loop_a
+/// 14 group stray
+/// 15   param psu supply
+/// 16   main.on
+/// 17   psu.fly
+/// 18   psu.acme.fly
+/// 19   call acme.nothing
+/// 20   call supply.off
+/// 21 group twice
+/// 22 group twice
+/// ```
+const GROUPS: &str = "group power_up
+  about Turns the supply on.
+  param psu supply
+  psu.set voltage=12V limit=1A
+  psu.on
+group cycle
+  param psu supply
+  call acme.power_up psu=$psu
+  psu.off
+group loop_a
+  call acme.loop_b
+group loop_b
+  call acme.loop_a
+group stray
+  param psu supply
+  main.on
+  psu.fly
+  psu.acme.fly
+  call acme.nothing
+  call supply.off
+group twice
+group twice
+";
+
+fn id(name: &str) -> CommandId {
+    CommandId {
+        name: type_name(name),
+        major: Some(1),
+    }
+}
+
+/// The std pack with its supply, and the pack `acme` with the groups of [`GROUPS`] it names.
+fn group_registry(names: &[&str]) -> Registry {
+    let mut product = std_part();
+    product.types.truncate(1);
+    product.digest = Some(fake('c'));
+    let mut acme = part(PackPlace::Project, "acme", Some(fake('a')));
+    acme.groups = names
+        .iter()
+        .map(|name| group_file(&format!("acme.{name}"), 1, GROUPS))
+        .collect();
+    Registry::build(parts(vec![product, acme]), UnitTable::product())
+}
+
+fn effects(registry: &Registry, name: &str) -> Effects {
+    match registry.command(&type_name(name)) {
+        CommandLookup::Found(command) => command.effects.clone(),
+        other => panic!("{name}: {other:?}"),
+    }
+}
+
+/// 23.6 in `build`: the effects of a group are those of its lines in line order, a nested
+/// `call` gives the called group's, and a line that does not resolve (a role that is no role
+/// parameter, a verb the type does not have, a vendor action, a group not in the registry) is
+/// one of the lines of `NotDerivable`; a call of a member command gives its effects. Two
+/// groups that call each other are recursion and neither is derivable.
+#[test]
+fn the_effects_of_the_groups_of_a_pack_are_derived_from_their_lines() {
+    use hbs_schema::EffectClass::{DeEnergize, Energize, Setpoint};
+    let registry = group_registry(&["power_up", "cycle", "loop_a", "loop_b", "stray"]);
+    assert_eq!(
+        effects(&registry, "acme.power_up"),
+        Effects::Derived(vec![Setpoint, Energize])
+    );
+    assert_eq!(
+        effects(&registry, "acme.cycle"),
+        Effects::Derived(vec![Setpoint, Energize, DeEnergize])
+    );
+    assert_eq!(
+        effects(&registry, "acme.loop_a"),
+        Effects::NotDerivable { lines: vec![11] }
+    );
+    assert_eq!(
+        effects(&registry, "acme.loop_b"),
+        Effects::NotDerivable { lines: vec![13] }
+    );
+    assert_eq!(
+        effects(&registry, "acme.stray"),
+        Effects::NotDerivable {
+            lines: vec![16, 17, 18, 19]
+        }
+    );
+    assert_eq!(
+        registry.problems(),
+        [RegistryProblem::GroupRecursion {
+            ids: vec![id("acme.loop_a"), id("acme.loop_b"), id("acme.loop_a")]
+        }]
+    );
+    let CommandLookup::Found(power_up) = registry.command(&type_name("acme.power_up")) else {
+        panic!("no power_up");
+    };
+    assert_eq!(power_up.help.as_deref(), Some("Turns the supply on."));
+    assert_eq!(power_up.title, None);
+}
+
+/// Step 7: a file whose `group` line of the id's last segment is not there, or is there twice,
+/// makes no command (`GroupNotDefinedOnce` with the lines); a file with an error makes no
+/// command and one problem with its findings; a file with a warning only makes its command
+/// and the problem with the warning; one command id from two packs is neither.
+#[test]
+fn the_command_files_make_a_command_only_from_one_group_line_and_no_error() {
+    let registry = group_registry(&["twice", "absent"]);
+    assert!(registry.command(&type_name("acme.twice")) == CommandLookup::Missing);
+    assert_eq!(
+        registry.problems(),
+        [
+            RegistryProblem::GroupNotDefinedOnce {
+                id: id("acme.twice"),
+                pack: type_name("acme"),
+                file: "commands/main.hbt".to_owned(),
+                lines: vec![21, 22],
+            },
+            RegistryProblem::GroupNotDefinedOnce {
+                id: id("acme.absent"),
+                pack: type_name("acme"),
+                file: "commands/main.hbt".to_owned(),
+                lines: Vec::new(),
+            },
+        ]
+    );
+
+    let mut product = std_part();
+    product.types.truncate(1);
+    let mut acme = part(PackPlace::Project, "acme", Some(fake('a')));
+    acme.groups = vec![
+        group_file("acme.bad", 1, "group bad\n  ???\n"),
+        group_file(
+            "acme.warned",
+            1,
+            "group warned\n  param psu supply\n  psu.on\n  within 1 s\n    expect psu.output == on\n",
+        ),
+    ];
+    let mut other = part(PackPlace::Project, "acme2", Some(fake('b')));
+    other.groups = vec![group_file("acme.warned", 1, "group warned\n")];
+    let registry = Registry::build(parts(vec![product, acme, other]), UnitTable::product());
+    let problems: Vec<String> = registry
+        .problems()
+        .iter()
+        .map(|problem| match problem {
+            RegistryProblem::Pack {
+                problem: PartProblem::Findings { diagnostics, .. },
+                folder,
+                ..
+            } => format!(
+                "{folder}: {}",
+                diagnostics
+                    .iter()
+                    .map(|d| d.kind.0)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            ),
+            RegistryProblem::DuplicateCommand { id, packs } => format!(
+                "duplicate {} {}",
+                id.as_text(),
+                packs
+                    .iter()
+                    .map(|p| p.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            ),
+            other => format!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        problems,
+        [
+            "acme: unknown-keyword",
+            "acme: window-not-attached",
+            "duplicate acme.warned@1 acme acme2"
+        ]
+    );
+    assert_eq!(
+        registry.command(&type_name("acme.bad")),
+        CommandLookup::Missing
+    );
+    assert_eq!(
+        registry.command(&type_name("acme.warned")),
+        CommandLookup::Missing
+    );
+}
+
+/// A chain of calls nests one deeper per call: from a group whose calls nest deeper than
+/// `MAX_CALL_DEPTH` it is `CallTooDeep` and not derivable; the groups below it are derived.
+/// A group two others call (a diamond) is derived once: its problem is there once.
+#[test]
+fn calls_nest_at_most_max_call_depth_and_a_group_is_derived_once() {
+    use hbs_catalog::MAX_CALL_DEPTH;
+    let deepest = MAX_CALL_DEPTH + 1;
+    let mut text = String::new();
+    for level in 0..deepest {
+        text.push_str(&format!("group g{level}\n  call acme.g{}\n", level + 1));
+    }
+    text.push_str(&format!("group g{deepest}\n  param psu supply\n  psu.on\n"));
+    // A diamond over the deepest chain: `top` calls `left` and `right`, both call `g0`.
+    text.push_str("group top\n  call acme.left\n  call acme.right\n");
+    text.push_str("group left\n  call acme.g0\n");
+    text.push_str("group right\n  call acme.g0\n");
+    let mut product = std_part();
+    product.types.truncate(1);
+    let mut acme = part(PackPlace::Project, "acme", Some(fake('a')));
+    let mut names: Vec<String> = (0..=deepest).map(|level| format!("g{level}")).collect();
+    names.extend(["top", "left", "right"].map(str::to_owned));
+    acme.groups = names
+        .iter()
+        .map(|name| group_file(&format!("acme.{name}"), 1, &text))
+        .collect();
+    let registry = Registry::build(parts(vec![product, acme]), UnitTable::product());
+    assert_eq!(
+        registry.problems(),
+        [RegistryProblem::CallTooDeep {
+            id: id("acme.g0"),
+            limit: MAX_CALL_DEPTH
+        }]
+    );
+    assert_eq!(
+        effects(&registry, "acme.g0"),
+        Effects::NotDerivable { lines: vec![2] }
+    );
+    assert_eq!(
+        effects(&registry, "acme.g1"),
+        Effects::Derived(vec![hbs_schema::EffectClass::Energize])
+    );
+    let left_line = u32::try_from(2 * deepest + 3 + 3 + 2).unwrap_or(0);
+    assert_eq!(
+        effects(&registry, "acme.left"),
+        Effects::NotDerivable {
+            lines: vec![left_line]
+        }
+    );
+    assert!(matches!(
+        effects(&registry, "acme.top"),
+        Effects::NotDerivable { .. }
+    ));
+}

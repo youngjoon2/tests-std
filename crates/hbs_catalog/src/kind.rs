@@ -19,9 +19,6 @@ pub enum CatalogKind {
     ValueType,
     /// `schema` is not a format version this build knows.
     SchemaUnknown,
-    /// A form of the design that the stage-1 subset does not hold. The contracts that widen
-    /// the subset remove it.
-    NotSupportedYet,
     /// A quantity of another dimension than its key takes.
     DimensionMismatch,
     /// A condition whose left operand is a kind this place does not take.
@@ -42,17 +39,17 @@ pub enum CatalogKind {
     UnitUnknown,
     /// A name declared twice where names must be unique.
     MemberDuplicate,
-    /// `safe` names a verb or a reading the type does not have.
+    /// A safe state, `confirmed_by`, `from` or `records` names a verb or a reading the type
+    /// does not have, or one of another kind than the place takes.
     MemberUnknown,
     /// A limit kind that `limit_kinds` does not declare.
     LimitKindUndeclared,
-    /// A `requires_fresh` entry that names no reading of the type.
+    /// A `requires_fresh` entry that names no level reading of the type.
     FreshUnknown,
     /// A twin entry names a verb, reading, field, parameter, state variable or input that
     /// is not declared.
     TwinNameUnknown,
-    // The kinds contract 24 adds (`hbs_catalog.md` 16.11). Until the wave package of this
-    // crate the stage-1 decoder reports none of them.
+    // The kinds contract 24 adds (`hbs_catalog.md` 16.11).
     /// `default_field` or a parameter's `filter` names no field of the reading.
     FieldUnknown,
     /// `timed_by` names no parameter of the verb.
@@ -91,7 +88,6 @@ impl CatalogKind {
             CatalogKind::KeyConflict => "key-conflict",
             CatalogKind::ValueType => "value-type",
             CatalogKind::SchemaUnknown => "schema-unknown",
-            CatalogKind::NotSupportedYet => "not-supported-yet",
             CatalogKind::DimensionMismatch => "dimension-mismatch",
             CatalogKind::OperandNotAllowed => "operand-not-allowed",
             CatalogKind::NameInvalid => "name-invalid",
@@ -132,7 +128,6 @@ impl CatalogKind {
             | CatalogKind::KeyConflict
             | CatalogKind::ValueType
             | CatalogKind::SchemaUnknown
-            | CatalogKind::NotSupportedYet
             | CatalogKind::DimensionMismatch
             | CatalogKind::OperandNotAllowed
             | CatalogKind::RangeOrder => Layer::Structure,

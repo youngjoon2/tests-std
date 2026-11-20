@@ -1,25 +1,54 @@
-//! The words and the value forms of a type file (section 4.3 and 4.4): type ids, effect
-//! classes, parameter type words, durations, twin literals and expressions, and conditions.
+//! The words and the value forms of a type file (sections 4.3, 4.4, 16.4 and 16.6): type ids,
+//! effect classes, type words, durations, quantities, literals (with and without a declared
+//! type), twin expressions, and conditions.
+
+use std::cmp::Ordering;
 
 use hbs_schema::{
-    Dimension, EffectClass, Name, Nanos, Quantity, QuantityParseError, TreeValue, TypeId, Value,
-    ValueType,
+    Decimal, Dimension, EffectClass, Name, Nanos, Quantity, QuantityParseError, TreeKind,
+    TreeValue, TypeId, Unit, Value, ValueType,
 };
-use hbs_script::{Condition, ConditionTest, Operand, ValueExpr, parse_condition};
+use hbs_script::{Condition, ConditionTest, Operand, Reference, ValueExpr, parse_condition};
 use hbs_text::ByteRange;
 
 use crate::declared::{Lookup, Written};
 use crate::decode::Decoder;
+use crate::findings::{Fail, written};
 use crate::kind::CatalogKind;
 use crate::model::TwinExpr;
 
-/// Where a twin expression stands, for what `{name}` may name.
-pub(crate) enum Scope<'w, 't> {
-    /// `[twin.verb.<verb>]`: the parameters of that verb.
-    Verb(&'w Written<'t>),
-    /// `[twin.reading.<reading>]`: no parameters.
-    Reading,
+/// What `{name}` may name where a twin expression stands.
+#[derive(Clone, Copy)]
+pub(crate) enum Params<'w, 't> {
+    /// The parameters of the verb (`[twin.verb.<v>]`) or the reading (`[twin.reading.<r>]`)
+    /// the entry is of. Unknown when the entry's key names nothing.
+    Of(&'w Written<'t>),
+    /// A twin rule: no parameter.
+    None,
 }
+
+/// Where a type word stands, and which words that place takes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TypePlace {
+    /// A parameter or a twin table: every type word.
+    Any,
+    /// `type` of a reading, a field or an output: the types that are neither a quantity
+    /// (`unit` says those) nor an enumeration (`values` says those).
+    Other,
+}
+
+/// Where a condition stands, and what it may name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Place {
+    /// `confirm` of a safe state: the bare name is a level reading of one value.
+    Confirm,
+    /// `when` of a twin reading or a twin rule: the bare name is a state variable or an
+    /// input, and the value may be `$<name>` of one.
+    Twin,
+}
+
+/// The extractors the engine knows (`hbs_catalog.md` 16.4).
+const EXTRACTORS: [&str; 1] = ["number"];
 
 impl Decoder<'_, '_> {
     /// `type`: a type id `<name>@<major>`.
@@ -36,8 +65,8 @@ impl Decoder<'_, '_> {
         id
     }
 
-    /// `effect`: a spelling of the product's effect classes.
-    pub(crate) fn effect(&mut self, value: &TreeValue) -> Option<EffectClass> {
+    /// An effect class spelling.
+    pub(crate) fn effect_class(&mut self, value: &TreeValue) -> Option<EffectClass> {
         let text = self.findings.text(value)?;
         let effect = EffectClass::parse(text);
         if effect.is_none() {
@@ -50,390 +79,633 @@ impl Decoder<'_, '_> {
         effect
     }
 
-    /// The `type` of a parameter: a type word of section 4.3.
-    pub(crate) fn param_type(&mut self, value: &TreeValue) -> Option<ValueType> {
-        let text = self.findings.text(value)?;
-        let value_type = match text {
-            "voltage" => ValueType::Quantity(Dimension::Voltage),
-            "current" => ValueType::Quantity(Dimension::Current),
-            "power" => ValueType::Quantity(Dimension::Power),
-            "resistance" => ValueType::Quantity(Dimension::Resistance),
-            "frequency" => ValueType::Quantity(Dimension::Frequency),
-            "duration" => ValueType::Quantity(Dimension::Duration),
-            "ratio" => ValueType::Quantity(Dimension::Ratio),
-            "int" => ValueType::Int,
-            "bool" => ValueType::Bool,
-            "text" => ValueType::Text,
-            later if is_later_type_word(later) => {
-                self.findings.report(
-                    CatalogKind::NotSupportedYet,
-                    value.range,
-                    format!("인자 타입 `{later}`는 1단계 부분집합 밖이다"),
-                );
-                return None;
-            }
-            other => {
-                self.findings.report(
-                    CatalogKind::ValueType,
-                    value.range,
-                    format!("인자 타입 낱말이 아니다: `{other}`"),
-                );
-                return None;
-            }
-        };
-        Some(value_type)
-    }
-
-    /// A duration above zero in whole nanoseconds (the time of section 4.3).
-    pub(crate) fn duration(&mut self, text: &str, range: ByteRange) -> Option<Nanos> {
-        let quantity = self.quantity(text, range)?;
-        if quantity.unit.dimension != Dimension::Duration {
+    /// `extract`: a word of the engine's list of extractors.
+    pub(crate) fn extractor(&mut self, value: &TreeValue) -> Option<Name> {
+        let name = self.findings.value_name(value)?;
+        if !EXTRACTORS.contains(&name.as_str()) {
             self.findings.report(
-                CatalogKind::DimensionMismatch,
-                range,
-                format!("시간이 아니다: `{text}`"),
+                CatalogKind::ExtractUnknown,
+                value.range,
+                format!(
+                    "엔진이 아는 추출기가 아니다: `{}`. 아는 추출기는 `number`다",
+                    name.as_str()
+                ),
             );
             return None;
         }
-        match quantity.to_nanos() {
-            Ok(Nanos(0)) => {
-                self.findings.report(
-                    CatalogKind::ValueType,
-                    range,
-                    "주기가 0이다. 0인 주기로는 표본의 간격이 정해지지 않는다".to_owned(),
-                );
-                None
-            }
-            Ok(nanos) => Some(nanos),
-            Err(_) => {
-                self.findings.report(
-                    CatalogKind::ValueType,
-                    range,
-                    format!("ns의 정수배인 0 이상의 시간이 아니다: `{text}`"),
-                );
-                None
-            }
-        }
+        Some(name)
     }
 
-    /// A quantity of the unit table, with the findings of its three failures.
-    fn quantity(&mut self, text: &str, range: ByteRange) -> Option<Quantity> {
-        match Quantity::parse(text, self.units) {
-            Ok(quantity) => Some(quantity),
-            Err(QuantityParseError::UnitMissing) => {
-                self.findings.report(
-                    CatalogKind::UnitMissing,
-                    range,
-                    format!("단위가 없는 양이다: `{text}`"),
-                );
-                None
-            }
-            Err(QuantityParseError::UnitUnknown { symbol }) => {
-                self.findings.report(
-                    CatalogKind::UnitUnknown,
-                    range,
-                    format!("단위 표에 없는 철자다: `{symbol}`"),
-                );
-                None
-            }
-            Err(QuantityParseError::Number(_) | QuantityParseError::Trailing { .. }) => {
-                self.findings.report(
-                    CatalogKind::ValueType,
-                    range,
-                    format!("양이 아니다: `{text}`"),
-                );
-                None
-            }
-        }
-    }
-
-    /// A twin literal: a name is a word, anything else a quantity. A literal never names a
-    /// variable.
-    pub(crate) fn literal(&mut self, value: &TreeValue) -> Option<Value> {
+    /// A type word (sections 4.3 and 16.4) at `place`.
+    pub(crate) fn type_word(&mut self, value: &TreeValue, place: TypePlace) -> Option<ValueType> {
         let text = self.findings.text(value)?;
-        self.literal_text(text, value.range)
+        let result = self.type_word_text(text, place);
+        self.findings.kept(value.range, result)
     }
 
-    fn literal_text(&mut self, text: &str, range: ByteRange) -> Option<Value> {
-        if let Some(word) = Name::new(text) {
-            return Some(Value::Word(word));
+    fn type_word_text(&self, text: &str, place: TypePlace) -> Result<ValueType, Fail> {
+        let other_only = || {
+            Fail::new(
+                CatalogKind::ValueType,
+                format!(
+                    "이 자리의 `type`은 양과 열거가 아닌 타입이다(양은 `unit`, 열거는 `values`로 쓴다): `{text}`"
+                ),
+            )
+        };
+        let fixed = match text {
+            "int" => Some(ValueType::Int),
+            "bool" => Some(ValueType::Bool),
+            "text" => Some(ValueType::Text),
+            "bytes" => Some(ValueType::Bytes),
+            "address" => Some(ValueType::Address),
+            "path" => Some(ValueType::Path),
+            "image" => Some(ValueType::Image),
+            "unit" => Some(ValueType::Unit),
+            _ => None,
+        };
+        if let Some(value_type) = fixed {
+            return Ok(value_type);
         }
-        self.quantity(text, range).map(Value::Quantity)
+        if let Some(inner) = text
+            .strip_prefix('(')
+            .and_then(|rest| rest.strip_suffix(')'))
+        {
+            if place == TypePlace::Other {
+                return Err(other_only());
+            }
+            return enumeration(inner).map(ValueType::Enum);
+        }
+        if let Some(dimension) = self.units.dimension_named(text) {
+            if place == TypePlace::Other {
+                return Err(other_only());
+            }
+            return Ok(ValueType::Quantity(dimension));
+        }
+        Err(Fail::new(
+            CatalogKind::ValueType,
+            format!("타입 낱말이 아니다: `{text}`"),
+        ))
     }
 
-    /// A twin expression, the first form that fits: `{name}` is a parameter, a name of a
-    /// state variable or input is that variable, anything else is a literal.
+    /// A duration above zero in whole nanoseconds (the time of section 4.3).
+    pub(crate) fn duration(&mut self, value: &TreeValue) -> Option<Nanos> {
+        let text = self.findings.text(value)?;
+        let result = self.duration_text(text);
+        self.findings.kept(value.range, result)
+    }
+
+    fn duration_text(&self, text: &str) -> Result<Nanos, Fail> {
+        let quantity = self.quantity_text(text)?;
+        if quantity.unit.dimension != Dimension::Duration {
+            return Err(Fail::new(
+                CatalogKind::DimensionMismatch,
+                format!("시간이 아니다: `{text}`"),
+            ));
+        }
+        let nanos = match quantity.to_nanos() {
+            Ok(Nanos(0)) => {
+                return Err(Fail::new(
+                    CatalogKind::ValueType,
+                    format!("0인 시간이다: `{text}`. 이 자리는 0보다 큰 시간을 받는다"),
+                ));
+            }
+            Ok(nanos) => nanos,
+            Err(_) => {
+                return Err(Fail::new(
+                    CatalogKind::ValueType,
+                    format!("ns의 정수배인 0 이상의 시간이 아니다: `{text}`"),
+                ));
+            }
+        };
+        self.foreign(&quantity.unit)?;
+        Ok(nanos)
+    }
+
+    /// A quantity of the unit table, with the findings of its three failures. The unit is
+    /// not yet held against the file's own declarations ([`Decoder::foreign`]).
+    fn quantity_text(&self, text: &str) -> Result<Quantity, Fail> {
+        match Quantity::parse(text, self.units) {
+            Ok(quantity) => Ok(quantity),
+            Err(QuantityParseError::UnitMissing) => Err(Fail::new(
+                CatalogKind::UnitMissing,
+                format!("단위가 없는 양이다: `{text}`"),
+            )),
+            Err(QuantityParseError::UnitUnknown { symbol }) => Err(Fail::new(
+                CatalogKind::UnitUnknown,
+                format!("단위 표에 없는 철자다: `{symbol}`"),
+            )),
+            Err(QuantityParseError::Number(_) | QuantityParseError::Trailing { .. }) => Err(
+                Fail::new(CatalogKind::ValueType, format!("양이 아니다: `{text}`")),
+            ),
+        }
+    }
+
+    /// A quantity, held against the file's own declarations.
+    fn quantity_here(&self, text: &str) -> Result<Quantity, Fail> {
+        let quantity = self.quantity_text(text)?;
+        self.foreign(&quantity.unit)?;
+        Ok(quantity)
+    }
+
+    /// `unit-foreign` for a unit of the table that is neither a product unit nor declared by
+    /// this file (`hbs_catalog.md` 16.7). Not looked at when the file's `unit` table is
+    /// broken.
+    pub(crate) fn foreign(&self, unit: &Unit) -> Result<(), Fail> {
+        if self.product.lookup(&unit.symbol).is_none()
+            && self.declared.units.lookup(&unit.symbol) == Lookup::Undeclared
+        {
+            return Err(Fail::new(
+                CatalogKind::UnitForeign,
+                format!(
+                    "단위 `{}`는 제품 단위도 이 파일이 선언한 단위도 아니다",
+                    unit.symbol
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    /// A unit symbol of the table (`unit` of a reading or a field).
+    pub(crate) fn unit(&mut self, value: &TreeValue) -> Option<Unit> {
+        let symbol = self.findings.text(value)?;
+        let result = match self.units.lookup(symbol) {
+            None => Err(Fail::new(
+                CatalogKind::UnitUnknown,
+                format!("단위 표에 없는 철자다: `{symbol}`"),
+            )),
+            Some(unit) => self.foreign(unit).map(|()| unit.clone()),
+        };
+        self.findings.kept(value.range, result)
+    }
+
+    /// A literal without a declared type (section 16.6): a TOML boolean or integer, a name as
+    /// a word, a value of the `.hbt` form (`0x…`, `0b…`, `"…"`, `hex"…"`), or a quantity.
+    pub(crate) fn literal(&mut self, value: &TreeValue) -> Option<Value> {
+        let result = match &value.kind {
+            TreeKind::Bool(flag) => Ok(Value::Bool(*flag)),
+            TreeKind::Integer(number) => Ok(Value::Int(*number)),
+            TreeKind::Text(text) => self.literal_text(text),
+            other => Err(literal_kind(other)),
+        };
+        self.findings.kept(value.range, result)
+    }
+
+    fn literal_text(&self, text: &str) -> Result<Value, Fail> {
+        if let Some(word) = Name::new(text) {
+            return Ok(Value::Word(word));
+        }
+        if has_value_form(text) {
+            return match hbt_value(text) {
+                Some(ValueExpr::Integer { value, .. }) => Ok(Value::Int(value)),
+                Some(ValueExpr::Text(text)) => Ok(Value::Text(text)),
+                Some(ValueExpr::Bytes(bytes)) => Ok(Value::Bytes(bytes)),
+                _ => Err(Fail::new(
+                    CatalogKind::ValueType,
+                    format!("값의 꼴이 아니다: `{text}`"),
+                )),
+            };
+        }
+        self.quantity_here(text).map(Value::Quantity)
+    }
+
+    /// A literal read with a declared type (section 16.6, rule 5): `default` and the ends of
+    /// `range`.
+    pub(crate) fn typed_literal(
+        &self,
+        value: &TreeValue,
+        value_type: &ValueType,
+    ) -> Result<Value, Fail> {
+        let mismatch = || {
+            Fail::new(
+                CatalogKind::ValueType,
+                format!("선언된 타입의 값이 아니다: {}", written(&value.kind)),
+            )
+        };
+        match &value.kind {
+            TreeKind::Bool(flag) if *value_type == ValueType::Bool => Ok(Value::Bool(*flag)),
+            TreeKind::Integer(number) => match value_type {
+                ValueType::Int => Ok(Value::Int(*number)),
+                ValueType::Address => address(*number).ok_or_else(mismatch),
+                _ => Err(mismatch()),
+            },
+            TreeKind::Text(text) => match self.typed_text(text, value_type) {
+                Some(result) => result,
+                None => Err(mismatch()),
+            },
+            _ => Err(mismatch()),
+        }
+    }
+
+    /// A string read with a declared type. `None` when its form does not fit the type; a
+    /// quantity's own failure is the inner error.
+    fn typed_text(&self, text: &str, value_type: &ValueType) -> Option<Result<Value, Fail>> {
+        let value = match value_type {
+            ValueType::Quantity(dimension) => {
+                let quantity = match self.quantity_text(text) {
+                    Ok(quantity) => quantity,
+                    Err(fail) => return Some(Err(fail)),
+                };
+                if quantity.unit.dimension != *dimension {
+                    return None;
+                }
+                if let Err(fail) = self.foreign(&quantity.unit) {
+                    return Some(Err(fail));
+                }
+                Value::Quantity(quantity)
+            }
+            ValueType::Bool => match text {
+                "true" => Value::Bool(true),
+                "false" => Value::Bool(false),
+                _ => return None,
+            },
+            ValueType::Int => Value::Int(integer(text)?),
+            ValueType::Address => address(integer(text)?)?,
+            ValueType::Text => match hbt_value(text)? {
+                ValueExpr::Text(text) => Value::Text(text),
+                _ => return None,
+            },
+            ValueType::Bytes => match hbt_value(text)? {
+                ValueExpr::Bytes(bytes) => Value::Bytes(bytes),
+                _ => return None,
+            },
+            ValueType::Path | ValueType::Image => match hbt_value(text)? {
+                ValueExpr::Raw(path) => Value::Path(path),
+                _ => return None,
+            },
+            ValueType::Enum(words) => {
+                let word = Name::new(text)?;
+                if !words.contains(&word) {
+                    return None;
+                }
+                Value::Word(word)
+            }
+            _ => return None,
+        };
+        Some(Ok(value))
+    }
+
+    /// `range = "<low> .. <high>"`: both ends read with the parameter's type, which must have
+    /// an order (a quantity, an integer, an address), the low end not above the high end.
+    pub(crate) fn range(
+        &mut self,
+        value: &TreeValue,
+        value_type: &ValueType,
+    ) -> Option<(Value, Value)> {
+        let text = self.findings.text(value)?;
+        let result = self.range_text(value, text, value_type);
+        self.findings.kept(value.range, result)
+    }
+
+    fn range_text(
+        &self,
+        value: &TreeValue,
+        text: &str,
+        value_type: &ValueType,
+    ) -> Result<(Value, Value), Fail> {
+        let ordered = matches!(
+            value_type,
+            ValueType::Quantity(_) | ValueType::Int | ValueType::Address
+        );
+        if !ordered {
+            return Err(Fail::new(
+                CatalogKind::ValueType,
+                "순서가 없는 타입의 인자에는 범위를 쓸 수 없다".to_owned(),
+            ));
+        }
+        let invalid = || {
+            Fail::new(
+                CatalogKind::RangeInvalid,
+                format!("범위 `\"<아래> .. <위>\"`가 아니다: `{text}`"),
+            )
+        };
+        let mut ends = text.split(" .. ");
+        let (Some(low), Some(high), None) = (ends.next(), ends.next(), ends.next()) else {
+            return Err(invalid());
+        };
+        let (low, high) = (low.trim_matches(' '), high.trim_matches(' '));
+        if low.is_empty() || high.is_empty() {
+            return Err(invalid());
+        }
+        let end = |end: &str| {
+            let item = TreeValue {
+                range: value.range,
+                kind: TreeKind::Text(end.to_owned()),
+            };
+            self.typed_literal(&item, value_type)
+        };
+        let (low, high) = match (end(low), end(high)) {
+            (Ok(low), Ok(high)) => (low, high),
+            (low, high) => {
+                return Err(Fail::first([low.err(), high.err()].into_iter().flatten())
+                    .unwrap_or_else(invalid));
+            }
+        };
+        match order(&low, &high) {
+            Some(Ordering::Greater) => Err(Fail::new(
+                CatalogKind::RangeOrder,
+                format!("범위의 아래 끝이 위 끝보다 크다: `{text}`"),
+            )),
+            Some(_) => Ok((low, high)),
+            None => Err(Fail::new(
+                CatalogKind::ValueType,
+                format!("범위의 두 끝을 견줄 수 없다: `{text}`"),
+            )),
+        }
+    }
+
+    /// A twin expression (section 16.6), the first form that fits: `<e> & <e>`, `<table>[<e>]`,
+    /// `{name}`, a name of a state variable or input, a literal. A TOML boolean or integer is
+    /// a literal.
     pub(crate) fn expression(
         &mut self,
         value: &TreeValue,
-        scope: Scope<'_, '_>,
+        params: Params<'_, '_>,
     ) -> Option<TwinExpr> {
-        let text = self.findings.text(value)?;
+        let result = match &value.kind {
+            TreeKind::Bool(flag) => Ok(TwinExpr::Literal(Value::Bool(*flag))),
+            TreeKind::Integer(number) => Ok(TwinExpr::Literal(Value::Int(*number))),
+            TreeKind::Text(text) => self.expression_text(text, params),
+            other => Err(literal_kind(other)),
+        };
+        self.findings.kept(value.range, result)
+    }
+
+    /// The expression of a field of a reading (`value`, `fields` of a twin reading, a field of
+    /// an `emit`): a text that is a word of the field's declared enumeration is that word,
+    /// before a variable of the same name (section 16.6, rule 5: a place with a declared type
+    /// reads with that type; `hbs_catalog.md` 24).
+    pub(crate) fn field_expression(
+        &mut self,
+        value: &TreeValue,
+        params: Params<'_, '_>,
+        reading: &str,
+        field: &str,
+    ) -> Option<TwinExpr> {
+        if let TreeKind::Text(text) = &value.kind
+            && self.declared.is_field_word(reading, field, text)
+            && let Some(word) = Name::new(text)
+        {
+            return Some(TwinExpr::Literal(Value::Word(word)));
+        }
+        self.expression(value, params)
+    }
+
+    fn expression_text(&self, text: &str, params: Params<'_, '_>) -> Result<TwinExpr, Fail> {
+        let Some((value, mask)) = text.split_once(" & ") else {
+            return self.lookup_expression(text, params);
+        };
+        match (
+            self.lookup_expression(value, params),
+            self.lookup_expression(mask, params),
+        ) {
+            (Ok(value), Ok(mask)) => Ok(TwinExpr::Masked {
+                value: Box::new(value),
+                mask: Box::new(mask),
+            }),
+            (value, mask) => Err(Fail::first([value.err(), mask.err()].into_iter().flatten())
+                .unwrap_or_else(|| value_form(text))),
+        }
+    }
+
+    /// `<table>[<key>]`, whose key is one of the forms after it; else one of those forms.
+    fn lookup_expression(&self, text: &str, params: Params<'_, '_>) -> Result<TwinExpr, Fail> {
+        let lookup = text
+            .strip_suffix(']')
+            .and_then(|inner| inner.split_once('['))
+            .filter(|(table, _)| !table.is_empty());
+        let Some((table, key)) = lookup else {
+            return self.atom(text, params);
+        };
+        let table = match Name::new(table) {
+            None => Err(not_a_name(table)),
+            Some(name) if self.declared.tables.lookup(table) == Lookup::Undeclared => {
+                Err(Fail::new(
+                    CatalogKind::TwinNameUnknown,
+                    format!("`{}`는 쌍둥이의 표가 아니다", name.as_str()),
+                ))
+            }
+            Some(name) => Ok(name),
+        };
+        match (table, self.atom(key, params)) {
+            (Ok(table), Ok(key)) => Ok(TwinExpr::Lookup {
+                table,
+                key: Box::new(key),
+            }),
+            (table, key) => Err(Fail::first([table.err(), key.err()].into_iter().flatten())
+                .unwrap_or_else(|| value_form(text))),
+        }
+    }
+
+    /// `{name}`, a name of a state variable or input, or a literal.
+    fn atom(&self, text: &str, params: Params<'_, '_>) -> Result<TwinExpr, Fail> {
         if let Some(inside) = text
             .strip_prefix('{')
             .and_then(|rest| rest.strip_suffix('}'))
         {
-            let param = self.findings.name(inside, value.range)?;
-            let message = match scope {
-                Scope::Verb(params) => (params.lookup(param.as_str()) == Lookup::Undeclared)
-                    .then(|| format!("`{{{}}}`는 이 동작의 인자가 아니다", param.as_str())),
-                Scope::Reading => Some(format!(
-                    "`{{{}}}`: 쌍둥이 읽기 표에는 인자가 없다",
-                    param.as_str()
-                )),
+            let param = Name::new(inside).ok_or_else(|| not_a_name(inside))?;
+            let unknown = match params {
+                Params::Of(written) => written.lookup(inside) == Lookup::Undeclared,
+                Params::None => true,
             };
-            if let Some(message) = message {
-                self.findings
-                    .report(CatalogKind::TwinNameUnknown, value.range, message);
+            if unknown {
+                return Err(Fail::new(
+                    CatalogKind::TwinNameUnknown,
+                    format!("`{{{inside}}}`는 이 항목의 인자가 아니다"),
+                ));
             }
-            return Some(TwinExpr::Param(param));
+            return Ok(TwinExpr::Param(param));
         }
         if let Some(name) = Name::new(text)
-            && self.declared.var(name.as_str()) == Lookup::Declared
+            && self.declared.var(text) == Lookup::Declared
         {
-            return Some(TwinExpr::Var(name));
+            return Ok(TwinExpr::Var(name));
         }
-        self.literal_text(text, value.range).map(TwinExpr::Literal)
+        self.literal_text(text).map(TwinExpr::Literal)
     }
 
     /// A condition of the type file, read by the condition grammar. Its left operand is a
-    /// bare name, which `refer` holds against what this place may name; an undeclared name is
-    /// `undeclared`. Every finding covers the whole string value.
-    ///
-    /// A condition of a form this crate does not read yet is `not-supported-yet` before
-    /// anything else, whatever the parser made of it (plan W-4): the full parser types the
-    /// forms of contract 22, and [`is_type_form`] refuses them here. The parser of stage 1
-    /// refuses them itself with the subset marker, whose spelling is one in every crate (plan
-    /// C-7).
-    pub(crate) fn condition(
-        &mut self,
-        value: &TreeValue,
-        undeclared: CatalogKind,
-        refer: impl FnOnce(&str) -> Lookup,
-    ) -> Option<Condition> {
+    /// bare name, which `place` holds against what that place may name; its test compares
+    /// with, or ranges over, numbers, quantities, words, integers, texts and bytes, and in a
+    /// twin condition also `$<name>` of a state variable or input. Every finding covers the
+    /// whole string value, one at most.
+    pub(crate) fn condition(&mut self, value: &TreeValue, place: Place) -> Option<Condition> {
         let text = self.findings.text(value)?;
-        let later = || format!("조건 `{text}`는 1단계 부분집합 밖의 꼴이다");
-        let condition = match parse_condition(text) {
-            Ok(condition) if !is_type_form(&condition) => {
-                self.findings
-                    .report(CatalogKind::NotSupportedYet, value.range, later());
-                return None;
-            }
-            Ok(condition) => condition,
-            Err(found) if found.kind.0 == CatalogKind::NotSupportedYet.as_str() => {
-                self.findings
-                    .report(CatalogKind::NotSupportedYet, value.range, later());
-                return None;
-            }
-            Err(found) => {
-                self.findings.report(
-                    CatalogKind::ConditionInvalid,
-                    value.range,
-                    format!("조건 문법에 맞지 않는다: `{text}` ({})", found.message),
-                );
-                return None;
-            }
-        };
+        let result = self.condition_text(text, place);
+        self.findings.kept(value.range, result)
+    }
+
+    fn condition_text(&self, text: &str, place: Place) -> Result<Condition, Fail> {
+        let condition = parse_condition(text).map_err(|found| {
+            Fail::new(
+                CatalogKind::ConditionInvalid,
+                format!("조건 문법에 맞지 않는다: `{text}` ({})", found.message),
+            )
+        })?;
         let Operand::Bare(left) = &condition.left else {
-            self.findings.report(
+            return Err(Fail::new(
                 CatalogKind::OperandNotAllowed,
-                value.range,
                 format!("타입 파일의 조건은 맨 이름만 읽는다: `{text}`"),
-            );
-            return None;
+            ));
         };
-        if refer(left.value.as_str()) == Lookup::Undeclared {
-            let message = match undeclared {
-                CatalogKind::MemberUnknown => format!(
-                    "`{}`는 이 타입의 값 하나짜리 읽기가 아니다",
-                    left.value.as_str()
-                ),
-                _ => format!(
-                    "`{}`는 쌍둥이의 상태 변수나 입력이 아니다",
-                    left.value.as_str()
-                ),
-            };
-            self.findings.report(undeclared, value.range, message);
+        let values: Vec<&ValueExpr> = match &condition.test {
+            ConditionTest::Compare { value, .. } => vec![&value.value],
+            ConditionTest::InRange { low, high } => vec![&low.value, &high.value],
+            _ => return Err(not_a_type_condition(text)),
+        };
+        let mut referred = Vec::new();
+        for value in values {
+            match value {
+                ValueExpr::Number(_)
+                | ValueExpr::Quantity { .. }
+                | ValueExpr::Word(_)
+                | ValueExpr::Integer { .. }
+                | ValueExpr::Text(_)
+                | ValueExpr::Bytes(_) => {}
+                ValueExpr::Reference(Reference::Name { name, field: None })
+                    if place == Place::Twin =>
+                {
+                    referred.push(name.as_str());
+                }
+                _ => return Err(not_a_type_condition(text)),
+            }
         }
-        Some(condition)
+        let left = left.value.as_str();
+        match place {
+            Place::Confirm => {
+                if self.declared.single_level(left) == Lookup::Undeclared {
+                    return Err(Fail::new(
+                        CatalogKind::MemberUnknown,
+                        format!("`{left}`는 이 타입의 값 하나짜리 레벨 읽기가 아니다"),
+                    ));
+                }
+            }
+            Place::Twin => {
+                for name in std::iter::once(left).chain(referred) {
+                    if self.declared.var(name) == Lookup::Undeclared {
+                        return Err(Fail::new(
+                            CatalogKind::TwinNameUnknown,
+                            format!("`{name}`는 쌍둥이의 상태 변수나 입력이 아니다"),
+                        ));
+                    }
+                }
+            }
+        }
+        Ok(condition)
     }
 }
 
-/// Whether a condition is of the forms a type file has in stage 1: a left operand that is a
-/// bare name or `role.reading[.field]` without arguments (which has its own finding), and a
-/// comparison with, or a range of, numbers, quantities and words. Every other form of the
-/// grammar (contract 22: a `call` or `$` source, reading arguments, a source alone,
-/// `contains`, `matches`, a string, a tolerance or a prefixed integer as the value) is not.
-fn is_type_form(condition: &Condition) -> bool {
-    let left = match &condition.left {
-        Operand::Reading { args, .. } => args.is_empty(),
-        Operand::Bare(_) => true,
-        _ => false,
-    };
-    let values = match &condition.test {
-        ConditionTest::Compare { value, .. } => is_type_value(&value.value),
-        ConditionTest::InRange { low, high } => {
-            is_type_value(&low.value) && is_type_value(&high.value)
+/// The words of `(a|b|…)`: names, one or more, none twice.
+fn enumeration(inner: &str) -> Result<Vec<Name>, Fail> {
+    if inner.is_empty() {
+        return Err(Fail::new(
+            CatalogKind::ValueType,
+            "열거에 낱말이 없다. 열거는 낱말을 하나 이상 받는다".to_owned(),
+        ));
+    }
+    let mut words: Vec<Name> = Vec::new();
+    let mut twice = None;
+    for piece in inner.split('|') {
+        let word = Name::new(piece).ok_or_else(|| not_a_name(piece))?;
+        if words.contains(&word) && twice.is_none() {
+            twice = Some(word.as_str().to_owned());
         }
-        _ => false,
-    };
-    left && values
+        words.push(word);
+    }
+    match twice {
+        Some(word) => Err(Fail::new(
+            CatalogKind::MemberDuplicate,
+            format!("열거 낱말 `{word}`가 두 번 나온다"),
+        )),
+        None => Ok(words),
+    }
 }
 
-/// A number, a quantity or a word.
-fn is_type_value(value: &ValueExpr) -> bool {
-    matches!(
-        value,
-        ValueExpr::Number(_) | ValueExpr::Quantity { .. } | ValueExpr::Word(_)
+fn not_a_name(text: &str) -> Fail {
+    Fail::new(
+        CatalogKind::NameInvalid,
+        format!("이름이 아니다: `{text}`. 이름은 [A-Za-z_][A-Za-z0-9_]*이다"),
     )
 }
 
-/// The type words of design 6.8 that a later contract reads, and the enumeration form.
-fn is_later_type_word(text: &str) -> bool {
-    matches!(text, "temperature" | "bytes" | "address" | "path" | "image") || text.starts_with('(')
+fn value_form(text: &str) -> Fail {
+    Fail::new(
+        CatalogKind::ValueType,
+        format!("값의 꼴이 아니다: `{text}`"),
+    )
 }
 
-#[cfg(test)]
-mod tests {
-    use hbs_schema::{Decimal, Name, Spanned, TypeName};
-    use hbs_script::{
-        Argument, Call, CompareOp, Condition, ConditionTest, Operand, Radix, Reference, ValueExpr,
+fn literal_kind(kind: &TreeKind) -> Fail {
+    Fail::new(
+        CatalogKind::ValueType,
+        format!(
+            "이 자리는 문자열, 참거짓, 정수를 받는다. 쓴 값: {}",
+            written(kind)
+        ),
+    )
+}
+
+fn not_a_type_condition(text: &str) -> Fail {
+    Fail::new(
+        CatalogKind::ValueType,
+        format!(
+            "타입 파일의 조건은 맨 이름을 수, 양, 낱말, 정수, 글, 바이트와 견주거나 그 범위로 본다: `{text}`"
+        ),
+    )
+}
+
+/// Whether a string has the start of a `.hbt` value of rule 3 of section 16.6: a prefixed
+/// integer, a text in double quotes, bytes.
+fn has_value_form(text: &str) -> bool {
+    let prefixed = |prefix: &str, digit: fn(&u8) -> bool| {
+        text.strip_prefix(prefix)
+            .and_then(|rest| rest.as_bytes().first())
+            .is_some_and(digit)
     };
-    use hbs_text::ByteRange;
+    prefixed("0x", u8::is_ascii_hexdigit)
+        || prefixed("0b", |byte| matches!(byte, b'0' | b'1'))
+        || text.starts_with('"')
+        || text.starts_with("hex\"")
+}
 
-    use super::is_type_form;
+/// The value a text is in the `.hbt` value grammar (`hbs_script.md` 17.4 to 17.7), when the
+/// whole text is one value. The grammar of the script crate reads it: the text stands as the
+/// value of a comparison, and it must be the whole value.
+fn hbt_value(text: &str) -> Option<ValueExpr> {
+    const LEFT: &str = "v == ";
+    let condition = parse_condition(&format!("{LEFT}{text}")).ok()?;
+    let ConditionTest::Compare { value, .. } = condition.test else {
+        return None;
+    };
+    let whole = ByteRange {
+        start: LEFT.len(),
+        end: LEFT.len() + text.len(),
+    };
+    (value.range == whole).then_some(value.value)
+}
 
-    const AT: ByteRange = ByteRange { start: 0, end: 1 };
-
-    fn spanned<T>(value: T) -> Spanned<T> {
-        Spanned { value, range: AT }
-    }
-
-    fn name(text: &str) -> Spanned<Name> {
-        match Name::new(text) {
-            Some(name) => spanned(name),
-            None => panic!("`{text}` is no name"),
-        }
-    }
-
-    fn decimal(mantissa: i128) -> Decimal {
-        match Decimal::from_parts(mantissa, 0) {
-            Some(decimal) => decimal,
-            None => panic!("{mantissa} is no decimal"),
-        }
-    }
-
-    fn twelve() -> ValueExpr {
-        ValueExpr::Number(decimal(12))
-    }
-
-    fn output() -> Operand {
-        Operand::Bare(name("output"))
-    }
-
-    fn equals(value: ValueExpr) -> ConditionTest {
-        ConditionTest::Compare {
-            op: spanned(CompareOp::Eq),
-            value: spanned(value),
-        }
-    }
-
-    fn of(left: Operand, test: ConditionTest) -> Condition {
-        Condition {
-            range: AT,
-            left,
-            test,
-        }
-    }
-
-    #[test]
-    fn the_stage_1_forms_are_type_forms() {
-        let volts = || ValueExpr::Quantity {
-            number: decimal(12),
-            unit: spanned("V".to_owned()),
+/// A whole number of the `.hbt` grammar: a prefixed integer, or a decimal without a fraction.
+fn integer(text: &str) -> Option<i128> {
+    if has_value_form(text) {
+        return match hbt_value(text)? {
+            ValueExpr::Integer { value, .. } => Some(value),
+            _ => None,
         };
-        let reading = Operand::Reading {
-            role: name("main"),
-            reading: name("output"),
-            field: None,
-            args: Vec::new(),
-        };
-        for test in [
-            equals(twelve()),
-            equals(ValueExpr::Word(name("on").value)),
-            equals(volts()),
-            ConditionTest::InRange {
-                low: spanned(twelve()),
-                high: spanned(volts()),
-            },
-        ] {
-            assert!(is_type_form(&of(output(), test.clone())));
-            // `role.reading` is a stage-1 form: its own finding is `operand-not-allowed`.
-            assert!(is_type_form(&of(reading.clone(), test)));
-        }
     }
+    let decimal = Decimal::parse(text).ok()?;
+    (decimal.scale() == 0).then_some(decimal.mantissa())
+}
 
-    #[test]
-    fn every_later_form_of_a_condition_is_no_type_form() {
-        let text = || ValueExpr::Text("on".to_owned());
-        let call = Call {
-            name: spanned(match TypeName::new("power_up") {
-                Some(name) => name,
-                None => panic!("no type name"),
-            }),
-            primary: None,
-            args: Vec::new(),
-        };
-        let with_argument = Operand::Reading {
-            role: name("main"),
-            reading: name("output"),
-            field: None,
-            args: vec![Argument {
-                name: name("channel"),
-                value: spanned(twelve()),
-            }],
-        };
-        let level = || Reference::Name {
-            name: name("level").value,
-            field: None,
-        };
-        let later_values = [
-            text(),
-            ValueExpr::Raw("on".to_owned()),
-            ValueExpr::Bytes(vec![0x30]),
-            ValueExpr::Integer {
-                value: 0x30,
-                radix: Radix::Hex,
-            },
-            ValueExpr::Reference(level()),
-            ValueExpr::Reference(Reference::Dut {
-                path: vec![name("rail").value],
-            }),
-            ValueExpr::Toleranced {
-                center: Box::new(spanned(twelve())),
-                tolerance: Box::new(spanned(twelve())),
-            },
-        ];
-        let mut later = vec![
-            of(with_argument, equals(twelve())),
-            of(Operand::Call(call), equals(twelve())),
-            of(Operand::Reference(spanned(level())), equals(twelve())),
-            of(output(), ConditionTest::Occurs),
-            of(output(), ConditionTest::Contains(spanned(text()))),
-            of(output(), ConditionTest::Matches(spanned(text()))),
-        ];
-        for value in later_values {
-            later.push(of(output(), equals(value.clone())));
-            later.push(of(
-                output(),
-                ConditionTest::InRange {
-                    low: spanned(value),
-                    high: spanned(twelve()),
-                },
-            ));
-        }
-        for condition in later {
-            assert!(!is_type_form(&condition), "{condition:?}");
-        }
+/// An integer that is an address: zero to `u64::MAX`.
+fn address(number: i128) -> Option<Value> {
+    u64::try_from(number).ok().map(Value::Address)
+}
+
+/// The order of two values of one ordered type. `None` when they do not compare.
+fn order(low: &Value, high: &Value) -> Option<Ordering> {
+    match (low, high) {
+        (Value::Quantity(low), Value::Quantity(high)) => low.compare(high).ok(),
+        (Value::Int(low), Value::Int(high)) => Some(low.cmp(high)),
+        (Value::Address(low), Value::Address(high)) => Some(low.cmp(high)),
+        _ => None,
     }
 }
