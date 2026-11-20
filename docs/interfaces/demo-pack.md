@@ -138,7 +138,7 @@ LF, BOM 없음, ASCII, 끝 줄바꿈 하나. 첫 줄 `hbs-digests 1`. 그다음 
   ```
 
   결과는 `crates/hbs_schema/src/unit.rs`의 두 자리뿐이다: 30줄의 문서 주석(``A dimension a pack declares, by its qualified name (`demo.speed`)``)과 414줄부터의 `#[cfg(test)]` 모듈(시험이라 허용된다). 문서 주석은 이 팩의 차원(`demo.rotation`)이 아닌 예를 들지만 팩 id `demo`를 적는다. `hbs_schema`는 이 행의 범위 밖이라 고치지 않았다(꾸러미 S2-C2 보고의 요청). 행 f가 `crates/hbs_catalog/src/command.rs`의 문서 주석에 예로 쓴 `demo.spin_up`은 이 행이 `acme.adc_read`(설계 6.4절의 예)로 바꿨다.
-- 계약 변경 S2-C4의 커밋에서 같은 검색의 결과: `hbs_catalog`(`src`), `hbs_files`(`src`)와 `fixtures/s2/packs/std/`에는 없다. `hbs_catalog.md` 16.4절의 예는 `acme.speed`로 바꿨다(꾸러미 S2-C 결정 23절의 18). 남은 자리는 이 꾸러미의 범위 밖이다: `crates/hbs_schema/src/unit.rs` 31줄의 문서 주석(`demo.speed`, S2-C3의 몫, 같은 결정), `crates/hbs_bench/src/dut_file.rs` 404줄의 주석(`demo.fan`)과 `crates/hbs_bench/src/project.rs` 152줄의 문서 주석(`demo`). `hbs_run_store/src/units.rs`의 자리는 `#[cfg(test)]` 모듈 안이라 허용된다.
+- 계약 변경 S2-C4의 커밋에서 같은 검색의 결과: `hbs_catalog`(`src`), `hbs_files`(`src`), `hbs_bench`(`src`)와 `fixtures/s2/packs/std/`에는 없다. `hbs_catalog.md` 16.4절의 예는 `acme.speed`로 바꿨다(꾸러미 S2-C 결정 23절의 18). 꾸러미 S2-N7이 쓴 `hbs_bench`의 주석 둘도 이 꾸러미가 바꿨다(결정 30절): `crates/hbs_bench/src/dut_file.rs`의 `demo.fan`은 `acme.chamber`(`hbs_schema.md` 5절의 `TypeName`의 예)로, `crates/hbs_bench/src/project.rs`의 `demo`는 `supply`(예제 프로젝트 `hbstudio.toml`의 `[type]` 키)로. 남은 하나인 `crates/hbs_schema/src/unit.rs` 31줄의 문서 주석(`demo.speed`)은 S2-C3의 행 h1이 main에서 `acme.speed`로 고쳤다(같은 결정). `hbs_run_store/src/units.rs`의 자리는 `#[cfg(test)]` 모듈 안이라 허용된다.
 - 기계적인 검사(gate의 검색)는 계획의 후속 L-7이다.
 
 ## 6. 단계마다 더하는 것
