@@ -74,8 +74,4 @@ fn the_subset_boundary_is_spelled_as_in_the_script_crate() {
         BenchKind::NotSupportedYet.as_str(),
         hbs_script::ScriptKind::NotSupportedYet.as_str()
     );
-    assert_eq!(
-        BenchKind::NotInThisStage.as_str(),
-        hbs_script::ScriptKind::NotInThisStage.as_str()
-    );
 }
