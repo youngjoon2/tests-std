@@ -6,8 +6,10 @@
 # The last line printed is "[gate] PASS (...)" or "[gate] FAIL [<stage>]: <reason>"; the exit code
 # is 0 or 1 accordingly. Stages run cheapest first:
 #   inputs, toolchain, paths (core only), format, layers, scans, dependencies, clippy, tests.
-# Core mode lints and tests only the workspace crates that own changed files plus the scope's
-# "crate" entries; layers and scans always cover the whole tree. legacy\ is outside every stage
+# Core mode lints and tests only the workspace crates that own changed files, the crates whose
+# source reads a changed file at compile time (include_str!/include_bytes!; a crate whose reads
+# the scan cannot resolve whenever a file other than a .rs file changed) and the scope's "crate"
+# entries; layers and scans always cover the whole tree. legacy\ is outside every stage
 # except paths, and no workspace crate may compile a file from it or depend on a package there
 # (layers: path packages and #[path]/include! targets; clippy: the compiler's dep-info). Clippy
 # runs twice: non-test targets with every relied-on lint forbidden (-F), then all targets with
@@ -840,6 +842,113 @@ function New-ApiRule($Spec) {
 # Scanned .rs files per workspace crate (full paths, lower case). The clippy stage checks that
 # every .rs file a crate compiles is one of them.
 $script:ScannedFiles = @{}
+# Compile-time reads per workspace crate (Get-CompileReads), filled in the layers stage.
+$script:CompileReads = New-OrdinalTable
+
+# ---- compile-time reads ---------------------------------------------------------------------
+# The files a crate reads at compile time besides its code: the include_str! and include_bytes!
+# calls of its .rs files (also as std:: or core:: paths), found on the scanner's tokens, so a
+# comment or a string never counts. Core mode selects a crate whose source reads a changed file;
+# the clippy stage checks the compiler's dep-info against these reads (Test-CompiledSources).
+
+function Resolve-RepoPath([string]$Dir, [string]$Literal) {
+    # $Literal taken relative to the repository-relative directory $Dir (both with '/'), as a
+    # repository-relative path; $null when it is absolute (a leading '/', a drive or any other
+    # colon), leaves the repository or names the repository itself.
+    if ($Literal.Length -eq 0 -or $Literal.StartsWith('/', $script:Ordinal) -or $Literal.IndexOf([char]':') -ge 0) { return $null }
+    $segments = New-Object 'Collections.Generic.List[string]'
+    if ($Dir.Length -gt 0) { $segments.AddRange([string[]]$Dir.Split([char]'/')) }
+    foreach ($part in $Literal.Split([char]'/')) {
+        if ($part.Length -eq 0 -or [string]::Equals($part, '.', $script:Ordinal)) { continue }
+        if ([string]::Equals($part, '..', $script:Ordinal)) {
+            if ($segments.Count -eq 0) { return $null }
+            $segments.RemoveAt($segments.Count - 1)
+            continue
+        }
+        $segments.Add($part)
+    }
+    if ($segments.Count -eq 0) { return $null }
+    return [string]::Join('/', $segments.ToArray())
+}
+
+function Get-CompileReads([string[]]$Files, [string[]]$Texts) {
+    # One record per include_str!/include_bytes! call in a crate's .rs files ($Files[i] is
+    # repository-relative, $Texts[i] its content): File, Line, Macro, and Target, the
+    # repository-relative file it reads, or Problem, why the scan cannot name that file. A call
+    # reads a file the scan names when its argument is one string literal (a trailing comma
+    # allowed) without a backslash, the call stands outside every macro_rules! body, and the
+    # path, taken from the file's directory as rustc takes it, stays inside the repository.
+    # Otherwise the read is unresolved: rustc takes a path in a macro_rules! body relative to the
+    # file that invokes the macro, and the tokens do not tell an escape from a raw string.
+    $reads = New-Object 'Collections.Generic.List[object]'
+    $ident = [HbsGate.TokKind]::Ident
+    $str = [HbsGate.TokKind]::Str
+    for ($f = 0; $f -lt $Files.Count; $f++) {
+        $text = $Texts[$f]
+        if ($text.IndexOf('include_str', $script:Ordinal) -lt 0 -and $text.IndexOf('include_bytes', $script:Ordinal) -lt 0) { continue }
+        $file = $Files[$f]
+        $dir = ''
+        $slash = $file.LastIndexOf([char]'/')
+        if ($slash -ge 0) { $dir = $file.Substring(0, $slash) }
+        $toks = [HbsGate.RustLex]::Tokenize($text)
+        $match = [HbsGate.RustLex]::MatchBrackets($toks)
+        $n = $toks.Count
+        # The bodies of the macro_rules! definitions (their matchers included), as token ranges.
+        $bodies = New-Object 'Collections.Generic.List[int[]]'
+        if ($text.IndexOf('macro_rules', $script:Ordinal) -ge 0) {
+            for ($k = 0; $k + 3 -lt $n; $k++) {
+                if (-not $toks[$k].IsIdent('macro_rules') -or -not $toks[$k + 1].Is('!') -or $toks[$k + 2].Kind -ne $ident) { continue }
+                if ($match[$k + 3] -gt $k + 3) { $bodies.Add([int[]]@(($k + 3), $match[$k + 3])) }
+            }
+        }
+        for ($i = 0; $i + 2 -lt $n; $i++) {
+            $t = $toks[$i]
+            if ($t.Kind -ne $ident -or -not ([string]::Equals($t.Text, 'include_str', $script:Ordinal) -or [string]::Equals($t.Text, 'include_bytes', $script:Ordinal))) { continue }
+            $open = $i + 2
+            if (-not $toks[$i + 1].Is('!') -or $match[$open] -le $open) { continue }
+            $close = $match[$open]
+            $read = [pscustomobject]@{ File = $file; Line = $t.Line; Macro = $t.Text; Target = $null; Problem = $null }
+            $arg = $toks[$open + 1]
+            $literal = $arg.Kind -eq $str -and ($open + 2 -eq $close -or ($open + 3 -eq $close -and $toks[$open + 2].Is(',')))
+            $inBody = $false
+            foreach ($body in $bodies) { if ($i -gt $body[0] -and $i -lt $body[1]) { $inBody = $true; break } }
+            if ($inBody) { $read.Problem = 'inside a macro_rules! body (rustc takes the path relative to the file that invokes the macro)' }
+            elseif (-not $literal) { $read.Problem = 'argument is not one string literal' }
+            elseif ($arg.Text.IndexOf([char]'\') -ge 0) { $read.Problem = 'argument holds a backslash (the scan does not tell an escape from a raw string; write the path with /)' }
+            else {
+                $target = Resolve-RepoPath $dir $arg.Text
+                if ($null -eq $target) { $read.Problem = "names `"$($arg.Text)`", which is absolute or leaves the repository" }
+                else { $read.Target = $target }
+            }
+            $reads.Add($read)
+        }
+    }
+    return $reads.ToArray()
+}
+
+function Format-CompileRead($Read) {
+    if ($null -eq $Read.Target) { return "$($Read.File):$($Read.Line): $($Read.Macro)! $($Read.Problem)" }
+    return "$($Read.File):$($Read.Line): $($Read.Macro)! reads $($Read.Target)"
+}
+
+function Test-Unresolved([string]$Crate) {
+    # Whether the crate has a compile-time read whose file the scan cannot name.
+    return (@(@($script:CompileReads[$Crate]) | Where-Object { $null -eq $_.Target }).Count -gt 0)
+}
+
+function Show-CompileReads($Model) {
+    # Layers stage, every mode: how many reads there are, and every unresolved one in full.
+    $count = 0; $crates = 0; $unresolved = @()
+    foreach ($member in $Model.Members) {
+        $reads = @($script:CompileReads[$member.Name])
+        if ($reads.Count -eq 0) { continue }
+        $count += $reads.Count
+        $crates++
+        foreach ($read in $reads) { if ($null -eq $read.Target) { $unresolved += "$($member.Name): $(Format-CompileRead $read)" } }
+    }
+    Write-Host "[gate] Compile-time reads: $count include_str!/include_bytes! call(s) in $crates crate(s); $($unresolved.Count) unresolved (the source does not name the file)"
+    foreach ($line in $unresolved) { Write-Host "[gate] Unresolved read: $(Hide-BannedTerms $line)" }
+}
 
 function Test-Api($Policy, $Model, [string[]]$Files) {
     $errors = @()
@@ -859,8 +968,12 @@ function Test-Api($Policy, $Model, [string[]]$Files) {
         $set = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
         foreach ($file in $own) { [void]$set.Add([IO.Path]::GetFullPath((Join-Path $script:TreeRoot $file)).ToLowerInvariant()) }
         $script:ScannedFiles[$member.Name] = $set
+        $script:CompileReads[$member.Name] = @()
         if ($own.Count -eq 0) { continue }
         $texts = [string[]]@($own | ForEach-Object { [IO.File]::ReadAllText((Join-Path $script:TreeRoot $_)) })
+        # Every crate: the files it reads at compile time, for the core selection and the
+        # compiled-sources check.
+        $script:CompileReads[$member.Name] = @(Get-CompileReads ([string[]]$own) $texts)
         # Every crate: module files come from .rs files inside the crate (design 12 S0-2: legacy
         # is outside the workspace; the scans must see all code a crate compiles).
         foreach ($finding in [HbsGate.RustApi]::Sources([string[]]$own, $texts, $member.Rel)) { $errors += "$($member.Name): $($finding.ToString())" }
@@ -981,16 +1094,38 @@ function Read-WireNames([string]$Name, $Model, [switch]$Excepts) {
     return [pscustomobject]@{ Names = @(Select-Distinct $names); Excepts = @(Select-Distinct $crates); Errors = $errors }
 }
 
-function Get-OwnerCrate($Model, [string]$Path) {
-    # The workspace crate whose directory holds $Path (the longest crate directory), or ''.
-    $owner = ''
+function Get-OwnerMember($Model, [string]$Path) {
+    # The workspace crate whose directory holds $Path (the longest crate directory), or $null.
+    $owner = $null
     $length = -1
     foreach ($member in $Model.Members) {
         $prefix = ''
         if ($member.Rel) { $prefix = $member.Rel + '/' }
-        if ($prefix.Length -gt $length -and $Path.StartsWith($prefix, $script:Ordinal)) { $owner = [string]$member.Name; $length = $prefix.Length }
+        if ($prefix.Length -gt $length -and $Path.StartsWith($prefix, $script:Ordinal)) { $owner = $member; $length = $prefix.Length }
     }
     return $owner
+}
+
+function Get-OwnerCrate($Model, [string]$Path) {
+    # The name of the workspace crate whose directory holds $Path, or ''.
+    $owner = Get-OwnerMember $Model $Path
+    if ($null -eq $owner) { return '' }
+    return [string]$owner.Name
+}
+
+function Get-SelectionOwner($Model, [string]$Path) {
+    # The crate that core mode selects for a change of $Path: the one whose directory holds it,
+    # except a crate at the tree root, which would own every path. '' for none.
+    $owner = Get-OwnerMember $Model $Path
+    if ($null -eq $owner -or -not $owner.Rel) { return '' }
+    return [string]$owner.Name
+}
+
+function Test-WorkspaceWide([string]$Path) {
+    # A file that configures the build of every crate (cargo, clippy, rustfmt, the toolchain,
+    # cargo-deny). Core mode notes a change of one; the full gate covers it.
+    return ((Test-In $Path @('Cargo.toml', 'Cargo.lock', 'clippy.toml', 'rustfmt.toml', 'rust-toolchain.toml', 'deny.toml') -IgnoreCase) -or
+        $Path.StartsWith('.cargo/', $script:OrdinalIgnoreCase))
 }
 
 function Test-Scans([string[]]$Files, [bool]$ForbidStub, $Model) {
@@ -1145,13 +1280,24 @@ function Invoke-GateClippy([string]$Label, [string[]]$Arguments, [string]$Produc
     if ($code -ne 0) { throw "cargo clippy ($Label) failed (exit $code)" }
 }
 
-function Test-CompiledSources($DepInfo, [string]$WorkspaceRoot) {
+function Test-CompiledSources($DepInfo, [string]$WorkspaceRoot, $Model, [string[]]$TreeFiles) {
     # The compiler's dep-info lists every file a crate compiled: modules, #[path] and include!
-    # targets, include_str!/include_bytes! data. No file may come from legacy\, and every .rs
-    # file must be one the source scans of that crate read.
+    # targets, include_str!/include_bytes! data (clippy adds the root Cargo.toml and the
+    # clippy.toml it reads). No file may come from legacy\, and every .rs file must be one the
+    # source scans of that crate read. Every other file of the tree (tracked or untracked, not
+    # ignored) outside the crate must be one that a compile-time read of the crate names, so
+    # that the core selection, which reads the source, sees the crate read it. Not checked:
+    # workspace-wide files (the selection notes them), and the crates with an unresolved read
+    # (core mode selects them whenever a file other than a .rs file changes).
     $errors = @()
+    $readErrors = @()
     $prefix = $script:TreeRoot + [IO.Path]::DirectorySeparatorChar
     $legacy = ($prefix + 'legacy' + [IO.Path]::DirectorySeparatorChar).ToLowerInvariant()
+    # Without letter case: Windows opens docs\Spec\UX.md for docs/spec/ux.md.
+    $tracked = New-Object 'Collections.Generic.Dictionary[string,string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($file in $TreeFiles) { if (-not $tracked.ContainsKey($file)) { $tracked[$file] = $file } }
+    $outside = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    $unchecked = New-Object 'Collections.Generic.SortedSet[string]' ([StringComparer]::Ordinal)
     $done = New-OrdinalTable
     $count = 0
     foreach ($entry in $DepInfo) {
@@ -1176,13 +1322,26 @@ function Test-CompiledSources($DepInfo, [string]$WorkspaceRoot) {
                 if ($full.StartsWith($prefix, $script:OrdinalIgnoreCase)) { $shown = $full.Substring($prefix.Length).Replace('\', '/') }
                 if ($key.StartsWith($legacy, $script:Ordinal)) {
                     $errors += "$($entry.Package) compiles $shown; legacy/ is outside the workspace and every scan"
-                } elseif ((Test-RustFile $key) -and -not $script:ScannedFiles[$entry.Package].Contains($key)) {
-                    $errors += "$($entry.Package) compiles $shown, which its source scans do not read (outside the crate directory, ignored by git, or under target/)"
+                } elseif (Test-RustFile $key) {
+                    if (-not $script:ScannedFiles[$entry.Package].Contains($key)) {
+                        $errors += "$($entry.Package) compiles $shown, which its source scans do not read (outside the crate directory, ignored by git, or under target/)"
+                    }
+                } elseif ($full.StartsWith($prefix, $script:OrdinalIgnoreCase)) {
+                    # A file ignored by git or under target/ is never a changed path.
+                    $treePath = $null
+                    if (-not $tracked.TryGetValue($full.Substring($prefix.Length).Replace('\', '/'), [ref]$treePath)) { continue }
+                    if ((Test-WorkspaceWide $treePath) -or [string]::Equals((Get-SelectionOwner $Model $treePath), $entry.Package, $script:Ordinal)) { continue }
+                    if (Test-Unresolved $entry.Package) { [void]$unchecked.Add($entry.Package); continue }
+                    $named = @(@($script:CompileReads[$entry.Package]) | Where-Object { [string]::Equals($_.Target, $treePath, $script:OrdinalIgnoreCase) })
+                    if ($named.Count -gt 0) { [void]$outside.Add($entry.Package + '|' + $treePath); continue }
+                    $readErrors += ("$($entry.Package) compiles $treePath, which no include_str!/include_bytes! in its source names " +
+                        '(a renamed macro, a macro of another crate, a procedural macro); the core selection reads the source and would not select the crate when the file changes')
                 }
             }
         }
     }
-    return [pscustomobject]@{ Errors = @(Select-Distinct $errors); Files = $count; DepInfo = $done.Count }
+    return [pscustomobject]@{ Errors = @(Select-Distinct $errors); ReadErrors = @(Select-Distinct $readErrors); Files = $count; DepInfo = $done.Count
+        Outside = $outside.Count; Unchecked = @($unchecked) }
 }
 
 # ---- build without fixtures (full mode) -----------------------------------------------------
@@ -1352,6 +1511,7 @@ try {
     $errors += $apiResult.Errors
     if ($errors.Count -gt 0) { Stop-Gate $errors "$($errors.Count) layer violation(s) (listed above)" }
     Write-Host "[gate] Layers: $($layerResult.Checked) workspace crate(s) checked against the policy; API rules applied to $($apiResult.Crates) crate(s); fixture paths checked in $($apiResult.FixtureFiles) file(s) outside tests/ and src/fixtures/"
+    Show-CompileReads $model
 
     Start-Stage 'scans'
     Test-Scans $files ([bool]$StageEnd) $model
@@ -1365,22 +1525,47 @@ try {
         Write-Host '[gate] Selection: whole workspace'
     } else {
         $owners = @()
+        $pathOwner = New-OrdinalTable
         foreach ($path in $changed) {
-            $owner = $null
-            foreach ($member in $model.Members) {
-                $prefix = ''
-                if ($member.Rel) { $prefix = $member.Rel + '/' }
-                if ($path.StartsWith($prefix, [StringComparison]::Ordinal) -and
-                    ($null -eq $owner -or $prefix.Length -gt $owner.Rel.Length + 1)) { $owner = $member }
-            }
-            if ($null -ne $owner -and $owner.Rel) { $owners += $owner.Name }
+            $owner = Get-SelectionOwner $model $path
+            $pathOwner[$path] = $owner
+            if ($owner) { $owners += $owner }
         }
-        $owners = @($owners | Select-Object -Unique)
-        $selected = @(@($owners) + @($scopeInfo.Crates) | Select-Object -Unique)
-        $workspaceWide = @($changed | Where-Object {
-            (Test-In $_ @('Cargo.toml', 'Cargo.lock', 'clippy.toml', 'rustfmt.toml', 'rust-toolchain.toml', 'deny.toml') -IgnoreCase) -or
-                $_.StartsWith('.cargo/', $script:OrdinalIgnoreCase) })
-        Write-Host "[gate] Selection: owners of changed files [$($owners -join ', ')]; crate entries [$($scopeInfo.Crates -join ', ')]"
+        $owners = @(Select-Distinct $owners)
+        # Readers: crates whose source reads a changed file at compile time, unless the file is
+        # their own (then they own a changed file). Without letter case, as Windows opens files.
+        $readers = New-OrdinalTable
+        foreach ($member in $model.Members) {
+            $hits = @()
+            foreach ($read in @($script:CompileReads[$member.Name])) {
+                if ($null -eq $read.Target) { continue }
+                foreach ($path in $changed) {
+                    if ([string]::Equals($read.Target, $path, $script:OrdinalIgnoreCase) -and
+                        -not [string]::Equals($pathOwner[$path], $member.Name, $script:Ordinal)) { $hits += $path }
+                }
+            }
+            if ($hits.Count -gt 0) { $readers[$member.Name] = @(Get-UniquePaths $hits) }
+        }
+        $readerNames = @(Get-UniquePaths @($readers.Keys))
+        # Unresolved readers: a crate with a read whose file the scan cannot name may read any
+        # changed file except a .rs file outside its own directory (the compiled-sources check
+        # refuses those), so it is selected when a changed file is not a .rs file.
+        $unresolved = @(Get-UniquePaths @($model.Members | Where-Object { Test-Unresolved $_.Name } | ForEach-Object { [string]$_.Name }))
+        $notRust = @($changed | Where-Object { -not (Test-RustFile $_) })
+        $unresolvedSelected = @()
+        if ($notRust.Count -gt 0) { $unresolvedSelected = $unresolved }
+        $selected = @(Select-Distinct (@($owners) + @($scopeInfo.Crates) + $readerNames + $unresolvedSelected))
+        $workspaceWide = @($changed | Where-Object { Test-WorkspaceWide $_ })
+        $readerText = @(foreach ($name in $readerNames) { "$name ($(@($readers[$name]) -join ', '))" }) -join ', '
+        Write-Host (Hide-BannedTerms ("[gate] Selection: owners of changed files [$($owners -join ', ')]; crate entries [$($scopeInfo.Crates -join ', ')]; " +
+            "readers of changed files [$readerText]; unresolved readers [$($unresolvedSelected -join ', ')]"))
+        if ($unresolved.Count -gt 0) {
+            if ($unresolvedSelected.Count -gt 0) {
+                Write-Host "[gate] Note: unresolved readers [$($unresolved -join ', ')] selected: $($notRust.Count) changed file(s) are not .rs files, and one of them may be a file that their source does not name"
+            } else {
+                Write-Host "[gate] Note: unresolved readers [$($unresolved -join ', ')] not selected: every changed file is a .rs file, and no crate compiles a .rs file outside its own directory (compiled sources)"
+            }
+        }
         if ($workspaceWide.Count -gt 0) {
             Write-Host "[gate] Note: workspace-wide files changed ($($workspaceWide -join ', ')); core mode still checks only the selection; the full gate covers the rest"
         }
@@ -1404,9 +1589,17 @@ try {
         Invoke-GateClippy 'non-test targets, unwrap family forbidden' ($selection + $nonTest) '-F' $memberById $depInfo $warnings
         Invoke-GateClippy 'all targets' ($selection + @('--all-targets')) '-D' $memberById $depInfo $warnings
         if ($warnings.Count -gt 0) { Stop-Gate @(Select-Distinct $warnings) "$($warnings.Count) clippy warning(s) left by -D warnings (listed above); the clippy configuration must be clean" }
-        $compiled = Test-CompiledSources $depInfo ([string]$metadata.workspace_root)
-        if ($compiled.Errors.Count -gt 0) { Stop-Gate $compiled.Errors "$($compiled.Errors.Count) compiled file(s) outside the scanned sources (listed above)" }
-        Write-Host "[gate] Compiled sources: $($compiled.Files) file(s) from $($compiled.DepInfo) dep-info file(s); none under legacy/, every .rs file scanned"
+        $compiled = Test-CompiledSources $depInfo ([string]$metadata.workspace_root) $model $files
+        $problems = @($compiled.Errors) + @($compiled.ReadErrors)
+        if ($problems.Count -gt 0) {
+            $parts = @()
+            if ($compiled.Errors.Count -gt 0) { $parts += "$($compiled.Errors.Count) compiled file(s) outside the scanned sources" }
+            if ($compiled.ReadErrors.Count -gt 0) { $parts += "$($compiled.ReadErrors.Count) compile-time read(s) that the source does not name" }
+            Stop-Gate $problems (($parts -join ', ') + ' (listed above)')
+        }
+        $readNote = "$($compiled.Outside) compile-time read(s) of files outside their crate, each named in its source"
+        if ($compiled.Unchecked.Count -gt 0) { $readNote += " (not checked for the unresolved readers [$($compiled.Unchecked -join ', ')])" }
+        Write-Host "[gate] Compiled sources: $($compiled.Files) file(s) from $($compiled.DepInfo) dep-info file(s); none under legacy/, every .rs file scanned; $readNote"
     }
 
     Start-Stage 'tests'
