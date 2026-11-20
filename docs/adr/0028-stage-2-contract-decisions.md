@@ -4,7 +4,7 @@
 
 | 상태 | 날짜 | 결정자 | 출처 |
 |---|---|---|---|
-| 제안 | 2026-11-21 | 주도 세션 | 2단계 N 차선의 계약 계획 `D:\hbstudio-wt\coord\packages\S2-C\plan.md`(1.1절, 2절의 9~11, 4절의 계약 23·24·29와 명령줄 계약, 5절, 7.1절, 7.2절, 10절의 OD-2, OD-4, OD-6, OD-7, OD-9, OD-60~OD-63, OD-67, OD-68, 11절의 L-1)와 주도 세션의 답 `D:\hbstudio-wt\coord\packages\S2-C\decisions.md`(1절, 2절, 4절). G 차선의 계약 계획 `D:\hbstudio-wt\coord\packages\S2-CG\plan.md`(1.1절, 2.4절, 3.2절, 10절, 11절의 OD-1, OD-2, OD-33, OD-35, OD-39~OD-41, OD-46, 12절)와 답 `D:\hbstudio-wt\coord\packages\S2-CG\decisions.md`(1~4절). [ADR 0027](0027-stage-1-contract-alignment.md)의 C |
+| 승인 | 2026-11-21 | 주도 세션 | 2단계 N 차선의 계약 계획 `D:\hbstudio-wt\coord\packages\S2-C\plan.md`(1.1절, 2절의 9~11, 4절의 계약 23·24·29와 명령줄 계약, 5절, 7.1절, 7.2절, 10절의 OD-2, OD-4, OD-6, OD-7, OD-9, OD-60~OD-63, OD-67, OD-68, 11절의 L-1)와 주도 세션의 답 `D:\hbstudio-wt\coord\packages\S2-C\decisions.md`(1절, 2절, 4절). G 차선의 계약 계획 `D:\hbstudio-wt\coord\packages\S2-CG\plan.md`(1.1절, 2.4절, 3.2절, 10절, 11절의 OD-1, OD-2, OD-33, OD-35, OD-39~OD-41, OD-46, 12절)와 답 `D:\hbstudio-wt\coord\packages\S2-CG\decisions.md`(1~4절). [ADR 0027](0027-stage-1-contract-alignment.md)의 C |
 
 ## 맥락
 
