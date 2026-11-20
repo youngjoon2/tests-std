@@ -166,3 +166,9 @@ S1-12 (`hbs_wire`)
 - S1-3 request 1: yes. `hbs_rpc.md` states that on a device connection the intake classification keeps arrival order (an `Urgent` message in its reserved slot still comes after the events before it). The lead's document package S1-D2 writes it.
 - S1-3 request 2: the changed contract-10 test (`changing_membership_is_neither_an_error_nor_completion` replaced by `a_list_shorter_than_its_count_in_room_enough_completes_the_drain`) is accepted as the exception to acceptance 4 (decision 3 of the S1-3 fix).
 - S1-12 review F1: the masking functions keep answering `DuplicateKey` for a line with a repeated key. A line that cannot be read unambiguously is not masked and not passed through (a pass-through could leave a private header member unmasked). `hbs_wire.md` 8 and 9.3 gain this third answer (S1-D2). S1-12b does F2 and contract problem 6 only.
+
+## 14. Answers to the requests of S1-12b (2026-11-20)
+
+- 1: the three sentences it proposes (`hbs_wire.md` 8 "값." and 13, `hbs_record.md` 4.1) go into the stage-end document pass; S1-D2 was already running.
+- 2: the device side keeps reading quantities and integers with the grammar of `Decimal::parse` (an adapter's `+12` is the value 12); the record then holds the standard text of that value. `hbs_wire.md` 4 states this in the stage-end document pass. The number is the same; only the spelling of the reply is not kept in the record (the transcript keeps the reply bytes).
+- 3: noted: `1.50` is a standard text (`scale` 2); the brief's example was wrong, the implementation is right.
