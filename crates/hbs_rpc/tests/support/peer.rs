@@ -102,6 +102,10 @@ pub const LANES_READ_BEFORE_HOLD: usize = 15;
 /// normal ones fill the served queue, and after its urgent request.
 pub const INTAKE_LOGS_BEFORE: u64 = 5;
 pub const INTAKE_LOGS_AFTER: u64 = 3;
+/// "serve_notes": the notes the served peer writes before its first answer.
+/// Fewer than the test's receive queue holds, since the test consumes no
+/// event while it waits for that answer.
+pub const NOTES_BEFORE_FIRST: usize = 5;
 
 fn journal(record: &mut std::fs::File, line: &str) {
     record.write_all(line.as_bytes()).unwrap();
@@ -173,8 +177,75 @@ fn lanes(record: &mut std::fs::File) {
     std::fs::write("flood.txt", format!("{items} {bytes}")).unwrap();
 }
 
+/// "flow_lanes": holds once the first bytes of the test's first frame are
+/// here, until the test releases it, then journals every line to its EOF.
+fn flow_lanes(record: &mut std::fs::File) {
+    let mut input = io::stdin().lock();
+    // The first frame is larger than the pipe holds: once its first bytes
+    // are here, the test's writer is inside it and stays there while this
+    // peer holds.
+    assert!(!input.fill_buf().unwrap().is_empty());
+    event("RPC_FIXTURE_READY", true);
+    event("RPC_FIXTURE_RELEASE", false);
+    let mut line = String::new();
+    while input.read_line(&mut line).unwrap() != 0 {
+        journal(record, &line);
+        line.clear();
+    }
+}
+
 fn next_event(events: &mut Events) -> Option<Event> {
     block_on(events.next())
+}
+
+/// The served side writes notifications between its answers (contract
+/// 29a): five notes and the first answer, then it holds until the test has
+/// looked at its events; then a note, the second answer and a note. It
+/// closes its output, after which a notification is refused, and exits when
+/// its input ends.
+fn serve_notes() {
+    let (server, mut events) = serve_stdio(DevicePolicy { classify }).unwrap();
+    let mut requests = Vec::new();
+    for expected in ["first", "second"] {
+        let Some(Event::Message(message)) = next_event(&mut events) else {
+            panic!("expected the request {expected}")
+        };
+        let MessageKind::Request { id, method } = message.kind else {
+            panic!("expected a request: {message:?}")
+        };
+        assert_eq!(method, expected);
+        requests.push(id);
+    }
+    let note = |index: usize| {
+        server
+            .notify("note", Some(&raw(&format!("[{index}]"))))
+            .unwrap()
+    };
+    let mut receipts: Vec<Receipt> = (0..NOTES_BEFORE_FIRST).map(note).collect();
+    receipts.push(
+        server
+            .respond(&requests[0], Outcome::Result(&raw("\"first\"")))
+            .unwrap(),
+    );
+    // Nothing more is queued until the test has looked at its events.
+    event("RPC_FIXTURE_RELEASE", false);
+    receipts.push(note(NOTES_BEFORE_FIRST));
+    receipts.push(
+        server
+            .respond(&requests[1], Outcome::Result(&raw("\"second\"")))
+            .unwrap(),
+    );
+    receipts.push(note(NOTES_BEFORE_FIRST + 1));
+    for receipt in receipts {
+        block_on(receipt).unwrap();
+    }
+    server.close_output();
+    let late = server.notify("late", None).err().unwrap();
+    assert_eq!(
+        (late.kind, late.detail.as_str()),
+        (ErrorKind::Closed, "stdout closed")
+    );
+    assert_eq!(block_on(server.termination()), EndReason::InputClosed);
 }
 
 /// The served side sees the end of its input on its own reader thread while
@@ -416,6 +487,14 @@ fn rpc(mode: &str) {
         }
         "serve_intake" => {
             serve_intake();
+            return;
+        }
+        "serve_notes" => {
+            serve_notes();
+            return;
+        }
+        "flow_lanes" => {
+            flow_lanes(&mut record);
             return;
         }
         "root_exits" | "capture_root_exits" => {

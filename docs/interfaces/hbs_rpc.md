@@ -220,7 +220,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 | `Connection::dropped()` | 동작한다. `connect`로 만든 연결에서는 늘 0이다 |
 | `connect_device`, `Connection::request_in`, `Connection::reap_within`, `serve_stdio`, `Server`(`respond`, `close_output`, `end_reason`, `termination`) | 동작한다. 1단계 물결 1의 `hbs_rpc` 꾸러미(S1-3)가 이 절의 규칙대로 채웠다 |
 
-시험은 아래 "시험"에 있다. 계약 20의 표면에는 "이 단계에 없음" 오류 갈래가 없다. 계약 29a의 골격이 그 갈래(`ErrorKind::NotInThisStage`)를 다시 들였다(아래 "묶음 B의 추가 (계약 29a)").
+시험은 아래 "시험"에 있다. 계약 20의 표면에는 "이 단계에 없음" 오류 갈래가 없다. 계약 29a의 골격이 그 갈래(`ErrorKind::NotInThisStage`)를 다시 들였고, 물결 1a의 `hbs_rpc` 꾸러미(S2-N2)가 본문을 채우며 지웠다(아래 "묶음 B의 추가 (계약 29a)"). 이 크레이트에는 그 갈래가 없다.
 
 ### 공개 표면
 
@@ -253,7 +253,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 - `Server`를 놓으면 `close_output()`과 같다. 받아 둔 답을 쓴 뒤 출력을 닫는다. 놓을 때 닫지 않으면 아무도 답할 수 없는데 쓰기 스레드가 표준 출력을 쥔 채 남기 때문이다. 입력은 끝까지 계속 읽어 호출자가 가진 `Events`에 넘긴다.
 - 받는 쪽의 쓰기 실패는 계약 10처럼 전송을 끝낸다. 그것이 처음 이유이면 끝난 이유는 `Fault(Write)`이고 `operation`은 `stdout`이다. 같은 `Fault` 사건이 오고 그 뒤의 `respond`는 `Closed`다. 출력을 닫다가 실패해도 같다(`operation`은 `close stdout`). 입력의 끝(EOF, 읽기 실패, 수신 큐 초과)은 출력을 닫지 않는다. 읽기 오류의 `operation`은 `stdin`이다.
 - `end_reason()`과 `termination()`은 계약 10의 규칙이다. 처음 정해진 이유 하나를 덮어쓰지 않는다. 신호는 사건 소비와 무관하게 깨어나고, 관측자 하나를 놓아도 다른 관측자에 영향이 없다.
-- 받는 쪽은 답을 보낸다. 알림을 보내는 `Server::notify`는 계약 29a가 표면을 더했고 지금은 골격이다. 언제나 보내기 전에 `NotInThisStage`로 거절하고 아무것도 쓰지 않는다(아래 "묶음 B의 추가 (계약 29a)"의 "이 단계의 상태". 물결 1a의 S2-N2가 채운다). 받는 쪽이 요청을 보내는 것은 묶음 D(계약 39)의 일이고 이 크레이트에 아직 없다.
+- 받는 쪽은 답과 알림을 보낸다. 알림을 보내는 `Server::notify`는 계약 29a가 더했다(아래 "묶음 B의 추가 (계약 29a)"의 "보내는 칸 (넓힘)"). `respond`와 같은 송신 대기열로 부른 차례대로 쓴다. 받는 쪽이 요청을 보내는 것은 묶음 D(계약 39)의 일이고 이 크레이트에 아직 없다.
 
 ### 보내는 칸
 
@@ -334,7 +334,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 ### 이 단계에 없는 것과 넓히는 계약
 
 - `SafeOnEof` 종료 정책: 계약 31(3단계).
-- 받는 쪽에서 알림 보내기와 `Flow` 칸: 계약 29a가 더했다(아래 절. 지금은 골격이다).
+- 받는 쪽에서 알림 보내기와 `Flow` 칸: 계약 29a가 더했다(아래 절. 물결 1a의 S2-N2가 본문을 채웠다).
 - 받는 쪽에서 요청 보내기: 묶음 D(계약 39). 칸 더하기(kick): 묶음 C(계약 33).
 - credit과 스트림 도우미는 호출자에 남는다.
 - 기한 없는 대기: 이 크레이트에 두지 않는다(결정 OD-38).
@@ -358,11 +358,11 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 | 표면 | 지금 |
 |---|---|
 | `Lane::Flow`, `FLOW_SEND_SLOTS` | 값. 그대로 쓴다 |
-| `Connection::notify_in`, `Server::notify` | 골격. 언제나 보내기 전에 `NotInThisStage`로 거절한다 |
-| `Connection::request_in(Lane::Flow, ..)` | `request`와 같은 보내기 전 거절(`Closed`, `PendingLimit` 등)을 먼저 하고, 그것을 지나면 `NotInThisStage`로 거절한다. 아무것도 쓰지 않고 id도 쓰지 않는다 |
+| `Connection::notify_in`, `Server::notify` | 동작한다 |
+| `Connection::request_in(Lane::Flow, ..)` | 동작한다. `Flow`의 송신 칸으로 보낸다 |
 | 받는 차례의 보장 | 동작한다. 계약 10과 20의 읽기 스레드가 이미 이렇게 한다. 이 절이 보장으로 적는다("받는 쪽 분류"의 "받는 차례") |
 
-`ErrorKind::NotInThisStage`는 이 골격의 갈래다. 물결 1a의 `hbs_rpc` 꾸러미(S2-N2)가 위 본문을 채우고 이 갈래를 지운다.
+계약을 병합할 때 셋째까지의 본문은 골격이었고 `ErrorKind::NotInThisStage`로 거절했다. 물결 1a의 `hbs_rpc` 꾸러미(S2-N2)가 본문을 채우고 그 갈래를 지웠다. 이 절의 표면에는 "이 단계에 없음" 갈래가 없다.
 
 ### 공개 표면
 
@@ -372,7 +372,6 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 | `FLOW_SEND_SLOTS` | `Flow` 칸의 송신 칸 수(8). 공개 코드 상수다 |
 | `Connection::notify_in(&self, lane, method, params)` | 칸을 고른 알림 하나. `Receipt` 또는 보내기 전 거절. `Lane::Normal`은 `notify`와 같다 |
 | `Server::notify(&self, method, params)` | 받는 쪽이 부모에게 보내는 알림 하나. `Receipt` 또는 보내기 전 거절 |
-| `ErrorKind::NotInThisStage` | 위 골격의 갈래. 본문을 채우는 꾸러미가 지운다 |
 
 ### 보내는 칸 (넓힘)
 
@@ -381,8 +380,9 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 - `Flow` 칸이 차 있으면 보내기 전에 거절한다(`QueueFull`, 다른 칸이 찼을 때와 같은 종류). 기다렸다 보내거나 앞의 것을 다시 보내지 않는다(I7).
 - 칸의 송신 규칙(칸 수, 꺼내는 차례, 보내기 전 거절)은 요청과 알림에 같다. 알림은 대기 칸을 쓰지 않는다.
 - `notify_in(Lane::Normal, ..)`은 `notify`와 같다.
-- `request_in(Lane::Flow, ..)`은 받는다. 그 요청은 대기 한도 `MAX_PENDING_REQUESTS`(32)를 `Normal` 요청과 함께 센다. `Urgent`의 대기 칸은 쓰지 않는다. 송신 칸만 `Flow`의 것을 쓴다. 이 대기 한도 검사는 지금도 한다: 골격은 송신 칸에만 있어서, 대기 한도가 찼으면 `PendingLimit`이고 남았으면 그다음에 `NotInThisStage`다(위 "이 단계의 상태"). 2단계의 호출자는 `Flow`로 요청을 보내지 않는다(묶음 B의 `device.credit`과 묶음 C의 `device.cancel`은 알림이다).
-- `Server::notify`는 알림 프레임 하나를 `respond`와 같은 송신 대기열(`Normal`의 16칸)로 쓴다. `respond`와 `notify`는 부른 차례대로 쓰인다. `close_output()` 뒤와 쓰기 실패로 출력이 닫힌 뒤에는 `Closed`이고 아무것도 쓰지 않는다.
+- `notify_in`의 거절 차례는 어느 칸에서나 계약 10의 `notify`와 같다(S2-N2가 정한 읽기): 먼저 프레임(`LineLimit`, `InvalidMessage`), 그다음 전송이 끝났으면 `Closed`(detail `transport ended`), 마지막으로 그 칸의 송신 칸(찼으면 `QueueFull`). 알림은 id를 쓰지 않는다. `notify_in(Lane::Urgent, ..)`는 긴급 송신 칸 하나를 쓰므로, 그 칸에 프레임이 있으면 긴급 요청도 `QueueFull`이다(S2-C 결정 9절 행 a의 6).
+- `request_in(Lane::Flow, ..)`은 받는다. 그 요청은 대기 한도 `MAX_PENDING_REQUESTS`(32)를 `Normal` 요청과 함께 센다. `Urgent`의 대기 칸은 쓰지 않는다. 송신 칸만 `Flow`의 것을 쓴다. 거절 차례는 `request`와 같다: `Closed`, 대기 한도(`PendingLimit`), id(`IdExhausted`), 프레임(`LineLimit`), 마지막으로 `Flow`의 송신 칸(`QueueFull`). 어떤 거절도 id와 대기 칸을 쓰지 않는다. 2단계의 호출자는 `Flow`로 요청을 보내지 않는다(묶음 B의 `device.credit`과 묶음 C의 `device.cancel`은 알림이다).
+- `Server::notify`는 알림 프레임 하나를 `respond`와 같은 송신 대기열(`Normal`의 16칸)로 쓴다. `respond`와 `notify`는 부른 차례대로 쓰인다. `close_output()` 뒤와 쓰기 실패로 출력이 닫힌 뒤에는 `Closed`이고 아무것도 쓰지 않는다. `respond`처럼 입력이 끝난 뒤(`InputClosed`)에도 출력이 닫힐 때까지 받는다(S2-N2가 정한 읽기). 거절 차례는 `respond`와 같다: 프레임, 그다음 닫힌 출력(`Closed`, detail `stdout closed`)이나 찬 대기열(`QueueFull`).
 - 알림의 `Receipt`는 그 쓰기의 완료나 실패다. 상대가 받았다는 뜻이 아니다(계약 10).
 
 ### 받는 차례
@@ -406,7 +406,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 ### 시험
 
 - 계약 단위(프로세스 없음): `tests/contract.rs`의 `device_surface_keeps_the_contract_signatures_and_send_order`가 `Connection::notify_in`과 `Server::notify`의 시그니처, `Urgent < Flow < Normal`, `FLOW_SEND_SLOTS`의 값을 본다. 공유 fixture는 없다. 이 크레이트는 메서드 이름을 모른다(`architecture/interfaces.md` 4.10).
-- 지금의 `request_in(Lane::Flow, ..)`(위 "이 단계의 상태"): `src/rpc.rs`의 단위 시험이 프로세스 없이 본다. `a_flow_request_meets_the_refusals_of_request_before_the_stage_stub`는 `Closed`, `IdExhausted`, `LineLimit`이 `NotInThisStage`보다 먼저이고 어떤 거절도 id, 대기 칸, 송신 칸을 쓰지 않음을, `a_flow_request_counts_against_the_normal_pending_limit_not_the_urgent_slot`은 `Flow`가 `Normal`의 대기 한도를 함께 세고 긴급 대기 칸은 세지 않으며 한도가 차면 `PendingLimit`이 먼저임을, `the_writer_refuses_a_flow_frame_as_closed_first_and_queues_none`은 닫힌 쓰개의 `Flow`가 `Closed`임을 본다. `NotInThisStage`를 단언하는 줄은 S2-N2가 본문을 채울 때 고친다.
+- 칸과 거절 규칙의 단위 시험(프로세스 없음, 꾸러미 S2-N2). `src/rpc.rs`: `each_lane_has_its_own_send_slots_and_a_full_lane_refuses_before_queueing`(칸 수, 칸이 서로의 자리를 쓰지 않음, 찬 칸의 `QueueFull`이 아무것도 넣지 않음), `the_writer_takes_urgent_then_flow_then_normal_frames_each_in_push_order`(꺼내는 차례와 칸 안의 차례), `the_writer_writes_the_lanes_in_their_order_and_a_discarding_close_refuses_every_lane`(쓰는 스레드의 차례와 `Receipt`, 전송이 끝날 때 남은 프레임의 `Closed`), `a_flow_frame_alone_wakes_the_writer`, `a_notification_takes_its_lane_s_send_slot_and_no_id_or_pending_slot`(요청과 알림의 같은 송신 규칙, 알림은 대기 칸과 id를 쓰지 않음, 긴급 알림의 긴급 송신 칸, 끝난 전송의 `Closed`와 그보다 먼저인 프레임 검사), `a_flow_request_meets_the_refusals_of_request_and_is_queued_in_the_flow_lane`(`Closed`, `IdExhausted`, `LineLimit`이 id, 대기 칸, 송신 칸을 쓰지 않음), `a_flow_request_counts_against_the_normal_pending_limit_not_the_urgent_slot`(`Flow`가 `Normal`의 대기 한도를 함께 세고 긴급 대기 칸은 세지 않음), `a_closed_writer_refuses_the_flow_lane_and_queues_nothing_more`. `src/server.rs`: `notifications_and_answers_are_written_in_call_order_and_refused_after_close_output`(`respond`와 부른 차례, 입력이 끝난 뒤에도 받음, `close_output()` 뒤의 `Closed`), `a_notification_is_refused_before_queueing_in_a_full_queue_and_after_a_failed_write`.
 - 물결 1a의 `hbs_rpc` 꾸러미(S2-N2)가 닫는 것: `hbs_testkit::supervise` 아래에서 사건으로 촉발하는 프로세스 시험(TS-11).
   - 받는 쪽 자식이 답 사이에 알림을 쓰고, 부모는 그것을 쓴 차례대로 받는다.
   - `Normal` 요청 16개가 대기열에 있을 때 쓴 `Flow` 알림이, 상대의 수신 기록에서 `Urgent` 프레임 바로 다음 프레임이다.
@@ -414,6 +414,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
   - `close_output()` 뒤의 `Server::notify`는 `Closed`다.
   - 받는 차례: 받는 쪽 자식이 알림 여럿을 쓰고 나서 답을 쓴다. 부모는 future가 준비된 때 그 알림을 모두 `Events`에서 찾는다.
   - 그리고 `NotInThisStage`를 지운다.
+  - 꾸러미 S2-N2가 닫았다. `tests/transport/served.rs`의 `a_served_child_s_notifications_between_its_answers_arrive_in_write_order`가 첫째, 넷째, 다섯째 항목이다: 자식이 알림 다섯과 첫 답을 쓰고 장벽에서 멈춘다. 부모는 사건을 비우지 않고 첫 답을 기다린 뒤, 기다리지 않고 꺼낸 사건이 그 알림 다섯뿐임을 본다. 장벽이 열리면 알림, 둘째 답, 알림이 오고, 자식이 `close_output()` 뒤에 부른 `notify`는 `Closed`이며 부모에게 아무것도 오지 않는다. `tests/transport/device.rs`의 `a_flow_notification_is_the_next_frame_after_an_urgent_one_and_a_full_flow_lane_refuses_before_sending`가 둘째와 셋째 항목이다: 쓰는 스레드가 큰 프레임 안에 있는 동안 `Normal` 요청 16개, `Flow` 알림 8개, 마지막으로 `Urgent` 요청을 넣는다. 아홉째 `Flow` 알림과 `Flow` 요청은 `QueueFull`이고 요청은 id를 쓰지 않는다. 상대의 수신 기록은 큰 프레임, `Urgent`, `Flow` 8개, `Normal` 16개의 차례이고 거절한 프레임은 없다. `NotInThisStage`는 크레이트에서 지웠다.
 
 ## MCP 클라이언트 (T020)
 

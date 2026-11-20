@@ -212,8 +212,8 @@ impl Core {
     }
     /// Queue a request in `lane` through `writer` (`Connection::request_in`). Every refusal
     /// comes before anything is written and leaves the id and the pending slots as they were:
-    /// `Closed`, then the lane's pending limit, the id space, the frame, and last the send
-    /// queue (`Writer::push`), which on `Lane::Flow` is the contract-29a stub.
+    /// `Closed`, then the lane's pending limit, the id space, the frame, and last the lane's
+    /// send slots (`Writer::push`).
     pub(crate) fn request(
         &self,
         writer: &Writer,
@@ -270,6 +270,27 @@ impl Core {
             receive,
             slot: Some(slot),
         })
+    }
+    /// Queue a notification in `lane` through `writer` (`Connection::notify_in`; `notify` is
+    /// `Lane::Normal`). The refusals of contract 10's `notify` keep their order: the frame
+    /// (`LineLimit`, `InvalidMessage`), then `Closed` once the transport ended, then the lane's
+    /// send slots (`Writer::push`). A notification takes no id and no pending slot.
+    pub(crate) fn notify(
+        &self,
+        writer: &Writer,
+        lane: Lane,
+        method: &str,
+        params: Option<&RawValue>,
+    ) -> Result<Receipt, Error> {
+        self.send(writer, method_message(None, method, params)?, lane)
+    }
+    /// Queue one frame of a launched connection in `lane`, refused with `Closed` once the
+    /// transport ended.
+    fn send(&self, writer: &Writer, bytes: Vec<u8>, lane: Lane) -> Result<Receipt, Error> {
+        if lock(&self.requests).end.is_some() {
+            return Err(Error::new(ErrorKind::Closed, "send", "transport ended"));
+        }
+        writer.push(bytes, lane)
     }
     /// Finish the event stream with `Ended` and the first end reason.
     pub(crate) fn finish(&self) {
@@ -402,18 +423,26 @@ struct WriteItem {
     ack: oneshot::Sender<Result<(), Error>>,
 }
 struct Writes {
-    /// The urgent lane: written before any queued normal frame.
+    /// The urgent lane: written before any other queued frame.
     urgent: VecDeque<WriteItem>,
+    /// The flow lane (contract 29a): written after the urgent frames and
+    /// before every queued normal frame.
+    flow: VecDeque<WriteItem>,
+    /// The normal lane: the 16 of contract 10's send queue.
     items: VecDeque<WriteItem>,
     closed: bool,
 }
 impl Writes {
-    /// The next frame to write: urgent first, each lane in its push order.
+    /// The next frame to write: urgent, then flow, then normal, each lane in
+    /// its push order.
     fn pop(&mut self) -> Option<WriteItem> {
-        self.urgent.pop_front().or_else(|| self.items.pop_front())
+        self.urgent
+            .pop_front()
+            .or_else(|| self.flow.pop_front())
+            .or_else(|| self.items.pop_front())
     }
     fn is_empty(&self) -> bool {
-        self.urgent.is_empty() && self.items.is_empty()
+        self.urgent.is_empty() && self.flow.is_empty() && self.items.is_empty()
     }
 }
 pub(crate) struct Writer {
@@ -428,6 +457,7 @@ impl Writer {
         Self {
             state: Mutex::new(Writes {
                 urgent: VecDeque::new(),
+                flow: VecDeque::new(),
                 items: VecDeque::new(),
                 closed: false,
             }),
@@ -435,6 +465,9 @@ impl Writer {
             stream,
         }
     }
+    /// Queue one frame in `lane`. Refused before anything is queued: `Closed`
+    /// once the writer closed, `QueueFull` when the lane's own slots are full.
+    /// The lanes never use each other's slots.
     pub(crate) fn push(&self, bytes: Vec<u8>, lane: Lane) -> Result<Receipt, Error> {
         let mut state = lock(&self.state);
         if state.closed {
@@ -450,13 +483,11 @@ impl Writer {
                 URGENT_SEND_SLOTS,
                 "urgent send slot is full",
             ),
-            Lane::Flow => {
-                return Err(Error::new(
-                    ErrorKind::NotInThisStage,
-                    "queue write",
-                    "contract 29a skeleton: the flow lane is not in this stage",
-                ));
-            }
+            Lane::Flow => (
+                &mut state.flow,
+                crate::FLOW_SEND_SLOTS,
+                "flow send slots are full",
+            ),
             Lane::Normal => (
                 &mut state.items,
                 crate::EVENT_CAPACITY,
@@ -588,32 +619,24 @@ impl Connection {
         self.request_in(Lane::Normal, method, params)
     }
     pub fn notify(&self, method: &str, params: Option<&RawValue>) -> Result<Receipt, Error> {
-        self.send(method_message(None, method, params)?)
+        self.notify_in(Lane::Normal, method, params)
     }
     /// Queue a notification in `lane` (contract 29a). `Lane::Normal` is
     /// `notify`; `Lane::Flow` has its own `FLOW_SEND_SLOTS` and is written
-    /// after any urgent frame and before every queued normal frame.
+    /// after any urgent frame and before every queued normal frame;
+    /// `Lane::Urgent` uses the urgent send slot. A full lane refuses with
+    /// `QueueFull` before anything is queued.
     pub fn notify_in(
         &self,
         lane: Lane,
         method: &str,
         params: Option<&RawValue>,
     ) -> Result<Receipt, Error> {
-        let _ = (lane, method, params);
-        Err(Error::new(
-            ErrorKind::NotInThisStage,
-            "notify_in",
-            "contract 29a skeleton: notifications by lane are not in this stage",
-        ))
+        self.core.notify(&self.writer, lane, method, params)
     }
     pub fn respond(&self, id: &Id, outcome: Outcome<'_>) -> Result<Receipt, Error> {
-        self.send(response_message(id, outcome)?)
-    }
-    fn send(&self, bytes: Vec<u8>) -> Result<Receipt, Error> {
-        if lock(&self.core.requests).end.is_some() {
-            return Err(Error::new(ErrorKind::Closed, "send", "transport ended"));
-        }
-        self.writer.push(bytes, Lane::Normal)
+        self.core
+            .send(&self.writer, response_message(id, outcome)?, Lane::Normal)
     }
     /// Drain accepted writes, then close stdin. This does not synthesize a message.
     pub fn close_stdin(&self) {
@@ -657,7 +680,8 @@ pub(crate) fn response_message(id: &Id, outcome: Outcome<'_>) -> Result<Vec<u8>,
         (key, value),
     ]))
 }
-fn method_message(
+/// The frame of a request (with `id`) or a notification (without).
+pub(crate) fn method_message(
     id: Option<&Id>,
     method: &str,
     params: Option<&RawValue>,
@@ -957,15 +981,17 @@ mod tests {
         )
     }
 
-    fn queued(writer: &Writer) -> usize {
+    /// The frames queued in each lane: urgent, flow, normal.
+    fn lanes(writer: &Writer) -> (usize, usize, usize) {
         let state = lock(&writer.state);
-        state.urgent.len() + state.items.len()
+        (state.urgent.len(), state.flow.len(), state.items.len())
     }
 
     /// Take the queued frames away, as the writing thread would.
     fn drain(writer: &Writer) {
         let mut state = lock(&writer.state);
         state.urgent.clear();
+        state.flow.clear();
         state.items.clear();
     }
 
@@ -976,25 +1002,269 @@ mod tests {
         }
     }
 
+    /// An output that keeps what was written, shared with the test.
+    #[derive(Clone, Default)]
+    struct Recorded(Arc<Mutex<Vec<u8>>>);
+    impl Write for Recorded {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            lock(&self.0).extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    impl Sink for Recorded {
+        fn finish(self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
     #[test]
-    fn a_flow_request_meets_the_refusals_of_request_before_the_stage_stub() {
-        // Contract 29a, "이 단계의 상태": `request_in(Lane::Flow, ..)` refuses
-        // as `request` does first (Closed, PendingLimit, IdExhausted,
-        // LineLimit) and only then with NotInThisStage. No refusal uses an id
-        // or a pending slot, and nothing is queued.
+    fn each_lane_has_its_own_send_slots_and_a_full_lane_refuses_before_queueing() {
+        // Contract 29a, ST-3: sixteen normal slots, one urgent slot and
+        // FLOW_SEND_SLOTS flow slots. No lane uses another lane's slots, and
+        // a full lane is refused with QueueFull and queues nothing.
+        let writer = Writer::new("stdin");
+        for _ in 0..crate::FLOW_SEND_SLOTS {
+            writer.push(b"f".to_vec(), Lane::Flow).unwrap();
+        }
+        let full = writer.push(b"f".to_vec(), Lane::Flow).err().unwrap();
+        assert_eq!(
+            (full.kind, full.operation.as_str(), full.detail.as_str()),
+            (
+                ErrorKind::QueueFull,
+                "queue write",
+                "flow send slots are full"
+            )
+        );
+        assert_eq!(lanes(&writer), (0, crate::FLOW_SEND_SLOTS, 0));
+        // A full flow lane leaves every normal slot and the urgent one.
+        for _ in 0..crate::EVENT_CAPACITY {
+            writer.push(b"n".to_vec(), Lane::Normal).unwrap();
+        }
+        writer.push(b"u".to_vec(), Lane::Urgent).unwrap();
+        for (lane, detail) in [
+            (Lane::Urgent, "urgent send slot is full"),
+            (Lane::Flow, "flow send slots are full"),
+            (Lane::Normal, "outbound queue is full"),
+        ] {
+            let full = writer.push(b"x".to_vec(), lane).err().unwrap();
+            assert_eq!(
+                (full.kind, full.detail.as_str()),
+                (ErrorKind::QueueFull, detail)
+            );
+        }
+        assert_eq!(
+            lanes(&writer),
+            (1, crate::FLOW_SEND_SLOTS, crate::EVENT_CAPACITY)
+        );
+        // A flow frame taken by the writer frees one flow slot and no slot
+        // of the normal lane.
+        let mut state = lock(&writer.state);
+        assert_eq!(state.pop().unwrap().bytes, b"u");
+        assert_eq!(state.pop().unwrap().bytes, b"f");
+        drop(state);
+        writer.push(b"f".to_vec(), Lane::Flow).unwrap();
+        for lane in [Lane::Flow, Lane::Normal] {
+            let full = writer.push(b"x".to_vec(), lane).err().unwrap();
+            assert_eq!(full.kind, ErrorKind::QueueFull);
+        }
+        assert_eq!(
+            lanes(&writer),
+            (0, crate::FLOW_SEND_SLOTS, crate::EVENT_CAPACITY)
+        );
+    }
+
+    #[test]
+    fn the_writer_takes_urgent_then_flow_then_normal_frames_each_in_push_order() {
+        // Contract 29a: between frames the writer takes Urgent, then Flow,
+        // then Normal; within one lane, push order.
+        let writer = Writer::new("stdin");
+        for (frame, lane) in [
+            (b"n1", Lane::Normal),
+            (b"f1", Lane::Flow),
+            (b"n2", Lane::Normal),
+            (b"f2", Lane::Flow),
+            (b"u1", Lane::Urgent),
+        ] {
+            writer.push(frame.to_vec(), lane).unwrap();
+        }
+        let mut state = lock(&writer.state);
+        assert_eq!(state.pop().unwrap().bytes, b"u1");
+        assert_eq!(state.pop().unwrap().bytes, b"f1");
+        drop(state);
+        // Frames pushed after some were taken join their own lane's order.
+        for (frame, lane) in [
+            (b"n3", Lane::Normal),
+            (b"f3", Lane::Flow),
+            (b"u2", Lane::Urgent),
+        ] {
+            writer.push(frame.to_vec(), lane).unwrap();
+        }
+        let mut state = lock(&writer.state);
+        assert_eq!(
+            frames(&mut state),
+            [b"u2", b"f2", b"f3", b"n1", b"n2", b"n3"]
+        );
+    }
+
+    #[test]
+    fn the_writer_writes_the_lanes_in_their_order_and_a_discarding_close_refuses_every_lane() {
+        // `run` writes Urgent, Flow, Normal and completes each receipt. A
+        // discarding close (the transport ended) answers every queued frame
+        // of every lane with Closed and writes none of them.
         let core = unconnected();
         let writer = Writer::new("stdin");
-        let stub = refusal(core.request(&writer, Lane::Flow, "m", None));
+        let receipts: Vec<Receipt> = [
+            (b"n\n", Lane::Normal),
+            (b"f\n", Lane::Flow),
+            (b"u\n", Lane::Urgent),
+        ]
+        .into_iter()
+        .map(|(frame, lane)| writer.push(frame.to_vec(), lane).unwrap())
+        .collect();
+        writer.close(false);
+        let out = Recorded::default();
+        writer.run(out.clone(), &core);
+        assert_eq!(*lock(&out.0), b"u\nf\nn\n");
+        for receipt in receipts {
+            futures::executor::block_on(receipt).unwrap();
+        }
+        assert_eq!(core.end_reason(), None);
+
+        let writer = Writer::new("stdin");
+        let receipts: Vec<Receipt> = [Lane::Normal, Lane::Flow, Lane::Urgent]
+            .into_iter()
+            .map(|lane| writer.push(b"x\n".to_vec(), lane).unwrap())
+            .collect();
+        writer.close(true);
+        assert_eq!(lanes(&writer), (0, 0, 0));
+        for receipt in receipts {
+            let refused = futures::executor::block_on(receipt).unwrap_err();
+            assert_eq!(
+                (refused.kind, refused.detail.as_str()),
+                (ErrorKind::Closed, "connection ended before write")
+            );
+        }
+    }
+
+    #[test]
+    fn a_flow_frame_alone_wakes_the_writer() {
+        // The writer waits while every lane is empty. A flow frame in an
+        // otherwise empty queue must wake it: a credit is often the only
+        // frame. The limit is generous; only a writer that sleeps through
+        // the frame reaches it.
+        let core = Arc::new(unconnected());
+        let writer = Arc::new(Writer::new("stdin"));
+        let out = Recorded::default();
+        let running = {
+            let (core, writer, out) = (core.clone(), writer.clone(), out.clone());
+            thread::spawn(move || writer.run(out, &core))
+        };
+        let mut receipt = writer.push(b"f\n".to_vec(), Lane::Flow).unwrap();
+        let written = wait_until(&mut receipt, Duration::from_secs(60));
+        writer.close(false);
+        running.join().unwrap();
+        assert!(matches!(written, Ok(Ok(()))), "{written:?}");
+        assert_eq!(*lock(&out.0), b"f\n");
+    }
+
+    #[test]
+    fn a_notification_takes_its_lane_s_send_slot_and_no_id_or_pending_slot() {
+        // Contract 29a: the send rules of a lane are the same for requests
+        // and notifications, and a notification uses no pending slot.
+        // `Lane::Normal` is contract 10's `notify`; an urgent notification
+        // takes the urgent send slot (S2-C decisions 9, row a, item 6).
+        let core = unconnected();
+        let writer = Writer::new("stdin");
+        let params = RawValue::from_string("[1]".into()).unwrap();
+        for (lane, method) in [
+            (Lane::Normal, "normal"),
+            (Lane::Flow, "flow"),
+            (Lane::Urgent, "urgent"),
+        ] {
+            core.notify(&writer, lane, method, Some(&params)).unwrap();
+        }
+        assert_eq!(lanes(&writer), (1, 1, 1));
+        assert_eq!(registry(&core), (1, 0, 0, 0));
+        let mut state = lock(&writer.state);
         assert_eq!(
-            (stub.kind, stub.operation.as_str()),
-            (ErrorKind::NotInThisStage, "queue write")
+            frames(&mut state),
+            [
+                b"{\"jsonrpc\":\"2.0\",\"method\":\"urgent\",\"params\":[1]}\n".as_slice(),
+                b"{\"jsonrpc\":\"2.0\",\"method\":\"flow\",\"params\":[1]}\n",
+                b"{\"jsonrpc\":\"2.0\",\"method\":\"normal\",\"params\":[1]}\n",
+            ]
+        );
+        drop(state);
+
+        // An urgent notification holds the urgent send slot: an urgent
+        // request is refused before sending and takes no id.
+        core.notify(&writer, Lane::Urgent, "urgent", None).unwrap();
+        let full = refusal(core.request(&writer, Lane::Urgent, "safe", None));
+        assert_eq!(
+            (full.kind, full.detail.as_str()),
+            (ErrorKind::QueueFull, "urgent send slot is full")
         );
         assert_eq!(registry(&core), (1, 0, 0, 0));
-        assert_eq!(queued(&writer), 0);
-        // The id the refused request did not take goes to the next request.
-        let first = core.request(&writer, Lane::Normal, "m", None).unwrap();
-        assert_eq!(first.id, Id::String("rpc:1".into()));
         drain(&writer);
+
+        // Flow requests and flow notifications share the flow send slots.
+        let flow = core.request(&writer, Lane::Flow, "flow", None).unwrap();
+        for _ in 1..crate::FLOW_SEND_SLOTS {
+            core.notify(&writer, Lane::Flow, "flow", None).unwrap();
+        }
+        let full = core
+            .notify(&writer, Lane::Flow, "flow", None)
+            .err()
+            .unwrap();
+        assert_eq!(full.kind, ErrorKind::QueueFull);
+        let full = refusal(core.request(&writer, Lane::Flow, "flow", None));
+        assert_eq!(full.kind, ErrorKind::QueueFull);
+        assert_eq!(flow.id, Id::String("rpc:1".into()));
+        assert_eq!(registry(&core), (2, 1, 1, 0));
+        assert_eq!(lanes(&writer), (0, crate::FLOW_SEND_SLOTS, 0));
+        drain(&writer);
+
+        // Once the transport ended every lane refuses with Closed. The frame
+        // is checked first, as contract 10's `notify` always did.
+        core.end(EndReason::StdoutClosed);
+        let long = "m".repeat(MAX_LINE_BYTES + 1);
+        for lane in [Lane::Normal, Lane::Flow, Lane::Urgent] {
+            let closed = core.notify(&writer, lane, "late", None).err().unwrap();
+            assert_eq!(
+                (
+                    closed.kind,
+                    closed.operation.as_str(),
+                    closed.detail.as_str()
+                ),
+                (ErrorKind::Closed, "send", "transport ended")
+            );
+            let too_long = core.notify(&writer, lane, &long, None).err().unwrap();
+            assert_eq!(too_long.kind, ErrorKind::LineLimit);
+        }
+        assert_eq!(lanes(&writer), (0, 0, 0));
+    }
+
+    #[test]
+    fn a_flow_request_meets_the_refusals_of_request_and_is_queued_in_the_flow_lane() {
+        // Contract 29a: `request_in(Lane::Flow, ..)` is accepted and queued
+        // in the flow lane. It refuses as `request` does (Closed,
+        // PendingLimit, IdExhausted, LineLimit, a full lane); no refusal uses
+        // an id or a pending slot, and nothing is queued.
+        let core = unconnected();
+        let writer = Writer::new("stdin");
+        let first = core.request(&writer, Lane::Flow, "m", None).unwrap();
+        assert_eq!(first.id, Id::String("rpc:1".into()));
+        assert_eq!(registry(&core), (2, 1, 1, 0));
+        assert_eq!(lanes(&writer), (0, 1, 0));
+        let mut state = lock(&writer.state);
+        assert_eq!(
+            frames(&mut state),
+            [b"{\"id\":\"rpc:1\",\"jsonrpc\":\"2.0\",\"method\":\"m\"}\n"]
+        );
+        drop(state);
 
         let long = "m".repeat(MAX_LINE_BYTES + 1);
         let too_long = refusal(core.request(&writer, Lane::Flow, &long, None));
@@ -1006,6 +1276,7 @@ mod tests {
         assert_eq!(exhausted.kind, ErrorKind::IdExhausted);
         lock(&core.requests).next = next;
         assert_eq!(registry(&core), (2, 1, 1, 0));
+        assert_eq!(lanes(&writer), (0, 0, 0));
 
         core.end(EndReason::StdoutClosed);
         let closed = refusal(core.request(&writer, Lane::Flow, "m", None));
@@ -1014,7 +1285,7 @@ mod tests {
             (ErrorKind::Closed, "transport ended")
         );
         assert_eq!(registry(&core).0, 2);
-        assert_eq!(queued(&writer), 0);
+        assert_eq!(lanes(&writer), (0, 0, 0));
     }
 
     #[test]
@@ -1025,29 +1296,28 @@ mod tests {
         let writer = Writer::new("stdin");
         let urgent = core.request(&writer, Lane::Urgent, "safe", None).unwrap();
         drain(&writer);
-        let stub = refusal(core.request(&writer, Lane::Flow, "m", None));
-        assert_eq!(stub.kind, ErrorKind::NotInThisStage);
-        let mut normal = Vec::new();
-        for _ in 0..MAX_PENDING_REQUESTS - 1 {
+        let mut normal = vec![core.request(&writer, Lane::Flow, "m", None).unwrap()];
+        drain(&writer);
+        for _ in 0..MAX_PENDING_REQUESTS - 2 {
             normal.push(core.request(&writer, Lane::Normal, "m", None).unwrap());
             drain(&writer);
         }
-        // One normal slot is left: the flow request passes the limit, meets
-        // the stub and leaves that slot to the next normal request.
-        let stub = refusal(core.request(&writer, Lane::Flow, "m", None));
-        assert_eq!(stub.kind, ErrorKind::NotInThisStage);
-        normal.push(core.request(&writer, Lane::Normal, "m", None).unwrap());
+        // One normal slot is left: a flow request takes it.
+        normal.push(core.request(&writer, Lane::Flow, "m", None).unwrap());
         drain(&writer);
-        // Every normal slot is taken: the normal limit refuses it first.
-        let full = refusal(core.request(&writer, Lane::Flow, "m", None));
-        assert_eq!(
-            (full.kind, full.detail.as_str()),
-            (
-                ErrorKind::PendingLimit,
-                "outstanding or unconsumed response limit reached"
-            )
-        );
-        // The ids run on without a gap: rpc:1 urgent, then the normal ones.
+        // Normal and flow requests took every normal slot: both lanes are
+        // refused by the normal limit, before their send slots.
+        for lane in [Lane::Flow, Lane::Normal] {
+            let full = refusal(core.request(&writer, lane, "m", None));
+            assert_eq!(
+                (full.kind, full.detail.as_str()),
+                (
+                    ErrorKind::PendingLimit,
+                    "outstanding or unconsumed response limit reached"
+                )
+            );
+        }
+        // The ids run on without a gap: rpc:1 urgent, then the others.
         assert_eq!(urgent.id, Id::String("rpc:1".into()));
         let ids: Vec<Id> = normal.iter().map(|pending| pending.id.clone()).collect();
         let expected: Vec<Id> = (2..=MAX_PENDING_REQUESTS + 1)
@@ -1066,20 +1336,17 @@ mod tests {
     }
 
     #[test]
-    fn the_writer_refuses_a_flow_frame_as_closed_first_and_queues_none() {
-        // Contract 29a stub of the send queue: on an open writer the flow
-        // lane is NotInThisStage; a closed writer refuses every lane with
-        // Closed, the flow lane too.
+    fn a_closed_writer_refuses_the_flow_lane_and_queues_nothing_more() {
+        // A closed writer refuses every lane with Closed, the flow lane too;
+        // the flow frame accepted before the close is still to be written.
         let writer = Writer::new("stdin");
-        let stub = writer.push(b"f".to_vec(), Lane::Flow).err().unwrap();
-        assert_eq!(stub.kind, ErrorKind::NotInThisStage);
-        assert_eq!(queued(&writer), 0);
+        writer.push(b"f".to_vec(), Lane::Flow).unwrap();
         writer.close(false);
         let closed = writer.push(b"f".to_vec(), Lane::Flow).err().unwrap();
         assert_eq!(
             (closed.kind, closed.detail.as_str()),
             (ErrorKind::Closed, "stdin closed")
         );
-        assert_eq!(queued(&writer), 0);
+        assert_eq!(lanes(&writer), (0, 1, 0));
     }
 }

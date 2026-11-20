@@ -5,7 +5,7 @@
 use crate::{
     DevicePolicy, EndReason, Error, ErrorKind, Events, Id, Lane, Outcome, RawValue, Receipt,
     TerminationSignal, platform, queue,
-    rpc::{Core, Writer, response_message, worker},
+    rpc::{Core, Writer, method_message, response_message, worker},
 };
 use std::sync::{
     Arc, Weak,
@@ -109,15 +109,13 @@ impl Server {
             .push(response_message(id, outcome)?, Lane::Normal)
     }
     /// Send one notification to the parent (contract 29a), through the same
-    /// send queue as `respond` and in call order with it. Refused with
-    /// `Closed` after the output is closed.
+    /// send queue as `respond` (the normal lane) and in call order with it.
+    /// Like `respond` it works after `EndReason::InputClosed`; it is refused
+    /// with `Closed` once the output is closed (`close_output`, a failed
+    /// write) and with `QueueFull` when the send queue is full.
     pub fn notify(&self, method: &str, params: Option<&RawValue>) -> Result<Receipt, Error> {
-        let _ = (method, params);
-        Err(Error::new(
-            ErrorKind::NotInThisStage,
-            "notify",
-            "contract 29a skeleton: notifications from the served side are not in this stage",
-        ))
+        self.writer
+            .push(method_message(None, method, params)?, Lane::Normal)
     }
     /// Write the responses already accepted, then close the output. Later
     /// `respond` calls are refused with `Closed`.
@@ -140,5 +138,156 @@ impl Drop for Server {
     /// its end for the events still held by the caller.
     fn drop(&mut self) {
         self.writer.close(false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Intake, Message, queue::lock, rpc::Sink};
+    use futures::executor::block_on;
+    use std::{io::Write, sync::Mutex};
+
+    fn classify(_: &Message) -> Intake {
+        Intake::Normal
+    }
+
+    /// The core and the writer `start` gives a server, without this
+    /// process's stdio: nothing is read, and nothing is written until the
+    /// test runs the writer. The receiver keeps the event stream open.
+    fn served() -> (Server, queue::Receiver) {
+        let (events, receive) = queue::channel();
+        let writer = Arc::new(Writer::new("stdout"));
+        let core = Arc::new(Core::new(
+            events,
+            Weak::new(),
+            Some(DevicePolicy { classify }),
+        ));
+        (Server { core, writer }, receive)
+    }
+
+    fn raw(text: &str) -> Box<RawValue> {
+        match RawValue::from_string(text.into()) {
+            Ok(value) => value,
+            Err(error) => panic!("test JSON {text}: {error}"),
+        }
+    }
+
+    /// An output that keeps what was written, shared with the test.
+    #[derive(Clone, Default)]
+    struct Recorded(Arc<Mutex<Vec<u8>>>);
+    impl Write for Recorded {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            lock(&self.0).extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    impl Sink for Recorded {
+        fn finish(self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// An output whose every write fails.
+    struct Broken;
+    impl Write for Broken {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("broken pipe"))
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    impl Sink for Broken {
+        fn finish(self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn notifications_and_answers_are_written_in_call_order_and_refused_after_close_output() {
+        // Contract 29a: `notify` goes through the same send queue as
+        // `respond`, in call order with it. The end of the input leaves the
+        // output open for both; after `close_output` both are `Closed` and
+        // nothing more is written.
+        let (server, _receive) = served();
+        server.core.end(EndReason::InputClosed);
+        let first = Id::String("a".into());
+        let second = Id::Number("7".into());
+        let receipts = [
+            server.notify("note", Some(&raw("[0]"))),
+            server.respond(&first, Outcome::Result(&raw("1"))),
+            server.notify("note", Some(&raw("[1]"))),
+            server.respond(&second, Outcome::Error(&raw(r#"{"code":1,"message":"m"}"#))),
+            server.notify("note", None),
+        ];
+        server.close_output();
+        let closed = server.notify("late", None).err().unwrap();
+        assert_eq!(
+            (
+                closed.kind,
+                closed.operation.as_str(),
+                closed.detail.as_str()
+            ),
+            (ErrorKind::Closed, "queue write", "stdout closed")
+        );
+        let closed = server
+            .respond(&first, Outcome::Result(&raw("2")))
+            .err()
+            .unwrap();
+        assert_eq!(closed.kind, ErrorKind::Closed);
+        let out = Recorded::default();
+        server.writer.run(out.clone(), &server.core);
+        assert_eq!(
+            String::from_utf8_lossy(&lock(&out.0)),
+            concat!(
+                "{\"jsonrpc\":\"2.0\",\"method\":\"note\",\"params\":[0]}\n",
+                "{\"id\":\"a\",\"jsonrpc\":\"2.0\",\"result\":1}\n",
+                "{\"jsonrpc\":\"2.0\",\"method\":\"note\",\"params\":[1]}\n",
+                "{\"error\":{\"code\":1,\"message\":\"m\"},\"id\":7,\"jsonrpc\":\"2.0\"}\n",
+                "{\"jsonrpc\":\"2.0\",\"method\":\"note\"}\n",
+            )
+        );
+        for receipt in receipts {
+            block_on(receipt.unwrap()).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_notification_is_refused_before_queueing_in_a_full_queue_and_after_a_failed_write() {
+        // The send queue's sixteen slots are those of `respond`; a write
+        // failure closes the output, and a later `notify` is `Closed`.
+        let (server, _receive) = served();
+        for index in 0..crate::EVENT_CAPACITY {
+            server
+                .notify("note", Some(&raw(&format!("[{index}]"))))
+                .unwrap();
+        }
+        let full = server.notify("note", None).err().unwrap();
+        assert_eq!(
+            (full.kind, full.detail.as_str()),
+            (ErrorKind::QueueFull, "outbound queue is full")
+        );
+        let full = server
+            .respond(&Id::String("b".into()), Outcome::Result(&raw("1")))
+            .err()
+            .unwrap();
+        assert_eq!(full.kind, ErrorKind::QueueFull);
+        server.writer.run(Broken, &server.core);
+        let Some(EndReason::Fault(failed)) = server.end_reason() else {
+            panic!("expected the write failure as the end reason")
+        };
+        assert_eq!(
+            (failed.kind, failed.operation.as_str()),
+            (ErrorKind::Write, "stdout")
+        );
+        let closed = server.notify("note", None).err().unwrap();
+        assert_eq!(
+            (closed.kind, closed.detail.as_str()),
+            (ErrorKind::Closed, "stdout closed")
+        );
     }
 }
