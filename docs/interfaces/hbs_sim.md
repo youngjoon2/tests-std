@@ -5,7 +5,7 @@
 - 크레이트: `hbs_sim`. 순수 계층의 다섯째 층이다. `hbs_text`, `hbs_schema`, `hbs_script`, `hbs_catalog`, `hbs_bench`에 의존하고 허가된 예외는 없다. 시험에서만 `proptest`를 쓴다. `hbs_plan`, `hbs_engine`, 드라이버 크레이트, 기술 파일 해석기에 의존하지 않는다(설계 11 규칙 6, `architecture/quality-rules.md` TS-7).
 - 하는 일: 역할마다 타입의 쌍둥이 하나를 짓는다. DUT 시뮬레이션 모델의 시작 상태와 규칙으로 쌍둥이들을 잇는다. 가상 시계 위에서 동작과 읽기의 호출에 답하고, 요청받은 시각까지 규칙을 적용한다.
 - 하지 않는 일: 파일을 읽지 않는다. 프로토콜을 모른다(호스트 부분). 벽시계를 읽지 않고 난수를 쓰지 않는다. 한계를 보지 않는다: 한계 밖 호출을 거부하는 것은 엔진의 가드다(계약 21). 이름이나 열거 낱말에서 뜻을 읽지 않는다.
-- 상태: 순수 부분은 구현되었다(구현 꾸러미 S1-10, ACC-1.10의 시뮬레이션 부분). 2절의 표면은 모두 3~8절대로 동작한다. "이 단계에 없음"을 돌려주는 갈래는 없다. 6.2절의 정착 차례 상한은 후속 꾸러미 S1-10b가 넣었다. 호스트 부분의 상태는 17절에 있다.
+- 상태: 순수 부분은 구현되었다(구현 꾸러미 S1-10, ACC-1.10의 시뮬레이션 부분). 2절의 표면은 모두 3~8절대로 동작한다. "이 단계에 없음"을 돌려주는 갈래는 없다. 6.2절의 정착 차례 상한은 후속 꾸러미 S1-10b가, 6.3절의 활성화 상한은 단계 전체 검토의 수정 꾸러미 S1-F3이 넣었다. 호스트 부분의 상태는 17절에 있다.
 
 ## 1. 근거
 
@@ -37,7 +37,7 @@
 pub struct SimRole<'a> { pub role: &'a Name, pub device_type: &'a DeviceType }        // + Copy
 pub enum SimError { UnknownRole(Name), DuplicateRole(Name), UnknownName { role: Name, name: Name },
     Mismatch { role: Name, name: Name }, TimeBackwards { now: Nanos, to: Nanos }, Unsettled { at: Nanos },
-    Value(QuantityError) }
+    TooManyActivations { at: Nanos }, Value(QuantityError) }
 pub struct TwinValue { pub name: Name, pub value: Value, pub origin: Origin }
 #[non_exhaustive] pub enum TwinReply { Done { values: Vec<TwinValue> }, Unsupported, Rejected { detail: String } }
 pub struct World { /* 비공개 */ }
@@ -244,6 +244,10 @@ impl World {
 
 1. `to < now`면 `Err(TimeBackwards { now, to })`이고 아무것도 바뀌지 않는다.
 2. 대기 중인 규칙의 활성화 시각 `t0 + after` 가운데 `to` 이하인 것이 있는 동안: 가장 이른 시각 `t`로 `now`를 옮기고 `t`에서 고른다.
+   - 한 `advance`가 지나는 활성화 시각의 수에는 크레이트의 코드 상수 상한이 있다(`AGENTS.md` 11절, `src/world.rs`의 `MAX_ACTIVATIONS`). 지나는 수는 요청한 시각만이 아니라 모델이 정한다: 자기 `draw`가 자기 조건을 거짓으로 만드는 규칙은 활성화한 그 시각부터 다시 기다리므로, 지연이 1 ns면 1 ns마다 오고 10 s의 `advance` 하나가 100억 시각을 고른다. 한 시각의 고르기는 6.2절 4번이 이미 묶으므로 이 상한으로 `advance` 하나의 일도 묶인다.
+   - 상한만큼 지난 뒤 `to` 이하에 활성화 시각이 또 있으면 `Err(TooManyActivations { at: 그 시각 })`이고 세계는 `advance` 앞 그대로다(`now`도). `at`은 상한 뒤의 첫 활성화 시각이다. 그 앞의 시각은 모두 고를 수 있었으므로 `at`보다 앞 시각까지의 `advance`는 받아들여진다.
+   - 셈은 `advance`마다 새로 시작한다. 상한 검사는 (상한 + 1)번째 시각을 고르기 전에 한다. 그래서 그 앞의 시각에서 고르기가 실패하면 그 오류(`Unsettled` 같은 것)가 먼저 나온다.
+   - 상한의 값과 이유는 그 상수의 주석에 있다(꾸러미 S1-R 판정, S1-F3의 arch-1).
 3. `now`를 `to`로 옮긴다.
 4. 답은 `Ok(to)`다(전송의 `delivered_through_ns`).
 
@@ -285,6 +289,7 @@ impl World {
 | `Mismatch { role, name }` | `new`: 값이 그 자리에 맞지 않는다(4.2절, 4.3절, 7.1절). `invoke`, `advance`: 읽은 낱말이 필드의 목록 밖이다(5.4절). `name`은 그 자리의 변수, 입력, 필드다 | `new`: 세계가 없다. 그 밖: 그대로 |
 | `TimeBackwards { now, to }` | `advance`: `to < now` | 그대로 |
 | `Unsettled { at }` | `new`, `invoke`(동작), `advance`: 시각 `at`에서 고를 수 없다(6.2절: 3번의 목록의 되풀이, 또는 4번의 차례의 상한). `new`: 뒤 계약의 꼴이 든 모델(4.4절) | `new`: 세계가 없다. 그 밖: 그대로 |
+| `TooManyActivations { at }` | `advance`: `to`까지의 활성화 시각이 6.3절의 상한보다 많다. `at`은 상한 뒤의 첫 활성화 시각이다 | 그대로 |
 | `Value(e)` | 정확한 수의 계산이 답이 없다: 입력의 덧셈, 필드 단위로의 변환, 비교(`hbs_schema.md` 4.4절) | `new`: 세계가 없다. 그 밖: 그대로 |
 
 - "그대로"는 호출 앞의 세계와 `==`로 같다는 뜻이다. 실패한 호출은 반쯤 적용된 상태를 남기지 않는다.
@@ -295,7 +300,7 @@ impl World {
 1. 쌍둥이는 타입과 모델이 적은 것만 한다. 잡음, 전류 제한, 트립, 정격, 결함 모드가 없다. 이름이나 낱말(`unknown`, `tripped`)에서 뜻을 읽지 않는다.
 2. 같은 역할, 같은 모델, 같은 단위 표, 같은 호출 순서는 같은 답과 같은 세계(`==`)를 준다. 벽시계, 난수, 주소, 맵의 순서에 기대지 않는다(계획 3.12절 규칙 7).
 3. 시계는 `advance`로만 움직인다. 쌍둥이는 기다리지 않는다.
-4. `advance`는 나누어도 같다: 호출 없이 `advance(a)` 다음 `advance(b)`를 한 세계는 `advance(b)`만 한 세계와 같다(`a <= b`).
+4. `advance`는 나누어도 같다: 호출 없이 `advance(b)`가 받아들여지면, `advance(a)` 다음 `advance(b)`도 받아들여지고 `advance(b)`만 한 세계와 같은 세계다(`a <= b`). 거꾸로는 아니다: 6.3절의 활성화 상한 때문에, 나누면 받아들여지는 것이 한 번에는 `TooManyActivations`로 거부될 수 있다.
 5. 읽기, `Unsupported`, `Rejected`, `Err`는 세계를 바꾸지 않는다.
 6. 읽기의 값은 필드의 단위로 정확히 옮긴 값이고 출처는 타입이 선언한 출처다. 반올림하지 않는다. 쌍둥이 항목이 주지 않는 필드는 없다.
 7. 어떤 입력에도 panic하지 않는다. 손으로 지은 타입과 모델도 그렇다.
@@ -311,7 +316,7 @@ impl World {
 - 입력의 값이 바탕값의 철자를 지킨다. 더한 결과의 자릿수는 `hbs_schema.md` 4.4절의 규칙이다(`0 A`에 `250 mA`를 더하면 `0.25 A`).
 - 4.4절의 꼴을 어긴 손 지은 값에 대한 오류의 갈래. `Rejected::detail`의 글. `Debug` 출력의 모양.
 - `advance`가 무엇이 바뀌었는지 알린다. 사건은 묶음 B와 계약 24다.
-- `advance`의 비용. 지나는 활성화 시각의 수에 비례할 수 있다.
+- `advance`의 비용. 지나는 활성화 시각의 수에 비례할 수 있다. 그 수는 6.3절의 상한(크레이트의 상수 `MAX_ACTIVATIONS`, 지금 10 000)까지이고, 넘으면 일을 하기 전이 아니라 상한만큼 고른 뒤에 `TooManyActivations`로 답한다.
 - 6.2절 4번의 차례 상한의 값. 지금은 1024이고 크레이트의 상수(`MAX_CHANGING_ROUNDS`)다. 계약이 아니므로 그 값에 기대는 모델이나 시험을 짓지 않는다(꾸러미 S1-C 결정 15절, S1-10b의 1).
 - 세계가 받은 `roles`의 순서에 뜻이 있다. 이름으로만 찾는다.
 
@@ -469,6 +474,7 @@ S1-10이 시험으로 옮기는 기대값이다. 이 문서의 3~7절과 아래 
 - 8절의 갈래마다 그것을 내는 사례 하나 이상. 13.5절의 행, 13.4절 12행의 `TimeBackwards`, 그리고 표에 없는 `Value`의 사례(`tests/refusals/`)다.
 - 기준 표가 보이지 않는 동작(5.1절의 `Unsupported`, 5.4절의 필드와 그 순서 같은 것)은 손으로 지은 타입과 모델로 본다(`tests/hand_built/`). 표면의 파생 trait과 공개 필드, 오류 갈래의 목록은 `tests/surface/`가 컴파일로 본다.
 - 6.2절 4번의 정착 차례 상한과 그 경계의 시험은 후속 꾸러미 S1-10b가 넣었다(`tests/settling/`, 꾸러미 S1-C 결정 15절의 S1-10b 2). 세계 짓기, 동작, `advance` 각각에서 상한만큼 상태를 바꾸는 시각은 고르고, 한 차례 더 바꾸는 시각은 `Unsettled`다(동작과 `advance`는 세계를 바꾸지 않는다).
+- 6.3절의 활성화 상한과 그 시험은 단계 전체 검토의 수정 꾸러미 S1-F3이 넣었다(`tests/activations/`, 꾸러미 S1-R 판정의 arch-1). 1 ns마다 다시 걸리는 규칙 하나의 세계에서, 상한만큼의 활성화 시각을 지나는 `advance`는 받아들여지고, 하나 더 지나는 `advance`(그리고 10 s의 `advance`)는 `TooManyActivations { at }`이고 세계와 시계가 그대로이며, 셈은 `advance`마다 새로 시작한다. 시험은 상한을 손으로 적어 하나 높거나 낮은 상한을 잡는다. `tests/surface/`의 갈래 목록에도 새 갈래가 있다.
 - 엔진의 시나리오 시험(S1-11)과 시뮬레이터 호스트(S1-14)가 이 세계를 쓴다. 그 꾸러미의 기준(기록과 대화록)이 이 문서와 어긋나 보이면 고치지 않고 보고한다.
 - 이 문서와 `fixtures/`는 계약의 것이다. 틀려 보이는 기준은 고치지 않고 보고한다.
 
@@ -481,7 +487,7 @@ S1-10이 시험으로 옮기는 기대값이다. 이 문서의 3~7절과 아래 
 
 ## 16. 계획의 글자보다 더 정한 것
 
-S1-10이 이 문서만 읽고 구현하므로 계약 단위가 1~16을 정했다(주도 세션이 확인했다, 꾸러미 S1-C 결정 9절 53). 17부터는 S1-10과 S1-10b의 구현 보고와 그 뒤의 결정이다(결정 12절, 15절).
+S1-10이 이 문서만 읽고 구현하므로 계약 단위가 1~16을 정했다(주도 세션이 확인했다, 꾸러미 S1-C 결정 9절 53). 17부터는 S1-10과 S1-10b의 구현 보고와 그 뒤의 결정이다(결정 12절, 15절). 20은 단계 전체 검토의 수정 꾸러미 S1-F3의 것이다(꾸러미 S1-R 판정).
 
 | # | 정한 것 | 계획과 설계가 말한 것 |
 |---|---|---|
@@ -504,6 +510,7 @@ S1-10이 이 문서만 읽고 구현하므로 계약 단위가 1~16을 정했다
 | 17 | 조건은 단락 없이 모두 평가한다(7.2절) | 계약은 단락 평가를 정하지 않았다. S1-10 보고의 설계 결정 5 |
 | 18 | 한 시각의 정착 차례에 코드 상수 상한이 있고, 넘으면 `Unsettled { at }`이다. 새 갈래는 없다(6.2절 4번). 값(1024)은 크레이트의 상수이고 계약이 아니다(10절). 후속 꾸러미 S1-10b가 넣었다 | `AGENTS.md` 11절: 상한은 코드 상수다. S1-10 보고의 설계 결정 6, 결정 15절의 S1-10b 1 |
 | 19 | 모델의 뒤 계약 피연산자 꼴과 효과 꼴은 `World::new`가 `Unsettled { at: Nanos(0) }`으로 거부한다(4.4절). 1단계에서는 그런 값을 지을 수 없다 | 4.4절: 갈래는 계약이 아니다. S1-10 보고의 설계 결정 3 |
+| 20 | 한 `advance`가 지나는 활성화 시각의 수에 코드 상수 상한이 있다. 넘으면 새 갈래 `TooManyActivations { at }`이고(`at`은 상한 뒤의 첫 활성화 시각) 세계는 그대로다. 셈은 `advance`마다 새로 시작하고, 그 앞 시각의 `Unsettled`가 먼저다. `Unsettled`를 쓰지 않은 까닭: 그 시각마다 고를 수 있으므로 "고를 수 없다"는 원인과 반대되는 말이다. 그래서 9절 보장 4는 한 방향만 남는다(6.3절, 8절, 9절, 10절) | 계획과 이 문서는 `advance`가 지나는 수를 묶지 않았다. 단계 전체 검토의 arch-1, 꾸러미 S1-R 판정, S1-F3 보고의 "계획과 달라진 곳" 1~3 |
 
 ## 17. 호스트 부분 (`hbs_simhost`, `hbs-sim.exe`)
 
@@ -678,15 +685,16 @@ hbs-sim.exe --input type <digest> <path> [--input type <digest> <path> ...]
 - 어떤 요청이든 답을 받는다. 요청의 `id`가 한 줄의 거의 전부라(약 6 KiB의 자리도 남기지 않아) 어떤 답도 줄 한도에 들지 않으면, 그 요청은 답을 받지 못하고 세션은 23절의 전송 실패(코드 1)로 끝난다. 답은 요청의 `id`를 그대로 되돌려야 하므로 이 크레이트가 줄일 수 없다. `hbs.exe`의 `id`(`rpc:<n>`)는 여기에 닿지 않는다.
 - 답보다 앞서 쓴 요청을 몇 개든 받는다. 많아야 `EVENT_CAPACITY`개다(20절).
 
-## 26. 구현 꾸러미가 닫은 것 (S1-14, S1-14b)
+## 26. 구현 꾸러미가 닫은 것 (S1-14, S1-14b, S1-F3)
 
-구현 꾸러미 S1-14가 ACC-1.6의 시뮬레이터 호스트 부분을 닫았고, 후속 꾸러미 S1-14b가 검토의 경미한 것 둘(여러 줄이 되는 stderr, 줄 한도를 넘는 거부의 답)을 고쳤다(꾸러미 S1-C 결정 15절, 17절). 시험은 통합 시험 대상 하나(`tests/hbs_simhost.rs`)의 모듈이다. 프로세스 시험은 모두 `hbs_testkit::supervise` 아래에서 돌고, 사건(EOF, 종료, 거부)으로 촉발하며 걸린 시간으로 단언하지 않는다(TS-11, TS-14).
+구현 꾸러미 S1-14가 ACC-1.6의 시뮬레이터 호스트 부분을 닫았고, 후속 꾸러미 S1-14b가 검토의 경미한 것 둘(여러 줄이 되는 stderr, 줄 한도를 넘는 거부의 답)을 고쳤다(꾸러미 S1-C 결정 15절, 17절). 단계 전체 검토의 수정 꾸러미 S1-F3이 활성화 상한의 프로세스 시험 하나를 더했다(꾸러미 S1-R 판정). 시험은 통합 시험 대상 하나(`tests/hbs_simhost.rs`)의 모듈이다. 프로세스 시험은 모두 `hbs_testkit::supervise` 아래에서 돌고, 사건(EOF, 종료, 거부)으로 촉발하며 걸린 시간으로 단언하지 않는다(TS-11, TS-14).
 
 - 대화록 다섯(`pass`, `fail_current`, `fail_teardown`, `foreign_setpoint`, `no_verdict`)과 `sim_faults`마다(`tests/transcripts/`): 입력 파일을 다이제스트 이름의 입력 저장소에 두고, `hbs-sim.exe`를 `hbs_rpc::connect_device`(`Cooperative`)로 띄운다. `> ` 줄마다 그 메서드와 `params`로 요청 하나를 보내 답을 기다리고, 받은 원문을 `mask_transcript_line`으로 가려 `< ` 줄과 바이트로 견준다. 프로필과 모델은 `foreign_setpoint`가 `board_a_foreign`, 나머지가 `board_a`다. 깨끗한 세션의 stderr는 비어 있다.
 - stdin을 닫으면 코드 0으로 끝난다. `shutdown` 뒤에도 0이고 그 뒤의 줄은 읽지 않는다. 한도를 넘는 줄 같은 깨진 입력은 그 앞의 답 뒤에 코드 1이다. 알림, 상대의 응답, 형식 위반 줄은 답이 없고 아무것도 바꾸지 않는다(`tests/ends/`).
 - 다이제스트가 틀린 입력 하나면 답 없이 코드 2로 끝난다(stdout이 비어 있다). 프로필이 자기 `name`이 아닌 파일 이름(다이제스트)으로 저장되어 있어도 서빙한다. 모든 시험이 입력 저장소의 파일을 준다(`tests/start/`, `tests/support/`).
 - 18절의 사용 오류, 19절의 실패, 22절의 거부마다 사례 하나 이상(`tests/start/`, `tests/session/`). 거부는 종류와 `detail`이 있다는 것까지만 단언한다. 19절 10(`serve_stdio`의 실패)은 시험으로 일으킬 수 없다: 시험이 프로세스를 띄우는 길(`hbs_testkit::run_bounded`, `hbs_rpc::connect_device`)은 언제나 stdin과 stdout 파이프를 준다. 그 길은 코드를 읽어서만 확인했다(꾸러미 S1-C 결정 15절, S1-14 검토의 계약 문제 1).
 - 22절의 `detail` 상한과 24절의 한 줄(S1-14b): `session::a_refusal_that_repeats_a_request_text_as_long_as_a_line_is_one_answer_inside_the_limit`, `start::a_start_failure_whose_text_holds_line_breaks_ends_with_one_stderr_line`, `ends::a_received_text_with_line_breaks_stays_on_the_one_stderr_line_of_its_event`.
+- 6.3절의 활성화 상한을 넘는 `sim.advance`(단계 전체 검토의 수정 꾸러미 S1-F3): `session::an_advance_past_the_activation_bound_is_refused_in_time_and_the_host_ends_at_the_end_of_stdin`. 1 ns마다 다시 걸리는 규칙의 모델로 10 s의 `sim.advance`를 보내면 `rejected`(`detail` 있음, 세계의 `Err`)가 오고, 그 뒤 읽기의 시각이 0이며(시계가 움직이지 않았다), 다음 `sim.advance`를 받고, stdin의 끝에서 코드 0이다. 답을 기다리는 한도는 `hbs.exe`의 `sim_reply`(10 s, `hbs_cli.md` 5절)를 손으로 옮긴 것이고 고장 난 경우를 끊는 실패 상한일 뿐이다. 시험은 답으로 촉발한다(TS-14의 실제 시간 한도 하나, 꾸러미 S1-R 판정).
 - 시험으로 닫지 못한 길: `value_out_to_wire`의 `Err`(쌍둥이가 내는 값으로는 닿지 않는다), 사건 읽기의 `unsupported`(1단계 타입 파일은 사건 읽기를 받지 않는다), `Dropped`의 stderr 줄과 `device.safe`의 `Urgent` 분류(시점에 따라 달라 결정적으로 일으킬 수 없다), stdout 쓰기 실패의 코드 1.
 - `tests/premises/`는 호스트 부분이 기대는 사실(레지스트리 다이제스트, 오류 답이 22절의 요청에만 있음)을 기준 대화록과 fixture 사이에서 본다. S1-14가 `hbs_wire`의 코덱(`Body::decode`)으로 대화록을 읽는 시험을 더했다: 시뮬레이터가 답하는 대화록 여섯에서 읽기 답의 필드 집합과 순서, 단위, 낱말, 출처가 `supply_v1()`의 선언과 같고(`value_from_wire`가 선언에 대 받는다), 오류 답의 종류가 22절의 표와 같고 `detail`이 없다(꾸러미 S1-C 결정 11절, B-F6). 대화록에서만 볼 수 있는 사실(값의 `t`가 [지금, 지금]이고 시계가 `virtual`, `sim_faults`의 네 오류의 꼴)은 `hbs_wire`의 시험이 본다. 이 크레이트의 시험은 묶음 A의 멤버 이름을 글자로 쓰지 않는다(설계 11장 규칙 5).
 - 계약 때의 `tests/skeleton/`은 이 시험들로 바뀌었다. 이 문서, 기준 대화록, `fixtures/`는 계약의 것이다. 틀려 보이는 기준은 고치지 않고 보고한다.

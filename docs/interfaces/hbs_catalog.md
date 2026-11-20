@@ -113,7 +113,7 @@ impl Registry {
 |---|---|---|---|
 | `schema` | 정수 | 아니오 | 형식 판. 1이 아니면 `schema-unknown` |
 | `type` | 문자열 | 예 | 타입 id `<이름>@<major>`. `TypeId::parse`가 `None`이면 `type-id-invalid` |
-| `per_channel` | 참거짓 | 예 | `DeviceType::per_channel`. 참거짓이 아닌 값은 `not-supported-yet`(채널을 적는 다른 꼴은 계약 24) |
+| `per_channel` | 참거짓 | 예 | `DeviceType::per_channel`. 참거짓이 아닌 값은 배열과 표를 포함해 무엇이든 `not-supported-yet`(채널을 적는 다른 꼴은 계약 24) |
 | `safe` | 표 | 예 | 아래의 안전 표 |
 | `limit_kinds` | 문자열 배열 | 아니오 | 한계 종류의 이름들. 없으면 선언한 한계 종류가 없다 |
 | `verb` | 표 | 아니오 | 동작 이름마다 동작 표 하나. 없으면 동작이 없다 |
@@ -155,6 +155,8 @@ impl Registry {
 | `field` | 표 | 셋 가운데 하나 | 필드가 여럿인 읽기. 필드 이름마다 필드 표 하나, 하나 이상 |
 
 - `unit`, `values`, `field` 가운데 정확히 하나가 있다. 하나도 없으면 `key-missing` 하나(범위는 그 표)이고, 둘 이상이면 파일에서 먼저 쓰인 것을 두고 뒤의 것마다 `key-conflict`다.
+- 읽기의 꼴(값 하나짜리인지, 어떤 필드를 가졌는지)은 남은 키, 곧 먼저 쓰인 키가 정한다. 그래서 `unit`이 먼저 쓰였으면 뒤의 `field` 표는 충돌이고, 그 읽기는 자기 이름의 필드 하나만 가진다. 읽기의 꼴을 보는 곳(`safe.confirm`, 쌍둥이의 `value`, `fields`의 키)도 남은 키로 본다. 충돌한 키에 기대는 검사를 하지 않는 것이다(5.1절 원칙 3).
+- `class = "event"`인 읽기는 그 값의 `not-supported-yet` 하나만 받는다. 그 표의 빠진 키도 모르는 키도 내지 않는다. 다른 곳에서 그 읽기를 가리키는 이름은 표 키로 풀리지만(5.1절 원칙 4) 그 읽기의 꼴은 모르는 것이므로, 그 읽기에 필드 이름을 대어 보지 않는다.
 - 읽기 표에는 `limit`이 없다. 값 하나짜리 읽기의 필드는 한계 종류를 갖지 않는다(부분집합의 키 그대로다).
 
 **필드 표** `[reading.<읽기>.field.<필드>]`. `<필드>`는 이름이다.
@@ -193,6 +195,8 @@ impl Registry {
 - `when`과 `otherwise`는 `value`와만 쓴다. `fields`가 있는 표의 `when`과 `otherwise`는 저마다 `key-conflict`다(`otherwise`는 값 하나이기 때문이다). 그런 표에서는 바로 위의 짝 규칙을 보지 않는다.
 
 **TOML의 종류.** 표의 "TOML"과 다른 종류의 값(부동소수와 날짜, 곧 `TreeKind::Other`를 포함)은 `value-type`이고 범위는 그 값이다. 배열의 원소도 그렇다. 예외는 표가 따로 적은 `per_channel`(`not-supported-yet`)뿐이다. 표는 인라인 표로 써도 머리 표로 써도 같다(트리가 같다).
+
+**빈 값.** 비어 있으면 `value-type`인 것은 `values`, `field`, `when`뿐이다(하나 이상을 받는다). 쌍둥이의 `fields`, `set`, `state`, `input`, 그리고 `limit_kinds`, `requires_fresh`는 비어도 받는다.
 
 ### 4.3 낱말과 값의 꼴
 
@@ -251,6 +255,9 @@ impl Registry {
 
 그래서 `set = { output = "on" }`의 `on`은 낱말이고, `value = "voltage"`의 `voltage`는 상태 변수다. 상태 변수의 이름을 잘못 쓴 글은 낱말로 읽힌다. 복호기는 식의 값이 필드나 변수의 타입에 맞는지 보지 않는다(10절).
 
+- 상태 변수나 입력의 키 집합을 모르면(5.1절 원칙 3의 깨진 자리) 이름인 식은 2번에 들지 않아 리터럴의 낱말이다. 그때는 그 자리에 이미 진단이 있으므로 `value`는 `None`이다.
+- 인자 집합을 모르면(가리키는 동작이 없거나 그 표나 `param`이 깨졌다) `{p}`는 대어 보지 않고 `TwinExpr::Param`이다.
+
 **조건** (`safe.confirm`, `when`의 원소). `hbs_script::parse_condition(글)`로 읽는다. 글은 TOML 문자열의 값(따옴표와 탈출을 푼 것)이다.
 
 | 결과 | 진단 |
@@ -262,6 +269,7 @@ impl Registry {
 | `when`의 맨 이름이 `twin.state`나 `twin.input`의 키가 아니다 | `twin-name-unknown` |
 | 그 밖 | 그 `Condition` 그대로. 범위는 조건 글 안의 위치다 |
 
+- 해석기의 `Err`는 그 진단의 종류가 `ScriptKind::NotSupportedYet.as_str()`와 같으면 `not-supported-yet`이고, 그 밖은 모두 `condition-invalid`다. 해석기의 문장은 `condition-invalid`의 문장 끝에 덧붙는다(문장은 계약이 아니다).
 - 진단의 범위는 언제나 그 문자열 값 전체(따옴표 포함)다. TOML 문자열에는 탈출이 있을 수 있어서 조건 안의 위치를 파일의 위치로 옮기지 않는다(`hbs_script.md` 10절).
 - `safe.confirm`의 맨 이름 `r`은 읽기 `r`의 필드 `r`이다. 그래서 필드가 여럿인 읽기는 가리킬 수 없다.
 - 조건의 값이 그 읽기나 변수의 타입에 맞는지는 보지 않는다. 안전 확인은 `hbs_plan`이 역할마다 낮추면서(`PlanSafe::confirm`) 값을 바꾸고, 쌍둥이의 조건은 `hbs_sim`이 평가한다.
@@ -270,16 +278,18 @@ impl Registry {
 
 ### 5.1 원칙
 
-1. 트리를 뿌리부터 4.2절의 표대로 읽는다. 모든 표를 끝까지 읽고 찾은 것을 모두 알린다. 예외: `group`의 아래, `class = "event"`인 읽기 표의 나머지.
+1. 트리를 뿌리부터 4.2절의 표대로 읽는다. 모든 표를 끝까지 읽고 찾은 것을 모두 알린다. 예외: `group`의 아래, `class = "event"`인 읽기 표의 나머지. `key-conflict`인 키의 값도 읽고 그 값의 진단을 낸다(키에 하나, 값에 하나). `key-unknown`인 키의 값은 받을 스키마가 없으므로 보지 않는다.
 2. 키 하나, 값 하나(배열의 원소 하나)에 진단은 많아야 하나다. 한 키나 값에 여러 규칙이 걸리면 이 문서에 먼저 적힌 규칙이다: TOML의 종류, 이름의 꼴, 낱말과 값의 꼴, 이름 참조, 겹침.
 3. 진단이 붙은 값에 기대는 검사는 하지 않는다. 진단이 꼬리를 물지 않는다. 예: 읽기가 아닌 `[twin.reading.x]`의 필드 이름은 보지 않는다.
+   - 선언하는 자리 자체에 진단이 있으면 그 자리의 이름 집합은 모르는 것으로 두고, 그것을 가리키는 참조는 보지 않는다. 그런 자리: `limit_kinds`가 배열이 아니거나 문자열이 아닌 원소가 있다, `verb`나 `reading`이 표가 아니다, `twin.state`나 `twin.input`이 표가 아니다, 동작 표나 그 `param`이 표가 아니다.
+   - 쌍둥이 키가 아무것도 가리키지 않으면(5.3절의 `twin-name-unknown`, 또는 이름이 아닌 키) 그 키에 기대는 검사를 하지 않는다. `[twin.verb.<x>]`이면 그 표의 `{p}`를 인자에 대어 보지 않고, `[twin.reading.<x>]`이면 `fields`의 키와 `value`를 그 읽기에 대어 보지 않는다. 그 동작이나 읽기에 기대지 않는 검사는 한다: `set`의 키를 상태 변수에 대어 보기, `when`의 이름, 식과 리터럴의 꼴.
 4. 이름 참조는 쓴 그대로의 표 키로 푼다. 가리킨 표의 내용에 진단이 있어도 그 이름은 선언된 것이다.
 5. 진단은 모두 심각도 `error`이고 `data`는 `DiagnosticData::None`이다. 그래서 진단이 하나라도 있으면 `value`는 `None`이다. 모르는 부분을 빼고 읽은 타입은 없다.
 6. 기본값을 채우지 않는다. 선택 키가 없을 때의 결과는 4.2절의 표가 적은 "없음"(빈 목록)뿐이고, 필수 키가 없으면 진단이다.
 
 ### 5.2 진단
 
-`Diagnostic::kind`는 `DiagnosticKind(kind.as_str())`이고 `kind`는 `CatalogKind`의 갈래다. `message`는 사람이 읽는 한국어 문장이고 계약이 아니다. 다만 모르는 키와 철자(`key-unknown`, `effect-unknown`, `origin-unknown`, `unit-unknown`, `not-supported-yet`)의 문장에는 쓴 그대로의 글이 든다(FB-2).
+`Diagnostic::kind`는 `DiagnosticKind(kind.as_str())`이고 `kind`는 `CatalogKind`의 갈래다. `message`는 사람이 읽는 한국어 문장이고 계약이 아니다. 다만 모르는 키와 철자(`key-unknown`, `effect-unknown`, `origin-unknown`, `unit-unknown`, `not-supported-yet`)의 문장에는 쓴 그대로의 글이 든다(FB-2). `key-missing`의 문장에는 빠진 키의 이름이 든다: 한 표에서 빠진 키가 여럿이면 그 진단들은 문장으로만 다르고(`Diagnostic`의 `==`는 문장을 견주지 않는다), 5.4절의 키 순서는 문장으로 보인다.
 
 층은 이웃 계약 16(`hbs_bench.md` 6절)과 같은 원칙으로 가른다. 같은 이름의 종류는 두 복호기에서 층이 같다. `syntax`: 값 하나의 글이 이름, 타입 id, 양, 조건의 꼴이 아니거나 제품의 철자 표(단위 표, `hbs_schema`의 효과 등급과 출처)에 없다. `structure`: 파일의 스키마가 그 자리에 받는 키와 값이 아니다. `binding`: 값이나 키를 그 값 밖의 것(같은 파일의 다른 표나 목록)에 댄다.
 
@@ -320,17 +330,22 @@ impl Registry {
 | `[twin.reading.<읽기>]`의 `<읽기>` | `reading`의 키 | `twin-name-unknown`(키) |
 | `set`의 키 | `twin.state`의 키 | `twin-name-unknown`(키). 입력은 동작이 바꾸지 않는다 |
 | `fields`의 키 | 그 읽기의 `field` 키. `field`가 없는 읽기면 읽기 자신의 이름 | `twin-name-unknown`(키) |
-| `value` | 그 읽기에 `field` 표가 없다 | `twin-name-unknown`(키 `value`) |
+| `value` | 그 읽기에 `field` 표가 없다 | `twin-name-unknown`(키 `value`). `value`가 남은 키일 때만이다: `value`가 충돌이면 그 키에는 이미 `key-conflict`가 있다 |
 | 식 `{p}` | 그 쌍둥이 동작의 `[verb.<동작>.param]` 키 | `twin-name-unknown`(값) |
 | `when`의 맨 이름 | `twin.state`나 `twin.input`의 키 | `twin-name-unknown`(값) |
 
 겹침(`member-duplicate`)은 뒤에 쓰인 쪽에 붙는다. "뒤"는 범위의 시작이 큰 쪽이다. 같은 표의 키는 TOML이 이미 겹치지 못하게 한다.
+
+- 이름이 먼저다(5.1절 원칙 2의 차례). `safe.verb`가 이름이 아니면 `name-invalid` 하나이고 `member-unknown`은 내지 않는다. 이름의 꼴 진단이 있는 키나 원소는 겹침을 보는 데 들지 않는다.
+- 참조의 진단이 겹침보다 먼저다. 참조의 진단을 받은 원소는 겹침을 보는 데 들지 않는다: `requires_fresh = ["volts", "volts"]`는 `fresh-unknown` 둘이고 `member-duplicate`는 없다.
 
 쌍둥이가 모든 동작과 읽기에 항목을 가질 필요는 없다. 항목이 없는 동작이나 읽기를 시뮬레이터가 어떻게 답하는지는 계약 44의 일이다.
 
 ### 5.4 순서
 
 `Decoded::diagnostics`는 다음 순서다: 범위의 시작, 범위의 끝, 5.2절 표에서 종류의 순서, 그리고 같은 표의 `key-missing`끼리는 4.2절 표에서 키의 순서("셋 가운데 하나"와 "둘 가운데 하나"는 그 무리의 첫 키 자리, `when`과 `otherwise`의 짝은 빠진 쪽의 자리).
+
+- 종류의 순서는 `CatalogKind`의 갈래 순서이고 5.2절 표의 순서와 같다. 무리의 첫 키 자리는 읽기 표에서 `unit`의 자리, 쌍둥이 읽기 표에서 `value`의 자리다.
 
 ### 5.5 값
 
@@ -358,7 +373,7 @@ impl Registry {
 ## 7. 레지스트리
 
 - `Registry`는 타입들과 단위 표를 묶은 변하지 않는 값이다. 만든 뒤에 바꾸는 공개 함수가 없다.
-- `new(types, units)`: 앞에서부터 보아 앞의 타입과 같은 `TypeId`를 가진 첫 타입이 있으면 `Err(DuplicateType(그 id))`다. 합치거나 하나를 고르지 않는다. 아니면 `types`를 준 순서대로 담는다. 빈 목록도 레지스트리다. `new`는 타입의 불변식(3절)을 다시 보지 않는다: 타입은 `decode_type`에서 온다.
+- `new(types, units)`: 앞에서부터 보아 앞의 타입과 같은 `TypeId`를 가진 첫 타입이 있으면 `Err(DuplicateType(그 id))`다. 합치거나 하나를 고르지 않는다. 아니면 `types`를 준 순서대로 담는다. 빈 목록도 레지스트리다. `new`는 타입의 불변식(3절)을 다시 보지 않는다: 타입은 `decode_type`에서 온다. 겹침은 순서 있는 집합으로 찾고 해시를 쓰지 않으므로 답이 맵의 순서에 기대지 않는다(9절 6).
 - `types()`는 `new`에 준 순서다. `units()`는 준 단위 표다.
 - `lookup(name)`은 `id.name`이 `name`과 바이트로 같은 타입들이다.
 
@@ -492,3 +507,23 @@ S1-5가 이 문서만 읽고 구현하므로 계약 단위가 정했다. 주도 
 | 19 | `Registry::new`의 `DuplicateType`은 앞의 것과 id가 같은 첫 타입의 id다. `types()`는 준 순서다. `Ambiguous`의 id는 major가 작은 것부터다 | 계획: 같은 id는 거부, 두 major는 `Ambiguous` |
 | 20 | fixture: `registry_two_majors()`는 `supply@2`를 먼저 둔다. `registry_with_destructive()`의 동작 이름은 `erase`다. `TEXT_DIGESTS_TYPES`를 더했다. 레지스트리는 크레이트 안쪽의 `Registry::assemble`로 짓는다 | 계획: "the std type and a hand-made `supply@2`", "a hand-built type with a `destructive` verb", "registries are built through private fields" |
 | 21 | 타입 파일에는 주석이 없다. 줄 순서는 설계 14장의 순서에 계획이 더한 키를 넣은 것이다 | 계획 1.2절은 키와 값만 적었다 |
+
+S1-5가 구현하며 이 표 밖에서 고른 읽기(S1-5 보고의 "설계 결정과 이유" 1~15)도 결정 18절이 구현된 대로 확인했고, 그 동작을 말하는 곳에 적었다(꾸러미 S1-C 결정 21절).
+
+| 읽기 | 적은 곳 |
+|---|---|
+| 1. 충돌한 키의 값도 읽는다. 모르는 키의 값은 보지 않는다 | 5.1절 원칙 1 |
+| 2. 읽기의 꼴은 남은 키(먼저 쓰인 키)가 정한다 | 4.2절 읽기 표의 글머리 |
+| 3. 깨진 선언 자리에는 대어 보지 않는다 | 5.1절 원칙 3 |
+| 4. 사건 읽기는 그 값의 진단 하나만 받고 꼴을 모른다 | 4.2절 읽기 표의 글머리 |
+| 5. 아무것도 가리키지 않는 쌍둥이 키의 표 | 5.1절 원칙 3 |
+| 6. 키 `value`의 `twin-name-unknown`은 `value`가 남은 키일 때만 | 5.3절 표의 `value` 행 |
+| 7. 비면 `value-type`인 것은 `values`, `field`, `when`뿐이다 | 4.2절 "빈 값" |
+| 8. 겹침은 올바른 이름끼리만, 참조의 진단이 먼저다 | 5.3절 겹침의 글머리 |
+| 9. 이름이 아닌 `safe.verb`는 `name-invalid` 하나다 | 5.3절 겹침의 글머리 |
+| 10. 참거짓이 아닌 `per_channel`은 무엇이든 `not-supported-yet`이다 | 4.2절 뿌리 표 |
+| 11. 순서의 열쇠와 종류의 순서 | 5.4절 |
+| 12. `key-missing`의 문장에 빠진 키의 이름이 든다 | 5.2절 머리 |
+| 13. 모르는 변수 집합과 인자 집합에서의 식 | 4.4절 식의 글머리 |
+| 14. 해석기 오류의 갈래 | 4.4절 조건의 글머리 |
+| 15. `Registry::new`의 겹침은 맵의 순서에 기대지 않는다 | 7절 |

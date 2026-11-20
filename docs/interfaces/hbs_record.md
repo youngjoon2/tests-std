@@ -252,13 +252,13 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 | `connection_fault` | `EndReason::Fault(e)`이고 `e.kind`가 그 밖의 것: 연결을 끝낸 고장(줄 길이 넘침 `LineLimit`, LF 없이 끝남 `UnterminatedLine`, 수신 큐 넘침 `QueueFull` 같은 형식 위반이나 넘침) | `e`의 글 |
 | `owner_dropped` | `EndReason::OwnerDropped`: 호스트가 연결을 놓았다. 연결 모듈이 실행 내내 연결을 쥐므로 1단계 호스트에서는 닿지 않는다 | 없음 |
 | `input_closed` | `EndReason::InputClosed`: 받는 쪽(`serve_stdio`)의 끝이다. 호스트의 연결(`connect_device`)에는 오지 않는다 | 없음 |
-| `deadline` | 호스트 한도(`sim_reply`)가 지나도록 답이 없다. 시뮬레이터가 답하지 않으면 잃은 것이다(계획 3.12절 규칙 6) | 없음 |
+| `deadline` | 호스트 한도(`sim_reply`)가 지나도록 답이 없다. 시뮬레이터가 답하지 않으면 잃은 것이다(계획 3.12절 규칙 6). 쓰기 전의 `Closed` 거절에서 끝 이유가 그 한도 안에 오지 않은 때도 이것이다(아래 글머리) | 없음 |
 | `not_understood` | 실행을 이어 갈 수 없는 답: `sim.advance`의 오류 응답, 보낸 `to_ns`와 다른 값, 알아듣지 못한 답(시뮬레이터의 시계를 믿을 수 없다) | 받은 `result`나 `error` 멤버의 JSON 글 그대로 |
 | `transport` | 연결은 끝나지 않았는데 `hbs_rpc`가 요청을 쓰기 전에 거절했다(송신 큐가 가득 참 `QueueFull`, 대기 한도 `PendingLimit`, 번호 소진 `IdExhausted` 같은 보내기 전 오류) | 그 오류의 글 |
 | `unencodable` | 요청을 부호화할 수 없다(`hbs_wire`가 거절한 인자) | 거절의 글 |
 
 - 앞의 여섯은 `hbs_rpc::EndReason`의 갈래마다 하나다(`Fault`는 오류 종류로 셋). `EndReason`은 닫힌 열거이므로 호스트의 대응은 빠짐이 없다. 뒤의 넷은 호스트가 정하는 이유다.
-- 연결이 끝난 뒤 쓰려던 요청이 거절되면(`hbs_rpc`의 `Closed`) 자세한 것은 `transport`가 아니라 그 연결의 끝 이유(`Connection::end_reason()`)의 낱말이다.
+- 연결이 끝난 뒤 쓰려던 요청이 거절되면(`hbs_rpc`의 `Closed`) 자세한 것은 `transport`가 아니라 그 연결의 끝 이유의 낱말이다. 연결의 입력은 끝 이유가 저장되기 전에 닫힐 수 있으므로(어댑터가 나갔고 그 출력을 아직 끝까지 읽는 중), 호스트는 끝 이유를 연결의 종료 신호(`Connection::termination()`, `hbs_rpc.md`)로 호스트 한도(`sim_reply`)까지 기다린다. 그 안에 오지 않으면 자세한 것은 `deadline`이다: 한도가 답 없이 지났다. `transport`는 끝난 연결에 쓰지 않는다(`hbs_cli.md` 6.5절, 꾸러미 S1-R 판정의 honesty-2와 그 뒤의 판정).
 - 오류의 글(`e`의 글, `transport`의 `hbs_rpc` 오류 글, `unencodable`의 `hbs_wire` 거절 글)은 사람이 읽는 글이고 그 모양은 계약이 아니다. 낱말(`kind`)이 계약이다. `not_understood`의 `text`는 받은 원문 그대로다.
 
 ## 6. fold
