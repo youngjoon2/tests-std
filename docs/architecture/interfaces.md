@@ -53,8 +53,8 @@
 | 15 | 문법 부분집합, 조건 문법, 말뭉치 | `hbs_script` | `hbs_script.md` | 골격 병합 |
 | 16 | DUT 프로필과 시뮬레이션 모델 스키마의 부분집합 | `hbs_bench`, `hbs_files` | `hbs_bench.md` | 골격 병합 |
 | 17 | 쌍둥이가 든 `supply@1` 타입 파일 | `hbs_catalog`, `std` 팩 | `hbs_catalog.md` | 골격 병합 |
-| 18 | 프로토콜 묶음 A와 가상 시간 규약 | `hbs_wire` | `hbs_wire.md` | 골격 병합 |
-| 19 | 기록 핵심과 가릴 머리 필드 목록 | `hbs_record`, `hbs_run_store` | `hbs_record.md` | 골격 병합 |
+| 18 | 프로토콜 묶음 A와 가상 시간 규약 | `hbs_wire` | `hbs_wire.md` | 동결(2026-11-21, 1단계 끝) |
+| 19 | 기록 핵심과 가릴 머리 필드 목록 | `hbs_record`, `hbs_run_store` | `hbs_record.md` | 동결(2026-11-21, 1단계 끝) |
 | 20 | 장비용 `hbs_rpc`: 서버 루프, 기한 있는 대기, 한도 있는 회수, 우선순위 칸, 스레드 모델 | `hbs_rpc` | `hbs_rpc.md`(계약 10을 넓힌다) | 골격 병합 |
 | 21 | 입력 전달 규칙: 실행은 저장된 파일의 경로와 다이제스트로 받는다 | `hbs_cli`, `hbs_engine` | `hbs_cli.md` | 골격 병합 |
 | 43 | 계획 IR의 부분집합 | `hbs_plan` | `hbs_plan.md` | 골격 병합 |
