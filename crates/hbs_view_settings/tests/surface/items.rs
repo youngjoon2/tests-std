@@ -1,0 +1,302 @@
+//! The categories and the items (S2-CG plan 7.3 items 1 and 2): copy tests and evidence
+//! tests against `ux.md` 11 and the table of `quality-rules.md` 2.
+
+use super::{QUALITY, QUALITY_2, UX, UX_11};
+use crate::support::{SpecTable, code_spans, section, spec_table};
+use hbs_view_settings::{
+    SETTINGS_CATEGORIES, SETTINGS_ITEMS, SETTINGS_NEXT_AGENT, SettingsCategory, SettingsControl,
+    settings_item,
+};
+use hbs_workspace::{
+    CONTENT_FONT_DEFAULT, SETTING_KEYS, SettingKey, THEME_MODE_DEFAULT, THEME_MODE_WORDS,
+    UI_FONT_DEFAULT,
+};
+use std::collections::HashSet;
+
+const CODEX_NOTE: &str = "Codex의 node.exe, 진입 파일, CLI 가운데 하나라도 비었거나 그 자리에 없으면 Codex를 쓸 수 없다. 다른 경로로 대신하지 않는다.";
+
+/// The hand-written copy of `SETTINGS_ITEMS`: key, category, control, label, note.
+fn expected_items() -> [(
+    SettingKey,
+    SettingsCategory,
+    SettingsControl,
+    &'static str,
+    &'static str,
+); 8] {
+    use SettingsCategory::{Agents, Appearance};
+    use SettingsControl::{FontSize, Mode, Path};
+    [
+        (
+            SettingKey::ThemeMode,
+            Appearance,
+            Mode,
+            "테마 모드",
+            "비었으면 system: OS의 밝기 모드를 따른다.",
+        ),
+        (
+            SettingKey::UiFontSize,
+            Appearance,
+            FontSize,
+            "UI 글꼴 크기",
+            "비었으면 16. 간격도 이 크기에 비례한다.",
+        ),
+        (
+            SettingKey::ContentFontSize,
+            Appearance,
+            FontSize,
+            "내용 글꼴 크기",
+            "비었으면 15.",
+        ),
+        (
+            SettingKey::ClaudePath,
+            Agents,
+            Path,
+            "Claude의 실행 파일 경로",
+            "비었으면 Claude를 쓸 수 없다. PATH를 탐색하지 않는다.",
+        ),
+        (
+            SettingKey::CodexNodePath,
+            Agents,
+            Path,
+            "Codex의 node.exe 경로",
+            CODEX_NOTE,
+        ),
+        (
+            SettingKey::CodexEntryPath,
+            Agents,
+            Path,
+            "Codex의 진입 파일(.js) 경로",
+            CODEX_NOTE,
+        ),
+        (
+            SettingKey::CodexCliPath,
+            Agents,
+            Path,
+            "Codex의 CLI 실행 파일 경로",
+            CODEX_NOTE,
+        ),
+        (
+            SettingKey::CopilotPath,
+            Agents,
+            Path,
+            "Copilot의 실행 파일 경로",
+            "비었으면 Copilot을 쓸 수 없다. PATH를 탐색하지 않는다.",
+        ),
+    ]
+}
+
+/// The row number of `key` in `quality-rules.md` 2, as `SETTING_KEYS` gives it.
+fn row_of(key: SettingKey) -> u8 {
+    SETTING_KEYS
+        .iter()
+        .find(|(each, _, _)| *each == key)
+        .map(|(_, _, row)| *row)
+        .unwrap()
+}
+
+/// The cell of row `row` in the column `column` of the settings table, following a cell that
+/// reads "N와 같다" or "N과 같다" to the same column of row N.
+fn st_cell(table: &SpecTable, row: u8, column: &str) -> String {
+    let at = table
+        .header
+        .iter()
+        .position(|cell| cell == column)
+        .unwrap_or_else(|| panic!("no column {column:?}"));
+    let cells = table
+        .rows
+        .iter()
+        .find(|cells| cells[0] == row.to_string())
+        .unwrap_or_else(|| panic!("no row {row}"));
+    let cell = &cells[at];
+    let same_as = cell
+        .strip_suffix("와 같다")
+        .or_else(|| cell.strip_suffix("과 같다"))
+        .and_then(|number| number.parse::<u8>().ok());
+    match same_as {
+        Some(other) => st_cell(table, other, column),
+        None => cell.clone(),
+    }
+}
+
+fn settings_table() -> SpecTable {
+    let table = spec_table(QUALITY, QUALITY_2).unwrap();
+    assert_eq!(table.header, ["#", "설정", "값", "비었을 때", "적용"]);
+    table
+}
+
+#[test]
+fn the_categories_equal_their_hand_written_copy_and_the_words_of_ux_11() {
+    assert_eq!(
+        SETTINGS_CATEGORIES,
+        [
+            (SettingsCategory::Appearance, "모양"),
+            (SettingsCategory::Agents, "에이전트")
+        ]
+    );
+    let screen = section(UX, UX_11);
+    for (_, word) in SETTINGS_CATEGORIES {
+        assert!(screen.contains(&format!("\"{word}\"(")), "{word}");
+    }
+}
+
+#[test]
+fn the_items_equal_their_hand_written_copy() {
+    let items: Vec<_> = SETTINGS_ITEMS
+        .iter()
+        .map(|item| (item.key, item.category, item.control, item.label, item.note))
+        .collect();
+    assert_eq!(items, expected_items());
+}
+
+#[test]
+fn every_setting_has_one_item_with_the_control_of_its_kind() {
+    let keys: HashSet<_> = SETTINGS_ITEMS.iter().map(|item| item.key).collect();
+    assert_eq!(keys.len(), SETTING_KEYS.len());
+    for (key, _, _) in SETTING_KEYS {
+        let item = settings_item(key);
+        assert_eq!(item.key, key);
+        let (category, control) = match key {
+            SettingKey::ThemeMode => (SettingsCategory::Appearance, SettingsControl::Mode),
+            SettingKey::UiFontSize | SettingKey::ContentFontSize => {
+                (SettingsCategory::Appearance, SettingsControl::FontSize)
+            }
+            _ => (SettingsCategory::Agents, SettingsControl::Path),
+        };
+        assert_eq!(
+            (item.category, item.control),
+            (category, control),
+            "{key:?}"
+        );
+        assert_eq!(
+            key.is_path(),
+            item.control == SettingsControl::Path,
+            "{key:?}"
+        );
+    }
+    // The categories are contiguous, in the order of `SETTINGS_CATEGORIES`.
+    let order: Vec<_> = SETTINGS_ITEMS.iter().map(|item| item.category).collect();
+    let first_agent = order
+        .iter()
+        .position(|category| *category == SettingsCategory::Agents)
+        .unwrap();
+    assert!(
+        order[..first_agent]
+            .iter()
+            .all(|category| *category == SettingsCategory::Appearance)
+    );
+    assert!(
+        order[first_agent..]
+            .iter()
+            .all(|category| *category == SettingsCategory::Agents)
+    );
+}
+
+#[test]
+fn the_items_are_in_the_order_ux_11_lists_them() {
+    let screen = section(UX, UX_11);
+    let line = screen
+        .lines()
+        .find(|line| line.contains("범주는 \"모양\"("))
+        .unwrap();
+    // "모양"(테마 모드, UI 글꼴 크기, 내용 글꼴 크기)
+    let appearance = line
+        .split_once("\"모양\"(")
+        .and_then(|(_, rest)| rest.split_once(')'))
+        .map(|(inside, _)| inside)
+        .unwrap();
+    let labels: Vec<_> = SETTINGS_ITEMS
+        .iter()
+        .filter(|item| item.category == SettingsCategory::Appearance)
+        .map(|item| item.label)
+        .collect();
+    assert_eq!(appearance, labels.join(", "));
+    // "에이전트"(경로 다섯: Claude, Codex의 `node.exe`·진입 파일·CLI, Copilot)
+    let agents = line
+        .split_once("\"에이전트\"(")
+        .map(|(_, rest)| rest)
+        .unwrap();
+    let words = ["Claude", "node.exe", "진입 파일", "CLI", "Copilot"];
+    let places: Vec<_> = words
+        .iter()
+        .map(|word| agents.find(word).unwrap())
+        .collect();
+    assert!(
+        places.windows(2).all(|pair| pair[0] < pair[1]),
+        "{places:?}"
+    );
+    let agent_items: Vec<_> = SETTINGS_ITEMS
+        .iter()
+        .filter(|item| item.category == SettingsCategory::Agents)
+        .collect();
+    assert_eq!(agent_items.len(), words.len());
+    for (item, word) in agent_items.iter().zip(words) {
+        assert!(item.label.contains(word), "{} / {word}", item.label);
+    }
+}
+
+#[test]
+fn every_label_is_the_setting_name_of_quality_rules_2() {
+    let table = settings_table();
+    for item in SETTINGS_ITEMS {
+        let name = st_cell(&table, row_of(item.key), "설정");
+        assert_eq!(item.label, name.replace('`', ""), "{:?}", item.key);
+    }
+}
+
+#[test]
+fn every_note_says_what_quality_rules_2_says_when_the_setting_is_empty() {
+    let table = settings_table();
+    for item in SETTINGS_ITEMS {
+        let row = row_of(item.key);
+        let empty = st_cell(&table, row, "비었을 때");
+        let applies = st_cell(&table, row, "적용");
+        let key = item.key;
+        if key.is_path() {
+            assert!(item.note.contains("쓸 수 없다"), "{key:?}");
+            assert!(empty.contains("쓸 수 없음"), "{key:?}");
+            for phrase in ["PATH를 탐색하지 않는다", "다른 경로로 대신하지 않는다"]
+            {
+                assert_eq!(
+                    item.note.contains(phrase),
+                    empty.contains(phrase),
+                    "{key:?}: {phrase}"
+                );
+            }
+            // The Codex rows name rows 3, 4 and 9 together: the note names the three paths.
+            if empty.contains("3·4·9") {
+                for word in ["node.exe", "진입 파일", "CLI"] {
+                    assert!(item.note.contains(word), "{key:?}: {word}");
+                }
+            }
+            // Every path setting applies from the next agent started: the note of the item.
+            assert!(
+                SETTINGS_NEXT_AGENT.starts_with(&applies),
+                "{key:?}: {applies}"
+            );
+            continue;
+        }
+        let default = match key {
+            SettingKey::ThemeMode => {
+                let (_, word) = THEME_MODE_WORDS
+                    .iter()
+                    .find(|(mode, _)| *mode == THEME_MODE_DEFAULT)
+                    .unwrap();
+                assert_eq!(code_spans(&empty).first(), Some(word));
+                word.to_string()
+            }
+            SettingKey::UiFontSize => UI_FONT_DEFAULT.to_string(),
+            SettingKey::ContentFontSize => CONTENT_FONT_DEFAULT.to_string(),
+            _ => unreachable!("{key:?} is a path"),
+        };
+        assert!(empty.replace('`', "").starts_with(&default), "{key:?}");
+        assert!(
+            item.note.starts_with(&format!("비었으면 {default}")),
+            "{key:?}"
+        );
+        // What the table says beyond the value, the note says too.
+        for phrase in ["OS의 밝기 모드를 따른다", "간격도 이 크기에 비례한다"] {
+            let said = empty.contains(phrase) || applies.contains(phrase);
+            assert_eq!(item.note.contains(phrase), said, "{key:?}: {phrase}");
+        }
+    }
+}

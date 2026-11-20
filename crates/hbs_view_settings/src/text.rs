@@ -1,0 +1,192 @@
+//! The fixed strings of the settings view and the pure functions that word a state (S2-CG
+//! plan G-3, 7.3; `ux.md` 3 and 11).
+//!
+//! Words that `ux.md` gives are taken as written; the others are this contract's starting
+//! values ([ours]; `hbs_view_settings.md`, "글"), on the owner's screen checklist 1. Nobody
+//! branches on these texts (ER-1): the frame records the kind of every line beside its text.
+
+use gpui::SharedString;
+use hbs_workspace::{
+    FolderError, IoFailure, PathReason, PathUse, SettingFault, SettingKey, THEME_MODE_WORDS,
+    WriteRefusal,
+};
+
+use crate::frame::{ItemLine, ItemLineKind};
+use crate::items::settings_item;
+
+/// The button of every item that resets its setting (`ux.md` 11).
+pub const SETTINGS_RESET: &str = "기본값으로";
+/// The button of the banner of a settings file that exists and cannot be used (`ux.md` 11).
+pub const SETTINGS_OPEN_FILE: &str = "설정 파일 열기";
+/// The button of the changed-on-disk banner (`ux.md` 11).
+pub const SETTINGS_RELOAD: &str = "다시 읽기";
+/// The changed-on-disk banner (`ux.md` 11).
+pub const SETTINGS_CHANGED_ON_DISK: &str = "디스크의 설정 파일이 바뀌었습니다";
+/// The heading of the list of keys this version does not know (`ux.md` 11).
+pub const SETTINGS_UNKNOWN_HEADING: &str = "이 버전이 모르는 설정";
+/// The note of every path item (`ux.md` 11; `quality-rules.md` 2, column "적용").
+pub const SETTINGS_NEXT_AGENT: &str = "다음에 띄우는 에이전트부터 적용";
+/// The message while the file was not read yet and while a path was not checked yet
+/// (`ux.md` 3 and 11). A message, never "none".
+pub const SETTINGS_PENDING: &str = "찾는 중";
+/// The word of an item whose write runs or waits (`ux.md` 3; S2-CG plan 7.3 item 3).
+pub const SETTINGS_WRITING: &str = "저장 중";
+/// The reason of every control while the file cannot be used: `쓸 수 없음(설정 파일 오류)`
+/// (`ux.md` 11).
+pub const SETTINGS_FILE_ERROR: &str = "설정 파일 오류";
+/// The line of an invalid appearance value: the default is drawn (S2-CG plan 7.3 item 5).
+pub const SETTINGS_DRAWN_WITH_DEFAULT: &str = "기본값으로 그리는 중";
+/// The search field's placeholder [ours].
+pub const SETTINGS_SEARCH_PLACEHOLDER: &str = "설정 찾기";
+/// The message when no item matches the query [ours, after the palette's
+/// `일치하는 명령 없음`].
+pub const SETTINGS_NO_MATCH: &str = "일치하는 설정 없음";
+/// The minus button of a font size [ours: the kit has a `minus` icon and no `plus` icon, so
+/// both are text buttons].
+pub const SETTINGS_STEP_DOWN: &str = "-";
+/// The plus button of a font size [ours].
+pub const SETTINGS_STEP_UP: &str = "+";
+/// The reason of the minus button at the smallest size, in `쓸 수 없음(이유)` [ours].
+pub const SETTINGS_SIZE_SMALLEST: &str = "가장 작은 크기";
+/// The reason of the plus button at the largest size, in `쓸 수 없음(이유)` [ours].
+pub const SETTINGS_SIZE_LARGEST: &str = "가장 큰 크기";
+
+/// `쓸 수 없음(reason)`, the fixed phrase of `ux.md` 3 for whatever cannot be used now.
+pub fn unavailable(reason: &str) -> String {
+    format!("쓸 수 없음({reason})")
+}
+
+/// Why a value is not a value of its setting [ours]: `값의 종류가 맞지 않음`,
+/// `{min}~{max} 밖`, `system, light, dark 가운데 하나가 아님` (the words of
+/// `THEME_MODE_WORDS`), `절대 경로가 아님`.
+pub fn fault_text(fault: &SettingFault) -> String {
+    match fault {
+        SettingFault::WrongType => "값의 종류가 맞지 않음".to_owned(),
+        SettingFault::OutOfRange { min, max } => format!("{min}~{max} 밖"),
+        SettingFault::UnknownWord => {
+            let words: Vec<&str> = THEME_MODE_WORDS.iter().map(|(_, word)| *word).collect();
+            format!("{} 가운데 하나가 아님", words.join(", "))
+        }
+        SettingFault::NotAbsolutePath => "절대 경로가 아님".to_owned(),
+    }
+}
+
+/// The line of a value the file holds and the setting does not take [ours]:
+/// `잘못된 값 {raw}: {reason}`. `raw` is the value as written in the file, quotes included.
+pub fn invalid_text(raw: &str, fault: &SettingFault) -> String {
+    format!("잘못된 값 {raw}: {}", fault_text(fault))
+}
+
+/// Why the view or the workspace did not take a value the user typed or chose. The typed text
+/// stays in the field and nothing is written (S2-CG plan 7.3 item 3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FieldRefusal {
+    /// The text is not a value of the setting: the view finds `WrongType` itself (a size field
+    /// that holds no whole number, a mode that is not one of the three words); the workspace
+    /// answers the others.
+    Invalid(SettingFault),
+    /// The workspace answered that the file cannot be used.
+    FileNotUsable,
+    /// An answer the view has no row for, with its spelling (FB-2).
+    Other(SharedString),
+}
+
+/// The line of a refused value [ours]: `받지 않는 값: {reason}`. The reason is
+/// [`fault_text`], [`SETTINGS_FILE_ERROR`], or `이 버전이 모르는 값 {spelling}` (`ux.md` 3).
+pub fn refused_text(refusal: &FieldRefusal) -> String {
+    let reason = match refusal {
+        FieldRefusal::Invalid(fault) => fault_text(fault),
+        FieldRefusal::FileNotUsable => SETTINGS_FILE_ERROR.to_owned(),
+        FieldRefusal::Other(spelling) => format!("이 버전이 모르는 값 {spelling}"),
+    };
+    format!("받지 않는 값: {reason}")
+}
+
+/// The reason of a path that cannot be used: `비었음` and `설정 오류` (`ux.md` 11), `파일 없음`,
+/// `파일이 아님`, `확인하지 못함: {system's text}` [ours].
+pub fn path_reason_text(reason: &PathReason) -> String {
+    match reason {
+        PathReason::Empty => "비었음".to_owned(),
+        PathReason::Missing => "파일 없음".to_owned(),
+        PathReason::NotAFile => "파일이 아님".to_owned(),
+        PathReason::Io(failure) => format!("확인하지 못함: {}", failure.message),
+        PathReason::SettingError => "설정 오류".to_owned(),
+    }
+}
+
+/// The line a path's use adds to its item: `찾는 중` while it was not checked,
+/// `쓸 수 없음(이유)` when it cannot be used, nothing when it can or the key is no path.
+pub fn path_use_line(path: &PathUse) -> Option<ItemLine> {
+    match path {
+        PathUse::NotAPathKey | PathUse::Usable => None,
+        PathUse::NotChecked => Some(ItemLine::new(ItemLineKind::PathChecking, SETTINGS_PENDING)),
+        PathUse::Unavailable(reason) => Some(ItemLine::new(
+            ItemLineKind::PathUnavailable,
+            unavailable(&path_reason_text(reason)),
+        )),
+    }
+}
+
+/// The cause of a write that did not store its key: the system's text, or
+/// `디스크의 설정 파일이 바뀜` [ours]; a cause this version has no row for is
+/// `이 버전이 모르는 값 {spelling}` (FB-2).
+pub fn refusal_text(refusal: &WriteRefusal) -> String {
+    match refusal {
+        WriteRefusal::Io(failure) => failure.message.clone(),
+        WriteRefusal::ChangedOnDisk => "디스크의 설정 파일이 바뀜".to_owned(),
+        other => format!("이 버전이 모르는 값 {other:?}"),
+    }
+}
+
+/// The message of a key that was not stored: `저장하지 못함: {원인}` (`ux.md` 11).
+pub fn not_stored_text(refusal: &WriteRefusal) -> String {
+    format!("저장하지 못함: {}", refusal_text(refusal))
+}
+
+/// The banner of a broken file: `설정 파일 오류`, and with the line and column of the fault
+/// (one-based, from the excerpt rule of contract 23 that `hbs_workspace` row a2 adds)
+/// `설정 파일 오류: {line}줄 {column}칸` [ours].
+pub fn broken_text(position: Option<(u32, u32)>) -> String {
+    match position {
+        None => SETTINGS_FILE_ERROR.to_owned(),
+        Some((line, column)) => format!("{SETTINGS_FILE_ERROR}: {line}줄 {column}칸"),
+    }
+}
+
+/// The banner of a file that exists and could not be read [ours]:
+/// `설정 파일을 읽지 못함: {system's text}`.
+pub fn unreadable_text(failure: &IoFailure) -> String {
+    format!("설정 파일을 읽지 못함: {}", failure.message)
+}
+
+/// The banner of a file over the size limit [ours]:
+/// `설정 파일이 너무 큼: {size}바이트, 한도 {limit}바이트`.
+pub fn too_large_text(size: u64, limit: u64) -> String {
+    format!("설정 파일이 너무 큼: {size}바이트, 한도 {limit}바이트")
+}
+
+/// The banner when the app folders are not known: `설정 폴더를 알 수 없음` (`ux.md` 11) with
+/// `시스템 오류 {code}` [ours]; a cause this version has no row for is
+/// `이 버전이 모르는 값 {spelling}` (FB-2).
+pub fn no_folder_text(error: &FolderError) -> String {
+    match error {
+        FolderError::Unavailable { os_code } => {
+            format!("설정 폴더를 알 수 없음: 시스템 오류 {os_code}")
+        }
+        other => format!("설정 폴더를 알 수 없음: 이 버전이 모르는 값 {other:?}"),
+    }
+}
+
+/// The banner of the invalid values of a file [ours, after the assembly's status item
+/// `잘못된 설정: {키}`]: `잘못된 설정: {label}, {label}`, the labels of the items of `keys` in
+/// the order given.
+pub fn invalid_banner_text(keys: &[SettingKey]) -> String {
+    let labels: Vec<&str> = keys.iter().map(|key| settings_item(*key).label).collect();
+    format!("잘못된 설정: {}", labels.join(", "))
+}
+
+/// A row of the list `이 버전이 모르는 설정` [ours]: `{key} = {raw}`, the key and the value as
+/// written in the file.
+pub fn unknown_row_text(key: &str, raw: &str) -> String {
+    format!("{key} = {raw}")
+}
