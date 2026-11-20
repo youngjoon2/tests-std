@@ -10,6 +10,10 @@
 //!
 //! The text, the undo store and the search are the gallery's own, written for this page:
 //! the gallery does not call the kit's fixtures. Nothing is saved.
+//
+// The windowless test pattern follows https://github.com/zed-industries/zed,
+// e8bc16acee5ae1937600d571d441c4b5d7b0d288, crates/gpui/src/app/test_context.rs
+// (Apache-2.0), as `main.rs` does. See ../../NOTICE.md.
 
 use gpui::{AnyView, App, Context, Entity, SharedString, Window, div, prelude::*, px};
 use hbs_ui::{
@@ -443,7 +447,10 @@ impl EditorHost for GalleryStore {
 
 #[cfg(test)]
 // The event tests of this page: in-memory frames only, no native window is opened.
-#[allow(clippy::unwrap_used)]
+#[allow(
+    clippy::unwrap_used,
+    reason = "test setup and assertions unwrap on purpose: a value that is not there fails the test"
+)]
 mod tests {
     use super::*;
     use gpui::{EntityInputHandler, Focusable, TestAppContext, VisualTestContext};

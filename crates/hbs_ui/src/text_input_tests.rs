@@ -2,7 +2,11 @@
 // e8bc16acee5ae1937600d571d441c4b5d7b0d288, crates/gpui/src/{window.rs,app/test_context.rs}
 // (Apache-2.0), via task/T004-ime-input, 83c7f252988538014955ff788bc7954438a1b53b,
 // spikes/ime/src/input_tests.rs. See ../NOTICE.md. No real OS input/clipboard/window.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "test setup and assertions fail loudly on purpose, also in helpers outside #[test] functions"
+)]
 use super::*;
 use crate::{FocusRegion, focus_scope, install_text_input_keymap, metrics::FontSize};
 use gpui::{

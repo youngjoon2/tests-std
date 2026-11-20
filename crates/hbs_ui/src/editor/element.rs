@@ -588,8 +588,10 @@ impl Element for EditorElement {
             let viewport = editor.scroll.bounds();
             editor.view.laid_out = size;
             if viewport.size.width <= px(0.) || viewport.size.height <= px(0.) {
-                // No viewport yet: nothing to paint; draw again when there is one.
-                editor.redraw_later(cx);
+                // Nothing to paint. The scroll parent set these bounds in this frame's
+                // prepaint, before this element's, so a next frame would find the same zero
+                // until the layout, the text or the state changes, and each of those brings
+                // its own frame. Asking for one here would redraw on every frame (PF-4).
                 return None;
             }
             Some(editor.prepare(viewport, window, cx))

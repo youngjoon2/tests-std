@@ -2,7 +2,11 @@
 // e8bc16acee5ae1937600d571d441c4b5d7b0d288, crates/gpui/src/{window.rs,app/test_context.rs}
 // (Apache-2.0), via this kit's menu and text_input_tests. See ../NOTICE.md.
 // Only the test platform receives input; no native window, input or clipboard is used.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "test setup and assertions fail loudly on purpose, also in helpers outside #[test] functions"
+)]
 
 use super::*;
 use crate::{

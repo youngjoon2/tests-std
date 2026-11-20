@@ -3,7 +3,10 @@
 // crates/gpui/src/{app/test_context.rs,window.rs} (Apache-2.0). See ../NOTICE.md.
 // Expected geometry is calculated here from T071 decisions 2, 4, 5, not from
 // the product's geometry helper. No native windows, OS input, or sleeps.
-#![allow(clippy::expect_used)]
+#![allow(
+    clippy::expect_used,
+    reason = "test setup and assertions fail loudly on purpose, with the expectation as the message"
+)]
 
 use super::*;
 use crate::{

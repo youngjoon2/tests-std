@@ -2,6 +2,10 @@
 //! table test): `utf16_reject_cases()` against `TextInput` and the editor, the handover of a
 //! composition between the editor and a find field, candidate bounds, keys and paste during a
 //! composition.
+//
+// The windowless test pattern follows https://github.com/zed-industries/zed,
+// e8bc16acee5ae1937600d571d441c4b5d7b0d288, crates/gpui/src/{app/test_context.rs,window.rs}
+// (Apache-2.0), as `../support/mod.rs` does. See ../../NOTICE.md.
 
 use super::{Editor, lines};
 use crate::support::Harness;

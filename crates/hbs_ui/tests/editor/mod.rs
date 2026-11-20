@@ -4,10 +4,14 @@
 //! - `cases`: every entry of `fixtures::cases::editor_cases()` replayed as its module
 //!   documentation says.
 //! - `frame`: the frame record over a 50 000-line source, the drawing rules of 46.12, fonts
-//!   and themes, the scroll bars on both axes.
+//!   and themes, the scroll bars on both axes, no frame asked for at a zero-height viewport.
 //! - `keys`: the two key tables row by row, keys outside them, the key protection.
 //! - `ime`: the one input core table, the composition cases of decision A2.
 //! - `find`: the answers the case table leaves to this package (`TooManyMatches`, late ones).
+//
+// The windowless test pattern follows https://github.com/zed-industries/zed,
+// e8bc16acee5ae1937600d571d441c4b5d7b0d288, crates/gpui/src/{app/test_context.rs,window.rs}
+// (Apache-2.0), as `../support/mod.rs` does. See ../../NOTICE.md.
 
 mod cases;
 mod find;

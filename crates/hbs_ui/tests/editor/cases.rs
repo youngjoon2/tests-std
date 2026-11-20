@@ -1,5 +1,9 @@
 //! `editor_cases()` replayed against the widget with the recording host, as the module
 //! documentation of `hbs_ui::fixtures::cases` says (acceptance 1).
+//
+// The windowless test pattern follows https://github.com/zed-industries/zed,
+// e8bc16acee5ae1937600d571d441c4b5d7b0d288, crates/gpui/src/{app/test_context.rs,window.rs}
+// (Apache-2.0), as `../support/mod.rs` does. See ../../NOTICE.md.
 
 use super::{Editor, source_bytes};
 use gpui::{Modifiers, TestAppContext};

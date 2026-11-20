@@ -349,7 +349,10 @@ fn utf16_to_byte(text: &str, requested: usize) -> Result<usize, InputError> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(
+    clippy::unwrap_used,
+    reason = "test assertions unwrap on purpose: a value that is not there fails the test"
+)]
 mod tests {
     use super::*;
 

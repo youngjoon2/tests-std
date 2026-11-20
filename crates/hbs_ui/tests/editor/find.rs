@@ -1,6 +1,10 @@
 //! Find answers the case table leaves to this package (`hbs_ui.md` 46.23, "사례로 적지 않은
 //! 것"): `TooManyMatches`, a late answer, an answer after the bar closed, and the bar's
 //! buttons with the reason of a button that cannot act.
+//
+// The windowless test pattern follows https://github.com/zed-industries/zed,
+// e8bc16acee5ae1937600d571d441c4b5d7b0d288, crates/gpui/src/{app/test_context.rs,window.rs}
+// (Apache-2.0), as `../support/mod.rs` does. See ../../NOTICE.md.
 
 use super::{Editor, lines};
 use gpui::{Modifiers, TestAppContext};
