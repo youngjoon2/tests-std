@@ -1,0 +1,23 @@
+# S2-CG decisions (lead, 2026-11-21)
+
+Answers to the open decisions of `plan.md` section 11 (G lane, stage 2). Where this file and the plan differ, this file is right. See also `packages\S2-C\decisions.md` (the N lane answers, which this lane follows where the two meet).
+
+## 1. Accepted as recommended
+
+OD-1 (a), OD-3 (closed: `hbs_plan::complete`), OD-4 (a), OD-5 (a), OD-6 (a), OD-7 (a), OD-8 (a), OD-9 (a, with N OD-35), OD-10 (a, LF), OD-11 (a), OD-12 (b), OD-13 (a), OD-14 (a), OD-15 (a), OD-16 (a), OD-17 (a, if check 3 holds), OD-18 (a), OD-19 (a), OD-20 (a, stages 2 and 3, with the stage-4 note), OD-21 (a), OD-22 (a), OD-23 (a), OD-24 (a), OD-25 (a), OD-26 (a), OD-27 (a), OD-28 (a), OD-29 (a), OD-30 (a), OD-31 (closed: `hbs_script::tokens`), OD-32 (a), OD-33 (a), OD-34 (a), OD-36 (closed), OD-37 (a), OD-38 (a), OD-42 (a), OD-43 (a), OD-44 (a), OD-45 (a, with N OD-70).
+
+## 2. Decided differently or with a condition
+
+- **OD-2 (numbers).** 48 = `hbs_shell` stage 2, 49 = the first runnable app (`hbs_view_explorer`, `hbs_view_settings`, `hbstudio`). The N lane's command-line and host contract is 50.
+- **OD-35 and OD-39 (packs that are not enabled).** Follow N OD-4 (b): a pack without code contributes its declarations whatever its state, and every G surface that shows such a declaration shows the pack's state; a pack with code contributes nothing and the editor shows its registry problem. The fixed phrase for "not enabled" is `허용 안 됨` (added to `ux.md` 3 by the stage-2 document package).
+- **OD-40 (severity words).** (a): a new axis "진단" in `ux.md` 3 with `문제`, `경고`, `힌트`, and the phrase `풀리지 않음` for unresolved. `오류` stays the verdict word only.
+- **OD-41 (profile of a `duts` name).** N OD-69 (a): `<name>.dut.toml` in the folder of the run's profile, read with its `extends` chain, through one `hbs_files` function that the command line and the workspace both call.
+- **OD-46.** Decided from S2-CGa row 1's measurement before row 2 merges: (a) if the foreground check stays under 1 ms at 50 000 rows, else (b).
+
+## 3. `ux.md` 3 additions (stage-2 document package)
+
+`허용 안 됨` (pack state), the axis "진단": `문제` / `경고` / `힌트`, `풀리지 않음`, and the explorer and analysis messages `찾는 중`, `저장된 내용 기준`, `태그를 읽지 못함` as messages (not state words) where the plan uses them. Each with its source (this file, the plan section).
+
+## 4. Owner
+
+Nothing blocks. The trust wording (OD-39 with N OD-4) is recorded by ADR 0028 and the owner is informed. The Hangul font stays the owner's after screen checklist 1 (licence). The owner starts the app; agents do not.

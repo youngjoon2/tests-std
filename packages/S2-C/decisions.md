@@ -1,0 +1,23 @@
+# S2-C decisions (lead, 2026-11-21)
+
+Answers to the open decisions of `plan.md` section 10 (N lane, stage 2). Where this file and the plan differ, this file is right. The plan was written against main `b91c248`; Step 0 of the plan (re-check the `hbs_cli` pins and the adaptation lists) runs on the base of the first contract package, which is main after S1-15, S1-D3, S1-F2, the stage-wide review fixes and the bundle-A freeze.
+
+## 1. Accepted as recommended
+
+OD-1 (a), OD-2 (a), OD-3 (a), OD-5 (a, simulated target only; the guard rules are contract text with process-free cases), OD-6 (a), OD-8 (a), OD-9 (a), OD-10 to OD-19 as recommended, OD-20 (b), OD-21 to OD-33 as recommended, OD-34 (a), OD-35 (a), OD-36 (a), OD-37 (a, named still open), OD-38 as listed, OD-39, OD-40 (a), OD-41 (a) and (i), OD-42 (a), OD-43 as listed, OD-44 (c, still open), OD-45 as listed, OD-46 (a, a precondition of the stage-3 gate), OD-47 (a), OD-48 (b), OD-49 (a), OD-50 as listed, OD-51 (a), OD-52 (a), OD-53 (a), OD-54 (a), OD-55 (a), OD-56 (a, the risk is named at the freeze of bundle B), OD-57 as listed, OD-58 as listed, OD-59 (b, still open), OD-60 (a), OD-61 (the cut of 7.2), OD-62 (a: user pack place not read in stage 2), OD-63 (a), OD-64 (a), OD-65 (a), OD-66 (a), OD-67 (a), OD-68 (b), OD-69 (a), OD-70 (a), OD-71 (a).
+
+## 2. Decided differently or with a condition
+
+- **OD-4 (packs that are not enabled).** (b): in stage 2 a pack whose manifest declares no `run` anywhere contributes its listed files (types, units, group commands) to the catalogue, the static check and a simulated run, whatever its state; the state is carried in the header and shown. A pack with code contributes nothing and is one registry problem with the reason. The design-6.9 sentence "허용된 팩 가운데 …" becomes "쓸 수 있는 팩 가운데 …" and design 4 gains the stage-2 reading; both by ADR 0028. This is a lead decision (design wording, simulated runs only, no code of a pack runs); the owner is informed, not asked. The G lane follows this answer (S2-CG OD-35, OD-39).
+- **OD-7 (contract numbers).** 48 is the shell's stage-2 contract and 49 the first runnable app (the G plan's working numbers stay). The command-line and host contract of this plan is **50**. Every brief and document uses these numbers.
+- **OD-9.** The rule "a frozen bundle's messages and lines do not change; a later bundle adds methods, lines and optional members; the table argument of the line functions is Rust surface, not bytes" goes into `interfaces.md` 5 by the stage-2 document package and into ADR 0028.
+
+## 3. Owner
+
+- **O1.** The type set is fixed when contract 24 (row d2) merges. Default: five types (supply, relay, debugger, console, can). The lead tells the owner before row d2 starts; the answer only changes the set if the owner asks for another one.
+- Nothing else in this plan needs the owner.
+
+## 4. Follow-ups the lead takes before the first contract package
+
+- ADR 0028 (stage-2 contract decisions): OD-4 and 6.9 wording, OD-6 (amends ADR 0027 C4), OD-9, OD-62 (staged delivery of the user pack place), OD-67 (narrows design 7), OD-2 and OD-68 and OD-63 (design 14), design 12's stage-2 table (OD-60, the G plan's OD-1), the new contract numbers 48 to 50.
+- A stage-2 document package before the contracts: design 4, 6.9, 7, 12, 14 by ADR 0028; `ux.md` 3 new words (see S2-CG decisions); `interfaces.md` rows 48 to 50 and section 5; the Zed reference sections of the G plan 12 item 1.
