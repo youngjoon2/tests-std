@@ -1,12 +1,79 @@
 //! Helpers of the tests: reading a script back from its document, and the byte facts of a
 //! corpus text. Nothing here is the code under test.
 
-use hbs_schema::Spanned;
+use hbs_schema::{Name, Spanned};
 use hbs_script::{Condition, ConditionTest, Node, NodeKind, Operand, Script, ValueExpr};
-use hbs_text::{ByteRange, TextDocument};
+use hbs_text::{ByteRange, Line, TextDocument};
 
 pub fn range(start: usize, end: usize) -> ByteRange {
     ByteRange { start, end }
+}
+
+/// The range moved later by `by` bytes.
+pub fn moved(range: ByteRange, by: usize) -> ByteRange {
+    ByteRange {
+        start: range.start + by,
+        end: range.end + by,
+    }
+}
+
+/// The condition with every range in it moved later by `by` bytes: a condition read from a
+/// string, placed where that string stands in a document.
+pub fn moved_condition(condition: &Condition, by: usize) -> Condition {
+    fn name(name: &Spanned<Name>, by: usize) -> Spanned<Name> {
+        Spanned {
+            value: name.value.clone(),
+            range: moved(name.range, by),
+        }
+    }
+    fn value(value: &Spanned<ValueExpr>, by: usize) -> Spanned<ValueExpr> {
+        let moved_value = match &value.value {
+            ValueExpr::Quantity { number, unit } => ValueExpr::Quantity {
+                number: *number,
+                unit: Spanned {
+                    value: unit.value.clone(),
+                    range: moved(unit.range, by),
+                },
+            },
+            other => other.clone(),
+        };
+        Spanned {
+            value: moved_value,
+            range: moved(value.range, by),
+        }
+    }
+    let left = match &condition.left {
+        Operand::Reading {
+            role,
+            reading,
+            field,
+        } => Operand::Reading {
+            role: name(role, by),
+            reading: name(reading, by),
+            field: field.as_ref().map(|field| name(field, by)),
+        },
+        Operand::Bare(bare) => Operand::Bare(name(bare, by)),
+        other => panic!("an operand this helper does not know: {other:?}"),
+    };
+    let test = match &condition.test {
+        ConditionTest::Compare { op, value: right } => ConditionTest::Compare {
+            op: Spanned {
+                value: op.value,
+                range: moved(op.range, by),
+            },
+            value: value(right, by),
+        },
+        ConditionTest::InRange { low, high } => ConditionTest::InRange {
+            low: value(low, by),
+            high: value(high, by),
+        },
+        other => panic!("a test this helper does not know: {other:?}"),
+    };
+    Condition {
+        range: moved(condition.range, by),
+        left,
+        test,
+    }
 }
 
 /// The lines of a text, cut after each line feed, without the line feed. A carriage return
@@ -34,10 +101,14 @@ pub fn nodes(script: &Script) -> Vec<&Node> {
 
 /// The 1-based number of the line of a node.
 pub fn line_number(document: &TextDocument, node: &Node) -> usize {
+    line_of(document, node).number
+}
+
+/// The line of a node.
+pub fn line_of<'d>(document: &'d TextDocument, node: &Node) -> &'d Line {
     document
         .line(node.line)
         .unwrap_or_else(|| panic!("the document has no line with the id of {node:?}"))
-        .number
 }
 
 /// The 1-based numbers of the lines that are neither blank nor only a comment: after the

@@ -1,9 +1,10 @@
 //! The `.hbt` syntax without command knowledge, and the condition grammar (contract 15).
 //!
-//! The description document is `docs/interfaces/hbs_script.md`. This is the contract skeleton:
-//! the node types, the condition types and the spelling table of the diagnostic kinds are
-//! real. The two bodies that read text, [`parse`] and [`parse_condition`], answer with one
-//! diagnostic of the stage kind until the stage-1 implementation package fills them.
+//! The description document is `docs/interfaces/hbs_script.md`. [`parse`] reads a document
+//! line by line into nodes: every line that is neither blank nor a comment is one node, typed
+//! when it is a form of the stage-1 subset, and kept as it is with its one diagnostic when it
+//! is not. [`parse_condition`] reads one condition; the `.hbt` lines `expect` and `always`
+//! are read by the same grammar.
 //!
 //! This crate asks nothing about what a verb, a reading or a type declares. A typed node says
 //! what a line is by its text alone; whether it can run is the plan's question.
@@ -12,6 +13,8 @@ mod condition;
 mod kind;
 mod node;
 mod parse;
+mod scan;
+mod value;
 
 #[cfg(feature = "fixtures")]
 pub mod fixtures;

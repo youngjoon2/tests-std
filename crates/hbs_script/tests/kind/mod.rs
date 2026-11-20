@@ -5,7 +5,7 @@ use hbs_script::ScriptKind;
 
 /// Every kind with its fixed name. The names of design 6.9 (`orphan-indent`, `tab-in-line`)
 /// keep their spelling; `not-supported-yet` is the one name of the subset boundary.
-pub const NAMES: [(ScriptKind, &str); 17] = [
+pub const NAMES: [(ScriptKind, &str); 16] = [
     (ScriptKind::VersionUnknown, "version-unknown"),
     (ScriptKind::TitleDuplicate, "title-duplicate"),
     (ScriptKind::SectionOrder, "section-order"),
@@ -22,7 +22,6 @@ pub const NAMES: [(ScriptKind, &str); 17] = [
     (ScriptKind::OrphanIndent, "orphan-indent"),
     (ScriptKind::ChildNotAllowed, "child-not-allowed"),
     (ScriptKind::NotSupportedYet, "not-supported-yet"),
-    (ScriptKind::NotInThisStage, "not-in-this-stage"),
 ];
 
 /// The match has no wildcard arm: a kind added to the enumeration stops the compilation
@@ -44,8 +43,7 @@ fn listed(kind: ScriptKind) -> bool {
         | ScriptKind::IndentJump
         | ScriptKind::OrphanIndent
         | ScriptKind::ChildNotAllowed
-        | ScriptKind::NotSupportedYet
-        | ScriptKind::NotInThisStage => NAMES.iter().any(|(named, _)| *named == kind),
+        | ScriptKind::NotSupportedYet => NAMES.iter().any(|(named, _)| *named == kind),
     }
 }
 
