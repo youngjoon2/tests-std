@@ -13,6 +13,13 @@ path docs/interfaces/hbs_workspace.md
 path crates/hbs_view_settings/src/*.rs
 path crates/hbs_view_source/examples/measure/**
 path crates/hbstudio/src/*.rs
+path crates/hbs_view_settings/tests/support/tests.rs
+path crates/hbs_view_settings/tests/surface/text.rs
+path crates/hbs_workspace/tests/settings/mod.rs
+path crates/hbs_workspace/tests/ui_state/mod.rs
+path crates/hbstudio/tests/surface/inputs.rs
+path crates/hbstudio/tests/surface/status.rs
+path crates/hbstudio/tests/surface/text.rs
 crate hbs_view_source
 crate hbs_view_explorer
 crate hbs_view_settings
