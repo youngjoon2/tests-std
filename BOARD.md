@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-21 | main@33374b6 (origin과 같음) | 2단계: G 계약 넷과 N 계약 1부, 물결 1a의 셋(N1, N3, N4a), G 물결의 S2-G1 병합. 여섯이 돈다
+updated: 2026-11-21 | main@ac50251 (origin과 같음) | 2단계: S2-G3 병합. S2-C2, S2-N4b, S2-N2(검토 중), S2-G2, S2-G4가 돈다
 
 **지금.** 소유자가 절차를 가볍게 하고 3단계까지 먼저 완성하기로 정했다(ADR 0026). 1단계가 끝났다(f75f328). 2단계(언어 전체와 첫 실행 가능한 앱): G 계약 S2-CGa, S2-CGa2, S2-CGb1, S2-CGc1(앱 크레이트 넷이 들어옴)과 N 계약 1부(S2-C1), 물결 1a의 S2-N1, S2-N3, S2-N4a, G 물결 1의 S2-G1이 병합되었다. 지금 N 계약 2부(S2-C2), S2-N4b, S2-N2, G 물결 1의 S2-G3, S2-G2가 돈다. 소유자가 할 일은 없다. 타입 집합(O1)은 S2-C2 행 d2에서 기본 다섯으로 굳는다.
 
@@ -48,7 +48,8 @@ updated: 2026-11-21 | main@33374b6 (origin과 같음) | 2단계: G 계약 넷과
 | S2-CGa2 | 키트 계약 변경: 트리의 행 원천(OD-46 (b)), 구문 색 토큰 여섯과 값 행, 단계 표지의 고정 풀기 | G | merged(2b5456e) | 판정은 `S2-CG\decisions.md` 10절 |
 | S2-G1 | G 물결 1: 편집기의 장식, 완성·빠른 수정 메뉴, 진단 동작, 탭 다시 누름 | G | merged(5013299) | 판정은 `S2-CG\decisions.md` 12절 |
 | S2-G1b | 키트 계약 변경: 조합을 확정한 글의 완성 묻기(1단계 IME 시험 하나), 28절 문서 정리 | G | 지시 써 둠, G worktree가 비면 | |
-| S2-G3 | G 물결 1: `hbs_workspace` 1부의 본문 | G, g1 | running, base 5013299 | 병합, 그다음 S2-CGb2 |
+| S2-G3 | G 물결 1: `hbs_workspace` 1부의 본문 | G | merged(ac50251) | 판정은 `S2-CG\decisions.md` 14절. 다음은 S2-CGb2(S2-C2 병합 뒤) |
+| S2-G4 | G 물결 2: `hbs_shell` 파일 찾기, 창 닫기, 물음 | G, g1 | running, base ac50251 | 병합, 그다음 S2-G1b |
 | S2-CGb1 | 계약 27 행 a: `hbs_workspace` 1부의 표면, 확인할 것 2, 5, 6, 9, 10 | G | merged(cb1d856) | 판정은 `S2-CG\decisions.md` 11절. 다음은 S2-G3(지시 써 둠, g1이 비면) |
 | S2-CGc1 | G 계약: 네 크레이트를 들임(`hbs_view_source` 1부, `hbs_view_explorer`, `hbs_view_settings`, `hbstudio` 1부), 확인할 것 1, 3(OD-17 (a)) | G | merged(4452822) | 판정은 `S2-CG\decisions.md` 13절 |
 | S2-G2 | G 물결 1: `hbs_view_source` 1부(원문 뷰의 본문, 바이트 시험) | G, g2 | running, base 33374b6 | 병합, 그다음 S2-G4(지시 써 둠) |
@@ -57,7 +58,7 @@ updated: 2026-11-21 | main@33374b6 (origin과 같음) | 2단계: G 계약 넷과
 | S2-N4b | 물결 1b: `hbs_script` 2부(소유, 편집, 빠른 수정, 표준 표기), `hbs_script.md` 정리 | N, n2 | running, base 54acab9 | 병합, 그다음 S2-N5(`hbs fmt`) |
 | S2-N1 | 물결 1a: `hbs_schema`(단위 표, 온도, `with_units`, `bounds`) | N | merged(61b3063, 수정 회차 포함) | 판정은 `S2-C\decisions.md` 14, 15절 |
 | S2-N3 | 물결 1a: `hbs_text` 줄 옮기기 | N | merged(a43b296, 문서 수정 회차 포함) | 판정은 `S2-C\decisions.md` 17절 |
-| S2-N2 | 물결 1a: `hbs_rpc` 29a 본문 | N, n4 | running, base 54acab9 | 별도 검토, 병합 |
+| S2-N2 | 물결 1a: `hbs_rpc` 29a 본문 | N, n4 | 보고 1b6bf10(인수 gate PASS), 별도 검토 running | 판정, 병합 |
 
 후속 후보(2단계 입력, 결정 파일에 있음): 계약 50이 정할 것(abort의 안전화 차례, 명령줄 메시지의 한 줄 꼴, `sim.advance` 오류 답의 기록 낱말), 기록 길이의 상한(계약 25나 50), 안전 동사의 효과 검사(3단계 관문 앞), 계획이 DUT 역할의 `needs`를 봄(계약 25), 낱말 필드의 순서 비교 정적 검사(계약 25), 이미 활성인 탭을 누를 때 포커스(계약 48의 키트 변경), 팔레트 검색 칸의 거절을 보일 자리(2단계 조립), 저장 실패의 둘째 원인(계약 27, 결정됨: `leftover`), 코드만 근거인 동작의 시험(다음에 그 크레이트를 고치는 꾸러미).
 
@@ -71,5 +72,6 @@ updated: 2026-11-21 | main@33374b6 (origin과 같음) | 2단계: G 계약 넷과
 ## 운영 메모
 - 2026-11-20 01시쯤 Fable 사용 한도에 걸렸다(17시에 풀림). 소유자가 세션 모델을 Opus 5.5로 바꿨다. 그동안 설계 판단도 이 세션(Opus)이 하고, 모델을 지정하지 않은 에이전트도 Opus로 돈다.
 - cargo는 `tools\cargo.ps1`과 gate로만 돌린다(빌드 자리 둘, 작업 수 2). D: 여유 630 GB(23:0x).
+- 2026-11-21: S2-G3 병합 뒤 전체 gate가 tests에서 한 번 실패했고(다른 gate와 동시에 돌던 때), 같은 트리의 작업공간 시험과 다시 돌린 전체 gate는 통과했다. 실패한 시험은 남기지 못했다. 그 뒤로 전체 gate의 출력은 `D:\hbstudio	arget\lead\`에 파일로 남긴다.
 - 하위 에이전트가 조율 폴더에 보고서를 쓰지 못하는 때가 있다(실행 환경이 막는다). 그때는 에이전트의 마지막 메시지에 든 보고 본문을 주도 세션이 그대로 `report.md`로 저장한다.
 - 데스크톱 입력 합성과 화면 읽기 도구를 쓰지 않는다. 커밋하는 글에 사용자 경로와 실제 장비 값을 넣지 않는다.
