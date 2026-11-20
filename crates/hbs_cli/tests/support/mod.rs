@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use hbs_cli::{InputRef, RunRequest};
 use hbs_engine::RunTarget;
+use hbs_plan::Selection;
 use hbs_record::{Header, InputKind};
 use hbs_testkit::{Limits, Role, supervise};
 use hbs_wire::record::mask_header;
@@ -139,6 +140,7 @@ pub fn request(test: &Path, dut: &Path, out: &Path) -> RunRequest {
         },
         target: RunTarget::Simulated,
         out: out.to_path_buf(),
+        selection: Selection::default(),
     }
 }
 

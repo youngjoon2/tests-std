@@ -1,5 +1,5 @@
 //! The messages `hbs run` writes to its error stream: the tables of `hbs_cli.md` 8.2 to 8.5;
-//! and those of `hbs fmt` (19.8).
+//! those of `hbs fmt` (19.8); and the stage stub of contract 50 (20.9).
 //!
 //! The text of every function here is a byte contract; the tests below hold one case of each
 //! row. Nothing in the crates below prints an error value to a user (none has `Display`): the
@@ -200,7 +200,7 @@ pub(crate) fn store(error: &StoreError, record: &Path) -> String {
             actual.as_str()
         ),
         // The stage stub of the attachment functions of contract 29c (`hbs_run_store.md`
-        // 14). Its row in `hbs_cli.md` 8.3 is contract 50's to write (S2-C3 row i3).
+        // 14), the row of `hbs_cli.md` 8.3.
         StoreError::NotInThisStage => {
             format!(
                 "hbs: {}: 쓸 수 없음(이 단계에 없음): 첨부 파일",
@@ -218,8 +218,8 @@ fn line_fault(error: &WireError) -> String {
         WireError::Missing { field } => format!("멤버가 없다: {field}"),
         WireError::WrongType { field } => format!("멤버의 꼴이 다르다: {field}"),
         WireError::Unencodable { detail } => format!("쓸 수 없는 값: {detail}"),
-        // The stage stub of contract 29b (`hbs_wire.md` 17); no record line reaches it. Its
-        // row in `hbs_cli.md` 8.3 is contract 50's to write (S2-C3 row i3).
+        // The stage stub of contract 29b (`hbs_wire.md` 17), the `<까닭>` of the row of
+        // `hbs_cli.md` 8.3; no record line of this build reaches it.
         WireError::NotInThisStage => "쓸 수 없음(이 단계에 없음)".to_owned(),
     }
 }
@@ -249,8 +249,8 @@ pub(crate) fn engine(error: &EngineError) -> String {
             format!("hbs: 내부 결함: 엔진이 호스트의 입력을 받지 않았다: {detail}")
         }
         EngineError::AlreadyFinished => "hbs: 내부 결함: 끝난 엔진에 입력을 넣었다".to_owned(),
-        // The stage stub of contract 29d (`hbs_engine.md` 16.2). Its row in `hbs_cli.md` 8.4
-        // is contract 50's to write (S2-C3 row i3).
+        // The stage stub of contract 29d (`hbs_engine.md` 16.2), the row of `hbs_cli.md`
+        // 8.4. No record path is in it: the engine names no record.
         EngineError::NotInThisStage => {
             "hbs: 쓸 수 없음(이 단계에 없음): 이 단계가 돌리지 않는 실행".to_owned()
         }
@@ -276,8 +276,8 @@ pub(crate) fn fold(error: &FoldError, record: &Path) -> String {
         FoldError::Misplaced { n } => {
             format!("hbs: {record}: 기록이 아니다: 자리가 없는 줄(n {n})")
         }
-        // The two errors of contract 29c (`hbs_record.md` 6.1). Their rows in `hbs_cli.md`
-        // 8.4 are contract 50's to write (S2-C3 row i3).
+        // The two errors of contract 29c (`hbs_record.md` 6.1), the rows of `hbs_cli.md`
+        // 8.4.
         FoldError::TooDeep { n } => {
             format!("hbs: {record}: 기록이 아니다: 범위가 {MAX_SCOPE_DEPTH}겹보다 깊은 줄(n {n})")
         }
@@ -406,6 +406,14 @@ pub(crate) fn stderr_dropped(bytes: u64) -> String {
 
 pub(crate) fn output(detail: &str) -> String {
     format!("hbs: 결과를 쓰지 못했다: {detail}")
+}
+
+// 20.9: the stage stub of contract 50.
+
+/// A command or a request this build does not do yet (`CliError::NotInThisStage`): `what` is
+/// its spelling. The words are those of a later command or option at the command line (8.1).
+pub(crate) fn not_in_this_stage(what: &str) -> String {
+    format!("hbs: {what}: 쓸 수 없음(이 단계에 없음)")
 }
 
 // 19.8: `hbs fmt`. A file it cannot read or that is not UTF-8 has the words of 8.2 ([`input`],
@@ -697,6 +705,10 @@ mod tests {
             engine(&EngineError::AlreadyFinished),
             "hbs: 내부 결함: 끝난 엔진에 입력을 넣었다"
         );
+        assert_eq!(
+            engine(&EngineError::NotInThisStage),
+            "hbs: 쓸 수 없음(이 단계에 없음): 이 단계가 돌리지 않는 실행"
+        );
         let cases = [
             (FoldError::NoHeader, "기록이 아니다: 머리가 없다"),
             (
@@ -742,6 +754,18 @@ mod tests {
             ),
             format!("hbs: {RECORD}:3: 기록 줄이 아니다: 쓸 수 없음(이 단계에 없음)")
         );
+    }
+
+    #[test]
+    fn the_stage_stub_of_contract_50_names_what_it_does_not_do() {
+        // The slips it catches: other words than those of a later command at the command line
+        // (8.1), and the spelling left out.
+        for what in ["check", "plan", "--test", "--tag"] {
+            assert_eq!(
+                not_in_this_stage(what),
+                format!("hbs: {what}: 쓸 수 없음(이 단계에 없음)")
+            );
+        }
     }
 
     #[test]

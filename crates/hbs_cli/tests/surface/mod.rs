@@ -5,8 +5,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use hbs_cli::{
-    CALL_DEADLINE_MS, CliError, Command, HostLimits, Install, RunRequest, UsageError, parse_args,
-    run,
+    CALL_DEADLINE_MS, CheckCode, CheckRequest, CliError, Command, HostLimits, Install,
+    LOG_LINES_MAX, PlanRequest, RunRequest, STREAM_BUDGET, STREAM_CREDIT, TYPE_INPUTS_MAX,
+    UsageError, check, parse_args, plan, run,
 };
 use hbs_record::ExitCode;
 
@@ -29,4 +30,24 @@ fn the_functions_keep_their_contract_signatures() {
     let _: fn(&CliError) -> ExitCode = CliError::exit_code;
     let _: u64 = CALL_DEADLINE_MS;
     let _: HostLimits = HostLimits::PRODUCT;
+}
+
+type CheckFn =
+    fn(&CheckRequest, &Install, &mut dyn Write, &mut dyn Write) -> Result<CheckCode, CliError>;
+type PlanFn =
+    fn(&PlanRequest, &Install, &mut dyn Write, &mut dyn Write) -> Result<CheckCode, CliError>;
+
+/// The surface contract 50 adds (`hbs_cli.md` 20.2): the two commands, the product pack place
+/// and the bounds of 20.10, 21.4 and 21.5.
+#[test]
+fn the_functions_of_contract_50_keep_their_signatures() {
+    let _: CheckFn = check;
+    let _: PlanFn = plan;
+    let _: fn(&Install) -> &Path = Install::packs;
+    let _: u64 = STREAM_CREDIT;
+    let _: usize = STREAM_BUDGET;
+    let _: usize = LOG_LINES_MAX;
+    let _: usize = TYPE_INPUTS_MAX;
+    assert_eq!(CheckCode::Clean as u8, 0);
+    assert_eq!(CheckCode::Findings as u8, 1);
 }

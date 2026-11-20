@@ -1,10 +1,13 @@
 //! The command line: `hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>`
-//! (`hbs_cli.md` section 3) and `hbs fmt <file.hbt>... [--check]` (section 19).
+//! (`hbs_cli.md` section 3) and `hbs fmt <file.hbt>... [--check]` (section 19). The requests
+//! of `hbs check`, `hbs plan` and the selection of `hbs run` are contract 50 (section 20.2);
+//! `parse_args` keeps its stage-1 answer for them until S2-N16a and S2-N16b (20.3).
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use hbs_engine::RunTarget;
+use hbs_plan::Selection;
 use hbs_schema::Digest;
 
 /// One saved input file of a run: its path and, when the caller knows it, the digest its
@@ -17,12 +20,33 @@ pub struct InputRef {
 }
 
 /// What `hbs run` is asked to do. Stage 1 takes exactly one test file (`hbs_cli.md` 3.2).
+///
+/// `selection` is what `--test` and `--tag` gave, as written (`hbs_cli.md` 20.2, 20.7); the
+/// empty selection selects every test. This build's `run` takes only the empty one: another is
+/// the stage stub [`CliError::NotInThisStage`](crate::CliError::NotInThisStage) until S2-N16b.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunRequest {
     pub tests: Vec<InputRef>,
     pub dut: InputRef,
     pub target: RunTarget,
     pub out: PathBuf,
+    pub selection: Selection,
+}
+
+/// What `hbs check` is asked to do (`hbs_cli.md` 20.2, 20.5): the test files in the order
+/// given, a file given twice standing twice, and the profile to check them against.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CheckRequest {
+    pub tests: Vec<InputRef>,
+    pub dut: InputRef,
+}
+
+/// What `hbs plan` is asked to do (`hbs_cli.md` 20.2, 20.6): one test file and the profile to
+/// plan it with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlanRequest {
+    pub test: InputRef,
+    pub dut: InputRef,
 }
 
 /// What `hbs fmt` is asked to do (`hbs_cli.md` 19): the files in the order they were given,
@@ -33,13 +57,17 @@ pub struct FmtRequest {
     pub check: bool,
 }
 
-/// A command of `hbs.exe`: `run` and `fmt`. The other commands of design 7 are later
-/// contracts (OD-42).
+/// A command of `hbs.exe`: `run`, `fmt`, and the `check` and `plan` of contract 50
+/// (`hbs_cli.md` 20.2). [`parse_args`] of this build gives `run` and `fmt` only: `check` and
+/// `plan` keep their stage-1 answer `NotSupportedYet` until S2-N16a makes them commands. The
+/// other commands of design 7 are later contracts (OD-42).
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     Run(RunRequest),
     Fmt(FmtRequest),
+    Check(CheckRequest),
+    Plan(PlanRequest),
 }
 
 /// Why the arguments are not a command of this stage. The spellings in `option` are the
@@ -59,6 +87,12 @@ pub enum UsageError {
     NotSupportedYet { option: &'static str },
     /// A file given to `hbs fmt` whose file name is not `<name>.hbt`, as given.
     NotHbt { argument: OsString },
+    /// The value of `option` must be a name and is not, as given: `--tag` of contract 50
+    /// (`hbs_cli.md` 20.3). The parse rule that gives it is S2-N16b's; the message is 8.1's.
+    NotAName {
+        option: &'static str,
+        argument: OsString,
+    },
 }
 
 /// The command of stage 1.
@@ -171,6 +205,7 @@ pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {
         },
         target: RunTarget::Simulated,
         out: PathBuf::from(out),
+        selection: Selection::default(),
     }))
 }
 

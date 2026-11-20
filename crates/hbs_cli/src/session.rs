@@ -652,6 +652,7 @@ mod aborted {
 
     use hbs_catalog::Registry;
     use hbs_engine::{EngineError, RunTarget};
+    use hbs_plan::Selection;
     use hbs_record::ExitCode;
     use hbs_rpc::Message;
     use hbs_run_store::{create_run, read_run};
@@ -746,6 +747,7 @@ mod aborted {
             dut: given(project.join("duts").join("board_a.dut.toml")),
             target: RunTarget::Simulated,
             out: case.join("기록 폴더"),
+            selection: Selection::default(),
         };
         let mut said = Vec::new();
         let Ok(loaded) = load(
