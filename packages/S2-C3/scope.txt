@@ -42,6 +42,11 @@ path docs/interfaces/hbs_schema.md
 path docs/interfaces/hbs_record.md
 path docs/interfaces/hbs_wire.md
 path docs/interfaces/demo-pack.md
+path crates/hbs_sim/src/**
+path crates/hbs_sim/tests/**
+path crates/hbs_catalog/src/registry.rs
+path crates/hbs_catalog/tests/**
+path docs/interfaces/hbs_catalog.md
 protected tools/policy/wire-fields.txt
 crate hbs_schema
 crate hbs_script
