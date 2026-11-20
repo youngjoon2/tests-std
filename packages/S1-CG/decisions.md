@@ -33,3 +33,48 @@ Binding for S1-CGa (and for whoever writes `hbs_ui.md` and `hbs_shell.md` from `
 3. The palette differences of `ux.md` 2.1.2 include `ctrl-alt-enter`, `shift-alt-enter`, `shift-pageup`, `shift-pagedown` and `home`/`end` without context. Use that list.
 4. The dirty mark of a document tab is a named exception to "state labels are icon plus words": mark always, words in the tooltip; the words are always visible in the status bar item for the active document, which is a requirement of the stage-2 assembly (fix round of S1-U1, ADR 0025). Contract 46 documents state the exception with that wording.
 5. `OpenError::TooLarge` gets its own byte test case in S1-CGb's fixtures and in S1-G3's acceptance (ER-6 names the limit).
+
+## 5. Answers to the requests of S1-CGa rows 0 to 2 (2026-11-20)
+
+Request numbers follow `packages\S1-CGa\report.md`.
+
+Row 0
+- Gallery page-strip key `ctrl-alt-p`: accepted (developer example only).
+- Shell test support with the commands that call shell methods (`ShellSlot`, `shell_command`, added in row 2): accepted.
+
+Row 1, editor (A1 to A4)
+- A1.1 / 46.23 "empty-selection Tab": the request is `EditKind::Typing` and continues a typing run (it inserts one indent unit at the caret like typed spaces).
+- A1.2: `MoveLinesUp/Down` sends one edit replacing the smallest byte range that covers the moved rows and the neighbour row.
+- A1.3: double-click, `FindNext/Previous` and `SelectAll` give a forward selection (anchor at start, head at end).
+- A1.4: `left`/`right` on a non-empty selection collapse to its start/end without moving further.
+- A1.5: `up` on the first row goes to column 0 of that row; `down` on the last row goes to the end of that row; a page is the number of fully visible rows, at least 1.
+- A1.6: an operation that changes nothing sends no edit request.
+- A1.7: a row of only spaces and tabs is blank (comment toggle and indent skip it, as they skip empty rows).
+- A1.8 / 46.23 "rejected edit": when the host refuses, text and selection stay, the widget emits `Rejected`, and the call reports the refusal as a value, not as an error.
+- A1.9 / 46.23 "error variants": a find answer range that is out of the text, not on a character boundary or empty is one new variant `InvalidMatch { index }`; `Overlap` and `TooManyMatches` stay; any other position argument outside the text or off a character boundary is one variant `PositionOutOfRange`.
+- A1.10: when an edit point equals a selection endpoint (comment toggle, outdent), the start stays before the inserted text and the end moves after it.
+- A1.11: word deletion does not cross a line break unless the caret is at a row start or end; there it deletes only the line break.
+- A1.12: `ctrl-h` fills the query by the same rule as `ctrl-f`.
+- A1.13: an empty query shows no count and no status words.
+- A2 (cases that go to S1-G1a's tests): accepted. A3 (generation 0, first caret, `EditorOptions` rules, `EditorError` wording, `tab_index` of the find fields): accepted. A4: done.
+
+Row 1, kit (B1 to B5, C1)
+- B1: after paging, focus stays on the paging control (plan 3.6). This changes a contract-3 behaviour on purpose; `hbs_ui.md` says so.
+- B2: `Picker::new` keeps the placeholder argument; the document states it must be one line.
+- B3: "where the first match starts" counts Unicode scalar values.
+- B4: the overlay layer reports a press outside its content as an event, so the shell can close the palette (GD-17).
+- B5: add the NOTICE line for `src/modal.rs`.
+- C1: one `Evidence` type in `hbs_ui::fixtures`, used by both key tables.
+
+Row 1 document (46.23)
+- Row heights and margins of picker, table and tree: the kit's existing list row height and the theme spacing tokens.
+- Table: a press selects a row; `enter` or a double press activates it; the wheel scrolls the virtualized rows like the kit list.
+- Modal: `tab` and the arrow keys wrap from the last answer to the first and back.
+- The four places where the document followed the skeleton (paging focus, comment prefix refusal, whitespace-only text counts as empty, the extra surfaces) are accepted.
+- Missing `editor_cases()`: add cases for line move, double press, empty-selection `tab`, a stale `edit` (old generation) and an inconsistent `Replaced` pair. Composition cases stay with S1-G1a (A2).
+
+Row 2, shell
+- 1: `add_command` refuses a title that is empty, whitespace only or holds a line break (`RegistrationError::InvalidTitle`). The reason of `Unavailable` is a validated value type whose constructor refuses empty, whitespace-only or multi-line text (G-7). A tab title follows the same rule (`TabError::InvalidTitle` replaces `EmptyTitle`).
+- 2: when the overlay closes, focus goes back to where it was if the active center item is still the one that was active when the overlay opened; otherwise it goes to the active item.
+- 3: `Command` gets an optional one-line description; the palette row shows it when present.
+- 4: accepted.
