@@ -129,3 +129,9 @@ One addition to contract 13 ordered by the G-lane plan (`packages\S1-CG\decision
 - 76: `rule` joins the names of request 64; the lead adds it to `tools/policy/wire-keys.txt` with them after the merge.
 - 77: the four differences are accepted: the spelling `above_max` (since `exceeded` is a wire field name), the refusal entry as an enum that holds a `bound` only for the rule that broke a limit, `ContextMismatch { role }` for arguments that do not match the declaration (no separate duplicate check, since a runnable plan cannot hold duplicates), and the port-lost word list that splits `Fault` and names every `EndReason` variant.
 - 78: where `plan.md` (3.9, 3.10, contract 19, chapter 5 table) and the merged contract documents differ, the contract documents are right. The plan is not rewritten; it is the record of how the contracts were cut.
+
+## 11. Answers to the requests of the fix row 수정 B (2026-11-20)
+
+- 79: the six differences are accepted: `CliError::Output { detail, code }` (the code is the fold's), `NotUnicode` in `run` as well as in `parse_args`, one reason table for the fault lines (with the new `transport` text), an `device.open` answer of the wrong shape recorded as `not_understood` under `open_failed`, `value_out_to_wire` returning `Result` (its `Err` is the error reply `rejected`), and the B-F6 gap: until S1-14 no test matches the read replies of the transcripts against the `supply_v1()` declarations. S1-14 closes it (`hbs_sim.md` 26).
+- 80, 81, 82: go into the briefs of S1-14, S1-12 and S1-15.
+- 83: noted. The names of request 64 plus `rule` (request 76) and the four envelope names `jsonrpc method params result` go into `tools/policy/wire-keys.txt` after the merge.
