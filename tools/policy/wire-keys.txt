@@ -111,3 +111,26 @@ verb
 verdict
 version
 window
+
+# Protocol bundle B and record part B (contracts 29b and 29c, package S2-C2; S2-C decisions 23
+# item 17 and 25). The other field names of the bundle that are not yet listed above.
+as
+count
+credit
+handle
+hold
+index
+items
+iter
+level
+max
+min
+notes
+op
+raw
+release
+seq
+stream
+subscription
+until
+vars
