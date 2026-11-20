@@ -3,11 +3,10 @@
 //! covers, against a table written by hand from the description document
 //! (`docs/interfaces/hbs_script.md`, sections 3 to 7).
 //!
-//! Nothing here parses a script: `hbs_script::parse` is a stage stub. The implementation
-//! package compares the diagnostics of `parse` with these files.
+//! Nothing here parses a script. The module `reference` holds the diagnostics of `parse`
+//! against these files.
 
 use hbs_schema::{Layer, Severity};
-use hbs_script::ScriptKind;
 use hbs_script::fixtures::{DIAG_CASES, DiagCase, diag_case};
 use hbs_text::Position;
 use hbs_text::fixtures::document_lf;
@@ -351,26 +350,14 @@ fn every_range_covers_the_text_written_for_it_by_hand() {
     }
 }
 
-/// Plan, contract 15: one case per kind. The stage kind is in no reference.
+/// Plan, contract 15: one case per kind.
 #[test]
 fn every_kind_has_the_case_named_after_it() {
-    for (kind, name) in NAMES {
-        if kind == ScriptKind::NotInThisStage {
-            continue;
-        }
+    for (_, name) in NAMES {
         let case = diag_case(&name.replace('-', "_"));
         assert!(
             entries(&case).iter().any(|entry| entry.kind == name),
             "the case {} holds no {name}",
-            case.name
-        );
-    }
-    for case in DIAG_CASES {
-        assert!(
-            entries(&case)
-                .iter()
-                .all(|entry| entry.kind != ScriptKind::NotInThisStage.as_str()),
-            "{}",
             case.name
         );
     }

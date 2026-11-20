@@ -1,13 +1,17 @@
-//! The condition grammar: one comparison of one source with a value or a range.
+//! The condition grammar: one comparison of one source with a value or a range (contract 15,
+//! section 6).
 //!
 //! The `.hbt` lines `expect` and `always`, the `when` entries of a simulation model, and the
-//! `when` and `safe.confirm` entries of a type file are all read by [`parse_condition`].
+//! `when` and `safe.confirm` entries of a type file are all read by [`parse_condition`]. The
+//! `.hbt` reader reads the tokens after the keyword with the same [`read`].
 
 use hbs_schema::{Diagnostic, Name, Spanned};
 use hbs_text::ByteRange;
 
-use crate::kind::stage_stub;
+use crate::kind::{ScriptKind, diagnostic};
 use crate::node::ValueExpr;
+use crate::scan::{Pieces, Scan, dotted_names, starts_with_name_and_equals};
+use crate::value;
 
 /// One condition.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,10 +65,138 @@ pub enum CompareOp {
 
 /// Reads one condition. The ranges of the result, and of the diagnostic, are byte offsets
 /// into `text`.
+///
+/// The text is split into tokens as a line is, with no comment: `#` is a letter. Spaces
+/// around the condition are not part of it.
 #[expect(
     clippy::result_large_err,
     reason = "contract 15 fixes the signature: the error is the diagnostic itself, which the caller stores as it is; a condition is read once per line or per key, so the size of the error is not a cost"
 )]
-pub fn parse_condition(_text: &str) -> Result<Condition, Diagnostic> {
-    Err(stage_stub("hbs_script::parse_condition"))
+pub fn parse_condition(text: &str) -> Result<Condition, Diagnostic> {
+    let scan = Scan::read(text, 0, text.len(), false);
+    if let Some((kind, range)) = scan.foreign_letter(text) {
+        return Err(diagnostic(kind, range));
+    }
+    let pieces = Pieces {
+        source: text,
+        ranges: &scan.tokens,
+        scan: &scan,
+    };
+    // A text without a token has nothing to point at: its findings point at `0..0`.
+    let tokens = scan.code().unwrap_or(ByteRange { start: 0, end: 0 });
+    read(&pieces).map_err(|fault| match fault {
+        Fault::NotSupportedYet => diagnostic(ScriptKind::NotSupportedYet, tokens),
+        Fault::NumberInvalid(range) => diagnostic(ScriptKind::NumberInvalid, range),
+        Fault::LineInvalid => diagnostic(ScriptKind::LineInvalid, tokens),
+    })
+}
+
+/// Why tokens are not a condition of the stage-1 grammar.
+pub(crate) enum Fault {
+    /// A condition form of a later contract.
+    NotSupportedYet,
+    /// A number the format refuses, with the range of its piece.
+    NumberInvalid(ByteRange),
+    /// Anything else.
+    LineInvalid,
+}
+
+/// Reads the condition that the pieces are, from left to right; the first thing that does
+/// not fit decides the fault, and nothing after it is looked at.
+pub(crate) fn read(pieces: &Pieces) -> Result<Condition, Fault> {
+    let (Some(first), Some(source)) = (pieces.range(0), pieces.text(0)) else {
+        return Err(Fault::LineInvalid);
+    };
+    if source == "call" || source.starts_with('$') {
+        return Err(Fault::NotSupportedYet);
+    }
+    let left = operand(source, first).ok_or(Fault::LineInvalid)?;
+    let (Some(next_range), Some(next)) = (pieces.range(1), pieces.text(1)) else {
+        // A source without a comparison: "it happens".
+        return Err(Fault::NotSupportedYet);
+    };
+    if matches!(next, "contains" | "matches") || has_reading_argument(pieces, next) {
+        return Err(Fault::NotSupportedYet);
+    }
+    let (test, after) = if next == "in" {
+        let (low, at) = value(pieces, 2)?;
+        if !pieces.is(at, "..") {
+            return Err(Fault::LineInvalid);
+        }
+        let (high, after) = value(pieces, at + 1)?;
+        (ConditionTest::InRange { low, high }, after)
+    } else {
+        let op = compare_op(next).ok_or(Fault::LineInvalid)?;
+        let (value, after) = value(pieces, 2)?;
+        let op = Spanned {
+            value: op,
+            range: next_range,
+        };
+        (ConditionTest::Compare { op, value }, after)
+    };
+    if after < pieces.len() {
+        return Err(if pieces.is(after, "for") {
+            Fault::NotSupportedYet
+        } else {
+            Fault::LineInvalid
+        });
+    }
+    let end = match &test {
+        ConditionTest::Compare { value, .. } => value.range.end,
+        ConditionTest::InRange { high, .. } => high.range.end,
+    };
+    Ok(Condition {
+        range: ByteRange {
+            start: first.start,
+            end,
+        },
+        left,
+        test,
+    })
+}
+
+/// One name, or two or three names joined by dots.
+fn operand(source: &str, range: ByteRange) -> Option<Operand> {
+    let mut names = dotted_names(source, range)?.into_iter();
+    match (names.next(), names.next(), names.next(), names.next()) {
+        (Some(name), None, None, None) => Some(Operand::Bare(name)),
+        (Some(role), Some(reading), field, None) => Some(Operand::Reading {
+            role,
+            reading,
+            field,
+        }),
+        _ => None,
+    }
+}
+
+/// An argument of the reading: the token after the source starts with `NAME=`, or it is a
+/// name and the token after it starts with `=` without being `==`.
+fn has_reading_argument(pieces: &Pieces, next: &str) -> bool {
+    starts_with_name_and_equals(next)
+        || (Name::new(next).is_some()
+            && pieces
+                .text(2)
+                .is_some_and(|after| after.starts_with('=') && after != "=="))
+}
+
+fn compare_op(token: &str) -> Option<CompareOp> {
+    match token {
+        "==" => Some(CompareOp::Eq),
+        "!=" => Some(CompareOp::Ne),
+        "<" => Some(CompareOp::Lt),
+        "<=" => Some(CompareOp::Le),
+        ">" => Some(CompareOp::Gt),
+        ">=" => Some(CompareOp::Ge),
+        _ => None,
+    }
+}
+
+/// A value of the stage-1 grammar: a value form of a later contract ends the reading.
+fn value(pieces: &Pieces, at: usize) -> Result<(Spanned<ValueExpr>, usize), Fault> {
+    match value::read(pieces, at, Some("for")) {
+        Ok((value, _)) if value.value == ValueExpr::Unsupported => Err(Fault::NotSupportedYet),
+        Ok(read) => Ok(read),
+        Err(value::Fault::NumberInvalid(range)) => Err(Fault::NumberInvalid(range)),
+        Err(value::Fault::NotAValue) => Err(Fault::LineInvalid),
+    }
 }

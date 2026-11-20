@@ -1,22 +1,23 @@
 //! The byte cases (`fixtures/s1/script/lossless/`): each file has the byte property it is
-//! named after (TS-8), and the hand-built script of each file names every line of it.
+//! named after (TS-8), and `parse` reads the real bytes of the two files with CRLF or a byte
+//! order mark to their hand-built scripts.
 //!
-//! The two files with CRLF or a byte order mark have no hand-built document in this stage:
-//! `hbs_text::fixtures::document_lf` builds LF documents only and `TextDocument::parse` is a
-//! stage stub. Their scripts are built here over the same text with the byte order mark and
-//! the carriage returns taken out, which shows that every declared token stands on its
-//! declared line; the byte offsets in the real file are checked by the implementation
-//! package, which can parse the real bytes.
+//! These two files have no hand-built document: `hbs_text::fixtures::document_lf` builds LF
+//! documents only. Their documents are read here from the real bytes with
+//! `TextDocument::parse`, and their scripts are built over that document, so every range
+//! below is a range of the real file: the byte order mark and the carriage returns lie
+//! outside every node and every token. The three LF byte cases are read in `scripts_read`.
 
 use hbs_script::fixtures::{
     TEXT_BOM_CRLF, TEXT_COMMENTS_AND_BLANKS, TEXT_HANGUL_TITLE, TEXT_MIXED_ENDINGS,
     TEXT_NO_FINAL_NEWLINE, script_bom_crlf, script_mixed_endings,
 };
-use hbs_script::{NodeKind, Script};
+use hbs_script::{NodeKind, Script, parse};
 use hbs_text::TextDocument;
-use hbs_text::fixtures::document_lf;
 
-use crate::support::{line_number, lines, lines_with_a_node, nodes, written};
+use crate::support::{
+    line_number, line_of, lines, lines_with_a_node, nodes, range, tokens, written,
+};
 
 const BYTE_ORDER_MARK: &[u8] = b"\xEF\xBB\xBF";
 
@@ -124,10 +125,10 @@ fn comments_and_blanks_holds_each_kind_of_line_that_is_not_a_node() {
     assert_eq!(text[3], "  # 들여쓴 주석 줄");
 }
 
-/// The text without its byte order mark and its carriage returns, as an LF document.
-fn without_mark_and_carriage_returns(text: &str) -> TextDocument {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    document_lf(&text.replace("\r\n", "\n"))
+/// The document of the real bytes of a byte case.
+fn real(text: &str) -> TextDocument {
+    TextDocument::parse(text.as_bytes())
+        .unwrap_or_else(|error| panic!("a byte case is not a text document: {error:?}"))
 }
 
 fn check_names_every_line(document: &TextDocument, script: &Script) {
@@ -139,9 +140,109 @@ fn check_names_every_line(document: &TextDocument, script: &Script) {
     assert!(script.diagnostics.is_empty());
 }
 
+/// No node and no token holds a byte of the mark or of a line ending, and every token lies in
+/// its node.
+fn check_no_range_holds_a_mark_or_an_ending(document: &TextDocument, script: &Script) {
+    for node in nodes(script) {
+        let line = line_of(document, node);
+        assert!(line.content.start <= node.range.start, "{node:?}");
+        assert!(node.range.end <= line.content.end, "{node:?}");
+        let text = written(document, node.range);
+        assert!(!text.contains(['\r', '\n', '\u{feff}']), "{text:?}");
+        for token in tokens(node) {
+            assert!(node.range.start <= token.start && token.end <= node.range.end);
+        }
+    }
+}
+
+#[test]
+fn bom_crlf_reads_from_its_real_bytes_as_its_script() {
+    let document = real(TEXT_BOM_CRLF);
+    assert_eq!(document.bom(), Some(range(0, 3)));
+    let script = script_bom_crlf(&document);
+    assert_eq!(parse(&document), script);
+    check_no_range_holds_a_mark_or_an_ending(&document, &script);
+}
+
+#[test]
+fn mixed_endings_reads_from_its_real_bytes_as_its_script() {
+    let document = real(TEXT_MIXED_ENDINGS);
+    assert_eq!(document.bom(), None);
+    let script = script_mixed_endings(&document);
+    assert_eq!(parse(&document), script);
+    check_no_range_holds_a_mark_or_an_ending(&document, &script);
+}
+
+/// Offsets counted by hand from the bytes: the mark is 0..3, and each line ends with two
+/// bytes. Line 1 `hbt 1` is 3..8, line 2 starts at 10, line 4 at 47, line 6 at 83 and line 8
+/// at 123.
+#[test]
+fn the_ranges_of_bom_crlf_are_those_of_the_real_bytes() {
+    let document = real(TEXT_BOM_CRLF);
+    let script = parse(&document);
+    // Line 1: `hbt` is 3..6, after the mark; its number is 7..8, before the carriage return.
+    let version = &script.nodes[0];
+    assert_eq!(version.range, range(3, 8));
+    assert_eq!(written(&document, range(3, 6)), "hbt");
+    let NodeKind::Version(number) = &version.kind else {
+        panic!("line 1 is not a version line: {version:?}");
+    };
+    assert_eq!((number.value, number.range), (1, range(7, 8)));
+    // Line 2: `uses supply main needs protection` is 10..43; `protection` is 33..43.
+    let uses = &script.nodes[1];
+    assert_eq!(uses.range, range(10, 43));
+    let NodeKind::Uses(declared) = &uses.kind else {
+        panic!("line 2 is not a uses line: {uses:?}");
+    };
+    assert_eq!(declared.needs[0].range, range(33, 43));
+    // Line 4: the title runs to 70, the byte before the carriage return.
+    let test = &script.nodes[2];
+    assert_eq!(test.range, range(47, 70));
+    // Line 6: `  expect main.output == on` from 83; the condition is 92..109.
+    let check = &test.children[1];
+    assert_eq!(check.range, range(85, 109));
+    let NodeKind::Expect(condition) = &check.kind else {
+        panic!("line 6 is not an expect line: {check:?}");
+    };
+    assert_eq!(condition.range, range(92, 109));
+    // Line 8: `    main.off` from 123: `main.off` is 127..135, and the file ends at 137.
+    assert_eq!(test.children[2].children[0].range, range(127, 135));
+    assert_eq!(document.as_bytes().len(), 137);
+}
+
+/// Offsets counted by hand from the bytes. A line that ends with CRLF moves the later lines
+/// by one byte more than a line that ends with LF: line 7 starts at 108 and line 8 at 138.
+#[test]
+fn the_ranges_of_mixed_endings_are_those_of_the_real_bytes() {
+    let document = real(TEXT_MIXED_ENDINGS);
+    let script = parse(&document);
+    // Line 1 ends with CRLF: `uses supply main` is 0..16.
+    assert_eq!(script.nodes[0].range, range(0, 16));
+    // Line 3 ends with LF: the title is 24..53.
+    let test = &script.nodes[1];
+    let NodeKind::Test(title) = &test.kind else {
+        panic!("line 3 is not a test: {test:?}");
+    };
+    assert_eq!(title.range, range(24, 53));
+    // Line 7, `    within 100 ms .. 1 s full`, from 108.
+    let window = &test.children[1].children[0];
+    assert_eq!(window.range, range(112, 137));
+    let NodeKind::Within(within) = &window.kind else {
+        panic!("line 7 is not a window: {window:?}");
+    };
+    assert_eq!(within.delay.as_ref().unwrap().range, range(119, 125));
+    assert_eq!(within.length.range, range(129, 132));
+    assert_eq!(within.full, Some(range(133, 137)));
+    // Line 8 ends with CRLF: the line is 144..173 and the carriage return is byte 173.
+    assert_eq!(window.children[0].range, range(144, 173));
+    assert_eq!(document.as_bytes()[173], b'\r');
+    // Line 10, `    main.off` from 187, is the last line and ends with LF.
+    assert_eq!(test.children[2].children[0].range, range(191, 199));
+}
+
 #[test]
 fn the_script_of_bom_crlf_names_every_line_of_the_file() {
-    let document = without_mark_and_carriage_returns(TEXT_BOM_CRLF);
+    let document = real(TEXT_BOM_CRLF);
     let script = script_bom_crlf(&document);
     check_names_every_line(&document, &script);
     assert_eq!(script.indent_unit, Some(2));
@@ -162,7 +263,7 @@ fn the_script_of_bom_crlf_names_every_line_of_the_file() {
 
 #[test]
 fn the_script_of_mixed_endings_names_every_line_of_the_file() {
-    let document = without_mark_and_carriage_returns(TEXT_MIXED_ENDINGS);
+    let document = real(TEXT_MIXED_ENDINGS);
     let script = script_mixed_endings(&document);
     check_names_every_line(&document, &script);
     assert_eq!(script.indent_unit, Some(2));
