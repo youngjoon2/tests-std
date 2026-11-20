@@ -202,3 +202,8 @@ S1-10b (`hbs_sim` settle bound)
   - the three stale code comments go to whichever package touches those crates next (not a document package).
 - `docs/process/lead.md` line 63 and design 12 "일하는 방식" against ADR 0026: the lead's own update.
 - S1-7 request 1 (a test that compares the `runs.txt` digests): goes into S1-15's acceptance (the CLI computes input digests).
+
+## 17. S1-14b and the failed full gate after S1-D2 (2026-11-20)
+
+- S1-14b: the readings are accepted (CR and LF in stderr text shown as U+240D and U+240A; `detail` bounded at 1024 bytes with the left-out count shown; a request whose `id` alone leaves no room for any answer still ends with the transport failure of 23). Its three proposed sentences for `hbs_sim.md` 22, 24 and 25 go into S1-D3.
+- The full gate on main after S1-D2 and ADR 0027 (`9977f9f`) failed: `hbs_ui` test `fixture::kit::the_fixed_strings_are_the_words_of_ux_md` compared the `ux.md` 3 "문서" cell with one word, and ADR 0027 made it a list. Main is not pushed until S1-G4 (the test reads the word list) merges. S1-D2's core gate selected no crate, so it did not run that test; S1-T3 makes the core gate select the crates that read a changed file at compile time.
