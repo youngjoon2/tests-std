@@ -30,6 +30,4 @@ pub enum SimError {
     /// A calculation of exact numbers has no result (a conversion to the unit of a field, the
     /// sum of what drives an input, a comparison).
     Value(QuantityError),
-    /// Stage stub: the body is not written in this stage.
-    NotInThisStage,
 }
