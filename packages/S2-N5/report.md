@@ -1,8 +1,66 @@
 # S2-N5 보고
 - rev: 14 | package: S2-N5 | status: done
-- branch: pkg/S2-N5 | commit: 714e30edf9f3bc7163ba02c7ba8614c03eeae89e | gate: PASS
+- branch: pkg/S2-N5 | commit: cc8363d990077f452e6a31f8bd43fa158a1cd97d | gate: PASS
 
 ## 변경 요약
+
+### 수정
+
+- 커밋: `cc8363d990077f452e6a31f8bd43fa158a1cd97d`. 보고한 커밋 `714e30e` 위에 커밋 하나를 더했다. 보고한 커밋은 다시 쓰지 않았다.
+- 결함마다 한 일(`fix.md`, 결정 21절)
+  - **F1 고침.** `tests/fmt/files.rs`에 프로세스 시험 둘을 더했다. 시험 파일은 손으로 쓴 글이고, 두 시험은 먼저 `hbs_script::parse`로 그 파일의 진단이 기대한 것인지 본다(전제가 깨지면 시험이 크게 실패한다).
+    - `the_warning_of_a_file_that_is_not_refused_is_not_written`: 경고 `window-not-attached`(층 `structure`) 하나만 있고 첫 줄에 정리할 공백이 있는 파일이다. `--check`는 1, 경로 줄, 빈 stderr다. 쓰기는 0, 빈 stdout과 stderr, 손으로 쓴 정리 뒤의 바이트다. 정리한 파일(경고가 남는다)을 다시 하면 둘 다 0이고 아무것도 쓰지 않는다.
+    - `a_refused_file_says_its_warning_and_its_error_and_counts_the_error`: 6줄의 경고와 9줄의 오류 `unknown-keyword`가 있는 파일이다. `--check`든 아니든 2, 빈 stdout이고, stderr는 정확히 세 줄이다: `<경로>:6:3 warning[window-not-attached] …`, `<경로>:9:1 error[unknown-keyword] …`, `hbs: <경로>: 정리하지 않았다(오류 진단 1개, 위에 적었다)`. 바이트는 그대로다.
+    - 변이 셋으로 확인했다. 시험 하나씩이 실패했고 되돌린 뒤 통과한다.
+      - 거절되지 않은 파일의 진단도 쓴다: 첫 시험이 실패한다(stderr에 경고 줄).
+      - 거절된 파일에서 `error`만 쓴다: 둘째 시험이 실패한다(두 줄).
+      - `<n>`이 쓴 진단 전부를 센다: 둘째 시험이 실패한다(`2개`).
+  - **F4 고침.** 저장의 첫 걸음으로 비교를 더했다(`src/save.rs`).
+    - `save(bytes, read, target, temporary)`는 먼저 대상을 열어 `read.len() + 1` 바이트까지 읽고 `read`와 견준다. 다르거나 대상이 없어졌으면 `SaveFailure::ChangedOnDisk`이고 아무것도 만들거나 쓰지 않는다. 열거나 읽지 못하면 새 걸음 `SaveStep::Compare`의 실패다. 견준 뒤 핸들을 닫고 임시 파일과 바꾸기로 간다.
+    - `SaveFailure`는 열거가 되었다: `ChangedOnDisk`와 `Step { step, detail, leftover }`.
+    - `src/fmt.rs`: 저장을 `Files::store`로 떼었다. `ChangedOnDisk`는 코드 2와 새 19.8절의 줄 `hbs: <경로>: 읽은 뒤 디스크에서 바뀌었다. 쓰지 않았다`다. 그 뒤의 파일은 그대로 처리한다.
+    - `src/text.rs`: `changed_on_disk`와 걸음 낱말 `비교`를 더했다.
+    - 시험
+      - `save::tests::a_file_that_changed_after_it_was_read_is_not_written`: 같은 길이의 다른 바이트, 한 바이트 더 긴 것, 짧은 것, 빈 것, 없어진 것. 대상 바이트는 그대로이고 폴더에 다른 파일이 생기지 않는다. 없어진 파일은 다시 생기지 않는다.
+      - `save::tests::a_target_that_cannot_be_read_fails_the_compare_and_nothing_is_made`: 공유 없이 잡은 대상은 걸음 `Compare`의 실패이고 임시 파일을 만들지 않는다.
+      - `fmt::tests::a_file_that_changed_on_disk_after_it_was_read_is_not_written_and_is_a_failure`: 바뀐 파일과 없어진 파일은 `Errored`와 그 줄 하나다. 읽은 바이트가 그대로면 `Clean`이고 저장된다.
+      - `text::tests`에 새 글 둘의 사례를 더했다.
+      - 기존 저장 시험 셋은 읽은 바이트를 넘기게 고쳤고 같은 것을 본다.
+    - 변이 넷으로 확인했다. 되돌린 뒤 통과한다.
+      - 비교를 건너뜀: 시험 셋이 실패한다.
+      - 없어진 대상을 같다고 봄: 시험 둘이 실패한다.
+      - 읽은 길이만큼만 읽음: 시험 둘이 실패한다(한 바이트 더 긴 파일).
+      - `ChangedOnDisk`를 0으로 돌려줌: `fmt::tests`가 실패한다.
+    - 읽기와 저장 사이에 파일을 바꾸는 일은 `hbs.exe`를 띄우는 시험이 이음매 없이 일으킬 수 없다. 그래서 그 경우는 단위 시험이 본다. 읽은 바이트 대신 정리한 바이트를 기준으로 넘기는 변이는 저장하는 모든 프로세스 시험이 잡는다.
+  - **F5 고침.**
+    - 명령이 없을 때의 답을 `Missing { option: "<command>" }`로, 글을 `hbs: 명령이 없다. 이 단계의 명령은 run과 fmt다`로 바꿨다(`src/command.rs`, `src/main.rs`).
+    - 그 답을 고정한 1단계 시험 둘이 새 답을 본다: `tests/args`의 `the_first_argument_is_the_command`(철자)와 `tests/binary`의 8.1절 행(글과 3.1절의 사용법 줄).
+    - `hbs_cli.md`에서 고친 줄
+      - 머리: 사용자 글의 줄(`fmt`의 글은 8.1절과 19.8절), 상태 줄(3~11절과 19절), 계약 50 줄("글만 있고 코드는 1단계 그대로다"를 지움).
+      - 2절: 코드 묶음의 `Command`(`Fmt`)와 `UsageError`(`NotHbt`), `fmt` 표면의 자리(19.1절), 표의 `Command`와 `UsageError` 행, 글을 짓는 곳의 줄(사용법 줄 둘, `fmt`의 글).
+      - 2.1절의 1: `Command::Fmt`의 길.
+      - 3.1절: 그 사용법 줄은 `fmt`가 아닌 사용법 오류의 것이다.
+      - 3.2절: 제목 "이 단계가 받는 것", `run`과 `fmt`의 항목, 뒤 계약의 명령에서 `fmt`를 뺌.
+      - 3.3절 첫 인자 표의 "없음" 행.
+      - 8.1절: 머리(사용법 줄을 첫 인자로 고름), `Missing { option: "<command>" }` 행, `NotHbt` 행에서 그 예외 글을 지움.
+      - 15절 표의 `fmt` 행을 지움. 19절 머리의 "이 절이 대신한다" 글을 지움.
+  - **F2 고침.** `tests/fmt/files.rs`의 `--check` 경로 줄을 stdout의 바이트 전체로 본다(`path_lines`: 경로마다 `Path::display`의 글과 LF). `lines_of`와 `line_of`로 보던 다섯 곳이 모두 바뀌었다. 경로 줄을 CRLF로 쓰는 변이에서 시험 다섯이 실패했고, 되돌린 뒤 통과한다.
+  - **F3 고침.** `src/fmt.rs`의 `if formatted == bytes { return FmtCode::Clean; }`를 지웠다. 바뀌는지는 패치가 있는지로 본다. 19.2절의 4와 19.7절의 읽기 15를 그에 맞췄다.
+- `hbs_cli.md`의 19절
+  - 19.2절의 2: 저장의 걸음 셋. 19.2절의 4: 패치가 있는 파일이 바뀌는 파일이다.
+  - 19.3절: 코드 2에 디스크에서 바뀐 파일을 더했다.
+  - 19.4절: 보장 8(디스크에서 바뀐 파일은 쓰지 않는다)을 더했다. 다른 항목의 번호는 그대로다(시험과 글이 "19.4절의 6"을 가리킨다).
+  - 19.5절: "저장 전에 견주지 않는다" 줄을 "비교와 바꾸기 사이에 쓴 바이트도 남는다. 파일을 잠그지 않는다"로 바꿨다.
+  - 19.6절: 수정 회차와 새 시험.
+  - 19.7절: 읽기 13과 15를 고치고 16과 17을 더했다.
+  - 19.8절: 디스크에서 바뀐 파일의 행과 걸음 `비교`.
+- 계획과 달라진 곳과 이유
+  1. **명령 없음의 철자도 바꿨다.** `fix.md`의 F5는 글을 고정한 시험으로 `tests/args`도 들었다. 그런데 그 시험이 고정하는 것은 글이 아니라 `Missing { option: "run" }`이다. 그 철자도 `run`만 명령이라고 말하므로 `<command>`로 바꿨다(19.7절의 17). `<test.hbt>`, `<file.hbt>`처럼 자리를 대는 글이다. 받지 않으면 철자를 `"run"`으로 되돌리고 글만 남긴다.
+  2. **비교에서 없어진 대상은 바뀐 것이다(19.7절의 16).** 편집기 저장은 없어진 파일을 새로 쓴다(`hbs_workspace.md` 3.7절 4의 1). 그것은 사용자가 편집한 문서를 저장하는 것이다. `fmt`는 없어진 파일에서 지은 바이트를 쓰게 되므로 사용자가 지운 파일을 되살리게 된다. 그래서 쓰지 않는다.
+  3. **비교의 걸음 순서는 편집기와 같다.** 비교, 임시 파일, 바꾸기의 차례다. 비교와 바꾸기 사이의 틈은 남는다(19.5절). 그 틈을 닫으려면 파일을 잠가야 하고, 편집기 저장에도 그것은 없다.
+- 그 밖의 1단계 시험은 고치지 않았고 모두 통과한다. 시험 수는 단위 47(전 44), `main` 1, 통합 88(전 86)이다.
+- 1만 줄 문서의 시간(수용 기준 2)은 다시 재지 않았다. 결정 21절이 앞 보고의 측정을 그대로 두었다. 이 회차는 `--check`의 길을 바꾸지 않았다. 비교는 쓰기의 길에만 있다.
+- 주도 세션에 넘길 요청: 아래 "리드에게 요청"의 6~9.
 
 ### 행 1
 
@@ -169,6 +227,38 @@
 
 ## gate 출력
 
+### 수정 회차 (`cc8363d`)
+
+```
+[gate] START inputs
+[gate] mode=core tree=D:\hbstudio-wt\n2 scope=D:\hbstudio-wt\coord\packages\S2-N5\scope.txt base=037a3bbe3294db6df70e6e63b5ca7188f8d389f9; 14 changed path(s)
+[gate] policy from D:\hbstudio-wt\n2\tools; build slots in D:\hbstudio\.git\hbs-build-tokens
+[gate] START toolchain
+[gate] Rust 1.98.1 / x86_64-pc-windows-msvc
+[gate] START paths
+[gate] Paths: 14 changed path(s) authorized (committed since base, index, working tree, untracked)
+[gate] START format
+[gate] START layers
+[gate] Layers: 23 workspace crate(s) checked against the policy; API rules applied to 23 crate(s); fixture paths checked in 255 file(s) outside tests/ and src/fixtures/
+[gate] Compile-time reads: 316 include_str!/include_bytes! call(s) in 14 crate(s); 0 unresolved (the source does not name the file)
+[gate] START scans
+[gate] Scans: 985 files outside legacy/ (985 text, 0 binary and not read, 0 unreadable); 16 banned terms; 16 wire field names and 87 wire key names (as keys also allowed in hbs_rpc); stage-stub marker NotInThisStage found 38 time(s)
+[gate] START dependencies
+[gate] Licenses and sources: target x86_64-pc-windows-msvc; normal, build and dev dependencies; all features; 636 external packages before target filtering
+[gate] Selection: owners of changed files [hbs_cli]; crate entries [hbs_testkit]; readers of changed files []; unresolved readers []
+[gate] START clippy
+[gate] Clippy pass: non-test targets, unwrap family forbidden
+[gate] Clippy pass: all targets
+[gate] Compiled sources: 430 file(s) from 22 dep-info file(s); none under legacy/, every .rs file scanned; 184 compile-time read(s) of files outside their crate, each named in its source
+[gate] START tests
+[gate] PASS (core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests)
+```
+
+- gate 앞에 `.\tools\cargo.ps1 fmt --all`을 돌렸다. gate는 커밋 앞의 작업 트리에서 돌았고("committed since base, index, working tree, untracked"), 커밋은 그 트리 그대로다. 그 뒤에 고친 것은 없다.
+- 바뀐 경로 14개는 base부터의 것이다: 행 1의 13개와 이 회차의 `tests/binary/mod.rs`.
+
+### 행 1 (`714e30e`)
+
 ```
 [gate] START inputs
 [gate] mode=core tree=D:\hbstudio-wt\n2 scope=D:\hbstudio-wt\coord\packages\S2-N5\scope.txt base=037a3bbe3294db6df70e6e63b5ca7188f8d389f9; 13 changed path(s)
@@ -206,7 +296,7 @@ gate는 커밋하기 전의 작업 트리에서 돌았다("committed since base,
    - 계약의 19.6절은 "3.3절 표의 `fmt` 행과 그 행을 고정한 1단계 시험(`tests/args`)은 S2-N5가 자기 범위에서 바꾼다"고 적었다. 지시는 "19.6을 닫음"을 요구한다.
    - 그러나 지시의 "19절과 8.1절의 새 행만"을 글자대로 읽으면 이 행은 범위 밖이다.
    - 받아들이지 않으면 되돌린다.
-3. **고치지 않아서 지금의 코드와 맞지 않는 줄**
+3. **고치지 않아서 지금의 코드와 맞지 않는 줄** (수정 회차가 모두 고쳤다: 위 "수정"의 F5)
    - 모두 지시의 문서 범위 밖이라 고치지 않았다. 대신 19절 머리에 "`fmt`에 관한 것은 이 절이 대신한다"고 적었다.
    - 머리의 10줄: "계약 50: … 글만 있고 코드는 1단계 그대로다: `fmt`는 구현 꾸러미 S2-N5까지 3.3절의 박아 둔 답을 준다."
    - 2절
@@ -233,6 +323,8 @@ gate는 커밋하기 전의 작업 트리에서 돌았다("committed since base,
 
 ## 리드에게 요청
 
+1~5는 행 1의 요청이다. 결정 21절이 1(그대로), 2(받음), 3(이 회차가 고침), 4(미룸)에 답했다. 6~9는 수정 회차의 것이다.
+
 1. "계약과 다른 점" 1: 19.8절의 행을 8절(예: 8.6절)로 옮길지, 그대로 둘지 정해 달라.
 2. "계약과 다른 점" 2: 3.3절 `fmt` 행의 변경을 받을지 정해 달라.
 3. "계약과 다른 점" 3의 줄들을 어느 꾸러미가 고칠지 정해 달라(문서 패스나 S2-N16a).
@@ -246,5 +338,15 @@ gate는 커밋하기 전의 작업 트리에서 돌았다("committed since base,
      - `tests/hbs_cli.rs`: 모듈 목록과 머리 주석.
      - `src/text.rs`: 끝에 더한 함수 셋과 시험 하나.
    - `tests/fmt/calls.rs`가 `crate::load::Case`와 `support::request`를 쓴다. S2-C2가 그 둘을 바꾸면 이 시험도 따라 바뀌어야 한다.
+6. 명령 없음의 철자 `Missing { option: "<command>" }`(위 "수정"의 "계획과 달라진 곳" 1)를 받을지 정해 달라. 받지 않으면 `"run"`으로 되돌리고 글만 남긴다.
+7. 비교에서 없어진 대상을 "디스크에서 바뀜"으로 보는 읽기(19.7절의 16)를 받을지 정해 달라. 편집기 저장과 다른 점이다.
+8. 명령 없음의 글 `이 단계의 명령은 run과 fmt다`는 `check`, `plan`을 더하는 꾸러미(S2-N16a, S2-N16b)가 다시 맞춰야 한다. 대상은 `src/main.rs`의 글, `tests/binary`의 8.1절 행, `hbs_cli.md` 8.1절과 19.7절의 17이다. 그 꾸러미의 지시에 넣어 달라.
+9. 저장 구현을 하나로 하는 뒤의 꾸러미(결정 21절에서 미룸)에 넘길 것
+   - 두 구현에 이제 모두 비교 걸음이 있다.
+   - 다른 점은 둘이다.
+     - 기준: `hbs_cli`는 읽은 바이트이고, 편집기는 마지막으로 읽었거나 쓴 바이트나 본 판이다.
+     - 없어진 대상: `hbs_cli`는 쓰지 않고, 편집기는 새로 쓴다.
+   - `hbs_cli`는 바뀐 파일의 판을 짓지 않는다. 물음이 없어서 그 판을 쓸 곳이 없다.
+   - S2-C2와의 병합: 이 회차가 S2-C2의 파일 가운데 바꾼 것은 `src/text.rs`뿐이다: 함수 하나(`changed_on_disk`), `save_failed`의 갈래 하나, `fmt` 글 시험의 사례 둘. `tests/hbs_cli.rs`와 `tests/support`는 바꾸지 않았다.
 
-ROW 행 1 714e30edf9f3bc7163ba02c7ba8614c03eeae89e gate=PASS
+ROW 수정 cc8363d990077f452e6a31f8bd43fa158a1cd97d gate=PASS

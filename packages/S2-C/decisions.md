@@ -165,3 +165,12 @@ The review (`S2-N5\review.md`, 수정 필요 at `714e30e`) is judged in `S2-N5\f
 
 - Deferred: the two save implementations (`hbs_cli/src/save.rs`, `hbs_workspace/src/disk.rs` `write_replacing`); one shared function in `hbs_files` is a contract change for both crates (candidate for the stage-wide review or the package after S2-C2 that touches `hbs_files`).
 - Kept: the save-failure texts in 19.8 (S2-N5's placement), the 3.3 `fmt` row change, the supervisor's deletion of a passed case folder (the 10 000-line time is the report's one measurement).
+
+## 22. S2-N5 fix round (2026-11-21)
+
+The fix commit `cc8363d` was read by the lead (no re-review): F1 two process tests with a warning-only file and a refused file with an error and a warning; F4 a compare step first in `save.rs` (`SaveFailure::ChangedOnDisk`, code 2, nothing written), unit-tested with four mutations caught; F5 the no-command text `hbs: 명령이 없다. 이 단계의 명령은 run과 fmt다` and the stale lines of `hbs_cli.md`; F2 the path line compared as bytes; F3 the dead branch removed. Accepted, with:
+
+- the spelling `Missing { option: "<command>" }` for the missing command (the old `"run"` also said that `run` is the only command);
+- a target that is gone at the compare step counts as changed on disk and is not created again (19.7 item 16): the bytes `fmt` would write come from a file the user deleted.
+- Input to the S2-N16a and S2-N16b briefs: adding `check`, `plan` (and the wider `run`) changes the no-command text and its tests again.
+- Input to the later save unification (section 21): both saves now begin with a compare step; they differ in the reference (bytes read here; the editor's last read or written bytes or a seen version) and in a missing target (not written here; written by the editor).
