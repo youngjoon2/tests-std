@@ -99,3 +99,16 @@ Request 2: the six open points.
 Request 3 (`ux.md` additions marked [출발점]): the lead's document package does it before stage 2 starts. Not this package.
 
 Request 4 (`interfaces.md` 4.3 and 4.4): the lead updates them when contract 46 merges.
+
+## 7. Answers to the requests of S1-CGa row "행 3 마무리" (2026-11-20)
+
+These are final for stage 1. Where `hbs_ui.md` 46.23 or `hbs_shell.md` 46.15 still says a reading "needs confirmation", this section confirms it; the wave packages S1-G1a, S1-G1b and S1-G2 read this section with the documents.
+
+- Reading 1: a reversed `reveal` range is `Err(Input(InvalidRange))`, checked after the two ends (`PositionOutOfRange` first). Accepted.
+- Reading 2: a request counts as answered once an answer returned `Ok(true)`, also when that answer had `complete: false`; an answer refused with `Err` does not count, so the request still waits. Accepted.
+- Reading 3: "a call that ended with `Err`" covers every call that can return `Err` (`edit`, `set_selection`, `set_source`, `reveal`, `set_find_matches`, `perform`). Accepted.
+- Reading 4: the tab title and tooltip check is in `open_tab` and `set_tab_title`; `DocumentTab::tooltip` stays an infallible constructor. Accepted.
+- Reading 5: section 6 summarised item 10 wrongly. Item 10 of the row-3 report ("outdent also trims rows of only spaces and tabs") is the accepted one; `hbs_ui.md` 46.7 stays as written.
+- `hbs_shell.md` 46.15 reading 2 (`add_command` checks `EmptyName`, then `InvalidTitle`, then `DuplicateId`): accepted.
+- The kit's `TabItem::tooltip` keeps accepting any text. The one-line rule is the shell's (the shell is where document titles and tooltips come from). No kit change.
+- The `ux.md` [출발점] additions of the lead's document package also carry answers a, c, d and e of section 6.

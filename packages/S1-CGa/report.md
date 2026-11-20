@@ -898,3 +898,195 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 - D:\hbstudio-wt\g1\crates\hbs_shell\tests\fixture\mod.rs, surface\mod.rs
 - D:\hbstudio-wt\g1\docs\interfaces\hbs_ui.md, hbs_shell.md
 - gate 로그 전체: D:\hbstudio-wt\g1\target\gate-row3.log
+
+## 행 3 마무리
+
+행 3 마무리가 끝났습니다. 핵심 gate가 통과했고, 통과한 트리 그대로 `88b3ef0600a268f7d26937b65444baf82059b0e2`로 커밋했습니다(부모는 `17c3588`). 작업 트리는 깨끗합니다.
+
+`D:\hbstudio-wt\coord\packages\S1-CGa\report.md`에는 쓰지 않았습니다. 이 실행의 규칙이 보고서 .md 파일 쓰기를 막아서, 지시의 대안대로 그 파일의 `## 행 3 보완` 절 뒤에 넣을 절을 아래에 그대로 둡니다. 행 3 보완 때와 같은 방식입니다.
+
+**먼저 확인할 것:** 답 b와 c를 문서와 사례에 적으려고, 답에 없는 세부를 셋 정했습니다. S1-G1a가 시작하기 전에 확인해 주십시오(아래 "주도 세션에 넘길 요청" 1).
+1. 뒤집힌 `reveal`은 `Input(InvalidRange)` 갈래로 적었습니다.
+2. "이미 답한 요청"에는 `complete: false` 답도 듭니다.
+3. `Err`로 거부된 답은 답한 것으로 치지 않습니다.
+
+---
+
+## 행 3 마무리
+
+- rev: 14 | package: S1-CGa | status: done (행 3 마무리)
+- branch: pkg/S1-CGa | commit: 88b3ef0600a268f7d26937b65444baf82059b0e2 | gate: PASS
+
+주도 세션의 답(`packages\S1-CG\decisions.md` 6절)을 계약에 넣었습니다. 부모 커밋은 `17c3588`(행 3 보완)입니다.
+
+### 행 3 마무리
+
+- **커밋:** `88b3ef0600a268f7d26937b65444baf82059b0e2`, `S1-CGa: 행 3 마무리 (주도 세션의 답 6절 반영: 빈 선택의 주석 토글, 뒤집힌 reveal, 두 번째 찾기 답, 줄 옮기기의 선택 끝, Err 뒤의 입력 묶음, 툴팁 첫 줄)`
+  - 바꾼 파일은 여덟이고 모두 이 행의 경로 안입니다.
+  - 매니페스트, `Cargo.lock`, gallery, NOTICE는 고치지 않았습니다.
+  - 본문이 필요한 곳은 그대로 `NotInThisStage`이고, 그 표시는 84곳 그대로입니다.
+  - 표면(시그니처, 갈래)은 바뀌지 않았습니다. 바뀐 것은 문서 주석, `TabError::InvalidTitle`의 문구, 사례와 시험입니다.
+
+**요청 1 (읽기 열하나가 받아들여짐)**
+
+- `hbs_ui.md` 46.23의 "이 문서가 답에서 읽어 낸 것" 일곱을 "일곱 모두 받아들여졌다"로 고쳤습니다(결정 6절, 요청 1).
+  - 1번과 2번은 답의 말로 다시 썼습니다.
+  - 3번에서 "A1.9가 바꾸지 않는다고 읽었다"는 문장을 지웠습니다.
+- 열하나 가운데 46.23의 일곱에 들지 않는 넷도 받아들여졌다고 적고, 문서의 자리를 붙였습니다.
+  - 간격 토큰과 행 높이
+  - `on_outside_press`의 모양
+  - `Step`의 모양
+  - 내어쓰기가 빈칸뿐인 줄도 깎는 것
+- 46.3의 "`Err`와 `Rejected`"와 46.9의 `perform`·`commit_composition` 문단에 "주도 세션이 받아들였다"와 그 근거를 더했습니다.
+- `hbs_shell.md` 46.15: 읽기 1, 3, 4(`OneLine`, `Unavailable`의 이유, 바깥 누르기)가 열하나에 들어 받아들여졌다고 적었습니다. 읽기 2(`add_command`의 검사 차례)는 열하나에 따로 없어서 "확인이 필요하다"로 남겼습니다(요청 2).
+
+**요청 2의 여섯과 바뀐 곳**
+
+- **a. 빈 선택의 주석 토글**
+  - 문서: 46.7 "편집 뒤의 선택". 넣는 자리의 캐럿은 넣은 글 뒤로, 줄의 내용과 함께 갑니다. A1.10은 비지 않은 선택의 규칙입니다. 표의 `ToggleComment` 줄에서 이 문단을 가리킵니다.
+  - 사례 넷(`comment:`):
+    - 넣는 자리의 캐럿: `"ab"` c(0) → `"# ab"` c(2)
+    - 들여쓴 줄: `"  ab"` c(2) → c(4)
+    - BOM 뒤: c(3) → c(5)
+    - 넣는 자리 앞의 캐럿: `"  ab"` c(1) → c(1). 앞에 있으면 그대로라는 규칙입니다.
+- **b. 뒤집힌 `reveal`**
+  - 문서:
+    - 46.3 오류의 갈래에 `Input(InvalidRange)` 줄을 더했습니다.
+    - 46.9에 `reveal`의 범위 문단을 더했습니다. 두 끝을 먼저 보고(`PositionOutOfRange`), 뒤집힌 범위는 `Err(Input(InvalidRange))`이고 넘기지 않습니다. 빈 범위는 그 캐럿 자리를 드러냅니다.
+    - `editor/mod.rs`의 `reveal`과 `EditorError::Input` 문서 주석도 고쳤습니다.
+  - 새 갈래는 없습니다.
+  - 사례는 없습니다. `reveal`은 바이트가 아니라 스크롤을 바꾸고, `Step`에 그 호출이 없습니다.
+- **c. 두 번째 찾기 답**
+  - 문서: 46.11 "두 번째 답"과 `set_find_matches`의 문서 주석.
+  - 사례 넷(`find:`):
+    - 답한 요청에 빈 완결 답이 오면 `Ok(false)`이고 `Matches`가 그대로입니다.
+    - 나쁜 범위의 두 번째 답도 검사 없이 `Ok(false)`입니다.
+    - `complete: false` 답 뒤의 두 번째 답은 `Ok(false)`이고 하한 개수가 그대로입니다.
+    - `InvalidMatch`로 거부된 답 뒤의 올바른 답은 `Ok(true)`입니다.
+  - 사례 사이에 범위 하나짜리 배열은 없습니다(clippy `single_range_in_vec_init`를 피했습니다).
+- **d. 줄 옮기기의 선택 끝**
+  - 문서: 46.7 "줄 옮기기의 선택". 표의 `MoveLines` 줄에서 이 문단을 가리킵니다.
+  - 사례 다섯(`move up:`/`move down:`). 네 줄 글은 `ab\ncd\nef\ngh`입니다.
+    - 아래로 s(3,6) → s(6,9), 편집 (3,8,`ef\ncd`)
+    - 위로 s(3,6) → s(0,3), 편집 (0,5,`cd\nab`). 이 끝은 편집 범위 밖입니다.
+    - 뒤집힌 선택 s(6,3) → s(3,0)
+    - 두 줄 s(3,9) → s(0,6), 편집 (0,8,`cd\nef\nab`). 끝이 편집 범위 밖입니다.
+    - CRLF: `ab\r\ncd\nef`에서 s(0,4) → `cd\r\nab\nef` s(4,7)
+- **e. `Err` 뒤의 입력 묶음**
+  - 문서:
+    - 46.3에 "`Err` 뒤의 위젯은 그대로다"를 더했습니다. 친 글자의 묶음도 그대로입니다. 주인이 거부한 요청은 보낸 것이라 묶음을 끊는다는 차이도 적었습니다.
+    - 46.7의 `continues` 문단에 더했습니다.
+    - `EditorError` 타입의 문서 주석과 사례 모듈 문서도 고쳤습니다.
+  - 사례 셋(`typing:`). 친 글자 x, 오류로 끝난 호출, 친 글자 y의 차례이고, y의 요청은 `continues: true`입니다.
+    - 주인 `edit`의 `PositionOutOfRange`
+    - 주인 `edit`의 `Stale`
+    - `set_selection`의 `PositionOutOfRange`
+- **f. 툴팁 첫 줄**
+  - `hbs_shell` 소스:
+    - `DocumentTab::tooltip`: 검사는 `open_tab`이 하고 이 함수는 검사하지 않는다고 적었습니다.
+    - `TabError::InvalidTitle`의 문서 주석과 `Display`를 고쳤습니다. 문구는 `탭의 제목이나 툴팁 첫 줄이 비었거나 줄바꿈이 있습니다`입니다.
+    - `Shell::open_tab`, `set_tab_title`의 문서 주석을 고쳤습니다. `None`이면 툴팁은 제목으로 시작합니다.
+  - `hbs_shell.md`:
+    - 46.2 표면의 `tooltip` 줄에 주석을 달았습니다.
+    - 46.3에 "툴팁의 첫 줄" 문단을 더했고 `set_tab_title`을 고쳤습니다.
+    - 46.10 "연다"와 46.14 `surface` 줄을 고쳤습니다.
+    - 46.15에서 "아직 정하지 않은 것"을 "정하지 않았던 것과 그 답"으로 바꿨습니다.
+  - 표면 시험 `the_title_error_names_the_tooltip_line_as_well`: 오류 글이 `제목`과 `툴팁 첫 줄`을 함께 말하는지 봅니다. 잡는 변이는 툴팁을 말하지 않는 문구로 되돌아가는 것입니다.
+
+**fixture와 시험**
+
+- `editor_cases()`: 277개에서 293개가 되었습니다(a 4, c 4, d 5, e 3). 바이트, 선택, 요청은 모두 규칙에서 손으로 셌습니다.
+- 새 fixture 성질 시험 둘을 `tests/fixture/editor.rs`에 더했습니다.
+  - `text_typed_after_a_call_that_ended_with_an_error_continues_the_run`
+    - 친 글자, `Err`를 기대하는 주인 호출, 친 글자가 이어지는 사례를 봅니다. 마지막 두 `Typing` 요청의 `continues`가 거짓, 참인지 봅니다. 그런 사례가 적어도 셋이어야 합니다.
+    - 잡는 변이: `Err` 뒤의 사례에 `continues: false`를 적는 것.
+  - `a_second_answer_to_an_answered_request_expects_a_late_answer`
+    - 이어지는 두 `Answer`에서, 앞이 `Ok(true)`이면 뒤는 `Ok(false)`, 앞이 `Err`이면 뒤는 `Ok(false)`가 아니어야 합니다. 그런 쌍이 적어도 넷이어야 합니다.
+    - 잡는 변이: 두 번째 답을 받는 사례.
+- 시험 수: `hbs_ui` 통합 97 → 99, `hbs_shell` 통합 37 → 38. 소스 안의 시험은 113과 11 그대로이고 gallery는 5입니다.
+- 기존 시험은 하나도 고치지 않았고 모두 통과합니다. `every_error_has_its_own_message`는 문구가 달라도 그대로 통과합니다.
+
+**계획과 답에서 달라진 곳, 읽어 낸 곳과 이유**
+
+1. **답 b의 갈래는 `Input(InvalidRange)`로 골랐습니다.** 검사 차례는 두 끝의 `PositionOutOfRange`가 먼저입니다. 이유는 다음과 같습니다.
+   - 그 오류의 글("입력 범위가 뒤집혔거나 값 밖에 있습니다")이 뒤집힌 범위를 말합니다.
+   - `set_source`의 맞지 않는 바이트 쌍이 이미 이 갈래입니다.
+   - `PositionOutOfRange`의 글은 자리를 말하는데, 뒤집힌 범위의 두 끝은 자리일 수 있습니다.
+   - `Overlap`의 글은 "편집 범위"를 말합니다.
+   - 차례는 주인 `edit`(자리 다음에 차례)와 맞췄습니다.
+2. **답 c의 "이미 답한 요청"은 `Ok(true)`를 돌려준 답이 있는 지금의 요청으로 읽었습니다.**
+   - 그 답이 `complete: false`였어도 그렇습니다. 그래서 한 요청의 답은 나눠 보낼 수 없습니다.
+   - `Err`로 거부된 답은 아무것도 바꾸지 않았으므로(요청 1의 1, 답 e) 요청은 아직 답을 기다립니다.
+   - 사례 둘이 이 읽기를 적습니다: `complete: false` 뒤의 답, `Err` 뒤의 답.
+3. **답 e의 "`Err`로 끝난 호출"에는 `Err`를 돌려줄 수 있는 호출이 모두 듭니다**(`edit`, `set_selection`, `set_source`, `reveal`, `set_find_matches`, `perform`).
+   - 사례는 `edit`과 `set_selection`뿐입니다.
+   - 거부된 `set_source` 뒤의 사례는 쓰지 않았습니다. 사례의 주인은 거부된 뒤에도 새 글을 쥐므로(`Step::SetSource`), 뒤에 친 글자의 범위를 위젯의 글과 주인의 글이 다르게 읽습니다.
+4. **답 f의 검사 자리.** 검사하는 곳은 `open_tab`과 `set_tab_title`입니다. 만드는 함수 `DocumentTab::tooltip`은 실패하지 않는 만드는 함수라 그대로 두었습니다. 그래서 오류의 글이 제목과 툴팁 첫 줄을 함께 말하게 고쳤습니다. 표면 시험은 골격에서 동작하는 이 글만 봅니다. 거절 자체는 S1-G2의 `tests/tabs`가 봅니다.
+5. **결정 6절의 요약 하나가 보고서와 다릅니다.** 요청 1의 10번 요약이 "blank rows in comment toggle"인데, 보고서의 10번은 "내어쓰기는 빈칸뿐인 줄도 깎는다"입니다. "accepted as written"으로 읽고 46.7의 내어쓰기 규칙과 그 사례를 그대로 두었습니다.
+
+**주도 세션에 넘길 요청**
+
+1. 위 1~3을 확인해 주십시오. S1-G1a가 지어내지 않으려면 시작하기 전에 필요합니다.
+   - 1: 뒤집힌 `reveal`의 갈래와 검사 차례
+   - 2: `complete: false`와 `Err` 뒤의 두 번째 답
+   - 3: `Err` 뒤 묶음 규칙이 닿는 범위
+2. `hbs_shell.md` 46.15의 읽기 2(`add_command`의 검사 차례: `EmptyName`, `InvalidTitle`, `DuplicateId`)는 지난번 읽기 열하나에 들지 않아 아직 확인되지 않았습니다. 지금 표면 시험이 그 차례를 단언합니다. S1-G2 전에 확인해 주십시오.
+3. (참고) 툴팁 첫 줄의 거절은 셸에만 있습니다. 키트의 `TabItem::tooltip`은 줄바꿈을 거절하지 않습니다(`TabItemError`에 그런 갈래가 없습니다). 답 f가 셸의 것이라 키트는 고치지 않았습니다. 키트도 같은 규칙이어야 하면 S1-G1b 전에 정해 주십시오.
+4. `ux.md`에 [출발점]으로 더할 것(결정 6절 요청 3의 꾸러미 몫)에 답 a, c, d, e의 규칙을 넣어 주십시오: 넣는 자리의 캐럿, 두 번째 답, 줄 옮기기의 선택 끝, `Err` 뒤의 묶음.
+
+### gate 출력 (행 3 마무리)
+
+커밋 `88b3ef0600a268f7d26937b65444baf82059b0e2`의 트리에서 커밋 바로 전에 돌렸습니다. 그 전 한 번도 통과했습니다(`target\gate-row3b.log`). 그러나 그 실행 중과 뒤에 두 문서의 줄바꿈과 문장을 고쳤으므로, `cargo fmt --all` 뒤에 이 gate를 다시 돌렸습니다. 이 실행 뒤로는 아무것도 고치지 않았습니다. 앞의 줄이 `[gate] START inputs`인 것은 지난 행의 로그와 같습니다.
+
+```text
+[gate] START inputs
+[gate] mode=core tree=D:\hbstudio-wt\g1 scope=D:\hbstudio-wt\coord\packages\S1-CGa\scope.txt base=24cae12df93d81fb5f2f09f8d4ddf1ef0437fc1e; 59 changed path(s)
+[gate] policy from D:\hbstudio-wt\g1\tools; build slots in D:\hbstudio\.git\hbs-build-tokens
+[gate] START toolchain
+[gate] Rust 1.98.1 / x86_64-pc-windows-msvc
+[gate] START paths
+[gate] Paths: 59 changed path(s) authorized (committed since base, index, working tree, untracked)
+[gate] START format
+[gate] START layers
+[gate] Layers: 3 workspace crate(s) checked against the policy; API rules applied to 3 crate(s); fixture paths checked in 63 file(s) outside tests/ and src/fixtures/
+[gate] START scans
+[gate] Scans: 206 files outside legacy/ (206 text, 0 binary and not read, 0 unreadable); 16 banned terms; 0 wire field names and 0 wire key names (as keys also allowed in hbs_rpc); stage-stub marker NotInThisStage found 84 time(s)
+[gate] START dependencies
+[gate] Licenses and sources: target x86_64-pc-windows-msvc; normal, build and dev dependencies; all features; 636 external packages before target filtering
+[gate] Selection: owners of changed files [hbs_shell, hbs_ui]; crate entries []
+[gate] START clippy
+[gate] Clippy pass: non-test targets, unwrap family forbidden
+[gate] Clippy pass: all targets
+[gate] Compiled sources: 192 file(s) from 8 dep-info file(s); none under legacy/, every .rs file scanned
+[gate] START tests
+     Running unittests src\lib.rs (target\debug\deps\hbs_shell-310248d56738dff4.exe)
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
+     Running tests\hbs_shell.rs (target\debug\deps\hbs_shell-2c2851988df65a63.exe)
+test result: ok. 38 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+     Running unittests src\lib.rs (target\debug\deps\hbs_ui-44c3a0d3b55c08bf.exe)
+test result: ok. 113 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+     Running tests\hbs_ui.rs (target\debug\deps\hbs_ui-5ba37d738c067a85.exe)
+test result: ok. 99 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+     Running unittests examples\gallery\main.rs (target\debug\examples\gallery-741050f32080c929.exe)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.58s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+[gate] PASS (core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests)
+```
+
+### 의존성과 lock 변경 (행 3 마무리)
+
+없음. 매니페스트와 `Cargo.lock`은 바뀌지 않았습니다. 커밋 전에 `git diff --cached --quiet -- Cargo.lock`이 차이 없음(0)이었고, gate의 cargo는 `--locked`로 돌았습니다.
+
+---
+
+관련 파일:
+- D:\hbstudio-wt\g1\crates\hbs_ui\src\fixtures\cases.rs
+- D:\hbstudio-wt\g1\crates\hbs_ui\src\editor\mod.rs
+- D:\hbstudio-wt\g1\crates\hbs_ui\tests\fixture\editor.rs
+- D:\hbstudio-wt\g1\crates\hbs_shell\src\document_tab.rs
+- D:\hbstudio-wt\g1\crates\hbs_shell\src\shell.rs
+- D:\hbstudio-wt\g1\crates\hbs_shell\tests\surface\mod.rs
+- D:\hbstudio-wt\g1\docs\interfaces\hbs_ui.md (46.3, 46.7, 46.9, 46.11, 46.21, 46.23)
+- D:\hbstudio-wt\g1\docs\interfaces\hbs_shell.md (46.2, 46.3, 46.10, 46.14, 46.15)
+- gate 로그 전체: D:\hbstudio-wt\g1\target\gate-row3-final.log
