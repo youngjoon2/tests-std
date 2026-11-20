@@ -1,4 +1,4 @@
-# S2-C4 stage-2 N contract change: parts carry file bytes, debugger@1 twin reset
+# S2-C4 stage-2 N contract change: parts carry file bytes, debugger@1 twin reset, app places, patch rules
 base BASE
 path crates/hbs_catalog/src/**
 path crates/hbs_catalog/tests/**
@@ -12,6 +12,8 @@ path docs/interfaces/hbs_catalog.md
 path docs/interfaces/hbs_files.md
 path docs/interfaces/hbs_sim.md
 path docs/interfaces/demo-pack.md
+protected crates/hbs_files/Cargo.toml
+protected Cargo.lock
 crate hbs_catalog
 crate hbs_files
 crate hbs_plan
