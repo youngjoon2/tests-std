@@ -1,12 +1,23 @@
 //! The bytes of the reference transcripts and the simulated session profile they are written
 //! in (`hbs_wire.md` 7 and 9.1): format line, LF only, line counts, envelopes and ids, the
 //! order of a session, the fixed members of the simulated session, the registry digest they
-//! cite, the masked versions, the error objects, and the four errors of `sim_faults`.
+//! cite, the masked versions, the error objects, the four errors of `sim_faults` (without
+//! `detail`), and the virtual instant of every value the simulator answers.
 
 use crate::support::{File, number, session, text, transcript, transcripts};
 use hbs_record::fixtures::{TEXT_DIGESTS_RUNS, registry_digest};
 use hbs_wire::device::{ErrorKind, Method};
 use serde_json::{Value, json};
+
+/// The sessions `hbs-sim.exe` itself answers (`hbs_wire.md` 9.1).
+const SIMULATOR: [&str; 6] = [
+    "pass",
+    "fail_current",
+    "fail_teardown",
+    "foreign_setpoint",
+    "no_verdict",
+    "sim_faults",
+];
 
 /// The sessions the host runs to their end with the real simulator or the replay peer.
 const FULL: [&str; 6] = [
@@ -238,11 +249,10 @@ fn sim_faults_holds_the_four_errors_the_simulator_itself_gives() {
         .iter()
         .filter(|x| x.reply.as_ref().is_some_and(|r| r.get("error").is_some()))
         .map(|x| {
-            (
-                x.method.clone(),
-                x.params.to_string(),
-                text(&x.context, &x.error()["data"]["kind"]),
-            )
+            let kind = text(&x.context, &x.error()["data"]["kind"]);
+            // The simulator's own errors carry no `detail` (`hbs_sim.md` 22).
+            assert_eq!(x.error()["data"], json!({"kind": kind}), "{}", x.context);
+            (x.method.clone(), x.params.to_string(), kind)
         })
         .collect();
     assert_eq!(
@@ -282,4 +292,41 @@ fn sim_faults_holds_the_four_errors_the_simulator_itself_gives() {
         .find(|x| x.method == "device.safe_plan")
         .map(|x| x.result()["stored"].clone());
     assert_eq!(stored, Some(json!(1)));
+}
+
+/// The simulator gives an error only in `sim_faults`, and every value it answers carries the
+/// virtual instant: `t` = [now, now] with now the last time `sim.advance` reached, and the
+/// clock `virtual` (`hbs_wire.md` 6, rule 4). The slips it catches: an error reply in a
+/// scenario session, a value with another time or clock than the simulator host gives.
+#[test]
+fn the_simulator_answers_errors_only_in_sim_faults_and_values_at_the_virtual_instant() {
+    for name in SIMULATOR {
+        let mut now = 0u64;
+        let mut values = 0;
+        for x in session(&transcript(name)).0 {
+            let c = &x.context;
+            let Some(reply) = &x.reply else {
+                panic!("{c}: the simulator answers every request");
+            };
+            if reply.get("error").is_some() {
+                assert_eq!(name, "sim_faults", "{c}: an error in a scenario session");
+                continue;
+            }
+            match x.method.as_str() {
+                "sim.advance" => now = number(c, &x.params["to_ns"]),
+                "device.invoke" => {
+                    let Some(answered) = x.result()["values"].as_object() else {
+                        panic!("{c}: values is not an object");
+                    };
+                    for (field, value) in answered {
+                        assert_eq!(value["t"], json!([now, now]), "{c}: {field}");
+                        assert_eq!(value["clock"], "virtual", "{c}: {field}");
+                        values += 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(values > 0, name != "sim_faults", "{name}: values answered");
+    }
 }

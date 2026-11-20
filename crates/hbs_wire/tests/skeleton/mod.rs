@@ -7,8 +7,8 @@ use hbs_schema::{ClockName, Nanos, Origin, TimeInterval, UnitTable, Value, Value
 use hbs_wire::device::{
     ArgValue, Body, Close, DeviceOpen, DeviceOpened, Empty, ErrorData, ErrorKind, ErrorObject,
     Initialize, Initialized, Invoke, Invoked, PeerInfo, Safe, SafeDone, SafePlan, SafePlanStored,
-    SimAdvance, SimAdvanced, ValueFault, ValueOut, mask_transcript_line, value_from_wire,
-    value_to_wire,
+    SimAdvance, SimAdvanced, ValueFault, ValueOut, arg_from_wire, mask_transcript_line,
+    value_from_wire, value_out_to_wire, value_to_wire,
 };
 use hbs_wire::record::{decode_line, encode_line, mask_header};
 use hbs_wire::{Known, RawJson, WireError};
@@ -133,6 +133,23 @@ fn values_and_masks_answer_with_the_stage_error() {
     assert_eq!(
         value_from_wire(&value_out(), &ValueType::Bool, &UnitTable::product()),
         Err(ValueFault::NotInThisStage)
+    );
+    let arg = ArgValue {
+        value: "12.0".to_owned(),
+        unit: Some("V".to_owned()),
+    };
+    assert_eq!(
+        arg_from_wire(&arg, &ValueType::Int, &UnitTable::product()),
+        Err(ValueFault::NotInThisStage)
+    );
+    assert_eq!(
+        value_out_to_wire(
+            &Value::Bool(true),
+            Origin::SetpointReadback,
+            value_out().t,
+            ClockName::Virtual
+        ),
+        Err(WireError::NotInThisStage)
     );
     assert_eq!(mask_transcript_line("{}"), Err(WireError::NotInThisStage));
     assert_eq!(mask_header("{}"), Err(WireError::NotInThisStage));

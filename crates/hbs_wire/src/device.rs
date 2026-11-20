@@ -1,6 +1,7 @@
 //! Protocol bundle A: the bodies of the host's requests and of the adapter's replies, the
-//! JSON-RPC error object, the value conversion against a declared type and the transcript
-//! mask (contract 18; plan 3.8, design 4).
+//! JSON-RPC error object, the value conversions against a declared type (both directions, on
+//! the host side and on the simulator side) and the transcript mask (contract 18; plan 3.8,
+//! design 4).
 //!
 //! A body is the `params` or the `result` member of one JSON-RPC message, or its `error`
 //! member. The envelope (`id`, `jsonrpc`, `method`) belongs to `hbs_rpc`. Members are written
@@ -437,15 +438,15 @@ pub enum ValueFault {
     NotInThisStage,
 }
 
-/// The wire form of an argument value: a quantity is its decimal text and unit symbol, an
-/// integer its decimal text, a word or a text its characters.
+/// The wire form of an argument value (host side): a quantity is its decimal text and unit
+/// symbol, an integer its decimal text, a word or a text its characters.
 pub fn value_to_wire(value: &Value) -> Result<ArgValue, WireError> {
     let _ = value;
     Err(WireError::NotInThisStage)
 }
 
-/// Reads one returned value against the type its declaration gives. The only place a wire
-/// value becomes a [`Value`].
+/// Reads one returned value against the type its declaration gives (host side). With
+/// [`arg_from_wire`], the only place a wire value becomes a [`Value`].
 pub fn value_from_wire(
     raw: &ValueOut,
     expected: &ValueType,
@@ -453,6 +454,31 @@ pub fn value_from_wire(
 ) -> Result<Value, ValueFault> {
     let _ = (raw, expected, units);
     Err(ValueFault::NotInThisStage)
+}
+
+/// Reads one argument of a `device.invoke` against the type of the parameter its declaration
+/// gives (simulator side, `hbs_wire.md` 4). The same rules as [`value_from_wire`], on the
+/// argument's `value` and `unit`.
+pub fn arg_from_wire(
+    raw: &ArgValue,
+    expected: &ValueType,
+    units: &UnitTable,
+) -> Result<Value, ValueFault> {
+    let _ = (raw, expected, units);
+    Err(ValueFault::NotInThisStage)
+}
+
+/// The wire form of one returned value (simulator side, `hbs_wire.md` 4): the value in the
+/// spelling of [`value_to_wire`] (a JSON bool for a `Bool`), its unit symbol for a quantity,
+/// and the origin, time and clock given with it.
+pub fn value_out_to_wire(
+    value: &Value,
+    origin: Origin,
+    t: TimeInterval,
+    clock: ClockName,
+) -> Result<ValueOut, WireError> {
+    let _ = (value, origin, t, clock);
+    Err(WireError::NotInThisStage)
 }
 
 /// Members of a message line that differ between runs and builds, written `*` in the

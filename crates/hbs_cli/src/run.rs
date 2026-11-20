@@ -13,7 +13,9 @@ use crate::limits::HostLimits;
 /// Runs one request in the order of `hbs_cli.md` 6.1: reads and checks the inputs, builds
 /// the plan, writes the run folder and its record, drives the engine against `hbs-sim.exe`,
 /// reads the record back, folds it, writes the result lines to `out` and returns the folded
-/// exit code. Diagnostics and every error message go to `err` (`hbs_cli.md` 7 and 8).
+/// exit code. When `out` fails, the error [`CliError::Output`] carries that same folded code:
+/// the exit code is the record's either way. Diagnostics and every error message go to `err`
+/// (`hbs_cli.md` 7 and 8).
 ///
 /// `tool_version` is the version of `hbs.exe` that the record header and the `initialize`
 /// request carry.

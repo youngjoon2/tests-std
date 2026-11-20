@@ -18,6 +18,12 @@ use hbs_text::TextError;
 pub enum CliError {
     /// The request does not hold exactly one test file (stage 1 runs one).
     TestCount { count: usize },
+    /// A path of the request or of the install is not Unicode. The record holds every path as
+    /// the text that was received, so no lossy text stands in for it.
+    NotUnicode { path: PathBuf },
+    /// `out` cannot be made absolute (`std::path::absolute`). A usage error: no run folder
+    /// and no record exist.
+    OutPath { path: PathBuf, detail: String },
     /// An input could not be read, its digest is not the expected one, or a path rule
     /// refused a path (the profile's file name, the model path of the profile).
     Input(InputError),
@@ -38,8 +44,9 @@ pub enum CliError {
     Engine(EngineError),
     /// The record read back does not fold: it is not a record this version can show.
     Fold(FoldError),
-    /// The result lines could not be written to the output.
-    Output { detail: String },
+    /// The result lines could not be written to the output. The record is whole and was
+    /// folded: `code` is the exit code of that fold, the one `run` would have returned.
+    Output { detail: String, code: ExitCode },
     /// Stage stub: the body is not written in this stage. Removed by S1-15.
     NotInThisStage,
 }
@@ -47,17 +54,20 @@ pub enum CliError {
 impl CliError {
     /// The exit code of `hbs.exe` for this error (`hbs_cli.md` 6.2): 4 when a record was to
     /// be written and is incomplete, missing or unreadable (design 7 puts this before every
-    /// other code), 2 for every other error.
+    /// other code), the folded code when only the result lines could not be shown (the
+    /// record is the one truth), 2 for every other error.
     pub fn exit_code(&self) -> ExitCode {
         match self {
             CliError::Store(_) | CliError::Engine(_) | CliError::Fold(_) => ExitCode::Unconfirmed,
+            CliError::Output { code, .. } => *code,
             CliError::TestCount { .. }
+            | CliError::NotUnicode { .. }
+            | CliError::OutPath { .. }
             | CliError::Input(_)
             | CliError::Text { .. }
             | CliError::Toml { .. }
             | CliError::Decode { .. }
             | CliError::Registry(_)
-            | CliError::Output { .. }
             | CliError::NotInThisStage => ExitCode::Errored,
         }
     }

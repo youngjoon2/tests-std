@@ -37,6 +37,9 @@ pub enum Command {
 /// ones of `hbs_cli.md` 3.3; the text a user sees is the table of `hbs_cli.md` 8.1.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UsageError {
+    /// An argument that is not Unicode (on Windows, an unpaired surrogate), as given. A path
+    /// becomes a text of the record exactly as it was received, so it must be one.
+    NotUnicode { argument: OsString },
     /// An argument that is no command, option or value of this stage, as given.
     Unknown { argument: OsString },
     /// A required argument, or the value of an option, is missing or empty.
@@ -50,7 +53,8 @@ pub enum UsageError {
 }
 
 /// Reads the arguments after the program name (`std::env::args_os().skip(1)`) as a command
-/// (`hbs_cli.md` 3.3). It reads no file and no environment variable.
+/// (`hbs_cli.md` 3.3). It reads no file and no environment variable. An argument that is not
+/// Unicode is refused with [`UsageError::NotUnicode`], wherever it stands.
 ///
 /// The skeleton reads nothing: it answers [`UsageError::NotInThisStage`].
 pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {

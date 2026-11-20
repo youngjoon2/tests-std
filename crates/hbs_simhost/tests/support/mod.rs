@@ -1,9 +1,10 @@
-//! The reference transcripts the real simulator answers, read as exchanges with the
+//! The reference transcripts the real simulator answers, split into exchanges with the
 //! `hbs_rpc` message parser (contract 10). Not the codec under test: `hbs_wire` is a skeleton
-//! here, and these helpers only split lines and read the raw JSON members by name.
+//! here. Nothing in this crate reads a member of a bundle-A body by name: the field names live
+//! only in `hbs_wire` (design 11, rule 5). What needs the members is read with the `hbs_wire`
+//! codec, by the tests of the implementation package (`hbs_sim.md` 26).
 
-use hbs_rpc::{Message, MessageKind, RawValue, object_fields};
-use std::collections::BTreeMap;
+use hbs_rpc::{Message, MessageKind};
 
 /// The format line of a session (`hbs_wire.md` 9.1).
 const FORMAT: &str = "hbs-transcript 1 bundle A";
@@ -41,29 +42,19 @@ pub const SIMULATOR: [(&str, &str); 6] = [
 pub struct Exchange {
     /// `<file>:<line of the request>`, for messages.
     pub context: String,
+    /// The method of the request, as the envelope gives it.
     pub method: String,
     pub request: Message,
     pub reply: Message,
 }
 
 impl Exchange {
-    /// The `params` member of the request.
-    pub fn params(&self) -> BTreeMap<String, &RawValue> {
-        members(&self.context, field(&self.context, &self.request, "params"))
-    }
-
-    /// The `result` member of the reply, `None` for an error reply.
-    pub fn result(&self) -> Option<BTreeMap<String, &RawValue>> {
-        self.reply
-            .field("result")
-            .map(|raw| members(&self.context, raw))
-    }
-
-    /// The `error` member of the reply, `None` for a result.
-    pub fn error(&self) -> Option<BTreeMap<String, &RawValue>> {
-        self.reply
-            .field("error")
-            .map(|raw| members(&self.context, raw))
+    /// Whether the reply is an error reply (the envelope's kind, `hbs_rpc`).
+    pub fn is_error(&self) -> bool {
+        matches!(
+            self.reply.kind,
+            MessageKind::Response { is_error: true, .. }
+        )
     }
 }
 
@@ -102,46 +93,4 @@ pub fn exchanges(name: &str, text: &str) -> Vec<Exchange> {
         });
     }
     all
-}
-
-/// The member `name` of a message.
-fn field<'a>(context: &str, message: &'a Message, name: &str) -> &'a RawValue {
-    message
-        .field(name)
-        .unwrap_or_else(|| panic!("{context}: no member {name}"))
-}
-
-/// The members of a JSON object, by name.
-pub fn members<'a>(context: &str, raw: &'a RawValue) -> BTreeMap<String, &'a RawValue> {
-    object_fields(raw).unwrap_or_else(|e| panic!("{context}: not an object: {e:?}"))
-}
-
-/// The member `name` of an object, as its JSON text.
-pub fn text<'a>(context: &str, object: &BTreeMap<String, &'a RawValue>, name: &str) -> &'a str {
-    object
-        .get(name)
-        .unwrap_or_else(|| panic!("{context}: no member {name}"))
-        .get()
-}
-
-/// The JSON text of a string without escapes.
-pub fn quoted(text: &str) -> String {
-    format!("\"{text}\"")
-}
-
-/// The JSON text of a string token as its text. The transcripts are ASCII without escapes.
-pub fn unquoted<'a>(context: &str, json: &'a str) -> &'a str {
-    json.strip_prefix('"')
-        .and_then(|rest| rest.strip_suffix('"'))
-        .unwrap_or_else(|| panic!("{context}: {json} is not a string"))
-}
-
-/// The value of the one member of the `params` of a `sim.advance` (the target time). The
-/// member is not named here: its name is a wire field name (`tools/policy/wire-fields.txt`).
-pub fn advance_target(exchange: &Exchange) -> u64 {
-    let params = exchange.params();
-    assert_eq!(params.len(), 1, "{}: one member", exchange.context);
-    let raw = params.values().next().unwrap().get();
-    raw.parse()
-        .unwrap_or_else(|_| panic!("{}: {raw} is not a time", exchange.context))
 }

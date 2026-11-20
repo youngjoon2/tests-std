@@ -175,7 +175,7 @@ fn not_evaluated(reason: NotEvaluatedReason) -> &'static str {
 fn skipped(reason: SkipReason) -> &'static str {
     match reason {
         SkipReason::NotApplicable => "해당 없음",
-        SkipReason::FeatureMissing => "기능 표지 없음",
+        SkipReason::FeatureMissing => "필요한 기능 없음",
         other => panic!("hbs_cli.md 7.2 has no word for {other:?}"),
     }
 }

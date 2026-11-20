@@ -2,9 +2,9 @@
 //! sections 17 to 27).
 //!
 //! - `premises`: the facts the host part rests on, checked between hand-made forms before the
-//!   host has a body: the registry digest the simulator cites, the declarations its reading
-//!   answers follow, and the requests its error replies answer, against the six transcripts
-//!   the real simulator answers.
+//!   host has a body: the registry digest the simulator cites and the requests its error
+//!   replies answer, against the six transcripts the real simulator answers. No member of a
+//!   body is read by name here; the field names live only in `hbs_wire`.
 //! - `skeleton`: the skeleton binary refuses to start before it serves. The implementation
 //!   package replaces it with the transcript tests of section 26.
 

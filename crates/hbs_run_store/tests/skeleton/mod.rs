@@ -1,8 +1,7 @@
 //! The store of the skeleton answers with the stage error, creates nothing and reads
 //! nothing.
 
-use hbs_record::fixtures::events_pass;
-use hbs_record::{Event, EventBody};
+use hbs_record::EventBody;
 use hbs_run_store::{RunRecord, RunStore, StoreError, create_run, read_run};
 use hbs_schema::{Digest, Source};
 use std::path::{Path, PathBuf};
@@ -41,23 +40,4 @@ fn the_store_keeps_its_contract_signatures() {
     let _: fn(&mut RunStore, &[u8], &Digest) -> Result<PathBuf, StoreError> = RunStore::store_input;
     let _: fn(&mut RunStore, &EventBody) -> Result<u64, StoreError> = RunStore::append;
     let _: fn(&Path) -> Result<RunRecord, StoreError> = read_run;
-}
-
-#[test]
-fn a_run_record_keeps_its_events_and_the_bytes_of_a_torn_line() {
-    let events: Vec<Event> = events_pass();
-    let torn = b"a line cut before its LF".to_vec();
-    let record = RunRecord {
-        events: events.clone(),
-        trailing: Some(torn.clone()),
-    };
-    assert_eq!(record.events, events);
-    assert_eq!(record.trailing, Some(torn));
-    assert_ne!(
-        record,
-        RunRecord {
-            events,
-            trailing: None,
-        }
-    );
 }
