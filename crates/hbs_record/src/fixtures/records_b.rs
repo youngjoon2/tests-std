@@ -101,7 +101,7 @@ pub fn digest_image_ecu_a() -> Digest {
 pub fn run_input_digest_s1_boot() -> Digest {
     known(
         "run_input_digest_s1_boot",
-        "sha256:c2d3b6c887b9985b4ca4d3c814fe3a330ea206f981c8e7a3721bceff52e12219",
+        "sha256:b8f5900ad8220250c5a61a447f017eced0cacdf2353a4eaa546533eb271fe470",
     )
 }
 
@@ -109,7 +109,7 @@ pub fn run_input_digest_s1_boot() -> Digest {
 pub fn run_input_digest_s2_flash() -> Digest {
     known(
         "run_input_digest_s2_flash",
-        "sha256:7a77d6f26b76d73d873fad364b131d51dff969eb999658d773b1700384b70cc7",
+        "sha256:cdb66f615252a68b5e5c7a734b67e45f78a353ec40c4bfd284ff46a970390807",
     )
 }
 
@@ -118,7 +118,7 @@ pub fn run_input_digest_s2_flash() -> Digest {
 pub fn run_input_digest_s3_cycle() -> Digest {
     known(
         "run_input_digest_s3_cycle",
-        "sha256:e791f5a7804d341b4a95dcd5e9cd010617faaa54cf9b2d89e502d6042a309883",
+        "sha256:6574bd820b4def79c89c715b17af790174889c6ea2f0e6352543e341447587c7",
     )
 }
 
@@ -126,7 +126,7 @@ pub fn run_input_digest_s3_cycle() -> Digest {
 pub fn run_input_digest_suite() -> Digest {
     known(
         "run_input_digest_suite",
-        "sha256:77a795e9952b10fc0047b34d1df0f36072c50bae811d87b4a368a21c5fd5bb36",
+        "sha256:d6e0479226c2931b3d78eabb3d0ebdcb2945f4aed56184ef9dc501ce064ab34b",
     )
 }
 
@@ -134,7 +134,7 @@ pub fn run_input_digest_suite() -> Digest {
 pub fn run_input_digest_stream_faults() -> Digest {
     known(
         "run_input_digest_stream_faults",
-        "sha256:b469dc259e002a26e6f8d5984ebcb17c37ecbacc64a682eba2a5662cfee4aac3",
+        "sha256:0011dc5a14569a7bf6a5624f46c11fbcadcbd13f46f635ec9bbe8b3c18a03cdc",
     )
 }
 
@@ -143,7 +143,7 @@ pub fn run_input_digest_stream_faults() -> Digest {
 pub fn run_input_digest_pair() -> Digest {
     known(
         "run_input_digest_pair",
-        "sha256:80eae0a57c13de6058d83e37da7371d8c963d6c6529501bc937d076a8d24499c",
+        "sha256:4066a524ec0c9fef97f39f2818888dc3a61927462787126bb57776f3a3bc9f4f",
     )
 }
 
@@ -152,7 +152,7 @@ pub fn run_input_digest_pair() -> Digest {
 pub fn run_input_digest_demo_fan() -> Digest {
     known(
         "run_input_digest_demo_fan",
-        "sha256:1a502192b1c198a337ed9bb795d8a4f6d193fee4c4904270fa89f71b9e528c95",
+        "sha256:ec8408fb1b2600d0dc9c37e06128483e70b8d0a8985ef16040957a6f01c3cb34",
     )
 }
 

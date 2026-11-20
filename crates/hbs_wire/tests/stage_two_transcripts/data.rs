@@ -34,7 +34,7 @@ const VARIANTS: &str = include_str!("../../../../fixtures/s2/transcripts/variant
 /// `type can@1 <can>`, `type console@1 <console>`, `type debugger@1 <debugger>`,
 /// `type relay@1 <relay>`, `type supply@1 <supply>` with the digests of
 /// `fixtures/s2/digests/std.txt`.
-pub const TYPES_ECU_A: &str = "b12c447320832abdca7d5a0ae3772441313f554c0149ef5d847c3654de3ddd60";
+pub const TYPES_ECU_A: &str = "701a1e6faff6ae19f43c9b60370e603b9fcfeef375797546f6bcb05dea832a47";
 /// The same for a run on `rig_a` (demo project): `type demo.fan@1 <fan>`, `type supply@1
 /// <supply>` with the digests of `demo.txt` and `std.txt`.
 pub const TYPES_RIG_A: &str = "16e4ce58ba6e3048d77c794dde35707902d2d750ea1dfe8cd34d6764576541cf";
@@ -51,7 +51,7 @@ pub const TYPE_FILES_ECU_A: [(&str, &str); 5] = [
     ),
     (
         "debugger@1",
-        "sha256:df6e19d455d31c7d97eca71a1fab67a3c6047122aa6101749823fc157257be39",
+        "sha256:bc5426d7dd8b5c96f12225cb8e0bd6e9ac4861c01a81dc27381c59c1247eb0df",
     ),
     (
         "relay@1",

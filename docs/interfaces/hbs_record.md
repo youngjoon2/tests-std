@@ -746,13 +746,13 @@ S1-9와 이웃 계약(18, 21)이 이 문서만 읽고 구현하므로 계약 단
 
 | id | 해시한 글의 줄 | 값 |
 |---|---|---|
-| `s1_boot` | `test` `s1_boot.hbt`, `dut` `ecu_a.dut.toml`, `sim` `ecu_a.sim.toml`, `registry` `registry example` | `sha256:c2d3b6c887b9985b4ca4d3c814fe3a330ea206f981c8e7a3721bceff52e12219` |
-| `s2_flash` | `test` `s2_flash.hbt`, 그다음 `s1_boot`과 같다 | `sha256:7a77d6f26b76d73d873fad364b131d51dff969eb999658d773b1700384b70cc7` |
-| `s3_cycle` | `test` `s3_cycle.hbt`, `dut`, `sim`, `listed_dut` `ecu_b.dut.toml`, `listed_dut` `ecu_a.dut.toml`, `registry` | `sha256:e791f5a7804d341b4a95dcd5e9cd010617faaa54cf9b2d89e502d6042a309883` |
-| `suite` | `test` `suite.hbt`, 그다음 `s3_cycle`과 같다 | `sha256:77a795e9952b10fc0047b34d1df0f36072c50bae811d87b4a368a21c5fd5bb36` |
-| `stream_faults` | `test` `stream_faults.hbt`(고친 글), 그다음 `s1_boot`과 같다 | `sha256:b469dc259e002a26e6f8d5984ebcb17c37ecbacc64a682eba2a5662cfee4aac3` |
-| `pair` | `test` `pair_a.hbt`, `test` `pair_b.hbt`, 그다음 `s1_boot`과 같다 | `sha256:80eae0a57c13de6058d83e37da7371d8c963d6c6529501bc937d076a8d24499c` |
-| `demo_fan` | `test` `fan.hbt`, `dut` `rig_a.dut.toml`, `sim` `rig_a.sim.toml`, `registry` `registry demo` | `sha256:1a502192b1c198a337ed9bb795d8a4f6d193fee4c4904270fa89f71b9e528c95` |
+| `s1_boot` | `test` `s1_boot.hbt`, `dut` `ecu_a.dut.toml`, `sim` `ecu_a.sim.toml`, `registry` `registry example` | `sha256:b8f5900ad8220250c5a61a447f017eced0cacdf2353a4eaa546533eb271fe470` |
+| `s2_flash` | `test` `s2_flash.hbt`, 그다음 `s1_boot`과 같다 | `sha256:cdb66f615252a68b5e5c7a734b67e45f78a353ec40c4bfd284ff46a970390807` |
+| `s3_cycle` | `test` `s3_cycle.hbt`, `dut`, `sim`, `listed_dut` `ecu_b.dut.toml`, `listed_dut` `ecu_a.dut.toml`, `registry` | `sha256:6574bd820b4def79c89c715b17af790174889c6ea2f0e6352543e341447587c7` |
+| `suite` | `test` `suite.hbt`, 그다음 `s3_cycle`과 같다 | `sha256:d6e0479226c2931b3d78eabb3d0ebdcb2945f4aed56184ef9dc501ce064ab34b` |
+| `stream_faults` | `test` `stream_faults.hbt`(고친 글), 그다음 `s1_boot`과 같다 | `sha256:0011dc5a14569a7bf6a5624f46c11fbcadcbd13f46f635ec9bbe8b3c18a03cdc` |
+| `pair` | `test` `pair_a.hbt`, `test` `pair_b.hbt`, 그다음 `s1_boot`과 같다 | `sha256:4066a524ec0c9fef97f39f2818888dc3a61927462787126bb57776f3a3bc9f4f` |
+| `demo_fan` | `test` `fan.hbt`, `dut` `rig_a.dut.toml`, `sim` `rig_a.sim.toml`, `registry` `registry demo` | `sha256:ec8408fb1b2600d0dc9c37e06128483e70b8d0a8985ef16040957a6f01c3cb34` |
 
 예: `s3_cycle`의 글은 아래 여섯 줄이다(줄마다 LF).
 
@@ -762,7 +762,7 @@ dut sha256:6d71555454721557bcd40601b4adf44b82ef7bed63d492089eee3d6458e028e7
 sim sha256:26dd6dc39341bae4f97e129c6359737ee8d4af7d1bc9b4c0295fc55a6041e345
 listed_dut sha256:7ad8d7de75131bb8d98bf8399f973b12750dda93dfacb159f064e861e6550c9c
 listed_dut sha256:6d71555454721557bcd40601b4adf44b82ef7bed63d492089eee3d6458e028e7
-registry sha256:51d3afd5c75f0627eab0a5a77e2b3cf2a48b6e77db2db7be55fad166e677bac0
+registry sha256:3717f3f86d2baca66ebbd0704b806f4f07dc354d649d56ebfed12d9f58a1e89e
 ```
 
 **경과.** 시각은 가상 ns다. 모든 실행에서 안전 계획 저장은 프로필의 `safe_order`가 이름 짓는 연 역할을 먼저(`ecu_a`: `ign`, `main`. `rig_a`: `cooler`, `main`), 그다음 나머지를 연 차례로이고, 끝 안전화도 같은 차례다(`hbs_engine.md` 16.12절). 채널이 없는 타입(`console`, `can`, `debugger`, `demo.fan`)의 채널은 `twin`이다(18.1절).
@@ -777,13 +777,13 @@ registry sha256:51d3afd5c75f0627eab0a5a77e2b3cf2a48b6e77db2db7be55fad166e677bac0
 
 - 머리: `dut` `rig_a`, `sim_model`은 `rig_a.sim.toml`, `registry`는 데모 프로젝트의 레지스트리 내용 다이제스트(`demo.txt`의 `registry demo`), `inputs`는 테스트 파일, 프로필, 모델, 그리고 프로필의 역할 차례(`cooler`, `main`)로 타입 파일 둘(`demo.fan@1`의 `fan.type.toml`, std의 `supply.type.toml`. `hbs_cli.md` 20.8절의 A11), `roles`는 계획의 역할 `cooler` 하나, `packs`는 `demo`(`not_enabled`), `std`(`product_unverified`), 사용자 자리(`not_read`), `units`는 `demo`의 `rpm`(`demo.rotation`, 배율 1). 선택과 이미지는 없다.
 - `refused`: 계획의 오류 하나, `limit-exceeded`(5행 26열, 범위 176..183의 `3500rpm`, 층 `binding`). `exceeded`는 `limit.fan_speed.max`, 한계 종류 `speed`, `bound` 3000 rpm, `got` 3500 rpm, `from` `arg:speed`다. 두 양은 팩 단위이고 머리의 `units`로 지은 표로 읽으면 아는 양이다(4.5절).
-- 실행 입력 다이제스트(`hbs_files.md` 29.3절)의 해시한 글은 아래 네 줄이고 값은 `sha256:753f04a0d78eb61e0cdec165f9b48019c35df04b4614d195fcb7b5d04862636e`다(`sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 셌다). 행 j3이 `fixtures/s2/digests/runs.txt`에 이 글을 블록으로 싣는다.
+- 실행 입력 다이제스트(`hbs_files.md` 29.3절)의 해시한 글은 아래 네 줄이고 값은 `sha256:0c98e577b15a4419f6f4a058286ffbe1a671957cae5d62b8fa4770cfce8ff2c9`다(`sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 셌다). 행 j3이 `fixtures/s2/digests/runs.txt`에 이 글을 블록으로 싣는다.
 
   ```
   test sha256:05fc17af876d7d5e70676cadccee7f31a2951e28ac3af10aa74dff617a7cc0ca
   dut sha256:405f9cfddf7cc428213d234641b4896e9878226cda75b8036705c206f2c597f1
   sim sha256:1341610dd544030fe3d7f72270901a28fae821faea677426eaf8f2d15d578176
-  registry sha256:9a02470552add0c348cccb95414720a352337b9ffa19d93b7e5c2a87d25e7e05
+  registry sha256:c934b114643ddaabfb62f63289f8c19602cb9e19dd784dd002b9c1b5c8ada52a
   ```
 
 - 1단계 fold가 이 기록을 이미 접는다: 머리의 2단계 멤버와 거부의 팩 단위 양은 결과를 바꾸지 않는다(6.4절). 그래서 `fold(&events_demo_fan_limit()) == Ok(result_demo_fan_limit())`가 지금 시험이다.
@@ -834,7 +834,7 @@ registry sha256:51d3afd5c75f0627eab0a5a77e2b3cf2a48b6e77db2db7be55fad166e677bac0
 | `a_pass`, `a_fail_current`, `a_fail_teardown`, `a_limit_static`, `a_foreign_setpoint`, `a_nothing`, `a_no_verdict`, `a_sim_lost` | 1단계와 같다(32, 37, 40, 3, 13, 2, 13, 11) | 머리 |
 | `a_peer_faults` | 42(1단계 41) | 머리, 그리고 첫 테스트의 `leave` 앞에 엔진이 놓는 `main.off` 한 줄(`n` 6, 그 뒤의 `n`은 하나씩 밀린다) |
 
-- **머리**(`hbs_cli.md` 20.8절). `registry`는 레지스트리 내용 다이제스트 `registry.txt`의 `registry std`(`sha256:028b2492…`, 프로젝트 파일 없이 std 팩만 고른 레지스트리. 1단계 머리의 `registry`는 타입 집합 다이제스트였다, `hbs_cli.md` 20.15절의 12). `input_digest`는 `runs.txt`의 `run a_<id>`. `inputs`의 `type`은 2단계 `supply.type.toml`(`std.txt`의 `sha256:a77b8fb4…`) 하나다: `board_a`의 역할은 `main` 하나다(A11). `packs`는 `std` 0.2.0(`registry.txt`의 `pack std 0.2.0`, `product_unverified`)과 사용자 자리(`not_read`)이고 `flags` 뒤, `source` 앞에 선다. 프로젝트 자리의 항목은 없다(프로젝트가 없다). 팩이 단위를 선언하지 않아 `units`가 없고, 선택과 이미지도 없다. `dut`, `sim_model`, `roles`와 나머지 입력은 1단계 그대로다.
+- **머리**(`hbs_cli.md` 20.8절). `registry`는 레지스트리 내용 다이제스트 `registry.txt`의 `registry std`(`sha256:66683968…`, 프로젝트 파일 없이 std 팩만 고른 레지스트리. 1단계 머리의 `registry`는 타입 집합 다이제스트였다, `hbs_cli.md` 20.15절의 12). `input_digest`는 `runs.txt`의 `run a_<id>`. `inputs`의 `type`은 2단계 `supply.type.toml`(`std.txt`의 `sha256:a77b8fb4…`) 하나다: `board_a`의 역할은 `main` 하나다(A11). `packs`는 `std` 0.2.0(`registry.txt`의 `pack std 0.2.0`, `product_unverified`)과 사용자 자리(`not_read`)이고 `flags` 뒤, `source` 앞에 선다. 프로젝트 자리의 항목은 없다(프로젝트가 없다). 팩이 단위를 선언하지 않아 `units`가 없고, 선택과 이미지도 없다. `dut`, `sim_model`, `roles`와 나머지 입력은 1단계 그대로다.
 - **`a_peer_faults`의 해제**(`hbs_engine.md` 16.10절의 H2, 16.5절의 읽기 8). 2단계 `supply@1`은 `on`과 `off`를 쌍 `output`으로 선언한다. 첫 테스트 "Output is switched on and left on"은 6행의 `main.on`을 놓지 않으므로, 엔진이 테스트 끝에 역할의 안전 동작으로 놓는다: `{"k":"action","n":6,"step":<첫 테스트의 enter 단계(3행, file, test:1)>,"verb":"main.off","t":[0,0],"clock":"virtual","outcome":"done","release":"engine","source":"simulated"}`. 그 테스트의 흐름(`ran_to_end`)과 끝 안전화의 줄은 그대로다: 재생 상대의 각본이 끝 안전화에서 `commanded` 거짓과 `on`을 답한다(1단계 그대로). fold는 그 테스트에 `engine_released`를 세운다(6.5절, 판정과 종료 코드는 그대로). 계획의 경고는 6행 `main.on`의 `left-held`다(`hbs_plan.md` 4.13.4).
 - **다른 여덟에 해제가 없는 까닭.** `limit_static`과 `nothing`은 아무 테스트도 돌지 않는다. `main.on`을 쓰는 다른 테스트는 모두 `teardown`에서 `main.off`로 놓거나(`pass`, `fail_current`, `fail_teardown`, `no_verdict`, `foreign_setpoint`. `foreign_setpoint`의 `on`은 가드에서 거부되어 보유도 없다), 포트를 잃어 놓을 길이 없다(`sim_lost`: 5.8절과 16.5절의 읽기 6대로 그 뒤에 줄이 없다).
 - **2단계의 다른 규칙이 이 줄을 바꾸지 않는 까닭.** 가드의 실제 한계(`hbs_engine.md` 16.11절의 4)는 묶음과 쌍둥이 정격(30 V, 5 A)의 교집합이고, `board_a`의 묶음(`rail.vbat`의 16 V, 3 A, 하한 6 V)이 더 좁아 거부와 하한 노트의 `limit`과 `bound`가 1단계 그대로다(`a_foreign_setpoint`, `a_no_verdict`). 부르는 멤버(`set`, `on`, `off`, 레벨 읽기 넷)는 그룹에 들지 않는다. 엔진은 계획의 실효 주기로 표본 순간을 정하지 않는다(`hbs_engine.md` 16.5절). 쌍둥이 규칙(`current > $ocp`)은 0.25 A에서 서지 않는다. 경고(`needs-hold`, `energize-unset`, `left-held`)는 기록 줄이 아니다.
@@ -848,7 +848,7 @@ registry sha256:51d3afd5c75f0627eab0a5a77e2b3cf2a48b6e77db2db7be55fad166e677bac0
 | `run a_<id>`: `a_pass`, `a_fail_current`, `a_fail_teardown`, `a_limit_static`, `a_foreign_setpoint`, `a_nothing`, `a_no_verdict`, `a_peer_faults`, `a_sim_lost` | `fixtures/s1/runs/digest_texts/run_<id>.txt`의 `test`, `dut`, `sim` 줄과 `registry <registry std>`. `a_pass`와 `a_sim_lost`는 같은 글이다(1단계처럼 같은 입력) | 그 기록 머리의 `input_digest` |
 | `types ecu_a`, `types rig_a`, `types board_a` | 그 프로필로 도는 실행이 시뮬레이터에 주는 타입 파일의 줄 `type <타입 id> <파일 다이제스트>`, 바이트 차례(`hbs_wire.md` 20.3절) | 대화록 `initialize`의 `manifest_sha256`(양쪽): 예제의 여섯과 `sim_streams`, `demo_fan`, `a_<id>` 여덟 |
 
-- 값은 해시한 글을 꾸러미 worktree의 `target\` 아래 파일에 써서 `sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 셌고 같았다. `run a_<id>`의 값: `a_pass`, `a_sim_lost` `96d14b98…5f`, `a_fail_current` `dbc80829…99`, `a_fail_teardown` `4708b2f4…2e`, `a_limit_static` `1468ccd2…25`, `a_foreign_setpoint` `468e2897…a7`, `a_nothing` `73a5b956…8e`, `a_no_verdict` `649b767a…8b`, `a_peer_faults` `547245d1…f8`. `types board_a`는 `2a591c5e1f077cdeab28fed2447c6bc177568a6b489a0f99f40d2136b0c1cde5`다.
+- 값은 해시한 글을 꾸러미 worktree의 `target\` 아래 파일에 써서 `sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 셌고 같았다. `run a_<id>`의 값: `a_pass`, `a_sim_lost` `cc89a893…15`, `a_fail_current` `0254ae1a…f4`, `a_fail_teardown` `ee209622…92`, `a_limit_static` `ad9a950c…1a`, `a_foreign_setpoint` `5c089442…5f`, `a_nothing` `93518ba2…e1`, `a_no_verdict` `ec7daaa9…5a`, `a_peer_faults` `7d0cee7d…10`. `types board_a`는 `2a591c5e1f077cdeab28fed2447c6bc177568a6b489a0f99f40d2136b0c1cde5`다.
 - 1단계 `fixtures/s1/digests/runs.txt`와 `digest_texts/`는 1단계 기록의 것으로 그대로 남는다(`fixtures/README.md`의 물러나는 기준 표).
 
 **만든 방법.** 1단계 기준은 손으로 쓴 것이다. 그 위에 이 절이 정한 바뀜(머리 멤버 셋과 `packs`, `a_peer_faults`의 해제 한 줄과 `n`)만 꾸러미 worktree의 `target\` 아래 작은 스크립트(커밋하지 않았다)가 줄마다 글로 바꾸어 적었다. 제품 코드를 부르지 않았다. 시험은 다른 길(`serde_json`으로 1단계 줄을 읽어 바꾼 뒤 다시 쓴 바이트)로 같은 줄을 짓고 견준다.

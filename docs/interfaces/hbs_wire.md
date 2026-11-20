@@ -615,7 +615,7 @@ S1-12와 이웃 계약(19, 21, 44)이 이 문서만 읽고 구현하므로 계�
 
 | 프로필 | 해시한 글의 줄(타입 id) | 값 |
 |---|---|---|
-| `ecu_a`(예제 세션 여섯과 `sim_streams`) | `can@1`, `console@1`, `debugger@1`, `relay@1`, `supply@1` | `b12c447320832abdca7d5a0ae3772441313f554c0149ef5d847c3654de3ddd60` |
+| `ecu_a`(예제 세션 여섯과 `sim_streams`) | `can@1`, `console@1`, `debugger@1`, `relay@1`, `supply@1` | `701a1e6faff6ae19f43c9b60370e603b9fcfeef375797546f6bcb05dea832a47` |
 | `rig_a`(`demo_fan`) | `demo.fan@1`, `supply@1` | `16e4ce58ba6e3048d77c794dde35707902d2d750ea1dfe8cd34d6764576541cf` |
 
 단위 입력(`--input units`)은 이 다이제스트에 들지 않는다(`hbs_sim.md` 18.1절).
