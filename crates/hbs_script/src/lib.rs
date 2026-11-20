@@ -9,20 +9,23 @@
 //!
 //! Contract 22 widens the tree to the whole of HBT 1 and adds the place rules of design 6.6
 //! that need only the text, the comment ownership and structure edits of design 6.10, the
-//! quick fixes, the standard form, the token classes and the outline. [`tokens`] and
-//! [`outline`] are real bodies; the edit functions are the stage stub until the package
-//! S2-N4b.
+//! quick fixes, the standard form, the token classes and the outline. [`block_of`] and
+//! [`edit`] plan structure edits, [`quick_fix`] fixes one finding and [`format`] writes the
+//! standard form; each returns patches for the snapshot it was given and applies nothing.
 //!
 //! This crate asks nothing about what a verb, a reading or a type declares. A typed node says
 //! what a line is by its text alone; whether it can run is the plan's question.
 
 mod condition;
 mod edit;
+mod fix;
 mod form;
 mod kind;
+mod lines;
 mod node;
 mod parse;
 mod scan;
+mod standard;
 mod value;
 mod view;
 
@@ -30,14 +33,13 @@ mod view;
 pub mod fixtures;
 
 pub use condition::{CompareOp, Condition, ConditionTest, Operand, parse_condition};
-pub use edit::{
-    Block, ChildPlace, EditOp, EditPlan, EditRefusal, FixRefusal, FormatRefusal, block_of, edit,
-    format, quick_fix,
-};
+pub use edit::{Block, ChildPlace, EditOp, EditPlan, EditRefusal, block_of, edit};
+pub use fix::{FixRefusal, quick_fix};
 pub use kind::ScriptKind;
 pub use node::{
     Action, Argument, Call, Judge, Keyword, MAX_DEPTH, Node, NodeKind, OnFail, Param, ParamType,
     Radix, Reference, Script, Start, Uses, ValueExpr, WatchMode, Within,
 };
 pub use parse::parse;
+pub use standard::{FormatRefusal, format};
 pub use view::{OutlineItem, OutlineKind, Token, TokenClass, outline, tokens};

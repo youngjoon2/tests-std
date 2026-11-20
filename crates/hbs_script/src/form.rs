@@ -148,20 +148,26 @@ pub(crate) fn title_line(
 
 /// Where the values of an argument list stand: the piece after a value that `=` follows is
 /// not its unit.
-const ARGUMENTS: Place<'static> = Place {
+pub(crate) const ARGUMENTS: Place<'static> = Place {
     keywords: &[],
     arguments: true,
 };
 
 /// The values of a `start` line, where `as` is a word of the line.
-const START_ARGUMENTS: Place<'static> = Place {
+pub(crate) const START_ARGUMENTS: Place<'static> = Place {
     keywords: &["as"],
     arguments: true,
 };
 
 /// The value of a hold `for D`, after which `then` is a word of the line.
-const HOLD: Place<'static> = Place {
+pub(crate) const HOLD: Place<'static> = Place {
     keywords: &["then"],
+    arguments: false,
+};
+
+/// The durations of a `within` line, after which `full` is a word of the line.
+pub(crate) const FULL: Place<'static> = Place {
+    keywords: &["full"],
     arguments: false,
 };
 
@@ -418,13 +424,9 @@ impl LineForm<'_> {
 
     /// `within D`, `within D .. T`, each with `full` before the end.
     fn within(&self) -> Read<NodeKind> {
-        let full_word = Place {
-            keywords: &["full"],
-            arguments: false,
-        };
-        let (first, mut at) = self.value(1, full_word)?;
+        let (first, mut at) = self.value(1, FULL)?;
         let (delay, length) = if self.pieces.is(at, "..") {
-            let (length, next) = self.value(at + 1, full_word)?;
+            let (length, next) = self.value(at + 1, FULL)?;
             at = next;
             (Some(first), length)
         } else {

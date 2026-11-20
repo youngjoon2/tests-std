@@ -5,7 +5,7 @@ use hbs_schema::{Name, Spanned};
 use hbs_script::{
     Argument, Call, Condition, ConditionTest, Judge, Node, NodeKind, Operand, Script, ValueExpr,
 };
-use hbs_text::{ByteRange, Line, TextDocument};
+use hbs_text::{ByteRange, Line, Patch, TextBuffer, TextDocument};
 
 pub fn range(start: usize, end: usize) -> ByteRange {
     ByteRange { start, end }
@@ -281,6 +281,61 @@ pub fn spell(mantissa: i128, scale: u8) -> String {
     } else {
         format!("{sign}{whole}.{fraction}")
     }
+}
+
+/// The document the patches give, applied by the buffer of `hbs_text` as an editor applies
+/// them.
+pub fn patched(document: &TextDocument, patches: &[Patch]) -> TextDocument {
+    let mut buffer = TextBuffer::new(document.clone());
+    buffer
+        .apply(patches)
+        .unwrap_or_else(|error| panic!("the patches do not apply: {error:?} {patches:?}"));
+    (*buffer.snapshot()).clone()
+}
+
+/// A document of these bytes, which may hold a byte order mark and carriage returns.
+pub fn document_of(text: &str) -> TextDocument {
+    TextDocument::parse(text.as_bytes()).unwrap_or_else(|error| panic!("{error:?}"))
+}
+
+/// What a script says its nodes are, without where they stand: the `Debug` form of the tree
+/// with every byte range and line id taken out. Two scripts with the same text here have the
+/// same node kinds with the same values in the same order and the same nesting.
+pub fn without_places(script: &Script) -> String {
+    let mut text = format!("{:#?}", script.nodes);
+    for (open, close) in [("ByteRange {", '}'), ("LineId(", ')')] {
+        while let Some(start) = text.find(open) {
+            let end = text[start..]
+                .find(close)
+                .map(|offset| start + offset + 1)
+                .unwrap_or_else(|| panic!("no `{close}` after `{open}`"));
+            text.replace_range(start..end, "_");
+        }
+    }
+    text
+}
+
+#[test]
+fn without_places_keeps_the_kinds_and_values_and_drops_the_places() {
+    let one = hbs_text::fixtures::document_lf(
+        "test t
+  main.set voltage=12V
+",
+    );
+    let two = hbs_text::fixtures::document_lf(
+        "test t
+    main.set   voltage = 12V
+",
+    );
+    let three = hbs_text::fixtures::document_lf(
+        "test t
+  main.set voltage=13V
+",
+    );
+    let shape = |document: &TextDocument| without_places(&hbs_script::parse(document));
+    assert_eq!(shape(&one), shape(&two));
+    assert_ne!(shape(&one), shape(&three));
+    assert!(!shape(&one).contains("start:"));
 }
 
 #[test]

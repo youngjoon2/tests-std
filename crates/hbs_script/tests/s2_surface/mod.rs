@@ -1,8 +1,13 @@
 //! The surface contract 22 adds (description document, sections 16 to 26): the traits of the
-//! new types, the spellings of `Keyword` and `CompareOp`, the bound `MAX_DEPTH`, the stage
-//! stubs of the edit functions (S2-N4b) and where they stand, the outline of the hand-built
-//! scripts, and the token classes (the submodule `tokens`).
+//! new types, the spellings of `Keyword` and `CompareOp`, the bound `MAX_DEPTH`, that the
+//! stage stub is gone, the outline of the hand-built scripts, and the token classes (the
+//! submodule `tokens`). The submodules `edits`, `fixes` and `standard` hold the ownership of
+//! comment lines and the structure edits (sections 22 and 23), the quick fixes (24) and the
+//! standard form (25).
 
+pub mod edits;
+pub mod fixes;
+pub mod standard;
 pub mod tokens;
 
 use std::fmt::Debug;
@@ -122,85 +127,67 @@ fn every_operator_is_spelled_as_design_6_4_writes_it() {
     }
 }
 
-fn a_diagnostic() -> Diagnostic {
-    Diagnostic {
+/// The edit functions answer with their bodies (sections 22 to 25), here on a scenario with
+/// its script: the block of the test is its line and its subtree, an edit is planned, a
+/// finding without a fix and a finding of another document are told apart, and the scenario
+/// is in the standard form already. The submodules `edits`, `fixes` and `standard` hold the
+/// rules one by one.
+#[test]
+fn the_edit_functions_answer_with_their_bodies() {
+    let document = document_s1_boot();
+    let script = script_s1_boot();
+    let test = &script.nodes[3];
+    assert_eq!(line_number(&document, test), 6);
+    let block = block_of(&document, &script, test.line).unwrap();
+    assert_eq!(block.first, test.line);
+    assert_eq!(block.last, document.lines()[21].id);
+    let plan = edit(
+        &document,
+        &script,
+        &EditOp::InsertUses {
+            type_name: TypeName::new("supply").unwrap(),
+            role: name("aux"),
+        },
+    )
+    .unwrap();
+    assert_eq!(plan.patches.len(), 1);
+    assert_eq!(
+        plan.patches[0].text,
+        "uses supply aux
+"
+    );
+    assert_eq!(format(&document, &script), Ok(Vec::new()));
+    let foreign = Diagnostic {
         severity: Severity::Warning,
         layer: Layer::Structure,
         kind: DiagnosticKind("window-not-attached"),
         range: range(0, 6),
         message: String::new(),
         data: DiagnosticData::None,
-    }
-}
-
-/// Plan C-1: the four functions with a refusal answer the stage stub for every input, here
-/// a scenario with its script.
-#[test]
-fn the_edit_functions_answer_the_stage_stub() {
-    let document = document_s1_boot();
-    let script = script_s1_boot();
-    let line = script.nodes[0].line;
+    };
     assert_eq!(
-        block_of(&document, &script, line),
-        Err(EditRefusal::NotInThisStage)
-    );
-    let ops = [
-        EditOp::ReplaceToken {
-            range: range(0, 4),
-            text: "uses".to_owned(),
-        },
-        EditOp::AddArgument {
-            line,
-            name: name("x"),
-            value: "1".to_owned(),
-        },
-        EditOp::InsertChild {
-            parent: line,
-            at: ChildPlace::Last,
-            text: "main.on".to_owned(),
-        },
-        EditOp::InsertUses {
-            type_name: TypeName::new("supply").unwrap(),
-            role: name("aux"),
-        },
-        EditOp::RemoveBlock { node: line },
-        EditOp::MoveBlock {
-            node: line,
-            parent: None,
-            before: None,
-        },
-    ];
-    for op in &ops {
-        assert_eq!(
-            edit(&document, &script, op),
-            Err(EditRefusal::NotInThisStage),
-            "{op:?}"
-        );
-    }
-    assert_eq!(
-        quick_fix(&document, &script, &a_diagnostic()),
-        Err(FixRefusal::NotInThisStage)
-    );
-    assert_eq!(
-        format(&document, &script),
-        Err(FormatRefusal::NotInThisStage)
+        quick_fix(&document, &script, &foreign),
+        Err(FixRefusal::NotOfThisDocument)
     );
 }
 
-/// `NotInThisStage` stands only in the module of the edit functions (section 16.2: S2-N4b
-/// fills them): the other source files of the crate do not name it, `tokens` among them
-/// (S2-N4a removed `TokenClass::NotInThisStage`).
+/// The stage stub is gone (section 16.2, plan 3.7 item 8): no source file of the crate names
+/// `NotInThisStage`, so no refusal enumeration has it.
 #[test]
-fn the_stage_stub_stands_only_where_the_document_says() {
+fn the_stage_stub_is_gone_from_the_crate() {
     const MARKER: &str = "NotInThisStage";
-    let without = [
+    let sources = [
         ("lib.rs", include_str!("../../src/lib.rs")),
         ("node.rs", include_str!("../../src/node.rs")),
         ("condition.rs", include_str!("../../src/condition.rs")),
+        ("edit.rs", include_str!("../../src/edit.rs")),
+        ("fix.rs", include_str!("../../src/fix.rs")),
         ("form.rs", include_str!("../../src/form.rs")),
         ("kind.rs", include_str!("../../src/kind.rs")),
+        ("lines.rs", include_str!("../../src/lines.rs")),
         ("parse.rs", include_str!("../../src/parse.rs")),
         ("scan.rs", include_str!("../../src/scan.rs")),
+        ("standard.rs", include_str!("../../src/standard.rs")),
         ("value.rs", include_str!("../../src/value.rs")),
         ("view.rs", include_str!("../../src/view.rs")),
         ("fixtures/mod.rs", include_str!("../../src/fixtures/mod.rs")),
@@ -217,16 +204,8 @@ fn the_stage_stub_stands_only_where_the_document_says() {
             include_str!("../../src/fixtures/stage2.rs"),
         ),
     ];
-    for (file, text) in without {
+    for (file, text) in sources {
         assert!(!text.contains(MARKER), "{file}");
-    }
-    let edit_module = include_str!("../../src/edit.rs");
-    for refusal in [
-        "EditRefusal::NotInThisStage",
-        "FixRefusal::NotInThisStage",
-        "FormatRefusal::NotInThisStage",
-    ] {
-        assert!(edit_module.contains(refusal), "{refusal}");
     }
 }
 
@@ -245,6 +224,9 @@ fn the_markers_of_the_subset_are_gone() {
         include_str!("../../src/value.rs"),
         include_str!("../../src/view.rs"),
         include_str!("../../src/edit.rs"),
+        include_str!("../../src/fix.rs"),
+        include_str!("../../src/lines.rs"),
+        include_str!("../../src/standard.rs"),
     ];
     for marker in ["Unsupported", "NotSupportedYet", "not-supported-yet"] {
         for source in sources {
