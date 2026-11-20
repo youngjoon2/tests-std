@@ -4,19 +4,22 @@
 //! No rule lives here but the one plan G-9 names: the notice log of the message item.
 //!
 //! - `inputs`: what the executable gives the assembly.
-//! - `assembly`: the assembly entity, its models, its records and its start.
+//! - `assembly`: the assembly entity, its models, its records and its start; its parts are
+//!   child modules (`assembly_*.rs`).
 //! - `commands`: the palette commands, the app menu and the reasons of a command that cannot
 //!   run now.
 //! - `status`: the three status items, their words and the lines they show.
+//! - `items`: the three status items as `Render` entities.
 //! - `notices`: the notice log of the message item.
 //! - `text`: the changed-on-disk question and the words of failures.
 //!
-//! Package S2-CGc1 (contract row c1) wrote the surface; what is real and what is the stage
-//! stub is listed in `hbstudio.md` 49.17. Package S2-G7 writes the rest of part 1.
+//! Package S2-CGc1 (contract row c1) wrote the surface and package S2-G7 the body of part 1
+//! (`hbstudio.md` 49.17).
 
 mod assembly;
 mod commands;
 mod inputs;
+mod items;
 mod notices;
 mod status;
 mod text;

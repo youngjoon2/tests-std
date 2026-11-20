@@ -1,0 +1,269 @@
+//! The fixed registrations of the assembly, made in `Assembly::start` and held until the main
+//! window (`hbstudio.md` 49.3 item 1, 49.11): the panel `탐색` on the left, the three status
+//! items in the order of `STATUS_ITEMS`, the commands of `COMMANDS` and the entries of `MENU`.
+//!
+//! The factories run inside `Shell::new`, in the main window's builder, while the assembly may
+//! be updating: they never touch the assembly. They take the window's appearance from
+//! [`WindowParts`] and leave the views they made there; the assembly takes them out when the
+//! window has opened.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use gpui::{App, AppContext, Entity, WeakEntity, Window};
+use hbs_shell::{
+    Availability, Command, CommandContext, FILE_FINDER, FinderId, OneLine, Panel, Region,
+    RegistrationError, Registry, StatusItem, UNAVAILABLE_NO_DOCUMENT_TAB,
+};
+use hbs_ui::UiAppearance;
+use hbs_ui::metrics::FontSize;
+use hbs_ui::theme::ThemeMode;
+use hbs_view_explorer::{
+    EXPLORER_TITLE, EXPLORER_TRUNCATED, EXPLORER_UNREADABLE, ExplorerServices, ExplorerView,
+    create_explorer,
+};
+use hbs_workspace::{
+    ProjectState, SettingKey, SettingState, SettingValue, SettingsFile, SettingsSnapshot,
+    THEME_MODE_DEFAULT, ThemeModeSetting,
+};
+
+use super::{Assembly, Models};
+use crate::commands::{
+    COMMAND_EDITOR_FIND, COMMAND_EDITOR_REPLACE, COMMAND_OPEN_SETTINGS_FILE, COMMAND_RESCAN,
+    COMMANDS, MENU, UNAVAILABLE_NO_FOLDER, UNAVAILABLE_NO_SETTINGS_FILE,
+    UNAVAILABLE_NO_SETTINGS_FOLDER, UNAVAILABLE_PENDING,
+};
+use crate::items::{Item, StatusItemView};
+use crate::status::STATUS_ITEMS;
+
+/// The id of the panel `탐색` (49.3 item 1). The shell keeps it in the layout state as the
+/// left region's active panel; it is not a word anyone reads [출발점].
+pub(super) const EXPLORER_PANEL: &str = "hbstudio.panel.explorer";
+
+/// The placeholder of the file finder's query field [출발점]: the second half of the command
+/// title `파일: 파일 찾기`, as the settings window's search field says `설정 찾기`.
+pub(super) const FINDER_PLACEHOLDER: &str = "파일 찾기";
+/// The line of a file finder whose query matches no file [출발점], in the form of the palette's
+/// `일치하는 명령 없음` and the settings window's `일치하는 설정 없음`.
+pub(super) const FINDER_EMPTY: &str = "일치하는 파일 없음";
+
+/// The theme mode and the two font sizes a window is drawn with (49.9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Look {
+    pub(super) mode: ThemeMode,
+    pub(super) ui: FontSize,
+    pub(super) content: FontSize,
+}
+
+impl Look {
+    /// The look the settings give: a value that is `Unset`, `Unknown` or `Invalid` is drawn
+    /// with the default of `quality-rules.md` 2 (49.9). The workspace's font range and
+    /// defaults are the kit's (`surface/facts.rs`), so a size it gives is a kit size.
+    pub(super) fn of(snapshot: &SettingsSnapshot) -> Look {
+        let mode = match snapshot.values.get(SettingKey::ThemeMode.index()) {
+            Some(SettingState::Set(SettingValue::Mode(mode))) => *mode,
+            _ => THEME_MODE_DEFAULT,
+        };
+        let size = |key: SettingKey, default: FontSize| match snapshot.values.get(key.index()) {
+            Some(SettingState::Set(SettingValue::Px(px))) => i32::try_from(*px)
+                .ok()
+                .and_then(|px| FontSize::new(px).ok())
+                .unwrap_or(default),
+            _ => default,
+        };
+        Look {
+            mode: match mode {
+                ThemeModeSetting::System => ThemeMode::System,
+                ThemeModeSetting::Light => ThemeMode::Light,
+                ThemeModeSetting::Dark => ThemeMode::Dark,
+            },
+            ui: size(SettingKey::UiFontSize, FontSize::UI_DEFAULT),
+            content: size(SettingKey::ContentFontSize, FontSize::CONTENT_DEFAULT),
+        }
+    }
+}
+
+/// What the factories of the main window share with the assembly.
+pub(super) struct WindowParts {
+    /// The look the main window opens with.
+    look: Cell<Look>,
+    /// The main window's appearance: made by the first that asks for it in the builder.
+    appearance: RefCell<Option<Entity<UiAppearance>>>,
+    pub(super) explorer: RefCell<Option<Entity<ExplorerView>>>,
+    pub(super) items: RefCell<Vec<(Item, Entity<StatusItemView>)>>,
+}
+
+impl WindowParts {
+    pub(super) fn new(look: Look) -> WindowParts {
+        WindowParts {
+            look: Cell::new(look),
+            appearance: RefCell::new(None),
+            explorer: RefCell::new(None),
+            items: RefCell::new(Vec::new()),
+        }
+    }
+
+    /// Makes the look the main window opens with `look`.
+    pub(super) fn set_look(&self, look: Look) {
+        self.look.set(look);
+    }
+
+    /// The look the main window opens with.
+    pub(super) fn look(&self) -> Look {
+        self.look.get()
+    }
+
+    /// The main window's appearance, once the builder made it.
+    pub(super) fn made_appearance(&self) -> Option<Entity<UiAppearance>> {
+        self.appearance.borrow().clone()
+    }
+
+    /// The main window's appearance. The main window's builder asks first, so it makes it in
+    /// that window with the look held; the factories that run in `Shell::new` get the same.
+    pub(super) fn appearance(&self, window: &mut Window, cx: &mut App) -> Entity<UiAppearance> {
+        if let Some(appearance) = self.appearance.borrow().as_ref() {
+            return appearance.clone();
+        }
+        let look = self.look.get();
+        let appearance =
+            cx.new(|cx| UiAppearance::new(look.mode, look.ui, look.content, window, cx));
+        *self.appearance.borrow_mut() = Some(appearance.clone());
+        appearance
+    }
+}
+
+/// The one-line texts the shell takes as checked values (`OneLine`, `FinderId`), checked once
+/// at the start. A constant the shell would refuse is a registration refusal (49.3 item 1:
+/// this crate's defect, which the start tests catch).
+pub(super) struct Fixed {
+    pub(super) no_folder: OneLine,
+    pub(super) unreadable: OneLine,
+    pub(super) no_settings_folder: OneLine,
+    pub(super) no_settings_file: OneLine,
+    pub(super) pending: OneLine,
+    pub(super) no_document_tab: OneLine,
+    pub(super) finder: FinderId,
+    pub(super) finder_placeholder: OneLine,
+    pub(super) finder_empty: OneLine,
+    pub(super) truncated: OneLine,
+}
+
+impl Fixed {
+    pub(super) fn new() -> Result<Fixed, RegistrationError> {
+        let line = |text: &'static str| OneLine::new(text).ok_or(RegistrationError::InvalidTitle);
+        Ok(Fixed {
+            no_folder: line(UNAVAILABLE_NO_FOLDER)?,
+            unreadable: line(EXPLORER_UNREADABLE)?,
+            no_settings_folder: line(UNAVAILABLE_NO_SETTINGS_FOLDER)?,
+            no_settings_file: line(UNAVAILABLE_NO_SETTINGS_FILE)?,
+            pending: line(UNAVAILABLE_PENDING)?,
+            no_document_tab: line(UNAVAILABLE_NO_DOCUMENT_TAB)?,
+            finder: FinderId::new(FILE_FINDER).ok_or(RegistrationError::EmptyName)?,
+            finder_placeholder: line(FINDER_PLACEHOLDER)?,
+            finder_empty: line(FINDER_EMPTY)?,
+            truncated: line(EXPLORER_TRUNCATED)?,
+        })
+    }
+}
+
+/// The registrations of part 1 (49.3 item 1, 49.11).
+pub(super) fn registry(
+    models: &Models,
+    parts: &Rc<WindowParts>,
+    fixed: &Rc<Fixed>,
+    assembly: WeakEntity<Assembly>,
+) -> Result<Registry, RegistrationError> {
+    let mut registry = Registry::default();
+    let services = ExplorerServices {
+        project: models.project.clone(),
+        navigator: models.navigator.clone(),
+    };
+    let explorer_parts = Rc::clone(parts);
+    registry.add_panel(Panel::new(
+        EXPLORER_PANEL,
+        EXPLORER_TITLE,
+        Region::Left,
+        move |window, cx| {
+            let appearance = explorer_parts.appearance(window, cx);
+            let view = create_explorer(services, appearance, 0, window, cx);
+            *explorer_parts.explorer.borrow_mut() = Some(view.clone());
+            view
+        },
+    ))?;
+    for (item, id) in Item::ALL.into_iter().zip(STATUS_ITEMS) {
+        let parts = Rc::clone(parts);
+        registry.add_status(StatusItem::new(id, move |window, cx| {
+            let appearance = parts.appearance(window, cx);
+            let view = cx.new(|cx| StatusItemView::new(item, appearance, cx));
+            parts.items.borrow_mut().push((item, view.clone()));
+            view
+        }))?;
+    }
+    for (id, title) in COMMANDS {
+        let run_assembly = assembly.clone();
+        let check_models = models.clone();
+        let check_fixed = Rc::clone(fixed);
+        registry.add_command(
+            Command::new(id, title, move |context, window, cx| {
+                // `Err` only when the assembly is gone: the app is ending.
+                let _ = run_assembly.update(cx, |assembly, cx| {
+                    assembly.run_command_id(id, context, window, cx)
+                });
+            })
+            .available_when(move |context, cx| {
+                availability(id, context, &check_models, &check_fixed, cx)
+            }),
+        )?;
+    }
+    for (label, id) in MENU {
+        let menu_assembly = assembly.clone();
+        registry.add_menu(label, move |window, cx| {
+            // `Err` only when the assembly is gone: the app is ending.
+            let _ =
+                menu_assembly.update(cx, |assembly, cx| assembly.run_menu(label, id, window, cx));
+        })?;
+    }
+    Ok(registry)
+}
+
+/// Whether the command `id` can run now, and why not (49.11, `ux.md` 2.1.2). The check runs in
+/// the shell's update: it reads the models only, never the shell or the assembly.
+fn availability(
+    id: &str,
+    context: &CommandContext,
+    models: &Models,
+    fixed: &Fixed,
+    cx: &App,
+) -> Availability {
+    match id {
+        COMMAND_RESCAN => match &*models.project.read(cx).state() {
+            ProjectState::NoFolder => Availability::Unavailable(fixed.no_folder.clone()),
+            _ => Availability::Available,
+        },
+        FILE_FINDER => match &*models.project.read(cx).state() {
+            ProjectState::NoFolder => Availability::Unavailable(fixed.no_folder.clone()),
+            // The root could not be listed: there is no list to find in (the explorer shows
+            // the same reason with the system's text).
+            ProjectState::Failed { .. } => Availability::Unavailable(fixed.unreadable.clone()),
+            ProjectState::Scanning { .. } | ProjectState::Ready(_) => Availability::Available,
+        },
+        COMMAND_OPEN_SETTINGS_FILE => match &models.settings.read(cx).snapshot().file {
+            SettingsFile::NoFolder(_) => {
+                Availability::Unavailable(fixed.no_settings_folder.clone())
+            }
+            SettingsFile::NotRead => Availability::Unavailable(fixed.pending.clone()),
+            SettingsFile::Missing => Availability::Unavailable(fixed.no_settings_file.clone()),
+            SettingsFile::Read
+            | SettingsFile::Broken(_)
+            | SettingsFile::Unreadable(_)
+            | SettingsFile::TooLarge { .. } => Availability::Available,
+        },
+        COMMAND_EDITOR_FIND | COMMAND_EDITOR_REPLACE => match context.active_tab {
+            Some(_) => Availability::Available,
+            None => Availability::Unavailable(fixed.no_document_tab.clone()),
+        },
+        // `SETTINGS_OPEN`, `COMMAND_OPEN_FOLDER`, `COMMAND_NEW_DOCUMENT`, `COMMAND_CLOSE_WINDOW`:
+        // always (49.11, 49.19 reading 4).
+        _ => Availability::Available,
+    }
+}

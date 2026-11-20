@@ -1,0 +1,276 @@
+//! The file finder's list and its flow (`hbstudio.md` 49.12): one list per scan generation,
+//! built on the background executor from `ProjectSnapshot::files()` field by field; `ctrl-p`
+//! gives it to the shell, `찾는 중` while the folder is scanned or the list is built; a chosen
+//! file goes through the navigator like an explorer row.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use gpui::{AppContext, Context, SharedString, Window};
+use hbs_shell::{FILE_FINDER, FinderEvent, FinderItem, FinderSpec, OneLine, ShellError};
+use hbs_workspace::{
+    NavRequest, NavTarget, ProjectEvent, ProjectSnapshot, ProjectState, ScanState,
+};
+
+use super::Assembly;
+use super::commands::command_title;
+use crate::notices::NoticeLevel;
+use crate::status::one_line;
+use crate::text::{command_failed_text, folder_failed_text};
+
+/// The finder's list of one scan generation.
+pub(super) struct FileList {
+    generation: u64,
+    root: Arc<Path>,
+    items: Arc<[FinderItem]>,
+    /// The relative path of each item, by its id.
+    paths: HashMap<SharedString, Arc<Path>>,
+    /// The scan stopped at its entry bound (`ScanState::Truncated`).
+    truncated: bool,
+}
+
+/// What the assembly knows of the file finder.
+#[derive(Default)]
+pub(super) struct FinderState {
+    /// The list of the newest generation built.
+    built: Option<Arc<FileList>>,
+    /// The generation whose list is being built.
+    building: Option<u64>,
+    /// The finder `FILE_FINDER` is on screen: it was opened and no answer or refusal ended it.
+    shown: bool,
+}
+
+/// The finder's list of `snapshot` (49.12): per file of `files()`, the id is the entry's
+/// relative path, the label its name and the detail its folder (`None` for the root). It
+/// decides nothing about which files are listed. A name with a line break (not a Windows
+/// name) is shown with spaces for the breaks, so that no file is left out.
+fn build_list(snapshot: &ProjectSnapshot) -> FileList {
+    let entries = snapshot.entries();
+    let files = snapshot.files();
+    let mut items = Vec::with_capacity(files.len());
+    let mut paths = HashMap::with_capacity(files.len());
+    for file in files.iter() {
+        // Every file names an entry of its snapshot (`ProjectSnapshot::new` checks).
+        let Some(entry) = usize::try_from(file.entry)
+            .ok()
+            .and_then(|index| entries.get(index))
+        else {
+            continue;
+        };
+        let id: SharedString = entry.path.to_string_lossy().into_owned().into();
+        let Some(label) = line_of(&file.name).or_else(|| line_of(&id)) else {
+            continue;
+        };
+        let detail = if file.folder.is_empty() {
+            None
+        } else {
+            line_of(&file.folder)
+        };
+        items.push(FinderItem {
+            id: id.clone(),
+            label,
+            detail,
+        });
+        paths.insert(id, Arc::clone(&entry.path));
+    }
+    FileList {
+        generation: snapshot.generation(),
+        root: Arc::clone(snapshot.root()),
+        items: items.into(),
+        paths,
+        truncated: matches!(snapshot.scan(), ScanState::Truncated { .. }),
+    }
+}
+
+/// `text` as a one-line text, its line breaks made spaces when it has some.
+fn line_of(text: &str) -> Option<OneLine> {
+    OneLine::new(text.to_owned()).or_else(|| OneLine::new(one_line(text)))
+}
+
+impl Assembly {
+    /// What the project reports (49.10, 49.12): a root that could not be listed is a notice;
+    /// the finder's list follows the scan; the title names the folder.
+    pub(super) fn project_event(&mut self, event: &ProjectEvent, cx: &mut Context<Self>) {
+        match event {
+            ProjectEvent::Changed(state) => {
+                if let ProjectState::Failed { root, failure } = &**state {
+                    self.notice(NoticeLevel::Error, folder_failed_text(root, failure), cx);
+                }
+                self.finder_follows(state, cx);
+                self.refresh_title(cx);
+            }
+            ProjectEvent::InputsChanged(_) => {}
+        }
+    }
+
+    /// A new project state: a new generation's list is built; a finder on screen shows
+    /// `찾는 중` while the folder is scanned (49.12).
+    fn finder_follows(&mut self, state: &ProjectState, cx: &mut Context<Self>) {
+        let fixed = Rc::clone(&self.fixed);
+        match state {
+            ProjectState::Ready(snapshot) => {
+                let generation = snapshot.generation();
+                let built = self
+                    .finder
+                    .built
+                    .as_ref()
+                    .is_some_and(|list| list.generation == generation);
+                if !built && self.finder.building != Some(generation) {
+                    self.build_file_list(Arc::clone(snapshot), cx);
+                }
+            }
+            ProjectState::Scanning { .. } => {
+                if self.finder.shown {
+                    self.give_finder_items(Arc::from([]), true, None, cx);
+                }
+            }
+            // The root could not be listed while the finder was up: no list, and the last
+            // line says why instead of "no match".
+            ProjectState::Failed { .. } => {
+                if self.finder.shown {
+                    self.give_finder_items(
+                        Arc::from([]),
+                        false,
+                        Some(fixed.unreadable.clone()),
+                        cx,
+                    );
+                }
+            }
+            ProjectState::NoFolder => {
+                if self.finder.shown {
+                    self.give_finder_items(Arc::from([]), false, None, cx);
+                }
+            }
+        }
+    }
+
+    /// Builds the list of `snapshot` on the background executor (PF-3).
+    fn build_file_list(&mut self, snapshot: Arc<ProjectSnapshot>, cx: &mut Context<Self>) {
+        self.finder.building = Some(snapshot.generation());
+        let work = cx.background_spawn(async move { build_list(&snapshot) });
+        cx.spawn(async move |this, cx| {
+            let list = work.await;
+            // `Err` only when the assembly is gone: nobody is left to show the list.
+            let _ = this.update(cx, |this, cx| this.file_list_built(list, cx));
+        })
+        .detach();
+    }
+
+    /// A list was built. It is kept when its generation is still the project's (a list of an
+    /// older scan is dropped) and given to a finder on screen. The list it replaces is let
+    /// go on the background executor: it may hold the last handle of a large list.
+    fn file_list_built(&mut self, list: FileList, cx: &mut Context<Self>) {
+        if self.finder.building == Some(list.generation) {
+            self.finder.building = None;
+        }
+        let current = match &*self.models.project.read(cx).state() {
+            ProjectState::Ready(snapshot) => Some(snapshot.generation()),
+            _ => None,
+        };
+        if current != Some(list.generation) {
+            cx.background_spawn(async move { drop(list) }).detach();
+            return;
+        }
+        let list = Arc::new(list);
+        if let Some(old) = self.finder.built.replace(Arc::clone(&list)) {
+            cx.background_spawn(async move { drop(old) }).detach();
+        }
+        if self.finder.shown {
+            let incomplete = list.truncated.then(|| self.fixed.truncated.clone());
+            self.give_finder_items(Arc::clone(&list.items), false, incomplete, cx);
+        }
+    }
+
+    /// Gives the finder on screen its list; a finder the user closed already drops it
+    /// (`FinderNotShown`, `hbs_shell.md` 48.4 item 8).
+    fn give_finder_items(
+        &mut self,
+        items: Arc<[FinderItem]>,
+        pending: bool,
+        incomplete: Option<OneLine>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(shell) = self.shell.clone() else {
+            return;
+        };
+        let id = self.fixed.finder.clone();
+        let given = shell.update(cx, |shell, cx| {
+            shell.set_finder_items(&id, items, pending, incomplete, cx)
+        });
+        match given {
+            Ok(()) => {}
+            Err(ShellError::FinderNotShown(_)) => self.finder.shown = false,
+            Err(error) => self.notice(NoticeLevel::Error, error.to_string(), cx),
+        }
+    }
+
+    /// `파일: 파일 찾기` (`Ctrl+P`, 49.12): the finder with the list of the project's
+    /// generation, or `pending` while it is scanned or its list is built.
+    pub(super) fn open_file_finder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let state = self.models.project.read(cx).state();
+        let fixed = Rc::clone(&self.fixed);
+        let (items, pending, incomplete) = match &*state {
+            ProjectState::Ready(snapshot) => match &self.finder.built {
+                Some(list) if list.generation == snapshot.generation() => (
+                    Arc::clone(&list.items),
+                    false,
+                    list.truncated.then(|| fixed.truncated.clone()),
+                ),
+                _ => (Arc::from([]), true, None),
+            },
+            ProjectState::Scanning { .. } => (Arc::from([]), true, None),
+            // The command is not available then (49.11): the shell asked right before the run.
+            ProjectState::NoFolder | ProjectState::Failed { .. } => return,
+        };
+        let spec = FinderSpec {
+            id: fixed.finder.clone(),
+            placeholder: fixed.finder_placeholder.clone(),
+            empty: fixed.finder_empty.clone(),
+            items,
+            pending,
+            incomplete,
+        };
+        let Some(shell) = self.shell.clone() else {
+            return;
+        };
+        match shell.update(cx, |shell, cx| shell.open_finder(spec, window, cx)) {
+            Ok(()) => self.finder.shown = true,
+            Err(error) => {
+                let text = command_failed_text(command_title(FILE_FINDER), &error);
+                self.notice(NoticeLevel::Warning, text, cx);
+            }
+        }
+    }
+
+    /// The finder's answer (49.12): a chosen file goes to its start through the navigator,
+    /// so an open file's tab becomes active (49.4 item 2).
+    pub(super) fn finder_event(&mut self, event: &FinderEvent, cx: &mut Context<Self>) {
+        match event {
+            FinderEvent::Confirmed { finder, item } if *finder == self.fixed.finder => {
+                self.finder.shown = false;
+                let path = self.finder.built.as_ref().and_then(|list| {
+                    list.paths
+                        .get(item)
+                        .map(|relative| Arc::<Path>::from(list.root.join(relative)))
+                });
+                if let Some(path) = path {
+                    self.models.navigator.update(cx, |navigator, cx| {
+                        navigator.go_to(
+                            NavRequest {
+                                path,
+                                target: NavTarget::Start,
+                            },
+                            cx,
+                        )
+                    });
+                }
+            }
+            FinderEvent::Dismissed { finder } if *finder == self.fixed.finder => {
+                self.finder.shown = false;
+            }
+            FinderEvent::Confirmed { .. } | FinderEvent::Dismissed { .. } => {}
+        }
+    }
+}

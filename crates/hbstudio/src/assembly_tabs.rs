@@ -1,0 +1,466 @@
+//! Documents and their tabs (`hbstudio.md` 49.4, 49.5, 49.6 item 1): one tab and one source
+//! view per document, the dirty mark, saves and what follows them, the changed-on-disk
+//! question, closing a tab.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use gpui::{AppContext, Context, Entity, SharedString, Subscription};
+use hbs_shell::{DocumentTab, PromptEvent, TabError, TabEvent, TabId};
+use hbs_view_source::{SourceNotice, SourceServices, SourceView, SourceViewEvent};
+use hbs_workspace::{
+    CloseError, DiskVersion, DocumentEvent, DocumentId, NavTarget, OpenError, OpenRequest,
+    SaveError, SaveMode,
+};
+
+use super::{Assembly, name_of};
+use crate::notices::NoticeLevel;
+use crate::text::{
+    CHANGED_ON_DISK_OVERWRITE, CHANGED_ON_DISK_RELOAD, changed_on_disk_prompt, create_failed_text,
+    open_failed_text, reload_failed_text, reload_refused_text, save_error_text, tab_refused_text,
+};
+
+/// One document's tab: the shell's id, the view it holds, and the subscription to the view's
+/// notices (dropped with the tab).
+pub(super) struct OpenTab {
+    pub(super) tab: TabId,
+    pub(super) view: Entity<SourceView>,
+    _notices: Subscription,
+}
+
+/// Why a document was asked to open.
+pub(super) enum Purpose {
+    /// A navigation request, the explorer's or the file finder's, or `open_document`.
+    Navigate,
+    /// A document of the session being restored, by the path the session named.
+    Session(Arc<Path>),
+    /// `설정: 설정 파일 열기` (49.5 item 6).
+    SettingsFile,
+}
+
+/// An open request that waits for its answer.
+pub(super) struct Opening {
+    pub(super) target: NavTarget,
+    pub(super) purpose: Purpose,
+}
+
+/// A changed-on-disk question on screen: its document, the version it showed, the path.
+pub(super) struct Question {
+    document: DocumentId,
+    disk: DiskVersion,
+    path: Arc<Path>,
+}
+
+impl Assembly {
+    /// What the documents service reports (49.4, 49.5, 49.11).
+    pub(super) fn document_event(&mut self, event: &DocumentEvent, cx: &mut Context<Self>) {
+        match event {
+            DocumentEvent::Opened { request, id } => self.opened(*request, *id, cx),
+            DocumentEvent::OpenFailed {
+                request,
+                path,
+                error,
+            } => self.open_failed(*request, path, error, cx),
+            DocumentEvent::Changed { id, .. } | DocumentEvent::Reloaded { id } => {
+                self.mark_dirty(*id, cx)
+            }
+            DocumentEvent::Saved { id, .. } => self.saved(*id, cx),
+            DocumentEvent::SaveFailed { id, error, .. } => self.save_failed(*id, error, cx),
+            DocumentEvent::Closed { id } => {
+                if self.settings_document == Some(*id) {
+                    self.settings_document = None;
+                }
+            }
+            DocumentEvent::Created { id, .. } => self.show_document(*id, &NavTarget::Start, cx),
+            DocumentEvent::CreateFailed { path, failure, .. } => {
+                self.notice(NoticeLevel::Error, create_failed_text(path, failure), cx)
+            }
+            DocumentEvent::ReloadFailed { id, error } => {
+                let path = self
+                    .models
+                    .documents
+                    .read(cx)
+                    .snapshot(*id)
+                    .map(|snapshot| Arc::clone(&snapshot.path));
+                // `Closed` is the last event of a document, so it is still open here.
+                let path = path.unwrap_or_else(|| Arc::from(Path::new("")));
+                self.notice(NoticeLevel::Error, reload_failed_text(&path, error), cx);
+            }
+        }
+        self.refresh_document_status(cx);
+        self.check_quit(cx);
+    }
+
+    /// An open request ended with the document `id` (49.4 item 2).
+    fn opened(&mut self, request: OpenRequest, id: DocumentId, cx: &mut Context<Self>) {
+        let opening = self.opens.remove(&request).unwrap_or(Opening {
+            target: NavTarget::Start,
+            purpose: Purpose::Navigate,
+        });
+        if matches!(opening.purpose, Purpose::SettingsFile) {
+            self.settings_document = Some(id);
+        }
+        self.show_document(id, &opening.target, cx);
+        if let Purpose::Session(path) = opening.purpose {
+            self.restored(path, id);
+            self.restore_next(cx);
+        }
+    }
+
+    /// An open request ended without a document: a notice, and no tab (49.4 item 3).
+    fn open_failed(
+        &mut self,
+        request: OpenRequest,
+        path: &Path,
+        error: &OpenError,
+        cx: &mut Context<Self>,
+    ) {
+        let opening = self.opens.remove(&request);
+        self.notice(NoticeLevel::Error, open_failed_text(path, error), cx);
+        if let Some(Opening {
+            purpose: Purpose::Session(_),
+            ..
+        }) = opening
+        {
+            self.restore_next(cx);
+        }
+    }
+
+    /// Shows the document `id` and reveals `target` (49.4 item 2): its tab is made active, or
+    /// a view and its tab are made (title the file name, tooltip the whole path). Before the
+    /// main window the document waits for it.
+    pub(super) fn show_document(
+        &mut self,
+        id: DocumentId,
+        target: &NavTarget,
+        cx: &mut Context<Self>,
+    ) {
+        if self.shell.is_none() {
+            self.early.push((id, target.clone()));
+            return;
+        }
+        // Shown again: a close that waited for its save no longer applies.
+        self.close_after_save.remove(&id);
+        if let Some(open) = self.tabs.get(&id) {
+            let (tab, view) = (open.tab.clone(), open.view.clone());
+            let shown = self.in_main_window(cx, |shell, window, cx| {
+                shell
+                    .update(cx, |shell, cx| shell.activate_tab(&tab, window, cx))
+                    .map_err(|error| error.to_string())?;
+                view.update(cx, |view, cx| view.reveal(target, window, cx))
+                    .map_err(|error| error.to_string())
+            });
+            if let Some(Err(text)) = shown {
+                self.notice(NoticeLevel::Error, text, cx);
+            }
+            self.refresh_title(cx);
+            return;
+        }
+        let (Some(snapshot), Some(appearance)) = (
+            self.models.documents.read(cx).snapshot(id),
+            self.main_appearance.clone(),
+        ) else {
+            // Closed before its answer was handled, or no window to show it in.
+            return;
+        };
+        let Some(tab) = TabId::new(format!("hbstudio.document.{id:?}")) else {
+            return;
+        };
+        let services =
+            SourceServices::new(self.models.documents.clone(), self.models.navigator.clone());
+        let Some(view) = self.in_main_window(cx, |_, window, cx| {
+            cx.new(|cx| SourceView::new(services, id, appearance, 0, window, cx))
+        }) else {
+            return;
+        };
+        // Subscribed before the tab opens and the view reveals, so that a notice of the
+        // reveal reaches the log (a subscription is active from the next effect on).
+        let notices = cx.subscribe(&view, |this, _, event: &SourceViewEvent, cx| {
+            this.source_notice(event, cx)
+        });
+        let title = name_of(&snapshot.path);
+        let tooltip: SharedString = snapshot.path.display().to_string().into();
+        let dirty = snapshot.dirty;
+        let opened = self.in_main_window(cx, |shell, window, cx| {
+            let document_tab = DocumentTab::new(tab.clone(), title, view.clone(), cx)
+                .tooltip(tooltip)
+                .dirty(dirty);
+            shell.update(cx, |shell, cx| shell.open_tab(document_tab, window, cx))?;
+            Ok::<_, TabError>(view.update(cx, |view, cx| view.reveal(target, window, cx)))
+        });
+        match opened {
+            Some(Ok(revealed)) => {
+                self.tabs.insert(
+                    id,
+                    OpenTab {
+                        tab,
+                        view,
+                        _notices: notices,
+                    },
+                );
+                if let Err(error) = revealed {
+                    self.notice(NoticeLevel::Error, error.to_string(), cx);
+                }
+            }
+            Some(Err(error)) => {
+                // No tab: the document would be open where nobody sees it.
+                self.notice(
+                    NoticeLevel::Error,
+                    tab_refused_text(&snapshot.path, &error),
+                    cx,
+                );
+                self.close_document(id, cx);
+            }
+            None => {}
+        }
+        self.refresh_title(cx);
+    }
+
+    /// The view's notice, with its text (49.4 item 7): a refused input is a warning, the rest
+    /// are failures.
+    fn source_notice(&mut self, event: &SourceViewEvent, cx: &mut Context<Self>) {
+        let SourceViewEvent::Notice(notice) = event;
+        let level = match notice {
+            SourceNotice::Rejected(_) => NoticeLevel::Warning,
+            _ => NoticeLevel::Error,
+        };
+        self.notice(level, notice.to_string(), cx);
+    }
+
+    /// The tab of `id` shows the document's dirty flag (49.4 item 5).
+    fn mark_dirty(&mut self, id: DocumentId, cx: &mut Context<Self>) {
+        let (Some(tab), Some(shell)) = (self.tab_of(id), self.shell.clone()) else {
+            return;
+        };
+        let Some(snapshot) = self.models.documents.read(cx).snapshot(id) else {
+            return;
+        };
+        let marked = shell.update(cx, |shell, cx| {
+            shell.set_tab_dirty(&tab, snapshot.dirty, cx)
+        });
+        if let Err(error) = marked {
+            self.notice(NoticeLevel::Error, error.to_string(), cx);
+        }
+    }
+
+    /// What the shell reports about a document tab (49.4, 49.5, 49.6 item 1).
+    pub(super) fn tab_event(&mut self, event: &TabEvent, cx: &mut Context<Self>) {
+        match event {
+            TabEvent::Opened { .. } => {}
+            TabEvent::Activated { .. } => {
+                self.refresh_document_status(cx);
+                self.refresh_title(cx);
+            }
+            TabEvent::SaveRequested { id, then_close } => self.save_requested(id, *then_close, cx),
+            TabEvent::Closed { id } => self.tab_closed(id, cx),
+        }
+    }
+
+    /// `SaveRequested`: the document's save (49.5 item 1). A save refused at once is a failed
+    /// save first and a notice (49.5 item 3).
+    fn save_requested(&mut self, tab: &TabId, then_close: bool, cx: &mut Context<Self>) {
+        let Some(id) = self.document_of(tab) else {
+            self.report(tab, false, cx);
+            return;
+        };
+        let saving = self
+            .models
+            .documents
+            .update(cx, |documents, cx| documents.save(id, cx));
+        match saving {
+            Ok(_) => {
+                if then_close {
+                    self.then_close.insert(id);
+                }
+                // A save that starts emits nothing; the snapshot says `saving` from here on.
+                self.refresh_document_status(cx);
+            }
+            Err(error) => {
+                self.report(tab, false, cx);
+                self.notice(NoticeLevel::Error, save_error_text(&error), cx);
+            }
+        }
+    }
+
+    /// Tells the shell that a requested save of `tab` wrote (`saved`) or did not (48.6
+    /// item 6). The shell refuses only a tab it does not hold.
+    fn report(&mut self, tab: &TabId, saved: bool, cx: &mut Context<Self>) {
+        let Some(shell) = self.shell.clone() else {
+            return;
+        };
+        let reported = shell.update(cx, |shell, cx| {
+            if saved {
+                shell.report_saved(tab, cx)
+            } else {
+                shell.report_save_failed(tab, cx)
+            }
+        });
+        if let Err(error) = reported {
+            self.notice(NoticeLevel::Error, error.to_string(), cx);
+        }
+    }
+
+    /// `Saved` (49.5 item 2): the dirty mark first (the shell reads it when it counts the
+    /// report for a pending close), the report, the close a `then_close` waits for, a close
+    /// that waited for the save, and the settings read after the settings file was saved.
+    fn saved(&mut self, id: DocumentId, cx: &mut Context<Self>) {
+        self.mark_dirty(id, cx);
+        if let Some(tab) = self.tab_of(id) {
+            self.report(&tab, true, cx);
+            if self.then_close.remove(&id) {
+                let closed = self.in_main_window(cx, |shell, window, cx| {
+                    shell.update(cx, |shell, cx| shell.request_close_tab(&tab, window, cx))
+                });
+                if let Some(Err(error)) = closed {
+                    self.notice(NoticeLevel::Warning, error.to_string(), cx);
+                }
+            }
+        }
+        self.then_close.remove(&id);
+        if self.settings_document == Some(id) {
+            self.models
+                .settings
+                .update(cx, |settings, cx| settings.reload(cx));
+        }
+        if self.close_after_save.remove(&id) {
+            self.close_document(id, cx);
+        }
+    }
+
+    /// `SaveFailed` (49.5 items 3 and 4): first the failed save for the shell; the cause stays
+    /// in the snapshot for the document item. Only then, for a file changed on disk whose tab
+    /// is open, the question.
+    fn save_failed(&mut self, id: DocumentId, error: &SaveError, cx: &mut Context<Self>) {
+        let tab = self.tab_of(id);
+        if let Some(tab) = &tab {
+            self.report(tab, false, cx);
+        }
+        self.mark_dirty(id, cx);
+        self.then_close.remove(&id);
+        if self.close_after_save.remove(&id) {
+            self.close_document(id, cx);
+            return;
+        }
+        if let (SaveError::ChangedOnDisk { disk }, Some(tab)) = (error, tab) {
+            self.ask_changed_on_disk(id, &tab, disk.clone(), error, cx);
+        }
+    }
+
+    /// The changed-on-disk question for the tab `tab` (49.5 item 4). A question that cannot
+    /// be shown now (another layer is up) leaves the failure as a notice; the next save asks
+    /// again (49.19 reading 1).
+    fn ask_changed_on_disk(
+        &mut self,
+        id: DocumentId,
+        tab: &TabId,
+        disk: DiskVersion,
+        error: &SaveError,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(shell) = self.shell.clone() else {
+            return;
+        };
+        let title = shell
+            .read(cx)
+            .tabs()
+            .iter()
+            .find(|info| info.id == *tab)
+            .map(|info| info.title.clone());
+        let (Some(title), Some(snapshot)) = (title, self.models.documents.read(cx).snapshot(id))
+        else {
+            return;
+        };
+        let Ok(spec) = changed_on_disk_prompt(&title) else {
+            self.notice(NoticeLevel::Error, save_error_text(error), cx);
+            return;
+        };
+        let prompt: SharedString = format!("hbstudio.changed_on_disk.{}", self.next_prompt).into();
+        self.next_prompt += 1;
+        let asked = self.in_main_window(cx, |shell, window, cx| {
+            shell.update(cx, |shell, cx| {
+                shell.open_prompt(prompt.clone(), spec, window, cx)
+            })
+        });
+        match asked {
+            Some(Ok(())) => {
+                self.prompts.insert(
+                    prompt,
+                    Question {
+                        document: id,
+                        disk,
+                        path: Arc::clone(&snapshot.path),
+                    },
+                );
+            }
+            Some(Err(_)) => self.notice(NoticeLevel::Error, save_error_text(error), cx),
+            None => {}
+        }
+    }
+
+    /// The answer to a changed-on-disk question (49.5 item 4). No answer closes the window:
+    /// a pending close ended before the question (49.5 item 5).
+    pub(super) fn prompt_event(&mut self, event: &PromptEvent, cx: &mut Context<Self>) {
+        let PromptEvent::Answered { id, choice } = event;
+        let Some(question) = self.prompts.remove(id) else {
+            return;
+        };
+        let document = question.document;
+        match *choice {
+            CHANGED_ON_DISK_RELOAD => {
+                let reloading = self
+                    .models
+                    .documents
+                    .update(cx, |documents, cx| documents.reload(document, cx));
+                if let Err(error) = reloading {
+                    let text = reload_refused_text(&question.path, &error);
+                    self.notice(NoticeLevel::Error, text, cx);
+                }
+            }
+            CHANGED_ON_DISK_OVERWRITE => {
+                let mode = SaveMode::Overwrite {
+                    seen: question.disk,
+                };
+                let saving = self
+                    .models
+                    .documents
+                    .update(cx, |documents, cx| documents.save_with(document, mode, cx));
+                match saving {
+                    Ok(_) => self.refresh_document_status(cx),
+                    Err(error) => self.notice(NoticeLevel::Error, save_error_text(&error), cx),
+                }
+            }
+            // `CHANGED_ON_DISK_CANCEL` (also `escape`): nothing; the document stays dirty.
+            _ => {}
+        }
+    }
+
+    /// `Closed` (49.6 item 1): out of the map, the view let go, then the document closed; a
+    /// document that is being written closes when its save ends.
+    fn tab_closed(&mut self, tab: &TabId, cx: &mut Context<Self>) {
+        let Some(id) = self.document_of(tab) else {
+            return;
+        };
+        self.tabs.remove(&id);
+        self.then_close.remove(&id);
+        self.prompts.retain(|_, question| question.document != id);
+        self.close_document(id, cx);
+        self.refresh_document_status(cx);
+        self.refresh_title(cx);
+    }
+
+    /// Closes the document `id`, or, while it is being written, when that write ends.
+    pub(super) fn close_document(&mut self, id: DocumentId, cx: &mut Context<Self>) {
+        let closing = self
+            .models
+            .documents
+            .update(cx, |documents, cx| documents.close(id, cx));
+        match closing {
+            Ok(()) => {}
+            Err(CloseError::Saving) => {
+                self.close_after_save.insert(id);
+            }
+            // Not open any more: nothing is left to close.
+            Err(_) => {}
+        }
+    }
+}

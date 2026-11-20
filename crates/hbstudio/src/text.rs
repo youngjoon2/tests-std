@@ -2,20 +2,28 @@
 //! failure (`hbstudio.md` 49.5, 49.14; S2-CG plan 7.4).
 //!
 //! The workspace's failure values have no `Display` (`hbs_workspace.md` 27.2): the layer that
-//! shows them words them, and for the assembly that is this module. Every function is real in
-//! contract row c1 and pure. A function only words a value: nobody branches on the text it
-//! makes (ER-1). A variant this version does not know is worded with the fixed phrase
-//! `이 버전이 모르는 값` and the value's spelling (FB-2).
+//! shows them words them, and for the assembly that is this module. Every function is pure. A
+//! function only words a value: nobody branches on the text it makes (ER-1). A variant this
+//! version does not know is worded with the fixed phrase `이 버전이 모르는 값` and the value's
+//! spelling (FB-2).
+//!
+//! The public functions are the contract's (49.14). The `pub(crate)` ones build the notices
+//! that add a second cause to them (ER-4, `hbs_workspace.md` 27.23: the UI state store's
+//! second causes are shown with its answer; S2-CG decisions 25 item 3: the app folder's folder
+//! and system text), and the few notices of the assembly's own refusals (`hbstudio.md` 49.19,
+//! the readings of package S2-G7).
 
-use std::fmt::Debug;
+use std::fmt::{Debug, Display};
 use std::path::Path;
 
 use gpui::SharedString;
 use hbs_shell::ShellError;
+use hbs_text::EditError;
 use hbs_ui::modal::{ModalError, ModalSpec};
 use hbs_workspace::{
-    CreateError, CreateFailure, FolderError, IoFailure, OpenError, ProjectError, SaveError,
-    SaveStep, UiStateFault, UiStateLoad, UiStateSaveFailure, UiStateTextError,
+    CreateError, CreateFailure, FolderError, IoFailure, KnownFolder, Leftover, OpenError,
+    ProjectError, ReloadError, SaveError, SaveStep, UiStateFault, UiStateLoad, UiStateSaveFailure,
+    UiStateTextError, UiStateWriteFailure,
 };
 
 use crate::status::STATUS_SAVE_FAILED;
@@ -80,8 +88,12 @@ pub fn unknown_text(value: &impl Debug) -> String {
     format!("{UNKNOWN_VALUE} {value:?}")
 }
 
-/// Why a file could not be opened: `절대 경로가 아님`, the system's cause,
-/// `UTF-8이 아님: {n}바이트째`, `한도를 넘음: {bytes}바이트, 한도 {limit}바이트` (ER-6).
+/// Why a file could not be opened or read again: `절대 경로가 아님`, the system's cause,
+/// `UTF-8이 아님: {n}바이트째`, `한도를 넘음: {bytes}바이트, 한도 {limit}바이트` (ER-6),
+/// `줄이 너무 긺: {line}줄 {bytes}바이트, 한도 {limit}바이트` (GD-21, ADR 0029), and for a reload
+/// the buffer refused because it has no number left `버퍼에 남은 번호가 없음` (S2-CG decisions 21
+/// item 5). Another refusal of the buffer, and a variant this version does not know, keep the
+/// FB-2 form.
 pub fn open_error_text(error: &OpenError) -> String {
     match error {
         OpenError::NotAbsolute => "절대 경로가 아님".to_owned(),
@@ -92,6 +104,10 @@ pub fn open_error_text(error: &OpenError) -> String {
         OpenError::TooLarge { bytes, limit } => {
             format!("한도를 넘음: {bytes}바이트, 한도 {limit}바이트")
         }
+        OpenError::LineTooLong { line, bytes, limit } => {
+            format!("줄이 너무 긺: {line}줄 {bytes}바이트, 한도 {limit}바이트")
+        }
+        OpenError::Buffer(EditError::Exhausted) => "버퍼에 남은 번호가 없음".to_owned(),
         other => unknown_text(other),
     }
 }
@@ -138,30 +154,15 @@ pub fn create_refused_text(path: &Path, error: &CreateError) -> String {
 /// could not remove is named after ` · `: `남은 임시 파일 {path}: {원인}`.
 pub fn save_cause_text(error: &SaveError) -> String {
     match error {
-        SaveError::UnknownDocument => "열려 있지 않은 문서".to_owned(),
-        SaveError::InProgress => "저장이 이미 도는 중".to_owned(),
+        SaveError::UnknownDocument => NOT_OPEN.to_owned(),
+        SaveError::InProgress => SAVE_RUNNING.to_owned(),
         SaveError::ChangedOnDisk { .. } => "디스크의 파일이 바뀜".to_owned(),
         SaveError::Io {
             step,
             failure,
             leftover,
             ..
-        } => {
-            let step = match step {
-                SaveStep::Compare => "파일을 견주지 못함",
-                SaveStep::WriteTemporary => "임시 파일을 쓰지 못함",
-                SaveStep::Replace => "파일을 바꾸지 못함",
-            };
-            let mut text = format!("{step}: {}", io_text(failure));
-            if let Some(leftover) = leftover {
-                text.push_str(&format!(
-                    " · 남은 임시 파일 {}: {}",
-                    leftover.path.display(),
-                    io_text(&leftover.failure)
-                ));
-            }
-            text
-        }
+        } => step_cause_text(*step, failure, leftover.as_ref()),
         other => unknown_text(other),
     }
 }
@@ -188,13 +189,17 @@ pub fn folder_failed_text(path: &Path, failure: &IoFailure) -> String {
     format!("폴더를 열지 못함: {}: {}", path.display(), io_text(failure))
 }
 
-/// The notice of app folders that are not known (plan 7.4 item 1):
-/// `앱 폴더를 알 수 없음: 시스템 오류 {code}`. The folder asked for and the system's text that
-/// `Unavailable` also carries are not shown yet (package S2-G7, S2-CG decisions 22).
+/// The words of app folders that are not known (plan 7.4 item 1):
+/// `앱 폴더를 알 수 없음: 시스템 오류 {code}`, and on a system without the known-folder call
+/// `앱 폴더를 알 수 없음: 이 시스템에서 앱 폴더를 물을 수 없음` (S2-CG decisions 22). The start
+/// notice adds the folder asked for and the system's text (49.14).
 pub fn app_folders_text(error: &FolderError) -> String {
     match error {
         FolderError::Unavailable { os_code, .. } => {
             format!("앱 폴더를 알 수 없음: 시스템 오류 {os_code}")
+        }
+        FolderError::NoCall => {
+            "앱 폴더를 알 수 없음: 이 시스템에서 앱 폴더를 물을 수 없음".to_owned()
         }
         other => format!("앱 폴더를 알 수 없음: {}", unknown_text(other)),
     }
@@ -270,4 +275,108 @@ pub fn menu_refused_text(label: &str, error: &ShellError) -> String {
         }
         other => format!("{label}: {other}"),
     }
+}
+
+/// The cause `열려 있지 않은 문서` (`ux.md` 1, "저장하지 못함").
+const NOT_OPEN: &str = "열려 있지 않은 문서";
+/// The cause `저장이 이미 도는 중` (`ux.md` 1, "저장하지 못함").
+const SAVE_RUNNING: &str = "저장이 이미 도는 중";
+
+/// The failed step and the system's cause, and a temporary file left behind after ` · `
+/// (`ux.md` 1, "저장하지 못함"; the form of `SaveError::Io`).
+fn step_cause_text(step: SaveStep, failure: &IoFailure, leftover: Option<&Leftover>) -> String {
+    let step = match step {
+        SaveStep::Compare => "파일을 견주지 못함",
+        SaveStep::WriteTemporary => "임시 파일을 쓰지 못함",
+        SaveStep::Replace => "파일을 바꾸지 못함",
+    };
+    let mut text = format!("{step}: {}", io_text(failure));
+    if let Some(leftover) = leftover {
+        text.push_str(&format!(
+            " · 남은 임시 파일 {}: {}",
+            leftover.path.display(),
+            io_text(&leftover.failure)
+        ));
+    }
+    text
+}
+
+/// The start notice of app folders that are not known (49.3 item 3): `app_folders_text`, and
+/// for a failed call the settings window's second line after ` · ` (S2-CG decisions 25 item 3,
+/// the second-cause form of `ux.md` 1): `{폴더}: {시스템의 글}`, the folder by the name
+/// `quality-rules.md` 2 gives it (`Roaming AppData`, `Local AppData`) and the system's text
+/// without the white space around it. With no system text the folder stands alone.
+pub(crate) fn app_folders_notice(error: &FolderError) -> String {
+    let mut text = app_folders_text(error);
+    if let FolderError::Unavailable {
+        folder, message, ..
+    } = error
+    {
+        let folder = match folder {
+            KnownFolder::RoamingAppData => "Roaming AppData",
+            KnownFolder::LocalAppData => "Local AppData",
+        };
+        let message = message.trim();
+        if message.is_empty() {
+            text.push_str(&format!(" · {folder}"));
+        } else {
+            text.push_str(&format!(" · {folder}: {message}"));
+        }
+    }
+    text
+}
+
+/// The notice of a UI-state load with the store's second cause (`hbs_workspace.md` 27.22,
+/// 27.23): a rejected file that could not be moved aside adds what the system answered,
+/// ` · {원인}`. `None` exactly when `ui_state_load_text` is `None`.
+pub(crate) fn ui_state_load_notice(
+    load: &UiStateLoad,
+    kept_aside: Option<&IoFailure>,
+) -> Option<String> {
+    let mut text = ui_state_load_text(load)?;
+    if let (UiStateLoad::Rejected { kept_as: None, .. }, Some(failure)) = (load, kept_aside) {
+        text.push_str(&format!(" · {}", io_text(failure)));
+    }
+    Some(text)
+}
+
+/// The notice of a failed UI-state write with the store's second cause (27.22, 27.23): for a
+/// failed file operation whose full record the store keeps, the failed step and a temporary
+/// file left behind in the form of a failed save (`ux.md` 1): `화면 상태를 저장하지 못함:
+/// {걸음}: {원인}`, and ` · 남은 임시 파일 {경로}: {원인}`. Otherwise `ui_state_save_failed_text`.
+pub(crate) fn ui_state_save_failed_notice(
+    failure: &UiStateSaveFailure,
+    write: Option<&UiStateWriteFailure>,
+) -> String {
+    match (failure, write) {
+        (UiStateSaveFailure::Io(_), Some(write)) => format!(
+            "화면 상태를 저장하지 못함: {}",
+            step_cause_text(write.step, &write.failure, write.leftover.as_ref())
+        ),
+        _ => ui_state_save_failed_text(failure),
+    }
+}
+
+/// The notice of a `Documents::reload` call refused at once: `다시 읽지 못함: {path}: {원인}`
+/// with the save words of `ux.md` 1 for its two causes (`열려 있지 않은 문서`,
+/// `저장이 이미 도는 중`).
+pub(crate) fn reload_refused_text(path: &Path, error: &ReloadError) -> String {
+    let cause = match error {
+        ReloadError::UnknownDocument => NOT_OPEN.to_owned(),
+        ReloadError::Saving => SAVE_RUNNING.to_owned(),
+        other => unknown_text(other),
+    };
+    format!("다시 읽지 못함: {}: {cause}", path.display())
+}
+
+/// The notice of a document whose tab the shell refused: `열지 못함: {path}: {the shell's
+/// text}`, in the form of `open_failed_text`.
+pub(crate) fn tab_refused_text(path: &Path, error: &impl Display) -> String {
+    format!("열지 못함: {}: {error}", path.display())
+}
+
+/// The notice of a command whose work failed after it ran: `{title}: {원인}`, in the form of
+/// `menu_refused_text` (a system path window that failed, a view that refused a request).
+pub(crate) fn command_failed_text(title: &str, cause: &impl Display) -> String {
+    format!("{title}: {cause}")
 }

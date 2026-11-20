@@ -5,7 +5,7 @@
 - 크레이트: `hbstudio`. 실행 파일 계층이고 창을 연다(`tools/policy/layers.json`: `layer: exe`, `gpui: all`, 의존은 `@pure_data`, `@model`, `@ui`). `[lib]`(시험이 돌리는 조립)과 `[[bin]] hbstudio`(그것을 띄우는 실행 파일)가 있다. 일반 의존은 `gpui`, `gpui_platform`, `hbs_ui`, `hbs_shell`, `hbs_workspace`, 세 뷰, `hbs_text`다. 시험에서만 `gpui`의 `test-support`, `hbs_workspace`, `hbs_shell`, `hbs_view_source`, `hbs_plan`의 `fixtures`, `hbs_testkit`을 쓴다. 자기 `fixtures` 기능이 있다(49.16). 새 외부 크레이트는 없다.
 - 하는 일: 만드는 차례, 등록(패널, 상태 표시줄 항목, 명령, 메뉴), 모델의 사건을 셸의 호출이나 뷰의 메서드로 옮기는 구독, 상태 표시줄 항목 셋. 탭과 문서를 잇고, 저장과 닫기와 창 닫기의 차례를 지키고, 알림을 보이고, 세션을 되살린다.
 - 하지 않는 일: 규칙을 두지 않는다(계획 G-9). 무엇이 저장 안 됨인지(작업공간), 찾기의 순위(셸), 누르면 무엇이 열리는지(탐색), 어느 파일이 찾기에 드는지(작업공간)는 그 주인의 것이고 거기서 시험한다. 예외는 하나다: 메시지 항목의 알림 기록(`NoticeLog`, 49.8). 파일을 직접 읽거나 쓰지 않는다(작업공간이 한다). 프로세스를 띄우지 않는다. 명령줄과 환경 변수를 읽지 않는다(ST-4).
-- 상태: 꾸러미 S2-CGc1(계약 49의 행 c1)이 1부의 표면, 표, 문구와 문구 함수, 상태 줄의 함수, 알림 기록, fixture, 시험 틀, 확인할 것 1과 3을 썼다. 무엇이 동작하고 무엇이 단계 표지인지는 49.17절에 있다. 1부의 본문은 꾸러미 S2-G7이, 2부(개요 패널, 편집기 명령 넷, 레지스트리와 분석)는 행 c2(S2-CGc2)와 꾸러미 S2-G10이 쓴다.
+- 상태: 꾸러미 S2-CGc1(계약 49의 행 c1)이 1부의 표면, 표, 문구와 문구 함수, 상태 줄의 함수, 알림 기록, fixture, 시험 틀, 확인할 것 1과 3을 썼다. 꾸러미 S2-G7이 1부의 본문을 쓰고 단계 표지를 지웠다(49.17). 1부의 표면은 모두 동작한다. S2-G7이 정한 읽기는 49.19 끝에 있다. 2부(개요 패널, 편집기 명령 넷, 레지스트리와 분석)는 행 c2(S2-CGc2)와 꾸러미 S2-G10이 쓴다.
 - 표기. **[출발점]**은 계획이 "[ours]"로 적은 값이거나 이 계약이 정한 값이다: 설계, `ux.md`, 참고서가 정하지 않았다. Zed의 사실이 아니고 소유자 화면 확인표 1차에 오른다(`ux.md` 12절). "계획"은 꾸러미 S2-CG의 `plan.md`이고 "결정"은 그 `decisions.md`다. "참고서 §N"은 `zed-reference.md`의 절이다.
 
 ## 49.1 근거와 구현의 자리
@@ -27,9 +27,10 @@
 | 무엇 | 소스(`crates/hbstudio/src/`) | 시험(`tests/hbstudio.rs`의 모듈) |
 |---|---|---|
 | 들어오는 것 | `inputs.rs` | `surface/inputs.rs` |
-| 조립, 모델, 사건, 시작의 오류 | `assembly.rs` | `start`, `finder`(S2-G7), `scenario`(S2-G10) |
-| 명령, 메뉴, 이유 | `commands.rs` | `fixture` |
+| 조립, 모델, 사건, 시작의 오류 | `assembly.rs`와 그 자식 모듈(S2-G7): `assembly_register.rs`(창까지 쥐는 등록), `assembly_window.rs`(주 창, 세션, 설정 창, 모양), `assembly_tabs.rs`(문서와 탭, 저장, 디스크에서 바뀐 파일), `assembly_quit.rs`(창 닫기와 끝내는 차례), `assembly_finder.rs`(파일 찾기의 목록), `assembly_commands.rs`(명령과 메뉴가 하는 일) | `start`, `finder`(S2-G7), `scenario`(S2-G10) |
+| 명령, 메뉴, 이유 | `commands.rs` | `fixture`, `start/commands.rs` |
 | 상태 항목의 id, 낱말, 줄 | `status.rs` | `surface/status.rs`, `fixture` |
+| 상태 항목의 `Render` 엔티티 | `items.rs`(S2-G7) | `start/status.rs` |
 | 알림 기록 | `notices.rs` | `surface/notices.rs` |
 | 물음의 문구, 실패의 낱말 | `text.rs` | `surface/text.rs`, `fixture` |
 | 실행 파일 | `main.rs` | 없음(빌드만 한다, 49.15) |
@@ -50,7 +51,7 @@ impl AppInputs {
 }
 
 // 조립(assembly.rs)
-pub enum StartError { Keymap(SharedString), Registration(RegistrationError), Window(SharedString), NotInThisStage }   // + Display, Error
+pub enum StartError { Keymap(SharedString), Registration(RegistrationError), Window(SharedString) }   // + Display, Error
 pub enum AssemblyEvent { WindowFailed(StartError), Quit }
 pub struct Models { /* 비공개 */ }                                // Clone
 impl Models {
@@ -137,7 +138,9 @@ pub fn layout_rejected_text(cause: &str) -> String;  pub fn menu_refused_text(la
 2. **창.** `UiStateEvent::Loaded`가 오면: 배치 글의 `layout_from_text`, `PreparedLayout::for_app`, 주 창(`window_options`), 쥔 등록으로 `Shell::new`, 그다음 세션 복원(49.10). 창은 작고 한도가 있는 읽기 하나(`UI_STATE_MAX_BYTES`)만 기다린다: 훑기, 레지스트리, 설정 파일, 문서를 기다리지 않고 프로세스를 띄우지 않는다(PF-5, R4).
 3. **시작의 문제는 창에 보인다.** 콘솔이 없기 때문이다(실행 파일은 `windows_subsystem = "windows"`). 앱 폴더를 모름(`AppInputs`가 `Err`), 읽지 못했거나 거절한 UI 상태 파일, 셸이 거절한 배치 글은 각각 기본 배치의 창을 열고 알림 하나가 된다(49.14의 `app_folders_text`, `ui_state_load_text`, `layout_rejected_text`). 앱 폴더를 모르면 설정 항목도 `쓸 수 없음(설정 폴더를 알 수 없음: …)`을 보인다(49.7). 어느 것도 프로세스를 끝내지 않는다.
 4. **조용한 실패는 하나다.** 주 창이 열리지 않으면(`App::open_window`의 `Err`) 보일 곳이 없다. 조립은 `AssemblyEvent::WindowFailed(StartError::Window(gpui의 글))`을 내고 앱을 끝낸다. 실행 파일은 그 사건을 받아 0이 아닌 코드로 끝난다. 이것이 이 앱의 유일한 조용한 실패다.
-5. **실행 파일**(`main.rs`)은 몇 줄이다: `gpui_platform::application()`, 실행 중인 사용자의 앱 폴더로 `AppInputs::new`(그 폴더는 `hbs_workspace`가 넘겨주는 `hbs_files`의 한 함수가 준다, 계획 OD-43, 행 a2), `Assembly::start`, `WindowFailed`의 구독. `start`의 `Err`와 `WindowFailed`는 0이 아닌 끝 코드다.
+5. **실행 파일**(`main.rs`)은 몇 줄이다: `gpui_platform::application()`, 실행 중인 사용자의 앱 폴더로 `AppInputs::new`(그 폴더는 `hbs_workspace::app_places`의 `folders`다. `hbs_files`의 한 함수를 넘겨준 것이다, 계획 OD-43, 행 a2), `Assembly::start`, `WindowFailed`의 구독. `start`의 `Err`와 `WindowFailed`는 0이 아닌 끝 코드다.
+   - `app_places`는 실행 파일의 경로를 받는다. 그 경로를 얻지 못하면(`std::env::current_exe`의 `Err`) 실행 파일은 `실행 파일의 경로를 알 수 없음: {오류의 글}`을 쓰고 0이 아닌 코드로 끝난다. 다른 길로 폴더를 찾지 않는다(`hbs_cli.md` 2.1의 2와 같다) [출발점, S2-G7].
+   - 보일 창이 없는 이 글 셋(경로를 모름, `start`의 `Err`, `WindowFailed`의 `StartError`)은 표준 오류에 쓴다. 콘솔이 없는 실행 파일(`windows_subsystem = "windows"`)에서는 버려진다. 그래서 이 셋은 끝 코드로만 알 수 있다 [S2-G7].
 
 ## 49.4 탭, 저장 안 됨, 제목 (계획 7.4의 2, 3, 13)
 
@@ -273,6 +276,8 @@ pub fn layout_rejected_text(cause: &str) -> String;  pub fn menu_refused_text(la
 | `CHANGED_ON_DISK_DETAIL` | `다시 읽으면 지금 편집은 이 문서를 닫기 전까지 되돌리기로 되찾을 수 있습니다. 덮어쓰면 디스크의 변경이 사라집니다.` | 물음의 덧붙임 | `ux.md` 4.7, 계획 7.4 |
 | `CHANGED_ON_DISK_CHOICES` | `다시 읽기` / `덮어쓰기` / `취소` | 물음의 답. 처음 포커스와 `escape`는 `취소` | `ux.md` 4.7, 계획 7.4 |
 | `NOTICES_MAX` | `100` | 알림 기록의 상한 | 계획 7.4 [출발점] |
+| `FINDER_PLACEHOLDER`(비공개, S2-G7) | `파일 찾기` | 파일 찾기의 검색 칸의 자리 문구 | [출발점]: 명령 제목 `파일: 파일 찾기`의 뒤쪽. 설정 창의 `설정 찾기`와 같은 꼴 |
+| `FINDER_EMPTY`(비공개, S2-G7) | `일치하는 파일 없음` | 파일 찾기에서 맞는 것이 없을 때 | [출발점]: 팔레트의 `일치하는 명령 없음`, 설정 창의 `일치하는 설정 없음`과 같은 꼴 |
 
 - 물음의 글은 `changed_on_disk_message(제목)`: `'{title}'이(가) 다른 프로그램에서 바뀌었습니다.`(`ux.md` 4.7).
 - 명령의 제목과 메뉴의 이름은 49.11의 표다. 근거는 `ux.md` 1, 2.1.1~2.1.3, `hbs_shell.md` 48.10, 48.18, `hbs_view_source.md` 3.6이다.
@@ -284,7 +289,7 @@ pub fn layout_rejected_text(cause: &str) -> String;  pub fn menu_refused_text(la
 |---|---|
 | `io_text(f)` | 시스템의 글에서 앞뒤 공백을 지운 것. 비었으면 `시스템 오류 {code}`, 코드도 없으면 `ErrorKind`의 철자. 뜻을 읽지 않는다(ER-2) |
 | `unknown_text(v)` | `이 버전이 모르는 값 {v의 Debug}`(FB-2) |
-| `open_error_text` | `NotAbsolute` → `절대 경로가 아님`, `Io(f)` → `io_text(f)`, `InvalidUtf8 { valid_up_to }` → `UTF-8이 아님: {valid_up_to + 1}바이트째`, `TooLarge { bytes, limit }` → `한도를 넘음: {bytes}바이트, 한도 {limit}바이트`(ER-6), 모르는 갈래 → `unknown_text` |
+| `open_error_text` | `NotAbsolute` → `절대 경로가 아님`, `Io(f)` → `io_text(f)`, `InvalidUtf8 { valid_up_to }` → `UTF-8이 아님: {valid_up_to + 1}바이트째`, `TooLarge { bytes, limit }` → `한도를 넘음: {bytes}바이트, 한도 {limit}바이트`(ER-6), `LineTooLong { line, bytes, limit }` → `줄이 너무 긺: {line}줄 {bytes}바이트, 한도 {limit}바이트`(GD-21, 결정 21절의 5, S2-G7), `Buffer(EditError::Exhausted)` → `버퍼에 남은 번호가 없음`(다시 읽기에만 온다, 같은 결정, S2-G7), 그 밖의 `Buffer`와 모르는 갈래 → `unknown_text`(FB-2) |
 | `open_failed_text(p, e)` | `열지 못함: {p}: {open_error_text(e)}` |
 | `reload_failed_text(p, e)` | `다시 읽지 못함: {p}: {open_error_text(e)}` |
 | `create_failed_text(p, f)` | `만들지 못함: {p}: {원인}`. `Exists` → `그 자리에 파일이나 폴더가 있음`, `ParentMissing` → `부모 폴더가 없음`, `AlreadyOpen` → `이미 열린 문서`, `Io(f)` → `io_text(f)` |
@@ -293,14 +298,18 @@ pub fn layout_rejected_text(cause: &str) -> String;  pub fn menu_refused_text(la
 | `save_error_text` | `저장하지 못함: {save_cause_text}` |
 | `folder_refused_text(p, e)` | `폴더를 열지 못함: {p}: {원인}`. `NotAbsolute` → `절대 경로가 아님`, `NoFolder` → `연 폴더 없음` |
 | `folder_failed_text(p, f)` | `폴더를 열지 못함: {p}: {io_text(f)}`(뿌리를 나열하지 못함) |
-| `app_folders_text` | `앱 폴더를 알 수 없음: 시스템 오류 {code}` |
+| `app_folders_text` | `Unavailable` → `앱 폴더를 알 수 없음: 시스템 오류 {code}`, `NoCall` → `앱 폴더를 알 수 없음: 이 시스템에서 앱 폴더를 물을 수 없음`(결정 22절, S2-G7) |
+| 시작의 앱 폴더 알림(비공개 `app_folders_notice`, S2-G7) | `app_folders_text` 뒤에 `ux.md` 1의 둘째 원인의 꼴로 ` · {폴더}: {시스템의 글}`(`Unavailable`만. 폴더는 `Roaming AppData`, `Local AppData`. 시스템의 글이 비었으면 ` · {폴더}`). 설정 창의 배너의 둘째 줄과 같은 내용이다(결정 25절의 3) |
+| UI 상태의 둘째 원인(비공개, S2-G7) | 옮기지 못한 파일(`Rejected { kept_as: None }`)의 알림은 `ui_state_load_text` 뒤에 ` · {io_text(kept_aside_failure)}`. 실패한 쓰기(`SaveFailed(Io)`)의 알림은 `write_failure`가 있으면 `화면 상태를 저장하지 못함: {걸음}: {io_text}`와 남은 임시 파일의 ` · 남은 임시 파일 {경로}: {io_text}`(`save_cause_text`의 `Io`와 같은 꼴), 없으면 `ui_state_save_failed_text`(`hbs_workspace.md` 27.22, 27.23의 호출자의 의무) |
+| 조립이 거절을 받은 때(비공개, S2-G7) | 곧바로 거절된 다시 읽기 → `다시 읽지 못함: {경로}: {원인}`(원인은 `저장이 이미 도는 중`, `열려 있지 않은 문서`). 셸이 탭을 거절함 → `열지 못함: {경로}: {셸의 글}`. 명령이 돈 뒤의 실패(경로 창의 실패, 뷰의 거절, 창 닫기의 거절, 연 폴더가 없는 새로 고침) → `{명령 제목}: {원인}`(`menu_refused_text`의 꼴) |
 | `ui_state_fault_text` | `TooLarge` → `너무 큼: {size}바이트, 한도 {limit}바이트`, `Version` → `모르는 판 {found}`, `Malformed` → `{line}줄 {column}칸에서 읽지 못함` |
 | `ui_state_load_text` | `Missing`, `Loaded` → 없음. `NoFolder(e)` → `화면 상태를 읽지 못함: {app_folders_text(e)}`, `Unreadable(f)` → `화면 상태를 읽지 못함: {io_text(f)}`, `Rejected { kept_as: Some(p) }` → `화면 상태 파일을 쓰지 않음: {까닭}: {p}(으)로 옮김`, `kept_as: None` → `화면 상태 파일을 쓰지 않음: {까닭}: 옮기지 못해 이번에는 화면 상태를 저장하지 않음` |
 | `ui_state_save_failed_text` | `화면 상태를 저장하지 못함: {원인}`(계획 7.4의 6). `Io(f)` → `io_text(f)`, `PathNotUnicode(p)` → `유니코드가 아닌 경로 {p}` |
 | `layout_rejected_text(c)` | `창 배치를 되살리지 못함: {c}`. `c`는 셸의 글(`LayoutTextError`나 `StateError`의 `Display`) |
 | `menu_refused_text(l, e)` | `Unavailable { reason }` → `{l}: 쓸 수 없음({reason})`, 그 밖 → `{l}: {e의 Display}` |
 | `more_text(n)` | 0이면 빈 글, 아니면 ` 외 {n}건`(`ux.md` 1: "더 있으면 그 수") |
-| `StartError`의 `Display` | `Keymap(t)` → `키를 등록하지 못함: {t}`, `Registration(e)` → `등록하지 못함: {e}`(셸의 글), `Window(t)` → `창을 열지 못함: {t}`(gpui의 글). 보일 창이 없을 때의 글이라 실행 파일만 쓴다 |
+| `StartError`의 `Display` | `Keymap(t)` → `키를 등록하지 못함: {t}`, `Registration(e)` → `등록하지 못함: {e}`(셸의 글), `Window(t)` → `창을 열지 못함: {t}`(gpui의 글). 보일 창이 없을 때의 글이라 실행 파일이 표준 오류에 쓴다(49.3의 5). 설정 창이 열리지 않을 때의 알림도 `Window(t)`의 글이다(S2-G7) |
+| 실행 파일의 경로를 모름(`main.rs`의 비공개 상수, S2-G7) | `실행 파일의 경로를 알 수 없음: {오류의 글}`(49.3의 5) [출발점] |
 
 ## 49.15 보장, 호출자의 의무, 가정하면 안 되는 것
 
@@ -371,27 +380,28 @@ pub fn layout_rejected_text(cause: &str) -> String;  pub fn menu_refused_text(la
 
 ## 49.17 이 단계의 자리와 S2-G7, S2-G10의 몫
 
-행 c1의 자리는 계획 G-1의 단계 표지 `StartError::NotInThisStage`(글 `이 단계에 없음`)다. S2-G7이 본문을 쓰고 그 갈래를 지운다. 단계 표지를 보는 시험은 S2-G7의 `tests/start/`에만 있다(결정 9절).
+행 c1의 자리는 계획 G-1의 단계 표지 `StartError::NotInThisStage`(글 `이 단계에 없음`)였다. 꾸러미 S2-G7이 본문을 쓰고 그 갈래를 지웠다. 그 갈래를 보던 시험은 없었다(행 c1은 `start`를 부르지 않았다. 결정 9절). S2-G7의 `tests/start/`와 `tests/finder/`가 새 동작을 본다. 아래 표는 두 몫의 기록이다.
 
 | 표면 | 행 c1의 본문 | S2-G7 |
 |---|---|---|
 | `AppInputs` | 동작한다 | - |
-| 명령, 메뉴, 이유, 상태 항목의 id와 낱말, 물음의 문구, 문구 함수 | 동작한다 | 등록과 쓰임 |
-| `StatusKind`, `StatusLine`, `StatusFrame`, `document_status`, `settings_status`, `more_text` | 동작한다 | 항목 셋의 `Render` 엔티티 |
+| 명령, 메뉴, 이유, 상태 항목의 id와 낱말, 물음의 문구, 문구 함수 | 동작한다 | 등록과 쓰임. `open_error_text`의 두 원인과 `app_folders_text`의 `NoCall`(49.14) |
+| `StatusKind`, `StatusLine`, `StatusFrame`, `document_status`, `settings_status`, `more_text` | 동작한다 | 항목 셋의 `Render` 엔티티(`items.rs`) |
 | `NoticeLevel`, `Notice`, `NoticeLog` | 동작한다 | 알림을 넣고 항목이 그린다 |
-| `StartError`, `AssemblyEvent`, `Models`와 접근자 | 값과 접근자가 동작한다 | - |
-| `Assembly::start` | 표지: `Err(StartError::NotInThisStage)`. 아무것도 설치하지도, 짓지도, 읽지도 않는다 | 49.3~49.13. 비공개 표지를 지운다 |
-| `Assembly`의 접근자 | 쥔 것을 준다(`Assembly`가 아직 없다) | 채운다 |
-| `open_folder` | 프로젝트에 묻는다 | 최근 폴더와 세션 |
-| `open_document` | 표지: 아무것도 하지 않는다 | 49.4 |
-| `main.rs` | 표지: 0이 아닌 코드로 곧바로 끝난다(앱 폴더가 행 a2에서 온다) | 49.3의 5 |
+| `StartError`, `AssemblyEvent`, `Models`와 접근자 | 값과 접근자가 동작한다 | `StartError::NotInThisStage`를 지웠다 |
+| `Assembly::start` | 표지: `Err(StartError::NotInThisStage)`. 아무것도 설치하지도, 짓지도, 읽지도 않았다 | 49.3~49.13 |
+| `Assembly`의 접근자 | 쥔 것을 준다(`Assembly`가 아직 없었다) | 채운다 |
+| `open_folder` | 프로젝트에 묻는다 | 최근 폴더, 세션, 제목 |
+| `open_document` | 표지: 아무것도 하지 않았다 | 49.4 |
+| `main.rs` | 표지: 0이 아닌 코드로 곧바로 끝났다 | 49.3의 5 |
 
-- S2-G7이 고치는 것은 `src/*.rs`와 `tests/start/**`, `tests/finder/**`뿐이다(계획 10.2). 이 문서, `src/fixtures/**`, `tests/hbstudio.rs`, `tests/support/**`, `tests/surface/**`, `tests/fixture/**`는 고치지 않는다.
+- S2-G7이 고친 것은 `src/*.rs`, `tests/start/**`, `tests/finder/**`, 그리고 지시가 범위에 더한 이 문서와 `ux.md`다(결정 17절: 없앤 골격과 정한 읽기를 이 문서에 적는다). `src/fixtures/**`, `tests/hbstudio.rs`, `tests/support/**`, `tests/surface/**`, `tests/fixture/**`는 고치지 않았다.
+- S2-G7이 시험하지 않은 것: 잘린 훑기의 파일 찾기(`incomplete`의 줄. 훑기의 상한이 `ScanLimits::PRODUCT`의 50 000개라 시험이 그만큼 쓰지 않는다. 줄의 꼴은 셸의 시험이 본다), 테마 모드가 창에 드는 것(시험 플랫폼에서 키트의 모양 엔티티를 공개 표면으로 읽을 길이 없다. 글꼴 크기는 본다), 제목 표시줄의 글(셸의 기록에 없다), 실행 파일(빌드만 한다). 셋째까지는 소유자 화면 확인표에 오른다.
 - S2-G7은 세 뷰의 본문(S2-G2, S2-G5, S2-G6)과 셸의 본문(S2-G4)과 작업공간 1b(S2-G3b) 뒤에 시작한다(계획 3.2). S2-G10은 행 c2(S2-CGc2)와 S2-G9 뒤다. S2-G7 → S2-G10의 쌍에서 S2-G7의 시험은 `COMMANDS`와 패널 `탐색`이 등록된 전부라고 보지 않고, `Test` 대상에 대해 "문서가 열린다" 밖을 보지 않는다(계획 G-16, 10.2).
 
 ## 49.18 확인할 것 1과 3 (계획 9절의 탐침)
 
-**확인할 것 1: `gpui_platform`이 `layer: exe, gpui: all` 크레이트의 일반 의존으로 gate의 `layers` 단계를 지나는가. 답: 그렇다.** 근거는 이 꾸러미의 핵심 gate다: 행 1이 `crates/hbstudio/Cargo.toml`의 `[dependencies]`에 `gpui_platform.workspace = true`를 넣었고(뿌리의 `gpui_platform`은 `gpui`와 같은 고정 커밋의 git 의존), 그 커밋과 이 행의 커밋에서 `layers` 단계가 통과했다(보고서의 gate 출력). `layers.json`은 `hbstudio`만 `gpui: all`이고 셋째 쪽(`zed.direct`)이 `gpui_platform`을 Zed의 직접 의존으로 받는다. 정책을 고치지 않았다. 행 c1의 `main.rs`는 아직 `gpui_platform`을 부르지 않는다(단계 표지, 49.17). 부르는 것은 S2-G7이고 의존은 이미 선언되어 있어 매니페스트를 고칠 일이 없다.
+**확인할 것 1: `gpui_platform`이 `layer: exe, gpui: all` 크레이트의 일반 의존으로 gate의 `layers` 단계를 지나는가. 답: 그렇다.** 근거는 이 꾸러미의 핵심 gate다: 행 1이 `crates/hbstudio/Cargo.toml`의 `[dependencies]`에 `gpui_platform.workspace = true`를 넣었고(뿌리의 `gpui_platform`은 `gpui`와 같은 고정 커밋의 git 의존), 그 커밋과 이 행의 커밋에서 `layers` 단계가 통과했다(보고서의 gate 출력). `layers.json`은 `hbstudio`만 `gpui: all`이고 셋째 쪽(`zed.direct`)이 `gpui_platform`을 Zed의 직접 의존으로 받는다. 정책을 고치지 않았다. 행 c1의 `main.rs`는 `gpui_platform`을 부르지 않았다(단계 표지, 49.17). S2-G7의 `main.rs`가 `gpui_platform::application()`을 부른다. 의존은 이미 선언되어 있어 매니페스트를 고치지 않았다.
 
 **확인할 것 3: `TestAppContext`에서 둘째 창을 열고 다룰 수 있는가. 답: 그렇다. 그래서 OD-17은 (a)다: 설정 화면은 둘째 창이다.** 시험은 `surface/probe.rs`의 `probe_check_3_a_second_window_opens_and_is_driven_beside_the_main_window`다.
 
@@ -432,3 +442,24 @@ pub fn layout_rejected_text(cause: &str) -> String;  pub fn menu_refused_text(la
 2. **`ux.md` 1의 상태 항목 문장**: "메시지" 항목에 "메뉴가 돌리지 못한 명령"과 "곧바로 거절된 저장"을 더할지(49.8, 49.19의 9).
 3. **소유자 화면 확인표 1차**에: 상태 항목 셋의 모양과 툴팁, 알림의 활성, 디스크에서 바뀐 파일의 물음, 설정 창(둘째 창)의 열기와 닫기와 활성 전환, 경로 창, 세션 복원, 창이 뜨기까지.
 4. **`COMPLETION_ITEMS_MAX`의 사실 시험**(계획 7.4의 8)은 그 이름이 들어오는 행 b 뒤라 이 행에 없다. 행 c2가 `surface/facts.rs`에 더한다.
+
+**S2-G7의 읽기**(꾸러미 S2-G7이 본문을 쓰며 정한 것. 그 지시: 없앤 골격과 정한 읽기를 이 문서에 적는다. 주도 세션이 받아들이거나 고친다. [출발점]인 것은 소유자 화면 확인표 1차에 오른다).
+
+1. **패널 `탐색`의 id**는 `hbstudio.panel.explorer`다 [출발점]. 계약이 정하지 않았다. 셸이 배치 상태의 왼쪽 영역의 활성 패널로 저장한다. 보이는 낱말이 아니다.
+2. **파일 찾기의 자리 문구와 맞는 것이 없을 때의 글**은 `파일 찾기`와 `일치하는 파일 없음`이다 [출발점](49.14의 표). 계약, `ux.md`, 참고서가 정하지 않았고 `FinderSpec`이 둘을 요구한다. 팔레트와 설정 창의 꼴을 따랐다.
+3. **뿌리를 나열하지 못한 폴더**(`ProjectState::Failed`). `파일: 파일 찾기`는 `쓸 수 없음(읽지 못함)`이다(탐색의 `EXPLORER_UNREADABLE`. 시스템의 글은 탐색의 행과 알림이 보인다). 찾기가 떠 있는 동안 다시 훑기가 실패하면 목록 없이 `incomplete`로 같은 낱말을 준다: "맞는 것 없음"으로 보이지 않으려는 것이다. `프로젝트: 새로 고침`은 그 폴더를 다시 훑을 수 있다. 실패한 훑기마다 알림 `folder_failed_text`다(세션의 폴더만이 아니다).
+4. **알림 하나.** 앱 폴더를 모르면 UI 상태의 답(`NoFolder`)은 따로 알림을 만들지 않는다: 시작의 앱 폴더 알림이 같은 원인을 말한다(49.16 "알림 하나").
+5. **둘째 원인**(ER-4)은 49.14의 꼴로 같은 알림에 든다: 앱 폴더의 폴더와 시스템의 글(결정 25절의 3), UI 상태 저장소의 `kept_aside_failure`와 `write_failure`(`hbs_workspace.md` 27.23의 호출자의 의무). `app_folders_text`, `ui_state_load_text`, `ui_state_save_failed_text`의 글은 그대로다(그 표 시험이 `surface`에 있다). 앱 폴더의 둘째 원인을 공개 글 함수로 두지 않았다(결정 25절의 3).
+6. **화면이 없는 배치.** `PreparedLayout::for_app`이 `NoUsableDisplay`이면 창을 열 수 없다: `WindowFailed(StartError::Window(셸의 글))`이고 앱이 끝난다(49.3의 4와 같은 길).
+7. **상태 항목.** 줄마다 키트의 `StatusLabel`(아이콘, 색조, 글)이고 줄의 폭은 키트의 툴팁 최대 폭에서 잘린다. 줄 위의 툴팁은 키트의 `Tooltip`으로 그 줄의 전체 글이다 [출발점]. 항목은 줄이 있을 때 누르기와, 포커스가 있을 때 `enter`와 `space`(키트 단추의 키)로 활성이 된다. 문서 항목의 활성은 아무것도 하지 않는다(계약이 정하지 않았다). 시험은 항목의 `debug_selector`(`hbstudio-status-document`, `-settings`, `-message`)로 자리를 찾아 누른다.
+8. **쓰는 중에 닫힌 탭.** `Documents::close`는 저장이 도는 문서를 거절한다(`CloseError::Saving`). 조립은 탭을 먼저 지우고, 그 저장이 끝나면(`Saved`든 `SaveFailed`든) 문서를 닫는다. 그사이 같은 문서를 다시 열면 닫지 않는다.
+9. **창보다 먼저 열린 문서**(`open_document`가 UI 상태의 답 전에 불림)는 창이 열린 뒤 탭이 된다.
+10. **세션의 문서는 하나씩** 연다: 앞 문서의 답(`Opened`나 `OpenFailed`) 뒤에 다음을 연다. 배경의 읽기가 끝나는 차례와 상관없이 탭이 세션의 차례이도록 하려는 것이다. 활성 문서는 세션이 저장한 경로로 그 세션의 문서 가운데에서 찾는다(조립이 서로 다른 철자를 견주는 일은 없다).
+11. **`layout_rejected`.** 이번 시작에서 셸이 거절한 글이 있으면 그 글이고, 없으면 불러온 파일의 `layout_rejected`를 그대로 다시 쓴다. 두 시작이 잇달아 거절하면 앞 글은 뒤 글로 바뀐다(칸이 하나다).
+12. **기다리는 동안의 편집**(49.6의 2.2). 닫기가 확정될 때 열린 문서의 판을 기억하고, 기다림이 끝났을 때 저장 안 됨이면서 그 판과 다른 문서가 있으면 멈춘다. `저장 안 함` 뒤의 저장 안 된 탭(판이 그대로)은 멈추게 하지 않는다.
+13. **끝낼 때 닫는 문서**는 남은 문서 전부다(쓰기가 모두 끝난 뒤라 닫기가 거절되지 않는다). 그 뒤 설정 창, 주 창을 지우고 `Quit`, `App::quit`이다. 실제 Windows에서는 마지막 창이 닫힐 때 gpui도 앱을 끝낸다.
+14. **새 문서의 경로 창**은 연 폴더에서 열린다. 폴더가 없으면 빈 경로를 주어 시스템이 처음 자리를 고른다.
+15. **설정 창의 창 옵션**은 gpui의 기본이다(자리, 크기, 제목 없음) [출발점]. 계약이 정하지 않았다. 열지 못하면 알림 `창을 열지 못함: {gpui의 글}`이다.
+16. **`설정 파일 열기`의 두 길.** 명령은 쓸 수 있을 때만 돈다(49.11의 표). 설정 창의 단추(`OpenFileRequested`)는 쓸 수 없는 파일의 배너에만 있으므로 폴더를 알면 곧바로 연다. 폴더를 모르면 알림 `설정: 설정 파일 열기: 쓸 수 없음(설정 폴더를 알 수 없음)`이다.
+17. **알림의 수준**(49.8): 원문 뷰의 `Rejected`, 탐색의 `FilterRejected`, 셸의 `QueryRejected`, 메뉴의 `Unavailable`, 새로 고침과 창 닫기와 파일 찾기의 거절은 `Warning`이고 그 밖은 `Error`다.
+18. **실행 파일의 글**은 표준 오류에 쓴다(49.3의 5).

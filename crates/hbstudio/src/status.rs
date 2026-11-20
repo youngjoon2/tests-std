@@ -1,9 +1,9 @@
 //! The three status items of the assembly (`hbstudio.md` 49.7; S2-CG plan 7.4 item 7, OD-24;
 //! `ux.md` 1, 3).
 //!
-//! Real in contract row c1: the ids, the words, the line and frame values and the two pure
+//! Written by contract row c1: the ids, the words, the line and frame values and the two pure
 //! functions that word a document snapshot and a settings snapshot. The `Render` entities that
-//! draw the lines with kit parts are package S2-G7's (49.17).
+//! draw the lines with kit parts are `items` (package S2-G7, 49.17).
 
 use gpui::SharedString;
 use hbs_ui::{StatusTone, icons::Icon};
@@ -230,7 +230,7 @@ pub fn more_text(more: usize) -> String {
 }
 
 /// `text` with every run of CR and LF made one space.
-fn one_line(text: &str) -> String {
+pub(crate) fn one_line(text: &str) -> String {
     let mut line = String::with_capacity(text.len());
     let mut in_break = false;
     for c in text.chars() {

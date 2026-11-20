@@ -1,8 +1,8 @@
 //! The palette commands and the app menu of part 1 (`hbstudio.md` 49.11; S2-CG plan 7.4
 //! items 10 to 12, OD-26).
 //!
-//! Real in contract row c1: the tables and the reasons. Registering them is package S2-G7's
-//! (49.17).
+//! Written by contract row c1: the tables and the reasons. The assembly registers them and
+//! does what they name (`assembly_register.rs`, `assembly_commands.rs`; package S2-G7, 49.17).
 
 use hbs_shell::{COMMAND_TAB_SAVE, FILE_FINDER, SETTINGS_OPEN};
 
