@@ -1,5 +1,5 @@
 hbs-plan 1
-file 0 sha256:10485cf70c0d13a39e11c5fd8a771d546105a72a385d3923db825f9e57e2e58c
+file 0 sha256:a00c9461097631662f8321a0e510c6c5285a1166d42b1bd0b36e2aa752ca4883
 profile ecu_a
 role main supply@1 safe off de_energize confirm main.output:output level poll 100 ms == off
 role ign relay@1 position open safe open de_energize confirm ign.state:state level poll 100 ms == open
@@ -34,7 +34,7 @@ scope 0
           within action 0 s .. 500 ms at 0:37 file/test:1/step:6
             never uart.line:text event contains "PANIC" stimulus_unconfirmed at 0:38 file/test:1/step:6
             expect uart.line:text event contains "QUIET" at 0:39 file/test:1/step:6
-      step "Event without credit" at 0:41 file/test:1/step:7
+      step "Unknown subscription" at 0:41 file/test:1/step:7
         invoke ign.open at 0:42 file/test:1/step:7
           within action 1 s at 0:43 file/test:1/step:7
             expect uart.line:text event contains "BYE" at 0:44 file/test:1/step:7

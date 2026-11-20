@@ -1,5 +1,5 @@
 hbs-digests 1
 sha256:c5df6e40b9c880d5b10bc9723c612221bae45086bdbd5caf806008a3f2b1f5c2  fixtures/s2/example/tests/suite.hbt
-sha256:10485cf70c0d13a39e11c5fd8a771d546105a72a385d3923db825f9e57e2e58c  fixtures/s2/example/tests/stream_faults.hbt
+sha256:a00c9461097631662f8321a0e510c6c5285a1166d42b1bd0b36e2aa752ca4883  fixtures/s2/example/tests/stream_faults.hbt
 sha256:9367dc8abe6ea0f6f021ce346a5cb85bf368bbb4811553ffe17a64ba92d6c334  fixtures/s2/example/tests/pair_a.hbt
 sha256:c44ac829d242aaa060c48a655cfb0272a7b53fff669ad19caef47164e30dae0b  fixtures/s2/example/tests/pair_b.hbt

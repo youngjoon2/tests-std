@@ -353,7 +353,7 @@ fn the_stream_faults_test_has_one_step_per_fault() {
             "Subscribe refused",
             "Mark refused",
             "Matching item of a weak origin",
-            "Event without credit",
+            "Unknown subscription",
         ]
     );
     for step in steps {

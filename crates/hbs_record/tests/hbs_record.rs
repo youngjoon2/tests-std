@@ -8,8 +8,10 @@
 //! result fixtures; the builders of the stage-2 contracts; the stage stub of the fold for
 //! the lines of contract 29c; and the values of a line and the header members contract 29c
 //! added in package S2-C3; the stage-2 reference record of `demo_fan_limit` and the record
-//! variants of part B (S2-C3 row j1); the record forms of row j0 (identity, regions, groups,
-//! refused reads, the refusals of preflight, a safe plan that sends nothing).
+//! variants of part B (S2-C3 row j1); the other seven stage-2 reference records, the attachment
+//! of `s3_cycle` and their result fixtures (row j1, second run); the record forms of row j0
+//! (identity, regions, groups, refused reads, the refusals of preflight, a safe plan that sends
+//! nothing).
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -41,6 +43,8 @@ mod results;
 mod spelling;
 #[cfg(feature = "fixtures")]
 mod stage_two_records;
+#[cfg(feature = "fixtures")]
+mod stage_two_runs;
 #[cfg(feature = "fixtures")]
 mod steps;
 #[cfg(feature = "fixtures")]

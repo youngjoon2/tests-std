@@ -31,7 +31,7 @@ use hbs_text::Position;
 use crate::support::lines;
 
 /// LF line ends, no carriage return, no BOM, no tab, one final line feed, no empty line.
-fn assert_plain_lines(name: &str, text: &str) {
+pub(crate) fn assert_plain_lines(name: &str, text: &str) {
     assert!(!text.starts_with('\u{feff}'), "{name}: BOM");
     assert!(!text.contains('\r'), "{name}: carriage return");
     assert!(!text.contains('\t'), "{name}: tab");
@@ -43,7 +43,7 @@ fn assert_plain_lines(name: &str, text: &str) {
 }
 
 /// The `k` of a line of this body (`hbs_record.md` 4.2).
-fn kind(body: &EventBody) -> &'static str {
+pub(crate) fn kind(body: &EventBody) -> &'static str {
     match body {
         EventBody::Header(_) => "header",
         EventBody::Refused(_) => "refused",
@@ -74,7 +74,7 @@ fn kind(body: &EventBody) -> &'static str {
 /// first two values of a line by their places (`{"<kind>","<n>":` split at the quotes: the
 /// fourth piece is the kind, the seventh begins with the number) and the last value, never a
 /// member name.
-fn assert_kinds_and_places(name: &str, written: &[&str], events: &[Event]) {
+pub(crate) fn assert_kinds_and_places(name: &str, written: &[&str], events: &[Event]) {
     assert_eq!(written.len(), events.len(), "{name}: lines");
     for ((line, event), place) in written.iter().zip(events).zip(0u64..) {
         assert_eq!(event.n, place, "{name}: typed line {place}");
@@ -105,7 +105,7 @@ fn assert_kinds_and_places(name: &str, written: &[&str], events: &[Event]) {
 }
 
 /// Every `sha256:` digest a text holds, in order.
-fn cited(text: &str) -> Vec<&str> {
+pub(crate) fn cited(text: &str) -> Vec<&str> {
     let prefix = "sha256:";
     text.match_indices(prefix)
         .map(|(at, _)| {

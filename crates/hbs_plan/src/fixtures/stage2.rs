@@ -1087,7 +1087,7 @@ pub fn plan_stream_faults() -> Plan {
             ),
         },
         FaultStep {
-            title: "Event without credit",
+            title: "Unknown subscription",
             action: invoke(
                 &file,
                 42,

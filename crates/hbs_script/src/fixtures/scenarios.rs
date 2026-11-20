@@ -92,7 +92,7 @@ pub fn digest_suite() -> Digest {
 pub fn digest_stream_faults() -> Digest {
     digest(
         "digest_stream_faults",
-        "sha256:10485cf70c0d13a39e11c5fd8a771d546105a72a385d3923db825f9e57e2e58c",
+        "sha256:a00c9461097631662f8321a0e510c6c5285a1166d42b1bd0b36e2aa752ca4883",
     )
 }
 
@@ -475,7 +475,7 @@ pub fn script_stream_faults() -> Script {
                 ),
                 b.step(
                     41,
-                    Some("Event without credit"),
+                    Some("Unknown subscription"),
                     vec![b.action(
                         42,
                         "ign",

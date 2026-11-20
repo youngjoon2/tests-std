@@ -38,7 +38,7 @@ test Stream faults
         never uart.line contains "PANIC"
         expect uart.line contains "QUIET"
 
-  step Event without credit
+  step Unknown subscription
     ign.open
       within 1 s
         expect uart.line contains "BYE"

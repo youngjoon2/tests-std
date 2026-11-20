@@ -1,0 +1,4 @@
+hbs-lines 1 raw item
+{"t":[2000000000,2000000000],"clock":"virtual","origin":"measured","data":{"id":{"value":"291","as":"int"},"data":{"value":"0102","as":"bytes"},"dlc":{"value":"2","as":"int"}},"note":"replayed"}
+{"t":[2000000000,2000000000],"clock":"virtual","origin":"estimated","data":{"id":{"value":"291","as":"int"},"data":{"value":"0102","as":"bytes"},"dlc":{"value":"2","as":"int"}}}
+{"t":[2000000000,2000000000],"clock":"virtual","origin":"measured","data":{"id":{"value":"0x123","as":"int"},"data":{"value":"0102","as":"bytes"},"dlc":{"value":"2","as":"int"}}}
