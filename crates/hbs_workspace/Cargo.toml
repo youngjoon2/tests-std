@@ -11,6 +11,14 @@ fixtures = ["hbs_text/fixtures"]
 [dependencies]
 gpui.workspace = true
 hbs_text.workspace = true
+# Contract 27 row a (S2-CG plan 9): the stage-1 TOML tree and digest of hbs_files (settings
+# read, the disk version of a save), and hbs_schema, the crate those values are typed in.
+hbs_files.workspace = true
+hbs_schema.workspace = true
+# The UI state file (S2-CG plan 4.3 item 35): typed structs decoded with `deny_unknown_fields`,
+# which needs the derive macros.
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

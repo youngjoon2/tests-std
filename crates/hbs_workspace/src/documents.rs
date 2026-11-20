@@ -9,8 +9,9 @@ use hbs_text::{EditError, EditOutcome, Patch, Revision, TextBuffer, TextDocument
 use crate::disk::{self, SaveJob};
 use crate::span::{edit_span, smallest_span};
 use crate::{
-    ChangeCause, ChangeSpan, CloseError, DocumentChange, DocumentEvent, DocumentId,
-    DocumentSnapshot, EditFailure, EditMerge, OpenError, OpenRequest, SaveError,
+    ChangeCause, ChangeSpan, CloseError, CreateError, CreateRequest, DocumentChange, DocumentEvent,
+    DocumentId, DocumentSnapshot, EditFailure, EditMerge, OpenError, OpenRequest, ReloadError,
+    SaveError, SaveMode,
 };
 
 /// The largest file `Documents::open` opens, in bytes (GD-15, ER-6). One edit costs time in
@@ -241,6 +242,53 @@ impl Documents {
         })
         .detach();
         Ok(revision)
+    }
+
+    /// Asks for a new document of empty text bound to `path` (contract 27; S2-CG plan 4.3 item
+    /// 1, OD-12). Refused at once only when the path is not absolute; what needs the disk is
+    /// checked on the background executor and answered by exactly one
+    /// `DocumentEvent::Created` or `DocumentEvent::CreateFailed` with the returned number.
+    /// Nothing is written.
+    ///
+    /// Skeleton: answers `CreateError::NotInThisStage` and changes nothing (package S2-G3).
+    pub fn create(
+        &mut self,
+        _path: &Path,
+        _cx: &mut Context<Self>,
+    ) -> Result<CreateRequest, CreateError> {
+        Err(CreateError::NotInThisStage)
+    }
+
+    /// Starts a save as `save` does, with `mode` saying which file on disk it may replace
+    /// (contract 27; S2-CG plan 4.3 item 2, OD-13).
+    ///
+    /// Skeleton: answers `SaveError::NotInThisStage` and changes nothing (package S2-G3).
+    pub fn save_with(
+        &mut self,
+        _id: DocumentId,
+        _mode: SaveMode,
+        _cx: &mut Context<Self>,
+    ) -> Result<Revision, SaveError> {
+        Err(SaveError::NotInThisStage)
+    }
+
+    /// Reads the file again on the background executor and makes the buffer those bytes as
+    /// one history step with cause `ChangeCause::Reload` (contract 27; S2-CG plan 4.3 item 3,
+    /// OD-13). Exactly one `DocumentEvent::Reloaded` or `DocumentEvent::ReloadFailed` ends the
+    /// request; a failure changes nothing.
+    ///
+    /// Skeleton: answers `ReloadError::NotInThisStage` and changes nothing (package S2-G3).
+    pub fn reload(&mut self, _id: DocumentId, _cx: &mut Context<Self>) -> Result<(), ReloadError> {
+        Err(ReloadError::NotInThisStage)
+    }
+
+    /// The saves whose `Saved` or `SaveFailed` event has not been emitted yet, over all
+    /// documents (contract 27; the quit order of the assembly waits for zero).
+    pub fn writes_running(&self) -> usize {
+        self.entries
+            .iter()
+            .filter(|entry| entry.snapshot.saving.is_some())
+            .count()
     }
 
     /// Removes the document without asking and without saving.

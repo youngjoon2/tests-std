@@ -1,24 +1,55 @@
-//! The document part of the workspace service (contract 45).
+//! The workspace service (contracts 45 and 27).
 //!
 //! The description document is `docs/interfaces/hbs_workspace.md`. The entity [`Documents`]
 //! opens document files, keeps each one in an `hbs_text::TextBuffer`, edits, undoes, redoes,
 //! saves and closes them, hands out immutable snapshots and reports every change as an event.
-//! File IO runs on the gpui background executor with `std::fs`; state changes happen on the
-//! foreground only.
+//! Contract 27 adds the open folder and its scan ([`Project`]), the workspace state
+//! ([`WorkspaceContext`]), the shared selection ([`Navigator`]), the app settings
+//! ([`Settings`]) and the UI state kept between starts ([`UiStateStore`]). File IO runs on the
+//! gpui background executor with `std::fs`; state changes happen on the foreground only.
 
 mod change;
+mod context;
 mod disk;
 mod documents;
 mod errors;
+mod folders;
 mod ids;
+mod navigator;
+mod project;
+mod settings;
 mod snapshot;
 mod span;
+mod ui_state;
+mod version;
 
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
 
 pub use change::{ChangeCause, ChangeSpan, DocumentChange, EditMerge};
+pub use context::{ContextEvent, ContextSnapshot, Target, WorkspaceContext};
 pub use documents::{DOCUMENT_MAX_BYTES, Documents};
-pub use errors::{CloseError, EditFailure, IoFailure, OpenError, SaveError, SaveStep};
-pub use ids::{DocumentId, OpenRequest};
+pub use errors::{
+    CloseError, CreateError, CreateFailure, EditFailure, IoFailure, Leftover, OpenError,
+    ReloadError, SaveError, SaveStep,
+};
+pub use folders::{AppFolders, FolderError};
+pub use ids::{CreateRequest, DocumentId, OpenRequest};
+pub use navigator::{NavRequest, NavTarget, Navigator, NavigatorEvent, SelectionSnapshot, ViewTag};
+pub use project::{
+    EntryIssue, EntryKind, FileListItem, Project, ProjectEntry, ProjectError, ProjectEvent,
+    ProjectSnapshot, ProjectState, ScanLimits, ScanState, SnapshotError, TestKey,
+};
+pub use settings::{
+    BrokenFile, CONTENT_FONT_DEFAULT, FONT_PX_MAX, FONT_PX_MIN, PathReason, PathUse, SETTING_KEYS,
+    SETTINGS_FILE, SETTINGS_MAX_BYTES, SettingFault, SettingKey, SettingState, SettingValue,
+    Settings, SettingsEvent, SettingsFile, SettingsSnapshot, Stored, THEME_MODE_DEFAULT,
+    THEME_MODE_WORDS, ThemeModeSetting, UI_FONT_DEFAULT, UnknownSetting, WriteRefusal,
+};
 pub use snapshot::{DocumentEvent, DocumentSnapshot};
+pub use ui_state::{
+    RECENT_FOLDERS_MAX, SESSION_TABS_MAX, SessionState, UI_STATE_FILE, UI_STATE_MAX_BYTES,
+    UI_STATE_VERSION, UiState, UiStateEvent, UiStateFault, UiStateLoad, UiStateSaveFailure,
+    UiStateStore, UiStateTextError, ui_state_from_text, ui_state_to_text,
+};
+pub use version::{DiskVersion, SaveMode};

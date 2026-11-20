@@ -2333,8 +2333,12 @@ name = "hbs_workspace"
 version = "0.1.0"
 dependencies = [
  "gpui",
+ "hbs_files",
+ "hbs_schema",
  "hbs_testkit",
  "hbs_text",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

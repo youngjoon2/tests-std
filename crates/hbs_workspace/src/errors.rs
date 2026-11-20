@@ -2,8 +2,12 @@
 //! belong to the layer that shows them.
 
 use std::io::ErrorKind;
+use std::path::Path;
+use std::sync::Arc;
 
 use hbs_text::{EditError, Revision};
+
+use crate::{DiskVersion, DocumentId};
 
 /// What the system said about a file operation that failed (WU-10: the cause is shown).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -71,11 +75,68 @@ pub enum SaveError {
     UnknownDocument,
     /// A save of this document is running.
     InProgress,
-    /// The file's bytes are not the ones this service last read or wrote. Nothing was
-    /// written.
-    ChangedOnDisk,
-    /// A file operation failed at `step`.
-    Io { step: SaveStep, failure: IoFailure },
+    /// The file's bytes are not the ones this service last read or wrote (for an overwrite:
+    /// not the version the user was shown). Nothing was written. `disk` is the version the
+    /// save found at the target (contract 27, S2-CG plan OD-13).
+    ChangedOnDisk { disk: DiskVersion },
+    /// A file operation failed at `step`. `leftover` is the temporary file the save made and
+    /// could not remove, with the cause of that second failure; `None` when the temporary file
+    /// was removed or never made (contract 27, S2-CG plan OD-14).
+    Io {
+        step: SaveStep,
+        failure: IoFailure,
+        leftover: Option<Leftover>,
+    },
+    /// `save_with` is not built in this stage of the skeleton.
+    NotInThisStage,
+}
+
+/// A temporary file that a failed save left behind, and why removing it failed (ER-7; ER-4:
+/// the second cause is shown, not swallowed).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Leftover {
+    /// The temporary file beside the target (`.hbs-save-<process>-<n>.tmp`).
+    pub path: Arc<Path>,
+    /// What the system said when the file was to be removed.
+    pub failure: IoFailure,
+}
+
+/// Why `Documents::create` refused at once, before any file work.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CreateError {
+    /// The path is not absolute.
+    NotAbsolute,
+    /// `create` is not built in this stage of the skeleton.
+    NotInThisStage,
+}
+
+/// Why a create request ended without a document. What needs the disk is checked on the
+/// background executor and answered by `DocumentEvent::CreateFailed`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CreateFailure {
+    /// A file or a folder is already at the path.
+    Exists,
+    /// The parent folder of the path does not exist.
+    ParentMissing,
+    /// A document of the same file is open (the canonical-path rule of contract 45); this is
+    /// its id.
+    AlreadyOpen(DocumentId),
+    /// A file operation failed.
+    Io(IoFailure),
+}
+
+/// Why `Documents::reload` refused at once.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ReloadError {
+    /// No open document has this id.
+    UnknownDocument,
+    /// A save of this document is running.
+    Saving,
+    /// `reload` is not built in this stage of the skeleton.
+    NotInThisStage,
 }
 
 /// Why a document was not closed.

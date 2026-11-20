@@ -4,10 +4,11 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use hbs_text::{TextDocument, TextError};
 
-use crate::{DOCUMENT_MAX_BYTES, IoFailure, OpenError, SaveError, SaveStep};
+use crate::{DOCUMENT_MAX_BYTES, DiskVersion, IoFailure, Leftover, OpenError, SaveError, SaveStep};
 
 /// What the system said about a failed file operation.
 pub(crate) fn io_failure(error: &io::Error) -> IoFailure {
@@ -79,59 +80,67 @@ pub(crate) struct SaveJob<'a> {
 /// Writes `job.bytes` to `job.target` in the three steps of `hbs_workspace.md` 3.7.
 ///
 /// On a failure nothing was written to the target, and a temporary file that was made has
-/// been removed. When removing it fails too, the error is still the one of the step that
-/// failed: the surface has no place for a second cause (reported to the lead by S1-G3).
+/// been removed. When removing it fails too, the error of the failed step carries that second
+/// cause as its `leftover` (contract 27, S2-CG plan OD-14).
 pub(crate) fn save_document(job: &SaveJob<'_>) -> Result<(), SaveError> {
     compare(job)?;
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(job.temporary)
-        .map_err(|error| failed(SaveStep::WriteTemporary, &error))?;
+        .map_err(|error| failed(SaveStep::WriteTemporary, &error, None))?;
     // From here on the temporary file exists.
     let written = file.write_all(job.bytes).and_then(|()| file.sync_all());
     drop(file);
     if let Err(error) = written {
-        discard(job.temporary);
-        return Err(failed(SaveStep::WriteTemporary, &error));
+        let leftover = discard(job.temporary);
+        return Err(failed(SaveStep::WriteTemporary, &error, leftover));
     }
     if let Err(error) = fs::rename(job.temporary, job.target) {
-        discard(job.temporary);
-        return Err(failed(SaveStep::Replace, &error));
+        let leftover = discard(job.temporary);
+        return Err(failed(SaveStep::Replace, &error, leftover));
     }
     Ok(())
 }
 
 /// The first step: a file that is there must still hold the bytes last read or written. A
 /// missing file is written anew. At most one byte more than the known bytes is read, which is
-/// enough to see that the file differs.
+/// enough to see that the file differs; only then is the whole file read, for the version it
+/// is reported with.
 fn compare(job: &SaveJob<'_>) -> Result<(), SaveError> {
-    let file = match File::open(job.target) {
+    let mut file = match File::open(job.target) {
         Ok(file) => file,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(failed(SaveStep::Compare, &error)),
+        Err(error) => return Err(failed(SaveStep::Compare, &error, None)),
     };
     let mut bytes = Vec::with_capacity(job.known.len());
-    file.take(job.known.len() as u64 + 1)
+    (&mut file)
+        .take(job.known.len() as u64 + 1)
         .read_to_end(&mut bytes)
-        .map_err(|error| failed(SaveStep::Compare, &error))?;
+        .map_err(|error| failed(SaveStep::Compare, &error, None))?;
     if bytes == job.known {
-        Ok(())
-    } else {
-        Err(SaveError::ChangedOnDisk)
+        return Ok(());
     }
+    file.read_to_end(&mut bytes)
+        .map_err(|error| failed(SaveStep::Compare, &error, None))?;
+    Err(SaveError::ChangedOnDisk {
+        disk: DiskVersion::of(&bytes),
+    })
 }
 
-fn failed(step: SaveStep, error: &io::Error) -> SaveError {
+fn failed(step: SaveStep, error: &io::Error, leftover: Option<Leftover>) -> SaveError {
     SaveError::Io {
         step,
         failure: io_failure(error),
+        leftover,
     }
 }
 
-/// Removes the temporary file of a failed save. A removal that fails leaves the file behind;
-/// the save still reports the failure of its step, because `SaveError` has no place for a
-/// second cause (see [`save_document`]).
-fn discard(temporary: &Path) {
-    let _ = fs::remove_file(temporary);
+/// Removes the temporary file of a failed save. When the removal fails, the file stays behind
+/// and the answer says which file it is and why it stayed.
+fn discard(temporary: &Path) -> Option<Leftover> {
+    fs::remove_file(temporary).err().map(|error| Leftover {
+        path: Arc::from(temporary),
+        failure: io_failure(&error),
+    })
 }

@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use hbs_text::{Revision, TextDocument};
 
-use crate::{DocumentChange, DocumentId, OpenError, OpenRequest, SaveError};
+use crate::{
+    CreateFailure, CreateRequest, DocumentChange, DocumentId, OpenError, OpenRequest, SaveError,
+};
 
 /// One document at one revision. Immutable; `Documents::snapshot` hands out the same `Arc`
 /// until the document changes.
@@ -60,4 +62,21 @@ pub enum DocumentEvent {
     },
     /// The document was closed.
     Closed { id: DocumentId },
+    /// The create request ended with a new document of empty text bound to the path; no file
+    /// was written (contract 27).
+    Created {
+        request: CreateRequest,
+        id: DocumentId,
+    },
+    /// The create request ended without a document.
+    CreateFailed {
+        request: CreateRequest,
+        path: Arc<Path>,
+        failure: CreateFailure,
+    },
+    /// A reload ended: the document holds the bytes read and is not dirty. When the bytes
+    /// differed from the text, the `Changed` with cause `Reload` came before (contract 27).
+    Reloaded { id: DocumentId },
+    /// A reload read nothing usable; the document did not change (contract 27).
+    ReloadFailed { id: DocumentId, error: OpenError },
 }
