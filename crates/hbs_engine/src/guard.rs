@@ -392,7 +392,7 @@ fn hold(value: &Value, limit_kind: &Name, binding: &LimitBinding, from: String) 
     let incomparable = |from| {
         Held::Refused(LimitRefusal::Incomparable {
             limit_kind: limit_kind.clone(),
-            got: value.clone(),
+            got: value.clone().into(),
             from,
         })
     };
@@ -407,18 +407,21 @@ fn hold(value: &Value, limit_kind: &Name, binding: &LimitBinding, from: String) 
     if got.value.mantissa() < 0 {
         return Held::Refused(LimitRefusal::Negative {
             limit_kind: limit_kind.clone(),
-            got: got.clone(),
+            got: got.clone().into(),
             from,
         });
     }
     if to_max == Ordering::Greater {
-        return Held::Refused(LimitRefusal::AboveMax(LimitNote {
-            limit: binding.origin.clone(),
-            limit_kind: limit_kind.clone(),
-            bound: binding.max.clone(),
-            got: got.clone(),
-            from,
-        }));
+        return Held::Refused(LimitRefusal::AboveMax(
+            LimitNote {
+                limit: binding.origin.clone(),
+                limit_kind: limit_kind.clone(),
+                bound: binding.max.clone(),
+                got: got.clone(),
+                from,
+            }
+            .into(),
+        ));
     }
     // A minimum comes with the profile path that set it; a binding without that path names
     // no limit to note against.

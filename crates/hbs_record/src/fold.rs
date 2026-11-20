@@ -13,10 +13,15 @@ use crate::event::{
 
 /// The deepest nesting of scopes a record may hold: a test counts one, each step, call and
 /// iteration inside it one more. A record is external input, so the fold and the drop of its
-/// result never recurse deeper than this (ER-5). The script bounds the nesting of one file
-/// (`hbs_script::MAX_DEPTH`, 16) and contract 26 bounds nested group calls; four times the
-/// script's bound leaves room for calls into groups of other files and stays far below what
-/// a thread's stack holds.
+/// result never recurse deeper than this (ER-5), and it stays far below what a thread's stack
+/// holds.
+///
+/// The deepest plan of contract 25 nests a test, one step (a step holds no step, through a
+/// group call neither: `step-in-step`), `hbs_catalog::MAX_CALL_DEPTH` (8) calls and
+/// `hbs_plan::MAX_LOOP_DEPTH` (8) loops, one iteration scope each: 18 scopes when the loop
+/// bound counts the loops of the expanded plan, through its calls. Counted per file instead
+/// (the test file and eight group files with eight loops each), the deepest plan would hold
+/// 1 + 1 + 8 + 9 * 8 = 82 scopes, deeper than this bound (`hbs_record.md` 14 row 38).
 pub const MAX_SCOPE_DEPTH: usize = 64;
 
 /// The verdict of one judging line of a test.

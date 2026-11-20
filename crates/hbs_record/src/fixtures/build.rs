@@ -14,8 +14,8 @@ use hbs_schema::{
 use crate::{
     ActionEvent, ActionOutcome, DutRef, EndState, EndStateEvent, Enter, Event, EventBody, Flow,
     Header, InputKind, InputRef, Leave, LineOutcome, Mode, RECORD_VERSION, ReadCause, ReadEvent,
-    ReadValue, RoleRef, SafeChannelLine, SafeEvent, SafePlanEvent, SafePlanLine, ScopeKind, Tool,
-    VerdictEvent, WaitEvent,
+    ReadValue, RoleRef, RunSelection, SafeChannelLine, SafeEvent, SafePlanEvent, SafePlanLine,
+    ScopeKind, Tool, VerdictEvent, WaitEvent,
 };
 
 /// The poll period of every reading of `supply@1`: 100 ms.
@@ -175,6 +175,8 @@ pub(crate) fn header(parts: HeaderParts<'_>) -> EventBody {
         flags: Vec::new(),
         packs: Vec::new(),
         units: Vec::new(),
+        selection: RunSelection::default(),
+        images: Vec::new(),
     })
 }
 
@@ -237,12 +239,12 @@ pub(crate) fn action(action: Action<'_>) -> EventBody {
         args: action
             .args
             .into_iter()
-            .map(|(arg, value)| (name(arg), value))
+            .map(|(arg, value)| (name(arg), value.into()))
             .collect(),
         clock: action.t.map(|_| ClockName::Virtual),
         t: action.t,
         outcome: action.outcome,
-        below_min: action.below_min,
+        below_min: action.below_min.into_iter().map(Into::into).collect(),
         detail: action.detail,
         engine_release: false,
     })
@@ -310,7 +312,7 @@ pub(crate) fn read(read: Read<'_>) -> EventBody {
 pub(crate) fn value_at(field: &str, value: Value, origin: Origin, at: u64) -> ReadValue {
     ReadValue {
         field: name(field),
-        value,
+        value: value.into(),
         origin,
         t: interval(at, at),
         clock: ClockName::Virtual,
@@ -385,7 +387,7 @@ pub(crate) fn verdict(judged: Judged) -> EventBody {
         window: judged.window,
         evidence: judged.evidence,
         clock: timed.then_some(ClockName::Virtual),
-        value: judged.value,
+        value: judged.value.map(Into::into),
         origin: judged.origin,
         samples: judged.samples,
         gap: judged.gap,

@@ -1,0 +1,5 @@
+# 정적 검사 `stop-without-start`의 실패 파일
+uses console uart
+
+test Capture stopped without a start
+  stop log

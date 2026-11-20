@@ -14,8 +14,8 @@ use hbs_bench::DutProfile;
 use hbs_catalog::{DeviceType, Registry};
 use hbs_record::{
     ActionEvent, ActionOutcome, EndState, EndStateEvent, Enter, EventBody, FaultEvent, FaultKind,
-    Flow, Leave, LineOutcome, Mode, ReadCause, ReadEvent, ReadValue, RefusalError, SafeChannelLine,
-    SafeEvent, SafePlanEvent, SafePlanLine, ScopeKind, WaitEvent,
+    Flow, Leave, LineOutcome, LineValue, Mode, ReadCause, ReadEvent, ReadValue, RefusalError,
+    SafeChannelLine, SafeEvent, SafePlanEvent, SafePlanLine, ScopeKind, WaitEvent,
 };
 use hbs_schema::{
     ClockName, Detail, EffectClass, LimitNote, Name, Nanos, NotEvaluatedReason, StepRef, TimeSpan,
@@ -343,6 +343,14 @@ fn exchange_of(outcome: ExchangeOutcome) -> (LineOutcome, Option<Detail>) {
     }
 }
 
+/// The arguments of a call as an `action` line holds them: every value is one the engine holds
+/// (`hbs_record.md` 4.5).
+fn line_args(args: Vec<(Name, Value)>) -> Vec<(Name, LineValue)> {
+    args.into_iter()
+        .map(|(name, value)| (name, value.into()))
+        .collect()
+}
+
 impl CallLine {
     /// The line of a call whose answer came.
     fn answered(self, reply: &CallReply, at: TimeSpan, clock: ClockName) -> EventBody {
@@ -352,7 +360,7 @@ impl CallLine {
                 .iter()
                 .map(|value| ReadValue {
                     field: value.name.clone(),
-                    value: value.value.clone(),
+                    value: value.value.clone().into(),
                     origin: value.origin,
                     t: value.t,
                     clock: value.clock,
@@ -394,11 +402,11 @@ impl CallLine {
                 step,
                 role,
                 verb,
-                args,
+                args: line_args(args),
                 t,
                 clock,
                 outcome: ActionOutcome::Issued(outcome),
-                below_min,
+                below_min: below_min.into_iter().map(Into::into).collect(),
                 detail,
                 engine_release: false,
             }),
@@ -945,7 +953,7 @@ impl Run {
                 step: node.step.clone(),
                 role: invoke.role.clone(),
                 verb: invoke.verb.clone(),
-                args: invoke.args.clone(),
+                args: line_args(invoke.args.clone()),
                 t: None,
                 clock: None,
                 outcome: ActionOutcome::Refused(error),

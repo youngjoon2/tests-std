@@ -160,7 +160,7 @@ fn the_refusal_entries_of_the_three_rules_round_trip_as_their_variants() {
     );
     assert_eq!(
         (first.bound.clone(), first.got.clone()),
-        (volts(16, 0), volts(30, 0))
+        (volts(16, 0).into(), volts(30, 0).into())
     );
     assert_eq!(encoded("foreign_setpoint line 5", &above), line);
 
@@ -171,12 +171,12 @@ fn the_refusal_entries_of_the_three_rules_round_trip_as_their_variants() {
         [
             LimitRefusal::Negative {
                 limit_kind: name("voltage"),
-                got: volts(-5, 0),
+                got: volts(-5, 0).into(),
                 from: "arg:voltage".to_owned(),
             },
             LimitRefusal::Incomparable {
                 limit_kind: name("current"),
-                got: Value::Quantity(volts(2, 0)),
+                got: Value::Quantity(volts(2, 0)).into(),
                 from: "arg:limit".to_owned(),
             },
         ]
@@ -252,12 +252,12 @@ fn a_refusal_entry_is_read_by_its_rule_first() {
         [
             LimitRefusal::Incomparable {
                 limit_kind: name("current"),
-                got: Value::Word(name("on")),
+                got: Value::Word(name("on")).into(),
                 from: "arg:limit".to_owned(),
             },
             LimitRefusal::Negative {
                 limit_kind: name("voltage"),
-                got: volts(-5, 0),
+                got: volts(-5, 0).into(),
                 from: "arg:voltage".to_owned(),
             },
         ]
@@ -315,7 +315,7 @@ fn a_value_is_a_quantity_of_the_product_table_or_a_word() {
         1,
     );
     let read = event("word argument", &line);
-    assert_eq!(action_of(&read).args[0].1, Value::Word(name("high")));
+    assert_eq!(action_of(&read).args[0].1, Value::Word(name("high")).into());
     assert_eq!(encoded("word argument", &read), line);
 }
 
@@ -438,7 +438,7 @@ fn with_value(event: &Event, value: Value) -> Event {
     let EventBody::Action(action) = &mut event.body else {
         panic!("not an action");
     };
-    action.args[0].1 = value;
+    action.args[0].1 = value.into();
     event
 }
 

@@ -11,6 +11,13 @@
 //! Contract 29c (row d3) added members to these structs. Each builder gives them "nothing
 //! declared" (an empty list, `None`, `false`), and a member 29c made optional (`Enter::title`,
 //! `WaitEvent::late`) is still an argument that the builder wraps in `Some`.
+//!
+//! Contract 29c (S2-C3, unit 29c) added the header's selection and image hashes ("nothing
+//! declared": an empty selection, no image) and made the values of a line
+//! [`LineValue`](crate::LineValue)s and its limit entries
+//! [`LineLimitNote`](crate::LineLimitNote)s. A builder still takes the `Value` or `LimitNote`
+//! it took and gives the value a writer holds
+//! ([`LineValue::Known`](crate::LineValue::Known)).
 
 use hbs_schema::{
     ClockName, Digest, Layer, LimitNote, Name, Nanos, Origin, Severity, Source, StepRef,
@@ -22,8 +29,8 @@ use crate::{
     ActionEvent, ActionOutcome, DutRef, EndState, EndStateEvent, EndStateResult, Enter, Event,
     EventBody, FaultEvent, FaultKind, Flow, Header, InputKind, InputRef, Leave, LineOutcome,
     LineResult, Mode, ReadCause, ReadEvent, ReadValue, RefusalStage, Refused, RefusedDiagnostic,
-    RoleRef, RunResult, SafeChannelLine, SafeEvent, SafePlanEvent, SafePlanLine, ScopeKind,
-    TestResult, Tool, UnboundNote, VerdictEvent, WaitEvent,
+    RoleRef, RunResult, RunSelection, SafeChannelLine, SafeEvent, SafePlanEvent, SafePlanLine,
+    ScopeKind, TestResult, Tool, UnboundNote, VerdictEvent, WaitEvent,
 };
 
 /// A header without a simulation model.
@@ -65,6 +72,8 @@ pub fn header(
         flags,
         packs: Vec::new(),
         units: Vec::new(),
+        selection: RunSelection::default(),
+        images: Vec::new(),
     }
 }
 
@@ -196,11 +205,14 @@ pub fn action_event(
         step,
         role,
         verb,
-        args,
+        args: args
+            .into_iter()
+            .map(|(name, value)| (name, value.into()))
+            .collect(),
         t: None,
         clock: None,
         outcome,
-        below_min,
+        below_min: below_min.into_iter().map(Into::into).collect(),
         detail: None,
         engine_release: false,
     }
@@ -216,7 +228,7 @@ pub fn read_value(
 ) -> ReadValue {
     ReadValue {
         field,
-        value,
+        value: value.into(),
         origin,
         t,
         clock,

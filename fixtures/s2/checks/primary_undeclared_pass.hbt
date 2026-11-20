@@ -1,0 +1,5 @@
+# 정적 검사 `primary-undeclared`의 통과 파일
+uses supply main
+
+test Verb without arguments
+  main.off

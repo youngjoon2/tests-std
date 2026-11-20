@@ -183,7 +183,7 @@ pub fn refusals() -> Vec<RefusalError> {
     vec![
         RefusalError::LimitRefused(vec![LimitRefusal::Negative {
             limit_kind: name("voltage"),
-            got: volts(-5, 0),
+            got: volts(-5, 0).into(),
             from: "arg:voltage".to_owned(),
         }]),
         RefusalError::LimitUnbound(vec![UnboundNote {

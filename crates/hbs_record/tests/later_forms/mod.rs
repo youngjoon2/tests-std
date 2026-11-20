@@ -110,7 +110,7 @@ fn new_kinds() -> Vec<EventBody> {
                     t: instant,
                     clock: ClockName::Virtual,
                     origin: Origin::Measured,
-                    data: vec![(name("text"), Value::Text("BOOT OK".to_owned()))],
+                    data: vec![(name("text"), Value::Text("BOOT OK".to_owned()).into())],
                 },
                 StreamItemLine::Raw("[7]".to_owned()),
             ],
@@ -121,7 +121,7 @@ fn new_kinds() -> Vec<EventBody> {
             name: name("v"),
             role: name("main"),
             reading: name("voltage"),
-            value: Value::Quantity(volts(12, 0)),
+            value: Value::Quantity(volts(12, 0)).into(),
             origin: Origin::Measured,
             evidence: Some(instant),
             clock: Some(ClockName::Virtual),
@@ -189,7 +189,7 @@ fn later_lines_in_a_test() -> Vec<(String, EventBody)> {
     }
     cases.push((
         "read with arguments".to_owned(),
-        read_with(|line| line.args = vec![(name("mask"), Value::Int(255))]),
+        read_with(|line| line.args = vec![(name("mask"), Value::Int(255).into())]),
     ));
     cases.push((
         "wait without lateness".to_owned(),

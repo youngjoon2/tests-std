@@ -1,0 +1,9 @@
+# 정적 검사 `stimulus-unconfirmed`의 통과 파일
+uses relay ign
+uses console uart
+
+test No panic after the ignition
+  ign.close
+    within 0 s .. 1 s
+      never uart.line contains "PANIC"
+  ign.open

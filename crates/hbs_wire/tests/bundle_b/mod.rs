@@ -126,12 +126,15 @@ fn log_levels_and_value_kinds_are_closed_tables() {
         assert_eq!(LogLevel::parse(text), None, "{text:?}");
     }
     let kinds: Vec<&str> = ValueKind::ALL.iter().map(ValueKind::as_str).collect();
-    assert_eq!(kinds, ["text", "int", "bool", "bytes", "address"]);
+    assert_eq!(
+        kinds,
+        ["text", "int", "bool", "bytes", "address", "path", "role"]
+    );
     for kind in ValueKind::ALL {
         assert_eq!(ValueKind::parse(kind.as_str()), Some(kind));
     }
     for text in [
-        "", "Text", "string", "float", "path", "role", "word", "quantity",
+        "", "Text", "string", "float", "Path", "image", "word", "quantity", "unit",
     ] {
         assert_eq!(ValueKind::parse(text), None, "{text:?}");
     }

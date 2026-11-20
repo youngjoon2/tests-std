@@ -13,7 +13,7 @@ use hbs_plan::{
     Invoke, Observation, ObserveMode, ObservedReading, ObservedSource, Observer, Plan,
     PlanNodeKind, PlanRole, PlanTest, PlanValue, WindowEntry,
 };
-use hbs_record::{Event, EventBody, Mode, ReadCause};
+use hbs_record::{Event, EventBody, LineLimitNote, LineValue, Mode, ReadCause};
 use hbs_schema::{DiagnosticData, Name, Nanos, Severity, StepRef, Value};
 
 use crate::support::scenarios;
@@ -152,10 +152,10 @@ fn every_step_of_the_events_names_a_place_of_the_plan_that_fits_the_line() {
                     };
                     assert_eq!(action.role, invoke.role, "{id}: role of action {n}");
                     assert_eq!(action.verb, invoke.verb, "{id}: verb of action {n}");
-                    let args: Vec<(Name, Value)> = invoke
+                    let args: Vec<(Name, LineValue)> = invoke
                         .args
                         .iter()
-                        .map(|(name, value)| (name.clone(), written(value)))
+                        .map(|(name, value)| (name.clone(), written(value).into()))
                         .collect();
                     assert_eq!(action.args, args, "{id}: arguments of action {n}");
                     // The notes on written arguments are the ones the static check saw; the
@@ -166,7 +166,9 @@ fn every_step_of_the_events_names_a_place_of_the_plan_that_fits_the_line() {
                         .filter(|note| note.from.starts_with("arg:"))
                         .cloned()
                         .collect();
-                    assert_eq!(from_arguments, invoke.below_min, "{id}: below_min of {n}");
+                    let planned: Vec<LineLimitNote> =
+                        invoke.below_min.iter().cloned().map(Into::into).collect();
+                    assert_eq!(from_arguments, planned, "{id}: below_min of {n}");
                 }
                 EventBody::Read(read) => match read.cause {
                     ReadCause::SafeConfirm => {
@@ -279,10 +281,10 @@ fn every_step_of_the_events_names_a_place_of_the_plan_that_fits_the_line() {
                         assert_eq!(line.severity, diagnostic.severity, "{id}: severity");
                         assert_eq!(line.layer, diagnostic.layer, "{id}: layer");
                         let note = match &diagnostic.data {
-                            DiagnosticData::Limit(note) => Some(note),
+                            DiagnosticData::Limit(note) => Some(LineLimitNote::from(note.clone())),
                             _ => None,
                         };
-                        assert_eq!(line.exceeded.as_ref(), note, "{id}: limit of a refusal");
+                        assert_eq!(line.exceeded, note, "{id}: limit of a refusal");
                     }
                 }
                 _ => {}

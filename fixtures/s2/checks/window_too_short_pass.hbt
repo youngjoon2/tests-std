@@ -1,0 +1,10 @@
+# 정적 검사 `window-too-short`의 통과 파일
+uses supply main
+
+test Output in a long window
+  main.set voltage=12V limit=2A
+  main.on
+    within 500 ms
+      expect main.output == on
+  teardown
+    main.off

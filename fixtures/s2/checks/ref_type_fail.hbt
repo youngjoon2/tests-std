@@ -1,0 +1,6 @@
+# 정적 검사 `ref-type`의 실패 파일
+uses supply main
+
+test Voltage from a word
+  let state = main.output
+  main.set voltage=$state limit=2A

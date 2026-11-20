@@ -11,10 +11,13 @@
 //! Contract 29c widened the record types (row d3): a step path takes every segment of
 //! `ScopeSeg`, and the labels read and write the spellings `hbs_record` added. Its store part
 //! (row e2) gave the two line functions the unit table of the record, which [`unit_table`]
-//! builds from the record's own header, never from a live registry (`hbs_wire.md` 8). The
-//! line kinds and the members contract 29c added are S2-N12's: a member that holds something
-//! is refused by [`encode_line`], and [`decode_line`] reports one on a line as an unknown
-//! member.
+//! builds from the record's own header, never from a live registry (`hbs_wire.md` 8). Its
+//! S2-C3 unit made every value of a line a `hbs_record::LineValue` (or a `LineQuantity`), so
+//! that a quantity whose unit symbol that table does not hold can be kept as written
+//! (`hbs_record::UnknownUnit`, `hbs_wire.md` 8.1), and added the header's selection and image
+//! hashes and the `as` spellings `path` and `role`. The line kinds and the members contract
+//! 29c added are S2-N12's: a member that holds something is refused by [`encode_line`], and
+//! [`decode_line`] reports one on a line as an unknown member.
 
 use crate::common::{Received, WireError};
 use crate::{line_read, line_write, mask};
@@ -38,17 +41,19 @@ pub const MASK: &str = "*";
 /// a time member, values of a read that did not end `done`, a `detail` on a refused action, a
 /// refusal without entries, two arguments or values of one name, an empty `detail` text, a
 /// line kind or a member contract 29c added that this version does not write yet (a header
-/// with packs or units, an `enter` without title or with a round, a `leave` with a reason, an
-/// action released by the engine, a read with arguments, a `wait` without lateness or met, a
-/// verdict with a hold, a watermark or notes).
+/// with packs, units, a selection or image hashes, an `enter` without title or with a round,
+/// a `leave` with a reason, an action released by the engine, a read with arguments, a `wait`
+/// without lateness or met, a verdict with a hold, a watermark or notes, a value with `as`, a
+/// quantity in a unit the table does not hold).
 pub fn encode_line(event: &Event, units: &UnitTable) -> Result<String, WireError> {
     line_write::encode(event, units)
 }
 
 /// One record line (without its line ending) as an event, with the names of the members this
 /// version does not know. A quantity is read in the unit of its symbol in `units`, the table
-/// [`unit_table`] gives for the record's header; a symbol the table does not hold is
-/// [`WireError::WrongType`] in this version (`hbs_wire.md` 8).
+/// [`unit_table`] gives for the record's header, and every value is a
+/// `hbs_record::LineValue::Known`. A symbol the table does not hold is [`WireError::WrongType`]
+/// in this version; S2-N12 reads it as a value that keeps its text (`hbs_wire.md` 8.1).
 ///
 /// A decimal is read in the standard spelling of [`hbs_schema::Decimal`] only (the text its
 /// `Display` writes, `hbs_record.md` 4.1); another spelling of a number, such as `+12` or

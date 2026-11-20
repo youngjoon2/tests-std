@@ -1,0 +1,5 @@
+# 정적 검사 `primary-undeclared`의 실패 파일
+uses supply main
+
+test Value without a primary parameter
+  main.off 12V

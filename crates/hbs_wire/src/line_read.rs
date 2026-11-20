@@ -4,14 +4,15 @@
 use hbs_record::{
     ActionEvent, ActionOutcome, DutRef, EndState, EndStateEvent, Enter, Event, EventBody,
     FaultEvent, FaultKind, Flow, Header, InputKind, InputRef, Leave, LimitRefusal, LimitRule,
-    LineOutcome, Mode, PreconditionCause, ReadCause, ReadEvent, ReadValue, RefusalError,
-    RefusalStage, Refused, RefusedDiagnostic, RoleRef, SafeChannelLine, SafeEvent, SafePlanEvent,
-    SafePlanLine, ScopeKind, Tool, UnboundNote, VerdictEvent, WaitEvent,
+    LineLimitNote, LineOutcome, LineQuantity, LineValue, Mode, PreconditionCause, ReadCause,
+    ReadEvent, ReadValue, RefusalError, RefusalStage, Refused, RefusedDiagnostic, RoleRef,
+    RunSelection, SafeChannelLine, SafeEvent, SafePlanEvent, SafePlanLine, ScopeKind, Tool,
+    UnboundNote, VerdictEvent, WaitEvent,
 };
 use hbs_schema::{
-    ClockName, Decimal, Detail, Digest, EffectClass, Layer, LimitNote, Name, Nanos, Origin,
-    Quantity, ScopeSeg, Severity, Source, StepRef, TimeSpan, TypeId, Unit, UnitTable, Value,
-    Verdict, VerdictKind,
+    ClockName, Decimal, Detail, Digest, EffectClass, Layer, Name, Nanos, Origin, Quantity,
+    ScopeSeg, Severity, Source, StepRef, TimeSpan, TypeId, Unit, UnitTable, Value, Verdict,
+    VerdictKind,
 };
 use hbs_text::{ByteRange, Position};
 
@@ -318,6 +319,8 @@ impl Reader<'_> {
             flags,
             packs: Vec::new(),
             units: Vec::new(),
+            selection: RunSelection::default(),
+            images: Vec::new(),
         })
     }
 
@@ -363,7 +366,7 @@ impl Reader<'_> {
         let args = match opt(fields, "args")? {
             Some(node) => fields.named(node, "args", |key, fields| {
                 let name = Name::new(key).ok_or(WireError::WrongType { field: "args" })?;
-                Ok((name, self.value(fields)?))
+                Ok((name, LineValue::Known(self.value(fields)?)))
             })?,
             None => Vec::new(),
         };
@@ -465,29 +468,30 @@ impl Reader<'_> {
             LimitRule::AboveMax => LimitRefusal::AboveMax(self.limit_note(fields)?),
             LimitRule::Negative => LimitRefusal::Negative {
                 limit_kind: name(fields, "limit_kind")?,
-                got: fields.object("got", |fields| self.quantity(fields))?,
+                got: LineQuantity::Known(fields.object("got", |fields| self.quantity(fields))?),
                 from: fields.string("from")?,
             },
             LimitRule::Incomparable => LimitRefusal::Incomparable {
                 limit_kind: name(fields, "limit_kind")?,
-                got: fields.object("got", |fields| self.value(fields))?,
+                got: LineValue::Known(fields.object("got", |fields| self.value(fields))?),
                 from: fields.string("from")?,
             },
         })
     }
 
-    fn limit_note(&self, fields: &mut Fields<'_, '_>) -> Result<LimitNote, WireError> {
-        Ok(LimitNote {
+    fn limit_note(&self, fields: &mut Fields<'_, '_>) -> Result<LineLimitNote, WireError> {
+        Ok(LineLimitNote {
             limit: fields.string("limit")?,
             limit_kind: name(fields, "limit_kind")?,
-            bound: fields.object("bound", |fields| self.quantity(fields))?,
-            got: fields.object("got", |fields| self.quantity(fields))?,
+            bound: LineQuantity::Known(fields.object("bound", |fields| self.quantity(fields))?),
+            got: LineQuantity::Known(fields.object("got", |fields| self.quantity(fields))?),
             from: fields.string("from")?,
         })
     }
 
     /// The unit of the record's unit table with the symbol of the member `unit`. A symbol the
-    /// table does not hold is `WrongType` in this version (`hbs_wire.md` 8, S2-N12).
+    /// table does not hold is `WrongType` in this version: S2-N12 reads it as a value that
+    /// keeps its text (`hbs_record::UnknownUnit`, `hbs_wire.md` 8.1).
     fn unit(&self, node: &Node<'_>) -> Result<Unit, WireError> {
         let symbol = node.string("unit")?;
         self.units
@@ -550,7 +554,7 @@ impl Reader<'_> {
             Some(node) => fields.named(node, "values", |key, fields| {
                 Ok(ReadValue {
                     field: Name::new(key).ok_or(WireError::WrongType { field: "values" })?,
-                    value: self.value(fields)?,
+                    value: LineValue::Known(self.value(fields)?),
                     origin: fields.parsed("origin", Origin::parse)?,
                     t: read_interval(fields.req("t")?, "t")?,
                     clock: fields.parsed("clock", ClockName::parse)?,
@@ -583,7 +587,12 @@ impl Reader<'_> {
         let value = match opt(fields, "value")? {
             Some(node) => {
                 let path = fields.path_of("value");
-                Some(fields.open(node, "value", path, |fields| self.value(fields))?)
+                Some(LineValue::Known(fields.open(
+                    node,
+                    "value",
+                    path,
+                    |fields| self.value(fields),
+                )?))
             }
             None => None,
         };

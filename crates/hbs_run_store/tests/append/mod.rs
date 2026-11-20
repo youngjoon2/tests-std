@@ -4,7 +4,7 @@
 
 use crate::support::{RECORD, RUN, bytes, created, header_of, line_of, out_in, remove, scratch};
 use hbs_record::fixtures::{event, events_pass, fault_event};
-use hbs_record::{Event, EventBody, FaultEvent, FaultKind, FoldError, PackUnit, fold};
+use hbs_record::{Event, EventBody, FaultEvent, FaultKind, FoldError, LineValue, PackUnit, fold};
 use hbs_run_store::{StoreError, read_run};
 use hbs_schema::{Decimal, Nanos, Quantity, Source, TypeName, UnitDecl, Value};
 use hbs_wire::WireError;
@@ -221,7 +221,7 @@ fn declaring_rpm() -> (EventBody, EventBody) {
     let Some(rpm) = unit_table(&header).0.lookup("rpm").cloned() else {
         panic!("the header's table has no rpm");
     };
-    let is_quantity = |value: &Value| matches!(value, Value::Quantity(_));
+    let is_quantity = |value: &LineValue| matches!(value, LineValue::Known(Value::Quantity(_)));
     let action = events.into_iter().find_map(|event| match event.body {
         EventBody::Action(action) if action.args.iter().any(|(_, value)| is_quantity(value)) => {
             Some(action)
@@ -232,10 +232,10 @@ fn declaring_rpm() -> (EventBody, EventBody) {
         panic!("pass has no action with a quantity argument");
     };
     if let Some((_, value)) = action.args.iter_mut().find(|(_, value)| is_quantity(value)) {
-        *value = Value::Quantity(Quantity {
+        *value = LineValue::Known(Value::Quantity(Quantity {
             value: one,
             unit: rpm,
-        });
+        }));
     }
     (EventBody::Header(header), EventBody::Action(action))
 }

@@ -5,13 +5,13 @@
 //! line live in `hbs_wire`; here every member is a typed field.
 
 use hbs_schema::{
-    ClockName, Detail, Digest, EffectClass, Layer, LimitNote, Name, Nanos, Origin, Quantity,
-    Severity, SkipReason, Source, StepRef, TimeInterval, TimeSpan, TypeId, TypeName, UnitDecl,
-    Value, Verdict,
+    ClockName, Detail, Digest, EffectClass, Layer, Name, Nanos, Origin, Severity, SkipReason,
+    Source, StepRef, TimeInterval, TimeSpan, TypeId, TypeName, UnitDecl, Verdict,
 };
 use hbs_text::{ByteRange, Position};
 
 use crate::spelling::spellings;
+use crate::value::{LineLimitNote, LineQuantity, LineValue};
 
 /// The version of the record format this crate reads and writes: the `record` member of the
 /// header. Contract 29 adds lines and optional members and does not raise it (OD-9, ADR 0028).
@@ -58,6 +58,38 @@ pub struct Header {
     /// pack that declares it: a record is read with the unit table of its own header, never
     /// with a registry of another day (OD-8, plan section 2 item 18).
     pub units: Vec<PackUnit>,
+    /// The selection the run was given, as written (`--test`, `--tag`; OD-66 (a)). Empty: the
+    /// run was given none, and every test of its files was selected.
+    pub selection: RunSelection,
+    /// The hashes of the images the run used (design 7: hashed when the run starts and left in
+    /// the header). Empty in a stage-1 record and for a run that hashed no image.
+    pub images: Vec<ImageRef>,
+}
+
+/// The selection of a run, as the command line wrote it (OD-66 (a)). The record does not say
+/// what it selected: that is the plan's (`hbs_plan::Selection`, contract 25).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RunSelection {
+    /// The texts of `--test`, titles or ids as written, in command-line order.
+    pub tests: Vec<String>,
+    /// The names of `--tag`, in command-line order.
+    pub tags: Vec<Name>,
+}
+
+impl RunSelection {
+    /// Whether the run was given no selection.
+    pub fn is_empty(&self) -> bool {
+        self.tests.is_empty() && self.tags.is_empty()
+    }
+}
+
+/// The hash of one image of the run's DUT profile.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImageRef {
+    /// The name of the profile's `[image]` entry.
+    pub name: Name,
+    /// The digest of the image file's bytes, taken when the run started.
+    pub input: Digest,
 }
 
 /// Where a pack was found (design 4 "위치").
@@ -198,7 +230,7 @@ pub struct RefusedDiagnostic {
     /// The fixed name of its kind.
     pub kind: String,
     /// The limit it names, for a diagnostic that carries one.
-    pub exceeded: Option<LimitNote>,
+    pub exceeded: Option<LineLimitNote>,
 }
 
 /// A fault of the run, not of a test.
@@ -311,7 +343,7 @@ pub struct IterInfo {
     /// The number of rounds, when it is known when the round starts.
     pub count: Option<u32>,
     /// The loop variables of the round, in the order the loop names them.
-    pub vars: Vec<(Name, Value)>,
+    pub vars: Vec<(Name, LineValue)>,
 }
 
 /// A scope was entered.
@@ -429,11 +461,11 @@ spellings!(LimitRule {
 pub enum LimitRefusal {
     /// The value is above the maximum: the note names the limit, its bound, the value and where
     /// it came from.
-    AboveMax(LimitNote),
+    AboveMax(LineLimitNote),
     /// The value is below zero.
     Negative {
         limit_kind: Name,
-        got: Quantity,
+        got: LineQuantity,
         /// `arg:<name>` or `role.reading.field`.
         from: String,
     },
@@ -441,7 +473,7 @@ pub enum LimitRefusal {
     /// value as the plan or the reply held it.
     Incomparable {
         limit_kind: Name,
-        got: Value,
+        got: LineValue,
         /// `arg:<name>` or `role.reading.field`.
         from: String,
     },
@@ -518,14 +550,14 @@ pub struct ActionEvent {
     pub role: Name,
     pub verb: Name,
     /// The arguments, in the order the line wrote them.
-    pub args: Vec<(Name, Value)>,
+    pub args: Vec<(Name, LineValue)>,
     /// [send instant, reply instant] on the engine clock. `None` when no request was written.
     pub t: Option<TimeSpan>,
     /// Present exactly when `t` is.
     pub clock: Option<ClockName>,
     pub outcome: ActionOutcome,
     /// Values below a minimum of the role's limits, each with its limit.
-    pub below_min: Vec<LimitNote>,
+    pub below_min: Vec<LineLimitNote>,
     pub detail: Option<Detail>,
     /// The engine issued the call to release a holding at the end of a scope; `step` is then
     /// the step of that scope.
@@ -565,7 +597,7 @@ spellings!(ReadCause {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReadValue {
     pub field: Name,
-    pub value: Value,
+    pub value: LineValue,
     pub origin: Origin,
     pub t: TimeInterval,
     pub clock: ClockName,
@@ -589,7 +621,7 @@ pub struct ReadEvent {
     pub detail: Option<Detail>,
     /// The arguments of the reading, in the order the line wrote them. Empty for a reading
     /// without arguments.
-    pub args: Vec<(Name, Value)>,
+    pub args: Vec<(Name, LineValue)>,
 }
 
 /// A `wait` line.
@@ -651,7 +683,7 @@ pub struct VerdictEvent {
     pub evidence: Option<TimeInterval>,
     /// Present exactly when `window` or `evidence` is.
     pub clock: Option<ClockName>,
-    pub value: Option<Value>,
+    pub value: Option<LineValue>,
     pub origin: Option<Origin>,
     pub samples: u32,
     /// The longest distance between samples, in ns. `None` when no sample exists and outside
@@ -781,7 +813,7 @@ pub enum StreamItemLine {
         t: TimeInterval,
         clock: ClockName,
         origin: Origin,
-        data: Vec<(Name, Value)>,
+        data: Vec<(Name, LineValue)>,
     },
     /// An item the host did not understand: the JSON text it received, as received. It is no
     /// evidence.
@@ -810,7 +842,7 @@ pub struct LetEvent {
     pub name: Name,
     pub role: Name,
     pub reading: Name,
-    pub value: Value,
+    pub value: LineValue,
     pub origin: Origin,
     pub evidence: Option<TimeInterval>,
     /// Present exactly when `evidence` is.

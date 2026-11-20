@@ -1,0 +1,7 @@
+# 정적 검사 `energize-unset`의 실패 파일
+uses supply main
+
+test Switch on without a setting
+  main.on
+  teardown
+    main.off

@@ -4,8 +4,9 @@
 //! scenario (`hbs_record::fixtures`), and the codec held against all of them: every body and
 //! every record line decoded and written back to the same bytes, the reading rules of section
 //! 5 case by case, the value rules of section 4 branch by branch, the masks, generated values
-//! written and read back, what contract 29c changed in the record codec before S2-N12, and
-//! what contract 29b fixed of bundle B, of the member `as` and of a record's unit table.
+//! written and read back, what contract 29c changed in the record codec before S2-N12 (with
+//! the values of a line and the header members of package S2-C3), and what contract 29b fixed
+//! of bundle B, of the member `as` and of a record's unit table.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -13,6 +14,7 @@
 mod bodies;
 mod bundle_b;
 mod generated;
+mod line_values;
 mod lines;
 mod masks;
 mod pin;

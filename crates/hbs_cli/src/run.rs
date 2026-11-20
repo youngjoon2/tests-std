@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use hbs_record::{
     DutRef, Event, EventBody, ExitCode, Header, InputKind, InputRef, RECORD_VERSION, RefusalStage,
-    Refused, RefusedDiagnostic, RoleRef, Tool, exit_code, fold,
+    Refused, RefusedDiagnostic, RoleRef, RunSelection, Tool, exit_code, fold,
 };
 use hbs_run_store::{RunStore, StoreError, create_run, read_run};
 use hbs_schema::{DiagnosticData, Digest, Severity, Source};
@@ -131,6 +131,10 @@ pub fn run(
         // (S2-N16a, S2-N16b) fills them; this run loads the stage-1 type file list.
         packs: Vec::new(),
         units: Vec::new(),
+        // The selection and the image hashes of contract 29c: contract 50 (S2-N16b) fills
+        // them; this run takes no selection and loads no image.
+        selection: RunSelection::default(),
+        images: Vec::new(),
     };
     if let Err(error) = store.append(&EventBody::Header(header)) {
         return Err(stop(err, &folder, error));
@@ -159,7 +163,7 @@ pub fn run(
                     layer: diagnostic.layer,
                     kind: diagnostic.kind.0.to_owned(),
                     exceeded: match &diagnostic.data {
-                        DiagnosticData::Limit(note) => Some(note.clone()),
+                        DiagnosticData::Limit(note) => Some(note.clone().into()),
                         _ => None,
                     },
                 })

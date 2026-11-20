@@ -1,0 +1,13 @@
+hbs-diag 1
+6:6 unresolved binding unresolved 173..185
+6:19 error binding role-undeclared 186..189
+10:32 error binding unit-missing 261..262
+11:5 warning binding left-held 267..274
+12:10 error binding needs-window 284..293
+13:12 error binding unit-unknown 335..337
+14:11 error syntax tab-in-line 348..349
+15:3 warning binding left-held 372..381
+16:3 warning structure window-not-attached 384..394
+17:5 warning binding needs-hold 399..436
+20:7 error structure orphan-indent 471..504
+21:20 error binding path-needs-raw 524..543

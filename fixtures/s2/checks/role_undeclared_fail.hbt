@@ -1,0 +1,5 @@
+# 정적 검사 `role-undeclared`의 실패 파일
+uses supply aux
+
+test Role the profile does not have
+  aux.off

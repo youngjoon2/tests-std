@@ -1,12 +1,12 @@
 # 접점 19: 기록 핵심과 머리의 가릴 필드 (`hbs_record`), 계약 29c가 넓힘
 
-계약 19의 설명 문서 가운데 순수 부분(`hbs_record`)이다. 2단계의 계약 29c(묶음 B의 기록 부분 B, 꾸러미 S2-C2 행 d3)가 타입, 철자, 머리의 팩 목록과 단위 선언으로 넓혔다(15절). 2단계의 기준 기록이 입력으로 쓰는 계약 29의 시나리오 글은 16절이다(행 g). 실행 폴더와 기록 파일의 몫(`hbs_run_store`)은 같은 계약의 저장 부분이고 `hbs_run_store.md`가 적는다. 줄을 바이트로 쓰고 읽는 것은 `hbs_wire`(계약 18)다. 코드와 fixture는 `crates/hbs_record/`에, 기준 기록은 `fixtures/s1/runs/`에, 다이제스트는 `fixtures/s1/digests/runs.txt`에 있다.
+계약 19의 설명 문서 가운데 순수 부분(`hbs_record`)이다. 2단계의 계약 29c(묶음 B의 기록 부분 B, 꾸러미 S2-C2 행 d3)가 타입, 철자, 머리의 팩 목록과 단위 선언으로 넓혔다(15절). 꾸러미 S2-C3의 29c 단위가 기록 줄의 값(머리가 선언하지 않은 단위의 양을 쓴 그대로 지니는 값), 머리의 선택과 이미지 해시, 값의 `as` 철자 `path`와 `role`을 더했다(17절). 2단계의 기준 기록이 입력으로 쓰는 계약 29의 시나리오 글은 16절이다(행 g). 실행 폴더와 기록 파일의 몫(`hbs_run_store`)은 같은 계약의 저장 부분이고 `hbs_run_store.md`가 적는다. 줄을 바이트로 쓰고 읽는 것은 `hbs_wire`(계약 18)다. 코드와 fixture는 `crates/hbs_record/`에, 기준 기록은 `fixtures/s1/runs/`에, 다이제스트는 `fixtures/s1/digests/runs.txt`에 있다.
 
 - 크레이트: `hbs_record`. 순수 계층의 다섯째 층이다. `hbs_text`, `hbs_schema`에 의존한다. fixture에서만, 기능 `fixtures`가 켜는 선택 의존으로 `hbs_script`, `hbs_catalog`, `hbs_bench`를 쓴다(머리가 인용하는 다이제스트가 그 크레이트의 fixture에 있다). 시험에서만 `proptest`를 쓴다. `hbs_plan`에는 의존하지 않는다: 단계 참조는 `hbs_schema`의 이름이므로 기록은 계획기 없이 읽고 접힌다.
 - 하는 일: 엔진과 호스트가 내는 기록 줄의 타입 있는 모델, 기록을 판정과 종료 코드로 접는 fold, 종료 코드.
 - 하지 않는 일: 바이트를 읽거나 쓰지 않는다(`hbs_wire`, `hbs_run_store`). 필드 이름을 모른다. 판정을 계산하지 않는다(엔진). 기록을 고치지 않는다.
 - 기록이 실행의 진실이다. 결과와 종료 코드는 기록에서 접어 얻고 다른 곳에 저장하지 않는다.
-- 상태: 1단계의 표면은 구현되었다(구현 꾸러미 S1-9, ACC-1.10의 기록 부분). 계약 29c가 넓힌 표면(15절)은 타입과 철자가 진짜이고, 그 줄의 fold는 "이 단계에 없음"이다(6.4절, `FoldError::NotInThisStage`). 그 fold는 S2-N11, 그 줄의 바이트는 S2-N12(`hbs_wire`), 첨부 파일은 S2-N13(`hbs_run_store`)이 닫는다.
+- 상태: 1단계의 표면은 구현되었다(구현 꾸러미 S1-9, ACC-1.10의 기록 부분). 계약 29c가 넓힌 표면(15절, 17절)은 타입과 철자가 진짜이고, 그 줄의 fold는 "이 단계에 없음"이다(6.4절, `FoldError::NotInThisStage`). 그 fold는 S2-N11, 그 줄과 값의 바이트는 S2-N12(`hbs_wire`), 첨부 파일은 S2-N13(`hbs_run_store`)이 닫는다.
 
 ## 1. 근거
 
@@ -22,19 +22,24 @@
 | 시뮬레이션 실행의 안전 계획과 끝 안전화(OD-9), 줄의 꼴과 가릴 필드(OD-13), fold의 무게와 정리 실패(OD-14), 사전 조건의 원인(OD-29), 실행의 고장(OD-31), 끝 상태와 종료 코드(OD-34), `setup`·`teardown`의 판정 줄은 검사가 아니다(OD-35) | 꾸러미 S1-C의 결정 |
 | 엔진의 줄 순서와 판정 줄이 적는 것(계획 2.3절), 응답의 대응표(계약 21) | 꾸러미 S1-C 계획 |
 | 계약 29c: 줄 종류와 멤버, 머리의 팩 목록(`id`, `version`, `digest`, `state`, 읽지 않은 자리의 항목)과 단위 선언, 값의 `as`, 새 입력 종류, fold 규칙 B, 첨부 | 꾸러미 S2-C 계획 4절 계약 29(29c, "The unit table of a record"), 2절의 9, 13, 14, 18, 19, 부록 C 3.3. 결정 OD-6, OD-8, OD-9, OD-62, OD-69. [ADR 0028](../adr/0028-stage-2-contract-decisions.md) B, D, E. S2-C 결정 7절, 11절, 12절의 1 |
+| 계약 29c(S2-C3): 기록 쪽 값(`LineValue`, `LineQuantity`, `LineLimitNote`, `UnknownUnit`), 머리의 선택(`selection`)과 이미지 해시(`images`), `as`의 `path`와 `role`, 머리 단위 선언의 문제가 보이는 자리, `MAX_SCOPE_DEPTH`의 셈 | 계획 2절의 18, 계약 29 "The unit table of a record". OD-66 (a), 설계 7장("실행을 시작할 때 해시를 내어 기록 머리에 남긴다"). S2-C 결정 23절의 3, 5, 6과 그 넘김("d3 7"), 24절의 9, 10. 꾸러미 S2-C3 지시의 "결정 23절의 넓힘" 2~6 |
 
-계획과 설계의 글자가 정하지 않아 이 문서가 정한 것은 14절에 모았다. 주도 세션이 확인했다(꾸러미 S1-C 결정 9절 53, 12절). 계약 29c의 행이 정한 것은 14절의 23부터다.
+계획과 설계의 글자가 정하지 않아 이 문서가 정한 것은 14절에 모았다. 주도 세션이 확인했다(꾸러미 S1-C 결정 9절 53, 12절). 계약 29c의 행이 정한 것은 14절의 23부터, S2-C3의 29c 단위가 정한 것은 35부터다.
 
 ## 2. 공개 표면
 
-파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `Name`, `TypeId`, `TypeName`, `Digest`, `StepRef`, `Source`, `ClockName`, `Origin`, `EffectClass`, `Value`, `Quantity`, `Verdict`, `SkipReason`, `UnitDecl`, `LimitNote`, `Detail`, `Nanos`, `TimeSpan`, `TimeInterval`, `Severity`, `Layer`는 `hbs_schema`의 것, `ByteRange`, `Position`은 `hbs_text`의 것이다. `// 29c` 표시는 계약 29c가 더하거나 바꾼 것이다(15절).
+파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `Name`, `TypeId`, `TypeName`, `Digest`, `StepRef`, `Source`, `ClockName`, `Origin`, `EffectClass`, `Value`, `Quantity`, `Decimal`, `Verdict`, `SkipReason`, `UnitDecl`, `LimitNote`, `Detail`, `Nanos`, `TimeSpan`, `TimeInterval`, `Severity`, `Layer`는 `hbs_schema`의 것, `ByteRange`, `Position`은 `hbs_text`의 것이다. `// 29c` 표시는 계약 29c가 더하거나 바꾼 것이다(15절). `// 29c(S2-C3)` 표시는 그 가운데 꾸러미 S2-C3의 29c 단위가 더하거나 바꾼 것이다(17절).
 
 ```rust
 pub const RECORD_VERSION: u32 = 1;
 pub struct Header { pub record: u32, pub protocol: u32, pub tool: Tool, pub run: String, pub started_utc: String,
     pub target: Source, pub clock: ClockName, pub checked: Vec<String>, pub dut: DutRef, pub sim_model: Option<Digest>,
     pub registry: Digest, pub input_digest: Digest, pub inputs: Vec<InputRef>, pub roles: Vec<RoleRef>, pub flags: Vec<String>,
-    pub packs: Vec<PackItem>, pub units: Vec<PackUnit> }                                        // 29c: packs, units
+    pub packs: Vec<PackItem>, pub units: Vec<PackUnit>,                                         // 29c: packs, units
+    pub selection: RunSelection, pub images: Vec<ImageRef> }                                   // 29c(S2-C3): selection, images
+pub struct RunSelection { pub tests: Vec<String>, pub tags: Vec<Name> }                        // 29c(S2-C3). + Default
+impl RunSelection { pub fn is_empty(&self) -> bool; }                                          // 진짜
+pub struct ImageRef { pub name: Name, pub input: Digest }                                      // 29c(S2-C3)
 pub enum PackPlace { Product, User, Project }                                                  // 29c, + Copy
 pub enum PackItem { Pack(PackRef), NotRead { place: PackPlace } }                              // 29c
 pub struct PackRef { pub id: TypeName, pub version: String, pub digest: Digest, pub state: String }   // 29c
@@ -47,14 +52,14 @@ pub struct RoleRef { pub role: Name, pub type_id: TypeId, pub source: Source, pu
 #[non_exhaustive] pub enum RefusalStage { Preflight }                                           // + Copy
 pub struct Refused { pub stage: RefusalStage, pub diagnostics: Vec<RefusedDiagnostic> }
 pub struct RefusedDiagnostic { pub input: Digest, pub position: Position, pub range: ByteRange, pub severity: Severity,
-    pub layer: Layer, pub kind: String, pub exceeded: Option<LimitNote> }
+    pub layer: Layer, pub kind: String, pub exceeded: Option<LineLimitNote> }                    // 29c(S2-C3): LineLimitNote
 #[non_exhaustive] pub enum FaultKind { LaunchFailed, HandshakeFailed, OpenFailed, PortLost, SimNotExited }   // + Copy
 pub struct FaultEvent { pub kind: FaultKind, pub detail: Option<Detail>, pub at: Option<Nanos>, pub clock: Option<ClockName> }
 pub enum LineOutcome { Done, DeviceRejected, AdapterRejected, Failed, Unknown, NotSent }       // + Copy
 pub struct SafePlanLine { pub channel: String, pub target: Name, pub delay_ms: u64, pub grace_ms: u64 }
 pub struct SafePlanEvent { pub role: Name, pub revision: u64, pub plan: Vec<SafePlanLine>, pub outcome: LineOutcome, pub detail: Option<Detail> }
 #[non_exhaustive] pub enum ScopeKind { Test, FileSetup, FileTeardown, Step, Call, Iteration }  // + Copy. 29c: 뒤의 다섯
-pub struct IterInfo { pub index: u32, pub count: Option<u32>, pub vars: Vec<(Name, Value)> }   // 29c
+pub struct IterInfo { pub index: u32, pub count: Option<u32>, pub vars: Vec<(Name, LineValue)> }   // 29c
 pub struct Enter { pub step: StepRef, pub scope: ScopeKind, pub title: Option<String>, pub at: Nanos, pub clock: ClockName,
     pub iter: Option<IterInfo> }                                                               // 29c: title이 Option, iter
 pub enum Flow { RanToEnd, StoppedOnFail, StoppedOnError, PortLost, StoppedOnWatch, Skipped, FileSetupFailed }   // + Copy. 29c: 뒤의 셋
@@ -63,28 +68,28 @@ pub struct Leave { pub step: StepRef, pub scope: ScopeKind, pub flow: Flow, pub 
 pub enum PreconditionCause { ReadFailed, ReadRejected, ReadNotSent, ReadUnknown, FieldMissing, ValueUnreadable, OriginLowered }   // + Copy
 pub struct UnboundNote { pub limit_kind: Name, pub from: String }
 pub enum LimitRule { AboveMax, Negative, Incomparable }                                         // + Copy
-pub enum LimitRefusal { AboveMax(LimitNote), Negative { limit_kind: Name, got: Quantity, from: String },
-    Incomparable { limit_kind: Name, got: Value, from: String } }
+pub enum LimitRefusal { AboveMax(LineLimitNote), Negative { limit_kind: Name, got: LineQuantity, from: String },
+    Incomparable { limit_kind: Name, got: LineValue, from: String } }                          // 29c(S2-C3): 줄의 값
 impl LimitRefusal { pub fn rule(&self) -> LimitRule; }
 #[non_exhaustive] pub enum RefusalError { LimitRefused(Vec<LimitRefusal>), LimitUnbound(Vec<UnboundNote>),
     PreconditionUnverified { reading: Name, cause: PreconditionCause }, EffectRefused { effect: EffectClass } }
 impl RefusalError { pub fn as_str(&self) -> &'static str; }
 pub enum ActionOutcome { Issued(LineOutcome), Refused(RefusalError) }
 impl ActionOutcome { pub fn as_str(&self) -> &'static str; }
-pub struct ActionEvent { pub step: StepRef, pub role: Name, pub verb: Name, pub args: Vec<(Name, Value)>, pub t: Option<TimeSpan>,
-    pub clock: Option<ClockName>, pub outcome: ActionOutcome, pub below_min: Vec<LimitNote>, pub detail: Option<Detail>,
-    pub engine_release: bool }                                                                 // 29c: engine_release
+pub struct ActionEvent { pub step: StepRef, pub role: Name, pub verb: Name, pub args: Vec<(Name, LineValue)>, pub t: Option<TimeSpan>,
+    pub clock: Option<ClockName>, pub outcome: ActionOutcome, pub below_min: Vec<LineLimitNote>, pub detail: Option<Detail>,
+    pub engine_release: bool }                                                                 // 29c: engine_release. 29c(S2-C3): args, below_min
 pub enum ReadCause { Line, Window, Precondition, SafeConfirm, Watch, Let, WaitUntil }          // + Copy. 29c: 뒤의 셋
-pub struct ReadValue { pub field: Name, pub value: Value, pub origin: Origin, pub t: TimeInterval, pub clock: ClockName }
+pub struct ReadValue { pub field: Name, pub value: LineValue, pub origin: Origin, pub t: TimeInterval, pub clock: ClockName }   // 29c(S2-C3): value
 pub struct ReadEvent { pub step: Option<StepRef>, pub role: Name, pub reading: Name, pub cause: ReadCause, pub t: Option<TimeSpan>,
     pub clock: Option<ClockName>, pub outcome: LineOutcome, pub values: Vec<ReadValue>, pub detail: Option<Detail>,
-    pub args: Vec<(Name, Value)> }                                                             // 29c: args
+    pub args: Vec<(Name, LineValue)> }                                                         // 29c: args
 pub struct WaitEvent { pub step: StepRef, pub t: TimeSpan, pub clock: ClockName, pub late: Option<u64>, pub until_met: bool }   // 29c: late가 Option, until_met
 pub enum Mode { Expect, Always, Never, WatchAlways, WatchNever, Let, WaitUntil }               // + Copy. 29c: 뒤의 다섯
 pub enum VerdictNote { StimulusUnconfirmed }                                                   // 29c, + Copy
 pub struct VerdictEvent { pub step: StepRef, pub mode: Mode, pub window: Option<TimeSpan>, pub evidence: Option<TimeInterval>,
-    pub clock: Option<ClockName>, pub value: Option<Value>, pub origin: Option<Origin>, pub samples: u32, pub gap: Option<u64>,
-    pub verdict: Verdict, pub hold: Option<u64>, pub through: Option<Nanos>, pub notes: Vec<VerdictNote> }   // 29c: hold, through, notes
+    pub clock: Option<ClockName>, pub value: Option<LineValue>, pub origin: Option<Origin>, pub samples: u32, pub gap: Option<u64>,
+    pub verdict: Verdict, pub hold: Option<u64>, pub through: Option<Nanos>, pub notes: Vec<VerdictNote> }   // 29c: hold, through, notes. 29c(S2-C3): value
 pub struct SafeChannelLine { pub channel: String, pub commanded: Option<bool> }
 pub struct SafeEvent { pub role: Name, pub t: Option<TimeSpan>, pub clock: Option<ClockName>, pub outcome: LineOutcome,
     pub channels: Vec<SafeChannelLine>, pub detail: Option<Detail> }
@@ -97,10 +102,10 @@ pub struct SubscribeEvent { pub stream: StreamRef, pub role: Name, pub reading: 
     pub clock: Option<ClockName>, pub outcome: LineOutcome, pub detail: Option<Detail> }
 pub struct MarkEvent { pub stream: StreamRef, pub step: StepRef, pub mark_seq: Option<u64>, pub t: Option<TimeSpan>,
     pub clock: Option<ClockName>, pub outcome: LineOutcome, pub detail: Option<Detail> }
-pub enum StreamItemLine { Understood { t: TimeInterval, clock: ClockName, origin: Origin, data: Vec<(Name, Value)> }, Raw(String) }
+pub enum StreamItemLine { Understood { t: TimeInterval, clock: ClockName, origin: Origin, data: Vec<(Name, LineValue)> }, Raw(String) }
 pub struct StreamEvent { pub stream: StreamRef, pub seq: u64, pub at: Nanos, pub clock: ClockName, pub items: Vec<StreamItemLine>,
     pub through: Option<(Nanos, ClockName)> }
-pub struct LetEvent { pub step: StepRef, pub name: Name, pub role: Name, pub reading: Name, pub value: Value, pub origin: Origin,
+pub struct LetEvent { pub step: StepRef, pub name: Name, pub role: Name, pub reading: Name, pub value: LineValue, pub origin: Origin,
     pub evidence: Option<TimeInterval>, pub clock: Option<ClockName> }
 pub enum ResourceOp { Start, Stop, Attach }                                                    // + Copy
 pub enum ResourceOutcome { Done, NotStarted, Failed }                                          // + Copy
@@ -112,6 +117,16 @@ pub struct ResourceEvent { pub step: Option<StepRef>, pub op: ResourceOp, pub ha
     Subscribe(SubscribeEvent), Mark(MarkEvent), Stream(StreamEvent), Let(LetEvent), Resource(ResourceEvent) }   // 29c: 뒤의 다섯
 pub struct Event { pub n: u64, pub source: Source, pub body: EventBody }
 // 필드 없는 라벨마다: as_str(&self) -> &'static str, parse(text: &str) -> Option<Self> (닫힌 표, 4.3절)
+// 29c(S2-C3): 줄의 값(4.5절). `From`과 `known`은 진짜다
+pub struct UnknownUnit { pub value: Decimal, pub symbol: String }
+pub enum LineValue { Known(Value), UnknownUnit(UnknownUnit) }
+impl LineValue { pub fn known(&self) -> Option<&Value>; }
+impl From<Value> for LineValue;                                                                // Known
+pub enum LineQuantity { Known(Quantity), UnknownUnit(UnknownUnit) }
+impl LineQuantity { pub fn known(&self) -> Option<&Quantity>; }
+impl From<Quantity> for LineQuantity;                                                          // Known
+pub struct LineLimitNote { pub limit: String, pub limit_kind: Name, pub bound: LineQuantity, pub got: LineQuantity, pub from: String }
+impl From<LimitNote> for LineLimitNote;                                                        // 멤버 그대로, 두 양은 Known
 
 pub const MAX_SCOPE_DEPTH: usize = 64;                                                         // 29c
 pub struct LineResult { pub step: StepRef, pub verdict: Verdict }
@@ -134,6 +149,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 ```
 
 - `FoldError`는 `#[non_exhaustive]`가 아니다(C-5). 29c의 두 변형이 그 `match`를 깨는 자리(`hbs_cli`의 메시지 표)는 행 d3이 맞췄다(W-3).
+- `LineValue`와 `LineQuantity`도 `#[non_exhaustive]`가 아니다(C-5): 두 갈래가 기록 줄의 값이 될 수 있는 것의 전부다(4.5절).
 
 - 이 계약의 타입에는 `Display` 구현이 없다. 오류 열거(`FoldError`)에도 없다. 사용자가 보는 글은 `hbs_cli.md`(계약 21)가 가진다.
 
@@ -154,7 +170,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 - `?`가 붙은 멤버는 할 말이 없으면 없다. "없음" 대신 0, `false`, 빈 문자열을 쓰지 않는다. `?`가 없는 목록 멤버는 비어 있어도 `[]`로 있다.
 - 시각 멤버(`t`, `at`, `window`, `evidence`)가 하나라도 있는 줄에는 `clock`이 있고, 없는 줄에는 없다. 시뮬레이션 실행은 모든 줄에 `"source":"simulated"`, 시각이 있는 모든 줄에 `"clock":"virtual"`을 쓴다. 머리의 `clock`은 실행의 시계다.
 - `step`: `{"in":"sha256:…","line":N,"path":[…]}`. 경로 마디는 `ScopeSeg::as_text`의 일곱이다: `"file"`, `"test:<k>"`, `"setup"`, `"teardown"`, `"step:<k>"`, `"call:<line>"`, `"iter:<i>"`. 쓰는 쪽과 읽는 쪽이 같은 일곱을 안다(계약 29c, S2-C 결정 11절과 12절의 1). 1단계 기록의 경로에는 앞의 넷만 있고, 테스트 본문의 줄에는 셋째 마디가 없다. 뒤의 셋이 든 경로의 자리 규칙은 6.5절의 규칙 7이다.
-- 양: `{"value":"<십진수>","unit":"<기호>"}`. 낱말: `{"value":"<낱말>"}`. 십진수는 `Decimal`의 표준 글(쓴 자릿수를 지킨다: `2.0`은 `2.0`). 읽는 쪽은 표준 글이 아닌 십진수(`+12`, `-0`, `-0.0` 같은 것)를 받지 않는다: 그 줄은 `WrongType { field: "value" }`다(`hbs_wire.md` 8절).
+- 양: `{"value":"<십진수>","unit":"<기호>"}`. 낱말: `{"value":"<낱말>"}`. 십진수는 `Decimal`의 표준 글(쓴 자릿수를 지킨다: `2.0`은 `2.0`). 읽는 쪽은 표준 글이 아닌 십진수(`+12`, `-0`, `-0.0` 같은 것)를 받지 않는다: 그 줄은 `WrongType { field: "value" }`다(`hbs_wire.md` 8절). 기호는 그 기록의 단위 표에서 찾고, 표에 없는 기호의 양은 쓴 그대로 지닌다(`UnknownUnit`, 4.5절).
 - 구간: `[ns,ns]`. 이른 쪽 경계를 모를 수 있는 곳(`evidence`, 읽은 값의 `t`)은 `[null,ns]`.
 - 한계 항목: `{"limit","limit_kind","bound","got","from"}`(`bound`와 `got`은 양). 묶음 없는 항목: `{"limit_kind","from"}`.
 - 거부 항목(`limit_refused`의 `refusal`, `LimitRefusal`): 먼저 `rule`(값이 어긴 규칙, `LimitRule`의 철자)이고, 그 뒤는 그 규칙에 맞는 멤버만이다.
@@ -173,7 +189,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 
 | `k` | `n`과 `source` 사이의 멤버 | 타입의 필드와 규칙 |
 |---|---|---|
-| `header` | `record`, `protocol`, `tool` {`name`, `version`}, `run`, `started_utc`, `target`, `clock`, `checked`, `dut` {`name`, `in`}, `sim_model` ({`in`} \| `null`), `registry`, `input_digest`, `inputs` [{`kind`, `path`, `in`}], `roles` [{`role`, `type`, `source`, `driver`}], `flags` | `Header`. `n`은 0. `record`는 `RECORD_VERSION`, `protocol`은 `hbs_wire::PROTOCOL`. `tool.name`은 `hbs`. `checked`는 시뮬레이션 실행에서 `["test","plan","engine"]`. `sim_model`의 `null`은 "DUT 모델 없음". `driver`는 시뮬레이션 실행에서 `null`. `inputs`는 명령줄 순서의 시험 파일, DUT 프로필, 모델(있을 때), 타입 파일. `roles`는 계획의 역할 순서. `type`은 `TypeId`의 글(`supply@1`). `flags`는 1단계에서 `[]`. 계약 29c: `flags` 뒤에 `packs`?, `units`?(아래 표) |
+| `header` | `record`, `protocol`, `tool` {`name`, `version`}, `run`, `started_utc`, `target`, `clock`, `checked`, `dut` {`name`, `in`}, `sim_model` ({`in`} \| `null`), `registry`, `input_digest`, `inputs` [{`kind`, `path`, `in`}], `roles` [{`role`, `type`, `source`, `driver`}], `flags` | `Header`. `n`은 0. `record`는 `RECORD_VERSION`, `protocol`은 `hbs_wire::PROTOCOL`. `tool.name`은 `hbs`. `checked`는 시뮬레이션 실행에서 `["test","plan","engine"]`. `sim_model`의 `null`은 "DUT 모델 없음". `driver`는 시뮬레이션 실행에서 `null`. `inputs`는 명령줄 순서의 시험 파일, DUT 프로필, 모델(있을 때), 타입 파일. `roles`는 계획의 역할 순서. `type`은 `TypeId`의 글(`supply@1`). `flags`는 1단계에서 `[]`. 계약 29c: `flags` 뒤에 `packs`?, `units`?, `selection`?, `images`?(아래 표) |
 | `refused` | `stage`, `diagnostics` [{`in`, `line`, `column`, `range` [시작, 끝], `severity`, `layer`, `kind`, `exceeded`?}] | `Refused`. 머리 뒤, 꼬리 앞에만. 계획을 거부한 진단(심각도 `error`와 `unresolved`)을 계획의 순서로. 메시지 글은 없다. `line`과 `column`은 범위 시작의 위치(`TextDocument::position`), `exceeded`는 한계 진단의 노트 |
 | `fault` | `kind`, `detail`?, `at`?, `clock`? | `FaultEvent`. 테스트가 아니라 실행의 고장(OD-31). `at`은 엔진 시계가 돌고 있을 때 |
 | `safe_plan` | `role`, `revision`, `plan` [{`channel`, `target`, `delay_ms`, `grace_ms`}], `outcome`, `detail`? | `SafePlanEvent`. 장비를 연 뒤 역할마다 하나. `outcome`은 `done`, `adapter_rejected`, `not_sent`, `unknown` |
@@ -191,7 +207,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 
 | `k` | 바뀐 것 | 타입의 필드와 규칙 |
 |---|---|---|
-| `header` | `flags` 뒤에 `packs`?, `units`? | `packs` [항목]: 팩은 {`id`, `version`, `digest`, `state`}, 읽지 않은 팩 자리는 {`place`, `state`}이고 그 `state`는 `not_read`다(`PackItem`, OD-8, OD-62). 팩 항목의 `state`는 레지스트리가 그 팩에 준 상태의 철자(계약 26) 그대로다. `units` [{`pack`, `symbol`, `dimension`, `factor`}]: 실행의 레지스트리가 가진, 제품 단위가 아닌 단위 선언 하나마다 하나이고 `factor`는 십진수의 표준 글이다(`PackUnit`). 2단계 실행의 머리에는 언제나 `packs`가 있다(사용자 자리를 읽지 않은 항목 하나는 있다). `inputs[].kind`는 `import`(import한 명령 파일), `procedure`(프로필의 절차 파일), `listed_dut`(`duts` 줄이 나열한 프로필과 그 사슬의 파일, OD-69)를 더한다. 실행 프로필의 사슬 파일은 모두 `dut`이고 잎이 먼저다 |
+| `header` | `flags` 뒤에 `packs`?, `units`?, `selection`?, `images`? | `packs` [항목]: 팩은 {`id`, `version`, `digest`, `state`}, 읽지 않은 팩 자리는 {`place`, `state`}이고 그 `state`는 `not_read`다(`PackItem`, OD-8, OD-62). 팩 항목의 `state`는 레지스트리가 그 팩에 준 상태의 철자(계약 26) 그대로다. `units` [{`pack`, `symbol`, `dimension`, `factor`}]: 실행의 레지스트리가 가진, 제품 단위가 아닌 단위 선언 하나마다 하나이고 `factor`는 십진수의 표준 글이다(`PackUnit`). 2단계 실행의 머리에는 언제나 `packs`가 있다(사용자 자리를 읽지 않은 항목 하나는 있다). `inputs[].kind`는 `import`(import한 명령 파일), `procedure`(프로필의 절차 파일), `listed_dut`(`duts` 줄이 나열한 프로필과 그 사슬의 파일, OD-69)를 더한다. 실행 프로필의 사슬 파일은 모두 `dut`이고 잎이 먼저다. `selection` {`tests` [글], `tags` [이름]}: 실행이 받은 선택을 쓴 그대로다(OD-66 (a), `RunSelection`). `tests`는 `--test`의 글(제목이나 id)을, `tags`는 `--tag`의 이름을 각각 명령줄 차례로 담고, 안의 두 목록은 비어도 `[]`로 있다. 둘 다 비면(선택을 받지 않아 모든 테스트를 고른 실행) `selection`이 없다. 기록은 선택이 무엇을 골랐는지 적지 않는다: 그것은 계획(`hbs_plan::Selection`, 계약 25)과 기록의 테스트 줄이 말한다. `images` [{`name`, `in`}]: 실행을 시작할 때 낸 이미지 해시다(설계 7장, `ImageRef`). `name`은 프로필의 `[image]` 항목 이름, `in`은 그 파일 바이트의 다이제스트다. 해시가 있는 이미지만 든다: 읽지 못한 이미지는 해시가 없다. 실행 입력 다이제스트에는 이미지 줄이 없다(계획 3.5절): 이미지는 이 멤버가 이름 붙인다. 어느 이미지가 어떤 차례로 드는지, 같은 파일이 `dut`와 `listed_dut`에 함께 들 때의 규칙은 머리를 채우는 계약 50(꾸러미 S2-C3 행 i3)이 정한다 |
 | `enter` | `scope` +5, `title`?, 끝에 `iter`? | `scope`는 `file_setup`, `file_teardown`, `step`, `call`, `iteration`을 더한다. `title`은 테스트, 제목 있는 `step`, `call`(그룹의 한정 이름)에 있다. `iter` {`index`, `count`?, `vars` {이름: 값}}은 `iteration`에만 있다(S1). `index`는 그 회차의 차례이고 1부터 센다: 첫 회차가 `1`, 둘째가 `2`다(`IterInfo::index`). `count`는 회차가 시작할 때 회차의 수를 알 때만 있다. `vars`는 그 회차의 반복 변수와 값이고, 반복이 변수를 이름 붙인 차례다 |
 | `leave` | `flow` +3, 끝에 `reason`? | `flow`는 `stopped_on_watch`, `skipped`, `file_setup_failed`를 더한다. `reason`은 `skipped`에만 있고 `SkipReason`의 철자다(`not_applicable`, `feature_missing`)(S3, S4) |
 | `action` | `detail` 뒤에 `release`? | `release`는 엔진이 범위 끝에 지닌 것을 풀려고 낸 동작에만 있고 값은 `engine`이다(`engine_release`). 그때 `step`은 그 범위의 단계다(H2) |
@@ -204,7 +220,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 | `let` | 새 줄 | `step`, `name`, `reading`, `value`, `origin`, `evidence`?, `clock`? (`LetEvent`, X1, X2). `name`은 `let`이 묶는 이름이고 `$`가 없다(`$idle`의 `idle`). `reading`은 `<role>.<reading>`이다: `LetEvent`의 `role`과 `reading`을 점 하나로 잇는다(`main.current`). `read`, `subscribe`, `resource`의 `reading`과 같은 철자다. `evidence`는 그 값의 증거 구간 [ns \| `null`, ns]이고 `clock`은 `evidence`가 있을 때만, 함께 있다 |
 | `resource` | 새 줄 | `step`?(엔진이 풀 때 없다), `op`(`start` \| `stop` \| `attach`), `handle`, `reading`?(`start`에, `<role>.<reading>`), `outcome`(`done` \| `not_started` \| `failed`), `release`?(`engine`), `path`?(`attach`에, `attachments/<handle>.jsonl`), `items`?(`stop`과 `attach`에, 잡은 줄의 수), `detail`? (`ResourceEvent`, H1~H4) |
 
-이 표의 줄과 멤버를 쓰고 읽는 본문은 S2-N12(`hbs_wire`)다. 그 전까지 `hbs_wire::record::encode_line`은 새 줄 종류와, 무엇을 담은 새 멤버(`packs`, `units`, 제목 없는 `enter`, `iter`, `reason`, `release`, 읽기의 `args`, `late` 없는 `wait`, `until`, `hold`, `through`, `notes`)를 `Unencodable`로 거절한다. 담은 것을 바이트에서 빠뜨리지 않으려는 것이다. `decode_line`은 그런 멤버를 모르는 멤버로 알리고, 새 줄 종류는 `k`의 `WrongType`이다. 넓힌 철자 표(4.3절)와 경로 마디(4.1절)는 지금 쓰고 읽는다.
+이 표의 줄과 멤버를 쓰고 읽는 본문은 S2-N12(`hbs_wire`)다. 그 전까지 `hbs_wire::record::encode_line`은 새 줄 종류와, 무엇을 담은 새 멤버(`packs`, `units`, `selection`, `images`, 제목 없는 `enter`, `iter`, `reason`, `release`, 읽기의 `args`, `late` 없는 `wait`, `until`, `hold`, `through`, `notes`)를 `Unencodable`로 거절한다. 담은 것을 바이트에서 빠뜨리지 않으려는 것이다. `decode_line`은 그런 멤버를 모르는 멤버로 알리고, 새 줄 종류는 `k`의 `WrongType`이다. 넓힌 철자 표(4.3절)와 경로 마디(4.1절)는 지금 쓰고 읽는다.
 
 `detail`이 있는 때: `action`과 `read`는 `outcome`이 `device_rejected`, `adapter_rejected`, `failed`, `not_sent`, `unknown`일 때(`unknown`이면 `kind`가 원인: `deadline`, `reply_lost`, `outcome_unknown`, `io`, `not_understood`). `safe_plan`과 `safe`는 `done`이 아닐 때. 줄이 담는 결과의 철자는 `safe_plan`과 `safe`가 `done`, `adapter_rejected`, `not_sent`, `unknown`, `read`와 `action`이 여섯 모두다.
 
@@ -240,13 +256,19 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 
 기록을 기준과 견줄 때 가리는 곳은 머리의 넷뿐이다(TS-15): `tool.version`, `run`, `started_utc`, `inputs[].path`. 기준 기록은 그 자리에 글 `*`을 가진다. 목록과 그것을 적용하는 함수는 `hbs_wire::record`의 `MASKED_HEADER_FIELDS`와 `mask_header`다. 그 밖의 무엇도 견줌에서 봐주지 않는다.
 
-### 4.5 값의 철자 (계약 29c, OD-6)
+### 4.5 값의 철자와 기록 쪽 값 (계약 29c, OD-6)
 
 - 양은 `{"value":"<십진수>","unit":"<기호>"}`, 낱말은 `{"value":"<낱말>"}`이다. 1단계 그대로이고 그 줄의 바이트는 바뀌지 않는다.
-- 양도 낱말도 아닌 값은 `value` 뒤에 멤버 `as`로 종류를 적는다([ADR 0028](../adr/0028-stage-2-contract-decisions.md) D, 이 철자의 주인은 계약 29다. ADR 0027 C의 4가 계약 24에 준 것을 대신한다): 글 `{"value":"BOOT OK","as":"text"}`, 정수 `{"value":"291","as":"int"}`(부호 있는 십진 글), 참거짓 `{"value":true,"as":"bool"}`(JSON 참거짓), 바이트 `{"value":"0102","as":"bytes"}`(소문자 16진, 가름표 없음), 주소 `{"value":"536870912","as":"address"}`(십진 글). `as`가 없는 값은 글로 읽지 않는다. `as`의 철자는 `text int bool bytes address`다. 같은 규칙이 묶음 A의 `values`와 `args`, 묶음 B의 `data`에도 있다(`hbs_wire.md`, 한 함수가 세 자리를 읽는다).
-- 경로 값(`Value::Path`, 이미지 값 포함)과 역할 값(`Value::Role`)은 OD-6의 목록에 없어서 기록의 철자가 아직 없다(14절의 31). `hbs_wire`는 그 값을 쓰지 않는다(`Unencodable`).
-- 팩 단위의 양은 그 기록 자기 머리의 `units`와 제품 단위 표로 지은 단위 표로 읽는다. 살아 있는 레지스트리로 읽지 않는다(계획 계약 29 "The unit table of a record", 2절의 18). 머리가 선언하지 않은 기호는 줄 오류가 아니고 짐작도 아니다: 그 글을 지닌 값이 된다. 그 표면(머리에서 단위 표를 짓는 함수, `decode_line`과 `encode_line`의 단위 표 인자)은 계약 29b와 29c의 저장 부분(행 e2)이 `hbs_wire.md`에 적는다.
-- 이 철자를 쓰고 읽는 본문은 S2-N12다. 그 전까지 `hbs_wire`는 양과 낱말이 아닌 값을 쓰지 않는다(`Unencodable`).
+- 양도 낱말도 아닌 값은 `value` 뒤에 멤버 `as`로 종류를 적는다([ADR 0028](../adr/0028-stage-2-contract-decisions.md) D, 이 철자의 주인은 계약 29다. ADR 0027 C의 4가 계약 24에 준 것을 대신한다): 글 `{"value":"BOOT OK","as":"text"}`, 정수 `{"value":"291","as":"int"}`(부호 있는 십진 글), 참거짓 `{"value":true,"as":"bool"}`(JSON 참거짓), 바이트 `{"value":"0102","as":"bytes"}`(소문자 16진, 가름표 없음), 주소 `{"value":"536870912","as":"address"}`(십진 글), 경로 `{"value":"build/ecu_a/app.elf","as":"path"}`(`Value::Path`의 글 그대로), 역할 `{"value":"main","as":"role"}`(`Value::Role`의 역할 이름). `as`가 없는 값은 글로 읽지 않는다. `as`의 철자는 `text int bool bytes address path role`다. 같은 규칙이 묶음 A의 `values`와 `args`, 묶음 B의 `data`에도 있다(`hbs_wire.md`, 한 함수가 세 자리를 읽는다).
+- 이미지 값은 경로 값이므로 `as`가 `path`다: 값은 그것이 이미지라는 것을 지니지 않고, 선언된 타입(`ValueType::Image`)이 말한다. `path`와 `role`은 꾸러미 S2-C3의 29c 단위가 더했다(S2-C 결정 23절의 5, 행 j1이 `s2_flash`의 `probe.load image=…`를 쓰기 전).
+- 단위 기호의 값(`Value::Unit`, 계약 14를 계약 24가 넓힌 것)은 기록 철자가 아직 없다(14절의 39). `hbs_wire`는 그 값을 쓰지 않는다(`Unencodable`).
+- **기록 쪽 값.** 기록 줄의 값 자리는 모두 `LineValue`이고(인자, 읽은 값, 판정의 `value`, `let`의 값, 회차의 `vars`, 사건 항목의 `data`, `incomparable`의 `got`), 양만 서는 자리는 `LineQuantity`다(한계 항목 `LineLimitNote`의 `bound`와 `got`, `negative`의 `got`). 갈래는 둘이다: 이 판이 읽은 값(`Known`)과 쓴 그대로 지닌 양(`UnknownUnit`). 엔진과 호스트는 자기가 가진 값을 `Known`으로 쓴다(`From<Value>`, `From<Quantity>`, `From<LimitNote>`). `UnknownUnit`을 주는 것은 바이트를 읽는 쪽(`hbs_wire`)뿐이다. 이 타입은 `hbs_record`에 있고 `hbs_schema::Value`에 두지 않는다(S2-C 결정 23절의 3): 쓴 그대로의 단위는 기록을 읽을 때만 생기는 사정이고, 계획과 엔진의 값은 언제나 단위를 안다.
+- **팩 단위의 양.** 팩 단위의 양은 그 기록 자기 머리의 `units`와 제품 단위 표로 지은 단위 표로 읽는다. 살아 있는 레지스트리로 읽지 않는다(계획 계약 29 "The unit table of a record", 2절의 18). 그 표에 없는 기호의 양은 줄 오류가 아니고 짐작도 아니다: `UnknownUnit { value, symbol }`, 곧 그 줄이 쓴 수와 기호다("이 버전이 모르는 값"). 수는 다른 수처럼 표준 글만 받는다(4.1절). 이 판은 그 단위를 모르므로 그 값에 차원도 배율도 주지 않고, 아무것도 그 값을 견주거나 바꾸거나 판정에 쓰지 않는다. 그 값을 0, 제품 단위의 양, 낱말로 바꾸지 않는다(정직성 규칙 2, 6). fold는 값을 읽지 않으므로 그 값은 결과를 바꾸지 않는다(6절, 8절의 9).
+- **쓰기.** `UnknownUnit`은 지닌 그대로 {`value`: 그 수의 표준 글, `unit`: 그 기호}로 쓴다. 쓰는 단위 표가 그 기호를 가지면 `Unencodable`이다: 같은 표로 다시 읽으면 `Known`이 되어 같은 값이 아니다.
+- **머리 단위 선언의 문제가 보이는 자리**(S2-C 결정 24절의 9). 머리의 `units`에서 `with_units`가 받지 않는 선언(이름이 아닌 기호, 0 이하의 배율, 모르는 차원, 둘 이상이 선언한 기호, `hbs_schema.md` 4.6절)은 기록의 오류가 아니다. 그 문제는 두 자리에서 보인다.
+  1. 머리: 머리를 읽는 쪽은 그 선언을 거르지 않고 쓴 그대로 `Header::units`에 둔다. `hbs_wire::record::unit_table(&header)`가 표와 함께 그 문제의 목록을 돌려주므로, 기록을 보여 주는 쪽은 그 목록을 머리 곁에 보인다. 저장소(`RunStore::append`, `read_run`)는 그 목록을 따로 내지 않는다: `read_run`이 돌려주는 머리에서 같은 목록이 언제든 다시 나오므로 둘째 사본을 두지 않는다.
+  2. 그 선언을 쓰는 값: 문제로 표에 들지 못한 기호의 양은 `UnknownUnit`이고 그 기호를 지닌다. 어느 값도 쓰지 않는 선언의 문제는 값을 바꾸지 않고 머리에만 있다.
+- **이 판.** `as`와 `UnknownUnit`을 쓰고 읽는 본문은 S2-N12다(`hbs_wire.md` 18절). 그 전까지 `hbs_wire`는 양과 낱말이 아닌 값과 `UnknownUnit`을 쓰지 않고(`Unencodable`), 표에 없는 기호의 양을 읽으면 1단계의 답 `WrongType { field: "unit" }`을 지킨다(1단계 시험 `hbs_wire/tests/lines`의 `a_value_is_a_quantity_of_the_product_table_or_a_word`가 박아 두었다, 계획 W-2의 (a)).
 
 ### 4.6 타입과 줄이 한 곳에서 만나는 두 자리
 
@@ -344,7 +366,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 | `MixedSource { n }` | 줄의 `source`가 머리의 `target`이 아니다 |
 | `AfterTail { n }` | 꼬리 뒤에 줄이 있다 |
 | `Misplaced { n }` | 기록에 자리가 없는 줄: 둘째 머리, 테스트가 열려 있는데 온 `enter`, 열린 테스트가 없거나 단계가 다른 `leave`, 단계가 있는데 열린 테스트 밖이거나 다른 테스트를 가리키는 줄(`action`, 단계 있는 `read`, `wait`, `verdict`), `safe_confirm`이 아닌데 단계가 없는 `read`와 그 반대 |
-| `TooDeep { n }` | 계약 29c: `enter`가 범위를 `MAX_SCOPE_DEPTH`(64)보다 깊게 연다. 테스트가 한 겹, 그 안의 `step`, `call`, `iteration`이 한 겹씩이다. 기록은 바깥 입력이므로 fold와 그 결과의 drop이 끝없이 되돌지 않는다(ER-5). 본문은 S2-N11 |
+| `TooDeep { n }` | 계약 29c: `enter`가 범위를 `MAX_SCOPE_DEPTH`(64)보다 깊게 연다. 테스트가 한 겹, 그 안의 `step`, `call`, `iteration`이 한 겹씩이다. 기록은 바깥 입력이므로 fold와 그 결과의 drop이 끝없이 되돌지 않는다(ER-5). 가장 깊은 계획과의 셈은 14절의 38이다. 본문은 S2-N11 |
 | `NotInThisStage { n }` | 계약 29c의 꼴인 줄(6.4절). 이 단계의 골격이다(C-1) |
 
 - 단계가 있는 줄은 두 조건을 다 채울 때만 열린 테스트의 줄이다: `in`이 그 테스트의 `enter` 단계의 것과 같고, 경로가 그 테스트의 경로이거나(본문) 그 뒤에 `setup` 하나나 `teardown` 하나가 붙은 것이다. 그 밖(다른 파일, 다른 테스트, `[file]`, `[file, test:1, setup, setup]`, `[file, test:1, teardown, setup]` 같은 경로)은 `Misplaced`다. 1단계 fold가 받는 경로 마디는 4.1절의 앞의 넷뿐이다(14절의 21). 뒤의 셋(`step:<k>`, `call:<line>`, `iter:<i>`)이 든 줄은 자리를 보기 전에 `NotInThisStage`다(6.4절).
@@ -375,7 +397,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 - 엔진이 풀려고 낸 `action`(`engine_release`). 원인이 `watch`, `let`, `wait_until`이거나 `args`가 있는 `read`. `late`가 없거나 맞은(`until_met`) `wait`. 모드가 `expect`, `always`가 아니거나 `hold`, `through`, `notes`가 있는 `verdict`.
 - 단계 경로에 `step:<k>`, `call:<line>`, `iter:<i>`가 든 줄.
 
-머리의 `packs`, `units`, 새 입력 종류는 결과를 바꾸지 않는다: fold는 머리에서 판과 대상만 읽는다. 1단계 기록의 결과에서 계약 29c의 멤버는 "선언 없음"이다: `scopes`는 `[]`, `engine_released`와 `file_setup_failed`는 거짓, `files`와 `attachments`는 `[]`. 그래서 1단계의 모든 기록과 시험은 넓힘 전과 같은 결과로 접힌다(W-1).
+머리의 `packs`, `units`, `selection`, `images`, 새 입력 종류는 결과를 바꾸지 않는다: fold는 머리에서 판과 대상만 읽는다. 줄의 값(`LineValue`, `LineQuantity`)도 읽지 않으므로 `UnknownUnit`인 값은 그 줄의 결과를 바꾸지 않는다(4.5절). 1단계 기록의 결과에서 계약 29c의 멤버는 "선언 없음"이다: `scopes`는 `[]`, `engine_released`와 `file_setup_failed`는 거짓, `files`와 `attachments`는 `[]`. 그래서 1단계의 모든 기록과 시험은 넓힘 전과 같은 결과로 접힌다(W-1).
 
 ### 6.5 기록 부분 B의 fold 규칙 (S2-N11이 닫는다)
 
@@ -415,6 +437,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 6. `fold`는 어떤 입력에도 panic하지 않는다. 같은 줄은 같은 결과를 준다.
 7. 계약 29c의 철자 표도 닫혀 있고, `StreamRef`의 `as_text`와 `parse`는 서로의 역이다.
 8. 1단계의 줄은 계약 29c 뒤에도 같은 결과로 접힌다. 계약 29c의 꼴인 줄은 다른 무엇으로 접히지 않고 `NotInThisStage`다(6.4절).
+9. 단위를 모르는 양은 쓴 그대로의 수와 기호로 남고 다른 값이 대신하지 않는다(`UnknownUnit`, 4.5절). 그 값이 든 줄은 같은 줄의 값을 읽었을 때와 같은 결과로 접힌다. `LineValue::known`과 `LineQuantity::known`은 그 값에 `None`이다.
 
 ## 9. 호출자가 가정하면 안 되는 것
 
@@ -432,6 +455,10 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 - `units`가 제품 단위를 담는다. 제품 단위가 아닌 선언만 담는다.
 - `StreamRef`의 번호가 시간이나 구독 순서를 말한다. 이름일 뿐이다.
 - `fold`가 계약 29c의 줄을 접는다. 이 단계에는 접지 않는다(6.4절).
+- 기록 줄의 값이 언제나 `Known`이다. 머리가 선언하지 않은 단위의 양은 `UnknownUnit`이다(4.5절). `UnknownUnit`에 차원이나 배율이 있다. 없다.
+- 머리의 `units`가 모두 단위 표에 들었다. 표에 든 것은 `unit_table`이 말하고, 들지 못한 것은 그 문제의 목록에 있다(4.5절).
+- `selection`이 없으면 실행이 테스트를 하나도 고르지 않았다. 선택을 받지 않았다는 것이다(모든 테스트를 고른 실행). 기록에 없는 테스트가 무엇인지는 `selection`이 말하지 않는다.
+- `images`가 프로필의 모든 이미지를 든다. 해시를 낸 이미지만 든다(4.2절).
 - `Debug` 출력의 모양.
 
 ## 10. 이 단계에 없는 것
@@ -443,8 +470,10 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 | 첨부 파일 `attachments\<handle>.jsonl` | S2-N13(`hbs_run_store`) |
 | 무장, 플래그, 일시 정지의 줄 | 계약 33 |
 | 벤치 실행의 머리(`target` `bench`, 드라이버), 3단계의 끝 상태 반쪽("벤치 끝 상태 확인 안 됨") | 3단계(계약 32와 관문) |
-| 경로 값과 역할 값의 기록 철자 | 정해지지 않았다(14절의 31) |
-| 머리의 선택(`--test`, `--tag`, OD-66), 이미지 해시(설계 7장), 장비 신원과 검증 수준 | 멤버가 없다(14절의 32). 앞의 둘은 2단계 계약이 정해야 하고, 뒤의 것은 3단계다 |
+| `as`가 붙은 값과 `UnknownUnit`의 바이트, 머리의 `selection`과 `images`의 바이트 | S2-N12(`hbs_wire`, 4.2절, 4.5절) |
+| 머리의 `selection`과 `images`를 채우는 것 | 계약 50(꾸러미 S2-C3 행 i3)이 규칙을, S2-N16b가 본문을 쓴다 |
+| 단위 기호 값(`Value::Unit`)의 기록 철자 | 정해지지 않았다(14절의 39) |
+| 장비 신원과 검증 수준 | 3단계 |
 | JUnit, CSV 내보내기 | 7단계(EXE-6). ADR 0024 C의 `NoVerdict` 규칙은 이미 fold에 있다 |
 | "기록 정리" | 5단계 |
 
@@ -498,7 +527,7 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `fo
 
 - 머리가 인용하는 파일 다이제스트는 주인의 fixture에서 온다: `hbs_script::fixtures::digest_<id>()`, `hbs_bench::fixtures::digest_dut_*()`와 `digest_sim_*()`, `hbs_catalog::fixtures::digest_supply_v1()`.
 - 계획 1.4절의 프로세스 없는 사례의 `events_<id>()`와 `result_<id>()`는 이 계약에 없다(가벼운 절차, `decisions.md` 8절). 엔진의 구현 꾸러미가 자기 시험으로 쓴다.
-- 빌더(`header`, `enter`, `leave`, `action_event`, `read_event`, `wait_event`, `verdict_event`, `test_result`, `run_result` 등, S2-C1 행 c)는 계약 29c의 멤버를 "선언 없음"(빈 목록, `None`, 거짓)으로 채운다. `Option`이 된 `Enter::title`과 `WaitEvent::late`는 인자 그대로이고 빌더가 `Some`으로 싼다. 1단계 fixture의 사건과 결과에서도 그 멤버는 모두 "선언 없음"이다.
+- 빌더(`header`, `enter`, `leave`, `action_event`, `read_event`, `wait_event`, `verdict_event`, `test_result`, `run_result` 등, S2-C1 행 c)는 계약 29c의 멤버를 "선언 없음"(빈 목록, 빈 선택, `None`, 거짓)으로 채운다. `Option`이 된 `Enter::title`과 `WaitEvent::late`는 인자 그대로이고 빌더가 `Some`으로 싼다. 줄의 값이 `LineValue`가 된 자리(`action_event`의 `args`와 `below_min`, `read_value`의 `value`)도 인자는 전처럼 `Value`와 `LimitNote`이고 빌더가 `Known`으로 싼다(17절). 1단계 fixture의 사건과 결과에서도 그 멤버는 모두 "선언 없음"이고 값은 모두 `Known`이다.
 - 계약 29c의 기준 기록과 fixture(`fixtures/s2/runs/`, `events_<id>()`, `line_variants_b()`, 부록 C 3.3.6)는 S2-C3의 행 j1이 쓴다.
 
 ## 12. 구현 꾸러미가 닫은 것
@@ -512,6 +541,8 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `fo
 - `src/fixtures/`, `fixtures/`, 이 문서는 계약의 것이다. 틀려 보이는 기준은 고치지 않고 보고한다.
 
 계약 29c의 행(S2-C2 행 d3)이 더한 시험: 넓힌 철자 표 전체와 새 표, `StreamRef`의 글(`tests/spelling/`), 6.4절의 꼴마다 `NotInThisStage`와 그 차례, 머리의 새 멤버가 결과를 바꾸지 않음(`tests/later_forms/`). `hbs_wire`의 `tests/widened/`와 `tests/lines/`의 경로 시험이 4.1절, 4.2절 끝의 쓰기 거절, 4.3절의 새 철자를 본다.
+
+S2-C3의 29c 단위가 더한 시험(17절): `tests/line_values/`(`From`과 `known`, `LineLimitNote`가 멤버를 그대로 옮김, `RunSelection::is_empty`, 값이 `UnknownUnit`인 줄과 선택과 이미지 해시가 든 머리가 결과를 바꾸지 않음). `hbs_wire`의 `tests/line_values/`가 그 멤버와 값의 쓰기 거절과 읽기의 모르는 멤버를, `tests/bundle_b/`가 `as`의 일곱 철자를 본다.
 
 다른 꾸러미가 이 계약의 fixture로 닫는 것: `hbs_wire`(S1-12, 병합됨)는 기준 기록의 모든 줄과 `variants.lines`의 줄이 복호되어 같은 바이트로 다시 쓰이고 `events_<id>()`·`line_variants()`의 줄과 같다는 것을 확인한다. `hbs_run_store`(S1-13)는 쓴 파일이 `mask_header` 뒤에 기준과 바이트로 같다는 것을, 엔진(S1-11)은 내보낸 줄이 머리와 꼬리를 뺀 `events_<id>()`와 같다는 것을 확인한다. 계산한 레지스트리·실행 입력 다이제스트가 `runs.txt`와 같다는 것은 `hbs_cli`(S1-15)의 시나리오 시험이 본다(`hbs_files.md` 11절).
 
@@ -556,12 +587,18 @@ S1-9와 이웃 계약(18, 21)이 이 문서만 읽고 구현하므로 계약 단
 | 26 | `packs`, `units`는 `flags` 뒤에 붙는다. 2단계 실행의 머리에는 사용자 자리의 항목 하나로 `packs`가 언제나 있다 | 계획 OD-8: "optional members appended to the header" |
 | 27 | 새 입력 종류의 철자: `import`, `procedure`, `listed_dut`. 실행 프로필의 사슬 파일은 모두 `dut`(잎이 먼저) | 계획 OD-8, OD-69(행 d3: 입력 종류), OD-47 |
 | 28 | `StreamRef`의 글은 `s`와 부호, 앞자리 0이 없는 십진수(`u32`)다. `s0`도 글이다 | 부록 C 3.3.3: "text `s<n>`". `ScopeSeg`의 수와 같은 규칙 |
-| 29 | fold는 계약 29c의 꼴인 줄을 꼬리 뒤 다음, 자리 앞에서 `NotInThisStage { n }`로 거절한다. `TooDeep`은 자리를 볼 때다. `MAX_SCOPE_DEPTH`는 64다(`hbs_script::MAX_DEPTH` 16의 네 배: 한 파일의 겹침에 다른 파일의 그룹 호출이 더해진다) | 부록 C 3.3.3: "S for the new lines". 계획 계약 29: 깊이의 상수와 그 변형. 값과 이유는 작성자의 몫(RS-5). 계약 26의 `MAX_CALL_DEPTH`가 정해지면 이 값이 그보다 얕지 않은지 행 f와 S2-N11이 본다 |
+| 29 | fold는 계약 29c의 꼴인 줄을 꼬리 뒤 다음, 자리 앞에서 `NotInThisStage { n }`로 거절한다. `TooDeep`은 자리를 볼 때다. `MAX_SCOPE_DEPTH`는 64다(`hbs_script::MAX_DEPTH` 16의 네 배: 한 파일의 겹침에 다른 파일의 그룹 호출이 더해진다). 가장 깊은 계획과의 셈은 38행이다 | 부록 C 3.3.3: "S for the new lines". 계획 계약 29: 깊이의 상수와 그 변형. 값과 이유는 작성자의 몫(RS-5). 계약 26의 `MAX_CALL_DEPTH`가 정해지면 이 값이 그보다 얕지 않은지 행 f와 S2-N11이 본다 |
 | 30 | 6.5절 규칙 6(모두 건너뛴 실행은 3)은 `exit_code`에 넣지 않았다 | 부록 C 3.3.6은 계약 단위가 건너뜀 행을 진짜로 넣으라 했다. 1단계 시험이 `Skipped` 테스트 하나의 결과를 0으로 박아 두었고 W-1은 그 기대를 바꾸지 못하게 한다. 주도 세션의 판단을 기다린다 |
-| 31 | 경로 값과 역할 값에는 기록 철자가 없다 | OD-6의 `as` 목록은 `text int bool bytes address`뿐이다. `s2_flash`의 `load`는 이미지 인자(경로 값)를 가진다 |
-| 32 | 머리의 선택(OD-66 (a): "the header carries the selection as written")과 이미지 해시(설계 7장)의 멤버를 더하지 않았다 | 계획의 행 표는 그 멤버를 어느 행에도 주지 않았다(OD-66은 행 h1, i1, i3, j1). 이 행의 몫은 팩 목록과 단위 선언과 입력 종류다 |
+| 31 | 경로 값과 역할 값에는 기록 철자가 없다. S2-C3이 바꿨다: 35행 | OD-6의 `as` 목록은 `text int bool bytes address`뿐이다. `s2_flash`의 `load`는 이미지 인자(경로 값)를 가진다 |
+| 32 | 머리의 선택(OD-66 (a): "the header carries the selection as written")과 이미지 해시(설계 7장)의 멤버를 더하지 않았다. S2-C3이 더했다: 36행 | 계획의 행 표는 그 멤버를 어느 행에도 주지 않았다(OD-66은 행 h1, i1, i3, j1). 이 행의 몫은 팩 목록과 단위 선언과 입력 종류다 |
 | 33 | `wait`의 `until`(`met`)과 `release`(`engine`)는 라벨 타입이 아니라 참거짓 필드다(`until_met`, `engine_release`) | 부록 C 3.3.3의 표면 그대로. 3.3.1의 철자 표 목록에 든 `WaitUntil`은 이 한 낱말짜리 멤버다 |
 | 34 | `enter`의 `iter.index`는 1부터 센다. `let` 줄의 `reading`은 `<role>.<reading>`이고 `name`에는 `$`가 없다(4.2절) | 부록 C 3.3.1은 `iter`? {`index`, `count`?, `vars`}와 `let`의 멤버 `reading`만 적었다. 1부터 세는 것은 `IterInfo::index`의 문서 주석과 설계 6.8절의 회차(`37/1000`)다. `LetEvent`는 `role`과 `reading`을 따로 가지므로 한 멤버에 싣는 철자는 `read`, `subscribe`, `resource`의 `reading`과 같게 했다. 꾸러미 S2-C2 검토 F16 |
+| 35 | `as`의 철자에 `path`(`Value::Path`, 이미지 값도)와 `role`(`Value::Role`)을 더했다. 글은 경로를 쓴 그대로, 역할 이름이다. 이미지 값의 철자는 따로 없다(4.5절) | S2-C 결정 23절의 5: "S2-C3 adds them to the `as` list (contract 29) before row j1 writes `s2_flash`". 철자 이름과 이미지가 경로 철자를 쓰는 것은 이 단위가 정했다: `Value`에 이미지 갈래가 없고(`ValueType::Image`의 값은 `Value::Path`, `hbs_schema.md`) 값은 자기 타입을 지니지 않는다. `ValueKind`(`hbs_wire`)가 한 표이므로 묶음 A, B의 `as`에도 같은 두 철자가 선다 |
+| 36 | 머리의 `selection` {`tests`, `tags`}(둘 다 비면 없다)과 `images` [{`name`, `in`}](해시를 낸 이미지만). `flags`, `packs`, `units` 뒤, 그 차례다. 타입은 `RunSelection`(빈 것이 "선택 없음")과 `ImageRef`다(4.2절) | S2-C 결정 23절의 6: "the selection as written (OD-66 (a)) and the image hashes (design 7) go into the record header; S2-C3 adds them (row i3 with the run input)", "the header's image hashes name the images". 꼴과 멤버 이름은 이 단위가 정했다: 선택은 `hbs_plan::Selection`과 같은 두 목록(기록은 계획에 의존하지 않으므로 같은 모양의 제 타입), 이미지는 다른 다이제스트 멤버처럼 `in`. 어느 이미지가 드는지와 그 차례는 머리를 채우는 계약 50(행 i3)의 몫이다 |
+| 37 | 기록 줄의 값 자리는 `LineValue`, 양만 서는 자리는 `LineQuantity`, 한계 항목은 `LineLimitNote`다. 갈래는 `Known`과 `UnknownUnit { value: Decimal, symbol: String }` 둘이다. 수는 표준 글로 읽은 `Decimal`이고 기호만 글이다. `UnknownUnit`을 쓸 때 쓰는 표가 그 기호를 가지면 `Unencodable`이다(4.5절) | 계획 2절의 18, 계약 29: "a symbol the header does not declare decodes to a value that keeps its text, never a line error and never a guess". S2-C 결정 23절의 3: 그 타입은 `hbs_record`의 것이다. 값만이 아니라 한계 항목의 양에도 둔 것은 팩 한계 종류(`demo_fan_limit`의 `exceeded`)가 팩 단위의 양을 지니기 때문이다: 한 자리라도 빠지면 그 자리에서 줄 오류가 된다. 수까지 글로 두지 않은 것은 표준 글이 아닌 수가 다른 바이트로 다시 쓰이기 때문이다(4.1절) |
+| 38 | `MAX_SCOPE_DEPTH`(64)와 가장 깊은 계획: 계약 25의 계획은 테스트 하나, `step` 하나(`step` 안의 `step`은 글로도 그룹 호출로도 `step-in-step`), 호출 `hbs_catalog::MAX_CALL_DEPTH`(8)겹, 반복 `hbs_plan::MAX_LOOP_DEPTH`(8)겹을 겹칠 수 있고, 반복은 회차마다 범위 하나다. `MAX_LOOP_DEPTH`가 펼친 계획의 반복을 호출을 지나 세면 가장 깊은 테스트는 1 + 1 + 8 + 8 = 18겹이고 64보다 얕다. 파일 준비는 `step`과 반복을 직접 받지 않으므로(`hbs_script.md` 19.1절) 더 얕다. 파일마다 따로 세면(테스트 파일과 그룹 파일 여덟이 각자 여덟 겹) 1 + 1 + 8 + 9 × 8 = 82겹이고 64보다 깊다. 그래서 64는 앞의 읽기에서만 선다 | S2-C 결정 23절의 넘김("d3 7")과 24절의 10. 꾸러미 S2-C2 검토의 셈(15 + 8 × 15)은 `step` 안의 `step`과 반복의 한도가 정해지기 전의 것이다. `hbs_plan.md`(계약 25)는 `repeat-limit`의 깊이가 파일의 것인지 펼친 계획의 것인지 적지 않았다. 그 문장은 계약 25의 것이라 이 단위가 고치지 않고 주도 세션에 요청했다. 행 f의 컴파일 때 단언(`MAX_SCOPE_DEPTH >= MAX_CALL_DEPTH`)은 다른 양을 견준다 |
+| 39 | 단위 기호의 값(`Value::Unit`)에는 기록 철자가 없다 | 지시는 `path`와 `role`만 더하게 했다. `Value::Unit`은 읽기 인자 `unit`의 값(계약 24, 행 h1의 `Value::Unit`)이라 `read` 줄의 `args`에 설 수 있다. 철자는 주도 세션에 요청했다 |
+| 40 | 머리 단위 선언의 문제는 머리 자신(쓴 그대로의 `units`와 `unit_table`의 문제 목록)과 그 기호를 쓰는 값(`UnknownUnit`)에서 보인다. 저장소는 그 목록을 따로 돌려주지 않는다(4.5절) | S2-C 결정 24절의 9: "where `with_units` problems of a record's header go (store, `read_run`): the S2-C3 29c unit decides it with the text-carrying value". 목록은 머리의 순수한 함수이고 `read_run`은 머리를 돌려주므로, 저장소의 둘째 사본은 같은 것의 두 출처가 된다 |
 
 ## 15. 계약 29c의 넓힘 (S2-C2 행 d3)
 
@@ -643,3 +680,21 @@ S1-9와 이웃 계약(18, 21)이 이 문서만 읽고 구현하므로 계약 단
 | | 테스트 `Console open`(`tags manual`) | `--tag pair`가 고르지 않는다. 고르지 않은 테스트를 기록이 어떻게 적는지는 계약 50과 25(`Selection`)의 것이다 |
 
 둘째 파일의 실패가 실행의 종료 코드를 1로 만든다: 종료 코드가 두 파일에 걸친다는 것이 기준에 보인다.
+
+## 17. 계약 29c의 넓힘, 둘째 (꾸러미 S2-C3의 29c 단위)
+
+꾸러미 S2-C2의 보고와 그 판정이 꾸러미 S2-C3에 넘긴 계약 29c의 넓힘이다(S2-C 결정 23절의 3, 5, 6, 24절의 9, 10). 2절의 `// 29c(S2-C3)` 표시가 그 표면이다.
+
+- **표면.** 새 타입: `UnknownUnit`, `LineValue`, `LineQuantity`, `LineLimitNote`(4.5절), `RunSelection`, `ImageRef`(4.2절). `Header`에 `selection`, `images`. `hbs_wire::device::ValueKind`에 `Path`, `Role`(`as`의 `path`, `role`, `hbs_wire.md` 18절).
+- **모양이 바뀐 것(W-3).** 값 자리의 타입: `ActionEvent::args`, `ReadEvent::args`, `IterInfo::vars`, `StreamItemLine::Understood::data`는 `Vec<(Name, LineValue)>`, `ReadValue::value`, `LetEvent::value`, `LimitRefusal::Incomparable::got`는 `LineValue`, `VerdictEvent::value`는 `Option<LineValue>`, `LimitRefusal::Negative::got`는 `LineQuantity`, `ActionEvent::below_min`은 `Vec<LineLimitNote>`, `LimitRefusal::AboveMax`와 `RefusedDiagnostic::exceeded`는 `LineLimitNote`다. `Header`에 두 멤버. 이 단위가 하류의 리터럴을 기계적으로 맞췄다(동작과 기대는 그대로, 값은 모두 `Known`, 선택은 비고 이미지는 없다):
+  - `hbs_engine` src: `run.rs`(동작 줄의 인자와 `below_min`, 읽은 값), `judge.rs`(판정의 값), `guard.rs`(거부 항목). 엔진은 자기가 가진 `Value`, `Quantity`, `LimitNote`를 `From`으로 싼다.
+  - `hbs_engine` 시험: `tests/guard`, `tests/lines`, `tests/steps`의 기대 리터럴과 견줌.
+  - `hbs_cli` src: `run.rs`의 머리 리터럴(`selection`, `images`는 빈 것이고 계약 50이 채운다)과 거부 진단의 `exceeded`.
+  - `hbs_wire`: `line_read.rs`, `line_write.rs`(18절), 시험 `tests/generated`, `tests/lines`, `tests/widened`의 리터럴.
+  - `hbs_run_store`: 시험 `tests/append`의 값 리터럴.
+  - 이 크레이트의 fixture(`build.rs`, `builders.rs`, `scenarios.rs`, `variants.rs`)와 시험(`tests/builders`, `tests/later_forms`, `tests/spelling`, `tests/support`)의 리터럴. 빌더의 인자는 그대로다(11.2절).
+- **진짜인 것.** `From` 셋, `LineValue::known`, `LineQuantity::known`, `RunSelection::is_empty`. `as`의 일곱 철자 표(`hbs_wire`).
+- **이 단계에 없는 것.** `selection`, `images`, `as`가 붙은 값, `UnknownUnit`의 바이트(쓰기와 읽기, S2-N12). 머리의 두 멤버를 채우는 규칙과 본문(계약 50, S2-N16b). `Value::Unit`의 기록 철자(14절의 39).
+- **고친 앞 단계의 시험.** 1단계와 1부의 시험은 위의 리터럴(W-3)만 바뀌었고 기대는 그대로다. 2부의 시험 하나의 기대가 바뀌었다: `hbs_wire/tests/bundle_b`의 `log_levels_and_value_kinds_are_closed_tables`가 `ValueKind`의 표를 다섯으로 박아 두고 `path`와 `role`을 철자가 아닌 글로 들었다. 지시(결정 23절의 5)가 그 두 철자를 더하게 했으므로 표를 일곱으로 바꾸고, 철자가 아닌 글의 목록에서 둘을 빼고 `Path`, `image`, `unit`을 넣었다.
+- **판.** `RECORD_VERSION`, `PROTOCOL`, 기준 파일의 판 줄은 오르지 않는다(OD-9, ADR 0028 E). 1단계 기록의 바이트는 모두 그대로다: 새 멤버는 선택 멤버이고 1단계의 값은 모두 `Known`의 양과 낱말이다.
+- **`MAX_SCOPE_DEPTH`.** 값은 64 그대로이고, 가장 깊은 계획과의 셈을 14절의 38에 적었다. 64는 `repeat-limit`이 펼친 계획의 반복 깊이를 셀 때만 가장 깊은 계획보다 얕지 않다.
