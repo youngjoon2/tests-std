@@ -1,6 +1,10 @@
 //! Texts for people: the `detail` of a refused request and the stderr lines. None of them is
 //! part of the contract (`hbs_sim.md` sections 22 and 24); each says what was not taken and
 //! where.
+//!
+//! Two bounds keep these texts inside what carries them, and both show what they changed:
+//! [`one_line`] keeps a stderr line one line, and [`bounded_detail`] keeps a refusal's answer
+//! inside the line limit of the transport.
 
 use hbs_schema::{Diagnostic, QuantityError, Severity};
 use hbs_sim::SimError;
@@ -9,6 +13,89 @@ use hbs_wire::device::ValueFault;
 
 /// How many error findings of one file a start failure names. The rest are counted.
 const FINDINGS_SHOWN: usize = 8;
+
+/// How a line feed is written inside a stderr line: U+240A SYMBOL FOR LINE FEED.
+///
+/// Every stderr line of the host is one line (`hbs_sim.md` sections 20, 23 and 24), but the
+/// texts it carries come from elsewhere and may hold line breaks: the message of the TOML
+/// parser (two lines for an array that is not closed), a path given on the argument vector, a
+/// method or a line received from the parent. A line break is a line feed or a carriage
+/// return, the two characters that end or restart a line in a console and in the line readers
+/// of this workspace (the rule of the shell's one-line texts, contract 46). Each is written as
+/// the Unicode control picture of that very character, a visible character that stands for it
+/// on the line; the tests of `hbs_files` write a line feed the same way. Every other character
+/// stays as it is, so nothing of the text is left out and one line break stays one character.
+const LINE_FEED_SHOWN: char = '\u{240A}';
+
+/// How a carriage return is written inside a stderr line: U+240D SYMBOL FOR CARRIAGE RETURN
+/// (see [`LINE_FEED_SHOWN`]).
+const CARRIAGE_RETURN_SHOWN: char = '\u{240D}';
+
+/// The longest `detail` of a refusal, in bytes of UTF-8 (`hbs_sim.md` section 22).
+///
+/// A detail repeats texts of the request (a registry digest, an instance, an address, member
+/// names, a received value), and a request line may be as long as `hbs_rpc::MAX_LINE_BYTES`.
+/// A detail that repeated such a text whole could make the answer longer than the line limit,
+/// so that `hbs_rpc` refuses to write it and the request is left without its answer (section
+/// 25, guarantee 2). 1024 bytes because:
+/// - the longest detail of a request of the stage-1 session's shape is about 200 bytes (the
+///   two 64-digit registry digests of `initialize`), so such a detail is never shortened;
+/// - written as a JSON string a byte of the detail takes at most 6 bytes (`\u00xx`), so the
+///   error object stays under 6.2 KiB and the answer fits the line limit for every request
+///   whose id leaves that much room on a line;
+/// - a person reads it whole.
+const DETAIL_MAX_BYTES: usize = 1024;
+
+/// What a shortened detail keeps of its front and of its end, each. The front says what was
+/// not taken and the end what was expected (the session's digest, the address of the role);
+/// the repeated text of the request sits between them, so the cut falls in that text.
+const DETAIL_KEPT_BYTES: usize = 480;
+
+/// The notation of what a shortened detail leaves out: the count of the bytes left out between
+/// these two texts, in the place of those bytes. So a shortened detail shows that it is
+/// shortened, where, and by how much, and does not pass for the whole text.
+const LEFT_OUT_OPEN: &str = "[... ";
+
+/// See [`LEFT_OUT_OPEN`].
+const LEFT_OUT_CLOSE: &str = " bytes left out ...]";
+
+/// The most decimal digits of a count of bytes.
+const COUNT_MAX_DIGITS: usize = usize::MAX.ilog10() as usize + 1;
+
+// A shortened detail is never longer than the longest detail.
+const _: () = assert!(
+    2 * DETAIL_KEPT_BYTES + LEFT_OUT_OPEN.len() + COUNT_MAX_DIGITS + LEFT_OUT_CLOSE.len()
+        <= DETAIL_MAX_BYTES
+);
+
+/// `text` on one line: each line feed and carriage return written as its control picture
+/// ([`LINE_FEED_SHOWN`], [`CARRIAGE_RETURN_SHOWN`]), every other character as it is.
+pub fn one_line(text: &str) -> String {
+    text.chars()
+        .map(|letter| match letter {
+            '\n' => LINE_FEED_SHOWN,
+            '\r' => CARRIAGE_RETURN_SHOWN,
+            other => other,
+        })
+        .collect()
+}
+
+/// The `detail` a refusal carries: `detail` whole when it is at most [`DETAIL_MAX_BYTES`]
+/// long; otherwise its first and its last [`DETAIL_KEPT_BYTES`] (cut between characters)
+/// around the count of the bytes left out ([`LEFT_OUT_OPEN`], [`LEFT_OUT_CLOSE`]).
+pub fn bounded_detail(detail: String) -> String {
+    if detail.len() <= DETAIL_MAX_BYTES {
+        return detail;
+    }
+    let front = detail.floor_char_boundary(DETAIL_KEPT_BYTES);
+    let end = detail.ceil_char_boundary(detail.len() - DETAIL_KEPT_BYTES);
+    format!(
+        "{}{LEFT_OUT_OPEN}{}{LEFT_OUT_CLOSE}{}",
+        &detail[..front],
+        end - front,
+        &detail[end..]
+    )
+}
 
 /// Why a received value does not fit its declared type.
 pub fn value_fault(fault: &ValueFault) -> String {

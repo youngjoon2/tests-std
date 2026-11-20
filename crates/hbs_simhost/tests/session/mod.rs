@@ -9,8 +9,9 @@ use hbs_bench::fixtures::{TEXT_DUT_BOARD_A, digest_dut_board_a};
 use hbs_catalog::decode_type;
 use hbs_catalog::fixtures::TEXT_SUPPLY_V1;
 use hbs_files::parse_toml;
-use hbs_rpc::{Message, RawValue};
+use hbs_rpc::{MAX_LINE_BYTES, Message, RawValue};
 use hbs_schema::{ClockName, Nanos, Origin, TimeInterval, UnitTable};
+use hbs_testkit::run_bounded;
 use hbs_wire::device::{
     Body, Close, DeviceOpen, DeviceOpened, Empty, Endpoint, ErrorKind, Initialize, Initialized,
     Invoked, Method, OpenMode, Outcome, PeerInfo, Safe, SafeChannel, SafeDone, SafePlanStored,
@@ -19,8 +20,9 @@ use hbs_wire::device::{
 use hbs_wire::{Known, PROTOCOL};
 
 use crate::support::{
-    DEADLINE_MS, Input, Simulator, assert_error, assert_rejected, board_a, call, case_folder,
-    manifest, opening, plan, raw_json, result, supervised, supply,
+    DEADLINE_MS, Input, PROGRAM, Simulator, assert_error, assert_rejected, board_a, call,
+    case_folder, changed, error, exchanges, manifest, masked_lines, opening, plan, program,
+    raw_json, reply_lines, request_lines, result, store, supervised, supply, transcript,
 };
 
 /// `body` with one more member this version does not know.
@@ -638,4 +640,128 @@ fn the_world_s_answers_that_are_not_done_become_unsupported_rejected_and_command
     assert_eq!(current[0].1, quoted("0"));
     assert_eq!(current[0].4, at(299_999_999));
     assert_eq!(simulator.finish().code, Some(0));
+}
+
+/// The notation of what a shortened `detail` leaves out: the count of the bytes left out
+/// between these two texts (`LEFT_OUT_OPEN` and `LEFT_OUT_CLOSE` in the host's `text` module).
+const LEFT_OUT: (&str, &str) = ("[... ", " bytes left out ...]");
+
+/// The count of the bytes `detail` says it left out; `None` when it says it left out nothing.
+fn left_out(detail: &str) -> Option<usize> {
+    let (_, rest) = detail.split_once(LEFT_OUT.0)?;
+    let (count, _) = rest.split_once(LEFT_OUT.1)?;
+    Some(count.parse().unwrap())
+}
+
+/// `line` with the JSON string `from` (once in it) replaced by a string of `Z`s, `length` of
+/// them, or as many as make the line exactly `MAX_LINE_BYTES` long. Returns the line and the
+/// number of `Z`s. No word of the host's refusals and no digit of a digest is a `Z`, so the
+/// `Z`s of a detail are the text of the request that it repeats.
+fn with_zs(line: &str, from: &str, length: Option<usize>) -> (Vec<u8>, usize) {
+    let length = length.unwrap_or(MAX_LINE_BYTES - (line.len() - from.len()) - 2);
+    let line = changed(line, from, &quoted(&"Z".repeat(length)));
+    assert!(line.len() <= MAX_LINE_BYTES);
+    (line.into_bytes(), length)
+}
+
+/// A refusal whose `detail` repeats a text of the request as long as a line is still one
+/// `rejected` answer inside the line limit, and serving goes on (`hbs_sim.md` sections 22 and
+/// 25, guarantee 2; review F2 of S1-14). The requests are lines of `pass` with one text made
+/// as long as the line limit takes: the registry digest of `initialize` (its answer line
+/// would be about 100 bytes longer than the request line if the digest were repeated whole),
+/// the instance and the address of `device.open`. Such a detail says that it is shortened and
+/// by how many bytes, and the cut falls in the repeated text, so the host's words before and
+/// after it stay. A short repeated text stays whole. After them the session's own requests
+/// get their answers of the transcript.
+///
+/// The slip: an answer longer than the line limit (`hbs_rpc` refuses to write it, the request
+/// gets no answer and the host ends with code 1); a cut that does not say so, says another
+/// count, or cuts the host's own words; a short detail cut.
+#[test]
+fn a_refusal_that_repeats_a_request_text_as_long_as_a_line_is_one_answer_inside_the_limit() {
+    if supervised(
+        "session::a_refusal_that_repeats_a_request_text_as_long_as_a_line_is_one_answer_inside_the_limit",
+    ) {
+        return;
+    }
+    let case = case_folder();
+    let args = store(&case.join("inputs"), &board_a());
+    let all = exchanges("pass", transcript("pass"));
+    assert_eq!(Method::parse(&all[0].method), Some(Method::Initialize));
+    assert_eq!(Method::parse(&all[1].method), Some(Method::DeviceOpen));
+    let initialize = all[0].request.raw();
+    let open = all[1].request.raw();
+    let digest = quoted(&manifest());
+    let cases = [
+        (
+            "initialize with a registry digest as long as a line",
+            with_zs(initialize, &digest, None),
+            true,
+        ),
+        (
+            "device.open with an instance as long as a line",
+            with_zs(open, &quoted("main"), None),
+            true,
+        ),
+        (
+            "device.open with an address as long as a line",
+            with_zs(open, &quoted("sim:main"), None),
+            true,
+        ),
+        (
+            "device.open with a short instance",
+            with_zs(open, &quoted("main"), Some(8)),
+            false,
+        ),
+    ];
+    let mut stdin = Vec::new();
+    for (name, (line, _), shortened) in &cases {
+        if *shortened {
+            assert_eq!(line.len(), MAX_LINE_BYTES, "{name}");
+        }
+        stdin.extend_from_slice(line);
+        stdin.push(b'\n');
+    }
+    stdin.extend_from_slice(&request_lines(&all[..2]));
+    let run = run_bounded(program(), &args, &case, &stdin, PROGRAM);
+    assert_eq!(
+        run.exit_code,
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let stdout = std::str::from_utf8(&run.stdout).unwrap();
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines.len(), cases.len() + 2, "one answer for each request");
+    for ((name, (_, repeated), shortened), line) in cases.iter().zip(&lines) {
+        assert!(
+            line.len() <= MAX_LINE_BYTES,
+            "{name}: the answer is {} bytes",
+            line.len()
+        );
+        let reply = Message::parse(line.as_bytes()).unwrap();
+        assert_rejected(&reply, name);
+        let detail = error(&reply).data.detail.unwrap();
+        let kept = detail.matches('Z').count();
+        match left_out(&detail) {
+            Some(left) => {
+                assert!(*shortened, "{name}: a short detail is whole: {detail}");
+                assert!(kept < *repeated, "{name}: {detail}");
+                assert_eq!(
+                    kept + left,
+                    *repeated,
+                    "{name}: the count is the bytes of the repeated text left out: {detail}"
+                );
+            }
+            None => {
+                assert!(!*shortened, "{name}: the detail says it is shortened");
+                assert_eq!(kept, *repeated, "{name}: {detail}");
+            }
+        }
+    }
+    // The refusals changed nothing: the session's `initialize` and its open of `d1`.
+    assert_eq!(
+        masked_lines(&run.stdout)[cases.len()..],
+        reply_lines(&all[..2])[..]
+    );
 }

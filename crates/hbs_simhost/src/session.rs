@@ -489,12 +489,14 @@ fn encode<T: Body>(body: &T) -> Result<Box<RawValue>, Refusal> {
 }
 
 /// The error answer for a refusal: the code and the message of its kind, and a `detail`
-/// only for `rejected` (`hbs_sim.md` section 22).
+/// only for `rejected` (`hbs_sim.md` section 22). The detail is bounded
+/// ([`text::bounded_detail`]): it may repeat a request text as long as a line, and the answer
+/// must still fit the line limit so that the request gets it (section 25, guarantee 2).
 fn error_reply(refusal: Refusal) -> Result<Reply, WireError> {
     let (kind, detail) = match refusal {
         Refusal::Unsupported => (ErrorKind::Unsupported, None),
         Refusal::OutOfRange => (ErrorKind::OutOfRange, None),
-        Refusal::Rejected(detail) => (ErrorKind::Rejected, Some(detail)),
+        Refusal::Rejected(detail) => (ErrorKind::Rejected, Some(text::bounded_detail(detail))),
     };
     let body = ErrorObject {
         code: kind.code(),

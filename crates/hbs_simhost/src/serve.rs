@@ -132,8 +132,13 @@ fn end_reason(reason: &EndReason) -> String {
     }
 }
 
-/// One line on stderr. A failed write to stderr leaves no other place to report to; serving
-/// goes on.
+/// One line on stderr. The texts come from elsewhere and may hold line breaks; each is written
+/// as its control picture ([`text::one_line`]), so the line stays one line (section 24). A
+/// failed write to stderr leaves no other place to report to; serving goes on.
 pub fn note(text: &str) {
-    let _ = writeln!(std::io::stderr().lock(), "hbs-sim: {text}");
+    let _ = writeln!(
+        std::io::stderr().lock(),
+        "hbs-sim: {}",
+        text::one_line(text)
+    );
 }

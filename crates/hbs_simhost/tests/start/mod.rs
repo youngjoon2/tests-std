@@ -12,7 +12,7 @@ use hbs_bench::fixtures::{TEXT_DUT_BOARD_A, TEXT_SIM_BOARD_A, digest_dut_board_a
 use hbs_bench::{decode_dut_profile, decode_sim_model};
 use hbs_catalog::decode_type;
 use hbs_catalog::fixtures::TEXT_SUPPLY_V1;
-use hbs_files::parse_toml;
+use hbs_files::{TomlError, parse_toml};
 use hbs_schema::{Digest, UnitTable};
 use hbs_testkit::{Bounded, run_bounded};
 use std::ffi::OsString;
@@ -375,4 +375,80 @@ fn every_failure_of_the_start_order_ends_with_code_2_before_serving() {
     args.splice(4..4, dut_group);
     let run = run_bounded(program(), &args, &case, &stdin, PROGRAM);
     assert_not_started(&run, "the profile is not there");
+}
+
+/// `text` as the host writes it inside a stderr line: each line feed as U+240A and each
+/// carriage return as U+240D (their Unicode control pictures), every other character as it is.
+/// The notation is the host's (`LINE_FEED_SHOWN` and `CARRIAGE_RETURN_SHOWN` in its `text`
+/// module).
+fn on_one_line(text: &str) -> String {
+    text.replace('\n', "\u{240A}").replace('\r', "\u{240D}")
+}
+
+/// The one line the host wrote on stderr, without its line end. Fails unless stderr is
+/// exactly one line: one line feed, at the end, and no carriage return.
+fn one_stderr_line(run: &Bounded, case: &str) -> String {
+    let text = std::str::from_utf8(&run.stderr)
+        .unwrap_or_else(|error| panic!("{case}: stderr is UTF-8: {error}"));
+    let Some(line) = text.strip_suffix('\n') else {
+        panic!("{case}: stderr ends with a line end: {text:?}");
+    };
+    assert!(
+        !line.contains(['\n', '\r']),
+        "{case}: exactly one line on stderr: {text:?}"
+    );
+    line.to_owned()
+}
+
+/// A start failure whose text holds line breaks still ends with exactly one stderr line
+/// (sections 23 and 24), and the text is all there with each line break written in the line:
+/// the TOML parser's message for an array that is not closed (review F1 of S1-14), and a path
+/// on the argument vector with a carriage return and a line feed in it. The slip: writing such
+/// a text as it is (two lines or more), or leaving out what follows its line break.
+#[test]
+fn a_start_failure_whose_text_holds_line_breaks_ends_with_one_stderr_line() {
+    if supervised("start::a_start_failure_whose_text_holds_line_breaks_ends_with_one_stderr_line") {
+        return;
+    }
+    let case = case_folder();
+    let (stdin, _) = initialize();
+    let [_, dut, sim] = <[Input; 3]>::try_from(board_a()).ok().unwrap();
+
+    let unclosed = Input::made("type", "[a]\nx = [1, 2\n");
+    let Err(TomlError::Syntax { detail, .. }) = parse_toml(&unclosed.bytes) else {
+        panic!("an array that is not closed is a TOML syntax error");
+    };
+    assert!(
+        detail.contains('\n'),
+        "the premise: the parser's message holds a line break: {detail:?}"
+    );
+    let args = stored(
+        &case,
+        "store-unclosed",
+        &[unclosed, dut.clone(), sim.clone()],
+    );
+    let run = run_bounded(program(), &args, &case, &stdin, PROGRAM);
+    assert_not_started(&run, "an array that is not closed");
+    let line = one_stderr_line(&run, "an array that is not closed");
+    assert!(
+        line.contains(&on_one_line(&detail)),
+        "the parser's whole message, {detail:?}, is on the line: {line:?}"
+    );
+
+    // Windows takes no line break in a file name, so the file cannot be read; the line names
+    // the path.
+    let mut args = stored(&case, "store-path", &[supply(), sim]);
+    let broken = case.join("in\r\nputs");
+    args.splice(
+        4..4,
+        argument("dut", &dut.digest, broken.clone().into_os_string()),
+    );
+    let run = run_bounded(program(), &args, &case, &stdin, PROGRAM);
+    assert_not_started(&run, "a path with line breaks");
+    let line = one_stderr_line(&run, "a path with line breaks");
+    let path = broken.to_string_lossy();
+    assert!(
+        line.contains(&on_one_line(&path)),
+        "the whole path, {path:?}, is on the line: {line:?}"
+    );
 }
