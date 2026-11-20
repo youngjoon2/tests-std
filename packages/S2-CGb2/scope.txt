@@ -9,3 +9,6 @@ crate hbs_view_explorer
 crate hbs_view_settings
 crate hbs_view_source
 crate hbstudio
+path docs/spec/ux.md
+path docs/architecture/quality-rules.md
+protected docs/adr/0029-line-length-limit.md
