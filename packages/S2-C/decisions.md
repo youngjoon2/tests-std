@@ -322,3 +322,13 @@ S2-N8 (`bfc4dc8`, `hbs_files`) is accepted with the twenty-one readings of `hbs_
 4. The sentence of rule (c) in `hbs_files.md` 21 ("the file still ends without a line ending") is not true when the line before is blank: the stage-end document pass rewrites it to "the line and one line break before it are removed".
 5. The three extra ELF refusals (load segment data outside the file, `PN_XNUM`, a program header entry shorter than the header) are accepted.
 6. Inputs to the S2-N16a and S2-G3b briefs: discovery follows no link; a `TooMany` place gives no pack; `CaseMismatch::on_disk` is the written path in the disk's spelling; a settings key a patch inserts or removes stands in the root table or a header table.
+
+## 33. S2-N10 intake (2026-11-21)
+
+S2-N10 (`9186f4a`, `hbs_sim`) is accepted with the readings 35 to 49 of `hbs_sim.md` 16. The requests:
+
+2. **A twin argument or literal of `ValueType::Unit`.** In stage 2 a twin refuses it (`Rejected`, the reason named, `hbs_sim.md` 16 item 37). Only `console@1`'s derived event `number` declares a unit-typed input and no stage-2 scenario uses it; the stage-wide review takes it up again.
+3. **A model condition without a field** reads the field named like the reading (`hbs_sim.md` 4.3); `Reading::default_field` is for events in script conditions (`can`, `debugger`); no std or demo level has one. The stage-end document pass aligns the sentence of `hbs_catalog.md` 16.1.
+4. Stale sentences outside the scope (`hbs_bench.md` 5.3 on `twin_forms`; `hbs_catalog.md` 18's `hbs_sim` row and 22 row 20 on `SimError::NotInThisStage`) go to the stage-end document pass.
+5. Inputs to the S2-N14 and S2-N15 briefs: `World::new` can give events from the choice at time 0 (an unconditioned model `emit`); a waiting block counts among the change instants of `next_event_time` and `advance`; the host drains events at every call and change instant so the event queue stays under 65 536.
+6. **Procedure.** The agent once ran cargo through Git Bash (AGENTS 6) and used the session scratchpad for its mutation tools, where an old folder of stage-1 work (`mut\backup`, 2026-11-20) was moved and put back; no running package uses it, and the commit holds only the package's paths. The workflow's agent text now says that temporary files, mutation tools and backups stay under the agent's own worktree `target\`, and that cargo runs from PowerShell.
