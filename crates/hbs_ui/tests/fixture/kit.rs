@@ -126,7 +126,13 @@ fn the_fixed_strings_are_the_words_of_ux_md() {
         .iter()
         .find(|row| row[0] == "문서")
         .expect("the axis 문서 of ux.md 3");
-    assert_eq!(document[1], copy.tab_dirty_tooltip);
+    // The label cell lists the words of the axis as the other rows do, `a / b`.
+    let labels: Vec<&str> = document[1].split(" / ").collect();
+    assert!(
+        labels.contains(&copy.tab_dirty_tooltip),
+        "{:?} is not a word of the axis 문서 of ux.md 3: {labels:?}",
+        copy.tab_dirty_tooltip
+    );
     let tabs = section(UX, "#### 2.1.1 문서 탭과 가운데 영역 (1단계)");
     assert!(tabs.contains(&format!("`{}` 줄이 더 붙는다", copy.tab_dirty_tooltip)));
     assert!(tabs.contains(&format!("툴팁은 `{}`다", copy.tab_close_tooltip)));
