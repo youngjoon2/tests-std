@@ -24,7 +24,7 @@
 - 넘어온 것:
   - 결정 23절의 1: 묶음 B `data`에서 `as`가 빠진 값은 `NotOfType`이다. 묶음 A는 동결한 읽기를 지킨다.
   - 결정 23절의 3, 31절의 11: 머리가 선언하지 않은 단위 기호의 값은 `UnknownUnit`(글을 지닌 값)이다. 1단계 시험 `hbs_wire/tests/lines`의 `a_value_is_a_quantity_of_the_product_table_or_a_word`가 박아 둔 `Volt`, `v`, `mV2`의 `WrongType`을 W-2 (a)의 넘김으로 `UnknownUnit` 기대로 바꾼다(빈 기호의 답은 그대로). 머리를 읽을 때 `units`를 거르지 않는다. `tests/line_values`의 거절 시험을 본문 시험으로 바꾼다.
-  - 결정 31절의 10: `Value::Unit`의 기록·전송 철자는 `as: "unit"`이고 값의 글은 단위 기호다. `hbs_wire.md` 16절 28행과 `hbs_record.md` 14절 39행을 맞춘다(그 두 행만).
+  - 결정 31절의 10: `Value::Unit`의 기록·전송 철자는 `as: "unit"`이고 값의 글은 단위 기호다. `hbs_wire.md` 16절 28행을 맞춘다(`hbs_record.md` 14절 39행은 같은 물결의 S2-N11이 맞춘다).
   - 결정 25절(F32): `ratings`의 꼴은 `{"items":[{kind, min?, max}]}`이고 정격이 없으면 `{}`다. `ratings_from_wire`와 `ratings_to_wire`의 본문.
   - S2-C2 행 e2의 요청 5: 단위 표 인자와 `unit_table`을 팩 단위가 든 표로 시험한다; `as`를 세 자리(`hbs_wire.md` 4.1절)에서 쓰고 읽는다; `tests/bundle_b`의 골격 시험과 `as`의 "모르는 멤버" 시험은 이 꾸러미가 바꾼다.
   - S2-C3 행 j1의 요청 7: `fixtures\s2\runs\variants.lines`(부분 B)를 제품 단위 표로 읽으면 `line_variants_b()`와 같고 같은 바이트로 다시 쓰인다; `demo_fan_limit.run.jsonl`을 머리의 `units`로 지은 표로 읽으면 `events_demo_fan_limit()`와 같다; `as: "unit"` 줄은 이 꾸러미의 시험이 손으로 쓴다(기준 파일을 고치지 않는다).

@@ -23,6 +23,7 @@
 - 결정 17절: 이 꾸러미가 없앤 골격과 정한 읽기를 `hbs_record.md`에 적는다.
 - **넘김**(결정 23절의 11): 건너뜀 규칙(부록 C 3.3.4 규칙 6: 모두 건너뛴 실행은 3)이 1단계 시험 `hbs_record/tests/exit/mod.rs`의 `no_test_is_3_and_the_weightless_words_are_0`의 `Skipped` 행 둘의 기대를 바꾼다. 이 꾸러미가 그 기대만 고치고 근거를 보고서에 적는다. 그 밖의 1단계 시험은 고치지 않는다.
 - **골격을 없애는 자리**(결정 34절의 12): `FoldError::NotInThisStage`를 없애면 `crates/hbs_cli/src/text.rs`의 그 갈래 줄과 `hbs_cli.md` 8.4절의 그 행도 함께 지운다(그 줄과 행만). 그것을 고정한 `hbs_cli`의 시험 사례가 있으면 그 사례만 고친다.
+- 결정 31절의 10: `Value::Unit`의 기록 철자는 `as: "unit"`이고 값의 글은 단위 기호다. `hbs_record.md` 14절 39행을 그것에 맞춘다(읽기와 쓰기의 본문은 S2-N12).
 - 하류(`hbs_engine`, `hbs_wire`, `hbs_run_store`, `hbs_cli`)가 그대로 컴파일되고 시험을 통과해야 한다(W-1).
 - 같은 main에서 S2-N9b(`hbs_plan`), S2-N12(`hbs_wire`)가 다른 worktree에서 돈다. S2-N12도 `hbs_cli/src/text.rs`의 다른 갈래 줄을 고친다: 이 꾸러미는 `FoldError`의 줄 밖을 다시 쓰지 않는다.
 

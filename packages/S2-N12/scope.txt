@@ -3,7 +3,6 @@ base BASE
 path crates/hbs_wire/src/*.rs
 path crates/hbs_wire/tests/**
 path docs/interfaces/hbs_wire.md
-path docs/interfaces/hbs_record.md
 path crates/hbs_cli/src/text.rs
 path crates/hbs_cli/tests/**
 path docs/interfaces/hbs_cli.md

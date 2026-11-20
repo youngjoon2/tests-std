@@ -363,3 +363,7 @@ S2-N9a (`0b033da`, the binding of `hbs_plan`) is accepted with the readings 44 t
 4. The order of line-head keywords and `$name` candidates in completion goes with the keyword texts to S2-CGb3 (section 29 item 7).
 5. `hbs_plan.md` 4.12's paragraph on equal spellings (now past) is tidied by S2-N9b.
 7. S2-N14 asserts `MAX_SCOPE_DEPTH >= 2 + MAX_CALL_DEPTH + MAX_LOOP_DEPTH` (section 31 item 9).
+
+## 36. Wave 3b scopes (2026-11-21)
+
+S2-N9b, S2-N11 and S2-N12 are cut for wave 3b (after the part-3b merge). S2-N11 and S2-N12 both remove a stage variant that `crates/hbs_cli/src/text.rs` matches (`FoldError`, `WireError`), so both scopes hold that file, `hbs_cli/tests/**` and `hbs_cli.md`: an accepted overlap, limited by their briefs to their own arm, row and test case. If the second merge conflicts, the smaller package is re-cut (lead.md 10). `hbs_record.md` belongs to S2-N11 alone (it also aligns row 39 of section 14 for `as: "unit"`, section 31 item 10).
