@@ -22,9 +22,13 @@ mod label;
 #[cfg(feature = "fixtures")]
 mod name;
 #[cfg(feature = "fixtures")]
+mod pack_units;
+#[cfg(feature = "fixtures")]
 mod step;
 #[cfg(feature = "fixtures")]
 mod surface;
+#[cfg(feature = "fixtures")]
+mod tolerance;
 #[cfg(feature = "fixtures")]
 mod tree;
 #[cfg(feature = "fixtures")]

@@ -4,7 +4,7 @@
 
 - 크레이트: `hbs_schema`. 순수 계층의 둘째 층이다. `hbs_text`에만 의존하고(`ByteRange`), 시험에서만 `proptest`를 쓴다.
 - 하는 일: 다른 모든 크레이트가 함께 쓰는 낱말을 가진다. 정확한 십진수, 단위와 차원, 양, 팩의 단위 선언, 허용 오차, 정격, 주소 범위, 이름과 타입 id, 값과 값 타입, 고정 라벨(효과 등급, 출처, 원천, 시계 이름, 판정), 시각, 다이제스트와 단계 참조, 한계 주석과 상세, 진단의 모양, 범위가 붙은 데이터 트리다.
-- 상태: 1단계의 표면은 구현되었다(구현 꾸러미 S1-2, ACC-1.2). 넓힌 표면은 계약을 병합할 때 골격이다. 2.1절의 표가 그때 동작하는 것, "이 단계에 없음"을 돌려주는 것, 구현 꾸러미 S2-N1까지 1단계의 답을 내는 것을 가른다. 1단계 입력에 대한 1단계 표면의 답은 바뀌지 않는다(계획 W-1).
+- 상태: 1단계의 표면은 구현되었다(구현 꾸러미 S1-2, ACC-1.2). 넓힌 표면은 계약을 병합할 때 골격이었고 구현 꾸러미 S2-N1이 본문을 채웠다(2.1절). 1단계 입력에 대한 1단계 표면의 답은 바뀌지 않는다(계획 W-1).
 - 이 크레이트에는 부동소수 타입이 없다(`f32`, `f64`). 수는 쓴 그대로 보존하고 정확히 계산한다.
 - 이 크레이트에는 화면 문구가 없다. 여기의 철자는 파일, 전송, 기록에 쓰는 것이다. 화면과 출력의 낱말(`spec/ux.md` 3절)은 그것을 보이는 크레이트가 이 라벨에서 고른다.
 
@@ -39,7 +39,7 @@
 
 ## 2. 공개 표면
 
-파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `// S`는 골격의 본문이 단계 스텁을 돌려준다는 표시다(2.1절).
+파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다.
 
 ```rust
 // 십진수
@@ -68,18 +68,18 @@ pub struct UnitDecl { pub symbol: String, pub dimension: String, pub factor: Dec
     SymbolInvalid { pack: TypeName, symbol: String }, FactorNotPositive { pack: TypeName, symbol: String },
     DimensionUnknown { pack: TypeName, symbol: String, dimension: String },
     SymbolTaken { symbol: String, packs: Vec<TypeName> }, DimensionTaken { dimension: TypeName, packs: Vec<TypeName> },
-    BaseMissing { pack: TypeName, dimension: TypeName }, NotInThisStage }   // 끝 갈래는 골격에만 있다
+    BaseMissing { pack: TypeName, dimension: TypeName } }
 impl UnitTable {
     pub fn product() -> UnitTable;
     pub fn units(&self) -> &[Unit];
     pub fn lookup(&self, symbol: &str) -> Option<&Unit>;
-    pub fn with_units(&self, declared: &[(&TypeName, &[UnitDecl])]) -> (UnitTable, Vec<UnitProblem>);   // S
+    pub fn with_units(&self, declared: &[(&TypeName, &[UnitDecl])]) -> (UnitTable, Vec<UnitProblem>);
     pub fn dimension_named(&self, word: &str) -> Option<Dimension>;
     pub fn dimension_name(&self, dimension: &Dimension) -> Option<&str>;
 }
 pub struct Quantity { pub value: Decimal, pub unit: Unit }
 pub enum QuantityError { DimensionMismatch { left: Dimension, right: Dimension }, Number(DecimalError),
-    TemperatureScales { left: String, right: String }, NotInThisStage }  // 끝 갈래는 골격에만 있다
+    TemperatureScales { left: String, right: String }, ToleranceBelowZero }
 pub enum QuantityParseError { Number(DecimalError), UnitMissing, UnitUnknown { symbol: String }, Trailing { at: usize } }
 impl Quantity {
     pub fn parse(text: &str, units: &UnitTable) -> Result<Quantity, QuantityParseError>;
@@ -93,7 +93,7 @@ impl Quantity {
 
 // 허용 오차, 정격, 주소 범위
 pub struct Tolerance { pub center: Quantity, pub tolerance: Quantity }
-impl Tolerance { pub fn bounds(&self) -> Result<(Quantity, Quantity), QuantityError>; }   // S
+impl Tolerance { pub fn bounds(&self) -> Result<(Quantity, Quantity), QuantityError>; }
 pub struct Rating { pub kind: Name, pub min: Option<Quantity>, pub max: Quantity }
 pub struct AddressRange { pub first: u64, pub last: u64 }                  // + Copy, Hash
 
@@ -172,14 +172,10 @@ impl TreeTable { pub fn get(&self, key: &str) -> Option<&TreeEntry>; }
 
 ### 2.1 넓힘의 골격과 모양 바뀜
 
-계약을 병합할 때의 넓힌 부분:
+계약을 병합할 때 넓힌 부분 가운데 `UnitTable::with_units`와 `Tolerance::bounds`는 "이 단계에 없음"(`UnitProblem::NotInThisStage`, `QuantityError::NotInThisStage`)을 돌려주는 골격이었고, `UnitTable::product()`는 1단계의 스물여섯 단위였고, `compare`, `convert`, `checked_add`, `checked_sub`는 온도 규칙을 보지 않았다. 나머지(새 타입과 새 갈래, `ScopeSeg`의 `as_text`와 `parse`, `Severity::Hint`의 철자, `dimension_named`, `dimension_name`, fixture `type_name`, `celsius`)는 그때부터 동작했다.
 
-| 동작한다(시험이 있다) | "이 단계에 없음"을 돌려준다 | S2-N1까지 1단계의 답이다 |
-|---|---|---|
-| 새 타입과 새 갈래(평범한 데이터). `ScopeSeg`의 `as_text`와 `parse`(8.3절). `Severity::Hint`의 철자(7절). `dimension_named`, `dimension_name`(4.5절). fixture `type_name`, `celsius`(13.1절) | `UnitTable::with_units` → 이 표 그대로와 `[UnitProblem::NotInThisStage]`. `Tolerance::bounds` → `Err(QuantityError::NotInThisStage)` | `UnitTable::product()`는 1단계의 스물여섯 단위다(1단계 시험이 그 표를 고정한다). `compare`, `convert`, `checked_add`, `checked_sub`는 온도 규칙(4.4절)을 아직 보지 않는다. 어느 표에도 온도 단위가 없으므로 손으로 만든 `Unit`으로만 거기에 닿는다 |
-
-- 구현 꾸러미 S2-N1이 4.1절의 넓힌 제품 표, 4.4절의 온도 규칙, 4.6절의 `with_units`, 4.7절의 `bounds`를 채우고 `NotInThisStage` 두 갈래를 없앤다. 1단계 표를 고정한 시험(`tests/unit/`의 `the_product_table_is_the_stage_1_table_in_its_order`, 그리고 `lookup_knows_only_the_listed_spellings`의 온도와 자료 줄)은 그때 넓힌 표의 시험으로 바꾼다.
-- 호출자는 `NotInThisStage`를 이름으로 가려 쓰지 않는다. `QuantityError`를 빠짐없이 가리는 하류의 `match`는 넓힘이 더한 두 갈래를 와일드카드 한 갈래로 받는다. 그래서 S2-N1이 스텁 갈래를 없애도 하류를 고칠 일이 없다.
+- 구현 꾸러미 S2-N1이 4.1절의 넓힌 제품 표, 4.4절의 온도 규칙, 4.6절의 `with_units`, 4.7절의 `bounds`를 채우고 `NotInThisStage` 두 갈래를 없앴다. `QuantityError`에는 4.7절의 `ToleranceBelowZero`를 더했다. 1단계 표를 고정한 시험(`tests/unit/`의 `the_product_table_is_the_stage_1_table_in_its_order`, 그리고 `lookup_knows_only_the_listed_spellings`의 온도와 자료 줄)은 넓힌 표의 시험으로 바뀌었다.
+- `QuantityError`를 빠짐없이 가리는 하류의 `match`는 넓힘이 더한 갈래를 와일드카드 한 갈래로 받는다. 그래서 S2-N1이 스텁 갈래를 없애고 `ToleranceBelowZero`를 더해도 하류를 고칠 일이 없었다.
 
 모양 바뀜(계획 W-3). `#[non_exhaustive]`인 열거(`Dimension`, `ValueType`, `Value`, `ScopeSeg`, `DiagnosticData`)의 새 갈래와 새 타입, 새 함수는 더하기일 뿐이다. 그 밖의 바뀜과 이 계약의 행이 고친 하류:
 
@@ -295,7 +291,7 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 - `Unit`은 철자 하나다. `factor`는 그 단위의 수에 곱하면 그 차원의 기준 단위의 수가 되는 값이다.
 - 철자는 ASCII이고 대소문자를 가린다. 하나하나 나열한다. 접두어를 규칙으로 곱하지 않는다: `Ms`, `MV`는 없다.
 
-제품 단위 표. `UnitTable::product()`가 주고, `units()`는 이 순서다. 2.1절대로 골격의 `product()`는 S2-N1까지 앞의 일곱 줄(스물여섯 단위)만 준다.
+제품 단위 표. `UnitTable::product()`가 주고, `units()`는 이 순서다.
 
 | 차원 | 철자 (`factor`의 mantissa, scale) | 기준 단위 |
 |---|---|---|
@@ -446,10 +442,12 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 1. 허용 오차의 차원이 중심의 차원과 같으면 절대값이다: t는 허용 오차를 중심의 단위로 `convert`한 수다(4.4절).
 2. 그렇지 않고 허용 오차의 차원이 `Ratio`이면 중심에 대한 비율이다: t는 중심의 수와 허용 오차의 `to_base`의 `checked_mul`이다(3.4절).
 3. 그 밖에는 `DimensionMismatch { left: 중심의 차원, right: 허용 오차의 차원 }`이다.
-4. 끝은 중심의 수에서 t를 `checked_sub`한 값과 `checked_add`한 값이다(3.4절의 자릿수). 그 계산과 1, 2번의 오류는 그대로 돌려준다(`Number(..)`, `TemperatureScales`).
+4. 허용 오차의 수가 0보다 작거나 t가 0보다 작으면 `ToleranceBelowZero`다. 절댓값을 취하지 않고 두 끝을 바꾸지 않는다. 그래서 결과의 아래 끝은 위 끝보다 크지 않다. t가 0이면 두 끝은 같다.
+5. 끝은 중심의 수에서 t를 `checked_sub`한 값과 `checked_add`한 값이다(3.4절의 자릿수). 그 계산과 1, 2번의 오류는 그대로 돌려준다(`Number(..)`, `TemperatureScales`).
 
+- 오류는 번호의 차례로 본다: t를 구하는 1~3번의 오류가 4번보다 먼저다(`12 V +- -1 A`는 `DimensionMismatch`다).
 - 중심도 비율이면 1번이 먼저다: `50 % +- 1 %`는 `49 %`부터 `51 %`까지다.
-- 허용 오차의 수가 0보다 작을 때의 답은 이 계약이 아직 정하지 않았다. S2-N1 전에 주도 세션이 정한다.
+- 0보다 작은 중심에 비율을 건 허용 오차(`-12 V +- 5 %`)는 t가 `-0.60 V`라 4번의 `ToleranceBelowZero`다. 이 답은 계약이 정하지 않았던 것이고, 두 끝의 순서를 지키려고 S2-N1이 골랐다(12절).
 
 | 식 | 결과 |
 |---|---|
@@ -460,6 +458,11 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 | `50 % +- 1 %` | (`49 %`, `51 %`) |
 | `12 V +- 1 A` | `DimensionMismatch { left: Voltage, right: Current }` |
 | `20 degC +- 1 K` | `TemperatureScales { left: "K", right: "degC" }`(1번의 `convert`가 허용 오차에서 중심의 단위로 간다) |
+| `1 min +- 1 s` | `Number(Inexact)` |
+| `12 V +- 0 V` | (`12 V`, `12 V`) |
+| `12 V +- -0.5 V`, `12 V +- -5 %`, `0 V +- -5 %` | `ToleranceBelowZero` |
+| `-12 V +- 5 %` | `ToleranceBelowZero` |
+| `-12 V +- 0.5 V` | (`-12.5 V`, `-11.5 V`) |
 
 ## 5. 이름과 타입 id
 
@@ -725,18 +728,16 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 - `Rating`의 `min`과 `max`가 `kind`의 차원이고 `min <= max`다. `AddressRange`의 `first <= last`다(6.1절).
 - `Value::Path`가 있는 파일을 가리키거나 풀린 경로다(6절).
 - `ScopeSeg`의 새 조각의 수가 무엇을 가리킨다(`step:0`, `call:0`, `iter:0`도 읽힌다).
-- 골격의 `product()`가 넓힌 표를 준다(2.1절).
 
 ## 12. 이 단계에 없는 것
 
 | 없는 것 | 어디서 오나 |
 |---|---|
-| 넓힌 제품 표, 온도 규칙, `with_units`와 `Tolerance::bounds`의 본문 | 구현 꾸러미 S2-N1(2.1절). 마지막 본문과 함께 `NotInThisStage` 두 갈래가 없어진다 |
 | 영점을 옮기는 온도 계산(`degC`와 `K` 사이의 변환과 비교) | 그것이 필요한 소비자가 생기면 계약 변경으로(결정 OD-42 (a)) |
 | 매니페스트의 `[[unit]]` | 아직 열려 있다(결정 OD-41 (a)). 2단계의 팩 단위는 타입 파일에서만 온다 |
 | 자료 차원(`Data`, `DataRate`)의 타입 낱말 | 정해진 것이 없다. 설계 6.8절에 없고, 필요해지면 계약 변경으로 더한다 |
 | 단위 기호 타입(`ValueType::Unit`)의 값의 모양 | 그 인자를 읽는 계약 22와 24가 정한다. `Value`는 `#[non_exhaustive]`라 더하기만 하면 된다 |
-| 허용 오차의 수가 0보다 작을 때의 `bounds`의 답 | 정해진 것이 없다(4.7절). S2-N1 전에 주도 세션이 정한다 |
+| 0보다 작은 중심에 비율을 건 허용 오차(`-12 V +- 5 %`)의 `bounds`의 답 | 정해진 것이 없다. S2-N1은 `ToleranceBelowZero`로 거절한다(4.7절). 주도 세션이 정한다 |
 | `Dimension`의 `as_str`과 `parse` | 오지 않는다. 차원의 낱말은 단위 표의 `dimension_named`와 `dimension_name`이 준다(4.5절) |
 | 오류 열거와 `UnitProblem`의 `Display`와 `std::error::Error` 구현 | 오지 않는다(2절). 사용자가 보는 글은 그것을 보이는 층이 가진다 |
 

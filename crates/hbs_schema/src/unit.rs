@@ -1,10 +1,11 @@
 //! Dimensions, units, the product unit table, pack unit declarations and quantities.
 
 use std::cmp::Ordering;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use crate::decimal::{Decimal, DecimalError, Exact};
-use crate::name::TypeName;
+use crate::name::{TypeName, is_identifier};
 use crate::time::Nanos;
 
 /// What a unit measures.
@@ -62,11 +63,12 @@ pub struct UnitTable {
     units: Vec<Unit>,
 }
 
-/// The product table of stage 1, in the order `UnitTable::units` gives it. Base units have
-/// the factor 1; the base of a ratio is the pure number. The temperature and data units of
-/// contract 14 widened are appended by its implementation package (S2-N1); until then a
-/// stage-1 test pins this table (plan W-1).
-const PRODUCT_UNITS: [(&str, Dimension, Decimal); 26] = [
+/// The product table, in the order `UnitTable::units` gives it: the twenty-six units of
+/// stage 1, then the temperature and data units of contract 14 widened. Base units have the
+/// factor 1; the base of a ratio is the pure number. A temperature has no base unit: `degC`
+/// and `K` have the factor 1 each, and their zero points differ, which no factor says (the
+/// temperature rule of [`Quantity::compare`]). `kB` and `MB` are 1000 times, not 1024 times.
+const PRODUCT_UNITS: [(&str, Dimension, Decimal); 35] = [
     ("uV", Dimension::Voltage, Decimal::constant(1, 6)),
     ("mV", Dimension::Voltage, Decimal::constant(1, 3)),
     ("V", Dimension::Voltage, Decimal::constant(1, 0)),
@@ -101,6 +103,15 @@ const PRODUCT_UNITS: [(&str, Dimension, Decimal); 26] = [
     ("h", Dimension::Duration, Decimal::constant(3600, 0)),
     ("%", Dimension::Ratio, Decimal::constant(1, 2)),
     ("ppm", Dimension::Ratio, Decimal::constant(1, 6)),
+    ("degC", Dimension::Temperature, Decimal::constant(1, 0)),
+    ("K", Dimension::Temperature, Decimal::constant(1, 0)),
+    ("bit", Dimension::Data, Decimal::constant(1, 0)),
+    ("byte", Dimension::Data, Decimal::constant(8, 0)),
+    ("kB", Dimension::Data, Decimal::constant(8000, 0)),
+    ("MB", Dimension::Data, Decimal::constant(8_000_000, 0)),
+    ("bps", Dimension::DataRate, Decimal::constant(1, 0)),
+    ("kbps", Dimension::DataRate, Decimal::constant(1000, 0)),
+    ("Mbps", Dimension::DataRate, Decimal::constant(1_000_000, 0)),
 ];
 
 /// One unit a pack declares, as the declaration writes it: the symbol, the dimension (a
@@ -144,8 +155,6 @@ pub enum UnitProblem {
     },
     /// A new pack dimension has no unit whose factor is one.
     BaseMissing { pack: TypeName, dimension: TypeName },
-    /// The stage stub (plan C-1): no declaration was looked at.
-    NotInThisStage,
 }
 
 impl UnitTable {
@@ -177,13 +186,98 @@ impl UnitTable {
     /// added is a problem of the list. A symbol or a pack dimension declared twice is left
     /// out for every pack that declares it, never added for one of them.
     ///
-    /// Stage stub (plan C-1): this table unchanged and the one problem
-    /// [`UnitProblem::NotInThisStage`].
+    /// The declarations are looked at in stages, and a declaration one stage leaves out takes
+    /// no part in the next:
+    ///
+    /// 1. each by itself: the symbol is a name, the factor is above zero, the dimension is a
+    ///    product dimension word or `<pack id>.<name>` of the declaring pack. The first
+    ///    problem a declaration has is its one problem;
+    /// 2. a symbol this table has, or that two or more declarations carry;
+    /// 3. a pack dimension this table has a unit of, or that two or more entries name;
+    /// 4. a new pack dimension without a unit whose factor is one.
+    ///
+    /// The rest is appended in the order given. The problems come by stage, and within a
+    /// stage in the order of their first declaration.
     pub fn with_units(
         &self,
-        _declared: &[(&TypeName, &[UnitDecl])],
+        declared: &[(&TypeName, &[UnitDecl])],
     ) -> (UnitTable, Vec<UnitProblem>) {
-        (self.clone(), vec![UnitProblem::NotInThisStage])
+        let mut problems = Vec::new();
+
+        let mut left = Vec::new();
+        for (entry, &(pack, declarations)) in declared.iter().enumerate() {
+            for declaration in declarations {
+                match declared_dimension(pack, declaration) {
+                    Ok(dimension) => left.push(Candidate {
+                        entry,
+                        pack,
+                        declaration,
+                        dimension,
+                    }),
+                    Err(problem) => problems.push(problem),
+                }
+            }
+        }
+
+        let mut taken = BTreeSet::new();
+        for (symbol, carriers) in grouped(&left, |candidate| {
+            Some(candidate.declaration.symbol.clone())
+        }) {
+            if carriers.len() > 1 || self.lookup(&symbol).is_some() {
+                problems.push(UnitProblem::SymbolTaken {
+                    packs: packs_of(&carriers),
+                    symbol: symbol.clone(),
+                });
+                taken.insert(symbol);
+            }
+        }
+        left.retain(|candidate| !taken.contains(&candidate.declaration.symbol));
+
+        let mut taken = BTreeSet::new();
+        for (dimension, carriers) in grouped(&left, Candidate::pack_dimension) {
+            let in_table = self
+                .units
+                .iter()
+                .any(|unit| matches!(&unit.dimension, Dimension::Pack(name) if *name == dimension));
+            let entries: BTreeSet<usize> =
+                carriers.iter().map(|candidate| candidate.entry).collect();
+            if in_table || entries.len() > 1 {
+                problems.push(UnitProblem::DimensionTaken {
+                    packs: packs_of(&carriers),
+                    dimension: dimension.clone(),
+                });
+                taken.insert(dimension);
+            }
+        }
+        left.retain(|candidate| !candidate.names_one_of(&taken));
+
+        let one = Decimal::constant(1, 0);
+        let mut baseless = BTreeSet::new();
+        for (dimension, carriers) in grouped(&left, Candidate::pack_dimension) {
+            let has_base = carriers
+                .iter()
+                .any(|candidate| candidate.declaration.factor.cmp_value(&one) == Ordering::Equal);
+            // After the stage before, one entry, and so one pack, names the dimension.
+            let Some(first) = carriers.first() else {
+                continue;
+            };
+            if !has_base {
+                problems.push(UnitProblem::BaseMissing {
+                    pack: first.pack.clone(),
+                    dimension: dimension.clone(),
+                });
+                baseless.insert(dimension);
+            }
+        }
+        left.retain(|candidate| !candidate.names_one_of(&baseless));
+
+        let mut units = self.units.clone();
+        units.extend(left.into_iter().map(|candidate| Unit {
+            symbol: candidate.declaration.symbol.clone(),
+            dimension: candidate.dimension,
+            factor: candidate.declaration.factor,
+        }));
+        (UnitTable { units }, problems)
     }
 
     /// The dimension a type word names: a product dimension word (`voltage`, `current`,
@@ -191,8 +285,8 @@ impl UnitTable {
     /// qualified name of a pack dimension this table has a unit of. `None` for every other
     /// text. Letter case counts.
     pub fn dimension_named(&self, word: &str) -> Option<Dimension> {
-        if let Some((_, dimension)) = DIMENSION_WORDS.iter().find(|(known, _)| *known == word) {
-            return Some(dimension.clone());
+        if let Some(dimension) = product_dimension(word) {
+            return Some(dimension);
         }
         self.units.iter().find_map(|unit| match &unit.dimension {
             Dimension::Pack(name) if name.as_str() == word => Some(unit.dimension.clone()),
@@ -212,6 +306,106 @@ impl UnitTable {
             _ => None,
         })
     }
+}
+
+/// The product dimension a word names (design 6.8), if it is one of the words.
+fn product_dimension(word: &str) -> Option<Dimension> {
+    DIMENSION_WORDS
+        .iter()
+        .find(|(known, _)| *known == word)
+        .map(|(_, dimension)| dimension.clone())
+}
+
+/// The dimension one declaration names, or the first problem the declaration has by itself:
+/// the symbol, then the factor, then the dimension.
+fn declared_dimension(pack: &TypeName, declaration: &UnitDecl) -> Result<Dimension, UnitProblem> {
+    let symbol = &declaration.symbol;
+    if !is_identifier(symbol) {
+        return Err(UnitProblem::SymbolInvalid {
+            pack: pack.clone(),
+            symbol: symbol.clone(),
+        });
+    }
+    if declaration.factor.mantissa() <= 0 {
+        return Err(UnitProblem::FactorNotPositive {
+            pack: pack.clone(),
+            symbol: symbol.clone(),
+        });
+    }
+    let text = declaration.dimension.as_str();
+    if let Some(dimension) = product_dimension(text) {
+        return Ok(dimension);
+    }
+    // A pack names only dimensions of its own name space: `<pack id>.<name>`.
+    let own = text
+        .strip_prefix(pack.as_str())
+        .and_then(|rest| rest.strip_prefix('.'))
+        .is_some_and(is_identifier);
+    match TypeName::new(text) {
+        Some(name) if own => Ok(Dimension::Pack(name)),
+        _ => Err(UnitProblem::DimensionUnknown {
+            pack: pack.clone(),
+            symbol: symbol.clone(),
+            dimension: declaration.dimension.clone(),
+        }),
+    }
+}
+
+/// A declaration no stage of [`UnitTable::with_units`] has left out yet: the entry of the
+/// input it came in, the pack that declares it, and the dimension it names.
+struct Candidate<'a> {
+    entry: usize,
+    pack: &'a TypeName,
+    declaration: &'a UnitDecl,
+    dimension: Dimension,
+}
+
+impl Candidate<'_> {
+    /// The qualified name of the pack dimension the declaration names, if it names one.
+    fn pack_dimension(&self) -> Option<TypeName> {
+        match &self.dimension {
+            Dimension::Pack(name) => Some(name.clone()),
+            _ => None,
+        }
+    }
+
+    fn names_one_of(&self, dimensions: &BTreeSet<TypeName>) -> bool {
+        matches!(&self.dimension, Dimension::Pack(name) if dimensions.contains(name))
+    }
+}
+
+/// The distinct keys of the candidates that have one, in the order of their first candidate,
+/// each with its candidates in order.
+fn grouped<'c, 'a, K: Ord + Clone>(
+    candidates: &'c [Candidate<'a>],
+    key: impl Fn(&Candidate<'a>) -> Option<K>,
+) -> Vec<(K, Vec<&'c Candidate<'a>>)> {
+    let mut place: BTreeMap<K, usize> = BTreeMap::new();
+    let mut groups: Vec<(K, Vec<&'c Candidate<'a>>)> = Vec::new();
+    for candidate in candidates {
+        let Some(key) = key(candidate) else {
+            continue;
+        };
+        match place.get(&key).and_then(|&at| groups.get_mut(at)) {
+            Some((_, members)) => members.push(candidate),
+            None => {
+                place.insert(key.clone(), groups.len());
+                groups.push((key, vec![candidate]));
+            }
+        }
+    }
+    groups
+}
+
+/// The packs of these candidates, in their order, each once.
+fn packs_of(candidates: &[&Candidate<'_>]) -> Vec<TypeName> {
+    let mut packs: Vec<TypeName> = Vec::new();
+    for candidate in candidates {
+        if !packs.contains(candidate.pack) {
+            packs.push(candidate.pack.clone());
+        }
+    }
+    packs
 }
 
 /// A number with a unit. There is no quantity without a unit.
@@ -235,8 +429,10 @@ pub enum QuantityError {
     /// factor cannot say, so they are not compared or converted. `left` is the symbol of the
     /// receiver.
     TemperatureScales { left: String, right: String },
-    /// The stage stub (plan C-1) of [`Tolerance::bounds`](crate::Tolerance::bounds).
-    NotInThisStage,
+    /// A tolerance below zero, as written or as an amount of the centre's unit
+    /// ([`Tolerance::bounds`](crate::Tolerance::bounds)). It is not taken as its absolute
+    /// value, and the ends are not swapped.
+    ToleranceBelowZero,
 }
 
 /// Why a text is not a quantity.
@@ -305,8 +501,13 @@ impl Quantity {
 
     /// The numeric order of two quantities of one dimension, by their numbers in the base
     /// unit. Two dimensions are an error, never an order.
+    ///
+    /// The temperature rule, here and in [`Quantity::convert`], [`Quantity::checked_add`] and
+    /// [`Quantity::checked_sub`]: two temperatures whose unit symbols differ are
+    /// [`QuantityError::TemperatureScales`], looked at after the dimensions. Two temperatures
+    /// of one symbol are calculated like any other dimension.
     pub fn compare(&self, other: &Quantity) -> Result<Ordering, QuantityError> {
-        self.same_dimension(&other.unit.dimension)?;
+        self.meets(&other.unit)?;
         Ok(self.to_base()?.cmp_value(&other.to_base()?))
     }
 
@@ -315,7 +516,7 @@ impl Quantity {
     /// below the scale of the value that holds it. A factor of zero in `to` is a division by
     /// zero.
     pub fn convert(&self, to: &Unit) -> Result<Quantity, QuantityError> {
-        self.same_dimension(&to.dimension)?;
+        self.meets(to)?;
         let (value, from, into) = (self.value, self.unit.factor, to.factor);
         // value * from / into = |v| * |f| / |t| * 10^-(scale v + scale f - scale t).
         let value = Exact {
@@ -384,11 +585,24 @@ impl Quantity {
             .map_err(|_| QuantityError::Number(DecimalError::Overflow))
     }
 
-    /// The number of `other` in the unit of `self`, after the dimension check that names the
-    /// dimension of `self` on the left.
+    /// The number of `other` in the unit of `self`, after the checks that name `self` on the
+    /// left.
     fn in_my_unit(&self, other: &Quantity) -> Result<Decimal, QuantityError> {
-        self.same_dimension(&other.unit.dimension)?;
+        self.meets(&other.unit)?;
         Ok(other.convert(&self.unit)?.value)
+    }
+
+    /// The checks before this quantity meets one in the unit `right`: one dimension, then,
+    /// for a temperature, one symbol.
+    fn meets(&self, right: &Unit) -> Result<(), QuantityError> {
+        self.same_dimension(&right.dimension)?;
+        if self.unit.dimension == Dimension::Temperature && self.unit.symbol != right.symbol {
+            return Err(QuantityError::TemperatureScales {
+                left: self.unit.symbol.clone(),
+                right: right.symbol.clone(),
+            });
+        }
+        Ok(())
     }
 
     fn same_dimension(&self, right: &Dimension) -> Result<(), QuantityError> {
@@ -408,65 +622,5 @@ impl Quantity {
 impl fmt::Display for Quantity {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{} {}", self.value, self.unit.symbol)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Decimal, Dimension, Unit, UnitTable};
-    use crate::name::TypeName;
-
-    fn pack_dimension(text: &str) -> Dimension {
-        match TypeName::new(text) {
-            Some(name) => Dimension::Pack(name),
-            None => panic!("`{text}` is no type name"),
-        }
-    }
-
-    fn unit(symbol: &str, dimension: Dimension, factor: Decimal) -> Unit {
-        Unit {
-            symbol: symbol.to_owned(),
-            dimension,
-            factor,
-        }
-    }
-
-    /// The product table with the units of two pack dimensions, `demo.speed` (two units) and
-    /// `demo.flow`. `with_units` is the stage stub (plan C-1), so no public call gives a table
-    /// with pack units yet; this module builds one from the private list.
-    fn with_pack_units() -> UnitTable {
-        let mut table = UnitTable::product();
-        let speed = pack_dimension("demo.speed");
-        table.units.extend([
-            unit("rpm", speed.clone(), Decimal::constant(1, 0)),
-            unit("lpm", pack_dimension("demo.flow"), Decimal::constant(1, 0)),
-            unit("krpm", speed, Decimal::constant(1000, 0)),
-        ]);
-        table
-    }
-
-    #[test]
-    fn a_pack_dimension_is_named_by_its_qualified_name_in_a_table_with_a_unit_of_it() {
-        // `hbs_schema.md` 4.5: the word of a pack dimension is its qualified name, read and
-        // given only when the table has a unit of that dimension.
-        let table = with_pack_units();
-        for word in ["demo.speed", "demo.flow"] {
-            let dimension = pack_dimension(word);
-            assert_eq!(
-                table.dimension_named(word),
-                Some(dimension.clone()),
-                "{word}"
-            );
-            assert_eq!(table.dimension_name(&dimension), Some(word), "{word}");
-        }
-        // A pack dimension the table has no unit of, another spelling of a known one, and
-        // the product words, which the pack units do not change.
-        for text in ["demo.torque", "speed", "Demo.speed", "demo.speed ", "rpm"] {
-            assert_eq!(table.dimension_named(text), None, "{text:?}");
-        }
-        assert_eq!(table.dimension_name(&pack_dimension("demo.torque")), None);
-        assert_eq!(table.dimension_named("voltage"), Some(Dimension::Voltage));
-        assert_eq!(table.dimension_name(&Dimension::Voltage), Some("voltage"));
-        assert_eq!(table.dimension_name(&Dimension::Data), None);
     }
 }

@@ -63,7 +63,9 @@ impl fmt::Display for TypeId {
     }
 }
 
-fn is_identifier(text: &str) -> bool {
+/// `[A-Za-z_][A-Za-z0-9_]*`: the shape of a name, of each part of a type name and of a unit
+/// symbol a pack declares.
+pub(crate) fn is_identifier(text: &str) -> bool {
     let mut bytes = text.bytes();
     let starts = bytes
         .next()
