@@ -70,10 +70,13 @@
   - 결정 24절의 7: `safe-word-unknown`은 `hbs_catalog`(16.11절, `safe.default`가 위치가 아님)와 계약 25(역할의 낱말이 타입의 위치가 아님)에서 쓰인다. `empty-window`와 같이 두 뜻을 가르는 법을 `hbs_plan.md`에 적는다.
   - S2-C2 검토 F15: `hbs_schema.md` 586행 근처의 "`hbs_wire`의 기록 줄 읽기는 … 넷만 받고 … `WrongType { field: "path" }`로 거절한다"는 행 d3 뒤로 사실이 아니다(읽기는 `ScopeSeg::parse`의 일곱 마디를 받는다). 고친다.
 - 행 h2: 결정 9절 행 b의 6(`boot.diag`의 세 줄, `path-needs-raw`, 6행의 `unresolved`).
-- 행 i1: `OpenedRole::ratings`는 `hbs_wire::device::ratings_from_wire`로 짓고 `groups`는 `Endpoint::groups`에서 온다.
-- 행 i2: 시뮬레이터는 `ratings_to_wire`로 열기 답의 `ratings`를 짓는다. `hbs_simhost/src/session.rs`의 `of_bundle_b`와 `handle`의 묶음 B 갈래, `tests/premises/`의 두 시험. `hbs_simhost/src/text.rs`의 낡은 주석과 `QuantityError` 와일드카드(위 h1과 같은 결정).
+- 행 i1:
+  - `OpenedRole::ratings`는 `hbs_wire::device::ratings_from_wire`로 짓고 `groups`는 `Endpoint::groups`에서 온다. 그 함수는 `Received<Vec<Rating>>`를 돌려준다. 그 `unknown_fields`는 본문의 모르는 멤버처럼 다룬다(29f). `ratings`의 꼴은 `{"items":[{kind, min?, max}]}`이고 정격이 없으면 `{}`다(`hbs_wire.md` 17.3, 결정 25절).
+  - 안전 동작이 아닌 동작이 만든 보유(`debugger.power_on`이 켠 대상 전원)를 범위 끝과 실행 끝에 내리는 규칙을 29d가 적거나, 3단계 안전 관문의 항목으로 이름 붙인다. 이름 없이 남기지 않는다(`hbs_catalog.md` 16.3, 결정 25절).
+- 행 i2: 시뮬레이터는 `ratings_to_wire`로 열기 답의 `ratings`를 짓는다(정격이 없는 쌍둥이는 `{}`). `hbs_simhost/src/session.rs`의 `of_bundle_b`와 `handle`의 묶음 B 갈래, `tests/premises/`의 두 시험. `hbs_simhost/src/text.rs`의 낡은 주석과 `QuantityError` 와일드카드(위 h1과 같은 결정).
 - 행 i3:
   - 29a의 `FLOW_SEND_SLOTS`(결정 9절 행 a의 6)를 29f가 적는다.
+  - 적재기는 `hbs_files::find_project`에 `..`가 없는 절대 경로를 넘긴다(거절은 `FindProjectError::NotAbsolute`, `ParentSegment`). `NotAbsolute`의 글은 "절대 경로가 아님"이다. 사슬 오류(`Cycle`, `TooDeep`, `NotText`)는 발췌와 함께 보인다(`hbs_files.md` 16.1, 결정 25절).
   - `hbs_cli.md` 8절에 행: `FoldError`의 두 메시지(`hbs: <기록>: 기록이 아니다: 범위가 64겹보다 깊은 줄(n <n>)`, `hbs: <기록>: 쓸 수 없음(이 단계에 없음): 이 단계가 접지 않는 줄(n <n>)`), `StoreError::NotInThisStage`와 `WireError::NotInThisStage`의 글.
   - 명령 없음의 글(`hbs: 명령이 없다. 이 단계의 명령은 run과 fmt다`)은 병합될 때마다 사실이어야 한다(결정 22절). 이 행이 명령을 더하면 그 글과 그것을 고정한 시험을 함께 맞춘다.
 - 행 j1:

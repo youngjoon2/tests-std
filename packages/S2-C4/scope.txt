@@ -1,0 +1,21 @@
+# S2-C4 stage-2 N contract change: parts carry file bytes, debugger@1 twin reset
+base BASE
+path crates/hbs_catalog/src/**
+path crates/hbs_catalog/tests/**
+path crates/hbs_files/src/**
+path crates/hbs_files/tests/**
+path fixtures/s2/packs/std/**
+path fixtures/s2/digests/std.txt
+path fixtures/s2/digests/registry.txt
+path fixtures/s2/digests/demo.txt
+path docs/interfaces/hbs_catalog.md
+path docs/interfaces/hbs_files.md
+path docs/interfaces/hbs_sim.md
+path docs/interfaces/demo-pack.md
+crate hbs_catalog
+crate hbs_files
+crate hbs_plan
+crate hbs_sim
+crate hbs_engine
+crate hbs_simhost
+crate hbs_cli

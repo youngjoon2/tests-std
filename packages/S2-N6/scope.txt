@@ -1,5 +1,5 @@
 # S2-N6 stage-2 wave 2a: hbs_catalog
-base BASE
+base 78149aa84272118829d86ef6c2a324c22ab2e085
 path crates/hbs_catalog/src/*.rs
 path crates/hbs_catalog/tests/**
 path docs/interfaces/hbs_catalog.md

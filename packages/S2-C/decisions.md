@@ -228,3 +228,26 @@ The review (`S2-C2\review.md`, 수정 필요 at `55512b0`; six row-sliced review
   - 9: where `with_units` problems of a record's header go (store, `read_run`): the S2-C3 29c unit decides it with the text-carrying value (decision 23 item 3).
   - 10: the arithmetic of `MAX_SCOPE_DEPTH` against nested group calls (about 15 + 8 × 15 scopes; the compile-time assertion of row f compares other quantities) goes with decision 23 item 5 to S2-C3's 29c unit.
   - 11: S2-C3's scope holds `hbs_record.md`; row j1 keeps section 16 true when it amends a scenario text.
+
+## 25. S2-C2 fix round (2026-11-21)
+
+The fix commit `33dbc98` on `pkg/S2-C2m` (five unit agents and a closer, 56 paths) was read by the lead (no re-review) and passes the core gate with main's copy. Every accepted defect is fixed, none disputed. Accepted, with these readings:
+
+- **F32** the `ratings` object keeps its frozen stage-1 shape (an object, `"ratings":{}` in the frozen transcripts) and holds the elements `{kind, min?, max}` under the member `items`; an empty `items` is refused, two elements of one kind too. `ratings_from_wire` answers `Received<Vec<Rating>>`.
+- **F6** the one W-1 exception left is `encode(decode(x))` of a received `Invoke` with non-standard escapes (it now gives the received bytes back); no product path re-encodes a received `Invoke`. `hbs_wire.md` 17.5 names it.
+- **F33** `find_project` also refuses an absolute path with a `..` segment (`ParentSegment`): the walk would leave the folders that hold the file on disk.
+- **F1** the content errors carry place, range and excerpt; `DiscoveryProblem::FolderName` is gone (the manifest decoder already reports `name-mismatch` on the `id` value, so one fault showed twice) and with it `PlaceProblem::FolderName`. The load problems of `hbs_catalog` (`PartProblem::NotToml`, `Manifest`, `Findings`) carry no excerpt because a part holds no file bytes (`hbs_files.md` 16.1, last row). **Decided (request 3): way (a)**: the parts carry the bytes of their manifest and type files, so a load problem shows its excerpt (annex B D-2.3, ACC-2.3). It is a contract change of `hbs_catalog` and `hbs_files`; it goes into **S2-C4** with the `reset` entry (section 23 item 9), cut after S2-N6 merges and merged before S2-N8 starts.
+- **F2** `debugger.power_on` takes a `voltage` argument bound to the limit kind `voltage`, so the role's `feeds` rail checks it (design 3). The hold it makes is not released at scope end or run end: no safe position sends `power_off` and the type has `leave`. `hbs_catalog.md` 16.3 names the exception. **Decided (request 4):** S2-C3 row i1 (contract 29d) states the rule that lowers target power turned on by a non-safe action at scope end and run end, or names it as an item of the stage-3 safety gate; it may not stay unnamed.
+- **F10** `supply.clear_trip` and `relay.pulse` join their pairs (`output`, `contact`): they make holds the role's safe action releases.
+- **F9** a new finding kind `chain-empty` (error, structure) for `resolve_profile(&[])`.
+- **F30** the demo's level `expect` in a window gets `for 200 ms`; the scenario passes the static checks without a warning (decided against contract 25's text by reading; row h1's plan fixture is the final answer).
+- Request 1: the lead adds `items`, `min`, `max` (with the keys of section 23 item 17) to `wire-keys.txt` after the merge.
+- Request 5 (inputs to S2-C3 rows i1, i2, i3) is written into the S2-C3 brief. Request 6 (`hbs_sim.md` 26's test list) is left to S2-N15. Request 7 (what a second change of `debugger.type.toml` drags along) goes to the S2-C4 brief.
+
+## 26. S2-C2 merge: the full gate breaks one G crate (2026-11-21)
+
+The fix head `33dbc98` merged into main as `e667866`; with the registry and `wire-keys.txt` commit `78149aa` (twenty keys of bundle B and record part B; the scans stage passed with 107 key names) the full gate fails at clippy: `crates/hbs_workspace/src/settings.rs:527` matches `TomlError::Syntax { range, detail }`, and row d1 added `excerpt` to that variant. No core gate of S2-C2 builds a G crate, and the trial merge in `n2` ran the N crates only. It is the only use of the widened `hbs_files` surface in the G crates.
+
+- **S2-C2f** (G lane, `g1`, scope `crates/hbs_workspace/src/*.rs` with the four G readers as `crate` entries) makes the smallest change; main is not pushed until it merges and the full gate passes.
+- **Order.** lead.md 10 holds the next wave until the full gate passes. Here the break is one pattern in one G crate, and no N package builds a G crate: S2-N6, S2-N7 and S2-C3 start now on `78149aa` (their core gates build N crates only, which the trial merge's core gate passed). S2-CGb2 (`hbs_workspace`) waits for S2-C2f. If the full gate after S2-C2f shows another failure, the N packages are held where they stand.
+- Lesson for later contract packages that widen an N surface the G crates read (`hbs_files`, `hbs_text`, `hbs_schema`, `hbs_script`, `hbs_catalog`): their scope lists the G readers as `crate` entries, or the lead runs the full gate on the trial merge before the merge.
