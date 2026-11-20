@@ -6,27 +6,30 @@
 //! start at `tab_base`. The event tests of this page belong in a `#[cfg(test)]` module of
 //! this file; `main.rs` draws every page at three font sizes in both themes.
 
-use gpui::{AnyView, App, Context, Entity, Window, div, prelude::*};
-use hbs_ui::UiAppearance;
+use gpui::{AnyView, App, Entity, Window, prelude::*};
+use hbs_ui::{UiAppearance, picker::Picker};
 
 pub(crate) const TITLE: &str = "고르기 목록";
 
+// Contract 46 skeleton: the page shows the picker, which draws the text of
+// `PickerError::NotInThisStage` until package S1-G1b fills the picker and this page (the
+// invented command titles, filtered with `match_label`). The stage-end check finds the
+// marker in this comment while the skeleton is left.
 pub(crate) fn build(
-    _appearance: Entity<UiAppearance>,
-    _tab_base: isize,
-    _window: &mut Window,
+    appearance: Entity<UiAppearance>,
+    tab_base: isize,
+    window: &mut Window,
     cx: &mut App,
 ) -> AnyView {
-    cx.new(|_| Placeholder).into()
-}
-
-// Placeholder of row 0 of the contract package. Row 1b replaces it with the picker,
-// which draws the text of `PickerError::NotInThisStage` until package S1-G1b fills it.
-// The stage-end check finds the marker in this comment while the placeholder is left.
-struct Placeholder;
-
-impl Render for Placeholder {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().child("이 단계에 없음")
-    }
+    cx.new(|cx| {
+        Picker::new(
+            appearance,
+            "견본 명령 찾기",
+            "일치하는 견본 명령 없음",
+            tab_base,
+            window,
+            cx,
+        )
+    })
+    .into()
 }
