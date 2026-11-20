@@ -471,7 +471,7 @@ impl Navigator {
 
 // 앱 폴더와 설정 읽기(27.7)
 pub struct AppFolders { pub roaming: Arc<Path>, pub local: Arc<Path> }
-#[non_exhaustive] pub enum FolderError { Unavailable { os_code: i32 }, NoCall }   // NoCall은 S2-G3b(27.27)
+#[non_exhaustive] pub enum FolderError { Unavailable { folder: KnownFolder, os_code: i32, message: String }, NoCall }   // folder, message, NoCall은 S2-G3b(27.27)
 pub const SETTINGS_FILE: &str = "settings.toml";
 pub const SETTINGS_MAX_BYTES: usize = 1 << 20;                  // [출발점]
 pub enum SettingKey { ClaudePath, CodexNodePath, CodexEntryPath, CopilotPath, ThemeMode, UiFontSize, ContentFontSize, CodexCliPath } // + Copy, Hash
@@ -1108,7 +1108,11 @@ impl UiStateStore {
 
 ```rust
 // 앱 자리(1)
-#[non_exhaustive] pub enum FolderError { Unavailable { os_code: i32 }, NoCall }      // NoCall을 더했다
+pub use hbs_files::KnownFolder;                                                     // + Copy, Hash. 넘겨준 값(27.15와 같다)
+#[non_exhaustive] pub enum FolderError {
+    Unavailable { folder: KnownFolder, os_code: i32, message: String },             // folder와 message를 더했다(결정 22절)
+    NoCall,                                                                          // 더했다
+}
 #[non_exhaustive] pub struct AppPlaces { pub folders: Result<AppFolders, FolderError>, pub product_packs: Arc<Path> }
 pub fn app_places(executable: &Path) -> AppPlaces;
 
@@ -1119,7 +1123,7 @@ impl Settings { pub fn write_failure(&self, key: SettingKey) -> Option<&Settings
 
 값 타입은 `Clone, Debug, PartialEq, Eq`다. `Display`는 없다(10절 1번).
 
-1. **앱 자리(`app_places`).** `hbs_files::app_places(executable)`(`hbs_files.md` 30절)를 넘겨준다. 이 크레이트는 아는 폴더를 부르지 않는다(OD-43 (a)). `folders`는 그 함수의 로밍과 로컬 `hbstudio` 폴더 그대로이고, `product_packs`는 실행 파일 옆의 `packs` 그대로다. 실패한 호출 `Call { code, .. }`은 `Unavailable { os_code: code }`이고, 그 호출이 없는 시스템(`NoCall`)은 `FolderError::NoCall`이다. 물은 폴더와 시스템의 글은 싣지 않는다(읽기 2). 아무것도 만들지 않고 시작할 때 한 번 부른다. 사용자 팩 자리는 주지 않는다(OD-62 (a)). `AppPlaces`는 `#[non_exhaustive]`라서 뒤의 행이 자리를 더해도 읽는 쪽이 깨지지 않는다(계획 G-14). 그 경로는 이 PC의 사용자 경로다: 시험은 꼴만 보고 경로를 출력하거나 남기지 않는다.
+1. **앱 자리(`app_places`).** `hbs_files::app_places(executable)`(`hbs_files.md` 30절)를 넘겨준다. 이 크레이트는 아는 폴더를 부르지 않는다(OD-43 (a)). `folders`는 그 함수의 로밍과 로컬 `hbstudio` 폴더 그대로이고, `product_packs`는 실행 파일 옆의 `packs` 그대로다. 실패한 호출 `Call { folder, code, detail }`은 `Unavailable { folder, os_code: code, message: detail }`이다: 물은 폴더(`KnownFolder`, `hbs_files`의 것을 넘겨준다), 호출의 결과 코드(`HRESULT`), 그 코드에 대한 시스템의 글이다(결정 22절. 글은 `IoFailure::message`처럼 계약이 아니다). 그 호출이 없는 시스템(`NoCall`)은 `FolderError::NoCall`이다(그 시스템에서는 어느 폴더도 물을 수 없으므로 폴더는 싣지 않는다). 보이는 글은 설정 창(`no_folder_text`, S2-G6)과 조립(`app_folders_text`, S2-G7)이 더한다(읽기 2). 아무것도 만들지 않고 시작할 때 한 번 부른다. 사용자 팩 자리는 주지 않는다(OD-62 (a)). `AppPlaces`는 `#[non_exhaustive]`라서 뒤의 행이 자리를 더해도 읽는 쪽이 깨지지 않는다(계획 G-14). 그 경로는 이 PC의 사용자 경로다: 시험은 꼴만 보고 경로를 출력하거나 남기지 않는다.
 2. **앱 폴더는 쓰는 쪽이 만든다.** 설정 쓰기(27.20)와 UI 상태 저장(27.8의 5)은 임시 파일을 만들기 바로 앞에서, 자기 폴더(로밍이나 로컬의 `hbstudio`)가 없으면 그 한 단계만 만든다. 부모는 만들지 않는다. 그 자리에 무엇이 이미 있으면 그대로 두고, 그것이 폴더가 아니면 임시 파일이 실패한다. 만들지 못하면 그 쓰기의 임시 파일 걸음(`SaveStep::WriteTemporary`)의 실패이고 시스템의 글을 싣는다(`leftover`는 `None`): 설정은 `No(Io(..))`와 `write_failure`, UI 상태는 `SaveFailed(Io(..))`와 `write_failure`다. 시작(`new`)과 읽기(`reload`, `load`)는 아무것도 만들지 않는다.
 3. **설정 쓰기의 둘째 원인(`write_failure`).** 키마다다. `snapshot().stored[k]`가 `No(WriteRefusal::Io(failure))`일 때, 그때만 `Some(SettingsWriteFailure { step, failure, leftover })`이고 `failure`는 그 값이다. `step`은 실패한 걸음이다: `Compare`(파일을 읽지 못함), `WriteTemporary`(폴더나 임시 파일), `Replace`. `leftover`는 지우지 못한 임시 파일과 그 까닭이고, 지웠거나 만든 적이 없으면 `None`이다. 그 스냅샷을 내는 갱신에서 놓이므로 사건을 받는 구독자가 처리 안에서 읽으면 그 답의 것이다(27.22의 4와 같다). 그 키의 새 호출, 그 키의 성공한 쓰기, 다시 읽기가 지운다. `WriteRefusal::Io(IoFailure)`는 그대로라서 설정 창의 `refusal_text`는 바뀌지 않았다. 화면은 S2-G6이 보인다. `leftover: Some`은 시험하지 않는다(27.3의 5와 같은 까닭).
 4. **`set_cases()`의 규칙 (a)와 (b).** 셋을 더했다: 빈 파일에 넣기(`ui_font_size = 14`와 LF), 줄바꿈이 하나도 없는 문서의 마지막 줄 뒤에 넣기(문서의 줄바꿈 LF를 먼저 쓰고 새 줄에는 줄바꿈이 없다), CRLF 문서의 줄바꿈 없는 마지막 줄 뒤에 넣기(CRLF를 먼저 쓴다). 바이트는 `hbs_files.md` 21절의 규칙에서 손으로 썼다. `fixture/contract27a2.rs`의 작은 모형이 두 규칙을 더했다. 그 시험의 "CRLF 문서에 맨 LF가 생기지 않음"은 CRLF가 든 글에만 적용하고, "끝 줄바꿈이 그대로임"은 빈 파일을 뺀다(규칙 (a)는 LF 하나로 끝난다).
@@ -1135,13 +1139,13 @@ impl Settings { pub fn write_failure(&self, key: SettingKey) -> Option<&Settings
 | 줄 옮기기, 줄 길이, 버퍼 거절 | `documents.rs`, `disk.rs`(`read_document`), `errors.rs` | `lines`(`moves`, `limit`) |
 | `set_cases()`의 (a), (b) | `fixtures/settings_write.rs` | `fixture/contract27a2.rs` |
 
-- **바뀐 기존 시험**(계약 변경이 바꾼 자리). `surface/contract27a2/ui_state.rs`의 `a_failed_write_has_its_step_and_leftover`: 실패의 수단이 "로컬 폴더를 지움"에서 "부모가 없는 로컬 폴더"로 바뀌었다(2). `fixture/contract27a2.rs`: 모형에 규칙 (a), (b)와 그 사례의 검사를 더했다(4). `tests/hbs_workspace.rs`: 모듈 `places`와 머리 주석. 행 a, S2-G3, 행 a2의 다른 시험은 고치지 않은 채 통과한다.
+- **바뀐 기존 시험**(계약 변경이 바꾼 자리). `surface/contract27a2/ui_state.rs`의 `a_failed_write_has_its_step_and_leftover`: 실패의 수단이 "로컬 폴더를 지움"에서 "부모가 없는 로컬 폴더"로 바뀌었다(2). `fixture/contract27a2.rs`: 모형에 규칙 (a), (b)와 그 사례의 검사를 더했다(4). `tests/hbs_workspace.rs`: 모듈 `places`와 머리 주석. `FolderError::Unavailable`을 짓는 시험은 새 칸 둘(`folder`, `message`)을 더한다(결정 22절): `surface/contract27/settings.rs`(그리고 `KnownFolder`가 `Copy`, `Hash`임), `settings_write/refusals.rs`, `places`, `settings`, `ui_state`. 행 a, S2-G3, 행 a2의 다른 시험은 고치지 않은 채 통과한다.
 - **매니페스트와 lock**은 바꾸지 않았다.
 
 **읽기**(이 꾸러미가 정했다. 주도 세션이 받아들이거나 고친다).
 
 1. 앱 폴더를 만드는 일은 임시 파일 걸음(`WriteTemporary`)이다. `SaveStep`에 갈래를 더하면 그것을 빠짐없이 짜 맞추는 쪽이 깨진다.
-2. `FolderError`는 실패한 호출의 코드만 싣는다. 물은 폴더와 시스템의 글까지 보이려면 `FolderError`와 그것을 짜 맞추는 글 함수 둘(`hbs_view_settings::no_folder_text`, `hbstudio::app_folders_text`)이 함께 바뀌어야 한다.
+2. `FolderError::Unavailable`은 실패한 호출의 물은 폴더, 코드, 시스템의 글을 싣는다(결정 22절이 이 꾸러미의 첫 읽기 "코드만 싣는다"를 고쳤다). 그것을 짜 맞추는 글 함수 둘(`hbs_view_settings::no_folder_text`, `hbstudio::app_folders_text`)은 컴파일에 필요한 만큼만 맞췄다(`Unavailable { os_code, .. }`): 지금도 코드만 보이고, 폴더와 글을 보이는 것은 S2-G6과 S2-G7의 몫이다. 폴더의 값은 `hbs_files::KnownFolder`를 넘겨준 것이다(뷰는 `hbs_files`에 의존할 수 없다, 27.15).
 3. 설정의 읽기와 쓰기는 한 줄에 서서 부른 차례로 하나씩 돈다. 비교가 디스크의 바뀜을 찾으면 그 쓰기와, 다음 읽기 앞에서 기다리던 쓰기가 `No(ChangedOnDisk)`이고 `changed_on_disk`가 참이 된다. 그 읽기 뒤에 부른 쓰기는 그 읽기가 읽은 바이트에 쓴다(27.20의 4.2는 "기다리던 모든 쓰기"라고 적었다).
 4. `changed_on_disk` 뒤에 차례가 온 쓰기는 다시 읽기 전까지 파일을 읽지도 쓰지도 않고 `No(ChangedOnDisk)`다(`ux.md` 11절: 다시 읽기 전에는 아무것도 쓰지 않는다). 쓸 수 없는 파일을 찾은 읽기 뒤에 차례가 온 쓰기도 그렇다. 그때 `changed_on_disk`는 거짓으로 남는다: 스냅샷이 디스크의 것이다.
 5. 쓰기가 기다리는 동안 놓이는 읽기의 스냅샷은 기다리는 쓰기의 값과 `Writing`을 보인다(27.20의 2). 그 값이 경로이면 그 읽기가 다시 묻는다. 경로의 물음은 키마다 번호를 갖고, 읽기가 시작하면 그 앞의 물음의 답은 놓이지 않는다.

@@ -8,8 +8,9 @@ use std::sync::Arc;
 use gpui::{AppContext, TestAppContext};
 use hbs_workspace::fixtures::{SETTINGS_SYNTAX_ERROR, SetChange};
 use hbs_workspace::{
-    FolderError, PatchError, SETTINGS_MAX_BYTES, SettingFault, SettingKey, SettingValue, Settings,
-    SettingsError, SettingsEvent, SettingsFile, Stored, ThemeModeSetting, WriteRefusal,
+    FolderError, KnownFolder, PatchError, SETTINGS_MAX_BYTES, SettingFault, SettingKey,
+    SettingValue, Settings, SettingsError, SettingsEvent, SettingsFile, Stored, ThemeModeSetting,
+    WriteRefusal,
 };
 
 use super::{call, now, started, text_of, write_settings};
@@ -151,7 +152,12 @@ fn a_file_that_cannot_be_used_is_not_written(cx: &mut TestAppContext) {
         scratch.finish();
     }
 
-    let without = cx.new(|cx| Settings::new(Err(FolderError::Unavailable { os_code: -1 }), cx));
+    let no_folder = FolderError::Unavailable {
+        folder: KnownFolder::RoamingAppData,
+        os_code: -1,
+        message: "EXAMPLE".to_owned(),
+    };
+    let without = cx.new(|cx| Settings::new(Err(no_folder), cx));
     for change in [px(18), SetChange::Reset] {
         assert_eq!(
             call(&without, SettingKey::UiFontSize, &change, cx),

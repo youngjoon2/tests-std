@@ -46,8 +46,9 @@ pub use folders::{AppFolders, AppPlaces, FolderError, app_places};
 /// Values of `hbs_files` that this crate's surface carries, passed on so that a view can name
 /// them (a view does not depend on `hbs_files`, `layers.json`): the kind of a project file
 /// (`ProjectSnapshot::kind`), the excerpt of a broken settings file (`BrokenFile::excerpt`)
-/// and the refusal of a range patch (`WriteRefusal::Patch`). Contract 27 row a2.
-pub use hbs_files::{Excerpt, FileKind, PatchError};
+/// and the refusal of a range patch (`WriteRefusal::Patch`), contract 27 row a2; the known
+/// folder a failed call asked for (`FolderError::Unavailable`), package S2-G3b.
+pub use hbs_files::{Excerpt, FileKind, KnownFolder, PatchError};
 pub use ids::{CreateRequest, DocumentId, OpenRequest};
 pub use navigator::{NavRequest, NavTarget, Navigator, NavigatorEvent, SelectionSnapshot, ViewTag};
 pub use project::{

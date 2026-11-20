@@ -14,9 +14,9 @@ use std::sync::Arc;
 
 use gpui::{AppContext, TestAppContext};
 use hbs_workspace::{
-    AppFolders, AppPlaces, FolderError, SETTINGS_FILE, SaveStep, SettingKey, SettingValue,
-    Settings, SettingsFile, SettingsWriteFailure, Stored, UI_STATE_FILE, UiState, UiStateEvent,
-    UiStateLoad, UiStateSaveFailure, UiStateStore, WriteRefusal, app_places,
+    AppFolders, AppPlaces, FolderError, KnownFolder, SETTINGS_FILE, SaveStep, SettingKey,
+    SettingValue, Settings, SettingsFile, SettingsWriteFailure, Stored, UI_STATE_FILE, UiState,
+    UiStateEvent, UiStateLoad, UiStateSaveFailure, UiStateStore, WriteRefusal, app_places,
 };
 
 use crate::support::{Recorder, Scratch};
@@ -203,11 +203,16 @@ fn the_ui_state_save_makes_its_folder(cx: &mut TestAppContext) {
 }
 
 /// Without app folders nothing is read, written or made: the values a missing known folder
-/// gives (`FolderError`) reach the services as they are.
+/// gives (`FolderError`, with the folder asked for and the system's text) reach the services
+/// as they are.
 #[gpui::test]
 fn without_folders_nothing_is_made(cx: &mut TestAppContext) {
     for error in [
-        FolderError::Unavailable { os_code: -1 },
+        FolderError::Unavailable {
+            folder: KnownFolder::LocalAppData,
+            os_code: -1,
+            message: "EXAMPLE 시스템의 글".to_owned(),
+        },
         FolderError::NoCall,
     ] {
         let settings = cx.new(|cx| Settings::new(Err(error.clone()), cx));

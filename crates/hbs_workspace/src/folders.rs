@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use hbs_files::AppFolderError;
+use hbs_files::{AppFolderError, KnownFolder};
 
 /// The roaming and the local `hbstudio\` folder. A plain value: the assembly passes what the
 /// known-folder call of `hbs_files` gave ([`app_places`]), tests pass scratch folders. The
@@ -22,8 +22,15 @@ pub struct AppFolders {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum FolderError {
-    /// The known-folder call failed with this system code (an `HRESULT`).
-    Unavailable { os_code: i32 },
+    /// The known-folder call for `folder` failed: its result code (an `HRESULT`) and the
+    /// system's text for that code, as the system gives it (not a contract). The values of
+    /// `hbs_files::AppFolderError::Call`; `folder` and `message` were added by package S2-G3b
+    /// (S2-CG decisions 22, `hbs_workspace.md` 27.27).
+    Unavailable {
+        folder: KnownFolder,
+        os_code: i32,
+        message: String,
+    },
     /// This system has no known-folder call: it is not Windows (`quality-rules.md` WU-8).
     /// Contract change of package S2-G3b (`hbs_workspace.md` 27.27).
     NoCall,
@@ -53,8 +60,7 @@ pub fn app_places(executable: &Path) -> AppPlaces {
 }
 
 /// The value of this crate for the places `hbs_files` gave. A failed known-folder call keeps
-/// its system code; which folder was asked for and the system's text for the code are not
-/// carried (`FolderError` has no room for them, 27.27).
+/// the folder it asked for, its system code and the system's text for the code (27.27).
 fn places_of(places: hbs_files::AppPlaces) -> AppPlaces {
     AppPlaces {
         folders: places
@@ -64,7 +70,15 @@ fn places_of(places: hbs_files::AppPlaces) -> AppPlaces {
                 local: Arc::from(folders.local),
             })
             .map_err(|error| match error {
-                AppFolderError::Call { code, .. } => FolderError::Unavailable { os_code: code },
+                AppFolderError::Call {
+                    folder,
+                    code,
+                    detail,
+                } => FolderError::Unavailable {
+                    folder,
+                    os_code: code,
+                    message: detail,
+                },
                 AppFolderError::NoCall { .. } => FolderError::NoCall,
             }),
         product_packs: Arc::from(places.product_packs),
@@ -108,20 +122,26 @@ mod tests {
         );
     }
 
-    /// A failed call keeps its code, whichever folder failed; a system without the call is
-    /// `NoCall`. The product pack place is there in both cases.
+    /// A failed call keeps the folder it asked for, its code and the system's text, for either
+    /// folder; a system without the call is `NoCall`. The product pack place is there in both
+    /// cases.
     #[test]
-    fn a_failed_call_keeps_its_code() {
-        for folder in [KnownFolder::RoamingAppData, KnownFolder::LocalAppData] {
+    fn a_failed_call_keeps_its_folder_code_and_text() {
+        for (folder, detail) in [
+            (KnownFolder::RoamingAppData, "EXAMPLE 로밍 폴더의 글"),
+            (KnownFolder::LocalAppData, "EXAMPLE 로컬 폴더의 글"),
+        ] {
             let passed = places_of(places(Err(AppFolderError::Call {
                 folder,
                 code: -2_147_024_894,
-                detail: "EXAMPLE".to_owned(),
+                detail: detail.to_owned(),
             })));
             assert_eq!(
                 passed.folders,
                 Err(FolderError::Unavailable {
-                    os_code: -2_147_024_894
+                    folder,
+                    os_code: -2_147_024_894,
+                    message: detail.to_owned(),
                 })
             );
             assert_eq!(
