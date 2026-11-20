@@ -46,6 +46,9 @@ pub enum TabSelectCause {
 pub struct TabSelected {
     pub index: usize,
     pub cause: TabSelectCause,
+    /// Contract 28: `false` for a pointer press on the tab that was selected already
+    /// (`hbs_ui.md` 28.11); every other event is a change of the selection.
+    pub changed: bool,
 }
 
 /// One tab. [`TabBar::new`] and [`TabBar::set_tabs`] make items that are neither dirty nor
@@ -312,7 +315,11 @@ impl TabBar {
             window.focus(&self.focus, cx);
         }
         if changed {
-            cx.emit(TabSelected { index, cause });
+            cx.emit(TabSelected {
+                index,
+                cause,
+                changed: true,
+            });
         }
         cx.notify();
         Ok(())

@@ -198,7 +198,8 @@ fn a_press_on_the_close_mark_asks_to_close_and_selects_nothing(cx: &mut TestAppC
         f.selections.take(),
         [TabSelected {
             index: 2,
-            cause: TabSelectCause::Pointer
+            cause: TabSelectCause::Pointer,
+            changed: true,
         }]
     );
     assert!(f.closes.take().is_empty());
@@ -302,7 +303,8 @@ fn paging_through_marked_tabs_keeps_the_focus_on_the_paging_control(cx: &mut Tes
         f.selections.take(),
         [TabSelected {
             index: 4,
-            cause: TabSelectCause::Paging
+            cause: TabSelectCause::Paging,
+            changed: true,
         }]
     );
     let strip = f.harness.read(|bar, _| bar.focus_handle());
@@ -312,7 +314,8 @@ fn paging_through_marked_tabs_keeps_the_focus_on_the_paging_control(cx: &mut Tes
         f.selections.take(),
         [TabSelected {
             index: 8,
-            cause: TabSelectCause::Paging
+            cause: TabSelectCause::Paging,
+            changed: true,
         }]
     );
     assert_eq!(f.harness.read(|bar, _| bar.visible_range()), 8..12);

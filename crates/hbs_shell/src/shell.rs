@@ -326,7 +326,11 @@ impl Shell {
                         // cause focus stays where the strip put it: on the strip, or on its
                         // paging control for `Paging` (`hbs_shell.md` 46.4). The center strip
                         // reads the cause in `center_selected`.
-                        let TabSelected { index, cause: _ } = *event;
+                        let TabSelected {
+                            index,
+                            cause: _,
+                            changed: _,
+                        } = *event;
                         if let Some(panel) = this.panels[i].get(index) {
                             let id = panel.id.to_string();
                             // A hidden old panel must not retain a focused descendant.

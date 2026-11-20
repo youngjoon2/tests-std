@@ -542,7 +542,13 @@ fn a_selection_names_its_cause_and_paging_keeps_its_focus(cx: &mut TestAppContex
     let bar = harness.part.clone();
     let events = harness.record::<TabBar, TabSelected>(&bar);
     let strip_focus = harness.read(|bar, _| bar.focus_handle());
-    let selected = |index, cause| [TabSelected { index, cause }];
+    let selected = |index, cause| {
+        [TabSelected {
+            index,
+            cause,
+            changed: true,
+        }]
+    };
 
     let second = harness.read(|bar, _| bar.frame().tabs[1].bounds);
     harness.click(second.center(), Modifiers::none());

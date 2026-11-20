@@ -27,11 +27,15 @@
 //!    the clipboard text is `case.clipboard`; and the events the editor emitted since step 1,
 //!    filtered by kind, equal `case.rejected` (`Rejected`), `case.finds` (`FindRequested`) and
 //!    `case.replaces` (`ReplaceRequested`), in order.
+//!
+//! Contract 28 (S2-CGa row 1) added `EditRequest::line_move`: a `MoveLines` request names the
+//! rows it moves and the direction (`hbs_ui.md` 28.10), so the move cases expect it (`mv`);
+//! every other request carries `None`.
 use super::text::HostCall;
 use crate::InputError;
 use crate::editor::{
     EditKind, EditRequest, EditorAction, EditorError, FindRequest, FindStatus, HistoryStep,
-    LineBreak, ReplaceRequest, ReplaceScope, Selection, SourceChange, TextEdit,
+    LineBreak, LineMove, ReplaceRequest, ReplaceScope, Selection, SourceChange, TextEdit,
 };
 use gpui::SharedString;
 use std::ops::Range;
@@ -262,6 +266,24 @@ fn request(
         kind,
         continues,
         selection_after,
+        line_move: None,
+    }
+}
+
+/// A `MoveLines` request the host applied: the touched rows `rows` (before the edit) move by
+/// `by` (-1 up, +1 down). Line moves never continue a run.
+fn mv(
+    edits: &[(usize, usize, &'static str)],
+    rows: Range<u32>,
+    by: i32,
+    selection_after: Selection,
+) -> HostCall {
+    HostCall::Edit {
+        request: EditRequest {
+            line_move: Some(LineMove { rows, by }),
+            ..request(edits, EditKind::MoveLines, false, selection_after)
+        },
+        applied: true,
     }
 }
 
@@ -1970,7 +1992,6 @@ fn comment_cases() -> Vec<EditorCase> {
 /// neighbour row: from the content start of the upper row to the content end of the lower
 /// one. The endings between them keep their places.
 fn move_cases() -> Vec<EditorCase> {
-    use EditKind::MoveLines as K;
     use EditorCase as E;
     vec![
         E::new(
@@ -1981,7 +2002,7 @@ fn move_cases() -> Vec<EditorCase> {
             "cd\nab\nef",
             c(1),
         )
-        .with_requests(vec![ed(&[(0, 5, "cd\nab")], K, false, c(1))]),
+        .with_requests(vec![mv(&[(0, 5, "cd\nab")], 1..2, -1, c(1))]),
         E::new(
             "move down: one row changes places with the row below",
             &[("ab", "\n"), ("cd", "\n"), ("ef", "")],
@@ -1990,7 +2011,7 @@ fn move_cases() -> Vec<EditorCase> {
             "cd\nab\nef",
             c(4),
         )
-        .with_requests(vec![ed(&[(0, 5, "cd\nab")], K, false, c(4))]),
+        .with_requests(vec![mv(&[(0, 5, "cd\nab")], 0..1, 1, c(4))]),
         E::new(
             "move down: a last line without ending stays without ending",
             &[("ab", "\n"), ("cd", "")],
@@ -1999,7 +2020,7 @@ fn move_cases() -> Vec<EditorCase> {
             "cd\nab",
             c(4),
         )
-        .with_requests(vec![ed(&[(0, 5, "cd\nab")], K, false, c(4))]),
+        .with_requests(vec![mv(&[(0, 5, "cd\nab")], 0..1, 1, c(4))]),
         E::new(
             "move up: the endings keep their order",
             &[("ab", "\r\n"), ("cd", "\n"), ("ef", "")],
@@ -2008,7 +2029,7 @@ fn move_cases() -> Vec<EditorCase> {
             "cd\r\nab\nef",
             c(0),
         )
-        .with_requests(vec![ed(&[(0, 6, "cd\r\nab")], K, false, c(0))]),
+        .with_requests(vec![mv(&[(0, 6, "cd\r\nab")], 1..2, -1, c(0))]),
         E::new(
             "move up: two touched rows",
             &[("ab", "\n"), ("cd", "\n"), ("ef", "")],
@@ -2017,7 +2038,7 @@ fn move_cases() -> Vec<EditorCase> {
             "cd\nef\nab",
             s(1, 4),
         )
-        .with_requests(vec![ed(&[(0, 8, "cd\nef\nab")], K, false, s(1, 4))]),
+        .with_requests(vec![mv(&[(0, 8, "cd\nef\nab")], 1..3, -1, s(1, 4))]),
         E::new(
             "move down: the selection moves with its rows",
             &[("ab", "\n"), ("cd", "\n"), ("ef", "")],
@@ -2026,7 +2047,7 @@ fn move_cases() -> Vec<EditorCase> {
             "ef\nab\ncd",
             s(3, 7),
         )
-        .with_requests(vec![ed(&[(0, 8, "ef\nab\ncd")], K, false, s(3, 7))]),
+        .with_requests(vec![mv(&[(0, 8, "ef\nab\ncd")], 0..2, 1, s(3, 7))]),
         E::new(
             "move down: after a byte order mark",
             &[("ab", "\n"), ("cd", "")],
@@ -2036,7 +2057,7 @@ fn move_cases() -> Vec<EditorCase> {
             c(7),
         )
         .with_bom()
-        .with_requests(vec![ed(&[(3, 8, "cd\nab")], K, false, c(7))]),
+        .with_requests(vec![mv(&[(3, 8, "cd\nab")], 0..1, 1, c(7))]),
         // A1.6: nothing happens at the first or the last line.
         E::new(
             "move up: nothing at the first line",
@@ -2082,7 +2103,7 @@ fn move_cases() -> Vec<EditorCase> {
             "ab\nef\ncd\ngh",
             s(6, 9),
         )
-        .with_requests(vec![ed(&[(3, 8, "ef\ncd")], K, false, s(6, 9))]),
+        .with_requests(vec![mv(&[(3, 8, "ef\ncd")], 1..2, 1, s(6, 9))]),
         E::new(
             "move up: a selection end at the start of the next row moves with the block",
             &[("ab", "\n"), ("cd", "\n"), ("ef", "\n"), ("gh", "")],
@@ -2091,7 +2112,7 @@ fn move_cases() -> Vec<EditorCase> {
             "cd\nab\nef\ngh",
             s(0, 3),
         )
-        .with_requests(vec![ed(&[(0, 5, "cd\nab")], K, false, s(0, 3))]),
+        .with_requests(vec![mv(&[(0, 5, "cd\nab")], 1..2, -1, s(0, 3))]),
         E::new(
             "move up: a reversed selection ending at the next row keeps its direction",
             &[("ab", "\n"), ("cd", "\n"), ("ef", "\n"), ("gh", "")],
@@ -2100,7 +2121,7 @@ fn move_cases() -> Vec<EditorCase> {
             "cd\nab\nef\ngh",
             s(3, 0),
         )
-        .with_requests(vec![ed(&[(0, 5, "cd\nab")], K, false, s(3, 0))]),
+        .with_requests(vec![mv(&[(0, 5, "cd\nab")], 1..2, -1, s(3, 0))]),
         E::new(
             "move up: two rows with a selection end at the start of the next row",
             &[("ab", "\n"), ("cd", "\n"), ("ef", "\n"), ("gh", "")],
@@ -2109,7 +2130,7 @@ fn move_cases() -> Vec<EditorCase> {
             "cd\nef\nab\ngh",
             s(0, 6),
         )
-        .with_requests(vec![ed(&[(0, 8, "cd\nef\nab")], K, false, s(0, 6))]),
+        .with_requests(vec![mv(&[(0, 8, "cd\nef\nab")], 1..3, -1, s(0, 6))]),
         E::new(
             "move down: the selection end follows the block past a CRLF ending",
             &[("ab", "\r\n"), ("cd", "\n"), ("ef", "")],
@@ -2118,7 +2139,7 @@ fn move_cases() -> Vec<EditorCase> {
             "cd\r\nab\nef",
             s(4, 7),
         )
-        .with_requests(vec![ed(&[(0, 6, "cd\r\nab")], K, false, s(4, 7))]),
+        .with_requests(vec![mv(&[(0, 6, "cd\r\nab")], 0..1, 1, s(4, 7))]),
     ]
 }
 

@@ -122,6 +122,12 @@ impl EditorPage {
             EditorEvent::Rejected(error) => self.message = error.to_string().into(),
             EditorEvent::RenderFailed(message) => self.message = message.clone(),
             EditorEvent::FindClosed => {}
+            // Contract 28: this page owns no completions, marks or menu; the pages
+            // `decorations` and `completion` show them.
+            EditorEvent::CompletionRequested { .. }
+            | EditorEvent::QuickFixRequested { .. }
+            | EditorEvent::MenuAccepted { .. }
+            | EditorEvent::MenuDismissed => {}
         }
         if let Some(kind) = self.store.last_kind() {
             self.last_request = format!("마지막 요청 {kind:?}").into();
