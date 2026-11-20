@@ -8,7 +8,8 @@
 //! in the order of the struct fields, which is the order of the table in `hbs_wire.md`.
 
 use crate::common::{Known, RawJson, Received, WireError};
-use hbs_schema::{ClockName, Origin, TimeInterval, UnitTable, Value, ValueType};
+use crate::{json, mask};
+use hbs_schema::{ClockName, Decimal, Origin, Quantity, TimeInterval, UnitTable, Value, ValueType};
 use serde_json::value::RawValue;
 
 /// The methods of bundle A, host to adapter. Bundle A has no adapter-to-host message.
@@ -388,41 +389,6 @@ pub struct ErrorObject {
     pub data: ErrorData,
 }
 
-/// Generates the skeleton [`Body`] of each body type: the stage error both ways.
-macro_rules! stage_bodies {
-    ($($body:ty),+ $(,)?) => {
-        $(
-            impl Body for $body {
-                fn encode(&self) -> Result<Box<RawValue>, WireError> {
-                    Err(WireError::NotInThisStage)
-                }
-
-                fn decode(_raw: &RawValue) -> Result<Received<Self>, WireError> {
-                    Err(WireError::NotInThisStage)
-                }
-            }
-        )+
-    };
-}
-
-stage_bodies!(
-    Initialize,
-    Initialized,
-    DeviceOpen,
-    DeviceOpened,
-    SafePlan,
-    SafePlanStored,
-    Invoke,
-    Invoked,
-    Safe,
-    SafeDone,
-    Close,
-    Empty,
-    SimAdvance,
-    SimAdvanced,
-    ErrorObject,
-);
-
 /// Why a returned value does not fit its declared type. Each variant keeps what was
 /// received.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -434,51 +400,160 @@ pub enum ValueFault {
     UnitUnknown { symbol: String },
     /// A quantity without `unit`.
     UnitMissing,
-    /// Skeleton only. Removed by the stage-1 implementation package of this crate.
-    NotInThisStage,
 }
 
-/// The wire form of an argument value (host side): a quantity is its decimal text and unit
-/// symbol, an integer its decimal text, a word or a text its characters.
+/// The wire form of an argument value (host side): a quantity is its decimal text in the
+/// standard spelling of [`Decimal`] and its unit symbol, an integer its signed decimal text, a
+/// word or a text its characters. A `Bool` argument has no spelling in this version
+/// (`ArgValue::value` is a string): [`WireError::Unencodable`].
 pub fn value_to_wire(value: &Value) -> Result<ArgValue, WireError> {
-    let _ = value;
-    Err(WireError::NotInThisStage)
+    let (value, unit) = match value {
+        Value::Quantity(quantity) => (
+            quantity.value.to_string(),
+            Some(quantity.unit.symbol.clone()),
+        ),
+        Value::Int(number) => (number.to_string(), None),
+        Value::Word(word) => (word.as_str().to_owned(), None),
+        Value::Text(text) => (text.clone(), None),
+        Value::Bool(_) => {
+            return Err(WireError::Unencodable {
+                detail: "a Bool argument has no spelling in bundle A".to_owned(),
+            });
+        }
+        _ => {
+            return Err(WireError::Unencodable {
+                detail: "a kind of value bundle A does not know".to_owned(),
+            });
+        }
+    };
+    Ok(ArgValue { value, unit })
 }
 
 /// Reads one returned value against the type its declaration gives (host side). With
-/// [`arg_from_wire`], the only place a wire value becomes a [`Value`].
+/// [`arg_from_wire`], the only place a wire value becomes a [`Value`]. The origin, the time
+/// and the clock are not looked at, and a quantity keeps the unit it came in.
 pub fn value_from_wire(
     raw: &ValueOut,
     expected: &ValueType,
     units: &UnitTable,
 ) -> Result<Value, ValueFault> {
-    let _ = (raw, expected, units);
-    Err(ValueFault::NotInThisStage)
+    let text = raw.value.get();
+    let scalar = if let Ok(string) = serde_json::from_str::<String>(text) {
+        Scalar::Text(string)
+    } else if let Ok(flag) = serde_json::from_str::<bool>(text) {
+        Scalar::Bool(flag)
+    } else {
+        Scalar::Other
+    };
+    checked(scalar, raw.unit.as_deref(), expected, units, || {
+        text.to_owned()
+    })
 }
 
 /// Reads one argument of a `device.invoke` against the type of the parameter its declaration
 /// gives (simulator side, `hbs_wire.md` 4). The same rules as [`value_from_wire`], on the
-/// argument's `value` and `unit`.
+/// argument's `value` (always a string) and `unit`; so a `Bool` parameter takes no argument.
+/// The raw text of [`ValueFault::NotOfType`] is the argument's value as a JSON string.
 pub fn arg_from_wire(
     raw: &ArgValue,
     expected: &ValueType,
     units: &UnitTable,
 ) -> Result<Value, ValueFault> {
-    let _ = (raw, expected, units);
-    Err(ValueFault::NotInThisStage)
+    checked(
+        Scalar::Text(raw.value.clone()),
+        raw.unit.as_deref(),
+        expected,
+        units,
+        || json::escaped(&raw.value),
+    )
 }
 
 /// The wire form of one returned value (simulator side, `hbs_wire.md` 4): the value in the
-/// spelling of [`value_to_wire`] (a JSON bool for a `Bool`), its unit symbol for a quantity,
-/// and the origin, time and clock given with it.
+/// spelling of [`value_to_wire`] as a JSON string (a JSON bool for a `Bool`), its unit symbol
+/// for a quantity, and the origin, time and clock given with it.
 pub fn value_out_to_wire(
     value: &Value,
     origin: Origin,
     t: TimeInterval,
     clock: ClockName,
 ) -> Result<ValueOut, WireError> {
-    let _ = (value, origin, t, clock);
-    Err(WireError::NotInThisStage)
+    let (text, unit) = match value {
+        Value::Bool(flag) => (flag.to_string(), None),
+        other => {
+            let arg = value_to_wire(other)?;
+            (json::escaped(&arg.value), arg.unit)
+        }
+    };
+    Ok(ValueOut {
+        value: RawJson::new(json::raw_value(text)?),
+        unit,
+        origin: Known::Known(origin),
+        t,
+        clock: Known::Known(clock),
+    })
+}
+
+/// What the JSON value of a returned value or of an argument is.
+enum Scalar {
+    Text(String),
+    Bool(bool),
+    Other,
+}
+
+/// The value against its declared type (`hbs_wire.md` 4). A quantity is looked at in this
+/// order: its JSON type, a missing unit, a unit that is not in `units` or of another
+/// dimension, then its number. Every other mismatch is [`ValueFault::NotOfType`] with `raw`.
+fn checked(
+    scalar: Scalar,
+    unit: Option<&str>,
+    expected: &ValueType,
+    units: &UnitTable,
+    raw: impl Fn() -> String,
+) -> Result<Value, ValueFault> {
+    let not_of_type = || ValueFault::NotOfType { raw: raw() };
+    if let ValueType::Quantity(dimension) = expected {
+        let Scalar::Text(text) = scalar else {
+            return Err(not_of_type());
+        };
+        let Some(symbol) = unit else {
+            return Err(ValueFault::UnitMissing);
+        };
+        let Some(unit) = units
+            .lookup(symbol)
+            .filter(|unit| unit.dimension == *dimension)
+        else {
+            return Err(ValueFault::UnitUnknown {
+                symbol: symbol.to_owned(),
+            });
+        };
+        let value = Decimal::parse(&text).map_err(|_| not_of_type())?;
+        return Ok(Value::Quantity(Quantity {
+            value,
+            unit: unit.clone(),
+        }));
+    }
+    if unit.is_some() {
+        return Err(not_of_type());
+    }
+    let value = match (expected, scalar) {
+        (ValueType::Int, Scalar::Text(text)) => integer(&text).map(Value::Int),
+        (ValueType::Bool, Scalar::Bool(flag)) => Some(Value::Bool(flag)),
+        (ValueType::Text, Scalar::Text(text)) => Some(Value::Text(text)),
+        (ValueType::Enum(words), Scalar::Text(text)) => words
+            .iter()
+            .find(|word| word.as_str() == text)
+            .map(|word| Value::Word(word.clone())),
+        _ => None,
+    };
+    value.ok_or_else(not_of_type)
+}
+
+/// A decimal integer: the grammar of [`Decimal::parse`] without a fraction.
+fn integer(text: &str) -> Option<i128> {
+    Decimal::parse(text)
+        .ok()
+        .filter(|number| number.scale() == 0)
+        .map(|number| number.mantissa())
 }
 
 /// Members of a message line that differ between runs and builds, written `*` in the
@@ -487,8 +562,10 @@ pub fn value_out_to_wire(
 pub const MASKED_TRANSCRIPT_FIELDS: [&str; 2] = ["host.version", "adapter.version"];
 
 /// One message line as written on the wire (no prefix, no line ending) with the members of
-/// [`MASKED_TRANSCRIPT_FIELDS`] written `*`. Every other line comes back unchanged.
+/// [`MASKED_TRANSCRIPT_FIELDS`] written `*`: `params.host.version` when `method` is
+/// `initialize`, and `result.adapter.version` when `result.adapter` is an object with a
+/// `version`. Every other byte stays as it is, and every other line comes back unchanged. A
+/// line that is not one JSON object is [`WireError::NotObject`].
 pub fn mask_transcript_line(line: &str) -> Result<String, WireError> {
-    let _ = line;
-    Err(WireError::NotInThisStage)
+    mask::transcript_line(line)
 }

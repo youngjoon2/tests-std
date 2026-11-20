@@ -1,16 +1,23 @@
-//! Integration tests of the contract-18 skeleton: the closed spelling tables and constants
-//! that are real at contract time (a pin of the frozen surface), the stage stub of every
-//! encoder, decoder, conversion and mask, the byte properties of the reference transcripts
-//! and of `variants.lines`, the member tables they are written in, and the agreement of each
-//! transcript with the reference record of the same scenario (`hbs_record::fixtures`).
+//! Integration tests of contract 18 (`hbs_wire.md` 13): the frozen surface (a pin), the byte
+//! properties of the reference transcripts and of `variants.lines` and the member tables they
+//! are written in, the agreement of each transcript with the reference record of the same
+//! scenario (`hbs_record::fixtures`), and the codec held against all of them: every body and
+//! every record line decoded and written back to the same bytes, the reading rules of section
+//! 5 case by case, the value rules of section 4 branch by branch, the masks, and generated
+//! values written and read back.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
 
+mod bodies;
+mod generated;
+mod lines;
+mod masks;
 mod pin;
+mod reading;
 mod records;
 mod shapes;
-mod skeleton;
 mod support;
 mod transcripts;
+mod values;
 mod variants;

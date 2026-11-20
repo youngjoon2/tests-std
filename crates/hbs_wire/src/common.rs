@@ -55,7 +55,8 @@ impl Eq for RawJson {}
 /// wrong; no value is chosen or guessed in its place.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WireError {
-    /// The text is not one JSON object (not JSON, another JSON type, or bytes after it).
+    /// The text is not one JSON object (not JSON, another JSON type, bytes after it, or
+    /// objects and arrays nested deeper than this crate reads).
     NotObject,
     /// One object holds the same key twice. No value is chosen (FB-9).
     DuplicateKey { key: String },
@@ -65,9 +66,8 @@ pub enum WireError {
     /// digest, a decimal, a unit symbol, a time, an integer out of range).
     WrongType { field: &'static str },
     /// A typed value has no spelling in this version (an `Int`, `Bool` or `Text` value of a
-    /// record line, `hbs_record.md` 4.5).
+    /// record line, `hbs_record.md` 4.5), or it cannot be written so that reading the text
+    /// gives the same value back (two members of one name, a time without its clock, an
+    /// unrecognized spelling that is a known one).
     Unencodable { detail: String },
-    /// Skeleton only: the codec is not in this stage. Removed by the stage-1 implementation
-    /// package of this crate.
-    NotInThisStage,
 }
