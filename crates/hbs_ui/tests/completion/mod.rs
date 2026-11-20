@@ -2,10 +2,10 @@
 //! "decorations and menu frames"; package S2-G1): the key table of a shown menu with the active
 //! item and the events, the same keys without a menu, composition that blocks the menu keys,
 //! the place at the window's edges, `left_out`, the refusals of `set_menu` and a late
-//! generation, a note, the help beside the list, the virtual list, the typed triggers and
-//! `ShowCompletions`, every change that closes the menu, typed text that keeps a completion
-//! menu and closes a quick-fix menu, presses on items, and the diagnostic actions. The cases are
-//! the list of `hbs_ui.md` 28.14.
+//! generation, a note, the help beside the list, the virtual list, the typed triggers, the
+//! triggers of a committed composition (package S2-G1b) and `ShowCompletions`, every change
+//! that closes the menu, typed text that keeps a completion menu and closes a quick-fix menu,
+//! presses on items, and the diagnostic actions. The cases are the list of `hbs_ui.md` 28.14.
 //
 // The windowless test pattern follows https://github.com/zed-industries/zed,
 // e8bc16acee5ae1937600d571d441c4b5d7b0d288, crates/gpui/src/{app/test_context.rs,window.rs}
@@ -552,6 +552,187 @@ fn typed_trigger_characters_ask_for_completions_and_other_text_does_not(cx: &mut
             .iter()
             .any(|event| matches!(event, EditorEvent::CompletionRequested { .. }))
     );
+}
+
+/// How one composition of
+/// `a_committed_composition_asks_like_typed_text_and_its_composing_steps_do_not` ends.
+enum End {
+    /// `replace_text_in_range(None, text)`: the input method's result.
+    Commit(&'static str),
+    /// `unmark_text`: the input method ends the composition and keeps its text.
+    Unmark,
+    /// The result `text`, which the host refuses.
+    Refused(&'static str),
+}
+
+/// One composition over `ab` LF `cd`: where it starts, its composing steps, how it ends, the
+/// requests it makes, the bytes and the caret after, and whether the end asks.
+struct Composed {
+    name: &'static str,
+    start: Selection,
+    steps: &'static [&'static str],
+    end: End,
+    kinds: &'static [EditKind],
+    bytes: &'static str,
+    caret: usize,
+    asks: bool,
+}
+
+#[test]
+fn a_committed_composition_asks_like_typed_text_and_its_composing_steps_do_not() {
+    use EditKind::{Composition, Delete};
+    let cases = [
+        Composed {
+            name: "a scalar of the trigger set, the input method's result",
+            start: Selection::caret(1),
+            steps: &["ㄱ", "가", "각"],
+            end: End::Commit("각"),
+            kinds: &[Composition],
+            bytes: "a각b\ncd",
+            caret: 4,
+            asks: true,
+        },
+        Composed {
+            name: "a scalar of the trigger set, kept by unmark",
+            start: Selection::caret(2),
+            steps: &["ㄴ"],
+            end: End::Unmark,
+            kinds: &[Composition],
+            bytes: "abㄴ\ncd",
+            caret: 5,
+            asks: true,
+        },
+        Composed {
+            name: "a scalar outside the trigger set",
+            start: Selection::caret(1),
+            steps: &["。"],
+            end: End::Commit("。"),
+            kinds: &[Composition],
+            bytes: "a。b\ncd",
+            caret: 4,
+            asks: false,
+        },
+        Composed {
+            name: "two scalars",
+            start: Selection::caret(1),
+            steps: &["한", "한ㄱ", "한그", "한글"],
+            end: End::Commit("한글"),
+            kinds: &[Composition],
+            bytes: "a한글b\ncd",
+            caret: 7,
+            asks: false,
+        },
+        Composed {
+            name: "over selected text in one row",
+            start: Selection { anchor: 3, head: 5 },
+            steps: &["ㅎ", "하"],
+            end: End::Commit("하"),
+            kinds: &[Composition],
+            bytes: "ab\n하",
+            caret: 6,
+            asks: true,
+        },
+        Composed {
+            name: "over a selection across rows, deleted first",
+            start: Selection { anchor: 1, head: 4 },
+            steps: &["ㅎ", "한"],
+            end: End::Commit("한"),
+            kinds: &[Delete, Composition],
+            bytes: "a한d",
+            caret: 4,
+            asks: true,
+        },
+        Composed {
+            name: "an empty end over selected text",
+            start: Selection { anchor: 0, head: 2 },
+            steps: &["ㅎ"],
+            end: End::Commit(""),
+            kinds: &[Delete],
+            bytes: "\ncd",
+            caret: 0,
+            asks: false,
+        },
+        Composed {
+            name: "a commit the host refuses",
+            start: Selection::caret(1),
+            steps: &["ㄱ", "가"],
+            end: End::Refused("가"),
+            kinds: &[Composition],
+            bytes: "ab\ncd",
+            caret: 1,
+            asks: false,
+        },
+    ];
+    let asked = |events: Vec<EditorEvent>| -> Vec<EditorEvent> {
+        events
+            .into_iter()
+            .filter(|event| matches!(event, EditorEvent::CompletionRequested { .. }))
+            .collect()
+    };
+    for case in cases {
+        let name = case.name;
+        let mut editor = Editor::new(&mut TestAppContext::single(), lines(&["ab", "cd"]), &[]);
+        editor.select(case.start);
+        let part = editor.harness.part.clone();
+        let events = editor.events();
+        for step in case.steps {
+            editor.harness.mark(&part, None, step, Some(1..1));
+            editor.harness.draw();
+        }
+        assert!(
+            asked(events.take()).is_empty(),
+            "{name}: a composing step asks"
+        );
+        match case.end {
+            End::Commit(text) => editor.harness.commit(&part, None, text),
+            End::Unmark => editor.harness.unmark(&part),
+            End::Refused(text) => {
+                editor.host.refuse_next();
+                editor.harness.commit(&part, None, text);
+            }
+        }
+        editor.settle();
+        assert_eq!(edit_kinds(&editor), case.kinds, "{name}");
+        assert_eq!(editor.bytes(), case.bytes, "{name}");
+        assert_eq!(editor.selection(), Selection::caret(case.caret), "{name}");
+        let wanted = if case.asks {
+            vec![EditorEvent::CompletionRequested {
+                generation: generation(&mut editor),
+                offset: case.caret,
+                typed: true,
+            }]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(asked(events.take()), wanted, "{name}");
+        assert_eq!(
+            editor
+                .harness
+                .read(|widget, _| widget.composition().map(str::to_owned)),
+            None,
+            "{name}: the composition ended"
+        );
+    }
+    // The owner's edit of the kind `Composition` that puts in a trigger scalar does not ask.
+    let mut editor = Editor::new(&mut TestAppContext::single(), lines(&["ab", "cd"]), &[]);
+    let events = editor.events();
+    let now = generation(&mut editor);
+    let applied = editor.harness.update(|widget, window, cx| {
+        widget.edit(
+            now,
+            vec![TextEdit {
+                range: 1..1,
+                text: "가".into(),
+            }],
+            Composition,
+            None,
+            window,
+            cx,
+        )
+    });
+    assert_eq!(applied, Ok(true));
+    assert_eq!(editor.bytes(), "a가b\ncd");
+    assert!(asked(events.take()).is_empty(), "the owner's composition");
 }
 
 #[gpui::test]
