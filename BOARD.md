@@ -1,7 +1,7 @@
 # BOARD
-updated: 2026-11-21 | main@c21bde4 (origin과 같음) | 2단계: N 계약 2부(S2-C2)와 수정 S2-C2f 병합, 전체 gate PASS. 지금 S2-N6(n1), S2-N7(n2), S2-C3 행 h1(n3), S2-CGb2(g1)가 돈다
+updated: 2026-11-21 | main@64e08a2 (origin과 같음) | 2단계: 물결 2a(S2-N6, S2-N7)와 G 계약 27 행 a2(S2-CGb2) 병합, ADR 0029 승인. 지금 S2-C4(n1), S2-C3 행 h1의 3a 병합과 나머지 행(n3)
 
-**지금.** 소유자가 절차를 가볍게 하고 3단계까지 먼저 완성하기로 정했다(ADR 0026). 1단계가 끝났다(f75f328). 2단계(언어 전체와 첫 실행 가능한 앱): N 차선은 계약 1부·2부와 물결 1(S2-N1~N5)이 병합되었다. 계약 2부(S2-C2)는 별도 검토의 수정 회차를 거쳤고, 병합 뒤 전체 gate가 잡은 G 크레이트의 패턴 한 줄은 S2-C2f가 고쳤다. 물결 2a(S2-N6, S2-N7), 계약 3부(S2-C3), G 계약 27 행 a2(S2-CGb2)가 돈다. 소유자가 할 일은 없다.
+**지금.** 소유자가 절차를 가볍게 하고 3단계까지 먼저 완성하기로 정했다(ADR 0026). 1단계가 끝났다(f75f328). 2단계(언어 전체와 첫 실행 가능한 앱): N 차선은 계약 1부·2부, 물결 1, 물결 2a(`hbs_catalog`, `hbs_bench`)가 병합되었고, 계약 3부(S2-C3)의 행 h1이 3a로 병합 중이다. G 차선은 계약 다섯(S2-CGa, a2, b1, b2, c1)과 물결 1·2의 다섯, 문서, 측정이 병합되었다. 문서 한도 2 MiB와 줄 한도 64 KiB(ADR 0029). 다음은 S2-C4(계약 변경) → S2-N8(`hbs_files`) → S2-G3b(작업공간 1부 b) → 탐색·설정 창 → 첫 실행 가능한 앱(S2-G7). 소유자가 할 일은 없다.
 
 **소유자 지시(2026-11-19 밤, 말 그대로).** "그대로 계속 진행해줘. 멈추지말고 구현까지 진행", "끝가지 진행", "완료될때까지 진행". 주도 세션은 묻지 않고 단계를 이어간다. 소유자에게 남기는 것은 문서가 소유자 몫으로 정한 것뿐이다.
 
@@ -49,7 +49,7 @@ updated: 2026-11-21 | main@c21bde4 (origin과 같음) | 2단계: N 계약 2부(S
 | S2-G1 | G 물결 1: 편집기의 장식, 완성·빠른 수정 메뉴, 진단 동작, 탭 다시 누름 | G | merged(5013299) | 판정은 `S2-CG\decisions.md` 12절 |
 | S2-G1b | 키트 계약 변경: 조합을 확정한 글의 완성 묻기, 28절 문서 정리 | G | merged(4775697) | 판정은 `S2-CG\decisions.md` 17절 |
 | S2-D2 | 문서: `ux.md`의 Zed와 다른 점과 [출발점], 화면 확인표 1차의 목록, `interfaces.md` 4.4·4.10, 설정 키의 이름, 설계 10장 | G | merged(150922b) | 판정은 `S2-CG\decisions.md` 18절 |
-| S2-CGb2 | 계약 27 행 a2: `hbs_workspace` 1부 b의 표면, 줄 길이 한도(GD-21, ADR 0029 초안) | G, g1 | running, base c21bde4 | 그다음 S2-G3b(S2-N8 뒤), S2-G5, S2-G6 |
+| S2-CGb2 | 계약 27 행 a2: `hbs_workspace` 1부 b의 표면, 줄 길이 한도(ADR 0029 승인) | G | merged(06b58c9) | 판정은 `S2-CG\decisions.md` 21절. 다음은 S2-G3b(S2-N8 뒤, 지시 써 둠) |
 | S2-GM | 측정 예: 큰 문서의 타자와 넘기기 | G | merged(08480de) | 판정은 `S2-CG\decisions.md` 19절. GD-15·21은 릴리스 측정 뒤 |
 | S2-G3 | G 물결 1: `hbs_workspace` 1부의 본문 | G | merged(ac50251) | 판정은 `S2-CG\decisions.md` 14절. 다음은 S2-CGb2(S2-C2 병합 뒤) |
 | S2-G4 | G 물결 2: `hbs_shell` 파일 찾기, 창 닫기, 물음 | G | merged(4cc3f38) | 판정은 `S2-CG\decisions.md` 16절 |
@@ -58,9 +58,11 @@ updated: 2026-11-21 | main@c21bde4 (origin과 같음) | 2단계: N 계약 2부(S
 | S2-G2 | G 물결 1: `hbs_view_source` 1부(원문 뷰의 본문, 바이트 시험) | G | merged(1614c26) | 판정은 `S2-CG\decisions.md` 15절 |
 | S2-C2 | N 계약 2부: 행 d1~g(계약 23, 24, 29b·c, 26, 30). 타입 다섯 | N | merged(e667866, 별도 검토 수정 필요 → 수정 회차 33dbc98, main과 합친 트리에서) | 판정은 `S2-C\decisions.md` 23~26절 |
 | S2-C2f | 수정: S2-C2 병합 뒤 `hbs_workspace`의 `TomlError::Syntax` 패턴 | G | merged(c21bde4), 전체 gate PASS | 판정은 `S2-C\decisions.md` 26절 |
-| S2-C3 | N 계약 3부: 행 h1(3a로 먼저 병합) → h2+29c → i1+i2 → i3 → j1 → j2 → j3. 결정 23~25절의 넓힘 | N, n3 | running(행 h1), base 78149aa | h1 병합(3a) 뒤 나머지 행, 끝에 별도 검토 |
-| S2-N6, S2-N7 | 물결 2a: `hbs_catalog`, `hbs_bench` | N, n1, n2 | running, base 78149aa | 그다음 S2-C4, S2-N8(2b) |
-| S2-C4 | 계약 변경: 조각이 파일 바이트를 싣는다(적재 문제의 발췌), `debugger@1` 쌍둥이의 `reset`, `hbs_catalog.md`의 예 | N | 지시와 범위 써 둠 | S2-N6 병합 뒤, S2-N8과 S2-N10 앞 |
+| S2-C3 | N 계약 3부: 행 h1(3a) → h2+29c → i1+i2 → i3 → j1 → j2 → j3 | N, n3 | 행 h1 커밋 5578b90(3a 병합 중), 나머지 행 대기 | 끝에 별도 검토. 판정은 `S2-C\decisions.md` 29절 |
+| S2-N6, S2-N7 | 물결 2a: `hbs_catalog`, `hbs_bench` | N | merged(4fd511a, 281bbf5) | 판정은 `S2-C\decisions.md` 27, 28절 |
+| S2-C4 | 계약 변경: 조각의 파일 바이트, `debugger@1`의 `reset`, 앱 자리, 범위 패치의 규칙, `group_command`의 줄 번호와 값 없는 줄, 열거 낱말 우선 | N, n1 | running, base 64e08a2 | 병합 전 전체 gate(G 크레이트가 `hbs_files`를 읽는다). 그다음 S2-N8 |
+| S2-N8 | 물결 2b: `hbs_files`(사슬, 발견과 적재, 범위 패치, 이미지, import) | N | 지시와 범위 써 둠 | S2-C4 병합 뒤 |
+| S2-G3b | G 물결 2: `hbs_workspace` 1부 b의 본문과 계약 변경(앱 자리, 앱 폴더 만들기, 설정 쓰기의 둘째 원인) | G | 지시와 범위 써 둠 | S2-N8 병합 뒤, g1 |
 | S2-N4a | 물결 1a: `hbs_script` 1부(문법 전체의 해석, 표지 없앰) | N | merged(54acab9) | 판정은 `S2-C\decisions.md` 16절 |
 | S2-N4b | 물결 1b: `hbs_script` 2부(소유, 편집, 빠른 수정, 표준 표기) | N | merged(037a3bb) | 판정은 `S2-C\decisions.md` 19절 |
 | S2-N5 | 물결 1c: `hbs fmt` | N | merged(2aa0684, 검토 수정 회차 포함) | 판정은 `S2-C\decisions.md` 21, 22절 |
