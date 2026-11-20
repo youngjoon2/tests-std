@@ -5,7 +5,7 @@
 - 크레이트: `hbs_view_source`. UI 계층의 뷰 크레이트다(S2-CG 계획 G-8. `tools/policy/layers.json`: `hbs_ui`, `@model`, `@pure_data`). 아무것도 등록하지 않고, 셸의 것도 다른 뷰도 부르지 않는다. 다른 뷰와는 `hbs_workspace`의 모델 엔티티로만 닿는다(`interfaces.md` 4.4). 일반 의존은 `gpui`, `hbs_ui`, `hbs_workspace`, `hbs_text`, `hbs_schema`, `hbs_script`, `hbs_catalog`이고, 기능 `fixtures`만 `hbs_plan`을 켠다. 2부가 쓰는 의존도 행 c1이 선언했다(계획 9절): 행 c2는 매니페스트와 lock을 고치지 않는다. 시험에서만 `gpui`의 `test-support`, `hbs_ui`와 `hbs_workspace`와 `hbs_plan`의 `fixtures`, `hbs_testkit`을 쓴다.
 - 하는 일: 문서 서비스(`Documents`)의 문서 하나를 키트의 문서 편집기(`DocumentEditor`, `hbs_ui.md` 46과 28)에 잇는다. 글을 위젯의 원본으로 주고, 위젯의 편집 요청을 서비스의 편집으로 바꾸고, 밖에서 온 변경을 위젯에 알리고, 찾기를 배경 실행기에서 하고, 바꾸기를 편집으로 만들고, 위젯의 거부를 알림으로 낸다. 2부부터: 분석의 토큰과 진단을 장식으로, 완성과 빠른 수정을 메뉴로 잇고, 개요 패널을 낸다.
 - 하지 않는 일: 글, 판, 이력, 파일을 갖지 않는다(서비스의 것). 저장하거나 닫지 않는다(조립이 서비스로 한다, 계약 49). 해석하지 않는다(PF-1. 2부의 분석은 작업공간의 것이다). 알림을 그리지 않는다(조립의 메시지 항목, 계약 49).
-- 상태: 행 c1이 표면, 값과 글, fixture, 시험 틀을 썼다. `SourceView`의 본문(3절)은 꾸러미 S2-G2가 쓴다. 그때까지의 자리는 7절에 있다.
+- 상태: 행 c1이 표면, 값과 글, fixture, 시험 틀을 썼다. 꾸러미 S2-G2가 `SourceView`의 본문(3절)과 사례 목록의 시험(8절)을 썼다. 1부에 남은 단계 표지 셋은 7절에 있다.
 - 표기. **[출발점]**은 계획이 "[ours]"로 적은 값이거나 이 계약이 정한 값이다: 설계, `ux.md`, 참고서가 정하지 않았다. Zed의 사실이 아니고 소유자 화면 확인표 1차에 오른다(`ux.md` 12절). "참고서 §N"은 `zed-reference.md`의 절이다. "계획"은 꾸러미 S2-CG의 `plan.md`이고 "결정"은 그 `decisions.md`다.
 
 ## 1. 근거
@@ -72,7 +72,7 @@ impl SourceView {
 - 행 c2가 더하는 표면은 계획 5.3절의 "row c2" 묶음이다: `SourceServices::with_analysis`, `token_kind`, `mark_style`, `SEVERITY_LABELS`, `QUICK_FIX_TITLES`, `OutlineView`와 그 문구, 알림 갈래 둘, 기록의 2부. 이 문서의 9절이 그 자리다.
 - 파일 종류를 묻는 함수는 없다. 1부의 옵션은 모든 문서에 같다(3.1의 3).
 
-## 3. 1부의 동작 (꾸러미 S2-G2가 쓴다)
+## 3. 1부의 동작 (꾸러미 S2-G2가 썼다)
 
 ### 3.1 글의 주인과 원본
 
@@ -103,6 +103,7 @@ impl SourceView {
 ### 3.4 찾기와 바꾸기
 
 1. **찾기.** `FindRequested(request)`가 오면 뷰는 그 요청의 세대에 위젯이 쥐었던 글에서 배경 실행기로 찾고(1 ms를 넘을 수 있다, PF-3) 전경에서 `set_find_matches(&request, matches)`로 답한다. 늦은 답은 위젯이 무시한다(`Ok(false)`, `hbs_ui.md` 46.11). 뷰는 답을 고치거나 거르지 않는다. 그래서 답이 오기 전의 막대는 `찾는 중`이다(위젯의 규칙).
+   - 읽기(S2-G2). 요청을 받은 때 위젯이 이미 다른 원본을 쥐었으면(위젯의 세대가 요청의 세대가 아니면) 뷰는 그 요청에 답하지 않는다. 그 세대의 글을 뷰가 쥐지 않고, 위젯은 원본을 받을 때마다 지금 세대로 다시 묻는다(46.11).
 2. **맞추는 규칙** [출발점, 계획 5.3의 4].
    - 글자 그대로다. 정규식, 낱말 단위, 선택 안에서만 찾기는 없다(`ux.md` 4.4, 4.1).
    - 유니코드 스칼라 단위다(WU-7). 일치 범위는 그 글의 바이트 범위이고 스칼라 경계 위에 있다.
@@ -115,6 +116,7 @@ impl SourceView {
    - `Active(range)`: `edit(generation, [range → replacement], Replace, None)`.
    - `All`: 그 세대의 글에서 위 규칙으로 찾은 일치 **모두**를 바꾸는 편집 하나: `edit(generation, edits, ReplaceAll, None)`. `FIND_MATCHES_MAX`에 묶이지 않는다. 그 상한은 막대가 받는 답 하나의 것이다. 되돌리기 한 번이다(`ux.md` 4.4). 일치는 배경에서 찾고 편집은 전경에서 한다.
    - 그 사이 글이 바뀌어 위젯이 `Err(Stale)`로 거부하면 아무것도 바뀌지 않고, 뷰는 `Notice(Rejected(Stale))`를 낸다. 호출이 돌려받은 `Err`는 `Rejected`로 다시 오지 않기 때문이다(`hbs_ui.md` 46.13). 서비스가 거부한 편집(`Ok(false)`)은 위젯이 `Rejected(Refused)`로 보내므로 뷰가 따로 내지 않는다.
+   - 읽기(S2-G2). `All`을 받은 때 위젯의 세대가 이미 그 요청의 것이 아니면 일치를 찾을 글을 뷰가 쥐지 않는다. 뷰는 편집을 만들지 않고 같은 알림 `Notice(Rejected(Stale))`를 낸다: 위젯이 그 세대의 편집에 주는 답이다.
 
 ### 3.5 알림
 
@@ -204,7 +206,7 @@ impl SourceView {
 | 알림 | 내지 않는다 | 3.5 | 2부 |
 | `SourceViewError::NotInThisStage`, `SourceNotice::NotInThisStage` | 위의 자리 | 1부의 자리 셋에 남는다(3.5의 3, 3.6의 3, 3.7의 6) | 지운다 |
 
-- 단계 표지를 보는 시험은 그 표지를 지우는 꾸러미의 시험 폴더에만 있다(결정 9절): 행 c1의 것은 `tests/part1/`(S2-G2가 다시 쓴다)이고, S2-G2 뒤에 남는 1부의 자리를 보는 시험은 행 c2가 `tests/part2/`에 둔다(S2-G9가 다시 쓴다). fixture(`src/fixtures/**`), fixture 시험(`tests/fixture/**`), 표면 시험(`tests/surface/**`), 시험 틀(`tests/support/**`)은 표지도 그 글도 부르지 않고 단계 끝까지 참인 것만 단언한다(계획 G-16). 이 절은 이 단계의 자리를 적은 기록이고 S2-G9 뒤의 문서 정리가 고친다.
+- 단계 표지를 보는 시험은 그 표지를 지우는 꾸러미의 시험 폴더에만 있다(결정 9절): 행 c1의 것은 `tests/part1/`에 있었고 S2-G2가 새 동작의 시험으로 다시 썼다. S2-G2 뒤에 남는 1부의 자리를 보는 시험은 행 c2가 `tests/part2/`에 둔다(S2-G9가 다시 쓴다). fixture(`src/fixtures/**`), fixture 시험(`tests/fixture/**`), 표면 시험(`tests/surface/**`), 시험 틀(`tests/support/**`)은 표지도 그 글도 부르지 않고 단계 끝까지 참인 것만 단언한다(계획 G-16). 이 절은 이 단계의 자리를 적은 기록이고 S2-G9 뒤의 문서 정리가 고친다.
 
 ## 8. fixture, 시험 대상, 시험 틀, 사례 목록
 
@@ -223,7 +225,7 @@ impl SourceView {
 | `support` | 시험 틀(아래)과 그 시험(`support/tests.rs`) | 행 c1. 물결 꾸러미는 고치지 않는다 |
 | `surface` | 동작하는 것: 옵션 셋을 키트가 받음, 알림과 오류의 글, 표면의 trait, 뷰마다 자기 문서를 알림, 뷰의 포커스 | 행 c1 |
 | `fixture` | 사본 시험과 근거 시험(위 표) | 행 c1 |
-| `part1` | 행 c1: 단계 표지를 보는 시험. S2-G2: 아래 사례 목록 | S2-G2 |
+| `part1` | 아래 사례 목록(`bytes`, `editing`, `outside`, `find`, `notices`, `reveal`). 행 c1이 둔 단계 표지 시험은 S2-G2가 새 동작의 시험으로 다시 썼다 | S2-G2 |
 | `part2` | 2부 | 행 c2, S2-G9 |
 
 **시험 틀**(`tests/support/mod.rs`). 공개 표면만 쓴다. 창은 gpui 시험 플랫폼의 것이고 실제 창, 실제 클립보드, OS 입력이 없다. 파일은 `hbs_testkit::scratch_dir`로 이 worktree의 `target\testkit\` 아래에만 쓴다(TS-12).
@@ -232,7 +234,7 @@ impl SourceView {
 - `Harness<V>`: 창 하나와 부품 하나. 만들 때 키트의 보호를 설치하고(앱 바인딩은 없다), 키트의 `focus_scope` 안에 부품을 두고, 창을 활성으로 하고 그린다. 포커스는 없다. `draw`(일을 돌리고 그리고 다시 돌린다), `park`(전경과 배경의 일만 돌린다), `press(키)`(키 하나를 플랫폼처럼 보내고 **배경 일을 돌리지 않고 그리지 않는다**: 배경 결과 전의 모습을 본다), `keys(키들)`, `type_text(글)`(한 글자씩, 그 뒤 일을 돌리고 그린다), `read`, `update`, `focus`, `is_focused`, `focus_part`, `part_focused`, `set_clipboard`, `clipboard`(줄바꿈을 그대로 나른다), `resize`, `record`(엔티티의 사건 기록기 `Recorder<E>`).
 - `SourceHarness`: 스크래치 폴더의 `FILE_NAMES`(한글 폴더, 빈칸이 든 파일 이름, `hbs_workspace.md` 7절) 자리에 바이트를 쓰고, 새 `Documents`로 열어 `Opened`를 기다리고, 그 문서의 `SourceView`(탭 순서 0)를 창에 둔다. `ui`(그 창의 `Harness<SourceView>`), `documents`, `navigator`, `id`, `path`, `frame`, `snapshot`, `documents(닫힘)`(서비스를 밖에서 부름), `edit_outside(패치)`(지금 판에 새 걸음), `save`(저장하고 `Saved`를 기다려 파일의 바이트를 준다. 다른 답이면 panic), `file_bytes`, `finish`.
 
-**사례 목록**(S2-G2가 `tests/part1/`에 시험으로 쓴다. 계획 G-15: 바이트는 S2-G2가 손으로 쓴다). 처음 바이트는 `hbs_workspace`의 문서 fixture(`DOC_LF`, `DOC_CRLF_BOM`, `DOC_MIXED_NO_FINAL_NEWLINE`, `DOC_ODDITIES`)나 손으로 쓴 바이트다. 사례마다: 처음 바이트를 쓰고(`SourceHarness::open`), 키를 보내고, 저장하고(`save`), 파일의 바이트를 손으로 쓴 바이트와 견준다.
+**사례 목록**(S2-G2가 `tests/part1/`에 시험으로 썼다. 계획 G-15: 바이트는 S2-G2가 손으로 썼다). 처음 바이트는 `hbs_workspace`의 문서 fixture(`DOC_LF`, `DOC_CRLF_BOM`, `DOC_MIXED_NO_FINAL_NEWLINE`, `DOC_ODDITIES`)나 손으로 쓴 바이트다. 사례마다: 처음 바이트를 쓰고(`SourceHarness::open`), 키를 보내고, 저장하고(`save`), 파일의 바이트를 손으로 쓴 바이트와 견준다.
 
 - **바이트**(계획 1.2 물결 1, ACC-2.10): 여러 줄 선택, `tab`, `shift-tab`, 잘라내기, 복사, CRLF가 든 여러 줄 클립보드와 LF가 든 것의 붙여넣기, 주석 켜고 끄기, 줄 옮기기(바이트만), 복제, 되돌리기, 다시 하기. 각각을 LF, CRLF, 섞인 줄바꿈, BOM, 끝 줄바꿈 없음, 한글 위에서. 줄 머리의 탭, 전각 공백과 둥근 따옴표, 병합 충돌 표식, 깨진 줄, 주석 줄. 한글과 빈칸이 든 경로(틀의 경로). 모든 `.hbt` 사례는 2칸 들여쓰기다(3.1의 3).
 - **편집의 길**: 이어 친 글자가 되돌리기 한 번(`continues` → `WithPrevious`), 서비스가 거부한 편집(밖에서 고쳐 판이 바뀌기 전에 보낸 요청처럼 만들 수 있는 것)이 `Notice(Rejected(Refused))`이고 글과 선택이 그대로, 되돌릴 것이 없을 때 아무 일도 없음.
@@ -240,6 +242,7 @@ impl SourceView {
 - **찾기**: 글, 검색어, 대소문자 옵션, 기대 범위(한글, `İ`, 기본 다국어 평면 밖의 글자, BOM이 있는 글, 겹칠 수 있는 검색어). 답 전의 `찾는 중`(`press` 뒤의 `editor().find_status`), 답 뒤의 개수. `FIND_MATCHES_MAX`보다 많은 일치의 `complete: false`와 하한의 개수. 지난 세대의 답이 아무것도 바꾸지 않음. 하나 바꾸기와 모두 바꾸기가 각각 되돌리기 한 번이고 기대 바이트를 줌, `FIND_MATCHES_MAX`보다 많은 일치의 모두 바꾸기.
 - **알림과 `perform`**: 위젯의 `Rejected`와 `RenderFailed`가 같은 차례의 알림, `perform`의 `Err(Editor(e))`(U+0000이 든 선택의 `Copy`는 `Err(Editor(ClipboardNul))`), 문서가 없을 때의 `Err(UnknownDocument)`.
 - **드러내기**: `Start`, `Line`(머리 공백 뒤, 머리 공백뿐인 줄), `Range`(앞 방향 선택), 없는 줄과 범위(캐럿 자리가 아닌 끝, 뒤집힌 범위, 다른 판)의 `TargetGone`과 그대로인 캐럿.
+- **S2-G2가 쓰지 못한 사례.** 위젯의 `RenderFailed`가 알림이 됨: 시험 플랫폼에서 위젯의 그리기를 실패시킬 길이 없다. 다시 읽기의 두 갈래(위 "밖에서 온 변경"): `Documents::reload`의 본문이 이 꾸러미의 base에 없다. 위젯이 `Replaced`의 쌍을 거부하는 갈래(3.3의 4): 진짜 서비스는 맞지 않는 쌍을 내지 않는다.
 
 **측정 예**(`examples/measure/`, 꾸러미 S2-GM, 계획 10.2와 OD-25). 매니페스트의 `[[example]]` 항목(`name = "measure"`, `test = true`)은 행 c1이 썼다. 그래서 S2-GM은 매니페스트를 고치지 않는다. 행 c1의 `main.rs`는 빈 자리다. 예는 창 없이 돌고, 그 창 없는 시험이 `quality-rules.md` 1장의 보고 필드가 모두 찍히는지 본다(계획 10.2).
 

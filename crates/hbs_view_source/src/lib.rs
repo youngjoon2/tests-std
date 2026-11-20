@@ -3,12 +3,15 @@
 //! panel. A view crate (plan G-8): it registers nothing and names no shell item and no other
 //! view.
 //!
-//! The description document is `docs/interfaces/hbs_view_source.md`. This is the part-1
-//! surface of contract row c1: [`SourceServices`], [`SourceView`] with its frame record, the
-//! notices and errors with their text, and the three editor options the view gives the
-//! widget. Package S2-G2 writes the bodies of part 1; row c2 and package S2-G9 add part 2.
+//! The description document is `docs/interfaces/hbs_view_source.md`. This is part 1:
+//! [`SourceServices`], [`SourceView`] with its frame record, the notices and errors with their
+//! text, and the three editor options the view gives the widget (surface: contract row c1;
+//! bodies: package S2-G2). Row c2 and package S2-G9 add part 2.
+mod find;
+mod host;
 mod notice;
 mod services;
+mod source;
 mod view;
 
 #[cfg(feature = "fixtures")]
