@@ -1,0 +1,11 @@
+# S2-N8 stage-2 wave 2b: hbs_files
+base BASE
+path crates/hbs_files/src/*.rs
+path crates/hbs_files/tests/**
+path docs/interfaces/hbs_files.md
+path crates/hbs_catalog/src/parts.rs
+path docs/interfaces/hbs_catalog.md
+crate hbs_catalog
+crate hbs_run_store
+crate hbs_simhost
+crate hbs_cli

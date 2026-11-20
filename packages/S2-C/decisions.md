@@ -257,3 +257,17 @@ The fix head `33dbc98` merged into main as `e667866`; with the registry and `wir
 S2-N7 (`dd5c29f`, `hbs_bench`) is accepted: the twenty-four readings of `hbs_bench.md` 30; a chain whose links do not hold has no value and one `extends-needs-chain` (request 2; no product path makes such a chain); a role whose type the driver does not offer is `TypeNotOffered` (3); a control character in a channel name refuses the fingerprint like one in an identity note (4, section 30 is enough); the split reading of model conditions (5); the two test files outside the handover list, forced by removing the stage variants (6). Request 7 goes to the S2-N8 brief (a chain is read layer by layer with `decode_dut_layer` and resolved with `resolve_profile`; a layer's findings are ranges of that layer's file and `resolve_profile`'s of the leaf file, so each excerpt is built from its own file's bytes; the demo files read with a unit table that has `rpm`).
 
 S2-C4 grows by two items from `S2-CG\decisions.md` 21: the app-places function of `hbs_files` (OD-43 (a), known-folder features of `windows` in the `hbs_files` manifest and `Cargo.lock`) and the four patch rules (a) to (d) written into `hbs_files.md` 21. S2-C4 is the one package that touches `Cargo.lock` while it runs.
+
+## 28. S2-N6 intake; S2-C4 widened again (2026-11-21)
+
+S2-N6 (`7ab140b`, `hbs_catalog`) is accepted with the twenty readings of `hbs_catalog.md` 24. The requests:
+
+1. **An emit field that reads a word of its enumeration before a variable** (reading 4; the std `supply` trip rule writes `cause = "ocp"` where `ocp` is also a state variable): accepted as the rule, way (a): S2-C4 writes it into 16.6 as a contract change (the field's declared type decides; a word of its enumeration is that word). The std file stays.
+2. **Line numbers of `group_command`** (23.6 promises 1-based line numbers; the signature has no document): S2-C4 changes the surface so the caller gets them (the document as an argument, or line ids the caller maps); before contract 25 (S2-C3) and contract 27 (S2-CGb3) call it.
+3. **A group line whose range or default has no value** (a `$dut.…` reference, a unit not in the table, a quantity without a unit): S2-C4 adds a `GroupCommandError` variant that carries the line and the finding; `NotAGroup` stays for what it says.
+4. The readings are accepted (the stage-wide review reads them).
+5. `tests/std_stage_one` is gone (S2-N6's `std_decode` replaces it); the S2-C4 brief's drag-along list changes: a `reset` entry changes `std_debugger_v1()` with the file so `std_decode` and `build` pass.
+6. The hand-computed digests are checked by `hbs_files` (accepted).
+7. S2-N8 removes `PlaceProblem::NotInThisStage` with the head sentence of `hbs_catalog.md` and the comment of 23.1.
+
+The handover gap of section 23 item 16 is now real: `decode_type` gives reading arguments, defaulted arguments, group members, events and the new twin forms; `hbs_sim` refuses the new twin forms (`NotInThisStage`), `hbs_plan` refuses positional safe forms and `BySafeSide` (`not-supported-yet`); the rest is unknown to its consumers until S2-N9a, S2-N10, S2-N14, whose briefs list them.

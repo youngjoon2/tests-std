@@ -20,17 +20,18 @@
 - `hbs_catalog.md` 16.4절의 예가 팩 id `demo`를 쓰지 않는다.
 - `hbs_files`에 앱 자리(로밍과 로컬의 `hbstudio\` 폴더, 제품 팩 자리)를 주는 함수가 있다: 표면, 문서, 시험. 아는 폴더는 Windows의 known-folder 호출로 얻고, 얻지 못하면 원인이 보이는 오류다(fallback 경로 없음, 환경 변수 읽기 없음). 폴더를 만들지 않는다(만드는 것은 쓰는 쪽이다, 결정 21절의 3). 제품 팩 자리의 규칙은 설계 4장과 `hbs_files.md`가 이미 적은 것을 따른다.
 - `hbs_files.md` 21절이 규칙 (a)~(d)를 적는다. 패치의 본문은 S2-N8의 몫이다.
+- `hbs_catalog`의 계약 26 몫 둘과 16.6절 하나(결정 28절의 1~3): `group_command`를 부른 쪽이 23.6절의 1부터 센 줄 번호를 얻는다(문서를 받거나 줄 id를 돌려준다. 네가 고른다). 값이 없는 범위·기본값의 그룹 줄은 그 줄과 지적을 실은 `GroupCommandError`의 갈래다. 16.6절이 '열거 타입의 필드는 그 열거의 낱말을 변수보다 먼저 읽는다'(24절의 읽기 4)를 규칙으로 적는다. 이 셋의 본문과 시험도 이 꾸러미가 쓴다(`hbs_catalog`의 마지막 물결 꾸러미 S2-N6이 병합된 뒤다).
 
 ## 필독
 
 - `docs\interfaces\hbs_catalog.md`(16절, 17절, 21~23절), `hbs_files.md`(14절, 16.1절, 29절), `hbs_sim.md` 1~16절, `demo-pack.md` 4~5절, 설계 3장과 14장.
-- `D:\hbstudio-wt\coord\packages\S2-C\decisions.md` 23~25절, `S2-C\part-data.md`(부록 B) D-2.3, D-3.3, D-3.5, D-4.
+- `D:\hbstudio-wt\coord\packages\S2-C\decisions.md` 23~28절, `S2-C\part-data.md`(부록 B) D-2.3, D-3.3, D-3.5, D-4.
 - `D:\hbstudio-wt\coord\packages\S2-C2\report.md`(수정 회차의 보고. 특히 "리드에게 요청" 3과 7), `S2-N6\report.md`.
 
 ## 계약과 접점
 
 - 계약 변경 꾸러미다. 바꾸는 표면은 위 목표의 셋뿐이다. 바꾼 시그니처와 꼴은 문서의 "계획의 글자보다 더 정한 것" 표에 적는다.
-- `debugger.type.toml`을 바꾸면 함께 바뀌는 것(S2-C2 수정 회차의 요청 7): `hbs_catalog/tests/std_stage_one`의 디버거 목록, 다이제스트 다섯 자리(`std.txt`, `registry.txt`, `demo.txt`, `hbs_files.md` 29.4절, `demo-pack.md` 4절). 다이제스트는 손으로 계산하고 두 도구로 견준다.
+- `debugger.type.toml`을 바꾸면 함께 바뀌는 것(S2-C2 수정 회차의 요청 7, 결정 28절의 5): `std_debugger_v1()`(그래야 `tests/std_decode`와 `build`가 통과한다), 다이제스트 다섯 자리(`std.txt`, `registry.txt`, `demo.txt`, `hbs_files.md` 29.4절, `demo-pack.md` 4절). 다이제스트는 손으로 계산하고 두 도구로 견준다.
 - 매니페스트: `crates\hbs_files\Cargo.toml`(보호)에 `windows`의 known-folder에 필요한 기능만 더한다(`docs\architecture\dependencies.md`의 `windows` 기능 규칙, 판 =0.62.2 하나). `Cargo.lock`(보호)은 `update` 없이 바뀌고, `hbs_files` 항목과 `windows`의 기능 밖이 바뀌면 멈추고 보고한다. 앱 자리 함수는 장비나 네트워크를 건드리지 않는다. 시험은 실제 사용자 폴더의 경로를 fixture나 단언에 넣지 않는다(AGENTS 4절).
 - `load_registry`의 본문은 S2-N8의 몫이다. 이 꾸러미는 조각의 모양, fixture, 문서와 그 모양을 짓는 하류의 리터럴을 고친다.
 - 하류(`hbs_files`, `hbs_plan`, `hbs_sim`, `hbs_engine`, `hbs_simhost`, `hbs_cli`)가 컴파일되고 시험을 통과해야 한다(W-1).
