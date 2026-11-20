@@ -1,0 +1,9 @@
+# S2-N13 stage-2 wave 4: hbs_run_store
+base BASE
+path crates/hbs_run_store/src/*.rs
+path crates/hbs_run_store/tests/**
+path docs/interfaces/hbs_run_store.md
+path crates/hbs_cli/src/text.rs
+path crates/hbs_cli/tests/**
+path docs/interfaces/hbs_cli.md
+crate hbs_cli

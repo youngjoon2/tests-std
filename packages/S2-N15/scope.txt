@@ -1,0 +1,6 @@
+# S2-N15 stage-2 wave 4: hbs_simhost
+base BASE
+path crates/hbs_simhost/src/*.rs
+path crates/hbs_simhost/tests/**
+path docs/interfaces/hbs_sim.md
+crate hbs_cli

@@ -1,0 +1,8 @@
+# S2-N16b stage-2 wave 5: hbs_cli run and streams
+base BASE
+path crates/hbs_cli/src/*.rs
+path crates/hbs_cli/tests/**
+path docs/interfaces/hbs_cli.md
+crate hbs_simhost
+crate hbs_run_store
+crate hbs_wire

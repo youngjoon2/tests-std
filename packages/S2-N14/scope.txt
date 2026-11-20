@@ -1,0 +1,9 @@
+# S2-N14 stage-2 wave 4: hbs_engine
+base BASE
+path crates/hbs_engine/src/*.rs
+path crates/hbs_engine/tests/**
+path docs/interfaces/hbs_engine.md
+path crates/hbs_cli/src/text.rs
+path crates/hbs_cli/tests/**
+path docs/interfaces/hbs_cli.md
+crate hbs_cli

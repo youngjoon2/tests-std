@@ -1,0 +1,5 @@
+# S2-N16a stage-2 wave 4: hbs_cli loader, check, plan
+base BASE
+path crates/hbs_cli/src/*.rs
+path crates/hbs_cli/tests/**
+path docs/interfaces/hbs_cli.md
