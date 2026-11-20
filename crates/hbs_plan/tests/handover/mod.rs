@@ -10,7 +10,7 @@
 
 use hbs_bench::fixtures::dut_board_a;
 use hbs_catalog::fixtures::registry_std;
-use hbs_plan::{PlanInput, PlanKind, build};
+use hbs_plan::{DutInput, PlanInput, PlanKind, SourceFile, build};
 use hbs_schema::{Diagnostic, DiagnosticData, DiagnosticKind, Layer};
 use hbs_script::fixtures::{
     ScriptBuilder, Written, bytes, call_source, compare, contains, dut, in_range, integer, matches,
@@ -285,11 +285,14 @@ fn every_later_form_the_parser_types_is_not_supported_yet_of_the_binding() {
     let registry = registry_std();
     let dut = dut_board_a();
     let plan = build(&PlanInput {
-        document: &document,
-        script: &script,
-        file: &file,
+        files: &[SourceFile::new(&document, &script, &file)],
+        pack_groups: &[],
         registry: &registry,
-        dut: &dut,
+        dut: Some(DutInput {
+            profile: &dut,
+            procedures: None,
+        }),
+        listed: &[],
     });
     let expected: Vec<Diagnostic> = REFUSED
         .iter()

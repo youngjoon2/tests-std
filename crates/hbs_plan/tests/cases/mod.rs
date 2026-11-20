@@ -10,7 +10,7 @@ use hbs_bench::DutProfile;
 use hbs_bench::fixtures::{dut_board_a, dut_no_feeds, dut_two_roles};
 use hbs_catalog::fixtures::{registry_std, registry_two_majors, supply_v1};
 use hbs_catalog::{DeviceType, Param, Registry, SafeDecl, Verb};
-use hbs_plan::{Invoke, Plan, PlanKind, PlanNode, PlanNodeKind};
+use hbs_plan::{Invoke, Plan, PlanKind, PlanNode, PlanNodeKind, PlanValue, WindowEntry};
 use hbs_schema::fixtures::{amps, limit_note, name, unit, volts};
 use hbs_schema::{
     Diagnostic, DiagnosticData, DiagnosticKind, Dimension, EffectClass, Layer, LimitNote, Quantity,
@@ -509,7 +509,7 @@ fn cases() -> Vec<Case> {
             false,
         ),
         case(
-            "later_forms_have_the_script_findings_only",
+            "later_forms_are_not_supported_yet_by_the_binding",
             "uses supply main\ntest Case\n  main.acme.ramp rate=1\n  repeat 3\n    main.on\n  main.set voltage=12V +- 1V limit=2A\n  main.on\n",
             // Each later form is `not-supported-yet` of the binding too (plan W-4 (1)): a line
             // on the line, a value on the value. The lines under `repeat` are not bound.
@@ -577,13 +577,16 @@ fn cases() -> Vec<Case> {
 fn part_lines(plan: &Plan) -> Vec<u32> {
     fn node_lines(node: &PlanNode, lines: &mut Vec<u32>) {
         lines.push(node.step.line);
-        if let PlanNodeKind::Invoke(Invoke {
-            window: Some(window),
-            ..
-        }) = &node.kind
-        {
-            lines.push(window.step.line);
-            lines.extend(window.observers.iter().map(|observer| observer.step.line));
+        if let PlanNodeKind::Invoke(Invoke { windows, .. }) = &node.kind {
+            for window in windows {
+                lines.push(window.step.line);
+                lines.extend(window.entries.iter().map(|entry| match entry {
+                    WindowEntry::Observer(observer) => observer.step.line,
+                    WindowEntry::Let(other) => {
+                        panic!("the stage-1 binding makes no `let`: {other:?}")
+                    }
+                }));
+            }
         }
     }
     let mut lines = Vec::new();
@@ -684,9 +687,9 @@ fn values_of_the_other_types_are_bound_as_written() {
     assert_eq!(
         invoke(&body[0]).args,
         [
-            (name("count"), Value::Int(3)),
-            (name("enable"), Value::Bool(true)),
-            (name("mode"), Value::Word(name("fast"))),
+            (name("count"), PlanValue::Literal(Value::Int(3))),
+            (name("enable"), PlanValue::Literal(Value::Bool(true))),
+            (name("mode"), PlanValue::Literal(Value::Word(name("fast")))),
         ]
     );
     // An optional parameter not written is not filled in.
@@ -730,8 +733,11 @@ fn a_value_below_the_minimum_is_allowed_and_noted_as_written() {
     assert_eq!(
         invoke(node).args,
         [
-            (name("voltage"), Value::Quantity(five)),
-            (name("limit"), Value::Quantity(amps(2, 0))),
+            (name("voltage"), PlanValue::Literal(Value::Quantity(five))),
+            (
+                name("limit"),
+                PlanValue::Literal(Value::Quantity(amps(2, 0)))
+            ),
         ]
     );
     assert!(built.plan.into_runnable().is_ok());
@@ -781,15 +787,12 @@ fn a_window_and_its_judging_lines_have_the_path_of_their_action() {
     let node = &built.plan.tests()[0].setup[0];
     assert_eq!(node.step.path, setup);
     let window = invoke(node)
-        .window
-        .as_ref()
+        .windows
+        .first()
         .unwrap_or_else(|| panic!("the action has its window"));
     assert_eq!((window.step.line, &window.step.path), (5, &setup));
-    assert_eq!(
-        (
-            window.observers[0].step.line,
-            &window.observers[0].step.path
-        ),
-        (6, &setup)
-    );
+    let Some(WindowEntry::Observer(observer)) = window.entries.first() else {
+        panic!("the window has its judging line");
+    };
+    assert_eq!((observer.step.line, &observer.step.path), (6, &setup));
 }

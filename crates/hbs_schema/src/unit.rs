@@ -28,7 +28,7 @@ pub enum Dimension {
     Data,
     /// Data per time (`bps`, `kbps`, `Mbps`).
     DataRate,
-    /// A dimension a pack declares, by its qualified name (`demo.speed`).
+    /// A dimension a pack declares, by its qualified name (`acme.speed`).
     Pack(TypeName),
 }
 

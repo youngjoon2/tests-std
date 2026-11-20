@@ -7,6 +7,11 @@
 //! its step, source, arguments, observation and the diagnostics of the plan); and the safe
 //! declarations of contract 24 this binder does not implement yet.
 //!
+//! And of contract 25's skeleton: the plan texts against `render` (`plan_texts`), the stage-2
+//! plan fixtures against their inputs (`stage2_fixtures`), the stage stubs, the real bodies of
+//! the skeleton and the kinds (`skeleton`), and the hand table of completion against the
+//! declarations it was written from (`completion_table`).
+//!
 //! The record fixtures of contract 19 are checked against the same scripts by the
 //! `hbs_record` tests, so a plan and a record that disagree on a step fail one of the two.
 //!
@@ -21,11 +26,15 @@ compile_error!(
 #[cfg(feature = "fixtures")]
 mod cases;
 #[cfg(feature = "fixtures")]
+mod completion_table;
+#[cfg(feature = "fixtures")]
 mod handover;
 #[cfg(feature = "fixtures")]
 mod kind;
 #[cfg(feature = "fixtures")]
 mod nodes;
+#[cfg(feature = "fixtures")]
+mod plan_texts;
 #[cfg(feature = "fixtures")]
 mod properties;
 #[cfg(feature = "fixtures")]
@@ -34,5 +43,9 @@ mod runnable;
 mod safe_forms;
 #[cfg(feature = "fixtures")]
 mod scenarios;
+#[cfg(feature = "fixtures")]
+mod skeleton;
+#[cfg(feature = "fixtures")]
+mod stage2_fixtures;
 #[cfg(feature = "fixtures")]
 mod support;

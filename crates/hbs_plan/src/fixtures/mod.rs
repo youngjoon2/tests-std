@@ -1,23 +1,44 @@
-//! Hand-made fixtures of contract 43 (plan C-2): values built by hand, behind the feature
-//! `fixtures`. No product path calls them.
+//! Hand-made fixtures of contracts 43 and 25 (plan C-2): values built by hand, behind the
+//! feature `fixtures`. No product path calls them.
 //!
-//! - `plan_<id>()`: the plan `build` must give for the test file of a scenario of plan 1.3,
-//!   with the registry `hbs_catalog::fixtures::registry_std()` and the scenario's DUT profile
-//!   (`board_a`, `board_a_foreign` for `foreign_setpoint`). `sim_lost` runs `pass.hbt`.
-//! - `runnable_<id>()`: the same plan as a [`RunnablePlan`](crate::RunnablePlan), for every
-//!   scenario whose plan is runnable (all but `limit_static`).
+//! - `plan_<id>()` and `runnable_<id>()` of the stage-1 scenarios: the plan `build` gives for
+//!   the test file of a scenario of S1-C plan 1.3, with `hbs_catalog::fixtures::registry_std()`
+//!   and the scenario's DUT profile (`board_a`, `board_a_foreign` for `foreign_setpoint`),
+//!   written in the widened IR of contract 25 with the content of contract 43. `sim_lost` runs
+//!   `pass.hbt`.
+//! - `plan_<id>()` and `runnable_<id>()` of the stage-2 scenarios (S2-C plan 1.3): the plan the
+//!   binding of contract 25 must give (`description document`, section 10), and
+//!   `TEXT_PLAN_<ID>`, the hand-written plan text of `fixtures/s2/plans/<id>.plan`.
+//! - [`completion_cases`]: the one hand table of completion.
+//! - [`plan_every_form`]: a plan with every form of the plan text, for the test of `render`.
 //!
-//! Nothing here calls [`build`](crate::build) or [`into_runnable`](crate::Plan::into_runnable).
-//! Ranges and line ids come from the embedded test files through
-//! `hbs_script::fixtures::token` and `line_id`; step references cite
-//! `hbs_script::fixtures::digest_<id>()`.
+//! Nothing here calls [`build`](crate::build), [`build_run`](crate::build_run),
+//! [`into_runnable`](crate::Plan::into_runnable), [`render`](crate::render) or
+//! [`complete`](crate::complete). Ranges and line ids come from the embedded test files
+//! through `hbs_script::fixtures::token` and `line_id`; step references cite the digests of
+//! `hbs_script::fixtures`.
 
+mod completion;
+mod forms;
 mod parts;
 mod scenarios;
+mod shapes;
+mod stage2;
 
+pub use completion::{CaseProfile, CompletionCase, completion_cases};
+pub use forms::plan_every_form;
 pub use scenarios::{
     plan_fail_current, plan_fail_teardown, plan_foreign_setpoint, plan_limit_static,
     plan_no_verdict, plan_nothing, plan_pass, plan_peer_faults, plan_sim_lost,
     runnable_fail_current, runnable_fail_teardown, runnable_foreign_setpoint, runnable_no_verdict,
     runnable_nothing, runnable_pass, runnable_peer_faults, runnable_sim_lost,
+};
+pub use stage2::{
+    TEXT_PLAN_DEMO_FAN, TEXT_PLAN_DEMO_FAN_LIMIT, TEXT_PLAN_EX_BOOT_ECU_A, TEXT_PLAN_EX_BOOT_ECU_B,
+    TEXT_PLAN_PAIR, TEXT_PLAN_S1_BOOT, TEXT_PLAN_S2_FLASH, TEXT_PLAN_S3_CYCLE,
+    TEXT_PLAN_STREAM_FAULTS, TEXT_PLAN_SUITE, plan_demo_fan, plan_demo_fan_limit,
+    plan_ex_boot_ecu_a, plan_ex_boot_ecu_b, plan_pair, plan_s1_boot, plan_s2_flash, plan_s3_cycle,
+    plan_stream_faults, plan_suite, runnable_demo_fan, runnable_ex_boot_ecu_a,
+    runnable_ex_boot_ecu_b, runnable_pair, runnable_s1_boot, runnable_s2_flash, runnable_s3_cycle,
+    runnable_stream_faults, runnable_suite,
 };

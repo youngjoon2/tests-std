@@ -9,9 +9,12 @@
 //! line, would make that comparison fail for a reason that is not in the engine.
 
 use hbs_catalog::fixtures::registry_std;
-use hbs_plan::{Invoke, Observation, ObserveMode, Observer, Plan, PlanNodeKind, PlanTest};
+use hbs_plan::{
+    Invoke, Observation, ObserveMode, ObservedReading, ObservedSource, Observer, Plan,
+    PlanNodeKind, PlanRole, PlanTest, PlanValue, WindowEntry,
+};
 use hbs_record::{Event, EventBody, Mode, ReadCause};
-use hbs_schema::{DiagnosticData, Nanos, Severity, StepRef};
+use hbs_schema::{DiagnosticData, Name, Nanos, Severity, StepRef, Value};
 
 use crate::support::scenarios;
 
@@ -24,6 +27,38 @@ enum Place<'p> {
     Wait(Nanos),
 }
 
+/// The reading an observation of the stage-1 plans reads.
+fn read_of(observation: &Observation) -> &ObservedReading {
+    match &observation.source {
+        ObservedSource::Reading(reading) => reading,
+        other => panic!("a stage-1 plan observes readings only: {other:?}"),
+    }
+}
+
+/// A value of a stage-1 plan: as written.
+fn written(value: &PlanValue) -> Value {
+    match value {
+        PlanValue::Literal(value) => value.clone(),
+        other => panic!("a stage-1 plan holds values as written: {other:?}"),
+    }
+}
+
+/// A duration of a stage-1 plan, in ns.
+fn nanos(value: &PlanValue) -> Nanos {
+    match written(value) {
+        Value::Quantity(duration) => duration
+            .to_nanos()
+            .unwrap_or_else(|error| panic!("a duration of whole ns: {error:?}")),
+        other => panic!("a duration is a quantity: {other:?}"),
+    }
+}
+
+/// What safing sends for a role of a stage-1 plan.
+fn safe_of(role: &PlanRole) -> &hbs_plan::PlanSafe {
+    role.reach()
+        .unwrap_or_else(|| panic!("a stage-1 role reaches its safe state"))
+}
+
 /// Every place of the plan with its step, in plan order.
 fn places(plan: &Plan) -> Vec<(&StepRef, Place<'_>)> {
     let mut places = Vec::new();
@@ -34,15 +69,20 @@ fn places(plan: &Plan) -> Vec<(&StepRef, Place<'_>)> {
             match &node.kind {
                 PlanNodeKind::Invoke(invoke) => {
                     places.push((&node.step, Place::Invoke(invoke)));
-                    for observer in invoke.window.iter().flat_map(|window| &window.observers) {
-                        places.push((&observer.step, Place::Observer(observer)));
+                    for window in &invoke.windows {
+                        for entry in &window.entries {
+                            let WindowEntry::Observer(observer) = entry else {
+                                panic!("a stage-1 window holds judging lines only");
+                            };
+                            places.push((&observer.step, Place::Observer(observer)));
+                        }
                     }
                 }
                 PlanNodeKind::Check(observation) => {
                     places.push((&node.step, Place::Check(observation)));
                 }
                 PlanNodeKind::Wait { duration } => {
-                    places.push((&node.step, Place::Wait(*duration)))
+                    places.push((&node.step, Place::Wait(nanos(duration))))
                 }
                 other => panic!("a plan node of stage 1 has no other kind: {other:?}"),
             }
@@ -112,7 +152,12 @@ fn every_step_of_the_events_names_a_place_of_the_plan_that_fits_the_line() {
                     };
                     assert_eq!(action.role, invoke.role, "{id}: role of action {n}");
                     assert_eq!(action.verb, invoke.verb, "{id}: verb of action {n}");
-                    assert_eq!(action.args, invoke.args, "{id}: arguments of action {n}");
+                    let args: Vec<(Name, Value)> = invoke
+                        .args
+                        .iter()
+                        .map(|(name, value)| (name.clone(), written(value)))
+                        .collect();
+                    assert_eq!(action.args, args, "{id}: arguments of action {n}");
                     // The notes on written arguments are the ones the static check saw; the
                     // guard adds the notes on read-back fields, which the plan cannot hold.
                     let from_arguments: Vec<_> = action
@@ -130,7 +175,8 @@ fn every_step_of_the_events_names_a_place_of_the_plan_that_fits_the_line() {
                         let Some(safe) = safe else {
                             panic!("{id}: confirm read {n} of a role the plan does not bind");
                         };
-                        assert_eq!(read.reading, safe.safe.confirm.reading, "{id}: read {n}");
+                        let confirm = read_of(&safe_of(safe).confirm);
+                        assert_eq!(read.reading, confirm.reading, "{id}: read {n}");
                     }
                     cause => {
                         let Some(step) = &read.step else {
@@ -148,11 +194,12 @@ fn every_step_of_the_events_names_a_place_of_the_plan_that_fits_the_line() {
                                 assert!(fresh.contains(&read.reading), "{id}: read {n}");
                             }
                             (ReadCause::Window, Place::Observer(observer)) => {
-                                let observation = &observer.observation;
+                                let observation = read_of(&observer.observation);
                                 assert_eq!(read.role, observation.role, "{id}: read {n}");
                                 assert_eq!(read.reading, observation.reading, "{id}: read {n}");
                             }
                             (ReadCause::Line, Place::Check(observation)) => {
+                                let observation = read_of(observation);
                                 assert_eq!(read.role, observation.role, "{id}: read {n}");
                                 assert_eq!(read.reading, observation.reading, "{id}: read {n}");
                             }
@@ -175,6 +222,7 @@ fn every_step_of_the_events_names_a_place_of_the_plan_that_fits_the_line() {
                         let mode = match observer.mode {
                             ObserveMode::Expect => Mode::Expect,
                             ObserveMode::Always => Mode::Always,
+                            ObserveMode::Never => Mode::Never,
                         };
                         assert_eq!(verdict.mode, mode, "{id}: mode of verdict {n}");
                     }
@@ -187,7 +235,7 @@ fn every_step_of_the_events_names_a_place_of_the_plan_that_fits_the_line() {
                         panic!("{id}: safe plan {n} of a role the plan does not bind");
                     };
                     for line in &safe_plan.plan {
-                        assert_eq!(line.target, bound.safe.verb, "{id}: target in {n}");
+                        assert_eq!(line.target, safe_of(bound).verb, "{id}: target in {n}");
                     }
                 }
                 EventBody::Safe(safe) => {

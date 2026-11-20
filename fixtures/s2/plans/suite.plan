@@ -1,0 +1,53 @@
+hbs-plan 1
+file 0 sha256:c5df6e40b9c880d5b10bc9723c612221bae45086bdbd5caf806008a3f2b1f5c2
+profile ecu_a
+role main supply@1 safe off de_energize confirm main.output:output level poll 100 ms == off
+role ign relay@1 position open safe open de_energize confirm ign.state:state level poll 100 ms == open
+role uart console@1 safe close de_energize confirm uart.state:state level poll 100 ms == closed
+role bus can@1 safe bus_off de_energize confirm bus.state:state level poll 100 ms == off
+slot 0 let idle current at 0:16 file/test:1
+slot 1 let banner text at 0:20 file/test:1
+scope 0
+  setup
+    invoke main.set voltage=$dut.rail.vbat.nominal(12 V) limit=2 A at 0:7 file/setup
+    invoke main.on at 0:8 file/setup
+  test "Boot windows" at 0:13 file/test:1
+    tags suite
+    on fail stop
+    body
+      let $idle#0 = main.current:current level poll 100 ms at 0:16 file/test:1
+      invoke ign.close at 0:17 file/test:1
+        within action 3 s at 0:18 file/test:1
+          expect uart.line:text event contains "BOOT OK" at 0:19 file/test:1
+          let $banner#1 = uart.line:text event at 0:20 file/test:1
+        within action 200 ms .. 1 s full at 0:21 file/test:1
+          expect main.current:current level poll 100 ms effective 100 ms in 0.1 A .. 0.5 A for 200 ms at 0:22 file/test:1
+          never bus.frame:data id=2047 event occurs at 0:23 file/test:1
+      wait until main.current:current level poll 100 ms effective 100 ms > 0.1 A timeout 2 s at 0:24 file/test:1
+      within block 500 ms at 0:25 file/test:1
+        always main.voltage:voltage level poll 100 ms effective 100 ms in 11 V .. 13 V at 0:26 file/test:1
+      check main.current:current level poll 100 ms > $idle#0 at 0:27 file/test:1
+      repeat 3 at 0:28 file/test:1
+        invoke uart.send_line text="status" at 0:29 file/test:1
+        check uart.state:state level poll 100 ms == open at 0:30 file/test:1
+  test "Ignition glitch" at 0:32 file/test:2
+    tags suite
+    on fail continue
+    watch never uart.line:text event contains "BOOT OK" at 0:36 file/test:2
+    body
+      step "Current that never comes" at 0:38 file/test:2/step:1
+        wait until main.current:current level poll 100 ms effective 100 ms > 1 A timeout 500 ms at 0:39 file/test:2/step:1
+      step "Glitch" at 0:41 file/test:2/step:2
+        invoke ign.close at 0:42 file/test:2/step:2
+        wait 1 s at 0:43 file/test:2/step:2
+        check main.current:current level poll 100 ms < 0.1 A at 0:44 file/test:2/step:2
+    teardown
+      invoke ign.open at 0:47 file/test:2/teardown
+  test "Second profile only" at 0:49 file/test:3
+    tags suite
+    duts ecu_b
+    on fail stop
+    skip not_applicable
+  teardown
+    invoke main.off at 0:11 file/teardown
+diagnostic 0 415..424 warning binding left-held

@@ -1,0 +1,35 @@
+hbs-plan 1
+file 0 sha256:5feb25b5f3bba3c4e36b74b1aae6078426def4a4311ebb272f02ee9637175ec3
+file 1 sha256:fc840d1c616d6bcd22ada52f3db60d1fc23cfe12eafe75e4e9f3c3bb0fadc737
+profile ecu_b
+role main supply@1 safe off de_energize confirm main.output:output level poll 100 ms == off
+role ign relay@1 position open safe open de_energize confirm ign.state:state level poll 100 ms == open
+role probe debugger@1 position leave sends nothing
+role uart console@1 safe close de_energize confirm uart.state:state level poll 100 ms == closed
+scope 0
+  setup
+    call power_up from file 1 psu=role(main) sw=role(ign) limit=2 A at 0:8 file/setup/call:8
+      invoke main.set voltage=$dut.rail.vbat.nominal(24 V) limit=2 A at 1:6 file/setup/call:8
+      invoke main.on at 1:7 file/setup/call:8
+      invoke ign.close at 1:8 file/setup/call:8
+    invoke probe.connect at 0:9 file/setup
+    invoke probe.load image=$dut.image.app('../build/ecu_b/app.elf') verify=default(true) at 0:10 file/setup
+  test "Boot banner and current" at 0:17 file/test:1
+    duts ecu_a ecu_b
+    on fail stop
+    body
+      step "Start the target" at 0:21 file/test:1/step:1
+        invoke probe.reset mode=halt at 0:22 file/test:1/step:1
+        invoke probe.go at 0:23 file/test:1/step:1
+          within action 3 s at 0:24 file/test:1/step:1
+            expect uart.line:text event contains $dut.var.boot_banner("BOOT OK") at 0:25 file/test:1/step:1
+            expect main.current:current level poll 100 ms effective 100 ms in 0.1 A .. 0.5 A for 200 ms at 0:26 file/test:1/step:1
+  test "Marker in RAM" at 0:28 file/test:2
+    on fail stop
+    body
+      wait until probe.var:var name="boot_state" level poll 100 ms effective 100 ms == 3 timeout 5 s at 0:30 file/test:2
+      check probe.read32:read32 addr=0x20000000 mask=default(4294967295) level poll 100 ms == 3405643777 at 0:31 file/test:2
+  teardown
+    invoke probe.halt at 0:13 file/teardown
+    invoke ign.open at 0:14 file/teardown
+    invoke main.off at 0:15 file/teardown

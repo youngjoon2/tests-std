@@ -9,9 +9,12 @@ use hbs_script::{
 };
 use hbs_text::ByteRange;
 
-use crate::build::{ALWAYS, Binder, keyword, source};
+use crate::build::{ALWAYS, Binder, keyword, literal_duration, source};
 use crate::kind::PlanKind;
-use crate::plan::{Observation, ObserveMode, Observer, PlanTestExpr, PlanWindow};
+use crate::node::{
+    Observation, ObserveMode, ObservedReading, ObservedSource, Observer, PlanTestExpr, PlanValue,
+    PlanWindow, WindowAnchor, WindowEntry,
+};
 use crate::value;
 
 /// Where the findings about a condition go in the document.
@@ -76,7 +79,7 @@ impl<'a> Binder<'a> {
     fn window(&mut self, node: &'a Node, within: &Within, path: &[ScopeSeg]) -> Option<PlanWindow> {
         let step = self.step(node, path);
         let length = self.duration(&within.length);
-        let mut observers = Vec::new();
+        let mut entries = Vec::new();
         let mut judging = false;
         for child in &node.children {
             let (mode, condition) = match &child.kind {
@@ -107,12 +110,14 @@ impl<'a> Binder<'a> {
                 self.findings
                     .report(PlanKind::WindowFromSend, keyword(child.range, ALWAYS));
             }
-            observers.push(Observer {
+            entries.push(WindowEntry::Observer(Observer {
                 step: observer_step,
                 source: source(child),
                 mode,
                 observation,
-            });
+                hold: None,
+                stimulus_unconfirmed: false,
+            }));
         }
         if !judging {
             self.findings.report(PlanKind::EmptyWindow, node.range);
@@ -120,8 +125,11 @@ impl<'a> Binder<'a> {
         Some(PlanWindow {
             step: step?,
             source: source(node),
-            length: length?,
-            observers,
+            anchor: WindowAnchor::Action,
+            delay: None,
+            length: literal_duration(length?),
+            full: false,
+            entries,
         })
     }
 
@@ -221,11 +229,18 @@ impl<'a> Binder<'a> {
             }
         };
         let test = self.test_expr(field, test, place)?;
+        // The stage-1 binding gives no estimate of the effective period (plan OD-32); the
+        // wave package of contract 25 does.
         Some(Observation {
-            role: role.clone(),
-            reading: declared.name.clone(),
-            field: field.name.clone(),
-            poll_period,
+            source: ObservedSource::Reading(ObservedReading {
+                role: role.clone(),
+                reading: declared.name.clone(),
+                field: field.name.clone(),
+                args: Vec::new(),
+                class: ReadingClass::Level,
+                poll_period: Some(poll_period),
+                effective_period: None,
+            }),
             test,
         })
     }
@@ -252,15 +267,15 @@ impl<'a> Binder<'a> {
                 let value = self.operand(value, declared, place);
                 Some(PlanTestExpr::Compare {
                     op: op.value,
-                    value: value.filter(|_| tolerated)?,
+                    value: PlanValue::Literal(value.filter(|_| tolerated)?),
                 })
             }
             ConditionTest::InRange { low, high } => {
                 let low = self.operand(low, declared, place);
                 let high = self.operand(high, declared, place);
                 Some(PlanTestExpr::InRange {
-                    low: low?,
-                    high: high?,
+                    low: PlanValue::Literal(low?),
+                    high: PlanValue::Literal(high?),
                 })
             }
             _ => {

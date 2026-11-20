@@ -1,112 +1,188 @@
-//! The plan IR: what one test file becomes after binding, and the gate a plan passes before it
-//! runs.
+//! The plan IR: what the test files of a run become after binding, and the gate a plan passes
+//! before it runs.
 //!
 //! The shapes and their invariants are in the description document
-//! (`docs/interfaces/hbs_plan.md`, sections 3 and 5). A [`Plan`] cannot be assembled or changed
-//! outside this crate: its fields are private, and no public function takes plan parts back.
+//! (`docs/interfaces/hbs_plan.md`, sections 2, 3 and 5). A [`Plan`] cannot be assembled or
+//! changed outside this crate: its fields are private, and no public function takes plan parts
+//! back.
 
-use hbs_bench::DutProfile;
-use hbs_catalog::Registry;
-use hbs_schema::{
-    Diagnostic, Digest, EffectClass, LimitNote, Name, Nanos, Severity, StepRef, TypeId, Value,
-};
-use hbs_script::{CompareOp, Script};
-use hbs_text::{ByteRange, LineId, TextDocument};
+use std::ops::Range;
 
-/// Where a plan node came from: a line of the document snapshot the plan was built from.
+use hbs_schema::{Diagnostic, Digest, EffectClass, Name, Severity, SkipReason, StepRef, TypeId};
+use hbs_script::OnFail;
+use hbs_text::{ByteRange, LineId};
+
+use crate::node::{Observation, Observer, PlanNode, PlanSlot};
+use crate::preflight::ImageFact;
+
+/// Where a plan part came from: a line of one of the document snapshots the plan was built
+/// from.
 ///
-/// Valid for that snapshot only. `range` is the line's content without indentation and
-/// without a trailing comment, as the script node of the line has it.
+/// Valid for that snapshot only. `file` is the index of the file in [`Plan::files`]. `range`
+/// is the line's content without indentation and without a trailing comment, as the script
+/// node of the line has it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SourceMap {
+    pub file: u32,
     pub line: LineId,
     pub range: ByteRange,
 }
 
-/// Everything a plan is built from. The plan holds none of it.
-#[derive(Clone, Copy, Debug)]
-pub struct PlanInput<'a> {
-    /// The snapshot the script was parsed from.
-    pub document: &'a TextDocument,
-    /// The script of that snapshot.
-    pub script: &'a Script,
-    /// The digest of the file's bytes: the `input` of every step reference of the plan.
-    pub file: &'a Digest,
-    /// The types the roles bind to.
-    pub registry: &'a Registry,
-    /// The DUT profile the roles and limits bind to.
-    pub dut: &'a DutProfile,
-}
-
-/// The deterministic lowering of one test file: its bound roles, its tests and every
-/// diagnostic of the script and of the binding.
+/// The deterministic lowering of the test files of a run: the files its parts come from, the
+/// bound roles, one file scope per test file with its tests, the names a run fills in, and
+/// every diagnostic of the scripts and of the binding.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
+    files: Vec<Digest>,
+    profile: Option<Name>,
     roles: Vec<PlanRole>,
+    scopes: Vec<FileScope>,
     tests: Vec<PlanTest>,
+    slots: Vec<PlanSlot>,
     diagnostics: Vec<Diagnostic>,
+    foreign: Vec<(u32, Diagnostic)>,
+}
+
+/// Everything a plan holds, for the constructors inside the crate.
+pub(crate) struct PlanParts {
+    pub(crate) files: Vec<Digest>,
+    pub(crate) profile: Option<Name>,
+    pub(crate) roles: Vec<PlanRole>,
+    pub(crate) scopes: Vec<FileScope>,
+    pub(crate) tests: Vec<PlanTest>,
+    pub(crate) slots: Vec<PlanSlot>,
+    pub(crate) diagnostics: Vec<Diagnostic>,
+    pub(crate) foreign: Vec<(u32, Diagnostic)>,
 }
 
 impl Plan {
-    /// The bound roles, in the order of their `uses` lines.
+    /// The digests of the files the plan's parts come from. Index 0 is the first test file;
+    /// a [`SourceMap::file`] and a [`CallOrigin`](crate::CallOrigin) index this list.
+    pub fn files(&self) -> &[Digest] {
+        &self.files
+    }
+
+    /// The name of the DUT profile the plan was bound to. `None`: the plan was built without
+    /// one, the checks that need a profile did not run, and the plan is not runnable (plan
+    /// OD-70 (a)).
+    pub fn profile(&self) -> Option<&Name> {
+        self.profile.as_ref()
+    }
+
+    /// The bound roles, in the order of their `uses` lines (test files in argument order).
     pub fn roles(&self) -> &[PlanRole] {
         &self.roles
     }
 
-    /// The tests, in file order.
+    /// One file scope per test file, in argument order.
+    pub fn scopes(&self) -> &[FileScope] {
+        &self.scopes
+    }
+
+    /// The tests of every file scope: the scopes in order, each scope's tests in file order.
     pub fn tests(&self) -> &[PlanTest] {
         &self.tests
     }
 
-    /// The diagnostics of the script and of the binding, sorted by the start of their range.
+    /// The names a run fills in (`let` names, loop variables, handles), in the order the
+    /// plan names them. A [`SlotId`](crate::SlotId) is an index into this list.
+    pub fn slots(&self) -> &[PlanSlot] {
+        &self.slots
+    }
+
+    /// The diagnostics of the first test file, script and binding, sorted by the start of
+    /// their range.
     pub fn diagnostics(&self) -> &[Diagnostic] {
         &self.diagnostics
     }
 
-    /// The plan as a runnable plan, or the plan back when a diagnostic has severity
-    /// [`Severity::Error`] or [`Severity::Unresolved`]. Warnings and hints do not stop it.
+    /// The diagnostics of every other file, each with its index in [`Plan::files`]: by file,
+    /// then by the start of their range. A range means nothing without its document.
+    pub fn foreign_diagnostics(&self) -> &[(u32, Diagnostic)] {
+        &self.foreign
+    }
+
+    /// The plan as a runnable plan, or the plan back when a diagnostic of any file has
+    /// severity [`Severity::Error`] or [`Severity::Unresolved`], or when the plan was built
+    /// without a DUT profile. Warnings and hints do not stop it.
+    #[expect(
+        clippy::result_large_err,
+        reason = "contract 43 fixes the signature: the plan comes back whole so that the caller writes its refusal from it; a plan is made once per run, so its size is not a cost"
+    )]
     pub fn into_runnable(self) -> Result<RunnablePlan, Plan> {
-        let refusing = self.diagnostics.iter().any(|diagnostic| {
+        let refusing = |diagnostic: &Diagnostic| {
             matches!(diagnostic.severity, Severity::Error | Severity::Unresolved)
-        });
-        if refusing {
+        };
+        let refused = self.diagnostics.iter().any(refusing)
+            || self
+                .foreign
+                .iter()
+                .any(|(_, diagnostic)| refusing(diagnostic))
+            || self.profile.is_none();
+        if refused {
             Err(self)
         } else {
-            Ok(RunnablePlan { plan: self })
+            Ok(RunnablePlan {
+                plan: self,
+                images: Vec::new(),
+            })
         }
     }
 
-    /// A plan from its parts, as [`build`](crate::build) made them.
-    pub(crate) fn new(
-        roles: Vec<PlanRole>,
-        tests: Vec<PlanTest>,
-        diagnostics: Vec<Diagnostic>,
-    ) -> Plan {
-        Plan {
+    /// A plan from its parts, as the builder made them.
+    pub(crate) fn new(parts: PlanParts) -> Plan {
+        let PlanParts {
+            files,
+            profile,
             roles,
+            scopes,
             tests,
+            slots,
             diagnostics,
+            foreign,
+        } = parts;
+        Plan {
+            files,
+            profile,
+            roles,
+            scopes,
+            tests,
+            slots,
+            diagnostics,
+            foreign,
         }
     }
 
     /// A plan from its parts, unchecked: for the hand-made plans of the fixture module.
     #[cfg(feature = "fixtures")]
-    pub(crate) fn assemble(
-        roles: Vec<PlanRole>,
-        tests: Vec<PlanTest>,
-        diagnostics: Vec<Diagnostic>,
-    ) -> Plan {
-        Plan::new(roles, tests, diagnostics)
+    pub(crate) fn assemble(parts: PlanParts) -> Plan {
+        Plan::new(parts)
     }
 }
 
-/// A plan that passed preflight: no diagnostic of severity error or unresolved.
+/// The part of a plan that belongs to one test file: its file `setup` and `teardown` and its
+/// tests.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileScope {
+    /// The test file, by its index in [`Plan::files`].
+    pub file: u32,
+    /// The lines of the file-level `setup`. Their path is `file`, `setup`.
+    pub setup: Vec<PlanNode>,
+    /// The lines of the file-level `teardown`. Their path is `file`, `teardown`.
+    pub teardown: Vec<PlanNode>,
+    /// The indices of the file's tests in [`Plan::tests`].
+    pub tests: Range<usize>,
+}
+
+/// A plan that passed the gate of [`Plan::into_runnable`]: no diagnostic of severity error or
+/// unresolved, and a DUT profile.
 ///
 /// Only [`Plan::into_runnable`] and the fixture module make one. It is no permission to call a
 /// device: the engine's guard decides every call from the declarations.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunnablePlan {
     plan: Plan,
+    images: Vec<ImageFact>,
 }
 
 impl RunnablePlan {
@@ -115,23 +191,69 @@ impl RunnablePlan {
         &self.plan
     }
 
+    /// What the IO layer found for the images of the run's profile, for the guard's region
+    /// check (plan section 2 item 16). Empty until [`RunnablePlan::with_images`] gives them.
+    pub fn images(&self) -> &[ImageFact] {
+        &self.images
+    }
+
+    /// The same runnable plan with these image facts, as the caller computed them for
+    /// preflight. They replace any given before.
+    pub fn with_images(self, images: Vec<ImageFact>) -> RunnablePlan {
+        RunnablePlan {
+            plan: self.plan,
+            images,
+        }
+    }
+
     /// A runnable plan from a plan, unchecked: for the hand-made plans of the fixture module.
     #[cfg(feature = "fixtures")]
     pub(crate) fn assemble(plan: Plan) -> RunnablePlan {
-        RunnablePlan { plan }
+        RunnablePlan {
+            plan,
+            images: Vec::new(),
+        }
     }
 }
 
-/// A role of the file bound to a type of the registry and to the DUT profile.
+/// A role of the run bound to a type of the registry and to the DUT profile.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlanRole {
     pub role: Name,
     pub type_id: TypeId,
-    pub safe: PlanSafe,
+    /// The safe position the role names in the DUT profile (`safe = "<word>"`). `None` when it
+    /// names none.
+    pub position: Option<Name>,
+    pub safe: RoleSafe,
 }
 
-/// The type's safe state lowered for one role: the verb that reaches it, that verb's effect
-/// class, and the observation that confirms it.
+impl PlanRole {
+    /// What safing sends for this role, when it sends something.
+    pub fn reach(&self) -> Option<&PlanSafe> {
+        match &self.safe {
+            RoleSafe::Reach(safe) => Some(safe),
+            RoleSafe::Nothing | RoleSafe::NoneDeclared => None,
+        }
+    }
+}
+
+/// What safing does for a role, as its type and its position declare it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "contract 25 fixes the variant as plain data that fixtures write as a literal and consumers match; a plan holds one per role, so its size is not a cost"
+)]
+pub enum RoleSafe {
+    /// A verb reaches the safe state and a condition confirms it.
+    Reach(PlanSafe),
+    /// The role's position sends nothing (a debugger left as it is).
+    Nothing,
+    /// The type declares `safe = "none"`.
+    NoneDeclared,
+}
+
+/// The safe state lowered for one role: the verb that reaches it, that verb's effect class for
+/// the role, and the observation that confirms it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlanSafe {
     pub verb: Name,
@@ -139,7 +261,7 @@ pub struct PlanSafe {
     pub confirm: Observation,
 }
 
-/// One test: its `test` line and the nodes of its three sections.
+/// One test: its `test` line, its head and the nodes of its three sections.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlanTest {
     /// The step of the `test` line.
@@ -147,120 +269,83 @@ pub struct PlanTest {
     pub source: SourceMap,
     /// The title as written, to the end of the line.
     pub title: String,
+    /// `id NAME`.
+    pub id: Option<Name>,
+    /// `tags`, in the order written.
+    pub tags: Vec<Name>,
+    /// `duts`: the profiles the test applies to, in the order written. Empty: every profile.
+    pub duts: Vec<Name>,
+    /// `needs`: the features the test needs, in the order written.
+    pub needs: Vec<Name>,
+    /// `on fail`; a test head without the line stops (design 6.7).
+    pub on_fail: OnFail,
+    /// The `watch` lines, in line order.
+    pub watches: Vec<Observer>,
+    /// Why the test does not run with the run's profile. A skipped test has no nodes.
+    pub skip: Option<SkipReason>,
     pub setup: Vec<PlanNode>,
     pub body: Vec<PlanNode>,
     pub teardown: Vec<PlanNode>,
 }
 
-/// One executable line.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PlanNode {
-    pub step: StepRef,
-    pub source: SourceMap,
-    pub kind: PlanNodeKind,
-}
-
-/// What an executable line does.
-#[non_exhaustive]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PlanNodeKind {
-    /// `ROLE.VERB ...`, with its window when a `within` stands under it.
-    Invoke(Invoke),
-    /// `wait D`: at least `duration`.
-    Wait { duration: Nanos },
-    /// `expect C` outside a window: one read, judged at once.
-    Check(Observation),
-}
-
-/// One action as written and bound.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Invoke {
-    pub role: Name,
-    pub verb: Name,
-    /// The arguments in the order the line writes them, each as written (`12V` is `12 V`).
-    pub args: Vec<(Name, Value)>,
-    /// The arguments below a minimum of the role's limits, as the static check saw them. For
-    /// display: the guard computes its own.
-    pub below_min: Vec<LimitNote>,
-    pub window: Option<PlanWindow>,
-}
-
-/// The window opened by a `within` line under an action.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PlanWindow {
-    /// The step of the `within` line.
-    pub step: StepRef,
-    pub source: SourceMap,
-    pub length: Nanos,
-    /// The judging lines of the window, in line order.
-    pub observers: Vec<Observer>,
-}
-
-/// Which judging line an observer is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ObserveMode {
-    Expect,
-    Always,
-}
-
-/// One judging line in a window.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Observer {
-    pub step: StepRef,
-    pub source: SourceMap,
-    pub mode: ObserveMode,
-    pub observation: Observation,
-}
-
-/// What is read and how it is judged.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Observation {
-    pub role: Name,
-    pub reading: Name,
-    /// The field of the reading. A single-valued reading has one field with its own name.
-    pub field: Name,
-    /// The reading's declared poll period.
-    pub poll_period: Nanos,
-    pub test: PlanTestExpr,
-}
-
-/// The test of an observation. The operands are values as written, not converted.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PlanTestExpr {
-    Compare { op: CompareOp, value: Value },
-    InRange { low: Value, high: Value },
-}
-
 #[cfg(test)]
 mod tests {
-    use hbs_schema::{Diagnostic, DiagnosticData, DiagnosticKind, Layer, Severity};
+    use hbs_schema::{Diagnostic, DiagnosticData, DiagnosticKind, Layer, Name, Severity};
     use hbs_text::ByteRange;
 
-    use super::Plan;
+    use super::{Plan, PlanParts};
 
-    fn plan(severity: Severity) -> Plan {
-        let diagnostic = Diagnostic {
+    fn diagnostic(severity: Severity) -> Diagnostic {
+        Diagnostic {
             severity,
             layer: Layer::Binding,
             kind: DiagnosticKind("unresolved"),
             range: ByteRange { start: 0, end: 4 },
             message: String::new(),
             data: DiagnosticData::None,
+        }
+    }
+
+    fn plan(severity: Severity, foreign: bool, profile: bool) -> Plan {
+        let found = vec![diagnostic(severity)];
+        let (diagnostics, foreign) = if foreign {
+            (
+                Vec::new(),
+                found.into_iter().map(|found| (1, found)).collect(),
+            )
+        } else {
+            (found, Vec::new())
         };
-        Plan::new(Vec::new(), Vec::new(), vec![diagnostic])
+        Plan::new(PlanParts {
+            files: Vec::new(),
+            profile: Name::new("board_a").filter(|_| profile),
+            roles: Vec::new(),
+            scopes: Vec::new(),
+            tests: Vec::new(),
+            slots: Vec::new(),
+            diagnostics,
+            foreign,
+        })
     }
 
     #[test]
     fn unresolved_and_error_keep_a_plan_back_and_a_warning_does_not() {
-        assert_eq!(
-            plan(Severity::Unresolved).into_runnable(),
-            Err(plan(Severity::Unresolved))
-        );
-        assert_eq!(
-            plan(Severity::Error).into_runnable(),
-            Err(plan(Severity::Error))
-        );
-        let warned = plan(Severity::Warning).into_runnable();
-        assert!(warned.is_ok_and(|runnable| runnable.plan() == &plan(Severity::Warning)));
+        for foreign in [false, true] {
+            let unresolved = plan(Severity::Unresolved, foreign, true);
+            assert_eq!(unresolved.clone().into_runnable(), Err(unresolved));
+            let error = plan(Severity::Error, foreign, true);
+            assert_eq!(error.clone().into_runnable(), Err(error));
+            for passing in [Severity::Warning, Severity::Hint] {
+                let warned = plan(passing, foreign, true);
+                let runnable = warned.clone().into_runnable();
+                assert!(runnable.is_ok_and(|runnable| runnable.plan() == &warned));
+            }
+        }
+    }
+
+    #[test]
+    fn a_plan_without_a_profile_is_kept_back() {
+        let without = plan(Severity::Warning, false, false);
+        assert_eq!(without.clone().into_runnable(), Err(without));
     }
 }

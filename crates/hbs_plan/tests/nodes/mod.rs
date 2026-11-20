@@ -6,14 +6,14 @@
 
 use hbs_bench::{DutProfile, LimitLookup};
 use hbs_catalog::fixtures::supply_v1;
-use hbs_catalog::{DeviceType, EffectDecl, SafeDecl};
+use hbs_catalog::{DeviceType, EffectDecl, ReadingClass, SafeDecl};
 use hbs_plan::{
-    Invoke, Observation, ObserveMode, Plan, PlanKind, PlanNode, PlanNodeKind, PlanTestExpr,
-    SourceMap,
+    Invoke, Observation, ObserveMode, ObservedReading, ObservedSource, Plan, PlanKind, PlanNode,
+    PlanNodeKind, PlanTestExpr, PlanValue, SourceMap, WindowEntry,
 };
 use hbs_schema::fixtures::{name, unit};
 use hbs_schema::{
-    Diagnostic, DiagnosticData, DiagnosticKind, Layer, LimitNote, Name, Nanos, Quantity, Severity,
+    Diagnostic, DiagnosticData, DiagnosticKind, Layer, LimitNote, Name, Quantity, Severity,
     StepRef, Value,
 };
 use hbs_script::{Condition, ConditionTest, NodeKind, Operand, ValueExpr};
@@ -26,7 +26,7 @@ use crate::support::{ScriptLine, scenarios, script_lines};
 enum Part<'p> {
     Test(&'p str),
     Node(&'p PlanNodeKind),
-    Window(Nanos),
+    Window(&'p PlanValue),
     Observer(ObserveMode, &'p Observation),
 }
 
@@ -44,22 +44,23 @@ fn parts(plan: &Plan) -> Vec<(StepRef, SourceMap, Part<'_>)> {
 
 fn node_parts<'p>(node: &'p PlanNode, found: &mut Vec<(StepRef, SourceMap, Part<'p>)>) {
     found.push((node.step.clone(), node.source, Part::Node(&node.kind)));
-    if let PlanNodeKind::Invoke(Invoke {
-        window: Some(window),
-        ..
-    }) = &node.kind
-    {
-        found.push((
-            window.step.clone(),
-            window.source,
-            Part::Window(window.length),
-        ));
-        for observer in &window.observers {
+    if let PlanNodeKind::Invoke(Invoke { windows, .. }) = &node.kind {
+        for window in windows {
             found.push((
-                observer.step.clone(),
-                observer.source,
-                Part::Observer(observer.mode, &observer.observation),
+                window.step.clone(),
+                window.source,
+                Part::Window(&window.length),
             ));
+            for entry in &window.entries {
+                let WindowEntry::Observer(observer) = entry else {
+                    panic!("the stage-1 binding makes no `let`: {entry:?}");
+                };
+                found.push((
+                    observer.step.clone(),
+                    observer.source,
+                    Part::Observer(observer.mode, &observer.observation),
+                ));
+            }
         }
     }
 }
@@ -77,20 +78,6 @@ fn value(expr: &ValueExpr) -> Value {
         ValueExpr::Word(word) => Value::Word(word.clone()),
         other => panic!("the scenarios write no {other:?}"),
     }
-}
-
-/// The duration of `1 s` or `100 ms`, in ns: the two units the scenarios write.
-fn nanos(expr: &ValueExpr) -> Nanos {
-    let ValueExpr::Quantity { number, unit } = expr else {
-        panic!("{expr:?} is not a duration");
-    };
-    let per_unit: i128 = match unit.value.as_str() {
-        "s" => 1_000_000_000,
-        "ms" => 1_000_000,
-        other => panic!("the scenarios write no duration in {other}"),
-    };
-    let scaled = number.mantissa() * per_unit / 10_i128.pow(u32::from(number.scale()));
-    Nanos(u64::try_from(scaled).unwrap_or_else(|_| panic!("{expr:?} is negative")))
 }
 
 /// What a condition of the file asks, read the way the type declares it.
@@ -114,21 +101,30 @@ fn with_test(supply: &DeviceType, role: Name, reading: Name, condition: &Conditi
     let test = match &condition.test {
         ConditionTest::Compare { op, value: right } => PlanTestExpr::Compare {
             op: op.value,
-            value: value(&right.value),
+            value: PlanValue::Literal(value(&right.value)),
         },
         ConditionTest::InRange { low, high } => PlanTestExpr::InRange {
-            low: value(&low.value),
-            high: value(&high.value),
+            low: PlanValue::Literal(value(&low.value)),
+            high: PlanValue::Literal(value(&high.value)),
         },
         other => panic!("the scenarios write no {other:?}"),
     };
+    // The stage-1 binding observes polled levels and gives no estimate of the effective
+    // period (plan OD-32 is the wave package's).
     Observation {
-        role,
-        field: reading.clone(),
-        reading,
-        poll_period: declared
-            .poll_period
-            .unwrap_or_else(|| panic!("a level reading has a poll period")),
+        source: ObservedSource::Reading(ObservedReading {
+            role,
+            field: reading.clone(),
+            reading,
+            args: Vec::new(),
+            class: ReadingClass::Level,
+            poll_period: Some(
+                declared
+                    .poll_period
+                    .unwrap_or_else(|| panic!("a level reading has a poll period")),
+            ),
+            effective_period: None,
+        }),
         test,
     }
 }
@@ -142,10 +138,13 @@ fn check_part(id: &str, line: &ScriptLine, part: &Part<'_>) {
             assert_eq!(invoke.role, action.role.value, "{id}: line {number}");
             assert_eq!(invoke.verb, action.verb.value, "{id}: line {number}");
             assert!(action.primary.is_none());
-            let written: Vec<(Name, Value)> = action
+            let written: Vec<(Name, PlanValue)> = action
                 .args
                 .iter()
-                .map(|arg| (arg.name.value.clone(), value(&arg.value.value)))
+                .map(|arg| {
+                    let bound = PlanValue::Literal(value(&arg.value.value));
+                    (arg.name.value.clone(), bound)
+                })
                 .collect();
             assert_eq!(invoke.args, written, "{id}: arguments of line {number}");
             let has_window = line
@@ -154,14 +153,15 @@ fn check_part(id: &str, line: &ScriptLine, part: &Part<'_>) {
                 .iter()
                 .any(|child| matches!(child.kind, NodeKind::Within(_)));
             assert_eq!(
-                invoke.window.is_some(),
+                !invoke.windows.is_empty(),
                 has_window,
                 "{id}: window of line {number}"
             );
         }
         (NodeKind::Within(within), Part::Window(length)) => {
             assert!(within.delay.is_none() && within.full.is_none());
-            assert_eq!(*length, nanos(&within.length.value), "{id}: line {number}");
+            let written = PlanValue::Literal(value(&within.length.value));
+            assert_eq!(**length, written, "{id}: line {number}");
         }
         (NodeKind::Expect(condition), Part::Observer(ObserveMode::Expect, planned))
         | (NodeKind::Always(condition), Part::Observer(ObserveMode::Always, planned)) => {
@@ -187,7 +187,8 @@ fn check_part(id: &str, line: &ScriptLine, part: &Part<'_>) {
             );
         }
         (NodeKind::Wait(duration), Part::Node(PlanNodeKind::Wait { duration: planned })) => {
-            assert_eq!(*planned, nanos(&duration.value), "{id}: line {number}");
+            let written = PlanValue::Literal(value(&duration.value));
+            assert_eq!(*planned, written, "{id}: line {number}");
         }
         (kind, part) => panic!("{id}: line {number} is {kind:?}, the plan has {part:?}"),
     }
@@ -256,15 +257,19 @@ fn every_role_is_a_uses_line_bound_to_supply_v1_with_its_safe_state() {
         assert_eq!(roles, uses, "{}", scenario.id);
         for role in plan.roles() {
             assert_eq!(role.type_id, supply.id);
-            assert_eq!(role.safe.verb, safe.verb);
-            assert_eq!(EffectDecl::Always(role.safe.effect), off.effect);
+            let reached = role
+                .reach()
+                .unwrap_or_else(|| panic!("a supply@1 role reaches its safe state"));
+            assert_eq!(role.position, None);
+            assert_eq!(reached.verb, safe.verb);
+            assert_eq!(EffectDecl::Always(reached.effect), off.effect);
             let confirm = with_test(
                 &supply,
                 role.role.clone(),
                 confirmed.value.clone(),
                 &safe.confirm,
             );
-            assert_eq!(role.safe.confirm, confirm, "{}", scenario.id);
+            assert_eq!(reached.confirm, confirm, "{}", scenario.id);
         }
     }
 }

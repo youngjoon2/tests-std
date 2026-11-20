@@ -16,7 +16,8 @@ use hbs_bench::fixtures::{dut_board_a, dut_no_feeds, dut_two_roles};
 use hbs_catalog::Registry;
 use hbs_catalog::fixtures::{registry_std, registry_two_majors};
 use hbs_plan::{
-    Invoke, ObserveMode, Plan, PlanInput, PlanKind, PlanNode, PlanNodeKind, SourceMap, build,
+    DutInput, Invoke, ObserveMode, Observer, Plan, PlanInput, PlanKind, PlanNode, PlanNodeKind,
+    PlanWindow, SourceFile, SourceMap, WindowEntry, build,
 };
 use hbs_schema::{DiagnosticData, Layer, ScopeSeg, Severity, StepRef};
 use hbs_script::{Node, NodeKind, Script, parse};
@@ -243,13 +244,11 @@ fn parts(plan: &Plan) -> Vec<(Part, StepRef, SourceMap, Option<ScopeSeg>)> {
                     node.source,
                     section,
                 ));
-                if let PlanNodeKind::Invoke(Invoke {
-                    window: Some(window),
-                    ..
-                }) = &node.kind
+                if let PlanNodeKind::Invoke(Invoke { windows, .. }) = &node.kind
+                    && let Some(window) = windows.first()
                 {
                     found.push((Part::Window, window.step.clone(), window.source, section));
-                    for observer in &window.observers {
+                    for observer in observers(window) {
                         found.push((
                             Part::Observer(observer.mode),
                             observer.step.clone(),
@@ -277,19 +276,26 @@ fn in_line_order(plan: &Plan) {
             lines.extend(section.iter().map(|node| node.step.line));
             assert!(increasing(&lines), "a section: {lines:?}");
             for node in section {
-                let PlanNodeKind::Invoke(Invoke {
-                    window: Some(window),
-                    ..
-                }) = &node.kind
-                else {
+                let PlanNodeKind::Invoke(Invoke { windows, .. }) = &node.kind else {
+                    continue;
+                };
+                let Some(window) = windows.first() else {
                     continue;
                 };
                 let mut lines = vec![node.step.line, window.step.line];
-                lines.extend(window.observers.iter().map(|observer| observer.step.line));
+                lines.extend(observers(window).map(|observer| observer.step.line));
                 assert!(increasing(&lines), "a window: {lines:?}");
             }
         }
     }
+}
+
+/// The judging lines of a window of the stage-1 binding: every entry is one.
+fn observers(window: &PlanWindow) -> impl Iterator<Item = &Observer> {
+    window.entries.iter().map(|entry| match entry {
+        WindowEntry::Observer(observer) => observer,
+        WindowEntry::Let(other) => panic!("the stage-1 binding makes no `let`: {other:?}"),
+    })
 }
 
 fn number(document: &TextDocument, id: LineId) -> u32 {
@@ -308,11 +314,14 @@ fn check(text: &str, registry: &Registry, dut: &DutProfile) {
     let script = parse(&document);
     let file = case_digest();
     let input = PlanInput {
-        document: &document,
-        script: &script,
-        file: &file,
+        files: &[SourceFile::new(&document, &script, &file)],
+        pack_groups: &[],
         registry,
-        dut,
+        dut: Some(DutInput {
+            profile: dut,
+            procedures: None,
+        }),
+        listed: &[],
     };
     let plan = build(&input);
     assert_eq!(build(&input), plan, "the same input, another plan");

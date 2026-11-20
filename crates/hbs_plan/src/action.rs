@@ -11,7 +11,7 @@ use hbs_text::ByteRange;
 
 use crate::build::{Binder, source};
 use crate::kind::PlanKind;
-use crate::plan::{Invoke, PlanNode, PlanNodeKind};
+use crate::node::{Invoke, PlanNode, PlanNodeKind, PlanValue};
 use crate::value;
 
 impl<'a> Binder<'a> {
@@ -46,11 +46,17 @@ impl<'a> Binder<'a> {
             end: action.verb.range.end,
         };
         let mut complete = true;
-        // No stage-1 verb declares a primary parameter: the subset of the type file has no
-        // key for it.
+        // This binding binds no primary value: a verb that declares no primary parameter
+        // (every verb of the stage-1 subset) makes it `primary-undeclared`, and a verb of
+        // contract 24 that declares one makes it a later form of this binding.
         if let Some(primary) = &action.primary {
-            self.findings
-                .report(PlanKind::PrimaryUndeclared, primary.range);
+            let declares = verb.params.iter().any(|param| param.primary);
+            let kind = if declares {
+                PlanKind::NotSupportedYet
+            } else {
+                PlanKind::PrimaryUndeclared
+            };
+            self.findings.report(kind, primary.range);
             complete = false;
         }
         let (bound, arguments_complete) = self.arguments(action, verb, head);
@@ -67,20 +73,21 @@ impl<'a> Binder<'a> {
             return None;
         }
         let step = self.step(node, path)?;
-        let window = self.window_of(node, path);
+        let windows = self.window_of(node, path).into_iter().collect();
         let args = bound
             .into_iter()
-            .map(|(argument, _, value)| (argument.name.value.clone(), value))
+            .map(|(argument, _, value)| (argument.name.value.clone(), PlanValue::Literal(value)))
             .collect();
         Some(PlanNode {
             step,
             source: source(node),
             kind: PlanNodeKind::Invoke(Invoke {
                 role: role.clone(),
+                vendor: None,
                 verb: action.verb.value.clone(),
                 args,
                 below_min,
-                window,
+                windows,
             }),
         })
     }
@@ -201,12 +208,16 @@ impl<'a> Binder<'a> {
         let (to_max, to_min) = match (to_max, to_min) {
             (Ok(to_max), Ok(to_min)) => (to_max, to_min),
             (Err(error), _) | (_, Err(error)) => {
+                // Every error of a comparison is named (S2-C decisions 11, 14 and 15): no
+                // wildcard lets an error a later widening adds fall to a kind unseen.
                 let kind = match error {
                     QuantityError::DimensionMismatch { .. } => PlanKind::DimensionMismatch,
                     QuantityError::Number(_) => PlanKind::ValueType,
-                    // Two temperature scales and the stage stub of contract 14 widened do not
-                    // come from comparing a value with a stage-1 limit; contract 25 names them.
-                    _ => PlanKind::ValueType,
+                    // A value and a limit in two temperature scales (`degC`, `K`).
+                    QuantityError::TemperatureScales { .. } => PlanKind::TemperatureScales,
+                    // Errors of `Tolerance::bounds`, which a comparison does not give.
+                    QuantityError::ToleranceBelowZero => PlanKind::ToleranceBelowZero,
+                    QuantityError::RatioOfTemperature => PlanKind::RatioOfTemperature,
                 };
                 self.findings.report(kind, range);
                 return false;

@@ -4,7 +4,7 @@
 
 use hbs_bench::DutProfile;
 use hbs_catalog::Registry;
-use hbs_plan::{Plan, PlanInput, RunnablePlan};
+use hbs_plan::{DutInput, Plan, PlanInput, RunnablePlan, SourceFile};
 use hbs_record::fixtures as record;
 use hbs_record::{
     ActionEvent, ActionOutcome, EndState, Event, EventBody, FaultEvent, FaultKind, Flow,
@@ -38,11 +38,14 @@ pub fn plan_of(text: &str, registry: &Registry, dut: &DutProfile) -> Plan {
     let script = hbs_script::parse(&document);
     let file = file();
     hbs_plan::build(&PlanInput {
-        document: &document,
-        script: &script,
-        file: &file,
+        files: &[SourceFile::new(&document, &script, &file)],
+        pack_groups: &[],
         registry,
-        dut,
+        dut: Some(DutInput {
+            profile: dut,
+            procedures: None,
+        }),
+        listed: &[],
     })
 }
 

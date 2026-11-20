@@ -7,7 +7,6 @@
 
 use std::cmp::Ordering;
 
-use hbs_plan::{Observation, ObserveMode, PlanTestExpr};
 use hbs_record::{EndState, Mode, VerdictEvent};
 use hbs_schema::{
     ClockName, InconclusiveReason, Name, Nanos, NotEvaluatedReason, Origin, StepRef, TimeInterval,
@@ -15,6 +14,7 @@ use hbs_schema::{
 };
 use hbs_script::CompareOp;
 
+use crate::fit::{Observation, ObserveMode, TestExpr};
 use crate::port::{CallReply, Observed};
 
 /// Whether a value meets the test of an observation.
@@ -87,10 +87,10 @@ pub(crate) fn mode(mode: ObserveMode) -> Mode {
 /// Whether `value` meets `test`. Quantities are compared by number with `Quantity::compare`,
 /// which converts the unit, and integers by number, both by order and equality; a range holds
 /// both its ends. Words and truth values are only equal or not.
-pub(crate) fn holds(test: &PlanTestExpr, value: &Value) -> Holds {
+pub(crate) fn holds(test: &TestExpr, value: &Value) -> Holds {
     match test {
-        PlanTestExpr::Compare { op, value: operand } => compare(*op, value, operand),
-        PlanTestExpr::InRange { low, high } => match (order(value, low), order(value, high)) {
+        TestExpr::Compare { op, value: operand } => compare(*op, value, operand),
+        TestExpr::InRange { low, high } => match (order(value, low), order(value, high)) {
             (Some(from_low), Some(to_high)) => {
                 answer(from_low != Ordering::Less && to_high != Ordering::Greater)
             }

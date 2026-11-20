@@ -1,0 +1,33 @@
+hbs-plan 1
+file 0 sha256:9367dc8abe6ea0f6f021ce346a5cb85bf368bbb4811553ffe17a64ba92d6c334
+file 1 sha256:c44ac829d242aaa060c48a655cfb0272a7b53fff669ad19caef47164e30dae0b
+profile ecu_a
+role main supply@1 safe off de_energize confirm main.output:output level poll 100 ms == off
+role ign relay@1 position open safe open de_energize confirm ign.state:state level poll 100 ms == open
+role uart console@1 safe close de_energize confirm uart.state:state level poll 100 ms == closed
+scope 0
+  setup
+    invoke main.set voltage=$dut.rail.vbat.nominal(12 V) limit=2 A at 0:4 file/setup
+    invoke main.on at 0:5 file/setup
+  test "Supply on" at 0:10 file/test:1
+    tags pair
+    on fail stop
+    body
+      check main.voltage:voltage level poll 100 ms in 11 V .. 13 V at 0:13 file/test:1
+  teardown
+    invoke main.off at 0:8 file/teardown
+scope 1
+  setup
+    invoke ign.close at 1:5 file/setup
+  test "Ignition still open" at 1:10 file/test:1
+    tags pair
+    on fail stop
+    body
+      check ign.state:state level poll 100 ms == open at 1:13 file/test:1
+  test "Console open" at 1:15 file/test:2
+    tags manual
+    on fail stop
+    body
+      check uart.state:state level poll 100 ms == open at 1:18 file/test:2
+  teardown
+    invoke ign.open at 1:8 file/teardown

@@ -1,0 +1,23 @@
+hbs-plan 1
+file 0 sha256:1967975938b96bf8a0a7566fa8b15d3a6c1d10886d743799b83cb093aa96badd
+profile ecu_a
+role main supply@1 safe off de_energize confirm main.output:output level poll 100 ms == off
+role probe debugger@1 position leave sends nothing
+scope 0
+  test "Flash and run" at 0:4 file/test:1
+    tags flash debugger
+    on fail stop
+    setup
+      invoke main.set voltage=$dut.rail.vbat.nominal(12 V) limit=2 A at 0:9 file/test:1/setup
+      invoke main.on at 0:10 file/test:1/setup
+      invoke probe.connect at 0:11 file/test:1/setup
+    body
+      step "Download and start" at 0:13 file/test:1/step:1
+        invoke probe.load image=$dut.image.app('../build/ecu_a/app.elf') verify=default(true) at 0:14 file/test:1/step:1
+        invoke probe.go at 0:15 file/test:1/step:1
+        wait until probe.var:var name="boot_state" level poll 100 ms effective 100 ms == 3 timeout 5 s at 0:16 file/test:1/step:1
+      step "Check the marker" at 0:18 file/test:1/step:2
+        check probe.read32:read32 addr=0x20000000 mask=default(4294967295) level poll 100 ms == 3405643777 at 0:19 file/test:1/step:2
+    teardown
+      invoke probe.halt at 0:22 file/test:1/teardown
+      invoke main.off at 0:23 file/test:1/teardown
