@@ -5,13 +5,13 @@
 //! line live in `hbs_wire`; here every member is a typed field.
 
 use hbs_schema::{
-    ClockName, Detail, Digest, EffectClass, Layer, LimitNote, Name, Nanos, Origin, Quantity,
-    Severity, SkipReason, Source, StepRef, TimeInterval, TimeSpan, TypeId, TypeName, UnitDecl,
-    Value, Verdict,
+    AddressRange, ClockName, Detail, Digest, EffectClass, Layer, Name, Nanos, Origin, Severity,
+    SkipReason, Source, StepRef, TimeInterval, TimeSpan, TypeId, TypeName, UnitDecl, Verdict,
 };
 use hbs_text::{ByteRange, Position};
 
 use crate::spelling::spellings;
+use crate::value::{LineLimitNote, LineQuantity, LineValue};
 
 /// The version of the record format this crate reads and writes: the `record` member of the
 /// header. Contract 29 adds lines and optional members and does not raise it (OD-9, ADR 0028).
@@ -58,6 +58,38 @@ pub struct Header {
     /// pack that declares it: a record is read with the unit table of its own header, never
     /// with a registry of another day (OD-8, plan section 2 item 18).
     pub units: Vec<PackUnit>,
+    /// The selection the run was given, as written (`--test`, `--tag`; OD-66 (a)). Empty: the
+    /// run was given none, and every test of its files was selected.
+    pub selection: RunSelection,
+    /// The hashes of the images the run used (design 7: hashed when the run starts and left in
+    /// the header). Empty in a stage-1 record and for a run that hashed no image.
+    pub images: Vec<ImageRef>,
+}
+
+/// The selection of a run, as the command line wrote it (OD-66 (a)). The record does not say
+/// what it selected: that is the plan's (`hbs_plan::Selection`, contract 25).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RunSelection {
+    /// The texts of `--test`, titles or ids as written, in command-line order.
+    pub tests: Vec<String>,
+    /// The names of `--tag`, in command-line order.
+    pub tags: Vec<Name>,
+}
+
+impl RunSelection {
+    /// Whether the run was given no selection.
+    pub fn is_empty(&self) -> bool {
+        self.tests.is_empty() && self.tags.is_empty()
+    }
+}
+
+/// The hash of one image of the run's DUT profile.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImageRef {
+    /// The name of the profile's `[image]` entry.
+    pub name: Name,
+    /// The digest of the image file's bytes, taken when the run started.
+    pub input: Digest,
 }
 
 /// Where a pack was found (design 4 "위치").
@@ -177,12 +209,43 @@ spellings!(RefusalStage {
     Preflight => "preflight",
 });
 
-/// The plan was not run: the diagnostics that refused it.
+/// The plan was not run: the diagnostics that refused it, or the refusals of preflight.
+///
+/// A plan that has a refusing diagnostic does not reach preflight, so a refused line holds one
+/// of the two lists and the other is empty.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Refused {
     pub stage: RefusalStage,
     /// The refusing diagnostics (severity error or unresolved), in the plan's order.
     pub diagnostics: Vec<RefusedDiagnostic>,
+    /// The refusals of preflight (contract 25), in the order preflight gave them. Empty for a
+    /// plan its diagnostics refused, and for every stage-1 record.
+    pub preflight: Vec<PreflightRefusal>,
+}
+
+/// One refusal of preflight (contract 25's `hbs_plan::Refusal`), without a message.
+///
+/// Preflight is its own stage (design 1, rule 3): its refusals have no layer of the plan's
+/// checks and no severity, and a refusal about the profile or the target (an image, a role's
+/// type) has no place in a test file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PreflightRefusal {
+    /// The fixed spelling of its kind, as contract 25 gives it (`PreflightKind::as_str`).
+    pub kind: String,
+    /// What it is about, as preflight names it: a role, a member, an image.
+    pub subject: String,
+    /// The line it is about. `None` when preflight names no line.
+    pub place: Option<RefusedPlace>,
+}
+
+/// Where in a test file a refusal of preflight is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefusedPlace {
+    /// The digest of the file that holds the line.
+    pub input: Digest,
+    /// The position of the start of its range.
+    pub position: Position,
+    pub range: ByteRange,
 }
 
 /// One refusing diagnostic, without its message.
@@ -198,7 +261,7 @@ pub struct RefusedDiagnostic {
     /// The fixed name of its kind.
     pub kind: String,
     /// The limit it names, for a diagnostic that carries one.
-    pub exceeded: Option<LimitNote>,
+    pub exceeded: Option<LineLimitNote>,
 }
 
 /// A fault of the run, not of a test.
@@ -210,6 +273,10 @@ pub enum FaultKind {
     OpenFailed,
     PortLost,
     SimNotExited,
+    /// The run stopped: an identity check found that the board is not the profile's
+    /// (`hbs_engine.md` 16.11, step 7). The refused action before it holds both values; the
+    /// tests and files after it did not run.
+    IdentityMismatch,
 }
 
 spellings!(FaultKind {
@@ -218,6 +285,7 @@ spellings!(FaultKind {
     OpenFailed => "open_failed",
     PortLost => "port_lost",
     SimNotExited => "sim_not_exited",
+    IdentityMismatch => "identity_mismatch",
 });
 
 /// A fault line.
@@ -276,6 +344,29 @@ pub struct SafePlanEvent {
     /// `Done`, `AdapterRejected`, `NotSent` or `Unknown`.
     pub outcome: LineOutcome,
     pub detail: Option<Detail>,
+    /// Why the plan has no entry, for a role whose safe state sends nothing (OD-64 (a)). `None`
+    /// for a plan with entries.
+    pub nothing: Option<SafeNothing>,
+}
+
+/// Why a role's stored safe plan sends nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SafeNothing {
+    /// The profile gives the role this position, and the type's position sends nothing
+    /// (`hbs_catalog.md` 16.2, the debugger's `leave`).
+    Position(Name),
+    /// The role's type declares no safe state.
+    NoneDeclared,
+}
+
+impl SafeNothing {
+    /// The spelling of the reason: `position` or `none_declared`.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            SafeNothing::Position(_) => "position",
+            SafeNothing::NoneDeclared => "none_declared",
+        }
+    }
 }
 
 /// The kind of scope a line enters or leaves.
@@ -311,7 +402,7 @@ pub struct IterInfo {
     /// The number of rounds, when it is known when the round starts.
     pub count: Option<u32>,
     /// The loop variables of the round, in the order the loop names them.
-    pub vars: Vec<(Name, Value)>,
+    pub vars: Vec<(Name, LineValue)>,
 }
 
 /// A scope was entered.
@@ -429,11 +520,11 @@ spellings!(LimitRule {
 pub enum LimitRefusal {
     /// The value is above the maximum: the note names the limit, its bound, the value and where
     /// it came from.
-    AboveMax(LimitNote),
+    AboveMax(LineLimitNote),
     /// The value is below zero.
     Negative {
         limit_kind: Name,
-        got: Quantity,
+        got: LineQuantity,
         /// `arg:<name>` or `role.reading.field`.
         from: String,
     },
@@ -441,7 +532,7 @@ pub enum LimitRefusal {
     /// value as the plan or the reply held it.
     Incomparable {
         limit_kind: Name,
-        got: Value,
+        got: LineValue,
         /// `arg:<name>` or `role.reading.field`.
         from: String,
     },
@@ -473,22 +564,131 @@ pub enum RefusalError {
     },
     /// The verb's effect class is not allowed on this target.
     EffectRefused { effect: EffectClass },
+    /// The member belongs to a capability group the opened endpoint did not report
+    /// (`hbs_engine.md` 16.11, step 2). `group` is the member's group.
+    GroupNotOffered { group: Name },
+    /// Addresses a `destructive` verb writes are not inside one of the role's flash regions
+    /// (step 5): one note per address argument and per image segment outside, in argument
+    /// order and then segment order.
+    OutsideRegion(Vec<RegionNote>),
+    /// An image argument of a `destructive` verb has no image fact that can be checked
+    /// (step 5).
+    ImageUnavailable {
+        /// `arg:<name>`.
+        from: String,
+        /// The `[image]` entry whose written path is the argument's value. `None` when no
+        /// entry has that path.
+        image: Option<Name>,
+        cause: ImageCause,
+    },
+    /// The identity check read a value its condition does not hold for (step 7): the board is
+    /// not the profile's. The run stops (`FaultKind::IdentityMismatch`). Boxed: the note holds
+    /// two values, and a refusal is carried by every call the guard answers.
+    IdentityMismatch(Box<IdentityNote>),
+    /// The identity check could not show that its condition holds (step 7). Nothing
+    /// destructive was sent; the next `destructive` call reads again.
+    IdentityUnverified {
+        /// The condition's place in the profile's `[identify] check`, from 1.
+        check: u32,
+        cause: IdentityCause,
+    },
 }
 
 impl RefusalError {
     /// The spelling of the refusal: `limit_refused`, `limit_unbound`,
-    /// `precondition_unverified`, `effect_refused`.
+    /// `precondition_unverified`, `effect_refused`, `group_not_offered`, `outside_region`,
+    /// `image_unavailable`, `identity_mismatch`, `identity_unverified`.
     pub fn as_str(&self) -> &'static str {
         match self {
             RefusalError::LimitRefused(_) => "limit_refused",
             RefusalError::LimitUnbound(_) => "limit_unbound",
             RefusalError::PreconditionUnverified { .. } => "precondition_unverified",
             RefusalError::EffectRefused { .. } => "effect_refused",
+            RefusalError::GroupNotOffered { .. } => "group_not_offered",
+            RefusalError::OutsideRegion(_) => "outside_region",
+            RefusalError::ImageUnavailable { .. } => "image_unavailable",
+            RefusalError::IdentityMismatch(_) => "identity_mismatch",
+            RefusalError::IdentityUnverified { .. } => "identity_unverified",
         }
     }
 }
 
-/// How an action line ended: issued by the guard and answered, or refused by it.
+/// One address range a `destructive` verb writes that no flash region of the role holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RegionNote {
+    /// `arg:<name>`: the address argument, or the image argument the segment belongs to.
+    pub from: String,
+    /// The address of an address argument (first and last are that address), or the segment
+    /// of the image.
+    pub range: AddressRange,
+}
+
+/// Why an image argument has no image fact the guard can check.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageCause {
+    /// No `[image]` entry of the profile has the argument's path.
+    NoEntry,
+    /// The entry's file is not there.
+    Missing,
+    /// The entry's file could not be read, or is of a form the reader does not take.
+    Unreadable,
+}
+
+spellings!(ImageCause {
+    NoEntry => "no_entry",
+    Missing => "missing",
+    Unreadable => "unreadable",
+});
+
+/// What an identity check expected and what it read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IdentityNote {
+    /// The condition's place in the profile's `[identify] check`, from 1. The condition, its
+    /// reading and its operator are the profile's (an input of the record).
+    pub check: u32,
+    /// The field the condition read.
+    pub field: Name,
+    /// The values the condition compares with, in the order the condition writes them: one
+    /// for `OP value`, two for `in low .. high`.
+    pub expected: Vec<LineValue>,
+    /// The value the identity read returned for that field.
+    pub got: LineValue,
+}
+
+/// Why an identity check could not show that its condition holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IdentityCause {
+    /// The read ended `failed`.
+    ReadFailed,
+    /// The read ended `device_rejected` or `adapter_rejected`.
+    ReadRejected,
+    /// The read ended `not_sent`.
+    ReadNotSent,
+    /// The read ended `unknown`.
+    ReadUnknown,
+    /// The read ended `done` without the condition's field.
+    FieldMissing,
+    /// The field holds the word its declaration names as "not known" (`hbs_engine.md` 16.5,
+    /// L5).
+    NotKnown,
+    /// The field came with a weak origin (`Origin::is_weak`).
+    OriginWeak,
+    /// The field cannot be compared with the condition's values.
+    ValueUnreadable,
+}
+
+spellings!(IdentityCause {
+    ReadFailed => "read_failed",
+    ReadRejected => "read_rejected",
+    ReadNotSent => "read_not_sent",
+    ReadUnknown => "read_unknown",
+    FieldMissing => "field_missing",
+    NotKnown => "not_known",
+    OriginWeak => "origin_weak",
+    ValueUnreadable => "value_unreadable",
+});
+
+/// How an action or read line ended: issued by the guard and answered, or refused by it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ActionOutcome {
     /// The guard let the call through; this is how the exchange ended.
@@ -518,14 +718,14 @@ pub struct ActionEvent {
     pub role: Name,
     pub verb: Name,
     /// The arguments, in the order the line wrote them.
-    pub args: Vec<(Name, Value)>,
+    pub args: Vec<(Name, LineValue)>,
     /// [send instant, reply instant] on the engine clock. `None` when no request was written.
     pub t: Option<TimeSpan>,
     /// Present exactly when `t` is.
     pub clock: Option<ClockName>,
     pub outcome: ActionOutcome,
     /// Values below a minimum of the role's limits, each with its limit.
-    pub below_min: Vec<LimitNote>,
+    pub below_min: Vec<LineLimitNote>,
     pub detail: Option<Detail>,
     /// The engine issued the call to release a holding at the end of a scope; `step` is then
     /// the step of that scope.
@@ -549,6 +749,9 @@ pub enum ReadCause {
     Let,
     /// A sample of a `wait until`.
     WaitUntil,
+    /// The guard's identity check before a `destructive` call (`hbs_engine.md` 16.11, step 7).
+    /// Its step is the call's.
+    Identity,
 }
 
 spellings!(ReadCause {
@@ -559,13 +762,14 @@ spellings!(ReadCause {
     Watch => "watch",
     Let => "let",
     WaitUntil => "wait_until",
+    Identity => "identity",
 });
 
 /// One value a read returned, with the time and clock the adapter reported.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReadValue {
     pub field: Name,
-    pub value: Value,
+    pub value: LineValue,
     pub origin: Origin,
     pub t: TimeInterval,
     pub clock: ClockName,
@@ -583,13 +787,16 @@ pub struct ReadEvent {
     pub t: Option<TimeSpan>,
     /// Present exactly when `t` is.
     pub clock: Option<ClockName>,
-    pub outcome: LineOutcome,
+    /// How the exchange ended, or the guard's refusal of the read (a member of a group the
+    /// endpoint did not report, a limit of a reading argument). A refused read wrote no
+    /// request: `t`, `clock`, `values` and `detail` are absent.
+    pub outcome: ActionOutcome,
     /// The values, in the order the reply gave them. Empty when the read is not `Done`.
     pub values: Vec<ReadValue>,
     pub detail: Option<Detail>,
     /// The arguments of the reading, in the order the line wrote them. Empty for a reading
     /// without arguments.
-    pub args: Vec<(Name, Value)>,
+    pub args: Vec<(Name, LineValue)>,
 }
 
 /// A `wait` line.
@@ -651,7 +858,7 @@ pub struct VerdictEvent {
     pub evidence: Option<TimeInterval>,
     /// Present exactly when `window` or `evidence` is.
     pub clock: Option<ClockName>,
-    pub value: Option<Value>,
+    pub value: Option<LineValue>,
     pub origin: Option<Origin>,
     pub samples: u32,
     /// The longest distance between samples, in ns. `None` when no sample exists and outside
@@ -781,7 +988,7 @@ pub enum StreamItemLine {
         t: TimeInterval,
         clock: ClockName,
         origin: Origin,
-        data: Vec<(Name, Value)>,
+        data: Vec<(Name, LineValue)>,
     },
     /// An item the host did not understand: the JSON text it received, as received. It is no
     /// evidence.
@@ -810,7 +1017,7 @@ pub struct LetEvent {
     pub name: Name,
     pub role: Name,
     pub reading: Name,
-    pub value: Value,
+    pub value: LineValue,
     pub origin: Origin,
     pub evidence: Option<TimeInterval>,
     /// Present exactly when `evidence` is.

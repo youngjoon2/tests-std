@@ -4,8 +4,14 @@
 //! scenario (`hbs_record::fixtures`), and the codec held against all of them: every body and
 //! every record line decoded and written back to the same bytes, the reading rules of section
 //! 5 case by case, the value rules of section 4 branch by branch, the masks, generated values
-//! written and read back, what contract 29c changed in the record codec before S2-N12, and
-//! what contract 29b fixed of bundle B, of the member `as` and of a record's unit table.
+//! written and read back, what contract 29c changed in the record codec before S2-N12 (with
+//! the values of a line and the header members of package S2-C3), and what contract 29b fixed
+//! of bundle B, of the member `as` and of a record's unit table; the record forms and the
+//! simulator's units input of package S2-C3 row j0; the stage-2 reference transcripts of bundle
+//! B and their message variants of package S2-C3 row j2, with their agreement with the stage-2
+//! reference records; the nine stage-1 scenarios re-issued under the stage-2 loader and pack
+//! (`a_<id>`, package S2-C3 row j3) against the stage-1 references, and the digest file
+//! `fixtures/s2/digests/runs.txt` against every record and session that cites it.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -13,12 +19,16 @@
 mod bodies;
 mod bundle_b;
 mod generated;
+mod line_values;
 mod lines;
 mod masks;
 mod pin;
 mod reading;
+mod record_answers;
 mod records;
+mod reissues;
 mod shapes;
+mod stage_two_transcripts;
 mod support;
 mod transcripts;
 mod values;

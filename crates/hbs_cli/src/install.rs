@@ -20,6 +20,7 @@ const STD_TYPE_FILES: [[&str; 2]; 1] = [["types", "supply.type.toml"]];
 pub struct Install {
     sim_host: PathBuf,
     type_files: Vec<PathBuf>,
+    packs: PathBuf,
 }
 
 impl Install {
@@ -27,7 +28,8 @@ impl Install {
     /// (`std::env::current_exe`). The paths are formed, not checked: a missing file is
     /// reported where it is read or launched.
     pub fn beside(executable: &Path) -> Install {
-        let mut pack = executable.with_file_name(STD_PACK[0]);
+        let packs = executable.with_file_name(STD_PACK[0]);
+        let mut pack = packs.clone();
         for segment in &STD_PACK[1..] {
             pack.push(segment);
         }
@@ -44,6 +46,7 @@ impl Install {
         Install {
             sim_host: executable.with_file_name(SIM_HOST),
             type_files,
+            packs,
         }
     }
 
@@ -55,5 +58,12 @@ impl Install {
     /// The type files of the std pack, in load order.
     pub fn type_files(&self) -> &[PathBuf] {
         &self.type_files
+    }
+
+    /// The product pack place beside `hbs.exe`, `<folder>\packs` (design 4, `hbs_cli.md`
+    /// 20.4): the place the loader of stage 2 gives `hbs_files::load_registry`. Formed, not
+    /// looked at.
+    pub fn packs(&self) -> &Path {
+        &self.packs
     }
 }

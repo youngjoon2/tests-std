@@ -1059,7 +1059,7 @@ pub fn plan_stream_faults() -> Plan {
             ),
         },
         FaultStep {
-            title: "Window end without a watermark",
+            title: "Matching item of a weak origin",
             action: send_line(
                 36,
                 6,
@@ -1087,7 +1087,7 @@ pub fn plan_stream_faults() -> Plan {
             ),
         },
         FaultStep {
-            title: "Event without credit",
+            title: "Unknown subscription",
             action: invoke(
                 &file,
                 42,

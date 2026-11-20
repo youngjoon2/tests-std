@@ -68,9 +68,11 @@ pub struct Preflight {
     /// What does not refuse the plan and is shown with it (a profile without a simulation
     /// model).
     pub notes: Vec<Refusal>,
-    /// The indices in [`Plan::tests`](crate::Plan::tests) of the tests the selection chose and
-    /// the plan does not skip, in plan order. Empty is a run that runs no test (exit 3), not a
-    /// refusal (plan section 2 item 19).
+    /// The indices in [`Plan::tests`](crate::Plan::tests) of the tests the selection chose, in
+    /// plan order, skipped tests included: the caller gives them to the engine with
+    /// [`RunnablePlan::with_selected`], and the engine runs a skipped one as its skipped scope.
+    /// No index of a test the plan does not skip (an empty list among them) is a run that runs
+    /// no test (exit 3), not a refusal (plan section 2 item 19).
     pub selected: Vec<usize>,
 }
 
@@ -78,7 +80,9 @@ pub struct Preflight {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Refusal {
     pub kind: PreflightKind,
-    /// The line it is about, when it is about one.
+    /// The line it is about, when it is about one. `None` for a refusal about the profile or
+    /// the target alone (an image no line names, a role's type without a twin): the record
+    /// writes it without a place (`hbs_record::PreflightRefusal`).
     pub source: Option<SourceMap>,
     /// What it is about, as named in the declarations: a role, a member, an image.
     pub subject: String,
@@ -114,6 +118,28 @@ pub enum PreflightKind {
     /// The stage stub of [`preflight`]: nothing was looked at. The wave package of this crate
     /// removes it.
     NotInThisStage,
+}
+
+impl PreflightKind {
+    /// The fixed spelling of the kind (description document, section 6.3): the `kind` of a
+    /// refusal of preflight in the record's `refused` line. Kebab case, as the kinds of
+    /// diagnostics: the layer (`preflight`) tells it from a diagnostic of the same spelling.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            PreflightKind::CannotSimulate => "cannot-simulate",
+            PreflightKind::DutModelMissing => "dut-model-missing",
+            PreflightKind::ImageMissing => "image-missing",
+            PreflightKind::ImageUnreadable => "image-unreadable",
+            PreflightKind::ImageDigestMismatch => "image-digest-mismatch",
+            PreflightKind::ImageOutsideRegions => "image-outside-regions",
+            PreflightKind::RoleNotWired => "role-not-wired",
+            PreflightKind::DriverTypeMismatch => "driver-type-mismatch",
+            PreflightKind::GroupNotOffered => "group-not-offered",
+            PreflightKind::DriverNotEnabled => "driver-not-enabled",
+            PreflightKind::NotSupportedYet => "not-supported-yet",
+            PreflightKind::NotInThisStage => "not-in-this-stage",
+        }
+    }
 }
 
 /// Whether `plan` can run on the target of `input`. Opens nothing and reads no file: every

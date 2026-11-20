@@ -93,6 +93,16 @@ pub(crate) fn build(parts: RegistryParts, product_units: &UnitTable) -> Content 
         .collect();
     let (units, unit_problems) = product_units.with_units(&given);
     problems.extend(unit_problems.into_iter().map(RegistryProblem::Unit));
+    // The same declarations, each with its pack, in the order given: `Registry::pack_units`
+    // (`hbs_catalog.md` 23.13), the taken and the refused alike.
+    let pack_units: Vec<(TypeName, UnitDecl)> = declared
+        .iter()
+        .flat_map(|(id, declarations)| {
+            declarations
+                .iter()
+                .map(|declaration| ((*id).clone(), declaration.clone()))
+        })
+        .collect();
 
     // 6. The type files of the selected packs.
     let mut decoded: Vec<(DeviceType, TypeName)> = Vec::new();
@@ -244,6 +254,7 @@ pub(crate) fn build(parts: RegistryParts, product_units: &UnitTable) -> Content 
     Content {
         types,
         units,
+        pack_units,
         packs: chosen.into_iter().map(|pack| pack.entry).collect(),
         pins: type_pins,
         groups: defined.into_iter().map(|defined| defined.def).collect(),

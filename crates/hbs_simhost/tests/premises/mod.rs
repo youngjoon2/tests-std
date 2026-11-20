@@ -72,10 +72,32 @@ fn every_initialize_cites_the_registry_digest_of_the_type_files_on_both_sides() 
     }
 }
 
+/// The methods this host serves in this contract stage: bundle A as frozen (`hbs_wire.md` 3).
+/// A method of bundle B (contract 29b) still gets the stage-1 answer of a method outside bundle
+/// A, `unsupported` without its `params` being read (`hbs_sim.md` 21.3), until S2-N15 serves
+/// it (section 21.2). Then the stage-1 references these tests read retire (plan W-5) and the
+/// tests move to their `a_<id>` re-issues (section 26.1). Written by hand, so that the order of
+/// `Method::ALL` does not decide which method is in the bundle.
+const BUNDLE_A: [Method; 8] = [
+    Method::Initialize,
+    Method::DeviceOpen,
+    Method::DeviceSafePlan,
+    Method::DeviceInvoke,
+    Method::DeviceSafe,
+    Method::DeviceClose,
+    Method::Shutdown,
+    Method::SimAdvance,
+];
+
+/// The method of an exchange when it is one of bundle A; `None` for any other name.
+fn of_bundle_a(method: &str) -> Option<Method> {
+    Method::parse(method).filter(|method| BUNDLE_A.contains(method))
+}
+
 /// The requests section 22 answers with an error in `sim_faults`, by method: a method outside
-/// bundle A (`device.subscribe`, a method of bundle B since contract 29b, which this host does
-/// not serve yet), a `sim.advance` below the time reached, a `device.invoke` of a member the
-/// type does not have, a `device.safe_plan` with a stale revision.
+/// bundle A (`device.subscribe`, a method of bundle B since contract 29b, answered so until
+/// S2-N15, section 21.3), a `sim.advance` below the time reached, a `device.invoke` of a member
+/// the type does not have, a `device.safe_plan` with a stale revision.
 const SIM_FAULTS_ERRORS: [Option<Method>; 4] = [
     Some(Method::DeviceSubscribe),
     Some(Method::SimAdvance),
@@ -101,9 +123,9 @@ fn only_sim_faults_holds_error_replies_and_they_answer_the_requests_of_the_table
             );
         }
         // A method outside bundle A is answered with an error wherever it is sent (one of
-        // bundle B too, until this host serves it).
+        // bundle B too, section 21.3).
         for x in &all {
-            if Method::parse(&x.method).is_none_or(|method| !Method::ALL[..8].contains(&method)) {
+            if of_bundle_a(&x.method).is_none() {
                 assert!(
                     x.is_error(),
                     "{}: {} is not in bundle A",
@@ -215,17 +237,10 @@ fn every_error_answer_has_the_kind_of_section_22_for_its_request_and_no_detail()
         let mut stored: BTreeMap<String, u64> = BTreeMap::new();
         let mut now = 0;
         for x in exchanges(name, body) {
-            let expected = match Method::parse(&x.method) {
+            let expected = match of_bundle_a(&x.method) {
                 // A method outside bundle A; those of bundle B (contract 29b) are answered so
-                // until this host serves them (S2-N15).
-                None
-                | Some(
-                    Method::DeviceSubscribe
-                    | Method::DeviceMark
-                    | Method::DeviceCredit
-                    | Method::DeviceEvent
-                    | Method::Log,
-                ) => Some(ErrorKind::Unsupported),
+                // until S2-N15 serves them (section 21.3).
+                None => Some(ErrorKind::Unsupported),
                 Some(Method::SimAdvance) => {
                     let request: SimAdvance = decoded(x.request.field("params"), &x.context);
                     if request.to_ns < now {

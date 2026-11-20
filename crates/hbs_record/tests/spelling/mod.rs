@@ -221,11 +221,11 @@ fn every_limit_refusal_tells_its_rule() {
         "arg:voltage",
     );
     let refusals = [
-        (LimitRefusal::AboveMax(note), LimitRule::AboveMax),
+        (LimitRefusal::AboveMax(note.into()), LimitRule::AboveMax),
         (
             LimitRefusal::Negative {
                 limit_kind: name("voltage"),
-                got: volts(-5, 0),
+                got: volts(-5, 0).into(),
                 from: "arg:voltage".to_owned(),
             },
             LimitRule::Negative,
@@ -233,7 +233,7 @@ fn every_limit_refusal_tells_its_rule() {
         (
             LimitRefusal::Incomparable {
                 limit_kind: name("current"),
-                got: Value::Quantity(volts(2, 0)),
+                got: Value::Quantity(volts(2, 0)).into(),
                 from: "arg:limit".to_owned(),
             },
             LimitRule::Incomparable,

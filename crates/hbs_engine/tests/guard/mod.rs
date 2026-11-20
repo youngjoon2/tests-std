@@ -105,7 +105,7 @@ fn limit_runtime_refuses_against_the_run_time_profile() {
         v(20, 0),
         "arg:voltage",
     );
-    let error = RefusalError::LimitRefused(vec![LimitRefusal::AboveMax(above.clone())]);
+    let error = RefusalError::LimitRefused(vec![LimitRefusal::AboveMax(above.clone().into())]);
     let line = refused(
         at(5, In::Setup(1)),
         "set",
@@ -141,20 +141,26 @@ fn every_refused_argument_is_listed_in_line_order() {
     });
     let ran = run(SET, &registry_std(), &dut_board_a(), &narrow, None);
     let error = RefusalError::LimitRefused(vec![
-        LimitRefusal::AboveMax(note(
-            "rail.vbat.max",
-            "voltage",
-            v(10, 0),
-            v(12, 0),
-            "arg:voltage",
-        )),
-        LimitRefusal::AboveMax(note(
-            "rail.vbat.max_current",
-            "current",
-            a(1, 0),
-            a(2, 0),
-            "arg:limit",
-        )),
+        LimitRefusal::AboveMax(
+            note(
+                "rail.vbat.max",
+                "voltage",
+                v(10, 0),
+                v(12, 0),
+                "arg:voltage",
+            )
+            .into(),
+        ),
+        LimitRefusal::AboveMax(
+            note(
+                "rail.vbat.max_current",
+                "current",
+                a(1, 0),
+                a(2, 0),
+                "arg:limit",
+            )
+            .into(),
+        ),
     ]);
     let line = refused(
         at(4, In::Body(1)),
@@ -181,7 +187,7 @@ fn an_argument_that_cannot_be_compared_is_refused_as_incomparable() {
     let ran = run(SET, &registry_std(), &dut_board_a(), &amps_for_volts, None);
     let error = RefusalError::LimitRefused(vec![LimitRefusal::Incomparable {
         limit_kind: name("voltage"),
-        got: v(12, 0),
+        got: v(12, 0).into(),
         from: "arg:voltage".to_owned(),
     }]);
     let line = refused(
@@ -245,7 +251,7 @@ fn limit_rules_name_the_rule_a_read_back_value_broke() {
     );
     let entry = LimitRefusal::Negative {
         limit_kind: name("voltage"),
-        got: volts(-5, 0),
+        got: volts(-5, 0).into(),
         from: "main.setpoint.voltage".to_owned(),
     };
     assert_eq!(entry.rule(), LimitRule::Negative);
@@ -273,7 +279,7 @@ fn limit_rules_name_the_rule_a_read_back_value_broke() {
     );
     let entry = LimitRefusal::Incomparable {
         limit_kind: name("current"),
-        got: a(2, 0),
+        got: a(2, 0).into(),
         from: "main.setpoint.limit".to_owned(),
     };
     assert_eq!(entry.rule(), LimitRule::Incomparable);
@@ -311,7 +317,7 @@ fn a_value_below_zero_that_cannot_be_compared_is_incomparable() {
     );
     let entry = LimitRefusal::Incomparable {
         limit_kind: name("voltage"),
-        got: v(-5, 0),
+        got: v(-5, 0).into(),
         from: "main.setpoint.voltage".to_owned(),
     };
     let line = refused(
@@ -341,13 +347,16 @@ fn a_read_back_in_another_unit_is_compared_by_number() {
         &dut_board_a(),
         Some(high),
     );
-    let entry = LimitRefusal::AboveMax(note(
-        "rail.vbat.max",
-        "voltage",
-        v(16, 0),
-        millivolts(20000),
-        "main.setpoint.voltage",
-    ));
+    let entry = LimitRefusal::AboveMax(
+        note(
+            "rail.vbat.max",
+            "voltage",
+            v(16, 0),
+            millivolts(20000),
+            "main.setpoint.voltage",
+        )
+        .into(),
+    );
     let error = RefusalError::LimitRefused(vec![entry]);
     assert_eq!(
         actions(&ran.lines)[0].outcome,
@@ -590,7 +599,8 @@ fn a_precondition_that_passes_lets_the_call_through() {
             v(6, 0),
             v(5, 0),
             "main.setpoint.voltage"
-        )]
+        )
+        .into()]
     );
     assert_eq!(on.t, Some(span(0, 0)));
     assert_eq!(on.detail, None);

@@ -1,0 +1,5 @@
+# 정적 검사 `safe-order-unknown`의 실패 파일
+uses supply main
+
+test Profile whose order names a stranger
+  main.off

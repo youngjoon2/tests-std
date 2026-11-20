@@ -12,6 +12,10 @@
 //! - `session`: the answers and refusals of sections 21 and 22.
 //! - `ends`: the end of stdin, `shutdown`, lines that are not requests, a broken input
 //!   (sections 20, 23 and 24).
+//! - `stage_two_premises`: the type-set digest the stage-2 reference transcripts (package S2-C3
+//!   row j2) cite, against the type files their runs give the simulator.
+//! - `reissues`: the type-set digest the re-issued stage-1 sessions (`a_<id>`, package S2-C3
+//!   row j3) cite, against the stage-2 `supply.type.toml` their runs give the simulator.
 
 #![expect(
     clippy::unwrap_used,
@@ -20,7 +24,9 @@
 
 mod ends;
 mod premises;
+mod reissues;
 mod session;
+mod stage_two_premises;
 mod start;
 mod support;
 mod transcripts;

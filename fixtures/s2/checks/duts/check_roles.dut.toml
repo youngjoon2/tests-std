@@ -1,0 +1,35 @@
+schema = 1
+name = "check_roles"                            # 정적 검사의 역할 사례들이 함께 쓰는 프로필
+safe_order = ["main", "aux", "ign", "k1", "k2"]  # horn과 link는 빠졌다
+allow_unguarded = ["link.send"]
+
+[rail.vbat]
+nominal = "12 V"
+min = "6 V"
+max = "16 V"
+max_current = "3 A"
+
+[role.main]
+type = "supply"
+feeds = "vbat"
+
+[role.aux]                                      # 레일이 먹이지 않는 전원: limit-unbound
+type = "supply"
+
+[role.ign]
+type = "relay"
+safe = "open"
+
+[role.horn]                                     # safe_order에 없는 릴레이: safe-order-incomplete
+type = "relay"
+safe = "open"
+
+[role.k1]                                       # 타입에 없는 위치: safe-word-unknown
+type = "relay"
+safe = "ajar"
+
+[role.k2]                                       # 위치를 쓰지 않은 릴레이: safe-word-missing
+type = "relay"
+
+[role.link]                                     # unguarded 동작의 타입: unguarded-not-allowed
+type = "raw"

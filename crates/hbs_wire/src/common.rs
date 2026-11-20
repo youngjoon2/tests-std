@@ -73,6 +73,7 @@ pub enum WireError {
     Unencodable { detail: String },
     /// The stage stub (plan C-1) of a function of contract 29b whose body is not in this
     /// stage: the bodies of protocol bundle B and the `data` and `ratings` conversions
-    /// (`hbs_wire.md` 17). Nothing was read or written.
+    /// (`hbs_wire.md` 17), and the simulator's units input of contract 29e (`hbs_wire.md` 19).
+    /// Nothing was read or written.
     NotInThisStage,
 }

@@ -4,16 +4,16 @@
 use std::sync::Arc;
 
 use hbs_catalog::fixtures::{
-    digest_std_registry, parts_two_dimensions, parts_unit_conflict, registry_pinned, registry_std,
-    registry_two_dimensions, registry_two_majors, registry_unit_conflict, std_pack_entry,
-    std_registry, std_relay_v1, std_snapshot, std_supply_v1, supply_v1,
+    digest_std_registry, parts_two_dimensions, parts_unit_conflict, registry_demo, registry_pinned,
+    registry_std, registry_two_dimensions, registry_two_majors, registry_unit_conflict,
+    std_pack_entry, std_registry, std_relay_v1, std_snapshot, std_supply_v1, supply_v1,
 };
 use hbs_catalog::{
     CommandDef, CommandId, CommandKind, CommandLookup, Generation, PackPlace, Registry,
     RegistryProblem, TypeLookup, member_commands,
 };
-use hbs_schema::fixtures::{type_id, type_name};
-use hbs_schema::{Dimension, TypeId, UnitTable};
+use hbs_schema::fixtures::{decimal, type_id, type_name};
+use hbs_schema::{Dimension, TypeId, TypeName, UnitDecl, UnitTable};
 
 fn ids(text: &[&str]) -> Vec<TypeId> {
     text.iter()
@@ -197,6 +197,85 @@ fn build_of_the_two_hand_made_parts_is_the_registry_of_the_contract() {
     assert_eq!(
         Registry::build(parts_unit_conflict(), UnitTable::product()),
         registry_unit_conflict()
+    );
+}
+
+/// The pack unit declarations (`hbs_catalog.md` 23.13, package S2-C3m): each fixture registry
+/// carries the declarations its parts give `with_units`, each with its pack, the refused ones
+/// too, and none for the std pack; and the product table with that list, given to `with_units`
+/// one entry per pack in the order the list first names it (as `pack_unit_table` of
+/// `hbs_wire::record` does, which this crate does not know), is the registry's table with the
+/// registry's unit problems.
+/// Catches: a fixture without its list, one that drops the refused declarations, loses a
+/// declaration's pack or sorts the list, and a list that does not give the registry's own
+/// table; with the `==` of `build` above, a `build` that does any of these.
+#[test]
+fn the_pack_units_are_the_declarations_given_to_with_units() {
+    let declared = |pack: &str, symbol: &str, dimension: &str| {
+        (
+            type_name(pack),
+            UnitDecl {
+                symbol: symbol.to_owned(),
+                dimension: dimension.to_owned(),
+                factor: decimal(1, 0),
+            },
+        )
+    };
+    let cases = [
+        (
+            "two_dimensions",
+            registry_two_dimensions(),
+            vec![
+                declared("alpha", "rpm", "alpha.speed"),
+                declared("beta", "bpm", "beta.rate"),
+            ],
+        ),
+        (
+            "unit_conflict",
+            registry_unit_conflict(),
+            vec![
+                declared("alpha", "rpm", "alpha.speed"),
+                declared("beta", "rpm", "beta.speed"),
+            ],
+        ),
+        (
+            "demo",
+            registry_demo(),
+            vec![declared("demo", "rpm", "demo.rotation")],
+        ),
+        ("std", std_registry(), Vec::new()),
+    ];
+    for (case, registry, expected) in cases {
+        assert_eq!(registry.pack_units(), expected.as_slice(), "{case}");
+        let mut packs: Vec<(&TypeName, Vec<UnitDecl>)> = Vec::new();
+        for (pack, unit) in registry.pack_units() {
+            match packs.iter_mut().find(|(seen, _)| *seen == pack) {
+                Some((_, units)) => units.push(unit.clone()),
+                None => packs.push((pack, vec![unit.clone()])),
+            }
+        }
+        let given: Vec<(&TypeName, &[UnitDecl])> = packs
+            .iter()
+            .map(|(pack, units)| (*pack, units.as_slice()))
+            .collect();
+        let (table, problems) = UnitTable::product().with_units(&given);
+        assert_eq!(&table, registry.units(), "{case}");
+        let from_list: Vec<RegistryProblem> =
+            problems.into_iter().map(RegistryProblem::Unit).collect();
+        let in_registry: Vec<RegistryProblem> = registry
+            .problems()
+            .iter()
+            .filter(|problem| matches!(problem, RegistryProblem::Unit(_)))
+            .cloned()
+            .collect();
+        assert_eq!(from_list, in_registry, "{case}");
+    }
+    assert!(
+        registry_unit_conflict()
+            .problems()
+            .iter()
+            .any(|problem| matches!(problem, RegistryProblem::Unit(_))),
+        "the conflict case has a unit problem to compare"
     );
 }
 

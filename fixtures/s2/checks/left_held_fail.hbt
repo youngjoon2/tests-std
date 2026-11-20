@@ -1,0 +1,5 @@
+# 정적 검사 `left-held`의 실패 파일
+uses relay ign
+
+test Ignition left closed
+  ign.close

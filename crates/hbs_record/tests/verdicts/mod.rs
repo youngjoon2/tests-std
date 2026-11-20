@@ -456,6 +456,7 @@ fn the_run_parts_are_copied_from_the_lines() {
         hbs_record::EventBody::Refused(Refused {
             stage: RefusalStage::Preflight,
             diagnostics: Vec::new(),
+            preflight: Vec::new(),
         }),
         fault(FaultKind::LaunchFailed),
         fault(FaultKind::PortLost),

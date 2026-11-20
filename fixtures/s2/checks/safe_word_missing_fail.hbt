@@ -1,0 +1,5 @@
+# 정적 검사 `safe-word-missing`의 실패 파일
+uses relay k2
+
+test Relay that names no position
+  k2.open

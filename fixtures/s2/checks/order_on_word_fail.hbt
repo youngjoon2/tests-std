@@ -1,0 +1,5 @@
+# 정적 검사 `order-on-word`의 실패 파일
+uses supply main
+
+test Word compared by order
+  expect main.output > off

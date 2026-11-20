@@ -1,0 +1,7 @@
+# 정적 검사 `feature-missing`의 통과 파일
+uses supply main
+
+test Sleep current
+  duts ecu_a ecu_b
+  needs sleep_mode
+  main.off

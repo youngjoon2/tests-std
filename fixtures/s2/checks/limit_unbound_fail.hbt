@@ -1,0 +1,5 @@
+# 정적 검사 `limit-unbound`의 실패 파일
+uses supply aux
+
+test Setting of a role no rail feeds
+  aux.set voltage=12V limit=2A

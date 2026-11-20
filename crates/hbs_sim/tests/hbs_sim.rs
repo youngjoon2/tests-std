@@ -12,7 +12,8 @@
 //! example model, the pulse block, the ratings, the tables and the mask, the demo twin, the
 //! checks of `World::new` on the new forms, the calls, conditions and model texts of contract
 //! 24, the events and their bound, the next change instant, and the facts of the std types and
-//! the example model that the reference tables are written from.
+//! the example model that the reference tables are written from; and the answer of a rating
+//! refusal (section 2.2, package S2-C3 row j0).
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -29,6 +30,7 @@ mod premises;
 mod premises_s2;
 mod properties;
 mod pulse;
+mod rating_reply;
 mod ratings;
 mod refusals;
 mod s2_surface;

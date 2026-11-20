@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use hbs_schema::{Dimension, TypeId, TypeName, Unit, UnitProblem, UnitTable};
+use hbs_schema::{Dimension, TypeId, TypeName, Unit, UnitDecl, UnitProblem, UnitTable};
 
 use crate::command::{CommandDef, CommandId, CommandKind, CommandLookup, member_commands};
 use crate::model::DeviceType;
@@ -19,6 +19,8 @@ pub struct Registry {
     /// In the order given to [`Registry::new`]; by type id from [`Registry::build`].
     types: Vec<DeviceType>,
     units: UnitTable,
+    /// The unit declarations of the selected packs, as given to `with_units`.
+    pack_units: Vec<(TypeName, UnitDecl)>,
     /// By id, then version.
     packs: Vec<PackEntry>,
     /// `[type]` pins of the project file, in file order.
@@ -148,6 +150,7 @@ impl Registry {
         let Content {
             types,
             units,
+            pack_units,
             packs,
             pins,
             groups,
@@ -164,6 +167,7 @@ impl Registry {
         Registry {
             types,
             units,
+            pack_units,
             packs,
             pins,
             commands,
@@ -179,6 +183,21 @@ impl Registry {
     /// The unit table the types were read with.
     pub fn units(&self) -> &UnitTable {
         &self.units
+    }
+
+    /// The unit declarations of the selected packs, each with the pack that declares it: the
+    /// list [`Registry::build`] gives to [`UnitTable::with_units`] (`hbs_catalog.md` 23.4,
+    /// step 5), packs in registry order and each pack's declarations in the order of its type
+    /// files and their `[unit.<symbol>]` tables. A declaration `with_units` did not take is in
+    /// the list too: the problem says why (`RegistryProblem::Unit`). Empty for a registry from
+    /// [`Registry::new`] and for a registry whose selected packs declare no unit.
+    ///
+    /// The record header's `units` is this list, and the simulator gets it as its units input
+    /// (contract 50, `hbs_cli.md` 20.8; contract 29e, `hbs_sim.md` 18.1): the product table
+    /// with these declarations, given to `with_units` one entry per pack in the order the list
+    /// first names it, is [`Registry::units`] (`hbs_catalog.md` 23.13).
+    pub fn pack_units(&self) -> &[(TypeName, UnitDecl)] {
+        &self.pack_units
     }
 
     /// The packs, by id and then version. Empty for a registry from [`Registry::new`].
@@ -308,6 +327,7 @@ impl Registry {
 pub(crate) struct Content {
     pub(crate) types: Vec<DeviceType>,
     pub(crate) units: UnitTable,
+    pub(crate) pack_units: Vec<(TypeName, UnitDecl)>,
     pub(crate) packs: Vec<PackEntry>,
     pub(crate) pins: Vec<(TypeName, u32)>,
     pub(crate) groups: Vec<CommandDef>,
@@ -323,11 +343,72 @@ impl Content {
         Content {
             types,
             units,
+            pack_units: Vec::new(),
             packs: Vec::new(),
             pins: Vec::new(),
             groups: Vec::new(),
             problems: Vec::new(),
             dropped: Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use hbs_schema::{Decimal, TypeName, UnitDecl, UnitTable};
+
+    use super::{Content, Registry};
+    use crate::parts::RegistryParts;
+
+    fn pack(id: &str) -> TypeName {
+        match TypeName::new(id) {
+            Some(name) => name,
+            None => panic!("{id} is a type name"),
+        }
+    }
+
+    fn declaration(symbol: &str, dimension: &str) -> UnitDecl {
+        let Some(factor) = Decimal::from_parts(1, 0) else {
+            panic!("1 is a decimal");
+        };
+        UnitDecl {
+            symbol: symbol.to_owned(),
+            dimension: dimension.to_owned(),
+            factor,
+        }
+    }
+
+    /// The registry gives the declarations it was made with, each with its pack, in the order
+    /// given; a registry of types alone and a `build` of no parts have none.
+    /// Catches: an accessor that drops the pack of a declaration, sorts the list, or gives the
+    /// product units.
+    #[test]
+    fn the_pack_units_are_the_declarations_with_their_packs_in_order() {
+        let declared = vec![
+            (pack("beta"), declaration("bpm", "beta.rate")),
+            (pack("alpha"), declaration("rpm", "alpha.speed")),
+            (pack("beta"), declaration("kbpm", "beta.rate")),
+        ];
+        let registry = Registry::made(Content {
+            pack_units: declared.clone(),
+            ..Content::plain(Vec::new(), UnitTable::product())
+        });
+        assert_eq!(registry.pack_units(), declared.as_slice());
+        match Registry::new(Vec::new(), UnitTable::product()) {
+            Ok(plain) => assert!(plain.pack_units().is_empty()),
+            Err(error) => panic!("{error:?}"),
+        }
+        let parts = RegistryParts {
+            packs: Vec::new(),
+            type_pins: Vec::new(),
+            unmatched_pins: Vec::new(),
+            not_read: Vec::new(),
+            problems: Vec::new(),
+        };
+        assert!(
+            Registry::build(parts, UnitTable::product())
+                .pack_units()
+                .is_empty()
+        );
     }
 }

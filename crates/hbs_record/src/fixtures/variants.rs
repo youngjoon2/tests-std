@@ -19,8 +19,8 @@ use crate::fixtures::build::{
 use crate::{
     ActionOutcome, DutRef, EndState, Event, EventBody, FaultEvent, FaultKind, Header, InputKind,
     InputRef, LimitRefusal, LineOutcome, Mode, PreconditionCause, RECORD_VERSION, ReadCause,
-    ReadValue, RefusalError, RefusalStage, Refused, RefusedDiagnostic, RoleRef, SafePlanEvent,
-    SafePlanLine, Tool, UnboundNote,
+    ReadValue, RefusalError, RefusalStage, Refused, RefusedDiagnostic, RoleRef, RunSelection,
+    SafePlanEvent, SafePlanLine, Tool, UnboundNote,
 };
 
 /// The file every step reference of the variants cites.
@@ -76,6 +76,8 @@ fn header() -> EventBody {
         flags: Vec::new(),
         packs: Vec::new(),
         units: Vec::new(),
+        selection: RunSelection::default(),
+        images: Vec::new(),
     })
 }
 
@@ -131,6 +133,7 @@ fn safe_plan(
             .collect(),
         outcome,
         detail: detail(kind, text),
+        nothing: None,
     })
 }
 
@@ -249,6 +252,7 @@ pub fn line_variants() -> Vec<Event> {
                     "section-order",
                 ),
             ],
+            preflight: Vec::new(),
         }),
         // 2 to 5: the fault kinds the scenarios lack.
         fault(
@@ -368,7 +372,7 @@ pub fn line_variants() -> Vec<Event> {
             values: vec![
                 ReadValue {
                     field: name("voltage"),
-                    value: millivolts(12000),
+                    value: millivolts(12000).into(),
                     origin: Origin::Commanded,
                     t: TimeInterval {
                         earliest: None,
@@ -378,7 +382,7 @@ pub fn line_variants() -> Vec<Event> {
                 },
                 ReadValue {
                     field: name("limit"),
-                    value: a(20, 1),
+                    value: a(20, 1).into(),
                     origin: Origin::Acknowledged,
                     t: interval(3, 4),
                     clock: ClockName::Device,
@@ -532,12 +536,12 @@ pub fn line_variants() -> Vec<Event> {
             outcome: ActionOutcome::Refused(RefusalError::LimitRefused(vec![
                 LimitRefusal::Negative {
                     limit_kind: name("voltage"),
-                    got: volts(-5, 0),
+                    got: volts(-5, 0).into(),
                     from: "arg:voltage".to_owned(),
                 },
                 LimitRefusal::Incomparable {
                     limit_kind: name("current"),
-                    got: v(2, 0),
+                    got: v(2, 0).into(),
                     from: "arg:limit".to_owned(),
                 },
             ])),

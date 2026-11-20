@@ -1,0 +1,6 @@
+# 정적 검사 `ref-unknown`의 통과 파일
+uses supply main
+
+test Setting from a named reading
+  let volts = main.setpoint.voltage
+  main.set voltage=$volts limit=2A

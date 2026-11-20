@@ -1,6 +1,10 @@
 //! The argument vector (`hbs_sim.md` section 18): groups of four, `--input`, a kind, a digest
 //! and a path. The types come first (one or more), then exactly one DUT profile, then at most
 //! one simulation model. Anything else is a usage error.
+//!
+//! Contract 29e widens the DUT profile to its chain, one group per file, leaf first (section
+//! 18.1); S2-N15 takes it. Until then a second DUT profile stays a usage error, the answer a
+//! stage-1 test pins (plan W-2 (a)).
 
 use hbs_schema::Digest;
 use std::ffi::OsString;

@@ -42,6 +42,11 @@ fn usage(error: &UsageError) -> String {
             option: "<test.hbt>",
         } => "hbs: 빠진 인자: 테스트 파일".to_owned(),
         UsageError::Missing { option } => format!("hbs: 빠진 인자: {option}"),
+        // The second test file of `hbs plan` (contract 50, `hbs_cli.md` 20.3): `plan` takes
+        // one by design, so it is no later form.
+        UsageError::Repeated {
+            option: "<test.hbt>",
+        } => "hbs: 테스트 파일이 둘이다. plan은 테스트 파일 하나를 받는다".to_owned(),
         UsageError::Repeated { option } => format!("hbs: 두 번 쓴 인자: {option}"),
         UsageError::NotSupportedYet {
             option: "<test.hbt>",
@@ -51,6 +56,12 @@ fn usage(error: &UsageError) -> String {
         }
         UsageError::NotHbt { argument } => {
             format!("hbs: .hbt 파일이 아니다: {}", argument.to_string_lossy())
+        }
+        UsageError::NotAName { option, argument } => {
+            format!(
+                "hbs: {option}의 값이 이름이 아니다: {}",
+                argument.to_string_lossy()
+            )
         }
     }
 }
@@ -119,17 +130,45 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    //! The one message of `hbs.exe` itself that no process test can cause: its own path not
-    //! known (`hbs_cli.md` 8.5). The usage messages are held against the running executable in
-    //! the integration tests.
+    //! The messages of `hbs.exe` itself that no process test of this build can cause: its own
+    //! path not known (`hbs_cli.md` 8.5), and the two usage errors of contract 50 whose parse
+    //! rules are S2-N16a's and S2-N16b's (8.1, 20.3). The other usage messages are held
+    //! against the running executable in the integration tests.
 
-    use super::no_executable;
+    use std::ffi::OsString;
+
+    use hbs_cli::UsageError;
+
+    use super::{no_executable, usage};
 
     #[test]
     fn an_unknown_own_path_has_the_words_of_8_5() {
         assert_eq!(
             no_executable("access denied"),
             "hbs: 실행 파일의 경로를 알 수 없다: access denied"
+        );
+    }
+
+    /// The slips they catch: the second file of `plan` said as a repeated option or as a
+    /// later form, and the value of `--tag` left out or said with other words.
+    #[test]
+    fn the_usage_errors_of_contract_50_have_the_words_of_8_1() {
+        assert_eq!(
+            usage(&UsageError::Repeated {
+                option: "<test.hbt>"
+            }),
+            "hbs: 테스트 파일이 둘이다. plan은 테스트 파일 하나를 받는다"
+        );
+        assert_eq!(
+            usage(&UsageError::Repeated { option: "--dut" }),
+            "hbs: 두 번 쓴 인자: --dut"
+        );
+        assert_eq!(
+            usage(&UsageError::NotAName {
+                option: "--tag",
+                argument: OsString::from("빠른 시험"),
+            }),
+            "hbs: --tag의 값이 이름이 아니다: 빠른 시험"
         );
     }
 }

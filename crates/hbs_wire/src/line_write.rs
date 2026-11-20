@@ -3,10 +3,10 @@
 
 use hbs_record::{
     ActionEvent, ActionOutcome, EndStateEvent, Enter, Event, EventBody, FaultEvent, Header, Leave,
-    LimitRefusal, LineOutcome, ReadEvent, RefusalError, Refused, SafeEvent, SafePlanEvent,
-    VerdictEvent, WaitEvent,
+    LimitRefusal, LineLimitNote, LineOutcome, LineQuantity, LineValue, ReadEvent, RefusalError,
+    Refused, SafeEvent, SafePlanEvent, VerdictEvent, WaitEvent,
 };
-use hbs_schema::{ClockName, Detail, LimitNote, Name, Quantity, StepRef, UnitTable, Value};
+use hbs_schema::{ClockName, Detail, Name, Quantity, StepRef, UnitTable, Value};
 
 use crate::common::WireError;
 use crate::json::{self, Object};
@@ -34,6 +34,15 @@ fn unencodable(detail: &str) -> WireError {
 fn not_written_yet(member: &str) -> WireError {
     WireError::Unencodable {
         detail: format!("{member}: a member of contract 29c this version does not write yet"),
+    }
+}
+
+/// A value contract 29c spells (a value with `as`, a quantity kept as written): S2-N12 writes
+/// it. Until then the line is refused, so that the value is neither dropped nor written as
+/// another value.
+fn value_not_written_yet(value: &str) -> WireError {
+    WireError::Unencodable {
+        detail: format!("{value}: a value of contract 29c this version does not write yet"),
     }
 }
 
@@ -187,10 +196,19 @@ impl Writer<'_> {
         if !header.units.is_empty() {
             return Err(not_written_yet("units"));
         }
+        if !header.selection.is_empty() {
+            return Err(not_written_yet("selection"));
+        }
+        if !header.images.is_empty() {
+            return Err(not_written_yet("images"));
+        }
         Ok(())
     }
 
     fn refused(&self, out: &mut Object<'_>, refused: &Refused) -> Result<(), WireError> {
+        if !refused.preflight.is_empty() {
+            return Err(not_written_yet("the refusals of preflight"));
+        }
         out.string("stage", refused.stage.as_str());
         out.array("diagnostics", |items| {
             refused.diagnostics.iter().try_for_each(|diagnostic| {
@@ -239,7 +257,13 @@ impl Writer<'_> {
             })
         })?;
         out.string("outcome", plan.outcome.as_str());
-        detail(out, plan.detail.as_ref())
+        detail(out, plan.detail.as_ref())?;
+        if plan.nothing.is_some() {
+            return Err(not_written_yet(
+                "the reason of a safe plan that sends nothing",
+            ));
+        }
+        Ok(())
     }
 
     fn enter(&self, out: &mut Object<'_>, enter: &Enter) -> Result<(), WireError> {
@@ -279,7 +303,7 @@ impl Writer<'_> {
             json::unique_keys("args", action.args.iter().map(|(name, _)| name.as_str()))?;
             out.object("args", |out| {
                 action.args.iter().try_for_each(|(name, value)| {
-                    out.object(name.as_str(), |out| self.value(out, value))
+                    out.object(name.as_str(), |out| self.line_value(out, value))
                 })
             })?;
         }
@@ -355,7 +379,7 @@ impl Writer<'_> {
         }
     }
 
-    fn below_min(&self, out: &mut Object<'_>, notes: &[LimitNote]) -> Result<(), WireError> {
+    fn below_min(&self, out: &mut Object<'_>, notes: &[LineLimitNote]) -> Result<(), WireError> {
         if notes.is_empty() {
             return Ok(());
         }
@@ -377,7 +401,7 @@ impl Writer<'_> {
                 from,
             } => {
                 out.string("limit_kind", limit_kind.as_str());
-                out.object("got", |out| self.quantity(out, got))?;
+                out.object("got", |out| self.line_quantity(out, got))?;
                 out.string("from", from);
                 Ok(())
             }
@@ -387,18 +411,18 @@ impl Writer<'_> {
                 from,
             } => {
                 out.string("limit_kind", limit_kind.as_str());
-                out.object("got", |out| self.value(out, got))?;
+                out.object("got", |out| self.line_value(out, got))?;
                 out.string("from", from);
                 Ok(())
             }
         }
     }
 
-    fn limit_note(&self, out: &mut Object<'_>, note: &LimitNote) -> Result<(), WireError> {
+    fn limit_note(&self, out: &mut Object<'_>, note: &LineLimitNote) -> Result<(), WireError> {
         out.string("limit", &note.limit);
         out.string("limit_kind", note.limit_kind.as_str());
-        out.object("bound", |out| self.quantity(out, &note.bound))?;
-        out.object("got", |out| self.quantity(out, &note.got))?;
+        out.object("bound", |out| self.line_quantity(out, &note.bound))?;
+        out.object("got", |out| self.line_quantity(out, &note.got))?;
         out.string("from", &note.from);
         Ok(())
     }
@@ -419,7 +443,34 @@ impl Writer<'_> {
         Ok(())
     }
 
-    /// `value` (and `unit` for a quantity) of a value: quantities and words only.
+    /// A quantity of a record line. One whose unit the record's unit table does not hold
+    /// (`hbs_record::UnknownUnit`) is S2-N12's to write (`hbs_record.md` 4.5).
+    fn line_quantity(
+        &self,
+        out: &mut Object<'_>,
+        quantity: &LineQuantity,
+    ) -> Result<(), WireError> {
+        match quantity {
+            LineQuantity::Known(quantity) => self.quantity(out, quantity),
+            LineQuantity::UnknownUnit(_) => Err(value_not_written_yet(
+                "a quantity in a unit the record's unit table does not hold",
+            )),
+        }
+    }
+
+    /// A value of a record line, as [`Writer::line_quantity`] for a unit the table does not
+    /// hold.
+    fn line_value(&self, out: &mut Object<'_>, value: &LineValue) -> Result<(), WireError> {
+        match value {
+            LineValue::Known(value) => self.value(out, value),
+            LineValue::UnknownUnit(_) => Err(value_not_written_yet(
+                "a quantity in a unit the record's unit table does not hold",
+            )),
+        }
+    }
+
+    /// `value` (and `unit` for a quantity) of a value: quantities and words only. A value with
+    /// `as` (`hbs_record.md` 4.5) is S2-N12's to write.
     fn value(&self, out: &mut Object<'_>, value: &Value) -> Result<(), WireError> {
         match value {
             Value::Quantity(quantity) => self.quantity(out, quantity),
@@ -430,6 +481,9 @@ impl Writer<'_> {
             Value::Int(_) | Value::Bool(_) | Value::Text(_) => Err(unencodable(
                 "an Int, Bool or Text value has no record spelling in this version",
             )),
+            Value::Bytes(_) | Value::Address(_) | Value::Path(_) | Value::Role(_) => {
+                Err(value_not_written_yet("a value with as"))
+            }
             _ => Err(unencodable("a kind of value this version does not know")),
         }
     }
@@ -437,6 +491,9 @@ impl Writer<'_> {
     fn read(&self, out: &mut Object<'_>, read: &ReadEvent) -> Result<(), WireError> {
         if !read.args.is_empty() {
             return Err(not_written_yet("args of a read"));
+        }
+        if let ActionOutcome::Refused(_) = read.outcome {
+            return Err(not_written_yet("a refused read"));
         }
         if let Some(at) = &read.step {
             step(out, at)?;
@@ -452,14 +509,14 @@ impl Writer<'_> {
         clock(out, read.t.is_some(), read.clock)?;
         out.string("outcome", read.outcome.as_str());
         if !read.values.is_empty() {
-            if read.outcome != LineOutcome::Done {
+            if read.outcome != ActionOutcome::Issued(LineOutcome::Done) {
                 return Err(unencodable("values of a read that did not end done"));
             }
             json::unique_keys("values", read.values.iter().map(|v| v.field.as_str()))?;
             out.object("values", |out| {
                 read.values.iter().try_for_each(|value| {
                     out.object(value.field.as_str(), |out| {
-                        self.value(out, &value.value)?;
+                        self.line_value(out, &value.value)?;
                         out.string("origin", value.origin.as_str());
                         out.array("t", |items| {
                             write_interval(items, &value.t);
@@ -518,7 +575,7 @@ impl Writer<'_> {
         let timed = verdict.window.is_some() || verdict.evidence.is_some();
         clock(out, timed, verdict.clock)?;
         if let Some(value) = &verdict.value {
-            out.object("value", |out| self.value(out, value))?;
+            out.object("value", |out| self.line_value(out, value))?;
         }
         if let Some(origin) = verdict.origin {
             out.string("origin", origin.as_str());

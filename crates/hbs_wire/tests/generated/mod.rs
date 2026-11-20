@@ -501,20 +501,20 @@ fn refusal(g: &mut Gen) -> RefusalError {
     match g.below(4) {
         0 => {
             let mut entries = g.list(3, |g| match g.below(3) {
-                0 => LimitRefusal::AboveMax(note(g)),
+                0 => LimitRefusal::AboveMax(note(g).into()),
                 1 => LimitRefusal::Negative {
                     limit_kind: g.name(),
-                    got: g.quantity(),
+                    got: g.quantity().into(),
                     from: g.text(),
                 },
                 _ => LimitRefusal::Incomparable {
                     limit_kind: g.name(),
-                    got: g.value(),
+                    got: g.value().into(),
                     from: g.text(),
                 },
             });
             if entries.is_empty() {
-                entries.push(LimitRefusal::AboveMax(note(g)));
+                entries.push(LimitRefusal::AboveMax(note(g).into()));
             }
             RefusalError::LimitRefused(entries)
         }
@@ -638,7 +638,7 @@ fn body(g: &mut Gen, kind: usize) -> EventBody {
                     g.text(),
                 );
                 RefusedDiagnostic {
-                    exceeded: g.maybe(note),
+                    exceeded: g.maybe(note).map(Into::into),
                     ..diagnostic
                 }
             }),
@@ -777,7 +777,7 @@ fn body(g: &mut Gen, kind: usize) -> EventBody {
                 window,
                 evidence,
                 clock,
-                value,
+                value: value.map(Into::into),
                 origin,
                 gap,
                 ..record::verdict_event(at_step, mode, samples, verdict)

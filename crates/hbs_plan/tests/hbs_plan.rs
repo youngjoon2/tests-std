@@ -10,7 +10,11 @@
 //! And of contract 25's skeleton: the plan texts against `render` (`plan_texts`), the stage-2
 //! plan fixtures against their inputs (`stage2_fixtures`), the stage stubs, the real bodies of
 //! the skeleton and the kinds (`skeleton`), and the hand table of completion against the
-//! declarations it was written from (`completion_table`).
+//! declarations it was written from (`completion_table`). And of contract 25's checks as
+//! data: the check cases, the error corpus with `boot.messages`, the check profiles and the
+//! stage-2 twins of the stage-1 plans (`checks`). And of package S2-C3 row j0: the tests a
+//! runnable plan carries to the engine and the spellings of the kinds of preflight
+//! (`selection`).
 //!
 //! The record fixtures of contract 19 are checked against the same scripts by the
 //! `hbs_record` tests, so a plan and a record that disagree on a step fail one of the two.
@@ -25,6 +29,8 @@ compile_error!(
 
 #[cfg(feature = "fixtures")]
 mod cases;
+#[cfg(feature = "fixtures")]
+mod checks;
 #[cfg(feature = "fixtures")]
 mod completion_table;
 #[cfg(feature = "fixtures")]
@@ -43,6 +49,8 @@ mod runnable;
 mod safe_forms;
 #[cfg(feature = "fixtures")]
 mod scenarios;
+#[cfg(feature = "fixtures")]
+mod selection;
 #[cfg(feature = "fixtures")]
 mod skeleton;
 #[cfg(feature = "fixtures")]

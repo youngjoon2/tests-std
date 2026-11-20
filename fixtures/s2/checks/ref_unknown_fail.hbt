@@ -1,0 +1,5 @@
+# 정적 검사 `ref-unknown`의 실패 파일
+uses supply main
+
+test Setting from an unknown name
+  main.set voltage=$volts limit=2A

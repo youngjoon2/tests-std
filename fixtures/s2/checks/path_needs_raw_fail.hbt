@@ -1,0 +1,5 @@
+# 정적 검사 `path-needs-raw`의 실패 파일
+uses debugger probe
+
+test Image path written as text
+  probe.load image="build/app.elf"

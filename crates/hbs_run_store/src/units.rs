@@ -34,8 +34,10 @@ impl LineUnits {
     }
 
     /// `body` was written or read as the next line: the first header gives the table of the
-    /// lines after it. The problems of its declarations need no place here: a symbol the
-    /// table leaves out is refused on the line that uses it (`hbs_run_store.md` 13 row 14).
+    /// lines after it. The problems of its declarations need no place here: the header keeps
+    /// every declaration as written, `unit_table` gives the problems to a reader that shows
+    /// them, and a symbol the table leaves out shows on the line that uses it (refused in this
+    /// version, a value that keeps its text from S2-N12 on; `hbs_record.md` 4.5).
     pub(crate) fn passed(&mut self, body: &EventBody) {
         if let EventBody::Header(header) = body
             && !self.header_passed
@@ -64,8 +66,9 @@ mod tests {
         received.value.body
     }
 
-    /// The header of `pass` with the units `symbols` of pack `demo` declared (dimension
-    /// `demo.speed`).
+    /// The header of `pass` with the units `symbols` of pack `alpha` declared (dimension
+    /// `alpha.speed`), a made-up pack: product source names no pack of the fixtures (S2-C plan,
+    /// contract 30, proof rule L-7).
     fn header_declaring(symbols: &[&str]) -> EventBody {
         let EventBody::Header(mut header) = line_of_pass(0) else {
             panic!("the first line of pass is no header");
@@ -73,10 +76,10 @@ mod tests {
         header.units = symbols
             .iter()
             .map(|symbol| PackUnit {
-                pack: TypeName::new("demo").unwrap(),
+                pack: TypeName::new("alpha").unwrap(),
                 unit: UnitDecl {
                     symbol: (*symbol).to_owned(),
-                    dimension: "demo.speed".to_owned(),
+                    dimension: "alpha.speed".to_owned(),
                     factor: Decimal::parse("1").unwrap(),
                 },
             })

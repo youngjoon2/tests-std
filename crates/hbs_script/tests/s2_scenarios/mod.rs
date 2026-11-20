@@ -3,11 +3,11 @@
 //! `docs/interfaces/demo-pack.md`): their bytes, the digest file of the four scenario texts,
 //! the hand-built scripts, and the forms each file must hold for the scenario it serves.
 //!
-//! Nothing here parses a file: the stage-1 parser does not read these forms. A later package
-//! holds `parse(&document_<id>()) == script_<id>()` (the package that reads the whole grammar
-//! is merged on main beside this row). That the SHA-256 of each file is its listed digest is
-//! `hbs_files`' test, and the digests of the demo files are lines of `demo.txt`, which this
-//! crate does not see.
+//! The hand-built scripts were written from the grammar, not from the parser. Since the parser
+//! of the whole grammar is merged (S2-N4a, S2-N4b), S2-C3 row j1 holds
+//! `parse(&document_<id>()) == script_<id>()` for the seven files (row g's request 2, S2-C
+//! decisions 23). That the SHA-256 of each file is its listed digest is `hbs_files`' test, and
+//! the digests of the demo files are lines of `demo.txt`, which this crate does not see.
 
 use hbs_schema::Digest;
 use hbs_script::fixtures::{
@@ -19,7 +19,7 @@ use hbs_script::fixtures::{
     script_pair_b, script_stream_faults, script_suite,
 };
 use hbs_script::{
-    CompareOp, ConditionTest, Node, NodeKind, OnFail, Operand, ParamType, Script, WatchMode,
+    CompareOp, ConditionTest, Node, NodeKind, OnFail, Operand, ParamType, Script, WatchMode, parse,
 };
 use hbs_text::TextDocument;
 
@@ -166,6 +166,17 @@ fn every_script_names_every_node_line_once_and_ranges_its_code() {
                 "{id}: `{rest}`"
             );
         }
+    }
+}
+
+/// S2-C3 row j1 (row g's request 2): the parser of the whole grammar gives each of the seven
+/// files its hand-built script, diagnostics and indentation unit included. A node of a script
+/// fixture with another kind, value, range or line, a dropped or extra node, or a parser that
+/// reads one of these forms differently fails here.
+#[test]
+fn the_parser_gives_every_file_its_hand_built_script() {
+    for (id, document, script) in all() {
+        assert_eq!(parse(&document), script, "{id}");
     }
 }
 
@@ -341,8 +352,8 @@ fn the_stream_faults_test_has_one_step_per_fault() {
             "Foreign clock and items not understood",
             "Subscribe refused",
             "Mark refused",
-            "Window end without a watermark",
-            "Event without credit",
+            "Matching item of a weak origin",
+            "Unknown subscription",
         ]
     );
     for step in steps {

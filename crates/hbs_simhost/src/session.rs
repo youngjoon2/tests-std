@@ -7,7 +7,8 @@
 //! The checks are made in the order of section 22: the shape of the request and the device
 //! (refused), then the conditions of `unsupported` and `out_of_range`, then the arguments of
 //! `device.invoke` (refused), and the world last. A method outside bundle A is `unsupported`
-//! without its `params` being read.
+//! without its `params` being read. So is a method of bundle B until S2-N15 serves it
+//! (section 21.3: the stage-1 answer, which the reference `sim_faults` pins).
 
 use hbs_catalog::DeviceType;
 use hbs_rpc::RawValue;
@@ -120,16 +121,10 @@ impl Session {
     /// The answer to the request `method` with `params`. `Err` only when the error object
     /// itself cannot be written, which leaves no answer to send.
     pub fn answer(&mut self, method: &str, params: Option<&RawValue>) -> Result<Reply, WireError> {
-        // A method of bundle B (contract 29b) is answered as a method outside bundle A until
-        // this host serves it (S2-N15, `hbs_sim.md` 17 to 27).
-        let Some(method) = Method::parse(method).filter(|method| !of_bundle_b(*method)) else {
+        let Some(method) = Method::parse(method) else {
             return error_reply(Refusal::Unsupported);
         };
-        let result = match params {
-            None => Err(rejected("the request has no params")),
-            Some(params) => self.handle(method, params),
-        };
-        match result {
+        match self.handle(method, params) {
             Ok(body) => Ok(Reply {
                 answer: Answer::Result(body),
                 ends_session: method == Method::Shutdown,
@@ -138,7 +133,11 @@ impl Session {
         }
     }
 
-    fn handle(&mut self, method: Method, params: &RawValue) -> Result<Box<RawValue>, Refusal> {
+    fn handle(
+        &mut self,
+        method: Method,
+        params: Option<&RawValue>,
+    ) -> Result<Box<RawValue>, Refusal> {
         match method {
             Method::Initialize => self.initialize(read(params)?),
             Method::DeviceOpen => self.open(read(params)?),
@@ -151,6 +150,11 @@ impl Session {
                 encode(&Empty {})
             }
             Method::SimAdvance => self.advance(read(params)?),
+            // Bundle B (contract 29b). Its service is contract 29e (`hbs_sim.md` 21.2), which
+            // S2-N15 implements on the bodies of `hbs_wire` (S2-N12) and the world of contract
+            // 24 (S2-N10). Until then the answer is the stage-1 one of a method outside bundle
+            // A, with `params` not read (section 21.3): the reference `sim_faults` and the
+            // session tests pin it (plan W-2 (a)).
             Method::DeviceSubscribe
             | Method::DeviceMark
             | Method::DeviceCredit
@@ -236,6 +240,13 @@ impl Session {
             return Err(rejected("no device number is left"));
         };
         let device = format!("d{}", self.next_device);
+        // Contract 29e (`hbs_sim.md` 21.2) takes `groups`, `channels` and `ratings` from
+        // `World::opened`, the ratings written by `ratings_to_wire`; S2-N15 does so on the
+        // bodies of S2-N10 and S2-N12. Until then this is the stage-1 answer (section 21.3)
+        // for every twin, also for one that declares groups or ratings, which the world of
+        // S2-N10 runs: such a twin's `groups` and `ratings` below are not the contract's
+        // answer, and `channels` is one channel `1` also for a type without channels
+        // (question Q3).
         let opened = DeviceOpened {
             device: device.clone(),
             identity: None,
@@ -466,9 +477,13 @@ fn not_open(id: &str) -> Refusal {
     rejected(format!("device {id} is not open"))
 }
 
-/// Reads `params` as the body of the method. A body that does not decode, that holds a member
-/// this version does not know, or that holds a spelling it does not know is refused.
-fn read<T: Body>(params: &RawValue) -> Result<T, Refusal> {
+/// Reads `params` as the body of the method. A request without `params`, a body that does not
+/// decode, that holds a member this version does not know, or that holds a spelling it does not
+/// know is refused.
+fn read<T: Body>(params: Option<&RawValue>) -> Result<T, Refusal> {
+    let Some(params) = params else {
+        return Err(rejected("the request has no params"));
+    };
     let received = T::decode(params).map_err(|error| {
         rejected(format!(
             "the params cannot be read: {}",
@@ -493,18 +508,6 @@ fn encode<T: Body>(body: &T) -> Result<Box<RawValue>, Refusal> {
             text::wire_error(&error)
         ))
     })
-}
-
-/// Whether the method is one of bundle B (contract 29b), which this host does not serve yet.
-fn of_bundle_b(method: Method) -> bool {
-    matches!(
-        method,
-        Method::DeviceSubscribe
-            | Method::DeviceMark
-            | Method::DeviceCredit
-            | Method::DeviceEvent
-            | Method::Log
-    )
 }
 
 /// The error answer for a refusal: the code and the message of its kind, and a `detail`

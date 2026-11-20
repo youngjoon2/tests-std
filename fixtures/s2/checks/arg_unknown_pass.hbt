@@ -1,0 +1,5 @@
+# 정적 검사 `arg-unknown`의 통과 파일
+uses supply main
+
+test Declared arguments
+  main.set voltage=12V limit=2A

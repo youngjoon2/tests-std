@@ -39,7 +39,7 @@
 
 ## 2단계 (`fixtures/s2/`)
 
-2단계 계약 꾸러미(S2-C1~S2-C3)가 만든다. 경로와 주인은 꾸러미 S2-C 계획 1.2절이다. 위의 규칙 1~8은 `fixtures/s2/`에도 그대로이고, 다른 것은 아래 "규칙에 덧붙임"뿐이다. 계약 50은 명령줄과 적재의 계약이다(S2-C 결정 2절). 이 절은 계약 행 a1이 한 번 쓰고, 뒤의 행이 보고한 차이는 행 j3이 고친다.
+2단계 계약 꾸러미(S2-C1~S2-C3)가 만든다. 경로와 주인은 꾸러미 S2-C 계획 1.2절이다. 위의 규칙 1~8은 `fixtures/s2/`에도 그대로이고, 다른 것은 아래 "규칙에 덧붙임"뿐이다. 계약 50은 명령줄과 적재의 계약이다(S2-C 결정 2절). 이 절은 계약 행 a1이 쓰고, 뒤의 행이 보고한 차이를 꾸러미 S2-C3 행 j3이 고쳤다. 기준 파일을 손으로 쓴 방법과 그 시험은 주인의 설명 문서가 적는다.
 
 ### 파일과 주인
 
@@ -47,37 +47,70 @@
 |---|---|---|---|---|
 | `fixtures/s2/packs/std/pack.toml`(옮겨 둔 제품 데이터) | 24 | `host_api` | 읽은 매니페스트가 std 팩의 fixture 값과 같다 | `hbs_files`, `hbs_cli` |
 | `fixtures/s2/packs/std/types/{supply,relay,debugger,console,can,raw}.type.toml`(옮겨 둔 제품 데이터) | 24 | `type`의 major | 복호한 값이 그 타입의 `hbs_catalog::fixtures` 값(`std_supply_v1()` 같은 2단계 이름)과 같다 | `hbs_files`, `hbs_catalog`, `hbs_sim`, `hbs_simhost`, `hbs_cli` |
-| `fixtures/s2/example/hbstudio.toml`, `duts/ecu_a.dut.toml`, `duts/ecu_b.dut.toml`(`ecu_b`는 `ecu_a`를 잇는다), `benches/desk3.bench.toml`, `.hbstudio/packs/acme.relay8/**` | 23 | 스키마에 있는 곳의 `schema = 1` | 복호한 값이 `hbs_bench::fixtures` 값과 같다 | `hbs_files`, `hbs_bench`, `hbs_plan`, `hbs_cli` |
-| `fixtures/s2/example/build/ecu_{a,b}/app.elf` | 23 | 없음(바이트) | 길이, magic, 다이제스트의 자기 시험. 읽은 구간이 문서의 구간 표와 같다 | `hbs_files` |
+| `fixtures/s2/example/hbstudio.toml`, `duts/ecu_a.dut.toml`, `duts/ecu_b.dut.toml`(`ecu_b`는 `ecu_a`를 잇는다), `benches/desk3.bench.toml`, `.hbstudio/packs/acme.relay8/**` | 23 | 스키마에 있는 곳의 `schema = 1` | 복호한 값이 `hbs_bench::fixtures` 값과 같다. 프로젝트 폴더가 필요한 시험은 그 경로를 `hbs_files::fixtures::example_project()`에서 받고 글로 적지 않는다(데모 프로젝트는 `demo_project()`) | `hbs_files`, `hbs_bench`, `hbs_plan`, `hbs_cli`, G 차선의 시험 |
+| `fixtures/s2/example/build/ecu_{a,b}/app.elf` | 23 | 없음(바이트) | 길이, magic, 다이제스트의 자기 시험. 다이제스트는 `example.txt`의 두 줄(`build/ecu_a/app.elf`, `build/ecu_b/app.elf`)이고 `hbs_files::fixtures::digest_elf_ecu_a()`, `digest_elf_ecu_b()`와 같다. 읽은 구간이 문서의 구간 표(`segments_elf_ecu()`)와 같다 | `hbs_files`, `hbs_bench`, `hbs_record`(머리의 이미지 해시) |
 | `fixtures/s2/example/duts/ecu_a.sim.toml` | 24 | `schema = 1` | 복호한 값이 `hbs_bench::fixtures`의 모델 값과 같다 | `hbs_bench`, `hbs_sim`, `hbs_simhost`, `hbs_cli` |
 | `fixtures/s2/example/tests/boot.hbt`, `commands/power.hbt` | 22 | `hbt 1`(줄이 없어도 1이다) | 해석한 값이 `script_<id>()`와 같다. 글이 설계 14장에 바이트 그대로 있다 | `hbs_script`, `hbs_plan`, `hbs_cli`, G 차선의 시험 |
 | `fixtures/s2/example/tests/s1_boot.hbt`, `s2_flash.hbt`, `s3_cycle.hbt` | 22 | `hbt 1` | 해석한 값이 `script_<id>()`와 같다. 글이 설계 6.11절에 바이트 그대로 있다 | `hbs_script`, `hbs_plan`, `hbs_engine`, `hbs_cli`, G 차선의 시험 |
-| `fixtures/s2/example/tests/suite.hbt`, `stream_faults.hbt`, `pair_a.hbt`, `pair_b.hbt` | 29(행 g가 쓰고 행 j1이 고칠 수 있다) | `hbt 1` | 해석한 값이 `hbs_script::fixtures`의 시나리오 값과 같다. 무손실 속성의 파일 목록에 든다 | `hbs_script`, `hbs_plan`, `hbs_engine`, `hbs_cli` |
-| `fixtures/s2/script/{lossless,diag,fix,fmt}/**` | 22 | `.diag`는 첫 줄 `hbs-diag 1`. 바이트 사례와 쌍은 없음 | `hbs_script.md`의 규칙(덮음과 범위 성질, 진단 줄, 고침 쌍, 정리 쌍) | `hbs_script`, `hbs_cli`(`fmt`) |
+| `fixtures/s2/example/tests/suite.hbt`, `stream_faults.hbt`, `pair_a.hbt`, `pair_b.hbt` | 29(행 g가 쓰고 행 j1이 고쳤다) | `hbt 1` | 해석한 값이 `hbs_script::fixtures`의 시나리오 값과 같다. 무손실 속성의 파일 목록에 든다 | `hbs_script`, `hbs_plan`, `hbs_engine`, `hbs_cli` |
+| `fixtures/s2/script/{lossless,diag,fix,fmt}/**` | 22 | `.diag`는 첫 줄 `hbs-diag 1`. 바이트 사례와 쌍은 없음 | `hbs_script.md`의 규칙(덮음과 범위 성질, 진단 줄, 고침 쌍, 정리 쌍). 진단 사례의 표는 `hbs_script::fixtures::S2_DIAG_CASES`다 | `hbs_script`, `hbs_cli`(`fmt`) |
 | `fixtures/s2/errors/*.hbt` | 22 | `hbt 1` | 설계 6.9절의 진단을 내도록 쓴 오류 말뭉치다. 설계에는 이 파일의 글이 없어서 바이트로 대조하지 않는다. 6.9절 목록의 실수를 담은 줄과, `hbs_script` 층(구문과 구조)의 기대 줄(`hbs_script::fixtures`의 `ERRORS_BOOT_SCRIPT_DIAG`, `ERRORS_CYCLE_SCRIPT_DIAG`)을 시험한다. 위치는 이 파일의 것이고 6.9절의 위치를 따르지 않는다(OD-25 (a), `hbs_script.md` 27.4절) | `hbs_script`, `hbs_plan`, `hbs_cli` |
-| `fixtures/s2/errors/*.diag`(결합 층의 줄), `boot.messages` | 25 | `hbs-diag 1`. `boot.messages`는 첫 줄 `hbs-messages 1` | 진단이 `.diag`의 줄과 정확히 같다. 설계 6.9절의 열 줄은 문구까지 같다 | `hbs_plan`, `hbs_cli` |
-| `fixtures/s2/checks/**` | 25 | `hbs-diag 1` | 정적 검사마다 통과 파일, 실패 파일, 진단 | `hbs_plan`, `hbs_cli` |
-| `fixtures/s2/plans/*.plan` | 25 | 첫 줄 `hbs-plan 1` | `render(plan_<id>())`가 파일 바이트와 같다 | `hbs_plan`, `hbs_cli` |
+| `fixtures/s2/errors/boot.diag`, `cycle.diag` | 25 | 첫 줄 `hbs-diag 1` | 스크립트 층의 줄(`ERRORS_*_SCRIPT_DIAG` 그대로)과 결합 층의 줄이다. 진단이 `.diag`의 줄과 정확히 같다(`hbs_plan::fixtures::error_corpus()`, `hbs_plan.md` 4.13.3) | `hbs_plan`, `hbs_cli` |
+| `fixtures/s2/errors/boot.messages` | 25 | 첫 줄 `hbs-messages 1` | 그다음 설계 6.9절의 열 줄이다. 줄 꼴은 `hbs_cli.md` 7.3절의 것이고, 경로 자리는 파일 이름, 위치는 말뭉치의 것이다(OD-25 (a)). 글이 6.9절의 글이고 그 위치와 종류가 말뭉치의 진단이다(`TEXT_ERRORS_BOOT_MESSAGES`) | `hbs_plan`, `hbs_cli` |
+| `fixtures/s2/checks/<줄기>_pass.hbt`, `<줄기>_fail.hbt`, `<줄기>_fail.diag`(줄기는 검사 종류 이름의 `-`를 `_`로 바꾼 것) | 25 | `hbt 1`. `.diag`는 `hbs-diag 1` | 정적 검사 종류마다 통과 파일(진단 없음), 실패 파일(실패하는 자리 하나), 그 진단이다(`hbs_plan::fixtures::check_cases()`, `hbs_plan.md` 4.13) | `hbs_plan`, `hbs_cli` |
+| `fixtures/s2/checks/duts/check_roles.dut.toml`, `check_order.dut.toml` | 25 | `schema = 1` | 프로필이 잘못을 지닌 검사 사례가 쓰는 프로필 둘이다. 키와 범위가 `hbs_plan::fixtures::dut_check_roles()`, `dut_check_order()`의 값과 같다(`TEXT_DUT_CHECK_ROLES`, `TEXT_DUT_CHECK_ORDER`) | `hbs_plan`, `hbs_cli` |
+| `fixtures/s2/plans/<id>.plan`(`s1_boot`, `s2_flash`, `s3_cycle`, `suite`, `stream_faults`, `pair`, `ex_boot_ecu_a`, `ex_boot_ecu_b`, `demo_fan`, `demo_fan_limit`) | 25 | 첫 줄 `hbs-plan 1` | `render(plan_<id>())`가 파일 바이트와 같다(`TEXT_PLAN_<ID>`) | `hbs_plan`, `hbs_cli` |
 | `fixtures/s2/demo/**`(`runs/`, `transcripts/` 밖: 프로젝트, 팩 `demo`, 프로필 `rig_a`, 모델, `tests/fan.hbt`, `tests/fan_limit.hbt`) | 30 | 위의 같은 종류와 같다 | 위의 같은 종류와 같다 | `hbs_files`, `hbs_catalog`, `hbs_bench`, `hbs_sim`, `hbs_plan`, `hbs_engine`, `hbs_cli` |
-| `fixtures/s2/demo/runs/*.run.jsonl`, `transcripts/*.transcript` | 30(기준 행이 쓴다) | 머리 줄의 `record`. 대화록의 첫 줄 | 1단계의 같은 종류의 행과 같다 | `hbs_wire`, `hbs_run_store`, `hbs_simhost`, `hbs_cli` |
-| `fixtures/s2/runs/*.run.jsonl`, `s3_cycle.trace.jsonl` | 29 | 머리 줄의 `record` | 머리 줄은 `hbs_wire::record::mask_header`를 거친 뒤 같다. 나머지 줄은 바이트가 같다 | `hbs_wire`, `hbs_run_store`, `hbs_cli` |
-| `fixtures/s2/runs/variants.lines` | 29 | 첫 줄 `hbs-lines 1 record` | 줄마다 복호되고 다시 같은 바이트로 부호화된다(기록의 B부) | `hbs_wire` |
-| `fixtures/s2/transcripts/*.transcript` | 29 | 첫 줄 `hbs-transcript 1 bundle B` | 줄마다 `mask_transcript_line`을 거친 뒤 바이트가 같다 | `hbs_wire`, `hbs_simhost`, `hbs_cli`(재생 상대의 각본으로도 쓴다) |
-| `fixtures/s2/transcripts/variants.lines` | 29 | 첫 줄 `hbs-lines 1 bundle B` | 줄마다 복호되고 다시 같은 바이트로 부호화된다 | `hbs_wire`, `hbs_cli` |
-| `fixtures/s2/runs/a_<id>.run.jsonl`, `fixtures/s2/transcripts/a_<id>.transcript`(1단계 시나리오 아홉) | 29(행 j3) | 위의 같은 종류와 같다 | 위의 같은 종류와 같다. 2단계의 적재와 팩으로 1단계 시나리오를 다시 낸 것이다 | `hbs_wire`, `hbs_simhost`, `hbs_cli` |
-| `fixtures/s2/digests/*.txt` | 쓰는 단위마다 한 파일: `tests.txt` 22, `example.txt` 23, `std.txt` 24(타입), `model.txt` 24(쌍둥이 행), `registry.txt` 26, `scenarios.txt` 29, `demo.txt` 30, `runs.txt` 29 | 첫 줄 `hbs-digests 1` | 파일 바이트의 `hbs_files::digest`가 적힌 값과 같다. 팩 다이제스트, 레지스트리 내용 다이제스트, 실행 입력 다이제스트는 해시한 글과 함께 적는다(`registry.txt`, `runs.txt`) | `hbs_files`, `hbs_cli` |
+| `fixtures/s2/runs/{s1_boot,s2_flash,s3_cycle,suite,stream_faults,pair}.run.jsonl`, `fixtures/s2/demo/runs/{demo_fan,demo_fan_limit}.run.jsonl` | 29, 30(기준 행 j1이 썼다) | 머리 줄의 `record` | 머리 줄은 `hbs_wire::record::mask_header`를 거친 뒤 같다. 나머지 줄은 바이트가 같다. 타입 있는 꼴은 `hbs_record::fixtures::events_<id>()`, 결과는 `result_<id>()`, `exit_<id>()`다(`hbs_record.md` 16.5절) | `hbs_record`, `hbs_wire`, `hbs_engine`, `hbs_run_store`, `hbs_cli` |
+| `fixtures/s2/runs/s3_cycle.trace.jsonl` | 29 | 없음(첨부. 줄마다 기록 줄의 꼴) | `s3_cycle`의 첨부 `attachments/trace.jsonl`과 바이트가 같다. 타입 있는 꼴은 `trace_s3_cycle()`다 | `hbs_record`, `hbs_wire`, `hbs_run_store`, `hbs_cli` |
+| `fixtures/s2/runs/stream_faults_raw.lines` | 29 | 첫 줄 `hbs-lines 1 raw item` | `stream_faults`가 알아듣지 못한 항목 셋의 JSON 글이다. 기록과 대화록이 그 바이트를 지닌다(`TEXT_RAW_ITEMS_STREAM_FAULTS`). 전송 멤버 이름을 담으므로 Rust 글자가 아니라 데이터 파일이다(설계 11장 규칙 5) | `hbs_record`, `hbs_wire`, `hbs_cli` |
+| `fixtures/s2/runs/variants.lines` | 29 | 첫 줄 `hbs-lines 1 record` | 줄마다 `hbs_record::fixtures::line_variants_b()`의 같은 자리 원소로 복호되고 다시 같은 바이트로 부호화된다(기록의 B부) | `hbs_record`, `hbs_wire` |
+| `fixtures/s2/transcripts/{s1_boot,s2_flash,s3_cycle,suite,stream_faults,pair,sim_streams}.transcript`, `fixtures/s2/demo/transcripts/demo_fan.transcript` | 29, 30(기준 행 j2가 썼다) | 첫 줄 `hbs-transcript 1 bundle B` | 줄마다 `mask_transcript_line`을 거친 뒤 바이트가 같다. 기준 기록이 있는 것은 그 기록과 같은 이야기를 한다(`hbs_wire.md` 20절). `stream_faults`는 재생 상대의 각본, `sim_streams`는 시뮬레이터만의 시험이다 | `hbs_wire`, `hbs_simhost`, `hbs_cli`(재생 상대의 각본으로도 쓴다) |
+| `fixtures/s2/transcripts/variants.lines` | 29 | 첫 줄 `hbs-lines 1 bundle B` | 줄마다 복호되고 다시 같은 바이트로 부호화된다. 예외는 모르는 멤버가 든 줄(34, 35, 41줄)이고, 5줄의 `ratings` 안의 모르는 멤버는 `ratings_from_wire`가 낸다(`hbs_wire.md` 20.7절) | `hbs_wire`, `hbs_cli` |
+| `fixtures/s2/runs/a_<id>.run.jsonl`(아홉: `pass`, `fail_current`, `fail_teardown`, `limit_static`, `foreign_setpoint`, `nothing`, `no_verdict`, `peer_faults`, `sim_lost`) | 29(기준 행 j3이 썼다) | 머리 줄의 `record` | 2단계의 적재와 std 팩으로 1단계 시나리오(`fixtures/s1/project/**` 그대로)를 다시 낸 것이다. 1단계 기록에서 머리(`registry`는 `registry.txt`의 `registry std`, `input_digest`, 2단계 `supply.type.toml`, `packs`)와 `a_peer_faults`의 엔진 해제 한 줄만 다르다. 비교는 위의 기록 행과 같다(`hbs_record.md` 16.6절) | `hbs_wire`, `hbs_run_store`, `hbs_cli` |
+| `fixtures/s2/transcripts/a_<id>.transcript`(여덟: 위에서 `limit_static`, `nothing`을 빼고 `sim_faults`를 더한다) | 29(기준 행 j3이 썼다) | 첫 줄 `hbs-transcript 1 bundle B` | 1단계 대화록에서 형식 줄, `initialize`의 타입 집합 다이제스트(`runs.txt`의 `types board_a`), `main`의 열기 답(2단계 쌍둥이의 그룹과 정격), `a_peer_faults`의 해제 교환 하나, `a_sim_faults`의 묶음 밖 메서드(묶음 C의 `device.kick`)만 다르다. 비교는 위의 대화록 행과 같다(`hbs_wire.md` 21절) | `hbs_wire`, `hbs_simhost`, `hbs_cli`(재생 상대의 각본으로도 쓴다) |
+| `fixtures/s2/digests/*.txt` | 쓰는 단위마다 한 파일: `tests.txt` 22, `example.txt` 23, `std.txt` 24(타입), `model.txt` 24(쌍둥이 행), `registry.txt` 26, `scenarios.txt` 29, `demo.txt` 30, `runs.txt` 29 | 첫 줄 `hbs-digests 1` | 아래 "다이제스트 파일의 두 꼴" | `hbs_files`, `hbs_catalog`, `hbs_bench`, `hbs_script`, `hbs_record`, `hbs_wire`, `hbs_simhost`, `hbs_cli` |
+
+### 다이제스트 파일의 두 꼴
+
+- **파일의 줄.** `sha256:<소문자 16진수 64자>`, U+0020 둘, 저장소 뿌리에서의 경로다(1단계 `tests.txt`의 꼴). 그 파일 바이트의 `hbs_files::digest`가 적힌 값과 같고, 주인의 Rust 다이제스트 fixture와 같다. `tests.txt`, `example.txt`(이미지 둘 포함), `std.txt`, `model.txt`, `scenarios.txt`의 줄과 `demo.txt`의 파일 여덟이 이 꼴이다.
+- **해시한 글의 블록.** 줄 `sha256:<16진수 64자>`, U+0020 둘, **이름표**(경로가 아니다: 해시한 것이 파일이 아니다), 그 뒤에 U+0020 둘로 시작하는 해시한 글의 줄들이다. 줄마다 앞의 두 칸을 빼고 LF를 붙여 이은 바이트의 SHA-256이 블록의 값이다(`hbs_files.md` 29.4절). 1단계 `runs.txt`가 글을 `digest_texts/`의 따로 된 파일에 둔 것과 달리 글이 블록 안에 있다.
+  - `registry.txt`: `pack <id> <판>`(팩 다이제스트), `registry std`, `registry example`(레지스트리 내용 다이제스트), `run sample`(실행 입력 다이제스트의 견본).
+  - `demo.txt`: `pack demo 0.1.0`, `registry demo`.
+  - `runs.txt`: `run <id>`(기준 실행 열일곱의 실행 입력 다이제스트: 행 j1의 여덟과 `a_<id>` 아홉. 그 기록 머리의 `input_digest`), `types ecu_a`, `types rig_a`, `types board_a`(그 프로필로 도는 실행이 시뮬레이터에 주는 타입 파일의 타입 집합 다이제스트. 대화록 `initialize`의 `manifest_sha256`). 2단계 기록 머리의 `registry`는 레지스트리 내용 다이제스트이고(`hbs_cli.md` 20.15절의 12), 타입 집합 다이제스트는 `initialize`에만 있다(1단계 머리의 `registry`와 다르다). 표와 값은 `hbs_record.md` 16.6절이다.
+- 값은 해시한 글을 임시 파일에 써서 두 도구(`sha256sum`, `Get-FileHash -Algorithm SHA256`)로 따로 계산한다(규칙 2). 시험은 `hbs_files`로 다시 해시하고 인용하는 쪽과 견준다.
+
+### Rust fixture (2단계)
+
+위의 데이터 파일과 함께 다른 크레이트가 쓰는 이름이다. 모든 이름은 그 크레이트의 설명 문서의 fixture 절에 있다.
+
+| 크레이트 | 이름 | 무엇 |
+|---|---|---|
+| `hbs_files` | `product_place()`, `example_project()`, `demo_project()` | 옮겨 둔 제품 팩 자리(아래 덧붙임 1), 예제 프로젝트 폴더, 데모 프로젝트 폴더. 저장소를 찾는 방법은 1단계 설치 시험과 같다 |
+| | `ELF_ECU_A`, `ELF_ECU_B`, `digest_elf_ecu_a()`, `digest_elf_ecu_b()`, `segments_elf_ecu()` | 두 이미지의 바이트, 다이제스트(`example.txt`), 구간 |
+| `hbs_plan` | `plan_<id>()`, `runnable_<id>()`, `TEXT_PLAN_<ID>` | 2단계 시나리오 열의 계획과 그 `.plan` 글(`demo_fan_limit`은 `runnable_`이 없다) |
+| | `completion_cases()`, `plan_every_form()` | 완성 표의 경우들(`hbs_plan.md` 8절)과 계획 글의 모든 꼴을 담은 계획(`render`의 시험) |
+| | `check_cases()`, `error_corpus()`, `dut_check_roles()`, `dut_check_order()` | 정적 검사의 사례, 오류 말뭉치, 검사 프로필 둘 |
+| | `plan_<id>_s2()`, `runnable_<id>_s2()`(`pass`, `fail_current`, `fail_teardown`, `foreign_setpoint`, `sim_lost`) | 1단계 계획 fixture의 2단계 짝(OD-20 (b), `hbs_plan.md` 4.13.4). 나머지 넷은 2단계에도 1단계 fixture가 참이다 |
+| `hbs_record` | `TEXT_RUN_<ID>`, `events_<id>()`, `result_<id>()`, `exit_<id>()`, `run_input_digest_<id>()`(`s1_boot`, `s2_flash`, `s3_cycle`, `suite`, `stream_faults`, `pair`, `demo_fan`, `demo_fan_limit`) | 행 j1의 기준 기록(`src/fixtures/records_b.rs`, `results_b.rs`, `stage2.rs`) |
+| | `TEXT_TRACE_S3_CYCLE`, `trace_s3_cycle()`, `TEXT_RAW_ITEMS_STREAM_FAULTS`, `TEXT_VARIANTS_B`, `line_variants_b()` | 첨부, 알아듣지 못한 항목의 원문, 기록 B부의 변형 줄 |
+| | `digest_pack_acme_relay8()`, `digest_image_ecu_a()` | 이 크레이트가 의존하지 않는 `hbs_files`의 값 둘(`registry.txt`, `example.txt`) |
+
+`a_<id>`의 기록과 대화록에는 Rust fixture가 없다: 본문은 1단계 기록의 것이고 그 타입 있는 꼴은 1단계의 `events_<id>()`다. 시험은 파일을 직접 박아 넣는다(`hbs_wire`의 `tests/reissues/`, `hbs_simhost`의 `tests/reissues/`, `hbs_cli`의 `tests/run_digests/`).
 
 ### 규칙에 덧붙임
 
 1. **std 팩을 옮겨 둔 자리(규칙 1의 예외, 계획 W-5).** 2단계의 std 팩(매니페스트와 타입 파일 여섯)은 `fixtures/s2/packs/std/`에 있다. `packs/std/types/supply.type.toml`은 1단계 바이트 그대로 남는다: 1단계의 코드와 기준이 그 자리의 그 바이트를 읽기 때문이다. 이 예외는 전환 꾸러미 S2-CX가 같은 바이트로 `packs/std/`에 옮길 때 끝난다. 제품 자리가 필요한 시험은 어느 차선이든 `hbs_files::fixtures::product_place()` 하나에서 받고, 옮겨 둔 경로를 글로 적지 않는다. 그래서 전환은 어떤 시험의 기대값도 바꾸지 않는다.
-2. **예제 프로젝트는 하나다.** `fixtures/s2/example/`은 설계 14장의 예제, S1~S3, G 차선의 시험이 함께 쓰는 프로젝트 폴더다. 파일마다의 주인은 위 표다.
-3. **값(규칙 6에 덧붙임).** 2단계 파일의 주소는 `192.0.2.0/24`, `localhost`, `EXAMPLE0001` 꼴뿐이다.
+2. **예제 프로젝트는 하나다.** `fixtures/s2/example/`은 설계 14장의 예제, S1~S3, G 차선의 시험이 함께 쓰는 프로젝트 폴더다. 파일마다의 주인은 위 표다. 시험은 그 폴더를 `hbs_files::fixtures::example_project()`에서 받는다.
+3. **값(규칙 6에 덧붙임).** 2단계 파일의 주소는 `192.0.2.0/24`, `localhost`, `EXAMPLE0001` 꼴뿐이다. 시뮬레이터의 주소 꼴은 1단계 그대로 `sim:<역할>`이다.
 4. **다이제스트 파일은 쓰는 단위마다 하나다.** 한 단위가 다른 단위를 기다리거나 다른 단위와 파일을 나누지 않는다.
 5. **물러나는 1단계 기준(계획 W-5).** 넓힘이 거짓으로 만드는 1단계 기준은 병합된 코드가 그것으로 통과하는 동안 고치지 않는다. 계약의 행이 그 곁에 2단계 기준을 쓰고, 옛것을 거짓으로 만드는 구현 꾸러미가 같은 꾸러미에서 자기 크레이트의 시험을 새것으로 옮긴다. 거짓이 되는 것은 아래뿐이다. 그 밖의 1단계 기준은 참으로 남고 자리도 그대로다. 묶음 A와 기록 핵심은 얼려 있고 S2-N12가 바이트로 같음을 보인다.
 
    | 1단계 기준 | 대신하는 것 | 옮기는 꾸러미 |
    |---|---|---|
    | `fixtures/s1/script/diag/*`와 그 사례 표 `hbs_script::fixtures::DIAG_CASES` | `fixtures/s2/script/diag/**`와 `hbs_script::fixtures::S2_DIAG_CASES` | S2-N4a |
-   | 팩과 함께 핸드셰이크 다이제스트나 머리 줄이 바뀌는 1단계 프로세스 기준(`fixtures/s1/transcripts/`, `fixtures/s1/runs/`의 시나리오 파일. 파일 목록은 행 j3이 이 표에 적는다) | `fixtures/s2/transcripts/a_<id>.transcript`, `fixtures/s2/runs/a_<id>.run.jsonl` | `hbs_simhost`는 S2-N15, `hbs_cli`는 S2-N16b |
-   | 1단계 계획 fixture(S2-C 결정 OD-20 (b)) | 행 h2가 쓰는 2단계 쌍 | S2-N9b |
+   | 팩과 함께 핸드셰이크 다이제스트나 머리 줄이 바뀌는 1단계 프로세스 기준: 대화록 여덟(`fixtures/s1/transcripts/{pass,fail_current,fail_teardown,foreign_setpoint,no_verdict,sim_faults,peer_faults,sim_lost}.transcript`), 기록 아홉(`fixtures/s1/runs/{pass,fail_current,fail_teardown,limit_static,foreign_setpoint,nothing,no_verdict,peer_faults,sim_lost}.run.jsonl`), 그 다이제스트(`fixtures/s1/digests/runs.txt`와 `fixtures/s1/runs/digest_texts/`) | `fixtures/s2/transcripts/a_<id>.transcript`, `fixtures/s2/runs/a_<id>.run.jsonl`, `fixtures/s2/digests/runs.txt`의 `run a_<id>`와 `types board_a` | `hbs_simhost`는 S2-N15, `hbs_cli`는 S2-N16b. 1단계의 변형 줄(`fixtures/s1/runs/variants.lines`, `fixtures/s1/transcripts/variants.lines`)과 `peer_faults_results.lines`는 참으로 남는다 |
+   | 1단계 계획 fixture(S2-C 결정 OD-20 (b)) | 행 h2가 쓰는 2단계 짝 `plan_<id>_s2()`, `runnable_<id>_s2()` | S2-N9b |
    | `packs/std/types/supply.type.toml`의 1단계 바이트 | `fixtures/s2/packs/std/types/supply.type.toml`(S2-CX가 `packs/std/`로 옮긴다). 1단계 타입 fixture를 위해 얼린 사본이 `fixtures/s1/` 아래에 남는다 | S2-CX |
+
+6. **2단계로 다시 낸 1단계 실행의 `err`.** `a_<id>`는 기록과 대화록이다. 2단계 적재로 돈 그 실행의 `err`(S2-N16b가 고정한다)에는 1단계의 기대(`hbs_cli.md` 10절)에 2단계 검사의 경고(`hbs_plan.md` 4.13.4: `needs-hold`, `energize-unset`, 그리고 2단계 std 팩의 쌍 `output` 때문에 `peer_faults` 6행 `main.on`의 `left-held`)와 레지스트리 문제의 줄(사용자 자리를 읽지 않음, `hbs_cli.md` 20.9절)이 더해진다.

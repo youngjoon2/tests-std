@@ -292,7 +292,7 @@ pub fn verdict(step: StepRef, mode: Mode, judged: Judged) -> EventBody {
         window: judged.window,
         evidence: judged.evidence,
         clock: timed.then_some(V),
-        value: judged.value,
+        value: judged.value.map(Into::into),
         origin: judged.origin,
         gap: judged.gap,
         ..record::verdict_event(step, mode, judged.samples, judged.verdict)

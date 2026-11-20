@@ -5,9 +5,9 @@
 //!
 //! - the same calls give the same answers, events and worlds;
 //! - advancing in two steps gives the world, events included, of one advance;
-//! - a reading, `Unsupported`, `Rejected` and every error leave the world as it was, and so do
-//!   `next_event_time`, `pending_events` and `opened`; taking events takes the oldest and
-//!   changes nothing else;
+//! - a reading, `Unsupported`, `Rejected`, `OutsideRating` and every error leave the world as
+//!   it was, and so do `next_event_time`, `pending_events` and `opened`; taking events takes
+//!   the oldest and changes nothing else;
 //! - `next_event_time` is the next change instant: an advance before it changes no answer,
 //!   and the advance to it applies the change there;
 //! - no call, with any arguments, makes the world panic.
@@ -243,9 +243,9 @@ fn run(world: &mut World, call: &Call) -> Result<Answer, SimError> {
 }
 
 /// Runs a call and checks what holds for every answer (guarantees 5 and 13): a reading,
-/// `Unsupported`, `Rejected` and every error leave the world as it was; a take takes the oldest
-/// events and changes nothing else; an advance answers its time; the questions that only look
-/// change nothing.
+/// `Unsupported`, `Rejected`, `OutsideRating` and every error leave the world as it was; a
+/// take takes the oldest events and changes nothing else; an advance answers its time; the
+/// questions that only look change nothing.
 fn run_any(world: &mut World, call: &Call) -> Result<Result<Answer, SimError>, TestCaseError> {
     let before = world.clone();
     let looked = world.clone();
