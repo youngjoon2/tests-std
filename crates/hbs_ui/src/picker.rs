@@ -1,21 +1,24 @@
-//! The picker and its label matcher (contract 46; S1-CG plan 3.2).
+//! The picker and its label matcher (contract 46; S1-CG plan 3.2, `hbs_ui.md` 46.16).
 //!
 //! A query field above a virtualized list. The caller filters and ranks; the picker shows
 //! what it is given for the query it was given. [`match_label`] is the kit's matcher a
 //! caller may use for that.
-//!
-//! Contract 46 skeleton: the values, the keymap, the constructor, the accessors and the
-//! matcher work; `set_items` and the drawing answer with the stage stub of [`PickerError`]
-//! until package S1-G1b fills them.
+//
+// Virtual rows, capture-phase key listener, highlighted text and paint probes use the API of
+// https://github.com/zed-industries/zed, e8bc16acee5ae1937600d571d441c4b5d7b0d288,
+// crates/gpui/src/elements/{uniform_list,div,text,canvas}.rs (Apache-2.0), as this kit's
+// combo box does. See ../NOTICE.md. Item policy, keys and the matcher are original.
 
 use crate::{
-    InputError, InputTextStyle, TextInput, UiAppearance, metrics::FONT_FAMILY, theme::Token,
+    InputError, InputTextStyle, TextInput, TextInputEvent, UiAppearance, metrics::FONT_FAMILY,
+    text_input::after_composition, theme::Token,
 };
 use gpui::{
-    App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, Pixels, Render,
-    SharedString, Window, div, prelude::*, px,
+    AnyElement, App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight,
+    HighlightStyle, KeyDownEvent, MouseButton, Pixels, Render, ScrollStrategy, SharedString,
+    StyledText, UniformListScrollHandle, Window, canvas, div, prelude::*, px, uniform_list,
 };
-use std::{fmt, ops::Range};
+use std::{cell::RefCell, fmt, ops::Range, rc::Rc};
 
 /// Rows shown before the list scrolls (ours).
 pub const PICKER_MAX_ROWS: usize = 12;
@@ -81,15 +84,12 @@ pub enum PickerError {
         index: usize,
         fault: PickerItemFault,
     },
-    /// Contract 46 skeleton: the body comes with package S1-G1b.
-    NotInThisStage,
 }
 
 impl fmt::Display for PickerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Item { index, fault } => write!(f, "항목 {index}: {}", fault.message()),
-            Self::NotInThisStage => f.write_str("이 단계에 없음"),
         }
     }
 }
@@ -163,17 +163,27 @@ pub struct PickerFrame {
 }
 
 /// A query field above a list. Focus stays in the field; the active row is a mark in the
-/// list, not a focus position.
+/// list, not a focus position. The parent gives the picker a finite width; the list is as
+/// high as its rows, at most [`PICKER_MAX_ROWS`] of them, and a parent may give it less.
 pub struct Picker {
     input: Entity<TextInput>,
     appearance: Entity<UiAppearance>,
-    #[expect(
-        dead_code,
-        reason = "contract 46 skeleton: the list that shows it comes with package S1-G1b"
-    )]
     empty_label: SharedString,
+    /// The accepted set, as given.
+    items: Vec<PickerItem>,
+    /// The indices of the enabled items of `items`, ascending; prepared when a set is
+    /// accepted, so that moving never walks the set.
+    enabled: Vec<usize>,
+    /// The version of the field value the accepted set answers. The set is shown only while
+    /// the field still holds that value (as the combo box binds its candidates).
+    answered: Option<Rc<()>>,
+    /// Counts accepted sets. Rows of an earlier set carry another element id and another
+    /// number, so a press on them never confirms an item of a later set.
+    batch: u64,
+    content: PickerContent,
     active: Option<usize>,
-    frame: PickerFrame,
+    scroll: UniformListScrollHandle,
+    frame: Rc<RefCell<PickerFrame>>,
 }
 
 impl EventEmitter<PickerEvent> for Picker {}
@@ -213,19 +223,33 @@ impl Picker {
         }) {
             cx.emit(PickerEvent::Rejected(error));
         }
-        cx.observe(&appearance, |_, _, cx| cx.notify()).detach();
+        cx.subscribe(&input, Self::input_event).detach();
+        cx.observe(&appearance, |this: &mut Self, _, cx| {
+            // A new row height invalidates the pixel offset; keep the active row in view.
+            if let Some(index) = this.active {
+                this.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+            }
+            cx.notify();
+        })
+        .detach();
         Self {
             input,
             appearance,
             empty_label: empty_label.into(),
+            items: Vec::new(),
+            enabled: Vec::new(),
+            answered: None,
+            batch: 0,
+            content: PickerContent::Searching,
             active: None,
-            frame: PickerFrame {
+            scroll: UniformListScrollHandle::new(),
+            frame: Rc::new(RefCell::new(PickerFrame {
                 content: PickerContent::Searching,
                 constructed: 0,
                 rows: Vec::new(),
                 bounds: None,
                 viewport: None,
-            },
+            })),
         }
     }
 
@@ -240,30 +264,433 @@ impl Picker {
     }
 
     pub fn frame(&self) -> PickerFrame {
-        self.frame.clone()
+        PickerFrame {
+            content: self.content,
+            ..self.frame.borrow().clone()
+        }
     }
 
-    /// Gives the items for `query`. Accepted (`Ok(true)`) when `query` equals the field's
-    /// current confirmed value, else `Ok(false)` (a late answer). The picker neither
-    /// filters nor sorts.
+    /// Gives the items for `query`. The set is checked first, as a whole: the first item
+    /// with a fault refuses it (`PickerError::Item`) and nothing changes. Then it is
+    /// accepted (`Ok(true)`) when `query` equals the field's current confirmed value, else
+    /// it is a late answer (`Ok(false)`) and nothing changes. An accepted set makes its first
+    /// enabled item active. The picker neither filters nor sorts.
     pub fn set_items(
         &mut self,
-        _query: &str,
-        _items: Vec<PickerItem>,
-        _cx: &mut Context<Self>,
+        query: &str,
+        items: Vec<PickerItem>,
+        cx: &mut Context<Self>,
     ) -> Result<bool, PickerError> {
-        Err(PickerError::NotInThisStage)
+        for (index, item) in items.iter().enumerate() {
+            if let Some(fault) = item_fault(item) {
+                return Err(PickerError::Item { index, fault });
+            }
+        }
+        let input = self.input.read(cx);
+        if query != input.value() {
+            return Ok(false);
+        }
+        self.answered = Some(input.value_version());
+        self.enabled = items
+            .iter()
+            .enumerate()
+            .filter_map(|(index, item)| item.disabled_reason.is_none().then_some(index))
+            .collect();
+        self.content = if items.is_empty() {
+            PickerContent::Empty
+        } else {
+            PickerContent::Items
+        };
+        self.items = items;
+        self.batch = self.batch.wrapping_add(1);
+        self.active = self.enabled.first().copied();
+        self.scroll
+            .scroll_to_item(self.active.unwrap_or(0), ScrollStrategy::Top);
+        cx.notify();
+        Ok(true)
     }
+
+    /// Whether the accepted set answers the value the field holds now.
+    fn ready(&self, cx: &App) -> bool {
+        self.answered
+            .as_ref()
+            .is_some_and(|version| Rc::ptr_eq(version, &self.input.read(cx).value_version()))
+    }
+
+    fn input_event(
+        &mut self,
+        _: Entity<TextInput>,
+        event: &TextInputEvent,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            TextInputEvent::Changed(value) => {
+                // A caller may change the value and answer it in one update; the answer
+                // stays when this event arrives after it.
+                if !self.ready(cx) {
+                    self.content = PickerContent::Searching;
+                    self.active = None;
+                    cx.notify();
+                }
+                cx.emit(PickerEvent::QueryChanged(value.clone()));
+            }
+            // `enter` and `escape` are the picker's keys: its listener takes them before the
+            // field, which therefore confirms and cancels nothing itself.
+            TextInputEvent::Confirmed(_) | TextInputEvent::Cancelled => {}
+            TextInputEvent::Rejected(error) => cx.emit(PickerEvent::Rejected(*error)),
+            TextInputEvent::RenderFailed(message) => {
+                cx.emit(PickerEvent::RenderFailed(message.clone()))
+            }
+        }
+    }
+
+    /// The rows shown by the last paint, at least one; [`PICKER_MAX_ROWS`] before a paint.
+    fn page(&self, cx: &App) -> usize {
+        let row = self.appearance.read(cx).snapshot().metrics.row_height();
+        self.frame
+            .borrow()
+            .viewport
+            .map_or(PICKER_MAX_ROWS, |viewport| {
+                (f32::from(viewport.size.height) / row).floor().max(1.) as usize
+            })
+    }
+
+    /// Moves the active item over the enabled items and stops at the ends: one step, or a
+    /// page of `steps` rows, as the kit's combo box does.
+    fn move_active(&mut self, down: bool, steps: usize, cx: &mut Context<Self>) {
+        let Some(active) = self.active else {
+            return;
+        };
+        let (Some(last_row), Some(last)) = (
+            self.items.len().checked_sub(1),
+            self.enabled.len().checked_sub(1),
+        ) else {
+            return;
+        };
+        let target = if down {
+            let row = active.saturating_add(steps).min(last_row);
+            self.enabled.partition_point(|&index| index < row).min(last)
+        } else {
+            let row = active.saturating_sub(steps);
+            self.enabled
+                .partition_point(|&index| index <= row)
+                .saturating_sub(1)
+        };
+        let index = self.enabled[target];
+        if self.active != Some(index) {
+            self.active = Some(index);
+            self.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+            cx.notify();
+        }
+    }
+
+    fn confirm(&mut self, index: usize, cx: &mut Context<Self>) {
+        if !self.ready(cx) {
+            return;
+        }
+        if let Some(item) = self
+            .items
+            .get(index)
+            .filter(|item| item.disabled_reason.is_none())
+        {
+            let id = item.id.clone();
+            self.active = Some(index);
+            cx.notify();
+            cx.emit(PickerEvent::Confirmed { index, id });
+        }
+    }
+
+    /// The picker's keys, before the field sees them (capture phase). While the field is
+    /// disabled the picker takes nothing, as the kit's combo box. While it composes, or
+    /// waits for a focus handover, only `tab` is taken: it goes to the kit's handover path
+    /// with nothing more to do, so the composition is committed and focus stays.
+    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let (disabled, composing) = {
+            let input = self.input.read(cx);
+            (input.is_disabled(), input.blocks_composite_keys())
+        };
+        let m = event.keystroke.modifiers;
+        if disabled || m.control || m.alt || m.platform || m.function {
+            return;
+        }
+        let key = event.keystroke.key.as_str();
+        if key == "tab" {
+            if composing {
+                after_composition(window, cx, |_, _| {});
+            }
+            cx.stop_propagation();
+            return;
+        }
+        if composing || m.shift {
+            return;
+        }
+        let Some(&(_, action)) = PICKER_KEYMAP.iter().find(|(bound, _)| *bound == key) else {
+            return;
+        };
+        match action {
+            PickerAction::Next => self.move_active(true, 1, cx),
+            PickerAction::Previous => self.move_active(false, 1, cx),
+            PickerAction::PageDown => self.move_active(true, self.page(cx), cx),
+            PickerAction::PageUp => self.move_active(false, self.page(cx), cx),
+            PickerAction::Confirm => {
+                if !event.is_held
+                    && let Some(index) = self.active
+                {
+                    self.confirm(index, cx);
+                }
+            }
+            PickerAction::Dismiss => {
+                if !event.is_held {
+                    cx.emit(PickerEvent::Dismissed);
+                }
+            }
+        }
+        cx.stop_propagation();
+    }
+
+    fn rows(
+        &mut self,
+        range: Range<usize>,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let style = self.appearance.read(cx).snapshot();
+        let metrics = style.metrics;
+        let theme = style.theme;
+        self.frame.borrow_mut().constructed += range.len();
+        let marked = HighlightStyle {
+            color: Some(theme.color(Token::TextAccent)),
+            font_weight: Some(FontWeight::BOLD),
+            ..HighlightStyle::default()
+        };
+        range
+            .filter_map(|index| {
+                let item = self.items.get(index)?;
+                let active = self.active == Some(index);
+                let disabled = item.disabled_reason.is_some();
+                let highlights: Vec<_> = item
+                    .matches
+                    .iter()
+                    .filter(|range| !range.is_empty())
+                    .map(|range| (range.clone(), marked))
+                    .collect();
+                let batch = self.batch;
+                let frame = self.frame.clone();
+                let mut row =
+                    div()
+                        .id(index)
+                        .relative()
+                        .w_full()
+                        .h(px(metrics.row_height()))
+                        .overflow_hidden()
+                        .flex()
+                        .items_center()
+                        .gap(px(metrics.space()))
+                        .px(px(metrics.padding()))
+                        .bg(theme.color(if active {
+                            Token::GhostSelected
+                        } else {
+                            Token::GhostBackground
+                        }))
+                        .text_color(theme.color(if disabled {
+                            Token::TextDisabled
+                        } else {
+                            Token::Text
+                        }))
+                        // Rows take no focus: a press keeps the field's input handler.
+                        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                        })
+                        .child(div().flex_shrink_0().max_w_full().overflow_hidden().child(
+                            StyledText::new(item.label.clone()).with_highlights(highlights),
+                        ));
+                if !disabled {
+                    row = row
+                        .cursor_pointer()
+                        .hover(|row| row.bg(theme.color(Token::GhostHover)))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if this.batch == batch && !this.input.read(cx).is_disabled() {
+                                this.confirm(index, cx);
+                            }
+                            cx.stop_propagation();
+                        }));
+                }
+                if let Some(detail) = &item.detail {
+                    row = row.child(
+                        div()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_color(theme.color(Token::TextMuted))
+                            .child(detail.clone()),
+                    );
+                }
+                if let Some(reason) = &item.disabled_reason {
+                    row = row.child(
+                        div()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_color(theme.color(Token::TextDisabled))
+                            .child(reason.clone()),
+                    );
+                }
+                row = row.child(div().flex_1().min_w_0());
+                if let Some(hint) = &item.hint {
+                    row = row.child(
+                        div()
+                            .flex_shrink_0()
+                            .text_color(theme.color(Token::TextMuted))
+                            .child(hint.clone()),
+                    );
+                }
+                Some(
+                    row.child(
+                        canvas(
+                            |_, _, _| {},
+                            move |bounds, _, _, _| {
+                                frame.borrow_mut().rows.push(PickerRowFrame {
+                                    index,
+                                    bounds,
+                                    active,
+                                    disabled,
+                                });
+                            },
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                    )
+                    .into_any_element(),
+                )
+            })
+            .collect()
+    }
+}
+
+/// The first fault of an item, in the order of the combo box: a line break in a text, a
+/// disabled item without a reason, then the match ranges.
+fn item_fault(item: &PickerItem) -> Option<PickerItemFault> {
+    let texts = [
+        Some(&item.label),
+        item.detail.as_ref(),
+        item.hint.as_ref(),
+        item.disabled_reason.as_ref(),
+    ];
+    if texts
+        .into_iter()
+        .flatten()
+        .any(|text| text.contains(['\r', '\n']))
+    {
+        return Some(PickerItemFault::Multiline);
+    }
+    if item
+        .disabled_reason
+        .as_ref()
+        .is_some_and(|reason| reason.trim().is_empty())
+    {
+        return Some(PickerItemFault::MissingDisabledReason);
+    }
+    let mut end = 0;
+    for range in &item.matches {
+        if range.start > range.end {
+            return Some(PickerItemFault::ReversedRange);
+        }
+        if range.end > item.label.len() {
+            return Some(PickerItemFault::OutsideLabel);
+        }
+        if !item.label.is_char_boundary(range.start) || !item.label.is_char_boundary(range.end) {
+            return Some(PickerItemFault::CharacterBoundary);
+        }
+        if range.start < end {
+            return Some(PickerItemFault::RangeOrder);
+        }
+        end = range.end;
+    }
+    None
 }
 
 impl Render for Picker {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.appearance.read(cx).snapshot();
+        let metrics = style.metrics;
+        let theme = style.theme;
+        *self.frame.borrow_mut() = PickerFrame {
+            content: self.content,
+            constructed: 0,
+            rows: Vec::new(),
+            bounds: None,
+            viewport: None,
+        };
+        let shown = match self.content {
+            PickerContent::Items => self.items.len().min(PICKER_MAX_ROWS),
+            PickerContent::Searching | PickerContent::Empty => 1,
+        };
+        let bounds = self.frame.clone();
+        let viewport = self.frame.clone();
+        let list = div()
+            .id("picker-list")
+            .relative()
+            .w_full()
+            .h(px(shown as f32 * metrics.row_height()))
+            .min_h_0()
+            .flex_shrink(1.)
+            .overflow_hidden()
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |rect, _, _, _| viewport.borrow_mut().viewport = Some(rect),
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            );
+        let list = match self.content {
+            PickerContent::Items => list.child(
+                uniform_list(
+                    ("picker-rows", self.batch),
+                    self.items.len(),
+                    cx.processor(Self::rows),
+                )
+                .track_scroll(&self.scroll)
+                .size_full(),
+            ),
+            PickerContent::Searching | PickerContent::Empty => list
+                .flex()
+                .items_center()
+                .px(px(metrics.padding()))
+                .text_color(theme.color(Token::TextMuted))
+                .child(if self.content == PickerContent::Searching {
+                    SharedString::new_static(PICKER_SEARCHING)
+                } else {
+                    self.empty_label.clone()
+                }),
+        };
         div()
+            .id("picker")
+            .relative()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(metrics.space()))
             .font_family(FONT_FAMILY)
-            .text_size(px(style.metrics.ui_font_size()))
-            .text_color(style.theme.color(Token::TextMuted))
-            .child(PickerError::NotInThisStage.to_string())
+            .text_size(px(metrics.ui_font_size()))
+            .line_height(px(metrics.ui_font_size()))
+            .text_color(theme.color(Token::Text))
+            .capture_key_down(cx.listener(Self::key_down))
+            .child(self.input.clone())
+            .child(list)
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |rect, _, _, _| bounds.borrow_mut().bounds = Some(rect),
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
     }
 }
 
