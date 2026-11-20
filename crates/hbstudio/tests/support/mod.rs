@@ -1,0 +1,484 @@
+//! Windowless test means for the assembly, over the public API only (S2-CG plan 8.2;
+//! `hbstudio.md` 49.16): scratch app folders with the project of contract 27, the assembly
+//! started in a test app, a driver for any window of it, an event recorder, and readers for a
+//! section and a table of a specification document. The module `tests` holds the tests of
+//! these means.
+//!
+//! Nothing here opens a native window or synthesizes OS input: the gpui test platform carries
+//! every event. No gpui source is adapted here; the calls are gpui's public test API
+//! (`TestAppContext`, `VisualTestContext`), used as `crates/hbs_shell/tests/support` uses it.
+//!
+//! A restart is a second application: a test that restarts takes two contexts
+//! (`cx_a: &mut TestAppContext, cx_b: &mut TestAppContext`) and starts a second
+//! [`AppHarness`] in `cx_b` over the same [`ScratchApp`] after the first one quit. The key
+//! protection of the kit is installed once per application, so one application never starts
+//! the assembly twice.
+//!
+//! Packages S2-G7 and S2-G10 use these means and do not change them.
+
+mod tests;
+
+use std::cell::RefCell;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use gpui::{
+    AnyWindowHandle, App, Context, Entity, EventEmitter, FocusHandle, KeyDownEvent, Keystroke,
+    PlatformInput, Subscription, TestAppContext, VisualTestContext, Window,
+};
+use hbs_testkit::scratch_dir;
+use hbs_workspace::{
+    AppFolders, SETTINGS_FILE, UI_STATE_FILE,
+    fixtures::{PROJECT_EMPTY_FOLDERS, PROJECT_FILES},
+};
+use hbstudio::{AppInputs, Assembly, StartError, StatusFrame};
+
+/// A new, empty folder under `target\testkit\` (TS-12) that holds the app folders `roaming`
+/// and `local` and a folder `project`. [`ScratchApp::finish`] removes it at the end of a test
+/// that passed; a test that fails leaves it for diagnosis. Two harnesses of one test (a
+/// restart) share one scratch folder.
+pub struct ScratchApp {
+    root: PathBuf,
+    folders: AppFolders,
+    project: PathBuf,
+}
+
+impl ScratchApp {
+    /// A new scratch folder named after `name` with the three empty folders in it.
+    pub fn new(name: &str) -> ScratchApp {
+        let root = scratch_dir(name);
+        let folder = |name: &str| {
+            let path = root.join(name);
+            if let Err(error) = fs::create_dir(&path) {
+                panic!("creating {} failed: {error}", path.display());
+            }
+            path
+        };
+        let folders = AppFolders {
+            roaming: Arc::from(folder("roaming").as_path()),
+            local: Arc::from(folder("local").as_path()),
+        };
+        let project = folder("project");
+        ScratchApp {
+            root,
+            folders,
+            project,
+        }
+    }
+
+    /// The scratch folder that holds the others.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// The app folders (`roaming` and `local` under [`ScratchApp::root`]).
+    pub fn folders(&self) -> &AppFolders {
+        &self.folders
+    }
+
+    /// The inputs of a start over the app folders.
+    pub fn inputs(&self) -> AppInputs {
+        AppInputs::new(Ok(self.folders.clone()))
+    }
+
+    /// The project folder (`project` under [`ScratchApp::root`]); empty until
+    /// [`ScratchApp::write_project`].
+    pub fn project_root(&self) -> &Path {
+        &self.project
+    }
+
+    /// Writes the project of contract 27 into the project folder: every file of
+    /// `PROJECT_FILES` with its bytes and every folder of `PROJECT_EMPTY_FOLDERS`.
+    pub fn write_project(&self) {
+        for (relative, bytes) in PROJECT_FILES {
+            self.write(&self.project_path(relative), bytes);
+        }
+        for relative in PROJECT_EMPTY_FOLDERS {
+            let path = self.project_path(relative);
+            if let Err(error) = fs::create_dir_all(&path) {
+                panic!("creating {} failed: {error}", path.display());
+            }
+        }
+    }
+
+    /// The absolute path of `relative` (segments separated by `/`) in the project folder.
+    pub fn project_path(&self, relative: &str) -> PathBuf {
+        let mut path = self.project.clone();
+        path.extend(relative.split('/'));
+        path
+    }
+
+    /// The settings file of the roaming folder, whether it exists or not.
+    pub fn settings_file(&self) -> PathBuf {
+        self.folders.roaming.join(SETTINGS_FILE)
+    }
+
+    /// The UI-state file of the local folder, whether it exists or not.
+    pub fn ui_state_file(&self) -> PathBuf {
+        self.folders.local.join(UI_STATE_FILE)
+    }
+
+    /// Writes `bytes` to `path`, making its folders, replacing what is there.
+    pub fn write(&self, path: &Path, bytes: &[u8]) {
+        if let Some(parent) = path.parent()
+            && let Err(error) = fs::create_dir_all(parent)
+        {
+            panic!("creating {} failed: {error}", parent.display());
+        }
+        if let Err(error) = fs::write(path, bytes) {
+            panic!("writing {} failed: {error}", path.display());
+        }
+    }
+
+    /// The bytes of `path`, or `None` when there is no such file.
+    pub fn read(&self, path: &Path) -> Option<Vec<u8>> {
+        match fs::read(path) {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => panic!("reading {} failed: {error}", path.display()),
+        }
+    }
+
+    /// The names in the folder `path`, sorted; empty when there is no such folder.
+    pub fn names(&self, path: &Path) -> Vec<String> {
+        let entries = match fs::read_dir(path) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+            Err(error) => panic!("listing {} failed: {error}", path.display()),
+        };
+        let mut names: Vec<String> = entries
+            .map(|entry| match entry {
+                Ok(entry) => entry.file_name().to_string_lossy().into_owned(),
+                Err(error) => panic!("listing {} failed: {error}", path.display()),
+            })
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// Removes the folder with everything in it. Call it last in a test that passed.
+    pub fn finish(self) {
+        if let Err(error) = fs::remove_dir_all(&self.root) {
+            panic!("removing {} failed: {error}", self.root.display());
+        }
+    }
+}
+
+/// The assembly of one run, started in one test application.
+///
+/// Contract row c1 has no caller: `Assembly::start` is its stage stub, and a test that sees a
+/// stub lives only in the package that removes it (S2-CG decisions 9). Packages S2-G7 and
+/// S2-G10 call it (`hbstudio.md` 49.16) and cannot edit this file, hence the `allow`.
+#[allow(
+    dead_code,
+    reason = "used by the tests of packages S2-G7 and S2-G10; row c1 cannot start the assembly"
+)]
+pub struct AppHarness {
+    /// The test application, for any gpui call the helpers do not wrap.
+    pub cx: TestAppContext,
+    /// The assembly under test.
+    pub assembly: Entity<Assembly>,
+}
+
+#[allow(
+    dead_code,
+    reason = "used by the tests of packages S2-G7 and S2-G10; row c1 cannot start the assembly"
+)]
+impl AppHarness {
+    /// Starts the assembly over `inputs` in the application of `cx`, as the executable does.
+    /// No pending work has run yet: the UI-state read has not answered, so the main window is
+    /// not open; call [`AppHarness::settle`] to let it open. The start's error is returned as
+    /// it came.
+    pub fn start(cx: &TestAppContext, inputs: AppInputs) -> Result<AppHarness, StartError> {
+        let cx = cx.clone();
+        let assembly = cx.update(|cx| Assembly::start(inputs, cx))?;
+        Ok(AppHarness { cx, assembly })
+    }
+
+    /// Runs all pending work, background reads and writes included.
+    pub fn settle(&mut self) {
+        self.cx.run_until_parked();
+    }
+
+    /// Reads the assembly.
+    pub fn read<R>(&self, read: impl FnOnce(&Assembly, &App) -> R) -> R {
+        let assembly = self.assembly.clone();
+        self.cx.read(|cx| read(assembly.read(cx), cx))
+    }
+
+    /// Updates the assembly, for example to call `open_folder`. Runs no pending work.
+    pub fn update<R>(
+        &mut self,
+        update: impl FnOnce(&mut Assembly, &mut Context<Assembly>) -> R,
+    ) -> R {
+        let assembly = self.assembly.clone();
+        self.cx
+            .update(|cx| assembly.update(cx, |assembly, cx| update(assembly, cx)))
+    }
+
+    /// What the three status items hold now.
+    pub fn status(&self) -> StatusFrame {
+        self.read(|assembly, _| assembly.status())
+    }
+
+    /// A driver of the main window. Panics when the window is not open.
+    pub fn main_window(&mut self) -> WindowDriver {
+        match self.read(|assembly, _| assembly.main_window()) {
+            Some(window) => WindowDriver::new(window, &self.cx),
+            None => panic!("the main window is not open"),
+        }
+    }
+
+    /// A driver of the settings window. Panics when the window is not open.
+    pub fn settings_window(&mut self) -> WindowDriver {
+        match self.read(|assembly, _| assembly.settings_window()) {
+            Some(window) => WindowDriver::new(window, &self.cx),
+            None => panic!("the settings window is not open"),
+        }
+    }
+
+    /// Records every `E` that `entity` emits from now on, until the recorder is dropped.
+    pub fn record<T, E>(&mut self, entity: &Entity<T>) -> Recorder<E>
+    where
+        T: EventEmitter<E>,
+        E: Clone + 'static,
+    {
+        record(&mut self.cx, entity)
+    }
+}
+
+/// One window of the test application: the main window, the settings window, or any window a
+/// test opened.
+pub struct WindowDriver {
+    /// The window's test context, for any gpui call the helpers do not wrap.
+    pub cx: VisualTestContext,
+}
+
+impl WindowDriver {
+    /// A driver of `window`; activates it (the test platform starts with no active window and
+    /// focus events need an active one) and draws no frame.
+    pub fn new(window: AnyWindowHandle, cx: &TestAppContext) -> WindowDriver {
+        let mut cx = VisualTestContext::from_window(window, cx);
+        cx.update(|window, _| window.activate_window());
+        WindowDriver { cx }
+    }
+
+    /// Runs pending work, lays out and paints one frame, then runs the work the frame queued.
+    pub fn draw(&mut self) {
+        self.cx.run_until_parked();
+        self.draw_now();
+        self.cx.run_until_parked();
+    }
+
+    /// Lays out and paints one frame without running pending work first or after.
+    pub fn draw_now(&mut self) {
+        self.cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
+    /// Calls `update` with the window and the application. Draws no frame.
+    pub fn update<R>(&mut self, update: impl FnOnce(&mut Window, &mut App) -> R) -> R {
+        self.cx.update(update)
+    }
+
+    /// Sends one keystroke as the platform does (a key-down event; the text of a printable
+    /// key is not delivered) and draws a frame. Returns whether the key propagated to the
+    /// end: `false` when an action or a key listener took it.
+    pub fn key(&mut self, keystroke: &'static str) -> bool {
+        let keystroke = Keystroke::parse(keystroke).unwrap();
+        let propagated = self.cx.update(|window, cx| {
+            window
+                .dispatch_event(
+                    PlatformInput::KeyDown(KeyDownEvent {
+                        keystroke,
+                        is_held: false,
+                        prefer_character_input: false,
+                    }),
+                    cx,
+                )
+                .propagate
+        });
+        self.draw();
+        propagated
+    }
+
+    /// Sends keystrokes separated by spaces through gpui's test dispatch: bindings and key
+    /// listeners first, then the text of a key nobody took to the focused input handler.
+    /// Draws a frame.
+    pub fn keys(&mut self, keystrokes: &str) {
+        self.cx.simulate_keystrokes(keystrokes);
+        self.draw();
+    }
+
+    /// Moves focus to `handle` and draws a frame.
+    pub fn focus(&mut self, handle: &FocusHandle) {
+        self.cx.update(|window, cx| window.focus(handle, cx));
+        self.draw();
+    }
+
+    /// Whether `handle` itself has focus.
+    pub fn is_focused(&mut self, handle: &FocusHandle) -> bool {
+        self.cx.update(|window, _| handle.is_focused(window))
+    }
+
+    /// The close button or the system close as the platform sends it: asks the window's
+    /// should-close callback and returns its answer, `false` when the window has none. The
+    /// test platform does not close the window either way: the app closes it
+    /// (`Window::remove_window`), as the shell's flow does (`hbs_shell.md` 48.17).
+    pub fn simulate_close(&mut self) -> bool {
+        self.cx.simulate_close()
+    }
+}
+
+/// Records every `E` that `entity` emits from now on in the application of `cx`.
+pub fn record<T, E>(cx: &mut TestAppContext, entity: &Entity<T>) -> Recorder<E>
+where
+    T: EventEmitter<E>,
+    E: Clone + 'static,
+{
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let sink = events.clone();
+    let subscription = cx.update(|cx| {
+        cx.subscribe(entity, move |_, event: &E, _| {
+            sink.borrow_mut().push(event.clone())
+        })
+    });
+    Recorder {
+        events,
+        _subscription: subscription,
+    }
+}
+
+/// The events one entity emitted, in order. Events reach it when gpui flushes the effects of
+/// an update, so they are there after the helper call that caused them.
+pub struct Recorder<E> {
+    events: Rc<RefCell<Vec<E>>>,
+    _subscription: Subscription,
+}
+
+impl<E> Recorder<E> {
+    /// The events received since the last call, oldest first.
+    pub fn take(&self) -> Vec<E> {
+        std::mem::take(&mut *self.events.borrow_mut())
+    }
+}
+
+/// The text of `document` from the heading line `heading` (written exactly, `#` marks
+/// included) to the next heading of the same or a higher level. Panics when the heading is
+/// missing, so a test that reads a section that moved fails.
+pub fn section<'a>(document: &'a str, heading: &str) -> &'a str {
+    let Some(start) = document
+        .match_indices(heading)
+        .map(|(at, _)| at)
+        .find(|&at| {
+            (at == 0 || document[..at].ends_with('\n'))
+                && document[at + heading.len()..].starts_with(['\r', '\n'])
+        })
+    else {
+        panic!("no heading line {heading:?}");
+    };
+    let level = heading.chars().take_while(|c| *c == '#').count();
+    let body = &document[start + heading.len()..];
+    let end = body
+        .match_indices("\n#")
+        .find(|(at, _)| {
+            let marks = body[at + 1..].chars().take_while(|c| *c == '#').count();
+            marks > 0 && marks <= level
+        })
+        .map_or(body.len(), |(at, _)| at);
+    &body[..end]
+}
+
+/// A Markdown table of a specification document, as text cells.
+#[derive(Debug, PartialEq, Eq)]
+pub struct SpecTable {
+    pub header: Vec<String>,
+    pub rows: Vec<Vec<String>>,
+}
+
+/// The first table in `text` (a section, or a whole document) whose header row starts with
+/// the cells `header` (exactly). Cells are trimmed and `\|` becomes `|`; the delimiter row is
+/// checked and left out. The error names what is missing, so a table that moved or changed
+/// its shape fails the test that reads it.
+pub fn spec_table(text: &str, header: &[&str]) -> Result<SpecTable, String> {
+    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    let start = lines
+        .iter()
+        .position(|line| {
+            line.starts_with('|') && {
+                let cells = cells(line);
+                cells.len() >= header.len()
+                    && cells.iter().zip(header).all(|(cell, want)| cell == want)
+            }
+        })
+        .ok_or_else(|| format!("no table with the header {header:?}"))?;
+    let table: Vec<&str> = lines[start..]
+        .iter()
+        .take_while(|line| line.starts_with('|'))
+        .copied()
+        .collect();
+    let [head, delimiter, rows @ ..] = table.as_slice() else {
+        return Err(format!("the table {header:?} has no delimiter row"));
+    };
+    let head = cells(head);
+    let delimiter = cells(delimiter);
+    let is_delimiter =
+        |cell: &String| !cell.is_empty() && cell.chars().all(|c| c == '-' || c == ':');
+    if delimiter.len() != head.len() || !delimiter.iter().all(is_delimiter) {
+        return Err(format!(
+            "the table {header:?} has no delimiter row: {delimiter:?}"
+        ));
+    }
+    let rows = rows
+        .iter()
+        .map(|row| {
+            let row = cells(row);
+            if row.len() == head.len() {
+                Ok(row)
+            } else {
+                Err(format!(
+                    "a row of the table {header:?} has {} cells and the header {}: {row:?}",
+                    row.len(),
+                    head.len()
+                ))
+            }
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok(SpecTable { header: head, rows })
+}
+
+/// The code spans of a text, in order: "`escape`, `ctrl-w`" gives `escape` and `ctrl-w`. A
+/// backtick without its partner opens no span.
+pub fn code_spans(text: &str) -> Vec<&str> {
+    let parts: Vec<&str> = text.split('`').collect();
+    parts
+        .iter()
+        .skip(1)
+        .step_by(2)
+        .take((parts.len() - 1) / 2)
+        .copied()
+        .collect()
+}
+
+/// The cells of one table line, trimmed, `\|` read as `|`.
+fn cells(line: &str) -> Vec<String> {
+    let inner = line.trim().trim_start_matches('|');
+    let mut cells = Vec::new();
+    let mut cell = String::new();
+    let mut chars = inner.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek() == Some(&'|') => {
+                cell.push('|');
+                chars.next();
+            }
+            '|' => cells.push(std::mem::take(&mut cell).trim().to_owned()),
+            _ => cell.push(c),
+        }
+    }
+    if !cell.trim().is_empty() {
+        cells.push(cell.trim().to_owned());
+    }
+    cells
+}

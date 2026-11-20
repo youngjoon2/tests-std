@@ -1,0 +1,320 @@
+//! The two tests of S2-CG plan G-3 for every fixed table and string of `hbstudio`: the copy
+//! test (the product constant equals the hand-written fixture) and the evidence test (the
+//! fixture's value stands in the document that is its source), and the properties of the
+//! explorer rows fixture (`hbstudio.md` 49.16).
+//!
+//! The documents are read with `include_str!`. A value marked [출발점] has no source but this
+//! contract: its evidence is the row of `hbstudio.md` 49.14 that states it.
+
+use hbs_view_explorer::ExplorerRowKind;
+use hbs_workspace::{EntryKind, fixtures::snapshot_small};
+use hbstudio::fixtures::part1::{
+    expected_changed_on_disk, expected_commands, expected_explorer_after_open, expected_menu,
+    expected_status_items, expected_status_words,
+};
+use hbstudio::{
+    CHANGED_ON_DISK_CANCEL, CHANGED_ON_DISK_CHOICES, CHANGED_ON_DISK_DETAIL,
+    CHANGED_ON_DISK_OVERWRITE, CHANGED_ON_DISK_RELOAD, CHANGED_ON_DISK_TITLE, COMMANDS, MENU,
+    NOTICES_MAX, STATUS_ITEMS, STATUS_SAVE_FAILED, STATUS_SAVING, STATUS_SETTINGS_CHANGED_ON_DISK,
+    STATUS_SETTINGS_FILE_ERROR, STATUS_SETTINGS_INVALID, STATUS_SETTINGS_NOT_STORED,
+    STATUS_UNSAVED, UNAVAILABLE_NO_FOLDER, UNAVAILABLE_NO_SETTINGS_FILE,
+    UNAVAILABLE_NO_SETTINGS_FOLDER, UNAVAILABLE_PENDING, UNKNOWN_VALUE, changed_on_disk_message,
+    changed_on_disk_prompt,
+};
+
+use crate::support::{code_spans, section, spec_table};
+
+const UX: &str = include_str!("../../../../docs/spec/ux.md");
+const SHELL: &str = include_str!("../../../../docs/interfaces/hbs_shell.md");
+const SOURCE: &str = include_str!("../../../../docs/interfaces/hbs_view_source.md");
+const CONTRACT: &str = include_str!("../../../../docs/interfaces/hbstudio.md");
+
+/// The heading of `hbstudio.md` 49.14, the table of every string of the assembly.
+const CONTRACT_STRINGS: &str = "## 49.14 문구";
+/// The heading of `ux.md` 1, the screen layout.
+const UX_1: &str = "## 1. 화면 배치";
+/// The heading of `ux.md` 3, the state words.
+const UX_3: &str = "## 3. 상태 낱말";
+/// The heading of `ux.md` 4.7, the open limit and the save.
+const UX_4_7: &str = "### 4.7 문서를 여는 한도와 저장 [요구]";
+/// The heading of `ux.md` 11, the settings screen.
+const UX_11: &str = "## 11. 설정 화면";
+
+/// Catches a command id or title, or their order, changed in the product but not in the
+/// fixture.
+#[test]
+fn the_commands_are_the_fixture() {
+    assert_eq!(COMMANDS.to_vec(), expected_commands());
+    assert_eq!(
+        expected_commands()[2].0,
+        hbs_shell::FILE_FINDER,
+        "Ctrl+P runs the file finder command"
+    );
+    assert_eq!(
+        expected_commands()[4].0,
+        hbs_shell::SETTINGS_OPEN,
+        "Ctrl+, runs the settings command"
+    );
+}
+
+/// Catches a menu entry or its command changed in the product but not in the fixture, or an
+/// entry that runs a command nobody registers.
+#[test]
+fn the_menu_is_the_fixture_and_runs_registered_commands() {
+    assert_eq!(MENU.to_vec(), expected_menu());
+    for (label, command) in expected_menu() {
+        let registered = expected_commands().iter().any(|(id, _)| *id == command)
+            || hbs_shell::SHELL_COMMANDS
+                .iter()
+                .any(|(id, _, _)| *id == command);
+        assert!(registered, "{label}: {command}");
+    }
+}
+
+/// Catches a status item id or the order of the items changed in the product.
+#[test]
+fn the_status_items_are_the_fixture() {
+    assert_eq!(STATUS_ITEMS, expected_status_items());
+}
+
+/// Catches a word of the question or an answer's index changed in the product.
+#[test]
+fn the_changed_on_disk_question_is_the_fixture() {
+    let expected = expected_changed_on_disk();
+    assert_eq!(CHANGED_ON_DISK_TITLE, expected.title);
+    assert_eq!(CHANGED_ON_DISK_DETAIL, expected.detail);
+    assert_eq!(CHANGED_ON_DISK_CHOICES, expected.choices);
+    assert_eq!(CHANGED_ON_DISK_RELOAD, expected.reload);
+    assert_eq!(CHANGED_ON_DISK_OVERWRITE, expected.overwrite);
+    assert_eq!(CHANGED_ON_DISK_CANCEL, expected.cancel);
+    for (title, message) in &expected.messages {
+        assert_eq!(changed_on_disk_message(title), *message);
+        let spec = changed_on_disk_prompt(title).unwrap();
+        assert_eq!(spec.title(), expected.title);
+        assert_eq!(spec.message(), *message);
+        assert_eq!(spec.detail(), Some(expected.detail));
+        let choices: Vec<&str> = spec
+            .choices()
+            .iter()
+            .map(|choice| choice.as_ref())
+            .collect();
+        assert_eq!(choices, expected.choices);
+        assert_eq!(spec.initial(), expected.initial);
+        assert_eq!(spec.cancel(), expected.cancel);
+    }
+}
+
+/// Catches a fixed word or a bound changed in the product.
+#[test]
+fn the_status_words_are_the_fixture() {
+    let words = expected_status_words();
+    assert_eq!(STATUS_UNSAVED, words.unsaved);
+    assert_eq!(STATUS_SAVING, words.saving);
+    assert_eq!(STATUS_SAVE_FAILED, words.save_failed);
+    assert_eq!(STATUS_SETTINGS_FILE_ERROR, words.settings_file_error);
+    assert_eq!(STATUS_SETTINGS_INVALID, words.settings_invalid);
+    assert_eq!(
+        STATUS_SETTINGS_CHANGED_ON_DISK,
+        words.settings_changed_on_disk
+    );
+    assert_eq!(STATUS_SETTINGS_NOT_STORED, words.settings_not_stored);
+    assert_eq!(UNAVAILABLE_NO_FOLDER, words.no_folder);
+    assert_eq!(UNAVAILABLE_NO_SETTINGS_FOLDER, words.no_settings_folder);
+    assert_eq!(UNAVAILABLE_NO_SETTINGS_FILE, words.no_settings_file);
+    assert_eq!(UNAVAILABLE_PENDING, words.pending);
+    assert_eq!(UNKNOWN_VALUE, words.unknown_value);
+    assert_eq!(NOTICES_MAX, words.notices_max);
+}
+
+/// Catches a command title that no merged document names: each title is a code span in the
+/// document of the command's behaviour.
+#[test]
+fn every_command_title_stands_in_its_document() {
+    let sources = [
+        ("프로젝트: 폴더 열기", UX, "ux.md 2.1.1"),
+        ("프로젝트: 새로 고침", UX, "ux.md 2.1.3"),
+        ("파일: 파일 찾기", UX, "ux.md 2.1.2"),
+        ("파일: 새 문서", UX, "ux.md 2.1.1"),
+        ("설정: 설정 열기", SHELL, "hbs_shell.md 48.10"),
+        ("설정: 설정 파일 열기", SHELL, "hbs_shell.md 48.18"),
+        ("편집기: 찾기", SOURCE, "hbs_view_source.md 3.6"),
+        ("편집기: 바꾸기", SOURCE, "hbs_view_source.md 3.6"),
+        ("창: 닫기", UX, "ux.md 2.1.1"),
+    ];
+    let titles: Vec<&str> = expected_commands()
+        .iter()
+        .map(|(_, title)| *title)
+        .collect();
+    let sourced: Vec<&str> = sources.iter().map(|(title, _, _)| *title).collect();
+    assert_eq!(titles, sourced);
+    for (title, document, name) in sources {
+        assert!(
+            code_spans(document).contains(&title),
+            "{title} is not a code span of {name}"
+        );
+    }
+}
+
+/// Catches a menu that is not the flat list of `ux.md` 1, in its order.
+#[test]
+fn the_menu_entries_are_the_list_of_ux_1() {
+    let line = section(UX, UX_1)
+        .lines()
+        .find(|line| line.contains("앱 메뉴는 동작하는 항목 다섯의 평평한 목록이다"))
+        .expect("the menu sentence of ux.md 1");
+    let labels: Vec<&str> = expected_menu().iter().map(|(label, _)| *label).collect();
+    assert_eq!(code_spans(line), labels);
+}
+
+/// Catches status items in another order than `ux.md` 1 gives: document, settings, message.
+#[test]
+fn the_status_items_are_in_the_order_of_ux_1() {
+    let ux = section(UX, UX_1);
+    assert!(ux.contains("셸의 버튼 다음에 문서, 설정, 메시지의 차례로 놓인다"));
+    let names = ["document", "settings", "message"];
+    for (id, name) in expected_status_items().iter().zip(names) {
+        assert_eq!(*id, format!("hbstudio.status.{name}"));
+    }
+}
+
+/// Catches a question whose words are not the table of `ux.md` 4.7.
+#[test]
+fn the_changed_on_disk_question_is_the_table_of_ux_4_7() {
+    let table = spec_table(section(UX, UX_4_7), &["자리", "문구"]).unwrap();
+    let cell = |place: &str| -> Vec<&str> {
+        let row = table
+            .rows
+            .iter()
+            .find(|row| row[0] == place)
+            .unwrap_or_else(|| panic!("no row {place}"));
+        code_spans(&row[1])
+    };
+    let expected = expected_changed_on_disk();
+    assert_eq!(cell("제목"), [expected.title]);
+    assert_eq!(
+        cell("글"),
+        ["'{title}'이(가) 다른 프로그램에서 바뀌었습니다."]
+    );
+    assert_eq!(cell("덧붙임"), [expected.detail]);
+    assert_eq!(cell("단추(이 순서)"), expected.choices);
+    assert!(section(UX, UX_4_7).contains("뜰 때의 포커스와 `Escape`는 `취소`다."));
+    assert_eq!(expected.choices[expected.cancel], "취소");
+    assert_eq!(expected.choices[expected.initial], "취소");
+}
+
+/// Catches a word with a source in `ux.md` that is no longer that word there.
+#[test]
+fn the_words_with_a_source_stand_in_ux_md() {
+    let words = expected_status_words();
+    let document_row = spec_table(section(UX, UX_3), &["축", "라벨", "근거"])
+        .unwrap()
+        .rows
+        .into_iter()
+        .find(|row| row[0] == "문서")
+        .expect("the document row of ux.md 3");
+    assert_eq!(
+        document_row[1],
+        format!("{} / {}", words.unsaved, words.saving)
+    );
+    assert!(section(UX, UX_1).contains(&format!("`{}: {{원인}}`", words.save_failed)));
+    assert!(section(UX, UX_11).contains(words.settings_file_error));
+    assert!(section(UX, UX_11).contains(words.no_settings_folder));
+    assert!(UX.contains(&format!("`쓸 수 없음({})`", words.no_folder)));
+    assert!(section(UX, UX_3).contains(&format!("`{}`", words.pending)));
+    assert!(section(UX, UX_3).contains(&format!("| {} |", words.unknown_value)));
+}
+
+/// Catches a string of the assembly that the contract's table does not state, or states with
+/// another text: every constant of 49.14 with its text.
+#[test]
+fn every_string_stands_in_the_table_of_hbstudio_md() {
+    let table = spec_table(section(CONTRACT, CONTRACT_STRINGS), &["상수", "글"]).unwrap();
+    let text_of = |constant: &str| -> String {
+        let row = table
+            .rows
+            .iter()
+            .find(|row| code_spans(&row[0]).contains(&constant))
+            .unwrap_or_else(|| panic!("no row of {constant} in hbstudio.md 49.14"));
+        row[1].clone()
+    };
+    let words = expected_status_words();
+    let changed = expected_changed_on_disk();
+    let rows = [
+        ("STATUS_UNSAVED", words.unsaved.to_owned()),
+        ("STATUS_SAVING", words.saving.to_owned()),
+        ("STATUS_SAVE_FAILED", words.save_failed.to_owned()),
+        (
+            "STATUS_SETTINGS_FILE_ERROR",
+            words.settings_file_error.to_owned(),
+        ),
+        ("STATUS_SETTINGS_INVALID", words.settings_invalid.to_owned()),
+        (
+            "STATUS_SETTINGS_CHANGED_ON_DISK",
+            words.settings_changed_on_disk.to_owned(),
+        ),
+        (
+            "STATUS_SETTINGS_NOT_STORED",
+            words.settings_not_stored.to_owned(),
+        ),
+        ("UNAVAILABLE_NO_FOLDER", words.no_folder.to_owned()),
+        (
+            "UNAVAILABLE_NO_SETTINGS_FOLDER",
+            words.no_settings_folder.to_owned(),
+        ),
+        (
+            "UNAVAILABLE_NO_SETTINGS_FILE",
+            words.no_settings_file.to_owned(),
+        ),
+        ("UNAVAILABLE_PENDING", words.pending.to_owned()),
+        ("UNKNOWN_VALUE", words.unknown_value.to_owned()),
+        ("CHANGED_ON_DISK_TITLE", changed.title.to_owned()),
+        ("CHANGED_ON_DISK_DETAIL", changed.detail.to_owned()),
+        ("NOTICES_MAX", words.notices_max.to_string()),
+    ];
+    for (constant, text) in rows {
+        assert_eq!(
+            code_spans(&text_of(constant)),
+            [text.as_str()],
+            "{constant}"
+        );
+    }
+    let choices = text_of("CHANGED_ON_DISK_CHOICES");
+    assert_eq!(
+        code_spans(&choices),
+        changed.choices,
+        "CHANGED_ON_DISK_CHOICES"
+    );
+}
+
+/// Catches explorer rows that are not the depth-0 entries of contract 27's hand-written
+/// snapshot of the same project, in its order, with their numbers, names and kinds, or that
+/// carry a note, a test or a depth.
+#[test]
+fn the_explorer_rows_are_the_top_entries_of_the_contract_27_snapshot() {
+    let snapshot = snapshot_small();
+    let top: Vec<(u32, &std::path::Path, EntryKind)> = snapshot
+        .entries()
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| entry.depth == 0)
+        .map(|(index, entry)| (u32::try_from(index).unwrap(), &*entry.path, entry.kind))
+        .collect();
+    let rows = expected_explorer_after_open();
+    assert_eq!(rows.len(), top.len());
+    for (row, (index, path, kind)) in rows.iter().zip(top) {
+        assert_eq!(row.entry, Some(index));
+        assert_eq!(row.label.as_ref(), path.to_str().unwrap());
+        assert_eq!((row.test, row.depth, &row.note), (None, 0, &None));
+        match kind {
+            EntryKind::Folder => {
+                assert_eq!(row.kind, ExplorerRowKind::Folder { expanded: false });
+                assert_eq!(row.icon, Some(hbs_ui::icons::Icon::Folder));
+            }
+            EntryKind::File => {
+                assert_eq!(row.kind, ExplorerRowKind::File { expanded: None });
+                assert_eq!(row.icon, Some(hbs_ui::icons::Icon::File));
+            }
+            EntryKind::Link => panic!("the project has no link"),
+        }
+    }
+}
