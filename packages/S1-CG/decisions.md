@@ -135,3 +135,10 @@ These are final for stage 1. Where `hbs_ui.md` 46.23 or `hbs_shell.md` 46.15 sti
 - Request 2 (fixture defect, accepted): `src/fixtures/cases.rs`, case "paste: LF in the clipboard into a CRLF row": the inserted text ends at byte 8, so the expected selection and the selection of the request are `c(8)`, not `c(9)`. Changed in the same fix round; its scope names the file.
 - Request 3: the ten readings are accepted. Reading 10 is a caller duty: while a find field has focus, an application binding on one of the bar's keys outside the protected set runs before the bar. Stage 1 has no such binding; the lead's document package writes the duty into `hbs_ui.md` 46.6.
 - Request 4: the `constructed` wording (rows painted in the frame) and the 46.2 skeleton table go into the lead's document package.
+
+## 11. Answers to the requests of S1-G3 (2026-11-20)
+
+- 1: in stage 1 a failed save reports the error of the step that failed. If removing the temporary file fails too, that second cause is not on the surface; the temporary file name (`.hbs-save-<process>-<n>.tmp`) makes a leftover recognisable. Contract 27 decides whether `SaveError` carries it. Gap recorded on the board.
+- 2: the order of two open errors (size first, so `TooLarge`) goes into `hbs_workspace.md` 4 and 10.10 in the lead's document package.
+- 3: the service emits events and does not call `notify`. Whether views observe it with `cx.observe` is for contract 27 (stage 2).
+- The untested branch (a write failure after the temporary file exists) is accepted for stage 1; no test means can make it without a full disk.
