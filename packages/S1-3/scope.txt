@@ -1,0 +1,6 @@
+# S1-3 hbs_rpc implementation
+base b1c98611c74f501f4da5f50f3f5f09b7ba33e7ee
+path crates/hbs_rpc/src/**
+path crates/hbs_rpc/tests/**
+crate hbs_simhost
+crate hbs_cli
