@@ -8,3 +8,5 @@ path crates/hbs_ui/tests/editor/**
 path crates/hbs_ui/examples/gallery/editor.rs
 path crates/hbs_ui/NOTICE.md
 crate hbs_shell
+path crates/hbs_ui/tests/surface/editor.rs
+path crates/hbs_ui/src/fixtures/cases.rs

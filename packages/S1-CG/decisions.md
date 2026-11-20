@@ -128,3 +128,10 @@ These are final for stage 1. Where `hbs_ui.md` 46.23 or `hbs_shell.md` 46.15 sti
 - Item 11 and the readings above go into `hbs_ui.md` in the lead's document package.
 - Request 1: the lead adds the reported NOTICE lines after S1-G1a is merged (S1-G1a owns `NOTICE.md`).
 - Request 3: the gallery's `Ctrl+W` on the tabs page (a key listener, gallery only) is accepted like `ctrl-alt-p`.
+
+## 10. Answers to the requests of S1-G1a (2026-11-20)
+
+- Request 1 (contract defect, accepted): `tests/surface/editor.rs`, test `a_new_editor_is_idle_at_generation_zero_with_the_caret_at_the_first_offset`, asserts an empty frame and no caret bounds after `Harness::new`, which draws a frame. No correct widget passes it. S1-G1a's fix round changes those two assertions so that they hold for a correct widget; "no candidate bounds before the first paint" stays tested (plan 1.3, IME group). This is a contract change carried by that fix round; its scope names the file.
+- Request 2 (fixture defect, accepted): `src/fixtures/cases.rs`, case "paste: LF in the clipboard into a CRLF row": the inserted text ends at byte 8, so the expected selection and the selection of the request are `c(8)`, not `c(9)`. Changed in the same fix round; its scope names the file.
+- Request 3: the ten readings are accepted. Reading 10 is a caller duty: while a find field has focus, an application binding on one of the bar's keys outside the protected set runs before the bar. Stage 1 has no such binding; the lead's document package writes the duty into `hbs_ui.md` 46.6.
+- Request 4: the `constructed` wording (rows painted in the frame) and the 46.2 skeleton table go into the lead's document package.
