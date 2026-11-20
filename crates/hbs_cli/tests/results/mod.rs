@@ -1,25 +1,31 @@
 //! What `run` does after the inputs are checked, for runs that start no simulator (a plan with
 //! no test, a simulator that cannot be launched): the exit code is the fold of the record even
 //! when the output cannot be written (`hbs_cli.md` 6.2, 13, 1), a profile without a model says
-//! so first (7.1), an `out` the store cannot make is a store error (8.3), and a launch that
-//! fails is the fault `launch_failed` with its reason (6.4, 8.5).
+//! so first (7.1), an `out` the store cannot make is a store error (8.3), a launch that fails
+//! is the fault `launch_failed` with its reason (6.4, 8.5), and the header holds the inputs'
+//! paths as given, the version received and the run's names (6.3, 13 12).
 //!
 //! The slips these catch: an exit code that is not the record's when stdout fails, a record left
-//! incomplete by that failure, the model line missing or after other lines, and a store error
-//! that claims a run folder.
+//! incomplete by that failure, the model line missing or after other lines, a store error that
+//! claims a run folder, an input path made absolute, normalized or taken from elsewhere, a
+//! version other than the one `run` received, and a run id or start time out of form.
 
 use std::fs;
 use std::io::{self, Write};
+use std::path::Path;
 
 use hbs_cli::CliError;
 use hbs_record::fixtures::{TEXT_RUN_NOTHING, TEXT_RUN_PASS};
-use hbs_record::{EventBody, ExitCode, FaultKind, InputKind};
+use hbs_record::{EventBody, ExitCode, FaultKind, InputKind, Tool};
 use hbs_run_store::StoreError;
 use hbs_wire::record::{decode_line, mask_header};
 
 use crate::load::Case;
 use crate::scenarios::real::header;
-use crate::support::{assert_record, lines_of, record_lines, request, run_folder};
+use crate::support::{
+    assert_record, assert_run_names, input_paths, lines_of, record_lines, request, run_folder,
+    text_of,
+};
 
 /// An output that takes nothing.
 struct Broken;
@@ -185,5 +191,55 @@ fn a_simulator_that_cannot_be_launched_is_launch_failed() {
         )),
         "{err}"
     );
+    case.remove();
+}
+
+#[test]
+fn the_header_holds_the_inputs_as_given_the_version_received_and_the_run_names() {
+    let case = Case::new("cli-results-header");
+    // Paths as a request may give them: with a `.` segment, which neither the store nor the
+    // record may take away.
+    let given = case.project.join(".");
+    let test = given.join("tests").join("nothing.hbt");
+    let dut = given.join("duts").join("board_a.dut.toml");
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+    let result = hbs_cli::run(
+        &request(&test, &dut, &case.out),
+        &case.install,
+        &hbs_cli::HostLimits::PRODUCT,
+        "9.8.7-test",
+        &mut out,
+        &mut err,
+    );
+    assert_eq!(result, Ok(ExitCode::NothingRan));
+    let folder = run_folder(&case.out);
+    let header = header(&folder);
+    assert_eq!(
+        header.tool,
+        Tool {
+            name: "hbs".to_owned(),
+            version: "9.8.7-test".to_owned(),
+        }
+    );
+    // The model: the profile's folder as given and the profile's `sim` text
+    // (`resolve_sibling`); the type: the install layout beside `hbs.exe` (`Install`).
+    let model = format!(r"{}\board_a.sim.toml", text_of(&given.join("duts")));
+    let types = Path::new(&case.root)
+        .join("설치 폴더")
+        .join("packs")
+        .join("std")
+        .join("types")
+        .join("supply.type.toml");
+    assert_eq!(
+        input_paths(&header),
+        [
+            (InputKind::Test, text_of(&test)),
+            (InputKind::Dut, text_of(&dut)),
+            (InputKind::Sim, model),
+            (InputKind::Type, text_of(&types)),
+        ]
+    );
+    assert_run_names(&header, &folder);
     case.remove();
 }

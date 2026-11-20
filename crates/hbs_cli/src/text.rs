@@ -317,6 +317,14 @@ pub(crate) fn closing_no_answer(sim_reply: Duration) -> String {
     format!("hbs: 끝내는 요청에 {} 안에 답이 없다", millis(sim_reply))
 }
 
+/// A request that ends the session refused before it was written, or the connection ended
+/// before its reply: `<까닭>` of the end reason. The record already holds the end of the run,
+/// so this is no fault line (the lead's decision on F4 of the review of S1-15; the row is for
+/// the table of 8.5).
+pub(crate) fn closing_lost(reason: &str) -> String {
+    format!("hbs: 시뮬레이터를 끝내는 중에 연결을 잃었다: {reason}")
+}
+
 /// A message the simulator sent on its own: the first [`MESSAGE_SHOWN`] bytes of its text,
 /// read as UTF-8.
 pub(crate) fn message_received(raw: &str) -> String {
@@ -675,6 +683,10 @@ mod tests {
         assert_eq!(
             closing_no_answer(reply),
             "hbs: 끝내는 요청에 10000 ms 안에 답이 없다"
+        );
+        assert_eq!(
+            closing_lost("출력이 닫혔다"),
+            "hbs: 시뮬레이터를 끝내는 중에 연결을 잃었다: 출력이 닫혔다"
         );
         assert_eq!(
             line_unread("decode JSON-RPC: InvalidJson: expected value"),

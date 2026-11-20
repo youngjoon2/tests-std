@@ -3,29 +3,36 @@
 //! space, the project's files copied into another such folder, the run folder in a third.
 //!
 //! Each case holds: the exit code (0, 1, 1, 2, 2, 3, 0), the record against the reference
-//! record byte for byte after `mask_header`, the stdout lines against `hbs_cli.md` 10 byte for
-//! byte with the folder line last, the stderr lines of `hbs_cli.md` 10, and the digests the
-//! command line computed against `fixtures/s1/digests/runs.txt` and the texts it names (S1-7
-//! request 1, decision 16 of package S1-C).
+//! record byte for byte after `mask_header`, the four members `mask_header` hides (the inputs'
+//! paths as given, the version of the `hbs.exe` that ran, the run id and start time in their
+//! forms), the stdout lines against `hbs_cli.md` 10 byte for byte with the folder line last, the
+//! stderr lines of `hbs_cli.md` 10, and the digests the command line computed against
+//! `fixtures/s1/digests/runs.txt` and the texts it names (S1-7 request 1, decision 16 of package
+//! S1-C). The test file and the profile are given relative to the working folder and not
+//! normalized (a `.` segment), as a user may give them.
 //!
 //! The slips these catch: any byte of a record line the host writes or passes on (the header,
-//! the inputs and their order, a fault, the tail), a step of the session the simulator answers
-//! differently, a result line or exit code that is not the fold of the record, a diagnostic or
-//! host message missing from stderr, and an input digest other than the documented one.
+//! the inputs and their order, a fault, the tail), an input path other than the one given (made
+//! absolute or normalized, the model's not by `resolve_sibling`, the type's not by the install
+//! layout), another version than the one of the build, a run id or start time out of form or
+//! not naming the folder, a step of the session the simulator answers differently, a result line
+//! or exit code that is not the fold of the record, a diagnostic or host message missing from
+//! stderr, and an input digest other than the documented one.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use hbs_record::fixtures::TEXT_DIGESTS_RUNS;
-use hbs_record::{Event, EventBody, Header, InputKind};
+use hbs_record::{Event, EventBody, Header, InputKind, Tool};
 use hbs_schema::Digest;
 use hbs_testkit::run_bounded;
 use hbs_wire::record::decode_line;
 
 use super::{Scenario, scenario};
 use crate::support::{
-    PROGRAM, Simulator, arguments, assert_record, case_folder, in_repository, install, lines_of,
-    project, record_lines, result_lines, run_folder, supervised,
+    PROGRAM, Simulator, arguments, assert_record, assert_run_names, case_folder, in_repository,
+    input_paths, install, lines_of, project, record_lines, result_lines, run_folder, supervised,
+    text_of,
 };
 
 /// One scenario as `hbs.exe` ran it.
@@ -36,7 +43,9 @@ pub struct Ran {
     /// The install folder.
     pub install: PathBuf,
     pub out: PathBuf,
+    /// The test file and the profile as they were given.
     pub test: PathBuf,
+    pub dut: PathBuf,
     pub folder: PathBuf,
 }
 
@@ -45,12 +54,14 @@ pub fn run_scenario(scenario: &Scenario, simulator: Simulator<'_>) -> Ran {
     let case = case_folder();
     let folder = case.join("설치 폴더");
     let hbs = install(&folder, simulator);
-    let project = project(&case.join("프로젝트 폴더"));
+    project(&case.join("프로젝트 폴더"));
     let out = case.join("기록 폴더");
-    let test = project
+    // Relative to the working folder of `hbs.exe` (the case folder), with a `.` segment.
+    let given = Path::new("프로젝트 폴더").join(".");
+    let test = given
         .join("tests")
         .join(format!("{}.hbt", scenario.test_file));
-    let dut = project
+    let dut = given
         .join("duts")
         .join(format!("{}.dut.toml", scenario.dut));
     let ran = run_bounded(&hbs, &arguments(&test, &dut, &out), &case, b"", PROGRAM);
@@ -62,6 +73,7 @@ pub fn run_scenario(scenario: &Scenario, simulator: Simulator<'_>) -> Ran {
         folder: run_folder(&out),
         out,
         test,
+        dut,
     }
 }
 
@@ -139,11 +151,51 @@ fn assert_digests(id: &str, header: &Header) {
     assert_eq!(run_text, inputs, "{id}: run_{id}.txt");
 }
 
+/// The members of the header that the reference record masks (`hbs_wire.md` 8, `hbs_cli.md`
+/// 6.3, 13 12): the inputs' paths as the request gave them (the model's by `resolve_sibling`:
+/// the profile's folder as given and its `sim` text; the type's by the install layout beside
+/// `hbs.exe`), the version of this build, and the run id and start time in their forms.
+fn assert_unmasked_header(scenario: &Scenario, ran: &Ran) {
+    let header = header(&ran.folder);
+    let id = scenario.id;
+    let model = format!(
+        r"{}\{}.sim.toml",
+        text_of(ran.dut.parent().unwrap()),
+        scenario.dut
+    );
+    let types = ran
+        .install
+        .join("packs")
+        .join("std")
+        .join("types")
+        .join("supply.type.toml");
+    assert_eq!(
+        input_paths(&header),
+        [
+            (InputKind::Test, text_of(&ran.test)),
+            (InputKind::Dut, text_of(&ran.dut)),
+            (InputKind::Sim, model),
+            (InputKind::Type, text_of(&types)),
+        ],
+        "{id}: the inputs' paths"
+    );
+    assert_eq!(
+        header.tool,
+        Tool {
+            name: "hbs".to_owned(),
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+        },
+        "{id}: the tool"
+    );
+    assert_run_names(&header, &ran.folder);
+}
+
 /// Everything `hbs_cli.md` 16 asks of one scenario run.
 pub fn assert_scenario(scenario: &Scenario, ran: &Ran) {
     let id = scenario.id;
     assert_eq!(ran.code, Some(scenario.exit as i64), "{id}: exit code");
     assert_record(&ran.folder, scenario.record, id);
+    assert_unmasked_header(scenario, ran);
     assert_eq!(
         ran.stdout,
         result_lines(scenario.lines, &ran.folder),

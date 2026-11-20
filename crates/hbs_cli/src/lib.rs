@@ -16,6 +16,8 @@ mod limits;
 mod link;
 mod load;
 mod output;
+#[cfg(test)]
+mod peer;
 mod reply;
 mod run;
 mod session;

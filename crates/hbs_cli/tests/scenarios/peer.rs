@@ -10,22 +10,31 @@
 //! - The stall test (TS-14): the peer of `sim_lost` holds instead of ending; with a short
 //!   `sim_reply`, `run` records the port as lost for the actual reason, `deadline`, and sends
 //!   nothing after.
+//! - The session's ends that a script can cause (`hbs_cli.md` 5, 6.5, 6.6, 8.5): a greeting
+//!   that does not come within the limit, a greeting whose fault cannot be stored, a peer that
+//!   ends after the greeting, and the replies to the requests that end the session.
 //!
 //! The slips these catch: a request byte (member order, an argument's spelling, the call serial,
 //! a lane's message), a request sent twice or after the end, an argument of the simulator, a
-//! reply the host maps to another result, and a reason of the lost port that did not happen.
+//! reply the host maps to another result, a reason of the lost port that did not happen, a
+//! greeting's limit taken for another fault, a request sent after a failed greeting or after a
+//! request that went unanswered, the reason of a refused request other than the connection's
+//! end, a fault line for a request that ends the session, and a reply to such a request left
+//! unsaid or changing the record.
 
 use std::fs;
-use std::path::Path;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use hbs_bench::fixtures::{
     digest_dut_board_a, digest_dut_board_a_foreign, digest_sim_board_a, digest_sim_board_a_foreign,
 };
 use hbs_catalog::fixtures::digest_supply_v1;
-use hbs_cli::{HostLimits, Install, run};
+use hbs_cli::{CliError, HostLimits, Install, run};
 use hbs_record::fixtures::{TEXT_RUN_SIM_LOST, events_sim_lost};
 use hbs_record::{EventBody, ExitCode, FaultEvent, FaultKind, LineOutcome};
+use hbs_run_store::StoreError;
 use hbs_schema::{Detail, Digest};
 use hbs_testkit::peer::journal_path;
 use hbs_wire::device::mask_transcript_line;
@@ -257,6 +266,70 @@ fn script_lines(transcript: &str) -> Vec<String> {
     transcript.lines().map(|line| format!("{line}\n")).collect()
 }
 
+/// A run of `pass.hbt` on `board_a` against the peer, as `run` left it.
+struct Session {
+    result: Result<ExitCode, CliError>,
+    folder: PathBuf,
+    stdout: Vec<u8>,
+    /// The requests the peer received, masked.
+    received: Vec<String>,
+    /// Where the peer stands as `hbs-sim.exe`.
+    sim_host: PathBuf,
+}
+
+/// The `out` of the runs against the peer, in the worker's case folder.
+fn out_folder() -> PathBuf {
+    case_folder().join("기록 폴더")
+}
+
+/// Runs `pass.hbt` on `board_a` against the peer with `script`, with `limits` and the error
+/// stream `err`, in the worker's case folder.
+fn session(script: &str, limits: &HostLimits, err: &mut dyn Write) -> Session {
+    let case = case_folder();
+    let installed = case.join("설치 폴더");
+    install(&installed, Simulator::Peer(script));
+    let project = project(&case.join("프로젝트 폴더"));
+    let out = out_folder();
+    let request = request(
+        &project.join("tests").join("pass.hbt"),
+        &project.join("duts").join("board_a.dut.toml"),
+        &out,
+    );
+    let mut stdout = Vec::new();
+    let result = run(
+        &request,
+        &Install::beside(&installed.join("hbs.exe")),
+        limits,
+        "0.0.0",
+        &mut stdout,
+        err,
+    );
+    let arguments = simulator_arguments(&out, digest_dut_board_a(), digest_sim_board_a());
+    let (given, received) = journal(&installed, arguments.len());
+    assert_eq!(given, arguments);
+    Session {
+        result,
+        folder: run_folder(&out),
+        stdout,
+        received,
+        sim_host: installed.join("hbs-sim.exe"),
+    }
+}
+
+/// The record's lines after its header; the header is the one of every run of `pass.hbt` on
+/// `board_a`.
+fn events_after_header(folder: &Path) -> Vec<EventBody> {
+    let lines = record_lines(folder);
+    assert_eq!(
+        mask_header(&lines[0]).unwrap(),
+        super::scenario("pass").record.lines().next().unwrap()
+    );
+    lines[1..]
+        .iter()
+        .map(|line| decode_line(line).unwrap().value.body)
+        .collect()
+}
+
 /// A run of `pass.hbt` against the peer.
 struct Against {
     result: Result<ExitCode, hbs_cli::CliError>,
@@ -268,53 +341,55 @@ struct Against {
     said: Vec<String>,
     /// The requests the peer received, masked.
     received: Vec<String>,
+    /// Where the peer stands as `hbs-sim.exe`.
+    sim_host: PathBuf,
 }
 
-/// Runs `pass.hbt` on `board_a` against the peer with `script`, in the worker's case folder.
-fn run_pass_against(script: &str) -> Against {
-    let case = case_folder();
-    let installed = case.join("설치 폴더");
-    install(&installed, Simulator::Peer(script));
-    let project = project(&case.join("프로젝트 폴더"));
-    let out = case.join("기록 폴더");
-    let request = request(
-        &project.join("tests").join("pass.hbt"),
-        &project.join("duts").join("board_a.dut.toml"),
-        &out,
-    );
-    let mut stdout = Vec::new();
+/// Runs `pass.hbt` on `board_a` against the peer with `script` and `limits`, in the worker's
+/// case folder; the run reached its result lines.
+fn run_pass_with(script: &str, limits: &HostLimits) -> Against {
     let mut stderr = Vec::new();
-    let result = run(
-        &request,
-        &Install::beside(&installed.join("hbs.exe")),
-        &HostLimits::PRODUCT,
-        "0.0.0",
-        &mut stdout,
-        &mut stderr,
-    );
-    let folder = run_folder(&out);
-    let lines = record_lines(&folder);
-    // The header is the one of every run of `pass.hbt` on `board_a`.
-    assert_eq!(
-        mask_header(&lines[0]).unwrap(),
-        super::scenario("pass").record.lines().next().unwrap()
-    );
-    let events = lines[1..]
-        .iter()
-        .map(|line| decode_line(line).unwrap().value.body)
-        .collect();
-    let arguments = simulator_arguments(&out, digest_dut_board_a(), digest_sim_board_a());
-    let (given, received) = journal(&installed, arguments.len());
-    assert_eq!(given, arguments);
-    let mut shown = lines_of(&stdout);
-    assert_eq!(shown.pop(), Some(format!("기록: {}", folder.display())));
+    let ran = session(script, limits, &mut stderr);
+    let mut shown = lines_of(&ran.stdout);
+    assert_eq!(shown.pop(), Some(format!("기록: {}", ran.folder.display())));
     Against {
-        result,
-        events,
+        result: ran.result,
+        events: events_after_header(&ran.folder),
         shown,
         said: lines_of(&stderr),
-        received,
+        received: ran.received,
+        sim_host: ran.sim_host,
     }
+}
+
+/// Runs `pass.hbt` on `board_a` against the peer with `script`, with the product's limits.
+fn run_pass_against(script: &str) -> Against {
+    run_pass_with(script, &HostLimits::PRODUCT)
+}
+
+/// Limits short enough that a stall ends the run within the test, long enough that launching
+/// and answering the peer stay well inside them.
+const SHORT: HostLimits = HostLimits {
+    sim_reply: Duration::from_secs(2),
+    reap: Duration::from_secs(10),
+};
+
+/// The lines of the error stream that are the host's (`hbs:`), without the diagnostics.
+fn host_lines(said: &[String]) -> Vec<String> {
+    said.iter()
+        .filter(|line| line.starts_with("hbs: "))
+        .cloned()
+        .collect()
+}
+
+/// The events of the reference record of `pass` after its header.
+fn pass_events() -> Vec<EventBody> {
+    super::scenario("pass")
+        .record
+        .lines()
+        .skip(1)
+        .map(|line| decode_line(line).unwrap().value.body)
+        .collect()
 }
 
 #[test]
@@ -336,6 +411,7 @@ fn a_greeting_with_another_registry_digest_is_handshake_failed_and_nothing_follo
         shown,
         said,
         received,
+        ..
     } = run_pass_against(&lines.concat());
     assert_eq!(result, Ok(ExitCode::Errored));
     assert_eq!(
@@ -387,6 +463,7 @@ fn a_device_opened_with_two_channels_is_open_failed_and_the_session_is_shut_down
         shown,
         said,
         received,
+        ..
     } = run_pass_against(&lines.concat());
     assert_eq!(result, Ok(ExitCode::Errored));
     // The reply's `result` member as received: what a record keeps of a reply not understood.
@@ -427,4 +504,338 @@ fn a_device_opened_with_two_channels_is_open_failed_and_the_session_is_shut_down
             .to_owned(),
     );
     assert_eq!(received, expected);
+}
+
+#[test]
+fn a_greeting_that_does_not_come_within_the_limit_is_launch_failed_and_nothing_follows() {
+    if supervised(
+        "scenarios::peer::a_greeting_that_does_not_come_within_the_limit_is_launch_failed_and_nothing_follows",
+    ) {
+        return;
+    }
+    // The peer holds from its start: it reads the greeting and answers nothing.
+    let Against {
+        result,
+        events,
+        shown,
+        said,
+        received,
+        sim_host,
+    } = run_pass_with("hbs-transcript 1\n! hold\n", &SHORT);
+    assert_eq!(result, Ok(ExitCode::Errored));
+    assert_eq!(
+        events,
+        [
+            EventBody::Fault(FaultEvent {
+                kind: FaultKind::LaunchFailed,
+                detail: Some(Detail {
+                    kind: "deadline".to_owned(),
+                    text: None,
+                }),
+                at: None,
+                clock: None,
+            }),
+            EventBody::Tail,
+        ]
+    );
+    assert!(shown.is_empty(), "{shown:?}");
+    assert_eq!(
+        host_lines(&said),
+        [format!(
+            "hbs: 시뮬레이터를 띄우지 못했다: {}: 2000 ms 안에 답이 없다",
+            sim_host.display()
+        )]
+    );
+    // Nothing follows the greeting that went unanswered: no shutdown.
+    assert_eq!(received, requests(PASS)[..1]);
+}
+
+/// An error stream that, once `trigger` was said, holds an exclusive lock on the record of the
+/// run folder in `out`: the store's next line cannot be written. A store failure at the moment
+/// the test wants.
+struct LockOn {
+    trigger: &'static str,
+    out: PathBuf,
+    said: Vec<u8>,
+    lock: Option<fs::File>,
+}
+
+impl Write for LockOn {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.said.extend_from_slice(bytes);
+        if self.lock.is_none() && String::from_utf8_lossy(&self.said).contains(self.trigger) {
+            let record = fs::File::open(run_folder(&self.out).join("run.jsonl")).unwrap();
+            record.lock().unwrap();
+            self.lock = Some(record);
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Runs `pass.hbt` against the peer with `script` and `limits`; the fault of the failed
+/// greeting, said first as `trigger`, cannot be stored. The run stops with that store error,
+/// its record incomplete, and nothing is sent after the greeting (`hbs_cli.md` 6.6 3).
+fn a_failed_greeting_whose_fault_cannot_be_stored(
+    script: &str,
+    limits: &HostLimits,
+    trigger: &'static str,
+) {
+    let mut err = LockOn {
+        trigger,
+        out: out_folder(),
+        said: Vec::new(),
+        lock: None,
+    };
+    let ran = session(script, limits, &mut err);
+    let LockOn { said, lock, .. } = err;
+    drop(lock);
+    let record = ran.folder.join("run.jsonl");
+    let Err(CliError::Store(StoreError::Write { path, detail })) = &ran.result else {
+        panic!("{:?}", ran.result);
+    };
+    assert_eq!(path, &record);
+    assert_eq!(
+        ran.result.as_ref().unwrap_err().exit_code(),
+        ExitCode::Unconfirmed
+    );
+    assert!(ran.stdout.is_empty());
+    let said = host_lines(&lines_of(&said));
+    assert_eq!(said.len(), 3, "{said:?}");
+    assert!(said[0].starts_with(trigger), "{said:?}");
+    assert_eq!(
+        said[1..],
+        [
+            format!("hbs: {}: 쓰지 못했다: {detail}", record.display()),
+            format!("hbs: 기록이 미완이다: {}", ran.folder.display()),
+        ]
+    );
+    // The record holds the header and nothing more: it is incomplete.
+    assert!(events_after_header(&ran.folder).is_empty());
+    assert_eq!(ran.received, requests(PASS)[..1]);
+}
+
+#[test]
+fn a_greeting_with_another_digest_whose_fault_cannot_be_stored_sends_nothing_after() {
+    if supervised(
+        "scenarios::peer::a_greeting_with_another_digest_whose_fault_cannot_be_stored_sends_nothing_after",
+    ) {
+        return;
+    }
+    let cited = "a60433e3347ce4fee2059f929633e67f12cc5e14430a53bc8d89d44357e2901f";
+    let mut lines = script_lines(PASS);
+    lines.truncate(3);
+    lines[2] = lines[2].replace(cited, &"1".repeat(64));
+    a_failed_greeting_whose_fault_cannot_be_stored(
+        &lines.concat(),
+        &HostLimits::PRODUCT,
+        "hbs: 시뮬레이터와 첫 요청이 맞지 않았다: ",
+    );
+}
+
+#[test]
+fn a_greeting_that_does_not_come_and_whose_fault_cannot_be_stored_sends_nothing_after() {
+    if supervised(
+        "scenarios::peer::a_greeting_that_does_not_come_and_whose_fault_cannot_be_stored_sends_nothing_after",
+    ) {
+        return;
+    }
+    a_failed_greeting_whose_fault_cannot_be_stored(
+        "hbs-transcript 1\n! hold\n",
+        &SHORT,
+        "hbs: 시뮬레이터를 띄우지 못했다: ",
+    );
+}
+
+#[test]
+fn a_peer_that_ends_after_the_greeting_is_open_failed_and_ending_says_the_connection_is_lost() {
+    if supervised(
+        "scenarios::peer::a_peer_that_ends_after_the_greeting_is_open_failed_and_ending_says_the_connection_is_lost",
+    ) {
+        return;
+    }
+    let mut lines = script_lines(PASS);
+    lines.truncate(3);
+    lines.push("! exit 1\n".to_owned());
+    let Against {
+        result,
+        events,
+        shown,
+        said,
+        received,
+        ..
+    } = run_pass_against(&lines.concat());
+    assert_eq!(result, Ok(ExitCode::Errored));
+    let [EventBody::Fault(fault), EventBody::Tail] = events.as_slice() else {
+        panic!("{events:?}");
+    };
+    assert_eq!(fault.kind, FaultKind::OpenFailed);
+    assert_eq!((fault.at, fault.clock), (None, None));
+    // The connection's actual end: the peer's output closed, or the open met its closed input
+    // first (`hbs_record.md` 5.4).
+    let detail = fault.detail.clone().unwrap();
+    let reason = match (detail.kind.as_str(), detail.text) {
+        ("stdout_closed", None) => "출력이 닫혔다".to_owned(),
+        ("pipe_write_failed", Some(text)) => format!("입력에 쓰지 못했다: {text}"),
+        (kind, text) => panic!("not an end of this connection: {kind} {text:?}"),
+    };
+    assert!(shown.is_empty(), "{shown:?}");
+    // After `open_failed` the session is shut down; that request is refused, for the
+    // connection's end, and said as a request that ends the session: the record holds no
+    // `port_lost`.
+    assert_eq!(
+        host_lines(&said),
+        [
+            format!("hbs: 역할 main의 장비를 열지 못했다: {reason}"),
+            format!("hbs: 시뮬레이터를 끝내는 중에 연결을 잃었다: {reason}"),
+        ]
+    );
+    assert_eq!(received, requests(PASS)[..1]);
+}
+
+/// The position of the line of `lines` that starts with `prefix` (`> ` or `< `) and names the
+/// request `rpc:<id>`: there is one.
+fn line_of(lines: &[String], prefix: &str, id: u32) -> usize {
+    let quoted = format!("\"rpc:{id}\"");
+    let found: Vec<usize> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line.starts_with(prefix) && line.contains(&quoted))
+        .map(|(at, _)| at)
+        .collect();
+    let [at] = found.as_slice() else {
+        panic!("{prefix}{quoted}: {found:?}");
+    };
+    *at
+}
+
+/// The reply line of `variants.lines` that refuses with a detail, as the reply to `rpc:<id>`.
+/// The wire's member names are written only in `hbs_wire` and the transcripts (design 11,
+/// rule 5), so the replies of these tests are made from transcript lines.
+fn refusal_to(id: u32) -> String {
+    const VARIANTS: &str = include_str!("../../../../fixtures/s1/transcripts/variants.lines");
+    let refusal = VARIANTS
+        .lines()
+        .find(|line| line.starts_with("< ") && line.contains("no member select"))
+        .unwrap();
+    assert_eq!(refusal.matches("\"rpc:5\"").count(), 1, "{refusal}");
+    format!(
+        "{}\n",
+        refusal.replace("\"rpc:5\"", &format!("\"rpc:{id}\""))
+    )
+}
+
+#[test]
+fn the_replies_to_the_requests_that_end_the_session_are_said_and_change_nothing() {
+    if supervised(
+        "scenarios::peer::the_replies_to_the_requests_that_end_the_session_are_said_and_change_nothing",
+    ) {
+        return;
+    }
+    // `device.close` is refused; `shutdown` answers with a result that is no object.
+    let mut lines = script_lines(PASS);
+    let close = line_of(&lines, "< ", 37);
+    lines[close] = refusal_to(37);
+    let shutdown = line_of(&lines, "< ", 38);
+    assert_eq!(lines[shutdown].matches("{}").count(), 1);
+    lines[shutdown] = lines[shutdown].replace("{}", "[]");
+    let Against {
+        result,
+        events,
+        shown,
+        said,
+        received,
+        ..
+    } = run_pass_against(&lines.concat());
+    assert_eq!(result, Ok(ExitCode::Clean));
+    assert_eq!(events, pass_events());
+    assert_eq!(shown, super::scenario("pass").lines);
+    assert_eq!(
+        host_lines(&said),
+        [
+            "hbs: 끝내는 요청에 오류 답: unsupported no member select",
+            "hbs: 끝내는 요청에 알아듣지 못한 답: []",
+        ]
+    );
+    // An error reply to `device.close` is a reply: `shutdown` follows.
+    assert_eq!(received, requests(PASS));
+}
+
+#[test]
+fn a_request_that_ends_the_session_and_gets_no_reply_is_said_and_nothing_follows() {
+    if supervised(
+        "scenarios::peer::a_request_that_ends_the_session_and_gets_no_reply_is_said_and_nothing_follows",
+    ) {
+        return;
+    }
+    // The peer reads `device.close` and holds.
+    let mut lines = script_lines(PASS);
+    let close = line_of(&lines, "> ", 37);
+    lines.truncate(close + 1);
+    lines.push("! hold\n".to_owned());
+    let Against {
+        result,
+        events,
+        shown,
+        said,
+        received,
+        ..
+    } = run_pass_with(&lines.concat(), &SHORT);
+    assert_eq!(result, Ok(ExitCode::Clean));
+    assert_eq!(events, pass_events());
+    assert_eq!(shown, super::scenario("pass").lines);
+    assert_eq!(
+        host_lines(&said),
+        ["hbs: 끝내는 요청에 2000 ms 안에 답이 없다"]
+    );
+    // No `shutdown` after the request that went unanswered.
+    let all = requests(PASS);
+    assert_eq!(received, all[..all.len() - 1]);
+}
+
+#[test]
+fn an_open_that_gets_no_reply_is_open_failed_and_nothing_follows() {
+    if supervised("scenarios::peer::an_open_that_gets_no_reply_is_open_failed_and_nothing_follows")
+    {
+        return;
+    }
+    // The peer answers the greeting, reads `device.open` and holds.
+    let mut lines = script_lines(PASS);
+    lines.truncate(4);
+    lines.push("! hold\n".to_owned());
+    let Against {
+        result,
+        events,
+        shown,
+        said,
+        received,
+        ..
+    } = run_pass_with(&lines.concat(), &SHORT);
+    assert_eq!(result, Ok(ExitCode::Errored));
+    assert_eq!(
+        events,
+        [
+            EventBody::Fault(FaultEvent {
+                kind: FaultKind::OpenFailed,
+                detail: Some(Detail {
+                    kind: "deadline".to_owned(),
+                    text: None,
+                }),
+                at: None,
+                clock: None,
+            }),
+            EventBody::Tail,
+        ]
+    );
+    assert!(shown.is_empty(), "{shown:?}");
+    assert_eq!(
+        host_lines(&said),
+        ["hbs: 역할 main의 장비를 열지 못했다: 2000 ms 안에 답이 없다"]
+    );
+    // The open stays outstanding and nothing more is written: no `shutdown` (the peer journals
+    // what it reads while it holds).
+    assert_eq!(received, requests(PASS)[..2]);
 }

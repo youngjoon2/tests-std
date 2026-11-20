@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use hbs_cli::{InputRef, RunRequest};
 use hbs_engine::RunTarget;
+use hbs_record::{Header, InputKind};
 use hbs_testkit::{Limits, Role, supervise};
 use hbs_wire::record::mask_header;
 
@@ -180,6 +181,43 @@ pub fn assert_record(folder: &Path, reference: &str, context: &str) {
     for (index, (line, reference)) in written.iter().zip(&expected).enumerate().skip(1) {
         assert_eq!(line, reference, "{context}: record line {}", index + 1);
     }
+}
+
+/// The run id and the start time of `header` have their forms (`hbs_cli.md` 6.1, 7): the first
+/// id of an `out` that held no run, 8 hex digits; a UTC time `YYYYMMDDThhmmssZ` that can be; and
+/// the two name the run folder `<started_utc>-<run>`.
+pub fn assert_run_names(header: &Header, folder: &Path) {
+    assert_eq!(header.run, "00000001");
+    let utc = header.started_utc.as_str();
+    let shape: String = utc
+        .chars()
+        .map(|c| if c.is_ascii_digit() { '9' } else { c })
+        .collect();
+    assert_eq!(shape, "99999999T999999Z", "started_utc {utc}");
+    let number = |from: usize, to: usize| utc[from..to].parse::<u32>().unwrap();
+    assert!((1..=12).contains(&number(4, 6)), "the month of {utc}");
+    assert!((1..=31).contains(&number(6, 8)), "the day of {utc}");
+    assert!(number(9, 11) < 24, "the hour of {utc}");
+    assert!(number(11, 13) < 60, "the minute of {utc}");
+    assert!(number(13, 15) < 60, "the second of {utc}");
+    assert_eq!(
+        folder.file_name().and_then(|name| name.to_str()),
+        Some(format!("{utc}-{}", header.run).as_str())
+    );
+}
+
+/// The kind and the path of each input of `header`, in order.
+pub fn input_paths(header: &Header) -> Vec<(InputKind, String)> {
+    header
+        .inputs
+        .iter()
+        .map(|input| (input.kind, input.path.clone()))
+        .collect()
+}
+
+/// A path's text, as a test wrote it.
+pub fn text_of(path: &Path) -> String {
+    path.to_str().unwrap().to_owned()
 }
 
 /// The lines of a stream's bytes, without their line ends. Every line ends with LF.

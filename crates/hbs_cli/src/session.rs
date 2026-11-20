@@ -134,8 +134,11 @@ impl Host<'_, '_> {
         true
     }
 
-    /// The reply of a request whose answer is not recorded; without one, why is said (the
-    /// limit passed, or the connection is gone) and there is none.
+    /// The reply of a request that ends the session, whose answer is not recorded; without
+    /// one, why is said and there is none: the limit passed, or the request was refused before
+    /// it was written or the connection ended before the reply. The record already holds its
+    /// end, so the second case is the line of ending, not a fault line (`hbs_cli.md` 6.6, the
+    /// lead's decision on F4 of the review of S1-15).
     fn replied(&mut self, answer: Answer) -> Option<Message> {
         match answer {
             Answer::Reply(message) => Some(message),
@@ -146,7 +149,7 @@ impl Host<'_, '_> {
             Answer::NotWritten(why) | Answer::Lost(why) => {
                 say(
                     self.err,
-                    &text::port_lost(&why.reason(self.limits.sim_reply)),
+                    &text::closing_lost(&why.reason(self.limits.sim_reply)),
                 );
                 None
             }
@@ -154,8 +157,12 @@ impl Host<'_, '_> {
     }
 
     /// `device.close` for every opened role in the order they were opened, then `shutdown`,
-    /// as long as each got a reply.
+    /// as long as each got a reply. Nothing when a request already went unanswered within the
+    /// limit ([`Link::stalled`]).
     fn close_all(&mut self, link: &mut Link) {
+        if link.stalled() {
+            return;
+        }
         let roles: Vec<Name> = link.opened().iter().map(|(role, _)| role.clone()).collect();
         for role in &roles {
             let answer = link.close(role, self.err);
@@ -203,12 +210,12 @@ impl Host<'_, '_> {
 
     /// After a store error or an engine error while the simulator runs: make it safe as far as
     /// it goes (`device.safe` for every opened role, then `device.close` for each, `shutdown`,
-    /// stdin closed, the bounded wait), writing nothing more to the record; then the error's
-    /// message and the line that says the record is incomplete (`hbs_cli.md` 6.1). The replies
-    /// are neither recorded nor judged: the run has already failed.
+    /// as long as each got a reply and none went unanswered before), then [`Host::give_up`]
+    /// (`hbs_cli.md` 6.1). The replies are neither recorded nor judged: the run has already
+    /// failed.
     fn abort(&mut self, mut link: Link, error: CliError) -> CliError {
         let roles: Vec<Name> = link.opened().iter().map(|(role, _)| role.clone()).collect();
-        let mut going = true;
+        let mut going = !link.stalled();
         for role in &roles {
             if going {
                 let (_, answer) = link.safe(role, self.err);
@@ -218,6 +225,13 @@ impl Host<'_, '_> {
         if going {
             self.close_all(&mut link);
         }
+        self.give_up(link, error)
+    }
+
+    /// The end of a run that failed while the simulator runs, with no request sent: stdin
+    /// closed and the bounded wait, writing nothing more to the record; then the error's message
+    /// and the line that says the record is incomplete (`hbs_cli.md` 6.1).
+    fn give_up(&mut self, link: Link, error: CliError) -> CliError {
         // Nothing more is recorded, so the end of the wait has nothing to add to the record.
         let _nothing = self.finish(link, false);
         let folder = self.store.folder().to_path_buf();
@@ -334,8 +348,9 @@ pub(crate) fn run(
 }
 
 /// A session that ends before the engine ran (`hbs_cli.md` 6.6, 3): the fault, the roles
-/// opened so far closed and `shutdown` when `close` (after `open_failed`; after a failed
-/// greeting no request is sent), the bounded wait, the tail.
+/// opened so far closed and `shutdown` when `close` (after `open_failed`, unless the open went
+/// unanswered within the limit), the bounded wait, the tail. After a failed greeting (`close`
+/// false) no request is sent, also when its fault could not be stored.
 fn end_early(
     host: &mut Host<'_, '_>,
     mut link: Link,
@@ -344,7 +359,12 @@ fn end_early(
     close: bool,
 ) -> Result<(), CliError> {
     if let Err(error) = host.fault(kind, Some(why.detail())) {
-        return Err(host.abort(link, CliError::Store(error)));
+        let error = CliError::Store(error);
+        return Err(if close {
+            host.abort(link, error)
+        } else {
+            host.give_up(link, error)
+        });
     }
     if close {
         host.close_all(&mut link);
@@ -469,5 +489,76 @@ fn drive(
                 "every list of effects ends with an exchange or the end (hbs_engine.md 4.1)"
             ),
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! The end of a session whose simulator does not exit within `reap` (`hbs_cli.md` 6.6, 4):
+    //! the fault `sim_not_exited` without a detail and its line of 8.5, and nothing recorded
+    //! when the record takes no more lines. The peer is this executable's own (`crate::peer`):
+    //! the replay peer always exits at the end of its input. The slips these catch: the fault
+    //! not recorded, recorded with a detail or a time, recorded when the record is closed, and
+    //! its line missing or in other words.
+
+    use std::time::Duration;
+
+    use hbs_record::{EventBody, FaultEvent, FaultKind};
+    use hbs_run_store::{create_run, read_run};
+    use hbs_schema::Source;
+
+    use super::Host;
+    use crate::limits::HostLimits;
+    use crate::peer::{LINGER, launch, supervised};
+
+    #[test]
+    fn a_simulator_that_does_not_exit_is_sim_not_exited_and_is_left_running() {
+        if supervised(
+            "session::tests::a_simulator_that_does_not_exit_is_sim_not_exited_and_is_left_running",
+        ) {
+            return;
+        }
+        let case = std::env::current_dir().unwrap();
+        let reap = Duration::from_millis(200);
+        let limits = HostLimits {
+            sim_reply: Duration::from_secs(30),
+            reap,
+        };
+        for (run, record) in [("00000001", true), ("00000002", false)] {
+            let store = create_run(&case, "20261120T010203Z", run, Source::Simulated).unwrap();
+            let folder = store.folder().to_path_buf();
+            let mut err = Vec::new();
+            let mut host = Host {
+                store,
+                err: &mut err,
+                limits,
+            };
+            let link = launch(LINGER, limits.sim_reply);
+            assert_eq!(host.finish(link, record), Ok(()));
+            drop(host);
+            // Before it, the lines libtest wrote on the peer's stdout, which the host could not
+            // read.
+            let said = String::from_utf8(err).unwrap();
+            let line = "hbs: 시뮬레이터가 200 ms 안에 끝나지 않았다. 끝내지 않는다";
+            assert_eq!(said.lines().last(), Some(line), "{said}");
+            assert_eq!(said.matches(line).count(), 1, "{said}");
+            let written: Vec<EventBody> = read_run(&folder)
+                .unwrap()
+                .events
+                .into_iter()
+                .map(|event| event.body)
+                .collect();
+            let expected = if record {
+                vec![EventBody::Fault(FaultEvent {
+                    kind: FaultKind::SimNotExited,
+                    detail: None,
+                    at: None,
+                    clock: None,
+                })]
+            } else {
+                vec![]
+            };
+            assert_eq!(written, expected, "record {record}");
+        }
     }
 }

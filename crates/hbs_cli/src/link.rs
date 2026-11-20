@@ -11,8 +11,12 @@
 //! it waits: the simulator's stderr goes to the error stream as received, and what is no reply
 //! (a message of its own, a line `hbs_rpc` could not read, dropped items) is said there with
 //! the messages of `hbs_cli.md` 8.5. None of that goes into the record or changes a result. The
-//! host writes one request and waits for its answer before the next (the simulator takes at
-//! most `EVENT_CAPACITY` requests ahead of their answers; decision 15 of package S1-C, S1-14 2).
+//! events are said at most [`EVENTS_AT_ONCE`] at a time: a simulator that writes without pause
+//! cannot keep the host from its reply or from the limit (`hbs_cli.md` 6.4, `hbs_rpc.md`: the
+//! engine host does not wait without a limit). The host writes one request and waits for its
+//! answer before the next (the simulator takes at most `EVENT_CAPACITY` requests ahead of their
+//! answers; decision 15 of package S1-C, S1-14 2). A request that got no reply within the limit
+//! stays outstanding, and nothing more is written to that connection ([`Link::stalled`]).
 //! Nothing is sent twice (I7). The simulator is launched `Cooperative` and never killed (I8,
 //! HB-1).
 
@@ -28,9 +32,8 @@ use futures::Stream;
 use hbs_engine::{CallParts, CheckedCall};
 use hbs_record::SafePlanLine;
 use hbs_rpc::{
-    Connection, DevicePolicy, Elapsed, Environment, Event, Events, Intake, Lane, LaunchSpec,
-    Message, PendingResponse, RawValue, Reaped, RequestError, Termination, connect_device,
-    wait_until,
+    Connection, DevicePolicy, EVENT_CAPACITY, Elapsed, Environment, Event, Events, Intake, Lane,
+    LaunchSpec, Message, RawValue, Reaped, RequestError, Termination, connect_device, wait_until,
 };
 use hbs_schema::Name;
 use hbs_wire::device::{
@@ -49,6 +52,16 @@ const HOST_NAME: &str = "hbs";
 
 /// `driver` of every `device.open` of a simulation session (`hbs_wire.md` 7).
 const SIM_DRIVER: &str = "sim";
+
+/// The most events said in one go: in one poll of a waiting reply, and at the end of the
+/// session. A receive queue that nothing writes to any more holds at most `EVENT_CAPACITY` + 1
+/// events, each with up to two reports of what was dropped ahead of it, then two reports and
+/// the last event (`hbs_rpc.md`, contract 20): fewer than this. So one batch says all that is
+/// left once the simulator exited, and a simulator that keeps writing holds the host for one
+/// batch at most before it looks at the reply and at the limit again.
+const EVENTS_AT_ONCE: usize = 4 * EVENT_CAPACITY;
+
+const _: () = assert!(3 * (EVENT_CAPACITY + 1) + 3 <= EVENTS_AT_ONCE);
 
 /// How one request ended.
 pub(crate) enum Answer {
@@ -71,6 +84,8 @@ pub(crate) struct Link {
     sim_reply: Duration,
     /// The opened roles, in the order they were opened.
     opened: Vec<(Name, Opened)>,
+    /// A request got no reply within `sim_reply`.
+    stalled: bool,
 }
 
 /// Every message the simulator sends is classified as lossy: bundle A has no message from the
@@ -105,6 +120,7 @@ impl Link {
                 events: Some(events),
                 sim_reply,
                 opened: Vec::new(),
+                stalled: false,
             }),
             Ok(Err(error)) => Err(Why::Launch(error.to_string())),
             Err(Elapsed) => Err(Why::Deadline),
@@ -119,6 +135,14 @@ impl Link {
     /// Keeps what `role` was opened as.
     pub(crate) fn keep(&mut self, role: Name, opened: Opened) {
         self.opened.push((role, opened));
+    }
+
+    /// A request of this connection got no reply within `sim_reply`. It stays outstanding, and
+    /// the host writes nothing more to the connection, not even `device.close` or `shutdown`
+    /// (`hbs_cli.md` 6.6 3, and the lead's decision 1 on the review of S1-15): the simulator
+    /// is ended by its input's end alone.
+    pub(crate) fn stalled(&self) -> bool {
+        self.stalled
     }
 
     /// What `role` was opened as. The engine calls only the roles of its plan, and the host
@@ -264,8 +288,8 @@ impl Link {
     }
 
     /// Writes one request and waits for its reply up to `sim_reply`, draining the events
-    /// meanwhile. Nothing is sent again: after the limit the request stays outstanding and is
-    /// not awaited any longer.
+    /// meanwhile. Nothing is sent again: after the limit the request stays outstanding, is not
+    /// awaited any longer, and the link is [`Link::stalled`].
     fn exchange(
         &mut self,
         method: Method,
@@ -289,14 +313,17 @@ impl Link {
             Err(error) => return Answer::NotWritten(self.refused(&error)),
         };
         let mut waiting = Waiting {
-            pending: &mut pending,
+            reply: &mut pending,
             events: &mut self.events,
             err,
         };
         match wait_until(&mut waiting, self.sim_reply) {
             Ok(Ok(message)) => Answer::Reply(message),
             Ok(Err(RequestError::NoResponse(reason))) => Answer::Lost(Why::ended(&reason)),
-            Err(Elapsed) => Answer::Elapsed,
+            Err(Elapsed) => {
+                self.stalled = true;
+                Answer::Elapsed
+            }
         }
     }
 
@@ -312,8 +339,10 @@ impl Link {
     }
 
     /// Closes the simulator's stdin and waits up to `reap` for it to exit (`hbs_cli.md` 6.6, 4),
-    /// then says what is left of its events. A simulator that is still running is not killed:
-    /// the connection is dropped (`Cooperative`).
+    /// then says what is left of its events, one batch at most: all of them once the
+    /// simulator exited (nothing writes to the queue then), and no more than a batch of a
+    /// simulator that is still running. A simulator that is still running is not killed: the
+    /// connection is dropped (`Cooperative`).
     pub(crate) fn finish(mut self, reap: Duration, err: &mut dyn Write) -> Reaped {
         self.connection.close_stdin();
         let reaped = self.connection.reap_within(reap);
@@ -324,35 +353,64 @@ impl Link {
 }
 
 /// A request's reply, awaited while the events of its connection are drained (`hbs_rpc.md`:
-/// the caller keeps consuming `Events` while it waits for a response).
-struct Waiting<'a, 'b> {
-    pending: &'a mut PendingResponse,
-    events: &'a mut Option<Events>,
+/// the caller keeps consuming `Events` while it waits for a response). Each poll says one
+/// batch of events at most and then looks at the reply; when the batch was cut short, the poll
+/// wakes its own thread, so `wait_until` looks at the limit and polls again at once.
+struct Waiting<'a, 'b, R, E> {
+    reply: &'a mut R,
+    events: &'a mut Option<E>,
     err: &'a mut (dyn Write + 'b),
 }
 
-impl Future for Waiting<'_, '_> {
-    type Output = Result<Message, RequestError>;
+impl<R, E> Future for Waiting<'_, '_, R, E>
+where
+    R: Future + Unpin,
+    E: Stream<Item = Event> + Unpin,
+{
+    type Output = R::Output;
 
-    fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
+    fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<R::Output> {
         let this = self.get_mut();
-        drain(this.events, this.err, context);
-        Pin::new(&mut *this.pending).poll(context)
+        let drained = drain(this.events, this.err, context);
+        let polled = Pin::new(&mut *this.reply).poll(context);
+        if polled.is_pending() && drained == Drained::Cut {
+            // More events may be ready, and nothing wakes the thread for events that were
+            // ready when the stream was polled.
+            context.waker().wake_by_ref();
+        }
+        polled
     }
 }
 
-/// Says every event that is ready, until the stream has none ready or has ended.
-fn drain(events: &mut Option<Events>, err: &mut dyn Write, context: &mut Context<'_>) {
-    loop {
+/// How a drain stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Drained {
+    /// No event was ready, or the stream has ended.
+    Idle,
+    /// [`EVENTS_AT_ONCE`] events were said; more may be ready.
+    Cut,
+}
+
+/// Says the events that are ready, [`EVENTS_AT_ONCE`] at most.
+fn drain<E: Stream<Item = Event> + Unpin>(
+    events: &mut Option<E>,
+    err: &mut dyn Write,
+    context: &mut Context<'_>,
+) -> Drained {
+    for _ in 0..EVENTS_AT_ONCE {
         let Some(stream) = events.as_mut() else {
-            return;
+            return Drained::Idle;
         };
         match Pin::new(stream).poll_next(context) {
             Poll::Ready(Some(event)) => report(event, err),
-            Poll::Ready(None) => *events = None,
-            Poll::Pending => return,
+            Poll::Ready(None) => {
+                *events = None;
+                return Drained::Idle;
+            }
+            Poll::Pending => return Drained::Idle,
         }
     }
+    Drained::Cut
 }
 
 /// One event of the connection on the error stream (`hbs_cli.md` 6.4, 7.4). The end of the
@@ -984,5 +1042,191 @@ mod tests {
                 text: Some("no member select".to_owned())
             })
         );
+    }
+}
+
+#[cfg(test)]
+mod waiting {
+    //! The wait for a reply while the events of the connection are said (`hbs_cli.md` 5, 6.4):
+    //! a stream that always has another event ready stands for a simulator that writes without
+    //! pause, and the reply is a future whose looks are counted. Nothing here takes real time.
+    //!
+    //! The slips these catch: events drained until the stream runs dry before the reply is
+    //! looked at (the stream fails the test after one batch without a look), a reply that came
+    //! and is not taken, a limit that is not looked at while events keep coming, a batch cut
+    //! short that does not wake its thread (the wait would sleep out the limit instead of saying
+    //! the events), and stderr bytes not passed on as received.
+
+    use std::cell::Cell;
+    use std::future::Future;
+    use std::pin::Pin;
+    use std::rc::Rc;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::task::{Context, Poll, Wake, Waker};
+    use std::time::Duration;
+
+    use futures::Stream;
+    use futures::future::{pending, ready};
+    use hbs_rpc::{Elapsed, Event, wait_until};
+
+    use super::{Drained, EVENTS_AT_ONCE, Waiting, drain};
+
+    /// Counts shared by the stream and the reply: the events taken in all, and since the reply
+    /// was last looked at.
+    #[derive(Clone, Default)]
+    struct Counts {
+        taken: Rc<Cell<usize>>,
+        since_look: Rc<Cell<usize>>,
+        looks: Rc<Cell<usize>>,
+    }
+
+    /// A stream with `left` events ready (`None`: without end), each one stderr byte `e`; then
+    /// it has none ready. More than one batch without a look at the reply fails the test.
+    struct Flood {
+        counts: Counts,
+        left: Option<usize>,
+    }
+
+    impl Stream for Flood {
+        type Item = Event;
+
+        fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Event>> {
+            if self.left == Some(0) {
+                return Poll::Pending;
+            }
+            self.left = self.left.map(|left| left - 1);
+            let since = self.counts.since_look.get() + 1;
+            assert!(
+                since <= EVENTS_AT_ONCE,
+                "{since} events said without a look at the reply"
+            );
+            self.counts.since_look.set(since);
+            self.counts.taken.set(self.counts.taken.get() + 1);
+            Poll::Ready(Some(Event::Stderr(b"e".to_vec())))
+        }
+    }
+
+    /// A reply whose looks are counted.
+    struct Looked<F> {
+        counts: Counts,
+        reply: F,
+    }
+
+    impl<F: Future + Unpin> Future for Looked<F> {
+        type Output = F::Output;
+
+        fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<F::Output> {
+            self.counts.since_look.set(0);
+            self.counts.looks.set(self.counts.looks.get() + 1);
+            Pin::new(&mut self.reply).poll(context)
+        }
+    }
+
+    /// A waker that notes that it was woken.
+    struct Noted(AtomicBool);
+
+    impl Wake for Noted {
+        fn wake(self: Arc<Self>) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn a_reply_that_came_is_taken_however_many_events_keep_coming() {
+        let counts = Counts::default();
+        let mut events = Some(Flood {
+            counts: counts.clone(),
+            left: None,
+        });
+        let mut reply = Looked {
+            counts: counts.clone(),
+            reply: ready(7),
+        };
+        let mut err = Vec::new();
+        let mut waiting = Waiting {
+            reply: &mut reply,
+            events: &mut events,
+            err: &mut err,
+        };
+        assert_eq!(wait_until(&mut waiting, Duration::ZERO), Ok(7));
+        // One batch was said, as received, and then the reply was looked at.
+        assert_eq!(counts.taken.get(), EVENTS_AT_ONCE);
+        assert_eq!(counts.looks.get(), 1);
+        assert_eq!(err, vec![b'e'; EVENTS_AT_ONCE]);
+    }
+
+    #[test]
+    fn without_a_reply_the_limit_is_looked_at_after_one_batch() {
+        let counts = Counts::default();
+        let mut events = Some(Flood {
+            counts: counts.clone(),
+            left: None,
+        });
+        let mut reply = Looked {
+            counts: counts.clone(),
+            reply: pending::<()>(),
+        };
+        let mut err = Vec::new();
+        let mut waiting = Waiting {
+            reply: &mut reply,
+            events: &mut events,
+            err: &mut err,
+        };
+        assert_eq!(wait_until(&mut waiting, Duration::ZERO), Err(Elapsed));
+        assert_eq!(counts.taken.get(), EVENTS_AT_ONCE);
+        assert_eq!(counts.looks.get(), 1);
+    }
+
+    #[test]
+    fn a_batch_cut_short_wakes_its_thread_and_a_dry_stream_does_not() {
+        for (left, cut) in [(None, true), (Some(3), false)] {
+            let counts = Counts::default();
+            let mut events = Some(Flood {
+                counts: counts.clone(),
+                left,
+            });
+            let mut reply = Looked {
+                counts: counts.clone(),
+                reply: pending::<()>(),
+            };
+            let mut err = Vec::new();
+            let mut waiting = Waiting {
+                reply: &mut reply,
+                events: &mut events,
+                err: &mut err,
+            };
+            let noted = Arc::new(Noted(AtomicBool::new(false)));
+            let waker = Waker::from(noted.clone());
+            let polled = Pin::new(&mut waiting).poll(&mut Context::from_waker(&waker));
+            assert!(polled.is_pending());
+            // A dry stream wakes the thread itself when an event comes; a cut batch must.
+            assert_eq!(noted.0.load(Ordering::SeqCst), cut, "{left:?}");
+            assert_eq!(counts.taken.get(), left.unwrap_or(EVENTS_AT_ONCE));
+        }
+    }
+
+    #[test]
+    fn the_end_says_one_batch_at_most_and_all_of_a_stream_that_ended() {
+        let waker = Waker::noop();
+        let mut context = Context::from_waker(waker);
+        let counts = Counts::default();
+        let mut endless = Some(Flood {
+            counts: counts.clone(),
+            left: None,
+        });
+        let mut err = Vec::new();
+        assert_eq!(drain(&mut endless, &mut err, &mut context), Drained::Cut);
+        assert_eq!(err.len(), EVENTS_AT_ONCE);
+        assert!(endless.is_some());
+        // A stream that ends: every event said, and the stream gone.
+        let mut ended = Some(futures::stream::iter([
+            Event::Stderr(b"a\x00\xff".to_vec()),
+            Event::Stderr(b"\r\n".to_vec()),
+        ]));
+        let mut err = Vec::new();
+        assert_eq!(drain(&mut ended, &mut err, &mut context), Drained::Idle);
+        assert_eq!(err, b"a\x00\xff\r\n");
+        assert!(ended.is_none());
     }
 }
