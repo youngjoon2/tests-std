@@ -1,0 +1,279 @@
+//! The result lines on stdout (`hbs_cli.md` 7.1, 7.2): a projection of the record read back and
+//! folded, with the fixed words of `spec/ux.md` 3.
+
+use std::path::Path;
+
+use hbs_record::{EndState, RunResult, TestResult};
+use hbs_schema::{InconclusiveReason, NotEvaluatedReason, SkipReason, Source, Verdict};
+
+/// The stage label of a result's source.
+fn stage(source: Source) -> &'static str {
+    match source {
+        Source::Simulated => "시뮬레이션 실행",
+        Source::Bench => "벤치 실행",
+    }
+}
+
+/// The verdict word, with its reason when the word has one (7.2).
+fn verdict(verdict: Verdict) -> String {
+    match verdict {
+        Verdict::Pass => "통과".to_owned(),
+        Verdict::Fail => "실패".to_owned(),
+        Verdict::Inconclusive(reason) => format!("판정 불가({})", inconclusive(reason)),
+        Verdict::NotEvaluated(reason) => format!("미평가({})", not_evaluated(reason)),
+        Verdict::Error => "오류".to_owned(),
+        Verdict::Skipped(reason) => format!("건너뜀({})", skipped(reason)),
+        Verdict::Aborted => "중단".to_owned(),
+        Verdict::NoVerdict => "판정 없음".to_owned(),
+    }
+}
+
+// The reason enums are `#[non_exhaustive]`: a later contract that adds a reason adds its word
+// here with it. Every reason this build reads from a record is one of the arms (`hbs_record`
+// reads only the spellings of this build), so the last arm is a broken invariant (ER-5).
+
+fn inconclusive(reason: InconclusiveReason) -> &'static str {
+    match reason {
+        InconclusiveReason::PausedInWindow => "창 안에서 일시 정지",
+        InconclusiveReason::NoSample => "표본 없음",
+        InconclusiveReason::EdgeStraddle => "가장자리에 걸침",
+        InconclusiveReason::ObservationGap => "관측 공백",
+        InconclusiveReason::TooFewSamples => "표본 부족",
+        InconclusiveReason::WeakOrigin => "약한 근거",
+        other => unreachable!("no word for the reason {other:?} in hbs_cli.md 7.2"),
+    }
+}
+
+fn not_evaluated(reason: NotEvaluatedReason) -> &'static str {
+    match reason {
+        NotEvaluatedReason::EarlierFailure => "앞의 실패",
+        NotEvaluatedReason::EarlierError => "앞의 오류",
+        other => unreachable!("no word for the reason {other:?} in hbs_cli.md 7.2"),
+    }
+}
+
+fn skipped(reason: SkipReason) -> &'static str {
+    match reason {
+        SkipReason::NotApplicable => "해당 없음",
+        SkipReason::FeatureMissing => "필요한 기능 없음",
+        other => unreachable!("no word for the reason {other:?} in hbs_cli.md 7.2"),
+    }
+}
+
+/// The word of an end state that is not confirmed.
+fn end_state(state: EndState) -> Option<&'static str> {
+    match state {
+        EndState::Confirmed => None,
+        EndState::Commanded => Some("지령됨(확인 불가)"),
+        EndState::Failed => Some("실패"),
+        EndState::Unknown => Some("알 수 없음"),
+    }
+}
+
+/// The line of one test: the stage label, the verdict word and the words of a failed setup and
+/// a failed cleanup, in that order, and the title as written.
+fn test_line(label: &str, test: &TestResult) -> String {
+    let mut words = verdict(test.verdict);
+    if test.setup_failed {
+        words.push_str(", 준비 실패");
+    }
+    if test.cleanup_failed {
+        words.push_str(", 정리 실패");
+    }
+    format!("[{label}] {words}: {}", test.title)
+}
+
+/// The result lines of a folded record, without their line ends: `DUT 모델 없음` when the run
+/// had no model, a line per test and per end state that is not confirmed in the fold's order,
+/// and last the run folder.
+pub(crate) fn lines(result: &RunResult, model: bool, folder: &Path) -> Vec<String> {
+    let label = stage(result.source);
+    let mut lines = Vec::new();
+    if !model {
+        lines.push(format!("[{label}] DUT 모델 없음"));
+    }
+    lines.extend(result.tests.iter().map(|test| test_line(label, test)));
+    lines.extend(result.end_states.iter().filter_map(|end| {
+        end_state(end.state).map(|word| {
+            format!(
+                "[{label}] 끝 상태 {} 채널 {}: {word}",
+                end.role.as_str(),
+                end.channel
+            )
+        })
+    }));
+    lines.push(format!("기록: {}", folder.display()));
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    //! The words of `hbs_cli.md` 7.1 and 7.2 for every verdict, reason and end state, written
+    //! again by hand. The slip each catches: another word, a missing reason, a verdict without a
+    //! check called passed, the setup and cleanup words in the other order, and a line for a
+    //! confirmed end state.
+
+    use std::path::Path;
+
+    use hbs_record::{EndState, EndStateResult, RunResult, TestResult};
+    use hbs_schema::{
+        Digest, InconclusiveReason, Name, NotEvaluatedReason, ScopeSeg, SkipReason, Source,
+        StepRef, Verdict,
+    };
+
+    use super::lines;
+
+    fn test(verdict: Verdict, setup_failed: bool, cleanup_failed: bool) -> TestResult {
+        TestResult {
+            step: StepRef {
+                input: Digest::new(&format!("sha256:{}", "a".repeat(64))).unwrap(),
+                line: 3,
+                path: vec![ScopeSeg::File, ScopeSeg::Test(1)],
+            },
+            title: "전원 켜기".to_owned(),
+            verdict,
+            checks: 0,
+            setup_failed,
+            cleanup_failed,
+            lines: vec![],
+        }
+    }
+
+    fn result(source: Source, tests: Vec<TestResult>, ends: Vec<EndState>) -> RunResult {
+        RunResult {
+            complete: true,
+            refused: false,
+            faults: vec![],
+            source,
+            tests,
+            end_states: ends
+                .into_iter()
+                .map(|state| EndStateResult {
+                    role: Name::new("main").unwrap(),
+                    channel: "1".to_owned(),
+                    state,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn every_verdict_has_its_word_and_its_reason() {
+        let cases = [
+            (Verdict::Pass, "통과"),
+            (Verdict::Fail, "실패"),
+            (
+                Verdict::Inconclusive(InconclusiveReason::PausedInWindow),
+                "판정 불가(창 안에서 일시 정지)",
+            ),
+            (
+                Verdict::Inconclusive(InconclusiveReason::NoSample),
+                "판정 불가(표본 없음)",
+            ),
+            (
+                Verdict::Inconclusive(InconclusiveReason::EdgeStraddle),
+                "판정 불가(가장자리에 걸침)",
+            ),
+            (
+                Verdict::Inconclusive(InconclusiveReason::ObservationGap),
+                "판정 불가(관측 공백)",
+            ),
+            (
+                Verdict::Inconclusive(InconclusiveReason::TooFewSamples),
+                "판정 불가(표본 부족)",
+            ),
+            (
+                Verdict::Inconclusive(InconclusiveReason::WeakOrigin),
+                "판정 불가(약한 근거)",
+            ),
+            (
+                Verdict::NotEvaluated(NotEvaluatedReason::EarlierFailure),
+                "미평가(앞의 실패)",
+            ),
+            (
+                Verdict::NotEvaluated(NotEvaluatedReason::EarlierError),
+                "미평가(앞의 오류)",
+            ),
+            (Verdict::Error, "오류"),
+            (
+                Verdict::Skipped(SkipReason::NotApplicable),
+                "건너뜀(해당 없음)",
+            ),
+            (
+                Verdict::Skipped(SkipReason::FeatureMissing),
+                "건너뜀(필요한 기능 없음)",
+            ),
+            (Verdict::Aborted, "중단"),
+            (Verdict::NoVerdict, "판정 없음"),
+        ];
+        let folder = Path::new(r"C:\기록\20261120T010203Z-00000001");
+        for (verdict, word) in cases {
+            let shown = lines(
+                &result(Source::Simulated, vec![test(verdict, false, false)], vec![]),
+                true,
+                folder,
+            );
+            assert_eq!(
+                shown,
+                [
+                    format!("[시뮬레이션 실행] {word}: 전원 켜기"),
+                    r"기록: C:\기록\20261120T010203Z-00000001".to_owned()
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn a_failed_setup_and_a_failed_cleanup_follow_the_verdict_word_in_that_order() {
+        let shown = lines(
+            &result(
+                Source::Simulated,
+                vec![
+                    test(Verdict::Pass, false, true),
+                    test(Verdict::Error, true, false),
+                    test(Verdict::Error, true, true),
+                ],
+                vec![],
+            ),
+            true,
+            Path::new("f"),
+        );
+        assert_eq!(
+            shown[..3],
+            [
+                "[시뮬레이션 실행] 통과, 정리 실패: 전원 켜기",
+                "[시뮬레이션 실행] 오류, 준비 실패: 전원 켜기",
+                "[시뮬레이션 실행] 오류, 준비 실패, 정리 실패: 전원 켜기",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_run_without_a_model_says_so_first_and_unconfirmed_end_states_follow_the_tests() {
+        let shown = lines(
+            &result(
+                Source::Bench,
+                vec![test(Verdict::NoVerdict, false, false)],
+                vec![
+                    EndState::Confirmed,
+                    EndState::Commanded,
+                    EndState::Failed,
+                    EndState::Unknown,
+                ],
+            ),
+            false,
+            Path::new("f"),
+        );
+        assert_eq!(
+            shown,
+            [
+                "[벤치 실행] DUT 모델 없음",
+                "[벤치 실행] 판정 없음: 전원 켜기",
+                "[벤치 실행] 끝 상태 main 채널 1: 지령됨(확인 불가)",
+                "[벤치 실행] 끝 상태 main 채널 1: 실패",
+                "[벤치 실행] 끝 상태 main 채널 1: 알 수 없음",
+                "기록: f",
+            ]
+        );
+    }
+}

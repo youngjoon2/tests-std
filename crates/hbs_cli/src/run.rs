@@ -1,14 +1,39 @@
 //! `hbs run`: load, check, run under the simulator, record, fold and show (`hbs_cli.md`
 //! section 6).
 
+use std::ffi::OsString;
 use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use hbs_record::ExitCode;
+use hbs_record::{
+    DutRef, Event, EventBody, ExitCode, Header, InputKind, InputRef, RECORD_VERSION, RefusalStage,
+    Refused, RefusedDiagnostic, RoleRef, Tool, exit_code, fold,
+};
+use hbs_run_store::{RunStore, StoreError, create_run, read_run};
+use hbs_schema::{DiagnosticData, Digest, Severity, Source};
 
 use crate::command::RunRequest;
+use crate::diagnostic::place;
 use crate::error::CliError;
 use crate::install::Install;
 use crate::limits::HostLimits;
+use crate::load::{self, Input, Loaded};
+use crate::output;
+use crate::session::{self, Host, Launch};
+use crate::text::{self, RECORD_FILE, say};
+use crate::utc;
+
+/// How many run ids are tried in one `out` (`hbs_cli.md` 6.1). The folder name holds the
+/// second the run started, so only runs started in the same second in the same `out` meet; the
+/// last `Exists` is the error.
+const RUN_ID_TRIES: u32 = 16;
+
+/// `tool.name` of the header (`hbs_record.md` 4.2).
+const TOOL_NAME: &str = "hbs";
+
+/// What a simulation run checks (design 7): `checked` of the header.
+const CHECKED: [&str; 3] = ["test", "plan", "engine"];
 
 /// Runs one request in the order of `hbs_cli.md` 6.1: reads and checks the inputs, builds
 /// the plan, writes the run folder and its record, drives the engine against `hbs-sim.exe`,
@@ -19,9 +44,6 @@ use crate::limits::HostLimits;
 ///
 /// `tool_version` is the version of `hbs.exe` that the record header and the `initialize`
 /// request carry.
-///
-/// The skeleton reads, writes and launches nothing: it answers
-/// [`CliError::NotInThisStage`].
 pub fn run(
     request: &RunRequest,
     install: &Install,
@@ -30,6 +52,291 @@ pub fn run(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<ExitCode, CliError> {
-    let _ = (request, install, limits, tool_version, out, err);
-    Err(CliError::NotInThisStage)
+    // 0 to 6.
+    let Loaded {
+        out: parent,
+        test,
+        document,
+        dut,
+        profile,
+        model,
+        types,
+        registry,
+        registry_digest,
+        input_digest,
+        plan,
+    } = load::load(request, install, err)?;
+
+    // 7: the run folder, the inputs, the header.
+    let source = request.target.source();
+    let started_utc = utc::now();
+    let mut store = match create_folder(&parent, &started_utc, source) {
+        Ok(store) => store,
+        Err((error, tried)) => {
+            say(err, &text::store(&error, &tried.join(RECORD_FILE)));
+            return Err(CliError::Store(error));
+        }
+    };
+    let folder = store.folder().to_path_buf();
+    let mut stored = Vec::new();
+    let inputs = std::iter::once((&test, InputKind::Test))
+        .chain(std::iter::once((&dut, InputKind::Dut)))
+        .chain(model.iter().map(|model| (model, InputKind::Sim)))
+        .chain(types.iter().map(|input| (input, InputKind::Type)));
+    for (input, kind) in inputs {
+        match store.store_input(&input.file.bytes, &input.file.digest) {
+            Ok(path) => stored.push((input, kind, path)),
+            Err(error) => return Err(stop(err, &folder, error)),
+        }
+    }
+    let header = Header {
+        record: RECORD_VERSION,
+        protocol: hbs_wire::PROTOCOL,
+        tool: Tool {
+            name: TOOL_NAME.to_owned(),
+            version: tool_version.to_owned(),
+        },
+        run: store.run().to_owned(),
+        started_utc,
+        target: source,
+        clock: request.target.clock(),
+        checked: CHECKED.iter().map(|word| (*word).to_owned()).collect(),
+        dut: DutRef {
+            name: profile.name.clone(),
+            input: dut.file.digest.clone(),
+        },
+        sim_model: model.as_ref().map(|model| model.file.digest.clone()),
+        registry: registry_digest.clone(),
+        input_digest,
+        inputs: stored
+            .iter()
+            .map(|(input, kind, _)| InputRef {
+                kind: *kind,
+                path: input.text.clone(),
+                input: input.file.digest.clone(),
+            })
+            .collect(),
+        roles: plan
+            .roles()
+            .iter()
+            .map(|role| RoleRef {
+                role: role.role.clone(),
+                type_id: role.type_id.clone(),
+                source,
+                driver: None,
+            })
+            .collect(),
+        flags: Vec::new(),
+    };
+    if let Err(error) = store.append(&EventBody::Header(header)) {
+        return Err(stop(err, &folder, error));
+    }
+    let args = arguments(&stored);
+
+    let mut host = Host {
+        store,
+        err,
+        limits: *limits,
+    };
+    match plan.into_runnable() {
+        // 8: preflight refused the plan.
+        Err(plan) => {
+            let diagnostics: Vec<RefusedDiagnostic> = plan
+                .diagnostics()
+                .iter()
+                .filter(|diagnostic| {
+                    matches!(diagnostic.severity, Severity::Error | Severity::Unresolved)
+                })
+                .map(|diagnostic| RefusedDiagnostic {
+                    input: test.file.digest.clone(),
+                    position: place(&document, diagnostic.range.start),
+                    range: diagnostic.range,
+                    severity: diagnostic.severity,
+                    layer: diagnostic.layer,
+                    kind: diagnostic.kind.0.to_owned(),
+                    exceeded: match &diagnostic.data {
+                        DiagnosticData::Limit(note) => Some(note.clone()),
+                        _ => None,
+                    },
+                })
+                .collect();
+            let count = diagnostics.len();
+            host.append(&EventBody::Refused(Refused {
+                stage: RefusalStage::Preflight,
+                diagnostics,
+            }))
+            .map_err(|error| host.store_failed(error))?;
+            host.tail()?;
+            say(host.err, &text::refused(count));
+        }
+        // 9: nothing to run.
+        Ok(runnable) if runnable.plan().tests().is_empty() => {
+            host.tail()?;
+            say(host.err, text::no_tests());
+        }
+        // 10 to 13.
+        Ok(runnable) => {
+            let launch = Launch {
+                target: request.target,
+                sim_host: install.sim_host(),
+                args,
+                manifest: registry_digest.hex(),
+                tool_version,
+            };
+            session::run(
+                &mut host,
+                launch,
+                runnable,
+                Arc::new(registry),
+                Arc::new(profile),
+            )?;
+        }
+    }
+    let Host { store, err, .. } = host;
+    drop(store);
+    // 14.
+    show(&folder, out, err)
+}
+
+/// A store error once the run folder exists, before the record says anything: its message,
+/// the line that says the record is incomplete, the error.
+fn stop(err: &mut dyn Write, folder: &Path, error: StoreError) -> CliError {
+    say(err, &text::store(&error, &folder.join(RECORD_FILE)));
+    say(err, &text::incomplete(folder));
+    CliError::Store(error)
+}
+
+/// The run folder in `parent`: run ids from `00000001` up, the next on `Exists`, at most
+/// [`RUN_ID_TRIES`]. `Err` holds the folder that was tried last.
+fn create_folder(
+    parent: &Path,
+    started_utc: &str,
+    source: Source,
+) -> Result<RunStore, (StoreError, PathBuf)> {
+    let mut attempt = 1;
+    loop {
+        let run = format!("{attempt:08x}");
+        let tried = parent.join(format!("{started_utc}-{run}"));
+        match create_run(parent, started_utc, &run, source) {
+            Ok(store) => return Ok(store),
+            Err(StoreError::Exists { .. }) if attempt < RUN_ID_TRIES => attempt += 1,
+            Err(error) => return Err((error, tried)),
+        }
+    }
+}
+
+/// The arguments of `hbs-sim.exe` (`hbs_cli.md` 6.4, `hbs_sim.md` 18): per type file in load
+/// order, then the profile, then the model when there is one, `--input <kind> <digest>
+/// <path in the input store>`. The simulator reads the bytes the host digested.
+fn arguments(stored: &[(&Input, InputKind, PathBuf)]) -> Vec<OsString> {
+    let group = |wanted: InputKind, word: &'static str| {
+        stored
+            .iter()
+            .filter(move |(_, kind, _)| *kind == wanted)
+            .flat_map(move |(input, _, path)| argument(word, &input.file.digest, path))
+    };
+    group(InputKind::Type, "type")
+        .chain(group(InputKind::Dut, "dut"))
+        .chain(group(InputKind::Sim, "sim"))
+        .collect()
+}
+
+/// One input group of the arguments.
+fn argument(kind: &str, digest: &Digest, path: &Path) -> [OsString; 4] {
+    [
+        OsString::from("--input"),
+        OsString::from(kind),
+        OsString::from(digest.as_str()),
+        path.as_os_str().to_os_string(),
+    ]
+}
+
+/// Step 14: the record read back and folded, the result lines on `out`, the folded exit code
+/// (`hbs_cli.md` 6.1, 6.2, 7.1).
+fn show(folder: &Path, out: &mut dyn Write, err: &mut dyn Write) -> Result<ExitCode, CliError> {
+    let record = folder.join(RECORD_FILE);
+    let read = read_run(folder).map_err(|error| stop(err, folder, error))?;
+    let result = fold(&read.events).map_err(|error| {
+        say(err, &text::fold(&error, &record));
+        CliError::Fold(error)
+    })?;
+    let torn = read.trailing.is_some();
+    let code = if torn {
+        ExitCode::Unconfirmed
+    } else {
+        exit_code(&result)
+    };
+    let model = match read.events.first() {
+        Some(Event {
+            body: EventBody::Header(header),
+            ..
+        }) => header.sim_model.is_some(),
+        _ => unreachable!("fold takes no record whose first line is no header"),
+    };
+    let mut text = String::new();
+    for line in output::lines(&result, model, folder) {
+        text.push_str(&line);
+        text.push('\n');
+    }
+    let written = out.write_all(text.as_bytes()).and_then(|()| out.flush());
+    if torn {
+        say(err, &text::torn(&record));
+    }
+    match written {
+        Ok(()) => Ok(code),
+        Err(error) => {
+            let detail = error.to_string();
+            say(err, &text::output(&detail));
+            Err(CliError::Output { detail, code })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! The run folder's id (`hbs_cli.md` 6.1, step 7): `00000001` first, the next on `Exists`,
+    //! 16 tries. The slips these catch: ids that are not 8 hex digits, a first id other than 1,
+    //! one try too many or too few, and an existing folder that is reused.
+
+    use std::fs;
+
+    use hbs_run_store::StoreError;
+    use hbs_schema::Source;
+    use hbs_testkit::scratch_dir;
+
+    use super::create_folder;
+
+    const STARTED: &str = "20261120T010203Z";
+
+    #[test]
+    fn the_run_id_is_the_first_of_sixteen_that_is_free() {
+        let parent = scratch_dir("cli-run-id");
+        let first = create_folder(&parent, STARTED, Source::Simulated).unwrap();
+        assert_eq!(first.run(), "00000001");
+        for id in 2..=15 {
+            fs::create_dir(parent.join(format!("{STARTED}-{id:08x}"))).unwrap();
+        }
+        let last = create_folder(&parent, STARTED, Source::Simulated).unwrap();
+        assert_eq!(last.run(), "00000010");
+        assert_eq!(last.folder(), parent.join(format!("{STARTED}-00000010")));
+        // Sixteen taken: the last try's `Exists` is the error, and it names that folder.
+        let (error, tried) = create_folder(&parent, STARTED, Source::Simulated).unwrap_err();
+        let folder = parent.join(format!("{STARTED}-00000010"));
+        assert_eq!(
+            error,
+            StoreError::Exists {
+                path: folder.clone()
+            }
+        );
+        assert_eq!(tried, folder);
+        // The existing folders were not written: they are still empty but for the runs made.
+        assert!(
+            fs::read_dir(parent.join(format!("{STARTED}-00000002")))
+                .unwrap()
+                .next()
+                .is_none()
+        );
+        drop((first, last));
+        fs::remove_dir_all(&parent).unwrap();
+    }
 }

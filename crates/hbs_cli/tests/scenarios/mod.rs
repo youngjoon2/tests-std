@@ -1,33 +1,42 @@
 //! The result lines and exit codes of `hbs_cli.md` 10 for the nine scenarios of plan 1.3,
 //! written by hand, agree with the hand-made folds of contract 19 (`result_<id>()`,
-//! `exit_<id>()`), and the input files, reference records and transcripts that the
-//! implementation package runs them with are in the repository.
+//! `exit_<id>()`), and the input files, reference records and transcripts the scenarios run
+//! with are in the repository. The modules below run them: `real` the seven simulator
+//! scenarios with the real `hbs-sim.exe` (ACC-1.6), `peer` the replay peer in its place.
 //!
 //! The word table below is the table of `hbs_cli.md` 7.2, written again by hand: it is the
 //! expectation the implementation is held to, not the implementation.
 
+mod peer;
+pub mod real;
+
 use hbs_record::fixtures::{
-    exit_fail_current, exit_fail_teardown, exit_foreign_setpoint, exit_limit_static,
-    exit_no_verdict, exit_nothing, exit_pass, exit_peer_faults, exit_sim_lost, result_fail_current,
-    result_fail_teardown, result_foreign_setpoint, result_limit_static, result_no_verdict,
-    result_nothing, result_pass, result_peer_faults, result_sim_lost,
+    TEXT_RUN_FAIL_CURRENT, TEXT_RUN_FAIL_TEARDOWN, TEXT_RUN_FOREIGN_SETPOINT,
+    TEXT_RUN_LIMIT_STATIC, TEXT_RUN_NO_VERDICT, TEXT_RUN_NOTHING, TEXT_RUN_PASS,
+    TEXT_RUN_PEER_FAULTS, TEXT_RUN_SIM_LOST, exit_fail_current, exit_fail_teardown,
+    exit_foreign_setpoint, exit_limit_static, exit_no_verdict, exit_nothing, exit_pass,
+    exit_peer_faults, exit_sim_lost, result_fail_current, result_fail_teardown,
+    result_foreign_setpoint, result_limit_static, result_no_verdict, result_nothing, result_pass,
+    result_peer_faults, result_sim_lost,
 };
 use hbs_record::{EndState, ExitCode, RunResult, TestResult};
 use hbs_schema::{InconclusiveReason, NotEvaluatedReason, SkipReason, Source, Verdict};
 
 use crate::support::in_repository;
 
-struct Scenario {
-    id: &'static str,
-    test_file: &'static str,
-    dut: &'static str,
+pub struct Scenario {
+    pub id: &'static str,
+    pub test_file: &'static str,
+    pub dut: &'static str,
     /// Whether `hbs.exe` launches a child (a transcript exists).
-    child: bool,
-    exit: ExitCode,
+    pub child: bool,
+    pub exit: ExitCode,
     /// The result lines before the folder line, in order (`hbs_cli.md` 10).
-    lines: &'static [&'static str],
+    pub lines: &'static [&'static str],
     result: fn() -> RunResult,
     folded_exit: fn() -> ExitCode,
+    /// The reference record (`fixtures/s1/runs/<id>.run.jsonl`).
+    pub record: &'static str,
 }
 
 const PEER_FAULTS_LINES: &[&str] = &[
@@ -46,7 +55,7 @@ const PEER_FAULTS_LINES: &[&str] = &[
 
 /// Plan 1.3 and ACC-1.6: exit codes 0, 1, 1, 2, 2, 3, 0 for the simulator scenarios and 2, 2
 /// for the replay-peer scenarios.
-const SCENARIOS: [Scenario; 9] = [
+pub static SCENARIOS: [Scenario; 9] = [
     Scenario {
         id: "pass",
         test_file: "pass",
@@ -56,6 +65,7 @@ const SCENARIOS: [Scenario; 9] = [
         lines: &["[시뮬레이션 실행] 통과: Power on draws nominal current"],
         result: result_pass,
         folded_exit: exit_pass,
+        record: TEXT_RUN_PASS,
     },
     Scenario {
         id: "fail_current",
@@ -66,6 +76,7 @@ const SCENARIOS: [Scenario; 9] = [
         lines: &["[시뮬레이션 실행] 실패: Power on draws high current"],
         result: result_fail_current,
         folded_exit: exit_fail_current,
+        record: TEXT_RUN_FAIL_CURRENT,
     },
     Scenario {
         id: "fail_teardown",
@@ -79,6 +90,7 @@ const SCENARIOS: [Scenario; 9] = [
         ],
         result: result_fail_teardown,
         folded_exit: exit_fail_teardown,
+        record: TEXT_RUN_FAIL_TEARDOWN,
     },
     Scenario {
         id: "limit_static",
@@ -89,6 +101,7 @@ const SCENARIOS: [Scenario; 9] = [
         lines: &[],
         result: result_limit_static,
         folded_exit: exit_limit_static,
+        record: TEXT_RUN_LIMIT_STATIC,
     },
     Scenario {
         id: "foreign_setpoint",
@@ -99,6 +112,7 @@ const SCENARIOS: [Scenario; 9] = [
         lines: &["[시뮬레이션 실행] 오류: Output stays off when the setpoint is foreign"],
         result: result_foreign_setpoint,
         folded_exit: exit_foreign_setpoint,
+        record: TEXT_RUN_FOREIGN_SETPOINT,
     },
     Scenario {
         id: "nothing",
@@ -109,6 +123,7 @@ const SCENARIOS: [Scenario; 9] = [
         lines: &[],
         result: result_nothing,
         folded_exit: exit_nothing,
+        record: TEXT_RUN_NOTHING,
     },
     Scenario {
         id: "no_verdict",
@@ -119,6 +134,7 @@ const SCENARIOS: [Scenario; 9] = [
         lines: &["[시뮬레이션 실행] 판정 없음: Output switches without a check"],
         result: result_no_verdict,
         folded_exit: exit_no_verdict,
+        record: TEXT_RUN_NO_VERDICT,
     },
     Scenario {
         id: "peer_faults",
@@ -129,6 +145,7 @@ const SCENARIOS: [Scenario; 9] = [
         lines: PEER_FAULTS_LINES,
         result: result_peer_faults,
         folded_exit: exit_peer_faults,
+        record: TEXT_RUN_PEER_FAULTS,
     },
     Scenario {
         id: "sim_lost",
@@ -142,8 +159,17 @@ const SCENARIOS: [Scenario; 9] = [
         ],
         result: result_sim_lost,
         folded_exit: exit_sim_lost,
+        record: TEXT_RUN_SIM_LOST,
     },
 ];
+
+/// The scenario `id`.
+pub fn scenario(id: &str) -> &'static Scenario {
+    SCENARIOS
+        .iter()
+        .find(|scenario| scenario.id == id)
+        .unwrap_or_else(|| panic!("no scenario {id}"))
+}
 
 fn stage_label(source: Source) -> &'static str {
     match source {

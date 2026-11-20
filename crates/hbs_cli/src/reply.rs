@@ -1,0 +1,403 @@
+//! What the host makes of a reply of the simulator before the engine sees it: the response
+//! table of `hbs_cli.md` 11 (ER-3, FB-2, FB-5, I7, OD-41).
+//!
+//! A body is read with the `hbs_wire` codec and a value is held against its declaration with
+//! `value_from_wire`. Whatever is not understood (an unknown spelling, an unknown member, a body
+//! that does not decode, a value that does not fit, an origin above the declared one, an empty
+//! `detail`) is not understood: the call's result is unknown and the received `result` or
+//! `error` member is kept as it came. The mapping does not depend on why the engine asked.
+
+use hbs_catalog::Reading;
+use hbs_engine::{CallKind, CallReply, ExchangeOutcome, Observed, SafeChannelResult, UnknownCause};
+use hbs_rpc::{Message, MessageKind, RawValue};
+use hbs_schema::{Detail, TypeId, UnitTable};
+use hbs_wire::device::{
+    Body, DeviceOpened, Empty, ErrorKind, ErrorObject, Initialized, Invoked, Outcome, SafeDone,
+    SafePlanStored, SimAdvanced, ValueOut, value_from_wire,
+};
+use hbs_wire::{Known, PROTOCOL};
+
+use crate::why::Why;
+
+/// The member of a reply the host reads.
+enum Member<'a> {
+    Result(&'a RawValue),
+    Error(&'a RawValue),
+}
+
+/// The `result` or the `error` member of a reply (`hbs_rpc` gives a reply exactly one).
+fn member(message: &Message) -> Option<Member<'_>> {
+    match message.kind {
+        MessageKind::Response {
+            is_error: false, ..
+        } => message.field("result").map(Member::Result),
+        MessageKind::Response { is_error: true, .. } => message.field("error").map(Member::Error),
+        MessageKind::Request { .. } | MessageKind::Notification { .. } => None,
+    }
+}
+
+/// The received `result` or `error` member as it came: the text a record keeps of a reply it
+/// does not understand. A message with neither (which `hbs_rpc` does not hand over as a reply)
+/// is kept whole.
+pub(crate) fn received(message: &Message) -> String {
+    match member(message) {
+        Some(Member::Result(raw) | Member::Error(raw)) => raw.get().to_owned(),
+        None => message.raw().to_owned(),
+    }
+}
+
+/// The reply was not understood.
+pub(crate) fn not_understood(message: &Message) -> Why {
+    Why::NotUnderstood(received(message))
+}
+
+/// The detail of a call or an exchange whose reply was not understood.
+fn unknown(message: &Message) -> Detail {
+    not_understood(message).detail()
+}
+
+/// A body of type `T` with no member this version does not know.
+fn understood<T: Body>(raw: &RawValue) -> Option<T> {
+    let received = T::decode(raw).ok()?;
+    received.unknown_fields.is_empty().then_some(received.value)
+}
+
+/// An error reply this version understands: a kind it knows, no unknown member, and no empty
+/// `detail` (a record cannot hold an empty text: `encode_line` refuses it; decision 12 of
+/// package S1-C, S1-12 2). `code` and `message` are not looked at: the meaning is `data.kind`.
+fn answered(raw: &RawValue) -> Option<(ErrorKind, Option<String>)> {
+    let error: ErrorObject = understood(raw)?;
+    let Known::Known(kind) = error.data.kind else {
+        return None;
+    };
+    if error.data.detail.as_deref() == Some("") {
+        return None;
+    }
+    Some((kind, error.data.detail))
+}
+
+/// The detail of an error reply: its kind's spelling and its `detail`.
+fn error_detail(kind: ErrorKind, text: Option<String>) -> Detail {
+    Detail {
+        kind: kind.as_str().to_owned(),
+        text,
+    }
+}
+
+/// The reply to `initialize` (`hbs_cli.md` 11.2): understood with `protocol` 1 and the registry
+/// digest's 64 hex digits, `manifest`. The adapter's name and version are not looked at.
+/// `Err` is the detail of `handshake_failed`.
+pub(crate) fn initialized(message: &Message, manifest: &str) -> Result<(), Why> {
+    match member(message) {
+        Some(Member::Result(raw)) => match understood::<Initialized>(raw) {
+            Some(body) if body.protocol != PROTOCOL => {
+                Err(Why::Protocol(body.protocol.to_string()))
+            }
+            // An empty digest cannot be written as the text of a detail; it is not understood.
+            Some(body) if body.manifest_sha256 != manifest && !body.manifest_sha256.is_empty() => {
+                Err(Why::Manifest(body.manifest_sha256))
+            }
+            Some(body) if body.manifest_sha256 == manifest => Ok(()),
+            Some(_) | None => Err(not_understood(message)),
+        },
+        Some(Member::Error(raw)) => Err(match answered(raw) {
+            Some((kind, text)) => Why::Answered { kind, text },
+            None => not_understood(message),
+        }),
+        None => Err(not_understood(message)),
+    }
+}
+
+/// What a role was opened as: the device id, the endpoint id and its one channel.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Opened {
+    pub device: String,
+    pub endpoint: String,
+    pub channel: String,
+}
+
+/// The reply to `device.open` of a role of type `type_id` (`hbs_cli.md` 11.2): understood with
+/// one endpoint of that type and exactly one channel (stage 1 opens one channel per role).
+/// `Err` is the detail of `open_failed`; a reply of another shape is not understood.
+pub(crate) fn opened(message: &Message, type_id: &TypeId) -> Result<Opened, Why> {
+    match member(message) {
+        Some(Member::Result(raw)) => {
+            let Some(body) = understood::<DeviceOpened>(raw) else {
+                return Err(not_understood(message));
+            };
+            match body.endpoints.as_slice() {
+                [endpoint] if endpoint.type_id == type_id.to_string() => {
+                    match endpoint.channels.as_slice() {
+                        [channel] => Ok(Opened {
+                            device: body.device.clone(),
+                            endpoint: endpoint.id.clone(),
+                            channel: channel.clone(),
+                        }),
+                        _ => Err(not_understood(message)),
+                    }
+                }
+                _ => Err(not_understood(message)),
+            }
+        }
+        Some(Member::Error(raw)) => Err(match answered(raw) {
+            Some((kind, text)) => Why::Answered { kind, text },
+            None => not_understood(message),
+        }),
+        None => Err(not_understood(message)),
+    }
+}
+
+/// The outcome of an exchange that the adapter answered with an error of a known kind.
+fn exchange_error(kind: ErrorKind, text: Option<String>) -> ExchangeOutcome {
+    let detail = error_detail(kind, text);
+    match kind {
+        ErrorKind::Rejected | ErrorKind::Unsupported | ErrorKind::OutOfRange => {
+            ExchangeOutcome::AdapterRejected { detail }
+        }
+        ErrorKind::NotSent => ExchangeOutcome::NotSent { detail },
+        ErrorKind::OutcomeUnknown => ExchangeOutcome::Unknown {
+            cause: UnknownCause::AdapterSaidUnknown,
+            detail,
+        },
+        ErrorKind::Io => ExchangeOutcome::Unknown {
+            cause: UnknownCause::Io,
+            detail,
+        },
+    }
+}
+
+/// An exchange whose reply was not understood.
+fn exchange_unknown(message: &Message) -> ExchangeOutcome {
+    ExchangeOutcome::Unknown {
+        cause: UnknownCause::NotUnderstood,
+        detail: unknown(message),
+    }
+}
+
+/// The outcome of an error reply of an exchange.
+fn exchange_answered(message: &Message, raw: &RawValue) -> ExchangeOutcome {
+    match answered(raw) {
+        Some((kind, text)) => exchange_error(kind, text),
+        None => exchange_unknown(message),
+    }
+}
+
+/// The reply to `device.safe_plan` with `revision` (`hbs_cli.md` 11.2): done when `stored` is
+/// the revision sent.
+pub(crate) fn stored(message: &Message, revision: u64) -> ExchangeOutcome {
+    match member(message) {
+        Some(Member::Result(raw)) => match understood::<SafePlanStored>(raw) {
+            Some(body) if body.stored == revision => ExchangeOutcome::Done,
+            Some(_) | None => exchange_unknown(message),
+        },
+        Some(Member::Error(raw)) => exchange_answered(message, raw),
+        None => exchange_unknown(message),
+    }
+}
+
+/// The reply to `device.safe` of a role opened as `endpoint` and `channel`
+/// (`hbs_cli.md` 11.2): done when every channel of the reply is that endpoint's opened
+/// channel; the channels say, in the reply's order, whether the plan's verb was sent. A reply
+/// that is not done has no channels.
+pub(crate) fn safe_done(
+    message: &Message,
+    endpoint: &str,
+    channel: &str,
+) -> (ExchangeOutcome, Vec<SafeChannelResult>) {
+    match member(message) {
+        Some(Member::Result(raw)) => match understood::<SafeDone>(raw) {
+            Some(body)
+                if body
+                    .channels
+                    .iter()
+                    .all(|entry| entry.endpoint == endpoint && entry.channel == channel) =>
+            {
+                let channels = body
+                    .channels
+                    .into_iter()
+                    .map(|entry| SafeChannelResult {
+                        channel: entry.channel,
+                        commanded: Some(entry.commanded),
+                    })
+                    .collect();
+                (ExchangeOutcome::Done, channels)
+            }
+            Some(_) | None => (exchange_unknown(message), Vec::new()),
+        },
+        Some(Member::Error(raw)) => (exchange_answered(message, raw), Vec::new()),
+        None => (exchange_unknown(message), Vec::new()),
+    }
+}
+
+/// A call whose reply was not understood.
+fn call_unknown(message: &Message) -> CallReply {
+    CallReply::Unknown {
+        cause: UnknownCause::NotUnderstood,
+        detail: unknown(message),
+    }
+}
+
+/// The reply to `device.invoke` (`hbs_cli.md` 11.1). `kind` says whether the call was a verb
+/// or a reading; `reading` is the declaration of the reading (`None` when the type of the role
+/// has none of that name: then no reply of it is understood), `units` the unit table its values
+/// are read with.
+pub(crate) fn invoked(
+    message: &Message,
+    kind: CallKind,
+    reading: Option<&Reading>,
+    units: &UnitTable,
+) -> CallReply {
+    match member(message) {
+        Some(Member::Result(raw)) => {
+            let Some(body) = understood::<Invoked>(raw) else {
+                return call_unknown(message);
+            };
+            match body.outcome {
+                Known::Known(Outcome::Done) => {
+                    let values = match kind {
+                        CallKind::Verb => body.values.is_empty().then(Vec::new),
+                        CallKind::Reading => {
+                            reading.and_then(|reading| observed(&body.values, reading, units))
+                        }
+                    };
+                    match values {
+                        Some(values) => CallReply::Done { values },
+                        None => call_unknown(message),
+                    }
+                }
+                Known::Known(Outcome::Rejected) if body.values.is_empty() => {
+                    CallReply::DeviceRejected {
+                        detail: outcome_detail(Outcome::Rejected),
+                    }
+                }
+                Known::Known(Outcome::Failed) if body.values.is_empty() => CallReply::Failed {
+                    detail: outcome_detail(Outcome::Failed),
+                },
+                Known::Known(Outcome::Rejected | Outcome::Failed) | Known::Unrecognized(_) => {
+                    call_unknown(message)
+                }
+            }
+        }
+        Some(Member::Error(raw)) => match answered(raw) {
+            Some((kind, text)) => {
+                let detail = error_detail(kind, text);
+                match kind {
+                    ErrorKind::Rejected | ErrorKind::Unsupported | ErrorKind::OutOfRange => {
+                        CallReply::AdapterRejected { detail }
+                    }
+                    ErrorKind::NotSent => CallReply::NotSent { detail },
+                    ErrorKind::OutcomeUnknown => CallReply::Unknown {
+                        cause: UnknownCause::AdapterSaidUnknown,
+                        detail,
+                    },
+                    ErrorKind::Io => CallReply::Unknown {
+                        cause: UnknownCause::Io,
+                        detail,
+                    },
+                }
+            }
+            None => call_unknown(message),
+        },
+        None => call_unknown(message),
+    }
+}
+
+/// The detail of a device's own answer `rejected` or `failed`: its spelling, no text (the
+/// reply carries none).
+fn outcome_detail(outcome: Outcome) -> Detail {
+    Detail {
+        kind: outcome.as_str().to_owned(),
+        text: None,
+    }
+}
+
+/// The values of a done reading, in the reply's order, when the reply holds every field the
+/// reading declares exactly once and nothing else, every value fits its field's type, every
+/// origin is one this version knows and not above the reading's declared origin, and every
+/// clock is one this version knows. `None` otherwise. The time and the clock are kept as
+/// reported; they are recorded, not used to judge (design 7).
+fn observed(
+    values: &[(String, ValueOut)],
+    reading: &Reading,
+    units: &UnitTable,
+) -> Option<Vec<Observed>> {
+    if values.len() != reading.fields.len() {
+        return None;
+    }
+    let mut seen = vec![false; reading.fields.len()];
+    let mut taken = Vec::with_capacity(values.len());
+    for (name, raw) in values {
+        let index = reading
+            .fields
+            .iter()
+            .position(|field| field.name.as_str() == name)?;
+        let (field, was_seen) = reading.fields.get(index).zip(seen.get_mut(index))?;
+        if *was_seen {
+            return None;
+        }
+        *was_seen = true;
+        let value = value_from_wire(raw, &field.value_type, units).ok()?;
+        let Known::Known(origin) = raw.origin else {
+            return None;
+        };
+        if origin.rank() > reading.origin.rank() {
+            return None;
+        }
+        let Known::Known(clock) = raw.clock else {
+            return None;
+        };
+        taken.push(Observed {
+            name: field.name.clone(),
+            value,
+            origin,
+            t: raw.t,
+            clock,
+        });
+    }
+    Some(taken)
+}
+
+/// The reply to `sim.advance { to_ns }` (`hbs_cli.md` 11.2): understood when
+/// `delivered_through_ns` is `to_ns`. Anything else (an error reply, another value, a reply
+/// not understood) means the simulator's clock cannot be trusted: `Err` is why it is lost.
+pub(crate) fn advanced(message: &Message, to_ns: u64) -> Result<(), Why> {
+    match member(message) {
+        Some(Member::Result(raw)) => match understood::<SimAdvanced>(raw) {
+            Some(body) if body.delivered_through_ns == to_ns => Ok(()),
+            Some(_) | None => Err(not_understood(message)),
+        },
+        Some(Member::Error(_)) | None => Err(not_understood(message)),
+    }
+}
+
+/// What a reply to `device.close` or `shutdown` was (`hbs_cli.md` 6.6). It is shown, not
+/// recorded.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Closing {
+    /// The empty result.
+    Done,
+    /// An error reply of a known kind: its spelling and its `detail`.
+    Answered {
+        kind: &'static str,
+        detail: Option<String>,
+    },
+    /// Not understood: the received member as it came.
+    NotUnderstood(String),
+}
+
+pub(crate) fn closed(message: &Message) -> Closing {
+    match member(message) {
+        Some(Member::Result(raw)) => match understood::<Empty>(raw) {
+            Some(Empty {}) => Closing::Done,
+            None => Closing::NotUnderstood(received(message)),
+        },
+        Some(Member::Error(raw)) => match answered(raw) {
+            Some((kind, detail)) => Closing::Answered {
+                kind: kind.as_str(),
+                detail,
+            },
+            None => Closing::NotUnderstood(received(message)),
+        },
+        None => Closing::NotUnderstood(received(message)),
+    }
+}

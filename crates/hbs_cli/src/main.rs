@@ -1,19 +1,110 @@
 //! `hbs.exe` entry point (contract 21, `docs/interfaces/hbs_cli.md` 2.1).
 //!
-//! Skeleton: the command line is not read and nothing runs in this stage. The entry point
-//! says so on stderr with the stub row of `hbs_cli.md` 8.6 and exits with 2, so no caller
-//! can take the skeleton for a run that passed or ran nothing. The implementation package
-//! S1-15 writes the entry point of `hbs_cli.md` 2.1 in its place.
+//! The arguments after the program name are read by `parse_args`; a usage error is written
+//! with its message and the usage line (`hbs_cli.md` 8.1, 3.1) and ends with code 2. The
+//! install layout is the one beside this executable's own path (OD-7); no other route finds
+//! it. `run` writes its own messages; the exit code is the one it returns or the code of its
+//! error. There is no console control handler, no signal handling and no retry.
 
+use std::ffi::OsString;
 use std::io::Write;
 use std::process::ExitCode;
 
-/// The stub row of `hbs_cli.md` 8.6.
-const NOT_IN_THIS_STAGE: &str = "hbs: 쓸 수 없음(이 단계에 없음: hbs run의 본문이 아직 없다)";
+use hbs_cli::{Command, HostLimits, Install, UsageError, parse_args, run};
+
+/// The usage line of `hbs_cli.md` 3.1, written after every usage error.
+const USAGE: &str = "사용법: hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>";
+
+/// The exit code of a usage error and of an executable whose own path is not known.
+const USAGE_ERROR: u8 = 2;
+
+/// The message of a usage error (`hbs_cli.md` 8.1).
+fn usage(error: &UsageError) -> String {
+    match error {
+        UsageError::NotUnicode { argument } => {
+            format!("hbs: 유니코드가 아닌 인자: {}", argument.to_string_lossy())
+        }
+        UsageError::Unknown { argument } => {
+            format!("hbs: 알 수 없는 인자: {}", argument.to_string_lossy())
+        }
+        UsageError::Missing { option: "run" } => {
+            "hbs: 명령이 없다. 이 단계의 명령은 run 하나다".to_owned()
+        }
+        UsageError::Missing {
+            option: "<test.hbt>",
+        } => "hbs: 빠진 인자: 테스트 파일".to_owned(),
+        UsageError::Missing { option } => format!("hbs: 빠진 인자: {option}"),
+        UsageError::Repeated { option } => format!("hbs: 두 번 쓴 인자: {option}"),
+        UsageError::NotSupportedYet {
+            option: "<test.hbt>",
+        } => "hbs: 둘째 테스트 파일: 쓸 수 없음(이 단계는 테스트 파일 하나만 받는다)".to_owned(),
+        UsageError::NotSupportedYet { option } => {
+            format!("hbs: {option}: 쓸 수 없음(이 단계에 없음)")
+        }
+    }
+}
+
+/// The message when this executable's own path is not known (`hbs_cli.md` 8.5).
+fn no_executable(text: &str) -> String {
+    format!("hbs: 실행 파일의 경로를 알 수 없다: {text}")
+}
+
+/// Writes lines to stderr. When stderr cannot be written either, nothing else can carry the
+/// text; the exit code still says what happened.
+fn tell(lines: &[&str]) {
+    let mut stderr = std::io::stderr().lock();
+    for line in lines {
+        let _unreported = writeln!(stderr, "{line}");
+    }
+}
 
 fn main() -> ExitCode {
-    // When stderr cannot be written either, nothing else can carry the text; the exit code
-    // still says that nothing ran.
-    let _written = writeln!(std::io::stderr(), "{NOT_IN_THIS_STAGE}");
-    ExitCode::from(2)
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let request = match parse_args(&args) {
+        Ok(Command::Run(request)) => request,
+        Ok(other) => unreachable!("parse_args of this build gives only `run`: {other:?}"),
+        Err(error) => {
+            tell(&[&usage(&error), USAGE]);
+            return ExitCode::from(USAGE_ERROR);
+        }
+    };
+    let executable = match std::env::current_exe() {
+        Ok(executable) => executable,
+        Err(error) => {
+            tell(&[&no_executable(&error.to_string())]);
+            return ExitCode::from(USAGE_ERROR);
+        }
+    };
+    let install = Install::beside(&executable);
+    let mut stdout = std::io::stdout().lock();
+    let mut stderr = std::io::stderr().lock();
+    let code = match run(
+        &request,
+        &install,
+        &HostLimits::PRODUCT,
+        env!("CARGO_PKG_VERSION"),
+        &mut stdout,
+        &mut stderr,
+    ) {
+        Ok(code) => code,
+        Err(error) => error.exit_code(),
+    };
+    ExitCode::from(code as u8)
+}
+
+#[cfg(test)]
+mod tests {
+    //! The one message of `hbs.exe` itself that no process test can cause: its own path not
+    //! known (`hbs_cli.md` 8.5). The usage messages are held against the running executable in
+    //! the integration tests.
+
+    use super::no_executable;
+
+    #[test]
+    fn an_unknown_own_path_has_the_words_of_8_5() {
+        assert_eq!(
+            no_executable("access denied"),
+            "hbs: 실행 파일의 경로를 알 수 없다: access denied"
+        );
+    }
 }

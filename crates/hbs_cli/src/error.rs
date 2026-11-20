@@ -47,8 +47,6 @@ pub enum CliError {
     /// The result lines could not be written to the output. The record is whole and was
     /// folded: `code` is the exit code of that fold, the one `run` would have returned.
     Output { detail: String, code: ExitCode },
-    /// Stage stub: the body is not written in this stage. Removed by S1-15.
-    NotInThisStage,
 }
 
 impl CliError {
@@ -67,8 +65,7 @@ impl CliError {
             | CliError::Text { .. }
             | CliError::Toml { .. }
             | CliError::Decode { .. }
-            | CliError::Registry(_)
-            | CliError::NotInThisStage => ExitCode::Errored,
+            | CliError::Registry(_) => ExitCode::Errored,
         }
     }
 }
