@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-20 09:2x | main@7b75130 (origin보다 둘 앞: ADR 0026, S1-C 1부. 전체 gate의 흔들리는 시험 하나를 S1-F1이 고친 뒤 push) | 1단계 계약과 물결 1이 함께 돈다
+updated: 2026-11-20 09:3x | main@b1c9861 (origin과 같음) | 1단계: 계약 2부와 물결 1~2가 함께 돈다
 
 **지금.** 소유자가 절차를 가볍게 하고(별도 검토는 안전·프로토콜 크레이트에만, 수정 뒤 재검토 없음) 3단계까지 먼저 완성하기로 정했다(ADR 0026, 2026-11-20). 1단계 계약의 앞부분을 main에 넣고 물결 1(hbs_text, hbs_schema)을 계약의 남은 행과 함께 돌린다. 소유자가 할 일은 없다.
 
@@ -38,8 +38,10 @@ updated: 2026-11-20 09:2x | main@7b75130 (origin보다 둘 앞: ADR 0026, S1-C 1
 |---|---|---|---|---|
 | S0-4b | 도구 후속: 빌드 자리의 결함 둘, 글 파일 판정 규칙, 낱말의 공백 변형, 경로에 든 낱말, 대소문자 경로, 이름 메시지, hook의 폴더 확인 | N | merged(93adee5, 23:0x). 수정 한 회차. 전체 gate와 자체 시험 177건 통과 | - |
 | S1-C | 1단계 계약(N 차선). 1부(뼈대, 행 a~d, 계약 13 보완)는 main에 병합(7b75130). 2부: 행 e(plan, record, sim), f(engine, wire, run_store), g(simhost, cli). 프로세스 없는 엔진 사례의 fixture는 빼고 엔진 구현 꾸러미의 시험으로(결정 8절) | N, n2 | running(09:1x) | 행 g 뒤 검토 하나, 수정 한 회차, 2부 병합 |
-| S1-F1 | hbs_testkit: `run_bounded`가 남은 프로세스의 핸들이 풀리기 전에 돌아옴(전체 gate에서 부하 아래 흔들림) | N, n1 | running(09:0x), 검토 없음 | 병합, 전체 gate, push |
-| S1-1, S1-2 | 물결 1: hbs_text(계약 13), hbs_schema(계약 14) 구현 | N, n3, n4 | running(09:2x), 검토 없음 | 병합 |
+| S1-F1 | hbs_testkit 거두기: 끝낸 프로세스의 핸들이 닫힐 때까지 기다림(부하 아래 흔들림) | N | merged(b1c9861, 09:3x). 전체 gate 통과, push | - |
+| S1-1, S1-2 | 물결 1: hbs_text, hbs_schema 구현(ACC-1.1, 1.2) | N | merged(c82ef84, 0cd8e3d, 09:2x). 검토 없음 | - |
+| S1-3 | 물결 1: 장비용 hbs_rpc 구현(ACC-1.3), drain_members의 거두기 문제 | N, n1 | running(09:3x). 별도 검토 붙음 | 검토, 병합 |
+| S1-4, S1-7 | 물결 2a: hbs_script(ACC-1.4), hbs_files(ACC-1.9 파일 부분) | N, n3, n4 | running(09:2x) | 병합. 그 뒤 2b(S1-5 catalog, S1-6 bench, 지시 준비 끝) |
 | S1-T1 | 도구: fixture 경로 규칙과 fixture 없는 빌드 확인, 전송 필드의 키 꼴 목록과 크레이트 예외, 경로 판정의 서수 비교 | N | merged(deafdf7, 00:4x). 수정 한 회차. 자체 시험 221건 | - |
 | S1-Z1 | Zed 참고서의 에디터, 문서 탭, 명령 팔레트 절(절마다 Windows 기본 키 표) | N(문서) | merged(7c71a73, 00:5x). 수정 한 회차 | - |
 | S1-T2 | 도구: 자체 시험이 저장소의 목록 내용에 기대지 않게, 문장 둘 | N | merged(bfbb3e9, 01:3x). 자체 시험 249건 | - |
