@@ -1,0 +1,8 @@
+# S1-CGb stage-1 contract 45 (G lane): document service hbs_workspace
+base 5f3d354b42caf0f923e336608f742da6a7032a99
+path crates/hbs_workspace/src/**
+path crates/hbs_workspace/tests/**
+path docs/interfaces/hbs_workspace.md
+protected Cargo.toml
+protected Cargo.lock
+protected crates/hbs_workspace/Cargo.toml
