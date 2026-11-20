@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use hbs_shell::{OneLine, ShellError};
 use hbs_workspace::{
-    CreateError, CreateFailure, FolderError, IoFailure, OpenError, ProjectError, SaveError,
-    SaveStep, UiStateFault, UiStateLoad, UiStateSaveFailure, UiStateTextError,
+    CreateError, CreateFailure, FolderError, IoFailure, KnownFolder, OpenError, ProjectError,
+    SaveError, SaveStep, UiStateFault, UiStateLoad, UiStateSaveFailure, UiStateTextError,
 };
 use hbstudio::{
     app_folders_text, changed_on_disk_message, changed_on_disk_prompt, create_failed_text,
@@ -191,7 +191,11 @@ fn folder_failures_name_the_path_and_the_cause() {
         r"폴더를 열지 못함: C:\hbs-fixture\프로젝트 폴더: 없음"
     );
     assert_eq!(
-        app_folders_text(&FolderError::Unavailable { os_code: 2 }),
+        app_folders_text(&FolderError::Unavailable {
+            folder: KnownFolder::RoamingAppData,
+            os_code: 2,
+            message: "EXAMPLE".to_owned(),
+        }),
         "앱 폴더를 알 수 없음: 시스템 오류 2"
     );
 }
@@ -255,7 +259,9 @@ fn ui_state_outcomes_are_notices_but_missing_and_loaded() {
     );
     assert_eq!(
         ui_state_load_text(&UiStateLoad::NoFolder(FolderError::Unavailable {
-            os_code: 2
+            folder: KnownFolder::LocalAppData,
+            os_code: 2,
+            message: "EXAMPLE".to_owned(),
         }))
         .as_deref(),
         Some("화면 상태를 읽지 못함: 앱 폴더를 알 수 없음: 시스템 오류 2")

@@ -11,8 +11,9 @@
 //! - `documents`: the documents service of contract 45 (package S1-G3).
 //! - `documents2`, `project`, `settings`, `ui_state`, `navigate`: part 1 of contract 27, the
 //!   behaviour package S2-G3 wrote.
-//! - `index`, `settings_write`, `lines`: part 1b of contract 27 (package S2-G3b). Until
-//!   then they hold the tests that see the stage stubs of row a2 (S2-CG decisions 9).
+//! - `index`, `settings_write`, `lines`: part 1b of contract 27, the behaviour package S2-G3b
+//!   wrote; `places`: the places of the app and the app folders made by their writers, the
+//!   contract change of that package (`hbs_workspace.md` 27.27).
 //!
 //! A wave package writes only the part modules of its contract.
 
@@ -33,6 +34,8 @@ mod index;
 mod lines;
 #[cfg(feature = "fixtures")]
 mod navigate;
+#[cfg(feature = "fixtures")]
+mod places;
 #[cfg(feature = "fixtures")]
 mod project;
 #[cfg(feature = "fixtures")]

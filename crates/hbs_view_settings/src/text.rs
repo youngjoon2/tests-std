@@ -167,10 +167,11 @@ pub fn too_large_text(size: u64, limit: u64) -> String {
 
 /// The banner when the app folders are not known: `설정 폴더를 알 수 없음` (`ux.md` 11) with
 /// `시스템 오류 {code}` [ours]; a cause this version has no row for is
-/// `이 버전이 모르는 값 {spelling}` (FB-2).
+/// `이 버전이 모르는 값 {spelling}` (FB-2). The folder asked for and the system's text that
+/// `Unavailable` also carries are not shown yet (package S2-G6, S2-CG decisions 22).
 pub fn no_folder_text(error: &FolderError) -> String {
     match error {
-        FolderError::Unavailable { os_code } => {
+        FolderError::Unavailable { os_code, .. } => {
             format!("설정 폴더를 알 수 없음: 시스템 오류 {os_code}")
         }
         other => format!("설정 폴더를 알 수 없음: 이 버전이 모르는 값 {other:?}"),

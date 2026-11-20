@@ -1,45 +1,82 @@
 //! The settings writes of contract 27 row a2 (`hbs_workspace.md` 27.20), part 1b of the
-//! contract: package S2-G3b writes the bodies of `Settings::set` and `reset` and the cases of
-//! 27.24 ("설정 쓰기") here, with `fixtures::set_cases()`.
-//!
-//! Until then this module holds the test that sees the stage stub (S2-CG decisions 9): both
-//! calls answer `SettingsError::NotInThisStage`, and nothing changes or is written.
+//! contract (package S2-G3b), on settings files in the roaming folder of
+//! `support::app_folders`: the bytes of each case of `fixtures::set_cases()` (`cases`); the
+//! order of writes and reads, a file changed on disk, a failed write that stays per key with
+//! its second cause (`order`); the refusals at once and the refusal of the range patch
+//! (`refusals`). The case list is 27.24, "설정 쓰기".
+
+mod cases;
+mod order;
+mod refusals;
 
 use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui::{AppContext, TestAppContext};
-use hbs_workspace::fixtures::SETTINGS_COMMENTS_UNKNOWN;
+use gpui::{AppContext, Entity, TestAppContext};
+use hbs_workspace::fixtures::SetChange;
 use hbs_workspace::{
-    SETTINGS_FILE, SettingKey, SettingValue, Settings, SettingsError, SettingsEvent,
+    AppFolders, SETTINGS_FILE, SettingKey, Settings, SettingsError, SettingsEvent, SettingsSnapshot,
 };
 
-use crate::support::{Recorder, Scratch, app_folders};
+use crate::support::Recorder;
 
-/// The stage stub: after the first read, `set` and `reset` are refused with `NotInThisStage`;
-/// the snapshot is the same `Arc`, no event comes and the file keeps its bytes.
-#[gpui::test]
-fn the_writes_are_stage_stubs(cx: &mut TestAppContext) {
-    let scratch = Scratch::new("ws2b-write-stub");
-    let folders = app_folders(&scratch);
-    let file = folders.roaming.join(SETTINGS_FILE);
-    fs::write(&file, SETTINGS_COMMENTS_UNKNOWN).unwrap();
-    let settings = cx.new(|cx| Settings::new(Ok(folders.clone()), cx));
-    let events = Recorder::<SettingsEvent>::new(&settings, cx);
-    cx.run_until_parked();
-    assert_eq!(events.take().len(), 1, "the first read");
-    let before = settings.read_with(cx, |settings, _| settings.snapshot());
+/// Writes the settings file of the app folders and returns its path.
+pub fn write_settings(folders: &AppFolders, bytes: &[u8]) -> PathBuf {
+    let path = folders.roaming.join(SETTINGS_FILE);
+    if let Err(error) = fs::write(&path, bytes) {
+        panic!("writing {} failed: {error}", path.display());
+    }
+    path
+}
 
-    let set = settings.update(cx, |settings, cx| {
-        settings.set(SettingKey::UiFontSize, SettingValue::Px(18), cx)
-    });
-    assert_eq!(set, Err(SettingsError::NotInThisStage));
-    let reset = settings.update(cx, |settings, cx| settings.reset(SettingKey::ThemeMode, cx));
-    assert_eq!(reset, Err(SettingsError::NotInThisStage));
+/// A settings service over `folders` with a recorder of its events, after its first read
+/// ended; the events of that read are taken.
+pub fn started(
+    folders: &AppFolders,
+    cx: &mut TestAppContext,
+) -> (Entity<Settings>, Recorder<SettingsEvent>) {
+    let folders = folders.clone();
+    let settings = cx.new(|cx| Settings::new(Ok(folders), cx));
+    let events = Recorder::new(&settings, cx);
     cx.run_until_parked();
-    assert_eq!(events.take(), Vec::<SettingsEvent>::new());
-    let after = settings.read_with(cx, |settings, _| settings.snapshot());
-    assert!(Arc::ptr_eq(&before, &after));
-    assert_eq!(fs::read(&file).unwrap(), SETTINGS_COMMENTS_UNKNOWN);
-    scratch.finish();
+    assert!(!events.take().is_empty(), "the first read");
+    (settings, events)
+}
+
+/// The snapshots of a list of `Changed` events.
+pub fn snapshots(events: Vec<SettingsEvent>) -> Vec<Arc<SettingsSnapshot>> {
+    events
+        .into_iter()
+        .map(|SettingsEvent::Changed(snapshot)| snapshot)
+        .collect()
+}
+
+/// The current snapshot.
+pub fn now(settings: &Entity<Settings>, cx: &mut TestAppContext) -> Arc<SettingsSnapshot> {
+    settings.read_with(cx, |settings, _| settings.snapshot())
+}
+
+/// `set` or `reset` of `key`.
+pub fn call(
+    settings: &Entity<Settings>,
+    key: SettingKey,
+    change: &SetChange,
+    cx: &mut TestAppContext,
+) -> Result<(), SettingsError> {
+    settings.update(cx, |settings, cx| match change {
+        SetChange::Set(value) => settings.set(key, value.clone(), cx),
+        SetChange::Reset => settings.reset(key, cx),
+    })
+}
+
+/// The bytes of the file at `path` as text, for a readable comparison.
+pub fn text_of(path: &Path) -> String {
+    match fs::read(path) {
+        Ok(bytes) => match String::from_utf8(bytes) {
+            Ok(text) => text,
+            Err(error) => panic!("{} is not UTF-8: {error}", path.display()),
+        },
+        Err(error) => panic!("reading {} failed: {error}", path.display()),
+    }
 }

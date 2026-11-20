@@ -10,10 +10,10 @@ use hbs_text::ByteRange;
 use hbs_workspace::fixtures::snapshot_not_read;
 use hbs_workspace::{
     AppFolders, BrokenFile, CONTENT_FONT_DEFAULT, FONT_PX_MAX, FONT_PX_MIN, FolderError,
-    PathReason, PathUse, SETTING_KEYS, SETTINGS_FILE, SETTINGS_MAX_BYTES, SettingFault, SettingKey,
-    SettingState, SettingValue, Settings, SettingsEvent, SettingsFile, SettingsSnapshot, Stored,
-    THEME_MODE_DEFAULT, THEME_MODE_WORDS, ThemeModeSetting, UI_FONT_DEFAULT, UnknownSetting,
-    WriteRefusal,
+    KnownFolder, PathReason, PathUse, SETTING_KEYS, SETTINGS_FILE, SETTINGS_MAX_BYTES,
+    SettingFault, SettingKey, SettingState, SettingValue, Settings, SettingsEvent, SettingsFile,
+    SettingsSnapshot, Stored, THEME_MODE_DEFAULT, THEME_MODE_WORDS, ThemeModeSetting,
+    UI_FONT_DEFAULT, UnknownSetting, WriteRefusal,
 };
 
 use super::{copied, hashed, shared_between_threads, value};
@@ -113,6 +113,10 @@ fn the_settings_types_are_comparable_values() {
     value::<SettingsEvent>();
     value::<AppFolders>();
     value::<FolderError>();
+    // The folder a failed known-folder call asked for (S2-G3b, 27.27), passed on from
+    // `hbs_files`.
+    copied::<KnownFolder>();
+    hashed::<KnownFolder>();
     copied::<SettingKey>();
     copied::<ThemeModeSetting>();
     hashed::<SettingKey>();
@@ -248,7 +252,11 @@ fn a_new_settings_service_has_read_nothing(cx: &mut TestAppContext) {
         &settings.read_with(cx, |settings, _| settings.snapshot())
     ));
 
-    let error = FolderError::Unavailable { os_code: 2 };
+    let error = FolderError::Unavailable {
+        folder: KnownFolder::RoamingAppData,
+        os_code: 2,
+        message: "EXAMPLE".to_owned(),
+    };
     let without = cx.new(|cx| Settings::new(Err(error.clone()), cx));
     let snapshot = without.read_with(cx, |settings, _| settings.snapshot());
     let path_error = PathUse::Unavailable(PathReason::SettingError);

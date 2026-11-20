@@ -8,9 +8,11 @@
 //!   the last line of the root table with the line break of that line; the whole line of a
 //!   removed key with its own line break; a value written as a basic string with the escapes
 //!   of TOML's table, a decimal integer) and the write rule of 27.20 (a reset of a key the file
-//!   does not hold writes nothing). Only cases those rules decide are here: an insert into an
-//!   empty file, an insert after a last line without a line break and the removal of a last
-//!   line without one are not (27.26, request to the lead).
+//!   does not hold writes nothing). The contract change of package S2-G3b (S2-CG decisions 21
+//!   item 2, `hbs_workspace.md` 27.27) added the cases of rules (a) and (b) of
+//!   `hbs_files.md` 21: an insert into an empty file gives `<key> = <value>` and LF; an insert
+//!   after a last line without a line break writes the document's line break (that of its
+//!   first line with one, LF when none has one) first and none after the new line.
 //! - `broken_cases()`: the two broken texts of `settings_cases()` with the line, the column
 //!   and the excerpt text of contract 23's rule at the start of the range the parser gives
 //!   (`hbs_files.md` 3.1 item 3, 16), counted by hand. Where the parser places the fault is
@@ -176,6 +178,27 @@ pub fn set_cases() -> Vec<SetCase> {
                 "\n"
             )
             .as_bytes(),
+        },
+        SetCase {
+            name: "insert_into_an_empty_file",
+            before: b"",
+            key: SettingKey::UiFontSize,
+            change: SetChange::Set(SettingValue::Px(14)),
+            after: b"ui_font_size = 14\n",
+        },
+        SetCase {
+            name: "insert_after_a_last_line_without_a_line_break",
+            before: b"theme_mode = \"dark\"",
+            key: SettingKey::UiFontSize,
+            change: SetChange::Set(SettingValue::Px(14)),
+            after: b"theme_mode = \"dark\"\nui_font_size = 14",
+        },
+        SetCase {
+            name: "insert_after_a_last_line_without_a_line_break_with_crlf",
+            before: b"theme_mode = \"dark\"\r\nui_font_size = 16",
+            key: SettingKey::ContentFontSize,
+            change: SetChange::Set(SettingValue::Px(15)),
+            after: b"theme_mode = \"dark\"\r\nui_font_size = 16\r\ncontent_font_size = 15",
         },
         SetCase {
             name: "reset_a_middle_line",

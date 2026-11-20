@@ -5,9 +5,10 @@
 //!
 //! The store reads the file once at the start on the background executor and writes one state
 //! at a time with the temporary-file and replace steps of a document save
-//! (`hbs_workspace.md` 27.8). From contract 27 row a2 it also keeps the second causes the
-//! answers have no room for (27.22, ER-4): why a refused file could not be moved aside, and the
-//! step and the leftover temporary file of a failed write.
+//! (`hbs_workspace.md` 27.8), making the local `hbstudio` folder first when it is not there
+//! (27.27). From contract 27 row a2 it also keeps the second causes the answers have no room
+//! for (27.22, ER-4): why a refused file could not be moved aside, and the step and the
+//! leftover temporary file of a failed write.
 
 use std::collections::HashSet;
 use std::fs::{self, File};
@@ -276,7 +277,14 @@ impl UiStateStore {
         self.writing = true;
         let writing = cx.background_spawn(async move {
             let text = ui_state_to_text(&state).map_err(WriteEnd::Text)?;
-            disk::write_replacing(text.as_bytes(), &target, &temporary).map_err(|failed| {
+            // The local `hbstudio` folder is made here when it is not there, one level, just
+            // before the temporary file (`hbs_workspace.md` 27.27).
+            match target.parent() {
+                Some(folder) => disk::make_folder(folder),
+                None => Ok(()),
+            }
+            .and_then(|()| disk::write_replacing(text.as_bytes(), &target, &temporary))
+            .map_err(|failed| {
                 WriteEnd::Io(UiStateWriteFailure {
                     step: failed.step,
                     failure: failed.failure,

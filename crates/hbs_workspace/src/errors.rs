@@ -44,27 +44,25 @@ pub enum OpenError {
     LineTooLong { line: usize, bytes: u64, limit: u64 },
     /// The text buffer refused the bytes a reload read (contract 13): only a reload answers
     /// it, through `DocumentEvent::ReloadFailed`, when the buffer has no revision or line id
-    /// left to give (`EditError::Exhausted`). Contract 27 row a2 (`hbs_workspace.md` 27.19).
+    /// left to give (`EditError::Exhausted`); nothing changes. Contract 27 row a2
+    /// (`hbs_workspace.md` 27.19).
     Buffer(EditError),
 }
 
-/// Why an edit, an undo or a redo changed nothing.
+/// Why an edit, a line move, an undo or a redo changed nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum EditFailure {
     /// No open document has this id.
     UnknownDocument,
-    /// The patches were made for `base`, but the document is at `current`.
+    /// The patches or the line move were made for `base`, but the document is at `current`.
     StaleBase { base: Revision, current: Revision },
-    /// The text core refused the patches (`hbs_text.md` 4.2).
+    /// The text core refused the patches (`hbs_text.md` 4.2) or the line move (4.8).
     Text(EditError),
     /// There is no history step to undo.
     NothingToUndo,
     /// There is no history step to redo.
     NothingToRedo,
-    /// Stage stub of `Documents::move_lines` (contract 27 row a2, S2-CG plan G-1). Package
-    /// S2-G3b writes the body and removes the variant.
-    NotInThisStage,
 }
 
 /// The step of a save at which it failed.

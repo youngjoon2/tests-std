@@ -1,20 +1,20 @@
 //! The three documents the example measures (package S2-GM brief, "재는 것"): 10 000 lines,
-//! and two documents of exactly `DOCUMENT_MAX_BYTES`, the second with one very long line. The
-//! example builds them here; it names no fixture (`tools/README.md`, "Fixture paths").
+//! and two documents of exactly `DOCUMENT_MAX_BYTES`, the second with one line of exactly
+//! `LINE_MAX_BYTES`. The example builds them here; it names no fixture (`tools/README.md`,
+//! "Fixture paths").
+//!
+//! The third document is the worst case the editor opens (S2-CG decisions 22): the largest
+//! document with the longest line the documents service accepts (`hbs_workspace.md` 27.18,
+//! ADR 0029). Its first runs (S2-GM, decisions 19 and 20) had a 1 MiB line there; that line is
+//! why the limit exists, and a document with it is no longer opened.
 
-use hbs_workspace::DOCUMENT_MAX_BYTES;
+use hbs_workspace::{DOCUMENT_MAX_BYTES, LINE_MAX_BYTES};
 
 /// The line count of the first document: the file size of the responsiveness targets R1 to R6
 /// (`quality-rules.md` 1).
 const TEN_THOUSAND: usize = 10_000;
 
-/// The bytes of the very long line, without its line break: 1 MiB, half of the limit. Its
-/// width stays below 2^24 pixels on the test platform and at the content font sizes of
-/// Windows (`ux.md` 4.6: positions are `f32` pixels), so the measurement is not also one of
-/// that rounding.
-const LONG_LINE_BYTES: usize = 1 << 20;
-
-/// What the long line repeats: ASCII, so that any cut is a character boundary.
+/// What the line at the limit repeats: ASCII, so that any cut is a character boundary.
 const LONG_LINE_PIECE: &str = "check adc.ch3 < 1.5 V; ";
 
 /// One document to measure.
@@ -50,21 +50,20 @@ impl MeasureDocument {
 
 /// The three documents, in the order of the report.
 pub fn documents() -> Vec<MeasureDocument> {
-    let limit = limit();
+    let limit = length("DOCUMENT_MAX_BYTES", DOCUMENT_MAX_BYTES);
+    let line_limit = length("LINE_MAX_BYTES", LINE_MAX_BYTES);
     vec![
         ten_thousand_lines(),
         at_limit(limit),
-        long_line_at_limit(limit),
+        line_at_line_limit(limit, line_limit),
     ]
 }
 
-/// `DOCUMENT_MAX_BYTES` as a length.
-fn limit() -> usize {
-    match usize::try_from(DOCUMENT_MAX_BYTES) {
-        Ok(limit) => limit,
-        Err(error) => {
-            panic!("DOCUMENT_MAX_BYTES ({DOCUMENT_MAX_BYTES}) is no length here: {error}")
-        }
+/// A limit of `hbs_workspace` as a length.
+fn length(name: &str, limit: u64) -> usize {
+    match usize::try_from(limit) {
+        Ok(length) => length,
+        Err(error) => panic!("{name} ({limit}) is no length here: {error}"),
     }
 }
 
@@ -87,23 +86,26 @@ fn at_limit(limit: usize) -> MeasureDocument {
     }
 }
 
-/// Ordinary lines, the long line, ordinary lines: `limit` bytes in all, the long line in the
-/// middle.
-fn long_line_at_limit(limit: usize) -> MeasureDocument {
-    let around = limit - LONG_LINE_BYTES - 1;
+/// Ordinary lines, the line at the limit, ordinary lines: `limit` bytes in all, the line of
+/// exactly `line_limit` bytes (without its line break) in the middle. Every other line is
+/// shorter, so it is the longest. The typing of the measurement goes at its head, so while it
+/// is measured the line grows past `line_limit`; an edit is not refused for that
+/// (`hbs_workspace.md` 27.18 item 5).
+fn line_at_line_limit(limit: usize, line_limit: usize) -> MeasureDocument {
+    let around = limit - line_limit - 1;
     let (mut text, before) = fill(around / 2, 0);
-    let mut long = String::with_capacity(LONG_LINE_BYTES + LONG_LINE_PIECE.len());
-    while long.len() < LONG_LINE_BYTES {
+    let mut long = String::with_capacity(line_limit + LONG_LINE_PIECE.len());
+    while long.len() < line_limit {
         long.push_str(LONG_LINE_PIECE);
     }
-    long.truncate(LONG_LINE_BYTES);
+    long.truncate(line_limit);
     text.push_str(&long);
     text.push('\n');
     let (after, _) = fill(limit - text.len(), before + 1);
     text.push_str(&after);
     exactly(&text, limit);
     MeasureDocument {
-        name: "한도 크기, 아주 긴 줄 하나",
+        name: "한도 크기, 한도 길이의 줄 하나",
         bytes: text.into_bytes(),
         line: before,
     }

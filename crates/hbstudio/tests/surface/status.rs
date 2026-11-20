@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use hbs_ui::{StatusTone, icons::Icon};
 use hbs_workspace::{
-    BrokenFile, FolderError, IoFailure, SaveError, SettingFault, SettingKey, SettingState,
-    SettingsFile, SettingsSnapshot, Stored, WriteRefusal,
+    BrokenFile, FolderError, IoFailure, KnownFolder, SaveError, SettingFault, SettingKey,
+    SettingState, SettingsFile, SettingsSnapshot, Stored, WriteRefusal,
     fixtures::{snapshot_lf, snapshot_not_read},
 };
 use hbstudio::{StatusKind, StatusLine, document_status, more_text, settings_status};
@@ -98,8 +98,13 @@ fn the_settings_item_names_the_first_problem_and_counts_the_others() {
         settings_status(&read(|s| s.file = SettingsFile::Missing)),
         None
     );
-    let no_folder =
-        read(|s| s.file = SettingsFile::NoFolder(FolderError::Unavailable { os_code: 3 }));
+    let no_folder = read(|s| {
+        s.file = SettingsFile::NoFolder(FolderError::Unavailable {
+            folder: KnownFolder::RoamingAppData,
+            os_code: 3,
+            message: "EXAMPLE".to_owned(),
+        })
+    });
     assert_eq!(
         settings_status(&no_folder),
         Some(line(

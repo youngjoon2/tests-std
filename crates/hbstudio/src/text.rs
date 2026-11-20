@@ -189,10 +189,11 @@ pub fn folder_failed_text(path: &Path, failure: &IoFailure) -> String {
 }
 
 /// The notice of app folders that are not known (plan 7.4 item 1):
-/// `앱 폴더를 알 수 없음: 시스템 오류 {code}`.
+/// `앱 폴더를 알 수 없음: 시스템 오류 {code}`. The folder asked for and the system's text that
+/// `Unavailable` also carries are not shown yet (package S2-G7, S2-CG decisions 22).
 pub fn app_folders_text(error: &FolderError) -> String {
     match error {
-        FolderError::Unavailable { os_code } => {
+        FolderError::Unavailable { os_code, .. } => {
             format!("앱 폴더를 알 수 없음: 시스템 오류 {os_code}")
         }
         other => format!("앱 폴더를 알 수 없음: {}", unknown_text(other)),

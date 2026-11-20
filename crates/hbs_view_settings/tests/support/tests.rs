@@ -6,7 +6,7 @@
 
 use super::*;
 use hbs_view_settings::SettingsViewEvent;
-use hbs_workspace::SettingsFile;
+use hbs_workspace::{KnownFolder, SettingsFile};
 
 #[gpui::test]
 fn the_harness_writes_the_settings_text_into_scratch_app_folders(cx: &mut TestAppContext) {
@@ -63,7 +63,11 @@ fn without_a_text_the_folder_holds_no_settings_file(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_harness_without_folders_hands_the_service_the_folder_error(cx: &mut TestAppContext) {
-    let error = FolderError::Unavailable { os_code: 2 };
+    let error = FolderError::Unavailable {
+        folder: KnownFolder::RoamingAppData,
+        os_code: 2,
+        message: "EXAMPLE".to_owned(),
+    };
     let mut h = SettingsHarness::without_folders(cx, error.clone());
     // `hbs_workspace.md` 27.7 item 3: without folders nothing is read, ever.
     assert_eq!(h.snapshot().file, SettingsFile::NoFolder(error));

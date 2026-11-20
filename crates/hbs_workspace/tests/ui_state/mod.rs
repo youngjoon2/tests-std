@@ -18,9 +18,9 @@ use std::sync::Arc;
 
 use gpui::{AppContext, Entity, TestAppContext};
 use hbs_workspace::{
-    AppFolders, FolderError, IoFailure, SessionState, UI_STATE_FILE, UI_STATE_MAX_BYTES, UiState,
-    UiStateEvent, UiStateFault, UiStateLoad, UiStateSaveFailure, UiStateStore, UiStateTextError,
-    ui_state_from_text,
+    AppFolders, FolderError, IoFailure, KnownFolder, SessionState, UI_STATE_FILE,
+    UI_STATE_MAX_BYTES, UiState, UiStateEvent, UiStateFault, UiStateLoad, UiStateSaveFailure,
+    UiStateStore, UiStateTextError, ui_state_from_text,
 };
 
 use crate::documents2::lock_file;
@@ -300,7 +300,11 @@ fn an_unreadable_file_refuses_every_save(cx: &mut TestAppContext) {
 /// With the app folders unknown the load answers `NoFolder` and every save is refused.
 #[gpui::test]
 fn without_folders_the_load_is_no_folder_and_saves_are_refused(cx: &mut TestAppContext) {
-    let error = FolderError::Unavailable { os_code: 3 };
+    let error = FolderError::Unavailable {
+        folder: KnownFolder::LocalAppData,
+        os_code: 3,
+        message: "EXAMPLE".to_owned(),
+    };
     let (store, events) = store(Err(error.clone()), cx);
     assert_eq!(*load(&store, &events, cx), UiStateLoad::NoFolder(error));
     assert_eq!(

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{AppContext, Context, EventEmitter};
-use hbs_text::{EditError, EditOutcome, Patch, Revision, TextBuffer, TextDocument};
+use hbs_text::{ByteRange, EditError, EditOutcome, Patch, Revision, TextBuffer, TextDocument};
 
 use crate::disk::{self, Baseline, SaveJob};
 use crate::span::{edit_span, smallest_span};
@@ -200,7 +200,13 @@ impl Documents {
     /// (`hbs_text.md` 4.8) passed on with the kit's numbers (`hbs_ui::LineMove`). Refusals and
     /// events are those of `edit` (`hbs_workspace.md` 27.17).
     ///
-    /// Stage stub (contract 27 row a2): `Err(EditFailure::NotInThisStage)`; nothing changes.
+    /// In order: no such document is `UnknownDocument`, another revision `StaleBase`, a move
+    /// the buffer refuses `Text` (`InvalidLines`, `Exhausted`); a refused call changes nothing.
+    /// A call that moves nothing (`hbs_text.md` 4.8 item 2) answers the current snapshot and
+    /// emits nothing. A move is a new history step of cause `ChangeCause::Edit` that a later
+    /// `WithPrevious` edit does not join, and emits `Changed` once, also when the bytes stay
+    /// the same and only the ids change places (27.17 item 5). Its span is the range of the one
+    /// patch of `hbs_text.md` 4.8 item 5, whose old and new ranges are equal.
     pub fn move_lines(
         &mut self,
         id: DocumentId,
@@ -209,8 +215,28 @@ impl Documents {
         by: i32,
         cx: &mut Context<Self>,
     ) -> Result<Arc<DocumentSnapshot>, EditFailure> {
-        let _ = (id, base, lines, by, cx);
-        Err(EditFailure::NotInThisStage)
+        let index = self.index(id).ok_or(EditFailure::UnknownDocument)?;
+        let entry = &mut self.entries[index];
+        let current = entry.snapshot.revision;
+        if base != current {
+            return Err(EditFailure::StaleBase { base, current });
+        }
+        // The kit's `u32` rows and `i32` steps widen to `usize` and `isize` without loss on
+        // every target this crate builds for (27.17 item 1).
+        let rows = lines.start as usize..lines.end as usize;
+        let by = by as isize;
+        let before = entry.buffer.snapshot();
+        if !changed(entry.buffer.move_lines(rows.clone(), by))? {
+            return Ok(Arc::clone(&entry.snapshot));
+        }
+        let span = moved_span(&before, rows, by);
+        entry.joinable = false;
+        let snapshot = entry.record_change(current, ChangeCause::Edit, span);
+        cx.emit(DocumentEvent::Changed {
+            id,
+            snapshot: Arc::clone(&snapshot),
+        });
+        Ok(snapshot)
     }
 
     /// Goes back one history step.
@@ -333,10 +359,12 @@ impl Documents {
     }
 
     /// Reads the file again on the background executor under the rules of `open` (size first,
-    /// then UTF-8) and makes the buffer those bytes as one history step with cause
-    /// `ChangeCause::Reload` (contract 27; `hbs_workspace.md` 27.3 item 4, OD-13). Exactly one
-    /// `DocumentEvent::Reloaded` or `DocumentEvent::ReloadFailed` ends the request; a failure
-    /// changes nothing. Refused while a save of the document runs.
+    /// then UTF-8, then the line length) and makes the buffer those bytes as one history step
+    /// with cause `ChangeCause::Reload` (contract 27; `hbs_workspace.md` 27.3 item 4, 27.18,
+    /// OD-13). Exactly one `DocumentEvent::Reloaded` or `DocumentEvent::ReloadFailed` ends the
+    /// request, unless the document is closed first: `Closed` is its last event. A failure,
+    /// also the buffer refusing the bytes (`OpenError::Buffer`, 27.19), changes nothing.
+    /// Refused while a save of the document runs.
     pub fn reload(&mut self, id: DocumentId, cx: &mut Context<Self>) -> Result<(), ReloadError> {
         let index = self.index(id).ok_or(ReloadError::UnknownDocument)?;
         if self.entries[index].snapshot.saving.is_some() {
@@ -364,6 +392,14 @@ impl Documents {
         self.entries.remove(index);
         cx.emit(DocumentEvent::Closed { id });
         Ok(())
+    }
+
+    /// The canonical path of the file of an open document (3.2; for a created document whose
+    /// file does not exist yet, the canonical folder with the file name). The project service
+    /// matches a document to an entry of its folder with it (`hbs_workspace.md` 27.16 item 7).
+    pub(crate) fn file(&self, id: DocumentId) -> Option<&Path> {
+        self.index(id)
+            .map(|index| self.entries[index].file.as_path())
     }
 
     fn index(&self, id: DocumentId) -> Option<usize> {
@@ -648,11 +684,15 @@ impl Documents {
             text: document.as_str()[span.new.start..span.new.end].to_owned(),
         };
         let before = entry.snapshot.revision;
-        match entry.buffer.apply(&[patch]) {
-            Ok(_) => {}
-            // The range lies on scalar boundaries of the current text, so the only refusal
-            // left is a buffer that has no revision or line id to give (2^64 of them).
-            Err(error) => panic!("the buffer refused the reload of {id:?}: {error:?}"),
+        // The range lies on scalar boundaries of the current text, so the only refusal left is
+        // a buffer that has no revision or line id to give (2^64 of them). The reload then
+        // fails and changes nothing (`hbs_workspace.md` 27.19).
+        if let Err(error) = entry.buffer.apply(&[patch]) {
+            cx.emit(DocumentEvent::ReloadFailed {
+                id,
+                error: OpenError::Buffer(error),
+            });
+            return;
         }
         entry.joinable = false;
         entry.known = Some(entry.buffer.snapshot());
@@ -707,6 +747,30 @@ impl Entry {
         });
         self.snapshot = Arc::clone(&snapshot);
         snapshot
+    }
+}
+
+/// The span of a line move that the buffer made (`hbs_workspace.md` 27.17 item 4): the range
+/// of the one patch of `hbs_text.md` 4.8 item 5, from the content start of the topmost line of
+/// the moved block and the lines it passed to the content end of the lowest one, in `before`.
+/// The move keeps the byte length, so the old and the new range are the same.
+///
+/// `rows` is not empty, `by` is not zero and both lie inside `before` (the buffer moved).
+fn moved_span(before: &TextDocument, rows: Range<usize>, by: isize) -> ChangeSpan {
+    let step = by.unsigned_abs();
+    let (top, bottom) = if by < 0 {
+        (rows.start - step, rows.end)
+    } else {
+        (rows.start, rows.end + step)
+    };
+    let lines = before.lines();
+    let range = ByteRange {
+        start: lines[top].content.start,
+        end: lines[bottom - 1].content.end,
+    };
+    ChangeSpan {
+        old: range,
+        new: range,
     }
 }
 

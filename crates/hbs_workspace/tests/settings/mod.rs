@@ -13,9 +13,9 @@ use gpui::{AppContext, Entity, TestAppContext};
 use hbs_text::ByteRange;
 use hbs_workspace::fixtures::{SETTINGS_COMMENTS_UNKNOWN, settings_cases, snapshot_not_read};
 use hbs_workspace::{
-    AppFolders, FolderError, IoFailure, PathReason, PathUse, SETTING_KEYS, SETTINGS_FILE,
-    SETTINGS_MAX_BYTES, SettingFault, SettingKey, SettingState, SettingValue, Settings,
-    SettingsEvent, SettingsFile, SettingsSnapshot, Stored, ThemeModeSetting,
+    AppFolders, FolderError, IoFailure, KnownFolder, PathReason, PathUse, SETTING_KEYS,
+    SETTINGS_FILE, SETTINGS_MAX_BYTES, SettingFault, SettingKey, SettingState, SettingValue,
+    Settings, SettingsEvent, SettingsFile, SettingsSnapshot, Stored, ThemeModeSetting,
 };
 
 use crate::documents2::lock_file;
@@ -137,7 +137,11 @@ fn each_settings_case_reads_as_its_snapshot(cx: &mut TestAppContext) {
 /// keys unusable for a setting error; `reload` reads nothing and emits nothing.
 #[gpui::test]
 fn without_folders_nothing_is_read(cx: &mut TestAppContext) {
-    let error = FolderError::Unavailable { os_code: 2 };
+    let error = FolderError::Unavailable {
+        folder: KnownFolder::RoamingAppData,
+        os_code: 2,
+        message: "EXAMPLE".to_owned(),
+    };
     let settings = cx.new(|cx| Settings::new(Err(error.clone()), cx));
     let events = Recorder::<SettingsEvent>::new(&settings, cx);
     let before = settings.read_with(cx, |settings, _| settings.snapshot());
