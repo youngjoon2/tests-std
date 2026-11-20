@@ -5,8 +5,9 @@
 //!   lines after `mask_transcript_line`, and the simulator's arguments name the inputs by their
 //!   digests in the input store. The run is that scenario's run (record, stdout, exit code).
 //! - `peer_faults` and `sim_lost` give their reference records and exit code 2; `sim_lost`'s
-//!   peer ends after the request of the window's first sample, so the record says the actual
-//!   reason, `stdout_closed`.
+//!   peer ends after it received the request of the window's first sample, the host's last
+//!   write, so the record says the actual reason, `stdout_closed`. Events, not timing, order
+//!   the peer's end and the host's writes (the test's comment says which).
 //! - The stall test (TS-14): the peer of `sim_lost` holds instead of ending; with a short
 //!   `sim_reply`, `run` records the port as lost for the actual reason, `deadline`, and sends
 //!   nothing after.
@@ -169,11 +170,44 @@ fn peer_faults() {
     replayed("peer_faults", PEER_FAULTS);
 }
 
+/// The first end reason of the connection is `stdout_closed` in every run, not only in the runs
+/// where the peer's end and a write of the host fall one way: a write that met the closed pipe
+/// first would make it `pipe_write_failed`. Events order the two (`hbs_testkit.md` 6.3,
+/// `hbs_cli.md` 6.5 and 6.6, `hbs_rpc.md` "stdout EOF" and "종료된 연결에 송신"):
+///
+/// 1. The peer ends right after one event: it received the host's last request through its
+///    LF. In the script that request (`rpc:7`, the window's first sample) has no reply line and
+///    the directive `! exit 1` follows it (asserted below), so the peer reads that line, journals
+///    it and exits. The LF is the frame's last byte, so the pipe had taken the whole frame, and
+///    the host's write of it was done, before the peer could read it. When the peer ends, no
+///    write of the host is under way.
+/// 2. The host writes nothing between a request and its answer: one exchange is outstanding at
+///    a time. The stall test below holds the peer after this same request and finds nothing
+///    after it in the journal.
+/// 3. The answer of that request is the end of the connection. Its first reason is stored when
+///    the peer's stdout reaches its end and is never replaced; a send on an ended connection is
+///    refused before it is written, and after `port_lost` the host sends nothing more.
+///
+/// So no write of the host reaches the pipe after the peer ended and before the host saw the
+/// end of stdout.
 #[test]
 fn sim_lost() {
     if supervised("scenarios::peer::sim_lost") {
         return;
     }
+    // 1: the peer's end directly follows the last request line, with no reply line between.
+    let script: Vec<&str> = SIM_LOST.lines().collect();
+    let [.., last_request, directive] = script.as_slice() else {
+        panic!("{script:?}");
+    };
+    assert_eq!(*directive, "! exit 1");
+    assert_eq!(
+        last_request.strip_prefix("> "),
+        requests(SIM_LOST).last().copied(),
+        "the line above the directive is the last request line"
+    );
+    // The journal holds every request whole, the last one with its LF, and nothing more: the
+    // peer ended on the event of 1.
     replayed("sim_lost", SIM_LOST);
 }
 
@@ -255,6 +289,9 @@ fn a_simulator_that_does_not_answer_is_lost_at_the_deadline() {
         String::from_utf8_lossy(&stderr)
     );
     // Nothing was sent after the request the peer held: no close, no shutdown, no second try.
+    // The peer reads and journals everything until the host closes its stdin, so this also
+    // shows that the host writes nothing while that request waits for its answer (point 2 of
+    // `sim_lost`).
     let expected_arguments = simulator_arguments(&out, digest_dut_board_a(), digest_sim_board_a());
     let (given, received) = journal(&installed, expected_arguments.len());
     assert_eq!(given, expected_arguments);

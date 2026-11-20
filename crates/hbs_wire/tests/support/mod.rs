@@ -23,32 +23,39 @@ pub struct File {
     pub lines: usize,
 }
 
-macro_rules! transcript {
-    ($name:literal, $lines:literal) => {
-        File {
-            name: $name,
-            text: include_str!(concat!(
-                "../../../../fixtures/s1/transcripts/",
-                $name,
-                ".transcript"
-            )),
-            lines: $lines,
-        }
-    };
-}
+// Every file is read by `include_str!` with its path as one literal, outside any macro body, so
+// the gate's scan names the files this crate compiles in (`tools/README.md`, "Compile-time
+// reads"): a change to one of them selects `hbs_wire` as their reader.
+const PASS: &str = include_str!("../../../../fixtures/s1/transcripts/pass.transcript");
+const FAIL_CURRENT: &str =
+    include_str!("../../../../fixtures/s1/transcripts/fail_current.transcript");
+const FAIL_TEARDOWN: &str =
+    include_str!("../../../../fixtures/s1/transcripts/fail_teardown.transcript");
+const FOREIGN_SETPOINT: &str =
+    include_str!("../../../../fixtures/s1/transcripts/foreign_setpoint.transcript");
+const NO_VERDICT: &str = include_str!("../../../../fixtures/s1/transcripts/no_verdict.transcript");
+const SIM_FAULTS: &str = include_str!("../../../../fixtures/s1/transcripts/sim_faults.transcript");
+const PEER_FAULTS: &str =
+    include_str!("../../../../fixtures/s1/transcripts/peer_faults.transcript");
+const SIM_LOST: &str = include_str!("../../../../fixtures/s1/transcripts/sim_lost.transcript");
+const VARIANTS: &str = include_str!("../../../../fixtures/s1/transcripts/variants.lines");
 
-/// The eight reference sessions with their line counts (`hbs_wire.md` 9.1).
+/// The eight reference sessions with their line counts (`hbs_wire.md` 9.1). Each name is the
+/// stem of the file its text was read from.
 pub fn transcripts() -> Vec<File> {
-    vec![
-        transcript!("pass", 77),
-        transcript!("fail_current", 87),
-        transcript!("fail_teardown", 87),
-        transcript!("foreign_setpoint", 21),
-        transcript!("no_verdict", 25),
-        transcript!("sim_faults", 21),
-        transcript!("peer_faults", 39),
-        transcript!("sim_lost", 15),
+    [
+        ("pass", PASS, 77),
+        ("fail_current", FAIL_CURRENT, 87),
+        ("fail_teardown", FAIL_TEARDOWN, 87),
+        ("foreign_setpoint", FOREIGN_SETPOINT, 21),
+        ("no_verdict", NO_VERDICT, 25),
+        ("sim_faults", SIM_FAULTS, 21),
+        ("peer_faults", PEER_FAULTS, 39),
+        ("sim_lost", SIM_LOST, 15),
     ]
+    .into_iter()
+    .map(|(name, text, lines)| File { name, text, lines })
+    .collect()
 }
 
 pub fn transcript(name: &str) -> File {
@@ -61,7 +68,7 @@ pub fn transcript(name: &str) -> File {
 pub fn variants() -> File {
     File {
         name: "variants",
-        text: include_str!("../../../../fixtures/s1/transcripts/variants.lines"),
+        text: VARIANTS,
         lines: 29,
     }
 }
