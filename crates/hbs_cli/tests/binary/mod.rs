@@ -1,0 +1,124 @@
+//! The executable `hbs.exe` (`hbs_cli.md` 2.1): a usage error is its message of 8.1 and the
+//! usage line of 3.1 on stderr, nothing on stdout, exit code 2, and no folder made; an error of
+//! the run ends with the code of the error. One case per row of 8.1 and an argument that is not
+//! Unicode. The slips these catch: a row's words, a missing or changed usage line, another exit
+//! code, output on stdout, and a folder made after a usage error.
+
+use std::ffi::OsString;
+use std::os::windows::ffi::OsStringExt;
+use std::path::Path;
+
+use hbs_testkit::run_bounded;
+
+use crate::support::{PROGRAM, case_folder, supervised};
+
+/// The usage line of `hbs_cli.md` 3.1.
+const USAGE: &str = "사용법: hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>";
+
+fn words(words: &[&str]) -> Vec<OsString> {
+    words.iter().map(OsString::from).collect()
+}
+
+#[test]
+fn every_usage_error_is_its_message_and_the_usage_line_with_code_2() {
+    if supervised("binary::every_usage_error_is_its_message_and_the_usage_line_with_code_2") {
+        return;
+    }
+    let case = case_folder();
+    let out = case.join("기록 폴더");
+    let out_text = out.to_str().unwrap();
+    let mut not_unicode = words(&["run", "t.hbt", "--dut"]);
+    not_unicode.push(OsString::from_wide(&[0x61, 0xD800]));
+    let cases: Vec<(Vec<OsString>, &str)> = vec![
+        (not_unicode, "hbs: 유니코드가 아닌 인자: a\u{FFFD}"),
+        (
+            words(&["go", "--out", out_text]),
+            "hbs: 알 수 없는 인자: go",
+        ),
+        (words(&[]), "hbs: 명령이 없다. 이 단계의 명령은 run 하나다"),
+        (
+            words(&[
+                "run",
+                "--dut",
+                "d.dut.toml",
+                "--simulated",
+                "--out",
+                out_text,
+            ]),
+            "hbs: 빠진 인자: 테스트 파일",
+        ),
+        (
+            words(&[
+                "run",
+                "t.hbt",
+                "--dut",
+                "d.dut.toml",
+                "--simulated",
+                "--out",
+            ]),
+            "hbs: 빠진 인자: --out",
+        ),
+        (
+            words(&[
+                "run",
+                "t.hbt",
+                "--simulated",
+                "--simulated",
+                "--out",
+                out_text,
+            ]),
+            "hbs: 두 번 쓴 인자: --simulated",
+        ),
+        (
+            words(&["run", "a.hbt", "b.hbt", "--out", out_text]),
+            "hbs: 둘째 테스트 파일: 쓸 수 없음(이 단계는 테스트 파일 하나만 받는다)",
+        ),
+        (
+            words(&["run", "t.hbt", "--bench", "bench.toml", "--out", out_text]),
+            "hbs: --bench: 쓸 수 없음(이 단계에 없음)",
+        ),
+        (
+            words(&["check", "t.hbt"]),
+            "hbs: check: 쓸 수 없음(이 단계에 없음)",
+        ),
+    ];
+    let hbs = Path::new(env!("CARGO_BIN_EXE_hbs"));
+    for (args, message) in cases {
+        let ran = run_bounded(hbs, &args, &case, b"", PROGRAM);
+        assert_eq!(ran.exit_code, Some(2), "{args:?}");
+        assert!(ran.stdout.is_empty(), "{args:?}: stdout {:?}", ran.stdout);
+        assert_eq!(
+            String::from_utf8(ran.stderr).unwrap(),
+            format!("{message}\n{USAGE}\n"),
+            "{args:?}"
+        );
+        assert!(!out.exists(), "{args:?}: {} was made", out.display());
+    }
+}
+
+#[test]
+fn a_load_error_of_the_run_ends_with_its_message_and_code_2() {
+    if supervised("binary::a_load_error_of_the_run_ends_with_its_message_and_code_2") {
+        return;
+    }
+    let case = case_folder();
+    let out = case.join("기록 폴더");
+    let test = case.join("없는 테스트.hbt");
+    let args = crate::support::arguments(&test, &case.join("board_a.dut.toml"), &out);
+    let ran = run_bounded(
+        Path::new(env!("CARGO_BIN_EXE_hbs")),
+        &args,
+        &case,
+        b"",
+        PROGRAM,
+    );
+    assert_eq!(ran.exit_code, Some(2));
+    assert!(ran.stdout.is_empty());
+    let stderr = crate::support::lines_of(&ran.stderr);
+    let [line] = stderr.as_slice() else {
+        panic!("one line: {stderr:?}");
+    };
+    let read = format!("hbs: {}: 파일을 읽지 못했다: ", test.display());
+    assert!(line.starts_with(&read), "{line}");
+    assert!(!out.exists(), "{} was made", out.display());
+}

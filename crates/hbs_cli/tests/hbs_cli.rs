@@ -1,16 +1,24 @@
-//! Integration tests of the contract-21 skeleton (command-line part): the real parts of the
-//! surface (install layout, host limits, exit code of an error), the stage stub of the
-//! command line and of the run, the confinement of the link, and the agreement of the result
-//! lines of `hbs_cli.md` with the hand-made folds of contract 19.
+//! Integration tests of `hbs_cli` (contract 21, command-line part): the command line, the
+//! executable, the loading of a run's inputs, the scenarios of plan 1.3 run with the real
+//! simulator and with the replay peer, the results of runs without a simulator, the install
+//! layout, the host limits, the exit code of an error, and the confinement of the link.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
 
+#![expect(
+    clippy::unwrap_used,
+    reason = "test setup and assertions fail loudly on purpose, also in helpers outside #[test] functions"
+)]
+
+mod args;
+mod binary;
 mod exit;
 mod install;
 mod limits;
 mod link;
+mod load;
+mod results;
 mod scenarios;
-mod skeleton;
 mod support;
 mod surface;

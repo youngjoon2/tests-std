@@ -1,0 +1,727 @@
+//! The messages `hbs run` writes to its error stream: the tables of `hbs_cli.md` 8.2 to 8.5.
+//!
+//! The text of every function here is a byte contract; the tests below hold one case of each
+//! row. Nothing in the crates below prints an error value to a user (none has `Display`): the
+//! host maps their values to these texts. The texts that come from a system, a parser or
+//! `hbs_rpc` (`detail`, the text of an error) are put in as they are; they are not contract.
+
+use std::io::Write;
+use std::path::Path;
+use std::time::Duration;
+
+use hbs_engine::EngineError;
+use hbs_files::InputError;
+use hbs_record::FoldError;
+use hbs_run_store::StoreError;
+use hbs_schema::TypeId;
+use hbs_text::Position;
+use hbs_wire::WireError;
+
+/// The file name of the record in a run folder (`hbs_run_store.md` 3): `<기록>` of 8.3 and 8.4.
+pub(crate) const RECORD_FILE: &str = "run.jsonl";
+
+/// How many bytes of a received message the message of 8.5 shows.
+const MESSAGE_SHOWN: usize = 512;
+
+/// How many bytes from the first byte that is not UTF-8 the messages of 8.2 show.
+const BYTES_SHOWN: usize = 4;
+
+/// How many Unicode scalar values of a line the excerpt of a TOML syntax error shows; a longer
+/// line is cut there and ends with `…`.
+const EXCERPT_SCALARS: usize = 160;
+
+/// Writes `text` and a line feed to `err`.
+///
+/// A failure to write is not reported: the error stream is the only place these messages can
+/// go. What the run did is in its record and in the exit code, neither of which depends on the
+/// error stream.
+pub(crate) fn say(err: &mut dyn Write, text: &str) {
+    let _unreported = err
+        .write_all(text.as_bytes())
+        .and_then(|()| err.write_all(b"\n"));
+}
+
+/// A real-time limit as the messages show it: whole milliseconds and ` ms`.
+pub(crate) fn millis(limit: Duration) -> String {
+    format!("{} ms", limit.as_millis())
+}
+
+// 8.2: load errors.
+
+pub(crate) fn test_count(count: usize) -> String {
+    format!("hbs: 테스트 파일은 하나여야 한다(받은 것 {count}개)")
+}
+
+pub(crate) fn not_unicode(path: &Path) -> String {
+    format!("hbs: {}: 경로가 유니코드가 아니다", path.display())
+}
+
+pub(crate) fn out_path(path: &Path, detail: &str) -> String {
+    format!(
+        "hbs: --out {}: 절대 경로로 만들지 못했다: {detail}",
+        path.display()
+    )
+}
+
+/// An input that could not be read, a digest that differs, or the file name of a DUT profile
+/// (`profile_name_of`). A model path the profile names has its own message with the place of
+/// the path in the profile ([`model_path`]).
+pub(crate) fn input(error: &InputError) -> String {
+    match error {
+        InputError::Read { path, detail } => {
+            format!("hbs: {}: 파일을 읽지 못했다: {detail}", path.display())
+        }
+        InputError::DigestMismatch {
+            path,
+            expected,
+            actual,
+        } => format!(
+            "hbs: {}: 다이제스트가 다르다: 기대 {}, 읽은 바이트 {}",
+            path.display(),
+            expected.as_str(),
+            actual.as_str()
+        ),
+        InputError::PathForm { text } => {
+            format!("hbs: {text}: DUT 프로필의 파일 이름은 <이름>.dut.toml이어야 한다")
+        }
+    }
+}
+
+/// The model path `text` of a DUT profile is not a relative path the rule takes; `at` is the
+/// place of the value of `sim` in the profile.
+pub(crate) fn model_path(profile: &Path, at: &Position, text: &str) -> String {
+    format!(
+        "hbs: {}:{}:{}: 모델 경로 {text}를 쓸 수 없다: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다",
+        profile.display(),
+        at.line,
+        at.column
+    )
+}
+
+/// The bytes of a file are not UTF-8 from the place `at` on; `shown` are those bytes
+/// ([`bytes_shown`]).
+pub(crate) fn not_utf8(path: &Path, at: &Position, shown: &str) -> String {
+    format!(
+        "hbs: {}:{}:{}: UTF-8이 아니다: {shown}",
+        path.display(),
+        at.line,
+        at.column
+    )
+}
+
+/// The bytes of `bytes` from `start`, `length` of them or else to the end, at most
+/// [`BYTES_SHOWN`], each as `\xNN` with upper-case hex digits.
+pub(crate) fn bytes_shown(bytes: &[u8], start: usize, length: Option<usize>) -> String {
+    let rest = bytes.get(start..).unwrap_or_default();
+    let count = length.unwrap_or(rest.len()).min(BYTES_SHOWN);
+    rest.iter()
+        .take(count)
+        .map(|byte| format!("\\x{byte:02X}"))
+        .collect()
+}
+
+/// A file is not TOML. With the place of the fault, the message is two lines: the message and
+/// the excerpt of that line (`line` is its content without its line end).
+pub(crate) fn toml_syntax(path: &Path, at: Option<(&Position, &str)>, detail: &str) -> String {
+    match at {
+        Some((position, line)) => format!(
+            "hbs: {}:{}:{}: TOML이 아니다: {detail}\n  {} | {}",
+            path.display(),
+            position.line,
+            position.column,
+            position.line,
+            excerpt(line)
+        ),
+        None => format!("hbs: {}: TOML이 아니다: {detail}", path.display()),
+    }
+}
+
+/// A line of a file as the excerpt shows it: at most [`EXCERPT_SCALARS`] scalar values, and
+/// `…` when it was cut.
+fn excerpt(line: &str) -> String {
+    match line.char_indices().nth(EXCERPT_SCALARS) {
+        Some((cut, _)) => format!("{}…", line.get(..cut).unwrap_or(line)),
+        None => line.to_owned(),
+    }
+}
+
+/// A DUT profile, a model or a type file has error diagnostics (`errors` of them); they were
+/// written above the message.
+pub(crate) fn decode(path: &Path, errors: usize) -> String {
+    format!(
+        "hbs: {}: 내용을 쓸 수 없다(오류 진단 {errors}개, 위에 적었다)",
+        path.display()
+    )
+}
+
+pub(crate) fn duplicate_type(id: &TypeId) -> String {
+    format!("hbs: 같은 타입이 둘이다: {id}")
+}
+
+// 8.3: store errors.
+
+/// A store error. `record` is the record file of the run folder the error is about (`<기록>`).
+pub(crate) fn store(error: &StoreError, record: &Path) -> String {
+    match error {
+        StoreError::Create { path, detail } => {
+            format!("hbs: {}: 만들지 못했다: {detail}", path.display())
+        }
+        StoreError::Exists { path } => {
+            format!("hbs: {}: 이미 있다. 덮지 않는다", path.display())
+        }
+        StoreError::Write { path, detail } => {
+            format!("hbs: {}: 쓰지 못했다: {detail}", path.display())
+        }
+        StoreError::Read { path, detail } => {
+            format!("hbs: {}: 읽지 못했다: {detail}", path.display())
+        }
+        StoreError::Line { number, error } => format!(
+            "hbs: {}:{number}: 기록 줄이 아니다: {}",
+            record.display(),
+            line_fault(error)
+        ),
+        StoreError::UnknownFields { number, fields } => format!(
+            "hbs: {}:{number}: 이 버전이 모르는 멤버: {}",
+            record.display(),
+            fields.join(", ")
+        ),
+        StoreError::SourceMismatch => {
+            "hbs: 내부 결함: 기록 머리의 대상이 저장소의 원천과 다르다".to_owned()
+        }
+        StoreError::InvalidName { name } => {
+            format!("hbs: 내부 결함: 실행 폴더 이름을 쓸 수 없다: {name}")
+        }
+        StoreError::DigestMismatch { expected, actual } => format!(
+            "hbs: 내부 결함: 저장할 입력의 다이제스트가 다르다: 기대 {}, 실제 {}",
+            expected.as_str(),
+            actual.as_str()
+        ),
+    }
+}
+
+/// `<까닭>` of a record line that is not one, or that cannot be written.
+fn line_fault(error: &WireError) -> String {
+    match error {
+        WireError::NotObject => "JSON 객체가 아니다".to_owned(),
+        WireError::DuplicateKey { key } => format!("같은 키가 둘이다: {key}"),
+        WireError::Missing { field } => format!("멤버가 없다: {field}"),
+        WireError::WrongType { field } => format!("멤버의 꼴이 다르다: {field}"),
+        WireError::Unencodable { detail } => format!("쓸 수 없는 값: {detail}"),
+    }
+}
+
+/// The record read back ends with bytes after its last line end.
+pub(crate) fn torn(record: &Path) -> String {
+    format!(
+        "hbs: {}: 마지막 줄이 찢겼다. 기록이 미완이다",
+        record.display()
+    )
+}
+
+/// The line after a store error or an engine error once the run folder exists.
+pub(crate) fn incomplete(folder: &Path) -> String {
+    format!("hbs: 기록이 미완이다: {}", folder.display())
+}
+
+// 8.4: the engine and the fold.
+
+pub(crate) fn engine(error: &EngineError) -> String {
+    match error {
+        EngineError::ContextMismatch { role } => format!(
+            "hbs: 내부 결함: 계획의 역할 {}이 선언과 맞지 않는다",
+            role.as_str()
+        ),
+        EngineError::UnexpectedInput { detail } => {
+            format!("hbs: 내부 결함: 엔진이 호스트의 입력을 받지 않았다: {detail}")
+        }
+        EngineError::AlreadyFinished => "hbs: 내부 결함: 끝난 엔진에 입력을 넣었다".to_owned(),
+    }
+}
+
+pub(crate) fn fold(error: &FoldError, record: &Path) -> String {
+    let record = record.display();
+    match error {
+        FoldError::NoHeader => format!("hbs: {record}: 기록이 아니다: 머리가 없다"),
+        FoldError::UnknownRecordVersion { record: version } => {
+            format!("hbs: {record}: 기록이 아니다: 모르는 기록 판 {version}")
+        }
+        FoldError::OutOfOrder { n } => {
+            format!("hbs: {record}: 기록이 아니다: 줄 번호가 어긋난다(n {n})")
+        }
+        FoldError::AfterTail { n } => {
+            format!("hbs: {record}: 기록이 아니다: 꼬리 뒤에 줄이 있다(n {n})")
+        }
+        FoldError::MixedSource { n } => {
+            format!("hbs: {record}: 기록이 아니다: 원천이 머리와 다른 줄(n {n})")
+        }
+        FoldError::Misplaced { n } => {
+            format!("hbs: {record}: 기록이 아니다: 자리가 없는 줄(n {n})")
+        }
+    }
+}
+
+// 8.5: faults and the other messages of the host. `reason` is `<까닭>` (`Why::reason`).
+
+pub(crate) fn launch_failed(sim_host: &Path, reason: &str) -> String {
+    format!(
+        "hbs: 시뮬레이터를 띄우지 못했다: {}: {reason}",
+        sim_host.display()
+    )
+}
+
+pub(crate) fn handshake_failed(reason: &str) -> String {
+    format!("hbs: 시뮬레이터와 첫 요청이 맞지 않았다: {reason}")
+}
+
+pub(crate) fn open_failed(role: &str, reason: &str) -> String {
+    format!("hbs: 역할 {role}의 장비를 열지 못했다: {reason}")
+}
+
+pub(crate) fn port_lost(reason: &str) -> String {
+    format!("hbs: 시뮬레이터와의 연결을 잃었다: {reason}")
+}
+
+pub(crate) fn sim_not_exited(reap: Duration) -> String {
+    format!(
+        "hbs: 시뮬레이터가 {} 안에 끝나지 않았다. 끝내지 않는다",
+        millis(reap)
+    )
+}
+
+pub(crate) fn sim_reap_failed(text: &str) -> String {
+    format!("hbs: 시뮬레이터가 끝났는지 알 수 없다: {text}")
+}
+
+pub(crate) fn refused(diagnostics: usize) -> String {
+    format!("hbs: 사전 점검이 계획을 거부했다(진단 {diagnostics}개). 테스트를 돌리지 않았다")
+}
+
+pub(crate) fn no_tests() -> &'static str {
+    "hbs: 테스트가 없다. 시뮬레이터를 띄우지 않았다"
+}
+
+/// An error reply to `device.close` or `shutdown`: the spelling of its kind and its `detail`.
+pub(crate) fn closing_error(kind: &str, detail: Option<&str>) -> String {
+    match detail {
+        Some(detail) => format!("hbs: 끝내는 요청에 오류 답: {kind} {detail}"),
+        None => format!("hbs: 끝내는 요청에 오류 답: {kind}"),
+    }
+}
+
+/// A reply to `device.close` or `shutdown` that is not understood: the received text.
+pub(crate) fn closing_not_understood(raw: &str) -> String {
+    format!("hbs: 끝내는 요청에 알아듣지 못한 답: {raw}")
+}
+
+pub(crate) fn closing_no_answer(sim_reply: Duration) -> String {
+    format!("hbs: 끝내는 요청에 {} 안에 답이 없다", millis(sim_reply))
+}
+
+/// A request that ends the session refused before it was written, or the connection ended
+/// before its reply: `<까닭>` of the end reason. The record already holds the end of the run,
+/// so this is no fault line (the lead's decision on F4 of the review of S1-15; the row is for
+/// the table of 8.5).
+pub(crate) fn closing_lost(reason: &str) -> String {
+    format!("hbs: 시뮬레이터를 끝내는 중에 연결을 잃었다: {reason}")
+}
+
+/// A message the simulator sent on its own: the first [`MESSAGE_SHOWN`] bytes of its text,
+/// read as UTF-8.
+pub(crate) fn message_received(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let shown = bytes.get(..MESSAGE_SHOWN).unwrap_or(bytes);
+    format!(
+        "hbs: 시뮬레이터가 보낸 알아듣지 못한 메시지: {}",
+        String::from_utf8_lossy(shown)
+    )
+}
+
+/// A line of the simulator that `hbs_rpc` could not read: the text of its error.
+pub(crate) fn line_unread(text: &str) -> String {
+    format!("hbs: 시뮬레이터의 줄을 읽지 못했다: {text}")
+}
+
+pub(crate) fn dropped(messages: u64, faults: u64) -> String {
+    format!("hbs: 시뮬레이터의 메시지 {messages}개와 형식 위반 {faults}개를 버렸다")
+}
+
+pub(crate) fn stderr_dropped(bytes: u64) -> String {
+    format!("hbs: 시뮬레이터의 stderr {bytes}바이트를 버렸다")
+}
+
+pub(crate) fn output(detail: &str) -> String {
+    format!("hbs: 결과를 쓰지 못했다: {detail}")
+}
+
+#[cfg(test)]
+mod tests {
+    //! One case of every row of `hbs_cli.md` 8.2 to 8.5, against the text of the table
+    //! written again by hand. The slip each catches: a word, a space, a separator or the order
+    //! of the parts of that row.
+
+    use std::path::{Path, PathBuf};
+    use std::time::Duration;
+
+    use hbs_engine::EngineError;
+    use hbs_files::InputError;
+    use hbs_record::FoldError;
+    use hbs_run_store::StoreError;
+    use hbs_schema::{Digest, Name, TypeId, TypeName};
+    use hbs_text::Position;
+    use hbs_wire::WireError;
+
+    use super::*;
+
+    fn digest(digit: char) -> Digest {
+        Digest::new(&format!("sha256:{}", digit.to_string().repeat(64))).unwrap()
+    }
+
+    fn at(line: usize, column: usize) -> Position {
+        Position { line, column }
+    }
+
+    const RECORD: &str = r"C:\기록 폴더\20261120T010203Z-00000001\run.jsonl";
+
+    #[test]
+    fn the_load_errors_have_the_words_of_8_2() {
+        let path = Path::new(r"C:\프로젝트 폴더\tests\pass.hbt");
+        assert_eq!(
+            test_count(2),
+            "hbs: 테스트 파일은 하나여야 한다(받은 것 2개)"
+        );
+        assert_eq!(
+            not_unicode(path),
+            r"hbs: C:\프로젝트 폴더\tests\pass.hbt: 경로가 유니코드가 아니다"
+        );
+        assert_eq!(
+            out_path(Path::new(""), "cannot make an empty path absolute"),
+            "hbs: --out : 절대 경로로 만들지 못했다: cannot make an empty path absolute"
+        );
+        assert_eq!(
+            input(&InputError::Read {
+                path: path.to_path_buf(),
+                detail: "not found".to_owned()
+            }),
+            r"hbs: C:\프로젝트 폴더\tests\pass.hbt: 파일을 읽지 못했다: not found"
+        );
+        assert_eq!(
+            input(&InputError::PathForm {
+                text: r"duts\board.toml".to_owned()
+            }),
+            r"hbs: duts\board.toml: DUT 프로필의 파일 이름은 <이름>.dut.toml이어야 한다"
+        );
+        assert_eq!(
+            model_path(
+                Path::new(r"duts\board_a.dut.toml"),
+                &at(3, 7),
+                r"sub\a.sim.toml"
+            ),
+            r"hbs: duts\board_a.dut.toml:3:7: 모델 경로 sub\a.sim.toml를 쓸 수 없다: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다"
+        );
+        assert_eq!(
+            input(&InputError::DigestMismatch {
+                path: path.to_path_buf(),
+                expected: digest('a'),
+                actual: digest('b'),
+            }),
+            format!(
+                r"hbs: C:\프로젝트 폴더\tests\pass.hbt: 다이제스트가 다르다: 기대 sha256:{}, 읽은 바이트 sha256:{}",
+                "a".repeat(64),
+                "b".repeat(64)
+            )
+        );
+        assert_eq!(
+            not_utf8(path, &at(2, 1), r"\xC3"),
+            r"hbs: C:\프로젝트 폴더\tests\pass.hbt:2:1: UTF-8이 아니다: \xC3"
+        );
+        assert_eq!(
+            toml_syntax(
+                Path::new("a.dut.toml"),
+                Some((&at(3, 1), "a = 3")),
+                "duplicate key"
+            ),
+            "hbs: a.dut.toml:3:1: TOML이 아니다: duplicate key\n  3 | a = 3"
+        );
+        assert_eq!(
+            toml_syntax(Path::new("a.dut.toml"), None, "unexpected end"),
+            "hbs: a.dut.toml: TOML이 아니다: unexpected end"
+        );
+        assert_eq!(
+            decode(Path::new(r"duts\board_a.dut.toml"), 2),
+            r"hbs: duts\board_a.dut.toml: 내용을 쓸 수 없다(오류 진단 2개, 위에 적었다)"
+        );
+        let supply = TypeId {
+            name: TypeName::new("supply").unwrap(),
+            major: 1,
+        };
+        assert_eq!(duplicate_type(&supply), "hbs: 같은 타입이 둘이다: supply@1");
+    }
+
+    #[test]
+    fn the_bytes_that_are_not_utf8_are_shown_from_the_first_at_most_four() {
+        let bytes = b"ab\xC3\x28cdef";
+        // The length the decoder gave.
+        assert_eq!(bytes_shown(bytes, 2, Some(1)), r"\xC3");
+        // No length (the bytes end inside a sequence, or TOML's error): to the end, at most 4.
+        assert_eq!(bytes_shown(bytes, 2, None), r"\xC3\x28\x63\x64");
+        assert_eq!(bytes_shown(b"ab\xE2\x82", 2, None), r"\xE2\x82");
+        // Upper-case hex digits.
+        assert_eq!(bytes_shown(b"\xfe", 0, Some(1)), r"\xFE");
+    }
+
+    #[test]
+    fn a_long_line_of_a_toml_excerpt_is_cut_after_160_scalars() {
+        let long = "가".repeat(161);
+        let shown = toml_syntax(Path::new("a.toml"), Some((&at(1, 1), &long)), "x");
+        let excerpt = shown.lines().nth(1).unwrap();
+        assert_eq!(excerpt, format!("  1 | {}…", "가".repeat(160)));
+        let exact = "가".repeat(160);
+        let shown = toml_syntax(Path::new("a.toml"), Some((&at(1, 1), &exact)), "x");
+        assert_eq!(shown.lines().nth(1).unwrap(), format!("  1 | {exact}"));
+    }
+
+    #[test]
+    fn the_store_errors_have_the_words_of_8_3() {
+        let record = Path::new(RECORD);
+        let folder = PathBuf::from(r"C:\기록 폴더\20261120T010203Z-00000001");
+        let cases = [
+            (
+                StoreError::Create {
+                    path: folder.clone(),
+                    detail: "access denied".to_owned(),
+                },
+                r"hbs: C:\기록 폴더\20261120T010203Z-00000001: 만들지 못했다: access denied"
+                    .to_owned(),
+            ),
+            (
+                StoreError::Exists {
+                    path: folder.clone(),
+                },
+                r"hbs: C:\기록 폴더\20261120T010203Z-00000001: 이미 있다. 덮지 않는다".to_owned(),
+            ),
+            (
+                StoreError::Write {
+                    path: record.to_path_buf(),
+                    detail: "disk full".to_owned(),
+                },
+                format!("hbs: {RECORD}: 쓰지 못했다: disk full"),
+            ),
+            (
+                StoreError::Read {
+                    path: record.to_path_buf(),
+                    detail: "denied".to_owned(),
+                },
+                format!("hbs: {RECORD}: 읽지 못했다: denied"),
+            ),
+            (
+                StoreError::SourceMismatch,
+                "hbs: 내부 결함: 기록 머리의 대상이 저장소의 원천과 다르다".to_owned(),
+            ),
+            (
+                StoreError::InvalidName {
+                    name: "x-y".to_owned(),
+                },
+                "hbs: 내부 결함: 실행 폴더 이름을 쓸 수 없다: x-y".to_owned(),
+            ),
+            (
+                StoreError::DigestMismatch {
+                    expected: digest('a'),
+                    actual: digest('b'),
+                },
+                format!(
+                    "hbs: 내부 결함: 저장할 입력의 다이제스트가 다르다: 기대 sha256:{}, 실제 sha256:{}",
+                    "a".repeat(64),
+                    "b".repeat(64)
+                ),
+            ),
+            (
+                StoreError::UnknownFields {
+                    number: 3,
+                    fields: vec!["extra".to_owned(), "values.x.y".to_owned()],
+                },
+                format!("hbs: {RECORD}:3: 이 버전이 모르는 멤버: extra, values.x.y"),
+            ),
+        ];
+        for (error, expected) in cases {
+            assert_eq!(store(&error, record), expected, "{error:?}");
+        }
+        assert_eq!(
+            torn(record),
+            format!("hbs: {RECORD}: 마지막 줄이 찢겼다. 기록이 미완이다")
+        );
+        assert_eq!(
+            incomplete(&folder),
+            r"hbs: 기록이 미완이다: C:\기록 폴더\20261120T010203Z-00000001"
+        );
+    }
+
+    #[test]
+    fn a_line_that_is_no_record_line_names_its_cause() {
+        let record = Path::new(RECORD);
+        let cases = [
+            (WireError::NotObject, "JSON 객체가 아니다"),
+            (
+                WireError::DuplicateKey {
+                    key: "n".to_owned(),
+                },
+                "같은 키가 둘이다: n",
+            ),
+            (WireError::Missing { field: "clock" }, "멤버가 없다: clock"),
+            (
+                WireError::WrongType { field: "unit" },
+                "멤버의 꼴이 다르다: unit",
+            ),
+            (
+                WireError::Unencodable {
+                    detail: "an Int value".to_owned(),
+                },
+                "쓸 수 없는 값: an Int value",
+            ),
+        ];
+        for (error, cause) in cases {
+            assert_eq!(
+                store(&StoreError::Line { number: 7, error }, record),
+                format!("hbs: {RECORD}:7: 기록 줄이 아니다: {cause}")
+            );
+        }
+    }
+
+    #[test]
+    fn the_engine_and_fold_errors_have_the_words_of_8_4() {
+        let record = Path::new(RECORD);
+        assert_eq!(
+            engine(&EngineError::ContextMismatch {
+                role: Name::new("main").unwrap()
+            }),
+            "hbs: 내부 결함: 계획의 역할 main이 선언과 맞지 않는다"
+        );
+        assert_eq!(
+            engine(&EngineError::UnexpectedInput {
+                detail: "a reply to c3".to_owned()
+            }),
+            "hbs: 내부 결함: 엔진이 호스트의 입력을 받지 않았다: a reply to c3"
+        );
+        assert_eq!(
+            engine(&EngineError::AlreadyFinished),
+            "hbs: 내부 결함: 끝난 엔진에 입력을 넣었다"
+        );
+        let cases = [
+            (FoldError::NoHeader, "기록이 아니다: 머리가 없다"),
+            (
+                FoldError::UnknownRecordVersion { record: 9 },
+                "기록이 아니다: 모르는 기록 판 9",
+            ),
+            (
+                FoldError::OutOfOrder { n: 4 },
+                "기록이 아니다: 줄 번호가 어긋난다(n 4)",
+            ),
+            (
+                FoldError::AfterTail { n: 5 },
+                "기록이 아니다: 꼬리 뒤에 줄이 있다(n 5)",
+            ),
+            (
+                FoldError::MixedSource { n: 6 },
+                "기록이 아니다: 원천이 머리와 다른 줄(n 6)",
+            ),
+            (
+                FoldError::Misplaced { n: 7 },
+                "기록이 아니다: 자리가 없는 줄(n 7)",
+            ),
+        ];
+        for (error, words) in cases {
+            assert_eq!(fold(&error, record), format!("hbs: {RECORD}: {words}"));
+        }
+    }
+
+    #[test]
+    fn the_host_messages_have_the_words_of_8_5() {
+        let reply = Duration::from_millis(10_000);
+        assert_eq!(
+            launch_failed(
+                Path::new(r"C:\설치 폴더\hbs-sim.exe"),
+                "10000 ms 안에 답이 없다"
+            ),
+            r"hbs: 시뮬레이터를 띄우지 못했다: C:\설치 폴더\hbs-sim.exe: 10000 ms 안에 답이 없다"
+        );
+        assert_eq!(
+            handshake_failed("다른 프로토콜 2"),
+            "hbs: 시뮬레이터와 첫 요청이 맞지 않았다: 다른 프로토콜 2"
+        );
+        assert_eq!(
+            open_failed("main", "오류 답 rejected"),
+            "hbs: 역할 main의 장비를 열지 못했다: 오류 답 rejected"
+        );
+        assert_eq!(
+            port_lost("출력이 닫혔다"),
+            "hbs: 시뮬레이터와의 연결을 잃었다: 출력이 닫혔다"
+        );
+        assert_eq!(
+            sim_not_exited(Duration::from_secs(5)),
+            "hbs: 시뮬레이터가 5000 ms 안에 끝나지 않았다. 끝내지 않는다"
+        );
+        assert_eq!(
+            sim_reap_failed("wait: Worker: gone"),
+            "hbs: 시뮬레이터가 끝났는지 알 수 없다: wait: Worker: gone"
+        );
+        assert_eq!(
+            refused(1),
+            "hbs: 사전 점검이 계획을 거부했다(진단 1개). 테스트를 돌리지 않았다"
+        );
+        assert_eq!(no_tests(), "hbs: 테스트가 없다. 시뮬레이터를 띄우지 않았다");
+        assert_eq!(
+            closing_error("rejected", Some("no such device")),
+            "hbs: 끝내는 요청에 오류 답: rejected no such device"
+        );
+        assert_eq!(
+            closing_error("unsupported", None),
+            "hbs: 끝내는 요청에 오류 답: unsupported"
+        );
+        assert_eq!(
+            closing_not_understood("{\"x\":1}"),
+            "hbs: 끝내는 요청에 알아듣지 못한 답: {\"x\":1}"
+        );
+        assert_eq!(
+            closing_no_answer(reply),
+            "hbs: 끝내는 요청에 10000 ms 안에 답이 없다"
+        );
+        assert_eq!(
+            closing_lost("출력이 닫혔다"),
+            "hbs: 시뮬레이터를 끝내는 중에 연결을 잃었다: 출력이 닫혔다"
+        );
+        assert_eq!(
+            line_unread("decode JSON-RPC: InvalidJson: expected value"),
+            "hbs: 시뮬레이터의 줄을 읽지 못했다: decode JSON-RPC: InvalidJson: expected value"
+        );
+        assert_eq!(
+            dropped(3, 4),
+            "hbs: 시뮬레이터의 메시지 3개와 형식 위반 4개를 버렸다"
+        );
+        assert_eq!(
+            stderr_dropped(4096),
+            "hbs: 시뮬레이터의 stderr 4096바이트를 버렸다"
+        );
+        assert_eq!(
+            output("The pipe is being closed. (os error 232)"),
+            "hbs: 결과를 쓰지 못했다: The pipe is being closed. (os error 232)"
+        );
+    }
+
+    #[test]
+    fn a_received_message_is_shown_by_its_first_512_bytes() {
+        let short = "{\"a\":1}";
+        assert_eq!(
+            message_received(short),
+            "hbs: 시뮬레이터가 보낸 알아듣지 못한 메시지: {\"a\":1}"
+        );
+        // 511 ASCII bytes and a three-byte scalar: the cut at 512 falls inside it, and the part
+        // that is read as UTF-8 shows the replacement character.
+        let long = format!("{}가나", "x".repeat(511));
+        assert_eq!(
+            message_received(&long),
+            format!(
+                "hbs: 시뮬레이터가 보낸 알아듣지 못한 메시지: {}\u{FFFD}",
+                "x".repeat(511)
+            )
+        );
+    }
+}

@@ -49,7 +49,6 @@ fn errors_before_a_record_exists_exit_with_2() {
         },
         CliError::Decode { path },
         CliError::Registry(RegistryError::DuplicateType(supply())),
-        CliError::NotInThisStage,
     ];
     for error in errors {
         assert_eq!(error.exit_code(), ExitCode::Errored, "{error:?}");
