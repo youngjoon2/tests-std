@@ -141,3 +141,9 @@ S2-G1b (`56707c6`) is accepted: a committed composition asks for completions lik
 
 - **A composition committed by focus loss or a focus move** also emits `CompletionRequested { typed: true }`; an owner that answers it would put a menu on an unfocused editor. Decision for stage 2: **(c)**, the owner answers a completion request only while the editor has focus; S2-G9 (the source view) does so and tests it. A kit-level guard (a menu shown only while the editor has focus) is a candidate for the stage-wide review.
 - `hbs_view_source.md` line 132 (the kit's stage stubs "before S2-G1 merges") goes to S2-CGc2 with its other `hbs_view_source.md` lines. The syllable-by-syllable menu of a real Hangul IME goes to the owner screen checklist 1 (S2-D2).
+
+## 18. S2-D2 intake (2026-11-21)
+
+S2-D2 (`f9e1d61`) is accepted; its differences 1 to 7 (decision 17 carried as well, the keys of decision 6 on the checklist, more stale future-tense sentences corrected, `hbstudio.md` 49.19 readings 2 and 3 in `ux.md` 11, the settings key names as a separate table in `quality-rules.md` 2 so that the tests reading the first table stay true, no row added to the table of 7.1, the axis row "문서" left as tests read it) are accepted. The report was saved by the lead from the agent's final message.
+
+- To the stage-2 end document pass: the Zed keys of the six stage-2 key tables that hbstudio does not take (`ctrl-shift-o`, `ctrl-shift-b`, `ctrl-shift-e`, `ctrl-shift-m`, `ctrl-r` and the rest) written as differences; the modal outline (reference 14.1) not offered; the project panel's default dock (reference 15.1 says `right`; `ux.md` 1 puts the explorer left) checked against the documentation and written as a difference; `interfaces.md` 4.3 (contract 28's kit guarantees) and 3.3, 3.5 (the timing sentences, S2-C decisions 7).
