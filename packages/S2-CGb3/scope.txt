@@ -1,0 +1,21 @@
+# S2-CGb3 stage-2 G contract 27 row b: hbs_workspace part-2 surface
+base BASE
+path crates/hbs_workspace/src/**
+path crates/hbs_workspace/tests/**
+path docs/interfaces/hbs_workspace.md
+protected crates/hbs_workspace/Cargo.toml
+protected Cargo.lock
+path crates/hbs_catalog/src/*.rs
+path crates/hbs_catalog/tests/**
+path docs/interfaces/hbs_catalog.md
+path crates/hbs_plan/src/fixtures/**
+path crates/hbs_plan/src/complete.rs
+path crates/hbs_plan/tests/**
+path docs/interfaces/hbs_plan.md
+path docs/spec/ux.md
+crate hbs_plan
+crate hbs_files
+crate hbs_view_source
+crate hbs_view_explorer
+crate hbs_view_settings
+crate hbstudio
