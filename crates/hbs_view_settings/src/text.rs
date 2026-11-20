@@ -7,8 +7,8 @@
 
 use gpui::SharedString;
 use hbs_workspace::{
-    FolderError, IoFailure, PathReason, PathUse, SettingFault, SettingKey, THEME_MODE_WORDS,
-    WriteRefusal,
+    Excerpt, FolderError, IoFailure, KnownFolder, PatchError, PathReason, PathUse, SaveStep,
+    SettingFault, SettingKey, SettingsWriteFailure, THEME_MODE_WORDS, WriteRefusal,
 };
 
 use crate::frame::{ItemLine, ItemLineKind};
@@ -106,7 +106,7 @@ pub fn refused_text(refusal: &FieldRefusal) -> String {
 /// `파일이 아님`, `확인하지 못함: {system's text}` [ours].
 pub fn path_reason_text(reason: &PathReason) -> String {
     match reason {
-        PathReason::Empty => "비었음".to_owned(),
+        PathReason::Empty => EMPTY_REASON.to_owned(),
         PathReason::Missing => "파일 없음".to_owned(),
         PathReason::NotAFile => "파일이 아님".to_owned(),
         PathReason::Io(failure) => format!("확인하지 못함: {}", failure.message),
@@ -128,12 +128,18 @@ pub fn path_use_line(path: &PathUse) -> Option<ItemLine> {
 }
 
 /// The cause of a write that did not store its key: the system's text, or
-/// `디스크의 설정 파일이 바뀜` [ours]; a cause this version has no row for is
+/// `디스크의 설정 파일이 바뀜` [ours]; a key written in a construct the range patch does not
+/// rewrite (`PatchError::NotAScalar`, `NotATable`) is `여기서는 고칠 수 없음` (`hbs_files.md` 21:
+/// "부르는 쪽은 '여기서는 고칠 수 없음'을 보인다"); a cause this version has no row for (the
+/// other patch refusals too, which the settings write never meets) is
 /// `이 버전이 모르는 값 {spelling}` (FB-2).
 pub fn refusal_text(refusal: &WriteRefusal) -> String {
     match refusal {
         WriteRefusal::Io(failure) => failure.message.clone(),
         WriteRefusal::ChangedOnDisk => "디스크의 설정 파일이 바뀜".to_owned(),
+        WriteRefusal::Patch(PatchError::NotAScalar | PatchError::NotATable) => {
+            NOT_EDITABLE_HERE.to_owned()
+        }
         other => format!("이 버전이 모르는 값 {other:?}"),
     }
 }
@@ -141,6 +147,35 @@ pub fn refusal_text(refusal: &WriteRefusal) -> String {
 /// The message of a key that was not stored: `저장하지 못함: {원인}` (`ux.md` 11).
 pub fn not_stored_text(refusal: &WriteRefusal) -> String {
     format!("저장하지 못함: {}", refusal_text(refusal))
+}
+
+/// The words of `hbs_files.md` 21 for an edit the range patch cannot make in place.
+const NOT_EDITABLE_HERE: &str = "여기서는 고칠 수 없음";
+
+/// The reason of `기본값으로` on a setting that is already empty, in `쓸 수 없음(이유)`
+/// (`ux.md` 11: "값이 이미 비었으면 `쓸 수 없음(비었음)`으로 꺼진다"), and of an empty path.
+pub(crate) const EMPTY_REASON: &str = "비었음";
+
+/// `저장하지 못함: {원인}` of a key whose write failed in a file operation, with the second
+/// cause the settings service keeps for it (`Settings::write_failure`, ER-4; S2-CG decisions 21
+/// item 4), in the form `ux.md` 1 gives a failed save: the failed step (`파일을 견주지 못함`,
+/// `임시 파일을 쓰지 못함`, `파일을 바꾸지 못함`) and the system's text after a colon, and for a
+/// temporary file that could not be removed ` · 남은 임시 파일 {path}: {system's text}`.
+pub(crate) fn write_failure_text(failure: &SettingsWriteFailure) -> String {
+    let step = match failure.step {
+        SaveStep::Compare => "파일을 견주지 못함",
+        SaveStep::WriteTemporary => "임시 파일을 쓰지 못함",
+        SaveStep::Replace => "파일을 바꾸지 못함",
+    };
+    let mut text = format!("저장하지 못함: {step}: {}", failure.failure.message);
+    if let Some(leftover) = &failure.leftover {
+        text.push_str(&format!(
+            " · 남은 임시 파일 {}: {}",
+            leftover.path.display(),
+            leftover.failure.message
+        ));
+    }
+    text
 }
 
 /// The banner of a broken file: `설정 파일 오류`, and with the line and column of the fault
@@ -166,16 +201,49 @@ pub fn too_large_text(size: u64, limit: u64) -> String {
 }
 
 /// The banner when the app folders are not known: `설정 폴더를 알 수 없음` (`ux.md` 11) with
-/// `시스템 오류 {code}` [ours]; a cause this version has no row for is
-/// `이 버전이 모르는 값 {spelling}` (FB-2). The folder asked for and the system's text that
-/// `Unavailable` also carries are not shown yet (package S2-G6, S2-CG decisions 22).
+/// `시스템 오류 {code}` [ours], or on a system without the known-folder call
+/// `이 시스템에서 앱 폴더를 물을 수 없음` (S2-CG decisions 22); a cause this version has no row
+/// for is `이 버전이 모르는 값 {spelling}` (FB-2). The folder asked for and the system's text
+/// that `Unavailable` also carries are the banner's second line (`folder_detail_text`).
 pub fn no_folder_text(error: &FolderError) -> String {
     match error {
         FolderError::Unavailable { os_code, .. } => {
             format!("설정 폴더를 알 수 없음: 시스템 오류 {os_code}")
         }
+        FolderError::NoCall => {
+            "설정 폴더를 알 수 없음: 이 시스템에서 앱 폴더를 물을 수 없음".to_owned()
+        }
         other => format!("설정 폴더를 알 수 없음: 이 버전이 모르는 값 {other:?}"),
     }
+}
+
+/// The second line of the banner of app folders that are not known: the folder the failed
+/// call asked for, by the name `quality-rules.md` 2 gives it (`Roaming AppData`,
+/// `Local AppData`), and the system's text for the code (S2-CG decisions 22) [ours]:
+/// `{folder}: {system's text}`. `None` for the other causes, which carry neither.
+pub(crate) fn folder_detail_text(error: &FolderError) -> Option<String> {
+    match error {
+        FolderError::Unavailable {
+            folder, message, ..
+        } => {
+            let folder = match folder {
+                KnownFolder::RoamingAppData => "Roaming AppData",
+                KnownFolder::LocalAppData => "Local AppData",
+            };
+            Some(format!("{folder}: {message}"))
+        }
+        _ => None,
+    }
+}
+
+/// The text of the excerpt of a broken file under its banner: the excerpt's line as contract
+/// 23 cut it, with `…` where it cut units off the start or the end of the line (the mark of the
+/// excerpt line of `hbs_cli.md` 8.2) [ours]. `hbs_workspace.md` 27.21 item 6: a cut excerpt
+/// shows that it was cut.
+pub(crate) fn excerpt_text(excerpt: &Excerpt) -> String {
+    let head = if excerpt.cut_head { "…" } else { "" };
+    let tail = if excerpt.cut_tail { "…" } else { "" };
+    format!("{head}{}{tail}", excerpt.text)
 }
 
 /// The banner of the invalid values of a file [ours, after the assembly's status item

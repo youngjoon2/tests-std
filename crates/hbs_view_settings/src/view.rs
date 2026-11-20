@@ -1,21 +1,50 @@
-//! The settings view entity (S2-CG plan 7.3; `hbs_view_settings.md`).
+//! The settings view entity (S2-CG plan 7.3; `hbs_view_settings.md` 49.3 to 49.9).
 //!
-//! Contract 49 row c1 delivers the surface: the services, the events, a constructor that
-//! builds an idle view, `frame` and `Focusable`. The view itself (the window's content, its
-//! subscriptions, its keys, its frame record) is package S2-G6's; until then `render` draws
-//! the stage stub (plan G-1).
+//! The view holds the last settings snapshot it received, the kit's controls (a search field,
+//! a combo box for the theme mode, a text input for every other item, the buttons) and what
+//! the next render draws. Everything it draws is prepared when an event or an input arrives
+//! (`prepare`); `render` draws the prepared values and records them (PF-1). Every write goes
+//! through `Settings::set` and `Settings::reset`; the view never touches the settings file and
+//! never applies appearance.
 
-use std::fmt;
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Render, Window, div,
-    prelude::*,
+    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Render,
+    SharedString, Subscription, Window, div, prelude::*, px,
 };
-use hbs_ui::UiAppearance;
+use hbs_ui::combobox::{ComboBox, ComboBoxCandidate, ComboBoxEvent};
+use hbs_ui::icons::Icon;
+use hbs_ui::list::VirtualList;
 use hbs_ui::theme::Token;
-use hbs_workspace::Settings;
+use hbs_ui::{
+    Button, InputTextStyle, StatusLabel, StatusTone, TextInput, TextInputEvent, Tooltip,
+    TruncatedLabel, UiAppearance, UiStyle, focus_handle, focus_scope,
+};
+use hbs_workspace::{
+    FONT_PX_MAX, FONT_PX_MIN, SettingKey, SettingState, SettingValue, Settings, SettingsEvent,
+    SettingsSnapshot, Stored, THEME_MODE_WORDS, UnknownSetting, WriteRefusal,
+};
 
-use crate::frame::SettingsFrame;
+use crate::frame::{
+    BannerButton, BannerFrame, CategoryFrame, ItemButton, ItemFrame, SettingsFrame,
+    UnknownListFrame, UnknownRowFrame,
+};
+use crate::items::{
+    SETTINGS_CATEGORIES, SETTINGS_ITEMS, SettingsCategory, SettingsControl, SettingsItem,
+};
+use crate::keymap::{Close, FocusSearch, SETTINGS_CONTEXT};
+use crate::prepare::{
+    ItemState, Send, banners, field_refusal, file_reason, font_in_use, item_frame, parse_text,
+    placeholder, shown_text, visible_items,
+};
+use crate::text::{
+    SETTINGS_NO_MATCH, SETTINGS_OPEN_FILE, SETTINGS_RELOAD, SETTINGS_RESET,
+    SETTINGS_SEARCH_PLACEHOLDER, SETTINGS_STEP_DOWN, SETTINGS_STEP_UP, SETTINGS_UNKNOWN_HEADING,
+    unknown_row_text,
+};
 
 /// The model entities the view reads and asks.
 #[derive(Clone)]
@@ -32,72 +61,989 @@ pub enum SettingsViewEvent {
     OpenFileRequested,
 }
 
-/// The stage stub of the skeleton (plan G-1). Package S2-G6 removes it with the stub render.
-#[derive(Clone, Copy, Debug)]
-enum SettingsViewError {
-    NotInThisStage,
-}
+// The Tab order of the window (49.3 item 4) [ours]: the search field, the two categories,
+// each item's control and its buttons in the order of `SETTINGS_ITEMS`, the banner buttons,
+// and last the list of unknown keys (the kit's list is a tab stop). Only what is drawn takes
+// part, so the order of the visible items is that of the window.
+const TAB_SEARCH: isize = 1;
+const TAB_CATEGORIES: isize = 2;
+const TAB_ITEMS: isize = 10;
+/// Tab stops per item: the control, `-`, `+`, `기본값으로`.
+const TAB_PER_ITEM: isize = 4;
+const TAB_OPEN_FILE: isize = 50;
+const TAB_RELOAD: isize = 51;
+const TAB_UNKNOWN: isize = 60;
 
-impl fmt::Display for SettingsViewError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NotInThisStage => f.write_str("이 단계에 없음"),
-        }
-    }
+/// The rows the list of unknown keys shows at once: the list has this fixed height and builds
+/// only the rows it shows (49.7, PF-2) [ours].
+const UNKNOWN_ROWS_SHOWN: usize = 8;
+/// The width of the left column, in rem of the UI font [ours].
+const LEFT_COLUMN_REM: f32 = 14.;
+
+/// One item's control and what the view holds for it.
+struct Control {
+    item: &'static SettingsItem,
+    /// The theme mode's combo box; its input is `input`.
+    combo: Option<Entity<ComboBox>>,
+    input: Entity<TextInput>,
+    step_down: Option<FocusHandle>,
+    step_up: Option<FocusHandle>,
+    reset: FocusHandle,
+    /// The text the view last placed into the field from a snapshot. A change of the field to
+    /// another text is the user's.
+    placed: SharedString,
+    state: ItemState,
 }
 
 /// The content of the settings window: the categories on the left, the items of the chosen
 /// category (or of the search) on the right, banners on top. A gpui entity that emits
 /// [`SettingsViewEvent`].
 pub struct SettingsView {
-    /// Package S2-G6 subscribes to the settings and calls `reload`, `set` and `reset`.
-    _services: SettingsServices,
+    services: SettingsServices,
     appearance: Entity<UiAppearance>,
-    focus: FocusHandle,
+    /// The last snapshot of the settings service (49.3 item 5).
+    snapshot: Arc<SettingsSnapshot>,
+    /// The handle of the window's focus scope; no tab stop.
+    scope: FocusHandle,
+    search: Entity<TextInput>,
+    category: SettingsCategory,
+    /// The confirmed value of the search field (49.8).
+    query: SharedString,
+    categories: [FocusHandle; 2],
+    /// One per item of `SETTINGS_ITEMS`, in its order.
+    controls: Vec<Control>,
+    open_file: FocusHandle,
+    reload: FocusHandle,
+    unknown: Entity<VirtualList>,
+    /// The unknown keys the list draws its rows from.
+    unknown_source: Rc<RefCell<Arc<[UnknownSetting]>>>,
+    /// The rows the list built in the last render (49.7: the record of the built rows).
+    unknown_rows: Rc<RefCell<Vec<UnknownRowFrame>>>,
+    /// The indices into `controls` of the items the right column shows.
+    visible: Vec<usize>,
+    /// What the next render draws.
+    prepared: SettingsFrame,
     /// The record of the last render; empty until a render records it.
     frame: SettingsFrame,
+    _subscriptions: Vec<Subscription>,
 }
 
 impl EventEmitter<SettingsViewEvent> for SettingsView {}
 
 impl Focusable for SettingsView {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus.clone()
+    /// The search field's handle (49.3 item 4): the assembly gives it focus when it opens the
+    /// window.
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.search.read(cx).focus_handle(cx)
+    }
+}
+
+/// The three words of the theme mode as the combo box's candidates, in their order (49.5).
+fn mode_candidates() -> Vec<ComboBoxCandidate> {
+    THEME_MODE_WORDS
+        .iter()
+        .map(|(_, word)| ComboBoxCandidate::new(*word, *word))
+        .collect()
+}
+
+/// A kit call with a fixed text of this crate (a placeholder, the mode words): the kit refuses
+/// only a text with a line break, which these have none of (the settings tests draw every
+/// one of them).
+fn fixed<T, E: std::fmt::Display>(result: Result<T, E>, what: &str) -> T {
+    match result {
+        Ok(value) => value,
+        Err(error) => panic!("the kit refused the settings view's fixed {what}: {error}"),
     }
 }
 
 impl SettingsView {
     /// A view over `services`, drawn with `appearance` (the settings window's own). It does
-    /// not fail (plan G-7). The assembly builds it when it opens the settings window.
+    /// not fail (plan G-7). The assembly builds it when it opens the settings window. It asks
+    /// the service to read the file again once (49.3 item 2).
     pub fn new(
         services: SettingsServices,
         appearance: Entity<UiAppearance>,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        SettingsView {
-            _services: services,
+        let settings = services.settings.clone();
+        let snapshot = settings.read(cx).snapshot();
+        let search = cx.new(|cx| {
+            TextInput::new(
+                appearance.clone(),
+                InputTextStyle::Ui,
+                TAB_SEARCH,
+                window,
+                cx,
+            )
+        });
+        fixed(
+            search.update(cx, |input, cx| {
+                input.set_placeholder(SETTINGS_SEARCH_PLACEHOLDER, window, cx)
+            }),
+            "placeholder",
+        );
+        // Events, not `observe` (OD-15).
+        let mut subscriptions = vec![
+            cx.subscribe_in(&settings, window, Self::on_settings_event),
+            cx.subscribe_in(&search, window, Self::on_search_event),
+        ];
+        let mut controls = Vec::with_capacity(SETTINGS_ITEMS.len());
+        for (index, item) in SETTINGS_ITEMS.iter().enumerate() {
+            let tab = TAB_ITEMS + TAB_PER_ITEM * index as isize;
+            let (combo, input) = match item.control {
+                SettingsControl::Mode => {
+                    let combo = cx.new(|cx| {
+                        ComboBox::new(appearance.clone(), InputTextStyle::Ui, tab, window, cx)
+                    });
+                    fixed(
+                        combo.update(cx, |combo, cx| {
+                            combo.set_candidates("", mode_candidates(), cx)
+                        }),
+                        "mode words",
+                    );
+                    subscriptions.push(cx.subscribe_in(
+                        &combo,
+                        window,
+                        move |this, _, event: &ComboBoxEvent, window, cx| {
+                            this.on_combo_event(index, event, window, cx)
+                        },
+                    ));
+                    let input = combo.read(cx).input();
+                    (Some(combo), input)
+                }
+                SettingsControl::FontSize | SettingsControl::Path => {
+                    let input = cx.new(|cx| {
+                        TextInput::new(appearance.clone(), InputTextStyle::Ui, tab, window, cx)
+                    });
+                    subscriptions.push(cx.subscribe_in(
+                        &input,
+                        window,
+                        move |this, _, event: &TextInputEvent, window, cx| {
+                            this.on_input_event(index, event, window, cx)
+                        },
+                    ));
+                    let focus = input.read(cx).focus_handle(cx);
+                    subscriptions.push(cx.on_blur(&focus, window, move |this, window, cx| {
+                        this.on_field_blur(index, window, cx)
+                    }));
+                    (None, input)
+                }
+            };
+            let steps = item.control == SettingsControl::FontSize;
+            controls.push(Control {
+                item,
+                combo,
+                input,
+                step_down: steps.then(|| focus_handle(tab + 1, cx)),
+                step_up: steps.then(|| focus_handle(tab + 2, cx)),
+                reset: focus_handle(tab + 3, cx),
+                placed: SharedString::default(),
+                state: ItemState::default(),
+            });
+        }
+        let unknown_source: Rc<RefCell<Arc<[UnknownSetting]>>> =
+            Rc::new(RefCell::new(Arc::from([])));
+        let unknown_rows = Rc::new(RefCell::new(Vec::new()));
+        let unknown = {
+            let source = Rc::clone(&unknown_source);
+            let rows = Rc::clone(&unknown_rows);
+            let row_appearance = appearance.clone();
+            cx.new(|cx| {
+                VirtualList::new(
+                    0,
+                    SharedString::default(),
+                    appearance.clone(),
+                    TAB_UNKNOWN,
+                    move |index, _, _, _| {
+                        let source = source.borrow();
+                        let Some(setting) = source.get(index) else {
+                            // The list's count is set with its source; no such row is asked.
+                            return div().into_any_element();
+                        };
+                        rows.borrow_mut().push(UnknownRowFrame {
+                            index,
+                            key: SharedString::from(Arc::clone(&setting.key)),
+                            raw: SharedString::from(Arc::clone(&setting.raw)),
+                        });
+                        TruncatedLabel::new(
+                            ("settings-unknown-row", index),
+                            unknown_row_text(&setting.key, &setting.raw),
+                            row_appearance.clone(),
+                        )
+                        .content_style(true)
+                        .into_any_element()
+                    },
+                    cx,
+                )
+            })
+        };
+        let mut view = SettingsView {
+            services,
             appearance,
-            focus: cx.focus_handle(),
+            snapshot,
+            scope: cx.focus_handle(),
+            search,
+            category: SETTINGS_CATEGORIES[0].0,
+            query: SharedString::default(),
+            categories: [
+                focus_handle(TAB_CATEGORIES, cx),
+                focus_handle(TAB_CATEGORIES + 1, cx),
+            ],
+            controls,
+            open_file: focus_handle(TAB_OPEN_FILE, cx),
+            reload: focus_handle(TAB_RELOAD, cx),
+            unknown,
+            unknown_source,
+            unknown_rows,
+            visible: Vec::new(),
+            prepared: SettingsFrame::default(),
             frame: SettingsFrame::default(),
+            _subscriptions: subscriptions,
+        };
+        view.place_snapshot(None, window, cx);
+        settings.update(cx, |settings, cx| settings.reload(cx));
+        view
+    }
+
+    /// The record of the last render: empty (no categories) until a render records it. The
+    /// rows of the list of unknown keys are those the list built in that render.
+    pub fn frame(&self, _cx: &App) -> SettingsFrame {
+        let mut frame = self.frame.clone();
+        if let Some(unknown) = &mut frame.unknown {
+            let rows = self.unknown_rows.borrow();
+            unknown.constructed = rows.len();
+            unknown.rows = rows.clone();
+        }
+        frame
+    }
+
+    fn on_settings_event(
+        &mut self,
+        _: &Entity<Settings>,
+        event: &SettingsEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let SettingsEvent::Changed(snapshot) = event;
+        let old = std::mem::replace(&mut self.snapshot, Arc::clone(snapshot));
+        self.place_snapshot(Some(&old), window, cx);
+    }
+
+    /// Brings every control to the current snapshot and prepares what to draw. `old` is the
+    /// snapshot before it, `None` at the start.
+    fn place_snapshot(
+        &mut self,
+        old: Option<&SettingsSnapshot>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for index in 0..self.controls.len() {
+            self.sync_control(index, old, window, cx);
+        }
+        let unknown = Arc::clone(&self.snapshot.unknown);
+        if !Arc::ptr_eq(&self.unknown_source.borrow(), &unknown) {
+            let count = unknown.len();
+            *self.unknown_source.borrow_mut() = unknown;
+            self.unknown
+                .update(cx, |list, cx| list.set_count(count, cx));
+        }
+        self.prepare(window, cx);
+    }
+
+    /// Brings one control to the current snapshot (49.5): its refusal ends when its value
+    /// changed; the field keeps a refused text, and the user's text while it has focus;
+    /// otherwise it shows the snapshot's value. A value that is not known is never shown and
+    /// its control is off.
+    fn sync_control(
+        &mut self,
+        index: usize,
+        old: Option<&SettingsSnapshot>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let snapshot = Arc::clone(&self.snapshot);
+        let settings = self.services.settings.clone();
+        let control = &mut self.controls[index];
+        let key = control.item.key;
+        let value = &snapshot.values[key.index()];
+        if old.is_none_or(|old| old.values[key.index()] != *value) {
+            control.state.refused = None;
+        }
+        // The second cause of a failed write, read in the handling of the snapshot that
+        // refuses the key (`hbs_workspace.md` 27.27 item 3).
+        control.state.failure = match &snapshot.stored[key.index()] {
+            Stored::No(WriteRefusal::Io(failure)) => settings
+                .read(cx)
+                .write_failure(key)
+                .filter(|full| full.failure == *failure)
+                .cloned(),
+            _ => None,
+        };
+        let off = file_reason(&snapshot.file).is_some();
+        let input = control.input.clone();
+        let shown = shown_text(value);
+        let (focused, composing) = {
+            let field = input.read(cx);
+            (
+                field.focus_handle(cx).is_focused(window),
+                field.composition().is_some(),
+            )
+        };
+        let keep = shown.is_some()
+            && (control.state.refused.is_some()
+                || (focused && (control.state.edit.is_some() || composing)));
+        if off {
+            // Before the value is placed: turning the field off ends a composition in it.
+            input.update(cx, |field, cx| field.set_disabled(true, window, cx));
+        }
+        if !keep {
+            control.state.edit = None;
+            control.state.refused = None;
+            control.state.unshowable = None;
+            let text = shown.clone().unwrap_or_default();
+            // A field that already holds the text keeps its caret and selection.
+            let placed = if input.read(cx).value() == text.as_ref() {
+                Ok(())
+            } else {
+                input.update(cx, |field, cx| field.set_value(&text, window, cx))
+            };
+            match placed {
+                Ok(()) => control.placed = text,
+                Err(error) => {
+                    // The kit's single-line field cannot hold the value (a path with a line
+                    // break): the field is emptied and the control says why it is off.
+                    control.state.unshowable = Some(SharedString::from(error.to_string()));
+                    control.placed = SharedString::default();
+                    if let Err(error) =
+                        input.update(cx, |field, cx| field.set_value("", window, cx))
+                    {
+                        control.state.unshowable = Some(SharedString::from(error.to_string()));
+                    }
+                }
+            }
+        }
+        let disabled = off || control.state.unshowable.is_some();
+        input.update(cx, |field, cx| field.set_disabled(disabled, window, cx));
+        let hint = if shown.is_some() {
+            placeholder(control.item).unwrap_or_default()
+        } else {
+            SharedString::default()
+        };
+        fixed(
+            input.update(cx, |field, cx| field.set_placeholder(hint, window, cx)),
+            "placeholder",
+        );
+    }
+
+    /// Prepares what the next render draws (49.3 item 5) and asks for a frame.
+    fn prepare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.visible = visible_items(self.category, &self.query);
+        let items: Vec<ItemFrame> = self
+            .visible
+            .iter()
+            .map(|&index| {
+                let control = &self.controls[index];
+                item_frame(
+                    control.item,
+                    &self.snapshot,
+                    &control.state,
+                    control.input.read(cx).value(),
+                )
+            })
+            .collect();
+        let empty = (!self.query.is_empty() && items.is_empty())
+            .then(|| SharedString::from(SETTINGS_NO_MATCH));
+        let banners = banners(&self.snapshot);
+        let unknown = (!self.snapshot.unknown.is_empty()).then(|| UnknownListFrame {
+            count: self.snapshot.unknown.len(),
+            constructed: 0,
+            rows: Vec::new(),
+        });
+        // Focus on a button or a list that is no longer drawn goes to the search field.
+        let has_button = |button| banners.iter().any(|banner| banner.button == Some(button));
+        let lost = (!has_button(BannerButton::OpenFile) && self.open_file.is_focused(window))
+            || (!has_button(BannerButton::Reload) && self.reload.is_focused(window))
+            || (unknown.is_none() && self.unknown.read(cx).focus_handle(cx).is_focused(window));
+        if lost {
+            let search = self.search.read(cx).focus_handle(cx);
+            window.focus(&search, cx);
+        }
+        self.prepared = SettingsFrame {
+            categories: SETTINGS_CATEGORIES
+                .iter()
+                .map(|(category, label)| CategoryFrame {
+                    category: *category,
+                    label: SharedString::from(*label),
+                    chosen: *category == self.category,
+                })
+                .collect(),
+            query: self.query.clone(),
+            banners,
+            items,
+            empty,
+            unknown,
+        };
+        cx.notify();
+    }
+
+    fn on_search_event(
+        &mut self,
+        _: &Entity<TextInput>,
+        event: &TextInputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            // The value excludes a composition, so composing does not filter (49.8).
+            TextInputEvent::Changed(value) if *value != self.query => {
+                self.query = value.clone();
+                self.prepare(window, cx);
+            }
+            TextInputEvent::Cancelled => cx.emit(SettingsViewEvent::CloseRequested),
+            // `Enter` searches nothing more; a refused edit and a failed paint are the kit's
+            // (`on_input_event`).
+            TextInputEvent::Changed(_)
+            | TextInputEvent::Confirmed(_)
+            | TextInputEvent::Rejected(_)
+            | TextInputEvent::RenderFailed(_) => {}
         }
     }
 
-    /// The record of the last render: empty (no categories) until a render records it.
-    pub fn frame(&self, _cx: &App) -> SettingsFrame {
-        self.frame.clone()
+    /// The user's change of a field's text: it is the user's edit unless it is what the view
+    /// placed, and it ends a refusal of another text (49.5).
+    fn field_changed(&mut self, index: usize, value: &SharedString) {
+        let control = &mut self.controls[index];
+        control.state.edit = (*value != control.placed).then(|| value.clone());
+        if control
+            .state
+            .refused
+            .as_ref()
+            .is_some_and(|(_, text)| text != value)
+        {
+            control.state.refused = None;
+        }
+    }
+
+    fn on_input_event(
+        &mut self,
+        index: usize,
+        event: &TextInputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            TextInputEvent::Changed(value) => {
+                self.field_changed(index, value);
+                self.prepare(window, cx);
+            }
+            TextInputEvent::Confirmed(value) => self.send(index, value.clone(), window, cx),
+            // `escape` in a field is the field's key (the kit's edit keys,
+            // `install_text_input_keymap`): the field says so and the view asks for the
+            // window to close, as the binding does elsewhere (49.9).
+            TextInputEvent::Cancelled => cx.emit(SettingsViewEvent::CloseRequested),
+            // A refused edit leaves the field as it was, and a failed paint is drawn by the
+            // kit in the field itself: neither sends anything.
+            TextInputEvent::Rejected(_) | TextInputEvent::RenderFailed(_) => {}
+        }
+    }
+
+    fn on_combo_event(
+        &mut self,
+        index: usize,
+        event: &ComboBoxEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(combo) = self.controls[index].combo.clone() else {
+            return;
+        };
+        match event {
+            ComboBoxEvent::Changed(value) => {
+                let placed = *value == self.controls[index].placed;
+                fixed(
+                    combo.update(cx, |combo, cx| {
+                        let answered = combo.set_candidates(value.clone(), mode_candidates(), cx);
+                        // A text the view placed opens no list.
+                        if placed {
+                            combo.close(cx);
+                        }
+                        answered
+                    }),
+                    "mode words",
+                );
+                self.field_changed(index, value);
+                self.prepare(window, cx);
+            }
+            ComboBoxEvent::Selected { id, .. } => self.select_mode(index, id, window, cx),
+            ComboBoxEvent::Confirmed(value) => self.send(index, value.clone(), window, cx),
+            // `escape` with the list open only closes the list, in the kit, and comes here as
+            // no event ("Escape, 열림: 목록만 닫음"); with the list closed it is the field's
+            // `escape` (`on_input_event`).
+            ComboBoxEvent::Cancelled => cx.emit(SettingsViewEvent::CloseRequested),
+            // As for the other fields (`on_input_event`).
+            ComboBoxEvent::OpenChanged(_)
+            | ComboBoxEvent::Rejected(_)
+            | ComboBoxEvent::RenderFailed(_) => {}
+        }
+    }
+
+    /// Focus leaves a text field: its text is sent (49.5 "보내기"). The theme mode is sent by
+    /// choosing or by `Enter` only.
+    fn on_field_blur(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let text = SharedString::from(self.controls[index].input.read(cx).value().to_owned());
+        self.send(index, text, window, cx);
+    }
+
+    /// Sends a field's text when it differs from the value it showed (49.5): an empty text
+    /// resets the key; a text the view does not take, or the workspace refuses, stays in the
+    /// field with its reason.
+    fn send(
+        &mut self,
+        index: usize,
+        text: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let item = self.controls[index].item;
+        let key = item.key;
+        if file_reason(&self.snapshot.file).is_some()
+            || self.controls[index].state.unshowable.is_some()
+        {
+            // The control is off.
+            return;
+        }
+        let Some(shown) = shown_text(&self.snapshot.values[key.index()]) else {
+            return;
+        };
+        if text == shown {
+            self.controls[index].state.edit = None;
+            self.prepare(window, cx);
+            return;
+        }
+        let answer = parse_text(item.control, &text).and_then(|send| self.ask(key, send, cx));
+        self.answered(index, answer, text, window, cx);
+    }
+
+    /// Asks the settings service to set or reset `key`; its refusal as the view words it.
+    fn ask(
+        &mut self,
+        key: SettingKey,
+        send: Send,
+        cx: &mut Context<Self>,
+    ) -> Result<(), crate::text::FieldRefusal> {
+        self.services
+            .settings
+            .update(cx, |settings, cx| match send {
+                Send::Set(value) => settings.set(key, value, cx),
+                Send::Reset => settings.reset(key, cx),
+            })
+            .map_err(|error| field_refusal(&error))
+    }
+
+    /// Places the answer to a sent value: taken, the field follows the snapshot from now on;
+    /// refused, `text` stays in the field with the reason (49.5 "거부").
+    fn answered(
+        &mut self,
+        index: usize,
+        answer: Result<(), crate::text::FieldRefusal>,
+        text: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let state = &mut self.controls[index].state;
+        match answer {
+            Ok(()) => {
+                state.edit = None;
+                state.refused = None;
+            }
+            Err(refusal) => {
+                state.edit = Some(text.clone());
+                state.refused = Some((refusal, text));
+            }
+        }
+        self.prepare(window, cx);
+    }
+
+    /// A word chosen from the theme mode's list is set at once (49.5).
+    fn select_mode(
+        &mut self,
+        index: usize,
+        id: &SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if file_reason(&self.snapshot.file).is_some() {
+            return;
+        }
+        let Some(mode) = THEME_MODE_WORDS
+            .iter()
+            .find(|(_, word)| *word == id.as_ref())
+            .map(|(mode, _)| *mode)
+        else {
+            return;
+        };
+        let text = SharedString::from(self.controls[index].input.read(cx).value().to_owned());
+        let answer = self.ask(
+            self.controls[index].item.key,
+            Send::Set(SettingValue::Mode(mode)),
+            cx,
+        );
+        self.answered(index, answer, text, window, cx);
+    }
+
+    /// `-` or `+`: one less or one more than the size in use (49.5).
+    fn step(&mut self, index: usize, up: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let key = self.controls[index].item.key;
+        if file_reason(&self.snapshot.file).is_some() {
+            return;
+        }
+        let Some(size) = font_in_use(key, &self.snapshot.values[key.index()]) else {
+            return;
+        };
+        let target = match up {
+            true if size < FONT_PX_MAX => size + 1,
+            false if size > FONT_PX_MIN => size - 1,
+            // The button is off at the end.
+            _ => return,
+        };
+        let text = SharedString::from(self.controls[index].input.read(cx).value().to_owned());
+        let answer = self.ask(key, Send::Set(SettingValue::Px(target)), cx);
+        self.answered(index, answer, text, window, cx);
+    }
+
+    /// `기본값으로`: the key is reset; it ends a refusal (49.5).
+    fn reset(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let key = self.controls[index].item.key;
+        if file_reason(&self.snapshot.file).is_some()
+            || matches!(self.snapshot.values[key.index()], SettingState::Unset)
+        {
+            return;
+        }
+        let text = SharedString::from(self.controls[index].input.read(cx).value().to_owned());
+        let answer = self.ask(key, Send::Reset, cx);
+        self.answered(index, answer, text, window, cx);
+    }
+
+    /// A category is chosen: the search field is emptied (49.3 item 3).
+    fn choose(&mut self, category: SettingsCategory, window: &mut Window, cx: &mut Context<Self>) {
+        self.category = category;
+        // A composition in the search field refuses the change and keeps its query; the
+        // record shows the query in effect.
+        if self
+            .search
+            .update(cx, |input, cx| input.set_value("", window, cx))
+            .is_ok()
+        {
+            self.query = SharedString::default();
+        }
+        self.prepare(window, cx);
+    }
+
+    fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let search = self.search.read(cx).focus_handle(cx);
+        window.focus(&search, cx);
+    }
+
+    /// The action `Close` (`ctrl-w` anywhere in the window, `escape` outside a text field):
+    /// the view asks for the window to close (49.9).
+    fn close(&mut self, cx: &mut Context<Self>) {
+        cx.emit(SettingsViewEvent::CloseRequested);
+    }
+
+    fn reload(&mut self, cx: &mut Context<Self>) {
+        self.services
+            .settings
+            .update(cx, |settings, cx| settings.reload(cx));
+    }
+
+    /// A callback of a kit button that runs `press` on this view.
+    fn on_press(
+        cx: &Context<Self>,
+        press: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> impl Fn(&mut Window, &mut App) + 'static {
+        let view = cx.weak_entity();
+        move |window, cx| {
+            if let Some(view) = view.upgrade() {
+                view.update(cx, |this, cx| press(this, window, cx));
+            }
+        }
+    }
+
+    fn banner_element(
+        &self,
+        index: usize,
+        banner: &BannerFrame,
+        style: UiStyle,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let metrics = style.metrics;
+        let mut line = div()
+            .flex()
+            .items_center()
+            .gap(px(metrics.space()))
+            .child(status(
+                ("settings-banner", index),
+                &banner.text,
+                banner.kind.icon(),
+                &self.appearance,
+            ));
+        if let Some(button) = banner.button {
+            let (label, focus): (&str, &FocusHandle) = match button {
+                BannerButton::OpenFile => (SETTINGS_OPEN_FILE, &self.open_file),
+                BannerButton::Reload => (SETTINGS_RELOAD, &self.reload),
+            };
+            line = line.child(
+                Button::new(
+                    ("settings-banner-button", index),
+                    label,
+                    focus,
+                    self.appearance.clone(),
+                )
+                .on_activate(Self::on_press(cx, move |this, _, cx| match button {
+                    BannerButton::OpenFile => cx.emit(SettingsViewEvent::OpenFileRequested),
+                    BannerButton::Reload => this.reload(cx),
+                })),
+            );
+        }
+        let mut column = div()
+            .flex()
+            .flex_col()
+            .gap(px(metrics.space()))
+            .px(px(metrics.padding()))
+            .py(px(metrics.space()))
+            .border_b(px(metrics.line()))
+            .border_color(style.theme.color(Token::Border))
+            .child(line);
+        for (part, text, content) in [
+            ("settings-banner-detail", &banner.detail, false),
+            ("settings-banner-excerpt", &banner.excerpt, true),
+        ] {
+            if let Some(text) = text {
+                column = column.child(
+                    div().flex().w_full().child(
+                        TruncatedLabel::new((part, index), text.clone(), self.appearance.clone())
+                            .content_style(content),
+                    ),
+                );
+            }
+        }
+        column.into_any_element()
+    }
+
+    fn item_element(
+        &self,
+        index: usize,
+        frame: &ItemFrame,
+        style: UiStyle,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let metrics = style.metrics;
+        let theme = style.theme;
+        let control = &self.controls[index];
+        let field: AnyElement = match &control.combo {
+            Some(combo) => combo.clone().into_any_element(),
+            None => control.input.clone().into_any_element(),
+        };
+        let mut row = div()
+            .flex()
+            .items_center()
+            .gap(px(metrics.space()))
+            .child(div().flex_1().min_w_0().child(field));
+        let mut reasons: Vec<SharedString> = frame.disabled.iter().cloned().collect();
+        for button in &frame.buttons {
+            let (label, focus, id) = match button.button {
+                ItemButton::StepDown => (
+                    SETTINGS_STEP_DOWN,
+                    control.step_down.as_ref(),
+                    "settings-step-down",
+                ),
+                ItemButton::StepUp => (
+                    SETTINGS_STEP_UP,
+                    control.step_up.as_ref(),
+                    "settings-step-up",
+                ),
+                ItemButton::Reset => (SETTINGS_RESET, Some(&control.reset), "settings-reset"),
+            };
+            let Some(focus) = focus else {
+                continue;
+            };
+            let kind = button.button;
+            row = row.child(
+                Button::new((id, index), label, focus, self.appearance.clone())
+                    .disabled(button.disabled.is_some())
+                    .on_activate(Self::on_press(cx, move |this, window, cx| match kind {
+                        ItemButton::StepDown => this.step(index, false, window, cx),
+                        ItemButton::StepUp => this.step(index, true, window, cx),
+                        ItemButton::Reset => this.reset(index, window, cx),
+                    })),
+            );
+            if let Some(reason) = &button.disabled
+                && !reasons.contains(reason)
+            {
+                reasons.push(reason.clone());
+            }
+        }
+        let mut column = div()
+            .flex()
+            .flex_col()
+            .gap(px(metrics.space()))
+            .py(px(metrics.padding()))
+            .child(
+                div()
+                    .text_color(theme.color(Token::Text))
+                    .child(control.item.label),
+            )
+            .child(
+                div()
+                    .text_color(theme.color(Token::TextMuted))
+                    .child(control.item.note),
+            )
+            .child(row);
+        // Why a control or a button cannot be pressed, each reason once.
+        if !reasons.is_empty() {
+            column = column.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(metrics.padding()))
+                    .text_color(theme.color(Token::TextMuted))
+                    .children(reasons),
+            );
+        }
+        for (number, line) in frame.lines.iter().enumerate() {
+            column = column.child(status(
+                ("settings-line", index * 8 + number),
+                &line.text,
+                line.kind.icon(),
+                &self.appearance,
+            ));
+        }
+        column.into_any_element()
     }
 }
 
+/// The kit's status tone for an icon of this view [ours].
+fn tone(icon: Icon) -> StatusTone {
+    match icon {
+        Icon::Error => StatusTone::Error,
+        Icon::Warning => StatusTone::Warning,
+        _ => StatusTone::Info,
+    }
+}
+
+/// A status label (icon and words, `ux.md` 3) clipped to its place, with its whole text in a
+/// tooltip: a line can hold a raw value, a path or a system's text.
+fn status(
+    id: (&'static str, usize),
+    text: &SharedString,
+    icon: Icon,
+    appearance: &Entity<UiAppearance>,
+) -> AnyElement {
+    let label = match StatusLabel::new(text.clone(), icon, tone(icon), appearance.clone()) {
+        Ok(label) => label.into_any_element(),
+        // The kit refuses only a blank text, which shows nothing either way; every prepared
+        // text has words.
+        Err(_) => div().into_any_element(),
+    };
+    let tip = text.clone();
+    let appearance = appearance.clone();
+    div()
+        .id(id)
+        .flex()
+        .min_w_0()
+        .overflow_hidden()
+        .tooltip(move |_, cx| {
+            cx.new(|cx| Tooltip::new(tip.clone(), appearance.clone(), cx))
+                .into()
+        })
+        .child(label)
+        .into_any_element()
+}
+
 impl Render for SettingsView {
-    /// Skeleton: the stage stub's text (plan G-1). Package S2-G6 draws the view.
+    /// Draws the prepared values and records them; it computes nothing (49.3 item 5).
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.frame = self.prepared.clone();
+        self.unknown_rows.borrow_mut().clear();
         let style = self.appearance.read(cx).snapshot();
-        div()
-            .track_focus(&self.focus)
+        let metrics = style.metrics;
+        let theme = style.theme;
+        let mut left = div()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .w(px(metrics.rem_pixels(LEFT_COLUMN_REM)))
+            .gap(px(metrics.space()))
+            .p(px(metrics.padding()))
+            .border_r(px(metrics.line()))
+            .border_color(theme.color(Token::Border))
+            .child(div().w_full().child(self.search.clone()));
+        for (index, category) in self.prepared.categories.iter().enumerate() {
+            let chosen = category.category;
+            left = left.child(
+                Button::new(
+                    ("settings-category", index),
+                    category.label.clone(),
+                    &self.categories[index],
+                    self.appearance.clone(),
+                )
+                .selected(category.chosen)
+                .on_activate(Self::on_press(cx, move |this, window, cx| {
+                    this.choose(chosen, window, cx)
+                })),
+            );
+        }
+        let mut right = div()
+            .id("settings-items")
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .overflow_y_scroll()
+            .px(px(metrics.padding()));
+        for (frame, &index) in self.prepared.items.iter().zip(&self.visible) {
+            right = right.child(self.item_element(index, frame, style, cx));
+        }
+        if let Some(empty) = &self.prepared.empty {
+            right = right.child(
+                div()
+                    .py(px(metrics.padding()))
+                    .text_color(theme.color(Token::TextMuted))
+                    .child(empty.clone()),
+            );
+        }
+        if let Some(unknown) = &self.prepared.unknown {
+            let rows = unknown.count.min(UNKNOWN_ROWS_SHOWN) as f32;
+            right = right
+                .child(
+                    div()
+                        .pt(px(metrics.padding()))
+                        .text_color(theme.color(Token::Text))
+                        .child(SETTINGS_UNKNOWN_HEADING),
+                )
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .w_full()
+                        .h(px(rows * metrics.row_height() + 2. * metrics.line()))
+                        .child(self.unknown.clone()),
+                );
+        }
+        let mut root = focus_scope("settings", &self.scope, style)
+            .key_context(SETTINGS_CONTEXT)
+            .on_action(
+                cx.listener(|this, _: &FocusSearch, window, cx| this.focus_search(window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &Close, _, cx| this.close(cx)))
             .size_full()
-            .bg(style.theme.color(Token::Background))
-            .text_color(style.theme.color(Token::Text))
-            .child(SettingsViewError::NotInThisStage.to_string())
+            .flex()
+            .flex_col()
+            .bg(theme.color(Token::Background))
+            .text_color(theme.color(Token::Text));
+        for (index, banner) in self.prepared.banners.iter().enumerate() {
+            root = root.child(self.banner_element(index, banner, style, cx));
+        }
+        root.child(div().flex().flex_1().min_h_0().child(left).child(right))
     }
 }

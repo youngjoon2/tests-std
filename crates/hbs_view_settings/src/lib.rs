@@ -6,6 +6,7 @@
 //! - `keymap`: the three keys of the settings window and the function that binds them.
 //! - `text`: the fixed strings and the pure functions that word a state.
 //! - `frame`: the record of what the last render drew.
+//! - `prepare`: what the view draws, prepared from a snapshot and the state of each control.
 //! - `view`: the view entity, its services and its events.
 //!
 //! The view draws the workspace's settings snapshot and asks the workspace to change it. It
@@ -14,6 +15,7 @@
 mod frame;
 mod items;
 mod keymap;
+mod prepare;
 mod text;
 mod view;
 
