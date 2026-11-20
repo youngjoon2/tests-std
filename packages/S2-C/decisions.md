@@ -27,3 +27,8 @@ OD-1 (a), OD-2 (a), OD-3 (a), OD-5 (a, simulated target only; the guard rules ar
 - safety-4: the order in which the host's abort path safes the opened roles (it does not know the energize order). Contract 50 states who gives the order (the engine's power order, or reverse open order as the stated fallback-free rule) and tests it.
 - arch-3: a run's record has no code-constant bound on its lines and the CLI reads the whole record into memory to fold it. Contract 25 (a bound on samples per window or per run, refused as a diagnostic) or contract 50 (a fold that reads line by line) closes it; the plan names which.
 - safety-1 (rejected for stage 1, kept for the gate): the decoder checks only that the type's safe verb exists. Before the stage-3 safety gate a contract states and tests that a safe verb is `de_energize` (or the declared toward-safe class) and takes no arguments.
+
+## 6. Annexes and Step 0 (2026-11-21)
+
+- The annexes `part-lang.md` (A), `part-data.md` (B), `part-proto.md` (C) are in this folder; `part-g.md` is in `..\S2-CG\`. They were rebuilt byte for byte (same sizes) from the planning agents' transcripts after the planning worktree was removed.
+- Step 0 (7.1) was done on main `f75f328` by a read-only agent; its report is `step0.md` in this folder. The briefs of S2-C1 to S2-C3 cite it. The plan's "contract 48" for the command line reads "contract 50" everywhere (decision 2, OD-7).
