@@ -1,0 +1,7 @@
+# S1-15 hbs_cli implementation
+base 09904b8d3af62a85496d88fb3e224c6c48da6f89
+path crates/hbs_cli/src/*.rs
+path crates/hbs_cli/tests/**
+crate hbs_simhost
+crate hbs_run_store
+crate hbs_wire
