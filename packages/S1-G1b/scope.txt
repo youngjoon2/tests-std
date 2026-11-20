@@ -1,0 +1,18 @@
+# S1-G1b hbs_ui picker, table, tree, modal, tab widening
+base 9e931326da2f483bbd9a86f9c013c8f4a90b1002
+path crates/hbs_ui/src/picker.rs
+path crates/hbs_ui/src/table.rs
+path crates/hbs_ui/src/tree.rs
+path crates/hbs_ui/src/modal.rs
+path crates/hbs_ui/src/tabs.rs
+path crates/hbs_ui/tests/picker/**
+path crates/hbs_ui/tests/table/**
+path crates/hbs_ui/tests/tree/**
+path crates/hbs_ui/tests/modal/**
+path crates/hbs_ui/tests/tabs/**
+path crates/hbs_ui/examples/gallery/picker.rs
+path crates/hbs_ui/examples/gallery/table.rs
+path crates/hbs_ui/examples/gallery/tree.rs
+path crates/hbs_ui/examples/gallery/modal.rs
+path crates/hbs_ui/examples/gallery/tabs.rs
+crate hbs_shell
