@@ -57,8 +57,4 @@ fn the_subset_boundary_keeps_the_spelling_of_the_script_layer() {
         PlanKind::NotSupportedYet.as_str(),
         hbs_script::ScriptKind::NotSupportedYet.as_str()
     );
-    assert_eq!(
-        PlanKind::NotInThisStage.as_str(),
-        hbs_script::ScriptKind::NotInThisStage.as_str()
-    );
 }

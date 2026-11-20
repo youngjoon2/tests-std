@@ -14,7 +14,10 @@ use crate::target::RunConfig;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EngineError {
     /// The plan does not fit the declarations at this role: the profile has no such role, its
-    /// type name differs, the registry has no such type, or the type lacks a member a node names.
+    /// type name differs, the registry has no such type, the type lacks a member a node names, or
+    /// the arguments of a call are not the ones its verb declares (a name the verb does not
+    /// declare, a required argument missing). The guard lets no call through that the
+    /// declaration does not describe.
     ContextMismatch { role: Name },
     /// The input does not answer the effect that is outstanding. `detail` is a text for people;
     /// its wording is not part of the contract.
@@ -41,7 +44,8 @@ pub struct Engine {
 
 impl Engine {
     /// An engine for this plan, these declarations and this configuration (description document,
-    /// section 3). The guard reads the registry and the profile for every call.
+    /// section 3: roles, types, the safe state, the members and the argument names of every node
+    /// against the declarations). The guard reads the registry and the profile for every call.
     ///
     /// The skeleton builds nothing: it answers with the stage error.
     pub fn new(

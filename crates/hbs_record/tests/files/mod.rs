@@ -51,7 +51,7 @@ fn variants_lines_has_its_version_line_and_one_line_per_typed_variant() {
     let all = lines(TEXT_VARIANTS);
     assert_eq!(all[0], "hbs-lines 1 record");
     assert_eq!(all.len() - 1, line_variants().len());
-    assert_eq!(line_variants().len(), 45);
+    assert_eq!(line_variants().len(), 46);
 }
 
 /// The digest of the bytes a test includes here is not computed (this crate computes no

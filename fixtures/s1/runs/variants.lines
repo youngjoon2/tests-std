@@ -44,3 +44,4 @@ hbs-lines 1 record
 {"k":"safe","n":42,"role":"main","t":[0,5000000000],"clock":"virtual","outcome":"unknown","channels":[],"detail":{"kind":"deadline"},"source":"simulated"}
 {"k":"safe","n":43,"role":"main","t":[0,0],"clock":"virtual","outcome":"done","channels":[{"channel":"1","commanded":null},{"channel":"2","commanded":true}],"source":"simulated"}
 {"k":"end_state","n":44,"role":"main","channel":"1","state":"commanded","source":"simulated"}
+{"k":"action","n":45,"step":{"in":"sha256:4444444444444444444444444444444444444444444444444444444444444444","line":13,"path":["file","test:1"]},"verb":"main.set","args":{"voltage":{"value":"-5","unit":"V"},"limit":{"value":"2","unit":"V"}},"outcome":"refused","error":"limit_refused","refusal":[{"rule":"negative","limit_kind":"voltage","got":{"value":"-5","unit":"V"},"from":"arg:voltage"},{"rule":"incomparable","limit_kind":"current","got":{"value":"2","unit":"V"},"from":"arg:limit"}],"source":"simulated"}

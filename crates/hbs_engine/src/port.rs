@@ -14,7 +14,9 @@ use crate::guard::CheckedCall;
 /// What the host opened for one role of the plan.
 ///
 /// Channel identity is host knowledge. The engine learns it here and writes it into the safe
-/// plan and the end states.
+/// plan and the end states. Stage 1 has exactly one channel per role: the host takes an open
+/// whose answer has another number of channels as the fault `open_failed`, so a `Started` with
+/// another number is a host defect.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenedRole {
     pub role: Name,
@@ -156,7 +158,8 @@ pub enum Input {
     /// The connection to the device side ended. It takes the place of the answer to the effect
     /// that was outstanding.
     PortLost {
-        /// What ended the connection, as the host knows it.
+        /// What ended the connection, as the host knows it: a word of the one list of the
+        /// record core (`hbs_record.md`, section 5.4), the actual end reason.
         detail: Detail,
         now: Nanos,
         outstanding: Outstanding,

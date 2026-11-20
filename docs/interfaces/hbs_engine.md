@@ -130,8 +130,11 @@ pub enum RunEnd { Completed, PortLost }                                         
 2. 레지스트리에 `type_id`와 정확히 같은 id의 타입이 있다(맨 이름 찾기가 아니다).
 3. `PlanRole::safe`가 그 타입의 `safe`를 낮춘 것이다: `verb`가 타입의 `safe.verb`, `effect`가 그 동작의 효과 등급, `confirm`이 `safe.confirm` 조건의 읽기, 필드, 연산자, 값이다.
 4. 계획의 노드가 부르는 역할이 계획의 역할이고, 그 노드가 부르는 동작, 읽기, 필드가 그 타입에 있다. 관측(`Observation`)의 `poll_period`가 그 읽기가 선언한 주기다.
+5. 동작 노드(`Invoke`)의 인자 이름이 그 동작의 선언(`Verb::params`)과 맞는다: 선언에 없는 이름이 없고, 선언의 필수 인자(`Param::required`)가 모두 있다. 문제가 있으면 `ContextMismatch { role }`(그 노드의 역할)이다.
 
 - 이 점검으로 가드와 판정 규칙의 찾기는 실패하지 않는다. 계획이 틀렸거나 계획기를 돌아 지은 계획이어도, 장비 호출의 점검은 계획이 아니라 선언에서 온다(6절). 안전 동작, 확인 읽기, 폴 주기도 선언과 다른 계획으로는 바꿀 수 없다.
+- 가드는 선언이 기술하지 않는 호출을 지나보내지 않는다(계획 2.3절). 선언에 없는 인자를 단 호출과 필수 인자가 빠진 호출은 장비 쪽의 판단에 맡기지 않고 엔진이 생기기 전에 거부한다(5번). 계획기는 같은 것을 `arg-unknown`과 `arg-missing`으로 거부하므로, 이 점검에 걸리는 계획은 계획을 지은 선언과 엔진에 준 선언이 다른 것뿐이다.
+- `new`는 인자의 값을 보지 않는다. 한계가 붙은 인자의 값은 호출마다 가드가 본다(6.1절). 1단계 `supply@1`의 인자는 모두 한계가 붙어 있다.
 - `new`는 한계를 보지 않는다. 한계는 호출마다 가드가 본다. 그래서 계획기가 넓은 한계로 지은 계획도 좁은 프로필로 돌면 가드가 거부한다(11절의 `limit_runtime`).
 
 ## 4. 구동
@@ -167,7 +170,7 @@ pub enum RunEnd { Completed, PortLost }                                         
 ### 4.4 받지 않는 입력
 
 - 걸려 있는 교환에 답하지 않는 입력은 `Err(UnexpectedInput { detail })`이다: `Started` 전의 다른 입력, 둘째 `Started`, 번호가 다른 `Reply`, 역할이나 판이 다른 `SafePlanResult`, 역할이 다른 `SafeResult`, `at`보다 이른 `TimeReached`, 4.2절의 시각을 어기는 입력, 5.8절이 받지 않는 `PortLost`, 1단계에 없는 입력 갈래.
-- `Started::opened`는 계획의 역할을 저마다 정확히 한 번, 호스트가 연 순서로 담는다. 역할마다 채널은 정확히 하나다(15절의 6). 그렇지 않으면 `UnexpectedInput`이다.
+- `Started::opened`는 계획의 역할을 저마다 정확히 한 번, 호스트가 연 순서로 담는다. 1단계는 역할마다 채널이 정확히 하나다. 채널이 하나가 아닌 `device.open`의 답은 호스트가 `fault` `open_failed`(종료 2)로 받는다(`hbs_cli.md` 11.2절). 그래서 그런 역할은 엔진에 오지 않고, 역할마다 채널이 하나가 아닌 `Started`는 호스트의 결함이며 `UnexpectedInput`이다(15절의 6).
 - `Finished` 뒤의 모든 입력은 `Err(AlreadyFinished)`다.
 - 오류는 엔진을 바꾸지 않는다. 같은 엔진에 맞는 입력을 다시 넣을 수 있다. 호스트에게 오류는 자기 결함이다.
 
@@ -247,7 +250,7 @@ pub enum RunEnd { Completed, PortLost }                                         
 | 본문 | 실패 판정(`on fail stop`). 판정 불가는 멈추지 않는다 | 그 표본 순간의 남은 읽기를 마친 뒤 멈춘다. 돌지 않은 본문 판정 줄은 미평가(앞의 실패). `flow` `stopped_on_fail`. `teardown`으로 |
 | 본문 | `done`으로 끝나지 않은 동작이나 읽기, 가드의 거부, 오류 판정 | 그 자리에서 멈춘다. 돌지 않은 본문 판정 줄은 미평가(앞의 오류). `flow` `stopped_on_error`. `teardown`으로 |
 | `setup` | 위의 모든 것과 통과가 아닌 판정(실패, 판정 불가, 오류) | 실패와 판정 불가는 그 순간의 읽기를 마친 뒤, 나머지는 그 자리에서 멈춘다. 돌지 않은 `setup`의 판정 줄과 본문의 모든 판정 줄은 미평가(앞의 오류). 본문은 돌지 않는다(준비 실패). `flow` `stopped_on_error`. `teardown`으로 |
-| `teardown` | 멈추지 않는다 | 잘못된 것은 정리 실패일 뿐이다. 남은 노드가 모두 돌고 창도 끝까지 간다. 판정을 다시 쓰지 않는다 |
+| `teardown` | 멈추지 않는다 | 잘못된 것은 정리 실패일 뿐이다. 남은 노드가 모두 돌고 열린 창은 끝까지 간다. 동작이 `done`으로 끝나지 않으면(가드의 거부 포함) 그 동작의 창은 열리지 않는다: 그 창의 판정 줄은 줄 순서로 미평가를 받고 이유는 앞의 오류(`earlier_error`)다. 그다음 노드로 간다. 판정을 다시 쓰지 않는다 |
 
 - 본문을 먼저 멈추게 한 것이 `flow`와 미평가의 이유를 정한다.
 - `setup`과 `teardown`의 판정 줄은 테스트의 검사가 아니다. 엔진은 줄을 쓸 뿐이고, 판정은 fold가 단계 경로로 접는다(`hbs_record.md` 6.3절).
@@ -286,9 +289,12 @@ pub enum RunEnd { Completed, PortLost }                                         
 
    - 보낸 순간은 그 효과를 낸 때의 엔진 시계다. `Written`의 다른 원인(`AdapterSaidUnknown`, `Io`, `NotUnderstood`)은 받지 않는다(`UnexpectedInput`). 자세한 것의 `kind`는 `UnknownCause::as_str`이다.
    - 대기 중에 잃으면 대기 줄을 쓰지 않는다: 닿았다는 것을 모른다.
-2. `Record(Fault)`: 종류 `port_lost`, 자세한 것 `PortLost::detail`, `at` = `now`, 시계.
+2. `Record(Fault)`: 종류 `port_lost`, 자세한 것 `PortLost::detail`, `at` = `now`, 시계. `PortLost::detail`은 호스트가 아는 실제 끝 이유이고 그 낱말은 `hbs_record.md` 5.4절의 목록 하나다. 엔진은 그것을 읽지 않고 그대로 옮긴다(쓰지 못한 요청의 줄에도).
 3. 진행 중인 테스트가 있으면 `Record(Leave)`(`flow` `port_lost`, `now`). 그 테스트의 남은 노드, `teardown`, 미평가 줄은 쓰지 않는다: 흐름 낱말이 나머지를 "돌지 않음"으로 말한다.
-4. 연 역할의 채널 가운데 아직 끝 상태 줄이 없는 것마다, 연 순서로 `Record(EndState)` 알 수 없음. 안전 요청은 보내지 않는다.
+4. 연 역할의 채널 가운데 아직 끝 상태 줄이 없는 것마다, 연 순서로 `Record(EndState)`. 끝 상태표(5.7절)가 먼저다.
+   - 끝 안전화의 확인 읽기가 걸려 있었으면 그 역할의 채널은 표대로다. 잃은 확인 읽기는 쓸 수 없음이므로, 그 역할의 안전 요청이 `done`이었고 그 채널의 `commanded`가 참이면 지령됨(확인 불가)(`commanded`), 아니면 알 수 없음(`unknown`)이다.
+   - 그 밖의 채널은 알 수 없음이다: 테스트 중이나 안전 계획 저장 중에 잃은 실행의 모든 채널, 안전 요청이 걸려 있던 역할의 채널, 아직 안전화를 보내지 못한 역할의 채널.
+   - 안전 요청은 보내지 않는다.
 5. `Finished(PortLost)`.
 
 - 기준: `sim_lost.run.jsonl`(창의 첫 표본에서 잃음), `variants.lines`의 쓰지 못한 동작과 확인 읽기, 기한이 지난 동작, `done`이 아닌 안전 계획과 안전.
@@ -301,7 +307,17 @@ pub enum RunEnd { Completed, PortLost }                                         
 
 1. 효과 등급: 타입이 그 동작에 선언한 등급이 시뮬레이션 대상에서 허용되는가. `observe`, `setpoint`, `stimulate`, `energize`, `de_energize`는 허용, `destructive`와 `unguarded`는 `effect_refused`(그 전제 조건이 1단계 부분집합 밖이다. 1단계에는 보드 신원 확인이 없다).
 2. 묶음: 한계가 붙은 매개변수(인자 줄 순서)와 그 동작의 `requires_fresh` 읽기마다 한계가 붙은 필드(선언 순서)의 한계 종류에 역할의 묶음이 있는가. 없는 것을 모두 모아 `limit_unbound`(`UnboundNote { limit_kind, from }`, `from`은 `arg:<이름>`이나 `<역할>.<읽기>.<필드>`). 기본값은 없다(ADR 0021).
-3. 인자: 한계가 붙은 인자마다 값을 묶음에 댄다. 최대를 넘거나, 0보다 작거나, 묶음과 견줄 수 없으면 거부할 값이다. 그런 값을 모두 모아 `limit_refused`(`LimitNote { limit: <묶음의 origin>, limit_kind, bound: <최대>, got: <값>, from: "arg:<이름>" }`). 최소 아래는 허용하고 `below_min`에 적는다(`limit`은 `min_origin`, `bound`는 최소).
+3. 인자: 한계가 붙은 인자마다 값을 묶음(`LimitBinding`)에 대고, 값마다 아래 표의 첫 규칙이 답이다. 거부할 값을 인자 줄 순서로 모두 모아 `limit_refused`. 항목(`hbs_record::LimitRefusal`)은 값이 실제로 어긴 규칙을 가른다(`hbs_record.md` 4.1절). `from`은 `arg:<이름>`, `got`은 계획이 가진 값 그대로다(단위를 바꾸지 않는다).
+
+   | 값 | 항목 |
+   |---|---|
+   | 묶음의 최대나 최소와 견줄 수 없다: 양이 아니거나 `Quantity::compare`가 오류다(다른 차원 등) | `Incomparable { limit_kind, got, from }` |
+   | 수가 0보다 작다 | `Negative { limit_kind, got, from }` |
+   | 최대를 넘는다 | `AboveMax(LimitNote { limit: <묶음의 origin>, limit_kind, bound: <최대>, got, from })` |
+   | 최소 아래다 | 거부하지 않는다. `below_min`에 `LimitNote { limit: <min_origin>, limit_kind, bound: <최소>, got, from }` |
+
+   - 음의 값과 견줄 수 없는 값의 항목은 어기지 않은 한계의 이름과 최대를 들지 않는다. 정적 쪽의 `limit-exceeded`와 `limit-negative`(`hbs_plan.md` 6절)와 같은 구분이다.
+   - 같은 차원의 다른 단위(`V` 인자에 `12000 mV`)는 견줄 수 있는 값이다. `compare`가 단위를 바꿔서 견준다.
 4. 사전 조건: `requires_fresh` 읽기마다 지금 읽는다(OD-29. 1단계에는 신선함의 기억이 없다: `on` 앞에서 언제나 다시 읽는다). 그 읽기도 가드를 지나는 호출이다(`Reading`, `cause` `precondition`, 단계는 동작의 것, 등급 `observe`). 답이 오면 6.2절. 지나면 동작 호출을 낸다.
 
 - 읽기 호출(창의 표본, 창 밖 `expect`, 확인 읽기, 사전 조건)은 등급 `observe`이고 인자와 한계가 없다. 가드는 그 읽기가 타입에 있는 레벨 읽기인지만 본다(3절이 이미 보았다).
@@ -315,12 +331,13 @@ pub enum RunEnd { Completed, PortLost }                                         
 | `DeviceRejected`, `AdapterRejected` | 원인 `read_rejected` |
 | `NotSent` | 원인 `read_not_sent` |
 | `Unknown`(원인이 무엇이든) | 원인 `read_unknown` |
-| `Done`: 한계가 붙은 필드마다 선언 순서로, 첫 문제 | 필드가 없음 `field_missing`, 값이 선언한 타입과 단위(필드의 `unit`)의 양이 아님 `value_unreadable`, 출처가 그 읽기가 선언한 출처가 아님 `origin_lowered` |
-| `Done`, 모든 필드를 쓸 수 있음 | 필드마다 묶음에 댄다. 최대를 넘거나 0보다 작거나 견줄 수 없는 필드를 모두 모아 `limit_refused`(`from`은 `<역할>.<읽기>.<필드>`). 없으면 동작 호출을 낸다. 최소 아래인 필드는 그 동작 줄의 `below_min`에 적는다 |
+| `Done`: 한계가 붙은 필드마다 선언 순서로, 첫 문제 | 필드가 없음 `field_missing`, 값이 양이 아니거나 그 차원이 필드가 선언한 차원(필드의 `unit`의 차원)이 아님 `value_unreadable`, 출처가 그 읽기가 선언한 출처가 아님 `origin_lowered` |
+| `Done`, 모든 필드를 쓸 수 있음 | 필드마다 묶음에 대고 6.1절 3번의 표를 쓴다(`from`은 `<역할>.<읽기>.<필드>`, `got`은 읽은 값 그대로). 거부할 필드를 선언 순서로 모두 모아 `limit_refused`. 없으면 동작 호출을 낸다. 최소 아래인 필드는 그 동작 줄의 `below_min`에 적는다 |
 
+- `value_unreadable`은 차원이 다를 때다. 같은 차원의 다른 단위(`V` 필드에 `12000 mV`)는 읽을 수 있는 값이다: 선언의 단위로 바꿔서 견준다(`Quantity::compare`, `hbs_schema.md` 4.4절). 기록에는 읽은 그대로(`12000 mV`) 남는다.
 - `PreconditionUnverified`의 `reading`은 읽기 이름이다. 사전 조건 읽기 줄은 결과가 무엇이든 동작 줄 앞에 기록된다.
 - 가드는 필드의 있음과 타입을 스스로 본다. 호스트의 점검에 기대지 않는다.
-- 기준: `foreign_setpoint`(30 V와 5 A를 되읽고 두 필드를 이름으로 든 `limit_refused`), `no_verdict`(되읽은 5 V가 `below_min`).
+- 기준: `foreign_setpoint`(30 V와 5 A를 되읽고 두 필드를 `above_max`로 든 `limit_refused`), `no_verdict`(되읽은 5 V가 `below_min`), `variants.lines`의 `negative`와 `incomparable` 항목.
 
 ## 7. 호스트가 주는 결과의 뜻
 
@@ -376,7 +393,8 @@ pub enum RunEnd { Completed, PortLost }                                         
 | 점검(설계 7장) | 1단계 | 오는 곳 |
 |---|---|---|
 | 효과 등급과 대상 | 시뮬레이션 대상. `destructive`, `unguarded` 거부 | 무장, 토큰, 정의되지 않은 동작: 계약 32, 3단계 관문 |
-| 한계가 붙은 인자와 역할의 한계 | 있다 | 장비 정격: 계약 24 |
+| 선언이 기술하는 호출인가(동작, 읽기, 인자 이름) | `Engine::new`가 계획 전체를 선언에 대 본다(3절) | |
+| 한계가 붙은 인자와 역할의 한계 | 있다. 최대 초과, 음의 값, 견줄 수 없는 값을 거부한다 | 장비 정격: 계약 24 |
 | `requires_fresh` | `on` 앞에서 언제나 읽는다. 신선함의 기억이 없다 | 무효화 사건: 계약 32 |
 | 디버거 영역, 이미지 구간, 보드 신원, 허용 목록 | 없다(그 키는 복호에서 거부된다) | 계약 23, 24, 32 |
 | 안전 계획, 사다리, 통전 기록부, 장비 잠금, 건강, 콘솔 제어 처리기 | 안전 계획을 저장하고 끝에서 한 번 실행한다. 사다리는 없다 | 계약 31, 32와 `hbs_machine_store` |
@@ -387,9 +405,11 @@ pub enum RunEnd { Completed, PortLost }                                         
 
 | id | 각본에 쓰는 것 | 보아야 하는 것 |
 |---|---|---|
-| `limit_runtime` | `limit_static`의 본문(`main.set voltage=20V limit=2A`)을 돌 수 있는 계획으로 | 가드가 `main.set`을 `limit_refused`, `from` `arg:voltage`로 거부한다. 포트의 호출 기록에 그 호출이 없다. 테스트 오류 |
+| `limit_runtime` | `limit_static`의 본문(`main.set voltage=20V limit=2A`)을 돌 수 있는 계획으로 | 가드가 `main.set`을 `limit_refused`로 거부하고 항목은 `above_max`(`rail.vbat.max`, 16 V, 20 V, `from` `arg:voltage`) 하나다. 포트의 호출 기록에 그 호출이 없다. 테스트 오류 |
+| `limit_rules` (둘) | `main.on`의 사전 조건 읽기에 `voltage` = `-5 V`인 `done`. 그리고 한계 종류 `current`의 묶음이 `V`의 양인 손 지은 DUT 프로필 | `on`이 `limit_refused`로 거부되고 항목은 각각 `negative`(`voltage`, `-5 V`, `from` `main.setpoint.voltage`)와 `incomparable`(`current`, 읽은 값, `from` `main.setpoint.limit`)이다. 두 항목에 한계의 이름과 최대가 없다. `on`의 호출이 없다 |
 | `unbound_runtime` | `feeds`가 없는 역할의 손 지은 DUT 프로필(`dut_no_feeds()`), `main.on` | 한계 종류를 든 `limit_unbound`. 호출이 없다(사전 조건 읽기도 없다, 6.1절) |
 | `effect_refused` | `destructive` 동작이 있는 손 지은 타입(`registry_with_destructive()`의 `erase`) | `effect_refused`. 호출이 없다 |
+| `args_mismatch` (둘) | `registry_std()`로 돌릴 계획을, `set`의 인자만 다른 같은 id(`supply@1`)의 손 지은 타입으로 짓는다: 선언에 없는 인자(`ramp`)가 더 있는 `set`, 필수 인자 `limit`이 없는 `set` | `Engine::new`가 `ContextMismatch { role: main }`이다(3절 5번). 엔진이 없으므로 호출도 줄도 없다 |
 | `precondition_<cause>` (일곱) | `main.setpoint`의 사전 조건 읽기에 `failed`, 장비 `rejected`, `not_sent`, 잃은 답, 필드 `limit`이 없는 `done`, 타입이 틀린 값, 출처 `commanded` | `on`이 `precondition_unverified`로 거부되고 원인이 `read_failed`, `read_rejected`, `read_not_sent`, `read_unknown`, `field_missing`, `value_unreadable`, `origin_lowered`. `on`의 호출이 없다 |
 | `setup_expect_fails` | 읽은 값이 맞지 않는 `setup`의 `expect` | 테스트 오류(준비 실패), 본문이 돌지 않는다, `teardown`이 돈다 |
 | `teardown_expect_fails` | 통과하는 본문 `expect`, 실패하는 `teardown`의 `expect` | 테스트 통과, 정리 실패. `teardown`이 이어진다 |
@@ -402,13 +422,14 @@ pub enum RunEnd { Completed, PortLost }                                         
 | `reply_<kind>` (표) | 동작에 `CallReply`의 갈래마다 | 동작 줄이 맞는 결과와 자세한 것을 보인다. `unknown`은 `failed`로 기록되지 않는다 |
 | `end_state_<cell>` (표) | 5.7절 끝 상태표의 칸마다 | 칸마다 `safe` 줄과 `end_state` 줄 |
 | `two_roles` | 공급 역할 둘(`dut_two_roles()`), 첫째에 `on`, 그다음 둘째에 `on` | 끝에서 둘째를 첫째보다 먼저 안전화한다(전원을 넣은 역순) |
-| `port_lost` | 창 한가운데의 `Input::PortLost`를 세 번: 표본 요청을 쓰고 연결이 끝남, 쓰고 한도가 지남, 쓰지 못함 | 걸려 있던 읽기가 `unknown`(`reply_lost`나 `deadline`)이나 `not_sent`, 그다음 `fault`, `flow` `port_lost`인 `leave`, 연 역할의 모든 채널에 알 수 없음, `Finished(PortLost)` |
+| `port_lost` | 창 한가운데의 `Input::PortLost`를 세 번: 표본 요청을 쓰고 연결이 끝남, 쓰고 한도가 지남, 쓰지 못함 | 걸려 있던 읽기가 `unknown`(`reply_lost`나 `deadline`)이나 `not_sent`(자세한 것은 `PortLost::detail`), 그다음 `fault`(자세한 것은 `PortLost::detail`), `flow` `port_lost`인 `leave`, 연 역할의 모든 채널에 알 수 없음, `Finished(PortLost)` |
+| `port_lost_confirming` (둘) | 끝 안전화에서 `device.safe`가 `done`, 채널의 `commanded`가 참(그리고 거짓)인 뒤 확인 읽기의 요청을 쓰고 연결이 끝남 | 확인 읽기가 `unknown`(`reply_lost`), `fault`, 그 채널의 끝 상태가 `commanded`(거짓이면 `unknown`), `Finished(PortLost)`(5.8절 4번) |
 
 각본이 쓰는 공개 표면은 골격에 다 있다:
 
 - 포트에 주는 것: `Input`의 여섯 갈래와 그 안의 `CallReply`(여섯 갈래), `ExchangeOutcome`(넷), `UnknownCause`(다섯), `Outstanding`(셋), `Observed`(필드 이름, 값, 출처, 알린 구간과 시계), `SafeChannelResult`(`commanded`의 참, 거짓, 없음), 구간 `at`(답이 늦은 사례: `observation_gap`, `edge_straddle`).
 - 엔진이 내는 것: `Effect`의 여섯 갈래. 호출은 `CheckedCall::into_parts`로 열어 `CallParts`(번호, 역할, 멤버, 종류, 인자, 등급, 이유, 단계)를 각본과 견주고 호출 기록에 남긴다. 기대 줄은 `Effect::Record`의 `EventBody`와 `==`로 견준다.
-- 계획과 선언: 사례의 계획은 `hbs_plan::build`(S1-8 병합 뒤)로 시험 안에서 짓는다. `hbs_text::TextDocument`와 `hbs_script::parse`가 글을 주고, `DutProfile`과 `DeviceType`은 공개 필드로 손으로 지을 수 있다. 계획기가 거부할 계획이 필요한 두 사례는 엔진에 주는 선언이 계획을 지은 선언과 달라서 생긴다: `limit_runtime`은 최대가 20 V 이상인 손 지은 프로필로 지은 계획을 `dut_board_a()`로 돌리고, `unbound_runtime`은 `dut_board_a()`로 지은 계획을 `dut_no_feeds()`로 돌린다. `Engine::new`는 한계를 보지 않으므로(3절) 둘 다 받는다. 이 짓는 법은 주도 세션의 결정을 기다린다(15절의 13).
+- 계획과 선언: 사례의 계획은 `hbs_plan::build`(S1-8 병합 뒤)로 시험 안에서 짓는다. `hbs_text::TextDocument`와 `hbs_script::parse`가 글을 주고, `DutProfile`과 `DeviceType`은 공개 필드로 손으로 지을 수 있다. 계획기가 거부할 계획이 필요한 두 사례는 엔진에 주는 선언이 계획을 지은 선언과 달라서 생긴다: `limit_runtime`은 최대가 20 V 이상인 손 지은 프로필로 지은 계획을 `dut_board_a()`로 돌리고, `unbound_runtime`은 `dut_board_a()`로 지은 계획을 `dut_no_feeds()`로 돌린다. `Engine::new`는 한계를 보지 않으므로(3절) 둘 다 받는다. 이 짓는 법은 정해졌다(`decisions.md` 9절 52와 58의 선택 (a), 15절의 13). 가드가 한계를 계획이 아니라 실행 때의 DUT 프로필에서 읽는다는 것을 이 두 사례가 보인다. `args_mismatch`도 같은 방법이다: 엔진에 주는 선언(같은 id의 손 지은 타입)이 계획을 지은 선언과 인자에서 다르다.
 - 쌍둥이 포트: 시뮬레이터 시나리오(`pass`, `fail_current`, `fail_teardown`, `foreign_setpoint`, `no_verdict`)는 `tests/` 안에서 `hbs_sim::World` 위의 포트로 돈다. `Call`은 `World::invoke`, `WaitUntil`은 `World::advance`, `Safe`는 저장된 안전 계획의 항목마다 `invoke(역할, target, [])`이고, 모든 구간은 [지금, 지금], 값의 시계는 `virtual`이다(계획 3.12절).
 
 ## 12. fixture
@@ -447,16 +468,17 @@ S1-11과 이웃 단위(계약 18의 대화록, 계약 21의 CLI 부분)가 이 �
 | 2 | 호출 번호는 1부터, 확인된 호출마다 하나. 거부된 호출은 번호가 없다. `CallSerial`은 `Copy, Hash, PartialOrd, Ord`다(4.3절). 같은 가지에서 쓰고 있는 대화록 초안이 같은 번호를 쓴다 | 계획: "strictly increasing; text form `c<n>`". 시작 값은 없다 |
 | 3 | `UnknownCause::as_str`(다섯 철자)를 더했다. 엔진이 포트를 잃은 호출의 자세한 것을 그것으로 쓴다 | `hbs_record.md` 4.2절, 5.4절의 낱말 |
 | 4 | 파생: `RunTarget`, `RunConfig`, `CallKind`, `CallCause`, `UnknownCause`, `Outstanding`, `RunEnd`에 `Copy`. `Engine`은 `Debug`만, `CheckedCall`과 `Effect`는 `Debug, PartialEq, Eq` | 계획: 기본은 `Clone, Debug, PartialEq, Eq`, `Effect`와 `CheckedCall`은 `Clone`이 아니다. `decisions.md` 6절 19(필드 없는 라벨에 `Copy`) |
-| 5 | `Engine::new`가 역할과 타입 말고도 `PlanSafe`가 타입의 `safe`를 낮춘 것인지, 노드의 동작·읽기·필드가 타입에 있는지, 관측의 `poll_period`가 선언과 같은지 본다(3절) | 계획: 역할이 프로필에 같은 타입으로 있고 레지스트리에 그 타입이 있는지. 계획 2.3절: 가드는 선언을 읽고 계획 노드를 읽지 않는다 |
-| 6 | 1단계 엔진은 역할마다 채널이 정확히 하나라고 본다(그렇지 않은 `Started`는 `UnexpectedInput`). `CallParts`에 채널이 없어 확인 읽기 하나로 채널 여럿을 확인할 수 없다 | 계획: `OpenedRole { channels: Vec<String> }`. 3.8절의 시뮬레이션 세션은 채널 `1` 하나 |
+| 5 | `Engine::new`가 역할과 타입 말고도 `PlanSafe`가 타입의 `safe`를 낮춘 것인지, 노드의 동작·읽기·필드가 타입에 있는지, 관측의 `poll_period`가 선언과 같은지, 동작 노드의 인자 이름이 선언과 맞는지(선언에 없는 인자가 없고 필수 인자가 모두 있다) 본다. 인자가 맞지 않는 계획도 `ContextMismatch { role }`이다(3절) | 계획: 역할이 프로필에 같은 타입으로 있고 레지스트리에 그 타입이 있는지. 계획 2.3절: 가드는 선언을 읽고 계획 노드를 읽지 않는다. 인자 이름의 대조는 패키지 검토 A-F6의 결정(가드는 선언이 기술하지 않는 호출을 지나보내지 않는다) |
+| 6 | 1단계 엔진은 역할마다 채널이 정확히 하나라고 본다. 채널이 하나가 아닌 `device.open`의 답은 호스트가 `fault` `open_failed`(종료 2)로 받으므로, 그렇지 않은 `Started`는 호스트의 결함이고 `UnexpectedInput`이다(4.4절). `CallParts`에 채널이 없어 확인 읽기 하나로 채널 여럿을 확인할 수 없다 | 계획: `OpenedRole { channels: Vec<String> }`. 3.8절의 시뮬레이션 세션은 채널 `1` 하나. 호스트 쪽은 패키지 검토 A-F5, B-F2의 결정 |
 | 7 | 본문의 실패는 그 표본 순간의 남은 읽기를 마친 뒤 멈춘다. 창 안의 오류는 그 자리에서 멈춘다. 처음 멈추게 한 것이 `flow`와 미평가의 이유를 정한다(5.5절) | 계획: "a 실패 verdict stops the body". 기준 `fail_current`: 창 끝에서 `expect`가 실패한 뒤 같은 순간의 `always`를 읽고 통과시킨다 |
 | 8 | `setup`이 멈추면 돌지 않은 `setup`의 판정 줄과 본문의 모든 판정 줄이 미평가(앞의 오류)를 받는다. `flow`는 `stopped_on_error`. 창 안의 오류인 판정 줄의 꼴(5.4절의 더한 행). 견줄 수 없는 값은 오류다 | 계획 2.3절: "ends setup ..., the body is not run". 미평가 줄과 창 안의 오류는 말하지 않았다 |
 | 9 | 안전 계획 저장이 `done`이 아니어도 테스트를 돈다. 3단계(계약 31, 32)가 저장되지 않은 안전 계획이 무장을 막는지 정한다 | 계획에 없다 |
 | 10 | `Reply`는 쓴 요청에만 오고 그 줄에는 언제나 `t`가 있다. 쓰지 못한 요청은 `PortLost`의 `NotWritten`이다. 계획의 대응표 행 "the request could not be written → `NotSent`"는 1단계에서 연결이 끝난 경우뿐이라면 `PortLost`로 가야 한다: `hbs_cli.md`가 그렇게 적어야 3.10절의 "`t` present when the request was written"과 맞는다 | 계약 21의 대응표, 계획 3.10절 |
-| 11 | 포트를 잃을 때: 대기 중이면 대기 줄이 없다. `Outstanding::None`은 대기에만 받는다. 끝 상태는 아직 줄이 없는 채널에만 알 수 없음을 쓴다(끝 안전화 중에 잃으면 이미 확인한 역할은 그대로다). 확인 읽기가 걸려 있었고 안전 요청이 `commanded` 참이었어도 알 수 없음이다(5.8절) | 계획: "end state 알 수 없음 for every channel of every opened role". 테스트 밖에서 잃는 경우는 말하지 않았다 |
+| 11 | 포트를 잃을 때: 대기 중이면 대기 줄이 없다. `Outstanding::None`은 대기에만 받는다. 끝 상태는 아직 줄이 없는 채널에만 쓴다(끝 안전화 중에 잃으면 이미 확인한 역할은 그대로다). 끝 상태표가 먼저다: 확인 읽기가 걸려 있었으면 그 역할의 채널은 표대로(안전 요청이 `done`이고 `commanded`가 참이면 지령됨(확인 불가), 아니면 알 수 없음)이고, 아직 안전화를 보내지 못한 채널은 알 수 없음이다(5.8절 4번) | 계획: "end state 알 수 없음 for every channel of every opened role"와 2.3절의 끝 상태표. 테스트 밖에서 잃는 경우는 말하지 않았다. 두 규칙이 겹치는 칸은 패키지 검토의 계약 문제 A의 4에 대한 결정 |
 | 12 | 창의 표본 순간: 줄마다 자기 폴 주기의 순간, 합친 순간을 시간 순서로, 지난 순간도 늦게 찾아간다. "d + T에 물은 표본"은 물은 순간이 정확히 d + T인 것이다. 창 끝에서 관측 공백이 표본 부족보다 먼저다(5.3절) | 계획 2.3절. OD-12 |
-| 13 | `limit_runtime`과 `unbound_runtime`의 계획을 짓는 법(11절): 계획을 지은 선언과 엔진에 주는 선언을 달리한다. 표면은 그대로 된다. 대안은 계약 변경으로 `hbs_plan` fixture를 다시 더하는 것이다 | `report.md`의 요청 52. `hbs_plan.md` 13절의 14 |
-| 14 | 음의 값과 묶음과 견줄 수 없는 값은 `limit_refused`로 거부하고, 노트는 묶음의 최대를 든다(6.1절). 기록에 "음의 값"을 가르는 꼴이 없다 | 설계 7장: "최대값 초과와 음의 값은 거부한다". `RefusalError`(계약 19)에는 `LimitRefused(Vec<LimitNote>)`뿐이다 |
+| 13 | `limit_runtime`과 `unbound_runtime`의 계획을 짓는 법(11절): 계획을 지은 선언과 엔진에 주는 선언을 달리한다(한계가 넓은 손 지은 프로필로 지은 계획을 `dut_board_a()`로, `dut_board_a()`로 지은 계획을 `feeds`가 없는 프로필로 돌린다). 정해졌다: 선택 (a). 표면은 그대로 된다 | `decisions.md` 9절 52와 58. `hbs_plan.md` 13절의 14 |
+| 14 | 한계 거부의 항목은 값이 실제로 어긴 규칙을 가른다(6.1절): 최대 초과는 `above_max`(한계의 이름과 최대를 든다), 음의 값은 `negative`, 묶음과 견줄 수 없는 값은 `incomparable`(둘 다 어기지 않은 한계를 들지 않는다). 규칙은 값마다 견줄 수 없음, 음의 값, 최대 초과의 순서로 본다. 같은 차원의 다른 단위는 견줄 수 있다 | 설계 7장: "최대값 초과와 음의 값은 거부한다 ... 한계와 그 출처를 이름으로 든다". 정적 쪽의 `limit-negative`. 패키지 검토 A-F2와 계약 문제 A의 1의 결정. 기록의 꼴은 `hbs_record.md` 4.1절 |
 | 15 | 묶음 점검(`limit_unbound`)을 사전 조건 읽기 앞에 둔다: 선언만으로 거부되는 호출에는 읽기도 없다(6.1절) | 계획 2.3절은 읽은 뒤의 조건 목록에 "has a binding"을 둔다. 사례 `unbound_runtime`: "no call" |
 | 16 | `energize`를 "낸" 역할: 가드가 확인된 호출을 돌려준 역할(결과와 상관없이) | 계획: "energized in reverse order of their first `energize` call" |
 | 17 | 이 크레이트에 fixture 모듈이 없다(뼈대가 둔 빈 모듈을 지웠다). 사건과 계획의 직접 대조(계획 5장 규칙 8)는 `tests/steps/`에 있다 | `report.md`의 요청 51. `hbs_record.md` 14절의 16, `hbs_plan.md` 13절의 15 |
+| 18 | `teardown`의 동작이 `done`으로 끝나지 않으면 그 창의 판정 줄은 미평가이고 이유는 앞의 오류(`earlier_error`)다. `teardown`은 이어진다(5.5절) | 계획 2.3절: "Teardown: anything that goes wrong is 정리 실패; teardown continues". 패키지 검토 A-F4의 결정 |

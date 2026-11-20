@@ -5,7 +5,7 @@
 //! header first. Digests are visibly fake (one repeated hex digit); step references point at
 //! no file.
 
-use hbs_schema::fixtures::{digest, name, type_id};
+use hbs_schema::fixtures::{digest, name, type_id, volts};
 use hbs_schema::{
     ClockName, Digest, EffectClass, InconclusiveReason, Layer, Nanos, NotEvaluatedReason, Origin,
     Severity, SkipReason, Source, TimeInterval, Verdict,
@@ -18,9 +18,9 @@ use crate::fixtures::build::{
 };
 use crate::{
     ActionOutcome, DutRef, EndState, Event, EventBody, FaultEvent, FaultKind, Header, InputKind,
-    InputRef, LineOutcome, Mode, PreconditionCause, RECORD_VERSION, ReadCause, ReadValue,
-    RefusalError, RefusalStage, Refused, RefusedDiagnostic, RoleRef, SafePlanEvent, SafePlanLine,
-    Tool, UnboundNote,
+    InputRef, LimitRefusal, LineOutcome, Mode, PreconditionCause, RECORD_VERSION, ReadCause,
+    ReadValue, RefusalError, RefusalStage, Refused, RefusedDiagnostic, RoleRef, SafePlanEvent,
+    SafePlanLine, Tool, UnboundNote,
 };
 
 /// The file every step reference of the variants cites.
@@ -518,6 +518,30 @@ pub fn line_variants() -> Vec<Event> {
         safe_two_channels(),
         // 44: the end state the scenarios lack.
         end_state("main", EndState::Commanded),
+        // 45: limit-bound values refused by the rules other than the maximum: below zero, and
+        // not comparable with the binding (a voltage for the current limit). Neither names a
+        // limit or a bound: no bound of the role was broken.
+        action(Action {
+            step: at_line(&file(), 13, &body(1)),
+            role: "main",
+            verb: "set",
+            args: vec![("voltage", v(-5, 0)), ("limit", v(2, 0))],
+            t: None,
+            outcome: ActionOutcome::Refused(RefusalError::LimitRefused(vec![
+                LimitRefusal::Negative {
+                    limit_kind: name("voltage"),
+                    got: volts(-5, 0),
+                    from: "arg:voltage".to_owned(),
+                },
+                LimitRefusal::Incomparable {
+                    limit_kind: name("current"),
+                    got: v(2, 0),
+                    from: "arg:limit".to_owned(),
+                },
+            ])),
+            below_min: Vec::new(),
+            detail: None,
+        }),
     ]);
     numbered(lines)
 }

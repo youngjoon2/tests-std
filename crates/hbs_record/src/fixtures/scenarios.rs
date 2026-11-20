@@ -31,8 +31,8 @@ use crate::fixtures::files::{
     run_input_digest_pass, run_input_digest_peer_faults, run_input_digest_sim_lost,
 };
 use crate::{
-    ActionOutcome, EndState, Event, EventBody, FaultEvent, FaultKind, Flow, LineOutcome, Mode,
-    ReadCause, RefusalError, RefusalStage, Refused, RefusedDiagnostic,
+    ActionOutcome, EndState, Event, EventBody, FaultEvent, FaultKind, Flow, LimitRefusal,
+    LineOutcome, Mode, ReadCause, RefusalError, RefusalStage, Refused, RefusedDiagnostic,
 };
 
 /// The header of a scenario run with `board_a`.
@@ -331,20 +331,20 @@ pub fn events_foreign_setpoint() -> Vec<Event> {
             args: Vec::new(),
             t: None,
             outcome: ActionOutcome::Refused(RefusalError::LimitRefused(vec![
-                limit_note(
+                LimitRefusal::AboveMax(limit_note(
                     "rail.vbat.max",
                     "voltage",
                     volts(16, 0),
                     volts(30, 0),
                     "main.setpoint.voltage",
-                ),
-                limit_note(
+                )),
+                LimitRefusal::AboveMax(limit_note(
                     "rail.vbat.max_current",
                     "current",
                     hbs_schema::fixtures::amps(3, 0),
                     hbs_schema::fixtures::amps(5, 0),
                     "main.setpoint.limit",
-                ),
+                )),
             ])),
             below_min: Vec::new(),
             detail: None,

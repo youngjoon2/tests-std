@@ -5,8 +5,8 @@
 //! line live in `hbs_wire`; here every member is a typed field.
 
 use hbs_schema::{
-    ClockName, Detail, Digest, EffectClass, Layer, LimitNote, Name, Nanos, Origin, Severity,
-    Source, StepRef, TimeInterval, TimeSpan, TypeId, Value, Verdict,
+    ClockName, Detail, Digest, EffectClass, Layer, LimitNote, Name, Nanos, Origin, Quantity,
+    Severity, Source, StepRef, TimeInterval, TimeSpan, TypeId, Value, Verdict,
 };
 use hbs_text::{ByteRange, Position};
 
@@ -300,12 +300,66 @@ pub struct UnboundNote {
     pub from: String,
 }
 
+/// Which rule of the guard a limit-bound value broke.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LimitRule {
+    /// Above the maximum of the role's binding.
+    AboveMax,
+    /// Below zero (design 7: a negative value is refused). No limit of the role was broken.
+    Negative,
+    /// Not comparable with the role's binding of its kind: another dimension, or not a quantity.
+    Incomparable,
+}
+
+spellings!(LimitRule {
+    AboveMax => "above_max",
+    Negative => "negative",
+    Incomparable => "incomparable",
+});
+
+/// One limit-bound value the guard refused, with the rule it broke.
+///
+/// Each variant holds what that rule is about and nothing else: only a value above the maximum
+/// names a limit and its bound, because only there a bound of the role was broken.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LimitRefusal {
+    /// The value is above the maximum: the note names the limit, its bound, the value and where
+    /// it came from.
+    AboveMax(LimitNote),
+    /// The value is below zero.
+    Negative {
+        limit_kind: Name,
+        got: Quantity,
+        /// `arg:<name>` or `role.reading.field`.
+        from: String,
+    },
+    /// The value cannot be compared with the role's binding of this limit kind. `got` is the
+    /// value as the plan or the reply held it.
+    Incomparable {
+        limit_kind: Name,
+        got: Value,
+        /// `arg:<name>` or `role.reading.field`.
+        from: String,
+    },
+}
+
+impl LimitRefusal {
+    /// The rule the value broke.
+    pub fn rule(&self) -> LimitRule {
+        match self {
+            LimitRefusal::AboveMax(_) => LimitRule::AboveMax,
+            LimitRefusal::Negative { .. } => LimitRule::Negative,
+            LimitRefusal::Incomparable { .. } => LimitRule::Incomparable,
+        }
+    }
+}
+
 /// Why the guard refused a call.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RefusalError {
-    /// Values outside the role's limits, each with its limit.
-    LimitRefused(Vec<LimitNote>),
+    /// Limit-bound values the guard refused, each with the rule it broke.
+    LimitRefused(Vec<LimitRefusal>),
     /// Limit kinds the role has no binding for.
     LimitUnbound(Vec<UnboundNote>),
     /// The precondition reading could not be verified.

@@ -1,12 +1,15 @@
 //! The closed spelling tables of the record core, against the spellings of the description
 //! document (section 4) written out here by hand.
 
-use hbs_record::{
-    ActionOutcome, EndState, FaultKind, Flow, InputKind, LineOutcome, Mode, PreconditionCause,
-    ReadCause, RefusalError, RefusalStage, ScopeKind,
+use hbs_record::fixtures::{
+    TEXT_RUN_FOREIGN_SETPOINT, TEXT_VARIANTS, events_foreign_setpoint, line_variants,
 };
-use hbs_schema::EffectClass;
-use hbs_schema::fixtures::name;
+use hbs_record::{
+    ActionOutcome, EndState, Event, EventBody, FaultKind, Flow, InputKind, LimitRefusal, LimitRule,
+    LineOutcome, Mode, PreconditionCause, ReadCause, RefusalError, RefusalStage, ScopeKind,
+};
+use hbs_schema::fixtures::{limit_note, name, volts};
+use hbs_schema::{EffectClass, Value};
 
 /// Checks one table: each label has the written spelling, `parse` gives the label back, and a
 /// spelling in another letter case or with a space is no label.
@@ -192,4 +195,97 @@ fn refusals_and_action_outcomes() {
     }
     // `refused` is no outcome of an exchange: a read cannot carry it.
     assert_eq!(LineOutcome::parse("refused"), None);
+}
+
+const LIMIT_RULES: [(LimitRule, &str); 3] = [
+    (LimitRule::AboveMax, "above_max"),
+    (LimitRule::Negative, "negative"),
+    (LimitRule::Incomparable, "incomparable"),
+];
+
+#[test]
+fn limit_rules() {
+    table(&LIMIT_RULES, LimitRule::as_str, LimitRule::parse);
+}
+
+/// Each refused value tells the rule it broke by its variant, so a value below zero or one that
+/// cannot be compared never comes with a bound it did not break.
+#[test]
+fn every_limit_refusal_tells_its_rule() {
+    let note = limit_note(
+        "rail.vbat.max",
+        "voltage",
+        volts(16, 0),
+        volts(20, 0),
+        "arg:voltage",
+    );
+    let refusals = [
+        (LimitRefusal::AboveMax(note), LimitRule::AboveMax),
+        (
+            LimitRefusal::Negative {
+                limit_kind: name("voltage"),
+                got: volts(-5, 0),
+                from: "arg:voltage".to_owned(),
+            },
+            LimitRule::Negative,
+        ),
+        (
+            LimitRefusal::Incomparable {
+                limit_kind: name("current"),
+                got: Value::Quantity(volts(2, 0)),
+                from: "arg:limit".to_owned(),
+            },
+            LimitRule::Incomparable,
+        ),
+    ];
+    for (refusal, rule) in refusals {
+        assert_eq!(refusal.rule(), rule, "{refusal:?}");
+    }
+}
+
+/// The refusals of one hand-written record, typed and in bytes: the line at the place of a
+/// typed `limit_refused` line spells the rule of each refused value, in order.
+fn limit_rules_in(events: &[Event], text: &str, skip: usize) -> Vec<LimitRule> {
+    let lines: Vec<&str> = text.lines().skip(skip).collect();
+    assert_eq!(lines.len(), events.len());
+    let mut rules = Vec::new();
+    for event in events {
+        let EventBody::Action(action) = &event.body else {
+            continue;
+        };
+        let ActionOutcome::Refused(RefusalError::LimitRefused(refused)) = &action.outcome else {
+            continue;
+        };
+        let line = lines[event.n as usize];
+        // Each quoted rule spelling of the line, in the order of the line.
+        let mut found: Vec<(usize, &str)> = Vec::new();
+        for (_, spelling) in LIMIT_RULES {
+            let quoted = format!("\"{spelling}\"");
+            found.extend(
+                line.match_indices(quoted.as_str())
+                    .map(|(at, _)| (at, spelling)),
+            );
+        }
+        found.sort_unstable();
+        let spelled: Vec<&str> = found.into_iter().map(|(_, spelling)| spelling).collect();
+        let typed: Vec<&str> = refused.iter().map(|value| value.rule().as_str()).collect();
+        assert_eq!(spelled, typed, "line {}", event.n);
+        rules.extend(refused.iter().map(LimitRefusal::rule));
+    }
+    rules
+}
+
+/// Every rule is held by a reference line (a scenario record or `variants.lines`), in its typed
+/// and its byte form alike, so the codec's tests meet each rule.
+#[test]
+fn every_limit_rule_is_in_the_hand_written_records() {
+    let mut seen = limit_rules_in(&events_foreign_setpoint(), TEXT_RUN_FOREIGN_SETPOINT, 0);
+    assert_eq!(seen, [LimitRule::AboveMax, LimitRule::AboveMax]);
+    seen.extend(limit_rules_in(&line_variants(), TEXT_VARIANTS, 1));
+    for (rule, _) in LIMIT_RULES {
+        assert!(
+            seen.contains(&rule),
+            "no record line refuses a value by {rule:?}"
+        );
+    }
 }

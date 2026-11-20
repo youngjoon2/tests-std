@@ -17,10 +17,10 @@ pub mod fixtures;
 
 pub use event::{
     ActionEvent, ActionOutcome, DutRef, EndState, EndStateEvent, Enter, Event, EventBody,
-    FaultEvent, FaultKind, Flow, Header, InputKind, InputRef, Leave, LineOutcome, Mode,
-    PreconditionCause, RECORD_VERSION, ReadCause, ReadEvent, ReadValue, RefusalError, RefusalStage,
-    Refused, RefusedDiagnostic, RoleRef, SafeChannelLine, SafeEvent, SafePlanEvent, SafePlanLine,
-    ScopeKind, Tool, UnboundNote, VerdictEvent, WaitEvent,
+    FaultEvent, FaultKind, Flow, Header, InputKind, InputRef, Leave, LimitRefusal, LimitRule,
+    LineOutcome, Mode, PreconditionCause, RECORD_VERSION, ReadCause, ReadEvent, ReadValue,
+    RefusalError, RefusalStage, Refused, RefusedDiagnostic, RoleRef, SafeChannelLine, SafeEvent,
+    SafePlanEvent, SafePlanLine, ScopeKind, Tool, UnboundNote, VerdictEvent, WaitEvent,
 };
 pub use fold::{
     EndStateResult, ExitCode, FoldError, LineResult, RunResult, TestResult, exit_code, fold,

@@ -80,7 +80,7 @@ impl PlanKind { pub fn as_str(&self) -> &'static str; }
 - 골격의 `build`가 낸 계획은 오류 진단을 가지므로 돌지 않는다. "할 일이 없는 계획"으로 읽히지 않는다.
 - `PlanKind::NotInThisStage`는 S1-8이 `build`를 채우면서 없앤다. `PlanKind::NotSupportedYet`은 단계의 끝까지 남는다(계획 C-7). 철자는 `hbs_script`의 같은 갈래와 같다.
 - `Plan`의 필드는 비공개다. 계획을 부분에서 짓거나 고치는 공개 함수는 없다. 계획을 짓는 것은 `build`와 `fixtures`뿐이다.
-- 이 계약의 타입에는 `Display` 구현이 없다. 사용자가 보는 진단의 글은 `hbs_cli.md`(계약 21)가 가진다.
+- 이 계약의 타입에는 `Display` 구현이 없다. 진단의 `message`는 그 진단을 낸 크레이트의 것이다: 결합의 진단은 이 크레이트가, 그대로 옮겨 오는 스크립트의 진단은 `hbs_script`가 쓴다. 그 글은 계약이 아니다(4.9절, 8절). `hbs_cli.md`(계약 21)는 진단 줄의 꼴과 명령줄 자신의 오류 글만 가진다.
 
 ## 3. 계획 IR
 
@@ -291,5 +291,5 @@ S1-8이 이 문서만 읽고 구현하므로 계약 단위가 정했다. 주도 
 | 11 | `Plan`과 `RunnablePlan`은 `Clone`이다. `Plan::into_runnable`의 `Err`는 계획을 그대로 돌려준다 | 계획의 기본 파생 |
 | 12 | 골격의 `build`는 역할과 테스트가 없는 계획을 낸다. 크레이트 안쪽의 `Plan::stub`이 짓는다(S1-8이 없앤다) | 계획 C-1 |
 | 13 | `plan_sim_lost()`와 `runnable_sim_lost()`를 더했다(`pass`와 같다) | 계획: fixture는 시뮬레이터 시나리오 일곱과 `peer_faults`. 시나리오마다 네 fixture를 두라는 지시 |
-| 14 | 가벼운 절차로 `runnable_limit_runtime()`이 없다. 그 사례는 계획기가 거부하는 계획이 필요하고, `RunnablePlan`은 이 크레이트와 그 fixture만 짓는다. 엔진 꾸러미는 그 사례를 (a) 한계가 넓은 손 지은 DUT 프로필로 지은 계획을 `board_a`로 돌리거나 (b) 계약 변경으로 fixture를 더해 지어야 한다. 주도 세션의 결정이 필요하다 | 계획 1.4절, `decisions.md` 8절 |
+| 14 | 가벼운 절차로 `runnable_limit_runtime()`이 없다. 그 사례는 계획기가 거부하는 계획이 필요하고, `RunnablePlan`은 이 크레이트와 그 fixture만 짓는다. 정해졌다: 선택 (a). 엔진 꾸러미는 한계가 넓은 손 지은 DUT 프로필로 `build`한 계획을 `dut_board_a()`로 돌린다(`unbound_runtime`은 `dut_board_a()`로 지은 계획을 `feeds`가 없는 프로필로). fixture는 더하지 않는다(`hbs_engine.md` 11절) | 계획 1.4절, `decisions.md` 8절, 9절 52와 58 |
 | 15 | 사건 fixture의 단계 참조가 계획 fixture의 노드를 가리킨다는 시험은 두 크레이트가 서로 의존하지 않아 여기에 둘 수 없다. 두 fixture를 같은 스크립트 fixture에 견주는 시험을 양쪽에 두었고(12절), 직접 견주는 시험은 두 fixture를 함께 보는 `hbs_engine`의 시험에 둔다(계획 5장 규칙 8) | 계획 5장 규칙 8: "The engine contract unit carries a self-test" |
