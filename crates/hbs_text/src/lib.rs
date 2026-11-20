@@ -4,7 +4,7 @@
 //! The description document is `docs/interfaces/hbs_text.md`. A document is parsed from its
 //! bytes and kept byte for byte; a buffer edits it with patches and moves runs of lines,
 //! gives every physical line an id that survives edits, line moves, undo and redo, and keeps a
-//! bounded history. The line move is a skeleton in this stage (`EditError::NotInThisStage`).
+//! bounded history.
 
 mod buffer;
 mod document;

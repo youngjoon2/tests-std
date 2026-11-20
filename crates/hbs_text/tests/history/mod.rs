@@ -1,14 +1,14 @@
-//! The history of `TextBuffer`: steps, revisions and the two limits (4.4), and joining with
-//! `apply_merged` (4.7). The property tests follow a model of the history written from the
-//! rules of 4.4 and 4.7; the bytes and ids of each edit come from the buffer and are tested in
-//! the `edit` module.
+//! The history of `TextBuffer`: steps, revisions and the two limits (4.4), joining with
+//! `apply_merged` (4.7), and line moves in it (4.8 number 9). The property tests follow a model
+//! of the history written from the rules of 4.4, 4.7 and 4.8; the bytes and ids of each edit
+//! and move come from the buffer and are tested in the `edit` and `line_move` modules.
 
 use std::sync::Arc;
 
 use hbs_text::{EditOutcome, HISTORY_BYTES, HISTORY_LIMIT, Patch, TextBuffer, TextDocument};
 use proptest::prelude::*;
 
-use crate::support::{one_large_test_at_a_time, parsed, patch, range, range_in, text};
+use crate::support::{one_large_test_at_a_time, parsed, patch, range, range_in, text, valid_call};
 
 const MIB: usize = 1024 * 1024;
 
@@ -266,12 +266,58 @@ fn a_merged_edit_to_a_large_text_drops_no_step() {
     assert_eq!(buffer.snapshot().as_bytes()[0], b'a');
 }
 
-/// One call of a generated sequence. The numbers choose a range of the current text; for the
-/// large texts they choose a size and a letter instead.
+/// Two lines that hold `size` bytes: `size - 2` letters and a line feed, then one letter.
+fn two_lines(letter: char, size: usize) -> String {
+    let mut text = letter.to_string().repeat(size - 2);
+    text.push_str("\nz");
+    text
+}
+
+/// 4.4 numbers 9 and 10 for a line move (4.8 number 9): a move keeps the byte length, and the
+/// snapshot before it is stored at exactly `HISTORY_BYTES` and not at one byte more, so no undo
+/// step is left then.
+#[test]
+fn a_move_away_from_a_snapshot_over_the_byte_limit_leaves_no_undo_step() {
+    let _large = one_large_test_at_a_time();
+    for (size, stored) in [(HISTORY_BYTES, true), (HISTORY_BYTES + 1, false)] {
+        let mut buffer = TextBuffer::new(parsed(two_lines('b', size).as_bytes()));
+        assert!(changed(buffer.move_lines(1..2, -1)));
+        assert_eq!(buffer.snapshot().as_bytes().len(), size);
+        assert_eq!(&buffer.snapshot().as_bytes()[..2], b"z\n");
+        assert_eq!(buffer.can_undo(), stored, "size {size}");
+    }
+}
+
+/// 4.4 numbers 6 and 8 for a line move: the move stores the snapshot before it, and while the
+/// stored bytes pass `HISTORY_BYTES` the oldest undo step goes.
+#[test]
+fn a_move_drops_the_oldest_undo_step_when_the_stored_bytes_pass_the_limit() {
+    let _large = one_large_test_at_a_time();
+    let mut buffer = TextBuffer::new(filled('a', 30 * MIB));
+    let forty = Patch {
+        range: range(0, 30 * MIB),
+        text: two_lines('b', 40 * MIB),
+    };
+    assert!(changed(buffer.apply(&[forty])));
+    let before_move = buffer.snapshot();
+    // Undo [30 MiB], current 40 MiB: 30 MiB stored. The move stores the 40 MiB as well: 70 MiB,
+    // so the 30 MiB step goes.
+    assert!(changed(buffer.move_lines(1..2, -1)));
+    assert!(buffer.can_undo());
+    assert!(changed(buffer.undo()));
+    assert_eq!(buffer.snapshot(), before_move);
+    assert!(!buffer.can_undo());
+    assert!(changed(buffer.redo()));
+    assert_eq!(&buffer.snapshot().as_bytes()[..2], b"z\n");
+}
+
+/// One call of a generated sequence. The numbers choose a range of the current text, or a line
+/// move (`support::valid_call`); for the large texts they choose a size and a letter instead.
 #[derive(Clone, Debug)]
 enum Op {
     Apply(usize, usize, String),
     Merge(usize, usize, String),
+    Move(usize, usize, usize),
     Undo,
     Redo,
 }
@@ -284,6 +330,25 @@ struct Model {
 }
 
 impl Model {
+    /// A call that makes a new step and arrives at `now`: `apply`, `apply_merged` with no step
+    /// to join, and a `move_lines` that moves lines.
+    fn step(&mut self, now: Arc<TextDocument>) {
+        self.redo.clear();
+        Model::keep(&mut self.undo, Arc::clone(&self.current));
+        while self.undo.len() + self.redo.len() > HISTORY_LIMIT {
+            self.undo.remove(0);
+        }
+        self.current = now;
+        self.bound();
+    }
+
+    /// An `apply_merged` that joins the newest step and arrives at `now`.
+    fn join(&mut self, now: Arc<TextDocument>) {
+        self.redo.clear();
+        self.current = now;
+        self.bound();
+    }
+
     fn keep(side: &mut Vec<Arc<TextDocument>>, snapshot: Arc<TextDocument>) {
         if snapshot.as_bytes().len() > HISTORY_BYTES {
             side.clear();
@@ -337,18 +402,26 @@ fn follow(
                 };
                 prop_assert!(outcome.is_ok());
                 if changed(outcome.clone()) {
-                    model.redo.clear();
-                    if !(merge && !model.undo.is_empty()) {
-                        Model::keep(&mut model.undo, Arc::clone(&model.current));
-                        while model.undo.len() + model.redo.len() > HISTORY_LIMIT {
-                            model.undo.remove(0);
-                        }
+                    if merge && !model.undo.is_empty() {
+                        model.join(buffer.snapshot());
+                    } else {
+                        model.step(buffer.snapshot());
                     }
-                    model.current = buffer.snapshot();
-                    model.bound();
                 } else {
                     let now = buffer.snapshot();
                     prop_assert_eq!(now.as_bytes(), model.current.as_bytes());
+                }
+                outcome
+            }
+            Op::Move(a, b, c) => {
+                let (lines, by) = valid_call(model.current.lines().len(), *a, *b, *c);
+                let outcome = buffer.move_lines(lines.clone(), by);
+                prop_assert!(outcome.is_ok());
+                // 4.8 numbers 2 and 9: a call that moves lines always makes a step, also when
+                // the bytes stay; one that moves nothing makes none.
+                prop_assert_eq!(changed(outcome.clone()), !lines.is_empty() && by != 0);
+                if changed(outcome.clone()) {
+                    model.step(buffer.snapshot());
                 }
                 outcome
             }
@@ -388,6 +461,7 @@ fn small_op() -> impl Strategy<Value = Op> {
     prop_oneof![
         6 => (any::<usize>(), any::<usize>(), text(3)).prop_map(|(a, b, t)| Op::Apply(a, b, t)),
         3 => (any::<usize>(), any::<usize>(), text(3)).prop_map(|(a, b, t)| Op::Merge(a, b, t)),
+        3 => (any::<usize>(), any::<usize>(), any::<usize>()).prop_map(|(a, b, c)| Op::Move(a, b, c)),
         1 => Just(Op::Undo),
         1 => Just(Op::Redo),
     ]
@@ -408,9 +482,9 @@ fn large_op() -> impl Strategy<Value = Op> {
 proptest! {
     #![proptest_config(ProptestConfig { failure_persistence: None, cases: 32, ..ProptestConfig::default() })]
 
-    /// 4.4 and 4.7 on small texts and long sequences, past the step limit.
+    /// 4.4, 4.7 and 4.8 number 9 on small texts and long sequences, past the step limit.
     #[test]
-    fn long_sequences_of_edits_merges_undos_and_redos_follow_the_history_rules(
+    fn long_sequences_of_edits_merges_moves_undos_and_redos_follow_the_history_rules(
         source in text(8),
         ops in proptest::collection::vec(small_op(), 150..450),
     ) {
@@ -421,22 +495,33 @@ proptest! {
         })?;
     }
 
-    /// 4.7 numbers 1 and 5: in any mix of edits and merged edits, one undo goes back over the
-    /// whole step, to the state before its first edit.
+    /// 4.7 numbers 1 and 5 with 4.8 number 9: in any mix of edits, merged edits and line
+    /// moves, one undo goes back over the whole step, to the state before its first edit or
+    /// move. A move never joins a step, and a merged edit joins the step of a move as any other.
     #[test]
     fn one_undo_takes_back_every_change_merged_into_a_step(
         source in text(8),
-        edits in proptest::collection::vec((any::<bool>(), any::<usize>(), any::<usize>(), text(3)), 1..40),
+        edits in proptest::collection::vec(
+            (0u8..3, any::<usize>(), any::<usize>(), any::<usize>(), text(3)),
+            1..40,
+        ),
     ) {
         let mut buffer = TextBuffer::new(parsed(source.as_bytes()));
         let mut starts = Vec::new();
-        for (merge, a, b, replacement) in edits {
+        for (kind, a, b, c, replacement) in edits {
             let before = buffer.snapshot();
             let had_step = buffer.can_undo();
-            let call = [Patch { range: range_in(before.as_str(), a, b), text: replacement }];
-            let outcome = if merge { buffer.apply_merged(&call) } else { buffer.apply(&call) };
+            let (outcome, joins) = if kind < 2 {
+                let merge = kind == 1;
+                let call = [Patch { range: range_in(before.as_str(), a, b), text: replacement }];
+                let outcome = if merge { buffer.apply_merged(&call) } else { buffer.apply(&call) };
+                (outcome, merge && had_step)
+            } else {
+                let (lines, by) = valid_call(before.lines().len(), a, b, c);
+                (buffer.move_lines(lines, by), false)
+            };
             prop_assert!(outcome.is_ok());
-            if changed(outcome) && !(merge && had_step) {
+            if changed(outcome) && !joins {
                 starts.push(before);
             }
         }

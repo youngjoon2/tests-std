@@ -43,13 +43,11 @@ pub enum EditError {
     /// The lines of a [`TextBuffer::move_lines`] call, or the place they would move to, do
     /// not lie inside the current snapshot: `lines` is reversed or reaches past the last line,
     /// or `lines` shifted by `by` would start before the first line or end after the last
-    /// one. The fields are the arguments as they were given.
+    /// one. The fields are the arguments as they were given. A call that is refused for this
+    /// reason gets this error also when the buffer has no revision left.
     InvalidLines { lines: Range<usize>, by: isize },
     /// The buffer has no line id or no revision left to give.
     Exhausted,
-    /// Skeleton only: [`TextBuffer::move_lines`] has no body in this stage. The
-    /// implementation package S2-N3 removes this variant together with the stub.
-    NotInThisStage,
 }
 
 /// The most history steps a buffer keeps.
@@ -133,11 +131,15 @@ impl TextBuffer {
     /// byte order mark stay where they are, and the lines keep their ids (guarantee 4.8 of the
     /// description document, which also names the one case in which an empty line goes).
     ///
-    /// Skeleton: every call answers [`EditError::NotInThisStage`] and changes nothing until
-    /// the implementation package S2-N3 fills the body.
+    /// The arguments are checked first: a call outside the snapshot is
+    /// [`EditError::InvalidLines`], whatever the revision. A call that moves nothing (`lines`
+    /// empty or `by` zero) changes nothing and needs no revision. Only a call that moves lines
+    /// can be [`EditError::Exhausted`], for want of a revision: a move gives no line a new id.
     pub fn move_lines(&mut self, lines: Range<usize>, by: isize) -> Result<EditOutcome, EditError> {
-        let _ = (lines, by);
-        Err(EditError::NotInThisStage)
+        let Some(moved) = moved_document(&self.document, lines, by)? else {
+            return Ok(self.outcome(false));
+        };
+        self.commit(moved, false)
     }
 
     /// Goes back one history step and restores that snapshot together with its line ids.
@@ -154,9 +156,17 @@ impl TextBuffer {
         let Some(edited) = edit_document(&self.document, patches, self.next_id)? else {
             return Ok(self.outcome(false));
         };
-        let revision = self.next_revision()?;
-        let previous = std::mem::replace(&mut self.document, Arc::new(edited.document));
+        let outcome = self.commit(edited.document, merge)?;
         self.next_id = edited.next_id;
+        Ok(outcome)
+    }
+
+    /// Makes `document` the current snapshot as a new history step, or as part of the newest
+    /// one when `merge` is set and there is one. Refused, with nothing changed, when the
+    /// buffer has no revision left.
+    fn commit(&mut self, document: TextDocument, merge: bool) -> Result<EditOutcome, EditError> {
+        let revision = self.next_revision()?;
+        let previous = std::mem::replace(&mut self.document, Arc::new(document));
         self.revision = revision;
         self.redo.clear();
         // Joining keeps the newest undo step and its snapshot, the state before that step;
@@ -305,6 +315,83 @@ fn edit_document(
 /// Guarantee 4.2 number 7 of the description document.
 fn overlap(a: ByteRange, b: ByteRange) -> bool {
     a.start < b.end && b.start < a.end
+}
+
+/// The document after moving the lines at `lines` of `document` by `by` places (guarantee 4.8
+/// of the description document). `None` when the call moves nothing.
+///
+/// Only the positions from the first to the last line that changes place are rewritten: each
+/// gets the content of the line that goes there and keeps its own line ending. As contents
+/// hold no line feed, every such position is one line of the result, and that line has the id
+/// of the line whose content it holds. The one exception is the last position of a document
+/// that does not end with a line ending: an empty content there leaves no byte, so no line.
+fn moved_document(
+    document: &TextDocument,
+    lines: Range<usize>,
+    by: isize,
+) -> Result<Option<TextDocument>, EditError> {
+    let all = document.lines();
+    let count = all.len();
+    let shifted = (
+        lines.start.checked_add_signed(by),
+        lines.end.checked_add_signed(by),
+    );
+    let (Some(to_start), Some(to_end)) = shifted else {
+        return Err(EditError::InvalidLines { lines, by });
+    };
+    if lines.start > lines.end || lines.end > count || to_end > count {
+        return Err(EditError::InvalidLines { lines, by });
+    }
+    if lines.is_empty() || by == 0 {
+        return Ok(None);
+    }
+    // The positions `top..bottom` hold the moved lines and the lines they pass, before the
+    // move and after it. `order[k]` is the old position of the line that goes to position `top + k`: the
+    // run turns so that the lines at its top go to its bottom. Going up, those are the passed
+    // lines; going down, the moved ones.
+    let top = lines.start.min(to_start);
+    let bottom = lines.end.max(to_end);
+    let mut order: Vec<usize> = (top..bottom).collect();
+    order.rotate_left(if by < 0 {
+        lines.start - to_start
+    } else {
+        lines.len()
+    });
+
+    let before = document.as_str();
+    let content = |at: usize| &before[all[at].content.start..all[at].content.end];
+    let ending = |at: usize| &before[all[at].content.end..all[at].range.end];
+    let first = &all[top];
+    let mut text = String::with_capacity(before.len());
+    // The byte order mark, if the run starts at the first line, is before its content.
+    text.push_str(&before[..first.content.start]);
+    for (at, &from) in (top..bottom).zip(&order) {
+        text.push_str(content(from));
+        text.push_str(ending(at));
+    }
+    text.push_str(&before[all[bottom - 1].range.end..]);
+
+    let mut result: Vec<Line> = Vec::with_capacity(count);
+    result.extend_from_slice(&all[..top]);
+    let mut start = first.range.start;
+    let mut end = first.content.start;
+    for (at, &from) in (top..bottom).zip(&order) {
+        end += content(from).len() + ending(at).len();
+        if end > start {
+            result.push(shape_line(
+                &text[start..end],
+                start,
+                result.len() + 1,
+                all[from].id,
+            ));
+        }
+        start = end;
+    }
+    // A position without bytes is only the last one, so the lines after the run, which keep
+    // their bytes at their offsets, keep their numbers too.
+    result.extend_from_slice(&all[bottom..]);
+    let bom = byte_order_mark(&text);
+    Ok(Some(TextDocument::from_parts(text, bom, result)))
 }
 
 /// A line of an intermediate text while the patches are applied. Its offsets count from the
@@ -511,10 +598,12 @@ fn push_lines(
 
 #[cfg(test)]
 mod tests {
-    //! `EditError::Exhausted` (4.4 number 11): ids and revisions are `u64`, so these cases
-    //! start a buffer at the end of their range, which only this crate can do.
+    //! `EditError::Exhausted` (4.4 number 11, 4.8 number 10): ids and revisions are `u64`, so
+    //! these cases start a buffer at the end of their range, which only this crate can do.
 
-    use super::{EditError, Patch, Revision, TextBuffer};
+    use std::ops::Range;
+
+    use super::{EditError, EditOutcome, Patch, Revision, TextBuffer};
     use crate::document::{ByteRange, Line, LineId, TextDocument};
 
     fn patch(start: usize, end: usize, text: &str) -> Patch {
@@ -604,6 +693,106 @@ mod tests {
             buffer
                 .apply(&[patch(0, 1, "b")])
                 .is_ok_and(|outcome| !outcome.changed)
+        );
+    }
+
+    /// 4.8 number 10 and the order of its two refusals. At the last revision a call that moves
+    /// lines is `Exhausted` and a call that moves nothing is no change. A call outside the
+    /// snapshot is `InvalidLines` there too, where both refusals hold: the arguments are
+    /// checked first. Every call leaves the buffer as it was, history included.
+    #[test]
+    fn at_the_last_revision_a_move_is_exhausted_and_a_call_outside_the_lines_is_invalid_lines() {
+        let mut buffer = TextBuffer::new(with_ids("a\nb\nc\n", &[1, 2, 3]));
+        assert!(buffer.apply(&[patch(0, 1, "x")]).is_ok());
+        assert!(buffer.apply(&[patch(0, 1, "y")]).is_ok());
+        assert!(buffer.undo().is_ok());
+        assert!(buffer.can_undo() && buffer.can_redo());
+        buffer.revision = Revision(u64::MAX);
+        let before = buffer.clone();
+        let moving: [(Range<usize>, isize); 4] = [(1..2, -1), (0..1, 1), (0..2, 1), (0..1, 2)];
+        for (lines, by) in moving {
+            assert_eq!(
+                buffer.move_lines(lines.clone(), by),
+                Err(EditError::Exhausted),
+                "lines {lines:?} by {by}"
+            );
+            assert_eq!(buffer, before, "lines {lines:?} by {by}");
+        }
+        let nothing: [(Range<usize>, isize); 4] = [(0..3, 0), (1..1, -1), (3..3, -3), (0..0, 0)];
+        for (lines, by) in nothing {
+            assert_eq!(
+                buffer.move_lines(lines.clone(), by),
+                Ok(EditOutcome {
+                    changed: false,
+                    revision: Revision(u64::MAX)
+                }),
+                "lines {lines:?} by {by}"
+            );
+            assert_eq!(buffer, before, "lines {lines:?} by {by}");
+        }
+        let outside: [(Range<usize>, isize); 8] = [
+            (0..1, -1),
+            (2..3, 1),
+            (1..4, -1),
+            // Reversed: written as a struct, as the range syntax for it is refused by clippy.
+            (Range { start: 2, end: 1 }, 0),
+            (4..4, 0),
+            (0..1, isize::MAX),
+            (2..3, isize::MIN),
+            (usize::MAX..usize::MAX, isize::MIN),
+        ];
+        for (lines, by) in outside {
+            assert_eq!(
+                buffer.move_lines(lines.clone(), by),
+                Err(EditError::InvalidLines {
+                    lines: lines.clone(),
+                    by
+                }),
+                "lines {lines:?} by {by}"
+            );
+            assert_eq!(buffer, before, "lines {lines:?} by {by}");
+        }
+    }
+
+    /// 4.8 numbers 6, 7 and 10: a move gives no line a new id, so a buffer that has none left
+    /// still moves lines, also when an empty line goes, and still refuses an edit that needs
+    /// one.
+    #[test]
+    fn a_move_needs_no_line_id_so_a_buffer_without_one_left_still_moves() {
+        let raw = |buffer: &TextBuffer| -> Vec<LineId> {
+            buffer
+                .snapshot()
+                .lines()
+                .iter()
+                .map(|line| line.id)
+                .collect()
+        };
+        let mut buffer = TextBuffer::new(with_ids("a\n\nc", &[3, u64::MAX, 5]));
+        assert_eq!(
+            buffer.apply(&[patch(0, 0, "x\n")]),
+            Err(EditError::Exhausted)
+        );
+        assert!(
+            buffer
+                .move_lines(0..1, 1)
+                .is_ok_and(|outcome| outcome.changed)
+        );
+        assert_eq!(buffer.snapshot().as_bytes(), b"\na\nc");
+        assert_eq!(
+            raw(&buffer),
+            [u64::MAX, 3, 5].map(LineId::from_raw).to_vec()
+        );
+        // The empty line goes to the last place, which has no line ending: it goes.
+        assert!(
+            buffer
+                .move_lines(0..1, 2)
+                .is_ok_and(|outcome| outcome.changed)
+        );
+        assert_eq!(buffer.snapshot().as_bytes(), b"a\nc\n");
+        assert_eq!(raw(&buffer), [3, 5].map(LineId::from_raw).to_vec());
+        assert_eq!(
+            buffer.apply(&[patch(0, 0, "x\n")]),
+            Err(EditError::Exhausted)
         );
     }
 }

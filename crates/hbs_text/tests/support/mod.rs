@@ -3,6 +3,7 @@
 //! here is the code under test.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use hbs_text::{ByteRange, LineEnding, LineId, Patch, TextDocument};
@@ -121,6 +122,17 @@ pub fn range_in(text: &str, a: usize, b: usize) -> ByteRange {
     let points = boundaries(text);
     let (a, b) = (points[a % points.len()], points[b % points.len()]);
     range(a.min(b), a.max(b))
+}
+
+/// A line move that 4.8 number 1 allows on a document of `count` lines, chosen by three
+/// numbers: the run of lines (it may be empty), then the place it starts at after the move (it
+/// may be its own place).
+pub fn valid_call(count: usize, a: usize, b: usize, c: usize) -> (Range<usize>, isize) {
+    let (x, y) = (a % (count + 1), b % (count + 1));
+    let lines = x.min(y)..x.max(y);
+    let to = c % (count - lines.len() + 1);
+    let by = to as isize - lines.start as isize;
+    (lines, by)
 }
 
 /// Text made of what matters to lines: line feeds, CR LF, lone carriage returns, byte order
