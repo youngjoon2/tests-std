@@ -1,6 +1,8 @@
-//! Helpers of the tests: the scenarios as a table, the lines of a text, and the executable
-//! lines of a hand-built script with their place in the file. Nothing here is the code under
-//! test.
+//! Helpers of the tests: the scenarios as a table, the lines of a text, the executable lines
+//! of a hand-built script with their place in the file, and small records built by hand
+//! ([`record`]). Nothing here is the code under test.
+
+pub mod record;
 
 use hbs_bench::fixtures::{
     digest_dut_board_a, digest_dut_board_a_foreign, digest_sim_board_a, digest_sim_board_a_foreign,

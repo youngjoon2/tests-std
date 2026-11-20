@@ -1,8 +1,8 @@
 //! The result fixtures against the typed events, on what a result copies from its record: one
 //! test per `enter` with its step and title, the verdict lines of each test in record order,
 //! the end states, the faults, the refusal and the tail. What the fold derives (a test's
-//! verdict, `checks`, the setup and cleanup flags) is the fold's to show; the implementation
-//! package checks it with `fold(events_<id>()) == result_<id>()`.
+//! verdict, `checks`, the setup and cleanup flags) is the fold's to show; the `fold` module
+//! checks it with `fold(events_<id>()) == result_<id>()`.
 
 use hbs_record::fixtures::{events_truncated, result_truncated};
 use hbs_record::{EndStateResult, Event, EventBody, FaultKind, LineResult, RunResult};
