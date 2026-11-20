@@ -2,9 +2,22 @@
 // e8bc16acee5ae1937600d571d441c4b5d7b0d288,
 // crates/gpui/examples/{hello_world,on_window_close_quit}.rs (Apache-2.0).
 // Scroll-area handle/event usage follows crates/gpui/src/{elements/div.rs,
-// window.rs} from the same repository, commit and license.
-// See ../NOTICE.md. This example is built by developers and opened only by users.
+// window.rs} from the same repository, commit and license. The action binding of
+// the page key follows crates/gpui/examples/on_window_close_quit.rs (same commit
+// and license).
+// See ../../NOTICE.md. This example is built by developers and opened only by users.
+//
+// Pages (S1-CG plan 1.4): the page strip at the top chooses one page at a time. The
+// page `기본` is the gallery of contract 3. Every other page is one entry file of this
+// folder with `TITLE` and `build`; a package fills only its own entry file.
 #![cfg_attr(windows, windows_subsystem = "windows")]
+
+mod editor;
+mod modal;
+mod picker;
+mod table;
+mod tabs;
+mod tree;
 
 use gpui::{prelude::*, *};
 use hbs_ui::{
@@ -20,10 +33,49 @@ use hbs_ui::{
     restore_hidden_focus,
     scrollbar::{ScrollAxis, Scrollbar},
     split::{SplitAxis, SplitChanged, SplitExtent, Splitter},
-    tabs::TabBar,
+    tabs::{TabBar, TabSelected},
     theme::{ThemeMode, Token},
 };
 use std::{cell::Cell, process::ExitCode, rc::Rc};
+
+actions!(gallery, [FocusPageStrip]);
+
+/// The key context of the page area. The page key is bound in it.
+const PAGE_CONTEXT: &str = "GalleryPage";
+/// Moves focus from anywhere inside a page back to the page strip. `tab` stays inside
+/// the document editor, so a caller of the editor gives a key that leaves it (plan 3.1,
+/// "Caller duties"). This key is the gallery's own; it is in none of the kit's, the
+/// shell's or `ux.md`'s key tables.
+const PAGE_STRIP_KEY: &str = "ctrl-alt-p";
+/// The first page shows the gallery of contract 3.
+const BASE_TITLE: &str = "기본";
+/// The entry pages in strip order: title and the function that builds the page.
+type BuildEntry = fn(Entity<UiAppearance>, isize, &mut Window, &mut App) -> AnyView;
+const ENTRIES: [(&str, BuildEntry); 6] = [
+    (editor::TITLE, editor::build),
+    (picker::TITLE, picker::build),
+    (table::TITLE, table::build),
+    (tree::TITLE, tree::build),
+    (modal::TITLE, modal::build),
+    (tabs::TITLE, tabs::build),
+];
+const PAGE_COUNT: usize = ENTRIES.len() + 1;
+/// The base page uses tab indices below 100. Entry `i` owns the hundred indices from
+/// `ENTRY_TAB_SPAN * (i + 1)`.
+const ENTRY_TAB_SPAN: isize = 100;
+/// After the toolbar buttons and before the base page's tab strip, so that `tab` from
+/// the window still reaches the menu first, as before the pages existed.
+const PAGE_STRIP_TAB_INDEX: isize = 19;
+
+/// Binds the gallery's own key. Call before `install_text_input_keymap` (the kit's
+/// caller duty: every application binding has a context and comes first).
+fn bind_gallery_keys(cx: &mut App) {
+    cx.bind_keys([KeyBinding::new(
+        PAGE_STRIP_KEY,
+        FocusPageStrip,
+        Some(PAGE_CONTEXT),
+    )]);
+}
 
 struct Gallery {
     appearance: Entity<UiAppearance>,
@@ -45,6 +97,12 @@ struct Gallery {
     combo: Entity<ComboBox>,
     combo_choice: Option<SharedString>,
     scroll_example: Entity<ScrollExample>,
+    pages: Entity<TabBar>,
+    page: usize,
+    /// One handle per page, tracked by the page area, so that focus inside a page that
+    /// is no longer shown can be found and moved to the strip.
+    page_focus: [FocusHandle; PAGE_COUNT],
+    entries: [AnyView; ENTRIES.len()],
 }
 
 struct ScrollExample {
@@ -392,6 +450,39 @@ impl Gallery {
                 );
             });
         }
+        let pages = cx.new(|cx| {
+            TabBar::new(
+                std::iter::once(BASE_TITLE)
+                    .chain(ENTRIES.iter().map(|(title, _)| *title))
+                    .map(SharedString::from)
+                    .collect(),
+                appearance.clone(),
+                PAGE_STRIP_TAB_INDEX,
+                cx,
+            )
+        });
+        cx.subscribe_in(
+            &pages,
+            window,
+            |this, pages, event: &TabSelected, window, cx| {
+                let hidden = this.page_focus[this.page].clone();
+                this.page = event.index;
+                restore_hidden_focus(&hidden, &pages.read(cx).focus_handle(), window, cx);
+                cx.notify();
+            },
+        )
+        .detach();
+        // Every entry is built once, with the gallery, so that no entry function is dead
+        // code and every page keeps its state while another page is shown.
+        let entries = std::array::from_fn(|i| {
+            let (_, build) = ENTRIES[i];
+            build(
+                appearance.clone(),
+                ENTRY_TAB_SPAN * (i as isize + 1),
+                window,
+                cx,
+            )
+        });
         Self {
             appearance,
             focus,
@@ -421,6 +512,10 @@ impl Gallery {
             combo,
             combo_choice: None,
             scroll_example,
+            pages,
+            page: 0,
+            page_focus: std::array::from_fn(|_| cx.focus_handle()),
+            entries,
         }
     }
 }
@@ -429,15 +524,6 @@ impl Render for Gallery {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.appearance.read(cx).snapshot();
         let metrics = style.metrics;
-        let total = (f32::from(window.viewport_size().width)
-            - metrics.padding() * 2.
-            - metrics.splitter_hit())
-            / metrics.ui_font_size();
-        let extent = SplitExtent::new(total, self.first_rem.min(total - 8.).max(8.), 8., 8.);
-        if let Ok(extent) = extent {
-            self.splitter
-                .update(cx, |splitter, cx| splitter.set_extent(extent, cx));
-        }
         let mut toolbar = div()
             .flex()
             .flex_wrap()
@@ -506,6 +592,61 @@ impl Render for Gallery {
                     })
                 }),
             );
+        }
+        let page = match self.page.checked_sub(1) {
+            None => self.base_page(window, cx).into_any_element(),
+            Some(entry) => self.entries[entry].clone().into_any_element(),
+        };
+        let pages = self.pages.clone();
+        focus_scope("gallery", &self.focus, style)
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap(px(metrics.space()))
+            .p(px(metrics.padding()))
+            .bg(style.theme.color(Token::Background))
+            .child("위젯 키트 견본 — 사용자 확인 필요")
+            .child(toolbar)
+            .child(format!(
+                "{} → {} / UI {}px / 내용 {}px · 쪽 띠로: Ctrl+Alt+P",
+                self.appearance.read(cx).mode().label(),
+                style.theme.name(),
+                metrics.ui_font_size(),
+                metrics.content_font_size()
+            ))
+            .child(self.pages.clone())
+            .child(
+                div()
+                    .id("gallery-page")
+                    .debug_selector(|| "gallery-page".into())
+                    .key_context(PAGE_CONTEXT)
+                    .track_focus(&self.page_focus[self.page])
+                    .on_action(move |_: &FocusPageStrip, window, cx| {
+                        window.focus(&pages.read(cx).focus_handle(), cx);
+                    })
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .child(page),
+            )
+    }
+}
+
+impl Gallery {
+    /// The page `기본`: the gallery of contract 3 as it was before the pages.
+    fn base_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let style = self.appearance.read(cx).snapshot();
+        let metrics = style.metrics;
+        let total = (f32::from(window.viewport_size().width)
+            - metrics.padding() * 2.
+            - metrics.splitter_hit())
+            / metrics.ui_font_size();
+        let extent = SplitExtent::new(total, self.first_rem.min(total - 8.).max(8.), 8., 8.);
+        if let Ok(extent) = extent {
+            self.splitter
+                .update(cx, |splitter, cx| splitter.set_extent(extent, cx));
         }
         let mut list_tools = div().flex().flex_wrap().gap(px(metrics.space()));
         for (i, (label, index)) in [("처음", 0), ("가운데", 25_000), ("끝", 49_999)]
@@ -767,22 +908,13 @@ impl Render for Gallery {
                         .child(examples),
                 );
         }
-        focus_scope("gallery", &self.focus, style)
-            .size_full()
+        div()
             .flex()
             .flex_col()
+            .flex_1()
+            .min_h_0()
+            .w_full()
             .gap(px(metrics.space()))
-            .p(px(metrics.padding()))
-            .bg(style.theme.color(Token::Background))
-            .child("위젯 키트 견본 — 사용자 확인 필요")
-            .child(toolbar)
-            .child(format!(
-                "{} → {} / UI {}px / 내용 {}px",
-                self.appearance.read(cx).mode().label(),
-                style.theme.name(),
-                metrics.ui_font_size(),
-                metrics.content_font_size()
-            ))
             .child(self.tabs.clone())
             .child(body)
     }
@@ -799,6 +931,7 @@ fn main() -> ExitCode {
     let failed = Rc::new(Cell::new(false));
     let failure = failed.clone();
     gpui_platform::application().run(move |cx| {
+        bind_gallery_keys(cx);
         if let Err(error) = install_text_input_keymap(cx) {
             eprintln!("gallery: {error}");
             failure.set(true);
@@ -963,5 +1096,178 @@ mod tests {
             cx.update(|window, cx| window.draw(cx).clear(cx));
             cx.update(|window, cx| assert!(view.read(cx).focus.is_focused(window)));
         }
+    }
+}
+
+#[cfg(test)]
+// The pages of S1-CG plan 1.4. In-memory frames only; no native window is opened. The
+// event tests of an entry live in that entry's own file.
+#[allow(clippy::unwrap_used)]
+mod page_tests {
+    use super::{FontSize, Gallery, PAGE_COUNT, PAGE_STRIP_KEY, SplitExtent, ThemeMode};
+    use gpui::{
+        Entity, EntityInputHandler, Focusable, TestAppContext, VisualTestContext, px, size,
+    };
+
+    fn open(cx: &mut TestAppContext) -> (Entity<Gallery>, VisualTestContext) {
+        cx.update(|cx| {
+            super::bind_gallery_keys(cx);
+            super::install_text_input_keymap(cx).unwrap();
+        });
+        let extent = SplitExtent::new(60., 28., 8., 8.).unwrap();
+        let window = cx.open_window(size(px(1120.), px(760.)), |window, cx| {
+            Gallery::new(extent, window, cx)
+        });
+        let view = window.root(cx).unwrap();
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.update(|window, _| window.activate_window());
+        draw(&mut cx);
+        (view, cx)
+    }
+
+    fn draw(cx: &mut VisualTestContext) {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.run_until_parked();
+    }
+
+    fn show(view: &Entity<Gallery>, page: usize, cx: &mut VisualTestContext) {
+        cx.update(|window, cx| {
+            let pages = view.read(cx).pages.clone();
+            pages
+                .update(cx, |pages, cx| pages.select(page, window, cx))
+                .unwrap();
+        });
+        draw(cx);
+    }
+
+    fn strip_focused(view: &Entity<Gallery>, cx: &mut VisualTestContext) -> bool {
+        cx.update(|window, cx| {
+            view.read(cx)
+                .pages
+                .read(cx)
+                .focus_handle()
+                .is_focused(window)
+        })
+    }
+
+    #[gpui::test]
+    fn every_page_draws_inside_the_window_at_three_font_sizes_in_both_themes(
+        cx: &mut TestAppContext,
+    ) {
+        let (view, mut cx) = open(cx);
+        for page in 0..PAGE_COUNT {
+            show(&view, page, &mut cx);
+            for (mode, theme) in [
+                (ThemeMode::Light, "One Light"),
+                (ThemeMode::Dark, "One Dark"),
+            ] {
+                for font in [12, 16, 24] {
+                    cx.update(|_, cx| {
+                        let appearance = view.read(cx).appearance.clone();
+                        appearance.update(cx, |appearance, cx| {
+                            let font = FontSize::new(font).unwrap();
+                            appearance.set_mode(mode, cx);
+                            appearance.set_fonts(font, font, cx);
+                        });
+                    });
+                    draw(&mut cx);
+                    draw(&mut cx);
+                    let at = format!("page {page}, {theme}, font {font}");
+                    let (shown, selected, visible, style) = cx.update(|_, cx| {
+                        let gallery = view.read(cx);
+                        let pages = gallery.pages.read(cx);
+                        (
+                            gallery.page,
+                            pages.selected(),
+                            pages.visible_range(),
+                            gallery.appearance.read(cx).snapshot(),
+                        )
+                    });
+                    assert_eq!(shown, page, "{at}");
+                    assert_eq!(selected, Some(page), "{at}");
+                    assert!(visible.contains(&page), "{at}: strip shows {visible:?}");
+                    assert_eq!(style.theme.name(), theme, "{at}");
+                    assert_eq!(style.metrics.ui_font_size(), font as f32, "{at}");
+                    assert_eq!(style.metrics.content_font_size(), font as f32, "{at}");
+                    let area = cx.debug_bounds("gallery-page").unwrap();
+                    assert!(
+                        area.size.width > px(0.) && area.size.height > px(0.),
+                        "{at}: {area:?}"
+                    );
+                    assert!(
+                        area.right() <= px(1120.) && area.bottom() <= px(760.),
+                        "{at}: {area:?}"
+                    );
+                    // Only the page shown is drawn: the contract-3 examples belong to `기본`.
+                    assert_eq!(cx.debug_bounds("examples").is_some(), page == 0, "{at}");
+                }
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn the_page_key_returns_focus_to_the_page_strip_from_every_page(cx: &mut TestAppContext) {
+        let (view, mut cx) = open(cx);
+        for page in 0..PAGE_COUNT {
+            show(&view, page, &mut cx);
+            cx.update(|window, cx| {
+                let focus = view.read(cx).page_focus[page].clone();
+                window.focus(&focus, cx);
+            });
+            draw(&mut cx);
+            assert!(!strip_focused(&view, &mut cx), "page {page}");
+            cx.simulate_keystrokes(PAGE_STRIP_KEY);
+            draw(&mut cx);
+            assert!(strip_focused(&view, &mut cx), "page {page}");
+        }
+        // From inside a kit input of the base page the key still reaches the gallery,
+        // because the kit protects only its editing keys outside a composition.
+        show(&view, 0, &mut cx);
+        let input = cx.update(|_, cx| view.read(cx).inputs[0].clone());
+        cx.update(|window, cx| window.focus(&input.read(cx).focus_handle(cx), cx));
+        draw(&mut cx);
+        cx.simulate_keystrokes(PAGE_STRIP_KEY);
+        draw(&mut cx);
+        assert!(strip_focused(&view, &mut cx));
+        // During a composition the kit's protection blocks every application key, this
+        // one included, so focus stays in the input.
+        cx.update(|window, cx| window.focus(&input.read(cx).focus_handle(cx), cx));
+        draw(&mut cx);
+        cx.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                input.replace_and_mark_text_in_range(None, "ㅎ", Some(1..1), window, cx)
+            })
+        });
+        cx.simulate_keystrokes(PAGE_STRIP_KEY);
+        draw(&mut cx);
+        assert!(!strip_focused(&view, &mut cx));
+        cx.update(|window, cx| {
+            assert!(input.read(cx).focus_handle(cx).is_focused(window));
+            assert_eq!(input.read(cx).composition(), Some("ㅎ"));
+        });
+    }
+
+    #[gpui::test]
+    fn changing_the_page_moves_focus_out_of_the_page_that_is_hidden(cx: &mut TestAppContext) {
+        let (view, mut cx) = open(cx);
+        let list = cx.update(|_, cx| view.read(cx).list.clone());
+        cx.update(|window, cx| window.focus(&list.read(cx).focus_handle(cx), cx));
+        draw(&mut cx);
+        // A caller that changes the page without the strip's own focus (`select` focuses
+        // the strip; this test takes focus back into the page first).
+        cx.update(|window, cx| {
+            let pages = view.read(cx).pages.clone();
+            pages
+                .update(cx, |pages, cx| pages.select(1, window, cx))
+                .unwrap();
+            window.focus(&list.read(cx).focus_handle(cx), cx);
+        });
+        draw(&mut cx);
+        assert_eq!(cx.update(|_, cx| view.read(cx).page), 1);
+        cx.update(|window, cx| {
+            assert!(!list.read(cx).focus_handle(cx).is_focused(window));
+        });
+        assert!(strip_focused(&view, &mut cx));
     }
 }

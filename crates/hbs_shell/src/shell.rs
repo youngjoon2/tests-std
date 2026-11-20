@@ -1,8 +1,9 @@
 // GPUI window controls, subscriptions and paint probes use the Apache-2.0
 // APIs listed in ../NOTICE.md. Composition and state transitions are original.
 use crate::{
-    Layout, LayoutState, PreferredSize, PreparedLayout, Rect, Region, Registry, RejectedState,
-    StateError, Visibility,
+    Command, DocumentTab, Layout, LayoutState, PreferredSize, PreparedLayout, Rect, Region,
+    Registry, RejectedState, ShellError, StateError, TabError, TabEvent, TabId, TabInfo,
+    Visibility,
 };
 use crate::{
     keymap::{NextRegion, OpenMenu, PreviousRegion},
@@ -17,12 +18,14 @@ use hbs_ui::{
     Button, FocusRegion, TruncatedLabel, UiAppearance, UiStyle, focus_handle, focus_scope,
     icons::Icon,
     menu::{Menu, MenuEntry, MenuSelected},
+    modal::Modal,
+    picker::Picker,
     restore_hidden_focus,
     split::{SplitAxis, SplitChanged, SplitExtent, Splitter},
     tabs::{TabBar, TabSelected},
     theme::Token,
 };
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 struct Content {
     id: SharedString,
@@ -47,6 +50,15 @@ pub struct ShellFrame {
     pub active_panels: [Option<SharedString>; 5],
     pub title_token: Token,
     pub too_small: bool,
+    /// The open document tabs of the render, the same shared slice as `Shell::tabs`
+    /// (contract 46). Cloning it copies a handle, not the tabs.
+    pub tabs: Arc<[TabInfo]>,
+    /// The active document tab of the render; `None` while a registered panel or nothing
+    /// is active (contract 46).
+    pub active_tab: Option<TabId>,
+    /// Where the overlay layer (palette or confirmation) was painted; `None` when none was
+    /// shown (contract 46).
+    pub overlay: Option<Rect>,
 }
 impl Default for ShellFrame {
     fn default() -> Self {
@@ -59,8 +71,21 @@ impl Default for ShellFrame {
             active_panels: std::array::from_fn(|_| None),
             title_token: Token::TitleBarBackground,
             too_small: false,
+            tabs: Arc::new([]),
+            active_tab: None,
+            overlay: None,
         }
     }
+}
+
+/// What the shell shows in its overlay layer, over the window content (contract 46). One
+/// at a time.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ShellOverlay {
+    /// The command palette.
+    Palette,
+    /// The unsaved-changes confirmation for the document tab `tab`.
+    UnsavedConfirm { tab: TabId },
 }
 
 pub struct Shell {
@@ -85,8 +110,20 @@ pub struct Shell {
     rejected: Option<RejectedState>,
     restore_message: Option<SharedString>,
     frame: Rc<RefCell<ShellFrame>>,
+    /// The open document tabs in strip order, prepared when they change (contract 46).
+    document_tabs: Arc<[TabInfo]>,
+    active_tab: Option<TabId>,
+    overlay: Option<ShellOverlay>,
+    palette: Option<Entity<Picker>>,
+    confirmation: Option<Entity<Modal>>,
+    #[expect(
+        dead_code,
+        reason = "contract 46 skeleton: the palette that lists and runs commands comes with package S1-G2"
+    )]
+    commands: Vec<Command>,
 }
 impl EventEmitter<LayoutChanged> for Shell {}
+impl EventEmitter<TabEvent> for Shell {}
 
 impl Shell {
     pub fn new(
@@ -104,6 +141,7 @@ impl Shell {
                 view: (p.factory)(window, cx),
             });
         }
+        let commands = registry.commands;
         let menu_callbacks = registry.menu.iter().map(|m| m.callback.clone()).collect();
         let entries = registry
             .menu
@@ -182,6 +220,12 @@ impl Shell {
             rejected: prepared.rejected,
             restore_message,
             frame: Rc::new(RefCell::new(ShellFrame::default())),
+            document_tabs: Arc::new([]),
+            active_tab: None,
+            overlay: None,
+            palette: None,
+            confirmation: None,
+            commands,
         };
         for region in Region::ALL {
             let i = region.index();
@@ -204,7 +248,12 @@ impl Shell {
                     tab,
                     window,
                     move |this, _, event: &TabSelected, window, cx| {
-                        let index = event.index;
+                        // Focus after a selection depends on its cause only for a document
+                        // tab, which takes focus on `Pointer` (S1-CG plan 3.6; document tabs
+                        // come with package S1-G2). A registered panel gives the shell no
+                        // focus handle, so for every cause focus stays where the strip put
+                        // it: on the strip, or on its paging control for `Paging`.
+                        let TabSelected { index, cause: _ } = *event;
                         if let Some(panel) = this.panels[i].get(index) {
                             let id = panel.id.to_string();
                             // A hidden old panel must not retain a focused descendant.
@@ -247,7 +296,9 @@ impl Shell {
             window,
             |this, _, event: &MenuSelected, window, cx| {
                 if let Some(callback) = this.menu_callbacks.get(event.index).cloned() {
-                    callback(window, cx);
+                    // Deferred, as command runs are (S1-CG plan G-6, GD-30): the callback
+                    // runs after the shell's update has ended, so it may call the shell.
+                    window.defer(cx, move |window, cx| callback(window, cx));
                 }
             },
         )
@@ -305,6 +356,111 @@ impl Shell {
     }
     pub fn rejected_state(&self) -> Option<&RejectedState> {
         self.rejected.as_ref()
+    }
+    /// The open document tabs in strip order (after the registered center panels, which
+    /// are not in it), as one shared slice prepared when a tab opens, closes or changes its
+    /// title or dirty flag (contract 46).
+    pub fn tabs(&self) -> Arc<[TabInfo]> {
+        self.document_tabs.clone()
+    }
+    /// The active document tab; `None` while a registered panel or nothing is active.
+    pub fn active_tab(&self) -> Option<TabId> {
+        self.active_tab.clone()
+    }
+    /// What the overlay layer shows; `None` when it is hidden.
+    pub fn overlay(&self) -> Option<ShellOverlay> {
+        self.overlay.clone()
+    }
+    /// The palette's picker while the palette is shown.
+    pub fn palette(&self) -> Option<Entity<Picker>> {
+        self.palette.clone()
+    }
+    /// The unsaved-changes confirmation while it is shown.
+    pub fn confirmation(&self) -> Option<Entity<Modal>> {
+        self.confirmation.clone()
+    }
+    /// Appends `tab` to the center strip, activates it, focuses its view, and emits
+    /// `Opened` then `Activated`. An id that is open already is `DuplicateId`; a title, or a
+    /// tooltip line given with `DocumentTab::tooltip`, that is empty, only white space or
+    /// holds a line break is `InvalidTitle` (the tooltip line: the lead's answer f to row 3).
+    pub fn open_tab(
+        &mut self,
+        _tab: DocumentTab,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Result<(), TabError> {
+        Err(TabError::NotInThisStage)
+    }
+    /// Activates the document tab `id`, focuses its view and emits `Activated`.
+    pub fn activate_tab(
+        &mut self,
+        _id: &TabId,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Result<(), TabError> {
+        Err(TabError::NotInThisStage)
+    }
+    /// Sets the title and the first tooltip line of the document tab `id`. The title and a
+    /// given tooltip line follow the rule of `open_tab` (`InvalidTitle`); `None` lets the
+    /// tooltip start with the title.
+    pub fn set_tab_title(
+        &mut self,
+        _id: &TabId,
+        _title: SharedString,
+        _tooltip: Option<SharedString>,
+        _cx: &mut Context<Self>,
+    ) -> Result<(), TabError> {
+        Err(TabError::NotInThisStage)
+    }
+    /// Sets whether the document tab `id` is dirty (`저장 안 됨`). The registrant feeds it
+    /// from its document.
+    pub fn set_tab_dirty(
+        &mut self,
+        _id: &TabId,
+        _dirty: bool,
+        _cx: &mut Context<Self>,
+    ) -> Result<(), TabError> {
+        Err(TabError::NotInThisStage)
+    }
+    /// Asks to close the document tab `id`: a clean tab closes at once (`Closed`); a dirty
+    /// tab stays and the unsaved-changes confirmation is shown.
+    pub fn request_close_tab(
+        &mut self,
+        _id: &TabId,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Result<(), TabError> {
+        Err(TabError::NotInThisStage)
+    }
+    /// Closes the document tab `id` without asking, also a dirty one, and emits `Closed`.
+    pub fn discard_tab(
+        &mut self,
+        _id: &TabId,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Result<(), TabError> {
+        Err(TabError::NotInThisStage)
+    }
+    /// Shows the command palette, or closes it when it is shown. A press outside the palette
+    /// also closes it (the kit layer's `on_outside_press`). When the overlay closes, focus goes
+    /// back to where it was if the active center item is still the one that was active when
+    /// the overlay opened, else to the active item (the lead's answer to row 2, request 2).
+    pub fn toggle_palette(
+        &mut self,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Result<(), ShellError> {
+        Err(ShellError::NotInThisStage)
+    }
+    /// Runs the command `id` as the palette does, without the palette: deferred, after the
+    /// shell's update has ended. An unknown id and an unavailable command are errors.
+    pub fn run_command(
+        &mut self,
+        _id: &str,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Result<(), ShellError> {
+        Err(ShellError::NotInThisStage)
     }
     pub fn set_title(
         &mut self,
@@ -702,6 +858,8 @@ impl Render for Shell {
             active_panels: std::array::from_fn(|i| {
                 self.active[i].map(|index| self.panels[i][index].id.clone())
             }),
+            tabs: self.document_tabs.clone(),
+            active_tab: self.active_tab.clone(),
             ..ShellFrame::default()
         };
         let mut root = focus_scope("shell", &self.root, style)

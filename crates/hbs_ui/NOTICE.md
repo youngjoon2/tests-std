@@ -73,7 +73,9 @@ above, under Apache-2.0 (full license `assets/LICENSE-GPUI-APACHE`):
 | `src/tabs.rs`, `src/menu.rs` | `crates/gpui/examples/tab_stop.rs`, `crates/gpui/examples/popover.rs`, `crates/gpui/src/elements/canvas.rs`, `crates/gpui/src/elements/anchored.rs`, `crates/gpui/src/elements/uniform_list.rs`, `crates/gpui/src/app/test_context.rs`, `crates/gpui/src/window.rs` |
 | `src/label_text.rs` | `crates/gpui/src/elements/text.rs`, `crates/gpui/src/text_system/line.rs`, `crates/gpui/src/window.rs` |
 | `src/tests.rs` | `crates/gpui/src/app/test_context.rs`, `crates/gpui/src/elements/div.rs`, `crates/gpui/src/window.rs` |
-| `examples/gallery.rs` | `crates/gpui/examples/hello_world.rs`, `crates/gpui/examples/on_window_close_quit.rs` |
+| `src/modal.rs` (contract 46: the occluding overlay layer and its outside press) | `crates/gpui/src/elements/div.rs` |
+| `examples/gallery/main.rs` (moved from `examples/gallery.rs`) | `crates/gpui/examples/hello_world.rs`, `crates/gpui/examples/on_window_close_quit.rs` |
+| `tests/support/mod.rs` | `crates/gpui/src/app/test_context.rs`, `crates/gpui/src/window.rs` |
 
 The button, focus, tooltip and test adaptations reuse patterns from
 `task/T009-shell-theme-spike`, commit
@@ -130,7 +132,7 @@ filtering are authored here. No external package or asset was added.
 ## T071 scrollbar
 
 `src/scrollbar.rs`, `src/scrollbar_tests.rs` and the additions to `src/list.rs`
-and `examples/gallery.rs` adapt the GPUI handle, canvas, hitbox, paint and
+and `examples/gallery.rs` (now `examples/gallery/main.rs`) adapt the GPUI handle, canvas, hitbox, paint and
 headless event API patterns from <https://github.com/zed-industries/zed>, commit
 `e8bc16acee5ae1937600d571d441c4b5d7b0d288`, Apache-2.0:
 `crates/gpui/src/elements/div.rs`, `crates/gpui/src/elements/uniform_list.rs`,

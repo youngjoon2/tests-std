@@ -2,7 +2,9 @@
 
 T054에서 병합한 표면이다. T로 시작하는 번호는 피벗 전의 작업 번호다. 이 표면을 만든 순서를 가리키는 이름으로만 남겼고, 그때의 기록은 git 이력(`pre-pivot` 태그까지의 커밋 제목)에 있다. 일반 의존은 고정된 `gpui` 하나이며 다른 워크스페이스 패키지를
 참조하지 않는다. 파일·네트워크·환경 변수 접근이 없다. 아래 예제는
-`crates/hbs_ui/examples/gallery.rs`에 컴파일되는 조합으로 제공한다.
+`crates/hbs_ui/examples/gallery/main.rs`의 쪽 `기본`에 컴파일되는 조합으로 제공한다.
+계약 46이 이 접점을 넓힌다(문서 편집기, 고르기 목록, 표, 트리, 모달, 탭 막대의 넓힘). 그 절은
+문서 끝의 "계약 46 추가"에 있다.
 
 ## 표면과 조합
 
@@ -19,8 +21,14 @@ T054에서 병합한 표면이다. T로 시작하는 번호는 피벗 전의 작
 | `focus_handle`, `focus_scope`, `restore_hidden_focus` | 순번, Tab 이동, 숨기는 부분의 포커스 복귀 |
 | `VirtualList`, `ListSelection`, `ListIndexError` | 고정 높이 가상 목록, 선택 사건, 범위 오류 |
 | `Splitter`, `SplitAxis`, `SplitExtent`, `SplitChanged` | 두 부분의 비율 조절, 유효한 rem 크기, 변경 사건 |
-| `TabBar`, `TabSelected`, `TabIndexError` | 탭 선택, 넘김, 범위 오류 |
+| `TabBar`, `TabSelected`, `TabIndexError` | 탭 선택, 넘김, 범위 오류. 계약 46이 `TabItem`, `TabSelectCause`, `TabCloseRequested`, `TabStripFrame`, `TabItemError`로 넓힌다(46.20) |
 | `Menu`, `MenuEntry`, `MenuSelected` | 버튼과 떠 있는 가상 목록, 항목 선택 사건 |
+| `editor::DocumentEditor`와 그 값 타입 | 계약 46. 글을 갖지 않는 문서 편집기와 찾기·바꾸기 막대(46.3~46.15) |
+| `picker::Picker`, `picker::match_label` | 계약 46. 검색 칸 아래의 가상 목록과 키트의 제목 맞추기(46.16) |
+| `table::Table`, `table::TableColumns` | 계약 46. 머리 행이 고정된 가상 표(46.17) |
+| `tree::Tree`, `tree::TreeRow` | 계약 46. 호출자가 준 보이는 행의 가상 트리(46.18) |
+| `modal::Modal`, `modal::ModalSpec`, `modal::overlay_layer` | 계약 46. 답이 셋까지인 상자와 그것을 띄우는 겹침 층(46.19) |
+| `fixtures`(기능 `fixtures`) | 계약 46. 손으로 만든 시험 값. 크레이트의 `tests\`에서만 부른다(46.21) |
 
 창마다 `cx.new(|cx| UiAppearance::defaults(window, cx))`로 모양 객체를 만든다.
 `set_mode`와 `set_fonts`는 즉시 알리고 앱 창의 그리기를 갱신한다. 열려 있는 툴팁과
@@ -45,7 +53,7 @@ focus_scope("root", &root_focus, style)
             .bg(style.theme.color(Token::PanelBackground))))
 ```
 
-이 코드의 전체 구성·구독·수명은 `gallery.rs`가 보여 준다. 셸은 영역의 위치와 열린
+이 코드의 전체 구성·구독·수명은 `examples/gallery/main.rs`의 쪽 `기본`이 보여 준다. 셸은 영역의 위치와 열린
 상태, 선택 이후의 내용, 창의 수명과 크기를 맡는다. 키트가 고정된 영역 배치나 저장
 정책을 만들지 않는다. 견본 자료는 가짜 이름과 개수만 사용한다.
 
@@ -132,22 +140,27 @@ upstream Lucide **0.577.0**, ISC와 Feather 유래 MIT다. 원본 SVG 바이트�
 | 부품 | 포인터 | 키보드 |
 |---|---|---|
 | 버튼·아이콘 버튼 | 왼쪽 클릭 | Enter·Space. 반복 keydown은 한 번만 처리 |
-| 창 내용 | — | Tab·Shift+Tab으로 보이는 순번 이동 |
+| 창 내용 | — | Tab·Shift+Tab으로 보이는 순번 이동. 예외: 문서 편집기의 글에 포커스가 있으면 들여쓰기와 내어쓰기다(46.6) |
 | 목록 | 행 클릭·휠 | Up·Down·Home·End, 선택한 행을 노출 |
 | 분할 | 표적 끌기 | 좌우형 Left·Right, 상하형 Up·Down; Home·End는 양 끝 최소 크기 |
 | 탭 | 탭 클릭·좌우 넘김 버튼 | Left·Right·Home·End로 선택 |
 | 메뉴 | 버튼, 항목 클릭, 바깥 클릭 | Enter·Space 열기/선택, Up·Down·Home·End, Escape 닫기 |
 
-Ctrl·Alt·플랫폼 키 등이 붙은 조합은 위젯 단축키로 소비하지 않는다.
-포커스는 `border.focused`로 보인다. 메뉴는 `deferred`·`anchored` 층과 `occlude`를
+위 표의 부품은 Ctrl·Alt·플랫폼 키 등이 붙은 조합을 위젯 단축키로 소비하지 않는다.
+예외는 계약 46의 문서 편집기와 그 찾기 막대다: 자기 두 키 표(46.6)의 키를 조합 키까지
+소비하고, 표에 없는 조합은 소비하지 않는다. 포커스는 `border.focused`로 보인다. 메뉴는 `deferred`·`anchored` 층과 `occlude`를
 사용한다. Escape·바깥 클릭·버튼 재클릭·항목 선택으로 닫으면 버튼으로 복귀한다.
 항목을 바꾸는 `set_entries`도 닫는다. 비활성 메뉴 항목은 이유를 문구에 붙이고
 방향키 선택에서는 건너뛴다. 표시 자체를 지우지 않는다.
 열린 메뉴 안에서는 Tab·Shift+Tab도 활성 항목을 앞뒤로 옮긴다.
 
 탭은 넘김 시 새 페이지의 첫 탭도 선택한다. 탭마다 handle을 만들지 않고 한 handle이
-선택 탭을 대표한다. 넘김 버튼이 없어지면 그 포커스는 막대로 돌아간다. 이번 표면은
-탭 닫기를 제공하지 않는다. `set_tabs`로 목록을 교체할 때 선택·포커스를 정리한다.
+선택 탭을 대표한다. 넘김 버튼이 없어지면 그 포커스는 막대로 돌아간다. 넘김으로 바뀐
+선택에서 포커스는 그 넘김 버튼에 남는다(계약 46, 46.20). 이것은 계약 46이 계약 3의 동작을
+일부러 바꾼 것이다(주도 세션의 결정 B1). 계약 3에서는 포커스가 막대로 갔다. 키트는 탭을
+닫지 않는다. 계약 46이 닫기 표시와 닫기 요청 사건(`TabCloseRequested`)을 더하지만 항목을
+지우는 것은 호스트이고,
+탭을 닫는 키는 키트에 없다. `set_tabs`로 목록을 교체할 때 선택·포커스를 정리한다.
 
 이름은 원문을 보관하고 제한된 폭에서 말줄임한다. 원문 전체는 툴팁으로 제공한다.
 한글 완성형과 분해형 L/V/T 묶음, 흔한 결합 부호·variation selector·ZWJ는 말줄임
@@ -215,7 +228,9 @@ region.element("contents", appearance.read(cx).snapshot(), content)
 ```
 
 기존 창 단위 `focus_scope`의 표면과 동작은 그대로다. 그 안에 이 영역을 둔다.
-Tab/Shift+Tab은 해당 영역의 현재 프레임에 있는 자식 사이에서 순환한다.
+Tab/Shift+Tab은 해당 영역의 현재 프레임에 있는 자식 사이에서 순환한다. 예외: 문서
+편집기의 글에 포커스가 있으면 편집기가 Tab/Shift+Tab을 들여쓰기와 내어쓰기로 소비하므로 영역에
+오지 않는다(계약 46, `ux.md` 7.1). 그 편집기에서 나가는 키는 부모가 준다.
 자식들을 별도 tab group으로 묶고 앞뒤 경계 handle을 두므로, 자식 순번의 크기와
 무관하게 경계를 넘지 않는다. 경계 handle은 같은 키 사건 안에서 건너뛰며 보이는
 포커스 자리가 되지 않는다. 빈 영역은 영역 자체에 머문다. 동적으로 그려지거나
@@ -256,7 +271,7 @@ Tab/Shift+Tab은 해당 영역의 현재 프레임에 있는 자식 사이에서
 
 Result를 돌려주는 설정 함수도 거절 사건을 보낸다. 호출자는 구독으로 오류를
 표시하거나 Result로 처리하고, 같은 오류를 두 번 표시하지 않도록 정한다.
-컴파일되는 조합은 `examples/gallery.rs`, 창 없는 제품 fixture는 `src/text_input_tests.rs`다.
+컴파일되는 조합은 `examples/gallery/main.rs`의 쪽 `기본`, 창 없는 제품 fixture는 `src/text_input_tests.rs`다.
 
 ### 값·조합·범위
 
@@ -268,7 +283,8 @@ UTF-8 표시 문자열 위에 조합 범위와 그 자리에 있던 원문을 �
 
 입력 handler의 모든 범위(선택, 조합, 읽기·교체, 후보 경계)는 UTF-16 코드 단위다.
 조합의 선택 범위는 새 조합 문자열에 상대적이다. 내부 문자열·배치 인덱스는 UTF-8
-바이트이며 변환과 검증은 `input_buffer.rs` 한 곳에 있다. 범위 역전·값 밖·surrogate
+바이트이며 변환과 검증은 `input_buffer.rs` 한 곳에 있다. 그 한 곳을 쓰는 것은 한 줄 입력,
+여러 줄 입력(T110), 문서 편집기(계약 46, 46.10) 셋이다. 범위 역전·값 밖·surrogate
 중간·문자 경계 오류는 상태를 바꾸지 않고 거절한다. 마지막 경계가 갱신되기 전에는
 후보 경계를 `None`으로 답하며 임의의 0 좌표를 제공하지 않는다.
 
@@ -314,7 +330,8 @@ native로 넘기며 앱 clipboard를 읽지 않는다. 플랫폼이 paste callba
 창의 기존 `focus_scope` 또는 `FocusRegion`을 사용한다. 조합 중 Tab/Shift+Tab은
 현재 입력 handler와 포커스를 한 paint 동안 유지하고 `accepts_text_input=false`를
 노출한다. 그 paint에서 예약한 다음 프레임 callback이 남은 조합을 로컬 확정한 뒤
-기존 영역 순환을 실행한다. 다른 입력창 클릭도 같은 경로를 사용하고, GPUI의
+기존 영역 순환을 실행한다. 문서 편집기와 고르기 목록은 같은 경로를 쓰되 영역 순환 대신 아무
+일도 하지 않는다: 조합만 확정되고 포커스는 그대로다(계약 46, 46.10, 46.16). 다른 입력창 클릭도 같은 경로를 사용하고, GPUI의
 기본 즉시 mouse focus는 `prevent_default`로 막는다. 창별로 현재 입력의 약한
 참조만 보관하고, 파괴 시 정리한다. 입력창끼리 상대 목록을 만들지 않는다.
 
@@ -549,7 +566,7 @@ A→B→A로 바뀌어도 예전 A 후보가 되살아나지 않는다. 새 A �
 그 글자로 후보를 찾을 수 있다, 앱 바인딩으로 콤보박스의 키를 바꿀 수 있다,
 같은 값의 여러 요청 사이에서 가장 최근 요청을 키트가 알아낸다.
 
-일반 낱말을 거르는 컴파일 가능한 조합은 기존 `examples/gallery.rs`에 있다.
+일반 낱말을 거르는 컴파일 가능한 조합은 `examples/gallery/main.rs`의 쪽 `기본`에 있다.
 실제 한글 입력기·hover·클릭·위쪽 배치·긴 목록 넘김·두 테마·12/16/24 크기는
 견본의 사용자 점검 대상이다. 창 없는 시험은 내부 사건과 그리기 기록을 확인한다.
 
@@ -650,8 +667,8 @@ div().relative().size_full()
 | 토큰·치수 | 기존 다섯 토큰, rem 상수와 1 DIP 선. 새로운 상태 의미를 색만으로 표시하지 않음 |
 | 원시 입력 집중·일반 부품 | 포인터 처리는 키트 안, 일반 의존 gpui 하나. 텍스트·IME에는 관여하지 않음 |
 
-일반 영역 호출자는 키보드 이동과 포커스 표시를 갖춰야 한다. `gallery.rs`의 일반
-영역 견본이 방향키·PageUp/PageDown·Home/End와 두 축의 막대를 함께 보여 준다.
+일반 영역 호출자는 키보드 이동과 포커스 표시를 갖춰야 한다. `examples/gallery/main.rs`의
+쪽 `기본`의 일반 영역 견본이 방향키·PageUp/PageDown·Home/End와 두 축의 막대를 함께 보여 준다.
 `src/scrollbar_tests.rs`는 한 사건 뒤 한 프레임의 기하, 끌기·휠·트랙·포커스 순환,
 두 테마·12/16/24 글꼴·빈 영역과 5만 행 생성 상한을 검증하는 재사용 가능한 fixture다.
 
@@ -811,7 +828,7 @@ Tab·Shift+Tab·다른 입력 클릭은 이전 handler를 한 paint 유지하고
 64KiB 값에서 한 글자 처리와 그리기의 TestPlatform 관측 시간은 T110 작업 기록에
 있다. 이것으로 실제 Windows의 R2/R6 충족을 단정하지 않는다.
 
-사용 예는 `examples/gallery.rs`의 UI/내용 글꼴 입력 두 개다. 확정 값·조합은
+사용 예는 `examples/gallery/main.rs`의 쪽 `기본`에 있는 UI/내용 글꼴 입력 두 개다. 확정 값·조합은
 분리하고 줄바꿈은 `\n`/`\r`로 보인다. 보내기/취소 횟수와 마지막 사건 값을 남겨
 조합 중 Enter와 다음 Enter를 비교할 수 있다. 긴 값은 라벨의 툴팁으로 볼 수 있고,
 견본 넣기/비우기/비활성 버튼은 호출자 설정의 예다. 파일이나 실제 대화로 전송하지 않는다.
@@ -821,3 +838,1200 @@ Tab·Shift+Tab·다른 입력 클릭은 이전 handler를 한 paint 유지하고
 검증하며 기존 한 줄/콤보박스 시험은 그대로다. 실제 한글 조합, 한자 후보 위치,
 150% DPI의 글리프·감기, 휠/막대의 체감, 창 비활성화 후 복귀는 **사용자 확인 필요**다.
 UIA나 화면 낭독기 지원은 이 작업의 확인 범위에 없다.
+
+## 계약 46 추가: 문서 편집기와 키트 부품
+
+계약 46은 이 접점을 넓힌다. 1단계 편집기 최소 기능 가운데 위젯의 몫(`ux.md` 4절)과,
+셸의 문서 탭과 명령 팔레트(`hbs_shell.md`)가 쓰는 부품이다.
+
+| 모듈 | 더하는 것 | 본문을 채우는 꾸러미 |
+|---|---|---|
+| `editor` | `DocumentEditor`: 글을 갖지 않는 문서 편집기와 그 찾기·바꾸기 막대 | S1-G1a |
+| `picker` | `Picker`: 검색 칸 아래의 가상 목록. `match_label`: 키트의 제목 맞추기 | S1-G1b |
+| `table` | `Table`: 머리 행이 고정된 가상 표 | S1-G1b |
+| `tree` | `Tree`: 호출자가 준 보이는 행의 가상 트리 | S1-G1b |
+| `modal` | `Modal`: 답이 셋까지인 상자. `overlay_layer`: 그것을 띄우는 겹침 층 | S1-G1b |
+| `tabs` | `TabBar`의 넓힘: 항목의 툴팁, 저장 안 된 표시, 닫기 표시와 닫기 요청, 선택의 까닭, 포커스를 가져가지 않는 선택, 그리기 기록 | S1-G1b |
+| `fixtures` | 기능 `fixtures` 뒤의 손으로 만든 시험 값(46.21) | 계약 46 |
+
+- 앞 절들의 표면과 보장은 그대로다. 이 계약이 고쳐 쓴 문장은 표면 표, 키보드 표의 창 내용
+  줄, 조합 키를 소비하지 않는다는 문장, 탭 닫기의 문장, 영역 순환의 Tab, 변환과 검증의 한 곳을
+  쓰는 부품, 견본의 경로다. 일반 의존은 여전히 `gpui` 하나이고 파일·네트워크·환경 변수를
+  만지지 않는다.
+- 근거: 꾸러미 S1-CG의 G 차선 계약 계획과 주도 세션의 결정(2026-11-20), `ux.md` 2.1.1,
+  2.1.2, 3, 4~4.6, 7.1, 9, 12절, 참고서(`zed-reference.md`) §8, §9, §10, §11,
+  [ADR 0025](../adr/0025-stage-1-screen-decisions.md). 계획이 열린 점으로 둔 것은 그 결정이 답했다.
+- 표기. **[출발점]**은 `ux.md`가 출발 값으로 받은 규칙이다. Zed의 문서가 말하지 않아 우리가
+  정했고 Zed의 사실이 아니다. 바꾸는 일은 `ux.md`, 이 문서, fixture 사례를 함께 고치는 계약
+  변경 꾸러미가 한다(`ux.md` 4절). "참고서 §N"은 `zed-reference.md`의 절이다. "우리가
+  정함"은 Zed의 묶음이나 설정에서 오지 않은 것이다.
+- 상태: 계약을 병합할 때는 골격이다. 46.2절의 표가 그때 동작하는 것과 "이 단계에 없음"을
+  돌려주는 것을 가른다. 46.3절부터는 본문이 채워진 뒤의 동작이다.
+
+### 46.1 공통 규칙
+
+- **엔티티 생성자는 실패하지 않는다.** gpui는 닫힘이 돌려준 값으로 엔티티를 만든다. 그래서
+  검사가 필요한 내용은 실패할 수 있는 생성자를 가진 값 타입(`EditorOptions::new`,
+  `TableColumns::new`, `ModalSpec::new`)이 검사하고, 엔티티의 생성자는 검사된 값을 받는다
+  (`SplitExtent`와 `Splitter`의 선례). 생성자는 한가한 부품을 만든다.
+- **호출자의 닫힘과 갱신 중인 엔티티.** gpui는 갱신 중인 엔티티를 읽거나 갱신하면 panic한다.
+  이 절의 부품이 받는 닫힘은 모두 **동기**다: 부품의 갱신이나 그리기 안에서 돈다. 그 부품
+  엔티티를 읽거나 갱신하지 않고, 필요한 것은 인자로 받는다. `EditorHost`의 두 함수와 표의 칸
+  콜백이 그렇다. 겹침 층의 `on_outside_press`는 엔티티가 아닌 층의 사건 처리에서 돌므로 호스트를
+  갱신해도 된다(46.19). 갱신이 끝난 뒤에 도는 **미룸** 닫힘은 셸의 명령에 있다(`hbs_shell.md`).
+- **단위.** 편집기의 위치(offset)는 글 전체의 UTF-8 바이트 위치이고 줄 번호는 물리 줄의
+  0부터 센 번호다. UTF-16 단위는 `EntityInputHandler`의 메서드에만 나온다. 캐럿·선택·지우기는
+  Unicode scalar 단위다. 앞 절의 입력과 같고, 전체 grapheme 규약을 구현했다고 주장하지
+  않는다. 고르기 목록의 일치 범위는 제목 안의 UTF-8 바이트 범위다.
+- **그리기 기록.** 새 부품마다 `frame()`이 있다. 마지막 paint가 제출한 경계, 표시, 행 수의
+  기록이다. 화면이나 OS 창을 읽은 결과가 아니다. 창 없는 시험 플랫폼은 모든 글리프에 같은
+  폭을 주므로, 시험의 기대값은 이 문서의 규칙과 `UiMetrics`로 계산한 것이고 실제 Windows의
+  그림이 아니다. 눈으로 볼 것은 소유자 화면 확인표에 있다(`ux.md` 12절).
+- **문구.** 사용자에게 보이는 고정 문구는 제품의 `pub const`이고 fixture가 손으로 한 번 더
+  적는다. 시험이 둘을 견준다. 상태 낱말은 `ux.md` 3절의 것만 쓴다. 찾기 막대와 고르기 목록의
+  문구는 메시지이고 상태 라벨이 아니다(`ux.md` 3절). 이 절에서 상태 낱말은 탭의 `저장 안 됨`
+  하나다. 쓸 수 없는 단추의 이유는 `쓸 수 없음(이유)` 꼴이다.
+- **키 표.** `EDITOR_KEYMAP`, `FIND_BAR_KEYMAP`, `PICKER_KEYMAP`은 제품 상수 하나씩이다.
+  fixture가 줄마다 근거(참고서 "Windows 기본 키" 표의 동작과 문맥, 또는 우리가 정함)와 함께
+  손으로 다시 적는다. 시험 둘이 지킨다: 제품 상수와 사본이 같은가, Zed를 근거로 댄 줄이
+  참고서 §8.12나 §10.7의 표에 그 키·동작·문맥으로 있는가(참고서를 `include_str!`로 읽는다).
+  이 절의 키 표는 그 사본과 같다. 키를 바꾸는 것은 이 문서, 상수, 사본을 함께 고치는 계약
+  변경이다.
+- **오류 갈래 `NotInThisStage`.** 각 부품 오류의 끝 갈래는 골격에만 있다. 그 본문을 채우는
+  꾸러미가 없앤다(편집기 S1-G1a, 나머지 S1-G1b). 호출자는 이 갈래를 이름으로 가려 쓰지 않는다.
+
+### 46.2 골격
+
+계약을 병합할 때 동작하는 것과 "이 단계에 없음"을 돌려주는 것이다.
+
+| 부품 | 동작한다(시험이 있다) | "이 단계에 없음"을 돌려준다 |
+|---|---|---|
+| 편집기 | 상수와 고정 문구, `find_count_text`, 값 타입 전부와 `Selection`의 메서드, `EditorOptions::new`와 읽기 함수, `EditorError`의 `Display`, 두 키 표, `DocumentEditor::new`, `source`, `generation`, `selection`, `composition`, `find_inputs`, `frame`, `caret_bounds`(그린 줄이 없어 언제나 `None`), `Focusable` | `set_source`, `set_selection`, `reveal`, `perform`, `edit`, `commit_composition`, `set_find_matches` → `Err(EditorError::NotInThisStage)`. 입력 handler의 두 교체 메서드는 `Rejected(NotInThisStage)`를 보내고 조회 메서드는 `None`이다 |
+| 고르기 목록 | `PickerItem::new`, `PickerError`의 `Display`, `PICKER_KEYMAP`, `PICKER_MAX_ROWS`, `PICKER_SEARCHING`, `Picker::new`, `input`, `active_index`, `frame`, `match_label` | `set_items` → `Err(PickerError::NotInThisStage)` |
+| 표 | `TableColumns::new`와 `as_slice`, `TableError`의 `Display`, `Table::new`, `row_count`, `selected`, `frame` | `set_row_count`, `select` → `Err(TableError::NotInThisStage)` |
+| 트리 | `TreeError`의 `Display`, `Tree::new`, `selected`, `frame` | `set_rows`, `select` → `Err(TreeError::NotInThisStage)` |
+| 모달 | `ModalSpec::new`와 읽기 함수, `ModalError`의 `Display`, `Modal::new`, `spec`, `frame`, `overlay_layer`(가림과 바깥 누르기의 알림) | 상자의 그리기와 키 |
+| 탭 | 계약 3의 표면 전부(그대로 동작), `TabItem::new`, `TabSelected::cause`와 네 까닭, `items`, `frame`(그린 탭의 경계와 선택, `dirty_before`, `dirty_after`), `set_selected`, 두 고정 문구, `TabItemError`의 `Display` | `set_items` → `Err(TabItemError::NotInThisStage)`. 그래서 골격에는 저장 안 된 항목과 닫을 수 있는 항목이 없고 두 표시도 그리지 않는다 |
+| fixture | 46.21절의 전부(근거 타입 `fixtures::Evidence` 하나) | |
+
+- 새 엔티티(`DocumentEditor`, `Picker`, `Table`, `Tree`, `Modal`)의 골격 `render`는 그
+  부품 오류의 `NotInThisStage` 글(`이 단계에 없음`)만 그린다. 본문 없는 자리를 다른 그림으로
+  때우지 않는다. 견본의 여섯 항목 쪽도 그 글을 그린다(46.21).
+- 그래서 골격 위의 편집기는 글을 보이지 않고 아무 편집도 받지 않는다. "빈 글"이나 "편집
+  없음"으로 읽히지 않는다.
+
+### 46.3 문서 편집기: 표면
+
+파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. 닫힘, 엔티티, trait 객체를
+가진 타입에는 파생이 없다. `InputError`, `TextInput`, `UiAppearance`, `Token`은 이 크레이트의
+앞 절의 것이다.
+
+```rust
+pub const EDITOR_CONTEXT: &str = "HbsEditor";          // TEXT_INPUT_CONTEXT 옆에 붙는 키 문맥
+pub const EDITOR_GUTTER_MIN_DIGITS: usize = 4;         // 참고서 §8.9 gutter.min_line_number_digits
+pub const EDITOR_SCROLL_MARGIN_ROWS: usize = 3;        // 참고서 §8.10 vertical_scroll_margin
+pub const EDITOR_HSCROLL_MARGIN_COLUMNS: usize = 5;    // 참고서 §8.10 horizontal_scroll_margin의 값
+pub const EDITOR_TAB_COLUMNS: usize = 4;               // 참고서 §8.3 tab_size. 탭 문자를 그리는 폭이고 들여쓰기 폭이 아니다
+pub const EDITOR_INDENT_MAX: u8 = 8;                   // 받는 들여쓰기 폭의 상한(ST-3)
+pub const FIND_MATCHES_MAX: usize = 10_000;            // 답 하나가 싣는 일치 범위의 상한. 우리가 정함
+// 고정 문구 열넷(46.11의 표)과
+pub fn find_count_text(active: usize, total: usize, complete: bool) -> String;
+
+pub struct SourceLine<'a> { pub start: usize, pub text: &'a str, pub ending: &'a str }   // + Copy
+pub trait EditorSource {
+    fn len(&self) -> usize;                            // 글 전체의 바이트. BOM 포함
+    fn is_empty(&self) -> bool { self.len() == 0 }     // 주어진 함수
+    fn line_count(&self) -> usize;                     // 물리 줄의 수. 빈 글은 0
+    fn line(&self, index: usize) -> Option<SourceLine<'_>>;
+    fn line_at(&self, offset: usize) -> Option<usize>; // 46.5. 글을 훑지 않는다
+}
+pub struct Selection { pub anchor: usize, pub head: usize }                    // + Copy. head가 캐럿
+impl Selection { pub fn caret(at: usize) -> Selection; pub fn range(&self) -> Range<usize>; pub fn is_empty(&self) -> bool; }
+pub struct TextEdit { pub range: Range<usize>, pub text: SharedString }
+pub enum EditKind { Typing, Composition, Delete, LineBreak, Paste, Cut, Indent, Outdent, ToggleComment,
+    MoveLines, DuplicateLines, Replace, ReplaceAll, Program }                    // + Copy
+pub struct EditRequest { pub edits: Vec<TextEdit>, pub kind: EditKind, pub continues: bool,
+    pub selection_after: Selection }
+pub enum HistoryStep { Undo, Redo }                                              // + Copy
+pub struct HistoryReply { pub source: Rc<dyn EditorSource>, pub changed: Range<usize> }
+pub trait EditorHost {
+    fn edit(&self, request: &EditRequest, window: &mut Window, cx: &mut App) -> Option<Rc<dyn EditorSource>>;
+    fn history(&self, step: HistoryStep, window: &mut Window, cx: &mut App) -> Option<HistoryReply>;
+}
+pub enum LineBreak { Lf, CrLf }                                                  // + Copy
+pub struct EditorOptions { /* 비공개: 들여쓰기 폭, 주석 글머리, 줄바꿈 */ }
+impl EditorOptions {
+    pub fn new(indent_width: u8, comment_prefix: Option<SharedString>, line_break: LineBreak)
+        -> Result<EditorOptions, EditorError>;
+    pub fn indent_width(&self) -> u8; pub fn comment_prefix(&self) -> Option<&str>; pub fn line_break(&self) -> LineBreak;
+}
+pub enum SourceChange { Reset, Replaced { old: Range<usize>, new: Range<usize> } }
+pub enum Motion { Left, Right, Up, Down, PreviousWordStart, NextWordEnd, LineStart, LineEnd,
+    PageUp, PageDown, DocumentStart, DocumentEnd }                               // + Copy
+pub enum EditorAction { Move(Motion), Select(Motion), SelectAll, DeleteBackward, DeleteForward,
+    DeleteToPreviousWordStart, DeleteToNextWordEnd, InsertLineBreak, Tab, Backtab, Indent, Outdent,
+    ToggleComment, MoveLinesUp, MoveLinesDown, DuplicateLinesUp, DuplicateLinesDown, Cut, Copy, Paste,
+    Undo, Redo, OpenFind, OpenReplace, ToggleReplace, FindNext, FindPrevious, ToggleFindCase,
+    ReplaceActive, ReplaceAll, FocusText, CloseFind }                            // + Copy
+pub enum FindField { Query, Replacement }                                        // + Copy
+pub const EDITOR_KEYMAP: [(&str, EditorAction); 56];                            // 46.6의 표 1
+pub const FIND_BAR_KEYMAP: [(&str, Option<FindField>, EditorAction); 12];       // 46.6의 표 2. None = 두 칸 모두
+
+pub struct FindRequest { pub generation: u64, pub query: SharedString, pub case_sensitive: bool }
+pub struct FindMatches { pub ranges: Vec<Range<usize>>, pub complete: bool }    // complete == false: 더 있을 수 있다
+pub enum ReplaceScope { Active(Range<usize>), All }
+pub struct ReplaceRequest { pub find: FindRequest, pub replacement: SharedString, pub scope: ReplaceScope }
+pub enum FindStatus { Hidden, EmptyQuery, Searching, NoMatch,
+    Matches { active: usize, total: usize, complete: bool } }                   // + Copy, Default = Hidden
+pub enum EditorError { Input(InputError), Overlap, InvalidMatch { index: usize }, PositionOutOfRange,
+    Stale, Options, NoCommentPrefix, Refused, SourceChanged, TooManyMatches, ClipboardNul,
+    NotInThisStage }                                                             // + Copy, Display, Error
+pub enum EditorEvent { SelectionChanged(Selection), FindRequested(FindRequest), FindClosed,
+    ReplaceRequested(ReplaceRequest), Rejected(EditorError), RenderFailed(SharedString) }
+
+pub struct EditorRowFrame { pub row: usize, pub bounds: Bounds<Pixels>, pub number: usize,
+    pub number_token: Token, pub active: bool }
+pub struct EditorMatchFrame { pub range: Range<usize>, pub bounds: Bounds<Pixels>, pub active: bool }
+pub struct EditorFrame {                                                         // + Default
+    pub bounds: Option<Bounds<Pixels>>, pub gutter: Option<Bounds<Pixels>>, pub text: Option<Bounds<Pixels>>,
+    pub find_bar: Option<Bounds<Pixels>>, pub find_status: FindStatus,
+    pub total_rows: usize, pub constructed: usize, pub rows: Vec<EditorRowFrame>,
+    pub scroll: Point<Pixels>, pub content_width: Pixels, pub row_height: Pixels, pub font_size: Pixels,
+    pub caret: Option<Bounds<Pixels>>, pub selection: Vec<Bounds<Pixels>>, pub composition: Vec<Bounds<Pixels>>,
+    pub matches: Vec<EditorMatchFrame>, pub focused: bool }
+
+pub struct DocumentEditor { /* 비공개 */ }   // EventEmitter<EditorEvent>, Focusable, EntityInputHandler, Render
+impl DocumentEditor {
+    pub fn new(appearance: Entity<UiAppearance>, options: EditorOptions, source: Rc<dyn EditorSource>,
+        host: Rc<dyn EditorHost>, tab_index: isize, window: &mut Window, cx: &mut Context<Self>) -> Self;
+    pub fn source(&self) -> Rc<dyn EditorSource>;
+    pub fn generation(&self) -> u64;
+    pub fn selection(&self) -> Selection;
+    pub fn composition(&self) -> Option<&str>;
+    pub fn find_inputs(&self) -> [Entity<TextInput>; 2];                         // 검색 칸, 바꾸기 칸
+    pub fn frame(&self) -> &EditorFrame;
+    pub fn caret_bounds(&self, offset: usize) -> Option<Bounds<Pixels>>;         // 마지막 paint에서. 그리지 않은 줄은 None
+    pub fn set_source(&mut self, source: Rc<dyn EditorSource>, change: SourceChange,
+        window: &mut Window, cx: &mut Context<Self>) -> Result<(), EditorError>;
+    pub fn set_selection(&mut self, selection: Selection, window: &mut Window, cx: &mut Context<Self>) -> Result<(), EditorError>;
+    pub fn reveal(&mut self, range: Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Result<(), EditorError>;
+    pub fn perform(&mut self, action: EditorAction, window: &mut Window, cx: &mut Context<Self>) -> Result<(), EditorError>;
+    pub fn edit(&mut self, generation: u64, edits: Vec<TextEdit>, kind: EditKind, selection_after: Option<Selection>,
+        window: &mut Window, cx: &mut Context<Self>) -> Result<bool, EditorError>;    // Ok(false) = 주인이 거부했다
+    pub fn commit_composition(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Result<(), EditorError>;
+    pub fn set_find_matches(&mut self, request: &FindRequest, matches: FindMatches,
+        cx: &mut Context<Self>) -> Result<bool, EditorError>;
+}
+```
+
+- `DocumentEditor::new`은 한가한 편집기를 만든다: 세대 0, 캐럿은 글의 첫 위치(`line(0).start`,
+  빈 글은 0), 조합 없음, 찾기 막대 숨김. 찾기의 두 칸은 키트의 `TextInput`이고 편집기와 같은
+  `tab_index`를 받는다.
+- `EditorOptions::new`: 들여쓰기 폭은 `1..=EDITOR_INDENT_MAX`다. 주석 글머리는 비어 있지
+  않고 공백 문자와 제어 문자가 없어야 한다. 주석 규칙(46.7)이 줄의 머리 공백 뒤에서 글머리를
+  찾고 뒤의 빈칸 하나를 스스로 더하기 때문이다. 어기면 `EditorError::Options`다. 줄바꿈은
+  줄바꿈이 하나도 없는 글에 넣을 값이다(46.7).
+- `find_count_text(active, total, complete)`는 `{active + 1}/{total}`이고, `complete`가
+  거짓이면 뒤에 `FIND_LOWER_BOUND_SUFFIX`(` 이상`)가 붙는다.
+- **오류의 갈래**(주도 세션의 결정 A1.8, A1.9).
+  - `InvalidMatch { index }`: 찾기 답의 `index`번째 범위가 비었거나(`Range::is_empty`, 뒤집힌
+    범위도 든다), 글 밖에 있거나, 스칼라 경계 위에 있지 않다.
+  - `Overlap`: 찾기 답이나 주인의 편집에서 범위가 겹치거나 차례대로 있지 않다. 끝이 시작보다
+    앞인 주인의 편집 범위도 이것이다.
+  - `PositionOutOfRange`: 그 밖의 위치 인자(`set_selection`의 두 끝, `reveal`의 두 끝, 주인
+    `edit`의 범위의 끝과 `selection_after`)가 46.5의 캐럿 자리가 아니다: 글 밖, 스칼라 경계가
+    아닌 곳, BOM의 앞이나 안, CRLF의 두 바이트 사이.
+  - `Input(InvalidRange)`: 키트 입력 핵의 범위 오류이고, 편집기에서는 두 끝이 자리이지만 범위로
+    맞지 않는 바이트 범위 인자에도 쓴다: `set_source`의 맞지 않는 `Replaced` 쌍(46.9), 끝이
+    시작보다 앞인 `reveal`의 범위(46.9, 주도 세션의 답 6절 b). 이 문서가 고른 갈래이고 새 갈래가
+    아니다.
+  - `Refused`: 주인이 요청을 거부했다. `Rejected(Refused)` 사건에만 나온다. 호출은 거부를
+    오류가 아니라 값으로 알린다(46.9).
+- **`Err`와 `Rejected`.** `Err`를 돌려주는 호출은 아무것도 보내지 않고, 아무것도 바꾸지 않고,
+  `Rejected`도 보내지 않는다. 오류는 돌려받은 값에 있다. `Rejected`는 돌려받을 곳이 없는
+  입력(키, 입력기, 포인터, 붙여넣기)의 거부와 주인의 거부다. 한 줄 입력(T058)은 `Err`와 함께
+  `Rejected`도 보내는데, 문서 편집기는 그러지 않는다. 계획 2.2절의 "거부된 입력"을 따른 것이고
+  주도 세션이 받아들였다(답 6절, 요청 1의 1).
+- **`Err` 뒤의 위젯은 그대로다**(답 6절 e). 캐럿, 선택, 스크롤, 조합, 찾기 막대, 세대뿐 아니라
+  친 글자의 묶음(`continues`, 46.7)도 그렇다. 그래서 `Err`로 끝난 호출 바로 뒤에 친 글자는 그
+  앞에 친 글자의 묶음을 잇는다. 주인이 거부한 요청은 이것과 다르다: 그 요청은 보냈으므로 묶음을
+  끊는다(46.7).
+
+### 46.4 문서 편집기: 글의 주인과 편집의 길
+
+- **글을 갖지 않는 제어 부품이다.** 위젯은 읽기 전용 원본(`Rc<dyn EditorSource>`)을 받아
+  그리고, 글을 바꾸는 일은 모두 글의 주인에게 요청한다. 위젯이 갖는 것은 캐럿, 선택, 스크롤
+  위치, 조합 중인 문자열, 찾기 막대의 상태다. 글, 줄 id, 이력, 판, 파일은 주인의 것이다.
+  2단계에서는 원문 뷰(`hbs_view_source`)가 작업공간의 문서(계약 45)와 이 위젯을 잇는다.
+- **원본.** `EditorSource`는 `hbs_text`의 줄을 그대로 비춘다. 줄은 LF나 CRLF로 끝나는 물리
+  줄이고 홀로 있는 CR은 내용이다. 첫 줄의 `start`는 BOM 뒤이고 `text`에는 BOM도 줄바꿈도
+  없다. `ending`은 `""`, `"\n"`, `"\r\n"`이고 `""`는 마지막 줄에만 있다. 빈 글에는 줄이 없고,
+  줄바꿈으로 끝나는 글에는 빈 마지막 줄이 없다. `line_at`은 글을 훑지 않는다. 원본은 바뀌지
+  않는 값이고 위젯은 그 `Rc` 하나와 보기 상태만 쥔다.
+- **편집.** 키, 입력기, 붙여넣기가 글을 바꾸면 위젯은 `EditorHost::edit(&request)`를 부른다.
+  요청은 위젯이 쥔 원본 위의 바이트 바꾸기들(차례대로이고 겹치지 않고 스칼라 경계 위다)과,
+  바꾼 뒤의 글에서 위젯이 가질 선택(`selection_after`)이다. 주인은 그것을 바꾸지 않고 적용해
+  다음 원본을 같은 호출 안에서 돌려준다. `None`은 거부다: 위젯은 원본, 선택, 스크롤을 그대로
+  두고 `Rejected(Refused)`를 보낸다.
+- **되돌리기와 다시 하기**도 같은 길이다: `EditorHost::history(step)`. 답(`HistoryReply`)은
+  다음 원본과 새 글에서 바뀐 범위다. 이력은 주인의 것이다.
+- **동기 호출.** `EditorHost`의 두 함수는 위젯의 갱신 안에서 돈다. 위젯 엔티티를 읽거나
+  갱신하지 않는다. 필요한 것은 요청에 다 있다. 이 길이라서 키부터 주인의 답까지 위젯이 아직
+  없는 글의 선택을 쥐는 사이가 없고, 거부는 돌려받는 값이고, 다음 그림은 주인이 돌려준 원본으로
+  그려진다. 그래서 친 글자는 백그라운드 재해석보다 먼저 보인다(`ux.md` 4절).
+- **세대.** `generation()`은 위젯이 받은 원본의 수다. 생성할 때 0이고, 편집의 답,
+  되돌리기·다시 하기의 답, `set_source`마다 하나 오른다. 문서의 판이 아니다. 찾기의 요청과 답,
+  주인의 편집(`edit`)은 계산한 세대를 대고, 지난 세대의 것은 거부된다.
+- **밖에서 온 변경**(폼 편집, 받아들인 제안, 뒤 단계의 것)은 `set_source`로 온다(46.9). 주인은
+  언제나 새 원본을 줄 수 있고, 위젯은 주인이 바꾼 글을 계속 보이지 않는다.
+- **알림**은 gpui 사건 `EditorEvent`다. 답이 필요 없는 것들이다: 선택이 바뀜
+  (`SelectionChanged`), 찾기와 바꾸기의 요청, 막대가 닫힘, 거부(`Rejected`), 글자 그리기 실패
+  (`RenderFailed`. 그리기 경로에서 IO로 기록하지 않는다). 조합 중인 문자열의 표시는 선택의
+  변경이 아니다.
+
+### 46.5 문서 편집기: 줄과 위치
+
+- 위젯은 `line_count()`개의 줄을 보이고, 글이 비었거나 마지막 줄에 줄바꿈이 있으면 **끝 줄**
+  하나를 더 보인다. 끝 줄은 줄처럼 번호가 붙고 캐럿만 놓인다.
+- `line_at(offset)`: 그 위치가 내용, 줄바꿈, BOM 가운데 하나에 드는 줄의 번호다.
+  `offset == len()`이면 마지막 줄에 줄바꿈이 없을 때 그 줄, 있으면 `line_count()`(끝 줄)다.
+  `len()`보다 크면 `None`이다.
+- **캐럿의 자리.** `line(0).start`(빈 글은 0)부터 `len()`까지이고, 스칼라 경계 위이고, CRLF의
+  두 바이트 사이가 아니다. 그래서 BOM은 선택하거나 지울 수 없다(`quality-rules.md` WU-7).
+  홀로 있는 CR은 내용이고 내용으로 그린다(46.12).
+- **닿은 줄.** 선택의 시작이 있는 줄부터 끝이 있는 줄까지다. 선택이 비어 있지 않고 어떤 줄의
+  내용 시작에서 끝나면 그 마지막 줄은 닿은 줄이 아니다. 선택이 비었으면 캐럿의 줄이다. 끝 줄은
+  닿은 줄이 되지 않는다.
+- **빈 줄**(결정 A1.7). 내용이 없거나 빈칸(U+0020)과 탭 문자만 있는 줄이다. 주석 켜고 끄기와
+  들여쓰기가 빈 줄을 건너뛴다. 내어쓰기는 건너뛰지 않는다(46.7).
+- **글자의 부류**(낱말 규칙): 공백(`char::is_whitespace`), 낱말 글자(`char::is_alphanumeric`
+  또는 `_`), 그 밖. 줄바꿈은 공백으로 친다. Zed는 낱말 글자를 언어에서 정하는데(참고서 §8.2)
+  위젯은 언어를 모른다.
+
+### 46.6 문서 편집기: 키
+
+**표 1: 글에 포커스가 있을 때** (`EDITOR_KEYMAP`, 56줄). 찾기 칸에 포커스가 있으면 이 표의
+줄은 하나도 동작하지 않는다. 키는 참고서의 표기이고 키 하나로 된 묶음만 있다(차례로 누르는
+키가 없다). 근거는 참고서 §8.12의 동작과 문맥이다. 문맥은 따로 적지 않으면 `Editor`다.
+
+| 키 | 동작 | 근거 |
+|---|---|---|
+| `left` `right` `up` `down` | `Move(Left)`, `Move(Right)`, `Move(Up)`, `Move(Down)` | `editor::MoveLeft`, `MoveRight`, `MoveUp`, `MoveDown` |
+| `ctrl-left` `ctrl-right` | `Move(PreviousWordStart)`, `Move(NextWordEnd)` | `editor::MoveToPreviousWordStart`, `MoveToNextWordEnd` |
+| `home` `end` | `Move(LineStart)`, `Move(LineEnd)` | `editor::MoveToBeginningOfLine`, `MoveToEndOfLine`(인자의 뜻은 46.7) |
+| `pageup` `pagedown` | `Move(PageUp)`, `Move(PageDown)` | `editor::MovePageUp`, `MovePageDown` |
+| `ctrl-home` `ctrl-end` | `Move(DocumentStart)`, `Move(DocumentEnd)` | `editor::MoveToBeginning`, `MoveToEnd` |
+| `shift-left` `shift-right` `shift-up` `shift-down` `ctrl-shift-left` `ctrl-shift-right` `shift-home` `shift-end` `shift-pageup` `shift-pagedown` `ctrl-shift-home` `ctrl-shift-end` | 위 열두 키의 같은 이동의 `Select(..)` | `editor::SelectLeft`, `SelectRight`, `SelectUp`, `SelectDown`, `SelectToPreviousWordStart`, `SelectToNextWordEnd`, `SelectToBeginningOfLine`, `SelectToEndOfLine`, `SelectPageUp`, `SelectPageDown`, `SelectToBeginning`, `SelectToEnd` |
+| `ctrl-a` | `SelectAll` | `editor::SelectAll` |
+| `backspace` `shift-backspace` | `DeleteBackward` | `editor::Backspace` |
+| `delete` | `DeleteForward` | `editor::Delete` |
+| `ctrl-backspace` `ctrl-delete` | `DeleteToPreviousWordStart`, `DeleteToNextWordEnd` | 같은 이름의 `editor::` 동작 |
+| `enter` `shift-enter` | `InsertLineBreak` | `editor::Newline`, 문맥 `Editor && mode == full` |
+| `tab` `shift-tab` | `Tab`, `Backtab` | `editor::Tab`, `editor::Backtab` |
+| `ctrl-]` `ctrl-[` | `Indent`, `Outdent` | `editor::Indent`, `editor::Outdent` |
+| `ctrl-/` | `ToggleComment` | `editor::ToggleComments` |
+| `alt-up` `alt-down` | `MoveLinesUp`, `MoveLinesDown` | `editor::MoveLineUp`, `MoveLineDown` |
+| `shift-alt-up` `shift-alt-down` | `DuplicateLinesUp`, `DuplicateLinesDown` | `editor::DuplicateLineUp`, `DuplicateLineDown` |
+| `ctrl-x` `shift-delete` | `Cut` | `editor::Cut` |
+| `ctrl-c` `ctrl-insert` | `Copy` | `editor::Copy` |
+| `ctrl-v` `shift-insert` | `Paste` | `editor::Paste` |
+| `ctrl-z` | `Undo` | `editor::Undo` |
+| `ctrl-y` `ctrl-shift-z` | `Redo` | `editor::Redo` |
+| `ctrl-f` | `OpenFind` | `buffer_search::Deploy`, 문맥 `Editor && mode == full` |
+| `ctrl-h` | `OpenReplace` | `buffer_search::DeployReplace`, 문맥 `Editor && mode == full` |
+| `f3` `shift-f3` | `FindNext`, `FindPrevious` | `search::SelectNextMatch`, `SelectPreviousMatch`, 문맥 `Pane` |
+| `alt-c` | `ToggleFindCase` | `search::ToggleCaseSensitive`, 문맥 `Pane` |
+| `escape` | `CloseFind` | 우리가 정함. Zed는 `Editor`의 `escape`를 `editor::Cancel`에 묶고 그것이 무엇을 취소하는지는 확인하지 못했다(참고서 §8.2) |
+
+- `f3`, `shift-f3`, `alt-c`, `escape`는 찾기 막대가 보일 때만 동작한다. 막대가 없으면 위젯은
+  이 넷을 처리하지도 소비하지도 않는다.
+- 이 표의 줄은 `RESERVED_KEYS`, F4, 셸의 고정 키(`hbs_shell.md`), `ux.md` 8.1절의 권한과
+  수락·거절의 키를 쓰지 않는다.
+
+**표 2: 찾기 칸에 포커스가 있을 때** (`FIND_BAR_KEYMAP`, 12줄). Zed의 문맥은 따로 적지 않으면
+`BufferSearchBar`다.
+
+| 키 | 칸 | 동작 | 근거 |
+|---|---|---|---|
+| `enter` | 검색 칸 | `FindNext` | `search::SelectNextMatch` |
+| `enter` | 바꾸기 칸 | `ReplaceActive` | `search::ReplaceNext`, 문맥 `BufferSearchBar && in_replace > Editor`. 그 속성이 참인 때는 확인하지 못했고 "바꾸기 칸에 포커스가 있을 때"로 읽은 것은 우리다(참고서 §8.7) |
+| `ctrl-enter` | 바꾸기 칸 | `ReplaceAll` | `search::ReplaceAll`, 같은 문맥 |
+| `shift-enter` | 두 칸 | `FindPrevious` | `search::SelectPreviousMatch` |
+| `f3` `shift-f3` | 두 칸 | `FindNext`, `FindPrevious` | `search::SelectNextMatch`, `SelectPreviousMatch`, 문맥 `Pane` |
+| `alt-c` | 두 칸 | `ToggleFindCase` | `search::ToggleCaseSensitive`, 문맥 `Pane` |
+| `ctrl-f` | 두 칸 | `OpenFind`(포커스가 검색 칸으로) | `search::FocusSearch` |
+| `ctrl-h` | 두 칸 | `ToggleReplace` | `search::ToggleReplace` |
+| `tab` | 두 칸 | `FocusText` | `buffer_search::FocusEditor` |
+| `shift-tab` | 두 칸 | `FocusText` | 우리가 정함(`ux.md` 4.4) |
+| `escape` | 두 칸 | `CloseFind` | `buffer_search::Dismiss` |
+
+- 찾기 칸은 키트의 `TextInput`이고, `TextInput`은 Shift가 있든 없든 `enter`를 소비한다. 그래서
+  막대는 이 표의 키를 막대 요소의 capture 단계 리스너에서 칸보다 먼저 받는다. 칸이 조합 중이거나
+  포커스 이전을 기다리는 동안 그 리스너는 아무것도 하지 않는다. 그래서 막대의 키가 검색 칸의
+  조합을 끊지 않는다.
+- 표에 없는 키는 칸의 키(캐럿, 클립보드)이고 그다음은 앱의 것이다. 검색 칸의 `ctrl-z`는
+  문서를 되돌리지 않는다.
+- 막대의 단추(이전, 다음, 대소문자, 바꾸기, 모두 바꾸기, 닫기)는 포인터로 누르는 것이고 Tab으로
+  서는 자리가 아니다. 단추마다 이 표에 키가 있어서 키보드만으로 막대를 다 쓸 수 있다. 키트의
+  스크롤 막대와 같은 규칙이다.
+
+**Tab은 편집기 안에 머문다**(`ux.md` 4.2, 7.1). 글에 포커스가 있으면 `tab`과 `shift-tab`은
+들여쓰기와 내어쓰기이고 포커스를 옮기지 않는다. 영역의 순환(`FocusRegion`, `focus_scope`)은 이
+키를 받지 않는다. 편집기에서 나가는 키는 부모가 준다(46.13). 여러 줄 입력(`TextArea`)의 Tab은
+그대로 영역 안의 순환이다.
+
+**키 보호와 문맥.** 글 요소는 키 문맥 `HbsTextInput HbsEditor`를 갖고, 조합 중이거나 포커스
+이전을 기다리는 동안에는 `composing`도 갖는다. 그래서 한 줄 입력의 키 보호(T058, `NoAction`)가
+편집기에도 걸리고, `install_text_input_keymap`은 표 1의 나머지 줄에 `HbsEditor` 문맥의
+`NoAction`을 더한다. 글에 포커스가 있는 동안 앱 바인딩은 편집기의 키를 가져가지 못한다. 새 설치
+함수는 없고 호출자의 의무(모든 앱 바인딩에 문맥, 보호는 마지막에 한 번)는 그대로다. 위젯은
+표의 키를 자기 키 리스너로 처리한다. 표에 없는 키는 소비하지 않으므로 앱 바인딩에 닿는다.
+
+### 46.7 문서 편집기: 편집 규칙
+
+편집 규칙의 원문은 `ux.md` 4.2절([요구])과 4.3절([출발점])이다. 아래는 같은 규칙을 위젯의
+요청으로 적은 것이고, 계획이 정하지 않았던 곳은 주도 세션의 답(2026-11-20, 결정 5절의
+A1.1~A1.13과 6절의 a, d, e)으로 채웠다. 그 답도 [출발점]이다. 규칙마다
+`fixtures::cases::editor_cases()`에 바이트 사례가 있다(46.21). "요청"의 칸은 `EditKind`다.
+
+| 동작 | 규칙 | 요청 |
+|---|---|---|
+| 친 글자, 조합의 확정 | 선택을 바꿔 넣는다. 닫는 짝을 넣지 않고 감싸지 않는다(`ux.md` 4절). 줄바꿈(CR, LF)이 든 글은 `Rejected(Input(Multiline))`이다. 줄바꿈은 `InsertLineBreak`와 `Paste`로만 들어온다 | `Typing`, `Composition` |
+| 글의 줄바꿈 | 넣는 자리가 있는 줄의 줄바꿈. 그 줄에 없으면 윗줄의 것. 그것도 없으면 `EditorOptions::line_break`. 끝 줄에서는 마지막 줄의 것이다 | |
+| `InsertLineBreak` | 선택을 글의 줄바꿈과, 선택의 시작이 있는 줄의 머리 공백(빈칸과 탭) 가운데 선택의 시작보다 앞에 있는 것으로 바꾼다. 구문을 보고 들여쓰기를 정하지 않는다 | `LineBreak` |
+| `Paste` | 선택을 클립보드의 글로 바꾼다. 글 안의 `"\r\n"`과 `"\n"`은 넣는 자리의 줄바꿈이 된다. 홀로 있는 `"\r"`과 그 밖의 글자는 그대로다. 들여쓰기를 다시 맞추지 않는다 | `Paste` |
+| `Cut`, `Copy` | 선택한 글을 줄바꿈까지 그대로 gpui 클립보드에 쓴다(`Cut`은 그것을 지운다). 선택이 비었으면 아무 일도 없고 클립보드를 쓰지 않는다. U+0000이 든 선택은 `Rejected(ClipboardNul)`이고 아무것도 자르거나 쓰지 않는다: Windows 클립보드는 그 글자를 나르지 못해(gpui가 빈칸을 쓴다) 바뀐 글이 돌아오기 때문이다 | `Cut` |
+| `DeleteBackward`, `DeleteForward` | 선택이 있으면 선택을, 없으면 스칼라 하나를 지운다. 줄의 경계에서는 줄바꿈 전체를 지운다. 글의 처음(BOM 뒤)과 끝에서는 아무 일도 없다 [출발점] | `Delete` |
+| `Move(PreviousWordStart)`, `Move(NextWordEnd)` | 이전 낱말의 처음으로: 왼쪽의 공백을 건너뛰고, 한 부류의 글자가 이어진 덩어리 하나를 지나 그 처음에 선다. 다음 낱말의 끝으로: 오른쪽의 공백을 건너뛰고, 덩어리 하나를 지나 그 끝에 선다 [출발점]. 두 동작의 이름과 공백·문장 부호에서 멈춘다는 것은 참고서 §8.2 | |
+| `DeleteToPreviousWordStart`, `DeleteToNextWordEnd` | 캐럿부터 같은 이름의 이동이 닿을 자리까지 지운다. 예외 둘: 그 방향으로 캐럿 옆에 공백이 둘 이상 이어져 있으면 그 공백들만 지운다(참고서 §8.2). 줄바꿈을 넘지 않는다: 캐럿이 줄의 처음(뒤로)이나 끝(앞으로)에 있지 않으면 지우기는 그 줄의 경계에서 멈춘다. 이어진 공백이 줄바꿈까지 닿아도 그렇다. 줄의 처음이나 끝에서는 줄바꿈만 지운다(A1.11) [출발점] | `Delete` |
+| `Tab`(빈 선택) | 캐럿부터 다음 들여쓰기 칸까지 빈칸을 넣는다. 칸은 줄의 내용 시작부터 스칼라로 세어(탭 문자도 하나로 센다) 들여쓰기 폭의 배수인 자리다. 탭 문자를 넣지 않는다(참고서 §8.3 `hard_tabs` false, 설계 6.2절). 친 글자다: 요청 하나이고, 친 빈칸처럼 `continues`의 묶음을 잇는다(A1.1). 넣기와 들여쓰기의 갈림은 [출발점] | `Typing` |
+| `Tab`(선택 있음) | `Indent`와 같다 | `Indent` |
+| `Indent` | 닿은 줄 가운데 빈 줄(46.5)이 아닌 줄마다 내용 시작에 들여쓰기 폭만큼 빈칸을 넣는다. 요청 하나 [출발점] | `Indent` |
+| `Backtab`, `Outdent` | 닿은 줄마다 머리의 빈칸을 들여쓰기 폭까지, 또는 머리의 탭 문자 하나를 지운다. 빈 줄도 건너뛰지 않는다: 빈칸뿐인 줄은 그 빈칸을 잃는다. 머리 공백이 없는 줄은 그대로다. 요청 하나. 두 동작은 같은 일을 한다 [출발점] | `Outdent` |
+| `ToggleComment` | 주석 글머리가 있어야 한다. 없으면 `Rejected(NoCommentPrefix)`. 닿은 줄 가운데 빈 줄(46.5)은 보지 않고 바꾸지 않는다. 나머지 줄이 모두 머리 공백 뒤에서 글머리로 시작하면 줄마다 글머리와 그 뒤의 빈칸 하나(있을 때)를 지운다. 아니면 그 줄들의 머리 공백 폭 가운데 가장 작은 자리에 글머리와 빈칸 하나를 줄마다 넣는다. 요청 하나. 빈 선택이면 캐럿의 줄이 대상이다(참고서 §8.4). 편집 뒤의 선택은 표 아래의 "편집 뒤의 선택". 나머지는 [출발점] | `ToggleComment` |
+| `MoveLinesUp`, `MoveLinesDown` | 닿은 줄들의 내용이 윗줄이나 아랫줄의 내용과 자리를 바꾼다. 글 안의 줄바꿈들의 차례는 바뀌지 않는다. 그래서 줄바꿈 없이 끝나는 마지막 줄은 그대로 줄바꿈 없이 끝난다. 요청은 편집 하나다: 옮기는 줄들과 이웃 줄을 덮는 가장 작은 바이트 범위, 곧 위쪽 줄의 내용 시작부터 아래쪽 줄의 내용 끝까지를 바꾼다(A1.2). 첫 줄에서 위로, 마지막 줄에서 아래로는 아무 일도 없다. 끝 줄은 닿은 줄이 아니므로 캐럿이 끝 줄에 있으면 아무 일도 없다. 선택은 줄과 함께 옮겨 간다(표 아래의 "줄 옮기기의 선택") [출발점] | `MoveLines` |
+| `DuplicateLinesUp`, `DuplicateLinesDown` | 닿은 줄들의 사본을 줄바꿈까지 그대로 그 위나 아래에 넣는다. 닿은 마지막 줄에 줄바꿈이 없으면 두 덩어리 사이에 글의 줄바꿈을 넣고 결과의 마지막 줄은 줄바꿈 없이 끝난다. 선택은 동작의 방향 쪽 사본에 놓인다 [출발점] | `DuplicateLines` |
+| `Move(Left)`, `Move(Right)`(선택 있음) | 선택의 시작(`left`)이나 끝(`right`)으로 접히고 더 가지 않는다(A1.4) [출발점] | |
+| `Move(Up, Down, PageUp, PageDown)` | 이어지는 이동에서 가로 위치를 지킨다(여러 줄 입력과 같다). 첫 줄의 `up`은 그 줄의 0열(내용 시작)로, 마지막 줄의 `down`은 그 줄의 끝으로 간다. 끝 줄이 있으면 마지막 줄은 끝 줄이다. 한 쪽은 보이는 영역에 통째로 보이는 줄 수이고 적어도 한 줄이다(A1.5, 키트의 목록 규칙) [출발점] | |
+| `Move(LineStart)` | 줄의 내용 시작(0열). 들여쓰기의 끝에 먼저 서지 않는다 [출발점]. Zed의 묶음에 붙은 인자 `stop_at_indent`의 뜻은 확인하지 못했고(참고서 §8.12), 인자의 이름에서 뜻을 읽지 않는다 | |
+| `SelectAll` | 글 전체(BOM 뒤부터 끝까지)를 앞 방향으로 고른다: 닻은 처음, 머리는 끝(A1.3) [출발점] | |
+| `Undo`, `Redo` | `EditorHost::history`. 답이 오면 캐럿은 `changed.end`에 접혀 놓이고 드러난다. 편집하기 전의 선택을 되살리지 않는다. `None`(되돌릴 것이 없음 또는 거부)이면 위젯은 그대로이고 아무것도 보내지 않는다 | |
+| `edit`(주인) | 46.9 | `Replace`, `ReplaceAll`, `Program` 등 주인이 고른 것 |
+
+- **바꿀 것이 없으면 요청이 없다**(A1.6). 편집이 하나도 생기지 않는 동작(첫 줄의
+  `MoveLinesUp`, 머리 공백이 없는 줄의 `Outdent`, 빈 줄만 닿은 `Indent`와 `ToggleComment` 같은 것)은
+  주인을 부르지 않는다. 요청의 `edits`는 비지 않는다.
+- **편집 뒤의 선택.** 선택의 끝이 바뀐 글 안에 있었으면 그 동작의 규칙을 따른다. 바뀐 글의
+  앞에 있었으면 그대로이고 뒤에 있었으면 밀린다. `Indent`에서 닿은 줄의 내용 시작에 정확히 있던
+  끝은 그 자리에 남는다. `ToggleComment`와 `Outdent`에서 편집 지점과 같은 자리의 끝은, 선택의
+  시작이면 넣은 글의 앞에 남고 선택의 끝이면 넣은 글의 뒤로 간다(A1.10). 시작과 끝은 범위의
+  것이고 닻과 캐럿의 것이 아니다. 지우는 편집(`Outdent`, 주석 지우기)에서는 지운 범위의 안이나
+  양 끝에 있던 끝이 지운 범위의 시작에 놓인다. 빈 선택(캐럿 하나)이 `ToggleComment`의 넣는
+  자리에 있으면 캐럿은 넣은 글의 뒤로, 그 줄의 내용과 함께 간다(답 6절 a). A1.10의 시작과 끝의
+  규칙은 비지 않은 선택의 것이다.
+- **줄 옮기기의 선택**(답 6절 d). 닿은 줄의 안에 있던 선택의 끝은 그 줄과 함께 옮겨 가고 줄 안의
+  자리를 지킨다. 선택이 닿지 않은 줄의 내용 시작에서 끝나면 그 줄은 옮기는 덩어리에 들지 않고,
+  그 끝은 덩어리를 따라간다: 옮긴 뒤에 덩어리 바로 다음에 오는 줄의 내용 시작에 놓인다. 그 자리가
+  편집 범위 밖이어도 그렇다(위로 옮길 때). 그래서 선택은 옮긴 줄에 대해 모양을 지킨다. 닻과 머리의
+  방향도 그대로다.
+- **`continues`(되돌리기의 묶음)** [출발점]. 요청의 `continues`가 참인 때: `Typing`(빈 선택의
+  `Tab`을 포함한다, A1.1)이나 `Composition` 요청이 바로 앞의 그런 요청이 넣은 글의 끝에 이어
+  넣을 때, 또는 스칼라 하나를 지우는 `Delete` 요청이 같은 방향의 그런 요청에 이어질 때다. 그
+  사이에 캐럿 이동, 다른 요청,
+  줄바꿈, `set_source`, 포커스 잃음이 없어야 한다. 여러 줄의 선택 위에서 시작한 조합의 확정은
+  그 선택을 지운 위젯의 `Delete` 요청에 이어진다(46.10). 거부된 요청도 묶음을 끊는다. `Err`로
+  끝난 호출(주인의 `edit`, `set_selection`, `set_source` 같은 것)은 끊지 않는다: 아무것도 바꾸지
+  않았으므로 바로 뒤에 친 글자는 묶음을 잇는다(46.3, 답 6절 e). 시계로 끊지 않는다. 묶는 일
+  자체는 주인이 한다(계약 45의 `EditMerge`).
+
+### 46.8 문서 편집기: 마우스
+
+- 누르면 캐럿을 놓는다. Shift를 누른 채 누르면 선택을 넓힌다(키트의 입력 규칙. Zed의 동작은
+  확인하지 못했다, 참고서 §8.2). 끌면 선택한다. 두 번 누르면 포인터 아래의 한 부류의 글자
+  덩어리(낱말 글자, 공백, 그 밖의 글자 가운데 하나)를 선택한다(참고서 §8.2). 그 선택은 앞
+  방향이다: 닻은 덩어리의 처음, 머리는 끝이다(A1.3).
+- 휠과 키트의 `Scrollbar`가 두 축을 넘긴다. 보이는 영역의 가장자리 근처를 눌러도 스크롤하지
+  않는다(참고서 §8.2 `autoscroll_on_clicks` false). 끌다가 보이는 영역을 벗어나면 마우스가
+  움직였다는 사건이 올 때만 스크롤한다. 타이머가 없다(PF-4).
+- 포인터가 가리키는 위치는 46.12의 표시 글의 대응으로 계산한다.
+- 1단계에 없는 것: 세 번 누르기, 선택을 끌어서 옮기기, alt-누르기(여러 커서는 `ux.md` 4절이
+  뺐다).
+
+### 46.9 문서 편집기: 밖에서 온 글과 주인의 편집
+
+- `set_source(source, Reset)`: 다른 글이다. 캐럿은 글의 첫 위치로, 스크롤은 위와 왼쪽 끝으로
+  간다. 세대가 오른다.
+- `set_source(source, Replaced { old, new })`: 같은 글을 다른 곳에서 고친 것이다. `old`는 위젯이
+  쥔 원본의 범위이고 `new`는 그 자리에 들어간 새 원본의 범위다. 선택의 끝이 `old`의 앞이면
+  그대로, 뒤면 길이의 차만큼 밀리고, 안이면 `new.end`로 간다. 스크롤 위치는 지킨다. 세대가
+  오른다. 맞지 않는 쌍(범위가 그 글 밖이거나 스칼라 경계가 아님, 두 길이가 새 글의 길이와 맞지
+  않음)은 `Input(InvalidRange)`로 거부하고 위젯은 이전 원본을 지킨다. 그때 주인은 `Reset`을 준다.
+- 세대가 오를 때마다 찾기 막대의 일치는 곧바로 버려진다(46.11).
+- 조합 중에는 `edit`, `set_selection`, `perform`이 `Err(Input(Composing))`이고 아무것도 바꾸지
+  않는다. 이어 가야 하는 주인은 먼저 `commit_composition`을 부른다. `set_source`, `reveal`,
+  `set_find_matches`는 조합 중에도 받는다(조합과의 관계는 46.10).
+- `edit(generation, edits, kind, selection_after)`: 주인이 위젯을 거쳐 글을 바꾸는 길이다
+  (바꾸기, 뒤 단계의 완성). `generation`은 그 편집을 계산한 세대다. 맞으면 키의 요청과 같이
+  `EditorHost::edit`를 거친다. `selection_after`가 `None`이면 캐럿은 바꾼 뒤의 글에서 마지막
+  편집의 끝에 접힌다.
+  - 검사의 차례. 조합 중이면 `Input(Composing)`, 세대가 지금의 것이 아니면 `Stale`, 범위의 끝이
+    46.5의 자리가 아니면 `PositionOutOfRange`, 범위가 겹치거나 차례대로 있지 않거나 끝이 시작보다
+    앞이면 `Overlap`, `selection_after`가 바꾼 뒤의 글에서 46.5의 자리가 아니면
+    `PositionOutOfRange`다. 지난 세대의 위치는 지금 글에서 검사하지 않는다. 오류이면 아무것도
+    보내지 않는다.
+  - **돌려받는 값**(A1.8). `Ok(true)`: 주인이 편집을 적용했다. `Ok(false)`: 주인이 거부했다.
+    그때 글과 선택은 그대로이고, 위젯은 키의 요청처럼 `Rejected(Refused)`를 보낸다. 거부는 오류가
+    아니라 값이다. `edits`가 비었으면 보낼 것이 없으므로 아무것도 보내지 않고 `Ok(true)`다(A1.6).
+- `set_selection`은 선택을 바꾸고, `reveal`은 범위가 보이도록 넘긴다(46.12의 여백). 두 끝은
+  46.5의 캐럿의 자리여야 하고, 아니면 `Err(PositionOutOfRange)`이고 아무것도 바꾸지 않는다(A1.9).
+- `reveal`의 범위(답 6절 b). 두 끝을 먼저 본다(`PositionOutOfRange`). 두 끝이 자리이고 끝이
+  시작보다 앞이면(뒤집힌 범위) `Err(Input(InvalidRange))`이고 아무것도 넘기지 않는다. 빈 범위
+  (`start == end`)는 그 캐럿 자리를 드러낸다. 갈래는 이 문서가 골랐다: 그 오류의 글이 뒤집힌 범위를
+  말하고, `set_source`의 맞지 않는 바이트 쌍과 같은 갈래이기 때문이다. `PositionOutOfRange`는
+  자리의 오류이고 뒤집힌 범위의 두 끝은 자리일 수 있다. `Overlap`의 글은 편집 범위를 말한다.
+- `perform(action)`은 키 표의 동작을 키 없이 한다. 규칙은 키와 같다. 주인이 그 요청을 거부하면
+  키처럼 `Rejected(Refused)`를 보내고 호출은 `Ok(())`다. `commit_composition`도 그렇다(46.10).
+  둘은 입력의 길이므로 거부를 `Rejected`로만 알리고, 거부를 값으로 알리는 것은 주인의 코드가
+  부르는 `edit`뿐이다(답 6절, 요청 1의 2).
+  키가 `Rejected`로 알리는 그 밖의 거부(`NoCommentPrefix`, `ClipboardNul` 같은 것)를 `perform`은
+  `Err`로 돌려준다(46.3의 "`Err`와 `Rejected`").
+
+### 46.10 문서 편집기: IME와 하나의 입력 핵
+
+조합의 규칙은 앞 절 T058의 "값·조합·범위"와 `ux.md` 4절이 먼저다. 아래는 문서 편집기에서 그
+규칙이 닿지 않는 곳의 규칙이다. `ux.md` 4.5절의 [출발점]이고, Zed의 문서에는 IME 조합의 설명이
+없다(참고서 §8.11). 실제 입력기에서 어떻게 되는지는 소유자 화면 확인표에 있다.
+
+- 조합 중인 문자열은 위젯의 표시 상태다. 원본에 없고, 요청도 `SelectionChanged`도 만들지
+  않는다.
+- **범위의 기준.** `EntityInputHandler`의 범위는 UTF-16 코드 단위이고, **선택의 머리(캐럿)가
+  있는 줄의 내용 시작부터** 그 줄의 글에 조합 중인 문자열을 얹은 것 위에서 센다. 키트의
+  `InputBuffer`가 변환하고 검증한다. 줄을 벗어나거나 뒤집혔거나 서로게이트 쌍을 쪼개는 범위는
+  `Rejected(Input(..))`이고 아무것도 바꾸지 않는다. 보고하는 선택은 선택 가운데 그 줄 안의
+  부분이다. 두 입력은 값 전체의 처음부터 세는데, 문서는 그러기에 너무 크다.
+- **한 줄 안의 선택 위에서 시작한 조합**은 키트의 규칙대로다: 조합 중인 문자열이 선택한 글의
+  자리에 보이고 원본은 건드리지 않는다. 확정은 선택한 범위를 바꾸는 `Composition` 요청 하나다.
+  조합이 빈 채로 끝나면(빈 조합 문자열이나 빈 확정) 선택한 글을 지우는 `Delete` 요청 하나다.
+- **여러 줄에 걸친 선택 위에서 시작한 조합**은 먼저 그 선택을 주인에게 지우게 하고(`Delete`
+  요청 하나) 캐럿에서 조합한다. 뒤따르는 확정은 `continues`가 참이라 지우기와 한 단계로
+  묶인다. 지우기가 거부되면 조합은 시작되지 않고, 조합 중으로 보이는 것도 없고,
+  `Rejected(Refused)`를 보낸다.
+- 조합 중의 `replace_text_in_range(None, text)`는 확정이다: `Composition` 요청 하나. 선택을
+  바꾸지 않은 조합을 빈 글로 끝내면 요청이 없다. 조합이 없으면 친 글자다: `Typing` 요청 하나
+  (글과 선택이 모두 비었으면 아무것도 없다).
+- **거부된 확정**은 조합을 끝낸다. 조합 중인 문자열을 버리고, 아무것도 넣지 않고,
+  `Rejected(Refused)`를 보낸다. 위젯은 입력기의 다음 메시지를 받을 준비가 되어 있고, 주인이
+  바꾸지 않는 원본 위에서 조합 중으로 남지 않는다.
+- `unmark_text`, 포커스 잃음, 창의 비활성화, `commit_composition`은 조합 중인 문자열을 한 번
+  확정한다. 되풀이해도 더 들어가지 않는다. 한 줄 입력의 알려진 한계(T058 결정 6: 비활성화 뒤
+  늦게 온 결과가 음절을 되풀이할 수 있다)는 그대로이고 그 결과를 기대값으로 굳히는 시험은 없다.
+- 조합 중에는 두 키 표의 키를 위젯이 처리하지 않고, 앱 바인딩은 `composing` 문맥으로 막힌다.
+  위젯은 조합 키를 처리하려고 `stop_propagation`을 부르지 않는다. 조합 중의 붙여넣기는 거부된다
+  (`Input(Composing)`).
+- **조합 중의 `tab`과 `shift-tab`**: 위젯은 그 키를 키트의 포커스 이전 경로(`after_composition`:
+  handler를 한 paint 동안 받지 않는 채로 두어 입력기에 끝내기를 청하고, 그 뒤 남은 조합을
+  로컬 확정한다)에 "더 하는 일 없음"이라는 동작과 함께 넘기고 키를 소비한다. 그래서 조합이
+  확정되고, 포커스는 편집기에 남고, 들여쓰기는 하지 않는다. 다음 `tab`이 들여쓴다. 앞
+  `FocusRegion`이 같은 키에 쓰는 경로이고 그 동작만 "포커스 옮기기"가 아니다. 편집기가 키를 먼저
+  받으므로 포커스는 편집기를 떠나지 않는다.
+- 후보 경계(`bounds_for_range`)는 마지막 paint에서 답한다: 그 전에는 `None`, 그 뒤에는 글
+  영역 안이다.
+- **밖에서 온 글과 조합.** `Reset`, 그리고 `old`가 조합의 자리에 닿거나 겹치는 `Replaced`는
+  조합 중인 문자열을 버리고 `Rejected(SourceChanged)`를 보낸다. 조합의 자리보다 통째로 앞이나
+  뒤에 있는 `Replaced`에서는 옮겨진 자리에서 조합이 이어진다. 조합 중인 문자열은 표시이고,
+  Windows의 입력기는 다음 메시지에 문자열 전체를 다시 보낸다.
+- 편집기와 찾기 칸 사이, 다른 입력과의 사이에서 조합을 넘기는 일은 키트의 창별 경로 하나를
+  쓴다(앞 절 "포커스 이전과 native 완료 한계").
+
+**하나의 입력 핵**(`interfaces.md` 4.3). 편집기는 `TextInput`, `TextArea` 다음의 셋째
+사용자다.
+
+| 입력 핵의 부분 | 편집기 |
+|---|---|
+| `input_buffer.rs`: UTF-16과 UTF-8의 변환, 범위 검증, 조합의 겹침 표시 | 같은 `InputBuffer`에 선택의 머리가 있는 줄의 글 하나를 실어 쓴다. 모든 handler 범위와 조합 문자열이 그것을 거친다. 구현 꾸러미는 이 파일에 더할 수 있지만(줄의 글을 홀로 있는 CR까지 그대로 싣는 길, 범위의 바이트 목표) 있는 함수는 바꾸지 않는다. 두 입력의 시험은 그대로 통과한다 |
+| `InputError` | `EditorError::Input(InputError)`로 감싼다. 편집기는 범위나 조합의 오류를 따로 두지 않는다 |
+| `input_focus.rs`: 창별 조합 이전(`after_composition`) | 두 입력처럼 등록한다. 다른 입력 클릭과 영역의 `tab`이 같은 길을 간다 |
+| `input_keymap.rs`: `NoAction` 보호와 조합 문맥 | 46.6 |
+| 값 | 나누지 않는다. 두 입력은 자기 값을 갖지만 편집기는 글을 갖지 않는다(46.4). buffer는 조회나 조합 동안 한 줄을 쥘 뿐이고 확정된 글의 원천이 아니다 |
+| 줄바꿈 | 나누지 않는다. `TextArea`는 CRLF와 홀로 있는 CR을 LF로 바꾸지만 편집기는 원본의 바이트를 모두 지킨다(I1, WU-7). handler로 온 글에 CR이나 LF가 있으면 `TextInput`처럼 `Input(Multiline)`로 거부한다 |
+
+### 46.11 문서 편집기: 찾기와 바꾸기
+
+- **몫.** 막대, 그 키, 일치의 표시, 활성 일치, 바꾸기의 요청은 위젯의 몫이다. 글에서 찾는 일
+  (1 ms를 넘을 수 있다)과 바꾸는 편집을 만드는 일은 주인의 몫이다. 일치는 문자 단위다(WU-7).
+  위젯은 범위가 문자를 쪼개지 않는지만 본다.
+- **막대.** 위젯의 경계 안에서 글 위에 그린다. 바꿀 때는 두 줄이다. 두 칸은 키트의 `TextInput`
+  이다(`find_inputs()`). 막대의 자리와 배치는 우리가 정함이다. Zed의 것은 확인하지 못했다
+  (참고서 §8.7).
+- **열기.** 글에서 `OpenFind`는 막대를 보이고 검색 칸에 포커스를 둔다. 검색어는 선택이 비어
+  있지 않고 한 줄 안에 있으면 그 선택으로, 아니면 캐럿 자리의 낱말 글자 덩어리로 채우고, 둘 다
+  없으면 있던 검색어를 둔다. Zed에서 온 것은 새 검색어를 커서 아래 낱말로 채운다는 것뿐이다
+  (`seed_search_query_from_cursor` `always`, 참고서 §8.7). 찾기 칸에서의 `OpenFind`는 검색 칸에
+  포커스만 둔다.
+- **바꾸기 줄과 포커스** [출발점]. `OpenReplace`는 바꾸기 줄과 함께 막대를 보인다. 검색어는
+  `OpenFind`와 같은 규칙으로 채운다(A1.12). 막대가 숨어 있었으면 포커스는 검색 칸으로, 이미
+  보였으면 바꾸기 칸으로 간다. `ToggleReplace`는 바꾸기
+  줄을 켜고 끈다. 켜면 바꾸기 칸, 끄면 검색 칸으로 포커스가 간다. `FocusText`는 포커스를 글로
+  돌리고 막대는 보이는 채로 둔다. 그래서 바꾸기 줄이 이미 보일 때 검색 칸에서 바꾸기 칸으로 가는
+  길은 `ctrl-h` 두 번이다.
+- **찾는 것.** 글자 그대로다. 옵션을 켜지 않으면 대소문자를 가리지 않는다(참고서 §8.7
+  `search.case_sensitive` false). 정규식, 낱말 단위, 선택 안에서만 찾기, 검색 이력은 없다.
+- **요청.** 막대가 보이고 검색어가 비어 있지 않으면, 검색어나 대소문자 옵션이나 세대가 바뀔
+  때마다 위젯은 일치를 곧바로 버리고, 상태를 `Searching`으로 하고, `FindRequested`를 보낸다.
+  그래서 이전 글의 표시와 개수가 지금 것으로 보이는 일이 없다(`overview.md` I3).
+- **답.** 주인은 `set_find_matches(&request, matches)`로 답한다. 요청이 지금의 것(같은 세대,
+  검색어, 옵션)이면 `Ok(true)`, 늦은 것이면 무시하고 `Ok(false)`다(콤보박스의 `set_candidates`와
+  같은 모양). 범위는 차례대로이고, 겹치지 않고, 비지 않고, 글 안에 있고, 스칼라 경계 위여야
+  한다. 아니면 답 전체를 거부하고 아무것도 바꾸지 않는다(상태도 그대로다). 검사의 차례(A1.9):
+  `FIND_MATCHES_MAX`보다 많으면 `TooManyMatches`다. 그때 주인은 앞의 것들을 `complete: false`로
+  보낸다. 그다음 범위를 차례로 보아, 비었거나(뒤집힌 범위도 든다) 글 밖에 있거나 스칼라 경계 위에
+  있지 않은 첫 범위는 `InvalidMatch { index }`, 앞 범위의 끝보다 앞에서 시작하는 첫 범위는
+  `Overlap`이다. 늦은 답은 검사하지 않고 무시한다(`Ok(false)`). 그 범위는 위젯이 이제 쥐지 않은
+  글의 것이기 때문이다. 답의 검사는 범위의 수에 비례하고, 그래서 상한이 있다.
+- **두 번째 답**(답 6절 c). 이미 답한 요청에 온 답은 늦은 답처럼 다룬다: 검사하지 않고, 아무것도
+  바꾸지 않고, `Ok(false)`다. 답한 요청은 `Ok(true)`를 돌려준 답이 있는 지금의 요청이다. 그 답이
+  `complete: false`였어도 그렇다. 그래서 한 요청의 답은 나눠 보낼 수 없다. `Err`로 거부된 답은
+  아무것도 바꾸지 않았으므로(46.3) 요청은 아직 답을 기다리고, 그 뒤의 답은 첫 답으로 검사한다.
+- **상태.** 범위가 없고 `complete`이면 `NoMatch`. 범위가 없고 `complete`가 아니면 아직
+  `Searching`이다(아는 것이 없다). 범위가 있으면 `Matches`이고, `complete`가 아니면 개수는
+  하한으로 보인다. 막대가 보이고 검색어가 비었으면 `EmptyQuery`이고, 그때 막대는 개수도 상태
+  낱말도 보이지 않는다(A1.13). 검색어를 지우면 일치는 곧바로 버려지고 요청은 없다. 막대가
+  없으면 `Hidden`이다. 모르는 것을 없음으로 보이지 않는다.
+- **활성 일치.** 일치가 도착하면 선택의 시작이나 그 뒤에서 시작하는 첫 일치가 활성이고, 그런
+  것이 없으면 첫 일치다 [출발점]. 도착만으로 선택은 바뀌지 않는다. `FindNext`와 `FindPrevious`는
+  활성 일치를 끝에서 처음으로(이전은 처음에서 끝으로) 돌며 옮기고(참고서 §8.7 `search_wrap`
+  true), 그것을 앞 방향으로 선택하고(닻은 일치의 처음, 머리는 끝, A1.3), 드러낸다. 일치는 `search.match_background`, 활성 일치는 `search.active_match_background`로
+  칠한다(`ux.md` 9절).
+- **바꾸기.** `ReplaceActive`와 `바꾸기` 단추는 `ReplaceRequested { scope: Active(range) }`를,
+  `ReplaceAll`과 `모두 바꾸기` 단추는 `scope: All`을 보낸다. 상태가 `Matches`가 아니면 둘 다
+  거부되고 아무것도 보내지 않는다. 주인은 `edit(request.find.generation, .., EditKind::Replace`
+  또는 `ReplaceAll, None)`으로 편집한다. 그 사이에 낡은 요청은 거기서 `Stale`로 거부된다. 모두
+  바꾸기는 요청 하나이고 되돌리기 한 번이다 [출발점].
+- **닫기.** `CloseFind`와 닫기 단추는 막대를 숨기고, 일치를 버리고, 포커스를 글로 돌리고,
+  `FindClosed`를 보낸다.
+
+| 상수 | 문구 | 쓰는 곳 |
+|---|---|---|
+| `FIND_QUERY_PLACEHOLDER` | `찾기` | 검색 칸의 자리 문구 |
+| `FIND_REPLACEMENT_PLACEHOLDER` | `바꾸기` | 바꾸기 칸의 자리 문구 |
+| `FIND_SEARCHING` | `찾는 중` | 상태 `Searching` |
+| `FIND_NO_MATCH` | `일치 없음` | 상태 `NoMatch` |
+| (`find_count_text`) | `{n}/{total}`, `{n}/{total} 이상` | 상태 `Matches`. `n`은 `active + 1` |
+| `FIND_LOWER_BOUND_SUFFIX` | ` 이상`(앞에 빈칸) | 하한인 개수의 뒤 |
+| `FIND_PREVIOUS_TOOLTIP`, `FIND_NEXT_TOOLTIP`, `FIND_CASE_TOOLTIP`, `FIND_CLOSE_TOOLTIP` | `이전 일치`, `다음 일치`, `대소문자 구분`, `닫기` | 단추의 툴팁 |
+| `REPLACE_BUTTON`, `REPLACE_ALL_BUTTON` | `바꾸기`, `모두 바꾸기` | 단추 |
+| `FIND_UNAVAILABLE_NO_QUERY` | `쓸 수 없음(검색어 없음)` | 상태 `EmptyQuery`에서 꺼진 바꾸기 단추 |
+| `FIND_UNAVAILABLE_SEARCHING` | `쓸 수 없음(찾는 중)` | 상태 `Searching`에서 |
+| `FIND_UNAVAILABLE_NO_MATCH` | `쓸 수 없음(일치 없음)` | 상태 `NoMatch`에서 |
+
+할 수 없는 단추는 숨기지 않고 이유와 함께 꺼 둔다(FB-3, `ux.md` 3절).
+
+### 46.12 문서 편집기: 그리기와 기록
+
+- **줄과 비용.** 줄을 감지 않는다(참고서 §8.10 `soft_wrap` `none`). 줄 하나가 행 하나다. 행의
+  높이는 고정이고 내용 글꼴 크기의 1.5배다(여러 줄 입력과 같다). 보이는 줄만 배치하고 그린다
+  (PF-2). 배치는 원본, 조합, 모양, 보이는 영역이 바뀔 때 하고 `render` 안에서 하지 않는다(PF-1).
+  한 프레임의 일은 보이는 줄 수에 비례하고 글의 크기에 비례하지 않는다.
+- **줄의 표시 글** [출발점](`ux.md` 4.6). 줄은 원본의 위치와 표시 자리 사이의 대응을 가진 표시
+  글로 그린다. 캐럿, 선택, 일치, 후보 경계, 포인터가 가리키는 자리가 모두 그 대응을 거친다.
+  - 탭 문자는 다음 탭 자리까지의 공백이다. 탭 자리는 그 줄의 글 영역의 시작부터 내용 글꼴의 빈칸
+    폭 `EDITOR_TAB_COLUMNS`개마다 있다.
+  - 그 밖의 C0 제어 문자와 U+007F(홀로 있는 CR과 U+0000을 포함한다)는 유니코드의 제어 그림
+    문자(U+2400에 그 코드를 더한 글자, U+007F는 U+2421)로 `text.muted` 색으로 그린다. 그래서
+    보이지 않았을 글자가 제 자리를 갖고, 캐럿이 그 앞과 뒤 어디에 있는지 보인다.
+  - 그 밖의 공백(U+00A0, U+3000 같은 것)은 글꼴이 그리는 대로다. 표시는 계약 28의 진단이 한다.
+- **세로.** 마지막 줄을 보이는 영역의 맨 위까지 올릴 수 있다(참고서 §8.10
+  `scroll_beyond_last_line` `one_page`). 키보드로 옮기면 글이 허락하는 한 캐럿과 위아래 가장자리
+  사이에 `EDITOR_SCROLL_MARGIN_ROWS`줄을 남긴다(참고서 §8.10).
+- **가로** [출발점]. 위젯은 모든 줄을 배치해 보지 않고는 가장 넓은 줄을 모른다. 내용의 폭은 마지막
+  `Reset`이나 모양 변경 뒤로 배치한 줄 가운데 가장 넓은 오른쪽 끝에 가로 여백을 더한 것이다. 더
+  넓은 줄을 배치하면 늘고 그 사이에 줄지 않는다(`EditorFrame::content_width`). 캐럿을 드러낼 때
+  글이 허락하는 한 캐럿과 좌우 가장자리 사이에 빈칸 `EDITOR_HSCROLL_MARGIN_COLUMNS`개의 폭을
+  남긴다. 그래서 가로 스크롤바는 글 전체에서가 아니라 지금까지 배치한 가장 넓은 줄을 보인다.
+- **아주 많은 줄.** 위치는 gpui와 키트의 `Scrollbar`처럼 `f32` 픽셀이다. 내용의 높이가 2^24
+  픽셀(내용 글꼴 24에서 약 46만 줄)보다 작은 동안 줄의 위치는 정확하고, 그 위에서는 `f32`의
+  눈금으로 반올림된다. 아주 긴 줄은 1단계에서 통째로 배치한다. 한도는 2단계의 측정이 정한다.
+- **gutter와 토큰.** 줄 번호의 자리는 적어도 `EDITOR_GUTTER_MIN_DIGITS`글자다(참고서 §8.9).
+  지금 줄은 gutter와 글에서 모두 강조한다(참고서 §8.9 `current_line_highlight` `all`). 토큰
+  (`ux.md` 9절): 바탕 `editor.background`, 글 `editor.foreground`, gutter
+  `editor.gutter.background`, 지금 줄 `editor.active_line.background`와
+  `editor.active_line_number`, 포인터 아래 줄의 번호 `editor.hover_line_number`, 그 밖의 번호
+  `editor.line_number`, 캐럿과 선택 `players[0].cursor`와 `players[0].selection`, 조합의 밑줄
+  `text.accent`, 찾기 막대 `toolbar.background`, 일치는 46.11.
+- 캐럿은 깜빡이지 않는다(`ux.md` 1절, PF-4). 스크롤 막대는 키트의 것이고 내용이 넘치면 언제나
+  보인다.
+
+| `EditorFrame` 필드 | 기록 |
+|---|---|
+| `bounds`, `gutter`, `text`, `find_bar` | 위젯, gutter, 글의 보이는 영역, 찾기 막대의 경계. 막대가 없으면 `find_bar`는 `None` |
+| `find_status` | 그 프레임의 찾기 상태 |
+| `total_rows`, `constructed` | 끝 줄을 포함한 전체 줄 수, 그 프레임에 만든 줄 수. 만든 줄은 보이는 줄에 작은 상수를 더한 것을 넘지 않는다 |
+| `rows` | 그린 줄마다 줄 번호, 경계, gutter의 번호, 번호의 토큰, 지금 줄인지 |
+| `scroll`, `content_width`, `row_height`, `font_size` | 넘긴 거리, 46.12의 내용 폭, 행 높이, 적용한 내용 글꼴 크기 |
+| `caret`, `selection`, `composition` | 그린 캐럿, 보이는 줄마다의 선택과 조합 밑줄의 경계. 모두 글의 보이는 영역 안이다 |
+| `matches` | 그 프레임에 그린 일치만. 일치 전부가 아니다 |
+| `focused` | 글에 포커스가 있었는지 |
+
+### 46.13 문서 편집기: 보장, 호출자의 의무, 가정하면 안 되는 것
+
+**보장.**
+
+- 위젯은 스스로 글을 바꾸지 않는다. 모든 변경은 주인에게 보낸 요청이거나 주인이 준 원본이다.
+- 요청의 범위는 올바르고, 차례대로이고, 겹치지 않고, 스칼라 경계 위다. BOM과 CRLF의 두 바이트는
+  쪼개지지 않는다.
+- 조합 중인 문자열은 확정되기 전에 요청에 들어가지 않는다.
+- UTF-16 변환은 모두 키트의 하나의 입력 핵을 거친다.
+- 한 프레임의 일은 보이는 줄에 비례하고 글의 크기에 비례하지 않는다.
+- 거부된 요청은 원본, 선택, 스크롤을 그대로 두고 `Rejected(Refused)`를 보낸다.
+- 이전 원본의 일치 표시와 개수는 지금 것으로 보이지 않는다. 답이 오기 전은 `찾는 중`이고
+  `일치 없음`이 아니다.
+
+**호출자의 의무.**
+
+- 앱의 키 바인딩을 모두 문맥과 함께 등록하고, 키트의 보호(`install_text_input_keymap`)를
+  마지막에 한 번 설치한 뒤 편집기를 만든다(T058).
+- 편집기에서 포커스를 내보내는 키를 준다. `tab`이 내보내지 않기 때문이다. 셸에서는 영역 키가
+  그 일을 하고, 견본은 자기 키를 묶는다(46.21).
+- `FindRequested`에 답한다. 찾는 일은 1 ms를 넘을 수 있으므로 백그라운드에서 하고 결과를
+  `set_find_matches`로 준다. `ReplaceRequested`는 `edit`로 이룬다.
+- `Rejected`의 오류를 보인다. 거부된 편집은 그 밖에는 조용하다. 자기 호출이 돌려준 `Err`는
+  `Rejected`로 다시 오지 않으므로 호출한 쪽이 다룬다(46.3).
+- `EditorHost` 안에서 편집기 엔티티를 읽거나 갱신하지 않는다(46.1).
+- 줄바꿈이 하나도 없는 글에 넣을 줄바꿈을 `EditorOptions`로 준다. 그 값은 2단계의 원문 뷰
+  계약이 정한다(`ux.md` 10절). 들여쓰기 폭과 주석 글머리도 주인이 준다. 위젯은 파일 종류를
+  모른다.
+
+**호출자가 가정하면 안 되는 것:** 위젯이 찾거나, 저장하거나, 이력을 기억하거나, 파일 종류를
+안다. 주인이 원본을 돌려주기 전에 요청이 적용됐다. `tab`이 위젯을 떠난다. 조합 중에 `edit`나
+`set_selection`이 동작한다. `generation`이 문서의 판과 같다. 위치가 다른 원본에서도 유효하다.
+가로 스크롤바가 글 전체에서 가장 넓은 줄을 보인다. 아주 긴 줄이 싸다. 창 없는 그림이 실제
+Windows의 그림과 같다. 임시 글꼴(`FONT_FAMILY`)이 고정 폭이거나 모든 제어 그림 문자의 글리프를
+가졌다.
+
+### 46.14 문서 편집기: Zed의 본보기와 차이
+
+본보기는 Zed의 에디터다. Zed의 에디터 크레이트는 GPL이라 열지 않았고 근거는 참고서 §8과 §11이다.
+차이의 원문은 `ux.md` 4.1절이다. 아래는 이 위젯에 닿는 것을 모은 것이다.
+
+- **따르는 것.** 표 1의 56줄 가운데 55줄과 표 2의 12줄 가운데 11줄이 참고서 §8.12의 묶음이다.
+  동작: 이전 낱말의 처음과 다음 낱말의 끝으로 가는 낱말 이동, 두 번 누르기의 낱말 선택, 가장자리
+  근처를 눌러도 넘기지 않음(§8.2). 들여쓰기는 빈칸(§8.3). 지금 줄이나 선택에 붙는 줄 주석(§8.4).
+  줄 옮기기와 복제(§8.5). 클립보드(§8.6). 옵션이 꺼진 찾기 막대, 끝에서 도는 다음 일치, 커서에서
+  검색어 채우기(§8.7). 되돌리기와 다시 하기(§8.8). 네 자리 이상의 줄 번호와 gutter·글 양쪽의
+  지금 줄 강조(§8.9). 줄 감기 없음, 세로 여백 3, 마지막 줄 뒤로 한 쪽 넘기기, 가로 여백 5(§8.10).
+  탭 크기 4(§8.3). 있는 줄바꿈을 그대로 둠(§8.11).
+- **하지 않거나 다르게 하는 것**(`ux.md` 4.1의 표). 캐럿이 깜빡이지 않는다. 선택한 글과 같은
+  글을 강조하지 않는다. 선택 안의 공백을 그리지 않는 대신 제어 문자를 그림 문자로 그린다.
+  들여쓰기 안내선이 없다(One 테마에 그 토큰이 없다). 글자를 쳐도 포인터를 숨기지 않는다. 선택을
+  끌어서 옮기지 못한다. 닫는 짝을 넣거나 선택을 감싸지 않는다. 주석 줄에서 줄을 바꿔도 주석을
+  잇지 않는다. 새 줄의 들여쓰기는 구문이 아니라 지금 줄의 머리 공백에서 온다. 붙여 넣은 글의
+  들여쓰기를 맞추지 않는다. 정규식·낱말 단위·선택 안 찾기와 검색 이력이 없다. 일치를 스크롤바에
+  표시하지 않는다. 스크롤바는 `auto`가 아니라 넘치면 언제나 보인다. gutter에는 줄 번호만 있다
+  (접기, 책갈피, 실행, git 표시가 없다). 커서 위치 단추가 없다(상태 표시줄 항목은 등록하는 쪽의
+  몫이다). 블록 주석이 없다.
+- minimap, sticky scroll, 상대 줄 번호는 Zed에서도 기본으로 꺼져 있다(참고서 §8.9, §8.10).
+  hbstudio에는 없다. 줄 감기도 Zed의 기본처럼 없다. Zed의 문서는 그 값에서도 너무 긴 줄은
+  감는다고 적는데 그 길이는 확인하지 못했다.
+- **가져오지 않는 Zed의 키.** 참고서 §8.12의 표에 있고 표 1, 표 2에 없는 묶음이다. 목록은
+  `ux.md` 4.1절의 "가져오지 않는 Zed의 키" 표다: 낱말 안 조각의 이동·선택·지우기(`ctrl-alt-left`와
+  `ctrl-alt-right`는 셸의 영역 키다), `ctrl-up`·`ctrl-down`, 줄 선택과 구문 마디·둘러싼 괄호·선택
+  이력의 키, 여러 커서의 키, 주석의 둘째 키(`ctrl-k ctrl-c`)와 블록 주석, 줄 지우기·잇기·위아래 새
+  줄, 줄 번호 켜고 끄기·한 쪽 스크롤·soft wrap·문서 정리, 그리고 찾기 막대의 낱말 단위·정규식·선택
+  안·모든 일치 선택·검색 이력·`text_finder::Toggle`·바꾸기의 둘째 키·모두 접기·검색 칸의 줄바꿈.
+  새 줄의 키는 문맥 `Editor && mode == full`의 묶음만 따른다.
+- **우리가 정한 것.** 키 두 줄(글에서 막대를 닫는 `escape`, 찾기 칸의 `shift-tab`). 편집 규칙
+  (`ux.md` 4.3), IME 규칙(4.5), 탭 문자와 제어 문자의 그리기(4.6), 찾기 막대의 배치와 포커스(4.4).
+  모두 [출발점]이고 소유자 화면 확인표 1차에 있다.
+
+### 46.15 문서 편집기: 이 단계에 없는 것
+
+| 없는 것 | 넓히는 곳 |
+|---|---|
+| 바이트 범위 위의 장식(토큰 색 여섯 가지, 줄 안 진단과 빠른 수정, 이상한 공백의 표시), 완성 목록의 자리(`caret_bounds`가 그것을 위해 있다), outline, 읽기 전용 모드 | 계약 28(2단계). 찾기의 표시를 위젯 안의 범위 장식 경로 하나로 그리므로 이것들은 더하기다 |
+| 문서 서비스와 잇는 어댑터(`DocumentSnapshot`을 `EditorSource`로, `Documents`를 부르는 `EditorHost`), 백그라운드에서 찾기 | `hbs_view_source`(2단계 물결 1). 문서 서비스는 계약 45 |
+| 패널 사이에 나누는 선택. 되돌리기 뒤에 편집 전의 선택을 되살리기 | 계약 27의 공유 선택 |
+| gutter의 표시(중단점) | 5단계 |
+| 줄바꿈이 없는 글의 기본 줄바꿈, 아주 긴 줄의 한도 | 2단계의 원문 뷰 계약, 2단계의 측정 |
+| 세 번 누르기, 선택 끌어 옮기기 | 정해진 계약이 없다. 여러 커서는 `ux.md` 4절이 뺐다 |
+
+### 46.16 고르기 목록 (`picker`)
+
+```rust
+pub const PICKER_MAX_ROWS: usize = 12;                 // 목록이 넘기기 전까지 보이는 행. 우리가 정함
+pub const PICKER_SEARCHING: &str = "찾는 중";
+pub struct PickerItem { pub id: SharedString, pub label: SharedString, pub detail: Option<SharedString>,
+    pub hint: Option<SharedString>, pub matches: Vec<Range<usize>>, pub disabled_reason: Option<SharedString> }
+impl PickerItem { pub fn new(id: impl Into<SharedString>, label: impl Into<SharedString>) -> PickerItem; }
+pub enum PickerItemFault { Multiline, MissingDisabledReason, ReversedRange, OutsideLabel, CharacterBoundary, RangeOrder }   // + Copy
+pub enum PickerError { Item { index: usize, fault: PickerItemFault }, NotInThisStage }       // + Copy, Display, Error
+pub enum PickerAction { Next, Previous, PageDown, PageUp, Confirm, Dismiss }                 // + Copy
+pub const PICKER_KEYMAP: [(&str, PickerAction); 6];
+pub enum PickerEvent { QueryChanged(SharedString), Confirmed { index: usize, id: SharedString }, Dismissed,
+    Rejected(InputError), RenderFailed(SharedString) }
+pub enum PickerContent { Searching, Empty, Items }                                           // + Copy
+pub struct PickerRowFrame { pub index: usize, pub bounds: Bounds<Pixels>, pub active: bool, pub disabled: bool }
+pub struct PickerFrame { pub content: PickerContent, pub constructed: usize, pub rows: Vec<PickerRowFrame>,
+    pub bounds: Option<Bounds<Pixels>>, pub viewport: Option<Bounds<Pixels>> }
+pub struct Picker { /* 비공개 */ }   // EventEmitter<PickerEvent>, Focusable, Render
+impl Picker {
+    pub fn new(appearance: Entity<UiAppearance>, placeholder: impl Into<SharedString>, empty_label: impl Into<SharedString>,
+        tab_index: isize, window: &mut Window, cx: &mut Context<Self>) -> Self;
+    pub fn input(&self) -> Entity<TextInput>;
+    pub fn active_index(&self) -> Option<usize>;
+    pub fn frame(&self) -> PickerFrame;
+    pub fn set_items(&mut self, query: &str, items: Vec<PickerItem>, cx: &mut Context<Self>) -> Result<bool, PickerError>;
+}
+pub enum MatchRank { Prefix, WordStart, Substring, Scattered }                               // + Copy, Ord. 앞이 낫다
+pub struct LabelMatch { pub ranges: Vec<Range<usize>>, pub rank: MatchRank }
+pub fn match_label(query: &str, label: &str) -> Option<LabelMatch>;
+```
+
+- **모양.** 검색 칸(키트의 `TextInput`) 아래의 가상 목록이다. 포커스는 검색 칸에 머물고
+  (`Focusable`은 칸의 handle이다), 목록의 활성 행은 표시이지 포커스의 자리가 아니다(콤보박스와
+  같다). 목록은 `PICKER_MAX_ROWS`행까지 보이고 그 뒤로 넘긴다. 행은 고정 높이이고 보이는 행만
+  만든다. 행의 높이는 키트 목록의 행 높이(`UiMetrics::row_height`, 2rem)이고 여백은 "치수와
+  글자" 절의 좌우 여백과 간격(`padding`, `space`)이다(주도 세션의 답, 표와 트리도 같다).
+- **항목.** `set_items(query, items)`: `query`가 칸의 지금 확정 값과 같으면 받고(`Ok(true)`),
+  아니면 늦은 답으로 보고 무시한다(`Ok(false)`). 지금 값의 항목이 오기 전까지 목록은
+  `찾는 중`(`PickerContent::Searching`)이고, 받은 빈 묶음은 호출자의 `empty_label`
+  (`PickerContent::Empty`)이다. 고르기 목록은 거르지도 정렬하지도 않는다. 묶음은 먼저 전부
+  검사하고, 결함이 있으면 그 번호와 원인(`PickerError::Item`)으로 묶음 전체를 거절한다. 결함은
+  콤보박스와 같다: 글자의 줄바꿈(`Multiline`), 이유가 비었거나 공백뿐인 꺼 둔 항목
+  (`MissingDisabledReason`), 일치 범위의 뒤집힘·제목 밖·문자 경계·겹침이나 차례(`ReversedRange`,
+  `OutsideLabel`, `CharacterBoundary`, `RangeOrder`).
+- **활성 항목** [출발점]. 받은 묶음마다 쓸 수 있는 첫 항목이 활성이다. 그래서 `enter`는 가장 잘
+  맞는 항목을 고른다(참고서 §10.2: 몇 글자를 치면 걸러지고 Enter로 실행한다). 목록이 바뀔 때 Zed가
+  선택을 어디에 두는지는 확인하지 못했다(참고서 §10.6). 처음에 강조가 없는 콤보박스와 다르다.
+  글자를 치는 것만으로는 아무것도 고르지 않는다.
+- **줄.** 제목(일치 범위는 색과 굵기로 표시), 설명(`detail`), 오른쪽 끝의 힌트(`hint`. 팔레트에서는
+  키. 자리는 우리가 정함이고 참고서 §10.3에 없다), 꺼 둔 항목의 이유. 쓸 수 있는 행을 누르면 그
+  항목을 고른다(`Confirmed`). 꺼 둔 항목은 활성이 될 수도 고를 수도 없다.
+- **사건.** `QueryChanged(value)`: 칸의 확정 값이 바뀌었다. 호출자는 그 값의 항목을 `set_items`로
+  준다. `Confirmed { index, id }`: `enter`나 누르기로 쓸 수 있는 항목을 골랐다. 고르기 목록은
+  스스로 아무것도 닫지 않는다. `Dismissed`: `escape`. `Rejected`, `RenderFailed`: 칸의 것.
+
+**키** (`PICKER_KEYMAP`). 칸에 포커스가 있고 조합 중이 아닐 때 받는다. 그 밖의 키는 칸의 것이다.
+근거는 참고서 §10.7의 동작과 문맥이다.
+
+| 키 | 동작 | 근거 |
+|---|---|---|
+| `down` | `Next`: 쓸 수 있는 다음 항목. 끝에서 멈춘다 | `menu::SelectNext`, 문맥 `Picker > Editor` |
+| `up` | `Previous`: 쓸 수 있는 이전 항목. 끝에서 멈춘다 | `menu::SelectPrevious`, 문맥 `Picker > Editor` |
+| `pagedown` `pageup` | `PageDown`, `PageUp`: 보이는 행 수만큼(콤보박스와 목록과 같다) | 우리가 정함 |
+| `enter` | `Confirm`: 활성 항목의 `Confirmed`. 활성 항목이 없으면 아무것도 없다 | `menu::Confirm`, 문맥 없음 |
+| `escape` | `Dismiss`: `Dismissed` | `menu::Cancel`, 문맥 `Picker > Editor` |
+
+- 끝에서 도는지는 Zed에서 확인하지 못했다(참고서 §10.6). 멈추는 것은 [출발점]이다.
+- `pageup`과 `pagedown`은 Zed에서 문맥 없는 묶음으로 처음과 끝 항목으로 가는데, 검색 칸에서 어느
+  묶음이 도는지는 확인하지 못했다(참고서 §10.6). 그래서 우리가 정한 줄이다.
+- `home`과 `end`는 칸의 캐럿 키다.
+- `tab`과 `shift-tab`은 소비되고 아무 일도 하지 않는다 [출발점]. 고르기 목록은 겹침 층에 뜨고
+  포커스는 칸에 머문다. Zed에서 검색 칸의 `tab`은 `picker::ConfirmCompletion`이고 팔레트에서 그것이
+  하는 일은 확인하지 못했다.
+- 조합 중에는 고르기 목록의 키가 하나도 동작하지 않는다. 조합 중의 `tab`은 키트의 포커스 이전
+  경로에 "더 하는 일 없음"과 함께 넘기고 소비한다: 조합이 확정되고 포커스는 그대로다(편집기와 같다,
+  `ux.md` 4.5).
+
+**`match_label`** [출발점](`ux.md` 2.1.2의 "맞추기"). 글자는 Unicode scalar로 견주고, 각각을
+`char::to_lowercase`의 첫 scalar로 바꾼 뒤 견준다. 범위는 원래 제목의 UTF-8 바이트 범위다.
+
+| 등급 | 맞는 때 | 범위 |
+|---|---|---|
+| `Prefix` | 제목이 검색어로 시작한다 | 하나 |
+| `WordStart` | 검색어가 빈칸이나 `:` 바로 뒤에서 시작하는 이어진 부분이다. 그런 자리 가운데 첫 것 | 하나 |
+| `Substring` | 검색어가 그 밖의 자리에 이어진 부분으로 있다. 첫 자리 | 하나 |
+| `Scattered` | 검색어의 글자가 차례대로 나온다. 글자마다 앞 글자 뒤의 가장 이른 자리에 맞춘다 | 이웃한 글자의 범위는 합친다 |
+
+- 어느 등급에도 들지 않으면 `None`이다. 빈 검색어는 범위 없이 `Prefix`로 맞는다.
+- 등급은 위 표의 차례로 정한다: 이어진 부분이 여럿이면 `WordStart`인 자리가 하나라도 있을 때
+  `WordStart`다.
+- `LabelMatch::ranges`는 차례대로이고, 겹치지도 붙지도 않고, 문자 경계 위다. 그대로
+  `PickerItem::matches`로 쓸 수 있다.
+- **순서의 규칙**(이 함수를 쓰는 호출자가 따른다). 검색어가 있으면 등급, 첫 범위가 시작하는
+  자리, 제목의 길이(scalar 수), 호출자 자신의 차례로 견준다. 첫 범위가 시작하는 자리는 바이트가
+  아니라 제목의 Unicode scalar로 센다(결정 B3): 범위가 바이트 범위이므로 그 앞의 scalar 수다. 검색어가 비었으면 호출자는 자기 차례를 지키고
+  맞추기를 부르지 않는다. 손으로 쓴 사례는 `fixtures::picker::match_cases()`와 `order_cases()`다.
+
+**보장:** 프레임마다 만드는 행은 보이는 영역에 비례한다(5만 항목에서도). 글자를 치는 것만으로
+항목을 고르지 않는다. 늦은 항목을 지금 것으로 보이지 않는다. **호출자의 의무:** 자리 문구는 한
+줄로 준다(결정 B2: `Picker::new`는 자리 문구 인자를 그대로 둔다. 칸이 거절한 자리 문구는 보이지
+않고, 그 거절은 구독할 수 있기 전에 `Rejected`로 나간다).
+`QueryChanged`마다 그 값의 항목을 준다. 겹침 층에 띄우고 닫고 포커스를 돌려주는 일은 호출자가
+한다. **호출자가 가정하면 안 되는 것:** 고르기 목록이 거르거나 순위를 매긴다. `Confirmed`가 무엇을
+닫는다(닫는 것은 호출자다). `tab`이 고르기 목록을 떠난다. 맞추기가 2단계의 카탈로그 검색이다(그
+검색은 순수 크레이트에 있고 도메인 자료를 찾는다).
+
+**Zed의 본보기와 차이.** 본보기는 팔레트가 쓰는 picker다(참고서 §10.6, §10.7). 파일 찾기와 다른
+picker의 절은 참고서에 아직 없다(`ux.md` 12절). 키 표에서 Zed를 따르는 것은 `down`, `up`, `enter`,
+`escape`다. 팔레트의 목록 동작으로 쓰지 않는 묶음은 `ux.md` 2.1.2절의 목록이다: `ctrl-n`, `ctrl-p`,
+`ctrl-c`, `ctrl-enter`, `alt-enter`, `ctrl-alt-enter`, `shift-alt-enter`, `shift-pageup`,
+`shift-pagedown`, `shift-backspace`, 그리고 문맥 없는 `home`과 `end`(위 표의 `pageup`, `pagedown`,
+`tab`, `home`, `end`의 줄). 맞추기 규칙, 활성 항목, `tab`, 쪽 이동은 우리가 정한 [출발점]이다.
+팔레트의 나머지 규칙(목록, 순서, 닫기, 실행)은 `hbs_shell.md`에 있다.
+
+**이 단계에 없는 것:** 이력 순위, 별칭(팔레트, 참고서 §10.2). 파일 찾기(2단계 물결 2의 조립).
+카탈로그 검색(2단계, 순수 크레이트). 팔레트 밖의 고르기 목록(그 화면의 참고서 절과 함께, `ux.md`
+12절).
+
+### 46.17 표 (`table`)
+
+```rust
+pub enum ColumnWidth { Rem(f32), Flex }                                         // Clone, Debug, PartialEq만
+pub struct TableColumn { pub id: SharedString, pub title: SharedString, pub width: ColumnWidth }   // Clone, Debug, PartialEq만
+pub struct TableColumns { /* 비공개: 검사한 열 */ }                              // Clone, Debug, PartialEq만
+impl TableColumns { pub fn new(columns: Vec<TableColumn>) -> Result<TableColumns, TableError>; pub fn as_slice(&self) -> &[TableColumn]; }
+pub enum TableError { NoColumns, EmptyTitle { index: usize }, DuplicateColumn { index: usize }, Width { index: usize },
+    RowOutOfRange { row: usize, count: usize }, NotInThisStage }                // + Copy, Display, Error
+pub enum TableEvent { Selected { row: usize }, Activated { row: usize } }
+pub struct TableFrame { pub constructed_rows: usize, pub header: Option<Bounds<Pixels>>, pub columns: Vec<Bounds<Pixels>>,
+    pub rows: Vec<(usize, Bounds<Pixels>)>, pub selected: Option<usize>, pub viewport: Option<Bounds<Pixels>>, pub empty: bool }   // + Default
+pub struct Table { /* 비공개 */ }   // EventEmitter<TableEvent>, Focusable, Render
+impl Table {
+    pub fn new(columns: TableColumns, row_count: usize, empty_label: impl Into<SharedString>, appearance: Entity<UiAppearance>,
+        tab_index: isize, cell: impl Fn(usize, usize, UiStyle, &mut Window, &mut App) -> AnyElement + 'static,
+        cx: &mut Context<Self>) -> Self;
+    pub fn row_count(&self) -> usize; pub fn selected(&self) -> Option<usize>; pub fn frame(&self) -> TableFrame;
+    pub fn set_row_count(&mut self, count: usize, cx: &mut Context<Self>) -> Result<(), TableError>;
+    pub fn select(&mut self, row: usize, cx: &mut Context<Self>) -> Result<(), TableError>;
+}
+```
+
+- **열.** 검사한 값이다(46.1). `TableColumns::new`는 차례대로 보고 첫 결함을 거절한다: 열이 없음
+  (`NoColumns`), 그다음 열마다 비었거나 공백뿐인 제목(`EmptyTitle`), 앞 열과 같은 식별
+  (`DuplicateColumn`), 양의 유한한 수가 아닌 rem 너비(`Width`). 너비는 rem 값이거나, 고정 열이
+  남긴 폭을 나누어 갖는 `Flex`다.
+- **행.** 고정 높이의 가상 행이고 키트의 `VirtualList`처럼 만든다: 호출자의 자료를 복제하지 않고,
+  칸 콜백 `cell(row, column, style, ..)`은 보이는 행에만 부른다. 콜백은 표의 그리기 안에서 도는
+  동기 닫힘이고(46.1) 싸야 한다. 머리 행은 고정이다. 칸의 내용은 콜백이 만든 요소이고 긴 글은
+  호출자가 키트의 `TruncatedLabel`로 넣는다. 머리 행의 제목은 키트가 말줄임한다.
+- **행의 치수.** 행의 높이는 키트 목록의 행 높이(`UiMetrics::row_height`)이고 칸의 여백은
+  `padding`과 `space`다(46.16과 같다, 주도 세션의 답).
+- **선택.** 선택 하나. 키는 목록과 같다(`up`, `down`, `home`, `end`, `pageup`, `pagedown`).
+  `enter`는 `Activated { row }`를 보낸다. `select(row)`는 범위 밖이면 `RowOutOfRange`다.
+  `set_row_count`로 사라진 선택은 `None`이 된다. 빈 표는 호출자의 `empty_label`을 보인다.
+- **포인터**(주도 세션의 답) [출발점]. 행을 누르면 그 행을 고른다(`Selected`). 두 번 누르면 그
+  행을 활성으로 한다(`Activated`. `enter`와 같다). 휠은 키트 목록처럼 가상 행을 넘긴다.
+- 기록(`frame()`)은 만든 행 수, 머리 행과 열의 경계, 그린 행, 선택한 행, 보이는 영역, 빈 상태다.
+  선택은 색을 읽지 않고도 시험이 본다.
+- **1단계에 없는 것:** 정렬, 열 너비 바꾸기, 가로 스크롤, 칸 편집. 이 부품은 뒤 단계의 문제
+  목록과 프로필 표를 위한 것이고, 테스트의 "표 보기"가 아니다(첫 릴리스에서 뺐다, 설계 13장,
+  `ux.md` 5절).
+
+### 46.18 트리 (`tree`)
+
+```rust
+pub struct TreeRow { pub id: SharedString, pub depth: u16, pub label: SharedString, pub detail: Option<SharedString>,
+    pub icon: Option<Icon>, pub expanded: Option<bool> }                        // expanded: None = 잎
+pub enum TreeError { DuplicateId { index: usize }, DepthJump { index: usize }, EmptyLabel { index: usize },
+    UnknownId, NotInThisStage }                                                 // + Copy, Display, Error
+pub enum TreeEvent { Selected { id: SharedString }, ToggleRequested { id: SharedString, expand: bool }, Activated { id: SharedString } }
+pub struct TreeRowFrame { pub index: usize, pub bounds: Bounds<Pixels>, pub depth: u16, pub expanded: Option<bool>, pub selected: bool }
+pub struct TreeFrame { pub constructed: usize, pub rows: Vec<TreeRowFrame>, pub viewport: Option<Bounds<Pixels>>, pub empty: bool }   // + Default
+pub struct Tree { /* 비공개 */ }   // EventEmitter<TreeEvent>, Focusable, Render
+impl Tree {
+    pub fn new(empty_label: impl Into<SharedString>, appearance: Entity<UiAppearance>, tab_index: isize, cx: &mut Context<Self>) -> Self;
+    pub fn selected(&self) -> Option<SharedString>; pub fn frame(&self) -> TreeFrame;
+    pub fn set_rows(&mut self, rows: Vec<TreeRow>, cx: &mut Context<Self>) -> Result<(), TreeError>;
+    pub fn select(&mut self, id: &str, cx: &mut Context<Self>) -> Result<(), TreeError>;
+}
+```
+
+- **행.** 호출자가 **보이는** 행을 차례대로 깊이와 함께 준다. 부품은 계층도 펼침 상태도 갖지
+  않는다. 고정 높이의 가상 행이고 보이는 행만 만든다(`VirtualList`처럼). 행의 높이는 키트 목록의
+  행 높이(`UiMetrics::row_height`)이고 여백은 `padding`과 `space`다(46.16과 같다). 깊이마다 1rem
+  들여 쓴다.
+  펼칠 수 있는 행에는 모양으로 상태를 보이는 갈매기 표시가 있다.
+- **검사.** `set_rows`는 묶음 전체를 거절한다: 깊이가 0보다 깊은 첫 행, 앞 행보다 두 단계 이상
+  깊은 행(`DepthJump`), 앞 행과 같은 식별(`DuplicateId`), 비었거나 공백뿐인 이름(`EmptyLabel`).
+- **선택.** 키보드 선택 하나이고 `set_rows` 너머로 식별로 남는다. 사라지면 `None`이다.
+  `select(id)`는 그 식별의 행이 없으면 `UnknownId`다. 빈 트리는 호출자의 `empty_label`을 보인다.
+- **키.** 목록의 키(`up`, `down`, `home`, `end`, `pageup`, `pagedown`). `right`: 접힌 행이면
+  `ToggleRequested { expand: true }`, 펼친 행이면 첫 자식으로 간다. `left`: 펼친 행이면
+  `ToggleRequested { expand: false }`, 아니면 부모로 간다. `enter`와 `space`: 펼칠 수 있는 행이면
+  `ToggleRequested`, 잎이면 `Activated`.
+- **포인터.** 누르면 고른다. 갈매기 표시를 누르면 펼침을 요청한다. 두 번 누르면 `Activated`다.
+- 부품은 사건만 알린다. 누르기나 `space`가 무엇을 여는지(Zed의 프로젝트 패널은 한 번 누르기와
+  `space`에 미리보기를 연다, 참고서 §9.5)는 탐색 화면이 자기 참고서 절과 함께 정한다.
+- 기록(`frame()`)은 만든 행 수, 그린 행마다 깊이·펼침·선택, 보이는 영역, 빈 상태다.
+
+### 46.19 모달과 겹침 층 (`modal`)
+
+```rust
+pub const MODAL_CHOICES_MAX: usize = 3;
+pub struct ModalSpec { /* 비공개: 제목, 글, 덧붙임, 답, 처음 답, 취소 답 */ }
+impl ModalSpec {
+    pub fn new(title: SharedString, message: SharedString, detail: Option<SharedString>, choices: Vec<SharedString>,
+        initial: usize, cancel: usize) -> Result<ModalSpec, ModalError>;
+    pub fn title(&self) -> &str; pub fn message(&self) -> &str; pub fn detail(&self) -> Option<&str>;
+    pub fn choices(&self) -> &[SharedString]; pub fn initial(&self) -> usize; pub fn cancel(&self) -> usize;
+}
+pub enum ModalError { NoChoices, TooManyChoices, EmptyText, IndexOutOfRange, NotInThisStage }   // + Copy, Display, Error
+pub struct ModalChosen { pub index: usize }
+pub struct ModalFrame { pub bounds: Option<Bounds<Pixels>>, pub choices: Vec<Bounds<Pixels>>, pub focused: Option<usize> }   // + Default
+pub struct Modal { /* 비공개 */ }   // EventEmitter<ModalChosen>, Focusable, Render
+impl Modal {
+    pub fn new(spec: ModalSpec, appearance: Entity<UiAppearance>, window: &mut Window, cx: &mut Context<Self>) -> Self;
+    pub fn spec(&self) -> &ModalSpec; pub fn frame(&self) -> ModalFrame;
+}
+pub fn overlay_layer(style: UiStyle, content: impl IntoElement,
+    on_outside_press: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static) -> impl IntoElement;
+```
+
+- **내용.** 제목, 글, 선택적인 덧붙임 한 줄, 답 하나에서 셋. 검사한 값이다(46.1). `ModalSpec::new`는
+  이 차례로 보고 첫 결함을 거절한다: 답이 없음(`NoChoices`), 답이 셋보다 많음(`TooManyChoices`),
+  비었거나 공백뿐인 제목·글·덧붙임·답(`EmptyText`), 답의 번호가 아닌 `initial`이나 `cancel`
+  (`IndexOutOfRange`). 1단계의 내용은 글뿐이다.
+- **키와 포인터** [출발점](`ux.md` 2.1.1의 닫기 확인). `initial`은 상자가 뜰 때 포커스가 있는 답이고
+  `cancel`은 `escape`가 고르는 답이다. `tab`, `shift-tab`, `left`, `right`는 답 사이를 옮기고 상자를
+  떠나지 않는다. `tab`과 `right`는 끝 답에서 첫 답으로, `shift-tab`과 `left`는 첫 답에서 끝 답으로
+  돈다(주도 세션의 답). `enter`와 `space`는 포커스가 있는 답을 고른다(`ModalChosen { index }`).
+  상자 밖을 누르면 아무것도 고르지 않는다. 참고서 §9.4는 확인 창이 있다는 것만 적는다.
+- **겹침 층.** `overlay_layer(style, content, on_outside_press)`는 호스트가 `relative` 뿌리의 마지막
+  자식으로 두는 창 크기의 층이다. 그 아래 내용의 포인터 사건을 모두 받으므로(occlusion) 상자 밖
+  누르기가 아래에 닿지 않는다. 상자 밖의 누르기는 어느 단추든 한 번마다 `on_outside_press`를 한 번
+  부른다(결정 B4. gpui의 `on_mouse_down_out`이고 키트의 메뉴가 닫히는 길과 같다). 상자 안의
+  누르기는 부르지 않는다. 그 누르기가 무엇을 뜻하는지는 호스트가 정한다(닫기 확인은 아무것도 하지
+  않는 닫힘을 주고 팔레트는 닫는다, `hbs_shell.md` 46.6). 이 닫힘은 층의 사건 처리 안에서 도는
+  동기 닫힘이다: 부품의 갱신 안이 아니므로 호스트 엔티티를 갱신해도 된다(`cx.listener`). 내용은 위
+  가운데의 상자 하나에 들어간다: 층의 위에서 2rem 아래, 바탕
+  `elevated_surface.background`, 1 DIP `border` 선(자리는 우리가 정함). 층은 호스트의 평범한
+  자식이므로, 포커스가 그 안에 있어도 호스트의 뿌리 수준 키 묶음에 닿는다. 어떤 모달도 "안전
+  상태로"의 키를 삼키지 못한다는 `ux.md` 2.2절의 요구가 이것으로 선다.
+- **호스트의 의무.** 층을 보이고 숨기고, 상자에 포커스를 두고, `ModalChosen`에 답하고, 숨긴 뒤
+  포커스를 있던 곳으로 돌린다(`restore_hidden_focus`). 모달은 스스로 닫히지 않는다.
+- **Zed와 다른 점.** Zed의 기본 확인은 시스템 대화상자다(참고서 §9.4 `use_system_prompts`).
+  hbstudio는 앱이 그린다. 시스템 대화상자는 창의 키 처리를 막기 때문이다(`ux.md` 2.1.1, 2.2).
+  답의 문구, 차례, 기본 답은 호출자가 정한다. 닫기 확인의 것은 `hbs_shell.md`에 있다.
+- **이 단계에 없는 것:** 글이 아닌 내용(4단계 무장 대화상자의 목록 같은 것). 그 단계의 계약이
+  더한다.
+- 기록(`frame()`)은 상자의 경계, 답마다의 경계, 포커스가 있는 답의 번호다.
+
+### 46.20 탭 막대의 넓힘 (`tabs`)
+
+```rust
+pub struct TabItem { pub label: SharedString, pub tooltip: Option<SharedString>, pub dirty: bool, pub closable: bool }
+impl TabItem { pub fn new(label: impl Into<SharedString>) -> TabItem; }          // 저장 안 됨 아님, 닫을 수 없음, 툴팁 없음
+pub enum TabSelectCause { Pointer, Keyboard, Paging, Program }                   // + Copy
+pub struct TabSelected { pub index: usize, pub cause: TabSelectCause }           // + Copy. cause가 새 필드
+pub struct TabCloseRequested { pub index: usize }
+pub struct TabFrame { pub index: usize, pub bounds: Bounds<Pixels>, pub selected: bool,
+    pub dirty_mark: Option<Bounds<Pixels>>, pub close_mark: Option<Bounds<Pixels>> }      // Some = 그 프레임에 그림
+pub struct TabStripFrame { pub tabs: Vec<TabFrame>, pub dirty_before: bool, pub dirty_after: bool }   // + Default
+pub enum TabItemError { EmptyLabel { index: usize }, NotInThisStage }           // + Copy, Display, Error
+pub const TAB_DIRTY_TOOLTIP: &str = "저장 안 됨";
+pub const TAB_CLOSE_TOOLTIP: &str = "닫기";
+impl EventEmitter<TabCloseRequested> for TabBar {}
+impl TabBar {
+    pub fn items(&self) -> &[TabItem];
+    pub fn frame(&self) -> TabStripFrame;
+    pub fn set_selected(&mut self, index: usize, cx: &mut Context<Self>) -> Result<(), TabIndexError>;
+    pub fn set_items(&mut self, items: Vec<TabItem>, window: &mut Window, cx: &mut Context<Self>) -> Result<(), TabItemError>;
+}
+```
+
+- **계약 3과의 관계.** `TabBar::new`와 `set_tabs`는 서명이 그대로다. 그 이름들은 저장 안 됨도 닫을
+  수도 없는 항목이 되고 지금처럼 그려진다. 선택, 넘김, 키, 포커스는 아래 표의 `Paging` 줄 말고는
+  계약 3과 같다. 그 줄은 계약 3의 동작을 일부러 바꾼다(주도 세션의 결정 B1). `TabSelected`에는
+  필드 `cause`가 새로 있다. 그 값을 만드는 호출자는 까닭을 준다.
+- **선택의 까닭.** 호스트는 선택이 왜 바뀌었는지 알아야 한다. 포인터로 누른 것만 내용으로
+  포커스를 옮겨야 하기 때문이다.
+
+  | 까닭 | 언제 | 포커스 |
+  |---|---|---|
+  | `Pointer` | 탭을 누름 | 막대 |
+  | `Keyboard` | 막대에서 `left`, `right`, `home`, `end` | 막대 |
+  | `Paging` | 넘김 컨트롤을 누르거나 그 키 | 그 넘김 컨트롤에 남는다. 그래서 `enter`가 이어서 넘긴다. 계약 3에서는 막대로 갔고, 이 계약이 그 동작을 바꾼다(결정 B1) |
+  | `Program` | `select` | 막대(계약 3과 같다) |
+
+  `set_selected(index)`는 포커스를 가져가지 않고 사건도 없이 선택을 바꾼다. 호스트가 스스로
+  활성으로 만든 것에 막대를 맞출 때 쓴다. 범위 밖이면 `TabIndexError`다.
+- **항목과 두 표시** (`set_items`). 항목은 툴팁, 저장 안 됨, 닫을 수 있음을 가질 수 있다. 비었거나
+  공백뿐인 이름이 있으면 묶음 전체를 거절한다(`EmptyLabel`). 선택과 포커스는 `set_tabs`의 규칙을
+  따른다. 탭에는 자리가 둘 있고 언제나 잡혀 있다. 그래서 표시가 나타나고 사라져도 탭의 폭이 바뀌지
+  않는다.
+  - 제목의 왼쪽: 저장 안 된 표시. 키트가 `icon` 토큰으로 그리는 채운 동그라미이고 아이콘 파일이
+    아니다(`Icon::ALL`은 20개 그대로다). 항목이 저장 안 됨인 동안 언제나 보인다. 선택되어 있어도,
+    포인터가 탭 위에 있어도 보인다.
+  - 제목의 오른쪽: 닫기 표시(참고서 §9.2 `tabs.close_position` `right`). 닫을 수 있는 탭 위에 포인터가
+    있을 때 보인다(참고서 §9.2 `tabs.show_close_button` `hover`). 누르면 `TabCloseRequested { index }`를
+    보내고 선택하지 않는다. 막대는 스스로 아무것도 지우지 않는다.
+- **툴팁은 탭마다 하나다.** 첫 줄은 `TabItem::tooltip`이고, 없으면 이름 전체다. 저장 안 된 항목에는
+  `저장 안 됨` 줄이 더 붙는다. 포인터가 닫기 표시 위에 있으면 툴팁은 `닫기`다. 그런 탭의 이름은 자기
+  툴팁을 따로 보이지 않는다.
+- **다른 쪽의 저장 안 된 탭.** 저장 안 된 항목이 보이는 쪽의 앞이나 뒤에 있으면 그쪽의 넘김 컨트롤이
+  같은 표시를 달고 그 툴팁에 같은 줄이 붙는다(`dirty_before`, `dirty_after`). 이것은 항목이나 쪽이 바뀔
+  때 준비한 저장 안 된 번호로 정하고, 프레임마다 항목 전부를 훑지 않는다.
+- **상태 라벨 규칙의 예외**(`ux.md` 3절, ADR 0025). 예외: 탭 띠에서 `저장 안 됨`은 표시만 늘 보이고
+  낱말은 그 탭의 툴팁에 있다. 그 대신 낱말은 활성 문서의 상태 표시줄 항목에 늘 보인다. 이 항목은
+  [요구]이고 앱이 처음 뜨는 2단계의 조립에 들어간다. 키트의 툴팁은 포인터를 올렸을 때만 보이므로
+  (앞 절) 그 항목이 낱말이 늘 보이는 자리다. 이 예외는 탭 막대에만 있다. 그 밖의 상태 표시는 앞 절의
+  `StatusLabel`처럼 아이콘과 문구를 함께 갖는다.
+- **닫기 키는 키트에 없다.** 탭을 닫는 키를 주는 것은 호스트의 의무다. 셸은 `ctrl-w`와 `ctrl-f4`를
+  묶고(`hbs_shell.md`), 견본의 탭 쪽은 자기 키를 묶는다.
+- 계약 3에서 그대로이고 이제 문서에도 해당하는 것: 넘김 컨트롤은 그것이 보이는 쪽의 첫 탭을
+  선택한다. 다른 쪽을 보는 일이 다른 문서를 활성으로 만드는 것이 맞는지는 소유자 화면 확인표에 있다
+  (`ux.md` 2.1.1, 12절).
+- 기록(`frame()`)은 그린 탭만 담는다: 탭마다 번호, 경계, 선택, 그 프레임에 그린 두 표시의 경계.
+  그래서 시험은 색에 기대지 않고 표시를 본다.
+- **Zed의 본보기와 차이.** 본보기는 참고서 §9의 탭 막대다. 닫기 표시의 자리와 보이는 때(§9.2)와 탭
+  막대의 색(§9.8, `ux.md` 9절)을 따른다. 저장 안 된 표시의 모양(§9.4: 확인하지 못함)과 긴 띠의 쪽 넘김
+  (§9.8: 확인하지 못함)은 우리가 정했다. 탭의 메뉴, 탭 막대의 이력·새 문서·분할·확대 단추, 끌어서 순서
+  바꾸기, 고정, preview 탭의 기울임꼴, 지워진 파일의 취소선은 없다(`ux.md` 2.1.1). 문서 탭의 키와 그
+  차이(가져오지 않는 다른 이름으로 저장 `ctrl-shift-s`, 모두 저장 `ctrl-k s`, 정리하지 않고 저장
+  `ctrl-k ctrl-shift-s`, 창 닫기 `ctrl-shift-w`, 끝내기 `ctrl-q`, 파일 찾기의 둘째 키 `ctrl-e` 같은 것)는
+  셸의 것이고 `hbs_shell.md`와 `ux.md` 2.1.1절에 있다.
+
+### 46.21 fixture, 시험 대상, 견본
+
+**기능 `fixtures`.** `crates/hbs_ui/src/fixtures/`의 손으로 만든 시험 값이다. 기본 기능이 아니고
+보통의 의존이 켜지 않는다. 이 값을 이름으로 부를 수 있는 곳은 크레이트의 `tests\` 아래와
+`src\fixtures\` 안뿐이다(gate가 본다, `tools/README.md`의 "Fixture paths"). 제품 코드, 소스 안의
+시험 모듈, 견본은 부르지 않는다. 기대값은 모두 이 문서와 `ux.md`의 규칙에서 손으로 썼고 시험 대상
+코드가 만든 것이 아니다.
+
+| 모듈 | 담은 것 |
+|---|---|
+| `fixtures::text` | `PlainText`: `(내용, 줄바꿈)` 쌍과 BOM 여부로 만드는 `EditorSource`. `hbs_text`의 줄 규칙을 어기는 쌍이면 만들 때 panic한다. `split_lines`: fixture의 줄 나누기(LF와 CRLF가 줄바꿈, 홀로 있는 CR은 내용, BOM은 따로). `RecordingHost`: `PlainText` 위의 `EditorHost`. 부른 것을 모두 기록하고(`HostCall`), 요청을 바이트 바꾸기로 적용하고, 되돌리기를 위해 이전 글을 지키고, `continues`를 따르고, `refuse_next` 뒤의 한 번을 거부한다. `valid_offset`, `changed_range`, `BOM` |
+| `fixtures` | `Evidence`: 세 키 표(`keys`의 둘, `picker`의 하나)가 함께 쓰는 근거 타입 하나(결정 C1). `Zed { action, context }`(`context: None`은 참고서 표의 `없음` 칸) 또는 `Ours` |
+| `fixtures::cases` | `editor_cases()`: 46.7~46.11의 규칙을 바이트로 적은 사례(`EditorCase`와 `Step`, 되풀이 방법은 모듈 문서). 주인의 호출(`SetSource`, `SetSelection`, `Answer`, `OwnerEdit`)은 단계마다 기대하는 돌려받는 값을 적는다. 묶음: 이동과 선택, 친 글자(`Err`로 끝난 호출 뒤의 묶음 포함), 빈 선택의 `tab`, 줄바꿈, 지우기, 낱말 지우기, 들여쓰기와 내어쓰기, 주석(넣는 자리의 캐럿 포함), 줄 옮기기(닿지 않은 줄의 시작에서 끝나는 선택 포함), 줄 복제, 클립보드, 되돌리기, IME, 포인터(두 번 누르기 포함), 밖에서 온 글(맞지 않는 `Replaced` 쌍 포함), 주인의 편집(거부, 낡은 세대, 위치 오류), 찾기(두 번째 답 포함). `utf16_reject_cases()`: 한 줄 입력과 편집기가 같은 `InputError`로 거부하고 아무것도 바꾸지 않을 UTF-16 범위 |
+| `fixtures::keys` | `expected_editor_keymap()`, `expected_find_bar_keymap()`: 46.6의 두 표를 줄마다 근거와 함께. `expected_editor_strings()`: 46.11의 문구 |
+| `fixtures::picker` | `expected_picker_keymap()`: 46.16의 키 표를 근거와 함께. `match_cases()`, `order_cases()`: 맞추기와 순서의 사례(라틴 문자, 한글, 대소문자, 빈칸이 든 검색어, 맞지 않음, 빈 검색어, 바이트로 세면 차례가 바뀌는 사례) |
+| `fixtures::rows` | `tree_rows_valid()`, `tree_rows_invalid()`, `table_columns_valid()`, `table_columns_invalid()`, `modal_specs_invalid()`: 올바른 묶음과, 규칙 하나씩을 어기고 기대 오류를 단 묶음. `tab_items()`: 저장 안 된 탭과 닫을 수 있는 탭이 여러 쪽에 걸친 열두 탭. `expected_kit_strings()`: 탭 막대와 고르기 목록의 문구 |
+
+**통합 시험 대상.** 크레이트의 통합 시험 대상은 `tests/hbs_ui.rs` 하나다. 기능 없이 빌드하면
+`compile_error!`로 멈추므로 `--all-features`로 돌린다. 모듈은 `mod.rs`가 있는 폴더다.
+
+| 모듈 | 내용 | 쓰는 쪽 |
+|---|---|---|
+| `support` | 공개 표면만 쓰는 창 없는 시험 수단 `Harness`(그리기, 키, IME 호출, 누르기·두 번 누르기·끌기·휠, 클립보드, 크기, 글꼴, 테마, 비활성화, 포커스, 사건 기록, 바깥 동작 수, 명세 문서의 표 읽기)와 그 시험 | 계약 46 |
+| `surface` | 동작하는 함수마다 시험 하나(`surface/editor.rs`, `surface/kit.rs`) | 계약 46 |
+| `fixture` | fixture의 성질마다 시험 하나와 키 표의 두 시험(`fixture/editor.rs`, `fixture/kit.rs`) | 계약 46 |
+| `editor`, `picker`, `table`, `tree`, `modal`, `tabs` | 부품마다의 시험. 골격에서는 "이 단계에 없음"을 확인한다 | 구현 꾸러미가 바꾼다 |
+
+수단은 공개 표면만 쓰므로 2단계의 뷰 크레이트가 같은 모양을 옮겨 쓸 수 있다. 창을 열지 않고, 실제
+클립보드를 읽지 않고, OS 입력을 합성하지 않는다. 소스 안의 기존 시험 모듈은 그대로이고 fixture를
+쓰지 않는다.
+
+**견본.** `crates/hbs_ui/examples/gallery/`의 폴더 예제다. `main.rs` 위의 쪽 막대(키트의 `TabBar`)가
+한 번에 한 쪽을 고른다. 쪽 `기본`은 계약 3의 견본 그대로이고, 나머지 여섯 쪽은 항목 파일 하나씩이다:
+`문서 편집기`(`editor.rs`), `고르기 목록`(`picker.rs`), `표`(`table.rs`), `트리`(`tree.rs`),
+`확인 창`(`modal.rs`), `탭`(`tabs.rs`).
+
+- 항목 파일의 접점은 고정이다: `pub(crate) const TITLE: &str`와
+  `pub(crate) fn build(appearance: Entity<UiAppearance>, tab_base: isize, window: &mut Window, cx: &mut App) -> AnyView`.
+  `main.rs`가 견본을 만들 때 여섯 `build`를 모두 부르고, 항목마다 `tab_base`에서 시작하는 순번 100개를
+  준다. 구현 꾸러미는 자기 항목 파일의 본문만 채운다.
+- 모든 쪽을 글꼴 12, 16, 24와 두 테마에서 그리는 시험은 `main.rs`에 있다. 항목의 사건 시험은 그 항목
+  파일의 `#[cfg(test)]` 모듈에 둔다. 견본은 fixture를 부르지 않고 자기 글과 이름을 갖는다. 이름과
+  개수는 모두 지어낸 것이다.
+- 견본의 키 `ctrl-alt-p`(문맥 `GalleryPage`)는 쪽 안 어디에서든 포커스를 쪽 막대로 돌린다. `tab`이
+  편집기 안에 머물므로 편집기를 쓰는 쪽은 나가는 키를 준다(46.13). 이 키는 견본의 것이고 키트, 셸,
+  `ux.md`의 키 표에 없다.
+- 견본은 빌드되고 창 없는 시험이 돈다. 여는 것은 소유자뿐이다(소유자 화면 확인표).
+
+### 46.22 접점 4.3 보장과 대조
+
+| `interfaces.md` 4.3의 보장 | 계약 46의 대응 |
+|---|---|
+| 하나의 텍스트 편집 핵과 IME | 편집기는 같은 `InputBuffer`, 조합 이전, 키 보호를 쓴다(46.10). 고르기 목록과 찾기 막대는 키트의 `TextInput`이다. 조합 중에는 부품의 키가 반응하지 않는다 |
+| 키보드 조작과 보이는 포커스 | 키 표(46.6, 46.16), 표·트리·모달의 키, 찾기 막대의 단추마다 키, Tab의 예외와 나가는 키의 의무 |
+| 보이는 항목 수에 비례하는 목록 | 편집기의 보이는 줄, 고르기 목록·표·트리의 가상 행, 기록의 만든 수. 탭의 저장 안 된 번호는 바뀔 때 준비한다 |
+| 색·치수 토큰, 색만으로 구분하지 않음 | `ux.md` 9절의 토큰. 일치 범위의 굵기, 선택과 표시의 기록. 탭의 저장 안 된 표시는 이름 붙은 예외다(46.20) |
+| 입력 처리의 키트 집중 | 원시 키와 IME 처리는 부품 안에 있다. 앱 바인딩을 더하지 않는다 |
+| 다른 패키지와 무관한 일반 부품 | 편집기는 `hbs_text`의 타입을 모르고 `EditorSource`와 `EditorHost`로 받는다. 부품은 도메인(테스트, 역할, 명령, 문서, 파일)을 모른다 |
+
+### 46.23 계획의 글자보다 더 정한 것과 주도 세션의 답
+
+주도 세션이 2026-11-20에 두 번 답했다: 꾸러미 S1-CG의 결정 5절(행 0~2의 요청 A1~A4, B1~B5,
+C1, 46.23)과 6절(행 3 보완의 요청 1과 2). 답이 정한 규칙은 위의 절들에 들어 있고, 모두
+[출발점]이다.
+
+**이 문서가 골격에 맞춰 적은 것: 넷 모두 받아들여졌다.**
+
+1. 탭 막대의 넘김 컨트롤로 바뀐 선택에서 포커스가 그 컨트롤에 남는다(46.20, 결정 B1). 이것은
+   계약 3의 동작을 바꾼다. 계약 3에서는 막대로 갔다. 계획의 셸 절(포커스 표)이 같은 것을 적는다.
+2. `EditorOptions::new`는 공백이나 제어 문자가 든 주석 글머리도 거절한다(46.3).
+3. 이름과 제목의 "비었음"에 공백뿐인 글이 든다(표의 제목, 트리의 이름, 모달의 글, 탭의 이름).
+4. 계획에 없던 표면: `EditorSource::is_empty`(주어진 함수), `find_count_text`,
+   `FIND_LOWER_BOUND_SUFFIX`, `PICKER_SEARCHING`.
+
+**정하지 않았던 여섯과 그 답.**
+
+1. 찾기의 답과 위치 인자의 오류 갈래: 답의 나쁜 범위는 `InvalidMatch { index }`, 차례·겹침은
+   `Overlap`, 개수는 `TooManyMatches`다. 그 밖의 위치 인자는 `PositionOutOfRange`다(46.3, 46.9,
+   46.11. 결정 A1.9).
+2. 주인이 거부한 주인의 `edit`: 글과 선택은 그대로이고, 위젯은 `Rejected(Refused)`를 보내고,
+   `edit`는 거부를 오류가 아니라 값 `Ok(false)`로 돌려준다(46.9. 결정 A1.8).
+3. 고르기 목록·표·트리의 행 높이와 여백: 키트 목록의 행 높이와 "치수와 글자" 절의 간격이다
+   (46.16~46.18).
+4. 표의 포인터: 누르면 고르고, 두 번 누르거나 `enter`가 활성으로 하고, 휠은 키트 목록처럼
+   넘긴다(46.17).
+5. 모달의 `tab`과 화살표는 끝 답에서 첫 답으로, 첫 답에서 끝 답으로 돈다(46.19).
+6. 빈 선택의 `Tab`은 `Typing` 요청이고 친 글자의 묶음을 잇는다(46.7. 결정 A1.1).
+
+**그 밖에 답이 정한 것과 그 자리.** 줄 옮기기의 편집 하나(A1.2, 46.7), 두 번 누르기·다음과 이전
+일치·모두 고르기의 앞 방향 선택(A1.3, 46.7, 46.8, 46.11), 선택이 있을 때의 `left`와 `right`(A1.4),
+첫 줄의 `up`·마지막 줄의 `down`·한 쪽의 줄 수(A1.5), 바꿀 것이 없으면 요청이 없음(A1.6), 빈 줄(A1.7,
+46.5), 편집 지점의 선택 끝(A1.10), 줄을 넘지 않는 낱말 지우기(A1.11), `ctrl-h`의 검색어 채우기
+(A1.12), 빈 검색어의 상태(A1.13), 고르기 목록의 자리 문구 인자(B2, 46.16), 순서의 scalar 셈(B3,
+46.16), 겹침 층의 바깥 누르기 알림(B4, 46.19), NOTICE의 `src/modal.rs` 줄(B5), 근거 타입 하나(C1,
+46.21).
+
+**이 문서가 답에서 읽어 낸 것: 일곱 모두 받아들여졌다.** 행 3 보완이 확인을 청한 읽기 열하나에
+들고, 주도 세션이 적힌 대로 받아들였다(결정 6절, 요청 1).
+
+1. `Err`를 돌려주는 호출은 아무것도 바꾸지 않고 `Rejected`도 보내지 않는다. `Rejected`는 거부된
+   입력의 것이다(46.3). 한 줄 입력과 다르다.
+2. 주인의 거부를 값으로 알리는 것은 주인의 코드가 부르는 `edit`뿐이다(`Ok(false)`와
+   `Rejected(Refused)`). `perform`과 `commit_composition`은 입력의 길이라 `Result<(), _>`이고,
+   주인이 거부하면 `Rejected(Refused)`로만 알린다(46.9).
+3. `PositionOutOfRange`는 46.5의 캐럿 자리를 어긴 위치 전부(BOM의 앞이나 안, CRLF의 두 바이트
+   사이 포함)다. 찾기 답의 뒤집힌 범위는 `Range::is_empty`이므로 `InvalidMatch`다. 끝이 시작보다
+   앞인 주인 편집의 범위는 차례가 어긋난 것으로 보아 `Overlap`이다. `set_source`의 맞지 않는 쌍은
+   계획대로 `Input(InvalidRange)`다.
+4. 늦은 찾기 답은 검사하지 않고 `Ok(false)`다. 그 범위는 위젯이 이제 쥐지 않은 글의 것이다.
+5. 편집이 없는 `edit`(빈 `edits`)는 아무것도 보내지 않고 `Ok(true)`다(A1.6).
+6. A1.5의 "마지막 줄"은 끝 줄이 있으면 끝 줄이다. 끝 줄은 닿은 줄이 아니므로 캐럿이 끝 줄에
+   있으면 줄 옮기기는 아무 일도 하지 않는다.
+7. 겹침 층의 바깥 누르기는 어느 마우스 단추든 알린다. 키트 메뉴의 바깥 누르기와 같다.
+
+같은 열하나에 든 나머지 읽기도 받아들여졌고 이 문서의 자리에 그대로 있다: 간격 토큰과 행 높이
+(46.16~46.18, `UiMetrics::padding`, `space`, `row_height`), 겹침 층의 `on_outside_press`의 모양
+(46.19), 사례의 `Step` 모양(46.21, 모듈 문서), 내어쓰기가 빈칸뿐인 줄도 깎는 것(46.7). 셸의 이유
+값 타입 `OneLine`은 `hbs_shell.md` 46.15에 있다.
+
+**정하지 않았던 여섯과 그 답**(결정 6절, 요청 2). 문서 편집기의 다섯은 아래와 같고, 여섯째(탭 툴팁의
+첫 줄)는 셸의 것이다(`hbs_shell.md` 46.3).
+
+1. 빈 선택(캐럿 하나)이 `ToggleComment`의 넣는 자리에 있으면 캐럿은 넣은 글의 뒤로, 그 줄의 내용과
+   함께 간다. A1.10은 비지 않은 선택의 것이다(46.7 "편집 뒤의 선택", 사례 넷).
+2. `reveal`의 뒤집힌 범위는 오류이고 아무것도 넘기지 않는다. 빈 범위는 그 캐럿 자리를 드러낸다.
+   갈래는 이 문서가 골랐다: `Input(InvalidRange)`. 두 끝을 먼저 본다(46.3, 46.9). 사례가 없다:
+   `reveal`은 바이트가 아니라 스크롤을 바꾸고, 사례의 `Step`에 그 호출이 없다.
+3. 이미 답한 요청에 온 두 번째 답은 늦은 답처럼 `Ok(false)`이고 아무것도 바꾸지 않는다(46.11,
+   사례 넷).
+4. 줄 옮기기에서 닿지 않은 줄의 내용 시작에서 끝나는 선택의 끝은 덩어리를 따라간다: 옮긴 뒤 덩어리
+   바로 다음 줄의 시작에 놓인다. 선택은 옮긴 줄에 대해 모양을 지킨다(46.7 "줄 옮기기의 선택",
+   사례 다섯).
+5. `Err`로 끝난 호출 뒤의 위젯은 그대로이고 친 글자의 묶음도 그렇다. 그 뒤에 친 글자는 묶음을
+   잇는다(46.3, 46.7, 사례 셋).
+
+**이 문서가 행 3의 답에서 읽어 낸 것.** 주도 세션의 확인이 필요하다.
+
+1. 답 b의 갈래 `Input(InvalidRange)`와 검사의 차례(두 끝의 `PositionOutOfRange`가 먼저). 그 오류의
+   글("입력 범위가 뒤집혔거나 값 밖에 있습니다")이 뒤집힌 범위를 말하고, `set_source`의 맞지 않는
+   바이트 쌍이 이미 이 갈래다. `PositionOutOfRange`의 글은 자리를 말하고 `Overlap`의 글은 편집
+   범위를 말한다.
+2. 답 c의 "이미 답한 요청"은 `Ok(true)`를 돌려준 답이 있는 요청으로 읽었다. 그 답이
+   `complete: false`였어도 그렇다. 그래서 한 요청의 답을 나눠 보낼 수 없다. `Err`로 거부된 답은
+   받은 답이 아니다(답 e, 46.3). 사례 둘이 이 읽기를 적는다.
+3. 답 e의 "`Err`로 끝난 호출"에는 주인의 `edit`, `set_selection`, `set_source`, `reveal`,
+   `set_find_matches`, `perform`이 모두 든다. 사례는 `edit`(위치 오류와 낡은 세대)와
+   `set_selection`이다. 거부된 `set_source` 뒤의 사례는 없다: 사례의 주인은 거부된 뒤에도 새 글을
+   쥐므로(`fixtures::cases`의 `Step::SetSource`) 친 글자의 요청이 위젯의 글과 주인의 글에서
+   다르게 읽힌다.
+
+**사례로 적지 않은 것.** 한 쪽 이동(`pageup`, `pagedown`)은 보이는 줄 수가 창과 글꼴에 기대므로
+바이트 사례가 아니라 S1-G1a의 그리기 기록 시험이 본다. A2의 조합 사례(입력 사이의 조합 넘김,
+후보 경계, 바깥 동작 수, 두 입력에 대한 `utf16_reject_cases`의 표 시험, `TooManyMatches`와 늦은 답의
+`Ok(false)`)도 S1-G1a의 `tests/editor`가 본다.
