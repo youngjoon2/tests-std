@@ -149,3 +149,50 @@ fn a_notification_and_a_response_get_no_answer_and_change_nothing() {
     assert_eq!(stderr.lines().count(), 2, "one line for each: {stderr}");
     assert!(finished.unexpected().is_empty());
 }
+
+/// The stderr text, which must be exactly `count` lines: that many line feeds, the last at the
+/// end, and no carriage return.
+fn stderr_lines(stderr: &[u8], count: usize) -> String {
+    let text = String::from_utf8(stderr.to_vec()).unwrap();
+    assert_eq!(text.matches('\n').count(), count, "{text:?}");
+    assert!(text.ends_with('\n'), "{text:?}");
+    assert!(!text.contains('\r'), "{text:?}");
+    text
+}
+
+/// A received text with line breaks stays on the one stderr line of its event (sections 20
+/// and 24): a line that is not a message with a carriage return in it, and a notification
+/// whose method holds a carriage return and a line feed. Each line break is written as its
+/// control picture (U+240D, U+240A; the host's notation) and the text is all there. The slip:
+/// writing the received text as it is, so that one event leaves more than one line.
+#[test]
+fn a_received_text_with_line_breaks_stays_on_the_one_stderr_line_of_its_event() {
+    if supervised(
+        "ends::a_received_text_with_line_breaks_stays_on_the_one_stderr_line_of_its_event",
+    ) {
+        return;
+    }
+    let case = case_folder();
+    let args = store(&case.join("inputs"), &board_a());
+    let all = exchanges("pass", transcript("pass"));
+    // `hbs_rpc` writes no such line, so it goes on stdin as bytes.
+    let mut stdin = b"not a\rmessage\n".to_vec();
+    stdin.extend_from_slice(&request_lines(&all[..1]));
+    let run = run_bounded(program(), &args, &case, &stdin, PROGRAM);
+    assert_eq!(run.exit_code, Some(0));
+    assert_eq!(masked_lines(&run.stdout), reply_lines(&all[..1]));
+    let stderr = stderr_lines(&run.stderr, 1);
+    assert!(stderr.contains("not a\u{240D}message"), "{stderr:?}");
+
+    let folder = case.join("notification");
+    std::fs::create_dir(&folder).unwrap();
+    let mut simulator = Simulator::on(&folder, &board_a());
+    simulator.notify("a\r\nb", None);
+    // The answer to a request after it: the notification has been taken.
+    let opened: DeviceOpened = result(&simulator.send(Method::DeviceOpen, &opening("main")));
+    assert_eq!(opened.device, "d1");
+    let finished = simulator.finish();
+    assert_eq!(finished.code, Some(0));
+    let stderr = stderr_lines(&finished.stderr(), 1);
+    assert!(stderr.contains("a\u{240D}\u{240A}b"), "{stderr:?}");
+}
