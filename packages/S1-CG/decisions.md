@@ -120,3 +120,11 @@ These are final for stage 1. Where `hbs_ui.md` 46.23 or `hbs_shell.md` 46.15 sti
 - 3: noted (those ids live in `quality-rules.md`).
 - 4: the lead updates `interfaces.md` and the dependency ledger at the merge.
 - 5: the pointers to "contract 46" become pointers to `hbs_ui.md` and `hbs_shell.md` in the lead's document package; nothing changes in behaviour.
+
+## 9. Answers to the requests of S1-G1b (2026-11-20)
+
+- The nine readings of the report ("계약과 다른 점" 1 to 9) are accepted: the picker's `hint` is checked for line breaks with the other texts; a batch is checked before it is tested for lateness; a disabled picker takes no key and no press; a disabled item's reason is shown as given (the caller writes `쓸 수 없음(이유)`); table and tree `select` emit `Selected` on a change, a selection that disappears emits nothing, `set_row_count` is always `Ok(())`; the tree rules of item 6; frame records hold the border box; the modal choices of item 8 (a press on an answer chooses it, `focused` only while the box has focus, box width 24rem); no scroll bar on table and tree in stage 1, `pageup` and `pagedown` always taken.
+- Item 10 (looks that need a window) goes to the owner's screen checklist of stage 2.
+- Item 11 and the readings above go into `hbs_ui.md` in the lead's document package.
+- Request 1: the lead adds the reported NOTICE lines after S1-G1a is merged (S1-G1a owns `NOTICE.md`).
+- Request 3: the gallery's `Ctrl+W` on the tabs page (a key listener, gallery only) is accepted like `ctrl-alt-p`.
