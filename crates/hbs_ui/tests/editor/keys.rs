@@ -3,6 +3,10 @@
 //! while a find field has focus; keys outside the tables reach the application; the kit's
 //! protection keeps table keys from application bindings. The copy and evidence tests of
 //! plan G-3 are in `fixture::editor`.
+//
+// The windowless test pattern follows https://github.com/zed-industries/zed,
+// e8bc16acee5ae1937600d571d441c4b5d7b0d288, crates/gpui/src/{app/test_context.rs,window.rs}
+// (Apache-2.0), as `../support/mod.rs` does. See ../../NOTICE.md.
 
 use super::{Editor, lines};
 use crate::support::Recorder;

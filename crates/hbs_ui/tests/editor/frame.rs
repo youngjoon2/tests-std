@@ -1,14 +1,19 @@
 //! The frame record of the editor (plan 1.3, first cell; `hbs_ui.md` 46.12): only the rows of
 //! the viewport are made and painted, every rectangle lies in the text viewport, the gutter,
 //! the reveal margins, tab stops and control pictures, the horizontal extent, the last row at
-//! the top, painted matches only, fonts and themes, the kit scroll bars on both axes.
+//! the top, painted matches only, fonts and themes, the kit scroll bars on both axes, no frame
+//! asked for while the text viewport has no height.
 //!
 //! Expected geometry is computed from the rules and the test platform's glyph advance (0.6 of
 //! the font size for every glyph of one UTF-16 unit), not from the widget.
+//
+// The windowless test pattern follows https://github.com/zed-industries/zed,
+// e8bc16acee5ae1937600d571d441c4b5d7b0d288, crates/gpui/src/{app/test_context.rs,window.rs}
+// (Apache-2.0), as `../support/mod.rs` does. See ../../NOTICE.md.
 
 use super::{Editor, lines};
 use crate::support::WINDOW;
-use gpui::{Bounds, Hsla, Modifiers, MouseButton, Pixels, TestAppContext, Window, point, px};
+use gpui::{Bounds, Hsla, Modifiers, MouseButton, Pixels, TestAppContext, Window, point, px, size};
 use hbs_ui::{
     editor::{
         EDITOR_HSCROLL_MARGIN_COLUMNS, EDITOR_SCROLL_MARGIN_ROWS, EDITOR_TAB_COLUMNS, EditorAction,
@@ -17,7 +22,7 @@ use hbs_ui::{
     fixtures::text::PlainText,
     theme::{ThemeMode, Token},
 };
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
 /// The content font of the default appearance.
 const FONT: f32 = 15.;
@@ -571,4 +576,104 @@ fn the_find_bar_takes_its_place_above_the_text_and_matches_have_their_tokens(
         ));
         assert!(painted(window, second, color(Token::SearchMatchBackground)));
     });
+}
+
+/// A text viewport of zero height paints nothing and asks for no frame (S1-R arch-2). The
+/// find bar with its replace row fills a window no taller than the bar, so the text, which
+/// takes the rest (`flex_1`, `min_h_0`), gets no height. Frames of that unchanged editor
+/// notify no observer of it and leave no next-frame callback. A new text is one change and is
+/// drawn without starting a run of frames; a taller window brings the rows back. Catches a
+/// prepaint that asks for another frame whenever the viewport is zero: the test platform then
+/// draws frame after frame inside one update, and the bound on notifications fails the test.
+#[gpui::test]
+fn a_viewport_of_zero_height_asks_for_no_frame_until_something_changes(cx: &mut TestAppContext) {
+    let mut editor = Editor::new(cx, lines(&["ab", "cd", "ef"]), &[]);
+    editor
+        .harness
+        .update(|widget, window, cx| widget.perform(EditorAction::OpenReplace, window, cx))
+        .unwrap();
+    editor.harness.draw();
+    let shown = frame(&mut editor);
+    let bar = shown.find_bar.unwrap();
+    assert_eq!(shown.rows.len(), 3);
+    let active = editor
+        .harness
+        .style()
+        .theme
+        .color(Token::EditorActiveLineBackground);
+    let text_painted = |editor: &mut Editor| {
+        editor.harness.cx.update(|window, _| {
+            window
+                .painted_quads()
+                .iter()
+                .any(|quad| quad.background == active.into())
+        })
+    };
+    assert!(text_painted(&mut editor));
+
+    // The test platform draws a dirty window as soon as the effects run out, so a frame that
+    // asks for the next one would loop inside one update; the bound turns that into a failure.
+    // One change notifies a few times.
+    const NOTIFICATIONS_MAX: usize = 64;
+    let notified = Rc::new(Cell::new(0_usize));
+    let count = notified.clone();
+    let part = editor.harness.part.clone();
+    let _watch = editor.harness.cx.update(|_, cx| {
+        cx.observe(&part, move |_, _| {
+            count.set(count.get() + 1);
+            assert!(
+                count.get() <= NOTIFICATIONS_MAX,
+                "the editor asked for frame after frame"
+            );
+        })
+    });
+    // Runs what earlier frames left for the next one, then draws two frames of the unchanged
+    // editor and returns the notifications of the editor and the next-frame callbacks since.
+    let idle = |editor: &mut Editor| {
+        editor.settle();
+        notified.set(0);
+        editor.harness.draw();
+        editor.harness.draw();
+        let scheduled = editor
+            .harness
+            .cx
+            .update(|window, cx| window.simulate_next_frame(cx));
+        (notified.get(), scheduled)
+    };
+    editor
+        .harness
+        .cx
+        .simulate_resize(size(WINDOW.width, bar.bottom()));
+    editor.harness.draw();
+    assert_eq!(
+        editor.harness.bounds("editor-find-bar"),
+        Some(bar),
+        "the bar fills the window"
+    );
+    assert!(!text_painted(&mut editor), "the text has no height");
+    assert_eq!(idle(&mut editor), (0, 0), "idle frames ask for none");
+
+    // A new text is told; the frames after it ask for none.
+    let source = Rc::new(lines(&["gh", "ij"]));
+    notified.set(0);
+    editor
+        .harness
+        .update(|widget, window, cx| widget.set_source(source, SourceChange::Reset, window, cx))
+        .unwrap();
+    editor.harness.draw();
+    assert!(notified.get() > 0, "the change was told");
+    assert!(!text_painted(&mut editor), "the text has no height");
+    assert_eq!(idle(&mut editor), (0, 0), "idle frames ask for none");
+
+    // A taller window: the rows of the new text are painted.
+    editor.harness.cx.simulate_resize(WINDOW);
+    editor.harness.draw();
+    let shown = frame(&mut editor);
+    assert_eq!(shown.total_rows, 2);
+    assert_eq!(
+        shown.rows.iter().map(|row| row.row).collect::<Vec<_>>(),
+        [0, 1]
+    );
+    assert!(shown.text.unwrap().size.height > px(0.));
+    assert!(text_painted(&mut editor));
 }

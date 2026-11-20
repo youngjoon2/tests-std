@@ -151,7 +151,10 @@ fn wrap_line(line: &Rc<ShapedLine>, width: Pixels) -> Vec<VisualRow> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(
+    clippy::unwrap_used,
+    reason = "test assertions unwrap on purpose: a value that is not there fails the test"
+)]
 mod tests {
     use super::*;
     use crate::theme::{Theme, Token};

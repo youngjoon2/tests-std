@@ -1,6 +1,7 @@
 //! Saving (`hbs_workspace.md` 3.7 and 3.9): failed saves at each step keep the target's bytes,
-//! the dirty flag and the cause and leave no temporary file; a file changed on disk is not
-//! overwritten; a late save result does not clear a newer edit; only `save` writes.
+//! the dirty flag and the cause and leave no temporary file; a file changed on disk (another
+//! file, more bytes after the known ones, another last byte, fewer bytes) is not overwritten;
+//! a late save result does not clear a newer edit; only `save` writes.
 
 use std::ffi::OsString;
 use std::fs;
@@ -155,6 +156,65 @@ fn a_file_changed_on_disk_is_not_overwritten_and_a_missing_one_is_written(cx: &m
     assert_eq!(read(&path), after.text.as_bytes());
     assert!(!snapshot(&documents, id, cx).dirty);
     scratch.finish();
+}
+
+/// GD-14 for each way another program can leave the file other than the known bytes: the
+/// known bytes with more after them, the same length with another last byte, and a start of
+/// the known bytes. Each save ends in `ChangedOnDisk`, and the file keeps what the other
+/// program wrote. The first case fails a comparison that reads no more than the known
+/// length or looks only at the first known-length bytes; the second, one that compares
+/// lengths or stops before the last byte; the third, one that accepts a file the known bytes
+/// start with.
+#[gpui::test]
+fn a_file_appended_to_changed_in_place_or_cut_short_is_not_overwritten(cx: &mut TestAppContext) {
+    let mut appended = DOC_LF.to_vec();
+    appended.extend_from_slice(b"  main.off\n");
+    let mut replaced = DOC_LF.to_vec();
+    match replaced.last_mut() {
+        Some(last) if *last == b'\n' => *last = b'\r',
+        _ => panic!("DOC_LF ends with LF"),
+    }
+    let last_line = b"  expect main.voltage in 4.9V .. 5.1V\n";
+    let Some(shortened) = DOC_LF.strip_suffix(last_line.as_slice()) else {
+        panic!("DOC_LF ends with {last_line:?}");
+    };
+    let cases: [(&str, &[u8]); 3] = [
+        ("ws-appended", &appended),
+        ("ws-replaced", &replaced),
+        ("ws-shortened", shortened),
+    ];
+    for (prefix, on_disk) in cases {
+        let scratch = Scratch::new(prefix);
+        let path = scratch.write(&FILE_NAMES, DOC_LF);
+        let (documents, events) = documents(cx);
+        let id = open(&documents, &events, &path, cx);
+        let edited = edit(&documents, id, &[(0, 0, "# ")], EditMerge::NewStep, cx);
+        events.take();
+
+        if let Err(error) = fs::write(&path, on_disk) {
+            panic!("{error}");
+        }
+        let error = match save(&documents, &events, id, cx) {
+            DocumentEvent::SaveFailed { error, .. } => error,
+            other => panic!("{prefix}: the save did not fail: {other:?}"),
+        };
+        assert_eq!(error, SaveError::ChangedOnDisk, "{prefix}");
+        assert_eq!(read(&path), on_disk, "{prefix}: the file was written");
+        assert_eq!(
+            file_names(&folder(&path)),
+            [OsString::from(FILE_NAMES[1])],
+            "{prefix}"
+        );
+        let after = snapshot(&documents, id, cx);
+        assert!(after.dirty, "{prefix}");
+        assert_eq!(
+            (after.saving, after.save_error.clone()),
+            (None, Some(SaveError::ChangedOnDisk)),
+            "{prefix}"
+        );
+        assert_eq!(after.revision, edited.revision, "{prefix}");
+        scratch.finish();
+    }
 }
 
 /// 3.7, 7: a save records what it wrote. An edit made while the file was written keeps the
