@@ -1,7 +1,7 @@
 # BOARD
-updated: 2026-11-21 | main@54acab9 (origin과 같음) | 2단계: S2-N1, S2-N4a 병합. S2-C2, S2-N2, S2-N3(문서 수정), S2-N4b, S2-G3, S2-CGc1이 돈다
+updated: 2026-11-21 | main@33374b6 (origin과 같음) | 2단계: G 계약 넷과 N 계약 1부, 물결 1a의 셋(N1, N3, N4a), G 물결의 S2-G1 병합. 여섯이 돈다
 
-**지금.** 소유자가 절차를 가볍게 하고 3단계까지 먼저 완성하기로 정했다(ADR 0026). 1단계가 끝났다(f75f328). 2단계(언어 전체와 첫 실행 가능한 앱): N 계약 1부(S2-C1, 검토와 수정 회차 뒤)와 G 계약 S2-CGa, S2-CGa2, S2-CGb1이 병합되었다. 지금 N 계약 2부(S2-C2), N 물결 1a(S2-N4a 해석기, S2-N1 스키마), G 물결 1(S2-G1 편집기), G 계약 S2-CGc1(앱 크레이트 넷)이 돈다. 소유자가 할 일은 없다. 타입 집합(O1)은 S2-C2 행 d2에서 기본 다섯으로 굳는다.
+**지금.** 소유자가 절차를 가볍게 하고 3단계까지 먼저 완성하기로 정했다(ADR 0026). 1단계가 끝났다(f75f328). 2단계(언어 전체와 첫 실행 가능한 앱): G 계약 S2-CGa, S2-CGa2, S2-CGb1, S2-CGc1(앱 크레이트 넷이 들어옴)과 N 계약 1부(S2-C1), 물결 1a의 S2-N1, S2-N3, S2-N4a, G 물결 1의 S2-G1이 병합되었다. 지금 N 계약 2부(S2-C2), S2-N4b, S2-N2, G 물결 1의 S2-G3, S2-G2가 돈다. 소유자가 할 일은 없다. 타입 집합(O1)은 S2-C2 행 d2에서 기본 다섯으로 굳는다.
 
 **소유자 지시(2026-11-19 밤, 말 그대로).** "그대로 계속 진행해줘. 멈추지말고 구현까지 진행", "끝가지 진행", "완료될때까지 진행". 주도 세션은 묻지 않고 단계를 이어간다. 소유자에게 남기는 것은 문서가 소유자 몫으로 정한 것뿐이다.
 
@@ -50,12 +50,13 @@ updated: 2026-11-21 | main@54acab9 (origin과 같음) | 2단계: S2-N1, S2-N4a �
 | S2-G1b | 키트 계약 변경: 조합을 확정한 글의 완성 묻기(1단계 IME 시험 하나), 28절 문서 정리 | G | 지시 써 둠, G worktree가 비면 | |
 | S2-G3 | G 물결 1: `hbs_workspace` 1부의 본문 | G, g1 | running, base 5013299 | 병합, 그다음 S2-CGb2 |
 | S2-CGb1 | 계약 27 행 a: `hbs_workspace` 1부의 표면, 확인할 것 2, 5, 6, 9, 10 | G | merged(cb1d856) | 판정은 `S2-CG\decisions.md` 11절. 다음은 S2-G3(지시 써 둠, g1이 비면) |
-| S2-CGc1 | G 계약: 네 크레이트를 들임(`hbs_view_source` 1부, `hbs_view_explorer`, `hbs_view_settings`, `hbstudio` 1부), 확인할 것 1, 3. 행 1 → 2(뷰 셋 함께) → 3 | G, g2 | running, base 3fbfdea | 병합, 그다음 S2-G2 |
+| S2-CGc1 | G 계약: 네 크레이트를 들임(`hbs_view_source` 1부, `hbs_view_explorer`, `hbs_view_settings`, `hbstudio` 1부), 확인할 것 1, 3(OD-17 (a)) | G | merged(4452822) | 판정은 `S2-CG\decisions.md` 13절 |
+| S2-G2 | G 물결 1: `hbs_view_source` 1부(원문 뷰의 본문, 바이트 시험) | G, g2 | running, base 33374b6 | 병합, 그다음 S2-G4(지시 써 둠) |
 | S2-C2 | N 계약 2부: 행 d1 → d2 → d3 → e1 → e2 → f → g(계약 23, 24, 29b·c, 26, 30) | N, n1 | running, base f216108 | 행 g 뒤 별도 검토(`hbs_wire`), 병합 |
 | S2-N4a | 물결 1a: `hbs_script` 1부(문법 전체의 해석, 표지 없앰) | N | merged(54acab9) | 판정은 `S2-C\decisions.md` 16절 |
 | S2-N4b | 물결 1b: `hbs_script` 2부(소유, 편집, 빠른 수정, 표준 표기), `hbs_script.md` 정리 | N, n2 | running, base 54acab9 | 병합, 그다음 S2-N5(`hbs fmt`) |
 | S2-N1 | 물결 1a: `hbs_schema`(단위 표, 온도, `with_units`, `bounds`) | N | merged(61b3063, 수정 회차 포함) | 판정은 `S2-C\decisions.md` 14, 15절 |
-| S2-N3 | 물결 1a: `hbs_text` 줄 옮기기 | N, n3 | 보고 c17605f → 문서만의 수정 회차 running(결정 17절) | 병합 |
+| S2-N3 | 물결 1a: `hbs_text` 줄 옮기기 | N | merged(a43b296, 문서 수정 회차 포함) | 판정은 `S2-C\decisions.md` 17절 |
 | S2-N2 | 물결 1a: `hbs_rpc` 29a 본문 | N, n4 | running, base 54acab9 | 별도 검토, 병합 |
 
 후속 후보(2단계 입력, 결정 파일에 있음): 계약 50이 정할 것(abort의 안전화 차례, 명령줄 메시지의 한 줄 꼴, `sim.advance` 오류 답의 기록 낱말), 기록 길이의 상한(계약 25나 50), 안전 동사의 효과 검사(3단계 관문 앞), 계획이 DUT 역할의 `needs`를 봄(계약 25), 낱말 필드의 순서 비교 정적 검사(계약 25), 이미 활성인 탭을 누를 때 포커스(계약 48의 키트 변경), 팔레트 검색 칸의 거절을 보일 자리(2단계 조립), 저장 실패의 둘째 원인(계약 27, 결정됨: `leftover`), 코드만 근거인 동작의 시험(다음에 그 크레이트를 고치는 꾸러미).
