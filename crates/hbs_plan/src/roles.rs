@@ -10,7 +10,7 @@ use hbs_text::ByteRange;
 use crate::build::Binder;
 use crate::kind::PlanKind;
 use crate::observe::Place;
-use crate::plan::{PlanRole, PlanSafe};
+use crate::plan::{PlanRole, PlanSafe, RoleSafe};
 
 /// A role of the file's `uses` lines.
 #[derive(Clone, Copy)]
@@ -84,7 +84,8 @@ impl<'a> Binder<'a> {
                 PlanRole {
                     role: uses.role.value.clone(),
                     type_id: kind.id.clone(),
-                    safe,
+                    position: None,
+                    safe: RoleSafe::Reach(safe),
                 },
             )),
             _ => None,

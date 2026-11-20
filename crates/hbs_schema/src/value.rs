@@ -1,7 +1,7 @@
 //! Values and the types they are declared with.
 
 use crate::name::{Name, TypeName};
-use crate::unit::{Dimension, Quantity};
+use crate::unit::{Dimension, Quantity, Unit};
 
 /// The declared type of an argument, a reading field or a twin variable. A duration is
 /// `Quantity(Dimension::Duration)`.
@@ -25,7 +25,8 @@ pub enum ValueType {
     Image,
     /// A role of the run whose device type has this name.
     Role(TypeName),
-    /// A unit symbol (the `unit` argument of a reading the engine derives from a line).
+    /// A unit symbol (the `unit` argument of a reading the engine derives from a line). Its
+    /// value is a [`Value::Unit`].
     Unit,
 }
 
@@ -46,4 +47,7 @@ pub enum Value {
     Path(String),
     /// The name of a role.
     Role(Name),
+    /// A unit of the table the value was read with: the value of a [`ValueType::Unit`]
+    /// (contract 14 widened by contract 24, S2-C decisions 23 item 4).
+    Unit(Unit),
 }

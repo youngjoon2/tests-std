@@ -3,7 +3,7 @@
 //! looked up in the unit table, never converted.
 
 use hbs_schema::{
-    DecimalError, Dimension, Nanos, Quantity, QuantityError, Spanned, UnitTable, Value, ValueType,
+    DecimalError, Dimension, Quantity, QuantityError, Spanned, UnitTable, Value, ValueType,
 };
 use hbs_script::ValueExpr;
 use hbs_text::ByteRange;
@@ -91,16 +91,29 @@ fn quantity(
     }
 }
 
-/// The written duration of a `wait` or a `within` in ns: a quantity of time that is a whole
-/// number of nanoseconds (`duration-not-whole-ns`). A time below zero or beyond `u64` ns does
-/// not fit a duration (`value-type`).
-pub(crate) fn duration(written: &Spanned<ValueExpr>, units: &UnitTable) -> Result<Nanos, NoValue> {
+/// The written duration of a `wait` or a `within`, as written: a quantity of time that is a
+/// whole number of nanoseconds (`duration-not-whole-ns`). A time below zero or beyond `u64` ns
+/// does not fit a duration (`value-type`).
+pub(crate) fn duration(
+    written: &Spanned<ValueExpr>,
+    units: &UnitTable,
+) -> Result<Quantity, NoValue> {
     let time = quantity(written, Dimension::Duration, units)?;
-    time.to_nanos().map_err(|error| {
-        let kind = match error {
-            QuantityError::Number(DecimalError::Inexact) => PlanKind::DurationNotWholeNs,
-            _ => PlanKind::ValueType,
-        };
-        NoValue(kind, written.range)
-    })
+    match time.to_nanos() {
+        Ok(_) => Ok(time),
+        Err(error) => Err(NoValue(not_a_duration(&error), written.range)),
+    }
+}
+
+/// The finding of a time that is no duration. Every error of `to_nanos` is named, so an error
+/// a later widening adds does not fall to a kind by a wildcard.
+fn not_a_duration(error: &QuantityError) -> PlanKind {
+    match error {
+        QuantityError::Number(DecimalError::Inexact) => PlanKind::DurationNotWholeNs,
+        QuantityError::Number(_) => PlanKind::ValueType,
+        QuantityError::DimensionMismatch { .. } => PlanKind::DimensionMismatch,
+        QuantityError::TemperatureScales { .. } => PlanKind::TemperatureScales,
+        QuantityError::ToleranceBelowZero => PlanKind::ToleranceBelowZero,
+        QuantityError::RatioOfTemperature => PlanKind::RatioOfTemperature,
+    }
 }

@@ -9,12 +9,21 @@
 //! node, and the argument names of every action. The first role with a problem is the answer.
 //! The values of the arguments and the limits are not looked at here: the guard holds every call
 //! against the profile when it is made (section 6).
+//!
+//! The plan IR is contract 25's; this engine runs the forms of contract 21 only. [`fit`] lowers
+//! a plan into the program's own shapes below, which are the forms of stage 1: a plan that
+//! holds a form of contract 25 beyond them does not fit, as a node of a later contract did not
+//! before (S2-C plan section 2 item 1; contract 29d gives the engine those forms).
 
 use hbs_bench::DutProfile;
 use hbs_catalog::{DeviceType, EffectDecl, ReadingClass, Registry, SafeDecl};
-use hbs_plan::{Invoke, Observation, Plan, PlanNode, PlanNodeKind, PlanRole, PlanTestExpr};
-use hbs_schema::{Name, Nanos, StepRef, UnitTable, Value, ValueType};
-use hbs_script::{ConditionTest, Operand, ValueExpr};
+use hbs_plan::{
+    Observation as PlanObservation, ObserveMode as PlanMode, ObservedSource, Plan, PlanNode,
+    PlanNodeKind, PlanRole, PlanTestExpr, PlanValue, PlanWindow, RoleSafe, WindowAnchor,
+    WindowEntry,
+};
+use hbs_schema::{EffectClass, Name, Nanos, StepRef, TypeId, UnitTable, Value, ValueType};
+use hbs_script::{CompareOp, ConditionTest, OnFail, Operand, ValueExpr};
 
 use crate::engine::EngineError;
 
@@ -26,8 +35,25 @@ const FALSE: &str = "false";
 /// node of a kind the engine runs.
 #[derive(Clone, Debug)]
 pub(crate) struct Program {
-    pub(crate) roles: Vec<PlanRole>,
+    pub(crate) roles: Vec<Role>,
     pub(crate) tests: Vec<Test>,
+}
+
+/// A role of the plan with the safe state its type declares for every role.
+#[derive(Clone, Debug)]
+pub(crate) struct Role {
+    pub(crate) role: Name,
+    pub(crate) type_id: TypeId,
+    pub(crate) safe: Safe,
+}
+
+/// The verb that reaches a role's safe state, its effect class and the observation that
+/// confirms it.
+#[derive(Clone, Debug)]
+pub(crate) struct Safe {
+    pub(crate) verb: Name,
+    pub(crate) effect: EffectClass,
+    pub(crate) confirm: Observation,
 }
 
 #[derive(Clone, Debug)]
@@ -50,6 +76,55 @@ pub(crate) enum NodeKind {
     Invoke(Invoke),
     Wait(Nanos),
     Check(Observation),
+}
+
+/// One action: the role, the verb, the arguments as written and the one window under it. The
+/// plan's notes below a minimum are for display; the guard computes its own (section 6).
+#[derive(Clone, Debug)]
+pub(crate) struct Invoke {
+    pub(crate) role: Name,
+    pub(crate) verb: Name,
+    pub(crate) args: Vec<(Name, Value)>,
+    pub(crate) window: Option<Window>,
+}
+
+/// The window under an action: no delay, not `full`, its length in ns, its judging lines.
+#[derive(Clone, Debug)]
+pub(crate) struct Window {
+    pub(crate) length: Nanos,
+    pub(crate) observers: Vec<Observer>,
+}
+
+/// The modes of the judging lines this engine runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ObserveMode {
+    Expect,
+    Always,
+}
+
+/// One judging line in a window.
+#[derive(Clone, Debug)]
+pub(crate) struct Observer {
+    pub(crate) step: StepRef,
+    pub(crate) mode: ObserveMode,
+    pub(crate) observation: Observation,
+}
+
+/// A polled level of a role, its field and poll period, and the test held against it.
+#[derive(Clone, Debug)]
+pub(crate) struct Observation {
+    pub(crate) role: Name,
+    pub(crate) reading: Name,
+    pub(crate) field: Name,
+    pub(crate) poll_period: Nanos,
+    pub(crate) test: TestExpr,
+}
+
+/// The test of an observation, the operands as written.
+#[derive(Clone, Debug)]
+pub(crate) enum TestExpr {
+    Compare { op: CompareOp, value: Value },
+    InRange { low: Value, high: Value },
 }
 
 /// Something a node asks of a role: a call of a verb or an observation of a reading.
@@ -95,34 +170,45 @@ fn mismatch(role: &Name) -> EngineError {
     EngineError::ContextMismatch { role: role.clone() }
 }
 
-/// The program of the plan. Every node of stage 1 is an action, a wait or a check. A node of a
-/// later contract (contract 25 widens the plan) is not run by this engine: the plan does not fit,
-/// and the role named is the plan's first role, or the profile's name when the plan binds none.
+/// The program of the plan. Every node of stage 1 is an action, a wait or a check, in one file
+/// scope without file `setup` and `teardown`. A form of a later contract (contract 25 widens the
+/// plan) is not run by this engine: the plan does not fit, and the role named is the plan's
+/// first role, or the profile's name when the plan binds none.
 fn program(plan: &Plan, dut: &DutProfile) -> Result<Program, EngineError> {
+    let later = || {
+        let role = plan.roles().first().map(|role| &role.role);
+        mismatch(role.unwrap_or(&dut.name))
+    };
+    let one_scope = plan.scopes().len() <= 1
+        && plan
+            .scopes()
+            .iter()
+            .all(|scope| scope.setup.is_empty() && scope.teardown.is_empty());
+    if !one_scope {
+        return Err(later());
+    }
+    let roles = plan
+        .roles()
+        .iter()
+        .map(lower_role)
+        .collect::<Option<Vec<Role>>>()
+        .ok_or_else(later)?;
     let nodes = |nodes: &[PlanNode]| -> Result<Vec<Node>, EngineError> {
         nodes
             .iter()
-            .map(|node| {
-                let kind = match &node.kind {
-                    PlanNodeKind::Invoke(invoke) => NodeKind::Invoke(invoke.clone()),
-                    PlanNodeKind::Wait { duration } => NodeKind::Wait(*duration),
-                    PlanNodeKind::Check(observation) => NodeKind::Check(observation.clone()),
-                    _ => {
-                        let role = plan.roles().first().map(|role| &role.role);
-                        return Err(mismatch(role.unwrap_or(&dut.name)));
-                    }
-                };
-                Ok(Node {
-                    step: node.step.clone(),
-                    kind,
-                })
-            })
+            .map(|node| lower_node(node).ok_or_else(later))
             .collect()
     };
     let tests = plan
         .tests()
         .iter()
         .map(|test| {
+            let head = test.watches.is_empty()
+                && test.skip.is_none()
+                && matches!(test.on_fail, OnFail::Stop);
+            if !head {
+                return Err(later());
+            }
             Ok(Test {
                 step: test.step.clone(),
                 title: test.title.clone(),
@@ -132,10 +218,138 @@ fn program(plan: &Plan, dut: &DutProfile) -> Result<Program, EngineError> {
             })
         })
         .collect::<Result<_, EngineError>>()?;
-    Ok(Program {
-        roles: plan.roles().to_vec(),
-        tests,
+    Ok(Program { roles, tests })
+}
+
+/// A role whose type gives every role the same safe state, without a position.
+fn lower_role(role: &PlanRole) -> Option<Role> {
+    let RoleSafe::Reach(safe) = &role.safe else {
+        return None;
+    };
+    if role.position.is_some() {
+        return None;
+    }
+    Some(Role {
+        role: role.role.clone(),
+        type_id: role.type_id.clone(),
+        safe: Safe {
+            verb: safe.verb.clone(),
+            effect: safe.effect,
+            confirm: lower_observation(&safe.confirm)?,
+        },
     })
+}
+
+/// An action, a wait of a written duration, or a check.
+fn lower_node(node: &PlanNode) -> Option<Node> {
+    let kind = match &node.kind {
+        PlanNodeKind::Invoke(invoke) => {
+            if invoke.vendor.is_some() || invoke.windows.len() > 1 {
+                return None;
+            }
+            let args = invoke
+                .args
+                .iter()
+                .map(|(name, value)| Some((name.clone(), literal(value)?)))
+                .collect::<Option<Vec<_>>>()?;
+            let window = match invoke.windows.first() {
+                Some(window) => Some(lower_window(window)?),
+                None => None,
+            };
+            NodeKind::Invoke(Invoke {
+                role: invoke.role.clone(),
+                verb: invoke.verb.clone(),
+                args,
+                window,
+            })
+        }
+        PlanNodeKind::Wait { duration } => NodeKind::Wait(nanos(duration)?),
+        PlanNodeKind::Check(observation) => NodeKind::Check(lower_observation(observation)?),
+        _ => return None,
+    };
+    Some(Node {
+        step: node.step.clone(),
+        kind,
+    })
+}
+
+/// A window under an action, without a delay and `full`, whose lines are `expect` and
+/// `always` without a hold.
+fn lower_window(window: &PlanWindow) -> Option<Window> {
+    if window.anchor != WindowAnchor::Action || window.delay.is_some() || window.full {
+        return None;
+    }
+    let observers = window
+        .entries
+        .iter()
+        .map(|entry| {
+            let WindowEntry::Observer(observer) = entry else {
+                return None;
+            };
+            let mode = match observer.mode {
+                PlanMode::Expect => ObserveMode::Expect,
+                PlanMode::Always => ObserveMode::Always,
+                PlanMode::Never => return None,
+            };
+            if observer.hold.is_some() {
+                return None;
+            }
+            Some(Observer {
+                step: observer.step.clone(),
+                mode,
+                observation: lower_observation(&observer.observation)?,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(Window {
+        length: nanos(&window.length)?,
+        observers,
+    })
+}
+
+/// A polled level of a role without arguments, compared or held in a range with values as
+/// written.
+fn lower_observation(observation: &PlanObservation) -> Option<Observation> {
+    let ObservedSource::Reading(reading) = &observation.source else {
+        return None;
+    };
+    if reading.class != ReadingClass::Level || !reading.args.is_empty() {
+        return None;
+    }
+    let test = match &observation.test {
+        PlanTestExpr::Compare { op, value } => TestExpr::Compare {
+            op: *op,
+            value: literal(value)?,
+        },
+        PlanTestExpr::InRange { low, high } => TestExpr::InRange {
+            low: literal(low)?,
+            high: literal(high)?,
+        },
+        _ => return None,
+    };
+    Some(Observation {
+        role: reading.role.clone(),
+        reading: reading.reading.clone(),
+        field: reading.field.clone(),
+        poll_period: reading.poll_period?,
+        test,
+    })
+}
+
+/// A value as written in the line.
+fn literal(value: &PlanValue) -> Option<Value> {
+    match value {
+        PlanValue::Literal(value) => Some(value.clone()),
+        _ => None,
+    }
+}
+
+/// A written duration in ns.
+fn nanos(value: &PlanValue) -> Option<Nanos> {
+    match literal(value)? {
+        Value::Quantity(duration) => duration.to_nanos().ok(),
+        _ => None,
+    }
 }
 
 /// Every call and observation of the program's nodes, in plan order: an action, then the
@@ -160,7 +374,7 @@ fn uses(program: &Program) -> Vec<Use<'_>> {
 
 /// Rules 1 to 5 of section 3 for one role: the profile, the registry, the safe state, and every
 /// node that names the role.
-fn role_fits(role: &PlanRole, uses: &[Use<'_>], registry: &Registry, dut: &DutProfile) -> bool {
+fn role_fits(role: &Role, uses: &[Use<'_>], registry: &Registry, dut: &DutProfile) -> bool {
     let declared = dut.roles.iter().find(|declared| declared.name == role.role);
     if !declared.is_some_and(|declared| declared.type_name == role.type_id.name) {
         return false;
@@ -187,7 +401,7 @@ fn role_fits(role: &PlanRole, uses: &[Use<'_>], registry: &Registry, dut: &DutPr
 /// A safe state the role chooses, a type without one, and a safe verb whose effect depends on
 /// the role (contract 24) are forms this engine does not run yet: such a role does not fit
 /// (S2-C plan W-2; contract 29d gives the engine the role's safe position).
-fn safe_fits(role: &PlanRole, kind: &DeviceType, units: &UnitTable) -> bool {
+fn safe_fits(role: &Role, kind: &DeviceType, units: &UnitTable) -> bool {
     let SafeDecl::Fixed(declared) = &kind.safe else {
         return false;
     };
@@ -224,21 +438,21 @@ fn safe_fits(role: &PlanRole, kind: &DeviceType, units: &UnitTable) -> bool {
 
 /// Whether the plan's test is the written test with its values bound to the field's type.
 fn test_fits(
-    planned: &PlanTestExpr,
+    planned: &TestExpr,
     written: &ConditionTest,
     declared: &ValueType,
     units: &UnitTable,
 ) -> bool {
     match (planned, written) {
         (
-            PlanTestExpr::Compare { op, value },
+            TestExpr::Compare { op, value },
             ConditionTest::Compare {
                 op: written_op,
                 value: written_value,
             },
         ) => *op == written_op.value && value_fits(value, &written_value.value, declared, units),
         (
-            PlanTestExpr::InRange { low, high },
+            TestExpr::InRange { low, high },
             ConditionTest::InRange {
                 low: written_low,
                 high: written_high,

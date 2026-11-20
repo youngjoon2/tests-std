@@ -1,0 +1,10 @@
+hbs-plan 1
+file 0 sha256:05fc17af876d7d5e70676cadccee7f31a2951e28ac3af10aa74dff617a7cc0ca
+profile rig_a
+role cooler demo.fan@1 safe stop de_energize confirm cooler.state:state level poll 100 ms == stopped
+scope 0
+  test "Speed above the profile limit" at 0:3 file/test:1
+    on fail stop
+    body
+      invoke cooler.set_speed speed=3500 rpm at 0:5 file/test:1
+diagnostic 0 176..183 error binding limit-exceeded limit limit.fan_speed.max speed bound 3000 rpm got 3500 rpm from arg:speed

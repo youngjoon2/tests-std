@@ -1,0 +1,29 @@
+hbs-plan 1
+file 0 sha256:c83b197dfa41e4538a6755d46a8a5a022306f69439789cc70607e178572c6be5
+profile ecu_a
+role main supply@1 safe off de_energize confirm main.output:output level poll 100 ms == off
+role bus can@1 safe bus_off de_energize confirm bus.state:state level poll 100 ms == off
+slot 0 handle trace at 0:20 file/test:1/setup
+slot 1 loop off_time duration at 0:22 file/test:1
+scope 0
+  test "Power-cycle regression" at 0:12 file/test:1
+    tags regression can
+    duts ecu_a ecu_b
+    on fail stop
+    setup
+      invoke main.set voltage=$dut.rail.vbat.nominal(12 V) limit=2 A at 0:18 file/test:1/setup
+      invoke main.on at 0:19 file/test:1/setup
+      start bus.log as $trace#0 at 0:20 file/test:1/setup
+    body
+      for each $off_time#1 in 100 ms, 1 s, 5 s at 0:22 file/test:1
+        step "Power cycle and bus recovery" at 0:23 file/test:1/step:1
+          call power_cycle from file 0 psu=role(main) off_time=$off_time#1 at 0:24 file/test:1/step:1/call:24
+            invoke main.off at 0:8 file/test:1/step:1/call:24
+            wait $off_time#1 at 0:9 file/test:1/step:1/call:24
+            invoke main.on at 0:10 file/test:1/step:1/call:24
+            within call 500 ms at 0:25 file/test:1/step:1
+              expect bus.frame:data id=291 event occurs at 0:26 file/test:1/step:1
+    teardown
+      stop $trace#0 at 0:29 file/test:1/teardown
+      attach $trace#0 at 0:30 file/test:1/teardown
+      invoke main.off at 0:31 file/test:1/teardown

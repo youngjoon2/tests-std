@@ -12,7 +12,6 @@ use std::sync::Arc;
 
 use hbs_bench::DutProfile;
 use hbs_catalog::{DeviceType, Registry};
-use hbs_plan::{Invoke, PlanRole, PlanWindow};
 use hbs_record::{
     ActionEvent, ActionOutcome, EndState, EndStateEvent, Enter, EventBody, FaultEvent, FaultKind,
     Flow, Leave, LineOutcome, Mode, ReadCause, ReadEvent, ReadValue, RefusalError, SafeChannelLine,
@@ -25,7 +24,7 @@ use hbs_schema::{
 
 use crate::call::{CallCause, CallSerial};
 use crate::engine::EngineError;
-use crate::fit::{Node, NodeKind, Program, Test};
+use crate::fit::{Invoke, Node, NodeKind, Program, Role, Test, Window as PlannedWindow};
 use crate::guard::{self, Admitted, Awaiting, CheckedCall, Next, Refusal};
 use crate::judge::{self, Judgement, Line, WindowSpan};
 use crate::port::{
@@ -51,7 +50,7 @@ impl Context {
         self.config.target.clock()
     }
 
-    fn role(&self, role: &Name) -> Result<&PlanRole, EngineError> {
+    fn role(&self, role: &Name) -> Result<&Role, EngineError> {
         self.program
             .roles
             .iter()
@@ -308,7 +307,7 @@ fn judging_lines(node: &Node) -> Vec<(StepRef, Mode)> {
     }
 }
 
-fn window_lines(window: Option<&PlanWindow>) -> Vec<(StepRef, Mode)> {
+fn window_lines(window: Option<&PlannedWindow>) -> Vec<(StepRef, Mode)> {
     window
         .iter()
         .flat_map(|window| &window.observers)
@@ -425,7 +424,7 @@ impl CallLine {
 }
 
 impl Window {
-    fn open(at: TimeSpan, window: &PlanWindow) -> Window {
+    fn open(at: TimeSpan, window: &PlannedWindow) -> Window {
         let span = WindowSpan {
             start: at.start,
             end: Nanos(at.end.0.saturating_add(window.length.0)),
@@ -451,7 +450,7 @@ impl Window {
     }
 
     /// The lines not judged yet, in line order.
-    fn open_lines(&self, window: &PlanWindow) -> Vec<(StepRef, Mode)> {
+    fn open_lines(&self, window: &PlannedWindow) -> Vec<(StepRef, Mode)> {
         window
             .observers
             .iter()

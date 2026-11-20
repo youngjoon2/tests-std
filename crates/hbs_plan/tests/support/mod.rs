@@ -10,7 +10,7 @@ use hbs_plan::fixtures::{
     runnable_fail_current, runnable_fail_teardown, runnable_foreign_setpoint, runnable_no_verdict,
     runnable_nothing, runnable_pass, runnable_peer_faults, runnable_sim_lost,
 };
-use hbs_plan::{Plan, PlanInput, RunnablePlan, build};
+use hbs_plan::{DutInput, Plan, PlanInput, RunnablePlan, SourceFile, build};
 use hbs_schema::fixtures::digest;
 use hbs_schema::{Diagnostic, Digest, Layer, ScopeSeg};
 use hbs_script::fixtures::{
@@ -258,11 +258,14 @@ pub fn build_with(text: &str, registry: &Registry, dut: &DutProfile) -> Built {
     let script = parse(&document);
     let file = case_digest();
     let plan = build(&PlanInput {
-        document: &document,
-        script: &script,
-        file: &file,
+        files: &[SourceFile::new(&document, &script, &file)],
+        pack_groups: &[],
         registry,
-        dut,
+        dut: Some(DutInput {
+            profile: dut,
+            procedures: None,
+        }),
+        listed: &[],
     });
     Built {
         document,

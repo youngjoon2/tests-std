@@ -13,10 +13,12 @@ use hbs_script::fixtures::{
     document_pass, document_peer_faults,
 };
 
+use hbs_script::fixtures::digest_nothing;
+
 use crate::fixtures::parts::{
-    Action, File, MS_100, SECOND, a, action, bare, body, check, equals, in_range, limit_exceeded,
-    observe, observer, set_12_2, setup, supply_role, teardown, v, wait, window, window_from_send,
-    word,
+    Action, File, a, action, bare, body, check, equals, in_range, limit_exceeded, lit, ms, observe,
+    observer, s, set_12_2, setup, single, supply_role, teardown, test, v, wait, window,
+    window_from_send, word,
 };
 use crate::{ObserveMode, Plan, PlanNode, PlanTest, RunnablePlan};
 
@@ -32,66 +34,71 @@ fn runnable(plan: Plan) -> RunnablePlan {
 fn power_on_test(file: &File, first: u32, k: u32, title: &str, low: (i128, &str)) -> PlanTest {
     let (low_tenths, low_text) = low;
     let expect_text = format!("expect main.current in {low_text} .. 0.5 A");
-    PlanTest {
-        step: file.step(first, &body(k)),
-        source: file.source(first as usize, &format!("test {title}")),
-        title: title.to_owned(),
-        setup: vec![set_12_2(file, first + 3, setup(k))],
-        body: vec![
-            action(
-                file,
-                Action {
-                    line: first + 4,
-                    path: body(k),
-                    text: "main.on",
-                    role: "main",
-                    verb: "on",
-                    args: Vec::new(),
-                    below_min: Vec::new(),
-                    window: Some(window(
-                        file,
-                        first + 5,
-                        k,
-                        "within 1 s",
-                        SECOND,
-                        vec![
-                            observer(
-                                file,
-                                first + 6,
-                                k,
-                                &expect_text,
-                                ObserveMode::Expect,
-                                observe("main", "current", in_range(a(low_tenths, 1), a(5, 1))),
-                            ),
-                            observer(
-                                file,
-                                first + 7,
-                                k,
-                                "always main.voltage in 11 V .. 13 V",
-                                ObserveMode::Always,
-                                observe("main", "voltage", in_range(v(11, 0), v(13, 0))),
-                            ),
-                        ],
-                    )),
-                },
-            ),
-            wait(file, first + 8, k, "wait 100 ms", MS_100),
-            check(
-                file,
-                first + 9,
-                body(k),
-                "expect main.output == on",
-                observe("main", "output", equals(word("on"))),
-            ),
+    test(
+        file,
+        first,
+        k,
+        title,
+        [
+            vec![set_12_2(file, first + 3, setup(k))],
+            vec![
+                action(
+                    file,
+                    Action {
+                        line: first + 4,
+                        path: body(k),
+                        text: "main.on",
+                        role: "main",
+                        verb: "on",
+                        args: Vec::new(),
+                        below_min: Vec::new(),
+                        windows: vec![window(
+                            file,
+                            first + 5,
+                            &body(k),
+                            "within 1 s",
+                            s(1, 0),
+                            vec![
+                                observer(
+                                    file,
+                                    first + 6,
+                                    &body(k),
+                                    &expect_text,
+                                    ObserveMode::Expect,
+                                    observe("main", "current", in_range(a(low_tenths, 1), a(5, 1))),
+                                ),
+                                observer(
+                                    file,
+                                    first + 7,
+                                    &body(k),
+                                    "always main.voltage in 11 V .. 13 V",
+                                    ObserveMode::Always,
+                                    observe("main", "voltage", in_range(v(11, 0), v(13, 0))),
+                                ),
+                            ],
+                        )],
+                    },
+                ),
+                wait(file, first + 8, body(k), "wait 100 ms", lit(ms(100, 0))),
+                check(
+                    file,
+                    first + 9,
+                    body(k),
+                    "expect main.output == on",
+                    observe("main", "output", equals(word("on"))),
+                ),
+            ],
+            vec![bare(file, first + 11, teardown(k), "main", "off")],
         ],
-        teardown: vec![bare(file, first + 11, teardown(k), "main", "off")],
-    }
+    )
 }
 
 /// `pass.hbt`: one test; the `always` line carries the warning `window-from-send`.
 pub fn plan_pass() -> Plan {
     let file = File::new("plan_pass", document_pass(), digest_pass());
-    Plan::assemble(
+    single(
+        file.digest(),
+        "board_a",
         vec![supply_role("main")],
         vec![power_on_test(
             &file,
@@ -115,7 +122,9 @@ pub fn plan_fail_current() -> Plan {
         document_fail_current(),
         digest_fail_current(),
     );
-    Plan::assemble(
+    single(
+        file.digest(),
+        "board_a",
         vec![supply_role("main")],
         vec![power_on_test(
             &file,
@@ -139,40 +148,43 @@ pub fn plan_fail_teardown() -> Plan {
         document_fail_teardown(),
         digest_fail_teardown(),
     );
-    let first = PlanTest {
-        step: file.step(3, &body(1)),
-        source: file.source(3, "test Current is in range from the first sample"),
-        title: "Current is in range from the first sample".to_owned(),
-        setup: vec![set_12_2(&file, 5, setup(1))],
-        body: vec![action(
-            &file,
-            Action {
-                line: 6,
-                path: body(1),
-                text: "main.on",
-                role: "main",
-                verb: "on",
-                args: Vec::new(),
-                below_min: Vec::new(),
-                window: Some(window(
-                    &file,
-                    7,
-                    1,
-                    "within 1 s",
-                    SECOND,
-                    vec![observer(
+    let first = test(
+        &file,
+        3,
+        1,
+        "Current is in range from the first sample",
+        [
+            vec![set_12_2(&file, 5, setup(1))],
+            vec![action(
+                &file,
+                Action {
+                    line: 6,
+                    path: body(1),
+                    text: "main.on",
+                    role: "main",
+                    verb: "on",
+                    args: Vec::new(),
+                    below_min: Vec::new(),
+                    windows: vec![window(
                         &file,
-                        8,
-                        1,
-                        "always main.current in 0.1 A .. 0.5 A",
-                        ObserveMode::Always,
-                        observe("main", "current", in_range(a(1, 1), a(5, 1))),
+                        7,
+                        &body(1),
+                        "within 1 s",
+                        s(1, 0),
+                        vec![observer(
+                            &file,
+                            8,
+                            &body(1),
+                            "always main.current in 0.1 A .. 0.5 A",
+                            ObserveMode::Always,
+                            observe("main", "current", in_range(a(1, 1), a(5, 1))),
+                        )],
                     )],
-                )),
-            },
-        )],
-        teardown: vec![bare(&file, 10, teardown(1), "main", "off")],
-    };
+                },
+            )],
+            vec![bare(&file, 10, teardown(1), "main", "off")],
+        ],
+    );
     let second = power_on_test(
         &file,
         12,
@@ -180,7 +192,9 @@ pub fn plan_fail_teardown() -> Plan {
         "Power on draws nominal current after a failed test",
         (1, "0.1 A"),
     );
-    Plan::assemble(
+    single(
+        file.digest(),
+        "board_a",
         vec![supply_role("main")],
         vec![first, second],
         vec![window_from_send(&file, 8), window_from_send(&file, 19)],
@@ -199,29 +213,34 @@ pub fn plan_limit_static() -> Plan {
         document_limit_static(),
         digest_limit_static(),
     );
-    let test = PlanTest {
-        step: file.step(3, &body(1)),
-        source: file.source(3, "test Setpoint above the rail maximum is refused"),
-        title: "Setpoint above the rail maximum is refused".to_owned(),
-        setup: vec![action(
-            &file,
-            Action {
-                line: 5,
-                path: setup(1),
-                text: "main.set voltage=20V limit=2A",
-                role: "main",
-                verb: "set",
-                args: vec![("voltage", v(20, 0)), ("limit", a(2, 0))],
-                below_min: Vec::new(),
-                window: None,
-            },
-        )],
-        body: Vec::new(),
-        teardown: Vec::new(),
-    };
-    Plan::assemble(
+    let planned = test(
+        &file,
+        3,
+        1,
+        "Setpoint above the rail maximum is refused",
+        [
+            vec![action(
+                &file,
+                Action {
+                    line: 5,
+                    path: setup(1),
+                    text: "main.set voltage=20V limit=2A",
+                    role: "main",
+                    verb: "set",
+                    args: vec![("voltage", lit(v(20, 0))), ("limit", lit(a(2, 0)))],
+                    below_min: Vec::new(),
+                    windows: Vec::new(),
+                },
+            )],
+            Vec::new(),
+            Vec::new(),
+        ],
+    );
+    single(
+        file.digest(),
+        "board_a",
         vec![supply_role("main")],
-        vec![test],
+        vec![planned],
         vec![limit_exceeded(
             &file,
             5,
@@ -244,24 +263,33 @@ pub fn plan_foreign_setpoint() -> Plan {
         document_foreign_setpoint(),
         digest_foreign_setpoint(),
     );
-    let test = PlanTest {
-        step: file.step(3, &body(1)),
-        source: file.source(3, "test Output stays off when the setpoint is foreign"),
-        title: "Output stays off when the setpoint is foreign".to_owned(),
-        setup: Vec::new(),
-        body: vec![bare(&file, 4, body(1), "main", "on")],
-        teardown: vec![
-            check(
-                &file,
-                6,
-                teardown(1),
-                "expect main.output == off",
-                observe("main", "output", equals(word("off"))),
-            ),
-            bare(&file, 7, teardown(1), "main", "off"),
+    let planned = test(
+        &file,
+        3,
+        1,
+        "Output stays off when the setpoint is foreign",
+        [
+            Vec::new(),
+            vec![bare(&file, 4, body(1), "main", "on")],
+            vec![
+                check(
+                    &file,
+                    6,
+                    teardown(1),
+                    "expect main.output == off",
+                    observe("main", "output", equals(word("off"))),
+                ),
+                bare(&file, 7, teardown(1), "main", "off"),
+            ],
         ],
-    };
-    Plan::assemble(vec![supply_role("main")], vec![test], Vec::new())
+    );
+    single(
+        file.digest(),
+        "board_a_foreign",
+        vec![supply_role("main")],
+        vec![planned],
+        Vec::new(),
+    )
 }
 
 pub fn runnable_foreign_setpoint() -> RunnablePlan {
@@ -270,7 +298,13 @@ pub fn runnable_foreign_setpoint() -> RunnablePlan {
 
 /// `nothing.hbt`: the role is bound; there is no test.
 pub fn plan_nothing() -> Plan {
-    Plan::assemble(vec![supply_role("main")], Vec::new(), Vec::new())
+    single(
+        digest_nothing(),
+        "board_a",
+        vec![supply_role("main")],
+        Vec::new(),
+        Vec::new(),
+    )
 }
 
 pub fn runnable_nothing() -> RunnablePlan {
@@ -285,36 +319,45 @@ pub fn plan_no_verdict() -> Plan {
         document_no_verdict(),
         digest_no_verdict(),
     );
-    let test = PlanTest {
-        step: file.step(3, &body(1)),
-        source: file.source(3, "test Output switches without a check"),
-        title: "Output switches without a check".to_owned(),
-        setup: vec![action(
-            &file,
-            Action {
-                line: 5,
-                path: setup(1),
-                text: "main.set voltage=5V limit=2A",
-                role: "main",
-                verb: "set",
-                args: vec![("voltage", v(5, 0)), ("limit", a(2, 0))],
-                below_min: vec![limit_note(
-                    "rail.vbat.min",
-                    "voltage",
-                    volts(6, 0),
-                    volts(5, 0),
-                    "arg:voltage",
-                )],
-                window: None,
-            },
-        )],
-        body: vec![
-            bare(&file, 6, body(1), "main", "on"),
-            wait(&file, 7, 1, "wait 100 ms", MS_100),
+    let planned = test(
+        &file,
+        3,
+        1,
+        "Output switches without a check",
+        [
+            vec![action(
+                &file,
+                Action {
+                    line: 5,
+                    path: setup(1),
+                    text: "main.set voltage=5V limit=2A",
+                    role: "main",
+                    verb: "set",
+                    args: vec![("voltage", lit(v(5, 0))), ("limit", lit(a(2, 0)))],
+                    below_min: vec![limit_note(
+                        "rail.vbat.min",
+                        "voltage",
+                        volts(6, 0),
+                        volts(5, 0),
+                        "arg:voltage",
+                    )],
+                    windows: Vec::new(),
+                },
+            )],
+            vec![
+                bare(&file, 6, body(1), "main", "on"),
+                wait(&file, 7, body(1), "wait 100 ms", lit(ms(100, 0))),
+            ],
+            vec![bare(&file, 9, teardown(1), "main", "off")],
         ],
-        teardown: vec![bare(&file, 9, teardown(1), "main", "off")],
-    };
-    Plan::assemble(vec![supply_role("main")], vec![test], Vec::new())
+    );
+    single(
+        file.digest(),
+        "board_a",
+        vec![supply_role("main")],
+        vec![planned],
+        Vec::new(),
+    )
 }
 
 pub fn runnable_no_verdict() -> RunnablePlan {
@@ -328,13 +371,8 @@ pub fn plan_peer_faults() -> Plan {
         document_peer_faults(),
         digest_peer_faults(),
     );
-    let test = |line: u32, k: u32, title: &str, nodes: Vec<PlanNode>| PlanTest {
-        step: file.step(line, &body(k)),
-        source: file.source(line as usize, &format!("test {title}")),
-        title: title.to_owned(),
-        setup: Vec::new(),
-        body: nodes,
-        teardown: Vec::new(),
+    let test = |line: u32, k: u32, title: &str, nodes: Vec<PlanNode>| {
+        test(&file, line, k, title, [Vec::new(), nodes, Vec::new()])
     };
     let output_on = |line: u32, k: u32| {
         check(
@@ -411,7 +449,13 @@ pub fn plan_peer_faults() -> Plan {
             vec![output_on(33, 10)],
         ),
     ];
-    Plan::assemble(vec![supply_role("main")], tests, Vec::new())
+    single(
+        file.digest(),
+        "board_a",
+        vec![supply_role("main")],
+        tests,
+        Vec::new(),
+    )
 }
 
 pub fn runnable_peer_faults() -> RunnablePlan {

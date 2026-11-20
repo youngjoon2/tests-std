@@ -16,7 +16,7 @@ use hbs_files::{
     InputError, InputFile, TomlError, parse_toml, profile_name_of, read_input, registry_digest,
     resolve_sibling, run_input_digest,
 };
-use hbs_plan::{Plan, PlanInput};
+use hbs_plan::{DutInput, Plan, PlanInput, SourceFile};
 use hbs_schema::{Decoded, Diagnostic, Digest, Severity, Tree, UnitTable};
 use hbs_text::{TextDocument, TextError};
 
@@ -287,11 +287,14 @@ pub(crate) fn load(
 
     // 6: the plan, and every diagnostic.
     let plan = hbs_plan::build(&PlanInput {
-        document: &document,
-        script: &script,
-        file: &test.file.digest,
+        files: &[SourceFile::new(&document, &script, &test.file.digest)],
+        pack_groups: &[],
         registry: &registry,
-        dut: &profile,
+        dut: Some(DutInput {
+            profile: &profile,
+            procedures: None,
+        }),
+        listed: &[],
     });
     reader
         .shown

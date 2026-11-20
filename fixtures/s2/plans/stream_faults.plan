@@ -1,0 +1,41 @@
+hbs-plan 1
+file 0 sha256:3a52b1fd6b566c4946ebaf78ae39bb71510b0449432113582e46b0bc2572bf44
+profile ecu_a
+role main supply@1 safe off de_energize confirm main.output:output level poll 100 ms == off
+role ign relay@1 position open safe open de_energize confirm ign.state:state level poll 100 ms == open
+role uart console@1 safe close de_energize confirm uart.state:state level poll 100 ms == closed
+role bus can@1 safe bus_off de_energize confirm bus.state:state level poll 100 ms == off
+scope 0
+  test "Stream faults" at 0:6 file/test:1
+    on fail continue
+    body
+      step "Item before the barrier" at 0:10 file/test:1/step:1
+        invoke ign.close at 0:11 file/test:1/step:1
+          within action 1 s at 0:12 file/test:1/step:1
+            expect uart.line:text event contains "BOOT OK" at 0:13 file/test:1/step:1
+      step "Gap in the sequence" at 0:15 file/test:1/step:2
+        invoke uart.send_line text="status" at 0:16 file/test:1/step:2
+          within action 1 s at 0:17 file/test:1/step:2
+            expect uart.line:text event contains "OK" at 0:18 file/test:1/step:2
+      step "Foreign clock and items not understood" at 0:20 file/test:1/step:3
+        invoke bus.send id=256 data=hex"01" at 0:21 file/test:1/step:3
+          within action 1 s at 0:22 file/test:1/step:3
+            expect bus.frame:data id=291 event occurs at 0:23 file/test:1/step:3
+      step "Subscribe refused" at 0:25 file/test:1/step:4
+        invoke main.set voltage=$dut.rail.vbat.nominal(12 V) limit=2 A at 0:26 file/test:1/step:4
+          within action 0 s .. 500 ms at 0:27 file/test:1/step:4
+            never main.trip:cause event occurs at 0:28 file/test:1/step:4
+      step "Mark refused" at 0:30 file/test:1/step:5
+        invoke uart.send_line text="again" at 0:31 file/test:1/step:5
+          within action 1 s at 0:32 file/test:1/step:5
+            expect uart.line:text event contains "AGAIN" at 0:33 file/test:1/step:5
+      step "Window end without a watermark" at 0:35 file/test:1/step:6
+        invoke uart.send_line text="quiet" at 0:36 file/test:1/step:6
+          within action 0 s .. 500 ms at 0:37 file/test:1/step:6
+            never uart.line:text event contains "PANIC" stimulus_unconfirmed at 0:38 file/test:1/step:6
+            expect uart.line:text event contains "QUIET" at 0:39 file/test:1/step:6
+      step "Event without credit" at 0:41 file/test:1/step:7
+        invoke ign.open at 0:42 file/test:1/step:7
+          within action 1 s at 0:43 file/test:1/step:7
+            expect uart.line:text event contains "BYE" at 0:44 file/test:1/step:7
+diagnostic 0 912..917 warning binding stimulus-unconfirmed

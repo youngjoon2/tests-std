@@ -9,7 +9,9 @@ use hbs_bench::fixtures::{dut_board_a, dut_no_feeds};
 use hbs_catalog::Registry;
 use hbs_catalog::fixtures::{registry_std, registry_two_majors};
 use hbs_plan::fixtures::{plan_limit_static, plan_pass};
-use hbs_plan::{Invoke, Plan, PlanInput, PlanKind, PlanNodeKind, build};
+use hbs_plan::{
+    DutInput, Invoke, Plan, PlanInput, PlanKind, PlanNodeKind, SourceFile, WindowEntry, build,
+};
 use hbs_schema::fixtures::{limit_note, volts};
 use hbs_schema::{Diagnostic, DiagnosticData, DiagnosticKind, Layer, Severity};
 use hbs_script::fixtures::{
@@ -28,11 +30,14 @@ fn built(
     dut: &DutProfile,
 ) -> Plan {
     build(&PlanInput {
-        document,
-        script,
-        file: &(scenario.test)(),
+        files: &[SourceFile::new(document, script, &(scenario.test)())],
+        pack_groups: &[],
         registry,
-        dut,
+        dut: Some(DutInput {
+            profile: dut,
+            procedures: None,
+        }),
+        listed: &[],
     })
 }
 
@@ -98,11 +103,14 @@ fn limit_static_has_its_note_on_20v_keeps_the_set_and_does_not_run() {
     let document = document_limit_static();
     let file = digest_limit_static();
     let plan = build(&PlanInput {
-        document: &document,
-        script: &parse(&document),
-        file: &file,
+        files: &[SourceFile::new(&document, &parse(&document), &file)],
+        pack_groups: &[],
         registry: &registry_std(),
-        dut: &dut_board_a(),
+        dut: Some(DutInput {
+            profile: &dut_board_a(),
+            procedures: None,
+        }),
+        listed: &[],
     });
     // Contract 15: the token `20V` is bytes 95..98 of line 5.
     let range = ByteRange { start: 95, end: 98 };
@@ -136,11 +144,14 @@ fn pass_with(registry: &Registry, dut: &DutProfile) -> (TextDocument, Plan) {
     let document = document_pass();
     let file = digest_pass();
     let plan = build(&PlanInput {
-        document: &document,
-        script: &parse(&document),
-        file: &file,
+        files: &[SourceFile::new(&document, &parse(&document), &file)],
+        pack_groups: &[],
         registry,
-        dut,
+        dut: Some(DutInput {
+            profile: dut,
+            procedures: None,
+        }),
+        listed: &[],
     });
     (document, plan)
 }
@@ -211,7 +222,7 @@ fn a_profile_without_feeds_leaves_the_limits_of_set_and_the_precondition_of_on_u
     let PlanNodeKind::Invoke(on) = &test.body[0].kind else {
         panic!("the first body node of pass is `main.on`");
     };
-    assert!(on.window.is_some() && on.below_min.is_empty());
+    assert!(on.windows.len() == 1 && on.below_min.is_empty());
     assert!(plan.into_runnable().is_err());
 }
 
@@ -222,18 +233,19 @@ fn places(plan: &Plan) -> Vec<(u32, LineId, ByteRange)> {
         found.push((test.step.line, test.source.line, test.source.range));
         for node in test.setup.iter().chain(&test.body).chain(&test.teardown) {
             found.push((node.step.line, node.source.line, node.source.range));
-            if let PlanNodeKind::Invoke(Invoke {
-                window: Some(window),
-                ..
-            }) = &node.kind
-            {
-                found.push((window.step.line, window.source.line, window.source.range));
-                for observer in &window.observers {
-                    found.push((
-                        observer.step.line,
-                        observer.source.line,
-                        observer.source.range,
-                    ));
+            if let PlanNodeKind::Invoke(Invoke { windows, .. }) = &node.kind {
+                for window in windows {
+                    found.push((window.step.line, window.source.line, window.source.range));
+                    for entry in &window.entries {
+                        let WindowEntry::Observer(observer) = entry else {
+                            panic!("the stage-1 binding makes no `let`: {entry:?}");
+                        };
+                        found.push((
+                            observer.step.line,
+                            observer.source.line,
+                            observer.source.range,
+                        ));
+                    }
                 }
             }
         }
@@ -259,11 +271,14 @@ fn steps_number_the_lines_of_the_snapshot_and_sources_keep_its_line_ids() {
     assert_ne!(snapshot.lines()[0].id, original.lines()[0].id);
     let file = digest_pass();
     let plan = build(&PlanInput {
-        document: &snapshot,
-        script: &parse(&snapshot),
-        file: &file,
+        files: &[SourceFile::new(&snapshot, &parse(&snapshot), &file)],
+        pack_groups: &[],
         registry: &registry_std(),
-        dut: &dut_board_a(),
+        dut: Some(DutInput {
+            profile: &dut_board_a(),
+            procedures: None,
+        }),
+        listed: &[],
     });
     let moved = |range: ByteRange| ByteRange {
         start: range.start + 6,
@@ -293,11 +308,14 @@ fn limit_static_with_a_profile_that_allows_20v_is_runnable() {
     let document = document_limit_static();
     let file = digest_limit_static();
     let plan = build(&PlanInput {
-        document: &document,
-        script: &parse(&document),
-        file: &file,
+        files: &[SourceFile::new(&document, &parse(&document), &file)],
+        pack_groups: &[],
         registry: &registry_std(),
-        dut: &wide,
+        dut: Some(DutInput {
+            profile: &wide,
+            procedures: None,
+        }),
+        listed: &[],
     });
     assert!(plan.diagnostics().is_empty());
     // The same roles and nodes as with `board_a`, where the same `set` is refused.

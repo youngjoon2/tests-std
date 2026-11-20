@@ -1,0 +1,22 @@
+hbs-plan 1
+file 0 sha256:5c5bb3a587f9515af067c979bde5e8f842d471613428ae4fe8427e425fb6b5fc
+profile ecu_a
+role main supply@1 safe off de_energize confirm main.output:output level poll 100 ms == off
+role ign relay@1 position open safe open de_energize confirm ign.state:state level poll 100 ms == open
+role uart console@1 safe close de_energize confirm uart.state:state level poll 100 ms == closed
+scope 0
+  test "Power-on boot check" at 0:6 file/test:1
+    tags smoke power
+    on fail stop
+    body
+      step "Apply power" at 0:10 file/test:1/step:1
+        invoke main.set voltage=$dut.rail.vbat.nominal(12 V) limit=2 A at 0:11 file/test:1/step:1
+        invoke main.on at 0:12 file/test:1/step:1
+      step "Ignition on, DUT boots" at 0:14 file/test:1/step:2
+        invoke ign.close at 0:15 file/test:1/step:2
+          within action 3 s at 0:16 file/test:1/step:2
+            expect uart.line:text event contains $dut.var.boot_banner("BOOT OK") at 0:17 file/test:1/step:2
+            expect main.current:current level poll 100 ms effective 100 ms in 0.1 A .. 0.5 A for 200 ms at 0:18 file/test:1/step:2
+    teardown
+      invoke ign.open at 0:21 file/test:1/teardown
+      invoke main.off at 0:22 file/test:1/teardown

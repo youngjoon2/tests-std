@@ -1,0 +1,34 @@
+hbs-plan 1
+file 0 sha256:d7ca76f95b9019311c44f92d360df475aa637dd4958530627b3f0a85329b060a
+file 1 sha256:060eceaf8c046737744808c938d4b27c351295b58ecf08c2dafe2994944c0a25
+profile rig_a
+role main supply@1 safe off de_energize confirm main.output:output level poll 100 ms == off
+role cooler demo.fan@1 safe stop de_energize confirm cooler.state:state level poll 100 ms == stopped
+scope 0
+  setup
+    invoke main.set voltage=$dut.rail.vbat.nominal(12 V) limit=1 A at 0:5 file/setup
+    invoke main.on at 0:6 file/setup
+  test "Spin up" at 0:11 file/test:1
+    on fail stop
+    body
+      call demo.spin_up from pack demo.spin_up@1 fan=role(cooler) speed=1200 rpm at 0:13 file/test:1/call:13
+        invoke cooler.set_speed speed=1200 rpm at 1:5 file/test:1/call:13
+        invoke cooler.start at 1:6 file/test:1/call:13
+        within call 1 s at 0:14 file/test:1
+          expect cooler.speed:speed level poll 100 ms effective 100 ms in 1100 rpm .. 1300 rpm for 200 ms at 0:15 file/test:1
+          never cooler.alarm:code event occurs stimulus_unconfirmed at 0:16 file/test:1
+    teardown
+      invoke cooler.stop at 0:18 file/test:1/teardown
+  test "Alarm above 2800 rpm" at 0:20 file/test:2
+    on fail stop
+    body
+      call demo.spin_up from pack demo.spin_up@1 fan=role(cooler) speed=2900 rpm at 0:22 file/test:2/call:22
+        invoke cooler.set_speed speed=2900 rpm at 1:5 file/test:2/call:22
+        invoke cooler.start at 1:6 file/test:2/call:22
+        within call 1 s at 0:23 file/test:2
+          expect cooler.alarm:code event == 7 at 0:24 file/test:2
+    teardown
+      invoke cooler.stop at 0:26 file/test:2/teardown
+  teardown
+    invoke main.off at 0:9 file/teardown
+diagnostic 0 357..362 warning binding stimulus-unconfirmed

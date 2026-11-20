@@ -1,12 +1,11 @@
-# 접점 43: 계획 IR의 부분집합 (`hbs_plan`)
+# 접점 43과 25: 계획 IR (`hbs_plan`)
 
-계약 43의 설명 문서다. 코드와 fixture는 `crates/hbs_plan/`에 있다. 계획이 가리키는 시험 파일과 그 다이제스트는 계약 15(`hbs_script.md` 12절)의 것이다.
+계약 43과 그것을 넓힌 계약 25의 설명 문서다. 코드와 fixture는 `crates/hbs_plan/`에, 계획 글의 기준 파일은 `fixtures/s2/plans/`에 있다. 계획이 가리키는 시험 파일과 그 다이제스트는 계약 15와 22(`hbs_script.md` 12절, 27절)의 것이다.
 
 - 크레이트: `hbs_plan`. 순수 계층의 넷째 층이다. `hbs_text`, `hbs_schema`, `hbs_script`, `hbs_catalog`, `hbs_bench`에 의존한다. 허가된 예외는 없다. 시험에서만 `proptest`를 쓴다.
-- 하는 일: 해석된 `.hbt` 하나(`Script`)를 레지스트리의 타입과 DUT 프로필의 역할과 한계에 묶어, 엔진이 돌릴 결정적인 계획(`Plan`)과 그 진단을 낸다. 실행 전 점검(`into_runnable`)으로 돌릴 수 있는 계획만 `RunnablePlan`이 된다.
-- 하지 않는 일: 파일을 읽지 않고, 글을 해석하지 않고(`hbs_script`), 다이제스트를 계산하지 않는다(`hbs_files`). 장비를 부르지 않는다. 계획은 허가가 아니다: 엔진의 가드가 부를 때마다 선언(레지스트리와 DUT 프로필)을 읽어 정한다(계약 21).
-- 상태: 구현되었다(구현 꾸러미 S1-8, ACC-1.10의 계획 부분). 2절의 표면은 모두 3~6절대로 동작한다. "이 단계에 없음"을 돌려주는 갈래는 없다.
-- 1단계는 계획 2.2절의 부분집합만 받는다. 부분집합 밖의 줄은 노드가 되지 않고 진단 하나를 받으며, 그런 계획은 돌지 않는다. 줄을 빼고 나머지를 돌리는 일은 없다.
+- 하는 일: 해석된 `.hbt`(`Script`)를 레지스트리의 타입과 명령, DUT 프로필의 역할과 한계와 값에 묶어, 엔진이 돌릴 결정적인 계획(`Plan`)과 그 진단을 낸다. 실행 전 점검(`into_runnable`)으로 돌릴 수 있는 계획만 `RunnablePlan`이 된다. 계획을 글(`hbs-plan 1`, `render`)로 쓰고, `import`의 닫힘을 짓고(`close_imports`), 자동 완성의 후보를 내고(`complete`), 대상에 대한 사전 점검을 한다(`preflight`).
+- 하지 않는 일: 파일을 읽지 않고(읽기는 호출자가 넘긴다), 글을 해석하지 않고(`hbs_script`), 다이제스트를 계산하지 않는다(`hbs_files`). 장비를 부르지 않는다. 계획은 허가가 아니다: 엔진의 가드가 부를 때마다 선언(레지스트리와 DUT 프로필)을 읽어 정한다(계약 21, 29d).
+- 상태: 계약 43의 결합은 구현되었다(구현 꾸러미 S1-8). 계약 25는 골격이 병합되었다(꾸러미 S2-C3의 행 h1, 3a). 넓힌 IR, 계획 글 `render`, `listed_profiles`, `RunnablePlan::with_images`, 진단 종류의 표는 실제 본문이다. `build`는 1단계의 결합을 넓힌 IR 위에서 그대로 하고, 계약 25가 더한 꼴은 결합의 `not-supported-yet`이다(계획 W-2). `build_run`, `close_imports`, `complete`, `preflight`는 단계 골격이다(11절). 구현 꾸러미 S2-N9a(결합, 닫힘, 완성)와 S2-N9b(정적 검사, 사전 점검)가 본문을 채운다.
 
 ## 1. 근거
 
@@ -14,159 +13,348 @@
 |---|---|
 | 테스트는 역할만 부르고 DUT 프로필이 묶는다. 결합 층은 타입과 프로필을 보고 인자를 묶는다 | 설계 2장, 6.9절의 세 층 |
 | 줄마다의 의미와 문맥(본문, `setup`, `teardown`) | 설계 6.6절 |
-| 창의 구간, `always`가 보내는 순간부터 판정한다는 것 | 설계 6.5절 |
+| 창의 구간, 창이 붙는 세 자리, `always`가 보내는 순간부터 판정한다는 것 | 설계 6.5절 |
+| 판정, 실패 뒤, 파일 범위, 자원, 감시, 적용 범위(`duts`, `needs`), 약한 근거 | 설계 6.7절 |
+| 그룹, 반복, `import`의 이름 공간 | 설계 6.8절 |
+| 정적 검사의 목록과 자동 완성의 차례 | 설계 5장, 6.10절 |
+| 사전 점검: 여는 것 없이, 이미지와 시뮬레이션 가능 여부 | 설계 7장 |
 | 한계는 거부하고 깎지 않는다. 정격 하한 미만은 허용하고 적는다 | 설계 7장. `architecture/quality-rules.md` HB-12 |
 | 결정적인 계획, 단계 참조, 원천 위치 | 설계 2장("단계 참조"), 6.10절. 불변식 I3 |
 | 크레이트의 몫: 결합, 바이트 범위의 진단, 계획 IR | 설계 11장 |
 | 선언한 대로만 안다. 없는 것은 기본값으로 채우지 않는다 | 설계 1장. ADR 0021 |
-| 공개 표면, 부분집합, 진단 종류, fixture의 목록 | 꾸러미 S1-C 계획 2.2절, 3.5절, 계약 43, 5장 |
-| 두 major의 맨 이름은 모호함(OD-25), 종류 이름은 계약 저자가 정한다(OD-27), 전원만 넣는 줄의 검사는 나중(OD-43), 창 안 판정의 표본 뽑기(OD-12) | 꾸러미 S1-C의 결정 |
-| 조건 문법과 `.hbt` 문맥이 받는 피연산자 | `hbs_script.md` 6절. 계획 2.4절 |
-| 한계의 묶음(`DutProfile::limit`) | `hbs_bench.md` 3절 |
+| 계약 43의 표면, 부분집합, 진단 종류, fixture | 꾸러미 S1-C 계획 2.2절, 3.5절, 계약 43, 5장 |
+| 계약 25의 표면, 동작, fixture, 골격 | 꾸러미 S2-C 계획의 계약 25, 0절(W-1~W-5), 2절, 3절. 부록 A(`part-lang.md`) 4절 |
+| 결정: 닫힘의 자리(OD-26, 2절 15번), 이미지 사실(2절 16번), 여러 테스트 파일의 실행(OD-66), 프로필 없는 결합(OD-70), 목록의 프로필(OD-69), 실효 폴 주기(OD-32), 심각도(OD-31), 완성(OD-34), 계획 글(OD-38), 아무것도 고르지 않은 실행(2절 19번) | 꾸러미 S2-C 결정 1절 |
+| 넘어온 것: 두 크레이트의 같은 철자, 사례 이름, 와일드카드, 온도 규칙의 이름, 타입의 기본값, 모델 조건의 사건, `import`의 두 읽기 결과, `safe-word-unknown` | 꾸러미 S2-C 결정 9절(행 b의 9), 11절, 14절, 16절, 23절의 7·8·10, 24절의 7 |
 
-계획과 설계의 글자가 정하지 않아 이 문서가 정한 것은 13절에 모았다. 주도 세션이 확인했다(꾸러미 S1-C 결정 9절 53, 12절).
+계획과 설계의 글자가 정하지 않아 이 문서가 정한 것은 15절에 모았다.
 
 ## 2. 공개 표면
 
-파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `Name`, `TypeId`, `EffectClass`, `Nanos`, `Value`, `LimitNote`, `StepRef`, `Digest`, `Diagnostic`은 `hbs_schema`의 것, `LineId`, `ByteRange`, `TextDocument`는 `hbs_text`의 것, `Script`, `CompareOp`는 `hbs_script`의 것, `Registry`는 `hbs_catalog`의 것, `DutProfile`은 `hbs_bench`의 것이다. 이 크레이트는 다시 내보내지 않는다.
+파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `Name`, `TypeName`, `TypeId`, `EffectClass`, `Nanos`, `Value`, `ValueType`, `LimitNote`, `StepRef`, `ScopeSeg`, `Digest`, `Diagnostic`, `SkipReason`, `AddressRange`는 `hbs_schema`의 것, `LineId`, `ByteRange`, `TextDocument`, `Patch`는 `hbs_text`의 것, `Script`, `CompareOp`, `OnFail`은 `hbs_script`의 것, `Registry`, `CommandId`, `ReadingClass`는 `hbs_catalog`의 것, `DutProfile`, `SimModel`, `Bench`는 `hbs_bench`의 것이다. 이 크레이트는 다시 내보내지 않는다.
 
 ```rust
-pub struct SourceMap { pub line: LineId, pub range: ByteRange }                        // + Copy
-pub struct PlanInput<'a> { pub document: &'a TextDocument, pub script: &'a Script, pub file: &'a Digest,
-    pub registry: &'a Registry, pub dut: &'a DutProfile }                             // Clone, Copy, Debug
-pub fn build(input: &PlanInput<'_>) -> Plan;
+// 입력 (input.rs)
+pub struct SourceFile<'a> { pub document: &'a TextDocument, pub script: &'a Script, pub digest: &'a Digest,
+    pub imports: Vec<(LineId, ImportTarget)> }                                   // Clone, Debug
+impl<'a> SourceFile<'a> { pub fn new(document, script, digest) -> Self; }        // import 없는 파일
+pub enum ImportTarget { File(usize), Missing, CaseMismatch { on_disk: String }, NotText,
+    PathForm { text: String }, Unreadable { detail: String }, NotInThisStage }
+pub struct DutInput<'a> { pub profile: &'a DutProfile, pub procedures: Option<usize> }   // Clone, Copy, Debug
+pub enum Listed<'a> { Profile(DutInput<'a>), NotLoaded { name: Name, reason: String } }  // Clone, Debug
+pub struct PlanInput<'a> { pub files: &'a [SourceFile<'a>], pub pack_groups: &'a [(CommandId, usize)],
+    pub registry: &'a Registry, pub dut: Option<DutInput<'a>>, pub listed: &'a [Listed<'a>] }   // Clone, Copy, Debug
+pub fn build(input: &PlanInput<'_>) -> Plan;                                     // 1단계 결합(W) 
+pub fn build_run(inputs: &[PlanInput<'_>]) -> Plan;                              // 골격(S)
 
-pub struct Plan { /* 비공개: roles, tests, diagnostics */ }
+// 계획 (plan.rs)
+pub struct SourceMap { pub file: u32, pub line: LineId, pub range: ByteRange }   // + Copy
+pub struct Plan { /* 비공개 */ }
 impl Plan {
+    pub fn files(&self) -> &[Digest];
+    pub fn profile(&self) -> Option<&Name>;
     pub fn roles(&self) -> &[PlanRole];
+    pub fn scopes(&self) -> &[FileScope];
     pub fn tests(&self) -> &[PlanTest];
-    pub fn diagnostics(&self) -> &[Diagnostic];
+    pub fn slots(&self) -> &[PlanSlot];
+    pub fn diagnostics(&self) -> &[Diagnostic];                      // 첫 시험 파일의 것
+    pub fn foreign_diagnostics(&self) -> &[(u32, Diagnostic)];       // 다른 파일의 것, 파일 번호와
     pub fn into_runnable(self) -> Result<RunnablePlan, Plan>;
 }
+pub struct FileScope { pub file: u32, pub setup: Vec<PlanNode>, pub teardown: Vec<PlanNode>, pub tests: Range<usize> }
 pub struct RunnablePlan { /* 비공개 */ }
-impl RunnablePlan { pub fn plan(&self) -> &Plan; }
-
-pub struct PlanRole { pub role: Name, pub type_id: TypeId, pub safe: PlanSafe }
+impl RunnablePlan { pub fn plan(&self) -> &Plan; pub fn images(&self) -> &[ImageFact];
+    pub fn with_images(self, images: Vec<ImageFact>) -> RunnablePlan; }
+pub struct PlanRole { pub role: Name, pub type_id: TypeId, pub position: Option<Name>, pub safe: RoleSafe }
+impl PlanRole { pub fn reach(&self) -> Option<&PlanSafe>; }
+pub enum RoleSafe { Reach(PlanSafe), Nothing, NoneDeclared }
 pub struct PlanSafe { pub verb: Name, pub effect: EffectClass, pub confirm: Observation }
-pub struct PlanTest { pub step: StepRef, pub source: SourceMap, pub title: String,
+pub struct PlanTest { pub step: StepRef, pub source: SourceMap, pub title: String, pub id: Option<Name>,
+    pub tags: Vec<Name>, pub duts: Vec<Name>, pub needs: Vec<Name>, pub on_fail: OnFail,
+    pub watches: Vec<Observer>, pub skip: Option<SkipReason>,
     pub setup: Vec<PlanNode>, pub body: Vec<PlanNode>, pub teardown: Vec<PlanNode> }
-pub struct PlanNode { pub step: StepRef, pub source: SourceMap, pub kind: PlanNodeKind }
-#[non_exhaustive] pub enum PlanNodeKind { Invoke(Invoke), Wait { duration: Nanos }, Check(Observation) }
-pub struct Invoke { pub role: Name, pub verb: Name, pub args: Vec<(Name, Value)>, pub below_min: Vec<LimitNote>,
-    pub window: Option<PlanWindow> }
-pub struct PlanWindow { pub step: StepRef, pub source: SourceMap, pub length: Nanos, pub observers: Vec<Observer> }
-pub enum ObserveMode { Expect, Always }                                                // + Copy
-pub struct Observer { pub step: StepRef, pub source: SourceMap, pub mode: ObserveMode, pub observation: Observation }
-pub struct Observation { pub role: Name, pub reading: Name, pub field: Name, pub poll_period: Nanos, pub test: PlanTestExpr }
-pub enum PlanTestExpr { Compare { op: CompareOp, value: Value }, InRange { low: Value, high: Value } }
 
-pub enum PlanKind { RoleUndeclared, RoleTypeMismatch, RoleDuplicate, RoleUnknown, Unresolved, TypeAmbiguous,
-    GroupMissing, PrimaryUndeclared, ArgUnknown, ArgMissing, ArgDuplicate, UnitMissing, UnitUnknown,
-    DimensionMismatch, ValueType, LimitExceeded, LimitNegative, LimitUnbound, FieldUnknown, OperandNotAllowed,
-    EqNeedsTolerance, WindowFromSend, AlwaysNeedsWindow, EmptyWindow, DurationNotWholeNs,
-    NotSupportedYet }                                                                  // + Copy
-impl PlanKind { pub fn as_str(&self) -> &'static str; }
+// 노드 (node.rs)
+pub struct PlanNode { pub step: StepRef, pub source: SourceMap, pub kind: PlanNodeKind }
+#[non_exhaustive] pub enum PlanNodeKind { Invoke(Invoke), Wait { duration: PlanValue }, Check(Observation),
+    Step(PlanStep), Call(PlanCall), WaitUntil { observation: Observation, timeout: PlanValue },
+    Let { slot: SlotId, reading: ObservedSource }, Window(PlanWindow), Start(PlanStart),
+    Stop { slot: SlotId }, Attach { slot: SlotId }, Repeat { count: PlanValue, nodes: Vec<PlanNode> },
+    ForEach { slot: SlotId, values: Vec<PlanValue>, nodes: Vec<PlanNode> } }
+pub struct PlanStep { pub title: Option<String>, pub nodes: Vec<PlanNode> }
+pub struct PlanCall { pub name: TypeName, pub origin: CallOrigin, pub args: Vec<(Name, PlanValue)>,
+    pub roles: Vec<(Name, Name)>, pub nodes: Vec<PlanNode>, pub windows: Vec<PlanWindow> }
+pub enum CallOrigin { File { file: u32 }, Pack { id: CommandId }, Procedure { file: u32 } }
+pub struct PlanStart { pub role: Name, pub stream: Name, pub args: Vec<(Name, PlanValue)>, pub slot: SlotId,
+    pub windows: Vec<PlanWindow> }
+pub struct Invoke { pub role: Name, pub vendor: Option<Name>, pub verb: Name, pub args: Vec<(Name, PlanValue)>,
+    pub below_min: Vec<LimitNote>, pub windows: Vec<PlanWindow> }
+pub struct PlanWindow { pub step: StepRef, pub source: SourceMap, pub anchor: WindowAnchor,
+    pub delay: Option<PlanValue>, pub length: PlanValue, pub full: bool, pub entries: Vec<WindowEntry> }
+pub enum WindowAnchor { Action, Call, Block }                                    // + Copy
+pub enum WindowEntry { Observer(Observer), Let(PlanLet) }
+pub struct PlanLet { pub step: StepRef, pub source: SourceMap, pub slot: SlotId, pub reading: ObservedSource }
+pub enum ObserveMode { Expect, Always, Never }                                   // + Copy
+pub struct Observer { pub step: StepRef, pub source: SourceMap, pub mode: ObserveMode,
+    pub observation: Observation, pub hold: Option<PlanValue>, pub stimulus_unconfirmed: bool }
+pub struct Observation { pub source: ObservedSource, pub test: PlanTestExpr }
+#[non_exhaustive] pub enum ObservedSource { Reading(ObservedReading), Slot(SlotId) }
+pub struct ObservedReading { pub role: Name, pub reading: Name, pub field: Name, pub args: Vec<(Name, PlanValue)>,
+    pub class: ReadingClass, pub poll_period: Option<Nanos>, pub effective_period: Option<Nanos> }
+#[non_exhaustive] pub enum PlanTestExpr { Compare { op: CompareOp, value: PlanValue },
+    InRange { low: PlanValue, high: PlanValue }, Near { op: CompareOp, center: PlanValue, tolerance: PlanValue },
+    Contains(PlanValue), Matches(PlanValue), Occurs }
+#[non_exhaustive] pub enum PlanValue { Literal(Value), Dut { path: String, value: Value }, Slot(SlotId), Default(Value) }
+pub struct SlotId(pub u32);                                                      // + Copy, Hash, PartialOrd, Ord
+pub struct PlanSlot { pub id: SlotId, pub name: Name, pub kind: SlotKind, pub value_type: Option<ValueType>,
+    pub step: StepRef, pub source: SourceMap }
+pub enum SlotKind { Let, LoopVariable, Handle }                                  // + Copy
+
+// 상한 (limits.rs)
+pub const MAX_REPEAT: u32 = 1_000_000;  pub const MAX_LOOP_DEPTH: usize = 8;
+pub const MAX_EACH_VALUES: usize = 1024; pub const MAX_PLAN_NODES: usize = 65_536;
+
+// 계획 글 (render.rs)
+pub fn render(plan: &Plan) -> String;                                            // 실제(R)
+
+// 닫힘 (closure.rs)
+pub const MAX_CLOSURE_FILES: usize = 64;
+pub enum ImportSource { File { path: String, bytes: Vec<u8>, digest: Digest }, Missing,
+    CaseMismatch { on_disk: String }, NotText, PathForm { text: String }, Unreadable { detail: String } }
+pub struct RootFile<'a> { pub path: &'a str, pub document: &'a TextDocument, pub script: &'a Script,
+    pub digest: &'a Digest }                                                     // Clone, Copy, Debug
+pub struct Closure<'a> { /* 비공개 */ }                                           // Clone, Debug
+impl<'a> Closure<'a> { pub fn files(&self) -> Vec<SourceFile<'_>>; pub fn paths(&self) -> Vec<&str>;
+    pub fn limit(&self) -> Option<ClosureLimit>; }
+pub struct ClosureLimit { pub limit: usize, pub file: usize, pub line: LineId }  // + Copy
+pub fn close_imports<'a>(root: RootFile<'a>, read: &mut dyn FnMut(&str, &str) -> ImportSource) -> Closure<'a>;   // 골격(S)
+pub fn listed_profiles(script: &Script) -> Vec<Name>;                           // 실제(R)
+
+// 완성 (complete.rs)
+pub const COMPLETION_ITEMS_MAX: usize = 200;
+pub struct CompletionInput<'a> { pub files: &'a [SourceFile<'a>], pub file: usize, pub offset: usize,
+    pub pack_groups: &'a [(CommandId, usize)], pub registry: &'a Registry, pub dut: Option<DutInput<'a>> }   // Clone, Copy, Debug
+#[non_exhaustive] pub enum CandidateKind { Keyword, Role, Member, Argument, Unit, Word, DutValue, Group, Type,
+    Reference, NotInThisStage }                                                  // + Copy
+pub struct Candidate { pub label: String, pub kind: CandidateKind, pub patches: Vec<Patch>, pub help: Option<String> }
+pub struct Completion { pub candidates: Vec<Candidate>, pub omitted: usize }
+pub fn complete(input: &CompletionInput<'_>) -> Completion;                     // 골격(S)
+
+// 사전 점검 (preflight.rs)
+#[non_exhaustive] pub enum PreflightTarget<'a> { Simulated { model: Option<&'a SimModel> }, Bench(&'a Bench) }   // + Copy, Debug
+pub struct PreflightInput<'a> { pub target: PreflightTarget<'a>, pub registry: &'a Registry, pub dut: &'a DutProfile,
+    pub images: &'a [ImageFact], pub selection: &'a Selection }                  // Clone, Copy, Debug
+pub struct ImageFact { pub name: Name, pub state: ImageState }
+pub enum ImageState { Present { digest: Digest, segments: Vec<AddressRange> }, Missing, Unreadable { detail: String } }
+pub struct Selection { pub tests: Vec<String>, pub tags: Vec<Name> }             // + Default
+pub struct Preflight { pub refusals: Vec<Refusal>, pub notes: Vec<Refusal>, pub selected: Vec<usize> }
+pub struct Refusal { pub kind: PreflightKind, pub source: Option<SourceMap>, pub subject: String }
+#[non_exhaustive] pub enum PreflightKind { CannotSimulate, DutModelMissing, ImageMissing, ImageUnreadable,
+    ImageDigestMismatch, ImageOutsideRegions, RoleNotWired, DriverTypeMismatch, GroupNotOffered,
+    DriverNotEnabled, NotSupportedYet, NotInThisStage }                          // + Copy
+pub fn preflight(plan: &RunnablePlan, input: &PreflightInput<'_>) -> Preflight; // 골격(S)
+
+// 진단 종류 (kind.rs)
+pub enum PlanKind { /* 4.12절의 표 */ }                                          // + Copy
+impl PlanKind { pub fn as_str(&self) -> &'static str; pub fn severity(self) -> Severity; }
 ```
 
-- `PlanKind::NotSupportedYet`은 단계의 끝까지 남는다(계획 C-7). 철자는 `hbs_script`의 같은 갈래와 같다.
-- `Plan`의 필드는 비공개다. 계획을 부분에서 짓거나 고치는 공개 함수는 없다. 계획을 짓는 것은 `build`와 `fixtures`뿐이다.
-- 이 계약의 타입에는 `Display` 구현이 없다. 진단의 `message`는 그 진단을 낸 크레이트의 것이다: 결합의 진단은 이 크레이트가, 그대로 옮겨 오는 스크립트의 진단은 `hbs_script`가 쓴다. 그 글은 계약이 아니다(4.9절, 8절). `hbs_cli.md`(계약 21)는 진단 줄의 꼴과 명령줄 자신의 오류 글만 가진다.
+- `Plan`과 `RunnablePlan`의 필드는 비공개다. 계획을 부분에서 짓거나 고치는 공개 함수는 없다. 계획을 짓는 것은 `build`, `build_run`과 `fixtures`뿐이다. `RunnablePlan::with_images`는 이미지 사실만 바꾼다.
+- 이 계약의 타입에는 `Display` 구현이 없다. 진단의 `message`는 그 진단을 낸 크레이트의 것이다: 결합의 진단은 이 크레이트가, 그대로 옮겨 오는 스크립트의 진단은 `hbs_script`가 쓴다. 그 글은 계약이 아니다(4.9절). 사람이 읽는 계획의 글은 `render`(5절)다.
+- `PlanKind::NotSupportedYet`은 2단계의 끝까지 코드 명령(설계 5장, 계약 39)에만 남는다(계획 C-7). 그때까지는 결합이 아직 계획하지 않는 꼴에도 쓴다(4.2절). 철자는 `hbs_script`의 같은 갈래와 같다.
+
+### 2.1 넓힘의 골격과 모양 바뀜
+
+계약 25의 행(꾸러미 S2-C3 행 h1)이 넓힌 것과, 병합된 크레이트가 읽는 공개 타입의 모양이 바뀐 곳(계획 W-3)이다. 하류의 적응은 모두 기계적이고 1단계 입력의 동작과 시험의 기대를 바꾸지 않았다.
+
+| 바뀜 | 하류에서 고친 곳 |
+|---|---|
+| `PlanInput`이 파일 하나(`document`, `script`, `file`)와 프로필(`&DutProfile`) 대신 파일들(`files`), 팩 그룹의 명령 파일(`pack_groups`), `Option<DutInput>`, 목록의 프로필(`listed`)을 받는다 | `hbs_cli` `src/load.rs`(`SourceFile::new`로 파일 하나, 프로필은 `Some`), `hbs_engine` `tests/lines/`, 이 크레이트의 `tests/support/`, `tests/scenarios/`, `tests/properties/`, `tests/handover/` |
+| `Plan`이 파일들, 프로필, 파일 범위, 슬롯, 다른 파일의 진단을 가진다. `tests()`는 모든 파일 범위의 테스트를 차례로 준다 | 없음(접근자만 늘었다) |
+| `PlanRole`에 `position`, `safe`가 `RoleSafe`(`Reach`, `Nothing`, `NoneDeclared`). `reach()`가 보내는 안전 동작을 준다 | `hbs_engine` `tests/steps/`. `hbs_engine`의 `src/fit.rs`(아래) |
+| `PlanTest`에 `id`, `tags`, `duts`, `needs`, `on_fail`, `watches`, `skip` | 이 크레이트의 fixture(1단계 계획은 `on fail stop`과 빈 값) |
+| `Invoke`의 `window: Option<_>`이 `windows: Vec<_>`, `vendor`, `args`의 값이 `PlanValue` | `hbs_engine` `tests/steps/`, 이 크레이트의 시험 |
+| `Wait`의 `duration`과 창의 `length`가 ns 대신 쓴 그대로의 시간(`PlanValue::Literal`) | 같은 곳. 엔진은 `to_nanos`로 ns를 얻는다 |
+| `PlanWindow`에 `anchor`, `delay`, `full`, `observers` 대신 `entries` | 같은 곳 |
+| `Observer`에 `hold`, `stimulus_unconfirmed`. `ObserveMode`에 `Never` | 같은 곳 |
+| `Observation`이 `role`, `reading`, `field`, `poll_period` 대신 `source: ObservedSource` | 같은 곳 |
+| `PlanTestExpr`에 갈래 넷과 `#[non_exhaustive]`, 값이 `PlanValue` | 같은 곳 |
+| `SourceMap`에 `file` | 이 크레이트의 fixture와 시험 |
+| `PlanKind`에 계약 25의 종류(4.12절). `severity()`가 공개 | 없음(`PlanKind`를 빠짐없이 가리는 하류의 `match`는 없다) |
+
+- `hbs_engine`은 계약 21의 꼴만 돌린다. `src/fit.rs`가 계획을 엔진 자신의 1단계 모양(`Role`, `Invoke`, `Window`, `Observer`, `Observation`, `TestExpr`)으로 낮추고, 그 밖의 꼴(파일 범위의 `setup`·`teardown`, 둘째 창, 지연, `full`, `never`, `hold`, `let`, 쓴 그대로가 아닌 값, 레벨이 아닌 읽기, 위치나 안전 상태가 없는 역할, 머리의 감시·건너뜀·`on fail continue`)이 든 계획은 1단계처럼 "맞지 않는다"(`ContextMismatch`, 계획의 첫 역할이나 프로필 이름)이다. `src/run.rs`와 `src/judge.rs`는 그 모양을 쓴다. 그 꼴의 실행은 계약 29d(행 i1)와 S2-N14다.
+- 넓힘이 바꾼 1단계 시험은 이름 하나뿐이다: `tests/cases/`의 사례 `later_forms_have_the_script_findings_only`가 `later_forms_are_not_supported_yet_by_the_binding`이 되었다. S2-N4a 뒤로 그 꼴에는 스크립트의 진단이 없고 결합의 `not-supported-yet`만 있다(꾸러미 S2-C 결정 16절). 기대는 그대로다.
 
 ## 3. 계획 IR
 
 | 타입 | 뜻 | 불변식(`build`가 낸 값에서) |
 |---|---|---|
-| `SourceMap` | 노드가 온 줄: 계획을 지은 문서 스냅샷의 줄 id와 범위 | 범위는 그 줄의 스크립트 노드 범위(`Node::range`: 들여쓰기와 뒤 주석을 뺀 줄 내용)다. 그 스냅샷에서만 뜻이 있다(I3) |
-| `Plan` | 파일 하나의 결정적 낮춤 | 역할은 `uses` 줄의 순서, 테스트는 파일의 순서, 진단은 범위 시작의 순서(4.9절). 순서가 정해지지 않은 맵이 없다 |
-| `RunnablePlan` | 사전 점검을 지난 계획 | 진단 가운데 심각도가 `error`나 `unresolved`인 것이 없다 |
-| `PlanRole` | `uses` 줄 하나를 레지스트리의 타입과 DUT 프로필의 역할에 묶은 것 | `type_id`는 레지스트리에서 찾은 타입의 id다 |
-| `PlanSafe` | 그 타입의 `safe`를 이 역할에 낮춘 것 | `verb`는 타입의 `safe.verb`, `effect`는 그 동작의 효과 등급, `confirm`은 `safe.confirm` 조건을 이 역할의 관측으로 낮춘 것이다. 엔진은 안전 동작이나 확인 읽기를 이름에서 짐작하지 않는다 |
-| `PlanTest` | 테스트 하나 | `step`과 `source`는 `test` 줄의 것이다. `title`은 쓴 그대로 줄 끝까지다. 세 목록은 그 구획의 노드를 줄 순서로 담는다 |
+| `SourceMap` | 부분이 온 줄: 그 파일(`Plan::files`의 번호)의 문서 스냅샷에서 줄 id와 범위 | 범위는 그 줄의 스크립트 노드 범위(`Node::range`: 들여쓰기와 뒤 주석을 뺀 줄 내용)다. 그 스냅샷에서만 뜻이 있다(I3). 단계 참조의 `input`은 같은 파일의 다이제스트이고 `line`은 같은 줄이다 |
+| `Plan` | 한 실행의 시험 파일들을 결정적으로 낮춘 것 | 파일은 입력의 차례(실행이면 입력마다 그 파일들, 한 파일은 한 번), 역할은 `uses` 줄의 차례, 파일 범위는 인자의 차례, 테스트는 파일 범위마다 파일의 차례, 진단은 범위 시작의 차례(4.9절). 순서가 정해지지 않은 맵이 없다 |
+| `FileScope` | 시험 파일 하나의 파일 `setup`·`teardown`과 테스트들 | `tests`는 `Plan::tests`에서 이 파일의 테스트가 든 범위다. 범위들은 빈틈없이 차례로 잇는다 |
+| `RunnablePlan` | 사전 점검을 지난 계획 | 진단 가운데 심각도가 `error`나 `unresolved`인 것이 어느 파일에도 없고, 프로필이 있다. `images`는 호출자가 준 이미지 사실이다(계획 2절 16번) |
+| `PlanRole` | `uses` 줄 하나를 레지스트리의 타입과 DUT 프로필의 역할에 묶은 것 | `type_id`는 레지스트리에서 찾은 타입의 id다. `position`은 프로필의 역할이 쓴 `safe` 낱말이다 |
+| `RoleSafe` | 그 역할의 안전 상태 | `Reach`: 타입의 `safe`(또는 역할의 위치)가 보내는 동작과 확인. `Nothing`: 역할의 위치가 아무것도 보내지 않는다(디버거의 `leave`). `NoneDeclared`: 타입이 `safe = "none"`이다 |
+| `PlanSafe` | 안전 상태를 이 역할에 낮춘 것 | `verb`, 그 역할에 대한 효과 등급(`DeviceType::effect_of`), 확인 조건을 이 역할의 관측으로 낮춘 것. 엔진은 안전 동작이나 확인 읽기를 이름에서 짐작하지 않는다 |
+| `PlanTest` | 테스트 하나 | `step`과 `source`는 `test` 줄의 것이다. `title`은 쓴 그대로 줄 끝까지다. 머리의 값은 쓴 차례다. `on_fail`은 줄이 없으면 `Stop`이다(설계 6.7절의 기본). 건너뛴 테스트에는 노드가 없다 |
 | `PlanNode` | 실행되는 줄 하나 | `step`과 `source`는 그 줄의 것이다 |
-| `PlanNodeKind` | `Invoke`(동작 줄), `Wait`(`wait D`), `Check`(창 밖의 `expect`) | `#[non_exhaustive]`: 계약 25가 넓힌다 |
-| `Invoke` | 동작 하나, 쓴 대로 묶은 것 | `args`는 줄에 쓴 순서이고 값은 쓴 그대로다(`12V`는 `12 V`, 단위를 바꾸지 않는다). `below_min`은 정적 점검이 본 하한 미만이다(표시용. 가드는 따로 계산한다). `window`는 그 줄 아래의 `within` |
-| `PlanWindow` | 동작 아래 `within` 줄이 연 창 | `step`과 `source`는 `within` 줄의 것, `length`는 ns, `observers`는 판정 줄을 줄 순서로 |
-| `Observer` | 창 안의 판정 줄 하나 | `step`과 `source`는 그 판정 줄의 것 |
-| `Observation` | 무엇을 읽고 어떻게 판정하나 | `field`는 읽기의 필드다. 값 하나짜리 읽기는 읽기 자신의 이름을 필드로 가진다. `poll_period`는 그 읽기가 선언한 주기다 |
-| `PlanTestExpr` | 판정의 꼴 | 피연산자는 쓴 그대로의 값이다. 단위를 바꾸지 않는다 |
+| `Invoke` | 동작 하나, 쓴 대로 묶은 것 | `args`는 줄에 쓴 순서이고 값은 쓴 그대로다(`12V`는 `12 V`, 단위를 바꾸지 않는다). 그 뒤에 줄이 쓰지 않은 매개변수의 선언된 기본값이 선언 순서로 `PlanValue::Default`로 온다(3.4절). `below_min`은 정적 점검이 본 하한 미만이다(표시용. 가드는 따로 계산한다). `windows`는 그 줄 아래의 `within`들, 줄 순서 |
+| `PlanWindow` | `within` 줄이 연 창 | `step`과 `source`는 `within` 줄의 것, `anchor`는 창이 붙은 자리(설계 6.5절의 표), `delay`는 `D .. T`의 `D`, `length`는 `T`(완료 순간 `d`에서 창 끝까지), `entries`는 판정 줄과 `let` 줄을 줄 순서로 |
+| `Observer` | 판정 줄 하나: 창 안의 줄이나 테스트 머리의 `watch` | `hold`는 `for D`. `stimulus_unconfirmed`는 3.6절 |
+| `Observation` | 무엇을 읽고 어떻게 판정하나 | `ObservedReading::field`는 읽는 필드다: 쓴 필드, 아니면 읽기의 기본 필드, 아니면 그 하나뿐인 필드. 값 하나짜리 읽기는 읽기 자신의 이름을 필드로 가진다. `poll_period`는 레벨의 선언된 주기이고 사건에는 없다. `effective_period`는 3.5절 |
+| `PlanTestExpr` | 판정의 꼴 | 피연산자는 쓴 그대로의 값이다. 단위를 바꾸지 않는다. `Occurs`는 원천만 쓴 조건(사건이 일어남)이다 |
+| `PlanValue` | 계획의 값 | `Literal`은 줄에 쓴 그대로, `Dut`은 `$dut.<path>`를 실행의 프로필에서 읽은 값(3.4절), `Slot`은 실행이 채우는 이름, `Default`는 줄이 쓰지 않은 매개변수의 선언된 기본값 |
+| `PlanSlot` | `let` 이름, 반복 변수, 핸들 | `id`는 `Plan::slots`에서의 번호다. `value_type`은 `let`이면 원천 필드의 타입, 반복 변수면 나열한 값의 타입, 핸들이면 없다. `step`과 `source`는 그 이름을 짓는 줄의 것이다 |
 
-- 단계 참조(`StepRef`)는 `input`이 `PlanInput::file`, `line`이 1부터 센 물리 줄, `path`가 `file`, `test:<k>`(그 파일에서 k번째 테스트), 그리고 `setup`이나 `teardown`이다. 본문의 줄에는 셋째 마디가 없다(설계 14장). 창과 판정 줄의 경로는 그 동작 줄의 경로다.
-- 기록의 줄은 계획의 단계 참조를 그대로 쓴다(`hbs_record.md` 4절): 테스트의 `enter`와 `leave`는 `PlanTest::step`, 동작 줄과 그 사전 조건 읽기는 그 `Invoke` 노드의 `step`, 창의 표본 읽기와 판정 줄은 `Observer::step`, 창 밖 `expect`의 읽기와 판정은 `Check` 노드의 `step`, `wait`는 `Wait` 노드의 `step`이다.
+### 3.1 파일과 범위
+
+- `Plan::files`의 0번은 첫 시험 파일이다. 그 뒤는 그 파일이 `import`한 명령 파일, 프로필의 절차 파일, 팩 그룹의 명령 파일이 입력의 차례로 온다. 실행(여러 시험 파일, 4.11절)이면 입력마다 그 파일들이 인자의 차례로 이어지고 한 다이제스트는 한 번 든다.
+- 파일 범위의 `setup`·`teardown`의 줄은 경로가 `file`, `setup`과 `file`, `teardown`이다(꾸러미 S2-C 계획 2절 17번). 새 `ScopeSeg`는 없다.
+
+### 3.2 단계 참조
+
+`StepRef`의 `input`은 그 줄이 든 파일의 다이제스트, `line`은 그 파일에서 1부터 센 물리 줄, `path`는 바깥에서 안으로 적은 범위들이다(`hbs_schema.md` 8.3절의 철자).
+
+| 줄 | 경로 |
+|---|---|
+| `test` 줄과 테스트 본문의 줄 | `file`, `test:<k>`(그 파일의 k번째 테스트) |
+| 테스트의 `setup`·`teardown`의 줄 | 그 뒤에 `setup`이나 `teardown` |
+| 파일 `setup`·`teardown`의 줄 | `file`, `setup` / `file`, `teardown` |
+| `step` 줄과 그 아래의 줄 | `step` 줄이 선 경로 뒤에 `step:<k>`(그 테스트의 `step` 가운데 파일 순서로 k번째. 그룹 안의 `step`은 그 그룹 파일의 순서) |
+| `call` 줄 | 그 줄이 선 경로 뒤에 `call:<그 줄의 번호>` |
+| `call`이 펼친 그룹의 줄 | `call` 줄의 경로. `input`과 `line`은 그룹 파일의 것이다. 그래서 한 그룹을 두 번 부르면 단계 참조가 다르다 |
+| `call` 줄 아래의 창과 그 판정 줄 | `call` 줄이 선 경로(`call:` 조각 없이): 호출이 끝난 뒤 부르는 쪽에서 판정한다 |
+| 동작 줄 아래의 창과 그 판정 줄, `let` 줄 | 그 동작 줄의 경로 |
+| `repeat`·`for each` 줄과 그 아래의 줄 | 그 줄이 선 경로. 엔진이 실행 중에 그 줄의 경로 바로 뒤에 `iter:<i>`를 넣는다. 계획 자신의 참조에는 `iter:`가 없다 |
+| 테스트 머리의 `watch` 줄 | `file`, `test:<k>` |
+
+- 범위를 여는 노드(`test`, `step`, `call`)의 단계 참조는 그것이 여는 범위의 경로를 가진다. 기록의 `enter`와 `leave`는 그 노드의 단계 참조를 쓰고, 그 안의 줄은 그 경로를 앞부분으로 가진다(`hbs_record.md` 6.5절의 규칙 7).
+- 기록의 줄은 계획의 단계 참조를 그대로 쓴다(`hbs_record.md` 4절).
+
+### 3.3 값
+
+- 쓴 값은 쓴 그대로다(1단계 규칙). 시간도 ns로 바꾸지 않는다: `wait 100 ms`의 값은 양 `100 ms`다. 결합은 그 시간이 ns의 정수배인지 본다(4.6절).
+- `$dut.<path>`는 실행의 프로필에서 읽은 값(`DutProfile::value_at`)이다: 양, 글, 정수, 참거짓. 이미지(`image.<이름>`)는 그 항목이 쓴 경로(`Value::Path`, 프로필 폴더가 기준)다. 이미지가 읽히는지는 이미지 사실(6절)이 말한다.
+- `$<이름>`은 `param`이면 부르는 쪽의 값으로(`Literal`이나 그 값 그대로) 갈아 끼우고, 반복 변수나 `let`이면 그 슬롯(`Slot`)이다.
+
+### 3.4 선언된 기본값
+
+타입이 매개변수에 선언한 기본값(예: `probe.read32`의 `mask`, `probe.load`의 `verify`)은 계획의 결합이 채우고 출처를 지닌다: `PlanValue::Default(값)`이 줄에 쓴 인자 뒤에 선언 순서로 온다. 가드와 기록은 보낸 값을 그대로 본다. 세계(`hbs_sim`)는 채우지 않는다(꾸러미 S2-C 결정 23절 7). 그룹의 `param … = 값`은 그룹 파일에 쓴 값이므로 `Literal`이다. 1단계의 결합(S2-N9a 전)은 기본값을 채우지 않는다: 기본값이 있는 매개변수는 필수가 아니어서 진단도 없다.
+
+### 3.5 실효 폴 주기
+
+`effective_period`는 엔진이 그 레벨을 표본으로 뽑을 것으로 계획이 보는 주기다: 선언된 주기 × 같은 역할에서 함께 열려 있을 수 있는 폴링 관측자의 수(꾸러미 S2-C OD-32 (a)). 함께 열려 있는 관측자는 한 줄 아래의 창들의 관측자와 그 테스트의 `watch` 관측자다. 창의 관측자, `watch`, `wait until`이 이 값을 가진다. 사건과 한 번 읽기(창 밖의 `expect`, 창 밖의 `let`, 안전 확인)에는 없다. 1단계의 결합(S2-N9a 전)은 이 값을 내지 않는다(`None`).
+
+### 3.6 확인되지 않은 자극
+
+`stimulus_unconfirmed`는 창의 `never` 관측자에만 선다. 창이 붙은 줄을 자극으로 본다(설계 6.5절: "창은 자기가 붙은 줄에서 센다").
+
+- 동작 줄 아래의 창: 그 동작이 `confirmed_by`를 선언하지 않았거나, 그 확인 읽기가 그룹에 들고 DUT 역할의 `needs`가 그 그룹을 들지 않으면 선다. 타입의 그룹만으로는 모자란다: 그룹은 열린 장비마다 알린다(설계 3장: 되읽기 없는 릴레이는 지령(미확인)).
+- `call` 줄 아래의 창: 그 호출이 펼친 동작 가운데 하나라도 위의 뜻에서 확인되지 않으면 선다.
+- 블록 자리의 창, `start` 아래의 창, `watch`: 그 줄에 자극이 없으므로 서지 않는다.
+
+깃발이 선 관측자의 줄은 경고 `stimulus-unconfirmed`(키워드 `never`)도 받는다(설계 5장 13번). 엔진은 이 깃발을 판정의 주석으로 옮기고, 자극의 확인이 관측한 출처로 확인이 아니었을 때도 주석을 붙인다. 지우지 않는다(꾸러미 S2-C 계획 계약 25).
 
 ## 4. 결합 `build`
 
+4.1~4.9절은 지금의 `build`(계약 43의 결합)다. 계약 25의 결합 규칙(4.10~4.13절)은 S2-N9a와 S2-N9b가 구현한다. 그때까지 그 꼴은 4.2절의 `not-supported-yet`이다.
+
+- 입력 `files[0]`이 시험 파일이다. `dut`가 없거나 `files`가 비면 `build`는 단계 골격의 계획이다: 역할과 테스트가 없고, 진단은 시험 파일의 범위 `0..0`에 `not-in-this-stage` 하나, `files`는 입력의 다이제스트들, `profile`은 받은 프로필(없으면 없음)이다. 그 계획은 돌지 않는다. 프로필 없는 결합(OD-70 (a))은 S2-N9a가 채운다(4.10절).
+- 1단계의 결합은 `files[0]`만 결합한다. `import` 줄과 그 밖의 파일 깊이의 줄은 `not-supported-yet`이고(4.2절), `pack_groups`와 `listed`는 보지 않는다.
+
 ### 4.1 역할
 
-- `uses TYPE ROLE [needs G..]` 줄마다 역할 하나를 묶는다. DUT 프로필에 그 역할이 없으면 `role-undeclared`, 프로필이 준 타입 이름이 `uses`의 타입 이름과 다르면 `role-type-mismatch`, 레지스트리가 그 이름을 모르면 `unresolved`, 그 이름의 major가 둘 이상이면 `type-ambiguous`(OD-25), `needs`의 그룹이 타입에 없으면 그룹마다 `group-missing`이다(1단계 타입에는 그룹이 없다). 같은 역할의 둘째 `uses` 줄은 `role-duplicate`이다.
+- `uses TYPE ROLE [needs G..]` 줄마다 역할 하나를 묶는다. DUT 프로필에 그 역할이 없으면 `role-undeclared`, 프로필이 준 타입 이름이 `uses`의 타입 이름과 다르면 `role-type-mismatch`, 레지스트리가 그 이름을 모르면 `unresolved`, 그 이름의 major가 둘 이상이면 `type-ambiguous`(OD-25), `needs`의 그룹은 그룹마다 `group-missing`이다(1단계의 결합은 그룹을 묶지 않는다). 같은 역할의 둘째 `uses` 줄은 `role-duplicate`이다.
 - 묶이지 않은 역할에는 `PlanRole`이 없다. 그 역할을 부르는 줄은 노드가 되지 않고 따로 진단을 받지 않는다: `uses` 줄의 진단 하나가 그 줄들을 대신한다.
-- `PlanSafe`: 타입의 `safe.verb`가 `verb`, 그 동작의 효과 등급이 `effect`다. `safe.confirm`(왼쪽이 맨 이름인 조건)은 4.4절과 같은 방법으로 이 역할의 `Observation`이 된다.
+- `PlanSafe`: 타입의 `safe.verb`가 `verb`, 그 동작의 효과 등급이 `effect`다. `safe.confirm`(왼쪽이 맨 이름인 조건)은 4.4절과 같은 방법으로 이 역할의 `Observation`이 된다. 1단계의 결합은 `RoleSafe::Reach`와 `position: None`만 낸다. 역할이 고르는 안전 상태(`safe.position`), 안전 상태가 없는 타입(`safe = "none"`), 역할에 따라 효과가 다른 안전 동작은 `uses` 줄의 타입 토큰에 `not-supported-yet`이다(`DeviceType::safe_for`로 묶는 것은 S2-N9a).
 
 ### 4.2 테스트와 구획
 
-- `test` 줄마다 `PlanTest` 하나. 테스트 범위의 `setup`, 본문, `teardown`의 줄이 각 목록이 된다.
-- 파일 범위의 `setup`, `teardown`은 `not-supported-yet`(범위: 그 줄의 노드 범위)이다.
+- `test` 줄마다 `PlanTest` 하나. 테스트 범위의 `setup`, 본문, `teardown`의 줄이 각 목록이 된다. 1단계의 결합에서 머리의 값은 비고 `on_fail`은 `Stop`이며, 계약 25의 머리 줄(`id`, `tags`, `duts`, `needs`, `on fail`, `watch`)은 아래의 뒤 계약의 꼴이다.
+- 파일 범위의 `setup`, `teardown`은 `not-supported-yet`(범위: 그 줄의 노드 범위)이다. 1단계의 결합은 파일 범위 하나를 내고 그 `setup`·`teardown`은 비어 있다.
 - `about`과 `hbt` 줄은 노드가 되지 않는다. 스크립트가 `Broken`, `Uninterpreted`로 둔 줄은 노드가 되지 않고 진단을 새로 받지 않는다: 스크립트의 진단이 그대로 계획에 온다.
-- **뒤 계약의 꼴(꾸러미 S2-C 계획 W-4).** 이 크레이트가 아직 계획하지 않는 꼴은, 해석기가 그것을 무엇으로 두든 결합의 `not-supported-yet`을 받는다. 1단계 해석기는 그 꼴을 `Unsupported` 줄이나 `ValueExpr::Unsupported` 값으로 두고 자기 진단을 내며(그 진단은 4.9절대로 그대로 온다), 전체 문법의 해석기(S2-N4a)는 그 꼴을 타입으로 읽는다. 계획의 답은 둘 다 같다.
-  - 줄: 스크립트가 `Unsupported`로 둔 줄과 그 자리가 받지 않는 타입 있는 줄(계약 22의 새 줄 종류, 벤더 동작 `ROLE.VENDOR.VERB`, `for D`가 있는 `expect`, 창 안에서 `for D`가 있는 `always`. 창 밖의 `always`는 `for D`가 있어도 4.4절의 `always-needs-window`다)은 노드가 되지 않고, 그 줄의 노드 범위에 `not-supported-yet` 하나를 받는다. 그 아래의 줄은 묶지 않고 진단도 내지 않는다. 파일 깊이의 줄도 같다(점이 든 타입 이름의 `uses` 줄도. 13절의 25).
+- **뒤 계약의 꼴(꾸러미 S2-C 계획 W-2, W-4).** 이 결합이 아직 계획하지 않는 꼴은, 해석기가 그것을 무엇으로 두든 결합의 `not-supported-yet`을 받는다. 전체 문법의 해석기(S2-N4a)는 그 꼴을 타입으로 읽는다.
+  - 줄: 그 자리가 받지 않는 타입 있는 줄(계약 22의 새 줄 종류, 벤더 동작 `ROLE.VENDOR.VERB`, `for D`가 있는 `expect`, 창 안에서 `for D`가 있는 `always`. 창 밖의 `always`는 `for D`가 있어도 4.4절의 `always-needs-window`다)은 노드가 되지 않고, 그 줄의 노드 범위에 `not-supported-yet` 하나를 받는다. 그 아래의 줄은 묶지 않고 진단도 내지 않는다. 파일 깊이의 줄도 같다(점이 든 타입 이름의 `uses` 줄은 결합의 차례대로 묶는다. 15절의 25).
   - 조건: 왼쪽이 인자 없는 `역할.읽기[.필드]`나 맨 이름이고, 시험이 비교나 범위이며, 값이 수, 양, 낱말인 조건만 4.4절대로 묶는다. 그 밖의 조건(읽기의 인자, `call`이나 `$`인 원천, 원천만 쓴 조건, `contains`, `matches`, 셋이 아닌 값)은 그 줄의 다른 어떤 진단보다 먼저 그 줄의 노드 범위에 `not-supported-yet` 하나다. 그래서 `expect main.voltage == 12 V +- 1 V`는 `eq-needs-tolerance`가 아니라 그 줄의 `not-supported-yet`이다.
-  - 값: 수, 양, 낱말이 아닌 값(문자열, 허용 오차 `+-`, `0x`·`0b` 수, 바이트, `$` 참조 같은 것)은 동작의 인자와 `wait`·`within`의 길이에서 그 값의 범위에 `not-supported-yet`이다. 묶이지 않은 값이므로 동작 줄과 `wait` 줄은 노드가 없고(4.7절), `within`은 창이 없다(13절의 19).
+  - 값: 수, 양, 낱말이 아닌 값(문자열, 허용 오차 `+-`, `0x`·`0b` 수, 바이트, `$` 참조 같은 것)은 동작의 인자와 `wait`·`within`의 길이에서 그 값의 범위에 `not-supported-yet`이다. 묶이지 않은 값이므로 동작 줄과 `wait` 줄은 노드가 없고(4.7절), `within`은 창이 없다(15절의 19).
+  - 맨 앞 값: 맨 앞 매개변수를 선언하지 않은 동작에서는 4.3절의 `primary-undeclared`, 선언한 동작(계약 24)에서는 그 값의 `not-supported-yet`이다.
 - 테스트가 하나도 없는 파일은 테스트가 없는 계획이다. 진단이 없으면 돌 수 있다.
 
 ### 4.3 동작 줄
 
 - 역할이 이 파일의 `uses`에 없으면 `role-unknown`(범위: 역할 토큰).
 - 동작이 그 역할의 타입에 없으면 `unresolved`(범위: 동작 이름 토큰. 심각도 `unresolved`).
-- 이름 없는 맨 앞 값이 있는데 동작이 맨 앞 인자를 선언하지 않으면 `primary-undeclared`(범위: 그 값). 1단계 타입은 맨 앞 인자를 선언하지 않는다.
-- 인자는 이름으로 묶는다. 선언에 없는 이름은 `arg-unknown`(범위: 인자 이름), 같은 이름 두 번은 둘째의 `arg-duplicate`(범위: 둘째 인자 이름), 필수 인자가 없으면 빠진 인자마다 `arg-missing`(범위: `ROLE.VERB` 토큰, 곧 역할의 시작부터 동작 이름의 끝까지). 기본값은 없다.
+- 이름 없는 맨 앞 값이 있는데 동작이 맨 앞 인자를 선언하지 않으면 `primary-undeclared`(범위: 그 값).
+- 인자는 이름으로 묶는다. 선언에 없는 이름은 `arg-unknown`(범위: 인자 이름), 같은 이름 두 번은 둘째의 `arg-duplicate`(범위: 둘째 인자 이름), 필수 인자가 없으면 빠진 인자마다 `arg-missing`(범위: `ROLE.VERB` 토큰, 곧 역할의 시작부터 동작 이름의 끝까지). 1단계의 결합은 기본값을 채우지 않는다(3.4절).
 - 값과 타입: 양을 선언한 인자에 단위 없는 수는 `unit-missing`, 단위 표에 없는 단위 낱말은 `unit-unknown`(범위: 단위 낱말), 다른 차원의 양은 `dimension-mismatch`, 그 밖에 맞지 않는 값(양 자리의 낱말, 열거에 없는 낱말 등)은 `value-type`(범위: 값 토큰).
-- 한계: `limit`이 붙은 인자의 값을 역할의 묶음(`DutProfile::limit(역할, 종류)`)에 댄다. 최대를 넘으면 `limit-exceeded`(범위: 값 토큰, 데이터: `LimitNote { limit: <묶음의 origin>, limit_kind, bound: <최대>, got: <쓴 값>, from: "arg:<인자 이름>" }`). 0보다 작으면 `limit-negative`(범위: 값 토큰, 데이터 없음). 최소 아래는 허용하고 `Invoke::below_min`에 `LimitNote { limit: <min_origin>, bound: <최소>, .. }`를 적는다. 역할에 그 한계 종류의 묶음이 없으면 `limit-unbound`(범위: `ROLE.VERB` 토큰)다(ADR 0021). 비교는 `Quantity::compare`로 한다. 한 값의 한계 판단은 가드의 규칙(`hbs_engine.md` 6.1절)과 같은 차례로 하나만 낸다: 견줄 수 없음, 0보다 작음, 최대 초과, 최소 아래. 거부되는 값(음수, 초과)에는 `below_min`을 붙이지 않는다. 묶인 값이 묶음과 견줄 수 없으면(기준 단위로 바꾸면 `Inexact`나 `Overflow`인 양, 한계 종류와 다른 차원의 인자, 양이 아닌 값에 붙은 한계) 그 값에 `dimension-mismatch`나 `value-type`(범위: 값 토큰)을 내고 그 줄은 노드가 없다(13절의 17).
-- `requires_fresh`: 동작이 사전 조건으로 읽는 읽기의 필드 가운데 `limit`이 붙은 필드마다, 역할에 그 한계 종류의 묶음이 없으면 `limit-unbound`(범위: `ROLE.VERB` 토큰). `requires_fresh`가 타입에 없는 읽기를 가리키면(손으로 지은 타입) `unresolved`(범위: `ROLE.VERB` 토큰)이고 노드가 없다(13절의 17). 되읽은 값과 한계의 비교는 실행 때 가드가 한다. 그래서 `on`의 `below_min`은 계획에서 언제나 비어 있다.
+- 한계: `limit`이 붙은 인자의 값을 역할의 묶음(`DutProfile::limit(역할, 종류)`)에 댄다. 최대를 넘으면 `limit-exceeded`(범위: 값 토큰, 데이터: `LimitNote { limit: <묶음의 origin>, limit_kind, bound: <최대>, got: <쓴 값>, from: "arg:<인자 이름>" }`). 0보다 작으면 `limit-negative`(범위: 값 토큰, 데이터 없음). 최소 아래는 허용하고 `Invoke::below_min`에 `LimitNote { limit: <min_origin>, bound: <최소>, .. }`를 적는다. 역할에 그 한계 종류의 묶음이 없으면 `limit-unbound`(범위: `ROLE.VERB` 토큰)다(ADR 0021). 비교는 `Quantity::compare`로 한다. 한 값의 한계 판단은 가드의 규칙(`hbs_engine.md` 6.1절)과 같은 차례로 하나만 낸다: 견줄 수 없음, 0보다 작음, 최대 초과, 최소 아래. 거부되는 값(음수, 초과)에는 `below_min`을 붙이지 않는다.
+- 견줄 수 없는 값: 묶인 값이 묶음과 견줄 수 없으면 그 값에 진단을 내고(범위: 값 토큰) 그 줄은 노드가 없다(15절의 17). `Quantity::compare`의 오류마다 종류가 하나다: 다른 차원은 `dimension-mismatch`, 기준 단위로 바꾸면 `Inexact`나 `Overflow`인 수는 `value-type`, 눈금이 다른 두 온도(`degC`와 `K`)는 `temperature-scales`, 허용 오차의 두 오류(`ToleranceBelowZero`, `RatioOfTemperature`)는 `tolerance-below-zero`, `ratio-of-temperature`다. 와일드카드로 받는 오류는 없다: `QuantityError`에 갈래가 늘면 결합이 컴파일되지 않는다(꾸러미 S2-C 결정 11절, 14절, 15절). 양이 아닌 값에 붙은 한계는 `value-type`이다.
+- `requires_fresh`: 동작이 사전 조건으로 읽는 읽기의 필드 가운데 `limit`이 붙은 필드마다, 역할에 그 한계 종류의 묶음이 없으면 `limit-unbound`(범위: `ROLE.VERB` 토큰). `requires_fresh`가 타입에 없는 읽기를 가리키면(손으로 지은 타입) `unresolved`(범위: `ROLE.VERB` 토큰)이고 노드가 없다(15절의 17). 되읽은 값과 한계의 비교는 실행 때 가드가 한다. 그래서 `on`의 `below_min`은 계획에서 언제나 비어 있다.
 - 줄이 다 묶였을 때만 `Invoke` 노드가 생긴다(4.7절).
 
 ### 4.4 창과 판정 줄
 
-- 동작 줄 아래 블록 자리의 첫 `within D`(지연과 `full`이 없는 것)가 그 노드의 창이다. `length`는 D를 ns로 바꾼 값이다. 둘째 `within`, 지연이나 `full`이 있는 `within`, 동작 아래가 아닌 자리의 `within`은 `not-supported-yet`(범위: 그 줄의 노드 범위. 설계 6.5절은 받지만 여러 창의 순서와 겹침은 계약 25가 가져온다).
-- 판정 줄이 없는 `within`은 `empty-window`(범위: `within` 줄의 노드 범위).
-- 창 안의 `expect C`와 `always C`는 `Observer`다. 왼쪽은 `role.reading[.field]`이어야 한다. 맨 이름은 `operand-not-allowed`(범위: 그 이름. 계획 2.4절). 역할이 없으면 `role-unknown`, 읽기가 타입에 없으면 `unresolved`(범위: 읽기 이름. 심각도 `unresolved`), 필드가 그 읽기에 없으면 `field-unknown`(범위: 필드 이름). 필드를 쓰지 않으면 값 하나짜리 읽기여야 하고, 필드가 여럿인 읽기를 필드 없이 쓰면 `field-unknown`(범위: 읽기 이름)이다.
-- 조건의 값은 그 필드의 타입으로 묶는다(4.3절의 값 진단과 같다). 양에 `==`나 `!=`는 `eq-needs-tolerance`(범위: 연산자. 허용 오차 `+-`는 계약 22).
+- 동작 줄 아래 블록 자리의 첫 `within D`(지연과 `full`이 없는 것)가 그 노드의 창(`windows`의 하나, `anchor: Action`)이다. `length`는 쓴 그대로의 D다. 둘째 `within`, 지연이나 `full`이 있는 `within`, 동작 아래가 아닌 자리의 `within`은 `not-supported-yet`(범위: 그 줄의 노드 범위)이다.
+- 판정 줄이 없는 `within`은 `empty-window`(범위: `within` 줄의 노드 범위). 4.12절의 두 크레이트의 철자를 본다.
+- 창 안의 `expect C`와 `always C`는 `Observer`다(`hold: None`, `stimulus_unconfirmed: false`). 왼쪽은 `role.reading[.field]`이어야 한다. 맨 이름은 `operand-not-allowed`(범위: 그 이름). 역할이 없으면 `role-unknown`, 읽기가 타입에 없으면 `unresolved`(범위: 읽기 이름. 심각도 `unresolved`), 필드가 그 읽기에 없으면 `field-unknown`(범위: 필드 이름). 필드를 쓰지 않으면 값 하나짜리 읽기여야 하고, 필드가 여럿인 읽기를 필드 없이 쓰면 `field-unknown`(범위: 읽기 이름)이다.
+- 조건의 값은 그 필드의 타입으로 묶는다(4.3절의 값 진단과 같다). 양에 `==`나 `!=`는 `eq-needs-tolerance`(범위: 연산자).
 - 창 안의 `always`마다 경고 `window-from-send`(범위: 키워드 `always`)를 하나 낸다: 지연 없는 창의 `always`는 보내는 순간부터 판정한다(설계 6.5절). 경고는 계획을 멈추지 않는다.
 - 창 밖의 `always`는 `always-needs-window`(범위: 키워드 `always`).
-- `Observation`은 `role`, `reading`, `field`(쓰지 않았으면 읽기 이름), 읽기의 `poll_period`, 그리고 `Compare { op, value }`나 `InRange { low, high }`(값은 쓴 그대로)다.
+- `Observation`은 `ObservedSource::Reading { role, reading, field(쓰지 않았으면 읽기 이름), args: [], class: Level, poll_period: Some(읽기의 주기), effective_period: None }`과 `Compare { op, value }`나 `InRange { low, high }`(값은 `Literal`, 쓴 그대로)다.
 
 ### 4.5 창 밖의 `expect`
 
-창 밖의 `expect C`는 `Check(Observation)` 노드다(설계 6.6절: 그 자리에서 한 번 읽어 판정한다, 레벨만). 왼쪽과 값의 규칙은 4.4절과 같다. 사건 읽기는 1단계 타입에 없다.
+창 밖의 `expect C`는 `Check(Observation)` 노드다(설계 6.6절: 그 자리에서 한 번 읽어 판정한다, 레벨만). 왼쪽과 값의 규칙은 4.4절과 같다.
 
 ### 4.6 `wait`
 
-`wait D`는 `Wait { duration }` 노드다. D는 시간 차원의 양이어야 하고(`unit-missing`, `unit-unknown`, `dimension-mismatch`), ns의 정수배가 아니면 `duration-not-whole-ns`(범위: 값 토큰). `within`의 길이도 같은 규칙이다. 수, 양, 낱말이 아닌 D는 그 값의 `not-supported-yet`이다. `wait until`은 1단계 해석기가 `Unsupported`로 두고, 계획은 그 줄의 노드 범위에 `not-supported-yet`을 낸다. 전체 문법의 해석기가 그 줄을 타입으로 읽어도 같다(4.2절의 뒤 계약의 꼴).
+`wait D`는 `Wait { duration: Literal(D) }` 노드다. D는 시간 차원의 양이어야 하고(`unit-missing`, `unit-unknown`, `dimension-mismatch`), ns의 정수배가 아니면 `duration-not-whole-ns`(범위: 값 토큰). 0보다 작거나 `u64` ns를 넘는 시간은 `value-type`이다. `within`의 길이도 같은 규칙이다. 수, 양, 낱말이 아닌 D는 그 값의 `not-supported-yet`이다. `wait until`은 그 줄의 노드 범위에 `not-supported-yet`이다.
 
 ### 4.7 노드가 생기는 때
 
-- 줄의 모든 부분(역할, 동작이나 읽기, 인자와 값)이 묶였을 때만 노드가 생긴다. 묶이지 않은 부분이 있는 줄은 노드가 없고, 그 줄의 진단이 계획을 돌지 못하게 한다. 없는 인자나 묶음을 기본값으로 채운 노드는 없다.
-- 한계의 진단(`limit-exceeded`, `limit-negative`, `limit-unbound`)과 경고는 다 묶인 값에 대한 판단이다. 그 줄의 노드는 남는다. 그래서 돌지 않는 계획에도 그 줄이 무엇을 하려 했는지가 보인다(`limit_static`의 `set`).
+- 줄의 모든 부분(역할, 동작이나 읽기, 인자와 값)이 묶였을 때만 노드가 생긴다. 묶이지 않은 부분이 있는 줄은 노드가 없고, 그 줄의 진단이 계획을 돌지 못하게 한다. 없는 인자나 묶음을 기본값으로 채운 노드는 없다(3.4절의 선언된 기본값은 채우는 것이 아니라 선언을 옮기는 것이다).
+- 한계의 진단(`limit-exceeded`, `limit-negative`, `limit-unbound`)과 경고는 다 묶인 값에 대한 판단이다. 그 줄의 노드는 남는다. 그래서 돌지 않는 계획에도 그 줄이 무엇을 하려 했는지가 보인다(`limit_static`의 `set`, `demo_fan_limit`의 `set_speed`).
 - 노드가 없는 동작 줄 아래의 `within`과 판정 줄도 노드가 없고 따로 진단을 받지 않는다.
 
 ### 4.8 단계 참조와 원천 위치
 
-3절의 규칙이다. `SourceMap::line`은 그 줄의 `LineId`, `SourceMap::range`는 그 줄의 스크립트 노드 범위다. 같은 입력은 같은 id와 범위를 준다.
+3.2절의 규칙이다. `SourceMap::line`은 그 줄의 `LineId`, `SourceMap::range`는 그 줄의 스크립트 노드 범위, `SourceMap::file`은 그 파일의 번호다. 같은 입력은 같은 id와 범위를 준다.
 
 ### 4.9 진단
 
 - 스크립트의 진단은 모두 바뀌지 않고 계획에 온다.
-- 계획의 진단은 층 `binding`이다. 심각도는 6절의 표다.
-- 계획의 진단 목록은 범위 시작의 순서다. 시작이 같으면 스크립트의 진단이 먼저 그 순서대로, 그다음 결합의 진단이 생긴 순서대로다.
+- 계획의 진단은 층 `binding`이다. 심각도는 4.12절의 표다.
+- 파일마다 진단 목록은 범위 시작의 순서다. 시작이 같으면 스크립트의 진단이 먼저 그 순서대로, 그다음 결합의 진단이 생긴 순서대로다. 첫 시험 파일의 것은 `diagnostics()`, 다른 파일의 것은 파일 번호와 함께 `foreign_diagnostics()`에 든다(범위는 그 문서 없이는 뜻이 없다).
 - 진단의 같음은 `message`를 보지 않는다(`hbs_schema.md` 9.2절). 시험은 종류, 범위, 심각도, 층, 데이터를 견준다.
 
-## 5. 사전 점검 `into_runnable`
+### 4.10 계약 25의 결합 (S2-N9a)
 
-- 진단 가운데 심각도가 `error`나 `unresolved`인 것이 하나라도 있으면 `Err(plan)`으로 계획을 그대로 돌려준다. 진단을 빼거나 고치지 않는다. 호출자(계약 21의 `hbs run`)는 그 진단으로 `refused` 줄을 쓴다.
-- 경고만 있거나 진단이 없으면 `Ok(RunnablePlan)`이다. 테스트가 없는 계획도 돌 수 있다(`hbs run`은 그때 시뮬레이터를 띄우지 않는다).
-- 1단계에서 이 점검은 계획만 본다. 벤치에 대한 사전 점검은 계약 25와 3단계다.
+부록 A 4.2절의 1~13번이 이 절의 글이다. 줄이면:
 
-## 6. 진단 종류
+1. **파일과 이름(설계 6.8절).** `import`는 들여온 파일의 그룹만 들여온다(테스트와 그 파일의 `import`는 아니다). 그룹은 자기를 정의한 파일의 이름 공간에서 펼친다. 서로 들여오는 파일은 순환의 `import` 줄마다 `import-cycle`, 보이는 같은 이름의 그룹 둘은 `import` 줄의 `group-duplicate`다. `ImportTarget`의 `Missing`과 `NotText`는 `import-missing`, `CaseMismatch`는 `import-case`, `PathForm`은 `import-path`, `Unreadable`은 `import-unreadable`이다(범위: `import` 줄의 경로 토큰. 꾸러미 S2-C 결정 23절 10: 두 읽기 결과는 버리지 않는다). `call dut.<이름>`은 프로필의 절차 파일에서, `call <팩>.<이름>`은 레지스트리의 그룹 명령과 `pack_groups`가 가리키는 그 명령 파일에서 푼다.
+2. **펼침과 그 대응표(설계 5장, ACC-2.4).** 그룹의 `call`은 호출 자리와 펼친 줄을 자식으로 가진 `Call` 노드다. 단계 참조는 3.2절. 매개변수는 펼칠 때 갈아 끼운다: 값 매개변수는 부르는 쪽의 `PlanValue`나 선언된 기본값(`Literal`), 역할 매개변수는 부르는 쪽의 역할. 정적 검사는 펼친 노드에서 돈다. 펼친 줄의 진단은 그룹 파일의 진단(`foreign_diagnostics`)이고, 테스트 파일의 `call` 줄은 계획을 돌지 못하게 하는 `call-has-errors` 하나를 받는다. 되부름은 `group-recursion`, 깊이는 `hbs_catalog::MAX_CALL_DEPTH`, 크기는 `MAX_PLAN_NODES`로 묶는다(`expansion-limit`).
+3. **반복(설계 6.8절).** `Repeat`과 `ForEach`는 몸을 한 번 가진 노드다. 펼치지 않는다. 반복 변수를 읽는 몸의 정적 검사는 나열한 값마다 돈다. 상한은 `MAX_REPEAT`, `MAX_LOOP_DEPTH`, `MAX_EACH_VALUES`(`repeat-limit`).
+4. **값.** 3.3절. `$dut.<path>`가 실행의 프로필이나 목록의 프로필에 없으면 `dut-value-missing`(데이터: `Profile { profile }`). `$name`이 없으면 `ref-unknown`, 타입이 자리에 맞지 않으면 `ref-type`. `let`은 한 범위에서 한 번(`let-duplicate`). 허용 오차 `v +- t`는 `PlanTestExpr::Near`이고 `hbs_schema::Tolerance`로 본다.
+5. **창(설계 6.5절).** 동작, `start`, `call` 아래와 블록 자리의 `within`마다 `PlanWindow` 하나와 그 `anchor`. 한 줄 아래의 창들은 줄 순서. 지연, 길이, `full`은 쓴 그대로. 판정 구간은 엔진이 계산한다.
+6. **레벨과 사건(설계 6.6절).** `ObservedReading::class`는 타입이 선언한 등급이다. 4.12절의 종류(`needs-window`, `occurs-needs-event`, `wait-until-event`, `hold-on-event`, `needs-hold`, `order-on-word`)가 1.2절의 등급 규칙이다.
+7. **`duts`와 `needs`(설계 6.7절).** 테스트에 `duts` 줄이 있고 실행의 프로필이 거기 없으면 `skip: NotApplicable`, `needs`의 기능이 실행의 프로필에 없으면 `FeatureMissing`이다. 건너뛴 테스트는 노드가 없고 실행의 프로필에 대한 결합 진단도 없다. `$dut` 검사와 `call dut.<그룹>` 검사는 목록의 모든 프로필에 대해 돈다(OD-28 (a)). 파일 `setup`·`teardown`은 실행의 프로필과 그 파일의 어느 테스트든 나열한 모든 프로필에 대해 본다. `listed`의 `NotLoaded`는 그 이름을 쓴 `duts` 줄의 이름 토큰에 `dut-profile-unreadable`이고, 호출자가 아무것도 주지 않은 이름은 `dut-profile-unknown`이다(OD-69 (a)).
+8. **역할의 안전 상태.** `DeviceType::safe_for`로 역할의 위치를 묶는다: `Reach`(위치가 있으면 `position`도), `Nothing`, `NoneDeclared`. 타입에 없는 위치는 `safe-word-unknown`, 기본값이 없는데 위치를 쓰지 않으면 `safe-word-missing`이다(범위: `uses` 줄의 역할 토큰).
+9. **진단.** 4.9절. 돌 수 있다는 것은 펼친 노드가 온 어느 파일에도 오류와 풀리지 않음이 없고 프로필이 있다는 것이다. 힌트와 경고는 계획을 멈추지 않는다.
+10. **프로필 없는 결합(OD-70 (a)).** `dut`가 없으면 역할은 `uses` 줄이 쓴 타입에 묶고, 프로필이 있어야 하는 검사는 하지 않는다. 계획의 `profile()`이 없음이 그것을 값으로 말하고, `into_runnable`은 그 계획을 돌려준다.
+11. **이 단계의 골격에 대한 답.** 13번의 `source-mismatch`(스크립트의 줄 id가 그 문서의 것이 아님, 그 파일의 범위 `0..0`)로 1단계의 15절 23번이 닫힌다.
 
-층은 모두 `binding`이다. 데이터는 `limit-exceeded`만 `Limit(LimitNote)`이고 나머지는 없다.
+### 4.11 여러 테스트 파일의 실행 (`build_run`, OD-66 (a))
+
+- 입력마다 시험 파일 하나와 그 닫힘이다. 입력의 차례가 인자의 차례이고 파일 범위의 차례다. 모든 입력은 같은 레지스트리와 같은 실행의 프로필을 받는다.
+- 역할은 합집합이다. 한 역할 이름을 두 파일이 다른 타입이나 다른 안전 위치로 묶으면 둘째 파일의 `uses` 줄 역할 토큰에 `role-conflict`이고, 그 진단은 두 파일을 든다(메시지). 엔진은 `Engine::new`의 시그니처 그대로 한 계획을 받고, 한 번 열고 한 번 안전하게 한다.
+- 선택(`--test`, `--tag`)은 계획의 일이 아니다: 계획은 두 파일의 모든 테스트를 가지고, 사전 점검이 고른다(6절). 고르지 않은 테스트가 기록에 어떻게 보이는지는 계약 29와 50(행 j1, i3)이 정한다.
+- 골격: 역할과 테스트가 없고, `files`는 모든 입력의 파일(한 번씩), `profile`은 첫 입력의 것, 진단은 첫 시험 파일의 범위 `0..0`에 `not-in-this-stage` 하나다.
+
+### 4.12 진단 종류
+
+층은 모두 `binding`이다. 데이터는 `limit-exceeded`가 `Limit(LimitNote)`, 목록의 프로필에서 찾은 것이 `Profile { profile, limit }`이고 나머지는 없다.
+
+1단계의 종류(계약 43):
 
 | 종류 | 심각도 | 언제 | 범위 |
 |---|---|---|---|
@@ -174,9 +362,9 @@ impl PlanKind { pub fn as_str(&self) -> &'static str; }
 | `role-type-mismatch` | error | 프로필의 역할 타입이 `uses`의 타입과 다르다 | `uses`의 타입 토큰 |
 | `role-duplicate` | error | 같은 역할의 둘째 `uses` | 둘째 줄의 역할 토큰 |
 | `role-unknown` | error | 동작이나 조건의 역할을 이 파일의 `uses`가 선언하지 않았다 | 그 역할 토큰 |
-| `unresolved` | unresolved | 레지스트리에 없는 타입, 타입에 없는 동작이나 읽기 | 그 이름 토큰 |
+| `unresolved` | unresolved | 레지스트리에 없는 타입, 타입에 없는 동작이나 읽기, 그룹, 코드 명령 | 그 이름 토큰 |
 | `type-ambiguous` | unresolved | 맨 타입 이름의 major가 둘 이상 | `uses`의 타입 토큰 |
-| `group-missing` | error | `needs`의 그룹이 타입에 없다 | 그 그룹 토큰 |
+| `group-missing` | error | `needs`의 그룹이 타입에 없다. 계약 25: DUT 역할에 그룹이 없거나 그 그룹의 멤버를 그런 역할에 쓴다(OD-30 (a)) | 그 그룹 토큰, 멤버면 `ROLE.VERB` |
 | `primary-undeclared` | error | 맨 앞 인자를 선언하지 않은 동작에 이름 없는 값 | 그 값 |
 | `arg-unknown` | error | 선언에 없는 인자 이름 | 인자 이름 |
 | `arg-missing` | error | 필수 인자가 없다(빠진 인자마다) | `ROLE.VERB` |
@@ -189,111 +377,312 @@ impl PlanKind { pub fn as_str(&self) -> &'static str; }
 | `limit-negative` | error | 한계에 묶인 값이 0보다 작다 | 값 |
 | `limit-unbound` | error | 인자나 `requires_fresh` 필드의 한계 종류에 역할의 묶음이 없다 | `ROLE.VERB` |
 | `field-unknown` | error | 읽기에 없는 필드, 필드가 여럿인 읽기를 필드 없이 | 필드 이름, 또는 읽기 이름 |
-| `operand-not-allowed` | error | `.hbt` 조건의 왼쪽이 맨 이름 | 그 이름 |
-| `eq-needs-tolerance` | error | 양에 `==`, `!=` | 연산자 |
-| `window-from-send` | warning | 지연 없는 창의 `always` | 키워드 `always` |
+| `operand-not-allowed` | error | `.hbt` 조건의 왼쪽이 맨 이름. 계약 25: 시뮬레이션 모델의 `when` 조건이 사건을 읽는다(부록 B D-3.6, 꾸러미 S2-C 결정 23절 8. 그 검사의 사례는 행 h2다. 세계는 `UnknownName`을 그대로 둔다) | 그 이름 |
+| `eq-needs-tolerance` | error | 양에 허용 오차 없는 `==`, `!=` | 연산자 |
+| `window-from-send` | warning | 지연 없이 동작 줄에 붙은 창의 `always`. 계약 25: `never`도 | 키워드 |
 | `always-needs-window` | error | 창 밖의 `always` | 키워드 `always` |
-| `empty-window` | error | 판정 줄이 없는 `within` | `within` 줄의 노드 범위 |
+| `empty-window` | error | 결합하는 판정 줄이 없는 `within` | `within` 줄의 노드 범위 |
 | `duration-not-whole-ns` | error | ns의 정수배가 아닌 시간 | 값 |
-| `not-supported-yet` | error | 파일 범위 `setup`·`teardown`, 둘째 `within`, 지연이나 `full`이 있는 `within`, 동작 아래가 아닌 `within`. 뒤 계약의 꼴인 줄, 조건, 값(4.2절): 스크립트가 `Unsupported`로 두었든 타입으로 읽었든 같다 | 그 줄의 노드 범위. 뒤 계약의 꼴인 값은 그 값 |
+| `not-supported-yet` | error | 1단계의 결합이 계획하지 않는 꼴(4.2절). S2-N9b 뒤로는 코드 명령만(설계 5장, 계약 39) | 그 줄의 노드 범위. 값이면 그 값 |
 
-## 7. 보장
+계약 25가 더한 종류(정확한 규칙은 정적 검사의 절이 적는다. 4.13절):
+
+| 종류 | 심각도 | 언제 | 범위 |
+|---|---|---|---|
+| `needs-window` | error | 창 밖에서 사건을 `expect`하거나 `let`으로 읽는다 | 원천 토큰 |
+| `occurs-needs-event` | error | 레벨에 원천만 쓴 조건 | 원천 토큰 |
+| `wait-until-event` | error | 사건에 `wait until` | 원천 토큰 |
+| `hold-on-event` | error | 사건에 `for D` | 그 시간 값 |
+| `needs-hold` | warning | 창 안에서 레벨을 범위나 순서로 `for` 없이 견준다(설계 6.9절) | 그 줄의 노드 범위 |
+| `order-on-word` | error | 낱말, 글, 참거짓에 순서 비교나 범위 | 연산자, 범위면 `in` |
+| `let-duplicate` | error | 한 범위의 같은 이름 둘째 `let` | 이름 |
+| `ref-unknown` | error | 없는 `$name` | `$` 토큰 |
+| `ref-type` | error | 자리에 맞지 않는 타입의 `$name` | `$` 토큰 |
+| `range-exceeded` | error | 선언된 범위 밖의 값(글자, `$dut`, `for each`의 값) | 값 |
+| `path-needs-raw` | error | 경로 자리의 `"…"` 글(설계 6.9절. 계약 24의 `debugger@1`이 `load`의 `image`를 이미지 타입으로 선언하므로 결합의 종류다) | 값 |
+| `dut-value-missing` | error | 실행이나 목록의 프로필에 없는 `$dut.<path>`. 데이터 `Profile { profile }` | `$dut` 토큰 |
+| `dut-profile-unknown` | error | 호출자가 프로필을 주지 않은 `duts`의 이름 | 그 이름 |
+| `dut-profile-unreadable` | error | 적재기가 읽지 못한 목록의 프로필(`Listed::NotLoaded`, 메시지에 이유) | 그 이름 |
+| `feature-missing` | error | `needs`의 기능을 그 테스트의 어느 프로필도 선언하지 않았다(OD-29 (b)) | 그 기능 |
+| `import-missing` | error | 들여올 파일이 없거나 글이 아니다 | 경로 토큰 |
+| `import-case` | error | 경로의 대소문자가 디스크의 이름과 다르다 | 경로 토큰 |
+| `import-path` | error | 경로가 `/`로 나눈 상대 경로가 아니다 | 경로 토큰 |
+| `import-unreadable` | error | 파일을 읽지 못했다 | 경로 토큰 |
+| `import-cycle` | error | 서로 들여오는 파일 | 순환의 `import` 줄마다 경로 토큰 |
+| `group-duplicate` | error | 보이는 같은 이름의 그룹 둘 | `import` 줄의 경로 토큰 |
+| `group-recursion` | error | 자기를 부르는 그룹 | `call`의 이름 |
+| `expansion-limit` | error | `MAX_CALL_DEPTH`보다 깊은 호출이나 `MAX_PLAN_NODES`보다 큰 계획 | `call` 줄의 노드 범위 |
+| `call-has-errors` | error | 펼친 줄에 오류나 풀리지 않음 | `call` 줄의 노드 범위 |
+| `step-in-step` | error | `step`이 든 그룹을 `step` 안에서 부른다 | `call` 줄의 노드 범위 |
+| `repeat-limit` | error | `MAX_REPEAT`, `MAX_LOOP_DEPTH`, `MAX_EACH_VALUES`를 넘는다 | 횟수나 그 줄의 노드 범위 |
+| `role-conflict` | error | 한 실행의 두 파일이 한 역할을 다르게 묶는다 | 둘째 파일의 `uses` 역할 토큰 |
+| `energize-unset` | warning | 설정 없이 전원을 넣는다(OD-43) | `ROLE.VERB` |
+| `window-too-short` | warning | 선언된 지연이나 실효 폴 주기보다 짧은 창(OD-31, OD-32) | `within` 줄의 노드 범위 |
+| `left-held` | warning | 범위 끝에 남은 상태 쌍의 잡음이나 핸들. 엔진이 놓고 "엔진이 해제"로 기록한다 | 잡은 줄의 `ROLE.VERB`, `start`면 핸들 이름 |
+| `stop-without-start` | error | 잡은 `start`가 없는 핸들의 `stop`·`attach` | 핸들 이름 |
+| `start-duplicate` | error | 이미 잡힌 핸들의 `start` | 핸들 이름 |
+| `unguarded-not-allowed` | error | 프로필의 `allow_unguarded`에 없는 `unguarded` 동작 | `ROLE.VERB` |
+| `vendor-action` | hint | 벤더 동작(OD-21) | `ROLE.VENDOR.VERB` |
+| `stimulus-unconfirmed` | warning | 확인되지 않는 자극 뒤의 `never`(3.6절) | 키워드 `never` |
+| `safe-word-unknown` | error | 역할의 `safe` 낱말이 타입의 위치가 아니다 | `uses`의 역할 토큰 |
+| `safe-word-missing` | error | 위치가 있고 기본값이 없는 타입의 역할이 `safe`를 쓰지 않았다 | `uses`의 역할 토큰 |
+| `safe-order-unknown` | error | `safe_order`가 프로필에 없는 역할을 든다 | 시험 파일의 `0..0`, 데이터 `Profile { profile }` |
+| `safe-order-incomplete` | warning | `safe_order`가 실행의 역할을 빠뜨렸다(OD-65 (a): 전원을 넣는 동작이 있는 타입의 역할만) | 같다 |
+| `source-mismatch` | error | 스크립트의 줄 id가 그 문서의 것이 아니다 | 그 파일의 `0..0` |
+| `temperature-scales` | error | 눈금이 다른 두 온도가 만난다(값과 한계) | 값 |
+| `ratio-of-temperature` | error | 온도에 건 비율 허용 오차 | 허용 오차 |
+| `tolerance-below-zero` | error | 0보다 작은 허용 오차 | 허용 오차 |
+| `not-in-this-stage` | error | 단계 골격의 계획(11절) | 시험 파일의 `0..0` |
+
+**두 크레이트의 같은 철자.** 장소 규칙 가운데 글만 보면 되는 것은 `hbs_script`의 것이다(OD-18 (a), 층 `structure`): `always-needs-window`, `never-needs-window`, `hold-needs-window`, `hold-not-allowed`, `empty-window`, `step-in-step`(글로 겹친 `step`), `window-not-attached`. 이 크레이트의 같은 철자는 층으로 가린다.
+
+- `always-needs-window`와 `empty-window`(`binding`)는 1단계의 결합이 고정한 답이고(계획 W-2 (a)), S2-N4a 뒤로 스크립트가 같은 자리에 `structure`의 진단을 함께 낸다(`tests/cases/`의 `always_needs_window`, `empty_window`). 결합의 `empty-window`는 "결합하는 판정 줄이 없다"이고 스크립트의 것은 "아래에 줄이 없다"다. S2-N9a가 두 종류를 이 크레이트에서 없앤다: 창 밖의 `always`는 스크립트의 진단 하나가 대신하고 노드가 없으며, 줄이 깨졌거나 묶이지 않은 판정 줄만 있는 창은 그 줄들의 진단이 대신하고 관측자 없이 남는다. 그 꾸러미가 두 사례의 기대와 이 절을 맞춘다(꾸러미 S2-C 결정 9절 행 b의 9, 16절).
+- `step-in-step`(`binding`)은 그룹을 펼쳐야 아는 경우, 곧 `step`이 든 그룹을 `step` 안에서 부른 `call` 줄이다. 글로 겹친 `step`은 스크립트의 것이다.
+- `safe-word-unknown`은 `hbs_catalog`도 쓴다(`hbs_catalog.md` 16.11절, 타입 파일의 `safe.default`가 위치가 아님, 범위는 타입 파일의 바이트). 이 크레이트의 것은 시험 파일의 `uses` 줄에 서고 DUT 프로필의 역할이 쓴 낱말을 말한다. 둘은 진단이 든 문서와 그것을 낸 크레이트로 가린다(꾸러미 S2-C 결정 24절 7).
+
+### 4.13 정적 검사
+
+설계 5장의 검사마다의 규칙(부록 A 1.3절의 행마다, 통과 파일, 실패 파일, 진단 파일의 셋)은 계약 25의 행 h2가 이 절에 적는다. 행 h1의 계획 fixture가 보이는 판단은 아래 셋이고, 행 h2와 S2-N9b는 이것과 맞춘다.
+
+- `left-held`: 테스트 범위(그 `setup`, 본문, `teardown`)와 파일 범위(파일 `setup`과 `teardown`)를 나갈 때, 그 범위의 줄이 잡고(상태 쌍의 첫 동작, `start`) 놓지 않은 것마다 하나. 줄의 차례로 보고, 실패 뒤의 갈래는 보지 않는다. 그룹은 자기가 `start`한 핸들을 놓아야 하지만 상태 쌍은 부르는 범위의 것이다(설계 6.7절: `power_up`은 전원을 넣는 그룹이다). `suite`의 첫 테스트가 닫은 `ign.close`(17행)가 이 경고를 받는다.
+- `stimulus-unconfirmed`: 3.6절. `stream_faults` 38행(`uart.send_line`은 확인 읽기가 없다)과 `demo_fan` 16행(호출이 펼친 `fan.set_speed`는 확인 읽기가 없다)이 받는다.
+- `window-from-send`는 동작 줄에 지연 없이 붙은 창의 `always`와 `never`에만 선다. `call` 아래의 창은 호출이 끝난 뒤부터, 블록 자리의 창은 그 줄에 온 때부터 세므로 받지 않는다. `within 0 s .. 500 ms`는 지연이 있는 창이다.
+
+## 5. 계획 글 `hbs-plan 1`
+
+`render(plan)`이 쓴다. 읽어 들이는 것은 없다(OD-38). 줄은 LF로 끝나고, 들여쓰기는 깊이마다 공백 둘이다. 같은 계획은 같은 바이트다.
+
+```text
+plan        = "hbs-plan 1" NL { file } profile { role } { slot } { scope } { diagnostic }
+file        = "file " 번호 " " 다이제스트 NL
+profile     = "profile " (프로필 이름 | "none") NL
+role        = "role " 역할 " " 타입id [" position " 낱말] (" safe " 동작 " " 효과 " confirm " 관측
+                                                       | " sends nothing" | " safe none") NL
+slot        = "slot " 번호 " " ("let" | "loop" | "handle") " " 이름 [" " 값타입] 자리 NL
+scope       = "scope " 파일번호 NL [ ↳"setup" NL ↳↳노드.. ] { ↳테스트 } [ ↳"teardown" NL ↳↳노드.. ]
+test        = "test " 따옴표글 자리 NL ↳["id " 이름] ↳["tags " 이름..] ↳["duts " 이름..] ↳["needs " 이름..]
+              ↳"on fail " ("stop" | "continue") ↳["skip " 이유] { ↳"watch " 판정 }
+              [↳"setup" ↳↳노드..] [↳"body" ↳↳노드..] [↳"teardown" ↳↳노드..]
+node        = "invoke " 역할 "." [벤더 "."] 동작 { " " 인자 } 자리 { ↳"below_min " 한계주석 } { ↳창 }
+            | "wait " 값 자리 | "check " 관측 자리
+            | "step" [" " 따옴표글] 자리 { ↳노드 }
+            | "call " 이름 " from " ("file " 번호 | "pack " 명령id | "procedure " 번호)
+                { " " 매개변수 "=role(" 역할 ")" } { " " 인자 } 자리 { ↳노드 } { ↳창 }
+            | "wait until " 관측 " timeout " 값 자리 | "let " 슬롯 " = " 원천 자리
+            | 창 | "start " 역할 "." 스트림 { " " 인자 } " as " 슬롯 자리 { ↳창 }
+            | "stop " 슬롯 자리 | "attach " 슬롯 자리 | "repeat " 값 자리 { ↳노드 }
+            | "for each " 슬롯 " in " 값 {", " 값} 자리 { ↳노드 }
+window      = "within " ("action" | "call" | "block") " " [값 " .. "] 값 [" full"] 자리 { ↳(판정 | "let " 슬롯 " = " 원천 자리) }
+판정        = ("expect" | "always" | "never") " " 관측 [" for " 값] [" stimulus_unconfirmed"] 자리
+관측        = 원천 " " 시험
+원천        = 역할 "." 읽기 ":" 필드 { " " 인자 } " " ("level" | "event") [" poll " 주기] [" effective " 주기] | 슬롯
+시험        = 연산자 " " 값 | "in " 값 " .. " 값 | 연산자 " " 값 " +- " 값 | "contains " 값 | "matches " 값 | "occurs"
+인자        = 이름 "=" 값
+값          = 값글 | "$dut." 경로 "(" 값글 ")" | 슬롯 | "default(" 값글 ")"
+슬롯        = "$" 이름 "#" 번호
+자리        = " at " 파일번호 ":" 줄 " " 조각 {"/" 조각}
+diagnostic  = "diagnostic " 파일번호 " " 시작 ".." 끝 " " 심각도 " " 층 " " 종류
+              [" limit " 한계주석 | " profile " 이름 [" limit " 한계주석]] NL
+한계주석    = 한계 " " 한계종류 " bound " 양 " got " 양 " from " 출처
+```
+
+(`↳`는 한 단계 더 깊은 줄이다.)
+
+- 값의 글: 양은 표준 글(`12 V`, `hbs_schema.md` 4.3절), 정수는 십진, 참거짓은 `true`·`false`, 글은 큰따옴표(`\\`, `\"`, `\n`, `\r`, `\t`, 그 밖의 제어 문자는 `\u{16진}`), 낱말은 그대로, 바이트는 `hex"0A FF"`(대문자 두 자리, 공백으로), 주소는 `0x`와 대문자 16진, 경로는 작은따옴표(`'`는 `''`), 역할은 `role(이름)`, 단위는 `unit(기호)`. 이 판이 모르는 `Value`의 갈래는 `?`다.
+- 주기(`poll`, `effective`)는 `s`, `ms`, `us`, `ns` 가운데 정수가 되는 가장 큰 단위로 쓴다(`100 ms`, `1500 ns`).
+- 값 타입: 양은 차원의 낱말(설계 6.8절의 낱말, 그 낱말이 없는 자료 차원은 `data`, `data_rate`, 팩 차원은 한정 이름), 나머지는 `int`, `bool`, `text`, `(a|b)`, `bytes`, `address`, `path`, `image`, 역할 타입의 이름, `unit`. 이 판이 모르는 갈래는 `?`다.
+- 자리의 파일 번호는 `Plan::files`에서 그 단계 참조의 `input`이 선 번호다. 계획에 없는 다이제스트면 다이제스트 글을 그대로 쓴다. 원천 위치(`SourceMap`)는 쓰지 않는다: 그 스냅샷에서만 뜻이 있다(I3).
+- 진단은 첫 시험 파일의 것, 그다음 다른 파일의 것이 그 번호와 함께 온다. 메시지는 쓰지 않는다.
+- 한계 아래 인자는 실행 때 가드가 본다: 값이 슬롯(`$name#n`)인 인자에는 정적 한계 검사가 없다는 것이 그 글로 보인다(부록 A 4.8절).
+
+## 6. 사전 점검
+
+### 6.1 `into_runnable`
+
+- 어느 파일의 진단이든 심각도가 `error`나 `unresolved`인 것이 하나라도 있거나 프로필이 없으면 `Err(plan)`으로 계획을 그대로 돌려준다. 진단을 빼거나 고치지 않는다. 호출자(계약 21의 `hbs run`)는 그 진단으로 `refused` 줄을 쓴다.
+- 경고와 힌트만 있거나 진단이 없으면 `Ok(RunnablePlan)`이다. 테스트가 없는 계획도 돌 수 있다(`hbs run`은 그때 시뮬레이터를 띄우지 않는다).
+- `RunnablePlan::images`는 처음에 비어 있다. 호출자가 사전 점검에 준 이미지 사실을 `with_images`로 실어 엔진에 넘긴다(가드의 영역 검사, 계약 29d).
+
+### 6.2 `preflight` (S2-N9b)
+
+`preflight`는 아무것도 열지 않고 파일을 읽지 않는다(설계 7장, CHK-3). 부록 A 4.2절 10번과 꾸러미 S2-C 계획의 계약 25를 따른다.
+
+- 시뮬레이션 대상: 쌍둥이가 없는 타입의 역할, 그리고 테스트가 쓰거나 엔진이 그 역할에 스스로 부르는 멤버(안전 위치의 동작과 확인 읽기, `requires_fresh`와 `confirmed_by` 읽기, `[identify]`의 읽기) 가운데 쌍둥이 항목이 없는 것은 `CannotSimulate`(멤버를 `subject`에)이다. 부분만 시뮬레이션하는 실행은 없다. 시뮬레이션 모델이 없는 프로필은 주석 `DutModelMissing`이다. 계획이 올리는 이미지는 `Present`여야 하고(`ImageMissing`, `ImageUnreadable`), 프로필이 고정한 `sha256`이 다르면 `ImageDigestMismatch`, 구간이 역할의 `flash_regions` 밖이면 `ImageOutsideRegions`다.
+- 벤치(OD-36 (a), 명령줄 길 없음): 계획의 역할마다 연결이 있고(`RoleNotWired`), 연결된 드라이버가 역할의 타입을 구현하고(`DriverTypeMismatch`), 드라이버가 선언한 그룹이 역할의 `needs`를 덮고(`GroupNotOffered`), 드라이버의 팩이 켜져 있다(`DriverNotEnabled`). 정격, 정체, 열 때 알리는 것은 사전 점검이 아니다.
+- `selected`는 선택이 고른 테스트 가운데 건너뛰지 않은 것이다. 비어도 거절이 아니다: 실행은 건너뛴 범위를 쓰고 종료 코드 3으로 끝난다(꾸러미 S2-C 계획 2절 19번. 그래서 `NothingSelected`는 없다).
+- 코드 명령은 `NotSupportedYet`이다.
+- 골격: 거절 `NotInThisStage` 하나(`source: None`, 빈 `subject`), 주석 없음, 고른 테스트 없음.
+
+## 7. 닫힘
+
+- `close_imports(root, read)`(S2-N9a)는 `root`의 `import` 줄이 닿는 파일을 `read(들여오는 파일의 경로, 쓴 경로)`로 읽어 해석하고, 읽은 파일의 `import`도 따라가 파일마다 한 번씩, `MAX_CLOSURE_FILES`까지 모은다. 순수하다: 스스로 읽지 않는다. 편집기는 열린 문서를 버퍼에서, 명령줄은 디스크(`hbs_files::read_import`)에서 답한다. 같은 저장된 파일은 같은 닫힘을 준다(CHK-5).
+- `Closure::files()`는 계획 입력의 파일들이다: 0번이 `root`, 그 뒤가 읽은 차례. 모든 파일의 모든 `import` 줄이 `ImportTarget`으로 풀려 있다. 상한에 걸리면 `limit()`이 걸린 `import` 줄을 말한다. 잘라 낸 것을 숨기지 않는다.
+- 이름은 이어지지 않는다(설계 6.8절): 닫힘이 들여온 파일의 `import`를 따라가는 것은 순환을 알리기 위해서이고, 그 파일의 그룹이 시험 파일에 보이게 하지 않는다(4.10절의 1).
+- 골격: `root` 하나, `root`의 `import` 줄마다 `ImportTarget::NotInThisStage`, `read`를 부르지 않는다, 상한 없음.
+- `listed_profiles(script)`(실제 본문)는 모든 `duts` 줄의 이름을 파일 순서로 한 번씩 준다. 두 적재기(`hbs_cli`, `hbs_workspace`)가 이것을 부르고 꼭 그 집합을 적재한다(OD-69 (a)).
+
+## 8. 완성
+
+- `complete(input)`(S2-N9a)는 순수하다. 시계도 파일도 읽지 않는다. 후보의 차례는 설계 5장의 범주 차례(역할, 명령, 빠진 필수 인자, 그 차원의 단위, 열거 낱말, 타입이 맞는 `$dut.` 값)이고, 자리마다 설계 6.10절이 내는 것만 낸다: 줄 머리에서는 그 깊이에 쓸 수 있는 키워드와 역할, `역할.` 뒤에서는 그 타입의 동작(조건 안에서는 읽기만, 창 밖의 조건에서는 레벨만, `start` 뒤에서는 스트림만), 그다음 빠진 인자, `=` 뒤에서는 열거 낱말, 단위, `$` 참조.
+- **범주 안의 차례**(OD-33): 선언의 차례 그대로이고 다시 정렬하지 않는다. 타입 파일의 차례(기본 멤버 먼저, 그다음 그룹 멤버, `DeviceType`의 목록 차례), 단위 표의 차례(`UnitTable::units`), DUT 프로필의 차례(역할, `DutProfile::values`), 테스트의 차례(`uses` 줄, 이름을 짓는 줄).
+- 프로필이 있으면 그룹 멤버는 DUT 역할의 `needs`가 그 그룹을 들 때만 낸다(OD-30 (a)). 프로필이 없으면 `uses` 줄의 역할만 낸다.
+- 이미 친 글이 있으면 라벨이 그것으로 시작하는 후보만 내고, 패치는 친 글을 라벨로 바꾼다. 빠진 인자의 패치는 `이름=`을 넣는다.
+- `uses` 줄이 없는 역할을 고르는 후보는 `hbs_script`의 `InsertUses`가 내는 패치(마지막 `uses`나 `import` 줄 뒤에 `uses 타입 역할`)를 함께 가진다. 패치는 범위의 차례다.
+- `help`가 없으면 "제공 안 됨"이다. 이름으로 글을 짓지 않는다.
+- 후보가 `COMPLETION_ITEMS_MAX`를 넘으면 앞의 것만 두고 나머지 수를 `omitted`에 적는다. 표식 원소는 없다.
+- 골격: 종류 `NotInThisStage`인 후보 하나(빈 라벨, 패치 없음), `omitted` 0. 골격이 "낼 것이 없음"으로 읽히지 않는다.
+- 기준 표는 `fixtures::completion_cases()`다(12절). G 차선은 이 표를 다시 쓰지 않는다.
+
+## 9. 보장
 
 1. `build`는 실패하지 않고 panic하지 않는다. 결합하지 못한 것은 모두 진단이다.
-2. `build`는 입력만의 함수다. 같은 입력은 `==`인 계획을 준다. 시계, 주소, 맵의 순서에 기대지 않는다.
+2. `build`는 입력만의 함수다. 같은 입력은 `==`인 계획을 준다. 시계, 주소, 맵의 순서에 기대지 않는다. `render`도 계획만의 함수다.
 3. 스크립트의 진단은 모두 바뀌지 않고 계획에 온다.
-4. 모든 노드, 창, 판정 줄, 테스트에 그 줄의 `StepRef`와 `SourceMap`이 있다.
-5. 오류나 풀리지 않음 진단이 있는 계획은 `RunnablePlan`이 될 수 없다.
+4. 모든 노드, 창, 판정 줄, `let` 줄, 테스트, 슬롯에 그 줄의 `StepRef`와 `SourceMap`이 있고, 둘은 같은 파일의 같은 줄을 가리킨다.
+5. 오류나 풀리지 않음 진단이 있거나 프로필이 없는 계획은 `RunnablePlan`이 될 수 없다.
 6. 한계 진단은 `LimitNote`를 가진다. 한계의 이름과 값의 출처를 메시지 글로만 알리지 않는다(HB-12).
-7. 기본값으로 채운 것이 없다. 없는 단위, 인자, 묶음은 진단이다.
+7. 기본값으로 채운 것이 없다. 없는 단위, 인자, 묶음은 진단이다. 선언된 기본값은 `Default`라는 출처와 함께만 든다.
 8. 계획은 이 크레이트 밖에서 지을 수도 고칠 수도 없다.
+9. 단계 골격의 답은 값으로 보인다(`not-in-this-stage` 진단, `ImportTarget::NotInThisStage`, `CandidateKind::NotInThisStage`, `PreflightKind::NotInThisStage`). 빈 목록이나 통과로 보이지 않는다.
 
-## 8. 호출자가 가정하면 안 되는 것
+## 10. 호출자가 가정하면 안 되는 것
 
 - `SourceMap`이 나중 판의 문서에서도 맞다. 그 스냅샷에서만 맞다(I3).
-- 계획이 DUT 프로필이나 레지스트리를 가진다. 갖지 않는다. 엔진은 따로 받는다.
-- 돌 수 있는 계획이 장비를 불러도 된다는 허가다. 가드가 선언에서 정한다(계약 21).
+- 계획이 DUT 프로필, 레지스트리, 문서를 가진다. 갖지 않는다. 엔진은 따로 받는다.
+- 돌 수 있는 계획이 장비를 불러도 된다는 허가다. 가드가 선언에서 정한다(계약 21, 29d).
 - 돌 수 있는 계획을 벤치에서 돌려도 안전하다. 무장과 관문은 3단계다.
-- `below_min`이 가드가 볼 하한 미만의 전부다. 계획은 쓴 값만 보고, 되읽은 값은 실행 때 가드가 본다.
-- 경고가 없으면 문제가 없다. 설계 5장의 정적 검사 가운데 1단계에 없는 것(설정 없이 전원만 넣는 줄, 폴 주기보다 짧은 창, 자원)은 계약 25다. `foreign_setpoint.hbt`는 그 검사가 생기면 경고를 받는다(OD-43).
-- 계획이 DUT 프로필 역할의 `needs`를 본다. 1단계의 계획은 그것을 읽지 않는다. 없는 그룹의 동작은 이미 `unresolved`로 실패한다. 그 검사와 범위는 계약 25가 정한다(꾸러미 S1-C 결정 12절).
-- 낱말 필드에 쓴 순서 비교(`<`, `>` 등)와 범위가 계획에서 거부된다. 1단계의 계획은 막지 않고, 엔진이 실행 때 견줄 수 없는 값으로 다룬다. 그것을 정적으로 막는 종류는 계약 25의 것이다(꾸러미 S1-C 결정 12절).
-- `Diagnostic::message`의 글. 진단의 같음은 그것을 보지 않는다.
-- `Debug` 출력의 모양.
+- `below_min`이 가드가 볼 하한 미만의 전부다. 계획은 쓴 값만 보고, 되읽은 값과 슬롯의 값은 실행 때 가드가 본다.
+- 정적으로 통과하면 실행 때의 검사도 통과한다. 슬롯의 값, 다시 읽은 설정, 장비의 정격, 장비가 알리는 그룹은 가드와 열기가 본다.
+- `PlanValue::Dut`의 값이 다른 프로필에도 맞다. 실행의 프로필의 값이다. 계획은 실행의 프로필마다 짓는다.
+- `effective_period`가 엔진이 이룰 주기다. 선언에서 본 추정이다(설계 5장). 기록이 실제로 뽑은 것을 가진다.
+- 건너뛴 테스트를 실행의 프로필에 대어 보았다. 보지 않았다.
+- `preflight`에 거절이 없으면 벤치가 열리거나 시뮬레이터가 뜬다.
+- `render`의 글을 되읽을 수 있다. 판이 바뀌어도 같다(첫 줄이 판을 말한다).
+- 경고가 없으면 문제가 없다. 2단계의 정적 검사는 S2-N9b까지 1단계의 것뿐이다.
+- `complete`의 후보가 실행 때에도 맞다. 레지스트리와 프로필의 그 세대에서만 맞다.
+- `Diagnostic::message`의 글. 진단의 같음은 그것을 보지 않는다. `Debug` 출력의 모양.
 
-## 9. 이 단계에 없는 것
+## 11. 이 단계에 없는 것
+
+단계 골격(계획 C-1)이 `NotInThisStage`를 값으로 돌려주는 자리는 아래뿐이다. 시험 `tests/skeleton/`이 소스 파일에서 그 자리를 본다.
+
+| 자리 | 답 | 채우는 꾸러미 |
+|---|---|---|
+| `build`에 프로필이나 파일이 없는 입력 | 4절의 단계 골격 계획 | S2-N9a |
+| `build_run` | 4.11절의 단계 골격 계획 | S2-N9a |
+| `close_imports` | `ImportTarget::NotInThisStage`(7절) | S2-N9a |
+| `complete` | `CandidateKind::NotInThisStage`(8절) | S2-N9a |
+| `preflight` | `PreflightKind::NotInThisStage`(6.2절) | S2-N9b |
+| `PlanKind::NotInThisStage` | 위 두 계획의 진단 | S2-N9a가 없앤다 |
+
+계약 25의 결합(4.10절), 정적 검사(4.12절, 4.13절), 1단계 결합의 `not-supported-yet` 꼴은 S2-N9a와 S2-N9b가 채운다. 아직 열린 것: 편집 영향(OD-37). 코드 명령은 5단계(계약 39)다.
 
 | 없는 것 | 어디서 오나 |
 |---|---|
-| step, 펼침 지도가 있는 그룹, 반복 노드, `let`, `watch`, 자원, 파일 범위, `$` 값, 사건, 한 동작의 창 여럿, 지연과 `full`이 있는 창, 2.2절 밖의 설계 5장 정적 검사, 벤치에 대한 사전 점검, 편집 영향 | 계약 25가 계약 43을 넓힌다 |
-| 허용 오차 `+-`, 문자열과 그 밖의 값 꼴 | 계약 22 |
+| 허용 오차 `+-`, 문자열과 그 밖의 값 꼴의 결합 | 해석기는 계약 22가 병합했다(전체 문법, S2-N4a). 결합은 계약 25의 S2-N9a다(꾸러미 S2-C 결정 12절 3) |
+| 편집 영향 | 아직 열려 있다(OD-37) |
+| 코드 명령의 실행 | 5단계(계약 39). 결합은 줄의 `not-supported-yet`이고 사전 점검은 `NotSupportedYet`이다 |
 
-## 10. fixture
+## 12. fixture
 
-이 계약에는 데이터 파일이 없다. 계획이 가리키는 시험 파일은 계약 15의 것이다.
+### 12.1 데이터 파일
 
-### 10.1 코드 (`hbs_plan::fixtures`)
+`fixtures/s2/plans/<id>.plan`: 계획 글(5절)을 손으로 쓴 기준이다. 시나리오마다 하나: `s1_boot`, `s2_flash`, `s3_cycle`, `suite`, `stream_faults`, `pair`, `ex_boot_ecu_a`, `ex_boot_ecu_b`, `demo_fan`, `demo_fan_limit`. `render(plan_<id>())`가 그 파일과 바이트로 같다(`fixtures/README.md` 규칙 8: 두 손의 모양을 일찍 견준다). S2-N9a는 `render(build(입력))`도 그 파일과 견준다.
 
-cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `build`, `into_runnable`, 해석기, 복호기를 부르지 않는다. 줄 id와 범위는 `hbs_script::fixtures::line_id`와 `token`으로 시험 파일에서 줄 번호와 글로 찾는다. 선언한 글이 그 줄의 들여쓰기 뒤 내용 전부가 아니면 fixture 이름을 적은 `panic!`으로 멈춘다.
+### 12.2 코드 (`hbs_plan::fixtures`)
+
+cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `build`, `build_run`, `into_runnable`, `render`, `complete`, 해석기, 복호기를 부르지 않는다. 줄 id와 범위는 `hbs_script::fixtures::line_id`와 `token`으로 시험 파일에서 줄 번호와 글로 찾는다. 선언한 글이 그 줄의 들여쓰기 뒤 내용(뒤 주석은 빼고)이 아니면 fixture 이름을 적은 `panic!`으로 멈춘다.
 
 | 이름 | 돌려주는 것 |
 |---|---|
-| `plan_<id>() -> Plan` | 그 시나리오의 시험 파일, `hbs_catalog::fixtures::registry_std()`, 시나리오의 DUT 프로필(`foreign_setpoint`는 `dut_board_a_foreign()`, 나머지는 `dut_board_a()`)로 `build`가 내야 하는 계획. id는 `pass`, `fail_current`, `fail_teardown`, `limit_static`, `foreign_setpoint`, `nothing`, `no_verdict`, `peer_faults`, `sim_lost`(`pass.hbt`를 돌리므로 `plan_pass()`와 같다) |
-| `runnable_<id>() -> RunnablePlan` | 같은 계획의 `RunnablePlan`. `limit_static` 말고 모두 |
+| 1단계 `plan_<id>()`, `runnable_<id>()` | `pass`, `fail_current`, `fail_teardown`, `limit_static`, `foreign_setpoint`, `nothing`, `no_verdict`, `peer_faults`, `sim_lost`의 계획(계약 43의 내용을 넓힌 IR로 쓴 것). `registry_std()`와 `board_a`(`foreign_setpoint`는 `board_a_foreign`). 1단계의 결합이 내는 값이므로 머리는 비고, 값은 `Literal`, `effective_period`는 없다. `runnable_limit_static()`은 없다 |
+| 2단계 `plan_<id>()`, `runnable_<id>()` | 위 12.1절의 시나리오마다 계약 25의 결합이 내야 하는 계획. 예제 시나리오는 `hbs_catalog::fixtures::std_registry()`와 `hbs_bench::fixtures::dut_ecu_a()`(`ex_boot_ecu_b`는 `dut_ecu_b()`), demo 시나리오는 `registry_demo()`와 `dut_rig_a()`. `pair`는 `pair_a.hbt`와 `pair_b.hbt`의 실행 하나다(4.11절). `runnable_demo_fan_limit()`은 없다 |
+| `TEXT_PLAN_<ID>` | 12.1절의 파일, 박아 넣은 것 |
+| `completion_cases() -> Vec<CompletionCase>` | 완성의 기준 표(8절). 경우마다 이름, 시험 파일 글 전체, 커서(글의 끝), 프로필(`CaseProfile::None`이나 `EcuA`), 기대하는 `Completion`. 레지스트리는 `std_registry()` |
+| `plan_every_form()` | 계획 글의 모든 꼴을 가진 계획. `render`의 시험용이고 원천 위치는 자리표다 |
 
-- 진단: `pass`와 `fail_current`는 10행의 `always`, `fail_teardown`은 8행과 19행의 `always`에 `window-from-send` 경고. `limit_static`은 5행 `20V`에 `limit-exceeded`(`rail.vbat.max`, `voltage`, 16 V, 20 V, `arg:voltage`). 나머지는 진단이 없다.
-- `below_min`: `no_verdict` 5행의 `set`에만 `rail.vbat.min`, `voltage`, 6 V, 5 V, `arg:voltage`.
-- 단계 참조는 `hbs_schema::fixtures::step`과 `hbs_script::fixtures::digest_<id>()`로 짓는다. 진단의 `message`는 아무 글이다(같음이 보지 않는다).
-- 크레이트 안쪽의 것은 둘이다: `Plan::assemble(roles, tests, diagnostics) -> Plan`과 `RunnablePlan::assemble(plan) -> RunnablePlan`(`pub(crate)`, 기능 `fixtures`일 때만 있다). 받은 부분을 확인 없이 그대로 담는다. 구현을 고치는 꾸러미는 이 시그니처와 뜻을 지킨다.
-- 계획 1.4절의 프로세스 없는 사례의 `runnable_<id>()`는 이 계약에 없다(가벼운 절차, `decisions.md` 8절). 엔진의 구현 꾸러미가 자기 시험으로 짓는다(13절의 14).
+- 2단계 계획의 진단: `suite`의 `left-held`(17행 `ign.close`), `stream_faults`의 `stimulus-unconfirmed`(38행 `never`), `demo_fan`의 `stimulus-unconfirmed`(16행 `never`), `demo_fan_limit`의 `limit-exceeded`(5행 `3500rpm`, `limit.fan_speed.max`, `speed`, 3000 rpm, 3500 rpm, `arg:speed`). 나머지는 진단이 없다. 스크립트의 진단은 없다.
+- 크레이트 안쪽의 생성자는 `Plan::assemble(PlanParts)`와 `RunnablePlan::assemble(plan)`이다(`pub(crate)`, 기능 `fixtures`일 때만). 받은 부분을 확인 없이 그대로 담는다.
+- 계획 1.4절의 프로세스 없는 사례의 계획은 이 계약에 없다(가벼운 절차). 엔진의 구현 꾸러미가 자기 시험으로 짓는다.
+- OD-20 (b): 1단계 계획 fixture의 2단계 짝(`needs-hold`, `energize-unset`, 실효 주기)은 행 h2가 쓰고, 옛 것은 S2-N9b가 그것을 참이 아니게 만들 때 물러난다.
 
-## 11. 구현 꾸러미가 닫은 것
+## 13. 구현 꾸러미와 계약 행이 닫은 것
 
-구현 꾸러미 S1-8이 ACC-1.10의 계획 부분을 닫았다. 시험은 통합 시험 대상 하나(`tests/hbs_plan.rs`)의 모듈과 `src/plan.rs`의 단위 시험이다. 통합 시험은 fixture를 쓰므로 cargo 기능 `fixtures`를 켜고 돈다.
+### 13.1 계약 43 (구현 꾸러미 S1-8)
+
+시험은 통합 시험 대상 하나(`tests/hbs_plan.rs`)의 모듈과 `src/`의 단위 시험이다. 통합 시험은 fixture를 쓰므로 cargo 기능 `fixtures`를 켜고 돈다.
 
 - 시나리오마다 `build(시험 파일의 문서와 스크립트, digest_<id>(), registry_std(), DUT 프로필) == plan_<id>()`. 스크립트는 `hbs_script::parse`로 얻은 것과 손으로 지은 `script_<id>()` 둘 다로 본다(`tests/scenarios/`).
 - 결정성: 한 입력으로 두 번 지은 계획이 같고, 같은 바이트를 다시 읽고 선언을 다시 지어 지은 계획도 같다(`tests/scenarios/`, `tests/properties/`).
-- `limit_static`이 `20V`의 범위에 노트가 든 `limit-exceeded`를 내고, `set` 노드가 남고, 돌지 않는다. 한계가 넓은 손 지은 프로필로 지으면 진단 없이 돌 수 있다(꾸러미 S1-C 결정 9절 52).
+- `limit_static`이 `20V`의 범위에 노트가 든 `limit-exceeded`를 내고, `set` 노드가 남고, 돌지 않는다. 한계가 넓은 손 지은 프로필로 지으면 진단 없이 돌 수 있다.
 - `registry_two_majors()`로 지으면 `uses` 줄이 `type-ambiguous`다. `dut_no_feeds()`로 지으면 `set`의 한계와 `on`의 사전 조건이 `limit-unbound`다(`tests/scenarios/`).
-- 6절의 종류마다 그것을 내는 사례가 하나 이상 있다. 종류, 범위, 심각도, 층, 데이터, 그리고 노드가 남는지(4.7절)와 돌 수 있는지를 견준다(`tests/cases/`). 종류의 철자와 심각도는 6절에서 손으로 적은 표와 견준다(`tests/kind/`).
-- 속성 시험은 1단계 부분집합과 그 둘레의 줄로 지은 파일에서 7절의 보장을 본다. 실패 기록 파일이 생기지 않게 `failure_persistence: None`으로 돈다(`tests/properties/`). `into_runnable`은 `tests/runnable/`, fixture와 다른 손의 모양의 견줌은 `tests/nodes/`가 본다(12절).
-- `src/fixtures/`, `fixtures/`, 이 문서는 계약의 것이다. 틀려 보이는 기준은 고치지 않고 보고한다.
+- 4.12절의 1단계 종류마다 그것을 내는 사례가 하나 이상 있다(`tests/cases/`, `tests/kind/`).
+- 속성 시험은 1단계 부분집합과 그 둘레의 줄로 지은 파일에서 9절의 보장을 본다(`tests/properties/`, `failure_persistence: None`). `into_runnable`은 `tests/runnable/`, fixture와 다른 손의 모양의 견줌은 `tests/nodes/`, 계약 25의 꼴의 넘김은 `tests/handover/`, 안전 선언의 넘김은 `tests/safe_forms/`가 본다.
 
-다른 꾸러미가 이 계약의 fixture로 닫는 것: 엔진(S1-11)은 `runnable_<id>()`로 시나리오를 돌려 `hbs_record::fixtures::events_<id>()`와 견준다. 그 시험 대상의 자체 시험(사건의 단계 참조가 계획의 노드를 가리킨다)은 두 fixture를 함께 보는 크레이트에 둔다(13절의 15).
+### 13.2 계약 25의 골격 (꾸러미 S2-C3 행 h1)
 
-## 12. 만든 방법
+- `tests/plan_texts/`: 2단계 계획 fixture마다 `render`가 `.plan` 파일과 바이트로 같다. 파일의 꼴(첫 줄, LF, 들여쓰기). `plan_every_form()`이 손으로 쓴 글과 같다(노드 종류, 창의 자리, 판정, 값과 값 타입, 역할의 안전, 진단 데이터의 모든 꼴).
+- `tests/stage2_fixtures/`: `runnable_<id>()`가 `into_runnable`의 답이다. 모든 부분의 단계 참조와 원천이 같은 파일의 같은 줄이다. 모든 슬롯이 번호대로이고 어느 부분이 부른다. 파일 범위가 테스트를 차례로 덮는다. 역할이 프로필의 역할이고 레지스트리의 타입이며 위치가 프로필의 낱말이다. `step`과 `call`의 경로(3.2절).
+- `tests/skeleton/`: 단계 골격의 다섯 자리와 그 답, 소스에서 골격 표식이 선 파일, `listed_profiles`, `with_images`, 계약 25의 종류의 철자와 심각도.
+- `tests/completion_table/`: 표의 커서와 패치가 글 안에 있고, 후보가 std 팩의 타입 파일과 `ecu_a`가 선언한 것을 선언 차례로 든다.
+- `src/plan.rs`, `src/render.rs`의 단위 시험: 프로필 없는 계획과 다른 파일의 진단의 거절, 주기와 따옴표 글의 글.
 
-- 계획 fixture는 계획 1.3절의 시간표와 2.2절의 표, 시험 파일의 줄에서 구조체 리터럴로 썼다. `build`나 해석기를 부르지 않았다.
-- 크레이트의 시험 `tests/nodes/`가 fixture를 다른 손의 모양에 견준다: 계약 15의 `script_<id>()`(줄마다 노드 하나, 단계 참조의 줄과 경로, 줄 id와 범위, 역할·동작·인자 값, 창의 길이, 판정 줄의 관측), 계약 17의 `supply_v1()`(안전 동작, 효과 등급, 확인 관측, 폴 주기), 계약 16의 `DutProfile::limit`(한계 노트). 같은 스크립트에 `hbs_record`의 시험이 사건 fixture를 견준다.
+### 13.3 S2-N9a와 S2-N9b가 닫을 것
 
-## 13. 계획의 글자보다 더 정한 것
+- S2-N9a: `build`가 2단계 시나리오마다 `plan_<id>()`와 같고 `render`가 `.plan` 파일과 같다(해석한 스크립트와 손으로 지은 스크립트 둘 다로. `pair`는 `build_run`). 펼침, 값, 등급 규칙, `close_imports`(순환, 상한, 대소문자 다름, 각본 읽기), `listed_profiles`, `complete`가 `completion_cases()`와 같다. 시나리오 계획의 진단 가운데 정적 검사의 것(`left-held`, `stimulus-unconfirmed`)은 S2-N9b가 그 검사와 함께 닫는다: S2-N9a는 노드, 역할, 슬롯, 결합 진단을 견준다.
+- S2-N9b: 정적 검사(부록 A 4.6절, `fixtures/s2/checks/`), 말뭉치의 결합 줄과 `boot.messages`, 넘겨받은 검사, 사전 점검. 골격이 없어진다. `PlanKind::NotSupportedYet`은 코드 명령에만 남고 시험이 그것을 묶는다.
 
-S1-8이 이 문서만 읽고 구현하므로 계약 단위가 1~15를 정했다(주도 세션이 확인했다, 꾸러미 S1-C 결정 9절 53). 16부터는 S1-8이 구현하며 고른 읽기와 그 뒤의 결정이다(결정 12절).
+## 14. 만든 방법
+
+- 계획 fixture는 계획 1.3절의 시나리오 표, 시험 파일의 줄, std 팩의 타입 파일, 예제와 demo의 프로필에서 구조체 리터럴로 썼다. `build`나 해석기를 부르지 않았다. `.plan` 파일은 5절의 문법에서 손으로 썼고, 진단의 바이트 범위는 시험 파일의 바이트에서 셌다.
+- 크레이트의 시험 `tests/nodes/`가 1단계 fixture를 다른 손의 모양에 견준다: 계약 15의 `script_<id>()`, 계약 17의 `supply_v1()`, 계약 16의 `DutProfile::limit`. 2단계 fixture는 `tests/stage2_fixtures/`가 계약 22의 문서, 계약 23의 프로필, 계약 24·26의 레지스트리에 견준다.
+
+## 15. 계획의 글자보다 더 정한 것
+
+1~25는 계약 43의 것이다(S1-8의 계약 단위와 구현이 정했고 주도 세션이 확인했다, 꾸러미 S1-C 결정 9절 53, 12절). 26부터는 계약 25의 행 h1이 정했다.
 
 | # | 정한 것 | 계획과 설계가 말한 것 |
 |---|---|---|
 | 1 | `SourceMap::range`는 그 줄의 스크립트 노드 범위(`Node::range`)다 | 계획 3.5절: "back-reference of a node into the document snapshot" |
-| 2 | 노드는 줄이 다 묶였을 때만 생긴다. 한계 진단과 경고는 노드를 지우지 않는다. 묶이지 않은 역할의 줄과 노드 없는 동작 아래 줄은 진단을 따로 받지 않는다 | 계획 2.2절: 깨진 줄에는 노드가 없다. 결합 오류가 있는 줄은 말하지 않았다 |
+| 2 | 노드는 줄이 다 묶였을 때만 생긴다. 한계 진단과 경고는 노드를 지우지 않는다. 묶이지 않은 역할의 줄과 노드 없는 동작 아래 줄은 진단을 따로 받지 않는다 | 계획 2.2절: 깨진 줄에는 노드가 없다 |
 | 3 | 종류 `role-duplicate`, `role-unknown`을 더했다 | 계획 2.2절의 목록에 없다. OD-27 |
 | 4 | 심각도: `unresolved`와 `type-ambiguous`는 `unresolved`, `window-from-send`는 `warning`, 나머지는 `error`. 층은 모두 `binding` | 계획: `unresolved`는 풀리지 않음, `window-from-send`는 경고 |
-| 5 | 6절 표의 범위. `limit-unbound`와 `arg-missing`은 `ROLE.VERB` 토큰, `window-from-send`는 키워드 `always`, 줄 단위 진단은 노드 범위 | 계획: `limit-exceeded`는 `20V` 토큰, `limit-unbound`는 "the action token", `window-from-send`는 "on the `always` line" |
+| 5 | 4.12절 표의 범위. `limit-unbound`와 `arg-missing`은 `ROLE.VERB` 토큰, `window-from-send`는 키워드, 줄 단위 진단은 노드 범위 | 계획: `limit-exceeded`는 `20V` 토큰 등 |
 | 6 | `limit-negative`에는 데이터가 없다 | 계획은 데이터를 말하지 않았다 |
 | 7 | 진단의 순서: 범위 시작, 같으면 스크립트 먼저 | 계획: 스크립트 진단은 그대로 온다 |
-| 8 | `args`는 줄에 쓴 순서, 값은 쓴 그대로. `Observation::field`는 쓰지 않았으면 읽기 이름 | 계획 3.5절: "operands already converted to `Value`" |
+| 8 | `args`는 줄에 쓴 순서, 값은 쓴 그대로. `field`는 쓰지 않았으면 읽기 이름 | 계획 3.5절: "operands already converted to `Value`" |
 | 9 | `PlanRole`은 `uses` 순서. 필드가 여럿인 읽기를 필드 없이 쓰면 `field-unknown` | 정한 것이 없다 |
 | 10 | 동작 아래가 아닌 `within`, 판정 줄이 없는 `within`(`empty-window`)의 범위와 갈래 | 계획 2.2절의 표 |
 | 11 | `Plan`과 `RunnablePlan`은 `Clone`이다. `Plan::into_runnable`의 `Err`는 계획을 그대로 돌려준다 | 계획의 기본 파생 |
-| 12 | 계약을 병합할 때의 `build`는 역할과 테스트가 없는 계획을 냈다(크레이트 안쪽의 `Plan::stub`). S1-8이 그것을 없앴고, 지금 계획을 짓는 크레이트 안쪽의 생성자는 `Plan::new`다 | 계획 C-1 |
-| 13 | `plan_sim_lost()`와 `runnable_sim_lost()`를 더했다(`pass`와 같다) | 계획: fixture는 시뮬레이터 시나리오 일곱과 `peer_faults`. 시나리오마다 네 fixture를 두라는 지시 |
-| 14 | 가벼운 절차로 `runnable_limit_runtime()`이 없다. 그 사례는 계획기가 거부하는 계획이 필요하고, `RunnablePlan`은 이 크레이트와 그 fixture만 짓는다. 정해졌다: 선택 (a). 엔진 꾸러미는 한계가 넓은 손 지은 DUT 프로필로 `build`한 계획을 `dut_board_a()`로 돌린다(`unbound_runtime`은 `dut_board_a()`로 지은 계획을 `feeds`가 없는 프로필로). fixture는 더하지 않는다(`hbs_engine.md` 11절) | 계획 1.4절, `decisions.md` 8절, 9절 52와 58 |
-| 15 | 사건 fixture의 단계 참조가 계획 fixture의 노드를 가리킨다는 시험은 두 크레이트가 서로 의존하지 않아 여기에 둘 수 없다. 두 fixture를 같은 스크립트 fixture에 견주는 시험을 양쪽에 두었고(12절), 직접 견주는 시험은 두 fixture를 함께 보는 `hbs_engine`의 시험에 둔다(계획 5장 규칙 8) | 계획 5장 규칙 8: "The engine contract unit carries a self-test" |
-| 16 | 한 동작 줄의 결합 진단이 생기는 차례(같은 시작의 순서가 이것으로 정해진다): 맨 앞 값, 인자마다 쓴 순서로 `arg-unknown`·`arg-duplicate`·값 진단, 선언 순서로 `arg-missing`, 묶인 인자의 한계 판단, `requires_fresh` 필드의 `limit-unbound`. 겹친 인자의 둘째 값은 보지 않는다. 선언에 없는 이름이 두 번이면 둘 다 `arg-unknown`이다. 한계 판단은 4.3절의 차례로 값 하나에 하나다 | 4.9절: 같은 시작이면 결합의 진단이 생긴 순서. S1-8 보고의 설계 결정 3, 4 |
-| 17 | 견줄 수 없는 한계 값은 그 값의 `dimension-mismatch`나 `value-type`이고 노드가 없다(4.3절). 안전 상태를 낮추지 못하는 타입(손으로 지은 것, 또는 확인 조건의 값이 필드 타입에 맞지 않는 타입 파일)의 진단은 `uses` 줄의 타입 토큰에 두고 종류는 4.4절의 것이며 그 역할은 묶이지 않는다. 타입에 없는 `requires_fresh` 읽기는 `ROLE.VERB`의 `unresolved`이고 노드가 없다 | 4.3절은 "비교할 수 없는 값은 위의 값 진단을 이미 받았다"고 적었다. 타입 파일의 범위는 이 문서에 없다. S1-8 보고의 "계약과 다른 점" 첫 셋 |
+| 12 | 계획을 짓는 크레이트 안쪽의 생성자는 `Plan::new`다 | 계획 C-1 |
+| 13 | `plan_sim_lost()`와 `runnable_sim_lost()`를 더했다(`pass`와 같다) | 시나리오마다 네 fixture를 두라는 지시 |
+| 14 | `runnable_limit_runtime()`이 없다. 엔진 꾸러미는 한계가 넓은 손 지은 DUT 프로필로 `build`한 계획을 쓴다(`hbs_engine.md` 11절) | 계획 1.4절, `decisions.md` 8절, 9절 52와 58 |
+| 15 | 사건 fixture의 단계 참조가 계획 fixture의 노드를 가리킨다는 시험은 두 fixture를 함께 보는 `hbs_engine`의 시험(`tests/steps/`)에 둔다 | 계획 5장 규칙 8 |
+| 16 | 한 동작 줄의 결합 진단이 생기는 차례: 맨 앞 값, 인자마다 쓴 순서로 `arg-unknown`·`arg-duplicate`·값 진단, 선언 순서로 `arg-missing`, 묶인 인자의 한계 판단, `requires_fresh` 필드의 `limit-unbound` | 4.9절. S1-8 보고의 설계 결정 3, 4 |
+| 17 | 견줄 수 없는 한계 값은 그 값의 진단이고 노드가 없다(4.3절). 안전 상태를 낮추지 못하는 타입의 진단은 `uses` 줄의 타입 토큰에 둔다. 타입에 없는 `requires_fresh` 읽기는 `ROLE.VERB`의 `unresolved`이고 노드가 없다 | S1-8 보고의 "계약과 다른 점" 첫 셋 |
 | 18 | 시간(`wait`, `within`의 길이): 낱말은 `value-type`, 0 아래이거나 `u64` ns를 넘는 시간은 `value-type`, 0 ns는 받는다 | 4.6절. S1-8 보고의 설계 결정 7 |
-| 19 | 창: 동작 아래의 첫 `within`이 지연도 `full`도 없으면 그것이 창이다. 그 밖의 `within`은 `not-supported-yet`이고 그 아래 줄은 묶지 않는다. 길이가 묶이지 않은 `within`은 창이 없다: 동작 노드는 남고 `window`는 `None`이며, 그 아래 판정 줄은 여전히 묶어 진단을 낸다 | 4.4절. S1-8 보고의 설계 결정 8 |
-| 20 | `empty-window`는 `within` 아래에 머무름(`for D`) 없는 타입 있는 `expect`나 `always`가 하나도 없을 때다. 스크립트가 깨뜨린 줄만 있는 창도, 이 크레이트가 아직 계획하지 않는 판정 줄(`for D`가 있는 `expect`와 `always`, `never`, `let`. 그 줄은 `not-supported-yet`이다)만 있는 창도 든다. 창은 관측 없이 남는다. `window-from-send`는 다 묶인 `always`에만 낸다(4.7절) | 4.4절. S1-8 보고의 설계 결정 9, 10 |
-| 21 | 사건 읽기나 폴 주기가 없는 읽기를 조건에 쓰면 그 줄의 `not-supported-yet`이다. 1단계는 폴하는 레벨만 다룬다 | 4.5절. S1-8 보고의 설계 결정 11 |
-| 22 | 파일 범위 `setup`·`teardown`과 지원하지 않는 `within` 아래의 줄은 묶지 않고 진단도 내지 않는다 | 4.2절, 4.4절. S1-8 보고의 설계 결정 13 |
-| 23 | 줄 번호는 문서에서 그 노드의 `LineId`를 찾아 정한다. 문서에 없는 id(스크립트가 그 문서에서 오지 않은 경우)의 줄은 부분이 없다. 이 어긋남을 알리는 진단 종류는 없다 | 3절. S1-8 보고의 설계 결정 15 |
-| 24 | 1단계의 계획은 DUT 프로필 역할의 `needs`를 읽지 않는다. 낱말 필드의 순서 비교와 범위를 정적으로 막지 않는다. 둘 다 계약 25가 정한다(8절) | `hbs_bench.md` 4절이 그룹을 계획이 본다고 적었다. 결정 12절 2, 3 |
-| 25 | 점이 든 타입 이름의 `uses` 줄은 1단계 해석기가 `Unsupported(Form)`으로 두어 역할 이름을 알 수 없다. 계획은 그 줄의 노드 범위에 `not-supported-yet`을 내고(4.2절의 뒤 계약의 꼴), 그 역할을 부르는 줄은 `role-unknown`을 받는다. 스크립트 오류에 이어 나오는 진단이고 그대로 둔다 | 결정 12절 4. 꾸러미 S2-C 계획 W-4 |
+| 19 | 동작 아래의 첫 `within`이 지연도 `full`도 없으면 그것이 창이다. 그 밖의 `within`은 `not-supported-yet`이고 그 아래 줄은 묶지 않는다. 길이가 묶이지 않은 `within`은 창이 없다: 동작 노드는 남고 `windows`는 비며, 그 아래 판정 줄은 여전히 묶어 진단을 낸다 | 4.4절. S1-8 보고의 설계 결정 8 |
+| 20 | `empty-window`는 `within` 아래에 머무름(`for D`) 없는 타입 있는 `expect`나 `always`가 하나도 없을 때다. 창은 관측 없이 남는다. `window-from-send`는 다 묶인 `always`에만 낸다 | S1-8 보고의 설계 결정 9, 10. S2-N9a가 4.12절대로 바꾼다 |
+| 21 | 사건 읽기나 폴 주기가 없는 읽기를 조건에 쓰면 1단계의 결합은 그 줄의 `not-supported-yet`이다 | S1-8 보고의 설계 결정 11 |
+| 22 | 파일 범위 `setup`·`teardown`과 지원하지 않는 `within` 아래의 줄은 묶지 않고 진단도 내지 않는다 | S1-8 보고의 설계 결정 13 |
+| 23 | 줄 번호는 문서에서 그 노드의 `LineId`를 찾아 정한다. 문서에 없는 id의 줄은 부분이 없다. 계약 25는 `source-mismatch`로 이 어긋남을 알린다(4.10절의 11) | S1-8 보고의 설계 결정 15 |
+| 24 | 1단계의 결합은 DUT 프로필 역할의 `needs`를 읽지 않고, 낱말 필드의 순서 비교와 범위를 정적으로 막지 않는다. 계약 25의 `group-missing`(OD-30 (a))과 `order-on-word`가 정한다 | 결정 12절 2, 3 |
+| 25 | 점이 든 타입 이름의 `uses` 줄은 S2-N4a 뒤로 타입 있는 줄이고, 결합은 그 이름을 레지스트리에서 찾는다(`demo.fan`) | 결정 12절 4. 꾸러미 S2-C 계획 W-4 |
+| 26 | 여러 테스트 파일의 실행은 `build_run(&[PlanInput])`이고, 계획은 파일 범위(`FileScope`)를 인자 차례로 가진다. `tests()`는 그 모든 테스트를 차례로 준다. 다른 시험 파일의 진단은 `foreign_diagnostics`에 든다 | 꾸러미 S2-C 계획의 계약 25 "Several test files", OD-66 (a): "The surface is written by row h1" |
+| 27 | 팩 그룹을 펼칠 줄은 레지스트리에 없다(`CommandDef`만 있다). 그래서 입력이 그 명령 파일을 `pack_groups`(명령 id → 파일 번호)로 함께 받는다 | 부록 A 4.2절 1번: "`call <pack>.<name>` in the registry snapshot". 계약 26의 레지스트리는 그룹의 줄을 갖지 않는다. 리드에게 요청 |
+| 28 | `Listed`는 적재기가 읽지 못한 목록의 프로필을 이름과 이유로 지닌다(`NotLoaded`). 종류 `dut-profile-unreadable` | OD-69 (a): "a listed profile that cannot be read is a diagnostic at the `duts` line with the reason" |
+| 29 | `ImportTarget`에 `PathForm`, `Unreadable`, 종류 `import-path`, `import-unreadable` | 결정 23절 10 |
+| 30 | 역할의 안전은 `position`과 `RoleSafe`(`Reach`, `Nothing`, `NoneDeclared`)다 | 계획은 위치 있는 타입의 계획 모양을 말하지 않았다(OD-64 (a)는 엔진의 끝 상태표) |
+| 31 | `let`은 관측이 아니라 원천(`ObservedSource`)을 가진다. 원천만 쓴 조건은 `PlanTestExpr::Occurs`다 | 부록 A의 `Let { slot, observation }` |
+| 32 | 창의 `length`는 `D .. T`의 `T`이고 시간은 쓴 그대로다. 엔진이 ns로 바꾼다 | 부록 A: `length: PlanValue`. 1단계 IR은 ns였다 |
+| 33 | 선언된 기본값은 `PlanValue::Default`다. 쓴 인자 뒤에 선언 순서로 온다 | 결정 23절 7: "with their origin" |
+| 34 | `$dut.image.<이름>`의 값은 그 항목이 쓴 경로(`Value::Path`)다 | 설계 6.3절, `DutValue::Image`는 이름만 준다 |
+| 35 | `stimulus_unconfirmed`의 규칙(3.6절): 창이 붙은 줄이 자극이고, `call`은 펼친 동작 하나라도 확인되지 않으면, 블록·`start`·`watch`는 서지 않는다 | 계획: "unless the DUT role's `needs` guarantee the group that holds the confirming reading" |
+| 36 | `left-held`의 범위와 그룹의 상태 쌍(4.13절) | 설계 6.7절: "그룹이 시작한 자원은 그 그룹이 놓아야 한다" |
+| 37 | 실효 폴 주기의 "함께 열려 있는 관측자"는 한 줄 아래의 창들과 그 테스트의 `watch`이고, 한 번 읽기에는 없다(3.5절) | OD-32 (a) |
+| 38 | 1단계의 결합은 `effective_period`를 내지 않고(`None`), 1단계 fixture도 그렇다 | 계획: 1단계 fixture는 같은 내용으로 다시 쓴다(OD-20 (b)) |
+| 39 | `complete`의 골격은 종류 `NotInThisStage`인 후보 하나다. `CandidateKind`에 `Reference`(`$name`)를 더했다 | 계획의 표면은 `-> Completion`이다. `hbs_script::tokens`의 선례 |
+| 40 | 계획 글의 문법(5절), 원천 위치를 쓰지 않는 것, 슬롯을 `$이름#번호`로 쓰는 것 | 부록 A 4.2절 11번: "step references in the record spelling". 원천 위치는 스냅샷에서만 뜻이 있다 |
+| 41 | 상한의 값과 이유(`limits.rs`, `MAX_CLOSURE_FILES` 64, `COMPLETION_ITEMS_MAX` 200) | OD-33: 저자가 이유와 함께 정한다 |
+| 42 | `PreflightKind`에 `ImageUnreadable`, `DriverNotEnabled`를 더하고 `PlanHasErrors`를 뺐다(`preflight`는 `RunnablePlan`만 받는다) | 부록 A 4.1절의 목록. 계획: 켜지지 않은 팩의 드라이버는 거절 |
+| 43 | 맨 앞 매개변수를 선언한 동작(계약 24)의 맨 앞 값은 1단계 결합에서 `not-supported-yet`이다 | 1단계 타입에는 맨 앞 매개변수가 없었다 |

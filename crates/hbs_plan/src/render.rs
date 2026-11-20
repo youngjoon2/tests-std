@@ -1,0 +1,574 @@
+//! The plan text `hbs-plan 1` (description document, section 5): one line per file, role,
+//! slot, scope, test, node, window, entry and diagnostic, in plan order, indented two spaces
+//! per level. `render` writes it; nothing reads it back.
+
+use std::fmt::Write as _;
+
+use hbs_catalog::ReadingClass;
+use hbs_schema::{
+    Diagnostic, DiagnosticData, Dimension, LimitNote, Nanos, ScopeSeg, StepRef, Value, ValueType,
+};
+use hbs_script::OnFail;
+
+use crate::node::{
+    CallOrigin, Observation, ObserveMode, ObservedSource, Observer, PlanNode, PlanNodeKind,
+    PlanTestExpr, PlanValue, PlanWindow, SlotId, SlotKind, WindowAnchor, WindowEntry,
+};
+use crate::plan::{Plan, PlanRole, PlanTest, RoleSafe};
+
+/// The first line of every plan text.
+pub(crate) const HEADER: &str = "hbs-plan 1";
+
+/// The plan as the text `hbs-plan 1`. Deterministic: the same plan gives the same bytes. Every
+/// line ends with LF.
+pub fn render(plan: &Plan) -> String {
+    let mut writer = Writer {
+        plan,
+        out: String::new(),
+    };
+    writer.plan();
+    writer.out
+}
+
+struct Writer<'p> {
+    plan: &'p Plan,
+    out: String,
+}
+
+impl Writer<'_> {
+    /// One line at `depth` levels of indentation.
+    fn line(&mut self, depth: usize, text: &str) {
+        for _ in 0..depth {
+            self.out.push_str("  ");
+        }
+        self.out.push_str(text);
+        self.out.push('\n');
+    }
+
+    fn plan(&mut self) {
+        let plan = self.plan;
+        self.line(0, HEADER);
+        for (index, digest) in plan.files().iter().enumerate() {
+            self.line(0, &format!("file {index} {}", digest.as_str()));
+        }
+        let profile = plan.profile().map_or("none", |name| name.as_str());
+        self.line(0, &format!("profile {profile}"));
+        for role in plan.roles() {
+            let text = self.role(role);
+            self.line(0, &text);
+        }
+        for slot in plan.slots() {
+            let kind = match slot.kind {
+                SlotKind::Let => "let",
+                SlotKind::LoopVariable => "loop",
+                SlotKind::Handle => "handle",
+            };
+            let mut text = format!("slot {} {kind} {}", slot.id.0, slot.name.as_str());
+            if let Some(value_type) = &slot.value_type {
+                text.push(' ');
+                text.push_str(&value_type_text(value_type));
+            }
+            text.push_str(&self.at(&slot.step));
+            self.line(0, &text);
+        }
+        for scope in plan.scopes() {
+            self.line(0, &format!("scope {}", scope.file));
+            if !scope.setup.is_empty() {
+                self.line(1, "setup");
+                self.nodes(2, &scope.setup);
+            }
+            for test in plan.tests().get(scope.tests.clone()).unwrap_or_default() {
+                self.test(1, test);
+            }
+            if !scope.teardown.is_empty() {
+                self.line(1, "teardown");
+                self.nodes(2, &scope.teardown);
+            }
+        }
+        for diagnostic in plan.diagnostics() {
+            let text = diagnostic_text(0, diagnostic);
+            self.line(0, &text);
+        }
+        for (file, diagnostic) in plan.foreign_diagnostics() {
+            let text = diagnostic_text(*file, diagnostic);
+            self.line(0, &text);
+        }
+    }
+
+    fn role(&self, role: &PlanRole) -> String {
+        let mut text = format!("role {} {}", role.role.as_str(), role.type_id);
+        if let Some(position) = &role.position {
+            let _ = write!(text, " position {}", position.as_str());
+        }
+        match &role.safe {
+            RoleSafe::Reach(safe) => {
+                let _ = write!(
+                    text,
+                    " safe {} {} confirm {}",
+                    safe.verb.as_str(),
+                    safe.effect.as_str(),
+                    self.observation(&safe.confirm)
+                );
+            }
+            RoleSafe::Nothing => text.push_str(" sends nothing"),
+            RoleSafe::NoneDeclared => text.push_str(" safe none"),
+        }
+        text
+    }
+
+    fn test(&mut self, depth: usize, test: &PlanTest) {
+        let head = format!("test {}{}", quoted(&test.title), self.at(&test.step));
+        self.line(depth, &head);
+        let inner = depth + 1;
+        if let Some(id) = &test.id {
+            self.line(inner, &format!("id {}", id.as_str()));
+        }
+        for (word, names) in [
+            ("tags", &test.tags),
+            ("duts", &test.duts),
+            ("needs", &test.needs),
+        ] {
+            if !names.is_empty() {
+                let listed: Vec<&str> = names.iter().map(|name| name.as_str()).collect();
+                self.line(inner, &format!("{word} {}", listed.join(" ")));
+            }
+        }
+        let on_fail = match test.on_fail {
+            OnFail::Stop => "stop",
+            OnFail::Continue => "continue",
+        };
+        self.line(inner, &format!("on fail {on_fail}"));
+        if let Some(reason) = &test.skip {
+            self.line(inner, &format!("skip {}", reason.as_str()));
+        }
+        for watch in &test.watches {
+            let text = format!("watch {}", self.observer(watch));
+            self.line(inner, &text);
+        }
+        for (word, nodes) in [
+            ("setup", &test.setup),
+            ("body", &test.body),
+            ("teardown", &test.teardown),
+        ] {
+            if !nodes.is_empty() {
+                self.line(inner, word);
+                self.nodes(inner + 1, nodes);
+            }
+        }
+    }
+
+    fn nodes(&mut self, depth: usize, nodes: &[PlanNode]) {
+        for node in nodes {
+            self.node(depth, node);
+        }
+    }
+
+    fn node(&mut self, depth: usize, node: &PlanNode) {
+        let at = self.at(&node.step);
+        match &node.kind {
+            PlanNodeKind::Invoke(invoke) => {
+                let mut text = format!("invoke {}.", invoke.role.as_str());
+                if let Some(vendor) = &invoke.vendor {
+                    let _ = write!(text, "{}.", vendor.as_str());
+                }
+                text.push_str(invoke.verb.as_str());
+                text.push_str(&self.args(&invoke.args));
+                text.push_str(&at);
+                self.line(depth, &text);
+                for note in &invoke.below_min {
+                    self.line(depth + 1, &format!("below_min {}", note_text(note)));
+                }
+                self.windows(depth + 1, &invoke.windows);
+            }
+            PlanNodeKind::Wait { duration } => {
+                let text = format!("wait {}{at}", self.value(duration));
+                self.line(depth, &text);
+            }
+            PlanNodeKind::Check(observation) => {
+                let text = format!("check {}{at}", self.observation(observation));
+                self.line(depth, &text);
+            }
+            PlanNodeKind::Step(step) => {
+                let text = match &step.title {
+                    Some(title) => format!("step {}{at}", quoted(title)),
+                    None => format!("step{at}"),
+                };
+                self.line(depth, &text);
+                self.nodes(depth + 1, &step.nodes);
+            }
+            PlanNodeKind::Call(call) => {
+                let origin = match &call.origin {
+                    CallOrigin::File { file } => format!("file {file}"),
+                    CallOrigin::Pack { id } => format!("pack {}", id.as_text()),
+                    CallOrigin::Procedure { file } => format!("procedure {file}"),
+                };
+                let mut text = format!("call {} from {origin}", call.name.as_str());
+                for (param, role) in &call.roles {
+                    let _ = write!(text, " {}=role({})", param.as_str(), role.as_str());
+                }
+                text.push_str(&self.args(&call.args));
+                text.push_str(&at);
+                self.line(depth, &text);
+                self.nodes(depth + 1, &call.nodes);
+                self.windows(depth + 1, &call.windows);
+            }
+            PlanNodeKind::WaitUntil {
+                observation,
+                timeout,
+            } => {
+                let text = format!(
+                    "wait until {} timeout {}{at}",
+                    self.observation(observation),
+                    self.value(timeout)
+                );
+                self.line(depth, &text);
+            }
+            PlanNodeKind::Let { slot, reading } => {
+                let text = format!("let {} = {}{at}", self.slot(*slot), self.source(reading));
+                self.line(depth, &text);
+            }
+            PlanNodeKind::Window(window) => self.window(depth, window),
+            PlanNodeKind::Start(start) => {
+                let text = format!(
+                    "start {}.{}{} as {}{at}",
+                    start.role.as_str(),
+                    start.stream.as_str(),
+                    self.args(&start.args),
+                    self.slot(start.slot)
+                );
+                self.line(depth, &text);
+                self.windows(depth + 1, &start.windows);
+            }
+            PlanNodeKind::Stop { slot } => {
+                let text = format!("stop {}{at}", self.slot(*slot));
+                self.line(depth, &text);
+            }
+            PlanNodeKind::Attach { slot } => {
+                let text = format!("attach {}{at}", self.slot(*slot));
+                self.line(depth, &text);
+            }
+            PlanNodeKind::Repeat { count, nodes } => {
+                let text = format!("repeat {}{at}", self.value(count));
+                self.line(depth, &text);
+                self.nodes(depth + 1, nodes);
+            }
+            PlanNodeKind::ForEach {
+                slot,
+                values,
+                nodes,
+            } => {
+                let listed: Vec<String> = values.iter().map(|value| self.value(value)).collect();
+                let text = format!("for each {} in {}{at}", self.slot(*slot), listed.join(", "));
+                self.line(depth, &text);
+                self.nodes(depth + 1, nodes);
+            }
+        }
+    }
+
+    fn windows(&mut self, depth: usize, windows: &[PlanWindow]) {
+        for window in windows {
+            self.window(depth, window);
+        }
+    }
+
+    fn window(&mut self, depth: usize, window: &PlanWindow) {
+        let anchor = match window.anchor {
+            WindowAnchor::Action => "action",
+            WindowAnchor::Call => "call",
+            WindowAnchor::Block => "block",
+        };
+        let mut text = format!("within {anchor} ");
+        if let Some(delay) = &window.delay {
+            let _ = write!(text, "{} .. ", self.value(delay));
+        }
+        text.push_str(&self.value(&window.length));
+        if window.full {
+            text.push_str(" full");
+        }
+        text.push_str(&self.at(&window.step));
+        self.line(depth, &text);
+        for entry in &window.entries {
+            let text = match entry {
+                WindowEntry::Observer(observer) => self.observer(observer),
+                WindowEntry::Let(bound) => format!(
+                    "let {} = {}{}",
+                    self.slot(bound.slot),
+                    self.source(&bound.reading),
+                    self.at(&bound.step)
+                ),
+            };
+            self.line(depth + 1, &text);
+        }
+    }
+
+    fn observer(&self, observer: &Observer) -> String {
+        let mode = match observer.mode {
+            ObserveMode::Expect => "expect",
+            ObserveMode::Always => "always",
+            ObserveMode::Never => "never",
+        };
+        let mut text = format!("{mode} {}", self.observation(&observer.observation));
+        if let Some(hold) = &observer.hold {
+            let _ = write!(text, " for {}", self.value(hold));
+        }
+        if observer.stimulus_unconfirmed {
+            text.push_str(" stimulus_unconfirmed");
+        }
+        text.push_str(&self.at(&observer.step));
+        text
+    }
+
+    fn observation(&self, observation: &Observation) -> String {
+        let test = match &observation.test {
+            PlanTestExpr::Compare { op, value } => {
+                format!("{} {}", op.as_str(), self.value(value))
+            }
+            PlanTestExpr::InRange { low, high } => {
+                format!("in {} .. {}", self.value(low), self.value(high))
+            }
+            PlanTestExpr::Near {
+                op,
+                center,
+                tolerance,
+            } => format!(
+                "{} {} +- {}",
+                op.as_str(),
+                self.value(center),
+                self.value(tolerance)
+            ),
+            PlanTestExpr::Contains(value) => format!("contains {}", self.value(value)),
+            PlanTestExpr::Matches(value) => format!("matches {}", self.value(value)),
+            PlanTestExpr::Occurs => "occurs".to_owned(),
+        };
+        format!("{} {test}", self.source(&observation.source))
+    }
+
+    fn source(&self, source: &ObservedSource) -> String {
+        match source {
+            ObservedSource::Reading(reading) => {
+                let mut text = format!(
+                    "{}.{}:{}",
+                    reading.role.as_str(),
+                    reading.reading.as_str(),
+                    reading.field.as_str()
+                );
+                text.push_str(&self.args(&reading.args));
+                text.push_str(match reading.class {
+                    ReadingClass::Level => " level",
+                    ReadingClass::Event => " event",
+                });
+                if let Some(period) = reading.poll_period {
+                    let _ = write!(text, " poll {}", nanos_text(period));
+                }
+                if let Some(period) = reading.effective_period {
+                    let _ = write!(text, " effective {}", nanos_text(period));
+                }
+                text
+            }
+            ObservedSource::Slot(slot) => self.slot(*slot),
+        }
+    }
+
+    /// ` name=value` for each argument, in order.
+    fn args(&self, args: &[(hbs_schema::Name, PlanValue)]) -> String {
+        let mut text = String::new();
+        for (name, value) in args {
+            let _ = write!(text, " {}={}", name.as_str(), self.value(value));
+        }
+        text
+    }
+
+    fn value(&self, value: &PlanValue) -> String {
+        match value {
+            PlanValue::Literal(value) => value_text(value),
+            PlanValue::Dut { path, value } => format!("$dut.{path}({})", value_text(value)),
+            PlanValue::Slot(slot) => self.slot(*slot),
+            PlanValue::Default(value) => format!("default({})", value_text(value)),
+        }
+    }
+
+    /// `$<name>#<id>`: the name of the slot and its id, which tells two slots of one name
+    /// apart.
+    fn slot(&self, slot: SlotId) -> String {
+        let found = usize::try_from(slot.0)
+            .ok()
+            .and_then(|index| self.plan.slots().get(index));
+        match found {
+            Some(found) => format!("${}#{}", found.name.as_str(), slot.0),
+            None => format!("$#{}", slot.0),
+        }
+    }
+
+    /// ` at <file>:<line> <path>`: the file by its index in the plan's files, or by its digest
+    /// when the plan does not list it.
+    fn at(&self, step: &StepRef) -> String {
+        let file = self
+            .plan
+            .files()
+            .iter()
+            .position(|digest| *digest == step.input)
+            .map_or_else(|| step.input.as_str().to_owned(), |index| index.to_string());
+        let path: Vec<String> = step.path.iter().map(ScopeSeg::as_text).collect();
+        format!(" at {file}:{} {}", step.line, path.join("/"))
+    }
+}
+
+/// `diagnostic <file> <start>..<end> <severity> <layer> <kind>[ <data>]`.
+fn diagnostic_text(file: u32, diagnostic: &Diagnostic) -> String {
+    let mut text = format!(
+        "diagnostic {file} {}..{} {} {} {}",
+        diagnostic.range.start,
+        diagnostic.range.end,
+        diagnostic.severity.as_str(),
+        diagnostic.layer.as_str(),
+        diagnostic.kind.0
+    );
+    match &diagnostic.data {
+        DiagnosticData::None => {}
+        DiagnosticData::Limit(note) => {
+            let _ = write!(text, " limit {}", note_text(note));
+        }
+        DiagnosticData::Profile { profile, limit } => {
+            let _ = write!(text, " profile {}", profile.as_str());
+            if let Some(note) = limit {
+                let _ = write!(text, " limit {}", note_text(note));
+            }
+        }
+        _ => text.push_str(" ?"),
+    }
+    text
+}
+
+/// `<limit> <limit kind> bound <bound> got <value> from <from>`.
+fn note_text(note: &LimitNote) -> String {
+    format!(
+        "{} {} bound {} got {} from {}",
+        note.limit,
+        note.limit_kind.as_str(),
+        note.bound,
+        note.got,
+        note.from
+    )
+}
+
+/// A value in the plan text: a quantity in its standard text (`12 V`), an integer in decimal,
+/// a `bool` as `true` or `false`, a text in double quotes, a word as it is, bytes as
+/// `hex"01 AB"`, an address as `0x` and upper-case hexadecimal, a path in single quotes, a role
+/// as `role(<name>)`, a unit as `unit(<symbol>)`.
+pub(crate) fn value_text(value: &Value) -> String {
+    match value {
+        Value::Quantity(quantity) => quantity.to_string(),
+        Value::Int(number) => number.to_string(),
+        Value::Bool(truth) => truth.to_string(),
+        Value::Text(text) => quoted(text),
+        Value::Word(word) => word.as_str().to_owned(),
+        Value::Bytes(bytes) => {
+            let pairs: Vec<String> = bytes.iter().map(|byte| format!("{byte:02X}")).collect();
+            format!("hex\"{}\"", pairs.join(" "))
+        }
+        Value::Address(address) => format!("0x{address:X}"),
+        Value::Path(path) => format!("'{}'", path.replace('\'', "''")),
+        Value::Role(role) => format!("role({})", role.as_str()),
+        Value::Unit(unit) => format!("unit({})", unit.symbol),
+        _ => "?".to_owned(),
+    }
+}
+
+/// A text in double quotes: `\` and `"` are escaped with `\`, a line feed, a carriage return
+/// and a tab are `\n`, `\r`, `\t`, and every other control character is `\u{<hex>}`.
+pub(crate) fn quoted(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for letter in text.chars() {
+        match letter {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            control if control.is_control() => {
+                let _ = write!(out, "\\u{{{:x}}}", u32::from(control));
+            }
+            other => out.push(other),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// A period in the largest of `s`, `ms`, `us`, `ns` that holds it as a whole number.
+pub(crate) fn nanos_text(period: Nanos) -> String {
+    let Nanos(ns) = period;
+    for (size, symbol) in [(1_000_000_000, "s"), (1_000_000, "ms"), (1_000, "us")] {
+        if ns % size == 0 {
+            return format!("{} {symbol}", ns / size);
+        }
+    }
+    format!("{ns} ns")
+}
+
+/// The type of a slot's value: the dimension word of a quantity, the type word otherwise.
+fn value_type_text(value_type: &ValueType) -> String {
+    match value_type {
+        ValueType::Quantity(dimension) => dimension_text(dimension),
+        ValueType::Int => "int".to_owned(),
+        ValueType::Bool => "bool".to_owned(),
+        ValueType::Text => "text".to_owned(),
+        ValueType::Enum(words) => {
+            let listed: Vec<&str> = words.iter().map(|word| word.as_str()).collect();
+            format!("({})", listed.join("|"))
+        }
+        ValueType::Bytes => "bytes".to_owned(),
+        ValueType::Address => "address".to_owned(),
+        ValueType::Path => "path".to_owned(),
+        ValueType::Image => "image".to_owned(),
+        ValueType::Role(type_name) => type_name.as_str().to_owned(),
+        ValueType::Unit => "unit".to_owned(),
+        _ => "?".to_owned(),
+    }
+}
+
+/// The word of a dimension: the words of design 6.8, `data` and `data_rate` for the two
+/// dimensions the design gives no word, the qualified name of a pack dimension.
+fn dimension_text(dimension: &Dimension) -> String {
+    let word = match dimension {
+        Dimension::Voltage => "voltage",
+        Dimension::Current => "current",
+        Dimension::Power => "power",
+        Dimension::Resistance => "resistance",
+        Dimension::Frequency => "frequency",
+        Dimension::Duration => "duration",
+        Dimension::Ratio => "ratio",
+        Dimension::Temperature => "temperature",
+        Dimension::Data => "data",
+        Dimension::DataRate => "data_rate",
+        Dimension::Pack(name) => name.as_str(),
+        _ => "?",
+    };
+    word.to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use hbs_schema::Nanos;
+
+    use super::{nanos_text, quoted};
+
+    #[test]
+    fn a_period_is_written_in_the_largest_whole_unit() {
+        assert_eq!(nanos_text(Nanos(100_000_000)), "100 ms");
+        assert_eq!(nanos_text(Nanos(2_000_000_000)), "2 s");
+        assert_eq!(nanos_text(Nanos(1_500)), "1500 ns");
+        assert_eq!(nanos_text(Nanos(3_000)), "3 us");
+        assert_eq!(nanos_text(Nanos(0)), "0 s");
+    }
+
+    #[test]
+    fn a_text_is_quoted_with_its_escapes() {
+        assert_eq!(quoted("BOOT OK"), "\"BOOT OK\"");
+        assert_eq!(quoted("a\"b\\c"), "\"a\\\"b\\\\c\"");
+        assert_eq!(quoted("1\n2\r3\t4"), "\"1\\n2\\r3\\t4\"");
+        assert_eq!(quoted("\u{1}"), "\"\\u{1}\"");
+        assert_eq!(quoted("부팅"), "\"부팅\"");
+    }
+}

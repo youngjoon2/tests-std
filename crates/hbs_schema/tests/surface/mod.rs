@@ -5,7 +5,7 @@
 use std::fmt::Debug;
 use std::hash::Hash;
 
-use hbs_schema::fixtures::{amps, decimal, name, type_name, volts};
+use hbs_schema::fixtures::{amps, decimal, name, type_name, unit, volts};
 use hbs_schema::{
     AddressRange, ClockName, Decimal, DecimalError, Decoded, Detail, Diagnostic, DiagnosticData,
     DiagnosticKind, Digest, Dimension, EffectClass, InconclusiveReason, Layer, LimitNote, Name,
@@ -276,4 +276,25 @@ fn an_address_range_and_a_tolerance_are_plain_data() {
         factor: decimal(1, 0),
     };
     assert_eq!(declared.clone(), declared);
+}
+
+#[test]
+fn a_unit_value_is_equal_only_to_the_same_unit() {
+    // The value of a `ValueType::Unit` is a unit of a table (S2-C decisions 23 item 4).
+    assert_eq!(Value::Unit(unit("ms")), Value::Unit(unit("ms")));
+    assert_ne!(Value::Unit(unit("ms")), Value::Unit(unit("s")));
+    // The same symbol in another dimension, or with another factor, is another unit.
+    let other_dimension = Unit {
+        dimension: Dimension::Pack(type_name("acme.speed")),
+        ..unit("ms")
+    };
+    assert_ne!(Value::Unit(unit("ms")), Value::Unit(other_dimension));
+    let other_factor = Unit {
+        factor: decimal(1, 0),
+        ..unit("ms")
+    };
+    assert_ne!(Value::Unit(unit("ms")), Value::Unit(other_factor));
+    // A unit is not the text or the word of its symbol.
+    assert_ne!(Value::Unit(unit("V")), Value::Text("V".to_owned()));
+    assert_ne!(Value::Unit(unit("V")), Value::Word(name("V")));
 }
