@@ -226,3 +226,10 @@ S1-10b (`hbs_sim` settle bound)
 
 - The follow-up of section 19 is closed as S1-F2 reports: `sim_lost` has no write race (the peer ends right after it has read the host's last request in full, and the host writes nothing before it sees the end); the race exists in the test of a peer that ends after the greeting, which already accepts the two words the contract allows. The three events that fix the order go as one line into `hbs_cli.md` 17 (next document pass).
 - `hbs_wire` tests read their files through literal `include_str!` paths; the gate reports 0 unresolved compile-time reads.
+
+## 21. S1-D3 accepted; corrections of earlier records (2026-11-21)
+
+- Section 18, S1-1 item: the summary sentence was the wrong way round. What is confirmed is the code and its test: inside a call that changes bytes, a patch that rewrites the same bytes still touches its lines (new ids). `hbs_text.md` 4.3 item 8 now says so.
+- `packages\S1-15\fix.md`, contract problem 1: "시뮬레이터는 `OwnedTree`" was wrong. The contract (`hbs_cli.md` 5 and 13, I8, HB-1) launches the simulator `Cooperative` and never kills it; the code does so. What holds of that decision is only: after an unanswered request nothing more is sent on that connection.
+- `fix.md` item "2: 여러 줄 TOML 오류 글의 한 줄 꼴": the CLI writes the parser's detail as given (it may hold line breaks). Accepted for stage 1; contract 50 decides whether the CLI's messages are one line (the simulator's are, after S1-14b).
+- S1-D3 requests 4 to 8 go to the stage-2 document package (S1-5 and S1-6 readings into their documents; the stale `sim_lost` sentence of `hbs_cli.md` 16 and the line for 17 of section 20; design 11 line 50 and `workflow.md` 23 against ADR 0026; the ACC row of the status bar item in `requirements.md` 4) and to the stage-2 briefs (behaviours whose only evidence is code get a test in the next package that changes that crate).
