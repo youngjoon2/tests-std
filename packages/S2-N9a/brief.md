@@ -14,7 +14,7 @@
 
 - `docs\interfaces\hbs_plan.md` 전체(특히 3~5절, 4.12~4.13, 11절, 15절), `hbs_script.md`, `hbs_catalog.md`(레지스트리, `group_command`), `hbs_bench.md`(프로필), `hbs_schema.md`(`Value::Unit`), `demo-pack.md`. 설계 6장.
 - `D:\hbstudio-wt\coord\packages\S2-C\part-lang.md` 4절(특히 4.1, 4.2, 4.6의 1, 2, 4, 5, 6, 8, 4.7, 4.8).
-- `D:\hbstudio-wt\coord\packages\S2-C\plan.md` 0절, 4절의 계약 25, 7.2절의 S2-N9a 행. `S2-C\decisions.md` 23절, 28~30절.
+- `D:\hbstudio-wt\coord\packages\S2-C\plan.md` 0절, 4절의 계약 25, 7.2절의 S2-N9a 행. `S2-C\decisions.md` 23절, 28~31절.
 - `D:\hbstudio-wt\coord\packages\S2-C3\report.md`의 행 h1 소절, `S2-N6\report.md`, `S2-N7\report.md`, `S2-N8\report.md`, `S2-C4\report.md`.
 
 ## 계약과 접점
@@ -24,6 +24,7 @@
 - **넘김**(결정 29절의 4): 결합의 `always-needs-window`와 `empty-window`가 `hbs_script`로 옮겨 갔으므로 결합에서 없앤다. 1단계 시험 셋이 새 답을 받는다: `tests/cases`의 두 사례와 `tests/kind`의 `KINDS`. 고친 시험마다 근거를 보고서에 적는다. 그 밖의 1단계 시험은 고치지 않는다.
 - **새 멤버**(결정 23절의 16, 28절): 이 꾸러미 뒤에 결합이 받는 것: 읽기의 인자, 기본값이 있는 인자(타입이 선언한 기본값은 결합이 채우고 출처 `PlanValue::Default`를 지닌다, 결정 23절의 7), 그룹 멤버, 사건, 위치 꼴의 안전과 `BySafeSide`(지금은 `not-supported-yet`). `PlanKind::NotSupportedYet`는 코드 명령에만 남는다(부록 A 4.6의 9).
 - 팩 그룹의 줄은 `PlanInput::pack_groups`로 받는다(결정 29절의 2). `group_command`는 그 노드를 해석한 `&TextDocument`를 받아 파일의 실제 줄 번호를 주고, 값이 없는 범위·기본값의 `param` 줄은 `GroupCommandError::Param`, 문서에 없는 노드는 `NotInDocument`다(S2-C4, 결정 30절).
+- 결정 31절의 7과 9: `tests/skeleton`이 골격 표식을 찾는 파일 목록에 `fixtures/checks.rs`를 넣는다. `repeat-limit`의 `MAX_LOOP_DEPTH`는 펼친 계획의 깊이(호출 너머)를 센다는 것을 `hbs_plan.md`에 적고 시험한다(그래야 가장 깊은 계획이 18겹이고 기록의 `MAX_SCOPE_DEPTH` 64 안에 든다).
 - 하류(`hbs_engine`, `hbs_cli`)가 그대로 컴파일되고 시험을 통과해야 한다(W-1). 엔진은 계약 25의 꼴에 `NotInThisStage`로 답한다(S2-C3 행 i1).
 - 같은 main에서 S2-C3(행 h2~j3)이 `hbs_plan`의 `src/fixtures/checks.rs`, `fixtures/s2/checks/`, `hbs_plan.md` 4.13절을 고친다. 이 꾸러미는 그것들을 고치지 않는다.
 
