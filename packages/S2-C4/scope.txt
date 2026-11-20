@@ -12,6 +12,9 @@ path docs/interfaces/hbs_catalog.md
 path docs/interfaces/hbs_files.md
 path docs/interfaces/hbs_sim.md
 path docs/interfaces/demo-pack.md
+path crates/hbs_sim/tests/premises_s2/mod.rs
+path crates/hbs_bench/src/dut_file.rs
+path crates/hbs_bench/src/project.rs
 protected crates/hbs_files/Cargo.toml
 protected Cargo.lock
 crate hbs_catalog
@@ -21,3 +24,4 @@ crate hbs_sim
 crate hbs_engine
 crate hbs_simhost
 crate hbs_cli
+crate hbs_bench
