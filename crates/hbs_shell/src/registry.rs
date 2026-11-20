@@ -1,4 +1,4 @@
-use crate::Region;
+use crate::{Command, Region, SHELL_COMMANDS};
 use gpui::{AnyView, App, Entity, Render, SharedString, Window};
 use std::{fmt, rc::Rc};
 
@@ -69,6 +69,7 @@ pub struct Registry {
     pub(crate) panels: Vec<Panel>,
     pub(crate) status: Vec<StatusItem>,
     pub(crate) menu: Vec<MenuItem>,
+    pub(crate) commands: Vec<Command>,
 }
 impl Registry {
     pub fn add_panel(&mut self, panel: Panel) -> Result<(), RegistrationError> {
@@ -109,6 +110,24 @@ impl Registry {
             label,
             callback: Rc::new(callback),
         });
+        Ok(())
+    }
+    /// Adds a command of the palette (contract 46). Its id and title must not be empty or
+    /// only white space, and its id must differ from every registered command and from the
+    /// four shell commands (`SHELL_COMMANDS`). The palette lists registered commands in this
+    /// order, before the shell's. Register only commands that work (`ux.md` 2.1.2).
+    pub fn add_command(&mut self, command: Command) -> Result<(), RegistrationError> {
+        if command.id.trim().is_empty() || command.title.trim().is_empty() {
+            return Err(RegistrationError::EmptyName);
+        }
+        if SHELL_COMMANDS
+            .iter()
+            .any(|(id, _, _)| *id == command.id.as_ref())
+            || self.commands.iter().any(|c| c.id == command.id)
+        {
+            return Err(RegistrationError::DuplicateId(command.id));
+        }
+        self.commands.push(command);
         Ok(())
     }
 }

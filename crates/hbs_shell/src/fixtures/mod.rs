@@ -6,3 +6,11 @@
 //! folder may name them (`tools\README.md`, "Fixture paths"); product code and the
 //! in-source test modules do not. Every expected value here is written by hand from the
 //! rules of the plan, never produced by the code under test.
+
+mod keys;
+mod palette;
+mod strings;
+
+pub use keys::{Evidence, expected_keymap};
+pub use palette::{PaletteCase, palette_cases};
+pub use strings::{ShellStrings, UnsavedConfirm, expected_strings, expected_unsaved_confirm};

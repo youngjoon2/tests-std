@@ -1,6 +1,7 @@
 //! Windowless test means for the shell, over the public API only (S1-CG plan 4.3): a
 //! harness that opens one shell window, a focusable test view for panels and document
-//! tabs, an event recorder and a reader for a table of a specification document.
+//! tabs, an event recorder, a slot and a command that call the shell from a deferred
+//! callback, and a reader for a table of a specification document.
 //!
 //! Nothing here opens a native window or synthesizes OS input: the gpui test platform
 //! carries every event.
@@ -14,9 +15,11 @@ mod tests;
 use gpui::{
     App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Keystroke,
     Pixels, PlatformInput, SharedString, Size, Subscription, TestAppContext, VisualTestContext,
-    Window, div, prelude::*, px, size,
+    WeakEntity, Window, div, prelude::*, px, size,
 };
-use hbs_shell::{LayoutState, PreparedLayout, Rect, Registry, Shell, ShellFrame, install_keymap};
+use hbs_shell::{
+    Command, LayoutState, PreparedLayout, Rect, Registry, Shell, ShellFrame, install_keymap,
+};
 use hbs_ui::{
     UiAppearance, UiStyle, focus_handle, install_text_input_keymap, metrics::FontSize,
     theme::ThemeMode,
@@ -219,6 +222,48 @@ impl<E> Recorder<E> {
     pub fn take(&self) -> Vec<E> {
         std::mem::take(&mut *self.events.borrow_mut())
     }
+}
+
+/// The shell's handle for callbacks that are registered before the shell exists: a menu
+/// callback, a command's run. Fill it with [`ShellSlot::fill`] once the harness is built.
+#[derive(Clone, Default)]
+pub struct ShellSlot(Rc<RefCell<Option<WeakEntity<Shell>>>>);
+
+impl ShellSlot {
+    pub fn fill(&self, harness: &ShellHarness) {
+        *self.0.borrow_mut() = Some(harness.shell.downgrade());
+    }
+
+    /// Updates the shell. Meant for deferred callbacks: called inside the shell's own update
+    /// it panics, as gpui does for an entity that is being updated. It panics too when the
+    /// slot was not filled or the shell is gone.
+    pub fn update<R>(
+        &self,
+        cx: &mut App,
+        update: impl FnOnce(&mut Shell, &mut Context<Shell>) -> R,
+    ) -> R {
+        let shell = self
+            .0
+            .borrow()
+            .clone()
+            .expect("the slot is filled after the harness is built");
+        shell.update(cx, update).expect("the shell is alive")
+    }
+}
+
+/// A command that calls a method of the shell when it runs (S1-CG plan 4.3): `act` gets the
+/// shell, the window and the shell's context. The shell runs a command after its own update
+/// has ended, so this works only while that holds.
+pub fn shell_command(
+    id: &'static str,
+    title: &'static str,
+    slot: &ShellSlot,
+    act: impl Fn(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
+) -> Command {
+    let slot = slot.clone();
+    Command::new(id, title, move |_, window, cx| {
+        slot.update(cx, |shell, cx| act(shell, window, cx))
+    })
 }
 
 /// A focusable view for registered panels and document tabs: a box that tracks its own

@@ -2,19 +2,50 @@
 // e8bc16acee5ae1937600d571d441c4b5d7b0d288,
 // crates/gpui/examples/on_window_close_quit.rs (Apache-2.0). See ../NOTICE.md.
 use gpui::{App, KeyBinding, actions};
-actions!(hbs_shell, [NextRegion, PreviousRegion, OpenMenu]);
+actions!(
+    hbs_shell,
+    [
+        NextRegion,
+        PreviousRegion,
+        OpenMenu,
+        TogglePalette,
+        SaveTab,
+        CloseTab,
+        NextTab,
+        PreviousTab
+    ]
+);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShellAction {
     NextRegion,
     PreviousRegion,
     OpenMenu,
+    /// Shows the command palette, or closes it when it is shown (contract 46).
+    TogglePalette,
+    /// Asks the registrant of the active document tab to save it (contract 46).
+    SaveTab,
+    /// Asks to close the active document tab (contract 46).
+    CloseTab,
+    /// Activates the entry after the active one in the center strip (contract 46).
+    NextTab,
+    /// Activates the entry before the active one in the center strip (contract 46).
+    PreviousTab,
 }
 /// All shell bindings, fixed in code. Unmodified reserved keys have no action.
-pub const KEYMAP: [(&str, ShellAction); 3] = [
+/// Contract 4 gave the first three. Contract 46 adds the seven after them, each a row of
+/// the reference's tables 9.9 and 10.7 (`ux.md` 7.1). Adding a key is a contract change.
+pub const KEYMAP: [(&str, ShellAction); 10] = [
     ("ctrl-alt-right", ShellAction::NextRegion),
     ("ctrl-alt-left", ShellAction::PreviousRegion),
     ("ctrl-alt-m", ShellAction::OpenMenu),
+    ("ctrl-shift-p", ShellAction::TogglePalette),
+    ("f1", ShellAction::TogglePalette),
+    ("ctrl-s", ShellAction::SaveTab),
+    ("ctrl-w", ShellAction::CloseTab),
+    ("ctrl-f4", ShellAction::CloseTab),
+    ("ctrl-pagedown", ShellAction::NextTab),
+    ("ctrl-pageup", ShellAction::PreviousTab),
 ];
 pub const RESERVED_KEYS: [&str; 5] = ["f5", "f6", "f9", "f10", "f11"];
 /// Register before hbs_ui::install_text_input_keymap. Every shell binding must
@@ -24,5 +55,10 @@ pub fn install_keymap(cx: &mut App) {
         ShellAction::NextRegion => KeyBinding::new(key, NextRegion, Some("Shell")),
         ShellAction::PreviousRegion => KeyBinding::new(key, PreviousRegion, Some("Shell")),
         ShellAction::OpenMenu => KeyBinding::new(key, OpenMenu, Some("Shell")),
+        ShellAction::TogglePalette => KeyBinding::new(key, TogglePalette, Some("Shell")),
+        ShellAction::SaveTab => KeyBinding::new(key, SaveTab, Some("Shell")),
+        ShellAction::CloseTab => KeyBinding::new(key, CloseTab, Some("Shell")),
+        ShellAction::NextTab => KeyBinding::new(key, NextTab, Some("Shell")),
+        ShellAction::PreviousTab => KeyBinding::new(key, PreviousTab, Some("Shell")),
     }));
 }
