@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-21 | main@0acdb2d (origin과 같음) | 2단계: G 물결 2 끝, 첫 실행 가능한 앱(S2-G7) 병합. 지금 S2-C3 행 j0~j3(n3)
+updated: 2026-11-21 | main@0acdb2d (origin과 같음) | 2단계: S2-C3 아홉 행 끝, 별도 검토 중. main과 합칠 때 충돌 셋을 S2-C3m(n1)이 푼다
 
 **지금.** 소유자가 절차를 가볍게 하고 3단계까지 먼저 완성하기로 정했다(ADR 0026). 1단계가 끝났다(f75f328). 2단계(언어 전체와 첫 실행 가능한 앱): **첫 실행 가능한 앱이 병합되었다**(S2-G7, 0acdb2d): 폴더 열기, 탐색, 문서 탭과 편집·저장, 디스크에서 바뀐 파일의 물음, 창 닫기, 세션 복원, 파일 찾기, 설정 창. 띄우는 것은 소유자다(`D:\hbstudio`에서 `.\ops\env.ps1` 뒤 `.\tools\cargo.ps1 run -p hbstudio --release`). 화면 확인표 1차는 2단계 끝에 낸다. N 차선은 물결 3a까지 병합되었고 계약 3부(S2-C3)의 마지막 행들이 돈다. 소유자가 지금 할 일은 없다.
 
@@ -58,7 +58,7 @@ updated: 2026-11-21 | main@0acdb2d (origin과 같음) | 2단계: G 물결 2 끝,
 | S2-G2 | G 물결 1: `hbs_view_source` 1부(원문 뷰의 본문, 바이트 시험) | G | merged(1614c26) | 판정은 `S2-CG\decisions.md` 15절 |
 | S2-C2 | N 계약 2부: 행 d1~g(계약 23, 24, 29b·c, 26, 30). 타입 다섯 | N | merged(e667866, 별도 검토 수정 필요 → 수정 회차 33dbc98, main과 합친 트리에서) | 판정은 `S2-C\decisions.md` 23~26절 |
 | S2-C2f | 수정: S2-C2 병합 뒤 `hbs_workspace`의 `TomlError::Syntax` 패턴 | G | merged(c21bde4), 전체 gate PASS | 판정은 `S2-C\decisions.md` 26절 |
-| S2-C3 | N 계약 3부: 행 h1(3a) → h2+29c → i1+i2 → i3 → j0 → j1 → j2 → j3 | N, n3 | 행 h1 merged(3a). h2·29c, i1·i2, i3 커밋. j1 첫 실행이 계약 물음 셋에 막혀(채널 없는 역할 등) 결정 34절로 답하고 새 행 j0부터 다시 running | 끝에 별도 검토. 판정은 `S2-C\decisions.md` 29, 31, 34절 |
+| S2-C3 | N 계약 3부: 행 h1(3a) → h2+29c → i1+i2 → i3 → j0 → j1 → j2 → j3 | N, n3 | 행 모두 커밋(머리 9af6608), 별도 검토 running. main과 합친 트리는 S2-C3m(n1) | 판정은 `S2-C\decisions.md` 29, 31, 34, 38절 |
 | S2-N6, S2-N7 | 물결 2a: `hbs_catalog`, `hbs_bench` | N | merged(4fd511a, 281bbf5) | 판정은 `S2-C\decisions.md` 27, 28절 |
 | S2-C4 | 계약 변경: 조각과 적재 문제의 파일 바이트, `debugger@1`의 `reset`, 앱 자리, 범위 패치의 규칙, `group_command`의 문서와 `Param`, 열거 낱말 우선 | N | merged(42c3c4e, 첫 실행 gate FAIL → 범위 넓힘 → 마무리 f0574a8) | 판정은 `S2-C\decisions.md` 30절 |
 | S2-N8 | 물결 2b: `hbs_files`(사슬, 발견과 적재, 범위 패치, 이미지, import) | N | merged(c6f5515) | 판정은 `S2-C\decisions.md` 32절 |
