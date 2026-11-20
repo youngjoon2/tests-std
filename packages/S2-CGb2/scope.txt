@@ -1,5 +1,5 @@
 # S2-CGb2 stage-2 G contract 27 row a2: hbs_workspace part-1b surface
-base BASE
+base c21bde48707f8899688d04d2097ad4126e114d63
 path crates/hbs_workspace/src/**
 path crates/hbs_workspace/tests/**
 path docs/interfaces/hbs_workspace.md
