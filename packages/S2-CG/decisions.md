@@ -38,3 +38,22 @@ Nothing blocks. The trust wording (OD-39 with N OD-4) is recorded by ADR 0028 an
 
 - S2-CGa (edges `serde`, `serde_json` of `hbs_shell` in `Cargo.lock`) runs beside S2-C1 (at most the `hbs_files` entry, row c). The two lock edits touch different package entries, far apart in the file. Each is merged at its reported commit with `--no-ff`; if git reports a conflict in `Cargo.lock`, the lead aborts the merge and the second package re-cuts its lock row on the new main (lead.md 10). The full gate after each merge runs `--locked`.
 - The other lock-editing rows keep the plan's order (10.1): S2-CGb row a after S2-CGa, S2-CGc row c1 after both.
+
+## 8. S2-CGa intake: answers to the report's requests (2026-11-21)
+
+S2-CGa (rows 0 `9ff62fd`, 1 `dbde81f`, 2 `70ef201`) is accepted and merged as it is. Its requests:
+
+- **OD-46: (b).** Row 1 measured `Tree::set_rows` with 50 000 rows at 22.4 to 27.3 ms (test profile, gpui test platform). That is about 22 times the 1 ms of PF-3, and an optimized build is not expected to close that gap. So the kit tree takes a row source that it asks for the visible rows only, as the editor does with its source. This is kit contract work and goes to the contract package **S2-CGa2**, before S2-G1 and S2-G5.
+- **Syntax colours (row 1 request 1).** The six syntax tokens, their rows in `ux.md` 9 and the values with line numbers in the reference (§2.2, from the same `one.json` and the same pinned commit as the other rows) come in one commit, as `ux.md` 9 requires. That commit belongs to **S2-CGa2**, which may edit those two documents for this purpose only.
+- **The stub text pinned outside S2-G1's scope (row 2 request 1).** Accepted as a defect of the contract: a wave package must be able to remove `EditorError::NotInThisStage` without touching `tests/fixture/**`, `src/fixtures/**` or `docs/**`. **S2-CGa2** removes the pin.
+- **`version` and `tools/policy/wire-keys.txt` (row 2 request 2).** No policy change. The scan keeps wire key names in `hbs_wire`; layout text and UI state read their members through serde derives, so product code holds no such literal, and hand-written texts that contain the name live in fixture data files, which the scan does not read. S2-CGb row a does the same for the UI state text.
+- **Readings.** Row 1's four readings (the trigger set's name characters are the kit's word characters; an empty menu is refused; next and previous menu items wrap; the quick-fix menu closes on a typed character) and row 2's nine readings (`hbs_shell.md` 48.19) are accepted. The plan differences listed by row 1 (1 to 11) and row 2 (1 to 8) are accepted.
+- **Gallery titles `장식` and `완성 메뉴` (row 0 request 1)** are accepted.
+- **`tests/support/tests.rs` source line (row 0 request 4)** goes to S2-CGa2: if the file adapts gpui example code it gets its own source line like the other test files; if not, the report says so.
+- **Text for `ux.md`** (row 1 request 3, row 2 request 4) and **`interfaces.md` 4.4** (row 2 request 5) go to the document package S2-D2, with the items of section 6. The owner screen checklist of the stage end takes row 2's items (finder rows, close-window question, the real window's close button and system close).
+- **Ledger.** `dependencies.md` rows for `serde` and `serde_json` name `hbs_shell` as a user (lead, with the merge).
+
+## 9. Package ids of the later contract rows, and where stub tests live (2026-11-21)
+
+- Ids: S2-CGb row a = **S2-CGb1**, row a2 = **S2-CGb2**, row b = **S2-CGb3**; S2-CGc row c1 = **S2-CGc1**, row c2 = **S2-CGc2**. Each is its own package on a main that holds the one before (10.1), merged at its reported commit.
+- **Stub tests.** A test that sees a stage stub (`NotInThisStage`, its text, or a stub's "nothing changes") lives only in the test folder of the wave package that removes that stub (10.2 scope globs), never in `tests/surface/**`, `tests/fixture/**`, `src/fixtures/**` or a document's fixture list. This replaces the sentence of 4.6 and 5.5 that puts stub tests in `tests\surface\`: a wave package cannot edit those paths (S2-CGa row 2 request 1, section 8).
