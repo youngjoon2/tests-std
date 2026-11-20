@@ -1,6 +1,6 @@
-//! The real parts of the skeleton: the one place a target becomes a source and a clock name,
-//! the text form of a call serial, the spellings of the unknown causes, and the plain boundary
-//! types (their public fields and listed traits).
+//! The small total functions of the boundary: the one place a target becomes a source and a
+//! clock name, the text form of a call serial, the spellings of the unknown causes, and the plain
+//! boundary types (their public fields and listed traits).
 
 use hbs_engine::{
     CallCause, CallKind, CallParts, CallReply, CallSerial, ExchangeOutcome, Input, Observed,

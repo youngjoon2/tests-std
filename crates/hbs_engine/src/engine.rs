@@ -7,7 +7,9 @@ use hbs_catalog::Registry;
 use hbs_plan::RunnablePlan;
 use hbs_schema::Name;
 
+use crate::fit;
 use crate::port::{Effect, Input};
+use crate::run::{Context, Run};
 use crate::target::RunConfig;
 
 /// Why the engine did not take a plan or an input.
@@ -24,8 +26,6 @@ pub enum EngineError {
     UnexpectedInput { detail: String },
     /// The engine already finished the run.
     AlreadyFinished,
-    /// Stage stub: the body is not written in this stage.
-    NotInThisStage,
 }
 
 /// One run of one runnable plan.
@@ -39,34 +39,44 @@ pub enum EngineError {
 /// ```
 #[derive(Debug)]
 pub struct Engine {
-    finished: bool,
+    context: Context,
+    run: Run,
 }
 
 impl Engine {
     /// An engine for this plan, these declarations and this configuration (description document,
     /// section 3: roles, types, the safe state, the members and the argument names of every node
     /// against the declarations). The guard reads the registry and the profile for every call.
-    ///
-    /// The skeleton builds nothing: it answers with the stage error.
     pub fn new(
-        _plan: RunnablePlan,
-        _registry: Arc<Registry>,
-        _dut: Arc<DutProfile>,
-        _config: RunConfig,
+        plan: RunnablePlan,
+        registry: Arc<Registry>,
+        dut: Arc<DutProfile>,
+        config: RunConfig,
     ) -> Result<Engine, EngineError> {
-        Err(EngineError::NotInThisStage)
+        let program = fit::fit(plan.plan(), &registry, &dut)?;
+        Ok(Engine {
+            context: Context {
+                program,
+                registry,
+                dut,
+                config,
+            },
+            run: Run::new(),
+        })
     }
 
     /// Takes one input and answers with the effects the host performs next, in order (sections 4
-    /// and 5). An error leaves the engine as it was.
-    ///
-    /// The skeleton answers with the stage error.
-    pub fn handle(&mut self, _input: Input) -> Result<Vec<Effect>, EngineError> {
-        Err(EngineError::NotInThisStage)
+    /// and 5). An error leaves the engine as it was: the input is taken on a copy of the run,
+    /// which replaces the run only when the input was taken.
+    pub fn handle(&mut self, input: Input) -> Result<Vec<Effect>, EngineError> {
+        let mut next = self.run.clone();
+        let effects = next.handle(&self.context, input)?;
+        self.run = next;
+        Ok(effects)
     }
 
     /// Whether the engine gave [`Effect::Finished`].
     pub fn is_finished(&self) -> bool {
-        self.finished
+        self.run.is_finished()
     }
 }
