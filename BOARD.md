@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-21 | main@c6f5515 (origin과 같음) | 2단계: 물결 2b(S2-N8) 병합. 지금 S2-N9a(n1), S2-N10(n2), S2-C3 행 i1~j3(n3), S2-G3b(g1)
+updated: 2026-11-21 | main@1e94772 (origin과 같음) | 2단계: 물결 2b(S2-N8)와 3a의 `hbs_sim`(S2-N10) 병합. 지금 S2-N9a(n1), S2-C3 행 i1~j3(n3), S2-G3b(g1)
 
 **지금.** 소유자가 절차를 가볍게 하고 3단계까지 먼저 완성하기로 정했다(ADR 0026). 1단계가 끝났다(f75f328). 2단계(언어 전체와 첫 실행 가능한 앱): N 차선은 계약 1부·2부·3a, 계약 변경 S2-C4, 물결 1, 2a, 2b가 병합되었다. 지금 물결 3a(`hbs_plan` 1부, `hbs_sim`)와 계약 3부의 나머지 행이 돈다. G 차선은 S2-G3b(작업공간 1부 b)가 돈다. 그다음 탐색·설정 창(S2-G5, S2-G6), 첫 실행 가능한 앱(S2-G7). 소유자가 할 일은 없다.
 
@@ -64,7 +64,7 @@ updated: 2026-11-21 | main@c6f5515 (origin과 같음) | 2단계: 물결 2b(S2-N8
 | S2-N8 | 물결 2b: `hbs_files`(사슬, 발견과 적재, 범위 패치, 이미지, import) | N | merged(c6f5515) | 판정은 `S2-C\decisions.md` 32절 |
 | S2-G3b | G 물결 2: `hbs_workspace` 1부 b의 본문과 계약 변경(앱 자리, 앱 폴더 만들기, 설정 쓰기의 둘째 원인) | G, g1 | running, base c6f5515 | 그다음 S2-G5, S2-G6 |
 | S2-N9a | 물결 3a: `hbs_plan` 1부(결합) | N, n1 | running, base c6f5515 | 그다음 S2-N9b |
-| S2-N10 | 물결 3a: `hbs_sim`(계약 24의 쌍둥이 해석기와 모델 효과) | N, n2 | running, base 42c3c4e | 그다음 S2-N14, S2-N15 |
+| S2-N10 | 물결 3a: `hbs_sim`(계약 24의 쌍둥이 해석기와 모델 효과) | N | merged(1e94772) | 판정은 `S2-C\decisions.md` 33절. 그다음 S2-N14, S2-N15(3b 뒤) |
 | S2-N4a | 물결 1a: `hbs_script` 1부(문법 전체의 해석, 표지 없앰) | N | merged(54acab9) | 판정은 `S2-C\decisions.md` 16절 |
 | S2-N4b | 물결 1b: `hbs_script` 2부(소유, 편집, 빠른 수정, 표준 표기) | N | merged(037a3bb) | 판정은 `S2-C\decisions.md` 19절 |
 | S2-N5 | 물결 1c: `hbs fmt` | N | merged(2aa0684, 검토 수정 회차 포함) | 판정은 `S2-C\decisions.md` 21, 22절 |
