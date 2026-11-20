@@ -353,9 +353,12 @@ impl Writes {
 pub(crate) struct Writer {
     state: Mutex<Writes>,
     ready: Condvar,
+    /// The pipe the frames go to, named in refusals and write failures:
+    /// "stdin" of a launched child, "stdout" of the served side.
+    stream: &'static str,
 }
 impl Writer {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(stream: &'static str) -> Self {
         Self {
             state: Mutex::new(Writes {
                 urgent: VecDeque::new(),
@@ -363,6 +366,7 @@ impl Writer {
                 closed: false,
             }),
             ready: Condvar::new(),
+            stream,
         }
     }
     pub(crate) fn push(&self, bytes: Vec<u8>, lane: Lane) -> Result<Receipt, Error> {
@@ -371,7 +375,7 @@ impl Writer {
             return Err(Error::new(
                 ErrorKind::Closed,
                 "queue write",
-                "output closed",
+                format!("{} closed", self.stream),
             ));
         }
         let (queue, room, detail) = match lane {
@@ -426,7 +430,7 @@ impl Writer {
             let result = out
                 .write_all(&item.bytes)
                 .and_then(|()| out.flush())
-                .map_err(|e| Error::new(ErrorKind::Write, "write", e).bytes(&item.bytes));
+                .map_err(|e| Error::new(ErrorKind::Write, self.stream, e).bytes(&item.bytes));
             if let Err(error) = &result {
                 core.end(EndReason::Fault(error.clone()));
                 core.event(Event::Fault(error.clone()));
@@ -440,7 +444,7 @@ impl Writer {
             let _ = item.ack.send(result);
         }
         if let Err(error) = out.finish() {
-            let error = Error::new(ErrorKind::Write, "close output", error);
+            let error = Error::new(ErrorKind::Write, &format!("close {}", self.stream), error);
             core.end(EndReason::Fault(error.clone()));
             core.event(Event::Fault(error));
         }
@@ -660,7 +664,7 @@ pub(crate) fn start(
     } = spec.spawn()?;
     let pid = child.id();
     let (events, receive) = queue::channel();
-    let writer = Arc::new(Writer::new());
+    let writer = Arc::new(Writer::new("stdin"));
     let core = Arc::new(Core::new(events, Arc::downgrade(&writer), intake));
     // Close the writer even when any subsequent worker cannot be created.
     // Otherwise its Condvar waiter would retain itself forever on setup failure.
@@ -784,9 +788,72 @@ mod tests {
         std::iter::from_fn(|| writes.pop().map(|item| item.bytes)).collect()
     }
 
+    /// An output whose writes fail, or (`writes`) whose close fails.
+    struct Broken {
+        writes: bool,
+    }
+    impl Write for Broken {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            if self.writes {
+                Ok(bytes.len())
+            } else {
+                Err(std::io::Error::other("broken pipe"))
+            }
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    impl Sink for Broken {
+        fn finish(self) -> std::io::Result<()> {
+            if self.writes {
+                Err(std::io::Error::other("close failed"))
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    #[test]
+    fn a_writer_names_its_pipe_in_refusals_and_failures() {
+        // Contract 10 kept "stdin" for a child's input; the served side's
+        // output is "stdout". A writer that loses the name reports "write".
+        for stream in ["stdin", "stdout"] {
+            let (events, _receive) = queue::channel();
+            let core = Core::new(events, Weak::new(), None);
+            let writer = Writer::new(stream);
+            let receipt = writer.push(b"frame\n".to_vec(), Lane::Normal).unwrap();
+            writer.run(Broken { writes: false }, &core);
+            let failed = futures::executor::block_on(receipt).unwrap_err();
+            assert_eq!(
+                (failed.kind, failed.operation.as_str()),
+                (ErrorKind::Write, stream)
+            );
+            assert_eq!(failed.excerpt, b"frame\n");
+            assert_eq!(core.end_reason(), Some(EndReason::Fault(failed)));
+            let closed = writer.push(b"x".to_vec(), Lane::Normal).err().unwrap();
+            assert_eq!(closed.kind, ErrorKind::Closed);
+            assert_eq!(closed.detail, format!("{stream} closed"));
+
+            // A close that fails after the accepted frames were written.
+            let (events, _receive) = queue::channel();
+            let core = Core::new(events, Weak::new(), None);
+            let writer = Writer::new(stream);
+            let receipt = writer.push(b"frame\n".to_vec(), Lane::Normal).unwrap();
+            writer.close(false);
+            writer.run(Broken { writes: true }, &core);
+            futures::executor::block_on(receipt).unwrap();
+            let Some(EndReason::Fault(error)) = core.end_reason() else {
+                panic!("expected the close failure as the end reason")
+            };
+            assert_eq!(error.kind, ErrorKind::Write);
+            assert_eq!(error.operation, format!("close {stream}"));
+        }
+    }
+
     #[test]
     fn urgent_frames_are_taken_first_and_each_lane_keeps_its_order() {
-        let writer = Writer::new();
+        let writer = Writer::new("stdin");
         for frame in [b"n1", b"n2"] {
             writer.push(frame.to_vec(), Lane::Normal).unwrap();
         }
@@ -805,7 +872,7 @@ mod tests {
     #[test]
     fn a_full_send_queue_still_admits_one_urgent_frame() {
         // ST-3: sixteen normal frames, then the urgent lane's own slot.
-        let writer = Writer::new();
+        let writer = Writer::new("stdin");
         for _ in 0..crate::EVENT_CAPACITY {
             writer.push(b"n".to_vec(), Lane::Normal).unwrap();
         }

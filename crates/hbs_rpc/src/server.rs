@@ -11,8 +11,9 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-/// Set once this process's stdio is taken by a server. Never cleared: the
-/// process has one stdin and one stdout.
+/// Set once a call takes this process's stdio for a server: the process has
+/// one stdin and one stdout. Cleared only by a call that failed before its
+/// stdin reader started, so that a later call may try again.
 static SERVING: AtomicBool = AtomicBool::new(false);
 
 /// This process's stdio as the served end of one connection. Not `Clone`.
@@ -59,7 +60,7 @@ fn start(policy: DevicePolicy) -> Result<(Server, Events), Refused> {
     };
     platform::check_served_stdio().map_err(refused)?;
     let (events, receive) = queue::channel();
-    let writer = Arc::new(Writer::new());
+    let writer = Arc::new(Writer::new("stdout"));
     // No writer in the core: the end of the input (EOF, a read fault, a full
     // receive queue) leaves the output open for the answers still to come.
     let core = Arc::new(Core::new(events, Weak::new(), Some(policy)));

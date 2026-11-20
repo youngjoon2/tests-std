@@ -130,6 +130,21 @@ impl Job {
     fn terminate_and_wait(&self) -> Result<(), Error> {
         self.drain_members(|room| self.list(room))
     }
+    /// End every member of the owned tree and wait for each one ended (see
+    /// `drain`). `list` asks the member list; the tests inject answers there.
+    /// Once a drain completed, later calls complete at once.
+    fn drain_members(
+        &self,
+        list: impl FnMut(usize) -> Result<Listing, Error>,
+    ) -> Result<(), Error> {
+        let mut finished = crate::queue::lock(&self.finished);
+        if *finished {
+            return Ok(());
+        }
+        drain(&mut Owned { job: self, list })?;
+        *finished = true;
+        Ok(())
+    }
     /// The member list, asked with room for `room` identifiers (at least 1).
     fn list(&self, room: usize) -> Result<Listing, Error> {
         let mut buffer = vec![0_usize; LIST_HEADER + room.max(1)];
@@ -157,75 +172,6 @@ impl Job {
         };
         listing(query, assigned, listed, &buffer[LIST_HEADER..])
     }
-    /// End every member of the owned tree and wait for each one ended.
-    ///
-    /// Each round asks for the whole member list (asking again with more
-    /// room before anything is ended when the list was partial) and pins
-    /// every listed member it has not seen end, before it ends any: ending
-    /// one member can end others (one may hold the last handle of a nested
-    /// job that kills on close), and a member that ended that way leaves the
-    /// list before Windows has closed its handles (package S1-F1). Then it ends
-    /// the pinned members through their handles and waits on each. Only a
-    /// successful (0 counted, 0 listed) answer completes the drain. A round
-    /// with nothing to pin (members counted but not listed, or listed members
-    /// all seen ended) is `Changing`: a scheduling opportunity, then the list
-    /// again. The handles of members seen ended stay open until the drain
-    /// returns, so a listed identifier equal to one of them names that same
-    /// process. No timer, notification, process-name search or message retry.
-    /// Contracts: Microsoft JOBOBJECT_BASIC_PROCESS_ID_LIST, IsProcessInJob,
-    /// TerminateProcess (asynchronous; wait on the process handle), ExitProcess
-    /// (handles are closed before the process is signaled).
-    fn drain_members(
-        &self,
-        mut list: impl FnMut(usize) -> Result<Listing, Error>,
-    ) -> Result<(), Error> {
-        let mut finished = crate::queue::lock(&self.finished);
-        if *finished {
-            return Ok(());
-        }
-        let mut ended: Vec<(u32, OwnedHandle)> = Vec::new();
-        let mut room = 1;
-        loop {
-            let listing = list(room)?;
-            if listing.ids.len() < listing.assigned && room < listing.assigned {
-                room = listing.assigned;
-                continue;
-            }
-            if listing.assigned == 0 && listing.ids.is_empty() {
-                *finished = true;
-                return Ok(());
-            }
-            let mut pinned = Vec::new();
-            for pid in listing.ids {
-                if ended.iter().any(|(seen, _)| *seen == pid) {
-                    continue;
-                }
-                if let Some(process) = self.pin(pid)? {
-                    pinned.push((pid, process));
-                }
-            }
-            if pinned.is_empty() {
-                // An active cleanup race, not an idle/periodic poll. Yield a
-                // scheduling opportunity to kernel teardown; no duration,
-                // deadline, sleep or notification wait.
-                std::thread::yield_now();
-                continue;
-            }
-            for (_, process) in &pinned {
-                end_process(process)?;
-            }
-            for (pid, process) in pinned {
-                // SAFETY: the pinned handle is open for the call.
-                if unsafe { WaitForSingleObject(raw(&process), INFINITE) } != WAIT_OBJECT_0 {
-                    return Err(os(
-                        "wait for owned process",
-                        std::io::Error::last_os_error(),
-                    ));
-                }
-                ended.push((pid, process));
-            }
-        }
-    }
     /// A handle to the listed process `pid` while it is a member of this job.
     /// None when the member is gone (it exited between the list and the open)
     /// or the identifier now names a process outside the job (recycled).
@@ -247,6 +193,120 @@ impl Job {
                 .map_err(|e| os("check owned process", e))?;
             // The queried PID was recycled. Never terminate or wait on it.
             Ok(member.as_bool().then_some(process))
+        }
+    }
+}
+
+/// The calls a drain makes on the members of one job: Windows calls on the
+/// owned job (`Owned`), or a test's model of a tree.
+trait Members {
+    /// A member pinned through a handle of its own. While it is held, the
+    /// member's identifier names that process and no other.
+    type Pinned;
+    /// The member list, asked with room for `room` identifiers.
+    fn list(&mut self, room: usize) -> Result<Listing, Error>;
+    /// The listed member `pid`, or None when it is gone or the identifier
+    /// now names a process outside the job.
+    fn pin(&mut self, pid: u32) -> Result<Option<Self::Pinned>, Error>;
+    /// Ask the pinned member to end.
+    fn end(&mut self, member: &Self::Pinned) -> Result<(), Error>;
+    /// Return once the pinned member has ended (its process is signaled).
+    fn wait(&mut self, member: &Self::Pinned) -> Result<(), Error>;
+}
+
+/// The members of an owned job through Windows, with the member list asked
+/// by `list`.
+struct Owned<'a, L> {
+    job: &'a Job,
+    list: L,
+}
+impl<L: FnMut(usize) -> Result<Listing, Error>> Members for Owned<'_, L> {
+    type Pinned = OwnedHandle;
+    fn list(&mut self, room: usize) -> Result<Listing, Error> {
+        (self.list)(room)
+    }
+    fn pin(&mut self, pid: u32) -> Result<Option<OwnedHandle>, Error> {
+        self.job.pin(pid)
+    }
+    fn end(&mut self, member: &OwnedHandle) -> Result<(), Error> {
+        end_process(member)
+    }
+    fn wait(&mut self, member: &OwnedHandle) -> Result<(), Error> {
+        // SAFETY: the pinned handle is open for the call.
+        if unsafe { WaitForSingleObject(raw(member), INFINITE) } != WAIT_OBJECT_0 {
+            return Err(os(
+                "wait for owned process",
+                std::io::Error::last_os_error(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// End every member and wait for each one ended.
+///
+/// Each round asks for the whole member list. A list shorter than the count
+/// in less room than the count is partial: it is asked again with room for
+/// every counted member before anything is ended. A list shorter than the
+/// count in room enough for it is complete: the members counted but not
+/// listed are already ending by themselves, have no identifier to pin and
+/// cannot be waited for, so they count as ended (T020 and T026 saw such a
+/// list only after the member's exit was signaled; package S1-F1 saw it
+/// with the conhost.exe of a console program that had exited).
+///
+/// Then the round pins every listed member it has not seen end, before it
+/// ends any: ending one member can end others (one may hold the last handle
+/// of a nested job that kills on close), and a member that ended that way
+/// leaves the list before Windows has closed its handles (package S1-F1), so
+/// it must already be pinned to be waited for. It ends the pinned members
+/// through their handles and waits on each. The drain completes when every
+/// listed member is one it has seen end, an empty list included.
+///
+/// Memory follows the members alive at once, not the members ended (ST-3):
+/// the handle of a member seen ended is kept only while its identifier is
+/// in the latest list, where it names that same ended process, and closed
+/// once the identifier left the list; the next list has room for the count
+/// of the latest one. So a tree that keeps making members while it is
+/// drained holds no handle and no list room for the members already ended.
+///
+/// No timer, notification, scheduling wait, process-name search or message
+/// retry. Contracts: Microsoft JOBOBJECT_BASIC_PROCESS_ID_LIST,
+/// IsProcessInJob, TerminateProcess (asynchronous; wait on the process
+/// handle), ExitProcess (handles are closed before the process is signaled).
+fn drain<M: Members>(members: &mut M) -> Result<(), Error> {
+    let mut ended: Vec<(u32, M::Pinned)> = Vec::new();
+    let mut room = 1;
+    loop {
+        let listing = members.list(room)?;
+        if listing.ids.len() < listing.assigned && room < listing.assigned {
+            room = listing.assigned;
+            continue;
+        }
+        room = listing.assigned.max(1);
+        // An identifier no longer listed may be given to a new process once
+        // its handles are closed; a later list holding it names that one.
+        ended.retain(|(seen, _)| listing.ids.contains(seen));
+        let mut unseen = false;
+        let mut pinned = Vec::new();
+        for pid in listing.ids {
+            if ended.iter().any(|(seen, _)| *seen == pid) {
+                continue;
+            }
+            unseen = true;
+            // None: the member is gone, and the next list does not hold it.
+            if let Some(member) = members.pin(pid)? {
+                pinned.push((pid, member));
+            }
+        }
+        if !unseen {
+            return Ok(());
+        }
+        for (_, member) in &pinned {
+            members.end(member)?;
+        }
+        for (pid, member) in pinned {
+            members.wait(&member)?;
+            ended.push((pid, member));
         }
     }
 }
@@ -418,7 +478,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
     use hbs_testkit::{Limits, Role, supervise};
-    use std::time::Duration;
+    use std::{cell::Cell, collections::BTreeMap, rc::Rc, time::Duration};
     use windows::Win32::{
         Foundation::{DUPLICATE_SAME_ACCESS, DuplicateHandle},
         System::Threading::GetCurrentProcess,
@@ -474,39 +534,140 @@ mod tests {
     }
 
     #[test]
-    fn changing_membership_is_neither_an_error_nor_completion() -> Result<(), Error> {
-        if supervised(
-            "platform::implementation::tests::changing_membership_is_neither_an_error_nor_completion",
-        ) {
-            return Ok(());
-        }
-        // T020 AC21: inject the exact successful (assigned=1, returned=0)
-        // snapshot observed during natural exit, then drain a real owned member.
-        // Returning success early leaves the suspended process alive; returning
-        // the old "missing process identifier" error fails the test immediately.
+    fn a_list_shorter_than_its_count_in_room_enough_completes_the_drain() -> Result<(), Error> {
+        // T020 AC21 saw a successful answer that counts a member but lists
+        // none. In room for fewer than the count it is partial and asked
+        // again with room for all; in room enough it is complete, since the
+        // counted member has no identifier to pin (decision of package S1-3,
+        // as hbs_testkit). Neither an error nor a repeated question: a drain
+        // that waits for the count to reach 0 asks a third time, one that
+        // calls it an error fails here.
         let job = Job::new()?;
-        let child = TestChild::start();
-        child.join(&job)?;
-        let mut changing = 3;
+        let mut rooms = Vec::new();
         job.drain_members(|room| {
-            if changing > 0 {
-                changing -= 1;
-                listing(Ok(()), 1, 0, &[])
-            } else {
-                job.list(room)
+            rooms.push(room);
+            if rooms.len() > 2 {
+                return listing(Ok(()), 0, 0, &[]);
             }
+            listing(Ok(()), 2, 0, &[])
         })?;
-        assert_eq!(changing, 0);
-        assert!(child.signaled());
-        assert_eq!(
-            job.list(1)?,
-            Listing {
-                assigned: 0,
-                ids: Vec::new()
+        assert_eq!(rooms, [1, 2]);
+        // A completed drain completes again without asking anything.
+        job.drain_members(|_| panic!("a completed drain asked the list again"))
+    }
+
+    /// A model of a tree that keeps making members while it is drained: when
+    /// its last running member is ended, a new member starts, `births` times.
+    /// An ended member stays in the job until the next whole list has shown
+    /// it, as a member seen ended before the list drops it. Each pin counts
+    /// itself while it is held.
+    struct Churning {
+        /// The job's members in list order; `ending` are ended but listed.
+        members: Vec<u32>,
+        ending: Vec<u32>,
+        next: u32,
+        births: usize,
+        open: Rc<Cell<usize>>,
+        /// The identifiers of the latest list.
+        latest: Vec<u32>,
+        /// (room asked, members counted) of each list.
+        lists: Vec<(usize, usize)>,
+        /// (pins held, members in the latest list) at each pin.
+        pins: Vec<(usize, usize)>,
+        ends: BTreeMap<u32, usize>,
+        waits: BTreeMap<u32, usize>,
+    }
+    struct Pin {
+        pid: u32,
+        open: Rc<Cell<usize>>,
+    }
+    impl Drop for Pin {
+        fn drop(&mut self) {
+            self.open.set(self.open.get() - 1);
+        }
+    }
+    impl Members for Churning {
+        type Pinned = Pin;
+        fn list(&mut self, room: usize) -> Result<Listing, Error> {
+            let assigned = self.members.len();
+            let ids: Vec<u32> = self.members.iter().copied().take(room).collect();
+            self.lists.push((room, assigned));
+            if ids.len() == assigned {
+                let ending = std::mem::take(&mut self.ending);
+                self.members.retain(|pid| !ending.contains(pid));
             }
-        );
-        // Idempotent completion still needs no completion port or timer.
-        job.terminate_and_wait()
+            self.latest = ids.clone();
+            Ok(Listing { assigned, ids })
+        }
+        fn pin(&mut self, pid: u32) -> Result<Option<Pin>, Error> {
+            assert!(self.latest.contains(&pid), "pinned {pid}, not listed");
+            self.open.set(self.open.get() + 1);
+            self.pins.push((self.open.get(), self.latest.len()));
+            Ok(Some(Pin {
+                pid,
+                open: self.open.clone(),
+            }))
+        }
+        fn end(&mut self, member: &Pin) -> Result<(), Error> {
+            *self.ends.entry(member.pid).or_default() += 1;
+            if !self.ending.contains(&member.pid) {
+                self.ending.push(member.pid);
+            }
+            let running = self.members.iter().any(|pid| !self.ending.contains(pid));
+            if !running && self.births > 0 {
+                self.births -= 1;
+                self.members.push(self.next);
+                self.next += 1;
+            }
+            Ok(())
+        }
+        fn wait(&mut self, member: &Pin) -> Result<(), Error> {
+            assert!(self.ends.contains_key(&member.pid), "waited before ending");
+            *self.waits.entry(member.pid).or_default() += 1;
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_drain_holds_handles_and_list_room_for_the_listed_members_only() -> Result<(), Error> {
+        // F1 of package S1-3, ST-3: four members, then a tree that makes a
+        // new member each time its last one is ended, thirty times. A drain
+        // that keeps the handle of every member it ended holds 34 by the end;
+        // one whose list room only grows keeps asking with room for four
+        // while two are listed. A drain that closes the handle of an ended
+        // member still listed takes the same, ended process for a new member
+        // and ends it again.
+        let open = Rc::new(Cell::new(0));
+        let mut tree = Churning {
+            members: vec![1, 2, 3, 4],
+            ending: Vec::new(),
+            next: 5,
+            births: 30,
+            open: open.clone(),
+            latest: Vec::new(),
+            lists: Vec::new(),
+            pins: Vec::new(),
+            ends: BTreeMap::new(),
+            waits: BTreeMap::new(),
+        };
+        drain(&mut tree)?;
+        assert!(tree.members.is_empty() && tree.births == 0);
+        let once: BTreeMap<u32, usize> = (1..=34).map(|pid| (pid, 1)).collect();
+        assert_eq!(tree.ends, once);
+        assert_eq!(tree.waits, once);
+        // Every pin was within the members of the latest list.
+        for &(held, listed) in &tree.pins {
+            assert!(held <= listed, "{held} pins held, {listed} listed");
+        }
+        assert_eq!(tree.pins.iter().map(|&(held, _)| held).max(), Some(5));
+        // Every list had room for the count of the one before, no more.
+        assert_eq!(tree.lists[0].0, 1);
+        for pair in tree.lists.windows(2) {
+            assert!(pair[1].0 <= pair[0].1.max(1), "lists {pair:?}");
+        }
+        // The drain returned with no handle held.
+        assert_eq!(open.get(), 0);
+        Ok(())
     }
 
     #[test]
