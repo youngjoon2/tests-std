@@ -1,5 +1,5 @@
-//! Integration tests of the contract-14 skeleton: the plain data, the functions delivered
-//! working, the spelling tables, the product unit table, the fixtures and the stage stubs.
+//! Integration tests of contract 14: the plain data, exact decimals and quantities, the
+//! spelling tables, the product unit table and the fixtures.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -9,6 +9,8 @@ compile_error!(
     "the hbs_schema tests build their values with hbs_schema::fixtures: run cargo with --all-features"
 );
 
+#[cfg(feature = "fixtures")]
+mod arithmetic;
 #[cfg(feature = "fixtures")]
 mod decimal;
 #[cfg(feature = "fixtures")]

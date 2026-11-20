@@ -1,9 +1,9 @@
-//! `TextBuffer`: what a new buffer holds, and the stage stubs of the edit calls.
+//! `TextBuffer`: what a new buffer holds, the four edit calls moving it, and snapshots (4.5).
 
 use std::sync::Arc;
 
 use hbs_text::fixtures::document_lf;
-use hbs_text::{ByteRange, EditError, HISTORY_BYTES, HISTORY_LIMIT, Patch, TextBuffer};
+use hbs_text::{ByteRange, HISTORY_BYTES, HISTORY_LIMIT, Patch, TextBuffer};
 
 #[test]
 fn a_new_buffer_holds_its_document_with_its_ids_and_no_history() {
@@ -27,29 +27,57 @@ fn the_history_limits_are_the_contract_values() {
     assert_eq!(HISTORY_BYTES, 67_108_864);
 }
 
-/// The skeleton answers with the stage error and changes nothing. The implementation
-/// package replaces this test when it writes the edit calls.
+fn patch(start: usize, end: usize, text: &str) -> Patch {
+    Patch {
+        range: ByteRange { start, end },
+        text: text.to_owned(),
+    }
+}
+
+/// Each edit call moves the buffer: `apply` makes a step, `apply_merged` joins it, `undo`
+/// and `redo` go over it, and every move raises the revision.
 #[test]
-fn the_edit_calls_answer_with_the_stage_error_and_leave_the_buffer_as_it_was() {
-    let mut buffer = TextBuffer::new(document_lf("a\n"));
-    let before = buffer.snapshot();
-    let revision = buffer.revision();
-    let patch = Patch {
-        range: ByteRange { start: 0, end: 1 },
-        text: "b".to_owned(),
-    };
+fn the_edit_calls_move_the_buffer_and_raise_the_revision() {
+    let original = document_lf("a\n");
+    let mut buffer = TextBuffer::new(original.clone());
+    let first = buffer.revision();
+    let applied = buffer.apply(&[patch(0, 1, "b")]);
+    assert!(applied.as_ref().is_ok_and(|outcome| outcome.changed));
+    assert_eq!(buffer.snapshot().as_bytes(), b"b\n");
+    assert!(buffer.revision() > first);
     assert_eq!(
-        buffer.apply(std::slice::from_ref(&patch)),
-        Err(EditError::NotInThisStage)
+        applied.map(|outcome| outcome.revision),
+        Ok(buffer.revision())
     );
-    assert_eq!(
-        buffer.apply_merged(&[patch]),
-        Err(EditError::NotInThisStage)
-    );
-    assert_eq!(buffer.undo(), Err(EditError::NotInThisStage));
-    assert_eq!(buffer.redo(), Err(EditError::NotInThisStage));
-    assert!(Arc::ptr_eq(&buffer.snapshot(), &before));
-    assert_eq!(buffer.revision(), revision);
+    let merged = buffer.apply_merged(&[patch(1, 1, "c")]);
+    assert!(merged.is_ok_and(|outcome| outcome.changed));
+    assert_eq!(buffer.snapshot().as_bytes(), b"bc\n");
+    let before_undo = buffer.revision();
+    assert!(buffer.undo().is_ok_and(|outcome| outcome.changed));
+    assert_eq!(*buffer.snapshot(), original);
+    assert!(buffer.revision() > before_undo);
     assert!(!buffer.can_undo());
+    assert!(buffer.can_redo());
+    assert!(buffer.redo().is_ok_and(|outcome| outcome.changed));
+    assert_eq!(buffer.snapshot().as_bytes(), b"bc\n");
+    assert!(buffer.can_undo());
     assert!(!buffer.can_redo());
+}
+
+/// 4.5: a snapshot handed out does not change with what the buffer does later.
+#[test]
+fn a_snapshot_stays_as_it_was_after_later_edits() {
+    let mut buffer = TextBuffer::new(document_lf("a\nb\n"));
+    let kept = buffer.snapshot();
+    let copy = (*kept).clone();
+    assert!(
+        buffer
+            .apply(&[patch(0, 4, "x\n")])
+            .is_ok_and(|outcome| outcome.changed)
+    );
+    assert!(buffer.undo().is_ok());
+    assert!(buffer.redo().is_ok());
+    assert_eq!(*kept, copy);
+    assert_ne!(*buffer.snapshot(), copy);
+    assert!(!Arc::ptr_eq(&kept, &buffer.snapshot()));
 }

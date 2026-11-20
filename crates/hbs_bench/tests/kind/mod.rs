@@ -3,7 +3,7 @@
 use hbs_bench::BenchKind;
 
 /// Every kind with its name, written by hand from the description document.
-const KINDS: [(BenchKind, &str); 17] = [
+const KINDS: [(BenchKind, &str); 16] = [
     (BenchKind::KeyUnknown, "key-unknown"),
     (BenchKind::KeyMissing, "key-missing"),
     (BenchKind::ValueType, "value-type"),
@@ -20,7 +20,6 @@ const KINDS: [(BenchKind, &str); 17] = [
     (BenchKind::EffectMissing, "effect-missing"),
     (BenchKind::SimModelMissing, "sim-model-missing"),
     (BenchKind::NotSupportedYet, "not-supported-yet"),
-    (BenchKind::NotInThisStage, "not-in-this-stage"),
 ];
 
 #[test]
@@ -61,8 +60,7 @@ fn the_table_holds_every_kind() {
             | BenchKind::OperandNotAllowed
             | BenchKind::EffectMissing
             | BenchKind::SimModelMissing
-            | BenchKind::NotSupportedYet
-            | BenchKind::NotInThisStage => {}
+            | BenchKind::NotSupportedYet => {}
         }
     }
 }
@@ -73,9 +71,5 @@ fn the_subset_boundary_is_spelled_as_in_the_script_crate() {
     assert_eq!(
         BenchKind::NotSupportedYet.as_str(),
         hbs_script::ScriptKind::NotSupportedYet.as_str()
-    );
-    assert_eq!(
-        BenchKind::NotInThisStage.as_str(),
-        hbs_script::ScriptKind::NotInThisStage.as_str()
     );
 }

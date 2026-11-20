@@ -1,34 +1,75 @@
 //! `CatalogKind::as_str`: the fixed names of the findings, against a list written by hand
 //! from the description document (`docs/interfaces/hbs_catalog.md`, section 5.2), in the order of
-//! that table.
+//! that table, with the layer that table gives each kind.
 
 use hbs_catalog::CatalogKind;
+use hbs_schema::Layer;
 
-/// Every kind with its fixed name. `not-supported-yet` is the one name of the subset boundary
-/// (plan C-7); a failure that the DUT decoder or the planner also reports has their name.
-pub const NAMES: [(CatalogKind, &str); 21] = [
-    (CatalogKind::KeyUnknown, "key-unknown"),
-    (CatalogKind::KeyMissing, "key-missing"),
-    (CatalogKind::KeyConflict, "key-conflict"),
-    (CatalogKind::ValueType, "value-type"),
-    (CatalogKind::SchemaUnknown, "schema-unknown"),
-    (CatalogKind::NotSupportedYet, "not-supported-yet"),
-    (CatalogKind::DimensionMismatch, "dimension-mismatch"),
-    (CatalogKind::OperandNotAllowed, "operand-not-allowed"),
-    (CatalogKind::NameInvalid, "name-invalid"),
-    (CatalogKind::TypeIdInvalid, "type-id-invalid"),
-    (CatalogKind::ConditionInvalid, "condition-invalid"),
-    (CatalogKind::EffectUnknown, "effect-unknown"),
-    (CatalogKind::OriginUnknown, "origin-unknown"),
-    (CatalogKind::UnitMissing, "unit-missing"),
-    (CatalogKind::UnitUnknown, "unit-unknown"),
-    (CatalogKind::MemberDuplicate, "member-duplicate"),
-    (CatalogKind::MemberUnknown, "member-unknown"),
-    (CatalogKind::LimitKindUndeclared, "limit-kind-undeclared"),
-    (CatalogKind::FreshUnknown, "fresh-unknown"),
-    (CatalogKind::TwinNameUnknown, "twin-name-unknown"),
-    (CatalogKind::NotInThisStage, "not-in-this-stage"),
+/// Every kind with its fixed name and its layer. `not-supported-yet` is the one name of the
+/// subset boundary (plan C-7); a failure that the DUT decoder or the planner also reports has
+/// their name.
+pub const NAMES: [(CatalogKind, &str, Layer); 20] = [
+    (CatalogKind::KeyUnknown, "key-unknown", Layer::Structure),
+    (CatalogKind::KeyMissing, "key-missing", Layer::Structure),
+    (CatalogKind::KeyConflict, "key-conflict", Layer::Structure),
+    (CatalogKind::ValueType, "value-type", Layer::Structure),
+    (
+        CatalogKind::SchemaUnknown,
+        "schema-unknown",
+        Layer::Structure,
+    ),
+    (
+        CatalogKind::NotSupportedYet,
+        "not-supported-yet",
+        Layer::Structure,
+    ),
+    (
+        CatalogKind::DimensionMismatch,
+        "dimension-mismatch",
+        Layer::Structure,
+    ),
+    (
+        CatalogKind::OperandNotAllowed,
+        "operand-not-allowed",
+        Layer::Structure,
+    ),
+    (CatalogKind::NameInvalid, "name-invalid", Layer::Syntax),
+    (CatalogKind::TypeIdInvalid, "type-id-invalid", Layer::Syntax),
+    (
+        CatalogKind::ConditionInvalid,
+        "condition-invalid",
+        Layer::Syntax,
+    ),
+    (CatalogKind::EffectUnknown, "effect-unknown", Layer::Syntax),
+    (CatalogKind::OriginUnknown, "origin-unknown", Layer::Syntax),
+    (CatalogKind::UnitMissing, "unit-missing", Layer::Syntax),
+    (CatalogKind::UnitUnknown, "unit-unknown", Layer::Syntax),
+    (
+        CatalogKind::MemberDuplicate,
+        "member-duplicate",
+        Layer::Binding,
+    ),
+    (CatalogKind::MemberUnknown, "member-unknown", Layer::Binding),
+    (
+        CatalogKind::LimitKindUndeclared,
+        "limit-kind-undeclared",
+        Layer::Binding,
+    ),
+    (CatalogKind::FreshUnknown, "fresh-unknown", Layer::Binding),
+    (
+        CatalogKind::TwinNameUnknown,
+        "twin-name-unknown",
+        Layer::Binding,
+    ),
 ];
+
+/// The layer section 5.2 gives `kind`.
+pub fn layer_of(kind: CatalogKind) -> Layer {
+    match NAMES.iter().find(|(named, _, _)| *named == kind) {
+        Some((_, _, layer)) => *layer,
+        None => panic!("{kind:?} is not in the table of kinds"),
+    }
+}
 
 /// The match has no wildcard arm: a kind added to the enumeration stops the compilation
 /// here, so the table above cannot fall behind unnoticed.
@@ -53,14 +94,13 @@ fn listed(kind: CatalogKind) -> bool {
         | CatalogKind::MemberUnknown
         | CatalogKind::LimitKindUndeclared
         | CatalogKind::FreshUnknown
-        | CatalogKind::TwinNameUnknown
-        | CatalogKind::NotInThisStage => NAMES.iter().any(|(named, _)| *named == kind),
+        | CatalogKind::TwinNameUnknown => NAMES.iter().any(|(named, _, _)| *named == kind),
     }
 }
 
 #[test]
 fn every_kind_has_its_fixed_name() {
-    for (kind, name) in NAMES {
+    for (kind, name, _) in NAMES {
         assert_eq!(kind.as_str(), name, "{kind:?}");
         assert!(listed(kind), "{kind:?}");
     }
@@ -68,8 +108,8 @@ fn every_kind_has_its_fixed_name() {
 
 #[test]
 fn no_two_kinds_share_a_name() {
-    for (index, (kind, name)) in NAMES.iter().enumerate() {
-        for (other, other_name) in &NAMES[index + 1..] {
+    for (index, (kind, name, _)) in NAMES.iter().enumerate() {
+        for (other, other_name, _) in &NAMES[index + 1..] {
             assert_ne!(kind, other);
             assert_ne!(name, other_name, "{kind:?} and {other:?}");
         }
@@ -78,7 +118,7 @@ fn no_two_kinds_share_a_name() {
 
 #[test]
 fn a_name_is_lowercase_words_joined_by_hyphens() {
-    for (kind, _) in NAMES {
+    for (kind, _, _) in NAMES {
         let name = kind.as_str();
         let words_only = name
             .split('-')
@@ -95,7 +135,7 @@ fn the_kinds_of_the_plan_keep_their_spelling() {
                 fresh-unknown unit-unknown twin-name-unknown condition-invalid";
     for word in plan.split_whitespace() {
         assert!(
-            NAMES.iter().any(|(kind, _)| kind.as_str() == word),
+            NAMES.iter().any(|(kind, _, _)| kind.as_str() == word),
             "{word}"
         );
     }

@@ -1,7 +1,7 @@
 //! Device-side additions of contract 20: send lanes, receive classes and the
 //! launching entry for adapters and simulators. The rules are in
 //! `docs/interfaces/hbs_rpc.md`, section "장비용 추가 (계약 20)".
-use crate::{Connection, Error, ErrorKind, Events, Exit, LaunchSpec, Message};
+use crate::{Connection, Error, Events, Exit, LaunchSpec, Message, rpc, task};
 
 /// Send lane of an outgoing request. The order of the variants is the send
 /// order: the writer takes `Urgent` first. Contract-10 sends are `Normal`.
@@ -40,6 +40,25 @@ pub struct DropCount {
     pub faults: u64,
     pub overflowed: bool,
 }
+impl DropCount {
+    /// Count one dropped item. A count that would pass `u64::MAX` stays there
+    /// and marks the value as a lower bound; the mark is never cleared.
+    pub(crate) fn count(&mut self, fault: bool) {
+        let count = if fault {
+            &mut self.faults
+        } else {
+            &mut self.messages
+        };
+        match count.checked_add(1) {
+            Some(next) => *count = next,
+            None => self.overflowed = true,
+        }
+    }
+    /// Nothing to report.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.messages == 0 && self.faults == 0 && !self.overflowed
+    }
+}
 
 /// Result of `Connection::reap_within`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,10 +77,5 @@ pub async fn connect_device(
     spec: LaunchSpec,
     policy: DevicePolicy,
 ) -> Result<(Connection, Events), Error> {
-    let _ = (spec, policy);
-    Err(Error::new(
-        ErrorKind::NotInThisStage,
-        "connect_device",
-        "contract 20 skeleton: device connections are not in this stage",
-    ))
+    task::background("rpc-connect", move || rpc::start(spec, Some(policy))).await
 }

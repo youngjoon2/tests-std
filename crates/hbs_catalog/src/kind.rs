@@ -1,12 +1,12 @@
-//! The fixed names of the findings the type decoder reports.
+//! The fixed names of the findings the type decoder reports, with their layers and their
+//! order on one range.
 
-use hbs_schema::{Diagnostic, DiagnosticData, DiagnosticKind, Layer, Severity};
-use hbs_text::ByteRange;
+use hbs_schema::Layer;
 
 /// A kind of finding of the type decoder. [`CatalogKind::as_str`] is the fixed name that a
-/// [`Diagnostic`] of this crate carries in its `kind`. The layer and the range of each kind,
-/// and the order of the variants (the order of findings on one range), are in the description
-/// document.
+/// [`Diagnostic`](hbs_schema::Diagnostic) of this crate carries in its `kind`. The layer and
+/// the range of each kind are in the description document; the order of the variants is the
+/// order of findings on one range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CatalogKind {
     /// A key that no table of the type file takes.
@@ -19,8 +19,8 @@ pub enum CatalogKind {
     ValueType,
     /// `schema` is not a format version this build knows.
     SchemaUnknown,
-    /// A form of the design that the stage-1 subset does not hold. It is not the stage stub:
-    /// the contracts that widen the subset remove it.
+    /// A form of the design that the stage-1 subset does not hold. The contracts that widen
+    /// the subset remove it.
     NotSupportedYet,
     /// A quantity of another dimension than its key takes.
     DimensionMismatch,
@@ -51,8 +51,6 @@ pub enum CatalogKind {
     /// A twin entry names a verb, reading, field, parameter, state variable or input that
     /// is not declared.
     TwinNameUnknown,
-    /// Stage stub: the body is not written in this stage.
-    NotInThisStage,
 }
 
 impl CatalogKind {
@@ -79,20 +77,41 @@ impl CatalogKind {
             CatalogKind::LimitKindUndeclared => "limit-kind-undeclared",
             CatalogKind::FreshUnknown => "fresh-unknown",
             CatalogKind::TwinNameUnknown => "twin-name-unknown",
-            CatalogKind::NotInThisStage => "not-in-this-stage",
         }
     }
-}
 
-/// The one diagnostic a body of the skeleton answers with. `body` is the path of the function
-/// that is not written yet.
-pub(crate) fn stage_stub(body: &str) -> Diagnostic {
-    Diagnostic {
-        severity: Severity::Error,
-        layer: Layer::Structure,
-        kind: DiagnosticKind(CatalogKind::NotInThisStage.as_str()),
-        range: ByteRange { start: 0, end: 0 },
-        message: format!("{body} is not written in this stage"),
-        data: DiagnosticData::None,
+    /// The layer of the kind (contract 17, section 5.2). `syntax`: the text of one value is
+    /// not the form of a name, a type id, a quantity or a condition, or is not in a spelling
+    /// table of the product. `structure`: the schema does not take that key or value at that
+    /// place. `binding`: a key or value is held against something outside it in the file.
+    pub(crate) fn layer(self) -> Layer {
+        match self {
+            CatalogKind::KeyUnknown
+            | CatalogKind::KeyMissing
+            | CatalogKind::KeyConflict
+            | CatalogKind::ValueType
+            | CatalogKind::SchemaUnknown
+            | CatalogKind::NotSupportedYet
+            | CatalogKind::DimensionMismatch
+            | CatalogKind::OperandNotAllowed => Layer::Structure,
+            CatalogKind::NameInvalid
+            | CatalogKind::TypeIdInvalid
+            | CatalogKind::ConditionInvalid
+            | CatalogKind::EffectUnknown
+            | CatalogKind::OriginUnknown
+            | CatalogKind::UnitMissing
+            | CatalogKind::UnitUnknown => Layer::Syntax,
+            CatalogKind::MemberDuplicate
+            | CatalogKind::MemberUnknown
+            | CatalogKind::LimitKindUndeclared
+            | CatalogKind::FreshUnknown
+            | CatalogKind::TwinNameUnknown => Layer::Binding,
+        }
+    }
+
+    /// The place of the kind among findings on one range: the order of the variants, which
+    /// is the order of the table of kinds in the description document.
+    pub(crate) fn place(self) -> u8 {
+        self as u8
     }
 }

@@ -1,9 +1,9 @@
-//! `TextDocument`: the accessors and the two functions the contract delivers working
-//! (`line`, `position`), on documents of LF text. The cases with a byte order mark, CRLF and
-//! ids out of file order need hand-built line tables and are unit tests in `src/document.rs`.
+//! `TextDocument`: the accessors, `line` and `position` (4.6), on documents of LF text and,
+//! at the end, on parsed documents with a byte order mark and CRLF. The cases with ids out of
+//! file order need hand-built line tables and are unit tests in `src/document.rs`.
 
 use hbs_text::fixtures::document_lf;
-use hbs_text::{ByteRange, Position, TextDocument, TextError};
+use hbs_text::{ByteRange, Position, TextDocument};
 
 fn range(start: usize, end: usize) -> ByteRange {
     ByteRange { start, end }
@@ -112,9 +112,25 @@ fn an_empty_document_has_the_first_position_and_no_other() {
     assert_eq!(document.position(1), None);
 }
 
-/// The skeleton answers with the stage error and makes no document up. The implementation
-/// package replaces this test when it writes the parser.
+/// 4.6 numbers 3 to 5 on the bytes of a file: BOM, two Hangul syllables, CRLF, `b`, CRLF.
+/// Bytes: BOM 0..3, U+AC00 3..6, U+B098 6..9, CR 9, LF 10, `b` 11, CR 12, LF 13.
 #[test]
-fn parse_answers_with_the_stage_error() {
-    assert_eq!(TextDocument::parse(b"a\n"), Err(TextError::NotInThisStage));
+fn positions_of_a_parsed_document_with_a_byte_order_mark_and_crlf() {
+    let bytes = b"\xEF\xBB\xBF\xEA\xB0\x80\xEB\x82\x98\r\nb\r\n";
+    let Ok(document) = TextDocument::parse(bytes) else {
+        panic!("the bytes are UTF-8");
+    };
+    // The mark is not a column, and its inside is no character boundary.
+    assert_eq!(document.position(0), position(1, 1));
+    assert_eq!(document.position(1), None);
+    assert_eq!(document.position(3), position(1, 1));
+    assert_eq!(document.position(6), position(1, 2));
+    // Between CR and LF: one column after the end of the content.
+    assert_eq!(document.position(9), position(1, 3));
+    assert_eq!(document.position(10), position(1, 4));
+    assert_eq!(document.position(11), position(2, 1));
+    // After the final ending: the line after the last one.
+    assert_eq!(document.position(14), position(3, 1));
+    assert_eq!(document.position(15), None);
+    assert_eq!(document.text(range(3, 9)), Some("가나"));
 }

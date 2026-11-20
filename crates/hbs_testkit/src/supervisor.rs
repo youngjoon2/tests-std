@@ -355,9 +355,10 @@ impl Report<'_> {
 
 #[cfg(test)]
 mod tests {
-    //! Regressions of the supervisor's failure paths. Each outer test is itself supervised and,
-    //! in its worker, runs one inner case with `run_case`. The inner tests do nothing unless
-    //! this process is their worker, so a plain test run passes them at once.
+    //! Regressions of the supervisor's failure paths and of its reap. Each outer test is itself
+    //! supervised and, in its worker, runs one inner case with `run_case` or reaps a job of its
+    //! own. The inner tests do nothing unless this process is their worker, so a plain test run
+    //! passes them at once.
     use super::*;
     use std::{
         io::BufRead,
@@ -445,9 +446,10 @@ mod tests {
         fs::remove_dir_all(&case).unwrap();
     }
 
-    /// Starts the parked descendant and waits until it holds its lifetime file.
-    fn start_descendant() -> std::process::Child {
-        let mut descendant = Command::new(std::env::current_exe().unwrap())
+    /// This test executable for the parked descendant only, in the current folder.
+    fn descendant_command() -> Command {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
             .args([
                 "--exact",
                 "supervisor::tests::parked_descendant",
@@ -458,14 +460,62 @@ mod tests {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .creation_flags(job::CREATE_NO_WINDOW)
-            .spawn()
-            .unwrap();
+            .creation_flags(job::CREATE_NO_WINDOW);
+        command
+    }
+
+    /// Waits until the descendant holds its lifetime file.
+    fn wait_until_ready(descendant: &mut std::process::Child) {
         let ready = io::BufReader::new(descendant.stdout.take().unwrap())
             .lines()
             .any(|line| line.unwrap().ends_with(DESCENDANT_READY));
         assert!(ready, "the descendant must hold its file first");
+    }
+
+    /// Starts the parked descendant and waits until it holds its lifetime file.
+    fn start_descendant() -> std::process::Child {
+        let mut descendant = descendant_command().spawn().unwrap();
+        wait_until_ready(&mut descendant);
         descendant
+    }
+
+    #[test]
+    #[allow(
+        clippy::zombie_processes,
+        reason = "the member is left running on purpose; the reap under test ends it"
+    )]
+    fn a_reap_returns_only_after_the_processes_it_ended_closed_their_handles() {
+        if supervise(
+            "supervisor::tests::a_reap_returns_only_after_the_processes_it_ended_closed_their_handles",
+            OUTER,
+        ) == Role::Supervisor
+        {
+            return;
+        }
+        // A member of a job of its own, started like a program of run_bounded: suspended,
+        // assigned, resumed. Its working folder is this worker's case folder.
+        let owned = Job::new().unwrap();
+        let mut member = descendant_command()
+            .creation_flags(job::CREATE_NO_WINDOW | job::CREATE_SUSPENDED)
+            .spawn()
+            .unwrap();
+        owned.assign(member.as_raw_handle()).unwrap();
+        job::resume_initial_thread(member.id()).unwrap();
+        wait_until_ready(&mut member);
+        // From here on only the job knows the member, like a process a program leaves running.
+        drop(member);
+        owned
+            .reap_by(job::deadline_after(Instant::now(), INNER.reap))
+            .unwrap();
+        // The member held this file exclusively until Windows closed its handles. A reap that
+        // returned once the member left the job's list, before its handles were closed, fails
+        // here with a sharing violation (os error 32).
+        let pid: u32 = fs::read_to_string("descendant-live")
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert_ne!(pid, std::process::id());
+        fs::remove_file("descendant-live").unwrap();
     }
 
     #[test]

@@ -1,7 +1,9 @@
-//! `Name`, `TypeName` and `TypeId`: what is accepted, what is refused, and that the text is
-//! kept as given.
+//! `Name`, `TypeName` and `TypeId`: what is accepted, what is refused, that the text is
+//! kept as given, and the text form of a type id.
 
+use hbs_schema::fixtures::type_id;
 use hbs_schema::{Name, TypeId, TypeName};
+use proptest::prelude::*;
 
 #[test]
 fn a_name_is_an_ascii_identifier_kept_as_written() {
@@ -106,4 +108,38 @@ fn type_ids_differ_by_name_and_by_major() {
     // The order is by name first, then by major.
     assert!(TypeId::parse("relay@2") < TypeId::parse("supply@1"));
     assert!(TypeId::parse("supply@1") < TypeId::parse("supply@2"));
+}
+
+#[test]
+fn a_type_id_is_written_as_its_name_an_at_sign_and_its_major() {
+    assert_eq!(type_id("supply", 1).to_string(), "supply@1");
+    assert_eq!(type_id("acme.chamber", 12).to_string(), "acme.chamber@12");
+    assert_eq!(type_id("relay", 0).to_string(), "relay@0");
+    assert_eq!(type_id("_x", u32::MAX).to_string(), "_x@4294967295");
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
+
+    #[test]
+    fn every_type_id_is_read_back_from_its_output(
+        parts in prop::collection::vec("[A-Za-z_][A-Za-z0-9_]{0,6}", 1..4),
+        major in any::<u32>(),
+    ) {
+        let id = type_id(&parts.join("."), major);
+        prop_assert_eq!(TypeId::parse(&id.to_string()), Some(id));
+    }
+
+    #[test]
+    fn a_text_read_as_a_type_id_is_the_output_of_that_id(
+        letters in prop::collection::vec(
+            prop::sample::select(vec!['a', 'B', '_', '.', '@', '0', '1', '9', '+', '-', ' ']),
+            0..10,
+        ),
+    ) {
+        let text: String = letters.into_iter().collect();
+        if let Some(id) = TypeId::parse(&text) {
+            prop_assert_eq!(id.to_string(), text);
+        }
+    }
 }

@@ -1,5 +1,7 @@
 //! Identifiers: names, type names and type ids.
 
+use std::fmt;
+
 /// An identifier: `[A-Za-z_][A-Za-z0-9_]*`. Letter case counts (`KL30` and `kl30` are two
 /// names). Roles, groups, arguments, rails, readings and fields are named this way.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -51,6 +53,13 @@ impl TypeId {
             name: TypeName::new(name)?,
             major: plain_u32(major)?,
         })
+    }
+}
+
+/// The text form `name@major`, the one spelling [`TypeId::parse`] accepts.
+impl fmt::Display for TypeId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}@{}", self.name.as_str(), self.major)
     }
 }
 

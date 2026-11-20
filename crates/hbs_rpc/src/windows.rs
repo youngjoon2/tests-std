@@ -1,9 +1,11 @@
 //! Windows lifecycle only. No process-name search or window inspection.
-use crate::{Error, ErrorKind, Termination};
+use crate::{Error, ErrorKind, Termination, rpc::Sink};
 use std::{
-    mem::size_of,
+    ffi::c_void,
+    io::{self, Write},
+    mem::{offset_of, size_of},
     os::windows::{
-        io::{AsRawHandle, FromRawHandle, OwnedHandle},
+        io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle},
         process::CommandExt,
     },
     process::{Child, Command},
@@ -11,7 +13,8 @@ use std::{
 };
 use windows::Win32::{
     Foundation::{
-        ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, ERROR_MORE_DATA, HANDLE, WAIT_OBJECT_0,
+        ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, ERROR_MORE_DATA, HANDLE,
+        INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
     },
     System::{
         Diagnostics::ToolHelp::{
@@ -31,6 +34,16 @@ use windows::Win32::{
     },
 };
 
+// The windows crate gives SetStdHandle only with a feature this crate does not
+// enable (Win32_System_Console). Microsoft Learn, SetStdHandle and GetStdHandle:
+// STD_OUTPUT_HANDLE is (DWORD)-11, STD_ERROR_HANDLE is (DWORD)-12.
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn SetStdHandle(std_handle: u32, handle: *mut c_void) -> i32;
+}
+const STD_OUTPUT_HANDLE: u32 = -11_i32 as u32;
+const STD_ERROR_HANDLE: u32 = -12_i32 as u32;
+
 fn os(operation: &str, error: impl ToString) -> Error {
     Error::new(ErrorKind::OperatingSystem, operation, error)
 }
@@ -41,39 +54,57 @@ fn raw(handle: &OwnedHandle) -> HANDLE {
 unsafe fn owned(handle: HANDLE) -> OwnedHandle {
     unsafe { OwnedHandle::from_raw_handle(handle.0) }
 }
+/// A standard handle value that names no handle (absent or failed lookup).
+fn no_handle(handle: RawHandle) -> bool {
+    handle.is_null() || handle == INVALID_HANDLE_VALUE.0
+}
 
 struct Job {
     handle: OwnedHandle,
     finished: Mutex<bool>,
 }
 
+/// The member list as one query returned it.
 #[derive(Debug, Eq, PartialEq)]
-enum MemberSnapshot {
-    Empty,
-    Changing,
-    Process(u32),
+struct Listing {
+    /// How many members the job counted. More than `ids` holds when the room
+    /// was too small, or while a counted member is leaving the list.
+    assigned: usize,
+    /// The identifiers the query returned.
+    ids: Vec<u32>,
 }
 
-fn member_snapshot(
+/// `JOBOBJECT_BASIC_PROCESS_ID_LIST` is two `u32` counts and then `usize`
+/// identifiers; the identifiers start this many `usize` slots in.
+const LIST_HEADER: usize =
+    offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList) / size_of::<usize>();
+
+fn listing(
     query: windows::core::Result<()>,
-    list: &JOBOBJECT_BASIC_PROCESS_ID_LIST,
-) -> Result<MemberSnapshot, Error> {
+    assigned: u32,
+    listed: u32,
+    ids: &[usize],
+) -> Result<Listing, Error> {
+    // ERROR_MORE_DATA: more members than room. The list is partial and its
+    // counts say how many there are; the drain asks again with room for all
+    // before it ends any. Every other failure is an error, never swallowed.
     if let Err(error) = query
-        && (error.code() != ERROR_MORE_DATA.to_hresult() || list.NumberOfProcessIdsInList != 1)
+        && (error.code() != ERROR_MORE_DATA.to_hresult() || listed == 0)
     {
         return Err(os("query owned tree", error));
     }
-    match list.NumberOfProcessIdsInList {
-        0 if list.NumberOfAssignedProcesses == 0 => Ok(MemberSnapshot::Empty),
-        // The count and returned IDs are not an atomic liveness test. Observed
-        // on natural exit: success, assigned=1, returned=0, process signaled.
-        // Neither invent an OS error nor claim the job is already empty.
-        0 => Ok(MemberSnapshot::Changing),
-        1 => u32::try_from(list.ProcessIdList[0])
-            .map(MemberSnapshot::Process)
-            .map_err(|e| os("owned process identifier", e)),
-        _ => Err(os("query owned tree", "invalid returned identifier count")),
-    }
+    let invalid = || os("query owned tree", "invalid returned identifier count");
+    let listed = usize::try_from(listed).map_err(|_| invalid())?;
+    let ids = ids
+        .get(..listed)
+        .ok_or_else(invalid)?
+        .iter()
+        .map(|&id| u32::try_from(id).map_err(|e| os("owned process identifier", e)))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Listing {
+        assigned: usize::try_from(assigned).map_err(|_| invalid())?,
+        ids,
+    })
 }
 
 impl Job {
@@ -97,91 +128,200 @@ impl Job {
         }
     }
     fn terminate_and_wait(&self) -> Result<(), Error> {
-        self.drain_members(|| self.next_member())
+        self.drain_members(|room| self.list(room))
     }
-    fn next_member(&self) -> Result<MemberSnapshot, Error> {
-        // A single PID slot bounds memory independently of tree size. A partial
-        // list is enough; a successful, inconsistent count is not an empty job.
-        let mut list = JOBOBJECT_BASIC_PROCESS_ID_LIST::default();
-        let query = unsafe {
-            QueryInformationJobObject(
-                Some(raw(&self.handle)),
-                JobObjectBasicProcessIdList,
-                &mut list as *mut _ as _,
-                size_of::<JOBOBJECT_BASIC_PROCESS_ID_LIST>() as u32,
-                None,
-            )
-        };
-        member_snapshot(query, &list)
-    }
+    /// End every member of the owned tree and wait for each one ended (see
+    /// `drain`). `list` asks the member list; the tests inject answers there.
+    /// Once a drain completed, later calls complete at once.
     fn drain_members(
         &self,
-        mut next: impl FnMut() -> Result<MemberSnapshot, Error>,
+        list: impl FnMut(usize) -> Result<Listing, Error>,
     ) -> Result<(), Error> {
         let mut finished = crate::queue::lock(&self.finished);
         if *finished {
             return Ok(());
         }
-        // Drain only our job, one pinned process handle at a time. Job completion
-        // notifications are not guaranteed. TerminateJobObject followed by a PID
-        // query also cannot pin members already removed during termination.
-        // Instead, pin membership before terminating each process and wait on its
-        // kernel handle. Re-query after exit to include descendants created in the
-        // meantime. No timer, notification, process-name search or message retry.
-        // Contracts: Microsoft JOBOBJECT_BASIC_PROCESS_ID_LIST, IsProcessInJob,
-        // TerminateProcess (asynchronous; wait on the process handle).
-        // SAFETY: owned job/process handles and binding-sized buffers stay alive.
+        drain(&mut Owned { job: self, list })?;
+        *finished = true;
+        Ok(())
+    }
+    /// The member list, asked with room for `room` identifiers (at least 1).
+    fn list(&self, room: usize) -> Result<Listing, Error> {
+        let mut buffer = vec![0_usize; LIST_HEADER + room.max(1)];
+        let length = u32::try_from(buffer.len() * size_of::<usize>())
+            .map_err(|e| os("query owned tree", e))?;
+        // SAFETY: the buffer is usize-aligned and holds the documented header
+        // plus `room` identifiers; its length is passed.
+        let query = unsafe {
+            QueryInformationJobObject(
+                Some(raw(&self.handle)),
+                JobObjectBasicProcessIdList,
+                buffer.as_mut_ptr().cast(),
+                length,
+                None,
+            )
+        };
+        // SAFETY: the buffer starts with the structure's two counts and is at
+        // least as large as the structure with one identifier.
+        let (assigned, listed) = unsafe {
+            let list = &*buffer.as_ptr().cast::<JOBOBJECT_BASIC_PROCESS_ID_LIST>();
+            (
+                list.NumberOfAssignedProcesses,
+                list.NumberOfProcessIdsInList,
+            )
+        };
+        listing(query, assigned, listed, &buffer[LIST_HEADER..])
+    }
+    /// A handle to the listed process `pid` while it is a member of this job.
+    /// None when the member is gone (it exited between the list and the open)
+    /// or the identifier now names a process outside the job (recycled).
+    fn pin(&self, pid: u32) -> Result<Option<OwnedHandle>, Error> {
+        // SAFETY: the opened handle is owned below; every call gets valid
+        // handles and a binding-sized result.
         unsafe {
-            loop {
-                let pid = match next()? {
-                    MemberSnapshot::Empty => {
-                        *finished = true;
-                        return Ok(());
-                    }
-                    MemberSnapshot::Changing => {
-                        // An active cleanup race, not an idle/periodic poll.
-                        // Yield a scheduling opportunity to kernel teardown;
-                        // no duration, deadline, sleep or notification wait.
-                        std::thread::yield_now();
-                        continue;
-                    }
-                    MemberSnapshot::Process(pid) => pid,
-                };
-                let process = match OpenProcess(
-                    PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE,
-                    false,
-                    pid,
-                ) {
-                    Ok(handle) => owned(handle),
-                    // The member exited between the query and OpenProcess.
-                    Err(e) if e.code() == ERROR_INVALID_PARAMETER.to_hresult() => continue,
-                    Err(e) => return Err(os("open owned process", e)),
-                };
-                let mut member = windows::core::BOOL(0);
-                IsProcessInJob(raw(&process), Some(raw(&self.handle)), &mut member)
-                    .map_err(|e| os("check owned process", e))?;
-                if !member.as_bool() {
-                    // The queried PID was recycled. Never terminate or wait on it.
-                    continue;
-                }
-                if let Err(error) = TerminateProcess(raw(&process), 1)
-                    && error.code() != ERROR_ACCESS_DENIED.to_hresult()
-                {
-                    return Err(os("terminate owned process", error));
-                }
-                // OpenProcess already granted PROCESS_TERMINATE on this pinned
-                // handle. TerminateProcess reports ACCESS_DENIED if exit has
-                // started concurrently; kernel teardown may not yet be signaled.
-                // Wait for that exit, without sending another termination.
-                if WaitForSingleObject(raw(&process), INFINITE) != WAIT_OBJECT_0 {
-                    return Err(os(
-                        "wait for owned process",
-                        std::io::Error::last_os_error(),
-                    ));
-                }
-            }
+            let process = match OpenProcess(
+                PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE,
+                false,
+                pid,
+            ) {
+                Ok(handle) => owned(handle),
+                Err(e) if e.code() == ERROR_INVALID_PARAMETER.to_hresult() => return Ok(None),
+                Err(e) => return Err(os("open owned process", e)),
+            };
+            let mut member = windows::core::BOOL(0);
+            IsProcessInJob(raw(&process), Some(raw(&self.handle)), &mut member)
+                .map_err(|e| os("check owned process", e))?;
+            // The queried PID was recycled. Never terminate or wait on it.
+            Ok(member.as_bool().then_some(process))
         }
     }
+}
+
+/// The calls a drain makes on the members of one job: Windows calls on the
+/// owned job (`Owned`), or a test's model of a tree.
+trait Members {
+    /// A member pinned through a handle of its own. While it is held, the
+    /// member's identifier names that process and no other.
+    type Pinned;
+    /// The member list, asked with room for `room` identifiers.
+    fn list(&mut self, room: usize) -> Result<Listing, Error>;
+    /// The listed member `pid`, or None when it is gone or the identifier
+    /// now names a process outside the job.
+    fn pin(&mut self, pid: u32) -> Result<Option<Self::Pinned>, Error>;
+    /// Ask the pinned member to end.
+    fn end(&mut self, member: &Self::Pinned) -> Result<(), Error>;
+    /// Return once the pinned member has ended (its process is signaled).
+    fn wait(&mut self, member: &Self::Pinned) -> Result<(), Error>;
+}
+
+/// The members of an owned job through Windows, with the member list asked
+/// by `list`.
+struct Owned<'a, L> {
+    job: &'a Job,
+    list: L,
+}
+impl<L: FnMut(usize) -> Result<Listing, Error>> Members for Owned<'_, L> {
+    type Pinned = OwnedHandle;
+    fn list(&mut self, room: usize) -> Result<Listing, Error> {
+        (self.list)(room)
+    }
+    fn pin(&mut self, pid: u32) -> Result<Option<OwnedHandle>, Error> {
+        self.job.pin(pid)
+    }
+    fn end(&mut self, member: &OwnedHandle) -> Result<(), Error> {
+        end_process(member)
+    }
+    fn wait(&mut self, member: &OwnedHandle) -> Result<(), Error> {
+        // SAFETY: the pinned handle is open for the call.
+        if unsafe { WaitForSingleObject(raw(member), INFINITE) } != WAIT_OBJECT_0 {
+            return Err(os(
+                "wait for owned process",
+                std::io::Error::last_os_error(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// End every member and wait for each one ended.
+///
+/// Each round asks for the whole member list. A list shorter than the count
+/// in less room than the count is partial: it is asked again with room for
+/// every counted member before anything is ended. A list shorter than the
+/// count in room enough for it is complete: the members counted but not
+/// listed are already ending by themselves, have no identifier to pin and
+/// cannot be waited for, so they count as ended (T020 and T026 saw such a
+/// list only after the member's exit was signaled; package S1-F1 saw it
+/// with the conhost.exe of a console program that had exited).
+///
+/// Then the round pins every listed member it has not seen end, before it
+/// ends any: ending one member can end others (one may hold the last handle
+/// of a nested job that kills on close), and a member that ended that way
+/// leaves the list before Windows has closed its handles (package S1-F1), so
+/// it must already be pinned to be waited for. It ends the pinned members
+/// through their handles and waits on each. The drain completes when every
+/// listed member is one it has seen end, an empty list included.
+///
+/// Memory follows the members alive at once, not the members ended (ST-3):
+/// the handle of a member seen ended is kept only while its identifier is
+/// in the latest list, where it names that same ended process, and closed
+/// once the identifier left the list; the next list has room for the count
+/// of the latest one. So a tree that keeps making members while it is
+/// drained holds no handle and no list room for the members already ended.
+///
+/// No timer, notification, scheduling wait, process-name search or message
+/// retry. Contracts: Microsoft JOBOBJECT_BASIC_PROCESS_ID_LIST,
+/// IsProcessInJob, TerminateProcess (asynchronous; wait on the process
+/// handle), ExitProcess (handles are closed before the process is signaled).
+fn drain<M: Members>(members: &mut M) -> Result<(), Error> {
+    let mut ended: Vec<(u32, M::Pinned)> = Vec::new();
+    let mut room = 1;
+    loop {
+        let listing = members.list(room)?;
+        if listing.ids.len() < listing.assigned && room < listing.assigned {
+            room = listing.assigned;
+            continue;
+        }
+        room = listing.assigned.max(1);
+        // An identifier no longer listed may be given to a new process once
+        // its handles are closed; a later list holding it names that one.
+        ended.retain(|(seen, _)| listing.ids.contains(seen));
+        let mut unseen = false;
+        let mut pinned = Vec::new();
+        for pid in listing.ids {
+            if ended.iter().any(|(seen, _)| *seen == pid) {
+                continue;
+            }
+            unseen = true;
+            // None: the member is gone, and the next list does not hold it.
+            if let Some(member) = members.pin(pid)? {
+                pinned.push((pid, member));
+            }
+        }
+        if !unseen {
+            return Ok(());
+        }
+        for (_, member) in &pinned {
+            members.end(member)?;
+        }
+        for (pid, member) in pinned {
+            members.wait(&member)?;
+            ended.push((pid, member));
+        }
+    }
+}
+
+/// Request the end of a pinned member. TerminateProcess reports ACCESS_DENIED
+/// if exit has started concurrently; kernel teardown may not yet be signaled,
+/// so the caller waits for that exit without sending another termination.
+fn end_process(process: &OwnedHandle) -> Result<(), Error> {
+    // SAFETY: the handle was opened with PROCESS_TERMINATE and is open.
+    if let Err(error) = unsafe { TerminateProcess(raw(process), 1) }
+        && error.code() != ERROR_ACCESS_DENIED.to_hresult()
+    {
+        return Err(os("terminate owned process", error));
+    }
+    Ok(())
 }
 
 /// Only this owner holds the non-inheritable kill-on-close job. IO workers do not.
@@ -270,10 +410,120 @@ pub(crate) fn spawn(command: &mut Command, policy: Termination) -> Result<(Child
     Ok((child, Owner { job: Some(job) }))
 }
 
+/// `serve_stdio` needs both standard handles of this process. Without one,
+/// std would read EOF or drop every write silently; refuse instead.
+pub(crate) fn check_served_stdio() -> Result<(), Error> {
+    for (name, handle) in [
+        ("stdin", io::stdin().as_raw_handle()),
+        ("stdout", io::stdout().as_raw_handle()),
+    ] {
+        if no_handle(handle) {
+            return Err(os(
+                "serve_stdio",
+                format!("this process has no {name} handle"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The served output: this process's stdout, through std's lock so that a
+/// frame is never cut by a `print!` on another thread.
+pub(crate) struct ServedOutput;
+impl Write for ServedOutput {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        io::stdout().lock().write(bytes)
+    }
+    fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+        let mut out = io::stdout().lock();
+        out.write_all(bytes)?;
+        out.flush()
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        io::stdout().lock().flush()
+    }
+}
+impl Sink for ServedOutput {
+    /// Close this process's stdout, so the parent reads EOF. The handle is
+    /// first taken away from std: a later `print!` then finds no stdout (std
+    /// writes nothing then) instead of a handle value Windows may have given
+    /// to another object. A stderr that is the same handle goes with it.
+    fn finish(self) -> io::Result<()> {
+        let stdout = io::stdout();
+        let mut out = stdout.lock();
+        let flushed = out.flush();
+        let handle = out.as_raw_handle();
+        if no_handle(handle) {
+            return flushed;
+        }
+        let shared = io::stderr().as_raw_handle() == handle;
+        // SAFETY: the handle is this process's stdout, which the server owns;
+        // std no longer names it once SetStdHandle succeeded, and the lock
+        // keeps std from writing to it meanwhile.
+        unsafe {
+            if SetStdHandle(STD_OUTPUT_HANDLE, std::ptr::null_mut()) == 0
+                || (shared && SetStdHandle(STD_ERROR_HANDLE, std::ptr::null_mut()) == 0)
+            {
+                return Err(io::Error::last_os_error());
+            }
+            drop(OwnedHandle::from_raw_handle(handle));
+        }
+        drop(out);
+        flushed
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+    use hbs_testkit::{Limits, Role, supervise};
+    use std::{cell::Cell, collections::BTreeMap, rc::Rc, time::Duration};
+    use windows::Win32::{
+        Foundation::{DUPLICATE_SAME_ACCESS, DuplicateHandle},
+        System::Threading::GetCurrentProcess,
+    };
+
+    const LIMITS: Limits = Limits {
+        case: Duration::from_secs(120),
+        reap: Duration::from_secs(30),
+    };
+    fn supervised(name: &str) -> bool {
+        supervise(name, LIMITS) == Role::Supervisor
+    }
+
+    /// A suspended process of this test executable, never resumed. Drop ends
+    /// it, including during assertion unwind; only our own fixture process.
+    struct TestChild(Child);
+    impl TestChild {
+        fn start() -> Self {
+            let child = Command::new(std::env::current_exe().unwrap())
+                .env_clear()
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .creation_flags(CREATE_NO_WINDOW.0 | CREATE_SUSPENDED.0)
+                .spawn()
+                .unwrap();
+            Self(child)
+        }
+        fn handle(&self) -> HANDLE {
+            HANDLE(self.0.as_raw_handle())
+        }
+        fn join(&self, job: &Job) -> Result<(), Error> {
+            unsafe { AssignProcessToJobObject(raw(&job.handle), self.handle()) }
+                .map_err(|e| os("assign test member", e))
+        }
+        fn signaled(&self) -> bool {
+            unsafe { WaitForSingleObject(self.handle(), 0) == WAIT_OBJECT_0 }
+        }
+    }
+    impl Drop for TestChild {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
 
     #[test]
     fn empty_job_finishes_without_any_completion_notification() -> Result<(), Error> {
@@ -284,91 +534,252 @@ mod tests {
     }
 
     #[test]
-    fn changing_membership_is_neither_an_error_nor_completion() -> Result<(), Error> {
-        // T020 AC21: inject the exact successful (assigned=1, returned=0)
-        // snapshot observed during natural exit, then drain a real owned member.
-        // Returning success early leaves the suspended process alive; returning
-        // the old "missing process identifier" error fails the test immediately.
-        struct TestChild(Child);
-        impl Drop for TestChild {
-            fn drop(&mut self) {
-                // Only our suspended fixture process, including assertion unwind.
-                let _ = self.0.kill();
-                let _ = self.0.wait();
-            }
-        }
+    fn a_list_shorter_than_its_count_in_room_enough_completes_the_drain() -> Result<(), Error> {
+        // T020 AC21 saw a successful answer that counts a member but lists
+        // none. In room for fewer than the count it is partial and asked
+        // again with room for all; in room enough it is complete, since the
+        // counted member has no identifier to pin (decision of package S1-3,
+        // as hbs_testkit). Neither an error nor a repeated question: a drain
+        // that waits for the count to reach 0 asks a third time, one that
+        // calls it an error fails here.
         let job = Job::new()?;
-        let child = Command::new(std::env::current_exe().unwrap())
-            .env_clear()
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .creation_flags(CREATE_NO_WINDOW.0 | CREATE_SUSPENDED.0)
-            .spawn()
-            .unwrap();
-        let child = TestChild(child);
-        unsafe { AssignProcessToJobObject(raw(&job.handle), HANDLE(child.0.as_raw_handle())) }
-            .map_err(|e| os("assign test member", e))?;
-        let mut changing = 3;
-        job.drain_members(|| {
-            if changing > 0 {
-                changing -= 1;
-                member_snapshot(
-                    Ok(()),
-                    &JOBOBJECT_BASIC_PROCESS_ID_LIST {
-                        NumberOfAssignedProcesses: 1,
-                        ..Default::default()
-                    },
-                )
-            } else {
-                job.next_member()
+        let mut rooms = Vec::new();
+        job.drain_members(|room| {
+            rooms.push(room);
+            if rooms.len() > 2 {
+                return listing(Ok(()), 0, 0, &[]);
             }
+            listing(Ok(()), 2, 0, &[])
         })?;
-        assert_eq!(changing, 0);
-        assert_eq!(
-            unsafe { WaitForSingleObject(HANDLE(child.0.as_raw_handle()), 0) },
-            WAIT_OBJECT_0
-        );
-        assert_eq!(job.next_member()?, MemberSnapshot::Empty);
-        // Idempotent completion still needs no completion port or timer.
-        job.terminate_and_wait()
+        assert_eq!(rooms, [1, 2]);
+        // A completed drain completes again without asking anything.
+        job.drain_members(|_| panic!("a completed drain asked the list again"))
+    }
+
+    /// A model of a tree that keeps making members while it is drained: when
+    /// its last running member is ended, a new member starts, `births` times.
+    /// An ended member stays in the job until the next whole list has shown
+    /// it, as a member seen ended before the list drops it. Each pin counts
+    /// itself while it is held.
+    struct Churning {
+        /// The job's members in list order; `ending` are ended but listed.
+        members: Vec<u32>,
+        ending: Vec<u32>,
+        next: u32,
+        births: usize,
+        open: Rc<Cell<usize>>,
+        /// The identifiers of the latest list.
+        latest: Vec<u32>,
+        /// (room asked, members counted) of each list.
+        lists: Vec<(usize, usize)>,
+        /// (pins held, members in the latest list) at each pin.
+        pins: Vec<(usize, usize)>,
+        ends: BTreeMap<u32, usize>,
+        waits: BTreeMap<u32, usize>,
+    }
+    struct Pin {
+        pid: u32,
+        open: Rc<Cell<usize>>,
+    }
+    impl Drop for Pin {
+        fn drop(&mut self) {
+            self.open.set(self.open.get() - 1);
+        }
+    }
+    impl Members for Churning {
+        type Pinned = Pin;
+        fn list(&mut self, room: usize) -> Result<Listing, Error> {
+            let assigned = self.members.len();
+            let ids: Vec<u32> = self.members.iter().copied().take(room).collect();
+            self.lists.push((room, assigned));
+            if ids.len() == assigned {
+                let ending = std::mem::take(&mut self.ending);
+                self.members.retain(|pid| !ending.contains(pid));
+            }
+            self.latest = ids.clone();
+            Ok(Listing { assigned, ids })
+        }
+        fn pin(&mut self, pid: u32) -> Result<Option<Pin>, Error> {
+            assert!(self.latest.contains(&pid), "pinned {pid}, not listed");
+            self.open.set(self.open.get() + 1);
+            self.pins.push((self.open.get(), self.latest.len()));
+            Ok(Some(Pin {
+                pid,
+                open: self.open.clone(),
+            }))
+        }
+        fn end(&mut self, member: &Pin) -> Result<(), Error> {
+            *self.ends.entry(member.pid).or_default() += 1;
+            if !self.ending.contains(&member.pid) {
+                self.ending.push(member.pid);
+            }
+            let running = self.members.iter().any(|pid| !self.ending.contains(pid));
+            if !running && self.births > 0 {
+                self.births -= 1;
+                self.members.push(self.next);
+                self.next += 1;
+            }
+            Ok(())
+        }
+        fn wait(&mut self, member: &Pin) -> Result<(), Error> {
+            assert!(self.ends.contains_key(&member.pid), "waited before ending");
+            *self.waits.entry(member.pid).or_default() += 1;
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_drain_holds_handles_and_list_room_for_the_listed_members_only() -> Result<(), Error> {
+        // F1 of package S1-3, ST-3: four members, then a tree that makes a
+        // new member each time its last one is ended, thirty times. A drain
+        // that keeps the handle of every member it ended holds 34 by the end;
+        // one whose list room only grows keeps asking with room for four
+        // while two are listed. A drain that closes the handle of an ended
+        // member still listed takes the same, ended process for a new member
+        // and ends it again.
+        let open = Rc::new(Cell::new(0));
+        let mut tree = Churning {
+            members: vec![1, 2, 3, 4],
+            ending: Vec::new(),
+            next: 5,
+            births: 30,
+            open: open.clone(),
+            latest: Vec::new(),
+            lists: Vec::new(),
+            pins: Vec::new(),
+            ends: BTreeMap::new(),
+            waits: BTreeMap::new(),
+        };
+        drain(&mut tree)?;
+        assert!(tree.members.is_empty() && tree.births == 0);
+        let once: BTreeMap<u32, usize> = (1..=34).map(|pid| (pid, 1)).collect();
+        assert_eq!(tree.ends, once);
+        assert_eq!(tree.waits, once);
+        // Every pin was within the members of the latest list.
+        for &(held, listed) in &tree.pins {
+            assert!(held <= listed, "{held} pins held, {listed} listed");
+        }
+        assert_eq!(tree.pins.iter().map(|&(held, _)| held).max(), Some(5));
+        // Every list had room for the count of the one before, no more.
+        assert_eq!(tree.lists[0].0, 1);
+        for pair in tree.lists.windows(2) {
+            assert!(pair[1].0 <= pair[0].1.max(1), "lists {pair:?}");
+        }
+        // The drain returned with no handle held.
+        assert_eq!(open.get(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn every_member_listed_in_a_round_is_waited_for_even_when_the_next_list_omits_it()
+    -> Result<(), Error> {
+        if supervised(
+            "platform::implementation::tests::every_member_listed_in_a_round_is_waited_for_even_when_the_next_list_omits_it",
+        ) {
+            return Ok(());
+        }
+        // A member that ended leaves the list before its handles are closed
+        // (S1-F1), so after one round the next list can omit a member that is
+        // still ending. Model it: two suspended members, the real list until
+        // it holds both, then an empty answer. Both must have been pinned in
+        // that round and waited for. A drain that ends one member per list,
+        // or that ends members of a partial list, leaves `second` running.
+        let job = Job::new()?;
+        let (first, second) = (TestChild::start(), TestChild::start());
+        first.join(&job)?;
+        second.join(&job)?;
+        let mut rooms = Vec::new();
+        let mut whole = false;
+        job.drain_members(|room| {
+            rooms.push(room);
+            if whole {
+                return listing(Ok(()), 0, 0, &[]);
+            }
+            let real = job.list(room)?;
+            whole = real.ids.len() == 2;
+            Ok(real)
+        })?;
+        // The first question had room for one of two: asked again with room
+        // for both before anything was ended.
+        assert_eq!(rooms, [1, 2, 2]);
+        assert!(first.signaled());
+        assert!(second.signaled());
+        Ok(())
+    }
+
+    #[test]
+    fn a_member_ended_by_the_end_of_another_member_is_waited_for() -> Result<(), Error> {
+        if supervised(
+            "platform::implementation::tests::a_member_ended_by_the_end_of_another_member_is_waited_for",
+        ) {
+            return Ok(());
+        }
+        // `holder` keeps the only handle of a nested kill-on-close job whose
+        // member is `inner` (both in the owned job), like a child that owns
+        // its own tree. Ending `holder` ends `inner` too, and `inner` may
+        // leave the owned job's list before it is signaled. A drain that
+        // pinned one member, ended it and asked the list again could return
+        // while `inner` is still ending; pinning every listed member first
+        // waits for it. The real lists only: no injected answer.
+        let job = Job::new()?;
+        let (holder, inner) = (TestChild::start(), TestChild::start());
+        holder.join(&job)?;
+        inner.join(&job)?;
+        let nested = Job::new()?;
+        inner.join(&nested)?;
+        let mut copy = HANDLE::default();
+        unsafe {
+            DuplicateHandle(
+                GetCurrentProcess(),
+                raw(&nested.handle),
+                holder.handle(),
+                &mut copy,
+                0,
+                false,
+                DUPLICATE_SAME_ACCESS,
+            )
+        }
+        .map_err(|e| os("give the nested job to its holder", e))?;
+        drop(nested);
+        job.terminate_and_wait()?;
+        assert!(holder.signaled());
+        assert!(inner.signaled());
+        Ok(())
     }
 
     #[test]
     fn partial_membership_and_real_query_errors_stay_distinct() -> Result<(), Error> {
-        let list = JOBOBJECT_BASIC_PROCESS_ID_LIST {
-            NumberOfAssignedProcesses: 2,
-            NumberOfProcessIdsInList: 1,
-            ProcessIdList: [123],
-        };
+        let one = listing(Err(ERROR_MORE_DATA.into()), 2, 1, &[123])?;
         assert_eq!(
-            member_snapshot(Err(ERROR_MORE_DATA.into()), &list)?,
-            MemberSnapshot::Process(123)
+            one,
+            Listing {
+                assigned: 2,
+                ids: vec![123]
+            }
         );
         // The returned PID must still be drained even if the other count changed.
         assert_eq!(
-            member_snapshot(
-                Ok(()),
-                &JOBOBJECT_BASIC_PROCESS_ID_LIST {
-                    NumberOfAssignedProcesses: 0,
-                    ..list
-                }
-            )?,
-            MemberSnapshot::Process(123)
+            listing(Ok(()), 0, 1, &[123])?,
+            Listing {
+                assigned: 0,
+                ids: vec![123]
+            }
         );
         assert_eq!(
-            member_snapshot(Err(ERROR_ACCESS_DENIED.into()), &list)
+            listing(Err(ERROR_ACCESS_DENIED.into()), 2, 1, &[123])
                 .unwrap_err()
                 .kind,
             ErrorKind::OperatingSystem
         );
         assert_eq!(
-            member_snapshot(
-                Err(ERROR_MORE_DATA.into()),
-                &JOBOBJECT_BASIC_PROCESS_ID_LIST::default()
-            )
-            .unwrap_err()
-            .kind,
+            listing(Err(ERROR_MORE_DATA.into()), 2, 0, &[0])
+                .unwrap_err()
+                .kind,
+            ErrorKind::OperatingSystem
+        );
+        // More identifiers claimed than the buffer has room for.
+        assert_eq!(
+            listing(Ok(()), 2, 2, &[123]).unwrap_err().kind,
             ErrorKind::OperatingSystem
         );
         Ok(())

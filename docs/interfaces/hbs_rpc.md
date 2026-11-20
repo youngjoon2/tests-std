@@ -80,7 +80,7 @@ Windows 11/MSVC 시험에서 `ExplicitOnly` 자식에게 보인 환경은 전달
 |---|---|---|
 | 실행 | 일반 자식, kill-on-close Job 없음 | 정지 상태로 생성 → Job 등록 → 해당 자식의 최초 스레드 재개. 자손 생성 전 소유권 확정 |
 | `close_stdin` | 수락한 쓰기 뒤 stdin 닫기 | 동일 |
-| `terminate` | `ForceForbidden`, 프로세스·연결 유지 | 소유 Job 구성원을 핸들로 고정해 종료·대기하고 빈 Job을 확인한 뒤, 자식 wait와 IO worker 회수 |
+| `terminate` | `ForceForbidden`, 프로세스·연결 유지 | 소유 Job 구성원을 핸들로 고정해 종료·대기하고 목록에 끝남을 보지 않은 구성원이 없음을 확인한 뒤, 자식 wait와 IO worker 회수 |
 | 자식의 정상 종료 | 그 프로세스의 종료를 관측. 다른 프로세스는 건드리지 않음 | 남아 있는 Job 구성원도 종료·회수한 뒤 완료 |
 | Connection 해제 / run future 취소 | stdin 소유권 해제 요청. kill 호출 없음 | 마지막 비상속 Job 핸들을 놓으면 트리 종료 |
 | 애플리케이션 정상·비정상 종료 | OS가 부모 핸들을 닫을 뿐, 트리 종료 정책 없음 | OS가 Job 핸들을 닫아 트리 종료. Drop을 생략한 시험 상대의 process exit로 검증 |
@@ -88,19 +88,23 @@ Windows 11/MSVC 시험에서 `ExplicitOnly` 자식에게 보인 환경은 전달
 
 Job은 breakaway를 허용하지 않고 비상속 핸들로 보유한다. 일반 CreateProcess 계열로 생긴 자손의 Job 상속을 이용한다. 프로세스 이름 검색·전체 프로세스 종료·창 열거가 없다. 최초 스레드 핸들을 Command가 제공하지 않아 ToolHelp 스레드 목록에서 **막 띄운 정지 상태 PID**의 스레드만 선택해 재개한다. Job 등록 또는 재개 실패 때만, 아직 실행되지 않은 OwnedTree 자식을 회수한다. Cooperative 실행은 이 분기에 들어가지 않는다.
 
-명시적 종료와 루트 정상 종료 뒤 정리는 같은 경로다. `QueryInformationJobObject(JobObjectBasicProcessIdList)`로 소유 Job의 PID 한 개를 읽고, 핸들을 연 뒤 `IsProcessInJob`으로 소속을 확인한다. PID가 이미 사라졌거나 재사용되어 소유 Job 밖에 있으면 그 프로세스에는 종료·대기를 하지 않고 남은 구성원을 조회한다. 소속이 확인된 핸들에만 `TerminateProcess`를 한 번 요청하고 `WaitForSingleObject`로 종료 신호를 기다린다. 이후 남은 구성원(그 사이 생긴 자손 포함)을 처리하고 빈 Job을 확인한다. 목록과 핸들을 한 개씩 사용하므로 트리 크기만큼 메모리를 늘리지 않는다. OS 오류는 `OperatingSystem`으로 반환한다. 완료 포트를 만들지 않으며 전달이 보장되지 않는 `ACTIVE_PROCESS_ZERO` 알림에 기대지 않는다.
+명시적 종료와 루트 정상 종료 뒤 정리는 같은 경로다. 회차마다 `QueryInformationJobObject(JobObjectBasicProcessIdList)`로 소유 Job의 구성원 목록 전체를 읽는다. 목록에서 이 정리가 아직 끝남을 보지 않은 PID마다 핸들을 열고 `IsProcessInJob`으로 소속을 확인한다. PID가 이미 사라졌거나 재사용되어 소유 Job 밖에 있으면 그 프로세스에는 종료·대기를 하지 않는다. 그 회차의 구성원을 모두 핸들로 고정한 뒤에야 어느 것이든 끝낸다. 한 구성원의 끝이 다른 구성원을 끝낼 수 있고(그 구성원이 kill-on-close인 중첩 Job의 마지막 핸들을 쥔 경우), 그렇게 끝난 구성원은 Windows가 그 핸들을 닫기 전에 목록에서 빠지므로(꾸러미 S1-F1) 미리 고정해야 기다릴 수 있다. 고정한 핸들마다 `TerminateProcess`를 한 번 요청하고, 그다음 각각 `WaitForSingleObject`로 종료 신호를 기다린다. 이후 다시 목록을 읽어 남은 구성원(그 사이 생긴 자손 포함)을 처리한다. 목록의 PID가 모두 이 정리가 끝남을 본 구성원이면(빈 목록 포함) 완료로 표시한다. 스스로 끝나기 시작해 고정되기 전에 목록에서 빠진 구성원은 기다리지 않는다.
 
-Job 조회의 배정 수와 실제 반환 PID 수를 같은 값으로 간주하지 않는다(T020 추가 1, 기준 21). 성공한 조회가 `assigned > 0, returned = 0`이면 `Changing`으로 구분한다. 이것은 정리 오류도 완료도 아니며, `yield_now`로 스케줄링 기회를 준 뒤 다시 조회한다. 고정 주기·sleep·타임아웃·시계에 따른 분기·메시지 재전송은 없고 진행 중인 종료 순회에서만 한다. 두 수가 모두 0인 성공 결과에서만 완료로 표시한다. 반환 PID가 하나 있으면 배정 수와 무관하게 그 PID를 처리한다. `ERROR_MORE_DATA`는 PID 한 개가 실제 반환된 경우만 부분 목록으로 사용하고 나머지 OS 실패를 삼키지 않는다. 변동이 계속되면 종료 순회 역시 계속되며 종료 시간의 상한은 없다.
+메모리는 끝낸 구성원 수가 아니라 동시에 있는 구성원 수를 따른다(ST-3). 끝남을 본 구성원의 핸들은 그 PID가 가장 최근 목록에 있는 동안만 쥔다. 그동안 목록의 같은 PID는 그 끝난 프로세스다. PID가 목록에서 빠지면 그 핸들을 닫는다. 다음 조회의 칸은 직전 조회가 센 구성원 수(최소 하나)다. 그래서 쥔 핸들은 가장 최근 목록의 PID 수를, 목록 버퍼는 직전 조회가 센 수를 넘지 않는다. 정리 도중에도 구성원을 계속 만드는 트리에서도 끝낸 구성원만큼 쌓이지 않는다. OS 오류는 `OperatingSystem`으로 반환한다. 완료 포트를 만들지 않으며 전달이 보장되지 않는 `ACTIVE_PROCESS_ZERO` 알림에 기대지 않는다.
 
-T020 검토 때의 별도 탐침에서는 자연 종료 200회 중 166회, 강제 종료 200회 중 171회(합계 400회 중 337회)에 `Changing`이 나왔다. 모두 해당 프로세스의 종료 신호 뒤였고, 모두 바로 다음 조회에서 `(0, 0)`으로 끝났다(연속 최대 한 번, 관측 지속 시간 1 µs 미만). 아래의 기존 64회 관측과 표본·조회 시점이 다르므로 발생률을 일반화하지 않는다. OS 보장도 아니다. 이 상태 동안 정리 스레드는 `yield_now` 뒤 쉬지 않고 재조회하며 CPU를 사용한다. 상태가 끝나지 않으면 정리도 완료되지 않는다. T026은 이 설명만 추가하고 종료 동작은 바꾸지 않았다.
+Job 조회의 배정 수와 실제 반환 PID 수를 같은 값으로 간주하지 않는다(T020 추가 1, 기준 21). 반환 PID가 배정 수보다 적으면 둘로 나눈다. 조회한 칸이 배정 수보다 적었으면 부분 목록이다. 아무것도 끝내기 전에 배정 수만큼 칸을 넓혀 다시 조회한다. `ERROR_MORE_DATA`는 PID가 하나 이상 실제 반환된 경우만 이 부분 목록으로 받고 나머지 OS 실패를 삼키지 않는다. 칸이 넉넉했는데 적으면(`Changing`, 예: 성공, `assigned = 1, returned = 0`) 목록은 완전하다. 목록에 없는 구성원은 이미 스스로 끝나는 중이고 고정할 PID가 없어 기다릴 수 없으므로 끝난 것으로 본다(`hbs_testkit`의 거두기와 같다. 꾸러미 S1-3의 결정). 이것은 정리 오류가 아니며 `yield_now`로 되풀이해 기다리지 않는다. 반환 PID는 배정 수와 무관하게 처리한다. 고정 주기·sleep·타임아웃·시계에 따른 분기·스케줄링 대기·메시지 재전송은 없다. 구성원이 계속 생기면 종료 순회 역시 계속되며 종료 시간의 상한은 없다.
+
+T020 검토 때의 별도 탐침에서는 자연 종료 200회 중 166회, 강제 종료 200회 중 171회(합계 400회 중 337회)에 `Changing`이 나왔다. 모두 해당 프로세스의 종료 신호 뒤였고, 모두 바로 다음 조회에서 `(0, 0)`으로 끝났다(연속 최대 한 번, 관측 지속 시간 1 µs 미만). 아래의 기존 64회 관측과 표본·조회 시점이 다르므로 발생률을 일반화하지 않는다. OS 보장도 아니다. T026은 이 설명만 추가하고 종료 동작은 바꾸지 않았다. 그때의 정리 스레드는 이 상태에서 `yield_now` 뒤 쉬지 않고 재조회했다. 꾸러미 S1-3부터는 위처럼 완료로 본다. 꾸러미 S1-F1은 콘솔 프로그램이 끝난 뒤 같은 Job의 `conhost.exe`가 (센 수 1, 목록 1)에서 (센 수 1, 목록 0)을 거쳐 (0, 0)이 되는 것을 보았다(`hbs_testkit.md`의 근거 표).
 
 T026의 직접 관측(2026-11-17): 자기 시험 실행 파일만 Job에 넣고 조회한 자연 종료 40회 중 38회, 정지 상태의 자기 시험 상대를 종료한 40회 중 31회에서 나타났다. 69회 모두 종료 신호 뒤였고 중간 상태는 한 번의 조회뿐, 다음 조회는 빈 Job이었다. 이 탐침은 sleep·시간 제한 없이 진행했고 시간 자체는 측정하지 않았다. 작은 시험 상대 표본의 관측이며 장시간 커널 정리나 일반 프로세스에 대한 보장이 아니다.
 
-근거: Microsoft [PID 목록 구조체](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_basic_process_id_list)는 배정 수와 실제 반환 수를 따로 정의하고, [조회 함수](https://learn.microsoft.com/en-us/windows/win32/api/jobapi2/nf-jobapi2-queryinformationjobobject)는 성공 여부를 반환한다. 종료 중 두 필드가 일치한다는 보장은 문서에서 확인하지 못했다. 직접 관측에서는 정상 종료 64회 중 한 번 `success, assigned=1, returned=0`을 보았고 그때 해당 프로세스의 종료 핸들은 이미 signaled였다. 따라서 이전의 `missing process identifier`는 OS 실패가 아니라 제품의 잘못된 추론이었다. Job 내부 갱신 순서·불일치 지속 시간은 확정하지 않는다. `changing_membership_is_neither_an_error_nor_completion`은 관측한 응답을 정리 루프에 세 번 주입한 뒤 실제 정지 시험 상대를 종료·회수하는 결정적 회귀 시험이다. 자연 발생을 강제하는 OS API가 없어 관측 자체를 항상 재현하는 단정은 넣지 않았다.
+근거: Microsoft [PID 목록 구조체](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_basic_process_id_list)는 배정 수와 실제 반환 수를 따로 정의하고, [조회 함수](https://learn.microsoft.com/en-us/windows/win32/api/jobapi2/nf-jobapi2-queryinformationjobobject)는 성공 여부를 반환한다. 종료 중 두 필드가 일치한다는 보장은 문서에서 확인하지 못했다. 직접 관측에서는 정상 종료 64회 중 한 번 `success, assigned=1, returned=0`을 보았고 그때 해당 프로세스의 종료 핸들은 이미 signaled였다. 따라서 이전의 `missing process identifier`는 OS 실패가 아니라 제품의 잘못된 추론이었다. Job 내부 갱신 순서·불일치 지속 시간은 확정하지 않는다. `a_list_shorter_than_its_count_in_room_enough_completes_the_drain`은 이 응답(성공, 배정 수보다 적은 반환)을 정리에 주입하는 결정적 회귀 시험이다. 칸이 모자라면 넓혀 다시 묻고, 칸이 넉넉하면 오류도 재조회도 없이 완료한다. 자연 발생을 강제하는 OS API가 없어 관측 자체를 항상 재현하는 단정은 넣지 않았다.
 
-`OwnedTree`도 완료 시간의 상한을 보장하지 않는다. 순회 중 아직 차례가 오지 않은 구성원은 계속 실행하며 새 프로세스를 만들 수 있다. Job 목록 순서를 보장하지 않으므로, 구성원이 계속 생기는 트리에서는 빈 Job에 도달하지 못해 `terminate`·`wait`·`run`이 끝나지 않고 남은 트리가 계속 실행될 수 있다. 또한 프로세스 종료는 커널의 미완료 IO 정리가 끝나야 신호가 되므로 OS 종료 대기가 남을 수 있다.
+정리의 다른 단위 시험(`src/windows.rs`): `every_member_listed_in_a_round_is_waited_for_even_when_the_next_list_omits_it`(한 회차의 구성원을 모두 고정한 뒤 끝내고, 부분 목록에서는 아무것도 끝내지 않는다), `a_member_ended_by_the_end_of_another_member_is_waited_for`(실제 중첩 kill-on-close Job), `a_drain_holds_handles_and_list_room_for_the_listed_members_only`(정리 도중 구성원을 계속 만드는 트리의 모형. 쥔 핸들은 가장 최근 목록을, 목록 칸은 직전 조회가 센 수를 넘지 않고, 아직 목록에 있는 끝난 구성원을 다시 끝내지 않는다), `partial_membership_and_real_query_errors_stay_distinct`.
 
-종료·조회·대기 권한이나 OS 호출 실패를 정상 정리로 간주하지 않는다. 중간 OS 오류에서 순회를 멈추며, 나머지 구성원에는 종료 요청을 보내지 않으므로 계속 실행될 수 있다. 오류가 트리 종료 또는 종료 진행을 뜻하지 않는다. 이후 `Connection`을 놓거나 앱이 종료되어 마지막 Job 핸들이 닫힐 때 kill-on-close가 나머지 트리의 비동기 종료를 시작한다. 루트 정상 종료 경로에서는 정리 오류가 `wait`의 결과가 되지만, 남은 자손이 파이프를 쥐면 IO worker 회수 때문에 그 오류 자체도 아직 반환되지 않을 수 있다. 핸들 해제 자체는 모든 자손의 종료 완료를 기다리는 API가 아니다. 완료 확인은 오류 없이 끝난 `terminate` 또는 `wait`로 한다. T020 기준 20은 이 설명을 실제 순회 동작에 맞췄고(T014 r2 F5), 추가 기준 21은 위 조회의 변동 상태 처리만 고쳤다. 기존 종료 정책과 시험의 기대값은 유지한다.
+`OwnedTree`도 완료 시간의 상한을 보장하지 않는다. 순회 중 아직 고정되지 않은 구성원은 계속 실행하며 새 프로세스를 만들 수 있다. Job 목록 순서를 보장하지 않으므로, 구성원이 계속 생기는 트리에서는 완료에 도달하지 못해 `terminate`·`wait`·`run`이 끝나지 않고 남은 트리가 계속 실행될 수 있다. 또한 프로세스 종료는 커널의 미완료 IO 정리가 끝나야 신호가 되므로 OS 종료 대기가 남을 수 있다.
+
+종료·조회·대기 권한이나 OS 호출 실패를 정상 정리로 간주하지 않는다. 중간 OS 오류에서 순회를 멈추며, 나머지 구성원에는 종료 요청을 보내지 않으므로 계속 실행될 수 있다. 오류가 트리 종료 또는 종료 진행을 뜻하지 않는다. 이후 `Connection`을 놓거나 앱이 종료되어 마지막 Job 핸들이 닫힐 때 kill-on-close가 나머지 트리의 비동기 종료를 시작한다. 루트 정상 종료 경로에서는 정리 오류가 `wait`의 결과가 되지만, 남은 자손이 파이프를 쥐면 IO worker 회수 때문에 그 오류 자체도 아직 반환되지 않을 수 있다. 핸들 해제 자체는 모든 자손의 종료 완료를 기다리는 API가 아니다. 완료 확인은 오류 없이 끝난 `terminate` 또는 `wait`로 한다. T020 기준 20은 이 설명을 실제 순회 동작에 맞췄고(T014 r2 F5), 추가 기준 21은 위 조회의 변동 상태 처리만 고쳤다. 꾸러미 S1-3은 회차의 구성원을 모두 고정한 뒤 끝내는 것, 끝남을 본 핸들을 놓는 때, 변동 상태를 완료로 보는 것을 고쳤다. 종료 정책은 그대로다.
 
 `Cooperative`의 자식이 EOF를 무시하거나 자손이 파이프를 계속 가지고 있으면 `wait`/`run`은 계속 대기할 수 있다. 타임아웃이나 강제 종료로 바꾸지 않는다. stdin 닫기/해제는 현재 진행 중인 쓰기 시스템 호출을 강제 중단하지 않는다. 자식이 읽지 않는 경우 그 쓰기와 IO worker도 자식의 읽기/종료까지 남을 수 있다. 호출 스레드는 이를 기다리며 막히지 않는다. 이 경우에도 큐와 프레임 메모리는 아래 한도 안이다.
 
@@ -185,7 +189,7 @@ Windows 외 OS를 컴파일 단계에서 막지 않는다. `Cooperative`는 표�
 
 ## 시험 상대 위치와 호출자가 가정하면 안 되는 것
 
-시험 상대는 `tests/support/peer.rs`의 `support::peer::entry`이며 `tests/transport.rs`를 빌드한 Cargo test 실행 파일 자신이다. 실행 시 `--exact support::peer::entry --nocapture --quiet --`와 시험 전용 가짜 환경을 사용한다. libtest의 시작 두 줄도 `InvalidJson` 사건으로 대조하며 제품에서 숨기지 않는다. 별도 exe target을 추가하지 않아 제품에 링크되거나 설치 대상으로 선택될 실행 파일이 없다. 시험이 쓰는 파일은 해당 worktree의 `target/rpc-tests/`뿐이고 자손도 같은 시험 상대뿐이다. 제품 라이브러리에 시험 환경 스위치가 없다.
+시험 상대는 `tests/support/peer.rs`의 `support::peer::entry`이며 `tests/transport.rs`를 빌드한 Cargo test 실행 파일 자신이다. 실행 시 `--exact support::peer::entry --nocapture --quiet --`와 시험 전용 가짜 환경을 사용한다. libtest의 시작 두 줄도 `InvalidJson` 사건으로 대조하며 제품에서 숨기지 않는다. 별도 exe target을 추가하지 않아 제품에 링크되거나 설치 대상으로 선택될 실행 파일이 없다. 프로세스를 띄우는 시험은 모두 `hbs_testkit::supervise`의 작업자로 돈다(계약 47, 공통 부분은 `tests/support/kit.rs`). 시험이 쓰는 파일은 그 사례 폴더(해당 worktree의 `target\testkit\case-*`) 안에만 있고, 사례가 통과하면 감독 쪽이 폴더를 지운다. 자손도 같은 시험 상대뿐이다. 제품 라이브러리에 시험 환경 스위치가 없다.
 
 호출자는 응답이 반드시 온다거나 stdout이 JSON뿐이라고 가정하면 안 된다. stdin EOF가 자식 종료를 보장하지 않는다. 전송 오류·JSON-RPC 오류 응답·취소·도메인 실패를 같게 취급하지 않는다. 종료 코드나 result에 성공/PASS 뜻을 부여하지 않는다. 요청을 이 계층이 다시 보내 주지 않는다. 수신 사건을 소비하지 않고도 계속 요청을 쌓을 수 있다고 가정하지 않는다.
 
@@ -211,11 +215,12 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 
 | 표면 | 지금 |
 |---|---|
-| `wait_until`, `Elapsed` | 동작한다. 시험은 아래 "시험" |
+| `wait_until`, `Elapsed` | 동작한다 |
 | `Lane`, `Intake`, `DevicePolicy`, `DropCount`, `Reaped`, `Event::Dropped`, `EndReason::InputClosed`, `ErrorKind::AlreadyServing` | 값 타입. 그대로 쓴다 |
 | `Connection::dropped()` | 동작한다. `connect`로 만든 연결에서는 늘 0이다 |
-| `Server::close_output`, `Server::end_reason`, `Server::termination` | 본문이 있다. `Server`를 만드는 `serve_stdio`는 아직 골격이다 |
-| `connect_device`, `Connection::request_in`, `Connection::reap_within`, `serve_stdio`, `Server::respond` | 골격이다. 종류가 `ErrorKind::NotInThisStage`인 `Error`로 답한다(`reap_within`은 그것을 `Reaped::Failed`에 담는다). 1단계 물결 1의 `hbs_rpc` 꾸러미가 이 절의 규칙대로 채우고, 마지막 본문을 채울 때 `NotInThisStage`를 지운다 |
+| `connect_device`, `Connection::request_in`, `Connection::reap_within`, `serve_stdio`, `Server`(`respond`, `close_output`, `end_reason`, `termination`) | 동작한다. 1단계 물결 1의 `hbs_rpc` 꾸러미(S1-3)가 이 절의 규칙대로 채웠다 |
+
+시험은 아래 "시험"에 있다. 이 크레이트에는 "이 단계에 없음" 오류 갈래가 없다.
 
 ### 공개 표면
 
@@ -233,16 +238,20 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 | `DropCount` | `messages`(버린 `Lossy` 메시지), `faults`(버린 형식 위반 사건), `overflowed`. 기본값은 0, 0, 거짓 |
 | `wait_until(&mut future, limit)` | `Result<F::Output, Elapsed>`. `F: Future + Unpin`을 빌린다 |
 | `Elapsed` | 한 번의 `wait_until`에서 limit이 먼저 지났다. 상대에 대해서는 아무것도 말하지 않는다 |
-| 넓힌 열거 | `Event::Dropped(DropCount)`, `EndReason::InputClosed`, `ErrorKind::AlreadyServing`, `ErrorKind::NotInThisStage`(골격에만 있다) |
+| 넓힌 열거 | `Event::Dropped(DropCount)`, `EndReason::InputClosed`, `ErrorKind::AlreadyServing` |
 
 ### 받는 쪽 연결 (서버 루프)
 
 - `serve_stdio`는 프로세스마다 한 번 성공한다. 그 뒤의 호출은 첫 `Server`를 놓은 뒤에도 `AlreadyServing`이다. 프로세스의 stdin과 stdout은 하나뿐이다.
+- 이 프로세스에 표준 입력이나 표준 출력 핸들이 없으면 `serve_stdio`는 `OperatingSystem`으로 거절한다. 그대로 두면 읽기는 EOF가 되고 쓰기는 조용히 버려지기 때문이다. stdin 읽기 스레드를 띄우기 전에 실패한 호출(핸들 없음, 읽기 스레드를 만들지 못함)은 한 번만 성공하게 하는 표시를 풀어 둔다. 그래서 다음 호출이 다시 시도할 수 있다. 읽기 스레드를 띄운 뒤에 실패하면(stdout 쓰기 스레드를 만들지 못함) stdin은 이미 쓰였으므로 표시는 그대로이고 그 뒤의 호출은 `AlreadyServing`이다.
 - 부모의 요청과 알림은 도착 순서대로 `Event::Message`로 온다. 호출자는 요청의 `id`로 `respond`한다. 답은 `respond`를 부른 순서로 쓴다. 송신 대기열은 계약 10의 16칸과 그 한도, 거절 규칙 그대로다.
 - 받는 줄의 규칙(줄 한도, CRLF, 형식 위반 표, 읽기를 끝내는 사건)은 계약 10과 같다. 큐에 넣는 규칙은 아래 "받는 쪽 분류"를 따른다. 이 단계의 받는 쪽은 요청을 보내지 않으므로 받은 응답은 짝지을 요청이 없는 `UnknownId`다.
 - stdin의 EOF는 `EndReason::InputClosed`다. stdin을 읽는 스레드가, 호출자의 스레드가 무엇을 하든(장비 IO에 막혀 있어도) `termination()` 신호를 깨우고 `Events`에 알린다(설계 4장: EOF를 보는 스레드는 장비 IO와 독립). `Events`에서는 EOF 앞에 받은 메시지가 모두 먼저 오고 `Ended(InputClosed)`가 마지막에 온다. 읽기 실패와 수신 큐 초과는 계약 10과 같다.
 - 입력이 끝나도 출력은 열려 있다. `respond`는 `close_output()`이나 쓰기 실패까지 쓴다. 그래서 호출자는 EOF 앞에 받은 요청에 다 답한 뒤에 EOF에 따라 움직일 수 있다(계약 44의 시뮬레이터 호스트).
-- `close_output()`은 받아 둔 답을 다 쓴 뒤 출력을 닫는다. 그 뒤의 `respond`는 `Closed`다. 메시지를 만들지 않는다.
+- `close_output()`은 받아 둔 답을 다 쓴 뒤 출력을 닫는다. 그 뒤의 `respond`는 `Closed`(detail `stdout closed`)다. 메시지를 만들지 않는다.
+- Windows에서 출력을 닫는 것은 이 프로세스의 표준 출력 핸들을 실제로 닫는 것이다. 그래서 부모가 EOF를 본다. 닫기 전에 표준 출력 자리를 비운다(`SetStdHandle`). 그 뒤의 `print!`는 오류 없이 버려지고, Windows가 그 핸들 값을 다른 객체에 다시 주어도 거기에 쓰지 않는다. 표준 오류가 같은 핸들이면 그 자리도 비운다. 그때는 그 뒤의 `eprintln!`과 panic 문구도 버려진다. 답의 프레임은 표준 출력의 잠금 하나 안에서 쓰고 비우므로, 다른 스레드의 `print!`가 프레임 가운데를 끊지 못한다. Windows 밖에서는 쓰기만 멈추고, 파일 기술자는 프로세스가 끝날 때 닫힌다(다른 OS는 검증하지 않았다).
+- `Server`를 놓으면 `close_output()`과 같다. 받아 둔 답을 쓴 뒤 출력을 닫는다. 놓을 때 닫지 않으면 아무도 답할 수 없는데 쓰기 스레드가 표준 출력을 쥔 채 남기 때문이다. 입력은 끝까지 계속 읽어 호출자가 가진 `Events`에 넘긴다.
+- 받는 쪽의 쓰기 실패는 계약 10처럼 전송을 끝낸다. 그것이 처음 이유이면 끝난 이유는 `Fault(Write)`이고 `operation`은 `stdout`이다. 같은 `Fault` 사건이 오고 그 뒤의 `respond`는 `Closed`다. 출력을 닫다가 실패해도 같다(`operation`은 `close stdout`). 입력의 끝(EOF, 읽기 실패, 수신 큐 초과)은 출력을 닫지 않는다. 읽기 오류의 `operation`은 `stdin`이다.
 - `end_reason()`과 `termination()`은 계약 10의 규칙이다. 처음 정해진 이유 하나를 덮어쓰지 않는다. 신호는 사건 소비와 무관하게 깨어나고, 관측자 하나를 놓아도 다른 관측자에 영향이 없다.
 - 이 단계의 받는 쪽은 답만 보낸다. 받는 쪽에서 요청과 알림을 보내는 것은 묶음 B와 C(계약 29, 33)가 더한다.
 
@@ -266,8 +275,11 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 | `Lossy`로 분류한 메시지, 프로토콜 메시지가 아닌 줄의 사건(`Message::parse`가 거절한 줄: `InvalidUtf8`, `InvalidJson`, `DuplicateKey`, `BatchUnsupported`, `InvalidVersion`, `InvalidMessage`, `InvalidResponse`) | 받는 큐에 정해진 여유 칸이 비어 있을 때만 넣는다. 아니면 버리고 센다(`messages`, `faults`). 버림은 연결의 끝이 아니다 |
 | 자식의 stderr(`connect_device`) | 계약 10과 같다 |
 
+- 여유 칸은 넣기 전에 본다. 받는 큐의 빈칸(`EVENT_CAPACITY`에서 큐에 있는 수를 뺀 것)이 여유 칸 수 이상일 때만 넣는다. 그래서 빈 큐에는 손실 허용 항목이 `EVENT_CAPACITY - 여유 칸 수 + 1`개까지 들어간다.
 - 버린 수는 다음에 넘기는 사건보다 먼저 `Event::Dropped(DropCount)`로 알린다. 값은 앞의 `Dropped` 뒤에 버린 수다. 마지막 사건 앞에서도 남은 버림을 먼저 알린다. `Dropped`는 받는 큐의 칸을 쓰지 않는다(`StderrDropped`와 같은 방식).
 - `dropped()`는 누적값이다. 수가 `u64`를 넘으면 그 값은 `u64::MAX`인 하한이고 `overflowed`가 참이다. 누적값의 `overflowed`는 한 번 참이 되면 유지된다.
+- `Events`를 놓을 때 큐에 남아 있던 손실 허용 항목은 `dropped()`에 세지 않는다. 분류 규칙이 버린 것이 아니라 호출자가 스트림과 함께 놓은 것이다.
+- `Events`를 놓은 뒤 도착한 손실 허용 항목은 버리고 누적값에만 센다. 연결을 끝내지 않는다. 그 뒤 도착한 `Normal`·`Urgent` 사건은 계약 10처럼 `QueueFull`로 연결을 끝낸다.
 - 여유 칸의 수는 코드 상수이고 이유를 그 주석에 적는다(ST-3).
 
 **계약 10 보장의 수정.** `architecture/interfaces.md` 4.10의 "어긋난 입력은 버리지 않고 구분되는 오류로 올린다"는 장비 연결에서만 위 표처럼 바뀐다. 설계 4장이 요구한다: 형식 위반 줄, `log`, stderr가 safe와 cancel을 굶기지 못하게 한다. `connect`로 만든 연결은 예전 보장을 지킨다. 아무것도 버리지 않고, `dropped()`는 늘 0이며, `Dropped` 사건이 없다. 4.10절의 문구는 주도 세션이 고친다(결정 OD-37).
@@ -326,8 +338,11 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 
 - 지금 있는 것(프로세스 없음): `tests/contract.rs`의 `device_surface_keeps_the_contract_signatures_and_send_order`(시그니처, 보내는 순서, `DropCount`의 기본값), `wait_until_returns_a_ready_result_even_with_a_zero_limit`, `elapsed_wait_keeps_the_future_and_a_late_result_reaches_it`, `a_wake_from_another_thread_ends_the_wait_before_the_limit`(waker가 기다리는 스레드를 깨운다). `src/deadline.rs`의 단위 시험은 시계와 park를 주입해 폴링, limit 확인, park의 순서를 실제 시간 없이 본다: 준비된 future는 시계를 읽기 전에 돌아오고, park는 남은 시간만큼이며, 멈춰 있는 동안 온 결과가 지난 limit보다 먼저이고, 까닭 없이 깨도 limit은 처음부터 잰다. `tests/transport.rs`의 `malformed_input_is_visible_and_connection_continues`는 `connect` 연결의 `dropped()`가 0임을 본다.
 - 물결 1의 `hbs_rpc` 꾸러미가 닫는 것(ACC-1.3): 사건으로 촉발하는 프로세스 시험을 `hbs_testkit::supervise` 아래에서 돌린다(TS-11, 계약 47의 [`hbs_testkit.md`](hbs_testkit.md)). 받는 쪽의 EOF를 받는 스레드가 막혀 있는 동안 본다. 자식의 종료와 거절 경로. `Lossy` 알림, stderr, 형식 위반 줄의 홍수 속에서, `Normal` 요청 16개가 대기열에 있고 32개가 걸려 있을 때 쓴 `Urgent` 요청이 상대의 수신 기록에서 다음 프레임이고 그 응답이 온다. 버린 것을 센다.
+  - 꾸러미 S1-3이 닫았다. 프로세스 시험은 `tests/transport/device.rs`(`an_urgent_request_is_the_next_frame_and_its_reply_comes_through_a_flood`, `each_receive_class_meets_its_own_limit_in_an_unread_queue`, `a_child_that_exits_ends_the_urgent_request_and_both_lanes_refuse_later_ones`)와 `tests/transport/served.rs`(`the_served_side_sees_the_input_end_while_its_caller_is_blocked_and_still_answers`, `the_served_side_drops_lossy_messages_and_keeps_a_slot_for_an_urgent_one`)에 있다. 프로세스 없는 단위 시험은 `src/queue.rs`(받는 칸, 손실 허용 여유, 버린 수 알림, 놓은 뒤의 계수, 포화)와 `src/rpc.rs`(긴급 프레임이 먼저, 칸마다 순서, 긴급 송신 칸, 쓰는 쪽의 파이프 이름)에 있다.
 - 실제 시간 한도가 지나는 시험은 둘이다(TS-14의 멈춤 시험). 상대가 응답을 장벽 뒤에 잡고 있는 동안 `wait_until`이 `Elapsed`를 돌려주고, 요청은 대기 중이며, 장벽이 열리면 같은 future가 응답을 받는다. `reap_within`은 장벽 뒤에 잡힌 자식에 `StillRunning`을, 장벽이 열린 뒤 `Exited`를 돌려준다. 둘 다 관측한 순서로 단언하고 걸린 시간으로 단언하지 않는다.
+  - `tests/transport/device.rs`의 `an_elapsed_wait_keeps_the_request_and_the_same_future_gets_the_late_reply`와 `reap_within_reports_a_held_child_as_running_and_then_its_exit`다.
 - 같은 꾸러미가 기존 프로세스 시험을 `hbs_testkit`으로 옮기고 `tests/support/`의 자체 감독기를 지운다. 새 시험은 `transport` 시험 대상의 모듈이다.
+  - 옮겼다. 감독 한도와 `supervised`는 `tests/support/kit.rs`에 있다.
 
 ## MCP 클라이언트 (T020)
 
@@ -439,7 +454,7 @@ JSON 아닌 줄·미지 알림·목록 변경/로그 알림은 기존 사건을 
 
 ### 시험 상대와 수용 기준
 
-시험 상대는 `tests/mcp_support/peer.rs`, 컴파일되는 계약 fixture는 `tests/mcp.rs`다. Cargo integration test 실행 파일을 `peer::entry`로 선택하고 가짜 계획만 명시적 환경에 넘긴다. 제품의 bin/example/feature와 환경 스위치를 추가하지 않았다. 기록은 `target/mcp-tests/`에만 둔다. 기존 T014 시험은 수정하지 않았다.
+시험 상대는 `tests/mcp_support/peer.rs`, 컴파일되는 계약 fixture는 `tests/mcp.rs`다. Cargo integration test 실행 파일을 `peer::entry`로 선택하고 가짜 계획만 명시적 환경에 넘긴다. 제품의 bin/example/feature와 환경 스위치를 추가하지 않았다. 시험은 `hbs_testkit::supervise`의 작업자로 돌고, 기록은 그 사례 폴더(`target\testkit\case-*`) 안에만 둔다. 기존 T014 시험은 수정하지 않았다.
 
 | T020 기준 | 시험/증거 |
 |---|---|
@@ -452,4 +467,4 @@ JSON 아닌 줄·미지 알림·목록 변경/로그 알림은 기존 사건을 
 | 16~18 | integration test만으로 시험 상대 제공, release 라이브러리 문자열 검사·normal dependency tree·기존 시험·gate는 T020 작업 기록에 있다 |
 | 19 | 이 절의 표면·규격·검증 경계·권고와 한계 |
 | 20 | 위 OwnedTree 설명과 호출자가 가정하면 안 되는 것. 구성원별 종료·중간 오류 뒤 상태 설명 |
-| 21 (추가 1) | `changing_membership_is_neither_an_error_nor_completion`, `partial_membership_and_real_query_errors_stay_distinct`. 정상 종료 관측, 기존 transport 파일 순차 반복 결과와 최종 gate는 T020 작업 기록에 있다 |
+| 21 (추가 1) | `a_list_shorter_than_its_count_in_room_enough_completes_the_drain`(꾸러미 S1-3에서 변동 상태가 완료로 바뀌어 이전의 `changing_membership_is_neither_an_error_nor_completion`을 대신한다), `partial_membership_and_real_query_errors_stay_distinct`. 정상 종료 관측, 기존 transport 파일 순차 반복 결과와 최종 gate는 T020 작업 기록에 있다 |
