@@ -1,11 +1,14 @@
-//! Hand-made fixtures of contract 15 (plan C-2): values built by hand, behind the feature
-//! `fixtures`. No product path calls them.
+//! Hand-made fixtures of contracts 15 and 22 (plan C-2): values built by hand, behind the
+//! feature `fixtures`. No product path calls them.
 //!
 //! - The corpus files, embedded: the scenario test files, the byte cases and the diagnostic
 //!   cases with their `.diag` references.
 //! - `document_<id>()` and `script_<id>()`: the document of a corpus file and the script that
 //!   `parse` must give for it, built by hand with [`ScriptBuilder`].
 //! - `digest_<id>()`: the digests of the scenario test files.
+//! - The corpus of contract 22 (`fixtures/s2/`): the scenario files S1 to S3 and the example
+//!   files of design 14 with their documents, scripts and digests, the diagnostic cases, the
+//!   quick-fix and format pairs, the byte cases and the error corpus of design 6.9.
 //! - [`condition`]: a condition with ranges into its own text, for the conditions that type
 //!   files and simulation models hold as strings.
 //! - [`token`] and [`line_id`]: where a token of a corpus file stands, for the fixtures of
@@ -17,10 +20,12 @@
 
 mod builder;
 mod corpus;
+mod stage2;
 
 pub use builder::{
-    Check, ScriptBuilder, Written, compare, condition, in_range, line_id, number, quantity, token,
-    word,
+    Check, ScriptBuilder, Source, Written, bare, bytes, call_source, compare, condition,
+    condition_of, contains, dut, in_range, integer, line_id, matches, number, occurs, quantity,
+    raw, reading, reference, reference_source, text, token, toleranced, word,
 };
 pub use corpus::{
     DIAG_CASES, DiagCase, TEXT_BOM_CRLF, TEXT_COMMENTS_AND_BLANKS, TEXT_DIGESTS_TESTS,
@@ -35,4 +40,12 @@ pub use corpus::{
     script_comments_and_blanks, script_fail_current, script_fail_teardown, script_foreign_setpoint,
     script_hangul_title, script_limit_static, script_mixed_endings, script_no_final_newline,
     script_no_verdict, script_nothing, script_pass, script_peer_faults, script_primary_value,
+};
+pub use stage2::{
+    ERRORS_BOOT_SCRIPT_DIAG, ERRORS_CYCLE_SCRIPT_DIAG, FIX_CASES, FMT_CASES, FixCase, FmtCase,
+    S2_DIAG_CASES, TEXT_ARGS_AND_IN_LINES, TEXT_BOOT, TEXT_DIGESTS_TESTS_S2, TEXT_ERRORS_BOOT,
+    TEXT_ERRORS_CYCLE, TEXT_FULL_BOM_CRLF, TEXT_POWER, TEXT_S1_BOOT, TEXT_S2_FLASH, TEXT_S3_CYCLE,
+    digest_boot, digest_power, digest_s1_boot, digest_s2_flash, digest_s3_cycle, document_boot,
+    document_power, document_s1_boot, document_s2_flash, document_s3_cycle, s2_diag_case,
+    script_boot, script_power, script_s1_boot, script_s2_flash, script_s3_cycle,
 };

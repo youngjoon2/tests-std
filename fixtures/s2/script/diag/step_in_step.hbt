@@ -1,0 +1,14 @@
+uses supply main
+
+test Steps inside steps
+  step Outer
+    main.on
+    step Inner
+      main.off
+    repeat 2
+      step Repeated
+        main.on
+  for each v
+    in 1 V
+    step Allowed
+      main.set voltage=$v limit=2A

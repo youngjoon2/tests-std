@@ -1,0 +1,7 @@
+uses supply main
+
+test Spaces that are not ASCII
+  about 제목 안의　전각 공백은 글자다
+  main.set voltage=12V limit=2A
+  wait 100　ms
+  main.off # 주석 안의 공백은 보지 않는다

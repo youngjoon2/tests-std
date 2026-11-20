@@ -1,0 +1,30 @@
+uses supply main
+  main.on
+
+group warm
+  step Warm up
+    main.on
+  group inner
+
+test Lines the place does not take
+  about 설명
+    main.on
+  setup
+    step Not here
+      main.on
+    repeat 2
+      main.on
+  main.on
+    wait 100 ms
+    within 1 s
+      main.off
+      expect main.output == on
+        main.off
+  wait 100 ms
+    main.on
+  uses supply aux
+  in 1 V
+  import 'lib.hbt'
+  step Body
+    watch never main.output == tripped
+main.off

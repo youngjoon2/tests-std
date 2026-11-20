@@ -1,0 +1,8 @@
+uses supply main
+uses relay ign
+
+test A window after an action
+  ign.close
+  within 3 s
+    expect main.output == on
+  main.off

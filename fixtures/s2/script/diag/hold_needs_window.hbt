@@ -1,0 +1,7 @@
+uses supply main
+
+test A hold outside a window
+  main.on
+    within 1 s
+      expect main.current in 0.1 A .. 0.5 A for 200 ms
+  expect main.current in 0.1 A .. 0.5 A for 200 ms

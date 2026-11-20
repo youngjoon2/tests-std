@@ -1,0 +1,9 @@
+uses supply main
+uses meter dmm
+
+test Units that are not ASCII
+  main.set voltage=12V limit=500µA
+  main.set voltage=12V limit=500uA
+  expect dmm.resistance > 10 kΩ
+  expect dmm.temperature < 40 ℃
+  wait 100 μs

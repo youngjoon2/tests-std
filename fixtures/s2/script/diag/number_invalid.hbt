@@ -1,0 +1,12 @@
+uses supply main
+
+test Numbers the format refuses
+  main.set voltage=012V limit=2A
+  main.set voltage=5.V limit=2A
+  main.set voltage=.5V limit=2A
+  wait 00 ms
+  within 1. s
+  main.set voltage=-0x0C limit=2A
+  main.set voltage=0b102 limit=2A
+  probe.read32 addr=0x100000000000000000000000000000000
+  main.set voltage=12V limit=2A

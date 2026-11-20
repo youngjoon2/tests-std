@@ -454,11 +454,14 @@ fn field_test(
     units: &UnitTable,
 ) -> Result<FieldTest, SimError> {
     let (role, reading, field) = match &condition.left {
+        // A reading with arguments is a form of contract 22 that this world does not read
+        // yet: it falls to the last arm.
         Operand::Reading {
             role,
             reading,
             field,
-        } => (
+            args,
+        } if args.is_empty() => (
             &role.value,
             &reading.value,
             field.as_ref().map_or(&reading.value, |field| &field.value),

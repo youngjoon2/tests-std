@@ -1,0 +1,15 @@
+hbs-diag 1
+2:3 error structure child-not-allowed 19..26
+7:3 error structure child-not-allowed 68..79
+11:5 error structure child-not-allowed 135..142
+13:5 error structure child-not-allowed 155..168
+15:5 error structure child-not-allowed 187..195
+18:5 error structure child-not-allowed 224..235
+20:7 error structure child-not-allowed 257..265
+22:9 error structure child-not-allowed 305..313
+24:5 error structure child-not-allowed 332..339
+25:3 error structure child-not-allowed 342..357
+26:3 error structure child-not-allowed 360..366
+27:3 error structure child-not-allowed 369..385
+29:5 error structure child-not-allowed 402..436
+30:1 error structure child-not-allowed 437..445

@@ -25,6 +25,7 @@ fn reading_operand(condition: &Condition) -> (&str, &str, Option<&str>) {
             role,
             reading,
             field,
+            ..
         } => (
             role.value.as_str(),
             reading.value.as_str(),

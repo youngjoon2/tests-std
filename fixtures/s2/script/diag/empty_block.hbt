@@ -1,0 +1,11 @@
+uses supply main
+
+test Blocks without a body
+  step Nothing here
+  step Something
+    main.on
+  repeat 3
+  for each v
+    in 1 V, 2 V
+  repeat 2
+    main.off

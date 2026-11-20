@@ -1,0 +1,10 @@
+uses supply main
+
+tset Misspelled keyword
+  main.on
+
+test Unknown words at the start of a line
+  expext main.output == on
+  main
+  Main.On.
+  voltage=12V

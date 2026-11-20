@@ -1,0 +1,31 @@
+import '../commands/power.hbt'
+uses supply main
+uses relay ign
+uses debugger probe
+uses console uart
+
+setup                                           # 파일 범위: 이 파일의 테스트들 앞에 한 번
+  call power_up psu=main sw=ign limit=2A
+  probe.connect
+  probe.load image=$dut.image.app
+
+teardown
+  probe.halt
+  ign.open
+  main.off
+
+test Boot banner and current
+  about 실행을 시작한 뒤 3초 안에 부팅 메시지와 소비 전류를 확인한다
+  duts ecu_a ecu_b
+
+  step Start the target
+    probe.reset mode=halt
+    probe.go
+      within 3 s
+        expect uart.line contains $dut.var.boot_banner
+        expect main.current in 0.1 A .. 0.5 A for 200 ms
+
+test Marker in RAM
+  about 부팅 뒤 메모리 표식을 확인한다
+  wait until probe.var name="boot_state" == 3 timeout 5 s
+  expect probe.read32 addr=0x20000000 == 0xCAFE0001

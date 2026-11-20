@@ -1,0 +1,68 @@
+hbt 1
+import 'lib/groups.hbt'
+uses supply main needs protection
+uses acme.chamber box
+uses console uart
+uses can bus
+uses debugger probe
+
+setup
+  main.set voltage=12V limit=2A
+teardown
+  main.off
+
+group soak
+  about 온도를 잡고 기다린다
+  param psu supply
+    about 전원 역할
+  param mode (fast|slow) = slow
+  param chamber acme.chamber
+  param level voltage in 1 V .. 15 V = 12 V
+  step Hold
+    psu.on
+    wait 1 s
+
+test Every form once
+  about 모든 꼴을 한 번씩 쓴다
+  id every_form
+  tags smoke full
+  duts ecu_a ecu_b
+  needs sleep_mode
+  on fail continue
+  watch never uart.line contains "PANIC"
+  setup
+    main.acme.ramp rate=1V
+  step Act
+    main.set 12V limit=2A
+    bus.send
+      id=0x18FF50E5
+      data=hex"01 02 03 04"
+    call soak psu=main mode=fast chamber=box
+      within 1 s
+        let v = main.voltage
+        expect bus.frame id=0x123
+    start uart.capture as log
+      within 0 s .. 2 s full
+        expect uart.line matches 'BOOT*'
+        always main.voltage in 11 V .. 13 V
+        never main.output == tripped
+        expect main.current in 0.1 A .. 0.5 A for 200 ms
+    wait until main.output == on timeout 1 s
+    within 2 s
+      never main.output == tripped
+    expect main.voltage == $v +- 100 mV
+    expect call acme.adc_read ch=1 in 1.1 V .. 1.3 V
+    expect probe.read32 addr=0x20000000 == 0b1010
+    expect $v >= 11.5 V
+    let w = call acme.adc_read ch=2
+    stop log
+    attach log
+  repeat $dut.var.soak_count
+    main.off
+  for each level in 9 V, 12 V
+    in 16 V
+    main.set voltage=$level limit=2A
+  probe.load image='build/app.elf'
+  uart.send text="line\r\n" raw=hex"0D0A"
+  teardown
+    main.off

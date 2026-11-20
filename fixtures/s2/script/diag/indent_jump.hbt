@@ -1,0 +1,7 @@
+uses supply main
+
+test Indentation that skips a level
+  main.on
+      within 1 s
+        expect main.output == on
+  main.off

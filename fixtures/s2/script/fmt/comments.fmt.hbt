@@ -1,0 +1,6 @@
+uses supply main          # the role
+uses relay ign            # the relay
+
+test Comments stay
+  main.set voltage=12V  # setpoint
+  ign.close               # close

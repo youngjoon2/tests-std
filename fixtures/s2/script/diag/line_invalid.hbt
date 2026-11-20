@@ -1,0 +1,25 @@
+uses supply
+uses supply main extra
+import "lib.hbt"
+
+group warm
+  param psu
+  psu.on
+
+test Lines that do not fit their own form
+  on fail maybe
+  tags
+  watch sometimes main.output == on
+  main.set voltage=
+  main.set voltage=12V 2A
+  wait
+  wait until main.output == on
+  within 1 s 2 s
+  expect main.output ==
+  let v main.voltage
+  start main.log trace
+  repeat
+  for each
+  stop
+  teardown now
+    main.off

@@ -375,6 +375,7 @@ fn field_condition(
             role: spanned(name("main")),
             reading: spanned(name(reading)),
             field: field.map(|field| spanned(name(field))),
+            args: Vec::new(),
         },
         test: ConditionTest::Compare {
             op: spanned(op),
@@ -511,6 +512,7 @@ fn any_condition() -> impl Strategy<Value = Condition> {
             role: spanned(name(role)),
             reading: spanned(name(reading)),
             field: field.map(|field| spanned(name(field))),
+            args: Vec::new(),
         });
     let bare = var_text().prop_map(|var| Operand::Bare(spanned(name(var))));
     (prop_oneof![3 => reading, 1 => bare], test_of()).prop_map(|(left, test)| Condition {

@@ -1,0 +1,7 @@
+uses supply main
+uses debugger probe
+
+test Units after prefixed numbers
+  main.set voltage=0x0CV limit=2A
+  wait 0x10 ms
+  expect probe.read32 addr=0x20000000 mask=0xF0 == 0x30

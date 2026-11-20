@@ -100,6 +100,7 @@ fn observation(supply: &DeviceType, condition: &Condition) -> Observation {
             role,
             reading,
             field: None,
+            ..
         } => (role.value.clone(), reading.value.clone()),
         other => panic!("the scenarios judge single-valued readings, not {other:?}"),
     };
@@ -170,7 +171,7 @@ fn check_part(id: &str, line: &ScriptLine, part: &Part<'_>) {
             );
             assert_eq!(
                 **planned,
-                observation(&supply, condition),
+                observation(&supply, &condition.condition),
                 "{id}: line {number}"
             );
         }
@@ -181,7 +182,7 @@ fn check_part(id: &str, line: &ScriptLine, part: &Part<'_>) {
             );
             assert_eq!(
                 *planned,
-                observation(&supply, condition),
+                observation(&supply, &condition.condition),
                 "{id}: line {number}"
             );
         }

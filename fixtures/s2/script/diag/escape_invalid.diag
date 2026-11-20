@@ -1,0 +1,3 @@
+hbs-diag 1
+5:21 error syntax escape-invalid 99..101
+6:19 error syntax escape-invalid 124..128

@@ -1,0 +1,12 @@
+uses supply main
+uses relay ign
+
+test Already in the standard form
+  main.set voltage=12V limit=2A
+  ign.close
+    within 3 s
+      expect main.current in 0.1 A .. 0.5 A for 200 ms
+  wait 100 ms
+  teardown
+    ign.open
+    main.off

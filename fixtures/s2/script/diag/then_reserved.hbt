@@ -1,0 +1,7 @@
+uses console uart
+
+test Ordered expectations are reserved
+  uart.send_line text="go"
+    within 1 s
+      expect uart.line contains "A" then uart.line contains "B"
+      expect uart.line contains "A"

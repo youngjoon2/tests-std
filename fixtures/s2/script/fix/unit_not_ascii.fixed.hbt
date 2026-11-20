@@ -1,0 +1,4 @@
+uses supply main
+
+test A unit that is not ASCII
+  main.set voltage=12V limit=500uA

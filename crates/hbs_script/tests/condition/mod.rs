@@ -77,6 +77,7 @@ fn the_output_of_main_is_on() {
             role: named("main", 0, 4),
             reading: named("output", 5, 11),
             field: None,
+            args: Vec::new(),
         },
         test: ConditionTest::Compare {
             op: Spanned {
@@ -104,6 +105,7 @@ fn the_voltage_of_main_is_nine_volts_or_more() {
             role: named("main", 0, 4),
             reading: named("voltage", 5, 12),
             field: None,
+            args: Vec::new(),
         },
         test: ConditionTest::Compare {
             op: Spanned {
@@ -144,6 +146,7 @@ fn a_field_and_a_range() {
             role: named("main", 0, 4),
             reading: named("setpoint", 5, 13),
             field: Some(named("voltage", 14, 21)),
+            args: Vec::new(),
         }
     );
     let ConditionTest::InRange { low, high } = &built.test else {

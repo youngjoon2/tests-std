@@ -1,0 +1,21 @@
+uses supply main
+uses can bus
+
+group power_up
+  about 정격 전압과 전류 제한을 걸고 출력을 켠다
+  param psu supply                          # 역할 인자. 타입 낱말이 장비 타입이다
+  param limit current in 0.1 A .. 3 A = 2 A
+    about 전류 제한
+  psu.set voltage=$dut.rail.vbat.nominal limit=$limit
+  psu.on
+
+test Argument lines and in lines
+  bus.send
+    id=0x18FF50E5
+    data=hex"01 02 03 04 05 06 07 08"
+
+  for each v
+    in 9 V, 12 V
+    in 16 V
+    step Supply sweep
+      main.set voltage=$v limit=2A

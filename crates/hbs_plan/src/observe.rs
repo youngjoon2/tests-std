@@ -4,7 +4,9 @@
 
 use hbs_catalog::{DeviceType, ReadingClass, ReadingField};
 use hbs_schema::{Name, ScopeSeg, Spanned, Value, ValueType};
-use hbs_script::{CompareOp, Condition, ConditionTest, Node, NodeKind, Operand, ValueExpr, Within};
+use hbs_script::{
+    CompareOp, Condition, ConditionTest, Judge, Node, NodeKind, Operand, ValueExpr, Within,
+};
 use hbs_text::ByteRange;
 
 use crate::build::{ALWAYS, Binder, keyword, source};
@@ -78,8 +80,16 @@ impl<'a> Binder<'a> {
         let mut judging = false;
         for child in &node.children {
             let (mode, condition) = match &child.kind {
-                NodeKind::Expect(condition) => (ObserveMode::Expect, condition),
-                NodeKind::Always(condition) => (ObserveMode::Always, condition),
+                // A hold `for D` is a form of contract 22 that this crate does not plan yet:
+                // such a line falls to the arm of the other typed lines.
+                NodeKind::Expect(Judge {
+                    condition,
+                    hold: None,
+                }) => (ObserveMode::Expect, condition),
+                NodeKind::Always(Judge {
+                    condition,
+                    hold: None,
+                }) => (ObserveMode::Always, condition),
                 NodeKind::Unsupported(_) | NodeKind::Broken | NodeKind::Uninterpreted => continue,
                 _ => {
                     self.findings.report(PlanKind::NotSupportedYet, child.range);
@@ -124,11 +134,14 @@ impl<'a> Binder<'a> {
         line: ByteRange,
     ) -> Option<Observation> {
         let (role, reading, field) = match &condition.left {
+            // A reading with arguments is a form of contract 22 that this crate does not plan
+            // yet: it falls to the last arm.
             Operand::Reading {
                 role,
                 reading,
                 field,
-            } => (role, reading, field.as_ref()),
+                args,
+            } if args.is_empty() => (role, reading, field.as_ref()),
             Operand::Bare(name) => {
                 self.findings
                     .report(PlanKind::OperandNotAllowed, name.range);

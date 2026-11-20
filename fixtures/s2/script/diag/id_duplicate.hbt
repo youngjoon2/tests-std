@@ -1,0 +1,13 @@
+uses supply main
+
+test First
+  id boot_check
+  main.on
+
+test Second
+  id boot_check
+  main.off
+
+test Third
+  id other_check
+  main.on

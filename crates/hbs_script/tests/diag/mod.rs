@@ -11,7 +11,7 @@ use hbs_script::fixtures::{DIAG_CASES, DiagCase, diag_case};
 use hbs_text::Position;
 use hbs_text::fixtures::document_lf;
 
-use crate::kind::NAMES;
+use crate::kind::{NAMES, STAGE_ONE_KINDS};
 use crate::support::{lines, range, written};
 
 /// One line of a `.diag` file.
@@ -350,10 +350,10 @@ fn every_range_covers_the_text_written_for_it_by_hand() {
     }
 }
 
-/// Plan, contract 15: one case per kind.
+/// Plan, contract 15: one case per kind of contract 15.
 #[test]
 fn every_kind_has_the_case_named_after_it() {
-    for (_, name) in NAMES {
+    for (_, name) in NAMES[..STAGE_ONE_KINDS].iter().copied() {
         let case = diag_case(&name.replace('-', "_"));
         assert!(
             entries(&case).iter().any(|entry| entry.kind == name),

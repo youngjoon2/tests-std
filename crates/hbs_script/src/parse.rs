@@ -7,13 +7,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use hbs_schema::{Diagnostic, Name, Spanned};
+use hbs_schema::{Diagnostic, Name, Spanned, TypeName};
 use hbs_text::{ByteRange, Line, LineId, TextDocument};
 
 use crate::condition::{self, Fault as ConditionFault};
 use crate::kind::{ScriptKind, diagnostic};
 use crate::node::{
-    Action, Argument, Keyword, Node, NodeKind, Script, UnsupportedKind, Uses, ValueExpr, Within,
+    Action, Argument, Judge, Keyword, Node, NodeKind, Script, UnsupportedKind, Uses, ValueExpr,
+    Within,
 };
 use crate::scan::{Pieces, Scan, dotted_names, starts_with_name_and_equals};
 use crate::value::{self, Fault as ValueFault};
@@ -416,10 +417,20 @@ impl<'d> Reader<'d> {
             Head::Expect | Head::Always => {
                 let pieces = self.pieces(tokens.get(1..).unwrap_or_default(), scan);
                 match condition::read(&pieces) {
-                    Ok(condition) if head == Head::Expect => {
-                        typed(NodeKind::Expect(condition), None)
-                    }
-                    Ok(condition) => typed(NodeKind::Always(condition), None),
+                    Ok(condition) if head == Head::Expect => typed(
+                        NodeKind::Expect(Judge {
+                            condition,
+                            hold: None,
+                        }),
+                        None,
+                    ),
+                    Ok(condition) => typed(
+                        NodeKind::Always(Judge {
+                            condition,
+                            hold: None,
+                        }),
+                        None,
+                    ),
                     Err(ConditionFault::NotSupportedYet) => unsupported(UnsupportedKind::Form),
                     Err(ConditionFault::NumberInvalid(at)) => broken(ScriptKind::NumberInvalid, at),
                     Err(ConditionFault::LineInvalid) => line_invalid,
@@ -487,6 +498,14 @@ impl<'d> Reader<'d> {
                 needs.push(group);
             }
         }
+        // A name is always a type name; `None` does not occur.
+        let Some(type_word) = TypeName::new(type_name.value.as_str()) else {
+            return line_invalid;
+        };
+        let type_name = Spanned {
+            value: type_word,
+            range: type_name.range,
+        };
         let uses = Uses {
             type_name,
             role,
@@ -538,6 +557,7 @@ impl<'d> Reader<'d> {
         }
         let action = Action {
             role,
+            vendor: None,
             verb,
             primary,
             args,
@@ -750,6 +770,28 @@ fn accepts(parent: Option<&NodeKind>, head: Head) -> bool {
         | NodeKind::Unsupported(_)
         | NodeKind::Broken
         | NodeKind::Uninterpreted => false,
+        // Forms of contract 22 that this parser does not give yet (S2-N4a).
+        NodeKind::Import(_)
+        | NodeKind::Group(_)
+        | NodeKind::Param(_)
+        | NodeKind::Id(_)
+        | NodeKind::Tags(_)
+        | NodeKind::Duts(_)
+        | NodeKind::Needs(_)
+        | NodeKind::OnFail(_)
+        | NodeKind::Watch { .. }
+        | NodeKind::Step(_)
+        | NodeKind::Never(_)
+        | NodeKind::WaitUntil { .. }
+        | NodeKind::Let { .. }
+        | NodeKind::Call(_)
+        | NodeKind::Start(_)
+        | NodeKind::Stop(_)
+        | NodeKind::Attach(_)
+        | NodeKind::Repeat(_)
+        | NodeKind::ForEach { .. }
+        | NodeKind::In(_)
+        | NodeKind::ArgumentLine(_) => false,
     }
 }
 

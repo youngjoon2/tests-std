@@ -1,0 +1,9 @@
+hbs-diag 1
+4:20 error syntax number-invalid 69..73
+5:20 error syntax number-invalid 102..105
+6:20 error syntax number-invalid 134..137
+7:8 error syntax number-invalid 154..156
+8:10 error syntax number-invalid 169..171
+9:20 error syntax number-invalid 193..198
+10:20 error syntax number-invalid 227..232
+11:21 error syntax number-invalid 262..297

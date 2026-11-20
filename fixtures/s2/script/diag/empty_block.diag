@@ -1,0 +1,4 @@
+hbs-diag 1
+4:3 error structure empty-block 47..64
+7:3 error structure empty-block 96..104
+8:3 error structure empty-block 107..117

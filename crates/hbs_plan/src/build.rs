@@ -6,7 +6,7 @@
 //! conditions), `value` (written values against declared types).
 
 use hbs_schema::{Diagnostic, Name, Nanos, ScopeSeg, Spanned, StepRef};
-use hbs_script::{Node, NodeKind, Script, ValueExpr};
+use hbs_script::{Judge, Node, NodeKind, Script, ValueExpr};
 use hbs_text::{ByteRange, Line, LineId};
 
 use crate::kind::{Findings, PlanKind};
@@ -142,9 +142,12 @@ impl<'a> Binder<'a> {
             NodeKind::Wait(written) => PlanNodeKind::Wait {
                 duration: self.duration(written)?,
             },
-            NodeKind::Expect(condition) => {
-                PlanNodeKind::Check(self.condition(condition, node.range)?)
-            }
+            // A hold `for D` is a form of contract 22 that this crate does not plan yet: such a
+            // line falls to the last arm.
+            NodeKind::Expect(Judge {
+                condition,
+                hold: None,
+            }) => PlanNodeKind::Check(self.condition(condition, node.range)?),
             NodeKind::Always(_) => {
                 self.findings
                     .report(PlanKind::AlwaysNeedsWindow, keyword(node.range, ALWAYS));

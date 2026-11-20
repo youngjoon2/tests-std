@@ -1,0 +1,6 @@
+hbs-digests 1
+sha256:5c5bb3a587f9515af067c979bde5e8f842d471613428ae4fe8427e425fb6b5fc  fixtures/s2/example/tests/s1_boot.hbt
+sha256:1967975938b96bf8a0a7566fa8b15d3a6c1d10886d743799b83cb093aa96badd  fixtures/s2/example/tests/s2_flash.hbt
+sha256:c83b197dfa41e4538a6755d46a8a5a022306f69439789cc70607e178572c6be5  fixtures/s2/example/tests/s3_cycle.hbt
+sha256:5feb25b5f3bba3c4e36b74b1aae6078426def4a4311ebb272f02ee9637175ec3  fixtures/s2/example/tests/boot.hbt
+sha256:fc840d1c616d6bcd22ada52f3db60d1fc23cfe12eafe75e4e9f3c3bb0fadc737  fixtures/s2/example/commands/power.hbt
