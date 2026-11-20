@@ -57,3 +57,5 @@ F3 [경미] `crates/hbs_rpc/src/rpc.rs` 1308~1309행의 주석("both lanes are r
 - cargo와 gate를 돌리지 않았다. 보고의 gate 출력(PASS)과 하류 `hbs_simhost`, `hbs_cli`, `hbs_testkit`의 통과, 보고가 적은 실제 변이 실행(`Writes::pop`의 `Flow`·`Normal` 바꿈)은 다시 보지 않았다.
 - 장비 쪽 프로세스 시험은 S1-3의 `lanes`처럼 250 KiB 프레임이 파이프와 상대의 읽기 버퍼보다 크다는 가정에 기댄다. Windows의 파이프 버퍼 크기는 확인하지 않았다. 가정이 깨지면 기록의 단언이 실패하고 거짓 통과는 없다(보고와 같은 판단).
 - 받는 쪽 프로세스 시험이 받는 차례의 변이를 잡는 것은 읽기 스레드와 시험 스레드의 경쟁에 기댄다. 그 변이가 몇 번에 한 번 잡히는지는 재지 않았다.
+
+REVIEW S2-N2 1b6bf104318b9b4c61cd07070858b023aa8012cb verdict=PASS
