@@ -1,11 +1,14 @@
 //! The world: one twin per role, joined by the rules of the DUT model, on the virtual clock.
 
 use hbs_bench::SimModel;
-use hbs_catalog::DeviceType;
+use hbs_catalog::{DeviceType, ReadingClass};
 use hbs_schema::{Name, Nanos, UnitTable, Value};
 
+use crate::arguments::{reading_refusal, verb_refusal};
 use crate::error::SimError;
 use crate::reply::TwinReply;
+use crate::run::Live;
+use crate::setup::{Setup, build};
 
 /// One role of a world and the type its twin is built from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,7 +29,10 @@ pub struct SimRole<'a> {
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct World {
-    now: Nanos,
+    /// The twins and rules, as checked by `new`. They do not change.
+    setup: Setup,
+    /// The clock, the state variables and the state of the rules.
+    live: Live,
 }
 
 impl World {
@@ -34,41 +40,82 @@ impl World {
     /// of the model, starts the state the model names, and settles the rules at time 0
     /// (description document, section 4). The first failure, in the order of that section, is
     /// the answer.
-    ///
-    /// The skeleton builds nothing: it answers with the stage error.
     pub fn new(
-        _roles: &[SimRole<'_>],
-        _model: Option<&SimModel>,
-        _units: &UnitTable,
+        roles: &[SimRole<'_>],
+        model: Option<&SimModel>,
+        units: &UnitTable,
     ) -> Result<World, SimError> {
-        Err(SimError::NotInThisStage)
+        let (setup, mut live) = build(roles, model, units)?;
+        setup.settle(&mut live, Nanos(0))?;
+        Ok(World { setup, live })
     }
 
     /// The current virtual time.
     pub fn now(&self) -> Nanos {
-        self.now
+        self.live.now
     }
 
     /// Moves the virtual time to `to`, applying in time order every rule activation and
     /// removal up to and including `to`. Answers `to` (section 6.3). An error leaves the world
     /// as it was, the time included.
-    ///
-    /// The skeleton answers with the stage error.
-    pub fn advance(&mut self, _to: Nanos) -> Result<Nanos, SimError> {
-        Err(SimError::NotInThisStage)
+    pub fn advance(&mut self, to: Nanos) -> Result<Nanos, SimError> {
+        let now = self.live.now;
+        if to < now {
+            return Err(SimError::TimeBackwards { now, to });
+        }
+        let mut live = self.live.clone();
+        while let Some(at) = self.setup.next_activation(&live, to) {
+            live.now = at;
+            self.setup.settle(&mut live, at)?;
+        }
+        live.now = to;
+        self.live = live;
+        Ok(to)
     }
 
     /// Calls the verb or reading `member` of the twin of `role` with `args`, at the current
     /// virtual time (section 5). It does not move the time. A reading, an `Unsupported` or
     /// `Rejected` answer and an error leave the world as it was.
-    ///
-    /// The skeleton answers with the stage error.
     pub fn invoke(
         &mut self,
-        _role: &Name,
-        _member: &Name,
-        _args: &[(Name, Value)],
+        role: &Name,
+        member: &Name,
+        args: &[(Name, Value)],
     ) -> Result<TwinReply, SimError> {
-        Err(SimError::NotInThisStage)
+        let Some(twin) = self.setup.twin(role) else {
+            return Err(SimError::UnknownRole(role.clone()));
+        };
+        if let Some(verb) = twin.device_type.verb(member) {
+            let Some(entry) = twin.verbs.iter().find(|entry| entry.verb == *member) else {
+                return Ok(TwinReply::Unsupported);
+            };
+            if let Some(detail) = verb_refusal(verb, entry, args) {
+                return Ok(TwinReply::Rejected { detail });
+            }
+            let mut live = self.live.clone();
+            self.setup.apply(&mut live, twin, entry, args)?;
+            let now = live.now;
+            self.setup.settle(&mut live, now)?;
+            self.live = live;
+            return Ok(TwinReply::Done { values: Vec::new() });
+        }
+        let Some(reading) = twin.device_type.reading(member) else {
+            return Ok(TwinReply::Unsupported);
+        };
+        if reading.class == ReadingClass::Event {
+            return Ok(TwinReply::Unsupported);
+        }
+        let Some(entry) = twin
+            .readings
+            .iter()
+            .find(|entry| entry.declared.name == *member)
+        else {
+            return Ok(TwinReply::Unsupported);
+        };
+        if let Some(detail) = reading_refusal(member, args) {
+            return Ok(TwinReply::Rejected { detail });
+        }
+        let values = self.setup.read(&self.live, twin, entry)?;
+        Ok(TwinReply::Done { values })
     }
 }

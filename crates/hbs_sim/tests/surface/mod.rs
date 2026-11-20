@@ -106,7 +106,6 @@ fn the_error_variants_are_those_of_the_document() {
         },
         SimError::Unsettled { at: Nanos(0) },
         SimError::Value(QuantityError::Number(DecimalError::Overflow)),
-        SimError::NotInThisStage,
     ];
     let spellings: Vec<&str> = all
         .iter()
@@ -118,7 +117,6 @@ fn the_error_variants_are_those_of_the_document() {
             SimError::TimeBackwards { .. } => "time backwards",
             SimError::Unsettled { .. } => "unsettled",
             SimError::Value(_) => "value",
-            SimError::NotInThisStage => "not in this stage",
         })
         .collect();
     assert_eq!(
@@ -131,7 +129,6 @@ fn the_error_variants_are_those_of_the_document() {
             "time backwards",
             "unsettled",
             "value",
-            "not in this stage",
         ]
     );
 }
