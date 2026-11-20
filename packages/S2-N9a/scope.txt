@@ -1,5 +1,5 @@
 # S2-N9a stage-2 wave 3a: hbs_plan part 1 (binding)
-base BASE
+base c6f5515777771fb76f6a396486662eb8555c09e3
 path crates/hbs_plan/src/*.rs
 path crates/hbs_plan/tests/**
 path docs/interfaces/hbs_plan.md

@@ -1,5 +1,5 @@
 # S2-G3b stage-2 G wave 2: hbs_workspace part 1b (with the contract change of S2-CG decisions 21)
-base BASE
+base c6f5515777771fb76f6a396486662eb8555c09e3
 path crates/hbs_workspace/src/**
 path crates/hbs_workspace/tests/index/**
 path crates/hbs_workspace/tests/settings_write/**
