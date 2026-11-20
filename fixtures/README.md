@@ -15,7 +15,7 @@
 | `fixtures/s1/runs/*.run.jsonl` | 19 | 머리 줄의 `record` | 줄 수가 같다. 1번 줄은 `hbs_wire::record::mask_header`를 거친 뒤 같다. 나머지 줄은 바이트가 같다 | `hbs_wire`, `hbs_run_store`, `hbs_cli` |
 | `fixtures/s1/runs/variants.lines` | 19 | 첫 줄 `hbs-lines 1 record` | 줄마다 `line_variants()`의 같은 자리 원소로 복호되고, 다시 같은 바이트로 부호화된다 | `hbs_wire` |
 | `fixtures/s1/transcripts/*.transcript` | 18 | 첫 줄 `hbs-transcript 1 bundle A` | 줄마다 `mask_transcript_line`을 거친 뒤 바이트가 같다 | `hbs_wire`, `hbs_simhost`, `hbs_cli`(재생 상대의 각본으로도 쓴다) |
-| `fixtures/s1/transcripts/variants.lines` | 18 | 첫 줄 `hbs-lines 1 bundle A` | 줄마다 복호되고, 다시 같은 바이트로 부호화된다 | `hbs_wire`, `hbs_cli`(응답 대응표) |
+| `fixtures/s1/transcripts/variants.lines` | 18 | 첫 줄 `hbs-lines 1 bundle A` | 줄마다 복호되고, 다시 같은 바이트로 부호화된다. 예외는 모르는 멤버가 든 네 줄(파일의 4, 17, 18, 26줄)이다: 읽으면 그 이름이 `unknown_fields`에 오고, 모르는 멤버는 값에 들지 않으므로 다시 쓴 바이트는 원래 줄이 아니다(`hbs_wire.md` 9.2절) | `hbs_wire`, `hbs_cli`(응답 대응표) |
 | Rust fixture, `crates/<crate>/src/fixtures/**` | 그 크레이트의 계약 | 없음(코드) | `==`로 비교한다 | 하류 크레이트의 시험 |
 
 ## 규칙
