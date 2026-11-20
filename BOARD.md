@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-21 | main@1e8491f (origin과 같음) | 2단계: S2-G5(탐색) 병합. 지금 S2-C3 행 j0~j3(n3), S2-G6(g2). g1에서 주도 세션이 64 KiB 줄의 릴리스 측정
+updated: 2026-11-21 | main@a1b3841 (origin과 같음) | 2단계: 탐색(S2-G5)과 설정 창(S2-G6) 병합. 지금 S2-G7(첫 실행 가능한 앱, g1), S2-C3 행 j0~j3(n3)
 
 **지금.** 소유자가 절차를 가볍게 하고 3단계까지 먼저 완성하기로 정했다(ADR 0026). 1단계가 끝났다(f75f328). 2단계(언어 전체와 첫 실행 가능한 앱): N 차선은 계약 1부·2부·3a, 계약 변경 S2-C4, 물결 1, 2a, 2b가 병합되었다. 지금 물결 3a(`hbs_plan` 1부, `hbs_sim`)와 계약 3부의 나머지 행이 돈다. G 차선은 S2-G3b(작업공간 1부 b)가 돈다. 그다음 탐색·설정 창(S2-G5, S2-G6), 첫 실행 가능한 앱(S2-G7). 소유자가 할 일은 없다.
 
@@ -65,7 +65,8 @@ updated: 2026-11-21 | main@1e8491f (origin과 같음) | 2단계: S2-G5(탐색) �
 | S2-G3b | G 물결 2: `hbs_workspace` 1부 b의 본문과 계약 변경 | G | merged(e02660d, 실행 넷: 측정 예의 1 MiB 줄과 FolderError 칸 때문에 범위를 두 번 넓힘) | 판정은 `S2-CG\decisions.md` 21, 22절 |
 | S2-N9a | 물결 3a: `hbs_plan` 1부(결합) | N | merged(5127aaf) | 판정은 `S2-C\decisions.md` 35절. 그다음 S2-N9b(3b 뒤) |
 | S2-N10 | 물결 3a: `hbs_sim`(계약 24의 쌍둥이 해석기와 모델 효과) | N | merged(1e94772) | 판정은 `S2-C\decisions.md` 33절. 그다음 S2-N14, S2-N15(3b 뒤) |
-| S2-G5, S2-G6 | G 물결 2: 탐색 화면, 설정 창 | G, g1, g2 | S2-G5 merged(1e8491f). S2-G6 running | 판정은 `S2-CG\decisions.md` 23절. 그다음 S2-G7(첫 실행 가능한 앱, 지시 써 둠) |
+| S2-G5, S2-G6 | G 물결 2: 탐색 화면, 설정 창 | G | merged(1e8491f, a1b3841) | 판정은 `S2-CG\decisions.md` 23, 25절 |
+| S2-G7 | G 물결 2(마지막): hbstudio 조립 1부, 첫 실행 가능한 앱 | G, g1 | running, base a1b3841 | 병합 뒤 GUI를 띄울 수 있다(소유자). 그다음 G 물결 3은 S2-C3(3b) 뒤의 S2-CGb3 |
 | S2-N4a | 물결 1a: `hbs_script` 1부(문법 전체의 해석, 표지 없앰) | N | merged(54acab9) | 판정은 `S2-C\decisions.md` 16절 |
 | S2-N4b | 물결 1b: `hbs_script` 2부(소유, 편집, 빠른 수정, 표준 표기) | N | merged(037a3bb) | 판정은 `S2-C\decisions.md` 19절 |
 | S2-N5 | 물결 1c: `hbs fmt` | N | merged(2aa0684, 검토 수정 회차 포함) | 판정은 `S2-C\decisions.md` 21, 22절 |
