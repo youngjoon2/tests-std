@@ -16,15 +16,8 @@ impl DocumentId {
     /// The id with this raw value.
     ///
     /// Inside the crate only: the service numbers its documents, and the fixtures build the id
-    /// of a snapshot that no service holds. `src/fixtures/` calls it, so the implementation
-    /// package keeps this name and signature.
-    #[cfg_attr(
-        not(feature = "fixtures"),
-        expect(
-            dead_code,
-            reason = "until open is filled in, only the fixtures build document ids"
-        )
-    )]
+    /// of a snapshot that no service holds. `src/fixtures/` calls it, so this name and
+    /// signature stay.
     pub(crate) const fn from_raw(raw: u64) -> Self {
         Self(raw)
     }
@@ -40,3 +33,11 @@ impl DocumentId {
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct OpenRequest(u64);
+
+impl OpenRequest {
+    /// The number with this raw value. Inside the crate only: the service numbers its
+    /// requests.
+    pub(crate) const fn from_raw(raw: u64) -> Self {
+        Self(raw)
+    }
+}

@@ -34,8 +34,6 @@ pub enum OpenError {
     },
     /// The file holds `bytes` bytes, more than `limit` (`DOCUMENT_MAX_BYTES`, ER-6).
     TooLarge { bytes: u64, limit: u64 },
-    /// The skeleton's answer; removed by the implementation package.
-    NotInThisStage,
 }
 
 /// Why an edit, an undo or a redo changed nothing.
@@ -52,8 +50,6 @@ pub enum EditFailure {
     NothingToUndo,
     /// There is no history step to redo.
     NothingToRedo,
-    /// The skeleton's answer; removed by the implementation package.
-    NotInThisStage,
 }
 
 /// The step of a save at which it failed.
@@ -80,8 +76,6 @@ pub enum SaveError {
     ChangedOnDisk,
     /// A file operation failed at `step`.
     Io { step: SaveStep, failure: IoFailure },
-    /// The skeleton's answer; removed by the implementation package.
-    NotInThisStage,
 }
 
 /// Why a document was not closed.
@@ -92,6 +86,4 @@ pub enum CloseError {
     UnknownDocument,
     /// A save of this document is running; close it when the save has ended.
     Saving,
-    /// The skeleton's answer; removed by the implementation package.
-    NotInThisStage,
 }
