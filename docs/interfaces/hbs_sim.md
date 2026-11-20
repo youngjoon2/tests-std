@@ -1,11 +1,11 @@
 # 접점 44: 쌍둥이 모델과 시뮬레이터 호스트의 부분집합 (`hbs_sim`, `hbs_simhost`)
 
-계약 44의 설명 문서다. 1~16절은 순수 부분(`hbs_sim`: 쌍둥이 해석기, DUT 규칙, 가상 시간)이다. 17~27절은 호스트 부분(`hbs_simhost`: 시뮬레이터 호스트 `hbs-sim.exe`의 인자, 시작, 서빙, 끝남)이다. 골격은 `crates/hbs_sim/`과 `crates/hbs_simhost/`에 있다. 두 크레이트에는 fixture가 없다: 시험은 계약 16, 17의 fixture와 계약 18의 기준 대화록을 쓴다.
+계약 44의 설명 문서다. 1~16절은 순수 부분(`hbs_sim`: 쌍둥이 해석기, DUT 규칙, 가상 시간)이다. 17~27절은 호스트 부분(`hbs_simhost`: 시뮬레이터 호스트 `hbs-sim.exe`의 인자, 시작, 서빙, 끝남)이다. 순수 부분의 코드는 `crates/hbs_sim/`에, 호스트 부분은 `crates/hbs_simhost/`에 있다(호스트 부분의 상태는 17절). 두 크레이트에는 fixture가 없다: 시험은 계약 16, 17의 fixture와 계약 18의 기준 대화록을 쓴다.
 
 - 크레이트: `hbs_sim`. 순수 계층의 다섯째 층이다. `hbs_text`, `hbs_schema`, `hbs_script`, `hbs_catalog`, `hbs_bench`에 의존하고 허가된 예외는 없다. 시험에서만 `proptest`를 쓴다. `hbs_plan`, `hbs_engine`, 드라이버 크레이트, 기술 파일 해석기에 의존하지 않는다(설계 11 규칙 6, `architecture/quality-rules.md` TS-7).
 - 하는 일: 역할마다 타입의 쌍둥이 하나를 짓는다. DUT 시뮬레이션 모델의 시작 상태와 규칙으로 쌍둥이들을 잇는다. 가상 시계 위에서 동작과 읽기의 호출에 답하고, 요청받은 시각까지 규칙을 적용한다.
 - 하지 않는 일: 파일을 읽지 않는다. 프로토콜을 모른다(호스트 부분). 벽시계를 읽지 않고 난수를 쓰지 않는다. 한계를 보지 않는다: 한계 밖 호출을 거부하는 것은 엔진의 가드다(계약 21). 이름이나 열거 낱말에서 뜻을 읽지 않는다.
-- 상태: 계약을 병합할 때는 골격이다. 2절의 표가 그때 동작하는 것과 "이 단계에 없음"을 돌려주는 것을 가른다. 본문은 구현 꾸러미 S1-10이 채운다. 3~8절은 본문이 채워진 뒤의 동작이다.
+- 상태: 순수 부분은 구현되었다(구현 꾸러미 S1-10, ACC-1.10의 시뮬레이션 부분). 2절의 표면은 모두 3~8절대로 동작한다. "이 단계에 없음"을 돌려주는 갈래는 없다. 6.2절의 정착 차례 상한은 후속 꾸러미 S1-10b가 넣는다.
 
 ## 1. 근거
 
@@ -27,7 +27,7 @@
 | 양의 변환, 비교, 덧셈과 결과의 자릿수 | `hbs_schema.md` 4.4절 |
 | 수용 기준 ACC-1.10(시뮬레이션 부분) | 설계 12장. `spec/requirements.md` |
 
-계획과 설계의 글자가 정하지 않아 이 문서가 정한 것은 16절에 모았다. 주도 세션의 확인이 필요하다.
+계획과 설계의 글자가 정하지 않아 이 문서가 정한 것은 16절에 모았다. 주도 세션이 확인했다(꾸러미 S1-C 결정 9절 53, 12절).
 
 ## 2. 공개 표면
 
@@ -37,7 +37,7 @@
 pub struct SimRole<'a> { pub role: &'a Name, pub device_type: &'a DeviceType }        // + Copy
 pub enum SimError { UnknownRole(Name), DuplicateRole(Name), UnknownName { role: Name, name: Name },
     Mismatch { role: Name, name: Name }, TimeBackwards { now: Nanos, to: Nanos }, Unsettled { at: Nanos },
-    Value(QuantityError), NotInThisStage }                                     // 끝 갈래는 골격에만 있다
+    Value(QuantityError) }
 pub struct TwinValue { pub name: Name, pub value: Value, pub origin: Origin }
 #[non_exhaustive] pub enum TwinReply { Done { values: Vec<TwinValue> }, Unsupported, Rejected { detail: String } }
 pub struct World { /* 비공개 */ }
@@ -59,18 +59,6 @@ impl World {
 
 - 이 계약의 타입에는 `Display` 구현이 없다. 오류 열거(`SimError`)에도 없다: 순수 크레이트는 오류 열거에 `Display`를 주지 않는다(`hbs_schema.md` 2절). 오류를 사람에게 보이는 일은 호스트 부분이 한다.
 - `TwinReply::Rejected::detail`은 사람이 읽는 글이고 계약이 아니다.
-
-계약을 병합할 때의 골격:
-
-| 동작한다(시험이 있다) | "이 단계에 없음"을 돌려준다 |
-|---|---|
-| `SimRole`, `TwinValue`, `TwinReply`, `SimError`(평범한 데이터) | `World::new` → `Err(SimError::NotInThisStage)` |
-| `World::now` | `World::advance` → `Err(SimError::NotInThisStage)` |
-| | `World::invoke` → `Err(SimError::NotInThisStage)` |
-
-- 골격의 `World::new`는 세계를 주지 않는다. 그래서 골격 위의 호스트는 서빙하기 전에 멈춘다. "규칙 없는 세계"로 읽히지 않는다.
-- `World::new` 말고는 세계를 지을 길이 없다(fixture도 없다). 그래서 골격에서 `now`, `advance`, `invoke`에 닿는 호출은 없다.
-- `SimError::NotInThisStage`는 S1-10이 세 본문을 채우면서 없앤다. 호출자는 이 갈래를 이름으로 가려 쓰지 않는다.
 
 ## 3. 세계
 
@@ -152,6 +140,7 @@ impl World {
 - 쌍둥이 읽기 항목에서 `when`이 비어 있지 않으면 `otherwise`가 있고 `values`는 하나다. `when`이 비어 있으면 `otherwise`가 없다.
 - 모델 조건이 가리키는 읽기는 레벨이다(`ReadingClass::Level`).
 - `#[non_exhaustive]` 열거(`TwinExpr`, `Operand`, `ConditionTest`, `ValueExpr`, `RuleEffect`, `Value`, `ValueType`)의 값은 이 문서가 다루는 갈래다. 조건의 값에는 `ValueExpr::Unsupported`가 없다(`hbs_script.md` 2절).
+- 모델 조건의 뒤 계약 피연산자 꼴과 뒤 계약의 효과 꼴은 이 세계가 읽는 이름을 대지 않으므로, 그런 규칙으로는 시작 시각을 고를 수 없다: `World::new`가 `Unsettled { at: Nanos(0) }`으로 거부한다. 1단계에서는 그런 값을 지을 수 없다(꾸러미 S1-C 결정 12절, S1-10의 4).
 
 같은 이름이 둘인 손 지은 값(동작과 읽기, 쌍둥이 항목, `set`과 `values`의 왼쪽)에서는 `DeviceType::verb`, `DeviceType::reading`과 같이 목록의 처음 것을 쓴다(`hbs_catalog.md` 3절). 복호한 값에는 겹친 이름이 없다. 역할 이름만은 이 크레이트의 입력이라 겹침을 거부한다(4.1절).
 
@@ -244,7 +233,8 @@ impl World {
 1. 한 차례: 모든 규칙의 조건을 지금 값으로 한꺼번에 평가하고, 6.1절의 표로 모든 규칙의 다음 상태를 한꺼번에 정한다. 한 규칙의 바뀜은 같은 차례의 다른 규칙이 보지 않는다. 그래서 답은 규칙의 순서에 기대지 않는다.
 2. 어느 규칙의 상태도 바뀌지 않는 차례가 오면 끝난다.
 3. 한 차례가 낸 규칙 상태들의 목록이 같은 시각에서 앞서 나온 목록(첫 차례 앞의 목록 포함)과 같으면 이 시각은 고를 수 없다: `Unsettled { at: t }`. 차례는 결정적이므로 같은 목록이 다시 나오면 끝없이 돈다. 지연이 0인 규칙이 자기나 다른 규칙을 같은 시각에 껐다 켜는 경우다.
-4. 평가 중의 오류(`Value`, 읽기의 `Mismatch`)는 그대로 고르기의 오류다.
+4. 한 시각에서 상태를 바꾸는 차례의 수에는 코드 상수 상한이 있다(`AGENTS.md` 11절). 매 차례 양을 바꾸는 규칙은 같은 목록을 다시 내지 않을 수 있기 때문이다. 상한을 넘어 또 상태를 바꾸는 차례는 받지 않고 이 시각은 고를 수 없다: `Unsettled { at: t }`. 새 갈래는 없다. 같은 시각에 기억하는 목록의 수도 이 상한으로 묶인다. 상한의 값과 이유는 그 상수의 주석에 있다(꾸러미 S1-C 결정 12절, S1-10의 2. 상한은 후속 꾸러미 S1-10b가 넣는다).
+5. 평가 중의 오류(`Value`, 읽기의 `Mismatch`)는 그대로 고르기의 오류다.
 
 지연이 0보다 큰 규칙은 같은 시각에 끝없이 돌지 않는다: 다시 성립하면 대기로 들어가 다음 활성화가 뒤의 시각에 놓인다.
 
@@ -283,6 +273,7 @@ impl World {
 - 양: `Quantity::compare(왼쪽, 값)`의 순서로 판단한다. `==`는 수가 같다는 뜻이다(철자의 같음이 아니다: `9 V == 9000 mV`). `in a .. b`는 `a <= 왼쪽`이고 `왼쪽 <= b`다(양 끝 포함, 설계 6장). `a`가 `b`보다 크면 성립하지 않는다. 비교가 실패하면 `Value(그 오류)`다.
 - 낱말: `==`는 바이트가 같은 낱말, `!=`는 다른 낱말이다.
 - 규칙의 조건은 모두 성립해야 성립한다. 빈 `when`은 언제나 성립한다.
+- 단락 평가가 없다. 규칙의 `when`, 쌍둥이 읽기의 `when`, `in`의 양 끝은 앞의 것이 거짓이어도 모두 평가한다. 그래서 평가 오류(`Value`, `Mismatch`)가 다른 조건의 값이나 조건의 순서에 가려지지 않는다(꾸러미 S1-C 결정 12절, S1-10의 1).
 
 ## 8. 오류
 
@@ -293,9 +284,8 @@ impl World {
 | `UnknownName { role, name }` | `new`: 쌍둥이나 모델이 그 역할에 없는 것을 쓴다. 동작, 읽기, 필드, 상태 변수, 입력, 인자(4.2절, 4.3절) | 세계가 없다 |
 | `Mismatch { role, name }` | `new`: 값이 그 자리에 맞지 않는다(4.2절, 4.3절, 7.1절). `invoke`, `advance`: 읽은 낱말이 필드의 목록 밖이다(5.4절). `name`은 그 자리의 변수, 입력, 필드다 | `new`: 세계가 없다. 그 밖: 그대로 |
 | `TimeBackwards { now, to }` | `advance`: `to < now` | 그대로 |
-| `Unsettled { at }` | `new`, `invoke`(동작), `advance`: 시각 `at`에서 고를 수 없다(6.2절) | `new`: 세계가 없다. 그 밖: 그대로 |
+| `Unsettled { at }` | `new`, `invoke`(동작), `advance`: 시각 `at`에서 고를 수 없다(6.2절의 3번과 4번). `new`: 뒤 계약의 꼴이 든 모델(4.4절) | `new`: 세계가 없다. 그 밖: 그대로 |
 | `Value(e)` | 정확한 수의 계산이 답이 없다: 입력의 덧셈, 필드 단위로의 변환, 비교(`hbs_schema.md` 4.4절) | `new`: 세계가 없다. 그 밖: 그대로 |
-| `NotInThisStage` | 골격의 세 본문 | (골격에는 세계가 없다) |
 
 - "그대로"는 호출 앞의 세계와 `==`로 같다는 뜻이다. 실패한 호출은 반쯤 적용된 상태를 남기지 않는다.
 - 4.4절의 꼴을 어긴 손 지은 값의 갈래는 계약이 아니다.
@@ -328,7 +318,6 @@ impl World {
 
 | 없는 것 | 어디서 오나 |
 |---|---|
-| `World::new`, `advance`, `invoke`의 본문 | 구현 꾸러미 S1-10(1단계 물결 3). 본문과 함께 `NotInThisStage`가 없어진다 |
 | 다른 네 타입의 쌍둥이(`relay`, `debugger`, `console`, `can`), 사건과 `emit`, 콘솔 줄, 메모리 값, 스트림 | 계약 24 |
 | 결함 모드, 트립, 전류 제한, 보호, 정격, 잡음 | 계약 24(안전 관문의 쌍둥이 결함 모드, TS-19) |
 | 읽기의 인자, 다른 조건 꼴 | 계약 22, 24 |
@@ -465,36 +454,37 @@ S1-10이 시험으로 옮기는 기대값이다. 이 문서의 3~7절과 아래 
 - 22: 시각 0의 첫 목록은 [쉼]이다. `current`가 `0 A`(출력이 켜져 입력 그대로)라 [살아 있음], 그러면 `0.25 A`라 [쉼]: 첫 목록이 다시 나온다.
 - 24: 시각 300 ms의 차례는 [대기, 쉼] → [살아 있음, 쉼] → [살아 있음, 살아 있음] → [살아 있음, 쉼]이고 마지막 목록이 다시 나온 것이다.
 
-## 14. 구현 꾸러미가 닫는 것
+## 14. 구현 꾸러미가 닫은 것
 
-S1-10이 읽는 계약 문서는 이것과 `hbs_catalog.md`, `hbs_bench.md`다(양의 계산은 `hbs_schema.md` 4.4절). S1-2(`Quantity`의 계산)가 병합된 뒤에 시작한다. 복호기와 조건 해석기는 부르지 않는다: 시험의 입력은 fixture다. ACC-1.10의 시뮬레이션 부분을 닫는다.
+구현 꾸러미 S1-10이 ACC-1.10의 시뮬레이션 부분을 닫았다. 복호기와 조건 해석기는 부르지 않는다: 시험의 입력은 fixture다. 시험은 통합 시험 대상 하나(`tests/hbs_sim.rs`)의 모듈이다.
 
-- 13절의 행마다 시험 하나 이상. 값은 `==`로 견준다: 양의 철자(mantissa, scale, 단위), 출처, 필드 순서까지.
+- 13절의 행마다 시험 하나 이상. 값은 `==`로 견준다: 양의 철자(mantissa, scale, 단위), 출처, 필드 순서까지. 13.1절은 `tests/start/`, 13.2절은 `tests/scenarios/`, 13.3절은 `tests/timing/`, 13.4절은 `tests/answers/`, 13.5절은 `tests/refusals/`다. 표가 기대는 fixture의 사실은 `tests/premises/`가 본다.
 - 규칙의 시간(13.3절): `draw`가 `on + 300 ms`에 정확히 나타난다, 그 전의 `off`가 없앤다, `off`의 시각에 빠진다, `initial`이 타입의 처음 값을 바꾼다, 1.3절 시나리오의 읽기 값.
-- 속성 시험(실패 기록 파일이 소스 옆에 생기지 않게 `failure_persistence: None`). 호출은 `set`(몇 가지 전압), `on`, `off`, 네 읽기, `advance`(앞으로 가는 시각)를 섞는다.
+- 속성 시험(`tests/properties/`, `failure_persistence: None`). 호출은 `set`(몇 가지 전압), `on`, `off`, 네 읽기, `advance`(앞으로 가는 시각)를 섞는다.
   - 결정성: 같은 호출 열을 두 세계에 하면 답과 세계가 같다.
   - `advance`를 나누어도 같다(9절 4).
   - 읽기, `Unsupported`, `Rejected`, `Err`는 세계를 바꾸지 않는다(9절 5).
   - panic이 없다(9절 7).
-- 8절의 갈래마다(`NotInThisStage` 빼고) 그것을 내는 사례 하나 이상. 13.5절이 그 사례다.
-- 골격의 시험 가운데 `NotInThisStage`를 확인하는 `tests/skeleton/`은 본문을 채울 때 그 동작의 시험으로 바꾼다. `tests/surface/`의 갈래 목록이 그 갈래를 이름으로 쓰므로 갈래를 없앨 때 함께 고친다.
+- 8절의 갈래마다 그것을 내는 사례 하나 이상. 13.5절의 행, 13.4절 12행의 `TimeBackwards`, 그리고 표에 없는 `Value`의 사례(`tests/refusals/`)다.
+- 기준 표가 보이지 않는 동작(5.1절의 `Unsupported`, 5.4절의 필드와 그 순서 같은 것)은 손으로 지은 타입과 모델로 본다(`tests/hand_built/`). 표면의 파생 trait과 공개 필드, 오류 갈래의 목록은 `tests/surface/`가 컴파일로 본다.
+- 6.2절 4번의 정착 차례 상한과 그 경계의 시험은 후속 꾸러미 S1-10b가 넣는다.
 - 엔진의 시나리오 시험(S1-11)과 시뮬레이터 호스트(S1-14)가 이 세계를 쓴다. 그 꾸러미의 기준(기록과 대화록)이 이 문서와 어긋나 보이면 고치지 않고 보고한다.
-- 이 문서와 `fixtures/`는 고칠 수 없다. 틀려 보이는 기준은 고치지 않고 보고한다.
+- 이 문서와 `fixtures/`는 계약의 것이다. 틀려 보이는 기준은 고치지 않고 보고한다.
 
 ## 15. 만든 방법
 
-- 13절의 표는 3~7절의 규칙과 `tests/premises/`가 확인하는 fixture의 사실에서 손으로 셌다. 코드가 계산한 값은 없다(이 가지의 `hbs_schema`는 계산이 골격이라 계산할 수도 없다).
+- 13절의 표는 3~7절의 규칙과 `tests/premises/`가 확인하는 fixture의 사실에서 손으로 셌다. 코드가 계산한 값은 없다(계약을 쓸 때의 가지에서는 `hbs_schema`의 계산이 아직 없어 계산할 수도 없었다).
 - 양은 `hbs_schema.md` 4.4절의 규칙으로 손으로 옮겼다: `0 A` + `250 mA` = `0.25 A`(scale은 두 scale 가운데 큰 2), `9000 mV`를 `V`로는 `9 V`(9000 × 0.001이 정확한 가장 작은 scale은 0), `8999 mV`를 `V`로는 `8.999 V`(scale 3), `12 V`를 `V`로는 `12 V`.
 - 시간표는 계획 1.3절의 `pass`, `fail_current`, `fail_teardown`, `foreign_setpoint`, `no_verdict`에서 쌍둥이에 닿는 호출만 골랐다. 엔진이 표본을 묻는 순서는 계획 2.3절(줄 순서, 시각 `d`, `d + p`, ..., `d + T`)이다.
 - 13.5절 22~24의 차례는 6.2절의 표를 손으로 따라가 적었다.
 
 ## 16. 계획의 글자보다 더 정한 것
 
-S1-10이 이 문서만 읽고 구현하므로 계약 단위가 정했다. 주도 세션의 확인이 필요하다.
+S1-10이 이 문서만 읽고 구현하므로 계약 단위가 1~16을 정했다(주도 세션이 확인했다, 꾸러미 S1-C 결정 9절 53). 17부터는 S1-10의 구현 보고와 그 뒤의 결정이다(결정 12절).
 
 | # | 정한 것 | 계획과 설계가 말한 것 |
 |---|---|---|
-| 1 | `SimError`에 갈래 셋을 더했다: `DuplicateRole`(역할 이름이 겹친다, FB-8), `Mismatch`(값이 자리에 맞지 않는다), `Unsettled`(같은 시각에 끝없이 도는 규칙) | 계획의 목록은 `UnknownRole`, `UnknownName`, `TimeBackwards`, `Value`, `NotInThisStage`다. 계약 16, 17은 "역할, 이름, 값의 타입은 `hbs_sim`이 본다"고 넘겼다. `Value(QuantityError)`는 낱말과 양의 어긋남을 담지 못한다 |
+| 1 | `SimError`에 갈래 셋을 더했다: `DuplicateRole`(역할 이름이 겹친다, FB-8), `Mismatch`(값이 자리에 맞지 않는다), `Unsettled`(같은 시각에 끝없이 도는 규칙) | 계획의 목록은 `UnknownRole`, `UnknownName`, `TimeBackwards`, `Value`와 "이 단계에 없음" 갈래다. 계약 16, 17은 "역할, 이름, 값의 타입은 `hbs_sim`이 본다"고 넘겼다. `Value(QuantityError)`는 낱말과 양의 어긋남을 담지 못한다 |
 | 2 | 변수의 종류는 처음 값에서 온다(양의 차원, 또는 낱말). `World::new`가 쌍둥이 식, 쌍둥이 조건, 모델의 시작 값과 조건과 `draw`를 종류에 대어 본다. 순서와 첫 실패(4절) | 계획: "`World::new` (names)". 계약 17: "복호기는 식의 값이 필드나 변수의 타입에 맞는지 보지 않는다" |
 | 3 | 모델의 시작 값은 상태 변수만 받는다. 입력은 규칙이 몬다 | 계획 1.2절: "`[initial.main]` ... state values". 설계 3장 |
 | 4 | 입력의 값 = 바탕값 + 살아 있는 `draw`, 규칙 순서와 효과 순서의 `checked_add`, 단위는 바탕값의 단위 | 계획: "each `draw` adds its value to the named input". 계획 1.3절: "`0 A` plus `250 mA` converted to `A`" |
@@ -510,6 +500,9 @@ S1-10이 이 문서만 읽고 구현하므로 계약 단위가 정했다. 주도
 | 14 | 실패한 호출(`Err`)은 세계를 바꾸지 않는다 | 정하지 않았다 |
 | 15 | 복호기가 보장하는 꼴을 어긴 손 지은 값은 오류로 거부하고 그 갈래는 계약이 아니다. 같은 이름이 둘인 손 지은 값은 목록의 처음 것을 쓴다(`DeviceType::verb`와 같다). 역할 이름의 겹침만 거부한다 | 정하지 않았다. 계약 17은 `verb`, `reading`에서 처음 것을 쓴다고 정했다 |
 | 16 | 기준 표(13절)의 사례와 이름: 없는 멤버 `trip`, 없는 인자 `ramp`, 없는 역할 `aux`, 없는 읽기 `temperature`, 목록 밖 낱말 `running`, 고를 수 없는 두 모델 | 계획: "a table test of the rule timing ... the reading spellings of section 1.3; determinism" |
+| 17 | 조건은 단락 없이 모두 평가한다(7.2절) | 계약은 단락 평가를 정하지 않았다. S1-10 보고의 설계 결정 5 |
+| 18 | 한 시각의 정착 차례에 코드 상수 상한이 있고, 넘으면 `Unsettled { at }`이다. 새 갈래는 없다(6.2절 4번). 후속 꾸러미 S1-10b가 넣는다 | `AGENTS.md` 11절: 상한은 코드 상수다. S1-10 보고의 설계 결정 6 |
+| 19 | 모델의 뒤 계약 피연산자 꼴과 효과 꼴은 `World::new`가 `Unsettled { at: Nanos(0) }`으로 거부한다(4.4절). 1단계에서는 그런 값을 지을 수 없다 | 4.4절: 갈래는 계약이 아니다. S1-10 보고의 설계 결정 3 |
 
 ## 17. 호스트 부분 (`hbs_simhost`, `hbs-sim.exe`)
 

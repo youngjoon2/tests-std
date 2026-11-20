@@ -1,10 +1,10 @@
 # 접점 13: 무손실 텍스트 핵 (`hbs_text`)
 
-계약 13의 설명 문서다. 골격과 fixture는 `crates/hbs_text/`에 있다.
+계약 13의 설명 문서다. 코드와 fixture는 `crates/hbs_text/`에 있다.
 
 - 크레이트: `hbs_text`. 순수 계층의 첫 층이다. 의존하는 크레이트가 없고, 시험에서만 `proptest`를 쓴다.
 - 하는 일: 엔진이 실행하는 `.hbt`와 작업공간이 편집하는 문서의 바이트를 가진다. 물리 줄마다 안정된 id를 준다. 스크립트 노드, 계획의 원문 대응, 편집기가 그 id와 바이트 범위를 쓴다.
-- 상태: 계약을 병합할 때는 골격이다. 2절의 표가 그때 동작하는 것과 "이 단계에 없음"을 돌려주는 것을 가른다. 본문은 구현 꾸러미 S1-1이 채운다. 3절부터의 보장은 본문이 채워진 뒤의 동작이다.
+- 상태: 구현되었다(구현 꾸러미 S1-1, ACC-1.1). 2절의 표면은 모두 3절부터의 보장대로 동작한다. "이 단계에 없음"을 돌려주는 갈래는 없다.
 
 ## 1. 근거
 
@@ -34,7 +34,7 @@ pub struct Revision(u64);                                                   // +
 pub enum LineEnding { None, Lf, CrLf }                                      // + Copy
 pub struct Line { pub id: LineId, pub number: usize, pub range: ByteRange, pub content: ByteRange, pub ending: LineEnding }
 pub struct Position { pub line: usize, pub column: usize }
-pub enum TextError { InvalidUtf8 { valid_up_to: usize, error_len: Option<usize> }, NotInThisStage }   // 끝 갈래는 골격에만 있다
+pub enum TextError { InvalidUtf8 { valid_up_to: usize, error_len: Option<usize> } }
 pub struct TextDocument { /* 비공개 */ }
 impl TextDocument {
     pub fn parse(bytes: &[u8]) -> Result<TextDocument, TextError>;
@@ -48,7 +48,7 @@ impl TextDocument {
 }
 pub struct Patch { pub range: ByteRange, pub text: String }
 pub struct EditOutcome { pub changed: bool, pub revision: Revision }
-pub enum EditError { InvalidRange(ByteRange), Overlap { first: ByteRange, second: ByteRange }, Exhausted, NotInThisStage }   // 끝 갈래는 골격에만 있다
+pub enum EditError { InvalidRange(ByteRange), Overlap { first: ByteRange, second: ByteRange }, Exhausted }
 pub const HISTORY_LIMIT: usize = 200;
 pub const HISTORY_BYTES: usize = 64 * 1024 * 1024;
 pub struct TextBuffer { /* 비공개 */ }
@@ -81,16 +81,6 @@ impl TextBuffer {
 이 계약의 타입에는 `Display`와 `std::error::Error` 구현이 없다.
 
 오류 열거(`TextError`, `EditError`)에 `Display`가 없는 것은 정해진 것이다: 순수 크레이트는 오류 열거에 `Display`를 주지 않는다. 사용자가 보는 글은 그것을 보이는 층이 가진다: `hbs run`이 알릴 수 있는 읽기, 복호, 사용 오류의 한국어 글은 계약 21의 `hbs_cli.md`가 표로 가지고, CLI가 오류 값을 그 표에 대응시킨다. 그 밖의 어디도 오류 값을 사용자에게 출력하지 않는다.
-
-계약을 병합할 때의 골격:
-
-| 동작한다(시험이 있다) | "이 단계에 없음"을 돌려준다 |
-|---|---|
-| `TextDocument`의 `as_bytes`, `as_str`, `bom`, `lines`, `text`, `line`, `position` | `TextDocument::parse` → `Err(TextError::NotInThisStage)` |
-| `TextBuffer`의 `new`, `snapshot`, `revision`, `can_undo`, `can_redo` | `TextBuffer`의 `apply`, `apply_merged`, `undo`, `redo` → `Err(EditError::NotInThisStage)` |
-| `fixtures::document_lf`(8절) | |
-
-`NotInThisStage` 두 갈래는 S1-1이 본문을 채우면서 없앤다. 그 뒤에는 오른쪽 칸의 것도 4절대로 동작한다. 호출자는 이 갈래를 이름으로 가려 쓰지 않는다.
 
 ## 3. 줄과 범위
 
@@ -254,7 +244,6 @@ impl TextBuffer {
 
 | 없는 것 | 어디서 오나 |
 |---|---|
-| `parse`, `apply`, `apply_merged`, `undo`, `redo`의 본문 | 구현 꾸러미 S1-1(1단계 물결 1). 마지막 본문과 함께 `NotInThisStage`가 없어진다 |
 | 줄 비교와 조각별 반영(설계 11장이 이 크레이트에 둔 것) | 계약 27과 함께 온다(꾸러미 S1-C의 결정 OD-19, OD-42) |
 | 주석과 빈 줄의 소속 | 스크립트의 일이다. 계약 22 |
 | 줄을 옮기면서 id를 지키는 편집 | 계약 13에 들지 않는다. 2단계의 편집기 계약(계약 28)과 함께 계약 13을 넓혀 정한다. 1단계에는 그것을 쓰는 쪽이 없다 |
@@ -267,16 +256,15 @@ impl TextBuffer {
 - 손으로 만든다: 글을 LF 뒤마다 자르고, 줄의 순번과 id를 줄 순서로 1..n으로 준다. `parse`를 부르지 않는다. 결과는 같은 바이트를 방금 해석한 문서와 같은 값이다(4.1절 3번).
 - 입력은 BOM 없이 LF만 쓰는 글이다. CR이 하나라도 있거나 BOM으로 시작하면 fixture 이름과 이유를 적은 `panic!`으로 알린다.
 - 데이터 파일은 없다. 바이트가 중요한 사례(BOM, CRLF, 섞인 줄바꿈, 끝 줄바꿈 없음, 한글, 기본 평면 밖의 문자)는 시험 코드의 바이트 리터럴로 만든다(`quality-rules.md` TS-8).
-- fixture 모듈은 크레이트 안쪽의 `LineId::from_raw(u64)`와 `TextDocument::from_parts(String, Option<ByteRange>, Vec<Line>)`를 부른다. 구현 꾸러미는 `src/fixtures/`를 고칠 수 없으므로 이 둘의 이름과 시그니처를 지킨다. 그 안의 표현은 바꿔도 된다.
+- fixture 모듈은 크레이트 안쪽의 `LineId::from_raw(u64)`와 `TextDocument::from_parts(String, Option<ByteRange>, Vec<Line>)`를 부른다. `parse`도 이 둘로 문서를 짓는다. `src/fixtures/`는 계약의 것이라 구현을 고치는 꾸러미는 이 둘의 이름과 시그니처를 지킨다. 그 안의 표현은 바꿔도 된다.
 
-## 9. 구현 꾸러미가 닫는 것
+## 9. 구현 꾸러미가 닫은 것
 
-S1-1이 읽는 계약 문서는 이것 하나다. ACC-1.1을 닫는다.
+구현 꾸러미 S1-1이 ACC-1.1을 닫았다. 시험은 통합 시험 대상 하나(`tests/hbs_text.rs`)의 모듈과 `src/`의 단위 시험이다. 통합 시험은 fixture를 쓰므로 cargo 기능 `fixtures`를 켜고 돈다(켜지 않으면 `compile_error!`로 멈춘다).
 
-- 속성 시험: 임의의 UTF-8 왕복(4.1절), 편집 국소성(4.2절), 편집과 되돌리기에서 id 안정(4.3절), 이력 상한(4.4절). 앞의 셋은 옛 핵의 속성 시험을 옮겨 오고, 이력 상한은 새로 쓴다.
-- 이력 상한의 시험은 `undo`와 `redo` 뒤의 확인(4.4절 6~9번)도 다룬다.
-- 합치는 편집(4.7절)은 옛 핵에 없어서 시험을 새로 쓴다. 편집과 합치는 편집을 섞은 임의의 순서에서 `undo` 한 번이 합쳐진 변경 전체를 되돌리는 것을 속성 시험으로 확인한다.
-- 바이트 사례는 시험 코드의 바이트 리터럴로 쓴다: BOM, CRLF, 섞인 줄바꿈, 끝 줄바꿈 없음, 한글, 기본 평면 밖의 문자.
-- `Ok(fixtures::document_lf(t)) == TextDocument::parse(t.as_bytes())`를 LF 글에 대해 확인한다.
-- 원료는 옛 핵의 패치와 id 대응 알고리즘, 그리고 그 속성 시험이다. 6절이 다른 점이다.
-- 골격의 시험 가운데 `NotInThisStage`를 확인하는 둘(`tests/document/`, `tests/buffer/`)은 본문을 채울 때 그 동작의 시험으로 바꾼다.
+- 속성 시험: 임의의 바이트와 UTF-8 글의 왕복과 3절의 줄 표(4.1절, `tests/parse/`), 편집 국소성, 줄 id의 규칙, 여러 패치와 뒤쪽부터 한 패치씩의 같음, 편집과 되돌리기에서 id 안정과 새 id의 비재사용(4.2절, 4.3절, `tests/edit/`), 이력 상한과 `undo`·`redo` 뒤의 확인(4.4절 6~9번), 합치는 편집에서 `undo` 한 번이 합쳐진 변경 전체를 되돌리는 것(4.7절, `tests/history/`). 이력 시험은 4.4절과 4.7절을 그대로 적은 모형과 매 호출 뒤에 견준다.
+- 바이트 사례는 시험 코드의 바이트 리터럴이다: BOM, CRLF, 섞인 줄바꿈, 끝 줄바꿈 없음, 한글, 기본 평면 밖의 문자, 맨 앞이 아닌 U+FEFF, 홀로 있는 CR, UTF-8이 아닌 바이트(`tests/parse/`, `tests/document/`).
+- `Ok(fixtures::document_lf(t)) == TextDocument::parse(t.as_bytes())`는 LF 글에 대해 예시와 속성 시험으로 확인한다(`tests/parse/`). fixture가 짓는 문서의 바이트 성질은 `tests/fixture/`가 본다.
+- 4.3절 사례 표의 열세 행은 `tests/edit/`의 한 시험이 행마다 견준다. 표면의 파생 trait과 시그니처는 `tests/surface/`가 컴파일로 본다.
+- 4.4절 9번의 `redo` 경우(`redo`가 떠나는 스냅샷이 혼자 상한을 넘는다)는 이 표면에서 생기지 않는다. 저장된 스냅샷은 모두 상한 이하이고, 지금 스냅샷이 상한을 넘으려면 직전 조작이 편집이어야 하는데 편집은 다시 하기를 비운다. 그래서 그 경우의 예시 시험은 없다.
+- 구현은 옛 핵의 패치 적용과 속성 시험의 구성을 원료로 읽었고, 그대로 옮긴 코드는 없다. id 대응 알고리즘은 6절의 차이 때문에 옮기지 않았다.

@@ -275,6 +275,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 | `Lossy`로 분류한 메시지, 프로토콜 메시지가 아닌 줄의 사건(`Message::parse`가 거절한 줄: `InvalidUtf8`, `InvalidJson`, `DuplicateKey`, `BatchUnsupported`, `InvalidVersion`, `InvalidMessage`, `InvalidResponse`) | 받는 큐에 정해진 여유 칸이 비어 있을 때만 넣는다. 아니면 버리고 센다(`messages`, `faults`). 버림은 연결의 끝이 아니다 |
 | 자식의 stderr(`connect_device`) | 계약 10과 같다 |
 
+- 분류는 도착 순서를 바꾸지 않는다. 받는 큐에 든 사건은 받은 순서대로 `Events`에 온다. 예약 칸에 든 `Urgent` 메시지도 그 앞에 받은 사건 뒤에 온다. 예약 칸은 큐의 앞자리가 아니라 `EVENT_CAPACITY` 밖의 한 칸이다. 큐가 차 있지 않으면 `Urgent` 메시지는 보통 칸에 든다(꾸러미 S1-C 결정 13절, 꾸러미 S1-3의 요청 1).
 - 여유 칸은 넣기 전에 본다. 받는 큐의 빈칸(`EVENT_CAPACITY`에서 큐에 있는 수를 뺀 것)이 여유 칸 수 이상일 때만 넣는다. 그래서 빈 큐에는 손실 허용 항목이 `EVENT_CAPACITY - 여유 칸 수 + 1`개까지 들어간다.
 - 버린 수는 다음에 넘기는 사건보다 먼저 `Event::Dropped(DropCount)`로 알린다. 값은 앞의 `Dropped` 뒤에 버린 수다. 마지막 사건 앞에서도 남은 버림을 먼저 알린다. `Dropped`는 받는 큐의 칸을 쓰지 않는다(`StderrDropped`와 같은 방식).
 - `dropped()`는 누적값이다. 수가 `u64`를 넘으면 그 값은 `u64::MAX`인 하한이고 `overflowed`가 참이다. 누적값의 `overflowed`는 한 번 참이 되면 유지된다.
@@ -282,7 +283,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 - `Events`를 놓은 뒤 도착한 손실 허용 항목은 버리고 누적값에만 센다. 연결을 끝내지 않는다. 그 뒤 도착한 `Normal`·`Urgent` 사건은 계약 10처럼 `QueueFull`로 연결을 끝낸다.
 - 여유 칸의 수는 코드 상수이고 이유를 그 주석에 적는다(ST-3).
 
-**계약 10 보장의 수정.** `architecture/interfaces.md` 4.10의 "어긋난 입력은 버리지 않고 구분되는 오류로 올린다"는 장비 연결에서만 위 표처럼 바뀐다. 설계 4장이 요구한다: 형식 위반 줄, `log`, stderr가 safe와 cancel을 굶기지 못하게 한다. `connect`로 만든 연결은 예전 보장을 지킨다. 아무것도 버리지 않고, `dropped()`는 늘 0이며, `Dropped` 사건이 없다. 4.10절의 문구는 주도 세션이 고친다(결정 OD-37).
+**계약 10 보장의 수정.** `architecture/interfaces.md` 4.10의 "어긋난 입력은 버리지 않고 구분되는 오류로 올린다"는 장비 연결에서만 위 표처럼 바뀐다. 설계 4장이 요구한다: 형식 위반 줄, `log`, stderr가 safe와 cancel을 굶기지 못하게 한다. `connect`로 만든 연결은 예전 보장을 지킨다. 아무것도 버리지 않고, `dropped()`는 늘 0이며, `Dropped` 사건이 없다. `architecture/interfaces.md` 4.10절은 이 예외를 함께 적는다(결정 OD-37).
 
 ### 기한 있는 대기 (결정 OD-38)
 
@@ -321,6 +322,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 
 - 기한이 무언가를 취소한다. `Elapsed`가 상대가 아무것도 하지 않았다는 뜻이다. 요청은 이미 쓰였을 수 있고 상대가 실행했을 수 있다.
 - 장비 연결에서 `Lossy` 메시지나 형식 위반 줄이 모두 사건으로 온다.
+- `Urgent`로 분류한 받은 메시지가 그 앞에 받은 사건보다 먼저 온다. 예약 칸은 넘칠 때 하나 더 받는 칸이고 앞지르는 칸이 아니다.
 - 긴급 송신이 이미 쓰고 있는 프레임을 앞지른다.
 - EOF가 프로세스를 끝낸다. `InputClosed`는 입력이 끝났다는 것뿐이고, 무엇을 할지는 호출자가 정한다(`SafeOnEof`는 계약 31).
 - `StillRunning`이 자식이 멈췄다는 뜻이다. `reap_within`이 무언가를 끝낸다.
@@ -338,7 +340,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 
 - 지금 있는 것(프로세스 없음): `tests/contract.rs`의 `device_surface_keeps_the_contract_signatures_and_send_order`(시그니처, 보내는 순서, `DropCount`의 기본값), `wait_until_returns_a_ready_result_even_with_a_zero_limit`, `elapsed_wait_keeps_the_future_and_a_late_result_reaches_it`, `a_wake_from_another_thread_ends_the_wait_before_the_limit`(waker가 기다리는 스레드를 깨운다). `src/deadline.rs`의 단위 시험은 시계와 park를 주입해 폴링, limit 확인, park의 순서를 실제 시간 없이 본다: 준비된 future는 시계를 읽기 전에 돌아오고, park는 남은 시간만큼이며, 멈춰 있는 동안 온 결과가 지난 limit보다 먼저이고, 까닭 없이 깨도 limit은 처음부터 잰다. `tests/transport.rs`의 `malformed_input_is_visible_and_connection_continues`는 `connect` 연결의 `dropped()`가 0임을 본다.
 - 물결 1의 `hbs_rpc` 꾸러미가 닫는 것(ACC-1.3): 사건으로 촉발하는 프로세스 시험을 `hbs_testkit::supervise` 아래에서 돌린다(TS-11, 계약 47의 [`hbs_testkit.md`](hbs_testkit.md)). 받는 쪽의 EOF를 받는 스레드가 막혀 있는 동안 본다. 자식의 종료와 거절 경로. `Lossy` 알림, stderr, 형식 위반 줄의 홍수 속에서, `Normal` 요청 16개가 대기열에 있고 32개가 걸려 있을 때 쓴 `Urgent` 요청이 상대의 수신 기록에서 다음 프레임이고 그 응답이 온다. 버린 것을 센다.
-  - 꾸러미 S1-3이 닫았다. 프로세스 시험은 `tests/transport/device.rs`(`an_urgent_request_is_the_next_frame_and_its_reply_comes_through_a_flood`, `each_receive_class_meets_its_own_limit_in_an_unread_queue`, `a_child_that_exits_ends_the_urgent_request_and_both_lanes_refuse_later_ones`)와 `tests/transport/served.rs`(`the_served_side_sees_the_input_end_while_its_caller_is_blocked_and_still_answers`, `the_served_side_drops_lossy_messages_and_keeps_a_slot_for_an_urgent_one`)에 있다. 프로세스 없는 단위 시험은 `src/queue.rs`(받는 칸, 손실 허용 여유, 버린 수 알림, 놓은 뒤의 계수, 포화)와 `src/rpc.rs`(긴급 프레임이 먼저, 칸마다 순서, 긴급 송신 칸, 쓰는 쪽의 파이프 이름)에 있다.
+  - 꾸러미 S1-3이 닫았다. 프로세스 시험은 `tests/transport/device.rs`(`an_urgent_request_is_the_next_frame_and_its_reply_comes_through_a_flood`, `each_receive_class_meets_its_own_limit_in_an_unread_queue`, `a_child_that_exits_ends_the_urgent_request_and_both_lanes_refuse_later_ones`)와 `tests/transport/served.rs`(`the_served_side_sees_the_input_end_while_its_caller_is_blocked_and_still_answers`, `the_served_side_drops_lossy_messages_and_keeps_a_slot_for_an_urgent_one`)에 있다. 프로세스 없는 단위 시험은 `src/queue.rs`(받는 칸과 도착 순서, 손실 허용 여유, 버린 수 알림, 놓은 뒤의 계수, 포화)와 `src/rpc.rs`(긴급 프레임이 먼저, 칸마다 순서, 긴급 송신 칸, 쓰는 쪽의 파이프 이름)에 있다.
 - 실제 시간 한도가 지나는 시험은 둘이다(TS-14의 멈춤 시험). 상대가 응답을 장벽 뒤에 잡고 있는 동안 `wait_until`이 `Elapsed`를 돌려주고, 요청은 대기 중이며, 장벽이 열리면 같은 future가 응답을 받는다. `reap_within`은 장벽 뒤에 잡힌 자식에 `StillRunning`을, 장벽이 열린 뒤 `Exited`를 돌려준다. 둘 다 관측한 순서로 단언하고 걸린 시간으로 단언하지 않는다.
   - `tests/transport/device.rs`의 `an_elapsed_wait_keeps_the_request_and_the_same_future_gets_the_late_reply`와 `reap_within_reports_a_held_child_as_running_and_then_its_exit`다.
 - 같은 꾸러미가 기존 프로세스 시험을 `hbs_testkit`으로 옮기고 `tests/support/`의 자체 감독기를 지운다. 새 시험은 `transport` 시험 대상의 모듈이다.

@@ -1,11 +1,11 @@
 # 접점 17: 쌍둥이가 든 `supply@1` 타입 파일과 레지스트리 (`hbs_catalog`, std 팩)
 
-계약 17의 설명 문서다. 골격과 fixture는 `crates/hbs_catalog/`에, 타입 파일은 `packs/std/types/supply.type.toml`에, 그 다이제스트는 `fixtures/s1/digests/types.txt`에 있다.
+계약 17의 설명 문서다. 코드와 fixture는 `crates/hbs_catalog/`에, 타입 파일은 `packs/std/types/supply.type.toml`에, 그 다이제스트는 `fixtures/s1/digests/types.txt`에 있다.
 
 - 크레이트: `hbs_catalog`. 순수 계층의 셋째 층이다. `hbs_text`, `hbs_schema`에 의존하고, 허가된 의존으로 `hbs_script`를 쓴다(타입 파일의 조건을 같은 조건 문법으로 읽는다). 시험에서만 `proptest`를 쓴다.
 - 하는 일: 타입 파일 하나를 읽은 트리를 타입 있는 모델 `DeviceType`으로 복호한다. 타입들을 변하지 않는 레지스트리로 묶고, 맨 타입 이름으로 찾는다.
 - 하지 않는 일: 파일을 읽지 않는다(트리는 `hbs_files`가 만든다). 다이제스트를 계산하지 않는다. 이름이나 열거 낱말에서 뜻을 읽지 않는다. 쌍둥이를 돌리지 않는다(`hbs_sim`).
-- 상태: 계약을 병합할 때는 골격이다. 2절의 표가 그때 동작하는 것과 "이 단계에 없음"을 돌려주는 것을 가른다. 본문은 구현 꾸러미 S1-5가 채운다. 4절과 5절의 복호 규칙은 본문이 채워진 뒤의 동작이다.
+- 상태: 구현되었다(구현 꾸러미 S1-5, ACC-1.9의 타입 부분). 2절의 표면은 모두 3~6절대로 동작한다. "이 단계에 없음"을 돌려주는 갈래는 없다.
 - 1단계는 타입 파일의 부분집합만 읽는다. 부분집합 밖의 파일은 모르는 부분을 빼고 읽는 일이 없다: 진단을 내고 타입을 내지 않는다.
 
 ## 1. 근거
@@ -56,13 +56,12 @@ impl DeviceType { pub fn verb(&self, name: &Name) -> Option<&Verb>; pub fn readi
 pub fn decode_type(tree: &Tree, units: &UnitTable) -> Decoded<DeviceType>;
 pub enum CatalogKind { KeyUnknown, KeyMissing, KeyConflict, ValueType, SchemaUnknown, NotSupportedYet,
     DimensionMismatch, OperandNotAllowed, NameInvalid, TypeIdInvalid, ConditionInvalid, EffectUnknown, OriginUnknown,
-    UnitMissing, UnitUnknown, MemberDuplicate, MemberUnknown, LimitKindUndeclared, FreshUnknown, TwinNameUnknown,
-    NotInThisStage }                                                          // + Copy. 끝 갈래는 골격에만 있다
+    UnitMissing, UnitUnknown, MemberDuplicate, MemberUnknown, LimitKindUndeclared, FreshUnknown, TwinNameUnknown }   // + Copy
 impl CatalogKind { pub fn as_str(&self) -> &'static str; }
 
 // 레지스트리
 pub struct Registry { /* 비공개 */ }
-pub enum RegistryError { DuplicateType(TypeId), NotInThisStage }             // 끝 갈래는 골격에만 있다
+pub enum RegistryError { DuplicateType(TypeId) }
 pub enum TypeLookup<'a> { Found(&'a DeviceType), Missing, Ambiguous(Vec<TypeId>) }
 impl Registry {
     pub fn new(types: Vec<DeviceType>, units: UnitTable) -> Result<Registry, RegistryError>;
@@ -72,18 +71,6 @@ impl Registry {
 }
 ```
 
-계약을 병합할 때의 골격:
-
-| 동작한다(시험이 있다) | "이 단계에 없음"을 돌려준다 |
-|---|---|
-| 모델의 모든 타입(평범한 데이터) | `decode_type` → `value`가 `None`이고 진단이 하나인 `Decoded`. 그 진단은 종류 `not-in-this-stage`, 심각도 `error`, 층 `structure`, 범위 `0..0`이다 |
-| `DeviceType::verb`, `DeviceType::reading` | `Registry::new` → `Err(RegistryError::NotInThisStage)` |
-| `CatalogKind::as_str` | |
-| `Registry`의 `types`, `units`, `lookup` | |
-| `fixtures`의 전부(12절) | |
-
-- 골격의 `decode_type`이 내는 것은 오류 진단이고 `value`는 `None`이다. 그래서 골격 위에서는 어떤 타입 파일도 적재되지 않는다. "동작이 없는 타입"으로 읽히지 않는다.
-- `CatalogKind::NotInThisStage`와 `RegistryError::NotInThisStage`는 S1-5가 두 본문을 채우면서 없앤다. 호출자는 이 갈래를 이름으로 가려 쓰지 않는다.
 - 이 계약의 타입에는 `Display` 구현이 없다. 오류 열거(`RegistryError`)에도 없다: 순수 크레이트는 오류 열거에 `Display`를 주지 않고, 사용자가 보는 글은 계약 21의 `hbs_cli.md`가 가진다(`hbs_schema.md` 2절).
 - `ReadingClass`와 인자 타입 낱말에는 공개 철자 함수가 없다. 철자는 이 문서의 표(4.3절)이고 복호기 안에 있다.
 
@@ -318,9 +305,8 @@ impl Registry {
 | `limit-kind-undeclared` | `binding` | `limit`이 `limit_kinds`에 없다 | 그 값 |
 | `fresh-unknown` | `binding` | `requires_fresh`의 원소가 읽기가 아니다 | 그 원소 |
 | `twin-name-unknown` | `binding` | 쌍둥이 항목이 선언되지 않은 것을 가리킨다(5.3절) | 그 키, 또는 그 값 |
-| `not-in-this-stage` | `structure` | (골격의 본문만) | `0..0` |
 
-`not-supported-yet`은 "설계의 꼴이지만 이 단계의 부분집합 밖이다"라는 뜻이고 골격 표시가 아니다. 1단계가 끝나도 남고, 부분집합을 넓히는 계약(24)이 없앤다.
+`not-supported-yet`은 "설계의 꼴이지만 이 단계의 부분집합 밖이다"라는 뜻이다. 1단계가 끝나도 남고, 부분집합을 넓히는 계약(24)이 없앤다.
 
 ### 5.3 이름 참조와 겹침
 
@@ -421,7 +407,6 @@ impl Registry {
 
 | 없는 것 | 어디서 오나 |
 |---|---|
-| `decode_type`과 `Registry::new`의 본문 | 구현 꾸러미 S1-5(1단계 물결 2b). 본문과 함께 `NotInThisStage`가 없어진다 |
 | 다른 타입(`relay@1`, `debugger@1`, `console@1`, `can@1`)과 `raw` 끝점 | 계약 24가 계약 17을 넓힌다 |
 | 능력 그룹과 그 동작·읽기(`protection`, `watchdog`, `remote_sense`, `ramp`, `telemetry`), 사건(`trip`)과 스트림, 정격, 벤더 동작, 팩이 더하는 단위, 맨 앞 인자를 선언하는 키, 도움말 | 계약 24. 그때 그 키의 철자가 정해지고 `not-supported-yet`과 `key-unknown`의 자리가 타입으로 바뀐다 |
 | 명령, 검색, 세대 id, 레지스트리 스냅샷 | 계약 26 |
@@ -460,19 +445,19 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `de
 - `supply_v1()`의 조건(`safe.confirm`, 쌍둥이 읽기 `voltage`와 `current`의 `when`)은 `hbs_script::fixtures::condition("output == off", &["output"], compare(CompareOp::Eq, word("off")))`처럼 지은 것이다. 범위는 조건 글 안의 위치다.
 - `supply_v1()`의 `poll_period`는 모두 `Some(Nanos(100_000_000))`이고, 리터럴 `"0 V"`와 `"0 A"`는 `volts(0, 0)`, `amps(0, 0)`이다.
 - 레지스트리 셋은 `Registry::new`를 거치지 않고 부분에서 짓는다(계획 계약 17). 셋 모두 `new`가 받아들이는 레지스트리다: 같은 id가 없다.
-- fixture가 부르는 것: `hbs_schema::fixtures`의 `TreeBuilder`, `TreeItem`, `name`, `unit`, `type_id`, `volts`, `amps`, `hbs_script::fixtures`의 `condition`, `compare`, `word`, 그리고 `Digest::new`, `UnitTable::product`. 크레이트 안쪽의 것은 하나다: `Registry::assemble(types, units) -> Registry`(`pub(crate)`, 기능 `fixtures`일 때만 있다). 받은 부분을 확인 없이 그대로 담는다. S1-5는 이 시그니처와 뜻을 지킨다. `Registry`의 비공개 필드는 바꿀 수 있다(더한 것은 `assemble` 안에서 만든다).
+- fixture가 부르는 것: `hbs_schema::fixtures`의 `TreeBuilder`, `TreeItem`, `name`, `unit`, `type_id`, `volts`, `amps`, `hbs_script::fixtures`의 `condition`, `compare`, `word`, 그리고 `Digest::new`, `UnitTable::product`. 크레이트 안쪽의 것은 하나다: `Registry::assemble(types, units) -> Registry`(`pub(crate)`, 기능 `fixtures`일 때만 있다). 받은 부분을 확인 없이 그대로 담는다. 구현을 고치는 꾸러미는 이 시그니처와 뜻을 지킨다. `Registry`의 비공개 필드는 바꿀 수 있다(더한 것은 `assemble` 안에서 만든다).
 
-## 13. 구현 꾸러미가 닫는 것
+## 13. 구현 꾸러미가 닫은 것
 
-S1-5가 읽는 계약 문서는 이것과 `hbs_schema.md`, `hbs_script.md`다. S1-4(`parse_condition`)와 S1-2(`Quantity::parse`, `to_nanos`)가 병합된 뒤에 시작한다. ACC-1.9의 타입 부분을 닫는다.
+구현 꾸러미 S1-5가 ACC-1.9의 타입 부분을 닫았다. 시험은 통합 시험 대상 하나(`tests/hbs_catalog.rs`)의 모듈이다. 통합 시험은 fixture를 쓰므로 cargo 기능 `fixtures`를 켜고 돈다.
 
-- 타입 파일이 적재된다: `decode_type(&tree_supply_v1(), &UnitTable::product())`의 `value`가 `Some(supply_v1())`이고 진단이 없다.
-- 같은 id의 타입 둘을 `Registry::new`가 `DuplicateType`으로 거부한다. `new`로 지은 레지스트리에서 두 major의 맨 이름이 `Ambiguous`다.
-- 진단: 5.2절 표의 종류마다(골격 표시 빼고) 그것을 내는 사례 하나 이상. 사례는 시험 코드에서 `supply`의 글을 고친 글로 짓고, 트리는 `TreeBuilder`로 손으로 짓는다(이 크레이트는 `hbs_files`에 의존하지 않는다). 종류, 층, 범위, 순서를 견준다. 진단이 있으면 `value`가 `None`이라는 것.
-- 골격의 시험 가운데 `NotInThisStage`를 확인하는 `tests/skeleton/`은 본문을 채울 때 그 동작의 시험으로 바꾼다. `tests/kind/`의 이름 표가 그 갈래를 이름으로 쓰므로 갈래를 없앨 때 함께 고친다.
-- `src/fixtures/`, `packs/`, `fixtures/`, 이 문서는 고칠 수 없다. 틀려 보이는 기준은 고치지 않고 보고한다.
+- 타입 파일이 적재된다: `decode_type(&tree_supply_v1(), &UnitTable::product())`의 `value`가 `Some(supply_v1())`이고 진단이 없다(`tests/decode/`).
+- 같은 id의 타입 둘을 `Registry::new`가 `DuplicateType`으로 거부한다. `new`로 지은 레지스트리에서 두 major의 맨 이름이 `Ambiguous`다. fixture 레지스트리 셋도 이 문서와 견준다(`tests/registry/`).
+- 진단: 5.2절 표의 종류마다 그것을 내는 사례 하나 이상. 사례는 `supply`의 글을 몇 줄 고친 글이고, 트리는 `TreeBuilder`로 손으로 짓는다(이 크레이트는 `hbs_files`에 의존하지 않는다). 종류, 층, 범위, 순서를 견주고, 진단이 있으면 `value`가 `None`이다(`tests/diagnostics/`). 5.1절의 원칙, 5.3절의 참조, 5.4절의 순서는 `tests/principles/`가, std 파일 가까이의 트리에 대한 속성은 `tests/properties/`가 본다.
+- 종류 이름과 층은 5.2절의 표에서 손으로 적은 목록과 견준다(`tests/kind/`). `DeviceType::verb`와 `reading`은 `tests/device_type/`, 타입 파일과 다이제스트 파일은 `tests/type_file/`, 두 fixture 모양은 `tests/forms/`가 본다(14절). 표면의 파생 trait은 `tests/surface/`가 컴파일로 본다.
+- `src/fixtures/`, `packs/`, `fixtures/`, 이 문서는 계약의 것이다. 틀려 보이는 기준은 고치지 않고 보고한다.
 
-다른 꾸러미가 이 계약의 fixture로 닫는 것: `hbs_files`(S1-7)는 `parse_toml(파일 바이트) == tree_supply_v1()`과 다이제스트를, `hbs_sim`(S1-10)은 `supply_v1()`로 쌍둥이의 동작을, `hbs_plan`(S1-8)은 `registry_std()`, `registry_two_majors()`(`type-ambiguous`)로 결합을 확인한다.
+다른 꾸러미가 이 계약의 fixture로 닫은 것: `hbs_files`(S1-7)는 `parse_toml(파일 바이트) == tree_supply_v1()`과 다이제스트를, `hbs_sim`(S1-10)은 `supply_v1()`로 쌍둥이의 동작을, `hbs_plan`(S1-8)은 `registry_std()`, `registry_two_majors()`(`type-ambiguous`)로 결합을 확인한다.
 
 ## 14. 만든 방법
 

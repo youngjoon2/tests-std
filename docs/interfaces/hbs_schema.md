@@ -1,10 +1,10 @@
 # 접점 14: 단위와 값 (`hbs_schema`)
 
-계약 14의 설명 문서다. 골격과 fixture는 `crates/hbs_schema/`에 있다.
+계약 14의 설명 문서다. 코드와 fixture는 `crates/hbs_schema/`에 있다.
 
 - 크레이트: `hbs_schema`. 순수 계층의 둘째 층이다. `hbs_text`에만 의존하고(`ByteRange`), 시험에서만 `proptest`를 쓴다.
 - 하는 일: 다른 모든 크레이트가 함께 쓰는 낱말을 가진다. 정확한 십진수, 단위와 차원, 양, 이름과 타입 id, 값과 값 타입, 고정 라벨(효과 등급, 출처, 원천, 시계 이름, 판정), 시각, 다이제스트와 단계 참조, 한계 주석과 상세, 진단의 모양, 범위가 붙은 데이터 트리다.
-- 상태: 계약을 병합할 때는 골격이다. 2절의 표가 그때 동작하는 것과 "이 단계에 없음"을 돌려주는 것을 가른다. 본문은 구현 꾸러미 S1-2가 채운다. 3절과 4절의 보장 가운데 해석, 계산, 변환은 본문이 채워진 뒤의 동작이다.
+- 상태: 구현되었다(구현 꾸러미 S1-2, ACC-1.2). 2절의 표면은 모두 3절부터의 보장대로 동작한다. "이 단계에 없음"을 돌려주는 갈래는 없다.
 - 이 크레이트에는 부동소수 타입이 없다(`f32`, `f64`). 수는 쓴 그대로 보존하고 정확히 계산한다.
 - 이 크레이트에는 화면 문구가 없다. 여기의 철자는 파일, 전송, 기록에 쓰는 것이다. 화면과 출력의 낱말(`spec/ux.md` 3절)은 그것을 보이는 크레이트가 이 라벨에서 고른다.
 
@@ -39,7 +39,7 @@
 ```rust
 // 십진수
 pub struct Decimal { /* 비공개: mantissa: i128, scale: u8 */ }             // + Copy, Hash. 순서 없음
-pub enum DecimalError { Syntax { at: usize }, TooPrecise, Overflow, Inexact, DivisionByZero, NotInThisStage }   // 끝 갈래는 골격에만 있다
+pub enum DecimalError { Syntax { at: usize }, TooPrecise, Overflow, Inexact, DivisionByZero }
 impl Decimal {
     pub const MAX_SCALE: u8 = 30;
     pub fn from_parts(mantissa: i128, scale: u8) -> Option<Decimal>;
@@ -63,8 +63,8 @@ impl UnitTable {
     pub fn lookup(&self, symbol: &str) -> Option<&Unit>;
 }
 pub struct Quantity { pub value: Decimal, pub unit: Unit }
-pub enum QuantityError { DimensionMismatch { left: Dimension, right: Dimension }, Number(DecimalError), NotInThisStage }
-pub enum QuantityParseError { Number(DecimalError), UnitMissing, UnitUnknown { symbol: String }, Trailing { at: usize }, NotInThisStage }
+pub enum QuantityError { DimensionMismatch { left: Dimension, right: Dimension }, Number(DecimalError) }
+pub enum QuantityParseError { Number(DecimalError), UnitMissing, UnitUnknown { symbol: String }, Trailing { at: usize } }
 impl Quantity {
     pub fn parse(text: &str, units: &UnitTable) -> Result<Quantity, QuantityParseError>;
     pub fn to_base(&self) -> Result<Decimal, QuantityError>;
@@ -143,20 +143,7 @@ impl TreeTable { pub fn get(&self, key: &str) -> Option<&TreeEntry>; }
 
 `as_str`과 `parse`가 있는 것은 계획 3.2절이 철자를 적은 열거뿐이다. `Dimension`에는 없다. 타입 파일의 인자 타입 낱말(`voltage`, `int`, …)을 `ValueType`으로 옮기는 표는 그 낱말을 읽는 계약 17의 것이다.
 
-계약을 병합할 때의 골격:
-
-| 동작한다(시험이 있다) | "이 단계에 없음"을 돌려준다 |
-|---|---|
-| `Decimal`의 `from_parts`, `mantissa`, `scale`, `cmp_value` | `Decimal`의 `parse`, `checked_add`, `checked_sub`, `checked_mul`, `checked_div` → `Err(DecimalError::NotInThisStage)` |
-| `UnitTable`의 `product`, `units`, `lookup` | `Quantity::parse` → `Err(QuantityParseError::NotInThisStage)` |
-| `Name`, `TypeName`의 `new`와 `as_str`. `TypeId::parse` | `Quantity`의 `to_base`, `compare`, `convert`, `checked_add`, `checked_sub`, `to_nanos` → `Err(QuantityError::NotInThisStage)` |
-| 모든 라벨의 `as_str`과 `parse`. `Origin`의 `is_weak`, `rank`. `Verdict`의 `kind`, `reason`, `from_parts`, `weight` | |
-| `Digest`의 `new`, `as_str`, `hex`. `ScopeSeg`의 `as_text`, `parse` | |
-| `Diagnostic`의 같음. `TreeTable::get` | |
-| `fixtures`의 전부(13절) | |
-
-- `NotInThisStage` 세 갈래는 S1-2가 본문을 채우면서 없앤다. 호출자는 이 갈래를 이름으로 가려 쓰지 않는다.
-- 골격에는 `Display` 구현이 없다. S1-2가 셋을 더한다: `Decimal`(3.2절), `Quantity`(4.3절), `TypeId`(5절). 출력은 그 절에 적힌 글 그대로다. 이 셋을 더하는 것은 계약 변경이 아니다.
+- `Display` 구현은 셋이다: `Decimal`(3.2절), `Quantity`(4.3절), `TypeId`(5절). 출력은 그 절에 적힌 글 그대로다.
 - 오류 열거(`DecimalError`, `QuantityError`, `QuantityParseError`)에는 `Display`가 없고, 그래서 `std::error::Error` 구현도 없다. 이것은 정해진 것이다: 순수 크레이트는 오류 열거에 `Display`를 주지 않는다. 사용자가 보는 글은 그것을 보이는 층이 가진다: `hbs run`이 알릴 수 있는 읽기, 복호, 사용 오류의 한국어 글은 계약 21의 `hbs_cli.md`가 표로 가지고, CLI가 오류 값을 그 표에 대응시킨다. 그 밖의 어디도 오류 값을 사용자에게 출력하지 않는다.
 
 ## 3. 십진수 `Decimal`
@@ -203,7 +190,7 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 | `1.`, `1..2` | `Syntax { at: 2 }` |
 | `1.5x` | `Syntax { at: 3 }` |
 
-`Display`(S1-2가 더한다)의 출력:
+`Display`의 출력:
 
 - mantissa가 음수면 `-`가 먼저 온다. `+`는 쓰지 않는다.
 - 그다음은 mantissa 절댓값의 십진 숫자다. `scale`이 0이면 그것이 전부다.
@@ -308,7 +295,7 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 | `1e3 V` | `UnitUnknown { symbol: "e3" }` |
 | `12 V x`, `12 V ` | `Trailing { at: 4 }` |
 
-`Display`(S1-2가 더한다)의 출력은 `<수의 출력> <철자>`다. 사이는 U+0020 하나다(설계 6.3절의 띄운 표준 표기). 표준 철자의 양을 읽어 출력하면 같은 글이다.
+`Display`의 출력은 `<수의 출력> <철자>`다. 사이는 U+0020 하나다(설계 6.3절의 띄운 표준 표기). 표준 철자의 양을 읽어 출력하면 같은 글이다.
 
 ### 4.4 양의 계산
 
@@ -351,7 +338,7 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 - `TypeName`은 이름 하나, 또는 이름 여럿을 점 하나씩으로 이은 것이다(`supply`, `acme.chamber`). 점 앞은 팩의 이름공간이고 계약 24부터 쓴다. 빈 조각이 있으면 `None`이다.
 - `TypeId`의 글 표현은 `<이름>@<major>`다(`supply@1`). `major`는 부호와 앞자리 0이 없는 십진수다(0은 `0`). `u32`에 들어가야 한다.
 - `TypeId::parse`는 그 글 표현 하나만 읽는다. `supply`, `supply@`, `supply@01`, `supply@+1`, `supply@1 `는 `None`이다.
-- `Display`(S1-2가 더한다)의 출력은 `<이름>@<major>`다. `parse`가 `Some(id)`를 주는 글은 `id`의 출력과 같은 글뿐이다.
+- `Display`의 출력은 `<이름>@<major>`다. `parse`가 `Some(id)`를 주는 글은 `id`의 출력과 같은 글뿐이다.
 - `Name`과 `TypeName`의 순서(`Ord`)는 글의 바이트 순서다. `TypeId`는 이름을 먼저 보고, 이름이 같으면 `major`를 수로 본다. 순서는 정렬과 맵의 키에 쓰는 것이고 다른 뜻이 없다.
 
 ## 6. 값과 값 타입
@@ -577,7 +564,6 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 
 | 없는 것 | 어디서 오나 |
 |---|---|
-| `Decimal`과 `Quantity`의 해석, 계산, 변환의 본문. `Display` 셋 | 구현 꾸러미 S1-2(1단계 물결 1). 마지막 본문과 함께 `NotInThisStage`가 없어진다 |
 | 온도와 자료의 단위(`degC K bit byte kB MB bps kbps Mbps`)와 그 열린 물음(`kB`의 배율, `degC`의 덧셈) | 계약 24가 계약 14를 넓힌다(꾸러미 S1-C의 결정 OD-20, OD-42) |
 | 팩이 더하는 단위 | 계약 24, 26 |
 | 값 타입 `bytes address path image role`, 허용 오차 `+-`의 계산 | 계약 22가 계약 14를 넓힌다(OD-42) |
@@ -667,14 +653,15 @@ TreeBuilder::new("tree_example", TEXT)
 
 없다. 바이트가 중요한 사례(BOM, CRLF)는 시험 코드의 바이트 리터럴로 쓴다(`quality-rules.md` TS-8).
 
-## 14. 구현 꾸러미가 닫는 것
+## 14. 구현 꾸러미가 닫은 것
 
-S1-2가 읽는 계약 문서는 이것 하나다. ACC-1.2를 닫는다.
+구현 꾸러미 S1-2가 ACC-1.2를 닫았다. 시험은 통합 시험 대상 하나(`tests/hbs_schema.rs`)의 모듈이다. 통합 시험은 fixture를 쓰므로 cargo 기능 `fixtures`를 켜고 돈다(켜지 않으면 `compile_error!`로 멈춘다).
 
-- 해석과 출력의 왕복: 3.2절과 4.3절의 두 방향. 속성 시험으로 확인한다.
-- 차원의 성질: 차원이 다른 비교, 변환, 덧셈과 뺄셈은 오류다. 같은 차원 안에서 `compare`는 `convert`한 뒤의 비교와 같은 답이다.
-- 결과의 자릿수: 3.4절과 4.4절의 표에 든 사례를 그대로 시험한다.
-- "부동소수 없음"은 부동소수로 짠 구현이 틀리는 정확성 시험으로 닫는다: 값으로 `0.1 + 0.2`가 `0.3`과 같다, 소수점 뒤 28자리, 2^53을 넘는 mantissa, 4.4절의 변환 사례. 검토는 차이에서 부동소수 타입 이름을 찾는다.
-- 골격의 시험 가운데 `NotInThisStage`를 확인하는 넷(`tests/decimal/`의 둘, `tests/unit/`의 둘)은 본문을 채울 때 그 동작의 시험으로 바꾼다.
-- `src/fixtures/`는 고칠 수 없다. fixture가 부르는 것은 공개 표면뿐이다: `Decimal::from_parts`, `UnitTable::product`와 `lookup`, `Name::new`, `TypeName::new`, `Digest::new`, 그리고 트리 타입의 공개 필드.
+- 해석과 출력의 왕복: 3.2절과 4.3절의 두 방향을 속성 시험으로 본다(`tests/decimal/`, `tests/unit/`). `Syntax { at }`의 규칙은 문법을 조각으로 따로 읽은 참조와 견준다.
+- 차원의 성질: 차원이 다른 비교, 변환, 덧셈과 뺄셈은 모든 쌍에서 `DimensionMismatch`다. 같은 차원 안에서 `compare`는 `convert`한 뒤의 `cmp_value`와 같은 답이다(`tests/unit/`).
+- 결과의 자릿수: 3.4절의 표는 `tests/arithmetic/`가, 4.4절의 표는 `tests/unit/`가 표의 행 그대로 시험한다. 몫이 정확한 때와 가장 작은 scale은 속성 시험으로 본다.
+- "부동소수 없음"은 부동소수로 짠 구현이 틀리는 정확성 시험으로 닫았다: 값으로 `0.1 + 0.2`가 `0.3`과 같다, 소수점 뒤 28자리, 2^53을 넘는 mantissa, 4.4절의 변환 사례(`tests/arithmetic/`, `tests/unit/`). 크레이트의 소스에 부동소수 타입이 없다.
+- 0으로 나누기는 나뉘는 수가 0이어도 `DivisionByZero`이고(3.4절, `tests/arithmetic/`), `factor`가 0인 손으로 만든 `Unit`으로의 `convert`는 `Number(DivisionByZero)`다(4.4절, `tests/unit/`).
+- 라벨의 철자 표와 판정 함수는 `tests/label/`, 이름과 타입 id는 `tests/name/`, 다이제스트와 단계 참조는 `tests/step/`, 진단은 `tests/diagnostic/`, `TreeTable::get`은 `tests/tree/`, `TreeBuilder`의 범위 규칙 여덟과 그것이 거절하는 것은 `tests/tree_builder/`, 값 도우미는 `tests/fixture/`가 본다. 표면의 파생 trait은 `tests/surface/`가 컴파일로 본다.
+- `src/fixtures/`는 계약의 것이다. fixture가 부르는 것은 공개 표면뿐이다: `Decimal::from_parts`, `UnitTable::product`와 `lookup`, `Name::new`, `TypeName::new`, `Digest::new`, 그리고 트리 타입의 공개 필드.
 - `DiagnosticData`에는 clippy의 `large_enum_variant`를 이유와 함께 받아들인 표시가 있다. 계약이 `Limit(LimitNote)`를 평범한 데이터로 정했기 때문이다. 그대로 둔다.

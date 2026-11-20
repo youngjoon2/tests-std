@@ -1,11 +1,11 @@
 # 접점 16: DUT 프로필과 시뮬레이션 모델의 부분집합 (`hbs_bench`)
 
-계약 16의 설명 문서 가운데 `hbs_bench`의 몫이다. 파일을 읽어 트리로 만들고 다이제스트를 계산하는 몫은 [`hbs_files.md`](hbs_files.md)에 있다. 골격과 fixture는 `crates/hbs_bench/`에, DUT 파일은 `fixtures/s1/project/duts/`에 있다.
+계약 16의 설명 문서 가운데 `hbs_bench`의 몫이다. 파일을 읽어 트리로 만들고 다이제스트를 계산하는 몫은 [`hbs_files.md`](hbs_files.md)에 있다. 코드와 fixture는 `crates/hbs_bench/`에, DUT 파일은 `fixtures/s1/project/duts/`에 있다.
 
 - 크레이트: `hbs_bench`. 순수 계층의 셋째 층이다. `hbs_text`, `hbs_schema`에 의존하고, 허가된 예외로 `hbs_script`에 의존한다(시뮬레이션 모델의 `when`이 `.hbt`와 같은 조건 문법이다). 시험에서만 `proptest`를 쓴다. `hbs_catalog`에는 의존하지 않는다: 역할의 타입은 여기서 이름일 뿐이고, 레지스트리에 있는지는 계획이 묻는다.
 - 하는 일: `hbs_files`가 만든 트리(`hbs_schema::Tree`)에서 DUT 프로필과 시뮬레이션 모델을 타입 있는 모델로 복호한다. 역할이 어느 한계에 묶이는지 답한다.
 - 하지 않는 일: 파일을 읽지 않고, 다이제스트를 계산하지 않고, 경로를 풀지 않는다. 벤치, 배선, 팩, 이미지, `extends`는 1단계에 없다(9절).
-- 상태: 계약을 병합할 때는 골격이다. 2절의 표가 그때 동작하는 것과 "이 단계에 없음"을 돌려주는 것을 가른다. 본문은 구현 꾸러미 S1-6이 채운다. 4~6절의 복호 규칙은 본문이 채워진 뒤의 동작이다.
+- 상태: 구현되었다(구현 꾸러미 S1-6, ACC-1.9의 DUT와 모델 부분). 2절의 표면은 모두 3~6절의 규칙대로 동작한다. "이 단계에 없음"을 돌려주는 갈래는 없다.
 - 1단계는 설계 14의 DUT 프로필과 시뮬레이션 모델 가운데 부분집합만 복호한다. 그 밖의 설계 키는 `not-supported-yet` 진단 하나를 받고, 그런 파일은 값을 내지 않는다. 모르는 부분을 무시하고 나머지를 복호하지 않는다.
 
 ## 1. 근거
@@ -42,7 +42,7 @@ pub struct Rule { pub when: Vec<Condition>, pub after: Nanos, pub effects: Vec<R
 #[non_exhaustive] pub enum RuleEffect { Draw { role: Name, input: Name, value: Quantity } }
 pub enum BenchKind { KeyUnknown, KeyMissing, ValueType, SchemaUnknown, NameInvalid, NameMismatch, UnitMissing,
     UnitUnknown, DimensionMismatch, RailUnknown, RailOrder, ConditionInvalid, OperandNotAllowed, EffectMissing,
-    SimModelMissing, NotSupportedYet, NotInThisStage }                        // + Copy. 끝 갈래는 골격에만 있다
+    SimModelMissing, NotSupportedYet }                                        // + Copy
 impl BenchKind { pub fn as_str(&self) -> &'static str; }
 
 pub fn decode_dut_profile(tree: &Tree, units: &UnitTable, expected_name: Option<&str>) -> Decoded<DutProfile>;
@@ -66,18 +66,6 @@ impl DutProfile { pub fn limit(&self, role: &Name, kind: &Name) -> LimitLookup; 
 
 - `LimitLookup`에는 clippy의 `large_enum_variant`를 이유와 함께 받아들인 표시가 있다. 계획이 `Bound(LimitBinding)`을 평범한 데이터로 정했기 때문이다. 그대로 둔다.
 - 이 계약의 타입에는 `Display` 구현이 없다. 진단을 `파일:줄:칸`으로 보이는 일은 원문을 가진 쪽이 `range`에서 한다(`hbs_schema.md` 9.2절). 사용자가 보는 글은 계약 21의 `hbs_cli.md`가 가진다.
-
-계약을 병합할 때의 골격:
-
-| 동작한다(시험이 있다) | "이 단계에 없음"을 돌려준다 |
-|---|---|
-| 모든 타입(평범한 데이터) | `decode_dut_profile` → 값이 `None`이고 진단이 하나인 `Decoded`. 그 진단은 종류 `not-in-this-stage`, 심각도 `error`, 층 `structure`, 범위 `0..0`이다 |
-| `BenchKind::as_str` | `decode_sim_model` → 같은 모양 |
-| `DutProfile::limit`(3절) | |
-| `fixtures`의 전부(11절) | |
-
-- 골격의 복호기가 내는 것은 오류 진단이다. 그래서 골격 위의 실행은 프로필이 없는 것으로 멈춘다. 빈 프로필로 읽히지 않는다.
-- `BenchKind::NotInThisStage`는 S1-6이 두 본문을 채우면서 없앤다. 호출자는 이 갈래를 이름으로 가려 쓰지 않는다.
 
 ## 3. 한계의 묶음 (`DutProfile::limit`)
 
@@ -140,7 +128,7 @@ impl DutProfile { pub fn limit(&self, role: &Name, kind: &Name) -> LimitLookup; 
 | 그 밖 | | | | `key-unknown` |
 
 - `<이름>`이 이름이 아니면 `name-invalid`(키의 범위). 항목의 값이 표가 아니면 `value-type`.
-- `needs`가 없다는 것은 그 역할이 그룹을 요구하지 않는다는 뜻이다. 그룹이 타입에 있는지는 계획이 본다(`group-missing`).
+- `needs`가 없다는 것은 그 역할이 그룹을 요구하지 않는다는 뜻이다. 1단계의 계획은 DUT 프로필 역할의 `needs`를 읽지 않는다: 없는 그룹의 동작은 이미 `unresolved`로 실패한다. 그룹이 타입에 있는지 보는 검사와 그 범위는 계약 25가 정한다(꾸러미 S1-C 결정 12절, `hbs_plan.md` 13절의 24).
 
 **값 읽기의 공통 규칙** (4절과 5절)
 
@@ -221,7 +209,7 @@ impl DutProfile { pub fn limit(&self, role: &Name, kind: &Name) -> LimitLookup; 
 - 한 파일의 지적은 모두 낸다. 첫 지적에서 멈추지 않는다.
 - `diagnostics`는 범위의 시작 순서다. 시작이 같은 지적끼리의 순서는 계약이 아니다.
 - `Decoded::value`는 심각도 `error`인 지적이 하나라도 있으면 `None`이다. 경고(`sim-model-missing`)만 있으면 `Some`이다.
-- `not-supported-yet`은 이 단계의 경계 표시다(계획 C-7). 골격의 `not-in-this-stage`가 아니다. 부분집합을 넓히는 계약(23, 24)이 없앤다.
+- `not-supported-yet`은 이 단계의 경계 표시다(계획 C-7). 부분집합을 넓히는 계약(23, 24)이 없앤다.
 - 종류 이름 가운데 `unit-missing`, `unit-unknown`은 설계 6.9절의 철자다. 나머지는 이 계약이 정한다(OD-27). `key-unknown`, `key-missing`, `value-type`, `schema-unknown`, `name-invalid`, `unit-missing`, `unit-unknown`, `dimension-mismatch`, `condition-invalid`, `operand-not-allowed`는 계약 17의 타입 파일 복호기와 같은 철자이고 같은 뜻이다.
 
 ## 7. 보장
@@ -248,7 +236,6 @@ impl DutProfile { pub fn limit(&self, role: &Name, kind: &Name) -> LimitLookup; 
 
 | 없는 것 | 어디서 오나 |
 |---|---|
-| 두 복호기의 본문 | 구현 꾸러미 S1-6(1단계 물결 2b). 마지막 본문과 함께 `NotInThisStage`가 없어진다 |
 | DUT 프로필의 나머지 키: `extends`, `features`, `safe_order`, `pause_limit`, `allow_unguarded`, `identify`, `image`, `var`, `[limit.*]`, 역할의 `switches`, `safe`, `flash_regions`, `target` | 계약 23 |
 | 벤치 파일, 배선, 정격의 교집합, 안전 지문, 매니페스트와 기술 파일의 모델 | 계약 23 이후 |
 | 시뮬레이션 모델의 `emit`과 콘솔·메모리 효과 | 계약 24 |
@@ -317,16 +304,16 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. 복
 - 모델 fixture의 역할은 모두 `needs`가 빈 목록이다(파일에 `needs`가 없다).
 - fixture가 부르는 것은 공개 표면뿐이다: 이 크레이트의 공개 타입, `hbs_schema::fixtures`의 `TreeBuilder`, `TreeItem`, `name`, `volts`, `amps`, `decimal`, `unit`, `TypeName::new`, `Digest::new`, `hbs_script::fixtures`의 `condition`, `compare`, `word`, `quantity`. 구현 꾸러미가 지켜야 할 크레이트 안쪽 시그니처는 없다.
 
-## 12. 구현 꾸러미가 닫는 것
+## 12. 구현 꾸러미가 닫은 것
 
-S1-6이 읽는 계약 문서는 이것과 `hbs_schema.md`, `hbs_script.md`다. ACC-1.9의 DUT와 모델 부분을 닫는다. S1-6은 S1-4(`parse_condition`) 뒤에 시작한다.
+구현 꾸러미 S1-6이 ACC-1.9의 DUT와 모델 부분을 닫았다. 시험은 통합 시험 대상 하나(`tests/hbs_bench.rs`)의 모듈이다. 통합 시험은 fixture를 쓰므로 cargo 기능 `fixtures`를 켜고 돈다.
 
-- 같음 시험: `decode_dut_profile(&tree_dut_board_a(), &UnitTable::product(), Some("board_a"))`의 값이 `Some(dut_board_a())`이고 지적이 없다. `None`을 주어도 같다. 외부 프로필도 같다(`Some("board_a_foreign")`). `decode_sim_model`의 값이 `Some(sim_board_a())`, `Some(sim_board_a_foreign())`이고 지적이 없다.
-- 이름 규칙: `tree_dut_board_a()`에 `Some("board_b")`를 주면 `name-mismatch` 하나이고 범위는 `18..27`, 값은 `None`이다.
-- 6절의 종류마다 하나 이상의 사례. 시험 코드에 TOML 글을 쓰고 `TreeBuilder`로 트리를 짓는다(데이터 파일은 더할 수 없다). 종류, 심각도, 층, 범위를 견준다. 경고만 있는 경우(`sim` 없는 프로필)의 값은 `Some`이다.
-- 7절 1번은 임의의 트리에 대한 속성 시험으로 확인한다. 실패 기록 파일이 소스 옆에 생기지 않게 `failure_persistence: None`으로 돌린다.
-- 골격의 시험 가운데 `NotInThisStage`를 확인하는 `tests/skeleton/`은 본문을 채울 때 그 동작의 시험으로 바꾼다. `tests/kind/`의 표가 그 갈래를 이름으로 쓰므로 갈래를 없앨 때 함께 고친다.
-- `src/fixtures/`, `fixtures/`, 이 문서는 고칠 수 없다. 틀려 보이는 기준은 고치지 않고 보고한다.
+- 같음 시험: `decode_dut_profile(&tree_dut_board_a(), &UnitTable::product(), Some("board_a"))`의 값이 `Some(dut_board_a())`이고 지적이 없다. `None`을 주어도 같다. 외부 프로필도 같다(`Some("board_a_foreign")`). `decode_sim_model`의 값이 `Some(sim_board_a())`, `Some(sim_board_a_foreign())`이고 지적이 없다(`tests/decoded/`).
+- 이름 규칙: `tree_dut_board_a()`에 `Some("board_b")`를 주면 `name-mismatch` 하나이고 범위는 `18..27`, 값은 `None`이다(`tests/decoded/`).
+- 6절의 종류마다 하나 이상의 사례가 있다. 시험 코드에 TOML 글을 쓰고 `TreeBuilder`로 트리를 짓고, 종류, 심각도, 층, 범위를 견준다. 경고만 있는 경우(`sim` 없는 프로필)의 값은 `Some`이다(`tests/profile_findings/`, `tests/model_findings/`).
+- 7절 1번, 3번, 5번과 6절의 순서 규칙은 임의의 트리에 대한 속성 시험이 본다(`tests/properties/`). 실패 기록 파일이 소스 옆에 생기지 않게 `failure_persistence: None`으로 돈다.
+- `DutProfile::limit`은 `tests/limit/`, 종류 이름은 `tests/kind/`가 본다. 트리 fixture와 모델 fixture, DUT 파일과 다이제스트 파일은 `tests/trees/`, `tests/models/`, `tests/files/`가 본다(13절). 표면의 파생 trait은 `tests/surface/`가 컴파일로 본다.
+- `src/fixtures/`, `fixtures/`, 이 문서는 계약의 것이다. 틀려 보이는 기준은 고치지 않고 보고한다.
 
 ## 13. 만든 방법
 

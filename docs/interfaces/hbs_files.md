@@ -1,11 +1,11 @@
 # 접점 16: TOML 트리, 입력 파일, 다이제스트 (`hbs_files`)
 
-계약 16의 설명 문서 가운데 `hbs_files`의 몫이다. 트리를 DUT 프로필과 시뮬레이션 모델로 복호하는 몫은 [`hbs_bench.md`](hbs_bench.md)에 있다. 골격은 `crates/hbs_files/`에 있다.
+계약 16의 설명 문서 가운데 `hbs_files`의 몫이다. 트리를 DUT 프로필과 시뮬레이션 모델로 복호하는 몫은 [`hbs_bench.md`](hbs_bench.md)에 있다. 코드는 `crates/hbs_files/`에 있다.
 
 - 크레이트: `hbs_files`. IO 계층이다. 순수 데이터 크레이트 가운데 `hbs_text`, `hbs_schema`에만 의존한다. 외부 크레이트는 `toml_edit` 0.22.27(기능 `parse`만, TOML 1.0)과 `sha2` 0.10.9다(꾸러미 S1-C 결정 OD-39).
 - 하는 일: TOML 문서를 범위 있는 트리(`hbs_schema::Tree`)로 읽는다. 실행의 입력 파일을 정확한 바이트와 그 다이제스트로 읽는다. 상대 경로와 프로필 이름의 경로 규칙을 적용한다. 다이제스트를 계산한다: 제품에서 다이제스트를 계산하는 크레이트는 이것 하나다(`architecture/quality-rules.md` RS-8).
 - 하지 않는 일: 트리의 스키마를 복호하지 않는다(순수 크레이트의 일). 파일을 쓰지 않는다. 편집기 문서의 읽기와 쓰기는 `hbs_workspace`의 일이다(설계 11, 계약 45).
-- 상태: 계약을 병합할 때는 골격이다. 다이제스트 셋은 동작한다. 트리 읽기, 입력 읽기, 경로 규칙 둘은 "이 단계에 없음"을 돌려주고 구현 꾸러미 S1-7이 채운다. 3~5절은 본문이 채워진 뒤의 동작이다.
+- 상태: 구현되었다(구현 꾸러미 S1-7, ACC-1.9의 파일 부분). 2절의 표면은 모두 3~6절대로 동작한다. "이 단계에 없음"을 돌려주는 갈래는 없다. 11절의 한 항목(`runs.txt`)은 아직 닫히지 않았다.
 
 ## 1. 근거
 
@@ -29,12 +29,12 @@
 파생 trait은 모두 `Clone, Debug, PartialEq, Eq`다. `Tree`, `Digest`, `TypeId`는 `hbs_schema`의 것이고 `ByteRange`는 `hbs_text`의 것이다.
 
 ```rust
-pub enum TomlError { InvalidUtf8 { valid_up_to: usize }, Syntax { range: Option<ByteRange>, detail: String }, NotInThisStage }
+pub enum TomlError { InvalidUtf8 { valid_up_to: usize }, Syntax { range: Option<ByteRange>, detail: String } }
 pub fn parse_toml(bytes: &[u8]) -> Result<Tree, TomlError>;
 
 pub struct InputFile { pub path: PathBuf, pub bytes: Vec<u8>, pub digest: Digest }
 pub enum InputError { Read { path: PathBuf, detail: String }, DigestMismatch { path: PathBuf, expected: Digest, actual: Digest },
-    PathForm { text: String }, NotInThisStage }
+    PathForm { text: String } }
 pub fn read_input(path: &Path, expected: Option<&Digest>) -> Result<InputFile, InputError>;
 pub fn resolve_sibling(base_file: &Path, relative: &str) -> Result<PathBuf, InputError>;
 pub fn profile_name_of(path: &Path) -> Result<String, InputError>;
@@ -44,16 +44,8 @@ pub fn registry_digest(types: &[(TypeId, Digest)]) -> Digest;
 pub fn run_input_digest(tests: &[Digest], dut: &Digest, sim: Option<&Digest>, registry: &Digest) -> Digest;
 ```
 
-계약을 병합할 때의 골격:
-
-| 동작한다(시험이 있다) | "이 단계에 없음"을 돌려준다 |
-|---|---|
-| `digest`, `registry_digest`, `run_input_digest`(6절) | `parse_toml` → `Err(TomlError::NotInThisStage)` |
-| 모든 타입(평범한 데이터) | `read_input`, `resolve_sibling`, `profile_name_of` → `Err(InputError::NotInThisStage)` |
-
-- `NotInThisStage` 두 갈래는 S1-7이 본문을 채우면서 없앤다. 호출자는 이 갈래를 이름으로 가려 쓰지 않는다.
 - 오류 열거에는 `Display`가 없고, 그래서 `std::error::Error` 구현도 없다. 사용자가 보는 글은 계약 21의 `hbs_cli.md`가 표로 가지고 CLI가 오류 값을 그 표에 대응시킨다(꾸러미 S1-C 결정 6절 5번과 같은 규칙).
-- `toml_edit`은 매니페스트에 있지만 골격은 아직 부르지 않는다. 기능은 `parse` 하나이고 넓히지 않는다(OD-39).
+- `parse_toml`은 `toml_edit`의 `ImDocument`로 읽는다. 기능은 `parse` 하나이고 넓히지 않는다(OD-39).
 
 ## 3. TOML을 트리로 (`parse_toml`)
 
@@ -97,7 +89,7 @@ pub fn run_input_digest(tests: &[Digest], dut: &Digest, sim: Option<&Digest>, re
 같은 표에 같은 키가 두 번 쓰인 문서는 `Syntax`로 거부한다. 겹친 값 가운데 하나를 골라 트리를 만들지 않는다(FB-9).
 
 - 따로 된 오류 갈래가 없는 이유: 해석기는 겹친 키를 글과 범위로만 알리고 타입 있는 종류로 알리지 않는다. 갈래를 두려면 해석기의 글을 읽어야 한다. 그래서 거부는 하나이고 해석기의 범위를 그대로 넘긴다(계획 계약 16).
-- 관찰한 값: `a = 1␊b = 2␊a = 3␊`에서 `range`는 `Some(12..13)`(두 번째 `a`)이고 글은 ``duplicate key `a` in document root``다. 글은 계약이 아니다. S1-7이 범위를 손으로 적은 기대값으로 고정한다.
+- 관찰한 값: `a = 1␊b = 2␊a = 3␊`에서 `range`는 `Some(12..13)`(두 번째 `a`)이고 글은 ``duplicate key `a` in document root``다. 글은 계약이 아니다. S1-7이 범위를 손으로 적은 기대값으로 고정했다(`tests/refusals/`).
 
 ## 4. 입력 파일 (`read_input`)
 
@@ -164,7 +156,6 @@ pub fn run_input_digest(tests: &[Digest], dut: &Digest, sim: Option<&Digest>, re
 
 | 없는 것 | 어디서 오나 |
 |---|---|
-| `parse_toml`, `read_input`, `resolve_sibling`, `profile_name_of`의 본문 | 구현 꾸러미 S1-7(1단계 물결 2a). 마지막 본문과 함께 `NotInThisStage`가 없어진다 |
 | 폼 편집을 위한 범위 패치(편집 국소성), 오류의 원문 발췌 | 계약 23(`hbs_files` 전체, 설계 12 2단계) |
 | 팩 발견, 매니페스트와 기술 파일, `hbstudio.toml` | 계약 23, 24 |
 | 이미지 구간 판독기 | 뒤의 계약(설계 11) |
@@ -173,27 +164,32 @@ pub fn run_input_digest(tests: &[Digest], dut: &Digest, sim: Option<&Digest>, re
 
 ## 10. fixture
 
-이 크레이트에는 fixture 모듈이 없다(기능 `fixtures`가 없다). 시험은 다른 크레이트의 fixture를 dev 의존으로 쓴다: `hbs_schema::fixtures`(`TreeBuilder`, `digest`, `type_id`), `hbs_bench::fixtures`(DUT 파일 넷의 글, 트리, 다이제스트, `duts.txt`), `hbs_script::fixtures`(테스트 파일 여덟의 글과 다이제스트, `tests.txt`), `hbs_catalog::fixtures`(타입 파일), `hbs_record::fixtures`(레지스트리와 실행 입력 다이제스트), `hbs_testkit::scratch_dir`(파일을 둘 폴더).
+이 크레이트에는 fixture 모듈이 없다(기능 `fixtures`가 없다). 시험은 다른 크레이트의 fixture를 dev 의존으로 쓴다: `hbs_schema::fixtures`(`TreeBuilder`, `digest`, `type_id`), `hbs_bench::fixtures`(DUT 파일 넷의 글, 트리, 다이제스트, `duts.txt`), `hbs_script::fixtures`(테스트 파일 여덟의 글과 다이제스트, `tests.txt`), `hbs_catalog::fixtures`(타입 파일), `hbs_record::fixtures`(레지스트리와 실행 입력 다이제스트. dev 의존에 있지만 지금 그것을 쓰는 시험은 없다, 11절), `hbs_testkit::scratch_dir`(파일을 둘 폴더).
 
-계약 시점의 시험(`crates/hbs_files/tests/`):
+시험은 통합 시험 대상 하나(`crates/hbs_files/tests/hbs_files.rs`)의 모듈이다.
 
+- `trees/`: TOML 파일 다섯이 주인이 손으로 선언한 트리로 읽힌다. 같은 파일을 CRLF로 바꾼 것과 BOM을 붙인 것(바이트 리터럴)도 본다.
+- `rules/`: `hbs_schema.md` 10절의 바이트 예 여섯, `[a]`가 없는 변형, 3.3절의 다섯 곳.
+- `values/`: 3.2절의 값 종류. `refusals/`: `InvalidUtf8`과 `Syntax`(겹친 키는 손으로 적은 범위로).
+- `robustness/`: 7절 1~3번. 다섯 파일과 범위 예의 모든 자르기, 바이트 지우기, 여러 바이트 바꾸기에서 panic이 없고, 두 번 같은 답이고, 낸 트리가 범위 규칙을 지킨다. `proptest`가 이 크레이트의 dev 의존에 없어서 속성 시험 대신 열거 시험이다.
+- `input_files/`: `read_input`(4절). `hbs_testkit::scratch_dir` 아래 한글과 공백이 든 경로.
+- `path_rules/`: 5절의 갈래마다 사례.
 - `digests/`: 6절의 세 함수. 기대값은 손으로 쓴 글을 임시 파일에 써서 두 도구로 계산했다(12절).
-- `fixture_files/`: DUT 파일 넷과 테스트 파일 여덟의 `digest`가 `duts.txt`, `tests.txt`의 값과 주인의 다이제스트 fixture와 같다.
-- `skeleton/`: 네 골격 본문이 `NotInThisStage`를 돌려준다.
+- `fixture_files/`: DUT 파일 넷, 테스트 파일 여덟, 타입 파일의 `digest`가 `duts.txt`, `tests.txt`, `types.txt`의 값과 주인의 다이제스트 fixture와 같다.
 - `surface/`: 파생 trait과 공개 필드.
 
-## 11. 구현 꾸러미가 닫는 것
+## 11. 구현 꾸러미가 닫은 것
 
-S1-7이 읽는 계약 문서는 이것과 `hbs_bench.md`, `hbs_schema.md`, `hbs_catalog.md`다. ACC-1.9의 파일 부분을 닫는다.
+구현 꾸러미 S1-7이 ACC-1.9의 파일 부분을 닫았다. 항목마다의 시험은 10절에 있다.
 
 - 트리의 같음: `parse_toml(파일 바이트) == 트리 fixture`를 TOML 파일 다섯에 대해(`hbs_bench::fixtures`의 넷, `hbs_catalog.md`가 적은 타입 파일의 트리).
 - `hbs_schema.md` 10절의 바이트 예 여섯이 그대로 나온다. 3.3절 5번의 경우가 거기에 든다.
 - 바이트 리터럴 사례: CRLF로 바꾼 DUT 파일(키와 값은 같고 범위는 줄마다 밀린다), BOM이 붙은 파일(범위가 3씩 밀리고 뿌리는 BOM을 포함한다), 겹친 키(`Syntax`, 손으로 적은 범위), UTF-8이 아닌 바이트(`InvalidUtf8`과 `valid_up_to`), 부동소수와 날짜(`Other`의 `raw`).
-- `read_input`: `hbs_testkit::scratch_dir` 아래 한글과 공백이 든 경로의 파일에서 정확한 바이트와 다이제스트, `DigestMismatch`, 없는 파일의 `Read`.
+- `read_input`: 한글과 공백이 든 경로의 파일에서 정확한 바이트와 다이제스트, `DigestMismatch`, 없는 파일의 `Read`.
 - `resolve_sibling`과 `profile_name_of`: 5절의 갈래마다 사례.
-- 다이제스트 파일 전부: `fixtures/s1/digests/`의 `tests.txt`, `types.txt`, `duts.txt`, `runs.txt`. `runs.txt`의 레지스트리 다이제스트와 실행 입력 다이제스트가 `registry_digest`와 `run_input_digest`의 결과, 그리고 `hbs_record::fixtures`의 값과 같다.
-- 골격의 시험 가운데 `NotInThisStage`를 확인하는 `tests/skeleton/`은 본문을 채울 때 그 동작의 시험으로 바꾼다.
-- `fixtures/`, 다른 크레이트의 `src/fixtures/`, 이 문서는 고칠 수 없다. 틀려 보이는 기준은 고치지 않고 보고한다.
+- 다이제스트 파일: `tests.txt`, `types.txt`, `duts.txt`의 값이 맞는다.
+- 닫히지 않은 것: `runs.txt`의 레지스트리 다이제스트와 실행 입력 다이제스트가 `registry_digest`와 `run_input_digest`의 결과, 그리고 `hbs_record::fixtures`의 값과 같다는 것. S1-7의 base에는 `runs.txt`와 그 fixture가 없었다(계약 19는 그 뒤에 병합되었다). 이 크레이트의 시험 가운데 `runs.txt`를 읽는 것은 아직 없다. 세 함수 자체는 `tests/digests/`의 손으로 계산한 기대값이 본다.
+- `fixtures/`, 다른 크레이트의 `src/fixtures/`, 이 문서는 계약의 것이다. 틀려 보이는 기준은 고치지 않고 보고한다.
 
 ## 12. 만든 방법
 
