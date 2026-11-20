@@ -142,3 +142,11 @@ These are final for stage 1. Where `hbs_ui.md` 46.23 or `hbs_shell.md` 46.15 sti
 - 2: the order of two open errors (size first, so `TooLarge`) goes into `hbs_workspace.md` 4 and 10.10 in the lead's document package.
 - 3: the service emits events and does not call `notify`. Whether views observe it with `cx.observe` is for contract 27 (stage 2).
 - The untested branch (a write failure after the temporary file exists) is accepted for stage 1; no test means can make it without a full disk.
+
+## 12. Answers to the requests of S1-G2 (2026-11-20)
+
+- 1: a press on the tab that is already active does not move focus to its view in stage 1. The kit emits `TabSelected` only on a change (contract 3); making it emit on an unchanged pointer selection is a contract change for stage 2 (with the assembly, where it can be seen). It goes on the owner's screen checklist and the board.
+- 2: the readings of decisions 3, 4, 5, 6, 8, 9, 10, 11, 12 and 15 are accepted, including 4 (the center slot of `ShellFrame::active_panels` is `None` while a document tab is active) and 15 (a document view comes before the restore error text). The lead's document package writes them into `hbs_shell.md`.
+- 3: the palette query's `Rejected` and `RenderFailed` get a visible place in the stage-2 assembly (the status bar), not in stage 1, where nothing is shown to a person.
+- 4: the stale `hbs_shell.md` lines go to the lead's document package.
+- The rest of "남은 것" (4, 5) is accepted as stage-1 limits; the owner's screen checklist of stage 2 gets item 6.
