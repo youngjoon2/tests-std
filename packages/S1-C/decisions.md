@@ -105,3 +105,20 @@ One addition to contract 13 ordered by the G-lane plan (`packages\S1-CG\decision
 - The contract parts already committed (scaffold, rows a to d, contract-13 supplement, commit `692cea2`) were merged into main as "S1-C 1부" so that wave 1 starts while rows e to g are written.
 - Rows e to g drop the fixtures of the process-free engine cases of plan 1.4 (`runnable_<id>()`, `script_<id>()`, `events_<id>()`, `result_<id>()` for those cases). The engine's implementation package writes those cases as its own tests from the contract documents. The contract keeps the plan IR, record core, engine and wire surfaces, and the fixtures and reference files of the simulator scenarios and the two replay-peer scenarios of plan 1.3 (they cross crate borders and freeze bundle A).
 - After row g there is one review of the whole package by a separate agent (the package holds engine, wire, CLI, simulator host and device-side rpc). Accepted defects get one fix round; no re-review after it.
+
+## 9. Answers to the requests of rows e to g (2026-11-20)
+
+- 51, 60: done (`crates/hbs_engine/tests/steps/`).
+- 52, 58: `limit_runtime` and `unbound_runtime` take option (a): the engine package builds the runnable plan with a hand-made DUT profile whose limits allow the call, and runs it against `board_a` (or a profile without `feeds`). This shows the guard reads limits from the DUT profile at run time, not from the plan.
+- 53, 57, 65, 69, 71: the readings written in `hbs_plan.md` 13, `hbs_record.md` 14, `hbs_sim.md` 16 and 27 (H1 to H12), `hbs_engine.md` 15, `hbs_wire.md` 16, `hbs_run_store.md` 13 and `hbs_cli.md` 18 are confirmed, unless the package review finds a defect in one of them.
+- 54, 55, 59, 66: settled inside rows f and g (row g checked both sides).
+- 56, 74: go into the briefs of S1-10 and S1-15.
+- 61: the envelope keys are written in sorted order; whoever writes protocol lines (`Server::respond` included) uses the sorted-key encoder, so the transcript bytes match. The simulator host package checks it against the transcripts.
+- 62: the variants line with an unknown member is accepted as an exception; the fix round states it in `fixtures/README.md`.
+- 63: the fix round corrects the pointer sentence in `hbs_record.md` (the store part is `hbs_run_store.md`).
+- 64: the lead fills `tools/policy/wire-keys.txt` with those names after this package merges and runs the full gate.
+- 67: the lead runs the full gate after the review and the fix round.
+- 68: contract 18 is widened with the two simulator-side conversions in `hbs_wire`, so the value rules live in one place. Done in the fix round as skeleton plus document.
+- 70: `HostError::NotInThisStage` in `crates/hbs_simhost/src/main.rs` is an accepted stub place.
+- 72: the fix round corrects the `hbs_plan.md` section 2 sentence: a diagnostic's message belongs to the crate that makes it; `hbs_cli.md` owns only the line form and the messages of the CLI's own errors.
+- 73: the word of `SkipReason::FeatureMissing` is `필요한 기능 없음`.
