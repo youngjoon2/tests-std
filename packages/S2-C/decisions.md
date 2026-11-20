@@ -88,3 +88,17 @@ Row c (requests 1 to 6):
 4. `dependencies.md`: `proptest` gains `hbs_files` as a user (lead, at the merge).
 5. The seven open items of `hbs_cli.md` 19.7 are decided by the lead when the S2-N5 brief is written.
 6. See row a 12.
+
+## 10. Document lines granted to wave packages (2026-11-21)
+
+- Wave packages do not edit `docs\` (plan 7.2), except these lines, which record a decision of section 9 next to the code that implements it: S2-N1 (`hbs_schema.md` 4.7, the open-question row on a tolerance below zero, and the stage sentences of 2.1 and the stage table), S2-N3 (`hbs_text.md` 4.8 and line 22 of section 1; this replaces S2-D2 in section 9, row a, item 11).
+
+## 11. S2-C1 review (2026-11-21)
+
+The review (`S2-C1\review.md`, 수정 필요) is judged in `S2-C1\fix.md`: F1, F2, F4, F5, F6 and contract problem 3 (as F8) accepted for one fix round; F3 deferred to S2-C3 (h1, i2); F7 accepted as reported. Decisions that go with it:
+
+- **Frozen record paths (F2).** `ScopeSeg::parse` stays a real body (plan 3.1). Every reader of a frozen line keeps its stage-1 answer: a record path takes only the four segments of `hbs_record.md` 4.1, others are refused as in stage 1. Contract 29c (S2-C2 rows d3 and e2) widens record paths together with `hbs_record.md`. A frozen bundle's readers change only through the contract that widens the bundle (ADR 0028 rule, `interfaces.md` 5).
+- **W-4 document sentences** are corrected by the fix round (scope widened to `hbs_plan.md`, `hbs_catalog.md`, `hbs_bench.md`); this replaces section 9, row c, item 3 and the matching bullet of the S2-C2 brief.
+- **`hbs_text.md` line 22** is corrected by the fix round (F4); this replaces the S2-N3 part of section 10.
+- **Review contract problem 6.** Acceptance 3 of S2-C1 asked for a byte comparison of the design-6.9 error corpus with the design; the design holds no file text for it. The corpus is checked by the diagnostics it gives (`hbs_script.md` 27.4) and the README says so.
+- **`#[non_exhaustive]`.** `QuantityError`, `EditError` and `hbs_rpc::ErrorKind` stay without it (C-5).

@@ -46,3 +46,7 @@ path docs/interfaces/hbs_script.md
 path docs/interfaces/hbs_cli.md
 protected crates/hbs_files/Cargo.toml
 protected Cargo.lock
+path docs/interfaces/hbs_plan.md
+path docs/interfaces/hbs_catalog.md
+path docs/interfaces/hbs_bench.md
+crate hbs_testkit

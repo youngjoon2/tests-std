@@ -57,3 +57,12 @@ S2-CGa (rows 0 `9ff62fd`, 1 `dbde81f`, 2 `70ef201`) is accepted and merged as it
 
 - Ids: S2-CGb row a = **S2-CGb1**, row a2 = **S2-CGb2**, row b = **S2-CGb3**; S2-CGc row c1 = **S2-CGc1**, row c2 = **S2-CGc2**. Each is its own package on a main that holds the one before (10.1), merged at its reported commit.
 - **Stub tests.** A test that sees a stage stub (`NotInThisStage`, its text, or a stub's "nothing changes") lives only in the test folder of the wave package that removes that stub (10.2 scope globs), never in `tests/surface/**`, `tests/fixture/**`, `src/fixtures/**` or a document's fixture list. This replaces the sentence of 4.6 and 5.5 that puts stub tests in `tests\surface\`: a wave package cannot edit those paths (S2-CGa row 2 request 1, section 8).
+
+## 10. S2-CGa2 intake (2026-11-21)
+
+S2-CGa2 (`8a7554d`) is accepted as reported. The report was saved by the lead from the agent's final message (the agent could not write it).
+
+- The tree row source (`TreeSource`, `Tree::set_source`), the two new `TreeError` variants (`MissingRow`, `WrongParent`), the widened meaning of `DuplicateId`, faulty rows drawn in place with their fault and named to no one, and the owner's duty to release a previous source off the foreground are accepted (`hbs_ui.md` 46.18).
+- The six syntax tokens are named after the One theme keys (`SyntaxKeyword`, `SyntaxVariable`, `SyntaxFunction`, `SyntaxNumber`, `SyntaxString`, `SyntaxComment`); the kind-to-token pairing is `hbs_ui.md` 28.4. Accepted. The theme test now compares the whole reference table §2.2 with the theme.
+- Finding: the test platform paints a frame at the end of a notifying update, so the S2-CGa row-1 measurement of `set_rows` (22.4 to 27.3 ms) included one frame (about 3.5 ms). OD-46 (b) stands: the batch check was still about 19 ms.
+- Requests: (1) plan 7.2 item 5 is replaced for S2-G5: the explorer builds its rows and the `position`/`parent` table in the background and gives a `TreeSource`; the previous source is released in the background (`hbs_ui.md` 46.18). (2) S2-D2 and the owner screen checklist 1 take the faulty tree row's look and the fact that `syntax.variable` equals `editor.foreground`; `ux.md` 2.1.3 may gain one line on the source. (3) The stage records of `hbs_ui.md` 28.1, 28.8, 28.16 are tidied by the document pass after S2-G1.
