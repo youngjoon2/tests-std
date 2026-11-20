@@ -148,7 +148,8 @@ pub struct Detail { pub kind: String, pub text: Option<String> }
 pub enum Severity { Error, Warning, Unresolved, Hint }                      // + Copy. as_str, parse
 pub enum Layer { Syntax, Structure, Binding }                               // + Copy. as_str, parse
 pub struct DiagnosticKind(pub &'static str);                                // + Copy
-#[non_exhaustive] pub enum DiagnosticData { None, Limit(LimitNote), Profile { profile: Name, limit: Option<LimitNote> } }
+#[non_exhaustive] pub enum DiagnosticData { None, Limit(LimitNote), Profile { profile: Name, limit: Option<LimitNote> },
+    SafeOrder { profile: Name, role: Name }, File { input: Digest } }       // 뒤의 둘: 꾸러미 S2-C3의 수정 회차(14.3절)
 pub struct Diagnostic { pub severity: Severity, pub layer: Layer, pub kind: DiagnosticKind, pub range: ByteRange,
     pub message: String, pub data: DiagnosticData }                         // Clone, Debug. PartialEq와 Eq는 손으로: message를 견주지 않는다
 pub struct Decoded<T> { pub value: Option<T>, pub diagnostics: Vec<Diagnostic> }
@@ -175,14 +176,14 @@ impl TreeTable { pub fn get(&self, key: &str) -> Option<&TreeEntry>; }
 계약을 병합할 때 넓힌 부분 가운데 `UnitTable::with_units`와 `Tolerance::bounds`는 "이 단계에 없음"(`UnitProblem::NotInThisStage`, `QuantityError::NotInThisStage`)을 돌려주는 골격이었고, `UnitTable::product()`는 1단계의 스물여섯 단위였고, `compare`, `convert`, `checked_add`, `checked_sub`는 온도 규칙을 보지 않았다. 나머지(새 타입과 새 갈래, `ScopeSeg`의 `as_text`와 `parse`, `Severity::Hint`의 철자, `dimension_named`, `dimension_name`, fixture `type_name`, `celsius`)는 그때부터 동작했다.
 
 - 구현 꾸러미 S2-N1이 4.1절의 넓힌 제품 표, 4.4절의 온도 규칙, 4.6절의 `with_units`, 4.7절의 `bounds`를 채우고 `NotInThisStage` 두 갈래를 없앴다. `QuantityError`에는 4.7절의 `ToleranceBelowZero`와 `RatioOfTemperature`를 더했다. 1단계 표를 고정한 시험(`tests/unit/`의 `the_product_table_is_the_stage_1_table_in_its_order`, `lookup_knows_only_the_listed_spellings`의 온도와 자료 줄, 그리고 같은 넘김으로 받아들인 `every_dimension_has_one_unit_with_the_factor_one_except_the_ratio`)은 넓힌 표의 시험으로 바뀌었다(꾸러미 S2-C 결정 14절).
-- `QuantityError`를 빠짐없이 가리는 하류의 `match`는 넓힘이 더한 갈래를 와일드카드 한 갈래로 받는다. 그래서 S2-N1이 스텁 갈래를 없애고 `ToleranceBelowZero`와 `RatioOfTemperature`를 더해도 하류를 고칠 일이 없었다.
+- 계약 행 a1의 병합 때 `QuantityError`를 빠짐없이 가리는 하류의 `match`(`hbs_plan` `src/action.rs`, `hbs_simhost` `src/text.rs`)는 넓힘이 더한 갈래를 와일드카드 한 갈래로 받았다. 그래서 S2-N1이 스텁 갈래를 없애고 `ToleranceBelowZero`와 `RatioOfTemperature`를 더해도 하류를 고칠 일이 없었다. 그 와일드카드는 지금 없다: 꾸러미 S2-C3의 행 h1(`hbs_plan`)과 행 i2(`hbs_simhost`)가 갈래마다 종류나 글을 주었다(꾸러미 S2-C 결정 11절, 14절, 15절). 지금 이 열거를 가리는 하류의 `match`는 `hbs_plan` `src/value.rs`의 `quantity_fault`와 `hbs_simhost` `src/text.rs`의 `quantity` 둘이고, 둘 다 갈래마다 하나다: 갈래가 늘면 컴파일되지 않는다(`hbs_plan.md` 4.3절). 오류를 값으로 지니기만 하는 곳(`hbs_bench`의 `Compare`, `hbs_sim`의 `Value`)은 가리지 않는다.
 
 모양 바뀜(계획 W-3). `#[non_exhaustive]`인 열거(`Dimension`, `ValueType`, `Value`, `ScopeSeg`, `DiagnosticData`)의 새 갈래와 새 타입, 새 함수는 더하기일 뿐이다. 꾸러미 S2-C3의 행 h1이 더한 `Value::Unit`(결정 23절 4)도 그렇다. 그 밖의 바뀜과 이 계약의 행이 고친 하류:
 
 | 바뀜 | 하류에서 고친 곳 |
 |---|---|
 | `Dimension`이 `Copy`를 잃었다(팩 차원이 이름을 가진다, OD-41 (i)) | `hbs_bench` `src/decode_profile.rs`, `hbs_catalog` `src/members.rs`, `hbs_plan` `src/value.rs`, `hbs_sim` `src/condition.rs`(내부 타입 `Kind`, `Left`도 `Copy`를 잃었다), `src/setup.rs`, `tests/premises/`. 복사를 `clone`이나 빌림으로 바꿨을 뿐이고 동작은 같다 |
-| `QuantityError`에 `TemperatureScales`와 `NotInThisStage`(이 열거는 `#[non_exhaustive]`가 아니다) | `hbs_plan` `src/action.rs`와 `hbs_simhost` `src/text.rs`의 `match`에 와일드카드 한 갈래. 1단계 입력에서는 둘 다 나오지 않는다 |
+| `QuantityError`에 `TemperatureScales`와 `NotInThisStage`(이 열거는 `#[non_exhaustive]`가 아니다) | 그때 `hbs_plan` `src/action.rs`와 `hbs_simhost` `src/text.rs`의 `match`에 와일드카드 한 갈래. 1단계 입력에서는 둘 다 나오지 않는다. 그 와일드카드는 뒤에 없어졌다(위 둘째 항목) |
 | `Severity`에 `Hint`(이 열거는 `#[non_exhaustive]`가 아니다) | `hbs_simhost` `src/text.rs`의 `findings`: 경고만 빼던 거르개를 오류(`Error`, `Unresolved`)만 고르는 거르개로 바꿨다. 그대로였다면 힌트를 오류로 적었을 것이다. `hbs_cli`의 진단 줄(`hint[<종류>]`로 쓴다), 오류 셈(`Error`만), 기록에 드는 진단(`Error`, `Unresolved`만), `hbs_plan::Plan::into_runnable`(`Error`, `Unresolved`만 멈춘다)은 고칠 것이 없었다 |
 
 ## 3. 십진수 `Decimal`
@@ -616,7 +617,7 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 - `Diagnostic`은 문서 하나의 바이트 범위 하나에 대한 지적 하나다.
 - `kind`는 고정된 이름이다(`unit-missing`). 이름은 그 종류를 내는 크레이트의 계약이 정한다. 이 크레이트는 이름을 하나도 정하지 않는다.
 - `severity`: `Error`, `Warning`, `Unresolved`, `Hint`. "풀리지 않음"은 별도의 심각도다. `Hint`(힌트)는 알아 둘 것을 가리킨다(설계 5장: 벤더 고유 동작). 경고처럼 계획을 멈추지 않는다. 계획을 멈추는 것은 `Error`와 `Unresolved`뿐이다(계약 25). `layer`: `Syntax`(구문), `Structure`(구조), `Binding`(결합).
-- `data`는 타입 있는 덧붙임이다. `None`, `Limit(LimitNote)`, `Profile { profile, limit }`이다. `Profile`은 그 진단을 어느 DUT 프로필에 대어 찾았는지(그 실행의 프로필, 또는 `duts` 줄이 든 프로필)를 적고, 한계에 대한 진단이면 그 한계 주석을 함께 든다. 어느 종류가 이 데이터를 쓰는지는 그 종류를 내는 계약(25)이 정한다.
+- `data`는 타입 있는 덧붙임이다. `None`, `Limit(LimitNote)`, `Profile { profile, limit }`, `SafeOrder { profile, role }`, `File { input }`이다. `Profile`은 그 진단을 어느 DUT 프로필에 대어 찾았는지(그 실행의 프로필, 또는 `duts` 줄이 든 프로필)를 적고, 한계에 대한 진단이면 그 한계 주석을 함께 든다. `SafeOrder`는 그 프로필의 `safe_order`와 이름 하나다: 차례가 든 이름 가운데 프로필의 역할이 아닌 것, 또는 차례가 빠뜨린 역할. `File`은 같은 입력의 다른 파일을 그 다이제스트로 든다: 그 진단이 선 파일과 다르게 선언했고 그 선언이 서는 파일이다. 메시지는 같음에 들지 않으므로, 진단이 말하는 이름과 파일은 메시지가 아니라 이 데이터로 든다. 어느 종류가 이 데이터를 쓰는지는 그 종류를 내는 계약(25)이 정한다.
 - `==`는 `severity`, `layer`, `kind`, `range`, `data`를 견준다. `message`는 견주지 않는다. 그래서 시험과 기준 계획이 문구에 기대지 않는다.
 - `range`는 그것을 낸 문서 스냅샷에서만 뜻이 있다(`hbs_text.md`).
 - 파일 이름, 줄, 칸은 여기에 없다. 문서를 가진 쪽이 `range`에서 낸다.
@@ -848,7 +849,7 @@ TreeBuilder::new("tree_example", TEXT)
 - `tests/diagnostic/`: `hint`의 철자, 힌트가 다른 심각도와 다르다는 것, `Profile` 데이터가 같음에 든다는 것.
 - `tests/unit/`: 4.5절의 낱말 표와 왕복, 낱말이 아닌 글, 자료 차원에 낱말이 없다는 것, 제품 표가 팩 차원을 모른다는 것. `with_units`와 `bounds`의 단계 스텁을 보던 두 시험은 S2-N1이 없앴다(14.2절).
 - `src/unit.rs`의 단위 시험: `dimension_named`와 `dimension_name`의 팩 차원 갈래. `with_units`가 골격이라 팩 단위가 든 표를 짓는 공개 길이 없으므로, 그 모듈 안에서 비공개 목록에 팩 단위를 더한 표로 본다. 팩 차원이 한정 이름으로 읽히고 그 이름을 주는 것, 표에 단위가 없는 팩 차원과 다른 철자는 `None`인 것, 제품 낱말이 그대로인 것. S2-N1이 이 시험을 공개 길(`with_units`)로 표를 짓는 `tests/pack_units/`로 옮겼다(14.2절).
-- `hbs_wire`의 `tests/lines`(`a_record_path_takes_only_the_four_segments_of_the_frozen_record_core`): 기록 줄의 경로가 `parse`가 읽는 새 조각 셋을 1단계처럼 거절한다(8.3절. 꾸러미 S2-C 결정 11절).
+- `hbs_wire`의 `tests/lines`: 계약 행 a1 때의 시험 `a_record_path_takes_only_the_four_segments_of_the_frozen_record_core`는 기록 줄의 경로가 새 조각 셋을 1단계처럼 거절하는 것을 보았다. 계약 29c(꾸러미 S2-C2 행 d3, 결정 11절과 12절의 1)가 기록의 경로를 넓힌 뒤로 그 시험은 없고, 그 자리의 시험은 `a_record_path_takes_every_segment_of_a_step_path`다: 기록 줄 쓰기와 읽기가 `ScopeSeg::parse`의 일곱 조각을 모두 받고, `parse`가 `None`인 글만 거절한다(8.3절).
 - `tests/surface/`: 새 타입의 파생 trait(`AddressRange`의 `Copy`, `Hash`), 팩 차원이 이름으로만 같다는 것, 새 값끼리의 같음. `Dimension`의 `Copy`를 보던 줄을 뺐다.
 - `tests/fixture/`: `type_name`, `celsius`.
 - `tests/surface/`(꾸러미 S2-C3 행 h1): `Value::Unit`은 같은 단위끼리만 같고, 기호가 같아도 차원이나 `factor`가 다른 단위와 다르며, 같은 글의 텍스트나 낱말과 다르다.
@@ -858,3 +859,12 @@ TreeBuilder::new("tree_example", TEXT)
 - `tests/unit/`: 넓힌 제품 표의 차례와 값(`the_product_table_is_the_widened_table_in_its_order`), 서른다섯 철자의 `lookup`, 표에 없는 철자, 기준 단위의 목록(`every_dimension_has_one_unit_with_the_factor_one_but_the_ratio_and_the_temperature`), 자료 단위의 변환, 4.4절 표의 온도 행, 철자가 다른 두 온도는 만나지 않고 한 철자 안에서는 계산된다는 것, 속성 시험(철자가 다른 두 온도는 네 연산 모두 `TemperatureScales`). 1단계 표를 고정한 세 시험은 넓힌 표의 시험으로 바뀌었고(2.1절), 같은 차원 안의 두 속성 시험은 만나는 단위의 쌍(차원이 같고, 온도이면 철자도 같은 쌍)만 뽑는다.
 - `tests/pack_units/`: 4.6절의 표, 여러 팩을 한 번에 넘기고 두 번 선언된 기호는 선언한 팩 모두에서 거절되는 것, 한 팩 안에서 두 번 선언된 기호, 단계의 차례와 앞 단계에서 빠진 선언, 팩 단위가 이미 든 표, 선언 하나의 모양(기호, 차원, `factor`), 팩 차원의 낱말(`dimension_named`, `dimension_name`. 위의 `src/unit.rs` 시험을 옮긴 것), 제품 차원에 더한 단위의 계산과 온도 규칙. 속성 시험 둘: 모든 선언은 표에 붙거나 문제에 이름이 든다. 팩의 순서는 어느 단위가 붙는지를 정하지 않는다.
 - `tests/tolerance/`: 4.7절의 표, 0인 허용 오차와 0보다 작은 허용 오차(`factor`가 0보다 작은 손으로 만든 단위의 t를 포함), 0보다 작은 중심에 건 비율, 온도에 건 비율의 거절과 온도에 건 절대 허용 오차, 섞인 단위, 정확하지 않은 결과(`Inexact`, `TooPrecise`, `Overflow`, `DivisionByZero`). 속성 시험 넷: 두 끝은 중심의 단위이고 아래 끝 ≤ 중심 ≤ 위 끝이며 중심이 가운데에 있고, 0보다 작은 허용 오차와 온도에 건 비율에는 결과가 없다. 절대 허용 오차는 중심에서 두 끝까지의 거리이고 그 부호를 바꾸면 거절된다. 온도가 아닌 중심에 건 비율은 중심의 부호와 상관없이 양쪽 모두 정확히 중심의 크기 × 비율이다. 온도에 건 비율은 크기와 부호와 상관없이 `RatioOfTemperature`다.
+
+### 14.3 진단 데이터 둘(꾸러미 S2-C3의 수정 회차)
+
+꾸러미 S2-C 결정 39절의 2(`S2-C3/fix.md`의 C2, C5)다. 계약 25의 진단이 말하는 이름과 파일을 값으로 들게 한다. 메시지는 같음에 들지 않고 계약이 아니므로, 메시지에만 둔 이름은 기록과 시험 어디에도 보이지 않는다(정직성 규칙 2).
+
+- `DiagnosticData::SafeOrder { profile, role }`: `safe-order-unknown`(차례가 든, 프로필의 역할이 아닌 이름)과 `safe-order-incomplete`(차례가 빠뜨린 역할). 이름마다, 역할마다 진단이 하나이므로 두 진단이 데이터로 갈린다(`hbs_plan.md` 4.12절).
+- `DiagnosticData::File { input }`: `role-conflict`의 앞 파일, 곧 실행의 역할을 묶은 파일의 다이제스트(`hbs_plan.md` 4.11절).
+- 모양 바뀜: 없다. `DiagnosticData`는 `#[non_exhaustive]`이고 갈래가 늘었을 뿐이다. 이 크레이트 밖에서 그 열거를 가리는 `match`는 모두 와일드카드 갈래를 가진다(`hbs_plan` `src/render.rs`, `hbs_cli` `src/run.rs`). G 차선 크레이트는 이 열거를 가리지 않는다.
+- 시험: `tests/diagnostic/`의 `the_role_of_a_safe_order_and_an_earlier_file_are_part_of_the_equality`(역할 이름, 프로필, 다이제스트가 같음에 든다. `SafeOrder`는 `Profile`과 다르다).

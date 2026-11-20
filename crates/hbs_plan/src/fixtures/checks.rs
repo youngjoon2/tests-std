@@ -221,6 +221,15 @@ fn profile_data(profile: &str) -> DiagnosticData {
     }
 }
 
+/// The finding is about the safe order of `profile` and the role name `role` (S2-C decisions
+/// 39 item 2): the name the order holds or the role it leaves out.
+fn order_data(profile: &str, role: &str) -> DiagnosticData {
+    DiagnosticData::SafeOrder {
+        profile: name(profile),
+        role: name(role),
+    }
+}
+
 /// The three files of one case and its profiles.
 struct Files {
     pass: &'static str,
@@ -642,7 +651,7 @@ pub fn check_cases() -> Vec<CheckCase> {
                 vec![found(
                     PlanKind::SafeOrderUnknown,
                     At::FileStart,
-                    profile_data("check_order"),
+                    order_data("check_order", "fan"),
                 )],
             )
         },
@@ -660,7 +669,7 @@ pub fn check_cases() -> Vec<CheckCase> {
             vec![found(
                 PlanKind::SafeOrderIncomplete,
                 At::FileStart,
-                profile_data("check_roles"),
+                order_data("check_roles", "horn"),
             )],
         ),
     ]

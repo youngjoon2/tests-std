@@ -35,7 +35,9 @@ pub struct OpenedRole {
 }
 
 /// One item of a stream message that the host read against the declarations of the event
-/// reading: its fields, the origin and the time the adapter reported, and that time's clock.
+/// reading the subscription receives (the subscribed event reading, or the one a subscribed
+/// stream `records`): its fields, the origin and the time the adapter reported, and that time's
+/// clock.
 /// The reported time is evidence only on a simulated run (section 16.4, E3).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StreamItem {
@@ -230,7 +232,9 @@ pub enum Input {
     },
     /// One `device.event` message of a subscription (contract 29d). The one input that answers
     /// no effect: it comes between an effect and its answer, and the outstanding exchange stays
-    /// outstanding. `at` is the instant the host handed it over, on the engine clock.
+    /// outstanding. `at` is the instant the message carries, on the engine clock: on a
+    /// simulated run the answer of the `sim.advance` it came under, under any other exchange
+    /// the engine's now (description document, section 16.1; S2-C decisions 39 item 6).
     ///
     /// Stage stub: [`EngineError::NotInThisStage`](crate::EngineError::NotInThisStage).
     Stream {
@@ -272,9 +276,9 @@ pub enum Effect {
     Record(EventBody),
     /// The run is over. Nothing follows.
     Finished(RunEnd),
-    /// Subscribe the event reading `reading` of `role` as the stream `stream` (contract 29d,
-    /// B3). A terminal effect, answered by [`Input::Subscribed`]. This stage's skeleton never
-    /// gives it.
+    /// Subscribe the event reading or the stream (`start`) `reading` of `role` as the stream
+    /// `stream` (contract 29d, B3). A terminal effect, answered by [`Input::Subscribed`]. This
+    /// stage's skeleton never gives it.
     Subscribe {
         stream: StreamRef,
         role: Name,

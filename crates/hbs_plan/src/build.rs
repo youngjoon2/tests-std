@@ -53,16 +53,18 @@ pub fn build_run(inputs: &[PlanInput<'_>]) -> Plan {
         .first()
         .and_then(|input| input.dut)
         .map(|dut| dut.profile.name.clone());
-    let mut roles: Vec<PlanRole> = Vec::new();
+    // The run's roles, each with the digest of the test file that bound it first.
+    let mut roles: Vec<(PlanRole, Digest)> = Vec::new();
     let mut scopes = Vec::new();
     let mut tests: Vec<PlanTest> = Vec::new();
     let mut slots = Vec::new();
     // Every diagnostic, by the plan file whose document its range is of.
     let mut found = Found::default();
     for (input, map) in inputs.iter().zip(&maps) {
-        let Some(&test_file) = map.first() else {
+        let (Some(&test_file), Some(test_source)) = (map.first(), input.files.first()) else {
             continue;
         };
+        let test_digest = test_source.digest;
         let slot_base = u32::try_from(slots.len()).unwrap_or(u32::MAX);
         let mut binder = Binder::new(input, map, slot_base);
         let mut bound_roles = Vec::new();
@@ -72,17 +74,24 @@ pub fn build_run(inputs: &[PlanInput<'_>]) -> Plan {
             binder.imports();
             parts = Some(binder.bind_file());
         }
-        // The roles: the run's set is the union; a role bound otherwise is a conflict.
+        // The roles: the run's set is the union; a role bound otherwise is a conflict, which
+        // names the earlier test file whose binding stands (S2-C decisions 39 item 2).
         let mut conflicts = Vec::new();
         for (role, range) in bound_roles {
-            match roles.iter().find(|seen| seen.role == role.role) {
-                Some(seen) if seen.type_id == role.type_id && seen.position == role.position => {}
-                Some(_) => conflicts.push(range),
-                None => roles.push(role),
+            match roles.iter().find(|(seen, _)| seen.role == role.role) {
+                Some((seen, _))
+                    if seen.type_id == role.type_id && seen.position == role.position => {}
+                Some((_, earlier)) => conflicts.push((range, earlier.clone())),
+                None => roles.push((role, test_digest.clone())),
             }
         }
-        for range in conflicts {
-            binder.findings.report(0, PlanKind::RoleConflict, range);
+        for (range, earlier) in conflicts {
+            binder.findings.report_with(
+                0,
+                PlanKind::RoleConflict,
+                range,
+                DiagnosticData::File { input: earlier },
+            );
         }
         let first = tests.len();
         if let Some(parts) = parts {
@@ -128,7 +137,7 @@ pub fn build_run(inputs: &[PlanInput<'_>]) -> Plan {
     Plan::new(PlanParts {
         files,
         profile,
-        roles,
+        roles: roles.into_iter().map(|(role, _)| role).collect(),
         scopes,
         tests,
         slots,

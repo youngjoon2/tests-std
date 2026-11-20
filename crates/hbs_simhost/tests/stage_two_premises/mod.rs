@@ -4,18 +4,25 @@
 //! `hbs_sim.md`: one `--input type` per type a role of the run's profile uses). No member of a
 //! body is written by name here (`hbs_wire` is the only home of the field names, design 11 rule
 //! 5): the digest is found as the JSON string of its 64 hex digits.
+//!
+//! The type files come from the fixtures of `hbs_catalog` (`TEXT_STD_*`, `TEXT_DEMO_FAN_TYPE`),
+//! not from a path written here: the std pack is staged until the cutover S2-CX moves it, and
+//! the moved path is written only in that crate's fixture code (`fixtures/README.md`, addition
+//! 1), so the move changes no line of this test.
 
+use hbs_catalog::fixtures::{
+    TEXT_DEMO_FAN_TYPE, TEXT_STD_CAN, TEXT_STD_CONSOLE, TEXT_STD_DEBUGGER, TEXT_STD_RELAY,
+    TEXT_STD_SUPPLY,
+};
 use hbs_files::{digest, registry_digest};
 use hbs_schema::TypeId;
 
-const SUPPLY: &[u8] = include_bytes!("../../../../fixtures/s2/packs/std/types/supply.type.toml");
-const RELAY: &[u8] = include_bytes!("../../../../fixtures/s2/packs/std/types/relay.type.toml");
-const DEBUGGER: &[u8] =
-    include_bytes!("../../../../fixtures/s2/packs/std/types/debugger.type.toml");
-const CONSOLE: &[u8] = include_bytes!("../../../../fixtures/s2/packs/std/types/console.type.toml");
-const CAN: &[u8] = include_bytes!("../../../../fixtures/s2/packs/std/types/can.type.toml");
-const FAN: &[u8] =
-    include_bytes!("../../../../fixtures/s2/demo/.hbstudio/packs/demo/types/fan.type.toml");
+const SUPPLY: &[u8] = TEXT_STD_SUPPLY.as_bytes();
+const RELAY: &[u8] = TEXT_STD_RELAY.as_bytes();
+const DEBUGGER: &[u8] = TEXT_STD_DEBUGGER.as_bytes();
+const CONSOLE: &[u8] = TEXT_STD_CONSOLE.as_bytes();
+const CAN: &[u8] = TEXT_STD_CAN.as_bytes();
+const FAN: &[u8] = TEXT_DEMO_FAN_TYPE.as_bytes();
 
 const S1_BOOT: &str = include_str!("../../../../fixtures/s2/transcripts/s1_boot.transcript");
 const S2_FLASH: &str = include_str!("../../../../fixtures/s2/transcripts/s2_flash.transcript");

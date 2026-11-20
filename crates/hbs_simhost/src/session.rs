@@ -9,6 +9,17 @@
 //! `device.invoke` (refused), and the world last. A method outside bundle A is `unsupported`
 //! without its `params` being read. So is a method of bundle B until S2-N15 serves it
 //! (section 21.3: the stage-1 answer, which the reference `sim_faults` pins).
+//!
+//! What this version answers a twin of contract 24 (section 21.3). The world is S2-N10's: it
+//! builds and runs the twins of the stage-2 types, with their groups, ratings and events. This
+//! host gives every opened device the stage-1 endpoint (no groups, no ratings, the one channel
+//! `1`), answers the twin's rating refusal `OutsideRating` with the error `rejected`, and does
+//! not take the world's events, so a twin that emits fills the world's event queue until every
+//! call that would add an event is the world's `EventOverflow`, answered `rejected` (an entry
+//! of `device.safe`: `commanded` false). The contract's answers (section 21.2: the open answer
+//! from `World::opened` with `ratings_to_wire`, the endpoint id `twin` as the one channel of a
+//! type without channels, `outcome` `rejected` for `OutsideRating`, the events taken after
+//! every call and change instant) are S2-N15's.
 
 use hbs_catalog::DeviceType;
 use hbs_rpc::RawValue;
@@ -240,13 +251,14 @@ impl Session {
             return Err(rejected("no device number is left"));
         };
         let device = format!("d{}", self.next_device);
-        // Contract 29e (`hbs_sim.md` 21.2) takes `groups`, `channels` and `ratings` from
-        // `World::opened`, the ratings written by `ratings_to_wire`; S2-N15 does so on the
-        // bodies of S2-N10 and S2-N12. Until then this is the stage-1 answer (section 21.3)
-        // for every twin, also for one that declares groups or ratings, which the world of
-        // S2-N10 runs: such a twin's `groups` and `ratings` below are not the contract's
-        // answer, and `channels` is one channel `1` also for a type without channels
-        // (question Q3).
+        // Contract 29e (`hbs_sim.md` 21.2) takes `groups` and `ratings` from `World::opened`,
+        // the ratings written by `ratings_to_wire`, and names the one channel of a type
+        // without channels (`per_channel = false`) by the endpoint id `twin` (S2-C decision 34
+        // item 1, H39); S2-N15 writes that answer on the bodies of S2-N10 and S2-N12. Until
+        // then this is the stage-1 answer (section 21.3) for every twin, also for one that
+        // declares groups or ratings or whose type has no channels, which the world of S2-N10
+        // builds and runs: for such a twin the `groups`, `ratings` and `channels` below are
+        // not the contract's answer.
         let opened = DeviceOpened {
             device: device.clone(),
             identity: None,
@@ -397,7 +409,10 @@ impl Session {
             Ok(TwinReply::Rejected { detail }) => {
                 Err(rejected(format!("the twin refuses the call: {detail}")))
             }
-            // A later contract widens the twin's answers; this version carries none of them.
+            // `OutsideRating`, the twin's rating refusal (`hbs_sim.md` 2.2), and any answer a
+            // later contract adds. Contract 29e carries `OutsideRating` as the device's refusal,
+            // `outcome` `rejected` (section 21.2), which S2-N15 writes; this version carries
+            // none of them and answers the error `rejected` (section 21.3).
             Ok(_) => Err(rejected(
                 "the twin gave an answer this version of the simulator host cannot carry",
             )),

@@ -1,15 +1,18 @@
 //! The one hand table of completion (S2-C plan, contract 25 "Completion"; section 8, request
 //! N-5): written from design 5 (the order of the categories), design 6.10 (what each place
-//! offers), the staged std pack's `supply.type.toml` and `relay.type.toml`, and the profile
-//! `ecu_a.dut.toml`. The G lane reuses this table and writes none of its own.
+//! offers), section 15 items 62 to 65 of the description document (the places beyond design
+//! 6.10), the staged std pack's `supply.type.toml` and `relay.type.toml`, the demo pack's
+//! `fan.type.toml` and `commands/fan.hbt`, and the profile `ecu_a.dut.toml`. The G lane
+//! reuses this table and writes none of its own.
 //!
 //! Every case's text is a whole test file with the caret at its end. The registry is
-//! `hbs_catalog::fixtures::std_registry()`; the profile, when the case has one, is
-//! `hbs_bench::fixtures::dut_ecu_a()`. Nothing here calls `complete`.
+//! `hbs_catalog::fixtures::std_registry()` or `registry_demo()` ([`CaseRegistry`]); the
+//! profile, when the case has one, is `hbs_bench::fixtures::dut_ecu_a()`. Nothing here calls
+//! `complete`.
 
 use hbs_text::{ByteRange, Patch};
 
-use crate::{Candidate, CandidateKind, Completion};
+use crate::{COMPLETION_ITEMS_MAX, Candidate, CandidateKind, Completion};
 
 /// The profile a completion case binds against.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,12 +23,30 @@ pub enum CaseProfile {
     EcuA,
 }
 
-/// One case: the file, the caret and the completion `complete` must give there.
+/// The registry a completion case binds against.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CaseRegistry {
+    /// `hbs_catalog::fixtures::std_registry()`.
+    Std,
+    /// `hbs_catalog::fixtures::registry_demo()`: the std types, the pack type `demo.fan` and
+    /// the pack group `demo.spin_up`.
+    Demo,
+}
+
+/// One case: the file, the files it reaches, the caret and the completion `complete` must give
+/// there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompletionCase {
     pub name: &'static str,
     /// The whole test file, parsed as it is.
-    pub text: &'static str,
+    pub text: String,
+    /// The files the `import` lines of `text` name, in line order: the `k`-th import line
+    /// names input file `k + 1`.
+    pub imports: Vec<&'static str>,
+    /// The procedure file of the profile (`call dut.<name>`), the input file after the
+    /// imports. Only with [`CaseProfile::EcuA`].
+    pub procedures: Option<&'static str>,
+    pub registry: CaseRegistry,
     /// The caret: a byte offset into `text`.
     pub offset: usize,
     pub profile: CaseProfile,
@@ -52,6 +73,7 @@ fn replacing(kind: CandidateKind, end: usize, typed: usize, labels: &[&str]) -> 
         .collect()
 }
 
+/// A case of one file with the std registry, nothing cut.
 fn case(
     name: &'static str,
     text: &'static str,
@@ -60,7 +82,10 @@ fn case(
 ) -> CompletionCase {
     CompletionCase {
         name,
-        text,
+        text: text.to_owned(),
+        imports: Vec::new(),
+        procedures: None,
+        registry: CaseRegistry::Std,
         offset: text.len(),
         profile,
         expected: Completion {
@@ -100,10 +125,39 @@ const ROLE_WITHOUT_USES: &str = "uses supply main\ntest Roles\n  ig";
 /// Without a profile, the roles of the `uses` lines only.
 const ROLE_WITHOUT_PROFILE: &str = "uses supply main\ntest Roles\n  ma";
 
+/// The groups a `call` can name (section 15 item 65), in this order: the file's own groups in
+/// file order (`warm_up`, `cool_down`), those of the file its `import` names (`settle`), the
+/// procedures of the profile with `dut.` (`dut.reset_board`), the group commands of the
+/// registry (`demo.spin_up`, with the help its command file's `about` gives the registry). The
+/// groups of the files carry no `about`: whether a file group's `about` is its candidate's help
+/// is not decided (section 8).
+const GROUPS: &str = "import 'lib.hbt'\ngroup warm_up\n  wait 1 s\ngroup cool_down\n  wait 1 s\ntest Groups\n  call ";
+
+/// The file `GROUPS` imports.
+const GROUPS_IMPORTED: &str = "group settle\n  wait 1 s\n";
+
+/// The procedure file of the profile in the case `GROUPS`.
+const GROUPS_PROCEDURES: &str = "group reset_board\n  wait 1 s\n";
+
+/// The type names of the registry after `uses`, each once, in the registry's order, with the
+/// type's help (only `demo.fan` declares one).
+const TYPES: &str = "uses ";
+
+/// The help of `demo.fan@1` (`fan.type.toml`).
+const FAN_HELP: &str = "제품이 모르는 팩의 타입이다. 속도를 정하고, 돌리고, 멈춘다";
+
+/// The help of `demo.spin_up@1`: the `about` line of `commands/fan.hbt`.
+const SPIN_UP_HELP: &str = "팬을 정한 속도로 돌린다";
+
+/// How many roles the case past the bound declares: five more than
+/// [`COMPLETION_ITEMS_MAX`].
+const PAST_THE_BOUND: usize = COMPLETION_ITEMS_MAX + 5;
+
 /// The first line of every case: where `InsertUses` puts a new `uses` line.
 const FIRST_LINE: &str = "uses supply main\n";
 
-/// The completion cases, one per category of design 5 and per place of design 6.10.
+/// The completion cases, one per category of design 5 and per place of design 6.10 and of
+/// section 15 items 62 to 65, and one past [`COMPLETION_ITEMS_MAX`].
 pub fn completion_cases() -> Vec<CompletionCase> {
     let member = CandidateKind::Member;
     let role_ign = Candidate {
@@ -230,5 +284,81 @@ pub fn completion_cases() -> Vec<CompletionCase> {
                 &["main"],
             ),
         ),
+        groups_after_call(),
+        types_after_uses(),
+        roles_past_the_bound(),
     ]
+}
+
+/// The case `GROUPS`: every source of a group a `call` names, in the order of section 15
+/// item 65.
+fn groups_after_call() -> CompletionCase {
+    let mut candidates = replacing(
+        CandidateKind::Group,
+        GROUPS.len(),
+        0,
+        &[
+            "warm_up",
+            "cool_down",
+            "settle",
+            "dut.reset_board",
+            "demo.spin_up",
+        ],
+    );
+    if let Some(spin_up) = candidates.last_mut() {
+        spin_up.help = Some(SPIN_UP_HELP.to_owned());
+    }
+    CompletionCase {
+        imports: vec![GROUPS_IMPORTED],
+        procedures: Some(GROUPS_PROCEDURES),
+        registry: CaseRegistry::Demo,
+        ..case("groups_after_call", GROUPS, CaseProfile::EcuA, candidates)
+    }
+}
+
+/// The case `TYPES`: the type names of the demo registry in its order, each with its help.
+fn types_after_uses() -> CompletionCase {
+    let mut candidates = replacing(
+        CandidateKind::Type,
+        TYPES.len(),
+        0,
+        &[
+            "can", "console", "debugger", "demo.fan", "raw", "relay", "supply",
+        ],
+    );
+    for candidate in &mut candidates {
+        if candidate.label == "demo.fan" {
+            candidate.help = Some(FAN_HELP.to_owned());
+        }
+    }
+    CompletionCase {
+        registry: CaseRegistry::Demo,
+        ..case("types_after_uses", TYPES, CaseProfile::None, candidates)
+    }
+}
+
+/// More roles than [`COMPLETION_ITEMS_MAX`] without a profile, `r` typed: the first ones in
+/// the order of the `uses` lines, and the number past the bound in `omitted`.
+fn roles_past_the_bound() -> CompletionCase {
+    let mut text = String::new();
+    for k in 0..PAST_THE_BOUND {
+        text.push_str(&format!("uses supply r{k}\n"));
+    }
+    text.push_str("test Roles\n  r");
+    let labels: Vec<String> = (0..COMPLETION_ITEMS_MAX).map(|k| format!("r{k}")).collect();
+    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+    let candidates = replacing(CandidateKind::Role, text.len(), 1, &labels);
+    CompletionCase {
+        name: "roles_past_the_bound",
+        offset: text.len(),
+        imports: Vec::new(),
+        procedures: None,
+        registry: CaseRegistry::Std,
+        profile: CaseProfile::None,
+        expected: Completion {
+            candidates,
+            omitted: PAST_THE_BOUND - COMPLETION_ITEMS_MAX,
+        },
+        text,
+    }
 }

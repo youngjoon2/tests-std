@@ -422,9 +422,13 @@ impl<'a> Binder<'a> {
     }
 
     /// Whether what `verb` does on `role` is not confirmed by a reading the DUT role is
-    /// guaranteed (section 3.6): the verb declares no `confirmed_by`, or the confirming
-    /// reading belongs to a group the DUT role does not need. Without a profile a group is not
-    /// guaranteed.
+    /// guaranteed (section 3.6, S2-C decisions 39 item 1): the verb declares no
+    /// `confirmed_by`, or a capability group the confirming reading's origin may rest on is
+    /// one the DUT role does not need. Those groups are the reading's own group, and every
+    /// memberless group of the type: a memberless group (a capability mark, `relay`'s
+    /// `readback`) declares no member, so the type does not say which readings it raises, and
+    /// a confirmation the declarations do not guarantee is no confirmation. Without a profile
+    /// no group is guaranteed.
     pub(crate) fn unconfirmed(&self, role: BoundRole<'a>, verb: &Verb) -> bool {
         let Some(confirming) = &verb.confirmed_by else {
             return true;
@@ -432,9 +436,19 @@ impl<'a> Binder<'a> {
         let Some(reading) = role.kind.reading(confirming) else {
             return true;
         };
-        match &reading.group {
-            None => false,
-            Some(group) => role.needs.is_none_or(|needs| !needs.contains(group)),
-        }
+        let kind = role.kind;
+        let needed = |group: &Name| role.needs.is_some_and(|needs| needs.contains(group));
+        let of = |group: &Name| {
+            let named = |member: &Option<Name>| member.as_ref() == Some(group);
+            kind.verbs.iter().any(|verb| named(&verb.group))
+                || kind.readings.iter().any(|reading| named(&reading.group))
+                || kind.streams.iter().any(|stream| named(&stream.group))
+        };
+        let marks = kind.groups.iter().filter(|group| !of(group));
+        reading
+            .group
+            .iter()
+            .chain(marks)
+            .any(|group| !needed(group))
     }
 }

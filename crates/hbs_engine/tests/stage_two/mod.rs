@@ -1,17 +1,20 @@
 //! The skeleton of contract 29d (description document, section 16.2): what this stage's engine
 //! answers with `NotInThisStage`, where in the order of its checks, and that such an answer
 //! leaves the engine as it was. The plans of the stage-2 scenarios hold forms of contract 25
-//! the engine lowers to nothing of stage 1; a declared safe order and a member of a capability
-//! group are declarations its end safing and its guard would leave out; an open that reports
-//! ratings or groups gives the guard checks it does not make; the inputs of bundle B answer no
-//! effect this engine gives.
+//! the engine lowers to nothing of stage 1 (`lowering`: one form at a time); the declarations
+//! of `declarations` are ones its guard, its scope ends and its end safing would leave out; an
+//! open that reports ratings or groups gives the guard checks it does not make; the inputs of
+//! bundle B answer no effect this engine gives.
+
+mod declarations;
+mod lowering;
 
 use std::sync::Arc;
 
 use hbs_bench::DutProfile;
 use hbs_bench::fixtures::{dut_board_a, dut_ecu_a, dut_ecu_b, dut_rig_a, sim_board_a};
-use hbs_catalog::fixtures::{registry_demo, registry_std, std_registry, supply_v1};
-use hbs_catalog::{DeviceType, Registry, Verb};
+use hbs_catalog::fixtures::{registry_demo, registry_std, std_registry};
+use hbs_catalog::{DeviceType, Registry};
 use hbs_engine::{
     Effect, Engine, EngineError, ExchangeOutcome, Input, ItemIn, OpenedRole, RunEnd, StreamBatch,
     StreamItem, roles_to_open,
@@ -23,7 +26,7 @@ use hbs_plan::fixtures::{
     runnable_suite,
 };
 use hbs_record::{EventBody, StreamRef};
-use hbs_schema::fixtures::{name, volts};
+use hbs_schema::fixtures::{name, type_name, volts};
 use hbs_schema::{ClockName, Nanos, Origin, Rating, TimeInterval, UnitTable, Value};
 
 use crate::harness::{Port, Twin, config, drive, engine, point, started, time_of};
@@ -47,44 +50,12 @@ fn registry_of(kind: DeviceType) -> Registry {
     }
 }
 
-/// `supply@1` of stage 1 with `change` made to it.
-fn supply_with(change: impl FnOnce(&mut DeviceType)) -> Registry {
-    let mut kind = supply_v1();
-    change(&mut kind);
-    registry_of(kind)
-}
-
-fn verb_mut<'k>(kind: &'k mut DeviceType, verb: &str) -> &'k mut Verb {
-    match kind
-        .verbs
-        .iter_mut()
-        .find(|candidate| candidate.name.as_str() == verb)
-    {
-        Some(found) => found,
-        None => panic!("supply@1 has the verb {verb}"),
-    }
-}
-
-/// `supply@1` of stage 1 with the verb or reading `member` in the capability group `extra`.
-fn in_a_group(member: &str) -> Registry {
-    supply_with(|kind| {
-        let group = Some(name("extra"));
-        if let Some(verb) = kind
-            .verbs
-            .iter_mut()
-            .find(|candidate| candidate.name.as_str() == member)
-        {
-            verb.group = group;
-        } else if let Some(reading) = kind
-            .readings
-            .iter_mut()
-            .find(|candidate| candidate.name.as_str() == member)
-        {
-            reading.group = group;
-        } else {
-            panic!("supply@1 has the member {member}");
-        }
-    })
+/// `board_a` whose role `main` names another type: the plan of `pass` does not fit it
+/// (`ContextMismatch { role: main }`), and nothing of it is a declaration of section 16.2.
+fn misfit() -> DutProfile {
+    let mut dut = dut_board_a();
+    dut.roles[0].type_name = type_name("relay");
+    dut
 }
 
 /// One input of each kind of bundle B, at the engine clock `now`.
@@ -195,6 +166,13 @@ fn a_selection_that_leaves_a_test_out_is_not_in_this_stage() {
     assert_eq!(every.selected(), [0]);
     assert_eq!(answer(every.clone(), registry_std(), dut_board_a()), Ok(()));
     assert_eq!(roles_to_open(&every), Ok(vec![name("main")]));
+    // The profile's `main` names another type and it declares nothing of section 16.2: with
+    // every test selected the fit answers, so below only the selection, seen before the fit,
+    // makes the answer `NotInThisStage`.
+    assert_eq!(
+        answer(every.clone(), registry_std(), misfit()),
+        Err(EngineError::ContextMismatch { role: name("main") })
+    );
     let Ok(none) = every.with_selected(Vec::new()) else {
         panic!("an empty selection is a selection");
     };
@@ -202,9 +180,8 @@ fn a_selection_that_leaves_a_test_out_is_not_in_this_stage() {
         answer(none.clone(), registry_std(), dut_board_a()),
         Err(EngineError::NotInThisStage)
     );
-    // Before the fit: the stage-2 profile has no role `main` of `supply@1` of stage 1.
     assert_eq!(
-        answer(none.clone(), registry_std(), dut_ecu_a()),
+        answer(none.clone(), registry_std(), misfit()),
         Err(EngineError::NotInThisStage)
     );
     assert_eq!(roles_to_open(&none), Err(EngineError::NotInThisStage));
@@ -218,46 +195,6 @@ fn a_selection_that_leaves_a_test_out_is_not_in_this_stage() {
             .map(|role| role.role.clone())
             .collect())
     );
-}
-
-/// A profile that declares a safe order: this engine safes in the stage-1 order only, so it
-/// does not take the run. The same plan and profile without the order fit.
-#[test]
-fn a_declared_safe_order_is_not_in_this_stage() {
-    assert_eq!(
-        answer(runnable_pass(), registry_std(), dut_board_a()),
-        Ok(())
-    );
-    let mut ordered = dut_board_a();
-    ordered.safe_order = Some(vec![name("main")]);
-    assert_eq!(
-        answer(runnable_pass(), registry_std(), ordered),
-        Err(EngineError::NotInThisStage)
-    );
-}
-
-/// A member of a capability group that the run calls of a role (a verb of a line, the safe
-/// verb, a reading of a window or a check, the confirm reading, a reading before a verb) is not
-/// in this stage: this engine's guard has no group check. A group member the run does not call
-/// changes nothing.
-#[test]
-fn a_member_of_a_capability_group_the_run_calls_is_not_in_this_stage() {
-    for member in [
-        "set", "on", "off", "current", "voltage", "output", "setpoint",
-    ] {
-        assert_eq!(
-            answer(runnable_pass(), in_a_group(member), dut_board_a()),
-            Err(EngineError::NotInThisStage),
-            "{member} in a group"
-        );
-    }
-    let uncalled = supply_with(|kind| {
-        let mut extra = verb_mut(kind, "off").clone();
-        extra.name = name("extra_off");
-        extra.group = Some(name("extra"));
-        kind.verbs.push(extra);
-    });
-    assert_eq!(answer(runnable_pass(), uncalled, dut_board_a()), Ok(()));
 }
 
 /// An open that reports ratings or groups is not in this stage, and the refused `Started`

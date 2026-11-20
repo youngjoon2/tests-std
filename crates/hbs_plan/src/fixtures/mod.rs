@@ -38,7 +38,7 @@ pub use checks::{
     runnable_fail_teardown_s2, runnable_foreign_setpoint_s2, runnable_pass_s2,
     runnable_sim_lost_s2,
 };
-pub use completion::{CaseProfile, CompletionCase, completion_cases};
+pub use completion::{CaseProfile, CaseRegistry, CompletionCase, completion_cases};
 pub use forms::plan_every_form;
 pub use scenarios::{
     plan_fail_current, plan_fail_teardown, plan_foreign_setpoint, plan_limit_static,

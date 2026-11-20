@@ -1,9 +1,11 @@
 # 정적 검사 `stimulus-unconfirmed`의 통과 파일
-uses relay ign
+uses supply main
 uses console uart
 
-test No panic after the ignition
-  ign.close
+test No panic after switching on
+  main.set voltage=12V limit=2A
+  main.on
     within 0 s .. 1 s
       never uart.line contains "PANIC"
-  ign.open
+  teardown
+    main.off

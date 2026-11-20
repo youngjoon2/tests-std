@@ -123,7 +123,10 @@ pub enum PreflightKind {
 impl PreflightKind {
     /// The fixed spelling of the kind (description document, section 6.3): the `kind` of a
     /// refusal of preflight in the record's `refused` line. Kebab case, as the kinds of
-    /// diagnostics: the layer (`preflight`) tells it from a diagnostic of the same spelling.
+    /// diagnostics. A refusal has no layer (`hbs_schema::Layer` is the checks that build the
+    /// plan): it stands in the line's list `refusals`, and that list, not a layer, is the
+    /// stage that tells it from a diagnostic of the same spelling, which stands with its layer
+    /// in `diagnostics`.
     pub fn as_str(&self) -> &'static str {
         match self {
             PreflightKind::CannotSimulate => "cannot-simulate",

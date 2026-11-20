@@ -13,9 +13,11 @@
 //! The plan IR is contract 25's; this engine runs the forms of contract 21 only. [`fit`] lowers
 //! a plan into the program's own shapes below, which are the forms of stage 1: a plan that
 //! holds a form of contract 25 beyond them, and declarations this engine would leave out (a
-//! declared safe order, a member of a capability group), are not in this stage
-//! (`NotInThisStage`, description document section 16.2; S2-C plan section 2 item 1, S2-C
-//! decisions 29 item 1). The wave package of contract 29d (S2-N14) runs those forms.
+//! declared safe order, a member of a capability group, a verb of a state pair, a "not known"
+//! word, `[identify]` with a `destructive` call, `allow_unguarded` naming a call), are not in
+//! this stage (`NotInThisStage`, description document section 16.2; S2-C plan section 2 item
+//! 1, S2-C decisions 29 item 1 and 39). The wave package of contract 29d (S2-N14) runs those
+//! forms.
 
 use hbs_bench::DutProfile;
 use hbs_catalog::{DeviceType, EffectDecl, ReadingClass, Registry, SafeDecl};
@@ -177,11 +179,12 @@ fn mismatch(role: &Name) -> EngineError {
     EngineError::ContextMismatch { role: role.clone() }
 }
 
-/// Whether the declarations hold nothing the guard and the end safing of this stage's engine
-/// leave out (description document, section 16.2): the profile declares no safe order (this
-/// engine safes in the stage-1 order only), and no member the run calls of a role belongs to a
-/// capability group (this engine's guard has no group check, section 16.11). A role whose type
-/// the registry does not hold is left to the fit, which names it.
+/// Whether the declarations hold nothing the guard, the scope ends and the end safing of this
+/// stage's engine leave out (description document, section 16.2 item 3). The profile declares
+/// no safe order (this engine safes in the stage-1 order only), and for every role the
+/// [`Declared`] checks hold for its safe state and every call and observation of its lines. A
+/// role whose type the registry does not hold is left to the fit, which names it; so is a
+/// member the type does not have.
 fn declarations_in_this_stage(
     program: &Program,
     uses: &[Use<'_>],
@@ -195,25 +198,90 @@ fn declarations_in_this_stage(
         let Some(kind) = registry.types().iter().find(|kind| kind.id == role.type_id) else {
             return true;
         };
-        let base_verb = |verb: &Name| kind.verb(verb).is_none_or(|verb| verb.group.is_none());
-        let base_reading = |reading: &Name| {
-            kind.reading(reading)
-                .is_none_or(|found| found.group.is_none())
-        };
-        let safe = base_verb(&role.safe.verb) && base_reading(&role.safe.confirm.reading);
-        safe && uses
-            .iter()
-            .filter(|used| *used.role() == role.role)
-            .all(|used| match used {
-                Use::Invoke(invoke) => {
-                    base_verb(&invoke.verb)
-                        && kind
-                            .verb(&invoke.verb)
-                            .is_none_or(|verb| verb.requires_fresh.iter().all(base_reading))
-                }
-                Use::Observe(observation) => base_reading(&observation.reading),
-            })
+        let declared = Declared { role, kind, dut };
+        declared.safe()
+            && uses
+                .iter()
+                .filter(|used| *used.role() == role.role)
+                .all(|used| match used {
+                    Use::Invoke(invoke) => declared.invoke(invoke),
+                    Use::Observe(observation) => declared.observe(observation),
+                })
     })
+}
+
+/// One role's type and the profile, as the stage check of [`declarations_in_this_stage`] reads
+/// them.
+struct Declared<'d> {
+    role: &'d Role,
+    kind: &'d DeviceType,
+    dut: &'d DutProfile,
+}
+
+impl Declared<'_> {
+    /// The safe verb is a base verb, and the confirm reading is one [`Declared::observe`]
+    /// takes (the end safing sends the one and reads the other).
+    fn safe(&self) -> bool {
+        self.kind
+            .verb(&self.role.safe.verb)
+            .is_none_or(|verb| verb.group.is_none())
+            && self.observe(&self.role.safe.confirm)
+    }
+
+    /// A call of a line that this engine's guard and scope ends treat as the stage-2 engine
+    /// does:
+    /// - a base verb whose readings before the call are base readings (no group check,
+    ///   section 16.11 item 2);
+    /// - not a verb of a state pair other than the role's safe verb (it takes a holding that
+    ///   this engine does not release at the end of its scope, section 16.10 H1 and H2);
+    /// - not `destructive` while the profile declares `[identify]` (this engine refuses it
+    ///   `effect_refused` and reads no identity, section 16.11 items 1 and 7);
+    /// - not an `unguarded` verb that the profile's `allow_unguarded` names (this engine
+    ///   refuses it `effect_refused`, section 16.11 item 1).
+    ///
+    /// A verb whose effect depends on the role's position counts with either of its classes.
+    fn invoke(&self, invoke: &Invoke) -> bool {
+        let Some(verb) = self.kind.verb(&invoke.verb) else {
+            return true;
+        };
+        let effects = match verb.effect {
+            EffectDecl::Always(effect) => [effect, effect],
+            EffectDecl::BySafeSide {
+                toward_safe,
+                otherwise,
+            } => [toward_safe, otherwise],
+        };
+        let base = verb.group.is_none()
+            && verb.requires_fresh.iter().all(|reading| {
+                self.kind
+                    .reading(reading)
+                    .is_none_or(|found| found.group.is_none())
+            });
+        let holds = verb.pair.is_some() && verb.name != self.role.safe.verb;
+        let identified =
+            !self.dut.identify.is_empty() && effects.contains(&EffectClass::Destructive);
+        let allowed = effects.contains(&EffectClass::Unguarded)
+            && self.dut.allow_unguarded.iter().any(|entry| {
+                entry.role == invoke.role && entry.vendor.is_none() && entry.verb == invoke.verb
+            });
+        base && !holds && !identified && !allowed
+    }
+
+    /// A reading a condition is held against: a base reading (section 16.11 item 2) whose
+    /// field declares no "not known" word (this engine compares such a word as a plain word,
+    /// section 16.5 L5 and the end-state row of section 16.12).
+    fn observe(&self, observation: &Observation) -> bool {
+        self.kind
+            .reading(&observation.reading)
+            .is_none_or(|reading| {
+                reading.group.is_none()
+                    && reading
+                        .fields
+                        .iter()
+                        .filter(|field| field.name == observation.field)
+                        .all(|field| field.not_known.is_empty())
+            })
+    }
 }
 
 /// The program of the plan: the plan lowered to the engine's own shapes, which are the forms of

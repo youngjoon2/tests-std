@@ -20,7 +20,7 @@ use hbs_plan::{
     PlanNodeKind, PlanTest, PlanTestExpr, RunnablePlan, SourceFile, WindowEntry, build,
 };
 use hbs_schema::fixtures::digest;
-use hbs_schema::{Diagnostic, EffectClass, Layer, Name, Nanos, Severity};
+use hbs_schema::{Diagnostic, DiagnosticData, EffectClass, Layer, Name, Nanos, Severity};
 use hbs_script::fixtures::{ERRORS_BOOT_SCRIPT_DIAG, ERRORS_CYCLE_SCRIPT_DIAG, TEXT_ERRORS_CYCLE};
 use hbs_script::{CompareOp, parse};
 use hbs_text::{ByteRange, TextDocument};
@@ -264,6 +264,58 @@ fn the_stage_one_binding_already_gives_the_findings_of_its_kinds() {
             assert_eq!(plan.diagnostics(), case.fail_diagnostics(), "{stem}_fail");
         }
     }
+}
+
+/// The flags of the `never` observers in the windows of a plan's test bodies, in line order.
+fn never_flags(plan: &Plan) -> Vec<bool> {
+    let mut flags = Vec::new();
+    for test in plan.tests() {
+        for node in &test.body {
+            let PlanNodeKind::Invoke(invoke) = &node.kind else {
+                continue;
+            };
+            for window in &invoke.windows {
+                for entry in &window.entries {
+                    if let WindowEntry::Observer(observer) = entry
+                        && observer.mode == ObserveMode::Never
+                    {
+                        flags.push(observer.stimulus_unconfirmed);
+                    }
+                }
+            }
+        }
+    }
+    flags
+}
+
+/// The binding sets the flag the check reads (description document, 3.6; S2-C decisions 39
+/// item 1): the pass file's `main.on` is confirmed by `output`, which rests on no group; the
+/// fail file's `uart.send_line` declares no confirming reading. Both files bind without a
+/// finding of the binding of S2-N9a (the warning itself is S2-N9b's).
+#[test]
+fn the_stimulus_of_the_pass_file_is_confirmed_and_that_of_the_fail_file_is_not() {
+    let registry = std_registry();
+    let cases = check_cases();
+    let Some(case) = cases
+        .iter()
+        .find(|case| case.kind == PlanKind::StimulusUnconfirmed)
+    else {
+        panic!("no case stimulus_unconfirmed");
+    };
+    let pass = built(
+        &case.pass_document(),
+        &registry,
+        &case.pass_profile.profile(),
+    );
+    assert!(pass.diagnostics().is_empty(), "{:?}", pass.diagnostics());
+    assert_eq!(never_flags(&pass), [false]);
+    let fail = built(
+        &case.fail_document(),
+        &registry,
+        &case.fail_profile.profile(),
+    );
+    assert!(fail.diagnostics().is_empty(), "{:?}", fail.diagnostics());
+    assert_eq!(never_flags(&fail), [true]);
 }
 
 #[test]
@@ -731,6 +783,38 @@ fn the_roles_of_the_check_profiles_carry_the_faults_of_their_cases() {
         .map(Name::as_str)
         .collect();
     assert_eq!(unknown, ["fan"]);
+    // The two safe-order cases carry, one finding per name, the profile and the name the
+    // profile gives (S2-C decisions 39 item 2): the unknown name of `check_order`, the role
+    // `check_roles` leaves out.
+    let named = |kind: PlanKind| -> Vec<(String, String)> {
+        let cases = check_cases();
+        let Some(case) = cases.iter().find(|case| case.kind == kind) else {
+            panic!("no case {}", kind.as_str());
+        };
+        case.expected
+            .iter()
+            .map(|expected| match &expected.data {
+                DiagnosticData::SafeOrder { profile, role } => {
+                    (profile.as_str().to_owned(), role.as_str().to_owned())
+                }
+                other => panic!("{}: {other:?} is no safe-order data", kind.as_str()),
+            })
+            .collect()
+    };
+    let pairs = |profile: &str, roles: &[&str]| -> Vec<(String, String)> {
+        roles
+            .iter()
+            .map(|role| (profile.to_owned(), (*role).to_owned()))
+            .collect()
+    };
+    assert_eq!(
+        named(PlanKind::SafeOrderUnknown),
+        pairs(order.name.as_str(), &unknown)
+    );
+    assert_eq!(
+        named(PlanKind::SafeOrderIncomplete),
+        pairs(profile.name.as_str(), &left_out_energizing)
+    );
 }
 
 /// A twin with its effective periods cleared and the findings of contract 25's checks taken

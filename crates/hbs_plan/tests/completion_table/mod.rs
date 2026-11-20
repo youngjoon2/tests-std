@@ -1,15 +1,15 @@
 //! The hand table of completion (`fixtures::completion_cases()`, description document,
 //! section 8) against the declarations it was written from: every case's caret and patches lie
 //! in its text, the candidates are in the categories of design 5, and each candidate names
-//! what the staged std pack and the profile `ecu_a` declare, in their declared order. The
-//! table is the reference of the wave package: nothing here calls `complete`.
+//! what the staged std pack, the demo pack and the profile `ecu_a` declare, in their declared
+//! order. The table is the reference of the wave package: nothing here calls `complete`.
 
 use hbs_bench::DutValue;
 use hbs_bench::fixtures::dut_ecu_a;
-use hbs_catalog::fixtures::{std_relay_v1, std_supply_v1};
-use hbs_catalog::{DeviceType, ReadingClass};
-use hbs_plan::CandidateKind;
-use hbs_plan::fixtures::{CaseProfile, completion_cases};
+use hbs_catalog::fixtures::{demo_spin_up, registry_demo, std_relay_v1, std_supply_v1};
+use hbs_catalog::{CommandKind, DeviceType, ReadingClass};
+use hbs_plan::fixtures::{CaseProfile, CaseRegistry, CompletionCase, completion_cases};
+use hbs_plan::{COMPLETION_ITEMS_MAX, CandidateKind};
 use hbs_schema::{Dimension, UnitTable, ValueType};
 
 #[test]
@@ -23,7 +23,22 @@ fn every_caret_and_patch_lies_in_its_text() {
     for case in &cases {
         assert!(case.offset <= case.text.len(), "{}", case.name);
         assert!(case.text.is_char_boundary(case.offset), "{}", case.name);
-        assert_eq!(case.expected.omitted, 0, "{}", case.name);
+        // Only the case past the bound cuts, and a cut keeps the bound's number.
+        let cut = case.name == "roles_past_the_bound";
+        assert_eq!(case.expected.omitted > 0, cut, "{}", case.name);
+        assert!(
+            case.expected.candidates.len() <= COMPLETION_ITEMS_MAX,
+            "{}",
+            case.name
+        );
+        if cut {
+            assert_eq!(
+                case.expected.candidates.len(),
+                COMPLETION_ITEMS_MAX,
+                "{}",
+                case.name
+            );
+        }
         assert!(!case.expected.candidates.is_empty(), "{}", case.name);
         for candidate in &case.expected.candidates {
             assert!(!candidate.label.is_empty(), "{}", case.name);
@@ -179,4 +194,129 @@ fn a_role_without_a_uses_line_brings_its_uses_line() {
         .unwrap_or_else(|| panic!("no case roles_without_a_profile"));
     assert_eq!(without.profile, CaseProfile::None);
     assert_eq!(labels("roles_without_a_profile"), ["main"]);
+}
+
+fn case_named(case_name: &str) -> CompletionCase {
+    let found = completion_cases()
+        .into_iter()
+        .find(|case| case.name == case_name);
+    match found {
+        Some(case) => case,
+        None => panic!("no case {case_name}"),
+    }
+}
+
+/// The `group` lines of `text`, each name after `prefix`.
+fn groups_of(text: &str, prefix: &str) -> Vec<String> {
+    text.lines()
+        .filter_map(|line| line.strip_prefix("group "))
+        .map(|group| format!("{prefix}{group}"))
+        .collect()
+}
+
+#[test]
+fn the_groups_after_call_are_the_file_s_its_import_s_the_procedures_and_the_registry_s() {
+    let case = case_named("groups_after_call");
+    assert_eq!(
+        (case.registry, case.profile),
+        (CaseRegistry::Demo, CaseProfile::EcuA)
+    );
+    // Section 15 item 65: the file's own groups, the groups of its imports, the procedures of
+    // the profile with `dut.`, the group commands of the registry.
+    let mut expected = groups_of(&case.text, "");
+    assert_eq!(case.imports.len(), case.text.matches("import ").count());
+    for imported in &case.imports {
+        expected.extend(groups_of(imported, ""));
+    }
+    let Some(procedures) = case.procedures else {
+        panic!("the case gives the profile a procedure file");
+    };
+    expected.extend(groups_of(procedures, "dut."));
+    let registry = registry_demo();
+    let commands: Vec<(String, Option<String>)> = registry
+        .commands()
+        .iter()
+        .filter(|command| command.kind == CommandKind::Group)
+        .map(|command| (command.id.name.as_str().to_owned(), command.help.clone()))
+        .collect();
+    assert_eq!(
+        commands,
+        [("demo.spin_up".to_owned(), demo_spin_up().help.clone())]
+    );
+    expected.extend(commands.iter().map(|(label, _)| label.clone()));
+    assert_eq!(labels("groups_after_call"), expected);
+    assert!(
+        case.expected
+            .candidates
+            .iter()
+            .all(|candidate| candidate.kind == CandidateKind::Group)
+    );
+    // The help of a group command is its declaration's; the file groups declare none (they
+    // carry no `about`, whose reading as help is not decided).
+    for text in [case.text.as_str()]
+        .into_iter()
+        .chain(case.imports.iter().copied())
+        .chain([procedures])
+    {
+        assert!(!text.contains("about"), "{text}");
+    }
+    let helps: Vec<Option<String>> = case
+        .expected
+        .candidates
+        .iter()
+        .map(|candidate| candidate.help.clone())
+        .collect();
+    let mut expected_helps = vec![None; expected.len() - commands.len()];
+    expected_helps.extend(commands.into_iter().map(|(_, help)| help));
+    assert_eq!(helps, expected_helps);
+}
+
+#[test]
+fn the_types_after_uses_are_the_registry_s_once_each_in_its_order_with_their_help() {
+    let case = case_named("types_after_uses");
+    assert_eq!(case.registry, CaseRegistry::Demo);
+    let registry = registry_demo();
+    let mut expected: Vec<(String, Option<String>)> = Vec::new();
+    for kind in registry.types() {
+        let label = kind.id.name.as_str();
+        if !expected.iter().any(|(seen, _)| seen == label) {
+            expected.push((label.to_owned(), kind.help.clone()));
+        }
+    }
+    let given: Vec<(String, Option<String>)> = case
+        .expected
+        .candidates
+        .iter()
+        .map(|candidate| (candidate.label.clone(), candidate.help.clone()))
+        .collect();
+    assert_eq!(given, expected);
+    // A pack type with its help is among them.
+    assert!(
+        given
+            .iter()
+            .any(|(label, help)| label == "demo.fan" && help.is_some())
+    );
+    assert!(
+        case.expected
+            .candidates
+            .iter()
+            .all(|candidate| candidate.kind == CandidateKind::Type)
+    );
+}
+
+#[test]
+fn the_case_past_the_bound_keeps_the_first_roles_and_counts_the_others() {
+    let case = case_named("roles_past_the_bound");
+    assert_eq!(case.profile, CaseProfile::None);
+    let roles: Vec<&str> = case
+        .text
+        .lines()
+        .filter_map(|line| line.strip_prefix("uses supply "))
+        .collect();
+    assert!(roles.len() > COMPLETION_ITEMS_MAX);
+    assert_eq!(
+        labels("roles_past_the_bound"),
+        roles[..COMPLETION_ITEMS_MAX]
+    );
+    assert_eq!(case.expected.omitted, roles.len() - COMPLETION_ITEMS_MAX);
 }

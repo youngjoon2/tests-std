@@ -29,7 +29,9 @@ pub enum EngineError {
     /// Not in this stage's skeleton (contract 29d, description document section 16.2): a plan
     /// that holds a form of contract 25 beyond the forms of stage 1, a selection that leaves a
     /// test out, a declaration this engine does not honour yet (a declared safe order, a member
-    /// of a capability group), an open that reports ratings or groups, or an input of bundle B.
+    /// of a capability group, a verb of a state pair, a "not known" word, `[identify]` or
+    /// `allow_unguarded` that a call meets), an open that reports ratings or groups, or an
+    /// input of bundle B.
     /// The wave package of this crate (S2-N14) removes it.
     NotInThisStage,
 }
