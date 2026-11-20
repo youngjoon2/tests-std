@@ -1,10 +1,9 @@
 //! Lossless text core: owned source bytes, physical lines, patches, line ids and bounded
 //! history (contract 13).
 //!
-//! The description document is `docs/interfaces/hbs_text.md`. This is the contract skeleton:
-//! the types, the accessors and the functions the contract lists as working are real. The
-//! bodies that parse and edit answer with the stage error of their error type until the
-//! stage-1 implementation package fills them.
+//! The description document is `docs/interfaces/hbs_text.md`. A document is parsed from its
+//! bytes and kept byte for byte; a buffer edits it with patches, gives every physical line an
+//! id that survives edits, undo and redo, and keeps a bounded history.
 
 mod buffer;
 mod document;

@@ -32,15 +32,13 @@ pub struct LineId(u64);
 impl LineId {
     /// Wraps a raw id. The fixture module, which implementation packages cannot edit, calls
     /// this with this signature.
-    #[cfg_attr(
-        not(any(test, feature = "fixtures")),
-        expect(
-            dead_code,
-            reason = "until the parser is filled in, only the fixture builder and the unit tests assign ids"
-        )
-    )]
     pub(crate) const fn from_raw(raw: u64) -> Self {
         Self(raw)
+    }
+
+    /// The raw id, for the buffer that hands out ids no line of it has used.
+    pub(crate) const fn raw(self) -> u64 {
+        self.0
     }
 }
 
@@ -81,8 +79,6 @@ pub enum TextError {
         valid_up_to: usize,
         error_len: Option<usize>,
     },
-    /// Stage stub: the body is not written in this stage.
-    NotInThisStage,
 }
 
 /// Immutable snapshot of one text: the bytes, their physical lines and the byte order mark.
@@ -98,20 +94,35 @@ pub struct TextDocument {
 
 impl TextDocument {
     /// Reads UTF-8 bytes as a document. Not being UTF-8 is the only content error.
-    pub fn parse(_bytes: &[u8]) -> Result<TextDocument, TextError> {
-        Err(TextError::NotInThisStage)
+    ///
+    /// The bytes are kept as they are. A line ends after each line feed; a carriage return
+    /// that no line feed follows is content. The ids of the lines are 1..n in line order.
+    pub fn parse(bytes: &[u8]) -> Result<TextDocument, TextError> {
+        let text = std::str::from_utf8(bytes).map_err(|error| TextError::InvalidUtf8 {
+            valid_up_to: error.valid_up_to(),
+            error_len: error.error_len(),
+        })?;
+        let mut lines = Vec::new();
+        let mut start = 0;
+        for (piece, raw) in text.split_inclusive('\n').zip(1u64..) {
+            lines.push(shape_line(
+                piece,
+                start,
+                lines.len() + 1,
+                LineId::from_raw(raw),
+            ));
+            start += piece.len();
+        }
+        Ok(TextDocument::from_parts(
+            text.to_owned(),
+            byte_order_mark(text),
+            lines,
+        ))
     }
 
     /// Stores parts that already satisfy the invariants of the type; nothing is checked or
     /// derived here. The fixture module, which implementation packages cannot edit, calls
     /// this with this signature.
-    #[cfg_attr(
-        not(any(test, feature = "fixtures")),
-        expect(
-            dead_code,
-            reason = "until the parser is filled in, only the fixture builder and the unit tests build documents"
-        )
-    )]
     pub(crate) fn from_parts(
         text: String,
         bom: Option<ByteRange>,
@@ -185,10 +196,45 @@ impl TextDocument {
     }
 }
 
+/// The range of the byte order mark when `text` starts with one.
+pub(crate) fn byte_order_mark(text: &str) -> Option<ByteRange> {
+    text.starts_with('\u{feff}')
+        .then_some(ByteRange { start: 0, end: 3 })
+}
+
+/// The line whose bytes are `piece`, starting at byte `start` of its text. `piece` is one
+/// physical line: it holds no line feed except as its last byte. On the line at the start of
+/// the text, a byte order mark is part of the range and not of the content.
+pub(crate) fn shape_line(piece: &str, start: usize, number: usize, id: LineId) -> Line {
+    let end = start + piece.len();
+    let (ending, ending_len) = if piece.ends_with("\r\n") {
+        (LineEnding::CrLf, 2)
+    } else if piece.ends_with('\n') {
+        (LineEnding::Lf, 1)
+    } else {
+        (LineEnding::None, 0)
+    };
+    let mark_len = if start == 0 && piece.starts_with('\u{feff}') {
+        3
+    } else {
+        0
+    };
+    Line {
+        id,
+        number,
+        range: ByteRange { start, end },
+        content: ByteRange {
+            start: start + mark_len,
+            end: end - ending_len,
+        },
+        ending,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    //! `TextDocument::parse` is a stage stub in the skeleton, so the cases that need a byte
-    //! order mark, CRLF or ids out of file order are built here by hand from byte offsets.
+    //! The accessors on documents built by hand from byte offsets, independently of the
+    //! parser: a byte order mark, CRLF, a lone carriage return and ids out of file order.
 
     use super::{ByteRange, Line, LineEnding, LineId, Position, TextDocument};
 
@@ -228,6 +274,13 @@ mod tests {
                 },
             ],
         )
+    }
+
+    /// The hand-built table is the one the parser gives the same bytes, ids included.
+    #[test]
+    fn the_parser_gives_the_hand_built_table() {
+        let document = bom_crlf();
+        assert_eq!(TextDocument::parse(document.as_bytes()), Ok(document));
     }
 
     #[test]
