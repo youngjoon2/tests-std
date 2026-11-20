@@ -1,0 +1,47 @@
+[package]
+name = "hbstudio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The assembly is a library (what the tests drive) and the executable that runs it
+# (S2-CG plan 7.4).
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "hbstudio"
+path = "src/main.rs"
+
+[features]
+# Hand-made test values (src/fixtures/) for the crate's integration tests; never a
+# default and never asked for by a normal dependency (tools/README.md, "Fixture paths").
+fixtures = []
+
+[dependencies]
+gpui.workspace = true
+# The real platform of the running executable: a normal dependency of a crate with
+# `layer: exe, gpui: all` (S2-CG plan 9, check 1).
+gpui_platform.workspace = true
+hbs_ui.workspace = true
+hbs_shell.workspace = true
+hbs_workspace.workspace = true
+hbs_view_source.workspace = true
+hbs_view_explorer.workspace = true
+hbs_view_settings.workspace = true
+hbs_text.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+# The fixtures the assembly tests read (S2-CG plan 1.2 waves 2 and 3, 8.1): the project of
+# contract 27, the keymap, close-window and layout fixtures of the shell, `scenario_cases()`
+# of the source view, and the completion table of contract 25 for the joined run.
+hbs_workspace = { workspace = true, features = ["fixtures"] }
+hbs_shell = { workspace = true, features = ["fixtures"] }
+hbs_view_source = { workspace = true, features = ["fixtures"] }
+hbs_plan = { workspace = true, features = ["fixtures"] }
+hbs_testkit.workspace = true
+
+[lints]
+workspace = true
