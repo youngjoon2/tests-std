@@ -1,12 +1,11 @@
 //! Observe initialization cleanup before the fixture's own cleanup can mask it.
 #![allow(clippy::unwrap_used)]
 use super::*;
-use crate as test_rpc;
 use crate::{Environment, LaunchSpec, Termination};
-use futures::StreamExt;
-#[path = "../../tests/support/bounded.rs"]
-mod bounded;
-use bounded::block_on;
+use futures::{StreamExt, executor::block_on};
+#[path = "../../tests/support/kit.rs"]
+mod kit;
+use kit::supervised;
 use std::{
     io::{BufRead, Write},
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
@@ -42,12 +41,14 @@ async fn notification(events: &mut McpEvents, expected: &str) {
 
 #[test]
 fn initialization_failure_and_abandonment_close_stdin_before_explicit_close() {
-    if bounded::supervise("mcp-stdin-tests") {
+    if supervised(
+        "mcp::tests::initialization_failure_and_abandonment_close_stdin_before_explicit_close",
+    ) {
         return;
     }
     block_on(async {
         for mode in ["failure", "abandon"] {
-            let cwd = bounded::directory("peer");
+            let cwd = kit::directory("peer");
             let (connection, events) = crate::connect(LaunchSpec {
                 executable: std::env::current_exe().unwrap(),
                 args: [

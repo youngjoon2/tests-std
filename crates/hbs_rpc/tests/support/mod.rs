@@ -1,10 +1,9 @@
+pub mod kit;
 pub mod peer;
-use hbs_rpc as test_rpc;
-pub mod bounded;
-mod bounded_tests;
-use bounded::block_on;
 use futures::StreamExt;
+pub use futures::executor::block_on;
 use hbs_rpc::*;
+pub use kit::supervised;
 use std::{
     ffi::OsString,
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
@@ -24,7 +23,7 @@ use windows::{
 pub const PRELUDE: &[u8] = b"\nrunning 1 test\n";
 static SERIAL: AtomicU64 = AtomicU64::new(0);
 pub fn directory() -> PathBuf {
-    bounded::directory("peer").canonicalize().unwrap()
+    kit::directory("peer").canonicalize().unwrap()
 }
 pub fn spec(mode: &str, policy: Termination) -> LaunchSpec {
     LaunchSpec {
@@ -69,6 +68,15 @@ pub fn native_fixture_command(mode: &str) -> std::process::Command {
 pub fn raw(text: &str) -> Box<RawValue> {
     RawValue::from_string(text.into()).unwrap()
 }
+/// The receive classes the device tests use, on both ends: `log`
+/// notifications are lossy, `urgent` requests urgent, the rest normal.
+pub fn classify(message: &Message) -> Intake {
+    match &message.kind {
+        MessageKind::Notification { method } if method == "log" => Intake::Lossy,
+        MessageKind::Request { method, .. } if method == "urgent" => Intake::Urgent,
+        _ => Intake::Normal,
+    }
+}
 pub fn handle(pid: u32) -> OwnedHandle {
     unsafe { OwnedHandle::from_raw_handle(OpenProcess(PROCESS_SYNCHRONIZE, false, pid).unwrap().0) }
 }
@@ -112,6 +120,10 @@ impl Signal {
     pub fn wait(&self) {
         ended(&self.handle);
     }
+    /// Whether the event is set now, without waiting.
+    pub fn is_set(&self) -> bool {
+        !alive(&self.handle)
+    }
 }
 pub struct Fixture {
     pub cwd: PathBuf,
@@ -120,16 +132,34 @@ pub struct Fixture {
     pub processes: Vec<OwnedHandle>,
     pub release: Signal,
     pub eof: Signal,
+    pub start: Signal,
+    pub ready: Signal,
 }
 impl Fixture {
+    /// A peer on a `connect` connection.
     pub async fn start(mode: &str, policy: Termination) -> Self {
+        Self::launch(mode, policy, None).await
+    }
+    /// A peer on a `connect_device` connection with the tests' classes.
+    pub async fn device(mode: &str, policy: Termination) -> Self {
+        Self::launch(mode, policy, Some(DevicePolicy { classify })).await
+    }
+    async fn launch(mode: &str, policy: Termination, device: Option<DevicePolicy>) -> Self {
         let release = Signal::new();
         let eof = Signal::new();
+        let start = Signal::new();
+        let ready = Signal::new();
         let mut launch = spec(mode, policy);
         env(&mut launch, "RPC_FIXTURE_RELEASE", &release.name);
         env(&mut launch, "RPC_FIXTURE_EOF", &eof.name);
+        env(&mut launch, "RPC_FIXTURE_START", &start.name);
+        env(&mut launch, "RPC_FIXTURE_READY", &ready.name);
         let cwd = launch.cwd.clone();
-        let (connection, events) = connect(launch).await.unwrap();
+        let (connection, events) = match device {
+            Some(policy) => connect_device(launch, policy).await,
+            None => connect(launch).await,
+        }
+        .unwrap();
         let processes = vec![handle(connection.pid())];
         let mut fixture = Self {
             cwd,
@@ -138,10 +168,13 @@ impl Fixture {
             processes,
             release,
             eof,
+            start,
+            ready,
         };
         // The peer is this Cargo integration-test executable selected by --exact.
         // libtest writes these two prelude lines; check them rather than hiding
         // them in product code. Peer exits before libtest's trailing summary.
+        // A device connection queues them too: lossy faults, but the queue is empty.
         for expected in [b"".as_slice(), b"running 1 test".as_slice()] {
             match fixture.events.next().await.unwrap() {
                 Event::Fault(error) => {
@@ -167,6 +200,30 @@ impl Fixture {
     pub fn track(&mut self, pid: u32) {
         self.processes.push(handle(pid));
     }
+    /// The peer's journal of the lines it received, one message per line.
+    pub fn journal(&self) -> Vec<Message> {
+        std::fs::read_to_string(self.cwd.join("received.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|line| Message::parse(line.as_bytes()).unwrap())
+            .collect()
+    }
+    /// Wait for the peer's exit and assert it was 0, showing the peer's
+    /// stderr (its failed assertions) otherwise. Consumes the events.
+    pub async fn exited_cleanly(&mut self) {
+        let exit = self.conn().wait().await;
+        let mut stderr = Vec::new();
+        while let Some(event) = self.events.next().await {
+            if let Event::Stderr(bytes) = event {
+                stderr.extend(bytes);
+            }
+        }
+        assert!(
+            matches!(exit, Ok(Exit { code: Some(0) })),
+            "peer exit {exit:?}; its stderr:\n{}",
+            String::from_utf8_lossy(&stderr)
+        );
+    }
 }
 impl Drop for Fixture {
     fn drop(&mut self) {
@@ -174,6 +231,7 @@ impl Drop for Fixture {
         // peers receive a test-only event, never a forced process termination.
         drop(self.connection.take());
         self.release.set();
+        self.start.set();
         for process in &self.processes {
             ended(process);
         }

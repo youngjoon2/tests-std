@@ -1,11 +1,13 @@
 use crate::{
-    DropCount, Error, ErrorKind, Exit, Id, Lane, LaunchSpec, MAX_LINE_BYTES, MAX_PENDING_REQUESTS,
-    Message, MessageKind, Outcome, RawValue, Reaped, framing, platform,
+    DevicePolicy, DropCount, Elapsed, Error, ErrorKind, Exit, Id, Intake, Lane, LaunchSpec,
+    MAX_LINE_BYTES, MAX_PENDING_REQUESTS, Message, MessageKind, Outcome, RawValue, Reaped, framing,
+    platform,
     process::Spawned,
     protocol,
     queue::{self, lock},
     task,
     termination::TerminationNotice,
+    wait_until,
 };
 use futures::{
     Future, FutureExt, Stream,
@@ -14,16 +16,26 @@ use futures::{
 };
 use std::{
     collections::{BTreeMap, VecDeque},
-    io::{BufReader, Read, Write},
+    io::{BufRead, BufReader, Read, Write},
     pin::Pin,
+    process::ChildStdin,
     sync::{
-        Arc, Condvar, Mutex,
+        Arc, Condvar, Mutex, Weak,
         atomic::{AtomicUsize, Ordering},
     },
     task::{Context, Poll},
     thread,
     time::Duration,
 };
+
+// ST-3, contract 20: the urgent lane's own pending slot, outside
+// MAX_PENDING_REQUESTS. Normal requests past their deadline keep their slots
+// until a reply or the end; this one still admits a safe request. One slot,
+// so one urgent request is outstanding at a time.
+const URGENT_PENDING_REQUESTS: usize = 1;
+// ST-3, contract 20: the urgent lane's own send slot, outside the 16 of the
+// send queue, so a full queue of normal frames still admits it.
+const URGENT_SEND_SLOTS: usize = 1;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum EndReason {
@@ -76,7 +88,7 @@ impl StderrLoss {
     }
 }
 
-pub struct Events(queue::Receiver);
+pub struct Events(pub(crate) queue::Receiver);
 impl Stream for Events {
     type Item = Event;
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Event>> {
@@ -115,6 +127,8 @@ impl Future for Receipt {
             .map(|r| r.unwrap_or_else(|e| Err(Error::new(ErrorKind::Closed, "write receipt", e))))
     }
 }
+/// One pending slot of a lane, held by the registry and by the response
+/// future; the lane's count drops when both are gone.
 struct ResponseSlot(Arc<AtomicUsize>);
 impl Drop for ResponseSlot {
     fn drop(&mut self) {
@@ -136,24 +150,51 @@ impl Reply {
 }
 struct Requests {
     next: u64,
+    /// Pending slots of the Normal lane (MAX_PENDING_REQUESTS).
     slots: Arc<AtomicUsize>,
+    /// Pending slots of the Urgent lane (URGENT_PENDING_REQUESTS).
+    urgent: Arc<AtomicUsize>,
     pending: BTreeMap<String, Reply>,
     end: Option<EndReason>,
 }
 pub(crate) struct Core {
     requests: Mutex<Requests>,
     events: queue::Sender,
-    writer: std::sync::Weak<Writer>,
+    /// The connection's writer, closed when the transport ends. Empty on the
+    /// served side: there the end of the input leaves the output open.
+    writer: Weak<Writer>,
     termination: TerminationNotice,
+    /// The receive classes of a device connection; None for `connect`, which
+    /// keeps the contract-10 rule and drops nothing.
+    intake: Option<DevicePolicy>,
 }
 impl Core {
+    pub(crate) fn new(
+        events: queue::Sender,
+        writer: Weak<Writer>,
+        intake: Option<DevicePolicy>,
+    ) -> Self {
+        Self {
+            requests: Mutex::new(Requests {
+                next: 1,
+                slots: Arc::new(AtomicUsize::new(0)),
+                urgent: Arc::new(AtomicUsize::new(0)),
+                pending: BTreeMap::new(),
+                end: None,
+            }),
+            events,
+            writer,
+            termination: TerminationNotice::new(),
+            intake,
+        }
+    }
     pub(crate) fn end_reason(&self) -> Option<EndReason> {
         lock(&self.requests).end.clone()
     }
     pub(crate) fn termination(&self) -> crate::TerminationSignal {
         self.termination.signal()
     }
-    fn end(&self, reason: EndReason) {
+    pub(crate) fn end(&self, reason: EndReason) {
         let mut requests = lock(&self.requests);
         if requests.end.is_some() {
             return;
@@ -169,30 +210,56 @@ impl Core {
             reply.send(Err(RequestError::NoResponse(reason.clone())));
         }
     }
-    fn event(&self, event: Event) -> bool {
+    /// Finish the event stream with `Ended` and the first end reason.
+    pub(crate) fn finish(&self) {
+        if let Some(reason) = self.end_reason() {
+            self.events.finish(Event::Ended(reason));
+        }
+    }
+    /// Queue one event. False when a Normal or Urgent event found no slot:
+    /// the transport then ends with the final `Fault(QueueFull)`.
+    fn deliver(&self, event: Event, intake: queue::Intake) -> bool {
+        let Err(event) = self.events.send(event, intake) else {
+            return true;
+        };
         let bytes = match &event {
             Event::Message(message) => message.raw().as_bytes(),
             Event::Stderr(bytes) => bytes,
             Event::Fault(error) => &error.excerpt,
             Event::StderrDropped(_) | Event::Ended(_) | Event::Dropped(_) => &[],
         };
-        let excerpt = bytes[..bytes.len().min(512)].to_vec();
-        if self.events.send(event) {
-            return true;
-        }
         let error = Error::new(
             ErrorKind::QueueFull,
             "receive events",
             "event capacity exceeded or receiver dropped; transport stopped",
         )
-        .bytes(&excerpt);
+        .bytes(bytes);
         self.end(EndReason::Fault(error.clone()));
         self.events.finish(Event::Fault(error));
         false
     }
+    fn event(&self, event: Event) -> bool {
+        self.deliver(event, queue::Intake::Normal)
+    }
+    /// A line that is not a protocol message (`Message::parse` refused it).
+    /// Lossy on a device connection, a contract-10 fault otherwise.
+    fn malformed(&self, error: Error) -> bool {
+        let intake = match self.intake {
+            Some(_) => queue::Intake::LossyFault,
+            None => queue::Intake::Normal,
+        };
+        self.deliver(Event::Fault(error), intake)
+    }
     fn dispatch(&self, message: Message) -> bool {
         let MessageKind::Response { ref id, .. } = message.kind else {
-            return self.event(Event::Message(message));
+            // A request or notification: the caller's table decides on a
+            // device connection. Own responses never reach the table.
+            let intake = match self.intake.map(|policy| (policy.classify)(&message)) {
+                None | Some(Intake::Normal) => queue::Intake::Normal,
+                Some(Intake::Urgent) => queue::Intake::Urgent,
+                Some(Intake::Lossy) => queue::Intake::LossyMessage,
+            };
+            return self.deliver(Event::Message(message), intake);
         };
         let mut requests = lock(&self.requests);
         let (reply, duplicate) = match id {
@@ -224,34 +291,106 @@ impl Core {
             ))
         }
     }
+    /// Read frames until EOF (then `eof` is the end reason), a fault that ends
+    /// reading, or a full receive queue. `stream` names the pipe in errors.
+    pub(crate) fn read(&self, mut read: impl BufRead, stream: &str, eof: EndReason) {
+        loop {
+            match framing::line(&mut read, MAX_LINE_BYTES, stream) {
+                Ok(Some(bytes)) => {
+                    let keep = match Message::parse(&bytes) {
+                        Ok(message) => self.dispatch(message),
+                        Err(error) => self.malformed(error),
+                    };
+                    if !keep {
+                        return;
+                    }
+                }
+                Ok(None) => {
+                    self.end(eof);
+                    return;
+                }
+                Err(error) => {
+                    self.end(EndReason::Fault(error.clone()));
+                    self.event(Event::Fault(error));
+                    return;
+                }
+            }
+        }
+    }
 }
+
+/// Where a writer's frames go. `finish` runs once, when the writer stops.
+pub(crate) trait Sink: Write {
+    fn finish(self) -> std::io::Result<()>;
+}
+impl Sink for ChildStdin {
+    /// Closing the child's stdin is dropping the pipe.
+    fn finish(self) -> std::io::Result<()> {
+        drop(self);
+        Ok(())
+    }
+}
+
 struct WriteItem {
     bytes: Vec<u8>,
     ack: oneshot::Sender<Result<(), Error>>,
 }
 struct Writes {
+    /// The urgent lane: written before any queued normal frame.
+    urgent: VecDeque<WriteItem>,
     items: VecDeque<WriteItem>,
     closed: bool,
+}
+impl Writes {
+    /// The next frame to write: urgent first, each lane in its push order.
+    fn pop(&mut self) -> Option<WriteItem> {
+        self.urgent.pop_front().or_else(|| self.items.pop_front())
+    }
+    fn is_empty(&self) -> bool {
+        self.urgent.is_empty() && self.items.is_empty()
+    }
 }
 pub(crate) struct Writer {
     state: Mutex<Writes>,
     ready: Condvar,
 }
 impl Writer {
-    fn push(&self, bytes: Vec<u8>) -> Result<Receipt, Error> {
+    pub(crate) fn new() -> Self {
+        Self {
+            state: Mutex::new(Writes {
+                urgent: VecDeque::new(),
+                items: VecDeque::new(),
+                closed: false,
+            }),
+            ready: Condvar::new(),
+        }
+    }
+    pub(crate) fn push(&self, bytes: Vec<u8>, lane: Lane) -> Result<Receipt, Error> {
         let mut state = lock(&self.state);
         if state.closed {
-            return Err(Error::new(ErrorKind::Closed, "queue write", "stdin closed"));
-        }
-        if state.items.len() >= crate::EVENT_CAPACITY {
             return Err(Error::new(
-                ErrorKind::QueueFull,
+                ErrorKind::Closed,
                 "queue write",
-                "outbound queue is full",
+                "output closed",
             ));
         }
+        let (queue, room, detail) = match lane {
+            Lane::Urgent => (
+                &mut state.urgent,
+                URGENT_SEND_SLOTS,
+                "urgent send slot is full",
+            ),
+            Lane::Normal => (
+                &mut state.items,
+                crate::EVENT_CAPACITY,
+                "outbound queue is full",
+            ),
+        };
+        if queue.len() >= room {
+            return Err(Error::new(ErrorKind::QueueFull, "queue write", detail));
+        }
         let (ack, receive) = oneshot::channel();
-        state.items.push_back(WriteItem { bytes, ack });
+        queue.push_back(WriteItem { bytes, ack });
         self.ready.notify_one();
         Ok(Receipt(receive))
     }
@@ -259,7 +398,7 @@ impl Writer {
         let mut state = lock(&self.state);
         state.closed = true;
         if discard {
-            for item in state.items.drain(..) {
+            while let Some(item) = state.pop() {
                 let _ = item.ack.send(Err(Error::new(
                     ErrorKind::Closed,
                     "write",
@@ -269,33 +408,41 @@ impl Writer {
         }
         self.ready.notify_one();
     }
-    fn run(&self, mut stdin: impl Write, core: &Core) {
+    pub(crate) fn run(&self, mut out: impl Sink, core: &Core) {
         loop {
             let mut state = lock(&self.state);
-            while state.items.is_empty() && !state.closed {
+            while state.is_empty() && !state.closed {
                 state = match self.ready.wait(state) {
                     Ok(state) => state,
                     Err(e) => e.into_inner(),
                 };
             }
-            let Some(item) = state.items.pop_front() else {
-                return;
+            // A frame already being written is never cut: the next lane
+            // choice happens only here, between frames.
+            let Some(item) = state.pop() else {
+                break;
             };
             drop(state);
-            let result = stdin
+            let result = out
                 .write_all(&item.bytes)
-                .and_then(|()| stdin.flush())
-                .map_err(|e| Error::new(ErrorKind::Write, "stdin", e).bytes(&item.bytes));
+                .and_then(|()| out.flush())
+                .map_err(|e| Error::new(ErrorKind::Write, "write", e).bytes(&item.bytes));
             if let Err(error) = &result {
                 core.end(EndReason::Fault(error.clone()));
                 core.event(Event::Fault(error.clone()));
                 self.close(true);
-            }
-            let failed = result.is_err();
-            let _ = item.ack.send(result);
-            if failed {
+                let _ = item.ack.send(result);
+                // The write failure above is the reported error; closing an
+                // output that already failed adds nothing to report.
+                let _ = out.finish();
                 return;
             }
+            let _ = item.ack.send(result);
+        }
+        if let Err(error) = out.finish() {
+            let error = Error::new(ErrorKind::Write, "close output", error);
+            core.end(EndReason::Fault(error.clone()));
+            core.event(Event::Fault(error));
         }
     }
 }
@@ -340,38 +487,24 @@ impl Connection {
         method: &str,
         params: Option<&RawValue>,
     ) -> Result<PendingResponse, Error> {
-        let _ = (lane, method, params);
-        Err(Error::new(
-            ErrorKind::NotInThisStage,
-            "request_in",
-            "contract 20 skeleton: send lanes are not in this stage",
-        ))
-    }
-    /// Wait on the calling thread, up to `limit`, for what `wait` gives.
-    /// `StillRunning` changes nothing; a `Cooperative` child is never killed.
-    pub fn reap_within(&self, limit: Duration) -> Reaped {
-        let _ = limit;
-        Reaped::Failed(Error::new(
-            ErrorKind::NotInThisStage,
-            "reap_within",
-            "contract 20 skeleton: bounded reaping is not in this stage",
-        ))
-    }
-    pub fn request(
-        &mut self,
-        method: &str,
-        params: Option<&RawValue>,
-    ) -> Result<PendingResponse, Error> {
         let mut requests = lock(&self.core.requests);
         if requests.end.is_some() {
             return Err(Error::new(ErrorKind::Closed, "request", "transport ended"));
         }
-        if requests.slots.load(Ordering::Acquire) >= MAX_PENDING_REQUESTS {
-            return Err(Error::new(
-                ErrorKind::PendingLimit,
-                "request",
+        let (slots, limit, detail) = match lane {
+            Lane::Urgent => (
+                requests.urgent.clone(),
+                URGENT_PENDING_REQUESTS,
+                "an urgent request is outstanding or its response unconsumed",
+            ),
+            Lane::Normal => (
+                requests.slots.clone(),
+                MAX_PENDING_REQUESTS,
                 "outstanding or unconsumed response limit reached",
-            ));
+            ),
+        };
+        if slots.load(Ordering::Acquire) >= limit {
+            return Err(Error::new(ErrorKind::PendingLimit, "request", detail));
         }
         let next = requests.next.checked_add(1).ok_or_else(|| {
             Error::new(
@@ -385,9 +518,9 @@ impl Connection {
         let bytes = method_message(Some(&id), method, params)?;
         let (reply, receive) = oneshot::channel();
         // Hold registry lock across enqueue: an immediate reply cannot race insertion.
-        self.writer.push(bytes)?;
-        requests.slots.fetch_add(1, Ordering::Relaxed);
-        let slot = Arc::new(ResponseSlot(requests.slots.clone()));
+        self.writer.push(bytes, lane)?;
+        slots.fetch_add(1, Ordering::Relaxed);
+        let slot = Arc::new(ResponseSlot(slots));
         requests.next = next;
         requests.pending.insert(
             name,
@@ -402,27 +535,36 @@ impl Connection {
             slot: Some(slot),
         })
     }
+    /// Wait on the calling thread, up to `limit`, for what `wait` gives.
+    /// `StillRunning` changes nothing; a `Cooperative` child is never killed.
+    pub fn reap_within(&self, limit: Duration) -> Reaped {
+        // A clone of the shared completion: dropping it after the limit
+        // cancels nothing. The reap worker keeps driving the real wait.
+        let mut completion = self.completion.clone();
+        match wait_until(&mut completion, limit) {
+            Ok(Ok(exit)) => Reaped::Exited(exit),
+            Ok(Err(error)) => Reaped::Failed(error),
+            Err(Elapsed) => Reaped::StillRunning,
+        }
+    }
+    pub fn request(
+        &mut self,
+        method: &str,
+        params: Option<&RawValue>,
+    ) -> Result<PendingResponse, Error> {
+        self.request_in(Lane::Normal, method, params)
+    }
     pub fn notify(&self, method: &str, params: Option<&RawValue>) -> Result<Receipt, Error> {
         self.send(method_message(None, method, params)?)
     }
     pub fn respond(&self, id: &Id, outcome: Outcome<'_>) -> Result<Receipt, Error> {
-        let id = id.raw()?;
-        let version = version()?;
-        let (key, value) = match outcome {
-            Outcome::Result(value) => ("result", value),
-            Outcome::Error(value) => ("error", value),
-        };
-        self.send(protocol::encode(BTreeMap::from([
-            ("jsonrpc", &*version),
-            ("id", &*id),
-            (key, value),
-        ]))?)
+        self.send(response_message(id, outcome)?)
     }
     fn send(&self, bytes: Vec<u8>) -> Result<Receipt, Error> {
         if lock(&self.core.requests).end.is_some() {
             return Err(Error::new(ErrorKind::Closed, "send", "transport ended"));
         }
-        self.writer.push(bytes)
+        self.writer.push(bytes, Lane::Normal)
     }
     /// Drain accepted writes, then close stdin. This does not synthesize a message.
     pub fn close_stdin(&self) {
@@ -452,6 +594,20 @@ impl Drop for Connection {
 fn version() -> Result<Box<RawValue>, Error> {
     RawValue::from_string("\"2.0\"".into()).map_err(|e| Error::new(ErrorKind::Worker, "version", e))
 }
+/// The frame of a response to the peer's request `id`.
+pub(crate) fn response_message(id: &Id, outcome: Outcome<'_>) -> Result<Vec<u8>, Error> {
+    let id = id.raw()?;
+    let version = version()?;
+    let (key, value) = match outcome {
+        Outcome::Result(value) => ("result", value),
+        Outcome::Error(value) => ("error", value),
+    };
+    protocol::encode(BTreeMap::from([
+        ("jsonrpc", &*version),
+        ("id", &*id),
+        (key, value),
+    ]))
+}
 fn method_message(
     id: Option<&Id>,
     method: &str,
@@ -478,9 +634,9 @@ fn method_message(
 }
 
 pub async fn connect(spec: LaunchSpec) -> Result<(Connection, Events), Error> {
-    task::background("rpc-connect", move || start(spec)).await
+    task::background("rpc-connect", move || start(spec, None)).await
 }
-fn worker(
+pub(crate) fn worker(
     name: &str,
     work: impl FnOnce() + Send + 'static,
 ) -> Result<thread::JoinHandle<()>, Error> {
@@ -489,7 +645,12 @@ fn worker(
         .spawn(work)
         .map_err(|e| Error::new(ErrorKind::Worker, name, e))
 }
-fn start(spec: LaunchSpec) -> Result<(Connection, Events), Error> {
+/// Launch and wire the four host threads of a launched connection. `intake`
+/// is the receive policy of `connect_device`; None for `connect`.
+pub(crate) fn start(
+    spec: LaunchSpec,
+    intake: Option<DevicePolicy>,
+) -> Result<(Connection, Events), Error> {
     let Spawned {
         mut child,
         stdin,
@@ -499,24 +660,8 @@ fn start(spec: LaunchSpec) -> Result<(Connection, Events), Error> {
     } = spec.spawn()?;
     let pid = child.id();
     let (events, receive) = queue::channel();
-    let writer = Arc::new(Writer {
-        state: Mutex::new(Writes {
-            items: VecDeque::new(),
-            closed: false,
-        }),
-        ready: Condvar::new(),
-    });
-    let core = Arc::new(Core {
-        requests: Mutex::new(Requests {
-            next: 1,
-            slots: Arc::new(AtomicUsize::new(0)),
-            pending: BTreeMap::new(),
-            end: None,
-        }),
-        events,
-        writer: Arc::downgrade(&writer),
-        termination: TerminationNotice::new(),
-    });
+    let writer = Arc::new(Writer::new());
+    let core = Arc::new(Core::new(events, Arc::downgrade(&writer), intake));
     // Close the writer even when any subsequent worker cannot be created.
     // Otherwise its Condvar waiter would retain itself forever on setup failure.
     struct Startup {
@@ -546,29 +691,11 @@ fn start(spec: LaunchSpec) -> Result<(Connection, Events), Error> {
         let core = core.clone();
         let writer = writer.clone();
         worker("rpc-stdout", move || {
-            let mut read = BufReader::with_capacity(4096, stdout);
-            loop {
-                match framing::line(&mut read, MAX_LINE_BYTES) {
-                    Ok(Some(bytes)) => {
-                        let keep = match Message::parse(&bytes) {
-                            Ok(message) => core.dispatch(message),
-                            Err(error) => core.event(Event::Fault(error)),
-                        };
-                        if !keep {
-                            break;
-                        }
-                    }
-                    Ok(None) => {
-                        core.end(EndReason::StdoutClosed);
-                        break;
-                    }
-                    Err(error) => {
-                        core.end(EndReason::Fault(error.clone()));
-                        core.event(Event::Fault(error));
-                        break;
-                    }
-                }
-            }
+            core.read(
+                BufReader::with_capacity(4096, stdout),
+                "stdout",
+                EndReason::StdoutClosed,
+            );
             writer.close(true);
         })?
     };
@@ -647,4 +774,55 @@ fn start(spec: LaunchSpec) -> Result<(Connection, Events), Error> {
         },
         Events(receive),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frames(writes: &mut Writes) -> Vec<Vec<u8>> {
+        std::iter::from_fn(|| writes.pop().map(|item| item.bytes)).collect()
+    }
+
+    #[test]
+    fn urgent_frames_are_taken_first_and_each_lane_keeps_its_order() {
+        let writer = Writer::new();
+        for frame in [b"n1", b"n2"] {
+            writer.push(frame.to_vec(), Lane::Normal).unwrap();
+        }
+        writer.push(b"u1".to_vec(), Lane::Urgent).unwrap();
+        writer.push(b"n3".to_vec(), Lane::Normal).unwrap();
+        let mut state = lock(&writer.state);
+        assert_eq!(state.pop().unwrap().bytes, b"u1");
+        drop(state);
+        // A second urgent frame after the first was taken: still ahead of
+        // every queued normal frame, which keep their push order.
+        writer.push(b"u2".to_vec(), Lane::Urgent).unwrap();
+        let mut state = lock(&writer.state);
+        assert_eq!(frames(&mut state), [b"u2", b"n1", b"n2", b"n3"]);
+    }
+
+    #[test]
+    fn a_full_send_queue_still_admits_one_urgent_frame() {
+        // ST-3: sixteen normal frames, then the urgent lane's own slot.
+        let writer = Writer::new();
+        for _ in 0..crate::EVENT_CAPACITY {
+            writer.push(b"n".to_vec(), Lane::Normal).unwrap();
+        }
+        let full = writer.push(b"n".to_vec(), Lane::Normal).err().unwrap();
+        assert_eq!(full.kind, ErrorKind::QueueFull);
+        writer.push(b"u".to_vec(), Lane::Urgent).unwrap();
+        let full = writer.push(b"u".to_vec(), Lane::Urgent).err().unwrap();
+        assert_eq!(full.kind, ErrorKind::QueueFull);
+        // Closing refuses both lanes before anything is queued.
+        writer.close(false);
+        for lane in [Lane::Normal, Lane::Urgent] {
+            let closed = writer.push(b"x".to_vec(), lane).err().unwrap();
+            assert_eq!(closed.kind, ErrorKind::Closed);
+        }
+        // Accepted frames are still written after a close without discard.
+        let mut state = lock(&writer.state);
+        assert_eq!(state.urgent.len() + state.items.len(), 17);
+        assert_eq!(state.pop().unwrap().bytes, b"u");
+    }
 }
