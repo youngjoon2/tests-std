@@ -221,3 +221,8 @@ S1-10b (`hbs_sim` settle bound)
 - Fix-round readings accepted: the F4 line is also used for the `device.safe` of the abort path; decision 1 also applies to the abort path; the test peer lives in the crate's unit-test executable behind `#[cfg(test)]` (the same pattern as the test peer of `hbs_rpc`), launched through the link under the bounded supervisor; the remaining events of a simulator that does not exit are left to the cumulative counters of `hbs_rpc` (no new line).
 - Follow-up (stage-end): the `sim_lost` scenario can see `pipe_write_failed` instead of `stdout_closed` as the first end reason when the peer exits just before a write. The scenario must not depend on that race; a small package makes it deterministic (the peer ends only after the host's last write is read, or the test accepts the two words the contract allows for that event).
 - S1-D3 gets the document items of both S1-15 reports (13 and 7) and the 8.5 row of F4.
+
+## 20. S1-F2 (2026-11-21)
+
+- The follow-up of section 19 is closed as S1-F2 reports: `sim_lost` has no write race (the peer ends right after it has read the host's last request in full, and the host writes nothing before it sees the end); the race exists in the test of a peer that ends after the greeting, which already accepts the two words the contract allows. The three events that fix the order go as one line into `hbs_cli.md` 17 (next document pass).
+- `hbs_wire` tests read their files through literal `include_str!` paths; the gate reports 0 unresolved compile-time reads.
