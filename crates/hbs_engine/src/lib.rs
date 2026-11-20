@@ -1,10 +1,9 @@
 //! IO-free execution core: the guard, the window judging rules, safing and the record lines of a
 //! run, as a state machine the host drives (contract 21, engine part).
 //!
-//! The description document is `docs/interfaces/hbs_engine.md`. This is the contract skeleton:
-//! the boundary types (what the host reports, what the engine asks for, what a checked call
-//! holds) and their small total functions are real. [`Engine::new`] and [`Engine::handle`]
-//! answer with the stage error until the stage-1 implementation package fills them.
+//! The description document is `docs/interfaces/hbs_engine.md`. [`Engine::new`] fits a runnable
+//! plan to the declarations it is given (the registry and the DUT profile); [`Engine::handle`]
+//! takes one [`Input`] at a time and answers with the [`Effect`]s the host performs next.
 //!
 //! The engine has no IO, no clock and no thread. The host feeds [`Input`]s with their time
 //! stamps and performs the [`Effect`]s in order. Every device call passes the guard, which reads
@@ -16,8 +15,11 @@
 
 mod call;
 mod engine;
+mod fit;
 mod guard;
+mod judge;
 mod port;
+mod run;
 mod target;
 
 pub use call::{CallCause, CallKind, CallParts, CallSerial};
