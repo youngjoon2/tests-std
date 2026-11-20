@@ -335,6 +335,7 @@ fn request(edits: &[(usize, usize, &'static str)], continues: bool, after: usize
         kind: EditKind::Typing,
         continues,
         selection_after: Selection::caret(after),
+        line_move: None,
     }
 }
 

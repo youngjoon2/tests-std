@@ -351,7 +351,11 @@ impl Shell {
     /// document tab focuses its view; every other cause, and every cause for a registered
     /// panel, leaves focus where the strip put it (the strip, or its paging control).
     fn center_selected(&mut self, event: TabSelected, window: &mut Window, cx: &mut Context<Self>) {
-        let TabSelected { index, cause } = event;
+        let TabSelected {
+            index,
+            cause,
+            changed: _,
+        } = event;
         let Some(item) = self.item_at(index) else {
             return;
         };

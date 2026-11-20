@@ -1,7 +1,8 @@
-//! The hand-written copy of `KEYMAP`, each row with its evidence (S1-CG plan G-3, 3.6).
+//! The hand-written copy of `KEYMAP`, each row with its evidence (S1-CG plan G-3, 3.6;
+//! S2-CG plan 6.4 for the last two rows).
 //!
-//! Written by hand from plan 3.6, `ux.md` 7.1 and the reference's tables 9.9 and 10.7, not
-//! copied from the product constant. A wave package can change the constant but not this
+//! Written by hand from S1-CG plan 3.6, S2-CG plan 6.2, `ux.md` 7.1 and the reference's tables
+//! 3.2, 9.9 and 10.7, not copied from the product constant. A wave package can change the constant but not this
 //! copy, so a silent change of a key fails the copy test; the evidence test reads the
 //! reference and `ux.md` and fails when a row is not where its evidence says.
 
@@ -17,6 +18,16 @@ pub enum Evidence {
         section: &'static str,
         action: &'static str,
         context: &'static str,
+    },
+    /// A row of the key table under the reference's heading `heading` (section `section`)
+    /// whose columns are 키, 동작 and 출처, and which is not a "Windows 기본 키" table: the
+    /// table of 3.2 (설정 화면과 키맵 편집기). It names no action and no context: `does` is
+    /// its 동작 cell as written and `source` the code span of its 출처 cell (contract 48).
+    ZedKeyTable {
+        section: &'static str,
+        heading: &'static str,
+        does: &'static str,
+        source: &'static str,
     },
     /// A key of contract 4 that the reference does not give; `ux.md` 7.1 names
     /// `hbs_shell.md` as its source.
@@ -41,9 +52,11 @@ const fn zed(
     )
 }
 
-/// The ten rows of `KEYMAP` in order, with their evidence. The tab keys follow the
+/// The twelve rows of `KEYMAP` in order, with their evidence. The tab keys follow the
 /// `Workspace` binding where the reference has one (`ctrl-w` and `ctrl-f4` are bound in
-/// `Pane` and in `Workspace`); next and previous tab are bound in `Pane` only.
+/// `Pane` and in `Workspace`); next and previous tab are bound in `Pane` only. Contract 48
+/// adds the file finder (`file_finder::Toggle` in `Workspace`, reference 9.9; its second key
+/// `ctrl-e` is not taken) and the settings window (the key table of reference 3.2).
 pub fn expected_keymap() -> Vec<(&'static str, ShellAction, Evidence)> {
     vec![
         ("ctrl-alt-right", ShellAction::NextRegion, Evidence::Ours),
@@ -97,6 +110,23 @@ pub fn expected_keymap() -> Vec<(&'static str, ShellAction, Evidence)> {
             "9.9",
             "pane::ActivatePreviousItem",
             "Pane",
+        ),
+        zed(
+            "ctrl-p",
+            ShellAction::ToggleFileFinder,
+            "9.9",
+            "file_finder::Toggle",
+            "Workspace",
+        ),
+        (
+            "ctrl-,",
+            ShellAction::OpenSettings,
+            Evidence::ZedKeyTable {
+                section: "3.2",
+                heading: "### 3.2 설정 화면과 키맵 편집기",
+                does: "설정 창",
+                source: "Z:assets/keymaps/default-windows.json:1536",
+            },
         ),
     ]
 }

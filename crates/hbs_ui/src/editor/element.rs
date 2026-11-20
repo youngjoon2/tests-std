@@ -7,7 +7,7 @@
 //! in prepaint when the source, the composition, the appearance or the viewport changed, never
 //! in `render`. The frame record is written in prepaint from what is painted.
 use super::{
-    DocumentEditor, EDITOR_GUTTER_MIN_DIGITS, EDITOR_HSCROLL_MARGIN_COLUMNS,
+    DecorationsFrame, DocumentEditor, EDITOR_GUTTER_MIN_DIGITS, EDITOR_HSCROLL_MARGIN_COLUMNS,
     EDITOR_SCROLL_MARGIN_ROWS, EditorAction, EditorFrame, EditorMatchFrame, EditorRowFrame,
     FIND_CASE_TOOLTIP, FIND_CLOSE_TOOLTIP, FIND_NEXT_TOOLTIP, FIND_NO_MATCH, FIND_PREVIOUS_TOOLTIP,
     FIND_SEARCHING, FIND_UNAVAILABLE_NO_MATCH, FIND_UNAVAILABLE_NO_QUERY,
@@ -372,6 +372,12 @@ impl DocumentEditor {
             composition: composition.clone(),
             matches: match_frames,
             focused: false,
+            // Contract 28: nothing is decorated and no menu is drawn before package S2-G1.
+            tokens: Vec::new(),
+            marks: Vec::new(),
+            decorations: DecorationsFrame::default(),
+            menu: None,
+            mark_message: None,
         };
         self.view.painted = true;
         Painting {

@@ -3,14 +3,16 @@
 //
 // Contract 46 (document tabs, the unsaved-changes confirmation, the command palette) lives in
 // the child modules `shell_tabs.rs` and `shell_palette.rs`, which read the shell's fields.
+// Contract 48 (stage 2) adds `shell_finder.rs`, `shell_window.rs` and `shell_prompt.rs` the
+// same way.
 use crate::{
-    Command, Layout, LayoutState, PreferredSize, PreparedLayout, Rect, Region, Registry,
-    RejectedState, StateError, TabId, TabInfo, Visibility,
+    Command, FinderId, Layout, LayoutState, PreferredSize, PreparedLayout, Rect, Region, Registry,
+    RejectedState, ShellNotice, StateError, TabId, TabInfo, Visibility,
 };
 use crate::{
     keymap::{
-        CloseTab, NextRegion, NextTab, OpenMenu, PreviousRegion, PreviousTab, SaveTab,
-        TogglePalette,
+        CloseTab, NextRegion, NextTab, OpenMenu, OpenSettings, PreviousRegion, PreviousTab,
+        SaveTab, ToggleFileFinder, TogglePalette,
     },
     layout::{CENTER_H, CENTER_W, LOWER_MIN, SIDE_MIN},
     registry::MenuCallback,
@@ -33,10 +35,16 @@ use hbs_ui::{
 };
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
+#[path = "shell_finder.rs"]
+mod finder;
 #[path = "shell_palette.rs"]
 mod palette;
+#[path = "shell_prompt.rs"]
+mod prompt;
 #[path = "shell_tabs.rs"]
 mod tabs;
+#[path = "shell_window.rs"]
+mod window;
 
 use palette::{PALETTE_WIDTH_REM, PaletteRow, ShellCommand};
 
@@ -72,8 +80,9 @@ pub struct ShellFrame {
     /// The active document tab of the render; `None` while a registered panel or nothing
     /// is active (contract 46).
     pub active_tab: Option<TabId>,
-    /// Where the overlay layer (palette or confirmation) was painted; `None` when none was
-    /// shown (contract 46).
+    /// Where the overlay layer was painted (the palette or the confirmation of contract 46;
+    /// the finder, the window-close confirmation or a question of contract 48); `None` when
+    /// none was shown.
     pub overlay: Option<Rect>,
 }
 impl Default for ShellFrame {
@@ -102,6 +111,12 @@ pub enum ShellOverlay {
     Palette,
     /// The unsaved-changes confirmation for the document tab `tab`.
     UnsavedConfirm { tab: TabId },
+    /// The finder `id` (contract 48).
+    Finder { id: FinderId },
+    /// The window-close confirmation (contract 48).
+    CloseWindowConfirm,
+    /// The registrant's question `id` (contract 48).
+    Prompt { id: SharedString },
 }
 
 /// An open document tab (contract 46).
@@ -183,6 +198,7 @@ pub struct Shell {
     commands: Vec<Command>,
 }
 impl EventEmitter<LayoutChanged> for Shell {}
+impl EventEmitter<ShellNotice> for Shell {}
 
 impl Shell {
     pub fn new(
@@ -318,7 +334,11 @@ impl Shell {
                         // cause focus stays where the strip put it: on the strip, or on its
                         // paging control for `Paging` (`hbs_shell.md` 46.4). The center strip
                         // reads the cause in `center_selected`.
-                        let TabSelected { index, cause: _ } = *event;
+                        let TabSelected {
+                            index,
+                            cause: _,
+                            changed: _,
+                        } = *event;
                         if let Some(panel) = this.panels[i].get(index) {
                             let id = panel.id.to_string();
                             // A hidden old panel must not retain a focused descendant.
@@ -915,6 +935,12 @@ impl Render for Shell {
             }))
             .on_action(cx.listener(|this, _: &PreviousTab, window, cx| {
                 this.shell_command(ShellCommand::Previous, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToggleFileFinder, window, cx| {
+                this.file_finder_key(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
+                this.command_key(crate::SETTINGS_OPEN, window, cx)
             }))
             .child(self.title_bar(style));
         if self.layout.too_small {

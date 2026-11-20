@@ -4,7 +4,8 @@ T054에서 병합한 표면이다. T로 시작하는 번호는 피벗 전의 작
 참조하지 않는다. 파일·네트워크·환경 변수 접근이 없다. 아래 예제는
 `crates/hbs_ui/examples/gallery/main.rs`의 쪽 `기본`에 컴파일되는 조합으로 제공한다.
 계약 46이 이 접점을 넓힌다(문서 편집기, 고르기 목록, 표, 트리, 모달, 탭 막대의 넓힘). 그 절은
-문서 끝의 "계약 46 추가"에 있다.
+문서 끝의 "계약 46 추가"에 있다. 계약 28의 키트 몫(장식, 완성 메뉴, 진단 동작, 탭의 다시 누름)이
+다시 넓힌다. 그 절은 그 뒤의 "계약 28 추가"에 있다.
 
 ## 표면과 조합
 
@@ -21,9 +22,9 @@ T054에서 병합한 표면이다. T로 시작하는 번호는 피벗 전의 작
 | `focus_handle`, `focus_scope`, `restore_hidden_focus` | 순번, Tab 이동, 숨기는 부분의 포커스 복귀 |
 | `VirtualList`, `ListSelection`, `ListIndexError` | 고정 높이 가상 목록, 선택 사건, 범위 오류 |
 | `Splitter`, `SplitAxis`, `SplitExtent`, `SplitChanged` | 두 부분의 비율 조절, 유효한 rem 크기, 변경 사건 |
-| `TabBar`, `TabSelected`, `TabIndexError` | 탭 선택, 넘김, 범위 오류. 계약 46이 `TabItem`, `TabSelectCause`, `TabCloseRequested`, `TabStripFrame`, `TabItemError`로 넓힌다(46.20) |
+| `TabBar`, `TabSelected`, `TabIndexError` | 탭 선택, 넘김, 범위 오류. 계약 46이 `TabItem`, `TabSelectCause`, `TabCloseRequested`, `TabStripFrame`, `TabItemError`로 넓힌다(46.20). 계약 28이 `TabSelected::changed`를 더한다(28.11) |
 | `Menu`, `MenuEntry`, `MenuSelected` | 버튼과 떠 있는 가상 목록, 항목 선택 사건 |
-| `editor::DocumentEditor`와 그 값 타입 | 계약 46. 글을 갖지 않는 문서 편집기와 찾기·바꾸기 막대(46.3~46.15) |
+| `editor::DocumentEditor`와 그 값 타입 | 계약 46. 글을 갖지 않는 문서 편집기와 찾기·바꾸기 막대(46.3~46.15). 계약 28이 장식(`Decorations`), 메뉴(`EditorMenu`), 진단 동작, 옵션 바꾸기, 줄 옮기기의 행을 더한다(28) |
 | `picker::Picker`, `picker::match_label` | 계약 46. 검색 칸 아래의 가상 목록과 키트의 제목 맞추기(46.16) |
 | `table::Table`, `table::TableColumns` | 계약 46. 머리 행이 고정된 가상 표(46.17) |
 | `tree::Tree`, `tree::TreeRow` | 계약 46. 호출자가 준 보이는 행의 가상 트리(46.18) |
@@ -1576,7 +1577,7 @@ Windows의 그림과 같다. 임시 글꼴(`FONT_FAMILY`)이 고정 폭이거나
 
 | 없는 것 | 넓히는 곳 |
 |---|---|
-| 바이트 범위 위의 장식(토큰 색 여섯 가지, 줄 안 진단과 빠른 수정, 이상한 공백의 표시), 완성 목록의 자리(`caret_bounds`가 그것을 위해 있다), outline, 읽기 전용 모드 | 계약 28(2단계). 찾기의 표시를 위젯 안의 범위 장식 경로 하나로 그리므로 이것들은 더하기다 |
+| 바이트 범위 위의 장식(토큰 색 여섯 가지, 줄 안 진단과 빠른 수정, 이상한 공백의 표시), 완성 목록의 자리(`caret_bounds`가 그것을 위해 있다), outline, 읽기 전용 모드 | 계약 28(2단계). 찾기의 표시를 위젯 안의 범위 장식 경로 하나로 그리므로 이것들은 더하기다. 장식, 진단, 완성 목록은 이 문서의 28절이다. 이상한 공백은 주인이 진단의 표시로 준다(46.12). outline은 원문 뷰(`hbs_view_source.md`)의 것이다. 읽기 전용 모드는 2단계에 없다(S2-CG 계획의 OD-29) |
 | 문서 서비스와 잇는 어댑터(`DocumentSnapshot`을 `EditorSource`로, `Documents`를 부르는 `EditorHost`), 백그라운드에서 찾기 | `hbs_view_source`(2단계 물결 1). 문서 서비스는 계약 45 |
 | 패널 사이에 나누는 선택. 되돌리기 뒤에 편집 전의 선택을 되살리기 | 계약 27의 공유 선택 |
 | gutter의 표시(중단점) | 5단계 |
@@ -1865,7 +1866,7 @@ pub fn overlay_layer(style: UiStyle, content: impl IntoElement,
 pub struct TabItem { pub label: SharedString, pub tooltip: Option<SharedString>, pub dirty: bool, pub closable: bool }
 impl TabItem { pub fn new(label: impl Into<SharedString>) -> TabItem; }          // 저장 안 됨 아님, 닫을 수 없음, 툴팁 없음
 pub enum TabSelectCause { Pointer, Keyboard, Paging, Program }                   // + Copy
-pub struct TabSelected { pub index: usize, pub cause: TabSelectCause }           // + Copy. cause가 새 필드
+pub struct TabSelected { pub index: usize, pub cause: TabSelectCause }           // + Copy. cause가 새 필드. 계약 28이 changed를 더한다(28.11)
 pub struct TabCloseRequested { pub index: usize }
 pub struct TabFrame { pub index: usize, pub bounds: Bounds<Pixels>, pub selected: bool,
     pub dirty_mark: Option<Bounds<Pixels>>, pub close_mark: Option<Bounds<Pixels>> }      // Some = 그 프레임에 그림
@@ -2118,3 +2119,489 @@ impl TabBar {
 46.16, 5는 46.17과 46.18, 6은 46.18, 7은 46.17, 46.19, 46.20의 기록, 8은 46.19, 9는 46.17과 46.18.
 창이 있어야 볼 수 있는 것(보고의 10)은 2단계의 소유자 화면 확인표에 간다. 견본의 `Ctrl+W`는
 46.21에 있다.
+
+## 계약 28 추가 (키트 몫): 장식, 완성 메뉴, 진단 동작
+
+계약 28은 이 접점을 다시 넓힌다. 2단계 편집기 최소 기능의 "언어 도움"(`ux.md` 4.8) 가운데 위젯의
+몫이고, 46.15의 첫 줄이 이 계약으로 넘긴 것이다: 바이트 범위 위의 장식(토큰 색 여섯 가지와 진단
+표시), 완성과 빠른 수정의 메뉴와 그 키, 진단 사이의 이동, 옵션 바꾸기, 줄 옮기기 요청의 행, 탭
+막대에서 이미 고른 탭을 다시 누름.
+
+- **나누어 맡는 것.** 위젯은 언어도 심각도도 모른다. 언어의 토큰 부류를 종류(`TokenKind`)로,
+  진단의 심각도를 모양(`MarkStyle`)과 낱말로 바꾸는 표, 완성 목록과 수정의 내용, 문서 서비스와
+  잇는 일은 원문 뷰(`hbs_view_source.md`, 계약 28의 뷰 몫)의 것이다. 목록의 차례와 내용은 계약
+  25의 완성 함수가 정한다(`ux.md` 4.8). 위젯은 받은 것을 그 세대에 그리고, 키와 포인터를 사건으로
+  알린다.
+- **근거.** 꾸러미 S2-CG의 계획(5.1, 5.2, 5.4, 5.5절, 9절의 확인할 것 4와 7, 11절의 OD-4, OD-5,
+  OD-6, OD-8, OD-9, OD-36, OD-46)과 결정(2026-11-21: 1절, 5절, 6절), `ux.md` 3절(신선도, 진단,
+  `허용 안 됨`), 4.8절, 7.1절, 9절("구문 색", "토큰 대응"), 참고서 §12(완성)와 §13(편집기 안의
+  진단), [ADR 0028](../adr/0028-stage-2-contract-decisions.md).
+- **표기.** 46절과 같다. **[출발점]**은 참고서가 확인하지 못해 우리가 정한 값이고 소유자 화면
+  확인표 1차에 오른다(`ux.md` 4.8, 12절). "참고서 §N"은 `zed-reference.md`의 절이다.
+- **상태.** 꾸러미 S2-CGa 행 1이 표면, 값 타입, `Decorations::new`, 두 키 표, 줄 옮기기의 행,
+  `TabSelected::changed`, 고정 문구, 두 탐침을 썼다. 그리기, 키, 메뉴, 이동, 옵션, 다시 누름의
+  본문은 꾸러미 S2-G1이 쓴다. 그때까지의 자리(`NotInThisStage`)는 28.16에 있다.
+
+### 28.1 표면
+
+파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. 모두 `hbs_ui::editor`에 있다
+(`TabSelected`만 `hbs_ui::tabs`).
+
+```rust
+// 장식 (src/editor/decorations.rs)
+pub const DECORATION_SPANS_MAX: usize = 1 << 20;        // 토큰 범위, 표시, 표시의 줄 조각 각각의 상한. 우리가 정함
+pub const DECORATION_PENDING_EDITS_MAX: usize = 256;    // 두 set_decorations 사이에 기억하는 편집. ux.md 4.8
+pub const MARK_MESSAGE_LINES_MAX: usize = 4;            // 메시지 띠가 보이는 메시지 줄. ux.md 4.8
+pub enum TokenKind { Keyword, Name, Command, Literal, Text, Comment }            // + Copy, Hash. ALL: 여섯
+pub struct TokenSpan { pub range: Range<usize>, pub kind: TokenKind }
+pub enum MarkStyle { Error, Warning, Info, Hint }                                // + Copy, Hash. ALL: 넷
+pub struct Mark { pub range: Range<usize>, pub style: MarkStyle, pub label: SharedString,
+    pub message: SharedString, pub has_fix: bool }
+pub struct MarkSegment { pub mark: usize, pub range: Range<usize> }              // 표시 하나의 한 줄 조각
+pub struct Decorations { /* 비공개: 토큰 범위, 표시, 줄 조각, 낡음 */ }           // Send + Sync, 복제가 싸다
+impl Decorations {
+    pub fn new(text: &str, tokens: Vec<TokenSpan>, marks: Vec<Mark>, stale: bool) -> Result<Decorations, EditorError>;
+    pub fn tokens(&self) -> &[TokenSpan]; pub fn marks(&self) -> &[Mark];
+    pub fn segments(&self) -> &[MarkSegment]; pub fn stale(&self) -> bool;
+}
+
+// 메뉴와 키 (src/editor/completion.rs)
+pub const MENU_ITEMS_MAX: usize = 200;                  // ux.md 4.8
+pub const MENU_LEFT_OUT: &str = "더 있음";
+pub const MARK_STALE_LABEL: &str = "낡음";
+pub fn mark_more_lines_text(more: usize) -> String;     // "외 {more}줄"
+pub struct MenuItem { pub label: SharedString, pub detail: Option<SharedString>,
+    pub help: Option<SharedString>, pub note: Option<SharedString> }
+pub enum MenuPurpose { Completion, QuickFix }                                    // + Copy
+pub struct EditorMenu { pub purpose: MenuPurpose, pub anchor: usize, pub items: Arc<[MenuItem]>, pub left_out: usize }
+pub enum MenuAction { Next, Previous, First, Last, Accept, Dismiss }             // + Copy
+pub const COMPLETION_KEYMAP: [(&str, MenuAction); 7];   // 28.6의 표 1
+pub const LANGUAGE_KEYMAP: [(&str, EditorAction); 4];   // 28.6의 표 2
+
+// 편집기 (src/editor/mod.rs)에 더한 것
+pub struct LineMove { pub rows: Range<u32>, pub by: i32 }                        // 28.10
+// EditRequest에 `pub line_move: Option<LineMove>`. MoveLines 요청에만 Some
+// EditorAction에 ShowCompletions, ShowQuickFixes, NextDiagnostic, PreviousDiagnostic
+// EditorError에 InvalidSpan { index }, InvalidMark { index }, TooManySpans, TooManyItems, EmptyMenu,
+//     MenuAnchor, NoFixUnderCaret, NotInThisStage(28.16)
+// EditorEvent에
+//     CompletionRequested { generation: u64, offset: usize, typed: bool },
+//     QuickFixRequested { generation: u64, mark: usize },
+//     MenuAccepted { generation: u64, purpose: MenuPurpose, index: usize },
+//     MenuDismissed
+pub struct EditorMarkFrame { pub mark: usize, pub range: Range<usize>, pub bounds: Bounds<Pixels>,
+    pub style: MarkStyle, pub stale: bool }
+pub struct DecorationsFrame { pub present: bool, pub stale: bool, pub visited: usize }   // + Copy, Default
+pub struct EditorMenuRowFrame { pub index: usize, pub bounds: Bounds<Pixels>, pub note: bool }
+pub struct EditorMenuFrame { pub purpose: MenuPurpose, pub bounds: Bounds<Pixels>, pub rows: Vec<EditorMenuRowFrame>,
+    pub active: Option<usize>, pub help: Option<Bounds<Pixels>>, pub left_out: usize }
+pub struct MarkMessageFrame { pub bounds: Bounds<Pixels>, pub mark: usize, pub label: SharedString,
+    pub lines_shown: usize, pub lines_total: usize, pub stale: bool }
+// EditorFrame에 tokens: Vec<(Range<usize>, Token)>, marks: Vec<EditorMarkFrame>, decorations: DecorationsFrame,
+//     menu: Option<EditorMenuFrame>, mark_message: Option<MarkMessageFrame>
+impl DocumentEditor {
+    pub fn set_options(&mut self, options: EditorOptions, cx: &mut Context<Self>);
+    pub fn set_decorations(&mut self, generation: u64, decorations: Decorations, cx: &mut Context<Self>) -> Result<bool, EditorError>;
+    pub fn set_menu(&mut self, generation: u64, menu: Option<EditorMenu>, window: &mut Window, cx: &mut Context<Self>) -> Result<bool, EditorError>;
+    pub fn menu(&self) -> Option<&EditorMenu>;
+}
+
+// 탭 막대 (src/tabs.rs)
+pub struct TabSelected { pub index: usize, pub cause: TabSelectCause, pub changed: bool }   // + Copy. changed가 새 필드
+```
+
+### 28.2 장식은 주인의 것이다
+
+- 위젯은 지금 세대에 받은 장식만 그린다. 글에서 색이나 표시를 스스로 만들지 않는다(`ux.md` 4.8).
+  `set_decorations(generation, decorations)`는 세대만 본다: 지금 세대가 아니면 `Ok(false)`이고
+  아무것도 바꾸지 않는다(찾기의 늦은 답과 같은 규칙, 46.11). 지금 세대면 받은 것으로 바꾸고
+  `Ok(true)`다. 범위의 검사는 위젯이 하지 않는다. 주인이 `Decorations::new`로 이미 했다.
+- **`Decorations::new(text, tokens, marks, stale)`**는 순수 함수다. gpui를 부르지 않으므로 주인은
+  백그라운드 executor에서 장식을 만든 그 글(`text`)로 부른다. 값은 `Send + Sync`이고 복제가 싸다
+  (배열을 나눠 쓴다). 검사의 차례:
+  1. 토큰 범위나 표시가 `DECORATION_SPANS_MAX`개보다 많으면 `TooManySpans`. 범위를 보기 전이다.
+  2. 토큰 범위를 차례로 보아, 비었거나(뒤집힌 범위도 든다) 글 밖에 있거나 스칼라 경계 위에 있지
+     않거나 앞 범위의 끝보다 앞에서 시작하는 첫 범위는 `InvalidSpan { index }`. 앞 범위의 끝에서
+     시작하는 범위(맞닿음)는 받는다.
+  3. 표시를 차례로 보아, 뒤집혔거나 글 밖에 있거나 스칼라 경계 위에 있지 않거나 앞 표시의
+     시작보다 앞에서 시작하는 첫 표시는 `InvalidMark { index }`. 표시는 비어도 되고(한 자리의
+     표시), 겹치고 품어도 된다. 시작이 같은 표시도 받는다.
+  4. 모든 표시의 줄 조각이 모두 `DECORATION_SPANS_MAX`개보다 많으면 `TooManySpans`.
+- **줄 조각.** `new`는 표시마다 그것이 바이트를 가진 줄마다 조각 하나(`MarkSegment`)를 만든다.
+  조각은 표시의 번호를 지키고, 그 줄의 줄바꿈까지 이어지는 표시면 줄바꿈의 바이트를 담는다. 줄의
+  시작에서 끝나는 표시는 그 줄에 조각이 없다. 빈 표시는 그 자리의 줄에 빈 조각 하나다. 줄은
+  `hbs_text`의 규칙이다: LF 뒤에서 줄이 끝나고(그래서 CRLF는 줄을 끝내고 홀로 있는 CR은 내용이다),
+  빈 글이나 줄바꿈으로 끝나는 글에는 빈 끝 줄이 있다(46.5). 조각은 시작의 차례로, 시작이 같으면
+  표시의 번호 차례로 놓인다. 그래서 그리는 쪽은 그리는 첫 줄의 첫 조각을 위치로 찾는다(28.3).
+- `tokens()`와 `marks()`는 받은 차례 그대로다. `stale()`은 주인이 준 낡음이다.
+
+### 28.3 비용
+
+- 한 프레임은 그리는 줄의 토큰 범위와 표시 조각만 본다. 찾기 일치의 규칙과 같다(46.12의
+  `partition_point`): 토큰 범위는 차례대로 있고 겹치지 않으므로 받은 그대로, 표시는 줄 조각이
+  있으므로 시작 위치로 자른다. 위에서 시작해 보이는 영역보다 긴 표시도 그리는 줄마다 조각 하나만
+  본다(PF-2).
+- `frame().decorations.visited`가 그 프레임에서 본 범위와 조각의 수를 기록한다. 시험은 50 000개의
+  범위에서 그것이 그린 줄 수의 상수 배 안에 있는지 본다(28.14).
+- `set_decorations`와 그리기에서는 글의 크기에 비례하는 일을 하지 않는다. 배열을 다시 만들지
+  않는다.
+
+### 28.4 그리기, 메시지 띠, 낡은 표시
+
+- **토큰.** 토큰 범위는 글을 그 종류의 색으로 칠한다. 범위 밖의 글은 `editor.foreground`다. 종류와
+  색의 짝은 `ux.md` 9절의 "구문 색"이다: `Keyword`는 One 테마 `syntax`의 `keyword`, `Name`은
+  `variable`, `Command`는 `function`, `Literal`은 `number`, `Text`는 `string`, `Comment`는
+  `comment`다. 키트의 `Token`이 이 여섯 값을 갖는 일은 28.17의 요청 1이다(값이 아직 `ux.md` 9절과
+  참고서 §2.2에 없다). `frame().tokens`는 그린 줄의 토큰 범위와 칠한 토큰이다.
+- **표시.** 표시는 그 범위에 밑줄이다. 밑줄의 색은 모양과 같은 이름의 상태 토큰(`error`, `warning`,
+  `info`, `hint`)이다(`ux.md` 9절의 토큰 대응). `frame().marks`는 그린 조각마다 하나다.
+- **메시지 띠.** 색은 유일한 신호가 아니다(`ux.md` 3절). 캐럿 아래의 첫 표시(28.7의 "아래")는
+  위젯 아래쪽의 띠에 글로 보인다: 그 모양의 아이콘과 표시의 `label`을 키트의 `StatusLabel`로, 그
+  뒤에 메시지를. 메시지에 줄바꿈이 있으면 줄마다 보이고 `MARK_MESSAGE_LINES_MAX`줄까지다. 더
+  있으면 마지막으로 보인 줄 뒤에 `외 {n}줄`(`mark_more_lines_text`)이 붙고 `mark_message`가 두
+  수(`lines_shown`, `lines_total`)를 기록한다. 그 표시 없이 메시지를 자르지 않는다. 띠보다 긴 한
+  줄은 키트의 줄임 규칙(`TruncatedLabel`, 전체는 툴팁)을 따른다. 메시지 전체는 주인의 값이다.
+  캐럿 아래에 표시가 없으면 띠가 없다(`mark_message: None`). 띠는 위젯 경계 안의 맨 아래 줄이고 그
+  동안 글의 보이는 영역이 그만큼 줄어든다. 띠의 배치와 크기는 [출발점]이다.
+- **아이콘** [출발점]. 키트의 아이콘 20개에서 고른다(`Icon::ALL`은 그대로다): `Error`는
+  `Icon::Error`, `Warning`은 `Icon::Warning`, `Info`와 `Hint`는 `Icon::Info`, 낡음은
+  `Icon::Refresh`, 메뉴 항목의 `note`는 `Icon::Warning`. `Info`와 `Hint`는 아이콘이 같고 낱말이
+  다르다. `ux.md` 3절은 라벨의 아이콘을 처음 쓰는 화면의 꾸러미가 고른다고 적는다. 그 기록은
+  28.17의 요청 2다.
+- **낡은 표시**(OD-5). 장식이 낡았으면(주인이 `stale`로 주었거나, 28.5의 편집 뒤) 밑줄은
+  `text.muted`이고, 메시지 띠는 낱말 앞에 `낡음`(`MARK_STALE_LABEL`)을 그 아이콘과 함께 단다. 낡은
+  메시지를 지금의 진단으로 읽지 않게 하고, 색만이 신호가 되지 않게 한다. `frame().decorations.stale`,
+  각 `EditorMarkFrame::stale`, `MarkMessageFrame::stale`이 기록한다. 토큰 색은 무엇도 주장하지
+  않으므로 받은 그대로 그린다.
+- **보이는 영역이 0인 프레임**(S2-CG 결정 5절의 둘째). 기록은 그 프레임에 그린 것만 담는다.
+  보이는 영역의 높이나 폭이 0이면 그린 줄이 없다: `rows`, `caret`, `selection`, `composition`,
+  `matches`, `tokens`, `marks`가 비고 `constructed`는 0이고 `menu`와 `mark_message`는 `None`이다.
+  경계(`bounds`, `gutter`, `text`, `find_bar`)와 `find_status`, `decorations`는 그 프레임의 값이다.
+  지금(계약 46)은 마지막으로 그린 프레임의 기록이 남는다. 이 문장대로 고치는 것은 S2-G1이다.
+
+### 28.5 편집 뒤의 장식: 옮기는 것은 위젯이다
+
+- 위젯은 받은 배열을 그대로 쥐고, 마지막 `set_decorations` 뒤의 편집마다 그 범위를 기억한다. 자기
+  편집(받아들여진 요청, 되돌리기와 다시 하기의 답)과 `set_source(Replaced { old, new })`가 모두
+  그렇다. 그릴 때 그리는 줄의 범위와 조각만 기억한 편집을 거쳐 옮긴다. 편집이 닿은 범위는 닿지
+  않은 부분으로 줄이거나 그리지 않는다. 표시는 낡은 것으로 그린다. 키마다 배열을 다시 만들지
+  않는다. 주인은 아무것도 옮기지 않는다(OD-5).
+- 기억한 편집이 `DECORATION_PENDING_EDITS_MAX`개를 넘거나 `set_source(Reset)`이 오면 장식을
+  버린다: `decorations.present`가 거짓이고, 주인의 다음 `set_decorations`까지 글은 색도 표시도 없이
+  그려진다. 그동안 주인의 띠는 `낡음`이다(`hbs_view_source.md`).
+- 이 규칙은 [출발점]이다(`ux.md` 4.8 "낡은 표시").
+
+### 28.6 메뉴와 키
+
+**메뉴.**
+
+- `set_menu(generation, Some(menu))`는 캐럿 자리 `menu.anchor`에 붙은 목록을 보인다. 검사의 차례:
+  지금 세대가 아니면 검사하지 않고 `Ok(false)`, 항목이 `MENU_ITEMS_MAX`개보다 많으면
+  `TooManyItems`, 항목이 없으면 `EmptyMenu`, `anchor`가 46.5의 캐럿 자리가 아니면 `MenuAnchor`.
+  받으면 있던 메뉴를 바꾸고 `Ok(true)`다. 조합 중에도 받는다. `set_menu(generation, None)`은
+  메뉴를 닫고 사건을 보내지 않는다. `menu()`는 보이는 메뉴를 받은 그대로 돌려준다.
+- **자리.** 목록은 `anchor`의 줄 아래, 자리가 없으면 그 줄 위에 놓이고 언제나 창 안이다(창의
+  가장자리로 민다). 편집기의 경계에 잘리지 않는다. 그 길은 28.13의 탐침이 확인했다.
+- **목록.** 가상 목록이다. 첫 항목이 활성으로 시작한다. 항목의 `detail`은 그 줄의 둘째 글이다.
+  `note`가 있는 항목은 그 줄에 경고 아이콘과 그 글을 단다(예: `허용 안 됨`, `ux.md` 3절). 활성
+  항목에 `help`가 있으면 그 글이 목록 옆에 보인다(설계 10장의 "완성 메뉴와 옆 도움말"). 오른쪽,
+  자리가 없으면 왼쪽이고 언제나 창 안이다 [출발점]. `help`가 없으면 옆에 아무것도 없다. 팩이
+  도움말을 적지 않았다는 것(`제공 안 됨`, `ux.md` 4.8)은 주인이 글로 준다. `left_out > 0`이면
+  목록 끝에 고를 수 없는 줄 `더 있음`(`MENU_LEFT_OUT`)이 있다. 보이는 줄 수, 폭, 줄의 구성은
+  S2-G1이 이 규칙 안에서 정해 보고하고 소유자 화면 확인표에 오른다.
+- **키.** 메뉴가 보이는 동안 표 1의 키는 `EDITOR_KEYMAP`보다 먼저 메뉴로 간다. 그 밖의 키는 메뉴가
+  없을 때처럼 동작한다. 글자를 치는 것만으로 항목을 고르지 않는다(`ux.md` 4.8). `Next`와
+  `Previous`는 활성 항목을 옮기고 끝에서 돈다(키트의 `Menu`와 같다. 참고서 §12.4는 확인하지 못함)
+  [출발점]. `First`와 `Last`는 처음과 끝 항목이다. `Accept`는 `MenuAccepted { generation,
+  purpose, index }`를 보내고 메뉴를 닫는다. 글은 바뀌지 않았다: 주인이 `edit`로 편집한다(요청
+  하나이므로 `uses` 줄과 넣는 글이 한 걸음이다). `Dismiss`는 메뉴를 닫고 `MenuDismissed`를 보낸다.
+  조합 중이거나 포커스 이전을 기다리는 동안 메뉴의 키는 동작하지 않는다(46.10, `ux.md` 4).
+- **포인터.** 항목을 누르면 그 항목이 활성이 되고, 두 번 누르면 `Accept`와 같다 [출발점]. 메뉴를
+  누르는 것은 아래의 글에 닿지 않고 포커스를 옮기지 않는다(28.13). 메뉴 밖을 누르면 그 누르기가
+  하는 일을 하고 메뉴는 닫힌다.
+- **닫힘.** 친 글자가 아닌 선택의 변화(이동, 누르기, `set_selection`, 다음·이전 진단), 다른
+  종류의 편집(지우기, 붙여넣기, 줄바꿈, 주인의 `edit`, 되돌리기), `set_source`, 포커스 잃음,
+  `Dismiss`가 메뉴를 닫고 `MenuDismissed`를 보낸다(`ux.md` 4.8). 받아들여진 친 글자(`Typing`,
+  `Composition` 요청)는 완성 메뉴를 닫지 않는다: `anchor`는 46.9의 선택 끝처럼 그 편집을 따라
+  옮기고, 편집이 `anchor`를 덮으면 닫는다. 주인은 새 세대의 목록으로 `set_menu`를 다시 부르거나
+  닫는다. 빠른 수정 메뉴는 친 글자에도 닫힌다(그 수정은 앞 판의 것이다) [출발점].
+
+**언제 위젯이 묻는가**(OD-8).
+
+- `CompletionRequested { typed: true }`: 받아들여진 `Typing` 또는 `Composition` 요청이 편집 하나로
+  스칼라 하나를 넣었고 그것이 낱말 글자(46.5: `char::is_alphanumeric` 또는 `_`)나 `.`, `=`, `$`일
+  때. `generation`은 그 편집 뒤의 세대이고 `offset`은 캐럿이다. 빈 선택의 `Tab`(빈칸)은 아니다.
+  위젯은 언어를 모르므로 이 집합은 키트의 것이고, 답할지는 주인이 정한다 [출발점].
+- `CompletionRequested { typed: false }`: `ShowCompletions`(표 2의 키, `perform`).
+- 조합 중인 문자열은 묻지 않는다. 입력기가 소비한 키는 메뉴에도 키 표에도 닿지 않는다(46.10,
+  `ux.md` 4).
+
+**표 1: 메뉴가 보일 때** (`COMPLETION_KEYMAP`, 7줄). 키는 모두 `EDITOR_KEYMAP`에도 있다. 그래서 키
+보호(46.6)가 그대로 지키고, 메뉴가 없으면 그 표대로 동작한다.
+
+| 키 | 동작 | 근거(참고서 §12.6의 줄. 출처 칸의 표시) |
+|---|---|---|
+| `up` | `Previous` | `editor::ContextMenuPrevious`, 문맥 `Editor && (showing_code_actions \|\| showing_completions)` [키맵] |
+| `down` | `Next` | `editor::ContextMenuNext`, 같은 문맥 [키맵] |
+| `pageup` | `First` | `editor::ContextMenuFirst`, 같은 문맥 [키맵] |
+| `pagedown` | `Last` | `editor::ContextMenuLast`, 같은 문맥 [키맵] |
+| `enter` | `Accept` | `editor::ConfirmCompletion`, 문맥 `Editor && showing_completions` [키맵]. 빠른 수정 메뉴의 `enter`는 §13.7의 `editor::ConfirmCodeAction`(문맥 `Editor && showing_code_actions`)과 같다 |
+| `tab` | `Accept` | "제안 받기(그 글은 동작 이름을 적지 않는다)", 문맥 확인하지 못함 [사이트 표기]. 키맵의 `tab` 줄은 `editor::ComposeCompletion`이고 그 일은 확인하지 못했다(§12.5) |
+| `escape` | `Dismiss` | 우리가 정함. §12.6의 "완성 메뉴 닫기"와 §13.5의 메뉴 닫기는 키를 확인하지 못했다(결정 6절) |
+
+**표 2: 글에 포커스가 있을 때, 메뉴와 상관없이** (`LANGUAGE_KEYMAP`, 4줄). `EDITOR_KEYMAP`과
+`FIND_BAR_KEYMAP`과 셸의 고정 키(`ux.md` 7.1)에 없는 키다. `install_text_input_keymap`이 이 키에도
+`HbsEditor` 문맥의 `NoAction`을 더한다(46.6). 그래서 글에 포커스가 있는 동안 앱 바인딩이 가져가지
+못한다.
+
+| 키 | 동작 | 근거 |
+|---|---|---|
+| `ctrl-space` | `ShowCompletions` | §12.6 `editor::ShowCompletions`, 문맥 확인하지 못함 [OS 없음] |
+| `ctrl-.` | `ShowQuickFixes` | §13.7 `editor::ToggleCodeActions`, 문맥 확인하지 못함 [OS 없음] |
+| `f8` | `NextDiagnostic` | 우리가 정함. §13.7의 `editor::GoToDiagnostic`은 키를 확인하지 못했다(결정 6절) |
+| `shift-f8` | `PreviousDiagnostic` | 우리가 정함. §13.7의 `editor::GoToPreviousDiagnostic`도 같다 |
+
+- 근거의 시험 둘이 두 표를 지킨다(46.1의 키 표와 같은 규칙): 제품 상수와 손으로 쓴 사본이 같은가,
+  Zed를 근거로 댄 줄이 참고서 §12.6이나 §13.7의 표에 그 키, 동작, 문맥, 출처 표시로 있는가. 우리가
+  정한 줄은 그 동작의 참고서 줄이 키를 "확인하지 못함"으로 적었는지 본다. 키를 바꾸는 것은 이 문서,
+  상수, 사본을 함께 고치는 계약 변경이다.
+- [OS 없음]과 [사이트 표기]의 키가 Windows 키맵의 키와 같은지는 확인하지 못했다(참고서 §12.1).
+  소유자 화면 확인표에 오른다.
+
+### 28.7 진단 동작
+
+- **"캐럿 아래".** 표시의 범위가 캐럿을 품는다: `range.start <= caret <= range.end`(닫힌 구간,
+  46.9의 "안"과 같다). 빈 표시는 그 자리에 캐럿이 있을 때 아래에 있다. 여럿이면 번호가 가장 작은
+  것이 첫 표시다.
+- `NextDiagnostic`은 캐럿을 캐럿보다 뒤에서 시작하는 첫 표시의 시작으로, 없으면 첫 표시의 시작으로
+  옮긴다(끝에서 돈다). `PreviousDiagnostic`은 캐럿보다 앞에서 시작하는 마지막 표시의 시작으로, 없으면
+  마지막 표시의 시작으로 옮긴다. 시작이 같은 표시는 한 자리다. 표시가 없으면(또는 장식이 없으면)
+  아무 일도 없다. 옮긴 캐럿은 드러나고 선택은 접힌다. 표시의 시작이 캐럿 자리가 아니면 그 앞의
+  가장 가까운 자리로 당긴다(46.7의 `Undo`와 같은 방어). 28.5로 옮긴 위치를 쓴다.
+- `ShowQuickFixes`는 캐럿 아래에서 `has_fix`가 참인 첫 표시로 `QuickFixRequested { generation, mark
+  }`를 보낸다(`mark`는 `Decorations::marks`의 번호). 그런 표시가 없으면 키로는
+  `Rejected(NoFixUnderCaret)`, `perform`으로는 `Err(NoFixUnderCaret)`다(46.9의 "키가 `Rejected`로
+  알리는 그 밖의 거부를 `perform`은 `Err`로 돌려준다").
+- `ShowCompletions`는 `CompletionRequested { generation, offset: 캐럿, typed: false }`를 보낸다.
+- 네 동작은 표 2의 키와 `perform`으로 한다. 팔레트의 명령(`편집기: 완성 보이기` 같은 것)은 조립이
+  `perform`으로 잇는다(`ux.md` 4.8).
+
+### 28.8 거부와 오류의 갈래
+
+| 갈래 | 어디서 | 뜻 |
+|---|---|---|
+| `InvalidSpan { index }` | `Decorations::new` | 28.2의 2 |
+| `InvalidMark { index }` | `Decorations::new` | 28.2의 3 |
+| `TooManySpans` | `Decorations::new` | 28.2의 1과 4 |
+| `TooManyItems`, `EmptyMenu`, `MenuAnchor` | `set_menu` | 28.6 |
+| `NoFixUnderCaret` | `ShowQuickFixes` | 28.7 |
+| `NotInThisStage` | 28.16의 자리 | 단계 표지(계획 G-1). 단계 끝에 남지 않는다 |
+
+46.3의 "`Err`와 `Rejected`"는 그대로다: `Err`를 돌려주는 호출(`set_decorations`, `set_menu`,
+`perform`)은 아무것도 바꾸지 않고 `Rejected`를 보내지 않는다. 늦은 세대의 `set_decorations`와
+`set_menu`는 오류가 아니라 `Ok(false)`다.
+
+### 28.9 옵션
+
+- `set_options(options)`는 `new`에 준 옵션(들여쓰기 폭, 주석 글머리, 줄바꿈이 없는 글의 줄바꿈)을
+  다음 동작부터 바꾼다. 글을 바꾸지 않고, 캐럿, 스크롤, 조합, 친 글자의 묶음(`continues`)을
+  지킨다. 사건이 없다. 원문 뷰는 첫 분석이 오면 그 문서의 들여쓰기 단위로 부른다(`ux.md` 4.8
+  "들여쓰기 폭").
+
+### 28.10 줄 옮기기의 행
+
+- `MoveLines` 요청은 바이트 편집과 함께 `line_move: Some(LineMove { rows, by })`를 싣는다. `rows`는
+  편집하기 전의 닿은 줄(46.5)이고 `by`는 위로 `-1`, 아래로 `+1`이다. 이웃 줄은 반대로 한 줄 간다.
+  다른 요청은 모두 `None`이다(OD-9 a).
+- 주인은 이것으로 줄의 식별을 지키는 호출(계약 13의 줄 옮기기, `Documents::move_lines`)을 할 수
+  있다. 바꿔 넣을 글에서 줄을 읽어 내지 않아도 된다. 같은 줄이 둘 있으면 그 글로는 어느 줄이
+  옮겼는지 모른다(AGENTS 2.1). 주인은 이 필드를 무시하고 바이트 편집을 적용해도 된다. 바이트는
+  같다.
+- 줄 번호가 `u32`에 들지 않는 글(40억 줄 넘음)에서 줄 옮기기는 요청을 만들지 않는다.
+- 꾸러미 S2-CGa 행 1이 본문을 썼다: 요청에 다른 값을 실으면 계약 46의 줄 옮기기 사례(`editor_cases()`)가
+  그 요청과 맞지 않기 때문이다(28.17의 읽기 2).
+
+### 28.11 탭 막대: 이미 고른 탭을 다시 누름
+
+- 고른 탭을 포인터로 다시 누르면 `TabSelected { cause: Pointer, changed: false }`를 보낸다
+  (S1-CG 결정 12절의 1). 셸은 그것으로 그 문서의 뷰에 포커스를 준다(`hbs_shell.md`, 계약 48).
+- 그 밖의 사건은 모두 선택이 바뀐 것이고 `changed: true`다. 키보드, 넘김, `select`는 지금처럼 바뀔
+  때만 보낸다. 다시 누름의 본문은 S2-G1이 쓴다. 그 전에는 다시 누름에 사건이 없다.
+- 이 필드 때문에 고친 1단계의 자리는 계획 G-13이 적은 여섯이다(셸의 두 구조 분해, 키트 시험의
+  구조 리터럴 넷).
+
+### 28.12 보장, 호출자의 의무, 가정하면 안 되는 것
+
+**보장.**
+
+- 위젯은 장식과 메뉴를 스스로 만들지 않고, 받은 세대에만 그린다. 앞 세대의 표시는 낡은 것으로
+  그리거나 그리지 않고, 지금의 진단으로 보이지 않는다(`overview.md` I3).
+- 한 프레임의 장식 일은 그리는 줄에 비례한다(`visited`). 메뉴는 가상 목록이다.
+- 색만으로 구분하지 않는다: 표시는 띠의 아이콘과 낱말, 낡음은 `낡음`, 메뉴의 `note`는 아이콘과 글.
+- 메뉴는 포커스를 가져가지 않는다. 키는 글에 포커스가 있을 때만 메뉴로 간다.
+- `MoveLines` 요청에만 `line_move`가 있다.
+
+**호출자의 의무.**
+
+- `Decorations::new`를 그 장식을 만든 글로, 백그라운드에서 부른다. 그 장식은 그 글을 가진 세대에
+  준다. 세대가 지났으면 다시 만든다(`Ok(false)`).
+- 심각도와 모양, 낱말(`ux.md` 3절의 진단 축과 `풀리지 않음`)을 짝짓는 것, 토큰 부류와 종류를
+  짝짓는 것은 주인의 표다.
+- `CompletionRequested`에 그 세대의 목록이나 닫기로 답하고, `MenuAccepted`는 `edit`로 이룬다.
+  `QuickFixRequested`도 같다. 늦은 목록은 버린다.
+- 46.13의 의무(앱 바인딩을 모두 문맥과 함께 등록하고 키트의 보호를 마지막에 한 번 설치함)는
+  그대로다. 표 2의 넷은 그 보호에 들어 있다.
+
+**호출자가 가정하면 안 되는 것:** 위젯이 메뉴 항목을 거르거나 정렬한다. 표시의 `message`나
+`label`을 뜻으로 검사한다. 장식이 `Reset`이나 상한보다 많은 편집 뒤에도 남는다. `MenuAccepted`가
+글을 바꿨다. `CompletionRequested`가 오면 언제나 답해야 한다(답하지 않으면 메뉴가 없다). 위젯이
+낡음을 판정한다(주인이 `stale`로 주거나 위젯의 편집 뒤일 뿐이다). `TokenKind`가 언어의 부류다.
+
+### 28.13 확인할 것 4와 7 (꾸러미 S2-CGa 행 1의 탐침)
+
+**확인할 것 4: 완성 메뉴를 편집기 요소 안에 둘 수 있는가. 답: 그렇다.** 시험
+`tests/surface/contract28.rs`의 `probe_*` 넷이 편집기 뿌리와 같이 자식을 자르는(`overflow_hidden`)
+상자 안에 편집기를 두고, 그 상자의 자식으로 `deferred(anchored().attach(캐럿, BottomLeft))` 안의
+`uniform_list`를 캐럿 자리(`caret_bounds`)에 붙였다. 키트의 `Menu`가 떠 있는 목록에 쓰는 길이다.
+
+- 목록은 캐럿 줄 바로 아래에 놓이고, 자르는 상자 밖으로 이어지며, 창의 content mask 아래에서
+  그려진다(`deferred`는 부모의 자르기를 따르지 않는다).
+- 아래에 자리가 없으면 캐럿 줄 바로 위로 간다(`attach`의 뒤집기). 창의 오른쪽 끝에서는 창 안으로
+  밀린다(`snap_to_window`).
+- 200개 항목에서 프레임마다 만드는 항목은 보이는 줄과 목록의 재기용 줄뿐이다.
+- 글 위에 놓인 항목을 누르면 그 항목이 받고(`occlude`), 아래 글의 캐럿은 움직이지 않으며, 포커스는
+  편집기 글에 남는다.
+
+그래서 메뉴가 쓰는 키트 파일은 `src/editor/completion.rs`, `src/editor/element.rs`,
+`src/editor/mod.rs`이고, gpui의 `deferred`, `anchored`, `uniform_list`, `canvas`와 키트의
+`StatusLabel`, `Icon`, `UiMetrics`를 읽기만 한다. `src/editor/**` 밖에서 바꿔야 하는 파일은 없다
+(`modal.rs`, `list.rs`, `scrollbar.rs`, `lib.rs` 그대로). 메시지 띠와 아이콘(28.4)도 같다.
+
+**확인할 것 7: `Tree::set_rows`에 50 000행.** 시험 `probe_tree_set_rows_takes_50_000_rows_and_reports_its_time`이
+탐색 화면 모양의 행 50 000개(폴더 50개, 그 아래 폴더 9개씩, 그 아래 파일 110개씩, 경로 모양의
+식별)를 만든 뒤 시계를 켜고 `set_rows` 한 번(모든 행의 검사와 바꾼 행의 버림 포함)을 7번 재서
+표준 오류로 찍는다. 시험은 시간을 판정하지 않는다: 결과가 `Ok`, 보이는 행만 만듦, 마지막 행의
+선택을 본다. 측정값은 꾸러미 S2-CGa의 보고(행 1)에 있고, 주도 세션이 그것으로 OD-46을 정한다
+(S2-CG 결정 2절). 시험 플랫폼의 값이고 Windows 창의 값이 아니다.
+
+### 28.14 fixture, 시험 대상, 사례 목록, 견본
+
+**fixture**(`src/fixtures/completion.rs`, 행 1이 썼다. 46.21의 규칙 그대로).
+
+| 값 | 담은 것 |
+|---|---|
+| `expected_completion_keymap()` | 표 1을 줄마다 근거(`SiteEvidence`: 참고서의 표, 동작, 문맥, 출처 표시, 또는 우리가 정함과 그 동작의 참고서 줄)와 함께 |
+| `expected_language_keymap()` | 표 2를 같은 꼴로 |
+| `expected_contract28_strings()` | `더 있음`, `낡음`, `외 {n}줄`의 예, `NotInThisStage`의 글, 상한 넷 |
+
+**시험 대상**(`tests/hbs_ui.rs`의 모듈).
+
+| 모듈 | 내용 | 쓰는 쪽 |
+|---|---|---|
+| `surface/contract28.rs` | 동작하는 것: 값 타입, `Decorations::new`(검사마다, 줄 조각, 차례, 상한, `Send`), 줄 옮기기의 행, 표 2의 키 보호, 28.13의 탐침 | 계약 28 |
+| `fixture/contract28.rs` | 두 키 표의 사본 시험과 근거 시험, 문구와 상한의 사본 시험, `낡음`이 `ux.md` 3절의 신선도 낱말인가, 메뉴 키는 모두 편집기 표의 키, 표 2의 키는 편집기·찾기 막대·셸 표에 없음 | 계약 28 |
+| `decorations`, `completion` | S2-G1의 동작 시험(아래 사례 목록). 그 전에는 28.16의 자리를 보는 시험 | S2-G1 |
+| `tabs` | 다시 누름의 시험을 더한다 | S2-G1 |
+
+**사례 목록.** S2-G1이 시험으로 쓴다(계획 G-15: 바이트는 S2-G1이 쓴다).
+
+- 장식: 보이는 영역 위의 토큰 범위와 표시(`frame().tokens`의 토큰, `marks`의 모양), 품은 표시와
+  겹친 표시, 보이는 영역 위에서 시작해 그것보다 긴 표시, 여러 줄의 표시, 빈 표시, 50 000개의
+  범위에서 `visited`가 그린 줄의 상수 배 안, 늦은 세대의 `set_decorations`(`Ok(false)`, 그대로),
+  삽입이 범위의 앞, 안, 뒤에 있을 때의 옮김, `Replaced` 뒤의 옮김, `Reset` 뒤와 편집 상한을 넘은
+  뒤의 버림(`present` 거짓, 색 없음), 주어진 낡음과 편집 뒤의 낡음(밑줄 토큰, 띠의 `낡음`),
+  메시지 띠(캐럿 아래의 첫 표시, `label`, 줄이 `MARK_MESSAGE_LINES_MAX`보다 많은 메시지와 `외
+  {n}줄`, 캐럿 아래에 표시가 없으면 띠 없음), 보이는 영역이 0인 프레임(28.4).
+- 옵션: `set_options` 뒤에 들여쓰기 폭과 주석 글머리가 바뀌고 캐럿, 스크롤, 조합, 친 글자의
+  묶음이 그대로다.
+- 메뉴: 키의 차례와 기대하는 활성 번호와 사건(`Next`와 `Previous`의 돎, `First`, `Last`,
+  `Accept`의 `MenuAccepted`와 닫힘, `Dismiss`의 `MenuDismissed`), 메뉴가 없을 때 같은 키가 편집기
+  표대로 동작함, 조합 중에 메뉴 키가 동작하지 않음, 창 가장자리의 자리(아래, 위, 오른쪽 끝),
+  `left_out`의 `더 있음` 줄(고를 수 없음), `TooManyItems`, `EmptyMenu`, `MenuAnchor`, 늦은 세대,
+  `note`의 아이콘, `help`가 있을 때와 없을 때, 친 글자의 `CompletionRequested { typed: true }`(트리거
+  집합의 글자마다와 그 밖의 글자), `ShowCompletions`의 `typed: false`, 28.6의 닫힘마다
+  `MenuDismissed`, 친 글자에 남는 완성 메뉴와 닫히는 빠른 수정 메뉴, 항목 누르기와 두 번 누르기.
+- 진단 동작: 다음과 이전과 끝에서 돎, 시작이 같은 표시, 표시 없음, `ShowQuickFixes`의 첫 수정
+  가능한 표시와 `NoFixUnderCaret`(키는 `Rejected`, `perform`은 `Err`).
+- 탭 막대: 고른 탭의 다시 누름이 `changed: false`, 다른 탭의 누름과 키와 넘김과 `select`는
+  `changed: true`.
+
+**견본.** 계약 28의 쪽 둘이 46.21의 여섯 뒤에 있다: `장식`(`examples/gallery/decorations.rs`.
+네 모양의 표시를 단 색칠한 글과 낡음 켜고 끄기)과 `완성 메뉴`(`completion.rs`. 지어낸 항목의
+메뉴). 행 0이 자리를 만들었고 본문은 S2-G1이 쓴다. `main.rs`의 시험이 모든 쪽을 글꼴 셋과 두
+테마에서 그린다.
+
+### 28.15 Zed의 본보기와 차이
+
+- **따르는 것.** 메뉴 안의 이동과 받기의 키(참고서 §12.6의 [키맵] 다섯 줄), `tab`으로 받기(§12.5의
+  글), 완성과 코드 동작을 부르는 키(§12.6, §13.7. [OS 없음]), 밑줄로 보이는 진단(§13.2), 옆의
+  설명(§12.4), 진단 사이를 오가는 동작(§13.3).
+- **다르게 하는 것.** 캐럿 아래 진단의 메시지는 포인터 툴팁이 아니라 위젯 아래의 띠에 글로
+  보인다(키보드로 닿고 색만이 신호가 아니다. OD-6. Zed는 포인터의 툴팁과 키의 떠 있는 창,
+  §13.3). 메뉴의 `pageup`과 `pagedown`은 Zed의 키맵처럼 처음과 끝 항목으로 간다. 줄 끝의 진단
+  글(§13.4, Zed에서도 기본으로 꺼짐)과 스크롤바의 진단 표시(§13.2)는 없다. 코드 동작은 진단의
+  빠른 수정만이다(§13.5의 리팩터링과 작업은 없다). 편집 예측(§12.2, §12.5)은 없다.
+- **우리가 정한 것.** 키 셋(`escape`, `f8`, `shift-f8`), 트리거 집합, 메뉴의 돎, 띠의 배치,
+  아이콘, 낡은 표시, 편집 뒤의 옮김과 버림, 빠른 수정 메뉴가 친 글자에 닫힘. 모두 [출발점]이고
+  `ux.md` 4.8과 소유자 화면 확인표 1차에 있다. 그 차이는 `ux.md` 4.1이 적는다(28.17의 요청 3).
+
+### 28.16 이 단계의 자리와 S2-G1의 몫
+
+행 1의 자리는 계획 G-1의 단계 표지(`NotInThisStage`, 글 `이 단계에 없음`)다. S2-G1이 본문을 쓰고
+`EditorError::NotInThisStage`를 지운다.
+
+| 표면 | 행 1의 본문 | S2-G1 |
+|---|---|---|
+| `Decorations::new`와 접근자, 상수, 값 타입, 두 키 표, 문구 | 동작한다 | - |
+| `EditRequest::line_move` | 동작한다(28.10) | - |
+| 표 2의 키 보호(`install_text_input_keymap`) | 동작한다 | - |
+| `set_decorations`, `set_menu` | `Err(NotInThisStage)` | 28.2~28.6 |
+| `set_options` | 옵션을 바꾸지 않고 `Rejected(NotInThisStage)`를 보낸다 | 28.9 |
+| `perform`과 표 2의 키로 하는 네 동작 | `perform`은 `Err(NotInThisStage)`, 키는 `Rejected(NotInThisStage)` | 28.6, 28.7 |
+| `menu()` | 언제나 `None`(메뉴를 받을 길이 아직 없다) | 받은 메뉴 |
+| `EditorFrame`의 새 필드 | 기본값(장식 없음, 메뉴 없음, 띠 없음) | 28.3, 28.4 |
+| 친 글자의 `CompletionRequested`, 메뉴 키, 다시 누름의 `changed: false` | 보내지 않는다 | 28.6, 28.11 |
+| 견본의 쪽 둘 | 행 0의 자리 | 28.14 |
+
+### 28.17 계획의 글자보다 더 정한 것과 주도 세션에 묻는 것
+
+**계획의 글자와 다른 곳**(행 1이 정했다).
+
+1. `MenuAction`의 `PageDown`, `PageUp`은 `Last`, `First`다. 참고서 §12.6이 `pageup`과 `pagedown`을
+   `editor::ContextMenuFirst`, `editor::ContextMenuLast`에 묶는다. 한 쪽 넘김을 근거로 댈 줄이 없다.
+2. 표시의 오류를 토큰 범위와 나누었다: `InvalidMark { index }`. 계획은 `InvalidSpan { index }` 하나라
+   번호가 어느 목록의 것인지 알 수 없었다.
+3. 줄 조각의 수도 `DECORATION_SPANS_MAX`로 묶는다(`TooManySpans`). 표시마다 문서의 모든 줄에 걸칠
+   수 있어 조각의 수는 표시의 수로 묶이지 않는다.
+4. 오류 갈래 둘을 더했다: `EmptyMenu`(항목 없는 메뉴), `NoFixUnderCaret`(계획의 "이유와 함께
+   `Rejected`"의 이유).
+5. `LANGUAGE_KEYMAP`: 네 동작의 키를 둘 상수가 계획에 없었다. `EDITOR_KEYMAP`(56줄)에 더하면 계약
+   46의 사본 시험과 46.6의 표가 바뀌므로 표를 따로 두었다.
+6. `Decorations`의 접근자 넷(`tokens`, `marks`, `segments`, `stale`)과 `MarkSegment`: 계약 시험이
+   줄 조각을 보려면 필요하다. `TokenKind::ALL`, `MarkStyle::ALL`.
+7. 프레임 타입의 모양: `EditorMarkFrame::bounds`, `MarkMessageFrame::mark`, `EditorMenuFrame::purpose`,
+   `EditorMenuRowFrame`(번호, 경계, `note`).
+8. 고정 문구 셋(`MENU_LEFT_OUT`, `MARK_STALE_LABEL`, `mark_more_lines_text`)을 상수로 두고 사본
+   시험에 넣었다.
+
+**읽기**(주도 세션이 받아들이거나 고친다).
+
+1. 트리거 집합의 "이름 글자"를 키트의 낱말 글자(46.5)로 읽었다. 위젯은 언어를 모른다.
+2. 줄 옮기기의 행은 행 1이 본문까지 썼다. 계약 46의 `editor_cases()`는 요청 전체를 견주는데 wave
+   꾸러미는 fixture를 고칠 수 없어서, 행이 `None`인 자리로 두면 S2-G1이 그 사례를 깨지 않고는
+   채울 수 없었다. 그래서 fixture의 줄 옮기기 사례 열여섯 가운데 요청이 있는 열둘에 행을 적었다
+   (`mv`). 계획 G-13은 그 사례 줄을 적지 않았다.
+3. 견본 `examples/gallery/editor.rs`의 사건 `match`에 새 사건 넷의 갈래를 더했다. 그 쪽은 메뉴와
+   장식이 없다. 계획 G-13이 적지 않은 자리다.
+4. 보이는 영역이 0인 프레임의 기록(결정 5절의 둘째)은 28.4의 문장으로 정했다.
+
+**주도 세션에 묻는 것.**
+
+1. **구문 색의 값.** `ux.md` 9절의 값 표에 여섯 `syntax` 값이 없고 참고서 §2.2에도 없다(`ux.md`
+   10). `theme.rs`의 시험이 그 표의 모든 행과 `Token`의 수를 견주므로 키트의 토큰 여섯과 표의 행은
+   같은 커밋에 들어와야 한다. 행 1은 `ux.md`를 고칠 수 없어 `Token`을 넓히지 않았다. 값(참고서
+   §2.2에 먼저)과, `ux.md` 9절과 `theme.rs`를 한 커밋에서 고칠 꾸러미가 필요하다. 그 전에는
+   S2-G1이 토큰 색을 칠할 수 없다.
+2. **아이콘과 낱말의 기록.** 28.4의 아이콘(낡음 `Icon::Refresh`, `Hint` `Icon::Info`)을 `ux.md`
+   3절에 적는 일.
+3. **`ux.md`의 차이 표.** 28.15의 다르게 하는 것과 28.6의 [출발점]을 `ux.md` 4.1과 4.8에 적는 일.

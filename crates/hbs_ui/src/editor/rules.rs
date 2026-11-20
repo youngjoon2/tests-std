@@ -5,7 +5,7 @@ use super::text::{
     self, NewText, first_offset, is_caret_place, line_break_at, next_place, previous_place,
     row_end, row_ending, row_of, row_start, row_text,
 };
-use super::{EditKind, EditorError, EditorOptions, EditorSource, Selection, TextEdit};
+use super::{EditKind, EditorError, EditorOptions, EditorSource, LineMove, Selection, TextEdit};
 use gpui::SharedString;
 use std::ops::Range;
 
@@ -18,6 +18,9 @@ pub(super) struct Plan {
     /// A deletion of one scalar by `DeleteBackward` (`Some(true)`) or `DeleteForward`
     /// (`Some(false)`), the only deletions a typing run joins (46.7 `continues`).
     pub one_scalar: Option<bool>,
+    /// The rows a `MoveLines` plan moves and the direction (contract 28, `hbs_ui.md` 28.10);
+    /// `None` for every other plan.
+    pub line_move: Option<LineMove>,
 }
 
 fn edit(range: Range<usize>, text: impl Into<SharedString>) -> TextEdit {
@@ -49,6 +52,7 @@ fn plan(
         kind,
         selection_after,
         one_scalar: None,
+        line_move: None,
     })
 }
 
@@ -448,7 +452,15 @@ pub(super) fn move_lines(
         anchor: map(selection.anchor),
         head: map(selection.head),
     };
-    plan(source, vec![edit(range, text)], EditKind::MoveLines, after)
+    // The moved block names its rows before the edit, so that a host can move the lines with
+    // their identities instead of reading rows out of the replacement (contract 28).
+    let line_move = LineMove {
+        rows: u32::try_from(first).ok()?..u32::try_from(last + 1).ok()?,
+        by: if up { -1 } else { 1 },
+    };
+    let mut moved = plan(source, vec![edit(range, text)], EditKind::MoveLines, after)?;
+    moved.line_move = Some(line_move);
+    Some(moved)
 }
 
 /// `DuplicateLinesUp`, `DuplicateLinesDown`: a copy of the touched rows above or below them;

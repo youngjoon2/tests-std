@@ -6,7 +6,7 @@
 //! is synchronous: it runs inside the shell's update and gets what it may need from the
 //! shell as a [`CommandContext`].
 
-use crate::TabId;
+use crate::{FinderId, TabId};
 use gpui::{App, SharedString, Window};
 use std::{fmt, rc::Rc};
 
@@ -26,6 +26,9 @@ pub const SHELL_COMMANDS: [(&str, &str, &str); 4] = [
     (COMMAND_TAB_NEXT, "탭: 다음 탭", "Ctrl+PageDown"),
     (COMMAND_TAB_PREVIOUS, "탭: 이전 탭", "Ctrl+PageUp"),
 ];
+/// The id of the registrant's command that `ctrl-,` runs: `설정: 설정 열기`, registered by the
+/// assembly (contract 48). The shell owns the key, not the screen.
+pub const SETTINGS_OPEN: &str = "shell.settings.open";
 /// The reason of the save and close commands while no document tab is active.
 pub const UNAVAILABLE_NO_DOCUMENT_TAB: &str = "열린 문서 탭 없음";
 /// The reason of the next and previous commands while the strip has fewer than two entries.
@@ -142,25 +145,35 @@ impl Command {
     }
 }
 
-/// A command or palette request the shell refused.
+/// A command, palette or overlay request the shell refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ShellError {
-    /// The unsaved-changes confirmation is shown; it is answered first.
+    /// Another overlay is shown (in stage 1: the unsaved-changes confirmation); it is closed
+    /// or answered first (`hbs_shell.md` 46.6, 48.3).
     OverlayOpen,
     /// No command has this id.
     UnknownCommand(SharedString),
     /// The command's check answered `Unavailable(reason)`; nothing ran.
     Unavailable { id: SharedString, reason: OneLine },
+    /// A close of the window is pending after `모두 저장`; it ends first (contract 48).
+    ClosePending,
+    /// No finder with this id is shown (contract 48).
+    FinderNotShown(FinderId),
+    /// The stage marker of contract 48 (S2-CG plan G-1): the body comes with package S2-G4.
+    NotInThisStage,
 }
 
 impl fmt::Display for ShellError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::OverlayOpen => f.write_str("닫기 확인이 떠 있습니다"),
+            Self::OverlayOpen => f.write_str("다른 겹침 층이 떠 있습니다"),
             Self::UnknownCommand(id) => write!(f, "등록되지 않은 명령: {id}"),
             Self::Unavailable { id, reason } => {
                 write!(f, "{id}: 쓸 수 없음({})", reason.as_str())
             }
+            Self::ClosePending => f.write_str("창 닫기가 저장을 기다리는 중입니다"),
+            Self::FinderNotShown(id) => write!(f, "떠 있지 않은 찾기: {id}"),
+            Self::NotInThisStage => f.write_str("이 단계에 없음"),
         }
     }
 }

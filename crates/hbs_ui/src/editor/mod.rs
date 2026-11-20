@@ -7,7 +7,11 @@
 //!
 //! Files: `text` reads the source by rows, caret places and words; `rules` turns the editing
 //! rules into byte edits; `layout` is the display text of one row; `element` draws and records
-//! the frame; `input` is the input handler on the kit's one input core.
+//! the frame; `input` is the input handler on the kit's one input core. Contract 28 (stage 2)
+//! adds `decorations`, the owner's token spans and marks over byte ranges, and `completion`,
+//! the menu of completion and quick-fix items at a caret place (`hbs_ui.md` 28).
+mod completion;
+mod decorations;
 mod element;
 mod input;
 mod layout;
@@ -31,6 +35,15 @@ use gpui::{
 use layout::RowLayout;
 use rules::Plan;
 use std::{fmt, ops::Range, rc::Rc};
+
+pub use completion::{
+    COMPLETION_KEYMAP, EditorMenu, LANGUAGE_KEYMAP, MARK_STALE_LABEL, MENU_ITEMS_MAX,
+    MENU_LEFT_OUT, MenuAction, MenuItem, MenuPurpose, mark_more_lines_text,
+};
+pub use decorations::{
+    DECORATION_PENDING_EDITS_MAX, DECORATION_SPANS_MAX, Decorations, MARK_MESSAGE_LINES_MAX, Mark,
+    MarkSegment, MarkStyle, TokenKind, TokenSpan,
+};
 
 /// The key context of the text element, set beside [`crate::TEXT_INPUT_CONTEXT`].
 pub const EDITOR_CONTEXT: &str = "HbsEditor";
@@ -176,6 +189,16 @@ pub enum EditKind {
     Program,
 }
 
+/// The rows a `MoveLines` request moves (contract 28, `hbs_ui.md` 28.10): `rows` are the
+/// touched rows before the edit, `by` is `-1` up or `+1` down. The neighbour row moves the
+/// other way. A host can make the move with a call that keeps line identities instead of
+/// reading rows out of the replacement text, where equal lines would be ambiguous.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LineMove {
+    pub rows: Range<u32>,
+    pub by: i32,
+}
+
 /// A change the widget asks its host to make.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EditRequest {
@@ -186,6 +209,9 @@ pub struct EditRequest {
     pub continues: bool,
     /// The selection the widget takes afterwards, in the text after the edits.
     pub selection_after: Selection,
+    /// `Some` exactly for [`EditKind::MoveLines`] (contract 28). A host may ignore it and
+    /// apply `edits`: the bytes are the same.
+    pub line_move: Option<LineMove>,
 }
 
 /// A step through the host's history.
@@ -334,6 +360,16 @@ pub enum EditorAction {
     ReplaceAll,
     FocusText,
     CloseFind,
+    /// Contract 28: asks the owner for completions at the caret (`CompletionRequested` with
+    /// `typed: false`).
+    ShowCompletions,
+    /// Contract 28: asks the owner for the quick fixes of the first mark under the caret that
+    /// has one (`QuickFixRequested`).
+    ShowQuickFixes,
+    /// Contract 28: the caret to the start of the next mark, wrapping at the end.
+    NextDiagnostic,
+    /// Contract 28: the caret to the start of the previous mark, wrapping at the start.
+    PreviousDiagnostic,
 }
 
 /// The two fields of the find bar.
@@ -516,6 +552,27 @@ pub enum EditorError {
     TooManyMatches,
     /// The selection holds U+0000, which the Windows clipboard cannot carry.
     ClipboardNul,
+    /// Contract 28: the token span `index` given to [`Decorations::new`] is empty (a reversed
+    /// range included), leaves the text, does not lie on scalar boundaries, or starts before
+    /// the end of the span before it.
+    InvalidSpan { index: usize },
+    /// Contract 28: the mark `index` given to [`Decorations::new`] is reversed, leaves the
+    /// text, does not lie on scalar boundaries, or starts before the start of the mark before
+    /// it.
+    InvalidMark { index: usize },
+    /// Contract 28: more than [`DECORATION_SPANS_MAX`] token spans, marks, or row segments of
+    /// the marks.
+    TooManySpans,
+    /// Contract 28: a menu holds more than [`MENU_ITEMS_MAX`] items.
+    TooManyItems,
+    /// Contract 28: a menu holds no item.
+    EmptyMenu,
+    /// Contract 28: the anchor of a menu is not a caret place of the text.
+    MenuAnchor,
+    /// Contract 28: `ShowQuickFixes` found no mark with a fix under the caret.
+    NoFixUnderCaret,
+    /// A function of contract 28 whose body package S2-G1 writes (the stage stub, plan G-1).
+    NotInThisStage,
 }
 
 impl fmt::Display for EditorError {
@@ -535,6 +592,20 @@ impl fmt::Display for EditorError {
             Self::SourceChanged => f.write_str("글이 바뀌어 조합 중인 글자를 버렸습니다"),
             Self::TooManyMatches => write!(f, "일치 범위가 {FIND_MATCHES_MAX}개를 넘습니다"),
             Self::ClipboardNul => f.write_str("U+0000이 든 글은 클립보드에 넣을 수 없습니다"),
+            Self::InvalidSpan { index } => write!(
+                f,
+                "토큰 범위 {index}: 비었거나 글 밖에 있거나 문자를 나누거나 앞 범위와 겹칩니다"
+            ),
+            Self::InvalidMark { index } => write!(
+                f,
+                "표시 {index}: 뒤집혔거나 글 밖에 있거나 문자를 나누거나 차례대로 있지 않습니다"
+            ),
+            Self::TooManySpans => write!(f, "장식이 {DECORATION_SPANS_MAX}개를 넘습니다"),
+            Self::TooManyItems => write!(f, "메뉴 항목이 {MENU_ITEMS_MAX}개를 넘습니다"),
+            Self::EmptyMenu => f.write_str("메뉴에 항목이 없습니다"),
+            Self::MenuAnchor => f.write_str("메뉴의 자리가 글의 캐럿 자리가 아닙니다"),
+            Self::NoFixUnderCaret => f.write_str("캐럿 아래에 고칠 수 있는 진단이 없습니다"),
+            Self::NotInThisStage => f.write_str("이 단계에 없음"),
         }
     }
 }
@@ -550,6 +621,29 @@ pub enum EditorEvent {
     ReplaceRequested(ReplaceRequest),
     Rejected(EditorError),
     RenderFailed(SharedString),
+    /// Contract 28: the owner may answer with a completion menu for `generation` at
+    /// `offset`. `typed`: an accepted typing request inserted one scalar of the trigger set;
+    /// `false` for `ShowCompletions`.
+    CompletionRequested {
+        generation: u64,
+        offset: usize,
+        typed: bool,
+    },
+    /// Contract 28: the owner may answer with the quick-fix menu of the mark `mark` (an index
+    /// into [`Decorations::marks`]).
+    QuickFixRequested {
+        generation: u64,
+        mark: usize,
+    },
+    /// Contract 28: the item `index` of the menu was accepted and the menu closed. The text
+    /// is unchanged; the owner makes the edit with [`DocumentEditor::edit`].
+    MenuAccepted {
+        generation: u64,
+        purpose: MenuPurpose,
+        index: usize,
+    },
+    /// Contract 28: the menu closed without a choice.
+    MenuDismissed,
 }
 
 /// One painted row.
@@ -568,6 +662,68 @@ pub struct EditorMatchFrame {
     pub range: Range<usize>,
     pub bounds: Bounds<Pixels>,
     pub active: bool,
+}
+
+/// Contract 28: one painted row segment of a mark.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EditorMarkFrame {
+    /// The mark's index in [`Decorations::marks`].
+    pub mark: usize,
+    /// The segment's bytes in the source the widget holds.
+    pub range: Range<usize>,
+    /// The underline.
+    pub bounds: Bounds<Pixels>,
+    pub style: MarkStyle,
+    /// Drawn stale: given stale, or after an edit since the owner's last set.
+    pub stale: bool,
+}
+
+/// Contract 28: the decorations of one frame. `visited`: the token spans and mark segments the
+/// frame looked at; it follows the painted rows, not the document (PF-2).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DecorationsFrame {
+    /// The widget holds decorations for its source: `false` before the first set, after
+    /// `set_source(Reset)` and above [`DECORATION_PENDING_EDITS_MAX`] edits.
+    pub present: bool,
+    pub stale: bool,
+    pub visited: usize,
+}
+
+/// Contract 28: one painted row of the menu.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EditorMenuRowFrame {
+    /// The item's index in [`EditorMenu::items`].
+    pub index: usize,
+    pub bounds: Bounds<Pixels>,
+    /// The row shows the item's note with the warning icon.
+    pub note: bool,
+}
+
+/// Contract 28: the menu of one frame.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EditorMenuFrame {
+    pub purpose: MenuPurpose,
+    pub bounds: Bounds<Pixels>,
+    /// The painted rows only: the list is virtualized.
+    pub rows: Vec<EditorMenuRowFrame>,
+    pub active: Option<usize>,
+    /// The help text beside the list, when the active item has one.
+    pub help: Option<Bounds<Pixels>>,
+    pub left_out: usize,
+}
+
+/// Contract 28: the strip under the text that shows the mark under the caret.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MarkMessageFrame {
+    pub bounds: Bounds<Pixels>,
+    /// The mark's index in [`Decorations::marks`].
+    pub mark: usize,
+    pub label: SharedString,
+    /// The message lines shown (at most [`MARK_MESSAGE_LINES_MAX`]) and the lines it has.
+    pub lines_shown: usize,
+    pub lines_total: usize,
+    /// The strip shows [`MARK_STALE_LABEL`] before the label.
+    pub stale: bool,
 }
 
 /// Geometry the widget submitted in its last paint, not a screenshot.
@@ -592,6 +748,17 @@ pub struct EditorFrame {
     /// The matches painted in this frame, not all matches.
     pub matches: Vec<EditorMatchFrame>,
     pub focused: bool,
+    /// Contract 28: the token spans painted in this frame, with the theme token each was
+    /// painted in (the painted rows only).
+    pub tokens: Vec<(Range<usize>, Token)>,
+    /// Contract 28: one entry per painted mark segment.
+    pub marks: Vec<EditorMarkFrame>,
+    /// Contract 28: what the frame knew of the decorations.
+    pub decorations: DecorationsFrame,
+    /// Contract 28: the menu, when one is shown.
+    pub menu: Option<EditorMenuFrame>,
+    /// Contract 28: the strip of the mark under the caret, when there is one.
+    pub mark_message: Option<MarkMessageFrame>,
 }
 
 /// The document editor: a gutter, the text and a find-and-replace bar.
@@ -621,6 +788,8 @@ pub struct DocumentEditor {
     view: View,
     frame: EditorFrame,
     paint_error: Option<SharedString>,
+    /// Contract 28: the menu the owner shows (`set_menu`).
+    menu: Option<EditorMenu>,
     _query: Subscription,
 }
 
@@ -877,6 +1046,7 @@ impl DocumentEditor {
             view: View::default(),
             frame: EditorFrame::default(),
             paint_error: None,
+            menu: None,
             _query: query,
         }
     }
@@ -1083,6 +1253,7 @@ impl DocumentEditor {
                 kind,
                 selection_after,
                 one_scalar: None,
+                line_move: None,
             },
             window,
             cx,
@@ -1146,6 +1317,41 @@ impl DocumentEditor {
         cx.notify();
         Ok(true)
     }
+    /// Contract 28 (`hbs_ui.md` 28.9): replaces the options given to `new` from the next
+    /// action on; changes no text and keeps the caret, the scroll, the composition and the
+    /// typing run. The stage stub of S2-CGa: it keeps the old options and emits
+    /// `Rejected(NotInThisStage)`; package S2-G1 writes the body.
+    pub fn set_options(&mut self, _options: EditorOptions, cx: &mut Context<Self>) {
+        cx.emit(EditorEvent::Rejected(EditorError::NotInThisStage));
+    }
+    /// Contract 28 (`hbs_ui.md` 28.1 to 28.5): the decorations to draw for `generation`.
+    /// `Ok(true)`: taken; `Ok(false)`: another generation, nothing changes. The stage stub of
+    /// S2-CGa: `Err(NotInThisStage)`; package S2-G1 writes the body.
+    pub fn set_decorations(
+        &mut self,
+        _generation: u64,
+        _decorations: Decorations,
+        _cx: &mut Context<Self>,
+    ) -> Result<bool, EditorError> {
+        Err(EditorError::NotInThisStage)
+    }
+    /// Contract 28 (`hbs_ui.md` 28.6): shows `menu` for `generation` at its anchor, or closes
+    /// the menu with `None`. `Ok(false)`: another generation, nothing changes;
+    /// `Err(TooManyItems)`, `Err(EmptyMenu)`, `Err(MenuAnchor)`: refused. The stage stub of
+    /// S2-CGa: `Err(NotInThisStage)`; package S2-G1 writes the body.
+    pub fn set_menu(
+        &mut self,
+        _generation: u64,
+        _menu: Option<EditorMenu>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Result<bool, EditorError> {
+        Err(EditorError::NotInThisStage)
+    }
+    /// Contract 28: the menu shown, as the owner gave it.
+    pub fn menu(&self) -> Option<&EditorMenu> {
+        self.menu.as_ref()
+    }
 
     fn set_selection_internal(&mut self, selection: Selection, cx: &mut Context<Self>) {
         if self.selection != selection {
@@ -1172,6 +1378,7 @@ impl DocumentEditor {
             kind: plan.kind,
             continues,
             selection_after: plan.selection_after,
+            line_move: plan.line_move,
         };
         let host = self.host.clone();
         match host.edit(&request, window, cx) {
@@ -1346,6 +1553,10 @@ impl DocumentEditor {
                     window.focus(&self.focus, cx);
                     cx.emit(EditorEvent::FindClosed);
                 }
+            }
+            // Contract 28: the stage stubs of S2-CGa; package S2-G1 writes the bodies.
+            A::ShowCompletions | A::ShowQuickFixes | A::NextDiagnostic | A::PreviousDiagnostic => {
+                return Err(EditorError::NotInThisStage);
             }
         }
         cx.notify();
@@ -1685,6 +1896,7 @@ impl DocumentEditor {
                 kind,
                 selection_after,
                 one_scalar: None,
+                line_move: None,
             },
             window,
             cx,
@@ -1702,7 +1914,8 @@ impl DocumentEditor {
         Some(action)
     }
 
-    /// Keys of key table 1 while the text has focus (46.6, 46.10).
+    /// Keys of key table 1 and of the language keys while the text has focus (46.6, 46.10,
+    /// 28.6).
     fn text_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
         if self.composition.is_some() || self.pending.is_some() {
@@ -1716,6 +1929,7 @@ impl DocumentEditor {
         }
         let Some(&(_, action)) = EDITOR_KEYMAP
             .iter()
+            .chain(LANGUAGE_KEYMAP.iter())
             .find(|(key, _)| keystroke_is(key, keystroke))
         else {
             return;

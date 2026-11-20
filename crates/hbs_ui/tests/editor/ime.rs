@@ -271,6 +271,7 @@ fn a_composition_is_handed_over_between_the_editor_and_the_query_field(cx: &mut 
                 kind: EditKind::Composition,
                 continues: false,
                 selection_after: Selection::caret(5),
+                line_move: None,
             },
             applied: true,
         }]

@@ -3,6 +3,10 @@
 //! The box is shown the way a host shows it: inside the overlay layer, as the last child of
 //! a `relative` root, with a focusable element before and after it, so a key that left the
 //! box would move focus to one of them through the harness root's focus scope.
+//
+// The windowless test pattern follows https://github.com/zed-industries/zed,
+// e8bc16acee5ae1937600d571d441c4b5d7b0d288, crates/gpui/src/{app/test_context.rs,window.rs}
+// (Apache-2.0), as `../support/mod.rs` does. See ../../NOTICE.md.
 
 use crate::support::{Harness, Recorder, WINDOW};
 use gpui::{

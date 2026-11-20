@@ -13,6 +13,10 @@ fixtures = []
 [dependencies]
 gpui.workspace = true
 hbs_ui = { path = "../hbs_ui" }
+# The text form of the version-1 layout state (contract 48, S2-CG plan 6.3 item 11): typed
+# structs decoded with `deny_unknown_fields`, which needs the derive macros.
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

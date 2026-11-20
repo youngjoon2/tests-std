@@ -647,7 +647,7 @@ fn every_row_of_the_key_table_does_its_action(cx: &mut TestAppContext) {
     let shell = h.shell.clone();
     let events = h.record::<Shell, TabEvent>(&shell);
     let rows = expected_keymap();
-    assert_eq!(rows.len(), 10);
+    assert_eq!(rows.len(), 12);
     for (index, (key, action, _)) in rows.into_iter().enumerate() {
         // Each row starts with b active and focused.
         h.update(|shell, window, cx| shell.activate_tab(&b.id, window, cx))
@@ -717,6 +717,14 @@ fn every_row_of_the_key_table_does_its_action(cx: &mut TestAppContext) {
                     [TabEvent::Activated { id: a.id.clone() }],
                     "{key}"
                 );
+            }
+            // Contract 48: the key runs the registrant's command of its id; none is registered
+            // here, so it is taken and nothing happens (the runs are in `surface::contract48`).
+            ShellAction::ToggleFileFinder | ShellAction::OpenSettings => {
+                assert!(!h.key(key), "{key}");
+                assert_eq!(events.take(), [], "{key}");
+                assert_eq!(overlay(&mut h), None, "{key}");
+                assert!(h.is_focused(&b.focus), "{key}");
             }
         }
     }
