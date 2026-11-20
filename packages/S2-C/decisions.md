@@ -174,3 +174,41 @@ The fix commit `cc8363d` was read by the lead (no re-review): F1 two process tes
 - a target that is gone at the compare step counts as changed on disk and is not created again (19.7 item 16): the bytes `fmt` would write come from a file the user deleted.
 - Input to the S2-N16a and S2-N16b briefs: adding `check`, `plan` (and the wider `run`) changes the no-command text and its tests again.
 - Input to the later save unification (section 21): both saves now begin with a compare step; they differ in the reference (bytes read here; the editor's last read or written bytes or a seen version) and in a missing target (not written here; written by the editor).
+
+## 23. S2-C2 report requests (2026-11-21)
+
+S2-C2 closed its seven rows at `55512b0`. The row closers could not write `report.md`; the lead assembled it from their final messages (row g's request 5): row g and the whole-package acceptance first, rows d1 to f as an appendix. The intake core gate (main's copy) passed. A trial merge with main `2aa0684` was clean (`hbs_cli/src/text.rs` and `hbs_plan/tests/cases/mod.rs` auto-merged, e2's request 7); the merged tree is branch `pkg/S2-C2m` in `n2` (section 24). The row requests are judged here; the separate review is section 24.
+
+Accepted as written (the separate review checks them): d1 8 (`hbs_bench.md` 29, `hbs_files.md` 28), d1 1 second half (`desk3`'s `can1` and `bus` wiring), d2 1 (spellings, the `pair` rule, the twin forms, the OD-33 reading, row 21 of 22), e1 1 (`hbs_sim.md` 16 items 21 to 34, `hbs_bench.md` 5.4), e1 3 (the "not known" rule binds model conditions only), f 7 (`hbs_catalog.md` 23.12, `hbs_files.md` 29.6), g 4 (`demo-pack.md` 11: the pair `running`, no `parts_demo()`, the fixture names), g 6 (the scenario texts in `hbs_record.md` 16).
+
+Decided:
+
+1. **Bundle B `data` without `as`** (e2 2): refused with `NotOfType`. ADR 0028 D writes `as` beside every value of bundle B `data` that is neither a quantity nor a word; reading by the declared type would be a second form. Bundle A keeps its frozen reading.
+2. **Bundle A Rust shape** (e2 3: `ArgValue::value: RawJson`, `ArgValue::kind`, `ValueOut::kind`): accepted under OD-9 (Rust surface, not bytes) while the frozen bundle A transcripts pass unchanged.
+3. **A value whose unit the header does not declare** (e2 1 and 8): a record-side value that carries its text. The type belongs to `hbs_record` (contract 29c), not to `hbs_schema::Value`. S2-C3 adds it and corrects `hbs_record.md` 4.5; until then `hbs_wire` keeps `WrongType { field: "unit" }`. Needed before S2-N12.
+4. **`Value::Unit(Unit)`** (d2 2): S2-C3 adds the variant to `hbs_schema` (contract 14 widened) before S2-N9a.
+5. **Record spelling of `Value::Path` and `Value::Role`** (d3 5): S2-C3 adds them to the `as` list (contract 29) before row j1 writes `s2_flash`.
+6. **Header members** (d3 4, f 3): the selection as written (OD-66 (a)) and the image hashes (design 7) go into the record header; S2-C3 adds them (row i3 with the run input, contract 50). The run input digest keeps the lines of plan 3.5 (no image line); the header's image hashes name the images. The rule for a file that is in both `dut` and `listed_dut` is contract 50's (row i3).
+7. **Defaults a type declares** (e1 2: `mask` of `probe.read32`): the plan's binding fills them (contract 25, row h1), with their origin, so the guard and the record see the value sent. The world never fills them.
+8. **A model condition that reads an event** (e1 4): the diagnostic (`operand-not-allowed`, annex B D-3.6) belongs to contract 25's checks, which have the registry (rows h1, h2). The world keeps `UnknownName`.
+9. **`boot.hbt` is not simulated** (e1 7): the `debugger@1` twin gets a `reset` entry (contract 24 change: the type file, `std.txt`, the `hbs_catalog` fixture and document), so the simulated run of design 14 ends with code 0. Design 14 stays. Only `boot.hbt` calls `probe.reset`, and no record of S2-C3 is of `boot.hbt`, so the change is its own small contract package **S2-C4**, cut after S2-N6 merges (both touch `hbs_catalog`) and merged before S2-N10 starts.
+10. **`ImportRead::PathForm` and `Unreadable`** (d1 3): row h1 gives the plan input a way to carry them so they show as diagnostics at the import line; nothing is dropped.
+11. **Skip rule** (d3 1): S2-N11 changes the two `Skipped` rows of `no_test_is_3_and_the_weightless_words_are_0` as a handover in the W-4 form; its brief names the test.
+12. **The word for `PackState::ProductUnverified`** (f 1): `제품 자리(미검증)`, added to the pack-manager row of `ux.md` 3 and the open row of `ux.md` 10 by the next package that edits `ux.md` for packs (the G contract row b, S2-CGb3).
+13. **Two `PackPlace` types** (f 4): kept; contract 50 converts when it writes the header. No manifest change.
+14. **Engine keyword titles and help** (f 2): the lead writes the texts into the S2-CGb3 brief (completion needs them); the keyword variant of `CommandKind` is added there.
+15. **The std pack licence** `LicenseRef-hbstudio` (d2 7): a placeholder; the owner's question goes to the stage-2 end list.
+16. **Handover gap after S2-N6** (d2 5): no reordering. The briefs of S2-N9a, S2-N10 and S2-N14 list the new members each starts to honour; until then only tests reach them. The stage-wide review checks that none is dropped silently.
+17. **`wire-keys.txt`** (e2 6): after the merge the lead adds the keys of bundle B and record part B, then drops any name the full gate shows to be a legitimate key elsewhere.
+18. **The example `demo.speed`** in `crates/hbs_schema/src/unit.rs`, `hbs_schema.md` 4.6 and `hbs_catalog.md` 16.4 (g 1, proof rule L-7): S2-C3 changes the `hbs_schema` two (with `Value::Unit`), S2-C4 the `hbs_catalog.md` one.
+19. **Part 3a review**: S2-C3's separate review (section 8) is one review of the whole package after its last row. Part 3a (row h1: `hbs_plan` and literal adaptations in `hbs_engine` and `hbs_cli`) merges on the intake checks and the core gate; the review reads h1 with the rest.
+
+Routed to briefs:
+
+- **S2-C3**: d1 6, f 5, g 3 (`fixtures/README.md`, row j3); d3 2 and e2 4 (rows of `hbs_cli.md` 8: the two `FoldError` messages, `StoreError::NotInThisStage`, `WireError::NotInThisStage`, row i3); e2 4 (row i1: `ratings_from_wire`, `groups` from `Endpoint::groups`; row i2: `ratings_to_wire`, `of_bundle_b` and `handle`, the two `premises` tests); e1 8 (inputs to row j1); g 2 (`parse(&document_<id>()) == script_<id>()` for the seven files); g 7 (how a test the selection leaves out shows in the record); g 8 (the step "Window end without a watermark" under B16 (c): row j1 changes it if the simulation cannot produce it, and says why); d3 7 (`MAX_SCOPE_DEPTH` against the deepest plan `MAX_CALL_DEPTH` allows; also S2-N11).
+- **S2-N6**: f 6 (`build(parts_two_dimensions(), ..) == registry_two_dimensions()`); e1 3 (narrow the sentence of `hbs_catalog.md` 16.8).
+- **S2-N7**: d1 4 (the four stage-1 tests as a handover; `ecu_b` stays unreadable for the stage-1 load until S2-N16a); e1 6 (three tests); d1 7 (the 22 kind names each produced by a test).
+- **S2-N8**: d1 5 (`hbs_files/tests/skeleton` becomes behaviour tests).
+- **S2-N10**: e1 5 (`crates/hbs_simhost/src/text.rs` in its scope; the tests listed).
+- **S2-N12**: e2 5.
+- **Stage-end document pass** (section 7): d1 1 (design 14 lines and the `hbstudio.toml` example), d2 6 (design 3 and 14 type excerpts), e1 9 (design 14's model).
