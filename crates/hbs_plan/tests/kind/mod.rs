@@ -64,8 +64,5 @@ fn every_kind_has_its_fixed_name() {
 #[test]
 fn the_subset_boundary_keeps_the_spelling_of_the_script_layer() {
     // One spelling for "valid HBT 1, not in this stage's subset" across the layers (plan C-7).
-    assert_eq!(
-        PlanKind::NotSupportedYet.as_str(),
-        hbs_script::ScriptKind::NotSupportedYet.as_str()
-    );
+    assert_eq!(PlanKind::NotSupportedYet.as_str(), "not-supported-yet");
 }

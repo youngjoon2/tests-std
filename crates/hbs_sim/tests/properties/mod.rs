@@ -7,7 +7,7 @@
 //! table 13.5 whose verb or advance cannot be settled. The fourth builds worlds from types and
 //! models changed at random, many of which `World::new` refuses, and makes any call of them.
 
-use hbs_bench::fixtures::{sim_board_a, sim_board_a_foreign};
+use hbs_bench::fixtures::{initial_state, rule, sim_board_a, sim_board_a_foreign, sim_model};
 use hbs_bench::{InitialState, Rule, RuleEffect, SimModel};
 use hbs_catalog::fixtures::supply_v1;
 use hbs_catalog::{DeviceType, ReadingClass, TwinExpr};
@@ -283,48 +283,48 @@ fn run_checked(world: &mut World, call: &Call) -> Result<(), TestCaseError> {
 
 /// The world of table 13.5, row 23: its `on` cannot be settled.
 fn self_switching() -> SimModel {
-    SimModel {
-        initial: Vec::new(),
-        rules: vec![Rule {
-            when: vec![field_condition(
+    sim_model(
+        Vec::new(),
+        vec![rule(
+            vec![field_condition(
                 "current",
                 None,
                 CompareOp::Lt,
                 quantity_expr(1, 1, "A"),
             )],
-            after: Nanos(0),
-            effects: vec![draw("main", "current", quantity(250, 0, "mA"))],
-        }],
-    }
+            Nanos(0),
+            vec![draw("main", "current", quantity(250, 0, "mA"))],
+        )],
+    )
 }
 
 /// The world of table 13.5, row 24: an advance over 300 ms after `on` cannot be settled.
 fn switching_each_other() -> SimModel {
-    SimModel {
-        initial: Vec::new(),
-        rules: vec![
-            Rule {
-                when: vec![field_condition(
+    sim_model(
+        Vec::new(),
+        vec![
+            rule(
+                vec![field_condition(
                     "output",
                     None,
                     CompareOp::Eq,
                     ValueExpr::Word(name("on")),
                 )],
-                after: Nanos(300_000_000),
-                effects: vec![draw("main", "current", quantity(250, 0, "mA"))],
-            },
-            Rule {
-                when: vec![field_condition(
+                Nanos(300_000_000),
+                vec![draw("main", "current", quantity(250, 0, "mA"))],
+            ),
+            rule(
+                vec![field_condition(
                     "current",
                     None,
                     CompareOp::Ge,
                     quantity_expr(1, 1, "A"),
                 )],
-                after: Nanos(0),
-                effects: vec![draw("main", "current", quantity(-250, 0, "mA"))],
-            },
+                Nanos(0),
+                vec![draw("main", "current", quantity(-250, 0, "mA"))],
+            ),
         ],
-    }
+    )
 }
 
 /// The models of the tables.
@@ -484,7 +484,8 @@ fn value_expr() -> impl Strategy<Value = ValueExpr> {
         ),
         3 => word_text().prop_map(|text| ValueExpr::Word(name(text))),
         1 => (mantissa(), scale()).prop_map(|(mantissa, scale)| ValueExpr::Number(decimal(mantissa, scale))),
-        1 => Just(ValueExpr::Unsupported),
+        // A value form this crate does not take: a string of contract 22 (plan W-4 (3)).
+        1 => Just(ValueExpr::Text("on".to_owned())),
     ]
 }
 
@@ -586,27 +587,25 @@ fn any_rule() -> impl Strategy<Value = Rule> {
         select(vec![0, 100_000_000, 300_000_000, u64::MAX]),
         vec(any_draw(), 0..3),
     )
-        .prop_map(|(when, after, effects)| Rule {
-            when,
-            after: Nanos(after),
-            effects,
-        })
+        .prop_map(|(when, after, effects)| rule(when, Nanos(after), effects))
 }
 
 fn any_initial() -> impl Strategy<Value = InitialState> {
-    (role_text(), vec((var_text(), any_value()), 0..3)).prop_map(|(role, values)| InitialState {
-        role: name(role),
-        values: values
-            .into_iter()
-            .map(|(var, value)| (name(var), value))
-            .collect(),
+    (role_text(), vec((var_text(), any_value()), 0..3)).prop_map(|(role, values)| {
+        initial_state(
+            name(role),
+            values
+                .into_iter()
+                .map(|(var, value)| (name(var), value))
+                .collect(),
+        )
     })
 }
 
 fn any_model() -> impl Strategy<Value = Option<SimModel>> {
     option::of(
         (vec(any_initial(), 0..2), vec(any_rule(), 0..3))
-            .prop_map(|(initial, rules)| SimModel { initial, rules }),
+            .prop_map(|(initial, rules)| sim_model(initial, rules)),
     )
 }
 

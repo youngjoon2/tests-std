@@ -15,8 +15,8 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use hbs_cli::CliError;
-use hbs_record::fixtures::{TEXT_RUN_NOTHING, TEXT_RUN_PASS};
-use hbs_record::{EventBody, ExitCode, FaultKind, InputKind, Tool};
+use hbs_record::fixtures::{TEXT_RUN_NOTHING, TEXT_RUN_PASS, tool};
+use hbs_record::{EventBody, ExitCode, FaultKind, InputKind};
 use hbs_run_store::StoreError;
 use hbs_wire::record::{decode_line, mask_header};
 
@@ -215,13 +215,7 @@ fn the_header_holds_the_inputs_as_given_the_version_received_and_the_run_names()
     assert_eq!(result, Ok(ExitCode::NothingRan));
     let folder = run_folder(&case.out);
     let header = header(&folder);
-    assert_eq!(
-        header.tool,
-        Tool {
-            name: "hbs".to_owned(),
-            version: "9.8.7-test".to_owned(),
-        }
-    );
+    assert_eq!(header.tool, tool("hbs".to_owned(), "9.8.7-test".to_owned()));
     // The model: the profile's folder as given and the profile's `sim` text
     // (`resolve_sibling`); the type: the install layout beside `hbs.exe` (`Install`).
     let model = format!(r"{}\board_a.sim.toml", text_of(&given.join("duts")));

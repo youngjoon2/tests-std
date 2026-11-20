@@ -7,13 +7,14 @@
 
 use hbs_bench::fixtures::{dut_board_a, dut_no_feeds};
 use hbs_bench::{DutProfile, Rail};
-use hbs_catalog::fixtures::{registry_std, registry_with_destructive, supply_v1};
-use hbs_catalog::{Registry, Verb};
+use hbs_catalog::Registry;
+use hbs_catalog::fixtures::{registry_std, registry_with_destructive, supply_v1, verb};
 use hbs_engine::{CallParts, CallReply, Input, UnknownCause};
 use hbs_plan::fixtures::plan_limit_static;
+use hbs_record::fixtures::unbound_note;
 use hbs_record::{
     EventBody, Flow, LimitRefusal, LimitRule, LineOutcome, PreconditionCause, ReadCause,
-    RefusalError, UnboundNote,
+    RefusalError,
 };
 use hbs_schema::fixtures::{amps, name, unit, volts};
 use hbs_schema::{DiagnosticData, EffectClass, Nanos, Origin, Quantity, UnitTable, Value, Verdict};
@@ -370,14 +371,8 @@ fn a_read_back_in_another_unit_is_compared_by_number() {
 fn unbound_runtime_refuses_before_any_read() {
     let ran = run(ON, &registry_std(), &dut_board_a(), &dut_no_feeds(), None);
     let error = RefusalError::LimitUnbound(vec![
-        UnboundNote {
-            limit_kind: name("voltage"),
-            from: "main.setpoint.voltage".to_owned(),
-        },
-        UnboundNote {
-            limit_kind: name("current"),
-            from: "main.setpoint.limit".to_owned(),
-        },
+        unbound_note(name("voltage"), "main.setpoint.voltage".to_owned()),
+        unbound_note(name("current"), "main.setpoint.limit".to_owned()),
     ]);
     let line = refused(at(4, In::Body(1)), "on", Vec::new(), error);
     assert_lines(
@@ -389,14 +384,8 @@ fn unbound_runtime_refuses_before_any_read() {
 
     let ran = run(SET, &registry_std(), &dut_board_a(), &dut_no_feeds(), None);
     let error = RefusalError::LimitUnbound(vec![
-        UnboundNote {
-            limit_kind: name("voltage"),
-            from: "arg:voltage".to_owned(),
-        },
-        UnboundNote {
-            limit_kind: name("current"),
-            from: "arg:limit".to_owned(),
-        },
+        unbound_note(name("voltage"), "arg:voltage".to_owned()),
+        unbound_note(name("current"), "arg:limit".to_owned()),
     ]);
     let line = refused(
         at(4, In::Body(1)),
@@ -435,12 +424,12 @@ fn effect_refused_names_the_effect_class() {
     assert_eq!(ran.members(), ["output"]);
 
     let mut kind = supply_v1();
-    kind.verbs.push(Verb {
-        name: name("erase"),
-        effect: EffectClass::Unguarded,
-        params: Vec::new(),
-        requires_fresh: Vec::new(),
-    });
+    kind.verbs.push(verb(
+        name("erase"),
+        EffectClass::Unguarded,
+        Vec::new(),
+        Vec::new(),
+    ));
     let unguarded = Registry::new(vec![kind], UnitTable::product()).unwrap();
     let ran = run(ERASE, &unguarded, &dut_board_a(), &dut_board_a(), None);
     let error = RefusalError::EffectRefused {

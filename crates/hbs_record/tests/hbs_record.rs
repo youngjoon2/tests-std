@@ -5,7 +5,7 @@
 //! reference records, of `variants.lines`, of the digest file and of the hashed texts, and the
 //! agreement of the hand-written forms of each scenario with each other: the typed events
 //! against the test files (steps), against the digests other units own, and against the
-//! result fixtures.
+//! result fixtures; and the builders of the stage-2 contracts.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -15,6 +15,8 @@ compile_error!(
     "the hbs_record tests read the reference records through hbs_record::fixtures: run cargo with --all-features"
 );
 
+#[cfg(feature = "fixtures")]
+mod builders;
 #[cfg(feature = "fixtures")]
 mod exit;
 #[cfg(feature = "fixtures")]

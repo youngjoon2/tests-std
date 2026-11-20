@@ -12,6 +12,7 @@ use hbs_engine::{
 };
 use hbs_plan::RunnablePlan;
 use hbs_plan::fixtures::{runnable_no_verdict, runnable_pass};
+use hbs_record::fixtures::fault_event;
 use hbs_record::{EndState, EventBody, Flow, LineOutcome, ReadCause};
 use hbs_schema::{Detail, Name, Nanos, ScopeSeg, StepRef};
 
@@ -214,10 +215,10 @@ fn port_lost_during_a_wait_writes_no_wait_line() {
     };
     let tail = vec![
         EventBody::Fault(hbs_record::FaultEvent {
-            kind: hbs_record::FaultKind::PortLost,
             detail: detail("not_understood", Some("{\"x\":1}")),
             at: Some(Nanos(0)),
             clock: Some(hbs_schema::ClockName::Virtual),
+            ..fault_event(hbs_record::FaultKind::PortLost)
         }),
         leave(step, Flow::PortLost, 0),
         end_state("main", EndState::Unknown),
@@ -267,10 +268,10 @@ fn port_lost_at_every_other_exchange() {
         let expected = vec![
             safe_plan("main", outcome, store_detail),
             EventBody::Fault(hbs_record::FaultEvent {
-                kind: hbs_record::FaultKind::PortLost,
                 detail: detail("transport", Some("queue full")),
                 at: Some(Nanos(0)),
                 clock: Some(hbs_schema::ClockName::Virtual),
+                ..fault_event(hbs_record::FaultKind::PortLost)
             }),
             end_state("main", EndState::Unknown),
         ];

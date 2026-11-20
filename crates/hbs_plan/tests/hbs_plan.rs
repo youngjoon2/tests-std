@@ -1,6 +1,7 @@
 //! Integration tests of contract 43: the spelling table of the binding kinds, `build` on the
 //! scenario test files against their plan fixtures, the cases of every kind of finding of
-//! section 6 with the nodes that stay, properties of `build` on generated files, the gate
+//! section 6 with the nodes that stay, the boundary handover of the later forms (plan W-4),
+//! properties of `build` on generated files, the gate
 //! `into_runnable`, and the plan fixtures of the scenarios against the hand-built scripts of
 //! their test files, the type `supply@1` and the DUT profiles (every node at its line, with
 //! its step, source, arguments, observation and the diagnostics of the plan).
@@ -18,6 +19,8 @@ compile_error!(
 
 #[cfg(feature = "fixtures")]
 mod cases;
+#[cfg(feature = "fixtures")]
+mod handover;
 #[cfg(feature = "fixtures")]
 mod kind;
 #[cfg(feature = "fixtures")]

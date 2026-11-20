@@ -22,8 +22,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use hbs_record::fixtures::TEXT_DIGESTS_RUNS;
-use hbs_record::{Event, EventBody, Header, InputKind, Tool};
+use hbs_record::fixtures::{TEXT_DIGESTS_RUNS, tool};
+use hbs_record::{Event, EventBody, Header, InputKind};
 use hbs_schema::Digest;
 use hbs_testkit::run_bounded;
 use hbs_wire::record::decode_line;
@@ -181,10 +181,7 @@ fn assert_unmasked_header(scenario: &Scenario, ran: &Ran) {
     );
     assert_eq!(
         header.tool,
-        Tool {
-            name: "hbs".to_owned(),
-            version: env!("CARGO_PKG_VERSION").to_owned(),
-        },
+        tool("hbs".to_owned(), env!("CARGO_PKG_VERSION").to_owned()),
         "{id}: the tool"
     );
     assert_run_names(&header, &ran.folder);

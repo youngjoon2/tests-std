@@ -1,6 +1,7 @@
 //! The digests of the fixture files of the slice: `digest` of the exact bytes equals the
 //! value in the digest file of the owner and the owner's Rust digest fixture, for the three
-//! digest files there are (`tests.txt`, `types.txt`, `duts.txt`).
+//! digest files of stage 1 (`tests.txt`, `types.txt`, `duts.txt`) and the digest file of the
+//! stage-2 test corpus (`fixtures/s2/digests/tests.txt`, contract 22).
 
 use hbs_bench::fixtures::{
     TEXT_DIGESTS_DUTS, TEXT_DUT_BOARD_A, TEXT_DUT_BOARD_A_FOREIGN, TEXT_SIM_BOARD_A,
@@ -11,10 +12,12 @@ use hbs_catalog::fixtures::{TEXT_DIGESTS_TYPES, TEXT_SUPPLY_V1, digest_supply_v1
 use hbs_files::digest;
 use hbs_schema::Digest;
 use hbs_script::fixtures::{
-    TEXT_DIGESTS_TESTS, TEXT_FAIL_CURRENT, TEXT_FAIL_TEARDOWN, TEXT_FOREIGN_SETPOINT,
-    TEXT_LIMIT_STATIC, TEXT_NO_VERDICT, TEXT_NOTHING, TEXT_PASS, TEXT_PEER_FAULTS,
+    TEXT_BOOT, TEXT_DIGESTS_TESTS, TEXT_DIGESTS_TESTS_S2, TEXT_FAIL_CURRENT, TEXT_FAIL_TEARDOWN,
+    TEXT_FOREIGN_SETPOINT, TEXT_LIMIT_STATIC, TEXT_NO_VERDICT, TEXT_NOTHING, TEXT_PASS,
+    TEXT_PEER_FAULTS, TEXT_POWER, TEXT_S1_BOOT, TEXT_S2_FLASH, TEXT_S3_CYCLE, digest_boot,
     digest_fail_current, digest_fail_teardown, digest_foreign_setpoint, digest_limit_static,
-    digest_no_verdict, digest_nothing, digest_pass, digest_peer_faults,
+    digest_no_verdict, digest_nothing, digest_pass, digest_peer_faults, digest_power,
+    digest_s1_boot, digest_s2_flash, digest_s3_cycle,
 };
 
 /// The listed lines of a digest file: `sha256:<hex>`, two spaces, the path.
@@ -108,5 +111,27 @@ fn the_type_file_has_the_digest_of_types_txt() {
             TEXT_SUPPLY_V1,
             digest_supply_v1(),
         )],
+    );
+}
+
+#[test]
+fn the_stage_2_test_files_have_the_digests_of_the_stage_2_tests_txt() {
+    let path = |file: &str| format!("fixtures/s2/example/{file}");
+    let paths = [
+        path("tests/s1_boot.hbt"),
+        path("tests/s2_flash.hbt"),
+        path("tests/s3_cycle.hbt"),
+        path("tests/boot.hbt"),
+        path("commands/power.hbt"),
+    ];
+    check(
+        TEXT_DIGESTS_TESTS_S2,
+        &[
+            (&paths[0], TEXT_S1_BOOT, digest_s1_boot()),
+            (&paths[1], TEXT_S2_FLASH, digest_s2_flash()),
+            (&paths[2], TEXT_S3_CYCLE, digest_s3_cycle()),
+            (&paths[3], TEXT_BOOT, digest_boot()),
+            (&paths[4], TEXT_POWER, digest_power()),
+        ],
     );
 }

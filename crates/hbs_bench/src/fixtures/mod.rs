@@ -10,12 +10,18 @@
 //! - `digest_<file>()`: the digests of the four files.
 //! - [`dut_no_feeds`] and [`dut_two_roles`]: profiles of the process-free cases, which exist
 //!   only as values.
+//! - The builders of the plain structs a stage-2 contract widens ([`sim_model`],
+//!   [`initial_state`], [`rule`], [`dut_profile`], [`rail`], [`role`], [`limit_binding`]):
+//!   the value with every member a later contract adds "nothing declared" (S2-C plan W-3).
 //!
 //! Nothing here calls a decoder or a parser. A helper that is given something it cannot build
 //! stops with a `panic!` that names the fixture and the piece that is wrong.
 
+mod builders;
 mod files;
 mod models;
+
+pub use builders::{dut_profile, initial_state, limit_binding, rail, role, rule, sim_model};
 
 pub use files::{
     TEXT_DIGESTS_DUTS, TEXT_DUT_BOARD_A, TEXT_DUT_BOARD_A_FOREIGN, TEXT_SIM_BOARD_A,

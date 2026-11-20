@@ -68,8 +68,5 @@ fn the_table_holds_every_kind() {
 /// The boundary of the stage-1 subset has the one spelling every crate uses (plan C-7).
 #[test]
 fn the_subset_boundary_is_spelled_as_in_the_script_crate() {
-    assert_eq!(
-        BenchKind::NotSupportedYet.as_str(),
-        hbs_script::ScriptKind::NotSupportedYet.as_str()
-    );
+    assert_eq!(BenchKind::NotSupportedYet.as_str(), "not-supported-yet");
 }

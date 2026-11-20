@@ -32,7 +32,8 @@
 //! the bound, and the instant settles at 0. Two gates: 1025, one more than the bound, where a
 //! world without the bound would settle at 0 one round later.
 
-use hbs_bench::{InitialState, Rule, RuleEffect, SimModel};
+use hbs_bench::fixtures::{initial_state, rule, sim_model};
+use hbs_bench::{RuleEffect, SimModel};
 use hbs_catalog::fixtures::supply_v1;
 use hbs_schema::fixtures::{amps, name};
 use hbs_schema::{Name, Nanos, Origin, UnitTable, Value};
@@ -92,14 +93,6 @@ fn sets_bit(i: usize) -> Vec<RuleEffect> {
     effects
 }
 
-fn rule(when: Vec<Condition>, after: Nanos, effects: Vec<RuleEffect>) -> Rule {
-    Rule {
-        when,
-        after,
-        effects,
-    }
-}
-
 /// The roles of the world with `gates` gates, in the order they are given.
 fn roles(gates: usize) -> Vec<String> {
     let mut roles = vec!["go".to_owned()];
@@ -150,12 +143,9 @@ fn countdown(gates: usize, delay: Nanos, go_starts_on: bool) -> SimModel {
     let initial = roles(gates)
         .iter()
         .filter(|role| go_starts_on || role.as_str() != "go")
-        .map(|role| InitialState {
-            role: name(role),
-            values: vec![(name("output"), word("on"))],
-        })
+        .map(|role| initial_state(name(role), vec![(name("output"), word("on"))]))
         .collect();
-    SimModel { initial, rules }
+    sim_model(initial, rules)
 }
 
 /// `World::new` with the roles of `gates` gates, each of type `supply_v1()`, and the model.
