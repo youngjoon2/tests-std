@@ -1,0 +1,3 @@
+# S2-Z1 Zed reference: the six stage-2 sections
+base f75f32895bbd151d5b90317dafc528022efb9a60
+path docs/spec/zed-reference.md
