@@ -1,11 +1,84 @@
-//! Helpers of the tests: the lines of a text, tree lookups, and a hand spelling of a quantity.
-//! Nothing here is the code under test.
+//! Helpers of the tests: the lines of a text, tree lookups, a hand spelling of a quantity,
+//! where a text is written, and the findings a decoder must give. Nothing here is the code
+//! under test.
 
-use hbs_schema::{Quantity, Tree, TreeEntry, TreeKind, TreeTable, TreeValue};
+use hbs_schema::{
+    Diagnostic, DiagnosticData, DiagnosticKind, Layer, Quantity, Severity, Tree, TreeEntry,
+    TreeKind, TreeTable, TreeValue,
+};
 use hbs_text::ByteRange;
 
 pub fn range(start: usize, end: usize) -> ByteRange {
     ByteRange { start, end }
+}
+
+/// The whole text: the range of the root table.
+pub fn whole(text: &str) -> ByteRange {
+    range(0, text.len())
+}
+
+/// Where `needle` is written in `text`; it must be written there exactly once.
+pub fn only(text: &str, needle: &str) -> ByteRange {
+    let places: Vec<usize> = text.match_indices(needle).map(|(at, _)| at).collect();
+    assert_eq!(
+        places.len(),
+        1,
+        "`{needle}` is written {} times in:\n{text}",
+        places.len()
+    );
+    range(places[0], places[0] + needle.len())
+}
+
+/// Where `needle` is written in `text` the `nth` time, counted from 1.
+pub fn nth(text: &str, needle: &str, nth: usize) -> ByteRange {
+    let at = text
+        .match_indices(needle)
+        .nth(nth - 1)
+        .map(|(at, _)| at)
+        .unwrap_or_else(|| panic!("`{needle}` is written fewer than {nth} times in:\n{text}"));
+    range(at, at + needle.len())
+}
+
+/// A finding of the decoders as the description document gives it: a kind spelled by hand,
+/// its severity, its layer, its range. The message is not compared.
+pub fn finding(kind: &'static str, severity: Severity, layer: Layer, at: ByteRange) -> Diagnostic {
+    Diagnostic {
+        severity,
+        layer,
+        kind: DiagnosticKind(kind),
+        range: at,
+        message: String::new(),
+        data: DiagnosticData::None,
+    }
+}
+
+/// An error finding.
+pub fn error(kind: &'static str, layer: Layer, at: ByteRange) -> Diagnostic {
+    finding(kind, Severity::Error, layer, at)
+}
+
+/// The findings are the expected ones, in the order of their range starts, each with a
+/// message. Findings that start at the same byte may come in any order (the contract does
+/// not fix it), so both lists are compared in a fixed order of their own.
+pub fn assert_findings(found: &[Diagnostic], expected: &[Diagnostic]) {
+    for pair in found.windows(2) {
+        assert!(
+            pair[0].range.start <= pair[1].range.start,
+            "not in the order of range starts: {found:#?}"
+        );
+    }
+    for one in found {
+        assert!(
+            !one.message.is_empty(),
+            "a finding without a message: {one:?}"
+        );
+    }
+    let order = |list: &[Diagnostic]| {
+        let mut list = list.to_vec();
+        list.sort_by_key(|one| (one.range.start, one.range.end, one.kind.0));
+        list
+    };
+    assert_eq!(order(found), order(expected));
 }
 
 /// The lines of a text, cut after each line feed, without the line feed.
