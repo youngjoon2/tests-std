@@ -27,7 +27,9 @@ pub const SETTINGS_CONTEXT: &str = "HbsSettings";
 
 /// The keys of the settings window, each a row of the key table of reference 3.2: `ctrl-f`
 /// inside the window searches, `escape` and `ctrl-w` close the window. Adding a key is a
-/// contract change.
+/// contract change. In a text field `escape` is the field's own key (the kit's input
+/// protection binds it there); the view answers the field's `Cancelled` as it answers `Close`
+/// (`hbs_view_settings.md` 49.9).
 pub const SETTINGS_SEARCH_KEYMAP: [(&str, SettingsAction); 3] = [
     ("ctrl-f", SettingsAction::FocusSearch),
     ("escape", SettingsAction::Close),

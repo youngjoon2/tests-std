@@ -73,10 +73,12 @@ pub struct BannerFrame {
     pub kind: BannerKind,
     /// The banner's line.
     pub text: SharedString,
-    /// The TOML parser's message of a broken file, shown as it is. Its wording is the
-    /// parser's: a test compares it for being non-empty only.
+    /// The second line: the TOML parser's message of a broken file, shown as it is (its
+    /// wording is the parser's: a test compares it for being non-empty only), or the folder
+    /// and the system's text of app folders that are not known (`{folder}: {text}`).
     pub detail: Option<SharedString>,
-    /// The excerpt of the broken line (contract 23's rule, from `hbs_workspace` row a2).
+    /// The excerpt of the broken line (contract 23's rule, from `hbs_workspace` row a2), with
+    /// `…` where the excerpt cut the line.
     pub excerpt: Option<SharedString>,
     pub button: Option<BannerButton>,
 }

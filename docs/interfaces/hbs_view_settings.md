@@ -5,7 +5,7 @@
 - 크레이트: `hbs_view_settings`. UI 계층의 뷰다(설계 11장, `tools/policy/layers.json`의 `sets.views`). 일반 의존은 `gpui`, `hbs_ui`, `hbs_workspace`다. 시험에서만 `gpui`의 `test-support`, `hbs_ui`와 `hbs_workspace`의 `fixtures`, `hbs_testkit`을 쓴다. 자기 `fixtures` 기능은 없다(49.12). 새 외부 크레이트는 없다.
 - 하는 일: 작업공간의 `Settings`가 내는 스냅샷을 둘째 창의 내용으로 그린다. 왼쪽에 범주 둘, 오른쪽에 그 범주의 항목, 위에 배너, 검색 칸이 있다. 컨트롤을 바꾸면 그 자리에서 `Settings::set`이나 `reset`을 부른다. 배너의 `다시 읽기`는 `Settings::reload`를 부른다.
 - 하지 않는 일: 설정 파일을 읽거나 쓰지 않는다(작업공간의 일이다). 모양(테마, 글꼴)을 스스로 바꾸지 않는다(조립이 설정의 사건으로 모든 창에 적용한다, 계획 7.4의 8). 창을 열거나 닫지 않는다. 등록하지 않고, 셸의 항목과 다른 뷰를 부르지 않는다(계획 G-8). 파일을 문서로 열지 않는다(사건으로 조립에 청한다).
-- 상태: 꾸러미 S2-CGc1(계약 49의 행 c1)이 표면, 표, 키, 문구와 문구 함수, 기록의 꼴, 시험 틀을 썼다. 무엇이 동작하고 무엇이 단계 표지인지는 49.13절에 있다. 본문은 꾸러미 S2-G6이 쓴다. S2-G6은 `hbs_workspace` 행 a2(꾸러미 S2-CGb2: `Settings::set`, `reset`, `SettingsError`, 깨진 파일의 발췌)와 그 본문(S2-G3b)이 병합된 뒤에 시작한다(계획 3.2절, OD-33).
+- 상태: 꾸러미 S2-CGc1(계약 49의 행 c1)이 표면, 표, 키, 문구와 문구 함수, 기록의 꼴, 시험 틀을 썼다. 꾸러미 S2-G6이 본문을 썼다(49.13): 이 크레이트에는 단계 표지가 없다. S2-G6이 정한 읽기는 49.15에 있다.
 - 표기. **[출발점]**은 계획이 "[ours]"로 적은 값이거나 이 계약이 정한 값이다: 설계, `ux.md`, 참고서가 정하지 않았다. Zed의 사실이 아니고 소유자 화면 확인표 1차에 오른다(`ux.md` 12절). "참고서 §N"은 `zed-reference.md`의 절이다. "계획"은 꾸러미 S2-CG의 `plan.md`이고 "결정"은 그 `decisions.md`다.
 
 ## 49.1 근거와 구현의 자리
@@ -27,6 +27,7 @@
 | 키와 그 등록 | `keymap.rs` | `surface/keys.rs` |
 | 고정 문구와 문구 함수, 받지 않은 값 | `text.rs` | `surface/text.rs` |
 | 기록의 꼴, 줄과 배너의 아이콘 | `frame.rs` | `surface/view.rs`, `settings`(S2-G6) |
+| 그릴 것의 준비: 스냅샷과 컨트롤의 상태에서 배너, 항목의 칸, 꺼짐, 단추, 줄, 보낼 값 | `prepare.rs`(S2-G6) | `settings` |
 | 뷰, 서비스, 사건 | `view.rs` | `surface/view.rs`, `settings`(S2-G6) |
 | 시험 틀 | | `support`(그 시험은 `support/tests.rs`) |
 
@@ -149,12 +150,12 @@ impl SettingsView {
 | `refused_text` | `받지 않는 값: {이유}`. 이유는 `fault_text`, `설정 파일 오류`, 또는 `이 버전이 모르는 값 {철자}`(FB-2) |
 | `path_reason_text` | `Empty` → `비었음`(`ux.md` 11), `Missing` → `파일 없음`, `NotAFile` → `파일이 아님`, `Io(f)` → `확인하지 못함: {시스템의 글}`, `SettingError` → `설정 오류`(`ux.md` 11) |
 | `path_use_line` | `NotChecked` → 줄 `PathChecking` `찾는 중`. `Unavailable(r)` → 줄 `PathUnavailable` `쓸 수 없음({path_reason_text(r)})`. `Usable`, `NotAPathKey` → 없음 |
-| `refusal_text` | `Io(f)` → 시스템의 글, `ChangedOnDisk` → `디스크의 설정 파일이 바뀜`, 이 판이 모르는 갈래 → `이 버전이 모르는 값 {철자}`. 행 a2가 더하는 `Patch`의 줄은 S2-G6이 더한다 |
+| `refusal_text` | `Io(f)` → 시스템의 글, `ChangedOnDisk` → `디스크의 설정 파일이 바뀜`, `Patch(NotAScalar)`, `Patch(NotATable)` → `여기서는 고칠 수 없음`(`hbs_files.md` 21의 "부르는 쪽은 '여기서는 고칠 수 없음'을 보인다", S2-G6), 이 판이 모르는 갈래 → `이 버전이 모르는 값 {철자}`(설정 쓰기가 만나지 않는 다른 `Patch` 셋도: 철자는 `Patch(KeyExists)`처럼 `Debug`의 글) |
 | `not_stored_text` | `저장하지 못함: {refusal_text}` (`ux.md` 11) |
 | `broken_text(p)` | `설정 파일 오류`, 자리가 있으면 `설정 파일 오류: {줄}줄 {칸}칸`(1부터) |
 | `unreadable_text(f)` | `설정 파일을 읽지 못함: {시스템의 글}` |
 | `too_large_text(size, limit)` | `설정 파일이 너무 큼: {size}바이트, 한도 {limit}바이트` |
-| `no_folder_text(e)` | `설정 폴더를 알 수 없음`(`ux.md` 11)`: 시스템 오류 {code}`, 이 판이 모르는 갈래 → `설정 폴더를 알 수 없음: 이 버전이 모르는 값 {철자}` |
+| `no_folder_text(e)` | `설정 폴더를 알 수 없음`(`ux.md` 11)`: 시스템 오류 {code}`, `NoCall` → `설정 폴더를 알 수 없음: 이 시스템에서 앱 폴더를 물을 수 없음`(결정 22절, S2-G6), 이 판이 모르는 갈래 → `설정 폴더를 알 수 없음: 이 버전이 모르는 값 {철자}`. `Unavailable`의 물은 폴더와 시스템의 글은 배너의 둘째 줄이다(49.6) |
 | `invalid_banner_text(keys)` | `잘못된 설정: {이름}, {이름}` (조립의 상태 항목 `잘못된 설정: {키}`를 따름) |
 | `unknown_row_text(key, raw)` | `{key} = {raw}` |
 
@@ -203,7 +204,7 @@ impl SettingsView {
 - 포커스가 있고 사용자가 바꾼 칸은 그 사이에 새 스냅샷이 와도 사용자의 글을 지킨다. 보낸 뒤에는 스냅샷을 따른다.
 - 뷰는 모양을 스스로 바꾸지 않는다. 테마 모드나 글꼴 크기를 바꾸면 작업공간이 돌려준 스냅샷을 그리고, 창의 모양은 조립이 바꾼다(계획 7.3의 3, 7.4의 8).
 
-**꺼진 컨트롤**(`disabled`). 파일을 아직 읽지 않았으면(`NotRead`) `쓸 수 없음(찾는 중)`, 파일을 쓸 수 없으면(`NoFolder`, `Broken`, `Unreadable`, `TooLarge`) `쓸 수 없음(설정 파일 오류)`(`ux.md` 11). 그때 그 항목의 단추도 모두 같은 이유로 꺼진다. 그 밖에는 켜져 있다.
+**꺼진 컨트롤**(`disabled`). 파일을 아직 읽지 않았으면(`NotRead`) `쓸 수 없음(찾는 중)`, 파일을 쓸 수 없으면(`NoFolder`, `Broken`, `Unreadable`, `TooLarge`) `쓸 수 없음(설정 파일 오류)`(`ux.md` 11). 그때 그 항목의 단추도 모두 같은 이유로 꺼진다. 키트의 한 줄 글 칸이 값을 받지 못하면(줄바꿈이 든 경로) 칸은 비고 컨트롤만 `쓸 수 없음({키트의 글})`로 꺼진다(`기본값으로`는 켜져 있다, S2-G6, 49.15의 6). 그 밖에는 켜져 있다.
 
 **줄**(`lines`, `ItemLineKind`의 차례로).
 
@@ -211,7 +212,7 @@ impl SettingsView {
 2. `DrawnWithDefault`: 모양 항목의 값이 `Invalid`이면 `기본값으로 그리는 중`(고쳐질 때까지, 3장 FB의 예외).
 3. `Refused`: 위 "거부".
 4. `Writing`: `stored[k]`가 `Writing`이면 `저장 중`.
-5. `NotStored`: `stored[k]`가 `No(r)`이면 `not_stored_text(r)`. 그 키를 다시 쓰는 데 성공하거나 파일을 다시 읽을 때까지 남는다(작업공간의 `stored`가 그렇다, `ux.md` 11).
+5. `NotStored`: `stored[k]`가 `No(r)`이면 `not_stored_text(r)`. 그 키를 다시 쓰는 데 성공하거나 파일을 다시 읽을 때까지 남는다(작업공간의 `stored`가 그렇다, `ux.md` 11). `r`이 `Io(f)`이고 `Settings::write_failure(k)`가 그 `f`의 둘째 원인을 주면(결정 21절의 4, `hbs_workspace.md` 27.27의 3) 글은 `ux.md` 1의 실패한 저장의 꼴이다: `저장하지 못함: {걸음}: {시스템의 글}`(걸음은 `파일을 견주지 못함`, `임시 파일을 쓰지 못함`, `파일을 바꾸지 못함`), 남은 임시 파일이 있으면 ` · 남은 임시 파일 {경로}: {시스템의 글}`이 붙는다(S2-G6). 뷰는 그 스냅샷의 사건을 받을 때 접근자를 읽는다.
 6. `PathChecking` 또는 `PathUnavailable`: 경로 항목의 `path_use_line(paths[k])`. 쓸 수 있으면 줄이 없다.
 7. `NextAgent`: 경로 항목마다 `다음에 띄우는 에이전트부터 적용`(2단계에는 에이전트가 없지만 참이다, 계획 7.3의 4).
 
@@ -224,10 +225,10 @@ impl SettingsView {
 | 때 | 종류 | 글(`text`) | `detail`, `excerpt` | 단추 |
 |---|---|---|---|---|
 | `file`이 `NotRead` | `NotRead` | `찾는 중` | 없음 | 없음 |
-| `Broken(b)` | `FileNotUsable` | `broken_text`: 행 a2의 발췌 규칙이 준 줄과 칸으로 | 해석기의 글(`b.detail()`), 발췌의 글(행 a2) | `OpenFile` |
+| `Broken(b)` | `FileNotUsable` | `broken_text`: 행 a2의 발췌 규칙이 준 줄과 칸으로 | 해석기의 글(`b.detail()`, 빈 글이면 없음), 발췌의 글(행 a2. 잘린 쪽에 `…`, S2-G6) | `OpenFile` |
 | `Unreadable(f)` | `FileNotUsable` | `unreadable_text(f)` | 없음 | `OpenFile` |
 | `TooLarge { size, limit }` | `FileNotUsable` | `too_large_text(size, limit)` | 없음 | `OpenFile` |
-| `NoFolder(e)` | `FileNotUsable` | `no_folder_text(e)` | 없음 | 없음(열 파일을 모른다) |
+| `NoFolder(e)` | `FileNotUsable` | `no_folder_text(e)` | `Unavailable`이면 `detail`이 `{폴더}: {시스템의 글}`(폴더는 `quality-rules.md` 2의 이름 `Roaming AppData`, `Local AppData`, 결정 22절, S2-G6), 그 밖은 없음 | 없음(열 파일을 모른다) |
 | `changed_on_disk` | `ChangedOnDisk` | `디스크의 설정 파일이 바뀌었습니다` | 없음 | `Reload` |
 | `Invalid`인 값이 있다 | `InvalidValues` | `invalid_banner_text`(그 키를 `SETTINGS_ITEMS`의 차례로) | 없음 | 없음 |
 
@@ -254,7 +255,8 @@ impl SettingsView {
 | `ctrl-w` | 같다 | 같다 |
 
 - **등록.** 셸처럼 앱의 키 묶음이고 문맥은 `SETTINGS_CONTEXT`다(`hbs_ui.md` T058 "키와 호출자의 등록 의무"). 그래서 키트의 조합 보호가 이 키에도 걸리고, 주 창(셸의 문맥 `Shell`)에는 닿지 않는다. 뷰는 생성자와 render에서 묶음을 더하지 않는다. 조립이 `install_keymap`을 한 번, 셸의 `install_keymap` 뒤와 `hbs_ui::install_text_input_keymap` 앞에 부른다(49.10).
-- **목록이 열린 콤보박스.** 키 묶음은 키트의 키 리스너보다 먼저 돈다. 그래서 테마 모드의 후보 목록이 열려 있을 때의 `escape`는 뷰의 `Close`가 받는다. 그때 뷰는 창을 닫지 않고 그 목록만 닫는다(키트 콤보박스의 "Escape, 열림: 목록만 닫음"을 지킨다).
+- **글 칸 안의 `escape`**(S2-G6이 고쳐 적음, 49.15의 1). 키트의 입력 보호(`install_text_input_keymap`)는 `escape`를 글 칸의 문맥 `HbsTextInput`에서 칸의 키로 묶는다(`NoAction`, 더 깊은 문맥이 앞선다). 그래서 포커스가 글 칸(검색 칸, 글꼴 크기, 경로, 테마 모드의 칸)에 있으면 `escape`는 뷰의 `Close`에 닿지 않고 칸이 `Cancelled`로 알린다. 뷰는 그 `Cancelled`에 `CloseRequested`를 낸다. 단추에서는 묶음의 `Close`다. `ctrl-w`와 `ctrl-f`는 칸 안에서도 묶음이다.
+- **목록이 열린 콤보박스.** 테마 모드의 후보 목록이 열려 있을 때의 `escape`는 키트의 콤보박스가 받아 목록만 닫고 아무 사건도 내지 않는다(키트의 "Escape, 열림: 목록만 닫음"). 그래서 창은 닫히지 않는다. 목록이 닫혀 있으면 콤보박스의 `Cancelled`이고 뷰는 `CloseRequested`를 낸다. `ctrl-w`는 목록이 열려 있어도 `CloseRequested`다.
 - **조합 중.** 검색 칸이나 경로 칸에서 한글을 조합하는 동안 세 키는 동작하지 않는다(키트의 보호).
 - 셸의 `Ctrl+,`가 창을 연다(`hbs_shell.md` 48.10). 창 안의 `ctrl-,`(지금 파일의 JSON 열기)와 `ctrl-1`~`ctrl-0`(사용자·프로젝트 파일 전환)은 가져오지 않는다(49.11).
 
@@ -304,7 +306,7 @@ impl SettingsView {
 | `surface/keys.rs` | 키 표의 사본, 참고서 §3.2의 키 표(키, 동작, 출처의 칸), `ux.md` 11의 키, 가져오지 않는 두 키가 그 표의 줄이고 키 표에 없음, `install_keymap`이 세 키를 문맥 `HbsSettings`에 한 번씩 묶음 | 행 c1 |
 | `surface/text.rs` | 고정 문구의 사본, `ux.md` 11과 3에 그 글자 그대로 있음, 문구 함수마다 표 | 행 c1 |
 | `surface/view.rs` | 창의 트리에 넣지 않은 뷰의 기록은 비었음, 종류마다의 아이콘(사본), 줄과 사건의 값 | 행 c1 |
-| `settings` | 아래 사례 목록 | S2-G6 |
+| `settings` | 아래 사례 목록과 이 문서의 표의 근거 시험(결정 13절): `files`(fixture마다의 기록, 없는 파일, 첫 읽기 전), `unusable`, `writes`, `disk`, `search`, `keys`, `unknown`, `cost`, `document` | S2-G6 |
 
 **사례 목록.** S2-G6이 시험으로 쓴다(계획 G-15: 기대값의 바이트와 기록은 S2-G6이 쓴다). 설정 글은 `hbs_workspace::fixtures`의 것을 `SettingsHarness::new`로 쓴다. 해석기의 메시지는 비지 않았는지만 본다(계획 7.3의 7).
 
@@ -320,14 +322,15 @@ impl SettingsView {
 
 ## 49.13 이 단계의 자리와 S2-G6의 몫
 
-행 c1의 자리는 계획 G-1의 단계 표지다. 단계 표지를 보는 시험은 S2-G6이 쓰는 `settings`에만 있다(결정 9절).
+행 c1의 자리는 계획 G-1의 단계 표지였다. 꾸러미 S2-G6이 모두 본문으로 바꾸었다. 이 크레이트에는 단계 표지(`NotInThisStage`, `이 단계에 없음`)가 없다. 행 c1에는 표지를 보는 시험이 없었으므로(결정 9절) S2-G6이 다시 쓴 표지 시험도 없다. 새 동작은 `settings`가 본다.
 
-| 표면 | 행 c1의 본문 | S2-G6 |
+| 표면 | 행 c1의 본문 | S2-G6(된 일) |
 |---|---|---|
-| 범주, 항목, `settings_item`, 키 표, `SETTINGS_CONTEXT`, `install_keymap`, 고정 문구, 문구 함수, 기록의 꼴과 아이콘, 사건 | 동작한다 | `refusal_text`에 행 a2의 `Patch` 줄을 더한다 |
-| `SettingsView::new` | 서비스와 모양을 쥐고 포커스 handle을 만든다(구독, 다시 읽기, 안의 키트 부품은 없다) | 49.3~49.9 |
-| `SettingsView::frame` | 마지막 기록을 준다(render가 기록하지 않으므로 비었다) | render가 기록한다 |
-| `Render` | 단계 표지의 글 `이 단계에 없음` 하나(비공개 `SettingsViewError::NotInThisStage`) | 창의 내용. 비공개 표지를 지운다 |
+| 범주, 항목, `settings_item`, 키 표, `SETTINGS_CONTEXT`, `install_keymap`, 고정 문구, 문구 함수, 기록의 꼴과 아이콘, 사건 | 동작한다 | `refusal_text`에 행 a2의 `Patch` 줄, `no_folder_text`에 `NoCall`의 글을 더했다 |
+| `SettingsView::new` | 서비스와 모양을 쥐고 포커스 handle을 만든다 | 49.3~49.9: 설정의 사건 구독, 열 때 다시 읽기 한 번, 키트 부품(검색 칸, 콤보박스, 글 칸, 단추, 가상 목록) |
+| `SettingsView::frame` | 마지막 기록을 준다 | render가 기록한다. 모르는 키의 줄은 그 render에서 목록이 만든 줄이다 |
+| `Render` | 단계 표지의 글 하나(비공개 `SettingsViewError::NotInThisStage`) | 창의 내용. 비공개 표지를 지웠다 |
+| `Focusable::focus_handle` | 뷰 자신의 handle | 검색 칸의 handle(49.3의 4) |
 
 ## 49.14 계획의 글자보다 더 정한 것과 주도 세션에 묻는 것
 
@@ -348,3 +351,24 @@ impl SettingsView {
 2. **`plus` 아이콘.** 키트의 아이콘 스물에 `plus`가 없어 `-`와 `+`를 글 단추로 했다(OD-24: 맞는 것이 없으면 보고하고 주도 세션이 자산을 주문한다). Lucide의 `plus`를 더하면 두 단추를 아이콘 단추로 바꿀 수 있다(키트의 계약 변경).
 3. **`ux.md`에 적을 차이**(문서 꾸러미): 창 안의 `ctrl-,`를 가져오지 않음(49.11), 글 칸은 `Enter`와 포커스가 나갈 때 쓴다(`ux.md` 11의 "바꾸면 바로"의 읽기), 빈 칸이 `기본값으로`와 같음.
 4. **`저장 중`의 축.** `ux.md` 3은 `저장 중`을 문서 축의 낱말로 정의한다("문서의 바이트를 파일에 쓰고 있다"). 계획 7.3의 3이 설정 항목에도 그 낱말을 쓴다. `ux.md` 3의 뜻을 "설정 파일의 그 키"까지 넓힐지, 다른 낱말을 둘지.
+
+## 49.15 S2-G6이 정한 읽기
+
+꾸러미 S2-G6이 본문을 쓰며 정한 것이다(그 지시: 없앤 골격과 정한 읽기를 이 문서에 적는다). 주도 세션이 받아들이거나 고친다. [출발점]인 것은 소유자 화면 확인표 1차에 오른다.
+
+1. **글 칸 안의 `escape`.** 49.9의 글이 계약 문서에서 "키 묶음은 키트의 키 리스너보다 먼저 돈다"였으나, 키트의 입력 보호가 `escape`를 글 칸의 문맥에서 칸의 키(`NoAction`)로 묶으므로 칸 안에서는 묶음의 `Close`가 돌지 않는다. 뷰는 칸의 `Cancelled`(검색 칸, 글 칸, 목록이 닫힌 콤보박스)에 `CloseRequested`를 낸다. 목록이 열린 콤보박스의 `escape`는 키트가 목록만 닫는다. 49.9를 그렇게 고쳐 적었다.
+2. **앱 폴더의 물은 폴더와 시스템의 글**(결정 22절)은 배너의 둘째 줄(`detail`)이다: `{폴더}: {시스템의 글}`, 폴더는 `quality-rules.md` 2의 이름(`Roaming AppData`, `Local AppData`) [출발점]. `no_folder_text`의 `Unavailable`의 글은 그대로 두었다: 그 글은 이 크레이트의 `tests/surface/text.rs`와 조립의 `tests/surface/status.rs`가 글자 그대로 보고, 둘 다 이 꾸러미의 범위 밖이다. 조립의 상태 항목(`쓸 수 없음({no_folder_text})`)도 그래서 바뀌지 않는다.
+3. **`NoCall`의 글**은 `설정 폴더를 알 수 없음: 이 시스템에서 앱 폴더를 물을 수 없음`이다. 결정 22절의 글 앞에 `ux.md` 11의 낱말을 둔 것은 다른 갈래와 같은 꼴(조립의 `쓸 수 없음(설정 폴더를 알 수 없음: …)`, `hbstudio.md` 3)을 지키려는 것이다.
+4. **`Patch`의 까닭.** `NotAScalar`와 `NotATable`은 `hbs_files.md` 21의 낱말 `여기서는 고칠 수 없음`이다. 설정 쓰기가 만나지 않는 `NoSuchPath`, `KeyExists`, `StaleTree`는 이 판이 줄을 두지 않아 FB-2의 꼴이다.
+5. **저장하지 못한 키의 둘째 원인**은 `ux.md` 1의 실패한 저장의 꼴로 같은 줄(`NotStored`)에 든다(49.5의 줄 5). 줄의 종류는 늘리지 않았다.
+6. **칸이 받지 못하는 값.** 경로의 값에 줄바꿈이 있으면(TOML의 탈출로 쓸 수 있고 작업공간은 절대 경로로 받는다) 키트의 한 줄 글 칸은 그 값을 거절한다. 뷰는 칸을 비우고 컨트롤을 `쓸 수 없음({키트의 글})`로 끈다. 칸의 기록은 칸이 실제로 쥔 것이다(`Empty`). 계약과 `ux.md`가 정하지 않은 경우다.
+7. **발췌의 잘림**은 잘린 쪽에 `…`를 붙인다(`hbs_cli.md` 8.2의 발췌 줄의 표시를 따름) [출발점]. 해석기의 글이 빈 글이면 `detail`이 없다.
+8. **칸의 기록**(`FieldFrame`)은 칸이 쥔 글이다: 글이 있으면 `Text`(보내지 않은 사용자의 글도), 값이 `Unknown`이고 칸이 비었으면 `Hidden`, 그 밖은 `Empty`.
+9. **사용자의 글을 지킴.** 칸은 포커스가 있는 동안 사용자가 바꾼 글(조합 중인 글 포함)과, 거부된 글을 새 스냅샷에 맞서 지킨다. 거부는 칸의 글이 바뀌거나, `기본값으로`나 `-`, `+`를 누르거나, 그 키의 값이 새 스냅샷에서 바뀌면 끝난다(`-`, `+`는 49.5가 적지 않은 것을 더했다: 칸을 다시 바꾸는 일이다). 거부된 글이 남은 칸에서 포커스가 나가면 그 글을 다시 보낸다(49.5의 "포커스가 나갈 때, 글이 보이던 값과 다르면").
+10. **테마 모드의 `Enter`.** 칸의 글이 보이던 값과 같으면 보내지 않는다(`ux.md` 11: "칸에 낱말을 쳐서"). 후보를 고르면 언제나 보낸다. 후보는 친 글과 상관없이 세 낱말이다.
+11. **Tab의 차례**는 `tab_index`로 정했다: 검색 칸, 범주 둘, 항목마다 컨트롤, `-`, `+`, `기본값으로`, 배너의 단추, 그리고 모르는 키의 목록(키트의 가상 목록은 언제나 tab stop이다. 49.3의 4가 적지 않은 마지막 자리다). 그려지지 않은 것은 들지 않는다.
+12. **사라진 것의 포커스.** 포커스가 있던 배너의 단추나 모르는 키의 목록이 다음 스냅샷에서 사라지면 포커스는 검색 칸으로 간다(예: `다시 읽기`를 누른 뒤).
+13. **모르는 키의 기록.** `UnknownListFrame::rows`는 그 render에서 목록이 만든 줄 전부이고, 키트의 목록이 크기를 재려고 만드는 대표 줄도 든다. `constructed`는 그 수다.
+14. **범주와 조합.** 검색 칸이 조합 중이면 범주를 눌러도 키트가 칸을 비우기를 거절하므로 검색어가 남는다. 기록의 `query`가 그것을 보인다.
+15. **그리기** [출발점]: 왼쪽 열은 UI 글꼴의 14rem, 오른쪽 열은 세로로 굴린다, 모르는 키의 목록은 줄 여덟의 높이. 컨트롤과 단추가 꺼진 까닭은 컨트롤 줄 아래에 흐린 글로 까닭마다 한 번 보인다. 상태 라벨의 색조는 아이콘을 따른다(`Error` → 오류, `Warning` → 경고, 그 밖은 정보). 줄과 배너의 상태 라벨은 자리에서 잘리고 툴팁에 전체 글이 있다.
+16. **키트의 거절.** 글 칸이 낸 `Rejected`(키트가 받지 않은 편집. 칸은 그대로다)와 `RenderFailed`(키트가 칸에 스스로 그린다)는 뷰가 보이지 않는다. 이 뷰에는 알림 사건과 그 줄의 종류가 없다.
