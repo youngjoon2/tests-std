@@ -1,0 +1,49 @@
+hbs-transcript 1 bundle B
+> {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocol":1,"host":{"name":"hbs","version":"*"},"manifest_sha256":"b12c447320832abdca7d5a0ae3772441313f554c0149ef5d847c3654de3ddd60"}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"adapter":{"name":"hbs-sim","version":"*"},"manifest_sha256":"b12c447320832abdca7d5a0ae3772441313f554c0149ef5d847c3654de3ddd60"}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"device.open","params":{"instance":"main","driver":"sim","address":"sim:main","settings":{},"mode":"normal","deadline_ms":5000}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"device":"d1","identity":null,"endpoints":[{"id":"twin","type":"supply@1","groups":["protection","watchdog","remote_sense"],"channels":["1"],"ratings":{"items":[{"kind":"voltage","max":{"value":"30","unit":"V"}},{"kind":"current","max":{"value":"5","unit":"A"}}]}}],"sent":[]}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"device.open","params":{"instance":"ign","driver":"sim","address":"sim:ign","settings":{},"mode":"normal","deadline_ms":5000}}
+< {"id":"rpc:3","jsonrpc":"2.0","result":{"device":"d2","identity":null,"endpoints":[{"id":"twin","type":"relay@1","groups":["readback","pulse"],"channels":["1"],"ratings":{}}],"sent":[]}}
+> {"id":"rpc:4","jsonrpc":"2.0","method":"device.open","params":{"instance":"uart","driver":"sim","address":"sim:uart","settings":{},"mode":"normal","deadline_ms":5000}}
+< {"id":"rpc:4","jsonrpc":"2.0","result":{"device":"d3","identity":null,"endpoints":[{"id":"twin","type":"console@1","groups":[],"channels":["twin"],"ratings":{}}],"sent":[]}}
+> {"id":"rpc:5","jsonrpc":"2.0","method":"device.open","params":{"instance":"bus","driver":"sim","address":"sim:bus","settings":{},"mode":"normal","deadline_ms":5000}}
+< {"id":"rpc:5","jsonrpc":"2.0","result":{"device":"d4","identity":null,"endpoints":[{"id":"twin","type":"can@1","groups":[],"channels":["twin"],"ratings":{}}],"sent":[]}}
+> {"id":"rpc:6","jsonrpc":"2.0","method":"device.subscribe","params":{"device":"d3","endpoint":"twin","stream":"line","channel":"twin","credit":1}}
+< {"id":"rpc:6","jsonrpc":"2.0","result":{"subscription":"u1"}}
+> {"id":"rpc:7","jsonrpc":"2.0","method":"device.subscribe","params":{"device":"d3","endpoint":"twin","stream":"line","channel":"twin","credit":1}}
+< {"error":{"code":2,"message":"rejected","data":{"kind":"rejected","detail":"stream line of d3 already has subscription u1"}},"id":"rpc:7","jsonrpc":"2.0"}
+> {"id":"rpc:8","jsonrpc":"2.0","method":"device.subscribe","params":{"device":"d1","endpoint":"twin","stream":"telemetry","channel":"1","credit":1}}
+< {"error":{"code":5,"message":"unsupported","data":{"kind":"unsupported"}},"id":"rpc:8","jsonrpc":"2.0"}
+> {"id":"rpc:9","jsonrpc":"2.0","method":"device.mark","params":{"subscription":"u1"}}
+< {"id":"rpc:9","jsonrpc":"2.0","result":{"mark_seq":0,"t":[0,0],"clock":"virtual"}}
+> {"id":"rpc:10","jsonrpc":"2.0","method":"device.invoke","params":{"device":"d1","endpoint":"twin","call":"c1","verb":"set","channel":"1","args":{"voltage":{"value":"12","unit":"V"},"limit":{"value":"2","unit":"A"}},"deadline_ms":5000}}
+< {"id":"rpc:10","jsonrpc":"2.0","result":{"outcome":"done","values":{}}}
+> {"id":"rpc:11","jsonrpc":"2.0","method":"device.invoke","params":{"device":"d1","endpoint":"twin","call":"c2","verb":"on","channel":"1","args":{},"deadline_ms":5000}}
+< {"id":"rpc:11","jsonrpc":"2.0","result":{"outcome":"done","values":{}}}
+> {"id":"rpc:12","jsonrpc":"2.0","method":"device.invoke","params":{"device":"d2","endpoint":"twin","call":"c3","verb":"close","channel":"1","args":{},"deadline_ms":5000}}
+< {"id":"rpc:12","jsonrpc":"2.0","result":{"outcome":"done","values":{}}}
+> {"id":"rpc:13","jsonrpc":"2.0","method":"sim.advance","params":{"to_ns":1000000000}}
+< {"jsonrpc":"2.0","method":"device.event","params":{"subscription":"u1","seq":1,"items":[{"t":[300000000,300000000],"clock":"virtual","origin":"measured","data":{"text":{"value":"BOOT OK","as":"text"}}}],"through_ns":300000000,"clock":"virtual"}}
+< {"id":"rpc:13","jsonrpc":"2.0","result":{"delivered_through_ns":300000000}}
+> {"id":"rpc:14","jsonrpc":"2.0","method":"device.mark","params":{"subscription":"u1"}}
+< {"id":"rpc:14","jsonrpc":"2.0","result":{"mark_seq":1,"t":[300000000,300000000],"clock":"virtual"}}
+> {"id":"rpc:15","jsonrpc":"2.0","method":"device.invoke","params":{"device":"d2","endpoint":"twin","call":"c4","verb":"open","channel":"1","args":{},"deadline_ms":5000}}
+< {"id":"rpc:15","jsonrpc":"2.0","result":{"outcome":"done","values":{}}}
+> {"id":"rpc:16","jsonrpc":"2.0","method":"device.invoke","params":{"device":"d2","endpoint":"twin","call":"c5","verb":"close","channel":"1","args":{},"deadline_ms":5000}}
+< {"id":"rpc:16","jsonrpc":"2.0","result":{"outcome":"done","values":{}}}
+> {"id":"rpc:17","jsonrpc":"2.0","method":"sim.advance","params":{"to_ns":1000000000}}
+> {"jsonrpc":"2.0","method":"device.credit","params":{"subscription":"u9","credit":1}}
+> {"jsonrpc":"2.0","method":"device.credit","params":{"subscription":"u1","credit":1}}
+< {"jsonrpc":"2.0","method":"device.event","params":{"subscription":"u1","seq":2,"items":[{"t":[600000000,600000000],"clock":"virtual","origin":"measured","data":{"text":{"value":"BOOT OK","as":"text"}}}],"through_ns":600000000,"clock":"virtual"}}
+< {"id":"rpc:17","jsonrpc":"2.0","result":{"delivered_through_ns":600000000}}
+> {"id":"rpc:18","jsonrpc":"2.0","method":"device.subscribe","params":{"device":"d4","endpoint":"twin","stream":"frame","channel":"twin","credit":1}}
+< {"id":"rpc:18","jsonrpc":"2.0","result":{"subscription":"u2"}}
+> {"id":"rpc:19","jsonrpc":"2.0","method":"sim.advance","params":{"to_ns":1000000000}}
+< {"id":"rpc:19","jsonrpc":"2.0","result":{"delivered_through_ns":1000000000}}
+> {"id":"rpc:20","jsonrpc":"2.0","method":"device.close","params":{"device":"d3"}}
+< {"id":"rpc:20","jsonrpc":"2.0","result":{}}
+> {"id":"rpc:21","jsonrpc":"2.0","method":"device.mark","params":{"subscription":"u1"}}
+< {"error":{"code":2,"message":"rejected","data":{"kind":"rejected","detail":"subscription u1 is not live"}},"id":"rpc:21","jsonrpc":"2.0"}
+> {"id":"rpc:22","jsonrpc":"2.0","method":"shutdown","params":{}}
+< {"id":"rpc:22","jsonrpc":"2.0","result":{}}

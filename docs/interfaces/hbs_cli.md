@@ -1297,7 +1297,7 @@ hbs run   <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test
 ### 21.7 이 판과 S2-N16b가 닫을 것
 
 - 이 판의 엔진은 스트림이 있는 계획에 `NotInThisStage`로 답한다(`hbs_engine.md` 16.2절). 그래서 `Subscribe`, `Mark`, `Capture`가 호스트에 오지 않고, `src/session.rs`의 효과 `match`는 그것들을 지금처럼 닿지 않는 갈래로 둔다. 1단계의 세션에는 묶음 B의 메시지가 없다.
-- S2-N16b가 닫는 것: 21.2~21.6절과 11.3절. 부록 C 3.6절의 수용(20.14절). `peer_faults`처럼 재생 상대로: 모르는 구독과 credit 없는 메시지(`stream_faults`), 알아듣지 못한 항목, 메시지 수준의 모르는 멤버, 모르는 시계의 워터마크, `log`의 상한과 세는 줄, 어댑터의 요청에 `unsupported`, `STREAM_BUDGET`을 넘는 구독(프로세스 없는 시험이나 그 사례의 테스트 파일).
+- S2-N16b가 닫는 것: 21.2~21.6절과 11.3절. 부록 C 3.6절의 수용(20.14절). `peer_faults`처럼 재생 상대로: 모르는 구독과 credit 없는 메시지(`stream_faults`), 알아듣지 못한 항목, 메시지 수준의 모르는 멤버, 모르는 시계의 워터마크, `log`의 상한과 세는 줄, 어댑터의 요청에 `unsupported`, `STREAM_BUDGET`을 넘는 구독(프로세스 없는 시험이나 그 사례의 테스트 파일). `stream_faults`의 각본(재생 상대의 대본)과 그 끝(마지막 `sim.advance`에 답이 없고, 호스트는 줄을 더 쓰지 않는다)은 `hbs_wire.md` 20.5절이다.
 
 ### 21.8 계획의 글자보다 더 정한 것 (단위 29f)
 

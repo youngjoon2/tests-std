@@ -1178,7 +1178,7 @@ hbs-sim.exe --input type <digest> <path> [--input type <digest> <path> ...]
 - 보는 차례는 위의 차례 그대로다. `device.subscribe`: `params`, 장치, 끝점, 채널(`rejected`), 그다음 스트림(`unsupported`), 마지막에 이미 있는 구독(`rejected`). `device.mark`: `params`, 그다음 구독.
 - 알림 `device.credit`의 잘못은 오류 답이 아니다: 답할 `id`가 없으므로 stderr에 한 줄이다(21.2절).
 - 오류 답은 아무것도 바꾸지 않는다: 위의 것에 더해 구독의 표, 남은 credit, 보낸 `seq`, 다음 구독 번호도 그대로다. 오류 답 앞에는 메시지도 없다.
-- 기준 대화록 `sim_streams`(계약 29의 기준 행 S2-C3 j2, 계획 1.3절)가 묶음 B의 답과 오류(같은 스트림의 둘째 구독, 모르는 구독의 credit)를 바이트로 고정한다.
+- 기준 대화록 `sim_streams`(계약 29의 기준 행 S2-C3 j2, 계획 1.3절, `hbs_wire.md` 20.6절)가 묶음 B의 답과 오류(같은 스트림의 둘째 구독, 쌍둥이가 내지 않는 스트림의 구독, 모르는 구독의 credit, 닫은 장치의 구독의 장벽)를 고정한다. `unsupported`와 정상 답은 바이트로 견준다. `rejected`의 `detail` 글은 위 표대로 계약이 아니므로 그 두 줄은 종류와 비지 않은 `detail`로 견준다(`hbs_wire.md` 20.11절의 6).
 
 ## 23. 끝남
 
@@ -1268,7 +1268,7 @@ hbs-sim.exe --input type <digest> <path> [--input type <digest> <path> ...]
 
 부록 C 3.5.2절의 "wave package closes"와 계획 7.2절의 S2-N15 행이다. 시험은 `tests/hbs_simhost.rs`의 모듈이고, 프로세스 시험은 26절처럼 `hbs_testkit::supervise` 아래에서 사건으로 촉발한다.
 
-- **대화록.** 계약 29의 기준 행(S2-C3 행 j2, j3)이 쓴 실제 시뮬레이터의 대화록마다(계획 1.3절의 실제 시뮬레이터 시나리오와 `sim_streams`, `demo_fan`, 그리고 `a_<id>` 가운데 시뮬레이터가 답하는 것): 26절의 방법(S1-14)으로 `> ` 줄을 하나씩 보내고, 그 뒤에 와야 하는 `< ` 줄을 `mask_transcript_line`으로 가려 바이트로 견준다. `> ` 줄이 알림(`device.credit`)이면 답이 없다. `< ` 줄이 알림(`device.event`)이면 답 앞에 온다(`hbs_testkit.md`, `hbs_wire.md` 17.1절).
+- **대화록.** 계약 29의 기준 행(S2-C3 행 j2, j3)이 쓴 실제 시뮬레이터의 대화록마다(계획 1.3절의 실제 시뮬레이터 시나리오와 `sim_streams`, `demo_fan`, 그리고 `a_<id>` 가운데 시뮬레이터가 답하는 것): 26절의 방법(S1-14)으로 `> ` 줄을 하나씩 보내고, 그 뒤에 와야 하는 `< ` 줄을 `mask_transcript_line`으로 가려 바이트로 견준다. `> ` 줄이 알림(`device.credit`)이면 답이 없다. `< ` 줄이 알림(`device.event`)이면 답 앞에 온다(`hbs_testkit.md`, `hbs_wire.md` 17.1절). 행 j2의 대화록마다의 입력(프로필, 모델, 타입 파일, 데모의 단위 입력)과 끼어듦의 규칙은 `hbs_wire.md` 20.1절과 20.2절이다.
 - **기다림.** credit을 기다리는 동안 stdin이 끝나면 그 앞의 답 뒤에 코드 0(23절). 기다리는 동안 온 요청은 진행 중인 요청 뒤에 온 차례로 답한다(20.1절). 모아 둔 요청의 상한(H28).
 - **결정성.** 같은 입력으로 두 번 돈 세션의 출력이 바이트로 같다(25절 9).
 - **인자와 시작.** 18.1절의 사슬(`PROFILE_CHAIN_MAX`와 그 하나 위), 19.1절의 사슬 풀기와 고리가 맞지 않는 사슬, `units` 입력(있음, 없음, 둘, 읽히지 않는 글, 팩 차원의 단위를 쓰는 `demo_fan`), 그 표가 레지스트리의 표와 같다는 것.

@@ -7,7 +7,9 @@
 //! written and read back, what contract 29c changed in the record codec before S2-N12 (with
 //! the values of a line and the header members of package S2-C3), and what contract 29b fixed
 //! of bundle B, of the member `as` and of a record's unit table; the record forms and the
-//! simulator's units input of package S2-C3 row j0.
+//! simulator's units input of package S2-C3 row j0; the stage-2 reference transcripts of bundle
+//! B and their message variants of package S2-C3 row j2, with their agreement with the stage-2
+//! reference records.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -23,6 +25,7 @@ mod reading;
 mod record_answers;
 mod records;
 mod shapes;
+mod stage_two_transcripts;
 mod support;
 mod transcripts;
 mod values;
