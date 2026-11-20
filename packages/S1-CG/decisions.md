@@ -78,3 +78,24 @@ Row 2, shell
 - 2: when the overlay closes, focus goes back to where it was if the active center item is still the one that was active when the overlay opened; otherwise it goes to the active item.
 - 3: `Command` gets an optional one-line description; the palette row shows it when present.
 - 4: accepted.
+
+## 6. Answers to the requests of S1-CGa row 3 (2026-11-20)
+
+Request numbers follow the `## 행 3 보완` section of `packages\S1-CGa\report.md`.
+
+Request 1: the eleven readings are accepted as written.
+- 1: a call that returns `Err` changes nothing and does not also emit `Rejected`. `Rejected` is for refused input.
+- 2: only `edit` (called by the owner's code) reports the owner's refusal as a value (`Ok(false)` together with `Rejected(Refused)`). `perform` and `commit_composition` are input paths and keep `Result<(), _>`: a refusal there is reported by `Rejected` only.
+- 3 to 11: accepted (position errors, a stale find answer is `Ok(false)` without range checks, an empty `edits` is `Ok(true)` with no effect, spacing tokens and row height, `OneLine`, `on_outside_press`, the `Step` shape, blank rows in comment toggle, the end row in line moves).
+
+Request 2: the six open points.
+- a. Comment toggle with an empty selection (a caret) at the insert point: the caret moves after the inserted text, with the content of the row. A1.10 stays for non-empty selections.
+- b. `reveal` with a reversed range: an error, nothing scrolls. An empty range reveals that caret position. The document names the variant; no new variant is added for this.
+- c. A second answer to a find request that was already answered: handled like a stale answer, `Ok(false)` and nothing changes.
+- d. Line move where a selection ends at the start of a row that is not moved: that row stays, and the selection end moves with the block (it stays at the start of the row that now follows the block). The selection keeps its shape relative to the moved rows.
+- e. A call that ended with `Err` leaves the widget as it was, including the typing run: typed characters after it continue the run.
+- f. A tab tooltip's first line follows the same one-line rule as the tab title and is refused with the same error.
+
+Request 3 (`ux.md` additions marked [출발점]): the lead's document package does it before stage 2 starts. Not this package.
+
+Request 4 (`interfaces.md` 4.3 and 4.4): the lead updates them when contract 46 merges.
