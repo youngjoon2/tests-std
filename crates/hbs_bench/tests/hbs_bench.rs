@@ -3,9 +3,11 @@
 //! the slice, every kind of finding, arbitrary trees), the limit lookup, the spelling table of
 //! the decode kinds and the listed traits; the builders of the stage-2 contracts; and contract
 //! 23: the files of the example project and their fixtures, `$dut` values and named limits,
-//! versions, wire lists, and the stage stubs; and contract 24: the simulation model of the
-//! example project and its fixture; and contract 30: the files of the demo project this crate
-//! decodes and their fixtures.
+//! versions, wire lists, and, since S2-N7, every decoder and function of the contract table by
+//! table (profile keys, chains, bench files, wiring, ratings, fingerprints, project files,
+//! manifests) with the trees of the stage-2 files declared by hand; and contract 24: the
+//! simulation model of the example project, its fixture and the effects `emit` and `put`; and
+//! contract 30: the files of the demo project this crate decodes and their fixtures.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -16,7 +18,13 @@ compile_error!(
 );
 
 #[cfg(feature = "fixtures")]
+mod bench_files;
+#[cfg(feature = "fixtures")]
 mod builders;
+#[cfg(feature = "fixtures")]
+mod chains;
+#[cfg(feature = "fixtures")]
+mod decode_files;
 #[cfg(feature = "fixtures")]
 mod decoded;
 #[cfg(feature = "fixtures")]
@@ -28,11 +36,19 @@ mod ecu_a_model;
 #[cfg(feature = "fixtures")]
 mod example;
 #[cfg(feature = "fixtures")]
+mod example_trees;
+#[cfg(feature = "fixtures")]
 mod files;
+#[cfg(feature = "fixtures")]
+mod fingerprints;
 #[cfg(feature = "fixtures")]
 mod kind;
 #[cfg(feature = "fixtures")]
 mod limit;
+#[cfg(feature = "fixtures")]
+mod manifest_files;
+#[cfg(feature = "fixtures")]
+mod model_effects;
 #[cfg(feature = "fixtures")]
 mod model_findings;
 #[cfg(feature = "fixtures")]
@@ -40,7 +56,13 @@ mod models;
 #[cfg(feature = "fixtures")]
 mod profile_findings;
 #[cfg(feature = "fixtures")]
+mod profile_keys;
+#[cfg(feature = "fixtures")]
+mod project_files;
+#[cfg(feature = "fixtures")]
 mod properties;
+#[cfg(feature = "fixtures")]
+mod ratings;
 #[cfg(feature = "fixtures")]
 mod skeleton;
 #[cfg(feature = "fixtures")]
@@ -53,3 +75,5 @@ mod trees;
 mod versions;
 #[cfg(feature = "fixtures")]
 mod wire_lists;
+#[cfg(feature = "fixtures")]
+mod wiring_table;

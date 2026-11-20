@@ -5,7 +5,7 @@
 use hbs_bench::fixtures::{dut_profile, role};
 use hbs_bench::{DutProfile, Rail, Role, decode_dut_profile};
 use hbs_schema::fixtures::{TreeBuilder, TreeItem, amps, decimal, name, volts};
-use hbs_schema::{Decoded, Layer, Severity, Tree, TypeName, UnitTable};
+use hbs_schema::{Decoded, Layer, Severity, Spanned, Tree, TypeName, UnitTable};
 use hbs_text::ByteRange;
 
 use crate::support::{assert_findings, error, finding, nth, only, range, whole};
@@ -577,10 +577,12 @@ fn a_rail_whose_order_cannot_be_computed_is_rail_order() {
     );
 }
 
-/// The root keys of the design outside the stage-1 subset: one finding on the key, its
-/// value not looked at, and no profile.
+/// The root keys of contract 23 that stage 1 refused as `not-supported-yet` are decoded by
+/// their rules (`hbs_bench.md` 16.1, 16.7; handed over to S2-N7): a string where an array or a
+/// table belongs is `value-type`, a string that is no quantity is `value-type`, and
+/// `extends` asks for the chain (`extends-needs-chain` on the key). No profile.
 #[test]
-fn a_root_key_outside_the_subset_is_not_supported_yet_and_the_file_gives_no_value() {
+fn a_root_key_of_contract_23_is_read_by_its_rule_and_the_file_gives_no_value() {
     for key in [
         "extends",
         "features",
@@ -598,21 +600,28 @@ fn a_root_key_outside_the_subset_is_not_supported_yet_and_the_file_gives_no_valu
             .finish();
         let decoded = decode(&tree);
         assert_eq!(decoded.value, None, "{key}");
-        assert_findings(
-            &decoded.diagnostics,
-            &[error(
-                "not-supported-yet",
-                Layer::Structure,
-                key_at(&text, key),
-            )],
-        );
+        let expected = if key == "extends" {
+            error("extends-needs-chain", Layer::Binding, key_at(&text, key))
+        } else {
+            error("value-type", Layer::Structure, only(&text, "\"x\""))
+        };
+        assert_findings(&decoded.diagnostics, &[expected]);
     }
 }
 
-/// The same for the role keys of the design outside the subset.
+/// The role keys of contract 23 that stage 1 refused are decoded by their rules (16.2;
+/// handed over to S2-N7): `switches` names a rail the file does not have (`rail-unknown` on
+/// the value), `safe` is a name and the profile decodes, `flash_regions` and `target` take an
+/// array and a table (`value-type`).
 #[test]
-fn a_role_key_outside_the_subset_is_not_supported_yet_and_the_file_gives_no_value() {
-    for key in ["switches", "safe", "flash_regions", "target"] {
+fn a_role_key_of_contract_23_is_read_by_its_rule() {
+    let cases: [(&str, Option<(&str, Layer)>); 4] = [
+        ("switches", Some(("rail-unknown", Layer::Binding))),
+        ("safe", None),
+        ("flash_regions", Some(("value-type", Layer::Structure))),
+        ("target", Some(("value-type", Layer::Structure))),
+    ];
+    for (key, expected) in cases {
         let text = format!(
             "schema = 1\nname = \"b\"\nsim = \"b.sim.toml\"\n\n[role.main]\ntype = \"supply\"\n{key} = \"x\"\n"
         );
@@ -622,23 +631,35 @@ fn a_role_key_outside_the_subset_is_not_supported_yet_and_the_file_gives_no_valu
             .pair(key, TreeItem::text("x"))
             .finish();
         let decoded = decode(&tree);
-        assert_eq!(decoded.value, None, "{key}");
-        assert_findings(
-            &decoded.diagnostics,
-            &[error(
-                "not-supported-yet",
-                Layer::Structure,
-                key_at(&text, key),
-            )],
-        );
+        match expected {
+            Some((kind, layer)) => {
+                assert_eq!(decoded.value, None, "{key}");
+                assert_findings(
+                    &decoded.diagnostics,
+                    &[error(kind, layer, only(&text, "\"x\""))],
+                );
+            }
+            None => {
+                assert!(decoded.diagnostics.is_empty(), "{:?}", decoded.diagnostics);
+                let safe = decoded.value.map(|profile| profile.roles[0].safe.clone());
+                assert_eq!(
+                    safe,
+                    Some(Some(Spanned {
+                        value: name("x"),
+                        range: only(&text, "\"x\""),
+                    }))
+                );
+            }
+        }
     }
 }
 
-/// Keys outside the subset written as tables (design 14: `[role.probe.target]`,
-/// `[identify]`): the finding is on the key in the header; what the table holds is not
-/// looked at.
+/// The keys of contract 23 written as tables (design 14: `[role.probe.target]`,
+/// `[identify]`) are read as tables (16.2, 16.4; handed over to S2-N7): what `target` holds is
+/// not looked at, and a `check` that is a bare name alone is `operand-not-allowed` on its
+/// string.
 #[test]
-fn a_table_outside_the_subset_is_one_finding_on_its_key() {
+fn the_tables_of_contract_23_are_read_as_tables() {
     let text = "schema = 1\nname = \"b\"\nsim = \"b.sim.toml\"\n\n[role.main]\ntype = \"supply\"\n\n[role.main.target]\ncpu = \"EXAMPLE-MCU\"\n\n[identify]\ncheck = [\"x\"]\n";
     let tree = head("later_tables", text)
         .header(&["role", "main"])
@@ -652,14 +673,11 @@ fn a_table_outside_the_subset_is_one_finding_on_its_key() {
     assert_eq!(decoded.value, None);
     assert_findings(
         &decoded.diagnostics,
-        &[
-            error("not-supported-yet", Layer::Structure, only(text, "target")),
-            error(
-                "not-supported-yet",
-                Layer::Structure,
-                only(text, "identify"),
-            ),
-        ],
+        &[error(
+            "operand-not-allowed",
+            Layer::Structure,
+            only(text, "\"x\""),
+        )],
     );
 }
 

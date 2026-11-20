@@ -1,36 +1,19 @@
-//! The stage stubs of contract 23 (`hbs_bench.md`, the skeleton table): each decoder answers
-//! one finding `not-in-this-stage` (error, structure) on the root table and no value; the
-//! resolution, the intersection and the fingerprint answer their own stub. The stage-1
-//! decoder keeps its stage-1 answer for the keys of contract 23 (S2-C plan W-1). The wave
-//! package of `hbs_bench` (S2-N7) replaces these tests with the behaviour.
+//! The functions that were stage stubs of contract 23 (`hbs_bench.md` 15.1) answer by their
+//! behaviour now (S2-N7): each decoder decodes, the empty chain is `chain-empty`, the
+//! resolution, the intersection and the fingerprint give their answers. And the profile
+//! decoder's answer for a file with `extends` (16.7), which replaced its stage-1 answer
+//! `not-supported-yet`. The full tables of each function are in their own modules.
 
-use hbs_bench::fixtures::{
-    TEXT_BENCH_DESK3, bench_desk3, dut_board_a, dut_ecu_a, limit_binding, opened_desk3,
-};
+use hbs_bench::fixtures::{bench_desk3, dut_board_a, dut_ecu_a, limit_binding, opened_desk3};
 use hbs_bench::{
-    BenchKind, FingerprintError, IntersectError, RoleType, Wiring, WiringProblem, decode_bench,
-    decode_dut_layer, decode_dut_profile, decode_manifest, decode_project, intersect,
-    resolve_profile, resolve_wiring, safety_fingerprint_text,
+    Bench, BoundSource, EffectiveLimit, RatingCheck, RoleType, decode_bench, decode_dut_layer,
+    decode_dut_profile, decode_manifest, decode_project, intersect, resolve_profile,
+    resolve_wiring, safety_fingerprint_text,
 };
 use hbs_schema::fixtures::{TreeBuilder, TreeItem, name, type_id, volts};
-use hbs_schema::{Decoded, Layer, Rating, Severity, Tree, UnitTable};
-use hbs_text::ByteRange;
+use hbs_schema::{Layer, Rating, Severity, Tree, UnitTable};
 
-use crate::support::{assert_findings, finding, only, whole};
-
-/// The one finding of a stub decoder.
-fn assert_stub<T: std::fmt::Debug>(decoded: &Decoded<T>, range: ByteRange) {
-    assert!(decoded.value.is_none(), "{:?}", decoded.value);
-    assert_findings(
-        &decoded.diagnostics,
-        &[finding(
-            "not-in-this-stage",
-            Severity::Error,
-            Layer::Structure,
-            range,
-        )],
-    );
-}
+use crate::support::{assert_findings, error, finding, only, range, whole};
 
 fn small_tree(text: &str) -> Tree {
     TreeBuilder::new("small", text)
@@ -39,38 +22,84 @@ fn small_tree(text: &str) -> Tree {
         .finish()
 }
 
+/// The decoders of contract 23 read the same small file by their own schemas: a bench, a
+/// layer, a project file without `name`, a manifest without its required keys.
 #[test]
-fn the_decoders_of_contract_23_answer_the_stage_stub_on_the_root() {
+fn the_decoders_of_contract_23_decode() {
     let text = "schema = 1\nname = \"x\"\n";
     let tree = small_tree(text);
-    assert_stub(&decode_bench(&tree, Some("x")), whole(text));
-    assert_stub(&decode_project(&tree), whole(text));
-    assert_stub(&decode_manifest(&tree, Some("x")), whole(text));
-    assert_stub(
-        &decode_dut_layer(&tree, &UnitTable::product(), None),
-        whole(text),
+
+    let bench = decode_bench(&tree, Some("x"));
+    assert!(bench.diagnostics.is_empty(), "{:?}", bench.diagnostics);
+    assert_eq!(
+        bench.value,
+        Some(Bench {
+            name: name("x"),
+            devices: Vec::new(),
+            wiring: Vec::new(),
+            dut_wiring: Vec::new(),
+        })
     );
-    assert_eq!(BenchKind::NotInThisStage.as_str(), "not-in-this-stage");
+
+    // A layer waits for its chain before it warns about the model.
+    let layer = decode_dut_layer(&tree, &UnitTable::product(), None);
+    assert!(layer.diagnostics.is_empty(), "{:?}", layer.diagnostics);
+    let layer = layer.value.expect("a layer");
+    assert_eq!(layer.name(), &name("x"));
+    assert_eq!(layer.extends(), None);
+
+    let project = decode_project(&tree);
+    assert_eq!(project.value, None);
+    assert_findings(
+        &project.diagnostics,
+        &[error("key-unknown", Layer::Structure, only(text, "name"))],
+    );
+
+    // The manifest has no `schema` and no `name` (29, item 15).
+    let manifest = decode_manifest(&tree, None);
+    assert_eq!(manifest.value, None);
+    let missing = error("key-missing", Layer::Structure, whole(text));
+    assert_findings(
+        &manifest.diagnostics,
+        &[
+            error("key-unknown", Layer::Structure, only(text, "schema")),
+            error("key-unknown", Layer::Structure, only(text, "name")),
+            missing.clone(),
+            missing.clone(),
+            missing.clone(),
+            missing.clone(),
+            missing,
+        ],
+    );
 }
 
-/// No layer exists before the wave package, so the chain is the empty one here.
+/// The empty chain has no file: no value, and `chain-empty` at `0..0` (17, 29 item 18).
 #[test]
-fn resolving_a_chain_answers_the_stage_stub() {
-    assert_stub(&resolve_profile(&[]), ByteRange { start: 0, end: 0 });
+fn the_empty_chain_is_chain_empty() {
+    let resolved = resolve_profile(&[]);
+    assert_eq!(resolved.value, None);
+    assert_findings(
+        &resolved.diagnostics,
+        &[error("chain-empty", Layer::Structure, range(0, 0))],
+    );
 }
 
+/// The resolution, the intersection and the fingerprint answer: `main` of `ecu_a` resolves on
+/// `desk3`, 16 V under a 30 V rating stays the limit's, and the text starts with its header.
 #[test]
-fn wiring_intersection_and_fingerprint_answer_their_stubs() {
+fn wiring_intersection_and_fingerprint_answer() {
     let types = vec![RoleType {
         role: name("main"),
         type_id: type_id("supply", 1),
     }];
+    let wiring = resolve_wiring(&bench_desk3(), &dut_ecu_a(), &types, &opened_desk3());
     assert_eq!(
-        resolve_wiring(&bench_desk3(), &dut_ecu_a(), &types, &opened_desk3()),
-        Wiring {
-            roles: Vec::new(),
-            problems: vec![WiringProblem::NotInThisStage],
-        }
+        wiring
+            .roles
+            .iter()
+            .map(|role| &role.role)
+            .collect::<Vec<_>>(),
+        vec![&name("main")]
     );
     let binding = limit_binding(name("voltage"), volts(16, 0), "rail.vbat.max".to_owned());
     let rating = Rating {
@@ -80,18 +109,25 @@ fn wiring_intersection_and_fingerprint_answer_their_stubs() {
     };
     assert_eq!(
         intersect(&binding, Some(&volts(12, 0)), &rating),
-        Err(IntersectError::NotInThisStage)
+        Ok(RatingCheck::Covered(EffectiveLimit {
+            kind: name("voltage"),
+            min: None,
+            max: volts(16, 0),
+            max_from: BoundSource::Limit,
+            origin: "rail.vbat.max".to_owned(),
+            min_origin: None,
+        }))
     );
-    assert_eq!(
-        safety_fingerprint_text(&dut_ecu_a(), &[], &[]),
-        Err(FingerprintError::NotInThisStage)
-    );
+    let text = safety_fingerprint_text(&dut_ecu_a(), &wiring.roles, &[]).expect("a text");
+    assert!(text.starts_with("hbs-safety 1\n"), "{text}");
 }
 
-/// The stage-1 decoder keeps its answer `not-supported-yet` for a key that contract 23 adds
-/// (W-1: the answer of every stage-1 input stays until the wave package).
+/// A file with `extends` given to the decoder of one file has `extends-needs-chain` on the
+/// key and no value: its chain is read by `hbs_files` and resolved by `resolve_profile`
+/// (16.7). This replaced the stage-1 answer `not-supported-yet` (S2-C decisions 23, handed
+/// over to S2-N7).
 #[test]
-fn the_stage_1_profile_decoder_keeps_its_answer_for_the_keys_of_contract_23() {
+fn the_profile_decoder_needs_the_chain_for_a_file_with_extends() {
     let text = "schema = 1\nname = \"x\"\nsim = \"x.sim.toml\"\nextends = \"ecu_a\"\n";
     let tree = TreeBuilder::new("extends", text)
         .pair("schema", TreeItem::integer(1))
@@ -104,13 +140,12 @@ fn the_stage_1_profile_decoder_keeps_its_answer_for_the_keys_of_contract_23() {
     assert_findings(
         &decoded.diagnostics,
         &[finding(
-            "not-supported-yet",
+            "extends-needs-chain",
             Severity::Error,
-            Layer::Structure,
+            Layer::Binding,
             only(text, "extends"),
         )],
     );
-    // A stage-1 profile decodes with every member of contract 23 "nothing declared".
+    // A profile without `extends` keeps every member of contract 23 "nothing declared".
     assert_eq!(dut_board_a().extends, None);
-    assert!(TEXT_BENCH_DESK3.starts_with("schema = 1\n"));
 }

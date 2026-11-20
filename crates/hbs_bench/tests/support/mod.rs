@@ -17,6 +17,17 @@ pub fn whole(text: &str) -> ByteRange {
     range(0, text.len())
 }
 
+/// `at` without its last `bytes` bytes: a value found with what follows it (`3]` for the
+/// value `3` at the end of an array).
+pub fn cut(at: ByteRange, bytes: usize) -> ByteRange {
+    range(at.start, at.end - bytes)
+}
+
+/// The first `bytes` bytes of `at`: a key found with what follows it (`baud =`).
+pub fn prefix(at: ByteRange, bytes: usize) -> ByteRange {
+    range(at.start, at.start + bytes)
+}
+
 /// Where `needle` is written in `text`; it must be written there exactly once.
 pub fn only(text: &str, needle: &str) -> ByteRange {
     let places: Vec<usize> = text.match_indices(needle).map(|(at, _)| at).collect();

@@ -1,6 +1,5 @@
 //! A simulation model (`*.sim.toml`): start states of twins and rules that join them. The
-//! effects `emit` and `put` are contract 24's (`hbs_bench.md` 5.1); the decoder of stage 1
-//! does not give them yet.
+//! effects `emit` and `put` are contract 24's (`hbs_bench.md` 5.1).
 
 use hbs_schema::{Name, Nanos, Quantity, Spanned, Value};
 use hbs_script::Condition;

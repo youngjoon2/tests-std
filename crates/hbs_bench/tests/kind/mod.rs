@@ -1,9 +1,11 @@
-//! The fixed names of the decode kinds (the description document, decode kinds).
+//! The fixed names of the decode kinds (the description document, decode kinds). The stage
+//! markers `not-supported-yet` and `not-in-this-stage` left with the wave package of the crate
+//! (S2-N7); the exhaustive match below would not compile with either.
 
 use hbs_bench::BenchKind;
 
 /// Every kind with its name, written by hand from the description document.
-const KINDS: [(BenchKind, &str); 39] = [
+const KINDS: [(BenchKind, &str); 37] = [
     (BenchKind::KeyUnknown, "key-unknown"),
     (BenchKind::KeyMissing, "key-missing"),
     (BenchKind::ValueType, "value-type"),
@@ -19,7 +21,6 @@ const KINDS: [(BenchKind, &str); 39] = [
     (BenchKind::OperandNotAllowed, "operand-not-allowed"),
     (BenchKind::EffectMissing, "effect-missing"),
     (BenchKind::SimModelMissing, "sim-model-missing"),
-    (BenchKind::NotSupportedYet, "not-supported-yet"),
     (BenchKind::MemberDuplicate, "member-duplicate"),
     (BenchKind::RoleUnknown, "role-unknown"),
     (BenchKind::SafeOrderEmpty, "safe-order-empty"),
@@ -42,7 +43,6 @@ const KINDS: [(BenchKind, &str); 39] = [
     (BenchKind::KeyConflict, "key-conflict"),
     (BenchKind::UnitInManifest, "unit-in-manifest"),
     (BenchKind::WordUnknown, "word-unknown"),
-    (BenchKind::NotInThisStage, "not-in-this-stage"),
 ];
 
 #[test]
@@ -83,7 +83,6 @@ fn the_table_holds_every_kind() {
             | BenchKind::OperandNotAllowed
             | BenchKind::EffectMissing
             | BenchKind::SimModelMissing
-            | BenchKind::NotSupportedYet
             | BenchKind::MemberDuplicate
             | BenchKind::RoleUnknown
             | BenchKind::SafeOrderEmpty
@@ -105,14 +104,7 @@ fn the_table_holds_every_kind() {
             | BenchKind::VersionInvalid
             | BenchKind::KeyConflict
             | BenchKind::UnitInManifest
-            | BenchKind::WordUnknown
-            | BenchKind::NotInThisStage => {}
+            | BenchKind::WordUnknown => {}
         }
     }
-}
-
-/// The boundary of the stage-1 subset has the one spelling every crate uses (plan C-7).
-#[test]
-fn the_subset_boundary_is_spelled_as_in_the_script_crate() {
-    assert_eq!(BenchKind::NotSupportedYet.as_str(), "not-supported-yet");
 }

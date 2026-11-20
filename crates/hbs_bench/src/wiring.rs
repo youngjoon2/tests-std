@@ -1,10 +1,12 @@
 //! Resolving the wires of a bench for one DUT profile against what the opened devices report,
 //! and intersecting a DUT limit with a device rating (design 2, design 3, design 7).
 
+use std::cmp::Ordering;
+
 use hbs_schema::{Name, Quantity, QuantityError, Rating, TypeId};
 
-use crate::bench::Bench;
-use crate::profile::{DutProfile, LimitBinding};
+use crate::bench::{Bench, Wire, wires_for};
+use crate::profile::{DutProfile, LimitBinding, Role};
 
 /// One endpoint of an opened device: what a host learned at `device.open`, or a hand-made
 /// value.
@@ -90,15 +92,13 @@ pub enum WiringProblem {
         target: String,
         with: Name,
     },
-    /// The role's `target` table is refused by the driver's target schema at `key`.
+    /// The role's `target` table is refused by the driver's target schema at `key`. The
+    /// schema comes with [`DeviceDecl`] in stage 3; [`resolve_wiring`] gives none before.
     TargetInvalid {
         role: Name,
         target: String,
         key: String,
     },
-    /// Resolution is not in this stage's skeleton: nothing was resolved. The wave package of
-    /// `hbs_bench` removes it.
-    NotInThisStage,
 }
 
 /// Every role of the profile, resolved or with its problems.
@@ -110,21 +110,244 @@ pub struct Wiring {
 }
 
 /// Resolves the wires of `bench` for `profile` against the roles' types and the opened
-/// devices. It answers a resolved role or a problem for every role of the profile and never
-/// picks between two candidates (`hbs_bench.md`, the wiring table).
+/// devices. It answers a resolved role or its problems for every role of the profile, in the
+/// profile's order, and never picks between two candidates (`hbs_bench.md`, the wiring
+/// table).
 ///
-/// Stage stub: no role, one problem `NotInThisStage`.
+/// A role is resolved when its one wire names a device of the bench that is opened, the
+/// target finds exactly one endpoint (and one channel where the endpoint has channels), the
+/// endpoint's type id is the role's, it offers every group the role needs, and no earlier role
+/// resolved to the same device, endpoint and channel. A role that `types` does not name has
+/// no type to look for: it is `TypeNotOffered`. The drivers' `target` schemas are not given
+/// in this stage, so no role's `target` is held against one.
 pub fn resolve_wiring(
     bench: &Bench,
     profile: &DutProfile,
     types: &[RoleType],
     opened: &[DeviceDecl],
 ) -> Wiring {
-    let _ = (bench, profile, types, opened);
-    Wiring {
+    let wires = wires_for(bench, &profile.name);
+    let mut wiring = Wiring {
         roles: Vec::new(),
-        problems: vec![WiringProblem::NotInThisStage],
+        problems: Vec::new(),
+    };
+    // The device, endpoint and channel of every role located so far, with the role.
+    let mut taken: Vec<(Name, Name, Option<String>, Name)> = Vec::new();
+    for role in &profile.roles {
+        let (place, wanted) = match locate(bench, role, types, opened, &wires) {
+            Ok(located) => located,
+            Err(problem) => {
+                wiring.problems.push(problem);
+                continue;
+            }
+        };
+        let Place {
+            target,
+            device,
+            endpoint,
+            channel,
+        } = place;
+        let mut problems = Vec::new();
+        if endpoint.type_id != wanted {
+            problems.push(WiringProblem::TypeMismatch {
+                role: role.name.clone(),
+                target: target.clone(),
+                wanted: wanted.clone(),
+                offered: endpoint.type_id.clone(),
+            });
+        }
+        for group in &role.needs {
+            if !endpoint.groups.contains(group) {
+                problems.push(WiringProblem::GroupMissing {
+                    role: role.name.clone(),
+                    target: target.clone(),
+                    group: group.clone(),
+                });
+            }
+        }
+        let shared = taken
+            .iter()
+            .find(|(on, at, by, _)| *on == device.device && *at == endpoint.id && *by == channel);
+        if let Some((_, _, _, with)) = shared {
+            problems.push(WiringProblem::ChannelShared {
+                role: role.name.clone(),
+                target: target.clone(),
+                with: with.clone(),
+            });
+        }
+        taken.push((
+            device.device.clone(),
+            endpoint.id.clone(),
+            channel.clone(),
+            role.name.clone(),
+        ));
+        if problems.is_empty() {
+            wiring.roles.push(ResolvedRole {
+                role: role.name.clone(),
+                device: device.device.clone(),
+                endpoint: endpoint.id.clone(),
+                channel,
+                groups: endpoint.groups.clone(),
+                rating: endpoint.rating.clone(),
+            });
+        } else {
+            wiring.problems.extend(problems);
+        }
     }
+    wiring
+}
+
+/// Where a role's one wire leads: the target as written, the opened device, its endpoint and
+/// the channel.
+struct Place<'d> {
+    target: String,
+    device: &'d DeviceDecl,
+    endpoint: &'d EndpointDecl,
+    channel: Option<String>,
+}
+
+/// The place a role's wire leads to with the role's type id, or the first problem that stops
+/// the search.
+fn locate<'d>(
+    bench: &Bench,
+    role: &Role,
+    types: &[RoleType],
+    opened: &'d [DeviceDecl],
+    wires: &[Wire],
+) -> Result<(Place<'d>, TypeId), WiringProblem> {
+    let name = || role.name.clone();
+    let mine: Vec<&Wire> = wires.iter().filter(|wire| wire.role == role.name).collect();
+    let wire = match mine.as_slice() {
+        [] => return Err(WiringProblem::Unwired { role: name() }),
+        [wire] => *wire,
+        _ => {
+            return Err(WiringProblem::Duplicate {
+                role: name(),
+                targets: mine.iter().map(|wire| target_text(wire)).collect(),
+            });
+        }
+    };
+    let target = target_text(wire);
+    let written = &wire.target.value;
+    if !bench
+        .devices
+        .iter()
+        .any(|device| device.name == written.device)
+    {
+        return Err(WiringProblem::DeviceUnknown {
+            role: name(),
+            target,
+        });
+    }
+    let Some(device) = opened.iter().find(|device| device.device == written.device) else {
+        return Err(WiringProblem::NotOpened {
+            role: name(),
+            target,
+        });
+    };
+    let Some(wanted) = types
+        .iter()
+        .find(|known| known.role == role.name)
+        .map(|known| known.type_id.clone())
+    else {
+        return Err(WiringProblem::TypeNotOffered {
+            role: name(),
+            target,
+        });
+    };
+    let of_type: Vec<&EndpointDecl> = device
+        .endpoints
+        .iter()
+        .filter(|endpoint| endpoint.type_id == wanted)
+        .collect();
+    let by_id = |id: &str| {
+        device
+            .endpoints
+            .iter()
+            .find(|endpoint| endpoint.id.as_str() == id)
+    };
+    let (endpoint, channel) = match written.rest.as_slice() {
+        [] => match of_type.as_slice() {
+            [] => {
+                return Err(WiringProblem::TypeNotOffered {
+                    role: name(),
+                    target,
+                });
+            }
+            [endpoint] => (*endpoint, None),
+            _ => {
+                return Err(WiringProblem::Ambiguous {
+                    role: name(),
+                    target,
+                });
+            }
+        },
+        [segment] => {
+            let as_endpoint = by_id(segment);
+            let as_channel = match of_type.as_slice() {
+                [endpoint] if endpoint.channels.contains(segment) => Some(*endpoint),
+                _ => None,
+            };
+            match (as_endpoint, as_channel) {
+                (Some(_), Some(_)) => {
+                    return Err(WiringProblem::Ambiguous {
+                        role: name(),
+                        target,
+                    });
+                }
+                (Some(endpoint), None) => (endpoint, None),
+                (None, Some(endpoint)) => (endpoint, Some(segment.clone())),
+                (None, None) => {
+                    return Err(WiringProblem::EndpointUnknown {
+                        role: name(),
+                        target,
+                    });
+                }
+            }
+        }
+        [endpoint, channel, ..] => {
+            let Some(endpoint) = by_id(endpoint) else {
+                return Err(WiringProblem::EndpointUnknown {
+                    role: name(),
+                    target,
+                });
+            };
+            if !endpoint.channels.contains(channel) {
+                return Err(WiringProblem::ChannelUnknown {
+                    role: name(),
+                    target,
+                });
+            }
+            (endpoint, Some(channel.clone()))
+        }
+    };
+    // "The first channel" is never taken for one not written (design 1, principle 2).
+    if channel.is_none() && !endpoint.channels.is_empty() {
+        return Err(WiringProblem::ChannelMissing {
+            role: name(),
+            target,
+        });
+    }
+    Ok((
+        Place {
+            target,
+            device,
+            endpoint,
+            channel,
+        },
+        wanted,
+    ))
+}
+
+/// A wire's target as written: the device and its segments joined by dots (`psu1.ch1`).
+fn target_text(wire: &Wire) -> String {
+    let target = &wire.target.value;
+    let mut text = target.device.as_str().to_owned();
+    for segment in &target.rest {
+        text.push('.');
+        text.push_str(segment);
+    }
+    text
 }
 
 /// A DUT limit intersected with a device rating: the effective bounds and where each came
@@ -166,20 +389,56 @@ pub enum IntersectError {
     KindMismatch { limit: Name, rating: Name },
     /// Two bounds could not be compared (the error of `Quantity::compare`).
     Compare(QuantityError),
-    /// Not in this stage's skeleton. The wave package of `hbs_bench` removes it.
-    NotInThisStage,
 }
 
-/// The effective limit of `binding` under `rating`: the smaller maximum, the larger minimum
-/// where both exist, and `Short` when a `nominal` is given and the rating's maximum is below
-/// it (`hbs_bench.md`, the rating table).
-///
-/// Stage stub: `Err(IntersectError::NotInThisStage)`.
+/// The effective limit of `binding` under `rating`: the smaller maximum (the limit's when the
+/// two are equal), the larger minimum where both exist or the one that exists, and `Short`
+/// when a `nominal` is given and the rating's maximum is below it (`hbs_bench.md`, the rating
+/// table). `origin` and `min_origin` are the binding's. A comparison without an exact answer
+/// is returned as `Compare`, never taken as an order.
 pub fn intersect(
     binding: &LimitBinding,
     nominal: Option<&Quantity>,
     rating: &Rating,
 ) -> Result<RatingCheck, IntersectError> {
-    let _ = (binding, nominal, rating);
-    Err(IntersectError::NotInThisStage)
+    if binding.kind != rating.kind {
+        return Err(IntersectError::KindMismatch {
+            limit: binding.kind.clone(),
+            rating: rating.kind.clone(),
+        });
+    }
+    let order =
+        |left: &Quantity, right: &Quantity| left.compare(right).map_err(IntersectError::Compare);
+    if let Some(nominal) = nominal
+        && order(&rating.max, nominal)? == Ordering::Less
+    {
+        return Ok(RatingCheck::Short {
+            nominal: nominal.clone(),
+            rating_max: rating.max.clone(),
+        });
+    }
+    let (max, max_from) = if order(&rating.max, &binding.max)? == Ordering::Less {
+        (rating.max.clone(), BoundSource::Rating)
+    } else {
+        (binding.max.clone(), BoundSource::Limit)
+    };
+    let min = match (&binding.min, &rating.min) {
+        (Some(limit), Some(rated)) => {
+            if order(rated, limit)? == Ordering::Greater {
+                Some(rated.clone())
+            } else {
+                Some(limit.clone())
+            }
+        }
+        (Some(only), None) | (None, Some(only)) => Some(only.clone()),
+        (None, None) => None,
+    };
+    Ok(RatingCheck::Covered(EffectiveLimit {
+        kind: binding.kind.clone(),
+        min,
+        max,
+        max_from,
+        origin: binding.origin.clone(),
+        min_origin: binding.min_origin.clone(),
+    }))
 }

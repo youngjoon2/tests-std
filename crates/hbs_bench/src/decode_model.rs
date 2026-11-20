@@ -1,8 +1,8 @@
-//! Decoding the tree of a simulation model (`*.sim.toml`), the stage-1 subset (contract 16,
-//! section 5).
+//! Decoding the tree of a simulation model (`*.sim.toml`): start states and rules with the
+//! effects `draw`, `emit` and `put` (contract 16 section 5, contract 24 section 5.1).
 
 use hbs_schema::{
-    Decoded, DiagnosticKind, Dimension, Name, Nanos, Tree, TreeEntry, TreeTable, TreeValue,
+    Decoded, Dimension, Name, Nanos, Spanned, Tree, TreeEntry, TreeKind, TreeTable, TreeValue,
     UnitTable, Value,
 };
 use hbs_script::{Condition, ConditionTest, Operand, ValueExpr, parse_condition};
@@ -11,10 +11,14 @@ use crate::kind::BenchKind;
 use crate::model::{InitialState, Rule, RuleEffect, SimModel};
 use crate::read::{self, Findings, element_of, every, place_of};
 
+/// The keys of a rule that give it an effect.
+const EFFECT_KEYS: [&str; 3] = ["draw", "emit", "put"];
+
 /// Decodes the tree of a `*.sim.toml`.
 ///
 /// The value is `None` when any diagnostic is an error. Whether the roles, state names,
-/// inputs and readings it names exist is not looked at here: the twin world checks them.
+/// inputs, readings, fields and tables it names exist, and what type each text of an effect
+/// has, is not looked at here: the twin world checks them against the role's type.
 pub fn decode_sim_model(tree: &Tree, units: &UnitTable) -> Decoded<SimModel> {
     let mut found = Findings::new();
     let mut initial = Some(Vec::new());
@@ -94,31 +98,34 @@ fn rules_of(found: &mut Findings, entry: &TreeEntry, units: &UnitTable) -> Optio
     }))
 }
 
-/// One rule: its conditions, its delay and its effects.
+/// One rule: its conditions, its delay and its effects. The effects are in the file order of
+/// their keys, and the inputs of a `draw` in their order at its place.
 fn rule(found: &mut Findings, table: &TreeTable, units: &UnitTable, place: &str) -> Option<Rule> {
     let mut when = None;
     let mut after = None;
-    let mut effects = Some(Vec::new());
+    let mut effects: Vec<Option<Vec<RuleEffect>>> = Vec::new();
     for entry in &table.entries {
         let key = entry.key.as_str();
         let at = place_of(place, key);
+        let value = &entry.value;
         match key {
-            "when" => when = conditions(found, &entry.value, &at),
-            "after" => after = delay(found, &entry.value, units, &at),
-            "draw" => effects = draws(found, &entry.value, units, &at),
-            // Contract 24 adds it.
-            "emit" => found.add(BenchKind::NotSupportedYet, entry.key_range, &at),
+            "when" => when = conditions(found, value, &at),
+            "after" => after = delay(found, value, units, &at),
+            "draw" => effects.push(draws(found, value, units, &at)),
+            "emit" => effects.push(emit(found, value, &at).map(|effect| vec![effect])),
+            "put" => effects.push(put(found, value, &at).map(|effect| vec![effect])),
             _ => found.add(BenchKind::KeyUnknown, entry.key_range, &at),
         }
     }
     read::require(found, table, place, &["when", "after"]);
-    if table.get("draw").is_none() && table.get("emit").is_none() {
+    if EFFECT_KEYS.iter().all(|key| table.get(key).is_none()) {
         found.add(BenchKind::EffectMissing, table.range, place);
     }
+    let effects = every(effects.into_iter())?;
     Some(Rule {
         when: when?,
         after: after?,
-        effects: effects?,
+        effects: effects.into_iter().flatten().collect(),
     })
 }
 
@@ -136,55 +143,58 @@ fn conditions(found: &mut Findings, value: &TreeValue, place: &str) -> Option<Ve
 /// One `when` string, read by the condition grammar of `.hbt`. The condition keeps the
 /// ranges inside its own text; a finding goes on the whole string value, because escapes in
 /// the string would put the two kinds of offset apart.
-///
-/// A condition of a form this crate does not read yet is `not-supported-yet` before anything
-/// else, whatever the parser made of it (plan W-4): the full parser types the forms of
-/// contract 22, and [`is_model_form`] refuses them here. The parser of stage 1 refuses them
-/// itself with the subset marker, whose spelling is one in every crate (plan C-7).
 fn condition(found: &mut Findings, item: &TreeValue, place: &str) -> Option<Condition> {
     let text = read::text(found, item, place)?;
     let kind = match parse_condition(text) {
-        Ok(condition) if !is_model_form(&condition) => BenchKind::NotSupportedYet,
-        Ok(condition) if matches!(condition.left, Operand::Reading { .. }) => {
-            return Some(condition);
-        }
-        // A model reads `role.reading[.field]` only (plan 2.4).
-        Ok(_) => BenchKind::OperandNotAllowed,
-        Err(refused) if refused.kind == DiagnosticKind(BenchKind::NotSupportedYet.as_str()) => {
-            BenchKind::NotSupportedYet
-        }
+        Ok(condition) => match model_form(&condition) {
+            Ok(()) => return Some(condition),
+            Err(kind) => kind,
+        },
         Err(_) => BenchKind::ConditionInvalid,
     };
     found.add(kind, item.range, place);
     None
 }
 
-/// Whether a condition is of the forms a model reads in stage 1: a left operand
-/// `role.reading[.field]` without arguments or a bare name (which has its own finding), and a
-/// comparison with, or a range of, numbers, quantities and words. Every other form of the
-/// grammar (contract 22: a `call` or `$` source, reading arguments, a source alone,
-/// `contains`, `matches`, a string, a tolerance or a prefixed integer as the value) is not.
-fn is_model_form(condition: &Condition) -> bool {
-    let left = match &condition.left {
-        Operand::Reading { args, .. } => args.is_empty(),
-        Operand::Bare(_) => true,
-        _ => false,
+/// Whether a condition is of the forms a model reads (contract 24, `hbs_bench.md` 5.1): the
+/// left side is `role.reading[.field]`, with arguments or without, and the test is a
+/// comparison or a range whose values, like the arguments' values, are numbers, quantities,
+/// words, `0x`/`0b` integers, strings or bytes.
+///
+/// Every other form of the grammar is refused with the kind of its side: a source that is no
+/// reading (a bare name, `call`, `$`) or a source alone ("it happens", which only an event
+/// reads) is `operand-not-allowed`; the tests `contains` and `matches`, and a value with a
+/// tolerance or a `$` reference, are `condition-invalid`. The left side is looked at first.
+/// Whether a reading is an event is the type's to know (contract 25 checks it).
+fn model_form(condition: &Condition) -> Result<(), BenchKind> {
+    let Operand::Reading { args, .. } = &condition.left else {
+        return Err(BenchKind::OperandNotAllowed);
     };
-    let values = match &condition.test {
-        ConditionTest::Compare { value, .. } => is_model_value(&value.value),
-        ConditionTest::InRange { low, high } => {
-            is_model_value(&low.value) && is_model_value(&high.value)
-        }
-        _ => false,
+    let values: Vec<&ValueExpr> = match &condition.test {
+        ConditionTest::Compare { value, .. } => vec![&value.value],
+        ConditionTest::InRange { low, high } => vec![&low.value, &high.value],
+        ConditionTest::Occurs => return Err(BenchKind::OperandNotAllowed),
+        _ => return Err(BenchKind::ConditionInvalid),
     };
-    left && values
+    let arguments = args.iter().map(|argument| &argument.value.value);
+    if arguments.chain(values).all(is_model_value) {
+        Ok(())
+    } else {
+        Err(BenchKind::ConditionInvalid)
+    }
 }
 
-/// A number, a quantity or a word.
+/// A number, a quantity, a word, a prefixed integer, a string or bytes.
 fn is_model_value(value: &ValueExpr) -> bool {
     matches!(
         value,
-        ValueExpr::Number(_) | ValueExpr::Quantity { .. } | ValueExpr::Word(_)
+        ValueExpr::Number(_)
+            | ValueExpr::Quantity { .. }
+            | ValueExpr::Word(_)
+            | ValueExpr::Integer { .. }
+            | ValueExpr::Text(_)
+            | ValueExpr::Raw(_)
+            | ValueExpr::Bytes(_)
     )
 }
 
@@ -239,15 +249,105 @@ fn draws(
     )
 }
 
+/// `emit = { role = "<role>", <event reading> = <value> }`: `role` and exactly one other key,
+/// the event reading. A string value is the text of the reading's default field; a table
+/// gives a text per field, in file order. A second reading key is `key-conflict`.
+fn emit(found: &mut Findings, value: &TreeValue, place: &str) -> Option<RuleEffect> {
+    let table = read::table(found, value, place)?;
+    let mut role = None;
+    let mut reading: Option<Option<(Name, Fields)>> = None;
+    for entry in &table.entries {
+        let at = place_of(place, &entry.key);
+        if entry.key == "role" {
+            role = read::name(found, &entry.value, &at);
+        } else if reading.is_some() {
+            found.add(BenchKind::KeyConflict, entry.key_range, &at);
+        } else {
+            let name = read::key_name(found, entry, &at);
+            let fields = event_fields(found, &entry.value, &at);
+            reading = Some(name.zip(fields));
+        }
+    }
+    read::require(found, table, place, &["role"]);
+    let Some(reading) = reading else {
+        found.add(BenchKind::EffectMissing, table.range, place);
+        return None;
+    };
+    let (reading, fields) = reading?;
+    Some(RuleEffect::Emit {
+        role: role?,
+        reading,
+        fields,
+    })
+}
+
+/// The texts of an event, each with the field it is for (`None`: the default field).
+type Fields = Vec<(Option<Name>, Spanned<String>)>;
+
+/// The value of an `emit` reading key: a string for the default field, or a table of field
+/// texts that is not empty.
+fn event_fields(found: &mut Findings, value: &TreeValue, place: &str) -> Option<Fields> {
+    let table = match &value.kind {
+        TreeKind::Text(_) => {
+            let text = read::spanned_text(found, value, place)?;
+            return Some(vec![(None, text)]);
+        }
+        TreeKind::Table(table) => table,
+        _ => {
+            found.add(BenchKind::ValueType, value.range, place);
+            return None;
+        }
+    };
+    if table.entries.is_empty() {
+        found.add(BenchKind::EffectMissing, table.range, place);
+        return None;
+    }
+    every(table.entries.iter().map(|field| {
+        let at = place_of(place, &field.key);
+        let name = read::key_name(found, field, &at);
+        let text = read::spanned_text(found, &field.value, &at);
+        name.zip(text).map(|(name, text)| (Some(name), text))
+    }))
+}
+
+/// `put = { role = "<role>", table = "<table>", key = "<text>", value = "<text>" }`: all four
+/// keys are required; the key and the value are texts as written.
+fn put(found: &mut Findings, value: &TreeValue, place: &str) -> Option<RuleEffect> {
+    let table = read::table(found, value, place)?;
+    let mut role = None;
+    let mut named = None;
+    let mut key = None;
+    let mut written = None;
+    for entry in &table.entries {
+        let at = place_of(place, &entry.key);
+        let value = &entry.value;
+        match entry.key.as_str() {
+            "role" => role = read::name(found, value, &at),
+            "table" => named = read::name(found, value, &at),
+            "key" => key = read::spanned_text(found, value, &at),
+            "value" => written = read::spanned_text(found, value, &at),
+            _ => found.add(BenchKind::KeyUnknown, entry.key_range, &at),
+        }
+    }
+    read::require(found, table, place, &["role", "table", "key", "value"]);
+    Some(RuleEffect::Put {
+        role: role?,
+        table: named?,
+        key: key?,
+        value: written?,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use hbs_schema::{Decimal, Name, Spanned, TypeName};
     use hbs_script::{
-        Argument, Call, CompareOp, Condition, ConditionTest, Operand, Reference, ValueExpr,
+        Argument, Call, CompareOp, Condition, ConditionTest, Operand, Radix, Reference, ValueExpr,
     };
     use hbs_text::ByteRange;
 
-    use super::is_model_form;
+    use super::model_form;
+    use crate::kind::BenchKind;
 
     const AT: ByteRange = ByteRange { start: 0, end: 1 };
 
@@ -268,6 +368,13 @@ mod tests {
             reading: name("voltage"),
             field: None,
             args,
+        }
+    }
+
+    fn argument(value: ValueExpr) -> Argument {
+        Argument {
+            name: name("addr"),
+            value: spanned(value),
         }
     }
 
@@ -297,50 +404,36 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_stage_1_forms_are_model_forms() {
-        let word = || ValueExpr::Word(name("on").value);
-        let volts = || ValueExpr::Quantity {
-            number: decimal(12),
-            unit: spanned("V".to_owned()),
-        };
-        for test in [
-            equals(twelve()),
-            equals(word()),
-            equals(volts()),
-            ConditionTest::InRange {
-                low: spanned(twelve()),
-                high: spanned(volts()),
+    /// The values a model reads, as the value of a comparison, an end of a range, or the
+    /// value of an argument.
+    fn model_values() -> Vec<ValueExpr> {
+        vec![
+            twelve(),
+            ValueExpr::Quantity {
+                number: decimal(12),
+                unit: spanned("V".to_owned()),
             },
-        ] {
-            assert!(is_model_form(&of(reading(Vec::new()), test.clone())));
-            // A bare name is a stage-1 form: its own finding is `operand-not-allowed`.
-            assert!(is_model_form(&of(Operand::Bare(name("output")), test)));
-        }
+            ValueExpr::Word(name("on").value),
+            ValueExpr::Integer {
+                value: 0x2000_0000,
+                radix: Radix::Hex,
+            },
+            ValueExpr::Integer {
+                value: 5,
+                radix: Radix::Binary,
+            },
+            ValueExpr::Text("BOOT OK".to_owned()),
+            ValueExpr::Raw("BOOT OK".to_owned()),
+            ValueExpr::Bytes(vec![0x01, 0x02]),
+        ]
     }
 
-    #[test]
-    fn every_later_form_of_a_condition_is_no_model_form() {
-        let text = || ValueExpr::Text("on".to_owned());
-        let call = Call {
-            name: spanned(match TypeName::new("power_up") {
-                Some(name) => name,
-                None => panic!("no type name"),
-            }),
-            primary: None,
-            args: Vec::new(),
-        };
-        let argument = Argument {
-            name: name("channel"),
-            value: spanned(twelve()),
-        };
-        let later_values = [
-            text(),
-            ValueExpr::Raw("on".to_owned()),
-            ValueExpr::Bytes(vec![0x0c]),
-            ValueExpr::Integer {
-                value: 12,
-                radix: hbs_script::Radix::Hex,
+    /// The values a model does not read: a tolerance and the two references.
+    fn later_values() -> Vec<ValueExpr> {
+        vec![
+            ValueExpr::Toleranced {
+                center: Box::new(spanned(twelve())),
+                tolerance: Box::new(spanned(twelve())),
             },
             ValueExpr::Reference(Reference::Name {
                 name: name("level").value,
@@ -349,40 +442,83 @@ mod tests {
             ValueExpr::Reference(Reference::Dut {
                 path: vec![name("rail").value],
             }),
-            ValueExpr::Toleranced {
-                center: Box::new(spanned(twelve())),
-                tolerance: Box::new(spanned(twelve())),
-            },
-        ];
-        let mut later = vec![
-            of(reading(vec![argument]), equals(twelve())),
-            of(Operand::Call(call), equals(twelve())),
-            of(
-                Operand::Reference(spanned(Reference::Name {
-                    name: name("level").value,
-                    field: None,
-                })),
-                equals(twelve()),
-            ),
-            of(reading(Vec::new()), ConditionTest::Occurs),
-            of(
-                reading(Vec::new()),
-                ConditionTest::Contains(spanned(text())),
-            ),
-            of(reading(Vec::new()), ConditionTest::Matches(spanned(text()))),
-        ];
-        for value in later_values {
-            later.push(of(reading(Vec::new()), equals(value.clone())));
-            later.push(of(
-                reading(Vec::new()),
+        ]
+    }
+
+    #[test]
+    fn readings_with_arguments_and_every_value_of_contract_24_are_model_forms() {
+        for value in model_values() {
+            for test in [
+                equals(value.clone()),
                 ConditionTest::InRange {
                     low: spanned(twelve()),
-                    high: spanned(value),
+                    high: spanned(value.clone()),
+                },
+            ] {
+                assert_eq!(model_form(&of(reading(Vec::new()), test.clone())), Ok(()));
+                let with_argument = reading(vec![argument(value.clone())]);
+                assert_eq!(model_form(&of(with_argument, test)), Ok(()));
+            }
+        }
+    }
+
+    #[test]
+    fn a_source_that_is_no_reading_or_stands_alone_is_operand_not_allowed() {
+        let call = Call {
+            name: spanned(match TypeName::new("power_up") {
+                Some(name) => name,
+                None => panic!("no type name"),
+            }),
+            primary: None,
+            args: Vec::new(),
+        };
+        let reference = Operand::Reference(spanned(Reference::Name {
+            name: name("level").value,
+            field: None,
+        }));
+        for condition in [
+            of(Operand::Bare(name("output")), equals(twelve())),
+            of(Operand::Call(call), equals(twelve())),
+            of(reference, equals(twelve())),
+            of(reading(Vec::new()), ConditionTest::Occurs),
+            // The left side is looked at before the value.
+            of(
+                Operand::Bare(name("output")),
+                equals(later_values()[0].clone()),
+            ),
+        ] {
+            assert_eq!(
+                model_form(&condition),
+                Err(BenchKind::OperandNotAllowed),
+                "{condition:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_text_test_or_a_value_a_model_does_not_read_is_condition_invalid() {
+        let text = || spanned(ValueExpr::Text("on".to_owned()));
+        let mut refused = vec![
+            of(reading(Vec::new()), ConditionTest::Contains(text())),
+            of(reading(Vec::new()), ConditionTest::Matches(text())),
+        ];
+        for value in later_values() {
+            refused.push(of(reading(Vec::new()), equals(value.clone())));
+            refused.push(of(
+                reading(Vec::new()),
+                ConditionTest::InRange {
+                    low: spanned(value.clone()),
+                    high: spanned(twelve()),
                 },
             ));
+            refused.push(of(reading(vec![argument(value)]), equals(twelve())));
         }
-        for condition in later {
-            assert!(!is_model_form(&condition), "{condition:?}");
+        for condition in refused {
+            assert_eq!(
+                model_form(&condition),
+                Err(BenchKind::ConditionInvalid),
+                "{condition:?}"
+            );
         }
     }
 }

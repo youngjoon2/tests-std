@@ -1,14 +1,14 @@
 //! Bench-side model: DUT profiles, limits and the simulation model (contract 16), and the full
-//! TOML schemas of stage 2 (contract 23): every key of a DUT profile with `extends`, bench
-//! files with wiring, rating intersection, the safety fingerprint, the project file and the
-//! pack manifest.
+//! TOML schemas of stage 2 (contracts 23 and 24): every key of a DUT profile with `extends`,
+//! the simulation model with `emit` and `put`, bench files with wiring, rating intersection,
+//! the safety fingerprint, the project file and the pack manifest.
 //!
 //! The description document is `docs/interfaces/hbs_bench.md`. The decoders read the trees
 //! that the IO layer built, report every finding with the range of a key or a value of the
-//! file, and give a value only when no finding is an error. The stage-1 decoders keep their
-//! subset until the wave package of this crate widens them; the decoders of contract 23 are
-//! stage stubs until then (`not-in-this-stage`). [`DutProfile::limit`] answers which limit a
-//! role is bound to; [`DutProfile::value_at`] what `$dut.<path>` reads.
+//! file, and give a value only when no finding is an error. A profile that `extends` another
+//! is decoded one file at a time ([`decode_dut_layer`]) and resolved as a chain
+//! ([`resolve_profile`]). [`DutProfile::limit`] answers which limit a role is bound to;
+//! [`DutProfile::value_at`] what `$dut.<path>` reads.
 //!
 //! This crate reads no file and computes no digest. A role's type is a name here: whether the
 //! registry has it is the plan's question. Whether the roles, states, inputs and readings a
@@ -17,6 +17,7 @@
 mod bench;
 mod decode_model;
 mod decode_profile;
+mod dut_file;
 mod fingerprint;
 mod kind;
 mod layer;
