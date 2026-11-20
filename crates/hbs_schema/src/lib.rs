@@ -1,10 +1,9 @@
 //! Exact decimals, units and dimensions, values and value types, labels, step references,
 //! diagnostics and the ranged data tree (contract 14).
 //!
-//! The description document is `docs/interfaces/hbs_schema.md`. This is the contract skeleton:
-//! the types, the constructors, the accessors, the product unit table and the closed spelling
-//! tables are real. The bodies that read a number, calculate or convert answer with the stage
-//! error of their error type until the stage-1 implementation package fills them.
+//! The description document is `docs/interfaces/hbs_schema.md`. Numbers are kept as written
+//! and calculated exactly: a calculation gives the exact result or an error, never a rounded
+//! value.
 //!
 //! No floating-point type appears in this crate.
 

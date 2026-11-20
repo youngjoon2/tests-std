@@ -1,5 +1,5 @@
 //! `Decimal`: construction from parts, equality by spelling, the numeric comparison, the
-//! error of its own for a zero divisor and the stage stubs.
+//! error of its own for a zero divisor, reading a number and its canonical spelling.
 
 use std::cmp::Ordering;
 use std::collections::HashSet;
@@ -253,16 +253,268 @@ fn division_by_zero_is_an_error_of_its_own_and_not_inexact() {
 }
 
 #[test]
-fn reading_a_number_is_not_in_the_skeleton() {
-    assert_eq!(Decimal::parse("12.0"), Err(DecimalError::NotInThisStage));
+fn reading_a_number_keeps_the_digits_written_after_the_point() {
+    let cases: [(&str, i128, u8); 13] = [
+        ("12", 12, 0),
+        ("12.0", 120, 1),
+        ("0.25", 25, 2),
+        ("-0.005", -5, 3),
+        ("+5", 5, 0),
+        ("-0.0", 0, 1),
+        ("-0", 0, 0),
+        ("+0", 0, 0),
+        ("0", 0, 0),
+        ("0.000", 0, 3),
+        ("100", 100, 0),
+        ("1.050", 1050, 3),
+        ("-12.5", -125, 1),
+    ];
+    for (text, mantissa, scale) in cases {
+        assert_eq!(
+            Decimal::parse(text),
+            Ok(decimal(mantissa, scale)),
+            "{text:?}"
+        );
+    }
 }
 
 #[test]
-fn arithmetic_is_not_in_the_skeleton() {
-    let left = decimal(1, 1);
-    let right = decimal(2, 1);
-    assert_eq!(left.checked_add(&right), Err(DecimalError::NotInThisStage));
-    assert_eq!(left.checked_sub(&right), Err(DecimalError::NotInThisStage));
-    assert_eq!(left.checked_mul(&right), Err(DecimalError::NotInThisStage));
-    assert_eq!(left.checked_div(&right), Err(DecimalError::NotInThisStage));
+fn a_text_outside_the_grammar_names_the_longest_start_a_number_can_have() {
+    let cases: [(&str, usize); 28] = [
+        // the table of the contract
+        ("", 0),
+        ("abc", 0),
+        (".5", 0),
+        ("+", 1),
+        ("012", 1),
+        ("1 V", 1),
+        ("1e3", 1),
+        ("--1", 1),
+        ("1.", 2),
+        ("1..2", 2),
+        ("1.5x", 3),
+        // a zero in front of the whole part
+        ("00", 1),
+        ("00.5", 1),
+        ("-01", 2),
+        // spaces, separators and other bases
+        (" 1", 0),
+        ("1 ", 1),
+        ("1_000", 1),
+        ("0x10", 1),
+        ("0b1", 1),
+        ("1,5", 1),
+        ("-", 1),
+        ("-.5", 1),
+        ("+-1", 1),
+        ("1.2.3", 3),
+        ("1.5e3", 3),
+        // digits that are not ASCII
+        ("\u{0661}", 0),
+        ("1\u{FF11}", 1),
+        ("2.\u{0665}", 2),
+    ];
+    for (text, at) in cases {
+        assert_eq!(
+            Decimal::parse(text),
+            Err(DecimalError::Syntax { at }),
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
+fn more_than_thirty_digits_after_the_point_is_too_precise() {
+    let thirty = format!("0.{}1", "0".repeat(29));
+    assert_eq!(Decimal::parse(&thirty), Ok(decimal(1, 30)));
+    let thirty_one = format!("0.{}1", "0".repeat(30));
+    assert_eq!(Decimal::parse(&thirty_one), Err(DecimalError::TooPrecise));
+    // Zeros count as digits: the scale is what is written.
+    let zeros = format!("1.{}", "0".repeat(31));
+    assert_eq!(Decimal::parse(&zeros), Err(DecimalError::TooPrecise));
+}
+
+#[test]
+fn a_mantissa_outside_the_range_is_an_overflow() {
+    assert_eq!(
+        Decimal::parse("170141183460469231731687303715884105727"),
+        Ok(decimal(i128::MAX, 0))
+    );
+    assert_eq!(
+        Decimal::parse("-170141183460469231731687303715884105728"),
+        Ok(decimal(i128::MIN, 0))
+    );
+    assert_eq!(
+        Decimal::parse("170141183460469231731687303715884105728"),
+        Err(DecimalError::Overflow)
+    );
+    assert_eq!(
+        Decimal::parse("-170141183460469231731687303715884105729"),
+        Err(DecimalError::Overflow)
+    );
+    // The point does not change the mantissa: all the digits count.
+    assert_eq!(
+        Decimal::parse("170141183.460469231731687303715884105728"),
+        Err(DecimalError::Overflow)
+    );
+    assert_eq!(
+        Decimal::parse("-1701411834.60469231731687303715884105728"),
+        Ok(decimal(i128::MIN, 29))
+    );
+}
+
+#[test]
+fn the_errors_of_reading_are_looked_at_in_order() {
+    // Grammar before precision: thirty-one digits after the point and a letter at the end.
+    let both = format!("0.{}x", "1".repeat(31));
+    assert_eq!(Decimal::parse(&both), Err(DecimalError::Syntax { at: 33 }));
+    // Precision before range: thirty-one digits after the point and a mantissa that does
+    // not fit.
+    let wide = format!("{}.{}", "9".repeat(20), "9".repeat(31));
+    assert_eq!(Decimal::parse(&wide), Err(DecimalError::TooPrecise));
+    // Grammar before range.
+    let long = format!("{}x", "9".repeat(50));
+    assert_eq!(Decimal::parse(&long), Err(DecimalError::Syntax { at: 50 }));
+}
+
+#[test]
+fn the_output_is_the_canonical_spelling() {
+    let cases: [(i128, u8, &str); 12] = [
+        // the table of the contract
+        (12, 0, "12"),
+        (120, 1, "12.0"),
+        (25, 2, "0.25"),
+        (-5, 3, "-0.005"),
+        (0, 0, "0"),
+        (0, 2, "0.00"),
+        // more
+        (-125, 1, "-12.5"),
+        (1, 30, "0.000000000000000000000000000001"),
+        (-1, 30, "-0.000000000000000000000000000001"),
+        (i128::MAX, 0, "170141183460469231731687303715884105727"),
+        (i128::MIN, 0, "-170141183460469231731687303715884105728"),
+        (i128::MIN, 30, "-170141183.460469231731687303715884105728"),
+    ];
+    for (mantissa, scale, text) in cases {
+        assert_eq!(decimal(mantissa, scale).to_string(), text, "{text}");
+    }
+}
+
+#[test]
+fn a_spelling_that_is_not_canonical_is_read_and_written_canonical() {
+    for (text, canonical) in [
+        ("+5", "5"),
+        ("-0", "0"),
+        ("+0.0", "0.0"),
+        ("-0.000", "0.000"),
+        ("+12.50", "12.50"),
+    ] {
+        let read = Decimal::parse(text).unwrap();
+        assert_eq!(read.to_string(), canonical, "{text}");
+    }
+}
+
+/// The digits as text.
+fn digit_text(digits: Vec<u8>) -> String {
+    digits
+        .into_iter()
+        .map(|digit| char::from(b'0' + digit))
+        .collect()
+}
+
+/// A canonical spelling of a number that fits the mantissa: up to 8 digits before the point
+/// and up to 30 after it, so 38 digits at most.
+pub fn canonical_text() -> impl Strategy<Value = String> {
+    let whole = prop_oneof![
+        Just("0".to_owned()),
+        (1_u8..=9, prop::collection::vec(0_u8..=9, 0..8))
+            .prop_map(|(lead, rest)| format!("{lead}{}", digit_text(rest))),
+    ];
+    let fraction = prop::option::of(prop::collection::vec(0_u8..=9, 1..=30).prop_map(digit_text));
+    (any::<bool>(), whole, fraction).prop_map(|(negative, whole, fraction)| {
+        let number = match fraction {
+            Some(fraction) => format!("{whole}.{fraction}"),
+            None => whole,
+        };
+        let zero = number.bytes().all(|byte| byte == b'0' || byte == b'.');
+        if negative && !zero {
+            format!("-{number}")
+        } else {
+            number
+        }
+    })
+}
+
+/// Whether a number of the grammar can start with this text: an independent reading of the
+/// grammar by its parts, not by the bytes one after another.
+fn can_start_a_number(text: &str) -> bool {
+    let body = text.strip_prefix(['+', '-']).unwrap_or(text);
+    let digits = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());
+    let whole_part = |part: &str| digits(part) && (part == "0" || !part.starts_with('0'));
+    match body.split_once('.') {
+        None => body.is_empty() || whole_part(body),
+        Some((whole, fraction)) => !whole.is_empty() && whole_part(whole) && digits(fraction),
+    }
+}
+
+/// Whether the text is a whole number of the grammar.
+fn is_a_number(text: &str) -> bool {
+    let body = text.strip_prefix(['+', '-']).unwrap_or(text);
+    can_start_a_number(text) && !body.is_empty() && !body.ends_with('.')
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
+
+    #[test]
+    fn every_decimal_is_read_back_from_its_output(mantissa in any::<i128>(), scale in 0_u8..=30) {
+        let value = decimal(mantissa, scale);
+        prop_assert_eq!(Decimal::parse(&value.to_string()), Ok(value));
+    }
+
+    #[test]
+    fn a_canonical_spelling_is_written_back_as_read(text in canonical_text()) {
+        let value = Decimal::parse(&text);
+        prop_assert!(value.is_ok(), "{:?} gave {:?}", text, value);
+        prop_assert_eq!(value.unwrap().to_string(), text);
+    }
+
+    #[test]
+    fn a_plus_sign_and_the_sign_of_zero_are_read_and_not_written(text in canonical_text()) {
+        let unsigned = text.strip_prefix('-').unwrap_or(&text).to_owned();
+        let read = Decimal::parse(&format!("+{unsigned}")).unwrap();
+        prop_assert_eq!(read.to_string(), unsigned.clone());
+        let zero = read.mantissa() == 0;
+        let negative = Decimal::parse(&format!("-{unsigned}")).unwrap();
+        prop_assert_eq!(negative.mantissa(), -read.mantissa());
+        if zero {
+            prop_assert_eq!(negative.to_string(), unsigned);
+        }
+    }
+
+    #[test]
+    fn reading_agrees_with_the_grammar_read_by_its_parts(
+        letters in prop::collection::vec(
+            prop::sample::select(vec!['+', '-', '.', '0', '1', '9', ' ', 'x', 'e']),
+            0..10,
+        ),
+    ) {
+        let text: String = letters.into_iter().collect();
+        let read = Decimal::parse(&text);
+        if is_a_number(&text) {
+            // The mantissa is the sign and all the digits; the scale is the digits after the
+            // point. Ten letters cannot leave the range or the scale limit.
+            let digits: String = text.chars().filter(char::is_ascii_digit).collect();
+            let magnitude: i128 = digits.parse().unwrap();
+            let mantissa = if text.starts_with('-') { -magnitude } else { magnitude };
+            let scale = text.split_once('.').map_or(0, |(_, fraction)| fraction.len());
+            prop_assert_eq!(read, Ok(decimal(mantissa, u8::try_from(scale).unwrap())));
+        } else {
+            let at = (0..=text.len())
+                .filter(|&end| can_start_a_number(&text[..end]))
+                .max()
+                .unwrap();
+            prop_assert_eq!(read, Err(DecimalError::Syntax { at }), "{:?}", text);
+        }
+    }
 }
