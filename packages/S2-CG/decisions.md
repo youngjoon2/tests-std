@@ -204,3 +204,12 @@ S2-G5 (`1818b8a`, `hbs_view_explorer`) is accepted with the readings 1 to 9 of `
 ## 24. The release run at the line limit (2026-11-21)
 
 The lead ran the measurement example once more with `--release` in `g1` (commit `1818b8a`, after S2-G3b changed the third document to one line of exactly `LINE_MAX_BYTES`; test platform text system, CPU side, 1920×1080, 200 samples; S2-G6 and S2-C3 were building beside it). 10 000 lines: typing median 0.251 ms (p99 0.415), scroll 0.093 ms. A document of `DOCUMENT_MAX_BYTES`: typing 1.636 ms (p99 1.922), scroll 0.093 ms. The same size with one 64 KiB line: typing 2.343 ms (p99 2.968), scroll 0.198 ms (p99 0.310). The longest accepted line adds about 0.7 ms per keystroke against ADR 0029's estimate of about 1.3 ms; the limit holds R2 with a wide margin on the test platform. Output kept at `D:\hbstudio-wt\g1\target\lead-measure-release-64k.txt`. ADR 0029 (approved) is not edited; this section is the record.
+
+## 25. S2-G6 intake (2026-11-21)
+
+S2-G6 (`22a6d6b`, `hbs_view_settings`) is accepted with the readings 1 to 16 of `hbs_view_settings.md` 49.15 (among them: `escape` as the kit's text field does it; the app folder's folder and system text as the banner's second line; a path with a line break turns its control off and can be reset; the user's text in a focused field is kept against a new snapshot; the `Tab` order of 49.3 item 4). The requests:
+
+2. The `ux.md` 11 text table gains: the cause `여기서는 고칠 수 없음`; the second-cause form (the form of `ux.md` 1); the banner's second line `{폴더}: {시스템의 글}`; the `NoCall` text; the `…` of a cut excerpt; `escape` inside a text field is the field's key. S2-G7, which edits `ux.md`, writes them.
+3. The assembly shows the app folder's failure in the same form (`{폴더}: {시스템의 글}`, the `NoCall` text of section 22); no contract change and no public text function: the status item stays short and the settings window carries the detail.
+4. The kit's `TextInputEvent::Rejected` and `RenderFailed` (the combo box's too) have no place to show in this view (49.15 item 16); a path for kit-level failures to reach a notice is a follow-up for the stage-wide review.
+5. To the owner screen checklist 1: the [출발점] items of 49.15 (layout, how a disabled control shows why, the tone of the state labels, the `…` of an excerpt, the folder names).

@@ -1,6 +1,6 @@
 # S2-C3 보고
-- rev: 14 | package: S2-C3 | status: done(행 h1, 행 h2와 29c, 행 i1과 i2, 행 i3. 행 j1~j3은 각자의 소절을 더한다)
-- branch: pkg/S2-C3 | commit: 5578b9052bc5dd59454d7fafd34a9fb9c89a1366(행 h1), 75c8efabc1947cdaf9b7a1d7f6562f4a095f39a6(행 h2와 29c), 4c43f0987c8d1068bc4c03646e9b339553c33e13(행 i1과 i2), cd78b775f7a3e2ecd18c4704babbe7adaa8fdb49(행 i3) | gate: PASS(행 h1), PASS(행 h2와 29c), PASS(행 i1과 i2), PASS(행 i3)
+- rev: 14 | package: S2-C3 | status: done(행 h1, 행 h2와 29c, 행 i1과 i2, 행 i3, 행 j1. 행 j2, j3은 각자의 소절을 더한다)
+- branch: pkg/S2-C3 | commit: 5578b9052bc5dd59454d7fafd34a9fb9c89a1366(행 h1), 75c8efabc1947cdaf9b7a1d7f6562f4a095f39a6(행 h2와 29c), 4c43f0987c8d1068bc4c03646e9b339553c33e13(행 i1과 i2), cd78b775f7a3e2ecd18c4704babbe7adaa8fdb49(행 i3), c54888f5fc372f997719e3c7a08ed7a2881ac2db(행 j1 첫 실행, 막힘), bdb3f2d59df8c1eaacbcff70c71594af37a9da5c(행 j1 마무리) | gate: PASS(행 h1), PASS(행 h2와 29c), PASS(행 i1과 i2), PASS(행 i3), PASS(행 j1 마무리)
 
 ## 변경 요약
 
@@ -327,6 +327,86 @@
 - 20.4~20.8절과 21절의 동작은 본문이 없어(S2-N8, S2-N9a/b, S2-N12, S2-N16a/b) 대 보지 못했다. 특히 A10의 `files`와 `pack_groups`를 짓는 법, 닫힘의 파일 번호와 계획의 `SourceMap::file`이 맞는지는 `hbs_plan`의 본문(S2-N9a)이 정한다.
 - G 크레이트는 빌드하지 않았다. `hbs_cli`에 의존하는 G 크레이트는 없다.
 
+### 행 j1
+
+행 j1은 두 번 돌았다. 첫 실행은 기준 기록 하나와 변형 줄을 쓰고 물음 셋에 막혀 멈췄고(그 보고는 쓰기가 막혀 `row-j1-first.md`에 있다), 행 j0이 답을 계약에 적은 뒤(결정 34절의 1~3) 둘째 실행이 나머지를 썼다. 두 실행을 여기에 함께 적는다.
+
+- 커밋
+  - 첫 실행: `c54888f5fc372f997719e3c7a08ed7a2881ac2db` (`S2-C3: 행 j1 (기록: 시나리오의 run.jsonl, 첨부, events·result·exit fixture, 기록 variants, demo 실행)`). 부모는 행 i3의 `cd78b77`. 경로 15개(수정 11, 새 파일 4). 그 트리에서 핵심 gate는 PASS였고, 막힌 행이라 마지막 줄은 `gate=FAIL`이었다.
+  - 둘째 실행: `bdb3f2d59df8c1eaacbcff70c71594af37a9da5c` (`S2-C3: 행 j1 마무리 (나머지 기준 기록 일곱, s3_cycle 첨부, events·result·exit fixture)`). 부모는 행 j0의 `f55196b`. 경로 26개(수정 12, 새 파일 14).
+  - 모든 경로가 행 j1의 소유 경로(`fixtures/s2/runs/`, `fixtures/s2/demo/runs/`, `hbs_record`의 fixture 파일과 시험, `crates/hbs_engine/tests/steps/`, 시나리오 글을 고칠 때 다시 내는 스크립트·계획 fixture·`.plan` 글·다이제스트 줄)와 띄운 글이 준 문서 절(`hbs_record.md` 16절, `demo-pack.md` 3.7절) 안이다. gate의 Paths 단계가 base 이후 267개를 모두 허가했다. 작업 트리는 깨끗하다.
+- 상태: 끝남. 계획 7.1절 행 j1의 기준(기록 여덟, 첨부, `events/result/exit_<id>()`, 기록의 `variants.lines`, 데모 실행 둘, 단계 참조의 이른 견줌)이 모두 있다.
+
+**첫 실행이 한 일**(`row-j1-first.md`의 요약)
+
+1. `stream_faults` 여섯째 step(`Window end without a watermark`)은 시뮬레이션 실행에서 낼 수 없는 잘못이라(B16 (c)) 같은 길이의 `Matching item of a weak origin`으로 바꾸고, 같은 커밋에서 다이제스트, 스크립트·계획 fixture, `.plan` 글을 다시 냈다(결정 34절의 4가 받아들였다).
+2. `hbs_script/tests/s2_scenarios`에 `the_parser_gives_every_file_its_hand_built_script`(시나리오 글 넷과 데모 `.hbt` 셋의 `parse(&document_<id>()) == script_<id>()`, 행 g의 요청 2).
+3. `demo_fan_limit` 기록(머리, `refused`, 꼬리, 종료 2)과 그 fixture, 기록 부분 B의 `variants.lines`(54줄)와 `line_variants_b()`, 시험 `tests/stage_two_records/`(5개).
+4. `hbs_record.md` 16.4절에 선택이 뺀 테스트가 기록에 보이는 것(행 g의 요청 7), 16.5절에 결정 29절의 3과 행 e1의 요청 8. `demo-pack.md` 3.7절의 "기대하는 진단은 없다"를 `stimulus-unconfirmed` 하나로 고쳤다.
+
+**둘째 실행이 한 일**
+
+1. **기준 기록 일곱**(`hbs_record.md` 16.5절의 표): `s1_boot`(37줄, 종료 0), `s2_flash`(31줄, 0), `s3_cycle`(68줄, 0), `suite`(93줄, 1), `stream_faults`(54줄, 2), `pair`(32줄, 1)는 `fixtures/s2/runs/`에, `demo_fan`(42줄, 0)은 `fixtures/s2/demo/runs/`에.
+   - 결정 34절의 1: 채널이 없는 타입(`uart`, `bus`, `probe`, `cooler`)의 채널은 `twin`이다(`safe_plan`, `safe`, `end_state`).
+   - 결정 34절의 2: `s2_flash`가 `probe.load` 앞의 신원 읽기(원인 `identity`, `read32 addr=0x1FFF0000 mask=0xFFFFFFFF`, `0xEC0A0001`)와 보내는 것이 없는 `probe`의 안전 계획(`nothing` `leave`, 끝 안전화의 줄 없음)을 쓴다.
+   - 결정 34절의 3: `pair`는 `uart`를 열지 않고(머리의 `roles`에는 든다) `Console open`의 줄이 없으며, 머리에 `selection` `{"tests":[],"tags":["pair"]}`이 있다.
+   - 결정 29절의 3(경고 셋): `suite` 17행 `left-held`는 테스트 끝에 엔진이 놓는 `ign.open`(`release` `engine`)과 결과의 `engine_released`, `stream_faults` 38행과 `demo_fan` 16행 `stimulus-unconfirmed`는 그 `never` 판정 줄의 `notes` `stimulus_unconfirmed`이다.
+   - 행 e1의 요청 8: `s3_cycle`의 `M7` 프레임은 둘째 회차부터 프레임 스트림의 장벽 앞에 놓이고, `M3`과 `M4`는 시각 0에 쓰이며, `s1_boot`의 배너와 250 mA는 `ign.close` 뒤 300 ms부터다.
+2. **첨부** `fixtures/s2/runs/s3_cycle.trace.jsonl`(6줄): `start bus.log as trace`의 스트림 `s1`의 `event` 줄을 파일 안에서 0부터 센 것. 기록의 `stop`과 `attach`가 6을 센다.
+3. **알아듣지 못한 항목의 원문** `fixtures/s2/runs/stream_faults_raw.lines`(첫 줄 `hbs-lines 1 raw item`, 그다음 셋): `stream_faults` 셋째 step의 항목(모르는 멤버, 모르는 출처, 맞지 않는 값). 전송 멤버 이름을 담으므로 Rust 글자가 아니라 데이터 파일이다(1단계 `peer_faults_results.lines`와 같은 까닭, 설계 11장 규칙 5).
+4. **fixture**(`hbs_record::fixtures`). 새 파일 `src/fixtures/build_b.rs`(도움 함수), `records_b.rs`(`TEXT_RUN_<ID>`, `events_<id>()`, `run_input_digest_<id>()`, `TEXT_TRACE_S3_CYCLE`, `trace_s3_cycle()`, `TEXT_RAW_ITEMS_STREAM_FAULTS`, 그리고 이 크레이트가 의존하지 않는 `hbs_files`의 값 둘 `digest_pack_acme_relay8()`, `digest_image_ecu_a()`), `results_b.rs`(`result_<id>()`, `exit_<id>()`). `src/fixtures/mod.rs`가 내보낸다.
+5. **`stream_faults` 일곱째 step을 고쳤다**(41행, `Event without credit` → 같은 길이의 `Unknown subscription`).
+   - 까닭: 계약 29f의 호스트에서는 `credit_exceeded`가 나지 않는다. 구독의 처음 credit이 1이고, 호스트는 메시지를 하나씩 받아 credit을 쓰고 줄을 덧붙인 뒤 곧바로 하나를 돌려준다(`hbs_cli.md` 21.3절의 3, 4, 7). 그래서 다음 메시지를 볼 때 남은 credit은 언제나 1이다.
+   - 같은 B9의 다른 위반(`subscription_unknown`, 호스트가 받은 적 없는 `u3`)을 같은 줄들(41~44행)로 낸다.
+   - 같은 커밋에서 다시 낸 것: `scenarios.txt`(`sha256:a00c9461097631662f8321a0e510c6c5285a1166d42b1bd0b36e2aa752ca4883`, `sha256sum`과 `Get-FileHash`로 따로 셌다), `hbs_script::fixtures`의 다이제스트와 `script_stream_faults()`의 제목, `hbs_plan::fixtures::plan_stream_faults()`의 제목, `stream_faults.plan`의 `file` 줄과 제목, `hbs_script/tests/s2_scenarios`의 제목 목록, `hbs_record.md` 16.1절과 16.3절. 바이트 수(1086), 줄(44), 모든 범위는 그대로다(38행의 경고 912..917도).
+6. **실행 입력 다이제스트 일곱**: 해시한 글을 `target\j1\run_<id>.txt`에 써서 `sha256sum`과 `Get-FileHash`로 따로 셌고 같았다. 글과 값은 `hbs_record.md` 16.5절에 있다.
+7. **시험.**
+   - `hbs_record/tests/stage_two_runs/`(새, 6개): 줄의 바이트 성질과 줄마다 종류와 자리, 머리의 `inputs` 차례와 기록이 인용하는 다이제스트가 정확히 그 입력·단계 파일·레지스트리·팩·이미지·실행 입력 다이제스트의 것, 두 값이 `registry.txt`와 `example.txt`의 값, 첨부가 잡기의 스트림 줄 그대로(타입 있는 꼴, 그리고 `n` 밖의 바이트)이고 `stop`과 `attach`가 그 수를 셈, 알아듣지 못한 항목이 데이터 파일의 글이고 기록 바이트가 그것을 JSON 글로 지님, 결과 fixture가 기록의 테스트·판정 줄·범위(단계, 종류, 제목)·범위마다의 판정 줄·`checks`·끝 상태·파일 범위·첨부·고장을 지니고 `exit_code(&result_<id>()) == exit_<id>()`.
+   - `hbs_engine/tests/steps/stage_two.rs`(새): `the_stage_two_records_name_places_of_their_plans`가 여덟 기록을 계약 25의 계획 fixture에 견준다(계획 5절의 이른 견줌). 단계가 있는 모든 줄(엔진이 넣는 `iter:<i>`를 뺀 경로)이 계획의 맞는 자리를 가리키고, 제목, 역할, 동작, 인자, 읽기와 그 인자와 필드, 모드, 주석, 슬롯 이름, 장벽의 스트림, 핸들, 안전 동작이 같고, 파일 범위가 그 첫 줄에서 열린다. 첫 실행의 `the_stage_two_records_bind_the_roles_and_refusals_of_their_plans`(`demo_fan_limit`만)는 이 시험의 사례 하나가 되었다(검사는 그대로 옮겼다).
+   - 변이 넷을 넣어 잡히는 것을 보고 되돌렸다: `s3_cycle`의 `call` 제목(결과 시험), `s1_boot` 장벽의 단계 17행 → 18행(엔진 쪽 시험: 그 스트림이 그 줄의 읽기가 아님), `suite` 첫 테스트의 `checks` 8 → 7(결과 시험), 첨부 첫 줄의 `1792` → `1793`(첨부의 바이트 견줌). 되돌린 뒤 백업과 `cmp`로 같음을 보았고 mtime을 새로 했다. 백업과 도구는 `target\j1\` 아래다.
+8. **문서.** `hbs_record.md` 16.1절(두 실행의 제목 고침), 16.3절(일곱째 step의 행과 고친 이유), 16.5절(다시 썼다: 기준 기록의 표, 머리, 실행 입력 다이제스트의 글과 값, 시나리오마다의 경과, 만든 방법, 기록이 정한 읽기 11, fixture와 시험. 첫 실행의 `demo_fan_limit`, 변형 줄, 경고, 입력 문단은 그대로 남겼고 "아직 쓰지 않은 것"을 지웠다). `demo-pack.md` 3.7절(`demo_fan` 기록의 경과와 실행 입력 다이제스트로 "아직 쓰지 않았다"를 대신했다).
+9. 진행: `.\tools\cargo.ps1 fmt --all`을 돌렸다. `clippy -p hbs_record -p hbs_engine --all-features --all-targets -- -D warnings`가 처음에 `clone_on_copy`(복사 타입 `Verdict`의 `clone`)로 멈춰 고쳤다. 핵심 gate가 첫 회에 통과했고 커밋은 그 트리 그대로다.
+
+**만든 방법**
+
+- 시나리오마다 시간표를 한 번 손으로 썼다(계획 fixture와 `.plan` 글, 모델 두 파일, 타입 파일, `hbs_sim.md` 13.8~13.10절의 쌍둥이 표, `hbs_record.md` 4~5절과 18절, `hbs_engine.md` 5절과 16절에서 줄마다). `target\j1\gen.py`(커밋하지 않았다)가 그 시간표에서 바이트와 타입 있는 꼴(도움 함수 호출)을 함께 적었다. 두 꼴은 같은 손의 값이고, 시험 대상 코드(`hbs_wire`, `hbs_engine`, `fold`)가 낸 것이 아니다. 둘 사이의 어긋남은 스크립트의 철자 매핑에서만 날 수 있다: 멤버 차례는 4.2절의 표와 변형 줄의 꼴을 보고 줄마다 확인했고, 멤버마다의 견줌은 S2-N12의 코덱이 한다.
+- 결과 fixture는 따로 손으로 썼고 시험이 기록과 견준다.
+
+**고친 1단계·1부·2부 시험(수용 기준 2)**
+
+- 기대가 바뀐 것은 하나다: `hbs_script/tests/s2_scenarios`의 `the_stream_faults_test_has_one_step_per_fault`(행 g)의 제목 목록. 첫 실행이 여섯째, 둘째 실행이 일곱째 제목을 바꿨다. 근거: 계획 7.1절 행 j1("may amend the four scenario texts … and then re-issues … their script fixtures, plan fixtures, `.plan` texts and digest lines").
+- `hbs_engine/tests/steps/mod.rs`에서 첫 실행이 더한 시험 하나를 `stage_two.rs`로 옮겨 넓혔다(행 j1 자신의 시험이고 앞 행의 것이 아니다). 1단계 시험 둘은 그대로다.
+- 그 밖에는 시험을 더하기만 했다(둘째 실행: `hbs_record` 6. `hbs_engine`은 옮긴 하나).
+- gate의 tests 단계: `test result:` 줄 43개, 통과 1686, 실패 0, 무시 0(행 i3의 1655에서 첫 실행, 행 j0, 둘째 실행의 시험이 더해졌다).
+
+**계획과 달라진 곳과 이유**
+
+1. **`stream_faults`의 일곱째 step**을 고쳤다(위 5). 계획 1.3절의 "event without credit"은 계약 29f의 호스트에서 낼 수 없다. `credit_exceeded`의 기준 기록은 없다.
+2. **두 꼴을 한 시간표에서 적었다**(위 "만든 방법"). 1단계는 두 꼴을 따로 손으로 썼다. 줄이 363개(기록 일곱 357줄과 첨부 6줄)라 따로 옮겨 적는 실수를 줄이려고 한 손의 시간표에서 적었고, 기계적인 어긋남은 S2-N12의 코덱 견줌이 잡는다.
+3. **결과 fixture가 fold의 읽기를 정했다**(`hbs_record.md` 16.5절의 읽기 10): 판정 줄이 없는 범위, 무게 없는 줄만 있는 범위, `call` 아래 창의 줄이 드는 범위.
+4. **알아듣지 못한 항목의 원문을 데이터 파일로 두었다**(`stream_faults_raw.lines`): 계획 1.2절의 목록에 없는 파일이다. 설계 11장 규칙 5 때문이다.
+5. **`runs.txt`와 `fixtures/README.md`는 고치지 않았다**: 행 j3의 것이다.
+6. **`hbs_record.md` 11절의 fixture 목록**은 범위 밖이라 고치지 않았다(결정 34절의 12: 단계 끝 손질).
+
+**주도 세션에 넘길 요청**
+
+1. **기록이 정한 읽기 11개를 확인해 달라**(`hbs_record.md` 16.5절의 표). 계약의 글을 바꿔야 하는 것:
+   - 1 `Stream::at`: `hbs_cli.md` 21.2절과 6.5절(`at: 지금`, `now`는 `TimeReached`로만 움직인다)과 `hbs_engine.md` 16.14절(`at` = 지금)이 시뮬레이션 실행의 대기 중 메시지에 앞 순간을 준다. 기록은 메시지의 순간(항목과 `through`의 가상 시각)을 썼다(E10 "그 사건의 순간에 창을 끝낸다"). 그 글을 맞춰 달라(S2-N14, S2-N16b 전에).
+   - 2 파일 범위의 `enter`·`leave` 단계: 계획 IR의 `FileScope`에 `setup`·`teardown` 줄의 단계가 없어 범위의 첫 줄을 썼다. 키워드 줄을 원하면 계약 25가 단계를 실어야 하고 이 기록 셋(`suite`, `pair`, `demo_fan`)을 다시 낸다.
+   - 4(실패한 구독·장벽의 판정 줄의 자리와 꼴), 5(감시 위반이 끊은 `wait D`의 줄 없음), 6(포트를 잃을 때 안쪽 범위부터 `leave`, 판정 줄 없음)은 `hbs_engine.md` 16.4~16.9절이 정하지 않은 엔진 동작이다. S2-N14가 이 기록에 견주므로 그 지시에 넣어 달라.
+   - 10 결과의 범위 판정은 `hbs_record.md` 6.5절에 S2-N11이 옮길 규칙이다.
+2. **`credit_exceeded`는 계약 29f의 호스트에서 닿지 않는다**(위 "한 일" 5). 그 낱말(`hbs_record.md` 5.4절)과 B9의 그 갈래를 둘지, "이 호스트에서는 닿지 않는다"를 `hbs_cli.md` 21.3절에 적을지 정해 달라. S2-N16b의 재생 상대도 그 갈래를 낼 수 없다.
+3. **행 j2(대화록)에 넘길 것.** `stream_faults`의 재생 각본이 이 기록을 내야 한다: 열기는 실제 시뮬레이터와 같은 그룹·정격·채널(읽기 11); 첫 장벽의 비우기로 `seq` 1의 `"BOOT OK"`(시각 0); 둘째 step의 `send_line` 답 앞에 `seq` 3(`"status"`, 빈틈); 셋째 step의 `bus.send` 답 앞에 `stream_faults_raw.lines`의 세 항목 그대로와 `through_ns` 3 000 000 000, `clock` `adapter`; 넷째 step의 `device.subscribe`(`main.trip`)에 오류 `rejected` `subscription refused`; 다섯째 step의 `device.mark`에 오류 `rejected` `mark refused`; 여섯째 step의 대기(3.5 s까지) 동안 3.2 s에 `commanded_unconfirmed`의 `"QUIET"`(`seq` 4)와 이른 멈춤의 답 3.2 s; 일곱째 step의 대기(4.5 s까지) 동안 구독 `u3`의 `device.event`. 구독 id는 `u1`(`uart.line`), `u2`(`bus.frame`). `log` 알림 하나 이상.
+4. **행 j3에 넘길 것.** `runs.txt`에 블록 여덟(`demo_fan_limit`과 이 일곱, 해시한 글은 `hbs_record.md` 16.5절과 `target\j1\run_<id>.txt`). README 2단계 표에 `fixtures/s2/runs/<id>.run.jsonl` 여섯, `s3_cycle.trace.jsonl`, `stream_faults_raw.lines`, `fixtures/s2/demo/runs/`의 둘, 새 fixture 이름(`records_b.rs`, `results_b.rs`의 것).
+5. **S2-N11, S2-N12, S2-N13, S2-N14 지시에 넣을 것.** S2-N11: `fold(&events_<id>()) == Ok(result_<id>())` 일곱(읽기 10). `suite`는 건너뛴 테스트가 있어도 실패가 있어 종료 1이다(6.5절 규칙 6과 무관). S2-N12: 일곱 기록, 첨부, 원문 파일의 모든 줄이 `events_<id>()`·`trace_s3_cycle()`로 읽히고 같은 바이트로 다시 쓰임(예제 머리는 `units`가 없고, `demo_fan`은 머리의 `units`로 `rpm`을 읽는다). S2-N13: 첨부가 있는 실행 폴더를 `mask_header` 뒤에 이 기준과 견줌. S2-N14: 읽기 1~9가 엔진이 낼 줄이다.
+6. 결정 34절의 12대로 `demo-pack.md` 9절 192행과 11절 218행("`demo_fan`은 진단 없이 지난다")은 S2-N9b가 맞춘다(이 행의 범위는 3.7절뿐이다).
+
+**확인하지 못한 것**
+
+- 바이트와 타입 있는 꼴의 멤버마다의 견줌(S2-N12). 이 행의 시험은 종류, 자리, 다이제스트, 첨부의 바이트를 보고 멤버 이름을 쓰지 않는다.
+- 엔진과 시뮬레이터가 실제로 이 줄을 내는지(S2-N14, S2-N15, S2-N16b).
+- G 크레이트는 빌드하지 않았다. `hbs_plan`과 `hbs_script` fixture에서 바뀐 것은 step 제목 하나와 다이제스트 값뿐이다.
+
 ## 수용 기준별 근거
 
 ### 행 h1
@@ -420,6 +500,27 @@
 ```
 - 뺀 줄: `START` 줄들, `policy from` 줄, `Selection` 줄. `Selection` 줄 내용: 주인 `hbs_cli`, `hbs_engine`, `hbs_plan`, `hbs_record`, `hbs_run_store`, `hbs_schema`, `hbs_simhost`, `hbs_wire`. crate 항목 열넷. 읽는 크레이트는 `hbs_plan`(`fixtures/s2/checks/`의 107개, `fixtures/s2/errors/`의 셋, `.plan` 열 개). 풀리지 않은 읽는 쪽 없음.
 - gate는 커밋 전의 작업 트리에서 통과했고, 커밋 `cd78b775f7a3e2ecd18c4704babbe7adaa8fdb49`은 그 트리 그대로다(그 뒤 고친 것 없음). 로그: `D:\hbstudio-wt\n3\target\gate-i3.log`
+
+### 행 j1
+
+첫 실행(`c54888f`)의 gate 요약부는 `row-j1-first.md`에 있다(PASS, 240 경로, `test result:` 줄 50개, 통과 1662). 아래는 둘째 실행(마무리)이다.
+
+```
+[gate] mode=core tree=D:\hbstudio-wt\n3 scope=D:\hbstudio-wt\coord\packages\S2-C3\scope.txt base=78149aa84272118829d86ef6c2a324c22ab2e085; 267 changed path(s)
+[gate] Rust 1.98.1 / x86_64-pc-windows-msvc
+[gate] Paths: 267 changed path(s) authorized (committed since base, index, working tree, untracked)
+[gate] Layers: 23 workspace crate(s) checked against the policy; API rules applied to 23 crate(s); fixture paths checked in 291 file(s) outside tests/ and src/fixtures/
+[gate] Compile-time reads: 509 include_str!/include_bytes! call(s) in 17 crate(s); 0 unresolved (the source does not name the file)
+[gate] Scans: 1255 files outside legacy/ (1253 text, 2 binary and not read, 0 unreadable); 16 banned terms; 18 wire field names and 107 wire key names (as keys also allowed in hbs_rpc); stage-stub marker NotInThisStage found 246 time(s)
+[gate] Licenses and sources: target x86_64-pc-windows-msvc; normal, build and dev dependencies; all features; 636 external packages before target filtering
+[gate] Clippy pass: non-test targets, unwrap family forbidden
+[gate] Clippy pass: all targets
+[gate] Compiled sources: 1498 file(s) from 48 dep-info file(s); none under legacy/, every .rs file scanned; 381 compile-time read(s) of files outside their crate, each named in its source
+[gate] PASS (core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests)
+```
+- 뺀 줄: `START` 줄들, `policy from` 줄, `Selection` 줄. `Selection` 줄 내용: 주인 `hbs_catalog`, `hbs_cli`, `hbs_engine`, `hbs_plan`, `hbs_record`, `hbs_run_store`, `hbs_schema`, `hbs_script`, `hbs_sim`, `hbs_simhost`, `hbs_wire`. crate 항목 열넷. 바뀐 파일을 읽는 크레이트: `hbs_plan`(`checks` 107개, `errors` 셋, `.plan` 열 개), `hbs_record`(`fixtures/s2/runs/`의 기록 여섯·첨부·원문 파일·`variants.lines`, `fixtures/s2/demo/runs/`의 둘), `hbs_script`(`scenarios.txt`, `stream_faults.hbt`). 풀리지 않은 읽는 쪽 없음.
+- tests 단계: `test result:` 줄 43개, 통과 1686, 실패 0, 무시 0.
+- gate는 커밋 전의 작업 트리에서 첫 회에 통과했고, 커밋 `bdb3f2d59df8c1eaacbcff70c71594af37a9da5c`은 그 트리 그대로다(그 뒤 고친 것 없음). 로그: `D:\hbstudio-wt\n3\target\gate-j1b.log`
 
 ## 계약과 다른 점, 남은 것
 
