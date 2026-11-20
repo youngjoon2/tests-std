@@ -214,3 +214,10 @@ S1-10b (`hbs_sim` settle bound)
 - S1-1 request 1: the reading "a patch that writes the same bytes is not an edited line" (`hbs_text.md` 4.3 item 8 as implemented, test `edit::a_patch_that_rewrites_the_same_lines_follows_the_rules_inside_a_changing_call`) is confirmed; S1-D3 makes 4.3 item 8 say what the code does.
 - The readings of S1-5, S1-6 (part 1, row d requests 36 and 42) that S1-D2 found without a decision are confirmed as implemented, unless the stage-wide review finds a defect in one of them.
 - The S1-G2 "남은 것" 3 (a floating close confirmation keeps the title it opened with), S1-G2 design decisions 1 and 2, S1-G1a's CRLF and caret decisions and S1-G3 decision 2 are confirmed as implemented; S1-D3 writes them where the documents describe that behaviour.
+
+## 19. S1-15 (2026-11-21)
+
+- The review asked for fixes; `packages\S1-15\fix.md` holds the decisions (F1 to F6 accepted; contract problem 1: after an unanswered request nothing more is sent on that connection; F4: a lost connection while ending gets its own stderr line and no record fault).
+- Fix-round readings accepted: the F4 line is also used for the `device.safe` of the abort path; decision 1 also applies to the abort path; the test peer lives in the crate's unit-test executable behind `#[cfg(test)]` (the same pattern as the test peer of `hbs_rpc`), launched through the link under the bounded supervisor; the remaining events of a simulator that does not exit are left to the cumulative counters of `hbs_rpc` (no new line).
+- Follow-up (stage-end): the `sim_lost` scenario can see `pipe_write_failed` instead of `stdout_closed` as the first end reason when the peer exits just before a write. The scenario must not depend on that race; a small package makes it deterministic (the peer ends only after the host's last write is read, or the test accepts the two words the contract allows for that event).
+- S1-D3 gets the document items of both S1-15 reports (13 and 7) and the 8.5 row of F4.
