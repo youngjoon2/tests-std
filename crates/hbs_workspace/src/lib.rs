@@ -7,10 +7,12 @@
 //! foreground only.
 
 mod change;
+mod disk;
 mod documents;
 mod errors;
 mod ids;
 mod snapshot;
+mod span;
 
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
