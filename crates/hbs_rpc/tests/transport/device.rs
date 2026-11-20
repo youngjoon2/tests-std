@@ -1,5 +1,6 @@
-//! Contract 20 on a launched connection: send lanes, receive classes, the
-//! deadline wait and bounded reaping, each against a real peer process.
+//! Contracts 20 and 29a on a launched connection: send lanes (the flow lane
+//! too), receive classes, the deadline wait and bounded reaping, each against
+//! a real peer process.
 use super::*;
 use futures::FutureExt;
 use std::time::Duration;
@@ -321,5 +322,100 @@ fn a_child_that_exits_ends_the_urgent_request_and_both_lanes_refuse_later_ones()
             .map(|m| method(m).to_owned())
             .collect();
         assert_eq!(methods, ["single"]);
+    });
+}
+
+fn params(message: &Message) -> Option<&str> {
+    message.field("params").map(|params| params.get())
+}
+
+#[test]
+fn a_flow_notification_is_the_next_frame_after_an_urgent_one_and_a_full_flow_lane_refuses_before_sending()
+ {
+    if supervised(
+        "device::a_flow_notification_is_the_next_frame_after_an_urgent_one_and_a_full_flow_lane_refuses_before_sending",
+    ) {
+        return;
+    }
+    test(async {
+        let mut peer = Fixture::device("flow_lanes", Termination::Cooperative).await;
+        // Larger than the pipe holds: the writer stays inside this frame
+        // while the peer holds after its first bytes arrived.
+        let large = raw(&format!("[\"{}\"]", "x".repeat(250 * 1024)));
+        let mut pending = vec![peer.conn().request("large", Some(&large)).unwrap()];
+        peer.ready.wait();
+        // Sixteen normal requests fill the send queue; `notify_in` on the
+        // normal lane is `notify` and meets the same full queue.
+        for index in 0..EVENT_CAPACITY {
+            let params = raw(&format!("[{index}]"));
+            pending.push(peer.conn().request("normal", Some(&params)).unwrap());
+        }
+        for refused in [
+            peer.conn().notify("normal", None),
+            peer.conn().notify_in(Lane::Normal, "normal", None),
+        ] {
+            assert_eq!(refused.err().unwrap().kind, ErrorKind::QueueFull);
+        }
+        // The flow lane has its own slots behind no queued normal frame.
+        let mut flow = Vec::new();
+        for index in 0..FLOW_SEND_SLOTS {
+            let params = raw(&format!("[{index}]"));
+            flow.push(
+                peer.conn()
+                    .notify_in(Lane::Flow, "flow", Some(&params))
+                    .unwrap(),
+            );
+        }
+        // A full flow lane refuses before sending: a notification and a
+        // request, which takes no id.
+        let refused = raw("[\"refused\"]");
+        let full = peer.conn().notify_in(Lane::Flow, "flow", Some(&refused));
+        assert_eq!(full.err().unwrap().kind, ErrorKind::QueueFull);
+        let full = peer.conn().request_in(Lane::Flow, "flow", Some(&refused));
+        assert_eq!(full.err().unwrap().kind, ErrorKind::QueueFull);
+        // Queued last, the urgent request is written first.
+        let urgent = peer
+            .conn()
+            .request_in(Lane::Urgent, "urgent", None)
+            .unwrap();
+        assert_eq!(urgent.id, Id::String(format!("rpc:{}", EVENT_CAPACITY + 2)));
+        peer.release.set();
+        for receipt in flow {
+            receipt.await.unwrap();
+        }
+        peer.conn().close_stdin();
+        assert_eq!(peer.conn().wait().await.unwrap().code, Some(0));
+        // The peer's journal: the frame that was being written, the urgent
+        // frame, the flow frames, then the normal ones, each lane in push
+        // order. No refused frame was written.
+        let journal = peer.journal();
+        let (head, rest) = journal.split_at(1);
+        assert_eq!(method(&head[0]), "large");
+        assert_eq!(params(&head[0]), Some(large.get()));
+        let rest: Vec<(&str, Option<&str>)> = rest
+            .iter()
+            .map(|message| (method(message), params(message)))
+            .collect();
+        let numbered: Vec<String> = (0..EVENT_CAPACITY)
+            .map(|index| format!("[{index}]"))
+            .collect();
+        let mut expected = vec![("urgent", None)];
+        expected.extend(
+            numbered[..FLOW_SEND_SLOTS]
+                .iter()
+                .map(|params| ("flow", Some(params.as_str()))),
+        );
+        expected.extend(
+            numbered
+                .iter()
+                .map(|params| ("normal", Some(params.as_str()))),
+        );
+        assert_eq!(rest, expected);
+        for pending in pending.into_iter().chain([urgent]) {
+            assert_eq!(
+                pending.await.unwrap_err(),
+                RequestError::NoResponse(EndReason::StdoutClosed)
+            );
+        }
     });
 }

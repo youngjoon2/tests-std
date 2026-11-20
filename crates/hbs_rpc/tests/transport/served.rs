@@ -1,6 +1,7 @@
-//! Contract 20 on the served side: the peer process serves its own stdio
-//! with `serve_stdio`, and this test is its parent.
+//! Contracts 20 and 29a on the served side: the peer process serves its own
+//! stdio with `serve_stdio`, answers and notifies, and this test is its parent.
 use super::*;
+use futures::FutureExt;
 
 #[test]
 fn the_served_side_sees_the_input_end_while_its_caller_is_blocked_and_still_answers() {
@@ -73,5 +74,108 @@ fn the_served_side_drops_lossy_messages_and_keeps_a_slot_for_an_urgent_one() {
         let reply = urgent.await;
         peer.exited_cleanly().await;
         assert_eq!(reply.unwrap().field("result").unwrap().get(), "\"urgent\"");
+    });
+}
+
+fn result(message: &Message) -> &str {
+    message.field("result").unwrap().get()
+}
+
+/// The events already in the queue, without waiting for more.
+fn queued(events: &mut Events) -> Vec<Event> {
+    std::iter::from_fn(|| events.next().now_or_never().flatten()).collect()
+}
+
+/// The indexes of `note` notifications; any other event fails the test.
+fn notes(events: &[Event]) -> Vec<usize> {
+    events
+        .iter()
+        .map(|event| match event {
+            Event::Message(message)
+                if matches!(&message.kind, MessageKind::Notification { method } if method == "note") =>
+            {
+                let params = message.field("params").unwrap().get();
+                params[1..params.len() - 1].parse().unwrap()
+            }
+            event => panic!("expected a note: {event:?}"),
+        })
+        .collect()
+}
+
+/// The stderr bytes among `events`, as text.
+fn stderr(events: &[Event]) -> String {
+    let bytes: Vec<u8> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::Stderr(bytes) => Some(bytes.as_slice()),
+            _ => None,
+        })
+        .flatten()
+        .copied()
+        .collect();
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// The answer of `pending`; when the peer ended without it, the peer's exit
+/// and stderr fail the test.
+async fn answer(peer: &mut Fixture, pending: PendingResponse, what: &str) -> Message {
+    match pending.await {
+        Ok(reply) => reply,
+        Err(error) => {
+            peer.release.set();
+            peer.exited_cleanly().await;
+            panic!("the peer exited cleanly without {what}: {error}");
+        }
+    }
+}
+
+#[test]
+fn a_served_child_s_notifications_between_its_answers_arrive_in_write_order() {
+    if supervised(
+        "served::a_served_child_s_notifications_between_its_answers_arrive_in_write_order",
+    ) {
+        return;
+    }
+    test(async {
+        let mut peer = Fixture::device("serve_notes", Termination::Cooperative).await;
+        let first = peer.conn().request("first", None).unwrap();
+        let second = peer.conn().request("second", None).unwrap();
+        // The peer writes notes 0 to 4 and the first answer, then holds. No
+        // event is consumed while the answer is awaited. Once it is ready,
+        // every note written before it is in Events (the receive order of
+        // contract 29a), and nothing else is, since the peer holds.
+        let reply = answer(&mut peer, first, "the first answer").await;
+        assert_eq!(result(&reply), "\"first\"");
+        let before: Vec<usize> = (0..peer::NOTES_BEFORE_FIRST).collect();
+        assert_eq!(notes(&queued(&mut peer.events)), before);
+        // Then note 5, the second answer and note 6. The note written
+        // between the answers is in Events once the second answer is ready.
+        peer.release.set();
+        let reply = answer(&mut peer, second, "the second answer").await;
+        assert_eq!(result(&reply), "\"second\"");
+        let between: Vec<Event> = peer
+            .events
+            .next()
+            .now_or_never()
+            .flatten()
+            .into_iter()
+            .collect();
+        assert_eq!(notes(&between), [peer::NOTES_BEFORE_FIRST]);
+        // The peer closed its output after note 6 while it still runs; its
+        // notification after `close_output` was refused and never written.
+        assert_eq!(peer.conn().termination().await, EndReason::StdoutClosed);
+        assert!(alive(&peer.processes[0]));
+        peer.conn().close_stdin();
+        let exit = peer.conn().wait().await;
+        let rest: Vec<Event> = peer.events.by_ref().collect().await;
+        assert!(
+            matches!(exit, Ok(Exit { code: Some(0) })),
+            "peer exit {exit:?}; its stderr:\n{}",
+            stderr(&rest)
+        );
+        let Some((Event::Ended(EndReason::StdoutClosed), rest)) = rest.split_last() else {
+            panic!("expected the end last: {rest:?}")
+        };
+        assert_eq!(notes(rest), [peer::NOTES_BEFORE_FIRST + 1]);
     });
 }
