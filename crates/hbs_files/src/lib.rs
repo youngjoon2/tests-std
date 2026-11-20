@@ -1,6 +1,8 @@
 //! TOML codec with byte ranges, input files and the input digests (contract 16), and the
 //! file work of the full TOML schemas (contract 23): excerpts, profile chains, the project
-//! root, pack discovery, pack digests, range patches, image segments, imports and file kinds.
+//! root, pack discovery, pack digests, range patches, image segments, imports and file kinds;
+//! and the loader of the registry parts with the registry content digest and the stage-2 lines
+//! of the run input digest (contract 26).
 //!
 //! The description document is `docs/interfaces/hbs_files.md`. The crate reads a TOML
 //! document into a ranged tree, reads the input files of a run as exact bytes with their
@@ -21,6 +23,7 @@ mod image;
 mod import;
 mod input;
 mod kind;
+mod load;
 mod patch;
 mod project;
 
@@ -29,7 +32,10 @@ pub mod fixtures;
 
 pub use chain::{ChainError, PROFILE_CHAIN_MAX, ProfileChain, read_profile_chain};
 pub use codec::{TomlError, parse_toml};
-pub use digests::{digest, pack_digest, registry_digest, run_input_digest};
+pub use digests::{
+    RunInputs, digest, pack_digest, registry_content_digest, registry_digest, run_input_digest,
+    run_inputs_digest,
+};
 pub use discover::{
     Discovery, DiscoveryProblem, FoundPack, MANIFEST_BYTES_MAX, PLACE_PACKS_MAX, PackPlaces,
     discover_packs,
@@ -39,6 +45,7 @@ pub use image::{IMAGE_BYTES_MAX, ImageError, ImageFormat, ImageSegments, image_s
 pub use import::{ImportRead, read_import};
 pub use input::{InputError, InputFile, profile_name_of, read_input, resolve_sibling};
 pub use kind::{FileKind, kind_of};
+pub use load::load_registry;
 pub use patch::{
     PatchError, TomlScalar, patch_append_table, patch_insert_key, patch_remove_key, patch_set_value,
 };

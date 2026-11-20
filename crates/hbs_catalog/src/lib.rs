@@ -12,7 +12,13 @@
 //!
 //! A type is known only as its file declares it. Nothing here reads a meaning from a name or
 //! from an enumeration word.
+//!
+//! Contract 26 adds the registry of packs: [`Registry::build`] makes a registry from what the
+//! loader found ([`RegistryParts`]), with the packs ([`PackEntry`]), the type pins, one shape of
+//! command definition ([`CommandDef`]) and the problems as content; [`RegistrySnapshot`] is
+//! the value handed around with its [`Generation`].
 
+mod command;
 mod declared;
 mod decode;
 mod findings;
@@ -20,12 +26,20 @@ mod forms;
 mod kind;
 mod members;
 mod model;
+mod pack;
+mod parts;
 mod registry;
+mod search;
+mod snapshot;
 mod twin;
 
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
 
+pub use command::{
+    CommandDef, CommandId, CommandKind, CommandLookup, CommandOrigin, Effects, GroupCommandError,
+    MAX_CALL_DEPTH, Output, group_command, member_commands,
+};
 pub use decode::decode_type;
 pub use kind::CatalogKind;
 pub use model::{
@@ -33,4 +47,11 @@ pub use model::{
     SafeLookup, SafePosition, SafeState, Stream, Timing, Twin, TwinEmit, TwinExpr, TwinLater,
     TwinPut, TwinReading, TwinRule, TwinTable, TwinVar, TwinVerb, Verb,
 };
-pub use registry::{Registry, RegistryError, TypeLookup};
+pub use pack::{DriverSummary, PackEntry, PackPlace, PackState};
+pub use parts::{
+    GroupFilePart, ManifestPart, PackPart, PartProblem, PinFit, PlaceProblem, RegistryParts,
+    TypeFilePart,
+};
+pub use registry::{Registry, RegistryError, RegistryProblem, TypeLookup};
+pub use search::{Hit, HitField};
+pub use snapshot::{Generation, RegistrySnapshot};

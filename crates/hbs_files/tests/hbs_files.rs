@@ -3,7 +3,8 @@
 //! contracts (S2-C plan W-5); and contract 23: excerpts, the project root, file kinds, pack
 //! digests, the data files of the example project, and the stage stubs; and contract 24: the
 //! digests and the place of the staged std pack's files, and the digest of the example's
-//! simulation model.
+//! simulation model. Contract 26: the registry content digest, the stage-2 lines of the run
+//! input digest, the blocks of `fixtures/s2/digests/registry.txt`, and the loader's stub.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -24,6 +25,10 @@ mod product_place;
 #[cfg(feature = "fixtures")]
 mod project_root;
 mod refusals;
+#[cfg(feature = "fixtures")]
+mod registry_digests;
+#[cfg(feature = "fixtures")]
+mod registry_load;
 mod robustness;
 mod rules;
 #[cfg(feature = "fixtures")]

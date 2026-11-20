@@ -1,11 +1,11 @@
-# 접점 16, 23: TOML 트리, 입력 파일, 다이제스트, 프로필 사슬, 팩 자리, 범위 패치, 이미지 구간 (`hbs_files`)
+# 접점 16, 23, 26: TOML 트리, 입력 파일, 다이제스트, 프로필 사슬, 팩 자리, 범위 패치, 이미지 구간, 레지스트리 적재 (`hbs_files`)
 
-계약 16과 계약 23의 설명 문서 가운데 `hbs_files`의 몫이다. 트리를 DUT 프로필, 시뮬레이션 모델, 벤치, 프로젝트 파일, 매니페스트로 복호하는 몫은 [`hbs_bench.md`](hbs_bench.md)에 있다. 코드는 `crates/hbs_files/`에 있다. 레지스트리 적재(`load_registry`)와 실행 입력 다이제스트의 2단계 줄은 계약 26(행 f)이 이 문서에 더한다.
+계약 16, 23, 26의 설명 문서 가운데 `hbs_files`의 몫이다. 트리를 DUT 프로필, 시뮬레이션 모델, 벤치, 프로젝트 파일, 매니페스트로 복호하는 몫은 [`hbs_bench.md`](hbs_bench.md)에 있다. 코드는 `crates/hbs_files/`에 있다. 레지스트리 적재(`load_registry`), 레지스트리 내용 다이제스트, 실행 입력 다이제스트의 2단계 줄은 계약 26의 몫이고 29절에 있다.
 
-- 크레이트: `hbs_files`. IO 계층이다. 순수 데이터 크레이트 가운데 `hbs_text`, `hbs_schema`, `hbs_catalog`, `hbs_bench`에 의존한다(`hbs_catalog`과 `hbs_bench`는 계약 23과 26의 적재를 위해 S2-C1 행 c가 매니페스트에 더했다. 계약 23의 행의 소스는 아직 `hbs_catalog`을 쓰지 않는다). `.hbt`를 해석하지 않으므로 `hbs_script`에는 일반 의존이 없다(계획 4절 계약 23). 외부 크레이트는 `toml_edit` 0.22.27(기능 `parse`만, TOML 1.0)과 `sha2` 0.10.9다(꾸러미 S1-C 결정 OD-39).
+- 크레이트: `hbs_files`. IO 계층이다. 순수 데이터 크레이트 가운데 `hbs_text`, `hbs_schema`, `hbs_catalog`, `hbs_bench`에 의존한다(`hbs_catalog`과 `hbs_bench`는 계약 23과 26의 적재를 위해 S2-C1 행 c가 매니페스트에 더했다. 계약 26의 적재기 `load_registry`가 둘을 쓴다). `.hbt`를 해석하지 않으므로 `hbs_script`에는 일반 의존이 없다(계획 4절 계약 23). 외부 크레이트는 `toml_edit` 0.22.27(기능 `parse`만, TOML 1.0)과 `sha2` 0.10.9다(꾸러미 S1-C 결정 OD-39).
 - 하는 일: TOML 문서를 범위 있는 트리(`hbs_schema::Tree`)로 읽는다. 실행의 입력 파일을 정확한 바이트와 그 다이제스트로 읽는다. 상대 경로와 프로필 이름의 경로 규칙을 적용한다. 다이제스트를 계산한다: 제품에서 다이제스트를 계산하는 크레이트는 이것 하나다(`architecture/quality-rules.md` RS-8). 계약 23: 오류에 붙는 원문 발췌, 프로필 사슬, 프로젝트 뿌리, 팩 발견, 팩 다이제스트, 범위 패치, 이미지 구간, import 하나의 읽기, 파일 이름의 종류.
 - 하지 않는 일: 트리의 스키마를 복호하지 않는다(순수 크레이트의 일). `.hbt`를 해석하지 않는다(import의 닫힘은 `hbs_plan::close_imports`). 파일을 쓰지 않는다. 편집기 문서의 읽기와 쓰기는 `hbs_workspace`의 일이다(설계 11, 계약 45).
-- 상태: 계약 16의 표면은 구현되었다(구현 꾸러미 S1-7, ACC-1.9의 파일 부분). 2절의 표면은 모두 3~6절대로 동작한다. 11절의 `runs.txt` 항목은 S1-15의 시험이 닫았다. 계약 23의 표면은 골격이다(14.1절의 표): 진짜 본문과 단계 골격(`NotInThisStage`)을 그 표가 나눈다. 구현 꾸러미 S2-N8이 골격을 채운다(27절).
+- 상태: 계약 16의 표면은 구현되었다(구현 꾸러미 S1-7, ACC-1.9의 파일 부분). 2절의 표면은 모두 3~6절대로 동작한다. 11절의 `runs.txt` 항목은 S1-15의 시험이 닫았다. 계약 23의 표면은 골격이다(14.1절의 표): 진짜 본문과 단계 골격(`NotInThisStage`)을 그 표가 나눈다. 구현 꾸러미 S2-N8이 골격을 채운다(27절). 계약 26의 표면은 29절이다: `load_registry`는 골격, 두 다이제스트 함수는 진짜 본문이다.
 
 ## 1. 근거
 
@@ -27,6 +27,7 @@
 | 위치 셋, 충돌, 나열된 파일만 읽는다 | 설계 4 "위치", "신뢰와 안전" |
 | 오류에 발췌가 붙는다. 모든 TOML 스키마에서 범위 패치의 편집 국소성. 이미지 구간 판독 | ACC-2.3. 설계 12장 2단계 |
 | 결정: OD-14(이미지 항목), OD-15(사슬의 깊이 8), OD-17(패치 연산, 이미지 판독의 세부), OD-62(사용자 자리) | 꾸러미 S2-C 결정 1절(권고대로) |
+| 계약 26: 레지스트리 적재(조각), 레지스트리 내용 다이제스트, 실행 입력 다이제스트의 줄과 그 손 계산 견본 | 꾸러미 S2-C 계획 4절 계약 26, 3.2절, 3.5절, 7.1절 행 f. 부록 B D-2.3, D-4.4. 결정 OD-4 (b), OD-46 (a), OD-48 (b), OD-62 (a), OD-69 (a). `hbs_catalog.md` 23절 |
 
 계획과 설계의 글자가 정하지 않아 이 문서가 정한 것은 13절(계약 16)과 28절(계약 23)에 모았다. 13절은 주도 세션이 확인했다: 구현 꾸러미 S1-7이 이대로 구현했고 그 시험이 통과한다(꾸러미 S1-C 결정 18절). 28절은 계약 23의 병합 때 확인한다.
 
@@ -139,6 +140,7 @@ pub fn run_input_digest(tests: &[Digest], dut: &Digest, sim: Option<&Digest>, re
 - 바이트 순서는 타입 id의 순서와 다르다: `type supply@10 …`이 `type supply@9 …`보다 앞이다.
 - `run_input_digest`에 모델이 없으면 `sim` 줄이 없다. 빈 줄이나 빈 값을 넣지 않는다.
 - 계약 18의 `manifest_sha256`은 레지스트리 다이제스트의 16진수 부분(`Digest::hex()`)이다.
+- 계약 26이 더한 둘: 레지스트리 내용 다이제스트(`registry_content_digest`, 29.2절)와 실행 입력 다이제스트의 2단계 줄(`run_inputs_digest`, 29.3절). `run_input_digest`는 `run_inputs_digest`의 1단계 꼴이고 같은 글을 해시한다.
 - `digest`는 실패하지 않는다. 안에서 만든 글이 다이제스트의 꼴이 아니면 그것은 깨진 내부 불변식이고 `unreachable!`로 멈춘다(ER-5). 그런 글은 만들어지지 않는다.
 
 ## 7. 보장
@@ -167,7 +169,7 @@ pub fn run_input_digest(tests: &[Digest], dut: &Digest, sim: Option<&Digest>, re
 | 폼 편집을 위한 범위 패치(편집 국소성) | 계약 23(21절). 본문은 S2-N8 |
 | 오류의 원문 발췌 | 계약 23(16절). `excerpt`는 진짜 본문이고 `parse_toml`의 `Syntax`에 붙는다. 사슬, 발견, 적재의 오류에 붙이는 것은 S2-N8 |
 | 팩 발견, 팩 다이제스트, 프로필 사슬, 프로젝트 뿌리 | 계약 23(17~20절). 매니페스트와 프로젝트 파일의 모델은 `hbs_bench.md` 23, 24절 |
-| 레지스트리 적재(`load_registry`), 실행 입력 다이제스트의 2단계 줄 | 계약 26(행 f) |
+| 레지스트리 적재(`load_registry`) | 계약 26이 표면을 더했다(29절). 본문은 S2-N8 |
 | 이미지 구간 판독기 | 계약 23(22절). 본문은 S2-N8 |
 | 사용자 팩 자리 | 3단계(`hbs_machine_store`, `hbs pack enable`과 함께, 계획 OD-62 (a)) |
 | 기술 파일의 내용 | 계약 35. 여기서는 나열된 파일의 바이트와 다이제스트다 |
@@ -498,7 +500,7 @@ ACC-2.3과 부록 B D-2.5의 둘째 항목(계획 7.2절):
 - 예제 파일마다 `decode(parse_toml(바이트)) == fixture`(`hbs_bench.md` 27.2절).
 - 14.1절의 모든 `NotInThisStage`를 없앤다. `tests/skeleton`을 동작의 시험으로 바꾼다.
 
-레지스트리 적재(`load_registry`가 `fixtures/s2/packs/`, 예제 프로젝트, 데모 프로젝트에서)와 다이제스트 줄의 `digests/registry.txt` 견줌은 계약 26의 몫이고 같은 꾸러미(S2-N8)가 닫는다.
+레지스트리 적재(`load_registry`가 `fixtures/s2/packs/`, 예제 프로젝트, 데모 프로젝트에서)는 계약 26의 몫이고 같은 꾸러미(S2-N8)가 닫는다(29.5절). 다이제스트 줄과 `digests/registry.txt`의 견줌은 행 f의 시험이 이미 한다.
 
 ## 28. 계획의 글자보다 더 정한 것 (계약 23)
 
@@ -518,3 +520,118 @@ ACC-2.3과 부록 B D-2.5의 둘째 항목(계획 7.2절):
 | 12 | 한도: 자리마다 팩 256, 매니페스트 1 MiB, 이미지 64 MiB | 부록 B: "코드 상수". 값은 이 계약이 정했다 |
 | 13 | `kind_of`는 대소문자까지 정확히 견주고 비지 않은 이름을 요구한다 | 계획: 표만. `profile_name_of`(5절)와 같은 규칙이다 |
 | 14 | 예제 프로젝트 폴더의 fixture `example_project()`를 더했다 | 계획 8절의 N-6: 두 차선이 한 프로젝트 폴더를 쓴다. `product_place()`처럼 경로를 글로 적지 않게 한다 |
+
+## 29. 계약 26: 레지스트리 적재와 다이제스트의 줄 (S2-C2 행 f)
+
+계약 26(꾸러미 S2-C 계획 4절 계약 26, 3.2절, 3.5절, 부록 B D-2.3, D-4.4)의 `hbs_files` 몫이다. 레지스트리의 모양과 `build`는 `hbs_catalog.md` 23절이다. 결정 OD-4 (b), OD-46 (a), OD-48 (b), OD-62 (a), OD-69 (a).
+
+```rust
+pub fn load_registry(places: &PackPlaces, project: Option<&hbs_bench::Project>,
+    states: &[(TypeName, hbs_catalog::PackState)]) -> hbs_catalog::RegistryParts;                // S. 29.1절
+pub fn registry_content_digest(packs: &[(TypeName, String, Digest)], pins: &[(TypeName, u32)]) -> Digest;   // 진짜. 29.2절
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RunInputs<'a> { pub tests: &'a [Digest], pub dut: &'a [Digest], pub sim: Option<&'a Digest>,
+    pub imports: &'a [Digest], pub procedure: Option<&'a Digest>, pub listed: &'a [Digest], pub registry: &'a Digest }
+pub fn run_inputs_digest(inputs: &RunInputs<'_>) -> Digest;                                      // 진짜. 29.3절
+```
+
+- 골격 표: `load_registry`의 답은 `RegistryParts { packs: [], type_pins: [], unmatched_pins: [], not_read: [], problems: [PlaceProblem::NotInThisStage] }`다. 채우는 꾸러미는 S2-N8이다. 두 다이제스트 함수는 진짜 본문이고 시험이 있다(29.5절).
+- `run_input_digest`(6절)는 그대로 있고 `run_inputs_digest`의 1단계 꼴이다(프로필 파일 하나, 새 입력 없음). 같은 바이트를 해시한다. 1단계의 적재 길(`hbs_cli`)이 그것을 쓰고, 그 길을 2단계 적재로 바꾸는 꾸러미(S2-N16b, 계획 2절의 12)가 함께 없앤다.
+- 매니페스트의 모델(`hbs_bench`)을 레지스트리의 조각(`hbs_catalog`)으로 옮기는 것은 이 크레이트다. 두 크레이트는 한 층이고 서로 모른다(OD-48 (b)).
+
+### 29.1 레지스트리 적재 (S2-N8 뒤의 `load_registry`)
+
+`load_registry(places, project, states)`는 IO다: 발견, 나열된 파일 읽기, 다이제스트, 타입 파일의 TOML 해석, 매니페스트의 사상. 고르기, 단위 표, 복호는 하지 않는다(`Registry::build`). 실패하지 않는다: 문제는 조각 안의 값이다.
+
+1. **자리.** `places`의 제품 자리와 프로젝트 자리를 `discover_packs`로 찾는다(19절). 사용자 자리는 2단계에 읽지 않는다: `not_read`는 언제나 `[User]` 하나다(OD-62 (a)). 이 PC에 사용자 팩이 있든 없든 같다.
+2. **발견의 문제.** `DiscoveryProblem`마다 `PlaceProblem` 하나, 발견의 차례다. 경로는 글이고, 유니코드가 아닌 부분은 U+FFFD다(13절의 9와 같은 규칙).
+
+   | `DiscoveryProblem` | `PlaceProblem` |
+   |---|---|
+   | `Unreadable { path, detail }` | `Unreadable { place, path: 그 경로의 글, detail }` |
+   | `ManifestMissing { folder }` | `ManifestMissing { place, folder: 폴더 이름 }` |
+   | `FolderName { folder, id }` | `FolderName { place, folder: 폴더 이름, id }` |
+   | `TooMany { place, limit }` | `TooMany { place, limit }` |
+   | `TooLarge { path, limit }` | `TooLarge { place, folder: 그 매니페스트의 폴더 이름, limit }` |
+
+3. **팩마다**(제품 자리, 그다음 프로젝트 자리, 자리 안에서는 폴더 이름의 바이트 차례) `PackPart` 하나. `folder`는 폴더 이름이다.
+   - 매니페스트를 `parse_toml`로 읽는다. TOML이 아니면 `NotToml { file: "pack.toml", range, detail }`이고 `manifest`는 `None`이다. `hbs_bench::decode_manifest(tree, Some(폴더 이름))`의 진단이 있으면 `Manifest { diagnostics }`이고 `manifest`는 `None`이다.
+   - `ManifestPart`: `id`, `version`(`major.minor.patch`의 십진수), `license`, `has_code`(드라이버 가운데 `run`이 있거나 코드 `[[command]]`가 있으면 참), `drivers`(기술 파일 드라이버마다 `DriverSummary`, 매니페스트 차례).
+   - 나열된 파일(`files`)을 모두 `read_input`으로 읽는다. 없으면 `Missing { file }`, 못 읽으면 `Unreadable { file, detail }`. 모두 읽히면 `digest`는 `pack_digest`(20절)이고, 하나라도 못 읽으면 `None`이다.
+   - `[[type]]` 파일마다: 나열되지 않았으면 `NotListed { file }`이고 읽지 않는다. 아니면 그 바이트를 `parse_toml`로 읽어 `TypeFilePart { file, digest, tree }`, TOML이 아니면 `NotToml`.
+   - 그룹 `[[command]]`마다: 나열되지 않았으면 `NotListed`. 바이트가 UTF-8이 아니면 `NotText { file }`. 아니면 `GroupFilePart { id, file, digest, text }`이고 `id`는 매니페스트의 `<팩>.<그룹>@<major>`다(그 꼴은 매니페스트의 복호가 본다, `hbs_bench.md` 24절). `.hbt`는 해석하지 않는다.
+   - 매니페스트가 없는(`None`) 팩은 위의 파일을 읽지 않는다.
+4. **상태.** `states`에서 그 팩의 id(매니페스트의 `id`)에 준 상태. 없거나 매니페스트가 없으면 제품 자리는 `ProductUnverified`, 프로젝트 자리는 `NotEnabled`다. `Enabled`를 짐작하지 않는다(`hbs_catalog.md` 23.3절).
+5. **고정.** `project`가 있으면 `[pack]`의 고정 가운데 그 팩의 id의 것을 `VersionReq::matches`로 매니페스트의 판에 댄다: 맞으면 `Fits`, 아니면 `Unfit { wanted }`. 고정이 없으면 `NotPinned`. `wanted`는 요구의 철자다(`=x.y.z`, `^x`, `^x.y`, `^x.y.z`: 요구마다 철자가 하나라서 쓴 글과 같다, `hbs_bench.md` 23절). 매니페스트가 있는 어느 팩의 id도 아닌 고정은 `unmatched_pins`에 `(id, wanted)`로, 파일 차례다. `type_pins`는 `[type]`의 고정, 파일 차례다. `project`가 `None`이면 셋 다 비었다.
+6. 프로세스를 띄우지 않고, 아무것도 쓰지 않고, 준 자리와 나열된 파일 밖을 읽지 않는다. 한도는 발견(19절)과 `read_input`의 것이다.
+
+### 29.2 레지스트리 내용 다이제스트 (`registry_content_digest`, 진짜)
+
+고른 팩마다 줄 `pack <id> <version> <팩 다이제스트>`, `[type]` 고정마다 줄 `pin <타입 이름> <major>`, 줄마다 LF, 모든 줄을 바이트 차례로 정렬해 이은 UTF-8 글의 SHA-256이다(계획 3.5절, 부록 B D-4.4).
+
+- 준 차례에 기대지 않는다. 같은 항목을 두 번 주면 두 줄이다. 빈 목록 둘은 빈 바이트의 다이제스트다. `major`는 십진수이고 바이트로 정렬한다(`pin x 10`이 `pin x 9`보다 앞).
+- 부르는 쪽(스냅샷의 공급자)은 `Registry::packs()`에서 `selected`인 팩의 `(id, version, digest)`와 `Registry::pins()`를 준다. 결과가 `RegistrySnapshot::content`이고 실행 입력 다이제스트의 `registry` 줄이다.
+- 팩 다이제스트가 매니페스트와 나열된 모든 파일을 덮으므로 타입, 단위, 명령 파일이 이것으로 덮인다. 쌍둥이가 견주는 타입 집합 다이제스트(6절의 `registry_digest`, 계약 18의 `manifest_sha256`)는 그대로이고 이것과 다르다.
+
+| 해시한 글(줄마다 LF) | sha256 |
+|---|---|
+| `pack a 1.0.0 sha256:<64 a>`, `pack b 2.0.0 sha256:<64 b>`, `pin x 1` | `d8358115f0f69ebc339ed6da3fa946301b1803e5276adcdcda27cd0f16dbb8b4` |
+| `pack b 2.0.0 sha256:<64 b>`, `pin x 10`, `pin x 9` | `e9811be2ebaa39429e7c109fafdcbde4a2ea2de042a450c45183d11f6e08bd2e` |
+| (없음) | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
+
+### 29.3 실행 입력 다이제스트의 줄 (`run_inputs_digest`, 진짜)
+
+줄은 이 차례다. 줄마다 `<낱말> <다이제스트>`와 LF이고, 목록은 준 차례다.
+
+| 줄 | 몇 번 | 무엇 |
+|---|---|---|
+| `test` | 테스트 파일마다 | 명령줄 차례 |
+| `dut` | 실행 프로필의 사슬 파일마다(하나 이상) | 잎이 먼저(17절, OD-47 (a)) |
+| `sim` | 모델이 있을 때 한 번 | |
+| `import` | import한 명령 파일마다 | |
+| `procedure` | 프로필의 절차 파일이 있을 때 한 번 | |
+| `listed_dut` | `duts` 줄이 나열한 프로필과 그 사슬의 파일마다 | 프로필마다 잎이 먼저(OD-69 (a)) |
+| `registry` | 한 번 | 레지스트리 내용 다이제스트(29.2절) |
+
+- 낱말은 기록 머리의 입력 종류(`hbs_record.md` 4.3절의 `test dut sim import procedure listed_dut`)와 같다. 경로는 들지 않는다.
+- 1단계의 입력(사슬 파일 하나, `import`, `procedure`, `listed_dut` 없음)은 1단계의 글과 바이트가 같다(6절의 `run_input_digest`, 12절의 표).
+- 어느 파일이 어느 목록에 몇 번, 어떤 차례로 드는지(같은 파일이 두 목록에 들 때를 포함해)는 실행의 머리가 입력을 적는 규칙이고 계약 50(`hbs_cli.md`)이 정한다. 이 절은 글만 정한다.
+- 이미지 파일(설계 7장: 해시는 기록 머리에 남는다)과 벤치 파일은 이 줄에 없다. 계획 3.5절의 줄 목록에 없다(꾸러미 S2-C2 보고의 요청).
+
+`registry.txt`의 `run sample`(`<64 x>`는 글자 `x` 64개): `test` `<64 a>`, `test` `<64 b>`, `dut` `<64 c>`, `dut` `<64 d>`, `sim` `<64 e>`, `import` `<64 f>`, `procedure` `<64 1>`, `listed_dut` `<64 2>`, `listed_dut` `<64 3>`, `registry` `<64 4>` → `a91d180c98c566ff1964d149606c5f69ed7acb19c762d8c02b5069308458d0fc`.
+
+### 29.4 `fixtures/s2/digests/registry.txt`
+
+손으로 해시한 다이제스트와 해시한 글이다(`fixtures/README.md`의 2단계 표: "해시한 글과 함께 적는다"). LF, BOM 없음, 끝 줄바꿈 하나, ASCII.
+
+- 첫 줄 `hbs-digests 1`. 그다음 블록이 이어진다. 블록은 줄 `sha256:<16진수 64자>`, U+0020 둘, 이름표로 시작하고, 그 뒤에 U+0020 둘로 시작하는 줄들이 해시한 글이다: 줄마다 앞의 두 칸을 빼고 LF를 붙여 이은 바이트의 SHA-256이 블록의 값이다. 다른 다이제스트 파일과 달리 둘째 칸은 경로가 아니라 이름표다(해시한 것이 파일이 아니다).
+- 블록 다섯:
+
+| 이름표 | 해시한 글 | 값 |
+|---|---|---|
+| `pack std 0.2.0` | std 팩의 나열된 파일 일곱의 `file` 줄(`std.txt`의 다이제스트), 정렬 | `b79a299c78c735676dd652943192ca74598689a2deeac82cebd5397822d5c314` |
+| `pack acme.relay8 0.1.0` | 예제 프로젝트 팩의 두 `file` 줄(`example.txt`의 다이제스트). 20절의 표와 같은 값 | `fb83c270307ec430c5da10dc8524d5acae4818cc004d8c4bf8d6e6c522563e05` |
+| `registry std` | `pack std 0.2.0 <위의 값>`: 프로젝트 파일 없이 std 팩만 고른 레지스트리 | `6abdacf21fb2729b7120ed92fb24bba8b82b486fc54651e5fa556c05a24b0b5b` |
+| `registry example` | 두 `pack` 줄과 예제의 `hbstudio.toml`의 `[type]` 고정 다섯(`pin can 1` … `pin supply 1`) | `7182a547bac1eb3786482524bd985730442dd3986b9f1104b8fbaa9a9e14c0ad` |
+| `run sample` | 29.3절의 견본 | `a91d180c98c566ff1964d149606c5f69ed7acb19c762d8c02b5069308458d0fc` |
+
+- 만든 방법: 해시한 글을 `printf`로 임시 파일에 써서 Git Bash의 `sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 계산했고 같았다. 29.2절의 표도 같다. 견본의 1단계 꼴(`test` 둘, `dut` 하나, `sim`, `registry`)이 12절의 `6767e96b…a870`과 같은 것도 그렇게 확인했다.
+- Rust 값: `hbs_catalog::fixtures::{TEXT_DIGESTS_REGISTRY, digest_std_pack, digest_std_registry, digest_example_registry}`(`hbs_catalog.md` 23.10절).
+
+### 29.5 시험 (행 f)과 구현 꾸러미가 닫을 것 (S2-N8)
+
+- 행 f의 시험: `tests/registry_digests`(29.2절과 29.3절의 표, 1단계 꼴의 같음, `registry.txt`의 블록마다 값이 그 글의 다이제스트이고 그 블록의 함수가 같은 값을 준다), `tests/registry_load`(골격 답, 시그니처, 그리고 `hbs_record::MAX_SCOPE_DEPTH >= hbs_catalog::MAX_CALL_DEPTH`를 컴파일 때 본다).
+- S2-N8이 닫을 것: `load_registry`가 `product_place()`와 예제 프로젝트(`example_project()`)에서 std 팩과 `acme.relay8`의 조각을 낸다: 자리, 폴더, `ManifestPart`(`acme.relay8`은 드라이버 요약 하나, 코드 없음), 상태(`ProductUnverified`, `NotEnabled`), 다이제스트(`registry.txt`의 두 `pack` 값), 고정(`acme.relay8`은 `Fits`), `type_pins` 다섯, `not_read` `[User]`. 그 조각을 `Registry::build`에 넣은 레지스트리의 고른 팩과 고정으로 계산한 내용 다이제스트가 `digest_example_registry()`다. 프로젝트 없이 제품 자리만이면 `digest_std_registry()`다. 데모 프로젝트(계약 30)도 같은 방법으로. 29.1절의 갈래마다 사례(한글과 빈칸이 든 임시 폴더: 없는 나열 파일, 나열되지 않은 타입 파일, TOML이 아닌 타입 파일, UTF-8이 아닌 명령 파일, 복호되지 않는 매니페스트, 코드가 있는 매니페스트, `states`의 상태, 맞지 않는 고정, 팩이 없는 고정).
+- 이 절의 골격 답 `PlaceProblem::NotInThisStage`를 없앤다.
+
+### 29.6 계획의 글자보다 더 정한 것 (계약 26)
+
+| # | 정한 것 | 계획과 부록이 말한 것 |
+|---|---|---|
+| 1 | `load_registry`의 `states`는 `(TypeName, PackState)`다. 사용자 자리는 `PackPlaces`에 없고 `not_read`가 말한다 | 부록 B D-2.3: `states: &[(String, PackState)]`. 계획 OD-62 (a) |
+| 2 | 발견의 문제를 `hbs_catalog::PlaceProblem`으로 옮긴다. 경로는 글이다 | 계획: 문제는 레지스트리의 내용이다(G 계획 N-4). 순수 크레이트는 `std::path`를 쓰지 않는다 |
+| 3 | 팩 고정의 견줌은 적재기가 한다(`PinFit`, `unmatched_pins`). `wanted`는 요구의 철자다 | 계획: `build`가 고정을 고른다. `hbs_catalog`은 `VersionReq`를 모른다(OD-48 (b)) |
+| 4 | 그룹 명령 파일은 글로 넘기고 `build`가 해석한다 | 부록 B: `GroupPart { group: hbs_script::Group }`. 계획 계약 23: `hbs_files`는 `.hbt`를 해석하지 않는다 |
+| 5 | 실행 입력 다이제스트는 새 함수 `run_inputs_digest`와 입력 묶음 `RunInputs`다. 1단계의 `run_input_digest`는 그 특수한 꼴로 남는다 | 계획 3.5절: 줄은 계약 26이 `hbs_files.md`에 적는다. 1단계 함수의 시그니처를 바꾸면 1단계의 시험이 바뀐다(W-1) |
+| 6 | 줄의 낱말 `import`, `procedure`, `listed_dut`와 그 차례(29.3절) | 계획 3.5절과 OD-69는 줄의 종류만 적었다. 낱말은 기록 머리의 입력 종류(행 d3)와 같게 했다 |
+| 7 | `registry.txt`는 해시한 글을 블록 안에 둔다(29.4절) | 계획 1.2절: 그 파일 하나에 다이제스트와 해시한 글. 1단계의 `runs.txt`는 글을 따로 된 파일에 두었다. 행 f의 범위에는 그 파일 하나뿐이다 |
