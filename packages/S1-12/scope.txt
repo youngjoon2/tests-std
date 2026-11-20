@@ -1,0 +1,7 @@
+# S1-12 hbs_wire implementation
+base 20f441927fa40aaaa88ba30309cb19fff5aef36a
+path crates/hbs_wire/src/*.rs
+path crates/hbs_wire/tests/**
+crate hbs_run_store
+crate hbs_simhost
+crate hbs_cli

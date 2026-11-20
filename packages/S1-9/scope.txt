@@ -1,0 +1,6 @@
+# S1-9 hbs_record implementation
+base 20f441927fa40aaaa88ba30309cb19fff5aef36a
+path crates/hbs_record/src/*.rs
+path crates/hbs_record/tests/**
+crate hbs_engine
+crate hbs_wire
