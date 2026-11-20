@@ -270,9 +270,82 @@ fn every_case_lists_known_commands_once_and_registers_distinct_ids() {
                 "{}: {id}",
                 case.name
             );
-            assert!(!reason.trim().is_empty(), "{}: {id}", case.name);
+            assert!(one_line(reason), "{}: {id}", case.name);
+        }
+        let described: HashSet<_> = case.described.iter().map(|(id, _)| *id).collect();
+        assert_eq!(described.len(), case.described.len(), "{}", case.name);
+        for (id, description) in &case.described {
+            assert!(
+                case.registered
+                    .iter()
+                    .any(|(registered, _)| registered == id),
+                "{}: {id} is described but not registered",
+                case.name
+            );
+            assert!(one_line(description), "{}: {id}", case.name);
+        }
+        for (id, title) in &case.registered {
+            assert!(one_line(title), "{}: {id}", case.name);
         }
     }
+    assert!(
+        palette_cases()
+            .iter()
+            .any(|case| !case.described.is_empty() && case.query.is_empty()),
+        "a case shows descriptions"
+    );
+}
+
+/// The rule of a title, a reason and a description: one line that is not blank (the lead's
+/// answer to row 2, requests 1 and 3).
+fn one_line(text: &str) -> bool {
+    !text.trim().is_empty() && !text.contains(['\r', '\n'])
+}
+
+/// Where the first occurrence of `query` right after a space or `:` begins in `title`, in
+/// scalars and in bytes; letter case ignored. `None` when there is none.
+fn word_start(query: &str, title: &str) -> Option<(usize, usize)> {
+    let chars: Vec<(usize, char)> = title.char_indices().map(|(at, c)| (at, fold(c))).collect();
+    let query: Vec<char> = query.chars().map(fold).collect();
+    let last = chars.len().checked_sub(query.len())?;
+    (1..=last)
+        .find(|&at| {
+            matches!(chars[at - 1].1, ' ' | ':')
+                && chars[at..at + query.len()]
+                    .iter()
+                    .map(|(_, c)| *c)
+                    .eq(query.iter().copied())
+        })
+        .map(|at| (at, chars[at].0))
+}
+
+#[test]
+fn word_starts_are_ordered_by_where_they_start_in_scalars() {
+    let mut compared = 0;
+    let mut bytes_disagree = false;
+    for case in palette_cases()
+        .into_iter()
+        .filter(|case| !case.query.is_empty())
+    {
+        for pair in case.expected.windows(2) {
+            let [a, b] = [title_of(&case, pair[0].0), title_of(&case, pair[1].0)];
+            if starts_with(a, case.query) || starts_with(b, case.query) {
+                continue;
+            }
+            let (Some(a_at), Some(b_at)) = (word_start(case.query, a), word_start(case.query, b))
+            else {
+                continue;
+            };
+            compared += 1;
+            assert!(a_at.0 <= b_at.0, "{}: {a} before {b}", case.name);
+            bytes_disagree |= a_at.1 > b_at.1;
+        }
+    }
+    assert!(compared >= 2, "{compared} pairs of word starts");
+    assert!(
+        bytes_disagree,
+        "a case whose order differs when counted in bytes"
+    );
 }
 
 #[test]

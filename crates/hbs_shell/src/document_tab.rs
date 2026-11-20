@@ -107,8 +107,9 @@ pub enum TabError {
     UnknownTab(TabId),
     /// A document tab with this id is open already; the caller activates it itself.
     DuplicateId(TabId),
-    /// The title is empty or only white space.
-    EmptyTitle,
+    /// The title is empty, only white space, or holds a line break (CR or LF): the rule of a
+    /// command title (`RegistrationError::InvalidTitle`).
+    InvalidTitle,
     /// A close request for a dirty tab while the palette or the confirmation is shown.
     OverlayOpen,
     /// Contract 46 skeleton: the body comes with package S1-G2.
@@ -120,7 +121,7 @@ impl fmt::Display for TabError {
         match self {
             Self::UnknownTab(id) => write!(f, "열려 있지 않은 탭: {}", id.as_str()),
             Self::DuplicateId(id) => write!(f, "이미 열린 탭: {}", id.as_str()),
-            Self::EmptyTitle => f.write_str("탭의 제목이 비어 있습니다"),
+            Self::InvalidTitle => f.write_str("탭의 제목이 비었거나 줄바꿈이 있습니다"),
             Self::OverlayOpen => f.write_str("팔레트나 닫기 확인이 떠 있습니다"),
             Self::NotInThisStage => f.write_str("이 단계에 없음"),
         }

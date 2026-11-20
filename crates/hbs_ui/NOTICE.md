@@ -73,6 +73,7 @@ above, under Apache-2.0 (full license `assets/LICENSE-GPUI-APACHE`):
 | `src/tabs.rs`, `src/menu.rs` | `crates/gpui/examples/tab_stop.rs`, `crates/gpui/examples/popover.rs`, `crates/gpui/src/elements/canvas.rs`, `crates/gpui/src/elements/anchored.rs`, `crates/gpui/src/elements/uniform_list.rs`, `crates/gpui/src/app/test_context.rs`, `crates/gpui/src/window.rs` |
 | `src/label_text.rs` | `crates/gpui/src/elements/text.rs`, `crates/gpui/src/text_system/line.rs`, `crates/gpui/src/window.rs` |
 | `src/tests.rs` | `crates/gpui/src/app/test_context.rs`, `crates/gpui/src/elements/div.rs`, `crates/gpui/src/window.rs` |
+| `src/modal.rs` (contract 46: the occluding overlay layer and its outside press) | `crates/gpui/src/elements/div.rs` |
 | `examples/gallery/main.rs` (moved from `examples/gallery.rs`) | `crates/gpui/examples/hello_world.rs`, `crates/gpui/examples/on_window_close_quit.rs` |
 | `tests/support/mod.rs` | `crates/gpui/src/app/test_context.rs`, `crates/gpui/src/window.rs` |
 

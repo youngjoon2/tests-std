@@ -7,8 +7,8 @@
 
 use crate::support::{Harness, WINDOW};
 use gpui::{
-    Entity, FocusHandle, Focusable, Modifiers, SharedString, TestAppContext, Window, div,
-    prelude::*, px,
+    Entity, FocusHandle, Focusable, Modifiers, MouseButton, SharedString, TestAppContext, Window,
+    div, prelude::*, px,
 };
 use hbs_ui::{
     UiAppearance,
@@ -106,7 +106,11 @@ fn the_caller_order_of_every_order_case_follows_from_the_matcher() {
                 .enumerate()
                 .filter_map(|(own, label)| {
                     let found = match_label(case.query, label)?;
-                    let start = found.ranges.first().map_or(0, |range| range.start);
+                    // Where the first range starts, in scalars of the label (decision B3).
+                    let start = found
+                        .ranges
+                        .first()
+                        .map_or(0, |range| label[..range.start].chars().count());
                     Some((found.rank, start, label.chars().count(), own, *label))
                 })
                 .collect();
@@ -329,11 +333,13 @@ fn a_new_modal_keeps_its_spec(cx: &mut TestAppContext) {
 }
 
 /// A host with a clickable element under the place where the layer's box goes, and the
-/// layer with a focusable child when `shown`.
+/// layer with a focusable child when `shown`. `outside` counts the layer's reports of a
+/// press outside its box.
 struct OverlayHost {
     appearance: Entity<UiAppearance>,
     shown: bool,
     clicks: Rc<Cell<usize>>,
+    outside: Rc<Cell<usize>>,
     focus: FocusHandle,
 }
 
@@ -341,6 +347,7 @@ impl Render for OverlayHost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.appearance.read(cx).snapshot();
         let clicks = self.clicks.clone();
+        let outside = self.outside.clone();
         div()
             .relative()
             .size_full()
@@ -364,23 +371,29 @@ impl Render for OverlayHost {
                         .track_focus(&self.focus)
                         .w(px(120.))
                         .h(px(40.)),
+                    move |_, _, _| outside.set(outside.get() + 1),
                 ))
             })
     }
+}
+
+fn overlay_host(cx: &mut TestAppContext, outer_keys: &[&'static str]) -> Harness<OverlayHost> {
+    Harness::new(cx, outer_keys, |appearance, _, cx| {
+        cx.new(|cx| OverlayHost {
+            appearance,
+            shown: false,
+            clicks: Rc::new(Cell::new(0)),
+            outside: Rc::new(Cell::new(0)),
+            focus: cx.focus_handle(),
+        })
+    })
 }
 
 #[gpui::test]
 fn the_overlay_layer_occludes_centres_its_child_at_the_top_and_keeps_root_keys(
     cx: &mut TestAppContext,
 ) {
-    let mut harness = Harness::new(cx, &["f5"], |appearance, _, cx| {
-        cx.new(|cx| OverlayHost {
-            appearance,
-            shown: false,
-            clicks: Rc::new(Cell::new(0)),
-            focus: cx.focus_handle(),
-        })
-    });
+    let mut harness = overlay_host(cx, &["f5"]);
     let under = harness.bounds("under").unwrap();
     harness.click(under.center(), Modifiers::none());
     assert_eq!(harness.read(|host, _| host.clicks.get()), 1);
@@ -410,6 +423,42 @@ fn the_overlay_layer_occludes_centres_its_child_at_the_top_and_keeps_root_keys(
     harness.focus(&focus);
     assert!(!harness.key("f5"), "the host's binding takes the key");
     assert_eq!(harness.outer_actions(), 1);
+}
+
+#[gpui::test]
+fn the_overlay_layer_reports_each_press_outside_its_box_and_none_inside(cx: &mut TestAppContext) {
+    let mut harness = overlay_host(cx, &[]);
+    let (clicks, outside) = harness.read(|host, _| (host.clicks.clone(), host.outside.clone()));
+    let under = harness.bounds("under").unwrap();
+    harness.click(under.center(), Modifiers::none());
+    assert_eq!(outside.get(), 0, "no layer, no report");
+    harness.update(|host, _, cx| {
+        host.shown = true;
+        cx.notify();
+    });
+    harness.draw();
+    let child = harness.bounds("overlay-child").unwrap();
+    harness.click(child.center(), Modifiers::none());
+    assert_eq!(outside.get(), 0, "a press inside the box");
+    harness.click(under.center(), Modifiers::none());
+    assert_eq!(outside.get(), 1, "a left press outside the box");
+    harness
+        .cx
+        .simulate_mouse_down(under.center(), MouseButton::Right, Modifiers::none());
+    harness
+        .cx
+        .simulate_mouse_up(under.center(), MouseButton::Right, Modifiers::none());
+    harness.draw();
+    assert_eq!(
+        outside.get(),
+        2,
+        "a press of another button outside the box"
+    );
+    assert_eq!(
+        clicks.get(),
+        1,
+        "the presses on the layer reached nothing beneath it"
+    );
 }
 
 // --- tabs ------------------------------------------------------------------------------

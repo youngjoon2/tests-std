@@ -6,18 +6,17 @@ use gpui::Keystroke;
 use hbs_ui::{
     InputError,
     editor::{
-        EDITOR_KEYMAP, EditKind, EditRequest, EditorSource, FIND_BAR_KEYMAP, FIND_CASE_TOOLTIP,
-        FIND_CLOSE_TOOLTIP, FIND_NEXT_TOOLTIP, FIND_NO_MATCH, FIND_PREVIOUS_TOOLTIP,
-        FIND_QUERY_PLACEHOLDER, FIND_REPLACEMENT_PLACEHOLDER, FIND_SEARCHING,
-        FIND_UNAVAILABLE_NO_MATCH, FIND_UNAVAILABLE_NO_QUERY, FIND_UNAVAILABLE_SEARCHING,
-        HistoryStep, REPLACE_ALL_BUTTON, REPLACE_BUTTON, Selection, SourceLine, TextEdit,
-        find_count_text,
+        EDITOR_KEYMAP, EditKind, EditRequest, EditorError, EditorSource, FIND_BAR_KEYMAP,
+        FIND_CASE_TOOLTIP, FIND_CLOSE_TOOLTIP, FIND_NEXT_TOOLTIP, FIND_NO_MATCH,
+        FIND_PREVIOUS_TOOLTIP, FIND_QUERY_PLACEHOLDER, FIND_REPLACEMENT_PLACEHOLDER,
+        FIND_SEARCHING, FIND_UNAVAILABLE_NO_MATCH, FIND_UNAVAILABLE_NO_QUERY,
+        FIND_UNAVAILABLE_SEARCHING, HistoryStep, REPLACE_ALL_BUTTON, REPLACE_BUTTON, Selection,
+        SourceLine, TextEdit, find_count_text,
     },
     fixtures::{
+        Evidence,
         cases::{Step, editor_cases, utf16_reject_cases},
-        keys::{
-            Evidence, expected_editor_keymap, expected_editor_strings, expected_find_bar_keymap,
-        },
+        keys::{expected_editor_keymap, expected_editor_strings, expected_find_bar_keymap},
         text::{HostCall, PlainText, RecordingHost, changed_range, split_lines, valid_offset},
     },
 };
@@ -120,6 +119,8 @@ fn reference_rows() -> Vec<(String, Vec<String>, String)> {
 
 fn assert_evidence(rows: &[(String, Vec<String>, String)], key: &str, evidence: Evidence) {
     if let Evidence::Zed { action, context } = evidence {
+        // `None` is the cell `없음`; no editor row has it, but the shared type allows it.
+        let context = context.unwrap_or("없음");
         assert!(
             rows.iter()
                 .any(|(a, keys, c)| a == action && c == context && keys.iter().any(|k| k == key)),
@@ -500,6 +501,7 @@ fn every_case_group_of_the_plan_has_cases() {
         "motion:",
         "selection:",
         "typing:",
+        "tab:",
         "line break:",
         "delete backward:",
         "delete forward:",
@@ -508,6 +510,8 @@ fn every_case_group_of_the_plan_has_cases() {
         "indent:",
         "outdent:",
         "comment:",
+        "move up:",
+        "move down:",
         "duplicate down:",
         "duplicate up:",
         "paste:",
@@ -518,6 +522,7 @@ fn every_case_group_of_the_plan_has_cases() {
         "IME:",
         "pointer:",
         "source:",
+        "owner edit:",
         "find:",
     ] {
         assert!(
@@ -527,23 +532,22 @@ fn every_case_group_of_the_plan_has_cases() {
     }
 }
 
+/// A source change the widget takes (one that is refused leaves the widget's text as it was).
+fn is_taken_source(step: &Step) -> bool {
+    matches!(step, Step::SetSource { result: Ok(()), .. })
+}
+
 #[test]
 fn the_requests_of_every_case_lead_from_its_text_to_its_bytes() {
     for case in editor_cases() {
-        let has_source_step = case
-            .steps
-            .iter()
-            .any(|step| matches!(step, Step::SetSource { .. }));
+        let has_source_step = case.steps.iter().any(is_taken_source);
         let start = PlainText::new(case.bom, &case.lines);
         if has_source_step {
             // The order of host calls and source changes is the widget's; when no call
             // follows a source change, the text ends as the last change gave it.
             if case.requests.is_empty() {
-                let Some(Step::SetSource { lines, .. }) = case
-                    .steps
-                    .iter()
-                    .rev()
-                    .find(|step| matches!(step, Step::SetSource { .. }))
+                let Some(Step::SetSource { lines, .. }) =
+                    case.steps.iter().rev().find(|step| is_taken_source(step))
                 else {
                     unreachable!()
                 };
@@ -578,6 +582,67 @@ fn the_requests_of_every_case_lead_from_its_text_to_its_bytes() {
         assert_eq!(host.requests(), case.requests, "{}", case.name);
         assert_eq!(host.bytes(), case.bytes, "{}", case.name);
     }
+}
+
+/// The step is a call of the owner that must return an error.
+fn is_refused_call(step: &Step) -> bool {
+    match step {
+        Step::SetSource { result, .. } | Step::SetSelection { result, .. } => result.is_err(),
+        Step::Answer { result, .. } | Step::OwnerEdit { result, .. } => result.is_err(),
+        _ => false,
+    }
+}
+
+#[test]
+fn a_case_of_refused_calls_only_ends_as_it_started_and_reports_nothing() {
+    let mut seen = 0;
+    for case in editor_cases() {
+        if case.steps.is_empty() || !case.steps.iter().all(is_refused_call) {
+            continue;
+        }
+        seen += 1;
+        let start = PlainText::new(case.bom, &case.lines);
+        assert_eq!(case.bytes, start.bytes(), "{}", case.name);
+        assert_eq!(case.selection_after, case.selection, "{}", case.name);
+        assert!(case.requests.is_empty(), "{}", case.name);
+        assert!(case.rejected.is_empty(), "{}", case.name);
+        assert!(
+            case.finds.is_empty() && case.replaces.is_empty(),
+            "{}",
+            case.name
+        );
+        assert_eq!(case.composition, None, "{}", case.name);
+    }
+    assert!(seen >= 10, "{seen} cases of refused calls only");
+}
+
+#[test]
+fn an_owner_edit_the_host_refuses_is_a_value_and_one_rejection() {
+    let mut seen = 0;
+    for case in editor_cases() {
+        for (index, step) in case.steps.iter().enumerate() {
+            if let Step::OwnerEdit {
+                result: Ok(false), ..
+            } = step
+            {
+                seen += 1;
+                assert_eq!(
+                    index
+                        .checked_sub(1)
+                        .and_then(|before| case.steps.get(before)),
+                    Some(&Step::RefuseNext),
+                    "{}",
+                    case.name
+                );
+                assert!(
+                    case.rejected.contains(&EditorError::Refused),
+                    "{}",
+                    case.name
+                );
+            }
+        }
+    }
+    assert!(seen >= 1);
 }
 
 #[test]

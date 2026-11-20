@@ -462,20 +462,31 @@ pub enum FindStatus {
     },
 }
 
-/// Why the widget refused something.
+/// Why the widget refused something. A call that returns one of these sent nothing and
+/// emitted nothing; [`EditorEvent::Rejected`] carries the ones of input that has no caller to
+/// answer (keys, the input method, the pointer) and the host's refusals.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EditorError {
     /// A range or composition error of the kit's one input core.
     Input(InputError),
-    /// Owner-made edits or match ranges overlap or are not in ascending order.
+    /// Owner-made edits or match ranges overlap or are not in ascending order, or an owner
+    /// edit's range ends before it starts.
     Overlap,
+    /// The range `index` of a find answer is empty (a reversed range included), leaves the
+    /// text or does not lie on scalar boundaries (decision A1.9).
+    InvalidMatch { index: usize },
+    /// A position argument of `set_selection`, `reveal` or `edit` is not a caret place of the
+    /// text: outside it, off a scalar boundary, before or inside the byte order mark, or
+    /// between the two bytes of a CRLF ending (decision A1.9).
+    PositionOutOfRange,
     /// The call names a generation that is not the current one.
     Stale,
     /// The values given to [`EditorOptions::new`] are refused.
     Options,
     /// Comment toggling needs a comment prefix.
     NoCommentPrefix,
-    /// The host refused the request.
+    /// The host refused the request. Only in [`EditorEvent::Rejected`]: a call reports a
+    /// refusal as a value, not as an error (decision A1.8).
     Refused,
     /// A new source dropped the composing string.
     SourceChanged,
@@ -492,6 +503,11 @@ impl fmt::Display for EditorError {
         match self {
             Self::Input(error) => error.fmt(f),
             Self::Overlap => f.write_str("편집 범위가 겹치거나 차례대로 있지 않습니다"),
+            Self::InvalidMatch { index } => write!(
+                f,
+                "일치 범위 {index}: 비었거나 글 밖에 있거나 문자를 나눕니다"
+            ),
+            Self::PositionOutOfRange => f.write_str("위치가 글의 캐럿 자리가 아닙니다"),
             Self::Stale => f.write_str("지난 글에 대해 만든 요청입니다"),
             Self::Options => f.write_str("들여쓰기 폭이나 주석 글머리가 올바르지 않습니다"),
             Self::NoCommentPrefix => f.write_str("주석 글머리가 없어 주석을 켜고 끌 수 없습니다"),
@@ -662,6 +678,7 @@ impl DocumentEditor {
     ) -> Result<(), EditorError> {
         Err(EditorError::NotInThisStage)
     }
+    /// Both ends must be caret places (else `Err(PositionOutOfRange)`).
     pub fn set_selection(
         &mut self,
         _selection: Selection,
@@ -670,6 +687,7 @@ impl DocumentEditor {
     ) -> Result<(), EditorError> {
         Err(EditorError::NotInThisStage)
     }
+    /// Both ends must be caret places (else `Err(PositionOutOfRange)`).
     pub fn reveal(
         &mut self,
         _range: Range<usize>,
@@ -678,6 +696,8 @@ impl DocumentEditor {
     ) -> Result<(), EditorError> {
         Err(EditorError::NotInThisStage)
     }
+    /// Does what the key of `action` does. A request the host refuses is reported as for the
+    /// key, with `Rejected(Refused)`, and the call returns `Ok(())`.
     pub fn perform(
         &mut self,
         _action: EditorAction,
@@ -688,7 +708,9 @@ impl DocumentEditor {
     }
     /// The owner's way to change the text through the widget. `generation` is the one the
     /// edits were computed for; `selection_after: None` collapses the caret at the end of the
-    /// last edit.
+    /// last edit. `Ok(true)`: the host applied the edits (or `edits` is empty and nothing was
+    /// sent); `Ok(false)`: the host refused them, the widget kept its source and selection and
+    /// emitted `Rejected(Refused)` (decision A1.8). An error sends nothing.
     pub fn edit(
         &mut self,
         _generation: u64,
@@ -697,9 +719,11 @@ impl DocumentEditor {
         _selection_after: Option<Selection>,
         _window: &mut Window,
         _cx: &mut Context<Self>,
-    ) -> Result<(), EditorError> {
+    ) -> Result<bool, EditorError> {
         Err(EditorError::NotInThisStage)
     }
+    /// Commits the composing string once. A commit the host refuses is reported as for the
+    /// input method, with `Rejected(Refused)`, and the call returns `Ok(())`.
     pub fn commit_composition(
         &mut self,
         _window: &mut Window,
@@ -708,7 +732,10 @@ impl DocumentEditor {
         Err(EditorError::NotInThisStage)
     }
     /// `Ok(true)` when `request` is the current one and the matches were taken, `Ok(false)`
-    /// when it is late and was ignored.
+    /// when it is late and was ignored unchecked (its ranges belong to a text the widget no
+    /// longer holds). A current answer is checked first for its count (`TooManyMatches`), then
+    /// range by range in order: a bad range is `InvalidMatch { index }`, one that starts
+    /// before the end of the one before is `Overlap`. A refused answer changes nothing.
     pub fn set_find_matches(
         &mut self,
         _request: &FindRequest,

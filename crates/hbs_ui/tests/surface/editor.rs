@@ -103,6 +103,8 @@ fn every_error_has_its_own_text() {
         EditorError::SourceChanged,
         EditorError::TooManyMatches,
         EditorError::ClipboardNul,
+        EditorError::InvalidMatch { index: 7 },
+        EditorError::PositionOutOfRange,
     ];
     let texts: Vec<String> = errors.iter().map(ToString::to_string).collect();
     for (error, text) in errors.iter().zip(&texts) {
@@ -116,6 +118,7 @@ fn every_error_has_its_own_text() {
     assert_eq!(texts[0], InputError::InvalidRange.to_string());
     assert_eq!(texts[1], InputError::Multiline.to_string());
     assert!(texts[8].contains("10000"), "{}", texts[8]);
+    assert!(texts[10].contains('7'), "{}", texts[10]);
 }
 
 #[test]

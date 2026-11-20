@@ -6,20 +6,8 @@
 //! the product constants but not these copies, so a silent change of a key or a word fails
 //! the copy test; the evidence test reads the reference and fails when a row that names a Zed
 //! binding is not in that table with its key, action and context.
+use super::Evidence;
 use crate::editor::{EditorAction, FindField, Motion};
-
-/// Where a key row comes from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Evidence {
-    /// A row of the reference's "Windows 기본 키" table: the action as its first code span
-    /// shows it (arguments left out) and the context exactly as written.
-    Zed {
-        action: &'static str,
-        context: &'static str,
-    },
-    /// Our own key: the reference has no binding for it (`ux.md` 4.1, "우리가 정한 키").
-    Ours,
-}
 
 /// One row of `EDITOR_KEYMAP`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,7 +63,7 @@ fn zed(
         action,
         evidence: Evidence::Zed {
             action: zed,
-            context,
+            context: Some(context),
         },
     }
 }
@@ -249,7 +237,10 @@ fn bar(
 }
 
 fn bar_zed(action: &'static str, context: &'static str) -> Evidence {
-    Evidence::Zed { action, context }
+    Evidence::Zed {
+        action,
+        context: Some(context),
+    }
 }
 
 /// Key table 2 of plan 3.1, in its order: 12 rows.

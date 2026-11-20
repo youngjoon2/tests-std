@@ -380,8 +380,8 @@ impl Shell {
         self.confirmation.clone()
     }
     /// Appends `tab` to the center strip, activates it, focuses its view, and emits
-    /// `Opened` then `Activated`. An id that is open already is `DuplicateId`; an empty
-    /// title is `EmptyTitle`.
+    /// `Opened` then `Activated`. An id that is open already is `DuplicateId`; a title that
+    /// is empty, only white space or holds a line break is `InvalidTitle`.
     pub fn open_tab(
         &mut self,
         _tab: DocumentTab,
@@ -399,7 +399,8 @@ impl Shell {
     ) -> Result<(), TabError> {
         Err(TabError::NotInThisStage)
     }
-    /// Sets the title and the first tooltip line of the document tab `id`.
+    /// Sets the title and the first tooltip line of the document tab `id`. The title follows
+    /// the rule of `open_tab` (`InvalidTitle`).
     pub fn set_tab_title(
         &mut self,
         _id: &TabId,
@@ -438,7 +439,10 @@ impl Shell {
     ) -> Result<(), TabError> {
         Err(TabError::NotInThisStage)
     }
-    /// Shows the command palette, or closes it when it is shown.
+    /// Shows the command palette, or closes it when it is shown. A press outside the palette
+    /// also closes it (the kit layer's `on_outside_press`). When the overlay closes, focus goes
+    /// back to where it was if the active center item is still the one that was active when
+    /// the overlay opened, else to the active item (the lead's answer to row 2, request 2).
     pub fn toggle_palette(
         &mut self,
         _window: &mut Window,

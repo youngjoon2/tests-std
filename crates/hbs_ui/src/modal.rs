@@ -15,8 +15,8 @@
 
 use crate::{UiAppearance, UiStyle, metrics::FONT_FAMILY, theme::Token};
 use gpui::{
-    App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, Pixels, Render,
-    SharedString, Window, div, prelude::*, px,
+    App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseDownEvent, Pixels,
+    Render, SharedString, Window, div, prelude::*, px,
 };
 use std::fmt;
 
@@ -187,13 +187,20 @@ impl Render for Modal {
 }
 
 /// The full-size layer a host puts over its content, as the last child of a `relative`
-/// root. It takes every pointer event over the content beneath (occlusion), so a click
-/// outside the box reaches nothing below; the host decides what such a click means. It
-/// places `content` in a box at the top centre: one `elevated_surface.background` box with
-/// a 1 DIP `border` line, 2 rem below the top of the layer (ours). The layer is an ordinary
-/// child of the host, so the host's key bindings stay reachable while focus is inside it
-/// (`ux.md` 2.2). The host shows and hides the layer and restores focus.
-pub fn overlay_layer(style: UiStyle, content: impl IntoElement) -> impl IntoElement {
+/// root. It takes every pointer event over the content beneath (occlusion), so a press
+/// outside the box reaches nothing below. Every mouse press outside the box, of any button,
+/// calls `on_outside_press` once (decision B4; gpui's `on_mouse_down_out`, as the kit menu
+/// closes); the host decides what it means (the shell's palette closes, the unsaved-changes confirmation
+/// does nothing). A press inside the box does not call it. It places `content` in a box at
+/// the top centre: one `elevated_surface.background` box with a 1 DIP `border` line, 2 rem
+/// below the top of the layer (ours). The layer is an ordinary child of the host, so the
+/// host's key bindings stay reachable while focus is inside it (`ux.md` 2.2). The host
+/// shows and hides the layer and restores focus.
+pub fn overlay_layer(
+    style: UiStyle,
+    content: impl IntoElement,
+    on_outside_press: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
     let metrics = style.metrics;
     let theme = style.theme;
     div()
@@ -216,6 +223,7 @@ pub fn overlay_layer(style: UiStyle, content: impl IntoElement) -> impl IntoElem
                 .border(px(metrics.line()))
                 .border_color(theme.color(Token::Border))
                 .rounded(px(metrics.radius()))
+                .on_mouse_down_out(on_outside_press)
                 .child(content),
         )
 }

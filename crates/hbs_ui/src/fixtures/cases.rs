@@ -1,9 +1,12 @@
 //! `editor_cases()` and `utf16_reject_cases()`: the editing, IME, pointer, source-change and
 //! find cases of the document editor as bytes (S1-CG plan 4.1).
 //!
-//! Every expected value is written by hand from the rules of plan 3.1 (`ux.md` 4.2 to 4.6).
-//! A case is left out where those rules do not fix one outcome; the contract report names
-//! each such gap.
+//! Every expected value is written by hand from the rules of plan 3.1 (`ux.md` 4.2 to 4.6)
+//! with the lead's answers A1.1 to A1.13 (`hbs_ui.md` 46.7 to 46.11). A case is left out
+//! where those rules do not fix one outcome; the contract report names each such gap. The
+//! composition cases of A2 (handover between inputs, candidate bounds, the outer action
+//! count) are tests of package S1-G1a, not cases here. A call that returns `Err` emits no
+//! `Rejected` (`hbs_ui.md` 46.9), so such a case expects none.
 //!
 //! # How a case is replayed
 //!
@@ -78,24 +81,35 @@ pub enum Step {
     RefuseNext,
     /// The owner changed the text elsewhere: the host's text becomes
     /// `PlainText::new(case.bom, &lines)` (`RecordingHost::set_text`), then
-    /// `set_source(that text, change)` must return `Ok(())`.
+    /// `set_source(that text, change)` must return `result`. When the widget refuses the
+    /// change it keeps its source; the host keeps the new text, as an owner does that must
+    /// then give `Reset`.
     SetSource {
         lines: Vec<(&'static str, &'static str)>,
         change: SourceChange,
+        result: Result<(), EditorError>,
+    },
+    /// `set_selection(selection)` must return `result`.
+    SetSelection {
+        selection: Selection,
+        result: Result<(), EditorError>,
     },
     /// The owner answers the latest `FindRequested` with
     /// `set_find_matches(&request, FindMatches { ranges, complete })`; it must return
-    /// `Ok(true)`.
+    /// `result`.
     Answer {
         ranges: Vec<Range<usize>>,
         complete: bool,
+        result: Result<bool, EditorError>,
     },
-    /// The owner calls `edit(editor.generation(), edits, kind, selection_after)`; it must
-    /// return `Ok(())`.
+    /// The owner calls `edit(generation, edits, kind, selection_after)`; `generation: None`
+    /// stands for `editor.generation()` at that moment. It must return `result`.
     OwnerEdit {
+        generation: Option<u64>,
         edits: Vec<TextEdit>,
         kind: EditKind,
         selection_after: Option<Selection>,
+        result: Result<bool, EditorError>,
     },
 }
 
@@ -286,22 +300,65 @@ fn find(generation: u64, query: &'static str) -> FindRequest {
     }
 }
 
+fn select(selection: Selection, result: Result<(), EditorError>) -> Step {
+    Step::SetSelection { selection, result }
+}
+
+fn source(
+    lines: &[(&'static str, &'static str)],
+    change: SourceChange,
+    result: Result<(), EditorError>,
+) -> Step {
+    Step::SetSource {
+        lines: lines.to_vec(),
+        change,
+        result,
+    }
+}
+
+fn answer(ranges: &[Range<usize>], complete: bool, result: Result<bool, EditorError>) -> Step {
+    Step::Answer {
+        ranges: ranges.to_vec(),
+        complete,
+        result,
+    }
+}
+
+fn owner_edit(
+    generation: Option<u64>,
+    edits: &[(usize, usize, &'static str)],
+    kind: EditKind,
+    selection_after: Option<Selection>,
+    result: Result<bool, EditorError>,
+) -> Step {
+    Step::OwnerEdit {
+        generation,
+        edits: text_edits(edits),
+        kind,
+        selection_after,
+        result,
+    }
+}
+
 /// Every case, grouped as plan 4.1 lists them. Names are unique.
 pub fn editor_cases() -> Vec<EditorCase> {
     [
         motion_cases(),
         typing_cases(),
+        tab_cases(),
         line_break_cases(),
         delete_cases(),
         word_delete_cases(),
         indent_cases(),
         comment_cases(),
+        move_cases(),
         duplicate_cases(),
         clipboard_cases(),
         history_cases(),
         ime_cases(),
         pointer_cases(),
         source_cases(),
+        owner_edit_cases(),
         find_cases(),
     ]
     .into_iter()
@@ -632,6 +689,137 @@ fn motion_cases() -> Vec<EditorCase> {
             "abc",
             s(0, 3),
         ),
+        // A1.4: left and right on a selection collapse it and move no further.
+        E::new(
+            "motion: left collapses a selection to its start",
+            &[("abcd", "")],
+            s(1, 3),
+            vec![key("left")],
+            "abcd",
+            c(1),
+        ),
+        E::new(
+            "motion: right collapses a backward selection to its end",
+            &[("abcd", "")],
+            s(3, 1),
+            vec![key("right")],
+            "abcd",
+            c(3),
+        ),
+        E::new(
+            "motion: right collapses a selection across rows to its end",
+            &[("ab", "\n"), ("cd", "")],
+            s(1, 4),
+            vec![key("right")],
+            "ab\ncd",
+            c(4),
+        ),
+        // A1.5: up on the first row and down on the last row.
+        E::new(
+            "motion: up on the first row goes to column 0",
+            &[("abc", "\n"), ("d", "")],
+            c(2),
+            vec![key("up")],
+            "abc\nd",
+            c(0),
+        ),
+        E::new(
+            "motion: up on the first row goes to the content start after a byte order mark",
+            &[("abc", "")],
+            c(5),
+            vec![key("up")],
+            "\u{feff}abc",
+            c(3),
+        )
+        .with_bom(),
+        E::new(
+            "motion: down on the last row goes to its end",
+            &[("ab", "\n"), ("cde", "")],
+            c(4),
+            vec![key("down")],
+            "ab\ncde",
+            c(6),
+        ),
+        E::new(
+            "motion: down on the end row stays at its end",
+            &[("ab", "\n")],
+            c(3),
+            vec![key("down")],
+            "ab\n",
+            c(3),
+        ),
+        // A1.3: select all is a forward selection.
+        E::new(
+            "selection: select all is forward",
+            &[("ab", "\n"), ("cd", "")],
+            c(4),
+            vec![key("ctrl-a")],
+            "ab\ncd",
+            s(0, 5),
+        ),
+        E::new(
+            "selection: select all after a byte order mark is forward",
+            &[("ab", "")],
+            c(5),
+            vec![key("ctrl-a")],
+            "\u{feff}ab",
+            s(3, 5),
+        )
+        .with_bom(),
+        // A1.9: a position that is not a caret place is `PositionOutOfRange`.
+        E::new(
+            "selection: set_selection takes a backward selection",
+            &[("abc", "")],
+            c(0),
+            vec![select(s(3, 1), Ok(()))],
+            "abc",
+            s(3, 1),
+        ),
+        E::new(
+            "selection: set_selection outside the text is refused",
+            &[("ab", "")],
+            c(1),
+            vec![select(s(1, 3), Err(EditorError::PositionOutOfRange))],
+            "ab",
+            c(1),
+        ),
+        E::new(
+            "selection: set_selection off a scalar boundary is refused",
+            &[("한b", "")],
+            c(0),
+            vec![select(c(1), Err(EditorError::PositionOutOfRange))],
+            "한b",
+            c(0),
+        ),
+        E::new(
+            "selection: set_selection between the bytes of a CRLF ending is refused",
+            &[("ab", "\r\n"), ("cd", "")],
+            c(0),
+            vec![select(s(0, 3), Err(EditorError::PositionOutOfRange))],
+            "ab\r\ncd",
+            c(0),
+        ),
+        E::new(
+            "selection: set_selection before the byte order mark is refused",
+            &[("ab", "")],
+            c(3),
+            vec![select(c(0), Err(EditorError::PositionOutOfRange))],
+            "\u{feff}ab",
+            c(3),
+        )
+        .with_bom(),
+        E::new(
+            "selection: set_selection during a composition is refused",
+            &[("ab", "")],
+            c(1),
+            vec![
+                mark("ㅎ"),
+                select(c(0), Err(EditorError::Input(InputError::Composing))),
+            ],
+            "ab",
+            c(1),
+        )
+        .with_composition("ㅎ"),
     ]
 }
 
@@ -773,6 +961,99 @@ fn typing_cases() -> Vec<EditorCase> {
             ed(&[(2, 2, "z")], Typing, false, c(3)),
         ])
         .with_rejected(vec![EditorError::Refused]),
+    ]
+}
+
+/// A1.1: `tab` with an empty selection is typed text: one `Typing` request that continues a
+/// typing run like typed spaces. The stop is the next multiple of the indent width, counted
+/// in scalars from the content start of the row.
+fn tab_cases() -> Vec<EditorCase> {
+    use EditKind::Typing;
+    use EditorCase as E;
+    vec![
+        E::new(
+            "tab: an empty selection inserts spaces to the next indent stop",
+            &[("ab", "")],
+            c(1),
+            vec![key("tab")],
+            "a   b",
+            c(4),
+        )
+        .with_requests(vec![ed(&[(1, 1, "   ")], Typing, false, c(4))]),
+        E::new(
+            "tab: at an indent stop inserts a whole indent width",
+            &[("ab", "")],
+            c(0),
+            vec![key("tab")],
+            "    ab",
+            c(4),
+        )
+        .with_requests(vec![ed(&[(0, 0, "    ")], Typing, false, c(4))]),
+        E::new(
+            "tab: counts scalars, not bytes",
+            &[("한b", "")],
+            c(3),
+            vec![key("tab")],
+            "한   b",
+            c(6),
+        )
+        .with_requests(vec![ed(&[(3, 3, "   ")], Typing, false, c(6))]),
+        E::new(
+            "tab: a tab character before the caret counts as one scalar",
+            &[("\tb", "")],
+            c(1),
+            vec![key("tab")],
+            "\t   b",
+            c(4),
+        )
+        .with_requests(vec![ed(&[(1, 1, "   ")], Typing, false, c(4))]),
+        E::new(
+            "tab: counts from the content start after a byte order mark",
+            &[("ab", "")],
+            c(4),
+            vec![key("tab")],
+            "\u{feff}a   b",
+            c(7),
+        )
+        .with_bom()
+        .with_requests(vec![ed(&[(4, 4, "   ")], Typing, false, c(7))]),
+        E::new(
+            "tab: the indent width of the options",
+            &[("ab", "")],
+            c(1),
+            vec![key("tab")],
+            "a b",
+            c(2),
+        )
+        .with_options(CaseOptions {
+            indent_width: 2,
+            ..DEFAULT_OPTIONS
+        })
+        .with_requests(vec![ed(&[(1, 1, " ")], Typing, false, c(2))]),
+        E::new(
+            "tab: continues a typing run",
+            &[("ab", "")],
+            c(1),
+            vec![Step::Commit("x"), key("tab")],
+            "ax  b",
+            c(4),
+        )
+        .with_requests(vec![
+            ed(&[(1, 1, "x")], Typing, false, c(2)),
+            ed(&[(2, 2, "  ")], Typing, true, c(4)),
+        ]),
+        E::new(
+            "tab: typed text after it continues the run",
+            &[("b", "")],
+            c(0),
+            vec![key("tab"), Step::Commit("x")],
+            "    xb",
+            c(5),
+        )
+        .with_requests(vec![
+            ed(&[(0, 0, "    ")], Typing, false, c(4)),
+            ed(&[(4, 4, "x")], Typing, true, c(5)),
+        ]),
     ]
 }
 
@@ -1158,6 +1439,35 @@ fn word_delete_cases() -> Vec<EditorCase> {
             c(3),
         )
         .with_requests(vec![ed(&[(3, 4, "")], K, false, c(3))]),
+        // A1.11: away from a row start or end, word deletion stops at the row's edge, also
+        // where the white space next to the caret goes on into a line break.
+        E::new(
+            "word delete backward: white space before the caret stops at the row start",
+            &[("foo", "\n"), ("  bar", "")],
+            c(6),
+            vec![key("ctrl-backspace")],
+            "foo\nbar",
+            c(4),
+        )
+        .with_requests(vec![ed(&[(4, 6, "")], K, false, c(4))]),
+        E::new(
+            "word delete backward: one space after the row start does not take the word above",
+            &[("foo", "\n"), (" bar", "")],
+            c(5),
+            vec![key("ctrl-backspace")],
+            "foo\nbar",
+            c(4),
+        )
+        .with_requests(vec![ed(&[(4, 5, "")], K, false, c(4))]),
+        E::new(
+            "word delete forward: white space after the caret stops at the row end",
+            &[("foo ", "\n"), ("bar", "")],
+            c(3),
+            vec![key("ctrl-delete")],
+            "foo\nbar",
+            c(3),
+        )
+        .with_requests(vec![ed(&[(3, 4, "")], K, false, c(3))]),
     ]
 }
 
@@ -1311,6 +1621,62 @@ fn indent_cases() -> Vec<EditorCase> {
             c(2),
         )
         .with_requests(vec![ed(&[(0, 4, "")], Outdent, false, c(2))]),
+        // A1.7: a row of only spaces and tabs is blank, and indent skips it.
+        E::new(
+            "indent: a row of only spaces is skipped",
+            &[("ab", "\n"), ("  ", "\n"), ("cd", "")],
+            s(0, 8),
+            vec![key("ctrl-]")],
+            "    ab\n  \n    cd",
+            s(0, 16),
+        )
+        .with_requests(vec![ed(
+            &[(0, 0, "    "), (6, 6, "    ")],
+            Indent,
+            false,
+            s(0, 16),
+        )]),
+        // A1.6: an action that changes nothing sends no request.
+        E::new(
+            "indent: only blank rows send nothing",
+            &[("  ", "\n"), ("ab", "")],
+            c(1),
+            vec![key("ctrl-]")],
+            "  \nab",
+            c(1),
+        ),
+        E::new(
+            "outdent: rows without leading white space send nothing",
+            &[("ab", "")],
+            c(1),
+            vec![key("ctrl-[")],
+            "ab",
+            c(1),
+        ),
+        // Outdent does not skip a blank row: its leading spaces go as on any row.
+        E::new(
+            "outdent: a row of only spaces loses them too",
+            &[("    ab", "\n"), ("  ", "")],
+            s(0, 9),
+            vec![key("ctrl-[")],
+            "ab\n",
+            s(0, 3),
+        )
+        .with_requests(vec![ed(&[(0, 4, ""), (7, 9, "")], Outdent, false, s(0, 3))]),
+        E::new(
+            "outdent: a selection end at the end of a removed run moves to its start",
+            &[("    ab", "\n"), ("    cd", "")],
+            s(4, 11),
+            vec![key("ctrl-[")],
+            "ab\ncd",
+            s(0, 3),
+        )
+        .with_requests(vec![ed(
+            &[(0, 4, ""), (7, 11, "")],
+            Outdent,
+            false,
+            s(0, 3),
+        )]),
     ]
 }
 
@@ -1435,6 +1801,170 @@ fn comment_cases() -> Vec<EditorCase> {
         )
         .with_bom()
         .with_requests(vec![ed(&[(3, 5, "")], K, false, c(4))]),
+        // A1.7: a row of only spaces and tabs is blank, and the comment toggle ignores it.
+        E::new(
+            "comment: a row of a space and a tab is ignored",
+            &[("ab", "\n"), (" \t", "\n"), ("cd", "")],
+            s(1, 7),
+            vec![key("ctrl-/")],
+            "# ab\n \t\n# cd",
+            s(3, 11),
+        )
+        .with_requests(vec![ed(&[(0, 0, "# "), (6, 6, "# ")], K, false, s(3, 11))]),
+        E::new(
+            "comment: uncomment skips a blank row",
+            &[("# ab", "\n"), ("  ", "\n"), ("# cd", "")],
+            s(0, 12),
+            vec![key("ctrl-/")],
+            "ab\n  \ncd",
+            s(0, 8),
+        )
+        .with_requests(vec![ed(&[(0, 2, ""), (8, 10, "")], K, false, s(0, 8))]),
+        // A1.6: nothing to change, no request.
+        E::new(
+            "comment: only blank rows send nothing",
+            &[("", "\n"), ("cd", "")],
+            c(0),
+            vec![key("ctrl-/")],
+            "\ncd",
+            c(0),
+        ),
+        // A1.10: a selection start at an insertion point stays before the inserted text, a
+        // selection end there moves after it.
+        E::new(
+            "comment: a selection start at the insertion point stays before the prefix",
+            &[("ab", "\n"), ("cd", "")],
+            s(0, 5),
+            vec![key("ctrl-/")],
+            "# ab\n# cd",
+            s(0, 9),
+        )
+        .with_requests(vec![ed(&[(0, 0, "# "), (3, 3, "# ")], K, false, s(0, 9))]),
+        E::new(
+            "comment: a selection end at the insertion point moves after the prefix",
+            &[("  ab", "\n"), ("  cd", "")],
+            s(2, 7),
+            vec![key("ctrl-/")],
+            "  # ab\n  # cd",
+            s(2, 11),
+        )
+        .with_requests(vec![ed(&[(2, 2, "# "), (7, 7, "# ")], K, false, s(2, 11))]),
+        E::new(
+            "comment: start and end are the range's, not the caret's",
+            &[("ab", "\n"), ("cd", "")],
+            s(5, 0),
+            vec![key("ctrl-/")],
+            "# ab\n# cd",
+            s(9, 0),
+        )
+        .with_requests(vec![ed(&[(0, 0, "# "), (3, 3, "# ")], K, false, s(9, 0))]),
+    ]
+}
+
+/// A1.2: one request replaces the smallest byte range that covers the moved rows and the
+/// neighbour row: from the content start of the upper row to the content end of the lower
+/// one. The endings between them keep their places.
+fn move_cases() -> Vec<EditorCase> {
+    use EditKind::MoveLines as K;
+    use EditorCase as E;
+    vec![
+        E::new(
+            "move up: one row changes places with the row above",
+            &[("ab", "\n"), ("cd", "\n"), ("ef", "")],
+            c(4),
+            vec![key("alt-up")],
+            "cd\nab\nef",
+            c(1),
+        )
+        .with_requests(vec![ed(&[(0, 5, "cd\nab")], K, false, c(1))]),
+        E::new(
+            "move down: one row changes places with the row below",
+            &[("ab", "\n"), ("cd", "\n"), ("ef", "")],
+            c(1),
+            vec![key("alt-down")],
+            "cd\nab\nef",
+            c(4),
+        )
+        .with_requests(vec![ed(&[(0, 5, "cd\nab")], K, false, c(4))]),
+        E::new(
+            "move down: a last line without ending stays without ending",
+            &[("ab", "\n"), ("cd", "")],
+            c(1),
+            vec![key("alt-down")],
+            "cd\nab",
+            c(4),
+        )
+        .with_requests(vec![ed(&[(0, 5, "cd\nab")], K, false, c(4))]),
+        E::new(
+            "move up: the endings keep their order",
+            &[("ab", "\r\n"), ("cd", "\n"), ("ef", "")],
+            c(4),
+            vec![key("alt-up")],
+            "cd\r\nab\nef",
+            c(0),
+        )
+        .with_requests(vec![ed(&[(0, 6, "cd\r\nab")], K, false, c(0))]),
+        E::new(
+            "move up: two touched rows",
+            &[("ab", "\n"), ("cd", "\n"), ("ef", "")],
+            s(4, 7),
+            vec![key("alt-up")],
+            "cd\nef\nab",
+            s(1, 4),
+        )
+        .with_requests(vec![ed(&[(0, 8, "cd\nef\nab")], K, false, s(1, 4))]),
+        E::new(
+            "move down: the selection moves with its rows",
+            &[("ab", "\n"), ("cd", "\n"), ("ef", "")],
+            s(0, 4),
+            vec![key("alt-down")],
+            "ef\nab\ncd",
+            s(3, 7),
+        )
+        .with_requests(vec![ed(&[(0, 8, "ef\nab\ncd")], K, false, s(3, 7))]),
+        E::new(
+            "move down: after a byte order mark",
+            &[("ab", "\n"), ("cd", "")],
+            c(4),
+            vec![key("alt-down")],
+            "\u{feff}cd\nab",
+            c(7),
+        )
+        .with_bom()
+        .with_requests(vec![ed(&[(3, 8, "cd\nab")], K, false, c(7))]),
+        // A1.6: nothing happens at the first or the last line.
+        E::new(
+            "move up: nothing at the first line",
+            &[("ab", "\n"), ("cd", "")],
+            c(1),
+            vec![key("alt-up")],
+            "ab\ncd",
+            c(1),
+        ),
+        E::new(
+            "move down: nothing at the last line",
+            &[("ab", "\n"), ("cd", "")],
+            c(4),
+            vec![key("alt-down")],
+            "ab\ncd",
+            c(4),
+        ),
+        E::new(
+            "move down: nothing at the last line before the end row",
+            &[("ab", "\n"), ("cd", "\n")],
+            c(4),
+            vec![key("alt-down")],
+            "ab\ncd\n",
+            c(4),
+        ),
+        E::new(
+            "move up: the end row is never touched",
+            &[("ab", "\n")],
+            c(3),
+            vec![key("alt-up")],
+            "ab\n",
+            c(3),
+        ),
     ]
 }
 
@@ -1740,6 +2270,20 @@ fn history_cases() -> Vec<EditorCase> {
             ed(&[(2, 2, "y")], Typing, true, c(3)),
             history(Undo, true),
         ]),
+        // A1.1: the spaces of an empty-selection `tab` join the typing run.
+        E::new(
+            "undo: a typed run with a tab is one step",
+            &[("ab", "")],
+            c(1),
+            vec![Step::Commit("x"), key("tab"), key("ctrl-z")],
+            "ab",
+            c(1),
+        )
+        .with_requests(vec![
+            ed(&[(1, 1, "x")], Typing, false, c(2)),
+            ed(&[(2, 2, "  ")], Typing, true, c(4)),
+            history(Undo, true),
+        ]),
         E::new(
             "undo: a deletion puts the caret after the restored text",
             &[("abc", "")],
@@ -1956,6 +2500,7 @@ fn ime_cases() -> Vec<EditorCase> {
                         old: 0..0,
                         new: 0..1,
                     },
+                    result: Ok(()),
                 },
                 mark("한"),
                 Step::Commit("한"),
@@ -1976,6 +2521,7 @@ fn ime_cases() -> Vec<EditorCase> {
                         old: 0..2,
                         new: 0..2,
                     },
+                    result: Ok(()),
                 },
             ],
             "xy",
@@ -1991,6 +2537,7 @@ fn ime_cases() -> Vec<EditorCase> {
                 Step::SetSource {
                     lines: vec![("cd", "")],
                     change: SourceChange::Reset,
+                    result: Ok(()),
                 },
             ],
             "cd",
@@ -2085,6 +2632,40 @@ fn pointer_cases() -> Vec<EditorCase> {
             "가나다",
             c(6),
         ),
+        // A double press selects the run of one class under the pointer, forward (A1.3).
+        // Each point lies between two characters of the same run.
+        E::new(
+            "pointer: a double click selects the word under the pointer forward",
+            &[("foo bar", "")],
+            c(0),
+            vec![Step::DoubleClick { offset: 5 }],
+            "foo bar",
+            s(4, 7),
+        ),
+        E::new(
+            "pointer: a double click selects a run of punctuation",
+            &[("a..b", "")],
+            c(0),
+            vec![Step::DoubleClick { offset: 2 }],
+            "a..b",
+            s(1, 3),
+        ),
+        E::new(
+            "pointer: a double click selects a run of white space",
+            &[("a   b", "")],
+            c(0),
+            vec![Step::DoubleClick { offset: 2 }],
+            "a   b",
+            s(1, 4),
+        ),
+        E::new(
+            "pointer: a double click selects a Hangul word",
+            &[("가나 다", "")],
+            c(0),
+            vec![Step::DoubleClick { offset: 3 }],
+            "가나 다",
+            s(0, 6),
+        ),
     ]
 }
 
@@ -2102,6 +2683,7 @@ fn source_cases() -> Vec<EditorCase> {
                     old: 0..0,
                     new: 0..1,
                 },
+                result: Ok(()),
             }],
             "xabcd",
             s(3, 4),
@@ -2116,6 +2698,7 @@ fn source_cases() -> Vec<EditorCase> {
                     old: 4..4,
                     new: 4..5,
                 },
+                result: Ok(()),
             }],
             "abcdx",
             s(0, 1),
@@ -2130,6 +2713,7 @@ fn source_cases() -> Vec<EditorCase> {
                     old: 0..2,
                     new: 0..3,
                 },
+                result: Ok(()),
             }],
             "xyzcd",
             s(3, 4),
@@ -2141,6 +2725,7 @@ fn source_cases() -> Vec<EditorCase> {
             vec![Step::SetSource {
                 lines: vec![("xy", "\n"), ("z", "")],
                 change: SourceChange::Reset,
+                result: Ok(()),
             }],
             "xy\nz",
             c(0),
@@ -2152,6 +2737,7 @@ fn source_cases() -> Vec<EditorCase> {
             vec![Step::SetSource {
                 lines: vec![("cd", "")],
                 change: SourceChange::Reset,
+                result: Ok(()),
             }],
             "\u{feff}cd",
             c(3),
@@ -2169,6 +2755,7 @@ fn source_cases() -> Vec<EditorCase> {
                         old: 3..3,
                         new: 3..4,
                     },
+                    result: Ok(()),
                 },
                 Step::Commit("y"),
             ],
@@ -2179,6 +2766,232 @@ fn source_cases() -> Vec<EditorCase> {
             ed(&[(1, 1, "x")], Typing, false, c(2)),
             ed(&[(2, 2, "y")], Typing, false, c(3)),
         ]),
+        // A `Replaced` pair that does not fit is refused with `Input(InvalidRange)`; the
+        // widget keeps the source it holds and its selection.
+        E::new(
+            "source: a pair whose lengths do not add up is refused and the old source stays",
+            &[("abcd", "")],
+            s(1, 2),
+            vec![source(
+                &[("xabcd", "")],
+                SourceChange::Replaced {
+                    old: 0..0,
+                    new: 0..2,
+                },
+                Err(EditorError::Input(InputError::InvalidRange)),
+            )],
+            "abcd",
+            s(1, 2),
+        ),
+        E::new(
+            "source: a pair with a range outside the held text is refused",
+            &[("abcd", "")],
+            c(1),
+            vec![source(
+                &[("abcdx", "")],
+                SourceChange::Replaced {
+                    old: 5..5,
+                    new: 5..6,
+                },
+                Err(EditorError::Input(InputError::InvalidRange)),
+            )],
+            "abcd",
+            c(1),
+        ),
+        E::new(
+            "source: a pair off a scalar boundary is refused",
+            &[("한", "")],
+            c(0),
+            vec![source(
+                &[("한x", "")],
+                SourceChange::Replaced {
+                    old: 1..1,
+                    new: 1..2,
+                },
+                Err(EditorError::Input(InputError::InvalidRange)),
+            )],
+            "한",
+            c(0),
+        ),
+        E::new(
+            "source: after a refused pair the owner's reset takes the new text",
+            &[("abcd", "")],
+            c(2),
+            vec![
+                source(
+                    &[("xabcd", "")],
+                    SourceChange::Replaced {
+                        old: 0..0,
+                        new: 0..2,
+                    },
+                    Err(EditorError::Input(InputError::InvalidRange)),
+                ),
+                source(&[("xabcd", "")], SourceChange::Reset, Ok(())),
+            ],
+            "xabcd",
+            c(0),
+        ),
+    ]
+}
+
+/// The owner's `edit` (`hbs_ui.md` 46.9). A1.8: a refusal of the host is a value,
+/// `Ok(false)`, and `Rejected(Refused)`. A1.9: a position that is not a caret place is
+/// `PositionOutOfRange`. A call that returns `Err` sends nothing and emits nothing.
+fn owner_edit_cases() -> Vec<EditorCase> {
+    use EditKind::{Program, Typing};
+    use EditorCase as E;
+    let out = Err(EditorError::PositionOutOfRange);
+    vec![
+        E::new(
+            "owner edit: applied, the caret at the end of the last edit",
+            &[("ab ab", "")],
+            c(0),
+            vec![owner_edit(None, &[(3, 5, "cd")], Program, None, Ok(true))],
+            "ab cd",
+            c(5),
+        )
+        .with_requests(vec![ed(&[(3, 5, "cd")], Program, false, c(5))]),
+        E::new(
+            "owner edit: the selection the owner gives is taken",
+            &[("ab ab", "")],
+            c(0),
+            vec![owner_edit(
+                None,
+                &[(0, 2, "xyz")],
+                Program,
+                Some(s(0, 3)),
+                Ok(true),
+            )],
+            "xyz ab",
+            s(0, 3),
+        )
+        .with_requests(vec![ed(&[(0, 2, "xyz")], Program, false, s(0, 3))]),
+        E::new(
+            "owner edit: refused by the host is a value and a rejection",
+            &[("ab ab", "")],
+            c(0),
+            vec![
+                Step::RefuseNext,
+                owner_edit(None, &[(0, 2, "x")], Program, None, Ok(false)),
+            ],
+            "ab ab",
+            c(0),
+        )
+        .with_requests(vec![refused(&[(0, 2, "x")], Program, false, c(1))])
+        .with_rejected(vec![EditorError::Refused]),
+        E::new(
+            "owner edit: a stale generation is refused and nothing is sent",
+            &[("ab", "")],
+            c(1),
+            vec![
+                Step::Commit("x"),
+                owner_edit(
+                    Some(0),
+                    &[(0, 1, "y")],
+                    Program,
+                    None,
+                    Err(EditorError::Stale),
+                ),
+            ],
+            "axb",
+            c(2),
+        )
+        .with_requests(vec![ed(&[(1, 1, "x")], Typing, false, c(2))]),
+        E::new(
+            "owner edit: an empty edit list sends nothing",
+            &[("ab", "")],
+            c(1),
+            vec![owner_edit(None, &[], Program, None, Ok(true))],
+            "ab",
+            c(1),
+        ),
+        E::new(
+            "owner edit: a range outside the text is refused",
+            &[("ab", "")],
+            c(0),
+            vec![owner_edit(None, &[(1, 3, "x")], Program, None, out)],
+            "ab",
+            c(0),
+        ),
+        E::new(
+            "owner edit: a range off a scalar boundary is refused",
+            &[("한", "")],
+            c(0),
+            vec![owner_edit(None, &[(1, 3, "x")], Program, None, out)],
+            "한",
+            c(0),
+        ),
+        E::new(
+            "owner edit: a range that splits a CRLF ending is refused",
+            &[("ab", "\r\n"), ("cd", "")],
+            c(0),
+            vec![owner_edit(None, &[(3, 4, "")], Program, None, out)],
+            "ab\r\ncd",
+            c(0),
+        ),
+        E::new(
+            "owner edit: a range over the byte order mark is refused",
+            &[("ab", "")],
+            c(3),
+            vec![owner_edit(None, &[(0, 3, "")], Program, None, out)],
+            "\u{feff}ab",
+            c(3),
+        )
+        .with_bom(),
+        E::new(
+            "owner edit: a selection outside the text after the edits is refused",
+            &[("ab", "")],
+            c(0),
+            vec![owner_edit(None, &[(0, 2, "")], Program, Some(c(2)), out)],
+            "ab",
+            c(0),
+        ),
+        E::new(
+            "owner edit: overlapping edits are refused",
+            &[("abcd", "")],
+            c(0),
+            vec![owner_edit(
+                None,
+                &[(0, 2, "x"), (1, 3, "y")],
+                Program,
+                None,
+                Err(EditorError::Overlap),
+            )],
+            "abcd",
+            c(0),
+        ),
+        E::new(
+            "owner edit: edits out of order are refused",
+            &[("abcd", "")],
+            c(0),
+            vec![owner_edit(
+                None,
+                &[(2, 3, "x"), (0, 1, "y")],
+                Program,
+                None,
+                Err(EditorError::Overlap),
+            )],
+            "abcd",
+            c(0),
+        ),
+        E::new(
+            "owner edit: during a composition it is refused",
+            &[("ab", "")],
+            c(1),
+            vec![
+                mark("ㅎ"),
+                owner_edit(
+                    None,
+                    &[(0, 1, "x")],
+                    Program,
+                    None,
+                    Err(EditorError::Input(InputError::Composing)),
+                ),
+            ],
+            "ab",
+            c(1),
+        )
+        .with_composition("ㅎ"),
     ]
 }
 
@@ -2206,6 +3019,7 @@ fn find_cases() -> Vec<EditorCase> {
                 Step::Answer {
                     ranges: vec![0..2, 3..5, 6..8],
                     complete: true,
+                    result: Ok(true),
                 },
             ],
             "ab ab ab",
@@ -2226,6 +3040,7 @@ fn find_cases() -> Vec<EditorCase> {
                 Step::Answer {
                     ranges: vec![0..2, 3..5],
                     complete: false,
+                    result: Ok(true),
                 },
             ],
             "ab ab ab",
@@ -2246,6 +3061,7 @@ fn find_cases() -> Vec<EditorCase> {
                 Step::Answer {
                     ranges: vec![],
                     complete: true,
+                    result: Ok(true),
                 },
             ],
             "ab ab",
@@ -2262,6 +3078,7 @@ fn find_cases() -> Vec<EditorCase> {
                 Step::Answer {
                     ranges: vec![],
                     complete: false,
+                    result: Ok(true),
                 },
             ],
             "ab ab",
@@ -2317,6 +3134,7 @@ fn find_cases() -> Vec<EditorCase> {
                 Step::Answer {
                     ranges: vec![0..2, 3..5, 6..8],
                     complete: true,
+                    result: Ok(true),
                 },
                 Step::SetSource {
                     lines: vec![("xab ab ab", "")],
@@ -2324,6 +3142,7 @@ fn find_cases() -> Vec<EditorCase> {
                         old: 0..0,
                         new: 0..1,
                     },
+                    result: Ok(()),
                 },
             ],
             "xab ab ab",
@@ -2355,13 +3174,16 @@ fn find_cases() -> Vec<EditorCase> {
                 Step::Answer {
                     ranges: vec![0..2, 3..5],
                     complete: true,
+                    result: Ok(true),
                 },
                 key("ctrl-h"),
                 key("enter"),
                 Step::OwnerEdit {
+                    generation: None,
                     edits: text_edits(&[(0, 2, "")]),
                     kind: Replace,
                     selection_after: None,
+                    result: Ok(true),
                 },
             ],
             " ab",
@@ -2384,13 +3206,16 @@ fn find_cases() -> Vec<EditorCase> {
                 Step::Answer {
                     ranges: vec![0..2, 3..5],
                     complete: true,
+                    result: Ok(true),
                 },
                 key("ctrl-h"),
                 key("ctrl-enter"),
                 Step::OwnerEdit {
+                    generation: None,
                     edits: text_edits(&[(0, 2, ""), (3, 5, "")]),
                     kind: ReplaceAll,
                     selection_after: None,
+                    result: Ok(true),
                 },
             ],
             " ",
@@ -2403,6 +3228,259 @@ fn find_cases() -> Vec<EditorCase> {
             replacement: SharedString::new_static(""),
             scope: ReplaceScope::All,
         }])
+        .with_status(Searching),
+        // A replace request that became stale before the owner's edit: the edit names the
+        // generation of the request and is refused; nothing is sent.
+        E::new(
+            "find: a replace edit that became stale is refused",
+            &[("ab ab", "")],
+            c(1),
+            vec![
+                key("ctrl-f"),
+                answer(&[0..2, 3..5], true, Ok(true)),
+                key("ctrl-h"),
+                key("enter"),
+                source(
+                    &[("ab abx", "")],
+                    SourceChange::Replaced {
+                        old: 5..5,
+                        new: 5..6,
+                    },
+                    Ok(()),
+                ),
+                owner_edit(
+                    Some(0),
+                    &[(3, 5, "")],
+                    Replace,
+                    None,
+                    Err(EditorError::Stale),
+                ),
+            ],
+            "ab abx",
+            c(1),
+        )
+        .with_finds(vec![find(0, "ab"), find(1, "ab")])
+        .with_replaces(vec![ReplaceRequest {
+            find: find(0, "ab"),
+            replacement: SharedString::new_static(""),
+            scope: ReplaceScope::Active(3..5),
+        }])
+        .with_status(Searching),
+        // A refused source change does not raise the generation, so the matches stay.
+        E::new(
+            "find: a refused source change keeps the matches",
+            &[("ab ab", "")],
+            c(0),
+            vec![
+                key("ctrl-f"),
+                answer(&[0..2, 3..5], true, Ok(true)),
+                source(
+                    &[("xab ab", "")],
+                    SourceChange::Replaced {
+                        old: 0..0,
+                        new: 0..2,
+                    },
+                    Err(EditorError::Input(InputError::InvalidRange)),
+                ),
+            ],
+            "ab ab",
+            c(0),
+        )
+        .with_finds(vec![find(0, "ab")])
+        .with_status(Matches {
+            active: 0,
+            total: 2,
+            complete: true,
+        }),
+        // A1.3: the next and previous match are selected forward, with wrap.
+        E::new(
+            "find: f3 selects the next match forward",
+            &[("ab ab ab", "")],
+            c(3),
+            vec![
+                key("ctrl-f"),
+                answer(&[0..2, 3..5, 6..8], true, Ok(true)),
+                key("f3"),
+            ],
+            "ab ab ab",
+            s(6, 8),
+        )
+        .with_finds(vec![find(0, "ab")])
+        .with_status(Matches {
+            active: 2,
+            total: 3,
+            complete: true,
+        }),
+        E::new(
+            "find: f3 wraps from the last match to the first",
+            &[("ab ab ab", "")],
+            c(6),
+            vec![
+                key("ctrl-f"),
+                answer(&[0..2, 3..5, 6..8], true, Ok(true)),
+                key("f3"),
+            ],
+            "ab ab ab",
+            s(0, 2),
+        )
+        .with_finds(vec![find(0, "ab")])
+        .with_status(Matches {
+            active: 0,
+            total: 3,
+            complete: true,
+        }),
+        E::new(
+            "find: shift-f3 wraps to the last match and selects it forward",
+            &[("ab ab ab", "")],
+            c(0),
+            vec![
+                key("ctrl-f"),
+                answer(&[0..2, 3..5, 6..8], true, Ok(true)),
+                key("shift-f3"),
+            ],
+            "ab ab ab",
+            s(6, 8),
+        )
+        .with_finds(vec![find(0, "ab")])
+        .with_status(Matches {
+            active: 2,
+            total: 3,
+            complete: true,
+        }),
+        // A1.12: `ctrl-h` seeds the query as `ctrl-f` does.
+        E::new(
+            "find: ctrl-h seeds the word at the caret as ctrl-f does",
+            &[("ab ab", "")],
+            c(3),
+            vec![key("ctrl-h")],
+            "ab ab",
+            c(3),
+        )
+        .with_finds(vec![find(0, "ab")])
+        .with_status(Searching),
+        E::new(
+            "find: ctrl-h seeds a selection inside one row",
+            &[("foo bar", "")],
+            s(4, 7),
+            vec![key("ctrl-h")],
+            "foo bar",
+            s(4, 7),
+        )
+        .with_finds(vec![find(0, "bar")])
+        .with_status(Searching),
+        // A1.13: an empty query asks for nothing and shows no count and no status words.
+        E::new(
+            "find: clearing the query drops the matches and asks for nothing",
+            &[("ab ab", "")],
+            c(0),
+            vec![
+                key("ctrl-f"),
+                answer(&[0..2, 3..5], true, Ok(true)),
+                key("ctrl-a"),
+                key("backspace"),
+            ],
+            "ab ab",
+            c(0),
+        )
+        .with_finds(vec![find(0, "ab")])
+        .with_status(EmptyQuery),
+        // A1.9: a bad range of a current answer is `InvalidMatch { index }`; ranges out of
+        // order or overlapping are `Overlap`. The whole answer is refused and the status
+        // stays `Searching`.
+        E::new(
+            "find: an empty range in an answer is refused",
+            &[("ab ab", "")],
+            c(0),
+            vec![
+                key("ctrl-f"),
+                answer(
+                    &[0..2, 3..3],
+                    true,
+                    Err(EditorError::InvalidMatch { index: 1 }),
+                ),
+            ],
+            "ab ab",
+            c(0),
+        )
+        .with_finds(vec![find(0, "ab")])
+        .with_status(Searching),
+        E::new(
+            "find: a reversed range in an answer is refused",
+            &[("ab ab", "")],
+            c(0),
+            vec![
+                key("ctrl-f"),
+                // Written as a struct: a reversed range literal is what the case is about.
+                answer(
+                    &[Range { start: 2, end: 0 }],
+                    true,
+                    Err(EditorError::InvalidMatch { index: 0 }),
+                ),
+            ],
+            "ab ab",
+            c(0),
+        )
+        .with_finds(vec![find(0, "ab")])
+        .with_status(Searching),
+        E::new(
+            "find: a range outside the text in an answer is refused",
+            &[("ab ab", "")],
+            c(0),
+            vec![
+                key("ctrl-f"),
+                answer(
+                    &[0..2, 3..9],
+                    true,
+                    Err(EditorError::InvalidMatch { index: 1 }),
+                ),
+            ],
+            "ab ab",
+            c(0),
+        )
+        .with_finds(vec![find(0, "ab")])
+        .with_status(Searching),
+        E::new(
+            "find: a range that splits a character in an answer is refused",
+            &[("한 한", "")],
+            c(0),
+            vec![
+                key("ctrl-f"),
+                answer(
+                    &[0..2, 4..7],
+                    true,
+                    Err(EditorError::InvalidMatch { index: 0 }),
+                ),
+            ],
+            "한 한",
+            c(0),
+        )
+        .with_finds(vec![find(0, "한")])
+        .with_status(Searching),
+        E::new(
+            "find: overlapping ranges in an answer are refused",
+            &[("ab ab", "")],
+            c(0),
+            vec![
+                key("ctrl-f"),
+                answer(&[0..2, 1..3], true, Err(EditorError::Overlap)),
+            ],
+            "ab ab",
+            c(0),
+        )
+        .with_finds(vec![find(0, "ab")])
+        .with_status(Searching),
+        E::new(
+            "find: ranges out of order in an answer are refused",
+            &[("ab ab", "")],
+            c(0),
+            vec![
+                key("ctrl-f"),
+                answer(&[3..5, 0..2], true, Err(EditorError::Overlap)),
+            ],
+            "ab ab",
+            c(0),
+        )
+        .with_finds(vec![find(0, "ab")])
         .with_status(Searching),
     ]
 }

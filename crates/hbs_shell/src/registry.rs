@@ -51,6 +51,8 @@ pub enum RegistrationError {
     EmptyName,
     DuplicateId(SharedString),
     StatusCapacity,
+    /// A command title that is empty, only white space, or holds a line break (contract 46).
+    InvalidTitle,
 }
 impl fmt::Display for RegistrationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -58,6 +60,9 @@ impl fmt::Display for RegistrationError {
             Self::EmptyName => f.write_str("registration names must not be empty"),
             Self::DuplicateId(id) => write!(f, "duplicate registration ID: {id}"),
             Self::StatusCapacity => f.write_str("status row accepts at most 16 registered items"),
+            Self::InvalidTitle => {
+                f.write_str("command titles must be one line that is not empty or blank")
+            }
         }
     }
 }
@@ -112,13 +117,18 @@ impl Registry {
         });
         Ok(())
     }
-    /// Adds a command of the palette (contract 46). Its id and title must not be empty or
-    /// only white space, and its id must differ from every registered command and from the
-    /// four shell commands (`SHELL_COMMANDS`). The palette lists registered commands in this
-    /// order, before the shell's. Register only commands that work (`ux.md` 2.1.2).
+    /// Adds a command of the palette (contract 46). Checked in this order: an id that is
+    /// empty or only white space is `EmptyName`; a title that is empty, only white space or
+    /// holds a line break (CR or LF) is `InvalidTitle`; an id that is registered already or is
+    /// the id of one of the four shell commands (`SHELL_COMMANDS`) is `DuplicateId`. The
+    /// palette lists registered commands in this order, before the shell's. Register only
+    /// commands that work (`ux.md` 2.1.2).
     pub fn add_command(&mut self, command: Command) -> Result<(), RegistrationError> {
-        if command.id.trim().is_empty() || command.title.trim().is_empty() {
+        if command.id.trim().is_empty() {
             return Err(RegistrationError::EmptyName);
+        }
+        if command.title.trim().is_empty() || command.title.contains(['\r', '\n']) {
+            return Err(RegistrationError::InvalidTitle);
         }
         if SHELL_COMMANDS
             .iter()

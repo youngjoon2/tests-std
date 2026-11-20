@@ -7,7 +7,8 @@
 use crate::support::{code_spans, spec_table};
 use hbs_ui::{
     fixtures::{
-        picker::{Evidence, MatchCase, expected_picker_keymap, match_cases, order_cases},
+        Evidence,
+        picker::{MatchCase, expected_picker_keymap, match_cases, order_cases},
         rows::{
             InvalidModalSpec, expected_kit_strings, modal_specs_invalid, tab_items,
             table_columns_invalid, table_columns_valid, tree_rows_invalid, tree_rows_valid,

@@ -7,9 +7,9 @@
 use crate::support::{ShellHarness, ShellSlot, TestView};
 use gpui::{Keystroke, SharedString, TestAppContext};
 use hbs_shell::{
-    Availability, Command, CommandContext, DocumentTab, KEYMAP, Panel, Region, RegistrationError,
-    Registry, SHELL_COMMANDS, ShellError, TabError, TabEvent, TabId, TabInfo, install_keymap,
-    unsaved_confirm_message,
+    Availability, Command, CommandContext, DocumentTab, KEYMAP, OneLine, Panel, Region,
+    RegistrationError, Registry, SHELL_COMMANDS, ShellError, TabError, TabEvent, TabId, TabInfo,
+    install_keymap, unsaved_confirm_message,
 };
 use std::{cell::Cell, collections::HashSet, rc::Rc};
 
@@ -91,8 +91,25 @@ fn tab_info_command_context_and_availability_are_plain_values() {
     assert_ne!(context, CommandContext { active_tab: None });
     assert_ne!(
         Availability::Available,
-        Availability::Unavailable("이유".into())
+        Availability::Unavailable(one_line("이유"))
     );
+}
+
+fn one_line(text: &'static str) -> OneLine {
+    OneLine::new(text).unwrap()
+}
+
+#[test]
+fn one_line_refuses_blank_text_and_every_line_break() {
+    for refused in [
+        "", " ", "\t", "\u{3000}", "a\nb", "a\rb", "a\r\nb", "이유\n", "\n이유",
+    ] {
+        assert_eq!(OneLine::new(refused), None, "{refused:?}");
+    }
+    let kept = one_line(" 사본을 둘 폴더 없음 ");
+    assert_eq!(kept.as_str(), " 사본을 둘 폴더 없음 ");
+    assert_eq!(one_line("a\tb").as_str(), "a\tb");
+    assert_ne!(one_line("a"), one_line("A"));
 }
 
 #[test]
@@ -102,7 +119,7 @@ fn every_error_has_its_own_message() {
     let tab_errors = [
         TabError::UnknownTab(tab_id("doc-1")),
         TabError::DuplicateId(tab_id("doc-1")),
-        TabError::EmptyTitle,
+        TabError::InvalidTitle,
         TabError::OverlayOpen,
     ]
     .map(|error| error.to_string());
@@ -111,11 +128,18 @@ fn every_error_has_its_own_message() {
         ShellError::UnknownCommand("doc.reload".into()),
         ShellError::Unavailable {
             id: "doc.reload".into(),
-            reason: "읽을 파일 없음".into(),
+            reason: one_line("읽을 파일 없음"),
         },
     ]
     .map(|error| error.to_string());
-    for texts in [&tab_errors[..], &shell_errors[..]] {
+    let registration_errors = [
+        RegistrationError::EmptyName,
+        RegistrationError::DuplicateId("doc.reload".into()),
+        RegistrationError::StatusCapacity,
+        RegistrationError::InvalidTitle,
+    ]
+    .map(|error| error.to_string());
+    for texts in [&tab_errors[..], &shell_errors[..], &registration_errors[..]] {
         let distinct: HashSet<_> = texts.iter().collect();
         assert_eq!(distinct.len(), texts.len(), "{texts:?}");
         assert!(texts.iter().all(|text| !text.is_empty()));
@@ -176,7 +200,10 @@ fn building_and_registering_a_command_calls_neither_run_nor_check() {
     let (runs, checks) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
     let mut registry = Registry::default();
     registry
-        .add_command(counted("doc.reload", "문서: 다시 읽기", &runs, &checks))
+        .add_command(
+            counted("doc.reload", "문서: 다시 읽기", &runs, &checks)
+                .description(one_line("디스크의 내용으로 다시 읽습니다")),
+        )
         .unwrap();
     registry
         .add_command(Command::new(
@@ -189,13 +216,14 @@ fn building_and_registering_a_command_calls_neither_run_nor_check() {
 }
 
 #[test]
-fn add_command_refuses_blank_names_and_every_id_that_is_taken() {
+fn add_command_refuses_a_blank_id_a_title_that_is_not_one_line_and_every_id_that_is_taken() {
     let mut registry = Registry::default();
     let none = |id: &'static str, title: &'static str| Command::new(id, title, |_, _, _| {});
+    // The id is checked first: a blank id with a blank title is `EmptyName`.
     for (id, title) in [
         ("", "문서: 다시 읽기"),
         ("  ", "문서: 다시 읽기"),
-        ("doc.reload", " "),
+        ("", " "),
     ] {
         assert_eq!(
             registry.add_command(none(id, title)),
@@ -203,6 +231,18 @@ fn add_command_refuses_blank_names_and_every_id_that_is_taken() {
             "{id:?} {title:?}"
         );
     }
+    for title in ["", " ", "\u{3000}", "문서: 다시\n읽기", "문서: 다시 읽기\r"] {
+        assert_eq!(
+            registry.add_command(none("doc.reload", title)),
+            Err(RegistrationError::InvalidTitle),
+            "{title:?}"
+        );
+    }
+    // The title is checked before the id is looked up: a shell id with a bad title.
+    assert_eq!(
+        registry.add_command(none(SHELL_COMMANDS[0].0, "a\nb")),
+        Err(RegistrationError::InvalidTitle)
+    );
     registry
         .add_command(none("doc.reload", "문서: 다시 읽기"))
         .unwrap();

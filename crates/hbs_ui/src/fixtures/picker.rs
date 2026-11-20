@@ -4,21 +4,9 @@
 //! Written by hand from S1-CG plan 3.2 and `ux.md` 2.1.2. Byte ranges are counted by hand:
 //! a Hangul syllable is three bytes, `İ` (U+0130) two, ASCII one.
 
+use super::Evidence;
 use crate::picker::{MatchRank, PickerAction};
 use std::ops::Range;
-
-/// Where a key row comes from (S1-CG plan G-3).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Evidence {
-    /// A row of the table "10.7 Windows 기본 키" of `docs/spec/zed-reference.md` with this
-    /// action and context. `context: None` is the cell `없음` (a binding without context).
-    Zed {
-        action: &'static str,
-        context: Option<&'static str>,
-    },
-    /// Our own key; `ux.md` 2.1.2 writes it down as a rule of ours.
-    Ours,
-}
 
 /// The hand-written copy of `PICKER_KEYMAP`, row by row, with the evidence of each row.
 pub fn expected_picker_keymap() -> Vec<(&'static str, PickerAction, Evidence)> {
@@ -136,10 +124,10 @@ pub fn match_cases() -> Vec<MatchCase> {
 }
 
 /// A query, the labels in the caller's own order, and the labels that match in the order a
-/// caller shows them: rank, then the start of the first range, then the label length in
-/// scalars, then the caller's own order. With an empty query the caller keeps its own
-/// order and does not call the matcher. In these cases the start of the first range gives
-/// the same order whether it is counted in bytes or in scalars.
+/// caller shows them: rank, then where the first range starts, counted in Unicode scalars of
+/// the label (decision B3), then the label length in scalars, then the caller's own order.
+/// With an empty query the caller keeps its own order and does not call the matcher. One
+/// case gives another order when the start is counted in bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OrderCase {
     pub query: &'static str,
@@ -185,6 +173,15 @@ pub fn order_cases() -> Vec<OrderCase> {
             query: "new f",
             labels: vec!["renew file", "workspace: new file", "new folder"],
             order: vec!["new folder", "workspace: new file", "renew file"],
+        },
+        // The start counts scalars, not bytes. "문서: TOML 저장": 문 서 : space T O M L space,
+        // so 저 is scalar 9 (byte 13). "보관함 기록: 저장": 보 관 함 space 기 록 : space, so
+        // 저 is scalar 8 (byte 18). Both are word starts; in bytes the order would be the
+        // caller's own.
+        OrderCase {
+            query: "저장",
+            labels: vec!["문서: TOML 저장", "보관함 기록: 저장"],
+            order: vec!["보관함 기록: 저장", "문서: TOML 저장"],
         },
         // Equal on rank, start and length: the caller's own order.
         OrderCase {
