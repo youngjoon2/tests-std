@@ -1,5 +1,6 @@
 //! The entity that holds the open documents.
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -17,6 +18,13 @@ use crate::{
 /// The largest file `Documents::open` opens, in bytes (GD-15, ER-6). One edit costs time in
 /// proportion to the size of the document; this bound keeps that cost small.
 pub const DOCUMENT_MAX_BYTES: u64 = 2 * 1024 * 1024;
+
+/// The longest line content, in bytes, of a file that is opened (GD-21, ER-6; ADR 0029). The
+/// time to lay out a line grows with its length, so a longer line breaks the frame target R2;
+/// a file with one is not opened (`OpenError::LineTooLong`). The content is the line without
+/// its line break and, on line 1, without the byte order mark (`hbs_text::Line::content`).
+/// Contract 27 row a2 (`hbs_workspace.md` 27.18).
+pub const LINE_MAX_BYTES: u64 = 64 * 1024;
 
 /// The raw value of the first document id a service hands out. The fixture snapshot that no
 /// service holds has the raw value 1; starting above it keeps that id from ever naming an open
@@ -185,6 +193,24 @@ impl Documents {
             snapshot: Arc::clone(&snapshot),
         });
         Ok(snapshot)
+    }
+
+    /// Moves the lines at `lines` (indices from 0 into `TextDocument::lines` of revision
+    /// `base`) by `by` places as one history step, keeping their line ids: contract 13's move
+    /// (`hbs_text.md` 4.8) passed on with the kit's numbers (`hbs_ui::LineMove`). Refusals and
+    /// events are those of `edit` (`hbs_workspace.md` 27.17).
+    ///
+    /// Stage stub (contract 27 row a2): `Err(EditFailure::NotInThisStage)`; nothing changes.
+    pub fn move_lines(
+        &mut self,
+        id: DocumentId,
+        base: Revision,
+        lines: Range<u32>,
+        by: i32,
+        cx: &mut Context<Self>,
+    ) -> Result<Arc<DocumentSnapshot>, EditFailure> {
+        let _ = (id, base, lines, by, cx);
+        Err(EditFailure::NotInThisStage)
     }
 
     /// Goes back one history step.

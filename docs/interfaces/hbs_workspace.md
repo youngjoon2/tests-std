@@ -2,10 +2,10 @@
 
 계약 45(문서 부분)와 계약 27(작업공간 서비스 전체)의 설명 문서다. 1절부터 10절까지가 계약 45이고, 계약 27은 끝의 "계약 27 행 a 추가" 절부터다. 구현, fixture, 시험은 `crates/hbs_workspace/`에 있다.
 
-- 크레이트: `hbs_workspace`. 모델 계층이다: gpui를 쓰되 그리지 않는다. 일반 의존은 `gpui`(`gpui_platform` 없이), `hbs_text`, 그리고 계약 27 행 a부터 `hbs_files`, `hbs_schema`, `serde`(기능 `derive`), `serde_json`이다(27.1). 시험에서만 `gpui`의 `test-support`, `hbs_text`의 `fixtures`, `hbs_testkit`을 쓴다. 새 외부 크레이트는 없다. `windows` 크레이트는 쓰지 않는다(아는 폴더의 호출은 `hbs_files`의 것이다, S2-CG 계획 OD-43).
+- 크레이트: `hbs_workspace`. 모델 계층이다: gpui를 쓰되 그리지 않는다. 일반 의존은 `gpui`(`gpui_platform` 없이), `hbs_text`, 그리고 계약 27 행 a부터 `hbs_files`, `hbs_schema`, `serde`(기능 `derive`), `serde_json`(27.1), 행 a2부터 `hbs_script`다(27.14). 시험에서만 `gpui`의 `test-support`, `hbs_text`의 `fixtures`, `hbs_testkit`을 쓴다. 새 외부 크레이트는 없다. `windows` 크레이트는 쓰지 않는다(아는 폴더의 호출은 `hbs_files`의 것이다, S2-CG 계획 OD-43).
 - 하는 일: 문서 파일을 열고, `hbs_text::TextBuffer`로 고치고 되돌리고 다시 하고, 저장하고, 닫는다. 문서마다 불변 스냅샷을 주고 바뀐 것을 사건으로 알린다. 파일은 `std::fs`로 gpui의 배경 실행기에서 읽고 쓰고, 결과는 전경에서 적용한다. 계약 27이 더하는 것: 새 문서, 덮어쓰기, 다시 읽기, 연 폴더와 그 훑기, 작업공간 상태(DUT 프로필, 벤치, 대상), 공유 선택과 이동, 설정, 시작 사이에 남기는 UI 상태, 그리고 뒤의 행에서 레지스트리 공급과 분석.
 - 하지 않는 일: 언어를 해석하지 않는다(해석은 순수 크레이트가 하고 이 크레이트는 배경 실행기에서 부른다, 계약 27 행 b). 묻지 않는다(닫기 확인은 셸과 등록한 쪽의 일이다). 파일을 지켜보지 않고 스스로 다시 읽지 않는다. `hbs_ui`와 `hbs_shell`에 의존하지 않는다.
-- 상태: 계약 45는 꾸러미 S1-G3이 본문을 채웠고 main에 병합되었다. 2절의 표면은 모두 동작한다. 구현의 자리와 시험은 9절에 있다. 계약 27은 세 행으로 들어온다(꾸러미 S2-CGb1 = 행 a, S2-CGb2 = 행 a2, S2-CGb3 = 행 b). 행 a의 표면과 그 자리는 27.2절과 27.11절에 있다.
+- 상태: 계약 45는 꾸러미 S1-G3이 본문을 채웠고 main에 병합되었다. 2절의 표면은 모두 동작한다. 구현의 자리와 시험은 9절에 있다. 계약 27은 세 행으로 들어온다(꾸러미 S2-CGb1 = 행 a, S2-CGb2 = 행 a2, S2-CGb3 = 행 b). 행 a의 표면과 그 자리는 27.2절과 27.11절에, 행 a2의 것은 27.15절과 27.25절에 있다.
 
 ## 1. 근거
 
@@ -15,7 +15,7 @@
 | 모델 서비스는 gpui entity이고 불변 `Arc` 스냅샷과 사건을 낸다. 스냅샷은 싸게 복제된다 | `quality-rules.md` RS-1, 설계 11장 |
 | IO는 배경 실행기에서, 상태 변경은 전경에서만 한다. 글 편집은 전경에서 동기로 하고 그 비용은 여는 크기 한도가 묶는다 | `quality-rules.md` PF-3, `architecture/overview.md` 5절 |
 | 바이트가 원천이고 그대로다. UTF-8이 아니면 명시적 오류다 | `architecture/overview.md` I1, `spec/ux.md` 4.7절 |
-| 열기가 실패하는 경우는 셋이다: 읽지 못함, UTF-8이 아님, 한도를 넘음. 구문의 문제는 열기 실패가 아니다. 한도는 2 MiB이고 코드 상수다 | `quality-rules.md` ER-6, `spec/ux.md` 4.7절, 결정 GD-15 |
+| 열기가 실패하는 경우는 셋이다: 읽지 못함, UTF-8이 아님, 한도를 넘음. 구문의 문제는 열기 실패가 아니다. 한도는 2 MiB이고 코드 상수다. 계약 27 행 a2가 넷째를 더했다: 64 KiB보다 긴 줄(27.18) | `quality-rules.md` ER-6, `spec/ux.md` 4.7절, 결정 GD-15, [ADR 0029](../adr/0029-line-length-limit.md)(GD-21) |
 | 저장은 바이트 그대로 쓴다. 실패한 저장은 대상의 바이트와 저장 안 됨을 남기고 만든 임시 파일을 지운다. 실패한 걸음의 원인이 보인다. 지우기마저 실패한 경우는 3.7절 5번 | `quality-rules.md` ER-7, `spec/ux.md` 4.7절, 결정 11절 1번 |
 | 디스크에서 바뀐 파일은 덮어쓰지 않는다. 없어진 파일은 새로 쓴다. 저장한 파일의 속성과 권한은 새 파일의 것이다 | 결정 GD-14(a와 c), `spec/ux.md` 4.7절 |
 | `저장 안 됨`은 바이트를 견준 것이다. 되돌려서 저장된 글에 돌아오면 풀린다 | 결정 GD-13, `spec/ux.md` 3절, 설계 10장 |
@@ -39,12 +39,14 @@ GD-n은 그 계획의 열린 결정 번호다. 주도 세션이 모두 권고대
 pub struct DocumentId(u64);                                    // + Copy, Hash. 공개 생성자 없음
 pub struct OpenRequest(u64);                                   // + Copy, Hash. 공개 생성자 없음
 pub const DOCUMENT_MAX_BYTES: u64 = 2 * 1024 * 1024;
+pub const LINE_MAX_BYTES: u64 = 64 * 1024;                     // 계약 27 행 a2(27.18)
 
 pub struct IoFailure { pub kind: std::io::ErrorKind, pub os_code: Option<i32>, pub message: String }
 #[non_exhaustive] pub enum OpenError { NotAbsolute, Io(IoFailure), InvalidUtf8 { valid_up_to: usize, error_len: Option<usize> },
-    TooLarge { bytes: u64, limit: u64 } }
+    TooLarge { bytes: u64, limit: u64 },
+    LineTooLong { line: usize, bytes: u64, limit: u64 }, Buffer(EditError) }   // 둘은 계약 27 행 a2(27.18, 27.19)
 #[non_exhaustive] pub enum EditFailure { UnknownDocument, StaleBase { base: Revision, current: Revision }, Text(EditError),
-    NothingToUndo, NothingToRedo }
+    NothingToUndo, NothingToRedo, NotInThisStage }             // NotInThisStage는 행 a2의 stub(27.25)
 pub enum SaveStep { Compare, WriteTemporary, Replace }         // + Copy
 #[non_exhaustive] pub enum SaveError { UnknownDocument, InProgress, ChangedOnDisk { disk: DiskVersion },
     Io { step: SaveStep, failure: IoFailure, leftover: Option<Leftover> }, NotInThisStage }   // 계약 27이 넓혔다(27.2)
@@ -87,7 +89,7 @@ impl Documents {
     pub fn redo(&mut self, id: DocumentId, cx: &mut Context<Self>) -> Result<Arc<DocumentSnapshot>, EditFailure>;
     pub fn save(&mut self, id: DocumentId, cx: &mut Context<Self>) -> Result<Revision, SaveError>;
     pub fn close(&mut self, id: DocumentId, cx: &mut Context<Self>) -> Result<(), CloseError>;
-    // 계약 27(27.3): create, save_with, reload, writes_running
+    // 계약 27(27.3): create, save_with, reload, writes_running. 행 a2(27.17): move_lines
 }
 ```
 
@@ -127,7 +129,7 @@ impl Documents {
 7. `DOCUMENT_MAX_BYTES`보다 큰 파일은 `TooLarge { bytes: 파일의 크기, limit: DOCUMENT_MAX_BYTES }`이고 열지 않는다. 크기가 한도와 같은 파일은 연다.
    - 한 파일에 열기 오류가 둘 있으면(한도를 넘고 UTF-8도 아님) 크기를 먼저 보므로 `TooLarge`다(결정 11절 2번). 한도를 넘는 파일은 한 바이트도 해석하지 않는다(ER-6).
    - 크기를 본 뒤의 읽기는 한도보다 한 바이트 더까지만 읽는다. 그래서 크기를 본 뒤에 자란 파일도 `TooLarge`이고 통째로 읽히지 않는다. 그때 `bytes`는 읽은 뒤에 본 파일의 크기와 읽은 바이트 수 가운데 큰 값이다(꾸러미 S1-C 결정 18절, S1-G3의 설계 결정 2).
-8. 구문의 문제는 열기 오류가 아니다. 이 크레이트는 언어를 해석하지 않는다.
+8. 구문의 문제는 열기 오류가 아니다. 이 크레이트는 언어를 해석하지 않는다. 줄 길이의 한도(`LINE_MAX_BYTES`, `LineTooLong`)는 계약 27 행 a2가 더한 열기 규칙이다(27.18).
 9. 새로 연 문서의 첫 스냅샷: 판은 새 `TextBuffer`의 판, `dirty`는 거짓, 되돌리기와 다시 하기가 없고, `last_change`, `saving`, `save_error`는 `None`이다. `path`는 준 경로 그대로다.
 10. 한글과 공백이 든 경로에서 동작한다(WU-4).
 
@@ -219,7 +221,7 @@ impl Documents {
 
 1. 1단계에서 편집 한 번의 비용은 바뀐 양이 아니라 문서의 크기에 비례한다. 계약 13이 변경마다 새 스냅샷(글과 줄 표)을 만들기 때문이다.
 2. 서비스는 변경마다 저장 안 됨을 위한 비교 하나를 더한다: 먼저 스냅샷이 저장된 그것인지, 다음에 길이, 길이가 같을 때만 바이트. 되돌리기와 다시 하기에는 `span`을 위한 양끝의 비교를 더한다.
-3. `DOCUMENT_MAX_BYTES`가 이 모두를 묶는다. 2단계의 측정 예가 한도 크기의 문서(`fixtures::doc_at_limit()`)로 R2를 잰다(GD-15).
+3. `DOCUMENT_MAX_BYTES`가 이 모두를 묶는다. 2단계의 측정 예(꾸러미 S2-GM)는 한도와 같은 크기의 문서를 예 안에서 지어 R2를 잰다. 이 크레이트의 fixture를 쓰지 않는다. 그 측정으로 한도는 그대로이고, 아주 긴 줄 하나가 R2를 깨므로 줄 길이의 한도가 생겼다(GD-15, GD-21, [ADR 0029](../adr/0029-line-length-limit.md), 27.18).
 4. 파일 IO는 전경에서 하지 않는다(PF-3).
 
 ## 4. 호출자가 가정하면 안 되는 것
@@ -260,8 +262,8 @@ impl Documents {
 |---|---|---|
 | 파생한 스크립트, 계획, 검사. 레지스트리 공급 | 계약 27(작업공간 서비스 전체, 이 문서를 넓힌다) | 행 b와 그 물결 꾸러미 S2-G8, S2-G11 |
 | 선택과 "위치로 이동" | 계약 27 | 행 a: `Navigator`(27.6) |
-| 작업공간 상태(DUT 프로필, 벤치, 대상)와 설정 | 계약 27 | 행 a: `WorkspaceContext`(27.5), 설정 읽기(27.7). 설정 쓰기는 행 a2 |
-| 프로젝트 폴더 훑기 | 계약 27 | 행 a: `Project`(27.4). 파일 종류와 테스트 색인은 행 a2 |
+| 작업공간 상태(DUT 프로필, 벤치, 대상)와 설정 | 계약 27 | 행 a: `WorkspaceContext`(27.5), 설정 읽기(27.7). 설정 쓰기는 행 a2(27.20) |
+| 프로젝트 폴더 훑기 | 계약 27 | 행 a: `Project`(27.4). 파일 종류와 테스트 색인은 행 a2(27.16) |
 | 이름 없는 새 문서, 다른 이름으로 저장 | 계약 27 | 행 a: 경로를 먼저 고르는 새 문서(`create`, 27.3). 이름 없는 문서와 다른 이름으로 저장은 없다(OD-12) |
 | 다시 읽기, "그래도 덮어쓰기", 파일 감시 | 계약 27(`ux.md` 4.7절: 화면이 필요하다) | 행 a: `reload`, 본 판만 덮어쓰는 `save_with`(27.3). 파일 감시는 없다 |
 | 하드 링크를 한 문서로 보기(Win32의 파일 정체) | 계약 27, `windows` 크레이트와 함께 | 2단계에도 없다(OD-28) |
@@ -270,7 +272,7 @@ impl Documents {
 | 뷰가 `cx.observe`로 서비스를 지켜보기 | 계약 27이 정한다(결정 11절 3번) | 정했다: 사건만이다(OD-15, 27.9) |
 | 오류의 사용자 글 | 그것을 보이는 층(2단계) | 조립의 글(계약 49). 이 크레이트는 `Display` 없는 값을 준다 |
 | 창을 닫을 때 저장 안 된 문서, 열린 문서의 복원 | 2단계의 조립 계약(GD-20, GD-18) | 행 a: 열린 문서의 경로를 담는 UI 상태(27.8). 흐름은 계약 48과 49 |
-| 한도 크기의 문서로 재는 R2 | 2단계의 측정 예(GD-15) | 바뀌지 않음 |
+| 한도 크기의 문서로 재는 R2 | 2단계의 측정 예(GD-15) | 측정 예는 같은 크기의 문서를 예 안에서 짓는다(꾸러미 S2-GM). 그 측정으로 2 MiB의 한도는 그대로이고 행 a2가 줄 길이의 한도를 더했다(GD-21, 27.18) |
 
 ## 7. fixture
 
@@ -304,6 +306,7 @@ impl Documents {
 | `fixture` | fixture마다 그 성질의 시험(7절). 계약 27은 `fixture/contract27.rs` | 고치지 않는다 |
 | `documents` | 서비스의 동작 시험(9절): `cases`, `open`, `edit`, `save`, `close` | S1-G3이 썼다. 계약 27 행 a가 `save`의 두 곳을 넓힌 오류에 맞췄다(27.1) |
 | `documents2`, `project`, `settings`, `ui_state`, `navigate` | 계약 27 1부의 동작 시험(27.10의 사례 목록) | S2-G3. 그때까지는 단계 표지를 보는 시험(27.11) |
+| `index`, `settings_write`, `lines` | 계약 27 1b부의 동작 시험(27.24의 사례 목록). 행 a2의 `surface/contract27a2/`, `fixture/contract27a2.rs`는 위의 `surface`, `fixture` 줄과 같다 | S2-G3b. 그때까지는 단계 표지를 보는 시험(27.25) |
 
 저장을 실패시키는 두 도우미. 시험은 오류의 `SaveStep`을 확인한다.
 
@@ -482,14 +485,15 @@ pub const THEME_MODE_DEFAULT: ThemeModeSetting = ThemeModeSetting::System;
 pub enum SettingValue { Mode(ThemeModeSetting), Px(u32), Path(Arc<str>) }
 pub enum SettingFault { WrongType, OutOfRange { min: u32, max: u32 }, UnknownWord, NotAbsolutePath }
 pub enum SettingState { Unset, Set(SettingValue), Invalid { raw: Arc<str>, fault: SettingFault }, Unknown }
-#[non_exhaustive] pub enum WriteRefusal { Io(IoFailure), ChangedOnDisk }   // 행 a2가 Patch를 더한다
+#[non_exhaustive] pub enum WriteRefusal { Io(IoFailure), ChangedOnDisk, Patch(PatchError) }   // Patch는 행 a2(27.20)
 pub enum Stored { Yes, Writing, No(WriteRefusal) }
 pub enum PathReason { Empty, Missing, NotAFile, Io(IoFailure), SettingError }
 pub enum PathUse { NotAPathKey, NotChecked, Usable, Unavailable(PathReason) }
-pub struct BrokenFile { /* 비공개 */ }                          // 같음은 언제나 참(27.7의 6)
+pub struct BrokenFile { /* 비공개 */ }                          // 같음은 발췌의 줄과 칸(행 a2, 27.21)
 impl BrokenFile {
     pub fn new(range: Option<ByteRange>, detail: impl Into<Arc<str>>) -> BrokenFile;
     pub fn range(&self) -> Option<ByteRange>;  pub fn detail(&self) -> &str;
+    // 행 a2(27.21): from_bytes, excerpt
 }
 pub enum SettingsFile { NoFolder(FolderError), NotRead, Missing, Read, Broken(BrokenFile), Unreadable(IoFailure), TooLarge { size: u64, limit: u64 } }
 pub struct UnknownSetting { pub key: Arc<str>, pub raw: Arc<str> }
@@ -542,7 +546,7 @@ impl UiStateStore {
 5. **둘째 원인(`leftover`).** [OD-14] 3.7절 5번. 실패한 저장이 임시 파일을 지우지 못하면 `Io { step, failure, leftover: Some(Leftover { path, failure }) }`이다. `path`는 그 임시 파일(`.hbs-save-<프로세스>-<n>.tmp`), `failure`는 지우기가 실패한 원인이다. 임시 파일을 지웠거나 만든 적이 없으면 `None`이다. 시험은 실패한 두 걸음에서 `None`을 본다(`documents/save.rs`, 27.1). `Some`은 시험하지 않는다: 창 없는 시험이 서비스에 이음매 없이 지우기를 실패시킬 길이 없다(27.12의 확인할 것 5). 1단계가 디스크가 가득 찬 경우를 그렇게 적은 것과 같다(9절 끝).
 6. **`writes_running`.** 결과 사건(`Saved`나 `SaveFailed`)이 아직 나오지 않은 저장의 수다. 모든 문서를 센다. 저장이 시작하면(`save`나 `save_with`가 `Ok`) 하나 늘고 그 결과 사건과 같은 갱신에서 하나 준다. 거절된 호출은 세지 않는다. 조립은 창을 닫기 전에 이것이 0이 되기를 사건으로 기다린다(계획 7.4의 6).
 7. **그대로인 것.** 파일 감시가 없고, 요청 없이 다시 읽지 않고, 숨은 저장이 없다(3.9절, I9). 저장은 문서의 바이트를 그대로 쓴다. 3.11절의 사건 규칙에 새 사건이 든다: 요청마다 `Created`나 `CreateFailed`가 꼭 하나, 다시 읽기마다 `Reloaded`나 `ReloadFailed`가 꼭 하나다. 문서마다 `Created`가 처음이다.
-8. **`move_lines`**는 행 a2다(계획 4.3의 6).
+8. **`move_lines`**는 행 a2다(계획 4.3의 6, 27.17).
 
 ### 27.4 프로젝트
 
@@ -566,7 +570,7 @@ impl UiStateStore {
 13. **스냅샷의 `generation`**은 그 스냅샷을 지은 훑기의 번호다. 한 `Project` 안에서 훑기마다 오른다.
 14. **파일 감시가 없다**(`dependencies.md` 4). 다른 프로그램이 바꾼 것은 `rescan` 뒤에 보인다(조립의 명령 `프로젝트: 새로 고침`). 서비스는 `Created` 뒤와 만든 문서의 첫 저장 뒤에 스스로 다시 훑는다.
 15. **`TestKey`**는 설계 6.7절이 파일 안의 테스트를 가리키는 이름이다: `id` 줄이 있으면 `Id`, 없으면 쓴 그대로의 제목 `Title`. 행 a2의 테스트 색인, 행 b의 개요, 이동(27.6)이 쓴다.
-16. 파일 종류(`kind`), 테스트 색인(`index`), 저장 안 된 항목(`unsaved`)은 행 a2다(계획 4.3의 11, 12, 14).
+16. 파일 종류(`kind`), 테스트 색인(`index`), 저장 안 된 항목(`unsaved`)은 행 a2다(계획 4.3의 11, 12, 14, 27.16).
 
 ### 27.5 작업공간 상태
 
@@ -590,7 +594,7 @@ impl UiStateStore {
 3. **처음 스냅샷(`new`, 본문은 행 a).** 폴더가 있으면 첫 읽기가 끝날 때까지 `file = NotRead`, 모든 값 `Unknown`, 경로 키 `NotChecked`, 모양 키 `NotAPathKey`다(fixture `snapshot_not_read()`). 폴더가 없으면(`Err(FolderError)`) 읽을 수 없으므로 `file = NoFolder(error)`, 모든 값 `Unknown`, 경로 키 `Unavailable(SettingError)`이고 읽기도 사건도 없다. 둘 다 `stored`는 모두 `Yes`, `unknown`은 비었고 `changed_on_disk`는 거짓이다.
 4. **읽은 결과의 `file`.** 폴더에 그 파일이 없으면 `Missing`(모든 값 `Unset`). 크기가 `SETTINGS_MAX_BYTES`보다 크면 `TooLarge { size, limit }`이고 해석하지 않는다. 읽지 못하면(잠김, 권한) `Unreadable(failure)`. 1단계의 `hbs_files::parse_toml`이 거절하면(구문 오류, 같은 키 둘, UTF-8이 아닌 바이트) `Broken(BrokenFile)`. 그 밖은 `Read`다.
 5. **쓸 수 없는 파일**(`Broken`, `Unreadable`, `TooLarge`, `NoFolder`). 모든 값이 `Unknown`이지 `Unset`이 아니다: 사용자가 적은 것을 모르므로 기본값을 사용자가 고른 값처럼 보이지 않는다. 경로 키는 `Unavailable(SettingError)`이지 `Unavailable(Empty)`가 아니다(ST-6, FB-5). `unknown`은 비었다. `Missing`은 "폴더를 보았고 그런 파일이 없다"뿐이다.
-6. **`BrokenFile`.** 해석기가 준 범위(`range()`)와 글(`detail()`)을 갖는다. 둘 다 해석기의 것이고 계약 16의 것이 아니다(`hbs_files.md` 3.1절 3번). 그래서 `BrokenFile`의 같음은 언제나 참이고 스냅샷의 비교는 그것을 보지 않는다. 글은 보이되 아무도 뜻을 읽지 않는다. 계약 23의 규칙으로 줄, 칸, 발췌를 주는 접근자는 행 a2다.
+6. **`BrokenFile`.** 해석기가 준 범위(`range()`)와 글(`detail()`)을 갖는다. 둘 다 해석기의 것이고 계약 16의 것이 아니다(`hbs_files.md` 3.1절 3번). 그래서 행 a에서 `BrokenFile`의 같음은 언제나 참이었고 스냅샷의 비교는 그것을 보지 않았다. 글은 보이되 아무도 뜻을 읽지 않는다. 행 a2가 계약 23의 규칙으로 줄, 칸, 발췌를 주는 접근자를 더했고, 그 뒤 같음은 발췌의 줄과 칸을 견준다(27.21).
 7. **값의 해석**(`Read`일 때. 뿌리 표의 키만 본다). 키는 `SETTING_KEYS`의 파일 키와 글자 그대로 견준다.
 
    | 설정 | 받는 TOML 값 | `Set` | `Invalid`의 까닭 |
@@ -603,7 +607,7 @@ impl UiStateStore {
    - 잘못된 모양 값(6, 7, 8)은 쓰는 쪽이 `quality-rules.md` 2장의 기본값(`THEME_MODE_DEFAULT`, `UI_FONT_DEFAULT`, `CONTENT_FONT_DEFAULT`)으로 그리고, 원문 값과 까닭과 기본값으로 그린다는 것을 고쳐질 때까지 보인다(3장 FB의 예외 하나). 경로 설정에는 적용하지 않는다: 그 쓰임은 `Unavailable(SettingError)`다. 서비스는 잘못된 값을 스스로 고쳐 쓰지 않는다.
 8. **모르는 키.** 여덟 밖의 뿌리 키는 지우지 않고 파일의 차례로 `unknown`에 든다(`key`와 `raw`, 위와 같은 원문). 쓰는 쪽은 `이 버전이 모르는 설정`으로 보인다(`ux.md` 11절).
 9. **경로의 쓰임(`paths`).** 모양 키는 언제나 `NotAPathKey`다. 경로 키는 값이 `Set`이면 그 경로에 대한 물음 하나(배경 실행기의 `std::fs::metadata`. 읽기마다 한 번, 폴링 없음)가 답하기 전까지 `NotChecked`이고, 답한 뒤 파일이면 `Usable`, 없으면 `Unavailable(Missing)`, 파일이 아니면 `Unavailable(NotAFile)`, 물음이 실패하면 `Unavailable(Io(failure))`다. 값이 `Unset`이면 `Unavailable(Empty)`, `Invalid`이면 `Unavailable(SettingError)`이고, 둘 다 물음이 필요 없어 읽기의 스냅샷에 바로 든다. 답이 오면 `Changed`가 다시 나온다. PATH를 찾지 않고 아무것도 띄우지 않는다. 그 파일이 맞는 프로그램인지는 모르고 주장하지 않는다(ST 표, `ux.md` 11절).
-10. **`stored`와 `changed_on_disk`.** 읽기만 하는 행 a에서 `stored`는 모두 `Yes`이고 `changed_on_disk`는 거짓이다. 쓰기(행 a2)가 이것을 바꾼다: 쓰는 동안 `Writing`, 쓰지 못하면 `No(WriteRefusal)`, 디스크의 파일이 바뀌었으면 `changed_on_disk`. 다시 읽기는 둘을 처음으로 돌린다.
+10. **`stored`와 `changed_on_disk`.** 읽기만 하는 행 a에서 `stored`는 모두 `Yes`이고 `changed_on_disk`는 거짓이다. 쓰기(행 a2, 27.20)가 이것을 바꾼다: 쓰는 동안 `Writing`, 쓰지 못하면 `No(WriteRefusal)`, 디스크의 파일이 바뀌었으면 `changed_on_disk`. 다시 읽기는 둘을 처음으로 돌린다.
 11. **두 쓰는 쪽**(OD-38). 이 파일은 설정 창(`Settings::set`, 행 a2)과 문서로 연 편집기 둘이 쓴다. 둘 다 쓰기 전에 견준다: 설정의 쓰기는 마지막으로 읽었거나 쓴 바이트와 다르면 쓰지 않고(`changed_on_disk`), 문서의 저장은 `ChangedOnDisk`다. 문서가 저장되면 조립이 `Settings::reload`를 부른다.
 12. **잘못된 값이 있을 때의 쓰기**(OD-42). 파일에 잘못된 값이 하나 있어도 다른 키는 쓸 수 있다(행 a2): 쓰기는 그 키의 바이트만 바꾸므로 잘못된 값의 바이트는 그대로다. `ux.md` 11절의 "고치기 전에는 파일을 덮어쓰지 않는다"는 잘못된 값과 깨진 파일의 바이트를 바꾸지 않는다는 뜻이다. 깨진 파일과 읽지 못한 파일에는 아무것도 쓰지 않는다.
 13. **파일의 키** [출발점]. `SETTING_KEYS`의 둘째 칸이다: `claude_path`, `codex_node_path`, `codex_entry_path`, `copilot_path`, `theme_mode`, `ui_font_size`, `content_font_size`, `codex_cli_path`. 계획과 `quality-rules.md`는 설정과 번호만 정했고 파일의 키는 이 계약이 정했다(`SettingKey`의 이름을 snake case로 쓴 것, 27.13).
@@ -620,7 +624,7 @@ impl UiStateStore {
 4. **불러오기(`load`).** 시작할 때 한 번 부른다. 배경 실행기에서 읽고 `Loaded(UiStateLoad)`로 답한다. 폴더가 없으면 `NoFolder`, 파일이 없으면 `Missing`, 읽지 못하면 `Unreadable`이다. 읽은 글을 3으로 받지 않으면 그 파일을 그 자리에서 덮어쓰지 않는다: 옆의 `ui-state.rejected-<n>.json`으로 이름을 바꾸고(`n`은 그 이름의 파일이 없는 가장 작은 양의 정수) `Rejected { kept_as: Some(새 경로), reason }`이다. 이름 바꾸기가 실패하면 `kept_as: None`이다. 너무 큰 파일은 크기를 보고 읽지 않은 채 같은 길이다.
 5. **쓰기(`save`).** 한 번에 하나다. 도는 쓰기가 있으면 새 상태는 기다리고, 기다리는 더 낡은 상태를 바꾼다(가장 새 것만 쓴다). `load`의 답이 오기 전의 `save`도 그 답을 기다린다. 쓰기는 문서 저장의 임시 파일과 바꾸기 걸음을 쓴다(3.7절. 끊겨도 옛 파일이나 새 파일이 남고 잘린 파일은 남지 않는다). 쓰기마다 답이 하나다: `Saved`, `SaveFailed(Io(failure))`, `SaveFailed(Text(PathNotUnicode))`(아무것도 쓰지 않음), 또는 `SaveRefused`. `Rejected { kept_as: None }`, `Unreadable`, `NoFolder` 뒤에는 이 프로세스에서 아무것도 쓰지 않고 모든 `save`가 `SaveRefused`다: 그 자리의 원래 파일이 남는다.
 6. **`idle()`**은 도는 쓰기도 기다리는 쓰기도 없을 때 참이다. 조립은 창을 닫기 전에 UI 상태 쓰기의 답을 기다린다(계획 7.4의 6). 기다림은 답 사건으로 끝난다. 타이머가 없다.
-7. **조립이 보이는 것.** `Missing`, `Loaded`, `Saved` 밖의 모든 결과는 알림이다(계약 49의 메시지 항목).
+7. **조립이 보이는 것.** `Missing`, `Loaded`, `Saved` 밖의 모든 결과는 알림이다(계약 49의 메시지 항목). 답이 싣지 못하는 둘째 원인(옮기지 못한 까닭, 실패한 쓰기의 걸음과 남은 임시 파일)은 행 a2가 저장소의 접근자로 더했다(27.22).
 8. **`layout_rejected`**(계획 4.3의 36). 셸이 불러온 파일의 배치 글을 거절하면(`hbs_shell.md` 48.11) 조립이 그 글을 바꾸지 않고 여기에 넣고 저장마다 다시 쓴다. 거절된 글은 버린 것이 아니다. 그 시작에서 한 번 보인다.
 9. **`version`과 정책.** 멤버 이름 `version`은 `tools/policy/wire-keys.txt`의 이름이다. 제품 코드는 파생 구조라 그 글자 리터럴이 없고, `version` 멤버를 담은 시험의 글은 모두 자료 파일이다(결정 8절. 정책은 고치지 않았다).
 
@@ -677,7 +681,7 @@ impl UiStateStore {
 | `SETTINGS_*` 일곱과 `SettingsCase`, `settings_cases()`(`settings.rs`) | 설정 글(LF, TOML)과 그 읽기가 주는 스냅샷: 키 여덟 모두(`all_keys`), 주석과 모르는 키(`comments_unknown`), 모르는 모드 낱말(`invalid_mode`), 범위 밖의 글꼴 크기 둘(`font_out_of_range`), 틀린 타입 넷과 상대 경로(`wrong_types`), 같은 키 둘(`duplicate_key`), 닫히지 않은 글(`syntax_error`). 스냅샷은 읽기 뒤 첫 `Changed`의 것이다: 값이 있는 경로 키는 `NotChecked` | `hbs_workspace`(S2-G3), `hbs_view_settings`(S2-G6), `hbstudio`(S2-G7) | LF 글, 이름 붙은 성질(키 여덟의 차례, 주석, 모르는 키, 겹친 키, 거절됨), 스냅샷이 1단계 TOML 트리 위에서 27.7 규칙의 작은 모형과 같음, 모든 잘못의 까닭이 나옴 |
 | `snapshot_not_read()`(`settings.rs`) | 폴더가 있는 서비스의 첫 읽기 전 스냅샷 | 같다 | 모든 값 `Unknown`, 경로 키 `NotChecked` |
 
-- 깨진 두 글의 기대 스냅샷에서 `BrokenFile`의 범위와 글은 비교 밖이다(27.7의 6). 계약 23의 규칙으로 줄, 칸, 발췌를 기대하는 값은 행 a2의 `settings_write.rs`가 더한다.
+- 깨진 두 글의 기대 스냅샷의 `BrokenFile`은 `BrokenFile::new`로 지어 발췌가 없다. 행 a에서는 같음이 언제나 참이라 비교에 들었다. 행 a2부터 같음은 발췌의 줄과 칸을 견주므로(27.21), 읽은 스냅샷과 견줄 때는 `file`을 빼고 견준다(S2-G3의 시험이 그렇게 한다). 계약 23의 규칙으로 기대하는 줄, 칸, 발췌는 행 a2의 `settings_write.rs`의 `broken_cases()`다(27.24).
 - fixture에는 실제 경로, 사용자 이름, 이 PC의 폴더가 없다. 경로는 `C:\hbs-fixture\…`의 지어낸 것이다.
 
 **시험 대상**(`tests/hbs_workspace.rs`의 모듈).
@@ -787,3 +791,306 @@ impl UiStateStore {
 2. **링크 항목의 시험 수단**(확인할 것 6). `hbs_testkit`에 권한 없이 접합점을 만드는 도우미를 둘지. Win32 `FSCTL_SET_REPARSE_POINT`가 들어서 `hbs_testkit`의 `windows` 의존(기능 `Win32_Foundation`, `Win32_Storage_FileSystem`, `Win32_System_IO`, `Win32_System_Ioctl`)과 계약 47의 변경이 필요하다. 두면 뒤의 꾸러미가 실제 링크로 "따라가지 않음"을 시험한다. 두지 않으면 27.10의 한계가 남는다.
 3. **`ux.md`에 적을 것**(문서 꾸러미): 위 읽기 가운데 화면에 닿는 것(`Target` 폴더, 다시 읽은 바이트가 같을 때, 세션의 상한을 넘은 파일의 거절), `ui-state.rejected-<n>.json`의 이름, 설정 파일의 키(1).
 4. **의존성 대장**: `serde`와 `serde_json`의 사용처에 `hbs_workspace`를 더한다(`dependencies.md`).
+
+## 계약 27 행 a2 추가: 파일 종류, 테스트 색인, 저장 안 된 항목, 설정 쓰기, 줄 옮기기, 줄 길이의 한도
+
+이 절은 행 a2(꾸러미 S2-CGb2)의 몫이다. N 차선 계약의 1부와 2부(계약 13의 줄 옮기기, 22의 해석기, 23의 파일 종류와 범위 패치와 발췌)와 행 a의 본문(꾸러미 S2-G3) 위에 선다. 탐색(`hbs_view_explorer.md` 49.3), 설정 창(`hbs_view_settings.md` 49.5, 49.6), 조립이 더 필요로 하는 표면이다. 본문의 대부분은 꾸러미 S2-G3b가 쓴다(27.25).
+
+- **근거.** 꾸러미 S2-CG의 계획(0절의 G-1~G-16, 3.1절의 B-1, B-3, 4.2~4.7절, 8절, 9절, 10.1~10.2절, 11절의 OD-9, OD-30, OD-33, OD-38, OD-42, OD-43)과 결정(2026-11-21: 9절, 11절, 13절, 14절, 19절, 20절), 꾸러미 S2-C의 결정 9절 행 a의 8, `hbs_files.md` 16절(발췌), 21절(범위 패치), 24절(파일 종류), `hbs_script.md` 2절, 16.1절, 18절, 19절, `hbs_text.md` 4.8절, `hbs_ui.md` 28.10절(줄 옮기기의 행), [ADR 0029](../adr/0029-line-length-limit.md). 이 절에서 "계획"과 "결정"은 27절의 머리와 같다.
+- **상태.** 행 a2가 표면, 값 타입, 상수, fixture, 문서, ER-6과 `ux.md` 4.7절의 문장, ADR 0029의 초안을 썼다. 본문까지 동작하는 것: 스냅샷의 `kind`, `index`, `unsaved`(`ProjectSnapshot::new`가 짓는 값), 깨진 설정 파일의 발췌와 그 같음과 설정 읽기의 발췌, UI 상태의 둘째 원인. 나머지(테스트 색인과 저장 안 된 항목의 갱신, `move_lines`, 줄 길이의 검사, 다시 읽기의 버퍼 거절, 설정 쓰기)는 27.25절의 자리이고 S2-G3b가 쓴다.
+- **이 행에 없는 것.** 계획 4.2절의 앱 자리(`AppPlaces`, `app_places`)는 넣지 않았다. 그것이 넘겨줄 `hbs_files`의 함수가 없다(27.26의 1).
+- **앞 절에서 고친 문장.** 머리의 크레이트와 상태, 1절의 열기 실패 줄, 2절의 `LINE_MAX_BYTES`, `OpenError`, `EditFailure`와 `Documents`의 주석, 3.1절 8번, 3.12절 3번(측정 예의 문서), 6절의 표 세 줄, 8.1절의 표, 27.2절의 `WriteRefusal`와 `BrokenFile`, 27.3절 8번, 27.4절 16번, 27.7절 6번과 10번, 27.8절 7번, 27.10절의 깨진 글.
+
+### 27.14 구현과 시험
+
+| 무엇 | 소스(`crates/hbs_workspace/src/`) | 시험(`tests/hbs_workspace.rs`의 모듈) |
+|---|---|---|
+| 파일 종류, 테스트 색인의 값, 저장 안 된 항목 | `project.rs` | `surface/contract27a2/index.rs`, `index` |
+| 줄 옮기기, 줄 길이의 한도, 열기 오류의 두 갈래 | `documents.rs`(`LINE_MAX_BYTES`, `move_lines`의 stub), `errors.rs` | `surface/contract27a2/documents.rs`, `lines` |
+| 설정 쓰기의 타입과 호출, 깨진 파일의 발췌 | `settings.rs` | `surface/contract27a2/settings.rs`, `fixture/contract27a2.rs`, `settings_write` |
+| UI 상태의 둘째 원인 | `ui_state.rs` | `surface/contract27a2/ui_state.rs` |
+| `hbs_files`의 값 셋을 넘겨줌 | `lib.rs` | `surface/contract27a2/index.rs`, `settings.rs` |
+| fixture | `fixtures/settings_write.rs` | `fixture/contract27a2.rs` |
+
+- **매니페스트.** `crates/hbs_workspace/Cargo.toml`의 일반 의존에 `hbs_script`를 더했다(계획 9절의 행 a2 줄). `windows`는 더하지 않았다(OD-43 (a)). `Cargo.lock`은 `hbs_workspace` 항목의 의존 하나만 바뀌었다(`cargo update` 없이).
+- **바뀐 기존 시험.** 없다. 행 a와 S2-G3의 시험은 고치지 않은 채 통과한다. 고친 것은 fixture `settings.rs`의 주석 둘(머리와 깨진 파일의 스냅샷)과 `tests/hbs_workspace.rs`의 머리 주석이다.
+- **행 a의 본문에서 고친 것.** 둘이다. 설정 읽기가 깨진 파일을 `BrokenFile::from_bytes`로 지어 발췌를 싣는다(27.21). UI 상태 저장소가 둘째 원인을 쥔다(27.22). 둘 다 사건과 답의 값은 그대로다.
+
+### 27.15 표면
+
+값 타입은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `Excerpt`, `FileKind`, `PatchError`는 `hbs_files`의 것을 그대로 넘겨준 것이다(뷰는 `hbs_files`에 의존할 수 없다, `layers.json`). `EditError`, `Revision`은 `hbs_text`의 것이다.
+
+```rust
+// hbs_files에서 넘겨준 값
+pub use hbs_files::{Excerpt, FileKind, PatchError};             // FileKind: + Copy, #[non_exhaustive]
+
+// 프로젝트(27.16)
+pub enum Tags { Known(Arc<[Arc<str>]>), Unknown }
+pub struct TestEntry { pub key: TestKey, pub title: Arc<str>, pub tags: Tags }
+pub enum FileIndex { NotATest, NotIndexed, Tests(Arc<[TestEntry]>), Unreadable(OpenError) }
+impl ProjectSnapshot {
+    pub fn kind(&self, entry: u32) -> Option<FileKind>;
+    pub fn index(&self, entry: u32) -> Option<&FileIndex>;
+    pub fn unsaved(&self) -> &[u32];
+}
+
+// 문서(27.17~27.19)
+pub const LINE_MAX_BYTES: u64 = 64 * 1024;
+#[non_exhaustive] pub enum OpenError { /* 2절의 넷 */ LineTooLong { line: usize, bytes: u64, limit: u64 }, Buffer(EditError) }
+#[non_exhaustive] pub enum EditFailure { /* 2절의 다섯 */ NotInThisStage }   // move_lines의 stub(27.25)
+impl Documents {
+    pub fn move_lines(&mut self, id: DocumentId, base: Revision, lines: Range<u32>, by: i32,
+        cx: &mut Context<Self>) -> Result<Arc<DocumentSnapshot>, EditFailure>;
+}
+
+// 설정 쓰기(27.20)와 깨진 파일의 발췌(27.21)
+#[non_exhaustive] pub enum WriteRefusal { Io(IoFailure), ChangedOnDisk, Patch(PatchError) }
+#[non_exhaustive] pub enum SettingsError { FileNotUsable, NotRead, Invalid(SettingFault), WrongKind, NotInThisStage }
+impl Settings {
+    pub fn set(&mut self, key: SettingKey, value: SettingValue, cx: &mut Context<Self>) -> Result<(), SettingsError>;
+    pub fn reset(&mut self, key: SettingKey, cx: &mut Context<Self>) -> Result<(), SettingsError>;
+}
+impl BrokenFile {
+    pub fn from_bytes(bytes: &[u8], range: Option<ByteRange>, detail: impl Into<Arc<str>>) -> BrokenFile;
+    pub fn excerpt(&self) -> Option<&Excerpt>;
+}
+
+// UI 상태의 둘째 원인(27.22)
+pub struct UiStateWriteFailure { pub step: SaveStep, pub failure: IoFailure, pub leftover: Option<Leftover> }
+impl UiStateStore {
+    pub fn kept_aside_failure(&self) -> Option<&IoFailure>;
+    pub fn write_failure(&self) -> Option<&UiStateWriteFailure>;
+}
+```
+
+| 타입 | 뜻 | 불변식 |
+|---|---|---|
+| `FileKind` | 프로젝트 파일의 종류. `hbs_files::kind_of`의 답 | `hbs_files.md` 24절의 표 |
+| `Tags` | 테스트 하나의 태그 | `Known`의 이름은 쓴 그대로이고 줄의 차례다. `Unknown`은 "태그 없음"이 아니다 |
+| `TestEntry` | 테스트 파일 안의 테스트 하나 | 27.16의 5 |
+| `FileIndex` | 항목 하나에 대해 테스트 색인이 아는 것 | 저장된 바이트로 짓는다(OD-30) |
+| `LINE_MAX_BYTES` | 여는 파일의 줄 내용의 가장 큰 길이(바이트) | 65 536. 설정이 아니다 |
+| `SettingsError` | `set`과 `reset`이 곧바로 거절한 까닭 | 거절은 아무것도 바꾸지 않는다 |
+| `UiStateWriteFailure` | 실패한 UI 상태 쓰기의 전부 | `failure`는 `SaveFailed(Io(failure))`의 그것이다 |
+
+- 오류와 값의 열거에는 `Display`가 없다(10절 1번). 사용자가 보는 글은 그것을 보이는 층이 갖는다.
+- 넓힌 열거는 모두 `#[non_exhaustive]`이고, 넓힌 구조체(`ProjectSnapshot`, `BrokenFile`)는 비공개 필드와 접근자를 갖는다. 그래서 쓰는 쪽의 코드가 깨지지 않았다(계획 G-14). `DocumentEvent`, `UiStateLoad`, `UiStateSaveFailure`, `UiStateEvent`, `SettingsFile`은 넓히지 않았다: 쓰는 쪽(원문 뷰, 조립)이 빠짐없이 짜 맞추고, S2-G3의 시험이 사건의 목록을 그대로 견준다(27.22, 27.26의 7, 8).
+
+### 27.16 파일 종류, 테스트 색인, 저장 안 된 항목
+
+1. **파일 종류(`kind`).** [계획 4.3의 11] `File` 항목은 그 상대 경로의 `hbs_files::kind_of`이고(마지막 조각의 이름만 본다, `hbs_files.md` 24절), 폴더와 링크는 `FileKind::Other`다. 링크는 따라가지 않으므로 그것이 가리키는 것의 종류를 모른다. 이 크레이트는 이름의 무늬를 따로 갖지 않고 이름의 다른 부분에서 뜻을 읽지 않는다(AGENTS 2.1). 없는 항목 번호는 `None`이다. 디스크를 보지 않는다(값이다).
+2. **색인의 값(`index`).** 항목마다 하나다. `NotATest`: 종류가 `Test`인 파일이 아니다(폴더, 링크, 다른 파일). `NotIndexed`: 테스트 파일이고 그 저장된 바이트를 아직 읽지 않았다(`찾는 중`으로 보인다, `hbs_view_explorer.md` 49.3). `Tests(테스트들)`: 해석기가 이름 지을 수 있는 테스트들이고 줄의 차례다. `Unreadable(오류)`: 저장된 바이트를 여는 규칙으로 읽지 못했다. 없는 항목 번호는 `None`이다.
+3. **`ProjectSnapshot::new`가 짓는 값.** 종류가 `Test`인 파일은 모두 `NotIndexed`, 나머지는 `NotATest`이고 `unsaved()`는 비었다. 색인과 저장 안 된 항목을 채우는 것은 `Project`다(아래 6~9). 시험이 디스크 없이 지은 스냅샷(5만 항목 같은 것)은 이 값이다.
+4. **읽는 바이트.** [OD-30] 색인은 디스크에 저장된 바이트로 짓는다. 열린 문서의 글이 아니다. 읽기는 문서를 여는 규칙 그대로다(3.1절과 27.18: 크기, UTF-8, 줄 길이). 그 규칙이 거절하면 `Unreadable(그 OpenError)`이고, 읽지 못한 파일(잠김, 없어짐)은 `Unreadable(Io(..))`이다. 구문의 문제는 읽지 못한 것이 아니다: 해석기는 언제나 나무를 준다. 읽은 바이트는 `hbs_text::TextDocument::parse`와 `hbs_script::parse`(계약 22)로 읽는다. 모두 배경 실행기에서 한다.
+5. **테스트와 그 이름.** 나무의 맨 위 줄 가운데 타입이 있는 `test` 줄(`NodeKind::Test`)마다 하나다. 테스트 줄은 파일 깊이에만 놓인다(그 밖의 자리는 `child-not-allowed`인 `Broken`이다, `hbs_script.md` 19.1절).
+   - `title`은 그 `test` 줄의 제목, 해석기가 준 값 그대로다.
+   - `key`는 설계 6.7절의 이름이다(27.4의 15): 그 테스트의 자식 줄 가운데 타입이 있는 `id` 줄(`NodeKind::Id`)이 있으면 줄의 차례로 첫 것의 이름(`TestKey::Id`), 없으면 `TestKey::Title(제목)`이다. `id` 줄 둘은 문법이 받고 계약 25가 본다(`hbs_script.md` 19.2절). 색인은 첫 것을 쓴다(27.26의 읽기 2).
+   - `tags`는 그 테스트의 자식 줄 가운데 타입이 있는 `tags` 줄(`NodeKind::Tags`)마다 그 이름들을, 줄의 차례로, 쓴 그대로 이은 것(`Tags::Known`)이다. `tags` 줄이 없으면 `Known(빈 목록)`이다. 이름이 겹쳐도 그대로다.
+   - **태그를 모름(B-1 a).** 해석기의 나무는 깨진 `tags` 줄과 다른 깨진 줄을 가르지 못한다: 둘 다 `Broken`이고 머리 낱말을 싣지 않는다. 그래서 그 테스트 아래(어느 깊이든)에 `Broken`이나 `Uninterpreted` 줄이 하나라도 있으면 `Tags::Unknown`이다(계획 3.1절 B-1의 대안). 태그를 지어내거나 빈 목록으로 보이지 않는다.
+   - 타입이 없는 `test` 줄(해석기가 `Broken`이나 `Uninterpreted`로 둔 줄)은 이름 지을 수 없어 목록에 없다. 그 파일의 다른 테스트는 그대로 든다(27.26의 읽기 3).
+6. **짓는 때.** [계획 4.3의 12] 훑기가 스냅샷을 놓기 전에 그 훑기가 나열한 테스트 파일마다 색인을 짓는다. 그래서 훑기가 놓은 스냅샷의 테스트 파일은 `NotIndexed`가 아니다. 짓는 동안에도 취소 표지를 파일마다 본다(27.4의 3). 그 뒤에는 다음 때에 그 파일의 항목만 다시 짓는다.
+   - `Documents`가 어떤 문서의 `Saved`를 알리고 그 문서가 스냅샷의 테스트 파일 항목일 때: 그 항목이 `NotIndexed`인 새 스냅샷을 곧바로 놓고, 배경에서 읽은 색인을 든 새 스냅샷을 그 뒤에 놓는다. 저장한 뒤 다시 읽기 전의 색인을 지금 것으로 보이지 않는다.
+   - `rescan`: 모든 항목을 새 훑기와 함께 다시 짓는다.
+   - 그 밖에는 다시 짓지 않는다: 파일 감시가 없고(27.4의 14), 다른 프로그램이 바꾼 파일은 `rescan` 뒤에 보인다.
+7. **문서와 항목.** 문서가 항목과 같은 파일인지는 3.2절의 규칙(정규 경로)으로 본다: 문서의 정규 경로가 뿌리의 정규 경로에 항목의 상대 경로를 이은 것과 같으면 그 항목이다. 정규 경로는 배경 실행기에서 구한다.
+8. **저장 안 된 항목(`unsaved`).** [계획 4.3의 14] 저장 안 된 편집이 있는(`dirty`) 열린 문서인 항목들이고, 항목 번호가 오르는 차례이며, 한 항목은 한 번이다. 문서의 `dirty`가 바뀔 때(편집, 되돌리기, 다시 하기, 저장, 다시 읽기), 문서가 닫힐 때, 훑기가 스냅샷을 놓을 때 다시 정한다. 그 집합이 바뀔 때만 새 스냅샷을 놓는다. 그런 항목의 색인은 저장된 바이트의 것이고 탭의 글이 아니다. 쓰는 쪽은 그것을 보인다(`저장된 내용 기준`, `hbs_view_explorer.md` 49.3).
+9. **새 스냅샷.** 6과 8이 놓는 스냅샷은 같은 훑기의 것이다: 뿌리, `generation`, 항목, `scan`, 파일 목록이 같고 새 `Arc`다. 상태는 `Ready(그 스냅샷)`이고 `Changed`가 한 번 나온다. 입력 세대(`inputs`)는 오르지 않는다(그것은 27.4의 12의 때에만 오른다). 다음 훑기의 `Scanning { previous }`는 그 뿌리에 마지막으로 놓은 스냅샷이다. 훑기, 닫힌 폴더, 늦게 온 결과의 규칙(계획 G-10, I3)은 27.4절과 같다: 그 뒤에 폴더가 바뀌었거나 다른 훑기가 시작되었으면 놓지 않는다.
+10. **전경의 비용.** 읽기, 해석, 정규 경로, 집합의 계산은 배경 실행기에서 하고 전경은 다 지은 `Arc`를 놓기만 한다(PF-3). 한 훑기가 읽는 바이트는 테스트 파일의 수와 파일마다의 한도(2 MiB)만이 묶는다(27.26의 읽기 8).
+
+### 27.17 줄 옮기기 (`move_lines`)
+
+[OD-9 (a), 계획 4.3의 6] 계약 13의 id를 지키는 옮기기(`TextBuffer::move_lines`, `hbs_text.md` 4.8절)를 넘겨준다. 바이트, 줄, id의 규칙은 모두 `hbs_text.md` 4.8절이다. 여기서는 문서 서비스가 더하는 것만 적는다.
+
+1. **인자.** `lines`와 `by`는 키트의 `LineMove { rows, by }`(`hbs_ui.md` 28.10절)의 수 그대로다(꾸러미 S2-C의 결정 9절 행 a의 8). `lines`는 `base` 판의 `TextDocument::lines()`의 자리(0부터)이고 `Line::number`가 아니다. 서비스는 `u32`와 `i32`를 `usize`와 `isize`로 손실 없이 바꿔 넘긴다. 키트의 끝 줄(`hbs_ui.md` 46.5)은 줄이 아니다. 키트는 그 줄을 닿은 줄로 삼지 않는다.
+2. **거절.** 차례대로: 없는 id는 `UnknownDocument`, `base`가 지금 판이 아니면 `StaleBase { base, current }`, 버퍼가 거절하면 `Text(EditError)`(`InvalidLines { lines, by }`, `Exhausted`. 둘이 함께 맞을 때는 `hbs_text.md` 4.8절 10번). 거절한 호출은 아무것도 바꾸지 않고 사건이 없다(3.3절 3번과 같다).
+3. **옮기는 것이 없는 호출.** `hbs_text.md` 4.8절 2번(빈 범위, `by`가 0)이면 지금 스냅샷을 그대로 돌려주고 사건이 없다(3.3절 4번과 같다).
+4. **옮긴 호출.** 이력의 새 걸음 하나다(합치지 않는다). 그 뒤의 `WithPrevious` 편집은 이 걸음에 합치지 않는다: 옮기기는 이어 친 글자가 아니다(3.3절 5번의 "가장 새 걸음이 이 문서의 편집"에서 옮기기를 뺀다, 27.26의 읽기 6). 새 스냅샷을 돌려주고 `Changed`를 한 번 낸다. 원인은 `ChangeCause::Edit`이고 `span`은 `hbs_text.md` 4.8절 5번의 패치 하나의 범위다(`old`와 `new`가 같다: 바이트 길이가 그대로다).
+5. **바이트가 같은 옮기기.** 같은 내용의 줄끼리 자리를 바꾸면 바이트는 그대로이고 id의 차례만 바뀐다(`hbs_text.md` 4.8절 9번). 그래도 새 판의 새 스냅샷과 `Changed`가 하나 나온다: 줄의 id를 쥔 쪽(공유 선택, 뒤 단계의 중단점)이 그것을 알아야 한다. `dirty`는 바이트를 견준 값이다(3.6절).
+6. **되돌리기.** `undo`는 옮기기 전의 스냅샷으로, 그 뒤의 `redo`는 옮긴 뒤로 각각 그 id와 함께 간다(`hbs_text.md` 4.8절 9번). 원인은 `Undo`, `Redo`이고 `span`은 3.5절 4번이다.
+7. 같은 바이트를 `edit`의 패치로 만들면 옮긴 줄이 id를 잃는다(`hbs_text.md` 4.3절). 줄을 옮기는 쪽(원문 뷰 2부, 꾸러미 S2-G9)은 이 함수를 쓴다.
+
+### 27.18 줄 길이의 한도
+
+[GD-21, 결정 20절, [ADR 0029](../adr/0029-line-length-limit.md)]
+
+1. **한도.** `LINE_MAX_BYTES` = 64 KiB = 65 536바이트. 코드 상수다(RS-5. 설정이 아니다, ST-3). 줄의 길이는 줄의 내용(`hbs_text::Line::content`: 줄바꿈과, 1번 줄이면 BOM을 뺀 바이트)의 바이트 수다. 홀로 있는 CR은 내용이다(`hbs_text.md` 3절).
+2. **규칙.** 내용이 한도보다 긴 줄이 하나라도 든 파일은 열지 않는다. 답은 `OpenError::LineTooLong { line, bytes, limit }`이다: `line`은 처음으로 넘은 줄의 번호(1부터, `Line::number`), `bytes`는 그 줄의 내용의 바이트 수, `limit`은 `LINE_MAX_BYTES`다. 길이가 한도와 같은 줄은 연다. 줄을 잘라 보이지 않는다.
+3. **차례.** 크기(`TooLarge`, 바이트를 읽기 전), UTF-8(`InvalidUtf8`), 줄 길이의 차례다. 줄은 UTF-8인 글에서 정해지므로 줄 길이는 UTF-8을 본 뒤에 본다. 그래서 긴 줄이 있고 UTF-8도 아닌 파일은 `InvalidUtf8`이다. 크기를 본 뒤에 자란 파일의 규칙(3.1절 7번)은 그대로다.
+4. **어디에.** 문서를 여는 규칙 하나이고 문서가 생기기 전에 본다(결정 20절): `open`(3.1절), `reload`(27.3의 4: 실패하면 `ReloadFailed { error: LineTooLong { .. } }`이고 아무것도 바뀌지 않는다), 테스트 색인의 읽기(27.16의 4). 설정 파일(27.7)과 UI 상태 파일(27.8)은 문서가 아니라 이 규칙을 쓰지 않는다.
+5. **편집은 거절하지 않는다.** 편집, 붙여넣기, 줄 옮기기가 한도보다 긴 줄을 만들어도 거절하지 않고, 저장은 그 바이트를 쓴다. 그 파일은 다음에 열 때 거절된다(ADR 0029의 위험).
+6. **보이는 글.** 이 크레이트는 값을 준다. 조립, 탐색, 원문 뷰가 이 갈래의 글을 더할 때까지 그 층은 이 판이 모르는 값의 꼴(FB-2)로 보인다(27.26의 묻는 것 5).
+
+### 27.19 다시 읽기를 버퍼가 거절할 때
+
+1. 다시 읽기는 읽은 바이트를 가장 작은 바꾸기 하나로 버퍼에 적용한다(27.3의 4, S2-G3의 결정). 그 범위는 스칼라 경계에 있으므로 버퍼가 거절하는 까닭은 판이나 줄 id가 바닥난 것(`EditError::Exhausted`) 하나뿐이다.
+2. 그때 답은 `ReloadFailed { id, error: OpenError::Buffer(그 EditError) }`이고 아무것도 바뀌지 않는다(실패한 다시 읽기의 규칙, 27.3의 4). `open`은 이 갈래로 답하지 않는다: 새 버퍼는 판을 쓰지 않았다.
+3. 이 갈래가 `OpenError`에 든 까닭은 `ReloadFailed`가 `OpenError`를 싣기 때문이다. `DocumentEvent`에 갈래를 더하면 그것을 빠짐없이 짜 맞추는 원문 뷰가 깨진다(27.26의 8).
+4. 행 a2까지 본문은 이 경우에 panic한다. S2-G3b가 그것을 이 답으로 바꾼다. 시험하지 않는다: 창 없는 시험이 버퍼의 판 2^64개를 쓰게 할 길이 없다(1단계가 가득 찬 디스크를 그렇게 적은 것과 같다, 9절 끝).
+
+### 27.20 설정 쓰기 (`set`, `reset`)
+
+[계획 4.3의 34, OD-33, OD-38, OD-42]
+
+1. **곧바로 거절.** 호출은 차례대로 본다. 하나라도 걸리면 `Err`이고 아무것도 바뀌지 않으며 사건이 없다.
+   1. `set`의 값의 종류가 키의 것이 아니다(경로 키에 `Mode`나 `Px`, 모드에 `Path`나 `Px`, 글꼴 크기에 `Mode`나 `Path`): `WrongKind`.
+   2. `set`의 값이 그 설정의 값이 아니다: 글꼴 크기가 `FONT_PX_MIN..=FONT_PX_MAX` 밖이면 `Invalid(OutOfRange { min, max })`, 경로가 절대 경로가 아니면(`Path::is_absolute`. 빈 글도) `Invalid(NotAbsolutePath)`. 읽기의 판정(27.7의 7)과 같은 규칙이다.
+   3. 첫 읽기가 아직 끝나지 않았다(`file = NotRead`): `NotRead`. 고칠 바이트를 아직 모른다.
+   4. 파일을 쓸 수 없다(`Broken`, `Unreadable`, `TooLarge`, `NoFolder`): `FileNotUsable`. `reload`가 쓸 수 있는 파일을 읽을 때까지 아무것도 쓰지 않는다(27.7의 5).
+2. **받은 호출.** `Ok(())`이고 스냅샷이 곧바로 바뀌어 `Changed`가 한 번 나온다: `values[k]`가 `Set(값)`(`set`)이나 `Unset`(`reset`), `stored[k]`가 `Writing`, 경로 키의 `paths[k]`가 `NotChecked`(`set`)나 `Unavailable(Empty)`(`reset`). 그 밖은 그대로다. 경로 키의 `set`은 새 경로를 디스크에 한 번 묻고(27.7의 9와 같은 물음) 그 답이 `Changed`로 온다.
+3. **한 번에 하나, 부른 차례.** 받은 호출마다 쓰기가 하나다. 같은 파일의 쓰기와 읽기(`reload`)는 한 줄에 서서 부른 차례대로 하나씩 돈다. 그래서 낡은 값이 새 값 뒤에 놓이지 않고, 쓰기 뒤에 부른 `reload`는 그 쓰기 뒤의 파일을 읽는다.
+4. **쓰기의 걸음**(배경 실행기).
+   1. 파일을 읽는다. 없으면 "파일 없음"이다.
+   2. 그 바이트가 이 서비스가 마지막으로 읽었거나 쓴 바이트(또는 "파일 없음")와 다르면 아무것도 쓰지 않는다: `changed_on_disk`가 참이 되고, 이 쓰기와 기다리던 모든 쓰기의 키가 `stored = No(ChangedOnDisk)`이며, 기다리던 쓰기는 하지 않는다. 사용자가 다시 읽는다(설정 창이 권한다, `hbs_view_settings.md` 49.6).
+   3. 같으면 그 바이트의 TOML 나무(`parse_toml`)에서 계약 23의 범위 패치 하나를 짓는다. `set`: 뿌리 표가 그 키를 가지면 `patch_set_value([키])`, 아니면 `patch_insert_key(뿌리, 키, 값)`. `reset`: 그 키를 가지면 `patch_remove_key([키])`, 아니면 쓸 것이 없다(쓰지 않고 4.5로 간다). 값의 토큰은 `Mode` → `TomlScalar::Text(THEME_MODE_WORDS의 낱말)`, `Px` → `Integer`, `Path` → `Text(준 글 그대로)`다. 바이트의 규칙은 `hbs_files.md` 21절이고 `set_cases()`가 손으로 쓴 예다(27.24).
+   4. 패치가 거절되면(`PatchError`: 키가 패치 함수가 고치지 않는 꼴로 쓰였다) `stored[k] = No(Patch(그 오류))`이고 아무것도 쓰지 않는다.
+   5. 패치를 적용한 바이트를 문서 저장의 임시 파일과 바꾸기 걸음(3.7절 4번의 2와 3)으로 쓴다. 끊겨도 옛 파일이나 새 파일이 남고 잘린 파일은 남지 않는다. 성공하면 쓴 바이트가 "마지막으로 쓴 바이트"가 되고 `stored[k] = Yes`다(같은 키의 쓰기가 더 기다리면 `Writing`으로 남는다). 실패하면 `stored[k] = No(Io(실패한 걸음의 IoFailure))`이고 파일은 그대로다.
+   6. 쓰기마다 그 끝에 `Changed`가 한 번 나온다.
+5. **보인 값과 저장.** 거절된 쓰기 뒤에도 스냅샷은 사용자가 고른 값을 보이고 `stored`가 그것이 파일에 없다고 말한다. "저장 안 됨"은 키마다다: 다른 키의 쓰기가 성공해도 지워지지 않는다. 그 키를 다시 쓰는 데 성공하거나 `reload`가 지운다(27.7의 10). `changed_on_disk`도 `reload`까지 남는다.
+6. **바이트를 지킴.** 쓰기는 그 키의 값의 바이트(또는 그 키의 줄 하나)만 바꾼다. 주석, 차례, 모르는 키, 다른 키의 잘못된 값은 바이트가 그대로다(I1, OD-42, 27.7의 12). 서비스는 파일을 다시 꾸미지 않는다.
+7. **두 쓰는 쪽**(OD-38, 27.7의 11). 설정 창의 쓰기와 문서로 연 편집기의 저장은 둘 다 쓰기 전에 견준다. 그래서 어느 쪽도 읽지 않은 바이트를 바꾸지 않는다.
+8. **없는 파일.** `Missing`(폴더에 그 파일이 없음)이면 "마지막으로 읽은 것"이 "파일 없음"이고 패치는 빈 바이트에 짓는다. 빈 바이트에 넣는 패치의 바이트는 `hbs_files.md` 21절이 아직 정하지 않았다(27.26의 묻는 것 2). 서비스는 폴더를 만들지 않는다: 로밍 폴더의 `hbstudio\`가 없으면 임시 파일을 만들지 못해 `No(Io(..))`다(27.26의 묻는 것 3).
+9. **본문은 S2-G3b다.** 행 a2까지 `set`과 `reset`은 `Err(SettingsError::NotInThisStage)`이고 아무것도 바꾸지 않는다(27.25).
+
+### 27.21 깨진 설정 파일의 발췌
+
+1. **값.** `BrokenFile`은 해석기의 범위(`range()`), 해석기의 글(`detail()`), 계약 23의 발췌(`excerpt()`)를 갖는다. 발췌는 파일의 바이트에서 범위의 시작에서의 `hbs_files::excerpt`다(`hbs_files.md` 16절): 줄(1부터), 칸(1부터, 줄의 단위로 센다), 그 줄의 글(줄바꿈을 뺀 것, 160 단위를 넘으면 자르고 `cut_head`, `cut_tail`이 그렇다고 말한다). 범위가 없거나 그 시작이 글의 자리가 아니면 발췌가 없다.
+2. **짓기.** `from_bytes(바이트, 범위, 글)`이 위의 발췌를 짓는다. `new(범위, 글)`은 바이트를 쥐지 않은 쪽을 위한 것이고 발췌가 없다.
+3. **같음.** 두 `BrokenFile`은 발췌의 줄과 칸이 같을 때 같다. 둘 다 발췌가 없으면 같고, 하나만 있으면 다르다. 해석기의 범위와 글, 발췌의 글은 견주지 않는다(계획 4.5: 해석기의 글은 비교 밖이고, 행 a2부터 자리는 비교 안이다, 결정 11절).
+4. **읽기가 짓는 것.** 설정 읽기(27.7의 4)는 해석기가 거절한 파일을 `from_bytes(파일의 바이트, 해석기의 범위, 해석기의 글)`로 짓는다. UTF-8이 아닌 파일은 처음 틀린 바이트의 범위와 `std::str::Utf8Error`의 글로 짓고, 발췌는 그 바이트에서다(UTF-8이 아닌 바이트는 `\xNN`). 행 a2가 이것을 행 a의 본문에 이었다.
+5. **자리의 주인.** 해석기가 잘못의 자리를 어디로 주는지는 해석기(`toml_edit`)의 것이고 계약 16의 것이 아니다. fixture `broken_cases()`가 두 글에 대해 그 자리를 손으로 적었다: 같은 키 둘은 둘째 키(2줄 1칸), 닫히지 않은 글은 그 글을 끝낸 줄바꿈(1줄 19칸). 해석기의 판이 바뀌어 자리가 바뀌면 그 fixture의 시험이 알린다.
+6. **쓰는 쪽.** 설정 창은 줄과 칸으로 배너의 글을, 발췌의 글로 그 아래 줄을 짓는다(`hbs_view_settings.md` 49.6). 잘린 발췌는 잘렸다고 보인다.
+
+### 27.22 UI 상태의 둘째 원인
+
+[ER-4, 결정 14절의 2]
+
+1. **왜 저장소인가.** 답의 값(`UiStateLoad::Rejected { kept_as, reason }`, `UiStateSaveFailure::Io(IoFailure)`)에는 둘째 원인을 실을 칸이 없다. 칸이나 갈래를 더하면 그 값을 빠짐없이 짜 맞추는 조립의 글 함수(`hbstudio.md` 49.14)와, 사건의 목록을 그대로 견주는 S2-G3의 시험이 깨진다(계획 G-13). 그래서 저장소가 둘째 원인을 쥐고 접근자로 준다. 답의 값과 사건은 그대로다.
+2. **옮기지 못한 까닭(`kept_aside_failure`).** 불러오기가 거절한 파일을 옆으로 옮기지 못했을 때(`Rejected { kept_as: None, .. }`), 시스템이 이름 바꾸기에, 또는 빈 이름을 찾는 물음에 답한 실패다. 그 답을 내는 갱신에서부터 `Some`이고, 답이 그것일 때만 `Some`이다.
+3. **실패한 쓰기의 전부(`write_failure`).** 가장 최근에 끝난 쓰기가 `SaveFailed(Io(failure))`로 답했으면 `UiStateWriteFailure { step, failure, leftover }`다: 실패한 걸음(`WriteTemporary`나 `Replace`), 같은 `failure`, 지우지 못한 임시 파일과 그 까닭(지웠거나 만든 적이 없으면 `None`). 문서 저장의 `SaveError::Io`(3.7절 5번)와 같은 값이다. 그 뒤의 쓰기가 `Saved`나 `SaveFailed(Text(..))`로 끝나면 `None`이다.
+4. **읽는 때.** 둘 다 답을 내는 그 갱신에서 놓인다. 그래서 답의 사건을 받는 구독자가 그 처리 안에서 읽으면 그 답의 것이다. 조립은 알림을 지을 때 함께 읽는다(27.8의 7).
+5. **시험.** `surface/contract27a2/ui_state.rs`: 다른 핸들이 잡은 너무 큰 파일의 불러오기(`kept_as: None`과 그 까닭), 로컬 폴더를 지운 뒤의 쓰기(`WriteTemporary`, `leftover: None`)와 그 뒤 성공한 쓰기(`None`). `leftover: Some`은 시험하지 않는다(27.3의 5, 27.12의 확인할 것 5와 같은 까닭).
+
+### 27.23 보장, 호출자의 의무, 가정하면 안 되는 것 (행 a2)
+
+**보장.**
+
+- 파일 종류는 `hbs_files::kind_of` 하나이고 이 크레이트에 이름의 무늬가 없다.
+- 테스트 색인은 저장된 바이트로 짓고, 읽지 못한 파일, 아직 읽지 않은 파일, 태그를 모르는 테스트를 값으로 보인다. 빈 목록이나 "태그 없음"으로 바꾸지 않는다(FB-5).
+- 저장 안 된 편집이 있는 파일은 `unsaved()`에 든다. 그 색인이 저장된 바이트의 것임을 쓰는 쪽이 보일 수 있다.
+- 줄 옮기기는 옮긴 줄과 지나간 줄의 id를 지키고 바이트는 같은 옮기기를 패치로 한 것과 같다.
+- 한도보다 긴 줄이 든 파일은 원인이 보이는 오류로 거절하고 잘라서 열지 않는다.
+- 설정 쓰기는 그 키의 바이트만 바꾸고, 읽지 않은 바이트를 바꾸지 않고, 부른 차례로 하나씩 쓰고, 잘린 파일을 남기지 않는다.
+- 둘째 원인(옮기지 못한 까닭, 실패한 쓰기의 걸음과 남은 임시 파일)은 숨지 않는다.
+- 한도는 코드 상수다: `LINE_MAX_BYTES`.
+
+**호출자의 의무.**
+
+- 색인 행을 보일 때 `unsaved()`의 파일이면 저장된 내용 기준임을 보인다. `Tags::Unknown`을 "태그 없음"으로 보이지 않고 거르기에서 숨기지 않는다(`hbs_view_explorer.md` 49.5).
+- 줄을 옮길 때는 `edit`이 아니라 `move_lines`를 부르고, `lines`와 `by`에는 키트의 `LineMove`를 그대로 준다.
+- `set`과 `reset`의 `Err`를 보인다. `stored`와 `changed_on_disk`를 보이고, `changed_on_disk`이면 다시 읽기를 권한다.
+- `UiStateLoad::Rejected { kept_as: None, .. }`와 `SaveFailed(Io(..))`를 알릴 때 `kept_aside_failure()`와 `write_failure()`를 함께 보인다.
+- `OpenError`의 이 판이 모르는 갈래는 FB-2의 꼴로 보인다.
+
+**호출자가 가정하면 안 되는 것.**
+
+- 색인이 열린 문서의 글을 따른다. 색인이 다른 프로그램의 바뀜을 스스로 안다.
+- 같은 세대의 스냅샷이 같은 `Arc`다. 색인이나 `unsaved`가 바뀌면 새 `Arc`다.
+- `Tags::Known(빈 목록)`과 `Tags::Unknown`이 같다. 깨진 줄이 든 테스트의 태그를 안다.
+- 파일의 테스트가 모두 색인에 든다(타입이 없는 `test` 줄은 빠진다, 27.16의 5).
+- `kind`가 파일의 내용에 대해 무엇을 말한다. 링크의 종류를 안다.
+- 옮기기 뒤에 줄 수가 같다(`hbs_text.md` 4.8절 7번). 옮기기가 앞 편집에 합쳐진다.
+- 연 문서가 다시 열린다(편집이 긴 줄을 만들 수 있다, 27.18의 5).
+- `set`의 `Ok`가 파일에 쓴 것이다(`stored`를 본다). 쓰기가 폴더를 만든다.
+- `BrokenFile`의 같음이 해석기의 범위나 글, 발췌의 글을 견준다. 해석기가 고르는 자리가 판마다 같다.
+- `kept_aside_failure()`와 `write_failure()`가 그 답을 처리한 뒤에도 그 답의 것이다(다음 답이 바꾼다).
+
+### 27.24 fixture, 시험 대상, 사례 목록
+
+**fixture**(`src/fixtures/settings_write.rs`, 7절의 규칙 그대로. 행 a2가 썼고 물결 꾸러미는 고치지 않는다, 계획 8.1, G-15).
+
+| 값 | 담은 것 | 읽는 쪽 | 성질의 시험(`fixture/contract27a2.rs`) |
+|---|---|---|---|
+| `SetCase`, `SetChange`, `set_cases()` | 쓰기 열아홉: 쓰기 전 바이트, 키, `Set(값)`이나 `Reset`, 쓴 뒤 바이트. `hbs_files.md` 21절의 패치 규칙과 27.20의 쓰기 규칙에서 손으로 썼다: 값 토큰만(정수, 모드, 글자 그대로의 경로를 기본 글로, `0x10`을 십진수로, 줄 끝 주석과 `=` 둘레의 빈칸을 남김, 잘못된 값을 바꿈과 그 옆의 쓰기), 마지막 줄 끝의 새 줄(LF, CRLF, 섞인 글에서 마지막 줄의 것, 주석이 붙은 줄, 한글과 빈칸이 든 경로), 줄 지우기(가운데 줄, 주석과 CRLF가 붙은 줄, 끝 줄바꿈이 없는 파일의 앞 줄, 잘못된 값), 지울 것이 없는 `reset`, BOM과 CRLF, 끝 줄바꿈 없음, 주석과 모르는 키 | `hbs_workspace`(S2-G3b), `hbs_view_settings`(S2-G6) | 쓴 뒤 바이트가 패치 규칙의 작은 모형이 준 것과 같음, 쓴 뒤 그 값(또는 키 없음)이고 다른 키의 값 바이트가 같음, 규칙마다 사례가 있음, 줄바꿈의 종류와 BOM과 끝 줄바꿈이 그대로임 |
+| `BrokenCase`, `broken_cases()` | `settings_cases()`의 깨진 두 글과 해석기의 범위 시작에서 계약 23의 줄, 칸, 발췌의 글(27.21의 5) | 같다 | 그 두 글임, `parse_toml`의 범위에서 `hbs_files::excerpt`가 같은 값을 줌, 발췌가 그 줄의 글임 |
+
+- 정하지 않은 규칙의 사례는 넣지 않았다: 빈 파일(없는 파일)에 넣기, 줄바꿈 없이 끝나는 마지막 줄 뒤에 넣기, 줄바꿈 없는 마지막 줄 지우기, 뿌리 표 뒤에 주석이나 빈 줄이나 표 머리가 있을 때 넣는 자리(27.26의 묻는 것 2). 제어 문자가 든 경로도 없다(탈출의 꼴이 정해지지 않았다).
+- 경로는 지어낸 것(`C:\hbs-fixture\…`)이다.
+
+**시험 대상**(`tests/hbs_workspace.rs`의 모듈).
+
+| 모듈 | 내용 | 쓴 쪽 |
+|---|---|---|
+| `surface/contract27a2/` | 동작하는 것(27.25): 값 타입과 trait, 파일 종류의 표(`hbs_files.md` 24절의 이름 모두와 폴더, 링크, 폴더 안의 파일), 새 스냅샷의 색인과 `unsaved`, `LINE_MAX_BYTES`의 사본 시험과 근거 시험(`quality-rules.md` ER-6, `ux.md` 4.7절, ADR 0029를 `include_str!`로 읽는다), 열기 오류의 두 갈래, `move_lines`, `set`, `reset`의 시그니처, `BrokenFile`의 발췌와 같음, 깨진 두 글의 실제 읽기, UI 상태의 둘째 원인 | 행 a2 |
+| `fixture/contract27a2.rs` | fixture의 성질(위 표) | 행 a2 |
+| `index`, `settings_write`, `lines` | 행 a2: 단계 표지를 보는 시험(27.25). S2-G3b: 아래 사례 목록 | S2-G3b |
+
+**사례 목록.** S2-G3b가 시험으로 쓴다(계획 G-15). 파일은 `hbs_testkit::scratch_dir` 아래에 쓰고, 프로젝트는 `PROJECT_FILES`를 쓴 폴더에 더한다.
+
+- **테스트 색인**(`index`): `PROJECT_FILES`의 훑기에서 `tests/전원 시험/power cycle.hbt`가 `Id(power_cycle)`, 제목, `Known([smoke, power])`이고 `tests/boot.hbt`가 `Title`, `Known([])`임. 훑기가 놓은 스냅샷에 `NotIndexed`가 없음. 테스트 둘인 파일(차례), `tags` 줄 둘, `id` 줄 둘(첫 것), 깨진 `tags` 줄(`tags`만)과 깨진 다른 줄이 든 테스트(`Unknown`), 타입이 없는 `test` 줄(빠짐, 나머지는 듦), 구문 오류가 있는 파일(읽지 못함이 아님), UTF-8이 아닌 파일, 한도를 넘는 파일(길이로 적음), 한도보다 긴 줄이 든 파일, 다른 핸들이 잠근 파일(`Unreadable(Io)`). TS-3의 목록: 줄 머리의 탭, 전각 빈칸과 둥근 따옴표, 병합 충돌 표식, 주석(`DOC_ODDITIES`의 줄을 테스트 안에 넣은 파일). `Saved` 뒤에 그 항목만 `NotIndexed`였다가 새 색인(다른 항목의 색인은 같은 값), `rescan`이 모두 다시 지음, 다른 프로그램이 바꾼 파일은 `rescan` 전에는 그대로(파일 감시 없음), 색인이 든 새 스냅샷의 세대가 같고 입력 세대가 오르지 않음, 닫힌 폴더와 그 뒤의 늦은 색인은 놓이지 않음.
+- **저장 안 된 항목**(`index`): 편집한 문서가 `unsaved()`에 듦(다른 철자의 경로로 연 문서도), 되돌려 저장된 글에 돌아오면 빠짐, 저장과 다시 읽기와 닫기에 빠짐, 폴더 밖의 문서는 들지 않음, 훑기가 놓는 스냅샷이 열린 문서의 `dirty`를 따름, 집합이 그대로면 새 스냅샷이 없음.
+- **줄 옮기기**(`lines`): `hbs_text.md` 4.8절 사례 표의 행 몇(위와 아래, 두 줄, 두 자리, CRLF, BOM, 끝 줄바꿈 없음, 같은 내용의 두 줄)을 문서 서비스로: 바이트, id(`text.lines()`의 `LineId`), `Changed`의 원인과 `span`, `dirty`, 되돌리기와 다시 하기의 id, 뒤의 `WithPrevious` 편집이 합쳐지지 않음. 같은 옮기기를 `edit`의 패치로 한 바이트와 같음. 거절: 없는 id, `StaleBase`, `InvalidLines`. 옮기는 것이 없는 호출(사건 없음, 같은 `Arc`). 한글과 빈칸이 든 경로.
+- **줄 길이의 한도**(`lines`): `open`과 `reload`에서 내용이 `LINE_MAX_BYTES`인 줄은 열리고 한 바이트 더 긴 줄은 `LineTooLong { line, bytes: 65_537, limit: 65_536 }`(길이로 적은 바이트), 처음으로 넘은 줄의 번호, CRLF와 BOM을 내용에 세지 않음, 긴 줄이 있고 UTF-8이 아닌 파일은 `InvalidUtf8`, 한도를 넘는 크기가 먼저(`TooLarge`). 실패한 다시 읽기는 아무것도 바꾸지 않음.
+- **설정 쓰기**(`settings_write`): `set_cases()`마다 그 글을 쓴 폴더에서 그 호출 뒤 파일 바이트가 "뒤"의 글과 같음, 곧바로 바뀐 스냅샷(`Writing`)과 쓴 뒤의 `Yes`. 연이은 두 `set`(부른 차례로 쓰임, 둘째가 첫째 뒤의 바이트에 패치됨), 쓰기와 `reload`의 차례. 읽은 뒤 밖에서 바뀐 파일(쓰지 않음, `changed_on_disk`, 기다리던 쓰기도 `No(ChangedOnDisk)`, `reload`가 지움). 실패한 쓰기(잠근 파일: `No(Io)`) 뒤 다른 키의 성공한 쓰기(앞 키의 `No`가 남음)와 같은 키의 성공(`Yes`). 곧바로 거절: `WrongKind`, 범위 밖의 크기, 상대 경로와 빈 경로, `NotRead`, 깨진 파일과 읽지 못한 파일과 너무 큰 파일과 폴더 없음의 `FileNotUsable`(파일이 그대로). 패치가 거절하는 꼴(머리 표 `[theme_mode]`: `No(Patch(NotAScalar))`, 아무것도 쓰지 않음). 경로 키의 `set` 뒤 경로의 물음 하나. 실패한 쓰기가 임시 파일을 남기지 않음.
+- **다시 읽기의 버퍼 거절**: 시험하지 않는다(27.19의 4).
+- **파일 종류**: 행 a2의 시험(`surface/contract27a2/index.rs`)이 덮는다.
+
+### 27.25 이 단계의 자리와 S2-G3b의 몫
+
+행 a2의 자리는 계획 G-1의 단계 표지(`NotInThisStage`)이거나, 답의 갈래가 없는 곳에서는 아래 표가 적은 지금의 동작이다. 단계 표지와 그 동작을 보는 시험은 S2-G3b가 다시 쓰는 `index`, `settings_write`, `lines`에만 있다(결정 9절).
+
+| 표면 | 행 a2의 본문 | S2-G3b |
+|---|---|---|
+| `FileKind`, `Excerpt`, `PatchError`(넘겨줌), 값 타입, `LINE_MAX_BYTES` | 동작한다 | - |
+| `ProjectSnapshot::kind`, `index`, `unsaved` | 동작한다: 스냅샷이 가진 값 | - |
+| `ProjectSnapshot::new`의 색인과 `unsaved` | 동작한다: `NotIndexed`와 `NotATest`, 빈 `unsaved`(27.16의 3) | - |
+| `Project`의 색인과 `unsaved` | 훑기가 `new`의 스냅샷을 놓는다: 테스트 파일은 `NotIndexed`, `unsaved`는 비었다 | 27.16의 4~10 |
+| `move_lines` | `Err(EditFailure::NotInThisStage)`. 아무것도 바뀌지 않는다 | 27.17. `EditFailure::NotInThisStage`를 지운다 |
+| 줄 길이의 검사(`LineTooLong`) | 갈래만 있다. 긴 줄이 든 파일도 열린다 | 27.18. 열기, 다시 읽기, 색인의 읽기 |
+| 다시 읽기의 버퍼 거절(`Buffer`) | 갈래만 있다. 그 경우에 본문이 panic한다 | 27.19. `ReloadFailed`로 답한다 |
+| `Settings::set`, `reset` | `Err(SettingsError::NotInThisStage)`. 아무것도 바뀌지 않는다 | 27.20. `SettingsError::NotInThisStage`를 지운다 |
+| `BrokenFile::from_bytes`, `excerpt`, 같음, 설정 읽기의 발췌 | 동작한다 | - |
+| `UiStateStore::kept_aside_failure`, `write_failure` | 동작한다 | - |
+
+- S2-G3b가 고치는 것은 `src/*.rs`와 `tests/index/**`, `tests/settings_write/**`, `tests/lines/**`, 그리고 이 문서의 단계 문장과 읽기다(꾸러미 S2-C의 결정 17절). 행 a와 S2-G3의 시험 폴더, `src/fixtures/**`, `tests/support/**`, `tests/surface/**`, `tests/fixture/**`, `tests/hbs_workspace.rs`는 고치지 않는다(계획 10.2).
+- S2-G3b가 지금의 S2-G3 시험과 함께 지켜야 하는 것: 훑기가 놓는 스냅샷에 색인을 넣어 놓는 것(27.16의 6)이라야, 다시 훑는 동안의 `previous`가 그 훑기의 스냅샷이라는 S2-G3의 시험(`project::state`)이 그대로 통과한다.
+
+### 27.26 계획의 글자보다 더 정한 것과 주도 세션에 묻는 것
+
+**계획의 글자와 다른 곳**(행 a2가 정했다).
+
+1. **앱 자리(`AppPlaces`, `app_places`)를 넣지 않았다.** 계획 4.2절은 이것을 "`hbs_files`의 함수 하나를 넘겨주는 것"(B-3 c, OD-43 (a))으로 적었다. 그러나 main의 `hbs_files`에는 아는 폴더(로밍, 로컬)나 제품 팩 자리를 주는 함수가 없고 `windows` 의존도 없다. N 차선은 OD-62 (a)로 사용자 팩 자리를 2단계에 읽지 않기로 했고 그 함수를 계약 23에 넣지 않았다(꾸러미 S2-C 계획 8절의 N-4, 10절의 OD-62). 넘겨줄 함수 없이 이 크레이트가 아는 폴더를 부르면 OD-43 (b)이고 `windows` 의존이 든다(이 꾸러미의 지시가 막는다). 그래서 이 행은 그 표면을 짓지 않고 주도 세션에 묻는다(아래 묻는 것 1). 시험 모듈 `places`도 걸지 않았다.
+2. `kind`와 `index`는 `Option`을 돌려준다. 없는 항목 번호에 종류나 색인을 지어내지 않는다(계획: `FileKind`, `&FileIndex`).
+3. `BrokenFile::excerpt`는 `Option<&Excerpt>`(`hbs_files::Excerpt`를 넘겨준 것)다. 계획은 `Option<(u32, u32, &str)>`이었다. 줄과 칸은 `hbs_files`의 `usize`이고, 자른 표지(`cut_head`, `cut_tail`)를 잃지 않는다. 설정 창의 `broken_text`가 받는 `(u32, u32)`로는 쓰는 쪽이 바꾼다(설정 파일은 1 MiB까지라 넘치지 않는다). `from_bytes`를 더했고 `new`는 그대로다(조립의 시험이 부른다).
+4. `Excerpt`, `PatchError`도 넘겨준다(계획은 `FileKind`만 적었다). `WriteRefusal::Patch`와 발췌를 뷰가 이름으로 부를 수 있게 하려고.
+5. `SettingsError::NotRead`를 더했다. 첫 읽기 전에는 고칠 바이트를 모르고, 그것은 "파일을 쓸 수 없음"(`FileNotUsable`)이 아니다.
+6. `EditFailure::NotInThisStage`를 더했다(`move_lines`의 stub, G-1). S2-G3b가 지운다.
+7. **UI 상태의 둘째 원인은 저장소의 접근자다**(`kept_aside_failure`, `write_failure`, `UiStateWriteFailure`). 결정 14절은 "실을 자리"를 이 행에 넘겼다. 답의 값에 칸이나 갈래를 더하면 조립(`hbstudio`의 `ui_state_load_text`, `ui_state_save_failed_text`)과 S2-G3의 시험이 깨지고, 이 꾸러미는 조립을 고칠 수 없다(27.22의 1). 본문까지 썼다: 행 a의 본문이 그 값을 이미 쥐고 있었고, 값으로 보이는 stub(`None`)은 "둘째 원인 없음"과 가를 수 없어 거짓이 되기 때문이다.
+8. **다시 읽기의 버퍼 거절은 `OpenError::Buffer`다.** `ReloadFailed`의 칸이 `OpenError`이고, `DocumentEvent`에 갈래를 더하면 그것을 빠짐없이 짜 맞추는 원문 뷰가 깨진다(27.19의 3).
+9. 시험 모듈의 이름은 `index`, `settings_write`, `lines`다. 계획 10.2의 S2-G3b 범위는 `tests/places/**`를 적었고 줄 옮기기와 줄 길이의 시험 폴더가 없었다(묻는 것 6).
+10. 설정 읽기의 발췌(27.21의 4)와 UI 상태의 둘째 원인(27.22)은 행 a2가 행 a의 본문에 이었다. 두 곳 모두 사건과 답의 값은 그대로이고, 행 a와 S2-G3의 시험은 고치지 않은 채 통과한다.
+11. `set_cases()`에는 정한 규칙의 사례만 넣었다(27.24).
+
+**읽기**(주도 세션이 받아들이거나 고친다).
+
+1. 태그를 모름: 테스트 아래 어느 깊이든 `Broken`이나 `Uninterpreted` 줄이 하나라도 있으면 `Tags::Unknown`이다(B-1 a의 대안을 글자대로. 해석기가 머리 낱말을 싣지 않는다, 27.16의 5).
+2. `id` 줄이 둘이면 첫 것이 키다. `tags` 줄이 여럿이면 그 이름들을 줄의 차례로 잇는다(문법이 받고 계약 25가 본다).
+3. 타입이 없는 `test` 줄은 색인에 없다. 그 파일은 그래도 `Tests`이고, 남는 테스트가 없으면 `Tests(빈 목록)`이다. 탐색은 그 줄을 보이지 않는다(그 진단은 행 b의 분석이 보인다).
+4. 색인은 문서를 여는 규칙(줄 길이 포함)으로 읽는다. 그래서 편집기가 열지 못하는 테스트 파일은 탐색에서도 읽지 못한 파일이다.
+5. 훑기가 색인을 지은 뒤 스냅샷을 놓는다. `Saved` 뒤에는 그 항목이 `NotIndexed`인 스냅샷이 먼저 놓인다. 색인과 `unsaved`가 바뀐 스냅샷은 같은 세대의 새 `Arc`이고 입력 세대를 올리지 않는다.
+6. 줄 옮기기는 원인이 `Edit`인 새 걸음이고, 그 뒤의 `WithPrevious` 편집이 합치지 않는다. `span`은 패치 하나의 범위다.
+7. `set`과 `reset`의 거절 차례: `WrongKind`, `Invalid`, `NotRead`, `FileNotUsable`. 지울 키가 없는 `reset`은 받되 아무것도 쓰지 않는다. 받은 호출은 값이 같아도 쓰기 하나다.
+8. 경로 키의 `set`은 받은 곧바로 새 경로를 한 번 묻는다. 한 훑기가 읽는 색인의 바이트에는 파일마다의 한도와 항목 한도 밖의 한도가 없다.
+9. 설정 쓰기와 `reload`는 한 줄에 서서 부른 차례로 돈다.
+10. 줄 길이는 UTF-8을 본 뒤에 본다(크기, UTF-8, 줄 길이의 차례).
+11. 값의 토큰: 글은 기본 글이고 `\`와 `"`는 TOML 탈출 표의 `\\`, `\"`로 쓴다. 정수는 십진수다.
+
+**주도 세션에 묻는 것.**
+
+1. **앱 자리**(계획 B-3 c, OD-43). `hbs_files`에 로밍과 로컬의 `hbstudio\` 폴더(아는 폴더 호출)와 제품 팩 자리(실행 파일의 자리에서)를 주는 함수 하나를 계약 23의 변경으로 둘지(`hbs_files`의 매니페스트에 `windows`의 아는 폴더 기능), 아니면 OD-43 (b)로 바꿀지. 정해지면 G 차선의 작은 계약 행이 `AppPlaces`, `app_places`, 시험 모듈 `places`를 더한다. 그때까지 조립의 실행 파일(`hbstudio.md` 49.3의 5)과 S2-G7의 진짜 `main`은 앱 폴더를 얻을 길이 없다.
+2. **범위 패치의 정하지 않은 규칙**(`hbs_files.md` 21절, S2-N8 앞). 빈 문서(없는 파일)에 키를 넣을 때의 바이트, 줄바꿈 없이 끝나는 마지막 줄 뒤에 넣을 때의 줄바꿈(그 줄에는 줄바꿈이 없다), 줄바꿈 없이 끝나는 마지막 줄을 지울 때 지우는 줄바꿈, 뿌리 표의 몸 끝에 주석이나 빈 줄이나 표 머리가 있을 때 "몸의 마지막 줄". 설정 창의 첫 쓰기가 앞의 둘에 걸린다(빈 설정 파일, 끝 줄바꿈 없이 손으로 쓴 파일). 정해지면 `set_cases()`에 그 사례를 더하는 계약 행이 필요하다.
+3. **앱 폴더를 누가 만드나.** 계획과 계약 어디에도 로밍과 로컬의 `hbstudio\` 폴더를 만드는 쪽이 없다. 없으면 처음 실행의 설정 쓰기와 UI 상태 저장이 임시 파일을 만들지 못해 실패한다(`No(Io)`, `SaveFailed(Io)`). 1의 함수가 만들지, 서비스가 첫 쓰기에 만들지.
+4. **설정 쓰기의 둘째 원인.** `WriteRefusal::Io(IoFailure)`에도 실패한 걸음과 남은 임시 파일이 없다(UI 상태와 같은 ER-4의 빈 곳). 설정 창이 `WriteRefusal::Io(failure)`를 짜 맞추므로 칸을 더하면 그 크레이트가 바뀐다. UI 상태처럼 `Settings`의 접근자로 둘지(S2-G3b가 계약 행 없이 할 수 없다), 설정 창이 다음에 바뀔 때(S2-G6) 함께 넓힐지.
+5. **새 갈래의 글.** `OpenError::LineTooLong`과 `Buffer`의 글이 조립(`hbstudio.md`의 `open_error_text`, `reload_failed_text`), 탐색(`hbs_view_explorer.md`의 `open_error_note`)에 없다. 그 문서가 줄을 더할 때까지 FB-2의 꼴로 보인다. `ux.md`에 줄 길이의 낱말(`줄이 너무 긺` 같은)을 둘지도 정해야 한다.
+6. **S2-G3b의 범위.** `crates/hbs_workspace/tests/lines/**`를 넣고 `tests/places/**`는 1이 정해진 뒤의 몫으로 둔다.
+7. **ADR 0029**의 색인 줄(`docs/adr/README.md`)과 상태(제안 → 승인)는 병합 때 주도 세션의 몫이다.
+8. **B-3 b**(행 b의 몫): `FileKind`에는 이름 무늬가 없는 TOML 파일(`settings.toml`)의 갈래가 없어 `Other`다. 행 b의 분석이 그 파일에 색을 입히려면 N 차선의 답이 필요하다.

@@ -38,6 +38,14 @@ pub enum OpenError {
     },
     /// The file holds `bytes` bytes, more than `limit` (`DOCUMENT_MAX_BYTES`, ER-6).
     TooLarge { bytes: u64, limit: u64 },
+    /// Line `line` (from 1, the numbering of `hbs_text::Line::number`) holds `bytes` bytes of
+    /// content, more than `limit` (`LINE_MAX_BYTES`, ER-6, GD-21). The first such line is
+    /// named. Contract 27 row a2 (`hbs_workspace.md` 27.18).
+    LineTooLong { line: usize, bytes: u64, limit: u64 },
+    /// The text buffer refused the bytes a reload read (contract 13): only a reload answers
+    /// it, through `DocumentEvent::ReloadFailed`, when the buffer has no revision or line id
+    /// left to give (`EditError::Exhausted`). Contract 27 row a2 (`hbs_workspace.md` 27.19).
+    Buffer(EditError),
 }
 
 /// Why an edit, an undo or a redo changed nothing.
@@ -54,6 +62,9 @@ pub enum EditFailure {
     NothingToUndo,
     /// There is no history step to redo.
     NothingToRedo,
+    /// Stage stub of `Documents::move_lines` (contract 27 row a2, S2-CG plan G-1). Package
+    /// S2-G3b writes the body and removes the variant.
+    NotInThisStage,
 }
 
 /// The step of a save at which it failed.

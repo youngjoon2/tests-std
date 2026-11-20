@@ -15,6 +15,10 @@ hbs_text.workspace = true
 # read, the disk version of a save), and hbs_schema, the crate those values are typed in.
 hbs_files.workspace = true
 hbs_schema.workspace = true
+# Contract 27 row a2 (S2-CG plan 9): the parser of contract 22, which the test index reads the
+# saved bytes of each test file with (plan 4.3 item 12). No `windows`: the known-folder call is
+# not this crate's (OD-43 (a)).
+hbs_script.workspace = true
 # The UI state file (S2-CG plan 4.3 item 35): typed structs decoded with `deny_unknown_fields`,
 # which needs the derive macros.
 serde = { workspace = true, features = ["derive"] }

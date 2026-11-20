@@ -11,11 +11,15 @@
 //! - Contract 27 row a: a small invented project and the snapshot its scan gives
 //!   (`project.rs`), settings texts with the snapshot each read gives (`settings.rs`). Other
 //!   crates read them (S2-CG plan G-15).
+//! - Contract 27 row a2: the settings writes with the bytes after each, and the excerpts of the
+//!   two broken settings texts (`settings_write.rs`). The workspace tests and the settings
+//!   view read them.
 
 mod cases;
 mod documents;
 mod project;
 mod settings;
+mod settings_write;
 mod snapshot;
 
 pub use cases::{EditCase, edit_cases};
@@ -29,4 +33,5 @@ pub use settings::{
     SETTINGS_FONT_OUT_OF_RANGE, SETTINGS_INVALID_MODE, SETTINGS_SYNTAX_ERROR, SETTINGS_WRONG_TYPES,
     SettingsCase, settings_cases, snapshot_not_read,
 };
+pub use settings_write::{BrokenCase, SetCase, SetChange, broken_cases, set_cases};
 pub use snapshot::snapshot_lf;

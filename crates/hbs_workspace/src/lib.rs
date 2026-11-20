@@ -7,6 +7,11 @@
 //! ([`WorkspaceContext`]), the shared selection ([`Navigator`]), the app settings
 //! ([`Settings`]) and the UI state kept between starts ([`UiStateStore`]). File IO runs on the
 //! gpui background executor with `std::fs`; state changes happen on the foreground only.
+//!
+//! Contract 27 row a2 adds the file kinds, the test index and the unsaved entries of a project
+//! snapshot, the settings writes, the id-keeping line move, the line-length limit of opening,
+//! the excerpt of a broken settings file and the second causes of the UI state store
+//! (`hbs_workspace.md` 27.14 onward).
 
 mod change;
 mod context;
@@ -29,28 +34,35 @@ pub mod fixtures;
 
 pub use change::{ChangeCause, ChangeSpan, DocumentChange, EditMerge};
 pub use context::{ContextEvent, ContextSnapshot, Target, WorkspaceContext};
-pub use documents::{DOCUMENT_MAX_BYTES, Documents};
+pub use documents::{DOCUMENT_MAX_BYTES, Documents, LINE_MAX_BYTES};
 pub use errors::{
     CloseError, CreateError, CreateFailure, EditFailure, IoFailure, Leftover, OpenError,
     ReloadError, SaveError, SaveStep,
 };
 pub use folders::{AppFolders, FolderError};
+/// Values of `hbs_files` that this crate's surface carries, passed on so that a view can name
+/// them (a view does not depend on `hbs_files`, `layers.json`): the kind of a project file
+/// (`ProjectSnapshot::kind`), the excerpt of a broken settings file (`BrokenFile::excerpt`)
+/// and the refusal of a range patch (`WriteRefusal::Patch`). Contract 27 row a2.
+pub use hbs_files::{Excerpt, FileKind, PatchError};
 pub use ids::{CreateRequest, DocumentId, OpenRequest};
 pub use navigator::{NavRequest, NavTarget, Navigator, NavigatorEvent, SelectionSnapshot, ViewTag};
 pub use project::{
-    EntryIssue, EntryKind, FileListItem, Project, ProjectEntry, ProjectError, ProjectEvent,
-    ProjectSnapshot, ProjectState, ScanLimits, ScanState, SnapshotError, TestKey,
+    EntryIssue, EntryKind, FileIndex, FileListItem, Project, ProjectEntry, ProjectError,
+    ProjectEvent, ProjectSnapshot, ProjectState, ScanLimits, ScanState, SnapshotError, Tags,
+    TestEntry, TestKey,
 };
 pub use settings::{
     BrokenFile, CONTENT_FONT_DEFAULT, FONT_PX_MAX, FONT_PX_MIN, PathReason, PathUse, SETTING_KEYS,
     SETTINGS_FILE, SETTINGS_MAX_BYTES, SettingFault, SettingKey, SettingState, SettingValue,
-    Settings, SettingsEvent, SettingsFile, SettingsSnapshot, Stored, THEME_MODE_DEFAULT,
-    THEME_MODE_WORDS, ThemeModeSetting, UI_FONT_DEFAULT, UnknownSetting, WriteRefusal,
+    Settings, SettingsError, SettingsEvent, SettingsFile, SettingsSnapshot, Stored,
+    THEME_MODE_DEFAULT, THEME_MODE_WORDS, ThemeModeSetting, UI_FONT_DEFAULT, UnknownSetting,
+    WriteRefusal,
 };
 pub use snapshot::{DocumentEvent, DocumentSnapshot};
 pub use ui_state::{
     RECENT_FOLDERS_MAX, SESSION_TABS_MAX, SessionState, UI_STATE_FILE, UI_STATE_MAX_BYTES,
     UI_STATE_VERSION, UiState, UiStateEvent, UiStateFault, UiStateLoad, UiStateSaveFailure,
-    UiStateStore, UiStateTextError, ui_state_from_text, ui_state_to_text,
+    UiStateStore, UiStateTextError, UiStateWriteFailure, ui_state_from_text, ui_state_to_text,
 };
 pub use version::{DiskVersion, SaveMode};

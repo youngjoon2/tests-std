@@ -1,16 +1,18 @@
 //! Integration tests of contracts 45 and 27: the surface, the fixtures, the services, and the
-//! means the tests share (`hbs_workspace.md` 8 and 27.10).
+//! means the tests share (`hbs_workspace.md` 8, 27.10 and 27.24).
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
 //!
 //! - `support`, `surface`, `fixture`: the means, one test per working function and constant,
 //!   one test per fixture property; `surface/contract27` and `fixture/contract27.rs` for
-//!   contract 27, with the probes of S2-CG plan 9 (checks 2, 6, 9 and 10).
+//!   contract 27 row a, with the probes of S2-CG plan 9 (checks 2, 6, 9 and 10);
+//!   `surface/contract27a2` and `fixture/contract27a2.rs` for row a2.
 //! - `documents`: the documents service of contract 45 (package S1-G3).
-//! - `documents2`, `project`, `settings`, `ui_state`, `navigate`: part 1 of contract 27
-//!   (package S2-G3). Until then they hold the tests that see the stage stubs (S2-CG
-//!   decisions 9).
+//! - `documents2`, `project`, `settings`, `ui_state`, `navigate`: part 1 of contract 27, the
+//!   behaviour package S2-G3 wrote.
+//! - `index`, `settings_write`, `lines`: part 1b of contract 27 (package S2-G3b). Until
+//!   then they hold the tests that see the stage stubs of row a2 (S2-CG decisions 9).
 //!
 //! A wave package writes only the part modules of its contract.
 
@@ -26,11 +28,17 @@ mod documents2;
 #[cfg(feature = "fixtures")]
 mod fixture;
 #[cfg(feature = "fixtures")]
+mod index;
+#[cfg(feature = "fixtures")]
+mod lines;
+#[cfg(feature = "fixtures")]
 mod navigate;
 #[cfg(feature = "fixtures")]
 mod project;
 #[cfg(feature = "fixtures")]
 mod settings;
+#[cfg(feature = "fixtures")]
+mod settings_write;
 #[cfg(feature = "fixtures")]
 mod support;
 #[cfg(feature = "fixtures")]
