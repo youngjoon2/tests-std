@@ -135,3 +135,28 @@ One addition to contract 13 ordered by the G-lane plan (`packages\S1-CG\decision
 - 79: the six differences are accepted: `CliError::Output { detail, code }` (the code is the fold's), `NotUnicode` in `run` as well as in `parse_args`, one reason table for the fault lines (with the new `transport` text), an `device.open` answer of the wrong shape recorded as `not_understood` under `open_failed`, `value_out_to_wire` returning `Result` (its `Err` is the error reply `rejected`), and the B-F6 gap: until S1-14 no test matches the read replies of the transcripts against the `supply_v1()` declarations. S1-14 closes it (`hbs_sim.md` 26).
 - 80, 81, 82: go into the briefs of S1-14, S1-12 and S1-15.
 - 83: noted. The names of request 64 plus `rule` (request 76) and the four envelope names `jsonrpc method params result` go into `tools/policy/wire-keys.txt` after the merge.
+
+## 12. Answers to the requests of wave 3 (S1-8, S1-9, S1-10, S1-12; 2026-11-20)
+
+S1-8 (`hbs_plan`)
+- 1: the readings (decisions 3, 4, 7 to 11, 13, 15 and the first three "계약과 다른 점") are accepted.
+- 2: in stage 1 the plan does not read a DUT role's `needs`; a verb of a missing group already fails as `unresolved`. Contract 25 (stage 2) decides the check and its range. Gap recorded on the board.
+- 3: an ordered comparison or a range on a word field is not refused statically in stage 1; the engine treats it as incomparable at run time, which is visible. A static kind is for contract 25.
+- 4: the secondary `role-unknown` after a dotted type name stays.
+- 5: noted (one `cargo fmt` without the token script; nothing was built).
+
+S1-9 (`hbs_record`)
+- 1: decision 3 is accepted: rules 2 to 4 each give a candidate and the heaviest wins, ties to the earlier line (design 6.7, a parent is its heaviest child).
+- 2: decisions 1 and 2 are accepted.
+- 3: the stale skeleton sentences of `hbs_record.md` go to the lead's document package.
+
+S1-10 (`hbs_sim`)
+- 1: conditions are evaluated without short circuit. Accepted.
+- 2: the settling loop at one instant needs a code-constant bound (AGENTS 11): a rule that changes a quantity every step never repeats a state. Exceeding the bound answers `Unsettled { at }` (the rules did not settle at that time); no new variant. Follow-up package S1-10b does it.
+- 3: the stale skeleton text of `hbs_sim.md` goes to the lead's document package.
+- 4: `Unsettled { at: 0 }` for the later-contract forms is accepted (they cannot be built in stage 1).
+
+S1-12 (`hbs_wire`)
+- 1: the seeded generator with 256 cases per body and line kind stands as the property test of this crate for stage 1; no `proptest` dependency is added.
+- 2: decisions 1 to 12 are accepted, including 5 (`identity` as a JSON object), 6 (what writing refuses) and 7 (an excluded member is `WrongType`). For 6: a peer reply whose `detail.text` is empty is a reply the host does not understand (`not_understood` with the raw reply); the host never writes a line `encode_line` refuses. This goes into S1-15's brief.
+- Review F1 (mask functions answer `DuplicateKey`), F2 (no case with an unknown origin or clock for `value_from_wire`) and contract problem 6 (non-canonical decimal spellings in record lines) are minor and go to follow-up package S1-12b. F3 is settled (the report is saved). Contract problems 2 (`MAX_DEPTH = 128`, answered `NotObject`), 3 (the wider `Unencodable` list), 4 (`RawJson` is written as received) and 5 (unknown spellings of record labels are `WrongType`) are accepted; the lead's document package writes them into `hbs_wire.md` and `hbs_record.md` 4.3. Problem 7 (the stale comment in `hbs_simhost` tests) goes to S1-14.
