@@ -21,3 +21,8 @@ OD-1 (a), OD-3 (closed: `hbs_plan::complete`), OD-4 (a), OD-5 (a), OD-6 (a), OD-
 ## 4. Owner
 
 Nothing blocks. The trust wording (OD-39 with N OD-4) is recorded by ADR 0028 and the owner is informed. The Hangul font stays the owner's after screen checklist 1 (licence). The owner starts the app; agents do not.
+
+## 5. Inputs from the stage-1 stage-wide review fixes (S1-G5)
+
+- The first stage-2 package that changes `hbs_ui` (contract package S2-CGa) gives `reason =` to the remaining `allow(clippy::unwrap_used)` of `examples/gallery/{main,modal,picker,table,tabs,tree}.rs` and the source head line (and `NOTICE.md` rows) to `tests/{picker,table,tree,modal,tabs,surface}`.
+- Contract 28 decides what `EditorFrame` records while the viewport is zero (today it keeps the last painted frame; 46.12 says "rows painted in that frame").
