@@ -1,0 +1,53 @@
+uses supply main
+uses relay ign
+uses console uart
+uses can bus
+
+setup                                   # 파일 범위: 세 테스트 앞에 한 번 전원을 넣는다
+  main.set voltage=$dut.rail.vbat.nominal limit=2A
+  main.on
+
+teardown
+  main.off
+
+test Boot windows
+  about 점화를 넣고 두 창으로 배너, 전류, 버스를 본다. 점화는 엔진이 놓는다
+  tags suite
+  let idle = main.current
+  ign.close
+    within 3 s
+      expect uart.line contains "BOOT OK"
+      let banner = uart.line
+    within 200 ms .. 1 s full
+      expect main.current in 0.1 A .. 0.5 A for 200 ms
+      never bus.frame id=0x7FF
+  wait until main.current > 0.1 A timeout 2 s
+  within 500 ms                         # 블록 자리: 위 줄이 끝난 순간부터 센다
+    always main.voltage in 11 V .. 13 V
+  expect main.current > $idle
+  repeat 3
+    uart.send_line text="status"
+    expect uart.state == open
+
+test Ignition glitch
+  about 점화를 다시 넣어도 다시 부팅하지 않아야 한다. 모델은 다시 부팅하므로 감시가 위반을 본다
+  tags suite
+  on fail continue
+  watch never uart.line contains "BOOT OK"
+
+  step Current that never comes
+    wait until main.current > 1 A timeout 500 ms
+
+  step Glitch
+    ign.close
+    wait 1 s
+    expect main.current < 0.1 A
+
+  teardown
+    ign.open
+
+test Second profile only
+  about ecu_b에만 해당하므로 ecu_a의 실행에서는 건너뛴다
+  tags suite
+  duts ecu_b
+  expect main.voltage in 23 V .. 25 V

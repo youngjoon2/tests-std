@@ -16,6 +16,8 @@ use hbs_files::{
 use hbs_schema::fixtures::{digest as fake, type_name};
 use hbs_schema::{Digest, TypeName};
 
+use crate::support::{DigestBlock, digest_blocks};
+
 fn expected(text: &str) -> Digest {
     Digest::new(text).unwrap_or_else(|| panic!("`{text}` is not a digest"))
 }
@@ -144,39 +146,9 @@ fn a_stage_one_input_gives_the_stage_one_digest() {
     );
 }
 
-/// One block of `registry.txt`: the digest, the label and the text that was hashed.
-struct Block {
-    digest: Digest,
-    label: String,
-    text: String,
-}
-
-/// Reads `registry.txt` (`hbs_files.md` 29.4): after the first line, a line `sha256:<hex>  <label>`
-/// starts a block; each following line that starts with two spaces is one line of the hashed
-/// text, without the two spaces and with a line feed.
-fn blocks() -> Vec<Block> {
-    let mut lines = TEXT_DIGESTS_REGISTRY.lines();
-    assert_eq!(lines.next(), Some("hbs-digests 1"));
-    let mut blocks: Vec<Block> = Vec::new();
-    for line in lines {
-        if let Some(hashed) = line.strip_prefix("  ") {
-            let Some(block) = blocks.last_mut() else {
-                panic!("a hashed line before any digest: `{line}`");
-            };
-            block.text.push_str(hashed);
-            block.text.push('\n');
-            continue;
-        }
-        let Some((value, label)) = line.split_once("  ") else {
-            panic!("no two spaces in `{line}`");
-        };
-        blocks.push(Block {
-            digest: expected(value),
-            label: label.to_owned(),
-            text: String::new(),
-        });
-    }
-    blocks
+/// The blocks of `registry.txt` (`hbs_files.md` 29.4).
+fn blocks() -> Vec<DigestBlock> {
+    digest_blocks(TEXT_DIGESTS_REGISTRY)
 }
 
 #[test]
@@ -206,7 +178,7 @@ fn registry_txt_is_lf_text_whose_every_value_is_the_digest_of_its_text() {
     }
 }
 
-fn block(label: &str) -> Block {
+fn block(label: &str) -> DigestBlock {
     blocks()
         .into_iter()
         .find(|block| block.label == label)

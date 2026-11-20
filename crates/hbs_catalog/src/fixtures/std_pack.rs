@@ -859,7 +859,7 @@ pub fn std_raw_v1() -> DeviceType {
     }
 }
 
-fn known(fixture: &str, text: &str) -> Digest {
+pub(super) fn known(fixture: &str, text: &str) -> Digest {
     match Digest::new(text) {
         Some(digest) => digest,
         None => panic!("{fixture}: `{text}` is not a digest"),
@@ -872,7 +872,7 @@ fn names(texts: &[&str]) -> Vec<Name> {
 
 /// `<text>` as a condition on the bare name `left` compared for equality with the word
 /// `value`, with ranges into `text`.
-fn is(text: &str, left: &str, value: &str) -> Condition {
+pub(super) fn is(text: &str, left: &str, value: &str) -> Condition {
     condition(text, &[left], compare(CompareOp::Eq, word(value)))
 }
 
@@ -888,7 +888,12 @@ fn position(position_word: &str, reach: Option<(&str, &str, &str)>) -> SafePosit
 }
 
 /// A verb of one effect class, in a group or not, with every other key not declared.
-fn verb(group: Option<&str>, verb_name: &str, effect: EffectClass, params: Vec<Param>) -> Verb {
+pub(super) fn verb(
+    group: Option<&str>,
+    verb_name: &str,
+    effect: EffectClass,
+    params: Vec<Param>,
+) -> Verb {
     Verb {
         name: name(verb_name),
         group: group.map(name),
@@ -921,7 +926,7 @@ fn param(param_name: &str, value_type: ValueType) -> Param {
 }
 
 /// A required quantity parameter held against a limit kind.
-fn limited(param_name: &str, dimension: Dimension, limit: &str) -> Param {
+pub(super) fn limited(param_name: &str, dimension: Dimension, limit: &str) -> Param {
     Param {
         limit: Some(name(limit)),
         ..param(param_name, ValueType::Quantity(dimension))
@@ -941,12 +946,12 @@ fn quantity(dimension: Dimension) -> ValueType {
     ValueType::Quantity(dimension)
 }
 
-fn words(texts: &[&str]) -> ValueType {
+pub(super) fn words(texts: &[&str]) -> ValueType {
     ValueType::Enum(names(texts))
 }
 
 /// A level reading sampled every 100 ms.
-fn level(
+pub(super) fn level(
     group: Option<&str>,
     reading_name: &str,
     origin: Origin,
@@ -968,7 +973,7 @@ fn level(
 }
 
 /// An event reading of the origin `measured`.
-fn event(group: Option<&str>, reading_name: &str, fields: Vec<ReadingField>) -> Reading {
+pub(super) fn event(group: Option<&str>, reading_name: &str, fields: Vec<ReadingField>) -> Reading {
     Reading {
         class: ReadingClass::Event,
         poll_period: None,
@@ -1001,7 +1006,7 @@ fn word_field(field_name: &str, values: &[&str], not_known: &[&str]) -> ReadingF
 }
 
 /// A field of a type that is neither a quantity nor an enumeration (`type = "<word>"`).
-fn typed_field(field_name: &str, value_type: ValueType) -> ReadingField {
+pub(super) fn typed_field(field_name: &str, value_type: ValueType) -> ReadingField {
     ReadingField {
         name: name(field_name),
         value_type,
@@ -1022,30 +1027,30 @@ fn stream(group: Option<&str>, stream_name: &str, records: Option<&str>) -> Stre
     }
 }
 
-fn var(var_name: &str, initial: Value) -> TwinVar {
+pub(super) fn var(var_name: &str, initial: Value) -> TwinVar {
     TwinVar {
         name: name(var_name),
         initial,
     }
 }
 
-fn word_value(text: &str) -> Value {
+pub(super) fn word_value(text: &str) -> Value {
     Value::Word(name(text))
 }
 
-fn literal_word(text: &str) -> TwinExpr {
+pub(super) fn literal_word(text: &str) -> TwinExpr {
     TwinExpr::Literal(word_value(text))
 }
 
-fn from_param(param_name: &str) -> TwinExpr {
+pub(super) fn from_param(param_name: &str) -> TwinExpr {
     TwinExpr::Param(name(param_name))
 }
 
-fn from_var(var_name: &str) -> TwinExpr {
+pub(super) fn from_var(var_name: &str) -> TwinExpr {
     TwinExpr::Var(name(var_name))
 }
 
-fn assignments(pairs: Vec<(&str, TwinExpr)>) -> Vec<(Name, TwinExpr)> {
+pub(super) fn assignments(pairs: Vec<(&str, TwinExpr)>) -> Vec<(Name, TwinExpr)> {
     pairs
         .into_iter()
         .map(|(target, expr)| (name(target), expr))
@@ -1053,7 +1058,7 @@ fn assignments(pairs: Vec<(&str, TwinExpr)>) -> Vec<(Name, TwinExpr)> {
 }
 
 /// A twin verb entry with its `set` only.
-fn twin_verb(verb_name: &str, set: Vec<(&str, TwinExpr)>) -> TwinVerb {
+pub(super) fn twin_verb(verb_name: &str, set: Vec<(&str, TwinExpr)>) -> TwinVerb {
     TwinVerb {
         verb: name(verb_name),
         set: assignments(set),
@@ -1064,7 +1069,7 @@ fn twin_verb(verb_name: &str, set: Vec<(&str, TwinExpr)>) -> TwinVerb {
 }
 
 /// A twin reading entry without `when`.
-fn twin_reading(reading_name: &str, values: Vec<(&str, TwinExpr)>) -> TwinReading {
+pub(super) fn twin_reading(reading_name: &str, values: Vec<(&str, TwinExpr)>) -> TwinReading {
     TwinReading {
         reading: name(reading_name),
         when: Vec::new(),

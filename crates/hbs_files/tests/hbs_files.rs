@@ -5,10 +5,14 @@
 //! digests and the place of the staged std pack's files, and the digest of the example's
 //! simulation model. Contract 26: the registry content digest, the stage-2 lines of the run
 //! input digest, the blocks of `fixtures/s2/digests/registry.txt`, and the loader's stub.
+//! Contract 30: the files of the demo project, their digests, its pack and registry digests,
+//! and its project root; and the digests of the scenario texts of contract 29.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
 
+#[cfg(feature = "fixtures")]
+mod demo_files;
 mod digests;
 #[cfg(feature = "fixtures")]
 mod example_files;

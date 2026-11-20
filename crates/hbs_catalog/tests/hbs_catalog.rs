@@ -7,7 +7,8 @@
 //! surface, the lookups of the safe state, the effect and the stream, the staged std pack's
 //! files against their fixtures, and the rules the std types satisfy. Contract 26: the member
 //! commands, the registry of packs and its lookups, the search table, and the hand-made
-//! registry values and parts.
+//! registry values and parts. Contract 30: the demo pack's type file, its digest file, its
+//! group command and the registry of the demo project.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -25,6 +26,8 @@ mod cases;
 mod commands;
 #[cfg(feature = "fixtures")]
 mod decode;
+#[cfg(feature = "fixtures")]
+mod demo_pack;
 #[cfg(feature = "fixtures")]
 mod device_type;
 #[cfg(feature = "fixtures")]

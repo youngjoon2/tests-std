@@ -4,7 +4,8 @@
 //! the decode kinds and the listed traits; the builders of the stage-2 contracts; and contract
 //! 23: the files of the example project and their fixtures, `$dut` values and named limits,
 //! versions, wire lists, and the stage stubs; and contract 24: the simulation model of the
-//! example project and its fixture.
+//! example project and its fixture; and contract 30: the files of the demo project this crate
+//! decodes and their fixtures.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -18,6 +19,8 @@ compile_error!(
 mod builders;
 #[cfg(feature = "fixtures")]
 mod decoded;
+#[cfg(feature = "fixtures")]
+mod demo_project;
 #[cfg(feature = "fixtures")]
 mod dut_values;
 #[cfg(feature = "fixtures")]

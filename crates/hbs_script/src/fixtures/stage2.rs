@@ -393,7 +393,7 @@ pub fn digest_power() -> Digest {
     )
 }
 
-fn digest(fixture: &str, text: &str) -> Digest {
+pub(super) fn digest(fixture: &str, text: &str) -> Digest {
     match Digest::new(text) {
         Some(digest) => digest,
         None => panic!("hbs_script::fixtures::{fixture}: `{text}` is not a digest"),
@@ -410,7 +410,7 @@ fn name(fixture: &str, text: &str) -> Name {
 // Scripts of the five files: what `parse` must give once it reads the whole grammar.
 
 /// `ROLE.set voltage=$dut.rail.vbat.nominal limit=2A`, as S1 to S3 and design 14 write it.
-fn set_from_rail(b: &ScriptBuilder, line: usize, role: &str) -> Node {
+pub(super) fn set_from_rail(b: &ScriptBuilder, line: usize, role: &str) -> Node {
     b.action(
         line,
         role,
@@ -427,7 +427,7 @@ fn set_from_rail(b: &ScriptBuilder, line: usize, role: &str) -> Node {
 }
 
 /// `ROLE.VERB` without arguments and without lines under it.
-fn plain(b: &ScriptBuilder, line: usize, role: &str, verb: &str) -> Node {
+pub(super) fn plain(b: &ScriptBuilder, line: usize, role: &str, verb: &str) -> Node {
     b.action(line, role, verb, Vec::new(), Vec::new())
 }
 

@@ -1,0 +1,12 @@
+id = "demo"
+version = "0.1.0"
+host_api = "^1"
+license = "MIT"
+files = ["pack.toml", "types/fan.type.toml", "commands/fan.hbt"]
+
+[[type]]
+file = "types/fan.type.toml"
+
+[[command]]
+id = "demo.spin_up@1"
+file = "commands/fan.hbt"

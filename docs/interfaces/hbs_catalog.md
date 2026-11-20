@@ -936,6 +936,7 @@ impl DeviceType {
 | `std_supply_v1()`, `std_relay_v1()`, `std_debugger_v1()`, `std_console_v1()`, `std_can_v1()`, `std_raw_v1()` | 그 파일을 S2-N6 뒤의 `decode_type`이 `UnitTable::product()`로 낼 타입. 17.2절의 내용이다. 조건은 `hbs_script::fixtures::condition`으로 지었고(`current > $ocp`는 `reference`), 범위는 조건 글 안의 위치다. 레벨의 `poll_period`는 모두 100 ms다 |
 
 - 2단계 std 레지스트리 fixture는 이 행에 없다. 행 f(계약 26)가 `std_registry()`, `std_snapshot()`으로 더했다(23.10절). `registry_std()`는 1단계 그대로 `supply_v1()` 하나다.
+- 데모 팩의 타입 `demo_fan_v1()`과 그 파일의 글, 다이제스트는 계약 30(행 g)의 fixture이고 [`demo-pack.md`](demo-pack.md) 7절에 있다. 그 값을 지을 때 이 절의 도움 함수(동작, 읽기, 쌍둥이 항목을 짓는 것)를 같이 쓴다.
 
 ### 19.3 계약 행의 시험
 
@@ -944,6 +945,7 @@ impl DeviceType {
 - `tests/safe_lookup`: 16.2절의 두 표와 `stream`. `tests/s2_surface`: 새 타입의 파생 trait과 새 함수의 시그니처. `tests/kind`: 종류 32개의 철자와 층. `tests/builders`: 빌더가 새 멤버를 "선언 없음"으로 채운다.
 - 파일 바이트의 SHA-256은 `hbs_files`의 시험이다(`tests/std_pack_files`: `std.txt`의 값, `parse_toml`이 읽는다, `product_place()` 아래 `std`에 같은 바이트가 있다).
 - 18절의 적응: `hbs_plan/tests/safe_forms`, `hbs_engine/tests/fitting`의 새 시험 하나, `hbs_sim/tests/twin_forms`.
+- 행 g(계약 30): `tests/std_types`의 규칙 검사(16.1, 16.3, 16.9, 16.10절)가 std 타입 여섯과 함께 데모 타입 `demo_fan_v1()`에도 돈다. `tests/std_files`의 표 구조 검사는 함수 하나(`check_type_file`)가 되어 데모 팩의 타입 파일에도 쓰이고, 그때 `title`, `help`, `[unit.<기호>]`도 파일과 견준다(std 파일에는 없다). 데모 팩의 나머지 시험은 `tests/demo_pack`이다([`demo-pack.md`](demo-pack.md) 8절).
 
 ## 20. 구현 꾸러미가 닫을 것 (S2-N6)
 
@@ -1263,6 +1265,7 @@ impl Registry {
 | `TEXT_ALPHA_FAN`, `TEXT_BETA_PUMP`, `tree_alpha_fan()`, `tree_beta_pump()`, `alpha_fan_v1()`, `beta_pump_v1()` | 손으로 쓴 작은 타입 파일 둘(저장소의 파일이 아니다), 그 트리(`TreeBuilder`), 복호한 타입. 팩 차원 `alpha.speed`와 기준 단위 `rpm`, `beta.rate`와 `bpm`, 그 차원의 인자를 받는 동작, 그 단위의 레벨 |
 | `parts_two_dimensions()`, `registry_two_dimensions()` | 프로젝트 자리의 팩 `alpha`와 `beta`(1.0.0, `NotEnabled`, 가짜 다이제스트), 타입 파일 하나씩(계획 계약 26: 파일 없는 손 조각). 기대 레지스트리: 두 팩, 두 타입, 제품 단위에 `rpm`, `bpm`을 붙인 표, 문제 없음 |
 | `TEXT_ALPHA_FAN_RPM`, `TEXT_BETA_PUMP_RPM`, `tree_alpha_fan_rpm()`, `tree_beta_pump_rpm()`, `parts_unit_conflict()`, `registry_unit_conflict()` | 두 팩이 같은 기호 `rpm`을 각자의 차원으로 선언한다. 기대 레지스트리: 타입 없음, 제품 단위, 문제 셋: `Unit(SymbolTaken { rpm, [alpha, beta] })`, 팩마다 `Findings`(그 읽기의 `unit` 값 `"rpm"`에 `unit-unknown` 하나) |
+| `demo_pack_entry()`, `registry_demo()`, `demo_snapshot()`, `demo_spin_up()`, `units_demo()`, `digest_demo_pack()`, `digest_demo_registry()` | 계약 30(행 g)의 데모 프로젝트의 레지스트리: std 팩과 프로젝트 자리의 `demo`, 고정 `demo.fan = 1`, 그룹 명령 `demo.spin_up@1`. [`demo-pack.md`](demo-pack.md) 7절 |
 
 - 조립한 레지스트리의 멤버 명령은 레지스트리가 타입에서 만든다(`member_commands`). fixture의 값이 아니라 파생 자료다. 그 규칙은 23.5절의 표가 시험한다.
 - fixture가 부르는 크레이트 안쪽의 것: 12.2절의 `Registry::assemble`과, 계약 26이 더한 `Registry::assemble_with`(`pub(crate)`, 기능 `fixtures`일 때만. 타입, 단위 표, 팩, 고정, 그룹 명령, 문제를 확인 없이 그대로 담는다).

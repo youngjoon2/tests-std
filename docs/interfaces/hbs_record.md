@@ -1,6 +1,6 @@
 # 접점 19: 기록 핵심과 머리의 가릴 필드 (`hbs_record`), 계약 29c가 넓힘
 
-계약 19의 설명 문서 가운데 순수 부분(`hbs_record`)이다. 2단계의 계약 29c(묶음 B의 기록 부분 B, 꾸러미 S2-C2 행 d3)가 타입, 철자, 머리의 팩 목록과 단위 선언으로 넓혔다(15절). 실행 폴더와 기록 파일의 몫(`hbs_run_store`)은 같은 계약의 저장 부분이고 `hbs_run_store.md`가 적는다. 줄을 바이트로 쓰고 읽는 것은 `hbs_wire`(계약 18)다. 코드와 fixture는 `crates/hbs_record/`에, 기준 기록은 `fixtures/s1/runs/`에, 다이제스트는 `fixtures/s1/digests/runs.txt`에 있다.
+계약 19의 설명 문서 가운데 순수 부분(`hbs_record`)이다. 2단계의 계약 29c(묶음 B의 기록 부분 B, 꾸러미 S2-C2 행 d3)가 타입, 철자, 머리의 팩 목록과 단위 선언으로 넓혔다(15절). 2단계의 기준 기록이 입력으로 쓰는 계약 29의 시나리오 글은 16절이다(행 g). 실행 폴더와 기록 파일의 몫(`hbs_run_store`)은 같은 계약의 저장 부분이고 `hbs_run_store.md`가 적는다. 줄을 바이트로 쓰고 읽는 것은 `hbs_wire`(계약 18)다. 코드와 fixture는 `crates/hbs_record/`에, 기준 기록은 `fixtures/s1/runs/`에, 다이제스트는 `fixtures/s1/digests/runs.txt`에 있다.
 
 - 크레이트: `hbs_record`. 순수 계층의 다섯째 층이다. `hbs_text`, `hbs_schema`에 의존한다. fixture에서만, 기능 `fixtures`가 켜는 선택 의존으로 `hbs_script`, `hbs_catalog`, `hbs_bench`를 쓴다(머리가 인용하는 다이제스트가 그 크레이트의 fixture에 있다). 시험에서만 `proptest`를 쓴다. `hbs_plan`에는 의존하지 않는다: 단계 참조는 `hbs_schema`의 이름이므로 기록은 계획기 없이 읽고 접힌다.
 - 하는 일: 엔진과 호스트가 내는 기록 줄의 타입 있는 모델, 기록을 판정과 종료 코드로 접는 fold, 종료 코드.
@@ -569,3 +569,76 @@ S1-9와 이웃 계약(18, 21)이 이 문서만 읽고 구현하므로 계약 단
 - **진짜인 것.** 철자 표와 `StreamRef`의 글. 경로 마디의 쓰기와 읽기(4.1절). 넓힌 라벨의 쓰기와 읽기(`hbs_wire`가 이 크레이트의 표로 쓴다). 6.4절의 골격(자리를 보기 전의 거절).
 - **이 단계에 없는 것.** 6.4절의 줄의 fold(`NotInThisStage`). 새 줄과 멤버의 바이트(`hbs_wire`는 쓰기를 거절한다). `as`가 붙은 값. 첨부 파일.
 - **판.** `RECORD_VERSION`, `PROTOCOL`, 기준 파일의 판 줄은 오르지 않는다(OD-9, ADR 0028 E). 1단계 기록의 바이트는 모두 그대로다.
+
+## 16. 계약 29의 시나리오 글 (S2-C2 행 g)
+
+계획 1.2절과 1.3절이 계약 29에 준 테스트 파일 넷이다. 계약 29의 저자가 부록 C 2절의 뜻에서 썼다(계획 7.1절 행 g). 이 파일들이 기준 기록(`fixtures/s2/runs/<id>.run.jsonl`)과 대화록의 입력이다. 기록과 대화록은 꾸러미 S2-C3의 행 j1, j2가 손으로 쓴다. 행 j1은 기록을 쓰기 전에 이 글을 고칠 수 있고, 그때 같은 커밋에서 스크립트 fixture, 계획 fixture, `.plan` 글, 다이제스트 줄을 다시 낸다(계획 7.1절). 데모 프로젝트의 시나리오 `demo_fan`, `demo_fan_limit`는 계약 30의 것이다([`demo-pack.md`](demo-pack.md) 3.7절).
+
+### 16.1 파일
+
+모두 `fixtures/s2/example/tests/` 아래다(예제 프로젝트, 프로필 `ecu_a`). LF, BOM 없음, 탭 없음, 끝 줄바꿈 하나, 들여쓰기는 두 칸 단위, 표준 표기(`hbs_script.md` 25절)다. `about` 줄과 줄 끝 주석은 한국어다. 바이트와 줄은 `wc -lc`로, 다이제스트는 `sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 셌고 같았다.
+
+| 파일 | 시나리오 | 바이트 | 줄 | sha256 |
+|---|---|---|---|---|
+| `suite.hbt` | `suite` | 1487 | 53 | `c5df6e40b9c880d5b10bc9723c612221bae45086bdbd5caf806008a3f2b1f5c2` |
+| `stream_faults.hbt` | `stream_faults` | 1086 | 44 | `3a52b1fd6b566c4946ebaf78ae39bb71510b0449432113582e46b0bc2572bf44` |
+| `pair_a.hbt` | `pair`(첫 파일) | 250 | 13 | `9367dc8abe6ea0f6f021ce346a5cb85bf368bbb4811553ffe17a64ba92d6c334` |
+| `pair_b.hbt` | `pair`(둘째 파일) | 448 | 18 | `c44ac829d242aaa060c48a655cfb0272a7b53fff669ad19caef47164e30dae0b` |
+
+- 다이제스트 파일 `fixtures/s2/digests/scenarios.txt`: 첫 줄 `hbs-digests 1`, 그다음 위 표의 차례로 네 줄 `sha256:<16진수>  <저장소에서의 경로>`(`tests.txt`의 꼴).
+- fixture(`hbs_script::fixtures`): `TEXT_SUITE`, `TEXT_STREAM_FAULTS`, `TEXT_PAIR_A`, `TEXT_PAIR_B`, `TEXT_DIGESTS_SCENARIOS`, 그리고 파일마다 `document_<id>()`, `script_<id>()`(문법 전체를 읽는 `parse`가 낼 스크립트, 손으로 지었다), `digest_<id>()`.
+- 시험: `hbs_script/tests/s2_scenarios`(바이트, 다이제스트 파일, 스크립트가 모든 노드 줄을 범위와 함께 든다, 파일마다 시나리오가 요구하는 꼴을 든다), `hbs_files/tests/fixture_files`(SHA-256이 `scenarios.txt`와 fixture의 값이다). 행 g는 저장소 밖에서 병합된 main의 `parse`(S2-N4a)가 네 파일에서 이 스크립트를 진단 없이 내는 것과, main의 `hbs fmt --check`가 네 파일을 표준 표기로 보는 것을 확인했다(꾸러미 S2-C2 보고).
+
+### 16.2 `suite`: 실제 시뮬레이터, `ecu_a`
+
+계획 1.3절이 요구하는 꼴: 파일 준비와 정리, 테스트 셋, 위반이 있는 `watch never`, 창 안과 밖의 `let`, `never`, `within D .. T`, `full`, 한 동작 아래의 창 둘, 블록 자리의 창, 맞는 `wait until`과 시간이 다 된 `wait until`, `on fail continue`, `repeat`, `duts`로 건너뛰는 테스트, 엔진이 놓는 보유. 기대하는 경과(모델 `ecu_a.sim.toml`의 규칙 `M2`: `main`이 9 V 이상으로 켜졌고 `ign`이 닫혔고 디버거가 붙지 않았으면 300 ms 뒤에 배너 `BOOT OK`와 250 mA):
+
+| 자리 | 줄 | 기대 |
+|---|---|---|
+| 파일 준비 | `main.set …`, `main.on` | `main`의 보유 `output`을 파일 범위가 잡는다. 이때 모델 `M7`, `M8`의 프레임은 구독이 없어 전해지지 않는다(B5) |
+| `Boot windows` | `let idle = main.current` | 창 밖의 `let`: 한 번 읽어 0 A(`ign`이 열려 있다) |
+| | `ign.close`와 창 둘 | 보내기 전에 `uart.line`과 `bus.frame`을 구독하고 장벽을 친다(E1). `ign`의 보유 `contact`를 이 테스트가 잡는다 |
+| | `within 3 s`: `expect uart.line contains "BOOT OK"`, `let banner = uart.line` | 300 ms의 배너로 통과. `let`은 그 항목의 값(판정 줄 없음, X2) |
+| | `within 200 ms .. 1 s full`: `expect main.current in 0.1 A .. 0.5 A for 200 ms`, `never bus.frame id=0x7FF` | 판정 구간 [d + 200 ms, d + 1 s]. 250 mA가 300 ms부터 이어지므로 `for 200 ms`는 통과(L2). `full`이라 창은 d + 1 s까지 열리고, 프레임이 없으므로 `never`는 창 끝에서 통과(E7) |
+| | `wait until main.current > 0.1 A timeout 2 s` | 첫 표본에서 맞음(`wait` 줄의 `until`) |
+| | 블록 자리 `within 500 ms`: `always main.voltage in 11 V .. 13 V` | 위 줄이 끝난 순간부터. 12 V이므로 창 끝에서 통과 |
+| | `expect main.current > $idle` | 250 mA > 0 A, 통과(X3) |
+| | `repeat 3`: `uart.send_line text="status"`, `expect uart.state == open` | 회차마다 통과(`enter`의 `iter`) |
+| | (정리 없음) | 남은 보유 `contact`를 엔진이 역할의 안전 동작 `ign.open`으로 놓는다(H2, `action`의 `release`). 테스트는 통과이고 `engine_released`다 |
+| `Ignition glitch` | `on fail continue`, `watch never uart.line contains "BOOT OK"` | 감시는 준비 뒤에 무장한다(T1) |
+| | step `Current that never comes`: `wait until main.current > 1 A timeout 500 ms` | 0 A이므로 시간이 다 되어 실패(`mode` `wait_until`, X4). `on fail continue`라 다음 step으로 간다 |
+| | step `Glitch`: `ign.close`, `wait 1 s`, `expect main.current < 0.1 A` | 300 ms의 배너가 감시를 어긴다: 실패, 본문이 멈추고(`stopped_on_watch`) `expect`는 미평가(앞의 실패)(T2) |
+| | 정리 `ign.open` | 돈다. 보유를 놓는다 |
+| `Second profile only` | `duts ecu_b`, `expect main.voltage in 23 V .. 25 V` | `ecu_a`의 실행에서 건너뜀(해당 없음): `enter`와 `leave`(`skipped`, `not_applicable`)만(S4) |
+| 파일 정리 | `main.off` | 파일 범위의 보유를 놓는다 |
+
+테스트의 판정은 통과, 실패, 건너뜀이고 기대하는 종료 코드는 1이다.
+
+### 16.3 `stream_faults`: 재생 상대를 `hbs-sim.exe` 자리에, `ecu_a`
+
+테스트 하나, `on fail continue`, 부록 C 1절의 잘못 하나에 step 하나(동작 하나와 그 아래 창 하나). 어느 메시지가 어느 잘못을 내는지는 대화록(재생 상대의 각본, 행 j2)이 정한다. 아래는 각 step이 마련된 잘못이다.
+
+| step | 동작과 창 | 마련된 잘못과 기대 |
+|---|---|---|
+| `Item before the barrier` | `ign.close`, `within 1 s`: `expect uart.line contains "BOOT OK"` | 장벽의 비우기로 맞는 항목이 장벽 앞에 온다(B13). 증거가 아니므로 실패 |
+| `Gap in the sequence` | `uart.send_line text="status"`, `within 1 s`: `expect uart.line contains "OK"` | `seq`의 빈틈(B12): 관측 공백 |
+| `Foreign clock and items not understood` | `bus.send id=0x100 data=hex"01"`, `within 1 s`: `expect bus.frame id=0x123` | 실행이 쓰지 않는 시계의 `through_ns`(B16), 모르는 멤버, 모르는 출처, 맞지 않는 값의 항목(`raw`) |
+| `Subscribe refused` | `main.set …`, `within 0 s .. 500 ms`: `never main.trip` | `device.subscribe`가 오류로 답한다: 그 관찰자는 곧 판정 불가, 동작은 그래도 보낸다(E2) |
+| `Mark refused` | `uart.send_line text="again"`, `within 1 s`: `expect uart.line contains "AGAIN"` | `device.mark`가 오류로 답한다(E2) |
+| `Window end without a watermark` | `uart.send_line text="quiet"`, `within 0 s .. 500 ms`: `never …`, `expect …` | 창 끝에 워터마크가 없다: 둘 다 판정 불가(E6, E7) |
+| `Event without credit` | `ign.open`, `within 1 s`: `expect uart.line contains "BYE"` | credit 없는 `device.event`: 포트를 잃는다(`credit_exceeded`, B9). 마지막 step이다 |
+
+- `log` 알림은 어느 자리에서든 하나 이상(stderr 한 줄, 계획 4절 계약 29의 29f).
+- 시뮬레이션 실행에서는 `sim.advance`의 답이 모든 구독의 워터마크다(B16 (c)). 그래서 여섯째 step의 잘못을 대화록이 어떻게 내는지는 행 j2가 정하고, 낼 수 없으면 행 j1이 그 step을 고친다.
+
+### 16.4 `pair`: 실제 시뮬레이터, `ecu_a`, `--tag pair`, 파일 둘
+
+`hbs run pair_a.hbt pair_b.hbt --dut ecu_a --simulated --tag pair`. 파일 범위는 인자 차례로 돌고, 장비 열기와 끝 안전화는 실행에 한 번이다(OD-66).
+
+| 파일 | 자리 | 기대 |
+|---|---|---|
+| `pair_a.hbt` | 파일 준비 `main.set …`, `main.on`, 테스트 `Supply on`(`tags pair`): `expect main.voltage in 11 V .. 13 V`, 파일 정리 `main.off` | 통과 |
+| `pair_b.hbt` | 파일 준비 `ign.close`, 테스트 `Ignition still open`(`tags pair`): `expect ign.state == open`, 파일 정리 `ign.open` | 닫혀 있으므로 실패 |
+| | 테스트 `Console open`(`tags manual`) | `--tag pair`가 고르지 않는다. 고르지 않은 테스트를 기록이 어떻게 적는지는 계약 50과 25(`Selection`)의 것이다 |
+
+둘째 파일의 실패가 실행의 종료 코드를 1로 만든다: 종료 코드가 두 파일에 걸친다는 것이 기준에 보인다.

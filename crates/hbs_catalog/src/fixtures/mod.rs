@@ -26,6 +26,11 @@
 //!   and the types the full decoder must give for the six files ([`std_supply_v1`],
 //!   [`std_relay_v1`], [`std_debugger_v1`], [`std_console_v1`], [`std_can_v1`],
 //!   [`std_raw_v1`]). The stage-1 values above keep their meaning until the cutover.
+//! - The pack `demo` of contract 30 (`fixtures/s2/demo/`, `docs/interfaces/demo-pack.md`):
+//!   [`TEXT_DEMO_FAN_TYPE`] and [`TEXT_DIGESTS_DEMO`], the digests of the type file, of the
+//!   pack and of the demo project's registry content, the type [`demo_fan_v1`], the unit
+//!   table [`units_demo`], the group command [`demo_spin_up`], and the registry of the demo
+//!   project ([`demo_pack_entry`], [`registry_demo`], [`demo_snapshot`]).
 //!
 //! Nothing here calls [`decode_type`](crate::decode_type), [`Registry::new`](crate::Registry::new),
 //! [`Registry::build`](crate::Registry::build), a TOML reader, `parse_condition`, or a parser of
@@ -34,6 +39,7 @@
 //! another crate a fixture calls is `UnitTable::with_units` (`registry_two_dimensions`).
 
 mod builders;
+mod demo;
 mod registry;
 mod std_pack;
 mod supply;
@@ -43,6 +49,11 @@ pub use builders::{
     twin_verb, verb,
 };
 
+pub use demo::{
+    TEXT_DEMO_FAN_TYPE, TEXT_DIGESTS_DEMO, demo_fan_v1, demo_pack_entry, demo_snapshot,
+    demo_spin_up, digest_demo_fan_type, digest_demo_pack, digest_demo_registry, registry_demo,
+    units_demo,
+};
 pub use registry::{
     TEXT_ALPHA_FAN, TEXT_ALPHA_FAN_RPM, TEXT_BETA_PUMP, TEXT_BETA_PUMP_RPM, TEXT_DIGESTS_REGISTRY,
     alpha_fan_v1, beta_pump_v1, digest_example_registry, digest_std_pack, digest_std_registry,

@@ -474,6 +474,7 @@ pub fn kind_of(path: &Path) -> FileKind;                                        
 |---|---|
 | `product_place()` | 시험의 제품 자리: 이 저장소의 `fixtures/s2/packs`(S2-CX 전까지, 계획 W-5) |
 | `example_project()` | 예제 프로젝트의 폴더: 이 저장소의 `fixtures/s2/example`. 쓰는 시험은 먼저 임시 폴더에 옮긴다 |
+| `demo_project()` | 데모 프로젝트의 폴더(계약 30): 이 저장소의 `fixtures/s2/demo`. 그 프로젝트 자리에 팩 `demo`가 있다([`demo-pack.md`](demo-pack.md)). 쓰는 시험은 먼저 임시 폴더에 옮긴다 |
 | `ELF_ECU_A`, `ELF_ECU_B` | 두 이미지의 바이트(`include_bytes!`, 15절) |
 | `digest_elf_ecu_a()`, `digest_elf_ecu_b()` | 두 이미지의 다이제스트(`example.txt`의 값) |
 | `segments_elf_ecu()` | 두 이미지에서 `image_segments`가 낼 구간(15절) |
@@ -486,6 +487,7 @@ pub fn kind_of(path: &Path) -> FileKind;                                        
 - `tests/pack_digests`: 20절의 표. `tests/file_kinds`: 24절의 표.
 - `tests/skeleton`: 14.1절의 골격 답.
 - `tests/surface`: 새 타입의 파생 trait, 공개 필드, 한도 상수.
+- 계약 30(행 g): `tests/demo_files`(데모 프로젝트의 파일 여덟과 `demo.txt`의 블록, 팩과 레지스트리 내용 다이제스트, `demo_project()`의 바이트와 프로젝트 자리, [`demo-pack.md`](demo-pack.md) 8절), `tests/fixture_files`의 `scenarios.txt`(계약 29의 시나리오 글, `hbs_record.md` 16절). 해시한 글이 있는 다이제스트 파일(`registry.txt`, `demo.txt`)은 시험의 `support`가 한 함수로 읽는다.
 
 ## 27. 구현 꾸러미가 닫을 것 (S2-N8)
 
@@ -621,7 +623,7 @@ pub fn run_inputs_digest(inputs: &RunInputs<'_>) -> Digest;                     
 ### 29.5 시험 (행 f)과 구현 꾸러미가 닫을 것 (S2-N8)
 
 - 행 f의 시험: `tests/registry_digests`(29.2절과 29.3절의 표, 1단계 꼴의 같음, `registry.txt`의 블록마다 값이 그 글의 다이제스트이고 그 블록의 함수가 같은 값을 준다), `tests/registry_load`(골격 답, 시그니처, 그리고 `hbs_record::MAX_SCOPE_DEPTH >= hbs_catalog::MAX_CALL_DEPTH`를 컴파일 때 본다).
-- S2-N8이 닫을 것: `load_registry`가 `product_place()`와 예제 프로젝트(`example_project()`)에서 std 팩과 `acme.relay8`의 조각을 낸다: 자리, 폴더, `ManifestPart`(`acme.relay8`은 드라이버 요약 하나, 코드 없음), 상태(`ProductUnverified`, `NotEnabled`), 다이제스트(`registry.txt`의 두 `pack` 값), 고정(`acme.relay8`은 `Fits`), `type_pins` 다섯, `not_read` `[User]`. 그 조각을 `Registry::build`에 넣은 레지스트리의 고른 팩과 고정으로 계산한 내용 다이제스트가 `digest_example_registry()`다. 프로젝트 없이 제품 자리만이면 `digest_std_registry()`다. 데모 프로젝트(계약 30)도 같은 방법으로. 29.1절의 갈래마다 사례(한글과 빈칸이 든 임시 폴더: 없는 나열 파일, 나열되지 않은 타입 파일, TOML이 아닌 타입 파일, UTF-8이 아닌 명령 파일, 복호되지 않는 매니페스트, 코드가 있는 매니페스트, `states`의 상태, 맞지 않는 고정, 팩이 없는 고정).
+- S2-N8이 닫을 것: `load_registry`가 `product_place()`와 예제 프로젝트(`example_project()`)에서 std 팩과 `acme.relay8`의 조각을 낸다: 자리, 폴더, `ManifestPart`(`acme.relay8`은 드라이버 요약 하나, 코드 없음), 상태(`ProductUnverified`, `NotEnabled`), 다이제스트(`registry.txt`의 두 `pack` 값), 고정(`acme.relay8`은 `Fits`), `type_pins` 다섯, `not_read` `[User]`. 그 조각을 `Registry::build`에 넣은 레지스트리의 고른 팩과 고정으로 계산한 내용 다이제스트가 `digest_example_registry()`다. 프로젝트 없이 제품 자리만이면 `digest_std_registry()`다. 데모 프로젝트(계약 30)도 같은 방법으로: `demo_project()`에서 `demo`의 조각과 `digest_demo_registry()`(`demo.txt`의 `registry demo`, [`demo-pack.md`](demo-pack.md) 4절, 9절). 29.1절의 갈래마다 사례(한글과 빈칸이 든 임시 폴더: 없는 나열 파일, 나열되지 않은 타입 파일, TOML이 아닌 타입 파일, UTF-8이 아닌 명령 파일, 복호되지 않는 매니페스트, 코드가 있는 매니페스트, `states`의 상태, 맞지 않는 고정, 팩이 없는 고정).
 - 이 절의 골격 답 `PlaceProblem::NotInThisStage`를 없앤다.
 
 ### 29.6 계획의 글자보다 더 정한 것 (계약 26)

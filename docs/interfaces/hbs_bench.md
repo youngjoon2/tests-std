@@ -927,6 +927,8 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 
 `DutLayer`의 fixture는 없다: 그 속은 S2-N7이 정한다(29절의 3).
 
+데모 프로젝트(계약 30, 행 g)의 파일 가운데 이 크레이트가 복호하는 넷(`hbstudio.toml`, 팩 `demo`의 매니페스트, 프로필 `rig_a`, 그 모델)의 글, 다이제스트, 값(`project_demo()`, `manifest_demo()`, `dut_rig_a()`, `sim_rig_a()`)은 [`demo-pack.md`](demo-pack.md) 7절에 있고, 시험은 `tests/demo_project`다. 프로필과 모델의 양은 팩 단위 `rpm`(차원 `demo.rotation`)이 든 단위 표로 읽은 값이다.
+
 ### 27.3 계약 행의 시험
 
 - `tests/example`: 파일마다 설계 14의 블록과 바이트로 같거나 27.1절의 줄만 더했다. 다이제스트 파일이 fixture의 값을 그 차례로 든다. fixture의 모든 범위가 글을 가리킨다. `dut_ecu_b()`의 물려받은 항목이 `dut_ecu_a()`의 것이다. `alive_id`가 `ecu_a`에 있고 `ecu_b`에 없다.

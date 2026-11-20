@@ -4,6 +4,8 @@
 //! - [`product_place`]: the product pack place of every test, in either lane (plan W-5).
 //! - [`example_project`]: the folder of the example project of design 14
 //!   (`fixtures/s2/example/`), the one project folder of both lanes (plan section 2 item 3).
+//! - [`demo_project`]: the folder of the demo project of contract 30 (`fixtures/s2/demo/`),
+//!   whose project place holds the pack `demo`.
 //! - The two image files of the example project, embedded ([`ELF_ECU_A`], [`ELF_ECU_B`]),
 //!   with their digests and the segments `image_segments` must give for them.
 
@@ -38,6 +40,13 @@ pub fn product_place() -> PathBuf {
 /// first; nothing writes into it.
 pub fn example_project() -> PathBuf {
     repository().join("fixtures").join("s2").join("example")
+}
+
+/// The folder of the demo project, `fixtures/s2/demo/` of the repository (contract 30), found
+/// as [`product_place`] finds its folder. Its project place holds the pack `demo`. A test that
+/// writes copies it into a scratch folder first; nothing writes into it.
+pub fn demo_project() -> PathBuf {
+    repository().join("fixtures").join("s2").join("demo")
 }
 
 /// The digest of `ecu_a`'s image.

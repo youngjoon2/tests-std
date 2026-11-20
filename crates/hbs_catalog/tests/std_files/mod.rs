@@ -1,7 +1,8 @@
 //! The staged std pack of contract 24 (`fixtures/s2/packs/std/`, `hbs_catalog.md` 17): the
 //! byte properties of the seven files, the manifest's lists, the stage-1 lines the supply file
 //! keeps, the table structure of every type file against the hand-made type of the fixtures,
-//! and the digest file `fixtures/s2/digests/std.txt` against the digest fixtures.
+//! and the digest file `fixtures/s2/digests/std.txt` against the digest fixtures. The structure
+//! check ([`check_type_file`]) also serves the demo pack's type file (`demo_pack`).
 //!
 //! The structure is read from the header lines and the `key = value` lines of each table, as
 //! written; this is not a TOML reader and the decoder is not called. The digests themselves are
@@ -265,6 +266,7 @@ fn type_word(value_type: &ValueType) -> String {
         ValueType::Quantity(Dimension::Voltage) => "voltage".to_owned(),
         ValueType::Quantity(Dimension::Current) => "current".to_owned(),
         ValueType::Quantity(Dimension::Duration) => "duration".to_owned(),
+        ValueType::Quantity(Dimension::Pack(qualified)) => qualified.as_str().to_owned(),
         ValueType::Int => "int".to_owned(),
         ValueType::Bool => "bool".to_owned(),
         ValueType::Text => "text".to_owned(),
@@ -276,7 +278,7 @@ fn type_word(value_type: &ValueType) -> String {
             let words: Vec<&str> = words.iter().map(|word| word.as_str()).collect();
             format!("({})", words.join("|"))
         }
-        other => panic!("no std file writes {other:?}"),
+        other => panic!("no type file of the fixtures writes {other:?}"),
     }
 }
 
@@ -392,6 +394,13 @@ fn check_reading(tables: &[Table<'_>], reading: &Reading) {
         "\"100 ms\""
     });
     assert_eq!(table.get("poll_period"), period, "{label}");
+    for (key, value) in [("title", &reading.title), ("help", &reading.help)] {
+        assert_eq!(
+            table.get(key).map(str::to_owned),
+            value.as_ref().map(|written| quoted(written)),
+            "{label}: {key}"
+        );
+    }
     assert_eq!(
         table.get("default_field").map(str::to_owned),
         reading
@@ -548,179 +557,215 @@ fn check_twin(tables: &[Table<'_>], twin: &Twin, label: &str) {
 #[test]
 fn every_type_file_has_the_structure_of_its_fixture() {
     for (text, kind) in typed() {
-        let label = kind.id.name.as_str().to_owned();
-        let tables = tables(text);
-        let root = &tables[0];
+        check_type_file(text, &kind);
+    }
+}
+
+/// The structure of one type file against its hand-made type: the check of
+/// [`every_type_file_has_the_structure_of_its_fixture`], also for the demo pack's type file
+/// (`demo_pack`). The title and help texts and the declared units are compared with the file
+/// as written; the std files hold none.
+pub(crate) fn check_type_file(text: &str, kind: &DeviceType) {
+    let label = kind.id.name.as_str().to_owned();
+    let tables = tables(text);
+    let root = &tables[0];
+    for (key, value) in [("title", &kind.title), ("help", &kind.help)] {
         assert_eq!(
-            root.get("per_channel"),
-            Some(if kind.per_channel { "true" } else { "false" }),
+            root.get(key).map(str::to_owned),
+            value.as_ref().map(|written| quoted(written)),
+            "{label}: {key}"
+        );
+    }
+    let symbols: Vec<&str> = kind.units.iter().map(|unit| unit.symbol.as_str()).collect();
+    assert_eq!(below(&tables, &["unit"]), symbols, "{label}: units");
+    for unit in &kind.units {
+        let written = table_at(&tables, &["unit", unit.symbol.as_str()]);
+        assert_eq!(
+            written.get("dimension"),
+            Some(quoted(&unit.dimension).as_str()),
             "{label}"
         );
         assert_eq!(
-            root.get("limit_kinds").map(str::to_owned),
-            (!kind.limit_kinds.is_empty()).then(|| {
-                let kinds: Vec<&str> = kind.limit_kinds.iter().map(|k| k.as_str()).collect();
-                list(&kinds)
-            }),
+            written.get("factor"),
+            Some(quoted(&unit.factor.to_string()).as_str()),
             "{label}"
         );
-        // The safe declaration.
-        match &kind.safe {
-            SafeDecl::Fixed(state) => {
-                let expected = format!(
-                    "{{ verb = {}, confirm = {} }}",
-                    quoted(state.verb.as_str()),
-                    quoted(&confirm_text(text, &state.confirm))
-                );
-                assert_eq!(root.get("safe"), Some(expected.as_str()), "{label}");
-            }
-            SafeDecl::None => assert_eq!(root.get("safe"), Some("\"none\""), "{label}"),
-            SafeDecl::ByRole { positions, default } => {
-                let words: Vec<&str> = positions.iter().map(|p| p.word.as_str()).collect();
-                assert_eq!(below(&tables, &["safe", "position"]), words, "{label}");
-                let safe_table = tables.iter().find(|table| table.path == ["safe"]);
-                assert_eq!(
-                    safe_table
-                        .and_then(|table| table.get("default"))
-                        .map(str::to_owned),
-                    default.as_ref().map(|word| quoted(word.as_str())),
-                    "{label}"
-                );
-                for position in positions {
-                    let written = table_at(&tables, &["safe", "position", position.word.as_str()]);
-                    match &position.reach {
-                        None => assert!(written.pairs.is_empty(), "{label}"),
-                        Some(state) => {
-                            assert_eq!(
-                                written.get("verb"),
-                                Some(quoted(state.verb.as_str()).as_str())
-                            );
-                            assert_eq!(
-                                written.get("confirm"),
-                                Some(quoted(&confirm_text(text, &state.confirm)).as_str())
-                            );
-                        }
+    }
+    assert_eq!(
+        root.get("per_channel"),
+        Some(if kind.per_channel { "true" } else { "false" }),
+        "{label}"
+    );
+    assert_eq!(
+        root.get("limit_kinds").map(str::to_owned),
+        (!kind.limit_kinds.is_empty()).then(|| {
+            let kinds: Vec<&str> = kind.limit_kinds.iter().map(|k| k.as_str()).collect();
+            list(&kinds)
+        }),
+        "{label}"
+    );
+    // The safe declaration.
+    match &kind.safe {
+        SafeDecl::Fixed(state) => {
+            let expected = format!(
+                "{{ verb = {}, confirm = {} }}",
+                quoted(state.verb.as_str()),
+                quoted(&confirm_text(text, &state.confirm))
+            );
+            assert_eq!(root.get("safe"), Some(expected.as_str()), "{label}");
+        }
+        SafeDecl::None => assert_eq!(root.get("safe"), Some("\"none\""), "{label}"),
+        SafeDecl::ByRole { positions, default } => {
+            let words: Vec<&str> = positions.iter().map(|p| p.word.as_str()).collect();
+            assert_eq!(below(&tables, &["safe", "position"]), words, "{label}");
+            let safe_table = tables.iter().find(|table| table.path == ["safe"]);
+            assert_eq!(
+                safe_table
+                    .and_then(|table| table.get("default"))
+                    .map(str::to_owned),
+                default.as_ref().map(|word| quoted(word.as_str())),
+                "{label}"
+            );
+            for position in positions {
+                let written = table_at(&tables, &["safe", "position", position.word.as_str()]);
+                match &position.reach {
+                    None => assert!(written.pairs.is_empty(), "{label}"),
+                    Some(state) => {
+                        assert_eq!(
+                            written.get("verb"),
+                            Some(quoted(state.verb.as_str()).as_str())
+                        );
+                        assert_eq!(
+                            written.get("confirm"),
+                            Some(quoted(&confirm_text(text, &state.confirm)).as_str())
+                        );
                     }
                 }
             }
         }
-        // Groups and members.
-        let groups: Vec<&str> = kind.groups.iter().map(|g| g.as_str()).collect();
-        assert_eq!(below(&tables, &["group"]), groups, "{label}");
-        for (member, names) in [
-            (
-                "verb",
-                kind.verbs
-                    .iter()
-                    .map(|v| (&v.group, &v.name))
-                    .collect::<Vec<_>>(),
-            ),
-            (
-                "reading",
-                kind.readings.iter().map(|r| (&r.group, &r.name)).collect(),
-            ),
-            (
-                "stream",
-                kind.streams.iter().map(|s| (&s.group, &s.name)).collect(),
-            ),
-        ] {
-            let base: Vec<&str> = names
+    }
+    // Groups and members.
+    let groups: Vec<&str> = kind.groups.iter().map(|g| g.as_str()).collect();
+    assert_eq!(below(&tables, &["group"]), groups, "{label}");
+    for (member, names) in [
+        (
+            "verb",
+            kind.verbs
                 .iter()
-                .filter(|(group, _)| group.is_none())
+                .map(|v| (&v.group, &v.name))
+                .collect::<Vec<_>>(),
+        ),
+        (
+            "reading",
+            kind.readings.iter().map(|r| (&r.group, &r.name)).collect(),
+        ),
+        (
+            "stream",
+            kind.streams.iter().map(|s| (&s.group, &s.name)).collect(),
+        ),
+    ] {
+        let base: Vec<&str> = names
+            .iter()
+            .filter(|(group, _)| group.is_none())
+            .map(|(_, name)| name.as_str())
+            .collect();
+        assert_eq!(below(&tables, &[member]), base, "{label}: {member}");
+        for group in &groups {
+            let in_group: Vec<&str> = names
+                .iter()
+                .filter(|(of, _)| of.as_ref().map(|g| g.as_str()) == Some(*group))
                 .map(|(_, name)| name.as_str())
                 .collect();
-            assert_eq!(below(&tables, &[member]), base, "{label}: {member}");
-            for group in &groups {
-                let in_group: Vec<&str> = names
-                    .iter()
-                    .filter(|(of, _)| of.as_ref().map(|g| g.as_str()) == Some(*group))
-                    .map(|(_, name)| name.as_str())
-                    .collect();
-                assert_eq!(
-                    below(&tables, &["group", group, member]),
-                    in_group,
-                    "{label}: {member} of {group}"
-                );
-            }
+            assert_eq!(
+                below(&tables, &["group", group, member]),
+                in_group,
+                "{label}: {member} of {group}"
+            );
         }
-        for verb in &kind.verbs {
-            let verb_label = format!("{label}.{}", verb.name.as_str());
-            let group = verb.group.as_ref().map(|g| g.as_str());
-            let path = member_path(group, "verb", verb.name.as_str());
-            let table = table_at(&tables, &path);
+    }
+    for verb in &kind.verbs {
+        let verb_label = format!("{label}.{}", verb.name.as_str());
+        let group = verb.group.as_ref().map(|g| g.as_str());
+        let path = member_path(group, "verb", verb.name.as_str());
+        let table = table_at(&tables, &path);
+        assert_eq!(
+            table.get("effect"),
+            Some(effect_text(verb.effect).as_str()),
+            "{verb_label}"
+        );
+        let fresh: Vec<&str> = verb.requires_fresh.iter().map(|r| r.as_str()).collect();
+        assert_eq!(
+            table.get("requires_fresh").map(str::to_owned),
+            (!fresh.is_empty()).then(|| list(&fresh)),
+            "{verb_label}"
+        );
+        for (key, value) in [("confirmed_by", &verb.confirmed_by), ("pair", &verb.pair)] {
             assert_eq!(
-                table.get("effect"),
-                Some(effect_text(verb.effect).as_str()),
-                "{verb_label}"
+                table.get(key).map(str::to_owned),
+                value.as_ref().map(|name| quoted(name.as_str())),
+                "{verb_label}: {key}"
             );
-            let fresh: Vec<&str> = verb.requires_fresh.iter().map(|r| r.as_str()).collect();
-            assert_eq!(
-                table.get("requires_fresh").map(str::to_owned),
-                (!fresh.is_empty()).then(|| list(&fresh)),
-                "{verb_label}"
-            );
-            for (key, value) in [("confirmed_by", &verb.confirmed_by), ("pair", &verb.pair)] {
-                assert_eq!(
-                    table.get(key).map(str::to_owned),
-                    value.as_ref().map(|name| quoted(name.as_str())),
-                    "{verb_label}: {key}"
-                );
-            }
-            let (timing, timed_by) = match &verb.timing {
-                None => (None, None),
-                Some(Timing::Immediate) => (Some("immediate"), None),
-                Some(Timing::Blocks { by }) => (Some("blocks"), Some(by)),
-                Some(Timing::DeviceTimed { by }) => (Some("device_timed"), by.as_ref()),
-                Some(Timing::Uninterruptible) => (Some("uninterruptible"), None),
-            };
-            assert_eq!(
-                table.get("timing").map(str::to_owned),
-                timing.map(quoted),
-                "{verb_label}"
-            );
-            assert_eq!(
-                table.get("timed_by").map(str::to_owned),
-                timed_by.map(|by| quoted(by.as_str())),
-                "{verb_label}"
-            );
-            assert!(verb.typical.is_none() && verb.title.is_none() && verb.help.is_none());
-            let params: Vec<&str> = verb.params.iter().map(|p| p.name.as_str()).collect();
-            let mut prefix = path.clone();
-            prefix.push("param");
-            assert_eq!(below(&tables, &prefix), params, "{verb_label}");
-            for param in &verb.params {
-                check_param(&tables, &path, param, &verb_label);
-            }
-            let outputs: Vec<&str> = verb.outputs.iter().map(|o| o.name.as_str()).collect();
-            let mut prefix = path.clone();
-            prefix.push("output");
-            assert_eq!(below(&tables, &prefix), outputs, "{verb_label}");
-            for output in &verb.outputs {
-                let mut output_path = prefix.clone();
-                output_path.push(output.name.as_str());
-                check_field(table_at(&tables, &output_path), output, &verb_label);
-            }
         }
-        for reading in &kind.readings {
-            check_reading(&tables, reading);
-        }
-        for stream in &kind.streams {
-            let group = stream.group.as_ref().map(|g| g.as_str());
-            let table = table_at(&tables, &member_path(group, "stream", stream.name.as_str()));
+        let (timing, timed_by) = match &verb.timing {
+            None => (None, None),
+            Some(Timing::Immediate) => (Some("immediate"), None),
+            Some(Timing::Blocks { by }) => (Some("blocks"), Some(by)),
+            Some(Timing::DeviceTimed { by }) => (Some("device_timed"), by.as_ref()),
+            Some(Timing::Uninterruptible) => (Some("uninterruptible"), None),
+        };
+        assert_eq!(
+            table.get("timing").map(str::to_owned),
+            timing.map(quoted),
+            "{verb_label}"
+        );
+        assert_eq!(
+            table.get("timed_by").map(str::to_owned),
+            timed_by.map(|by| quoted(by.as_str())),
+            "{verb_label}"
+        );
+        assert!(verb.typical.is_none() && table.get("typical").is_none());
+        for (key, value) in [("title", &verb.title), ("help", &verb.help)] {
             assert_eq!(
-                table.get("records").map(str::to_owned),
-                stream.records.as_ref().map(|r| quoted(r.as_str())),
-                "{label}"
+                table.get(key).map(str::to_owned),
+                value.as_ref().map(|written| quoted(written)),
+                "{verb_label}: {key}"
             );
-            assert!(stream.params.is_empty());
         }
-        assert!(kind.units.is_empty() && kind.title.is_none() && kind.help.is_none());
-        match &kind.twin {
-            None => assert_eq!(root.get("twin"), Some("\"none\""), "{label}"),
-            Some(twin) => {
-                assert_eq!(root.get("twin"), None, "{label}");
-                check_twin(&tables, twin, &label);
-            }
+        let params: Vec<&str> = verb.params.iter().map(|p| p.name.as_str()).collect();
+        let mut prefix = path.clone();
+        prefix.push("param");
+        assert_eq!(below(&tables, &prefix), params, "{verb_label}");
+        for param in &verb.params {
+            check_param(&tables, &path, param, &verb_label);
+        }
+        let outputs: Vec<&str> = verb.outputs.iter().map(|o| o.name.as_str()).collect();
+        let mut prefix = path.clone();
+        prefix.push("output");
+        assert_eq!(below(&tables, &prefix), outputs, "{verb_label}");
+        for output in &verb.outputs {
+            let mut output_path = prefix.clone();
+            output_path.push(output.name.as_str());
+            check_field(table_at(&tables, &output_path), output, &verb_label);
+        }
+    }
+    for reading in &kind.readings {
+        check_reading(&tables, reading);
+    }
+    for stream in &kind.streams {
+        let group = stream.group.as_ref().map(|g| g.as_str());
+        let table = table_at(&tables, &member_path(group, "stream", stream.name.as_str()));
+        assert_eq!(
+            table.get("records").map(str::to_owned),
+            stream.records.as_ref().map(|r| quoted(r.as_str())),
+            "{label}"
+        );
+        assert!(stream.params.is_empty());
+    }
+    match &kind.twin {
+        None => assert_eq!(root.get("twin"), Some("\"none\""), "{label}"),
+        Some(twin) => {
+            assert_eq!(root.get("twin"), None, "{label}");
+            check_twin(&tables, twin, &label);
         }
     }
 }
@@ -735,6 +780,7 @@ fn confirm_text(file: &str, condition: &hbs_script::Condition) -> String {
         "state == halted",
         "state == disconnected",
         "state == off",
+        "state == stopped",
     ];
     let found: Vec<&str> = candidates
         .into_iter()

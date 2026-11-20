@@ -17,7 +17,7 @@ pub const MAX_CALL_DEPTH: usize = 8;
 /// The order is the bytes of the name, then the major (`None` first).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CommandId {
-    /// `supply.on`, `demo.spin_up`, `power_up`, `dut.reset`.
+    /// `supply.on`, `acme.adc_read`, `power_up`, `dut.reset`.
     pub name: TypeName,
     /// The major of the type for a member, of the manifest id for a pack group. `None` for a
     /// group of a project command file or a DUT procedure file.

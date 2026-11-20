@@ -22,16 +22,26 @@
 //! - The simulation model of the example project (contract 24): the text of
 //!   `fixtures/s2/example/duts/ecu_a.sim.toml` and of its digest file, its digest, and the
 //!   model the decoder of contract 24 must give for it ([`sim_ecu_a`]).
+//! - The files of the demo project this crate decodes (`fixtures/s2/demo/`, contract 30),
+//!   embedded, with their digests and the values the decoders must give for them
+//!   ([`project_demo`], [`manifest_demo`], [`dut_rig_a`], [`sim_rig_a`]).
 //!
 //! Nothing here calls a decoder or a parser. A helper that is given something it cannot build
 //! stops with a `panic!` that names the fixture and the piece that is wrong.
 
 mod builders;
+mod demo;
 mod example;
 mod files;
 mod models;
 
 pub use builders::{dut_profile, initial_state, limit_binding, rail, role, rule, sim_model};
+
+pub use demo::{
+    TEXT_DUT_RIG_A, TEXT_MANIFEST_DEMO, TEXT_PROJECT_DEMO, TEXT_SIM_RIG_A, digest_dut_rig_a,
+    digest_manifest_demo, digest_project_demo, digest_sim_rig_a, dut_rig_a, manifest_demo,
+    project_demo, sim_rig_a,
+};
 
 pub use example::{
     TEXT_BENCH_DESK3, TEXT_DESCRIPTOR_RELAY8, TEXT_DIGESTS_EXAMPLE, TEXT_DUT_ECU_A, TEXT_DUT_ECU_B,

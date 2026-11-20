@@ -1,6 +1,8 @@
 //! Hand-written expected trees: every range is a literal counted from the text in the test,
-//! not taken from `parse_toml`.
+//! not taken from `parse_toml`. And the reader of the digest files with hashed texts.
 
+#[cfg(feature = "fixtures")]
+use hbs_schema::Digest;
 use hbs_schema::{Tree, TreeEntry, TreeKind, TreeTable, TreeValue};
 use hbs_text::ByteRange;
 
@@ -103,4 +105,45 @@ fn moved_range(range: ByteRange, at: &dyn Fn(usize) -> usize) -> ByteRange {
         start: at(range.start),
         end: at(range.end),
     }
+}
+
+/// One block of a digest file with hashed texts (`registry.txt`, `demo.txt`): the digest, the
+/// label and the text that was hashed (empty for a block that names a file).
+#[cfg(feature = "fixtures")]
+pub struct DigestBlock {
+    pub digest: Digest,
+    pub label: String,
+    pub text: String,
+}
+
+/// Reads a digest file with hashed texts (`hbs_files.md` 29.4): after the first line, a line
+/// `sha256:<hex>  <label>` starts a block; each following line that starts with two spaces is
+/// one line of the hashed text, without the two spaces and with a line feed.
+#[cfg(feature = "fixtures")]
+pub fn digest_blocks(file: &str) -> Vec<DigestBlock> {
+    let mut lines = file.lines();
+    assert_eq!(lines.next(), Some("hbs-digests 1"));
+    let mut blocks: Vec<DigestBlock> = Vec::new();
+    for line in lines {
+        if let Some(hashed) = line.strip_prefix("  ") {
+            let Some(block) = blocks.last_mut() else {
+                panic!("a hashed line before any digest: `{line}`");
+            };
+            block.text.push_str(hashed);
+            block.text.push('\n');
+            continue;
+        }
+        let Some((value, label)) = line.split_once("  ") else {
+            panic!("no two spaces in `{line}`");
+        };
+        let Some(digest) = Digest::new(value) else {
+            panic!("`{value}` is not a digest");
+        };
+        blocks.push(DigestBlock {
+            digest,
+            label: label.to_owned(),
+            text: String::new(),
+        });
+    }
+    blocks
 }

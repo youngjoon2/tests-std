@@ -1,11 +1,13 @@
 //! The hand-made std types of contract 24 (`hbs_catalog.md` 17) against the rules of the
 //! document they must satisfy: the type set (O1), the invariants of section 3 widened by
 //! 16.1, the twin rule `twin-incomplete` (16.9), the pair rule `pair-incomplete` (16.3) and
-//! the references of 16.10. The rules are written here from the document; the decoder that
+//! the references of 16.10. The demo pack's type of contract 30 (`demo_fan_v1`) is held to the
+//! same rules, as 16.9 says. The rules are written here from the document; the decoder that
 //! reports them is the wave package's.
 
 use hbs_catalog::fixtures::{
-    std_can_v1, std_console_v1, std_debugger_v1, std_raw_v1, std_relay_v1, std_supply_v1,
+    demo_fan_v1, std_can_v1, std_console_v1, std_debugger_v1, std_raw_v1, std_relay_v1,
+    std_supply_v1,
 };
 use hbs_catalog::{
     DeviceType, EffectDecl, Reading, ReadingClass, SafeDecl, SafeState, Timing, TwinEmit, TwinExpr,
@@ -21,6 +23,14 @@ fn std_types() -> [DeviceType; 6] {
         std_can_v1(),
         std_raw_v1(),
     ]
+}
+
+/// The types the rules of 16.1, 16.3, 16.9 and 16.10 are checked on: the six std types and the
+/// demo pack's type.
+fn checked_types() -> Vec<DeviceType> {
+    let mut types = std_types().to_vec();
+    types.push(demo_fan_v1());
+    types
 }
 
 /// The safe states a role of the type can reach: the fixed one, or every position's.
@@ -84,8 +94,8 @@ fn the_std_pack_holds_the_five_types_with_twins_and_the_raw_endpoint() {
 /// member resolves; required is false exactly with a default or a filter; the words that mean
 /// "not known" are words of their field.
 #[test]
-fn every_std_type_keeps_the_invariants_of_a_decoded_type() {
-    for kind in std_types() {
+fn every_type_keeps_the_invariants_of_a_decoded_type() {
+    for kind in checked_types() {
         let label = kind.id.name.as_str().to_owned();
         let mut members: Vec<&Name> = kind.verbs.iter().map(|verb| &verb.name).collect();
         members.extend(kind.readings.iter().map(|reading| &reading.name));
@@ -216,10 +226,11 @@ fn every_std_type_keeps_the_invariants_of_a_decoded_type() {
 
 /// Section 16.9: a type with a twin has a twin entry for every safe verb, every safe-confirm
 /// reading of every safe position, and every reading a verb names in `requires_fresh` or
-/// `confirmed_by` (`twin-incomplete` otherwise). The six std files satisfy it.
+/// `confirmed_by` (`twin-incomplete` otherwise). The six std files and the demo type satisfy
+/// it.
 #[test]
-fn every_std_twin_is_complete_for_safing_freshness_and_confirmation() {
-    for kind in std_types() {
+fn every_twin_is_complete_for_safing_freshness_and_confirmation() {
+    for kind in checked_types() {
         let Some(twin) = &kind.twin else {
             continue;
         };
@@ -244,7 +255,7 @@ fn every_std_twin_is_complete_for_safing_freshness_and_confirmation() {
 #[test]
 fn every_state_pair_holds_the_safe_verbs_of_its_type() {
     let mut pairs_seen = Vec::new();
-    for kind in std_types() {
+    for kind in checked_types() {
         let mut pairs: Vec<&Name> = kind.verbs.iter().filter_map(|v| v.pair.as_ref()).collect();
         pairs.dedup();
         let label = kind.id.name.as_str();
@@ -267,14 +278,17 @@ fn every_state_pair_holds_the_safe_verbs_of_its_type() {
             pairs_seen.push(format!("{label}.{}", pair.as_str()));
         }
     }
-    assert_eq!(pairs_seen, ["supply.output", "relay.contact"]);
+    assert_eq!(
+        pairs_seen,
+        ["supply.output", "relay.contact", "demo.fan.running"]
+    );
 }
 
 /// Section 16.10: every name a twin entry, expression, emitted event, table, rating, group or
 /// stream points to is declared (`twin-name-unknown`, `limit-kind-undeclared` otherwise).
 #[test]
-fn every_name_a_std_twin_uses_is_declared() {
-    for kind in std_types() {
+fn every_name_a_twin_uses_is_declared() {
+    for kind in checked_types() {
         let Some(twin) = &kind.twin else {
             continue;
         };
