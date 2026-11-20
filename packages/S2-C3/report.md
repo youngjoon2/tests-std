@@ -1,6 +1,6 @@
 # S2-C3 보고
-- rev: 14 | package: S2-C3 | status: done(행 h1, 행 h2와 29c, 행 i1과 i2. 행 i3~j3은 각자의 소절을 더한다)
-- branch: pkg/S2-C3 | commit: 5578b9052bc5dd59454d7fafd34a9fb9c89a1366(행 h1), 75c8efabc1947cdaf9b7a1d7f6562f4a095f39a6(행 h2와 29c), 4c43f0987c8d1068bc4c03646e9b339553c33e13(행 i1과 i2) | gate: PASS(행 h1), PASS(행 h2와 29c), PASS(행 i1과 i2)
+- rev: 14 | package: S2-C3 | status: done(행 h1, 행 h2와 29c, 행 i1과 i2, 행 i3. 행 j1~j3은 각자의 소절을 더한다)
+- branch: pkg/S2-C3 | commit: 5578b9052bc5dd59454d7fafd34a9fb9c89a1366(행 h1), 75c8efabc1947cdaf9b7a1d7f6562f4a095f39a6(행 h2와 29c), 4c43f0987c8d1068bc4c03646e9b339553c33e13(행 i1과 i2), cd78b775f7a3e2ecd18c4704babbe7adaa8fdb49(행 i3) | gate: PASS(행 h1), PASS(행 h2와 29c), PASS(행 i1과 i2), PASS(행 i3)
 
 ## 변경 요약
 
@@ -261,6 +261,72 @@
    - 행 i1: `hbs_engine.md`의 스트림 포트 글은 `hbs_sim.md` 20.1절과 21.2절("세계의 사건", "항목과 메시지", `sim.advance`의 2~5)을 가리키면 된다(위 i1-8: 16.14절은 지금 그 뜻을 다시 적고 두 곳이 다르다).
    - 행 i3: 18.1절의 인자 꼴. `type` 수의 상한과 그 오류는 `hbs.exe`의 몫이다(H20).
 
+### 행 i3
+
+- 커밋: `cd78b775f7a3e2ecd18c4704babbe7adaa8fdb49` (`S2-C3: 행 i3 (계약 50의 fmt 밖 전부와 29f: check, plan, run의 넓힘, 적재, 메시지 표)`). 부모는 행 i1과 i2의 `4c43f09`다. 경로 20개가 바뀌었다(수정 18, 새 파일 2: `crates/hbs_cli/src/check.rs`, `crates/hbs_cli/tests/stage_two/mod.rs`). 모두 행 i3의 소유 경로(`crates/hbs_cli/{src,tests}`, `docs/interfaces/hbs_cli.md`, `docs/interfaces/hbs_testkit.md`의 한 문장) 안이다. gate Paths 단계는 base 이후 230개를 모두 허가했다. 작업 트리는 깨끗하다.
+
+**한 일**
+
+1. **문서 `hbs_cli.md`.**
+   - 새 20절(계약 50의 `fmt` 밖 전부): 20.1 근거, 20.2 넓힌 표면, 20.3 명령줄(`check`, `plan`, `run`의 테스트 파일 여럿과 `--test`, `--tag`, 사용법 줄, 명령 없음의 글), 20.4 적재(A0~A12: 절대 경로와 `find_project`, 실행에 프로젝트 하나, 두 팩 자리와 `load_registry`, `Registry::build`, 세대 1, 사슬, 모델·절차 파일·이미지의 경로는 그 값을 쓴 층의 폴더에서, import의 닫힘, 목록의 프로필, 이미지의 사실, 계획, 시뮬레이터의 타입, 실행 입력 다이제스트), 20.5 `hbs check`, 20.6 `hbs plan`, 20.7 `hbs run`의 넓힘(사전 점검, 종료 3, 중단 길의 차례), 20.8 기록 머리와 시뮬레이터의 인자, 20.9 메시지(사용법, 적재 오류, 사슬 오류의 발췌 줄, 레지스트리 문제마다의 줄, 이미지 사실의 글), 20.10 상한, 20.11 골격과 시험, 20.12 보장, 20.13 가정하면 안 되는 것, 20.14 S2-N16a와 S2-N16b가 닫을 것, 20.15 정한 것 18, 20.16 정하지 않은 것 7.
+   - 새 21절(단위 29f): 효과와 입력의 행, 받기(연결과 레지스트리에 대해, OD-71 (a)), credit과 구독의 상한, `log`의 줄과 상한, 자세한 것의 낱말 셋, 이 판과 S2-N16b, 정한 것 7. 새 11.3절: `device.subscribe`, `device.mark`, 구독이 있는 `sim.advance`(V5, `hbs_wire.md` 6.1절이 가리키는 절), 2단계 `device.open`의 `groups`와 `ratings`(그 `unknown_fields`는 알아듣지 못함이고 `open_failed`).
+   - 고친 곳: 머리 줄과 상태, 1절 표, 2절의 코드 묶음과 표, 3.2절, 4절 표(`packs()`), 6.1절 0번(선택의 단계 골격), 6.5절(`OpenedRole`의 넷, 21.2절로 가는 줄), 8.1~8.5절(아래 2), 11절 머리, 11.2절의 `sim.advance` 행, 15절 표.
+2. **지시의 "행 i3"과 "결정 23절의 넓힘" 4.**
+   - `FLOW_SEND_SLOTS`(결정 9절 행 a의 6): `src/limits.rs`가 `STREAM_BUDGET <= hbs_rpc::FLOW_SEND_SLOTS`를 컴파일 때 단언한다. B8이 이유로 든 받는 큐도 함께 묶는다: `STREAM_BUDGET × STREAM_CREDIT < hbs_rpc::EVENT_CAPACITY`(21.4절).
+   - `find_project`에 `..`가 없는 절대 경로를 준다(`std::path::absolute`의 답, 그 밖에는 고치지 않음, 20.4절). 거절의 글: `NotAbsolute` "절대 경로가 아님", `ParentSegment` "..가 든 경로", `Read`(20.9절). 사슬 오류(`Toml`, `NotText`, `Cycle`, `TooDeep`, `ExtendsForm`)는 오류가 실은 발췌로 발췌 줄 `  <줄> | <글>`을 쓴다(20.9절).
+   - 8절의 행: `FoldError::TooDeep`, `FoldError::NotInThisStage`, `EngineError::NotInThisStage`(8.4절), `StoreError::NotInThisStage`와 `WireError::NotInThisStage`(8.3절). 행 i1의 요청 1: `EngineError::NotInThisStage`의 글을 `text::tests::the_engine_and_fold_errors_have_the_words_of_8_4`가 단언한다. `src/text.rs`의 낡은 주석 넷("contract 50's to write")을 고쳤다.
+   - 명령 없음의 글: 이 행은 `parse_args`에 명령을 더하지 않았다(박아 둔 답이 남는다, 계획 W-2 (a)). 그래서 `hbs: 명령이 없다. 이 단계의 명령은 run과 fmt다`는 그대로 사실이고 시험도 그대로다. S2-N16a가 바꿀 글(`run, fmt, check, plan`)과 시험을 20.3절, 20.9절에 적었다.
+   - 머리를 채우는 계약(20.8절): `selection`은 쓴 그대로(둘 다 비면 없음), `images`는 `Present`인 이미지만 프로필의 차례로, `packs`는 고른 팩과 읽지 않은 자리, 두 `PackPlace`는 갈래마다 옮김, `inputs`의 차례, `registry`는 레지스트리 내용 다이제스트. 실행 입력 다이제스트는 계획 3.5절의 줄 그대로다(이미지 줄 없음). **같은 파일이 `dut`와 `listed_dut`에 함께 들 때**: 목록마다 온전하다. 든 자리마다 항목 하나와 다이제스트 줄 하나이고, 목록의 프로필에서 실행 프로필의 이름은 뺀다(20.8절, 20.15절의 14).
+   - 결정 5절의 safety-4(중단 길의 안전화 차례): 저장한 안전 계획의 차례(`safe_order`의 연 역할, 그다음 연 차례). 1단계 입력에서는 연 차례 그대로다(20.7절).
+   - 부록 C 3.6절: 21절과 11.3절.
+3. **코드.** 계약 50의 표면과 골격이다. `parse_args`의 답과 1단계의 동작은 그대로다.
+   - `src/limits.rs`: `STREAM_CREDIT` 1, `STREAM_BUDGET` 8(컴파일 때 단언 둘), `LOG_LINES_MAX` 100, `TYPE_INPUTS_MAX` 32. 상수마다 이유를 주석에 적었다.
+   - `src/command.rs`: `CheckRequest`, `PlanRequest`, `Command::{Check, Plan}`, `RunRequest::selection`(`hbs_plan::Selection`), `UsageError::NotAName`.
+   - 새 `src/check.rs`: `CheckCode { Clean = 0, Findings = 1 }`, `check`, `plan`. 골격: `hbs: check: 쓸 수 없음(이 단계에 없음)`(`plan`도 같은 꼴) 한 줄과 `Err(CliError::NotInThisStage { what })`. 아무것도 읽지 않는다.
+   - `src/error.rs`: `CliError`의 새 갈래 여섯(`AbsolutePath`, `Project`, `ProjectsDiffer`, `Chain`, `TooManyTypes`, `NotInThisStage`). 모두 종료 2.
+   - `src/load.rs`: 비지 않은 선택은 `TestCount` 다음에 단계 골격(`--test`나 `--tag`)으로 멈춘다. 1단계 적재 길은 파일의 모든 테스트를 돌므로 그대로 받으면 선택을 말없이 버린다(W-2 (b)).
+   - `src/install.rs`: `Install::packs()`(제품 팩 자리, 진짜).
+   - `src/text.rs`: `not_in_this_stage(what)`. `src/main.rs`: 8.1절의 새 두 글(`plan`의 둘째 테스트 파일 `Repeated { option: "<test.hbt>" }`, `NotAName`)과 그 단위 시험.
+   - `src/session.rs`의 효과 `match`는 그대로다: 이 판의 엔진은 스트림이 있는 계획에 `NotInThisStage`로 답하므로 `Subscribe`, `Mark`, `Capture`가 호스트에 오지 않는다(21.7절).
+4. **시험.** 새 `tests/stage_two/`(2개: `check`와 `plan`의 골격, 선택이 있는 `run`의 골격과 폴더 없음). 넓힘: `tests/surface`(새 시그니처와 상수), `tests/limits`(상수 넷의 값), `tests/install`(제품 팩 자리), `tests/exit`(새 갈래 여섯이 2), `text::tests`(골격의 글, 엔진 골격의 글), `main::tests`(사용법 글 둘). 잡는 변이는 각 시험의 주석과 20.11절에 있다. `src/limits.rs`의 두 단언이 값을 넘기면 컴파일되지 않는 것은 값을 바꿔 돌려 보지 않았다.
+5. **`hbs_testkit.md` 6.2절의 한 문장.** 묶음 B의 대화록에서 `> ` 줄은 알림(`device.credit`)일 수 있고 그 뒤에 `< ` 줄이 없을 수 있으며 `< ` 줄도 알림(`device.event`, `log`)일 수 있다. 코드는 그대로다(부록 C 3.2.4절).
+6. `.\tools\cargo.ps1 fmt --all`을 돌렸다. `clippy -p hbs_cli --all-targets --all-features --locked -- -D warnings`가 통과했고 핵심 gate가 통과했다(첫 실행은 셸에 `ops\env.ps1` 없이 띄워 toolchain 단계에서 멈췄고, 둘째 실행은 문서 한 줄을 고치려고 도중에 멈췄다. 셋째 실행이 커밋한 트리 그대로에서 통과했다).
+
+**고친 1단계·1부·2부 시험(수용 기준 2)**
+
+- 기대가 바뀐 것은 없다.
+- 리터럴만(W-3, `RunRequest::selection`, 20.2절): `tests/args/mod.rs`의 `run_of`, `tests/support/mod.rs`의 `request`, `src/session.rs`의 단위 시험의 `RunRequest`. 빈 선택이다.
+- 기대를 바꾸지 않고 단언을 더한 시험: `tests/exit`의 `errors_before_a_record_exists_exit_with_2`(새 갈래 여섯), `text::tests::the_engine_and_fold_errors_have_the_words_of_8_4`(`EngineError::NotInThisStage`, 행 i1의 요청 1).
+- gate의 tests 단계: `test result:` 줄 43개, 통과 1655(행 i1과 i2의 1648에서 +7: `tests/stage_two` 2, `tests/surface` 1, `tests/limits` 1, `tests/install` 1, `text::tests` 1, `main::tests` 1), 실패 0, 무시 0.
+
+**계획과 달라진 곳과 이유**
+
+1. **표면을 이 행이 정했다.** 계획은 "stubs for functions that are new"만 적었다. `check`와 `plan`은 `run`처럼 적재 오류가 있어 `Result<CheckCode, CliError>`를 돌려준다(`fmt`의 `FmtCode`와 다르다). 선택은 `RunRequest`의 멤버로 이 행이 더했다: 물결 꾸러미가 공개 모양을 바꾸지 않게 하려는 것이다(W-3).
+2. **선택이 있는 `run`은 단계 골격이다.** `parse_args`는 `--test`, `--tag`를 계속 `NotSupportedYet`으로 막지만 라이브러리 호출자는 `selection`을 줄 수 있다. 1단계 적재 길은 그것을 모르므로 `NotInThisStage`로 멈춘다.
+3. **`hbs_record.md` 5.4절의 낱말 셋**(`credit_exceeded`, `subscription_unknown`, `stream_budget`)을 이 행이 더하지 못했다. 그 문서는 행 i3의 소유 경로 밖이다(요청 6).
+4. **`TestCount`의 글**은 S2-N16b가 바꾼다(테스트 파일 0개만, `hbs: 테스트 파일이 없다`). 지금 그것을 고정한 시험은 그 꾸러미의 넘김이다(20.3절, 요청 9).
+5. 20.15절의 18개와 21.8절의 7개는 계획, 부록, 결정이 정하지 않아 이 행이 정한 것이다(요청 10).
+
+**주도 세션에 넘길 요청**
+
+1. **사전 점검의 거절을 기록에 싣는 꼴**(20.16절의 1). `refused` 줄의 진단은 입력, 위치, 범위, 층, 종류를 요구하는데 `hbs_plan::Refusal`은 원천이 없을 수 있고(`source: None`) 층(`Layer`)과 종류의 철자(`PreflightKind`의 `as_str`)가 없다. 계약 29c와 계약 25 가운데 어디가 정하는지. S2-N16b 전에 필요하다.
+2. **선택이 엔진에 가는 길**(20.16절의 2): `Preflight::selected`를 돌 수 있는 계획에 싣는 표면(계약 25). 행 i1의 요청 5와 같다.
+3. **머리의 `units`**(20.16절의 3): 고른 팩의 단위 선언을 그 팩과 함께 내주는 레지스트리의 표면(계약 26)이 없다.
+4. **채널이 없는 역할**(20.16절의 4): 행 i1의 요청 4, 행 i2의 Q3과 같은 물음. 이 행은 11.2절의 "채널 정확히 하나"를 바꾸지 않았다. `s1_boot`의 `uart`가 막힌다.
+5. **arch-3**(20.16절의 5): 계약 50만으로는 닫을 수 없다(`fold(&[Event])`, `read_run`, 계약 25에 표본 수의 상한이 없다). 어느 계약이 닫을지 정해 달라.
+6. **`hbs_record.md` 5.4절**: "포트를 잃은 이유"에 `credit_exceeded`, `subscription_unknown`(`text`는 그 `subscription`)을, 첫 표(호출과 교환의 줄)에 `stream_budget`(보내지 않은 구독)을 더해 달라(21.6절). 그때까지 `hbs_cli.md` 6.5절의 "그 목록 밖의 낱말을 쓰지 않는다"와 21.6절이 어긋난다.
+7. **`hbs_engine.md` 16.21절**의 "그 글을 고정하는 시험과 `hbs_cli.md` 8.4절의 행은 행 i3의 몫이다"는 이 행으로 닫혔다. 그 문서의 주인이나 단계 끝 손질에서 맞춰 달라.
+8. **골격을 없애는 꾸러미의 범위.** S2-N11(`FoldError::NotInThisStage`), S2-N12(`WireError::NotInThisStage`), S2-N13(`StoreError::NotInThisStage`), S2-N14(`EngineError::NotInThisStage`)가 그 갈래를 없애면 `hbs_cli/src/text.rs`의 갈래와 그 시험(`the_stage_stubs_of_contract_29_say_not_in_this_stage`, `the_fold_errors_of_contract_29c_name_their_line`, `the_engine_and_fold_errors_have_the_words_of_8_4`의 한 줄)과 `hbs_cli.md` 8.3, 8.4절의 행이 함께 가야 한다. 그 꾸러미들의 범위에 그 경로를 넣어 달라.
+9. **S2-N16a와 S2-N16b의 넘김.** S2-N16a: `tests/args`의 첫 인자 표(`check`, `plan`, 명령 없음), `tests/binary`의 `check` 행(사용법 줄)과 명령 없음 행, `tests/stage_two`의 `check`·`plan` 골격 시험을 동작 시험으로. S2-N16b: `tests/args`의 `--test`, `--tag`, 둘째 테스트 파일 행, `tests/binary`의 둘째 테스트 파일 행, `tests/load`의 `a_request_without_exactly_one_test_file_stops_at_once`, `text::tests::the_load_errors_have_the_words_of_8_2`의 `test_count` 단언, `tests/stage_two`의 선택 골격 시험, `tests/install`의 `type_files` 시험(`STD_TYPE_FILES`를 없앨 때).
+10. **확인해 달라: 20.15절과 21.8절.** 특히 12(머리의 `registry`는 레지스트리 내용 다이제스트: 행 j3의 `a_<id>`와 `runs.txt`가 따른다), 14(같은 파일은 든 자리마다), 15(중단 길의 차례), 7(레지스트리의 문제는 멈추지 않고 `check`의 종료 코드에 세지 않는다), 5(프로젝트가 다른 테스트 파일은 멈춘다), 8(목록의 프로필의 절차 파일은 읽지 않는다), 16(`TYPE_INPUTS_MAX` = 32), 그리고 20.9절의 글 전부.
+11. **S2-C4와 이 문서.** 20.4절과 20.9절은 main에 병합된 S2-C4의 표면(`TypeFilePart::text`, 바이트를 실은 `PartProblem`, `hbs_files::PRODUCT_PACKS`와 `app_places`)과 S2-N6의 `RegistryProblem`(골격 갈래 없음)을 가리킨다. 이 가지(바탕 `78149aa`)에는 그 표면이 없고 이 행의 코드는 그것을 쓰지 않는다. 3b 병합 때 문서와 main이 맞는지 봐 달라. `Install::packs()`와 `PRODUCT_PACKS`가 같은 경로를 두 곳에서 짓는다: S2-N16a가 하나로 모을지 정해 달라(20.15절의 17).
+12. **`sim.advance`의 알아들은 거부**(11.2절, 20.16절의 6): 이 행은 1단계의 읽기(`not_understood`와 원문)를 그대로 두었다. 낱말을 나누려면 `hbs_record.md` 5.4절이 바뀐다.
+
+**확인하지 못한 것**
+
+- 20.4~20.8절과 21절의 동작은 본문이 없어(S2-N8, S2-N9a/b, S2-N12, S2-N16a/b) 대 보지 못했다. 특히 A10의 `files`와 `pack_groups`를 짓는 법, 닫힘의 파일 번호와 계획의 `SourceMap::file`이 맞는지는 `hbs_plan`의 본문(S2-N9a)이 정한다.
+- G 크레이트는 빌드하지 않았다. `hbs_cli`에 의존하는 G 크레이트는 없다.
+
 ## 수용 기준별 근거
 
 ### 행 h1
@@ -337,6 +403,23 @@
 ```
 - 뺀 줄: `START` 줄들, `policy from` 줄, `Selection` 줄. `Selection` 줄 내용: 주인 `hbs_cli`, `hbs_engine`, `hbs_plan`, `hbs_record`, `hbs_run_store`, `hbs_schema`, `hbs_simhost`, `hbs_wire`. crate 항목 열넷. 읽는 크레이트는 `hbs_plan`(`fixtures/s2/checks/`의 107개, `fixtures/s2/errors/`의 셋, `.plan` 열 개). 풀리지 않은 읽는 쪽 없음.
 - gate는 커밋 전의 작업 트리에서 첫 회에 통과했고, 커밋 `4c43f0987c8d1068bc4c03646e9b339553c33e13`은 그 트리 그대로다(그 뒤 고친 것 없음). 로그: `D:\hbstudio-wt\n3\target\gate-i1i2.log`
+
+### 행 i3
+```
+[gate] mode=core tree=D:\hbstudio-wt\n3 scope=D:\hbstudio-wt\coord\packages\S2-C3\scope.txt base=78149aa84272118829d86ef6c2a324c22ab2e085; 230 changed path(s)
+[gate] Rust 1.98.1 / x86_64-pc-windows-msvc
+[gate] Paths: 230 changed path(s) authorized (committed since base, index, working tree, untracked)
+[gate] Layers: 23 workspace crate(s) checked against the policy; API rules applied to 23 crate(s); fixture paths checked in 291 file(s) outside tests/ and src/fixtures/
+[gate] Compile-time reads: 496 include_str!/include_bytes! call(s) in 17 crate(s); 0 unresolved (the source does not name the file)
+[gate] Scans: 1233 files outside legacy/ (1231 text, 2 binary and not read, 0 unreadable); 16 banned terms; 18 wire field names and 107 wire key names (as keys also allowed in hbs_rpc); stage-stub marker NotInThisStage found 229 time(s)
+[gate] Licenses and sources: target x86_64-pc-windows-msvc; normal, build and dev dependencies; all features; 636 external packages before target filtering
+[gate] Clippy pass: non-test targets, unwrap family forbidden
+[gate] Clippy pass: all targets
+[gate] Compiled sources: 1459 file(s) from 48 dep-info file(s); none under legacy/, every .rs file scanned; 368 compile-time read(s) of files outside their crate, each named in its source
+[gate] PASS (core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests)
+```
+- 뺀 줄: `START` 줄들, `policy from` 줄, `Selection` 줄. `Selection` 줄 내용: 주인 `hbs_cli`, `hbs_engine`, `hbs_plan`, `hbs_record`, `hbs_run_store`, `hbs_schema`, `hbs_simhost`, `hbs_wire`. crate 항목 열넷. 읽는 크레이트는 `hbs_plan`(`fixtures/s2/checks/`의 107개, `fixtures/s2/errors/`의 셋, `.plan` 열 개). 풀리지 않은 읽는 쪽 없음.
+- gate는 커밋 전의 작업 트리에서 통과했고, 커밋 `cd78b775f7a3e2ecd18c4704babbe7adaa8fdb49`은 그 트리 그대로다(그 뒤 고친 것 없음). 로그: `D:\hbstudio-wt\n3\target\gate-i3.log`
 
 ## 계약과 다른 점, 남은 것
 
