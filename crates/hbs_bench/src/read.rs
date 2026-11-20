@@ -1,12 +1,13 @@
-//! What the two decoders share: the findings on one file, and the readers of one value
-//! (contract 16, the common rules of reading values and section 6).
+//! What the decoders share: the findings on one file, and the readers of one value (contracts
+//! 16 and 23, the common rules of reading values and the decode kinds).
 //!
 //! A reader that gives `None` has added exactly one finding on that value. A check that
 //! depends on a value with a finding is not made, so a value has at most one finding.
 
 use hbs_schema::{
     Decoded, Diagnostic, DiagnosticData, DiagnosticKind, Dimension, Name, Quantity,
-    QuantityParseError, Severity, TreeEntry, TreeKind, TreeTable, TreeValue, UnitTable,
+    QuantityParseError, Severity, Spanned, TreeEntry, TreeKind, TreeTable, TreeValue, TypeName,
+    UnitTable,
 };
 use hbs_text::ByteRange;
 
@@ -49,14 +50,6 @@ impl Findings {
             diagnostics: self.found,
         }
     }
-}
-
-/// The answer of a decoder whose body is a later wave package's: one finding
-/// `not-in-this-stage` on `range` and no value (S2-C plan C-1).
-pub(crate) fn not_in_this_stage<T>(range: ByteRange, place: &str) -> Decoded<T> {
-    let mut found = Findings::new();
-    found.add(BenchKind::NotInThisStage, range, place);
-    found.finish(None)
 }
 
 /// Reads every part in order, and gives them all, or `None` when one of them is `None`. No
@@ -149,6 +142,23 @@ pub(crate) fn name(found: &mut Findings, value: &TreeValue, place: &str) -> Opti
     read
 }
 
+/// The `name` of a file: a name, and the name the file was given under (its file name
+/// without the suffix) when the caller gives one; otherwise `name-mismatch` on the value.
+pub(crate) fn own_name(
+    found: &mut Findings,
+    entry: &TreeEntry,
+    expected_name: Option<&str>,
+) -> Option<Name> {
+    let name = name(found, &entry.value, &entry.key)?;
+    match expected_name {
+        Some(expected) if name.as_str() != expected => {
+            found.add(BenchKind::NameMismatch, entry.value.range, &entry.key);
+            None
+        }
+        _ => Some(name),
+    }
+}
+
 /// A key that must be a name: the finding goes on the key.
 pub(crate) fn key_name(found: &mut Findings, entry: &TreeEntry, place: &str) -> Option<Name> {
     let read = Name::new(&entry.key);
@@ -201,4 +211,107 @@ pub(crate) fn quantity_text(
             None
         }
     }
+}
+
+/// A string value as written, with the range of the value (quotes included).
+pub(crate) fn spanned_text(
+    found: &mut Findings,
+    value: &TreeValue,
+    place: &str,
+) -> Option<Spanned<String>> {
+    text(found, value, place).map(|text| Spanned {
+        value: text.to_owned(),
+        range: value.range,
+    })
+}
+
+/// A name written as a string value, with the range of the value.
+pub(crate) fn spanned_name(
+    found: &mut Findings,
+    value: &TreeValue,
+    place: &str,
+) -> Option<Spanned<Name>> {
+    name(found, value, place).map(|name| Spanned {
+        value: name,
+        range: value.range,
+    })
+}
+
+/// An array of names, in the order written, repeats kept.
+pub(crate) fn names(found: &mut Findings, value: &TreeValue, place: &str) -> Option<Vec<Name>> {
+    let items = array(found, value, place)?;
+    every(
+        items
+            .iter()
+            .enumerate()
+            .map(|(index, item)| name(found, item, &element_of(place, index))),
+    )
+}
+
+/// An array of strings, in the order written.
+pub(crate) fn texts(found: &mut Findings, value: &TreeValue, place: &str) -> Option<Vec<String>> {
+    let items = array(found, value, place)?;
+    every(
+        items
+            .iter()
+            .enumerate()
+            .map(|(index, item)| text(found, item, &element_of(place, index)).map(str::to_owned)),
+    )
+}
+
+/// An integer value that fits `T`: a value of another kind is `value-type`, an integer
+/// outside `T` (a negative one for an unsigned `T`) is `value-out-of-range`.
+pub(crate) fn bounded<T: TryFrom<i128>>(
+    found: &mut Findings,
+    value: &TreeValue,
+    place: &str,
+) -> Option<T> {
+    let TreeKind::Integer(number) = value.kind else {
+        found.add(BenchKind::ValueType, value.range, place);
+        return None;
+    };
+    let read = T::try_from(number).ok();
+    if read.is_none() {
+        found.add(BenchKind::ValueOutOfRange, value.range, place);
+    }
+    read
+}
+
+/// A text of type name form: one name, or names joined by single dots (`supply`, `std`,
+/// `acme.relay8`). A text with a major (`supply@1`) is not one.
+pub(crate) fn type_name(found: &mut Findings, value: &TreeValue, place: &str) -> Option<TypeName> {
+    let text = text(found, value, place)?;
+    let read = TypeName::new(text);
+    if read.is_none() {
+        found.add(BenchKind::NameInvalid, value.range, place);
+    }
+    read
+}
+
+/// A dot-qualified name: a type name form with at least one dot (`std.can`, `acme.relay8`).
+/// A bare name (`console`) is not one.
+pub(crate) fn dotted_name(
+    found: &mut Findings,
+    value: &TreeValue,
+    place: &str,
+) -> Option<TypeName> {
+    let text = text(found, value, place)?;
+    let read = TypeName::new(text).filter(|_| text.contains('.'));
+    if read.is_none() {
+        found.add(BenchKind::NameInvalid, value.range, place);
+    }
+    read
+}
+
+/// A key of type name form: the finding goes on the key.
+pub(crate) fn key_type_name(
+    found: &mut Findings,
+    entry: &TreeEntry,
+    place: &str,
+) -> Option<TypeName> {
+    let read = TypeName::new(&entry.key);
+    if read.is_none() {
+        found.add(BenchKind::NameInvalid, entry.key_range, place);
+    }
+    read
 }

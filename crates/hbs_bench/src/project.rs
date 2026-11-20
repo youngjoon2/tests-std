@@ -1,9 +1,10 @@
 //! The project file (`hbstudio.toml`): the pins of pack versions and type majors, and the
 //! reading of versions and version requirements (design 2, design 4 "버전").
 
-use hbs_schema::{Decoded, Spanned, Tree, TypeName};
+use hbs_schema::{Decoded, Spanned, Tree, TreeEntry, TreeValue, TypeName};
 
-use crate::read;
+use crate::kind::BenchKind;
+use crate::read::{self, Findings, every, place_of};
 
 /// A pack version `major.minor.patch`. The order is the order of the three numbers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -147,10 +148,74 @@ pub struct TypePin {
     pub major: u32,
 }
 
-/// Decodes the tree of `hbstudio.toml`.
+/// Decodes the tree of `hbstudio.toml`: `schema`, the pack pins of `[pack]` and the type pins
+/// of `[type]`, each in key order. A key is a type name form (`demo`, `"acme.relay8"`).
 ///
-/// Stage stub: one finding `not-in-this-stage` on the root table, no value. The wave package
-/// of `hbs_bench` gives the body (`hbs_bench.md`).
+/// The value is `None` when any diagnostic is an error. Nothing here says that a pinned pack
+/// or type is installed.
 pub fn decode_project(tree: &Tree) -> Decoded<Project> {
-    read::not_in_this_stage(tree.root.range, "hbstudio.toml")
+    let mut found = Findings::new();
+    let root = &tree.root;
+    let mut packs = Some(Vec::new());
+    let mut types = Some(Vec::new());
+    for entry in &root.entries {
+        let key = entry.key.as_str();
+        let value = &entry.value;
+        match key {
+            "schema" => read::schema(&mut found, value, key),
+            "pack" => packs = pins(&mut found, value, key, pack_pin),
+            "type" => types = pins(&mut found, value, key, type_pin),
+            _ => found.add(BenchKind::KeyUnknown, entry.key_range, key),
+        }
+    }
+    read::require(&mut found, root, "", &["schema"]);
+    let project = match (packs, types) {
+        (Some(packs), Some(types)) => Some(Project { packs, types }),
+        _ => None,
+    };
+    found.finish(project)
+}
+
+/// The pins of one table, in key order.
+fn pins<T>(
+    found: &mut Findings,
+    value: &TreeValue,
+    place: &str,
+    pin: fn(&mut Findings, &TreeEntry, &str) -> Option<T>,
+) -> Option<Vec<T>> {
+    let table = read::table(found, value, place)?;
+    every(
+        table
+            .entries
+            .iter()
+            .map(|entry| pin(found, entry, &place_of(place, &entry.key))),
+    )
+}
+
+/// `<pack id> = "<version requirement>"`.
+fn pack_pin(found: &mut Findings, entry: &TreeEntry, place: &str) -> Option<PackPin> {
+    let id = read::key_type_name(found, entry, place);
+    let version = read::text(found, &entry.value, place).and_then(|text| {
+        let requirement = VersionReq::parse(text);
+        if requirement.is_none() {
+            found.add(BenchKind::VersionInvalid, entry.value.range, place);
+        }
+        requirement
+    });
+    let (id, version) = id.zip(version)?;
+    Some(PackPin {
+        id,
+        version: Spanned {
+            value: version,
+            range: entry.value.range,
+        },
+    })
+}
+
+/// `<type name> = <major>`.
+fn type_pin(found: &mut Findings, entry: &TreeEntry, place: &str) -> Option<TypePin> {
+    let name = read::key_type_name(found, entry, place);
+    let major = read::bounded::<u32>(found, &entry.value, place);
+    let (name, major) = name.zip(major)?;
+    Some(TypePin { name, major })
 }

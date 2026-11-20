@@ -4,7 +4,7 @@
 
 use hbs_bench::{InitialState, Rule, RuleEffect, SimModel, decode_sim_model};
 use hbs_schema::fixtures::{TreeBuilder, TreeItem, amps, decimal, name, unit, volts};
-use hbs_schema::{Decoded, Layer, Nanos, Quantity, Tree, UnitTable, Value};
+use hbs_schema::{Decoded, Layer, Nanos, Quantity, Spanned, Tree, UnitTable, Value};
 use hbs_script::CompareOp;
 use hbs_script::fixtures::{compare, condition, in_range, quantity, word};
 
@@ -448,7 +448,9 @@ fn a_quantity_without_its_unit_or_dimension_has_the_unit_kinds() {
 /// Each `when` string read by the condition grammar, every finding on the whole string: a
 /// bare name on the left, text the grammar refuses (a missing value, a number the format
 /// refuses, a hold `for D`, which belongs to a judging line of `.hbt` and is no part of a
-/// condition: `hbs_script.md` 21), and forms of later contracts (`contains`, `+-`).
+/// condition: `hbs_script.md` 21), and forms of contract 22 a model does not read (`contains`,
+/// `+-`: `condition-invalid` since S2-N7, `hbs_bench.md` 5.1; handed over to S2-N7, which
+/// changed the two from `not-supported-yet`).
 #[test]
 fn when_strings_are_read_by_the_condition_grammar_with_findings_on_the_string() {
     let refused = [
@@ -457,13 +459,13 @@ fn when_strings_are_read_by_the_condition_grammar_with_findings_on_the_string() 
         ("condition-invalid", Layer::Syntax, "main.voltage >= 012 V"),
         ("condition-invalid", Layer::Syntax, ""),
         (
-            "not-supported-yet",
-            Layer::Structure,
+            "condition-invalid",
+            Layer::Syntax,
             "main.text contains BOOT",
         ),
         (
-            "not-supported-yet",
-            Layer::Structure,
+            "condition-invalid",
+            Layer::Syntax,
             "main.voltage == 12 V +- 1 V",
         ),
         (
@@ -502,8 +504,8 @@ fn when_strings_are_read_by_the_condition_grammar_with_findings_on_the_string() 
     assert_findings(&decoded.diagnostics, &expected);
 }
 
-/// A rule with neither `draw` nor `emit` is reported on its table; a `draw` with `role` only
-/// is reported on the `draw` table.
+/// A rule with none of `draw`, `emit` and `put` is reported on its table; a `draw` with
+/// `role` only is reported on the `draw` table.
 #[test]
 fn a_rule_or_draw_without_an_effect_is_effect_missing_on_its_table() {
     let text = "[[rule]]\nwhen = []\nafter = \"1 s\"\n\n[[rule]]\nwhen = []\nafter = \"1 s\"\ndraw = { role = \"main\" }\n";
@@ -555,10 +557,11 @@ fn an_empty_draw_is_key_missing_and_effect_missing_on_its_table() {
     );
 }
 
-/// `emit` (contract 24) is outside the subset, alone or beside `draw` as in design 14. Its
-/// rule has an effect, so it is not `effect-missing`; the file gives no model.
+/// `emit` (contract 24) decodes alone or beside `draw` as in design 14, the effects in the
+/// file order of their keys (`hbs_bench.md` 5.1; handed over to S2-N7, which changed the answer
+/// from `not-supported-yet` on the key and no model).
 #[test]
-fn emit_is_not_supported_yet_on_the_key_and_the_file_gives_no_value() {
+fn emit_decodes_alone_or_beside_draw_in_the_order_of_its_keys() {
     let text = "[[rule]]\nwhen = []\nafter = \"1 s\"\nemit = { role = \"uart\", line = \"BOOT OK\" }\n\n[[rule]]\nwhen = []\nafter = \"300 ms\"\nemit = { role = \"uart\", line = \"BOOT OK\" }\ndraw = { role = \"main\", current = \"1 A\" }\n";
     let emit = || {
         TreeItem::inline(vec![
@@ -578,12 +581,39 @@ fn emit_is_not_supported_yet_on_the_key_and_the_file_gives_no_value() {
         .pair("draw", draw_main())
         .finish();
     let decoded = decode(&tree);
-    assert_eq!(decoded.value, None);
-    assert_findings(
-        &decoded.diagnostics,
-        &[
-            error("not-supported-yet", Layer::Structure, nth(text, "emit", 1)),
-            error("not-supported-yet", Layer::Structure, nth(text, "emit", 2)),
-        ],
+    assert!(decoded.diagnostics.is_empty(), "{:?}", decoded.diagnostics);
+    let banner = |nth_one: usize| RuleEffect::Emit {
+        role: name("uart"),
+        reading: name("line"),
+        fields: vec![(
+            None,
+            Spanned {
+                value: "BOOT OK".to_owned(),
+                range: nth(text, "\"BOOT OK\"", nth_one),
+            },
+        )],
+    };
+    let draw = RuleEffect::Draw {
+        role: name("main"),
+        input: name("current"),
+        value: amps(1, 0),
+    };
+    assert_eq!(
+        decoded.value,
+        Some(SimModel {
+            initial: Vec::new(),
+            rules: vec![
+                Rule {
+                    when: Vec::new(),
+                    after: Nanos(1_000_000_000),
+                    effects: vec![banner(1)],
+                },
+                Rule {
+                    when: Vec::new(),
+                    after: Nanos(300_000_000),
+                    effects: vec![banner(2), draw],
+                },
+            ],
+        })
     );
 }

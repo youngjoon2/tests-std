@@ -30,18 +30,17 @@ pub enum BenchKind {
     RailUnknown,
     /// A rail whose voltages are not `min <= nominal <= max`.
     RailOrder,
-    /// A `when` or `check` entry that is not a condition of the shared grammar.
+    /// A `when` or `check` entry that is not a condition of the shared grammar, or a model
+    /// condition whose test or value is a form a model does not read.
     ConditionInvalid,
     /// A condition whose left operand is a kind the context does not take. The same name as
     /// in the other contexts of the grammar.
     OperandNotAllowed,
-    /// A rule without an effect.
+    /// A rule without an effect, a `draw` without an input, an `emit` without its reading, or
+    /// an empty table of event fields.
     EffectMissing,
     /// Warning: the profile names no simulation model.
     SimModelMissing,
-    /// A key of the design that the stage-1 subset does not hold, or a condition of a later
-    /// contract. The wave packages of stage 2 remove it.
-    NotSupportedYet,
     /// A name listed twice where a list holds each name once (`features`, `safe_order`).
     MemberDuplicate,
     /// A name that names no role of the resolved profile.
@@ -84,15 +83,13 @@ pub enum BenchKind {
     IdNamespace,
     /// A version or a version requirement that the reading rule does not take.
     VersionInvalid,
-    /// Two keys of which exactly one may be written (`descriptor` and `run`).
+    /// Two keys of which exactly one may be written (`descriptor` and `run`, `file` and
+    /// `run`), or a second reading key of an `emit`.
     KeyConflict,
     /// `[[unit]]` in a manifest: pack units are declared in type files in stage 2.
     UnitInManifest,
     /// A word that the key's closed list does not hold (an effect class, an origin).
     WordUnknown,
-    /// The decoder of a later wave package: nothing is decoded yet. The wave packages of
-    /// stage 2 remove it.
-    NotInThisStage,
 }
 
 impl BenchKind {
@@ -114,7 +111,6 @@ impl BenchKind {
             BenchKind::OperandNotAllowed => "operand-not-allowed",
             BenchKind::EffectMissing => "effect-missing",
             BenchKind::SimModelMissing => "sim-model-missing",
-            BenchKind::NotSupportedYet => "not-supported-yet",
             BenchKind::MemberDuplicate => "member-duplicate",
             BenchKind::RoleUnknown => "role-unknown",
             BenchKind::SafeOrderEmpty => "safe-order-empty",
@@ -137,7 +133,6 @@ impl BenchKind {
             BenchKind::KeyConflict => "key-conflict",
             BenchKind::UnitInManifest => "unit-in-manifest",
             BenchKind::WordUnknown => "word-unknown",
-            BenchKind::NotInThisStage => "not-in-this-stage",
         }
     }
 
@@ -184,7 +179,6 @@ impl BenchKind {
             | BenchKind::OperandNotAllowed
             | BenchKind::EffectMissing
             | BenchKind::SimModelMissing
-            | BenchKind::NotSupportedYet
             | BenchKind::MemberDuplicate
             | BenchKind::SafeOrderEmpty
             | BenchKind::ChainEmpty
@@ -193,8 +187,7 @@ impl BenchKind {
             | BenchKind::AddressRangeOrder
             | BenchKind::KeyConflict
             | BenchKind::UnitInManifest
-            | BenchKind::WordUnknown
-            | BenchKind::NotInThisStage => Layer::Structure,
+            | BenchKind::WordUnknown => Layer::Structure,
         }
     }
 
@@ -216,7 +209,6 @@ impl BenchKind {
             BenchKind::OperandNotAllowed => "이 자리의 조건은 왼쪽에 `역할.읽기[.필드]`만 받는다",
             BenchKind::EffectMissing => "효과가 없다",
             BenchKind::SimModelMissing => "DUT 모델 없음: 프로필에 `sim`이 없다",
-            BenchKind::NotSupportedYet => "설계에 있는 꼴이지만 1단계가 읽는 부분집합 밖이다",
             BenchKind::MemberDuplicate => "한 번만 적어야 하는 이름이 두 번 있다",
             BenchKind::RoleUnknown => "프로필에 그 이름의 역할이 없다",
             BenchKind::SafeOrderEmpty => {
@@ -245,9 +237,6 @@ impl BenchKind {
                 "2단계에는 팩 단위를 타입 파일에 선언한다. 매니페스트의 `[[unit]]`은 받지 않는다"
             }
             BenchKind::WordUnknown => "이 키가 받는 낱말이 아니다",
-            BenchKind::NotInThisStage => {
-                "쓸 수 없음(이 단계에 없음): 이 복호기는 뒤의 꾸러미가 채운다"
-            }
         }
     }
 }
