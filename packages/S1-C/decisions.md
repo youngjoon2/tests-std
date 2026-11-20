@@ -190,3 +190,15 @@ S1-14 (`hbs_simhost`)
 S1-10b (`hbs_sim` settle bound)
 - 1: `hbs_sim.md` 6.2 and 8 state the bound and its answer (`Unsettled { at }`); the value (1024) is a crate constant and goes into 10 (what callers must not assume). Stage-end document pass.
 - 2: the bound's tests stay in `tests/settling/`.
+
+## 16. S1-D2 accepted; input of the stage-end document pass S1-D3 (2026-11-20)
+
+- ADR 0027 is accepted as written ("승인" at the merge): `저장 중` joins the fixed vocabulary for the stage-2 status bar item; design 14's verdict line has no `value` (its spelling belongs to contract 24); the ADR README rule's examples gain 0027.
+- S1-D3 (after S1-15 and before the freeze) does, from the S1-D2 report and the decisions above:
+  - the documents of wave 4 and 5: `hbs_engine.md`, `hbs_run_store.md`, `hbs_cli.md`, `hbs_sim.md` 17 onwards (skeleton text; decisions 15 and the S1-11 `fix.md`; S1-14 and S1-14b readings; S1-13 readings);
+  - the text made stale by the merges after S1-D2's base: `hbs_sim.md` 8 and 6.2 (the bound of S1-10b, value in 10), the S1-12b sentences (`hbs_wire.md` 4, 8, 13; `hbs_record.md` 4.1), decision 14;
+  - the open "확인이 필요하다" lines (`hbs_bench.md` 14, `hbs_files.md` 13, `hbs_catalog.md` 15) where a decision exists, and the readings of S1-5, S1-6, S1-1 (request 1: `hbs_text.md` 4.3 item 8 against the code and its test) that have none: those are reported to the lead, not written;
+  - the out-of-scope mismatches S1-D2 listed (`interfaces.md` 3.2 and 3.3 future tense, `hbs_shell.md` backticks for `저장 중`, `hbs_ui.md` 199 "U1b의 몫", `requirements.md` status bar row);
+  - the three stale code comments go to whichever package touches those crates next (not a document package).
+- `docs/process/lead.md` line 63 and design 12 "일하는 방식" against ADR 0026: the lead's own update.
+- S1-7 request 1 (a test that compares the `runs.txt` digests): goes into S1-15's acceptance (the CLI computes input digests).
