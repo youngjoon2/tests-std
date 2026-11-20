@@ -11,7 +11,7 @@
 //! against the profile when it is made (section 6).
 
 use hbs_bench::DutProfile;
-use hbs_catalog::{DeviceType, ReadingClass, Registry};
+use hbs_catalog::{DeviceType, EffectDecl, ReadingClass, Registry, SafeDecl};
 use hbs_plan::{Invoke, Observation, Plan, PlanNode, PlanNodeKind, PlanRole, PlanTestExpr};
 use hbs_schema::{Name, Nanos, StepRef, UnitTable, Value, ValueType};
 use hbs_script::{ConditionTest, Operand, ValueExpr};
@@ -183,14 +183,24 @@ fn role_fits(role: &PlanRole, uses: &[Use<'_>], registry: &Registry, dut: &DutPr
 /// and its effect class, and the confirm condition as an observation of the role (the reading
 /// the bare name names, its one field, its poll period, the operator and the values bound as
 /// written).
+///
+/// A safe state the role chooses, a type without one, and a safe verb whose effect depends on
+/// the role (contract 24) are forms this engine does not run yet: such a role does not fit
+/// (S2-C plan W-2; contract 29d gives the engine the role's safe position).
 fn safe_fits(role: &PlanRole, kind: &DeviceType, units: &UnitTable) -> bool {
-    let Some(verb) = kind.verb(&kind.safe.verb) else {
+    let SafeDecl::Fixed(declared) = &kind.safe else {
         return false;
     };
-    if role.safe.verb != verb.name || role.safe.effect != verb.effect {
+    let Some(verb) = kind.verb(&declared.verb) else {
+        return false;
+    };
+    let EffectDecl::Always(effect) = verb.effect else {
+        return false;
+    };
+    if role.safe.verb != verb.name || role.safe.effect != effect {
         return false;
     }
-    let confirm = &kind.safe.confirm;
+    let confirm = &declared.confirm;
     let Operand::Bare(reading) = &confirm.left else {
         return false;
     };
@@ -274,11 +284,16 @@ fn value_fits(
 
 /// Rules 4 and 5 for an action: the verb is the type's, the argument names are the verb's
 /// parameters and every required parameter is there, and every reading the verb reads before
-/// it is called is a level reading of the type.
+/// it is called is a level reading of the type. A verb whose effect depends on the role's safe
+/// position (contract 24) does not fit: the guard of this engine takes the effect class from
+/// the verb alone (S2-C plan W-2).
 fn invoke_fits(invoke: &Invoke, kind: &DeviceType) -> bool {
     let Some(verb) = kind.verb(&invoke.verb) else {
         return false;
     };
+    if !matches!(verb.effect, EffectDecl::Always(_)) {
+        return false;
+    }
     let declared = invoke
         .args
         .iter()

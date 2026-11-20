@@ -10,7 +10,7 @@ use hbs_record::fixtures::{
 };
 use hbs_record::{Event, EventBody, FoldError, exit_code, fold};
 use hbs_run_store::{RunRecord, StoreError, read_run};
-use hbs_schema::Source;
+use hbs_schema::{Source, UnitTable};
 use hbs_wire::WireError;
 use hbs_wire::record::decode_line;
 use std::path::Path;
@@ -149,7 +149,10 @@ fn a_line_that_is_not_utf8_is_line_not_object() {
     let scratch = scratch("read-utf8");
     let events = events_pass();
     let title = match &events[2].body {
-        EventBody::Enter(enter) => enter.title.clone(),
+        EventBody::Enter(enter) => match &enter.title {
+            Some(title) => title.clone(),
+            None => panic!("the enter line of pass has no title"),
+        },
         other => panic!("line 3 of pass is not an enter line: {other:?}"),
     };
     let mut bad = line_of(&events[2]);
@@ -162,7 +165,10 @@ fn a_line_that_is_not_utf8_is_line_not_object() {
     };
     bad[at] = 0xff;
     let lossy = String::from_utf8_lossy(&bad[..bad.len() - 1]).into_owned();
-    assert!(decode_line(&lossy).is_ok(), "{lossy}");
+    assert!(
+        decode_line(&lossy, &UnitTable::product()).is_ok(),
+        "{lossy}"
+    );
     let record = [lines(&events[..2]), bad, lines(&events[3..5])].concat();
     let run = planted(&scratch, "not-utf8", &record);
     assert_eq!(
@@ -189,7 +195,7 @@ fn a_line_the_codec_refuses_is_line_with_the_codec_error() {
         None => panic!("the tail line is not an object: {tail}"),
     };
     let twice = format!("{{{members},{members}}}");
-    let error = match decode_line(&twice) {
+    let error = match decode_line(&twice, &UnitTable::product()) {
         Err(error) => error,
         Ok(received) => panic!("read as {:?}: {twice}", received.value),
     };
@@ -226,7 +232,7 @@ fn a_line_with_members_this_version_does_not_know_is_unknown_fields() {
         None => panic!("the tail line is not an object: {tail}"),
     };
     let widened = format!("{{\"zz_later\":[1],\"zz_other\":{{}},{members}");
-    let received = match decode_line(&widened) {
+    let received = match decode_line(&widened, &UnitTable::product()) {
         Ok(received) => received,
         Err(error) => panic!("{error:?}: {widened}"),
     };

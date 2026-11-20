@@ -6,6 +6,7 @@ use hbs_schema::{Name, Nanos, UnitTable, Value};
 
 use crate::arguments::{reading_refusal, verb_refusal};
 use crate::error::SimError;
+use crate::event::{TwinEvent, TwinOpened};
 use crate::reply::TwinReply;
 use crate::run::Live;
 use crate::setup::{Setup, build};
@@ -145,5 +146,33 @@ impl World {
         }
         let values = self.setup.read(&self.live, twin, entry)?;
         Ok(TwinReply::Done { values })
+    }
+
+    /// The next instant, after the current time and not after `limit`, at which something
+    /// scheduled changes the world: a waiting rule's activation (contract 24, section 6.4).
+    /// `None` when nothing is scheduled up to `limit`, also when `limit` is not after the
+    /// current time. It does not say whether a twin produces an event then: a host advances
+    /// to it, takes the events, and asks again.
+    pub fn next_event_time(&self, limit: Nanos) -> Option<Nanos> {
+        self.setup.next_activation(&self.live, limit)
+    }
+
+    /// Takes the oldest events produced and not taken yet, at most `max` of them, in the order
+    /// they were produced (contract 24, section 3.1). The rest stay for the next call.
+    pub fn take_events(&mut self, max: usize) -> Vec<TwinEvent> {
+        let taken = max.min(self.live.events.len());
+        self.live.events.drain(..taken).collect()
+    }
+
+    /// How many events are produced and not taken yet (contract 24, section 3.1).
+    pub fn pending_events(&self) -> usize {
+        self.live.events.len()
+    }
+
+    /// What a simulated open of `role` reports (contract 24, section 2.1): the groups and
+    /// ratings the twin declares and its channels. The stage stub: the wave package of this
+    /// crate writes the body.
+    pub fn opened(&self, _role: &Name) -> Result<TwinOpened, SimError> {
+        Err(SimError::NotInThisStage)
     }
 }

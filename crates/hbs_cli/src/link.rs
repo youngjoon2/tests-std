@@ -735,6 +735,12 @@ mod tests {
                 ),
                 Method::DeviceClose | Method::Shutdown => assert_eq!(closed(reply), Closing::Done),
                 Method::SimAdvance => panic!("the replay session has no sim.advance"),
+                // Bundle B (contract 29b): a stage-1 session holds none of its methods.
+                Method::DeviceSubscribe
+                | Method::DeviceMark
+                | Method::DeviceCredit
+                | Method::DeviceEvent
+                | Method::Log => panic!("a bundle-A session has no bundle-B method"),
             }
         }
         assert!(calls.next().is_none(), "every invoke reply was seen");
@@ -748,9 +754,11 @@ mod tests {
             value_type,
             unit: unit.map(|symbol| UnitTable::product().lookup(symbol).unwrap().clone()),
             limit: None,
+            not_known: Vec::new(),
         };
         Reading {
             name: name("level"),
+            group: None,
             class: ReadingClass::Level,
             origin,
             fields: vec![
@@ -763,7 +771,12 @@ mod tests {
                 field("enabled", ValueType::Bool, None),
                 field("count", ValueType::Int, None),
             ],
+            default_field: None,
+            params: Vec::new(),
             poll_period: Some(Nanos(100_000_000)),
+            derived: None,
+            title: None,
+            help: None,
         }
     }
 

@@ -22,10 +22,9 @@ use crate::time::{read_interval, read_span};
 /// The spelling of the outcome of a refused action.
 const REFUSED: &str = "refused";
 
-pub(crate) fn decode(line: &str) -> Result<Received<Event>, WireError> {
+pub(crate) fn decode(line: &str, units: &UnitTable) -> Result<Received<Event>, WireError> {
     let node = json::read(line)?;
-    let units = UnitTable::product();
-    let r = Reader { units: &units };
+    let r = Reader { units };
     let mut fields = Fields::root(&node)?;
     let kind = fields.string("k")?;
     let n = fields.u64("n")?;
@@ -114,24 +113,10 @@ fn step_members(fields: &mut Fields<'_, '_>) -> Result<StepRef, WireError> {
         .items("path")?
         .iter()
         .map(|segment| {
-            record_segment(&segment.string("path")?).ok_or(WireError::WrongType { field: "path" })
+            ScopeSeg::parse(&segment.string("path")?).ok_or(WireError::WrongType { field: "path" })
         })
         .collect::<Result<Vec<_>, _>>()?;
     Ok(StepRef { input, line, path })
-}
-
-/// A segment of a record path: only the four of `hbs_record.md` 4.1 (`file`, `test:<k>`,
-/// `setup`, `teardown`). The record core is frozen (contract 19, ADR 0028): `ScopeSeg` reads
-/// `step:<k>`, `call:<line>` and `iter:<i>` since contract 14 was widened, but a record line
-/// keeps its stage-1 answer and refuses them until contract 29c widens the record path
-/// together with `hbs_record.md` (S2-C decisions 11).
-fn record_segment(text: &str) -> Option<ScopeSeg> {
-    match ScopeSeg::parse(text)? {
-        segment @ (ScopeSeg::File | ScopeSeg::Test(_) | ScopeSeg::Setup | ScopeSeg::Teardown) => {
-            Some(segment)
-        }
-        _ => None,
-    }
 }
 
 fn detail_members(fields: &mut Fields<'_, '_>) -> Result<Detail, WireError> {
@@ -184,9 +169,12 @@ fn enter(fields: &mut Fields<'_, '_>) -> Result<Enter, WireError> {
     Ok(Enter {
         step: step(fields)?,
         scope: fields.parsed("scope", ScopeKind::parse)?,
-        title: fields.string("title")?,
+        title: Some(fields.string("title")?),
         at: Nanos(fields.u64("at")?),
         clock: fields.parsed("clock", ClockName::parse)?,
+        // The members contract 29c adds are read by S2-N12; until then one on a line is an
+        // unknown member, reported by its path.
+        iter: None,
     })
 }
 
@@ -197,6 +185,7 @@ fn leave(fields: &mut Fields<'_, '_>) -> Result<Leave, WireError> {
         flow: fields.parsed("flow", Flow::parse)?,
         at: Nanos(fields.u64("at")?),
         clock: fields.parsed("clock", ClockName::parse)?,
+        reason: None,
     })
 }
 
@@ -205,7 +194,8 @@ fn wait(fields: &mut Fields<'_, '_>) -> Result<WaitEvent, WireError> {
         step: step(fields)?,
         t: read_span(fields.req("t")?, "t")?,
         clock: fields.parsed("clock", ClockName::parse)?,
-        late: fields.u64("late")?,
+        late: Some(fields.u64("late")?),
+        until_met: false,
     })
 }
 
@@ -326,6 +316,8 @@ impl Reader<'_> {
             inputs,
             roles,
             flags,
+            packs: Vec::new(),
+            units: Vec::new(),
         })
     }
 
@@ -402,6 +394,7 @@ impl Reader<'_> {
             outcome,
             below_min,
             detail,
+            engine_release: false,
         })
     }
 
@@ -493,7 +486,8 @@ impl Reader<'_> {
         })
     }
 
-    /// The unit of the product table with the symbol of the member `unit`.
+    /// The unit of the record's unit table with the symbol of the member `unit`. A symbol the
+    /// table does not hold is `WrongType` in this version (`hbs_wire.md` 8, S2-N12).
     fn unit(&self, node: &Node<'_>) -> Result<Unit, WireError> {
         let symbol = node.string("unit")?;
         self.units
@@ -574,6 +568,7 @@ impl Reader<'_> {
             outcome,
             values,
             detail: detail(fields)?,
+            args: Vec::new(),
         })
     }
 
@@ -620,6 +615,9 @@ impl Reader<'_> {
             samples,
             gap,
             verdict,
+            hold: None,
+            through: None,
+            notes: Vec::new(),
         })
     }
 }

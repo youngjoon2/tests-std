@@ -1,0 +1,23 @@
+# relay8.driver.toml -- hbs-driver-std.exe가 돌린다
+framing  = { kind = "ascii", terminator = "\r\n", reply_timeout = "200 ms" }
+channels = { first = 1, count = 8 }
+open_effects = ["control_lines"]                # 포트를 열 때 제어선이 바뀔 수 있다
+identify = "none"                               # 이 보드는 신원을 알려 주지 않는다
+
+[verb.close]
+send = "relay on {channel}"
+[verb.open]
+send = "relay off {channel}"
+[reading.state]
+query = "relay read {channel}"
+reply = "{state}"
+map   = { on = "closed", off = "open" }
+[safe]
+send = "relay off {channel}"
+
+[sim]                                           # hbs pack test의 바이트 단위 상대. 상태는 채널마다 따로다
+per_channel = true
+state = { relay = "open" }
+"relay on {channel}"   = { set = { relay = "closed" } }
+"relay off {channel}"  = { set = { relay = "open" } }
+"relay read {channel}" = { reply = "{relay}", map = { closed = "on", open = "off" } }

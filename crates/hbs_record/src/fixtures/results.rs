@@ -34,6 +34,8 @@ fn complete(tests: Vec<TestResult>, end_states: Vec<EndStateResult>) -> RunResul
         source: Source::Simulated,
         tests,
         end_states,
+        files: Vec::new(),
+        attachments: Vec::new(),
     }
 }
 
@@ -55,6 +57,9 @@ fn test(
         setup_failed: false,
         cleanup_failed: false,
         lines,
+        scopes: Vec::new(),
+        engine_released: false,
+        file_setup_failed: false,
     }
 }
 

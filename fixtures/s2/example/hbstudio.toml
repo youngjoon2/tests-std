@@ -1,0 +1,11 @@
+schema = 1
+
+[pack]
+"acme.relay8" = "=0.1.0"
+
+[type]
+supply = 1
+relay = 1
+debugger = 1
+console = 1
+can = 1

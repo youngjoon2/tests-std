@@ -23,6 +23,8 @@ use hbs_schema::{Tree, TreeEntry, TreeKind, TreeTable, TreeValue};
 use hbs_text::ByteRange;
 use toml_edit::{ImDocument, InlineTable, Item, Key, Table, Value};
 
+use crate::excerpt::{Excerpt, excerpt};
+
 /// Why a document could not be read into a tree.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TomlError {
@@ -30,10 +32,14 @@ pub enum TomlError {
     InvalidUtf8 { valid_up_to: usize },
     /// The TOML parser refused the document: a syntax error, a key written twice in one
     /// table, a table defined twice, a value out of range. `range` is where the parser says
-    /// the fault is, when it says; `detail` is the parser's own message, kept as written.
+    /// the fault is, when it says; `detail` is the parser's own message, kept as written;
+    /// `excerpt` is the excerpt of the document at the start of `range`, `None` when the
+    /// parser gave no range or the range starts at no place of the text. It is boxed so that
+    /// the error stays small inside the error enums of its callers.
     Syntax {
         range: Option<ByteRange>,
         detail: String,
+        excerpt: Option<Box<Excerpt>>,
     },
 }
 
@@ -47,12 +53,16 @@ pub fn parse_toml(bytes: &[u8]) -> Result<Tree, TomlError> {
     let text = std::str::from_utf8(bytes).map_err(|error| TomlError::InvalidUtf8 {
         valid_up_to: error.valid_up_to(),
     })?;
-    let document = ImDocument::parse(text).map_err(|error| TomlError::Syntax {
-        range: error.span().map(|span| ByteRange {
+    let document = ImDocument::parse(text).map_err(|error| {
+        let range = error.span().map(|span| ByteRange {
             start: span.start,
             end: span.end,
-        }),
-        detail: error.message().to_owned(),
+        });
+        TomlError::Syntax {
+            range,
+            detail: error.message().to_owned(),
+            excerpt: range.and_then(|range| excerpt(bytes, range)).map(Box::new),
+        }
     })?;
     let reader = Reader { text };
     let Read { entries, .. } = reader.table(document.as_table(), 0);

@@ -13,6 +13,15 @@ pub fn raw(text: &str) -> Box<RawValue> {
     }
 }
 
+/// `text` as a JSON string, escaped by `serde_json` (not by the codec under test): the value
+/// of an argument (`hbs_wire.md` 3).
+pub fn json_string(text: &str) -> hbs_wire::RawJson {
+    match serde_json::to_string(text) {
+        Ok(json) => hbs_wire::RawJson::new(raw(&json)),
+        Err(error) => panic!("{text:?}: {error}"),
+    }
+}
+
 pub const HEADER_TRANSCRIPT: &str = "hbs-transcript 1 bundle A";
 pub const HEADER_VARIANTS: &str = "hbs-lines 1 bundle A";
 

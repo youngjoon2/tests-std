@@ -2,6 +2,7 @@
 //! the profile decoder with their severity, layer and range, and what decodes. Each text is
 //! TOML written in the test; its tree is built by hand with `TreeBuilder` over that text.
 
+use hbs_bench::fixtures::{dut_profile, role};
 use hbs_bench::{DutProfile, Rail, Role, decode_dut_profile};
 use hbs_schema::fixtures::{TreeBuilder, TreeItem, amps, decimal, name, volts};
 use hbs_schema::{Decoded, Layer, Severity, Tree, TypeName, UnitTable};
@@ -68,18 +69,17 @@ fn a_profile_without_a_model_decodes_with_the_one_warning() {
     let decoded = decode(&tree);
     assert_eq!(
         decoded.value,
-        Some(DutProfile {
-            name: name("bare"),
-            sim: None,
-            rails: vec![Rail {
+        Some(dut_profile(
+            name("bare"),
+            vec![Rail {
                 name: name("vbat"),
                 nominal: volts(12, 0),
                 min: volts(6, 0),
                 max: volts(16, 0),
                 max_current: amps(3, 0),
             }],
-            roles: Vec::new(),
-        })
+            Vec::new(),
+        ))
     );
     assert_findings(
         &decoded.diagnostics,
@@ -99,12 +99,7 @@ fn a_profile_without_a_model_decodes_with_the_one_warning() {
     let decoded = decode(&tree);
     assert_eq!(
         decoded.value,
-        Some(DutProfile {
-            name: name("bare"),
-            sim: None,
-            rails: Vec::new(),
-            roles: Vec::new(),
-        })
+        Some(dut_profile(name("bare"), Vec::new(), Vec::new()))
     );
     assert_findings(
         &decoded.diagnostics,
@@ -149,17 +144,14 @@ fn roles_decode_with_their_type_groups_and_rail() {
     assert_eq!(
         profile.roles,
         [
+            role(
+                name("chamber"),
+                type_name("acme.chamber"),
+                vec![name("flash"), name("symbols"), name("flash")],
+            ),
             Role {
-                name: name("chamber"),
-                type_name: type_name("acme.chamber"),
-                needs: vec![name("flash"), name("symbols"), name("flash")],
-                feeds: None,
-            },
-            Role {
-                name: name("main"),
-                type_name: type_name("supply"),
-                needs: Vec::new(),
                 feeds: Some(name("vbat")),
+                ..role(name("main"), type_name("supply"), Vec::new())
             },
         ]
     );

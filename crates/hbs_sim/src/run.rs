@@ -9,6 +9,7 @@ use hbs_catalog::ReadingField;
 use hbs_schema::{Name, Nanos, Value, ValueType};
 
 use crate::error::SimError;
+use crate::event::TwinEvent;
 use crate::reply::TwinValue;
 use crate::setup::{Expr, FieldTest, ReadingSetup, RuleSetup, Setup, TwinSetup, VerbSetup};
 use crate::setup::{mismatch, unknown};
@@ -21,6 +22,10 @@ pub(crate) struct Live {
     pub(crate) state: Vec<RoleState>,
     /// One entry per rule, in the order of the setup's rules.
     pub(crate) phases: Vec<Phase>,
+    /// The events produced and not taken yet, oldest first (contract 24, section 3.1). No
+    /// form this world runs produces one yet, so it stays empty until the wave package of
+    /// this crate runs `emit`.
+    pub(crate) events: Vec<TwinEvent>,
 }
 
 /// The current values of the state variables of one role's twin, in type-file order.
@@ -133,13 +138,7 @@ impl Setup {
         if let Some((_, value)) = state.values.iter().find(|(name, _)| name == var) {
             return Ok(value.clone());
         }
-        let Some(input) = twin
-            .device_type
-            .twin
-            .inputs
-            .iter()
-            .find(|input| input.name == *var)
-        else {
+        let Some(input) = twin.data.inputs.iter().find(|input| input.name == *var) else {
             return Err(unknown(&twin.role, var));
         };
         let mut value = input.initial.clone();

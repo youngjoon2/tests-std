@@ -79,6 +79,9 @@ impl Why {
             WireError::DuplicateKey { key } => format!("a member {key} twice"),
             WireError::Missing { field } => format!("no member {field}"),
             WireError::WrongType { field } => format!("a member {field} of the wrong type"),
+            // The stage stub of contract 29b (`hbs_wire.md` 17): this host sends no body of
+            // bundle B yet.
+            WireError::NotInThisStage => "not in this stage".to_owned(),
         })
     }
 

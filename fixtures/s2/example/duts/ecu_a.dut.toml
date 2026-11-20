@@ -1,0 +1,51 @@
+schema = 1
+name = "ecu_a"                                  # 파일 이름과 같아야 한다
+features = ["sleep_mode"]
+sim = "ecu_a.sim.toml"
+safe_order = ["ign", "main"]
+pause_limit = "10 min"
+allow_unguarded = []
+
+[rail.vbat]
+nominal = "12 V"
+min = "6 V"
+max = "16 V"
+max_current = "3 A"
+
+[role.main]
+type = "supply"
+needs = ["protection"]
+feeds = "vbat"                                  # 전압과 전류 한계를 vbat에 묶는다
+
+[role.ign]
+type = "relay"
+switches = "vbat"                               # 선택. 신호 릴레이에는 없다
+safe = "open"
+
+[role.probe]
+type = "debugger"
+needs = ["flash", "symbols"]
+safe = "leave"
+flash_regions = ["0x08000000 .. 0x080FFFFF"]
+[role.probe.target]                             # DUT 쪽 장비 설정. 드라이버의 target 스키마로 검사한다
+cpu = "EXAMPLE-MCU"
+interface = "swd"
+speed = "4 MHz"
+
+[role.uart]
+type = "console"
+[role.uart.target]
+baud = 115200
+
+[role.bus]
+type = "can"
+
+[identify]                                      # 선택. 꽂힌 보드가 이 프로필인지 확인한다
+check = ['probe.read32 addr=0x1FFF0000 == 0xEC0A0001']
+
+[image]
+app = "../build/ecu_a/app.elf"
+
+[var]
+boot_banner = "BOOT OK"
+alive_id = 0x123

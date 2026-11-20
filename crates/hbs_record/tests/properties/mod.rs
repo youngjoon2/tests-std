@@ -201,9 +201,11 @@ fn error_place(events: &[Event], error: &FoldError) -> Option<usize> {
         FoldError::OutOfOrder { .. } => (0u64..)
             .zip(events)
             .position(|(place, event)| event.n != place),
-        FoldError::AfterTail { n } | FoldError::MixedSource { n } | FoldError::Misplaced { n } => {
-            usize::try_from(*n).ok()
-        }
+        FoldError::AfterTail { n }
+        | FoldError::MixedSource { n }
+        | FoldError::Misplaced { n }
+        | FoldError::TooDeep { n }
+        | FoldError::NotInThisStage { n } => usize::try_from(*n).ok(),
     }
 }
 
@@ -244,6 +246,11 @@ fn check_error(events: &[Event], error: &FoldError) -> Result<(), TestCaseError>
             prop_assert!(place > 0 && matches!(events[place - 1].body, EventBody::Tail));
         }
         FoldError::Misplaced { n } => prop_assert_eq!(*n, line.n),
+        // Every line these properties make is of a stage-1 form with a path of stage-1
+        // segments: neither error may come from them.
+        FoldError::TooDeep { .. } | FoldError::NotInThisStage { .. } => {
+            return Err(TestCaseError::fail(format!("{error:?} for a stage-1 line")));
+        }
         FoldError::NoHeader | FoldError::UnknownRecordVersion { .. } => {}
     }
     // The first problem from the start: every line before it folds.
@@ -275,7 +282,7 @@ fn check_result(events: &[Event], result: &RunResult) -> Result<(), TestCaseErro
     let tests: Vec<_> = result
         .tests
         .iter()
-        .map(|test| (test.step.clone(), test.title.clone()))
+        .map(|test| (test.step.clone(), Some(test.title.clone())))
         .collect();
     prop_assert_eq!(tests, entered);
     prop_assert_eq!(

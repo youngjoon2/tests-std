@@ -180,6 +180,10 @@ pub enum Input {
 /// ```
 #[non_exhaustive]
 #[derive(Debug, PartialEq, Eq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "`Record` holds one record line by value, the header the largest (contract 29c added its pack list and unit declarations); an effect lives only until the host takes it, and boxing the line would change the surface of contract 21"
+)]
 pub enum Effect {
     /// Send this call once, with this deadline.
     Call { call: CheckedCall, deadline_ms: u64 },

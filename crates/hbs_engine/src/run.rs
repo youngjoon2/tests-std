@@ -401,6 +401,7 @@ impl CallLine {
                 outcome: ActionOutcome::Issued(outcome),
                 below_min,
                 detail,
+                engine_release: false,
             }),
             CallLine::Read {
                 step,
@@ -417,6 +418,7 @@ impl CallLine {
                 outcome,
                 values,
                 detail,
+                args: Vec::new(),
             }),
         }
     }
@@ -739,9 +741,10 @@ impl Run {
                     EventBody::Enter(Enter {
                         step: test.step.clone(),
                         scope: ScopeKind::Test,
-                        title: test.title.clone(),
+                        title: Some(test.title.clone()),
                         at: self.now,
                         clock: cx.clock(),
+                        iter: None,
                     }),
                 );
                 testing.section = Section::Setup;
@@ -760,6 +763,7 @@ impl Run {
                         flow,
                         at: self.now,
                         clock: cx.clock(),
+                        reason: None,
                     }),
                 );
                 let next = testing.test + 1;
@@ -880,7 +884,8 @@ impl Run {
                     end: self.now,
                 },
                 clock: cx.clock(),
-                late: self.now.0.saturating_sub(due),
+                late: Some(self.now.0.saturating_sub(due)),
+                until_met: false,
             }),
         );
     }
@@ -947,6 +952,7 @@ impl Run {
                 outcome: ActionOutcome::Refused(error),
                 below_min: Vec::new(),
                 detail: None,
+                engine_release: false,
             }),
         );
         self.not_done(cx, testing, node, out)
@@ -1196,7 +1202,8 @@ impl Run {
                     step: node.step.clone(),
                     t: TimeSpan { start, end: now },
                     clock: cx.clock(),
-                    late: now.0.saturating_sub(start.0.saturating_add(duration.0)),
+                    late: Some(now.0.saturating_sub(start.0.saturating_add(duration.0))),
+                    until_met: false,
                 });
                 record(out, line);
                 testing.next_node();
@@ -1471,6 +1478,7 @@ impl Run {
                         flow: Flow::PortLost,
                         at: now,
                         clock,
+                        reason: None,
                     }),
                 );
             }

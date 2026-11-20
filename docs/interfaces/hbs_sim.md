@@ -1,11 +1,11 @@
-# 접점 44: 쌍둥이 모델과 시뮬레이터 호스트의 부분집합 (`hbs_sim`, `hbs_simhost`)
+# 접점 44, 24: 쌍둥이 모델과 시뮬레이터 호스트 (`hbs_sim`, `hbs_simhost`)
 
-계약 44의 설명 문서다. 1~16절은 순수 부분(`hbs_sim`: 쌍둥이 해석기, DUT 규칙, 가상 시간)이다. 17~27절은 호스트 부분(`hbs_simhost`: 시뮬레이터 호스트 `hbs-sim.exe`의 인자, 시작, 서빙, 끝남)이다. 순수 부분의 코드는 `crates/hbs_sim/`에, 호스트 부분은 `crates/hbs_simhost/`에 있다(호스트 부분의 상태는 17절). 두 크레이트에는 fixture가 없다: 시험은 계약 16, 17의 fixture와 계약 18의 기준 대화록을 쓴다.
+계약 44의 설명 문서다. 1~16절은 순수 부분(`hbs_sim`: 쌍둥이 해석기, DUT 규칙, 가상 시간)이다. 17~27절은 호스트 부분(`hbs_simhost`: 시뮬레이터 호스트 `hbs-sim.exe`의 인자, 시작, 서빙, 끝남)이다. 순수 부분의 코드는 `crates/hbs_sim/`에, 호스트 부분은 `crates/hbs_simhost/`에 있다(호스트 부분의 상태는 17절). 두 크레이트에는 fixture가 없다: 시험은 계약 16, 17, 23, 24의 fixture와 계약 18의 기준 대화록을 쓴다. 계약 24(꾸러미 S2-C 계획 4절의 계약 24, 부록 B D-3.5)가 순수 부분을 넓혔다. 넓힌 것은 각 절의 "계약 24" 소절과 줄에 있다: 2.1, 3.1, 4.6, 5.5, 6.4, 7.3절, 8~12절에 더한 줄, 13.6~13.14절, 14.1절, 16절 21~34. 계약 24가 호스트에 바라는 것(사건을 스트림의 메시지로 내는 일)은 계약 29e의 것이고 17절부터다.
 
 - 크레이트: `hbs_sim`. 순수 계층의 다섯째 층이다. `hbs_text`, `hbs_schema`, `hbs_script`, `hbs_catalog`, `hbs_bench`에 의존하고 허가된 예외는 없다. 시험에서만 `proptest`를 쓴다. `hbs_plan`, `hbs_engine`, 드라이버 크레이트, 기술 파일 해석기에 의존하지 않는다(설계 11 규칙 6, `architecture/quality-rules.md` TS-7).
 - 하는 일: 역할마다 타입의 쌍둥이 하나를 짓는다. DUT 시뮬레이션 모델의 시작 상태와 규칙으로 쌍둥이들을 잇는다. 가상 시계 위에서 동작과 읽기의 호출에 답하고, 요청받은 시각까지 규칙을 적용한다.
 - 하지 않는 일: 파일을 읽지 않는다. 프로토콜을 모른다(호스트 부분). 벽시계를 읽지 않고 난수를 쓰지 않는다. 한계를 보지 않는다: 한계 밖 호출을 거부하는 것은 엔진의 가드다(계약 21). 이름이나 열거 낱말에서 뜻을 읽지 않는다.
-- 상태: 순수 부분은 구현되었다(구현 꾸러미 S1-10, ACC-1.10의 시뮬레이션 부분). 2절의 표면은 모두 3~8절대로 동작한다. "이 단계에 없음"을 돌려주는 갈래는 없다. 6.2절의 정착 차례 상한은 후속 꾸러미 S1-10b가, 6.3절의 활성화 상한은 단계 전체 검토의 수정 꾸러미 S1-F3이 넣었다. 호스트 부분의 상태는 17절에 있다.
+- 상태: 순수 부분은 구현되었다(구현 꾸러미 S1-10, ACC-1.10의 시뮬레이션 부분). 2절의 표면은 모두 3~8절대로 동작한다. 계약 24의 표면(2.1절)은 골격이다: `opened`는 단계 골격이고, `World::new`는 계약 24의 꼴을 `NotInThisStage`로 거부한다(4.6절). `next_event_time`, `take_events`, `pending_events`는 진짜 본문이다. 구현 꾸러미 S2-N10이 나머지를 채운다(14.1절). 6.2절의 정착 차례 상한은 후속 꾸러미 S1-10b가, 6.3절의 활성화 상한은 단계 전체 검토의 수정 꾸러미 S1-F3이 넣었다. 호스트 부분의 상태는 17절에 있다.
 
 ## 1. 근거
 
@@ -26,8 +26,16 @@
 | 모델 데이터의 모양과 그 복호기가 보지 않는 것(이름, 값의 타입) | `hbs_bench.md` 2절, 5절 |
 | 양의 변환, 비교, 덧셈과 결과의 자릿수 | `hbs_schema.md` 4.4절 |
 | 수용 기준 ACC-1.10(시뮬레이션 부분) | 설계 12장. `spec/requirements.md` |
+| 계약 24의 쌍둥이: 변수의 종류, 표, 동작의 `put`·`emit`·`later`, 쌍둥이 규칙, 정격, 읽기의 인자, `Lookup`과 `Masked`, 사건, `opened`, 결정성(뜻 1~9) | 꾸러미 S2-C 계획 4절 계약 24, 부록 B(`part-data.md`) D-3.5, D-3.7, D-3.8. 계획과 부록이 다르면 계획을 따른다 |
+| 세계의 사건 표면: `take_events`, `pending_events`, 사건의 멤버 `fields`, `next_event_time`(다음 바뀜 시각) | 계획 2절의 6. 부록 C(`part-proto.md`) 3.5.1 |
+| 쌍둥이 데이터의 모양과 글(리터럴, 식, 사건, 표, `later`, 쌍둥이 규칙의 `$이름`), std 팩의 내용 | `hbs_catalog.md` 16절, 17절(행 d2) |
+| 모델의 효과 `emit`, `put`과 예제 모델 `ecu_a.sim.toml` | `hbs_bench.md` 5.1~5.3절. 부록 B D-3.6 |
+| "모름" 낱말: 그 위의 조건은 참도 거짓도 아니다 | 계획 3.2절, OD-39. `hbs_catalog.md` 16.8절 |
+| 구독, credit, 장벽, 워터마크, 사건을 메시지로 내는 일은 호스트의 것이다. 쌍둥이는 구독하지 않은 스트림의 사건을 남겨 두지 않는다 | 부록 C 2.1~2.5(B5, V1~V4). 계약 29e |
+| 타입 집합: 기본 다섯과 끝점 `raw` | S2-C 결정 3절(O1). ADR 0024 |
+| 결정: OD-33(작은 읽기는 저자가 정하고 확인받는다), OD-43(`raw`, 쌍둥이 정격, std의 쌍둥이 항목), OD-45(쌍둥이 꼴, 장비가 재는 시간의 동작, `number`) | 꾸러미 S2-C 결정 1절(권고대로) |
 
-계획과 설계의 글자가 정하지 않아 이 문서가 정한 것은 16절에 모았다. 주도 세션이 확인했다(꾸러미 S1-C 결정 9절 53, 12절).
+계획과 설계의 글자가 정하지 않아 이 문서가 정한 것은 16절에 모았다. 주도 세션이 확인했다(꾸러미 S1-C 결정 9절 53, 12절). 계약 24의 것(16절 21~34)은 계약 24의 병합 때 확인한다.
 
 ## 2. 공개 표면
 
@@ -60,6 +68,43 @@ impl World {
 - 이 계약의 타입에는 `Display` 구현이 없다. 오류 열거(`SimError`)에도 없다: 순수 크레이트는 오류 열거에 `Display`를 주지 않는다(`hbs_schema.md` 2절). 오류를 사람에게 보이는 일은 호스트 부분이 한다.
 - `TwinReply::Rejected::detail`은 사람이 읽는 글이고 계약이 아니다.
 
+### 2.1 계약 24가 넓힌 표면
+
+계약 24(꾸러미 S2-C 계획 4절, 부록 B D-3.5, 계획 2절의 6)가 더한 것이다. 2절의 파생 규칙이 그대로다. `Rating`은 `hbs_schema`의 것이다(계획 3.1절: 정격의 타입은 하나다).
+
+```rust
+pub struct TwinEvent { pub role: Name, pub reading: Name, pub at: Nanos, pub fields: Vec<TwinValue> }
+pub struct TwinOpened { pub groups: Vec<Name>, pub channels: Vec<String>, pub rating: Vec<Rating> }
+pub enum SimError { /* 2절의 갈래 */ NoTwin(Name), EventOverflow { limit: usize }, NotInThisStage }
+impl World {
+    pub fn next_event_time(&self, limit: Nanos) -> Option<Nanos>;        // 진짜. 6.4절
+    pub fn take_events(&mut self, max: usize) -> Vec<TwinEvent>;         // 진짜. 3.1절
+    pub fn pending_events(&self) -> usize;                               // 진짜. 3.1절
+    pub fn opened(&self, role: &Name) -> Result<TwinOpened, SimError>;   // S
+}
+```
+
+| 타입 | 뜻 | 불변식 |
+|---|---|---|
+| `TwinEvent` | 쌍둥이가 낸 사건 하나(3.1절) | `reading`은 그 역할 타입의 사건 읽기다. `at`은 낸 순간의 가상 시각이다. `fields`는 낸 쪽이 준 필드만, 타입이 선언한 필드 순서로 들고, `origin`은 모두 그 읽기의 `Reading::origin`이다. 시계 이름은 없다: 호스트가 `virtual`을 붙인다(계약 29e) |
+| `TwinOpened` | 시뮬레이션으로 연 역할이 알리는 것(부록 B D-3.5의 8) | `groups`는 `twin.groups` 그대로다(항목에서 짐작하지 않는다). `channels`는 채널이 있는 타입(`per_channel`)이면 `["1"]`이고 아니면 비었다. `rating`은 `twin.rating` 그대로다 |
+| `SimError::NoTwin(r)` | 역할 `r`의 타입에 쌍둥이가 없다(`twin = "none"`) | 8절, 4.6절 |
+| `SimError::EventOverflow { limit }` | 호출이 끝나면 꺼내지 않은 사건이 상한 `limit`보다 많다 | 그 호출은 아무것도 바꾸지 않는다(3.1절) |
+| `SimError::NotInThisStage` | 단계 골격(계획 C-1) | 아래 골격 표의 자리에만 있다 |
+
+- `new`, `now`, `advance`, `invoke`의 시그니처는 그대로다. `invoke`는 읽기의 인자를 받는다(5.5절).
+- `SimError`는 `#[non_exhaustive]`가 아니다. 갈래를 더한 것은 W-3의 모양 바뀜이다. `hbs_simhost`의 `text::sim_error`가 빠짐없이 `match`하므로 그 함수에 갈래마다 글이 있다(`NoTwin`, `NotInThisStage`는 행 d2, `EventOverflow`는 행 e1).
+- 부록 C 3.5.1의 `TwinEvent::values`와 `take_events()`는 계획 2절의 6대로 `fields`와 `take_events(max)`다. `next_event_time`은 "쌍둥이가 사건을 내는 첫 순간"이 아니라 "다음 바뀜 시각"이다(6.4절).
+
+**골격 표**(계획 C-1, W-2). `NotInThisStage`는 이 표의 자리에만 있다. 구현 꾸러미 S2-N10이 모두 없앤다.
+
+| 자리 | 이 단계의 답 |
+|---|---|
+| `opened` | 어떤 역할에도 `Err(NotInThisStage)`. 세계를 바꾸지 않는다 |
+| `World::new`가 4.6절의 "이 단계" 꼴을 만날 때 | `Err(NotInThisStage)` |
+
+진짜 본문: `next_event_time`(기다리는 규칙의 활성화. 기다리는 `later` 블록은 S2-N10이 더한다, 6.4절), `take_events`, `pending_events`(사건 줄. 이 단계의 세계에는 사건을 내는 꼴이 없으므로 줄은 언제나 비었다). 부록 B의 스케치는 `take_events`와 `pending_events`를 골격으로 적었으나 두 함수에는 골격을 돌려줄 갈래가 없다. 계획 C-1의 첫 줄(작은 전체 함수는 진짜)대로 진짜 본문과 시험을 두었다(16절 21).
+
 ## 3. 세계
 
 **쌍둥이.** 역할 하나에 쌍둥이 하나다. 쌍둥이는 타입의 `twin`(`hbs_catalog.md` 3절, 6절)이 적은 것만 가진다.
@@ -75,6 +120,19 @@ impl World {
 **규칙.** 모델의 `rules`가 파일 순서대로 규칙이다. 규칙마다 상태 하나: 쉼, 대기(조건이 참이 된 시각 `t0`), 살아 있음. 6절이 바꾼다.
 
 **시계.** `now`는 0에서 시작하고 `advance`로만 움직인다. 동작과 읽기는 시간을 움직이지 않는다.
+
+### 3.1 계약 24의 세계
+
+계약 24가 세계에 더한 데이터다. 이 단계의 세계는 이것을 돌리지 않는다(4.6절). 아래는 S2-N10 뒤의 뜻이다. 사건 줄은 이 단계에도 있다(언제나 비었다).
+
+- **변수의 종류**(부록 B D-3.5의 1). 처음 값이 `Value::Int`면 "정수", `Value::Bool`이면 "참거짓", `Value::Text`면 "글"인 변수도 받는다. 그 밖의 처음 값(`Bytes`, `Address`, `Path`, `Role`)은 받지 않는다(`Mismatch`). 종류는 바뀌지 않는다.
+- **표**(`twin.tables`). 표마다 열쇠 타입 하나와 값 타입 하나이고 비어서 시작한다. 열쇠 하나에 값 하나다. 모델의 `put`과 쌍둥이 동작의 `put`이 쓰고, 지우는 것은 없다: 규칙이 쉬어도 값은 남는다(메모리 값은 사라지지 않는다, 부록 B D-3.6). 표를 읽는 것은 식 `표[열쇠]`(`Lookup`)뿐이다. 열쇠와 값의 타입은 `Quantity(d)`, `Enum`, `Int`, `Bool`, `Text`, `Bytes`, `Address`, `Path`의 여덟이다.
+- **사건 줄.** 쌍둥이가 낸 사건(`TwinEvent`)이 낸 차례로 쌓인다(6.4절의 차례). 듣는 이가 있든 없든 낸다. 구독, credit, 장벽, 워터마크는 호스트의 것이고(계약 29e), 세계는 `take_events`로 내어 줄 뿐이다. `take_events(max)`는 가장 오래된 것부터 `max`개까지 꺼내고 나머지는 남긴다. `pending_events`는 남은 수다.
+  - 줄에는 크레이트의 코드 상수 상한이 있다(값은 계약이 아니다, 10절). 호출(`new`, `invoke`, `advance`)이 끝났을 때 줄이 상한보다 길면 그 호출은 `Err(EventOverflow { limit: 상한 })`이고 세계는 호출 앞 그대로다. 줄의 사건을 몰래 버리지 않는다(부록 B D-3.5의 6). 호스트는 호출과 바뀜 시각마다 사건을 꺼내므로(계약 29e), 상한은 한 시각과 한 호출의 사건보다 넉넉하면 된다.
+- **기다리는 블록.** 동작의 `later` 블록(부록 B D-3.5의 2)이 (역할, 동작, 시각, 블록, 그 호출의 인자)로 기다린다. 잡힌 차례를 지킨다.
+- **쌍둥이 규칙**(`twin.rules`, 부록 B D-3.5의 5). 쌍둥이 안의 반응이고 지연이 없다. 상태는 쉼과 살아 있음 둘이다. 조건의 맨 이름은 그 쌍둥이의 변수다.
+- **세계의 규칙 목록.** 모델의 규칙(파일 순서) 다음에, 역할 순서로 쌍둥이마다 그 규칙(목록 순서)이다. 6.4절의 차례가 이 목록의 차례다.
+- 세계의 `==`는 사건 줄, 기다리는 블록, 표를 포함한다.
 
 ## 4. 세계 짓기 (`World::new`)
 
@@ -151,6 +209,65 @@ impl World {
 - 입력은 바탕값이고 모든 규칙은 쉼이다.
 - 시각 0에서 고른다(6.2절). 고르기가 실패하면 그 오류가 `World::new`의 답이다.
 
+### 4.6 계약 24의 확인
+
+**이 단계.** `World::new`는 아래 꼴을 만나면 그 자리에서 `Err(NotInThisStage)`로 답한다(2.1절의 골격 표, 계획 W-2 (b): 1단계에 지을 수 없던 입력이고, 1단계의 답은 그 입력에 대해 계약 24의 뜻과 다르다). 4절의 차례 그대로다: 역할, 역할 순서로 쌍둥이(쌍둥이가 없으면 `NoTwin`, 그다음 아래 꼴을 그 쌍둥이의 다른 확인보다 먼저 본다), 모델의 `initial`, 규칙마다 조건 그다음 효과.
+
+- 쌍둥이: 표, 선언한 그룹이나 스트림, 정격, 쌍둥이 규칙이 있다. 동작 항목에 `put`, `emit`, `later`가 있다(행 d2).
+- 쌍둥이 항목이 있는 멤버: 인자가 있는 읽기, 또는 계약 22의 값 타입(`Bytes`, `Address`, `Path`, `Image`, `Role`, `Unit`)인 인자가 있는 동작. 그런 멤버에 쌍둥이 항목이 없으면 보지 않는다(부르면 `Unsupported`, 5.1절).
+- 모델: 효과 `Emit`, `Put`(`hbs_bench.md` 5.1절). 읽기 인자가 있는 조건(`main.voltage channel=1 >= 9 V`).
+
+그래서 std 타입 다섯의 쌍둥이와 예제 모델(`ecu_a.sim.toml`)은 이 단계에 돌지 않는다. 1단계의 타입과 모델은 1단계의 답 그대로다. 그 밖의 뒤 계약 꼴(4.4절)도 1단계의 답 그대로다.
+
+**S2-N10 뒤.** 아래가 4.2절과 4.3절에 더해진다. 실패의 이름(`UnknownName`, `Mismatch`)과 첫 실패가 답이라는 것은 그대로다. `R`은 역할이다.
+
+쌍둥이(역할 순서로, 쌍둥이마다 이 차례):
+
+1. 타입의 `twin`이 `None`이면 `NoTwin(R)`. 그 쌍둥이의 다른 확인보다 먼저다.
+2. 변수의 종류(3.1절: 양, 낱말, 정수, 참거짓, 글): 처음 값이 그 다섯 밖이면 `Mismatch { R, 변수 }`.
+3. 표마다(목록 순서): 열쇠나 값의 타입이 3.1절의 여덟 밖이면 `Mismatch { R, 표 }`.
+4. 그룹과 스트림(목록 순서): 타입의 그룹(`DeviceType::groups`)이나 스트림(`DeviceType::stream`)이 아니면 `UnknownName { R, 이름 }`.
+5. 정격마다(목록 순서): 종류가 타입의 `limit_kinds`에 없으면 `UnknownName { R, 종류 }`. `min`의 차원이 `max`와 다르거나, 그 종류에 묶인 동작 인자(`Param::limit`)의 타입이 `max`의 차원의 양이 아니면 `Mismatch { R, 종류 }`.
+6. 동작 항목: 4.2절의 `set`에 더해 `put`(목록 순서: 표가 없으면 `UnknownName { R, 표 }`, 열쇠와 값의 식이 표의 타입에 맞지 않으면 `Mismatch { R, 표 }`), `emit`(목록 순서, 아래의 "사건"), `later`(목록 순서: `after`가 그 동작의 시간 인자(`Quantity(Duration)`)의 `Param`이나 시간 리터럴이 아니면 `Mismatch { R, 동작 }`, 그다음 그 블록의 `set`과 `emit`을 동작의 것처럼).
+7. 읽기 항목: 4.2절에 더해 `values`의 `Param(p)`를 받는다. `p`가 그 읽기의 인자가 아니면 `UnknownName { R, p }`.
+8. 쌍둥이 규칙(목록 순서): `when`의 조건마다 왼쪽은 변수이고(아니면 `UnknownName { R, v }`), 조건은 7.3절의 맞음이다(아니면 `Mismatch { R, v }`). `set`은 동작의 `set`처럼이고 `Param`은 `UnknownName`이다. `emit`은 아래의 "사건"처럼이다.
+
+**사건**(`emit`의 원소): 읽기가 그 타입의 사건 읽기(`ReadingClass::Event`)가 아니면 `UnknownName { R, 읽기 }`. 필드마다(목록 순서) 그 읽기의 필드가 아니면 `UnknownName { R, 필드 }`, 식이 필드의 타입에 맞지 않으면 `Mismatch { R, 필드 }`.
+
+**식의 맞음**(4.2절의 표에 더해. 자리가 받는 타입은 `T`, 변수 자리면 그 종류):
+
+| 식 | 맞는 `T` |
+|---|---|
+| `Param(p)` | `p`의 타입이 `T`다. 이미지 인자(`Image`)는 `Path` 자리에도 맞는다 |
+| `Var(v)` | `v`의 종류가 `T`다(양은 같은 차원, 낱말은 `Enum`, 정수, 참거짓, 글) |
+| `Literal(x)` | `x`가 `T`의 값이다(`Value::Int`는 `Int`, `Value::Address`는 `Address`, `Value::Bytes`는 `Bytes`, ...) |
+| `Lookup { table, key }` | 표의 값 타입이 `T`이고 열쇠의 식이 표의 열쇠 타입에 맞는다. 표가 없으면 `UnknownName { R, 표 }` |
+| `Masked { value, mask }` | `T`가 `Int`이고 두 쪽이 모두 `Int`에 맞는다 |
+
+- `Lookup`이 든 식(`Masked` 안의 것 포함)은 읽기의 `values`와 사건의 필드에서만 받는다. `set`, `put`, `after`에서는 `Mismatch { R, 그 자리 }`다: 표에 없는 열쇠는 값이 없고(5.5절), 값이 없는 대입은 반쯤 적용된 상태를 남긴다(16절 26).
+- 필드의 타입이 `unit` 없는 양이면 여전히 맞는 식이 없다(4.2절의 표).
+
+모델(4.3절에 더해. 규칙마다 조건 그다음 효과, 효과는 목록 순서):
+
+1. 읽기 인자가 있는 조건: 인자마다(쓴 순서) 그 읽기의 인자가 아니면 `UnknownName { 역할, 인자 }`, 같은 인자가 두 번이거나 값이 인자의 타입이 아니면(값의 꼴은 7.3절의 표) `Mismatch { 역할, 인자 }`. 필수 인자와 쌍둥이 항목이 `{p}`로 쓰는 인자가 모두 있어야 한다(아니면 `Mismatch { 역할, 그 인자 }`).
+2. 조건의 왼쪽이 사건 읽기면 `UnknownName { 역할, 읽기 }`다. 1단계의 답 그대로다: 모델의 규칙은 레벨 조건이다(16절 33).
+3. `Emit { role, reading, fields }`: 역할이 없으면 `UnknownRole(role)`. 읽기가 그 타입의 사건 읽기가 아니면 `UnknownName { 역할, 읽기 }`. 필드마다: `None`은 그 읽기의 `default_field`, 그것이 없고 필드가 하나뿐이면 그 필드, 아니면 `UnknownName { 역할, 읽기 }`. `Some(f)`는 그 읽기의 필드여야 한다(`UnknownName { 역할, f }`). 같은 필드가 두 번이면 `Mismatch { 역할, 필드 }`. 글은 아래 표로 필드의 타입에 읽고, 읽지 못하면 `Mismatch { 역할, 필드 }`.
+4. `Put { role, table, key, value }`: 역할이 없으면 `UnknownRole(role)`. 표가 그 쌍둥이에 없으면 `UnknownName { 역할, 표 }`. 열쇠와 값의 글을 표의 열쇠 타입과 값 타입으로 읽고, 읽지 못하면 `Mismatch { 역할, 표 }`.
+
+**모델의 글을 타입으로 읽기.** `hbs_catalog.md` 16.6절의 리터럴 5번(타입이 선언된 자리는 그 타입으로 읽는다)과 같은 원칙이다. 이름이나 철자에서 다른 뜻을 읽지 않는다.
+
+| 타입 | 받는 글 | 값 |
+|---|---|---|
+| `Quantity(d)` | `Quantity::parse`가 `units`로 읽는 차원 `d`의 양 | `Value::Quantity`, 쓴 철자 그대로 |
+| `Enum(ws)` | `ws`의 낱말 | `Value::Word` |
+| `Int` | 부호가 붙을 수 있는 십진 정수, 또는 `0x`·`0b` 정수(`hbs_script.md`의 정수 꼴) | `Value::Int` |
+| `Address` | `Int`의 글 가운데 0 이상이고 `u64` 안인 것 | `Value::Address` |
+| `Bool` | `true`, `false` | `Value::Bool` |
+| `Text` | 글 그대로. 따옴표를 더하지도 빼지도 않는다 | `Value::Text` |
+| `Bytes` | `hex"…"`(`hbs_script.md`의 바이트 꼴) | `Value::Bytes` |
+| `Path`, `Image` | 글 그대로 | `Value::Path` |
+| `Role`, `Unit` | 없다 | `Mismatch` |
+
 ## 5. 호출 (`World::invoke`)
 
 `invoke(role, member, args)`는 지금 시각(`now`)에 역할의 쌍둥이를 부른다. 시간을 움직이지 않는다.
@@ -207,6 +324,33 @@ impl World {
 - 쌍둥이 항목이 주지 않는 필드는 답에 없다. 0이나 기본값으로 채우지 않는다. 그런 답을 받은 엔진은 필드가 없다고 기록한다(계약 21).
 - 출처를 올리거나 내리지 않는다. 쌍둥이는 타입이 선언한 출처를 그대로 붙인다.
 
+### 5.5 계약 24의 호출 (S2-N10 뒤)
+
+5.1절의 차례에 더해진다. 이 단계에는 이런 호출에 닿는 세계가 없다(4.6절).
+
+1. **인자.** 동작과 읽기가 같은 규칙이다(부록 B D-3.5의 4): 인자 이름마다 그 멤버의 인자여야 하고, 두 번이면 거부하고, `required`인 인자와 쌍둥이 항목이 `{p}`로 쓰는 인자가 모두 있어야 하고, 값이 타입에 맞아야 한다. 아니면 `Rejected`. 인자가 없는 읽기에 인자가 오면 `Rejected`다(13.4절 9행 그대로). 없는 인자를 기본값으로 채우지 않는다: 타입이 `default`를 선언해도 그렇다(16절 27). 값의 맞음은 5.2절의 표에 더해:
+
+   | 인자 타입 | 맞는 값 |
+   |---|---|
+   | `Bytes` | `Value::Bytes` |
+   | `Address` | `Value::Address` |
+   | `Path`, `Image` | `Value::Path` |
+   | `Role(t)` | `Value::Role` |
+   | `Unit` | 없다(값의 갈래가 아직 없다, `hbs_catalog.md` 16.6절의 끝) |
+
+2. **정격**(부록 B D-3.5의 3). 동작의 인자 가운데 `limit = k`이고 쌍둥이에 종류 `k`의 정격이 있는 것: 값이 `max`보다 크거나 `min`보다 작으면 `Rejected { detail }`이고 아무것도 바뀌지 않는다. 끝값과 같으면 받는다. 견줌은 `Quantity::compare`다(`30001 mV`는 `30 V`보다 크다). 견줄 수 없으면 `Err(Value(그 오류))`다. 인자의 확인(1) 다음에 본다. 이것은 계측기 자신의 거부이고 가드가 실효 한계와 견준 것과 다르다. 호스트는 장비의 거부(기록의 결과 낱말 `device_rejected`)로 옮긴다(계약 29e).
+3. **동작**(5.3절을 넓힌다, 부록 B D-3.5의 2).
+   1. `set`, `put`의 열쇠와 값, `emit`의 필드, `later`의 `after`를 모두 동작 앞의 상태로 계산한다. `after`가 0 이하이거나 ns의 정수배가 아니면 `Rejected`이고 아무것도 바뀌지 않는다.
+   2. `set`을 넣고 `put`을 목록 순서로 쓴다(같은 열쇠는 뒤의 것이 남는다).
+   3. `emit`의 사건을 목록 순서로 사건 줄에 놓는다. 시각은 `now`다. 필드의 값은 그 필드의 타입으로 옮긴 것이다(아래 4).
+   4. 그 역할의 그 동작이 잡아 둔 블록을 모두 버리고(같은 동작을 블록의 시각 전에 다시 부르면 기다리던 블록이 바뀐다), 이 호출의 블록을 `now + after`에 잡는다. `u64`를 넘는 시각에는 닿지 않으므로 잡지 않는다.
+   5. 지금 시각에서 고른다(6.4절).
+   6. 답은 `Ok(Done { values: [] })`다.
+   - 다른 동작은 잡힌 블록을 버리지 않는다: `pulse(width = 50 ms)` 뒤의 `close`는 50 ms에 블록이 다시 연다(13.12절 7행).
+4. **읽기**(5.4절을 넓힌다). `values`의 식을 계산한다: `Param(p)`는 받은 인자, `Lookup`은 열쇠의 식을 계산해 표에서 찾고, `Masked`는 두 쪽의 비트 곱이다. 표에 없는 열쇠는 값이 없다: 그 필드는 답에 없다(0이 아니다). `Masked`의 한 쪽에 값이 없으면 그 필드도 없다. 필드의 값은 그 타입으로 옮긴다: 양은 5.4절대로, 낱말은 목록 안이어야 하고, 그 밖의 타입은 값이 그 타입의 갈래여야 한다(아니면 `Mismatch`). 그래서 답이 `Done { values: [] }`일 수 있다(13.14절).
+5. 사건 읽기는 `invoke`가 답하지 않는다(`Unsupported`, 부록 B D-3.5의 7). 파생 읽기(`console.number`)는 쌍둥이의 멤버가 아니다: 쌍둥이 항목이 없으니 `Unsupported`다.
+6. 호출이 끝나면 사건 줄의 상한을 본다(3.1절).
+
 ## 6. 규칙과 가상 시간
 
 ### 6.1 규칙의 상태
@@ -256,6 +400,18 @@ impl World {
 - 활성화 시각 사이에는 아무것도 바뀌지 않는다. 조건이 보는 값은 동작과 활성화, 제거로만 바뀌기 때문이다.
 - 고르기 뒤에는 대기 중인 모든 규칙의 활성화 시각이 `now`보다 뒤다. 그래서 `to` 자신이 활성화 시각이면 그 활성화는 이 `advance` 안에서 적용된다(계획 3.12절 규칙 3: "`to_ns`까지, 그것을 포함해").
 
+### 6.4 계약 24: 활성화의 효과, 쌍둥이 규칙, 블록, 사건의 차례, 다음 바뀜 시각
+
+`next_event_time`의 규칙의 몫(아래 마지막 둘째 항목)은 이 단계의 본문이다. 나머지는 S2-N10 뒤의 뜻이다.
+
+- **활성화의 효과.** 모델 규칙의 `emit`과 `put`, 쌍둥이 규칙의 `set`과 `emit`은 그 규칙이 살아 있음이 되는 순간(쉼이나 대기에서) 한 번 적용된다. 살아 있는 동안에는 다시 적용되지 않고, 쉼이 된 뒤 다시 살아 있음이 되면 다시 적용된다(부록 B D-3.6). `draw`는 3절 그대로 살아 있는 동안이다. `put`이 쓴 값은 규칙이 쉬어도 남는다.
+- **고르기**(6.2절을 넓힌다, 부록 B D-3.5의 5). 한 차례: (1) 모델 규칙과 쌍둥이 규칙의 조건을 모두 차례 앞의 값으로 평가한다. (2) 모든 규칙의 다음 상태를 한꺼번에 정한다. 쌍둥이 규칙은 지연이 0인 규칙이다. (3) 이 차례에 살아 있음이 된 규칙마다 효과의 식을 차례 앞의 값으로 계산한다. (4) 상태를 바꾸고, 세계의 규칙 목록 차례(3.1절)로 `set`과 `put`을 넣고, 같은 차례로 사건을 줄에 놓는다. 어느 규칙의 상태도, 어느 변수도, 어느 표 항목도 바뀌지 않는 차례가 오면 끝난다. 한 차례가 낸 (규칙 상태들, 변수들, 표들)이 같은 시각에서 앞서 나온 것과 같으면 `Unsettled { at }`이다. 6.2절 4번의 상한도 그대로다. 실패한 고르기는 그 호출의 사건도 남기지 않는다(세계가 호출 앞 그대로다).
+- **블록.** 기다리는 블록의 시각에 그 시각의 블록을 잡힌 차례로 적용하고, 그다음 그 시각에서 고른다. 블록의 `set`과 `emit`의 식은 블록 앞의 값으로 계산하고, `{p}`는 블록을 잡은 호출의 인자다(16절 28).
+- **`advance`**(6.3절을 넓힌다). 지나는 "바뀜 시각"은 기다리는 규칙의 활성화 시각과 기다리는 블록의 시각이다. 둘이 같은 시각이면 한 시각이다. `MAX_ACTIVATIONS`는 지나는 바뀜 시각의 수를 센다.
+- **사건의 차례.** 사건 줄은 낸 차례다: 시각 순이고, 한 시각에서는 호출의 순서다. 한 호출 안에서는 동작의 `emit`, 그다음 고르기의 차례 순이다. `advance`의 한 바뀜 시각에서는 그 시각의 블록, 그다음 고르기의 차례 순이다. 한 차례 안에서는 세계의 규칙 목록 순(모델 규칙이 파일 순서로 먼저, 그다음 역할 순서로 쌍둥이 규칙)이다. 13.11절이 예다.
+- **다음 바뀜 시각** (`next_event_time(limit)`). `(now, limit]` 안의 가장 이른 바뀜 시각이다: 기다리는 규칙의 활성화 시각(6.1절의 `t0 + after`. `u64`를 넘는 것은 오지 않는다)과 기다리는 블록의 시각. 없거나 `limit <= now`면 `None`이다. 세계를 바꾸지 않는다. 그 시각에 사건이 나는지는 말하지 않는다: 호스트는 그 시각까지 나아가 사건을 꺼내고, 구독한 스트림에 사건이 없으면 다시 묻는다(계획 2절의 6, 부록 C V3). 이 계약 행의 본문은 규칙의 활성화를 본다. S2-N10이 블록을 더한다.
+- 고른 뒤 기다리는 활성화와 블록은 모두 `now`보다 뒤다(블록의 `after`는 0보다 크다). 그래서 `next_event_time`이 답한 시각까지의 `advance`가 그 바뀜을 적용한다.
+
 ## 7. 조건
 
 ### 7.1 맞음 (`World::new`가 본다)
@@ -279,6 +435,24 @@ impl World {
 - 규칙의 조건은 모두 성립해야 성립한다. 빈 `when`은 언제나 성립한다.
 - 단락 평가가 없다. 규칙의 `when`, 쌍둥이 읽기의 `when`, `in`의 양 끝은 앞의 것이 거짓이어도 모두 평가한다. 그래서 평가 오류(`Value`, `Mismatch`)가 다른 조건의 값이나 조건의 순서에 가려지지 않는다(꾸러미 S1-C 결정 12절, S1-10의 1).
 
+### 7.3 계약 24의 조건 (S2-N10 뒤)
+
+- **맞음**(7.1절의 표에 더해). 왼쪽의 종류는 모델에서는 필드의 타입, 쌍둥이에서는 변수의 종류다.
+
+  | 왼쪽 | 받는 검사 | 받는 값 |
+  |---|---|---|
+  | 정수(`Int`) | 비교 여섯, `in 아래 .. 위` | `ValueExpr::Integer`, 소수 부분이 없는 `ValueExpr::Number` |
+  | 주소(`Address`, 모델의 필드만) | 비교 여섯, `in` | 정수와 같고 0 이상 |
+  | 참거짓 | `==`, `!=` | 낱말 `true`, `false` |
+  | 글 | `==`, `!=` | `ValueExpr::Text` |
+  | 바이트(모델의 필드만) | `==`, `!=` | `ValueExpr::Bytes` |
+
+- **`$이름`**(쌍둥이의 조건만, `hbs_catalog.md` 16.6절): 오른쪽의 `Reference::Name { name, field: None }`은 그 쌍둥이의 변수이고, 왼쪽과 종류가 같아야 한다(양은 같은 차원). 없으면 `UnknownName { R, 이름 }`, 종류가 다르면 `Mismatch { R, 왼쪽 }`이다. 평가 때 그 변수의 지금 값이다(`current > $ocp`는 지금의 `ocp`와 견준다).
+- **읽기 인자가 있는 모델 조건**(부록 B D-3.6): 그 인자로 5.5절의 읽기를 한 값의 필드다.
+- **값이 없는 왼쪽**: 필드에 값이 없으면(표에 없는 열쇠) 그 조건은 성립하지 않는다. 다른 갈래를 고르지 않는다(16절 31).
+- **"모름" 낱말**(계획 3.2절, `hbs_catalog.md` 16.8절): 모델 조건의 왼쪽 필드 값이 그 필드의 `not_known` 낱말이면, 검사가 무엇이든(`==`, `!=`, `in`) 그 조건은 성립하지 않는다. 그 규칙에는 다른 갈래가 없다. 쌍둥이의 조건은 변수를 읽고 변수는 낱말을 선언하지 않으므로 "모름" 낱말이 없다(16절 30).
+- 정수와 주소는 수로 견준다. 글과 바이트는 바이트가 같은지를 본다.
+
 ## 8. 오류
 
 | 갈래 | 어디서 | 뒤의 세계 |
@@ -291,13 +465,17 @@ impl World {
 | `Unsettled { at }` | `new`, `invoke`(동작), `advance`: 시각 `at`에서 고를 수 없다(6.2절: 3번의 목록의 되풀이, 또는 4번의 차례의 상한). `new`: 뒤 계약의 꼴이 든 모델(4.4절) | `new`: 세계가 없다. 그 밖: 그대로 |
 | `TooManyActivations { at }` | `advance`: `to`까지의 활성화 시각이 6.3절의 상한보다 많다. `at`은 상한 뒤의 첫 활성화 시각이다 | 그대로 |
 | `Value(e)` | 정확한 수의 계산이 답이 없다: 입력의 덧셈, 필드 단위로의 변환, 비교(`hbs_schema.md` 4.4절) | `new`: 세계가 없다. 그 밖: 그대로 |
+| `NoTwin(r)` | `new`: 역할 `r`의 타입에 쌍둥이가 없다(`twin = "none"`). 그 역할의 쌍둥이를 볼 때 먼저 본다(4.6절) | 세계가 없다 |
+| `EventOverflow { limit }` | `new`, `invoke`, `advance`: 호출이 끝나면 꺼내지 않은 사건이 상한 `limit`보다 많다(3.1절). 이 단계에는 사건을 내는 꼴이 없어 나지 않는다 | `new`: 세계가 없다. 그 밖: 그대로 |
+| `NotInThisStage` | `new`: 4.6절의 "이 단계" 꼴. `opened`: 언제나(2.1절의 골격 표). S2-N10이 없앤다 | `new`: 세계가 없다. `opened`: 그대로 |
 
 - "그대로"는 호출 앞의 세계와 `==`로 같다는 뜻이다. 실패한 호출은 반쯤 적용된 상태를 남기지 않는다.
 - 4.4절의 꼴을 어긴 손 지은 값의 갈래는 계약이 아니다.
+- 계약 24의 자리(4.6절, 5.5절, 6.4절, 7.3절)에서 나는 `UnknownRole`, `UnknownName`, `Mismatch`, `Value`, `Unsettled`, `TooManyActivations`는 위의 뜻 그대로다. S2-N10 뒤에는 그 자리들이 이 표의 "어디서"에 더해진다.
 
 ## 9. 보장
 
-1. 쌍둥이는 타입과 모델이 적은 것만 한다. 잡음, 전류 제한, 트립, 정격, 결함 모드가 없다. 이름이나 낱말(`unknown`, `tripped`)에서 뜻을 읽지 않는다.
+1. 쌍둥이는 타입과 모델이 적은 것만 한다. 잡음, 전류 제한, 결함 모드가 없다. 트립과 정격은 타입이 쌍둥이 규칙과 `twin.rating`으로 적은 것만이다(계약 24, S2-N10 뒤). 이름이나 낱말(`unknown`, `tripped`)에서 뜻을 읽지 않는다.
 2. 같은 역할, 같은 모델, 같은 단위 표, 같은 호출 순서는 같은 답과 같은 세계(`==`)를 준다. 벽시계, 난수, 주소, 맵의 순서에 기대지 않는다(계획 3.12절 규칙 7).
 3. 시계는 `advance`로만 움직인다. 쌍둥이는 기다리지 않는다.
 4. `advance`는 나누어도 같다: 호출 없이 `advance(b)`가 받아들여지면, `advance(a)` 다음 `advance(b)`도 받아들여지고 `advance(b)`만 한 세계와 같은 세계다(`a <= b`). 거꾸로는 아니다: 6.3절의 활성화 상한 때문에, 나누면 받아들여지는 것이 한 번에는 `TooManyActivations`로 거부될 수 있다.
@@ -306,27 +484,41 @@ impl World {
 7. 어떤 입력에도 panic하지 않는다. 손으로 지은 타입과 모델도 그렇다.
 8. 규칙의 `draw`는 조건이 `t0`에 참이 되어 그 뒤 계속 참일 때 정확히 `t0 + after`에 나타나고, 조건이 거짓이 되는 그 시각에 빠진다. 그 전에 거짓이 되면 활성화는 사라진다.
 
+계약 24(S2-N10 뒤. 이 단계에는 계약 24의 꼴을 돌리는 세계가 없으므로 9~13은 빈 사건 줄과 빈 표에 대해서만 참이다):
+
+9. 사건은 듣는 이와 상관없이 나고, 낸 차례(6.4절)로 꺼내진다. 몰래 버리지 않는다: 상한을 넘게 하는 호출은 거부된다.
+10. 사건의 `at`은 그것을 낸 순간의 가상 시각이다. `fields`는 낸 쪽이 준 필드만, 타입의 필드 순서로, 타입이 선언한 출처로 든다.
+11. 표에는 쓴 것만 있다. 없는 열쇠는 값이 없고 0이 아니다. `put`이 쓴 값은 규칙이 쉬어도 남는다.
+12. 정격 밖의 인자는 `Rejected`이고 아무것도 바뀌지 않는다. 쌍둥이는 정격 안의 값을 깎거나 고치지 않는다.
+13. 4번(`advance`를 나누어도 같다)은 사건 줄, 표, 기다리는 블록을 포함한 세계에서도 참이다: 나누어도 같은 사건이 같은 시각에 난다. 5번에 더해 `next_event_time`, `pending_events`, `opened`는 세계를 바꾸지 않고, `take_events`는 꺼낸 사건 밖의 것을 바꾸지 않는다.
+
 ## 10. 호출자가 가정하면 안 되는 것
 
 - 시뮬레이션 통과가 드라이버나 벤치를 검증한다(설계 13장). 쌍둥이는 테스트, 계획, 엔진을 돌릴 뿐이다.
 - 쌍둥이가 실제 계측기가 거부할 값을 거부한다. 정격은 계약 24다. 한계 밖의 인자도 받는다: 거부는 가드의 일이고, 가드를 지나지 않은 호출이 쌍둥이에 닿았다면 그것은 호스트나 엔진의 결함이다.
-- 이 단계의 쌍둥이에 결함 모드, 트립, 전류 제한이 있다(안전 관문, TS-19).
+- 이 단계의 쌍둥이에 결함 모드, 전류 제한이 있다(안전 관문, TS-19). 트립은 타입의 쌍둥이 규칙이 적을 때만 있다(std `supply`, S2-N10 뒤).
 - 쌍둥이가 타입의 모든 동작과 읽기를 모형으로 가진다. 없으면 `Unsupported`다.
 - 읽기의 답에 그 읽기의 모든 필드가 있다.
 - 입력의 값이 바탕값의 철자를 지킨다. 더한 결과의 자릿수는 `hbs_schema.md` 4.4절의 규칙이다(`0 A`에 `250 mA`를 더하면 `0.25 A`).
 - 4.4절의 꼴을 어긴 손 지은 값에 대한 오류의 갈래. `Rejected::detail`의 글. `Debug` 출력의 모양.
-- `advance`가 무엇이 바뀌었는지 알린다. 사건은 묶음 B와 계약 24다.
+- `advance`가 무엇이 바뀌었는지 알린다. 사건은 묶음 B와 계약 24다. 사건 줄(3.1절)은 쌍둥이가 낸 사건이지 바뀜의 목록이 아니다.
 - `advance`의 비용. 지나는 활성화 시각의 수에 비례할 수 있다. 그 수는 6.3절의 상한(크레이트의 상수 `MAX_ACTIVATIONS`, 지금 10 000)까지이고, 넘으면 일을 하기 전이 아니라 상한만큼 고른 뒤에 `TooManyActivations`로 답한다.
 - 6.2절 4번의 차례 상한의 값. 지금은 1024이고 크레이트의 상수(`MAX_CHANGING_ROUNDS`)다. 계약이 아니므로 그 값에 기대는 모델이나 시험을 짓지 않는다(꾸러미 S1-C 결정 15절, S1-10b의 1).
 - 세계가 받은 `roles`의 순서에 뜻이 있다. 이름으로만 찾는다.
+- 계약 24(부록 B D-3.7): std 타입의 모든 멤버에 쌍둥이 항목이 있다(`hbs_catalog.md` 17.2절이 없는 것을 적는다). 쌍둥이가 콘솔이나 버스로 보낸 것에 반응한다. 쌍둥이가 전류 제한, 워치독 만료, 잡음, 고장을 모형으로 갖는다. 시뮬레이션의 정격이 어떤 실제 계측기의 것이다. 타입이 적은 그룹이 연 장비에 있다(`opened`가 말한다).
+- 계약 24: 사건이 그 읽기의 모든 필드를 싣는다(`halted`는 `reason`만 싣는다). 사건 줄의 상한 값. `next_event_time`의 시각에 사건이 난다(바뀜 시각일 뿐이다). 세계가 구독을 안다(호스트의 것이다). 타입이 선언한 `default`를 세계가 채운다(채우지 않는다, 5.5절). 모델의 효과가 살아 있는 동안 되풀이된다(살아 있음이 되는 순간 한 번이다, 6.4절).
 
 ## 11. 이 단계에 없는 것
 
 | 없는 것 | 어디서 오나 |
 |---|---|
-| 다른 네 타입의 쌍둥이(`relay`, `debugger`, `console`, `can`), 사건과 `emit`, 콘솔 줄, 메모리 값, 스트림 | 계약 24 |
-| 결함 모드, 트립, 전류 제한, 보호, 정격, 잡음 | 계약 24(안전 관문의 쌍둥이 결함 모드, TS-19) |
-| 읽기의 인자, 다른 조건 꼴 | 계약 22, 24 |
+| 계약 24의 쌍둥이와 모델을 돌리는 본문: 네 타입과 넓힌 `supply`, 사건과 `emit`, 콘솔 줄, 표와 `put`(메모리 값), `later`, 쌍둥이 규칙(트립), 정격, 읽기의 인자, 넓힌 조건, `opened` | 표면과 뜻은 계약 24(2.1, 3.1, 4.6, 5.5, 6.4, 7.3절, 13.6~13.14절). 본문은 S2-N10(14.1절) |
+| 쌍둥이와 시뮬레이터 호스트의 결함 주입(응답 없음, 늦은 응답, 끝남, 모든 자리의 거부) | 3단계 안전 관문(TS-19). 2단계 계약에는 없다(부록 B D-3.7) |
+| 전류 제한 | 열려 있다. 소비자가 없다 |
+| 잡음 | 없다(결정성, 9절 2) |
+| 장비가 시간을 재는 기다림 동작(`debugger.wait_halt`)의 시뮬레이션 | 쌍둥이 항목이 없다(부록 B OD-D-27 (a)). 시험은 `wait until probe.state == halted timeout ..`으로 기다린다 |
+| 스트림, 구독, credit, 장벽, 워터마크 | 호스트(계약 29e, 17절부터) |
+| 제어 연결이 닫힌 뒤 쌍둥이가 안전해졌다는 관측 | 계약 31 |
 | 실제 속도로 맞춰 보기 | UI 상태(설계 7장). 이 크레이트에는 없다 |
 
 ## 12. 다른 계약과의 경계
@@ -337,6 +529,10 @@ impl World {
 - 엔진(계약 21)은 이 크레이트에 의존하지 않는다. 엔진의 시나리오 시험만 dev 의존으로 이 세계를 쌍둥이 포트로 쓴다(`tools/policy/layers.json`의 `hbs_engine` 예외). 가드는 쌍둥이 앞에서 거부한다.
 - 가상 시간 규약은 계약 18(계획 3.12절)이다. 호스트는 `sim.advance { to_ns }`를 `advance(Nanos(to_ns))`로, `device.invoke`를 `invoke`로, `device.safe`를 저장된 안전 계획의 항목마다 `invoke(역할, target, [])`로 옮긴다. 답을 전송으로 옮기는 일, 시각과 시계를 붙이는 일, 오류를 알리는 일은 호스트 부분이다(21~24절).
 - 호스트는 `roles`를 DUT 프로필의 역할로, 타입을 레지스트리에서 찾은 타입으로, `model`을 프로필의 `sim`이 가리키는 모델로, `units`를 레지스트리의 단위 표로 짓는다.
+- 계약 24: 쌍둥이 데이터의 모양과 글(표, 식, `later`, 사건, 쌍둥이 규칙, 정격, `not_known`)은 `hbs_catalog.md` 16절이다. 이름과 꼴은 그 복호기가 보고, 값의 타입은 이 크레이트가 본다(4.6절). std 팩의 내용은 `hbs_catalog.md` 17절이다.
+- 계약 24: 모델의 `emit`과 `put`은 `hbs_bench.md` 5.1~5.3절이다. 복호기는 글을 글로 두고(범위와 함께), 그 글을 타입으로 읽는 것은 이 크레이트다(4.6절의 표).
+- 계약 24: 사건을 스트림의 메시지로 옮기는 일, 구독하지 않은 스트림의 사건을 버리는 일(부록 C B5), 정격의 거부를 장비의 거부(`device_rejected`)로 옮기는 일, 열기의 답에 `opened`를 싣는 일은 호스트(계약 29e)다. 엔진의 시험 하네스(S2-N14)가 이 세계를 스트림 포트로 모는 방법은 `hbs_engine.md`가 적는다(계획 1.4절).
+- 계약 24: 세계에 오는 인자는 가드를 지난 것이다. 타입이 `default`를 선언한 인자를 호출 앞에서 누가 채우는지는 계약 25와 29d의 것이고, 세계는 채우지 않는다(5.5절, 16절 27).
 
 ## 13. 기준 표
 
@@ -460,6 +656,183 @@ S1-10이 시험으로 옮기는 기대값이다. 이 문서의 3~7절과 아래 
 - 22: 시각 0의 첫 목록은 [쉼]이다. `current`가 `0 A`(출력이 켜져 입력 그대로)라 [살아 있음], 그러면 `0.25 A`라 [쉼]: 첫 목록이 다시 나온다.
 - 24: 시각 300 ms의 차례는 [대기, 쉼] → [살아 있음, 쉼] → [살아 있음, 살아 있음] → [살아 있음, 쉼]이고 마지막 목록이 다시 나온 것이다.
 
+### 13.6 계약 24의 기준 표: 적는 법
+
+13.7~13.14절은 S2-N10이 시험으로 옮기는 기대값이다(계획 4절 계약 24, 부록 B D-3.8). 3.1~7.3절의 뜻과 아래 fixture의 사실에서 손으로 셌다. 그 사실(예제 프로필의 역할, std 타입 다섯의 쌍둥이와 멤버, 예제 모델의 규칙)은 `crates/hbs_sim/tests/premises_s2/`가 확인한다. fixture가 그 사실 하나를 바꾸면 거기서 실패하고, 이 표는 같은 계약 변경에서 다시 쓴다. 이 단계에는 이 세계들이 지어지지 않는다(4.6절의 `NotInThisStage`).
+
+- `Sp`, `Re`, `De`, `Co`, `Ca`는 `hbs_catalog::fixtures`의 `std_supply_v1()`, `std_relay_v1()`, `std_debugger_v1()`, `std_console_v1()`, `std_can_v1()`이고, `M`은 `hbs_bench::fixtures::sim_ecu_a()`다. 단위 표는 `UnitTable::product()`다.
+- 세계 `E`는 `World::new(&[main: Sp, ign: Re, probe: De, uart: Co, bus: Ca], Some(&M), &units)`다. 역할은 `dut_ecu_a()`의 역할 순서다. `M`의 규칙은 파일 순서로 `M1`~`M8`이고(`hbs_bench.md` 5.3절), `Sp`의 쌍둥이 규칙은 `T`(트립)다.
+- 13.12~13.14절의 첫 표는 역할 하나에 모델이 없는 세계다: `[ign: Re]`, `[main: Sp]`, `[probe: De]`.
+- 13절의 적는 법(양의 철자, 시각은 ns, `p` = 100 000 000)이 그대로다. `ms`와 `s`로 적은 시각은 ns로 옮긴 값이다(`300 ms` = 300 000 000).
+- 인자의 값: 주소는 `Value::Address`, 정수는 `Value::Int`, 글은 `Value::Text`, 경로는 `Value::Path`, 참거짓은 `Value::Bool`, 바이트는 `Value::Bytes`다. 정수와 주소는 16진으로 적기도 한다(`0x1FFF0000`).
+- 사건은 `역할.읽기{필드 = 값, ...} @시각`으로 적는다. 필드는 타입의 필드 순서다. 출처는 모두 `measured`다(`line`, `frame`, `halted`, `trip`이 그렇게 선언한다). `frame{id = 0x700, ...}`의 `...`는 `M7`의 나머지 필드(`data = hex"01"`, `dlc = 1`)이고 `frame{id = 0x123, ...}`는 `M8`의 것(`data = hex"0102"`, `dlc = 2`)이다.
+- 읽기의 답은 `필드 = 값`이다. 출처: `main`의 `voltage`, `current`와 `probe`의 `state`, `read8`~`read64`, `var`는 `measured`, `main`의 `setpoint`, `output`과 `ign`, `uart`, `bus`의 `state`는 `setpoint_readback`, `probe.image`는 `commanded`다.
+- "새 사건"은 그 호출이나 `advance`가 줄에 놓은 사건이다. 따로 적지 않으면 아무도 꺼내지 않으므로 줄에 남는다.
+
+### 13.7 세계 `E`의 시작과 `opened`
+
+`World::new`는 `Ok`다. 시각 0에서 고르면 `M3`과 `M4`가 곧바로 살아 있음이 되어 `memory[0x1FFF0000] = 0xEC0A0001`과 `symbol["boot_state"] = 0`을 쓴다. 다른 규칙은 쉼이다(`main`의 출력이 꺼져 있다). 사건은 없다.
+
+| 것 | 값 |
+|---|---|
+| `now()`, `pending_events()`, `next_event_time(Nanos(u64::MAX))` | 0, 0, `None` |
+| `main`의 `voltage`, `current`, `setpoint`, `output` | `0 V`; `0 A`; `voltage = 0 V`, `limit = 0 A`; `off` |
+| `ign.state`, `uart.state`, `bus.state` | `open`, `open`, `on` |
+| `probe.state`, `probe.image` | `disconnected`, `none` |
+| `probe.read32(addr = 0x1FFF0000, mask = 0xFFFFFFFF)` | `read32 = 0xEC0A0001` |
+| `probe.var(name = "boot_state")` | `var = 0` |
+| `probe.read32(addr = 0x20000000, mask = 0xFFFFFFFF)` | `Done { [] }`. 쓴 적 없는 열쇠다 |
+| `opened(main)` | `groups = [protection, watchdog, remote_sense]`, `channels = ["1"]`, `rating = [voltage: max 30 V, current: max 5 A]`(둘 다 `min` 없음) |
+| `opened(ign)` | `[readback, pulse]`, `["1"]`, `[]` |
+| `opened(probe)` | `[flash, symbols]`, `[]`, `[]` |
+| `opened(uart)`, `opened(bus)` | `[]`, `[]`, `[]` |
+| `opened(aux)` | `Err(UnknownRole(aux))` |
+
+### 13.8 S1의 호출 (`E`)
+
+6.11절 S1(`tests/s1_boot.hbt`)이 쌍둥이에 하는 호출이다. 디버거가 붙지 않으므로 `M2`가 부팅을 낸다.
+
+| # | 시각 | 호출 | 답 | 새 사건 |
+|---|---|---|---|---|
+| 1 | 0 | `main.set(12 V, 2 A)` | `Done { [] }` | |
+| 2 | 0 | `main.on` | `Done { [] }`. `M7`이 살아 있음, `M8`이 대기(100 ms). `T`는 쉼(`0 A`는 `5 A`보다 작다) | `bus.frame{id = 0x700, data = hex"01", dlc = 1} @0` |
+| 3 | 0 | `ign.close` | `Done { [] }`. `M2`가 대기(300 ms). `M1`은 쉼(`probe.state`가 `running`이 아니다) | |
+| 4 | | `next_event_time(Nanos(3 000 000 000))` | `Some(100 ms)` | |
+| 5 | | `advance(100 ms)` | `Ok` | `bus.frame{id = 0x123, data = hex"0102", dlc = 2} @100 ms` |
+| 6 | | `next_event_time(Nanos(3 000 000 000))` | `Some(300 ms)` | |
+| 7 | | `advance(299 999 999)`, 그다음 `main.current` | `Ok`; `current = 0 A` | |
+| 8 | | `advance(300 ms)`, 그다음 `main.current` | `Ok`; `current = 0.25 A` | `uart.line{text = "BOOT OK"} @300 ms` |
+| 9 | 300 ms | `pending_events()`, 그다음 `take_events(2)` | 3; 2번과 5번의 사건, 그 차례 | |
+| 10 | 300 ms | `pending_events()`, 그다음 `take_events(10)` | 1; 8번의 사건 | |
+| 11 | 300 ms | `ign.open`(teardown), 그다음 `main.current` | `Done { [] }`; `current = 0 A`. `M2`가 쉰다 | |
+| 12 | 300 ms | `main.off` | `Done { [] }`. `M7`, `M8`이 쉰다 | |
+| 13 | 300 ms | `uart.close`, `bus.bus_off`, 그다음 `uart.state`, `bus.state` | `Done`, `Done`; `closed`, `off` | |
+
+- 나누어 나아가도 같다(9절 13): 3 뒤에 `advance(300 ms)` 하나만 한 세계는 4~8을 한 세계와 `==`로 같고, 두 세계의 줄은 `[2의 사건, 5의 사건, 8의 사건]`이다.
+
+### 13.9 S2의 호출 (`E`)
+
+6.11절 S2(`tests/s2_flash.hbt`)와 설계 14장의 둘째 테스트가 쌍둥이에 하는 호출이다. `ign`이 열려 있으므로 `M1`과 `M2`는 쉰다.
+
+| # | 시각 | 호출 | 답 | 새 사건 |
+|---|---|---|---|---|
+| 1 | 0 | `main.set(12 V, 2 A)`, `main.on` | `Done`, `Done` | `bus.frame{id = 0x700, ...} @0` |
+| 2 | 0 | `probe.connect`, 그다음 `probe.state` | `Done`; `halted` | |
+| 3 | 0 | `probe.read32(addr = 0x1FFF0000, mask = 0xFFFFFFFF)`(신원 읽기, 계획 OD-67 (a)) | `read32 = 0xEC0A0001` | |
+| 4 | 0 | `probe.load(image = Path("../build/ecu_a/app.elf"), verify = true)`, 그다음 `probe.image` | `Done`; `loaded` | |
+| 5 | 0 | `probe.go` | `Done`. `M5`가 대기(400 ms), `M6`이 대기(500 ms) | |
+| 6 | 0 | `probe.var(name = "boot_state")` | `var = 0` | |
+| 7 | | `next_event_time(Nanos(5 000 000 000))` | `Some(100 ms)`(`M8`) | |
+| 8 | | `advance(100 ms)` | `Ok` | `bus.frame{id = 0x123, ...} @100 ms` |
+| 9 | | `advance(400 ms)`, 그다음 `probe.var(name = "boot_state")`, `probe.read32(addr = 0x20000000, mask = 0xFFFFFFFF)` | `Ok`; `var = 0`; `read32 = 0xCAFE0001` | |
+| 10 | | `advance(500 ms)`, 그다음 `probe.var(name = "boot_state")` | `Ok`; `var = 3` | |
+| 11 | 500 ms | `probe.halt`(teardown), 그다음 `probe.state` | `Done`; `halted`. `M5`, `M6`이 쉰다 | `probe.halted{reason = request} @500 ms` |
+| 12 | 500 ms | `main.off`, 그다음 `probe.var(name = "boot_state")`, `probe.read32(addr = 0x20000000, mask = 0xFFFFFFFF)` | `Done`; `var = 3`; `read32 = 0xCAFE0001`. 쓴 값은 남는다 | |
+| 13 | 0 | (5 대신) `probe.reset(mode = halt)` | `Ok(Unsupported)`: 쌍둥이 항목이 없다(`hbs_catalog.md` 17.2절) | |
+
+- `wait until probe.var name="boot_state" == 3`의 표본은 0, 100 ms, ..., 400 ms에서 `0`이고 500 ms에서 `3`이다.
+- 4의 `verify`는 기본값이 있어 필수가 아니고 쌍둥이 항목이 쓰지 않는다. 그래서 빠져도 받는다.
+- 13: 설계 14장의 `boot.hbt`는 `probe.reset mode=halt`를 부르므로 시뮬레이션할 수 없다(사전 점검의 "시뮬레이션할 수 없음", 계약 25).
+
+### 13.10 S3의 호출 (`E`)
+
+6.11절 S3(`tests/s3_cycle.hbt`)의 첫 반복(`off_time = 100 ms`)과 둘째 반복의 시작이다. 프레임은 듣는 이와 상관없이 난다. 구독하지 않은 스트림의 사건을 버리는 것은 호스트이고(부록 C B5), 장벽 앞의 사건이 "창 이전"인지는 엔진이 정한다(계약 29). `M7`의 프레임은 둘째 반복부터, 구독이 있을 때 `psu.on`의 응답보다 먼저 나가므로 그 창의 장벽 앞에 있다.
+
+| # | 시각 | 호출 | 답 | 새 사건 |
+|---|---|---|---|---|
+| 1 | 0 | `main.set(12 V, 2 A)`, `main.on` | `Done`, `Done` | `bus.frame{id = 0x700, ...} @0` |
+| 2 | 0 | `main.off` | `Done`. `M7`이 쉬고 `M8`의 대기가 사라진다 | |
+| 3 | | `advance(100 ms)` | `Ok` | |
+| 4 | 100 ms | `main.on` | `Done` | `bus.frame{id = 0x700, data = hex"01", dlc = 1} @100 ms` |
+| 5 | | `next_event_time(Nanos(600 000 000))` | `Some(200 ms)` | |
+| 6 | | `advance(200 ms)` | `Ok` | `bus.frame{id = 0x123, data = hex"0102", dlc = 2} @200 ms` |
+| 7 | 200 ms | `main.off`, `advance(1 200 000 000)`, `main.on` | `Done`, `Ok`, `Done` | `bus.frame{id = 0x700, ...} @1 200 000 000` |
+| 8 | | `advance(1 300 000 000)` | `Ok` | `bus.frame{id = 0x123, ...} @1 300 000 000` |
+| 9 | 1 300 000 000 | `bus.send(id = 0x123, data = hex"01")` | `Done { [] }`. 아무것도 바뀌지 않는다(보내기는 아무것도 일으키지 않는다, `hbs_catalog.md` 17.2절) | |
+
+### 13.11 트립과 한 시각의 사건 차례 (`E`)
+
+`T`: `output == on`이고 `current > $ocp`면 그 순간에 `output = tripped`, 사건 `main.trip{cause = ocp}`.
+
+| # | 시각 | 호출 | 답 | 새 사건 |
+|---|---|---|---|---|
+| 1 | 0 | `main.set(12 V, 2 A)`, `main.set_ocp(current = 100 mA)`, `main.on` | `Done` 셋 | `bus.frame{id = 0x700, ...} @0` |
+| 2 | 0 | `ign.close` | `Done`. `M2`가 대기 | |
+| 3 | | `advance(300 ms)` | `Ok` | `bus.frame{id = 0x123, ...} @100 ms`, 그다음 `uart.line{text = "BOOT OK"} @300 ms`, `main.trip{cause = ocp} @300 ms` |
+| 4 | 300 ms | `main.output`, `main.current`, `main.voltage` | `tripped`; `0 A`; `0 V` | |
+| 5 | 300 ms | `take_events(10)` | `[1의 프레임, 3의 프레임, line, trip]` | |
+| 6 | 300 ms | `main.clear_trip` | `Done`. `M7`이 다시 살아 있음, `M2`와 `M8`이 300 ms부터 대기 | `bus.frame{id = 0x700, ...} @300 ms` |
+| 7 | | `advance(600 ms)` | `Ok` | `bus.frame{id = 0x123, ...} @400 ms`, `uart.line{text = "BOOT OK"} @600 ms`, `main.trip{cause = ocp} @600 ms` |
+| 8 | 600 ms | `main.off`, 그다음 `main.output` | `Done`; `off` | |
+
+300 ms의 고르기(6.4절):
+
+| 차례 | 차례 앞의 값 | 바뀌는 것 |
+|---|---|---|
+| 1 | `current = 0 A`(`M2`가 대기라 그 `draw`가 아직 없다) | `M2`가 살아 있음. 사건 `uart.line` |
+| 2 | `current = 0.25 A` | `T`가 살아 있음(`0.25 A > 100 mA`). `output = tripped`, 사건 `main.trip` |
+| 3 | `output = tripped` | `M2`, `M7`, `M8`, `T`가 쉰다(`main.output == on`과 `output == on`이 성립하지 않는다) |
+| 4 | `current = 0 A` | 없다. 고르기가 끝난다 |
+
+### 13.12 블록: `relay.pulse` (`[ign: Re]`, 모델 없음)
+
+`pulse`의 쌍둥이 항목: `state = closed`, 그리고 `{width}` 뒤에 `state = open`.
+
+| # | 호출 | 답 |
+|---|---|---|
+| 1 | 시각 0에 `ign.pulse(width = 50 ms)`, 그다음 `ign.state` | `Done`; `closed` |
+| 2 | `next_event_time(Nanos(1 000 000 000))` | `Some(50 ms)` |
+| 3 | `advance(49 999 999)`, `ign.state` | `Ok`; `closed` |
+| 4 | `advance(50 ms)`, `ign.state`, `next_event_time(Nanos(1 000 000 000))` | `Ok`; `open`; `None` |
+| 5 | 새 세계. 시각 0에 `pulse(width = 50 ms)`, `advance(20 ms)`, `pulse(width = 100 ms)`, `next_event_time(Nanos(1 000 000 000))` | `Done`, `Ok`, `Done`; `Some(120 ms)`. 둘째 `pulse`가 첫 블록을 바꾼다 |
+| 6 | 5에 이어 `advance(50 ms)`, `ign.state`, `advance(120 ms)`, `ign.state` | `closed`; `open` |
+| 7 | 새 세계. 시각 0에 `pulse(width = 50 ms)`, `advance(10 ms)`, `ign.open`, `advance(20 ms)`, `ign.close`, `advance(50 ms)`, `ign.state` | `open`. 다른 동작은 블록을 버리지 않는다: 50 ms의 블록이 연다 |
+| 8 | 새 세계. `pulse(width = 0 s)`, `pulse(width = -1 ms)`, `pulse(width = 0.5 ns)`(mantissa 5, scale 1) | 셋 다 `Rejected`. 세계는 그대로다(`state`는 `open`, `next_event_time`은 `None`) |
+| 9 | 새 세계. `pulse(width = 2 A)` | `Rejected`(5.2절: 차원) |
+| 10 | 1 뒤에 `advance(50 ms)` 하나인 세계와 `advance(30 ms)`, `advance(50 ms)` 둘인 세계 | `==`로 같다 |
+
+### 13.13 정격 (`[main: Sp]`, 모델 없음)
+
+`Sp`의 쌍둥이 정격은 `voltage` 최대 30 V, `current` 최대 5 A다. 묶인 인자: `set.voltage`와 `set_ovp.voltage`는 `voltage`, `set.limit`과 `set_ocp.current`는 `current`다. 거부한 뒤에 `setpoint`를 읽어 바뀌지 않았음을 본다.
+
+| # | 호출 | 답 |
+|---|---|---|
+| 1 | `set(30 V, 5 A)`, `setpoint` | `Done`; `voltage = 30 V`, `limit = 5 A`. 끝값은 받는다 |
+| 2 | 1 뒤에 `set(31 V, 2 A)`, `setpoint` | `Rejected`; `voltage = 30 V`, `limit = 5 A` |
+| 3 | `set(30001 mV, 2 A)` | `Rejected`. 철자가 아니라 수로 견준다 |
+| 4 | `set(12 V, 5001 mA)` | `Rejected` |
+| 5 | `set_ovp(voltage = 31 V)` | `Rejected` |
+| 6 | `set_ovp(voltage = 30 V)`, `set_ocp(current = 5 A)` | `Done`, `Done` |
+| 7 | `invoke(main, set, [(voltage, 31 V)])` | `Rejected`. 인자의 확인(`limit`이 없다)이 먼저이고 답은 같다 |
+| 8 | `ramp(voltage = 31 V, time = 1 s)` | `Ok(Unsupported)`. 쌍둥이 항목이 없다. 인자와 정격보다 먼저다 |
+| 9 | `set(12 V, 2 A)`, `on`, `set(31 V, 2 A)`, `voltage` | `Done`, `Done`, `Rejected`; `voltage = 12 V` |
+
+### 13.14 표, 마스크, 동작의 사건 (`[probe: De]`, 모델 없음, 그리고 `E`)
+
+표 `memory`와 `symbol`은 비어서 시작한다. 이 세계에는 모델이 없으므로 아무도 쓰지 않는다.
+
+| # | 호출 | 답 | 새 사건 |
+|---|---|---|---|
+| 1 | `read32(addr = 0x20000000, mask = 0xFFFFFFFF)` | `Done { [] }`. 값이 없다(0이 아니다) | |
+| 2 | `var(name = "boot_state")` | `Done { [] }` | |
+| 3 | `read32(addr = 0x20000000)` | `Rejected`. 쌍둥이 항목이 `{mask}`를 쓴다. 세계는 기본값 `0xFFFFFFFF`를 채우지 않는다 | |
+| 4 | `read32(addr = Value::Int(0x20000000), mask = 0xFFFFFFFF)` | `Rejected`. 정수는 주소가 아니다 | |
+| 5 | `read32(addr = 0x20000000, mask = 0xFFFFFFFF, width = 32)` | `Rejected`. 없는 인자다 | |
+| 6 | `state` | `disconnected` | |
+| 7 | 시각 0에 `halt`, 그다음 `state` | `Done`; `halted` | `probe.halted{reason = request} @0`. `pc`는 싣지 않는다 |
+| 8 | 7 뒤에 `go`, `halt` | `Done`, `Done` | `probe.halted{reason = request} @0`(둘째) |
+| 9 | `reset(mode = halt)`, `wait_halt(timeout = 1 s)`, `write32(addr = 0x20000000, value = 1)`, `step` | 모두 `Ok(Unsupported)`. 쌍둥이 항목이 없다 | |
+| 10 | `load(image = Path("app.elf"), verify = true)`, `image` | `Done`; `loaded` | |
+
+세계 `E`의 시작(13.7절)에서, 모델이 쓴 `memory[0x1FFF0000] = 0xEC0A0001` 위:
+
+| # | 호출 | 답 |
+|---|---|---|
+| 11 | `probe.read32(addr = 0x1FFF0000, mask = 0xFFFF)` | `read32 = 0x0001` |
+| 12 | `probe.read8(addr = 0x1FFF0000, mask = 0xFF)` | `read8 = 0x01` |
+| 13 | `probe.read64(addr = 0x1FFF0000, mask = 0xFFFFFFFFFFFFFFFF)` | `read64 = 0xEC0A0001` |
+| 14 | `probe.read16(addr = 0x1FFF0002, mask = 0xFFFF)` | `Done { [] }`. 표는 주소 하나에 값 하나다. 이웃 주소의 값을 나누어 읽지 않는다 |
+
 ## 14. 구현 꾸러미가 닫은 것
 
 구현 꾸러미 S1-10이 ACC-1.10의 시뮬레이션 부분을 닫았다. 복호기와 조건 해석기는 부르지 않는다: 시험의 입력은 fixture다. 시험은 통합 시험 대상 하나(`tests/hbs_sim.rs`)의 모듈이다.
@@ -478,12 +851,26 @@ S1-10이 시험으로 옮기는 기대값이다. 이 문서의 3~7절과 아래 
 - 엔진의 시나리오 시험(S1-11)과 시뮬레이터 호스트(S1-14)가 이 세계를 쓴다. 그 꾸러미의 기준(기록과 대화록)이 이 문서와 어긋나 보이면 고치지 않고 보고한다.
 - 이 문서와 `fixtures/`는 계약의 것이다. 틀려 보이는 기준은 고치지 않고 보고한다.
 
+### 14.1 구현 꾸러미 S2-N10이 닫을 것 (계약 24)
+
+ACC-2.5의 쌍둥이 부분("DUT 규칙이 든 쌍둥이 다섯", 설계 12장)이다(계획 7.2절의 S2-N10, 부록 B D-3.9). 시험은 `tests/hbs_sim.rs`의 모듈이다.
+
+- 13.7~13.14절의 행마다 시험 하나 이상. 값은 `==`로 견준다: 양의 철자, 출처, 필드 순서, 사건의 시각과 차례까지. 표가 기대는 fixture의 사실은 `tests/premises_s2/`가 이미 본다.
+- 3.1~7.3절의 뜻: 4.6절의 확인마다(새 이름과 타입의 어긋남마다) 그것을 내는 사례 하나, 5.5절의 차례(인자, 정격, 블록을 바꾸는 호출, 값이 없는 필드), 6.4절의 차례(같은 시각의 사건 순서, 블록과 규칙의 활성화가 같은 시각인 경우), 7.3절의 맞음, `$이름`, "모름" 낱말, 값이 없는 왼쪽.
+- 9절의 보장 9~13. 사건 줄의 상한은 시험에 손으로 적어(`tests/activations/`처럼) 하나 높거나 낮은 상한을 잡는다. 상한을 넘게 하는 `new`, `invoke`, `advance`가 `EventOverflow`이고 세계가 그대로다.
+- 속성 시험(`tests/properties/`)을 넓힌다: 결정성, `advance`를 나누어도 같다(사건 줄 포함, 부록 C 3.5.2의 기준), 읽기와 거부와 오류가 세계를 바꾸지 않는다, panic이 없다. 세계에 std 타입 다섯과 `M`을 섞는다.
+- `next_event_time`이 다음 바뀜 시각과 같다(계획 7.2절): 기다리는 블록을 더하고, `advance(next_event_time(limit))`가 그 시각의 바뀜을 적용하며 그 앞의 `advance`는 아무것도 바꾸지 않는다는 속성.
+- `opened`의 본문(13.7절).
+- `NotInThisStage`를 이 크레이트에서 없앤다(계획 7.2절: 이 크레이트의 마지막 꾸러미). 넘김(새 답으로 바꾸는 시험): `tests/twin_forms/`, `tests/s2_surface/`의 `opened_answers_the_stage_stub`과 `a_world_without_forms_of_contract_24_has_no_events`, `tests/surface/`의 갈래 목록. `hbs_simhost`의 `text::sim_error`에서 그 갈래의 줄을 지우는 것도 같은 꾸러미가 해야 한다(그 파일은 S2-N10의 크레이트 밖이다: 주도 세션이 범위에 준다).
+- 1단계의 기대 가운데 바뀌는 것은 없다. 13.5절 18행(정수 처음 값)은 계약 24 뒤에도 `Mismatch { main, output }`이다: 정수 변수를 받은 뒤, `on`의 낱말 리터럴이 정수 변수에 맞지 않는다. 4.4절의 뒤 계약 꼴을 쓴 손 지은 값의 시험(`tests/hand_built/`)은 `is_err()`만 본다.
+
 ## 15. 만든 방법
 
 - 13절의 표는 3~7절의 규칙과 `tests/premises/`가 확인하는 fixture의 사실에서 손으로 셌다. 코드가 계산한 값은 없다(계약을 쓸 때의 가지에서는 `hbs_schema`의 계산이 아직 없어 계산할 수도 없었다).
 - 양은 `hbs_schema.md` 4.4절의 규칙으로 손으로 옮겼다: `0 A` + `250 mA` = `0.25 A`(scale은 두 scale 가운데 큰 2), `9000 mV`를 `V`로는 `9 V`(9000 × 0.001이 정확한 가장 작은 scale은 0), `8999 mV`를 `V`로는 `8.999 V`(scale 3), `12 V`를 `V`로는 `12 V`.
 - 시간표는 계획 1.3절의 `pass`, `fail_current`, `fail_teardown`, `foreign_setpoint`, `no_verdict`에서 쌍둥이에 닿는 호출만 골랐다. 엔진이 표본을 묻는 순서는 계획 2.3절(줄 순서, 시각 `d`, `d + p`, ..., `d + T`)이다.
 - 13.5절 22~24의 차례는 6.2절의 표를 손으로 따라가 적었다.
+- 계약 24의 표(13.7~13.14절)는 3.1~7.3절의 규칙과 `tests/premises_s2/`가 확인하는 fixture의 사실에서 손으로 셌다. 코드가 계산한 값은 없다: 이 단계의 세계는 그 꼴을 돌리지 않는다. 300 ms의 고르기 차례(13.11절)는 6.4절의 차례를 손으로 따라갔다. `ecu_a.sim.toml`의 범위는 줄 시작에서 센 값이고 `hbs_bench`의 시험이 글과 견준다(`hbs_bench.md` 5.3절).
 
 ## 16. 계획의 글자보다 더 정한 것
 
@@ -511,6 +898,20 @@ S1-10이 이 문서만 읽고 구현하므로 계약 단위가 1~16을 정했다
 | 18 | 한 시각의 정착 차례에 코드 상수 상한이 있고, 넘으면 `Unsettled { at }`이다. 새 갈래는 없다(6.2절 4번). 값(1024)은 크레이트의 상수이고 계약이 아니다(10절). 후속 꾸러미 S1-10b가 넣었다 | `AGENTS.md` 11절: 상한은 코드 상수다. S1-10 보고의 설계 결정 6, 결정 15절의 S1-10b 1 |
 | 19 | 모델의 뒤 계약 피연산자 꼴과 효과 꼴은 `World::new`가 `Unsettled { at: Nanos(0) }`으로 거부한다(4.4절). 1단계에서는 그런 값을 지을 수 없다 | 4.4절: 갈래는 계약이 아니다. S1-10 보고의 설계 결정 3 |
 | 20 | 한 `advance`가 지나는 활성화 시각의 수에 코드 상수 상한이 있다. 넘으면 새 갈래 `TooManyActivations { at }`이고(`at`은 상한 뒤의 첫 활성화 시각) 세계는 그대로다. 셈은 `advance`마다 새로 시작하고, 그 앞 시각의 `Unsettled`가 먼저다. `Unsettled`를 쓰지 않은 까닭: 그 시각마다 고를 수 있으므로 "고를 수 없다"는 원인과 반대되는 말이다. 그래서 9절 보장 4는 한 방향만 남는다(6.3절, 8절, 9절, 10절) | 계획과 이 문서는 `advance`가 지나는 수를 묶지 않았다. 단계 전체 검토의 arch-1, 꾸러미 S1-R 판정, S1-F3 보고의 "계획과 달라진 곳" 1~3 |
+| 21 | `take_events`, `pending_events`는 진짜 본문이다(이 단계의 줄은 언제나 비었다). `next_event_time`도 진짜 본문이다(규칙의 활성화) | 부록 B D-3.5는 `opened`, `take_events`, `pending_events`를 S로 적었다. 뒤의 둘에는 골격 갈래가 없다(계획 C-1의 첫 줄: 작은 전체 함수는 진짜). 계획 2절의 6: `next_event_time`은 "what `World::advance` already computes as `next_activation`" |
+| 22 | `opened`의 골격은 역할이 세계에 있든 없든 `NotInThisStage`다. S2-N10 뒤에 없는 역할은 `UnknownRole`이다(13.7절) | 계획 C-1: 새 함수는 단계 골격을 돌려준다 |
+| 23 | 이 단계의 `World::new`가 `NotInThisStage`로 거부하는 꼴의 목록(4.6절): 행 d2의 쌍둥이 꼴에 더해, 쌍둥이 항목이 있는 멤버의 읽기 인자와 계약 22 값 타입의 인자, 모델의 `emit`, `put`, 읽기 인자 조건 | 계획 W-2 (b). 1단계에서는 지을 수 없던 입력이고, 1단계의 답(`Rejected`, 모델의 뒤 계약 꼴은 `Unsettled { at: 0 }`, 4.4절)은 계약 24의 뜻과 다르다. 1단계에서 그 갈래는 계약이 아니었다(16절 19) |
+| 24 | 사건 줄의 상한은 크레이트의 코드 상수이고 값은 계약이 아니다. 넘게 하는 호출은 그 호출 전체가 거부된다(`EventOverflow { limit }`). 이 단계에는 그 상수가 없다: 사건을 내는 꼴이 없어 쓰이지 않는다. S2-N10이 값과 이유와 함께 둔다 | 부록 B D-3.5의 6: "a code-constant bound; exceeding it is `SimError::EventOverflow` for the call that would exceed it". 계획 2절의 6: 상한과 이름은 데이터 주인의 것 |
+| 25 | 변수의 종류는 양, 낱말, 정수, 참거짓, 글이다. 표의 열쇠와 값 타입은 3.1절의 여덟이다 | 부록 B D-3.5의 1. 표의 타입은 정하지 않았다 |
+| 26 | `Lookup`이 든 식은 읽기의 값과 사건의 필드에서만 받는다 | 부록 B D-3.5의 4는 읽기에서 없는 열쇠만 정한다. 대입(`set`, `put`, `after`)에서 값이 없으면 반쯤 적용된 상태가 남는다(D-3.5의 9: 반쯤 적용하지 않는다) |
+| 27 | 세계는 `default`를 채우지 않는다. 쌍둥이 항목이 `{p}`로 쓰는 인자는 와야 한다 | 1단계 5.2절. 타입이 선언한 기본값을 호출 앞에서 누가 채우는지는 계약 25(결합)와 29d(엔진)의 것이다: 가드와 기록이 실제로 보낸 값을 보아야 한다. 주도 세션에 확인을 요청한다 |
+| 28 | `later`: `after`는 동작 앞의 상태로 계산한다. 0 이하나 ns의 정수배가 아닌 값은 `Rejected`다. 블록의 `set`, `emit`은 블록의 시각에 블록 앞의 값과 블록을 잡은 호출의 인자로 계산한다. 다른 동작은 블록을 버리지 않는다. `u64` 밖의 블록은 잡지 않는다 | 부록 B D-3.5의 2: "computes all its expressions on the state before the verb", "A later block applies its `set` and `emit` at its instant like a rule activation", "A second call of the same verb before the block's instant replaces the pending block of that verb" |
+| 29 | 고르기의 되풀이는 (규칙 상태, 변수, 표)로 본다. 한 차례 안의 대입과 사건은 세계의 규칙 목록 순이다(모델 규칙 먼저). 그 시각의 블록은 그 시각의 고르기 앞이다 | 부록 B D-3.5의 5: "in the same settling loop as the DUT model's rules". 차례는 정하지 않았다 |
+| 30 | "모름" 낱말의 규칙은 모델 조건에만 걸린다: 쌍둥이 조건의 왼쪽은 변수이고, 변수는 낱말을 선언하지 않는다 | 계획 3.2절과 `hbs_catalog.md` 16.8절은 "쌍둥이와 DUT 모델의 `when`"이라 적었다. 쌍둥이 변수에는 `not_known`이 없다(3절: 낱말 변수에는 선언된 목록이 없다). 계획 OD-33으로 주도 세션에 확인을 요청한다 |
+| 31 | 값이 없는 왼쪽의 조건은 성립하지 않는다 | 정하지 않았다. 설계 1장: 없는 것을 0으로 바꾸지 않는다 |
+| 32 | 모델의 글을 타입으로 읽는 표(4.6절). `Text`는 글 그대로다 | `hbs_catalog.md` 16.6절의 리터럴 5번은 참거짓과 정수의 예만 준다 |
+| 33 | 모델 조건의 왼쪽이 사건 읽기면 `World::new`가 `UnknownName`으로 거부한다(1단계 그대로) | 부록 B D-3.6은 `operand-not-allowed`라 적었다. 모델 복호기는 역할의 타입을 모르고(`hbs_bench.md` 5절), 이 크레이트는 진단을 내지 않는다. 그 진단을 내는 곳(계약 25의 사전 점검 같은 것)은 주도 세션에 묻는다 |
+| 34 | 정격: 종류는 `limit_kinds`의 것, 묶인 인자의 차원이어야 하고, 끝값은 받는다. 인자의 확인 다음, 동작의 계산 앞이다 | 부록 B D-3.5의 3: "above `max` or below `min`" |
 
 ## 17. 호스트 부분 (`hbs_simhost`, `hbs-sim.exe`)
 

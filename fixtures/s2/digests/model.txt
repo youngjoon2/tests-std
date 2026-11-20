@@ -1,0 +1,2 @@
+hbs-digests 1
+sha256:26dd6dc39341bae4f97e129c6359737ee8d4af7d1bc9b4c0295fc55a6041e345  fixtures/s2/example/duts/ecu_a.sim.toml

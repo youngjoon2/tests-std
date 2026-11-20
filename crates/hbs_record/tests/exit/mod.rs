@@ -16,6 +16,9 @@ fn test(verdict: Verdict) -> TestResult {
         setup_failed: false,
         cleanup_failed: false,
         lines: Vec::new(),
+        scopes: Vec::new(),
+        engine_released: false,
+        file_setup_failed: false,
     }
 }
 
@@ -36,6 +39,8 @@ fn run(tests: Vec<TestResult>) -> RunResult {
         source: Source::Simulated,
         tests,
         end_states: vec![end(EndState::Confirmed)],
+        files: Vec::new(),
+        attachments: Vec::new(),
     }
 }
 

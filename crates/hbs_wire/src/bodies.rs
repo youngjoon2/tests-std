@@ -1,6 +1,7 @@
-//! The codec of the bundle-A bodies: each body is one JSON object whose members are written in
-//! the order of the protocol table (`hbs_wire.md` 3), and read back with every member this
-//! version does not know reported by its path (`hbs_wire.md` 5).
+//! The codec of the bundle-A bodies (those of bundle B are S2-N12's): each body is one JSON
+//! object whose members are written in the order of the protocol table (`hbs_wire.md` 3), and
+//! read back with every member this version does not know reported by its path
+//! (`hbs_wire.md` 5).
 
 use hbs_schema::{ClockName, Origin};
 use serde_json::value::RawValue;
@@ -10,7 +11,7 @@ use crate::device::{
     ArgValue, Body, Close, DeviceOpen, DeviceOpened, Empty, Endpoint, ErrorData, ErrorKind,
     ErrorObject, Initialize, Initialized, Invoke, Invoked, OpenMode, Outcome, PeerInfo, Safe,
     SafeChannel, SafeDone, SafePlan, SafePlanEntry, SafePlanStored, SimAdvance, SimAdvanced,
-    ValueOut,
+    ValueKind, ValueOut,
 };
 use crate::json::{self, Fields, Kind, Node, Object};
 use crate::time::{read_interval, write_interval};
@@ -296,9 +297,29 @@ impl Shape for SafePlanStored {
     }
 }
 
+/// The member `as` of a value (contract 29b): writing and reading it are S2-N12's
+/// (`hbs_wire.md` 4.1). Until then a value with `as` is not written, and a received `as` is a
+/// member this version does not know.
+fn no_kind_yet(kind: &Option<Known<ValueKind>>) -> Result<(), WireError> {
+    match kind {
+        None => Ok(()),
+        Some(_) => Err(WireError::Unencodable {
+            detail: "as: the kind of a value is not written in this version".to_owned(),
+        }),
+    }
+}
+
 impl Shape for ArgValue {
     fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
-        out.string("value", &self.value);
+        no_kind_yet(&self.kind)?;
+        // An argument's value is a JSON string in this version (`hbs_wire.md` 3): another
+        // JSON value would not be read back.
+        if serde_json::from_str::<String>(self.value.get()).is_err() {
+            return Err(WireError::Unencodable {
+                detail: "value: an argument's value is a JSON string in this version".to_owned(),
+            });
+        }
+        out.raw("value", self.value.get());
         if let Some(unit) = &self.unit {
             out.string("unit", unit);
         }
@@ -306,9 +327,12 @@ impl Shape for ArgValue {
     }
 
     fn read(fields: &mut Fields<'_, '_>) -> Result<Self, WireError> {
+        let value = fields.req("value")?;
+        value.string("value")?;
         Ok(ArgValue {
-            value: fields.string("value")?,
+            value: value.raw_json(),
             unit: fields.opt_string("unit")?,
+            kind: None,
         })
     }
 }
@@ -356,6 +380,7 @@ impl Shape for Invoke {
 
 impl Shape for ValueOut {
     fn write(&self, out: &mut Object<'_>) -> Result<(), WireError> {
+        no_kind_yet(&self.kind)?;
         out.raw("value", self.value.get());
         if let Some(unit) = &self.unit {
             out.string("unit", unit);
@@ -375,6 +400,7 @@ impl Shape for ValueOut {
         Ok(ValueOut {
             value: fields.req("value")?.raw_json(),
             unit: fields.opt_string("unit")?,
+            kind: None,
             origin: known(fields, "origin", Origin::parse)?,
             t: read_interval(fields.req("t")?, "t")?,
             clock: known(fields, "clock", ClockName::parse)?,

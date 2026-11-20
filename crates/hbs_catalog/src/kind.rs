@@ -1,5 +1,5 @@
 //! The fixed names of the findings the type decoder reports, with their layers and their
-//! order on one range.
+//! order on one range (contracts 17 and 24).
 
 use hbs_schema::Layer;
 
@@ -51,6 +51,35 @@ pub enum CatalogKind {
     /// A twin entry names a verb, reading, field, parameter, state variable or input that
     /// is not declared.
     TwinNameUnknown,
+    // The kinds contract 24 adds (`hbs_catalog.md` 16.11). Until the wave package of this
+    // crate the stage-1 decoder reports none of them.
+    /// `default_field` or a parameter's `filter` names no field of the reading.
+    FieldUnknown,
+    /// `timed_by` names no parameter of the verb.
+    ParamUnknown,
+    /// `safe.default` names no safe position of the type.
+    SafeWordUnknown,
+    /// A `not_known` word that the `values` of its field do not hold.
+    WordUnknown,
+    /// `extract` is not a word of the engine's list of extractors.
+    ExtractUnknown,
+    /// A unit symbol of the table that is neither a product unit nor declared by this file.
+    UnitForeign,
+    /// Two primary parameters in one member, or a primary parameter whose value type another
+    /// parameter of the member has.
+    PrimaryConflict,
+    /// `range` is not `<low> .. <high>` of the parameter's type.
+    RangeInvalid,
+    /// A `range` whose low end is above its high end.
+    RangeOrder,
+    /// A state pair with one verb, without the verb of a safe position, or in a type whose
+    /// safe state cannot end it.
+    PairIncomplete,
+    /// An effect by safe side in a type that declares `safe = "none"`.
+    EffectSideUnknown,
+    /// A type with a twin lacks a twin entry for a safe verb, a safe-confirm reading, or a
+    /// reading a verb names in `requires_fresh` or `confirmed_by`.
+    TwinIncomplete,
 }
 
 impl CatalogKind {
@@ -77,6 +106,18 @@ impl CatalogKind {
             CatalogKind::LimitKindUndeclared => "limit-kind-undeclared",
             CatalogKind::FreshUnknown => "fresh-unknown",
             CatalogKind::TwinNameUnknown => "twin-name-unknown",
+            CatalogKind::FieldUnknown => "field-unknown",
+            CatalogKind::ParamUnknown => "param-unknown",
+            CatalogKind::SafeWordUnknown => "safe-word-unknown",
+            CatalogKind::WordUnknown => "word-unknown",
+            CatalogKind::ExtractUnknown => "extract-unknown",
+            CatalogKind::UnitForeign => "unit-foreign",
+            CatalogKind::PrimaryConflict => "primary-conflict",
+            CatalogKind::RangeInvalid => "range-invalid",
+            CatalogKind::RangeOrder => "range-order",
+            CatalogKind::PairIncomplete => "pair-incomplete",
+            CatalogKind::EffectSideUnknown => "effect-side-unknown",
+            CatalogKind::TwinIncomplete => "twin-incomplete",
         }
     }
 
@@ -93,19 +134,31 @@ impl CatalogKind {
             | CatalogKind::SchemaUnknown
             | CatalogKind::NotSupportedYet
             | CatalogKind::DimensionMismatch
-            | CatalogKind::OperandNotAllowed => Layer::Structure,
+            | CatalogKind::OperandNotAllowed
+            | CatalogKind::RangeOrder => Layer::Structure,
             CatalogKind::NameInvalid
             | CatalogKind::TypeIdInvalid
             | CatalogKind::ConditionInvalid
             | CatalogKind::EffectUnknown
             | CatalogKind::OriginUnknown
             | CatalogKind::UnitMissing
-            | CatalogKind::UnitUnknown => Layer::Syntax,
+            | CatalogKind::UnitUnknown
+            | CatalogKind::ExtractUnknown
+            | CatalogKind::RangeInvalid => Layer::Syntax,
             CatalogKind::MemberDuplicate
             | CatalogKind::MemberUnknown
             | CatalogKind::LimitKindUndeclared
             | CatalogKind::FreshUnknown
-            | CatalogKind::TwinNameUnknown => Layer::Binding,
+            | CatalogKind::TwinNameUnknown
+            | CatalogKind::FieldUnknown
+            | CatalogKind::ParamUnknown
+            | CatalogKind::SafeWordUnknown
+            | CatalogKind::WordUnknown
+            | CatalogKind::UnitForeign
+            | CatalogKind::PrimaryConflict
+            | CatalogKind::PairIncomplete
+            | CatalogKind::EffectSideUnknown
+            | CatalogKind::TwinIncomplete => Layer::Binding,
         }
     }
 

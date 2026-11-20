@@ -6,14 +6,15 @@
 
 use hbs_schema::{
     ClockName, Detail, Digest, EffectClass, Layer, LimitNote, Name, Nanos, Origin, Quantity,
-    Severity, Source, StepRef, TimeInterval, TimeSpan, TypeId, Value, Verdict,
+    Severity, SkipReason, Source, StepRef, TimeInterval, TimeSpan, TypeId, TypeName, UnitDecl,
+    Value, Verdict,
 };
 use hbs_text::{ByteRange, Position};
 
 use crate::spelling::spellings;
 
 /// The version of the record format this crate reads and writes: the `record` member of the
-/// header.
+/// header. Contract 29 adds lines and optional members and does not raise it (OD-9, ADR 0028).
 pub const RECORD_VERSION: u32 = 1;
 
 /// The first line of a record. Members `tool.version`, `run`, `started_utc` and
@@ -49,6 +50,58 @@ pub struct Header {
     pub roles: Vec<RoleRef>,
     /// Run flags. None exists in stage 1.
     pub flags: Vec<String>,
+    /// The packs of the run's registry with the state each was used in, and one entry for
+    /// each pack place the run did not read (OD-8, OD-62). Empty in a stage-1 record: such a
+    /// record says nothing about packs.
+    pub packs: Vec<PackItem>,
+    /// The unit declarations of the run's registry that are not product units, each with the
+    /// pack that declares it: a record is read with the unit table of its own header, never
+    /// with a registry of another day (OD-8, plan section 2 item 18).
+    pub units: Vec<PackUnit>,
+}
+
+/// Where a pack was found (design 4 "위치").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackPlace {
+    Product,
+    User,
+    Project,
+}
+
+spellings!(PackPlace {
+    Product => "product",
+    User => "user",
+    Project => "project",
+});
+
+/// One entry of the header's pack list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PackItem {
+    /// A pack of the run's registry.
+    Pack(PackRef),
+    /// A pack place the run did not read. In stage 2 the user place is not read (OD-62).
+    NotRead { place: PackPlace },
+}
+
+/// A pack the run's registry selected, and the state it was used in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackRef {
+    pub id: TypeName,
+    /// The version as the manifest writes it (`x.y.z`).
+    pub version: String,
+    /// The pack digest (plan 3.5).
+    pub digest: Digest,
+    /// The state the registry gave the pack, in the spelling of the registry's state table
+    /// (contract 26), kept as that table writes it. This crate does not close that table: the
+    /// states are named by contract 26 (OD-46), and stage 3 adds the enabling ones.
+    pub state: String,
+}
+
+/// One unit a pack of the run's registry declares, and that pack.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackUnit {
+    pub pack: TypeName,
+    pub unit: UnitDecl,
 }
 
 /// The program that wrote the record.
@@ -70,9 +123,17 @@ pub struct DutRef {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InputKind {
     Test,
+    /// A file of the run's DUT profile chain (the profile and the files it extends).
     Dut,
     Sim,
     Type,
+    /// A command file a test file imports, directly or through another import.
+    Import,
+    /// The procedure file of the run's DUT profile (`procedures`).
+    Procedure,
+    /// A file of a profile a `duts` line lists and the run was not given, or of its chain
+    /// (OD-69).
+    ListedDut,
 }
 
 spellings!(InputKind {
@@ -80,6 +141,9 @@ spellings!(InputKind {
     Dut => "dut",
     Sim => "sim",
     Type => "type",
+    Import => "import",
+    Procedure => "procedure",
+    ListedDut => "listed_dut",
 });
 
 /// One input file of the run.
@@ -219,30 +283,65 @@ pub struct SafePlanEvent {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScopeKind {
     Test,
+    /// The file's `setup`.
+    FileSetup,
+    /// The file's `teardown`.
+    FileTeardown,
+    Step,
+    /// One `call` of a group.
+    Call,
+    /// One round of a `repeat` or a `for each`.
+    Iteration,
 }
 
 spellings!(ScopeKind {
     Test => "test",
+    FileSetup => "file_setup",
+    FileTeardown => "file_teardown",
+    Step => "step",
+    Call => "call",
+    Iteration => "iteration",
 });
 
-/// A test was entered.
+/// The round of an iteration scope.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Enter {
-    /// The step of the `test` line.
-    pub step: StepRef,
-    pub scope: ScopeKind,
-    pub title: String,
-    pub at: Nanos,
-    pub clock: ClockName,
+pub struct IterInfo {
+    /// The 1-based round.
+    pub index: u32,
+    /// The number of rounds, when it is known when the round starts.
+    pub count: Option<u32>,
+    /// The loop variables of the round, in the order the loop names them.
+    pub vars: Vec<(Name, Value)>,
 }
 
-/// Why the body of a test ended. It is not a verdict.
+/// A scope was entered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Enter {
+    /// The step of the line that opens the scope (the `test` line for a test).
+    pub step: StepRef,
+    pub scope: ScopeKind,
+    /// The title of a test or of a titled step, the qualified group name of a call. `None`
+    /// when the scope has none.
+    pub title: Option<String>,
+    pub at: Nanos,
+    pub clock: ClockName,
+    /// The round, for an iteration scope only.
+    pub iter: Option<IterInfo>,
+}
+
+/// Why the body of a scope ended. It is not a verdict.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Flow {
     RanToEnd,
     StoppedOnFail,
     StoppedOnError,
     PortLost,
+    /// A `watch` with `on fail stop` was violated.
+    StoppedOnWatch,
+    /// Nothing of the scope ran: `duts` or `needs` left it out. The reason is on the line.
+    Skipped,
+    /// Nothing of the test ran because the file's setup failed.
+    FileSetupFailed,
 }
 
 spellings!(Flow {
@@ -250,17 +349,22 @@ spellings!(Flow {
     StoppedOnFail => "stopped_on_fail",
     StoppedOnError => "stopped_on_error",
     PortLost => "port_lost",
+    StoppedOnWatch => "stopped_on_watch",
+    Skipped => "skipped",
+    FileSetupFailed => "file_setup_failed",
 });
 
-/// A test was left.
+/// A scope was left.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Leave {
-    /// The step of the `test` line, as in [`Enter`].
+    /// The step of the line that opened the scope, as in [`Enter`].
     pub step: StepRef,
     pub scope: ScopeKind,
     pub flow: Flow,
     pub at: Nanos,
     pub clock: ClockName,
+    /// Why the scope was skipped, with [`Flow::Skipped`] only.
+    pub reason: Option<SkipReason>,
 }
 
 /// Why the precondition of a verb could not be verified.
@@ -423,6 +527,9 @@ pub struct ActionEvent {
     /// Values below a minimum of the role's limits, each with its limit.
     pub below_min: Vec<LimitNote>,
     pub detail: Option<Detail>,
+    /// The engine issued the call to release a holding at the end of a scope; `step` is then
+    /// the step of that scope.
+    pub engine_release: bool,
 }
 
 /// Why the engine read a reading.
@@ -436,6 +543,12 @@ pub enum ReadCause {
     Precondition,
     /// The confirmation of the safe state at the end of the run.
     SafeConfirm,
+    /// A sample of a `watch`.
+    Watch,
+    /// The read of a `let`.
+    Let,
+    /// A sample of a `wait until`.
+    WaitUntil,
 }
 
 spellings!(ReadCause {
@@ -443,6 +556,9 @@ spellings!(ReadCause {
     Window => "window",
     Precondition => "precondition",
     SafeConfirm => "safe_confirm",
+    Watch => "watch",
+    Let => "let",
+    WaitUntil => "wait_until",
 });
 
 /// One value a read returned, with the time and clock the adapter reported.
@@ -471,6 +587,9 @@ pub struct ReadEvent {
     /// The values, in the order the reply gave them. Empty when the read is not `Done`.
     pub values: Vec<ReadValue>,
     pub detail: Option<Detail>,
+    /// The arguments of the reading, in the order the line wrote them. Empty for a reading
+    /// without arguments.
+    pub args: Vec<(Name, Value)>,
 }
 
 /// A `wait` line.
@@ -480,8 +599,11 @@ pub struct WaitEvent {
     /// [the instant the wait began, the instant the host reported].
     pub t: TimeSpan,
     pub clock: ClockName,
-    /// Nanoseconds past the lower bound.
-    pub late: u64,
+    /// Nanoseconds past the lower bound of a `wait D`. `None` for a `wait until` that was met:
+    /// the time to the holding sample is no lateness.
+    pub late: Option<u64>,
+    /// A `wait until` was met.
+    pub until_met: bool,
 }
 
 /// Which judging line gave a verdict.
@@ -489,11 +611,34 @@ pub struct WaitEvent {
 pub enum Mode {
     Expect,
     Always,
+    Never,
+    WatchAlways,
+    WatchNever,
+    /// A `let` in a window that got no value.
+    Let,
+    /// A `wait until` that timed out.
+    WaitUntil,
 }
 
 spellings!(Mode {
     Expect => "expect",
     Always => "always",
+    Never => "never",
+    WatchAlways => "watch_always",
+    WatchNever => "watch_never",
+    Let => "let",
+    WaitUntil => "wait_until",
+});
+
+/// A note a verdict line carries beside its verdict.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VerdictNote {
+    /// The stimulus of the window was not confirmed (annex C E7).
+    StimulusUnconfirmed,
+}
+
+spellings!(VerdictNote {
+    StimulusUnconfirmed => "stimulus_unconfirmed",
 });
 
 /// A verdict line: the result of one judging line.
@@ -513,6 +658,11 @@ pub struct VerdictEvent {
     /// a window.
     pub gap: Option<u64>,
     pub verdict: Verdict,
+    /// The `for` length of a held condition, in ns.
+    pub hold: Option<u64>,
+    /// The watermark on the run clock when the line was decided: event observers only.
+    pub through: Option<Nanos>,
+    pub notes: Vec<VerdictNote>,
 }
 
 /// What the adapter said about one channel when it was made safe.
@@ -563,6 +713,158 @@ pub struct EndStateEvent {
     pub state: EndState,
 }
 
+/// The engine's name of one subscription of a run: the text `s<n>`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct StreamRef(pub u32);
+
+/// The first letter of the text of a [`StreamRef`].
+const STREAM_PREFIX: char = 's';
+
+impl StreamRef {
+    /// The text form `s<n>`, `n` in decimal.
+    pub fn as_text(&self) -> String {
+        format!("{STREAM_PREFIX}{}", self.0)
+    }
+
+    /// The stream reference with exactly this text form: the inverse of
+    /// [`StreamRef::as_text`]. The number is a decimal number without sign and without a
+    /// leading zero that fits `u32`; every other text is `None`.
+    pub fn parse(text: &str) -> Option<StreamRef> {
+        let digits = text.strip_prefix(STREAM_PREFIX)?;
+        let plain = !digits.is_empty()
+            && digits.bytes().all(|byte| byte.is_ascii_digit())
+            && !(digits.len() > 1 && digits.starts_with('0'));
+        if !plain {
+            return None;
+        }
+        digits.parse().ok().map(StreamRef)
+    }
+}
+
+/// A `subscribe` line: one subscription of an event stream.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SubscribeEvent {
+    pub stream: StreamRef,
+    pub role: Name,
+    /// The event reading the stream delivers.
+    pub reading: Name,
+    /// [send instant, reply instant] on the engine clock. `None` when no request was written.
+    pub t: Option<TimeSpan>,
+    /// Present exactly when `t` is.
+    pub clock: Option<ClockName>,
+    pub outcome: LineOutcome,
+    pub detail: Option<Detail>,
+}
+
+/// A `mark` line: one barrier on a stream.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MarkEvent {
+    pub stream: StreamRef,
+    /// The line whose window the mark arms or closes (a judging line or a `watch`).
+    pub step: StepRef,
+    /// The adapter's mark number. Only with [`LineOutcome::Done`].
+    pub mark_seq: Option<u64>,
+    /// [send instant, reply instant] of the exchange on the engine clock.
+    pub t: Option<TimeSpan>,
+    /// Present exactly when `t` is.
+    pub clock: Option<ClockName>,
+    pub outcome: LineOutcome,
+    pub detail: Option<Detail>,
+}
+
+/// One item of an `event` line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StreamItemLine {
+    /// An item the host understood: the time and clock the adapter reported, its origin and
+    /// the fields of the reading.
+    Understood {
+        t: TimeInterval,
+        clock: ClockName,
+        origin: Origin,
+        data: Vec<(Name, Value)>,
+    },
+    /// An item the host did not understand: the JSON text it received, as received. It is no
+    /// evidence.
+    Raw(String),
+}
+
+/// An `event` line: one `device.event` message handed to the engine.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StreamEvent {
+    pub stream: StreamRef,
+    /// The adapter's message number on the subscription.
+    pub seq: u64,
+    /// The hand-over instant on the run clock.
+    pub at: Nanos,
+    pub clock: ClockName,
+    pub items: Vec<StreamItemLine>,
+    /// The watermark the message carried, with its clock, as received whatever its clock.
+    pub through: Option<(Nanos, ClockName)>,
+}
+
+/// A `let` line: the value a `let` got.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LetEvent {
+    pub step: StepRef,
+    /// The name the value is bound to.
+    pub name: Name,
+    pub role: Name,
+    pub reading: Name,
+    pub value: Value,
+    pub origin: Origin,
+    pub evidence: Option<TimeInterval>,
+    /// Present exactly when `evidence` is.
+    pub clock: Option<ClockName>,
+}
+
+/// What a `resource` line did with a handle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResourceOp {
+    Start,
+    Stop,
+    Attach,
+}
+
+spellings!(ResourceOp {
+    Start => "start",
+    Stop => "stop",
+    Attach => "attach",
+});
+
+/// How a `resource` line ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResourceOutcome {
+    Done,
+    /// The handle was never started: its `start` did not end `done`.
+    NotStarted,
+    Failed,
+}
+
+spellings!(ResourceOutcome {
+    Done => "done",
+    NotStarted => "not_started",
+    Failed => "failed",
+});
+
+/// A `resource` line: `start`, `stop` or `attach` of a handle.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResourceEvent {
+    /// The line that asked for it. `None` for a release by the engine.
+    pub step: Option<StepRef>,
+    pub op: ResourceOp,
+    pub handle: Name,
+    /// The role and the reading a `start` started.
+    pub reading: Option<(Name, Name)>,
+    pub outcome: ResourceOutcome,
+    /// The engine released the handle at the end of a scope.
+    pub engine_release: bool,
+    /// The attachment file, relative to the run folder, with `attach` only.
+    pub path: Option<String>,
+    /// The number of lines captured, with `stop` and `attach`.
+    pub items: Option<u64>,
+    pub detail: Option<Detail>,
+}
+
 /// What one record line says.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -580,6 +882,11 @@ pub enum EventBody {
     Safe(SafeEvent),
     EndState(EndStateEvent),
     Tail,
+    Subscribe(SubscribeEvent),
+    Mark(MarkEvent),
+    Stream(StreamEvent),
+    Let(LetEvent),
+    Resource(ResourceEvent),
 }
 
 /// One record line: its number, the source it carries and what it says.

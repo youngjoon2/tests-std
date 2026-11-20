@@ -155,7 +155,7 @@ fn toml_message(path: &Path, bytes: &[u8], error: &TomlError) -> String {
             &utf8_place(bytes, *valid_up_to),
             &text::bytes_shown(bytes, *valid_up_to, None),
         ),
-        TomlError::Syntax { range, detail } => {
+        TomlError::Syntax { range, detail, .. } => {
             // The range is the parser's: when it is no place in the text (none given, or not on
             // a character boundary), the message is the one without a place.
             let document = TextDocument::parse(bytes).ok();

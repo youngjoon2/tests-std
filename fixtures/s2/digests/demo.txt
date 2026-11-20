@@ -1,0 +1,17 @@
+hbs-digests 1
+sha256:4ea573e9acb1c62b2c535eb92ebecd85b2dc69f65c1add12f8ed6af3f680fec8  fixtures/s2/demo/hbstudio.toml
+sha256:0aa968704d6dca57153db43010eee243bf5ef279999e1f727d5497f6a606f78c  fixtures/s2/demo/.hbstudio/packs/demo/pack.toml
+sha256:c952313b7dd84449afa374ab05d74245d3c0bb9c3ef84d504613ade544d683da  fixtures/s2/demo/.hbstudio/packs/demo/types/fan.type.toml
+sha256:060eceaf8c046737744808c938d4b27c351295b58ecf08c2dafe2994944c0a25  fixtures/s2/demo/.hbstudio/packs/demo/commands/fan.hbt
+sha256:405f9cfddf7cc428213d234641b4896e9878226cda75b8036705c206f2c597f1  fixtures/s2/demo/duts/rig_a.dut.toml
+sha256:1341610dd544030fe3d7f72270901a28fae821faea677426eaf8f2d15d578176  fixtures/s2/demo/duts/rig_a.sim.toml
+sha256:348a1e0bc1e3aa8882e648a5bea0309b4673cbac88c05173a5c772277d0b679e  fixtures/s2/demo/tests/fan.hbt
+sha256:05fc17af876d7d5e70676cadccee7f31a2951e28ac3af10aa74dff617a7cc0ca  fixtures/s2/demo/tests/fan_limit.hbt
+sha256:bb9672f60ff1c97c36b7ae7bb7d6835a048615d862b34261346b5448fa97d024  pack demo 0.1.0
+  file commands/fan.hbt sha256:060eceaf8c046737744808c938d4b27c351295b58ecf08c2dafe2994944c0a25
+  file pack.toml sha256:0aa968704d6dca57153db43010eee243bf5ef279999e1f727d5497f6a606f78c
+  file types/fan.type.toml sha256:c952313b7dd84449afa374ab05d74245d3c0bb9c3ef84d504613ade544d683da
+sha256:db70deaf3afe9424e1fb6614dfab7c5e950781e65f8e93a48a8a0bae080936e2  registry demo
+  pack demo 0.1.0 sha256:bb9672f60ff1c97c36b7ae7bb7d6835a048615d862b34261346b5448fa97d024
+  pack std 0.2.0 sha256:b79a299c78c735676dd652943192ca74598689a2deeac82cebd5397822d5c314
+  pin demo.fan 1

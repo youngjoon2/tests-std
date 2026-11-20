@@ -15,7 +15,7 @@
 use std::cmp::Ordering;
 
 use hbs_bench::{DutProfile, LimitBinding, LimitLookup};
-use hbs_catalog::{DeviceType, ReadingClass, Verb};
+use hbs_catalog::{DeviceType, EffectDecl, ReadingClass, Verb};
 use hbs_record::{LimitRefusal, PreconditionCause, RefusalError, UnboundNote};
 use hbs_schema::{EffectClass, LimitNote, Name, StepRef, Value};
 
@@ -144,10 +144,13 @@ pub(crate) fn admit(
     args: &[(Name, Value)],
     step: &StepRef,
 ) -> Result<Admitted, Refusal> {
-    if !allowed(target, verb.effect) {
-        return Err(Refusal::Refused(RefusalError::EffectRefused {
-            effect: verb.effect,
-        }));
+    // An effect by safe side (contract 24) is not a declaration this guard reads yet; `fit`
+    // refuses every plan with a node that calls such a verb.
+    let EffectDecl::Always(effect) = verb.effect else {
+        return Err(Refusal::Undeclared);
+    };
+    if !allowed(target, effect) {
+        return Err(Refusal::Refused(RefusalError::EffectRefused { effect }));
     }
     let mut unbound = Vec::new();
     let mut held = Vec::new();
@@ -201,7 +204,7 @@ pub(crate) fn admit(
     Ok(Admitted {
         role: role.clone(),
         verb: verb.name.clone(),
-        effect: verb.effect,
+        effect,
         args: args.to_vec(),
         step: step.clone(),
         below_min,

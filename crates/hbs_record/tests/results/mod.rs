@@ -17,7 +17,7 @@ struct Copied {
     refused: bool,
     faults: Vec<FaultKind>,
     source: Source,
-    tests: Vec<(hbs_schema::StepRef, String, Vec<LineResult>)>,
+    tests: Vec<(hbs_schema::StepRef, Option<String>, Vec<LineResult>)>,
     end_states: Vec<EndStateResult>,
 }
 
@@ -30,7 +30,13 @@ fn from_result(result: &RunResult) -> Copied {
         tests: result
             .tests
             .iter()
-            .map(|test| (test.step.clone(), test.title.clone(), test.lines.clone()))
+            .map(|test| {
+                (
+                    test.step.clone(),
+                    Some(test.title.clone()),
+                    test.lines.clone(),
+                )
+            })
             .collect(),
         end_states: result.end_states.clone(),
     }

@@ -1,0 +1,1079 @@
+//! The stage-2 std pack (`fixtures/s2/packs/std/`, contract 24, S2-C plan W-5): the manifest
+//! and the six type files, embedded, their digests, and the types the full decoder of the wave
+//! package must give for the six files, written by hand from `hbs_catalog.md` 16 and 17.
+//!
+//! The values are struct literals; nothing is read from the text. No tree is declared here
+//! (annex B OD-D-16 (a)): the wave package declares the trees it needs in its tests.
+
+use hbs_schema::fixtures::{amps, name, seconds, type_id, unit, volts};
+use hbs_schema::{Digest, Dimension, EffectClass, Name, Nanos, Origin, Rating, Value, ValueType};
+use hbs_script::fixtures::{compare, condition, reference, word};
+use hbs_script::{CompareOp, Condition};
+
+use crate::{
+    Derived, DeviceType, EffectDecl, Param, Reading, ReadingClass, ReadingField, SafeDecl,
+    SafePosition, SafeState, Stream, Timing, Twin, TwinEmit, TwinExpr, TwinLater, TwinReading,
+    TwinRule, TwinTable, TwinVar, TwinVerb, Verb,
+};
+
+/// `fixtures/s2/packs/std/pack.toml`: the manifest of the staged std pack.
+pub const TEXT_STD_MANIFEST: &str = include_str!("../../../../fixtures/s2/packs/std/pack.toml");
+/// `fixtures/s2/packs/std/types/supply.type.toml`.
+pub const TEXT_STD_SUPPLY: &str =
+    include_str!("../../../../fixtures/s2/packs/std/types/supply.type.toml");
+/// `fixtures/s2/packs/std/types/relay.type.toml`.
+pub const TEXT_STD_RELAY: &str =
+    include_str!("../../../../fixtures/s2/packs/std/types/relay.type.toml");
+/// `fixtures/s2/packs/std/types/debugger.type.toml`.
+pub const TEXT_STD_DEBUGGER: &str =
+    include_str!("../../../../fixtures/s2/packs/std/types/debugger.type.toml");
+/// `fixtures/s2/packs/std/types/console.type.toml`.
+pub const TEXT_STD_CONSOLE: &str =
+    include_str!("../../../../fixtures/s2/packs/std/types/console.type.toml");
+/// `fixtures/s2/packs/std/types/can.type.toml`.
+pub const TEXT_STD_CAN: &str =
+    include_str!("../../../../fixtures/s2/packs/std/types/can.type.toml");
+/// `fixtures/s2/packs/std/types/raw.type.toml`.
+pub const TEXT_STD_RAW: &str =
+    include_str!("../../../../fixtures/s2/packs/std/types/raw.type.toml");
+/// `fixtures/s2/digests/std.txt`: the digests of the seven files.
+pub const TEXT_DIGESTS_STD: &str = include_str!("../../../../fixtures/s2/digests/std.txt");
+
+/// The poll period of every level of the std files: `100 ms`.
+const POLL_PERIOD: Nanos = Nanos(100_000_000);
+
+/// The digest of [`TEXT_STD_MANIFEST`], as `std.txt` lists it.
+pub fn digest_std_manifest() -> Digest {
+    known(
+        "digest_std_manifest",
+        "sha256:ebf09bb4f69b6b1967261f5de2bd9e323ac3183cfce801571865142026be3bcd",
+    )
+}
+
+/// The digest of [`TEXT_STD_SUPPLY`].
+pub fn digest_std_supply() -> Digest {
+    known(
+        "digest_std_supply",
+        "sha256:df663785f79ccaa537660bb6ca71380405e2ed8142587b2d715bcacf160d62f4",
+    )
+}
+
+/// The digest of [`TEXT_STD_RELAY`].
+pub fn digest_std_relay() -> Digest {
+    known(
+        "digest_std_relay",
+        "sha256:3d34ead5ae0023837685236be02f97fce2297459d5bef1d5f17e67cc1530d6e4",
+    )
+}
+
+/// The digest of [`TEXT_STD_DEBUGGER`].
+pub fn digest_std_debugger() -> Digest {
+    known(
+        "digest_std_debugger",
+        "sha256:d23984e8612c6d738a03f2c78f4109270486a50bc244c2f9d4adf32d949604e6",
+    )
+}
+
+/// The digest of [`TEXT_STD_CONSOLE`].
+pub fn digest_std_console() -> Digest {
+    known(
+        "digest_std_console",
+        "sha256:8c4788717b07bcda3b3705a581f2376938a3a637f119635016414e19e64c1931",
+    )
+}
+
+/// The digest of [`TEXT_STD_CAN`].
+pub fn digest_std_can() -> Digest {
+    known(
+        "digest_std_can",
+        "sha256:b018203fc994b3510f395db05c1da7060b2c09219e6c3d50e834be0741d95345",
+    )
+}
+
+/// The digest of [`TEXT_STD_RAW`].
+pub fn digest_std_raw() -> Digest {
+    known(
+        "digest_std_raw",
+        "sha256:7f114c55eb7f3ee2795ff49bff651bdcf4b6f9cd8d08aac7af5c7dd4dfd0d37d",
+    )
+}
+
+/// `supply@1` of the stage-2 file: the stage-1 type with confirming readings and the state
+/// pair `output`, the not-known word of `output`, the five groups, and a twin with the
+/// protection, watchdog and sense state, ratings and the trip rule.
+pub fn std_supply_v1() -> DeviceType {
+    let set_confirmed = |verb: Verb, confirmed_by: &str, pair: Option<&str>| Verb {
+        confirmed_by: Some(name(confirmed_by)),
+        pair: pair.map(name),
+        ..verb
+    };
+    DeviceType {
+        id: type_id("supply", 1),
+        title: None,
+        help: None,
+        per_channel: true,
+        safe: SafeDecl::Fixed(SafeState {
+            verb: name("off"),
+            confirm: is("output == off", "output", "off"),
+        }),
+        limit_kinds: vec![name("voltage"), name("current")],
+        groups: names(&[
+            "protection",
+            "watchdog",
+            "remote_sense",
+            "ramp",
+            "telemetry",
+        ]),
+        verbs: vec![
+            set_confirmed(
+                verb(
+                    None,
+                    "set",
+                    EffectClass::Setpoint,
+                    vec![
+                        limited("voltage", Dimension::Voltage, "voltage"),
+                        limited("limit", Dimension::Current, "current"),
+                    ],
+                ),
+                "setpoint",
+                None,
+            ),
+            Verb {
+                requires_fresh: vec![name("setpoint")],
+                ..set_confirmed(
+                    verb(None, "on", EffectClass::Energize, Vec::new()),
+                    "output",
+                    Some("output"),
+                )
+            },
+            set_confirmed(
+                verb(None, "off", EffectClass::DeEnergize, Vec::new()),
+                "output",
+                Some("output"),
+            ),
+            verb(
+                Some("protection"),
+                "set_ovp",
+                EffectClass::Setpoint,
+                vec![limited("voltage", Dimension::Voltage, "voltage")],
+            ),
+            verb(
+                Some("protection"),
+                "set_ocp",
+                EffectClass::Setpoint,
+                vec![limited("current", Dimension::Current, "current")],
+            ),
+            set_confirmed(
+                verb(
+                    Some("protection"),
+                    "clear_trip",
+                    EffectClass::Energize,
+                    Vec::new(),
+                ),
+                "output",
+                None,
+            ),
+            verb(
+                Some("watchdog"),
+                "arm",
+                EffectClass::Setpoint,
+                vec![param("period", quantity(Dimension::Duration))],
+            ),
+            verb(Some("watchdog"), "kick", EffectClass::Stimulate, Vec::new()),
+            verb(
+                Some("remote_sense"),
+                "sense",
+                EffectClass::Setpoint,
+                vec![param("mode", words(&["local", "remote"]))],
+            ),
+            Verb {
+                timing: Some(Timing::DeviceTimed {
+                    by: Some(name("time")),
+                }),
+                ..verb(
+                    Some("ramp"),
+                    "ramp",
+                    EffectClass::Setpoint,
+                    vec![
+                        limited("voltage", Dimension::Voltage, "voltage"),
+                        param("time", quantity(Dimension::Duration)),
+                    ],
+                )
+            },
+        ],
+        readings: vec![
+            level(
+                None,
+                "voltage",
+                Origin::Measured,
+                vec![quantity_field("voltage", Dimension::Voltage, "V", None)],
+            ),
+            level(
+                None,
+                "current",
+                Origin::Measured,
+                vec![quantity_field("current", Dimension::Current, "A", None)],
+            ),
+            level(
+                None,
+                "setpoint",
+                Origin::SetpointReadback,
+                vec![
+                    quantity_field("voltage", Dimension::Voltage, "V", Some("voltage")),
+                    quantity_field("limit", Dimension::Current, "A", Some("current")),
+                ],
+            ),
+            level(
+                None,
+                "output",
+                Origin::SetpointReadback,
+                vec![word_field(
+                    "output",
+                    &["on", "off", "tripped", "unknown"],
+                    &["unknown"],
+                )],
+            ),
+            event(
+                Some("protection"),
+                "trip",
+                vec![word_field(
+                    "cause",
+                    &["ovp", "ocp", "unknown"],
+                    &["unknown"],
+                )],
+            ),
+        ],
+        streams: vec![stream(Some("telemetry"), "telemetry", None)],
+        units: Vec::new(),
+        twin: Some(Twin {
+            state: vec![
+                var("voltage", Value::Quantity(volts(0, 0))),
+                var("limit", Value::Quantity(amps(0, 0))),
+                var("output", word_value("off")),
+                var("ovp", Value::Quantity(volts(30, 0))),
+                var("ocp", Value::Quantity(amps(5, 0))),
+                var("sense", word_value("local")),
+                var("watchdog", word_value("disarmed")),
+                var("period", Value::Quantity(seconds(0, 0))),
+            ],
+            inputs: vec![var("current", Value::Quantity(amps(0, 0)))],
+            tables: Vec::new(),
+            groups: names(&["protection", "watchdog", "remote_sense"]),
+            streams: Vec::new(),
+            rating: vec![
+                Rating {
+                    kind: name("voltage"),
+                    min: None,
+                    max: volts(30, 0),
+                },
+                Rating {
+                    kind: name("current"),
+                    min: None,
+                    max: amps(5, 0),
+                },
+            ],
+            verbs: vec![
+                twin_verb(
+                    "set",
+                    vec![
+                        ("voltage", from_param("voltage")),
+                        ("limit", from_param("limit")),
+                    ],
+                ),
+                twin_verb("on", vec![("output", literal_word("on"))]),
+                twin_verb("off", vec![("output", literal_word("off"))]),
+                twin_verb("set_ovp", vec![("ovp", from_param("voltage"))]),
+                twin_verb("set_ocp", vec![("ocp", from_param("current"))]),
+                twin_verb("clear_trip", vec![("output", literal_word("on"))]),
+                twin_verb(
+                    "arm",
+                    vec![
+                        ("watchdog", literal_word("armed")),
+                        ("period", from_param("period")),
+                    ],
+                ),
+                twin_verb("kick", vec![("watchdog", literal_word("armed"))]),
+                twin_verb("sense", vec![("sense", from_param("mode"))]),
+            ],
+            readings: vec![
+                TwinReading {
+                    reading: name("voltage"),
+                    when: vec![is("output == on", "output", "on")],
+                    values: vec![(name("voltage"), from_var("voltage"))],
+                    otherwise: Some(Value::Quantity(volts(0, 0))),
+                },
+                TwinReading {
+                    reading: name("current"),
+                    when: vec![is("output == on", "output", "on")],
+                    values: vec![(name("current"), from_var("current"))],
+                    otherwise: Some(Value::Quantity(amps(0, 0))),
+                },
+                twin_reading(
+                    "setpoint",
+                    vec![
+                        ("voltage", from_var("voltage")),
+                        ("limit", from_var("limit")),
+                    ],
+                ),
+                twin_reading("output", vec![("output", from_var("output"))]),
+            ],
+            rules: vec![TwinRule {
+                when: vec![
+                    is("output == on", "output", "on"),
+                    condition(
+                        "current > $ocp",
+                        &["current"],
+                        compare(CompareOp::Gt, reference("$ocp", "ocp", None)),
+                    ),
+                ],
+                set: assignments(vec![("output", literal_word("tripped"))]),
+                emit: vec![TwinEmit {
+                    reading: name("trip"),
+                    fields: assignments(vec![("cause", literal_word("ocp"))]),
+                }],
+            }],
+        }),
+    }
+}
+
+/// `relay@1`: `close` and `open` with an effect by safe side and the state pair `contact`,
+/// safe positions `open` and `closed` without a default, the groups `readback`, `pulse` and
+/// `metering`, and a twin of `state` with a pulse that opens again after its width.
+pub fn std_relay_v1() -> DeviceType {
+    let by_side = |verb_name: &str| Verb {
+        effect: EffectDecl::BySafeSide {
+            toward_safe: EffectClass::DeEnergize,
+            otherwise: EffectClass::Energize,
+        },
+        confirmed_by: Some(name("state")),
+        pair: Some(name("contact")),
+        ..verb(None, verb_name, EffectClass::Energize, Vec::new())
+    };
+    DeviceType {
+        id: type_id("relay", 1),
+        title: None,
+        help: None,
+        per_channel: true,
+        safe: SafeDecl::ByRole {
+            positions: vec![
+                position("open", Some(("open", "state == open", "open"))),
+                position("closed", Some(("close", "state == closed", "closed"))),
+            ],
+            default: None,
+        },
+        limit_kinds: Vec::new(),
+        groups: names(&["readback", "pulse", "metering"]),
+        verbs: vec![
+            by_side("close"),
+            by_side("open"),
+            Verb {
+                timing: Some(Timing::DeviceTimed {
+                    by: Some(name("width")),
+                }),
+                ..verb(
+                    Some("pulse"),
+                    "pulse",
+                    EffectClass::Energize,
+                    vec![param("width", quantity(Dimension::Duration))],
+                )
+            },
+        ],
+        readings: vec![
+            level(
+                None,
+                "state",
+                Origin::SetpointReadback,
+                vec![word_field(
+                    "state",
+                    &["closed", "open", "unknown"],
+                    &["unknown"],
+                )],
+            ),
+            level(
+                Some("metering"),
+                "current",
+                Origin::Measured,
+                vec![quantity_field("current", Dimension::Current, "A", None)],
+            ),
+        ],
+        streams: Vec::new(),
+        units: Vec::new(),
+        twin: Some(Twin {
+            state: vec![var("state", word_value("open"))],
+            inputs: Vec::new(),
+            tables: Vec::new(),
+            groups: names(&["readback", "pulse"]),
+            streams: Vec::new(),
+            rating: Vec::new(),
+            verbs: vec![
+                twin_verb("close", vec![("state", literal_word("closed"))]),
+                twin_verb("open", vec![("state", literal_word("open"))]),
+                TwinVerb {
+                    later: vec![TwinLater {
+                        after: from_param("width"),
+                        set: assignments(vec![("state", literal_word("open"))]),
+                        emit: Vec::new(),
+                    }],
+                    ..twin_verb("pulse", vec![("state", literal_word("closed"))])
+                },
+            ],
+            readings: vec![twin_reading("state", vec![("state", from_var("state"))])],
+            rules: Vec::new(),
+        }),
+    }
+}
+
+/// `debugger@1`: the base verbs and readings of design 3 with the event `halted`, the groups
+/// `flash`, `symbols`, `script`, `trace` and `target_power`, safe positions `leave` (the
+/// default, nothing sent), `halt` and `disconnect`, and a twin with the state machine of
+/// `state`, the memory and symbol tables, and the image state.
+pub fn std_debugger_v1() -> DeviceType {
+    let confirmed = |verb: Verb| Verb {
+        confirmed_by: Some(name("state")),
+        ..verb
+    };
+    let stimulate =
+        |verb_name: &str, params: Vec<Param>| verb(None, verb_name, EffectClass::Stimulate, params);
+    let write = |verb_name: &str, first: Param| {
+        verb(
+            None,
+            verb_name,
+            EffectClass::Destructive,
+            vec![first, param("value", ValueType::Int)],
+        )
+    };
+    let memory_read = |reading_name: &str, all_ones: i128| Reading {
+        params: vec![
+            param("addr", ValueType::Address),
+            defaulted("mask", ValueType::Int, Value::Int(all_ones)),
+        ],
+        ..level(
+            None,
+            reading_name,
+            Origin::Measured,
+            vec![typed_field(reading_name, ValueType::Int)],
+        )
+    };
+    let masked_memory = || TwinExpr::Masked {
+        value: Box::new(TwinExpr::Lookup {
+            table: name("memory"),
+            key: Box::new(from_param("addr")),
+        }),
+        mask: Box::new(from_param("mask")),
+    };
+    DeviceType {
+        id: type_id("debugger", 1),
+        title: None,
+        help: None,
+        per_channel: false,
+        safe: SafeDecl::ByRole {
+            positions: vec![
+                position("leave", None),
+                position("halt", Some(("halt", "state == halted", "halted"))),
+                position(
+                    "disconnect",
+                    Some(("disconnect", "state == disconnected", "disconnected")),
+                ),
+            ],
+            default: Some(name("leave")),
+        },
+        limit_kinds: Vec::new(),
+        groups: names(&["flash", "symbols", "script", "trace", "target_power"]),
+        verbs: vec![
+            confirmed(stimulate("connect", Vec::new())),
+            confirmed(stimulate("disconnect", Vec::new())),
+            confirmed(stimulate(
+                "reset",
+                vec![param("mode", words(&["halt", "run"]))],
+            )),
+            confirmed(stimulate("halt", Vec::new())),
+            confirmed(stimulate("go", Vec::new())),
+            stimulate("step", Vec::new()),
+            Verb {
+                timing: Some(Timing::Blocks {
+                    by: name("timeout"),
+                }),
+                ..stimulate(
+                    "wait_halt",
+                    vec![param("timeout", quantity(Dimension::Duration))],
+                )
+            },
+            write("write8", param("addr", ValueType::Address)),
+            write("write16", param("addr", ValueType::Address)),
+            write("write32", param("addr", ValueType::Address)),
+            write("write64", param("addr", ValueType::Address)),
+            write("write_reg", param("name", ValueType::Text)),
+            stimulate("break_set", vec![param("addr", ValueType::Address)]),
+            stimulate("break_clear", vec![param("addr", ValueType::Address)]),
+            Verb {
+                timing: Some(Timing::Uninterruptible),
+                ..verb(
+                    Some("flash"),
+                    "load",
+                    EffectClass::Destructive,
+                    vec![
+                        param("image", ValueType::Image),
+                        defaulted("verify", ValueType::Bool, Value::Bool(true)),
+                    ],
+                )
+            },
+            verb(
+                Some("script"),
+                "run",
+                EffectClass::Unguarded,
+                vec![param("text", ValueType::Text)],
+            ),
+            verb(
+                Some("target_power"),
+                "power_on",
+                EffectClass::Energize,
+                Vec::new(),
+            ),
+            verb(
+                Some("target_power"),
+                "power_off",
+                EffectClass::DeEnergize,
+                Vec::new(),
+            ),
+        ],
+        readings: vec![
+            level(
+                None,
+                "state",
+                Origin::Measured,
+                vec![word_field(
+                    "state",
+                    &["running", "halted", "disconnected", "unknown"],
+                    &["unknown"],
+                )],
+            ),
+            memory_read("read8", 0xFF),
+            memory_read("read16", 0xFFFF),
+            memory_read("read32", 0xFFFF_FFFF),
+            memory_read("read64", 0xFFFF_FFFF_FFFF_FFFF),
+            Reading {
+                params: vec![
+                    param("name", ValueType::Text),
+                    defaulted("mask", ValueType::Int, Value::Int(0xFFFF_FFFF_FFFF_FFFF)),
+                ],
+                ..level(
+                    None,
+                    "reg",
+                    Origin::Measured,
+                    vec![typed_field("reg", ValueType::Int)],
+                )
+            },
+            Reading {
+                default_field: Some(name("reason")),
+                ..event(
+                    None,
+                    "halted",
+                    vec![
+                        word_field(
+                            "reason",
+                            &["request", "breakpoint", "step", "fault", "unknown"],
+                            &["unknown"],
+                        ),
+                        typed_field("pc", ValueType::Address),
+                    ],
+                )
+            },
+            level(
+                Some("flash"),
+                "image",
+                Origin::Commanded,
+                vec![word_field(
+                    "image",
+                    &["none", "loaded", "unknown"],
+                    &["unknown"],
+                )],
+            ),
+            Reading {
+                params: vec![param("name", ValueType::Text)],
+                ..level(
+                    Some("symbols"),
+                    "var",
+                    Origin::Measured,
+                    vec![typed_field("var", ValueType::Int)],
+                )
+            },
+        ],
+        streams: vec![stream(Some("trace"), "trace", None)],
+        units: Vec::new(),
+        twin: Some(Twin {
+            state: vec![
+                var("state", word_value("disconnected")),
+                var("image", word_value("none")),
+            ],
+            inputs: Vec::new(),
+            tables: vec![
+                TwinTable {
+                    name: name("memory"),
+                    key: ValueType::Address,
+                    value: ValueType::Int,
+                },
+                TwinTable {
+                    name: name("symbol"),
+                    key: ValueType::Text,
+                    value: ValueType::Int,
+                },
+            ],
+            groups: names(&["flash", "symbols"]),
+            streams: Vec::new(),
+            rating: Vec::new(),
+            verbs: vec![
+                twin_verb("connect", vec![("state", literal_word("halted"))]),
+                twin_verb("disconnect", vec![("state", literal_word("disconnected"))]),
+                TwinVerb {
+                    emit: vec![TwinEmit {
+                        reading: name("halted"),
+                        fields: assignments(vec![("reason", literal_word("request"))]),
+                    }],
+                    ..twin_verb("halt", vec![("state", literal_word("halted"))])
+                },
+                twin_verb("go", vec![("state", literal_word("running"))]),
+                twin_verb("load", vec![("image", literal_word("loaded"))]),
+            ],
+            readings: vec![
+                twin_reading("state", vec![("state", from_var("state"))]),
+                twin_reading("read8", vec![("read8", masked_memory())]),
+                twin_reading("read16", vec![("read16", masked_memory())]),
+                twin_reading("read32", vec![("read32", masked_memory())]),
+                twin_reading("read64", vec![("read64", masked_memory())]),
+                twin_reading("image", vec![("image", from_var("image"))]),
+                twin_reading(
+                    "var",
+                    vec![(
+                        "var",
+                        TwinExpr::Lookup {
+                            table: name("symbol"),
+                            key: Box::new(from_param("name")),
+                        },
+                    )],
+                ),
+            ],
+            rules: Vec::new(),
+        }),
+    }
+}
+
+/// `console@1`: the three sends, the safe verb `close` confirmed by the level `state`, the
+/// event `line`, the derived `number`, the stream `capture` of `line`, the group
+/// `control_lines`, and a twin whose sends change nothing.
+pub fn std_console_v1() -> DeviceType {
+    let send = |verb_name: &str, param_name: &str, value_type: ValueType| {
+        verb(
+            None,
+            verb_name,
+            EffectClass::Stimulate,
+            vec![param(param_name, value_type)],
+        )
+    };
+    DeviceType {
+        id: type_id("console", 1),
+        title: None,
+        help: None,
+        per_channel: false,
+        safe: SafeDecl::Fixed(SafeState {
+            verb: name("close"),
+            confirm: is("state == closed", "state", "closed"),
+        }),
+        limit_kinds: Vec::new(),
+        groups: names(&["control_lines"]),
+        verbs: vec![
+            send("send", "text", ValueType::Text),
+            send("send_line", "text", ValueType::Text),
+            send("send_bytes", "data", ValueType::Bytes),
+            Verb {
+                confirmed_by: Some(name("state")),
+                ..verb(None, "close", EffectClass::DeEnergize, Vec::new())
+            },
+            verb(
+                Some("control_lines"),
+                "set_dtr",
+                EffectClass::Stimulate,
+                vec![param("level", ValueType::Bool)],
+            ),
+            verb(
+                Some("control_lines"),
+                "set_rts",
+                EffectClass::Stimulate,
+                vec![param("level", ValueType::Bool)],
+            ),
+            verb(
+                Some("control_lines"),
+                "send_break",
+                EffectClass::Stimulate,
+                Vec::new(),
+            ),
+        ],
+        readings: vec![
+            level(
+                None,
+                "state",
+                Origin::SetpointReadback,
+                vec![word_field("state", &["open", "closed"], &[])],
+            ),
+            event(None, "line", vec![typed_field("text", ValueType::Text)]),
+            Reading {
+                params: vec![
+                    param("pattern", ValueType::Text),
+                    param("unit", ValueType::Unit),
+                ],
+                derived: Some(Derived {
+                    from: name("line"),
+                    extract: name("number"),
+                }),
+                ..event(None, "number", Vec::new())
+            },
+        ],
+        streams: vec![stream(None, "capture", Some("line"))],
+        units: Vec::new(),
+        twin: Some(Twin {
+            state: vec![var("state", word_value("open"))],
+            inputs: Vec::new(),
+            tables: Vec::new(),
+            groups: Vec::new(),
+            streams: names(&["capture"]),
+            rating: Vec::new(),
+            verbs: vec![
+                twin_verb("send", Vec::new()),
+                twin_verb("send_line", Vec::new()),
+                twin_verb("send_bytes", Vec::new()),
+                twin_verb("close", vec![("state", literal_word("closed"))]),
+            ],
+            readings: vec![twin_reading("state", vec![("state", from_var("state"))])],
+            rules: Vec::new(),
+        }),
+    }
+}
+
+/// `can@1`: `send`, the safe verb `bus_off` confirmed by the level `state`, the event `frame`
+/// with the filter `id` and the default field `data`, the stream `log` of `frame`, the groups
+/// `fd` and `error_frames`, and a twin whose sends change nothing.
+pub fn std_can_v1() -> DeviceType {
+    DeviceType {
+        id: type_id("can", 1),
+        title: None,
+        help: None,
+        per_channel: false,
+        safe: SafeDecl::Fixed(SafeState {
+            verb: name("bus_off"),
+            confirm: is("state == off", "state", "off"),
+        }),
+        limit_kinds: Vec::new(),
+        groups: names(&["fd", "error_frames"]),
+        verbs: vec![
+            verb(
+                None,
+                "send",
+                EffectClass::Stimulate,
+                vec![param("id", ValueType::Int), param("data", ValueType::Bytes)],
+            ),
+            Verb {
+                confirmed_by: Some(name("state")),
+                ..verb(None, "bus_off", EffectClass::DeEnergize, Vec::new())
+            },
+        ],
+        readings: vec![
+            level(
+                None,
+                "state",
+                Origin::SetpointReadback,
+                vec![word_field("state", &["on", "off"], &[])],
+            ),
+            Reading {
+                default_field: Some(name("data")),
+                params: vec![Param {
+                    required: false,
+                    filter: Some(name("id")),
+                    ..param("id", ValueType::Int)
+                }],
+                ..event(
+                    None,
+                    "frame",
+                    vec![
+                        typed_field("id", ValueType::Int),
+                        typed_field("data", ValueType::Bytes),
+                        typed_field("dlc", ValueType::Int),
+                    ],
+                )
+            },
+            event(
+                Some("error_frames"),
+                "error_frame",
+                vec![typed_field("kind", ValueType::Text)],
+            ),
+        ],
+        streams: vec![stream(None, "log", Some("frame"))],
+        units: Vec::new(),
+        twin: Some(Twin {
+            state: vec![var("state", word_value("on"))],
+            inputs: Vec::new(),
+            tables: Vec::new(),
+            groups: Vec::new(),
+            streams: names(&["log"]),
+            rating: Vec::new(),
+            verbs: vec![
+                twin_verb("send", Vec::new()),
+                twin_verb("bus_off", vec![("state", literal_word("off"))]),
+            ],
+            readings: vec![twin_reading("state", vec![("state", from_var("state"))])],
+            rules: Vec::new(),
+        }),
+    }
+}
+
+/// `raw@1`, the endpoint: two unguarded verbs, `query` with the output `reply`, no reading,
+/// `safe = "none"` and `twin = "none"`.
+pub fn std_raw_v1() -> DeviceType {
+    DeviceType {
+        id: type_id("raw", 1),
+        title: None,
+        help: None,
+        per_channel: false,
+        safe: SafeDecl::None,
+        limit_kinds: Vec::new(),
+        groups: Vec::new(),
+        verbs: vec![
+            verb(
+                None,
+                "send",
+                EffectClass::Unguarded,
+                vec![param("data", ValueType::Bytes)],
+            ),
+            Verb {
+                outputs: vec![typed_field("reply", ValueType::Bytes)],
+                ..verb(
+                    None,
+                    "query",
+                    EffectClass::Unguarded,
+                    vec![param("data", ValueType::Bytes)],
+                )
+            },
+        ],
+        readings: Vec::new(),
+        streams: Vec::new(),
+        units: Vec::new(),
+        twin: None,
+    }
+}
+
+pub(super) fn known(fixture: &str, text: &str) -> Digest {
+    match Digest::new(text) {
+        Some(digest) => digest,
+        None => panic!("{fixture}: `{text}` is not a digest"),
+    }
+}
+
+fn names(texts: &[&str]) -> Vec<Name> {
+    texts.iter().map(|text| name(text)).collect()
+}
+
+/// `<text>` as a condition on the bare name `left` compared for equality with the word
+/// `value`, with ranges into `text`.
+pub(super) fn is(text: &str, left: &str, value: &str) -> Condition {
+    condition(text, &[left], compare(CompareOp::Eq, word(value)))
+}
+
+/// A safe position: its word, and the verb, the confirm text and the word it confirms.
+fn position(position_word: &str, reach: Option<(&str, &str, &str)>) -> SafePosition {
+    SafePosition {
+        word: name(position_word),
+        reach: reach.map(|(verb_name, confirm, confirmed)| SafeState {
+            verb: name(verb_name),
+            confirm: is(confirm, "state", confirmed),
+        }),
+    }
+}
+
+/// A verb of one effect class, in a group or not, with every other key not declared.
+pub(super) fn verb(
+    group: Option<&str>,
+    verb_name: &str,
+    effect: EffectClass,
+    params: Vec<Param>,
+) -> Verb {
+    Verb {
+        name: name(verb_name),
+        group: group.map(name),
+        effect: EffectDecl::Always(effect),
+        params,
+        outputs: Vec::new(),
+        requires_fresh: Vec::new(),
+        confirmed_by: None,
+        pair: None,
+        timing: None,
+        typical: None,
+        title: None,
+        help: None,
+    }
+}
+
+/// A required parameter without a limit kind.
+fn param(param_name: &str, value_type: ValueType) -> Param {
+    Param {
+        name: name(param_name),
+        value_type,
+        limit: None,
+        required: true,
+        default: None,
+        primary: false,
+        range: None,
+        filter: None,
+        help: None,
+    }
+}
+
+/// A required quantity parameter held against a limit kind.
+pub(super) fn limited(param_name: &str, dimension: Dimension, limit: &str) -> Param {
+    Param {
+        limit: Some(name(limit)),
+        ..param(param_name, ValueType::Quantity(dimension))
+    }
+}
+
+/// A parameter with a default, so not required.
+fn defaulted(param_name: &str, value_type: ValueType, default: Value) -> Param {
+    Param {
+        required: false,
+        default: Some(default),
+        ..param(param_name, value_type)
+    }
+}
+
+fn quantity(dimension: Dimension) -> ValueType {
+    ValueType::Quantity(dimension)
+}
+
+pub(super) fn words(texts: &[&str]) -> ValueType {
+    ValueType::Enum(names(texts))
+}
+
+/// A level reading sampled every 100 ms.
+pub(super) fn level(
+    group: Option<&str>,
+    reading_name: &str,
+    origin: Origin,
+    fields: Vec<ReadingField>,
+) -> Reading {
+    Reading {
+        name: name(reading_name),
+        group: group.map(name),
+        class: ReadingClass::Level,
+        origin,
+        fields,
+        default_field: None,
+        params: Vec::new(),
+        poll_period: Some(POLL_PERIOD),
+        derived: None,
+        title: None,
+        help: None,
+    }
+}
+
+/// An event reading of the origin `measured`.
+pub(super) fn event(group: Option<&str>, reading_name: &str, fields: Vec<ReadingField>) -> Reading {
+    Reading {
+        class: ReadingClass::Event,
+        poll_period: None,
+        ..level(group, reading_name, Origin::Measured, fields)
+    }
+}
+
+/// A field that reports a quantity in `symbol`.
+fn quantity_field(
+    field_name: &str,
+    dimension: Dimension,
+    symbol: &str,
+    limit: Option<&str>,
+) -> ReadingField {
+    ReadingField {
+        name: name(field_name),
+        value_type: ValueType::Quantity(dimension),
+        unit: Some(unit(symbol)),
+        limit: limit.map(name),
+        not_known: Vec::new(),
+    }
+}
+
+/// A field of the enumeration `values` whose words `not_known` mean "not known".
+fn word_field(field_name: &str, values: &[&str], not_known: &[&str]) -> ReadingField {
+    ReadingField {
+        not_known: names(not_known),
+        ..typed_field(field_name, words(values))
+    }
+}
+
+/// A field of a type that is neither a quantity nor an enumeration (`type = "<word>"`).
+pub(super) fn typed_field(field_name: &str, value_type: ValueType) -> ReadingField {
+    ReadingField {
+        name: name(field_name),
+        value_type,
+        unit: None,
+        limit: None,
+        not_known: Vec::new(),
+    }
+}
+
+fn stream(group: Option<&str>, stream_name: &str, records: Option<&str>) -> Stream {
+    Stream {
+        name: name(stream_name),
+        group: group.map(name),
+        records: records.map(name),
+        params: Vec::new(),
+        title: None,
+        help: None,
+    }
+}
+
+pub(super) fn var(var_name: &str, initial: Value) -> TwinVar {
+    TwinVar {
+        name: name(var_name),
+        initial,
+    }
+}
+
+pub(super) fn word_value(text: &str) -> Value {
+    Value::Word(name(text))
+}
+
+pub(super) fn literal_word(text: &str) -> TwinExpr {
+    TwinExpr::Literal(word_value(text))
+}
+
+pub(super) fn from_param(param_name: &str) -> TwinExpr {
+    TwinExpr::Param(name(param_name))
+}
+
+pub(super) fn from_var(var_name: &str) -> TwinExpr {
+    TwinExpr::Var(name(var_name))
+}
+
+pub(super) fn assignments(pairs: Vec<(&str, TwinExpr)>) -> Vec<(Name, TwinExpr)> {
+    pairs
+        .into_iter()
+        .map(|(target, expr)| (name(target), expr))
+        .collect()
+}
+
+/// A twin verb entry with its `set` only.
+pub(super) fn twin_verb(verb_name: &str, set: Vec<(&str, TwinExpr)>) -> TwinVerb {
+    TwinVerb {
+        verb: name(verb_name),
+        set: assignments(set),
+        put: Vec::new(),
+        emit: Vec::new(),
+        later: Vec::new(),
+    }
+}
+
+/// A twin reading entry without `when`.
+pub(super) fn twin_reading(reading_name: &str, values: Vec<(&str, TwinExpr)>) -> TwinReading {
+    TwinReading {
+        reading: name(reading_name),
+        when: Vec::new(),
+        values: assignments(values),
+        otherwise: None,
+    }
+}

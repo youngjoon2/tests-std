@@ -1,18 +1,26 @@
-//! Protocol bundle A: the bodies of the host's requests and of the adapter's replies, the
-//! JSON-RPC error object, the value conversions against a declared type (both directions, on
-//! the host side and on the simulator side) and the transcript mask (contract 18; plan 3.8,
-//! design 4).
+//! Protocol bundles A and B: the bodies of the host's requests and notifications and of the
+//! adapter's replies and notifications, the JSON-RPC error object, the value conversions
+//! against a declared type (both directions, on the host side and on the simulator side) and
+//! the transcript mask (contract 18; contract 29b; plan 3.8, design 4).
 //!
 //! A body is the `params` or the `result` member of one JSON-RPC message, or its `error`
 //! member. The envelope (`id`, `jsonrpc`, `method`) belongs to `hbs_rpc`. Members are written
 //! in the order of the struct fields, which is the order of the table in `hbs_wire.md`.
+//!
+//! Contract 29b (S2-C2 row e2) added bundle B: the methods, their direction, kind and class
+//! are real; the bodies, the `data` and `ratings` conversions are the stage stub
+//! [`WireError::NotInThisStage`] (`hbs_wire.md` 17) until S2-N12.
 
 use crate::common::{Known, RawJson, Received, WireError};
 use crate::{json, mask};
-use hbs_schema::{ClockName, Decimal, Origin, Quantity, TimeInterval, UnitTable, Value, ValueType};
+use hbs_schema::{
+    ClockName, Decimal, Origin, Quantity, Rating, TimeInterval, UnitTable, Value, ValueType,
+};
 use serde_json::value::RawValue;
 
-/// The methods of bundle A, host to adapter. Bundle A has no adapter-to-host message.
+/// The methods of bundles A and B, in the order of their protocol tables. Every method of
+/// bundle A is a request from the host to the adapter; bundle B adds requests and
+/// notifications in both directions ([`Method::direction`], [`Method::kind`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Method {
     Initialize,
@@ -24,19 +32,49 @@ pub enum Method {
     Shutdown,
     /// Simulator host only (the virtual time rule, `hbs_wire.md` 6).
     SimAdvance,
+    /// Bundle B: subscribe to one event reading of one endpoint channel.
+    DeviceSubscribe,
+    /// Bundle B: the barrier of one subscription.
+    DeviceMark,
+    /// Bundle B: more credit for one subscription (a notification).
+    DeviceCredit,
+    /// Bundle B: items of one subscription (a notification from the adapter).
+    DeviceEvent,
+    /// Bundle B: one log line of the adapter (a notification from the adapter).
+    Log,
 }
 
-/// The send class of a message on the `hbs_rpc` lanes (contract 20).
+/// The send and receive class of a message on the `hbs_rpc` lanes (contract 20, widened by
+/// contract 29a): `Urgent`, then `Flow`, then `Normal`; `Lossy` is a receive class only.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MessageClass {
     Urgent,
+    /// Sent on the `Flow` lane of `hbs_rpc` (credit, design 4 "credit").
+    Flow,
     Normal,
+    /// A received message that may be dropped when the queue is full (design 4 "손실 허용").
+    Lossy,
+}
+
+/// Who writes a message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Direction {
+    HostToAdapter,
+    AdapterToHost,
+}
+
+/// Whether a message is a request (it has an `id` and gets one reply) or a notification.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MessageKind {
+    Request,
+    Notification,
 }
 
 impl Method {
-    /// Every method of bundle A, in the order of the protocol table.
-    pub const ALL: [Method; 8] = [
+    /// Every method, bundle A first, each bundle in the order of its protocol table
+    /// (`hbs_wire.md` 3 and 17.1).
+    pub const ALL: [Method; 13] = [
         Method::Initialize,
         Method::DeviceOpen,
         Method::DeviceSafePlan,
@@ -45,6 +83,11 @@ impl Method {
         Method::DeviceClose,
         Method::Shutdown,
         Method::SimAdvance,
+        Method::DeviceSubscribe,
+        Method::DeviceMark,
+        Method::DeviceCredit,
+        Method::DeviceEvent,
+        Method::Log,
     ];
 
     /// The method name on the wire.
@@ -58,6 +101,11 @@ impl Method {
             Method::DeviceClose => "device.close",
             Method::Shutdown => "shutdown",
             Method::SimAdvance => "sim.advance",
+            Method::DeviceSubscribe => "device.subscribe",
+            Method::DeviceMark => "device.mark",
+            Method::DeviceCredit => "device.credit",
+            Method::DeviceEvent => "device.event",
+            Method::Log => "log",
         }
     }
 
@@ -69,18 +117,81 @@ impl Method {
             .find(|method| method.as_str() == text)
     }
 
-    /// The lane the host sends it on: `device.safe` is urgent, every other method of bundle A
-    /// is normal.
+    /// The class of the message (`hbs_wire.md` 3 and 17.1): `device.safe` is urgent,
+    /// `device.credit` is sent on the flow lane, `log` may be dropped when received, every
+    /// other method is normal. A host builds its receive classification from this table and
+    /// states its own overrides (`device.credit` is received `Normal` by the simulator).
     pub fn class(&self) -> MessageClass {
         match self {
             Method::DeviceSafe => MessageClass::Urgent,
+            Method::DeviceCredit => MessageClass::Flow,
+            Method::Log => MessageClass::Lossy,
             _ => MessageClass::Normal,
+        }
+    }
+
+    /// Who writes the message: `device.event` and `log` come from the adapter, every other
+    /// method from the host.
+    pub fn direction(&self) -> Direction {
+        match self {
+            Method::DeviceEvent | Method::Log => Direction::AdapterToHost,
+            _ => Direction::HostToAdapter,
+        }
+    }
+
+    /// `device.credit`, `device.event` and `log` are notifications; every other method is a
+    /// request.
+    pub fn kind(&self) -> MessageKind {
+        match self {
+            Method::DeviceCredit | Method::DeviceEvent | Method::Log => MessageKind::Notification,
+            _ => MessageKind::Request,
         }
     }
 }
 
-/// One body of bundle A: the `params` of a request, the `result` of a reply, or the `error`
-/// of a reply ([`ErrorObject`]).
+/// The kind of a value that is neither a quantity nor a word: the member `as` beside `value`
+/// in the record lines, in `values` and `args` of bundle A and in `data` of bundle B
+/// (`hbs_wire.md` 4.1, ADR 0028 D).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ValueKind {
+    Text,
+    Int,
+    Bool,
+    Bytes,
+    Address,
+}
+
+impl ValueKind {
+    /// Every kind, in the order of the spelling table.
+    pub const ALL: [ValueKind; 5] = [
+        ValueKind::Text,
+        ValueKind::Int,
+        ValueKind::Bool,
+        ValueKind::Bytes,
+        ValueKind::Address,
+    ];
+
+    /// The spelling: `text`, `int`, `bool`, `bytes`, `address`.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ValueKind::Text => "text",
+            ValueKind::Int => "int",
+            ValueKind::Bool => "bool",
+            ValueKind::Bytes => "bytes",
+            ValueKind::Address => "address",
+        }
+    }
+
+    /// The kind with exactly this spelling.
+    pub fn parse(text: &str) -> Option<ValueKind> {
+        ValueKind::ALL
+            .into_iter()
+            .find(|kind| kind.as_str() == text)
+    }
+}
+
+/// One body of bundle A or B: the `params` of a request or a notification, the `result` of a
+/// reply, or the `error` of a reply ([`ErrorObject`]).
 pub trait Body: Sized {
     /// The body as one JSON object, members in field order, no insignificant white space.
     fn encode(&self) -> Result<Box<RawValue>, WireError>;
@@ -204,11 +315,16 @@ pub struct SafePlanStored {
 }
 
 /// One argument of `device.invoke`: a decimal string with its unit, or a word, integer or
-/// text without one.
+/// text without one. `value` is the JSON text of the member `value`; in this version it is
+/// always a JSON string (a `Bool` argument, a JSON bool with `as`, is S2-N12's, `hbs_wire.md`
+/// 4.1).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArgValue {
-    pub value: String,
+    pub value: RawJson,
     pub unit: Option<String>,
+    /// The member `as` (contract 29b). `None` when absent; in this version the codec reads
+    /// it as a member it does not know and refuses to write `Some` (S2-N12).
+    pub kind: Option<Known<ValueKind>>,
 }
 
 /// `device.invoke` params. `args` is an object; its members are in this order. `channel` is
@@ -263,6 +379,9 @@ impl Outcome {
 pub struct ValueOut {
     pub value: RawJson,
     pub unit: Option<String>,
+    /// The member `as` (contract 29b), after `unit`. `None` when absent; in this version the
+    /// codec reads it as a member it does not know and refuses to write `Some` (S2-N12).
+    pub kind: Option<Known<ValueKind>>,
     pub origin: Known<Origin>,
     pub t: TimeInterval,
     pub clock: Known<ClockName>,
@@ -400,12 +519,15 @@ pub enum ValueFault {
     UnitUnknown { symbol: String },
     /// A quantity without `unit`.
     UnitMissing,
+    /// The stage stub (plan C-1) of [`data_from_wire`]: nothing was read.
+    NotInThisStage,
 }
 
 /// The wire form of an argument value (host side): a quantity is its decimal text in the
 /// standard spelling of [`Decimal`] and its unit symbol, an integer its signed decimal text, a
-/// word or a text its characters. A `Bool` argument has no spelling in this version
-/// (`ArgValue::value` is a string): [`WireError::Unencodable`].
+/// word or a text its characters, each as a JSON string. A `Bool` argument has no spelling in
+/// this version: [`WireError::Unencodable`]. No `as` is written yet (S2-N12, `hbs_wire.md`
+/// 4.1).
 pub fn value_to_wire(value: &Value) -> Result<ArgValue, WireError> {
     let (value, unit) = match value {
         Value::Quantity(quantity) => (
@@ -426,7 +548,11 @@ pub fn value_to_wire(value: &Value) -> Result<ArgValue, WireError> {
             });
         }
     };
-    Ok(ArgValue { value, unit })
+    Ok(ArgValue {
+        value: RawJson::new(json::raw_value(json::escaped(&value))?),
+        unit,
+        kind: None,
+    })
 }
 
 /// Reads one returned value against the type its declaration gives (host side). With
@@ -452,20 +578,22 @@ pub fn value_from_wire(
 
 /// Reads one argument of a `device.invoke` against the type of the parameter its declaration
 /// gives (simulator side, `hbs_wire.md` 4). The same rules as [`value_from_wire`], on the
-/// argument's `value` (always a string) and `unit`; so a `Bool` parameter takes no argument.
-/// The raw text of [`ValueFault::NotOfType`] is the argument's value as a JSON string.
+/// argument's `value` and `unit`. In this version an argument's value is a JSON string;
+/// any other JSON value is [`ValueFault::NotOfType`], so a `Bool` parameter takes no argument.
+/// The raw text of [`ValueFault::NotOfType`] is the argument's value as its JSON text.
 pub fn arg_from_wire(
     raw: &ArgValue,
     expected: &ValueType,
     units: &UnitTable,
 ) -> Result<Value, ValueFault> {
-    checked(
-        Scalar::Text(raw.value.clone()),
-        raw.unit.as_deref(),
-        expected,
-        units,
-        || json::escaped(&raw.value),
-    )
+    let text = raw.value.get();
+    let scalar = match serde_json::from_str::<String>(text) {
+        Ok(string) => Scalar::Text(string),
+        Err(_) => Scalar::Other,
+    };
+    checked(scalar, raw.unit.as_deref(), expected, units, || {
+        text.to_owned()
+    })
 }
 
 /// The wire form of one returned value (simulator side, `hbs_wire.md` 4): the value in the
@@ -477,16 +605,17 @@ pub fn value_out_to_wire(
     t: TimeInterval,
     clock: ClockName,
 ) -> Result<ValueOut, WireError> {
-    let (text, unit) = match value {
-        Value::Bool(flag) => (flag.to_string(), None),
+    let (value, unit) = match value {
+        Value::Bool(flag) => (RawJson::new(json::raw_value(flag.to_string())?), None),
         other => {
             let arg = value_to_wire(other)?;
-            (json::escaped(&arg.value), arg.unit)
+            (arg.value, arg.unit)
         }
     };
     Ok(ValueOut {
-        value: RawJson::new(json::raw_value(text)?),
+        value,
         unit,
+        kind: None,
         origin: Known::Known(origin),
         t,
         clock: Known::Known(clock),
@@ -554,6 +683,195 @@ fn integer(text: &str) -> Option<i128> {
         .ok()
         .filter(|number| number.scale() == 0)
         .map(|number| number.mantissa())
+}
+
+// ---- Bundle B (contract 29b, `hbs_wire.md` 17) ----
+
+/// `device.subscribe` params (a request, host to adapter). `channel` is absent when `None`.
+/// `stream` is the name of the event reading; `credit` is the initial credit (B7).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Subscribe {
+    pub device: String,
+    pub endpoint: String,
+    pub stream: String,
+    pub channel: Option<String>,
+    pub credit: u64,
+}
+
+/// `device.subscribe` result: the subscription id the adapter chose (B2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Subscribed {
+    pub subscription: String,
+}
+
+/// `device.mark` params (a request, host to adapter): the barrier of one subscription (B11).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mark {
+    pub subscription: String,
+}
+
+/// `device.mark` result: the `seq` of the last `device.event` sent for the subscription (0
+/// when none was sent), and the adapter's own report of the instant, with its clock (B11,
+/// B14). The engine does not judge by `t` (design 7).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Marked {
+    pub mark_seq: u64,
+    pub t: TimeInterval,
+    pub clock: Known<ClockName>,
+}
+
+/// `device.credit` params (a notification, host to adapter): `credit` more `device.event`
+/// messages for the subscription (B6, B7).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Credit {
+    pub subscription: String,
+    pub credit: u64,
+}
+
+/// One value of an item's `data`: the spelling of a returned value (`hbs_wire.md` 4) without
+/// `origin`, `t` and `clock`, which are per item. `value` is the JSON text of the member
+/// `value`; it is checked against the declared field type only by [`data_from_wire`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DataValue {
+    pub value: RawJson,
+    pub unit: Option<String>,
+    /// The member `as`, after `unit` (`hbs_wire.md` 4.1).
+    pub kind: Option<Known<ValueKind>>,
+}
+
+/// One item of a `device.event`: the adapter's interval and clock, the origin it gives, and
+/// the fields of the event reading in the order received.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EventItem {
+    pub t: TimeInterval,
+    pub clock: Known<ClockName>,
+    pub origin: Known<Origin>,
+    pub data: Vec<(String, DataValue)>,
+}
+
+/// The watermark of a `device.event`: the two members `through_ns` and `clock`, present
+/// together or not at all (B15).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Through {
+    pub ns: u64,
+    pub clock: Known<ClockName>,
+}
+
+/// `device.event` params (a notification, adapter to host). `seq` counts the messages of the
+/// subscription from 1 (B10); `items` is always present and may be empty, at most
+/// [`EVENT_ITEMS_MAX`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Event {
+    pub subscription: String,
+    pub seq: u64,
+    pub items: Vec<EventItem>,
+    pub through: Option<Through>,
+}
+
+/// `level` of `log`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LogLevel {
+    Error,
+    Warn,
+    Info,
+    Debug,
+}
+
+impl LogLevel {
+    /// Every level, in the order of the spelling table.
+    pub const ALL: [LogLevel; 4] = [
+        LogLevel::Error,
+        LogLevel::Warn,
+        LogLevel::Info,
+        LogLevel::Debug,
+    ];
+
+    /// The spelling: `error`, `warn`, `info`, `debug`.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LogLevel::Error => "error",
+            LogLevel::Warn => "warn",
+            LogLevel::Info => "info",
+            LogLevel::Debug => "debug",
+        }
+    }
+
+    /// The level with exactly this spelling.
+    pub fn parse(text: &str) -> Option<LogLevel> {
+        LogLevel::ALL
+            .into_iter()
+            .find(|level| level.as_str() == text)
+    }
+}
+
+/// `log` params (a notification, adapter to host). `text` is free text; nothing reads meaning
+/// from it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Log {
+    pub level: Known<LogLevel>,
+    pub text: String,
+}
+
+/// The most items one `device.event` holds. Decoding refuses more with
+/// `WrongType { field: "items" }`; a simulator instant with more items is split into several
+/// messages, each of which costs one credit (`hbs_wire.md` 17.1). The bound keeps one message
+/// well below the line limit of `hbs_rpc` for items of the declared types.
+pub const EVENT_ITEMS_MAX: usize = 32;
+
+macro_rules! bodies_not_in_this_stage {
+    ($($body:ty),+ $(,)?) => {
+        $(
+            /// Stage stub (plan C-1): `Err(WireError::NotInThisStage)` both ways; S2-N12.
+            impl Body for $body {
+                fn encode(&self) -> Result<Box<RawValue>, WireError> {
+                    Err(WireError::NotInThisStage)
+                }
+
+                fn decode(_raw: &RawValue) -> Result<Received<Self>, WireError> {
+                    Err(WireError::NotInThisStage)
+                }
+            }
+        )+
+    };
+}
+
+bodies_not_in_this_stage!(Subscribe, Subscribed, Mark, Marked, Credit, Event, Log);
+
+/// Reads one field of an event item against the type its event reading declares for that
+/// field (host side). The same rules as [`value_from_wire`], with `as` (`hbs_wire.md` 4.1).
+///
+/// Stage stub (plan C-1): `Err(ValueFault::NotInThisStage)`; S2-N12.
+pub fn data_from_wire(
+    _raw: &DataValue,
+    _expected: &ValueType,
+    _units: &UnitTable,
+) -> Result<Value, ValueFault> {
+    Err(ValueFault::NotInThisStage)
+}
+
+/// The wire form of one field of an event item (simulator side): the spelling of
+/// [`value_out_to_wire`] without origin, time and clock, with `as` (`hbs_wire.md` 4.1).
+///
+/// Stage stub (plan C-1): `Err(WireError::NotInThisStage)`; S2-N12.
+pub fn data_to_wire(_value: &Value) -> Result<DataValue, WireError> {
+    Err(WireError::NotInThisStage)
+}
+
+/// The ratings of an endpoint of the `device.open` result (host side): the content of the
+/// opaque member `ratings` (`hbs_wire.md` 17.3), one [`Rating`] per limit kind in the order
+/// received, its quantities in units of `units`.
+///
+/// Stage stub (plan C-1): `Err(WireError::NotInThisStage)`; S2-N12.
+pub fn ratings_from_wire(_raw: &RawJson, _units: &UnitTable) -> Result<Vec<Rating>, WireError> {
+    Err(WireError::NotInThisStage)
+}
+
+/// The member `ratings` of an endpoint for these ratings (simulator side, `hbs_wire.md`
+/// 17.3).
+///
+/// Stage stub (plan C-1): `Err(WireError::NotInThisStage)`; S2-N12.
+pub fn ratings_to_wire(_ratings: &[Rating]) -> Result<RawJson, WireError> {
+    Err(WireError::NotInThisStage)
 }
 
 /// Members of a message line that differ between runs and builds, written `*` in the

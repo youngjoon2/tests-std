@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 
 use hbs_record::fixtures::{TEXT_DIGESTS_RUNS, tool};
 use hbs_record::{Event, EventBody, Header, InputKind};
-use hbs_schema::Digest;
+use hbs_schema::{Digest, UnitTable};
 use hbs_testkit::run_bounded;
 use hbs_wire::record::decode_line;
 
@@ -108,7 +108,8 @@ fn expected_stderr(id: &str, test: &Path) -> (Vec<(String, &'static str)>, Vec<S
 /// The header of the record in `folder`.
 pub fn header(folder: &Path) -> Header {
     let lines = record_lines(folder);
-    let event: Event = decode_line(&lines[0]).unwrap().value;
+    // A header line holds no quantity: any table reads it.
+    let event: Event = decode_line(&lines[0], &UnitTable::product()).unwrap().value;
     match event.body {
         EventBody::Header(header) => header,
         other => panic!("the first line is no header: {other:?}"),

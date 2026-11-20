@@ -9,6 +9,9 @@
 //! - The corpus of contract 22 (`fixtures/s2/`): the scenario files S1 to S3 and the example
 //!   files of design 14 with their documents, scripts and digests, the diagnostic cases, the
 //!   quick-fix and format pairs, the byte cases and the error corpus of design 6.9.
+//! - The scenario texts of contract 29 (`fixtures/s2/example/tests/suite.hbt`,
+//!   `stream_faults.hbt`, `pair_a.hbt`, `pair_b.hbt`) and the test and command files of the
+//!   demo project of contract 30, with their documents, scripts and digests.
 //! - [`condition`]: a condition with ranges into its own text, for the conditions that type
 //!   files and simulation models hold as strings.
 //! - [`token`] and [`line_id`]: where a token of a corpus file stands, for the fixtures of
@@ -20,6 +23,7 @@
 
 mod builder;
 mod corpus;
+mod scenarios;
 mod stage2;
 
 pub use builder::{
@@ -40,6 +44,15 @@ pub use corpus::{
     script_comments_and_blanks, script_fail_current, script_fail_teardown, script_foreign_setpoint,
     script_hangul_title, script_limit_static, script_mixed_endings, script_no_final_newline,
     script_no_verdict, script_nothing, script_pass, script_peer_faults, script_primary_value,
+};
+pub use scenarios::{
+    TEXT_DEMO_FAN, TEXT_DEMO_FAN_LIMIT, TEXT_DEMO_SPIN_UP, TEXT_DIGESTS_SCENARIOS, TEXT_PAIR_A,
+    TEXT_PAIR_B, TEXT_STREAM_FAULTS, TEXT_SUITE, digest_demo_fan, digest_demo_fan_limit,
+    digest_demo_spin_up, digest_pair_a, digest_pair_b, digest_stream_faults, digest_suite,
+    document_demo_fan, document_demo_fan_limit, document_demo_spin_up, document_pair_a,
+    document_pair_b, document_stream_faults, document_suite, script_demo_fan,
+    script_demo_fan_limit, script_demo_spin_up, script_pair_a, script_pair_b, script_stream_faults,
+    script_suite,
 };
 pub use stage2::{
     ERRORS_BOOT_SCRIPT_DIAG, ERRORS_CYCLE_SCRIPT_DIAG, FIX_CASES, FMT_CASES, FixCase, FmtCase,

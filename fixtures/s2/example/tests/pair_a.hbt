@@ -1,0 +1,13 @@
+uses supply main
+
+setup
+  main.set voltage=$dut.rail.vbat.nominal limit=2A
+  main.on
+
+teardown
+  main.off
+
+test Supply on
+  about 실행의 첫 파일. 파일 준비가 켠 출력의 전압을 본다
+  tags pair
+  expect main.voltage in 11 V .. 13 V

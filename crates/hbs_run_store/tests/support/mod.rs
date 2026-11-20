@@ -17,7 +17,7 @@ use hbs_record::fixtures::{
 };
 use hbs_record::{Event, EventBody, ExitCode, Header, RunResult};
 use hbs_run_store::{RunStore, create_run};
-use hbs_schema::Source;
+use hbs_schema::{Source, UnitTable};
 use hbs_testkit::scratch_dir;
 use hbs_wire::record::encode_line;
 use std::fs;
@@ -114,7 +114,7 @@ pub fn append_all(store: &mut RunStore, events: &[Event]) {
 
 /// One record line with its LF, written by the codec (the store's bytes are held against it).
 pub fn line_of(event: &Event) -> Vec<u8> {
-    match encode_line(event) {
+    match encode_line(event, &UnitTable::product()) {
         Ok(line) => {
             let mut bytes = line.into_bytes();
             bytes.push(b'\n');

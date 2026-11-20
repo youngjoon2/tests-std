@@ -278,9 +278,12 @@ fn sim_faults_holds_the_four_errors_the_simulator_itself_gives() {
             ),
         ]
     );
-    // The unknown method is one no bundle-A table holds; the time below is under the time the
-    // session reached; the stale revision is the stored one.
-    assert_eq!(Method::parse("device.subscribe"), None);
+    // The unknown method is one no bundle-A table holds (it is of bundle B since contract 29b,
+    // which the simulator does not serve yet); the time below is under the time the session
+    // reached; the stale revision is the stored one.
+    assert!(
+        Method::parse("device.subscribe").is_some_and(|method| !Method::ALL[..8].contains(&method))
+    );
     let advanced: Vec<u64> = exchanges
         .iter()
         .filter(|x| x.method == "sim.advance")

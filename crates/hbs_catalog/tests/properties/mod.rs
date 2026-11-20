@@ -18,6 +18,7 @@ use proptest::prelude::*;
 use proptest::sample::Index;
 
 use crate::kind::NAMES;
+use crate::support::{fixed_safe, twin_of};
 
 /// One step from a table to an entry, or from an array to an item.
 #[derive(Clone, Copy, Debug)]
@@ -177,8 +178,8 @@ fn invariants(value: &DeviceType) {
     for (index, member) in members.iter().enumerate() {
         assert!(!members[index + 1..].contains(member), "{member} twice");
     }
-    assert!(value.verb(&value.safe.verb).is_some());
-    match &value.safe.confirm.left {
+    assert!(value.verb(&fixed_safe(value).verb).is_some());
+    match &fixed_safe(value).confirm.left {
         Operand::Bare(left) => {
             let reading = value.reading(&left.value);
             assert!(reading.is_some_and(|r| r.fields.len() == 1 && r.fields[0].name == r.name));
@@ -212,7 +213,7 @@ fn invariants(value: &DeviceType) {
             }
         }
     }
-    let twin = &value.twin;
+    let twin = twin_of(value);
     let mut vars: Vec<&str> = twin.state.iter().map(|var| var.name.as_str()).collect();
     vars.extend(twin.inputs.iter().map(|var| var.name.as_str()));
     let state: Vec<&str> = twin.state.iter().map(|var| var.name.as_str()).collect();

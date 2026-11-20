@@ -51,6 +51,14 @@ impl Findings {
     }
 }
 
+/// The answer of a decoder whose body is a later wave package's: one finding
+/// `not-in-this-stage` on `range` and no value (S2-C plan C-1).
+pub(crate) fn not_in_this_stage<T>(range: ByteRange, place: &str) -> Decoded<T> {
+    let mut found = Findings::new();
+    found.add(BenchKind::NotInThisStage, range, place);
+    found.finish(None)
+}
+
 /// Reads every part in order, and gives them all, or `None` when one of them is `None`. No
 /// part is skipped after a failed one, so every finding of every part is made.
 pub(crate) fn every<T>(parts: impl Iterator<Item = Option<T>>) -> Option<Vec<T>> {

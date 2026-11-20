@@ -10,7 +10,10 @@ use hbs_schema::{Dimension, EffectClass, Nanos, Origin, TreeKind, TypeId, Value,
 use hbs_script::{CompareOp, ConditionTest, Operand, ValueExpr};
 use hbs_text::ByteRange;
 
-use crate::support::{all_entries, all_leaves, covered, entry, keys, table, table_at, text, texts};
+use crate::support::{
+    all_entries, all_leaves, covered, entry, fixed_effect, fixed_safe, keys, table, table_at, text,
+    texts, twin_of,
+};
 
 #[test]
 fn the_root_of_the_tree_is_the_whole_file_in_the_order_of_the_file() {
@@ -94,24 +97,27 @@ fn the_safe_entry_is_the_model() {
     let supply = supply_v1();
     let safe = table(entry(&tree.root, "safe"));
     assert_eq!(keys(safe), ["verb", "confirm"]);
-    assert_eq!(text(&entry(safe, "verb").value), supply.safe.verb.as_str());
+    assert_eq!(
+        text(&entry(safe, "verb").value),
+        fixed_safe(&supply).verb.as_str()
+    );
     let confirm = text(&entry(safe, "confirm").value);
     assert_eq!(confirm, "output == off");
     assert_eq!(
-        supply.safe.confirm.range,
+        fixed_safe(&supply).confirm.range,
         ByteRange {
             start: 0,
             end: confirm.len()
         }
     );
-    match &supply.safe.confirm.left {
+    match &fixed_safe(&supply).confirm.left {
         Operand::Bare(operand) => {
             assert_eq!(operand.value, name("output"));
             assert_eq!(covered(confirm, operand.range), "output");
         }
         other => panic!("the confirm operand is {other:?}"),
     }
-    match &supply.safe.confirm.test {
+    match &fixed_safe(&supply).confirm.test {
         ConditionTest::Compare { op, value } => {
             assert_eq!(op.value, CompareOp::Eq);
             assert_eq!(covered(confirm, op.range), "==");
@@ -142,7 +148,7 @@ fn the_verbs_are_the_model() {
         let written = table(entry(verbs, verb.name.as_str()));
         assert_eq!(
             EffectClass::parse(text(&entry(written, "effect").value)),
-            Some(verb.effect),
+            Some(fixed_effect(verb)),
             "{}",
             verb.name.as_str()
         );
@@ -273,7 +279,8 @@ fn literal(written: &str) -> Value {
 #[test]
 fn the_twin_is_the_model() {
     let tree = tree_supply_v1();
-    let twin = supply_v1().twin;
+    let supply = supply_v1();
+    let twin = twin_of(&supply);
     let written = table(entry(&tree.root, "twin"));
     assert_eq!(keys(written), ["state", "input", "verb", "reading"]);
 
@@ -386,5 +393,5 @@ fn the_model_keeps_the_invariants_of_a_decoded_type() {
             }
         }
     }
-    assert!(supply.verb(&supply.safe.verb).is_some());
+    assert!(supply.verb(&fixed_safe(&supply).verb).is_some());
 }

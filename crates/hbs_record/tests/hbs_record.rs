@@ -5,7 +5,8 @@
 //! reference records, of `variants.lines`, of the digest file and of the hashed texts, and the
 //! agreement of the hand-written forms of each scenario with each other: the typed events
 //! against the test files (steps), against the digests other units own, and against the
-//! result fixtures; and the builders of the stage-2 contracts.
+//! result fixtures; the builders of the stage-2 contracts; and the stage stub of the fold for
+//! the lines of contract 29c.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -23,6 +24,8 @@ mod exit;
 mod files;
 #[cfg(feature = "fixtures")]
 mod fold;
+#[cfg(feature = "fixtures")]
+mod later_forms;
 #[cfg(feature = "fixtures")]
 mod properties;
 #[cfg(feature = "fixtures")]

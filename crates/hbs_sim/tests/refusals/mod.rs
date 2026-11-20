@@ -18,7 +18,7 @@ use hbs_script::{CompareOp, Condition};
 use hbs_sim::{SimError, SimRole, World};
 
 use crate::support::{
-    P, advance, assert_current, build_with, call, output, quantity, read, verb, word,
+    P, advance, assert_current, build_with, call, output, quantity, read, twin_mut, verb, word,
 };
 
 fn unknown_name(role: &str, name_text: &str) -> SimError {
@@ -297,7 +297,7 @@ fn row_17_a_draw_on_a_missing_role_is_refused() {
 /// the model.
 #[test]
 fn row_18_a_twin_variable_that_is_no_quantity_or_word_is_refused_first() {
-    let supply = supply_with(|supply| supply.twin.state[2].initial = Value::Int(0));
+    let supply = supply_with(|supply| twin_mut(supply).state[2].initial = Value::Int(0));
     assert_eq!(
         build_with(&supply, Some(&sim_board_a())),
         Err(mismatch("main", "output"))
@@ -308,7 +308,7 @@ fn row_18_a_twin_variable_that_is_no_quantity_or_word_is_refused_first() {
 #[test]
 fn row_19_a_verb_that_sets_a_word_variable_to_a_quantity_is_refused() {
     let supply = supply_with(|supply| {
-        supply.twin.verbs[1].set = vec![(
+        twin_mut(supply).verbs[1].set = vec![(
             name("output"),
             TwinExpr::Literal(Value::Quantity(volts(12, 0))),
         )];
@@ -323,7 +323,7 @@ fn row_19_a_verb_that_sets_a_word_variable_to_a_quantity_is_refused() {
 #[test]
 fn row_20_a_verb_that_sets_a_variable_from_an_argument_of_another_dimension_is_refused() {
     let supply = supply_with(|supply| {
-        supply.twin.verbs[0].set = vec![
+        twin_mut(supply).verbs[0].set = vec![
             (name("voltage"), TwinExpr::Param(name("limit"))),
             (name("limit"), TwinExpr::Param(name("limit"))),
         ];
@@ -338,7 +338,8 @@ fn row_20_a_verb_that_sets_a_variable_from_an_argument_of_another_dimension_is_r
 #[test]
 fn row_21_a_reading_whose_field_gets_a_word_variable_is_refused() {
     let supply = supply_with(|supply| {
-        supply.twin.readings[0].values = vec![(name("voltage"), TwinExpr::Var(name("output")))];
+        twin_mut(supply).readings[0].values =
+            vec![(name("voltage"), TwinExpr::Var(name("output")))];
     });
     assert_eq!(
         build_with(&supply, Some(&sim_board_a())),

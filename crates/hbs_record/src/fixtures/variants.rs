@@ -74,6 +74,8 @@ fn header() -> EventBody {
             driver: None,
         }],
         flags: Vec::new(),
+        packs: Vec::new(),
+        units: Vec::new(),
     })
 }
 

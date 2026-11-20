@@ -5,8 +5,8 @@
 //! and the diagnostics and below-minimum notes are the ones the timelines of plan 1.3 name.
 
 use hbs_bench::{DutProfile, LimitLookup};
-use hbs_catalog::DeviceType;
 use hbs_catalog::fixtures::supply_v1;
+use hbs_catalog::{DeviceType, EffectDecl, SafeDecl};
 use hbs_plan::{
     Invoke, Observation, ObserveMode, Plan, PlanKind, PlanNode, PlanNodeKind, PlanTestExpr,
     SourceMap,
@@ -230,10 +230,13 @@ fn every_part_of_every_plan_sits_at_its_line_of_the_script() {
 #[test]
 fn every_role_is_a_uses_line_bound_to_supply_v1_with_its_safe_state() {
     let supply = supply_v1();
+    let SafeDecl::Fixed(safe) = &supply.safe else {
+        panic!("supply@1 has one fixed safe state");
+    };
     let off = supply
-        .verb(&supply.safe.verb)
+        .verb(&safe.verb)
         .unwrap_or_else(|| panic!("supply@1 has its safe verb"));
-    let Operand::Bare(confirmed) = &supply.safe.confirm.left else {
+    let Operand::Bare(confirmed) = &safe.confirm.left else {
         panic!("the safe confirmation of supply@1 names a reading");
     };
     for scenario in scenarios() {
@@ -253,13 +256,13 @@ fn every_role_is_a_uses_line_bound_to_supply_v1_with_its_safe_state() {
         assert_eq!(roles, uses, "{}", scenario.id);
         for role in plan.roles() {
             assert_eq!(role.type_id, supply.id);
-            assert_eq!(role.safe.verb, supply.safe.verb);
-            assert_eq!(role.safe.effect, off.effect);
+            assert_eq!(role.safe.verb, safe.verb);
+            assert_eq!(EffectDecl::Always(role.safe.effect), off.effect);
             let confirm = with_test(
                 &supply,
                 role.role.clone(),
                 confirmed.value.clone(),
-                &supply.safe.confirm,
+                &safe.confirm,
             );
             assert_eq!(role.safe.confirm, confirm, "{}", scenario.id);
         }

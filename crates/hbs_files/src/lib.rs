@@ -1,21 +1,52 @@
-//! TOML codec with byte ranges, input files and the input digests (contract 16).
+//! TOML codec with byte ranges, input files and the input digests (contract 16), and the
+//! file work of the full TOML schemas (contract 23): excerpts, profile chains, the project
+//! root, pack discovery, pack digests, range patches, image segments, imports and file kinds;
+//! and the loader of the registry parts with the registry content digest and the stage-2 lines
+//! of the run input digest (contract 26).
 //!
 //! The description document is `docs/interfaces/hbs_files.md`. The crate reads a TOML
 //! document into a ranged tree, reads the input files of a run as exact bytes with their
-//! digest, applies the two path rules (a path relative to the file it is written in, the name
-//! a DUT profile file gives) and computes the digests. It writes no file and reads no
-//! environment variable or setting.
+//! digest, applies the path rules (a path relative to the file it is written in, the name a
+//! DUT profile file gives, the project folder of a file) and computes the digests. It writes no
+//! file and reads no environment variable or setting. The functions of contract 23 that a
+//! wave package fills answer their stage stub until then (`NotInThisStage`).
 //!
 //! This is the only crate that computes a digest (`docs/architecture/quality-rules.md` RS-8).
 //! The pure crates receive `Digest` values and trees.
 
+mod chain;
 mod codec;
 mod digests;
+mod discover;
+mod excerpt;
+mod image;
+mod import;
 mod input;
+mod kind;
+mod load;
+mod patch;
+mod project;
 
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
 
+pub use chain::{ChainError, PROFILE_CHAIN_MAX, ProfileChain, read_profile_chain};
 pub use codec::{TomlError, parse_toml};
-pub use digests::{digest, registry_digest, run_input_digest};
+pub use digests::{
+    RunInputs, digest, pack_digest, registry_content_digest, registry_digest, run_input_digest,
+    run_inputs_digest,
+};
+pub use discover::{
+    Discovery, DiscoveryProblem, FoundPack, MANIFEST_BYTES_MAX, PLACE_PACKS_MAX, PackPlaces,
+    discover_packs,
+};
+pub use excerpt::{EXCERPT_WIDTH, Excerpt, excerpt};
+pub use image::{IMAGE_BYTES_MAX, ImageError, ImageFormat, ImageSegments, image_segments};
+pub use import::{ImportRead, read_import};
 pub use input::{InputError, InputFile, profile_name_of, read_input, resolve_sibling};
+pub use kind::{FileKind, kind_of};
+pub use load::load_registry;
+pub use patch::{
+    PatchError, TomlScalar, patch_append_table, patch_insert_key, patch_remove_key, patch_set_value,
+};
+pub use project::{PROJECT_FILE, find_project, project_pack_place};

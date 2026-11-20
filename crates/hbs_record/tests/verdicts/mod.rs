@@ -44,6 +44,8 @@ fn exit_of(test: TestResult) -> ExitCode {
             channel: "1".to_owned(),
             state: EndState::Confirmed,
         }],
+        files: Vec::new(),
+        attachments: Vec::new(),
     })
 }
 
@@ -497,6 +499,8 @@ fn the_run_parts_are_copied_from_the_lines() {
             source: Source::Simulated,
             tests: Vec::new(),
             end_states: Vec::new(),
+            files: Vec::new(),
+            attachments: Vec::new(),
         })
     );
     // The source is the header's target.
