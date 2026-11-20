@@ -125,3 +125,19 @@ S2-G2 (`17988ca`) is accepted. The report was saved by the lead from the agent's
 - **Cases not written in part 1:** the two reload branches (S2-G3 has since given `Documents::reload` its body) and the composition cases (a composition started over a multi-line selection, `reveal` during composition) go to S2-G9 (`tests/part2/`). Row c2 adds the composition helpers (`mark`, `commit`) to `tests/support/` in the form of the kit's harness, and corrects the head comment of `tests/hbs_view_source.rs`. A widget `RenderFailed` and the two `Reset` branches that an in-order service cannot produce stay untested, as the document says (8).
 - **Readings of 3.4** that reach the screen (a find request of another generation gets no answer; a replace-all already stale when received is a `Rejected(Stale)` notice) go to S2-D2 with the `ux.md` 4.4 differences.
 - **`source_options()` panics if the kit refuses its three constant options** (as `hbs_shell`'s `extent` and its tab check do). Accepted for constant inputs only: a surface test pins that the kit accepts them, so the panic cannot be reached by any input; it is not a pattern for values that come from outside.
+
+## 16. S2-G4 intake (2026-11-21)
+
+S2-G4 (`55fcfb9`) is accepted. The first agent ended before its gate finished and left the work uncommitted; a second agent finished it in the same worktree. The report was saved by the lead from the second agent's final message.
+
+- The readings of `hbs_shell.md` 48.19 "S2-G4의 읽기" 1 to 6 are accepted, among them: a list that becomes `pending` again replaces the picker (the kit's picker returns to `찾는 중` only on a new query), not while the query field composes; the two last rows `shell.finder.more` and `shell.finder.incomplete` are never reported to the registrant; the pending close is a shell field confirmed in one place only.
+- The corrections of 46.8 (two rows: "fewer or no active item (48.13)") and 46.13 (the stage-1 limit now fixed by S2-G4) are accepted: they keep the document true after 48.13.
+- `PALETTE_WIDTH_REM` renamed `PICKER_BOX_WIDTH_REM` (same 32 rem) is accepted.
+- Untested: the picker not replaced while the query composes, and `ShellNotice::RenderFailed` from the finder (and from the palette). Stated limits for stage 2; the stage-wide review may ask for them.
+
+## 17. S2-G1b intake (2026-11-21)
+
+S2-G1b (`56707c6`) is accepted: a committed composition asks for completions like typed text (28.6), the stage-1 IME test widened as its brief allowed, and `hbs_ui.md` 28 brought up to date (28.16 removed, number left free). The report was saved by the lead from the agent's final message.
+
+- **A composition committed by focus loss or a focus move** also emits `CompletionRequested { typed: true }`; an owner that answers it would put a menu on an unfocused editor. Decision for stage 2: **(c)**, the owner answers a completion request only while the editor has focus; S2-G9 (the source view) does so and tests it. A kit-level guard (a menu shown only while the editor has focus) is a candidate for the stage-wide review.
+- `hbs_view_source.md` line 132 (the kit's stage stubs "before S2-G1 merges") goes to S2-CGc2 with its other `hbs_view_source.md` lines. The syllable-by-syllable menu of a real Hangul IME goes to the owner screen checklist 1 (S2-D2).
