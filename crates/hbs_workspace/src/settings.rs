@@ -1,15 +1,22 @@
 //! The app settings: the eight of `quality-rules.md` 2, read from one TOML file (contract 27
 //! row a; S2-CG plan 4.2 "settings", 4.3 items 29 to 33, OD-16). Writing them is row a2.
 //!
-//! The value types, the tables and `Settings::new` are real. Reading the file is a skeleton
-//! until package S2-G3: `reload` changes nothing, so a service whose folders are known stays
-//! `SettingsFile::NotRead`.
+//! The service reads the file on the background executor when it is made and on `reload`
+//! (`hbs_workspace.md` 27.7), with the stage-1 TOML tree of `hbs_files`, and asks the disk once
+//! per read about each path a path setting holds.
 
+use std::fs::{self, File};
+use std::io::{self, ErrorKind, Read};
+use std::path::{Path, PathBuf};
+use std::str::Utf8Error;
 use std::sync::Arc;
 
-use gpui::{Context, EventEmitter};
+use gpui::{AppContext, Context, EventEmitter};
+use hbs_files::{TomlError, parse_toml};
+use hbs_schema::{TreeKind, TreeValue};
 use hbs_text::ByteRange;
 
+use crate::disk::io_failure;
 use crate::{AppFolders, FolderError, IoFailure};
 
 /// The name of the settings file in the roaming folder (OD-16).
@@ -281,19 +288,26 @@ pub enum SettingsEvent {
 
 /// The settings of the app, as a gpui entity. It never polls (PF-4) and never calls `notify`.
 pub struct Settings {
-    /// Package S2-G3 reads `SETTINGS_FILE` in the roaming folder.
-    _folders: Result<AppFolders, FolderError>,
+    /// The settings file in the roaming folder, or why the folders are not known.
+    file: Result<PathBuf, FolderError>,
     snapshot: Arc<SettingsSnapshot>,
+    /// A read of the file runs.
+    reading: bool,
+    /// `reload` was called while a read ran: one more read follows it (the calls merge).
+    again: bool,
+    /// The number of the newest read; the path answers of an older read are not placed.
+    read: u64,
 }
 
 impl EventEmitter<SettingsEvent> for Settings {}
 
 impl Settings {
-    /// A service over `folders`. With folders, the snapshot is "not read yet" until the first
-    /// read ends: every value `Unknown`, path keys `NotChecked`. Without folders the file can
-    /// never be read: `SettingsFile::NoFolder`, every value `Unknown`, path keys
-    /// `Unavailable(SettingError)`.
-    pub fn new(folders: Result<AppFolders, FolderError>, _cx: &mut Context<Self>) -> Self {
+    /// A service over `folders`. With folders, the first read of the file starts at once and
+    /// the snapshot is "not read yet" until it ends: every value `Unknown`, path keys
+    /// `NotChecked`. Without folders the file can never be read: `SettingsFile::NoFolder`,
+    /// every value `Unknown`, path keys `Unavailable(SettingError)`, and nothing is read or
+    /// emitted.
+    pub fn new(folders: Result<AppFolders, FolderError>, cx: &mut Context<Self>) -> Self {
         let (file, path_use) = match &folders {
             Ok(_) => (SettingsFile::NotRead, PathUse::NotChecked),
             Err(error) => (
@@ -308,8 +322,8 @@ impl Settings {
                 PathUse::NotAPathKey
             }
         });
-        Settings {
-            _folders: folders,
+        let mut settings = Settings {
+            file: folders.map(|folders| folders.roaming.join(SETTINGS_FILE)),
             snapshot: Arc::new(SettingsSnapshot {
                 file,
                 changed_on_disk: false,
@@ -318,7 +332,12 @@ impl Settings {
                 paths,
                 unknown: Arc::from([]),
             }),
-        }
+            reading: false,
+            again: false,
+            read: 0,
+        };
+        settings.start_read(cx);
+        settings
     }
 
     /// The current snapshot; the same `Arc` until it changes.
@@ -326,8 +345,271 @@ impl Settings {
         Arc::clone(&self.snapshot)
     }
 
-    /// Reads the settings file again on the background executor.
-    ///
-    /// Skeleton: changes nothing and emits nothing (package S2-G3).
-    pub fn reload(&mut self, _cx: &mut Context<Self>) {}
+    /// Reads the settings file again on the background executor (27.7 item 2). The end of the
+    /// read emits `Changed`; a call while a read runs makes one more read after it. Without
+    /// folders nothing is read.
+    pub fn reload(&mut self, cx: &mut Context<Self>) {
+        if self.reading {
+            self.again = true;
+        } else {
+            self.start_read(cx);
+        }
+    }
+
+    fn start_read(&mut self, cx: &mut Context<Self>) {
+        let Ok(path) = &self.file else {
+            return;
+        };
+        self.reading = true;
+        self.read += 1;
+        let number = self.read;
+        let reading = cx.background_spawn({
+            let path = path.clone();
+            async move { read_settings(&path) }
+        });
+        // `update` answers `None` when the service was released before the read ended.
+        cx.spawn(async move |this, cx| -> Option<()> {
+            let read = reading.await;
+            this.update(cx, |settings, cx| settings.finish_read(number, read, cx))
+                .ok()
+        })
+        .detach();
+    }
+
+    /// Places a read and asks about the paths it set, unless another read follows.
+    fn finish_read(&mut self, number: u64, read: FileRead, cx: &mut Context<Self>) {
+        self.reading = false;
+        let mut questions = Vec::new();
+        let paths = SETTING_KEYS.map(|(key, _, _)| {
+            if !key.is_path() {
+                return PathUse::NotAPathKey;
+            }
+            match &read.values[key.index()] {
+                SettingState::Set(SettingValue::Path(path)) => {
+                    questions.push((key, Arc::clone(path)));
+                    PathUse::NotChecked
+                }
+                SettingState::Unset => PathUse::Unavailable(PathReason::Empty),
+                // An invalid value, or a file that could not be used.
+                _ => PathUse::Unavailable(PathReason::SettingError),
+            }
+        });
+        self.snapshot = Arc::new(SettingsSnapshot {
+            file: read.file,
+            changed_on_disk: false,
+            values: read.values,
+            stored: SETTING_KEYS.map(|_| Stored::Yes),
+            paths,
+            unknown: read.unknown,
+        });
+        cx.emit(SettingsEvent::Changed(Arc::clone(&self.snapshot)));
+        if std::mem::take(&mut self.again) {
+            self.start_read(cx);
+        } else if !questions.is_empty() {
+            self.ask_paths(number, questions, cx);
+        }
+    }
+
+    /// Asks the disk once about each path that read `number` set (27.7 item 9): one
+    /// `std::fs::metadata` each, on the background executor, no polling, nothing started.
+    fn ask_paths(
+        &mut self,
+        number: u64,
+        questions: Vec<(SettingKey, Arc<str>)>,
+        cx: &mut Context<Self>,
+    ) {
+        let asking = cx.background_spawn(async move {
+            questions
+                .into_iter()
+                .map(|(key, path)| (key, path_use(Path::new(&*path))))
+                .collect::<Vec<_>>()
+        });
+        cx.spawn(async move |this, cx| -> Option<()> {
+            let answers = asking.await;
+            this.update(cx, |settings, cx| {
+                settings.finish_paths(number, answers, cx)
+            })
+            .ok()
+        })
+        .detach();
+    }
+
+    /// Places the path answers of read `number`, unless a newer read started (G-10).
+    fn finish_paths(
+        &mut self,
+        number: u64,
+        answers: Vec<(SettingKey, PathUse)>,
+        cx: &mut Context<Self>,
+    ) {
+        if number != self.read {
+            return;
+        }
+        let mut paths = self.snapshot.paths.clone();
+        for (key, answer) in answers {
+            paths[key.index()] = answer;
+        }
+        self.snapshot = Arc::new(SettingsSnapshot {
+            paths,
+            ..(*self.snapshot).clone()
+        });
+        cx.emit(SettingsEvent::Changed(Arc::clone(&self.snapshot)));
+    }
+}
+
+/// What one read of the settings file found.
+struct FileRead {
+    file: SettingsFile,
+    values: [SettingState; 8],
+    unknown: Arc<[UnknownSetting]>,
+}
+
+impl FileRead {
+    /// A file that cannot be used (27.7 item 5): what the user wrote is not known.
+    fn unusable(file: SettingsFile) -> FileRead {
+        FileRead {
+            file,
+            values: SETTING_KEYS.map(|_| SettingState::Unknown),
+            unknown: Arc::from([]),
+        }
+    }
+}
+
+/// Reads and decodes the settings file at `path` (27.7 item 4). The size is checked before a
+/// byte is read, and the read takes at most one byte more than the limit.
+fn read_settings(path: &Path) -> FileRead {
+    let unreadable =
+        |error: &io::Error| FileRead::unusable(SettingsFile::Unreadable(io_failure(error)));
+    let mut file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            return FileRead {
+                file: SettingsFile::Missing,
+                values: SETTING_KEYS.map(|_| SettingState::Unset),
+                unknown: Arc::from([]),
+            };
+        }
+        Err(error) => return unreadable(&error),
+    };
+    let limit = SETTINGS_MAX_BYTES as u64;
+    let too_large = |size| FileRead::unusable(SettingsFile::TooLarge { size, limit });
+    let size = match file.metadata() {
+        Ok(metadata) => metadata.len(),
+        Err(error) => return unreadable(&error),
+    };
+    if size > limit {
+        return too_large(size);
+    }
+    let mut bytes = Vec::new();
+    if let Err(error) = (&mut file).take(limit + 1).read_to_end(&mut bytes) {
+        return unreadable(&error);
+    }
+    let read = bytes.len() as u64;
+    if read > limit {
+        // The file grew while it was read; its size now is at least what was read.
+        return match file.metadata() {
+            Ok(metadata) => too_large(metadata.len().max(read)),
+            Err(error) => unreadable(&error),
+        };
+    }
+    decode(&bytes)
+}
+
+/// The values of a settings text (27.7 items 4, 7, 8): broken when it is not UTF-8 or the
+/// stage-1 TOML parser refuses it, else each root key of `SETTING_KEYS` decoded and the other
+/// root keys kept in file order.
+fn decode(bytes: &[u8]) -> FileRead {
+    let text = match std::str::from_utf8(bytes) {
+        Ok(text) => text,
+        Err(error) => return FileRead::unusable(SettingsFile::Broken(not_utf8(bytes, &error))),
+    };
+    let tree = match parse_toml(text.as_bytes()) {
+        Ok(tree) => tree,
+        Err(TomlError::Syntax { range, detail }) => {
+            return FileRead::unusable(SettingsFile::Broken(BrokenFile::new(range, detail)));
+        }
+        // `parse_toml` answers this only for bytes that are not UTF-8 (`hbs_files.md` 3.1).
+        Err(TomlError::InvalidUtf8 { valid_up_to }) => {
+            unreachable!("parse_toml refused UTF-8 text as not UTF-8 at {valid_up_to}")
+        }
+    };
+    let mut values = SETTING_KEYS.map(|_| SettingState::Unset);
+    let mut unknown = Vec::new();
+    for entry in &tree.root.entries {
+        match SETTING_KEYS
+            .iter()
+            .find(|(_, file_key, _)| *file_key == entry.key)
+        {
+            Some((key, _, _)) => values[key.index()] = decode_value(*key, &entry.value, text),
+            None => unknown.push(UnknownSetting {
+                key: Arc::from(entry.key.as_str()),
+                raw: raw(text, entry.value.range),
+            }),
+        }
+    }
+    FileRead {
+        file: SettingsFile::Read,
+        values,
+        unknown: unknown.into(),
+    }
+}
+
+/// The table of 27.7 item 7 for one key's value.
+fn decode_value(key: SettingKey, value: &TreeValue, text: &str) -> SettingState {
+    let invalid = |fault| SettingState::Invalid {
+        raw: raw(text, value.range),
+        fault,
+    };
+    match (key, &value.kind) {
+        (SettingKey::ThemeMode, TreeKind::Text(word)) => match THEME_MODE_WORDS
+            .iter()
+            .find(|(_, listed)| *listed == word.as_str())
+        {
+            Some((mode, _)) => SettingState::Set(SettingValue::Mode(*mode)),
+            None => invalid(SettingFault::UnknownWord),
+        },
+        (SettingKey::UiFontSize | SettingKey::ContentFontSize, TreeKind::Integer(size)) => {
+            match u32::try_from(*size) {
+                Ok(px) if (FONT_PX_MIN..=FONT_PX_MAX).contains(&px) => {
+                    SettingState::Set(SettingValue::Px(px))
+                }
+                _ => invalid(SettingFault::OutOfRange {
+                    min: FONT_PX_MIN,
+                    max: FONT_PX_MAX,
+                }),
+            }
+        }
+        (key, TreeKind::Text(path)) if key.is_path() => {
+            if Path::new(path).is_absolute() {
+                SettingState::Set(SettingValue::Path(Arc::from(path.as_str())))
+            } else {
+                invalid(SettingFault::NotAbsolutePath)
+            }
+        }
+        _ => invalid(SettingFault::WrongType),
+    }
+}
+
+/// The value as written: the bytes of the range the tree gave (quotes included).
+fn raw(text: &str, range: ByteRange) -> Arc<str> {
+    Arc::from(&text[range.start..range.end])
+}
+
+/// A settings file that is not UTF-8: the bytes from the first one that is not, and the text
+/// of the UTF-8 decoder (`std::str::Utf8Error`), shown as it is.
+fn not_utf8(bytes: &[u8], error: &Utf8Error) -> BrokenFile {
+    let start = error.valid_up_to();
+    let end = error.error_len().map_or(bytes.len(), |len| start + len);
+    BrokenFile::new(Some(ByteRange { start, end }), error.to_string())
+}
+
+/// The one question about a path setting's value (27.7 item 9).
+fn path_use(path: &Path) -> PathUse {
+    match fs::metadata(path) {
+        Ok(metadata) if metadata.is_file() => PathUse::Usable,
+        Ok(_) => PathUse::Unavailable(PathReason::NotAFile),
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            PathUse::Unavailable(PathReason::Missing)
+        }
+        Err(error) => PathUse::Unavailable(PathReason::Io(io_failure(&error))),
+    }
 }

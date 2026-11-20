@@ -87,8 +87,6 @@ pub enum SaveError {
         failure: IoFailure,
         leftover: Option<Leftover>,
     },
-    /// `save_with` is not built in this stage of the skeleton.
-    NotInThisStage,
 }
 
 /// A temporary file that a failed save left behind, and why removing it failed (ER-7; ER-4:
@@ -107,8 +105,6 @@ pub struct Leftover {
 pub enum CreateError {
     /// The path is not absolute.
     NotAbsolute,
-    /// `create` is not built in this stage of the skeleton.
-    NotInThisStage,
 }
 
 /// Why a create request ended without a document. What needs the disk is checked on the
@@ -135,8 +131,6 @@ pub enum ReloadError {
     UnknownDocument,
     /// A save of this document is running.
     Saving,
-    /// `reload` is not built in this stage of the skeleton.
-    NotInThisStage,
 }
 
 /// Why a document was not closed.

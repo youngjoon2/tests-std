@@ -17,6 +17,7 @@ mod folders;
 mod ids;
 mod navigator;
 mod project;
+mod scan;
 mod settings;
 mod snapshot;
 mod span;

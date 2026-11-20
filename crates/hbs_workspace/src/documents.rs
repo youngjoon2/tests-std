@@ -6,12 +6,12 @@ use std::sync::Arc;
 use gpui::{AppContext, Context, EventEmitter};
 use hbs_text::{EditError, EditOutcome, Patch, Revision, TextBuffer, TextDocument};
 
-use crate::disk::{self, SaveJob};
+use crate::disk::{self, Baseline, SaveJob};
 use crate::span::{edit_span, smallest_span};
 use crate::{
-    ChangeCause, ChangeSpan, CloseError, CreateError, CreateRequest, DocumentChange, DocumentEvent,
-    DocumentId, DocumentSnapshot, EditFailure, EditMerge, OpenError, OpenRequest, ReloadError,
-    SaveError, SaveMode,
+    ChangeCause, ChangeSpan, CloseError, CreateError, CreateFailure, CreateRequest, DiskVersion,
+    DocumentChange, DocumentEvent, DocumentId, DocumentSnapshot, EditFailure, EditMerge, OpenError,
+    OpenRequest, ReloadError, SaveError, SaveMode,
 };
 
 /// The largest file `Documents::open` opens, in bytes (GD-15, ER-6). One edit costs time in
@@ -25,12 +25,14 @@ const FIRST_DOCUMENT: u64 = 2;
 
 /// The open documents of one workspace, as a gpui entity (RS-1).
 pub struct Documents {
-    /// The open documents, in the order of their first `Opened` event.
+    /// The open documents, in the order of their first `Opened` or `Created` event.
     entries: Vec<Entry>,
     /// The raw value of the next document id; ids are never reused.
     next_document: u64,
     /// The raw value of the next open request number; numbers are never reused.
     next_request: u64,
+    /// The raw value of the next create request number; numbers are never reused.
+    next_create: u64,
     /// The number in the name of the next temporary file a save makes.
     next_save: u64,
 }
@@ -41,14 +43,22 @@ struct Entry {
     snapshot: Arc<DocumentSnapshot>,
     buffer: TextBuffer,
     /// The canonical path of the file: what one-document-per-file compares, and where a save
-    /// writes.
+    /// writes and a reload reads. For a created document whose file does not exist yet, the
+    /// canonical folder with the file name.
     file: PathBuf,
     /// The text whose bytes the service last read from or wrote to the file. `dirty` compares
-    /// with it, and a save compares the file with it.
-    known: Arc<TextDocument>,
-    /// The newest history step is an edit of this document and no undo, redo or save start
-    /// came after it, so `EditMerge::WithPrevious` joins it (GD-11).
+    /// with it, and a save compares the file with it. `None` for a created document before its
+    /// first save: no byte of that file was read or written (`hbs_workspace.md` 27.3 item 1).
+    known: Option<Arc<TextDocument>>,
+    /// The newest history step is an edit of this document and no undo, redo, reload or save
+    /// start came after it, so `EditMerge::WithPrevious` joins it (GD-11).
     joinable: bool,
+    /// How many saves of this document wrote the file. A reload whose read may have come
+    /// before one of them reads again (see `Documents::finish_reload`).
+    writes: u64,
+    /// Reloads whose read ended while a save of this document ran; they read again when that
+    /// save has ended.
+    reloads_waiting: usize,
 }
 
 /// The direction of a history step.
@@ -67,6 +77,7 @@ impl Documents {
             entries: Vec::new(),
             next_document: FIRST_DOCUMENT,
             next_request: 1,
+            next_create: 1,
             next_save: 1,
         }
     }
@@ -196,8 +207,22 @@ impl Documents {
 
     /// Starts writing the current bytes to the file on the background executor and returns
     /// the revision being written. Exactly one `DocumentEvent::Saved` or
-    /// `DocumentEvent::SaveFailed` follows on the foreground.
+    /// `DocumentEvent::SaveFailed` follows on the foreground. It is `save_with` with
+    /// `SaveMode::IfUnchanged`.
     pub fn save(&mut self, id: DocumentId, cx: &mut Context<Self>) -> Result<Revision, SaveError> {
+        self.save_with(id, SaveMode::IfUnchanged, cx)
+    }
+
+    /// Starts a save as `save` does, with `mode` saying which file on disk it may replace
+    /// (contract 27; `hbs_workspace.md` 27.3 item 2, OD-13): `IfUnchanged` only the bytes this
+    /// service last read or wrote (or no file), `Overwrite { seen }` only the version `seen`.
+    /// Any other file is `ChangedOnDisk` with the version found, and nothing is written.
+    pub fn save_with(
+        &mut self,
+        id: DocumentId,
+        mode: SaveMode,
+        cx: &mut Context<Self>,
+    ) -> Result<Revision, SaveError> {
         let index = self.index(id).ok_or(SaveError::UnknownDocument)?;
         if self.entries[index].snapshot.saving.is_some() {
             return Err(SaveError::InProgress);
@@ -211,7 +236,10 @@ impl Documents {
         let entry = &mut self.entries[index];
         let revision = entry.snapshot.revision;
         let text = Arc::clone(&entry.snapshot.text);
-        let known = Arc::clone(&entry.known);
+        let baseline = match mode {
+            SaveMode::IfUnchanged => Owned::Known(entry.known.clone()),
+            SaveMode::Overwrite { seen } => Owned::Seen(seen),
+        };
         let target = entry.file.clone();
         let temporary = target.with_file_name(temporary_name);
         entry.joinable = false;
@@ -225,7 +253,7 @@ impl Documents {
             async move {
                 disk::save_document(&SaveJob {
                     bytes: text.as_bytes(),
-                    known: known.as_bytes(),
+                    baseline: baseline.borrow(),
                     target: &target,
                     temporary: &temporary,
                 })
@@ -244,42 +272,52 @@ impl Documents {
         Ok(revision)
     }
 
-    /// Asks for a new document of empty text bound to `path` (contract 27; S2-CG plan 4.3 item
-    /// 1, OD-12). Refused at once only when the path is not absolute; what needs the disk is
-    /// checked on the background executor and answered by exactly one
-    /// `DocumentEvent::Created` or `DocumentEvent::CreateFailed` with the returned number.
-    /// Nothing is written.
-    ///
-    /// Skeleton: answers `CreateError::NotInThisStage` and changes nothing (package S2-G3).
+    /// Asks for a new document of empty text bound to `path` (contract 27; `hbs_workspace.md`
+    /// 27.3 item 1, OD-12). Refused at once only when the path is not absolute. What needs the
+    /// disk (the parent folder, nothing at the path, the canonical path) is checked on the
+    /// background executor; then exactly one `DocumentEvent::Created` or
+    /// `DocumentEvent::CreateFailed` with the returned number follows on the foreground. A
+    /// document of the same file that is open by then answers `CreateFailure::AlreadyOpen`.
+    /// Nothing is written: the document is dirty until its first save.
     pub fn create(
         &mut self,
-        _path: &Path,
-        _cx: &mut Context<Self>,
+        path: &Path,
+        cx: &mut Context<Self>,
     ) -> Result<CreateRequest, CreateError> {
-        Err(CreateError::NotInThisStage)
+        if !path.is_absolute() {
+            return Err(CreateError::NotAbsolute);
+        }
+        let request = CreateRequest::from_raw(self.next_create);
+        self.next_create += 1;
+        let given: Arc<Path> = Arc::from(path);
+        let checking = cx.background_spawn({
+            let path = given.to_path_buf();
+            async move { disk::check_create(&path) }
+        });
+        // `update` answers `None` when the service was released before the check ended.
+        cx.spawn(async move |this, cx| -> Option<()> {
+            let checked = checking.await;
+            this.update(cx, |documents, cx| {
+                documents.finish_create(request, given, checked, cx);
+            })
+            .ok()
+        })
+        .detach();
+        Ok(request)
     }
 
-    /// Starts a save as `save` does, with `mode` saying which file on disk it may replace
-    /// (contract 27; S2-CG plan 4.3 item 2, OD-13).
-    ///
-    /// Skeleton: answers `SaveError::NotInThisStage` and changes nothing (package S2-G3).
-    pub fn save_with(
-        &mut self,
-        _id: DocumentId,
-        _mode: SaveMode,
-        _cx: &mut Context<Self>,
-    ) -> Result<Revision, SaveError> {
-        Err(SaveError::NotInThisStage)
-    }
-
-    /// Reads the file again on the background executor and makes the buffer those bytes as
-    /// one history step with cause `ChangeCause::Reload` (contract 27; S2-CG plan 4.3 item 3,
-    /// OD-13). Exactly one `DocumentEvent::Reloaded` or `DocumentEvent::ReloadFailed` ends the
-    /// request; a failure changes nothing.
-    ///
-    /// Skeleton: answers `ReloadError::NotInThisStage` and changes nothing (package S2-G3).
-    pub fn reload(&mut self, _id: DocumentId, _cx: &mut Context<Self>) -> Result<(), ReloadError> {
-        Err(ReloadError::NotInThisStage)
+    /// Reads the file again on the background executor under the rules of `open` (size first,
+    /// then UTF-8) and makes the buffer those bytes as one history step with cause
+    /// `ChangeCause::Reload` (contract 27; `hbs_workspace.md` 27.3 item 4, OD-13). Exactly one
+    /// `DocumentEvent::Reloaded` or `DocumentEvent::ReloadFailed` ends the request; a failure
+    /// changes nothing. Refused while a save of the document runs.
+    pub fn reload(&mut self, id: DocumentId, cx: &mut Context<Self>) -> Result<(), ReloadError> {
+        let index = self.index(id).ok_or(ReloadError::UnknownDocument)?;
+        if self.entries[index].snapshot.saving.is_some() {
+            return Err(ReloadError::Saving);
+        }
+        self.start_reload(index, cx);
+        Ok(())
     }
 
     /// The saves whose `Saved` or `SaveFailed` event has not been emitted yet, over all
@@ -358,6 +396,14 @@ impl Documents {
         });
     }
 
+    /// The open document of the canonical path `file`, if there is one.
+    fn open_at(&self, file: &Path) -> Option<DocumentId> {
+        self.entries
+            .iter()
+            .find(|entry| entry.file == file)
+            .map(|entry| entry.snapshot.id)
+    }
+
     /// Answers the request with the open document of the canonical path `file`, if there is
     /// one, and says whether it did.
     fn answer_if_open(
@@ -366,12 +412,7 @@ impl Documents {
         file: &Path,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(id) = self
-            .entries
-            .iter()
-            .find(|entry| entry.file == file)
-            .map(|entry| entry.snapshot.id)
-        else {
+        let Some(id) = self.open_at(file) else {
             return false;
         };
         cx.emit(DocumentEvent::Opened { request, id });
@@ -397,16 +438,57 @@ impl Documents {
                 return;
             }
         };
+        let id = self.add(path, file, document, true);
+        cx.emit(DocumentEvent::Opened { request, id });
+    }
+
+    fn finish_create(
+        &mut self,
+        request: CreateRequest,
+        path: Arc<Path>,
+        checked: Result<PathBuf, CreateFailure>,
+        cx: &mut Context<Self>,
+    ) {
+        // A document of the same file may have been opened or created while the disk was
+        // asked.
+        let checked = checked.and_then(|file| match self.open_at(&file) {
+            Some(id) => Err(CreateFailure::AlreadyOpen(id)),
+            None => Ok(file),
+        });
+        match checked {
+            Ok(file) => {
+                let id = self.add(path, file, empty_document(), false);
+                cx.emit(DocumentEvent::Created { request, id });
+            }
+            Err(failure) => cx.emit(DocumentEvent::CreateFailed {
+                request,
+                path,
+                failure,
+            }),
+        }
+    }
+
+    /// Adds an open document at the end of the list and returns its new id. `read` says
+    /// whether `document` holds bytes read from the file (an open) or no file was read (a
+    /// create: no known bytes, so the document is dirty).
+    fn add(
+        &mut self,
+        path: Arc<Path>,
+        file: PathBuf,
+        document: TextDocument,
+        read: bool,
+    ) -> DocumentId {
         let id = DocumentId::from_raw(self.next_document);
         self.next_document += 1;
         let buffer = TextBuffer::new(document);
         let text = buffer.snapshot();
+        let known = read.then(|| Arc::clone(&text));
         let snapshot = Arc::new(DocumentSnapshot {
             id,
             path,
-            text: Arc::clone(&text),
+            dirty: differs(&text, known.as_ref()),
+            text,
             revision: buffer.revision(),
-            dirty: false,
             can_undo: buffer.can_undo(),
             can_redo: buffer.can_redo(),
             last_change: None,
@@ -417,10 +499,12 @@ impl Documents {
             snapshot,
             buffer,
             file,
-            known: text,
+            known,
             joinable: false,
+            writes: 0,
+            reloads_waiting: 0,
         });
-        cx.emit(DocumentEvent::Opened { request, id });
+        id
     }
 
     fn finish_save(
@@ -438,17 +522,19 @@ impl Documents {
         let entry = &mut self.entries[index];
         let save_error = match &result {
             Ok(()) => {
-                entry.known = written;
+                entry.known = Some(written);
+                entry.writes += 1;
                 None
             }
             Err(error) => Some(error.clone()),
         };
         entry.snapshot = Arc::new(DocumentSnapshot {
-            dirty: differs(&entry.snapshot.text, &entry.known),
+            dirty: differs(&entry.snapshot.text, entry.known.as_ref()),
             saving: None,
             save_error,
             ..(*entry.snapshot).clone()
         });
+        let waiting = std::mem::take(&mut entry.reloads_waiting);
         cx.emit(match result {
             Ok(()) => DocumentEvent::Saved { id, revision },
             Err(error) => DocumentEvent::SaveFailed {
@@ -457,6 +543,111 @@ impl Documents {
                 error,
             },
         });
+        for _ in 0..waiting {
+            self.start_reload(index, cx);
+        }
+    }
+
+    /// Reads the file of the document at `index` on the background executor for a reload.
+    fn start_reload(&mut self, index: usize, cx: &mut Context<Self>) {
+        let entry = &self.entries[index];
+        let id = entry.snapshot.id;
+        let writes = entry.writes;
+        let reading = cx.background_spawn({
+            let file = entry.file.clone();
+            async move { disk::read_document(&file) }
+        });
+        // `update` answers `None` when the service was released before the read ended.
+        cx.spawn(async move |this, cx| -> Option<()> {
+            let read = reading.await;
+            this.update(cx, |documents, cx| {
+                documents.finish_reload(id, writes, read, cx);
+            })
+            .ok()
+        })
+        .detach();
+    }
+
+    /// Applies the read of a reload that started when the document had made `writes` writes.
+    ///
+    /// A read is applied only when it cannot be older than the file: no save of the document
+    /// runs and none wrote the file since the read started. Otherwise its bytes may be the
+    /// file before that write, so the reload reads again once no save runs (G-10: a late
+    /// result that may not match the current state is not applied). A document closed in the
+    /// meantime has no reload left to answer.
+    fn finish_reload(
+        &mut self,
+        id: DocumentId,
+        writes: u64,
+        read: Result<TextDocument, OpenError>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(index) = self.index(id) else {
+            return;
+        };
+        let entry = &mut self.entries[index];
+        if entry.snapshot.saving.is_some() {
+            entry.reloads_waiting += 1;
+            return;
+        }
+        if entry.writes != writes {
+            self.start_reload(index, cx);
+            return;
+        }
+        let document = match read {
+            Ok(document) => document,
+            Err(error) => {
+                cx.emit(DocumentEvent::ReloadFailed { id, error });
+                return;
+            }
+        };
+        let current = entry.buffer.snapshot();
+        if current.as_bytes() == document.as_bytes() {
+            // The text does not change: no history step and no `Changed`; only the bytes last
+            // read are these now.
+            entry.known = Some(current);
+            if entry.snapshot.dirty {
+                entry.snapshot = Arc::new(DocumentSnapshot {
+                    dirty: false,
+                    ..(*entry.snapshot).clone()
+                });
+            }
+            cx.emit(DocumentEvent::Reloaded { id });
+            return;
+        }
+        // One patch, the smallest replacement, so the lines outside it keep their ids.
+        let span = smallest_span(current.as_str(), document.as_str());
+        let patch = Patch {
+            range: span.old,
+            text: document.as_str()[span.new.start..span.new.end].to_owned(),
+        };
+        let before = entry.snapshot.revision;
+        match entry.buffer.apply(&[patch]) {
+            Ok(_) => {}
+            // The range lies on scalar boundaries of the current text, so the only refusal
+            // left is a buffer that has no revision or line id to give (2^64 of them).
+            Err(error) => panic!("the buffer refused the reload of {id:?}: {error:?}"),
+        }
+        entry.joinable = false;
+        entry.known = Some(entry.buffer.snapshot());
+        let snapshot = entry.record_change(before, ChangeCause::Reload, span);
+        cx.emit(DocumentEvent::Changed { id, snapshot });
+        cx.emit(DocumentEvent::Reloaded { id });
+    }
+}
+
+/// What a save may replace, owned so that it can move to the background executor.
+enum Owned {
+    Known(Option<Arc<TextDocument>>),
+    Seen(DiskVersion),
+}
+
+impl Owned {
+    fn borrow(&self) -> Baseline<'_> {
+        match self {
+            Owned::Known(known) => Baseline::Known(known.as_deref().map(TextDocument::as_bytes)),
+            Owned::Seen(seen) => Baseline::Seen(seen),
+        }
     }
 }
 
@@ -474,7 +665,7 @@ impl Entry {
         let snapshot = Arc::new(DocumentSnapshot {
             id: self.snapshot.id,
             path: Arc::clone(&self.snapshot.path),
-            dirty: differs(&text, &self.known),
+            dirty: differs(&text, self.known.as_ref()),
             text,
             revision,
             can_undo: self.buffer.can_undo(),
@@ -493,6 +684,14 @@ impl Entry {
     }
 }
 
+/// The text of a created document: no bytes.
+fn empty_document() -> TextDocument {
+    match TextDocument::parse(b"") {
+        Ok(document) => document,
+        Err(error) => unreachable!("no bytes are not UTF-8: {error:?}"),
+    }
+}
+
 /// Whether a call of the buffer changed its text; a refused call is the failure `Text`.
 fn changed(outcome: Result<EditOutcome, EditError>) -> Result<bool, EditFailure> {
     outcome
@@ -500,9 +699,13 @@ fn changed(outcome: Result<EditOutcome, EditError>) -> Result<bool, EditFailure>
         .map_err(EditFailure::Text)
 }
 
-/// The bytes of `text` differ from the `known` bytes (GD-13). The cheap checks come first: the
-/// same snapshot, then the lengths; the bytes are compared only when the lengths are equal.
-fn differs(text: &Arc<TextDocument>, known: &Arc<TextDocument>) -> bool {
+/// The bytes of `text` differ from the `known` bytes (GD-13); with no known bytes they always
+/// do. The cheap checks come first: the same snapshot, then the lengths; the bytes are compared
+/// only when the lengths are equal.
+fn differs(text: &Arc<TextDocument>, known: Option<&Arc<TextDocument>>) -> bool {
+    let Some(known) = known else {
+        return true;
+    };
     if Arc::ptr_eq(text, known) {
         return false;
     }

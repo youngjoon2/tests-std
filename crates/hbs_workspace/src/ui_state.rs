@@ -3,17 +3,21 @@
 //! One JSON file with a `version` member, decoded into typed structs that refuse unknown and
 //! repeated members (plan 9, check 9).
 //!
-//! The text form (`ui_state_to_text`, `ui_state_from_text`) is real. The store is a skeleton
-//! until package S2-G3: `load` and `save` do nothing and answer nothing.
+//! The store reads the file once at the start on the background executor and writes one state
+//! at a time with the temporary-file and replace steps of a document save
+//! (`hbs_workspace.md` 27.8).
 
 use std::collections::HashSet;
+use std::fs::{self, File};
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui::{Context, EventEmitter};
+use gpui::{AppContext, Context, EventEmitter};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::disk::{self, io_failure};
 use crate::{AppFolders, FolderError, IoFailure};
 
 /// The name of the UI state file in the local folder (OD-16).
@@ -111,10 +115,23 @@ pub enum UiStateEvent {
     SaveRefused,
 }
 
-/// The UI state file of the app, as a gpui entity.
+/// The UI state file of the app, as a gpui entity. It never calls `notify`.
 pub struct UiStateStore {
-    /// Package S2-G3 reads and writes `UI_STATE_FILE` in the local folder.
-    _folders: Result<AppFolders, FolderError>,
+    /// The UI state file in the local folder, or why the folders are not known.
+    file: Result<PathBuf, FolderError>,
+    /// The answer of the one read, once it came.
+    answer: Option<Arc<UiStateLoad>>,
+    /// The `load` calls that wait for that answer; more than zero while the read runs.
+    loads: usize,
+    /// Nothing is written in this process: the answer was `NoFolder`, `Unreadable` or
+    /// `Rejected` without `kept_as` (27.8 item 5).
+    refused: bool,
+    /// A write runs.
+    writing: bool,
+    /// The newest state given while a write ran or before the answer came: written next.
+    waiting: Option<UiState>,
+    /// The number in the name of the next temporary file a write makes.
+    next_write: u64,
 }
 
 impl EventEmitter<UiStateEvent> for UiStateStore {}
@@ -122,27 +139,175 @@ impl EventEmitter<UiStateEvent> for UiStateStore {}
 impl UiStateStore {
     /// A store over `folders`. It reads nothing until `load`.
     pub fn new(folders: Result<AppFolders, FolderError>, _cx: &mut Context<Self>) -> Self {
-        UiStateStore { _folders: folders }
+        UiStateStore {
+            file: folders.map(|folders| folders.local.join(UI_STATE_FILE)),
+            answer: None,
+            loads: 0,
+            refused: false,
+            writing: false,
+            waiting: None,
+            next_write: 1,
+        }
     }
 
-    /// Reads the file on the background executor and answers `UiStateEvent::Loaded`. Called
-    /// once at the start.
-    ///
-    /// Skeleton: reads nothing and answers nothing (package S2-G3).
-    pub fn load(&mut self, _cx: &mut Context<Self>) {}
+    /// Reads the file on the background executor and answers `UiStateEvent::Loaded` (27.8
+    /// item 4). Called once at the start. The file is read once per store: a later call gets
+    /// the same answer, when it has come.
+    pub fn load(&mut self, cx: &mut Context<Self>) {
+        if let Some(answer) = &self.answer {
+            cx.emit(UiStateEvent::Loaded(Arc::clone(answer)));
+            return;
+        }
+        self.loads += 1;
+        if self.loads > 1 {
+            return;
+        }
+        let path = match &self.file {
+            Ok(path) => path.clone(),
+            Err(error) => {
+                let answer = UiStateLoad::NoFolder(error.clone());
+                self.finish_load(answer, cx);
+                return;
+            }
+        };
+        let reading = cx.background_spawn(async move { load_file(&path) });
+        // `update` answers `None` when the store was released before the read ended.
+        cx.spawn(async move |this, cx| -> Option<()> {
+            let answer = reading.await;
+            this.update(cx, |store, cx| store.finish_load(answer, cx))
+                .ok()
+        })
+        .detach();
+    }
 
     /// Writes `state` after the write that runs; a newer state replaces an older one that
-    /// waits. Each write answers `Saved`, `SaveFailed` or `SaveRefused`.
-    ///
-    /// Skeleton: writes nothing and answers nothing (package S2-G3).
-    pub fn save(&mut self, _state: UiState, _cx: &mut Context<Self>) {}
+    /// waits, so only the newest is written. A save before the answer of `load` waits for it.
+    /// Each write answers `Saved` or `SaveFailed`; after a load that leaves the file where it
+    /// is (27.8 item 5), every save answers `SaveRefused` and nothing is written.
+    pub fn save(&mut self, state: UiState, cx: &mut Context<Self>) {
+        if self.refused {
+            cx.emit(UiStateEvent::SaveRefused);
+        } else if self.answer.is_none() || self.writing {
+            self.waiting = Some(state);
+        } else {
+            self.start_write(state, cx);
+        }
+    }
 
     /// No write runs and none waits.
-    ///
-    /// Skeleton: always true, since `save` starts nothing (package S2-G3).
     pub fn idle(&self) -> bool {
-        true
+        !self.writing && self.waiting.is_none()
     }
+
+    fn finish_load(&mut self, answer: UiStateLoad, cx: &mut Context<Self>) {
+        let answer = Arc::new(answer);
+        self.refused = matches!(
+            *answer,
+            UiStateLoad::NoFolder(_)
+                | UiStateLoad::Unreadable(_)
+                | UiStateLoad::Rejected { kept_as: None, .. }
+        );
+        self.answer = Some(Arc::clone(&answer));
+        for _ in 0..std::mem::take(&mut self.loads) {
+            cx.emit(UiStateEvent::Loaded(Arc::clone(&answer)));
+        }
+        if let Some(state) = self.waiting.take() {
+            self.save(state, cx);
+        }
+    }
+
+    fn start_write(&mut self, state: UiState, cx: &mut Context<Self>) {
+        let Ok(target) = &self.file else {
+            // No folder: the load answered `NoFolder`, so saves are refused.
+            cx.emit(UiStateEvent::SaveRefused);
+            return;
+        };
+        let target = target.clone();
+        // The name of a document save's temporary file, with this store's own number.
+        let temporary = target.with_file_name(format!(
+            ".hbs-save-{}-{}.tmp",
+            std::process::id(),
+            self.next_write
+        ));
+        self.next_write += 1;
+        self.writing = true;
+        let writing = cx.background_spawn(async move {
+            let text = ui_state_to_text(&state).map_err(UiStateSaveFailure::Text)?;
+            disk::write_replacing(text.as_bytes(), &target, &temporary)
+                .map_err(|failed| UiStateSaveFailure::Io(failed.failure))
+        });
+        // `update` answers `None` when the store was released before the write ended.
+        cx.spawn(async move |this, cx| -> Option<()> {
+            let written = writing.await;
+            this.update(cx, |store, cx| store.finish_write(written, cx))
+                .ok()
+        })
+        .detach();
+    }
+
+    fn finish_write(&mut self, written: Result<(), UiStateSaveFailure>, cx: &mut Context<Self>) {
+        self.writing = false;
+        cx.emit(match written {
+            Ok(()) => UiStateEvent::Saved,
+            Err(failure) => UiStateEvent::SaveFailed(failure),
+        });
+        if let Some(state) = self.waiting.take() {
+            self.start_write(state, cx);
+        }
+    }
+}
+
+/// Reads the UI state file at `path` (27.8 item 4). A file that is not taken is renamed beside
+/// it and never overwritten in place; a file over `UI_STATE_MAX_BYTES` is not read.
+fn load_file(path: &Path) -> UiStateLoad {
+    let mut file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => return UiStateLoad::Missing,
+        Err(error) => return UiStateLoad::Unreadable(io_failure(&error)),
+    };
+    let limit = UI_STATE_MAX_BYTES as u64;
+    let size = match file.metadata() {
+        Ok(metadata) => metadata.len(),
+        Err(error) => return UiStateLoad::Unreadable(io_failure(&error)),
+    };
+    let reason = if size > limit {
+        UiStateFault::TooLarge { size, limit }
+    } else {
+        let mut bytes = Vec::new();
+        if let Err(error) = (&mut file).take(limit + 1).read_to_end(&mut bytes) {
+            return UiStateLoad::Unreadable(io_failure(&error));
+        }
+        match ui_state_from_text(&bytes) {
+            Ok(state) => return UiStateLoad::Loaded(state),
+            Err(fault) => fault,
+        }
+    };
+    // The file is closed before it is renamed.
+    drop(file);
+    UiStateLoad::Rejected {
+        kept_as: keep_aside(path),
+        reason,
+    }
+}
+
+/// Renames a refused UI state file to `ui-state.rejected-<n>.json` beside it, `n` the smallest
+/// positive number whose name is free, and answers the new path; `None` when the rename
+/// failed or no free name could be found out.
+fn keep_aside(path: &Path) -> Option<Arc<Path>> {
+    let folder = path.parent()?;
+    for n in 1u64.. {
+        let aside = folder.join(format!("ui-state.rejected-{n}.json"));
+        match fs::symlink_metadata(&aside) {
+            Ok(_) => continue,
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                return fs::rename(path, &aside)
+                    .ok()
+                    .map(|()| Arc::from(aside.as_path()));
+            }
+            Err(_) => return None,
+        }
+    }
+    None
 }
 
 /// The text of `state`: one line of JSON without a final line break, members in this order:
