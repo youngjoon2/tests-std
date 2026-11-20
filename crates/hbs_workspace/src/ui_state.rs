@@ -5,11 +5,13 @@
 //!
 //! The store reads the file once at the start on the background executor and writes one state
 //! at a time with the temporary-file and replace steps of a document save
-//! (`hbs_workspace.md` 27.8).
+//! (`hbs_workspace.md` 27.8). From contract 27 row a2 it also keeps the second causes the
+//! answers have no room for (27.22, ER-4): why a refused file could not be moved aside, and the
+//! step and the leftover temporary file of a failed write.
 
 use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io::{ErrorKind, Read};
+use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -18,7 +20,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::disk::{self, io_failure};
-use crate::{AppFolders, FolderError, IoFailure};
+use crate::{AppFolders, FolderError, IoFailure, Leftover, SaveStep};
 
 /// The name of the UI state file in the local folder (OD-16).
 pub const UI_STATE_FILE: &str = "ui-state.json";
@@ -96,9 +98,23 @@ pub enum UiStateLoad {
 /// Why a UI state write failed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UiStateSaveFailure {
+    /// A file operation failed: the failure of the step that failed. The step and a temporary
+    /// file left behind are `UiStateStore::write_failure` (ER-4, contract 27 row a2).
     Io(IoFailure),
     /// The state has no text (`ui_state_to_text`); nothing was written.
     Text(UiStateTextError),
+}
+
+/// A UI state write whose temporary-file and replace steps failed, in full (contract 27 row
+/// a2, `hbs_workspace.md` 27.22): the step, the system's answer (the `IoFailure` of
+/// `UiStateSaveFailure::Io`), and the temporary file that could not be removed with the cause
+/// of that second failure (`None` when it was removed or never made), as a document save
+/// reports them (`SaveError::Io`, 3.7 item 5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UiStateWriteFailure {
+    pub step: SaveStep,
+    pub failure: IoFailure,
+    pub leftover: Option<Leftover>,
 }
 
 /// What the UI state store reports.
@@ -132,6 +148,10 @@ pub struct UiStateStore {
     waiting: Option<UiState>,
     /// The number in the name of the next temporary file a write makes.
     next_write: u64,
+    /// Why the file the load refused could not be moved aside (row a2).
+    kept_aside_failure: Option<IoFailure>,
+    /// The newest finished write, when it failed at a file operation (row a2).
+    write_failure: Option<UiStateWriteFailure>,
 }
 
 impl EventEmitter<UiStateEvent> for UiStateStore {}
@@ -147,6 +167,8 @@ impl UiStateStore {
             writing: false,
             waiting: None,
             next_write: 1,
+            kept_aside_failure: None,
+            write_failure: None,
         }
     }
 
@@ -166,7 +188,7 @@ impl UiStateStore {
             Ok(path) => path.clone(),
             Err(error) => {
                 let answer = UiStateLoad::NoFolder(error.clone());
-                self.finish_load(answer, cx);
+                self.finish_load(Loaded::answer(answer), cx);
                 return;
             }
         };
@@ -199,7 +221,28 @@ impl UiStateStore {
         !self.writing && self.waiting.is_none()
     }
 
-    fn finish_load(&mut self, answer: UiStateLoad, cx: &mut Context<Self>) {
+    /// Why the file the load refused stayed where it was (ER-4: the second cause of
+    /// `UiStateLoad::Rejected { kept_as: None, .. }`): what the system answered to the rename,
+    /// or to the look for a free name beside it. `Some` exactly when the load answered
+    /// `Rejected` without `kept_as`, from the update that emits that answer on (27.22).
+    pub fn kept_aside_failure(&self) -> Option<&IoFailure> {
+        self.kept_aside_failure.as_ref()
+    }
+
+    /// The newest finished write in full when it answered `SaveFailed(Io(failure))`: its step,
+    /// that `failure`, and the temporary file it left behind. `Some` exactly when the newest
+    /// write that ended answered so; set in the update that emits the answer, so a subscriber
+    /// reads it while it handles the event (27.22).
+    pub fn write_failure(&self) -> Option<&UiStateWriteFailure> {
+        self.write_failure.as_ref()
+    }
+
+    fn finish_load(&mut self, loaded: Loaded, cx: &mut Context<Self>) {
+        let Loaded {
+            answer,
+            kept_aside_failure,
+        } = loaded;
+        self.kept_aside_failure = kept_aside_failure;
         let answer = Arc::new(answer);
         self.refused = matches!(
             *answer,
@@ -232,9 +275,14 @@ impl UiStateStore {
         self.next_write += 1;
         self.writing = true;
         let writing = cx.background_spawn(async move {
-            let text = ui_state_to_text(&state).map_err(UiStateSaveFailure::Text)?;
-            disk::write_replacing(text.as_bytes(), &target, &temporary)
-                .map_err(|failed| UiStateSaveFailure::Io(failed.failure))
+            let text = ui_state_to_text(&state).map_err(WriteEnd::Text)?;
+            disk::write_replacing(text.as_bytes(), &target, &temporary).map_err(|failed| {
+                WriteEnd::Io(UiStateWriteFailure {
+                    step: failed.step,
+                    failure: failed.failure,
+                    leftover: failed.leftover,
+                })
+            })
         });
         // `update` answers `None` when the store was released before the write ended.
         cx.spawn(async move |this, cx| -> Option<()> {
@@ -245,69 +293,111 @@ impl UiStateStore {
         .detach();
     }
 
-    fn finish_write(&mut self, written: Result<(), UiStateSaveFailure>, cx: &mut Context<Self>) {
+    fn finish_write(&mut self, written: Result<(), WriteEnd>, cx: &mut Context<Self>) {
         self.writing = false;
-        cx.emit(match written {
-            Ok(()) => UiStateEvent::Saved,
-            Err(failure) => UiStateEvent::SaveFailed(failure),
-        });
+        let event = match written {
+            Ok(()) => {
+                self.write_failure = None;
+                UiStateEvent::Saved
+            }
+            Err(WriteEnd::Text(error)) => {
+                self.write_failure = None;
+                UiStateEvent::SaveFailed(UiStateSaveFailure::Text(error))
+            }
+            Err(WriteEnd::Io(failed)) => {
+                let failure = failed.failure.clone();
+                self.write_failure = Some(failed);
+                UiStateEvent::SaveFailed(UiStateSaveFailure::Io(failure))
+            }
+        };
+        cx.emit(event);
         if let Some(state) = self.waiting.take() {
             self.start_write(state, cx);
         }
     }
 }
 
+/// What one read of the UI state file gives: the answer, and why a refused file could not be
+/// moved aside.
+struct Loaded {
+    answer: UiStateLoad,
+    kept_aside_failure: Option<IoFailure>,
+}
+
+impl Loaded {
+    /// An answer without a second cause.
+    fn answer(answer: UiStateLoad) -> Loaded {
+        Loaded {
+            answer,
+            kept_aside_failure: None,
+        }
+    }
+}
+
+/// How a write that did not end `Saved` ended.
+enum WriteEnd {
+    Text(UiStateTextError),
+    Io(UiStateWriteFailure),
+}
+
 /// Reads the UI state file at `path` (27.8 item 4). A file that is not taken is renamed beside
-/// it and never overwritten in place; a file over `UI_STATE_MAX_BYTES` is not read.
-fn load_file(path: &Path) -> UiStateLoad {
+/// it and never overwritten in place; a file over `UI_STATE_MAX_BYTES` is not read. When the
+/// rename fails, the answer says so (`kept_as: None`) and the failure is kept (27.22).
+fn load_file(path: &Path) -> Loaded {
     let mut file = match File::open(path) {
         Ok(file) => file,
-        Err(error) if error.kind() == ErrorKind::NotFound => return UiStateLoad::Missing,
-        Err(error) => return UiStateLoad::Unreadable(io_failure(&error)),
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            return Loaded::answer(UiStateLoad::Missing);
+        }
+        Err(error) => return Loaded::answer(UiStateLoad::Unreadable(io_failure(&error))),
     };
     let limit = UI_STATE_MAX_BYTES as u64;
     let size = match file.metadata() {
         Ok(metadata) => metadata.len(),
-        Err(error) => return UiStateLoad::Unreadable(io_failure(&error)),
+        Err(error) => return Loaded::answer(UiStateLoad::Unreadable(io_failure(&error))),
     };
     let reason = if size > limit {
         UiStateFault::TooLarge { size, limit }
     } else {
         let mut bytes = Vec::new();
         if let Err(error) = (&mut file).take(limit + 1).read_to_end(&mut bytes) {
-            return UiStateLoad::Unreadable(io_failure(&error));
+            return Loaded::answer(UiStateLoad::Unreadable(io_failure(&error)));
         }
         match ui_state_from_text(&bytes) {
-            Ok(state) => return UiStateLoad::Loaded(state),
+            Ok(state) => return Loaded::answer(UiStateLoad::Loaded(state)),
             Err(fault) => fault,
         }
     };
     // The file is closed before it is renamed.
     drop(file);
-    UiStateLoad::Rejected {
-        kept_as: keep_aside(path),
-        reason,
+    let (kept_as, kept_aside_failure) = match keep_aside(path) {
+        Ok(kept_as) => (Some(kept_as), None),
+        Err(failure) => (None, Some(failure)),
+    };
+    Loaded {
+        answer: UiStateLoad::Rejected { kept_as, reason },
+        kept_aside_failure,
     }
 }
 
 /// Renames a refused UI state file to `ui-state.rejected-<n>.json` beside it, `n` the smallest
-/// positive number whose name is free, and answers the new path; `None` when the rename
-/// failed or no free name could be found out.
-fn keep_aside(path: &Path) -> Option<Arc<Path>> {
-    let folder = path.parent()?;
+/// positive number whose name is free, and answers the new path; the failure of the rename or
+/// of the look for a free name otherwise.
+fn keep_aside(path: &Path) -> Result<Arc<Path>, IoFailure> {
     for n in 1u64.. {
-        let aside = folder.join(format!("ui-state.rejected-{n}.json"));
+        let aside = path.with_file_name(format!("ui-state.rejected-{n}.json"));
         match fs::symlink_metadata(&aside) {
             Ok(_) => continue,
             Err(error) if error.kind() == ErrorKind::NotFound => {
                 return fs::rename(path, &aside)
-                    .ok()
-                    .map(|()| Arc::from(aside.as_path()));
+                    .map(|()| Arc::from(aside.as_path()))
+                    .map_err(|error| io_failure(&error));
             }
-            Err(_) => return None,
+            Err(error) => return Err(io_failure(&error)),
         }
     }
-    None
+    // Every one of the 2^64 - 1 names is taken.
+    Err(io_failure(&io::Error::from(ErrorKind::AlreadyExists)))
 }
 
 /// The text of `state`: one line of JSON without a final line break, members in this order:

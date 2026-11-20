@@ -3,9 +3,11 @@
 //! and the edit cases agree with a plain model of their rules. The models here are small and
 //! independent of the crate; they check the hand-written values, they do not make them.
 //!
-//! `contract27` holds the same for the fixtures of contract 27 row a.
+//! `contract27` holds the same for the fixtures of contract 27 row a, `contract27a2` for row
+//! a2.
 
 mod contract27;
+mod contract27a2;
 
 use std::collections::HashSet;
 use std::path::{Component, Path};

@@ -1,9 +1,12 @@
 //! The app settings: the eight of `quality-rules.md` 2, read from one TOML file (contract 27
-//! row a; S2-CG plan 4.2 "settings", 4.3 items 29 to 33, OD-16). Writing them is row a2.
+//! row a; S2-CG plan 4.2 "settings", 4.3 items 29 to 33, OD-16). Writing them is row a2 (4.3
+//! item 34, `hbs_workspace.md` 27.20): `set` and `reset` are its stage stubs until package
+//! S2-G3b.
 //!
 //! The service reads the file on the background executor when it is made and on `reload`
 //! (`hbs_workspace.md` 27.7), with the stage-1 TOML tree of `hbs_files`, and asks the disk once
-//! per read about each path a path setting holds.
+//! per read about each path a path setting holds. A file it cannot parse is broken, with the
+//! excerpt of contract 23 (27.21).
 
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read};
@@ -12,7 +15,7 @@ use std::str::Utf8Error;
 use std::sync::Arc;
 
 use gpui::{AppContext, Context, EventEmitter};
-use hbs_files::{TomlError, parse_toml};
+use hbs_files::{Excerpt, PatchError, TomlError, excerpt, parse_toml};
 use hbs_schema::{TreeKind, TreeValue};
 use hbs_text::ByteRange;
 
@@ -150,13 +153,36 @@ pub enum SettingState {
     Unknown,
 }
 
-/// Why a write of a setting did not store it (the writes are row a2).
+/// Why a write of a setting did not store it (the writes are row a2, `hbs_workspace.md` 27.20).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum WriteRefusal {
     Io(IoFailure),
     /// The file changed on disk since this service last read or wrote it; nothing was written.
     ChangedOnDisk,
+    /// The range patch of contract 23 refused the edit (the key is written in a construct the
+    /// patch functions do not rewrite, `hbs_files.md` 21); nothing was written. Row a2.
+    Patch(PatchError),
+}
+
+/// Why `Settings::set` or `Settings::reset` refused at once; nothing changes (contract 27 row
+/// a2, `hbs_workspace.md` 27.20).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SettingsError {
+    /// The file cannot be used (`Broken`, `Unreadable`, `TooLarge`, `NoFolder`): nothing is
+    /// written until a `reload` reads a well-formed file.
+    FileNotUsable,
+    /// No read of the file has ended yet (`SettingsFile::NotRead`): there are no bytes to
+    /// patch.
+    NotRead,
+    /// The value is not a value of the setting (a font size outside the range, a path that is
+    /// not absolute).
+    Invalid(SettingFault),
+    /// The value is of another setting's kind (a mode for a font size, a size for a path).
+    WrongKind,
+    /// Stage stub (S2-CG plan G-1). Package S2-G3b writes the bodies and removes the variant.
+    NotInThisStage,
 }
 
 /// Whether the shown value of a setting is the file's.
@@ -197,23 +223,45 @@ pub enum PathUse {
     Unavailable(PathReason),
 }
 
-/// A settings file the TOML parser refused (a syntax error, a key written twice).
+/// A settings file the TOML parser refused (a syntax error, a key written twice) or that is not
+/// UTF-8.
 ///
 /// The range and the text are the parser's (`hbs_files::TomlError::Syntax`, not part of
-/// contract 16): two `BrokenFile` values are always equal, so that a snapshot compares
-/// without them.
+/// contract 16). The excerpt is contract 23's (`hbs_files::excerpt` at the start of the range,
+/// `hbs_files.md` 16): line, column and the text of that line. Two `BrokenFile` values are equal
+/// when their excerpts name the same line and column (both without an excerpt too); the range,
+/// the parser's text and the excerpt's text are outside the comparison (contract 27 row a2,
+/// `hbs_workspace.md` 27.21).
 #[derive(Clone, Debug)]
 pub struct BrokenFile {
     range: Option<ByteRange>,
     detail: Arc<str>,
+    excerpt: Option<Excerpt>,
 }
 
 impl BrokenFile {
-    /// A broken file with the parser's range and text.
+    /// A broken file with the parser's range and text and no excerpt: for a caller that does
+    /// not hold the file's bytes.
     pub fn new(range: Option<ByteRange>, detail: impl Into<Arc<str>>) -> BrokenFile {
         BrokenFile {
             range,
             detail: detail.into(),
+            excerpt: None,
+        }
+    }
+
+    /// A broken file of `bytes` with the parser's range and text, and the excerpt of `bytes` at
+    /// the start of the range by contract 23's rule (`hbs_files::excerpt`). No range, or a start
+    /// that is no place of the text, gives no excerpt. Row a2.
+    pub fn from_bytes(
+        bytes: &[u8],
+        range: Option<ByteRange>,
+        detail: impl Into<Arc<str>>,
+    ) -> BrokenFile {
+        BrokenFile {
+            range,
+            detail: detail.into(),
+            excerpt: range.and_then(|range| excerpt(bytes, range)),
         }
     }
 
@@ -226,11 +274,24 @@ impl BrokenFile {
     pub fn detail(&self) -> &str {
         &self.detail
     }
+
+    /// The line (from 1), the column (from 1) and the text of the line at the start of the
+    /// range, by contract 23's rule; `None` without one. Row a2.
+    pub fn excerpt(&self) -> Option<&Excerpt> {
+        self.excerpt.as_ref()
+    }
+
+    /// The line and the column of the excerpt: what the equality compares.
+    fn position(&self) -> Option<(usize, usize)> {
+        self.excerpt
+            .as_ref()
+            .map(|excerpt| (excerpt.line, excerpt.column))
+    }
 }
 
 impl PartialEq for BrokenFile {
-    fn eq(&self, _other: &BrokenFile) -> bool {
-        true
+    fn eq(&self, other: &BrokenFile) -> bool {
+        self.position() == other.position()
     }
 }
 
@@ -354,6 +415,31 @@ impl Settings {
         } else {
             self.start_read(cx);
         }
+    }
+
+    /// Sets `key` to `value` in the file: the snapshot shows the value at once with
+    /// `stored[key] = Writing`, and one write on the background executor changes exactly the
+    /// bytes of that key (contract 23's range patches) after comparing the file with the bytes
+    /// this service last read or wrote (`hbs_workspace.md` 27.20).
+    ///
+    /// Stage stub (contract 27 row a2): `Err(SettingsError::NotInThisStage)`; nothing changes.
+    pub fn set(
+        &mut self,
+        key: SettingKey,
+        value: SettingValue,
+        cx: &mut Context<Self>,
+    ) -> Result<(), SettingsError> {
+        let _ = (key, value, cx);
+        Err(SettingsError::NotInThisStage)
+    }
+
+    /// Removes `key` from the file, so that the setting is unset: the line of that key goes
+    /// with one line break, by the same write as `set` (27.20).
+    ///
+    /// Stage stub (contract 27 row a2): `Err(SettingsError::NotInThisStage)`; nothing changes.
+    pub fn reset(&mut self, key: SettingKey, cx: &mut Context<Self>) -> Result<(), SettingsError> {
+        let _ = (key, cx);
+        Err(SettingsError::NotInThisStage)
     }
 
     fn start_read(&mut self, cx: &mut Context<Self>) {
@@ -524,10 +610,11 @@ fn decode(bytes: &[u8]) -> FileRead {
     };
     let tree = match parse_toml(text.as_bytes()) {
         Ok(tree) => tree,
-        // The excerpt is not kept: line, column and excerpt by the rules of contract 23 are
-        // the accessors of row a2 (27.7 item 6).
+        // The excerpt of contract 23 at the start of the parser's range (27.21).
         Err(TomlError::Syntax { range, detail, .. }) => {
-            return FileRead::unusable(SettingsFile::Broken(BrokenFile::new(range, detail)));
+            return FileRead::unusable(SettingsFile::Broken(BrokenFile::from_bytes(
+                bytes, range, detail,
+            )));
         }
         // `parse_toml` answers this only for bytes that are not UTF-8 (`hbs_files.md` 3.1).
         Err(TomlError::InvalidUtf8 { valid_up_to }) => {
@@ -601,7 +688,7 @@ fn raw(text: &str, range: ByteRange) -> Arc<str> {
 fn not_utf8(bytes: &[u8], error: &Utf8Error) -> BrokenFile {
     let start = error.valid_up_to();
     let end = error.error_len().map_or(bytes.len(), |len| start + len);
-    BrokenFile::new(Some(ByteRange { start, end }), error.to_string())
+    BrokenFile::from_bytes(bytes, Some(ByteRange { start, end }), error.to_string())
 }
 
 /// The one question about a path setting's value (27.7 item 9).

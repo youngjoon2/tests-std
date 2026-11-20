@@ -5,6 +5,11 @@
 //! once. The entity [`Project`] holds the open folder, scans it on the background executor one
 //! scan at a time (the walk is `scan.rs`), and follows the events of `Documents` for the input
 //! generation and the rescans after a created document.
+//!
+//! Contract 27 row a2 adds the file kinds, the test index and the entries with unsaved edits
+//! to the snapshot (`hbs_workspace.md` 27.16). A snapshot `new` builds has every test file
+//! `NotIndexed` and no unsaved entry; building the index and following the dirty flags is the
+//! service's, written by package S2-G3b.
 
 use std::cmp::Ordering;
 use std::collections::HashSet;
@@ -14,9 +19,10 @@ use std::sync::Arc;
 use std::sync::atomic::{self, AtomicBool};
 
 use gpui::{AppContext, Context, Entity, EventEmitter, Subscription};
+use hbs_files::{FileKind, kind_of};
 
 use crate::scan::{self, Walked};
-use crate::{DocumentEvent, DocumentId, Documents, IoFailure};
+use crate::{DocumentEvent, DocumentId, Documents, IoFailure, OpenError};
 
 /// The bounds of one scan (S2-CG plan OD-23, [ours]). They are code constants, not settings
 /// (ST-3, RS-5); tests pass small values.
@@ -109,8 +115,44 @@ pub enum SnapshotError {
     TooMany,
 }
 
-/// One scan of a folder: its entries in the contract order and the files a finder lists.
-/// Immutable; built off the foreground and shared as an `Arc`.
+/// The tags of one test in the test index (contract 27 row a2, `hbs_workspace.md` 27.16).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Tags {
+    /// The names of the test's `tags` lines, as written and in line order; empty for a test
+    /// without a `tags` line.
+    Known(Arc<[Arc<str>]>),
+    /// A line inside the test could not be typed by the parser (`Broken` or `Uninterpreted`),
+    /// so a `tags` line may be among them: the tags are not known. Never shown as "no tags".
+    Unknown,
+}
+
+/// One test of a test file, as the index names it (contract 27 row a2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TestEntry {
+    /// How design 6.7 names the test inside its file.
+    pub key: TestKey,
+    /// The title of its `test` line, as the parser gives it.
+    pub title: Arc<str>,
+    pub tags: Tags,
+}
+
+/// What the test index knows of one entry (contract 27 row a2; S2-CG plan 4.3 item 12,
+/// OD-30). It is made from the saved bytes of the file, never from an open document's text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FileIndex {
+    /// The entry is not a file of kind `FileKind::Test` (a folder, a link, another file).
+    NotATest,
+    /// A test file whose saved bytes have not been read into the index yet.
+    NotIndexed,
+    /// The tests the parser could name, in line order.
+    Tests(Arc<[TestEntry]>),
+    /// The saved bytes could not be read under the open rules (`hbs_workspace.md` 3.1, 27.18).
+    Unreadable(OpenError),
+}
+
+/// One scan of a folder: its entries in the contract order and the files a finder lists, and
+/// from contract 27 row a2 the test index and the entries with unsaved edits. Immutable; built
+/// off the foreground and shared as an `Arc`.
 ///
 /// The fields are private so that a later contract row can add to the snapshot (S2-CG plan
 /// G-14).
@@ -121,11 +163,17 @@ pub struct ProjectSnapshot {
     entries: Vec<ProjectEntry>,
     scan: ScanState,
     files: Arc<[FileListItem]>,
+    /// One per entry, in entry order.
+    index: Arc<[FileIndex]>,
+    /// Entry numbers, ascending, each once.
+    unsaved: Arc<[u32]>,
 }
 
 impl ProjectSnapshot {
     /// A snapshot of `entries` under `root`, after checking that they are in the contract
-    /// order (`hbs_workspace.md` 27.4). The file list is built here, once.
+    /// order (`hbs_workspace.md` 27.4). The file list is built here, once. Every test file is
+    /// `FileIndex::NotIndexed`, every other entry `NotATest`, and no entry is unsaved
+    /// (27.16): the index and the unsaved entries are the project service's (package S2-G3b).
     pub fn new(
         root: Arc<Path>,
         generation: u64,
@@ -136,12 +184,21 @@ impl ProjectSnapshot {
             return Err(SnapshotError::TooMany);
         }
         let files = check_order(&entries)?;
+        let index = entries
+            .iter()
+            .map(|entry| match entry_kind(entry) {
+                FileKind::Test => FileIndex::NotIndexed,
+                _ => FileIndex::NotATest,
+            })
+            .collect();
         Ok(ProjectSnapshot {
             root,
             generation,
             entries,
             scan,
             files,
+            index,
+            unsaved: Arc::from([]),
         })
     }
 
@@ -168,6 +225,38 @@ impl ProjectSnapshot {
     /// Every `File` entry, in entry order: what a finder lists.
     pub fn files(&self) -> &Arc<[FileListItem]> {
         &self.files
+    }
+
+    /// The kind of entry `entry` (contract 27 row a2, 27.16): `hbs_files::kind_of` of its path
+    /// for a `File` entry, `FileKind::Other` for a folder and a link. `None` when the snapshot
+    /// has no such entry.
+    pub fn kind(&self, entry: u32) -> Option<FileKind> {
+        self.entry(entry).map(entry_kind)
+    }
+
+    /// What the test index knows of entry `entry` (contract 27 row a2, 27.16). `None` when the
+    /// snapshot has no such entry.
+    pub fn index(&self, entry: u32) -> Option<&FileIndex> {
+        self.index.get(usize::try_from(entry).ok()?)
+    }
+
+    /// The entries that are open documents with unsaved edits, ascending (contract 27 row a2,
+    /// 27.16). Their index rows are of the saved bytes, not of the text the user sees.
+    pub fn unsaved(&self) -> &[u32] {
+        &self.unsaved
+    }
+
+    fn entry(&self, entry: u32) -> Option<&ProjectEntry> {
+        self.entries.get(usize::try_from(entry).ok()?)
+    }
+}
+
+/// The kind of an entry: the file name's for a file, `Other` for a folder and a link (a link is
+/// never followed, so what it names is not known).
+fn entry_kind(entry: &ProjectEntry) -> FileKind {
+    match entry.kind {
+        EntryKind::File => kind_of(&entry.path),
+        EntryKind::Folder | EntryKind::Link => FileKind::Other,
     }
 }
 

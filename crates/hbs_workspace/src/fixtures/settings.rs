@@ -7,7 +7,14 @@
 //! false. The arrays are in the order of `SETTING_KEYS`: Claude, Codex `node.exe`, Codex entry
 //! file, Copilot, theme mode, UI font size, content font size, Codex CLI.
 //!
-//! The paths are invented (`C:\hbs-fixture\...`); no test asks the disk about them.
+//! The paths are invented (`C:\hbs-fixture\...`). A read makes the service ask the disk about
+//! each set path (`hbs_workspace.md` 27.7 item 9); these snapshots are the ones before that
+//! answer, so they do not depend on the disk, and no test pins the answer for these paths.
+//!
+//! A broken text's `BrokenFile` here carries no excerpt (`BrokenFile::new`). From contract 27
+//! row a2 the equality of `BrokenFile` compares the line and the column of its excerpt
+//! (27.21), so a read snapshot of these texts equals the expected one once its `file` is set
+//! aside; the excerpts are `broken_cases()` of `settings_write.rs`.
 
 use std::sync::Arc;
 
@@ -297,7 +304,7 @@ fn read(
 }
 
 /// A broken file: every value `Unknown`, path keys `Unavailable(SettingError)`, no unknown
-/// key. The parser's range and text are outside the comparison (`BrokenFile`).
+/// key. Its `BrokenFile` has no excerpt; the excerpt of a read one is `broken_cases()` (27.21).
 fn broken() -> SettingsSnapshot {
     SettingsSnapshot {
         file: SettingsFile::Broken(BrokenFile::new(None, "")),

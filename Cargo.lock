@@ -2371,6 +2371,7 @@ dependencies = [
  "gpui",
  "hbs_files",
  "hbs_schema",
+ "hbs_script",
  "hbs_testkit",
  "hbs_text",
  "serde",
