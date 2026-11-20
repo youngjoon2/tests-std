@@ -29,7 +29,8 @@ pub enum SourceViewError {
     UnknownDocument,
     /// The widget refused the call; the kit's error says why (`hbs_ui.md` 46.3, 28.8).
     Editor(EditorError),
-    /// A function whose body a later package writes (the stage stub, plan G-1).
+    /// A request part 1 cannot answer: `perform(ShowCompletions)` (the stage stub, plan G-1;
+    /// package S2-G9 removes it).
     NotInThisStage,
 }
 
