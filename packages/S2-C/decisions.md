@@ -21,3 +21,9 @@ OD-1 (a), OD-2 (a), OD-3 (a), OD-5 (a, simulated target only; the guard rules ar
 
 - ADR 0028 (stage-2 contract decisions): OD-4 and 6.9 wording, OD-6 (amends ADR 0027 C4), OD-9, OD-62 (staged delivery of the user pack place), OD-67 (narrows design 7), OD-2 and OD-68 and OD-63 (design 14), design 12's stage-2 table (OD-60, the G plan's OD-1), the new contract numbers 48 to 50.
 - A stage-2 document package before the contracts: design 4, 6.9, 7, 12, 14 by ADR 0028; `ux.md` 3 new words (see S2-CG decisions); `interfaces.md` rows 48 to 50 and section 5; the Zed reference sections of the G plan 12 item 1.
+
+## 5. Inputs from the stage-1 stage-wide review (`packages\S1-R\decisions.md`)
+
+- safety-4: the order in which the host's abort path safes the opened roles (it does not know the energize order). Contract 50 states who gives the order (the engine's power order, or reverse open order as the stated fallback-free rule) and tests it.
+- arch-3: a run's record has no code-constant bound on its lines and the CLI reads the whole record into memory to fold it. Contract 25 (a bound on samples per window or per run, refused as a diagnostic) or contract 50 (a fold that reads line by line) closes it; the plan names which.
+- safety-1 (rejected for stage 1, kept for the gate): the decoder checks only that the type's safe verb exists. Before the stage-3 safety gate a contract states and tests that a safe verb is `de_energize` (or the declared toward-safe class) and takes no arguments.
