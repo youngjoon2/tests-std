@@ -1,5 +1,5 @@
 # S1-G1a hbs_ui editor widget and find bar
-base 9e931326da2f483bbd9a86f9c013c8f4a90b1002
+base 324c76514b74ec6d376e2c5e13193fabda54ab81
 path crates/hbs_ui/src/editor/**
 path crates/hbs_ui/src/input_keymap.rs
 path crates/hbs_ui/src/input_buffer.rs
