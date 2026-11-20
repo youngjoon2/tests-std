@@ -4,8 +4,11 @@ mod implementation;
 
 #[cfg(not(windows))]
 mod implementation {
-    use crate::{Error, ErrorKind, Termination};
-    use std::process::{Child, Command};
+    use crate::{Error, ErrorKind, Termination, rpc::Sink};
+    use std::{
+        io::{self, Write},
+        process::{Child, Command},
+    };
     pub(crate) struct Owner;
     impl Owner {
         pub(crate) fn termination_task(&self) -> Result<fn() -> Result<(), Error>, Error> {
@@ -35,5 +38,33 @@ mod implementation {
             .map(|c| (c, Owner))
             .map_err(|e| Error::new(ErrorKind::Spawn, "spawn", e))
     }
+    /// Not verified on other operating systems (contract 10): std's handles
+    /// are used as they are.
+    pub(crate) fn check_served_stdio() -> Result<(), Error> {
+        Ok(())
+    }
+    /// This process's stdout through std's lock. Std offers no way to close
+    /// the descriptor without leaving `print!` a number another file may get,
+    /// so here closing the output only stops the writes; the descriptor
+    /// closes when the process exits.
+    pub(crate) struct ServedOutput;
+    impl Write for ServedOutput {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            io::stdout().lock().write(bytes)
+        }
+        fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+            let mut out = io::stdout().lock();
+            out.write_all(bytes)?;
+            out.flush()
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            io::stdout().lock().flush()
+        }
+    }
+    impl Sink for ServedOutput {
+        fn finish(mut self) -> io::Result<()> {
+            self.flush()
+        }
+    }
 }
-pub(crate) use implementation::{Owner, spawn};
+pub(crate) use implementation::{Owner, ServedOutput, check_served_stdio, spawn};

@@ -1,6 +1,10 @@
 #![cfg(windows)]
 // Assertions and fixture setup may panic in test code (LN-3).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
+#[path = "transport/device.rs"]
+mod device;
+#[path = "transport/served.rs"]
+mod served;
 mod support;
 #[path = "transport/termination.rs"]
 mod termination;
@@ -10,7 +14,7 @@ use support::*;
 
 #[test]
 fn duplicate_ids_do_not_complete_any_request_and_valid_replies_still_work() {
-    if bounded::supervise("rpc-tests") {
+    if supervised("duplicate_ids_do_not_complete_any_request_and_valid_replies_still_work") {
         return;
     }
     use futures::FutureExt;
@@ -47,7 +51,7 @@ fn duplicate_ids_do_not_complete_any_request_and_valid_replies_still_work() {
 
 #[test]
 fn failed_runs_preserve_bounded_streams_and_actual_exit() {
-    if bounded::supervise("rpc-tests") {
+    if supervised("failed_runs_preserve_bounded_streams_and_actual_exit") {
         return;
     }
     test(async {
@@ -84,7 +88,7 @@ fn failed_runs_preserve_bounded_streams_and_actual_exit() {
 
 #[test]
 fn both_policies_isolate_a_windowless_console_with_inheritance_control() {
-    if bounded::supervise("rpc-tests") {
+    if supervised("both_policies_isolate_a_windowless_console_with_inheritance_control") {
         return;
     }
     // AC4 / WU-3 / F2. The bootstrap creates only a headless console; the peer
@@ -108,7 +112,7 @@ fn both_policies_isolate_a_windowless_console_with_inheritance_control() {
 
 #[test]
 fn argv_unicode_environment_and_hidden_console() {
-    if bounded::supervise("rpc-tests") {
+    if supervised("argv_unicode_environment_and_hidden_console") {
         return;
     }
     test(async {
@@ -169,7 +173,7 @@ fn argv_unicode_environment_and_hidden_console() {
 
 #[test]
 fn inherited_environment_preserves_and_overrides() {
-    if bounded::supervise("rpc-tests") {
+    if supervised("inherited_environment_preserves_and_overrides") {
         return;
     }
     test(async {
@@ -189,7 +193,7 @@ fn inherited_environment_preserves_and_overrides() {
 
 #[test]
 fn rejects_launch_before_spawn_and_keeps_original_paths() {
-    if bounded::supervise("rpc-tests") {
+    if supervised("rejects_launch_before_spawn_and_keeps_original_paths") {
         return;
     }
     test(async {
@@ -225,7 +229,7 @@ fn rejects_launch_before_spawn_and_keeps_original_paths() {
 
 #[test]
 fn captures_bytes_stderr_numeric_exit_and_true_empty_output() {
-    if bounded::supervise("rpc-tests") {
+    if supervised("captures_bytes_stderr_numeric_exit_and_true_empty_output") {
         return;
     }
     test(async {
@@ -263,7 +267,7 @@ fn captures_bytes_stderr_numeric_exit_and_true_empty_output() {
 
 #[test]
 fn reordered_responses_unique_ids_and_last_reply_survive_exit() {
-    if bounded::supervise("rpc-tests") {
+    if supervised("reordered_responses_unique_ids_and_last_reply_survive_exit") {
         return;
     }
     test(async {
@@ -286,7 +290,7 @@ fn reordered_responses_unique_ids_and_last_reply_survive_exit() {
 
 #[test]
 fn duplex_ids_precision_extensions_and_explicit_notification() {
-    if bounded::supervise("rpc-tests") {
+    if supervised("duplex_ids_precision_extensions_and_explicit_notification") {
         return;
     }
     test(async {
@@ -358,7 +362,7 @@ fn duplex_ids_precision_extensions_and_explicit_notification() {
 
 #[test]
 fn malformed_input_is_visible_and_connection_continues() {
-    if bounded::supervise("rpc-tests") {
+    if supervised("malformed_input_is_visible_and_connection_continues") {
         return;
     }
     test(async {
@@ -403,7 +407,7 @@ fn malformed_input_is_visible_and_connection_continues() {
 
 #[test]
 fn requests_are_sent_once_and_dropping_wait_does_not_send_cancel() {
-    if bounded::supervise("rpc-tests") {
+    if supervised("requests_are_sent_once_and_dropping_wait_does_not_send_cancel") {
         return;
     }
     test(async {
@@ -447,7 +451,7 @@ fn requests_are_sent_once_and_dropping_wait_does_not_send_cancel() {
 
 #[test]
 fn stdout_close_finishes_pending_without_killing_cooperative_child() {
-    if bounded::supervise("rpc-tests") {
+    if supervised("stdout_close_finishes_pending_without_killing_cooperative_child") {
         return;
     }
     test(async {
@@ -473,7 +477,7 @@ fn stdout_close_finishes_pending_without_killing_cooperative_child() {
 
 #[test]
 fn write_failure_ends_pending_without_retry() {
-    if bounded::supervise("rpc-tests") {
+    if supervised("write_failure_ends_pending_without_retry") {
         return;
     }
     test(async {
@@ -506,7 +510,7 @@ fn write_failure_ends_pending_without_retry() {
 
 #[test]
 fn all_pending_finish_on_stdout_eof_before_process_exit() {
-    if bounded::supervise("rpc-tests") {
+    if supervised("all_pending_finish_on_stdout_eof_before_process_exit") {
         return;
     }
     test(async {
@@ -536,7 +540,7 @@ fn all_pending_finish_on_stdout_eof_before_process_exit() {
 
 #[test]
 fn pending_capacity_and_id_history_are_bounded() {
-    if bounded::supervise("rpc-tests") {
+    if supervised("pending_capacity_and_id_history_are_bounded") {
         return;
     }
     test(async {
@@ -602,7 +606,7 @@ fn pending_capacity_and_id_history_are_bounded() {
 
 #[test]
 fn rpc_stderr_is_separate_and_complete() {
-    if bounded::supervise("rpc-tests") {
+    if supervised("rpc_stderr_is_separate_and_complete") {
         return;
     }
     test(async {
@@ -624,8 +628,8 @@ fn rpc_stderr_is_separate_and_complete() {
 }
 
 // This fixture can drop Events independently of its process owner. All waits
-// run inside the existing bounded supervisor; its files use spec()'s unique
-// target directory and are removed by that supervisor after a successful case.
+// run inside a supervised worker; its files use spec()'s unique folder in the
+// worker's case folder, which the supervisor removes after a successful case.
 struct StderrPeer {
     connection: Connection,
     events: Option<Events>,
@@ -695,7 +699,7 @@ impl Drop for StderrPeer {
 
 #[test]
 fn stderr_overflow_preserves_rpc_and_reports_every_discarded_byte() {
-    if bounded::supervise("rpc-tests") {
+    if supervised("stderr_overflow_preserves_rpc_and_reports_every_discarded_byte") {
         return;
     }
     test(async {
@@ -755,7 +759,7 @@ fn stderr_overflow_preserves_rpc_and_reports_every_discarded_byte() {
 
 #[test]
 fn mixed_overflow_reports_stderr_before_the_terminal_fault() {
-    if bounded::supervise("rpc-tests") {
+    if supervised("mixed_overflow_reports_stderr_before_the_terminal_fault") {
         return;
     }
     test(async {
@@ -806,7 +810,7 @@ fn mixed_overflow_reports_stderr_before_the_terminal_fault() {
 
 #[test]
 fn stderr_is_drained_after_receiver_drop_and_terminal_event() {
-    if bounded::supervise("rpc-tests") {
+    if supervised("stderr_is_drained_after_receiver_drop_and_terminal_event") {
         return;
     }
     test(async {
@@ -867,7 +871,7 @@ fn stderr_is_drained_after_receiver_drop_and_terminal_event() {
 
 #[test]
 fn cancelling_capture_future_obeys_the_launch_policy() {
-    if bounded::supervise("rpc-tests") {
+    if supervised("cancelling_capture_future_obeys_the_launch_policy") {
         return;
     }
     // AC16-18 / I8: run() cancellation has the same ownership as connect().
@@ -900,7 +904,7 @@ fn cancelling_capture_future_obeys_the_launch_policy() {
 
 #[test]
 fn oversized_line_and_unread_events_are_bounded_and_fatal() {
-    if bounded::supervise("rpc-tests") {
+    if supervised("oversized_line_and_unread_events_are_bounded_and_fatal") {
         return;
     }
     test(async {
@@ -938,7 +942,7 @@ fn oversized_line_and_unread_events_are_bounded_and_fatal() {
 
 #[test]
 fn owned_tree_explicit_drop_and_owner_process_exit_reap_descendants() {
-    if bounded::supervise("rpc-tests") {
+    if supervised("owned_tree_explicit_drop_and_owner_process_exit_reap_descendants") {
         return;
     }
     test(async {
@@ -988,7 +992,7 @@ fn owned_tree_explicit_drop_and_owner_process_exit_reap_descendants() {
 
 #[test]
 fn cooperative_close_drop_and_caller_unwind_never_force_termination() {
-    if bounded::supervise("rpc-tests") {
+    if supervised("cooperative_close_drop_and_caller_unwind_never_force_termination") {
         return;
     }
     test(async {
@@ -1026,7 +1030,7 @@ fn cooperative_close_drop_and_caller_unwind_never_force_termination() {
 
 #[test]
 fn owned_root_exit_reaps_stdout_holding_descendant_before_wait_and_ended() {
-    if bounded::supervise("rpc-tests") {
+    if supervised("owned_root_exit_reaps_stdout_holding_descendant_before_wait_and_ended") {
         return;
     }
     test(async {
@@ -1057,7 +1061,7 @@ fn owned_root_exit_reaps_stdout_holding_descendant_before_wait_and_ended() {
 
 #[test]
 fn owned_capture_reaps_stdout_holding_descendant_on_root_exit() {
-    if bounded::supervise("rpc-tests") {
+    if supervised("owned_capture_reaps_stdout_holding_descendant_on_root_exit") {
         return;
     }
     // AC7,17,20 / F1,F3: run cannot finish its captures until the descendant exits.

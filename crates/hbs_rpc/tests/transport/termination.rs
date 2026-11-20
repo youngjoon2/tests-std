@@ -3,7 +3,9 @@ use futures::FutureExt;
 
 #[test]
 fn idle_stdout_termination_is_independent_of_events_and_reaping_for_both_policies() {
-    if bounded::supervise("rpc-tests") {
+    if supervised(
+        "termination::idle_stdout_termination_is_independent_of_events_and_reaping_for_both_policies",
+    ) {
         return;
     }
     test(async {
@@ -56,7 +58,9 @@ fn idle_stdout_termination_is_independent_of_events_and_reaping_for_both_policie
 
 #[test]
 fn queue_full_notifies_without_consuming_events_and_preserves_the_terminal_fault() {
-    if bounded::supervise("rpc-tests") {
+    if supervised(
+        "termination::queue_full_notifies_without_consuming_events_and_preserves_the_terminal_fault",
+    ) {
         return;
     }
     test(async {
@@ -86,7 +90,7 @@ fn queue_full_notifies_without_consuming_events_and_preserves_the_terminal_fault
 
 #[test]
 fn retained_signal_does_not_retain_owned_tree_or_cooperative_stdin() {
-    if bounded::supervise("rpc-tests") {
+    if supervised("termination::retained_signal_does_not_retain_owned_tree_or_cooperative_stdin") {
         return;
     }
     test(async {

@@ -1,7 +1,10 @@
 //! Test-only peer, selected inside this Cargo test executable. No bin/example
 //! target, build script, test feature, or runtime switch enters the library.
 use super::*;
-use std::io::{self, BufRead, Read, Write};
+use std::{
+    io::{self, BufRead, Read, Write},
+    sync::{Arc, atomic::AtomicBool},
+};
 use windows::Win32::{
     Foundation::CloseHandle,
     System::{
@@ -90,6 +93,195 @@ fn stderr_scenario(mode: &str) {
         // The caller has already received QueueFull followed by None.
         stderr_burst();
     }
+}
+
+/// "lanes": how many requests the peer reads before it holds, in the middle
+/// of the next frame, until the test releases it.
+pub const LANES_READ_BEFORE_HOLD: usize = 15;
+/// "serve_intake": `log` notifications the test sends after its sixteen
+/// normal ones fill the served queue, and after its urgent request.
+pub const INTAKE_LOGS_BEFORE: u64 = 5;
+pub const INTAKE_LOGS_AFTER: u64 = 3;
+
+fn journal(record: &mut std::fs::File, line: &str) {
+    record.write_all(line.as_bytes()).unwrap();
+    record.flush().unwrap();
+}
+
+/// A flood on both output pipes while the test drives the lanes: `log`
+/// notifications (lossy on the test's device connection), lines that are not
+/// protocol messages, and stderr. It runs from the first request until the
+/// urgent request has been answered, then writes what it wrote to a file.
+fn lanes(record: &mut std::fs::File) {
+    event("RPC_FIXTURE_START", false);
+    let stop = Arc::new(AtomicBool::new(false));
+    let (flooded, past_headroom) = std::sync::mpsc::channel();
+    let flood = {
+        let stop = stop.clone();
+        std::thread::spawn(move || {
+            let (mut items, mut bytes) = (0_u64, 0_u64);
+            while !stop.load(Ordering::SeqCst) {
+                let mut out = io::stdout().lock();
+                out.write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"log\"}\nnot a protocol line\n")
+                    .unwrap();
+                out.flush().unwrap();
+                drop(out);
+                io::stderr().write_all(&[b'e'; 64]).unwrap();
+                items += 1;
+                bytes += 64;
+                // More of each kind than the whole queue holds: with no
+                // event consumed, some of each kind must be dropped.
+                if items == (2 * EVENT_CAPACITY) as u64 {
+                    flooded.send(()).unwrap();
+                }
+            }
+            (items, bytes)
+        })
+    };
+    let mut input = io::stdin().lock();
+    let mut line = String::new();
+    for _ in 0..LANES_READ_BEFORE_HOLD {
+        line.clear();
+        input.read_line(&mut line).unwrap();
+        journal(record, &line);
+    }
+    // Bytes of the next frame are here: the test's writer took it from its
+    // queue and is writing it. The frame is larger than the pipe holds, so
+    // the writer stays inside it while this peer holds.
+    assert!(!input.fill_buf().unwrap().is_empty());
+    // The test sends its urgent request only after the flood wrote more of
+    // each kind than the receive queue can hold.
+    past_headroom.recv().unwrap();
+    event("RPC_FIXTURE_READY", true);
+    event("RPC_FIXTURE_RELEASE", false);
+    loop {
+        line.clear();
+        if input.read_line(&mut line).unwrap() == 0 {
+            break;
+        }
+        journal(record, &line);
+        let value: serde_json::Value = serde_json::from_str(&line).unwrap();
+        if value["method"] == "urgent" {
+            send(&format!(
+                r#"{{"jsonrpc":"2.0","id":{},"result":"urgent"}}"#,
+                value["id"]
+            ));
+            stop.store(true, Ordering::SeqCst);
+        }
+    }
+    let (items, bytes) = flood.join().unwrap();
+    std::fs::write("flood.txt", format!("{items} {bytes}")).unwrap();
+}
+
+fn next_event(events: &mut Events) -> Option<Event> {
+    block_on(events.next())
+}
+
+/// The served side sees the end of its input on its own reader thread while
+/// the caller's thread is blocked (here on the release event, as in device
+/// IO), then answers a request received before that end, closes its output
+/// and holds until the test has seen that close.
+fn serve_eof() {
+    let policy = DevicePolicy { classify };
+    let (server, mut events) = serve_stdio(policy).unwrap();
+    let watcher = {
+        let input_end = server.termination();
+        std::thread::spawn(move || {
+            let reason = block_on(input_end);
+            event("RPC_FIXTURE_EOF", true);
+            reason
+        })
+    };
+    event("RPC_FIXTURE_RELEASE", false);
+    assert_eq!(watcher.join().unwrap(), EndReason::InputClosed);
+    assert_eq!(server.end_reason(), Some(EndReason::InputClosed));
+    // Everything received before the end comes first, the end last.
+    let Some(Event::Message(work)) = next_event(&mut events) else {
+        panic!("expected the request")
+    };
+    let MessageKind::Request { id, method } = work.kind else {
+        panic!("expected a request: {work:?}")
+    };
+    assert_eq!(method, "work");
+    let Some(Event::Message(note)) = next_event(&mut events) else {
+        panic!("expected the notification")
+    };
+    assert!(matches!(&note.kind, MessageKind::Notification { method } if method == "note"));
+    assert!(matches!(
+        next_event(&mut events),
+        Some(Event::Ended(EndReason::InputClosed))
+    ));
+    assert!(next_event(&mut events).is_none());
+    // The output stays open after the input ended.
+    block_on(
+        server
+            .respond(&id, Outcome::Result(&raw("\"after the input ended\"")))
+            .unwrap(),
+    )
+    .unwrap();
+    server.close_output();
+    assert_eq!(
+        server
+            .respond(&id, Outcome::Result(&raw("1")))
+            .err()
+            .unwrap()
+            .kind,
+        ErrorKind::Closed
+    );
+    event("RPC_FIXTURE_START", false);
+    // One server per process, also after the first one is gone.
+    drop(server);
+    assert_eq!(
+        serve_stdio(policy).err().unwrap().kind,
+        ErrorKind::AlreadyServing
+    );
+}
+
+/// The served side's receive classes. Nothing is consumed until the whole
+/// input was read: sixteen normal notifications fill the queue, the lossy
+/// ones after them are dropped and counted, the urgent request takes the
+/// reserved slot.
+fn serve_intake() {
+    let (server, mut events) = serve_stdio(DevicePolicy { classify }).unwrap();
+    assert_eq!(block_on(server.termination()), EndReason::InputClosed);
+    for index in 0..EVENT_CAPACITY {
+        let Some(Event::Message(message)) = next_event(&mut events) else {
+            panic!("expected normal notification {index}")
+        };
+        assert_eq!(message.field("params").unwrap().get(), format!("[{index}]"));
+    }
+    let lost = |messages| DropCount {
+        messages,
+        faults: 0,
+        overflowed: false,
+    };
+    let Some(Event::Dropped(count)) = next_event(&mut events) else {
+        panic!("expected the drops ahead of the urgent request")
+    };
+    assert_eq!(count, lost(INTAKE_LOGS_BEFORE));
+    let Some(Event::Message(urgent)) = next_event(&mut events) else {
+        panic!("expected the urgent request in the reserved slot")
+    };
+    let MessageKind::Request { id, method } = urgent.kind else {
+        panic!("expected a request: {urgent:?}")
+    };
+    assert_eq!(method, "urgent");
+    let Some(Event::Dropped(count)) = next_event(&mut events) else {
+        panic!("expected the drops ahead of the end")
+    };
+    assert_eq!(count, lost(INTAKE_LOGS_AFTER));
+    assert!(matches!(
+        next_event(&mut events),
+        Some(Event::Ended(EndReason::InputClosed))
+    ));
+    assert!(next_event(&mut events).is_none());
+    block_on(
+        server
+            .respond(&id, Outcome::Result(&raw("\"urgent\"")))
+            .unwrap(),
+    )
+    .unwrap();
+    server.close_output();
 }
 
 fn console_probe() -> serde_json::Value {
@@ -212,6 +404,18 @@ fn rpc(mode: &str) {
         | "stderr_after_terminal"
         | "stderr_dropped_events" => {
             stderr_scenario(mode);
+            return;
+        }
+        "lanes" => {
+            lanes(&mut record);
+            return;
+        }
+        "serve_eof" => {
+            serve_eof();
+            return;
+        }
+        "serve_intake" => {
+            serve_intake();
             return;
         }
         "root_exits" | "capture_root_exits" => {
@@ -393,6 +597,11 @@ fn rpc(mode: &str) {
             continue;
         }
         let id = value["id"].to_string();
+        if mode == "held_reply" {
+            // Say the request arrived, then hold its reply behind the barrier.
+            event("RPC_FIXTURE_EOF", true);
+            event("RPC_FIXTURE_RELEASE", false);
+        }
         if mode == "duplicate_keys" {
             requests.push(id);
             if requests.len() == 2 {
