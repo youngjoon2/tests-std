@@ -18,9 +18,10 @@ use crate::{
 use gpui::{App, Context, Entity, Focusable, SharedString, Window, prelude::*};
 use hbs_ui::picker::{Picker, PickerEvent, PickerItem, match_label};
 
-/// The width of the palette's box (ours; where the palette is shown is on the owner's
-/// screen checklist, `ux.md` 12). The layer narrows it in a narrower window.
-pub(super) const PALETTE_WIDTH_REM: f32 = 32.;
+/// The width of the box of a picker layer, the palette's and a finder's (ours; where the
+/// palette is shown is on the owner's screen checklist, `ux.md` 12, and the finder is shown
+/// as the palette is, `ux.md` 2.1.2). The layer narrows it in a narrower window.
+pub(super) const PICKER_BOX_WIDTH_REM: f32 = 32.;
 
 /// One command of the palette as it was asked when the list was built: the order of the rows
 /// is the order of an empty query (registered commands, then the shell's four).
@@ -114,12 +115,13 @@ fn item(row: &PaletteRow, matches: Vec<std::ops::Range<usize>>) -> PickerItem {
 }
 
 /// Gives `picker` the items for `query`. A set is late (`Ok(false)`) when the field changed in
-/// between; the field's next `QueryChanged` brings the answer for its new value. The rows are
-/// checked one-line texts, so the picker has nothing to refuse.
-fn offer(picker: &Entity<Picker>, query: &str, items: Vec<PickerItem>, cx: &mut App) {
+/// between; the field's next `QueryChanged` brings the answer for its new value. The rows of
+/// the palette and of a finder are checked one-line texts with a reason on every disabled
+/// row, so the picker has nothing to refuse.
+pub(super) fn offer(picker: &Entity<Picker>, query: &str, items: Vec<PickerItem>, cx: &mut App) {
     let answer = picker.update(cx, |picker, cx| picker.set_items(query, items, cx));
     if let Err(error) = answer {
-        panic!("checked palette rows: {error}");
+        panic!("checked picker rows: {error}");
     }
 }
 
@@ -128,7 +130,8 @@ impl Shell {
     /// also closes it (the kit layer's `on_outside_press`). When the overlay closes, focus goes
     /// back to where it was if the active center item is still the one that was active when
     /// the overlay opened, else to the active item (the lead's answer to row 2, request 2).
-    /// While the unsaved-changes confirmation is shown it is `OverlayOpen`.
+    /// While another overlay is shown it is `OverlayOpen`: the opening keys handle their own
+    /// layer only (48.3).
     pub fn toggle_palette(
         &mut self,
         window: &mut Window,
@@ -136,13 +139,13 @@ impl Shell {
     ) -> Result<(), ShellError> {
         match &self.layer {
             Some(Layer {
-                kind: LayerKind::Confirm { .. },
+                kind: LayerKind::Palette { .. },
                 ..
-            }) => Err(ShellError::OverlayOpen),
-            Some(_) => {
+            }) => {
                 self.close_layer(window, cx);
                 Ok(())
             }
+            Some(_) => Err(ShellError::OverlayOpen),
             None => {
                 self.open_palette(window, cx);
                 Ok(())
@@ -217,8 +220,9 @@ impl Shell {
 
     /// Asks whether `target` can run now. A registered check runs here, inside the shell's
     /// update, with the shell's context (G-6, synchronous); a command without a check is
-    /// available. The shell's save and close need an active document tab, next and previous
-    /// two entries in the strip (46.8).
+    /// available. The shell's save and close need an active document tab (46.8); next and
+    /// previous need two entries in the strip and an active one to move from, which a restored
+    /// state that names a missing panel leaves without (48.13).
     fn availability(&self, target: Target, cx: &App) -> Availability {
         match target {
             Target::Registered(index) => self.commands[index]
@@ -233,7 +237,7 @@ impl Shell {
                 }
             }
             Target::Shell(ShellCommand::Next | ShellCommand::Previous) => {
-                if self.strip_len() >= 2 {
+                if self.strip_len() >= 2 && self.active_item().is_some() {
                     Availability::Available
                 } else {
                     Availability::Unavailable(OneLine::fixed(UNAVAILABLE_NO_OTHER_TAB))
@@ -386,8 +390,8 @@ impl Shell {
         }
     }
 
-    /// A tab key, or the shell command of the palette with the same result (46.5). While the
-    /// palette or the confirmation is shown the tab keys do nothing (46.6).
+    /// A tab key, or the shell command of the palette with the same result (46.5). While an
+    /// overlay is shown the tab keys do nothing (46.6, 48.3).
     pub(super) fn shell_command(
         &mut self,
         command: ShellCommand,
@@ -535,5 +539,180 @@ mod tests {
         ];
         assert_eq!(ids(&palette_items(&rows, "보기")), ["short", "long"]);
         assert!(palette_items(&rows, "xyz").is_empty());
+    }
+
+    // --- next and previous with nothing active (`hbs_shell.md` 48.13) ----------------------
+
+    use super::super::CenterItem;
+    use crate::{
+        DocumentTab, LayoutState, Panel, PreparedLayout, Rect, Region, Registry, TabId,
+        install_keymap,
+    };
+    use gpui::{
+        AppContext, Context, FocusHandle, IntoElement, Render, TestAppContext, VisualTestContext,
+        div, px, size,
+    };
+    use hbs_ui::UiAppearance;
+
+    struct Blank {
+        focus: FocusHandle,
+    }
+    impl Render for Blank {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().track_focus(&self.focus).size_full()
+        }
+    }
+    impl gpui::Focusable for Blank {
+        fn focus_handle(&self, _: &App) -> gpui::FocusHandle {
+            self.focus.clone()
+        }
+    }
+
+    /// A shell with the two center panels `one` and `two` whose restored state names
+    /// `active` as the active center panel.
+    fn two_panels(
+        cx: &mut TestAppContext,
+        active: Option<&'static str>,
+    ) -> (Entity<Shell>, VisualTestContext) {
+        cx.update(|cx| {
+            install_keymap(cx);
+            hbs_ui::install_text_input_keymap(cx).unwrap();
+        });
+        let mut state = LayoutState::default();
+        state.regions[Region::Center.index()].active_panel = active.map(str::to_owned);
+        let prepared =
+            PreparedLayout::prepare(Some(state), &[Rect::new(0., 0., 1920., 1080.)]).unwrap();
+        assert_eq!(prepared.rejected, None);
+        let handle = cx.open_window(size(px(1280.), px(800.)), move |window, cx| {
+            let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
+            let mut registry = Registry::default();
+            for (id, title) in [("one", "하나"), ("two", "둘")] {
+                registry
+                    .add_panel(Panel::new(id, title, Region::Center, |_, cx| {
+                        cx.new(|cx| Blank {
+                            focus: cx.focus_handle(),
+                        })
+                    }))
+                    .unwrap();
+            }
+            Shell::new(registry, appearance, prepared, window, cx)
+        });
+        let shell = handle.root(cx).unwrap();
+        let cx = VisualTestContext::from_window(handle.into(), cx);
+        cx.run_until_parked();
+        (shell, cx)
+    }
+
+    /// What the shell answers for next and previous, in this order.
+    struct Answers {
+        /// Their availability.
+        availability: Vec<Availability>,
+        /// The reasons of their palette rows.
+        reasons: Vec<Option<String>>,
+        /// `run_command` for each.
+        runs: Vec<Result<(), ShellError>>,
+    }
+
+    fn next_and_previous(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> Answers {
+        cx.update(|window, cx| {
+            shell.update(cx, |shell, cx| {
+                let targets = [ShellCommand::Next, ShellCommand::Previous];
+                let availability = targets
+                    .map(|command| shell.availability(Target::Shell(command), cx))
+                    .to_vec();
+                let reasons = shell
+                    .palette_rows(cx)
+                    .into_iter()
+                    .filter(|row| row.id == COMMAND_TAB_NEXT || row.id == COMMAND_TAB_PREVIOUS)
+                    .map(|row| row.reason.map(|reason| reason.as_str().to_owned()))
+                    .collect();
+                let runs = [COMMAND_TAB_NEXT, COMMAND_TAB_PREVIOUS]
+                    .map(|id| shell.run_command(id, window, cx))
+                    .to_vec();
+                Answers {
+                    availability,
+                    reasons,
+                    runs,
+                }
+            })
+        })
+    }
+
+    #[gpui::test]
+    fn next_and_previous_cannot_run_while_a_restored_state_leaves_nothing_active(
+        cx: &mut TestAppContext,
+    ) {
+        let (shell, mut cx) = two_panels(cx, Some("missing"));
+        // Two entries in the strip and none active: there is nothing to move from.
+        assert_eq!(cx.update(|_, cx| shell.read(cx).active_item()), None);
+        assert_eq!(cx.update(|_, cx| shell.read(cx).strip_len()), 2);
+        let no_other = Availability::Unavailable(OneLine::fixed(UNAVAILABLE_NO_OTHER_TAB));
+        let Answers {
+            availability,
+            reasons,
+            runs,
+        } = next_and_previous(&shell, &mut cx);
+        assert_eq!(availability, [no_other.clone(), no_other]);
+        assert_eq!(
+            reasons,
+            [
+                Some("옮겨 갈 탭 없음".to_owned()),
+                Some("옮겨 갈 탭 없음".to_owned())
+            ]
+        );
+        for (run, id) in runs
+            .into_iter()
+            .zip([COMMAND_TAB_NEXT, COMMAND_TAB_PREVIOUS])
+        {
+            assert_eq!(
+                run,
+                Err(ShellError::Unavailable {
+                    id: id.into(),
+                    reason: OneLine::fixed(UNAVAILABLE_NO_OTHER_TAB),
+                })
+            );
+        }
+        // A document tab opened: it is active, so both can run again.
+        cx.update(|window, cx| {
+            let view = cx.new(|cx| Blank {
+                focus: cx.focus_handle(),
+            });
+            let tab = DocumentTab::new(TabId::new("doc-a").unwrap(), "가.hbt", view, cx);
+            shell
+                .update(cx, |shell, cx| shell.open_tab(tab, window, cx))
+                .unwrap();
+        });
+        cx.run_until_parked();
+        let Answers {
+            availability,
+            reasons,
+            runs,
+        } = next_and_previous(&shell, &mut cx);
+        assert_eq!(
+            availability,
+            [Availability::Available, Availability::Available]
+        );
+        assert_eq!(reasons, [None, None]);
+        assert_eq!(runs, [Ok(()), Ok(())]);
+    }
+
+    #[gpui::test]
+    fn next_and_previous_can_run_with_two_entries_and_one_active(cx: &mut TestAppContext) {
+        // The state names a panel that exists: it is active.
+        let (shell, mut cx) = two_panels(cx, Some("two"));
+        assert_eq!(
+            cx.update(|_, cx| shell.read(cx).active_item()),
+            Some(CenterItem::Panel(1))
+        );
+        let Answers {
+            availability,
+            reasons,
+            ..
+        } = next_and_previous(&shell, &mut cx);
+        assert_eq!(
+            availability,
+            [Availability::Available, Availability::Available]
+        );
+        assert_eq!(reasons, [None, None]);
     }
 }

@@ -58,6 +58,11 @@ impl Shell {
         self.layer.as_ref().map(|layer| match &layer.kind {
             LayerKind::Palette { .. } => ShellOverlay::Palette,
             LayerKind::Confirm { tab, .. } => ShellOverlay::UnsavedConfirm { tab: tab.clone() },
+            LayerKind::Finder(finder) => ShellOverlay::Finder {
+                id: finder.id.clone(),
+            },
+            LayerKind::CloseWindow { .. } => ShellOverlay::CloseWindowConfirm,
+            LayerKind::Prompt { id, .. } => ShellOverlay::Prompt { id: id.clone() },
         })
     }
 
@@ -72,11 +77,15 @@ impl Shell {
         }
     }
 
-    /// The unsaved-changes confirmation while it is shown.
+    /// The box of the question layer that is shown: the unsaved-changes confirmation, the
+    /// window-close confirmation or a registrant's question (48.3); `overlay()` says which.
     pub fn confirmation(&self) -> Option<Entity<Modal>> {
         match &self.layer {
             Some(Layer {
-                kind: LayerKind::Confirm { modal, .. },
+                kind:
+                    LayerKind::Confirm { modal, .. }
+                    | LayerKind::CloseWindow { modal }
+                    | LayerKind::Prompt { modal, .. },
                 ..
             }) => Some(modal.clone()),
             _ => None,
@@ -121,7 +130,10 @@ impl Shell {
         self.prepare_tabs();
         self.sync_strip(window, cx);
         cx.emit(TabEvent::Opened { id: id.clone() });
-        self.activate(CenterItem::Tab(id), window, cx);
+        self.activate(CenterItem::Tab(id.clone()), window, cx);
+        if dirty {
+            self.close_sees_dirty(&id, cx);
+        }
         Ok(())
     }
 
@@ -165,7 +177,8 @@ impl Shell {
     }
 
     /// Sets whether the document tab `id` is dirty (`저장 안 됨`). The registrant feeds it
-    /// from its document; the shell decides nothing about it.
+    /// from its document; the shell decides nothing about it, except that a tab becoming dirty
+    /// ends a pending close of the window (48.6, 5).
     pub fn set_tab_dirty(
         &mut self,
         id: &TabId,
@@ -180,6 +193,9 @@ impl Shell {
             self.prepare_tabs();
             self.sync_strip_later(cx);
             cx.notify();
+            if dirty {
+                self.close_sees_dirty(id, cx);
+            }
         }
         Ok(())
     }
@@ -489,10 +505,11 @@ impl Shell {
                 restore_hidden_focus(&closed.focus, &target, window, cx);
             }
         }
-        cx.emit(TabEvent::Closed { id });
+        cx.emit(TabEvent::Closed { id: id.clone() });
         if let Some(next) = next {
             cx.emit(TabEvent::Activated { id: next });
         }
+        self.close_sees_closed(&id, cx);
         cx.notify();
     }
 

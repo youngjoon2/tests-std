@@ -508,8 +508,8 @@ impl Shell {
   |---|---|---|---|
   | `shell.tab.save` | `탭: 저장` | `Ctrl+S` | 활성 문서 탭이 없으면 `쓸 수 없음(열린 문서 탭 없음)` |
   | `shell.tab.close` | `탭: 닫기` | `Ctrl+W` | 활성 문서 탭이 없으면 `쓸 수 없음(열린 문서 탭 없음)` |
-  | `shell.tab.next` | `탭: 다음 탭` | `Ctrl+PageDown` | 띠의 항목이 둘보다 적으면 `쓸 수 없음(옮겨 갈 탭 없음)` |
-  | `shell.tab.previous` | `탭: 이전 탭` | `Ctrl+PageUp` | 띠의 항목이 둘보다 적으면 `쓸 수 없음(옮겨 갈 탭 없음)` |
+  | `shell.tab.next` | `탭: 다음 탭` | `Ctrl+PageDown` | 띠의 항목이 둘보다 적거나 활성 항목이 없으면(48.13) `쓸 수 없음(옮겨 갈 탭 없음)` |
+  | `shell.tab.previous` | `탭: 이전 탭` | `Ctrl+PageUp` | 띠의 항목이 둘보다 적거나 활성 항목이 없으면(48.13) `쓸 수 없음(옮겨 갈 탭 없음)` |
 
   이유는 `UNAVAILABLE_NO_DOCUMENT_TAB`과 `UNAVAILABLE_NO_OTHER_TAB`이다. 명령을 고른 결과는 같은
   키를 누른 것과 같다(46.5).
@@ -671,7 +671,8 @@ impl Shell {
   계약 변경(`ux.md` 7.1).
 - 1단계의 한계로 받아들인 것(결정 12절, "남은 것" 4와 5). 복원된 상태가 없는 패널 ID를 가리켜 가운데에
   활성 항목이 없으면, `탭: 다음 탭`과 `탭: 이전 탭`은 띠의 항목 수만 보므로 쓸 수 있음으로 보이지만
-  아무 일도 하지 않는다. 층이 떠 있는 동안 포커스가 있던 영역이 숨는 경우는 46.6에 있다.
+  아무 일도 하지 않았다. 이것은 꾸러미 S2-G4가 고쳤다(48.13). 층이 떠 있는 동안 포커스가 있던 영역이
+  숨는 경우는 46.6에 있다.
 
 ### 46.14 fixture와 시험 대상
 
@@ -791,8 +792,8 @@ impl Shell {
 - **표기.** 46절과 같다. **[출발점]**은 참고서가 확인하지 못했거나 계획과 `ux.md`가 정하지 않아 이
   계약이 정한 값이고 소유자 화면 확인표 1차에 오른다(`ux.md` 12절).
 - **상태.** 꾸러미 S2-CGa 행 2가 표면, 값 타입, 두 키, 팔레트의 알림, 다시 누름, 창 닫기의 글, 배치의
-  글, 걸린 닫기 밖의 두 알림, 두 탐침을 썼다. 찾기, 창 닫기, 물음의 본문은 꾸러미 S2-G4가 쓴다.
-  그때까지의 자리(`ShellError::NotInThisStage`)는 48.16에 있다.
+  글, 걸린 닫기 밖의 두 알림, 두 탐침을 썼다. 찾기, 창 닫기, 물음의 본문은 꾸러미 S2-G4가 썼고 단계
+  표지(`ShellError::NotInThisStage`)를 지웠다(48.16). 이 절의 표면은 모두 동작한다.
 - **앞 절에서 고친 문장.** 머리 문단, 표면 표, 고정 키 표와 그 아래 첫 줄, 4.4 대조표의 키 줄, 그 아래
   "가정하면 안 되는 것", 46.4의 다시 누름, 46.6의 층 목록, 46.8의 검색 칸 알림, 46.11의 가정, 46.12의 표
   세 줄, 46.13의 머리, 46.14의 키 줄. 바뀐 기존 시험은 48.1에 있다.
@@ -806,7 +807,8 @@ impl Shell {
 | 물음과 알림의 사건 | `prompt.rs`, `notice.rs` | `surface/contract48.rs`, `prompt` |
 | 배치의 글 | `layout_text.rs` | `surface/contract48.rs`, `fixture/contract48.rs` |
 | 두 키, 명령 id, 오류 | `keymap.rs`, `command.rs`, `document_tab.rs`(오류의 글) | `fixture`, `fixture/contract48.rs`, `surface/contract48.rs`, `palette` |
-| 찾기, 창 닫기, 물음의 메서드 | `shell_finder.rs`, `shell_window.rs`, `shell_prompt.rs`(`shell`의 자식 모듈) | `finder`, `window`, `prompt`, `surface/contract48.rs`(걸린 닫기 밖의 두 알림) |
+| 찾기, 창 닫기, 물음의 메서드 | `shell_finder.rs`, `shell_window.rs`, `shell_prompt.rs`(`shell`의 자식 모듈) | `finder`, `window`, `prompt`, `surface/contract48.rs`(걸린 닫기 밖의 두 알림), 소스 안 `shell_finder.rs`(찾기의 줄: 차례, 일치 범위, 마지막 줄 둘의 글. 백그라운드: 한 번에 하나, 가장 새 검색어 하나, 지난 목록의 결과를 버림, picker가 바뀐 뒤 끝난 실행이 다음 목록을 막지 않음) |
+| 다음·이전 탭의 쓸 수 있음(48.13) | `shell_palette.rs` | 소스 안 `shell_palette.rs`의 두 시험 |
 | 두 키를 받는 곳, 겹침 층 | `shell.rs` | `surface/contract48.rs` |
 | 키가 등록한 쪽의 명령을 돌리는 곳, 팔레트 검색 칸의 알림 | `shell_palette.rs` | `surface/contract48.rs` |
 | 다시 누름 | `shell_tabs.rs`(1단계의 처리 그대로) | 소스 안 `shell_tests.rs`의 두 시험 |
@@ -869,7 +871,7 @@ pub fn layout_from_text(text: &str) -> Result<LayoutState, LayoutTextError>;
 pub enum ShellOverlay { Palette, UnsavedConfirm { tab: TabId },
     Finder { id: FinderId }, CloseWindowConfirm, Prompt { id: SharedString } }       // 뒤의 셋이 새 갈래
 pub enum ShellError { OverlayOpen, UnknownCommand(SharedString), Unavailable { id: SharedString, reason: OneLine },
-    ClosePending, FinderNotShown(FinderId), NotInThisStage }                         // 뒤의 셋이 새 갈래
+    ClosePending, FinderNotShown(FinderId) }                                         // 뒤의 둘이 새 갈래
 impl EventEmitter<FinderEvent> for Shell {}  impl EventEmitter<WindowEvent> for Shell {}
 impl EventEmitter<PromptEvent> for Shell {}  impl EventEmitter<ShellNotice> for Shell {}
 impl Shell {
@@ -1041,7 +1043,7 @@ impl Shell {
 - `ShellNotice::RenderFailed(글)`: 팔레트나 찾기의 검색 칸이 글을 그리지 못했다. 글은 키트가 준
   그대로다.
 - 셸은 알림을 그리지 않는다. 보이는 것은 등록한 쪽이다(조립의 메시지 항목, 계약 49). 행 2가 팔레트의
-  둘을 이었고, 찾기의 둘은 S2-G4가 잇는다.
+  둘을, S2-G4가 찾기의 둘을 이었다.
 
 ### 48.9 이미 활성인 탭을 다시 누름
 
@@ -1114,7 +1116,7 @@ impl Shell {
 ### 48.13 1단계의 한계
 
 - 46.13의 첫째 한계(복원된 상태가 없는 패널 ID를 가리켜 가운데에 활성 항목이 없을 때 `탭: 다음 탭`과
-  `탭: 이전 탭`이 쓸 수 있음으로 보이지만 아무 일도 하지 않음)는 S2-G4가 지금의 표면 안에서 고친다:
+  `탭: 이전 탭`이 쓸 수 있음으로 보이지만 아무 일도 하지 않음)는 S2-G4가 지금의 표면 안에서 고쳤다:
   두 명령은 띠의 항목이 둘 이상이고 가운데에 활성 항목이 있을 때만 쓸 수 있고, 아니면
   `쓸 수 없음(옮겨 갈 탭 없음)`이다(계획 6.3의 13). 시험은 `shell_palette.rs`의 소스 안 시험이다.
   `palette_cases()`의 사례는 복원 상태를 쓰지 않으므로 바뀌지 않는다.
@@ -1173,10 +1175,10 @@ impl Shell {
 | `fixture/contract48.rs` | fixture의 성질(새 키 줄, 창 닫기의 글, 배치의 글이 그 상태를 말함, 상태가 맞고 기본값과 다름), 사본 시험(창 닫기의 상수, 명령 id, 상한), 근거 시험(참고서 §3.2의 키 표, 가져오지 않는 키와 §9.9, `ux.md` 2.1.1 "창을 닫을 때", 2.1.2 "파일 찾기", 7.1의 "열두 줄") | 행 2 |
 | `surface/contract48.rs` | 동작하는 것: `close_window_message`, 배치의 글(fixture와의 왕복, 다른 차례와 공백과 정수, 모르는 멤버와 두 번 쓴 멤버, 빠진 멤버와 모양, 판, 발췌, 읽힌 값의 거절, 유한하지 않은 수), 값 타입, 새 오류의 글, 두 키, 팔레트의 알림, 걸린 닫기 밖의 두 알림, 확인할 것 8과 9의 탐침. `version` 멤버를 담은 시험 글은 같은 이유로 자료 파일이다(`surface/layout_text/`의 `reordered.json`, `other_versions.jsonl`) | 행 2 |
 | 소스 안 `shell_tests.rs` | 다시 누름 둘(48.9) | 행 2 |
-| `finder`, `window`, `prompt` | 행 2: 단계 표지를 보는 시험. S2-G4: 아래 사례 목록 | S2-G4 |
+| `finder`, `window`, `prompt` | 아래 사례 목록(S2-G4가 행 2의 단계 표지 시험을 이것으로 다시 썼다) | S2-G4 |
 
-**사례 목록.** S2-G4가 시험으로 쓴다(계획 G-15: 바이트는 S2-G4가 쓴다). 모듈 `finder`, `window`,
-`prompt`, 그리고 `src/*.rs`의 소스 안 시험.
+**사례 목록.** S2-G4가 시험으로 썼다(계획 G-15: 바이트는 S2-G4가 쓴다). 모듈 `finder`, `window`,
+`prompt`, 그리고 `src/*.rs`의 소스 안 시험(`shell_finder.rs`, `shell_palette.rs`).
 
 - 찾기: 항목, 검색어, 기대하는 차례와 활성 항목(48.4의 3: 등급, `detail`에만 맞은 항목은 뒤, 첫
   일치의 자리를 scalar로 세면 바이트와 차례가 바뀌는 때, 길이, 등록한 쪽의 차례), 빈 검색어(등록한
@@ -1208,8 +1210,9 @@ impl Shell {
 
 ### 48.16 이 단계의 자리와 S2-G4의 몫
 
-행 2의 자리는 계획 G-1의 단계 표지(`ShellError::NotInThisStage`, 글 `이 단계에 없음`)다. S2-G4가 본문을
-쓰고 그 갈래를 지운다. 그 갈래를 보는 시험은 S2-G4가 다시 쓰는 `finder`, `window`, `prompt`에만 있다.
+행 2의 자리는 계획 G-1의 단계 표지(`ShellError::NotInThisStage`, 글 `이 단계에 없음`)였다. S2-G4가 본문을
+쓰고 그 갈래를 지웠다. 그 갈래를 보던 시험은 `finder`, `window`, `prompt`에만 있었고 S2-G4가 새 동작의
+시험으로 다시 썼다. 아래 표는 두 몫의 기록이다.
 
 | 표면 | 행 2의 본문 | S2-G4 |
 |---|---|---|
@@ -1316,6 +1319,28 @@ Zed의 동작을 확인하지 못해 우리가 정한 것 [출발점]: 맞추기
 7. 창 닫기 확인의 글의 꼴과 덧붙임이 없음(48.6의 3). `ux.md` 2.1.1은 "제목을 띠의 순서로 든다"만 적었다.
 8. 다시 누름은 `Activated`를 다시 보낸다(48.9).
 9. 물음이 떠 있는 동안 창이 닫히면 답이 오지 않는다(48.7).
+
+**S2-G4의 읽기**(계약이 고를 자리를 남긴 곳. 주도 세션이 받아들이거나 고친다).
+
+1. 목록이 다시 `pending`이 되면(`set_finder_items`의 `pending`) 지난 목록의 줄을 보이던 picker는 같은
+   검색어를 가진 새 picker로 바뀐다. 셸의 갱신이 끝난 뒤이고, 포커스가 옛 검색 칸에 있었으면 새 칸으로
+   간다. 키트의 고르기 목록은 새 검색어로만 `찾는 중`으로 돌아가기 때문이다(`hbs_ui.md` 46.16). 그래서
+   `finder()`가 주는 entity가 바뀐다. 검색 칸이 조합 중이면 바꾸지 않는다: 조합이 확정되어 검색어가
+   바뀌면 목록은 `찾는 중`이 된다.
+2. `pending`이 아닌 새 목록은 지금 검색어를 다시 답한다(48.4의 8). 그 답이 백그라운드에서 오는 동안
+   목록은 지난 목록의 같은 검색어의 줄을 보인다(검색어는 바뀌지 않았다). 지난 목록으로 돌던 결과는
+   버린다.
+3. 백그라운드의 규칙(48.4의 7)은 빈 검색어에도 같다: 항목이 `FINDER_FOREGROUND_MAX`개를 넘으면 찾기는
+   `찾는 중`으로 열리고 첫 결과가 오면 목록이 된다.
+4. 창 닫기 확인이 떠 있는 동안 저장 안 된 탭이 모두 없어진 뒤에 온 닫기 요청(시스템의 닫기 같은 것)은
+   48.6의 2대로 `CloseRequested`, `CloseConfirmed`이고, 떠 있던 창 닫기 확인은 답 없이 닫힌다(포커스는
+   46.6대로). 그 확인의 답이 같은 닫기를 한 번 더 끝내지 않게 하려고.
+5. 걸린 닫기의 묶음에서 탭이 모두 닫혀 남은 탭이 없으면 확정이다. 남은 탭으로 48.6의 5를 보면 빈 묶음은
+   모두 쓰였다. 그 탭을 닫은 것은 사용자의 `저장 안 함`이나 등록한 쪽의 `discard_tab`이다.
+6. "저장 안 됨이 된다"(48.6의 5)는 바뀜이다: 이미 저장 안 됨인 탭의 `set_tab_dirty(true)`는 걸린 닫기를
+   끝내지 않는다. 쓰는 사이에 고친 탭은 그 탭의 `report_saved`가 왔을 때 저장 안 됨이므로 `Edited`로
+   끝난다. 같은 까닭으로, 등록한 쪽이 쓰인 탭의 저장 안 됨을 지우기(`set_tab_dirty(false)`) 전에
+   `report_saved`를 부르면 그 닫기는 `Edited`로 끝난다.
 
 **주도 세션에 묻는 것.**
 
