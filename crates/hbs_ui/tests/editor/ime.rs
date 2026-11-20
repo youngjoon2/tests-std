@@ -308,6 +308,9 @@ fn the_handler_selection_moves_the_caret_inside_its_row(cx: &mut TestAppContext)
     assert_eq!(editor.selection(), Selection { anchor: 3, head: 5 });
 }
 
+/// Package S2-G1b widened the events of the commit: a committed `한` is one scalar of the
+/// completion trigger set, so the commit also asks for completions, after its selection event
+/// (`hbs_ui.md` 28.6, S2-CG decision 12).
 #[gpui::test]
 fn composing_steps_make_no_request_and_no_selection_event_and_a_commit_makes_one(
     cx: &mut TestAppContext,
@@ -326,8 +329,16 @@ fn composing_steps_make_no_request_and_no_selection_event_and_a_commit_makes_one
     editor.harness.commit(&part, None, "한");
     editor.settle();
     assert_eq!(editor.host.requests().len(), 1);
+    let generation = editor.harness.read(|widget, _| widget.generation());
     assert_eq!(
         events.take(),
-        [EditorEvent::SelectionChanged(Selection::caret(4))]
+        [
+            EditorEvent::SelectionChanged(Selection::caret(4)),
+            EditorEvent::CompletionRequested {
+                generation,
+                offset: 4,
+                typed: true,
+            },
+        ]
     );
 }

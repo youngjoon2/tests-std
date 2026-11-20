@@ -627,9 +627,10 @@ pub enum EditorEvent {
     Rejected(EditorError),
     RenderFailed(SharedString),
     /// Contract 28: the owner may answer with a completion menu for `generation` at
-    /// `offset`. `typed`: an accepted typing request inserted one scalar of the trigger set;
-    /// `false` for `ShowCompletions`. `generation` is the widget's generation when the event
-    /// was sent (after that typing request), the one `set_menu` takes.
+    /// `offset`. `typed`: an accepted `Typing` or `Composition` request of the widget inserted
+    /// one scalar of the trigger set with one edit; `false` for `ShowCompletions`.
+    /// `generation` is the widget's generation when the event was sent (after that request),
+    /// the one `set_menu` takes.
     CompletionRequested {
         generation: u64,
         offset: usize,
@@ -1599,12 +1600,10 @@ impl DocumentEditor {
                 self.preferred_x = None;
                 self.change_selection(request.selection_after, !kept, cx);
                 self.reveal = Some(Reveal::Caret);
-                // 28.6 names `Composition` requests too. A committed composition does not ask
-                // here, because a stage-1 test of the input method (`tests/editor/ime.rs`, out
-                // of package S2-G1's paths) pins the events of a commit to `SelectionChanged`
-                // alone; the report of S2-G1 asks the lead to decide.
-                if !plan.owner
-                    && request.kind == EditKind::Typing
+                // Typed text, a committed composition too, that put in one scalar of the
+                // trigger set asks for completions (28.6); a composing string never comes
+                // here (46.10).
+                if typed
                     && let [edit] = request.edits.as_slice()
                     && is_trigger(&edit.text)
                 {

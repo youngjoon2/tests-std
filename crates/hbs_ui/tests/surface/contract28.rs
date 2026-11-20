@@ -3,11 +3,12 @@
 //! element) and the measurement of check 7 (the tree over 50 000 rows: since package
 //! S2-CGa2 a row source, `Tree::set_source`).
 //!
-//! Only what the contract delivers working is tested here, and only what stays true when
-//! package S2-G1 fills the kit share: `Decorations::new`, the line-move rows of a request, the
-//! protection of the language keys, and the two probes. The stage stubs are tested in the
-//! modules `decorations` and `completion`, which S2-G1 rewrites. The tab strip's `changed:
-//! true` on a change of selection is asserted by `surface/kit.rs`.
+//! Here are the parts the contract delivered working before package S2-G1 wrote the rest of
+//! the kit share: `Decorations::new`, the line-move rows of a request, the protection of the
+//! language keys, and the two probes. The drawing, the menu, the keys, the diagnostic actions
+//! and the options are tested in the modules `decorations` and `completion` (S2-G1, S2-G1b),
+//! the press on the selected tab in `tabs`. The tab strip's `changed: true` on a change of
+//! selection is asserted by `surface/kit.rs`.
 //
 // The windowless test pattern follows https://github.com/zed-industries/zed,
 // e8bc16acee5ae1937600d571d441c4b5d7b0d288, crates/gpui/src/{app/test_context.rs,window.rs}
