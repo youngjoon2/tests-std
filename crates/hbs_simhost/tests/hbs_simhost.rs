@@ -1,18 +1,26 @@
 //! Integration tests of `hbs-sim.exe` (contract 44, host part, `docs/interfaces/hbs_sim.md`
-//! sections 17 to 27).
+//! sections 17 to 27). Every test that starts the host runs as a worker of
+//! `hbs_testkit::supervise` and is driven by events (a reply, the end of stdin, the exit), not
+//! by time.
 //!
-//! - `premises`: the facts the host part rests on, checked between hand-made forms before the
-//!   host has a body: the registry digest the simulator cites and the requests its error
-//!   replies answer, against the six transcripts the real simulator answers. No member of a
-//!   body is read by name here; the field names live only in `hbs_wire`.
-//! - `skeleton`: the skeleton binary refuses to start before it serves. The implementation
-//!   package replaces it with the transcript tests of section 26.
+//! - `premises`: the facts the host part rests on, checked between the reference transcripts
+//!   and the fixtures without the host: the registry digest the simulator cites, the requests
+//!   its error replies answer and their kinds, and that every reading answer carries what
+//!   `supply_v1()` declares (read with the `hbs_wire` codec).
+//! - `transcripts`: the six sessions the simulator answers, request by request, byte for byte.
+//! - `start`: the usage errors of section 18 and the failures of section 19 (code 2).
+//! - `session`: the answers and refusals of sections 21 and 22.
+//! - `ends`: the end of stdin, `shutdown`, lines that are not requests, a broken input
+//!   (sections 20, 23 and 24).
 
 #![expect(
     clippy::unwrap_used,
     reason = "test setup and assertions fail loudly on purpose, also in helpers outside #[test] functions"
 )]
 
+mod ends;
 mod premises;
-mod skeleton;
+mod session;
+mod start;
 mod support;
+mod transcripts;

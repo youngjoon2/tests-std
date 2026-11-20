@@ -1,0 +1,151 @@
+//! How a session ends and what is not a request (`hbs_sim.md` sections 20, 23 and 24): the
+//! end of stdin, `shutdown`, lines that are not requests, notifications, responses, and a
+//! broken input. The requests are the lines of the reference transcripts, written on stdin at
+//! once (`run_bounded`) or one by one over `hbs_rpc` (notifications and responses, which only
+//! `hbs_rpc` writes).
+//!
+//! Requests written at once wait in the host's receive queue, which holds
+//! `hbs_rpc::EVENT_CAPACITY` messages: a parent that writes more requests ahead of their
+//! answers overflows it, and that ends the session as a broken transport (section 23). So no
+//! test here writes more than that many lines at once. `hbs.exe` writes one request and waits
+//! for its answer.
+
+use futures::executor::block_on;
+use hbs_rpc::{EVENT_CAPACITY, Id, Outcome, RawValue};
+use hbs_testkit::run_bounded;
+use hbs_wire::device::{Body, DeviceOpened, Method};
+
+use crate::support::{
+    PROGRAM, Simulator, board_a, case_folder, exchanges, masked_lines, opening, program,
+    reply_lines, request_lines, result, store, supervised, transcript,
+};
+
+/// Every request before the end of stdin is answered, in order, and the host exits with 0.
+/// The slip: a host that stops reading at the end of stdin before it answered what it had
+/// read, that answers out of order, or that exits with another code.
+#[test]
+fn at_the_end_of_stdin_every_request_before_it_is_answered_and_the_code_is_0() {
+    if supervised("ends::at_the_end_of_stdin_every_request_before_it_is_answered_and_the_code_is_0")
+    {
+        return;
+    }
+    let case = case_folder();
+    let args = store(&case.join("inputs"), &board_a());
+    let all = exchanges("pass", transcript("pass"));
+    // The first requests of the session, up to what the receive queue holds; no shutdown.
+    let before = &all[..EVENT_CAPACITY];
+    assert!(
+        before
+            .iter()
+            .all(|x| Method::parse(&x.method) != Some(Method::Shutdown))
+    );
+    let run = run_bounded(program(), &args, &case, &request_lines(before), PROGRAM);
+    assert_eq!(run.exit_code, Some(0));
+    assert_eq!(masked_lines(&run.stdout), reply_lines(before));
+    // Stdin closed with nothing on it: no answer, code 0.
+    let run = run_bounded(program(), &args, &case, b"", PROGRAM);
+    assert_eq!(run.exit_code, Some(0));
+    assert!(run.stdout.is_empty(), "{:?}", run.stdout);
+}
+
+/// After `shutdown` is answered the host exits with 0 and reads no later line. The slip: a
+/// host that answers a request after `shutdown`, or that does not end there.
+#[test]
+fn after_shutdown_is_answered_no_later_line_is_read_and_the_code_is_0() {
+    if supervised("ends::after_shutdown_is_answered_no_later_line_is_read_and_the_code_is_0") {
+        return;
+    }
+    let case = case_folder();
+    let args = store(&case.join("inputs"), &board_a());
+    let all = exchanges("sim_faults", transcript("sim_faults"));
+    assert_eq!(
+        Method::parse(&all[all.len() - 1].method),
+        Some(Method::Shutdown)
+    );
+    assert!(
+        all.len() < EVENT_CAPACITY,
+        "the lines fit the receive queue"
+    );
+    let mut stdin = request_lines(&all);
+    // A request after `shutdown`: the open of the session, which would be answered.
+    stdin.extend_from_slice(&request_lines(&all[1..2]));
+    assert_eq!(
+        Method::parse(&all[1].method),
+        Some(Method::DeviceOpen),
+        "{}",
+        all[1].context
+    );
+    let run = run_bounded(program(), &args, &case, &stdin, PROGRAM);
+    assert_eq!(run.exit_code, Some(0));
+    assert_eq!(masked_lines(&run.stdout), reply_lines(&all));
+}
+
+/// A line that is not a JSON-RPC message gets no answer: there is no id to answer. The host
+/// writes a line on stderr and goes on serving. The slip: a host that answers such a line,
+/// stops serving at it, or says nothing.
+#[test]
+fn a_line_that_is_not_a_message_gets_no_answer_and_serving_goes_on() {
+    if supervised("ends::a_line_that_is_not_a_message_gets_no_answer_and_serving_goes_on") {
+        return;
+    }
+    let case = case_folder();
+    let args = store(&case.join("inputs"), &board_a());
+    let all = exchanges("pass", transcript("pass"));
+    let mut stdin = b"not a message\n[1]\n\n".to_vec();
+    stdin.extend_from_slice(&request_lines(&all[..1]));
+    let run = run_bounded(program(), &args, &case, &stdin, PROGRAM);
+    assert_eq!(run.exit_code, Some(0));
+    assert_eq!(masked_lines(&run.stdout), reply_lines(&all[..1]));
+    assert!(!run.stderr.is_empty(), "a line on stderr for each fault");
+}
+
+/// A line longer than the transport takes ends reading: that is a broken input, exit code 1
+/// (section 23), after the request before it was answered. The slip: a host that treats a
+/// broken input as the clean end of stdin (code 0), or that loses the answer before it.
+#[test]
+fn a_broken_input_ends_serving_with_code_1_after_the_answers_before_it() {
+    if supervised("ends::a_broken_input_ends_serving_with_code_1_after_the_answers_before_it") {
+        return;
+    }
+    let case = case_folder();
+    let args = store(&case.join("inputs"), &board_a());
+    let all = exchanges("pass", transcript("pass"));
+    let mut stdin = request_lines(&all[..1]);
+    stdin.extend(std::iter::repeat_n(b'a', hbs_rpc::MAX_LINE_BYTES + 1));
+    stdin.push(b'\n');
+    let run = run_bounded(program(), &args, &case, &stdin, PROGRAM);
+    assert_eq!(run.exit_code, Some(1));
+    assert_eq!(masked_lines(&run.stdout), reply_lines(&all[..1]));
+    assert!(!run.stderr.is_empty(), "a line on stderr");
+}
+
+/// A notification gets no answer and changes nothing: the open it carries opens no device, so
+/// the request after it opens `d1`. A response from the parent pairs with no request and gets
+/// no answer either. Both leave a line on stderr; serving goes on. The slip: a host that
+/// answers a notification (JSON-RPC answers none), carries it out, or stops serving.
+#[test]
+fn a_notification_and_a_response_get_no_answer_and_change_nothing() {
+    if supervised("ends::a_notification_and_a_response_get_no_answer_and_change_nothing") {
+        return;
+    }
+    let case = case_folder();
+    let mut simulator = Simulator::on(&case, &board_a());
+    let params = opening("main").encode().unwrap();
+    simulator.notify(Method::DeviceOpen.as_str(), Some(&params));
+    let empty = RawValue::from_string("{}".to_owned()).unwrap();
+    block_on(
+        simulator
+            .connection()
+            .respond(&Id::String("rpc:99".to_owned()), Outcome::Result(&empty))
+            .unwrap(),
+    )
+    .unwrap();
+    let reply = simulator.send(Method::DeviceOpen, &opening("main"));
+    let opened: DeviceOpened = result(&reply);
+    assert_eq!(opened.device, "d1");
+    let finished = simulator.finish();
+    assert_eq!(finished.code, Some(0));
+    let stderr = String::from_utf8_lossy(&finished.stderr()).into_owned();
+    assert_eq!(stderr.lines().count(), 2, "one line for each: {stderr}");
+    assert!(finished.unexpected().is_empty());
+}
