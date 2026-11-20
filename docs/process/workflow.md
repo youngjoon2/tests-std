@@ -13,14 +13,14 @@
 | 1 | 주도 세션 | 꾸러미를 쓴다: `brief.md`와 `scope.txt` | 꾸러미 폴더. 상태 `ready` |
 | 2 | 주도 세션 | 꾸러미 worktree를 만들거나 따뜻한 worktree를 돌려쓴다. 구현 에이전트를 띄운다 | 가지 `pkg/<id>`. `running` |
 | 3 | 구현 에이전트 | 범위 안에서 구현한다. 핵심 gate를 통과시킨다. 커밋한다. `report.md`를 쓴다. 마지막 줄로 `REPORT <id> <커밋> gate=PASS\|FAIL`을 낸다 | 커밋과 `report.md`. `reported` |
-| 4 | 주도 세션 | 보고를 디스크에서 확인한다(보고서, 커밋, 깨끗한 worktree). 검토 에이전트를 띄운다 | `in_review` |
+| 4 | 주도 세션 | 보고를 디스크에서 확인한다(보고서, 커밋, 깨끗한 worktree). 별도 검토가 붙는 꾸러미면 검토 에이전트를 띄운다 | `in_review` |
 | 5 | 검토 에이전트 | 지시, 범위, 보고서, 기준 커밋부터의 차이를 읽는다. `review.md`를 쓴다. 마지막 줄로 `REVIEW <id> <커밋> verdict=<판정>`을 낸다 | `review.md` |
 | 6 | 주도 세션 | 인수 점검을 하고 지적을 판정한다. 받아들인 결함이 있으면 `fix.md`를 써서 한 번 돌려보낸다(7절) | `fix` 또는 `approved` |
 | 7 | 주도 세션 | `--no-ff`로 main에 병합한다. 물결의 병합이 끝나면 전체 gate를 돌리고 push한다 | 병합 커밋. `merged` |
 
 규칙:
 
-- 별도 검토는 장비 안전과 프로토콜에 닿는 크레이트(`hbs_engine`, `hbs_rpc`, `hbs_wire`, `hbs_cli`, `hbs_simhost`, `hbs_link`, `hbs_adapter`, `hbs_transport`, `hbs_driver_*`, `hbs_machine_store`)와 3단계 안전 관문의 시험에만 붙는다. 그 꾸러미는 검토의 `PASS` 없이 main에 들어가지 않고, `PASS`는 커밋을 명시한다. 그 밖의 꾸러미는 4~5번을 건너뛰고 핵심 gate와 인수 점검으로 병합한다. 수정 회차 뒤에는 재검토가 없다. 단계 끝마다 단계 전체를 보는 검토 하나를 둔다([ADR 0026](../adr/0026-light-process-and-stage-3-first.md)).
+- 별도 검토는 장비 안전과 프로토콜에 닿는 크레이트(`hbs_engine`, `hbs_rpc`, `hbs_wire`, `hbs_cli`, `hbs_simhost`, `hbs_link`, `hbs_adapter`, `hbs_transport`, `hbs_driver_*`, `hbs_machine_store`)와 3단계 안전 관문의 시험에만 붙는다. 그 꾸러미가 main에 들어가는 것은 보고된 커밋의 판정이 `PASS`일 때(`PASS`는 커밋을 명시한다), 또는 수정 회차의 커밋이면 주도 세션이 `fix.md`와 이전 커밋부터의 차이를 읽고 핵심 gate를 다시 돌렸을 때뿐이다(7절). 수정 회차 뒤에는 재검토가 없다. 그 밖의 꾸러미는 검토 에이전트를 띄우지 않고(4번의 뒤 절반과 5번이 없다) 핵심 gate와 인수 점검으로 병합한다. 단계 끝마다 단계 전체를 보는 검토 하나를 둔다([ADR 0026](../adr/0026-light-process-and-stage-3-first.md)).
 - 구현 에이전트와 검토 에이전트는 서로 다른 에이전트다. 검토 에이전트는 주도 세션의 결론을 받지 않는다.
 - 완료는 에이전트의 마지막 줄이 아니라 디스크에서 읽는다: 보고서, 커밋, gate 출력.
 - 물결 안의 꾸러미는 범위가 겹치지 않는다. 크레이트는 계약 커밋으로만 작업공간에 들어온다. 뿌리 매니페스트, lock 파일, gate의 계층 정책은 계약 꾸러미의 에이전트가 그 커밋에서 고치고(범위 파일이 그 파일들을 `protected`로 정확히 적는다) 주도 세션이 수락해 병합한다. 그런 꾸러미는 한 번에 하나만 돈다([lead.md](lead.md) 4절).
@@ -273,4 +273,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Mode full -S
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-gate.ps1
 ```
 
-- gate가 기계로 보지 않는 것은 검토 에이전트가 본다: render 안의 일, 스냅샷 비용, 정직성 낱말, 시험의 질([AGENTS.md](../../AGENTS.md) 9절).
+- gate가 기계로 보지 않는 것(render 안의 일, 스냅샷 비용, 정직성 낱말, 시험의 질)은 별도 검토가 붙는 꾸러미에서 검토 에이전트가 본다([AGENTS.md](../../AGENTS.md) 9절). 그 밖의 꾸러미에서는 단계 끝의 단계 전체 검토가 본다([ADR 0026](../adr/0026-light-process-and-stage-3-first.md)).

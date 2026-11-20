@@ -4,7 +4,7 @@
 
 프로젝트 `bcm-tests\`에 DUT 프로필 둘, 벤치 하나, 사용자 드라이버 하나, 사용자 명령 하나, 테스트 하나가 있다. 주소와 식별 값은 전부 지어낸 예시다.
 
-**타입 정의(발췌)** `std\types\supply.type.toml`. 제품에 실린 타입도 팩의 타입과 같은 형식이다. 키는 1단계의 `packs\std\types\supply.type.toml`과 같다. 능력 그룹(`protection` 같은 것), 사건, 정격은 이 발췌에 없고 계약 24가 더한다([hbs_catalog.md](../interfaces/hbs_catalog.md)).
+**타입 정의(발췌)** `std\types\supply.type.toml`. 제품에 실린 타입도 팩의 타입과 같은 형식이다. 키는 1단계의 `packs\std\types\supply.type.toml`과 같다. 능력 그룹(`protection` 같은 것), 사건, 정격은 이 발췌에 없고 계약 24가 더한다([hbs_catalog.md](../interfaces/hbs_catalog.md)). `console@1`과 `can@1`도 `supply@1`처럼 안전 동사를 효과 등급과 함께 선언하고, 그 확인에 쓰는 `state` 읽기와 쌍둥이 항목을 둔다. 그래서 이 예제의 `uart`와 [6.11절](06-script-format.md#611-시나리오) S3의 `bus`도 실행 끝에 안전화되고 엔진이 읽어서 확인한다. 동사와 낱말의 철자는 계약 24가 정한다([ADR 0028](../adr/0028-stage-2-contract-decisions.md)).
 
 ```toml
 type = "supply@1"
@@ -122,6 +122,9 @@ type = "console"
 [role.uart.target]
 baud = 115200
 
+[role.bus]
+type = "can"
+
 [identify]                                      # 선택. 꽂힌 보드가 이 프로필인지 확인한다
 check = ['probe.read32 addr=0x1FFF0000 == 0xEC0A0001']
 
@@ -131,6 +134,9 @@ app = "../build/ecu_a/app.elf"
 [var]
 boot_banner = "BOOT OK"
 ```
+
+- 역할 `bus`는 이 장의 테스트가 쓰지 않는다. [6.11절](06-script-format.md#611-시나리오)의 S3이 `uses can bus`와 `duts ecu_a ecu_b`로 쓴다. 2단계의 계약은 이 장의 예제와 S1~S3을 프로젝트 폴더 하나로 시험하므로 이 프로필에 있다([ADR 0028](../adr/0028-stage-2-contract-decisions.md)).
+- `[var]`의 TOML 글은 글이다. 양은 `{ quantity = "5 V" }`처럼 드러내어 쓴다. 제품은 글의 철자에서 양을 읽지 않는다. `boot_banner`는 글이다([ADR 0028](../adr/0028-stage-2-contract-decisions.md)).
 
 `ecu_b.dut.toml`은 물려받고 다른 것만 적는다. 적은 표는 통째로 바뀐다(합치지 않는다). 물려받은 안전 항목은 무장 대화상자에 출처와 함께 보인다.
 
@@ -318,7 +324,7 @@ test Marker in RAM
 ```
 
 - 줄마다 `k`와 `n`이 처음이고 `source`가 마지막이다. 시각이 있는 줄에는 그 시계 `clock`이 붙는다. 멤버의 차례는 1단계의 기준 기록(`fixtures\s1\runs\`)과 같다([hbs_record.md](../interfaces/hbs_record.md) 4절).
-- 기준 기록의 판정 줄은 `clock` 다음에 값 `value`를 적는다(어느 표본의 값인지는 `hbs_record.md` 5.2절). 위 줄에는 `value`가 없다. 콘솔 줄 같은 글 값은 기록의 철자가 아직 없기 때문이다. 그 철자는 글 값을 쓰는 타입을 들이는 계약 24가 정한다(`hbs_record.md` 4.5절).
+- 기준 기록의 판정 줄은 `clock` 다음에 값 `value`를 적는다(어느 표본의 값인지는 `hbs_record.md` 5.2절). 위 줄에는 `value`가 없다. 콘솔 줄 같은 글 값은 기록의 철자가 아직 없기 때문이다(`hbs_record.md` 4.5절). 그 철자는 계약 29가 정한다: 양도 낱말도 아닌 값은 `value` 곁의 멤버 `as`로 종류를 적는다([ADR 0028](../adr/0028-stage-2-contract-decisions.md)). 계약 29가 병합되면 위 줄을 다시 맞춘다.
 - 경로 마디 `step:1`도 1단계의 기록에 없다. step의 마디는 계약 25가 더한다([hbs_schema.md](../interfaces/hbs_schema.md) 8.3절).
 
 배너가 끝내 오지 않으면 그 `expect`가 실패하고, 같은 창의 전류 판정은 따로 남고, 두 번째 테스트는 그대로 돈다(테스트는 서로 독립이다). 파일 teardown이 타깃을 멈추고 릴레이를 열고 출력을 끈다. 끝 상태표는 채널마다 확인됨 또는 지령됨(확인 불가)을 적는다.

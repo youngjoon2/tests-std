@@ -94,12 +94,12 @@ impl DutProfile { pub fn limit(&self, role: &Name, kind: &Name) -> LimitLookup; 
 
 | 키 | TOML 값 | 필수 | 모델 | 확인 |
 |---|---|---|---|---|
-| `schema` | 정수 | 예 | 남지 않는다 | 1이 아니면 `schema-unknown` |
+| `schema` | 정수 | 예 | 남지 않는다 | 1이 아닌 정수면 `schema-unknown`. 정수가 아니면(글 `"1"`, 부동소수) 공통 규칙의 `value-type`이다 |
 | `name` | 글 | 예 | `name` | 이름(`hbs_schema.md` 5절)이 아니면 `name-invalid`. `expected_name`이 `Some(e)`이고 이름이 `e`와 정확히 같지 않으면 `name-mismatch` |
 | `sim` | 글 | 아니오 | `sim`: 읽은 글과 값의 범위 | 없으면 경고 `sim-model-missing`이고 `sim`은 `None`이다 |
 | `rail` | 표 | 아니오 | `rails`: 항목마다 레일 하나, 키 순서 | 아래 |
 | `role` | 표 | 아니오 | `roles`: 항목마다 역할 하나, 키 순서 | 아래 |
-| `extends`, `features`, `safe_order`, `pause_limit`, `allow_unguarded`, `identify`, `image`, `var`, `limit` | | | | `not-supported-yet`. 값은 보지 않는다 |
+| `extends`, `features`, `safe_order`, `pause_limit`, `allow_unguarded`, `identify`, `image`, `var`, `limit` | | | | `not-supported-yet`. 값은 보지 않는다. 머리 표로 써도(`[identify]`) 지적은 그 키에 하나이고 표 안은 보지 않는다 |
 | 그 밖 | | | | `key-unknown` |
 
 - 이름 규칙(설계 14: "파일 이름과 같아야 한다")은 사용자가 준 경로를 받은 프로세스가 본다. `hbs_cli`는 `Some(profile_name_of(경로))`를 준다(`hbs_files.md`). 다이제스트로 이름 붙은 저장본을 읽는 프로세스(`hbs-sim.exe`)는 `None`을 준다. 그 바이트는 다이제스트로 호스트가 확인한 바이트에 묶여 있다.
@@ -116,6 +116,7 @@ impl DutProfile { pub fn limit(&self, role: &Name, kind: &Name) -> LimitLookup; 
 
 - `<이름>`이 이름이 아니면 `name-invalid`(키의 범위). 항목의 값이 표가 아니면 `value-type`.
 - 네 값을 모두 읽었으면 `Quantity::compare`로 `min <= nominal <= max`를 본다. 아니면 `rail-order`다. 하나라도 읽지 못했으면 보지 않는다.
+- 네 값을 다 읽었는데 `Quantity::compare`가 `Err`이면(기준 단위로 바꾸는 수의 계산에 답이 없다. `Number(Overflow)` 같은 것) 순서가 보이지 않으므로 `rail-order`다.
 
 **`[role.<이름>]`** (`role` 표의 항목마다)
 
@@ -124,17 +125,18 @@ impl DutProfile { pub fn limit(&self, role: &Name, kind: &Name) -> LimitLookup; 
 | `type` | 글 | 예 | `type_name` | 타입 이름(점으로 한정한 이름 포함, `hbs_schema.md` 5절)이 아니면 `name-invalid`. `supply@1`처럼 판이 붙은 글도 그렇다 |
 | `feeds` | 글 | 아니오 | `feeds` | 이름이 아니면 `name-invalid`. 이 파일의 `rail` 표에 그 이름의 항목이 없으면 `rail-unknown`. 그 레일 항목에 다른 지적이 있어도 항목이 있으면 `rail-unknown`이 아니다 |
 | `needs` | 글의 배열 | 아니오 | `needs`: 쓴 순서, 겹침도 그대로. 없으면 빈 목록 | 원소가 글이 아니면 `value-type`, 이름이 아니면 `name-invalid`(원소의 범위) |
-| `switches`, `safe`, `flash_regions`, `target` | | | | `not-supported-yet` |
+| `switches`, `safe`, `flash_regions`, `target` | | | | `not-supported-yet`. 값은 보지 않는다. 머리 표로 써도(`[role.main.target]`) 지적은 그 키에 하나이고 표 안은 보지 않는다 |
 | 그 밖 | | | | `key-unknown` |
 
 - `<이름>`이 이름이 아니면 `name-invalid`(키의 범위). 항목의 값이 표가 아니면 `value-type`.
+- `rail-unknown`은 `rail` 표의 키와 견준다. 파일에서 `[role.*]`이 `[rail.*]`보다 앞에 있어도 같다. 뿌리의 `rail`이 아예 없으면 레일 이름이 하나도 없으므로 `feeds`는 `rail-unknown`이다. `rail`이 있지만 표가 아니면 그 값의 `value-type`만 내고 `feeds`의 `rail-unknown`은 보지 않는다(6절: 지적을 받은 값에 기대는 확인은 하지 않는다).
 - `needs`가 없다는 것은 그 역할이 그룹을 요구하지 않는다는 뜻이다. 1단계의 계획은 DUT 프로필 역할의 `needs`를 읽지 않는다: 없는 그룹의 동작은 이미 `unresolved`로 실패한다. 그룹이 타입에 있는지 보는 검사와 그 범위는 계약 25가 정한다(꾸러미 S1-C 결정 12절, `hbs_plan.md` 13절의 24).
 
 **값 읽기의 공통 규칙** (4절과 5절)
 
 - TOML 값의 종류가 표의 것과 다르면 `value-type`이다(값의 범위). 정수 자리의 글, 글 자리의 정수, 표 자리의 글 모두 그렇다.
 - 양의 글은 `Quantity::parse`로 읽는다. `UnitMissing`이면 `unit-missing`, `UnitUnknown`이면 `unit-unknown`, 그 밖의 오류(`Number(..)`, `Trailing`)이면 `value-type`이다. 읽은 양의 차원이 표의 것과 다르면 `dimension-mismatch`다. 모두 값의 범위다.
-- 필수 키가 없으면 `key-missing`이고 범위는 그 키가 없는 표의 범위다(뿌리면 문서 전체).
+- 필수 키가 없으면 `key-missing`이고 범위는 그 키가 없는 표의 범위다(뿌리면 문서 전체). 빠진 필수 키마다 하나다: 프로필의 뿌리에 `schema`와 `name`이 둘 다 없으면 문서 전체의 `key-missing`이 둘이다.
 
 ## 5. 시뮬레이션 모델의 복호 (`decode_sim_model`)
 
@@ -146,6 +148,9 @@ impl DutProfile { pub fn limit(&self, role: &Name, kind: &Name) -> LimitLookup; 
 | `initial` | 표 | 아니오 | `initial`: 항목마다 역할 하나, 키 순서 | 아래 |
 | `rule` | 표의 배열 | 아니오 | `rules`: 원소마다 규칙 하나, 순서대로 | 아래. 배열이 아니거나 원소가 표가 아니면 `value-type` |
 | 그 밖 | | | | `key-unknown` |
+
+- `schema`가 1이 아닌 정수면 `schema-unknown`, 정수가 아니면(글 `"1"`, 부동소수) 4절 공통 규칙의 `value-type`이다.
+- 인라인 표의 배열(`rule = [{ ... }]`)도 `[[rule]]`과 같은 값(표의 배열)이므로 규칙의 배열로 받는다. 그 규칙 표의 범위는 `{`부터 `}`까지다(`hbs_schema.md` 10절 규칙 3).
 
 **`[initial.<역할>]`** (OD-4: 역할 `<역할>`의 쌍둥이가 이 상태 값으로 시작한다)
 
@@ -170,15 +175,15 @@ impl DutProfile { pub fn limit(&self, role: &Name, kind: &Name) -> LimitLookup; 
   | `parse_condition`의 결과 | 복호 |
   |---|---|
   | `Ok`, 왼쪽이 `Operand::Reading` | 그 `Condition`을 담는다. 범위는 글 안의 위치다 |
-  | `Ok`, 왼쪽이 `Operand::Bare` | `operand-not-allowed`. 모델의 조건은 `역할.읽기[.필드]`만 받는다(계획 2.4절) |
+  | `Ok`, 왼쪽이 `Operand::Reading`이 아니다(`Operand::Bare`, 그리고 `#[non_exhaustive]`인 `Operand`에 뒤 계약이 더할 갈래) | `operand-not-allowed`. 모델의 조건은 `역할.읽기[.필드]`만 받는다(계획 2.4절) |
   | `Err`, 종류 `not-supported-yet` | `not-supported-yet` |
   | `Err`, 그 밖의 종류 | `condition-invalid` |
 
   원소가 글이 아니면 `value-type`이다. 빈 배열은 받는다: 조건이 없는 규칙은 언제나 참이다. 역할과 읽기가 있는지는 `hbs_sim`이 본다.
 - `draw`는 키 `role`(글, 이름, 필수)과 입력 키 하나 이상이다. 입력 키마다 효과 하나 `Draw { role, input: 키, value }`이고 파일 순서다.
   - `role`이 없으면 `key-missing`(그 `draw` 표의 범위). 이름이 아니면 `name-invalid`.
-  - 입력 키가 이름이 아니면 `name-invalid`(키의 범위). 값은 양의 글이고 공통 규칙대로 읽는다. 차원은 보지 않는다(입력의 차원은 타입이 안다).
-  - 입력 키가 하나도 없으면 `effect-missing`(그 `draw` 표의 범위).
+  - 입력 키가 이름이 아니면 `name-invalid`(키의 범위). 그래도 `role`이 아닌 키는 입력 키이므로 그 `draw`는 `effect-missing`을 받지 않는다. 값은 양의 글이고 공통 규칙대로 읽는다. 차원은 보지 않는다(입력의 차원은 타입이 안다).
+  - 입력 키가 하나도 없으면 `effect-missing`(그 `draw` 표의 범위). 빈 `draw`(`draw = {}`)는 `key-missing`(`role`)과 `effect-missing` 둘을 받는다.
 
 ## 6. 진단
 
@@ -206,6 +211,7 @@ impl DutProfile { pub fn limit(&self, role: &Name, kind: &Name) -> LimitLookup; 
 | `not-supported-yet` | error | structure | 부분집합 밖의 그 키, 또는 뒤 계약의 꼴인 `when` 원소 | 4, 5절 |
 
 - 값 하나에 지적은 하나다. 지적을 받은 값에 기대는 확인은 하지 않는다(읽지 못한 레일 값이 있으면 `rail-order`를 보지 않고, 이름이 아닌 `feeds`에는 `rail-unknown`을 내지 않는다).
+- "값 하나에 지적 하나"는 값 자신의 종류와 꼴에 대한 지적을 말한다. 표 하나는 지적을 여럿 받을 수 있다: 빠진 필수 키마다 `key-missing` 하나이고, 규칙 표와 `draw` 표는 `key-missing`과 `effect-missing`을 함께 받을 수 있다(4절 공통 규칙, 5절).
 - 한 파일의 지적은 모두 낸다. 첫 지적에서 멈추지 않는다.
 - `diagnostics`는 범위의 시작 순서다. 시작이 같은 지적끼리의 순서는 계약이 아니다.
 - `Decoded::value`는 심각도 `error`인 지적이 하나라도 있으면 `None`이다. 경고(`sim-model-missing`)만 있으면 `Some`이다.
@@ -345,3 +351,16 @@ S1-6이 이 문서만 읽고 구현하므로 계약 단위가 정했다. 주도 
 | 15 | `limit`에서 `feeds`가 프로필에 없는 레일을 가리키면 `Unbound`다 | 계획: `LimitLookup { Bound, Unbound, NoSuchRole }`. 이 경우는 말하지 않는다 |
 | 16 | 처리 없는 사례의 프로필 이름(`board_no_feeds`, `board_two_roles`)과 `vaux` 레일의 값, 두 역할의 이름(`main`, `aux`)과 순서 | 계획 1.4절: "`feeds`가 없는 역할의 손으로 만든 프로필", "supply 역할 둘" |
 | 17 | `board_a_foreign.sim.toml`에서 `[initial.main]`이 규칙 앞에 있다 | 계획 1.2절: "같은 규칙에 더해 외부 시작 상태" |
+
+S1-6이 구현하며 이 표 밖에서 고른 읽기(S1-6 보고의 a~h)도 결정 18절이 구현된 대로 확인했고, 그 동작을 말하는 곳에 적었다(꾸러미 S1-C 결정 21절).
+
+| 읽기 | 적은 곳 |
+|---|---|
+| a. 표가 아닌 `rail` 아래의 `feeds`는 `rail-unknown`을 보지 않고, `rail`이 없으면 `rail-unknown`이다 | 4절 `[role.<이름>]`의 글머리 |
+| b. 비교할 수 없는 레일 값(`Quantity::compare`의 오류)은 `rail-order`다 | 4절 `[rail.<이름>]`의 글머리 |
+| c. 빠진 필수 키마다 `key-missing` 하나이고 한 표가 지적을 여럿 받을 수 있다 | 4절 공통 규칙, 5절 `draw`, 6절 |
+| d. 인라인 표의 배열도 규칙의 배열이고 그 표의 범위는 `{`부터 `}`까지다 | 5절 뿌리 표의 글머리 |
+| e. 이름이 아닌 `draw` 입력 키도 입력 키다(`effect-missing` 없음) | 5절 `draw` |
+| f. `Operand`의 다른 갈래도 `operand-not-allowed`다 | 5절 `parse_condition`의 표 |
+| g. 1이 아닌 정수의 `schema`는 `schema-unknown`, 정수가 아니면 `value-type`이다 | 4절 뿌리 표, 5절 뿌리 표의 글머리 |
+| h. 부분집합 밖의 키를 머리 표로 써도 지적은 그 키에 하나다 | 4절 뿌리 표와 `[role.<이름>]` 표 |
