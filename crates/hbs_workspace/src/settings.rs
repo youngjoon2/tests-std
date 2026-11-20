@@ -524,7 +524,9 @@ fn decode(bytes: &[u8]) -> FileRead {
     };
     let tree = match parse_toml(text.as_bytes()) {
         Ok(tree) => tree,
-        Err(TomlError::Syntax { range, detail }) => {
+        // The excerpt is not kept: line, column and excerpt by the rules of contract 23 are
+        // the accessors of row a2 (27.7 item 6).
+        Err(TomlError::Syntax { range, detail, .. }) => {
             return FileRead::unusable(SettingsFile::Broken(BrokenFile::new(range, detail)));
         }
         // `parse_toml` answers this only for bytes that are not UTF-8 (`hbs_files.md` 3.1).
