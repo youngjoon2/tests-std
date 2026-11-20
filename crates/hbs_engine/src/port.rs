@@ -1,0 +1,197 @@
+//! The boundary between the engine and its host: what the host reports ([`Input`]) and what the
+//! engine asks the host to do ([`Effect`]).
+//!
+//! The device port is the pair [`Effect::Call`] / [`Input::Reply`]. The injected clock is the
+//! `now` and `at` of the inputs: the engine never reads time. Which input answers which effect,
+//! and what the engine records for each, is in the description document (sections 4 and 5).
+
+use hbs_record::{EventBody, SafePlanLine};
+use hbs_schema::{ClockName, Detail, Name, Nanos, Origin, TimeInterval, TimeSpan, Value};
+
+use crate::call::CallSerial;
+use crate::guard::CheckedCall;
+
+/// What the host opened for one role of the plan.
+///
+/// Channel identity is host knowledge. The engine learns it here and writes it into the safe
+/// plan and the end states.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenedRole {
+    pub role: Name,
+    pub channels: Vec<String>,
+}
+
+/// One value a call returned, as the host saw it.
+///
+/// The host has checked it against the declared type and the origin ceiling. `t` and `clock`
+/// are what the adapter reported: recorded, never used for judging (design 7).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Observed {
+    /// The field. A single-valued reading has one field with the reading's own name.
+    pub name: Name,
+    pub value: Value,
+    pub origin: Origin,
+    pub t: TimeInterval,
+    pub clock: ClockName,
+}
+
+/// Why the result of an exchange is not known.
+///
+/// A passed deadline and a lost reply are two causes (ER-3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnknownCause {
+    /// The limit for the answer passed after the request was written.
+    Deadline,
+    /// The request was written and the connection ended before the answer.
+    ReplyLost,
+    /// The adapter answered that the outcome is not known (error `outcome_unknown`).
+    AdapterSaidUnknown,
+    /// The adapter answered with an IO error (error `io`).
+    Io,
+    /// The host did not understand the answer.
+    NotUnderstood,
+}
+
+impl UnknownCause {
+    /// The spelling of the cause: the `kind` of the detail of an `unknown` record line
+    /// (`deadline`, `reply_lost`, `outcome_unknown`, `io`, `not_understood`).
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            UnknownCause::Deadline => "deadline",
+            UnknownCause::ReplyLost => "reply_lost",
+            UnknownCause::AdapterSaidUnknown => "outcome_unknown",
+            UnknownCause::Io => "io",
+            UnknownCause::NotUnderstood => "not_understood",
+        }
+    }
+}
+
+/// The result of one call as the host saw it (I7).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CallReply {
+    /// The call ended as asked. A verb gives no value; a reading gives its fields.
+    Done { values: Vec<Observed> },
+    /// The device answered with a refusal.
+    DeviceRejected { detail: Detail },
+    /// The device answered that it failed.
+    Failed { detail: Detail },
+    /// The adapter refused before the device was touched.
+    AdapterRejected { detail: Detail },
+    /// The adapter answered that the request did not reach the device.
+    NotSent { detail: Detail },
+    /// Nobody knows how the call ended. Never `Failed`, never `Done`.
+    Unknown { cause: UnknownCause, detail: Detail },
+}
+
+/// The result of storing a safe plan or of a safe request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ExchangeOutcome {
+    Done,
+    AdapterRejected { detail: Detail },
+    NotSent { detail: Detail },
+    Unknown { cause: UnknownCause, detail: Detail },
+}
+
+/// What the adapter said about one channel when it ran the safe plan.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SafeChannelResult {
+    pub channel: String,
+    /// `None` when the reply did not say.
+    pub commanded: Option<bool>,
+}
+
+/// What the host knows about the request of the exchange that was outstanding when the port was
+/// lost.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outstanding {
+    /// No request was due to the port.
+    None,
+    /// The request was due and was never written.
+    NotWritten,
+    /// The request was written: then the connection ended (`ReplyLost`) or the limit passed
+    /// (`Deadline`).
+    Written(UnknownCause),
+}
+
+/// How a run ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunEnd {
+    /// Every test ran and every opened role went through safing.
+    Completed,
+    /// The port was lost; the run stopped where it was.
+    PortLost,
+}
+
+/// What the host reports to the engine.
+///
+/// Contract 32 (stage 3) adds inputs (control, events, parallel safing), so a downstream
+/// `match` keeps a wildcard arm.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Input {
+    /// The host opened the plan's roles. The first input of every run.
+    Started { now: Nanos, opened: Vec<OpenedRole> },
+    /// The answer to [`Effect::Call`]. `at` is [send instant, the instant the host learned the
+    /// result] on the engine clock.
+    Reply {
+        serial: CallSerial,
+        reply: CallReply,
+        at: TimeSpan,
+    },
+    /// The answer to [`Effect::StoreSafePlan`].
+    SafePlanResult {
+        role: Name,
+        revision: u64,
+        outcome: ExchangeOutcome,
+    },
+    /// The answer to [`Effect::Safe`]. `at` as in `Reply`.
+    SafeResult {
+        role: Name,
+        outcome: ExchangeOutcome,
+        channels: Vec<SafeChannelResult>,
+        at: TimeSpan,
+    },
+    /// The answer to [`Effect::WaitUntil`]: the engine clock reached `now`.
+    TimeReached { now: Nanos },
+    /// The connection to the device side ended. It takes the place of the answer to the effect
+    /// that was outstanding.
+    PortLost {
+        /// What ended the connection, as the host knows it.
+        detail: Detail,
+        now: Nanos,
+        outstanding: Outstanding,
+    },
+}
+
+/// What the engine asks the host to do next.
+///
+/// The effects of one step are performed in order. In stage 1 at most one `Call`,
+/// `StoreSafePlan`, `Safe` or `WaitUntil` is outstanding at a time. Contract 32 adds effects, so
+/// a downstream `match` keeps a wildcard arm. Not `Clone`: an effect that holds a checked call is
+/// one request.
+///
+/// ```compile_fail,E0277
+/// fn copy(effect: &hbs_engine::Effect) -> hbs_engine::Effect {
+///     Clone::clone(effect)
+/// }
+/// ```
+#[non_exhaustive]
+#[derive(Debug, PartialEq, Eq)]
+pub enum Effect {
+    /// Send this call once, with this deadline.
+    Call { call: CheckedCall, deadline_ms: u64 },
+    /// Store the safe plan of the role's device.
+    StoreSafePlan {
+        role: Name,
+        revision: u64,
+        entries: Vec<SafePlanLine>,
+    },
+    /// Run the stored safe plan of the role's device.
+    Safe { role: Name },
+    /// Let the engine clock reach `at`, then report `TimeReached`.
+    WaitUntil { at: Nanos },
+    /// Append this line to the record.
+    Record(EventBody),
+    /// The run is over. Nothing follows.
+    Finished(RunEnd),
+}
