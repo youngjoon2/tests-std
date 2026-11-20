@@ -3,6 +3,11 @@
 //! and `snapshot` of a new service. This module fails to compile when a trait is taken away
 //! or a signature changes. That ids have no public constructor is checked by the
 //! `compile_fail` examples on the two types.
+//!
+//! `contract27` holds the same for the surface of contract 27 row a and the probes of S2-CG
+//! plan 9 (checks 2, 6, 9 and 10).
+
+mod contract27;
 
 use std::fmt::Debug;
 use std::hash::Hash;

@@ -3,7 +3,11 @@
 //! waiting. The module `checks` holds the tests of these means and of the two platform
 //! statements the service is built on.
 //!
-//! Only public API is used. The implementation package uses these means and does not change
+//! Contract 27 row a adds (`hbs_workspace.md` 27.10): the scratch folder's root, a recorder
+//! of any entity's events, the invented project of the fixtures written into a scratch
+//! folder, and scratch app folders.
+//!
+//! Only public API is used. The implementation packages use these means and do not change
 //! them.
 
 mod checks;
@@ -14,10 +18,12 @@ use std::fs::{self, File, OpenOptions};
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
-use gpui::{AppContext, Entity, Subscription, TestAppContext};
+use gpui::{AppContext, Entity, EventEmitter, Subscription, TestAppContext};
 use hbs_testkit::scratch_dir;
-use hbs_workspace::{DocumentEvent, Documents};
+use hbs_workspace::fixtures::{PROJECT_EMPTY_FOLDERS, PROJECT_FILES};
+use hbs_workspace::{AppFolders, DocumentEvent, Documents};
 
 /// A new, empty folder under `target\testkit\` (TS-12). [`Scratch::finish`] removes it at the
 /// end of a test that passed; a test that fails leaves it for diagnosis.
@@ -50,6 +56,11 @@ impl Scratch {
             panic!("writing {} failed: {error}", path.display());
         }
         path
+    }
+
+    /// The folder itself (contract 27).
+    pub fn root(&self) -> &Path {
+        &self.root
     }
 
     /// Removes the folder with everything in it. Call it last in a test that passed.
@@ -111,6 +122,70 @@ pub fn documents(cx: &mut TestAppContext) -> (Entity<Documents>, EventLog) {
     let documents = cx.new(Documents::new);
     let events = EventLog::new(&documents, cx);
     (documents, events)
+}
+
+/// Every event of type `E` an entity emitted since the recorder was made, in order (contract
+/// 27: `ProjectEvent`, `ContextEvent`, `NavigatorEvent`, `SettingsEvent`, `UiStateEvent`).
+pub struct Recorder<E> {
+    events: Rc<RefCell<Vec<E>>>,
+    _subscription: Subscription,
+}
+
+impl<E: Clone + 'static> Recorder<E> {
+    /// Starts recording the events of type `E` of `entity`.
+    pub fn new<T: EventEmitter<E> + 'static>(
+        entity: &Entity<T>,
+        cx: &mut TestAppContext,
+    ) -> Recorder<E> {
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let sink = Rc::clone(&events);
+        let subscription = cx.update(|cx| {
+            cx.subscribe(entity, move |_, event: &E, _| {
+                sink.borrow_mut().push(event.clone());
+            })
+        });
+        Recorder {
+            events,
+            _subscription: subscription,
+        }
+    }
+
+    /// The events recorded since the last call, in order.
+    pub fn take(&self) -> Vec<E> {
+        self.events.take()
+    }
+}
+
+/// Writes `fixtures::PROJECT_FILES` (each relative path split at `/`) and creates
+/// `fixtures::PROJECT_EMPTY_FOLDERS` in the scratch folder, whose root is then the project's
+/// folder (contract 27, S2-CG plan 8.2).
+pub fn write_project(scratch: &Scratch) {
+    for (path, bytes) in PROJECT_FILES {
+        let segments: Vec<&str> = path.split('/').collect();
+        scratch.write(&segments, bytes);
+    }
+    for folder in PROJECT_EMPTY_FOLDERS {
+        let path = scratch.root().join(folder);
+        if let Err(error) = fs::create_dir(&path) {
+            panic!("creating {} failed: {error}", path.display());
+        }
+    }
+}
+
+/// The app folders `roaming` and `local`, created empty in the scratch folder (contract 27).
+/// Tests never pass the real app folders (AGENTS 4).
+pub fn app_folders(scratch: &Scratch) -> AppFolders {
+    let folder = |name: &str| {
+        let path = scratch.root().join(name);
+        if let Err(error) = fs::create_dir(&path) {
+            panic!("creating {} failed: {error}", path.display());
+        }
+        Arc::from(path.as_path())
+    };
+    AppFolders {
+        roaming: folder("roaming"),
+        local: folder("local"),
+    }
 }
 
 /// Removes the folder that holds `target`, with everything in it.

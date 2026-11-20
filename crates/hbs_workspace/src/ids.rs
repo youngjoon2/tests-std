@@ -41,3 +41,15 @@ impl OpenRequest {
         Self(raw)
     }
 }
+
+/// The number [`Documents::create`](crate::Documents::create) answers with. The one
+/// `DocumentEvent::Created` or `DocumentEvent::CreateFailed` that ends the request carries it
+/// (contract 27).
+///
+/// There is no public constructor. A number is never reused in one `Documents`.
+///
+/// ```compile_fail
+/// let request = hbs_workspace::CreateRequest(1);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct CreateRequest(u64);

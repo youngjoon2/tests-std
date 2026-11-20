@@ -18,6 +18,9 @@ pub enum ChangeCause {
     Edit,
     Undo,
     Redo,
+    /// The buffer became the bytes read again from the file, as one history step (contract
+    /// 27, `Documents::reload`).
+    Reload,
 }
 
 /// One replacement that turns the old text into the new one: the bytes before `old.start`

@@ -9,7 +9,9 @@ use std::io::ErrorKind;
 
 use gpui::TestAppContext;
 use hbs_workspace::fixtures::{DOC_CRLF_BOM, DOC_LF, DOC_MIXED_NO_FINAL_NEWLINE, FILE_NAMES};
-use hbs_workspace::{CloseError, DocumentEvent, EditMerge, IoFailure, SaveError, SaveStep};
+use hbs_workspace::{
+    CloseError, DiskVersion, DocumentEvent, EditMerge, IoFailure, SaveError, SaveStep,
+};
 
 use super::{edit, folder, open, read, redo, save, snapshot, undo};
 use crate::support::{Scratch, documents, file_names, hold_target_open, remove_target_folder};
@@ -17,14 +19,16 @@ use crate::support::{Scratch, documents, file_names, hold_target_open, remove_ta
 /// `uses console uart` becomes `uses console psu`: one edit of the mixed document.
 const UART_TO_PSU: &[(usize, usize, &str)] = &[(13, 17, "psu")];
 
-/// The step and the error kind of a failed save.
+/// The step and the error kind of a failed save whose temporary file is not left behind
+/// (contract 27: `leftover` is `None` when the temporary file was removed or never made).
 fn io_step(error: &SaveError) -> (SaveStep, ErrorKind) {
     match error {
         SaveError::Io {
             step,
             failure: IoFailure { kind, .. },
+            leftover: None,
         } => (*step, *kind),
-        other => panic!("not an IO failure: {other:?}"),
+        other => panic!("not an IO failure without a leftover: {other:?}"),
     }
 }
 
@@ -139,12 +143,15 @@ fn a_file_changed_on_disk_is_not_overwritten_and_a_missing_one_is_written(cx: &m
         panic!("{error}");
     }
     let error = failure(save(&documents, &events, id, cx));
-    assert_eq!(error, SaveError::ChangedOnDisk);
+    let changed = SaveError::ChangedOnDisk {
+        disk: DiskVersion::of(DOC_CRLF_BOM),
+    };
+    assert_eq!(error, changed);
     assert_eq!(read(&path), DOC_CRLF_BOM);
     assert_eq!(file_names(&folder(&path)), [OsString::from(FILE_NAMES[1])]);
     let after = snapshot(&documents, id, cx);
     assert!(after.dirty);
-    assert_eq!(after.save_error, Some(SaveError::ChangedOnDisk));
+    assert_eq!(after.save_error, Some(changed));
 
     if let Err(error) = fs::remove_file(&path) {
         panic!("{error}");
@@ -198,7 +205,10 @@ fn a_file_appended_to_changed_in_place_or_cut_short_is_not_overwritten(cx: &mut 
             DocumentEvent::SaveFailed { error, .. } => error,
             other => panic!("{prefix}: the save did not fail: {other:?}"),
         };
-        assert_eq!(error, SaveError::ChangedOnDisk, "{prefix}");
+        let changed = SaveError::ChangedOnDisk {
+            disk: DiskVersion::of(on_disk),
+        };
+        assert_eq!(error, changed, "{prefix}");
         assert_eq!(read(&path), on_disk, "{prefix}: the file was written");
         assert_eq!(
             file_names(&folder(&path)),
@@ -209,7 +219,7 @@ fn a_file_appended_to_changed_in_place_or_cut_short_is_not_overwritten(cx: &mut 
         assert!(after.dirty, "{prefix}");
         assert_eq!(
             (after.saving, after.save_error.clone()),
-            (None, Some(SaveError::ChangedOnDisk)),
+            (None, Some(changed)),
             "{prefix}"
         );
         assert_eq!(after.revision, edited.revision, "{prefix}");

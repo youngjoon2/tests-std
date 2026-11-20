@@ -10,9 +10,13 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui::{AppContext, Context, EventEmitter, TestAppContext};
-use hbs_workspace::fixtures::{DOC_CRLF_BOM, DOC_LF, FILE_NAMES};
+use hbs_workspace::fixtures::{
+    DOC_CRLF_BOM, DOC_LF, FILE_NAMES, PROJECT_EMPTY_FOLDERS, PROJECT_FILES,
+};
 
-use super::{Scratch, file_names, hold_target_open, remove_target_folder};
+use super::{
+    Scratch, app_folders, file_names, hold_target_open, remove_target_folder, write_project,
+};
 
 /// The outcome of a read, as a comparable value.
 type ReadOutcome = Result<Vec<u8>, ErrorKind>;
@@ -158,5 +162,56 @@ fn a_held_target_is_readable_but_cannot_be_replaced() {
     fs::rename(&temporary, &target).unwrap();
     assert_eq!(fs::read(&target).unwrap(), DOC_CRLF_BOM);
     assert_eq!(file_names(&folder), [OsString::from(FILE_NAMES[1])]);
+    scratch.finish();
+}
+
+/// `write_project` writes every file of `PROJECT_FILES` with its bytes under the scratch
+/// folder's root and creates the empty folders, and nothing else (contract 27).
+#[test]
+fn write_project_writes_the_files_and_the_empty_folders() {
+    let scratch = Scratch::new("ws-write-project");
+    write_project(&scratch);
+    for (path, bytes) in PROJECT_FILES {
+        let file: PathBuf = std::iter::once(scratch.root().to_path_buf())
+            .chain(path.split('/').map(PathBuf::from))
+            .collect();
+        assert_eq!(fs::read(&file).unwrap(), bytes, "{path}");
+    }
+    for folder in PROJECT_EMPTY_FOLDERS {
+        assert!(
+            file_names(&scratch.root().join(folder)).is_empty(),
+            "{folder}"
+        );
+    }
+    let mut top: Vec<String> = PROJECT_FILES
+        .iter()
+        .map(|(path, _)| path.split('/').next().unwrap().to_owned())
+        .chain(
+            PROJECT_EMPTY_FOLDERS
+                .iter()
+                .map(|folder| (*folder).to_owned()),
+        )
+        .collect();
+    top.sort();
+    top.dedup();
+    let listed: Vec<String> = file_names(scratch.root())
+        .into_iter()
+        .map(|name| name.into_string().unwrap())
+        .collect();
+    assert_eq!(listed, top);
+    scratch.finish();
+}
+
+/// `app_folders` gives two new, empty, absolute folders under the scratch folder.
+#[test]
+fn app_folders_are_two_empty_scratch_folders() {
+    let scratch = Scratch::new("ws-app-folders");
+    let folders = app_folders(&scratch);
+    assert_ne!(folders.roaming, folders.local);
+    for folder in [&folders.roaming, &folders.local] {
+        assert!(folder.is_absolute());
+        assert!(folder.starts_with(scratch.root()));
+        assert!(file_names(folder).is_empty());
+    }
     scratch.finish();
 }

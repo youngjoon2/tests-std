@@ -2,6 +2,10 @@
 //! has the bytes its name and comment promise, the two expected open errors match the bytes,
 //! and the edit cases agree with a plain model of their rules. The models here are small and
 //! independent of the crate; they check the hand-written values, they do not make them.
+//!
+//! `contract27` holds the same for the fixtures of contract 27 row a.
+
+mod contract27;
 
 use std::collections::HashSet;
 use std::path::{Component, Path};
