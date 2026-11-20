@@ -32,3 +32,12 @@ OD-1 (a), OD-2 (a), OD-3 (a), OD-5 (a, simulated target only; the guard rules ar
 
 - The annexes `part-lang.md` (A), `part-data.md` (B), `part-proto.md` (C) are in this folder; `part-g.md` is in `..\S2-CG\`. They were rebuilt byte for byte (same sizes) from the planning agents' transcripts after the planning worktree was removed.
 - Step 0 (7.1) was done on main `f75f328` by a read-only agent; its report is `step0.md` in this folder. The briefs of S2-C1 to S2-C3 cite it. The plan's "contract 48" for the command line reads "contract 50" everywhere (decision 2, OD-7).
+
+## 7. S2-D1 accepted (2026-11-21)
+
+- ADR 0028 is accepted ("승인" at the merge).
+- The design amendments of plan L-1 that S2-D1 did not carry (design 3 safe verbs of `console` and `can`, the end state of a position that sends nothing; design 4 manifest shapes, `program` separator, no manifest `[[unit]]` in stage 2, the not-verified product pack state, the message sketch; design 5 the severity `hint`; design 6.9 corpus positions; design 7 the early stop of `sim.advance` and roles left out of `safe_order`; design 11 line 11 bounded depth; design 14 the type excerpt's groups and events, `hbstudio.toml`, `[role.<r>.limits]`, the image table, `value` and `as`) follow the merged contracts at stage-2 end in one document pass, as ADR 0027 did for stage 1. The contract documents are the norm until then.
+- `hbs_record.md` lines 182 and 340 (the spelling of `Int`, `Bool`, `Text` given to contract 24) are corrected by row d3 (S2-C2), which owns `hbs_record` and writes the `as` member of OD-6.
+- Design 10 line 31 and `interfaces.md` 3.3 and 3.5 on the timing of the reference sections, and the S2 rows of the `requirements.md` mapping table, go to the stage-2 end document pass.
+- The bench `desk3` of design 14 has no `bus` wiring: contract 23 (row d1) decides whether the example bench wires it; until then S3 runs only simulated.
+- Separate reviews follow the crate list of ADR 0026: the packages of `hbs_cli`, `hbs_engine`, `hbs_wire`, `hbs_rpc`, `hbs_simhost` get one; `hbs_files` (S2-N8) does not.
