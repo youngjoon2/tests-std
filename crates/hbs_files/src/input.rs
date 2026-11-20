@@ -1,8 +1,14 @@
 //! Input files of a run: the exact bytes with their digest, and the two path rules.
 
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use hbs_schema::Digest;
+
+use crate::digests::digest;
+
+/// The suffix of a DUT profile's file name (design 14).
+const PROFILE_SUFFIX: &str = ".dut.toml";
 
 /// The exact bytes of one input file and their digest.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,30 +31,82 @@ pub enum InputError {
     },
     /// A path text that the path rule does not take, as written.
     PathForm { text: String },
-    /// Stage stub: the body is not written in this stage.
-    NotInThisStage,
 }
 
 /// Reads the exact bytes of `path` and computes their digest. When `expected` is given and
-/// the digest differs, the read fails with [`InputError::DigestMismatch`].
+/// the digest differs, the read fails with [`InputError::DigestMismatch`] and no bytes are
+/// returned.
 ///
-/// The skeleton reads nothing: it answers [`InputError::NotInThisStage`].
-pub fn read_input(_path: &Path, _expected: Option<&Digest>) -> Result<InputFile, InputError> {
-    Err(InputError::NotInThisStage)
+/// The bytes are not decoded: a byte order mark and the line endings stay as they are. The
+/// path is kept as given (no normalization, no letter case change, no link resolution).
+pub fn read_input(path: &Path, expected: Option<&Digest>) -> Result<InputFile, InputError> {
+    let bytes = fs::read(path).map_err(|error| InputError::Read {
+        path: path.to_path_buf(),
+        detail: error.to_string(),
+    })?;
+    let actual = digest(&bytes);
+    if let Some(expected) = expected
+        && *expected != actual
+    {
+        return Err(InputError::DigestMismatch {
+            path: path.to_path_buf(),
+            expected: expected.clone(),
+            actual,
+        });
+    }
+    Ok(InputFile {
+        path: path.to_path_buf(),
+        bytes,
+        digest: actual,
+    })
 }
 
 /// The path that `relative`, written in the file `base_file`, names: relative to the folder
 /// of `base_file`, with `/` between the segments (design 6.3).
 ///
-/// The skeleton forms nothing: it answers [`InputError::NotInThisStage`].
-pub fn resolve_sibling(_base_file: &Path, _relative: &str) -> Result<PathBuf, InputError> {
-    Err(InputError::NotInThisStage)
+/// The segments are appended as written: `.` and `..` are neither resolved nor removed.
+/// When `base_file` has no parent folder the result is relative like `relative`. A text that
+/// would leave the base folder or that has no segment to append is refused with
+/// [`InputError::PathForm`]: the empty text, a text with `\`, with `:` (a drive or an
+/// alternate data stream), one that starts with `/`, and one with an empty segment (`a//b`,
+/// a trailing `/`). Nothing else is checked here; whether the path exists is for
+/// [`read_input`] to say.
+pub fn resolve_sibling(base_file: &Path, relative: &str) -> Result<PathBuf, InputError> {
+    let refused = relative.is_empty()
+        || relative.contains(['\\', ':'])
+        || relative.split('/').any(str::is_empty);
+    if refused {
+        return Err(InputError::PathForm {
+            text: relative.to_owned(),
+        });
+    }
+    let mut path = match base_file.parent() {
+        Some(folder) => folder.to_path_buf(),
+        None => PathBuf::new(),
+    };
+    for segment in relative.split('/') {
+        path.push(segment);
+    }
+    Ok(path)
 }
 
 /// The name a DUT profile must have when it is read from `path`: the last path component
 /// without the suffix `.dut.toml` (design 14).
 ///
-/// The skeleton forms nothing: it answers [`InputError::NotInThisStage`].
-pub fn profile_name_of(_path: &Path) -> Result<String, InputError> {
-    Err(InputError::NotInThisStage)
+/// The suffix must match exactly, letter case included, and leave a name in front of it.
+/// Otherwise, and when the path has no file name or the file name is not Unicode, the answer
+/// is [`InputError::PathForm`] with the path as text (parts that are not Unicode shown as
+/// U+FFFD). Whether the result is a name is the decoder's to check.
+pub fn profile_name_of(path: &Path) -> Result<String, InputError> {
+    let name = path
+        .file_name()
+        .and_then(|file_name| file_name.to_str())
+        .and_then(|file_name| file_name.strip_suffix(PROFILE_SUFFIX))
+        .filter(|name| !name.is_empty());
+    match name {
+        Some(name) => Ok(name.to_owned()),
+        None => Err(InputError::PathForm {
+            text: path.to_string_lossy().into_owned(),
+        }),
+    }
 }

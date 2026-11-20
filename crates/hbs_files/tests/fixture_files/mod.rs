@@ -1,12 +1,13 @@
 //! The digests of the fixture files of the slice: `digest` of the exact bytes equals the
-//! value in the digest file of the owner and the owner's Rust digest fixture. The digest
-//! files of contracts 17 and 19 are checked by the implementation package S1-7.
+//! value in the digest file of the owner and the owner's Rust digest fixture, for the three
+//! digest files there are (`tests.txt`, `types.txt`, `duts.txt`).
 
 use hbs_bench::fixtures::{
     TEXT_DIGESTS_DUTS, TEXT_DUT_BOARD_A, TEXT_DUT_BOARD_A_FOREIGN, TEXT_SIM_BOARD_A,
     TEXT_SIM_BOARD_A_FOREIGN, digest_dut_board_a, digest_dut_board_a_foreign, digest_sim_board_a,
     digest_sim_board_a_foreign,
 };
+use hbs_catalog::fixtures::{TEXT_DIGESTS_TYPES, TEXT_SUPPLY_V1, digest_supply_v1};
 use hbs_files::digest;
 use hbs_schema::Digest;
 use hbs_script::fixtures::{
@@ -95,5 +96,17 @@ fn the_test_files_have_the_digests_of_tests_txt() {
             (&paths[6], TEXT_NO_VERDICT, digest_no_verdict()),
             (&paths[7], TEXT_PEER_FAULTS, digest_peer_faults()),
         ],
+    );
+}
+
+#[test]
+fn the_type_file_has_the_digest_of_types_txt() {
+    check(
+        TEXT_DIGESTS_TYPES,
+        &[(
+            "packs/std/types/supply.type.toml",
+            TEXT_SUPPLY_V1,
+            digest_supply_v1(),
+        )],
     );
 }
