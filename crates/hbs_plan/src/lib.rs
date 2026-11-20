@@ -12,9 +12,12 @@
 //! declarations of the registry and the DUT profile for every call.
 
 mod action;
+mod bind;
 mod build;
 mod closure;
 mod complete;
+mod expand;
+mod head;
 mod input;
 mod kind;
 mod limits;

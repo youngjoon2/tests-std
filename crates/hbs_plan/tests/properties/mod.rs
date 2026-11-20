@@ -101,13 +101,12 @@ const DECLARATIONS: &[Declarations] = &[
 ];
 
 /// The kinds of finding after which the line keeps its part (section 4.7): limit findings and
-/// the warning judge bound lines; an empty window is still the window of its action.
-const KEEPS_THE_PART: [PlanKind; 5] = [
+/// the warning judge bound lines.
+const KEEPS_THE_PART: [PlanKind; 4] = [
     PlanKind::LimitExceeded,
     PlanKind::LimitNegative,
     PlanKind::LimitUnbound,
     PlanKind::WindowFromSend,
-    PlanKind::EmptyWindow,
 ];
 
 /// Blocks of lines a generated file is also made of, each line with its depth inside the
@@ -223,7 +222,11 @@ fn node_kind(node: &PlanNode) -> &'static str {
         PlanNodeKind::Invoke(_) => "invoke",
         PlanNodeKind::Wait { .. } => "wait",
         PlanNodeKind::Check(_) => "check",
-        other => panic!("a stage-1 plan has no {other:?}"),
+        // The later forms of the generator that the binding of contract 25 binds (S2-N9a):
+        // `repeat 3` and a `within` at block position.
+        PlanNodeKind::Repeat { .. } => "repeat",
+        PlanNodeKind::Window(_) => "window",
+        other => panic!("the generator makes no {other:?}"),
     }
 }
 
@@ -395,6 +398,8 @@ fn check(text: &str, registry: &Registry, dut: &DutProfile) {
             (Part::Node("invoke"), NodeKind::Action(_))
             | (Part::Node("wait"), NodeKind::Wait(_))
             | (Part::Node("check"), NodeKind::Expect(_))
+            | (Part::Node("repeat"), NodeKind::Repeat(_))
+            | (Part::Node("window"), NodeKind::Within(_))
             | (Part::Window, NodeKind::Within(_))
             | (Part::Observer(ObserveMode::Expect), NodeKind::Expect(_))
             | (Part::Observer(ObserveMode::Always), NodeKind::Always(_)) => true,

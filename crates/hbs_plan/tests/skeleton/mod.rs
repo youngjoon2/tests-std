@@ -1,8 +1,9 @@
-//! The skeleton of contract 25 (description document, sections 2, 6, 7, 8 and 11): the stage
-//! stubs answer `NotInThisStage` as a value where the document says and nowhere else, the
-//! real bodies of the skeleton (`listed_profiles`, `RunnablePlan::with_images`, the kinds and
-//! their severities) do what the document says, and `build` answers an input the stage-1
-//! binding cannot take with the plan of the stage stub.
+//! The skeleton of contract 25 (description document, sections 2, 6, 7, 8 and 11) after the
+//! binding package S2-N9a: the one stage stub left (`preflight`, S2-N9b) answers
+//! `NotInThisStage` as a value and the marker stands nowhere else; the functions that were
+//! stubs answer with their bodies (`build` without a profile or a file, `build_run`,
+//! `close_imports`, `complete`); the real bodies of the skeleton (`listed_profiles`,
+//! `RunnablePlan::with_images`, the kinds and their severities) do what the document says.
 
 use std::cell::Cell;
 
@@ -12,51 +13,74 @@ use hbs_plan::fixtures::{plan_s2_flash, runnable_s1_boot, runnable_s2_flash};
 use hbs_plan::{
     CandidateKind, Completion, CompletionInput, DutInput, ImageFact, ImageState, ImportSource,
     ImportTarget, Listed, PlanInput, PlanKind, Preflight, PreflightInput, PreflightKind,
-    PreflightTarget, Refusal, RootFile, Selection, SourceFile, build, build_run, close_imports,
-    complete, listed_profiles, preflight,
+    PreflightTarget, Refusal, RoleSafe, RootFile, Selection, SourceFile, build, build_run,
+    close_imports, complete, listed_profiles, preflight,
 };
-use hbs_schema::fixtures::{digest, name};
-use hbs_schema::{AddressRange, DiagnosticData, Layer, Severity};
+use hbs_schema::fixtures::{digest, name, type_id};
+use hbs_schema::{AddressRange, Severity};
 use hbs_script::fixtures::{
-    digest_boot, digest_pair_a, digest_pair_b, digest_s3_cycle, digest_suite, document_boot,
-    document_pair_a, document_pair_b, document_s3_cycle, document_suite, script_boot,
-    script_pair_a, script_pair_b, script_s3_cycle, script_suite,
+    digest_boot, digest_pair_a, digest_pair_b, digest_power, digest_s2_flash, digest_s3_cycle,
+    digest_suite, document_boot, document_pair_a, document_pair_b, document_power,
+    document_s2_flash, document_s3_cycle, document_suite, script_boot, script_pair_a,
+    script_pair_b, script_s2_flash, script_s3_cycle, script_suite,
 };
-use hbs_text::ByteRange;
-
-/// The one diagnostic of the plan of the stage stub.
-fn is_the_stage_stub(diagnostics: &[hbs_schema::Diagnostic]) -> bool {
-    matches!(
-        diagnostics,
-        [only] if only.kind.0 == "not-in-this-stage"
-            && only.severity == Severity::Error
-            && only.layer == Layer::Binding
-            && only.range == ByteRange { start: 0, end: 0 }
-            && only.data == DiagnosticData::None
-    )
-}
 
 #[test]
-fn build_without_a_profile_or_without_a_file_is_the_stage_stub() {
-    let document = document_suite();
-    let script = script_suite();
-    let file = digest_suite();
+fn build_without_a_profile_binds_the_roles_to_their_types_and_does_not_run() {
+    // Plan OD-70 (a): the roles bind to the types their `uses` lines name, the checks that need
+    // a profile do not run, and the plan says it has no profile.
+    let document = document_s2_flash();
+    let script = script_s2_flash();
+    let file = digest_s2_flash();
     let registry = std_registry();
     let files = [SourceFile::new(&document, &script, &file)];
-    let without_profile = build(&PlanInput {
+    let plan = build(&PlanInput {
         files: &files,
         pack_groups: &[],
         registry: &registry,
         dut: None,
         listed: &[],
     });
-    assert!(is_the_stage_stub(without_profile.diagnostics()));
-    assert!(without_profile.roles().is_empty() && without_profile.tests().is_empty());
-    assert_eq!(without_profile.files(), [digest_suite()]);
-    assert_eq!(without_profile.profile(), None);
-    assert!(without_profile.into_runnable().is_err());
+    assert_eq!(plan.profile(), None);
+    assert_eq!(plan.files(), [digest_s2_flash()]);
+    let roles: Vec<_> = plan
+        .roles()
+        .iter()
+        .map(|role| {
+            (
+                role.role.clone(),
+                role.type_id.clone(),
+                role.position.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        roles,
+        [
+            (name("main"), type_id("supply", 1), None),
+            (name("probe"), type_id("debugger", 1), None)
+        ]
+    );
+    // The debugger's default position `leave` sends nothing.
+    assert_eq!(plan.roles()[1].safe, RoleSafe::Nothing);
+    // Nothing is found without a profile; a line whose value is `$dut.` has no node (the value
+    // is the profile's), the other lines bind.
+    assert!(plan.diagnostics().is_empty(), "{:?}", plan.diagnostics());
+    assert_eq!(plan.tests().len(), 1);
+    let setup: Vec<u32> = plan.tests()[0]
+        .setup
+        .iter()
+        .map(|node| node.step.line)
+        .collect();
+    assert_eq!(setup, [10, 11]);
+    assert!(plan.into_runnable().is_err());
+}
+
+#[test]
+fn build_without_a_file_is_a_plan_of_nothing() {
+    let registry = std_registry();
     let profile = dut_ecu_a();
-    let without_file = build(&PlanInput {
+    let plan = build(&PlanInput {
         files: &[],
         pack_groups: &[],
         registry: &registry,
@@ -66,13 +90,13 @@ fn build_without_a_profile_or_without_a_file_is_the_stage_stub() {
         }),
         listed: &[],
     });
-    assert!(is_the_stage_stub(without_file.diagnostics()));
-    assert_eq!(without_file.profile(), Some(&name("ecu_a")));
-    assert!(without_file.into_runnable().is_err());
+    assert!(plan.files().is_empty() && plan.scopes().is_empty() && plan.tests().is_empty());
+    assert!(plan.diagnostics().is_empty() && plan.roles().is_empty());
+    assert_eq!(plan.profile(), Some(&name("ecu_a")));
 }
 
 #[test]
-fn build_run_is_the_stage_stub_with_the_files_of_every_input() {
+fn build_run_holds_the_files_of_every_input_once_and_a_scope_per_test_file() {
     let (first_document, second_document) = (document_pair_a(), document_pair_b());
     let (first_script, second_script) = (script_pair_a(), script_pair_b());
     let (first_digest, second_digest) = (digest_pair_a(), digest_pair_b());
@@ -98,23 +122,41 @@ fn build_run_is_the_stage_stub_with_the_files_of_every_input() {
         }),
         listed: &[],
     };
-    let plan = build_run(&[input(&first), input(&second)]);
-    assert!(is_the_stage_stub(plan.diagnostics()));
+    let plan = build_run(&[input(&first), input(&second), input(&first)]);
     assert_eq!(plan.files(), [digest_pair_a(), digest_pair_b()]);
     assert_eq!(plan.profile(), Some(&name("ecu_a")));
-    assert!(plan.scopes().is_empty() && plan.tests().is_empty());
-    assert!(plan.into_runnable().is_err());
+    let scopes: Vec<(u32, std::ops::Range<usize>)> = plan
+        .scopes()
+        .iter()
+        .map(|scope| (scope.file, scope.tests.clone()))
+        .collect();
+    assert_eq!(scopes, [(0, 0..1), (1, 1..3), (0, 3..4)]);
+    // The roles are the union, each once.
+    let roles: Vec<&str> = plan.roles().iter().map(|role| role.role.as_str()).collect();
+    assert_eq!(roles, ["main", "ign", "uart"]);
+    assert!(plan.diagnostics().is_empty() && plan.foreign_diagnostics().is_empty());
+    // No input is a plan of nothing.
+    assert!(build_run(&[]).files().is_empty());
 }
 
 #[test]
-fn close_imports_is_the_stage_stub_without_reading() {
+fn close_imports_reads_the_import_of_the_root_with_the_reader() {
     let document = document_boot();
     let script = script_boot();
     let file = digest_boot();
     let read = Cell::new(0);
-    let mut reader = |_: &str, _: &str| {
+    let power = document_power();
+    let mut reader = |importing: &str, written: &str| {
         read.set(read.get() + 1);
-        ImportSource::Missing
+        assert_eq!(
+            (importing, written),
+            ("tests/boot.hbt", "../commands/power.hbt")
+        );
+        ImportSource::File {
+            path: "commands/power.hbt".to_owned(),
+            bytes: power.as_bytes().to_vec(),
+            digest: digest_power(),
+        }
     };
     let closure = close_imports(
         RootFile {
@@ -125,21 +167,21 @@ fn close_imports_is_the_stage_stub_without_reading() {
         },
         &mut reader,
     );
-    assert_eq!(read.get(), 0, "the stub reads nothing");
+    assert_eq!(read.get(), 1, "one import, read once");
     let files = closure.files();
-    assert_eq!(files.len(), 1);
-    // `boot.hbt` imports one file, on line 1: its import is the stage stub, not "missing".
+    assert_eq!(files.len(), 2);
     let import_line = script.nodes[0].line;
-    assert_eq!(
-        files[0].imports,
-        [(import_line, ImportTarget::NotInThisStage)]
-    );
-    assert_eq!(closure.paths(), ["tests/boot.hbt"]);
+    assert_eq!(files[0].imports, [(import_line, ImportTarget::File(1))]);
+    assert_eq!(files[1].digest, &digest_power());
+    assert!(files[1].imports.is_empty());
+    assert_eq!(closure.paths(), ["tests/boot.hbt", "commands/power.hbt"]);
     assert_eq!(closure.limit(), None);
 }
 
 #[test]
-fn complete_is_the_stage_stub_as_a_value() {
+fn complete_answers_with_candidates_not_a_stub() {
+    // The caret at the head of the first line of `suite.hbt`, without a profile: the roles of
+    // the `uses` lines, in line order.
     let document = document_suite();
     let script = script_suite();
     let file = digest_suite();
@@ -158,9 +200,19 @@ fn complete_is_the_stage_stub_as_a_value() {
         omitted,
     } = completion;
     assert_eq!(omitted, 0);
-    assert_eq!(candidates.len(), 1);
-    assert_eq!(candidates[0].kind, CandidateKind::NotInThisStage);
-    assert!(candidates[0].label.is_empty() && candidates[0].patches.is_empty());
+    let labels: Vec<(&str, CandidateKind)> = candidates
+        .iter()
+        .map(|candidate| (candidate.label.as_str(), candidate.kind))
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            ("main", CandidateKind::Role),
+            ("ign", CandidateKind::Role),
+            ("uart", CandidateKind::Role),
+            ("bus", CandidateKind::Role)
+        ]
+    );
 }
 
 #[test]
@@ -268,7 +320,7 @@ fn a_listed_profile_that_was_not_loaded_keeps_its_name_and_reason() {
     let files = [SourceFile::new(&document, &script, &file)];
     let registry = std_registry();
     let run = dut_ecu_a();
-    // The stage-1 binding of this file is unchanged by the listed profiles it is given.
+    // The binding of this file is unchanged by listed profiles its `duts` lines do not name.
     let plain = build(&PlanInput {
         files: &files,
         pack_groups: &[],
@@ -293,8 +345,9 @@ fn a_listed_profile_that_was_not_loaded_keeps_its_name_and_reason() {
 }
 
 /// The kinds contract 25 adds to section 6, with their severities, written out from the
-/// table of section 4.12.
-const ADDED: [(PlanKind, &str, Severity); 45] = [
+/// table of section 4.12 (`not-in-this-stage` left with the stage stubs of the binding,
+/// S2-N9a).
+const ADDED: [(PlanKind, &str, Severity); 44] = [
     (PlanKind::NeedsWindow, "needs-window", Severity::Error),
     (
         PlanKind::OccursNeedsEvent,
@@ -407,11 +460,6 @@ const ADDED: [(PlanKind, &str, Severity); 45] = [
         Severity::Error,
     ),
     (
-        PlanKind::NotInThisStage,
-        "not-in-this-stage",
-        Severity::Error,
-    ),
-    (
         PlanKind::NotSupportedYet,
         "not-supported-yet",
         Severity::Error,
@@ -438,21 +486,23 @@ fn the_kinds_of_contract_25_have_their_names_and_severities() {
     }
 }
 
-/// The source files of the crate, with the stage stub's marker where section 11 says.
+/// The source files of the crate, with the stage stub's marker where section 11 says: after
+/// S2-N9a only `preflight` (S2-N9b) is a stub.
 #[test]
 fn the_stage_stub_stands_only_where_the_document_says() {
     const MARKER: &str = "NotInThisStage";
-    let with_stub = [
-        ("build.rs", include_str!("../../src/build.rs")),
-        ("closure.rs", include_str!("../../src/closure.rs")),
-        ("complete.rs", include_str!("../../src/complete.rs")),
-        ("input.rs", include_str!("../../src/input.rs")),
-        ("kind.rs", include_str!("../../src/kind.rs")),
-        ("preflight.rs", include_str!("../../src/preflight.rs")),
-    ];
+    let with_stub = [("preflight.rs", include_str!("../../src/preflight.rs"))];
     let without = [
         ("lib.rs", include_str!("../../src/lib.rs")),
         ("action.rs", include_str!("../../src/action.rs")),
+        ("bind.rs", include_str!("../../src/bind.rs")),
+        ("build.rs", include_str!("../../src/build.rs")),
+        ("closure.rs", include_str!("../../src/closure.rs")),
+        ("complete.rs", include_str!("../../src/complete.rs")),
+        ("expand.rs", include_str!("../../src/expand.rs")),
+        ("head.rs", include_str!("../../src/head.rs")),
+        ("input.rs", include_str!("../../src/input.rs")),
+        ("kind.rs", include_str!("../../src/kind.rs")),
         ("limits.rs", include_str!("../../src/limits.rs")),
         ("node.rs", include_str!("../../src/node.rs")),
         ("observe.rs", include_str!("../../src/observe.rs")),

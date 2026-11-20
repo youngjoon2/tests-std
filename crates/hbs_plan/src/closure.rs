@@ -122,29 +122,106 @@ impl<'a> Closure<'a> {
 /// The closure of `root`'s imports: every file its `import` lines reach, read with `read`
 /// (given the importing file's path and the path as written), parsed, and the imports of
 /// every read file followed in turn, each file once, up to [`MAX_CLOSURE_FILES`]. Pure: it
-/// reads nothing itself.
+/// reads nothing itself (description document, section 7).
 ///
-/// Stage stub: the root alone, every import line of the root resolved to
-/// [`ImportTarget::NotInThisStage`] and `read` not called. The wave package of this crate
-/// (S2-N9a) gives the body.
+/// The files are taken in the order they are read; the `import` lines of each file in line
+/// order. A path the reader names that the closure holds already resolves to that file, so a
+/// cycle of imports is a set of files that point at each other (the binding says
+/// `import-cycle`). Bytes that are not UTF-8 are [`ImportTarget::NotText`]. When the closure
+/// holds [`MAX_CLOSURE_FILES`] files, the next `import` line that names another file is where
+/// it was cut ([`Closure::limit`]): that line and every later one is not read and is
+/// [`ImportTarget::Unreadable`] with the bound in its detail. Nothing is dropped.
 pub fn close_imports<'a>(
     root: RootFile<'a>,
     read: &mut dyn FnMut(&str, &str) -> ImportSource,
 ) -> Closure<'a> {
-    let _ = read;
-    let imports = root
-        .script
-        .nodes
-        .iter()
-        .filter(|node| matches!(node.kind, NodeKind::Import(_)))
-        .map(|node| (node.line, ImportTarget::NotInThisStage))
-        .collect();
+    let mut read_files: Vec<ReadFile> = Vec::new();
+    let mut imports: Vec<Vec<(LineId, ImportTarget)>> = Vec::new();
+    let mut limit: Option<ClosureLimit> = None;
+    let cut = || ImportTarget::Unreadable {
+        detail: format!("가져온 파일이 {MAX_CLOSURE_FILES}개를 넘어 읽지 않았다"),
+    };
+    let mut file = 0;
+    loop {
+        let (importing, lines) = match file {
+            0 => (root.path.to_owned(), import_lines(root.script)),
+            _ => match read_files.get(file - 1) {
+                Some(found) => (found.path.clone(), import_lines(&found.script)),
+                None => break,
+            },
+        };
+        let mut resolved = Vec::new();
+        for (line, written) in lines {
+            if limit.is_some() {
+                resolved.push((line, cut()));
+                continue;
+            }
+            let target = match read(&importing, &written) {
+                ImportSource::File {
+                    path,
+                    bytes,
+                    digest,
+                } => {
+                    let known = (path == root.path).then_some(0).or_else(|| {
+                        read_files
+                            .iter()
+                            .position(|found| found.path == path)
+                            .map(|at| at + 1)
+                    });
+                    match known {
+                        Some(index) => ImportTarget::File(index),
+                        None if read_files.len() + 1 >= MAX_CLOSURE_FILES => {
+                            limit = Some(ClosureLimit {
+                                limit: MAX_CLOSURE_FILES,
+                                file,
+                                line,
+                            });
+                            cut()
+                        }
+                        None => match TextDocument::parse(&bytes) {
+                            Ok(document) => {
+                                let script = hbs_script::parse(&document);
+                                read_files.push(ReadFile {
+                                    path,
+                                    document,
+                                    script,
+                                    digest,
+                                });
+                                ImportTarget::File(read_files.len())
+                            }
+                            Err(_) => ImportTarget::NotText,
+                        },
+                    }
+                }
+                ImportSource::Missing => ImportTarget::Missing,
+                ImportSource::CaseMismatch { on_disk } => ImportTarget::CaseMismatch { on_disk },
+                ImportSource::NotText => ImportTarget::NotText,
+                ImportSource::PathForm { text } => ImportTarget::PathForm { text },
+                ImportSource::Unreadable { detail } => ImportTarget::Unreadable { detail },
+            };
+            resolved.push((line, target));
+        }
+        imports.push(resolved);
+        file += 1;
+    }
     Closure {
         root,
-        read: Vec::new(),
-        imports: vec![imports],
-        limit: None,
+        read: read_files,
+        imports,
+        limit,
     }
+}
+
+/// The `import` lines of a script at file level, with the path as written, in line order.
+fn import_lines(script: &Script) -> Vec<(LineId, String)> {
+    script
+        .nodes
+        .iter()
+        .filter_map(|node| match &node.kind {
+            NodeKind::Import(path) => Some((node.line, path.value.clone())),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The profile names of every `duts` line of `script`, in file order, each once. Both loaders

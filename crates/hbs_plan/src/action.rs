@@ -1,256 +1,440 @@
-//! Action lines: the role, the verb, the arguments bound by name, and the static check of the
-//! limit-bound values against the role's limits (description document, sections 4.3 and 4.7).
+//! Action and `start` lines: the role, the member of its type, the arguments bound by name, the
+//! declared defaults, the declared ranges, and the static check of the limit-bound values
+//! against the role's limits (description document, sections 3.4, 4.3 and 4.7).
 
 use std::cmp::Ordering;
 
 use hbs_bench::LimitLookup;
-use hbs_catalog::{DeviceType, Param, Registry, Verb};
-use hbs_schema::{LimitNote, Name, QuantityError, ScopeSeg, Value};
-use hbs_script::{Action, Argument, Node};
+use hbs_catalog::{Param, Verb};
+use hbs_schema::{LimitNote, Name, Spanned, Value};
+use hbs_script::{Action, Argument, Node, NodeKind, Start, ValueExpr};
 use hbs_text::ByteRange;
 
-use crate::build::{Binder, source};
+use crate::bind::{Binder, BoundRole, Ctx, Named, RoleRef};
 use crate::kind::PlanKind;
-use crate::node::{Invoke, PlanNode, PlanNodeKind, PlanValue};
-use crate::value;
+use crate::node::{Invoke, PlanNode, PlanNodeKind, PlanStart, PlanValue, SlotKind, WindowAnchor};
+use crate::value::{self, Bound, Known};
+
+/// One argument the line writes, bound to its declaration.
+pub(crate) struct Given<'a> {
+    pub(crate) name: Name,
+    pub(crate) param: &'a Param,
+    pub(crate) bound: Bound,
+}
+
+/// The arguments a line writes on itself and on its argument lines, in line order.
+pub(crate) fn written_arguments<'a>(own: &'a [Argument], node: &'a Node) -> Vec<&'a Argument> {
+    let mut written: Vec<&'a Argument> = own.iter().collect();
+    for child in &node.children {
+        if let NodeKind::ArgumentLine(more) = &child.kind {
+            written.extend(more);
+        }
+    }
+    written
+}
+
+/// The range from the start of `first` to the end of `last`: `ROLE.VERB`, `ROLE.STREAM`.
+pub(crate) fn span(first: ByteRange, last: ByteRange) -> ByteRange {
+    ByteRange {
+        start: first.start,
+        end: last.end,
+    }
+}
+
+/// The declared defaults of the parameters the line does not write, in declared order, each
+/// with its origin (section 3.4).
+pub(crate) fn defaults(params: &[Param], given: &[Given<'_>]) -> Vec<(Name, PlanValue)> {
+    params
+        .iter()
+        .filter(|param| !given.iter().any(|written| written.name == param.name))
+        .filter_map(|param| {
+            let value = param.default.clone()?;
+            Some((param.name.clone(), PlanValue::Default(value)))
+        })
+        .collect()
+}
 
 impl<'a> Binder<'a> {
     /// The node of an action line, when every part of it binds: a role of the file's `uses`
-    /// lines that bound, a verb of its type, and every written argument a declared one with a
-    /// value of its type, with no required argument missing. Nothing missing is filled in.
+    /// lines (or a role parameter of the group) that bound, a verb of its type that the DUT
+    /// role may use, and every written argument a declared one with a value of its type, with
+    /// no required argument missing. A vendor action names nothing the registry declares
+    /// (plan OD-44 (c)): `unresolved` on `VENDOR.VERB`.
     ///
-    /// The limit findings judge bound values and keep the node, so that a plan that does not
-    /// run still shows what the line meant to do. The `within` under a line without a node is
-    /// not bound.
+    /// The limit and range findings judge bound values and keep the node, so that a plan that
+    /// does not run still shows what the line meant to do.
     pub(crate) fn action(
         &mut self,
+        ctx: &Ctx,
         node: &'a Node,
         action: &'a Action,
-        path: &[ScopeSeg],
     ) -> Option<PlanNode> {
-        let Some(slot) = self.role(&action.role.value) else {
-            self.findings
-                .report(PlanKind::RoleUnknown, action.role.range);
+        let role = self.bound_role(ctx, &action.role)?;
+        if let Some(vendor) = &action.vendor {
+            self.report(
+                ctx,
+                PlanKind::Unresolved,
+                span(vendor.range, action.verb.range),
+            );
+            return None;
+        }
+        let Some(verb) = role.kind.verb(&action.verb.value) else {
+            self.report(ctx, PlanKind::Unresolved, action.verb.range);
             return None;
         };
-        // A role whose `uses` line did not bind: that line's finding stands for this one.
-        let kind = slot.bound?;
-        let Some(verb) = kind.verb(&action.verb.value) else {
-            self.findings
-                .report(PlanKind::Unresolved, action.verb.range);
-            return None;
-        };
-        // `ROLE.VERB`: from the start of the role to the end of the verb.
-        let head = ByteRange {
-            start: action.role.range.start,
-            end: action.verb.range.end,
-        };
+        let head = span(action.role.range, action.verb.range);
         let mut complete = true;
-        // This binding binds no primary value: a verb that declares no primary parameter
-        // (every verb of the stage-1 subset) makes it `primary-undeclared`, and a verb of
-        // contract 24 that declares one makes it a later form of this binding.
-        if let Some(primary) = &action.primary {
-            let declares = verb.params.iter().any(|param| param.primary);
-            let kind = if declares {
-                PlanKind::NotSupportedYet
-            } else {
-                PlanKind::PrimaryUndeclared
-            };
-            self.findings.report(kind, primary.range);
+        if let Some(group) = &verb.group
+            && !role.offers(group)
+        {
+            self.report(ctx, PlanKind::GroupMissing, head);
             complete = false;
         }
-        let (bound, arguments_complete) = self.arguments(action, verb, head);
+        let written = written_arguments(&action.args, node);
+        let (given, arguments_complete) =
+            self.arguments(ctx, action.primary.as_ref(), &written, &verb.params, head);
         complete &= arguments_complete;
-        let role = &action.role.value;
         let mut below_min = Vec::new();
-        for (argument, param, value) in &bound {
-            if let Some(limit) = &param.limit {
-                complete &= self.judge(role, limit, argument, value, head, &mut below_min);
+        for argument in &given {
+            if let Some(limit) = &argument.param.limit {
+                complete &= self.judge(ctx, role.name, limit, argument, head, &mut below_min);
             }
         }
-        complete &= self.preconditions(role, kind, verb, head);
+        complete &= self.preconditions(ctx, role, verb, head);
         if !complete {
             return None;
         }
-        let step = self.step(node, path)?;
-        let windows = self.window_of(node, path).into_iter().collect();
-        let args = bound
-            .into_iter()
-            .map(|(argument, _, value)| (argument.name.value.clone(), PlanValue::Literal(value)))
-            .collect();
-        Some(PlanNode {
-            step,
-            source: source(node),
-            kind: PlanNodeKind::Invoke(Invoke {
-                role: role.clone(),
+        let unconfirmed = self.unconfirmed(role, verb);
+        let windows = self.windows_under(ctx, node, WindowAnchor::Action, unconfirmed);
+        let mut args: Vec<(Name, PlanValue)> = Vec::new();
+        let defaults = defaults(&verb.params, &given);
+        args.extend(
+            given
+                .into_iter()
+                .map(|given| (given.name, given.bound.value)),
+        );
+        args.extend(defaults);
+        self.node(
+            ctx,
+            node,
+            PlanNodeKind::Invoke(Invoke {
+                role: role.name.clone(),
                 vendor: None,
                 verb: action.verb.value.clone(),
                 args,
                 below_min,
                 windows,
             }),
-        })
+        )
     }
 
-    /// The written arguments bound by name, in the order the line writes them, and whether
-    /// all bound. A name the verb does not declare is `arg-unknown`, a declared name written
-    /// again `arg-duplicate` on the later one, and a required parameter not written
-    /// `arg-missing` on `ROLE.VERB`, one per parameter in declared order.
-    fn arguments(
+    /// The node of a `start ROLE.STREAM … as HANDLE` line: a stream of the role's type that
+    /// the DUT role may use, its arguments, and the handle as a new slot.
+    pub(crate) fn start(
         &mut self,
-        action: &'a Action,
-        verb: &'a Verb,
-        head: ByteRange,
-    ) -> (Vec<(&'a Argument, &'a Param, Value)>, bool) {
-        let registry: &'a Registry = self.input.registry;
-        let units = registry.units();
+        ctx: &Ctx,
+        node: &'a Node,
+        start: &'a Start,
+    ) -> Option<PlanNode> {
+        let role = self.bound_role(ctx, &start.role)?;
+        let Some(stream) = role.kind.stream(&start.member.value) else {
+            self.report(ctx, PlanKind::Unresolved, start.member.range);
+            return None;
+        };
+        let head = span(start.role.range, start.member.range);
         let mut complete = true;
-        let mut given: Vec<&Name> = Vec::new();
-        let mut bound = Vec::new();
-        for argument in &action.args {
-            let name = &argument.name.value;
-            let Some(param) = verb.params.iter().find(|param| param.name == *name) else {
-                self.findings
-                    .report(PlanKind::ArgUnknown, argument.name.range);
-                complete = false;
-                continue;
-            };
-            if given.contains(&name) {
-                self.findings
-                    .report(PlanKind::ArgDuplicate, argument.name.range);
-                complete = false;
-                continue;
+        if let Some(group) = &stream.group
+            && !role.offers(group)
+        {
+            self.report(ctx, PlanKind::GroupMissing, head);
+            complete = false;
+        }
+        let written = written_arguments(&start.args, node);
+        let (given, arguments_complete) =
+            self.arguments(ctx, start.primary.as_ref(), &written, &stream.params, head);
+        if !(complete && arguments_complete) {
+            return None;
+        }
+        let slot = self.new_slot(ctx, node, &start.handle.value, SlotKind::Handle, None)?;
+        self.declare(
+            &start.handle.value,
+            Named::Slot {
+                id: slot,
+                kind: SlotKind::Handle,
+                value_type: None,
+                known: Known::Unknown,
+            },
+        );
+        // A stream line is no stimulus whose confirmation a `never` could lack (section 3.6).
+        let windows = self.windows_under(ctx, node, WindowAnchor::Action, false);
+        let mut args: Vec<(Name, PlanValue)> = Vec::new();
+        let defaults = defaults(&stream.params, &given);
+        args.extend(
+            given
+                .into_iter()
+                .map(|given| (given.name, given.bound.value)),
+        );
+        args.extend(defaults);
+        self.node(
+            ctx,
+            node,
+            PlanNodeKind::Start(PlanStart {
+                role: role.name.clone(),
+                stream: stream.name.clone(),
+                args,
+                slot,
+                windows,
+            }),
+        )
+    }
+
+    /// The role a line names, bound: a name no `uses` line (or role parameter) declares is
+    /// `role-unknown` on the role token; a role whose `uses` line did not bind says nothing.
+    pub(crate) fn bound_role(&mut self, ctx: &Ctx, role: &Spanned<Name>) -> Option<BoundRole<'a>> {
+        match self.role_of(ctx, &role.value) {
+            RoleRef::Bound(bound) => Some(bound),
+            RoleRef::Unbound => None,
+            RoleRef::Unknown => {
+                self.report(ctx, PlanKind::RoleUnknown, role.range);
+                None
             }
-            given.push(name);
-            match value::bind(&argument.value, &param.value_type, units) {
-                Ok(value) => bound.push((argument, param, value)),
-                Err(missing) => {
-                    self.no_value(missing);
+        }
+    }
+
+    /// The written arguments bound to the declared parameters, in the order the line writes
+    /// them, and whether all bound. An unnamed value binds to the primary parameter
+    /// (`primary-undeclared` where none is declared). A name not declared is `arg-unknown`, a
+    /// name written again `arg-duplicate` on the later one, and a required parameter not
+    /// written `arg-missing` on `head`, one per parameter in declared order. A value outside
+    /// its declared range is `range-exceeded` on the value (the argument stays bound).
+    pub(crate) fn arguments<'p>(
+        &mut self,
+        ctx: &Ctx,
+        primary: Option<&'a Spanned<ValueExpr>>,
+        written: &[&'a Argument],
+        params: &'p [Param],
+        head: ByteRange,
+    ) -> (Vec<Given<'p>>, bool) {
+        let mut complete = true;
+        let mut given: Vec<Given<'p>> = Vec::new();
+        // The parameters the line writes, bound or not: a written one is never missing.
+        let mut names: Vec<&Name> = Vec::new();
+        if let Some(primary) = primary {
+            match params.iter().find(|param| param.primary) {
+                Some(param) => {
+                    names.push(&param.name);
+                    match self.value(ctx, primary, &param.value_type) {
+                        Some(bound) => given.push(Given {
+                            name: param.name.clone(),
+                            param,
+                            bound,
+                        }),
+                        None => complete = false,
+                    }
+                }
+                None => {
+                    self.report(ctx, PlanKind::PrimaryUndeclared, primary.range);
                     complete = false;
                 }
             }
         }
-        for param in &verb.params {
-            if param.required && !given.contains(&&param.name) {
-                self.findings.report(PlanKind::ArgMissing, head);
+        for argument in written {
+            let name = &argument.name.value;
+            let Some(param) = params.iter().find(|param| param.name == *name) else {
+                self.report(ctx, PlanKind::ArgUnknown, argument.name.range);
+                complete = false;
+                continue;
+            };
+            if names.contains(&name) {
+                self.report(ctx, PlanKind::ArgDuplicate, argument.name.range);
+                complete = false;
+                continue;
+            }
+            names.push(name);
+            match self.value(ctx, &argument.value, &param.value_type) {
+                Some(bound) => given.push(Given {
+                    name: name.clone(),
+                    param,
+                    bound,
+                }),
+                None => complete = false,
+            }
+        }
+        for param in params {
+            if param.required && !names.contains(&&param.name) {
+                self.report(ctx, PlanKind::ArgMissing, head);
                 complete = false;
             }
         }
-        (bound, complete)
+        for argument in &given {
+            if let Some((low, high)) = &argument.param.range {
+                complete &= self.in_range(ctx, &argument.bound, low, high);
+            }
+        }
+        (given, complete)
+    }
+
+    /// Whether every known value of `bound` is in the range `low ..= high`. Outside is
+    /// `range-exceeded` on the value and keeps the line; a value the range cannot be compared
+    /// with is the comparison's finding and does not.
+    pub(crate) fn in_range(&mut self, ctx: &Ctx, bound: &Bound, low: &Value, high: &Value) -> bool {
+        let mut comparable = true;
+        let mut check = |binder: &mut Self, file: usize, at: ByteRange, value: &Value| {
+            if let Some(kind) = value::range_fault(value, low, high) {
+                binder.findings.report(file, kind, at);
+                if kind != PlanKind::RangeExceeded {
+                    comparable = false;
+                }
+            }
+        };
+        match &bound.known {
+            Known::One(value) => check(self, ctx.file, ctx.at.unwrap_or(bound.range), value),
+            Known::Each(located) => {
+                for at in located {
+                    check(self, at.file, at.range, &at.value);
+                }
+            }
+            Known::Unknown => {}
+        }
+        comparable
     }
 
     /// The readings the verb reads before every call: each of their fields that is held
     /// against a limit kind needs a binding of that kind for the role (`limit-unbound` on
-    /// `ROLE.VERB`). The read-back values are the guard's matter at run time, so a plan
-    /// notes no value below a minimum for them. `false` when the type does not have such a
-    /// reading (a decoded type always has it).
+    /// `head`). `false` when the type does not have such a reading (`unresolved` on `head`).
+    /// Without a profile no limit is looked at.
     fn preconditions(
         &mut self,
-        role: &Name,
-        kind: &DeviceType,
+        ctx: &Ctx,
+        role: BoundRole<'a>,
         verb: &Verb,
         head: ByteRange,
     ) -> bool {
         let mut complete = true;
         for name in &verb.requires_fresh {
-            let Some(reading) = kind.reading(name) else {
-                self.findings.report(PlanKind::Unresolved, head);
+            let Some(reading) = role.kind.reading(name) else {
+                self.report(ctx, PlanKind::Unresolved, head);
                 complete = false;
+                continue;
+            };
+            let Some(dut) = self.dut else {
                 continue;
             };
             for field in &reading.fields {
                 let Some(limit) = &field.limit else {
                     continue;
                 };
-                if !matches!(self.input.dut.limit(role, limit), LimitLookup::Bound(_)) {
-                    self.findings.report(PlanKind::LimitUnbound, head);
+                if !matches!(dut.limit(role.name, limit), LimitLookup::Bound(_)) {
+                    self.report(ctx, PlanKind::LimitUnbound, head);
                 }
             }
         }
         complete
     }
 
-    /// The value of a limit-bound argument against the role's binding of the limit kind, in
-    /// the order of the guard's rules (`hbs_engine.md` 6.1): a value that cannot be held
-    /// against the binding's maximum or minimum, a value below zero (`limit-negative`), a
+    /// The value of a limit-bound argument against the role's binding of the limit kind, for
+    /// every value it can have, in the order of the guard's rules (`hbs_engine.md` 6.1): a
+    /// value that cannot be held against the binding, a value below zero (`limit-negative`), a
     /// value above the maximum (`limit-exceeded` with its note), a value below the minimum
     /// (allowed, its note pushed to `below_min`). No binding of the kind is `limit-unbound` on
-    /// `ROLE.VERB`.
+    /// `head`. A slot's value is the guard's matter at run time (annex A 4.8).
     ///
-    /// The limit findings judge a bound value: the line keeps its node. `false` only when the
-    /// value cannot be held against the binding, which is a finding on the value itself
-    /// (`dimension-mismatch`, or `value-type` for a value the exact comparison cannot hold):
-    /// then the line has no node.
+    /// `false` only when a value cannot be held against the binding (a finding on the value):
+    /// then the line has no node. Without a profile no limit is looked at.
     fn judge(
         &mut self,
+        ctx: &Ctx,
         role: &Name,
         limit_kind: &Name,
-        argument: &Argument,
-        value: &Value,
+        argument: &Given<'_>,
         head: ByteRange,
         below_min: &mut Vec<LimitNote>,
     ) -> bool {
-        let range = argument.value.range;
-        let from = format!("arg:{}", argument.name.value.as_str());
-        let binding = match self.input.dut.limit(role, limit_kind) {
+        let Some(dut) = self.dut else {
+            return true;
+        };
+        let binding = match dut.limit(role, limit_kind) {
             LimitLookup::Bound(binding) => binding,
             LimitLookup::Unbound | LimitLookup::NoSuchRole => {
-                self.findings.report(PlanKind::LimitUnbound, head);
+                self.report(ctx, PlanKind::LimitUnbound, head);
                 return true;
             }
         };
-        let Value::Quantity(got) = value else {
-            self.findings.report(PlanKind::ValueType, range);
-            return false;
+        let from = format!("arg:{}", argument.name.as_str());
+        let bound = &argument.bound;
+        let values: Vec<(usize, ByteRange, Value)> = match &bound.known {
+            Known::One(value) => vec![(ctx.file, ctx.at.unwrap_or(bound.range), value.clone())],
+            Known::Each(located) => located
+                .iter()
+                .map(|at| (at.file, at.range, at.value.clone()))
+                .collect(),
+            Known::Unknown => Vec::new(),
         };
-        let to_max = got.compare(&binding.max);
-        let to_min = binding.min.as_ref().map(|min| got.compare(min)).transpose();
-        let (to_max, to_min) = match (to_max, to_min) {
-            (Ok(to_max), Ok(to_min)) => (to_max, to_min),
-            (Err(error), _) | (_, Err(error)) => {
-                // Every error of a comparison is named (S2-C decisions 11, 14 and 15): no
-                // wildcard lets an error a later widening adds fall to a kind unseen.
-                let kind = match error {
-                    QuantityError::DimensionMismatch { .. } => PlanKind::DimensionMismatch,
-                    QuantityError::Number(_) => PlanKind::ValueType,
-                    // A value and a limit in two temperature scales (`degC`, `K`).
-                    QuantityError::TemperatureScales { .. } => PlanKind::TemperatureScales,
-                    // Errors of `Tolerance::bounds`, which a comparison does not give.
-                    QuantityError::ToleranceBelowZero => PlanKind::ToleranceBelowZero,
-                    QuantityError::RatioOfTemperature => PlanKind::RatioOfTemperature,
-                };
-                self.findings.report(kind, range);
-                return false;
+        let mut comparable = true;
+        for (file, range, value) in values {
+            let Value::Quantity(got) = value else {
+                self.findings.report(file, PlanKind::ValueType, range);
+                comparable = false;
+                continue;
+            };
+            let to_max = got.compare(&binding.max);
+            let to_min = binding.min.as_ref().map(|min| got.compare(min)).transpose();
+            let (to_max, to_min) = match (to_max, to_min) {
+                (Ok(to_max), Ok(to_min)) => (to_max, to_min),
+                (Err(error), _) | (_, Err(error)) => {
+                    let kind = value::quantity_fault(&error, PlanKind::ValueType);
+                    self.findings.report(file, kind, range);
+                    comparable = false;
+                    continue;
+                }
+            };
+            if got.value.mantissa() < 0 {
+                self.findings.report(file, PlanKind::LimitNegative, range);
+                continue;
             }
-        };
-        if got.value.mantissa() < 0 {
-            self.findings.report(PlanKind::LimitNegative, range);
-            return true;
-        }
-        if to_max == Ordering::Greater {
-            self.findings.limit_exceeded(
-                range,
-                LimitNote {
-                    limit: binding.origin,
+            if to_max == Ordering::Greater {
+                self.findings.limit_exceeded(
+                    file,
+                    range,
+                    LimitNote {
+                        limit: binding.origin.clone(),
+                        limit_kind: limit_kind.clone(),
+                        bound: binding.max.clone(),
+                        got: got.clone(),
+                        from: from.clone(),
+                    },
+                );
+                continue;
+            }
+            if let (Some(Ordering::Less), Some(bound), Some(limit)) =
+                (to_min, &binding.min, &binding.min_origin)
+            {
+                below_min.push(LimitNote {
+                    limit: limit.clone(),
                     limit_kind: limit_kind.clone(),
-                    bound: binding.max,
+                    bound: bound.clone(),
                     got: got.clone(),
-                    from,
-                },
-            );
+                    from: from.clone(),
+                });
+            }
+        }
+        comparable
+    }
+
+    /// Whether what `verb` does on `role` is not confirmed by a reading the DUT role is
+    /// guaranteed (section 3.6): the verb declares no `confirmed_by`, or the confirming
+    /// reading belongs to a group the DUT role does not need. Without a profile a group is not
+    /// guaranteed.
+    pub(crate) fn unconfirmed(&self, role: BoundRole<'a>, verb: &Verb) -> bool {
+        let Some(confirming) = &verb.confirmed_by else {
             return true;
+        };
+        let Some(reading) = role.kind.reading(confirming) else {
+            return true;
+        };
+        match &reading.group {
+            None => false,
+            Some(group) => role.needs.is_none_or(|needs| !needs.contains(group)),
         }
-        if let (Some(Ordering::Less), Some(bound), Some(limit)) =
-            (to_min, binding.min, binding.min_origin)
-        {
-            below_min.push(LimitNote {
-                limit,
-                limit_kind: limit_kind.clone(),
-                bound,
-                got: got.clone(),
-                from,
-            });
-        }
-        true
     }
 }

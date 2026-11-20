@@ -2,7 +2,10 @@
 //! fixture, from the parsed script and from the hand-built one; the same input gives the same
 //! plan; `limit_static` is refused with its note on `20V`; two majors of `supply` make the
 //! `uses` line ambiguous; a profile without `feeds` leaves the limits of `set` and the
-//! precondition of `on` unbound.
+//! precondition of `on` unbound. The binding of contract 25 on the stage-2 scenarios and the
+//! rest of S2-N9a's tests are in the submodule `binding`.
+
+mod binding;
 
 use hbs_bench::DutProfile;
 use hbs_bench::fixtures::{dut_board_a, dut_no_feeds};

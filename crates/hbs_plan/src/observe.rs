@@ -1,326 +1,567 @@
-//! Windows and conditions: the `within` under an action and its judging lines, the `expect`
-//! outside a window, and a condition read as an observation of a role (description document,
-//! sections 4.4 and 4.5).
+//! Conditions and windows (description document, sections 3.5, 3.6, 4.4, 4.5 and 4.10 items
+//! 5 and 6): what a condition reads (a reading of a role with its arguments, or a slot), the
+//! class rules of levels and events, the test with its values, and the `within` lines with
+//! their judging lines and `let` lines.
 
-use hbs_catalog::{DeviceType, ReadingClass, ReadingField};
-use hbs_schema::{Name, ScopeSeg, Spanned, Value, ValueType};
+use hbs_catalog::{ReadingClass, ReadingField};
+use hbs_schema::{Name, Spanned, Tolerance, Value, ValueType};
 use hbs_script::{
-    CompareOp, Condition, ConditionTest, Judge, Node, NodeKind, Operand, ValueExpr, Within,
+    Argument, CompareOp, Condition, ConditionTest, Judge, Node, NodeKind, Operand, Reference,
+    ValueExpr, Within,
 };
 use hbs_text::ByteRange;
 
-use crate::build::{ALWAYS, Binder, keyword, literal_duration, source};
+use crate::action::{defaults, span};
+use crate::bind::{Binder, BoundRole, Ctx, Named};
 use crate::kind::PlanKind;
 use crate::node::{
     Observation, ObserveMode, ObservedReading, ObservedSource, Observer, PlanTestExpr, PlanValue,
     PlanWindow, WindowAnchor, WindowEntry,
 };
-use crate::value;
+use crate::value::{self, Known};
 
-/// Where the findings about a condition go in the document.
-#[derive(Clone, Copy)]
-pub(crate) enum Place {
-    /// A condition of this document, on the line whose node range this is: a finding on a
-    /// token of the condition is on that token, a finding on the condition on the line.
-    Line(ByteRange),
-    /// A condition of another file (a type's `safe.confirm`): every finding is on this range
-    /// of this document.
-    All(ByteRange),
+/// Where a condition stands: what the class rules of design 6.6 allow there.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Site {
+    /// `expect` outside a window: one read of a level (`needs-window` for an event).
+    Check,
+    /// `wait until`: a level read until it holds (`wait-until-event` for an event).
+    WaitUntil,
+    /// `watch` in a test head: levels and events, in the background.
+    Watch,
 }
 
-impl Place {
-    /// The document range of a finding on the token at `range` of the condition.
-    fn token(self, range: ByteRange) -> ByteRange {
-        match self {
-            Place::Line(_) => range,
-            Place::All(at) => at,
-        }
-    }
+/// A bound source: what the plan observes, the type of its value, and its token.
+pub(crate) struct Source {
+    pub(crate) source: ObservedSource,
+    /// The type of the value read. `None`: the type is not known (a derived reading whose
+    /// unit is not written), so no test of it binds.
+    pub(crate) value_type: Option<ValueType>,
+    pub(crate) event: bool,
+    /// `ROLE.READING[.FIELD]`, or the `$` token.
+    pub(crate) range: ByteRange,
+}
 
-    /// The document range of a finding on the whole line of the condition.
-    fn line(self) -> ByteRange {
-        match self {
-            Place::Line(range) | Place::All(range) => range,
-        }
+/// The words of the two judging lines a window takes besides `expect`.
+const ALWAYS: &str = "always";
+const NEVER: &str = "never";
+
+/// The range of the keyword `word` that starts the node range `range`.
+fn keyword(range: ByteRange, word: &str) -> ByteRange {
+    ByteRange {
+        start: range.start,
+        end: range.start.saturating_add(word.len()),
     }
 }
 
 impl<'a> Binder<'a> {
-    /// The window of a bound action: the first `within` line under it, when that line has
-    /// neither delay nor `full`. Every other `within` under the action is `not-supported-yet`
-    /// and the lines under it are not bound (several windows, delays and `full` come with
-    /// contract 25).
-    pub(crate) fn window_of(&mut self, node: &'a Node, path: &[ScopeSeg]) -> Option<PlanWindow> {
-        let mut window = None;
-        let mut first = true;
-        for child in &node.children {
-            match &child.kind {
-                NodeKind::Within(within) => {
-                    let plain = first && within.delay.is_none() && within.full.is_none();
-                    first = false;
-                    if plain {
-                        window = self.window(child, within, path);
-                    } else {
-                        self.findings.report(PlanKind::NotSupportedYet, child.range);
-                    }
-                }
-                NodeKind::Broken | NodeKind::Uninterpreted => {}
-                _ => self.findings.report(PlanKind::NotSupportedYet, child.range),
-            }
-        }
-        window
-    }
-
-    /// One plain `within` line under an action: its length and its judging lines.
-    ///
-    /// A judging line that does not bind is not an observer. A window without any typed
-    /// `expect` or `always` line under it is `empty-window`. Each bound `always` has the
-    /// warning `window-from-send`: a window without a delay judges from the send instant.
-    fn window(&mut self, node: &'a Node, within: &Within, path: &[ScopeSeg]) -> Option<PlanWindow> {
-        let step = self.step(node, path);
-        let length = self.duration(&within.length);
-        let mut entries = Vec::new();
-        let mut judging = false;
-        for child in &node.children {
-            let (mode, condition) = match &child.kind {
-                // A hold `for D` is a form of contract 22 that this crate does not plan yet:
-                // such a line falls to the arm of the other typed lines.
-                NodeKind::Expect(Judge {
-                    condition,
-                    hold: None,
-                }) => (ObserveMode::Expect, condition),
-                NodeKind::Always(Judge {
-                    condition,
-                    hold: None,
-                }) => (ObserveMode::Always, condition),
-                NodeKind::Broken | NodeKind::Uninterpreted => continue,
-                _ => {
-                    self.findings.report(PlanKind::NotSupportedYet, child.range);
-                    continue;
-                }
-            };
-            judging = true;
-            let Some(observation) = self.condition(condition, child.range) else {
-                continue;
-            };
-            let Some(observer_step) = self.step(child, path) else {
-                continue;
-            };
-            if mode == ObserveMode::Always {
-                self.findings
-                    .report(PlanKind::WindowFromSend, keyword(child.range, ALWAYS));
-            }
-            entries.push(WindowEntry::Observer(Observer {
-                step: observer_step,
-                source: source(child),
-                mode,
-                observation,
-                hold: None,
-                stimulus_unconfirmed: false,
-            }));
-        }
-        if !judging {
-            self.findings.report(PlanKind::EmptyWindow, node.range);
-        }
-        Some(PlanWindow {
-            step: step?,
-            source: source(node),
-            anchor: WindowAnchor::Action,
-            delay: None,
-            length: literal_duration(length?),
-            full: false,
-            entries,
-        })
-    }
-
-    /// The observation of a condition of an `expect` or `always` line whose node range is
-    /// `line`. The left operand is `role.reading[.field]` of a role of the file's `uses`
-    /// lines; a bare name is `operand-not-allowed`. A condition of a form this crate does not
-    /// plan yet is `not-supported-yet` on the line before anything else (`is_bound_form`).
-    pub(crate) fn condition(
+    /// What the left side of a condition or a `let` reads. A bare name is
+    /// `operand-not-allowed`; a `call` source is a code command (`not-supported-yet` on the
+    /// line, design 5: stage 5); a `$name` must be a slot (`let`, loop variable), else
+    /// `ref-unknown` or `ref-type`.
+    pub(crate) fn source(
         &mut self,
-        condition: &Condition,
+        ctx: &Ctx,
+        operand: &'a Operand,
         line: ByteRange,
-    ) -> Option<Observation> {
-        if !is_bound_form(condition) {
-            self.findings.report(PlanKind::NotSupportedYet, line);
-            return None;
-        }
-        let (role, reading, field) = match &condition.left {
+    ) -> Option<Source> {
+        match operand {
             Operand::Reading {
                 role,
                 reading,
                 field,
-                ..
-            } => (role, reading, field.as_ref()),
+                args,
+            } => {
+                let bound = self.bound_role(ctx, role)?;
+                let last = field.as_ref().map_or(reading.range, |field| field.range);
+                let token = span(role.range, last);
+                let written: Vec<&'a Argument> = args.iter().collect();
+                self.reading_source(ctx, bound, reading, field.as_ref(), written, token)
+            }
             Operand::Bare(name) => {
-                self.findings
-                    .report(PlanKind::OperandNotAllowed, name.range);
-                return None;
+                self.report(ctx, PlanKind::OperandNotAllowed, name.range);
+                None
             }
-            // Not reached: `is_bound_form` let no other source through.
+            Operand::Call(_) => {
+                self.report(ctx, PlanKind::NotSupportedYet, line);
+                None
+            }
+            Operand::Reference(reference) => self.slot_source(ctx, reference),
             _ => {
-                self.findings.report(PlanKind::NotSupportedYet, line);
-                return None;
+                self.report(ctx, PlanKind::OperandNotAllowed, line);
+                None
             }
-        };
-        let Some(slot) = self.role(&role.value) else {
-            self.findings.report(PlanKind::RoleUnknown, role.range);
-            return None;
-        };
-        // A role whose `uses` line did not bind: that line's finding stands for this one.
-        let kind = slot.bound?;
-        self.observe(
-            &role.value,
-            kind,
-            reading,
-            field,
-            &condition.test,
-            Place::Line(line),
-        )
+        }
     }
 
-    /// What `role` reads and how it is judged: the reading and field of its type that the
-    /// condition names, the reading's poll period, and the condition's test with its values
-    /// bound to the field's type as written.
-    ///
-    /// A reading the type does not have is `unresolved`, a field the reading does not have
-    /// `field-unknown`, and so is a reading of several fields named without a field. Stage 1
-    /// observes polled levels only: any other reading is `not-supported-yet`.
-    pub(crate) fn observe(
+    /// `$name` as a source: the slot of a `let` or a loop variable.
+    fn slot_source(&mut self, ctx: &Ctx, reference: &Spanned<Reference>) -> Option<Source> {
+        let range = reference.range;
+        let found = match &reference.value {
+            Reference::Name { name, field: None } => match self.lookup(ctx, name) {
+                None => Err(PlanKind::RefUnknown),
+                Some(Named::Slot {
+                    id,
+                    value_type: Some(value_type),
+                    ..
+                }) => Ok((*id, value_type.clone())),
+                Some(_) => Err(PlanKind::RefType),
+            },
+            _ => Err(PlanKind::RefType),
+        };
+        match found {
+            Ok((id, value_type)) => Some(Source {
+                source: ObservedSource::Slot(id),
+                value_type: Some(value_type),
+                event: false,
+                range,
+            }),
+            Err(kind) => {
+                self.report(ctx, kind, range);
+                None
+            }
+        }
+    }
+
+    /// A reading of a bound role: the reading of its type (`unresolved` on the reading name),
+    /// of a group the DUT role needs (`group-missing` on the source token), the field read (as
+    /// written, else the reading's default field, else its only field; `field-unknown`), and
+    /// its arguments with their declared defaults. A derived reading has no field: its value is
+    /// a quantity in the unit its `unit` argument writes.
+    pub(crate) fn reading_source(
         &mut self,
-        role: &Name,
-        kind: &DeviceType,
+        ctx: &Ctx,
+        role: BoundRole<'a>,
         reading: &Spanned<Name>,
         field: Option<&Spanned<Name>>,
-        test: &ConditionTest,
-        place: Place,
-    ) -> Option<Observation> {
-        let Some(declared) = kind.reading(&reading.value) else {
-            self.findings
-                .report(PlanKind::Unresolved, place.token(reading.range));
+        written: Vec<&'a Argument>,
+        token: ByteRange,
+    ) -> Option<Source> {
+        let Some(declared) = role.kind.reading(&reading.value) else {
+            self.report(ctx, PlanKind::Unresolved, reading.range);
             return None;
         };
-        let poll_period = match (declared.class, declared.poll_period) {
-            (ReadingClass::Level, Some(period)) => period,
-            _ => {
-                self.findings
-                    .report(PlanKind::NotSupportedYet, place.line());
-                return None;
-            }
-        };
-        let found = match field {
-            Some(field) => declared
+        let mut complete = true;
+        if let Some(group) = &declared.group
+            && !role.offers(group)
+        {
+            self.report(ctx, PlanKind::GroupMissing, token);
+            complete = false;
+        }
+        let find = |name: &Name| {
+            declared
                 .fields
                 .iter()
-                .find(|candidate| candidate.name == field.value)
-                .ok_or(field.range),
-            None => match declared.fields.as_slice() {
-                [single] if single.name == declared.name => Ok(single),
+                .find(|candidate| candidate.name == *name)
+        };
+        let chosen: Result<Option<&ReadingField>, ByteRange> = match field {
+            Some(field) => find(&field.value).map(Some).ok_or(field.range),
+            None => match (&declared.default_field, declared.fields.as_slice()) {
+                (Some(default), _) => find(default).map(Some).ok_or(reading.range),
+                (None, [single]) => Ok(Some(single)),
+                (None, []) if declared.derived.is_some() => Ok(None),
                 _ => Err(reading.range),
             },
         };
-        let field = match found {
+        let field = match chosen {
             Ok(field) => field,
             Err(range) => {
-                self.findings
-                    .report(PlanKind::FieldUnknown, place.token(range));
+                self.report(ctx, PlanKind::FieldUnknown, range);
                 return None;
             }
         };
-        let test = self.test_expr(field, test, place)?;
-        // The stage-1 binding gives no estimate of the effective period (plan OD-32); the
-        // wave package of contract 25 does.
-        Some(Observation {
+        let (given, arguments_complete) =
+            self.arguments(ctx, None, &written, &declared.params, token);
+        if !(complete && arguments_complete) {
+            return None;
+        }
+        let value_type = match field {
+            Some(field) => Some(field.value_type.clone()),
+            // A derived reading (`console.number`): the unit its `unit` argument gives.
+            None => given
+                .iter()
+                .find_map(|argument| match &argument.bound.known {
+                    Known::One(Value::Unit(unit)) => {
+                        Some(ValueType::Quantity(unit.dimension.clone()))
+                    }
+                    _ => None,
+                }),
+        };
+        let field_name = field.map_or_else(|| declared.name.clone(), |field| field.name.clone());
+        let mut args: Vec<(Name, PlanValue)> = Vec::new();
+        let filled = defaults(&declared.params, &given);
+        args.extend(
+            given
+                .into_iter()
+                .map(|given| (given.name, given.bound.value)),
+        );
+        args.extend(filled);
+        let event = declared.class == ReadingClass::Event;
+        Some(Source {
             source: ObservedSource::Reading(ObservedReading {
-                role: role.clone(),
+                role: role.name.clone(),
                 reading: declared.name.clone(),
-                field: field.name.clone(),
-                args: Vec::new(),
-                class: ReadingClass::Level,
-                poll_period: Some(poll_period),
+                field: field_name,
+                args,
+                class: declared.class,
+                poll_period: if event { None } else { declared.poll_period },
+                // The estimate of plan OD-32 (a) belongs to the static checks (S2-N9b).
                 effective_period: None,
             }),
+            value_type,
+            event,
+            range: token,
+        })
+    }
+
+    /// The observation of a condition of a line whose node range is `line`, at `site`: the
+    /// class rules of design 6.6 first (`needs-window`, `wait-until-event`), then the test.
+    pub(crate) fn observation(
+        &mut self,
+        ctx: &Ctx,
+        condition: &'a Condition,
+        line: ByteRange,
+        site: Site,
+    ) -> Option<Observation> {
+        let source = self.source(ctx, &condition.left, line)?;
+        if source.event {
+            match site {
+                Site::Check => {
+                    self.report(ctx, PlanKind::NeedsWindow, source.range);
+                    return None;
+                }
+                Site::WaitUntil => {
+                    self.report(ctx, PlanKind::WaitUntilEvent, source.range);
+                    return None;
+                }
+                Site::Watch => {}
+            }
+        }
+        let test = self.test(ctx, &source, &condition.test)?;
+        Some(Observation {
+            source: source.source,
             test,
         })
     }
 
-    /// The test of a condition with its values bound to the type of `field`. Every value and
-    /// the operator report; `==` and `!=` on a quantity are `eq-needs-tolerance` (a tolerance
-    /// `+-` comes with contract 22).
-    fn test_expr(
+    /// The test of a condition with its values bound to the type of the source's value.
+    ///
+    /// `==` and `!=` on a quantity need a tolerance `+-` (`eq-needs-tolerance` on the
+    /// operator), which binds as `Near` and is checked with `hbs_schema::Tolerance`. A source
+    /// alone ("it occurs") reads an event (`occurs-needs-event` on the source token).
+    /// `contains` takes a text or bytes, `matches` a text. An order or a range on a word, a text
+    /// or a `bool` binds as written: `order-on-word` is a static check of S2-N9b (a test of the
+    /// engine runs such a plan, plan W-1).
+    pub(crate) fn test(
         &mut self,
-        field: &ReadingField,
-        test: &ConditionTest,
-        place: Place,
+        ctx: &Ctx,
+        source: &Source,
+        test: &'a ConditionTest,
     ) -> Option<PlanTestExpr> {
-        let declared = &field.value_type;
+        if let ConditionTest::Occurs = test {
+            if source.event {
+                return Some(PlanTestExpr::Occurs);
+            }
+            self.report(ctx, PlanKind::OccursNeedsEvent, source.range);
+            return None;
+        }
+        let Some(declared) = source.value_type.clone() else {
+            let written = match test {
+                ConditionTest::Compare { value, .. }
+                | ConditionTest::Contains(value)
+                | ConditionTest::Matches(value) => value.range,
+                ConditionTest::InRange { low, .. } => low.range,
+                _ => source.range,
+            };
+            self.report(ctx, PlanKind::ValueType, written);
+            return None;
+        };
+        let quantity = matches!(declared, ValueType::Quantity(_));
         match test {
             ConditionTest::Compare { op, value } => {
-                let quantity = matches!(declared, ValueType::Quantity(_));
-                let equality = matches!(op.value, CompareOp::Eq | CompareOp::Ne);
-                let tolerated = !(quantity && equality);
-                if !tolerated {
-                    self.findings
-                        .report(PlanKind::EqNeedsTolerance, place.token(op.range));
+                let ordered = matches!(
+                    op.value,
+                    CompareOp::Lt | CompareOp::Le | CompareOp::Gt | CompareOp::Ge
+                );
+                let equality = !ordered;
+                if let ValueExpr::Toleranced { center, tolerance } = &value.value {
+                    if !(quantity && equality) {
+                        self.report(ctx, PlanKind::ValueType, value.range);
+                        return None;
+                    }
+                    return self.near(ctx, op.value, center, tolerance, &declared);
                 }
-                let value = self.operand(value, declared, place);
+                let mut fits = true;
+                if equality && quantity {
+                    self.report(ctx, PlanKind::EqNeedsTolerance, op.range);
+                    fits = false;
+                }
+                let bound = self.value(ctx, value, &declared);
                 Some(PlanTestExpr::Compare {
                     op: op.value,
-                    value: PlanValue::Literal(value.filter(|_| tolerated)?),
+                    value: bound.filter(|_| fits)?.value,
                 })
             }
             ConditionTest::InRange { low, high } => {
-                let low = self.operand(low, declared, place);
-                let high = self.operand(high, declared, place);
+                let low = self.value(ctx, low, &declared);
+                let high = self.value(ctx, high, &declared);
+                let (low, high) = (low?, high?);
                 Some(PlanTestExpr::InRange {
-                    low: PlanValue::Literal(low?),
-                    high: PlanValue::Literal(high?),
+                    low: low.value,
+                    high: high.value,
                 })
             }
+            ConditionTest::Contains(value) => {
+                if !matches!(declared, ValueType::Text | ValueType::Bytes) {
+                    self.report(ctx, PlanKind::ValueType, value.range);
+                    return None;
+                }
+                let bound = self.value(ctx, value, &declared)?;
+                Some(PlanTestExpr::Contains(bound.value))
+            }
+            ConditionTest::Matches(value) => {
+                if declared != ValueType::Text {
+                    self.report(ctx, PlanKind::ValueType, value.range);
+                    return None;
+                }
+                let bound = self.value(ctx, value, &declared)?;
+                Some(PlanTestExpr::Matches(bound.value))
+            }
             _ => {
-                self.findings
-                    .report(PlanKind::NotSupportedYet, place.line());
+                self.report(ctx, PlanKind::ValueType, source.range);
                 None
             }
         }
     }
 
-    /// A value of a condition bound to the declared type, or `None` after its finding.
-    fn operand(
+    /// `== center +- tolerance` (or `!=`) on a quantity: the centre of the field's type, the
+    /// tolerance of the centre's dimension or a ratio (`dimension-mismatch` on the tolerance),
+    /// and, when both are known, the bounds `hbs_schema::Tolerance` gives (its errors on the
+    /// tolerance: `tolerance-below-zero`, `ratio-of-temperature`, …).
+    fn near(
         &mut self,
-        written: &Spanned<ValueExpr>,
+        ctx: &Ctx,
+        op: CompareOp,
+        center: &'a Spanned<ValueExpr>,
+        tolerance: &'a Spanned<ValueExpr>,
         declared: &ValueType,
-        place: Place,
-    ) -> Option<Value> {
-        match value::bind(written, declared, self.input.registry.units()) {
-            Ok(bound) => Some(bound),
-            Err(value::NoValue(kind, range)) => {
-                self.findings.report(kind, place.token(range));
+    ) -> Option<PlanTestExpr> {
+        let centre = self.value(ctx, center, declared);
+        let tolerated = match &tolerance.value {
+            ValueExpr::Quantity { number, unit } => match self.registry.units().lookup(&unit.value)
+            {
+                None => {
+                    self.report(ctx, PlanKind::UnitUnknown, unit.range);
+                    None
+                }
+                Some(found) => {
+                    let same = matches!(declared, ValueType::Quantity(dimension) if *dimension == found.dimension);
+                    if same || found.dimension == hbs_schema::Dimension::Ratio {
+                        Some(hbs_schema::Quantity {
+                            value: *number,
+                            unit: found.clone(),
+                        })
+                    } else {
+                        self.report(ctx, PlanKind::DimensionMismatch, tolerance.range);
+                        None
+                    }
+                }
+            },
+            ValueExpr::Number(_) => {
+                self.report(ctx, PlanKind::UnitMissing, tolerance.range);
                 None
             }
+            _ => {
+                self.report(ctx, PlanKind::ValueType, tolerance.range);
+                None
+            }
+        };
+        let (centre, tolerated) = (centre?, tolerated?);
+        if let Known::One(Value::Quantity(at)) = &centre.known {
+            let bounds = Tolerance {
+                center: at.clone(),
+                tolerance: tolerated.clone(),
+            }
+            .bounds();
+            if let Err(error) = bounds {
+                let kind = value::quantity_fault(&error, PlanKind::ValueType);
+                self.report(ctx, kind, tolerance.range);
+                return None;
+            }
         }
+        Some(PlanTestExpr::Near {
+            op,
+            center: centre.value,
+            tolerance: PlanValue::Literal(Value::Quantity(tolerated)),
+        })
     }
-}
 
-/// Whether a condition is of the forms this crate plans: a left operand `role.reading[.field]`
-/// without arguments or a bare name (which has its own finding), and a comparison with, or a
-/// range of, values of the bound forms (`value::is_bound_form`). Every other form of the
-/// grammar (contract 22: a `call` or `$` source, reading arguments, a source alone,
-/// `contains`, `matches`, a string or a tolerance as the value) is `not-supported-yet` here,
-/// whatever the parser made of it (plan W-4).
-fn is_bound_form(condition: &Condition) -> bool {
-    let left = match &condition.left {
-        Operand::Reading { args, .. } => args.is_empty(),
-        Operand::Bare(_) => true,
-        _ => false,
-    };
-    let values = match &condition.test {
-        ConditionTest::Compare { value, .. } => value::is_bound_form(&value.value),
-        ConditionTest::InRange { low, high } => {
-            value::is_bound_form(&low.value) && value::is_bound_form(&high.value)
+    /// The windows under a line (an action, a `start`, a `call`), in line order. A `within`
+    /// whose length or delay does not bind is no window; its judging lines are still bound and
+    /// say what they find.
+    pub(crate) fn windows_under(
+        &mut self,
+        ctx: &Ctx,
+        node: &'a Node,
+        anchor: WindowAnchor,
+        unconfirmed: bool,
+    ) -> Vec<PlanWindow> {
+        let mut windows = Vec::new();
+        for child in &node.children {
+            if let NodeKind::Within(within) = &child.kind {
+                windows.extend(self.window(ctx, child, within, anchor, unconfirmed));
+            }
         }
-        _ => false,
-    };
-    left && values
+        windows
+    }
+
+    /// One `within` line: its delay, length and `full` as written, and its entries in line
+    /// order. `unconfirmed` says whether the line the window is attached to is a stimulus the
+    /// declarations cannot confirm (section 3.6).
+    pub(crate) fn window(
+        &mut self,
+        ctx: &Ctx,
+        node: &'a Node,
+        within: &'a Within,
+        anchor: WindowAnchor,
+        unconfirmed: bool,
+    ) -> Option<PlanWindow> {
+        let delay = within.delay.as_ref().map(|delay| self.duration(ctx, delay));
+        let length = self.duration(ctx, &within.length);
+        let delayed = within.delay.is_some();
+        let entries = self.entries(ctx, node, anchor, delayed, unconfirmed);
+        let (step, source) = self.place(ctx.file, node, &ctx.path)?;
+        let delay = match delay {
+            None => None,
+            Some(Some(bound)) => Some(bound.value),
+            Some(None) => return None,
+        };
+        Some(PlanWindow {
+            step,
+            source,
+            anchor,
+            delay,
+            length: length?.value,
+            full: within.full.is_some(),
+            entries,
+        })
+    }
+
+    /// The judging lines and `let` lines of a window. A judging line that does not bind is no
+    /// entry. A held `always` or `never` carries the script's finding (`hold-not-allowed`). The
+    /// warning `window-from-send` goes on the keyword of a bound `always` or `never` in a
+    /// window without a delay under an action (section 4.13).
+    fn entries(
+        &mut self,
+        ctx: &Ctx,
+        node: &'a Node,
+        anchor: WindowAnchor,
+        delayed: bool,
+        unconfirmed: bool,
+    ) -> Vec<WindowEntry> {
+        let mut entries = Vec::new();
+        for child in &node.children {
+            self.visits = self.visits.saturating_add(1);
+            let (mode, condition, hold) = match &child.kind {
+                NodeKind::Expect(Judge { condition, hold }) => {
+                    (ObserveMode::Expect, condition, hold.as_ref())
+                }
+                NodeKind::Always(Judge {
+                    condition,
+                    hold: None,
+                }) => (ObserveMode::Always, condition, None),
+                NodeKind::Never(Judge {
+                    condition,
+                    hold: None,
+                }) => (ObserveMode::Never, condition, None),
+                NodeKind::Let { name, source } => {
+                    entries.extend(
+                        self.window_let(ctx, child, name, source)
+                            .map(WindowEntry::Let),
+                    );
+                    continue;
+                }
+                _ => continue,
+            };
+            let Some(observer) = self.observer(ctx, child, mode, condition, hold) else {
+                continue;
+            };
+            let from_send = anchor == WindowAnchor::Action && !delayed;
+            match mode {
+                ObserveMode::Always if from_send => {
+                    self.report(ctx, PlanKind::WindowFromSend, keyword(child.range, ALWAYS));
+                }
+                ObserveMode::Never if from_send => {
+                    self.report(ctx, PlanKind::WindowFromSend, keyword(child.range, NEVER));
+                }
+                _ => {}
+            }
+            let stimulus = mode == ObserveMode::Never
+                && unconfirmed
+                && matches!(anchor, WindowAnchor::Action | WindowAnchor::Call);
+            entries.push(WindowEntry::Observer(Observer {
+                stimulus_unconfirmed: stimulus,
+                ..observer
+            }));
+        }
+        entries
+    }
+
+    /// One judging line of a window with its hold `for D` (a level only: `hold-on-event` on
+    /// the time).
+    fn observer(
+        &mut self,
+        ctx: &Ctx,
+        node: &'a Node,
+        mode: ObserveMode,
+        condition: &'a Condition,
+        hold: Option<&'a Spanned<ValueExpr>>,
+    ) -> Option<Observer> {
+        let source = self.source(ctx, &condition.left, node.range)?;
+        let test = self.test(ctx, &source, &condition.test);
+        let hold = match hold {
+            None => None,
+            Some(_) if source.event => {
+                if let Some(held) = hold {
+                    self.report(ctx, PlanKind::HoldOnEvent, held.range);
+                }
+                return None;
+            }
+            Some(held) => Some(self.duration(ctx, held)?.value),
+        };
+        let test = test?;
+        let (step, source_map) = self.place(ctx.file, node, &ctx.path)?;
+        Some(Observer {
+            step,
+            source: source_map,
+            mode,
+            observation: Observation {
+                source: source.source,
+                test,
+            },
+            hold,
+            stimulus_unconfirmed: false,
+        })
+    }
+
+    /// A `watch always C` or `watch never C` line of a test head: an observer at the test's
+    /// path, without a hold and without a stimulus.
+    pub(crate) fn watch(
+        &mut self,
+        ctx: &Ctx,
+        node: &'a Node,
+        mode: ObserveMode,
+        condition: &'a Condition,
+    ) -> Option<Observer> {
+        let observation = self.observation(ctx, condition, node.range, Site::Watch)?;
+        let (step, source) = self.place(ctx.file, node, &ctx.path)?;
+        Some(Observer {
+            step,
+            source,
+            mode,
+            observation,
+            hold: None,
+            stimulus_unconfirmed: false,
+        })
+    }
 }
