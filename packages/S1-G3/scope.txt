@@ -1,0 +1,4 @@
+# S1-G3 hbs_workspace documents
+base 3a9f896b78455a78f2443d3cb5b614d758b9298b
+path crates/hbs_workspace/src/*.rs
+path crates/hbs_workspace/tests/documents/**
