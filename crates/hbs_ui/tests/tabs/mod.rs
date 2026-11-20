@@ -4,6 +4,10 @@
 //! The harness window is 800 DIP wide, so at the default UI font the strip shows four tabs
 //! of 10 rem between its two paging controls, and the twelve tab items of the fixture make
 //! three pages: 0..4, 4..8, 8..12. Dirty items are 1, 6 and 11.
+//
+// The windowless test pattern follows https://github.com/zed-industries/zed,
+// e8bc16acee5ae1937600d571d441c4b5d7b0d288, crates/gpui/src/{app/test_context.rs,window.rs}
+// (Apache-2.0), as `../support/mod.rs` does. See ../../NOTICE.md.
 
 use crate::support::{Harness, Recorder};
 use gpui::{Modifiers, Pixels, Point, SharedString, TestAppContext, point, prelude::*, px};

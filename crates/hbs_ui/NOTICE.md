@@ -84,6 +84,7 @@ above, under Apache-2.0 (full license `assets/LICENSE-GPUI-APACHE`):
 | `src/editor/input.rs` (contract 46: the document editor's input handler on the kit's `InputBuffer`) | `crates/gpui/examples/input.rs`, `crates/gpui/src/input.rs`, `crates/gpui/src/window.rs` |
 | `src/editor/layout.rs` (contract 46: a row's display text, tab stops and control pictures) | `crates/gpui/src/text_system/line.rs`, `crates/gpui/src/text_system/line_layout.rs` |
 | `tests/editor/*.rs` (contract 46: the editor's windowless tests) | `crates/gpui/src/app/test_context.rs`, `crates/gpui/src/window.rs` |
+| `tests/{picker,table,tree,modal,tabs}/mod.rs`, `tests/surface/{editor,kit}.rs` (contract 46: the windowless tests of the other kit parts and of the working surface) | `crates/gpui/src/app/test_context.rs`, `crates/gpui/src/window.rs` |
 
 The button, focus, tooltip and test adaptations reuse patterns from
 `task/T009-shell-theme-spike`, commit

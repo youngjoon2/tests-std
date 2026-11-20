@@ -4,6 +4,10 @@
 //! Only what contract 46 delivers working is tested here, and only what stays true when the
 //! wave package fills the parts: a frame record is read before the part was ever painted,
 //! or for the tab strip, whose drawing works already.
+//
+// The windowless test pattern follows https://github.com/zed-industries/zed,
+// e8bc16acee5ae1937600d571d441c4b5d7b0d288, crates/gpui/src/{app/test_context.rs,window.rs}
+// (Apache-2.0), as `../support/mod.rs` does. See ../../NOTICE.md.
 
 use crate::support::{Harness, WINDOW};
 use gpui::{

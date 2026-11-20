@@ -9,9 +9,13 @@
 //
 // Pages (S1-CG plan 1.4): the page strip at the top chooses one page at a time. The
 // page `기본` is the gallery of contract 3. Every other page is one entry file of this
-// folder with `TITLE` and `build`; a package fills only its own entry file.
+// folder with `TITLE` and `build`; a package fills only its own entry file. Contract 28
+// adds the entries `decorations` and `completion` after the six of contract 46 (S2-CG
+// plan 5.2).
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod completion;
+mod decorations;
 mod editor;
 mod modal;
 mod picker;
@@ -51,13 +55,15 @@ const PAGE_STRIP_KEY: &str = "ctrl-alt-p";
 const BASE_TITLE: &str = "기본";
 /// The entry pages in strip order: title and the function that builds the page.
 type BuildEntry = fn(Entity<UiAppearance>, isize, &mut Window, &mut App) -> AnyView;
-const ENTRIES: [(&str, BuildEntry); 6] = [
+const ENTRIES: [(&str, BuildEntry); 8] = [
     (editor::TITLE, editor::build),
     (picker::TITLE, picker::build),
     (table::TITLE, table::build),
     (tree::TITLE, tree::build),
     (modal::TITLE, modal::build),
     (tabs::TITLE, tabs::build),
+    (decorations::TITLE, decorations::build),
+    (completion::TITLE, completion::build),
 ];
 const PAGE_COUNT: usize = ENTRIES.len() + 1;
 /// The base page uses tab indices below 100. Entry `i` owns the hundred indices from
@@ -973,7 +979,10 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 // These are in-memory layout assertions, not native window operations.
-#[allow(clippy::unwrap_used)]
+#[allow(
+    clippy::unwrap_used,
+    reason = "test setup and assertions unwrap on purpose: a value that is not there fails the test"
+)]
 mod tests {
     use super::{FontSize, Gallery, SplitExtent};
     use gpui::{Focusable, TestAppContext, VisualTestContext, px, size};
@@ -1102,7 +1111,10 @@ mod tests {
 #[cfg(test)]
 // The pages of S1-CG plan 1.4. In-memory frames only; no native window is opened. The
 // event tests of an entry live in that entry's own file.
-#[allow(clippy::unwrap_used)]
+#[allow(
+    clippy::unwrap_used,
+    reason = "test setup and assertions unwrap on purpose: a value that is not there fails the test"
+)]
 mod page_tests {
     use super::{FontSize, Gallery, PAGE_COUNT, PAGE_STRIP_KEY, SplitExtent, ThemeMode};
     use gpui::{

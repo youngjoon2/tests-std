@@ -3,6 +3,8 @@
 //
 // Contract 46 (document tabs, the unsaved-changes confirmation, the command palette) lives in
 // the child modules `shell_tabs.rs` and `shell_palette.rs`, which read the shell's fields.
+// Contract 48 (stage 2) adds `shell_finder.rs`, `shell_window.rs` and `shell_prompt.rs` the
+// same way.
 use crate::{
     Command, Layout, LayoutState, PreferredSize, PreparedLayout, Rect, Region, Registry,
     RejectedState, StateError, TabId, TabInfo, Visibility,
@@ -33,10 +35,16 @@ use hbs_ui::{
 };
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
+#[path = "shell_finder.rs"]
+mod finder;
 #[path = "shell_palette.rs"]
 mod palette;
+#[path = "shell_prompt.rs"]
+mod prompt;
 #[path = "shell_tabs.rs"]
 mod tabs;
+#[path = "shell_window.rs"]
+mod window;
 
 use palette::{PALETTE_WIDTH_REM, PaletteRow, ShellCommand};
 

@@ -1,12 +1,14 @@
 //! Fixed regions, registered content, and value-based window layout. Contract 46 adds
 //! document tabs in the center strip, the unsaved-changes confirmation and the command
-//! palette.
+//! palette. Contract 48 adds the finder overlay, the window-close confirmation, a
+//! registrant's question, notices, two keys and the text form of the layout state.
 mod command;
 mod document_tab;
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
 mod keymap;
 mod layout;
+mod layout_text;
 mod registry;
 mod shell;
 mod state;

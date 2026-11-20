@@ -1,4 +1,8 @@
 //! The table: frames and keys (S1-CG plan 1.3; package S1-G1b).
+//
+// The windowless test pattern follows https://github.com/zed-industries/zed,
+// e8bc16acee5ae1937600d571d441c4b5d7b0d288, crates/gpui/src/{app/test_context.rs,window.rs}
+// (Apache-2.0), as `../support/mod.rs` does. See ../../NOTICE.md.
 
 use crate::support::{Harness, Recorder, WINDOW};
 use gpui::{Focusable, Modifiers, TestAppContext, div, point, prelude::*, px};

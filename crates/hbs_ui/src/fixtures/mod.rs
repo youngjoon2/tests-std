@@ -1,11 +1,14 @@
-//! Hand-made test values of contract 46 (S1-CG plan 4.1).
+//! Hand-made test values of contract 46 (S1-CG plan 4.1) and of contract 28's kit share
+//! (S2-CG plan 5.4: `completion`).
 //!
 //! Compiled only with the feature `fixtures`. Only the crate's `tests\` folder and this
 //! folder may name them (`tools\README.md`, "Fixture paths"); product code, the in-source
 //! test modules and the gallery do not. Every expected value here is written by hand from
-//! the rules of the plan, never produced by the code under test.
+//! the rules of the plan, never produced by the code under test. Each file has one writer,
+//! a row of a contract package; a later row adds a file (S2-CG plan 8.1).
 
 pub mod cases;
+pub mod completion;
 pub mod keys;
 pub mod picker;
 pub mod rows;

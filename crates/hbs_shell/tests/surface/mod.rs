@@ -2,7 +2,9 @@
 //!
 //! Only what stays true when package S1-G2 fills the stubs is tested here: values, errors,
 //! registration, the accessors of a shell that has opened nothing, the keymap and the
-//! deferred menu callbacks.
+//! deferred menu callbacks. The functions of contract 48 are in `contract48` (S2-CGa row 2).
+
+mod contract48;
 
 use crate::support::{ShellHarness, ShellSlot, TestView};
 use gpui::{Keystroke, SharedString, TestAppContext};

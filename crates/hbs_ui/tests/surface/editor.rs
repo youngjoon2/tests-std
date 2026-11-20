@@ -1,6 +1,10 @@
 //! The working functions and value types of `hbs_ui::editor` (row 1a of the contract package),
 //! and the probe of plan 5, statement 4: a capture-phase key listener on an element around a
 //! `TextInput` sees `enter` before the field does.
+//
+// The windowless test pattern follows https://github.com/zed-industries/zed,
+// e8bc16acee5ae1937600d571d441c4b5d7b0d288, crates/gpui/src/{app/test_context.rs,window.rs}
+// (Apache-2.0), as `../support/mod.rs` does. See ../../NOTICE.md.
 
 use crate::support::Harness;
 use gpui::{

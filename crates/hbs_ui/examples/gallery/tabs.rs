@@ -152,7 +152,10 @@ impl Render for TabsPage {
 
 #[cfg(test)]
 // In-memory events and frames only; no native window is opened.
-#[allow(clippy::unwrap_used)]
+#[allow(
+    clippy::unwrap_used,
+    reason = "test setup and assertions unwrap on purpose: a value that is not there fails the test"
+)]
 mod tests {
     use super::*;
     use gpui::{Modifiers, TestAppContext, VisualTestContext, size};

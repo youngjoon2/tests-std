@@ -1,7 +1,11 @@
 //! One test per property of `hbs_shell::fixtures`, and the copy and evidence tests of `KEYMAP` against `ux.md` 7.1 and the reference tables 9.9 and 10.7 (S1-CG plan G-3).
 //!
 //! The property tests check each fixture with small rules written here, never with the
-//! code under test, so a fixture that contradicts S1-CG plan 3.6 fails on its own.
+//! code under test, so a fixture that contradicts S1-CG plan 3.6 fails on its own. The
+//! fixtures of contract 48 (`close_window`, `layout_text`) are tested in `contract48`
+//! (S2-CGa row 2).
+
+mod contract48;
 
 use crate::support::{code_spans, spec_table};
 use hbs_shell::{

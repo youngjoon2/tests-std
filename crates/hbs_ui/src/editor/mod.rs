@@ -7,7 +7,11 @@
 //!
 //! Files: `text` reads the source by rows, caret places and words; `rules` turns the editing
 //! rules into byte edits; `layout` is the display text of one row; `element` draws and records
-//! the frame; `input` is the input handler on the kit's one input core.
+//! the frame; `input` is the input handler on the kit's one input core. Contract 28 (stage 2)
+//! adds `decorations`, the owner's token spans and marks over byte ranges, and `completion`,
+//! the menu of completion and quick-fix items at a caret place.
+mod completion;
+mod decorations;
 mod element;
 mod input;
 mod layout;
