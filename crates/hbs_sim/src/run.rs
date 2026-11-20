@@ -62,6 +62,62 @@ fn due(since: Nanos, after: Nanos) -> Option<Nanos> {
     since.0.checked_add(after.0).map(Nanos)
 }
 
+/// The most rounds at one instant that may change the state of a rule (section 6.2). The round
+/// after them must change nothing; if it changes a state, the instant is not settled and the
+/// answer is `Unsettled { at }`, as for a list of states that comes again. It also bounds what
+/// settling keeps to find a list that comes again: one list of rule states per changing round.
+///
+/// Why a bound: within one instant the state variables do not change and the inputs are the
+/// draws of the active rules, so the rounds go through lists of rule states, and a rule has at
+/// most four states there (resting, waiting since before the instant, waiting since it,
+/// active). A list that comes again therefore always ends the rounds, but only after up to 4^n
+/// lists for n rules: rules that act as the bits of a counter take 2^bits rounds and keep as
+/// many lists.
+///
+/// Why 1024: the models of stage 1 change the states in at most two rounds at one instant (the
+/// board models have one rule, which changes at most once; row 24 of table 13.5 changes twice
+/// before its list comes again), and the worlds of the property tests have at most three rules.
+/// A model of at most five rules never reaches the bound: it has at most 4^5 = 1024 different
+/// lists, so at most 1023 changing rounds before a list comes again. A chain of rules in which
+/// each change makes the next rule hold changes once per rule, so chains of hundreds of rules
+/// still settle. At the bound, settling evaluates at most 1025 rounds and keeps at most 1024
+/// lists of one state per rule.
+const MAX_CHANGING_ROUNDS: usize = 1024;
+
+/// What settling keeps at one instant: the lists of rule states before the current one, one per
+/// round that changed a state, so never more than [`MAX_CHANGING_ROUNDS`].
+#[derive(Default)]
+struct Trail {
+    before: Vec<Vec<Phase>>,
+}
+
+/// What the list of states that a round gives means for the settling.
+#[derive(Debug, PartialEq, Eq)]
+enum Step {
+    /// It is the current list: the round changed nothing and the instant is settled.
+    Settled,
+    /// It is a new list, and now the current one.
+    Changed,
+    /// It came before at this instant, or it would be a change after the bound.
+    Unsettled,
+}
+
+impl Trail {
+    /// Takes the list `next` that a round gave after the list `current` (section 6.2, items 2
+    /// and 3). A new list becomes `current`, and the list it replaces is kept; otherwise nothing
+    /// changes.
+    fn step(&mut self, current: &mut Vec<Phase>, next: Vec<Phase>) -> Step {
+        if next == *current {
+            return Step::Settled;
+        }
+        if self.before.len() >= MAX_CHANGING_ROUNDS || self.before.contains(&next) {
+            return Step::Unsettled;
+        }
+        self.before.push(std::mem::replace(current, next));
+        Step::Changed
+    }
+}
+
 impl Setup {
     pub(crate) fn twin(&self, role: &Name) -> Option<&TwinSetup> {
         self.twins.iter().find(|twin| twin.role == *role)
@@ -209,32 +265,37 @@ impl Setup {
 
     /// Settles the rules at `at` (section 6.2): rounds that evaluate every rule on the values of
     /// the round before and move every rule at once, until a round changes nothing. A round
-    /// that gives a list of states seen before at this time would repeat forever: the time
-    /// cannot be settled.
+    /// that gives a list of states seen before at this time would repeat forever, and a round
+    /// that would change the states after [`MAX_CHANGING_ROUNDS`] rounds that did is not taken:
+    /// either way the time cannot be settled.
     pub(crate) fn settle(&self, live: &mut Live, at: Nanos) -> Result<(), SimError> {
-        let mut seen = vec![live.phases.clone()];
+        let mut trail = Trail::default();
         loop {
-            let holds = self
-                .rules
-                .iter()
-                .map(|rule| self.holds(live, rule))
-                .collect::<Result<Vec<bool>, SimError>>()?;
-            let next: Vec<Phase> = self
-                .rules
-                .iter()
-                .zip(&live.phases)
-                .zip(holds)
-                .map(|((rule, phase), holds)| phase.next(holds, rule.after, at))
-                .collect();
-            if next == live.phases {
-                return Ok(());
+            let next = self.round(live, at)?;
+            match trail.step(&mut live.phases, next) {
+                Step::Settled => return Ok(()),
+                Step::Changed => {}
+                Step::Unsettled => return Err(SimError::Unsettled { at }),
             }
-            if seen.contains(&next) {
-                return Err(SimError::Unsettled { at });
-            }
-            seen.push(next.clone());
-            live.phases = next;
         }
+    }
+
+    /// One round at `at` (section 6.2, item 1): the conditions of every rule on the current
+    /// values, then the next state of every rule at once, so no rule sees the change of another
+    /// in the same round.
+    fn round(&self, live: &Live, at: Nanos) -> Result<Vec<Phase>, SimError> {
+        let holds = self
+            .rules
+            .iter()
+            .map(|rule| self.holds(live, rule))
+            .collect::<Result<Vec<bool>, SimError>>()?;
+        Ok(self
+            .rules
+            .iter()
+            .zip(&live.phases)
+            .zip(holds)
+            .map(|((rule, phase), holds)| phase.next(holds, rule.after, at))
+            .collect())
     }
 
     /// The earliest activation time of a waiting rule that is not after `to` (section 6.3).
@@ -289,5 +350,50 @@ fn in_field(role: &Name, field: &ReadingField, value: Value) -> Result<Value, Si
             Ok(Value::Word(word))
         }
         _ => Err(mismatch(role, &field.name)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use hbs_schema::Nanos;
+
+    use super::{MAX_CHANGING_ROUNDS, Phase, Step, Trail};
+
+    /// A list of one rule state, a different one for each `n`.
+    fn list(n: usize) -> Vec<Phase> {
+        vec![Phase::Waiting {
+            since: Nanos(n as u64),
+        }]
+    }
+
+    /// The bound and what settling keeps: rounds that each give a new list change the states
+    /// [`MAX_CHANGING_ROUNDS`] times, the next new list is not taken, and the kept lists are
+    /// never more than the bound, also after the refusal. A trail that kept every list, or
+    /// counted the bound one off, fails here.
+    #[test]
+    fn a_trail_takes_as_many_changes_as_the_bound_and_keeps_no_more_lists() {
+        let mut trail = Trail::default();
+        let mut current = list(0);
+        for n in 1..=MAX_CHANGING_ROUNDS {
+            assert_eq!(
+                trail.step(&mut current, list(n)),
+                Step::Changed,
+                "change {n}"
+            );
+            assert_eq!(current, list(n));
+            assert_eq!(trail.before.len(), n, "the lists kept after change {n}");
+        }
+        assert_eq!(
+            trail.step(&mut current, list(MAX_CHANGING_ROUNDS + 1)),
+            Step::Unsettled
+        );
+        assert_eq!(trail.before.len(), MAX_CHANGING_ROUNDS);
+        assert_eq!(current, list(MAX_CHANGING_ROUNDS));
+        assert_eq!(
+            trail.step(&mut current, list(MAX_CHANGING_ROUNDS)),
+            Step::Settled,
+            "the round after the last change may still change nothing"
+        );
+        assert_eq!(trail.before.len(), MAX_CHANGING_ROUNDS);
     }
 }
