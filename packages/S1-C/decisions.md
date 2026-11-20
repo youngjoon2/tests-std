@@ -122,3 +122,10 @@ One addition to contract 13 ordered by the G-lane plan (`packages\S1-CG\decision
 - 70: `HostError::NotInThisStage` in `crates/hbs_simhost/src/main.rs` is an accepted stub place.
 - 72: the fix round corrects the `hbs_plan.md` section 2 sentence: a diagnostic's message belongs to the crate that makes it; `hbs_cli.md` owns only the line form and the messages of the CLI's own errors.
 - 73: the word of `SkipReason::FeatureMissing` is `필요한 기능 없음`.
+
+## 10. Answers to the requests of the fix row 수정 A (2026-11-20)
+
+- 75: done. `scope.txt` now has base `5f3d354` (the main commit merged into this branch as `48d3465`), as in section 7, 35.
+- 76: `rule` joins the names of request 64; the lead adds it to `tools/policy/wire-keys.txt` with them after the merge.
+- 77: the four differences are accepted: the spelling `above_max` (since `exceeded` is a wire field name), the refusal entry as an enum that holds a `bound` only for the rule that broke a limit, `ContextMismatch { role }` for arguments that do not match the declaration (no separate duplicate check, since a runnable plan cannot hold duplicates), and the port-lost word list that splits `Fault` and names every `EndReason` variant.
+- 78: where `plan.md` (3.9, 3.10, contract 19, chapter 5 table) and the merged contract documents differ, the contract documents are right. The plan is not rewritten; it is the record of how the contracts were cut.

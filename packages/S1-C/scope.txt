@@ -1,5 +1,5 @@
 # S1-C stage-1 contracts, N lane (plan.md 6 and 7.1)
-base bfbb3e97dad3ec9cc40bad7d50e0b8c03e780c2c
+base 5f3d354b42caf0f923e336608f742da6a7032a99
 # shared files: edited by the scaffold step only
 protected Cargo.toml
 protected Cargo.lock

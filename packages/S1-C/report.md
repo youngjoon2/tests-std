@@ -1,8 +1,58 @@
 # S1-C 보고
-- rev: 14 | package: S1-C | status: done
-- branch: pkg/S1-C | commit: 72794df9dd2b16a70d980c1c7a7b59c66d5f9f57 | gate: PASS
+- rev: 14 | package: S1-C | status: blocked (수정 A: 범위 파일의 base, 요청 75)
+- branch: pkg/S1-C | commit: 4d8a28618622f76cd2cb6eb1acb7a7cae685b817 | gate: FAIL (수정 A: 받은 범위 파일로는 `paths` 단계만 FAIL, base를 병합한 main으로 옮기면 PASS. 아래 "수정 A")
 
 ## 변경 요약
+
+### 수정 A
+
+- 커밋: `4d8a28618622f76cd2cb6eb1acb7a7cae685b817` (부모 `48d3465398f8613c42c56764ea87d96f8f1ab6b6`: 주도 세션이 main `5f3d354`를 들인 병합). 경로 15개, 모두 수정. 작업 트리는 깨끗하다. 머리의 commit을 이 커밋으로 바꿨다.
+- 핵심 gate(아래 "gate 출력"의 "수정 A"):
+  - 받은 범위 파일(`scope.txt`, base `bfbb3e9`)로는 **FAIL [paths]**다. 걸린 10개는 이 행이 고친 것이 아니다: base 뒤에 main이 바꾼 `docs/adr/0025-stage-1-screen-decisions.md`, `docs/adr/0026-light-process-and-stage-3-first.md`, `docs/adr/README.md`, `docs/architecture/quality-rules.md`, `docs/design/10-ui.md`, `docs/design/12-migration.md`, `docs/process/lead.md`, `docs/process/workflow.md`, `docs/spec/glossary.md`, `docs/spec/ux.md`가 병합 `48d3465`로 이 가지에 들어왔다. 이 가지에서 그 파일들은 main과 같다(`git diff 5f3d354 HEAD -- docs/adr docs/architecture docs/design docs/process docs/spec`가 비었다).
+  - base 줄만 `base 5f3d354b42caf0f923e336608f742da6a7032a99`로 바꾼 범위 파일의 사본(`D:\hbstudio-wt\n2\target\scope-fixA-mainbase.txt`, 나머지 줄은 같다)으로는 같은 커밋의 트리에서 **PASS**다. 시험 단계는 바뀐 파일의 주인 여덟(`hbs_cli`, `hbs_engine`, `hbs_plan`, `hbs_record`, `hbs_run_store`, `hbs_sim`, `hbs_simhost`, `hbs_wire`)을 돌렸고 실패와 `ignored`가 없다.
+  - 범위 파일과 gate는 고치지 않았다. base를 옮기는 것은 주도 세션의 일이다(요청 75). 그래서 이 행의 `ROW` 줄은 `gate=FAIL`이다.
+- 결함마다 한 일:
+  - **A-F1 고침.** `crates/hbs_plan/tests/kind/mod.rs`에서 `hbs_script::ScriptKind::NotInThisStage`를 부르던 단언을 지우고 `NotSupportedYet` 철자를 견주는 단언만 남겼다. 병합된 가지에서 `git grep NotInThisStage -- crates/hbs_plan crates/hbs_record crates/hbs_engine crates/hbs_sim`은 자기 크레이트의 골격 갈래(`PlanKind`, `FoldError`, `EngineError`, `SimError`)와 그것을 보는 자기 시험만 낸다. 상류(`hbs_text`, `hbs_schema`, `hbs_script`, `hbs_catalog`, `hbs_bench`)의 골격 갈래를 부르는 곳은 없다. 네 크레이트의 시험이 병합된 main 위에서 컴파일되고 통과한다.
+  - **A-F2 고침.** 거부의 기록이 값이 실제로 어긴 규칙을 보인다.
+    - 타입(`hbs_record`): `LimitRule { AboveMax, Negative, Incomparable }`(철자 `above_max negative incomparable`, `as_str`·`parse`), `LimitRefusal { AboveMax(LimitNote), Negative { limit_kind, got: Quantity, from }, Incomparable { limit_kind, got: Value, from } }`와 `LimitRefusal::rule()`. `RefusalError::LimitRefused(Vec<LimitRefusal>)`.
+    - 기록 꼴(`hbs_record.md` 4.1절의 거부 항목 표, 4.2절 `action` 행, 4.3절 철자표): 항목은 `rule`이 먼저이고 그 규칙에 맞는 멤버만 있다. `above_max`는 `rule`과 한계 항목 다섯(`limit`, `limit_kind`, `bound`, `got`, `from`). `negative`와 `incomparable`은 `rule`, `limit_kind`, `got`, `from`이고 어기지 않은 한계의 `limit`과 `bound`가 없다. 정적 쪽 `limit-exceeded`/`limit-negative`와 같은 구분이다.
+    - 기준: `fixtures/s1/runs/foreign_setpoint.run.jsonl` 5줄의 두 항목에 `"rule":"above_max"`를 더했다(타입 있는 `events_foreign_setpoint()`도). `fixtures/s1/runs/variants.lines`에 `n` 45 한 줄을 더했다: 거부된 `main.set voltage=-5V limit=2V`, 항목 `negative`(`arg:voltage`)와 `incomparable`(`current`, `2 V`, `arg:limit`). 줄 수 45 → 46(`line_variants()`, 문서 11.1절, 시험의 수). 다이제스트가 인용하는 입력은 바뀌지 않았으므로 `runs.txt`와 `digest_texts/`는 그대로다.
+    - 엔진 문서: 6.1절 3번(값마다 첫 규칙: 견줄 수 없음 → 음의 값 → 최대 초과, 최소 아래는 `below_min`), 6.2절(사전 조건 필드에도 같은 표), 10절 표, 11절(`limit_runtime`의 항목은 `above_max`, 새 사례 `limit_rules`), 15절 14.
+    - 시험(`crates/hbs_record/tests/spelling/`): `limit_rules`(철자표, 잡는 변이: 철자 하나를 바꿈), `every_limit_refusal_tells_its_rule`(잡는 변이: `rule()`의 갈래 대응을 바꿈), `every_limit_rule_is_in_the_hand_written_records`(타입 있는 거부 항목마다 같은 자리의 바이트 줄이 그 규칙의 철자를 같은 순서로 갖고 세 규칙이 모두 기준 줄에 있다. 잡는 변이: 타입 있는 fixture와 바이트 줄 가운데 한쪽만 고침, 기준에서 규칙 하나를 뺌).
+  - **B-F1과 B-F7(기록 쪽) 고침.** `hbs_record.md` 5.4절에 "포트를 잃은 이유"의 낱말 목록 하나를 두었다. `fault` `port_lost`의 자세한 것, 쓰지 못한 요청 줄(`not_sent`)의 자세한 것, 연결의 끝이 낳은 다른 고장의 자세한 것이 이 목록만 쓰고, 그 값은 실제로 일어난 끝 이유다(쓰기 전에 거절된 요청도 그 순간의 실제 끝 이유).
+    - `hbs_rpc::EndReason`의 갈래마다 하나: `stdout_closed`(`StdoutClosed`), `pipe_read_failed`(`Fault`, `ErrorKind::Read`), `pipe_write_failed`(`Fault`, `ErrorKind::Write`), `connection_fault`(그 밖의 `Fault`: `LineLimit`, `UnterminatedLine`, 수신 `QueueFull` 같은 형식 위반이나 넘침), `owner_dropped`(`OwnerDropped`, 1단계 호스트에서는 닿지 않음), `input_closed`(`InputClosed`, 받는 쪽의 것이라 호스트의 연결에 오지 않음). `Fault`의 셋은 `text`에 그 오류의 글을 갖는다.
+    - 호스트가 정하는 넷: `deadline`, `not_understood`(`sim.advance`의 틀린 답, `text`는 받은 `result`나 `error` 멤버의 원문), `transport`(연결은 살아 있는데 `hbs_rpc`가 쓰기 전에 거절), `unencodable`.
+    - 연결이 끝난 뒤의 `Closed` 거절은 `transport`가 아니라 `Connection::end_reason()`의 낱말이다.
+    - 같은 절의 호출 줄 표: 알아듣지 못한 응답의 `text`는 "받은 `result`나 `error` 멤버의 JSON 글 그대로"(B-F7), `NotWritten`의 자세한 것은 위 목록. 5.1절, 9절, 14절 6도 맞췄다. 엔진 문서 5.8절 2번과 `Input::PortLost::detail`의 문서 주석이 이 목록을 가리킨다. `sim_lost`의 `stdout_closed`는 실제 끝 이유(상대가 요청을 받고 끝남)이므로 기준 바이트는 그대로다.
+  - **A-F3 고침.** `hbs_engine.md` 11절과 15절 13, `hbs_plan.md` 13절 14가 결정 9절 52·58의 선택 (a)를 정한 것으로 적는다.
+  - **A-F4 고침.** `hbs_engine.md` 5.5절 `teardown` 행: 동작이 `done`으로 끝나지 않으면(가드의 거부 포함) 그 창은 열리지 않고, 창의 판정 줄은 줄 순서로 미평가, 이유 `earlier_error`, 그다음 노드로 간다. 15절 18.
+  - **A-F5 고침(엔진 쪽).** `hbs_engine.md` 4.4절에 두 문서가 함께 쓸 문장을 두었다(아래 "수정 B가 따를 것" c). 15절 6, `OpenedRole`의 문서 주석. 호스트 쪽(`hbs_cli.md` 11.2절)은 수정 B의 몫이다.
+  - **A-F6 고침.** `Engine::new`의 점검 5번(`hbs_engine.md` 3절): 동작 노드의 인자 이름을 그 동작의 선언에 대 보고, 선언에 없는 인자나 빠진 필수 인자(`Param::required`)가 있는 계획은 `ContextMismatch { role }`(그 노드의 역할)이다. 골격의 자리: `EngineError::ContextMismatch`와 `Engine::new`의 문서 주석. 10절 표에 행 하나, 11절에 사례 `args_mismatch`(같은 id의 손 지은 타입으로 지은 계획을 `registry_std()`로 돌린다), 15절 5.
+- 계약의 문제에 대한 결정을 적은 곳:
+  - **A의 1(단위의 같음).** `hbs_engine.md` 6.2절: `value_unreadable`은 차원이 다를 때다. 같은 차원의 다른 단위(`V` 필드에 `12000 mV`)는 선언의 단위로 바꿔서 견주고(`Quantity::compare`) 기록에는 읽은 그대로 남는다. 6.1절 3번에 인자 쪽의 같은 문장.
+  - **A의 2(미평가 줄의 `samples` 0).** `hbs_record.md` 5.2절의 문장: `samples`는 그 줄이 판정에 쓴 표본의 수이고 미평가 줄은 0이다(앞서 받은 표본 읽기 줄이 기록에 있어도). 14절 18.
+  - **A의 4(끝 안전화 중 포트를 잃음).** `hbs_engine.md` 5.8절 4번과 15절 11, `hbs_record.md` 5.1절과 14절 19: 끝 상태표가 먼저다. 확인 읽기가 걸려 있을 때 잃으면 그 역할의 채널은 안전 요청이 `done`이고 `commanded`가 참이면 지령됨(확인 불가), 아니면 알 수 없음이다. 아직 안전화를 보내지 못한 채널은 알 수 없음이다. 11절에 사례 `port_lost_confirming`.
+- 결정 9절에서 넘어온 것:
+  - **62.** `fixtures/README.md`의 `fixtures/s1/transcripts/variants.lines` 행에 예외를 적었다: 모르는 멤버가 든 네 줄(파일의 4, 17, 18, 26줄)은 다시 쓴 바이트가 원래 줄이 아니다(`hbs_wire.md` 9.2절).
+  - **63.** `hbs_record.md` 머리의 가리킴: 저장 부분은 `hbs_run_store.md`가 적는다.
+  - **72.** `hbs_plan.md` 2절: 진단의 `message`는 그 진단을 낸 크레이트의 것이고 계약이 아니다. `hbs_cli.md`는 진단 줄의 꼴과 명령줄 자신의 오류 글만 가진다.
+  - **B-F4의 낱말.** 이 행의 경로에는 `SkipReason::FeatureMissing`의 낱말(`필요한 기능 없음`)을 정의하는 곳이 없다. `hbs_record`와 `hbs_schema`가 가진 것은 기록의 철자 `feature_missing`(`hbs_schema.md` 7절)뿐이고 한국어 낱말이 없다. 한국어 낱말은 `hbs_cli.md` 7.2절, 18절 6과 `crates/hbs_cli/tests/scenarios/`에만 있다(수정 B). 고친 것이 없다.
+- `hbs_sim.md` 1~16절에는 이 결함들에 걸리는 곳이 없어 고치지 않았다.
+- 계획과 달라진 곳과 이유:
+  1. 최대 초과의 철자가 `exceeded`가 아니라 `above_max`다. `exceeded`는 `tools/policy/wire-fields.txt`의 이름이라 `hbs_wire` 밖의 문자열 글자가 될 수 없다(계획 3.9절: 순수 크레이트의 철자는 그 이름과 같을 수 없다). `below_min`과 짝이다.
+  2. 거부 항목을 열거(`LimitRefusal`)로 했다. 규칙마다 담는 멤버가 달라서, 없는 `bound`를 담을 자리를 두지 않았다(없는 것은 없다고 보인다). 정적 진단의 `exceeded`와 `below_min`은 한계 항목(`LimitNote`) 그대로다.
+  3. A-F6의 오류 갈래는 새로 만들지 않고 `ContextMismatch { role }`를 썼다. "계획이 이 역할에서 선언과 맞지 않는다"와 같은 뜻이고 호스트의 메시지 표(`hbs_cli.md` 8절)를 넓힐 일이 없다. 같은 인자 이름 두 번은 점검에 넣지 않았다: `RunnablePlan`은 `build`와 `hbs_plan`의 fixture만 짓고 `build`는 `arg-duplicate`로 막으므로 그런 계획이 생길 길이 없다(닿지 않는 점검을 두지 않는다).
+  4. 포트를 잃은 이유 목록에서 `EndReason::Fault`를 오류 종류로 셋으로 나눴다(결정의 "쓰기·읽기 실패, 형식 위반이나 넘침 같은 고장"). 닿지 않는 `OwnerDropped`와 `InputClosed`에도 낱말을 주었다. `EndReason`이 닫힌 열거라 호스트의 대응에 빠짐이 없어야 해서다.
+- 수정 B가 따를 것(그 쪽 문서와 코드는 이 행이 고치지 않았다):
+  a. `hbs_wire.md` 8절(기록 줄): `LimitRefused`는 `refusal`에 거부 항목을 쓴다. `{"rule":"above_max","limit":…,"limit_kind":…,"bound":…,"got":…,"from":…}`, `{"rule":"negative","limit_kind":…,"got":…,"from":…}`, `{"rule":"incomparable","limit_kind":…,"got":…,"from":…}`(`incomparable`의 `got`은 양이나 낱말). 철자는 `LimitRule::as_str`/`parse`다. `limit_unbound`의 묶음 없는 항목, `below_min`, 정적 `exceeded`는 그대로다. 기준은 `foreign_setpoint.run.jsonl` 5줄과 기록 `variants.lines`의 `n` 45다(이 파일은 이제 46줄).
+  b. `hbs_cli.md` 6.5절, 8.5절, 11.1절, 11.2절, 18절 9: 포트를 잃은 자세한 것, 쓰지 못한 요청의 자세한 것, 연결의 끝이 낳은 `launch_failed`·`handshake_failed`·`open_failed`의 자세한 것은 `hbs_record.md` 5.4절의 목록만 가리키고 그 밖의 낱말을 쓰지 않는다. "연결이 끝났으면 `stdout_closed`"와 "연결이 응답 전에 끝남 → `{kind: stdout_closed}`", `initialize` 행의 "연결 끝 `{kind: stdout_closed}`"는 "그 연결의 끝 이유(`Connection::end_reason()`)의 낱말"이 된다. 8.5절 `port_lost` 줄의 `<까닭>` 표에 새 낱말 다섯(`pipe_read_failed`, `pipe_write_failed`, `connection_fault`, `owner_dropped`, `input_closed`)의 한국어 글이 필요하다. 11.1절 "알아듣지 못한 것" 행의 글(`result`나 `error` 멤버)은 이미 5.4절과 같다.
+  c. `hbs_cli.md` 11.2절 `device.open` 행: 엔진 문서 4.4절과 같은 문장 "1단계는 역할마다 채널이 정확히 하나다. 채널이 하나가 아닌 `device.open`의 답은 호스트가 `fault` `open_failed`(종료 2)로 받는다."
+  d. `hbs_cli.md` 8절의 `Engine(ContextMismatch { role })` 메시지는 인자 이름이 선언과 맞지 않는 계획도 덮는다. 엔진 오류 갈래는 늘지 않았다.
+- 주도 세션에 넘길 요청 (수정 A):
+  75. **범위 파일의 base를 옮겨 달라.** 병합 `48d3465` 뒤에도 `scope.txt`의 base가 `bfbb3e9`라서, main이 바꾼 10개 경로가 이 가지의 변경으로 잡혀 핵심 gate가 `paths`에서 FAIL이다(위). base를 병합한 main `5f3d354b42caf0f923e336608f742da6a7032a99`로 옮기면(결정 7절 35에서 한 것과 같다) 이 커밋이 PASS다. 수정 B 행도 같은 범위 파일을 쓴다.
+  76. **기록 필드 이름 `rule`.** 거부 항목의 새 멤버다. 요청 64의 `wire-keys.txt` 목록과 계획 3.9절의 기록 필드 목록에 더해야 한다. 철자 `above_max`, `negative`, `incomparable`은 `wire-fields.txt`의 이름과 겹치지 않는다.
+  77. **확인할 것.** 위 "계획과 달라진 곳" 1~4. 특히 2(계획 계약 19의 `LimitRefused(Vec<LimitNote>)`와 계획 3.10절의 "limit entry"가 `refusal`에서는 거부 항목이 되었다)와 4(포트를 잃은 이유의 낱말 열).
+  78. **설계와 계획의 후속.** 계획 3.10절 `action` 행과 계약 19의 `RefusalError`, 계획 5장 표(`variants.lines`의 줄 수와 모르는 멤버 예외)는 coord의 문서라 고치지 않았다.
 
 ### 뼈대
 
@@ -865,6 +915,59 @@
 - lock은 `cargo metadata --offline`으로 해석했다. 빌드 자리가 필요 없고, 내려받는 것이 없고, 잠긴 판을 바꾸지 않는다. diff로 확인했다.
 
 ## gate 출력
+
+### 수정 A
+
+커밋 `4d8a28618622f76cd2cb6eb1acb7a7cae685b817`의 트리(커밋 뒤, 작업 트리 깨끗함)에서 두 번 돌렸다. `.\ops\env.ps1`과 같은 호출이고(`release: 1.98.1, host: x86_64-pc-windows-msvc`), gate가 `Rust 1.98.1 / x86_64-pc-windows-msvc`를 확인했다. 아래는 `[gate]` 줄이다.
+
+받은 범위 파일(`D:\hbstudio-wt\coord\packages\S1-C\scope.txt`):
+
+```
+[gate] mode=core tree=D:\hbstudio-wt\n2 scope=D:\hbstudio-wt\coord\packages\S1-C\scope.txt base=bfbb3e97dad3ec9cc40bad7d50e0b8c03e780c2c; 403 changed path(s)
+[gate] policy from D:\hbstudio-wt\n2\tools; build slots in D:\hbstudio\.git\hbs-build-tokens
+[gate] START toolchain
+[gate] Rust 1.98.1 / x86_64-pc-windows-msvc
+[gate] START paths
+[gate]   protected path not authorized: docs/adr/0025-stage-1-screen-decisions.md needs an exact 'protected docs/adr/0025-stage-1-screen-decisions.md' entry
+[gate]   protected path not authorized: docs/adr/0026-light-process-and-stage-3-first.md needs an exact 'protected docs/adr/0026-light-process-and-stage-3-first.md' entry
+[gate]   protected path not authorized: docs/adr/README.md needs an exact 'protected docs/adr/README.md' entry
+[gate]   outside scope: docs/architecture/quality-rules.md
+[gate]   protected path not authorized: docs/design/10-ui.md needs an exact 'protected docs/design/10-ui.md' entry
+[gate]   protected path not authorized: docs/design/12-migration.md needs an exact 'protected docs/design/12-migration.md' entry
+[gate]   protected path not authorized: docs/process/lead.md needs an exact 'protected docs/process/lead.md' entry
+[gate]   protected path not authorized: docs/process/workflow.md needs an exact 'protected docs/process/workflow.md' entry
+[gate]   outside scope: docs/spec/glossary.md
+[gate]   outside scope: docs/spec/ux.md
+[gate] FAIL [paths]: 10 changed path(s) not authorized by the scope (listed above)
+```
+
+base 줄만 병합한 main으로 바꾼 사본(`D:\hbstudio-wt\n2\target\scope-fixA-mainbase.txt`):
+
+```
+[gate] mode=core tree=D:\hbstudio-wt\n2 scope=D:\hbstudio-wt\n2\target\scope-fixA-mainbase.txt base=5f3d354b42caf0f923e336608f742da6a7032a99; 127 changed path(s)
+[gate] policy from D:\hbstudio-wt\n2\tools; build slots in D:\hbstudio\.git\hbs-build-tokens
+[gate] START toolchain
+[gate] Rust 1.98.1 / x86_64-pc-windows-msvc
+[gate] START paths
+[gate] Paths: 127 changed path(s) authorized (committed since base, index, working tree, untracked)
+[gate] START format
+[gate] START layers
+[gate] Layers: 18 workspace crate(s) checked against the policy; API rules applied to 18 crate(s); fixture paths checked in 134 file(s) outside tests/ and src/fixtures/
+[gate] START scans
+[gate] Scans: 529 files outside legacy/ (529 text, 0 binary and not read, 0 unreadable); 16 banned terms; 16 wire field names and 0 wire key names (as keys also allowed in hbs_rpc); stage-stub marker NotInThisStage found 66 time(s)
+[gate] START dependencies
+[gate] Licenses and sources: target x86_64-pc-windows-msvc; normal, build and dev dependencies; all features; 636 external packages before target filtering
+[gate] Selection: owners of changed files [hbs_cli, hbs_engine, hbs_plan, hbs_record, hbs_run_store, hbs_sim, hbs_simhost, hbs_wire]; crate entries []
+[gate] START clippy
+[gate] Clippy pass: non-test targets, unwrap family forbidden
+[gate] Clippy pass: all targets
+[gate] Compiled sources: 387 file(s) from 34 dep-info file(s); none under legacy/, every .rs file scanned
+[gate] START tests
+[gate] PASS (core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests)
+```
+
+- 시험 단계: 통합 `hbs_cli` 21, `hbs_engine` 8, `hbs_plan` 11, `hbs_record` 31(이 행이 셋을 더했다), `hbs_run_store` 4, `hbs_sim` 16, `hbs_simhost` 4, `hbs_wire` 34. 단위 `hbs_plan` 1. 문서 예 `hbs_engine` 7, `hbs_sim` 2. 실패와 `ignored`는 없다.
+- `NotInThisStage` 66번: 병합한 main에서 상류 크레이트의 골격 갈래가 없어졌으므로 행 g의 156번보다 적다. 남은 것은 계획 4장의 자리(이 행의 `PlanKind`, `FoldError`, `EngineError`, `SimError`와 수정 B 쪽 `WireError`, `ValueFault`, `StoreError`, `UsageError`, `CliError`, 결정 9절 70의 `HostError`)와 그것을 보는 시험이다.
 
 ### 뼈대
 
