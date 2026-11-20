@@ -271,3 +271,17 @@ S2-N6 (`7ab140b`, `hbs_catalog`) is accepted with the twenty readings of `hbs_ca
 7. S2-N8 removes `PlaceProblem::NotInThisStage` with the head sentence of `hbs_catalog.md` and the comment of 23.1.
 
 The handover gap of section 23 item 16 is now real: `decode_type` gives reading arguments, defaulted arguments, group members, events and the new twin forms; `hbs_sim` refuses the new twin forms (`NotInThisStage`), `hbs_plan` refuses positional safe forms and `BySafeSide` (`not-supported-yet`); the rest is unknown to its consumers until S2-N9a, S2-N10, S2-N14, whose briefs list them.
+
+## 29. S2-C3 row h1 (part 3a) intake (2026-11-21)
+
+Row h1 (`5578b90`: contract 25's IR, `render`, the ten `.plan` texts, `Value::Unit` in `hbs_schema`) is accepted for the part-3a merge with its deviations 1 to 10 (`hbs_plan.md` 15 items 26 to 43). The requests:
+
+1. The engine answers a contract-25 form with `ContextMismatch` (`hbs_engine/src/fit.rs`, `later`); row i1 makes it `NotInThisStage` and writes into `hbs_engine.md` that the engine lowers a plan to its stage-1 shape (request 9).
+2. **Lines of pack groups.** Accepted as row h1 built it: `PlanInput::pack_groups` carries the group command files and the loader passes them (S2-N16a for `hbs cli`, the G analysis of row b). The registry keeps `CommandDef` only; the pack files stay the one source.
+3. **`stimulus_unconfirmed` and `left-held`** (`hbs_plan.md` 3.6, 4.13) are accepted. The warnings they give (`suite` line 17 `left-held`; `stream_faults` line 38 and `demo_fan` line 16 `stimulus-unconfirmed`) are expected diagnostics: row h2 writes the check section to match, row j1 writes the records with them, and `demo-pack.md` 3.7 (which says the demo has no diagnostic, S2-C2 F30) is corrected by row j1 (the S2-C3 scope gains `docs/interfaces/demo-pack.md`).
+4. Input to the S2-N9a brief: the handover that removes `always-needs-window` and `empty-window` from the binding changes three stage-1 tests (`tests/cases`, two cases; `tests/kind`, `KINDS`).
+5. Acceptance split: S2-N9a closes nodes, roles, slots and binding diagnostics; S2-N9b the static-check diagnostics (`left-held`, `stimulus-unconfirmed`).
+6. Inputs to row h2: the stage-2 twins of the stage-1 plan fixtures carry `effective_period`, `needs-hold`, `energize-unset`; the check section of 4.13 agrees with item 3.
+7. **Line-head keywords of the completion table**: decided with the engine keyword titles in the S2-CGb3 brief (section 23 item 14); `completion_cases()` gets that case then.
+8. Input to row j3: `fixtures/README.md` lists the `.plan` files, `completion_cases()` and `plan_every_form()`.
+10. The bounds are accepted: `MAX_REPEAT` 1 000 000, `MAX_LOOP_DEPTH` 8, `MAX_EACH_VALUES` 1024, `MAX_PLAN_NODES` 65 536, `MAX_CLOSURE_FILES` 64; `$dut.image.<name>` is the path the profile wrote (`Value::Path`).
