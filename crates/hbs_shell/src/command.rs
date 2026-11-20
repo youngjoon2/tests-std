@@ -63,6 +63,18 @@ impl OneLine {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// One of the shell's own fixed texts, which are one line by construction: the two
+    /// reasons of the shell commands (the copy test keeps them equal to their hand-written
+    /// one-line copies).
+    pub(crate) fn fixed(text: &'static str) -> OneLine {
+        OneLine(SharedString::new_static(text))
+    }
+
+    /// The text as a shared string, for a picker row.
+    pub(crate) fn shared(&self) -> SharedString {
+        self.0.clone()
+    }
 }
 
 /// The answer of an availability check. An unavailable command is listed disabled with
@@ -82,20 +94,8 @@ pub(crate) type AvailabilityCheck = Rc<dyn Fn(&CommandContext, &App) -> Availabi
 pub struct Command {
     pub(crate) id: SharedString,
     pub(crate) title: SharedString,
-    #[expect(
-        dead_code,
-        reason = "contract 46 skeleton: the palette that shows it comes with package S1-G2"
-    )]
     pub(crate) description: Option<OneLine>,
-    #[expect(
-        dead_code,
-        reason = "contract 46 skeleton: the palette that runs commands comes with package S1-G2"
-    )]
     pub(crate) run: CommandRun,
-    #[expect(
-        dead_code,
-        reason = "contract 46 skeleton: the palette that asks the check comes with package S1-G2"
-    )]
     pub(crate) availability: Option<AvailabilityCheck>,
 }
 
@@ -151,8 +151,6 @@ pub enum ShellError {
     UnknownCommand(SharedString),
     /// The command's check answered `Unavailable(reason)`; nothing ran.
     Unavailable { id: SharedString, reason: OneLine },
-    /// Contract 46 skeleton: the body comes with package S1-G2.
-    NotInThisStage,
 }
 
 impl fmt::Display for ShellError {
@@ -163,7 +161,6 @@ impl fmt::Display for ShellError {
             Self::Unavailable { id, reason } => {
                 write!(f, "{id}: 쓸 수 없음({})", reason.as_str())
             }
-            Self::NotInThisStage => f.write_str("이 단계에 없음"),
         }
     }
 }

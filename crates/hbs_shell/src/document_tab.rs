@@ -46,10 +46,6 @@ impl TabId {
 
 /// A document tab to open: built by its registrant, handed to `Shell::open_tab`. A tab
 /// starts clean and without a tooltip of its own.
-#[expect(
-    dead_code,
-    reason = "contract 46 skeleton: the strip that shows and focuses document tabs comes with package S1-G2"
-)]
 pub struct DocumentTab {
     pub(crate) id: TabId,
     pub(crate) title: SharedString,
@@ -117,8 +113,6 @@ pub enum TabError {
     InvalidTitle,
     /// A close request for a dirty tab while the palette or the confirmation is shown.
     OverlayOpen,
-    /// Contract 46 skeleton: the body comes with package S1-G2.
-    NotInThisStage,
 }
 
 impl fmt::Display for TabError {
@@ -130,7 +124,6 @@ impl fmt::Display for TabError {
                 f.write_str("탭의 제목이나 툴팁 첫 줄이 비었거나 줄바꿈이 있습니다")
             }
             Self::OverlayOpen => f.write_str("팔레트나 닫기 확인이 떠 있습니다"),
-            Self::NotInThisStage => f.write_str("이 단계에 없음"),
         }
     }
 }
