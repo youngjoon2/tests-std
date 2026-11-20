@@ -112,3 +112,11 @@ These are final for stage 1. Where `hbs_ui.md` 46.23 or `hbs_shell.md` 46.15 sti
 - `hbs_shell.md` 46.15 reading 2 (`add_command` checks `EmptyName`, then `InvalidTitle`, then `DuplicateId`): accepted.
 - The kit's `TabItem::tooltip` keeps accepting any text. The one-line rule is the shell's (the shell is where document titles and tooltips come from). No kit change.
 - The `ux.md` [출발점] additions of the lead's document package also carry answers a, c, d and e of section 6.
+
+## 8. Answers to the requests of S1-CGb (2026-11-20)
+
+- 1: the undo and redo span reading is accepted: count the common prefix first, then the common suffix inside what is left, both stepping back to scalar boundaries; the redo span is the undo span with `old` and `new` swapped. The three cases that fix the value stay.
+- 2: everything `hbs_workspace.md` section 10 settles beyond the plan is accepted (no `Display` on the error enums, `OpenRequest` never reused, an erroring call changes nothing and keeps the merge condition, no event at save start, save start and end change the snapshot and keep the revision, `ids()` in the order of the first `Opened`, snapshots are `Send + Sync`, the two expected-error constants and limit documents, the fixed id and path of `snapshot_lf`, `FILE_NAMES` as `[folder, file]`, `hold_target_open` sharing neither delete nor write). The order of two open errors for one file is left to S1-G3, which decides and reports.
+- 3: noted (those ids live in `quality-rules.md`).
+- 4: the lead updates `interfaces.md` and the dependency ledger at the merge.
+- 5: the pointers to "contract 46" become pointers to `hbs_ui.md` and `hbs_shell.md` in the lead's document package; nothing changes in behaviour.
