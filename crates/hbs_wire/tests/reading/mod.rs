@@ -74,7 +74,7 @@ fn a_text_that_is_not_one_json_object_is_not_an_object() {
         "{'device':'d1'}",
     ] {
         assert_eq!(
-            hbs_wire::record::decode_line(text).err(),
+            hbs_wire::record::decode_line(text, &UnitTable::product()).err(),
             Some(WireError::NotObject),
             "{text:?}"
         );
@@ -428,11 +428,10 @@ fn objects_nested_beyond_the_reading_depth_are_not_read() {
         Some(WireError::NotObject)
     );
     assert_eq!(
-        hbs_wire::record::decode_line(&format!(
-            "{{\"k\":{}1{}}}",
-            "[".repeat(10_000),
-            "]".repeat(10_000)
-        ))
+        hbs_wire::record::decode_line(
+            &format!("{{\"k\":{}1{}}}", "[".repeat(10_000), "]".repeat(10_000)),
+            &UnitTable::product()
+        )
         .err(),
         Some(WireError::NotObject)
     );
@@ -471,6 +470,7 @@ fn out(origin: Known<Origin>, clock: Known<ClockName>) -> ValueOut {
     ValueOut {
         value: RawJson::new(raw("\"1\"")),
         unit: None,
+        kind: None,
         origin,
         t: TimeInterval {
             earliest: None,
@@ -531,8 +531,9 @@ fn what_cannot_be_read_back_as_written_is_not_written() {
         (
             "v".to_owned(),
             ArgValue {
-                value: "1".to_owned(),
+                value: RawJson::new(raw("\"1\"")),
                 unit: None,
+                kind: None,
             },
         )
     };

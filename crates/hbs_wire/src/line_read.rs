@@ -22,10 +22,9 @@ use crate::time::{read_interval, read_span};
 /// The spelling of the outcome of a refused action.
 const REFUSED: &str = "refused";
 
-pub(crate) fn decode(line: &str) -> Result<Received<Event>, WireError> {
+pub(crate) fn decode(line: &str, units: &UnitTable) -> Result<Received<Event>, WireError> {
     let node = json::read(line)?;
-    let units = UnitTable::product();
-    let r = Reader { units: &units };
+    let r = Reader { units };
     let mut fields = Fields::root(&node)?;
     let kind = fields.string("k")?;
     let n = fields.u64("n")?;
@@ -487,7 +486,8 @@ impl Reader<'_> {
         })
     }
 
-    /// The unit of the product table with the symbol of the member `unit`.
+    /// The unit of the record's unit table with the symbol of the member `unit`. A symbol the
+    /// table does not hold is `WrongType` in this version (`hbs_wire.md` 8, S2-N12).
     fn unit(&self, node: &Node<'_>) -> Result<Unit, WireError> {
         let symbol = node.string("unit")?;
         self.units

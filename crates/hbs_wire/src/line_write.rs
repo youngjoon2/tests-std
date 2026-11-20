@@ -12,9 +12,8 @@ use crate::common::WireError;
 use crate::json::{self, Object};
 use crate::time::{write_interval, write_span};
 
-pub(crate) fn encode(event: &Event) -> Result<String, WireError> {
-    let units = UnitTable::product();
-    let w = Writer { units: &units };
+pub(crate) fn encode(event: &Event, units: &UnitTable) -> Result<String, WireError> {
+    let w = Writer { units };
     json::object(|out| {
         out.string("k", kind(&event.body)?);
         out.number("n", event.n);
@@ -404,13 +403,13 @@ impl Writer<'_> {
         Ok(())
     }
 
-    /// `value` and `unit` of a quantity. Its unit must be the product table's unit of that
-    /// symbol: reading the line gives that unit.
+    /// `value` and `unit` of a quantity. Its unit must be the unit of that symbol in the
+    /// table the line is written with: reading the line with that table gives that unit.
     fn quantity(&self, out: &mut Object<'_>, quantity: &Quantity) -> Result<(), WireError> {
         if self.units.lookup(&quantity.unit.symbol) != Some(&quantity.unit) {
             return Err(WireError::Unencodable {
                 detail: format!(
-                    "the unit {} is not a unit of the product table",
+                    "the unit {} is not a unit of the record's unit table",
                     quantity.unit.symbol
                 ),
             });

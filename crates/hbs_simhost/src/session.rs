@@ -120,7 +120,9 @@ impl Session {
     /// The answer to the request `method` with `params`. `Err` only when the error object
     /// itself cannot be written, which leaves no answer to send.
     pub fn answer(&mut self, method: &str, params: Option<&RawValue>) -> Result<Reply, WireError> {
-        let Some(method) = Method::parse(method) else {
+        // A method of bundle B (contract 29b) is answered as a method outside bundle A until
+        // this host serves it (S2-N15, `hbs_sim.md` 17 to 27).
+        let Some(method) = Method::parse(method).filter(|method| !of_bundle_b(*method)) else {
             return error_reply(Refusal::Unsupported);
         };
         let result = match params {
@@ -149,6 +151,11 @@ impl Session {
                 encode(&Empty {})
             }
             Method::SimAdvance => self.advance(read(params)?),
+            Method::DeviceSubscribe
+            | Method::DeviceMark
+            | Method::DeviceCredit
+            | Method::DeviceEvent
+            | Method::Log => Err(Refusal::Unsupported),
         }
     }
 
@@ -486,6 +493,18 @@ fn encode<T: Body>(body: &T) -> Result<Box<RawValue>, Refusal> {
             text::wire_error(&error)
         ))
     })
+}
+
+/// Whether the method is one of bundle B (contract 29b), which this host does not serve yet.
+fn of_bundle_b(method: Method) -> bool {
+    matches!(
+        method,
+        Method::DeviceSubscribe
+            | Method::DeviceMark
+            | Method::DeviceCredit
+            | Method::DeviceEvent
+            | Method::Log
+    )
 }
 
 /// The error answer for a refusal: the code and the message of its kind, and a `detail`

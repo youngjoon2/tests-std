@@ -1,5 +1,6 @@
-//! What the bundle-A bodies and the record lines share: the protocol major, spellings this
-//! version does not know, reported unknown members, opaque JSON and the codec error.
+//! What the bodies of the protocol bundles and the record lines share: the protocol major,
+//! spellings this version does not know, reported unknown members, opaque JSON and the codec
+//! error.
 
 use serde_json::value::RawValue;
 
@@ -70,4 +71,8 @@ pub enum WireError {
     /// gives the same value back (two members of one name, a time without its clock, an
     /// unrecognized spelling that is a known one).
     Unencodable { detail: String },
+    /// The stage stub (plan C-1) of a function of contract 29b whose body is not in this
+    /// stage: the bodies of protocol bundle B and the `data` and `ratings` conversions
+    /// (`hbs_wire.md` 17). Nothing was read or written.
+    NotInThisStage,
 }

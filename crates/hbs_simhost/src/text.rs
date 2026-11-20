@@ -105,6 +105,8 @@ pub fn value_fault(fault: &ValueFault) -> String {
             format!("unit {symbol} is not a unit of the declared dimension")
         }
         ValueFault::UnitMissing => "the quantity has no unit".to_owned(),
+        // The stage stub of contract 29b's `data_from_wire`; this host does not call it yet.
+        ValueFault::NotInThisStage => "not in this stage".to_owned(),
     }
 }
 
@@ -116,6 +118,8 @@ pub fn wire_error(error: &WireError) -> String {
         WireError::Missing { field } => format!("member {field} is missing"),
         WireError::WrongType { field } => format!("member {field} has the wrong type"),
         WireError::Unencodable { detail } => format!("no spelling: {detail}"),
+        // The stage stub of contract 29b's bundle-B bodies; this host does not call them yet.
+        WireError::NotInThisStage => "not in this stage".to_owned(),
     }
 }
 

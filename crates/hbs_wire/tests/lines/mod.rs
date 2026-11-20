@@ -17,7 +17,7 @@ use hbs_record::{
     RefusalError,
 };
 use hbs_schema::fixtures::{name, volts};
-use hbs_schema::{ClockName, Decimal, Detail, Quantity, ScopeSeg, Unit, Value};
+use hbs_schema::{ClockName, Decimal, Detail, Quantity, ScopeSeg, Unit, UnitTable, Value};
 use hbs_wire::record::{decode_line, encode_line};
 use hbs_wire::{Received, WireError};
 
@@ -30,7 +30,7 @@ fn record_lines(name: &str, text: &'static str) -> Vec<&'static str> {
 }
 
 fn decoded(context: &str, line: &str) -> Received<Event> {
-    match decode_line(line) {
+    match decode_line(line, &UnitTable::product()) {
         Ok(received) => received,
         Err(error) => panic!("{context}: {error:?}: {line}"),
     }
@@ -47,21 +47,24 @@ fn event(context: &str, line: &str) -> Event {
 }
 
 fn encoded(context: &str, event: &Event) -> String {
-    match encode_line(event) {
+    match encode_line(event, &UnitTable::product()) {
         Ok(line) => line,
         Err(error) => panic!("{context}: {error:?}: {event:?}"),
     }
 }
 
 fn error_of(line: &str) -> WireError {
-    match decode_line(line) {
+    match decode_line(line, &UnitTable::product()) {
         Ok(received) => panic!("read as {:?}: {line}", received.value),
         Err(error) => error,
     }
 }
 
 fn unencodable(event: &Event) -> bool {
-    matches!(encode_line(event), Err(WireError::Unencodable { .. }))
+    matches!(
+        encode_line(event, &UnitTable::product()),
+        Err(WireError::Unencodable { .. })
+    )
 }
 
 /// The record's lines against its typed fixture, line for line both ways.
@@ -196,7 +199,13 @@ fn with_refusal(refusal: &str) -> String {
 #[test]
 fn a_refusal_entry_is_read_by_its_rule_first() {
     let negative = r#"{"rule":"negative","limit_kind":"voltage","got":{"value":"-5","unit":"V"},"from":"arg:voltage"}"#;
-    assert!(decode_line(&with_refusal(&format!("[{negative}]"))).is_ok());
+    assert!(
+        decode_line(
+            &with_refusal(&format!("[{negative}]")),
+            &UnitTable::product()
+        )
+        .is_ok()
+    );
     // Without a rule, or with a rule this version does not know (the static spelling too).
     assert_eq!(
         error_of(&with_refusal(
@@ -578,7 +587,7 @@ fn a_line_has_a_clock_exactly_when_it_has_a_time_member() {
     );
     let evidence = variant_lines()[39];
     assert!(evidence.contains("\"evidence\":[null,2000]"));
-    assert!(decode_line(evidence).is_ok());
+    assert!(decode_line(evidence, &UnitTable::product()).is_ok());
     let verdict = pass_line(14);
     assert_eq!(
         error_of(&verdict.replacen(
@@ -749,7 +758,7 @@ fn a_refused_action_holds_what_its_error_carries_and_nothing_else() {
     ];
     for (line, error) in cases {
         assert_eq!(
-            decode_line(&line).err(),
+            decode_line(&line, &UnitTable::product()).err(),
             Some(error.clone()),
             "{error:?}: {line}"
         );

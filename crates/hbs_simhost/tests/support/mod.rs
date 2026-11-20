@@ -546,8 +546,11 @@ pub fn call(device: &str, member: &str, args: &[(&str, &str, Option<&str>)]) -> 
                 (
                     (*name).to_owned(),
                     ArgValue {
-                        value: (*value).to_owned(),
+                        // The values of these tests are plain ASCII without `"` or `\`, so
+                        // the JSON string is the text in quotes.
+                        value: raw_json(&format!("\"{value}\"")),
                         unit: unit.map(str::to_owned),
+                        kind: None,
                     },
                 )
             })

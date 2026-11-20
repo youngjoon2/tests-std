@@ -32,9 +32,15 @@ fn every_reference_file_starts_with_its_version_line() {
     assert_eq!(lines(&variants())[0], "hbs-lines 1 bundle A");
 }
 
+/// The methods of bundle A: the first eight of [`Method::ALL`] (contract 29b appended the
+/// methods of bundle B after them, `hbs_wire.md` 17.1).
+fn bundle_a() -> &'static [Method] {
+    &Method::ALL[..8]
+}
+
 #[test]
 fn the_methods_of_bundle_a_are_spelled_as_frozen() {
-    let spelled: Vec<&str> = Method::ALL.iter().map(Method::as_str).collect();
+    let spelled: Vec<&str> = bundle_a().iter().map(Method::as_str).collect();
     assert_eq!(
         spelled,
         [
@@ -54,21 +60,17 @@ fn the_methods_of_bundle_a_are_spelled_as_frozen() {
 }
 
 #[test]
-fn a_name_outside_bundle_a_is_no_method() {
+fn a_name_outside_bundles_a_and_b_is_no_method() {
+    // The names of bundle B left this list with contract 29b; `tests/bundle_b/` holds them.
     for text in [
         "",
         "Initialize",
         "device.Open",
-        "device.subscribe",
-        "device.mark",
-        "device.credit",
         "device.cancel",
         "device.kick",
         "device.health",
-        "device.event",
         "driver.discover",
         "command.run",
-        "log",
         " initialize",
         "initialize ",
         "device_open",
@@ -79,7 +81,8 @@ fn a_name_outside_bundle_a_is_no_method() {
 
 #[test]
 fn only_device_safe_is_urgent() {
-    for method in Method::ALL {
+    // Bundle A; the classes of bundle B are in `tests/bundle_b/`.
+    for method in bundle_a().iter().copied() {
         let expected = if method == Method::DeviceSafe {
             MessageClass::Urgent
         } else {

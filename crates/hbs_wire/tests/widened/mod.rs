@@ -15,7 +15,7 @@ use hbs_record::{
     StreamEvent, StreamRef, SubscribeEvent, VerdictNote,
 };
 use hbs_schema::fixtures::{decimal, name, step, type_name, volts};
-use hbs_schema::{ClockName, Nanos, Origin, ScopeSeg, SkipReason, UnitDecl, Value};
+use hbs_schema::{ClockName, Nanos, Origin, ScopeSeg, SkipReason, UnitDecl, UnitTable, Value};
 use hbs_wire::WireError;
 use hbs_wire::record::{decode_line, encode_line};
 
@@ -32,7 +32,7 @@ fn read_changed(number: usize, from: &str, to: &str) -> (String, Event) {
     let line = pass_line(number);
     assert!(line.contains(from), "line {number} holds no {from}");
     let changed = line.replacen(from, to, 1);
-    match decode_line(&changed) {
+    match decode_line(&changed, &UnitTable::product()) {
         Ok(received) => {
             assert_eq!(received.unknown_fields, Vec::<String>::new(), "{changed}");
             (changed, received.value)
@@ -47,7 +47,7 @@ fn the_labels_contract_29c_added_are_read_and_written_with_their_spellings() {
     let mut check = |number: usize, from: &str, to: &str, holds: &dyn Fn(&EventBody) -> bool| {
         let (changed, event) = read_changed(number, from, to);
         assert!(holds(&event.body), "{to}: {:?}", event.body);
-        match encode_line(&event) {
+        match encode_line(&event, &UnitTable::product()) {
             Ok(written) => assert_eq!(written, changed, "{to}: written back"),
             Err(error) => panic!("{to}: {error:?}"),
         }
@@ -136,7 +136,7 @@ fn pass_event(place: usize, change: impl FnOnce(&mut EventBody)) -> Event {
 
 /// The writer refuses the event and names the member.
 fn refused_naming(context: &str, event: &Event, member: &str) {
-    match encode_line(event) {
+    match encode_line(event, &UnitTable::product()) {
         Err(WireError::Unencodable { detail }) => {
             assert!(detail.contains(member), "{context}: {detail}");
         }
@@ -148,7 +148,10 @@ fn refused_naming(context: &str, event: &Event, member: &str) {
 fn a_member_contract_29c_added_that_holds_something_is_not_written() {
     // The unchanged lines are written: each refusal below comes from its member alone.
     for place in [0, 2, 3, 23, 24, 25, 27] {
-        assert!(encode_line(&events_pass()[place]).is_ok(), "pass {place}");
+        assert!(
+            encode_line(&events_pass()[place], &UnitTable::product()).is_ok(),
+            "pass {place}"
+        );
     }
     let cases: Vec<(&str, Event, &str)> = vec![
         (

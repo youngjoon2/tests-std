@@ -47,7 +47,7 @@ use hbs_record::fixtures::{TEXT_RUN_SIM_LOST, events_sim_lost, fault_event};
 use hbs_record::{EventBody, ExitCode, FaultEvent, FaultKind, LineOutcome};
 use hbs_rpc::Message;
 use hbs_run_store::StoreError;
-use hbs_schema::{Detail, Digest};
+use hbs_schema::{Detail, Digest, UnitTable};
 use hbs_testkit::peer::journal_path;
 use hbs_wire::device::{Body, Initialize, mask_transcript_line};
 use hbs_wire::record::{decode_line, mask_header};
@@ -292,7 +292,8 @@ fn a_simulator_that_does_not_answer_is_lost_at_the_deadline() {
     );
     let written: Vec<EventBody> = lines[1..]
         .iter()
-        .map(|line| decode_line(line).unwrap().value.body)
+        // A stage-1 record: its header declares no unit, so its table is the product table.
+        .map(|line| decode_line(line, &UnitTable::product()).unwrap().value.body)
         .collect();
     assert_eq!(written, expected);
 
@@ -391,7 +392,8 @@ fn events_after_header(folder: &Path) -> Vec<EventBody> {
     );
     lines[1..]
         .iter()
-        .map(|line| decode_line(line).unwrap().value.body)
+        // A stage-1 record: its header declares no unit, so its table is the product table.
+        .map(|line| decode_line(line, &UnitTable::product()).unwrap().value.body)
         .collect()
 }
 
@@ -453,7 +455,8 @@ fn pass_events() -> Vec<EventBody> {
         .record
         .lines()
         .skip(1)
-        .map(|line| decode_line(line).unwrap().value.body)
+        // A stage-1 record: its header declares no unit, so its table is the product table.
+        .map(|line| decode_line(line, &UnitTable::product()).unwrap().value.body)
         .collect()
 }
 

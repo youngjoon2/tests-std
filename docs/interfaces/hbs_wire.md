@@ -1,11 +1,11 @@
-# 접점 18: 프로토콜 묶음 A와 가상 시간 규약 (`hbs_wire`)
+# 접점 18: 프로토콜 묶음 A와 가상 시간 규약 (`hbs_wire`), 계약 29b와 29c의 저장 부분이 넓힘
 
-계약 18의 설명 문서다. 코드는 `crates/hbs_wire/`에, 기준 대화록은 `fixtures/s1/transcripts/`에 있다. 기록 줄의 꼴(계약 19)은 [`hbs_record.md`](hbs_record.md) 4절이 정하고, 이 크레이트는 그 꼴을 바이트로 쓰고 읽는다.
+계약 18의 설명 문서다. 2단계의 계약 29b(묶음 B의 본문)와 계약 29c의 저장 부분(기록의 단위 표, 꾸러미 S2-C2 행 e2)이 넓혔다(17절). 코드는 `crates/hbs_wire/`에, 기준 대화록은 `fixtures/s1/transcripts/`에 있다. 기록 줄의 꼴(계약 19, 29c)은 [`hbs_record.md`](hbs_record.md) 4절이 정하고, 이 크레이트는 그 꼴을 바이트로 쓰고 읽는다.
 
 - 크레이트: `hbs_wire`. IO 계층이다. `hbs_text`, `hbs_schema`, `hbs_record`에 의존한다. 외부 크레이트는 `serde`와 `serde_json`(기능 `preserve_order`, `raw_value`)이다. `hbs_rpc`에도 `hbs_engine`에도 의존하지 않는다(정책 결정 11): 타입 있는 본문을 원문 JSON으로 바꾸고 되돌릴 뿐이고, 호스트가 그 JSON을 `hbs_rpc`에 넘긴다.
-- 하는 일: 전송 필드 이름을 아는 유일한 곳이다(설계 11장 규칙 5). 묶음 A의 요청과 응답 본문, JSON-RPC 오류 객체, 기록 줄을 쓰고 읽는다. 받은 값을 선언된 타입에 대 본다. 기준 파일과 견줄 때 가리는 자리를 가린다.
+- 하는 일: 전송 필드 이름을 아는 유일한 곳이다(설계 11장 규칙 5). 묶음 A의 요청과 응답 본문, 묶음 B의 요청, 응답, 알림 본문, JSON-RPC 오류 객체, 기록 줄을 쓰고 읽는다. 받은 값을 선언된 타입에 대 본다. 기록의 단위 표를 그 기록 자기 머리에서 짓는다. 기준 파일과 견줄 때 가리는 자리를 가린다.
 - 하지 않는 일: 프로세스를 띄우거나 줄을 주고받지 않는다(`hbs_rpc`). envelope(`id`, `jsonrpc`, `method`)를 쓰지 않는다(`hbs_rpc`). 받은 것의 뜻을 정하지 않는다: 알아듣지 못한 응답을 무엇으로 기록하는지는 계약 21(`hbs_cli.md`)이 정한다. 기록 줄의 순서와 판정을 보지 않는다(`hbs_record`의 fold).
-- 상태: 구현되었다(구현 꾸러미 S1-12, 별도 검토 PASS). 2절의 표면은 모두 3~9절대로 동작한다. "이 단계에 없음"을 돌려주는 갈래는 없다.
+- 상태: 1단계의 표면은 구현되었다(구현 꾸러미 S1-12, 별도 검토 PASS). 계약 29b와 29c의 저장 부분이 넓힌 표면(2절의 `// 29b`, `// 29c` 표시)은 17.6절의 표대로 진짜이거나 이 단계의 골격(`WireError::NotInThisStage`, `ValueFault::NotInThisStage`)이다. 골격의 본문은 구현 꾸러미 S2-N12가 채운다.
 
 ## 1. 근거
 
@@ -21,12 +21,13 @@
 | `peer_faults`의 응답 원문과 `detail` 글 | 계약 19의 기준 기록(`hbs_record.md` 11.1절, 14절 7) |
 | 시뮬레이터 쪽의 값 변환 두 함수(`arg_from_wire`, `value_out_to_wire`): 값의 규칙을 한 곳에 둔다 | 꾸러미 S1-C 결정 9절 68 |
 | 실행 중 한계 거부의 기록 꼴: 거부 항목은 값이 어긴 규칙(`rule`)을 먼저 적는다 | 계약 19(`hbs_record.md` 4.1절). 패키지 검토 A-F2의 결정, 결정 10절 77 |
+| 계약 29b: 묶음 B의 다섯 메서드와 본문, 칸, 뜻(B1~B17), 넓힌 가상 시간 규약(V1~V6), `data`의 값 변환, `ratings`의 내용, 값의 `as`. 계약 29c의 저장 부분: 줄 함수의 단위 표 인자, 머리에서 단위 표를 짓는 함수 | 꾸러미 S2-C 계획 4절 계약 29(29b, 29c, "The unit table of a record"), 2절의 9와 18, 3.4절, 6절. 부록 C(`part-proto.md`) 2.1~2.5절, 3.2절, 3.3.2절. 부록 B(`part-data.md`) OD-D-10. 결정 OD-6, OD-9, OD-P-2, OD-P-5, OD-P-9. [ADR 0028](../adr/0028-stage-2-contract-decisions.md) D, E. S2-C 결정 8절 |
 
-계획과 설계의 글자가 정하지 않아 이 문서가 정한 것은 16절에 모았다. 주도 세션이 확인했다(꾸러미 S1-C 결정 9절 53, 12절, 13절).
+계획과 설계의 글자가 정하지 않아 이 문서가 정한 것은 16절에 모았다. 주도 세션이 확인했다(꾸러미 S1-C 결정 9절 53, 12절, 13절). 계약 29b와 29c의 저장 부분(행 e2)이 정한 것은 16절의 24부터다.
 
 ## 2. 공개 표면
 
-파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `Origin`, `ClockName`, `TimeInterval`, `Value`, `ValueType`, `UnitTable`은 `hbs_schema`의 것, `Event`는 `hbs_record`의 것이다. `RawValue`는 `serde_json::value::RawValue`다.
+파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `Origin`, `ClockName`, `TimeInterval`, `Value`, `ValueType`, `UnitTable`, `UnitProblem`, `Rating`은 `hbs_schema`의 것, `Event`(`record` 모듈의 것)와 `Header`는 `hbs_record`의 것이다. `device::Event`는 묶음 B의 `device.event` 본문이다. `RawValue`는 `serde_json::value::RawValue`다. `// 29b`, `// 29c` 표시는 계약 29b와 29c의 저장 부분이 더하거나 바꾼 것이고(17절), `S`는 이 단계의 골격이다.
 
 ```rust
 pub const PROTOCOL: u32 = 1;
@@ -35,13 +36,19 @@ pub struct Received<T> { pub value: T, pub unknown_fields: Vec<String> }
 pub struct RawJson(Box<RawValue>);                                   // Clone, Debug. PartialEq, Eq: 같은 JSON 글
 impl RawJson { pub fn new(raw: Box<RawValue>) -> RawJson; pub fn get(&self) -> &str; }
 pub enum WireError { NotObject, DuplicateKey { key: String }, Missing { field: &'static str },
-    WrongType { field: &'static str }, Unencodable { detail: String } }
+    WrongType { field: &'static str }, Unencodable { detail: String },
+    NotInThisStage }                                                                             // 29b: NotInThisStage
 
 pub mod device {
-    pub enum Method { Initialize, DeviceOpen, DeviceSafePlan, DeviceInvoke, DeviceSafe, DeviceClose, Shutdown, SimAdvance } // + Copy, Hash
-    #[non_exhaustive] pub enum MessageClass { Urgent, Normal }                                                         // + Copy
-    impl Method { pub const ALL: [Method; 8]; pub fn as_str(&self) -> &'static str; pub fn parse(text: &str) -> Option<Method>;
-        pub fn class(&self) -> MessageClass; }
+    pub enum Method { Initialize, DeviceOpen, DeviceSafePlan, DeviceInvoke, DeviceSafe, DeviceClose, Shutdown, SimAdvance,
+        DeviceSubscribe, DeviceMark, DeviceCredit, DeviceEvent, Log }                              // + Copy, Hash. 29b: 뒤의 다섯
+    #[non_exhaustive] pub enum MessageClass { Urgent, Flow, Normal, Lossy }                      // + Copy. 29b: Flow, Lossy
+    pub enum Direction { HostToAdapter, AdapterToHost }                                          // + Copy. 29b
+    pub enum MessageKind { Request, Notification }                                               // + Copy. 29b
+    impl Method { pub const ALL: [Method; 13]; pub fn as_str(&self) -> &'static str; pub fn parse(text: &str) -> Option<Method>;
+        pub fn class(&self) -> MessageClass;
+        pub fn direction(&self) -> Direction; pub fn kind(&self) -> MessageKind; }               // 29b: ALL 13, direction, kind
+    pub enum ValueKind { Text, Int, Bool, Bytes, Address }                                       // 29b. + Copy, ALL, as_str, parse
     pub trait Body: Sized {
         fn encode(&self) -> Result<Box<RawValue>, WireError>;
         fn decode(raw: &RawValue) -> Result<Received<Self>, WireError>;
@@ -57,12 +64,12 @@ pub mod device {
     pub struct SafePlanEntry { pub endpoint: String, pub channel: String, pub target: String, pub delay_ms: u64, pub grace_ms: u64 }
     pub struct SafePlan { pub device: String, pub revision: u64, pub plan: Vec<SafePlanEntry> }
     pub struct SafePlanStored { pub stored: u64 }
-    pub struct ArgValue { pub value: String, pub unit: Option<String> }
+    pub struct ArgValue { pub value: RawJson, pub unit: Option<String>, pub kind: Option<Known<ValueKind>> }   // 29b: value가 RawJson, kind
     pub struct Invoke { pub device: String, pub endpoint: String, pub call: String, pub verb: String, pub channel: Option<String>,
         pub args: Vec<(String, ArgValue)>, pub deadline_ms: u64 }
     pub enum Outcome { Done, Rejected, Failed }                                                  // + Copy, as_str, parse
-    pub struct ValueOut { pub value: RawJson, pub unit: Option<String>, pub origin: Known<Origin>, pub t: TimeInterval,
-        pub clock: Known<ClockName> }
+    pub struct ValueOut { pub value: RawJson, pub unit: Option<String>, pub kind: Option<Known<ValueKind>>,   // 29b: kind
+        pub origin: Known<Origin>, pub t: TimeInterval, pub clock: Known<ClockName> }
     pub struct Invoked { pub outcome: Known<Outcome>, pub values: Vec<(String, ValueOut)> }
     pub struct Safe { pub device: String, pub deadline_ms: u64 }
     pub struct SafeChannel { pub endpoint: String, pub channel: String, pub commanded: bool }
@@ -78,7 +85,7 @@ pub mod device {
     pub struct ErrorObject { pub code: i64, pub message: String, pub data: ErrorData }
     // impl Body: Initialize, Initialized, DeviceOpen, DeviceOpened, SafePlan, SafePlanStored, Invoke, Invoked,
     //            Safe, SafeDone, Close, Empty, SimAdvance, SimAdvanced, ErrorObject
-    pub enum ValueFault { NotOfType { raw: String }, UnitUnknown { symbol: String }, UnitMissing }
+    pub enum ValueFault { NotOfType { raw: String }, UnitUnknown { symbol: String }, UnitMissing, NotInThisStage }   // 29b: NotInThisStage
     pub fn value_to_wire(value: &Value) -> Result<ArgValue, WireError>;                         // 호스트: 보낼 인자
     pub fn value_from_wire(raw: &ValueOut, expected: &ValueType, units: &UnitTable) -> Result<Value, ValueFault>; // 호스트: 받은 값
     pub fn arg_from_wire(raw: &ArgValue, expected: &ValueType, units: &UnitTable) -> Result<Value, ValueFault>;   // 시뮬레이터: 받은 인자
@@ -86,12 +93,31 @@ pub mod device {
         -> Result<ValueOut, WireError>;                                                        // 시뮬레이터: 답할 값
     pub const MASKED_TRANSCRIPT_FIELDS: [&str; 2] = ["host.version", "adapter.version"];
     pub fn mask_transcript_line(line: &str) -> Result<String, WireError>;
+    // 29b: 묶음 B(17.1절)
+    pub struct Subscribe { pub device: String, pub endpoint: String, pub stream: String, pub channel: Option<String>, pub credit: u64 }
+    pub struct Subscribed { pub subscription: String }
+    pub struct Mark { pub subscription: String }
+    pub struct Marked { pub mark_seq: u64, pub t: TimeInterval, pub clock: Known<ClockName> }
+    pub struct Credit { pub subscription: String, pub credit: u64 }
+    pub struct DataValue { pub value: RawJson, pub unit: Option<String>, pub kind: Option<Known<ValueKind>> }
+    pub struct EventItem { pub t: TimeInterval, pub clock: Known<ClockName>, pub origin: Known<Origin>, pub data: Vec<(String, DataValue)> }
+    pub struct Through { pub ns: u64, pub clock: Known<ClockName> }                              // 멤버 `through_ns`와 `clock`
+    pub struct Event { pub subscription: String, pub seq: u64, pub items: Vec<EventItem>, pub through: Option<Through> }
+    pub enum LogLevel { Error, Warn, Info, Debug }                                               // + Copy, ALL, as_str, parse
+    pub struct Log { pub level: Known<LogLevel>, pub text: String }
+    // impl Body: Subscribe, Subscribed, Mark, Marked, Credit, Event, Log                         // encode, decode: S
+    pub const EVENT_ITEMS_MAX: usize = 32;
+    pub fn data_from_wire(raw: &DataValue, expected: &ValueType, units: &UnitTable) -> Result<Value, ValueFault>; // S. 호스트
+    pub fn data_to_wire(value: &Value) -> Result<DataValue, WireError>;                         // S. 시뮬레이터
+    pub fn ratings_from_wire(raw: &RawJson, units: &UnitTable) -> Result<Vec<Rating>, WireError>;   // S. 호스트(17.3절)
+    pub fn ratings_to_wire(ratings: &[Rating]) -> Result<RawJson, WireError>;                   // S. 시뮬레이터(17.3절)
 }
 pub mod record {
     pub const MASKED_HEADER_FIELDS: [&str; 4] = ["tool.version", "run", "started_utc", "inputs[].path"];
     pub const MASK: &str = "*";
-    pub fn encode_line(event: &Event) -> Result<String, WireError>;
-    pub fn decode_line(line: &str) -> Result<Received<Event>, WireError>;
+    pub fn encode_line(event: &Event, units: &UnitTable) -> Result<String, WireError>;           // 29c: units
+    pub fn decode_line(line: &str, units: &UnitTable) -> Result<Received<Event>, WireError>;     // 29c: units
+    pub fn unit_table(header: &Header) -> (UnitTable, Vec<UnitProblem>);                         // 29c. 진짜(8.1절)
     pub fn mask_header(line: &str) -> Result<String, WireError>;
 }
 ```
@@ -102,7 +128,7 @@ pub mod record {
 
 ## 3. 묶음 A의 메시지
 
-전송은 `hbs_rpc`의 줄 단위 JSON-RPC 2.0이고 자식의 stdio다. 요청은 호스트가 어댑터에 보낸다. 묶음 A에는 어댑터가 호스트에 보내는 메시지가 없다. 본문은 요청의 `params`, 응답의 `result`, 또는 응답의 `error`다. 멤버는 아래 표의 순서로 쓴다. 그 순서가 구조체 필드의 순서다. `?`가 붙은 멤버는 `None`일 때 없다.
+전송은 `hbs_rpc`의 줄 단위 JSON-RPC 2.0이고 자식의 stdio다. 요청은 호스트가 어댑터에 보낸다. 묶음 A에는 어댑터가 호스트에 보내는 메시지가 없다(묶음 B의 메시지는 17.1절). 본문은 요청의 `params`, 응답의 `result`, 또는 응답의 `error`다. 멤버는 아래 표의 순서로 쓴다. 그 순서가 구조체 필드의 순서다. `?`가 붙은 멤버는 `None`일 때 없다.
 
 | 메서드 | `params` (구조체) | `result` (구조체) | 칸 |
 |---|---|---|---|
@@ -124,14 +150,14 @@ pub mod record {
 - **오류 객체**(OD-16). `kind`는 `not_sent rejected outcome_unknown io unsupported out_of_range` 가운데 하나다(설계 4장). `code`는 종류마다 정해져 있고(그 순서로 1~6, `ErrorKind::code`), `message`는 종류의 철자다. 그래서 오류 줄도 바이트로 정확하고 아무도 자유 글에서 뜻을 읽지 않는다. 자유 글은 `detail`에 있다. 읽을 때 `code`와 `message`는 받은 그대로 두고 뜻은 `data.kind`만 가진다. 오류 `rejected`는 장비에 닿기 전에 거절했다는 것이고, 응답 `outcome`의 `rejected`는 장비가 거절로 답했다는 것이다.
 - **안전 계획의 뜻**(OD-33). `target`은 그 타입(뒤에는 역할)이 선언한, 안전 상태에 이르는 동작의 이름이다. `delay_ms`는 계획을 실행하기 시작한 때부터 센다. `grace_ms`는 끊을 수 없는 동작이 진행 중일 때 먼저 계속하게 둘 시간이다. `revision`은 장치마다 저장할 때 하나씩 오르고, 저장된 것보다 크지 않은 판은 오류 `out_of_range`다.
 - **`device.safe`의 응답**은 채널마다 그 계획의 동작을 보냈는지(`commanded`)만 말한다. 도달은 엔진이 확인 읽기로 본다(설계 4장).
-- **칸.** `Method::class`: `device.safe`는 긴급, 나머지는 일반이다(계약 20의 `Lane`).
+- **칸.** `Method::class`: `device.safe`는 긴급, 묶음 A의 나머지는 일반이다(계약 20의 `Lane`). 묶음 B의 칸은 17.1절이다.
 - **envelope.** 키와 그 순서는 `hbs_rpc`가 쓰는 대로다. `hbs_rpc`는 envelope 키를 바이트 순서로 정렬해 쓴다. 요청은 `id`, `jsonrpc`, `method`, `params`, 정상 응답은 `id`, `jsonrpc`, `result`, 오류 응답은 `error`, `id`, `jsonrpc`다(16절 3). 요청 id는 연결마다 `rpc:1`, `rpc:2`, ...다(`hbs_rpc.md`).
 
 ## 4. 값
 
 값의 규칙은 이 절 하나에 있다. 호스트(`hbs_cli`)는 인자를 보내고(`value_to_wire`) 답의 값을 받는다(`value_from_wire`). 시뮬레이터 호스트(`hbs_simhost`)는 인자를 받고(`arg_from_wire`) 답의 값을 보낸다(`value_out_to_wire`). 같은 철자를 양쪽이 같은 함수 묶음으로 읽고 쓴다.
 
-- **보낼 때** `value_to_wire`: 양은 `Decimal`의 표준 글(`hbs_schema.md` 3.2절: 쓴 자릿수를 지킨다)과 단위 기호, 정수는 부호 있는 십진 글, 낱말과 글은 그 글자다. `unit`은 양에만 있다. `Bool` 인자는 이 판에 철자가 없다(`ArgValue::value`가 문자열이다): `Unencodable`.
+- **보낼 때** `value_to_wire`: 양은 `Decimal`의 표준 글(`hbs_schema.md` 3.2절: 쓴 자릿수를 지킨다)과 단위 기호, 정수는 부호 있는 십진 글, 낱말과 글은 그 글자다. `unit`은 양에만 있다. 그 글은 JSON 문자열로 `ArgValue::value`에 담긴다. `Bool` 인자는 이 판에 철자가 없다(이 판은 인자의 `value`로 JSON 문자열만 쓴다, 4.1절): `Unencodable`.
 - **받을 때** `value_from_wire(raw, expected, units)`: 선언된 타입에 대 본다. 받은 값이 `Value`가 되는 곳은 이 함수와 `arg_from_wire` 둘이고 규칙은 같다.
   - `Quantity(d)`: `value`가 십진 문자열이고 `unit`이 있어야 한다. 이 차례로 본다: 문자열이 아니면 `NotOfType`, `unit`이 없으면 `UnitMissing`, 기호가 `units`에 없거나 차원이 `d`가 아니면 `UnitUnknown { symbol }`, 수가 아니면 `NotOfType`다. 수는 부동소수를 거치지 않는다. 단위를 바꾸지 않는다: 받은 단위 그대로의 양이다.
   - 수의 철자는 `Decimal::parse`의 문법이다(`hbs_schema.md` 3.2절). `Int`는 그 문법에서 소수부가 없는 수다: `1.0`, `007`, `1e3`은 `NotOfType`이다. 장비 쪽(이 함수와 `arg_from_wire`)은 양과 정수에서 표준 글이 아닌 철자도 그 문법대로 값으로 읽는다: 어댑터가 답한 `+12`는 값 12다. 호스트가 그 양을 기록 줄에 적으면 기록은 그 값의 표준 글(`12`)을 가진다(1단계 기록 줄은 양과 낱말만 담는다, `hbs_record.md` 4.5절). 수는 같고, 답의 철자만 기록에 남지 않는다. 기록 줄을 읽을 때는 표준 글만 받는다(8절 "값.")(꾸러미 S1-C 결정 14절의 2).
@@ -139,15 +165,24 @@ pub mod record {
   - `Enum(words)`: 문자열이고 `words` 가운데 하나다. 목록 밖의 낱말은 `NotOfType`이다.
   - 그 밖의 모든 어긋남(다른 JSON 타입, 있어서는 안 되는 `unit`)은 `NotOfType { raw }`다. `raw`는 받은 `value`의 JSON 글 그대로다.
 - `value_from_wire`는 출처와 시각을 보지 않는다. 출처가 타입의 천장보다 높은지, 이 판이 모르는 출처나 시계인지는 호스트가 본다(계약 21).
-- **받은 인자** `arg_from_wire(raw, expected, units)`(시뮬레이터 쪽): `device.invoke`의 인자 하나를 그 동작이 선언한 인자의 타입에 대 본다. 규칙은 "받을 때"와 같고, 인자의 `value`(언제나 문자열)와 `unit`에 댄다. 양은 십진 문자열과 `units`의 같은 차원 기호(`UnitMissing`, `UnitUnknown { symbol }`, `NotOfType`), 정수는 십진 문자열, 열거는 목록 안의 낱말, 글은 그대로이고 `unit`이 없어야 한다. `Bool` 인자는 이 판에 전송 철자가 없으므로(위 "보낼 때") 어떤 인자도 `NotOfType`이다. `NotOfType`의 `raw`는 인자 `value`의 JSON 글(따옴표가 붙은 문자열)이다. 단위와 자릿수를 바꾸지 않는다: `12000 mV`는 `12000 mV`인 양이다.
+- **받은 인자** `arg_from_wire(raw, expected, units)`(시뮬레이터 쪽): `device.invoke`의 인자 하나를 그 동작이 선언한 인자의 타입에 대 본다. 규칙은 "받을 때"와 같고, 인자의 `value`(언제나 문자열)와 `unit`에 댄다. 양은 십진 문자열과 `units`의 같은 차원 기호(`UnitMissing`, `UnitUnknown { symbol }`, `NotOfType`), 정수는 십진 문자열, 열거는 목록 안의 낱말, 글은 그대로이고 `unit`이 없어야 한다. `Bool` 인자는 이 판에 전송 철자가 없으므로(위 "보낼 때") 어떤 인자도 `NotOfType`이다. JSON 문자열이 아닌 `value`도 `NotOfType`이다. `NotOfType`의 `raw`는 인자 `value`의 JSON 글 그대로(따옴표가 붙은 문자열, 받은 인자는 받은 글 그대로)다. 단위와 자릿수를 바꾸지 않는다: `12000 mV`는 `12000 mV`인 양이다.
 - **답할 값** `value_out_to_wire(value, origin, t, clock)`(시뮬레이터 쪽): 값 하나를 `ValueOut`으로 짓는다. `value`는 "보낼 때"의 철자를 JSON 문자열로 쓴 것(양은 `Decimal`의 표준 글, 정수는 부호 있는 십진 글, 낱말과 글은 그 글자)이고 `Bool`만 JSON 참거짓이다. `unit`은 양의 단위 기호이고 양에만 있다. `origin`과 `clock`은 `Known::Known`으로, `t`는 받은 그대로 담는다. 실패는 JSON 글을 지을 수 없을 때의 `Unencodable { detail }`뿐이다. 선언된 타입의 값 `v`마다 `value_from_wire(&value_out_to_wire(v, ..)?, 타입, units) == Ok(v)`다.
+
+### 4.1 값의 `as` (계약 29b와 29c, OD-6, ADR 0028 D)
+
+- **규칙.** 기록 줄, 묶음 A의 `values`와 `args`, 묶음 B의 `data`에서 양도 낱말도 아닌 값은 `value` 곁의 멤버 `as`로 종류를 적는다. `as`는 `value` 뒤(양이면 `unit` 뒤)에 온다. 철자는 `ValueKind`의 표 `text int bool bytes address`다: 글 `{"value":"BOOT OK","as":"text"}`, 정수 `{"value":"291","as":"int"}`(부호 있는 십진 글), 참거짓 `{"value":true,"as":"bool"}`(JSON 참거짓), 바이트 `{"value":"0102","as":"bytes"}`(소문자 16진, 가름표 없음), 주소 `{"value":"536870912","as":"address"}`(십진 글). 양(`unit`이 있다)과 낱말(`unit`도 `as`도 없다)의 줄은 바이트가 그대로다. 같은 철자를 한 함수 묶음이 세 자리에서 쓰고 읽는다(계획 2절의 9).
+- **타입.** 묶음 A와 B의 본문에서 `as`는 `ArgValue::kind`, `ValueOut::kind`, `DataValue::kind`(`Option<Known<ValueKind>>`)다. 모르는 철자는 다른 묶음의 다섯 멤버처럼 `Known::Unrecognized`로 지닌다(5절). 기록 줄에서는 `hbs_record`의 `Value` 갈래가 종류이고, 모르는 철자는 그 멤버의 `WrongType`이다(8절).
+- **`args`의 `value`.** 참거짓 인자는 JSON 참거짓이므로 `ArgValue::value`는 `RawJson`이다(계약 29b의 W-3, 17.7절). 이 판은 1단계 그대로 인자의 `value`로 JSON 문자열만 쓰고 읽는다: 다른 JSON 값은 쓸 때 `Unencodable`, 읽을 때 `WrongType { field: "value" }`, `arg_from_wire`에서 `NotOfType`이다. 그래서 `Bool` 인자는 아직 철자가 없다(4절 "보낼 때").
+- **이 판.** `as`를 쓰고 읽는 본문은 S2-N12다. 그 전까지 `kind`가 `Some`인 값을 담은 본문은 `Unencodable`이고, 받은 `as`는 이 판이 모르는 멤버로 `unknown_fields`에 경로로 적힌다(`values.count.as`, `args.count.as`). `value_to_wire`와 `value_out_to_wire`는 `kind`를 `None`으로 짓는다. 기록 줄의 `as`도 S2-N12다(`hbs_record.md` 4.5절).
+- **받을 때의 규칙(S2-N12가 따른다).** 받은 값은 지금처럼 선언된 타입에 대 본다. `as`가 있으면 그 종류가 선언된 타입의 종류여야 하고, 아니면 `NotOfType`이다. `as`가 없는 묶음 A의 값은 1단계 그대로 선언된 타입으로 읽는다(동결한 묶음의 줄은 바뀌지 않는다, ADR 0028 E). 묶음 B의 `data`에서 `as`가 빠진 값을 받을지는 정하지 않았다(16절의 29).
+- 경로 값(`Value::Path`)과 역할 값(`Value::Role`)은 OD-6의 목록에 없어 전송 철자도 기록 철자도 없다(`hbs_record.md` 14절의 31). 단위 기호의 값(`ValueType::Unit`의 값)은 `Value`에 갈래가 없어 철자도 없다(`hbs_catalog.md`, 16절의 28).
 
 ## 5. 받은 것을 버리지 않는다
 
 - **읽는 글.** 하나의 JSON 객체이고 그 뒤에 다른 것이 없어야 한다. 아니면 `NotObject`다. 객체와 배열이 겹치는 깊이에는 코드 상수 상한 `MAX_DEPTH` = 128이 있고(`serde_json`의 재귀 한도와 같다), 더 깊은 글도 `NotObject`다. 읽기가 스택을 다 쓰지 않게 하려는 것이다. 뜻 없는 공백은 받는다(남의 어댑터는 공백을 쓸 수 있다). 쓰는 글에는 공백이 없다. 예외는 `RawJson` 멤버다: 받은 글 그대로 쓰므로 그 안의 공백도 그대로다(10절 2).
 - **같은 키.** 한 객체에 같은 키가 둘이면 어느 깊이든 `DuplicateKey { key }`이고 아무 값도 고르지 않는다(FB-9). 불투명한 멤버(`settings` 같은 `RawJson`)와 모르는 멤버의 안쪽도 그렇다. 겹친 키가 여럿이면 글에서 먼저 나온 것을 든다.
 - **없는 멤버, 틀린 타입.** 필요한 멤버가 없으면 `Missing { field }`, JSON 타입이 틀리거나 그 타입이 담을 수 없는 글(이름, 다이제스트, 십진수, 단위 기호, 시각, 범위 밖의 정수)이면 `WrongType { field }`이다. `field`는 실패한 층의 멤버 이름이다(FB-1): `host.version`이 없으면 `Missing { field: "version" }`이다. 이름을 보내는 쪽이 정하는 객체(`args`, `values`)의 원소가 객체가 아니거나 키가 이름이 아니면 `args`나 `values`이고, 배열 원소가 틀리면 그 배열 멤버의 이름이다.
-- **모르는 철자.** `mode`, `outcome`, `origin`, `clock`, 오류의 `kind`에 이 판이 모르는 철자가 오면 `Known::Unrecognized(원문)`으로 지닌다. 아는 값이 대신하지 않는다(FB-2). 모르는 철자를 지니는 것은 묶음 A의 이 다섯 멤버뿐이다. 기록 줄의 라벨에는 그 자리가 없다(8절, `hbs_record.md` 4.3절).
+- **모르는 철자.** `mode`, `outcome`, `origin`, `clock`, 오류의 `kind`에 이 판이 모르는 철자가 오면 `Known::Unrecognized(원문)`으로 지닌다. 아는 값이 대신하지 않는다(FB-2). 모르는 철자를 지니는 것은 묶음 A의 이 다섯 멤버와, 계약 29b가 더한 값의 `as`, 묶음 B의 `clock`, `origin`, `level`뿐이다. 기록 줄의 라벨에는 그 자리가 없다(8절, `hbs_record.md` 4.3절).
 - **모르는 멤버.** 아는 객체에 모르는 멤버가 있으면 오류가 아니라 `Received::unknown_fields`에 이름을 받은 순서로 적는다. 중첩된 객체의 멤버는 읽은 객체에서의 경로를 점으로 이어 적는다(`values.amps.quality`, `data.errno`, 배열 원소는 0부터의 번호: `endpoints.0.extra`). `value`에는 그것이 들지 않는다. 그래서 그런 줄은 다시 쓰면 같은 바이트가 아니다. `RawJson` 멤버의 안쪽은 모양이 없으므로 모르는 멤버가 없다.
 - **받은 뒤.** 계약 21이 정한다: 1단계에서는 모르는 철자, 모르는 멤버, 타입에 맞지 않는 값이 모두 "알아듣지 못함"이고 그 호출의 결과는 알 수 없음이며 받은 원문이 기록된다(OD-41, `hbs_record.md` 5.4절).
 - **수.** 양은 문자열로만 다니므로 부동소수를 거치지 않는다. 정수 멤버의 `1.0`, `1e3`, 음수, 범위 밖은 `WrongType`이다.
@@ -156,11 +191,22 @@ pub mod record {
 
 1. 가상 시계는 엔진의 것이다. `hbs-sim.exe`가 시작할 때 0이고 `sim.advance`로만 움직인다.
 2. `to_ns`는 절대 시각이고 지금의 가상 시각보다 작지 않다. 작은 값은 오류 `out_of_range`이고 아무것도 바꾸지 않는다. 호스트는 0만큼의 `sim.advance`를 보내지 않는다.
-3. 시뮬레이터는 답하기 전에 `to_ns` 이하(같은 시각 포함)의 모든 규칙 활성화와 해제를 시각 순서로 적용한다. `delivered_through_ns`는 `to_ns`와 같다. (묶음 B가 더한다: `to_ns`까지의 모든 사건을 답보다 먼저 전한다.)
+3. 시뮬레이터는 답하기 전에 `to_ns` 이하(같은 시각 포함)의 모든 규칙 활성화와 해제를 시각 순서로 적용한다. `delivered_through_ns`는 `to_ns`와 같다. 구독이 하나라도 있는 세션은 6.1절의 V3가 이 규칙을 넓힌다. 구독이 없는 세션에서는 이 규칙이 바이트 그대로 선다.
 4. `device.invoke`는 시간을 움직이지 않는다. 그 값의 `t`는 [지금, 지금], `clock`은 `virtual`이다.
 5. 시뮬레이션 실행에서 엔진 시계는 가상 시계다. 호스트는 `Effect::WaitUntil { at }`을 `sim.advance { to_ns: at }` 하나로 바꾸고, 답을 받은 뒤 `Input::TimeReached { now: at }`을 준다. 호스트는 시험 시간만큼 자지 않는다.
 6. `deadline_ms`는 어댑터가 요청을 받은 때부터 실제 시간으로 잰다. 쌍둥이는 기다리지 않으므로 `hbs-sim.exe` 안에서 지나지 않는다. 시뮬레이션 실행에서 호출을 묶는 것은 호스트가 실제 시간으로 보는 시뮬레이터의 살아 있음이다: 호스트 한도 `sim_reply` 안에 답이 오지 않으면 `Input::PortLost`다. 그 한도는 `hbs_cli`의 상수이고 이유를 함께 적는다(ST-3, OD-40).
 7. 같은 입력과 같은 요청 순서는 바이트로 같은 답을 준다. 시뮬레이터는 벽시계도 난수도 쓰지 않는다.
+
+### 6.1 묶음 B가 넓힌 규칙 (계약 29b, 부록 C 2.5절)
+
+구독(17.2절)이 있는 시뮬레이션 세션의 규칙이다. 구독이 없는 세션은 위의 1~7 그대로이므로 1단계의 대화록이 모두 그대로 맞다(OD-P-4).
+
+- V1. 쌍둥이의 항목은 `t` = [순간, 순간], `clock` = `virtual`이고, 순간은 쌍둥이가 그 항목을 낸 가상 시각이다.
+- V2. 시뮬레이터는 어느 요청에 답하기 전에, 구독된 스트림마다 걸려 있는 항목을 모두 `device.event`로 보낸다. 차례는 (순간, 구독을 연 차례, 낸 차례)이고, 구독과 순간마다 메시지 하나이며, 각 메시지의 `through_ns`는 그 순간이다. 그래서 동작이 낸 항목은 그 동작의 답과 경주하고 그 동작에 붙은 창이 센다(설계 6.5절). 한 순간의 항목이 `EVENT_ITEMS_MAX`를 넘으면 메시지 여럿으로 나눈다.
+- V3. `sim.advance {to_ns}`: 시뮬레이터는 시간을 `to_ns`를 넘지 않는, 구독된 스트림이 항목을 얻는 첫 순간까지 옮기고, V2로 보내고, `delivered_through_ns` = 그 순간으로 답한다. 그런 순간이 없으면 `to_ns`로 답한다. 구독이 없으면 답은 언제나 `to_ns`다(규칙 3). 그 답은 그 연결의 모든 구독에 워터마크다(B16의 (c)).
+- V4. 보내야 할 메시지에 credit이 없으면 시뮬레이터는 `device.credit`을 기다린다. 기다리는 동안 입력을 읽고, 그사이 온 요청은 진행 중인 요청 뒤에 온 차례대로 답한다. 기다리다 입력이 끝나면 세션은 `hbs_sim.md` 23절처럼 끝난다.
+- V5. 호스트는 `Effect::WaitUntil { at }`을 `sim.advance { to_ns: at }`로 바꾼다. 답 `delivered_through_ns` = `x`에 대해, `now < x ≤ at`이면 그 진행 동안의 모든 `Input::Stream` 뒤에 `Input::TimeReached { now: x }`다. 그 밖은 1단계처럼 `Input::PortLost`다(`hbs_cli.md` 11.3절). 그 진행 동안 스트림 메시지를 하나도 받지 않았는데 `x < at`이어도 `PortLost`(자세한 것 `not_understood`)다. 규칙 5는 구독이 없는 세션에서 그대로다.
+- V6. 규칙 7(같은 입력과 같은 요청 순서는 바이트로 같은 출력)은 양쪽 출력의 열마다 선다. 호스트의 요청 순서는 B8과 "걸린 교환은 하나"(`hbs_engine.md` 4.1절)가 정한다.
 
 ## 7. 시뮬레이션 세션 (OD-5, OD-9, OD-40)
 
@@ -176,21 +222,29 @@ pub mod record {
 
 ## 8. 기록 줄
 
-`record::encode_line`과 `decode_line`이 `Event` 하나와 `run.jsonl`의 한 줄을 서로 바꾼다. 줄의 꼴은 `hbs_record.md` 4절이 정한다: 키는 `k`, `n`, 줄 종류의 표 순서, 마지막에 `source`이고, 공백이 없고, 줄 끝은 쓰지 않는다. 그 꼴에 더해 이 크레이트가 지키는 것:
+`record::encode_line`과 `decode_line`이 `Event` 하나와 `run.jsonl`의 한 줄을 서로 바꾼다. 두 함수는 그 기록의 단위 표를 받는다(8.1절). 줄의 꼴은 `hbs_record.md` 4절이 정한다: 키는 `k`, `n`, 줄 종류의 표 순서, 마지막에 `source`이고, 공백이 없고, 줄 끝은 쓰지 않는다. 그 꼴에 더해 이 크레이트가 지키는 것:
 
 - **두 쪽의 대응.** `k`는 `EventBody`의 갈래다(`header refused fault safe_plan enter leave action read wait verdict safe end_state tail`). `verb`와 `reading`은 `<역할>.<이름>`이고, 읽을 때 첫 `.`에서 나눈다(이름에는 `.`이 없다). `step`의 `in`, `dut.in`, `sim_model.in`, `inputs[].in`은 `input` 필드다. `roles[].type`은 `RoleRef::type_id`의 글이다. `refused`의 `line`과 `column`은 `position`, `range`는 [시작, 끝]이다. `verdict`와 `reason`은 `Verdict::kind`와 `Verdict::reason`이고 읽을 때 `Verdict::from_parts`다.
 - **동작 줄의 결과.** `ActionOutcome::Issued(o)`는 `outcome` = `o`의 철자다. `Refused(e)`는 `outcome` = `refused`, `error` = `e.as_str()`이고, `LimitRefused`는 `refusal`에 거부 항목(`LimitRefusal`, 아래)을, `LimitUnbound`는 `refusal`에 {`limit_kind`, `from`}을, `PreconditionUnverified`는 `precondition` {`reading`, `cause`}를, `EffectRefused`는 `detail` {`kind`: 효과 등급의 철자}를 쓴다. 거부된 동작의 `ActionEvent::detail`이 `Some`이면 `Unencodable`이다(`hbs_record.md` 4.6절). 읽을 때 `effect_refused`가 아닌 거부에 `detail`이 있으면 `WrongType`이다.
 - **거부 항목**(`hbs_record.md` 4.1절). `LimitRefused`의 항목마다 먼저 `rule`(`LimitRule::as_str`)이고 그 뒤는 그 규칙의 멤버만이다: `above_max`는 {`rule`, `limit`, `limit_kind`, `bound`, `got`, `from`}(뒤의 다섯은 한계 항목 그대로), `negative`는 {`rule`, `limit_kind`, `got`, `from`}(`got`은 양), `incomparable`은 {`rule`, `limit_kind`, `got`, `from`}(`got`은 양이나 낱말). `negative`와 `incomparable`에는 어기지 않은 한계의 `limit`과 `bound`가 없다. 읽을 때 `rule`을 먼저 읽고(`LimitRule::parse`), 모르는 철자는 `WrongType { field: "rule" }`, 그 규칙의 멤버가 빠지면 `Missing { field }`, 그 규칙에 없는 멤버(`negative`의 `bound` 같은 것)는 다른 모르는 멤버처럼 `unknown_fields`에 경로로 적는다(`refusal.0.bound`). `incomparable`의 `got`은 아래 값의 규칙으로 읽는다(`unit`이 있으면 양, 없으면 낱말). 하한 미만의 `below_min`과 정적 진단의 `exceeded`는 한계 항목 그대로이고 `rule`이 없다. 기준: `foreign_setpoint.run.jsonl` 5줄(`above_max` 둘), 기록 `variants.lines`의 `n` 45(`negative`와 `incomparable`).
-- **값.** 양은 {`value`: 십진수의 표준 글, `unit`: 기호}, 낱말은 {`value`: 낱말}이다. `Int`, `Bool`, `Text` 값은 `Unencodable`이다(`hbs_record.md` 4.5절). 읽을 때 `unit`이 없으면 낱말(`Name`)로, 있으면 제품 단위 표(`UnitTable::product()`)의 그 기호로 읽는다. 표에 없는 기호는 `WrongType { field: "unit" }`이다. 팩이 단위를 더하는 계약(24, 26)이 이 규칙을 넓힌다. 읽을 때 `value`가 `Decimal`의 표준 글(`Display`가 내는 글)이 아니면, 예를 들어 `+12`, `-0`, `-0.0`이면, 문법에 맞지 않는 수와 같이 `WrongType { field: "value" }`다. 그래서 받아들인 십진수는 같은 글로 다시 쓰인다. `1.50`은 표준 글이다(`scale` 2). 인자, 읽은 값, 한계 항목과 거부 항목의 `bound`와 `got`, `below_min`, 진단의 `exceeded`, 판정의 `value`가 모두 이 규칙을 지난다.
+- **값.** 양은 {`value`: 십진수의 표준 글, `unit`: 기호}, 낱말은 {`value`: 낱말}이다. `Int`, `Bool`, `Text` 값은 `Unencodable`이다(`hbs_record.md` 4.5절, `as`는 4.1절). 읽을 때 `unit`이 없으면 낱말(`Name`)로, 있으면 그 기록의 단위 표(8.1절)의 그 기호로 읽는다. 표에 없는 기호는 이 판에서 `WrongType { field: "unit" }`이다(8.1절의 "표에 없는 기호"). 읽을 때 `value`가 `Decimal`의 표준 글(`Display`가 내는 글)이 아니면, 예를 들어 `+12`, `-0`, `-0.0`이면, 문법에 맞지 않는 수와 같이 `WrongType { field: "value" }`다. 그래서 받아들인 십진수는 같은 글로 다시 쓰인다. `1.50`은 표준 글이다(`scale` 2). 인자, 읽은 값, 한계 항목과 거부 항목의 `bound`와 `got`, `below_min`, 진단의 `exceeded`, 판정의 `value`가 모두 이 규칙을 지난다.
 - **없음은 없다.** `?`가 붙은 멤버는 할 말이 없으면 쓰지 않는다. 쓸 때 `Option`의 `None`과 빈 `below_min`은 멤버가 없는 것이다. 읽을 때 그런 멤버를 빈 값(`[]`, `{}`, `""`)으로 쓴 줄은 그 멤버 이름의 `WrongType`이다. 모든 `?` 멤버가 그렇다: `args`, `below_min`, `values`, `detail`, `text`, `refusal`, `precondition`, `exceeded`, 판정의 `value`, 읽기의 `step`, 값의 `unit`. `read`의 `values`는 `outcome`이 `done`일 때만 있고 다른 결과에 값이 있으면 `Unencodable`이다. `safe`의 `channels`는 언제나 있다.
 - **시각과 시계.** 시각 멤버(`t`, `at`, `window`, `evidence`)가 하나라도 있는 줄에만 `clock`이 있다. 쓸 때 어긋나면(시각이 있는데 `clock`이 `None`, 또는 그 반대) `Unencodable`, 읽을 때 어긋나면 `Missing { field: "clock" }`이나 `WrongType { field: "clock" }`이다. `evidence`와 읽은 값의 `t`만 이른 쪽에 `null`을 받는다.
 - **모르는 철자.** 기록 줄의 라벨(`k`, `source`, `clock`, `outcome`, `cause`, `scope`, `flow`, `rule` 같은 닫힌 표, `hbs_record.md` 4.3절)에 이 판이 모르는 철자가 오면 그 멤버의 `WrongType { field }`다. 기록 줄에는 `Known` 자리가 없다.
 - **배제된 멤버.** 결과나 오류가 배제하는 멤버가 있는 줄은 읽을 때 그 멤버의 `WrongType`이다: `effect_refused`가 아닌 거부의 `detail`, 발행된 동작(`Issued`)의 `error`·`refusal`·`precondition`, 그 멤버를 갖지 않는 오류의 `refusal`과 `precondition`, `effect_refused`의 `detail.text`, `done`이 아닌 `read`의 `values`. 거부 항목 안에서 다른 규칙의 멤버는 위 "거부 항목"대로 `unknown_fields`다.
 - **멤버 순서.** 읽을 때는 멤버의 순서를 보지 않는다. 쓸 때의 순서는 고정이다.
-- **쓰지 않는 것.** `encode_line`이 `Unencodable`로 거절하는 것은 다시 읽으면 같은 값이 되지 않는 값이다: 시각과 시계의 어긋남, `done`이 아닌 읽기의 값, 거부된 동작의 `detail`, `Int`·`Bool`·`Text` 값, 항목이 없는 `limit_refused`와 `limit_unbound`, 빈 `detail.text`, 이름이 같은 인자나 값 둘, 단위가 제품 단위 표의 그 기호의 단위가 아닌 양(읽을 때 제품 표로 읽기 때문이다). 본문의 `encode`도 같은 뜻으로 거절한다: 이 판이 아는 철자를 `Known::Unrecognized`로 든 값, 이름이 같은 인자나 값 둘, 객체가 아닌 `identity`(3절).
+- **쓰지 않는 것.** `encode_line`이 `Unencodable`로 거절하는 것은 다시 읽으면 같은 값이 되지 않는 값이다: 시각과 시계의 어긋남, `done`이 아닌 읽기의 값, 거부된 동작의 `detail`, `Int`·`Bool`·`Text` 값, 항목이 없는 `limit_refused`와 `limit_unbound`, 빈 `detail.text`, 이름이 같은 인자나 값 둘, 단위가 받은 단위 표의 그 기호의 단위가 아닌 양(읽을 때 같은 표로 읽기 때문이다). 본문의 `encode`도 같은 뜻으로 거절한다: 이 판이 아는 철자를 `Known::Unrecognized`로 든 값, 이름이 같은 인자나 값 둘, 객체가 아닌 `identity`(3절).
 - **계약 29c의 타입(S2-C2 행 d3).** `hbs_record`가 넓힌 철자 표(`InputKind`, `ScopeKind`, `Flow`, `ReadCause`, `Mode`, `hbs_record.md` 4.3절)는 그 표로 쓰고 읽는다. 단계 경로는 `ScopeSeg`의 일곱 마디를 모두 쓰고 읽는다(`hbs_record.md` 4.1절, S2-C 결정 11절과 12절의 1). 계약 29c의 새 줄 종류와, 무엇을 담은 새 멤버(머리의 `packs`와 `units`, 제목이 없거나 `iter`가 있는 `enter`, `leave`의 `reason`, 엔진이 푼 동작, 읽기의 `args`, `late`가 없거나 맞은 `wait`, 판정의 `hold`, `through`, `notes`)는 `Unencodable`이다: 담은 것을 바이트에서 빠뜨리지 않는다. 읽을 때 그런 멤버는 모르는 멤버이고, 새 줄 종류는 `k`의 `WrongType`이다. 그 줄과 멤버, `as`가 붙은 값의 본문은 S2-N12다(`hbs_record.md` 4.2절 끝, 4.5절).
 - **같은 바이트.** `encode_line(decode_line(줄).value) == 줄`이 기준 기록과 `variants.lines`의 모든 줄에서 성립한다. 기록 줄에 모르는 멤버가 있으면 `unknown_fields`에 적는다(5절). 기록을 읽는 쪽(`hbs_run_store`)이 그것을 받지 않는다.
 - **머리 가림** `mask_header(line)`: `k`가 `header`인 줄에서 `MASKED_HEADER_FIELDS`의 네 자리(`tool.version`, `run`, `started_utc`, 모든 `inputs[].path`)의 값을 글 `"*"`로 바꾸고 다른 바이트는 그대로 둔다. 정한 자리의 값이 문자열이 아니어도 바꾼다. 다른 줄은 그대로 돌려준다. JSON 객체가 아닌 줄은 `NotObject`다. 같은 키가 둘인 줄은 `DuplicateKey`다: 어긋남 없이 읽을 수 없는 줄은 가리지도 그대로 돌려주지도 않는다(그대로 돌려주면 가릴 머리 멤버가 가려지지 않은 채 남을 수 있다). 그 밖의 무엇도 가리지 않는다(TS-15, 계획 5장 규칙 7).
+
+### 8.1 기록의 단위 표 (계약 29c의 저장 부분, 계획 2절의 18)
+
+- **규칙.** 기록은 그 기록 자기 머리로 지은 단위 표로 쓰고 읽는다. 살아 있는 레지스트리로 읽지 않는다: 팩이 바뀌거나 떠난 뒤에도 기록은 읽힌다(설계 7장: 결과는 기록의 투영이다). 표를 짓는 것은 `unit_table(header)` 하나다.
+- **`unit_table(header)`**(진짜). 제품 단위 표에 머리의 `units`(`hbs_record.md` 4.2절)를 `UnitTable::with_units`로 한 번에 더한 표와 그 호출이 준 문제들이다. `with_units`에 주는 목록은 머리가 처음 든 차례의 팩마다 하나이고, 팩마다 그 선언을 머리의 차례대로 담는다. 문제가 된 선언은 표에 없다(`hbs_schema.md`: 두 번 선언된 기호는 어느 쪽에도 들지 않는다). `units`가 없는 머리(1단계의 모든 기록)는 제품 표와 빈 문제 목록이다. 머리의 줄에는 양이 없으므로 머리 줄은 어느 표로도 같게 읽힌다.
+- **줄 함수.** `encode_line(event, units)`와 `decode_line(line, units)`는 호출자가 그 기록의 머리로 지은 표를 받는다. 1단계 기록에는 제품 표이고, 1단계의 모든 입력에서 두 함수의 답은 넓힘 전과 같다(W-1). `hbs_run_store`의 `read_run`과 `read_attachment`는 표를 받지 않고 스스로 짓는다(`hbs_run_store.md` 6절, 14절). 그래서 저장소의 호출자는 표를 고르지 않는다.
+- **표에 없는 기호.** 계획(계약 29, "The unit table of a record")은 머리가 선언하지 않은 기호를 줄 오류도 짐작도 아닌 "그 글을 지닌 값"(이 버전이 모르는 값)으로 읽으라 한다. 그 값의 타입(`Value`의 갈래나 기록의 값 타입)이 아직 어느 계약에도 없다(16절의 27). 그래서 이 판은 1단계의 답 `WrongType { field: "unit" }`을 지킨다(1단계 시험이 박아 두었다, W-2의 (a)). 묶음 A와 B의 본문에서 모르는 기호는 그대로 `ValueFault::UnitUnknown`이다(4절).
+- 머리의 `units`를 쓰고 읽는 본문은 S2-N12다(`hbs_record.md` 4.2절 끝). 그 전까지 `units`가 있는 머리는 쓰이지 않고(`Unencodable`), 읽을 때 모르는 멤버다. 그래서 이 판의 기록에서 `unit_table`이 짓는 표는 언제나 제품 표다.
 
 ## 9. 기준 대화록 (주인: 계약 18)
 
@@ -237,8 +291,10 @@ pub mod record {
 4. 묶음 A의 다섯 멤버에 온 모르는 철자는 `Known::Unrecognized`로 지닌다. 기록 줄의 모르는 철자는 `WrongType`이다. 모르는 멤버는 이름으로 알리고 삼키지 않는다.
 5. 양은 부동소수를 거치지 않는다.
 6. 오류 객체(`code`, `message`, `data`)는 여기서만 쓰고 읽는다.
-7. 전송 필드 이름은 이 크레이트 밖의 Rust 글자에 없다(gate의 `wire-fields.txt`, `wire-keys.txt` 훑기).
-8. 닫힌 철자 표(`Method`, `OpenMode`, `Outcome`, `ErrorKind`)의 `parse`는 `as_str`이 주는 철자만, 같은 대소문자로 안다.
+7. 전송 필드 이름은 이 크레이트 밖의 Rust 글자에 없다(gate의 `wire-fields.txt`, `wire-keys.txt` 훑기). 계약 29b가 `through_ns`와 `mark_seq`를 `wire-fields.txt`에 더했다.
+8. 닫힌 철자 표(`Method`, `OpenMode`, `Outcome`, `ErrorKind`, 계약 29b의 `LogLevel`, `ValueKind`)의 `parse`는 `as_str`이 주는 철자만, 같은 대소문자로 안다.
+9. 계약 29b: `Method::direction`, `kind`, `class`는 17.1절의 표 그대로다. 묶음 B의 본문과 `data`, `ratings`의 변환은 이 단계에서 아무것도 읽거나 쓰지 않고 `NotInThisStage`다.
+10. 계약 29c의 저장 부분: 기록은 그 머리로 지은 단위 표로 쓰고 읽는다(8.1절). 같은 표로 쓴 줄은 같은 표로 같은 사건으로 읽힌다.
 
 ## 11. 호출자가 가정하면 안 되는 것
 
@@ -250,19 +306,22 @@ pub mod record {
 - 모르는 멤버가 든 줄을 다시 쓰면 같은 바이트다.
 - 값의 `t`와 `clock`이 판정에 쓰인다. 적기만 한다(설계 7장).
 - 1단계의 시뮬레이션 세션 밖의 값(다른 `driver`, `address`, 끝점)에 뜻이 있다. 묶음 A는 그것을 옮길 뿐이다.
+- 묶음 B에 대해 가정하면 안 되는 것은 17.4절이다. 기록의 단위 표가 살아 있는 레지스트리의 것이다: 기록 자기 머리의 것이다(8.1절).
 
 ## 12. 이 단계에 없는 것과 넓히는 계약
 
 | 없는 것 | 어디서 오나 |
 |---|---|
-| `device.subscribe`, `device.mark`, `device.credit`, `device.event`, `through_ns` | 묶음 B(계약 29) |
+| 묶음 B의 본문(`device.subscribe`, `device.mark`, `device.credit`, `device.event`, `log`)을 쓰고 읽는 것, `data`와 `ratings`의 변환 | 메서드와 타입은 계약 29b가 더했다(17절). 본문은 S2-N12 |
+| 값의 `as`를 쓰고 읽는 것(기록 줄, `values`, `args`, `data`), `Bool` 인자의 전송 철자 | 철자는 계약 29가 정했다(4.1절, ADR 0028 D). 본문은 S2-N12 |
+| 기록 줄의 계약 29c 줄과 멤버, 머리의 `units` | S2-N12(`hbs_record.md` 4.2절) |
+| 머리가 선언하지 않은 단위 기호를 "그 글을 지닌 값"으로 읽는 것 | 값의 타입이 없다(8.1절, 16절의 27). 주도 세션에 요청했다 |
 | `driver.discover`, 제어와 디버그 | 묶음 C(계약 33) |
 | `command.run`, `host.*` | 묶음 D |
-| `device.cancel`, `device.kick`, `device.health`, `log` | 설계가 묶음을 정하지 않았다(OD-17: cancel, kick, health는 C, `log`는 B를 권함). 그 묶음의 계약이 정한다 |
-| `settings`, `target`, `identity`, `ratings`의 내용, `unit`·`groups`·`sent`·`mode: safe_only`를 만드는 쪽 | 계약 23, 24, 32 |
+| `device.cancel`, `device.kick`, `device.health` | 묶음 C(계약 33, OD-17) |
+| `settings`, `target`, `identity`의 내용, `unit`·`sent`·`mode: safe_only`를 만드는 쪽 | 계약 23, 31, 32. `ratings`의 내용은 17.3절, 시뮬레이션의 `groups`와 `ratings`는 계약 24(`hbs_sim.md`) |
 | 제어 프로토콜, 지식 스냅샷의 모양, 적합성 벡터 | 계약 34와 그 묶음의 계약 |
-| 팩이 더하는 단위의 기록 줄 읽기 | 계약 24, 26 |
-| `Int`, `Bool`, `Text` 값의 기록 철자, `Bool` 인자의 전송 철자 | 그 값 타입을 쓰는 타입을 들이는 계약(계약 24) |
+| 경로 값, 역할 값, 단위 기호 값의 철자 | 정해지지 않았다(4.1절) |
 
 ## 13. 구현 꾸러미가 닫은 것
 
@@ -285,7 +344,9 @@ pub mod record {
 
 ## 14. 동결 (ACC-1.8, OD-41)
 
-1단계의 마지막 병합 뒤 주도 세션이 계약 18과 기록 핵심을 "동결"로 둔다. 동결이 덮는 것: 메서드 집합, 멤버 이름과 순서, 오류 객체, 기록 줄 종류와 그 멤버. 불투명한 멤버(`settings`, `target`, `identity`, `ratings`)는 JSON 타입만 고정되고 내용은 뒤의 계약이 정한다. 그 뒤로 메시지나 기록 줄의 변경은 계약 변경 꾸러미를 거치고 기준 파일의 판 줄을 올린다(`architecture/interfaces.md` 5절). 멤버나 열거 값 하나를 더하는 것도 계약 변경이다.
+1단계의 마지막 병합 뒤 주도 세션이 계약 18과 기록 핵심을 "동결"로 둔다. 동결이 덮는 것: 메서드 집합, 멤버 이름과 순서, 오류 객체, 기록 줄 종류와 그 멤버. 불투명한 멤버(`settings`, `target`, `identity`, `ratings`)는 JSON 타입만 고정되고 내용은 뒤의 계약이 정한다. 그 뒤로 메시지나 기록 줄의 변경은 계약 변경 꾸러미를 거친다(`architecture/interfaces.md` 5절). 멤버나 열거 값 하나를 더하는 것도 계약 변경이다.
+
+2단계의 규칙(OD-9, ADR 0028 E): 동결한 묶음의 메시지와 줄은 바뀌지 않는다. 뒤의 묶음은 메서드, 줄, 선택 멤버를 더하고, `PROTOCOL`, `RECORD_VERSION`, 판 줄은 오르지 않는다. 줄 함수의 단위 표 인자(그 기록 자기 머리로 짓는다)는 Rust 표면이고 바이트가 아니다. 계약 29b가 묶음 A에 더한 것(선택 멤버 `as`, `ArgValue::value`의 `RawJson`)은 1단계 줄의 바이트를 바꾸지 않는다(17.7절). 묶음 B는 S2-N16b 뒤에 동결한다(계획 4절 계약 29).
 
 ## 15. 만든 방법
 
@@ -328,3 +389,107 @@ S1-12와 이웃 계약(19, 21, 44)이 이 문서만 읽고 구현하므로 계�
 | 21 | 기록 줄의 모르는 철자는 `WrongType`이다. `Known::Unrecognized`는 묶음 A의 다섯 멤버뿐이다(5절, 8절, `hbs_record.md` 4.3절) | `hbs_record.md` 4.3절은 기록 줄도 원문을 지닌다고 적었다. 검토의 계약 문제 5 |
 | 22 | 두 가림 함수: 정한 자리의 값이 문자열이 아니어도 바꾸고, 같은 키가 둘인 줄은 `DuplicateKey`, 요청 규칙과 응답 규칙은 따로 적용한다(8절, 9.3절) | 8절과 9.3절의 답은 둘뿐이었다(그대로, `NotObject`). 검토 F1, 결정 13절, S1-12 보고의 설계 결정 12 |
 | 23 | 기록 줄의 십진수는 표준 글만 읽는다. 다른 철자는 `WrongType { field: "value" }`다(8절). 장비 쪽은 양과 정수를 `Decimal::parse`의 문법으로 읽고, 기록은 그 값의 표준 글을 가진다(4절) | 8절은 "십진수의 표준 글"을 쓸 때만 말했다. 검토의 계약 문제 6(결정 12절), S1-12b 보고의 설계 결정 1, 2, 결정 14절의 2 |
+| 24 | 값의 `as`는 철자 표 `ValueKind`(`text int bool bytes address`)이고, 본문 구조체에서는 `kind: Option<Known<ValueKind>>`(필드 이름 `kind`: `as`는 Rust의 예약어다), `unit` 뒤에 쓴다. 본문에서 모르는 철자는 `Known::Unrecognized`로 지닌다(4.1절) | 계획 2절의 9와 OD-6: "member `as` beside `value`", 세 자리. 부록 C 3.2.2의 `DataValue`에는 `as`가 없었다(OD-6의 통일 전에 쓰였다). 모르는 철자의 자리는 3.2.3절의 "unknown spellings kept in `Known`"을 따랐다. S2-C2 행 e2 |
+| 25 | `ArgValue::value`는 `RawJson`이다. 이 판은 그 안에 JSON 문자열만 쓰고 읽는다(4.1절) | ADR 0028 D: 참거짓 인자는 JSON `true`/`false`에 `as`. `String`으로는 담을 수 없다. 묶음 A 구조체의 모양 바뀜이라 이 행이 하류를 맞췄다(17.7절). S2-C2 행 e2 |
+| 26 | `ratings`의 내용은 한계 종류를 키로 하는 객체이고, 종류마다 {`min`?, `max`}(양)다. 호스트 쪽 `ratings_from_wire`와 시뮬레이터 쪽 `ratings_to_wire`가 그것을 `Rating`으로 바꾼다(17.3절) | 부록 B OD-D-10 (a): "one rating per limit kind and endpoint `{ kind, min?, max }`". 계획 계약 29: `OpenedRole::ratings`는 "typed by unit 29b from the open reply". 키 객체를 고른 것은 1단계 세션의 `"ratings":{}`가 "알린 정격 없음"으로 그대로 읽히고, 종류마다 하나가 같은 키 거절(5절)로 서기 때문이다. 함수 이름과 시그니처는 이 행이 정했다. S2-C2 행 e2 |
+| 27 | 머리가 선언하지 않은 단위 기호는 이 판에서 `WrongType { field: "unit" }`다(8.1절) | 계획 계약 29: "decodes to a value that keeps its text, never a line error". 그 값의 타입이 `hbs_schema::Value`에도 `hbs_record`에도 없고, 두 크레이트는 이 행의 범위 밖이다. 1단계 시험(`tests/lines/`)이 그 답을 박아 두었다(W-2의 (a)). 주도 세션에 요청했다 |
+| 28 | 단위 기호의 값(`ValueType::Unit`)에는 전송 철자가 없다(4.1절) | 행 d2가 그 값을 `Unit` 자체로 정했으나 `Value`의 갈래가 없다(`hbs_catalog.md`). 갈래가 생기면 철자를 정한다 |
+| 29 | 묶음 B의 `data`에서 `as`가 빠진 값을 받을지는 정하지 않았다(4.1절) | ADR 0028 D는 쓰는 규칙만 적었다. 묶음 A는 동결 규칙으로 `as` 없는 값을 계속 받는다. S2-N12의 본문 전에 주도 세션이 정한다 |
+| 30 | `unit_table`은 `with_units`의 문제를 함께 돌려준다. 팩의 차례는 머리가 처음 든 차례, 선언의 차례는 머리의 차례다. 저장소는 처음 쓴 머리의 표로 그 뒤의 줄을 쓰고, `read_run`은 처음 읽은 머리의 표로 그 뒤의 줄을 읽는다. 머리 줄과 그 앞의 줄은 제품 표다(8.1절, `hbs_run_store.md` 5절, 6절) | 계획: "`hbs_wire::record` gains a function from a header to its `UnitTable`", "`read_run` and `read_attachment` take no table and build it themselves". 둘째 머리는 fold의 `Misplaced`이고 표를 바꾸지 않는다 |
+| 31 | `Method::ALL`은 묶음 A의 여덟 뒤에 묶음 B의 다섯이다. `MessageClass`는 `Urgent`, `Flow`, `Normal`, `Lossy`이고 `Lossy`는 받는 쪽의 분류다. `Direction`과 `MessageKind`는 부록의 이름 그대로다 | 부록 C 3.2.2. `hbs_rpc`에도 `MessageKind`가 있다. 이름이 같지만 다른 크레이트의 다른 타입이고, 한 파일이 둘을 쓸 때는 경로로 가른다 |
+| 32 | 묶음 B 본문의 골격은 `encode`와 `decode` 모두 `NotInThisStage`이고 아무것도 읽지 않는다. 그 구조체는 `device` 모듈에 있고 `device::Event`는 `hbs_record::Event`와 다른 타입이다 | 부록 C 3.2.2: "encode, decode: S", "WireError::NotInThisStage and ValueFault::NotInThisStage return for the stage" |
+| 33 | 시뮬레이터 호스트는 S2-N15 전까지 묶음 B의 메서드를 묶음 A 밖의 메서드처럼 `unsupported`로 답한다(`params`를 보기 전에) | 1단계 `sim_faults`의 대화록이 `device.subscribe`(`params` `{}`) → `unsupported`를 바이트로 고정했다(W-5: 그 기준은 S2-N15가 바꾼다). `Method::parse`가 그 이름을 알게 되어 행 e2가 `hbs_simhost`의 갈래를 맞췄다(17.7절) |
+
+## 17. 계약 29b와 29c 저장 부분의 넓힘 (S2-C2 행 e2)
+
+계약 29의 단위 29b(`hbs_wire`의 묶음 B 본문)와 단위 29c의 저장 부분(기록의 단위 표, `hbs_run_store`의 첨부)이다. 줄의 뜻(B1~B17, V1~V6)은 묶음 B가 동결될 때(S2-N16b 뒤) 함께 동결된다. 엔진의 판정(E, L, W, T, X, S, H)은 `hbs_engine.md`, 시뮬레이터 호스트의 서비스는 `hbs_sim.md` 17~27절(계약 29의 단위 29d, 29e)이 적는다.
+
+### 17.1 묶음 B의 메시지
+
+| 메서드 | 방향, 종류 | `params` (구조체) | `result` (구조체) | 칸 |
+|---|---|---|---|---|
+| `device.subscribe` | 호스트 → 어댑터, 요청 | `device`, `endpoint`, `stream`, `channel`?, `credit` (`Subscribe`) | `subscription` (`Subscribed`) | `Normal` |
+| `device.mark` | 호스트 → 어댑터, 요청 | `subscription` (`Mark`) | `mark_seq`, `t` [ns \| `null`, ns], `clock` (`Marked`) | `Normal` |
+| `device.credit` | 호스트 → 어댑터, 알림 | `subscription`, `credit` (`Credit`) | 없음 | `Flow`(보낼 때). 시뮬레이터는 `Normal`로 받는다: 버리면 스트림이 영영 멈춘다(`hbs_sim.md`) |
+| `device.event` | 어댑터 → 호스트, 알림 | `subscription`, `seq`, `items` [{`t` [ns \| `null`, ns], `clock`, `origin`, `data` {필드: {`value`, `unit`?, `as`?}}}], `through_ns`?, `clock`? (`Event`, `EventItem`, `DataValue`, `Through`) | 없음 | `Normal`(credit 안에서, B8) |
+| `log` | 어댑터 → 호스트, 알림 | `level`, `text` (`Log`) | 없음 | `Lossy`(설계 4장 "손실 허용") |
+
+- 멤버의 순서는 표에 적은 순서다. `credit`, `seq`, `mark_seq`, `through_ns`는 JSON의 음 아닌 정수다(`u64`). 메시지의 `clock`은 `through_ns`가 있을 때 꼭 있고 없을 때 없다(`Through`가 둘을 함께 든다). `items`는 언제나 있고 `[]`일 수 있다. 항목은 `EVENT_ITEMS_MAX` = 32개까지이고, 넘는 메시지는 읽을 때 `WrongType { field: "items" }`다. 그 상한은 한 줄을 `hbs_rpc`의 줄 한도(256 KiB)보다 한참 아래에 둔다. `data`는 이름을 보내는 쪽이 정하는 객체이고(`values`처럼), 같은 이름 둘은 `DuplicateKey`다.
+- `data`의 값은 묶음 A `values`의 철자에서 `origin`, `t`, `clock`을 뺀 것이다(그 셋은 항목마다 있다): `value`는 JSON 그대로, `unit`은 양에만, `as`는 4.1절. 선언된 필드 타입에 대 보는 것은 `data_from_wire` 하나이고 규칙은 `value_from_wire`와 같다. 시뮬레이터는 `data_to_wire`로 짓는다.
+- `log.level`은 `Known<LogLevel>`이고 철자는 `error warn info debug`다(OD-P-9). `text`는 자유 글이고 아무도 뜻을 읽지 않는다.
+- 설계 4장의 스케치와 다른 셋(OD-P-2): `device.mark` 결과의 `clock`, `through_ns`와 함께 오는 메시지의 `clock`, 항목마다의 `origin`. 시각에는 시계 이름이 붙고(정직성 규칙 4), 항목은 출처를 말할 자리가 있어야 한다(규칙 5, "어댑터는 낮출 수만 있다").
+- 오류는 묶음 A의 오류 객체다. `device.subscribe`에서 타입에 그 스트림이 없으면 `unsupported`, 그 밖의 맞지 않는 장치·끝점·채널과 이미 있는 구독(B4)은 `rejected`다. `device.mark`의 모르는 구독은 `rejected`다. 알림(`device.credit`)에는 답이 없다: 어댑터가 센다.
+- `device.cancel`, `device.kick`, `device.health`는 묶음 C다(OD-17).
+- 이 판의 본문 함수는 이 단계의 골격이다(17.6절). 기준 대화록(`fixtures/s2/transcripts/*.transcript`, 첫 줄 `hbs-transcript 1 bundle B`)과 변형 줄(`fixtures/s2/transcripts/variants.lines`, 첫 줄 `hbs-lines 1 bundle B`)은 계약 29의 기준 행(S2-C3 행 j2)이 손으로 쓴다. 대화록의 형식은 9.1절 그대로이고, `> ` 줄은 알림일 수 있고 `< ` 줄이 없을 수 있으며 `< ` 줄도 알림일 수 있다(`hbs_testkit.md`). B8이 호스트의 k번째 줄을 그 앞에 받은 줄의 함수로 만들어 한 세션의 끼어듦이 하나로 정해진다.
+
+### 17.2 묶음 B의 뜻 (부록 C 2.1~2.4절)
+
+"실행 시계"는 `RunTarget::clock()`(`hbs_engine.md` 2절)이고 2단계에서는 언제나 `virtual`이다.
+
+**구독.**
+- B1. 스트림은 한 끝점 채널의 사건 읽기 하나다. `device.subscribe`는 그것을 `device`, `endpoint`, `stream`(읽기의 이름), `channel`로 부른다. 요청에는 거르개도 읽기 인자도 없다: 대조는 엔진이 한다(설계 3장).
+- B2. 답은 어댑터가 고른 구독 id(글)를 준다. 그 뒤의 `device.event`, `device.mark`, `device.credit`은 모두 그것을 부른다. 한 연결에서 구독 id는 다시 쓰이지 않는다.
+- B3. 엔진은 관찰자, `watch`, 시작한 잡기가 스트림을 처음 필요로 할 때 그 관찰자를 무장하기 전에 구독하고, 실행 끝까지 둔다. 구독을 끝내는 메시지는 없다: `device.close`가 그 장치의 구독을 모두 끝낸다(OD-P-3).
+- B4. (장치, 끝점, 스트림, 채널)마다 구독은 하나다. 같은 스트림의 둘째 `device.subscribe`는 오류 `rejected`다.
+- B5. 쌍둥이는 아무도 구독하지 않은 스트림을 쌓아 두지 않는다: 구독 전에 난 항목은 뒤에 오지 않는다.
+
+**credit.**
+- B6. credit은 항목이 아니라 `device.event` 메시지를 센다(OD-P-5). `device.event` 하나는 항목이 있든 없든 그 구독의 credit 하나를 쓴다. credit이 없는 어댑터는 그 구독으로 아무것도 보내지 않고 가진 것을 둔다(제 쪽에서 한도를 두고, 버린 것은 `seq`의 빈틈으로 보인다, B12).
+- B7. `device.subscribe`가 처음 credit을 싣고 `device.credit`(알림)이 더한다. credit은 만료되지도 거둬지지도 않는다.
+- B8. 호스트의 규칙(전송 모양이 아니라 호스트 상수, 계약 29f): 구독마다 처음 credit `STREAM_CREDIT` = 1. 호스트가 메시지 하나를 엔진에 넘기고 엔진의 기록 줄이 덧붙여진 뒤에 그 구독에 `device.credit {credit: 1}`을 보낸다. 연결마다 구독은 `STREAM_BUDGET` = 8개까지이고 하나 더는 보내기 전에 거절한다. 이유: 장치 연결에서 `Normal` 메시지가 꽉 찬 받는 큐(16칸)를 만나면 연결이 끝나므로(`hbs_rpc.md` "받는 쪽 분류"), 한 연결에 나가 있는 credit의 합은 큐의 칸에서 답과 고장이 쓸 칸을 뺀 것보다 작아야 한다. 그래서 "원격 측정이 safe를 싣는 연결을 넘치게 하지 못한다"(설계 4장)가 선다.
+- B9. credit이 없는 구독이나 모르는 구독의 `device.event`는 프로토콜 위반이다: 호스트는 그 포트를 더 쓰지 않는다(`Input::PortLost`, 자세한 것 `credit_exceeded`나 `subscription_unknown`). 그 메시지의 어느 것도 증거가 아니다.
+
+**순번과 장벽.**
+- B10. `seq`는 한 구독의 `device.event` 메시지를 1부터 빈틈없이 센다.
+- B11. `device.mark {subscription}`은 설계 4장의 장벽이다. 어댑터는 먼저 그 스트림에 쌓인 것을 credit 안에서 `device.event`로 모두 보내고, 그다음 `{mark_seq, t, clock}`으로 답한다. `mark_seq`는 그 구독으로 보낸 마지막 메시지의 `seq`다(보낸 것이 없으면 0). 보내기를 마치려고 credit을 기다리는 동안은 답하지 않는다. 호스트는 장벽이 걸려 있는 동안 credit을 계속 준다.
+- B12. 엔진은 이어짐을 본다: `seq`가 앞의 것 더하기 1이 아닌 메시지는 빈틈이다. 빈틈은 실행의 오류가 아니다. 그 스트림에 무장한 관찰자의 덮음을 마지막 좋은 메시지부터 빈틈의 메시지까지 불완전하게 만든다(`hbs_engine.md`).
+- B13. 장벽의 `mark_seq` 이하의 `seq`를 가진 메시지의 항목은 "창 이전"이다: 기록되고, 그 장벽이 무장한 관찰자의 증거가 결코 아니다. "창 이전"은 항목과 관찰자 사이의 관계이지 항목의 성질이 아니다. 그래서 기록은 항목이 아니라 장벽을 적는다(`mark` 줄).
+- B14. 표시 답의 `t`는 어댑터 자신의 알림이고 `clock`을 단다(OD-P-2). 엔진은 그 교환의 자기 구간(`Input::Marked::at`)을 쓰고 알린 것을 쓰지 않는다(설계 7장).
+
+**워터마크.**
+- B15. `device.event`의 `through_ns`는 "어댑터가 그 시각까지 이 스트림의 모든 것을 보았고 아무것도 쥐고 있지 않다"는 뜻이다. 그 메시지는 `through_ns`가 어느 시계의 것인지 `clock`으로 말한다. `items`가 비어도 `through_ns`를 실을 수 있다.
+- B16. 엔진은 구독마다 실행 시계의 워터마크 하나를 둔다: (a) `clock`이 실행 시계인 `through_ns`, (b) 그 구독의 답한 장벽마다의 엔진 시계 끝, (c) 시뮬레이션 실행에서 그 구독을 실은 연결의 `sim.advance` 답 `delivered_through_ns`(V3) 가운데 가장 큰 것이다. 다른 시계의 `through_ns`는 기록되고 쓰이지 않는다. 벤치 어댑터의 단조 시각을 엔진 시계로 옮기는 것은 계약 32다. (a)와 엔진의 증거 구간 규칙(E3)은 시뮬레이션 실행에서만 선다(계획 3.4절, `hbs_engine.md` 8절의 이름 붙은 예외).
+- B17. 같은 시계에서 이미 받은 것보다 낮은 `through_ns`는 아무것도 바꾸지 않고 받은 대로 기록된다. 고치거나 다시 늘어세우지 않는다.
+
+### 17.3 `ratings`의 내용 (부록 B OD-D-10)
+
+- `device.open` 결과의 끝점 멤버 `ratings`는 한계 종류를 키로 하는 객체다. 값은 {`min`?, `max`}이고 둘 다 양({`value`, `unit`}, 4절)이다: `{"voltage":{"min":{"value":"0","unit":"V"},"max":{"value":"30","unit":"V"}}}`. `min`이 없으면 선언된 하한이 없다는 것이고 0이 아니다(`hbs_schema::Rating`). 종류 하나에 정격 하나이고, 같은 키 둘은 `DuplicateKey`다(5절). `{}`는 "알린 정격 없음"이다: 1단계의 세션이 그렇게 쓰고 읽힌다.
+- `ratings_from_wire(raw, units)`(호스트 쪽)은 그 객체를 받은 차례의 `Vec<Rating>`으로 읽는다. 키는 이름(`Name`)이어야 하고, 양은 `units`의 기호로 읽는다(표에 없는 기호는 `WrongType { field: "unit" }`). `min`과 `max`가 `kind`의 차원인지는 보지 않는다(`Rating`의 문서). 그 결과가 `OpenedRole::ratings`다(계약 29d). `ratings_to_wire(ratings)`(시뮬레이터 쪽)는 같은 꼴을 짓는다. 같은 종류 둘은 `Unencodable`이다.
+- `ratings`의 JSON 타입은 1단계처럼 묶음 A의 본문이 보지 않는다(3절). 모양을 보는 것은 두 함수다. 둘 다 이 단계의 골격이다.
+- `groups`는 문자열 목록 그대로이고 `OpenedRole::groups`(계약 29d)로 옮겨진다. 시뮬레이션 열기의 `groups`와 `ratings`는 쌍둥이가 선언한 것이다(`hbs_sim.md`, 계약 24).
+
+### 17.4 받은 뒤, 호출자가 가정하면 안 되는 것 (부록 C 3.2.3)
+
+- 5절이 새 본문에도 모두 선다: 어느 깊이의 같은 키, 없는 멤버, 멤버 이름을 단 틀린 타입, 경로로 적는 모르는 멤버(`items.0.extra`, `items.0.data.text.quality`), `clock`, `origin`, `level`, `as`의 모르는 철자는 `Known`에.
+- 호스트가 그것을 무엇으로 삼는지는 계약 29f(`hbs_cli.md` 11절)다: 모르는 멤버, 모르는 `origin`이나 항목 `clock`, 선언된 필드에 맞지 않는 값이 든 `device.event`는 그 항목이 "알아듣지 못함"인 메시지로 엔진에 간다. 그 항목은 원문으로 기록되고(`hbs_record.md`의 `event` 줄의 `raw`), 증거가 아니며, 그 스트림에 무장한 관찰자의 그 메시지 덮음을 불완전하게 만든다.
+- 호출자가 가정하면 안 되는 것: 구독이 그 전에 일어난 것을 전한다. `mark_seq`가 시간에 대해 무엇을 말한다. `through_ns`가 엔진 시계의 것이다. 한 메시지 안의 항목이 시뮬레이션 실행 밖에서 한 순간을 나눈다. `log` 줄이 모두 온다. credit이 항목을 묶는다(메시지를 묶는다). 받은 `ratings`가 실제 장비의 정격이다(시뮬레이션의 정격은 쌍둥이의 선언이다).
+
+### 17.5 표면이 바뀐 것 (W-3)
+
+- `Method`: 갈래 다섯(`#[non_exhaustive]`가 아니다), `ALL`이 13. `MessageClass`: `Flow`, `Lossy`(`#[non_exhaustive]`). `WireError`, `ValueFault`: `NotInThisStage`(`#[non_exhaustive]`가 아니다). `ArgValue`: `value`가 `RawJson`, `kind`. `ValueOut`: `kind`. `record::encode_line`, `decode_line`: 단위 표 인자.
+- 1단계 줄의 바이트는 하나도 바뀌지 않는다: 새 멤버(`as`)는 선택 멤버이고 1단계의 값에는 없다. 1단계의 모든 입력에서 함수의 답은 넓힘 전과 같다(W-1). 다만 받은 인자의 `value`는 이제 받은 JSON 글 그대로 지닌다(이스케이프도 그대로). 그래서 그 인자를 다시 쓰면 받은 바이트다.
+
+### 17.6 진짜와 골격
+
+| 표면 | 이 단계 |
+|---|---|
+| `Method`의 다섯 갈래, `as_str`, `parse`, `class`, `direction`, `kind`, `ALL` | 진짜. 시험: `tests/bundle_b/`가 손으로 쓴 표와 견준다 |
+| `LogLevel`, `ValueKind`의 `as_str`, `parse`, `ALL`. `EVENT_ITEMS_MAX` | 진짜. `tests/bundle_b/` |
+| 묶음 B 본문 일곱의 `Body::encode`, `decode` | 골격: `WireError::NotInThisStage`. `tests/bundle_b/`가 손으로 쓴 본문(17.1절의 표)으로 본다 |
+| `data_from_wire`, `data_to_wire`, `ratings_from_wire`, `ratings_to_wire` | 골격: `ValueFault::NotInThisStage`, `WireError::NotInThisStage` |
+| 묶음 A 본문의 `as`(`kind`) | 이 판: `Some`은 쓰지 않고(`Unencodable`), 받은 `as`는 모르는 멤버(4.1절). `tests/bundle_b/` |
+| `record::unit_table` | 진짜(8.1절). `tests/bundle_b/`: 단위 없는 머리는 제품 표, 단위 선언은 팩마다 머리 차례로 `with_units`에 간다 |
+| `record::encode_line`, `decode_line`의 단위 표 인자 | 진짜: 받은 표로 쓰고 읽는다. 1단계의 모든 시험이 제품 표로 돈다 |
+
+### 17.7 하류에서 맞춘 곳
+
+행 e2가 표면을 바꾸며 컴파일과 1단계의 답을 지키려고 고친 곳이다. 동작은 바뀌지 않았다.
+
+- `hbs_run_store`(이 행의 범위): `read_run`과 `RunStore::append`가 기록 자기 머리의 표로 읽고 쓴다(`hbs_run_store.md` 5절, 6절). 시험의 `decode_line`, `encode_line` 호출에 제품 표.
+- `hbs_cli`: 시험의 `decode_line` 호출 다섯(`tests/results/mod.rs`, `tests/scenarios/peer.rs` 셋, `tests/scenarios/real.rs`)에 제품 표(S2-C 결정 8절). src의 `WireError`와 `StoreError`의 `match` 셋(`text.rs`의 기록 줄과 저장 오류, `why.rs`)에 `NotInThisStage`의 갈래와 그 글(그 행은 계약 50의 `hbs_cli.md` 8절이 쓴다, S2-C3 행 i3). `link.rs`의 시험 모듈의 `Method` `match`에 묶음 B의 갈래.
+- `hbs_simhost`: `session.rs`가 묶음 B의 메서드를 `params`를 보기 전에 `unsupported`로 답한다(16절의 33). `text.rs`의 `ValueFault`, `WireError` `match`에 `NotInThisStage`. 시험 `tests/support/mod.rs`의 `ArgValue` 리터럴. 시험 `tests/premises/mod.rs`의 셋: `sim_faults`가 오류로 답하는 요청의 표에서 묶음 A 밖의 메서드 `device.subscribe`가 `None`이 아니라 `Some(DeviceSubscribe)`이고, 묶음 B의 메서드도 `unsupported`로 답한다고 기대하며, 묶음 A 밖의 메서드를 `Method::ALL`의 앞 여덟로 가른다. 기대하는 답(`unsupported`)은 그대로다.
+- `hbs_wire`의 1단계 시험: `tests/pin/`의 둘(`Method::ALL`의 앞 여덟이 묶음 A, 묶음 B의 이름은 이제 메서드다, 묶음 A의 칸), `tests/transcripts/`의 한 줄(`device.subscribe`가 묶음 A의 표에 없다), 리터럴의 새 필드와 `RawJson`, 줄 함수의 제품 표.
+
+### 17.8 S2-N12가 닫는 것
+
+부록 C 3.2.4절과 3.3.6절의 wire 부분: 모든 묶음 B 대화록과 `variants.lines`의 `params`와 `result`가 구조체로 읽히고 같은 바이트로 쓰인다(모르는 멤버가 든 줄은 빼고 목록으로). 값 타입마다 `data_from_wire(data_to_wire(v)) == v`. 1단계의 고정 시험이 다섯 메서드의 철자와 묶음 B의 판 줄을 얻는다. `mask_transcript_line`은 묶음 B의 모든 줄에서 그대로다. `as`를 세 자리에서 쓰고 읽는다(4.1절). 기록 부분 B의 줄과 멤버, 머리의 `units`. 머리가 선언한 단위로 쓴 기록이 레지스트리 없이 읽힌다(그 시험은 `hbs_schema`의 `with_units` 본문 위에서만 설 수 있다: 이 행의 가지에는 그 본문이 없어 단위 표 인자를 제품 표 밖의 표로 시험하지 못했다). 이 크레이트의 `NotInThisStage`가 없어진다.

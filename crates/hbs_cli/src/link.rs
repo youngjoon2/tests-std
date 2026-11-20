@@ -735,6 +735,12 @@ mod tests {
                 ),
                 Method::DeviceClose | Method::Shutdown => assert_eq!(closed(reply), Closing::Done),
                 Method::SimAdvance => panic!("the replay session has no sim.advance"),
+                // Bundle B (contract 29b): a stage-1 session holds none of its methods.
+                Method::DeviceSubscribe
+                | Method::DeviceMark
+                | Method::DeviceCredit
+                | Method::DeviceEvent
+                | Method::Log => panic!("a bundle-A session has no bundle-B method"),
             }
         }
         assert!(calls.next().is_none(), "every invoke reply was seen");

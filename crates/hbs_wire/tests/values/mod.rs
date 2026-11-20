@@ -6,7 +6,7 @@
 //! come with it, also an origin or a clock this version does not know and a time without its
 //! earlier bound, as the reference replies hold them.
 
-use crate::support::{File, lines, raw, transcript, variants};
+use crate::support::{File, json_string, lines, raw, transcript, variants};
 use hbs_record::fixtures::TEXT_RAW_RESULTS;
 use hbs_schema::fixtures::{amps, decimal, name, unit, volts};
 use hbs_schema::{
@@ -20,10 +20,12 @@ use hbs_wire::{Known, RawJson, WireError};
 use serde_json::value::RawValue;
 use std::collections::BTreeMap;
 
+/// An argument whose value is the JSON string of `value`.
 fn arg(value: &str, unit: Option<&str>) -> ArgValue {
     ArgValue {
-        value: value.to_owned(),
+        value: json_string(value),
         unit: unit.map(str::to_owned),
+        kind: None,
     }
 }
 
@@ -47,6 +49,7 @@ fn returned_with(
     ValueOut {
         value: RawJson::new(raw(json)),
         unit: unit.map(str::to_owned),
+        kind: None,
         origin,
         t,
         clock,
@@ -565,6 +568,7 @@ fn every_kind_of_value_is_answered_and_read_back_as_itself() {
             ValueOut {
                 value: RawJson::new(raw(json)),
                 unit: symbol.map(str::to_owned),
+                kind: None,
                 origin: Known::Known(Origin::SetpointReadback),
                 t,
                 clock: Known::Known(ClockName::Virtual),

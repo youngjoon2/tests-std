@@ -26,3 +26,9 @@ stored
 refusal
 below_min
 exceeded
+
+# Protocol bundle B and the record part B (stage 2, contract 29b, S2-C2 row e2): the distinctive
+# names only. The generic ones (subscription, stream, credit, seq, items, data, level, text, as,
+# ...) go to wire-keys.txt, refused only as JSON keys (plan W-7, annex C 6).
+through_ns
+mark_seq

@@ -327,15 +327,17 @@ fn the_variants_decode_into_the_values_they_spell() {
                 (
                     s("range"),
                     ArgValue {
-                        value: s("high"),
+                        value: json("\"high\""),
                         unit: None,
+                        kind: None,
                     },
                 ),
                 (
                     s("count"),
                     ArgValue {
-                        value: s("3"),
+                        value: json("\"3\""),
                         unit: None,
+                        kind: None,
                     },
                 ),
             ],
@@ -361,6 +363,7 @@ fn the_returned_values_keep_their_text_origin_time_and_clock() {
     let value = |text: &str, unit: Option<&str>, origin, t, clock| ValueOut {
         value: json(text),
         unit: unit.map(s),
+        kind: None,
         origin,
         t,
         clock,
