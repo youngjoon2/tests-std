@@ -1,0 +1,35 @@
+//! Why a world cannot be built or cannot go on.
+
+use hbs_schema::{Name, Nanos, QuantityError};
+
+/// Why [`World::new`](crate::World::new) refuses its inputs, or why a call of a world has no
+/// answer. The description document (section 8) says, for each variant, where it comes from
+/// and what the world is after it: a call that answers with an error leaves the world as it
+/// was before the call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SimError {
+    /// The model or the call names a role the world does not have.
+    UnknownRole(Name),
+    /// Two roles given to [`World::new`](crate::World::new) have this name. The world does not
+    /// pick one of them.
+    DuplicateRole(Name),
+    /// The type's twin or the model names, for this role, something its twin or its type does
+    /// not have where it is used: a verb, a reading, a field, a state variable, an input or a
+    /// parameter.
+    UnknownName { role: Name, name: Name },
+    /// A value does not fit the place it is written for or read from: another kind, another
+    /// dimension, a unit the unit table does not have, a word outside the declared words, or a
+    /// comparison the value kind does not take. `name` is the state variable, input or field
+    /// of that place.
+    Mismatch { role: Name, name: Name },
+    /// [`World::advance`](crate::World::advance) was asked for a time before the current one.
+    TimeBackwards { now: Nanos, to: Nanos },
+    /// At this instant the rules do not reach a state that holds: a rule with no delay
+    /// switches itself, or another rule, off and on again.
+    Unsettled { at: Nanos },
+    /// A calculation of exact numbers has no result (a conversion to the unit of a field, the
+    /// sum of what drives an input, a comparison).
+    Value(QuantityError),
+    /// Stage stub: the body is not written in this stage.
+    NotInThisStage,
+}

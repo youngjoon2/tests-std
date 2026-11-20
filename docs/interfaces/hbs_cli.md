@@ -1,0 +1,629 @@
+# 접점 21 (명령줄 부분): `hbs run … --simulated`, 엔진 호스트, 결과 줄 (`hbs_cli`)
+
+계약 21의 설명 문서 가운데 명령줄 부분(`hbs_cli`)이다. 엔진의 경계, 가드, `CheckedCall`은 같은 계약의 엔진 부분 [`hbs_engine.md`](hbs_engine.md)가 적는다. 골격은 `crates/hbs_cli/`에 있다. 이 크레이트에는 fixture 모듈이 없다.
+
+- 크레이트: `hbs_cli`. 실행 파일 계층이다. 라이브러리 하나와 실행 파일 `hbs`(`hbs.exe`) 하나. 순수 크레이트 전부(`hbs_text`, `hbs_schema`, `hbs_script`, `hbs_catalog`, `hbs_bench`, `hbs_plan`, `hbs_record`, `hbs_engine`)와 `hbs_rpc`, `hbs_wire`, `hbs_files`, `hbs_run_store`, 외부 크레이트 `futures`(`executor` 없이)에 의존한다. 시험에서만 `hbs_testkit`과 `hbs_record`의 fixture를 쓴다.
+- 하는 일: 명령줄을 읽고, 저장된 입력 파일을 경로로 받아 바이트를 스스로 읽고 다이제스트를 계산하고(입력을 넘기는 규칙, 설계 7장, I9, HB-20), 계획을 짓고, 실행 폴더에 입력과 기록을 쓰고, `hbs-sim.exe`를 띄워 엔진을 몰고, 기록을 다시 읽어 접은 결과를 보이고, 그 결과의 종료 코드로 끝난다.
+- 하지 않는 일: 판정하지 않는다(엔진). 기록을 접는 규칙을 갖지 않는다(`hbs_record::fold`, `exit_code`). 전송 필드 이름을 모른다(`hbs_wire`). 환경 변수와 설정을 읽지 않는다. 옆의 `hbs-sim.exe` 말고는 아무것도 띄우지 않고, 띄운 것을 죽이지 않는다.
+- 사용자가 보는 글: `hbs run`이 보일 수 있는 모든 사용법, 적재, 복호, 저장 오류의 한국어 글은 이 문서의 8절이 가진다(꾸러미 S1-C 결정 6절 5번과 23번). 아래 크레이트의 오류 열거에는 `Display`가 없고, CLI가 오류 값을 8절의 표에 대응시킨다. 그 밖의 어디도 오류 값을 사용자에게 출력하지 않는다.
+- 상태: 계약을 병합할 때는 골격이다. 2절의 표가 그때 동작하는 것과 "이 단계에 없음"을 돌려주는 것을 가른다. 본문은 구현 꾸러미 S1-15(1단계 물결 5, 마지막)가 채운다. 3절과 5~11절은 본문이 채워진 뒤의 동작이다.
+
+## 1. 근거
+
+| 이 문서의 내용 | 온 곳 |
+|---|---|
+| 명령줄 `hbs run <테스트…> --dut <파일> --simulated … --out <폴더>`, 종료 코드 0~4와 그 순서, 4가 다른 코드보다 먼저다 | 설계 7장 "명령줄" |
+| 실행은 저장된 파일로만 한다. 엔진 프로세스가 바이트를 읽어 다이제스트를 대조한다. 테스트 바이트는 제어 통로로 가지 않는다 | 설계 7장 "프로세스 모델". `quality-rules.md` I9, HB-20 |
+| 호스트는 스레드를 쓰고 `hbs_rpc`의 future를 호출 스레드에서 기다린다. 비동기 런타임은 없다 | 설계 7장. `hbs_rpc.md` "기한 있는 대기" |
+| 시뮬레이션 세션: 호스트가 띄운 `hbs-sim.exe` 하나, 시간은 가상이고 엔진이 소유한다, 시뮬레이터의 생존은 실제 시간 한도로 본다, 모델이 없으면 "DUT 모델 없음" | 설계 7장 "시뮬레이션과 사전 점검" |
+| 기록 폴더, `inputs\`의 내용 주소, 결과는 기록의 투영이다, 꼬리가 없으면 미완이다 | 설계 7장 "기록". `hbs_run_store.md` |
+| 진단의 꼴 `파일:줄:칸`, 고정된 종류 이름, "풀리지 않음" | 설계 6.9절 |
+| 단계 라벨과 판정 낱말은 고정 어휘다. 판정 낱말은 단계 라벨과 함께 보인다. 판정 없음은 통과가 아니다 | `spec/ux.md` 3절. 설계 6.7절. ADR 0024 C. `quality-rules.md` ER-8 |
+| 사용자에게 보이는 오류는 파일, 줄, 칸과 원문 발췌를 담는다. 다른 것은 다르게 보인다. 오류를 삼키지 않는다 | `quality-rules.md` ER-2, ER-3, ER-4 |
+| 모르는 것은 값이다. 알아듣지 못한 응답은 알 수 없음이고 원문을 남긴다 | 설계 1장의 정직성 규칙. FB-1, FB-2, FB-5, I7 |
+| 장비 링크는 가드가 만든 `CheckedCall`만 받는다 | 설계 7장 "가드와 한계". I12, HB-11 |
+| 한글과 공백이 든 경로 | `quality-rules.md` WU-4 |
+| 시간 한계는 엔진 상수이고 이유를 적는다 | `quality-rules.md` ST-3 |
+| 공개 표면, `run`의 순서, 연결 모듈, 응답 대응표, 1단계 가드 표, ACC-1.6 | 꾸러미 S1-C 계획 1.1절, 계약 21 |
+| 설치 배치(OD-7), 사전 점검 거부는 종료 2이고 기록이 남는다(OD-8), 끝 안전화(OD-9), 정리 실패(OD-14, 결정 2절 1번), `Cooperative`(OD-18, 결정 2절 2번), 사용법·적재 오류와 stdout의 꼴(OD-26), 실행의 고장(OD-31), 시뮬레이션 실행의 끝 상태와 종료 코드(OD-34), 재생 상대(OD-36), 상수(OD-40), 모르는 철자와 필드(OD-41), 뒤 계약의 선택(OD-42) | 꾸러미 S1-C의 결정(`decisions.md`) |
+| 엔진의 입력과 효과, 호출 번호, 포트를 잃음 | `hbs_engine.md` 4절, 5.8절, 15절의 10 |
+| 묶음 A의 메시지, 시뮬레이션 세션의 모양, 가상 시간 규약 | `hbs_wire.md` 3절, 6절, 7절 |
+| 기록 줄의 꼴, 호스트가 쓰는 자세한 것의 `kind` | `hbs_record.md` 4절, 5.4절 |
+| `hbs-sim.exe`의 인자 | 꾸러미 S1-C 계획 계약 44(OD-6). 규범은 계약 44의 호스트 부분(`hbs_sim.md`)이다 |
+
+계획과 설계의 글자가 정하지 않아 이 문서가 정한 것은 18절에 모았다. 주도 세션의 확인이 필요하다.
+
+## 2. 공개 표면
+
+파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `Digest`는 `hbs_schema`, `RunTarget`과 `EngineError`는 `hbs_engine`, `ExitCode`와 `FoldError`는 `hbs_record`, `TextError`는 `hbs_text`, `InputError`와 `TomlError`는 `hbs_files`, `RegistryError`는 `hbs_catalog`, `StoreError`는 `hbs_run_store`의 것이다.
+
+```rust
+pub struct InputRef { pub path: PathBuf, pub expected: Option<Digest> }
+pub struct RunRequest { pub tests: Vec<InputRef>, pub dut: InputRef, pub target: RunTarget, pub out: PathBuf }
+#[non_exhaustive] pub enum Command { Run(RunRequest) }
+pub enum UsageError { NotUnicode { argument: OsString }, Unknown { argument: OsString }, Missing { option: &'static str },
+    Repeated { option: &'static str }, NotSupportedYet { option: &'static str }, NotInThisStage }   // 끝 갈래는 골격에만 있다
+pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError>;
+
+pub struct Install { /* 비공개 */ }
+impl Install {
+    pub fn beside(executable: &Path) -> Install;                                    // OD-7의 배치. 생성자는 이것뿐
+    pub fn sim_host(&self) -> &Path;
+    pub fn type_files(&self) -> &[PathBuf];
+}
+
+pub struct HostLimits { pub sim_reply: Duration, pub reap: Duration }               // + Copy
+impl HostLimits { pub const PRODUCT: HostLimits; }                                  // 5절
+pub const CALL_DEADLINE_MS: u64;                                                    // 5절
+
+pub enum CliError { TestCount { count: usize }, NotUnicode { path: PathBuf }, OutPath { path: PathBuf, detail: String },
+    Input(InputError), Text { path: PathBuf, error: TextError }, Toml { path: PathBuf, error: TomlError },
+    Decode { path: PathBuf }, Registry(RegistryError), Store(StoreError), Engine(EngineError), Fold(FoldError),
+    Output { detail: String, code: ExitCode }, NotInThisStage }                       // 끝 갈래는 골격에만 있다
+impl CliError { pub fn exit_code(&self) -> ExitCode; }                              // 6.2절
+
+pub fn run(request: &RunRequest, install: &Install, limits: &HostLimits, tool_version: &str,
+    out: &mut dyn Write, err: &mut dyn Write) -> Result<ExitCode, CliError>;
+```
+
+| 타입 | 뜻 | 불변식 |
+|---|---|---|
+| `InputRef` | 저장된 입력 파일 하나: 경로와, 호출자가 알면 그 바이트가 가져야 할 다이제스트 | `expected`가 있으면 엔진 프로세스가 읽은 바이트와 대조한다(`hbs_files::read_input`). 명령줄에서 온 요청은 언제나 `None`이다(3절) |
+| `RunRequest` | `hbs run` 한 번 | 1단계는 `tests`가 정확히 하나다(아니면 `TestCount`). `target`은 `RunTarget::Simulated`뿐이다 |
+| `Command` | `hbs.exe`의 명령 | 1단계는 `run`뿐이다. `#[non_exhaustive]`: 뒤 계약(OD-42)이 넓힌다 |
+| `UsageError` | 인자가 이 단계의 명령이 아니다 | `option`의 철자는 3.3절의 것이다. 유니코드가 아닌 인자는 `NotUnicode`다. 사용자 글은 8.1절 |
+| `Install` | `hbs.exe` 옆의 `hbs-sim.exe`와 std 팩 | 4절. 경로를 지을 뿐 있는지 보지 않는다 |
+| `HostLimits` | 시뮬레이터의 생존만 묶는 실제 시간 한도 | 시험 시간과 상관없다(시험 시간은 가상이다). 시험은 짧은 한도를 줄 수 있다 |
+| `CALL_DEADLINE_MS` | 엔진이 모든 호출에 붙이는 `deadline_ms` | 기준 대화록이 고정한다 |
+| `CliError` | `run`이 접은 결과를 보이지 못하고 멈춘 까닭 | `run`은 이것을 돌려주기 전에 그 메시지(8절)를 `err`에 이미 썼다. 호출자는 `exit_code`로 종료 코드만 얻는다. `Output`만은 기록을 다시 읽어 접은 뒤의 오류이고 그 fold의 종료 코드(`code`)를 지닌다 |
+
+- 이 크레이트의 타입에는 `Display`가 없다. 사용자가 보는 글은 8절의 표다. 표의 글을 짓는 함수는 S1-15가 쓴다. 아래 크레이트의 오류 열거와 그 갈래를 맞추어 보는 코드이므로 그 크레이트들의 골격 갈래(`NotInThisStage`)가 없어진 뒤에만 쓸 수 있다.
+- `CliError::Text`와 `CliError::Toml`은 계획의 `Text(TextError)`, `Toml(TomlError)`에 경로를 더한 것이다. `TestCount`, `NotUnicode`, `OutPath`, `Registry`, `Engine`, `Fold`, `Output`은 계획에 없던 갈래다(18절 1, 8, 17).
+- `UsageError::NotUnicode`는 계획에 없던 갈래다(18절 17).
+- `Install`에 접근자 둘(`sim_host`, `type_files`)을 더했다. 배치를 시험할 길이 필요했다(18절 2).
+
+계약을 병합할 때의 골격:
+
+| 동작한다(시험이 있다) | "이 단계에 없음"을 돌려준다 |
+|---|---|
+| 모든 타입(평범한 데이터) | `parse_args` → `Err(UsageError::NotInThisStage)`. 아무것도 읽지 않는다 |
+| `Install::beside`, `sim_host`, `type_files`(4절) | `run` → `Err(CliError::NotInThisStage)`. 아무것도 읽지 않고, 쓰지 않고, 띄우지 않는다. `out`과 `err`에 쓰지 않는다 |
+| `HostLimits::PRODUCT`, `CALL_DEADLINE_MS`(5절) | 실행 파일 `hbs.exe` → 8.6절의 골격 줄을 stderr에 쓰고 종료 코드 2. 인자를 읽지 않는다 |
+| `CliError::exit_code`(6.2절) | |
+
+- 골격의 `hbs.exe`는 종료 코드 2로 끝난다. 0(통과)이나 3(아무것도 돌지 않음)으로 읽히지 않는다.
+- 연결 모듈 `src/link.rs`는 골격에서 비어 있다(9절). 시험 `link`가 그 규칙을 소스에서 본다.
+- `UsageError::NotInThisStage`와 `CliError::NotInThisStage`는 S1-15가 본문을 채우면서 없앤다. 8.6절의 골격 줄도 함께 없어진다.
+
+### 2.1 실행 파일 (`src/main.rs`, S1-15가 쓴다)
+
+1. 인자는 `std::env::args_os()`에서 프로그램 이름을 뺀 것이다. `parse_args`가 `Err(e)`면 8.1절의 메시지와 사용법 줄을 stderr에 쓰고 종료 코드 2다.
+2. `std::env::current_exe()`로 자기 경로를 얻어 `Install::beside`에 준다. 실패하면 8.5절의 메시지를 stderr에 쓰고 종료 코드 2다. 다른 길로 배치를 찾지 않는다.
+3. `run(&request, &install, &HostLimits::PRODUCT, <빌드의 판>, stdout, stderr)`. `<빌드의 판>`은 `hbs_cli` 패키지의 판(`CARGO_PKG_VERSION`, 컴파일할 때 정해진다)이다.
+4. `Ok(code)`면 `code`의 수(0~4)로, `Err(e)`면 `e.exit_code()`의 수로 끝난다. `Err(e)`의 메시지는 `run`이 이미 썼으므로 다시 쓰지 않는다.
+5. 콘솔 제어 처리기, 신호 처리, 재시도는 없다(콘솔 제어는 계약 32).
+
+## 3. 명령줄
+
+### 3.1 꼴
+
+```
+hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>
+```
+
+사용법 줄(8.1절의 메시지 뒤에 쓴다)은 정확히 이것이다.
+
+```
+사용법: hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>
+```
+
+### 3.2 1단계가 받는 것
+
+- 테스트 파일 정확히 하나, `--dut`, `--simulated`, `--out`. 넷 다 있어야 한다. 순서는 자유다.
+- 설계 7장의 다른 명령(`check`, `plan`, `fmt`, `pack`, `probe`, `safe`, `engine`)과 선택(`--bench`, `--arm`, `--test`, `--tag`, `--image`, `--require`)은 뒤 계약의 것이다(OD-42). 이름으로 알아보고 `NotSupportedYet`으로 거부한다. 모르는 인자로 다루지 않는다.
+- 테스트 파일 여럿은 설계의 꼴이지만 1단계에 없다. 둘째 테스트 파일은 `NotSupportedYet`이다.
+
+### 3.3 `parse_args`의 규칙
+
+인자는 왼쪽부터 하나씩 읽고 첫 오류에서 멈춘다. 유니코드가 아닌 인자(Windows에서 짝 없는 서로게이트가 든 `OsString`)는 그 자리가 무엇이든(명령, 선택, 값, 경로) `NotUnicode { argument: <그 인자> }`다. 그래서 아래 표가 읽는 인자는 모두 글이다.
+
+`args`의 첫 인자가 명령이다.
+
+| 첫 인자 | 결과 |
+|---|---|
+| 없음 | `Missing { option: "run" }` |
+| `run` | 아래 표로 나머지를 읽는다 |
+| `check`, `plan`, `fmt`, `pack`, `probe`, `safe`, `engine` | `NotSupportedYet { option: <그 글> }` |
+| 그 밖 | `Unknown { argument: <그 인자> }` |
+
+`run` 뒤의 인자는 왼쪽부터 읽고 첫 오류에서 멈춘다.
+
+| 인자 | 결과 |
+|---|---|
+| `--dut`, `--out` | 다음 인자가 그 값이다(무엇이든 그대로: `-`로 시작해도 값이다). 다음 인자가 없거나 빈 글이면 `Missing { option: "--dut" }`(`"--out"`). 두 번째면 `Repeated { option }` |
+| `--simulated` | 대상 `RunTarget::Simulated`. 두 번째면 `Repeated { option: "--simulated" }` |
+| `--bench`, `--arm`, `--test`, `--tag`, `--image`, `--require` | `NotSupportedYet { option: <그 글> }`. 값은 읽지 않는다 |
+| `-`로 시작하는 그 밖의 인자(`--dut=x`, `-h`, `--` 포함), 빈 글 | `Unknown { argument }` |
+| 그 밖 | 테스트 파일의 경로. 두 번째면 `NotSupportedYet { option: "<test.hbt>" }` |
+
+다 읽은 뒤 이 순서로 빠진 것을 본다: 테스트 파일(`Missing { option: "<test.hbt>" }`), `--dut`, `--simulated`, `--out`.
+
+- 경로 인자는 받은 글 그대로 `PathBuf`가 된다. 정규화, 대소문자 바꿈, 따옴표 풀기가 없다. 한글과 공백이 든 경로가 동작한다(WU-4). 기록 머리의 `inputs[].path`(`hbs_record::InputRef::path`, 글)는 그 글 그대로다(6.3절). 유니코드가 아닌 경로는 손실 없이 글로 담을 수 없으므로 위의 `NotUnicode`로 거부하고, 다른 글(U+FFFD로 바꾼 글 같은 것)로 바꿔 담지 않는다.
+- 결과는 `Command::Run(RunRequest { tests: vec![InputRef { path: <테스트>, expected: None }], dut: InputRef { path: <dut>, expected: None }, target: RunTarget::Simulated, out: <out> })`다.
+- 명령줄에는 다이제스트를 주는 선택이 없다. `InputRef::expected`는 다른 호출자(GUI의 엔진 모드, 3단계)를 위한 것이다.
+- 파일을 읽지 않고, 환경 변수를 읽지 않고, 있는지 보지 않는다.
+
+## 4. 설치 배치 (OD-7)
+
+`Install::beside(executable)`은 `executable`(실행 중인 `hbs.exe`의 경로)의 파일 이름을 바꿔 짓는다.
+
+| 접근자 | 경로 |
+|---|---|
+| `sim_host()` | `<폴더>\hbs-sim.exe` |
+| `type_files()` | `[<폴더>\packs\std\types\supply.type.toml]` |
+
+- `<폴더>`는 `executable`의 부모다. 경로를 지을 뿐이고 있는지 보지 않는다. 없는 파일은 그것을 읽거나 띄우는 자리(6.1절의 4와 10)가 알린다.
+- PATH 탐색, 선택, 환경 변수, 다른 폴더는 없다. 시험은 한글과 공백이 든 임시 폴더에 이 배치를 짓는다(ACC-1.6).
+- 타입 파일 목록은 고정 상수다. 팩 매니페스트를 들이는 계약(23, 24)이 그것을 매니페스트로 바꾼다(`hbs_catalog.md` 8절). 목록의 순서가 적재 순서이고 머리의 `inputs`와 `hbs-sim.exe`의 인자 순서다.
+- 이 저장소의 `packs/std/`가 같은 상대 자리에 그 파일을 가진다(시험 `install`).
+
+## 5. 한도와 기한 (OD-40, ST-3)
+
+| 상수 | 값 | 이유 |
+|---|---|---|
+| `CALL_DEADLINE_MS` | 5000 | 모든 요청의 `deadline_ms`다(`hbs_wire.md` 7절). 1단계 쌍둥이는 기다리지 않으므로 넉넉하고, 기한을 지키는 어댑터는 사람이 포기하기 전에 걸린 호출을 알린다 |
+| `HostLimits::PRODUCT.sim_reply` | 10 s | 응답 하나를 기다리는 한도. 호출 기한보다 크다: 기한을 지키는 어댑터가 먼저 답한다. 쌍둥이는 곧바로 답하므로 고장 나거나 멈춘 시뮬레이터만 여기에 닿는다 |
+| `HostLimits::PRODUCT.reap` | 5 s | `shutdown`과 입력 끝 뒤에 시뮬레이터가 스스로 끝나기를 기다리는 한도. 시뮬레이터는 장비를 쥐지 않으므로 넘어도 위험한 것이 남지 않고, 호스트는 끝없이 기다리는 대신 그렇다고 적는다(`sim_not_exited`) |
+
+- 한도는 실제 시간(`hbs_rpc::wait_until`, `Connection::reap_within`)이고 시뮬레이터의 생존만 본다. 시험 시간은 가상 시간이다. 호스트는 시험 시간만큼 자지 않는다(계획 3.12절 규칙 5).
+- 모든 요청(`initialize`, `device.open`, `device.safe_plan`, `device.invoke`, `device.safe`, `sim.advance`, `device.close`, `shutdown`)의 응답을 `sim_reply`까지 기다린다.
+- 시작도 같은 한도로 기다린다: `connect_device`의 future와 `initialize`의 응답이다(`hbs_rpc.md`: 엔진 호스트는 기한 없이 기다리지 않는다). 지나면 시뮬레이터가 그 한도 안에 섬기기 시작하지 않은 것이고 `fault` `launch_failed`, 자세한 것 `{kind: deadline}`이다(6.1절의 10, 11).
+- 선택, 설정, 환경 변수로 바뀌지 않는다. `run`의 인자로 받는 것은 시험이 짧은 한도로 멈춤을 볼 수 있게 하려는 것이다(TS-14).
+
+## 6. 실행 (`run`)
+
+### 6.1 순서
+
+| # | 하는 일 | 실패 |
+|---|---|---|
+| 0 | `request.tests`가 하나인지 본다. 요청의 경로(`tests`, `dut`, `out`)와 설치의 경로(`sim_host()`, `type_files()`)가 유니코드인지 그 순서로 본다. `out`을 `std::path::absolute`로 절대 경로로 만든다(파일 시스템을 보지 않는다) | 하나가 아님: `TestCount`. 유니코드가 아닌 경로: `NotUnicode { path: <첫 것> }`. 절대 경로를 못 지음: `OutPath { path: out, detail }`. 셋 다 사용법 오류처럼 종료 2이고 실행 폴더도 기록도 없다 |
+| 1 | 테스트 파일: `read_input(path, expected)`, `TextDocument::parse`, `hbs_script::parse` | `Input`, `Text`. 스크립트의 진단은 실패가 아니다(6번이 계획의 진단으로 보인다) |
+| 2 | DUT 프로필: `profile_name_of(path)`, `read_input(path, expected)`, `parse_toml`, `decode_dut_profile(tree, UnitTable::product(), Some(이름))` | `Input`(이름 규칙은 8.2절의 둘째 행), `Toml`, `Decode`(값이 `None`) |
+| 3 | 모델: 프로필의 `sim`이 있으면 `resolve_sibling(프로필 경로, sim의 글)`, `read_input(경로, None)`, `parse_toml`, `decode_sim_model`. 없으면 모델이 없다("DUT 모델 없음") | `Input`(경로 규칙은 8.2절의 셋째 행), `Toml`, `Decode` |
+| 4 | 타입: `install.type_files()`마다 `read_input(경로, None)`, `parse_toml`, `decode_type`. 그다음 `Registry::new(타입들, UnitTable::product())` | `Input`, `Toml`, `Decode`, `Registry` |
+| 5 | `registry_digest`(타입마다 타입 id와 파일 다이제스트), `run_input_digest`(테스트, 프로필, 모델, 레지스트리) | 없다 |
+| 6 | `hbs_plan::build`(문서, 스크립트, 테스트 파일의 다이제스트, 레지스트리, 프로필), 모든 진단을 `err`에(7.3절), `into_runnable` | 없다. 거부는 8번이다 |
+| 7 | 실행 폴더: `started_utc`(지금의 UTC, `YYYYMMDDThhmmssZ`)와 실행 id(`00000001`부터, `Exists`면 하나 큰 수, 많아야 16번)로 `create_run(out, …, RunTarget::Simulated.source())`. 입력을 `store_input`으로 저장한다(테스트, 프로필, 모델, 타입 순서). 머리를 쓴다(6.3절) | `Store` |
+| 8 | 계획이 거부되면(`into_runnable`이 `Err`): `refused` 줄과 꼬리. 자식을 띄우지 않는다. 8.5절의 거부 줄을 `err`에. 14번으로 | `Store` |
+| 9 | 테스트가 없으면: 꼬리. 자식을 띄우지 않는다. 8.5절의 "테스트 없음" 줄을 `err`에. 14번으로 | `Store` |
+| 10 | `hbs-sim.exe`를 띄운다(6.4절). `connect_device`의 future를 `limits.sim_reply`까지 기다린다(5절) | `fault` `launch_failed`(띄우기 오류 `{kind: launch, text}`, 한도 `{kind: deadline}`), 꼬리, 14번으로 |
+| 11 | `initialize`, 계획의 역할마다 `device.open`(계획의 역할 순서) | `initialize`의 한도: `fault` `launch_failed` `{kind: deadline}`(5절). 그 밖: `fault` `handshake_failed`나 `open_failed`(11.2절). 어느 것이든 13번으로 |
+| 12 | `Engine::new(돌 수 있는 계획, 레지스트리, 프로필, RunConfig { target, call_deadline_ms: CALL_DEADLINE_MS })`, `Input::Started { now: 0, opened }`, 그다음 효과를 차례로 한다(6.5절). `Record`마다 `append` | `Engine`, `Store` |
+| 13 | 끝내기(6.6절). 그다음 꼬리 | `Store` |
+| 14 | `read_run(실행 폴더)`, `fold`, 결과 줄을 `out`에(7.1절). `exit_code(결과)`를 돌려준다 | `Store`, `Fold`, `Output` |
+
+- 0~6의 실패는 실행 폴더를 만들지 않는다. 그때까지 읽은 파일의 진단(7.3절. 0번에서는 없다)을 쓰고, 그 뒤에 8절의 메시지 한 줄(또는 발췌 줄과 함께 두 줄)을 쓴다.
+- 7번 뒤의 `Store` 실패와 `Engine` 실패는 실행을 멈춘다. 자식이 돌고 있으면 호스트는 할 수 있는 만큼 시뮬레이터를 안전하게 하고 끝낸다: 연 역할마다 `device.safe`, `device.close`, `shutdown`, stdin 닫기, `reap_within`. 기록에는 더 쓰지 않는다(꼬리가 없으므로 미완이다). 8.3절이나 8.4절의 메시지를 쓰고 그 오류를 돌려준다(종료 코드 4).
+- 14번에서 `read_run`의 `trailing`이 `Some`이면(끝에 찢긴 바이트) 기록은 미완이다: 결과 줄을 쓰고 8.3절의 찢긴 줄 메시지를 쓰고 4를 돌려준다.
+- 14번에서 결과 줄을 `out`에 쓰지 못하면 8.5절의 `Output` 줄을 `err`에 쓰고 `Err(Output { detail, code })`를 돌려준다. `code`는 `run`이 돌려주었을 종료 코드(그 fold의 코드, 찢긴 바이트가 있으면 4)다(6.2절).
+- 실행 id의 시도 수 16은 코드 상수다. 이유: 폴더 이름에 초 단위의 시각이 들어 같은 `out`에서 같은 초에 시작한 실행만 겹친다. 다 쓰면 마지막 `Exists`가 `Store` 오류다.
+
+### 6.2 종료 코드
+
+| 끝 | 코드 |
+|---|---|
+| `run`이 `Ok(code)` | `code`(0~4). 다시 읽은 기록의 fold다(`hbs_record.md` 7절). 기록의 진실 하나에서 나온다 |
+| `run`이 `Err(e)` | `e.exit_code()`: `Store`, `Engine`, `Fold`는 4(기록이 미완이거나 없거나 읽을 수 없다. 설계 7장이 4를 다른 무엇보다 먼저 둔다), `Output { code, .. }`는 `code`(다시 읽은 기록의 fold다), 그 밖의 모든 갈래는 2 |
+| `parse_args`가 `Err` | 2 |
+| 실행 파일 경로를 모름(2.1절의 2) | 2 |
+
+- 사전 점검 거부는 2다(OD-8). 기록에는 머리, `refused`, 꼬리가 있다.
+- 사용법과 적재 오류는 2이고 실행 폴더가 없다(OD-26).
+- 시뮬레이션 실행의 끝 상태가 확인됨이 아니면 2다(OD-34, fold가 정한다).
+- 정리 실패는 판정도 종료 코드도 바꾸지 않는다(OD-14). 결과 줄에 보인다(7.1절).
+- 결과 줄을 stdout에 쓰지 못해도 종료 코드는 기록의 fold다(13절 1). 쓰지 못한 사실은 stderr에 8.5절의 `Output` 줄로 적는다. 기록은 온전하다.
+- 유니코드가 아닌 경로(`NotUnicode`)와 절대 경로로 못 짓는 `out`(`OutPath`)은 사용법 오류처럼 2이고 실행 폴더가 없다(6.1절 0번).
+
+### 6.3 기록 머리
+
+| 멤버 | 값 |
+|---|---|
+| `record`, `protocol` | `RECORD_VERSION`, `hbs_wire::PROTOCOL` |
+| `tool` | 이름 `hbs`, 판은 `tool_version` |
+| `run`, `started_utc` | 7번의 실행 id와 시각 |
+| `target`, `clock` | `RunTarget::source()`, `RunTarget::clock()`(시뮬레이션, 가상) |
+| `checked` | `["test", "plan", "engine"]`(설계 7장: 시뮬레이션 실행이 검증하는 것) |
+| `dut` | 프로필의 `name`과 프로필 파일의 다이제스트 |
+| `sim_model` | 모델 파일의 다이제스트, 모델이 없으면 없음(`null`, "DUT 모델 없음") |
+| `registry`, `input_digest` | 5번의 둘 |
+| `inputs` | 테스트(`test`), 프로필(`dut`), 모델(`sim`, 있을 때), 타입 파일(`type`, 적재 순서). 경로는 테스트와 프로필은 요청에 준 그대로, 모델은 `resolve_sibling`의 결과, 타입은 `Install`의 경로. 기준과 견줄 때 가린다 |
+| `roles` | 계획의 역할 순서로 역할, 타입 id, 원천 `simulated`, 드라이버 없음 |
+| `flags` | `[]` |
+
+### 6.4 시뮬레이터 띄우기 (OD-6, OD-18)
+
+- `hbs_rpc::connect_device`에 `LaunchSpec { executable: install.sim_host(), args, cwd: 실행 폴더, environment: Environment::ExplicitOnly(vec![]), termination: Termination::Cooperative }`와 `DevicePolicy`를 준다. 환경 변수를 넘기지 않는다. 띄운 것을 죽이지 않는다(I8, HB-1).
+- `args`는 타입 파일마다(적재 순서) `--input type <다이제스트> <경로>`, 그다음 `--input dut <다이제스트> <경로>`, 모델이 있으면 `--input sim <다이제스트> <경로>`다. `<다이제스트>`는 `Digest::as_str()`(`sha256:`와 16진수 64자), `<경로>`는 `store_input`이 돌려준 입력 저장소의 경로다. 그래서 시뮬레이터는 호스트가 대조한 바이트를 읽는다. 인자의 문법은 계약 44의 호스트 부분(`hbs_sim.md`)이 정한다. 이 문서와 다르면 그쪽이 맞고 S1-15는 보고한다.
+- `DevicePolicy::classify`는 받은 모든 메시지를 `Intake::Lossy`로 분류한다. 묶음 A에는 어댑터가 호스트에 보내는 메시지가 없다. 그런 메시지가 쏟아져도 응답과 안전 요청을 굶기지 못하게 한다(`hbs_rpc.md` "받는 쪽 분류").
+- 띄우기 오류는 `fault` `launch_failed`다(자세한 것 `{kind: launch, text: <hbs_rpc 오류의 글>}`). `connect_device`의 future가 `limits.sim_reply` 안에 끝나지 않아도 `fault` `launch_failed`이고 자세한 것은 `{kind: deadline}`이다(5절). 그 연결을 더 기다리지 않고, 띄운 것을 죽이지 않는다. 두 경우 모두 그 뒤 꼬리를 쓰고 14번으로 간다.
+- 응답을 기다리는 동안에도 `Events`를 계속 비운다(`hbs_rpc.md`). `Stderr` 바이트는 그대로 `err`에 옮긴다. `Message`(묶음 A 밖), `Fault`, `Dropped`, `StderrDropped`는 8.5절의 메시지를 `err`에 쓴다. 이것들은 기록에 들지 않고 어느 호출의 결과도 바꾸지 않는다.
+
+### 6.5 효과와 입력 (OD-1, OD-5, 계획 3.12절)
+
+호스트의 시각 `now`는 0에서 시작하고 `TimeReached`를 줄 때마다 그 시각이 된다. 동작과 읽기는 시간을 움직이지 않는다.
+
+| 엔진의 효과 | 호스트가 보내는 것 | 엔진에 주는 입력 |
+|---|---|---|
+| `Call { call, deadline_ms }` | 연결 모듈(9절)이 `device.invoke`: `device`는 그 역할을 연 응답의 `device`, `endpoint`는 그 응답의 끝점 id, `call`은 `CallSerial::as_text()`, `verb`는 멤버, `channel`은 연 채널(1단계는 역할마다 하나, 11.2절), `args`는 인자마다 `value_to_wire`, `deadline_ms` | `Reply { serial, reply, at: [now, now] }`(11절), 또는 `PortLost` |
+| `StoreSafePlan { role, revision, entries }` | `device.safe_plan`: `device`, `revision`, 항목마다 {끝점 id, 채널, `target`, `delay_ms`, `grace_ms`} | `SafePlanResult { role, revision, outcome }`(11절), 또는 `PortLost` |
+| `Safe { role }` | `device.safe`(`device`, `deadline_ms` = `CALL_DEADLINE_MS`). 칸은 `Method::class`가 주는 긴급 | `SafeResult { role, outcome, channels, at: [now, now] }`(11절), 또는 `PortLost` |
+| `WaitUntil { at }` | `sim.advance { to_ns: at }` | 응답의 `delivered_through_ns`가 `at`이면 `TimeReached { now: at }`. 아니면 `PortLost`(11.3절) |
+| `Record(body)` | `RunStore::append(body)` | 없다 |
+| `Finished(end)` | 6.6절 | 없다 |
+
+- `Started::opened`는 연 순서로 역할마다 `OpenedRole { role, channels }`이고 `channels`는 연 응답의 끝점의 채널이다.
+- 효과는 목록의 순서로 한다. 걸려 있는 교환은 언제나 하나다(`hbs_engine.md` 4.1절).
+- 포트를 잃은 자세한 것(`PortLost::detail`)은 `hbs_record.md` 5.4절 "포트를 잃은 이유"의 낱말 하나이고, 실제로 일어난 이유다. 연결의 끝 이유(`hbs_rpc::EndReason`)마다의 낱말은 그 목록이 정한다. 이 문서는 포트를 잃은 자세한 것에 그 목록 밖의 낱말을 쓰지 않는다.
+- 요청이 쓰이기 전에 거절되면(`hbs_rpc`의 보내기 전 오류) 그 교환의 답은 `PortLost { outstanding: NotWritten, .. }`다. 자세한 것은 그 순간의 실제 이유다: 연결이 이미 끝났으면(`hbs_rpc`의 `Closed`) 그 연결의 끝 이유(`Connection::end_reason()`)의 낱말, 연결이 살아 있으면 `{kind: transport, text: <오류의 글>}`. `value_to_wire`가 거절한 인자는 `{kind: unencodable, text: <거절의 글>}`이다(1단계 타입은 양과 낱말만 받으므로 생기지 않는다).
+- `sim_reply` 안에 응답이 없으면 그 교환의 답은 `PortLost { outstanding: Written(Deadline), detail: {kind: deadline} }`다. 연결이 응답 전에 끝나면(`RequestError::NoResponse(이유)`) `PortLost { outstanding: Written(ReplyLost), detail: <그 끝 이유의 낱말> }`이다(OD-31). 기다림(`WaitUntil`) 중이면 엔진은 그 줄을 쓰지 않는다.
+
+### 6.6 끝내기 (OD-9, OD-18, OD-31)
+
+1. `Finished(Completed)`: 연 역할마다(연 순서) `device.close`, 그다음 `shutdown`.
+2. `Finished(PortLost)`: 요청을 더 보내지 않는다.
+3. `handshake_failed`와 `initialize`의 한도로 낸 `launch_failed` 뒤에는 요청을 더 보내지 않는다. `open_failed` 뒤에는 그때까지 연 역할을 닫고 `shutdown`한다.
+4. 자식의 stdin을 닫고 `reap_within(limits.reap)`. `StillRunning`이면 `fault` `sim_not_exited`(자세한 것 없음)이고 죽이지 않는다. `Failed(오류)`면 `fault` `sim_not_exited`, 자세한 것 `{kind: reap, text: <오류의 글>}`. `Exited`면 아무것도 쓰지 않는다: 시뮬레이터의 종료 코드는 읽지 않는다(`hbs_wire.md` 9.1절).
+5. 꼬리.
+
+- `device.close`와 `shutdown`의 응답은 판정에 들지 않는다. 오류 응답, 알아듣지 못한 응답, 한도 안에 오지 않은 응답은 8.5절의 메시지를 `err`에 쓰고 다음 단계로 간다. 응답이 오지 않았으면 요청을 더 보내지 않는다. 기록은 바뀌지 않는다: 끝 상태는 그 전에 이미 기록되었다.
+
+## 7. 사용자가 보는 출력
+
+### 7.1 stdout: 결과 줄 (OD-26, 결정 2절 1번)
+
+`run`이 14번에 닿았을 때만 쓴다. 다시 읽은 기록의 fold(`RunResult`)와 그 머리에서 나온다. 줄 끝은 LF다.
+
+| 순서 | 줄 | 언제 |
+|---|---|---|
+| 1 | `[<단계>] DUT 모델 없음` | 머리의 `sim_model`이 없을 때 |
+| 2 | `[<단계>] <판정>: <제목>` | 테스트마다, fold의 순서로 |
+| 3 | `[<단계>] 끝 상태 <역할> 채널 <채널>: <끝 상태>` | 확인됨이 아닌 끝 상태마다, fold의 순서로 |
+| 4 | `기록: <실행 폴더>` | 언제나, 마지막 줄 |
+
+- `<단계>`는 `RunResult::source`의 단계 라벨이다: `Simulated` → `시뮬레이션 실행`, `Bench` → `벤치 실행`(3단계).
+- `<판정>`은 7.2절의 판정 낱말이다. 테스트의 `setup_failed`가 참이면 그 뒤에 `, 준비 실패`, `cleanup_failed`가 참이면 그 뒤에 `, 정리 실패`가 붙는다(둘 다면 그 순서로 둘 다). 예: `[시뮬레이션 실행] 통과, 정리 실패: <제목>`, `[시뮬레이션 실행] 오류, 준비 실패: <제목>`.
+- `<제목>`은 `TestResult::title` 그대로다.
+- `<끝 상태>`는 `지령됨(확인 불가)`, `실패`, `알 수 없음`이다(ux.md 3절, 채널의 끝 상태).
+- `<실행 폴더>`는 6.1절 7번의 폴더(절대 경로)의 `Path::display` 글이다.
+- 판정 없음인 테스트의 줄에는 `판정 없음`이 오고, 어떤 줄도 그것을 통과라 부르지 않는다(ER-8).
+- 시험은 2의 줄을 바이트로 정확히 견준다(단계 라벨, 판정 낱말과 이유, 덧붙는 낱말, 제목). 1, 3, 4의 줄은 있는지를 본다(OD-26). 10절이 시나리오마다 기대 줄을 준다.
+- 거부, 고장, 테스트 없음은 stdout의 줄이 아니다. 그것들은 기록에 있고 종료 코드가 말하며, `err`에 8.5절의 줄이 있다.
+
+### 7.2 판정 낱말 (ux.md 3절, 설계 6.7절)
+
+| `Verdict` | 낱말 |
+|---|---|
+| `Pass` | `통과` |
+| `Fail` | `실패` |
+| `Inconclusive(r)` | `판정 불가(<이유>)`: `PausedInWindow` 창 안에서 일시 정지, `NoSample` 표본 없음, `EdgeStraddle` 가장자리에 걸침, `ObservationGap` 관측 공백, `TooFewSamples` 표본 부족, `WeakOrigin` 약한 근거 |
+| `NotEvaluated(r)` | `미평가(<이유>)`: `EarlierFailure` 앞의 실패, `EarlierError` 앞의 오류 |
+| `Error` | `오류` |
+| `Skipped(r)` | `건너뜀(<이유>)`: `NotApplicable` 해당 없음, `FeatureMissing` 필요한 기능 없음 |
+| `Aborted` | `중단` |
+| `NoVerdict` | `판정 없음` |
+
+- 이유의 낱말은 `hbs_schema.md` 7절의 설계 낱말이다. `FeatureMissing`의 낱말은 설계에 없어 주도 세션이 정했다(꾸러미 S1-C 결정 9절 73, 18절 6).
+- 1단계의 fold는 테스트에 `NotEvaluated`와 `Skipped`를 주지 않는다(무게가 없다). 표는 철자 전부를 덮는다.
+
+### 7.3 stderr: 진단 줄 (설계 6.9절)
+
+진단 하나에 줄 하나다.
+
+```
+<경로>:<줄>:<칸> <심각도>[<종류>] <메시지>
+```
+
+- `<경로>`: 진단을 낸 파일의 경로의 `Path::display` 글(테스트와 프로필은 요청에 준 그대로, 모델은 `resolve_sibling`의 결과, 타입 파일은 `Install`의 경로).
+- `<줄>:<칸>`: 그 파일의 글(`TextDocument::parse`)에서 범위 시작의 `TextDocument::position`. 칸은 유니코드 스칼라 수다. TOML 파일은 `parse_toml`이 UTF-8을 이미 보았으므로 글로 읽힌다.
+- `<심각도>`: `Severity::as_str()`(`error`, `warning`, `unresolved`). `<종류>`: `Diagnostic::kind`의 글. 심각도가 `unresolved`이고 종류도 `unresolved`이면 `[<종류>]` 없이 `unresolved`만 쓴다(설계 6.9절의 꼴).
+- `<메시지>`: `Diagnostic::message` 그대로. 그 글은 진단을 낸 크레이트의 것이고 계약이 아니다. 진단의 계약은 경로, 위치, 심각도, 종류, 데이터다.
+- 데이터가 `Limit(note)`이면 줄 끝에 ` (한계 <limit> <bound>, <from> <got>)`을 붙인다: `limit`, `from`은 글 그대로, `bound`, `got`은 양의 표준 글(`hbs_schema.md` 4.3절). 한계의 이름과 값의 출처를 메시지 글에만 맡기지 않는다(HB-12).
+- 순서: 테스트 파일(계획을 지었으면 계획의 진단, 아니면 스크립트의 진단), 프로필, 모델, 타입 파일(적재 순서). 파일 안에서는 진단 목록의 순서. 같은 진단을 두 번 쓰지 않는다.
+- 경고와 풀리지 않음도 쓴다(`window-from-send`, `sim-model-missing` 등). 경고는 실행을 막지 않는다.
+- 1~6번에서 멈추면 그때까지 읽은 파일의 진단을 쓴다.
+
+### 7.4 stderr: 그 밖
+
+- 8절의 메시지. 모두 `hbs: `로 시작한다.
+- 시뮬레이터가 stderr에 쓴 바이트는 받은 그대로 옮긴다. 바꾸거나 머리를 붙이지 않는다.
+
+## 8. 메시지 표
+
+`<경로>`는 `Path::display`의 글, `<인자>`는 `OsStr::to_string_lossy`의 글(유니코드가 아닌 부분은 U+FFFD), `<다이제스트>`는 `Digest::as_str()`, `<id>`는 타입 id의 글(`supply@1`)이다. 줄 끝은 LF다. 아래 글이 바이트로 계약이다. S1-15의 시험은 행마다 한 사례로 견준다.
+
+### 8.1 사용법 오류 (종료 2. 메시지 뒤에 3.1절의 사용법 줄)
+
+| 오류 | 메시지 |
+|---|---|
+| `NotUnicode { argument }` | `hbs: 유니코드가 아닌 인자: <인자>` |
+| `Unknown { argument }` | `hbs: 알 수 없는 인자: <인자>` |
+| `Missing { option: "run" }` | `hbs: 명령이 없다. 이 단계의 명령은 run 하나다` |
+| `Missing { option: "<test.hbt>" }` | `hbs: 빠진 인자: 테스트 파일` |
+| `Missing { option }` (그 밖) | `hbs: 빠진 인자: <option>` (값이 빠졌거나 빈 글인 때도 같다) |
+| `Repeated { option }` | `hbs: 두 번 쓴 인자: <option>` |
+| `NotSupportedYet { option: "<test.hbt>" }` | `hbs: 둘째 테스트 파일: 쓸 수 없음(이 단계는 테스트 파일 하나만 받는다)` |
+| `NotSupportedYet { option }` (그 밖) | `hbs: <option>: 쓸 수 없음(이 단계에 없음)` |
+
+### 8.2 적재 오류 (종료 2, 실행 폴더 없음)
+
+| 오류 | 메시지 |
+|---|---|
+| `TestCount { count }` | `hbs: 테스트 파일은 하나여야 한다(받은 것 <count>개)` |
+| `NotUnicode { path }` | `hbs: <path>: 경로가 유니코드가 아니다` |
+| `OutPath { path, detail }` | `hbs: --out <path>: 절대 경로로 만들지 못했다: <detail>` |
+| `Input(Read { path, detail })` | `hbs: <path>: 파일을 읽지 못했다: <detail>` |
+| `Input(PathForm { text })`, 프로필의 파일 이름(`profile_name_of`) | `hbs: <text>: DUT 프로필의 파일 이름은 <이름>.dut.toml이어야 한다` |
+| `Input(PathForm { text })`, 모델 경로(`resolve_sibling`) | `hbs: <프로필 경로>:<줄>:<칸>: 모델 경로 <text>를 쓸 수 없다: 이 파일의 폴더에서 /로 나눈 상대 경로여야 한다`. 위치는 프로필에서 `sim` 값의 범위 시작이다 |
+| `Input(DigestMismatch { path, expected, actual })` | `hbs: <path>: 다이제스트가 다르다: 기대 <expected>, 읽은 바이트 <actual>` |
+| `Text { path, error: InvalidUtf8 { valid_up_to, error_len } }` | `hbs: <path>:<줄>:<칸>: UTF-8이 아니다: <바이트>`. 위치는 바이트 `valid_up_to`의 위치(그 앞까지의 글에서), `<바이트>`는 거기서부터 `error_len` 바이트(없으면 끝까지, 많아야 4)를 `\xNN`으로 쓴 것(16진수 대문자) |
+| `Toml { path, error: InvalidUtf8 { valid_up_to } }` | 위와 같은 꼴. `<바이트>`는 `valid_up_to`부터 많아야 4바이트 |
+| `Toml { path, error: Syntax { range: Some(r), detail } }` | 두 줄. `hbs: <path>:<줄>:<칸>: TOML이 아니다: <detail>`, 그다음 발췌 줄 `  <줄> \| <그 줄의 글>`. 위치는 `r.start`, 그 줄의 글은 줄 끝을 뺀 내용이고 160 스칼라를 넘으면 앞의 160 스칼라와 `…`다 |
+| `Toml { path, error: Syntax { range: None, detail } }` | `hbs: <path>: TOML이 아니다: <detail>` |
+| `Decode { path }` | `hbs: <path>: 내용을 쓸 수 없다(오류 진단 <n>개, 위에 적었다)`. `<n>`은 그 파일의 심각도 `error`인 진단의 수 |
+| `Registry(DuplicateType(id))` | `hbs: 같은 타입이 둘이다: <id>` |
+
+- `Read::detail`, `Syntax::detail`, `OutPath::detail`은 시스템과 해석기의 글 그대로이고 계약이 아니다. 앞의 글이 계약이다.
+
+### 8.3 저장 오류 (종료 4)
+
+`<기록>`은 실행 폴더의 `run.jsonl` 경로다.
+
+| 오류 | 메시지 |
+|---|---|
+| `Store(Create { path, detail })` | `hbs: <path>: 만들지 못했다: <detail>` |
+| `Store(Exists { path })` | `hbs: <path>: 이미 있다. 덮지 않는다` (실행 폴더면 16번 시도한 마지막 이름) |
+| `Store(Write { path, detail })` | `hbs: <path>: 쓰지 못했다: <detail>` |
+| `Store(Read { path, detail })` | `hbs: <path>: 읽지 못했다: <detail>` |
+| `Store(Line { number, error })` | `hbs: <기록>:<number>: 기록 줄이 아니다: <까닭>`. `<까닭>`: `NotObject` → `JSON 객체가 아니다`, `DuplicateKey { key }` → `같은 키가 둘이다: <key>`, `Missing { field }` → `멤버가 없다: <field>`, `WrongType { field }` → `멤버의 꼴이 다르다: <field>`, `Unencodable { detail }` → `쓸 수 없는 값: <detail>` |
+| `Store(UnknownFields { number, fields })` | `hbs: <기록>:<number>: 이 버전이 모르는 멤버: <fields를 ", "로 이은 것>` |
+| `Store(SourceMismatch)` | `hbs: 내부 결함: 기록 머리의 대상이 저장소의 원천과 다르다` |
+| `Store(InvalidName { name })` | `hbs: 내부 결함: 실행 폴더 이름을 쓸 수 없다: <name>` |
+| `Store(DigestMismatch { expected, actual })` | `hbs: 내부 결함: 저장할 입력의 다이제스트가 다르다: 기대 <expected>, 실제 <actual>` |
+| 다시 읽은 기록 끝의 찢긴 바이트(6.1절) | `hbs: <기록>: 마지막 줄이 찢겼다. 기록이 미완이다` |
+
+- 실행 폴더가 생긴 뒤의 저장 오류면 그다음 줄에 `hbs: 기록이 미완이다: <실행 폴더>`를 쓴다.
+
+### 8.4 엔진과 fold (종료 4)
+
+| 오류 | 메시지 |
+|---|---|
+| `Engine(ContextMismatch { role })` | `hbs: 내부 결함: 계획의 역할 <role>이 선언과 맞지 않는다` |
+| `Engine(UnexpectedInput { detail })` | `hbs: 내부 결함: 엔진이 호스트의 입력을 받지 않았다: <detail>` |
+| `Engine(AlreadyFinished)` | `hbs: 내부 결함: 끝난 엔진에 입력을 넣었다` |
+| `Fold(NoHeader)` | `hbs: <기록>: 기록이 아니다: 머리가 없다` |
+| `Fold(UnknownRecordVersion { record })` | `hbs: <기록>: 기록이 아니다: 모르는 기록 판 <record>` |
+| `Fold(OutOfOrder { n })` | `hbs: <기록>: 기록이 아니다: 줄 번호가 어긋난다(n <n>)` |
+| `Fold(AfterTail { n })` | `hbs: <기록>: 기록이 아니다: 꼬리 뒤에 줄이 있다(n <n>)` |
+| `Fold(MixedSource { n })` | `hbs: <기록>: 기록이 아니다: 원천이 머리와 다른 줄(n <n>)` |
+| `Fold(Misplaced { n })` | `hbs: <기록>: 기록이 아니다: 자리가 없는 줄(n <n>)` |
+
+- 엔진 오류 뒤에는 8.3절의 끝 줄 `hbs: 기록이 미완이다: <실행 폴더>`를 쓴다. `UnexpectedInput::detail`은 계약이 아니다.
+- `ContextMismatch { role }`의 줄은 그 역할에서 계획이 선언과 맞지 않는 모든 경우를 덮는다: DUT 프로필의 역할과 그 타입, 레지스트리의 타입, 안전 동작과 확인 읽기, 폴링 주기, 노드가 부르는 동작·읽기·필드, 동작의 인자 이름(선언에 없는 인자, 빠진 필수 인자)이다(`hbs_engine.md` 3절). 계획과 선언의 어긋남을 말하는 엔진 오류의 갈래는 이것 하나다.
+
+### 8.5 고장과 그 밖의 호스트 메시지 (종료 코드는 fold가 정한다)
+
+| 때 | 메시지 |
+|---|---|
+| `fault` `launch_failed` | `hbs: 시뮬레이터를 띄우지 못했다: <sim_host 경로>: <까닭>` (6.4절, 11.2절) |
+| `fault` `handshake_failed` | `hbs: 시뮬레이터와 첫 요청이 맞지 않았다: <까닭>` (11.2절) |
+| `fault` `open_failed` | `hbs: 역할 <역할>의 장비를 열지 못했다: <까닭>` (11.2절) |
+| `fault` `port_lost` | `hbs: 시뮬레이터와의 연결을 잃었다: <까닭>` (6.5절, 11절) |
+| `fault` `sim_not_exited` | `hbs: 시뮬레이터가 <reap> 안에 끝나지 않았다. 끝내지 않는다` (`<reap>`은 ms 정수와 ` ms`), `Failed`면 `hbs: 시뮬레이터가 끝났는지 알 수 없다: <글>` |
+| 사전 점검이 계획을 거부함(6.1절 8번) | `hbs: 사전 점검이 계획을 거부했다(진단 <n>개). 테스트를 돌리지 않았다`. `<n>`은 `refused` 줄의 진단 수 |
+| 테스트가 없음(6.1절 9번) | `hbs: 테스트가 없다. 시뮬레이터를 띄우지 않았다` |
+| `device.close`나 `shutdown`의 오류 응답 | `hbs: 끝내는 요청에 오류 답: <종류의 철자> <detail>` (`detail`이 없으면 종류만) |
+| `device.close`나 `shutdown`의 알아듣지 못한 응답 | `hbs: 끝내는 요청에 알아듣지 못한 답: <원문>` |
+| `device.close`나 `shutdown`의 응답이 한도 안에 없음 | `hbs: 끝내는 요청에 <sim_reply> 안에 답이 없다` |
+| 받은 `Message`(묶음 A 밖) | `hbs: 시뮬레이터가 보낸 알아듣지 못한 메시지: <원문의 앞 512바이트를 UTF-8로 읽은 글>` |
+| `Event::Fault(오류)` | `hbs: 시뮬레이터의 줄을 읽지 못했다: <오류의 글>` |
+| `Event::Dropped(count)` | `hbs: 시뮬레이터의 메시지 <messages>개와 형식 위반 <faults>개를 버렸다` |
+| `Event::StderrDropped(loss)` | `hbs: 시뮬레이터의 stderr <bytes>바이트를 버렸다` |
+| 실행 파일 경로를 모름(2.1절의 2) | `hbs: 실행 파일의 경로를 알 수 없다: <오류의 글>` |
+| `Output { detail, code }` | `hbs: 결과를 쓰지 못했다: <detail>`. 종료 코드는 `code`(기록의 fold)다(6.2절) |
+
+고장 줄의 `<까닭>`은 그 `fault` 줄의 자세한 것(`kind`와 `text`)에서 짓는다. `<text>`는 자세한 것의 `text` 그대로다.
+
+| 자세한 것의 `kind` | `<까닭>` |
+|---|---|
+| `stdout_closed` | `출력이 닫혔다` |
+| `pipe_read_failed` | `출력을 읽지 못했다: <text>` |
+| `pipe_write_failed` | `입력에 쓰지 못했다: <text>` |
+| `connection_fault` | `연결이 고장으로 끝났다: <text>` |
+| `owner_dropped` | `호스트가 연결을 놓았다` |
+| `input_closed` | `입력이 닫혔다` |
+| `deadline` | `<sim_reply> 안에 답이 없다` (`<sim_reply>`는 ms 정수와 ` ms`) |
+| `not_understood` | `알아듣지 못한 답: <text>` |
+| `transport` | `요청을 보내지 못했다: <text>` |
+| `unencodable` | `보낼 수 없는 인자: <text>` |
+| `launch` | `<text>` |
+| `protocol` | `다른 프로토콜 <text>` |
+| `manifest` | `다른 타입 목록 다이제스트 <text>` |
+| 오류 종류의 철자(`rejected`, `unsupported` 같은 것, 11.2절) | `오류 답 <kind>`, `text`가 있으면 그 뒤에 ` <text>` |
+
+- 앞의 열 행은 `hbs_record.md` 5.4절 "포트를 잃은 이유"의 목록 그대로다(같은 낱말, 같은 순서). 뒤의 넷은 연결의 끝이 아닌 고장의 자세한 것이고 이 문서가 정한다(18절 9).
+- `<원문>`과 `not_understood`의 `<text>`는 받은 JSON 글 그대로다. 그 원문은 기록의 자세한 것(`text`)과 같은 글이다.
+- `hbs_rpc` 오류의 글은 `hbs_rpc::Error`의 `Display`이고 계약이 아니다.
+
+### 8.6 골격의 줄 (S1-15가 없앤다)
+
+| 때 | 메시지 |
+|---|---|
+| 골격의 `hbs.exe` | `hbs: 쓸 수 없음(이 단계에 없음: hbs run의 본문이 아직 없다)` |
+| `UsageError::NotInThisStage`, `CliError::NotInThisStage` | 같은 글 |
+
+## 9. 연결 모듈 (I12, HB-11)
+
+- 한 모듈 `src/link.rs`가 실행의 `hbs_rpc` 연결을 혼자 쥔다. 시뮬레이터를 띄우는 것(`connect_device`, `LaunchSpec`)도 그 모듈만 한다.
+- 장비 호출의 입구는 그 모듈의 하나뿐이고 `CheckedCall`을 값으로 받는다. 그 입구가 `into_parts`로 열어 `hbs_wire::device::Invoke`로 바꾸고 한 번 보낸다. 다시 보내지 않는다(I7).
+- 다른 모듈은 연결, 띄우기, invoke 메서드와 그 본문, 연결에 요청을 보내는 메서드, 확인된 호출 열기를 이름으로 부르지 않는다. 시험 `link`가 `src/` 아래 `link.rs` 밖의 모든 `.rs`에서(줄 주석은 빼고) 이것들이 없음을 본다: 식별자 `connect_device`, `Connection`, `LaunchSpec`, `DeviceInvoke`, `Invoke`(`hbs_wire::device::Invoke`), `into_parts`, 메서드 호출 `.request(`와 `.request_in(`(같은 이름의 변수와 필드는 호출이 아니다), invoke 메서드의 전송 이름(`Method::DeviceInvoke.as_str()`의 글). 그래서 `link.rs`가 내준 연결을 받아 `Invoke` 본문을 짓거나 `device.invoke`를 `request_in`으로 보내는 둘째 길도 잡힌다. 이 시험은 S1-15 뒤에도 남는다.
+- 이것은 한 크레이트 안의 모듈 비공개와 검토다. 3단계에서 `hbs_link`가 호스트 고리를 맡을 때 크레이트 경계가 된다. invoke 길을 그 크레이트에 가두는 훑기 규칙은 주도 세션의 도구 일이다(계획 계약 21).
+
+## 10. 시나리오의 기대 출력 (ACC-1.6)
+
+기준 기록과 `hbs_record::fixtures::result_<id>()`, `exit_<id>()`에서 손으로 쓴 것이다. 마지막 줄 `기록: <실행 폴더>`는 모든 시나리오에 있고 아래에 적지 않았다. 시험 `scenarios`가 이 줄들이 계약 19의 fold fixture와 7.1, 7.2절의 규칙으로 맞는지 본다.
+
+| id | 종료 | stdout의 줄(폴더 줄 앞) |
+|---|---|---|
+| `pass` | 0 | `[시뮬레이션 실행] 통과: Power on draws nominal current` |
+| `fail_current` | 1 | `[시뮬레이션 실행] 실패: Power on draws high current` |
+| `fail_teardown` | 1 | `[시뮬레이션 실행] 실패: Current is in range from the first sample`, `[시뮬레이션 실행] 통과: Power on draws nominal current after a failed test` |
+| `limit_static` | 2 | 없음 |
+| `foreign_setpoint` | 2 | `[시뮬레이션 실행] 오류: Output stays off when the setpoint is foreign` |
+| `nothing` | 3 | 없음 |
+| `no_verdict` | 0 | `[시뮬레이션 실행] 판정 없음: Output switches without a check` |
+| `peer_faults` | 2 | `[시뮬레이션 실행] 판정 없음: Output is switched on and left on`, `[시뮬레이션 실행] 오류: Device rejects a setting`, `[시뮬레이션 실행] 오류: Device fails a setting`, `[시뮬레이션 실행] 오류: Request is not sent`, `[시뮬레이션 실행] 오류: Adapter rejects a request`, `[시뮬레이션 실행] 오류: Outcome of switching off is not known`, `[시뮬레이션 실행] 오류: Connection fails while switching off`, `[시뮬레이션 실행] 오류: Reading has an origin this version does not know`, `[시뮬레이션 실행] 오류: Reading has a value outside its type`, `[시뮬레이션 실행] 통과: Reading has no earlier time bound`, `[시뮬레이션 실행] 끝 상태 main 채널 1: 실패` |
+| `sim_lost` | 2 | `[시뮬레이션 실행] 오류: Power on draws nominal current`, `[시뮬레이션 실행] 끝 상태 main 채널 1: 알 수 없음` |
+
+- stderr에 있어야 하는 줄: `pass`, `fail_current`, `fail_teardown`(둘), `sim_lost`(`pass.hbt`를 돈다)는 `always` 줄의 경고 `window-from-send`(7.3절). `limit_static`은 `limit-exceeded` 진단과 8.5절의 거부 줄. `nothing`은 8.5절의 "테스트 없음" 줄. `sim_lost`는 8.5절의 `port_lost` 줄(`출력이 닫혔다`).
+
+## 11. 응답 대응표 (ER-3, FB-2, FB-5, I7, OD-41)
+
+호스트가 장비 호출의 결과를 엔진에 넘기기 전에 하는 것이다. 이 대응은 엔진이 왜 물었는지에 기대지 않는다. 받은 본문은 `hbs_wire`의 `Body::decode`로 읽고, 값은 `value_from_wire`로 선언에 대 본다.
+
+### 11.1 `device.invoke` → `CallReply`
+
+| 호스트가 본 것 | `CallReply` | 기록되는 자세한 것 |
+|---|---|---|
+| 결과, `outcome` `done`, 모르는 멤버 없음, 동작이면 `values`가 비었고, 읽기면 `values`가 그 읽기가 선언한 필드를 정확히 하나씩 갖고(값 하나짜리 읽기는 읽기 이름의 필드 하나), 값마다 `value_from_wire`가 받고, 출처가 이 판이 아는 철자이고 그 읽기가 선언한 출처(상한)보다 높지 않고, 시계가 이 판이 아는 철자 | `Done { values }`. `values`는 응답의 순서로 `Observed { name, value, origin, t, clock }`이고 `t`와 `clock`은 알린 그대로다 | 없다 |
+| 결과, `outcome` `rejected`, 모르는 멤버 없음, `values` 빔 | `DeviceRejected` | `{kind: rejected}` |
+| 결과, `outcome` `failed`, 모르는 멤버 없음, `values` 빔 | `Failed` | `{kind: failed}` |
+| 오류, 종류 `rejected`, `unsupported`, `out_of_range` | `AdapterRejected` | `{kind: <종류의 철자>, text: <detail>}`(`detail`이 없으면 `text` 없음) |
+| 오류, 종류 `not_sent` | `NotSent` | `{kind: not_sent, text: <detail>}` |
+| 오류, 종류 `outcome_unknown` | `Unknown(AdapterSaidUnknown)` | `{kind: outcome_unknown, text: <detail>}` |
+| 오류, 종류 `io` | `Unknown(Io)` | `{kind: io, text: <detail>}` |
+| 요청을 쓴 뒤 알아듣지 못한 것 전부: 모르는 `outcome`, 출처, 시계, 오류 종류의 철자, 모르는 멤버, 복호되지 않는 본문, 선언에 없는 필드나 빠진 필드, 타입에 맞지 않는 값, 상한보다 높은 출처, `done`이 아닌데 값이 있음 | `Unknown(NotUnderstood)` | `{kind: not_understood, text: <받은 result나 error 멤버의 JSON 글 그대로>}` |
+| `sim_reply` 안에 응답이 없음 | `Reply` 없음: `PortLost { outstanding: Written(Deadline), detail: {kind: deadline} }`. 시뮬레이터가 답하지 않으면 잃은 것이다(계획 3.12절 규칙 6). 벤치에서 같은 일은 계약 32가 호출의 `Unknown(Deadline)`과 접속점의 사다리로 정한다 | 엔진이 그 호출을 `unknown`, `{kind: deadline}`으로 쓴다 |
+| 연결이 응답 전에 끝남 | `Reply` 없음: `PortLost { outstanding: Written(ReplyLost), detail: <그 연결의 끝 이유의 낱말> }`(`hbs_record.md` 5.4절, 6.5절) | 엔진이 그 호출을 `unknown`, `{kind: reply_lost}`로 쓴다 |
+| 요청을 쓰지 못함(보내기 전 거절, 쓸 수 없는 인자) | `Reply` 없음: `PortLost { outstanding: NotWritten, .. }`(6.5절) | 엔진이 그 호출을 `not_sent`, `t` 없이 쓴다 |
+
+- 알아듣지 못한 응답은 `Failed`도 `Done`도 아니다. 출처가 상한보다 낮은 값은 오류가 아니고 알린 그대로 간다(HB-25: 어댑터는 낮출 수 있다). 그 값의 가치는 가드와 판정 규칙이 정한다. 가드는 비교하는 필드의 있음과 타입을 스스로 본다(`field_missing`, `value_unreadable`).
+- 계획의 표의 행 "the request could not be written → `NotSent`"는 1단계에서 `PortLost`의 `NotWritten`이다. `Reply`는 쓴 요청에만 오고 그 줄에는 언제나 `t`가 있다(`hbs_engine.md` 15절의 10). `Reply`로 오는 `NotSent`는 어댑터가 오류 `not_sent`로 답한 경우뿐이다.
+- 자세한 것의 `kind`는 `hbs_record.md` 5.4절의 낱말이다. `UnknownCause`의 철자는 `UnknownCause::as_str()`, 오류 종류의 철자는 `ErrorKind::as_str()`에서 온다. 포트를 잃은 자세한 것은 그 절 "포트를 잃은 이유"의 목록 하나만 쓴다.
+
+### 11.2 그 밖의 메서드
+
+| 메서드 | `done`으로 받는 것 | 그 밖 |
+|---|---|---|
+| `initialize` | `protocol`이 `PROTOCOL`, 타입 목록 다이제스트 멤버가 레지스트리 다이제스트의 16진 부분, 모르는 멤버 없음. 어댑터 이름과 판은 보지 않는다 | `fault` `handshake_failed`. 자세한 것: 다른 프로토콜 `{kind: protocol, text: <받은 수>}`, 다른 다이제스트 `{kind: manifest, text: <받은 글>}`, 오류 응답 `{kind: <종류의 철자>, text: <detail>}`(`detail`이 없으면 `text` 없음), 알아듣지 못함 `{kind: not_understood, text: <받은 result나 error 멤버의 JSON 글 그대로>}`, 요청을 쓰기 전의 거절이나 응답 전의 연결 끝은 `hbs_record.md` 5.4절 "포트를 잃은 이유"의 낱말(그 순간의 실제 이유, 6.5절과 같은 규칙). 한도가 지나면 `handshake_failed`가 아니라 `fault` `launch_failed` `{kind: deadline}`이다(5절) |
+| `device.open` | 끝점이 하나이고, 그 `type`이 역할의 타입 id의 글이고, 채널이 정확히 하나, 모르는 멤버 없음. `device`, 끝점 id, 채널을 그 역할에 쓴다. 1단계는 역할마다 채널이 정확히 하나다. 채널이 하나가 아닌 `device.open`의 답은 호스트가 `fault` `open_failed`(종료 2)로 받는다(`hbs_engine.md` 4.4절과 같다) | `fault` `open_failed`. 자세한 것은 `initialize`의 오류 응답, 알아듣지 못함, 쓰기 전 거절과 연결 끝과 같은 꼴이고, 한도는 `{kind: deadline}`이다. 끝점이 하나가 아니거나, 그 `type`이 다르거나, 채널이 하나가 아닌 답은 알아듣지 못함과 같이 `{kind: not_understood, text: <받은 result 멤버의 JSON 글 그대로>}`다 |
+| `device.safe_plan` | `stored`가 보낸 `revision`과 같다 | `ExchangeOutcome`: 오류 `rejected`, `unsupported`, `out_of_range`는 `AdapterRejected`, `not_sent`는 `NotSent`, `outcome_unknown`은 `Unknown(AdapterSaidUnknown)`, `io`는 `Unknown(Io)`, 알아듣지 못함(다른 `stored` 포함)은 `Unknown(NotUnderstood)`. 자세한 것은 11.1절과 같다. 한도와 연결 끝은 `PortLost` |
+| `device.safe` | 채널마다 {끝점, 채널, `commanded`}. 끝점이 그 역할의 끝점이고 채널이 연 채널이다. `SafeResult::channels`는 응답의 순서로 `SafeChannelResult { channel, commanded: Some(..) }`다 | `ExchangeOutcome`은 `device.safe_plan`과 같다. `done`이 아니면 `channels`는 `[]`다. 1단계 프로토콜은 `commanded`를 반드시 싣으므로 호스트가 `None`을 만드는 일은 없다 |
+| `sim.advance` | `delivered_through_ns`가 보낸 `to_ns`와 같다 | 오류 응답, 다른 값, 알아듣지 못함: 시뮬레이터의 시계를 믿을 수 없으므로 잃은 것이다. `PortLost { outstanding: None, detail: {kind: not_understood, text: <원문>} }`. 한도와 연결 끝은 11.1절과 같다 |
+| `device.close`, `shutdown` | 빈 결과 | 6.6절. 기록에 들지 않는다 |
+
+- 다른 다이제스트를 다룰 때의 낱말 `manifest`와 `protocol`은 이 문서가 정했다(18절 9).
+
+## 12. 1단계 가드와 나중의 가드
+
+1단계 가드를 가드 전부로 여기지 않도록 이 표를 둔다. 본문은 `hbs_engine.md` 6절과 10절이다.
+
+| 점검(설계 7장) | 1단계 | 오는 곳 |
+|---|---|---|
+| 효과 등급과 대상 | 시뮬레이션 대상. `destructive`, `unguarded` 거부 | 무장, 토큰, 정의되지 않은 동작을 `energize` 이상으로: 계약 32, 3단계 관문 |
+| 한계가 붙은 인자와 역할의 한계 | 있다 | 장비 정격: 계약 24 |
+| `requires_fresh` | `on` 앞에서 언제나 읽는다. 신선함의 기억이 없다 | 무효화 사건: 계약 32 |
+| 디버거 영역, 이미지 구간, 보드 신원, 허용 목록 | 없다(그 키는 복호에서 거부된다) | 계약 23, 24, 32 |
+| 안전 계획, 사다리, 통전 기록부, 장비 잠금, 건강, 콘솔 제어 처리기 | 안전 계획을 저장하고 끝에서 한 번 실행한다. 사다리는 없다 | 계약 31, 32와 `hbs_machine_store` |
+
+## 13. 보장
+
+1. 종료 코드는 쓰고 다시 읽은 기록의 fold이거나, 기록을 쓸 수 없었으면 4다. 결과 줄을 stdout에 쓰지 못해도 코드는 그 fold의 것이고, 쓰지 못한 사실은 stderr에 있다. 진실은 기록 하나다.
+2. stdout의 테스트 줄마다 단계 라벨 `시뮬레이션 실행`과 ux.md 3절의 판정 낱말이 있고, 낱말이 이유를 요구하면 이유가 있다(I13, ER-8). 판정 없음은 통과로 불리지 않는다.
+3. 정리 실패는 판정과 종료 코드를 바꾸지 않지만 그 테스트의 줄에 `정리 실패`로 보인다. 준비 실패도 그 줄에 보인다.
+4. 모델이 없는 프로필의 실행은 "DUT 모델 없음" 줄을 가진다.
+5. `hbs.exe`는 환경 변수와 설정을 읽지 않는다. 자기 옆의 `hbs-sim.exe` 말고는 띄우지 않고, 띄운 것을 죽이지 않는다(`Cooperative`).
+6. 테스트 바이트는 제어 통로로 가지 않는다. 시뮬레이터는 입력 저장소의, 호스트가 다이제스트를 계산한 바이트를 읽는다.
+7. 거부된 호출은 요청이 되지 않는다(엔진이 `Effect::Call`을 내지 않는다). 확인된 호출 하나는 요청 하나가 한 번 된다.
+8. 알아듣지 못한 응답은 알 수 없음이고 원문이 기록된다. 실패나 `done`으로 읽히지 않는다.
+9. 사용법 오류와 적재 오류 뒤에는 실행 폴더가 없다. 실행 폴더가 생긴 뒤에는 기록을 지우거나 고치지 않는다.
+10. 사용자에게 보이는 모든 오류는 8절의 글이고 파일과 위치를 말한다(ER-2). 아무 오류도 삼키지 않는다(ER-4).
+11. 포트를 잃은 기록의 자세한 것은 실제로 일어난 이유이고 `hbs_record.md` 5.4절 "포트를 잃은 이유"의 낱말이다. 일어나지 않은 이유를 적지 않는다.
+12. 기록의 경로(`inputs[].path`)는 받은 그대로의 글이다. 유니코드가 아닌 경로는 거부하고 다른 글로 바꿔 담지 않는다.
+13. 1단계 호스트는 역할마다 채널 하나를 연 답만 받는다(11.2절).
+
+## 14. 호출자가 가정하면 안 되는 것
+
+- `CheckedCall`을 두 번 보낼 수 있다.
+- 엔진이 시간을 잰다. 시험 시간은 가상이고 호스트의 실제 시간 한도는 시뮬레이터의 생존만 본다.
+- `hbs run`이 저장하지 않은 글을 받는다.
+- 사용법이나 적재 오류 뒤에 실행 폴더가 있다.
+- 종료 코드 0이 모든 테스트가 통과했다는 뜻이다(판정 없음도 0이다).
+- stdout의 줄이 기록의 전부다. 기록이 진실이다.
+- `Diagnostic::message`, `Read::detail`, `Syntax::detail`, `hbs_rpc` 오류의 글, `UnexpectedInput::detail`, `Debug` 출력의 모양.
+- 시뮬레이션 실행의 통과가 벤치나 드라이버의 검증이다(설계 7장, 13장).
+- `hbs-sim.exe`가 stdin이 닫힐 때 안전 계획을 실행한다. 1단계는 그것을 주장하지도 시험하지도 않는다(계약 44).
+- 포트를 잃은 자세한 것이 언제나 `stdout_closed`다. 실제 끝 이유다(6.5절).
+
+## 15. 이 단계에 없는 것
+
+| 없는 것 | 어디서 오나 |
+|---|---|
+| `parse_args`와 `run`의 본문, 실행 파일의 본문, 8절의 글을 짓는 코드, 연결 모듈 | 구현 꾸러미 S1-15(1단계 물결 5). 본문과 함께 `NotInThisStage`와 8.6절이 없어진다 |
+| `check`, `plan`, `fmt`, `pack`, `probe`, `safe`, `engine` 모드, `--bench`, `--arm`, `--test`, `--tag`, `--image`, `--require`, 테스트 파일 여럿 | 나열된 계약이 없다(OD-42). 주도 세션이 CLI 계약을 2단계나 3단계 앞에 둔다 |
+| 장치, 시계, 전송 trait과 제어 입력(Stop, "안전 상태로"), 콘솔 제어 처리기 | 계약 32, 33 |
+| 호스트 고리를 `hbs_link`가 맡는 것 | 3단계 |
+| 팩 매니페스트로 타입 파일을 찾는 것 | 계약 23, 24 |
+| 프로젝트 안의 `.hbstudio\runs\` | 정해지지 않았다(`hbs_run_store.md` 11절). 1단계는 `--out`을 쓴다 |
+| JUnit, CSV 내보내기 | 7단계(EXE-6) |
+| 시뮬레이터가 끝나지 않을 때 실제 시간 한도 뒤에 끝내는 것 | 계약 31(`SafeOnEof`)이 정한다(결정 2절 2번) |
+
+## 16. 구현 꾸러미가 닫는 것 (S1-15, ACC-1.6)
+
+S1-15가 읽는 계약 문서는 이것과 위의 모든 접점 문서(`hbs_engine.md`, `hbs_wire.md`, `hbs_record.md`, `hbs_run_store.md`, `hbs_files.md`, `hbs_sim.md`, `hbs_rpc.md`, `hbs_testkit.md`)다.
+
+- `hbs_testkit::supervise` 아래에서, 한글과 공백이 든 임시 폴더에 지은 설치 배치(`hbs.exe`, `hbs-sim.exe`, `packs\std\types\supply.type.toml`)로 시뮬레이터 시나리오 일곱을 진짜 `hbs-sim.exe`로 돈다: 종료 코드 0, 1, 1, 2, 2, 3, 0. `run.jsonl`이 `mask_header` 뒤에 기준 기록과 같다. 테스트 줄이 10절과 바이트로 같고 폴더 줄과 10절의 stderr 줄이 있다.
+- 재생 상대를 `hbs-sim.exe`로 놓고(OD-36): 실제 시뮬레이터 대화록 다섯마다 상대의 일지에 적힌 `hbs.exe`가 보낸 줄이 대화록의 `> ` 줄과 `mask_transcript_line` 뒤에 같다. `peer_faults`와 `sim_lost`가 기준 기록을 주고 종료 2다.
+- 멈춤 시험 하나: 상대가 답하지 않는다(`sim_lost` 대본의 `! exit` 줄을 시험이 `! hold`로 바꾼다). 짧은 `sim_reply`로 `run`이 `port_lost`를 기록한다(TS-14).
+- 표 시험: `peer_faults.transcript`의 모든 응답 줄과 메시지 `variants.lines`의 응답 줄을 11절의 대응에 넣어 이 표에서 쓴 기대와 견준다.
+- 3.3절의 표의 행마다, 8절의 표의 행마다 사례 하나. 유니코드가 아닌 인자(짝 없는 서로게이트)도 사례 하나다.
+- 쓰기가 실패하는 `out`으로 `run`이 `Output`을 돌려주고 그 `exit_code`가 기록의 fold라는 것(13절 1).
+- 포트를 잃은 자세한 것이 실제 끝 이유라는 것: 재생 상대가 끝나는 `sim_lost`는 `stdout_closed`, 짧은 `sim_reply`의 멈춤 시험은 `deadline`.
+- 시험은 `hbs-sim.exe`와 재생 상대를 cargo가 지은 `hbs.exe` 옆(`CARGO_BIN_EXE_hbs`와 같은 폴더)에서 찾고, 없으면 없는 파일을 이름으로 대며 실패한다. gate가 둘을 먼저 짓는다(`testBins`). 따로 돌릴 때는 `hbs_simhost`와 `hbs_testkit`의 실행 파일을 먼저 지어야 한다.
+- `tests/link/`는 그대로 둔다. `tests/skeleton/`은 본문을 채울 때 그 동작의 시험으로 바꾼다. `tests/scenarios/`의 기대 줄은 10절의 것이고, 실제 출력과 견주는 데 쓴다.
+- `docs/interfaces/`의 문서, 다른 크레이트의 `src/fixtures/`, `fixtures/`, `packs/`는 고칠 수 없다. 틀려 보이는 기준은 고치지 않고 보고한다.
+
+## 17. 만든 방법
+
+- 골격은 계획 계약 21의 시그니처를 옮겼다. 2절의 끝이 바꾼 곳을 적는다. 3절과 5~11절은 계획 1.1절, 1.3절, 계약 21, 3.8~3.12절, 결정 파일, 이웃 접점 문서(엔진, 전송, 기록, 저장)에서 썼다. 10절의 줄은 시나리오 파일의 제목과 `hbs_record::fixtures`의 fold에서 손으로 썼다.
+- 시험(`tests/hbs_cli.rs`, 모듈 `exit`, `install`, `limits`, `link`, `scenarios`, `skeleton`, `support`, `surface`):
+  - `surface`: 함수의 시그니처를 함수 포인터에 묶어 고정한다.
+  - `install`: 배치의 두 경로, 실행 파일만 따른다는 것, 이 저장소의 `packs/std/`가 그 배치에 맞는 파일을 갖는다는 것.
+  - `limits`: OD-40의 값, `sim_reply`가 호출 기한보다 크다는 것.
+  - `exit`: 갈래마다 `exit_code`. `Output`은 그것이 지닌 fold의 코드를 준다.
+  - `link`: 9절의 훑기와 그 훑기의 자기 시험(주석을 빼는 것, 둘째 길의 `Invoke`·`request_in`·`request`·메서드 이름을 잡는 것, 같은 이름의 변수와 필드를 호출로 보지 않는 것).
+  - `scenarios`: 10절의 줄과 종료 코드가 계약 19의 fold fixture와 7.1, 7.2절의 규칙으로 맞는다. 판정 없음이 통과로 보이지 않는다. 준비 실패와 정리 실패의 꼴. 시나리오마다 입력, 기준 기록, 대화록(자식이 있는 시나리오만)이 저장소에 있다.
+  - `skeleton`: `parse_args`와 `run`이 이 단계의 오류로 답하고 아무것도 쓰지 않으며 폴더를 만들지 않는다. 골격의 `hbs.exe`를 감독기 아래에서 띄워 종료 2, 빈 stdout, 8.6절의 줄만 있는 stderr, 만들어지지 않은 폴더를 본다.
+
+## 18. 계획의 글자보다 더 정한 것
+
+S1-15가 이 문서만 읽고 구현하므로 계약 단위가 정했다. 주도 세션의 확인이 필요하다.
+
+| # | 정한 것 | 계획과 설계가 말한 것 |
+|---|---|---|
+| 1 | `CliError`: `Text`와 `Toml`에 경로를 더했다. `TestCount`, `NotUnicode`, `OutPath`, `Registry`, `Engine`, `Fold`, `Output`을 더했다. `CliError::exit_code`를 더했다(4는 `Store`, `Engine`, `Fold`, `Output`은 그것이 지닌 fold의 코드, 나머지는 2) | 계획: `Input, Text(TextError), Toml(TomlError), Decode { path }, Store, NotInThisStage`. 그러나 `Registry::new`, `Engine::new`·`handle`, `fold`, 출력 쓰기도 실패할 수 있고, 저장 실패는 4다(계획 계약 21). 결과 줄을 쓰지 못해도 종료 코드는 기록의 fold다(패키지 검토 B-F3의 결정) |
+| 2 | `Install::sim_host`, `Install::type_files`를 더했다 | 계획: `beside`뿐. 배치를 시험할 길이 없었다 |
+| 3 | `run`이 돌려주는 오류의 메시지는 `run`이 `err`에 쓴다. 실행 파일은 종료 코드만 고른다. 사용법 오류는 실행 파일이 쓴다 | 계획: `run`이 `err`를 받는다. 누가 오류 글을 쓰는지는 말하지 않았다. 위치와 발췌(ER-2)에는 파일의 바이트가 필요하고 그것은 `run`에 있다 |
+| 4 | 3.3절의 규칙: 첫 인자가 명령, 뒤 계약의 명령과 선택은 `NotSupportedYet`, `-`로 시작하는 그 밖의 인자와 빈 글은 `Unknown`, 값은 다음 인자 그대로, 빈 값은 `Missing`, 둘째 테스트 파일은 `NotSupportedYet { option: "<test.hbt>" }`, 빠진 것을 보는 순서 | 계획: 다른 선택은 그 이름을 대는 사용법 오류. 세부는 없다 |
+| 5 | stdout의 꼴(7.1절): `DUT 모델 없음` 줄이 맨 앞, 끝 상태 줄의 꼴, 폴더 줄 `기록: <폴더>`, 덧붙는 낱말 `, 준비 실패`와 `, 정리 실패`. 거부, 고장, 테스트 없음은 stdout에 없고 stderr의 8.5절 줄로 보인다 | OD-26: 테스트 줄 `[시뮬레이션 실행] <판정 낱말>: <제목>`, 확인됨이 아닌 끝 상태마다 줄, "DUT 모델 없음", 마지막 줄이 폴더. 결정 2절 1번: 판정 낱말 뒤에 `정리 실패`. 준비 실패를 보이는 것은 ER-3("준비 실패, 실패, 정리 실패를 다르게")에서 왔다 |
+| 6 | `SkipReason::FeatureMissing`의 낱말 `필요한 기능 없음` | 설계와 용어집에 낱말이 없다(용어집: "기능 표지가 없다"). 주도 세션이 정했다(꾸러미 S1-C 결정 9절 73). 1단계에는 나오지 않는다 |
+| 7 | 진단 줄의 꼴(7.3절): 칸을 맞추지 않고 빈칸 하나, `unresolved` 종류의 대괄호를 뺌, 한계 데이터를 줄 끝에 붙임, 파일의 순서, 메시지는 진단의 `message` 그대로 | 설계 6.9절의 예(칸을 맞춘 꼴). 진단 종류마다의 문장은 계약 22의 오류 말뭉치다. `hbs_plan.md` 2절은 "사용자가 보는 진단의 글은 `hbs_cli.md`가 가진다"고 적는데, 진단의 문장은 낸 크레이트의 `message`이고 계약이 아니다(`hbs_script.md` 7절, `hbs_bench.md` 6절, `hbs_catalog.md` 5.2절). 이 문서는 줄의 꼴만 가진다 |
+| 8 | 실행 id는 `00000001`부터, 겹치면 하나 큰 수, 많아야 16번. `out`을 `std::path::absolute`로 절대 경로로 만든다(시뮬레이터의 작업 폴더와 입력 경로가 절대 경로여야 한다: `hbs_rpc`가 상대 경로를 거부한다). 못 지으면 `OutPath`이고 사용법 오류처럼 종료 2다(실행 폴더도 기록도 없다) | 계획: "pick a run id, next id on `Exists`, a fixed number of tries". 처음 값과 수는 없다. `OutPath`는 패키지 검토의 계약 문제 B의 5에 대한 결정이다 |
+| 9 | 고장의 자세한 것(6.4절, 6.5절, 6.6절, 11.2절): 연결의 끝, 쓰기 전 거절, 한도, 알아듣지 못함은 `hbs_record.md` 5.4절 "포트를 잃은 이유"의 낱말만 쓰고 그 값은 실제 이유다(`port_lost`, 그리고 연결의 끝이 낳은 `launch_failed`·`handshake_failed`·`open_failed`). 연결의 끝이 아닌 고장의 낱말은 이 문서가 정했다: `launch`, `protocol`, `manifest`, `reap`, 오류 응답의 종류 철자, 열기 답의 모양 어긋남(`not_understood`). `sim.advance`의 틀린 답은 시뮬레이터를 잃은 것이다(`PortLost`, `outstanding: None`). `device.close`와 `shutdown`의 실패는 기록에 들지 않고 stderr에 보인다. 8.5절의 `<까닭>` 표가 낱말마다의 글이다 | 계획: 고장 종류 다섯, 기록되는 자세한 것은 "the end reason", 한도의 `deadline`. 띄우기, 인사, 열기, 거두기의 자세한 것과 `sim.advance`·`close`·`shutdown`의 실패는 말하지 않았다. 기록 `variants.lines`의 고장 줄은 모양의 예이고 호스트의 낱말이 아니다. 포트를 잃은 이유의 목록 하나는 패키지 검토 B-F1, B-F7의 결정이다 |
+| 10 | `initialize`의 판정에서 어댑터 이름과 판은 보지 않는다. `device.open`의 응답은 끝점 하나, 역할의 타입, 채널 정확히 하나여야 한다. 아니면 `open_failed`(종료 2) | 계획: `protocol`과 `manifest_sha256`을 견준다. 열기 응답의 모양은 OD-5의 시뮬레이션 세션. 채널 하나는 엔진 문서 4.4절과 같다(패키지 검토 A-F5, B-F2의 결정) |
+| 11 | 받은 메시지는 모두 `Lossy`로 분류하고, 버림과 형식 위반과 시뮬레이터의 stderr를 `err`에 보인다. 기록에는 들지 않는다 | 계획에 없다. 묶음 A에는 어댑터가 보내는 메시지가 없다 |
+| 12 | 환경은 `ExplicitOnly(vec![])`(빈 환경)다 | 계획: "no environment variable". 빈 환경에서 `hbs-sim.exe`가 뜨는지는 확인하지 않았다(S1-15가 처음 본다) |
+| 13 | 다시 읽은 기록 끝의 찢긴 바이트는 미완이고 4다 | `hbs_run_store.md` 8절의 6. `fold`는 사건만 받는다 |
+| 14 | 기록이 생긴 뒤의 저장 실패와 엔진 오류에서 호스트가 시뮬레이터를 안전하게 하는 순서(`device.safe`, `device.close`, `shutdown`, stdin 닫기, 거두기) | 계획: "makes the simulator safe and shuts it down as far as it can, writes nothing more, and returns 4" |
+| 15 | 응답 대응표의 "쓰지 못한 요청"은 `PortLost`의 `NotWritten`이다(11.1절) | `hbs_engine.md` 15절의 10이 요청했다 |
+| 16 | 시작의 한도: `connect_device`의 future와 `initialize`의 응답을 `sim_reply`로 기다리고, 지나면 `fault` `launch_failed` `{kind: deadline}`이다(5절, 6.1절의 10과 11) | `hbs_rpc.md`: 엔진 호스트는 기한 없이 기다리지 않는다. 한도는 정하지 않았다. 패키지 검토의 계약 문제 B의 4에 대한 결정 |
+| 17 | 유니코드가 아닌 인자는 `parse_args`가 자리와 상관없이 `UsageError::NotUnicode { argument }`로 거부한다. 다른 호출자의 요청과 설치의 경로는 `run`이 0번에서 `CliError::NotUnicode { path }`로 거부한다(종료 2, 실행 폴더 없음) | `hbs_record::InputRef::path`는 글이다. 손실 변환은 기록에 없는 파일 이름을 적는다. 패키지 검토 B-F9의 결정: 기록의 경로는 늘 받은 그대로의 글이다 |

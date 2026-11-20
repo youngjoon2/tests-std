@@ -4,6 +4,7 @@ members = [
     "crates/hbs_rpc",
     "crates/hbs_ui",
     "crates/hbs_shell",
+    "crates/hbs_workspace",
     "crates/hbs_text",
     "crates/hbs_schema",
     "crates/hbs_script",
@@ -47,6 +48,7 @@ hbs_run_store = { path = "crates/hbs_run_store" }
 hbs_simhost = { path = "crates/hbs_simhost" }
 hbs_cli = { path = "crates/hbs_cli" }
 hbs_testkit = { path = "crates/hbs_testkit" }
+hbs_workspace = { path = "crates/hbs_workspace" }
 serde = "=1.0.229"
 serde_json = { version = "=1.0.154", features = ["preserve_order", "raw_value"] }
 futures = { version = "=0.3.34", default-features = false, features = ["std", "async-await"] }

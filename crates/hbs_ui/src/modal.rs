@@ -1,24 +1,22 @@
 //! A modal box with up to three answers, and the overlay layer that hosts it (contract 46;
-//! S1-CG plan 3.4).
+//! S1-CG plan 3.4, `hbs_ui.md` 46.19).
 //!
 //! The content is a checked value ([`ModalSpec`]), so the entity constructor cannot fail.
 //! The host shows the box inside [`overlay_layer`], moves focus into it, and on
 //! [`ModalChosen`] hides it and restores focus.
-//!
-//! Contract 46 skeleton: the values, the constructor, the accessors and the overlay layer
-//! work; the drawing of the box answers with the stage stub of [`ModalError`] until package
-//! S1-G1b fills it.
 //
 // The occluding layer uses the hit-test API of https://github.com/zed-industries/zed,
 // e8bc16acee5ae1937600d571d441c4b5d7b0d288, crates/gpui/src/elements/div.rs (Apache-2.0),
-// as this kit's menu does. See ../NOTICE.md.
+// as this kit's menu does; the box uses the focus, key and paint-probe API of the same
+// commit, crates/gpui/src/elements/{div,canvas}.rs. See ../NOTICE.md. The answer rules are
+// original.
 
 use crate::{UiAppearance, UiStyle, metrics::FONT_FAMILY, theme::Token};
 use gpui::{
-    App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseDownEvent, Pixels,
-    Render, SharedString, Window, div, prelude::*, px,
+    App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, KeyDownEvent,
+    MouseButton, MouseDownEvent, Pixels, Render, SharedString, Window, canvas, div, prelude::*, px,
 };
-use std::fmt;
+use std::{cell::RefCell, fmt, rc::Rc};
 
 /// The most answers a box offers.
 pub const MODAL_CHOICES_MAX: usize = 3;
@@ -100,8 +98,6 @@ pub enum ModalError {
     TooManyChoices,
     EmptyText,
     IndexOutOfRange,
-    /// Contract 46 skeleton: the body comes with package S1-G1b.
-    NotInThisStage,
 }
 
 impl fmt::Display for ModalError {
@@ -111,7 +107,6 @@ impl fmt::Display for ModalError {
             Self::TooManyChoices => write!(f, "답은 {MODAL_CHOICES_MAX}개까지입니다"),
             Self::EmptyText => f.write_str("제목, 글, 덧붙임, 답 가운데 빈 글이 있습니다"),
             Self::IndexOutOfRange => f.write_str("처음 포커스나 취소의 번호가 답의 밖에 있습니다"),
-            Self::NotInThisStage => f.write_str("이 단계에 없음"),
         }
     }
 }
@@ -132,12 +127,25 @@ pub struct ModalFrame {
     pub focused: Option<usize>,
 }
 
+/// The width of the box (ours): the kit's tooltip width, narrowed by the layer when the
+/// window is narrower.
+const MODAL_WIDTH_REM: f32 = 24.;
+
 /// A box with a title, a message, an optional detail line and one to three answers.
+///
+/// One focus handle holds the box; the answer that carries the focus mark moves inside it.
+/// `tab` and `right` go to the next answer and from the last to the first, `shift-tab` and
+/// `left` to the previous one and from the first to the last; none of them leaves the box.
+/// `enter` and `space` choose the marked answer, `escape` the cancel answer, a press on an
+/// answer chooses that answer. The box never closes itself.
 pub struct Modal {
     spec: ModalSpec,
     appearance: Entity<UiAppearance>,
     focus: FocusHandle,
-    frame: ModalFrame,
+    /// The answer that carries the focus mark: `initial` when built, then moved by the keys
+    /// and the pointer.
+    current: usize,
+    frame: Rc<RefCell<ModalFrame>>,
 }
 
 impl EventEmitter<ModalChosen> for Modal {}
@@ -149,7 +157,8 @@ impl Focusable for Modal {
 }
 
 impl Modal {
-    /// An idle box for `spec`; nothing is chosen until the user answers.
+    /// An idle box for `spec`; nothing is chosen until the user answers. The focus mark is
+    /// on `spec.initial()` once the host focuses the box.
     pub fn new(
         spec: ModalSpec,
         appearance: Entity<UiAppearance>,
@@ -158,10 +167,11 @@ impl Modal {
     ) -> Self {
         cx.observe(&appearance, |_, _, cx| cx.notify()).detach();
         Self {
+            current: spec.initial,
             spec,
             appearance,
             focus: cx.focus_handle(),
-            frame: ModalFrame::default(),
+            frame: Rc::new(RefCell::new(ModalFrame::default())),
         }
     }
 
@@ -170,19 +180,160 @@ impl Modal {
     }
 
     pub fn frame(&self) -> ModalFrame {
-        self.frame.clone()
+        self.frame.borrow().clone()
+    }
+
+    /// Moves the focus mark one answer on or back, wrapping at the ends.
+    fn step(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let count = self.spec.choices.len();
+        self.current = if forward {
+            (self.current + 1) % count
+        } else {
+            (self.current + count - 1) % count
+        };
+        cx.notify();
+    }
+
+    fn on_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let m = event.keystroke.modifiers;
+        if m.control || m.alt || m.platform || m.function {
+            return;
+        }
+        match (event.keystroke.key.as_str(), m.shift) {
+            ("tab", shift) => self.step(!shift, cx),
+            ("right", false) => self.step(true, cx),
+            ("left", false) => self.step(false, cx),
+            ("enter" | "space", false) => {
+                if !event.is_held {
+                    cx.emit(ModalChosen {
+                        index: self.current,
+                    });
+                }
+            }
+            ("escape", false) => {
+                if !event.is_held {
+                    cx.emit(ModalChosen {
+                        index: self.spec.cancel,
+                    });
+                }
+            }
+            _ => return,
+        }
+        cx.stop_propagation();
     }
 }
 
 impl Render for Modal {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.appearance.read(cx).snapshot();
+        let metrics = style.metrics;
+        let theme = style.theme;
+        let focused = self.focus.is_focused(window);
+        *self.frame.borrow_mut() = ModalFrame {
+            bounds: None,
+            choices: Vec::with_capacity(self.spec.choices.len()),
+            focused: focused.then_some(self.current),
+        };
+        let mut answers = div()
+            .flex()
+            .flex_wrap()
+            .justify_end()
+            .gap(px(metrics.space()))
+            .pt(px(metrics.space()));
+        for (index, choice) in self.spec.choices.iter().enumerate() {
+            let marked = focused && index == self.current;
+            let painted = self.frame.clone();
+            answers = answers.child(
+                div()
+                    .id(("modal-choice", index))
+                    .debug_selector(move || format!("modal-choice-{index}"))
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .flex_shrink_0()
+                    .h(px(metrics.button_height()))
+                    .px(px(metrics.padding()))
+                    .rounded(px(metrics.radius()))
+                    .border(px(metrics.line()))
+                    .border_color(theme.color(if marked {
+                        Token::BorderFocused
+                    } else {
+                        Token::BorderTransparent
+                    }))
+                    .bg(theme.color(Token::ElementBackground))
+                    .cursor_pointer()
+                    .hover(move |answer| answer.bg(theme.color(Token::ElementHover)))
+                    .active(move |answer| answer.bg(theme.color(Token::ElementActive)))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, window, cx| {
+                            window.focus(&this.focus, cx);
+                            this.current = index;
+                            cx.notify();
+                        }),
+                    )
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(ModalChosen { index });
+                        cx.stop_propagation();
+                    }))
+                    .child(choice.clone())
+                    .child(
+                        canvas(
+                            |_, _, _| {},
+                            // The recorder fills the padding box; add the answer's border.
+                            move |bounds, _, _, _| {
+                                painted
+                                    .borrow_mut()
+                                    .choices
+                                    .push(bounds.dilate(px(metrics.line())))
+                            },
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                    ),
+            );
+        }
+        let painted = self.frame.clone();
         div()
+            .id("modal")
+            .debug_selector(|| "modal".into())
             .track_focus(&self.focus)
+            .relative()
+            .flex()
+            .flex_col()
+            .gap(px(metrics.space()))
+            .w(px(metrics.rem_pixels(MODAL_WIDTH_REM)))
+            .max_w_full()
+            .p(px(metrics.padding()))
             .font_family(FONT_FAMILY)
-            .text_size(px(style.metrics.ui_font_size()))
-            .text_color(style.theme.color(Token::TextMuted))
-            .child(ModalError::NotInThisStage.to_string())
+            .text_size(px(metrics.ui_font_size()))
+            .text_color(theme.color(Token::Text))
+            .on_key_down(cx.listener(Self::on_key))
+            .child(
+                div()
+                    .font_weight(FontWeight::BOLD)
+                    .child(self.spec.title.clone()),
+            )
+            .child(div().child(self.spec.message.clone()))
+            .children(self.spec.detail.clone().map(|detail| {
+                div()
+                    .text_color(theme.color(Token::TextMuted))
+                    .child(detail)
+            }))
+            .child(answers)
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |bounds, _, _, _| painted.borrow_mut().bounds = Some(bounds),
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
     }
 }
 

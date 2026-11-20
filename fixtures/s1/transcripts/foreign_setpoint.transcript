@@ -1,0 +1,21 @@
+hbs-transcript 1 bundle A
+> {"id":"rpc:1","jsonrpc":"2.0","method":"initialize","params":{"protocol":1,"host":{"name":"hbs","version":"*"},"manifest_sha256":"a60433e3347ce4fee2059f929633e67f12cc5e14430a53bc8d89d44357e2901f"}}
+< {"id":"rpc:1","jsonrpc":"2.0","result":{"protocol":1,"adapter":{"name":"hbs-sim","version":"*"},"manifest_sha256":"a60433e3347ce4fee2059f929633e67f12cc5e14430a53bc8d89d44357e2901f"}}
+> {"id":"rpc:2","jsonrpc":"2.0","method":"device.open","params":{"instance":"main","driver":"sim","address":"sim:main","settings":{},"mode":"normal","deadline_ms":5000}}
+< {"id":"rpc:2","jsonrpc":"2.0","result":{"device":"d1","identity":null,"endpoints":[{"id":"twin","type":"supply@1","groups":[],"channels":["1"],"ratings":{}}],"sent":[]}}
+> {"id":"rpc:3","jsonrpc":"2.0","method":"device.safe_plan","params":{"device":"d1","revision":1,"plan":[{"endpoint":"twin","channel":"1","target":"off","delay_ms":0,"grace_ms":0}]}}
+< {"id":"rpc:3","jsonrpc":"2.0","result":{"stored":1}}
+> {"id":"rpc:4","jsonrpc":"2.0","method":"device.invoke","params":{"device":"d1","endpoint":"twin","call":"c1","verb":"setpoint","channel":"1","args":{},"deadline_ms":5000}}
+< {"id":"rpc:4","jsonrpc":"2.0","result":{"outcome":"done","values":{"voltage":{"value":"30","unit":"V","origin":"setpoint_readback","t":[0,0],"clock":"virtual"},"limit":{"value":"5","unit":"A","origin":"setpoint_readback","t":[0,0],"clock":"virtual"}}}}
+> {"id":"rpc:5","jsonrpc":"2.0","method":"device.invoke","params":{"device":"d1","endpoint":"twin","call":"c2","verb":"output","channel":"1","args":{},"deadline_ms":5000}}
+< {"id":"rpc:5","jsonrpc":"2.0","result":{"outcome":"done","values":{"output":{"value":"off","origin":"setpoint_readback","t":[0,0],"clock":"virtual"}}}}
+> {"id":"rpc:6","jsonrpc":"2.0","method":"device.invoke","params":{"device":"d1","endpoint":"twin","call":"c3","verb":"off","channel":"1","args":{},"deadline_ms":5000}}
+< {"id":"rpc:6","jsonrpc":"2.0","result":{"outcome":"done","values":{}}}
+> {"id":"rpc:7","jsonrpc":"2.0","method":"device.safe","params":{"device":"d1","deadline_ms":5000}}
+< {"id":"rpc:7","jsonrpc":"2.0","result":{"channels":[{"endpoint":"twin","channel":"1","commanded":true}]}}
+> {"id":"rpc:8","jsonrpc":"2.0","method":"device.invoke","params":{"device":"d1","endpoint":"twin","call":"c4","verb":"output","channel":"1","args":{},"deadline_ms":5000}}
+< {"id":"rpc:8","jsonrpc":"2.0","result":{"outcome":"done","values":{"output":{"value":"off","origin":"setpoint_readback","t":[0,0],"clock":"virtual"}}}}
+> {"id":"rpc:9","jsonrpc":"2.0","method":"device.close","params":{"device":"d1"}}
+< {"id":"rpc:9","jsonrpc":"2.0","result":{}}
+> {"id":"rpc:10","jsonrpc":"2.0","method":"shutdown","params":{}}
+< {"id":"rpc:10","jsonrpc":"2.0","result":{}}

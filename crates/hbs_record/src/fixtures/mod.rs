@@ -1,2 +1,45 @@
 //! Hand-made fixtures of contract 19 (plan C-2): values built by hand, behind the feature
 //! `fixtures`. No product path calls them.
+//!
+//! - The reference records `fixtures/s1/runs/<id>.run.jsonl` of the seven simulator scenarios
+//!   and the two replay-peer scenarios of plan 1.3, `variants.lines` and the digest file
+//!   `fixtures/s1/digests/runs.txt`, embedded.
+//! - `events_<id>()`: the typed form of a reference record, line for line;
+//!   [`line_variants`] the typed form of `variants.lines`; [`events_truncated`] the record of
+//!   `pass` cut before its tail.
+//! - `result_<id>()` and `exit_<id>()`: what `fold` and `exit_code` must give for them.
+//! - [`registry_digest`] and `run_input_digest_<id>()`: the digests the headers cite.
+//!
+//! Nothing here calls [`fold`](crate::fold) or [`exit_code`](crate::exit_code), and nothing
+//! reads the embedded records: the typed and the byte forms were each written by hand, and
+//! the codec's tests compare them. A helper that is given something it cannot build stops
+//! with a `panic!` that names the fixture.
+
+mod build;
+mod files;
+mod results;
+mod scenarios;
+mod variants;
+
+pub use files::{
+    TEXT_DIGESTS_RUNS, TEXT_RAW_RESULTS, TEXT_RUN_FAIL_CURRENT, TEXT_RUN_FAIL_TEARDOWN,
+    TEXT_RUN_FOREIGN_SETPOINT, TEXT_RUN_LIMIT_STATIC, TEXT_RUN_NO_VERDICT, TEXT_RUN_NOTHING,
+    TEXT_RUN_PASS, TEXT_RUN_PEER_FAULTS, TEXT_RUN_SIM_LOST, TEXT_VARIANTS, registry_digest,
+    run_input_digest_fail_current, run_input_digest_fail_teardown,
+    run_input_digest_foreign_setpoint, run_input_digest_limit_static, run_input_digest_no_verdict,
+    run_input_digest_nothing, run_input_digest_pass, run_input_digest_peer_faults,
+    run_input_digest_sim_lost,
+};
+pub use results::{
+    exit_fail_current, exit_fail_teardown, exit_foreign_setpoint, exit_limit_static,
+    exit_no_verdict, exit_nothing, exit_pass, exit_peer_faults, exit_sim_lost, exit_truncated,
+    result_fail_current, result_fail_teardown, result_foreign_setpoint, result_limit_static,
+    result_no_verdict, result_nothing, result_pass, result_peer_faults, result_sim_lost,
+    result_truncated,
+};
+pub use scenarios::{
+    events_fail_current, events_fail_teardown, events_foreign_setpoint, events_limit_static,
+    events_no_verdict, events_nothing, events_pass, events_peer_faults, events_sim_lost,
+    events_truncated,
+};
+pub use variants::line_variants;

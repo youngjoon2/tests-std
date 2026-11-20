@@ -1,0 +1,3 @@
+hbs-lines 1 raw result
+{"outcome":"done","values":{"output":{"value":"on","origin":"estimated","t":[0,0],"clock":"virtual"}}}
+{"outcome":"done","values":{"output":{"value":"dimmed","origin":"setpoint_readback","t":[0,0],"clock":"virtual"}}}

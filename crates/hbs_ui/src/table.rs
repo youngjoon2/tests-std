@@ -1,19 +1,22 @@
-//! A virtualized table with a fixed header row (contract 46; S1-CG plan 3.3).
+//! A virtualized table with a fixed header row (contract 46; S1-CG plan 3.3, `hbs_ui.md`
+//! 46.17).
 //!
 //! Fixed-height rows built like the kit's `VirtualList`: the caller's data is not copied,
 //! the cell callback is called for visible rows only, one keyboard selection. Columns are a
 //! checked value ([`TableColumns`]), so the entity constructor cannot fail.
-//!
-//! Contract 46 skeleton: the values, the constructor and the accessors work; the changing
-//! methods and the drawing answer with the stage stub of [`TableError`] until package
-//! S1-G1b fills them.
+//
+// The uniform-list and paint-probe API patterns are adapted from
+// https://github.com/zed-industries/zed, e8bc16acee5ae1937600d571d441c4b5d7b0d288,
+// crates/gpui/src/elements/{uniform_list,canvas,div}.rs (Apache-2.0), as this kit's list.
+// See ../NOTICE.md. Columns, keys and the frame record are original.
 
-use crate::{UiAppearance, UiStyle, metrics::FONT_FAMILY, theme::Token};
+use crate::{TruncatedLabel, UiAppearance, UiStyle, metrics::FONT_FAMILY, theme::Token};
 use gpui::{
-    AnyElement, App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, Pixels, Render,
-    SharedString, Window, div, prelude::*, px,
+    AnyElement, App, Bounds, ClickEvent, Context, Div, Entity, EventEmitter, FocusHandle,
+    Focusable, KeyDownEvent, Pixels, Render, ScrollStrategy, SharedString, UniformListScrollHandle,
+    Window, canvas, div, prelude::*, px, uniform_list,
 };
-use std::{fmt, rc::Rc};
+use std::{cell::RefCell, fmt, ops::Range, rc::Rc};
 
 type CellRenderer = dyn Fn(usize, usize, UiStyle, &mut Window, &mut App) -> AnyElement;
 
@@ -69,21 +72,10 @@ impl TableColumns {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TableError {
     NoColumns,
-    EmptyTitle {
-        index: usize,
-    },
-    DuplicateColumn {
-        index: usize,
-    },
-    Width {
-        index: usize,
-    },
-    RowOutOfRange {
-        row: usize,
-        count: usize,
-    },
-    /// Contract 46 skeleton: the body comes with package S1-G1b.
-    NotInThisStage,
+    EmptyTitle { index: usize },
+    DuplicateColumn { index: usize },
+    Width { index: usize },
+    RowOutOfRange { row: usize, count: usize },
 }
 
 impl fmt::Display for TableError {
@@ -100,7 +92,6 @@ impl fmt::Display for TableError {
             Self::RowOutOfRange { row, count } => {
                 write!(f, "행 번호 {row}는 행 {count}개의 밖에 있습니다")
             }
-            Self::NotInThisStage => f.write_str("이 단계에 없음"),
         }
     }
 }
@@ -126,27 +117,20 @@ pub struct TableFrame {
 }
 
 /// A fixed header row over fixed-height, virtualized rows with one keyboard selection.
+///
+/// The parent gives it a bounded height. Keys as the kit's list (`up`, `down`, `home`,
+/// `end`, `pageup`, `pagedown`) move the selection and bring it into view; `enter` activates
+/// the selected row. A press selects a row, a double press activates it, the wheel scrolls.
 pub struct Table {
-    #[expect(
-        dead_code,
-        reason = "contract 46 skeleton: the header that shows them comes with package S1-G1b"
-    )]
     columns: TableColumns,
     row_count: usize,
     selected: Option<usize>,
-    #[expect(
-        dead_code,
-        reason = "contract 46 skeleton: the empty state that shows it comes with package S1-G1b"
-    )]
     empty_label: SharedString,
     appearance: Entity<UiAppearance>,
     focus: FocusHandle,
-    #[expect(
-        dead_code,
-        reason = "contract 46 skeleton: the rows that call it come with package S1-G1b"
-    )]
+    scroll: UniformListScrollHandle,
     cell: Rc<CellRenderer>,
-    frame: TableFrame,
+    frame: Rc<RefCell<TableFrame>>,
 }
 
 impl EventEmitter<TableEvent> for Table {}
@@ -159,7 +143,8 @@ impl Focusable for Table {
 
 impl Table {
     /// An idle table of `row_count` rows without a selection. `cell(row, column, ..)` builds
-    /// the content of one cell; it is called for visible rows only and must be cheap.
+    /// the content of one cell; it is called for visible rows only, inside the table's
+    /// drawing (it must not read or update the table), and must be cheap.
     pub fn new(
         columns: TableColumns,
         row_count: usize,
@@ -169,7 +154,14 @@ impl Table {
         cell: impl Fn(usize, usize, UiStyle, &mut Window, &mut App) -> AnyElement + 'static,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.observe(&appearance, |_, _, cx| cx.notify()).detach();
+        cx.observe(&appearance, |this: &mut Self, _, cx| {
+            // A new row height invalidates the pixel offset; keep the selection in view.
+            if let Some(row) = this.selected {
+                this.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+            }
+            cx.notify();
+        })
+        .detach();
         Self {
             columns,
             row_count,
@@ -177,8 +169,9 @@ impl Table {
             empty_label: empty_label.into(),
             appearance,
             focus: crate::focus_handle(tab_index, cx),
+            scroll: UniformListScrollHandle::new(),
             cell: Rc::new(cell),
-            frame: TableFrame::default(),
+            frame: Rc::new(RefCell::new(TableFrame::default())),
         }
     }
 
@@ -191,32 +184,288 @@ impl Table {
     }
 
     pub fn frame(&self) -> TableFrame {
-        self.frame.clone()
+        self.frame.borrow().clone()
     }
 
-    /// Changes the number of rows; a selection the new count removes becomes `None`.
+    /// Changes the number of rows; a selection the new count removes becomes `None`. The
+    /// caller owns what a row means; it clears the selection itself before reordering.
     pub fn set_row_count(
         &mut self,
-        _count: usize,
-        _cx: &mut Context<Self>,
+        count: usize,
+        cx: &mut Context<Self>,
     ) -> Result<(), TableError> {
-        Err(TableError::NotInThisStage)
+        self.row_count = count;
+        if self.selected.is_some_and(|row| row >= count) {
+            self.selected = None;
+        }
+        cx.notify();
+        Ok(())
     }
 
-    /// Selects an existing row and brings it into view; `RowOutOfRange` otherwise.
-    pub fn select(&mut self, _row: usize, _cx: &mut Context<Self>) -> Result<(), TableError> {
-        Err(TableError::NotInThisStage)
+    /// Selects an existing row and brings it into view; `RowOutOfRange` otherwise, and
+    /// nothing changes. Emits `Selected` when the selection changed.
+    pub fn select(&mut self, row: usize, cx: &mut Context<Self>) -> Result<(), TableError> {
+        if row >= self.row_count {
+            return Err(TableError::RowOutOfRange {
+                row,
+                count: self.row_count,
+            });
+        }
+        let changed = self.selected != Some(row);
+        self.selected = Some(row);
+        self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
+        if changed {
+            cx.emit(TableEvent::Selected { row });
+        }
+        cx.notify();
+        Ok(())
+    }
+
+    fn on_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let m = event.keystroke.modifiers;
+        if m.control || m.alt || m.platform || m.function || m.shift {
+            return;
+        }
+        let key = event.keystroke.key.as_str();
+        if key == "enter" {
+            if let Some(row) = self.selected {
+                if !event.is_held {
+                    cx.emit(TableEvent::Activated { row });
+                }
+                cx.stop_propagation();
+            }
+            return;
+        }
+        let page = page_rows(self.frame.borrow().viewport, &self.appearance, cx);
+        if let Some(row) = list_key_target(key, self.selected, self.row_count, page)
+            && self.select(row, cx).is_ok()
+        {
+            cx.stop_propagation();
+        }
+    }
+
+    fn rows(
+        &mut self,
+        range: Range<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let style = self.appearance.read(cx).snapshot();
+        let metrics = style.metrics;
+        let theme = style.theme;
+        self.frame.borrow_mut().constructed_rows += range.len();
+        range
+            .map(|row| {
+                let painted = self.frame.clone();
+                let mut element = div()
+                    .id(row)
+                    .relative()
+                    .w_full()
+                    .h(px(metrics.row_height()))
+                    .overflow_hidden()
+                    .flex()
+                    .bg(theme.color(if self.selected == Some(row) {
+                        Token::GhostSelected
+                    } else {
+                        Token::GhostBackground
+                    }))
+                    .hover(move |element| element.bg(theme.color(Token::GhostHover)))
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        window.focus(&this.focus, cx);
+                        // The row belongs to the frame of the press; the count may have
+                        // changed since, so the call keeps its check.
+                        if this.select(row, cx).is_ok() && event.click_count() >= 2 {
+                            cx.emit(TableEvent::Activated { row });
+                        }
+                    }));
+                for (column, spec) in self.columns.as_slice().iter().enumerate() {
+                    element = element.child(
+                        sized(div(), &spec.width, style)
+                            .h_full()
+                            .overflow_hidden()
+                            .flex()
+                            .items_center()
+                            .px(px(metrics.padding()))
+                            .child((self.cell)(row, column, style, window, cx)),
+                    );
+                }
+                element
+                    .child(
+                        canvas(
+                            |_, _, _| {},
+                            move |bounds, _, _, _| painted.borrow_mut().rows.push((row, bounds)),
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                    )
+                    .into_any_element()
+            })
+            .collect()
     }
 }
 
+/// A column cell sized by its width: a fixed rem width, or a share of what the fixed
+/// columns leave.
+fn sized(cell: Div, width: &ColumnWidth, style: UiStyle) -> Div {
+    match width {
+        ColumnWidth::Rem(rem) => cell.w(px(style.metrics.rem_pixels(*rem))).flex_shrink_0(),
+        ColumnWidth::Flex => cell.flex_1().min_w_0(),
+    }
+}
+
+/// The rows a page holds: whole rows of the last painted viewport, at least one.
+pub(crate) fn page_rows(
+    viewport: Option<Bounds<Pixels>>,
+    appearance: &Entity<UiAppearance>,
+    cx: &App,
+) -> usize {
+    let row = appearance.read(cx).snapshot().metrics.row_height();
+    viewport.map_or(1, |viewport| {
+        (f32::from(viewport.size.height) / row).floor().max(1.) as usize
+    })
+}
+
+/// The row a list key moves a selection to, as in the kit's list: `down` from no selection
+/// is the first row and `up` the last; `home` and `end` are the ends; `pagedown` and
+/// `pageup` move by `page` rows from the selection (or the first row) and stop at the ends.
+/// `None` for another key and for an empty list. Shared by the table and the tree.
+pub(crate) fn list_key_target(
+    key: &str,
+    selected: Option<usize>,
+    count: usize,
+    page: usize,
+) -> Option<usize> {
+    let last = count.checked_sub(1)?;
+    Some(match key {
+        "down" => selected.map_or(0, |row| row.saturating_add(1).min(last)),
+        "up" => selected.map_or(last, |row| row.saturating_sub(1)),
+        "home" => 0,
+        "end" => last,
+        "pagedown" => selected.unwrap_or(0).saturating_add(page).min(last),
+        "pageup" => selected.unwrap_or(0).saturating_sub(page),
+        _ => return None,
+    })
+}
+
 impl Render for Table {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.appearance.read(cx).snapshot();
-        div()
-            .track_focus(&self.focus)
+        let metrics = style.metrics;
+        let theme = style.theme;
+        *self.frame.borrow_mut() = TableFrame {
+            selected: self.selected,
+            empty: self.row_count == 0,
+            ..TableFrame::default()
+        };
+        let mut header = div()
+            .id("table-header")
+            .relative()
+            .flex()
+            .flex_shrink_0()
+            .w_full()
+            .h(px(metrics.row_height()))
+            .overflow_hidden()
+            .bg(theme.color(Token::PanelBackground))
             .font_family(FONT_FAMILY)
-            .text_size(px(style.metrics.ui_font_size()))
-            .text_color(style.theme.color(Token::TextMuted))
-            .child(TableError::NotInThisStage.to_string())
+            .text_size(px(metrics.ui_font_size()))
+            .line_height(px(metrics.ui_font_size()));
+        for (column, spec) in self.columns.as_slice().iter().enumerate() {
+            let painted = self.frame.clone();
+            header = header.child(
+                sized(div(), &spec.width, style)
+                    .relative()
+                    .h_full()
+                    .overflow_hidden()
+                    .flex()
+                    .items_center()
+                    .px(px(metrics.padding()))
+                    .child(TruncatedLabel::new(
+                        ("table-column", column),
+                        spec.title.clone(),
+                        self.appearance.clone(),
+                    ))
+                    .child(
+                        canvas(
+                            |_, _, _| {},
+                            move |bounds, _, _, _| painted.borrow_mut().columns.push(bounds),
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                    ),
+            );
+        }
+        let painted = self.frame.clone();
+        header = header.child(
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, _, _| painted.borrow_mut().header = Some(bounds),
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+        );
+        let viewport = self.frame.clone();
+        // The line under the header belongs to the body, so the header is one row high and
+        // the viewport is where the rows are.
+        let body = div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .overflow_hidden()
+            .border_t(px(metrics.line()))
+            .border_color(theme.color(Token::Border))
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |bounds, _, _, _| viewport.borrow_mut().viewport = Some(bounds),
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            );
+        let body = if self.row_count == 0 {
+            body.flex()
+                .items_center()
+                .justify_center()
+                .text_color(theme.color(Token::TextMuted))
+                .child(self.empty_label.clone())
+        } else {
+            body.child(
+                uniform_list("table-rows", self.row_count, cx.processor(Self::rows))
+                    .track_scroll(&self.scroll)
+                    .size_full(),
+            )
+        };
+        div()
+            .id("table")
+            .track_focus(&self.focus)
+            .size_full()
+            .relative()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .bg(theme.color(Token::EditorBackground))
+            .text_color(theme.color(Token::Text))
+            .font_family(FONT_FAMILY)
+            .text_size(px(metrics.content_font_size()))
+            // The largest content font (24) still fits the smallest row (2 * 12), as in the
+            // kit's list.
+            .line_height(px(metrics.content_font_size()))
+            .border(px(metrics.line()))
+            .border_color(theme.color(if self.focus.is_focused(window) {
+                Token::BorderFocused
+            } else {
+                Token::BorderTransparent
+            }))
+            .on_key_down(cx.listener(Self::on_key))
+            .child(header)
+            .child(body)
     }
 }

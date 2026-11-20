@@ -1,0 +1,206 @@
+//! `exit_code`: the first matching rule of section 6 of the description document, as a table,
+//! and the exit of every scenario's hand-made result.
+
+use hbs_record::{EndState, EndStateResult, ExitCode, FaultKind, RunResult, TestResult, exit_code};
+use hbs_schema::fixtures::{digest, name, step};
+use hbs_schema::{InconclusiveReason, NotEvaluatedReason, ScopeSeg, SkipReason, Source, Verdict};
+
+use crate::support::scenarios;
+
+fn test(verdict: Verdict) -> TestResult {
+    TestResult {
+        step: step(&digest('7'), 3, &[ScopeSeg::File, ScopeSeg::Test(1)]),
+        title: "t".to_owned(),
+        verdict,
+        checks: 0,
+        setup_failed: false,
+        cleanup_failed: false,
+        lines: Vec::new(),
+    }
+}
+
+fn end(state: EndState) -> EndStateResult {
+    EndStateResult {
+        role: name("main"),
+        channel: "1".to_owned(),
+        state,
+    }
+}
+
+/// A complete record of these tests whose one end state is confirmed.
+fn run(tests: Vec<TestResult>) -> RunResult {
+    RunResult {
+        complete: true,
+        refused: false,
+        faults: Vec::new(),
+        source: Source::Simulated,
+        tests,
+        end_states: vec![end(EndState::Confirmed)],
+    }
+}
+
+#[test]
+fn an_incomplete_record_is_4_before_every_other_rule() {
+    let incomplete = |result: RunResult| RunResult {
+        complete: false,
+        ..result
+    };
+    assert_eq!(
+        exit_code(&incomplete(run(vec![test(Verdict::Pass)]))),
+        ExitCode::Unconfirmed
+    );
+    assert_eq!(
+        exit_code(&incomplete(run(Vec::new()))),
+        ExitCode::Unconfirmed
+    );
+    assert_eq!(
+        exit_code(&incomplete(RunResult {
+            refused: true,
+            faults: vec![FaultKind::PortLost],
+            ..run(vec![test(Verdict::Fail), test(Verdict::Error)])
+        })),
+        ExitCode::Unconfirmed
+    );
+}
+
+#[test]
+fn refusals_faults_errors_and_unconfirmed_end_states_are_2() {
+    assert_eq!(
+        exit_code(&RunResult {
+            refused: true,
+            ..run(Vec::new())
+        }),
+        ExitCode::Errored
+    );
+    for kind in [
+        FaultKind::LaunchFailed,
+        FaultKind::HandshakeFailed,
+        FaultKind::OpenFailed,
+        FaultKind::PortLost,
+        FaultKind::SimNotExited,
+    ] {
+        // A fault after passing tests is still an error of the run.
+        assert_eq!(
+            exit_code(&RunResult {
+                faults: vec![kind],
+                ..run(vec![test(Verdict::Pass)])
+            }),
+            ExitCode::Errored,
+            "{kind:?}"
+        );
+    }
+    assert_eq!(
+        exit_code(&run(vec![test(Verdict::Error)])),
+        ExitCode::Errored
+    );
+    assert_eq!(
+        exit_code(&run(vec![test(Verdict::Aborted)])),
+        ExitCode::Errored
+    );
+    // An error outweighs a failure.
+    assert_eq!(
+        exit_code(&run(vec![test(Verdict::Fail), test(Verdict::Error)])),
+        ExitCode::Errored
+    );
+    for state in [EndState::Commanded, EndState::Failed, EndState::Unknown] {
+        assert_eq!(
+            exit_code(&RunResult {
+                end_states: vec![end(EndState::Confirmed), end(state)],
+                ..run(vec![test(Verdict::Pass)])
+            }),
+            ExitCode::Errored,
+            "{state:?}"
+        );
+    }
+    // An end state that is not confirmed is an error even when no test ran.
+    assert_eq!(
+        exit_code(&RunResult {
+            end_states: vec![end(EndState::Unknown)],
+            ..run(Vec::new())
+        }),
+        ExitCode::Errored
+    );
+}
+
+#[test]
+fn failures_and_inconclusive_tests_are_1() {
+    assert_eq!(exit_code(&run(vec![test(Verdict::Fail)])), ExitCode::Failed);
+    for reason in [
+        InconclusiveReason::PausedInWindow,
+        InconclusiveReason::NoSample,
+        InconclusiveReason::EdgeStraddle,
+        InconclusiveReason::ObservationGap,
+        InconclusiveReason::TooFewSamples,
+        InconclusiveReason::WeakOrigin,
+    ] {
+        assert_eq!(
+            exit_code(&run(vec![
+                test(Verdict::Pass),
+                test(Verdict::Inconclusive(reason))
+            ])),
+            ExitCode::Failed,
+            "{reason:?}"
+        );
+    }
+}
+
+#[test]
+fn no_test_is_3_and_the_weightless_words_are_0() {
+    assert_eq!(exit_code(&run(Vec::new())), ExitCode::NothingRan);
+    assert_eq!(
+        exit_code(&RunResult {
+            end_states: Vec::new(),
+            ..run(Vec::new())
+        }),
+        ExitCode::NothingRan
+    );
+    assert_eq!(exit_code(&run(vec![test(Verdict::Pass)])), ExitCode::Clean);
+    // 판정 없음 is not a pass, and it is no failure either: the code stays 0, and the words
+    // that show the test never call it passed.
+    assert_eq!(
+        exit_code(&run(vec![test(Verdict::NoVerdict)])),
+        ExitCode::Clean
+    );
+    for verdict in [
+        Verdict::NotEvaluated(NotEvaluatedReason::EarlierFailure),
+        Verdict::NotEvaluated(NotEvaluatedReason::EarlierError),
+        Verdict::Skipped(SkipReason::NotApplicable),
+        Verdict::Skipped(SkipReason::FeatureMissing),
+    ] {
+        assert_eq!(
+            exit_code(&run(vec![test(verdict)])),
+            ExitCode::Clean,
+            "{verdict:?}"
+        );
+    }
+}
+
+#[test]
+fn the_codes_are_the_numbers_of_design_7() {
+    assert_eq!(ExitCode::Clean as i32, 0);
+    assert_eq!(ExitCode::Failed as i32, 1);
+    assert_eq!(ExitCode::Errored as i32, 2);
+    assert_eq!(ExitCode::NothingRan as i32, 3);
+    assert_eq!(ExitCode::Unconfirmed as i32, 4);
+}
+
+#[test]
+fn every_scenario_result_gives_its_exit() {
+    let mut codes = Vec::new();
+    for scenario in scenarios() {
+        let code = exit_code(&(scenario.result)());
+        assert_eq!(code, (scenario.exit)(), "{}", scenario.id);
+        codes.push(code as i32);
+    }
+    // Plan 1.3: pass 0, fail_current 1, fail_teardown 1, limit_static 2, foreign_setpoint 2,
+    // nothing 3, no_verdict 0, peer_faults 2, sim_lost 2.
+    assert_eq!(codes, [0, 1, 1, 2, 2, 3, 0, 2, 2]);
+    assert_eq!(
+        exit_code(&hbs_record::fixtures::result_truncated()),
+        hbs_record::fixtures::exit_truncated()
+    );
+    assert_eq!(
+        hbs_record::fixtures::exit_truncated(),
+        ExitCode::Unconfirmed
+    );
+}

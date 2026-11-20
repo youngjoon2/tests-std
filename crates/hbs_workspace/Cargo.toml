@@ -1,0 +1,21 @@
+[package]
+name = "hbs_workspace"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+fixtures = ["hbs_text/fixtures"]
+
+[dependencies]
+gpui.workspace = true
+hbs_text.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+hbs_text = { workspace = true, features = ["fixtures"] }
+hbs_testkit.workspace = true
+
+[lints]
+workspace = true
