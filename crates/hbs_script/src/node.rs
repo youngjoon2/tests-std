@@ -61,13 +61,11 @@ pub enum NodeKind {
     Always(Judge),
     /// `wait D`: the duration as written.
     Wait(Spanned<ValueExpr>),
-    /// Valid HBT 1 outside the stage-1 subset. The line has one diagnostic. The package that
-    /// reads the whole grammar (S2-N4a) removes it.
-    Unsupported(UnsupportedKind),
-    /// A line that is not HBT 1. The line has one diagnostic; the lines broken by a tab in
-    /// their indentation share the one such diagnostic of the file.
+    /// A line that is not HBT 1, or a line in a place that does not take it. The line has one
+    /// diagnostic; the lines broken by a tab in their indentation share the one such
+    /// diagnostic of the file.
     Broken,
-    /// A line under an `Unsupported` or `Broken` line. It has no diagnostic of its own.
+    /// A line under a `Broken` line. It has no diagnostic of its own.
     Uninterpreted,
     /// `import 'PATH'`: the path with `''` read as one quote; the range is the quoted token.
     Import(Spanned<String>),
@@ -123,21 +121,6 @@ pub enum NodeKind {
     /// `NAME=value [NAME=value ..]` under an action, `call` or `start` line: one argument or
     /// more.
     ArgumentLine(Vec<Argument>),
-}
-
-/// Which part of HBT 1 outside the subset a line is. The package that reads the whole
-/// grammar (S2-N4a) removes it.
-#[non_exhaustive]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum UnsupportedKind {
-    /// A line that starts with a head keyword of a later contract.
-    Keyword(Keyword),
-    /// A child line `NAME=value` under an action.
-    ArgumentLine,
-    /// `ROLE.VENDOR.VERB ..`.
-    VendorAction,
-    /// A line that starts as a stage-1 form and continues as a later one.
-    Form,
 }
 
 /// The keywords that can start a line (design 6.2).
@@ -313,9 +296,6 @@ pub enum ValueExpr {
         unit: Spanned<String>,
     },
     Word(Name),
-    /// A value form of a later contract. The range of the value holds its text. The package
-    /// that reads the whole grammar (S2-N4a) removes it.
-    Unsupported,
     /// `0x..` or `0b..`: the integer, with the base it was written in.
     Integer {
         value: i128,

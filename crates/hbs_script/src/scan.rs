@@ -1,5 +1,5 @@
-//! The tokens of a line (contract 15, section 3.2), the pieces of an action line (5.3), and
-//! the letters a line may not hold outside quotes (5.2).
+//! The tokens of a line, the quoted stretches inside them, the pieces a line is read in, and
+//! the letters a line may not hold outside quotes (`hbs_script.md` 3.2, 5.2, 17.1 and 17.3).
 //!
 //! Every offset here is an offset of the whole source text the scan was made on, so the
 //! ranges are document ranges for a line and text ranges for a condition string.
@@ -95,12 +95,18 @@ impl Scan {
         &self.quoted[from..to]
     }
 
-    /// The pieces of an action line: the tokens, where every `=` outside a quoted stretch is
-    /// a piece of its own and cuts its token (`voltage=12V` is `voltage`, `=`, `12V`).
-    pub(crate) fn split_at_equals(&self, source: &str) -> Vec<ByteRange> {
+    /// The pieces of a line that is not a title line, or of a condition text (section 17.3):
+    /// the tokens, where an `=` outside a quoted stretch is a piece of its own unless the byte
+    /// right before or right after it in its token is `=`, `!`, `<` or `>` (so `voltage=12V`
+    /// is `voltage`, `=`, `12V`, and `==`, `!=`, `<=`, `>=` stay whole). In the tokens after
+    /// the token at index `commas_after`, a `,` outside a quoted stretch is a piece of its own
+    /// too.
+    pub(crate) fn pieces(&self, source: &str, commas_after: Option<usize>) -> Vec<ByteRange> {
         let bytes = source.as_bytes();
+        let joins = |byte: u8| matches!(byte, b'=' | b'!' | b'<' | b'>');
         let mut pieces = Vec::new();
-        for token in &self.tokens {
+        for (index, token) in self.tokens.iter().enumerate() {
+            let commas = commas_after.is_some_and(|after| index > after);
             let mut stretches = self.quoted_in(*token).iter().peekable();
             let mut piece_start = token.start;
             let mut at = token.start;
@@ -109,7 +115,16 @@ impl Scan {
                     at = stretch.range.end;
                     continue;
                 }
-                if bytes[at] == b'=' {
+                let alone = match bytes[at] {
+                    b'=' => {
+                        let before = at > token.start && joins(bytes[at - 1]);
+                        let after = at + 1 < token.end && joins(bytes[at + 1]);
+                        !before && !after
+                    }
+                    b',' => commas,
+                    _ => false,
+                };
+                if alone {
                     if piece_start < at {
                         pieces.push(ByteRange {
                             start: piece_start,
@@ -217,8 +232,8 @@ fn unclosed(start: usize, end: usize, mark: Mark) -> Quoted {
     }
 }
 
-/// A run of pieces to read values and conditions from: the tokens of a line, the pieces of an
-/// action line, or the tokens of a condition. Indexing past the end gives nothing.
+/// A run of pieces to read values, sources and conditions from: the pieces of a line or of a
+/// condition text. Asking past the end gives nothing.
 pub(crate) struct Pieces<'a> {
     pub(crate) source: &'a str,
     pub(crate) ranges: &'a [ByteRange],
@@ -244,6 +259,11 @@ impl<'a> Pieces<'a> {
         self.text(at) == Some(word)
     }
 
+    /// Whether piece `at` is one of `words`.
+    pub(crate) fn is_any(&self, at: usize, words: &[&str]) -> bool {
+        self.text(at).is_some_and(|text| words.contains(&text))
+    }
+
     /// Piece `at` as a name, when it is one.
     pub(crate) fn name(&self, at: usize) -> Option<Spanned<Name>> {
         let range = self.range(at)?;
@@ -251,17 +271,18 @@ impl<'a> Pieces<'a> {
         Some(Spanned { value, range })
     }
 
+    /// Whether piece `at` is a name and piece `at + 1` is `=`: an argument starts there.
+    pub(crate) fn argument_at(&self, at: usize) -> bool {
+        self.name(at).is_some() && self.is(at + 1, "=")
+    }
+
     pub(crate) fn quoted_in(&self, range: ByteRange) -> &'a [Quoted] {
         self.scan.quoted_in(range)
     }
 }
 
-/// Whether `token` starts with a name followed by `=` (`voltage=12V`, `id=`).
-pub(crate) fn starts_with_name_and_equals(token: &str) -> bool {
-    token
-        .split_once('=')
-        .is_some_and(|(name, _)| Name::new(name).is_some())
-}
+/// The pieces that are operators (section 17.5, rule 1): never a unit.
+pub(crate) const OPERATORS: [&str; 10] = ["=", "==", "!=", "<", "<=", ">", ">=", "..", "+-", ","];
 
 /// The names of a token made of names joined by single dots, with the range of each.
 /// `None` when a part between dots is not a name.

@@ -1,13 +1,18 @@
-//! `parse_condition` (contract 15, section 6): the four conditions of plan 1.2 against the
-//! values `fixtures::condition` builds by hand, every row of the table of section 6, and the
-//! same grammar on an `expect` or `always` line of a document (section 8, number 10).
+//! `parse_condition` (section 21, and the table of section 6 where section 21 keeps it): the
+//! four conditions of plan 1.2 and every form of contract 22 against the values
+//! `fixtures::condition_of` builds by hand, every way a text is refused, and the same grammar
+//! on the judging lines of a document (section 8, number 10).
 
 use hbs_schema::fixtures::{decimal, name};
 use hbs_schema::{Diagnostic, DiagnosticData, DiagnosticKind, Layer, Severity, Spanned};
-use hbs_script::fixtures::{compare, condition, in_range, number, quantity, word};
+use hbs_script::fixtures::{
+    bytes, call_source, compare, condition, condition_of, contains, dut, in_range, integer,
+    matches, number, occurs, quantity, raw, reading, reference, reference_source, text, toleranced,
+    word,
+};
 use hbs_script::{
-    CompareOp, ConditionTest, Judge, Node, NodeKind, Operand, ScriptKind, UnsupportedKind,
-    ValueExpr, parse, parse_condition,
+    CompareOp, ConditionTest, Judge, Node, NodeKind, Operand, Radix, ScriptKind, ValueExpr, parse,
+    parse_condition,
 };
 use hbs_text::fixtures::document_lf;
 
@@ -85,8 +90,6 @@ fn the_four_conditions_of_the_plan_read_as_their_fixtures() {
     }
 }
 
-// Section 6, the first row: the grammar, with a number, a quantity or a word.
-
 #[test]
 fn every_operator_reads_as_its_comparison() {
     let cases = [
@@ -142,7 +145,7 @@ fn an_attached_unit_a_plain_number_and_spaces_around() {
     assert_eq!(high.value, ValueExpr::Number(decimal(2, 0)));
 }
 
-/// The unit is the word as written and is not looked up (contract 15, section 5.3).
+/// The unit is the word as written and is not looked up (section 17.4).
 #[test]
 fn a_unit_is_the_word_as_written() {
     let value = compared("speed > 3 furlongs");
@@ -150,7 +153,7 @@ fn a_unit_is_the_word_as_written() {
         panic!("not a quantity: {value:?}");
     };
     assert_eq!(unit.value, "furlongs");
-    // `1e3` is the number 1 with the unit `e3`.
+    // `1e3` is the number 1 with the unit `e3`, and `1__0` the number 1 with `__0`.
     assert_eq!(
         compared("level == 1e3").value,
         ValueExpr::Quantity {
@@ -161,21 +164,21 @@ fn a_unit_is_the_word_as_written() {
             },
         }
     );
+    assert_eq!(
+        compared("level == 1__0").value,
+        ValueExpr::Quantity {
+            number: decimal(1, 0),
+            unit: Spanned {
+                value: "__0".to_owned(),
+                range: range(10, 13),
+            },
+        }
+    );
     // The number keeps its spelling: `-12.0` is (-120, 1).
     let ValueExpr::Quantity { number, .. } = compared("main.voltage > -12.0V").value else {
         panic!("not a quantity");
     };
     assert_eq!(number, decimal(-120, 1));
-}
-
-/// A word after a number is no unit when it is the keyword `for`; the condition then goes on
-/// as a form of a later contract.
-#[test]
-fn the_keyword_for_is_not_a_unit() {
-    assert_eq!(
-        refused("main.current < 5 for 2 s"),
-        finding(ScriptKind::NotSupportedYet, 0, 24)
-    );
 }
 
 #[test]
@@ -194,52 +197,184 @@ fn a_bare_name_and_a_word() {
     assert_eq!(value.value, ValueExpr::Word(name("idle")));
 }
 
-// Section 6, the second row: forms of a later contract.
+// Section 21: every source, test and value form of contract 22.
 
 #[test]
-fn every_form_of_a_later_contract_is_not_supported_yet_over_all_tokens() {
+fn every_form_of_contract_22_reads_as_its_fixture() {
     let cases = [
-        // A call or a reference on the left.
-        "call acme.adc_read ch=1 in 1.1 V .. 1.3 V",
-        "$v_fw == 3300 mV",
-        // A source without a comparison.
-        "main.output",
-        // `contains` and `matches`.
-        "box.line contains \"BOOT OK\"",
-        "box.line matches 'BOOT*'",
-        // Arguments of the reading.
-        "box.frame id=0x123",
-        "box.frame id = 7",
-        "box.frame id =7",
-        // Values of a later contract.
-        "main.voltage == 0x30",
-        "main.voltage == 0b11",
-        "main.voltage == 1_000",
-        "box.line == \"text\"",
-        "box.line == 'it''s'",
-        "box.data == hex\"DE AD\"",
-        "main.voltage == $dut.rail.vbat.nominal",
-        "main.voltage == 12 V +- 100 mV",
-        "main.voltage in $low .. 13 V",
-        // `for` after the comparison or the range.
+        (
+            "call acme.adc_read ch=1 in 1.1 V .. 1.3 V",
+            call_source("acme.adc_read", None, vec![("ch", number("1", 1, 0))]),
+            in_range(quantity("1.1 V", 11, 1, "V"), quantity("1.3 V", 13, 1, "V")),
+        ),
+        (
+            "call power_check 5 V",
+            call_source("power_check", Some(quantity("5 V", 5, 0, "V")), Vec::new()),
+            occurs(),
+        ),
+        (
+            "$v_fw == 3300 mV",
+            reference_source("$v_fw", "v_fw", None),
+            compare(CompareOp::Eq, quantity("3300 mV", 3300, 0, "mV")),
+        ),
+        (
+            "$limit.max >= 2 A",
+            reference_source("$limit.max", "limit", Some("max")),
+            compare(CompareOp::Ge, quantity("2 A", 2, 0, "A")),
+        ),
+        (
+            "main.output",
+            reading(&["main", "output"], Vec::new()),
+            occurs(),
+        ),
+        (
+            "box.line contains \"BOOT OK\"",
+            reading(&["box", "line"], Vec::new()),
+            contains(text("\"BOOT OK\"", "BOOT OK")),
+        ),
+        (
+            "box.line matches 'BOOT*'",
+            reading(&["box", "line"], Vec::new()),
+            matches(raw("'BOOT*'", "BOOT*")),
+        ),
+        (
+            "box.frame id=0x123",
+            reading(
+                &["box", "frame"],
+                vec![("id", integer("0x123", 0x123, Radix::Hex))],
+            ),
+            occurs(),
+        ),
+        (
+            "box.frame id = 7",
+            reading(&["box", "frame"], vec![("id", number("7", 7, 0))]),
+            occurs(),
+        ),
+        (
+            "box.frame id =7 mask= 3 == 1",
+            reading(
+                &["box", "frame"],
+                vec![("id", number("7", 7, 0)), ("mask", number("3", 3, 0))],
+            ),
+            compare(CompareOp::Eq, number("1", 1, 0)),
+        ),
+        (
+            "probe.var name=\"boot_state\" == 3",
+            reading(
+                &["probe", "var"],
+                vec![("name", text("\"boot_state\"", "boot_state"))],
+            ),
+            compare(CompareOp::Eq, number("3", 3, 0)),
+        ),
+        (
+            "main.voltage == 0x30",
+            reading(&["main", "voltage"], Vec::new()),
+            compare(CompareOp::Eq, integer("0x30", 0x30, Radix::Hex)),
+        ),
+        (
+            "main.voltage == 0b11",
+            reading(&["main", "voltage"], Vec::new()),
+            compare(CompareOp::Eq, integer("0b11", 3, Radix::Binary)),
+        ),
+        (
+            "main.voltage == 1_000",
+            reading(&["main", "voltage"], Vec::new()),
+            compare(CompareOp::Eq, number("1_000", 1000, 0)),
+        ),
+        (
+            "box.line == 'it''s'",
+            reading(&["box", "line"], Vec::new()),
+            compare(CompareOp::Eq, raw("'it''s'", "it's")),
+        ),
+        (
+            "box.data == hex\"DE AD\"",
+            reading(&["box", "data"], Vec::new()),
+            compare(CompareOp::Eq, bytes("hex\"DE AD\"", &[0xDE, 0xAD])),
+        ),
+        (
+            "main.voltage == $dut.rail.vbat.nominal",
+            reading(&["main", "voltage"], Vec::new()),
+            compare(
+                CompareOp::Eq,
+                dut("$dut.rail.vbat.nominal", &["rail", "vbat", "nominal"]),
+            ),
+        ),
+        (
+            "main.voltage == 12 V +- 100 mV",
+            reading(&["main", "voltage"], Vec::new()),
+            compare(
+                CompareOp::Eq,
+                toleranced(
+                    quantity("12 V", 12, 0, "V"),
+                    quantity("100 mV", 100, 0, "mV"),
+                ),
+            ),
+        ),
+        (
+            "main.voltage in $low .. 13 V",
+            reading(&["main", "voltage"], Vec::new()),
+            in_range(reference("$low", "low", None), quantity("13 V", 13, 0, "V")),
+        ),
+    ];
+    for (text, source, check) in cases {
+        assert_eq!(
+            parse_condition(text),
+            Ok(condition_of(text, source, check)),
+            "{text}"
+        );
+    }
+}
+
+/// Section 21: the range of a source alone ends with its last argument.
+#[test]
+fn the_range_of_a_source_alone_ends_with_its_arguments() {
+    let read = parse_condition("box.frame id=0x123 ").unwrap();
+    assert_eq!(read.range, range(0, 18));
+    let read = parse_condition("call acme.reset").unwrap();
+    assert_eq!(read.range, range(0, 15));
+}
+
+/// A text value is decoded: the escapes of section 17.7, and inside quotes the letters of
+/// section 5.2 are letters.
+#[test]
+fn a_text_is_decoded_and_its_letters_are_letters() {
+    assert_eq!(
+        compared("box.line == \"a\\\"b\\\\c\\n\\r\\t\\x41\"").value,
+        ValueExpr::Text("a\"b\\c\n\r\tA".to_owned())
+    );
+    let read = parse_condition("box.line contains \"a\tb \u{201c}c\u{201d}\"").unwrap();
+    assert_eq!(
+        read.test,
+        ConditionTest::Contains(Spanned {
+            value: ValueExpr::Text("a\tb \u{201c}c\u{201d}".to_owned()),
+            range: range(18, 31),
+        })
+    );
+}
+
+/// Section 21: a line's words after the condition are not read here; `$dut.` is no source.
+#[test]
+fn what_the_line_reads_after_a_condition_is_line_invalid_alone() {
+    let cases = [
+        "main.current < 5 for 2 s",
         "main.current in 0.1 A .. 0.5 A for 200 ms",
         "main.output == on for 1 s",
+        "uart.line contains \"A\" then uart.line contains \"B\"",
+        "main.output == on timeout 5 s",
+        "$dut.rail.vbat.nominal == 12 V",
+        "$a.b.c == 1",
+        "call == 3",
     ];
     for text in cases {
         assert_eq!(
             refused(text),
-            finding(ScriptKind::NotSupportedYet, 0, text.len()),
+            finding(ScriptKind::LineInvalid, 0, text.len()),
             "{text}"
         );
     }
-    // Spaces around the tokens are outside the range.
-    assert_eq!(
-        refused(" main.output  "),
-        finding(ScriptKind::NotSupportedYet, 1, 12)
-    );
 }
 
-// Section 6, the third row: numbers the format refuses.
+// Section 17.4: numbers the format refuses, and units on a number with a prefix.
 
 #[test]
 fn a_refused_number_is_number_invalid_on_its_piece() {
@@ -250,9 +385,14 @@ fn a_refused_number_is_number_invalid_on_its_piece() {
         ("main.voltage >= 5.", 16, 18),
         ("main.voltage in .5 V .. 1 V", 16, 18),
         ("main.voltage in 1 V .. 00 V", 23, 25),
-        // `..` is a token of its own: glued to numbers it leaves a number with no fraction.
+        // `..` is a piece of its own: glued to numbers it leaves a number with no fraction.
         ("main.current in 1..2", 16, 20),
         ("count == 1 +- 012", 14, 17),
+        ("count == 0_1", 9, 12),
+        ("count == -0x0C", 9, 14),
+        ("count == 0b102", 9, 14),
+        ("count == 0x1_", 9, 13),
+        ("count == 0x100000000000000000000000000000000", 9, 44),
         (too_precise.as_str(), 9, 42),
         (too_large.as_str(), 9, 49),
     ];
@@ -265,12 +405,49 @@ fn a_refused_number_is_number_invalid_on_its_piece() {
     }
 }
 
-// Section 6, the fourth row: anything else.
+#[test]
+fn a_unit_after_a_prefixed_number_is_unit_on_radix_on_the_unit() {
+    assert_eq!(
+        refused("count == 0x10V"),
+        finding(ScriptKind::UnitOnRadix, 13, 14)
+    );
+    assert_eq!(
+        refused("count == 0b10 ms"),
+        finding(ScriptKind::UnitOnRadix, 14, 16)
+    );
+    // A comparison is no unit.
+    assert!(parse_condition("bus.read mask=0xF0 == 0x30").is_ok());
+}
+
+/// Sections 17.6 and 17.7: a unit outside ASCII, and an escape the format does not have.
+#[test]
+fn a_unit_outside_ascii_and_a_wrong_escape_have_their_own_findings() {
+    assert_eq!(
+        refused("dmm.resistance > 10 k\u{2126}"),
+        finding(ScriptKind::UnitNotAscii, 20, 24)
+    );
+    assert_eq!(
+        refused("main.current < 500\u{b5}A"),
+        finding(ScriptKind::UnitNotAscii, 18, 21)
+    );
+    assert_eq!(
+        refused("box.line == \"C:\\path\""),
+        finding(ScriptKind::EscapeInvalid, 15, 17)
+    );
+    assert_eq!(
+        refused("box.line == \"\\x80\""),
+        finding(ScriptKind::EscapeInvalid, 13, 17)
+    );
+    assert_eq!(
+        refused("box.line == \"\\x4\""),
+        finding(ScriptKind::EscapeInvalid, 13, 15)
+    );
+}
 
 #[test]
 fn anything_else_is_line_invalid_over_all_tokens() {
     let cases = [
-        // Operators are tokens of their own.
+        // Operators are pieces of their own.
         "main.output==on",
         "main.output ==on",
         // The grammar is not complete.
@@ -278,20 +455,28 @@ fn anything_else_is_line_invalid_over_all_tokens() {
         "main.current in 0.1 A",
         "main.current in 0.1 A ..",
         "main.output = on",
+        "box.line contains",
         // Something is left after the condition.
         "main.output == on off",
         "main.current in 1 .. 2 3",
-        // The left side is not one, two or three names.
+        // The left side is not a source.
         "5 == 3",
         "a.b.c.d == 1",
         "main. == 1",
-        // The value is not a value: `#` is a letter here, and an open quote runs to the end.
+        "\"main\" == 1",
+        // The value is not a value: `#` is a letter here, an open quote runs to the end, a
+        // quote covers part of a piece, `hex` holds an odd digit, and `+-` comes twice.
         "main.output == #on",
         "main.output == on#",
         "main.output == \"open",
+        "main.output == a\"b\"",
+        "main.output == hex\"ABC\"",
+        "main.output == hex\"AB  CD\"",
         "main.output == +-",
         "main.output == 5 +-",
+        "main.output == 1 +- 2 +- 3",
         "main.output == x.y",
+        "main.output == $dut",
     ];
     for text in cases {
         assert_eq!(
@@ -347,27 +532,77 @@ fn a_letter_a_line_may_not_hold_is_refused_at_that_letter() {
     }
 }
 
-/// Inside quotes these letters are letters: the condition is then a form of a later contract.
-#[test]
-fn a_letter_inside_quotes_is_a_letter() {
-    let text = "box.line contains \"a\tb \u{201c}c\u{201d}\"";
-    assert_eq!(
-        refused(text),
-        finding(ScriptKind::NotSupportedYet, 0, text.len())
-    );
+// Section 8, number 10: a judging line reads its condition with the same grammar.
+
+/// The places a condition stands on a line: the line before the condition, the text after
+/// it, and how the line's kind holds the condition. The judging lines stand in a window, the
+/// others in a test, so that the place gives no finding of its own.
+struct LinePlace {
+    head: &'static str,
+    tail: &'static str,
+    kind: fn(&NodeKind) -> Option<&hbs_script::Condition>,
 }
 
-// Section 8, number 10: an `expect` or `always` line reads its condition with the same
-// grammar.
+fn judged(kind: &NodeKind) -> Option<&hbs_script::Condition> {
+    match kind {
+        NodeKind::Expect(judge) | NodeKind::Always(judge) | NodeKind::Never(judge) => {
+            (judge.hold.is_none()).then_some(&judge.condition)
+        }
+        _ => None,
+    }
+}
 
-/// Line 2 of a document whose line 2 is `  <keyword> <text>` under a test, the findings of
-/// the document, and the offset of `text` in it.
-fn on_a_line(keyword: &str, text: &str) -> (Node, Vec<Diagnostic>, usize) {
-    let head = format!("test t\n  {keyword} ");
-    let document = document_lf(&format!("{head}{text}\n"));
+fn watched(kind: &NodeKind) -> Option<&hbs_script::Condition> {
+    match kind {
+        NodeKind::Watch { condition, .. } => Some(condition),
+        _ => None,
+    }
+}
+
+fn awaited(kind: &NodeKind) -> Option<&hbs_script::Condition> {
+    match kind {
+        NodeKind::WaitUntil { condition, .. } => Some(condition),
+        _ => None,
+    }
+}
+
+const PLACES: [LinePlace; 5] = [
+    LinePlace {
+        head: "test t\n  main.on\n    within 1 s\n      expect ",
+        tail: "",
+        kind: judged,
+    },
+    LinePlace {
+        head: "test t\n  main.on\n    within 1 s\n      always ",
+        tail: "",
+        kind: judged,
+    },
+    LinePlace {
+        head: "test t\n  main.on\n    within 1 s\n      never ",
+        tail: "",
+        kind: judged,
+    },
+    LinePlace {
+        head: "test t\n  watch always ",
+        tail: "",
+        kind: watched,
+    },
+    LinePlace {
+        head: "test t\n  wait until ",
+        tail: " timeout 1 s",
+        kind: awaited,
+    },
+];
+
+/// The node of the last line of a document, its findings, and the offset of the condition.
+fn on_a_line(place: &LinePlace, text: &str) -> (Node, Vec<Diagnostic>, usize) {
+    let document = document_lf(&format!("{}{text}{}\n", place.head, place.tail));
     let script = parse(&document);
-    let line = script.nodes[0].children[0].clone();
-    (line, script.diagnostics, head.len())
+    let mut node = &script.nodes[0];
+    while let Some(last) = node.children.last() {
+        node = last;
+    }
+    (node.clone(), script.diagnostics, place.head.len())
 }
 
 #[test]
@@ -379,11 +614,17 @@ fn a_condition_reads_the_same_alone_and_on_a_line() {
         "main.setpoint.voltage in 11 V .. 13.5 V",
         "main.current in 0.1A .. 2",
         "main.output",
+        "box.frame id=0x123",
         "box.line contains \"BOOT OK\"",
+        "box.line matches 'BOOT*'",
         "main.voltage == 12 V +- 100 mV",
-        "main.current in 0.1 A .. 0.5 A for 200 ms",
+        "call acme.adc_read ch=1 in 1.1 V .. 1.3 V",
+        "$v >= 11.5 V",
         "main.voltage == 012V",
         "count == 1 +- 012",
+        "count == 0x10 ms",
+        "dmm.resistance > 10 k\u{2126}",
+        "box.line == \"C:\\path\"",
         "main.output==on",
         "main.output == \"open # not a comment inside quotes",
         "5 == 3",
@@ -391,42 +632,30 @@ fn a_condition_reads_the_same_alone_and_on_a_line() {
         "main.output\t== on",
         "box.line == \u{201c}x\u{201d}",
     ];
-    for keyword in ["expect", "always"] {
+    for place in &PLACES {
         for text in texts {
-            let (line, diagnostics, at) = on_a_line(keyword, text);
+            let (line, diagnostics, at) = on_a_line(place, text);
+            let label = format!("{}{text}{}", place.head.trim_start(), place.tail);
             match parse_condition(text) {
                 Ok(alone) => {
-                    let alone = moved_condition(&alone, at);
-                    let judge = Judge {
-                        condition: alone,
-                        hold: None,
-                    };
-                    let expected = if keyword == "expect" {
-                        NodeKind::Expect(judge)
-                    } else {
-                        NodeKind::Always(judge)
-                    };
-                    assert_eq!(line.kind, expected, "{keyword} {text}");
-                    assert!(diagnostics.is_empty(), "{keyword} {text}");
+                    assert_eq!(
+                        (place.kind)(&line.kind),
+                        Some(&moved_condition(&alone, at)),
+                        "{label}"
+                    );
+                    assert!(diagnostics.is_empty(), "{label}: {diagnostics:?}");
                 }
                 Err(alone) => {
-                    assert_eq!(diagnostics.len(), 1, "{keyword} {text}");
+                    assert_eq!(diagnostics.len(), 1, "{label}");
                     let on_line = &diagnostics[0];
-                    assert_eq!(on_line.kind, alone.kind, "{keyword} {text}");
-                    let kind = alone.kind.0;
-                    if kind == ScriptKind::NotSupportedYet.as_str() {
-                        let unsupported = NodeKind::Unsupported(UnsupportedKind::Form);
-                        assert_eq!(line.kind, unsupported, "{keyword} {text}");
+                    assert_eq!(on_line.kind, alone.kind, "{label}");
+                    assert_eq!(line.kind, NodeKind::Broken, "{label}");
+                    if alone.kind.0 == ScriptKind::LineInvalid.as_str() {
+                        assert_eq!(on_line.range, line.range, "{label}");
                     } else {
-                        assert_eq!(line.kind, NodeKind::Broken, "{keyword} {text}");
-                    }
-                    if kind == ScriptKind::NotSupportedYet.as_str()
-                        || kind == ScriptKind::LineInvalid.as_str()
-                    {
-                        assert_eq!(on_line.range, line.range, "{keyword} {text}");
-                    } else {
-                        // A number, a tab or a curly quote: the same place in the line.
-                        assert_eq!(on_line.range, moved(alone.range, at), "{keyword} {text}");
+                        // A number, a unit, an escape, a tab or a curly quote: the same place
+                        // in the line.
+                        assert_eq!(on_line.range, moved(alone.range, at), "{label}");
                     }
                 }
             }
@@ -438,7 +667,7 @@ fn a_condition_reads_the_same_alone_and_on_a_line() {
 /// condition before the comment reads as the same text without it.
 #[test]
 fn a_comment_after_a_condition_on_a_line_is_not_part_of_it() {
-    let (line, diagnostics, at) = on_a_line("expect", "main.output == on # checked");
+    let (line, diagnostics, at) = on_a_line(&PLACES[0], "main.output == on # checked");
     let alone = parse_condition("main.output == on").unwrap();
     assert_eq!(
         line.kind,
@@ -451,11 +680,12 @@ fn a_comment_after_a_condition_on_a_line_is_not_part_of_it() {
     );
 }
 
-/// The range of a condition on a line runs from its left side to its last value.
+/// The range of a condition on a line runs from its source to its last value; a hold is the
+/// line's, after the condition.
 #[test]
 fn the_range_of_a_condition_on_a_line_is_the_condition() {
     let text = "main.voltage in 11 V .. 13 V";
-    let (line, _, at) = on_a_line("always", text);
+    let (line, _, at) = on_a_line(&PLACES[1], text);
     let expected = condition(
         text,
         &["main", "voltage"],
@@ -467,4 +697,14 @@ fn the_range_of_a_condition_on_a_line_is_the_condition() {
         NodeKind::Always(unheld(moved_condition(&expected, at)))
     );
     assert_eq!(line.range, range(at - 7, at + 28));
+    let (line, _, at) = on_a_line(&PLACES[0], "main.current < 5 A for 200 ms");
+    let NodeKind::Expect(Judge {
+        condition: held,
+        hold: Some(hold),
+    }) = &line.kind
+    else {
+        panic!("not an expectation with a hold: {line:?}");
+    };
+    assert_eq!(held.range, range(at, at + 18));
+    assert_eq!(hold.range, range(at + 23, at + 29));
 }

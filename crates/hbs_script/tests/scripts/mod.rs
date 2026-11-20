@@ -87,7 +87,6 @@ fn label(kind: &NodeKind) -> &'static str {
         NodeKind::Expect(_) => "expect",
         NodeKind::Always(_) => "always",
         NodeKind::Wait(_) => "wait",
-        NodeKind::Unsupported(_) => "unsupported",
         NodeKind::Broken => "broken",
         NodeKind::Uninterpreted => "uninterpreted",
         other => panic!("a kind this test does not know: {other:?}"),

@@ -3,10 +3,11 @@
 
 use hbs_script::ScriptKind;
 
-/// Every kind with its fixed name. The names of design 6.9 (`orphan-indent`, `tab-in-line`,
-/// `window-not-attached`) keep their spelling; `not-supported-yet` is the one name of the
-/// subset boundary. The fourteen kinds after it are those contract 22 adds.
-pub const NAMES: [(ScriptKind, &str); 30] = [
+/// Every kind with its fixed name, in the order of the table of section 20. The names of
+/// design 6.9 (`orphan-indent`, `tab-in-line`, `window-not-attached`) keep their spelling. The
+/// fourteen kinds after `child-not-allowed` are those contract 22 adds; the subset boundary
+/// `not-supported-yet` of contract 15 is gone (section 16.3).
+pub const NAMES: [(ScriptKind, &str); 29] = [
     (ScriptKind::VersionUnknown, "version-unknown"),
     (ScriptKind::TitleDuplicate, "title-duplicate"),
     (ScriptKind::SectionOrder, "section-order"),
@@ -22,7 +23,6 @@ pub const NAMES: [(ScriptKind, &str); 30] = [
     (ScriptKind::IndentJump, "indent-jump"),
     (ScriptKind::OrphanIndent, "orphan-indent"),
     (ScriptKind::ChildNotAllowed, "child-not-allowed"),
-    (ScriptKind::NotSupportedYet, "not-supported-yet"),
     (ScriptKind::AlwaysNeedsWindow, "always-needs-window"),
     (ScriptKind::EmptyWindow, "empty-window"),
     (ScriptKind::UnitNotAscii, "unit-not-ascii"),
@@ -38,10 +38,6 @@ pub const NAMES: [(ScriptKind, &str); 30] = [
     (ScriptKind::IdDuplicate, "id-duplicate"),
     (ScriptKind::DepthLimit, "depth-limit"),
 ];
-
-/// The kinds of contract 15: the first entries of [`NAMES`]. The stage-1 corpus has one case
-/// for each of them.
-pub const STAGE_ONE_KINDS: usize = 16;
 
 /// The match has no wildcard arm: a kind added to the enumeration stops the compilation
 /// here, so the table above cannot fall behind unnoticed.
@@ -62,7 +58,6 @@ fn listed(kind: ScriptKind) -> bool {
         | ScriptKind::IndentJump
         | ScriptKind::OrphanIndent
         | ScriptKind::ChildNotAllowed
-        | ScriptKind::NotSupportedYet
         | ScriptKind::AlwaysNeedsWindow
         | ScriptKind::EmptyWindow
         | ScriptKind::UnitNotAscii

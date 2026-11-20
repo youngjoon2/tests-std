@@ -3,8 +3,8 @@
 //! entry against its byte offset, and the text every range covers, against a table written by
 //! hand from the description document (`docs/interfaces/hbs_script.md`, sections 17 to 21).
 //!
-//! Nothing here parses a script: the stage-1 parser does not read these forms yet. The
-//! package S2-N4a compares the diagnostics of `parse` with these files.
+//! Nothing here parses a script. The module `reference` holds the diagnostics of `parse`
+//! against these files.
 
 use hbs_schema::{Layer, Severity};
 use hbs_script::fixtures::{
@@ -77,7 +77,7 @@ fn entries(diag: &str) -> Vec<Entry<'_>> {
 }
 
 /// The cases in the order of the corpus: one per kind of the description document, section
-/// 20 (the kinds of contract 15 first, `not-supported-yet` left out), then four cases that
+/// 20 (the kinds of contract 15 first), then four cases that
 /// hold several forms.
 const CASE_NAMES: [&str; 33] = [
     "version_unknown",
@@ -374,14 +374,10 @@ fn every_reference_is_the_hand_table_at_the_right_positions() {
     }
 }
 
-/// Section 20: one case per kind of this crate, named after it. `not-supported-yet` has
-/// none: the package S2-N4a removes it.
+/// Section 20: one case per kind of this crate, named after it.
 #[test]
 fn every_kind_of_contract_22_has_the_case_named_after_it() {
     for (_, kind) in NAMES {
-        if kind == "not-supported-yet" {
-            continue;
-        }
         let case = s2_diag_case(&kind.replace('-', "_"));
         assert!(
             entries(case.diag).iter().any(|entry| entry.kind == kind),

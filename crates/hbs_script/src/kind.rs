@@ -6,8 +6,9 @@ use hbs_text::ByteRange;
 /// A kind of finding of the syntax and structure layers. [`ScriptKind::as_str`] is the fixed
 /// name that a [`Diagnostic`] of this crate carries in its `kind`.
 ///
-/// The enumeration is not `#[non_exhaustive]`: contract 22 lists every kind of this crate,
-/// also those the stage-1 parser does not give yet (`hbs_script.md` 20).
+/// The enumeration is not `#[non_exhaustive]`: contract 22 lists every kind of this crate
+/// (`hbs_script.md` 20). The kinds are declared in the order of that table, which orders two
+/// findings that start at the same byte ([`ScriptKind::order`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScriptKind {
     /// `hbt N` with a number other than 1.
@@ -40,9 +41,6 @@ pub enum ScriptKind {
     OrphanIndent,
     /// A line in a place that does not take it.
     ChildNotAllowed,
-    /// Valid HBT 1 that the stage-1 subset does not hold. The package that reads the whole
-    /// grammar (S2-N4a) removes it.
-    NotSupportedYet,
     /// `always` that is not a line of a window.
     AlwaysNeedsWindow,
     /// A `within` line without a line under it.
@@ -93,7 +91,6 @@ impl ScriptKind {
             ScriptKind::IndentJump => "indent-jump",
             ScriptKind::OrphanIndent => "orphan-indent",
             ScriptKind::ChildNotAllowed => "child-not-allowed",
-            ScriptKind::NotSupportedYet => "not-supported-yet",
             ScriptKind::AlwaysNeedsWindow => "always-needs-window",
             ScriptKind::EmptyWindow => "empty-window",
             ScriptKind::UnitNotAscii => "unit-not-ascii",
@@ -140,12 +137,17 @@ impl ScriptKind {
             | ScriptKind::SpaceNotAscii
             | ScriptKind::QuoteNotAscii
             | ScriptKind::ConflictMarker
-            | ScriptKind::NotSupportedYet
             | ScriptKind::UnitNotAscii
             | ScriptKind::UnitOnRadix
             | ScriptKind::EscapeInvalid
             | ScriptKind::ThenReserved => Layer::Syntax,
         }
+    }
+
+    /// The place of the kind in the table of `hbs_script.md` 20: of two findings that start at
+    /// the same byte, the one of the smaller place comes first.
+    pub(crate) fn order(self) -> u8 {
+        self as u8
     }
 
     /// The severity of the kind: `window-not-attached` is a warning, every other kind an
@@ -175,7 +177,6 @@ impl ScriptKind {
             ScriptKind::IndentJump => "들여쓰기가 윗줄보다 두 단계 이상 깊다",
             ScriptKind::OrphanIndent => "부모가 될 줄이 주석이 되어 이 줄이 부모를 잃었다",
             ScriptKind::ChildNotAllowed => "이 자리는 이 줄을 받지 않는다",
-            ScriptKind::NotSupportedYet => "HBT 1의 꼴이지만 1단계가 읽는 부분집합 밖이다",
             ScriptKind::AlwaysNeedsWindow => "`always`는 창 안에만 쓴다",
             ScriptKind::EmptyWindow => "창 아래에 줄이 없다",
             ScriptKind::UnitNotAscii => "단위에 ASCII가 아닌 글자가 있다",
@@ -221,10 +222,8 @@ mod tests {
     const STRUCTURE: Layer = Layer::Structure;
     const ERROR: Severity = Severity::Error;
 
-    /// The table of `hbs_script.md` 20, copied by hand: name, layer, severity. The parser of
-    /// stage 1 gives none of the kinds of contract 22 (from `unit-not-ascii` on), so only this
-    /// table holds their layer and severity until S2-N4a.
-    const TABLE: [(ScriptKind, &str, Layer, Severity); 30] = [
+    /// The table of `hbs_script.md` 20, copied by hand in its order: name, layer, severity.
+    const TABLE: [(ScriptKind, &str, Layer, Severity); 29] = [
         (ScriptKind::VersionUnknown, "version-unknown", SYNTAX, ERROR),
         (
             ScriptKind::TitleDuplicate,
@@ -253,12 +252,6 @@ mod tests {
             ScriptKind::ChildNotAllowed,
             "child-not-allowed",
             STRUCTURE,
-            ERROR,
-        ),
-        (
-            ScriptKind::NotSupportedYet,
-            "not-supported-yet",
-            SYNTAX,
             ERROR,
         ),
         (
@@ -304,8 +297,8 @@ mod tests {
 
     #[test]
     fn every_kind_has_the_layer_and_severity_of_the_table_of_section_20() {
-        // Thirty distinct kinds: every kind, since `tests/kind` pins the enumeration to its
-        // thirty names with an exhaustive match.
+        // Twenty-nine distinct kinds: every kind, since `tests/kind` pins the enumeration to
+        // its twenty-nine names with an exhaustive match.
         let names: HashSet<&str> = TABLE.iter().map(|(kind, ..)| kind.as_str()).collect();
         assert_eq!(names.len(), TABLE.len());
         let range = ByteRange { start: 3, end: 9 };
@@ -319,6 +312,14 @@ mod tests {
                 "{name}"
             );
             assert!(matches!(found.data, DiagnosticData::None), "{name}");
+        }
+    }
+
+    /// The order of two findings that start at the same byte is the order of the table.
+    #[test]
+    fn the_order_of_the_kinds_is_the_order_of_the_table() {
+        for (place, (kind, ..)) in TABLE.iter().enumerate() {
+            assert_eq!(usize::from(kind.order()), place, "{}", kind.as_str());
         }
     }
 }

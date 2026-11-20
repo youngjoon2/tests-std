@@ -1,6 +1,6 @@
 //! The hand-built scripts of the five files of contract 22 and the builder methods that make
 //! them (description document, sections 18 and 27). Nothing here parses a script: the
-//! package S2-N4a holds `parse(&document_<id>()) == script_<id>()`.
+//! module `scripts_read` holds `parse(&document_<id>()) == script_<id>()`.
 
 use hbs_schema::fixtures::{decimal, name};
 use hbs_schema::{Spanned, TypeName};

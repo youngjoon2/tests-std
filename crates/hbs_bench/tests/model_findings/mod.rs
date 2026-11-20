@@ -447,7 +447,8 @@ fn a_quantity_without_its_unit_or_dimension_has_the_unit_kinds() {
 
 /// Each `when` string read by the condition grammar, every finding on the whole string: a
 /// bare name on the left, text the grammar refuses (a missing value, a number the format
-/// refuses), and forms of later contracts (`contains`, `+-`, `for`).
+/// refuses, a hold `for D`, which belongs to a judging line of `.hbt` and is no part of a
+/// condition: `hbs_script.md` 21), and forms of later contracts (`contains`, `+-`).
 #[test]
 fn when_strings_are_read_by_the_condition_grammar_with_findings_on_the_string() {
     let refused = [
@@ -466,8 +467,8 @@ fn when_strings_are_read_by_the_condition_grammar_with_findings_on_the_string() 
             "main.voltage == 12 V +- 1 V",
         ),
         (
-            "not-supported-yet",
-            Layer::Structure,
+            "condition-invalid",
+            Layer::Syntax,
             "main.output == on for 1 s",
         ),
     ];
