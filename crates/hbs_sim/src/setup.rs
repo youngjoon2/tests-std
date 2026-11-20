@@ -1,20 +1,23 @@
 //! What a world is built from, checked once by [`World::new`](crate::World::new): the twins
-//! of its roles and the rules of its model (description document, section 4). Every name the
-//! twins and the model use is looked up here and every value is held against the kind of its
-//! place, so a world that exists holds only twins and rules that fit their types. Nothing here
-//! changes after the world is built; what calls and the clock change is in `run`.
+//! of its roles and the rules of its model (description document, sections 4 and 4.6). Every
+//! name the twins and the model use is looked up here and every value is held against the kind
+//! or the type of its place, so a world that exists holds only twins and rules that fit their
+//! types. Nothing here changes after the world is built; what calls and the clock change is in
+//! `run`.
 
 use hbs_bench::{Rule, RuleEffect, SimModel};
 use hbs_catalog::{
-    DeviceType, Param, Reading, ReadingClass, ReadingField, Twin, TwinExpr, TwinReading, TwinVar,
-    TwinVerb,
+    DeviceType, Reading, ReadingClass, Twin, TwinEmit, TwinLater, TwinPut, TwinReading, TwinRule,
+    TwinTable, TwinVerb,
 };
-use hbs_schema::{Name, Nanos, Quantity, UnitTable, Value, ValueType};
-use hbs_script::{Condition, Operand};
+use hbs_schema::{Name, Nanos, Quantity, Spanned, UnitTable, Value, ValueType};
+use hbs_script::{Argument, Condition, ConditionTest, Operand, ValueExpr, parse_condition};
+use hbs_text::ByteRange;
 
-use crate::condition::{Kind, Left, Test};
+use crate::condition::{Kind, Left, Test, Unfit, written};
 use crate::error::SimError;
-use crate::run::{Live, Phase, RoleState};
+use crate::expr::{Expr, Scope, Target, Vars, fits, is_delay, mismatch, resolve, unknown};
+use crate::run::{Live, Phase, RoleState, Standing, TableState};
 use crate::world::SimRole;
 
 /// The twins and the rules of one world.
@@ -22,7 +25,8 @@ use crate::world::SimRole;
 pub(crate) struct Setup {
     /// In the order of the roles given to the world. No two have one role name.
     pub(crate) twins: Vec<TwinSetup>,
-    /// In model order.
+    /// The rule list of the world (section 3.1): the model's rules in file order, then, in role
+    /// order, the rules of each twin in list order.
     pub(crate) rules: Vec<RuleSetup>,
 }
 
@@ -32,7 +36,8 @@ pub(crate) struct TwinSetup {
     pub(crate) role: Name,
     /// The type as given. Its verbs and readings say what a call names.
     pub(crate) device_type: DeviceType,
-    /// The type's twin: its state and inputs give the start values and the base values.
+    /// The type's twin: its state and inputs give the start values and the base values, its
+    /// tables their types, and its groups and ratings what an open reports.
     pub(crate) data: Twin,
     /// The twin's verb entries, in type-file order.
     pub(crate) verbs: Vec<VerbSetup>,
@@ -40,12 +45,46 @@ pub(crate) struct TwinSetup {
     pub(crate) readings: Vec<ReadingSetup>,
 }
 
-/// What a verb does to the twin: each state variable gets the value of its expression.
+/// What a verb does to the twin (section 5.5, item 3).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct VerbSetup {
     pub(crate) verb: Name,
     /// One entry per state variable, the first the entry lists for it.
     pub(crate) set: Vec<(Name, Expr)>,
+    /// In list order.
+    pub(crate) put: Vec<PutSetup>,
+    /// In list order.
+    pub(crate) emit: Vec<EmitSetup>,
+    /// In list order.
+    pub(crate) later: Vec<LaterSetup>,
+    /// The parameters the entry reads (`{p}`): a call must give them.
+    pub(crate) uses: Vec<Name>,
+}
+
+/// One entry a verb writes into a table of its twin.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PutSetup {
+    pub(crate) table: Name,
+    pub(crate) key: Expr,
+    pub(crate) value: Expr,
+}
+
+/// One event a verb, a block or a twin rule produces.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct EmitSetup {
+    /// The event reading the type declares under that name.
+    pub(crate) declared: Reading,
+    /// One expression per field, the first the entry lists for it, in the entry's order.
+    pub(crate) fields: Vec<(Name, Expr)>,
+}
+
+/// What a verb does after a delay.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LaterSetup {
+    /// A duration parameter of the verb or a duration literal.
+    pub(crate) after: Expr,
+    pub(crate) set: Vec<(Name, Expr)>,
+    pub(crate) emit: Vec<EmitSetup>,
 }
 
 /// Where the values of a reading come from.
@@ -60,35 +99,85 @@ pub(crate) struct ReadingSetup {
     /// The value of the first field while a condition of `when` does not hold. Present exactly
     /// when `when` is not empty; then `values` has one field.
     pub(crate) otherwise: Option<Value>,
+    /// The parameters the entry reads (`{p}`): a call must give them.
+    pub(crate) uses: Vec<Name>,
 }
 
-/// A condition of a twin reading: a test of one twin variable.
+/// A condition of a twin: a test of one twin variable.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct VarTest {
     pub(crate) var: Name,
     pub(crate) test: Test,
 }
 
-/// One rule of the model.
+/// One rule of the world's rule list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RuleSetup {
-    pub(crate) when: Vec<FieldTest>,
+    /// The delay of a model rule. A twin rule has none.
     pub(crate) after: Nanos,
-    /// In model order.
-    pub(crate) draws: Vec<Draw>,
+    pub(crate) body: RuleBody,
 }
 
-/// A condition of a rule: a test of one field of a reading of one role's twin.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum RuleBody {
+    Model(ModelRule),
+    Twin(TwinRuleSetup),
+}
+
+/// One rule of the model.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ModelRule {
+    pub(crate) when: Vec<FieldTest>,
+    /// In model order. They drive their inputs while the rule is active.
+    pub(crate) draws: Vec<Draw>,
+    /// The writes and events, in model order, applied once when the rule becomes active.
+    pub(crate) effects: Vec<Effect>,
+}
+
+/// What a model rule does at the instant it becomes active (section 6.4), its texts read by
+/// the types of their places (section 4.6).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Effect {
+    Put {
+        role: Name,
+        table: Name,
+        key: Value,
+        value: Value,
+    },
+    Emit {
+        role: Name,
+        /// The event reading the role's type declares under that name.
+        declared: Reading,
+        /// The fields as given, each once.
+        fields: Vec<(Name, Value)>,
+    },
+}
+
+/// One rule of a twin: no delay, conditions over the twin's variables.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TwinRuleSetup {
+    pub(crate) role: Name,
+    pub(crate) when: Vec<VarTest>,
+    pub(crate) set: Vec<(Name, Expr)>,
+    pub(crate) emit: Vec<EmitSetup>,
+}
+
+/// A condition of a model rule: a test of one field of a reading of one role's twin, read with
+/// these arguments.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct FieldTest {
     pub(crate) role: Name,
     pub(crate) reading: Name,
     /// The reading's own name when the condition names no field.
     pub(crate) field: Name,
+    /// The reading's arguments, as written.
+    pub(crate) args: Vec<(Name, Value)>,
+    /// The words of the field that mean "not known" (section 7.3).
+    pub(crate) not_known: Vec<Name>,
     pub(crate) test: Test,
 }
 
-/// What an active rule adds to an input.
+/// What an active model rule adds to an input.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Draw {
     pub(crate) role: Name,
@@ -96,81 +185,9 @@ pub(crate) struct Draw {
     pub(crate) value: Quantity,
 }
 
-/// A twin expression whose names were looked up.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Expr {
-    /// The argument of this parameter of the verb.
-    Param(Name),
-    /// The current value of a state variable or an input.
-    Var(Name),
-    /// This value.
-    Literal(Value),
-}
-
-/// What an expression gives, as far as the checks of section 4.2 see it.
-enum Gives<'a> {
-    Param(&'a ValueType),
-    Var(Kind),
-    Literal(&'a Value),
-}
-
-impl Gives<'_> {
-    /// Whether it fits a state variable of `kind` (section 4.2, table "맞음").
-    fn fits_var(&self, kind: Kind) -> bool {
-        match (&kind, self) {
-            (Kind::Quantity(dimension), Gives::Param(ValueType::Quantity(param))) => {
-                param == dimension
-            }
-            (Kind::Word, Gives::Param(ValueType::Enum(_))) => true,
-            (_, Gives::Param(_)) => false,
-            (_, Gives::Var(var)) => *var == kind,
-            (_, Gives::Literal(value)) => Kind::of(value) == Some(kind),
-        }
-    }
-
-    /// Whether it fits a reading field. A field takes a quantity when it declares a unit, or a
-    /// word of its list; no other field takes anything a twin holds.
-    fn fits_field(&self, field: &ReadingField) -> bool {
-        match (&field.value_type, &field.unit, self) {
-            (ValueType::Quantity(dimension), Some(_), Gives::Var(Kind::Quantity(var))) => {
-                var == dimension
-            }
-            (ValueType::Quantity(dimension), Some(_), Gives::Literal(Value::Quantity(value))) => {
-                value.unit.dimension == *dimension
-            }
-            (ValueType::Enum(_), _, Gives::Var(Kind::Word)) => true,
-            (ValueType::Enum(words), _, Gives::Literal(Value::Word(word))) => words.contains(word),
-            _ => false,
-        }
-    }
-}
-
-/// The kinds of a twin's variables. A name is looked up among the state variables first, then
-/// among the inputs, and the first with that name is the one.
-struct Vars<'a> {
-    state: Vec<(&'a Name, Kind)>,
-    inputs: Vec<(&'a Name, Kind)>,
-}
-
-impl Vars<'_> {
-    fn state(&self, name: &Name) -> Option<Kind> {
-        find_kind(&self.state, name)
-    }
-
-    fn any(&self, name: &Name) -> Option<Kind> {
-        self.state(name).or_else(|| find_kind(&self.inputs, name))
-    }
-}
-
-fn find_kind(vars: &[(&Name, Kind)], name: &Name) -> Option<Kind> {
-    vars.iter()
-        .find(|(var, _)| *var == name)
-        .map(|(_, kind)| kind.clone())
-}
-
-/// Checks the roles, the twins of their types and the model, in the order of section 4, and
-/// gives the setup with the start state at time 0, before the rules are settled (section 4.5).
-/// The first failure is the answer.
+/// Checks the roles, the twins of their types and the model, in the order of sections 4 and
+/// 4.6, and gives the setup with the start state at time 0, before the rules are settled
+/// (section 4.5). The first failure is the answer.
 pub(crate) fn build(
     roles: &[SimRole<'_>],
     model: Option<&SimModel>,
@@ -185,23 +202,15 @@ pub(crate) fn build(
             return Err(SimError::DuplicateRole(role.role.clone()));
         }
     }
-    let twins = roles
-        .iter()
-        .map(|role| twin(role.role, role.device_type, units))
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut state: Vec<RoleState> = twins
-        .iter()
-        .map(|twin| RoleState {
-            role: twin.role.clone(),
-            values: twin
-                .data
-                .state
-                .iter()
-                .map(|var| (var.name.clone(), var.initial.clone()))
-                .collect(),
-        })
-        .collect();
-    let rules = match model {
+    let mut twins = Vec::with_capacity(roles.len());
+    let mut twin_rules = Vec::new();
+    for role in roles {
+        let (twin, rules) = twin(role.role, role.device_type, units)?;
+        twins.push(twin);
+        twin_rules.extend(rules);
+    }
+    let mut state: Vec<RoleState> = twins.iter().map(start).collect();
+    let mut rules = match model {
         None => Vec::new(),
         Some(model) => {
             initial(model, &mut state)?;
@@ -212,89 +221,101 @@ pub(crate) fn build(
                 .collect::<Result<Vec<_>, _>>()?
         }
     };
+    rules.extend(twin_rules.into_iter().map(|rule| RuleSetup {
+        after: Nanos(0),
+        body: RuleBody::Twin(rule),
+    }));
     let live = Live {
         now: Nanos(0),
-        state,
-        phases: vec![Phase::Resting; rules.len()],
-        events: Vec::new(),
+        standing: Standing {
+            phases: vec![Phase::Resting; rules.len()],
+            roles: state,
+        },
+        blocks: Vec::new(),
     };
     Ok((Setup { twins, rules }, live))
 }
 
-/// The twin of one role (section 4.2): the kinds of its variables, then its verb entries, then
-/// its reading entries, each in list order.
-///
-/// A type without a twin (`twin = "none"`, contract 24) is `NoTwin`. A twin that holds a form
-/// contract 24 added, or an entry for a member this world cannot call yet (section 4.6), is
-/// `NotInThisStage`: this world does not run those forms yet, and runs no twin with a part
-/// left out (S2-C plan W-2; the wave package of this crate runs them).
-fn twin(role: &Name, device_type: &DeviceType, units: &UnitTable) -> Result<TwinSetup, SimError> {
+/// The start state of one twin: the type's start values and empty tables.
+fn start(twin: &TwinSetup) -> RoleState {
+    RoleState {
+        role: twin.role.clone(),
+        values: twin
+            .data
+            .state
+            .iter()
+            .map(|var| (var.name.clone(), var.initial.clone()))
+            .collect(),
+        tables: twin
+            .data
+            .tables
+            .iter()
+            .map(|table| TableState {
+                name: table.name.clone(),
+                entries: Vec::new(),
+            })
+            .collect(),
+    }
+}
+
+/// The twin of one role (sections 4.2 and 4.6), and its rules: no twin is `NoTwin` before
+/// anything else; then the kinds of its variables, its tables, groups and streams, ratings,
+/// verb entries, reading entries and rules, each in list order.
+fn twin(
+    role: &Name,
+    device_type: &DeviceType,
+    units: &UnitTable,
+) -> Result<(TwinSetup, Vec<TwinRuleSetup>), SimError> {
     let Some(twin) = &device_type.twin else {
         return Err(SimError::NoTwin(role.clone()));
     };
-    if holds_later_forms(twin) || calls_later_members(device_type, twin) {
-        return Err(SimError::NotInThisStage);
-    }
     let vars = Vars {
-        state: kinds(role, &twin.state)?,
-        inputs: kinds(role, &twin.inputs)?,
+        state: Vars::of(&twin.state).map_err(|var| mismatch(role, var))?,
+        inputs: Vars::of(&twin.inputs).map_err(|var| mismatch(role, var))?,
     };
+    for table in &twin.tables {
+        if !is_table_type(&table.key) || !is_table_type(&table.value) {
+            return Err(mismatch(role, &table.name));
+        }
+    }
+    for group in &twin.groups {
+        if !device_type.groups.contains(group) {
+            return Err(unknown(role, group));
+        }
+    }
+    for stream in &twin.streams {
+        if device_type.stream(stream).is_none() {
+            return Err(unknown(role, stream));
+        }
+    }
+    ratings(role, device_type, twin)?;
     let verbs = twin
         .verbs
         .iter()
-        .map(|entry| verb(role, device_type, &vars, entry))
+        .map(|entry| verb(role, device_type, &vars, &twin.tables, entry))
         .collect::<Result<Vec<_>, _>>()?;
     let readings = twin
         .readings
         .iter()
-        .map(|entry| reading(role, device_type, &vars, entry, units))
+        .map(|entry| reading(role, device_type, &vars, &twin.tables, entry, units))
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(TwinSetup {
+    let rules = twin
+        .rules
+        .iter()
+        .map(|rule| twin_rule(role, device_type, &vars, &twin.tables, rule, units))
+        .collect::<Result<Vec<_>, _>>()?;
+    let setup = TwinSetup {
         role: role.clone(),
         device_type: device_type.clone(),
         data: twin.clone(),
         verbs,
         readings,
-    })
-}
-
-/// Whether a twin holds a form of contract 24 that this world does not run.
-fn holds_later_forms(twin: &Twin) -> bool {
-    !twin.tables.is_empty()
-        || !twin.groups.is_empty()
-        || !twin.streams.is_empty()
-        || !twin.rating.is_empty()
-        || !twin.rules.is_empty()
-        || twin
-            .verbs
-            .iter()
-            .any(|entry| !entry.put.is_empty() || !entry.emit.is_empty() || !entry.later.is_empty())
-}
-
-/// Whether a twin has an entry for a member whose declaration takes what this world does not
-/// check yet (section 4.6): a reading with parameters (the arguments of a reading are contract
-/// 24's), or a member with a parameter of a value type of contract 22 (bytes, an address, a
-/// path, an image, a role, a unit symbol), whose values this world would refuse as not
-/// fitting. A member without an entry answers `Unsupported` and is not looked at.
-fn calls_later_members(device_type: &DeviceType, twin: &Twin) -> bool {
-    let later_params = |params: &[Param]| {
-        params
-            .iter()
-            .any(|param| !is_stage_one_type(&param.value_type))
     };
-    twin.verbs.iter().any(|entry| {
-        device_type
-            .verb(&entry.verb)
-            .is_some_and(|verb| later_params(&verb.params))
-    }) || twin.readings.iter().any(|entry| {
-        device_type
-            .reading(&entry.reading)
-            .is_some_and(|reading| !reading.params.is_empty())
-    })
+    Ok((setup, rules))
 }
 
-/// The value types of the parameters stage 1 calls with (section 5.2).
-fn is_stage_one_type(value_type: &ValueType) -> bool {
+/// The eight types a table's keys and values may have (section 3.1).
+fn is_table_type(value_type: &ValueType) -> bool {
     matches!(
         value_type,
         ValueType::Quantity(_)
@@ -302,56 +323,222 @@ fn is_stage_one_type(value_type: &ValueType) -> bool {
             | ValueType::Int
             | ValueType::Bool
             | ValueType::Text
+            | ValueType::Bytes
+            | ValueType::Address
+            | ValueType::Path
     )
 }
 
-/// The kind of each variable, from its start value: a quantity or a word, nothing else.
-fn kinds<'a>(role: &Name, vars: &'a [TwinVar]) -> Result<Vec<(&'a Name, Kind)>, SimError> {
-    vars.iter()
-        .map(|var| match Kind::of(&var.initial) {
-            Some(kind) => Ok((&var.name, kind)),
-            None => Err(mismatch(role, &var.name)),
-        })
-        .collect()
+/// The twin's ratings (section 4.6, item 5): each of a limit kind the type declares, with a
+/// `min` of the dimension of its `max`, and every verb parameter held against that kind a
+/// quantity of that dimension.
+fn ratings(role: &Name, device_type: &DeviceType, twin: &Twin) -> Result<(), SimError> {
+    for rating in &twin.rating {
+        if !device_type.limit_kinds.contains(&rating.kind) {
+            return Err(unknown(role, &rating.kind));
+        }
+        let dimension = &rating.max.unit.dimension;
+        let min_fits = rating
+            .min
+            .as_ref()
+            .is_none_or(|min| min.unit.dimension == *dimension);
+        let bound_fit = device_type
+            .verbs
+            .iter()
+            .flat_map(|verb| &verb.params)
+            .filter(|param| param.limit.as_ref() == Some(&rating.kind))
+            .all(|param| param.value_type == ValueType::Quantity(dimension.clone()));
+        if !min_fits || !bound_fit {
+            return Err(mismatch(role, &rating.kind));
+        }
+    }
+    Ok(())
 }
 
-/// A twin verb entry: the verb is the type's, and each `set` entry gives a state variable a
-/// value of its kind. Inputs are driven by the model, not by verbs.
+/// A twin verb entry (sections 4.2 and 4.6, item 6): the verb is the type's; its `set`, `put`,
+/// `emit` and `later`, in that order, each in list order.
 fn verb(
     role: &Name,
     device_type: &DeviceType,
     vars: &Vars<'_>,
+    tables: &[TwinTable],
     entry: &TwinVerb,
 ) -> Result<VerbSetup, SimError> {
     let Some(declared) = device_type.verb(&entry.verb) else {
         return Err(unknown(role, &entry.verb));
     };
+    let scope = Scope {
+        params: Some(&declared.params),
+        vars,
+        tables,
+    };
+    let set = assignments(role, &entry.set, &scope)?;
+    let put = entry
+        .put
+        .iter()
+        .map(|put| put_setup(role, put, &scope))
+        .collect::<Result<Vec<_>, _>>()?;
+    let emit = emits(role, device_type, &entry.emit, &scope)?;
+    let later = entry
+        .later
+        .iter()
+        .map(|later| later_setup(role, &entry.verb, device_type, later, &scope))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut uses = Vec::new();
+    for (_, expr) in &set {
+        expr.params(&mut uses);
+    }
+    for put in &put {
+        put.key.params(&mut uses);
+        put.value.params(&mut uses);
+    }
+    emit_params(&emit, &mut uses);
+    for later in &later {
+        later.after.params(&mut uses);
+        for (_, expr) in &later.set {
+            expr.params(&mut uses);
+        }
+        emit_params(&later.emit, &mut uses);
+    }
+    Ok(VerbSetup {
+        verb: entry.verb.clone(),
+        set,
+        put,
+        emit,
+        later,
+        uses,
+    })
+}
+
+fn emit_params(emits: &[EmitSetup], into: &mut Vec<Name>) {
+    for emit in emits {
+        for (_, expr) in &emit.fields {
+            expr.params(into);
+        }
+    }
+}
+
+/// The `set` of a verb entry, a block or a twin rule: each left side is a state variable
+/// (inputs are driven by the model, not by verbs), and its expression gives a value of the
+/// variable's kind without reading a table (section 4.6: a table entry may have no value, and
+/// an assignment without a value would leave a state half applied).
+fn assignments(
+    role: &Name,
+    pairs: &[(Name, hbs_catalog::TwinExpr)],
+    scope: &Scope<'_>,
+) -> Result<Vec<(Name, Expr)>, SimError> {
     let mut set: Vec<(Name, Expr)> = Vec::new();
-    for (left, expr) in &entry.set {
-        let Some(kind) = vars.state(left) else {
+    for (left, expr) in pairs {
+        let Some(kind) = scope.vars.state(left) else {
             return Err(unknown(role, left));
         };
-        let (expr, gives) = expression(role, left, expr, Some(&declared.params), vars)?;
-        if !gives.fits_var(kind) {
+        let expr = resolve(role, left, expr, scope)?;
+        if expr.has_lookup() || !fits(&expr, Target::Var(&kind), scope) {
             return Err(mismatch(role, left));
         }
         if set.iter().all(|(earlier, _)| earlier != left) {
             set.push((left.clone(), expr));
         }
     }
-    Ok(VerbSetup {
-        verb: entry.verb.clone(),
-        set,
+    Ok(set)
+}
+
+/// A `put` of a verb entry: the table is the twin's, and key and value fit its key and value
+/// types without reading a table.
+fn put_setup(role: &Name, put: &TwinPut, scope: &Scope<'_>) -> Result<PutSetup, SimError> {
+    let Some(table) = scope.table(&put.table) else {
+        return Err(unknown(role, &put.table));
+    };
+    let key = resolve(role, &put.table, &put.key, scope)?;
+    let value = resolve(role, &put.table, &put.value, scope)?;
+    let fit = !key.has_lookup()
+        && !value.has_lookup()
+        && fits(&key, Target::Type(&table.key), scope)
+        && fits(&value, Target::Type(&table.value), scope);
+    if !fit {
+        return Err(mismatch(role, &put.table));
+    }
+    Ok(PutSetup {
+        table: put.table.clone(),
+        key,
+        value,
     })
 }
 
-/// A twin reading entry: the reading is the type's, its conditions fit the variables they
-/// read, each field is the reading's and gets a value its type takes, and `otherwise` is a
-/// value of the first field.
+fn emits(
+    role: &Name,
+    device_type: &DeviceType,
+    emits: &[TwinEmit],
+    scope: &Scope<'_>,
+) -> Result<Vec<EmitSetup>, SimError> {
+    emits
+        .iter()
+        .map(|emit| emit_setup(role, device_type, emit, scope))
+        .collect()
+}
+
+/// An event of a twin (section 4.6, "사건"): an event reading of the type, and per field (list
+/// order) a field of that reading and an expression that fits it.
+fn emit_setup(
+    role: &Name,
+    device_type: &DeviceType,
+    emit: &TwinEmit,
+    scope: &Scope<'_>,
+) -> Result<EmitSetup, SimError> {
+    let Some(declared) = device_type
+        .reading(&emit.reading)
+        .filter(|reading| reading.class == ReadingClass::Event)
+    else {
+        return Err(unknown(role, &emit.reading));
+    };
+    let mut fields: Vec<(Name, Expr)> = Vec::new();
+    for (field, expr) in &emit.fields {
+        let Some(declared_field) = declared.fields.iter().find(|known| known.name == *field) else {
+            return Err(unknown(role, field));
+        };
+        let expr = resolve(role, field, expr, scope)?;
+        if !fits(&expr, Target::Field(declared_field), scope) {
+            return Err(mismatch(role, field));
+        }
+        if fields.iter().all(|(earlier, _)| earlier != field) {
+            fields.push((field.clone(), expr));
+        }
+    }
+    Ok(EmitSetup {
+        declared: declared.clone(),
+        fields,
+    })
+}
+
+/// A `later` block of the verb `verb` (section 4.6, item 6): its delay is a duration parameter
+/// of the verb or a duration literal, then its `set` and `emit` as the verb's own.
+fn later_setup(
+    role: &Name,
+    verb: &Name,
+    device_type: &DeviceType,
+    later: &TwinLater,
+    scope: &Scope<'_>,
+) -> Result<LaterSetup, SimError> {
+    let after = resolve(role, verb, &later.after, scope)?;
+    if !is_delay(&after, scope) {
+        return Err(mismatch(role, verb));
+    }
+    Ok(LaterSetup {
+        after,
+        set: assignments(role, &later.set, scope)?,
+        emit: emits(role, device_type, &later.emit, scope)?,
+    })
+}
+
+/// A twin reading entry (sections 4.2 and 4.6, item 7): the reading is the type's, its
+/// conditions fit the variables they read, each field is the reading's and gets a value its
+/// type takes (a parameter of the reading, a variable, a literal, a table entry, a mask), and
+/// `otherwise` is a value of the first field.
 fn reading(
     role: &Name,
     device_type: &DeviceType,
     vars: &Vars<'_>,
+    tables: &[TwinTable],
     entry: &TwinReading,
     units: &UnitTable,
 ) -> Result<ReadingSetup, SimError> {
@@ -363,13 +550,18 @@ fn reading(
         .iter()
         .map(|condition| var_test(role, &entry.reading, vars, condition, units))
         .collect::<Result<Vec<_>, _>>()?;
+    let scope = Scope {
+        params: Some(&declared.params),
+        vars,
+        tables,
+    };
     let mut values: Vec<(Name, Expr)> = Vec::new();
     for (field, expr) in &entry.values {
         let Some(declared_field) = declared.fields.iter().find(|known| known.name == *field) else {
             return Err(unknown(role, field));
         };
-        let (expr, gives) = expression(role, field, expr, None, vars)?;
-        if !gives.fits_field(declared_field) {
+        let expr = resolve(role, field, expr, &scope)?;
+        if !fits(&expr, Target::Field(declared_field), &scope) {
             return Err(mismatch(role, field));
         }
         if values.iter().all(|(earlier, _)| earlier != field) {
@@ -382,8 +574,9 @@ fn reading(
             .values
             .first()
             .and_then(|(field, _)| declared.fields.iter().find(|known| known.name == *field));
+        let literal = Expr::Literal(otherwise.clone());
         if let Some(first) = first
-            && !Gives::Literal(otherwise).fits_field(first)
+            && !fits(&literal, Target::Field(first), &scope)
         {
             return Err(mismatch(role, &first.name));
         }
@@ -398,71 +591,76 @@ fn reading(
     if !shaped {
         return Err(mismatch(role, &entry.reading));
     }
+    let mut uses = Vec::new();
+    for (_, expr) in &values {
+        expr.params(&mut uses);
+    }
     Ok(ReadingSetup {
         declared: declared.clone(),
         when,
         values,
         otherwise: entry.otherwise.clone(),
+        uses,
     })
 }
 
-/// A condition of a twin reading: a bare name of a variable, tested for its kind (section
-/// 7.1). A left side of another form breaks the shape of section 4.4 and is refused at the
-/// reading entry.
+/// A rule of a twin (section 4.6, item 8): its conditions read the twin's variables, its `set`
+/// is a verb's `set` without parameters, its `emit` a verb's events.
+fn twin_rule(
+    role: &Name,
+    device_type: &DeviceType,
+    vars: &Vars<'_>,
+    tables: &[TwinTable],
+    rule: &TwinRule,
+    units: &UnitTable,
+) -> Result<TwinRuleSetup, SimError> {
+    let when = rule
+        .when
+        .iter()
+        .map(|condition| var_test(role, role, vars, condition, units))
+        .collect::<Result<Vec<_>, _>>()?;
+    let scope = Scope {
+        params: None,
+        vars,
+        tables,
+    };
+    Ok(TwinRuleSetup {
+        role: role.clone(),
+        when,
+        set: assignments(role, &rule.set, &scope)?,
+        emit: emits(role, device_type, &rule.emit, &scope)?,
+    })
+}
+
+/// A condition of a twin: a bare name of a variable, tested for its kind (sections 7.1 and
+/// 7.3), with `$name` of another variable on the right. A left side of another form breaks the
+/// shape of section 4.4 and is refused at `place` (the reading entry, or the twin's role for a
+/// rule).
 fn var_test(
     role: &Name,
-    reading: &Name,
+    place: &Name,
     vars: &Vars<'_>,
     condition: &Condition,
     units: &UnitTable,
 ) -> Result<VarTest, SimError> {
     let Operand::Bare(var) = &condition.left else {
-        return Err(mismatch(role, reading));
+        return Err(mismatch(role, place));
     };
     let var = &var.value;
     let Some(kind) = vars.any(var) else {
         return Err(unknown(role, var));
     };
-    let left = match kind {
-        Kind::Quantity(dimension) => Left::Quantity(dimension),
-        Kind::Word => Left::Word(None),
-    };
-    let test = Test::check(&condition.test, left, units).ok_or_else(|| mismatch(role, var))?;
+    let kinds = |name: &Name| vars.any(name);
+    let test = Test::check(&condition.test, &Left::of_kind(&kind), units, Some(&kinds)).map_err(
+        |unfit| match unfit {
+            Unfit::Mismatch => mismatch(role, var),
+            Unfit::Unknown(name) => unknown(role, &name),
+        },
+    )?;
     Ok(VarTest {
         var: var.clone(),
         test,
     })
-}
-
-/// An expression at the place `place` (the state variable or the field it is for): its names
-/// first (table "식의 이름"), and what it gives for the fit. `params` are the parameters of the
-/// verb; a reading has none.
-fn expression<'a>(
-    role: &Name,
-    place: &Name,
-    expr: &'a TwinExpr,
-    params: Option<&'a [Param]>,
-    vars: &Vars<'_>,
-) -> Result<(Expr, Gives<'a>), SimError> {
-    match expr {
-        TwinExpr::Param(param) => {
-            let declared = params.and_then(|params| params.iter().find(|p| p.name == *param));
-            match declared {
-                Some(declared) => Ok((
-                    Expr::Param(param.clone()),
-                    Gives::Param(&declared.value_type),
-                )),
-                None => Err(unknown(role, param)),
-            }
-        }
-        TwinExpr::Var(var) => match vars.any(var) {
-            Some(kind) => Ok((Expr::Var(var.clone()), Gives::Var(kind))),
-            None => Err(unknown(role, var)),
-        },
-        TwinExpr::Literal(value) => Ok((Expr::Literal(value.clone()), Gives::Literal(value))),
-        // An expression form of a later contract (section 4.4) fits no place of this one.
-        _ => Err(mismatch(role, place)),
-    }
 }
 
 /// The start values of the model (section 4.3, item 1), put over the type's start values in
@@ -486,46 +684,72 @@ fn initial(model: &SimModel, state: &mut [RoleState]) -> Result<(), SimError> {
     Ok(())
 }
 
-/// One rule of the model (section 4.3, item 2): its conditions, then its effects.
+/// One rule of the model (sections 4.3, item 2, and 4.6): its conditions, then its effects, each
+/// in list order.
 fn rule_setup(rule: &Rule, twins: &[TwinSetup], units: &UnitTable) -> Result<RuleSetup, SimError> {
     let when = rule
         .when
         .iter()
         .map(|condition| field_test(condition, twins, units))
         .collect::<Result<Vec<_>, _>>()?;
-    let draws = rule
-        .effects
-        .iter()
-        .map(|effect| draw(effect, twins))
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut draws = Vec::new();
+    let mut effects = Vec::new();
+    for effect in &rule.effects {
+        match effect {
+            RuleEffect::Draw { role, input, value } => draws.push(draw(role, input, value, twins)?),
+            RuleEffect::Emit {
+                role,
+                reading,
+                fields,
+            } => effects.push(model_emit(role, reading, fields, twins, units)?),
+            RuleEffect::Put {
+                role,
+                table,
+                key,
+                value,
+            } => effects.push(model_put(role, table, key, value, twins, units)?),
+            // An effect form of a later contract cannot be applied, so the rules cannot be
+            // settled with it at the time the world starts (section 4.4).
+            _ => return Err(SimError::Unsettled { at: Nanos(0) }),
+        }
+    }
     Ok(RuleSetup {
-        when,
         after: rule.after,
-        draws,
+        body: RuleBody::Model(ModelRule {
+            when,
+            draws,
+            effects,
+        }),
     })
 }
 
-/// A condition of a rule: `role.reading[.field]` of a twin reading entry of the world, tested
-/// for the type of that field (section 7.1).
+fn twin_of<'a>(twins: &'a [TwinSetup], role: &Name) -> Result<&'a TwinSetup, SimError> {
+    twins
+        .iter()
+        .find(|twin| twin.role == *role)
+        .ok_or_else(|| SimError::UnknownRole(role.clone()))
+}
+
+/// A condition of a rule (sections 4.3 and 4.6): `role.reading[.field]` with the reading's
+/// arguments, of a level reading with a twin entry of the world, tested for the type of that
+/// field (sections 7.1 and 7.3).
 fn field_test(
     condition: &Condition,
     twins: &[TwinSetup],
     units: &UnitTable,
 ) -> Result<FieldTest, SimError> {
-    let (role, reading, field) = match &condition.left {
+    let (role, reading, field, args) = match &condition.left {
         Operand::Reading {
             role,
             reading,
             field,
             args,
-        } if args.is_empty() => (
+        } => (
             &role.value,
             &reading.value,
             field.as_ref().map_or(&reading.value, |field| &field.value),
+            args,
         ),
-        // Reading arguments in a model condition are a form of contract 24 that this world
-        // does not read yet (section 4.6).
-        Operand::Reading { .. } => return Err(SimError::NotInThisStage),
         // The shape of section 4.4: a model condition reads `role.reading[.field]`. A bare name
         // stands where the role stands.
         Operand::Bare(name) => return Err(SimError::UnknownRole(name.value.clone())),
@@ -533,9 +757,7 @@ fn field_test(
         // cannot be settled with it at the time the world starts.
         _ => return Err(SimError::Unsettled { at: Nanos(0) }),
     };
-    let Some(twin) = twins.iter().find(|twin| twin.role == *role) else {
-        return Err(SimError::UnknownRole(role.clone()));
-    };
+    let twin = twin_of(twins, role)?;
     let Some(entry) = twin
         .readings
         .iter()
@@ -543,10 +765,11 @@ fn field_test(
     else {
         return Err(unknown(role, reading));
     };
-    // The shape of section 4.4: a model condition reads a level.
+    // A model condition reads a level (section 4.6 of the model, item 2).
     if entry.declared.class != ReadingClass::Level {
         return Err(unknown(role, reading));
     }
+    let args = condition_args(role, entry, args, units)?;
     let declared_field = entry
         .declared
         .fields
@@ -556,35 +779,64 @@ fn field_test(
     let Some(declared_field) = declared_field.filter(|_| given) else {
         return Err(unknown(role, field));
     };
-    let left = match &declared_field.value_type {
-        ValueType::Quantity(dimension) => Left::Quantity(dimension.clone()),
-        ValueType::Enum(words) => Left::Word(Some(words)),
-        _ => return Err(mismatch(role, field)),
+    let Some(left) = Left::of_type(&declared_field.value_type) else {
+        return Err(mismatch(role, field));
     };
-    let test = Test::check(&condition.test, left, units).ok_or_else(|| mismatch(role, field))?;
+    let test =
+        Test::check(&condition.test, &left, units, None).map_err(|_| mismatch(role, field))?;
     Ok(FieldTest {
         role: role.clone(),
         reading: reading.clone(),
         field: field.clone(),
+        args,
+        not_known: declared_field.not_known.clone(),
         test,
     })
 }
 
-/// An effect of a rule: a draw on an input of a role's twin that holds a quantity of the
-/// draw's dimension. `emit` and `put` (contract 24) are not run yet (section 4.6).
-fn draw(effect: &RuleEffect, twins: &[TwinSetup]) -> Result<Draw, SimError> {
-    let (role, input, value) = match effect {
-        RuleEffect::Draw { role, input, value } => (role, input, value),
-        RuleEffect::Emit { .. } | RuleEffect::Put { .. } => {
-            return Err(SimError::NotInThisStage);
+/// The arguments of the reading of a model condition (section 4.6 of the model, item 1): each
+/// (in written order) a parameter of the reading, given once, with a value of the condition
+/// grammar of its type (the table of section 7.3); then every parameter that is required or
+/// that the twin entry reads is given.
+fn condition_args(
+    role: &Name,
+    entry: &ReadingSetup,
+    args: &[Argument],
+    units: &UnitTable,
+) -> Result<Vec<(Name, Value)>, SimError> {
+    let params = &entry.declared.params;
+    let mut given: Vec<(Name, Value)> = Vec::new();
+    for arg in args {
+        let name = &arg.name.value;
+        let Some(param) = params.iter().find(|param| param.name == *name) else {
+            return Err(unknown(role, name));
+        };
+        if given.iter().any(|(earlier, _)| earlier == name) {
+            return Err(mismatch(role, name));
         }
-        // An effect form of a later contract cannot be applied, so the rules cannot be settled
-        // with it at the time the world starts (section 4.4).
-        _ => return Err(SimError::Unsettled { at: Nanos(0) }),
-    };
-    let Some(twin) = twins.iter().find(|twin| twin.role == *role) else {
-        return Err(SimError::UnknownRole(role.clone()));
-    };
+        let value = Left::of_type(&param.value_type)
+            .and_then(|left| written(&arg.value.value, &left, units))
+            .ok_or_else(|| mismatch(role, name))?;
+        given.push((name.clone(), value));
+    }
+    for param in params {
+        let needed = param.required || entry.uses.contains(&param.name);
+        if needed && given.iter().all(|(arg, _)| *arg != param.name) {
+            return Err(mismatch(role, &param.name));
+        }
+    }
+    Ok(given)
+}
+
+/// An effect of a rule: a draw on an input of a role's twin that holds a quantity of the
+/// draw's dimension.
+fn draw(
+    role: &Name,
+    input: &Name,
+    value: &Quantity,
+    twins: &[TwinSetup],
+) -> Result<Draw, SimError> {
+    let twin = twin_of(twins, role)?;
     let Some(declared) = twin.data.inputs.iter().find(|known| known.name == *input) else {
         return Err(unknown(role, input));
     };
@@ -598,16 +850,133 @@ fn draw(effect: &RuleEffect, twins: &[TwinSetup]) -> Result<Draw, SimError> {
     }
 }
 
-pub(crate) fn unknown(role: &Name, name: &Name) -> SimError {
-    SimError::UnknownName {
+/// An `emit` of the model (section 4.6 of the model, item 3): an event reading of the role's
+/// type; each field named, or the reading's default field (its only field when it declares
+/// none), once, with its text read by the field's type.
+fn model_emit(
+    role: &Name,
+    reading: &Name,
+    fields: &[(Option<Name>, Spanned<String>)],
+    twins: &[TwinSetup],
+    units: &UnitTable,
+) -> Result<Effect, SimError> {
+    let twin = twin_of(twins, role)?;
+    let Some(declared) = twin
+        .device_type
+        .reading(reading)
+        .filter(|declared| declared.class == ReadingClass::Event)
+    else {
+        return Err(unknown(role, reading));
+    };
+    let mut typed: Vec<(Name, Value)> = Vec::new();
+    for (field, text) in fields {
+        let field = match (field, &declared.default_field, declared.fields.as_slice()) {
+            (Some(field), _, _) => field.clone(),
+            (None, Some(default), _) => default.clone(),
+            (None, None, [only]) => only.name.clone(),
+            (None, None, _) => return Err(unknown(role, reading)),
+        };
+        let Some(declared_field) = declared.fields.iter().find(|known| known.name == field) else {
+            return Err(unknown(role, &field));
+        };
+        if typed.iter().any(|(earlier, _)| *earlier == field) {
+            return Err(mismatch(role, &field));
+        }
+        let Some(value) = typed_text(&text.value, &declared_field.value_type, units) else {
+            return Err(mismatch(role, &field));
+        };
+        typed.push((field, value));
+    }
+    Ok(Effect::Emit {
         role: role.clone(),
-        name: name.clone(),
+        declared: declared.clone(),
+        fields: typed,
+    })
+}
+
+/// A `put` of the model (section 4.6 of the model, item 4): a table of the role's twin, and
+/// the texts of key and value read by its key and value types.
+fn model_put(
+    role: &Name,
+    table: &Name,
+    key: &Spanned<String>,
+    value: &Spanned<String>,
+    twins: &[TwinSetup],
+    units: &UnitTable,
+) -> Result<Effect, SimError> {
+    let twin = twin_of(twins, role)?;
+    let Some(declared) = twin.data.tables.iter().find(|known| known.name == *table) else {
+        return Err(unknown(role, table));
+    };
+    let key = typed_text(&key.value, &declared.key, units).ok_or_else(|| mismatch(role, table))?;
+    let value =
+        typed_text(&value.value, &declared.value, units).ok_or_else(|| mismatch(role, table))?;
+    Ok(Effect::Put {
+        role: role.clone(),
+        table: table.clone(),
+        key,
+        value,
+    })
+}
+
+/// A text of the model read by the type of its place (section 4.6, "모델의 글을 타입으로
+/// 읽기"): a quantity of the dimension that `Quantity::parse` reads with `units`, spelling
+/// kept; a word of the enumeration; an integer of the `.hbt` grammar (a number without a
+/// fraction, or prefixed with `0x` or `0b`), an address being one that is not below 0 and fits
+/// 64 bits; `true` or `false`; a text as it is; bytes of the `.hbt` form `hex"…"`; a path as it
+/// is. `None` when it is none of them, and for a role or a unit symbol. Nothing is read from a
+/// name or a spelling beyond that.
+fn typed_text(text: &str, value_type: &ValueType, units: &UnitTable) -> Option<Value> {
+    match value_type {
+        ValueType::Quantity(dimension) => Quantity::parse(text, units)
+            .ok()
+            .filter(|quantity| quantity.unit.dimension == *dimension)
+            .map(Value::Quantity),
+        ValueType::Enum(words) => Name::new(text)
+            .filter(|word| words.contains(word))
+            .map(Value::Word),
+        ValueType::Int => integer(text).map(Value::Int),
+        ValueType::Address => integer(text)
+            .and_then(|number| u64::try_from(number).ok())
+            .map(Value::Address),
+        ValueType::Bool => match text {
+            "true" => Some(Value::Bool(true)),
+            "false" => Some(Value::Bool(false)),
+            _ => None,
+        },
+        ValueType::Text => Some(Value::Text(text.to_owned())),
+        ValueType::Bytes => match hbt_value(text)? {
+            ValueExpr::Bytes(bytes) => Some(Value::Bytes(bytes)),
+            _ => None,
+        },
+        ValueType::Path | ValueType::Image => Some(Value::Path(text.to_owned())),
+        _ => None,
     }
 }
 
-pub(crate) fn mismatch(role: &Name, name: &Name) -> SimError {
-    SimError::Mismatch {
-        role: role.clone(),
-        name: name.clone(),
+/// A whole number of the `.hbt` grammar: a prefixed integer, or a number without a fraction
+/// (a sign may come before it).
+fn integer(text: &str) -> Option<i128> {
+    match hbt_value(text)? {
+        ValueExpr::Integer { value, .. } => Some(value),
+        ValueExpr::Number(number) if number.scale() == 0 => Some(number.mantissa()),
+        _ => None,
     }
+}
+
+/// The value a text is in the `.hbt` value grammar (`hbs_script.md`), when the whole text is
+/// one value. The script crate's grammar reads it, so the world has no second copy of it: the
+/// text stands as the value of a comparison, and it must be the whole value (section 16, item
+/// 35 of the description document).
+fn hbt_value(text: &str) -> Option<ValueExpr> {
+    const LEFT: &str = "v == ";
+    let condition = parse_condition(&format!("{LEFT}{text}")).ok()?;
+    let ConditionTest::Compare { value, .. } = condition.test else {
+        return None;
+    };
+    let whole = ByteRange {
+        start: LEFT.len(),
+        end: LEFT.len() + text.len(),
+    };
+    (value.range == whole).then_some(value.value)
 }

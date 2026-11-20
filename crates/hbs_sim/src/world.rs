@@ -1,22 +1,27 @@
-//! The world: one twin per role, joined by the rules of the DUT model, on the virtual clock.
+//! The world: one twin per role, joined by the rules of the DUT model and the twins' own rules,
+//! on the virtual clock.
+
+use std::collections::VecDeque;
 
 use hbs_bench::SimModel;
 use hbs_catalog::{DeviceType, ReadingClass};
 use hbs_schema::{Name, Nanos, UnitTable, Value};
 
-use crate::arguments::{reading_refusal, verb_refusal};
+use crate::arguments::{rating_refusal, refusal};
 use crate::error::SimError;
-use crate::event::{TwinEvent, TwinOpened};
+use crate::event::{MAX_PENDING_EVENTS, TwinEvent, TwinOpened};
 use crate::reply::TwinReply;
 use crate::run::Live;
 use crate::setup::{Setup, build};
 
-/// The most activation times one [`World::advance`] passes (section 6.3). When one more comes
-/// before the time asked for, the advance is not taken: the answer is
-/// `TooManyActivations { at }` with that time, and the world is as it was.
+/// The most change instants one [`World::advance`] passes (sections 6.3 and 6.4): the
+/// activation times of waiting rules and the instants of waiting `later` blocks, an instant
+/// that is both counted once. When one more comes before the time asked for, the advance is
+/// not taken: the answer is `TooManyActivations { at }` with that time, and the world is as it
+/// was.
 ///
-/// Why a bound: how many activation times an advance passes is up to the model, not to the
-/// time asked for alone. A rule whose own draw makes its condition false waits again from the
+/// Why a bound: how many change instants an advance passes is up to the model, not to the time
+/// asked for alone. A rule whose own draw makes its condition false waits again from the
 /// instant of its activation, so with a delay of 1 ns it comes once per nanosecond: an advance
 /// of 10 virtual seconds would settle ten billion instants, and the simulator host, which
 /// answers one request at a time, would not answer for hours (review finding arch-1 of the
@@ -25,11 +30,13 @@ use crate::setup::{Setup, build};
 ///
 /// Why 10 000: the models of stage 1 pass at most one activation time per advance (the board
 /// models have one rule, with a delay of 300 ms), and the worlds of the property tests at most
-/// a few dozen (at most three rules, delays of at least 100 ms, steps of at most 2 s). A rule
-/// that comes again every millisecond still passes 10 s of virtual time in one advance, and
-/// every wait of the engine is one advance. Ten thousand settles of a model of a few rules
-/// take a fraction of a second, far below the 10 s `hbs.exe` waits for one reply
-/// (`sim_reply`), so the host answers with this error and is not taken for lost.
+/// a few dozen (at most three rules, delays of at least 100 ms, steps of at most 2 s). The
+/// example world of contract 24 passes at most a few per advance (its delays are 100 ms to
+/// 500 ms, a pulse adds one). A rule that comes again every millisecond still passes 10 s of
+/// virtual time in one advance, and every wait of the engine is one advance. Ten thousand
+/// settles of a model of a few rules take a fraction of a second, far below the 10 s `hbs.exe`
+/// waits for one reply (`sim_reply`), so the host answers with this error and is not taken for
+/// lost.
 const MAX_ACTIVATIONS: u32 = 10_000;
 
 /// One role of a world and the type its twin is built from.
@@ -39,10 +46,12 @@ pub struct SimRole<'a> {
     pub device_type: &'a DeviceType,
 }
 
-/// The twins of one run, joined by the DUT model, on the virtual clock.
+/// The twins of one run, joined by the DUT model and the twins' own rules, on the virtual
+/// clock.
 ///
 /// The clock starts at 0 and moves only by [`World::advance`]. The world is plain data: equal
-/// inputs and equal calls give equal worlds, and a world can be cloned and compared.
+/// inputs and equal calls give equal worlds, and a world can be cloned and compared. Its
+/// events, its waiting blocks and its tables are part of it.
 ///
 /// [`World::new`] is the only way to a world, so its checks cannot be skipped:
 ///
@@ -53,23 +62,36 @@ pub struct SimRole<'a> {
 pub struct World {
     /// The twins and rules, as checked by `new`. They do not change.
     setup: Setup,
-    /// The clock, the state variables and the state of the rules.
+    /// The clock, the state of the rules, the variables and tables, the waiting blocks.
     live: Live,
+    /// The events produced and not taken yet, oldest first (section 3.1). Never more than
+    /// [`MAX_PENDING_EVENTS`].
+    events: VecDeque<TwinEvent>,
 }
 
 impl World {
     /// Builds one twin per role from its type, checks every name and value of the twins and
     /// of the model, starts the state the model names, and settles the rules at time 0
-    /// (description document, section 4). The first failure, in the order of that section, is
-    /// the answer.
+    /// (description document, sections 4 and 4.6). The first failure, in the order of those
+    /// sections, is the answer. The events of the settling at time 0 wait to be taken.
     pub fn new(
         roles: &[SimRole<'_>],
         model: Option<&SimModel>,
         units: &UnitTable,
     ) -> Result<World, SimError> {
         let (setup, mut live) = build(roles, model, units)?;
-        setup.settle(&mut live, Nanos(0))?;
-        Ok(World { setup, live })
+        let mut events = VecDeque::new();
+        setup.settle(&mut live, &mut events, Nanos(0))?;
+        if events.len() > MAX_PENDING_EVENTS {
+            return Err(SimError::EventOverflow {
+                limit: MAX_PENDING_EVENTS,
+            });
+        }
+        Ok(World {
+            setup,
+            live,
+            events,
+        })
     }
 
     /// The current virtual time.
@@ -77,56 +99,67 @@ impl World {
         self.live.now
     }
 
-    /// Moves the virtual time to `to`, applying in time order every rule activation and
-    /// removal up to and including `to`. Answers `to` (section 6.3). One advance passes at most
-    /// as many activation times as a bound of the crate; when one more comes before `to`, the
-    /// answer is `TooManyActivations` at that time. An error leaves the world as it was, the
-    /// time included.
+    /// Moves the virtual time to `to`, applying in time order every change up to and including
+    /// `to`: at each change instant the blocks that wait for it, then the rules settled
+    /// (sections 6.3 and 6.4). Answers `to`. One advance passes at most as many change instants
+    /// as a bound of the crate; when one more comes before `to`, the answer is
+    /// `TooManyActivations` at that time. An error leaves the world as it was, the time and the
+    /// events included.
     pub fn advance(&mut self, to: Nanos) -> Result<Nanos, SimError> {
-        let now = self.live.now;
-        if to < now {
-            return Err(SimError::TimeBackwards { now, to });
+        let World {
+            setup,
+            live,
+            events,
+        } = self;
+        if to < live.now {
+            return Err(SimError::TimeBackwards { now: live.now, to });
         }
-        let mut live = self.live.clone();
-        let mut passed = 0;
-        while let Some(at) = self.setup.next_activation(&live, to) {
-            if passed == MAX_ACTIVATIONS {
-                return Err(SimError::TooManyActivations { at });
+        transact(live, events, |live, events| {
+            let mut passed = 0;
+            while let Some(at) = setup.next_change(live, live.now, to) {
+                if passed == MAX_ACTIVATIONS {
+                    return Err(SimError::TooManyActivations { at });
+                }
+                passed += 1;
+                live.now = at;
+                setup.run_blocks(live, events, at)?;
+                setup.settle(live, events, at)?;
             }
-            passed += 1;
-            live.now = at;
-            self.setup.settle(&mut live, at)?;
-        }
-        live.now = to;
-        self.live = live;
-        Ok(to)
+            live.now = to;
+            Ok(to)
+        })
     }
 
     /// Calls the verb or reading `member` of the twin of `role` with `args`, at the current
-    /// virtual time (section 5). It does not move the time. A reading, an `Unsupported` or
-    /// `Rejected` answer and an error leave the world as it was.
+    /// virtual time (sections 5 and 5.5). It does not move the time. A reading, an
+    /// `Unsupported` or `Rejected` answer and an error leave the world as it was.
     pub fn invoke(
         &mut self,
         role: &Name,
         member: &Name,
         args: &[(Name, Value)],
     ) -> Result<TwinReply, SimError> {
-        let Some(twin) = self.setup.twin(role) else {
+        let World {
+            setup,
+            live,
+            events,
+        } = self;
+        let Some(twin) = setup.twin(role) else {
             return Err(SimError::UnknownRole(role.clone()));
         };
         if let Some(verb) = twin.device_type.verb(member) {
             let Some(entry) = twin.verbs.iter().find(|entry| entry.verb == *member) else {
                 return Ok(TwinReply::Unsupported);
             };
-            if let Some(detail) = verb_refusal(verb, entry, args) {
+            if let Some(detail) = refusal(member, &verb.params, &entry.uses, args) {
                 return Ok(TwinReply::Rejected { detail });
             }
-            let mut live = self.live.clone();
-            self.setup.apply(&mut live, twin, entry, args)?;
-            let now = live.now;
-            self.setup.settle(&mut live, now)?;
-            self.live = live;
-            return Ok(TwinReply::Done { values: Vec::new() });
+            if let Some(detail) = rating_refusal(&twin.data.rating, &verb.params, args)? {
+                return Ok(TwinReply::Rejected { detail });
+            }
+            return transact(live, events, |live, events| {
+                setup.carry_out(live, events, twin, entry, args)
+            });
         }
         let Some(reading) = twin.device_type.reading(member) else {
             return Ok(TwinReply::Unsupported);
@@ -141,38 +174,80 @@ impl World {
         else {
             return Ok(TwinReply::Unsupported);
         };
-        if let Some(detail) = reading_refusal(member, args) {
+        if let Some(detail) = refusal(member, &reading.params, &entry.uses, args) {
             return Ok(TwinReply::Rejected { detail });
         }
-        let values = self.setup.read(&self.live, twin, entry)?;
+        let values = setup.read(&live.standing, twin, entry, args)?;
         Ok(TwinReply::Done { values })
     }
 
     /// The next instant, after the current time and not after `limit`, at which something
-    /// scheduled changes the world: a waiting rule's activation (contract 24, section 6.4).
-    /// `None` when nothing is scheduled up to `limit`, also when `limit` is not after the
-    /// current time. It does not say whether a twin produces an event then: a host advances
-    /// to it, takes the events, and asks again.
+    /// scheduled changes the world: a waiting rule's activation or a waiting `later` block
+    /// (section 6.4). `None` when nothing is scheduled up to `limit`, also when `limit` is not
+    /// after the current time. It does not say whether a twin produces an event then: a host
+    /// advances to it, takes the events, and asks again.
     pub fn next_event_time(&self, limit: Nanos) -> Option<Nanos> {
-        self.setup.next_activation(&self.live, limit)
+        self.setup.next_change(&self.live, self.live.now, limit)
     }
 
     /// Takes the oldest events produced and not taken yet, at most `max` of them, in the order
-    /// they were produced (contract 24, section 3.1). The rest stay for the next call.
+    /// they were produced (section 3.1). The rest stay for the next call.
     pub fn take_events(&mut self, max: usize) -> Vec<TwinEvent> {
-        let taken = max.min(self.live.events.len());
-        self.live.events.drain(..taken).collect()
+        let taken = max.min(self.events.len());
+        self.events.drain(..taken).collect()
     }
 
-    /// How many events are produced and not taken yet (contract 24, section 3.1).
+    /// How many events are produced and not taken yet (section 3.1).
     pub fn pending_events(&self) -> usize {
-        self.live.events.len()
+        self.events.len()
     }
 
-    /// What a simulated open of `role` reports (contract 24, section 2.1): the groups and
-    /// ratings the twin declares and its channels. The stage stub: the wave package of this
-    /// crate writes the body.
-    pub fn opened(&self, _role: &Name) -> Result<TwinOpened, SimError> {
-        Err(SimError::NotInThisStage)
+    /// What a simulated open of `role` reports (section 2.1): the groups and ratings the twin
+    /// declares, as declared, and one channel named `1` for a type with channels.
+    pub fn opened(&self, role: &Name) -> Result<TwinOpened, SimError> {
+        let Some(twin) = self.setup.twin(role) else {
+            return Err(SimError::UnknownRole(role.clone()));
+        };
+        let channels = if twin.device_type.per_channel {
+            vec!["1".to_owned()]
+        } else {
+            Vec::new()
+        };
+        Ok(TwinOpened {
+            groups: twin.data.groups.clone(),
+            channels,
+            rating: twin.data.rating.clone(),
+        })
+    }
+}
+
+/// Runs a call that may change the world on a copy of the live state, and keeps the copy only
+/// when the call succeeds and leaves no more events waiting than the bound (section 3.1). A
+/// call that fails takes its events off the queue again, so the world is as it was.
+fn transact<T>(
+    live: &mut Live,
+    events: &mut VecDeque<TwinEvent>,
+    work: impl FnOnce(&mut Live, &mut VecDeque<TwinEvent>) -> Result<T, SimError>,
+) -> Result<T, SimError> {
+    let kept = events.len();
+    let mut changed = live.clone();
+    let result = work(&mut changed, events).and_then(|answer| {
+        if events.len() > MAX_PENDING_EVENTS {
+            Err(SimError::EventOverflow {
+                limit: MAX_PENDING_EVENTS,
+            })
+        } else {
+            Ok(answer)
+        }
+    });
+    match result {
+        Ok(answer) => {
+            *live = changed;
+            Ok(answer)
+        }
+        Err(error) => {
+            events.truncate(kept);
+            Err(error)
+        }
     }
 }

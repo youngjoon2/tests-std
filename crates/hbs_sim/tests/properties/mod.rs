@@ -6,6 +6,7 @@
 //! the four readings and advances forward, in the worlds of the tables and in the two worlds of
 //! table 13.5 whose verb or advance cannot be settled. The fourth builds worlds from types and
 //! models changed at random, many of which `World::new` refuses, and makes any call of them.
+//! The submodule `contract_24` widens them to the world `E` of contract 24 (section 14.1).
 
 use hbs_bench::fixtures::{initial_state, rule, sim_board_a, sim_board_a_foreign, sim_model};
 use hbs_bench::{InitialState, Rule, RuleEffect, SimModel};
@@ -23,6 +24,8 @@ use proptest::sample::select;
 use proptest::test_runner::TestCaseError;
 
 use crate::support::{P, quantity, twin_mut, word};
+
+mod contract_24;
 
 /// One call of a sequence.
 #[derive(Clone, Debug)]

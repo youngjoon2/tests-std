@@ -34,7 +34,9 @@ pub enum TwinReply {
     Done { values: Vec<TwinValue> },
     /// The type has no such member, or the twin does not model it. Nothing changed.
     Unsupported,
-    /// The twin refused the call: its arguments do not fit what the member declares. Nothing
-    /// changed. `detail` is a text for people; its wording is not part of the contract.
+    /// The twin refused the call: its arguments do not fit what the member declares, a rated
+    /// argument is outside the twin's own rating, or a delay of a `later` block is not a
+    /// duration above zero in whole nanoseconds. Nothing changed. `detail` is a text for
+    /// people; its wording is not part of the contract.
     Rejected { detail: String },
 }

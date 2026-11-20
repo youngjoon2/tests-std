@@ -1,7 +1,8 @@
 //! The surface contract 24 adds to the world (`docs/interfaces/hbs_sim.md` 2.1): the traits
 //! and public fields of `TwinEvent` and `TwinOpened`, the signatures of the four new functions,
-//! the stage stub of `opened`, and the event queue of a world that runs no form of contract 24
-//! (it stays empty, and taking from it changes nothing).
+//! what `opened` reports for a stage-1 twin and for a role the world does not have, and the
+//! event queue of a world whose twin and model produce no event (it stays empty, and taking
+//! from it changes nothing).
 
 use std::fmt::Debug;
 
@@ -75,20 +76,33 @@ fn the_new_functions_have_the_signatures_of_the_document() {
     let _: fn(&World, &Name) -> Result<TwinOpened, SimError> = World::opened;
 }
 
-/// `opened` is the stage stub of this contract (section 2.1, table of stubs), for a role of the
-/// world and for any other name alike. It changes nothing.
+/// `opened` reports what the twin declares (section 2.1, table 13.7): the stage-1 supply twin
+/// declares no group and no rating, and its type has channels, so one channel named `1`. A role
+/// the world does not have is `UnknownRole`. Asking changes nothing. An `opened` that inferred
+/// groups from the twin's entries, or answered a stub, fails here.
 #[test]
-fn opened_answers_the_stage_stub() {
+fn opened_reports_what_the_twin_declares() {
     let world = world(Model::A);
     let before = world.clone();
-    assert_eq!(world.opened(&name("main")), Err(SimError::NotInThisStage));
-    assert_eq!(world.opened(&name("aux")), Err(SimError::NotInThisStage));
+    assert_eq!(
+        world.opened(&name("main")),
+        Ok(TwinOpened {
+            groups: Vec::new(),
+            channels: vec!["1".to_owned()],
+            rating: Vec::new(),
+        })
+    );
+    assert_eq!(
+        world.opened(&name("aux")),
+        Err(SimError::UnknownRole(name("aux")))
+    );
     assert_eq!(world, before);
 }
 
-/// No form this world runs produces an event, so through the calls and the times of the board
-/// model's rule nothing is pending, nothing is taken, and taking leaves the world as it was. A
-/// queue that answered anything here would answer an event no twin produced.
+/// The stage-1 twin has no `emit` and the board model no `emit` (sections 3.1 and 6.4: only an
+/// `emit` produces an event), so through the calls and the times of the board model's rule
+/// nothing is pending, nothing is taken, and taking leaves the world as it was. A queue that
+/// answered anything here would answer an event no twin produced.
 #[test]
 fn a_world_without_forms_of_contract_24_has_no_events() {
     let mut world = world(Model::A);

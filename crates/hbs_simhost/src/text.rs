@@ -157,11 +157,6 @@ pub fn sim_error(error: &SimError) -> String {
         SimError::EventOverflow { limit } => {
             format!("more than {limit} events would wait to be taken; the call is not taken")
         }
-        SimError::NotInThisStage => {
-            "the world holds a form of contract 24 this simulator does not run yet \
-             (not in this stage)"
-                .to_owned()
-        }
     }
 }
 
