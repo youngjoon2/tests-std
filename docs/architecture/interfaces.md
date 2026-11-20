@@ -79,7 +79,7 @@
 | 24 | 쌍둥이가 든 타입 파일 전부 | `hbs_catalog`, `hbs_sim`, `std` 팩 | `hbs_catalog.md`, `hbs_sim.md`(17과 44를 넓힌다) | 골격 병합(S2-C2). `hbs_sim.md` 17~27절(시뮬레이터 호스트 몫)은 S2-C3 |
 | 25 | 계획 IR 전체 | `hbs_plan` | `hbs_plan.md`(43을 넓힌다) | 계획 |
 | 26 | 레지스트리 스냅샷 | `hbs_catalog` | `hbs_catalog.md` | 골격 병합(S2-C2) |
-| 27 | 작업공간 서비스 전체 | `hbs_workspace` | `hbs_workspace.md`(45를 넓힌다) | 행 a 골격 병합(S2-CGb1). 행 a2, b는 계획 |
+| 27 | 작업공간 서비스 전체 | `hbs_workspace` | `hbs_workspace.md`(45를 넓힌다) | 행 a 골격 병합(S2-CGb1), 행 a2 골격 병합(S2-CGb2). 행 b는 계획 |
 | 28 | 편집기 최소 기능의 나머지: 완성, 진단, outline(`hbs_view_source`) | `hbs_ui`, `hbs_view_source` | `hbs_ui.md`(계약 3을 넓힌다). 목록은 [ux.md](../spec/ux.md) 4절 | 키트 몫 골격 병합(S2-CGa). 뷰 몫 1부 골격 병합(S2-CGc1), 2부는 계획 |
 | 29 | 프로토콜 묶음 B | `hbs_wire`, `hbs_rpc`(29a), `hbs_record`·`hbs_run_store`(29c), `hbs_engine`, `hbs_simhost`, `hbs_cli` | `hbs_wire.md`, `hbs_rpc.md` | 29a 골격 병합(S2-C1), 29b·29c 골격 병합(S2-C2). 29d~f는 계획(S2-C3) |
 | 30 | 바깥 팩 fixture 1부(`demo` 팩: 이름공간 타입과 쌍둥이, 그룹 명령) | 없음(팩 파일 폴더) | `demo-pack.md` | 골격 병합(S2-C2) |
