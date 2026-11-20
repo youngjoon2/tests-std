@@ -4,15 +4,19 @@
 // crates/gpui/examples/input.rs (Apache-2.0), as in ../text_area.rs. See ../../NOTICE.md.
 //! Drawing the document editor (`hbs_ui.md` 46.11, 46.12): the find bar, the gutter and the
 //! rows of the viewport. Only the rows of the viewport are shaped and painted; shaping happens
-//! in prepaint when the source, the composition, the appearance or the viewport changed, never
-//! in `render`. The frame record is written in prepaint from what is painted.
+//! in prepaint when the source, the composition, the appearance, the viewport or the token
+//! colours of a row changed, never in `render`. The frame record is written in prepaint from
+//! what is painted. Contract 28 (`hbs_ui.md` 28.3, 28.4): the token spans and mark segments of
+//! the painted rows colour the text and underline it; the menu and the mark strip, drawn after
+//! this element, add their part of the record; a frame whose text viewport has no width or
+//! height records that nothing was painted.
 use super::{
     DecorationsFrame, DocumentEditor, EDITOR_GUTTER_MIN_DIGITS, EDITOR_HSCROLL_MARGIN_COLUMNS,
-    EDITOR_SCROLL_MARGIN_ROWS, EditorAction, EditorFrame, EditorMatchFrame, EditorRowFrame,
-    FIND_CASE_TOOLTIP, FIND_CLOSE_TOOLTIP, FIND_NEXT_TOOLTIP, FIND_NO_MATCH, FIND_PREVIOUS_TOOLTIP,
-    FIND_SEARCHING, FIND_UNAVAILABLE_NO_MATCH, FIND_UNAVAILABLE_NO_QUERY,
+    EDITOR_SCROLL_MARGIN_ROWS, EditorAction, EditorFrame, EditorMarkFrame, EditorMatchFrame,
+    EditorRowFrame, FIND_CASE_TOOLTIP, FIND_CLOSE_TOOLTIP, FIND_NEXT_TOOLTIP, FIND_NO_MATCH,
+    FIND_PREVIOUS_TOOLTIP, FIND_SEARCHING, FIND_UNAVAILABLE_NO_MATCH, FIND_UNAVAILABLE_NO_QUERY,
     FIND_UNAVAILABLE_SEARCHING, FindStatus, REPLACE_ALL_BUTTON, REPLACE_BUTTON, Reveal,
-    find_count_text, layout::RowLayout, text,
+    decorations, find_count_text, layout::RowLayout, menu_view, strip, text,
 };
 use crate::{
     Tooltip, UiStyle, icons::Icon, input_focus, metrics::FONT_FAMILY, theme::Theme, theme::Token,
@@ -46,6 +50,8 @@ pub(super) struct CachedRow {
     pub row: usize,
     /// The composing buffer text the row was made from, `None` for the source row.
     pub composing: Option<String>,
+    /// Contract 28: the token colours the row was shaped with, in offsets of its drawn text.
+    colors: Vec<(Range<usize>, Hsla)>,
     pub layout: RowLayout,
     number: Option<(Token, ShapedLine)>,
 }
@@ -60,8 +66,11 @@ pub(super) struct View {
     generation: Option<u64>,
     /// The widest right edge shaped since the last `Reset` or change of appearance (46.12).
     pub content_right: Pixels,
-    /// Whether a paint has recorded geometry.
+    /// Whether the last paint recorded geometry: `false` before the first paint and after a
+    /// frame whose text viewport had no width or height (contract 28, 28.4).
     pub painted: bool,
+    /// Contract 28: the caret bounds `render` attached the menu at, from the paint before.
+    pub menu_attach: Option<Bounds<Pixels>>,
     pub viewport: Option<Bounds<Pixels>>,
     pub text: Option<Bounds<Pixels>>,
     /// Window position of x 0 in row 0.
@@ -105,6 +114,8 @@ pub(super) struct Painting {
     text: Bounds<Pixels>,
     rows: Vec<PaintRow>,
     matches: Vec<(Bounds<Pixels>, bool)>,
+    /// Contract 28: the underlines of the mark segments, with their colour.
+    marks: Vec<(Bounds<Pixels>, Hsla)>,
     selection: Vec<Bounds<Pixels>>,
     composition: Vec<Bounds<Pixels>>,
     caret: Option<Bounds<Pixels>>,
@@ -121,6 +132,27 @@ struct PaintRow {
     segments: Vec<(Pixels, ShapedLine)>,
 }
 
+/// The thickness of a mark's underline ([출발점], `hbs_ui.md` 28.4).
+const MARK_UNDERLINE: Pixels = px(2.);
+
+/// The gutter and the text viewport of a viewport.
+fn areas(
+    viewport: Bounds<Pixels>,
+    metrics: &Metrics,
+    rows: usize,
+) -> (Bounds<Pixels>, Bounds<Pixels>) {
+    let gutter_width = metrics.digit * gutter_digits(rows) as f32 + metrics.padding * 2.;
+    let gutter = Bounds::new(
+        viewport.origin,
+        size(gutter_width.min(viewport.size.width), viewport.size.height),
+    );
+    let text = Bounds::from_corners(
+        point(gutter.right(), viewport.top()),
+        point(viewport.right().max(gutter.right()), viewport.bottom()),
+    );
+    (gutter, text)
+}
+
 impl DocumentEditor {
     /// Shapes the rows of the viewport, applies a requested reveal and records the frame.
     fn prepare(
@@ -135,14 +167,7 @@ impl DocumentEditor {
         let rows = text::total_rows(source);
         let rh = metrics.row_height;
         let gutter_width = metrics.digit * gutter_digits(rows) as f32 + metrics.padding * 2.;
-        let gutter = Bounds::new(
-            viewport.origin,
-            size(gutter_width.min(viewport.size.width), viewport.size.height),
-        );
-        let text_bounds = Bounds::from_corners(
-            point(gutter.right(), viewport.top()),
-            point(viewport.right().max(gutter.right()), viewport.bottom()),
-        );
+        let (gutter, text_bounds) = areas(viewport, &metrics, rows);
         if self.view.generation != Some(self.generation) {
             self.view.rows.clear();
             self.view.generation = Some(self.generation);
@@ -198,6 +223,29 @@ impl DocumentEditor {
         let first = ((scroll.y / rh).floor().max(0.) as usize).min(rows.saturating_sub(1));
         let end = (((scroll.y + text_bounds.size.height) / rh).ceil().max(0.) as usize)
             .clamp(first + 1, rows.max(1));
+        // Contract 28: the token spans and mark segments of the painted rows, mapped through
+        // the edits since the owner set them (28.3, 28.5).
+        let last = end.min(rows).saturating_sub(1);
+        let painted = text::row_start(source, first)
+            ..text::row_end(source, last) + text::row_ending(source, last).len();
+        let found = self
+            .held
+            .as_ref()
+            .map(|held| held.find(painted.clone()))
+            .unwrap_or_default();
+        let tokens: Vec<(Range<usize>, Token)> = found
+            .tokens
+            .iter()
+            .flat_map(|span| {
+                let token = decorations::kind_token(span.value);
+                span.pieces.iter().map(move |piece| (piece.clone(), token))
+            })
+            .filter(|(piece, _)| piece.start < painted.end && piece.end > painted.start)
+            .collect();
+        let colored: Vec<(Range<usize>, Hsla)> = tokens
+            .iter()
+            .map(|(piece, token)| (piece.clone(), metrics.theme.color(*token)))
+            .collect();
         // Keep only the rows of the viewport; shape the ones that are missing.
         let mut kept: Vec<CachedRow> = std::mem::take(&mut self.view.rows)
             .into_iter()
@@ -205,12 +253,15 @@ impl DocumentEditor {
             .collect();
         let mut ordered = Vec::with_capacity(end - first);
         for row in first..end.min(rows) {
+            let colors = self.row_colors(row, &colored);
             let reusable = kept.iter().position(|cached| {
-                cached.row == row && cached.composing.as_deref() == self.composing_text(row)
+                cached.row == row
+                    && cached.composing.as_deref() == self.composing_text(row)
+                    && cached.colors == colors
             });
             let cached = match reusable {
                 Some(index) => kept.swap_remove(index),
-                None => self.build_row(row, &metrics, window),
+                None => self.build_row(row, &metrics, colors, window),
             };
             self.view.content_right = self.view.content_right.max(cached.layout.width);
             ordered.push(cached);
@@ -353,6 +404,40 @@ impl DocumentEditor {
                 }
             }
         }
+        // Contract 28: an underline per mark segment in a painted row (28.4).
+        let (stale, present) = match &self.held {
+            Some(held) => (held.stale(), true),
+            None => (false, false),
+        };
+        let mut marks = Vec::new();
+        let mut mark_frames = Vec::new();
+        if let Some(held) = &self.held {
+            let all = held.decorations.marks();
+            for segment in &found.segments {
+                let Some(mark) = all.get(segment.value) else {
+                    continue;
+                };
+                let token = if stale {
+                    Token::TextMuted
+                } else {
+                    decorations::style_token(mark.style)
+                };
+                for piece in &segment.pieces {
+                    let Some(bounds) = self.underline(piece.clone(), &metrics).and_then(clip)
+                    else {
+                        continue;
+                    };
+                    marks.push((bounds, theme.color(token)));
+                    mark_frames.push(EditorMarkFrame {
+                        mark: segment.value,
+                        range: piece.clone(),
+                        bounds,
+                        style: mark.style,
+                        stale,
+                    });
+                }
+            }
+        }
         self.frame = EditorFrame {
             bounds: self.view.root,
             gutter: Some(gutter),
@@ -372,20 +457,34 @@ impl DocumentEditor {
             composition: composition.clone(),
             matches: match_frames,
             focused: false,
-            // Contract 28: nothing is decorated and no menu is drawn before package S2-G1.
-            tokens: Vec::new(),
-            marks: Vec::new(),
-            decorations: DecorationsFrame::default(),
+            tokens,
+            marks: mark_frames,
+            decorations: DecorationsFrame {
+                present,
+                stale,
+                visited: found.visited,
+            },
+            // Written by the menu and the strip when they are drawn after this element.
             menu: None,
             mark_message: None,
         };
         self.view.painted = true;
+        // The menu was attached at the caret bounds of the paint before; when this paint
+        // moved them, draw once more so that the menu follows (28.6).
+        let attach = self
+            .menu
+            .as_ref()
+            .and_then(|shown| self.caret_bounds(shown.anchor));
+        if attach != self.view.menu_attach {
+            self.redraw_later(cx);
+        }
         Painting {
             viewport,
             gutter,
             text: text_bounds,
             rows: paint_rows,
             matches,
+            marks,
             selection,
             composition,
             caret,
@@ -426,7 +525,13 @@ impl DocumentEditor {
         cx.defer(move |cx| entity.update(cx, |_, cx| cx.notify()));
     }
 
-    fn build_row(&self, row: usize, metrics: &Metrics, window: &Window) -> CachedRow {
+    fn build_row(
+        &self,
+        row: usize,
+        metrics: &Metrics,
+        colors: Vec<(Range<usize>, Hsla)>,
+        window: &Window,
+    ) -> CachedRow {
         let composing = self.composing_text(row);
         let content = composing.unwrap_or_else(|| text::row_text(self.source.as_ref(), row));
         CachedRow {
@@ -438,9 +543,129 @@ impl DocumentEditor {
                 metrics.tab,
                 metrics.foreground,
                 metrics.muted,
+                &colors,
                 window,
             ),
+            colors,
             number: None,
+        }
+    }
+
+    /// Contract 28: the token colours of a painted row in offsets of its drawn text, from the
+    /// token pieces of the frame (ascending, in the held source). On the composing row the
+    /// composing string is not coloured and the bytes after it move with it.
+    fn row_colors(&self, row: usize, tokens: &[(Range<usize>, Hsla)]) -> Vec<(Range<usize>, Hsla)> {
+        let source = self.source.as_ref();
+        let start = text::row_start(source, row);
+        let end = text::row_end(source, row);
+        let place = self
+            .composition
+            .as_ref()
+            .filter(|composing| composing.row_start == start)
+            .map(|composing| composing.source_range());
+        let mut colors = Vec::new();
+        let first = tokens.partition_point(|(range, _)| range.end <= start);
+        for (range, color) in &tokens[first..] {
+            if range.start >= end {
+                break;
+            }
+            let from = range.start.max(start);
+            let to = range.end.min(end);
+            let parts = match &place {
+                Some(place) => [from..to.min(place.start), from.max(place.end)..to],
+                None => [from..to, to..to],
+            };
+            for part in parts {
+                if part.start >= part.end {
+                    continue;
+                }
+                if let (Some(a), Some(b)) = (
+                    self.display_offset(row, part.start),
+                    self.display_offset(row, part.end),
+                ) && a < b
+                {
+                    colors.push((a..b, *color));
+                }
+            }
+        }
+        colors
+    }
+
+    /// Contract 28: the underline of one piece of a mark segment, which lies in one row (28.4):
+    /// along its bytes, with a cell of one space advance for the row's ending when the piece
+    /// goes on over it, and one space advance wide for a place [출발점]. `None` when the row
+    /// was not painted.
+    fn underline(&self, piece: Range<usize>, metrics: &Metrics) -> Option<Bounds<Pixels>> {
+        let source = self.source.as_ref();
+        let row = text::row_of(source, piece.start);
+        let cached = self.view.cached(row)?;
+        let start = text::row_start(source, row);
+        let end = text::row_end(source, row);
+        let from = piece.start.clamp(start, end);
+        let to = piece.end.clamp(from, end);
+        let left = self.view.origin.x + cached.layout.x_for(self.display_offset(row, from)?);
+        let mut right = self.view.origin.x + cached.layout.x_for(self.display_offset(row, to)?);
+        if piece.end > end || piece.is_empty() {
+            right += metrics.space;
+        }
+        let bottom = self.view.origin.y + metrics.row_height * (row + 1) as f32;
+        (right > left).then(|| {
+            Bounds::from_corners(point(left, bottom - MARK_UNDERLINE), point(right, bottom))
+        })
+    }
+
+    /// The record of a frame whose text viewport has no width or height (contract 28, 28.4):
+    /// nothing was painted, so no row, caret, selection, composition, match, token, mark,
+    /// menu or strip; the bounds, the find status and the decorations are this frame's.
+    fn record_unpainted(
+        &mut self,
+        viewport: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let metrics = self.metrics(window, cx);
+        let rows = text::total_rows(self.source.as_ref());
+        let (gutter, text_bounds) = areas(viewport, &metrics, rows);
+        let offset = self.scroll.offset();
+        let (stale, present) = match &self.held {
+            Some(held) => (held.stale(), true),
+            None => (false, false),
+        };
+        self.frame = EditorFrame {
+            bounds: self.view.root,
+            gutter: Some(gutter),
+            text: Some(text_bounds),
+            find_bar: self.view.bar,
+            find_status: self.find.status(),
+            total_rows: rows,
+            constructed: 0,
+            rows: Vec::new(),
+            scroll: point(-offset.x, -offset.y),
+            content_width: self.view.content_right
+                + metrics.space * EDITOR_HSCROLL_MARGIN_COLUMNS as f32,
+            row_height: metrics.row_height,
+            font_size: metrics.font_size,
+            caret: None,
+            selection: Vec::new(),
+            composition: Vec::new(),
+            matches: Vec::new(),
+            focused: false,
+            tokens: Vec::new(),
+            marks: Vec::new(),
+            decorations: DecorationsFrame {
+                present,
+                stale,
+                visited: 0,
+            },
+            menu: None,
+            mark_message: None,
+        };
+        self.view.painted = false;
+        self.view.viewport = Some(viewport);
+        self.view.text = Some(text_bounds);
+        // A menu drawn from the paint before goes on the next frame.
+        if self.view.menu_attach.is_some() {
+            self.redraw_later(cx);
         }
     }
 
@@ -453,12 +678,13 @@ impl DocumentEditor {
             .binary_search_by_key(&row, |cached| cached.row)
         {
             Ok(index) if self.view.rows[index].composing == composing => index,
+            // The layout places the caret; the colours of the frame come with the rows.
             Ok(index) => {
-                self.view.rows[index] = self.build_row(row, metrics, window);
+                self.view.rows[index] = self.build_row(row, metrics, Vec::new(), window);
                 index
             }
             Err(index) => {
-                let cached = self.build_row(row, metrics, window);
+                let cached = self.build_row(row, metrics, Vec::new(), window);
                 self.view.rows.insert(index, cached);
                 index
             }
@@ -597,7 +823,9 @@ impl Element for EditorElement {
                 // Nothing to paint. The scroll parent set these bounds in this frame's
                 // prepaint, before this element's, so a next frame would find the same zero
                 // until the layout, the text or the state changes, and each of those brings
-                // its own frame. Asking for one here would redraw on every frame (PF-4).
+                // its own frame. Asking for one here would redraw on every frame (PF-4). The
+                // record says that nothing was painted (contract 28, 28.4).
+                editor.record_unpainted(viewport, window, cx);
                 return None;
             }
             Some(editor.prepare(viewport, window, cx))
@@ -614,6 +842,9 @@ impl Element for EditorElement {
         cx: &mut App,
     ) {
         let Some(painting) = painting.take() else {
+            let focused = self.editor.read(cx).focus.is_focused(window);
+            self.editor
+                .update(cx, |editor, _| editor.frame.focused = focused);
             return;
         };
         let theme = self.style.theme;
@@ -700,6 +931,9 @@ impl Element for EditorElement {
                             failure.get_or_insert(error.to_string());
                         }
                     }
+                }
+                for (bounds, color) in &painting.marks {
+                    window.paint_quad(fill(*bounds, *color));
                 }
                 for bounds in &painting.composition {
                     window.paint_quad(fill(
@@ -867,7 +1101,7 @@ fn replace_reason(status: FindStatus) -> Option<&'static str> {
 /// `render`: elements only, no shaping and no work in proportion to the text (PF-1).
 pub(super) fn render(
     editor: &mut DocumentEditor,
-    _window: &mut Window,
+    window: &mut Window,
     cx: &mut Context<DocumentEditor>,
 ) -> impl IntoElement + use<> {
     let style = editor.appearance.read(cx).snapshot();
@@ -918,6 +1152,10 @@ pub(super) fn render(
         root = root.child(find_bar(editor, style, cx));
     }
     let composing = editor.composition.is_some() || editor.pending.is_some();
+    // Contract 28: the strip of the mark under the caret below the text, and the menu drawn
+    // above everything at its anchor (28.4, 28.6).
+    let strip = strip::strip(editor, style, cx);
+    let menu = menu_view::menu(editor, style, window, cx);
     root.child(
         div()
             .id("editor-text")
@@ -954,6 +1192,8 @@ pub(super) fn render(
             .child(editor.scrollbars[0].element(style))
             .child(editor.scrollbars[1].element(style)),
     )
+    .children(strip)
+    .children(menu)
 }
 
 /// The find bar: two rows when replacing (46.11; the layout is ours).

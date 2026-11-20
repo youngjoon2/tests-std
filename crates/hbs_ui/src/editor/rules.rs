@@ -21,6 +21,9 @@ pub(super) struct Plan {
     /// The rows a `MoveLines` plan moves and the direction (contract 28, `hbs_ui.md` 28.10);
     /// `None` for every other plan.
     pub line_move: Option<LineMove>,
+    /// The owner asked for it with `edit` (contract 28: it closes the menu whatever its kind,
+    /// and it asks for no completions).
+    pub owner: bool,
 }
 
 fn edit(range: Range<usize>, text: impl Into<SharedString>) -> TextEdit {
@@ -53,6 +56,7 @@ fn plan(
         selection_after,
         one_scalar: None,
         line_move: None,
+        owner: false,
     })
 }
 

@@ -82,12 +82,14 @@ above, under Apache-2.0 (full license `assets/LICENSE-GPUI-APACHE`):
 | `src/picker.rs` (contract 46) | `crates/gpui/src/elements/uniform_list.rs`, `crates/gpui/src/elements/div.rs`, `crates/gpui/src/elements/text.rs`, `crates/gpui/src/elements/canvas.rs` |
 | `src/table.rs`, `src/tree.rs` (contract 46) | `crates/gpui/src/elements/uniform_list.rs`, `crates/gpui/src/elements/div.rs`, `crates/gpui/src/elements/canvas.rs` |
 | `examples/gallery/main.rs` (moved from `examples/gallery.rs`) | `crates/gpui/examples/hello_world.rs`, `crates/gpui/examples/on_window_close_quit.rs` |
-| `examples/gallery/{editor,picker,table,tree,modal,tabs}.rs` | `crates/gpui/src/app/test_context.rs` |
+| `examples/gallery/{editor,picker,table,tree,modal,tabs,decorations,completion}.rs` | `crates/gpui/src/app/test_context.rs` |
 | `tests/support/mod.rs` | `crates/gpui/src/app/test_context.rs`, `crates/gpui/src/window.rs` |
 | `tests/support/tests.rs` (the harness's own tests and their recording probe part) | `crates/gpui/src/app/test_context.rs`, `crates/gpui/src/window.rs`, `crates/gpui/src/elements/div.rs` |
 | `src/editor/element.rs` (contract 46: the document editor's element, find bar, frame record and hover and drag listeners) | `crates/gpui/src/element.rs`, `crates/gpui/src/elements/div.rs`, `crates/gpui/src/elements/canvas.rs`, `crates/gpui/src/window.rs`, `crates/gpui/examples/input.rs` |
 | `src/editor/input.rs` (contract 46: the document editor's input handler on the kit's `InputBuffer`) | `crates/gpui/examples/input.rs`, `crates/gpui/src/input.rs`, `crates/gpui/src/window.rs` |
 | `src/editor/layout.rs` (contract 46: a row's display text, tab stops and control pictures) | `crates/gpui/src/text_system/line.rs`, `crates/gpui/src/text_system/line_layout.rs` |
+| `src/editor/menu_view.rs` (contract 28: the editor's menu drawn above the window at a caret place, its virtual rows and the help beside it; follows `src/menu.rs` and the probe of `hbs_ui.md` 28.13) | `crates/gpui/src/elements/deferred.rs`, `crates/gpui/src/elements/anchored.rs`, `crates/gpui/src/elements/uniform_list.rs`, `crates/gpui/src/elements/canvas.rs`, `crates/gpui/src/elements/div.rs`, `crates/gpui/examples/popover.rs` |
+| `src/editor/strip.rs` (contract 28: the strip of the mark under the caret and its frame record) | `crates/gpui/src/elements/div.rs`, `crates/gpui/src/elements/canvas.rs` |
 | `tests/editor/*.rs` (contract 46: the editor's windowless tests) | `crates/gpui/src/app/test_context.rs`, `crates/gpui/src/window.rs` |
 | `tests/{picker,table,tree,modal,tabs}/mod.rs`, `tests/surface/{editor,kit}.rs` (contract 46: the windowless tests of the other kit parts and of the working surface) | `crates/gpui/src/app/test_context.rs`, `crates/gpui/src/window.rs` |
 | `tests/{decorations,completion}/mod.rs`, `tests/surface/contract28.rs` (contract 28, kit share: the windowless tests, and the probe of a menu at a caret place drawn above the editor) | `crates/gpui/src/app/test_context.rs`, `crates/gpui/src/window.rs`, `crates/gpui/src/elements/deferred.rs`, `crates/gpui/src/elements/anchored.rs`, `crates/gpui/src/elements/uniform_list.rs` |

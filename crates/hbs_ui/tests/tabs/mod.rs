@@ -1,5 +1,6 @@
 //! The widened tab strip: dirty and close marks, causes of a selection, paging marks (S1-CG
-//! plan 1.3; package S1-G1b).
+//! plan 1.3; package S1-G1b). Contract 28 (package S2-G1, `hbs_ui.md` 28.11): a press on the
+//! tab that is selected already says so with `changed: false`.
 //!
 //! The harness window is 800 DIP wide, so at the default UI font the strip shows four tabs
 //! of 10 rem between its two paging controls, and the twelve tab items of the fixture make
@@ -358,4 +359,78 @@ fn the_marks_follow_the_font(cx: &mut TestAppContext) {
         assert_eq!(mark.size.width, px(0.5 * font as f32), "font {font}");
         assert_eq!(tab.bounds.size.height, px(2. * font as f32), "font {font}");
     }
+}
+
+// ---- contract 28 (28.11): a press on the selected tab ----
+
+fn selected(index: usize, cause: TabSelectCause, changed: bool) -> [TabSelected; 1] {
+    [TabSelected {
+        index,
+        cause,
+        changed,
+    }]
+}
+
+#[gpui::test]
+fn a_press_on_the_selected_tab_says_it_changed_nothing(cx: &mut TestAppContext) {
+    let mut f = open(cx);
+    let strip = f.harness.read(|bar, _| bar.focus_handle());
+    let first = f.tab(0).bounds;
+    assert_eq!(f.harness.read(|bar, _| bar.selected()), Some(0));
+    for _ in 0..2 {
+        f.harness.click(first.center(), Modifiers::none());
+        assert_eq!(
+            f.selections.take(),
+            selected(0, TabSelectCause::Pointer, false)
+        );
+        assert_eq!(f.harness.read(|bar, _| bar.selected()), Some(0));
+        assert!(f.harness.is_focused(&strip));
+    }
+    // A press on another tab is a change; pressing it again is not.
+    let third = f.tab(2).bounds;
+    f.harness.click(third.center(), Modifiers::none());
+    assert_eq!(
+        f.selections.take(),
+        selected(2, TabSelectCause::Pointer, true)
+    );
+    f.harness.click(third.center(), Modifiers::none());
+    assert_eq!(
+        f.selections.take(),
+        selected(2, TabSelectCause::Pointer, false)
+    );
+    assert!(f.closes.take().is_empty());
+}
+
+#[gpui::test]
+fn keys_paging_and_select_send_only_changes(cx: &mut TestAppContext) {
+    let mut f = open(cx);
+    let first = f.tab(0).bounds;
+    f.harness.click(first.center(), Modifiers::none());
+    let _ = f.selections.take();
+    // `home` on the first tab changes nothing and says nothing.
+    assert!(!f.harness.key("home"));
+    assert!(f.selections.take().is_empty());
+    assert!(!f.harness.key("right"));
+    assert_eq!(
+        f.selections.take(),
+        selected(1, TabSelectCause::Keyboard, true)
+    );
+    // `select` of the selected tab says nothing; of another, it is a change.
+    f.harness
+        .update(|bar, window, cx| bar.select(1, window, cx))
+        .unwrap();
+    assert!(f.selections.take().is_empty());
+    f.harness
+        .update(|bar, window, cx| bar.select(3, window, cx))
+        .unwrap();
+    assert_eq!(
+        f.selections.take(),
+        selected(3, TabSelectCause::Program, true)
+    );
+    let next = f.harness.bounds("tabs-next").unwrap();
+    f.harness.click(next.center(), Modifiers::none());
+    assert_eq!(
+        f.selections.take(),
+        selected(4, TabSelectCause::Paging, true)
+    );
 }

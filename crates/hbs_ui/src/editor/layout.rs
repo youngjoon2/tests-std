@@ -8,6 +8,7 @@
 //! between row offsets and x positions kept here.
 use crate::metrics::FONT_FAMILY;
 use gpui::{Hsla, Pixels, ShapedLine, SharedString, TextRun, Window, font, px};
+use std::ops::Range;
 
 /// The text of a row between two tab characters, shaped once.
 #[derive(Clone)]
@@ -54,26 +55,34 @@ fn control_picture(c: char) -> Option<char> {
 
 impl RowLayout {
     /// Shapes `text` (one row, no ending) with the content font. `tab` is the distance between
-    /// tab stops, `color` and `muted` the colours of text and control pictures.
+    /// tab stops, `color` and `muted` the colours of text and control pictures. `colors`: row
+    /// offsets painted in another colour than `color` (token spans, contract 28), ascending and
+    /// not overlapping; control pictures stay `muted`.
     pub fn new(
         text: &str,
         font_size: Pixels,
         tab: Pixels,
         color: Hsla,
         muted: Hsla,
+        colors: &[(Range<usize>, Hsla)],
         window: &Window,
     ) -> Self {
         let mut segments = Vec::new();
         let mut tabs = Vec::new();
         let mut x = px(0.);
         let mut start = 0;
+        let paint = Paint {
+            color,
+            muted,
+            colors,
+        };
         for (at, c) in text
             .char_indices()
             .filter(|(_, c)| *c == '\t')
             .chain(std::iter::once((text.len(), '\0')))
         {
             if at > start {
-                let segment = Segment::new(text, start..at, x, font_size, color, muted, window);
+                let segment = Segment::new(text, start..at, x, font_size, &paint, window);
                 x += segment.line.width();
                 segments.push(segment);
             }
@@ -133,14 +142,31 @@ impl RowLayout {
     }
 }
 
+/// The colours of one row.
+struct Paint<'a> {
+    color: Hsla,
+    muted: Hsla,
+    colors: &'a [(Range<usize>, Hsla)],
+}
+
+impl Paint<'_> {
+    /// The colour of the scalar at row offset `at` that is not a control character.
+    fn at(&self, at: usize) -> Hsla {
+        let index = self.colors.partition_point(|(range, _)| range.end <= at);
+        match self.colors.get(index) {
+            Some((range, color)) if range.start <= at => *color,
+            _ => self.color,
+        }
+    }
+}
+
 impl Segment {
     fn new(
         text: &str,
-        range: std::ops::Range<usize>,
+        range: Range<usize>,
         x: Pixels,
         font_size: Pixels,
-        color: Hsla,
-        muted: Hsla,
+        paint: &Paint<'_>,
         window: &Window,
     ) -> Self {
         let mut shown = String::with_capacity(range.len());
@@ -149,7 +175,7 @@ impl Segment {
         let run = TextRun {
             len: 0,
             font: font(FONT_FAMILY),
-            color,
+            color: paint.color,
             ..Default::default()
         };
         for (at, c) in text[range.clone()].char_indices() {
@@ -162,7 +188,11 @@ impl Segment {
                 }
                 None => shown.push(c),
             }
-            let wanted = if picture.is_some() { muted } else { color };
+            let wanted = if picture.is_some() {
+                paint.muted
+            } else {
+                paint.at(range.start + at)
+            };
             match runs.last_mut() {
                 Some(last) if last.color == wanted => last.len += shown.len() - before,
                 _ => runs.push(TextRun {

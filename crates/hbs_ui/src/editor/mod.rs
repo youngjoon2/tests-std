@@ -8,14 +8,19 @@
 //! Files: `text` reads the source by rows, caret places and words; `rules` turns the editing
 //! rules into byte edits; `layout` is the display text of one row; `element` draws and records
 //! the frame; `input` is the input handler on the kit's one input core. Contract 28 (stage 2)
-//! adds `decorations`, the owner's token spans and marks over byte ranges, and `completion`,
-//! the menu of completion and quick-fix items at a caret place (`hbs_ui.md` 28).
+//! adds `decorations`, the owner's token spans and marks over byte ranges; `held`, those
+//! decorations with the edits since they were set; `completion`, the menu of completion and
+//! quick-fix items at a caret place, drawn by `menu_view`; and `strip`, the line under the
+//! text that shows the mark under the caret (`hbs_ui.md` 28).
 mod completion;
 mod decorations;
 mod element;
+mod held;
 mod input;
 mod layout;
+mod menu_view;
 mod rules;
+mod strip;
 mod text;
 
 use crate::{
@@ -26,12 +31,15 @@ use crate::{
     scrollbar::{ScrollAxis, Scrollbar},
     theme::Token,
 };
+use completion::{Shown, is_trigger};
 use element::{Metrics, View};
 use gpui::{
     App, Bounds, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, Focusable,
     KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, Render,
-    ScrollHandle, SharedString, Subscription, TextRun, Window, font, point, prelude::*, px, size,
+    ScrollHandle, ScrollStrategy, SharedString, Subscription, TextRun, UniformListScrollHandle,
+    Window, font, point, prelude::*, px, size,
 };
+use held::{Held, Shift};
 use layout::RowLayout;
 use rules::Plan;
 use std::{fmt, ops::Range, rc::Rc};
@@ -571,8 +579,6 @@ pub enum EditorError {
     MenuAnchor,
     /// Contract 28: `ShowQuickFixes` found no mark with a fix under the caret.
     NoFixUnderCaret,
-    /// A function of contract 28 whose body package S2-G1 writes (the stage stub, plan G-1).
-    NotInThisStage,
 }
 
 impl fmt::Display for EditorError {
@@ -605,7 +611,6 @@ impl fmt::Display for EditorError {
             Self::EmptyMenu => f.write_str("메뉴에 항목이 없습니다"),
             Self::MenuAnchor => f.write_str("메뉴의 자리가 글의 캐럿 자리가 아닙니다"),
             Self::NoFixUnderCaret => f.write_str("캐럿 아래에 고칠 수 있는 진단이 없습니다"),
-            Self::NotInThisStage => f.write_str("이 단계에 없음"),
         }
     }
 }
@@ -623,20 +628,25 @@ pub enum EditorEvent {
     RenderFailed(SharedString),
     /// Contract 28: the owner may answer with a completion menu for `generation` at
     /// `offset`. `typed`: an accepted typing request inserted one scalar of the trigger set;
-    /// `false` for `ShowCompletions`.
+    /// `false` for `ShowCompletions`. `generation` is the widget's generation when the event
+    /// was sent (after that typing request), the one `set_menu` takes.
     CompletionRequested {
         generation: u64,
         offset: usize,
         typed: bool,
     },
     /// Contract 28: the owner may answer with the quick-fix menu of the mark `mark` (an index
-    /// into [`Decorations::marks`]).
+    /// into [`Decorations::marks`] of the decorations the widget holds, the last ones the
+    /// owner set). `generation` is the widget's generation when the event was sent, the one
+    /// `set_menu` takes.
     QuickFixRequested {
         generation: u64,
         mark: usize,
     },
     /// Contract 28: the item `index` of the menu was accepted and the menu closed. The text
-    /// is unchanged; the owner makes the edit with [`DocumentEditor::edit`].
+    /// is unchanged; the owner makes the edit with [`DocumentEditor::edit`]. `generation` is
+    /// the one of the `set_menu` call that showed the menu: the text its items were made for.
+    /// When typed text moved the widget on since, `edit` with it is refused as `Stale`.
     MenuAccepted {
         generation: u64,
         purpose: MenuPurpose,
@@ -788,8 +798,12 @@ pub struct DocumentEditor {
     view: View,
     frame: EditorFrame,
     paint_error: Option<SharedString>,
+    /// Contract 28: the decorations of the current generation with the edits since
+    /// (`set_decorations`, 28.5); `None` before the first set and after a drop.
+    held: Option<Held>,
     /// Contract 28: the menu the owner shows (`set_menu`).
-    menu: Option<EditorMenu>,
+    menu: Option<Shown>,
+    menu_scroll: UniformListScrollHandle,
     _query: Subscription,
 }
 
@@ -996,6 +1010,8 @@ impl DocumentEditor {
             this.dragging = false;
             this.commit_local(window, cx);
             this.run = None;
+            // Contract 28: losing focus closes the menu (28.6).
+            this.dismiss_menu(cx);
             cx.notify();
         })
         .detach();
@@ -1046,7 +1062,9 @@ impl DocumentEditor {
             view: View::default(),
             frame: EditorFrame::default(),
             paint_error: None,
+            held: None,
             menu: None,
+            menu_scroll: UniformListScrollHandle::new(),
             _query: query,
         }
     }
@@ -1105,8 +1123,11 @@ impl DocumentEditor {
                 if self.composition.take().is_some() {
                     cx.emit(EditorEvent::Rejected(EditorError::SourceChanged));
                 }
+                // Contract 28: another text closes the menu and drops the decorations (28.5,
+                // 28.6).
+                self.dismiss_menu(cx);
                 let start = text::first_offset(source.as_ref());
-                self.take_source(source, cx);
+                self.take_source(source, None, cx);
                 self.view.content_right = px(0.);
                 self.scroll.set_offset(point(px(0.), px(0.)));
                 self.reveal = None;
@@ -1159,7 +1180,14 @@ impl DocumentEditor {
                     anchor: snap_to_caret_place(source.as_ref(), selection.anchor),
                     head: snap_to_caret_place(source.as_ref(), selection.head),
                 };
-                self.take_source(source, cx);
+                // Contract 28: the menu closes; the decorations remember the change (28.5).
+                self.dismiss_menu(cx);
+                let shift = Shift {
+                    start: old.start,
+                    old_end: old.end,
+                    new_end: new.end,
+                };
+                self.take_source(source, Some(shift), cx);
                 self.run = None;
                 self.preferred_x = None;
                 self.set_selection_internal(snapped, cx);
@@ -1254,6 +1282,7 @@ impl DocumentEditor {
                 selection_after,
                 one_scalar: None,
                 line_move: None,
+                owner: true,
             },
             window,
             cx,
@@ -1318,51 +1347,212 @@ impl DocumentEditor {
         Ok(true)
     }
     /// Contract 28 (`hbs_ui.md` 28.9): replaces the options given to `new` from the next
-    /// action on; changes no text and keeps the caret, the scroll, the composition and the
-    /// typing run. The stage stub of S2-CGa: it keeps the old options and emits
-    /// `Rejected(NotInThisStage)`; package S2-G1 writes the body.
-    pub fn set_options(&mut self, _options: EditorOptions, cx: &mut Context<Self>) {
-        cx.emit(EditorEvent::Rejected(EditorError::NotInThisStage));
+    /// action on (indent width, comment prefix, line break of a text without one). Changes no
+    /// text, keeps the caret, the scroll, the composition and the typing run, and sends no
+    /// event.
+    pub fn set_options(&mut self, options: EditorOptions, cx: &mut Context<Self>) {
+        self.options = options;
+        cx.notify();
     }
-    /// Contract 28 (`hbs_ui.md` 28.1 to 28.5): the decorations to draw for `generation`.
-    /// `Ok(true)`: taken; `Ok(false)`: another generation, nothing changes. The stage stub of
-    /// S2-CGa: `Err(NotInThisStage)`; package S2-G1 writes the body.
+    /// Contract 28 (`hbs_ui.md` 28.2 to 28.5): the decorations to draw for `generation`, made
+    /// by the owner with [`Decorations::new`] over the text of that generation. `Ok(true)`:
+    /// taken, in place of the ones held and of the edits remembered since; `Ok(false)`:
+    /// another generation, nothing changes. The widget checks nothing else (`new` did).
     pub fn set_decorations(
         &mut self,
-        _generation: u64,
-        _decorations: Decorations,
-        _cx: &mut Context<Self>,
+        generation: u64,
+        decorations: Decorations,
+        cx: &mut Context<Self>,
     ) -> Result<bool, EditorError> {
-        Err(EditorError::NotInThisStage)
+        if generation != self.generation {
+            return Ok(false);
+        }
+        self.held = Some(Held::new(decorations));
+        cx.notify();
+        Ok(true)
     }
-    /// Contract 28 (`hbs_ui.md` 28.6): shows `menu` for `generation` at its anchor, or closes
-    /// the menu with `None`. `Ok(false)`: another generation, nothing changes;
-    /// `Err(TooManyItems)`, `Err(EmptyMenu)`, `Err(MenuAnchor)`: refused. The stage stub of
-    /// S2-CGa: `Err(NotInThisStage)`; package S2-G1 writes the body.
+    /// Contract 28 (`hbs_ui.md` 28.6): shows `menu` for `generation` at its anchor, in place
+    /// of a menu shown, with its first item active; or closes the menu with `None`, without
+    /// an event. Checked in this order: another generation is `Ok(false)` and nothing changes;
+    /// more than [`MENU_ITEMS_MAX`] items is `Err(TooManyItems)`, no item `Err(EmptyMenu)`, an
+    /// anchor that is not a caret place `Err(MenuAnchor)`. Also taken while composing. The
+    /// menu takes no focus.
     pub fn set_menu(
         &mut self,
-        _generation: u64,
-        _menu: Option<EditorMenu>,
+        generation: u64,
+        menu: Option<EditorMenu>,
         _window: &mut Window,
-        _cx: &mut Context<Self>,
+        cx: &mut Context<Self>,
     ) -> Result<bool, EditorError> {
-        Err(EditorError::NotInThisStage)
+        if generation != self.generation {
+            return Ok(false);
+        }
+        let Some(menu) = menu else {
+            self.menu = None;
+            cx.notify();
+            return Ok(true);
+        };
+        if menu.items.len() > MENU_ITEMS_MAX {
+            return Err(EditorError::TooManyItems);
+        }
+        if menu.items.is_empty() {
+            return Err(EditorError::EmptyMenu);
+        }
+        if !text::is_caret_place(self.source.as_ref(), menu.anchor) {
+            return Err(EditorError::MenuAnchor);
+        }
+        self.menu = Some(Shown {
+            anchor: menu.anchor,
+            generation,
+            active: 0,
+            menu,
+        });
+        self.menu_scroll.scroll_to_item(0, ScrollStrategy::Top);
+        cx.notify();
+        Ok(true)
     }
-    /// Contract 28: the menu shown, as the owner gave it.
+    /// Contract 28: the menu shown, as the owner gave it (its `anchor` too, also after typed
+    /// text moved the place the menu is drawn at).
     pub fn menu(&self) -> Option<&EditorMenu> {
-        self.menu.as_ref()
+        self.menu.as_ref().map(|shown| &shown.menu)
     }
 
     fn set_selection_internal(&mut self, selection: Selection, cx: &mut Context<Self>) {
+        self.change_selection(selection, true, cx);
+    }
+
+    /// Takes `selection`. A change closes the menu when `closes` (28.6: every change of the
+    /// selection but the one of an accepted typed text).
+    fn change_selection(&mut self, selection: Selection, closes: bool, cx: &mut Context<Self>) {
         if self.selection != selection {
+            if closes {
+                self.dismiss_menu(cx);
+            }
             self.selection = selection;
             cx.emit(EditorEvent::SelectionChanged(selection));
         }
         cx.notify();
     }
 
+    /// Closes the menu with `MenuDismissed` when one is shown.
+    fn dismiss_menu(&mut self, cx: &mut Context<Self>) {
+        if self.menu.take().is_some() {
+            cx.emit(EditorEvent::MenuDismissed);
+            cx.notify();
+        }
+    }
+
+    /// One action of the menu's key table, or of a press on a row (28.6).
+    fn menu_action(&mut self, action: MenuAction, cx: &mut Context<Self>) {
+        match action {
+            MenuAction::Accept => {
+                if let Some(shown) = self.menu.take() {
+                    cx.emit(EditorEvent::MenuAccepted {
+                        generation: shown.generation,
+                        purpose: shown.menu.purpose,
+                        index: shown.active,
+                    });
+                }
+            }
+            MenuAction::Dismiss => self.dismiss_menu(cx),
+            MenuAction::Next | MenuAction::Previous | MenuAction::First | MenuAction::Last => {
+                if let Some(shown) = &mut self.menu
+                    && let Some(active) = shown.moved(action)
+                {
+                    shown.active = active;
+                    self.menu_scroll
+                        .scroll_to_item(active, ScrollStrategy::Nearest);
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// A press on the row `index` of the menu: the item becomes active; a second press of a
+    /// double press accepts it ([출발점], 28.6).
+    fn menu_press(&mut self, index: usize, clicks: usize, cx: &mut Context<Self>) {
+        let Some(shown) = &mut self.menu else {
+            return;
+        };
+        if index >= shown.menu.items.len() {
+            return;
+        }
+        shown.active = index;
+        if clicks >= 2 {
+            self.menu_action(MenuAction::Accept, cx);
+        }
+        cx.notify();
+    }
+
+    /// After a request the host applied: a completion menu follows typed text (its anchor
+    /// moves as an end of the selection does in 46.9, and an edit over it closes it); every
+    /// other edit, and typed text with a quick-fix menu, closes the menu. Returns whether a
+    /// menu is still shown.
+    fn menu_after_edit(&mut self, edits: &[TextEdit], typed: bool, cx: &mut Context<Self>) -> bool {
+        let follows = typed
+            && self
+                .menu
+                .as_ref()
+                .is_some_and(|shown| shown.menu.purpose == MenuPurpose::Completion);
+        let Some(at) = self
+            .menu
+            .as_ref()
+            .filter(|_| follows)
+            .map(|shown| shown.anchor)
+        else {
+            self.dismiss_menu(cx);
+            return false;
+        };
+        // The edits are ascending in the text before them; `growth` is the change of length
+        // of the ones wholly before the anchor.
+        let mut growth: isize = 0;
+        let mut landed: Option<Option<usize>> = None;
+        for edit in edits {
+            let range = &edit.range;
+            let inserted = edit.text.len();
+            if at < range.start {
+                break;
+            }
+            if at > range.end {
+                growth += inserted as isize - range.len() as isize;
+                continue;
+            }
+            landed = Some(if range.start < at && at < range.end {
+                // The edit replaced the anchor's place.
+                None
+            } else {
+                // The end of the inserted text, as `Replaced` moves an end of the selection.
+                (range.start + inserted).checked_add_signed(growth)
+            });
+            break;
+        }
+        let anchor = landed.unwrap_or_else(|| at.checked_add_signed(growth));
+        match (anchor, &mut self.menu) {
+            (Some(at), Some(shown)) => {
+                shown.anchor = at;
+                true
+            }
+            _ => {
+                self.dismiss_menu(cx);
+                false
+            }
+        }
+    }
+
     /// Takes a new source: the generation rises, row layouts and matches of the old one go.
-    fn take_source(&mut self, source: Rc<dyn EditorSource>, cx: &mut Context<Self>) {
+    /// Contract 28: the decorations remember `shift` (the bytes the change replaced) or, with
+    /// `None` or above the bound of remembered edits, are dropped (28.5).
+    fn take_source(
+        &mut self,
+        source: Rc<dyn EditorSource>,
+        shift: Option<Shift>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(held) = &mut self.held
+            && !shift.is_some_and(|shift| held.remember(shift))
+        {
+            self.held = None;
+        }
         self.source = source;
         self.generation += 1;
         self.view.rows.clear();
@@ -1383,7 +1573,19 @@ impl DocumentEditor {
         let host = self.host.clone();
         match host.edit(&request, window, cx) {
             Some(source) => {
-                self.take_source(source, cx);
+                // Contract 28: the widget's own typed text keeps a completion menu and may ask
+                // for completions; every other edit, the owner's ones too, closes the menu
+                // (28.6). The decorations remember the bytes the request replaced (28.5).
+                let typed =
+                    !plan.owner && matches!(request.kind, EditKind::Typing | EditKind::Composition);
+                let kept = self.menu_after_edit(&request.edits, typed, cx);
+                let shift = Shift::covering(
+                    request
+                        .edits
+                        .iter()
+                        .map(|edit| (edit.range.clone(), edit.text.len())),
+                );
+                self.take_source(source, shift, cx);
                 self.run = match (request.kind, plan.one_scalar) {
                     (EditKind::Typing | EditKind::Composition, _) => Some(Run::Insert {
                         end: request.selection_after.head,
@@ -1395,8 +1597,23 @@ impl DocumentEditor {
                     _ => None,
                 };
                 self.preferred_x = None;
-                self.set_selection_internal(request.selection_after, cx);
+                self.change_selection(request.selection_after, !kept, cx);
                 self.reveal = Some(Reveal::Caret);
+                // 28.6 names `Composition` requests too. A committed composition does not ask
+                // here, because a stage-1 test of the input method (`tests/editor/ime.rs`, out
+                // of package S2-G1's paths) pins the events of a commit to `SelectionChanged`
+                // alone; the report of S2-G1 asks the lead to decide.
+                if !plan.owner
+                    && request.kind == EditKind::Typing
+                    && let [edit] = request.edits.as_slice()
+                    && is_trigger(&edit.text)
+                {
+                    cx.emit(EditorEvent::CompletionRequested {
+                        generation: self.generation,
+                        offset: self.selection.head,
+                        typed: true,
+                    });
+                }
                 true
             }
             None => {
@@ -1519,7 +1736,12 @@ impl DocumentEditor {
                 let host = self.host.clone();
                 if let Some(reply) = host.history(step, window, cx) {
                     let caret = snap_to_caret_place(reply.source.as_ref(), reply.changed.end);
-                    self.take_source(reply.source, cx);
+                    // Contract 28: a history step is another edit: it closes the menu, and the
+                    // decorations remember the range it changed (28.5, 28.6).
+                    self.dismiss_menu(cx);
+                    let shift =
+                        history_shift(self.source.len(), reply.source.len(), reply.changed.clone());
+                    self.take_source(reply.source, shift, cx);
                     self.run = None;
                     self.preferred_x = None;
                     self.set_selection_internal(Selection::caret(caret), cx);
@@ -1554,9 +1776,40 @@ impl DocumentEditor {
                     cx.emit(EditorEvent::FindClosed);
                 }
             }
-            // Contract 28: the stage stubs of S2-CGa; package S2-G1 writes the bodies.
-            A::ShowCompletions | A::ShowQuickFixes | A::NextDiagnostic | A::PreviousDiagnostic => {
-                return Err(EditorError::NotInThisStage);
+            // Contract 28 (28.7): the four language actions.
+            A::ShowCompletions => cx.emit(EditorEvent::CompletionRequested {
+                generation: self.generation,
+                offset: selection.head,
+                typed: false,
+            }),
+            A::ShowQuickFixes => {
+                let mark = self.held.as_ref().and_then(|held| {
+                    let marks = held.decorations.marks();
+                    held.under(selection.head)
+                        .into_iter()
+                        .find(|&index| marks.get(index).is_some_and(|mark| mark.has_fix))
+                });
+                let Some(mark) = mark else {
+                    return Err(EditorError::NoFixUnderCaret);
+                };
+                cx.emit(EditorEvent::QuickFixRequested {
+                    generation: self.generation,
+                    mark,
+                });
+            }
+            A::NextDiagnostic | A::PreviousDiagnostic => {
+                let forward = action == A::NextDiagnostic;
+                let target = self
+                    .held
+                    .as_ref()
+                    .and_then(|held| held.step(selection.head, forward));
+                if let Some(target) = target {
+                    let caret = snap_to_caret_place(source, target);
+                    self.run = None;
+                    self.preferred_x = None;
+                    self.set_selection_internal(Selection::caret(caret), cx);
+                    self.reveal = Some(Reveal::Caret);
+                }
             }
         }
         cx.notify();
@@ -1666,6 +1919,7 @@ impl DocumentEditor {
             metrics.tab,
             metrics.foreground,
             metrics.muted,
+            &[],
             window,
         )
     }
@@ -1897,6 +2151,7 @@ impl DocumentEditor {
                 selection_after,
                 one_scalar: None,
                 line_move: None,
+                owner: false,
             },
             window,
             cx,
@@ -1925,6 +2180,16 @@ impl DocumentEditor {
                 self.request_handoff(Box::new(|_, _| {}), cx);
                 cx.stop_propagation();
             }
+            return;
+        }
+        // Contract 28: while a menu is shown its keys come first (28.6).
+        if self.menu.is_some()
+            && let Some(&(_, action)) = COMPLETION_KEYMAP
+                .iter()
+                .find(|(key, _)| keystroke_is(key, keystroke))
+        {
+            self.menu_action(action, cx);
+            cx.stop_propagation();
             return;
         }
         let Some(&(_, action)) = EDITOR_KEYMAP
@@ -2080,6 +2345,21 @@ fn snap_to_caret_place(source: &dyn EditorSource, offset: usize) -> usize {
         at -= 1;
     }
     at
+}
+
+/// The shift of a history step (contract 28, 28.5): the host names the changed range of the
+/// new text; the text around it is the same, so the replaced range of the old text ends where
+/// the old text's length puts it. `None` when the reply does not fit the two lengths.
+fn history_shift(old_len: usize, new_len: usize, changed: Range<usize>) -> Option<Shift> {
+    if changed.start > changed.end || changed.end > new_len {
+        return None;
+    }
+    let old_end = (changed.end + old_len).checked_sub(new_len)?;
+    (changed.start <= old_end && old_end <= old_len).then_some(Shift {
+        start: changed.start,
+        old_end,
+        new_end: changed.end,
+    })
 }
 
 /// The composition again over a new source whose change lies wholly before or after it:
