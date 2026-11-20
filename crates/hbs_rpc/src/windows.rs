@@ -475,7 +475,10 @@ impl Sink for ServedOutput {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
+    #![allow(
+        clippy::unwrap_used,
+        reason = "test setup and assertions fail loudly on purpose"
+    )]
     use super::*;
     use hbs_testkit::{Limits, Role, supervise};
     use std::{cell::Cell, collections::BTreeMap, rc::Rc, time::Duration};

@@ -14,14 +14,24 @@
 //! - The session's ends that a script can cause (`hbs_cli.md` 5, 6.5, 6.6, 8.5): a greeting
 //!   that does not come within the limit, a greeting whose fault cannot be stored, a peer that
 //!   ends after the greeting, and the replies to the requests that end the session.
+//! - A record that stops taking lines after a role was opened (`hbs_cli.md` 6.1, 18 #14): the
+//!   host sends `device.safe` for the opened role, then `device.close` and `shutdown`, writes
+//!   nothing more, and returns the store error (exit code 4); a reply to that `device.safe`
+//!   that is not understood or does not say the channel was commanded is said, with the
+//!   channel whose end state is then unknown.
+//! - The greeting carries the version `run` was given, which the comparison of the journal
+//!   masks.
 //!
 //! The slips these catch: a request byte (member order, an argument's spelling, the call serial,
 //! a lane's message), a request sent twice or after the end, an argument of the simulator, a
 //! reply the host maps to another result, a reason of the lost port that did not happen, a
 //! greeting's limit taken for another fault, a request sent after a failed greeting or after a
 //! request that went unanswered, the reason of a refused request other than the connection's
-//! end, a fault line for a request that ends the session, and a reply to such a request left
-//! unsaid or changing the record.
+//! end, a fault line for a request that ends the session, a reply to such a request left
+//! unsaid or changing the record, a run whose record failed with an opened role that sends no
+//! `device.safe`, `device.close` or `shutdown` (or another order, or records more), the reply
+//! of that `device.safe` dropped unseen, and a greeting with another version than the one
+//! given.
 
 use std::fs;
 use std::io::{self, Write};
@@ -35,10 +45,11 @@ use hbs_catalog::fixtures::digest_supply_v1;
 use hbs_cli::{CliError, HostLimits, Install, run};
 use hbs_record::fixtures::{TEXT_RUN_SIM_LOST, events_sim_lost};
 use hbs_record::{EventBody, ExitCode, FaultEvent, FaultKind, LineOutcome};
+use hbs_rpc::Message;
 use hbs_run_store::StoreError;
 use hbs_schema::{Detail, Digest};
 use hbs_testkit::peer::journal_path;
-use hbs_wire::device::mask_transcript_line;
+use hbs_wire::device::{Body, Initialize, mask_transcript_line};
 use hbs_wire::record::{decode_line, mask_header};
 
 use super::real::{assert_scenario, run_scenario};
@@ -91,8 +102,8 @@ fn simulator_arguments(out: &Path, dut: Digest, sim: Digest) -> Vec<String> {
         .collect()
 }
 
-/// The peer's journal: the arguments it was given, then every line it received, masked.
-fn journal(install: &Path, arguments: usize) -> (Vec<String>, Vec<String>) {
+/// The peer's journal: the arguments it was given, then every line it received as received.
+fn journal_as_is(install: &Path, arguments: usize) -> (Vec<String>, Vec<String>) {
     let text = fs::read_to_string(journal_path(&install.join("hbs-sim.exe"))).unwrap();
     let lines = lines_of(text.as_bytes());
     let (given, received) = lines.split_at(arguments);
@@ -100,6 +111,12 @@ fn journal(install: &Path, arguments: usize) -> (Vec<String>, Vec<String>) {
         .iter()
         .map(|line| line.strip_prefix("# arg ").unwrap().to_owned())
         .collect();
+    (given, received.to_vec())
+}
+
+/// The peer's journal: the arguments it was given, then every line it received, masked.
+fn journal(install: &Path, arguments: usize) -> (Vec<String>, Vec<String>) {
+    let (given, received) = journal_as_is(install, arguments);
     let received = received
         .iter()
         .map(|line| mask_transcript_line(line).unwrap())
@@ -310,6 +327,8 @@ struct Session {
     stdout: Vec<u8>,
     /// The requests the peer received, masked.
     received: Vec<String>,
+    /// The requests the peer received, as received.
+    as_is: Vec<String>,
     /// Where the peer stands as `hbs-sim.exe`.
     sim_host: PathBuf,
 }
@@ -318,6 +337,10 @@ struct Session {
 fn out_folder() -> PathBuf {
     case_folder().join("기록 폴더")
 }
+
+/// The version `run` is given in the runs against the peer: the record's header and the
+/// `initialize` request carry it.
+const TOOL_VERSION: &str = "9.8.7-test";
 
 /// Runs `pass.hbt` on `board_a` against the peer with `script`, with `limits` and the error
 /// stream `err`, in the worker's case folder.
@@ -337,18 +360,23 @@ fn session(script: &str, limits: &HostLimits, err: &mut dyn Write) -> Session {
         &request,
         &Install::beside(&installed.join("hbs.exe")),
         limits,
-        "0.0.0",
+        TOOL_VERSION,
         &mut stdout,
         err,
     );
     let arguments = simulator_arguments(&out, digest_dut_board_a(), digest_sim_board_a());
-    let (given, received) = journal(&installed, arguments.len());
+    let (given, as_is) = journal_as_is(&installed, arguments.len());
     assert_eq!(given, arguments);
+    let received = as_is
+        .iter()
+        .map(|line| mask_transcript_line(line).unwrap())
+        .collect();
     Session {
         result,
         folder: run_folder(&out),
         stdout,
         received,
+        as_is,
         sim_host: installed.join("hbs-sim.exe"),
     }
 }
@@ -875,4 +903,174 @@ fn an_open_that_gets_no_reply_is_open_failed_and_nothing_follows() {
     // The open stays outstanding and nothing more is written: no `shutdown` (the peer journals
     // what it reads while it holds).
     assert_eq!(received, requests(PASS)[..2]);
+}
+
+#[test]
+fn the_greeting_carries_the_version_run_was_given() {
+    if supervised("scenarios::peer::the_greeting_carries_the_version_run_was_given") {
+        return;
+    }
+    let mut stderr = Vec::new();
+    let ran = session(PASS, &HostLimits::PRODUCT, &mut stderr);
+    assert_eq!(ran.result, Ok(ExitCode::Clean));
+    // The `initialize` request as the peer received it, read with the codec: the member the
+    // comparison of the journal masks is the version given to `run`.
+    let greeting = Message::parse(ran.as_is[0].as_bytes()).unwrap();
+    let sent = Initialize::decode(greeting.field("params").unwrap())
+        .unwrap()
+        .value;
+    assert_eq!(sent.host.version, TOOL_VERSION);
+    assert_eq!(ran.received[0], requests(PASS)[0]);
+}
+
+/// `line` with the request id `rpc:<from>` replaced by `rpc:<to>`: the replay peer answers by
+/// position, and the host numbers its requests in the order it sends them.
+fn renumbered(line: &str, from: u32, to: u32) -> String {
+    let from = format!("\"rpc:{from}\"");
+    assert_eq!(line.matches(&from).count(), 1, "{from} once in {line}");
+    line.replace(&from, &format!("\"rpc:{to}\""))
+}
+
+/// The start of the line the host says for a message the simulator sends on its own: the
+/// moment the record of the runs below is locked.
+const OWN_MESSAGE: &str = "hbs: 시뮬레이터가 보낸 알아듣지 못한 메시지: ";
+
+/// The script of a run of `pass.hbt` whose record stops taking lines once `main` was opened, with
+/// `safe` as the reply line of the `device.safe` that follows; and the requests the host sends
+/// in it.
+///
+/// The peer answers the greeting and the open of `pass`, and sends a message of its own (the
+/// first request line of `pass`) before the open's reply. Events order the lock and the store's
+/// first line after it: the message comes before that reply on the pipe, so the host has it in
+/// hand when it takes the reply, and it says what it has in hand before it looks at a reply; so
+/// it says the message, and the error stream locks the record, before it takes the reply to
+/// `device.safe_plan` at the latest. The engine gives no record line before that reply, and
+/// the line of the stored safe plan after it cannot be written: the run stops with a store
+/// error after `main` was opened (`hbs_cli.md` 6.1). Then come `device.safe`, `device.close` and
+/// `shutdown`, as requests 4 to 6.
+fn aborted(safe: &str) -> (String, Vec<String>) {
+    let pass = script_lines(PASS);
+    let request = |id: u32, to: u32| renumbered(&pass[line_of(&pass, "> ", id)], id, to);
+    let reply = |id: u32, to: u32| renumbered(&pass[line_of(&pass, "< ", id)], id, to);
+    // The format line, the greeting and its reply, the open; the message; the open's reply,
+    // the safe plan and its reply.
+    let mut script: Vec<String> = pass[..4].to_vec();
+    script.push(format!("< {}\n", requests(PASS)[0]));
+    script.extend_from_slice(&pass[4..7]);
+    script.extend([
+        request(35, 4),
+        safe.to_owned(),
+        request(37, 5),
+        reply(37, 5),
+        request(38, 6),
+        reply(38, 6),
+    ]);
+    let sent = script
+        .iter()
+        .filter_map(|line| line.strip_prefix("> "))
+        .map(|line| line.trim_end().to_owned())
+        .collect();
+    (script.concat(), sent)
+}
+
+/// Runs the script of [`aborted`] with `safe`: the record is locked when the host says the
+/// peer's own message. The run stops with that store error, exit code 4: the record holds its
+/// header and nothing more, nothing is on stdout, and after the safe plan the host sent
+/// `device.safe`, `device.close` and `shutdown`, then nothing. Returns what the host said
+/// between the message and the store error: the lines of the safing.
+fn run_aborted(safe: &str) -> Vec<String> {
+    let (script, sent) = aborted(safe);
+    let mut err = LockOn {
+        trigger: OWN_MESSAGE,
+        out: out_folder(),
+        said: Vec::new(),
+        lock: None,
+    };
+    let ran = session(&script, &HostLimits::PRODUCT, &mut err);
+    let LockOn { said, lock, .. } = err;
+    assert!(lock.is_some(), "the record was not locked");
+    drop(lock);
+    let record = ran.folder.join("run.jsonl");
+    let Err(CliError::Store(StoreError::Write { path, detail })) = &ran.result else {
+        panic!("{:?}", ran.result);
+    };
+    assert_eq!(path, &record);
+    assert_eq!(
+        ran.result.as_ref().unwrap_err().exit_code(),
+        ExitCode::Unconfirmed
+    );
+    assert!(ran.stdout.is_empty());
+    assert!(events_after_header(&ran.folder).is_empty());
+    // `device.safe` on the lane its method's class names (urgent): the bytes on the pipe are
+    // the same on either lane, so the journal shows the request and its place.
+    assert_eq!(ran.received, sent);
+    let said = host_lines(&lines_of(&said));
+    let [first, safing @ .., store, incomplete] = said.as_slice() else {
+        panic!("{said:?}");
+    };
+    assert_eq!(*first, format!("{OWN_MESSAGE}{}", requests(PASS)[0]));
+    assert_eq!(
+        *store,
+        format!("hbs: {}: 쓰지 못했다: {detail}", record.display())
+    );
+    assert_eq!(
+        *incomplete,
+        format!("hbs: 기록이 미완이다: {}", ran.folder.display())
+    );
+    safing.to_vec()
+}
+
+#[test]
+fn a_record_that_fails_after_a_role_was_opened_safes_it_and_ends_the_session() {
+    if supervised(
+        "scenarios::peer::a_record_that_fails_after_a_role_was_opened_safes_it_and_ends_the_session",
+    ) {
+        return;
+    }
+    // The reply of `pass`: channel 1 commanded. Nothing is said of the safing.
+    let pass = script_lines(PASS);
+    let safing = run_aborted(&renumbered(&pass[line_of(&pass, "< ", 35)], 35, 4));
+    assert!(safing.is_empty(), "{safing:?}");
+}
+
+#[test]
+fn a_safing_reply_that_is_not_understood_is_said_with_the_channel_it_leaves_unknown() {
+    if supervised(
+        "scenarios::peer::a_safing_reply_that_is_not_understood_is_said_with_the_channel_it_leaves_unknown",
+    ) {
+        return;
+    }
+    // The empty result of `device.close` as the reply of `device.safe`.
+    let pass = script_lines(PASS);
+    let safing = run_aborted(&renumbered(&pass[line_of(&pass, "< ", 37)], 37, 4));
+    assert_eq!(
+        safing,
+        [
+            "hbs: 역할 main의 안전화 요청에 알아듣지 못한 답: {}",
+            "hbs: 끝 상태 main 채널 1: 알 수 없음",
+        ]
+    );
+}
+
+#[test]
+fn a_safing_reply_that_did_not_command_the_channel_is_said_with_it() {
+    if supervised(
+        "scenarios::peer::a_safing_reply_that_did_not_command_the_channel_is_said_with_it",
+    ) {
+        return;
+    }
+    // The reply of `peer_faults` to `device.safe`: done, channel 1 not commanded.
+    let faults = script_lines(PEER_FAULTS);
+    let safe = renumbered(&faults[line_of(&faults, "< ", 16)], 16, 4);
+    let reply =
+        hbs_rpc::Message::parse(safe.trim_end().strip_prefix("< ").unwrap().as_bytes()).unwrap();
+    let raw = reply.field("result").unwrap().get().to_owned();
+    let safing = run_aborted(&safe);
+    assert_eq!(
+        safing,
+        [
+            format!("hbs: 역할 main의 안전화 요청에 지령했다고 하지 않은 답: {raw}"),
+            "hbs: 끝 상태 main 채널 1: 알 수 없음".to_owned(),
+        ]
+    );
 }

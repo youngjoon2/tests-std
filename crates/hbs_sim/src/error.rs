@@ -28,6 +28,11 @@ pub enum SimError {
     /// switches itself, or another rule, off and on again, or the states of the rules still
     /// change after the most rounds that one instant takes (a bound of the crate).
     Unsettled { at: Nanos },
+    /// [`World::advance`](crate::World::advance) would pass more activation times than one
+    /// advance passes (a bound of the crate). `at` is the first activation time beyond the
+    /// bound. Every activation time before it settled, so an advance to a time before `at` is
+    /// taken.
+    TooManyActivations { at: Nanos },
     /// A calculation of exact numbers has no result (a conversion to the unit of a field, the
     /// sum of what drives an input, a comparison).
     Value(QuantityError),

@@ -16,7 +16,7 @@ use hbs_bench::fixtures::{
 use hbs_catalog::fixtures::{TEXT_SUPPLY_V1, digest_supply_v1};
 use hbs_rpc::{
     Connection, DevicePolicy, Environment, Event, Intake, Lane, LaunchSpec, Message, MessageKind,
-    RawValue, Termination, connect_device,
+    RawValue, Termination, connect_device, wait_until,
 };
 use hbs_schema::Digest;
 use hbs_testkit::{Limits, Role, supervise};
@@ -365,11 +365,10 @@ impl Simulator {
 
     /// Sends one request, on the lane `hbs.exe` uses for its method, and waits for its reply.
     pub fn request(&mut self, method: &str, params: Option<&RawValue>) -> Message {
-        let lane = match Method::parse(method).map(|method| method.class()) {
-            Some(MessageClass::Urgent) => Lane::Urgent,
-            _ => Lane::Normal,
-        };
-        let pending = self.connection.request_in(lane, method, params).unwrap();
+        let pending = self
+            .connection
+            .request_in(lane(method), method, params)
+            .unwrap();
         block_on(pending).unwrap()
     }
 
@@ -377,6 +376,25 @@ impl Simulator {
     pub fn send<T: Body>(&mut self, method: Method, body: &T) -> Message {
         let params = body.encode().unwrap();
         self.request(method.as_str(), Some(&params))
+    }
+
+    /// Sends one request whose params are `body`, as [`Simulator::send`] does, and waits for
+    /// its reply at most `limit`, as `hbs.exe` waits (`hbs_rpc::wait_until`). `None` when the
+    /// limit passed first.
+    pub fn send_within<T: Body>(
+        &mut self,
+        method: Method,
+        body: &T,
+        limit: Duration,
+    ) -> Option<Message> {
+        let params = body.encode().unwrap();
+        let mut pending = self
+            .connection
+            .request_in(lane(method.as_str()), method.as_str(), Some(&params))
+            .unwrap();
+        wait_until(&mut pending, limit)
+            .ok()
+            .map(|reply| reply.unwrap())
     }
 
     /// Sends one notification and waits until it is written.
@@ -398,6 +416,15 @@ impl Simulator {
             code: exit.code,
             events,
         }
+    }
+}
+
+/// The lane `hbs.exe` sends a request of this method on: the urgent lane for an urgent method
+/// (`device.safe`), the normal lane for every other.
+fn lane(method: &str) -> Lane {
+    match Method::parse(method).map(|method| method.class()) {
+        Some(MessageClass::Urgent) => Lane::Urgent,
+        _ => Lane::Normal,
     }
 }
 
@@ -467,6 +494,10 @@ pub fn manifest() -> String {
 /// The deadline `hbs.exe` gives every call (`hbs_wire.md` 7). The simulator does not look at
 /// it.
 pub const DEADLINE_MS: u64 = 5000;
+
+/// The limit `hbs.exe` waits for one reply (`HostLimits::PRODUCT.sim_reply`, `hbs_cli.md` 5),
+/// written by hand: a simulator that answers later is taken for lost.
+pub const SIM_REPLY: Duration = Duration::from_secs(10);
 
 /// The `device.open` of role `instance` in a stage-1 simulation session (`hbs_wire.md` 7).
 pub fn opening(instance: &str) -> DeviceOpen {

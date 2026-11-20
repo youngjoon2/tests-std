@@ -1,5 +1,8 @@
 //! Observe initialization cleanup before the fixture's own cleanup can mask it.
-#![allow(clippy::unwrap_used)]
+#![allow(
+    clippy::unwrap_used,
+    reason = "test setup and assertions fail loudly on purpose"
+)]
 use super::*;
 use crate::{Environment, LaunchSpec, Termination};
 use futures::{StreamExt, executor::block_on};

@@ -10,6 +10,27 @@ use crate::reply::TwinReply;
 use crate::run::Live;
 use crate::setup::{Setup, build};
 
+/// The most activation times one [`World::advance`] passes (section 6.3). When one more comes
+/// before the time asked for, the advance is not taken: the answer is
+/// `TooManyActivations { at }` with that time, and the world is as it was.
+///
+/// Why a bound: how many activation times an advance passes is up to the model, not to the
+/// time asked for alone. A rule whose own draw makes its condition false waits again from the
+/// instant of its activation, so with a delay of 1 ns it comes once per nanosecond: an advance
+/// of 10 virtual seconds would settle ten billion instants, and the simulator host, which
+/// answers one request at a time, would not answer for hours (review finding arch-1 of the
+/// stage-1 review). Settling one instant is bounded already (`MAX_CHANGING_ROUNDS` in
+/// `run.rs`), so with this bound the work of one advance is bounded too.
+///
+/// Why 10 000: the models of stage 1 pass at most one activation time per advance (the board
+/// models have one rule, with a delay of 300 ms), and the worlds of the property tests at most
+/// a few dozen (at most three rules, delays of at least 100 ms, steps of at most 2 s). A rule
+/// that comes again every millisecond still passes 10 s of virtual time in one advance, and
+/// every wait of the engine is one advance. Ten thousand settles of a model of a few rules
+/// take a fraction of a second, far below the 10 s `hbs.exe` waits for one reply
+/// (`sim_reply`), so the host answers with this error and is not taken for lost.
+const MAX_ACTIVATIONS: u32 = 10_000;
+
 /// One role of a world and the type its twin is built from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SimRole<'a> {
@@ -56,15 +77,22 @@ impl World {
     }
 
     /// Moves the virtual time to `to`, applying in time order every rule activation and
-    /// removal up to and including `to`. Answers `to` (section 6.3). An error leaves the world
-    /// as it was, the time included.
+    /// removal up to and including `to`. Answers `to` (section 6.3). One advance passes at most
+    /// as many activation times as a bound of the crate; when one more comes before `to`, the
+    /// answer is `TooManyActivations` at that time. An error leaves the world as it was, the
+    /// time included.
     pub fn advance(&mut self, to: Nanos) -> Result<Nanos, SimError> {
         let now = self.live.now;
         if to < now {
             return Err(SimError::TimeBackwards { now, to });
         }
         let mut live = self.live.clone();
+        let mut passed = 0;
         while let Some(at) = self.setup.next_activation(&live, to) {
+            if passed == MAX_ACTIVATIONS {
+                return Err(SimError::TooManyActivations { at });
+            }
+            passed += 1;
             live.now = at;
             self.setup.settle(&mut live, at)?;
         }

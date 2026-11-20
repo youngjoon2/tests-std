@@ -300,7 +300,10 @@ fn finish_run(
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
+    #![allow(
+        clippy::unwrap_used,
+        reason = "test setup and assertions fail loudly on purpose"
+    )]
     use super::*;
     #[test]
     fn read_and_wait_failures_keep_only_observed_values() {

@@ -138,6 +138,11 @@ pub fn sim_error(error: &SimError) -> String {
             format!("{} ns is before the current time {} ns", to.0, now.0)
         }
         SimError::Unsettled { at } => format!("the rules do not settle at {} ns", at.0),
+        SimError::TooManyActivations { at } => format!(
+            "more rule activations come on the way than one advance passes; the first beyond \
+             the bound is at {} ns, and an advance to a time before it is taken",
+            at.0
+        ),
         SimError::Value(error) => {
             format!("an exact calculation has no result: {}", quantity(error))
         }

@@ -1,5 +1,9 @@
 #![cfg(windows)]
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "test setup and assertions fail loudly on purpose, also in helpers outside #[test] functions"
+)]
 
 #[path = "mcp_support/peer.rs"]
 mod peer;
