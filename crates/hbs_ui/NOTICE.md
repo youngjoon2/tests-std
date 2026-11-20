@@ -9,9 +9,13 @@ is `assets/themes/one/one.json` in
 The original MIT notice is preserved in `assets/LICENSE-ONE-MIT`:
 **Copyright (c) 2014 GitHub Inc.** No theme implementation is copied.
 
-`src/theme.rs` defines 105 fully supplied tokens and separately represents
+`src/theme.rs` defines 111 fully supplied tokens and separately represents
 tokens whose source value is null or absent. Its tests read the independent
 table in the repository's specification and compare each provided value.
+Six of the tokens (`syntax.keyword`, `variable`, `function`, `number`,
+`string`, `comment`; package S2-CGa2) are the `color` values of those keys
+under `syntax` in the same file and commit, under the same MIT notice; the
+tests also compare every value with `docs/spec/zed-reference.md` section 2.2.
 
 ## Lucide 0.577.0
 
@@ -80,6 +84,7 @@ above, under Apache-2.0 (full license `assets/LICENSE-GPUI-APACHE`):
 | `examples/gallery/main.rs` (moved from `examples/gallery.rs`) | `crates/gpui/examples/hello_world.rs`, `crates/gpui/examples/on_window_close_quit.rs` |
 | `examples/gallery/{editor,picker,table,tree,modal,tabs}.rs` | `crates/gpui/src/app/test_context.rs` |
 | `tests/support/mod.rs` | `crates/gpui/src/app/test_context.rs`, `crates/gpui/src/window.rs` |
+| `tests/support/tests.rs` (the harness's own tests and their recording probe part) | `crates/gpui/src/app/test_context.rs`, `crates/gpui/src/window.rs`, `crates/gpui/src/elements/div.rs` |
 | `src/editor/element.rs` (contract 46: the document editor's element, find bar, frame record and hover and drag listeners) | `crates/gpui/src/element.rs`, `crates/gpui/src/elements/div.rs`, `crates/gpui/src/elements/canvas.rs`, `crates/gpui/src/window.rs`, `crates/gpui/examples/input.rs` |
 | `src/editor/input.rs` (contract 46: the document editor's input handler on the kit's `InputBuffer`) | `crates/gpui/examples/input.rs`, `crates/gpui/src/input.rs`, `crates/gpui/src/window.rs` |
 | `src/editor/layout.rs` (contract 46: a row's display text, tab stops and control pictures) | `crates/gpui/src/text_system/line.rs`, `crates/gpui/src/text_system/line_layout.rs` |

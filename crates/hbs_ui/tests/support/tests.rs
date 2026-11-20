@@ -1,5 +1,10 @@
 //! Tests of the harness itself: each helper sends what it says, so a part test that fails
 //! points at the part. The probe below records the input events that reach it.
+//
+// The windowless test pattern follows https://github.com/zed-industries/zed,
+// e8bc16acee5ae1937600d571d441c4b5d7b0d288, crates/gpui/src/{app/test_context.rs,window.rs}
+// (Apache-2.0), as `mod.rs` does; the probe part's key, pointer and wheel listeners use the
+// element API of crates/gpui/src/elements/div.rs. See ../../NOTICE.md.
 
 use super::*;
 use gpui::{Focusable, MouseMoveEvent, div, point};

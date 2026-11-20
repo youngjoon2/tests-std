@@ -124,7 +124,7 @@ hbstudio의 규칙이 앞선다(ADR 0018의 결정 5, ux.md 0절). 규칙의 ID�
 
 ### 2.2 UI 토큰 값 (가, MIT)
 
-출처는 `Z:assets/themes/one/one.json`이다. 괄호 안은 줄 번호(Dark / Light)다. 검증 에이전트가 파일을 다시 읽어 표의 모든 칸을 대조했고 불일치는 0건이었다(6.2절). `ff`(불투명) 접미는 생략했다.
+출처는 `Z:assets/themes/one/one.json`이다. 괄호 안은 줄 번호(Dark / Light)다. 검증 에이전트가 파일을 다시 읽어 표의 모든 칸을 대조했고 불일치는 0건이었다(6.2절). `syntax.`로 시작하는 여섯 행은 그 검증 뒤에 더했다(표 아래의 "구문 색 여섯 행"). `ff`(불투명) 접미는 생략했다.
 
 | 토큰 | One Dark | One Light |
 |---|---|---|
@@ -176,7 +176,18 @@ hbstudio의 규칙이 앞선다(ADR 0018의 결정 5, ux.md 0절). 규칙의 ID�
 | version_control.word_added / word_deleted | #2EA04859 / #78081BCC (102-103) | #2EA04859 / #F85149CC (521-522) |
 | version_control.conflict_marker.ours / theirs | #a1c1811a / #74ade81a (105-106) | 없음 |
 | players[0] cursor / background / selection | #74ade8 / #74ade8 / #74ade83d (151-153) | #5c78e2 / #5c78e2 / #5c78e23d (568-570) |
+| syntax.keyword | #b477cf (253) | #a449ab (670) |
+| syntax.variable | #acb2be (393) | #242529 (810) |
+| syntax.function | #73ade9 (243) | #5b79e3 (660) |
+| syntax.number | #bf956a (278) | #ad6e25 (695) |
+| syntax.string | #a1c181 (348) | #649f57 (765) |
+| syntax.comment | #5d636f (203) | #a2a3a7 (620) |
 | editor.indent_guide(_active), pane_group.border, debugger.accent, editor.debugger_active_line.background | 없음 | 없음 |
+
+**구문 색 여섯 행.** ux.md 9절의 "구문 색"이 고른 `syntax`의 여섯 키(`keyword`, `variable`, `function`, `number`, `string`, `comment`)다. 테마마다 `style.syntax` 아래에서 키마다 `color`, `font_style`, `font_weight`를 가진 객체이고, 표의 값은 `color`다. 괄호 안은 `color`가 있는 줄의 번호이고 키의 이름은 그 바로 앞 줄에 있다(Dark의 `syntax`는 `:191`, Light의 것은 `:608`에서 시작한다). 여섯 키 모두 두 테마에서 `font_style`과 `font_weight`가 `null`이다.
+
+- `syntax.variable`은 두 테마에서 `editor.foreground`와 값이 같다(Dark #acb2be, Light #242529).
+- 꾸러미 S2-CGa2가 위 커밋의 cargo git 체크아웃에서 이 파일을 읽어 더했다(그 파일의 git blob이 커밋의 것과 같은 `698b8febceaf53daa45fb98eda61b1c35a8d59c6`인 것을 확인했다). 6.2절의 검증 대상이 아니다. 더한 뒤에 여섯 행의 값과 줄 번호를 그 파일과 기계로 다시 대조했고 불일치는 0건이었다.
 
 ### 2.3 ux.md 9절과의 관계
 

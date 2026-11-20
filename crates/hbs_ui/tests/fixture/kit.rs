@@ -10,15 +10,15 @@ use hbs_ui::{
         Evidence,
         picker::{MatchCase, expected_picker_keymap, match_cases, order_cases},
         rows::{
-            InvalidModalSpec, expected_kit_strings, modal_specs_invalid, tab_items,
-            table_columns_invalid, table_columns_valid, tree_rows_invalid, tree_rows_valid,
+            InvalidModalSpec, RowSource, expected_kit_strings, modal_specs_invalid, tab_items,
+            table_columns_invalid, table_columns_valid, tree_rows_valid, tree_sources_invalid,
         },
     },
     modal::{MODAL_CHOICES_MAX, ModalError},
     picker::{MatchRank, PICKER_KEYMAP, PICKER_SEARCHING},
     table::{ColumnWidth, TableColumn, TableError},
     tabs::{TAB_CLOSE_TOOLTIP, TAB_DIRTY_TOOLTIP},
-    tree::{TreeError, TreeRow},
+    tree::{TreeError, TreeRow, TreeSource},
 };
 use std::collections::HashSet;
 
@@ -246,21 +246,42 @@ fn every_order_case_names_each_of_its_labels_at_most_once() {
 
 // --- tree rows -------------------------------------------------------------------------
 
-/// The rules of `Tree::set_rows` (S1-CG plan 3.3), every fault of every row.
-fn tree_faults(rows: &[TreeRow]) -> Vec<TreeError> {
+/// The rules of `hbs_ui.md` 46.18 by their definitions, over the answers of a source: every
+/// fault of every row as (row, fault). It reads every row and scans (the tree may not), and
+/// takes the parent as the nearest earlier row one level less deep.
+fn tree_faults(source: &RowSource) -> Vec<(usize, TreeError)> {
+    let rows: Vec<Option<TreeRow>> = (0..source.len()).map(|index| source.row(index)).collect();
     let mut faults = Vec::new();
     for (index, row) in rows.iter().enumerate() {
-        let deepest = index
-            .checked_sub(1)
-            .map_or(0, |before| rows[before].depth + 1);
-        if row.depth > deepest {
-            faults.push(TreeError::DepthJump { index });
+        let Some(row) = row else {
+            faults.push((index, TreeError::MissingRow { index }));
+            continue;
+        };
+        let before = index.checked_sub(1).map(|before| rows[before].as_ref());
+        if let Some(None) = before {
+            faults.push((index, TreeError::MissingRow { index: index - 1 }));
+            continue;
         }
-        if rows[..index].iter().any(|before| before.id == row.id) {
-            faults.push(TreeError::DuplicateId { index });
+        let deepest = before
+            .flatten()
+            .map_or(0, |before| u32::from(before.depth) + 1);
+        if u32::from(row.depth) > deepest {
+            faults.push((index, TreeError::DepthJump { index }));
+        }
+        let nearest = (0..index).rev().find(|&earlier| {
+            rows[earlier]
+                .as_ref()
+                .is_some_and(|earlier| u32::from(earlier.depth) + 1 == u32::from(row.depth))
+        });
+        let parent = if row.depth == 0 { None } else { nearest };
+        if source.parent(index) != parent {
+            faults.push((index, TreeError::WrongParent { index }));
+        }
+        if source.position(&row.id) != Some(index) {
+            faults.push((index, TreeError::DuplicateId { index }));
         }
         if row.label.trim().is_empty() {
-            faults.push(TreeError::EmptyLabel { index });
+            faults.push((index, TreeError::EmptyLabel { index }));
         }
     }
     faults
@@ -269,7 +290,10 @@ fn tree_faults(rows: &[TreeRow]) -> Vec<TreeError> {
 #[test]
 fn the_valid_tree_rows_break_no_rule_and_show_every_kind_of_row() {
     let rows = tree_rows_valid();
-    assert_eq!(tree_faults(&rows), Vec::<TreeError>::new());
+    assert_eq!(
+        tree_faults(&RowSource::new(rows.clone())),
+        Vec::<(usize, TreeError)>::new()
+    );
     assert!(rows.iter().any(|row| row.expanded == Some(true)));
     assert!(rows.iter().any(|row| row.expanded == Some(false)));
     assert!(rows.iter().any(|row| row.expanded.is_none()));
@@ -282,10 +306,69 @@ fn the_valid_tree_rows_break_no_rule_and_show_every_kind_of_row() {
 }
 
 #[test]
-fn each_invalid_tree_set_breaks_exactly_the_rule_its_error_names() {
-    for case in tree_rows_invalid() {
-        assert_eq!(tree_faults(&case.rows), [case.error], "{}", case.name);
+fn each_invalid_tree_source_breaks_exactly_the_rule_its_error_names_at_its_row() {
+    let cases = tree_sources_invalid();
+    for case in &cases {
+        assert_eq!(
+            tree_faults(&case.source),
+            [(case.row, case.error)],
+            "{}",
+            case.name
+        );
     }
+    // Every fault of the tree has a case.
+    for fault in [
+        "DepthJump",
+        "DuplicateId",
+        "EmptyLabel",
+        "MissingRow",
+        "WrongParent",
+    ] {
+        assert!(
+            cases
+                .iter()
+                .any(|case| format!("{:?}", case.error).starts_with(fault)),
+            "{fault}"
+        );
+    }
+}
+
+#[test]
+fn the_row_source_answers_from_its_rows_and_counts_what_it_is_asked() {
+    let source = RowSource::new(tree_rows_valid());
+    assert_eq!(source.len(), tree_rows_valid().len());
+    assert_eq!(source.rows(), tree_rows_valid());
+    assert_eq!(source.row(4), Some(tree_rows_valid()[4].clone()));
+    assert_eq!(source.row(8), None);
+    assert_eq!(source.position("bench/power/voltage"), Some(4));
+    assert_eq!(source.position("nothing"), None);
+    assert_eq!(source.parent(4), Some(3));
+    assert_eq!(source.parent(6), None);
+    assert_eq!(source.asked_rows(), [4, 8]);
+    assert_eq!(
+        (
+            source.rows_asked(),
+            source.positions_asked(),
+            source.parents_asked()
+        ),
+        (2, 2, 2)
+    );
+    source.forget_asked();
+    assert_eq!(
+        (
+            source.rows_asked(),
+            source.positions_asked(),
+            source.parents_asked()
+        ),
+        (0, 0, 0)
+    );
+    assert!(source.asked_rows().is_empty());
+    let source = RowSource::new(tree_rows_valid())
+        .with_len(10)
+        .with_parent(4, Some(0));
+    assert_eq!(source.len(), 10);
+    assert_eq!(source.row(9), None);
+    assert_eq!(source.parent(4), Some(0));
 }
 
 // --- table columns ---------------------------------------------------------------------

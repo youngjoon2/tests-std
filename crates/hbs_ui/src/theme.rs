@@ -1,6 +1,7 @@
-// One values only: docs/spec/ux.md section 9, sourced from
-// https://github.com/zed-industries/zed at
-// e8bc16acee5ae1937600d571d441c4b5d7b0d288, assets/themes/one/one.json.
+// One values only: docs/spec/ux.md section 9 (a copy of docs/spec/zed-reference.md 2.2),
+// sourced from https://github.com/zed-industries/zed at
+// e8bc16acee5ae1937600d571d441c4b5d7b0d288, assets/themes/one/one.json: the UI tokens and,
+// since package S2-CGa2, six `syntax` colours.
 // MIT: Copyright (c) 2014 GitHub Inc. Full notice: assets/LICENSE-ONE-MIT.
 // The T009 experiment (task/T009-shell-theme-spike, e4b07fa) established the
 // two-theme approach. This complete typed table is newly authored for T054.
@@ -161,6 +162,14 @@ tokens! {
     PlayerCursor, "players[0].cursor", 0x74ade8ff, 0x5c78e2ff;
     PlayerBackground, "players[0].background", 0x74ade8ff, 0x5c78e2ff;
     PlayerSelection, "players[0].selection", 0x74ade83d, 0x5c78e23d;
+    // The six syntax colours of the document editor (ux.md 9, "구문 색"): the `color` of
+    // `syntax.<key>` (contract 28, kit share; package S2-CGa2).
+    SyntaxKeyword, "syntax.keyword", 0xb477cfff, 0xa449abff;
+    SyntaxVariable, "syntax.variable", 0xacb2beff, 0x242529ff;
+    SyntaxFunction, "syntax.function", 0x73ade9ff, 0x5b79e3ff;
+    SyntaxNumber, "syntax.number", 0xbf956aff, 0xad6e25ff;
+    SyntaxString, "syntax.string", 0xa1c181ff, 0x649f57ff;
+    SyntaxComment, "syntax.comment", 0x5d636fff, 0xa2a3a7ff;
 }
 
 /// Tokens whose source table contains null or no value in at least one theme.
@@ -234,17 +243,35 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
-    // Decode the specification's independent table, not the implementation.
-    // Expanded names below describe only the table's abbreviated headings.
-    fn expected_from_spec() -> BTreeMap<String, [u32; 2]> {
-        let spec = include_str!("../../../docs/spec/ux.md");
-        let table = spec
+    /// The token value table of `ux.md` 9.
+    fn ux_table() -> &'static str {
+        include_str!("../../../docs/spec/ux.md")
             .split("**One Dark / One Light 토큰 값**")
             .nth(1)
             .unwrap()
             .split("**토큰 대응**")
             .next()
-            .unwrap();
+            .unwrap()
+    }
+
+    /// The token value table of the reference, 2.2, which the `ux.md` table copies.
+    fn reference_table() -> &'static str {
+        include_str!("../../../docs/spec/zed-reference.md")
+            .split("### 2.2 UI 토큰 값")
+            .nth(1)
+            .unwrap()
+            .split("### 2.3")
+            .next()
+            .unwrap()
+    }
+
+    fn expected_from_spec() -> BTreeMap<String, [u32; 2]> {
+        decode(ux_table())
+    }
+
+    // Decode one of the specification's independent tables, not the implementation.
+    // Expanded names below describe only the table's abbreviated headings.
+    fn decode(table: &str) -> BTreeMap<String, [u32; 2]> {
         let mut result = BTreeMap::new();
         for row in table.lines().filter(|line| line.starts_with("| ")) {
             let cells: Vec<_> = row.split('|').map(str::trim).collect();
@@ -355,6 +382,48 @@ mod tests {
             );
         }
         assert!(expected.is_empty());
+    }
+
+    // The reference's table is the source the `ux.md` table copies: every colour equals it
+    // too, the six syntax colours included.
+    #[test]
+    fn every_color_matches_the_reference_table_too_and_it_holds_the_six_syntax_colors() {
+        let mut expected = decode(reference_table());
+        assert_eq!(expected.len(), Token::ALL.len());
+        for &token in Token::ALL {
+            let [dark, light] = expected
+                .remove(token.name())
+                .unwrap_or_else(|| panic!("{}", token.name()));
+            assert_eq!(
+                Theme::Dark.color(token),
+                Hsla::from(rgba(dark)),
+                "{}",
+                token.name()
+            );
+            assert_eq!(
+                Theme::Light.color(token),
+                Hsla::from(rgba(light)),
+                "{}",
+                token.name()
+            );
+        }
+        assert!(expected.is_empty());
+        let syntax: Vec<&str> = Token::ALL
+            .iter()
+            .map(|token| token.name())
+            .filter(|name| name.starts_with("syntax."))
+            .collect();
+        assert_eq!(
+            syntax,
+            [
+                "syntax.keyword",
+                "syntax.variable",
+                "syntax.function",
+                "syntax.number",
+                "syntax.string",
+                "syntax.comment"
+            ]
+        );
     }
 
     #[test]

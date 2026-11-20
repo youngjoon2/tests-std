@@ -241,6 +241,8 @@ fn a_tree_error_names_its_row() {
         TreeError::DuplicateId { index: 5 },
         TreeError::DepthJump { index: 5 },
         TreeError::EmptyLabel { index: 5 },
+        TreeError::MissingRow { index: 5 },
+        TreeError::WrongParent { index: 5 },
     ]
     .iter()
     .map(ToString::to_string)
