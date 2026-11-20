@@ -1,0 +1,8 @@
+# S2-G4 stage-2 G wave 2: hbs_shell finder, window close, prompt
+base 33374b667219442c8889cf64a64a67c1bdd9c6d9
+path crates/hbs_shell/src/*.rs
+path crates/hbs_shell/tests/finder/**
+path crates/hbs_shell/tests/window/**
+path crates/hbs_shell/tests/prompt/**
+path docs/interfaces/hbs_shell.md
+crate hbstudio
