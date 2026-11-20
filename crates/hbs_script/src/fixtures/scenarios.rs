@@ -92,7 +92,7 @@ pub fn digest_suite() -> Digest {
 pub fn digest_stream_faults() -> Digest {
     digest(
         "digest_stream_faults",
-        "sha256:3a52b1fd6b566c4946ebaf78ae39bb71510b0449432113582e46b0bc2572bf44",
+        "sha256:10485cf70c0d13a39e11c5fd8a771d546105a72a385d3923db825f9e57e2e58c",
     )
 }
 
@@ -453,7 +453,7 @@ pub fn script_stream_faults() -> Script {
                 ),
                 b.step(
                     35,
-                    Some("Window end without a watermark"),
+                    Some("Matching item of a weak origin"),
                     vec![send_line(
                         &b,
                         36,

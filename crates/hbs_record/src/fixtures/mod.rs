@@ -17,6 +17,11 @@
 //!   [`line_result`], [`test_result`], [`end_state_result`], [`run_result`]): the value with
 //!   every member a later contract adds "nothing declared" (S2-C plan W-3).
 //!
+//! - Stage 2 (S2-C3 row j1, `docs/interfaces/hbs_record.md` 16.5): the record of
+//!   `demo_fan_limit` (`fixtures/s2/demo/runs/`) with [`events_demo_fan_limit`],
+//!   [`result_demo_fan_limit`], [`exit_demo_fan_limit`] and the run input digest it cites, and
+//!   the variants of record part B (`fixtures/s2/runs/variants.lines`, [`line_variants_b`]).
+//!
 //! Nothing here calls [`fold`](crate::fold) or [`exit_code`](crate::exit_code), and nothing
 //! reads the embedded records: the typed and the byte forms were each written by hand, and
 //! the codec's tests compare them. A helper that is given something it cannot build stops
@@ -27,6 +32,7 @@ mod builders;
 mod files;
 mod results;
 mod scenarios;
+mod stage2;
 mod variants;
 
 pub use builders::{
@@ -55,5 +61,9 @@ pub use scenarios::{
     events_fail_current, events_fail_teardown, events_foreign_setpoint, events_limit_static,
     events_no_verdict, events_nothing, events_pass, events_peer_faults, events_sim_lost,
     events_truncated,
+};
+pub use stage2::{
+    TEXT_RUN_DEMO_FAN_LIMIT, TEXT_VARIANTS_B, events_demo_fan_limit, exit_demo_fan_limit,
+    line_variants_b, result_demo_fan_limit, run_input_digest_demo_fan_limit,
 };
 pub use variants::line_variants;

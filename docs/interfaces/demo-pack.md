@@ -102,16 +102,16 @@ group spin_up
 | `Spin up` | `call demo.spin_up fan=cooler speed=1200rpm`과 그 아래 `within 1 s`: `expect cooler.speed in 1100 rpm .. 1300 rpm for 200 ms`, `never cooler.alarm`. 정리 `cooler.stop` | 그룹이 `set_speed`와 `start`로 펼쳐진다. 창은 그룹이 끝난 순간부터다. 속도는 `start`부터 1200 rpm이고 창 안에서 바뀌지 않으므로 `for 200 ms`는 통과(부록 C L2). 1200 rpm은 2800 rpm 아래라 경보가 없으므로 `never`는 창 끝에서 통과(관측이 완전할 때). 정리가 보유 `running`을 놓는다 |
 | `Alarm above 2800 rpm` | `call demo.spin_up fan=cooler speed=2900rpm`과 그 아래 `within 1 s`: `expect cooler.alarm.code == 7`. 정리 `cooler.stop` | `start`의 순간 모델의 조건이 성립하고 200 ms 뒤에 경보가 난다. 창 안이므로 통과. 2900 rpm은 한계 3000 rpm 아래다 |
 
-정적 검사(계약 25)에서 이 파일에 기대하는 진단은 없다. 이 글이 견준 경고는 둘이다.
+정적 검사(계약 25)에서 이 파일에 기대하는 진단은 경고 하나다: 16행 `never cooler.alarm`의 `stimulus-unconfirmed`(범위는 키워드 `never`, 357..362). `call` 줄이 펼친 `fan.set_speed`에는 확인 읽기가 없어 창이 붙은 자극이 확인되지 않으므로, 그 창의 `never`가 이 경고를 받는다(`hbs_plan.md` 3.6절, 4.13절). 이 판단은 계약 25의 행 h1이 정했고 주도 세션이 기대 진단으로 받았다(꾸러미 S2-C 결정 29절의 3). 이 절의 앞 판("기대하는 진단은 없다", 꾸러미 S2-C2 검토 F30)을 이것이 대신한다. 기록에서는 그 `never`의 판정 줄이 주석 `stimulus_unconfirmed`을 지닌다(`hbs_record.md` 4.2절, 16.5절). 그 밖에 이 글이 견준 경고 둘은 서지 않는다.
 
 - `needs-hold`(설계 6.9절, 부록 A 1.2절의 "`expect C` in a window"): 창 안에서 레벨을 범위나 차례로 보는 `expect`에 `for`가 없을 때다. 이 파일의 그런 줄은 `expect cooler.speed in …` 하나이고 `for 200 ms`가 있다. `expect cooler.alarm.code == 7`은 사건이고 `==`다.
 - `window-from-send`(설계 6.5절: `always`와 `never`를 지연 없이 동작 줄에 붙이면 보낸 순간부터 판정한다): `never cooler.alarm`의 창은 `call` 줄에 붙었고, 그 창은 call이 끝난 순간부터 열린다(설계 6.5절의 표). 보낸 순간부터 판정하는 창이 아니다.
 
-`hbs_script/tests/s2_scenarios`가 첫째를 스크립트에서 잡는다(`demo.fan`의 레벨 `speed`, `state`를 3.3절대로 이름으로 든다). 계약 25의 다른 검사까지 든 답은 그 계약의 계획 fixture(행 h1의 `plan_demo_fan()`)다. 그것이 진단을 내면 이 절과 어긋나는 것이므로 그 행이 보고한다.
+`hbs_script/tests/s2_scenarios`가 첫째를 스크립트에서 잡는다(`demo.fan`의 레벨 `speed`, `state`를 3.3절대로 이름으로 든다). 계약 25의 다른 검사까지 든 답은 그 계약의 계획 fixture(행 h1의 `plan_demo_fan()`, `fixtures/s2/plans/demo_fan.plan`의 `diagnostic` 줄)다.
 
-실행의 끝 안전화는 선언한 `safe_order`(`cooler`, `main`)를 따른다. 기록 머리의 팩 목록에 `demo`(`not_enabled`)와 `std`(`product_unverified`), 사용자 자리의 `not_read` 항목이 들고, 단위 선언 `rpm`이 든다(`hbs_record.md` 4.2절). 기대하는 종료 코드는 0이다. 기록과 대화록은 행 j1, j2가 손으로 쓴다(`runs/demo_fan.run.jsonl`, `transcripts/demo_fan.transcript`).
+실행의 끝 안전화는 선언한 `safe_order`(`cooler`, `main`)를 따른다. 기록 머리의 팩 목록에 `demo`(`not_enabled`)와 `std`(`product_unverified`), 사용자 자리의 `not_read` 항목이 들고, 단위 선언 `rpm`이 든다(`hbs_record.md` 4.2절). 기대하는 종료 코드는 0이다. 기록과 대화록은 행 j1, j2가 손으로 쓴다(`runs/demo_fan.run.jsonl`, `transcripts/demo_fan.transcript`). 행 j1은 이 기록을 아직 쓰지 않았다: `cooler`(`demo.fan`)는 채널이 없는 타입이고, 그런 역할의 안전 계획과 끝 상태의 채널이 정해지지 않았다(`hbs_record.md` 16.5절).
 
-**`tests/fan_limit.hbt`(시나리오 `demo_fan_limit`, `hbs.exe`, 자식을 띄우지 않는다).** 테스트 하나의 동작 `cooler.set_speed speed=3500rpm` 하나. 3500 rpm은 묶인 한계 3000 rpm을 넘으므로 무엇도 돌기 전에(정적 검사, 계약 25) 거부되고, 그 거부는 `limit.fan_speed.max`를 출처로 든다. 기록은 행 j1이 쓴다(`runs/demo_fan_limit.run.jsonl`).
+**`tests/fan_limit.hbt`(시나리오 `demo_fan_limit`, `hbs.exe`, 자식을 띄우지 않는다).** 테스트 하나의 동작 `cooler.set_speed speed=3500rpm` 하나. 3500 rpm은 묶인 한계 3000 rpm을 넘으므로 무엇도 돌기 전에(정적 검사, 계약 25) 거부되고, 그 거부는 `limit.fan_speed.max`를 출처로 든다. 기록은 행 j1이 썼다(`runs/demo_fan_limit.run.jsonl`, `hbs_record.md` 16.5절): 머리, `refused`, 꼬리의 세 줄이고 종료 코드는 2다. 머리에 팩 목록(`demo` `not_enabled`, `std` `product_unverified`, 사용자 자리 `not_read`)과 단위 선언 `rpm`이 들고, 거부의 `exceeded`는 한계 항목 `limit.fan_speed.max`, 한계 종류 `speed`, 3000 rpm, 3500 rpm, `arg:speed`다. 기대하는 진단은 이 오류 하나다(`fixtures/s2/plans/demo_fan_limit.plan`).
 
 ## 4. 다이제스트 파일 `fixtures/s2/digests/demo.txt`
 

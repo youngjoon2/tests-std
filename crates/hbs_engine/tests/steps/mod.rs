@@ -9,10 +9,12 @@
 //! line, would make that comparison fail for a reason that is not in the engine.
 
 use hbs_catalog::fixtures::registry_std;
+use hbs_plan::fixtures::plan_demo_fan_limit;
 use hbs_plan::{
     Invoke, Observation, ObserveMode, ObservedReading, ObservedSource, Observer, Plan,
     PlanNodeKind, PlanRole, PlanTest, PlanValue, WindowEntry,
 };
+use hbs_record::fixtures::events_demo_fan_limit;
 use hbs_record::{Event, EventBody, LineLimitNote, LineValue, Mode, ReadCause};
 use hbs_schema::{DiagnosticData, Name, Nanos, Severity, StepRef, Value};
 
@@ -308,5 +310,72 @@ fn every_step_of_the_events_names_a_place_of_the_plan_that_fits_the_line() {
             expected_none,
             "{id}: lines with a step: {stepped}"
         );
+    }
+}
+
+/// S2-C3 row j1 (plan 5, the early check of the two hand forms): the stage-2 record of
+/// `demo_fan_limit` against `plan_demo_fan_limit()`. The header binds the roles of the plan,
+/// the refusal is the plan's one error with its file, range, kind, severity, layer and limit
+/// note, and no line has a step (no test is entered). A refusal at another range or with
+/// another limit, bound or value, a header role the plan does not bind, or a stepped line fails
+/// here. The other stage-2 records are not written yet (`hbs_record.md` 16.5).
+#[test]
+fn the_stage_two_records_bind_the_roles_and_refusals_of_their_plans() {
+    let cases = [(
+        "demo_fan_limit",
+        events_demo_fan_limit(),
+        plan_demo_fan_limit(),
+    )];
+    for (id, events, plan) in cases {
+        let mut refusals = 0;
+        for event in &events {
+            match &event.body {
+                EventBody::Header(header) => {
+                    let roles: Vec<_> = header
+                        .roles
+                        .iter()
+                        .map(|role| (&role.role, &role.type_id))
+                        .collect();
+                    let bound: Vec<_> = plan
+                        .roles()
+                        .iter()
+                        .map(|role| (&role.role, &role.type_id))
+                        .collect();
+                    assert_eq!(roles, bound, "{id}: roles of the header");
+                }
+                EventBody::Refused(refused) => {
+                    refusals += 1;
+                    let refusing: Vec<_> = plan
+                        .diagnostics()
+                        .iter()
+                        .filter(|diagnostic| {
+                            matches!(diagnostic.severity, Severity::Error | Severity::Unresolved)
+                        })
+                        .collect();
+                    assert_eq!(refused.diagnostics.len(), refusing.len(), "{id}: refused");
+                    let file = plan.tests().first().map(|test| &test.step.input);
+                    for (line, diagnostic) in refused.diagnostics.iter().zip(refusing) {
+                        assert_eq!(Some(&line.input), file, "{id}: file of a refusal");
+                        assert_eq!(line.kind, diagnostic.kind.0, "{id}: kind of a refusal");
+                        assert_eq!(line.range, diagnostic.range, "{id}: range of a refusal");
+                        assert_eq!(line.severity, diagnostic.severity, "{id}: severity");
+                        assert_eq!(line.layer, diagnostic.layer, "{id}: layer");
+                        let note = match &diagnostic.data {
+                            DiagnosticData::Limit(note) => Some(LineLimitNote::from(note.clone())),
+                            _ => None,
+                        };
+                        assert_eq!(line.exceeded, note, "{id}: limit of a refusal");
+                    }
+                }
+                EventBody::Enter(_)
+                | EventBody::Leave(_)
+                | EventBody::Action(_)
+                | EventBody::Read(_)
+                | EventBody::Wait(_)
+                | EventBody::Verdict(_) => panic!("{id}: line {} is a line of a test", event.n),
+                _ => {}
+            }
+        }
+        assert_eq!(refusals, 1, "{id}: refusal lines");
     }
 }

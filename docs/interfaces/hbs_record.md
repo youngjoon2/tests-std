@@ -619,13 +619,14 @@ S1-9와 이웃 계약(18, 21)이 이 문서만 읽고 구현하므로 계약 단
 | 파일 | 시나리오 | 바이트 | 줄 | sha256 |
 |---|---|---|---|---|
 | `suite.hbt` | `suite` | 1487 | 53 | `c5df6e40b9c880d5b10bc9723c612221bae45086bdbd5caf806008a3f2b1f5c2` |
-| `stream_faults.hbt` | `stream_faults` | 1086 | 44 | `3a52b1fd6b566c4946ebaf78ae39bb71510b0449432113582e46b0bc2572bf44` |
+| `stream_faults.hbt` | `stream_faults` | 1086 | 44 | `10485cf70c0d13a39e11c5fd8a771d546105a72a385d3923db825f9e57e2e58c` |
 | `pair_a.hbt` | `pair`(첫 파일) | 250 | 13 | `9367dc8abe6ea0f6f021ce346a5cb85bf368bbb4811553ffe17a64ba92d6c334` |
 | `pair_b.hbt` | `pair`(둘째 파일) | 448 | 18 | `c44ac829d242aaa060c48a655cfb0272a7b53fff669ad19caef47164e30dae0b` |
 
 - 다이제스트 파일 `fixtures/s2/digests/scenarios.txt`: 첫 줄 `hbs-digests 1`, 그다음 위 표의 차례로 네 줄 `sha256:<16진수>  <저장소에서의 경로>`(`tests.txt`의 꼴).
 - fixture(`hbs_script::fixtures`): `TEXT_SUITE`, `TEXT_STREAM_FAULTS`, `TEXT_PAIR_A`, `TEXT_PAIR_B`, `TEXT_DIGESTS_SCENARIOS`, 그리고 파일마다 `document_<id>()`, `script_<id>()`(문법 전체를 읽는 `parse`가 낼 스크립트, 손으로 지었다), `digest_<id>()`.
-- 시험: `hbs_script/tests/s2_scenarios`(바이트, 다이제스트 파일, 스크립트가 모든 노드 줄을 범위와 함께 든다, 파일마다 시나리오가 요구하는 꼴을 든다), `hbs_files/tests/fixture_files`(SHA-256이 `scenarios.txt`와 fixture의 값이다). 행 g는 저장소 밖에서 병합된 main의 `parse`(S2-N4a)가 네 파일에서 이 스크립트를 진단 없이 내는 것과, main의 `hbs fmt --check`가 네 파일을 표준 표기로 보는 것을 확인했다(꾸러미 S2-C2 보고).
+- 시험: `hbs_script/tests/s2_scenarios`(바이트, 다이제스트 파일, 스크립트가 모든 노드 줄을 범위와 함께 든다, 파일마다 시나리오가 요구하는 꼴을 든다, 그리고 행 j1이 더한 `parse(&document_<id>()) == script_<id>()`: 이 네 파일과 데모의 세 파일, 행 g의 요청 2), `hbs_files/tests/fixture_files`(SHA-256이 `scenarios.txt`와 fixture의 값이다). 행 g는 저장소 밖에서 병합된 main의 `parse`(S2-N4a)가 네 파일에서 이 스크립트를 진단 없이 내는 것과, main의 `hbs fmt --check`가 네 파일을 표준 표기로 보는 것을 확인했다(꾸러미 S2-C2 보고).
+- 행 j1이 `stream_faults.hbt` 35행의 step 제목 하나를 바꿨다(16.3절). 같은 길이의 ASCII 글이라 바이트 수, 줄, 다른 모든 줄의 범위는 그대로이고 다이제스트만 바뀌었다. 같은 커밋에서 `scenarios.txt`, `hbs_script::fixtures`의 `digest_stream_faults()`와 `script_stream_faults()`의 제목, `hbs_plan::fixtures::plan_stream_faults()`의 제목, `fixtures/s2/plans/stream_faults.plan`의 `file` 줄과 제목, 위 표를 다시 냈다(계획 7.1절 행 j1).
 
 ### 16.2 `suite`: 실제 시뮬레이터, `ecu_a`
 
@@ -652,6 +653,8 @@ S1-9와 이웃 계약(18, 21)이 이 문서만 읽고 구현하므로 계약 단
 
 테스트의 판정은 통과, 실패, 건너뜀이고 기대하는 종료 코드는 1이다.
 
+정적 검사의 기대 진단은 경고 하나다: 17행 `ign.close`의 `left-held`(놓는 줄이 없는 보유 `contact`, `hbs_plan.md` 4.13절, 꾸러미 S2-C 결정 29절의 3). 그 보유를 위 표의 "(정리 없음)" 행대로 엔진이 테스트 끝에 놓는다(`action`의 `release`).
+
 ### 16.3 `stream_faults`: 재생 상대를 `hbs-sim.exe` 자리에, `ecu_a`
 
 테스트 하나, `on fail continue`, 부록 C 1절의 잘못 하나에 step 하나(동작 하나와 그 아래 창 하나). 어느 메시지가 어느 잘못을 내는지는 대화록(재생 상대의 각본, 행 j2)이 정한다. 아래는 각 step이 마련된 잘못이다.
@@ -663,11 +666,12 @@ S1-9와 이웃 계약(18, 21)이 이 문서만 읽고 구현하므로 계약 단
 | `Foreign clock and items not understood` | `bus.send id=0x100 data=hex"01"`, `within 1 s`: `expect bus.frame id=0x123` | 실행이 쓰지 않는 시계의 `through_ns`(B16), 모르는 멤버, 모르는 출처, 맞지 않는 값의 항목(`raw`) |
 | `Subscribe refused` | `main.set …`, `within 0 s .. 500 ms`: `never main.trip` | `device.subscribe`가 오류로 답한다: 그 관찰자는 곧 판정 불가, 동작은 그래도 보낸다(E2) |
 | `Mark refused` | `uart.send_line text="again"`, `within 1 s`: `expect uart.line contains "AGAIN"` | `device.mark`가 오류로 답한다(E2) |
-| `Window end without a watermark` | `uart.send_line text="quiet"`, `within 0 s .. 500 ms`: `never …`, `expect …` | 창 끝에 워터마크가 없다: 둘 다 판정 불가(E6, E7) |
+| `Matching item of a weak origin` | `uart.send_line text="quiet"`, `within 0 s .. 500 ms`: `never uart.line contains "PANIC"`, `expect uart.line contains "QUIET"` | 판정 구간 안에 `"QUIET"`에 맞는 항목이 오지만 그 출처가 지령(미확인)(`commanded_unconfirmed`)이다: `expect`는 판정 불가(약한 근거)(E8). `"PANIC"`은 오지 않고 창 끝까지의 관측이 완전하므로(`sim.advance`의 답이 워터마크, B16 (c)) `never`는 통과이고, 38행의 관찰자가 확인되지 않는 자극 뒤의 `never`이므로 판정 줄에 주석 `stimulus_unconfirmed`이 붙는다(E7, 38행의 경고 `stimulus-unconfirmed`) |
 | `Event without credit` | `ign.open`, `within 1 s`: `expect uart.line contains "BYE"` | credit 없는 `device.event`: 포트를 잃는다(`credit_exceeded`, B9). 마지막 step이다 |
 
 - `log` 알림은 어느 자리에서든 하나 이상(stderr 한 줄, 계획 4절 계약 29의 29f).
-- 시뮬레이션 실행에서는 `sim.advance`의 답이 모든 구독의 워터마크다(B16 (c)). 그래서 여섯째 step의 잘못을 대화록이 어떻게 내는지는 행 j2가 정하고, 낼 수 없으면 행 j1이 그 step을 고친다.
+- 정적 검사의 기대 진단은 경고 하나다: 38행 `never`의 `stimulus-unconfirmed`(`uart.send_line`에는 확인 읽기가 없다, `hbs_plan.md` 4.13절, 꾸러미 S2-C 결정 29절의 3).
+- **여섯째 step을 고친 이유**(행 j1, 꾸러미 S2-C 결정 23절의 넘김 "g 8"). 행 g는 이 step을 "창 끝에 워터마크가 없다"(`Window end without a watermark`)로 썼다. 그런데 시뮬레이션 실행에서는 그 잘못을 낼 수 없다. 재생 상대도 `hbs-sim.exe`의 자리에서 시뮬레이션 실행을 돌므로 B16 (c)가 선다: 구독을 실은 연결에서 답한 모든 `sim.advance`의 `delivered_through_ns`가 그 구독의 워터마크다. 엔진이 판정 구간의 끝 je에서 `never`와 `expect`를 정하려면 시각이 je에 닿아야 하고, 그 시각은 je를 답한 `sim.advance`로만 온다(V5: 답이 je보다 작으면 그 진행 동안 받은 스트림 메시지가 있어야 하고 그때 엔진은 다시 나아간다. 없으면 포트를 잃는다). 그래서 je에 닿은 창에는 언제나 je 이상의 워터마크가 있고, 관측의 빈틈은 순서 번호의 빈틈(둘째 step)이나 포트 잃음(일곱째 step)으로만 생긴다. 고친 step은 같은 줄들(36~39행)로 실제 시뮬레이터가 내지 않는 다른 잘못, 곧 약한 출처의 맞는 항목(E8)을 낸다. 실제 쌍둥이는 읽기가 선언한 출처(`uart.line`은 `measured`)로만 항목을 찍는다. 제목만 같은 길이의 글로 바꿔 줄과 범위가 그대로다(38행의 경고와 그 범위 912..917도 그대로).
 
 ### 16.4 `pair`: 실제 시뮬레이터, `ecu_a`, `--tag pair`, 파일 둘
 
@@ -677,9 +681,57 @@ S1-9와 이웃 계약(18, 21)이 이 문서만 읽고 구현하므로 계약 단
 |---|---|---|
 | `pair_a.hbt` | 파일 준비 `main.set …`, `main.on`, 테스트 `Supply on`(`tags pair`): `expect main.voltage in 11 V .. 13 V`, 파일 정리 `main.off` | 통과 |
 | `pair_b.hbt` | 파일 준비 `ign.close`, 테스트 `Ignition still open`(`tags pair`): `expect ign.state == open`, 파일 정리 `ign.open` | 닫혀 있으므로 실패 |
-| | 테스트 `Console open`(`tags manual`) | `--tag pair`가 고르지 않는다. 고르지 않은 테스트를 기록이 어떻게 적는지는 계약 50과 25(`Selection`)의 것이다 |
+| | 테스트 `Console open`(`tags manual`) | `--tag pair`가 고르지 않는다. 기록에 그 테스트의 줄이 없다(아래) |
 
 둘째 파일의 실패가 실행의 종료 코드를 1로 만든다: 종료 코드가 두 파일에 걸친다는 것이 기준에 보인다.
+
+**선택이 뺀 테스트가 기록에 보이는 것**(행 j1이 정했다, 꾸러미 S2-C 결정 23절의 넘김 "g 7"). 계약 50(`hbs_cli.md` 20.7절, 20.12절의 3)과 29d(`hbs_engine.md` 16.9절)가 이미 같은 답을 적었고 이 기록이 그것을 따른다.
+
+1. 선택이 뺀 테스트(`Console open`)는 기록에 줄이 하나도 없다: `enter`도 `leave`도 없다. 건너뛴 테스트(`duts`, `needs`, 흐름 `skipped`와 그 이유, 6.5절의 규칙 3)와 다르다: 건너뜀은 고른 테스트가 이 실행의 프로필에서 돌 수 없다는 것이고, 고르지 않은 테스트는 이 실행이 맡지 않은 것이다.
+2. 머리의 `selection`이 받은 선택을 쓴 그대로 싣는다: `{"tests":[],"tags":["pair"]}`(4.2절). 기록을 읽는 쪽은 줄이 없는 테스트가 선택 때문인지를 이 멤버와 계획으로 안다. 기록은 무엇을 뺐는지 적지 않는다(9절).
+3. `pair_b.hbt`에는 고른 테스트(`Ignition still open`)가 있고 건너뛰지 않으므로 그 파일 범위(준비 `ign.close`, 정리 `ign.open`)가 돈다(`hbs_engine.md` 16.9절의 S4는 고른 테스트가 모두 건너뛸 때만 파일 범위를 돌지 않는다). 고른 테스트가 하나도 없는 파일의 범위가 도는지는 이 시나리오에 없고 이 행이 정하지 않았다.
+4. 결과(`RunResult::tests`)와 종료 코드는 기록의 fold이므로 고르지 않은 테스트를 모른다.
+
+### 16.5 행 j1이 쓴 기준과 아직 쓰지 않은 기준 (꾸러미 S2-C3 행 j1)
+
+계획 7.1절의 행 j1(기록, 첨부, `events_<id>()`, `result_<id>()`, `exit_<id>()`, 기록의 `variants.lines`, 데모 실행, 단계 참조의 이른 견줌)이다. 이 행은 시나리오 기록 가운데 프로세스를 띄우지 않는 하나와 변형 줄을 썼고, 나머지는 아래 "아직 쓰지 않은 것"의 결정을 기다린다.
+
+**`fixtures/s2/demo/runs/demo_fan_limit.run.jsonl`**(계약 30의 시나리오, [`demo-pack.md`](demo-pack.md) 3.7절). 세 줄: 머리, `refused`, 꼬리. 종료 2. 계획(`hbs_plan::fixtures::plan_demo_fan_limit()`)에 오류가 하나 있어 무엇도 띄우지 않고 역할을 열지 않는다(1단계 `limit_static`과 같은 꼴).
+
+- 머리: `dut` `rig_a`, `sim_model`은 `rig_a.sim.toml`, `registry`는 데모 프로젝트의 레지스트리 내용 다이제스트(`demo.txt`의 `registry demo`), `inputs`는 테스트 파일, 프로필, 모델, 그리고 프로필의 역할 차례(`cooler`, `main`)로 타입 파일 둘(`demo.fan@1`의 `fan.type.toml`, std의 `supply.type.toml`. `hbs_cli.md` 20.8절의 A11), `roles`는 계획의 역할 `cooler` 하나, `packs`는 `demo`(`not_enabled`), `std`(`product_unverified`), 사용자 자리(`not_read`), `units`는 `demo`의 `rpm`(`demo.rotation`, 배율 1). 선택과 이미지는 없다.
+- `refused`: 계획의 오류 하나, `limit-exceeded`(5행 26열, 범위 176..183의 `3500rpm`, 층 `binding`). `exceeded`는 `limit.fan_speed.max`, 한계 종류 `speed`, `bound` 3000 rpm, `got` 3500 rpm, `from` `arg:speed`다. 두 양은 팩 단위이고 머리의 `units`로 지은 표로 읽으면 아는 양이다(4.5절).
+- 실행 입력 다이제스트(`hbs_files.md` 29.3절)의 해시한 글은 아래 네 줄이고 값은 `sha256:753f04a0d78eb61e0cdec165f9b48019c35df04b4614d195fcb7b5d04862636e`다(`sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 셌다). 행 j3이 `fixtures/s2/digests/runs.txt`에 이 글을 블록으로 싣는다.
+
+  ```
+  test sha256:05fc17af876d7d5e70676cadccee7f31a2951e28ac3af10aa74dff617a7cc0ca
+  dut sha256:405f9cfddf7cc428213d234641b4896e9878226cda75b8036705c206f2c597f1
+  sim sha256:1341610dd544030fe3d7f72270901a28fae821faea677426eaf8f2d15d578176
+  registry sha256:9a02470552add0c348cccb95414720a352337b9ffa19d93b7e5c2a87d25e7e05
+  ```
+
+- 1단계 fold가 이 기록을 이미 접는다: 머리의 2단계 멤버와 거부의 팩 단위 양은 결과를 바꾸지 않는다(6.4절). 그래서 `fold(&events_demo_fan_limit()) == Ok(result_demo_fan_limit())`가 지금 시험이다.
+
+**`fixtures/s2/runs/variants.lines`**(기록 부분 B의 변형 줄, 부록 C 3.3.6). 첫 줄 `hbs-lines 1 record`, 그다음 54줄. 4.2절의 넓힌 줄과 새 줄, 4.3절의 새 철자, 4.5절의 값 꼴마다 한 줄 이상이다: 머리 둘(사슬, `import`, `procedure`, `listed_dut`, 팩 항목과 읽지 않은 자리 셋, 팩 단위 둘, 선택 둘, 이미지 둘. 그리고 시험만 든 선택), 파일 범위, 제목 있는 `step`과 없는 `step`, `call`, `count`가 있는 회차와 없는 회차, 새 흐름 셋과 건너뜀의 이유 둘, 엔진이 낸 동작, `as`의 일곱 철자, 표에 없는 단위의 인자와 한계 항목, 새 읽기 원인 셋과 읽기 인자, 맞은 `wait until`, 새 모드 다섯과 `hold`, `through`, `notes`, 판정 불가인 `let` 판정, 구독 셋(`done`, `adapter_rejected`, `not_sent`), 표시 둘(`mark_seq` 0, 답 없음), 사건 줄 셋(이른 쪽 경계를 모르는 약한 출처의 항목, `raw` 항목과 다른 시계의 `through`, 워터마크만), `let` 셋(증거, `[null,ns]` 증거, 증거 없음), 자원 여섯(`start`, `stop`, `attach`, `not_started`, `failed`, 엔진의 `stop`).
+
+- 줄마다 홀로 선다: 기록이 아니고 `n`은 자리(0부터), 다이제스트는 16진 한 자리를 64번 되풀이한 가짜다. 줄은 제품 단위 표로 읽는다: 머리 줄의 `units`는 다른 줄의 표가 아니다. 그래서 `rpm`의 양은 `UnknownUnit`이다(4.5절).
+- `raw` 항목의 글은 `42`다: 멤버가 없는 JSON 글이라 Rust 글자에 전송 필드 이름이 서지 않는다(설계 11장 규칙 5).
+- 단위 기호 값(`as: "unit"`, 꾸러미 S2-C 결정 31절의 10)의 줄은 없다: 그 철자는 S2-N12가 이 문서의 4.5절, 14절 39행과 함께 더한다.
+
+**fixture와 시험.** `hbs_record::fixtures`: `TEXT_RUN_DEMO_FAN_LIMIT`, `TEXT_VARIANTS_B`, `events_demo_fan_limit()`, `result_demo_fan_limit()`, `exit_demo_fan_limit()`, `run_input_digest_demo_fan_limit()`, `line_variants_b()`(`src/fixtures/stage2.rs`). 시험: `tests/stage_two_records/`(줄의 바이트 성질, 줄마다 종류와 자리가 타입 있는 모양과 같다, 기록이 인용하는 다이제스트가 정확히 그 입력, 레지스트리, 팩의 것이다, 거부의 자리가 `fan_limit.hbt`의 `3500rpm`이다, fold와 종료 코드, 변형 줄이 위의 모든 꼴을 든다). `hbs_engine/tests/steps/`의 `the_stage_two_records_bind_the_roles_and_refusals_of_their_plans`가 이른 견줌이다(계획 5절): 머리의 역할이 계획의 역할이고, 거부가 계획의 오류 진단(파일, 범위, 종류, 심각도, 층, 한계 항목)이고, 단계 있는 줄이 없다. 남은 기록은 쓰일 때 그 시험의 사례 표에 든다. 바이트와 타입 있는 모양의 멤버마다의 견줌은 S2-N12의 것이다.
+
+**행 h1의 경고가 기록에 보이는 자리**(꾸러미 S2-C 결정 29절의 3). 경고는 기록 줄이 아니다(`refused`는 `error`와 `unresolved`만 싣는다). 그 판단은 이렇게 보인다: `suite` 17행 `left-held`는 테스트 끝에 엔진이 그 보유를 놓는 `action`의 `release`(`engine`)와 fold의 `engine_released`, `stream_faults` 38행과 `demo_fan` 16행 `stimulus-unconfirmed`는 그 `never` 판정 줄의 `notes`(`stimulus_unconfirmed`, E7)다.
+
+**기록을 쓸 때의 입력**(꾸러미 S2-C3 지시의 행 j1, S2-C2 행 e1의 요청 8). `s3_cycle`: 모델 `M7`의 프레임은 프레임 스트림의 구독이 생긴 뒤(둘째 반복부터) 장벽 앞에 놓인다. `M3`, `M4`는 시각 0에 `World::new` 안에서 쓴다. `s1_boot`: 배너는 `ign.close` 뒤 300 ms에 나고 250 mA의 전류도 그때부터다.
+
+**아직 쓰지 않은 것.** 이 행은 아래 기준을 쓰지 않았다. 지어내지 않았다(꾸러미 S2-C3 지시의 "추측 금지").
+
+| 기준 | 막는 것 |
+|---|---|
+| `s1_boot`, `s2_flash`, `s3_cycle`, `suite`, `stream_faults`, `pair`, `demo_fan`의 `<id>.run.jsonl`과 그 `events_<id>()`, `result_<id>()`, `exit_<id>()`, `s3_cycle.trace.jsonl` | 모든 실행이 채널이 없는 타입(`per_channel = false`)의 역할을 연다: `uart`(`console`), `bus`(`can`), `probe`(`debugger`), `cooler`(`demo.fan`). 기록의 `safe_plan` 항목의 `channel`, `safe`의 `channels[].channel`, `end_state`의 `channel`(4.2절)은 채널 글 하나를 요구하는데, 그런 끝점의 열기 답은 `"channels":[]`이고 그 안전 계획과 안전 답의 채널은 정해지지 않았다(`hbs_sim.md` 27절 Q3, `hbs_engine.md` 16.12절, `hbs_cli.md` 20.16절의 4). 길은 (a) 시뮬레이션 열기가 채널 `1`을 알린다, (b) 끝점 id를 채널로 쓴다 같은 것이고 계약 24, 29d, 29e, 50의 결정이다 |
+| 더해 `s2_flash` | 신원 읽기의 줄(원인), 2단계 가드 거부 둘째 묶음(그룹 없음, 영역 밖, 이미지 사실 없음, 신원 불일치와 두 값, 신원 확인 불가)의 `error` 철자와 멤버, 신원 불일치가 실행을 멈춘 것을 말하는 줄(`hbs_engine.md` 16.20절의 1) |
+| 더해 `pair` | 고르지 않은 테스트만 쓰는 역할(`uart`, `Console open`만 쓴다)을 실행이 여는지. 계획의 역할에는 든다 |
+
+위 결정이 나면 같은 계약 행이 기록과 fixture를 쓰고, `hbs_engine/tests/steps`의 사례 표에 더하고, 이 절을 고친다.
 
 ## 17. 계약 29c의 넓힘, 둘째 (꾸러미 S2-C3의 29c 단위)
 
