@@ -583,6 +583,7 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 
 - `as_text`와 `parse`는 서로 역이다. `parse(t)`가 `Some(s)`이면 `s.as_text() == t`이고, 모든 조각 `s`에 대해 `parse(s.as_text()) == Some(s)`다.
 - `parse`는 모양만 본다. 그 수의 테스트, step, 줄, 돌기가 있는지는 보지 않는다. `test:0`, `step:0`은 읽히지만 아무것도 가리키지 않는다.
+- 얼린 기록 핵심(계약 19)의 줄을 읽는 곳은 1단계의 답을 그대로 낸다. `hbs_wire`의 기록 줄 읽기는 `parse`의 답 가운데 `hbs_record.md` 4.1절의 넷(`file`, `test:<k>`, `setup`, `teardown`)만 받고, `step:<k>`, `call:<line>`, `iter:<i>`는 1단계처럼 `WrongType { field: "path" }`로 거절한다. 기록의 경로는 계약 29c가 `hbs_record.md`와 함께 넓힌다(꾸러미 S2-C 결정 11절).
 - 본문의 줄은 `path`에 `setup`이나 `teardown` 조각이 없다. 어느 노드의 경로에 어느 조각을 언제 붙이는지(계획이 붙이는 `step`과 `call`, 엔진이 실행 중에 붙이는 `iter`, 펼친 줄의 `input`은 그 줄이 든 파일의 다이제스트)는 계약 25와 29의 것이다.
 
 ## 9. 주석, 진단, 두 운반 타입
@@ -838,9 +839,11 @@ TreeBuilder::new("tree_example", TEXT)
 
 ### 14.1 넓힘의 시험(계약 행 a1)
 
-- `tests/step/`: 새 조각 셋의 글 표현 표와 왕복 속성, 받지 않는 철자, 같은 수의 네 조각이 서로 다른 값과 글이라는 것. 1단계 시험 `only_the_one_spelling_of_a_scope_segment_is_read`의 목록에서 `step:1`("뒤의 계약의 조각")을 뺐다. 이 계약이 그 조각을 읽기 때문이다.
+- `tests/step/`: 새 조각 셋의 글 표현 표와 왕복 속성, 받지 않는 철자, 같은 수의 네 조각이 서로 다른 값과 글이라는 것. 1단계 시험 `only_the_one_spelling_of_a_scope_segment_is_read`의 목록에서 `step:1`("뒤의 계약의 조각")을 뺐다. 이 계약이 그 조각을 읽기 때문이다. 주도 세션이 이것을 W-4의 넘김으로 받아들였다(꾸러미 S2-C 결정 9절 행 a 1).
 - `tests/diagnostic/`: `hint`의 철자, 힌트가 다른 심각도와 다르다는 것, `Profile` 데이터가 같음에 든다는 것.
 - `tests/unit/`: 4.5절의 낱말 표와 왕복, 낱말이 아닌 글, 자료 차원에 낱말이 없다는 것, 제품 표가 팩 차원을 모른다는 것, `with_units`와 `bounds`의 단계 스텁.
+- `src/unit.rs`의 단위 시험: `dimension_named`와 `dimension_name`의 팩 차원 갈래. `with_units`가 골격이라 팩 단위가 든 표를 짓는 공개 길이 없으므로, 그 모듈 안에서 비공개 목록에 팩 단위를 더한 표로 본다. 팩 차원이 한정 이름으로 읽히고 그 이름을 주는 것, 표에 단위가 없는 팩 차원과 다른 철자는 `None`인 것, 제품 낱말이 그대로인 것.
+- `hbs_wire`의 `tests/lines`(`a_record_path_takes_only_the_four_segments_of_the_frozen_record_core`): 기록 줄의 경로가 `parse`가 읽는 새 조각 셋을 1단계처럼 거절한다(8.3절. 꾸러미 S2-C 결정 11절).
 - `tests/surface/`: 새 타입의 파생 trait(`AddressRange`의 `Copy`, `Hash`), 팩 차원이 이름으로만 같다는 것, 새 값끼리의 같음. `Dimension`의 `Copy`를 보던 줄을 뺐다.
 - `tests/fixture/`: `type_name`, `celsius`.
 - S2-N1이 닫을 것: 넓힌 제품 표(위의 1단계 표 시험을 그 표의 시험으로 바꾼다), 온도 규칙과 그 속성(다른 철자의 두 온도는 네 연산 모두 `TemperatureScales`), 4.6절의 차례와 표(여러 팩, 두 번 선언된 기호와 차원은 둘 다 거부, 기준 단위가 없는 새 차원), 4.7절의 표와 속성(아래 끝 ≤ 위 끝, 두 끝은 중심의 단위, 정확하지 않으면 `Number(Inexact)`).

@@ -207,3 +207,118 @@ pub(crate) fn diagnostic(kind: ScriptKind, range: ByteRange) -> Diagnostic {
         data: DiagnosticData::None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use hbs_schema::{DiagnosticData, Layer, Severity};
+    use hbs_text::ByteRange;
+
+    use super::{ScriptKind, diagnostic};
+
+    const SYNTAX: Layer = Layer::Syntax;
+    const STRUCTURE: Layer = Layer::Structure;
+    const ERROR: Severity = Severity::Error;
+
+    /// The table of `hbs_script.md` 20, copied by hand: name, layer, severity. The parser of
+    /// stage 1 gives none of the kinds of contract 22 (from `unit-not-ascii` on), so only this
+    /// table holds their layer and severity until S2-N4a.
+    const TABLE: [(ScriptKind, &str, Layer, Severity); 30] = [
+        (ScriptKind::VersionUnknown, "version-unknown", SYNTAX, ERROR),
+        (
+            ScriptKind::TitleDuplicate,
+            "title-duplicate",
+            STRUCTURE,
+            ERROR,
+        ),
+        (ScriptKind::SectionOrder, "section-order", STRUCTURE, ERROR),
+        (ScriptKind::UnknownKeyword, "unknown-keyword", SYNTAX, ERROR),
+        (ScriptKind::NumberInvalid, "number-invalid", SYNTAX, ERROR),
+        (ScriptKind::LineInvalid, "line-invalid", SYNTAX, ERROR),
+        (ScriptKind::TabInIndent, "tab-in-indent", SYNTAX, ERROR),
+        (ScriptKind::TabInLine, "tab-in-line", SYNTAX, ERROR),
+        (ScriptKind::SpaceNotAscii, "space-not-ascii", SYNTAX, ERROR),
+        (ScriptKind::QuoteNotAscii, "quote-not-ascii", SYNTAX, ERROR),
+        (ScriptKind::ConflictMarker, "conflict-marker", SYNTAX, ERROR),
+        (
+            ScriptKind::IndentNotMultiple,
+            "indent-not-multiple",
+            STRUCTURE,
+            ERROR,
+        ),
+        (ScriptKind::IndentJump, "indent-jump", STRUCTURE, ERROR),
+        (ScriptKind::OrphanIndent, "orphan-indent", STRUCTURE, ERROR),
+        (
+            ScriptKind::ChildNotAllowed,
+            "child-not-allowed",
+            STRUCTURE,
+            ERROR,
+        ),
+        (
+            ScriptKind::NotSupportedYet,
+            "not-supported-yet",
+            SYNTAX,
+            ERROR,
+        ),
+        (
+            ScriptKind::AlwaysNeedsWindow,
+            "always-needs-window",
+            STRUCTURE,
+            ERROR,
+        ),
+        (ScriptKind::EmptyWindow, "empty-window", STRUCTURE, ERROR),
+        (ScriptKind::UnitNotAscii, "unit-not-ascii", SYNTAX, ERROR),
+        (ScriptKind::UnitOnRadix, "unit-on-radix", SYNTAX, ERROR),
+        (ScriptKind::EscapeInvalid, "escape-invalid", SYNTAX, ERROR),
+        (ScriptKind::ThenReserved, "then-reserved", SYNTAX, ERROR),
+        (
+            ScriptKind::WindowNotAttached,
+            "window-not-attached",
+            STRUCTURE,
+            Severity::Warning,
+        ),
+        (
+            ScriptKind::NeverNeedsWindow,
+            "never-needs-window",
+            STRUCTURE,
+            ERROR,
+        ),
+        (
+            ScriptKind::HoldNeedsWindow,
+            "hold-needs-window",
+            STRUCTURE,
+            ERROR,
+        ),
+        (
+            ScriptKind::HoldNotAllowed,
+            "hold-not-allowed",
+            STRUCTURE,
+            ERROR,
+        ),
+        (ScriptKind::EmptyBlock, "empty-block", STRUCTURE, ERROR),
+        (ScriptKind::StepInStep, "step-in-step", STRUCTURE, ERROR),
+        (ScriptKind::IdDuplicate, "id-duplicate", STRUCTURE, ERROR),
+        (ScriptKind::DepthLimit, "depth-limit", STRUCTURE, ERROR),
+    ];
+
+    #[test]
+    fn every_kind_has_the_layer_and_severity_of_the_table_of_section_20() {
+        // Thirty distinct kinds: every kind, since `tests/kind` pins the enumeration to its
+        // thirty names with an exhaustive match.
+        let names: HashSet<&str> = TABLE.iter().map(|(kind, ..)| kind.as_str()).collect();
+        assert_eq!(names.len(), TABLE.len());
+        let range = ByteRange { start: 3, end: 9 };
+        for (kind, name, layer, severity) in TABLE {
+            assert_eq!(kind.as_str(), name);
+            assert_eq!((kind.layer(), kind.severity()), (layer, severity), "{name}");
+            let found = diagnostic(kind, range);
+            assert_eq!(
+                (found.layer, found.severity, found.kind.0, found.range),
+                (layer, severity, name, range),
+                "{name}"
+            );
+            assert!(matches!(found.data, DiagnosticData::None), "{name}");
+        }
+    }
+}

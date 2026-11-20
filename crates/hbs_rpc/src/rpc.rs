@@ -210,6 +210,67 @@ impl Core {
             reply.send(Err(RequestError::NoResponse(reason.clone())));
         }
     }
+    /// Queue a request in `lane` through `writer` (`Connection::request_in`). Every refusal
+    /// comes before anything is written and leaves the id and the pending slots as they were:
+    /// `Closed`, then the lane's pending limit, the id space, the frame, and last the send
+    /// queue (`Writer::push`), which on `Lane::Flow` is the contract-29a stub.
+    pub(crate) fn request(
+        &self,
+        writer: &Writer,
+        lane: Lane,
+        method: &str,
+        params: Option<&RawValue>,
+    ) -> Result<PendingResponse, Error> {
+        let mut requests = lock(&self.requests);
+        if requests.end.is_some() {
+            return Err(Error::new(ErrorKind::Closed, "request", "transport ended"));
+        }
+        let (slots, limit, detail) = match lane {
+            Lane::Urgent => (
+                requests.urgent.clone(),
+                URGENT_PENDING_REQUESTS,
+                "an urgent request is outstanding or its response unconsumed",
+            ),
+            // Contract 29a: a request on the flow lane counts against the
+            // normal pending limit; only its send slot differs.
+            Lane::Flow | Lane::Normal => (
+                requests.slots.clone(),
+                MAX_PENDING_REQUESTS,
+                "outstanding or unconsumed response limit reached",
+            ),
+        };
+        if slots.load(Ordering::Acquire) >= limit {
+            return Err(Error::new(ErrorKind::PendingLimit, "request", detail));
+        }
+        let next = requests.next.checked_add(1).ok_or_else(|| {
+            Error::new(
+                ErrorKind::IdExhausted,
+                "request",
+                "request id space exhausted",
+            )
+        })?;
+        let name = format!("rpc:{}", requests.next);
+        let id = Id::String(name.clone());
+        let bytes = method_message(Some(&id), method, params)?;
+        let (reply, receive) = oneshot::channel();
+        // Hold registry lock across enqueue: an immediate reply cannot race insertion.
+        writer.push(bytes, lane)?;
+        slots.fetch_add(1, Ordering::Relaxed);
+        let slot = Arc::new(ResponseSlot(slots));
+        requests.next = next;
+        requests.pending.insert(
+            name,
+            Reply {
+                send: reply,
+                _slot: slot.clone(),
+            },
+        );
+        Ok(PendingResponse {
+            id,
+            receive,
+            slot: Some(slot),
+        })
+    }
     /// Finish the event stream with `Ended` and the first end reason.
     pub(crate) fn finish(&self) {
         if let Some(reason) = self.end_reason() {
@@ -505,55 +566,7 @@ impl Connection {
         method: &str,
         params: Option<&RawValue>,
     ) -> Result<PendingResponse, Error> {
-        let mut requests = lock(&self.core.requests);
-        if requests.end.is_some() {
-            return Err(Error::new(ErrorKind::Closed, "request", "transport ended"));
-        }
-        let (slots, limit, detail) = match lane {
-            Lane::Urgent => (
-                requests.urgent.clone(),
-                URGENT_PENDING_REQUESTS,
-                "an urgent request is outstanding or its response unconsumed",
-            ),
-            // Contract 29a: a request on the flow lane counts against the
-            // normal pending limit; only its send slot differs.
-            Lane::Flow | Lane::Normal => (
-                requests.slots.clone(),
-                MAX_PENDING_REQUESTS,
-                "outstanding or unconsumed response limit reached",
-            ),
-        };
-        if slots.load(Ordering::Acquire) >= limit {
-            return Err(Error::new(ErrorKind::PendingLimit, "request", detail));
-        }
-        let next = requests.next.checked_add(1).ok_or_else(|| {
-            Error::new(
-                ErrorKind::IdExhausted,
-                "request",
-                "request id space exhausted",
-            )
-        })?;
-        let name = format!("rpc:{}", requests.next);
-        let id = Id::String(name.clone());
-        let bytes = method_message(Some(&id), method, params)?;
-        let (reply, receive) = oneshot::channel();
-        // Hold registry lock across enqueue: an immediate reply cannot race insertion.
-        self.writer.push(bytes, lane)?;
-        slots.fetch_add(1, Ordering::Relaxed);
-        let slot = Arc::new(ResponseSlot(slots));
-        requests.next = next;
-        requests.pending.insert(
-            name,
-            Reply {
-                send: reply,
-                _slot: slot.clone(),
-            },
-        );
-        Ok(PendingResponse {
-            id,
-            receive,
-            slot: Some(slot),
-        })
+        self.core.request(&self.writer, lane, method, params)
     }
     /// Wait on the calling thread, up to `limit`, for what `wait` gives.
     /// `StillRunning` changes nothing; a `Cooperative` child is never killed.
@@ -923,5 +936,150 @@ mod tests {
         let mut state = lock(&writer.state);
         assert_eq!(state.urgent.len() + state.items.len(), 17);
         assert_eq!(state.pop().unwrap().bytes, b"u");
+    }
+
+    /// A core without a transport. Its writer is passed to each request and
+    /// nothing drains it but the test.
+    fn unconnected() -> Core {
+        let (events, _receive) = queue::channel();
+        Core::new(events, Weak::new(), None)
+    }
+
+    /// The next id, the pending replies, and the pending counts of the
+    /// normal and the urgent lane.
+    fn registry(core: &Core) -> (u64, usize, usize, usize) {
+        let requests = lock(&core.requests);
+        (
+            requests.next,
+            requests.pending.len(),
+            requests.slots.load(Ordering::Acquire),
+            requests.urgent.load(Ordering::Acquire),
+        )
+    }
+
+    fn queued(writer: &Writer) -> usize {
+        let state = lock(&writer.state);
+        state.urgent.len() + state.items.len()
+    }
+
+    /// Take the queued frames away, as the writing thread would.
+    fn drain(writer: &Writer) {
+        let mut state = lock(&writer.state);
+        state.urgent.clear();
+        state.items.clear();
+    }
+
+    fn refusal(result: Result<PendingResponse, Error>) -> Error {
+        match result {
+            Ok(pending) => panic!("expected a refusal, got the request {:?}", pending.id),
+            Err(error) => error,
+        }
+    }
+
+    #[test]
+    fn a_flow_request_meets_the_refusals_of_request_before_the_stage_stub() {
+        // Contract 29a, "이 단계의 상태": `request_in(Lane::Flow, ..)` refuses
+        // as `request` does first (Closed, PendingLimit, IdExhausted,
+        // LineLimit) and only then with NotInThisStage. No refusal uses an id
+        // or a pending slot, and nothing is queued.
+        let core = unconnected();
+        let writer = Writer::new("stdin");
+        let stub = refusal(core.request(&writer, Lane::Flow, "m", None));
+        assert_eq!(
+            (stub.kind, stub.operation.as_str()),
+            (ErrorKind::NotInThisStage, "queue write")
+        );
+        assert_eq!(registry(&core), (1, 0, 0, 0));
+        assert_eq!(queued(&writer), 0);
+        // The id the refused request did not take goes to the next request.
+        let first = core.request(&writer, Lane::Normal, "m", None).unwrap();
+        assert_eq!(first.id, Id::String("rpc:1".into()));
+        drain(&writer);
+
+        let long = "m".repeat(MAX_LINE_BYTES + 1);
+        let too_long = refusal(core.request(&writer, Lane::Flow, &long, None));
+        assert_eq!(too_long.kind, ErrorKind::LineLimit);
+
+        let next = lock(&core.requests).next;
+        lock(&core.requests).next = u64::MAX;
+        let exhausted = refusal(core.request(&writer, Lane::Flow, "m", None));
+        assert_eq!(exhausted.kind, ErrorKind::IdExhausted);
+        lock(&core.requests).next = next;
+        assert_eq!(registry(&core), (2, 1, 1, 0));
+
+        core.end(EndReason::StdoutClosed);
+        let closed = refusal(core.request(&writer, Lane::Flow, "m", None));
+        assert_eq!(
+            (closed.kind, closed.detail.as_str()),
+            (ErrorKind::Closed, "transport ended")
+        );
+        assert_eq!(registry(&core).0, 2);
+        assert_eq!(queued(&writer), 0);
+    }
+
+    #[test]
+    fn a_flow_request_counts_against_the_normal_pending_limit_not_the_urgent_slot() {
+        // Contract 29a: the flow lane shares MAX_PENDING_REQUESTS with Normal.
+        // The urgent lane's own slot, taken here, does not refuse it.
+        let core = unconnected();
+        let writer = Writer::new("stdin");
+        let urgent = core.request(&writer, Lane::Urgent, "safe", None).unwrap();
+        drain(&writer);
+        let stub = refusal(core.request(&writer, Lane::Flow, "m", None));
+        assert_eq!(stub.kind, ErrorKind::NotInThisStage);
+        let mut normal = Vec::new();
+        for _ in 0..MAX_PENDING_REQUESTS - 1 {
+            normal.push(core.request(&writer, Lane::Normal, "m", None).unwrap());
+            drain(&writer);
+        }
+        // One normal slot is left: the flow request passes the limit, meets
+        // the stub and leaves that slot to the next normal request.
+        let stub = refusal(core.request(&writer, Lane::Flow, "m", None));
+        assert_eq!(stub.kind, ErrorKind::NotInThisStage);
+        normal.push(core.request(&writer, Lane::Normal, "m", None).unwrap());
+        drain(&writer);
+        // Every normal slot is taken: the normal limit refuses it first.
+        let full = refusal(core.request(&writer, Lane::Flow, "m", None));
+        assert_eq!(
+            (full.kind, full.detail.as_str()),
+            (
+                ErrorKind::PendingLimit,
+                "outstanding or unconsumed response limit reached"
+            )
+        );
+        // The ids run on without a gap: rpc:1 urgent, then the normal ones.
+        assert_eq!(urgent.id, Id::String("rpc:1".into()));
+        let ids: Vec<Id> = normal.iter().map(|pending| pending.id.clone()).collect();
+        let expected: Vec<Id> = (2..=MAX_PENDING_REQUESTS + 1)
+            .map(|n| Id::String(format!("rpc:{n}")))
+            .collect();
+        assert_eq!(ids, expected);
+        assert_eq!(
+            registry(&core),
+            (
+                MAX_PENDING_REQUESTS as u64 + 2,
+                MAX_PENDING_REQUESTS + 1,
+                MAX_PENDING_REQUESTS,
+                1
+            )
+        );
+    }
+
+    #[test]
+    fn the_writer_refuses_a_flow_frame_as_closed_first_and_queues_none() {
+        // Contract 29a stub of the send queue: on an open writer the flow
+        // lane is NotInThisStage; a closed writer refuses every lane with
+        // Closed, the flow lane too.
+        let writer = Writer::new("stdin");
+        let stub = writer.push(b"f".to_vec(), Lane::Flow).err().unwrap();
+        assert_eq!(stub.kind, ErrorKind::NotInThisStage);
+        assert_eq!(queued(&writer), 0);
+        writer.close(false);
+        let closed = writer.push(b"f".to_vec(), Lane::Flow).err().unwrap();
+        assert_eq!(
+            (closed.kind, closed.detail.as_str()),
+            (ErrorKind::Closed, "stdin closed")
+        );
+        assert_eq!(queued(&writer), 0);
     }
 }

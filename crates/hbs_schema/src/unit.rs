@@ -410,3 +410,63 @@ impl fmt::Display for Quantity {
         write!(f, "{} {}", self.value, self.unit.symbol)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Decimal, Dimension, Unit, UnitTable};
+    use crate::name::TypeName;
+
+    fn pack_dimension(text: &str) -> Dimension {
+        match TypeName::new(text) {
+            Some(name) => Dimension::Pack(name),
+            None => panic!("`{text}` is no type name"),
+        }
+    }
+
+    fn unit(symbol: &str, dimension: Dimension, factor: Decimal) -> Unit {
+        Unit {
+            symbol: symbol.to_owned(),
+            dimension,
+            factor,
+        }
+    }
+
+    /// The product table with the units of two pack dimensions, `demo.speed` (two units) and
+    /// `demo.flow`. `with_units` is the stage stub (plan C-1), so no public call gives a table
+    /// with pack units yet; this module builds one from the private list.
+    fn with_pack_units() -> UnitTable {
+        let mut table = UnitTable::product();
+        let speed = pack_dimension("demo.speed");
+        table.units.extend([
+            unit("rpm", speed.clone(), Decimal::constant(1, 0)),
+            unit("lpm", pack_dimension("demo.flow"), Decimal::constant(1, 0)),
+            unit("krpm", speed, Decimal::constant(1000, 0)),
+        ]);
+        table
+    }
+
+    #[test]
+    fn a_pack_dimension_is_named_by_its_qualified_name_in_a_table_with_a_unit_of_it() {
+        // `hbs_schema.md` 4.5: the word of a pack dimension is its qualified name, read and
+        // given only when the table has a unit of that dimension.
+        let table = with_pack_units();
+        for word in ["demo.speed", "demo.flow"] {
+            let dimension = pack_dimension(word);
+            assert_eq!(
+                table.dimension_named(word),
+                Some(dimension.clone()),
+                "{word}"
+            );
+            assert_eq!(table.dimension_name(&dimension), Some(word), "{word}");
+        }
+        // A pack dimension the table has no unit of, another spelling of a known one, and
+        // the product words, which the pack units do not change.
+        for text in ["demo.torque", "speed", "Demo.speed", "demo.speed ", "rpm"] {
+            assert_eq!(table.dimension_named(text), None, "{text:?}");
+        }
+        assert_eq!(table.dimension_name(&pack_dimension("demo.torque")), None);
+        assert_eq!(table.dimension_named("voltage"), Some(Dimension::Voltage));
+        assert_eq!(table.dimension_name(&Dimension::Voltage), Some("voltage"));
+        assert_eq!(table.dimension_name(&Dimension::Data), None);
+    }
+}

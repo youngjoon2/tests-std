@@ -54,7 +54,7 @@
 | `fixtures/s2/example/tests/s1_boot.hbt`, `s2_flash.hbt`, `s3_cycle.hbt` | 22 | `hbt 1` | 해석한 값이 `script_<id>()`와 같다. 글이 설계 6.11절에 바이트 그대로 있다 | `hbs_script`, `hbs_plan`, `hbs_engine`, `hbs_cli`, G 차선의 시험 |
 | `fixtures/s2/example/tests/suite.hbt`, `stream_faults.hbt`, `pair_a.hbt`, `pair_b.hbt` | 29(행 g가 쓰고 행 j1이 고칠 수 있다) | `hbt 1` | 해석한 값이 `hbs_script::fixtures`의 시나리오 값과 같다. 무손실 속성의 파일 목록에 든다 | `hbs_script`, `hbs_plan`, `hbs_engine`, `hbs_cli` |
 | `fixtures/s2/script/{lossless,diag,fix,fmt}/**` | 22 | `.diag`는 첫 줄 `hbs-diag 1`. 바이트 사례와 쌍은 없음 | `hbs_script.md`의 규칙(덮음과 범위 성질, 진단 줄, 고침 쌍, 정리 쌍) | `hbs_script`, `hbs_cli`(`fmt`) |
-| `fixtures/s2/errors/*.hbt` | 22 | `hbt 1` | 설계 6.9절의 오류 말뭉치. 글이 설계와 바이트로 대조된다 | `hbs_script`, `hbs_plan`, `hbs_cli` |
+| `fixtures/s2/errors/*.hbt` | 22 | `hbt 1` | 설계 6.9절의 진단을 내도록 쓴 오류 말뭉치다. 설계에는 이 파일의 글이 없어서 바이트로 대조하지 않는다. 6.9절 목록의 실수를 담은 줄과, `hbs_script` 층(구문과 구조)의 기대 줄(`hbs_script::fixtures`의 `ERRORS_BOOT_SCRIPT_DIAG`, `ERRORS_CYCLE_SCRIPT_DIAG`)을 시험한다. 위치는 이 파일의 것이고 6.9절의 위치를 따르지 않는다(OD-25 (a), `hbs_script.md` 27.4절) | `hbs_script`, `hbs_plan`, `hbs_cli` |
 | `fixtures/s2/errors/*.diag`(결합 층의 줄), `boot.messages` | 25 | `hbs-diag 1`. `boot.messages`는 첫 줄 `hbs-messages 1` | 진단이 `.diag`의 줄과 정확히 같다. 설계 6.9절의 열 줄은 문구까지 같다 | `hbs_plan`, `hbs_cli` |
 | `fixtures/s2/checks/**` | 25 | `hbs-diag 1` | 정적 검사마다 통과 파일, 실패 파일, 진단 | `hbs_plan`, `hbs_cli` |
 | `fixtures/s2/plans/*.plan` | 25 | 첫 줄 `hbs-plan 1` | `render(plan_<id>())`가 파일 바이트와 같다 | `hbs_plan`, `hbs_cli` |
@@ -77,7 +77,7 @@
 
    | 1단계 기준 | 대신하는 것 | 옮기는 꾸러미 |
    |---|---|---|
-   | `fixtures/s1/script/diag/*` | `fixtures/s2/script/diag/**` | S2-N4a |
+   | `fixtures/s1/script/diag/*`와 그 사례 표 `hbs_script::fixtures::DIAG_CASES` | `fixtures/s2/script/diag/**`와 `hbs_script::fixtures::S2_DIAG_CASES` | S2-N4a |
    | 팩과 함께 핸드셰이크 다이제스트나 머리 줄이 바뀌는 1단계 프로세스 기준(`fixtures/s1/transcripts/`, `fixtures/s1/runs/`의 시나리오 파일. 파일 목록은 행 j3이 이 표에 적는다) | `fixtures/s2/transcripts/a_<id>.transcript`, `fixtures/s2/runs/a_<id>.run.jsonl` | `hbs_simhost`는 S2-N15, `hbs_cli`는 S2-N16b |
    | 1단계 계획 fixture(S2-C 결정 OD-20 (b)) | 행 h2가 쓰는 2단계 쌍 | S2-N9b |
    | `packs/std/types/supply.type.toml`의 1단계 바이트 | `fixtures/s2/packs/std/types/supply.type.toml`(S2-CX가 `packs/std/`로 옮긴다). 1단계 타입 fixture를 위해 얼린 사본이 `fixtures/s1/` 아래에 남는다 | S2-CX |

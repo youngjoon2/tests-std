@@ -253,13 +253,13 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 - `Server`를 놓으면 `close_output()`과 같다. 받아 둔 답을 쓴 뒤 출력을 닫는다. 놓을 때 닫지 않으면 아무도 답할 수 없는데 쓰기 스레드가 표준 출력을 쥔 채 남기 때문이다. 입력은 끝까지 계속 읽어 호출자가 가진 `Events`에 넘긴다.
 - 받는 쪽의 쓰기 실패는 계약 10처럼 전송을 끝낸다. 그것이 처음 이유이면 끝난 이유는 `Fault(Write)`이고 `operation`은 `stdout`이다. 같은 `Fault` 사건이 오고 그 뒤의 `respond`는 `Closed`다. 출력을 닫다가 실패해도 같다(`operation`은 `close stdout`). 입력의 끝(EOF, 읽기 실패, 수신 큐 초과)은 출력을 닫지 않는다. 읽기 오류의 `operation`은 `stdin`이다.
 - `end_reason()`과 `termination()`은 계약 10의 규칙이다. 처음 정해진 이유 하나를 덮어쓰지 않는다. 신호는 사건 소비와 무관하게 깨어나고, 관측자 하나를 놓아도 다른 관측자에 영향이 없다.
-- 받는 쪽은 답과 알림을 보낸다. 알림(`Server::notify`)은 계약 29a가 더했다(아래 "묶음 B의 추가 (계약 29a)"). 받는 쪽이 요청을 보내는 것은 묶음 D(계약 39)의 일이고 이 크레이트에 아직 없다.
+- 받는 쪽은 답을 보낸다. 알림을 보내는 `Server::notify`는 계약 29a가 표면을 더했고 지금은 골격이다. 언제나 보내기 전에 `NotInThisStage`로 거절하고 아무것도 쓰지 않는다(아래 "묶음 B의 추가 (계약 29a)"의 "이 단계의 상태". 물결 1a의 S2-N2가 채운다). 받는 쪽이 요청을 보내는 것은 묶음 D(계약 39)의 일이고 이 크레이트에 아직 없다.
 
 ### 보내는 칸
 
 - 송신 대기열은 계약 10의 16칸을 그대로 두고 `Urgent` 전용 칸 하나를 더 둔다. 쓰는 스레드는 `Urgent`를 먼저 꺼내고, 한 칸 안에서는 넣은 순서다. 이미 쓰고 있는 프레임은 끊지 않는다.
 - 계약 10의 `request`, `notify`, `respond`와 `Server::respond`는 `Normal`이다.
-- 대기 요청 한도 `MAX_PENDING_REQUESTS`(32)는 `Normal`만 센다. `Urgent`는 자기 대기 칸 하나를 따로 가진다. 그래서 `Normal` 요청 32개가 걸려 있어도 긴급 요청 하나는 받는다. 기한이 지난 요청도 응답이나 전송 종료까지 자리를 지키므로, 이 칸이 없으면 safe 요청이 거절될 수 있다.
+- 대기 요청 한도 `MAX_PENDING_REQUESTS`(32)는 `Normal` 요청과 계약 29a의 `Flow` 요청을 함께 센다(아래 "묶음 B의 추가 (계약 29a)"). `Urgent`는 자기 대기 칸 하나를 따로 가진다. 그래서 `Normal` 요청 32개가 걸려 있어도 긴급 요청 하나는 받는다. 기한이 지난 요청도 응답이나 전송 종료까지 자리를 지키므로, 이 칸이 없으면 safe 요청이 거절될 수 있다.
 - 긴급 대기 칸이 차 있으면(응답이 오지 않았거나 그 응답을 아직 소비하지 않은 긴급 요청이 있으면) 다음 긴급 요청은 보내기 전에 `PendingLimit`으로 거절한다. 기다렸다 보내거나 앞의 것을 다시 보내지 않는다(I7).
 - 긴급 요청도 같은 id 열(`rpc:1`, `rpc:2`, ...)을 쓴다.
 - 칸은 `connect`와 `connect_device`로 만든 연결에 모두 있다. `Urgent`를 쓰지 않는 호출자에게는 계약 10과 달라지는 것이 없다.
@@ -381,7 +381,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 - `Flow` 칸이 차 있으면 보내기 전에 거절한다(`QueueFull`, 다른 칸이 찼을 때와 같은 종류). 기다렸다 보내거나 앞의 것을 다시 보내지 않는다(I7).
 - 칸의 송신 규칙(칸 수, 꺼내는 차례, 보내기 전 거절)은 요청과 알림에 같다. 알림은 대기 칸을 쓰지 않는다.
 - `notify_in(Lane::Normal, ..)`은 `notify`와 같다.
-- `request_in(Lane::Flow, ..)`은 받는다. 그 요청은 대기 한도 `MAX_PENDING_REQUESTS`(32)를 `Normal` 요청과 함께 센다. 송신 칸만 `Flow`의 것을 쓴다. 2단계의 호출자는 `Flow`로 요청을 보내지 않는다(묶음 B의 `device.credit`과 묶음 C의 `device.cancel`은 알림이다).
+- `request_in(Lane::Flow, ..)`은 받는다. 그 요청은 대기 한도 `MAX_PENDING_REQUESTS`(32)를 `Normal` 요청과 함께 센다. `Urgent`의 대기 칸은 쓰지 않는다. 송신 칸만 `Flow`의 것을 쓴다. 이 대기 한도 검사는 지금도 한다: 골격은 송신 칸에만 있어서, 대기 한도가 찼으면 `PendingLimit`이고 남았으면 그다음에 `NotInThisStage`다(위 "이 단계의 상태"). 2단계의 호출자는 `Flow`로 요청을 보내지 않는다(묶음 B의 `device.credit`과 묶음 C의 `device.cancel`은 알림이다).
 - `Server::notify`는 알림 프레임 하나를 `respond`와 같은 송신 대기열(`Normal`의 16칸)로 쓴다. `respond`와 `notify`는 부른 차례대로 쓰인다. `close_output()` 뒤와 쓰기 실패로 출력이 닫힌 뒤에는 `Closed`이고 아무것도 쓰지 않는다.
 - 알림의 `Receipt`는 그 쓰기의 완료나 실패다. 상대가 받았다는 뜻이 아니다(계약 10).
 
@@ -406,6 +406,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 ### 시험
 
 - 계약 단위(프로세스 없음): `tests/contract.rs`의 `device_surface_keeps_the_contract_signatures_and_send_order`가 `Connection::notify_in`과 `Server::notify`의 시그니처, `Urgent < Flow < Normal`, `FLOW_SEND_SLOTS`의 값을 본다. 공유 fixture는 없다. 이 크레이트는 메서드 이름을 모른다(`architecture/interfaces.md` 4.10).
+- 지금의 `request_in(Lane::Flow, ..)`(위 "이 단계의 상태"): `src/rpc.rs`의 단위 시험이 프로세스 없이 본다. `a_flow_request_meets_the_refusals_of_request_before_the_stage_stub`는 `Closed`, `IdExhausted`, `LineLimit`이 `NotInThisStage`보다 먼저이고 어떤 거절도 id, 대기 칸, 송신 칸을 쓰지 않음을, `a_flow_request_counts_against_the_normal_pending_limit_not_the_urgent_slot`은 `Flow`가 `Normal`의 대기 한도를 함께 세고 긴급 대기 칸은 세지 않으며 한도가 차면 `PendingLimit`이 먼저임을, `the_writer_refuses_a_flow_frame_as_closed_first_and_queues_none`은 닫힌 쓰개의 `Flow`가 `Closed`임을 본다. `NotInThisStage`를 단언하는 줄은 S2-N2가 본문을 채울 때 고친다.
 - 물결 1a의 `hbs_rpc` 꾸러미(S2-N2)가 닫는 것: `hbs_testkit::supervise` 아래에서 사건으로 촉발하는 프로세스 시험(TS-11).
   - 받는 쪽 자식이 답 사이에 알림을 쓰고, 부모는 그것을 쓴 차례대로 받는다.
   - `Normal` 요청 16개가 대기열에 있을 때 쓴 `Flow` 알림이, 상대의 수신 기록에서 `Urgent` 프레임 바로 다음 프레임이다.

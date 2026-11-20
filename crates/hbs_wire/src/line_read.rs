@@ -114,10 +114,24 @@ fn step_members(fields: &mut Fields<'_, '_>) -> Result<StepRef, WireError> {
         .items("path")?
         .iter()
         .map(|segment| {
-            ScopeSeg::parse(&segment.string("path")?).ok_or(WireError::WrongType { field: "path" })
+            record_segment(&segment.string("path")?).ok_or(WireError::WrongType { field: "path" })
         })
         .collect::<Result<Vec<_>, _>>()?;
     Ok(StepRef { input, line, path })
+}
+
+/// A segment of a record path: only the four of `hbs_record.md` 4.1 (`file`, `test:<k>`,
+/// `setup`, `teardown`). The record core is frozen (contract 19, ADR 0028): `ScopeSeg` reads
+/// `step:<k>`, `call:<line>` and `iter:<i>` since contract 14 was widened, but a record line
+/// keeps its stage-1 answer and refuses them until contract 29c widens the record path
+/// together with `hbs_record.md` (S2-C decisions 11).
+fn record_segment(text: &str) -> Option<ScopeSeg> {
+    match ScopeSeg::parse(text)? {
+        segment @ (ScopeSeg::File | ScopeSeg::Test(_) | ScopeSeg::Setup | ScopeSeg::Teardown) => {
+            Some(segment)
+        }
+        _ => None,
+    }
 }
 
 fn detail_members(fields: &mut Fields<'_, '_>) -> Result<Detail, WireError> {

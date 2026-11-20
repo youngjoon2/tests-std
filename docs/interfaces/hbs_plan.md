@@ -105,7 +105,11 @@ impl PlanKind { pub fn as_str(&self) -> &'static str; }
 
 - `test` 줄마다 `PlanTest` 하나. 테스트 범위의 `setup`, 본문, `teardown`의 줄이 각 목록이 된다.
 - 파일 범위의 `setup`, `teardown`은 `not-supported-yet`(범위: 그 줄의 노드 범위)이다.
-- `about`과 `hbt` 줄은 노드가 되지 않는다. 스크립트가 `Unsupported`, `Broken`, `Uninterpreted`로 둔 줄은 노드가 되지 않고 진단을 새로 받지 않는다: 스크립트의 진단이 그대로 계획에 온다.
+- `about`과 `hbt` 줄은 노드가 되지 않는다. 스크립트가 `Broken`, `Uninterpreted`로 둔 줄은 노드가 되지 않고 진단을 새로 받지 않는다: 스크립트의 진단이 그대로 계획에 온다.
+- **뒤 계약의 꼴(꾸러미 S2-C 계획 W-4).** 이 크레이트가 아직 계획하지 않는 꼴은, 해석기가 그것을 무엇으로 두든 결합의 `not-supported-yet`을 받는다. 1단계 해석기는 그 꼴을 `Unsupported` 줄이나 `ValueExpr::Unsupported` 값으로 두고 자기 진단을 내며(그 진단은 4.9절대로 그대로 온다), 전체 문법의 해석기(S2-N4a)는 그 꼴을 타입으로 읽는다. 계획의 답은 둘 다 같다.
+  - 줄: 스크립트가 `Unsupported`로 둔 줄과 그 자리가 받지 않는 타입 있는 줄(계약 22의 새 줄 종류, 벤더 동작 `ROLE.VENDOR.VERB`, `for D`가 있는 `expect`, 창 안에서 `for D`가 있는 `always`. 창 밖의 `always`는 `for D`가 있어도 4.4절의 `always-needs-window`다)은 노드가 되지 않고, 그 줄의 노드 범위에 `not-supported-yet` 하나를 받는다. 그 아래의 줄은 묶지 않고 진단도 내지 않는다. 파일 깊이의 줄도 같다(점이 든 타입 이름의 `uses` 줄도. 13절의 25).
+  - 조건: 왼쪽이 인자 없는 `역할.읽기[.필드]`나 맨 이름이고, 시험이 비교나 범위이며, 값이 수, 양, 낱말인 조건만 4.4절대로 묶는다. 그 밖의 조건(읽기의 인자, `call`이나 `$`인 원천, 원천만 쓴 조건, `contains`, `matches`, 셋이 아닌 값)은 그 줄의 다른 어떤 진단보다 먼저 그 줄의 노드 범위에 `not-supported-yet` 하나다. 그래서 `expect main.voltage == 12 V +- 1 V`는 `eq-needs-tolerance`가 아니라 그 줄의 `not-supported-yet`이다.
+  - 값: 수, 양, 낱말이 아닌 값(문자열, 허용 오차 `+-`, `0x`·`0b` 수, 바이트, `$` 참조 같은 것)은 동작의 인자와 `wait`·`within`의 길이에서 그 값의 범위에 `not-supported-yet`이다. 묶이지 않은 값이므로 동작 줄과 `wait` 줄은 노드가 없고(4.7절), `within`은 창이 없다(13절의 19).
 - 테스트가 하나도 없는 파일은 테스트가 없는 계획이다. 진단이 없으면 돌 수 있다.
 
 ### 4.3 동작 줄
@@ -135,7 +139,7 @@ impl PlanKind { pub fn as_str(&self) -> &'static str; }
 
 ### 4.6 `wait`
 
-`wait D`는 `Wait { duration }` 노드다. D는 시간 차원의 양이어야 하고(`unit-missing`, `unit-unknown`, `dimension-mismatch`), ns의 정수배가 아니면 `duration-not-whole-ns`(범위: 값 토큰). `within`의 길이도 같은 규칙이다. `wait until`은 스크립트가 이미 `Unsupported`로 둔다.
+`wait D`는 `Wait { duration }` 노드다. D는 시간 차원의 양이어야 하고(`unit-missing`, `unit-unknown`, `dimension-mismatch`), ns의 정수배가 아니면 `duration-not-whole-ns`(범위: 값 토큰). `within`의 길이도 같은 규칙이다. 수, 양, 낱말이 아닌 D는 그 값의 `not-supported-yet`이다. `wait until`은 1단계 해석기가 `Unsupported`로 두고, 계획은 그 줄의 노드 범위에 `not-supported-yet`을 낸다. 전체 문법의 해석기가 그 줄을 타입으로 읽어도 같다(4.2절의 뒤 계약의 꼴).
 
 ### 4.7 노드가 생기는 때
 
@@ -191,7 +195,7 @@ impl PlanKind { pub fn as_str(&self) -> &'static str; }
 | `always-needs-window` | error | 창 밖의 `always` | 키워드 `always` |
 | `empty-window` | error | 판정 줄이 없는 `within` | `within` 줄의 노드 범위 |
 | `duration-not-whole-ns` | error | ns의 정수배가 아닌 시간 | 값 |
-| `not-supported-yet` | error | 파일 범위 `setup`·`teardown`, 둘째 `within`, 지연이나 `full`이 있는 `within`, 동작 아래가 아닌 `within` | 그 줄의 노드 범위 |
+| `not-supported-yet` | error | 파일 범위 `setup`·`teardown`, 둘째 `within`, 지연이나 `full`이 있는 `within`, 동작 아래가 아닌 `within`. 뒤 계약의 꼴인 줄, 조건, 값(4.2절): 스크립트가 `Unsupported`로 두었든 타입으로 읽었든 같다 | 그 줄의 노드 범위. 뒤 계약의 꼴인 값은 그 값 |
 
 ## 7. 보장
 
@@ -292,4 +296,4 @@ S1-8이 이 문서만 읽고 구현하므로 계약 단위가 1~15를 정했다(
 | 22 | 파일 범위 `setup`·`teardown`과 지원하지 않는 `within` 아래의 줄은 묶지 않고 진단도 내지 않는다 | 4.2절, 4.4절. S1-8 보고의 설계 결정 13 |
 | 23 | 줄 번호는 문서에서 그 노드의 `LineId`를 찾아 정한다. 문서에 없는 id(스크립트가 그 문서에서 오지 않은 경우)의 줄은 부분이 없다. 이 어긋남을 알리는 진단 종류는 없다 | 3절. S1-8 보고의 설계 결정 15 |
 | 24 | 1단계의 계획은 DUT 프로필 역할의 `needs`를 읽지 않는다. 낱말 필드의 순서 비교와 범위를 정적으로 막지 않는다. 둘 다 계약 25가 정한다(8절) | `hbs_bench.md` 4절이 그룹을 계획이 본다고 적었다. 결정 12절 2, 3 |
-| 25 | 점이 든 타입 이름의 `uses` 줄은 스크립트가 `Unsupported(Form)`으로 두어 역할 이름을 알 수 없다. 그 역할을 부르는 줄은 `role-unknown`을 받는다. 스크립트 오류에 이어 나오는 둘째 진단이고 그대로 둔다 | 결정 12절 4 |
+| 25 | 점이 든 타입 이름의 `uses` 줄은 1단계 해석기가 `Unsupported(Form)`으로 두어 역할 이름을 알 수 없다. 계획은 그 줄의 노드 범위에 `not-supported-yet`을 내고(4.2절의 뒤 계약의 꼴), 그 역할을 부르는 줄은 `role-unknown`을 받는다. 스크립트 오류에 이어 나오는 진단이고 그대로 둔다 | 결정 12절 4. 꾸러미 S2-C 계획 W-4 |

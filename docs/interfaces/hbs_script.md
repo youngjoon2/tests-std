@@ -1131,6 +1131,8 @@ pub fn condition_of(text: &str, source: Source, check: Check) -> Condition;
 
 사례마다 그 종류가 걸린 줄과 걸리지 않은 이웃 노드 줄이 있다. 줄과 범위가 덮는 글은 `tests/s2_diag/`의 표와 `.diag`가 같다.
 
+1단계 해석기는 계약 22의 종류를 내지 않으므로, 종류마다의 층과 심각도(20절의 표)는 `src/kind.rs`의 단위 시험 `every_kind_has_the_layer_and_severity_of_the_table_of_section_20`이 그 표를 손으로 옮긴 것과 견준다. 30종류 모두이고, 이 크레이트의 진단 하나가 그 층, 심각도, 이름, 범위, 빈 데이터를 갖는지도 본다.
+
 | 사례 | 담은 것 | 진단 수 |
 |---|---|---|
 | `version_unknown`, `title_duplicate`, `unknown_keyword`, `tab_in_indent`, `tab_in_line`, `space_not_ascii`, `conflict_marker`, `indent_not_multiple`, `indent_jump`, `orphan_indent`, `broken_head` | 1단계 사례의 글 그대로. 그 글은 전체 문법에서도 같은 진단을 낸다 | 1, 2, 5, 1, 2, 2, 3, 1, 1, 1, 1 |
