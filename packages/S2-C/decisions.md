@@ -352,3 +352,14 @@ Rows i1 + i2 (`4c43f09`) and i3 (`cd78b77`) are accepted with their readings (`h
 13. `sim.advance`'s understood refusal keeps the stage-1 reading (i3 12).
 
 S2-C3's scope gains `crates/hbs_sim/{src,tests}` and `crates/hbs_catalog/src/registry.rs` with `docs/interfaces/hbs_catalog.md` 23 for items 6 and 7.
+
+## 35. S2-N9a intake (2026-11-21)
+
+S2-N9a (`0b033da`, the binding of `hbs_plan`) is accepted with the readings 44 to 67 of `hbs_plan.md` 15 (one binder per input gathered at run level; `MAX_PLAN_NODES` counts bound lines; `MAX_LOOP_DEPTH` counted across calls, tested). Its trial build against row h2's check files (S2-C3 branch) gave every binding diagnostic of the `.diag` files. The requests:
+
+1. To S2-N9b: `effective_period`, `needs-hold` and `order-on-word` (4.10 item 24); `order-on-word` changes `hbs_engine/tests/compare`, so S2-N9b's scope holds that test file.
+2. To S2-N9b: `tests/skeleton`'s file list gains `fixtures/checks.rs` (section 31 item 7; the file comes to main with part 3b).
+3. **A role whose safe position is not known** (a plan without a profile, 4.10 item 18): not left out of the plan. `RoleSafe` gets a "not known" variant so the role shows as unknown (honesty rule 2, a contract-25 change), written by S2-N9b with its consumers.
+4. The order of line-head keywords and `$name` candidates in completion goes with the keyword texts to S2-CGb3 (section 29 item 7).
+5. `hbs_plan.md` 4.12's paragraph on equal spellings (now past) is tidied by S2-N9b.
+7. S2-N14 asserts `MAX_SCOPE_DEPTH >= 2 + MAX_CALL_DEPTH + MAX_LOOP_DEPTH` (section 31 item 9).
