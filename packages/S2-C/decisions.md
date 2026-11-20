@@ -312,3 +312,13 @@ Row h2 + 29c (`75c8efa`) is accepted: the 35 check cases with pass, fail and `.d
 13. Accepted: `path` and `role` in the one `ValueKind` table (so they also stand for `as` in bundles A and B); `images` holds only the images that were hashed; `selection` is not an `Option` (empty is no selection); `demo` → `alpha` in the test module of `hbs_run_store/src/units.rs`.
 
 Rows i1 and i2 stopped before their close: unit i1 added `EngineError::NotInThisStage`, which breaks the exhaustive `match` of `hbs_cli/src/text.rs` (`engine()`), outside its unit paths. A new run of the same workflow closes rows i1 and i2 (the closer adds that arm, in the package scope) and goes on with i3, j1, j2, j3; the units' reports are kept in `S2-C3\units-i1-i2.md`.
+
+## 32. S2-N8 intake (2026-11-21)
+
+S2-N8 (`bfc4dc8`, `hbs_files`) is accepted with the twenty-one readings of `hbs_files.md` 31 (among them: a patch's tree check is a re-parse, `parse_toml(source) == tree`; inserts and removals are taken only in the root table and header tables, so a dotted key's pair or an inline table is `NotATable`; discovery follows no link; a place that is `TooMany` gives no pack; `read_exact` serves both `read_import` and `load_registry`). The requests:
+
+2. **A project without `.hbstudio\packs`.** The caller gives the project pack place only when that folder exists (S2-N16a for `hbs cli`, the G analysis of row b); a missing product place stays a registry problem. No contract change.
+3. **An integer outside i64 in a patch.** The caller's duty: `Settings::set` checks a value against its key's type and bounds before patching (the settings keys are small integers). No `PatchError` variant.
+4. The sentence of rule (c) in `hbs_files.md` 21 ("the file still ends without a line ending") is not true when the line before is blank: the stage-end document pass rewrites it to "the line and one line break before it are removed".
+5. The three extra ELF refusals (load segment data outside the file, `PN_XNUM`, a program header entry shorter than the header) are accepted.
+6. Inputs to the S2-N16a and S2-G3b briefs: discovery follows no link; a `TooMany` place gives no pack; `CaseMismatch::on_disk` is the written path in the disk's spelling; a settings key a patch inserts or removes stands in the root table or a header table.

@@ -26,7 +26,7 @@
 - 팩 그룹의 줄은 `PlanInput::pack_groups`로 받는다(결정 29절의 2). `group_command`는 그 노드를 해석한 `&TextDocument`를 받아 파일의 실제 줄 번호를 주고, 값이 없는 범위·기본값의 `param` 줄은 `GroupCommandError::Param`, 문서에 없는 노드는 `NotInDocument`다(S2-C4, 결정 30절).
 - 결정 31절의 7과 9: `tests/skeleton`이 골격 표식을 찾는 파일 목록에 `fixtures/checks.rs`를 넣는다. `repeat-limit`의 `MAX_LOOP_DEPTH`는 펼친 계획의 깊이(호출 너머)를 센다는 것을 `hbs_plan.md`에 적고 시험한다(그래야 가장 깊은 계획이 18겹이고 기록의 `MAX_SCOPE_DEPTH` 64 안에 든다).
 - 하류(`hbs_engine`, `hbs_cli`)가 그대로 컴파일되고 시험을 통과해야 한다(W-1). 엔진은 계약 25의 꼴에 `NotInThisStage`로 답한다(S2-C3 행 i1).
-- 같은 main에서 S2-C3(행 h2~j3)이 `hbs_plan`의 `src/fixtures/checks.rs`, `fixtures/s2/checks/`, `hbs_plan.md` 4.13절을 고친다. 이 꾸러미는 그것들을 고치지 않는다.
+- 같은 main에서 S2-C3(행 h2~j3)이 돌고, 그 가지에는 이미 `hbs_plan`의 `src/fixtures/checks.rs`, `src/fixtures/mod.rs`, `tests/checks/**`, `tests/hbs_plan.rs`(모듈 줄 하나), `hbs_plan.md` 4.13절의 변경이 있다(아직 main에 없다). 두 가지가 같은 줄을 고치지 않도록 이 꾸러미는 그 파일들을 고치지 않는다: 새 시험은 `tests/hbs_plan.rs`에 모듈 줄을 더하는 대신 이 꾸러미의 새 시험 대상 파일(`tests/` 바로 아래의 새 `.rs`와 그 모듈 폴더)에 둔다. 기존 시험 모듈 안의 사례를 고치는 것은 된다.
 
 ## 범위 밖
 

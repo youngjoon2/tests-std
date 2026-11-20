@@ -1,0 +1,7 @@
+# S2-N9a stage-2 wave 3a: hbs_plan part 1 (binding)
+base BASE
+path crates/hbs_plan/src/*.rs
+path crates/hbs_plan/tests/**
+path docs/interfaces/hbs_plan.md
+crate hbs_engine
+crate hbs_cli
