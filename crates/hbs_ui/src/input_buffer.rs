@@ -174,6 +174,34 @@ impl InputBuffer {
     pub fn unmark(&mut self) {
         self.composition = None;
     }
+    /// The document editor's row buffer (contract 46): `text` as it is, a lone carriage return
+    /// included, with the selection `anchor..caret` in bytes of `text`. The caller gives char
+    /// boundaries of `text`. Single-line rules still apply to everything replaced or marked
+    /// later, so a line break never enters through the input handler.
+    pub(crate) fn load_row(text: &str, anchor: usize, caret: usize) -> Self {
+        Self {
+            text: text.to_owned(),
+            anchor,
+            caret,
+            ..Self::default()
+        }
+    }
+    /// The byte range of `text` a replace or mark with `range` targets: the UTF-16 `range`
+    /// converted and checked, or the composition, or the selection.
+    pub(crate) fn target_bytes(
+        &self,
+        range: Option<Range<usize>>,
+    ) -> Result<Range<usize>, InputError> {
+        self.target(range)
+    }
+    /// The text the composition stands in for, kept apart from the composing string.
+    pub(crate) fn mark_original(&self) -> Option<&str> {
+        self.composition.as_ref().map(|mark| mark.original.as_str())
+    }
+    /// The selection end that is not the caret.
+    pub(crate) fn anchor(&self) -> usize {
+        self.anchor
+    }
     pub fn cursor(&mut self, byte: usize, extend: bool) -> Result<(), InputError> {
         self.validate_bytes(&(byte..byte))?;
         self.caret = byte;
@@ -462,6 +490,28 @@ mod tests {
         b.replace(None, "한").unwrap();
         b.replace(None, "한").unwrap();
         assert_eq!(b.value(), "한한"); // Normal repeated input must remain.
+    }
+
+    #[test]
+    fn a_loaded_row_keeps_a_lone_carriage_return_and_still_refuses_line_breaks() {
+        // Contract 46: the document editor loads one row as it is.
+        let mut b = InputBuffer::load_row("a\rb😀", 1, 2);
+        assert_eq!(b.text(), "a\rb😀");
+        assert_eq!((b.anchor(), b.caret(), b.selection()), (1, 2, 1..2));
+        assert_eq!(b.selected_utf16(), 1..2);
+        assert_eq!(b.target_bytes(None), Ok(1..2));
+        assert_eq!(b.target_bytes(Some(3..5)), Ok(3..7));
+        assert_eq!(b.target_bytes(Some(4..4)), Err(InputError::SplitSurrogate));
+        let saved = b.clone();
+        assert_eq!(b.replace(None, "\r"), Err(InputError::Multiline));
+        assert_eq!(b, saved);
+        b.mark(None, "한", Some(1..1)).unwrap();
+        assert_eq!(b.mark_original(), Some("\r"));
+        assert_eq!(b.target_bytes(None), Ok(1..4));
+        assert_eq!(b.value(), "a\rb😀");
+        b.unmark();
+        assert_eq!(b.mark_original(), None);
+        assert_eq!(b.text(), "a한b😀");
     }
 
     #[test]

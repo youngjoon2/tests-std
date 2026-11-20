@@ -8,7 +8,7 @@ use gpui::{
     prelude::*,
 };
 use hbs_ui::{
-    InputError, InputTextStyle, TextInput, TextInputEvent,
+    InputError, InputTextStyle, TextInput, TextInputEvent, UiAppearance,
     editor::{
         DocumentEditor, EDITOR_CONTEXT, EDITOR_GUTTER_MIN_DIGITS, EDITOR_HSCROLL_MARGIN_COLUMNS,
         EDITOR_INDENT_MAX, EDITOR_SCROLL_MARGIN_ROWS, EDITOR_TAB_COLUMNS, EditorError, EditorFrame,
@@ -159,12 +159,40 @@ fn a_new_editor_is_idle_at_generation_zero_with_the_caret_at_the_first_offset(
     let (mut harness, source) = editor(cx, PlainText::new(false, &[("ab", "\n"), ("cd", "")]));
     let held = harness.read(|editor, _| editor.source());
     assert!(Rc::ptr_eq(&held, &(source.clone() as Rc<dyn EditorSource>)));
+    // Built in the open window but never painted: no frame and no caret bounds yet.
+    let (unpainted, unpainted_caret) = harness.update(|_, window, cx| {
+        let host = Rc::new(RecordingHost::new(PlainText::new(
+            false,
+            &[("ab", "\n"), ("cd", "")],
+        )));
+        let source = host.source();
+        let appearance = cx.new(|cx| UiAppearance::defaults(window, cx));
+        let options = EditorOptions::new(4, Some("#".into()), LineBreak::Lf).unwrap();
+        let other =
+            cx.new(|cx| DocumentEditor::new(appearance, options, source, host, 2, window, cx));
+        let other = other.read(cx);
+        (other.frame().clone(), other.caret_bounds(0))
+    });
+    assert_eq!(unpainted, EditorFrame::default());
+    assert_eq!(unpainted_caret, None);
+    // `Harness::new` painted one frame: the record is that frame's, with the caret in it.
     harness.read(|editor, _| {
         assert_eq!(editor.generation(), 0);
         assert_eq!(editor.selection(), Selection::caret(0));
         assert_eq!(editor.composition(), None);
-        assert_eq!(editor.frame(), &EditorFrame::default());
-        assert_eq!(editor.caret_bounds(0), None);
+        let frame = editor.frame();
+        assert!(frame.bounds.is_some() && frame.gutter.is_some());
+        assert_eq!(frame.find_bar, None);
+        assert_eq!(frame.find_status, FindStatus::Hidden);
+        assert_eq!(frame.total_rows, 2);
+        let rows: Vec<usize> = frame.rows.iter().map(|row| row.row).collect();
+        assert_eq!(rows, [0, 1]);
+        assert!(!frame.focused);
+        assert!(frame.composition.is_empty() && frame.matches.is_empty());
+        let text = frame.text.unwrap();
+        let caret = editor.caret_bounds(0).unwrap();
+        assert!(caret.left() >= text.left() && caret.right() <= text.right());
+        assert!(caret.top() >= text.top() && caret.bottom() <= text.bottom());
     });
 }
 

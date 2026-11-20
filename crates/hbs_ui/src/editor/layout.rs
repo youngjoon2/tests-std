@@ -1,0 +1,204 @@
+// GPUI shaping and cursor API usage: https://github.com/zed-industries/zed,
+// e8bc16acee5ae1937600d571d441c4b5d7b0d288,
+// crates/gpui/src/text_system/{line.rs,line_layout.rs} (Apache-2.0). See ../../NOTICE.md.
+// The display text, its offset map and the tab stops are local (`hbs_ui.md` 46.12).
+//! The display text of one row (`hbs_ui.md` 46.12, `ux.md` 4.6): a tab character is white space
+//! up to the next tab stop, every other C0 control character and U+007F is drawn as its control
+//! picture. Caret, selection, matches, candidate bounds and pointer hits all go through the map
+//! between row offsets and x positions kept here.
+use crate::metrics::FONT_FAMILY;
+use gpui::{Hsla, Pixels, ShapedLine, SharedString, TextRun, Window, font, px};
+
+/// The text of a row between two tab characters, shaped once.
+#[derive(Clone)]
+pub(super) struct Segment {
+    /// Row offsets (bytes of the row text) this segment draws.
+    pub start: usize,
+    pub end: usize,
+    /// Left edge from the start of the row's text area.
+    pub x: Pixels,
+    pub line: ShapedLine,
+    /// Row offsets of the control characters in the segment; each is one byte in the row
+    /// text and three bytes (its picture) in the shaped text.
+    controls: Vec<usize>,
+}
+
+/// A tab character: white space from `x` to the next tab stop.
+#[derive(Clone, Copy)]
+struct Tab {
+    at: usize,
+    x: Pixels,
+    end: Pixels,
+}
+
+/// One row as drawn.
+#[derive(Clone)]
+pub(super) struct RowLayout {
+    /// Bytes of the row text the layout was made from.
+    pub len: usize,
+    pub segments: Vec<Segment>,
+    tabs: Vec<Tab>,
+    /// The right edge of the row's text.
+    pub width: Pixels,
+}
+
+/// The drawn form of a control character: U+2400 plus its code, U+2421 for U+007F.
+fn control_picture(c: char) -> Option<char> {
+    match c {
+        '\t' => None,
+        '\u{0}'..='\u{1f}' => char::from_u32(0x2400 + c as u32),
+        '\u{7f}' => Some('\u{2421}'),
+        _ => None,
+    }
+}
+
+impl RowLayout {
+    /// Shapes `text` (one row, no ending) with the content font. `tab` is the distance between
+    /// tab stops, `color` and `muted` the colours of text and control pictures.
+    pub fn new(
+        text: &str,
+        font_size: Pixels,
+        tab: Pixels,
+        color: Hsla,
+        muted: Hsla,
+        window: &Window,
+    ) -> Self {
+        let mut segments = Vec::new();
+        let mut tabs = Vec::new();
+        let mut x = px(0.);
+        let mut start = 0;
+        for (at, c) in text
+            .char_indices()
+            .filter(|(_, c)| *c == '\t')
+            .chain(std::iter::once((text.len(), '\0')))
+        {
+            if at > start {
+                let segment = Segment::new(text, start..at, x, font_size, color, muted, window);
+                x += segment.line.width();
+                segments.push(segment);
+            }
+            if at < text.len() && c == '\t' {
+                let stop = if tab > px(0.) {
+                    tab * ((x / tab).floor() + 1.)
+                } else {
+                    x
+                };
+                tabs.push(Tab { at, x, end: stop });
+                x = stop;
+            }
+            start = at + 1;
+        }
+        Self {
+            len: text.len(),
+            segments,
+            tabs,
+            width: x,
+        }
+    }
+
+    /// The x of a row offset (a scalar boundary of the row text, at most its length).
+    pub fn x_for(&self, offset: usize) -> Pixels {
+        if let Some(tab) = self.tabs.iter().find(|tab| tab.at == offset) {
+            return tab.x;
+        }
+        for segment in &self.segments {
+            if (segment.start..=segment.end).contains(&offset) {
+                return segment.x + segment.line.x_for_index(segment.shaped_index(offset));
+            }
+        }
+        if offset == 0 { px(0.) } else { self.width }
+    }
+
+    /// The row offset closest to `x`.
+    pub fn offset_for(&self, x: Pixels) -> usize {
+        if x <= px(0.) {
+            return 0;
+        }
+        for tab in &self.tabs {
+            if x >= tab.x && x <= tab.end {
+                return if x - tab.x < tab.end - x {
+                    tab.at
+                } else {
+                    tab.at + 1
+                };
+            }
+        }
+        for segment in &self.segments {
+            let right = segment.x + segment.line.width();
+            if x >= segment.x && x <= right {
+                return segment.row_offset(segment.line.closest_index_for_x(x - segment.x));
+            }
+        }
+        self.len
+    }
+}
+
+impl Segment {
+    fn new(
+        text: &str,
+        range: std::ops::Range<usize>,
+        x: Pixels,
+        font_size: Pixels,
+        color: Hsla,
+        muted: Hsla,
+        window: &Window,
+    ) -> Self {
+        let mut shown = String::with_capacity(range.len());
+        let mut runs: Vec<TextRun> = Vec::new();
+        let mut controls = Vec::new();
+        let run = TextRun {
+            len: 0,
+            font: font(FONT_FAMILY),
+            color,
+            ..Default::default()
+        };
+        for (at, c) in text[range.clone()].char_indices() {
+            let before = shown.len();
+            let picture = control_picture(c);
+            match picture {
+                Some(picture) => {
+                    controls.push(range.start + at);
+                    shown.push(picture);
+                }
+                None => shown.push(c),
+            }
+            let wanted = if picture.is_some() { muted } else { color };
+            match runs.last_mut() {
+                Some(last) if last.color == wanted => last.len += shown.len() - before,
+                _ => runs.push(TextRun {
+                    len: shown.len() - before,
+                    color: wanted,
+                    ..run.clone()
+                }),
+            }
+        }
+        let shown: SharedString = shown.into();
+        let line = window
+            .text_system()
+            .shape_line(shown, font_size, &runs, None);
+        Self {
+            start: range.start,
+            end: range.end,
+            x,
+            line,
+            controls,
+        }
+    }
+
+    /// The byte index in the shaped text of a row offset inside this segment.
+    fn shaped_index(&self, offset: usize) -> usize {
+        let before = self.controls.partition_point(|&at| at < offset);
+        offset - self.start + 2 * before
+    }
+
+    /// The row offset of a byte index of the shaped text.
+    fn row_offset(&self, index: usize) -> usize {
+        let before = self
+            .controls
+            .iter()
+            .enumerate()
+            .take_while(|(count, at)| **at - self.start + 2 * count < index)
+            .count();
+        self.start + index - 2 * before
+    }
+}

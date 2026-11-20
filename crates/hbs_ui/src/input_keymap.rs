@@ -2,6 +2,7 @@
 // e8bc16acee5ae1937600d571d441c4b5d7b0d288,
 // crates/gpui/src/{keymap.rs,keymap/binding.rs,platform/keystroke.rs} (Apache-2.0).
 // See ../NOTICE.md. T058 v2 decision 10 requires application bindings FIRST.
+use crate::editor::{EDITOR_CONTEXT, EDITOR_KEYMAP};
 use gpui::{App, Global, KeyBinding, NoAction};
 use std::collections::BTreeSet;
 
@@ -94,6 +95,14 @@ pub fn install_text_input_keymap(cx: &mut App) -> Result<(), String> {
         .extend(EDIT_KEYS.map(|key| KeyBinding::new(key, NoAction {}, Some(TEXT_INPUT_CONTEXT))));
     bindings.extend(
         AREA_EDIT_KEYS.map(|key| KeyBinding::new(key, NoAction {}, Some(TEXT_AREA_CONTEXT))),
+    );
+    // Contract 46: the document editor's text carries `HbsTextInput HbsEditor`, so the keys
+    // above protect it too; the other rows of its key table are protected in `HbsEditor`.
+    bindings.extend(
+        EDITOR_KEYMAP
+            .iter()
+            .filter(|(key, _)| !EDIT_KEYS.contains(key))
+            .map(|(key, _)| KeyBinding::new(key, NoAction {}, Some(EDITOR_CONTEXT))),
     );
     cx.bind_keys(bindings);
     cx.set_global(Installed);

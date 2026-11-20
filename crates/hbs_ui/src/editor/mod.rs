@@ -1,18 +1,35 @@
-//! The document editor widget with its find-and-replace bar (contract 46; S1-CG plan 3.1).
+//! The document editor widget with its find-and-replace bar (contract 46; `hbs_ui.md` 46.3 to
+//! 46.15).
 //!
 //! The widget is a controlled part without a text model of its own: it takes a read-only
-//! [`EditorSource`] and asks an [`EditorHost`] for every change (plan 2.2). It owns the caret,
-//! the selection, the scroll position, the composing string and the find bar state.
+//! [`EditorSource`] and asks an [`EditorHost`] for every change (46.4). It owns the caret, the
+//! selection, the scroll position, the composing string and the find bar state.
 //!
-//! Skeleton of contract 46 (plan G-1): value types, constants, key tables, fixed strings, the
-//! constructor and the accessors work; the methods that need the widget's body answer
-//! [`EditorError::NotInThisStage`], `render` draws only that error's text, and the input
-//! handler rejects every change with it. Package S1-G1a fills the body.
-use crate::{InputError, InputTextStyle, TextInput, UiAppearance, focus_handle, theme::Token};
-use gpui::{
-    App, Bounds, Context, Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable, Pixels,
-    Point, Render, SharedString, UTF16Selection, Window, div, prelude::*,
+//! Files: `text` reads the source by rows, caret places and words; `rules` turns the editing
+//! rules into byte edits; `layout` is the display text of one row; `element` draws and records
+//! the frame; `input` is the input handler on the kit's one input core.
+mod element;
+mod input;
+mod layout;
+mod rules;
+mod text;
+
+use crate::{
+    InputError, InputTextStyle, TextInput, TextInputEvent, UiAppearance, focus_handle,
+    input_buffer::InputBuffer,
+    input_focus::{self, AfterComposition, CompositionInput},
+    metrics::FONT_FAMILY,
+    scrollbar::{ScrollAxis, Scrollbar},
+    theme::Token,
 };
+use element::{Metrics, View};
+use gpui::{
+    App, Bounds, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, Focusable,
+    KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, Render,
+    ScrollHandle, SharedString, Subscription, TextRun, Window, font, point, prelude::*, px, size,
+};
+use layout::RowLayout;
+use rules::Plan;
 use std::{fmt, ops::Range, rc::Rc};
 
 /// The key context of the text element, set beside [`crate::TEXT_INPUT_CONTEXT`].
@@ -499,8 +516,6 @@ pub enum EditorError {
     TooManyMatches,
     /// The selection holds U+0000, which the Windows clipboard cannot carry.
     ClipboardNul,
-    /// The body of this function is not in this stage (plan G-1).
-    NotInThisStage,
 }
 
 impl fmt::Display for EditorError {
@@ -520,7 +535,6 @@ impl fmt::Display for EditorError {
             Self::SourceChanged => f.write_str("글이 바뀌어 조합 중인 글자를 버렸습니다"),
             Self::TooManyMatches => write!(f, "일치 범위가 {FIND_MATCHES_MAX}개를 넘습니다"),
             Self::ClipboardNul => f.write_str("U+0000이 든 글은 클립보드에 넣을 수 없습니다"),
-            Self::NotInThisStage => f.write_str("이 단계에 없음"),
         }
     }
 }
@@ -583,17 +597,128 @@ pub struct EditorFrame {
 /// The document editor: a gutter, the text and a find-and-replace bar.
 pub struct DocumentEditor {
     appearance: Entity<UiAppearance>,
-    #[expect(dead_code, reason = "read by the body of package S1-G1a (plan G-1)")]
     options: EditorOptions,
     source: Rc<dyn EditorSource>,
-    #[expect(dead_code, reason = "called by the body of package S1-G1a (plan G-1)")]
     host: Rc<dyn EditorHost>,
     focus: FocusHandle,
     generation: u64,
     selection: Selection,
-    composition: Option<SharedString>,
+    /// The composition, held in the kit's row buffer (46.10).
+    composition: Option<Composing>,
+    /// The typing run the next request may continue (46.7 `continues`).
+    run: Option<Run>,
+    /// The horizontal position kept over successive vertical moves.
+    preferred_x: Option<Pixels>,
+    find: Find,
     find_inputs: [Entity<TextInput>; 2],
+    /// A focus handover waiting for a painted frame (`input_focus`).
+    pending: Option<AfterComposition>,
+    handoff_scheduled: bool,
+    dragging: bool,
+    scroll: ScrollHandle,
+    scrollbars: [Scrollbar; 2],
+    reveal: Option<Reveal>,
+    view: View,
     frame: EditorFrame,
+    paint_error: Option<SharedString>,
+    _query: Subscription,
+}
+
+/// A composition: the kit's buffer loaded with one row and the composing string in place.
+struct Composing {
+    buffer: InputBuffer,
+    /// Offset of the row's first content byte.
+    row_start: usize,
+    /// The composing string's range in the buffer text, the string, and the length of the row
+    /// text it stands in for; read from the buffer when the composition was made.
+    mark: Range<usize>,
+    text: String,
+    original: usize,
+}
+
+impl Composing {
+    /// `None` when the buffer holds no composition.
+    fn new(buffer: InputBuffer, row_start: usize) -> Option<Self> {
+        let mark = buffer.mark_range()?;
+        let text = buffer.text().get(mark.clone())?.to_owned();
+        let original = buffer.mark_original()?.len();
+        Some(Self {
+            buffer,
+            row_start,
+            mark,
+            text,
+            original,
+        })
+    }
+
+    /// The source range the composing string stands in for.
+    fn source_range(&self) -> Range<usize> {
+        let start = self.row_start + self.mark.start;
+        start..start + self.original
+    }
+}
+
+/// The run a request may continue (46.7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Run {
+    /// Typed text or a commit ended at `end`.
+    Insert { end: usize },
+    /// A one-scalar deletion in one direction left the caret at `caret`.
+    Delete { backward: bool, caret: usize },
+    /// The widget deleted a selection across rows before a composition (46.10).
+    BeforeComposition { caret: usize },
+}
+
+/// What the next frame brings into view.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Reveal {
+    /// The caret, with the scroll margins (keyboard).
+    Caret,
+    /// A range, with the scroll margins (`reveal`, a match).
+    Range(Range<usize>),
+    /// The caret, without margins (a drag).
+    Pointer,
+}
+
+/// The state of the find bar (46.11).
+#[derive(Default)]
+struct Find {
+    shown: bool,
+    replace: bool,
+    case_sensitive: bool,
+    query: SharedString,
+    request: Option<FindRequest>,
+    answered: bool,
+    matches: Vec<Range<usize>>,
+    complete: bool,
+    active: usize,
+}
+
+impl Find {
+    fn status(&self) -> FindStatus {
+        if !self.shown {
+            FindStatus::Hidden
+        } else if self.query.is_empty() {
+            FindStatus::EmptyQuery
+        } else if !self.matches.is_empty() {
+            FindStatus::Matches {
+                active: self.active,
+                total: self.matches.len(),
+                complete: self.complete,
+            }
+        } else if self.answered && self.complete {
+            FindStatus::NoMatch
+        } else {
+            FindStatus::Searching
+        }
+    }
+
+    fn drop_matches(&mut self) {
+        self.matches.clear();
+        self.complete = false;
+        self.answered = false;
+        self.active = 0;
+    }
 }
 
 impl EventEmitter<EditorEvent> for DocumentEditor {}
@@ -602,6 +727,56 @@ impl Focusable for DocumentEditor {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
     }
+}
+
+impl CompositionInput for DocumentEditor {
+    fn input_focus(&self) -> &FocusHandle {
+        &self.focus
+    }
+    fn blocks_composite_keys(&self) -> bool {
+        self.composition.is_some() || self.pending.is_some()
+    }
+    fn request_handoff(&mut self, action: AfterComposition, cx: &mut Context<Self>) {
+        // Keep this handler installed, not accepting text, for one painted frame (T004 G4,
+        // G5). A second request replaces only the action.
+        self.pending = Some(action);
+        cx.notify();
+    }
+}
+
+/// Whether a keystroke is the one a key table row names (single keystrokes only).
+fn keystroke_is(key: &str, keystroke: &Keystroke) -> bool {
+    let mut parts: Vec<&str> = key.split('-').collect();
+    let Some(name) = parts.pop() else {
+        return false;
+    };
+    let (mut control, mut shift, mut alt) = (false, false, false);
+    for part in parts {
+        match part {
+            "ctrl" => control = true,
+            "shift" => shift = true,
+            "alt" => alt = true,
+            _ => return false,
+        }
+    }
+    let modifiers = keystroke.modifiers;
+    keystroke.key == name
+        && modifiers.control == control
+        && modifiers.shift == shift
+        && modifiers.alt == alt
+        && !modifiers.platform
+        && !modifiers.function
+}
+
+/// The actions that act only while the find bar is shown (46.6).
+fn needs_bar(action: EditorAction) -> bool {
+    matches!(
+        action,
+        EditorAction::FindNext
+            | EditorAction::FindPrevious
+            | EditorAction::ToggleFindCase
+            | EditorAction::CloseFind
+    )
 }
 
 impl DocumentEditor {
@@ -619,18 +794,64 @@ impl DocumentEditor {
         cx: &mut Context<Self>,
     ) -> Self {
         let focus = focus_handle(tab_index, cx);
-        let find_inputs = [(); 2].map(|()| {
-            cx.new(|cx| {
-                TextInput::new(
-                    appearance.clone(),
-                    InputTextStyle::Ui,
-                    tab_index,
-                    window,
-                    cx,
-                )
-            })
+        let find_inputs =
+            [FIND_QUERY_PLACEHOLDER, FIND_REPLACEMENT_PLACEHOLDER].map(|placeholder| {
+                cx.new(|cx| {
+                    let mut input = TextInput::new(
+                        appearance.clone(),
+                        InputTextStyle::Ui,
+                        tab_index,
+                        window,
+                        cx,
+                    );
+                    // `set_placeholder` refuses only text with a line break, and reports that
+                    // itself as `Rejected`; these are fixed one-line strings whose text the
+                    // fixture copy test pins.
+                    let _ = input.set_placeholder(placeholder, window, cx);
+                    input
+                })
+            });
+        cx.observe_in(&appearance, window, |this, _, _, cx| {
+            this.view.metrics = None;
+            this.reveal = Some(Reveal::Caret);
+            cx.notify();
+        })
+        .detach();
+        cx.on_focus(&focus, window, |_, window, cx| {
+            input_focus::register_input(window, cx.weak_entity(), cx);
+            cx.notify();
+        })
+        .detach();
+        cx.on_blur(&focus, window, |this, window, cx| {
+            this.pending = None;
+            this.dragging = false;
+            this.commit_local(window, cx);
+            this.run = None;
+            cx.notify();
+        })
+        .detach();
+        cx.observe_window_activation(window, |this, window, cx| {
+            if !window.is_window_active() && this.focus.is_focused(window) {
+                this.pending = None;
+                // T058 decision 6: a late native result after this can repeat a syllable.
+                this.commit_local(window, cx);
+            }
+        })
+        .detach();
+        let window_id = window.window_handle().window_id();
+        let entity_id = cx.entity_id();
+        cx.on_release(move |_, cx| input_focus::remove_input(window_id, entity_id, cx))
+            .detach();
+        // The query drives the search; the replacement is read when a replace is asked for.
+        let query = cx.subscribe(&find_inputs[0], |this, _, event: &TextInputEvent, cx| {
+            if let TextInputEvent::Changed(value) = event {
+                this.find.query = value.clone();
+                this.search(cx);
+                cx.notify();
+            }
         });
-        let start = source.line(0).map_or(0, |line| line.start);
+        let scroll = ScrollHandle::new();
+        let start = text::first_offset(source.as_ref());
         Self {
             appearance,
             options,
@@ -640,8 +861,23 @@ impl DocumentEditor {
             generation: 0,
             selection: Selection::caret(start),
             composition: None,
+            run: None,
+            preferred_x: None,
+            find: Find::default(),
             find_inputs,
+            pending: None,
+            handoff_scheduled: false,
+            dragging: false,
+            scrollbars: [
+                Scrollbar::new(ScrollAxis::Vertical, scroll.clone()),
+                Scrollbar::new(ScrollAxis::Horizontal, scroll.clone()),
+            ],
+            scroll,
+            reveal: None,
+            view: View::default(),
             frame: EditorFrame::default(),
+            paint_error: None,
+            _query: query,
         }
     }
     /// The source the widget shows.
@@ -658,7 +894,9 @@ impl DocumentEditor {
     }
     /// The composing string: display state, not in the source.
     pub fn composition(&self) -> Option<&str> {
-        self.composition.as_deref()
+        self.composition
+            .as_ref()
+            .map(|composing| composing.text.as_str())
     }
     /// The query field and the replacement field of the find bar, in that order.
     pub fn find_inputs(&self) -> [Entity<TextInput>; 2] {
@@ -669,49 +907,150 @@ impl DocumentEditor {
         &self.frame
     }
     /// The caret rectangle at `offset` from the last paint; `None` for a row that was not
-    /// painted.
-    pub fn caret_bounds(&self, _offset: usize) -> Option<Bounds<Pixels>> {
-        // The skeleton paints no row (plan G-1), so no offset has a place yet.
-        None
+    /// painted and for an offset that is not a caret place. Not clipped to the viewport.
+    pub fn caret_bounds(&self, offset: usize) -> Option<Bounds<Pixels>> {
+        if !self.view.painted || !text::is_caret_place(self.source.as_ref(), offset) {
+            return None;
+        }
+        let row = text::row_of(self.source.as_ref(), offset);
+        let local = self.display_offset(row, offset)?;
+        let cached = self.view.cached(row)?;
+        let metrics = self.view.metrics.as_ref()?;
+        let x = self.view.origin.x + cached.layout.x_for(local);
+        let top = self.view.origin.y + metrics.row_height * row as f32;
+        Some(Bounds::new(point(x, top), size(px(1.), metrics.row_height)))
     }
+    /// Replaces the source (46.9). `Reset`: another text; caret to the first offset, scroll to
+    /// the start. `Replaced { old, new }`: the same text edited elsewhere; a pair that does
+    /// not fit is `Err(Input(InvalidRange))` and the widget keeps its source.
     pub fn set_source(
         &mut self,
-        _source: Rc<dyn EditorSource>,
-        _change: SourceChange,
+        source: Rc<dyn EditorSource>,
+        change: SourceChange,
         _window: &mut Window,
-        _cx: &mut Context<Self>,
+        cx: &mut Context<Self>,
     ) -> Result<(), EditorError> {
-        Err(EditorError::NotInThisStage)
+        match change {
+            SourceChange::Reset => {
+                if self.composition.take().is_some() {
+                    cx.emit(EditorEvent::Rejected(EditorError::SourceChanged));
+                }
+                let start = text::first_offset(source.as_ref());
+                self.take_source(source, cx);
+                self.view.content_right = px(0.);
+                self.scroll.set_offset(point(px(0.), px(0.)));
+                self.reveal = None;
+                self.run = None;
+                self.preferred_x = None;
+                self.set_selection_internal(Selection::caret(start), cx);
+            }
+            SourceChange::Replaced { old, new } => {
+                let held = self.source.as_ref();
+                let fits = old.start <= old.end
+                    && new.start <= new.end
+                    && old.start == new.start
+                    && old.end <= held.len()
+                    && new.end <= source.len()
+                    && text::is_char_boundary(held, old.start)
+                    && text::is_char_boundary(held, old.end)
+                    && text::is_char_boundary(source.as_ref(), new.start)
+                    && text::is_char_boundary(source.as_ref(), new.end)
+                    && held.len() - old.len() + new.len() == source.len();
+                if !fits {
+                    return Err(EditorError::Input(InputError::InvalidRange));
+                }
+                let delta = new.len() as isize - old.len() as isize;
+                let map = |end: usize| {
+                    if end < old.start {
+                        end
+                    } else if end > old.end {
+                        end.saturating_add_signed(delta)
+                    } else {
+                        new.end
+                    }
+                };
+                let selection = Selection {
+                    anchor: map(self.selection.anchor),
+                    head: map(self.selection.head),
+                };
+                if let Some(composing) = self.composition.take() {
+                    let place = composing.source_range();
+                    if old.start <= place.end && old.end >= place.start {
+                        cx.emit(EditorEvent::Rejected(EditorError::SourceChanged));
+                    } else {
+                        let shift = if old.end < place.start { delta } else { 0 };
+                        self.composition = recompose(&composing, source.as_ref(), place, shift);
+                        if self.composition.is_none() {
+                            cx.emit(EditorEvent::Rejected(EditorError::SourceChanged));
+                        }
+                    }
+                }
+                let snapped = Selection {
+                    anchor: snap_to_caret_place(source.as_ref(), selection.anchor),
+                    head: snap_to_caret_place(source.as_ref(), selection.head),
+                };
+                self.take_source(source, cx);
+                self.run = None;
+                self.preferred_x = None;
+                self.set_selection_internal(snapped, cx);
+            }
+        }
+        cx.notify();
+        Ok(())
     }
     /// Both ends must be caret places (else `Err(PositionOutOfRange)`).
     pub fn set_selection(
         &mut self,
-        _selection: Selection,
+        selection: Selection,
         _window: &mut Window,
-        _cx: &mut Context<Self>,
+        cx: &mut Context<Self>,
     ) -> Result<(), EditorError> {
-        Err(EditorError::NotInThisStage)
+        if self.composition.is_some() {
+            return Err(EditorError::Input(InputError::Composing));
+        }
+        let source = self.source.as_ref();
+        if !text::is_caret_place(source, selection.anchor)
+            || !text::is_caret_place(source, selection.head)
+        {
+            return Err(EditorError::PositionOutOfRange);
+        }
+        self.run = None;
+        self.preferred_x = None;
+        self.set_selection_internal(selection, cx);
+        Ok(())
     }
     /// Both ends must be caret places (else `Err(PositionOutOfRange)`), checked first; a range
     /// that ends before it starts is `Err(Input(InvalidRange))` and nothing scrolls. An empty
     /// range reveals that caret place (answer b to row 3).
     pub fn reveal(
         &mut self,
-        _range: Range<usize>,
+        range: Range<usize>,
         _window: &mut Window,
-        _cx: &mut Context<Self>,
+        cx: &mut Context<Self>,
     ) -> Result<(), EditorError> {
-        Err(EditorError::NotInThisStage)
+        let source = self.source.as_ref();
+        if !text::is_caret_place(source, range.start) || !text::is_caret_place(source, range.end) {
+            return Err(EditorError::PositionOutOfRange);
+        }
+        if range.end < range.start {
+            return Err(EditorError::Input(InputError::InvalidRange));
+        }
+        self.reveal = Some(Reveal::Range(range));
+        cx.notify();
+        Ok(())
     }
     /// Does what the key of `action` does. A request the host refuses is reported as for the
     /// key, with `Rejected(Refused)`, and the call returns `Ok(())`.
     pub fn perform(
         &mut self,
-        _action: EditorAction,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
+        action: EditorAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> Result<(), EditorError> {
-        Err(EditorError::NotInThisStage)
+        if self.composition.is_some() {
+            return Err(EditorError::Input(InputError::Composing));
+        }
+        self.act(action, false, window, cx)
     }
     /// The owner's way to change the text through the widget. `generation` is the one the
     /// edits were computed for; `selection_after: None` collapses the caret at the end of the
@@ -720,23 +1059,44 @@ impl DocumentEditor {
     /// emitted `Rejected(Refused)` (decision A1.8). An error sends nothing.
     pub fn edit(
         &mut self,
-        _generation: u64,
-        _edits: Vec<TextEdit>,
-        _kind: EditKind,
-        _selection_after: Option<Selection>,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
+        generation: u64,
+        edits: Vec<TextEdit>,
+        kind: EditKind,
+        selection_after: Option<Selection>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> Result<bool, EditorError> {
-        Err(EditorError::NotInThisStage)
+        if self.composition.is_some() {
+            return Err(EditorError::Input(InputError::Composing));
+        }
+        if generation != self.generation {
+            return Err(EditorError::Stale);
+        }
+        if edits.is_empty() {
+            return Ok(true);
+        }
+        let selection_after =
+            rules::check_owner_edits(self.source.as_ref(), &edits, selection_after)?;
+        Ok(self.send(
+            Plan {
+                edits,
+                kind,
+                selection_after,
+                one_scalar: None,
+            },
+            window,
+            cx,
+        ))
     }
     /// Commits the composing string once. A commit the host refuses is reported as for the
     /// input method, with `Rejected(Refused)`, and the call returns `Ok(())`.
     pub fn commit_composition(
         &mut self,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> Result<(), EditorError> {
-        Err(EditorError::NotInThisStage)
+        self.commit_local(window, cx);
+        Ok(())
     }
     /// `Ok(true)` when `request` is the current one and the matches were taken, `Ok(false)`
     /// when it is late and was ignored unchecked (its ranges belong to a text the widget no
@@ -749,82 +1109,800 @@ impl DocumentEditor {
     /// request still waits for its answer.
     pub fn set_find_matches(
         &mut self,
-        _request: &FindRequest,
-        _matches: FindMatches,
-        _cx: &mut Context<Self>,
+        request: &FindRequest,
+        matches: FindMatches,
+        cx: &mut Context<Self>,
     ) -> Result<bool, EditorError> {
-        Err(EditorError::NotInThisStage)
+        if !self.find.shown || self.find.answered || self.find.request.as_ref() != Some(request) {
+            return Ok(false);
+        }
+        if matches.ranges.len() > FIND_MATCHES_MAX {
+            return Err(EditorError::TooManyMatches);
+        }
+        let source = self.source.as_ref();
+        let mut end = 0;
+        for (index, range) in matches.ranges.iter().enumerate() {
+            if range.is_empty()
+                || range.end > source.len()
+                || !text::is_char_boundary(source, range.start)
+                || !text::is_char_boundary(source, range.end)
+            {
+                return Err(EditorError::InvalidMatch { index });
+            }
+            if range.start < end {
+                return Err(EditorError::Overlap);
+            }
+            end = range.end;
+        }
+        let start = self.selection.range().start;
+        self.find.active = matches
+            .ranges
+            .iter()
+            .position(|range| range.start >= start)
+            .unwrap_or(0);
+        self.find.matches = matches.ranges;
+        self.find.complete = matches.complete;
+        self.find.answered = true;
+        cx.notify();
+        Ok(true)
+    }
+
+    fn set_selection_internal(&mut self, selection: Selection, cx: &mut Context<Self>) {
+        if self.selection != selection {
+            self.selection = selection;
+            cx.emit(EditorEvent::SelectionChanged(selection));
+        }
+        cx.notify();
+    }
+
+    /// Takes a new source: the generation rises, row layouts and matches of the old one go.
+    fn take_source(&mut self, source: Rc<dyn EditorSource>, cx: &mut Context<Self>) {
+        self.source = source;
+        self.generation += 1;
+        self.view.rows.clear();
+        self.search(cx);
+        cx.notify();
+    }
+
+    /// Sends a plan to the host; `true` when it applied it (46.4).
+    fn send(&mut self, plan: Plan, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let continues = self.continues(&plan);
+        let request = EditRequest {
+            edits: plan.edits,
+            kind: plan.kind,
+            continues,
+            selection_after: plan.selection_after,
+        };
+        let host = self.host.clone();
+        match host.edit(&request, window, cx) {
+            Some(source) => {
+                self.take_source(source, cx);
+                self.run = match (request.kind, plan.one_scalar) {
+                    (EditKind::Typing | EditKind::Composition, _) => Some(Run::Insert {
+                        end: request.selection_after.head,
+                    }),
+                    (EditKind::Delete, Some(backward)) => Some(Run::Delete {
+                        backward,
+                        caret: request.selection_after.head,
+                    }),
+                    _ => None,
+                };
+                self.preferred_x = None;
+                self.set_selection_internal(request.selection_after, cx);
+                self.reveal = Some(Reveal::Caret);
+                true
+            }
+            None => {
+                self.run = None;
+                cx.emit(EditorEvent::Rejected(EditorError::Refused));
+                false
+            }
+        }
+    }
+
+    fn continues(&self, plan: &Plan) -> bool {
+        let single = |at: usize| matches!(plan.edits.as_slice(), [edit] if edit.range == (at..at));
+        match (self.run, plan.kind) {
+            (Some(Run::Insert { end }), EditKind::Typing | EditKind::Composition) => single(end),
+            (Some(Run::BeforeComposition { caret }), EditKind::Composition) => single(caret),
+            (Some(Run::Delete { backward, caret }), EditKind::Delete) => {
+                plan.one_scalar == Some(backward) && caret == self.selection.head
+            }
+            _ => false,
+        }
+    }
+
+    fn send_plan(&mut self, plan: Option<Plan>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(plan) = plan {
+            self.send(plan, window, cx);
+        }
+    }
+
+    /// One action of a key table (46.6, 46.7, 46.11). `from_field`: a find field has focus.
+    fn act(
+        &mut self,
+        action: EditorAction,
+        from_field: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), EditorError> {
+        use EditorAction as A;
+        let source = self.source.clone();
+        let source = source.as_ref();
+        let selection = self.selection;
+        match action {
+            A::Move(motion) => self.motion(motion, false, window, cx),
+            A::Select(motion) => self.motion(motion, true, window, cx),
+            A::SelectAll => {
+                self.run = None;
+                self.preferred_x = None;
+                self.set_selection_internal(rules::select_all(source), cx);
+                self.reveal = Some(Reveal::Caret);
+            }
+            A::DeleteBackward => self.send_plan(rules::delete(source, selection, true), window, cx),
+            A::DeleteForward => self.send_plan(rules::delete(source, selection, false), window, cx),
+            A::DeleteToPreviousWordStart => {
+                self.send_plan(rules::delete_word(source, selection, true), window, cx)
+            }
+            A::DeleteToNextWordEnd => {
+                self.send_plan(rules::delete_word(source, selection, false), window, cx)
+            }
+            A::InsertLineBreak => {
+                let plan = rules::line_break(source, &self.options, selection);
+                self.send_plan(plan, window, cx)
+            }
+            A::Tab => {
+                let plan = if selection.is_empty() {
+                    rules::tab_spaces(source, &self.options, selection.head)
+                } else {
+                    rules::indent(source, &self.options, selection)
+                };
+                self.send_plan(plan, window, cx)
+            }
+            A::Indent => {
+                let plan = rules::indent(source, &self.options, selection);
+                self.send_plan(plan, window, cx)
+            }
+            A::Backtab | A::Outdent => {
+                let plan = rules::outdent(source, &self.options, selection);
+                self.send_plan(plan, window, cx)
+            }
+            A::ToggleComment => {
+                let plan = rules::toggle_comment(source, &self.options, selection)?;
+                self.send_plan(plan, window, cx)
+            }
+            A::MoveLinesUp | A::MoveLinesDown => {
+                let plan = rules::move_lines(source, selection, action == A::MoveLinesUp);
+                self.send_plan(plan, window, cx)
+            }
+            A::DuplicateLinesUp | A::DuplicateLinesDown => {
+                let up = action == A::DuplicateLinesUp;
+                let plan = rules::duplicate_lines(source, &self.options, selection, up);
+                self.send_plan(plan, window, cx)
+            }
+            A::Cut | A::Copy => {
+                let range = selection.range();
+                if range.is_empty() {
+                    return Ok(());
+                }
+                let text = text::text_of(source, range.clone());
+                if text.contains('\u{0}') {
+                    return Err(EditorError::ClipboardNul);
+                }
+                if action == A::Copy {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                } else if let Some(plan) = rules::replace(source, range, "", EditKind::Cut)
+                    && self.send(plan, window, cx)
+                {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                }
+            }
+            A::Paste => {
+                if let Some(clipboard) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                    let plan = rules::paste(source, &self.options, selection, &clipboard);
+                    self.send_plan(plan, window, cx);
+                }
+            }
+            A::Undo | A::Redo => {
+                let step = if action == A::Undo {
+                    HistoryStep::Undo
+                } else {
+                    HistoryStep::Redo
+                };
+                let host = self.host.clone();
+                if let Some(reply) = host.history(step, window, cx) {
+                    let caret = snap_to_caret_place(reply.source.as_ref(), reply.changed.end);
+                    self.take_source(reply.source, cx);
+                    self.run = None;
+                    self.preferred_x = None;
+                    self.set_selection_internal(Selection::caret(caret), cx);
+                    self.reveal = Some(Reveal::Caret);
+                }
+            }
+            A::OpenFind => self.open_find(false, from_field, window, cx),
+            A::OpenReplace => self.open_find(true, from_field, window, cx),
+            A::ToggleReplace => {
+                if self.find.shown {
+                    self.find.replace = !self.find.replace;
+                    let field = usize::from(self.find.replace);
+                    self.focus_field(field, window, cx);
+                }
+            }
+            A::FindNext | A::FindPrevious => self.step_match(action == A::FindNext, cx),
+            A::ToggleFindCase => {
+                if self.find.shown {
+                    self.find.case_sensitive = !self.find.case_sensitive;
+                    self.search(cx);
+                }
+            }
+            A::ReplaceActive | A::ReplaceAll => self.request_replace(action == A::ReplaceAll, cx),
+            A::FocusText => window.focus(&self.focus, cx),
+            A::CloseFind => {
+                if self.find.shown {
+                    self.find.shown = false;
+                    self.find.replace = false;
+                    self.find.request = None;
+                    self.find.drop_matches();
+                    window.focus(&self.focus, cx);
+                    cx.emit(EditorEvent::FindClosed);
+                }
+            }
+        }
+        cx.notify();
+        Ok(())
+    }
+
+    /// Caret motions and selection extensions (46.7).
+    fn motion(
+        &mut self,
+        motion: Motion,
+        extend: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let source = self.source.clone();
+        let source = source.as_ref();
+        let selection = self.selection;
+        let head = selection.head;
+        let row = text::row_of(source, head);
+        let vertical = matches!(
+            motion,
+            Motion::Up | Motion::Down | Motion::PageUp | Motion::PageDown
+        );
+        let target = match motion {
+            Motion::Left if !extend && !selection.is_empty() => selection.range().start,
+            Motion::Right if !extend && !selection.is_empty() => selection.range().end,
+            Motion::Left => text::previous_place(source, head),
+            Motion::Right => text::next_place(source, head),
+            Motion::PreviousWordStart => text::previous_word_start(source, head),
+            Motion::NextWordEnd => text::next_word_end(source, head),
+            Motion::LineStart => text::row_start(source, row),
+            Motion::LineEnd => text::row_end(source, row),
+            Motion::DocumentStart => text::first_offset(source),
+            Motion::DocumentEnd => source.len(),
+            Motion::Up | Motion::Down | Motion::PageUp | Motion::PageDown => {
+                let rows = match motion {
+                    Motion::PageUp | Motion::PageDown => self.view.page_rows(),
+                    _ => 1,
+                };
+                let down = matches!(motion, Motion::Down | Motion::PageDown);
+                self.vertical_target(row, rows, down, window, cx)
+            }
+        };
+        if !vertical {
+            self.preferred_x = None;
+        }
+        let selection = if extend {
+            Selection {
+                anchor: selection.anchor,
+                head: target,
+            }
+        } else {
+            Selection::caret(target)
+        };
+        self.run = None;
+        self.set_selection_internal(selection, cx);
+        self.reveal = Some(Reveal::Caret);
+    }
+
+    /// The offset `rows` rows up or down at the kept horizontal position (A1.5).
+    fn vertical_target(
+        &mut self,
+        row: usize,
+        rows: usize,
+        down: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> usize {
+        let source = self.source.clone();
+        let source = source.as_ref();
+        let last = text::total_rows(source).saturating_sub(1);
+        let head = self.selection.head;
+        let x = match self.preferred_x {
+            Some(x) => x,
+            None => {
+                let local = head - text::row_start(source, row);
+                self.row_layout(row, window, cx).x_for(local)
+            }
+        };
+        self.preferred_x = Some(x);
+        if !down && row == 0 {
+            return text::row_start(source, 0);
+        }
+        if down && row >= last {
+            return text::row_end(source, last);
+        }
+        let target = if down {
+            (row + rows).min(last)
+        } else {
+            row.saturating_sub(rows)
+        };
+        text::row_start(source, target) + self.row_layout(target, window, cx).offset_for(x)
+    }
+
+    /// The layout of a source row: from the last paint when it holds it, else made now.
+    fn row_layout(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) -> RowLayout {
+        if let Some(cached) = self.view.cached(row)
+            && cached.composing.is_none()
+        {
+            return cached.layout.clone();
+        }
+        let metrics = self.metrics(window, cx);
+        let text = text::row_text(self.source.as_ref(), row);
+        RowLayout::new(
+            text,
+            metrics.font_size,
+            metrics.tab,
+            metrics.foreground,
+            metrics.muted,
+            window,
+        )
+    }
+
+    /// The metrics of the content font, made again after a change of appearance.
+    fn metrics(&mut self, window: &mut Window, cx: &App) -> Metrics {
+        let style = self.appearance.read(cx).snapshot();
+        let font_size = px(style.metrics.content_font_size());
+        if let Some(metrics) = self.view.metrics
+            && metrics.font_size == font_size
+            && metrics.theme == style.theme
+            && metrics.ui_font == style.metrics.ui_font_size()
+        {
+            return metrics;
+        }
+        let measure = |text: &str| {
+            window
+                .text_system()
+                .shape_line(
+                    SharedString::from(text.to_owned()),
+                    font_size,
+                    &[TextRun {
+                        len: text.len(),
+                        font: font(FONT_FAMILY),
+                        color: style.theme.color(Token::EditorForeground),
+                        ..Default::default()
+                    }],
+                    None,
+                )
+                .width()
+        };
+        let space = measure(" ");
+        let metrics = Metrics {
+            font_size,
+            ui_font: style.metrics.ui_font_size(),
+            theme: style.theme,
+            row_height: font_size * 1.5,
+            space,
+            digit: measure("0"),
+            tab: space * EDITOR_TAB_COLUMNS as f32,
+            padding: px(style.metrics.padding()),
+            foreground: style.theme.color(Token::EditorForeground),
+            muted: style.theme.color(Token::TextMuted),
+        };
+        self.view.metrics = Some(metrics);
+        self.view.rows.clear();
+        self.view.content_right = px(0.);
+        metrics
+    }
+
+    /// A row offset of the drawn row text: the source offset itself, or on the composing row
+    /// the offset in the buffer text with the composing string in place.
+    fn display_offset(&self, row: usize, offset: usize) -> Option<usize> {
+        let source = self.source.as_ref();
+        let start = text::row_start(source, row);
+        let local = offset.checked_sub(start)?;
+        match &self.composition {
+            Some(composing) if composing.row_start == start => {
+                let place = composing.source_range();
+                let mark = composing.mark.clone();
+                Some(if offset <= place.start {
+                    local
+                } else if offset >= place.end {
+                    local - place.len() + mark.len()
+                } else {
+                    mark.end
+                })
+            }
+            _ => Some(local),
+        }
+    }
+
+    fn open_find(
+        &mut self,
+        replace: bool,
+        from_field: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if from_field && !replace {
+            self.focus_field(0, window, cx);
+            return;
+        }
+        let was_shown = self.find.shown;
+        self.find.shown = true;
+        if replace {
+            self.find.replace = true;
+        }
+        let source = self.source.as_ref();
+        let range = self.selection.range();
+        let seed = if !range.is_empty()
+            && text::row_of(source, range.start) == text::row_of(source, range.end)
+        {
+            Some(text::text_of(source, range))
+        } else {
+            let word = text::word_at(source, self.selection.head);
+            (!word.is_empty()).then(|| text::text_of(source, word))
+        };
+        if let Some(seed) = seed
+            && seed != self.find.query.as_ref()
+        {
+            let query = self.find_inputs[0].clone();
+            let taken = query.update(cx, |input, cx| input.set_value(&seed, window, cx));
+            if taken.is_ok() {
+                self.find.query = seed.into();
+            }
+        }
+        let field = usize::from(replace && was_shown);
+        self.focus_field(field, window, cx);
+        self.search(cx);
+    }
+
+    fn focus_field(&mut self, field: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let handle = self.find_inputs[field].read(cx).focus_handle(cx);
+        window.focus(&handle, cx);
+    }
+
+    /// Asks for a search when the bar is shown and the query, the case option or the
+    /// generation changed; the matches of an older request go at once (46.11).
+    fn search(&mut self, cx: &mut Context<Self>) {
+        if !self.find.shown {
+            return;
+        }
+        if self.find.query.is_empty() {
+            self.find.request = None;
+            self.find.drop_matches();
+            return;
+        }
+        let request = FindRequest {
+            generation: self.generation,
+            query: self.find.query.clone(),
+            case_sensitive: self.find.case_sensitive,
+        };
+        if self.find.request.as_ref() != Some(&request) {
+            self.find.drop_matches();
+            self.find.request = Some(request.clone());
+            cx.emit(EditorEvent::FindRequested(request));
+        }
+    }
+
+    fn step_match(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let count = self.find.matches.len();
+        if !self.find.shown || count == 0 {
+            return;
+        }
+        self.find.active = if forward {
+            (self.find.active + 1) % count
+        } else {
+            (self.find.active + count - 1) % count
+        };
+        let range = self.find.matches[self.find.active].clone();
+        self.run = None;
+        self.preferred_x = None;
+        self.set_selection_internal(
+            Selection {
+                anchor: range.start,
+                head: range.end,
+            },
+            cx,
+        );
+        self.reveal = Some(Reveal::Range(range));
+    }
+
+    fn request_replace(&mut self, all: bool, cx: &mut Context<Self>) {
+        if !matches!(self.find.status(), FindStatus::Matches { .. }) {
+            return;
+        }
+        let Some(find) = self.find.request.clone() else {
+            return;
+        };
+        let scope = if all {
+            ReplaceScope::All
+        } else {
+            ReplaceScope::Active(self.find.matches[self.find.active].clone())
+        };
+        let replacement = SharedString::from(self.find_inputs[1].read(cx).value().to_owned());
+        cx.emit(EditorEvent::ReplaceRequested(ReplaceRequest {
+            find,
+            replacement,
+            scope,
+        }));
+    }
+
+    /// Commits the composing string as it stands (unmark, focus loss, deactivation, the end of
+    /// a handover, `commit_composition`). A second call finds nothing to commit.
+    fn commit_local(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(composing) = self.composition.take() else {
+            return;
+        };
+        let place = composing.source_range();
+        let mut committed = composing.buffer.clone();
+        committed.unmark();
+        let inserted = composing.text.clone();
+        let selection_after = Selection {
+            anchor: composing.row_start + committed.anchor(),
+            head: composing.row_start + committed.caret(),
+        };
+        self.send_commit(place, inserted, selection_after, window, cx);
+        cx.notify();
+    }
+
+    /// Sends the end of a composition: one `Composition` request, a `Delete` request when the
+    /// composition ended empty over selected text, nothing when it replaced nothing with
+    /// nothing (46.10).
+    fn send_commit(
+        &mut self,
+        place: Range<usize>,
+        inserted: String,
+        selection_after: Selection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if place.is_empty() && inserted.is_empty() {
+            return;
+        }
+        let kind = if inserted.is_empty() {
+            EditKind::Delete
+        } else {
+            EditKind::Composition
+        };
+        let edits = vec![TextEdit {
+            range: place,
+            text: inserted.into(),
+        }];
+        self.send(
+            Plan {
+                edits,
+                kind,
+                selection_after,
+                one_scalar: None,
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn finish_handoff(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AfterComposition> {
+        self.handoff_scheduled = false;
+        let action = self.pending.take()?;
+        self.commit_local(window, cx);
+        Some(action)
+    }
+
+    /// Keys of key table 1 while the text has focus (46.6, 46.10).
+    fn text_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let keystroke = &event.keystroke;
+        if self.composition.is_some() || self.pending.is_some() {
+            // The keys of a composition go the native way; only `tab` and `shift-tab` are
+            // taken, to commit through the handover and stay (46.10).
+            if keystroke_is("tab", keystroke) || keystroke_is("shift-tab", keystroke) {
+                self.request_handoff(Box::new(|_, _| {}), cx);
+                cx.stop_propagation();
+            }
+            return;
+        }
+        let Some(&(_, action)) = EDITOR_KEYMAP
+            .iter()
+            .find(|(key, _)| keystroke_is(key, keystroke))
+        else {
+            return;
+        };
+        if needs_bar(action) && !self.find.shown {
+            return;
+        }
+        if let Err(error) = self.act(action, false, window, cx) {
+            cx.emit(EditorEvent::Rejected(error));
+        }
+        cx.stop_propagation();
+    }
+
+    /// Keys of key table 2 while a find field has focus, taken before the field (46.6).
+    fn bar_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let focused = self
+            .find_inputs
+            .iter()
+            .position(|input| input.read(cx).focus_handle(cx).is_focused(window));
+        let Some(index) = focused else {
+            return;
+        };
+        if self.find_inputs[index].read(cx).blocks_composite_keys() {
+            return;
+        }
+        let field = if index == 0 {
+            FindField::Query
+        } else {
+            FindField::Replacement
+        };
+        let Some(&(_, _, action)) = FIND_BAR_KEYMAP.iter().find(|(key, row_field, _)| {
+            keystroke_is(key, &event.keystroke) && row_field.is_none_or(|row| row == field)
+        }) else {
+            return;
+        };
+        if let Err(error) = self.act(action, true, window, cx) {
+            cx.emit(EditorEvent::Rejected(error));
+        }
+        cx.stop_propagation();
+    }
+
+    /// The source offset under a window point, from the geometry of the last paint.
+    fn offset_at(
+        &mut self,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<usize> {
+        let metrics = self.view.metrics?;
+        let text_bounds = self.view.text?;
+        let source = self.source.clone();
+        let source = source.as_ref();
+        let rows = text::total_rows(source);
+        let y = position.y - self.view.origin.y;
+        let row = ((y / metrics.row_height).floor().max(0.) as usize).min(rows.saturating_sub(1));
+        let x = position.x.max(text_bounds.left()) - self.view.origin.x;
+        Some(text::row_start(source, row) + self.row_layout(row, window, cx).offset_for(x))
+    }
+
+    fn place_pointer(
+        &mut self,
+        position: Point<Pixels>,
+        extend: bool,
+        clicks: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(offset) = self.offset_at(position, window, cx) {
+            let selection = if clicks >= 2 {
+                let run = text::run_at(self.source.as_ref(), offset);
+                Selection {
+                    anchor: run.start,
+                    head: run.end,
+                }
+            } else if extend {
+                Selection {
+                    anchor: self.selection.anchor,
+                    head: offset,
+                }
+            } else {
+                Selection::caret(offset)
+            };
+            self.run = None;
+            self.preferred_x = None;
+            self.set_selection_internal(selection, cx);
+        }
+        window.focus(&self.focus, cx);
+        input_focus::register_input(window, cx.weak_entity(), cx);
+    }
+
+    fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // Defeat track_focus's immediate focus, so that a composition elsewhere is committed
+        // first (T004 G10).
+        window.prevent_default();
+        let position = event.position;
+        let extend = event.modifiers.shift;
+        let clicks = event.click_count;
+        self.dragging = true;
+        let target = cx.entity();
+        let action: AfterComposition = Box::new(move |window, cx| {
+            target.update(cx, |editor, cx| {
+                editor.place_pointer(position, extend, clicks, window, cx)
+            });
+        });
+        if self.composition.is_some() || self.pending.is_some() {
+            self.request_handoff(action, cx);
+        } else if let Some(other) = input_focus::active_input(window, cx, Some(cx.entity_id()))
+            && other.blocks(cx)
+        {
+            other.request(action, cx);
+        } else {
+            self.place_pointer(position, extend, clicks, window, cx);
+        }
+    }
+
+    pub(super) fn mouse_move(
+        &mut self,
+        event: &MouseMoveEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.dragging
+            && event.pressed_button == Some(MouseButton::Left)
+            && self.composition.is_none()
+            && self.pending.is_none()
+            && self.focus.is_focused(window)
+            && let Some(offset) = self.offset_at(event.position, window, cx)
+        {
+            let selection = Selection {
+                anchor: self.selection.anchor,
+                head: offset,
+            };
+            self.run = None;
+            self.preferred_x = None;
+            self.set_selection_internal(selection, cx);
+            // A drag past the edge scrolls only on this event: no timer (PF-4).
+            self.reveal = Some(Reveal::Pointer);
+        }
     }
 }
 
-impl EntityInputHandler for DocumentEditor {
-    fn text_for_range(
-        &mut self,
-        _: Range<usize>,
-        _: &mut Option<Range<usize>>,
-        _: &mut Window,
-        _: &mut Context<Self>,
-    ) -> Option<String> {
-        None
+/// `offset` when it is a caret place of `source`; else the nearest place before it (after the
+/// byte order mark at least).
+fn snap_to_caret_place(source: &dyn EditorSource, offset: usize) -> usize {
+    let first = text::first_offset(source);
+    let mut at = offset.clamp(first, source.len());
+    while at > first && !text::is_caret_place(source, at) {
+        at -= 1;
     }
-    fn selected_text_range(
-        &mut self,
-        _: bool,
-        _: &mut Window,
-        _: &mut Context<Self>,
-    ) -> Option<UTF16Selection> {
-        None
+    at
+}
+
+/// The composition again over a new source whose change lies wholly before or after it:
+/// the same composing string over the same original text at its shifted place. `None` when
+/// the row no longer holds that text there.
+fn recompose(
+    composing: &Composing,
+    source: &dyn EditorSource,
+    place: Range<usize>,
+    shift: isize,
+) -> Option<Composing> {
+    let start = place.start.saturating_add_signed(shift);
+    let end = place.end.saturating_add_signed(shift);
+    let row = text::row_of(source, start);
+    let row_start = text::row_start(source, row);
+    let row_text = text::row_text(source, row);
+    let local = start.checked_sub(row_start)?..end.checked_sub(row_start)?;
+    if row_text.get(local.clone())? != composing.buffer.mark_original()? {
+        return None;
     }
-    fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
-        None
-    }
-    fn unmark_text(&mut self, _: &mut Window, _: &mut Context<Self>) {}
-    fn replace_text_in_range(
-        &mut self,
-        _: Option<Range<usize>>,
-        _: &str,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        cx.emit(EditorEvent::Rejected(EditorError::NotInThisStage));
-    }
-    fn replace_and_mark_text_in_range(
-        &mut self,
-        _: Option<Range<usize>>,
-        _: &str,
-        _: Option<Range<usize>>,
-        _: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        cx.emit(EditorEvent::Rejected(EditorError::NotInThisStage));
-    }
-    fn bounds_for_range(
-        &mut self,
-        _: Range<usize>,
-        _: Bounds<Pixels>,
-        _: &mut Window,
-        _: &mut Context<Self>,
-    ) -> Option<Bounds<Pixels>> {
-        None
-    }
-    fn character_index_for_point(
-        &mut self,
-        _: Point<Pixels>,
-        _: &mut Window,
-        _: &mut Context<Self>,
-    ) -> Option<usize> {
-        None
-    }
+    let mark = composing.mark.clone();
+    let caret = composing.buffer.caret().clamp(mark.start, mark.end) - mark.start;
+    let anchor = composing.buffer.anchor().clamp(mark.start, mark.end) - mark.start;
+    let utf16 = |bytes: usize| {
+        composing
+            .text
+            .get(..bytes)
+            .map(|before| before.encode_utf16().count())
+    };
+    let selected = utf16(anchor.min(caret))?..utf16(anchor.max(caret))?;
+    let mut buffer = InputBuffer::load_row(row_text, local.start, local.end);
+    buffer.mark(None, &composing.text, Some(selected)).ok()?;
+    Composing::new(buffer, row_start)
 }
 
 impl Render for DocumentEditor {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = self.appearance.read(cx).snapshot().theme;
-        div()
-            .track_focus(&self.focus)
-            .size_full()
-            .bg(theme.color(Token::EditorBackground))
-            .text_color(theme.color(Token::EditorForeground))
-            .child(EditorError::NotInThisStage.to_string())
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        element::render(self, window, cx)
     }
 }

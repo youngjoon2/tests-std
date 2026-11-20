@@ -2213,10 +2213,10 @@ fn clipboard_cases() -> Vec<EditorCase> {
             c(1),
             vec![Step::Clipboard("x\ny\nz"), key("ctrl-v")],
             "ax\r\ny\r\nzb\r\n",
-            c(9),
+            c(8),
         )
         .with_clipboard("x\ny\nz")
-        .with_requests(vec![ed(&[(1, 1, "x\r\ny\r\nz")], Paste, false, c(9))]),
+        .with_requests(vec![ed(&[(1, 1, "x\r\ny\r\nz")], Paste, false, c(8))]),
         E::new(
             "paste: a lone carriage return stays",
             &[("ab", "\n")],
