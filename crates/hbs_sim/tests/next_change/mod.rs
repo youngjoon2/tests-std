@@ -1,7 +1,6 @@
 //! `World::next_event_time` (`docs/interfaces/hbs_sim.md` 6.4): the earliest instant after the
-//! current time and not after the limit at which something scheduled changes the world. In
-//! this world that is a waiting rule's activation. Its body is real in the contract row; the
-//! wave package adds the pending `later` blocks of contract 24.
+//! current time and not after the limit at which something scheduled changes the world: a
+//! waiting rule's activation or a waiting `later` block. An instant that is both is one.
 
 use hbs_bench::SimModel;
 use hbs_bench::fixtures::sim_board_a;
@@ -122,4 +121,72 @@ fn an_activation_beyond_u64_is_no_answer() {
     set_12_volts(&mut world);
     verb(&mut world, "on");
     assert_eq!(world.next_event_time(Nanos(u64::MAX)), None);
+}
+
+/// A waiting block is a change instant (section 6.4): the pulse's block at 50 ms is the answer
+/// up to its instant, and none after the advance to it applies it.
+#[test]
+fn a_waiting_block_is_the_next_change_instant() {
+    let mut world = crate::support_s2::one("ign", hbs_catalog::fixtures::std_relay_v1());
+    crate::support_s2::done(
+        &mut world,
+        "ign",
+        "pulse",
+        &[("width", crate::support_s2::amount(50, 0, "ms"))],
+    );
+    let ms = crate::support_s2::MS;
+    assert_eq!(world.next_event_time(Nanos(50 * ms)), Some(Nanos(50 * ms)));
+    assert_eq!(world.next_event_time(Nanos(50 * ms - 1)), None);
+    let Some(next) = world.next_event_time(Nanos(u64::MAX)) else {
+        panic!("the block does not wait");
+    };
+    assert_eq!(world.advance(next), Ok(next));
+    assert_eq!(world.next_event_time(Nanos(u64::MAX)), None);
+}
+
+/// Of a block and a rule's activation the earlier is the answer, then the other: in the world
+/// `E` after `on`, a pulse of 50 ms comes before `M8` at 100 ms; a pulse of 100 ms is one
+/// instant with `M8`, and advancing to it applies both, so nothing waits after it.
+#[test]
+fn of_a_block_and_an_activation_the_earlier_comes_first_and_one_instant_counts_once() {
+    use crate::support_s2::{MS, advance, amount, done, world_e};
+    let switched_on = |width_ms: i128| {
+        let mut world = world_e();
+        done(
+            &mut world,
+            "main",
+            "set",
+            &[
+                ("voltage", amount(12, 0, "V")),
+                ("limit", amount(2, 0, "A")),
+            ],
+        );
+        done(&mut world, "main", "on", &[]);
+        done(
+            &mut world,
+            "ign",
+            "pulse",
+            &[("width", amount(width_ms, 0, "ms"))],
+        );
+        world
+    };
+    let mut world = switched_on(50);
+    assert_eq!(world.next_event_time(Nanos(u64::MAX)), Some(Nanos(50 * MS)));
+    advance(&mut world, 50 * MS);
+    assert_eq!(
+        world.next_event_time(Nanos(u64::MAX)),
+        Some(Nanos(100 * MS))
+    );
+
+    let mut world = switched_on(100);
+    assert_eq!(
+        world.next_event_time(Nanos(u64::MAX)),
+        Some(Nanos(100 * MS))
+    );
+    advance(&mut world, 100 * MS);
+    assert_eq!(
+        world.next_event_time(Nanos(u64::MAX)),
+        None,
+        "`M8` became active, and the block opened the ignition before the rounds, so `M2` rests"
+    );
 }
