@@ -1,17 +1,64 @@
-//! The `hbstudio` executable (contract 49; S2-CG plan 7.4; `hbstudio.md` 49.3): a few lines
-//! that start the assembly of the library on the platform of the running machine. It has no
-//! console window, reads no command line and no environment variable (ST-4).
+//! The `hbstudio` executable (contract 49; S2-CG plan 7.4; `hbstudio.md` 49.3 item 5): a few
+//! lines that start the assembly of the library on the platform of the running machine. It has
+//! no console window and reads no command line and no environment variable (ST-4).
 //!
-//! Stage stub until package S2-G7 (`hbstudio.md` 49.17): the app folders of the running user
-//! reach the assembly through `hbs_workspace` from contract 27 row a2 on (plan OD-43), and the
-//! assembly does not start yet, so the executable exits at once with a code that is not zero.
-//! Package S2-G7 writes the real start: `gpui_platform::application()`, `AppInputs::new` over
-//! those folders, `Assembly::start`, and an exit code that is not zero when the start or the
-//! main window failed.
+//! The app folders of the running user come from `hbs_workspace::app_places`, which needs the
+//! path of this executable (plan OD-43). A path that cannot be found, a start that fails and a
+//! main window that does not open are the only failures no window can show: their text goes to
+//! the standard error stream (a sink when no console is attached) and the exit code is not
+//! zero (49.3 item 4).
 #![windows_subsystem = "windows"]
 
+use std::cell::{Cell, RefCell};
 use std::process::ExitCode;
+use std::rc::Rc;
+
+use gpui::Entity;
+use hbstudio::{AppInputs, Assembly, AssemblyEvent};
+
+/// The head of the text of an executable whose own path cannot be found (49.3 item 5).
+const EXECUTABLE_UNKNOWN: &str = "실행 파일의 경로를 알 수 없음";
 
 fn main() -> ExitCode {
-    ExitCode::FAILURE
+    let executable = match std::env::current_exe() {
+        Ok(path) => path,
+        Err(error) => {
+            eprintln!("{EXECUTABLE_UNKNOWN}: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let folders = hbs_workspace::app_places(&executable).folders;
+    let failed = Rc::new(Cell::new(false));
+    // The assembly lives until the application ends (49.15, the executable's duty).
+    let held: Rc<RefCell<Option<Entity<Assembly>>>> = Rc::default();
+    let application = gpui_platform::application();
+    {
+        let failed = Rc::clone(&failed);
+        let held = Rc::clone(&held);
+        application.run(
+            move |cx| match Assembly::start(AppInputs::new(folders), cx) {
+                Ok(assembly) => {
+                    cx.subscribe(&assembly, move |_, event, _| {
+                        if let AssemblyEvent::WindowFailed(error) = event {
+                            eprintln!("{error}");
+                            failed.set(true);
+                        }
+                    })
+                    .detach();
+                    *held.borrow_mut() = Some(assembly);
+                }
+                Err(error) => {
+                    eprintln!("{error}");
+                    failed.set(true);
+                    cx.quit();
+                }
+            },
+        );
+    }
+    drop(held);
+    if failed.get() {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
 }

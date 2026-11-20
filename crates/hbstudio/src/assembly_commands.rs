@@ -1,0 +1,245 @@
+//! What the commands of `COMMANDS` and the entries of `MENU` do (`hbstudio.md` 49.11). A
+//! command runs after the shell's update, in the main window, which it is given; whether it
+//! may run is the registrations' check (`assembly_register.rs`).
+
+use std::path::{Path, PathBuf};
+
+use gpui::{Context, PathPromptOptions, Window};
+use hbs_shell::{CommandContext, FILE_FINDER, SETTINGS_OPEN, ShellError};
+use hbs_ui::editor::EditorAction;
+use hbs_workspace::{NavTarget, SETTINGS_FILE};
+
+use super::tabs::Purpose;
+use super::{Assembly, folder_root};
+use crate::commands::{
+    COMMAND_CLOSE_WINDOW, COMMAND_EDITOR_FIND, COMMAND_EDITOR_REPLACE, COMMAND_NEW_DOCUMENT,
+    COMMAND_OPEN_FOLDER, COMMAND_OPEN_SETTINGS_FILE, COMMAND_RESCAN, COMMANDS,
+    UNAVAILABLE_NO_FOLDER, UNAVAILABLE_NO_SETTINGS_FOLDER,
+};
+use crate::notices::NoticeLevel;
+use crate::text::{
+    command_failed_text, create_refused_text, folder_refused_text, menu_refused_text,
+};
+
+/// What a system path window answered.
+enum Chosen<T> {
+    /// A path was chosen.
+    Path(T),
+    /// The window was closed without a choice: nothing happens (49.19 reading 5).
+    Nothing,
+    /// The window failed: gpui's text.
+    Failed(String),
+}
+
+/// The title of the command `id` (`COMMANDS`); the id itself for an id that is not there.
+pub(super) fn command_title(id: &'static str) -> &'static str {
+    COMMANDS
+        .iter()
+        .find(|(command, _)| *command == id)
+        .map_or(id, |(_, title)| title)
+}
+
+impl Assembly {
+    /// Runs the command `id` (49.11). The shell asked whether it may run right before.
+    pub(super) fn run_command_id(
+        &mut self,
+        id: &str,
+        context: &CommandContext,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match id {
+            COMMAND_OPEN_FOLDER => self.choose_folder(cx),
+            COMMAND_RESCAN => self.rescan(cx),
+            FILE_FINDER => self.open_file_finder(window, cx),
+            COMMAND_NEW_DOCUMENT => self.choose_new_document(cx),
+            SETTINGS_OPEN => self.open_settings_window(cx),
+            COMMAND_OPEN_SETTINGS_FILE => self.open_settings_file(cx),
+            COMMAND_EDITOR_FIND => self.editor_action(
+                context,
+                COMMAND_EDITOR_FIND,
+                EditorAction::OpenFind,
+                window,
+                cx,
+            ),
+            COMMAND_EDITOR_REPLACE => self.editor_action(
+                context,
+                COMMAND_EDITOR_REPLACE,
+                EditorAction::OpenReplace,
+                window,
+                cx,
+            ),
+            COMMAND_CLOSE_WINDOW => self.close_window(window, cx),
+            // Only the ids of `COMMANDS` are registered.
+            _ => {}
+        }
+    }
+
+    /// A menu entry runs its command as the palette does (49.11). A command that does not
+    /// run is a notice: a warning when it cannot run now, else a failure.
+    pub(super) fn run_menu(
+        &mut self,
+        label: &str,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(shell) = self.shell.clone() else {
+            return;
+        };
+        if let Err(error) = shell.update(cx, |shell, cx| shell.run_command(id, window, cx)) {
+            let level = match error {
+                ShellError::Unavailable { .. } => NoticeLevel::Warning,
+                _ => NoticeLevel::Error,
+            };
+            self.notice(level, menu_refused_text(label, &error), cx);
+        }
+    }
+
+    /// `프로젝트: 폴더 열기`: the system path window for one folder, then `open_folder`.
+    fn choose_folder(&mut self, cx: &mut Context<Self>) {
+        let answer = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn(async move |this, cx| {
+            let chosen = match answer.await {
+                Ok(Ok(Some(paths))) => match paths.into_iter().next() {
+                    Some(path) => Chosen::Path(path),
+                    None => Chosen::Nothing,
+                },
+                Ok(Ok(None)) => Chosen::Nothing,
+                Ok(Err(error)) => Chosen::Failed(error.to_string()),
+                Err(canceled) => Chosen::Failed(canceled.to_string()),
+            };
+            // `Err` only when the assembly is gone: nothing is left to open the folder in.
+            let _ = this.update(cx, |this, cx| this.folder_chosen(chosen, cx));
+        })
+        .detach();
+    }
+
+    fn folder_chosen(&mut self, chosen: Chosen<PathBuf>, cx: &mut Context<Self>) {
+        match chosen {
+            Chosen::Path(path) => {
+                if let Err(error) = self.open_folder(&path, cx) {
+                    self.notice(NoticeLevel::Error, folder_refused_text(&path, &error), cx);
+                }
+            }
+            Chosen::Nothing => {}
+            Chosen::Failed(text) => {
+                let text = command_failed_text(command_title(COMMAND_OPEN_FOLDER), &text);
+                self.notice(NoticeLevel::Error, text, cx);
+            }
+        }
+    }
+
+    /// `프로젝트: 새로 고침`: `Project::rescan`.
+    fn rescan(&mut self, cx: &mut Context<Self>) {
+        let rescanned = self
+            .models
+            .project
+            .update(cx, |project, cx| project.rescan(cx));
+        if rescanned.is_err() {
+            // `NoFolder`, the one refusal: the check said so before the run.
+            let reason = format!("쓸 수 없음({UNAVAILABLE_NO_FOLDER})");
+            let text = command_failed_text(command_title(COMMAND_RESCAN), &reason);
+            self.notice(NoticeLevel::Warning, text, cx);
+        }
+    }
+
+    /// `파일: 새 문서`: the system window for a new path, opened at the open folder (the
+    /// system's own place when no folder is open), then `Documents::create` (49.11).
+    fn choose_new_document(&mut self, cx: &mut Context<Self>) {
+        let state = self.models.project.read(cx).state();
+        let directory = folder_root(&state).map_or_else(PathBuf::new, |root| root.to_path_buf());
+        let answer = cx.prompt_for_new_path(&directory, None);
+        cx.spawn(async move |this, cx| {
+            let chosen = match answer.await {
+                Ok(Ok(Some(path))) => Chosen::Path(path),
+                Ok(Ok(None)) => Chosen::Nothing,
+                Ok(Err(error)) => Chosen::Failed(error.to_string()),
+                Err(canceled) => Chosen::Failed(canceled.to_string()),
+            };
+            // `Err` only when the assembly is gone: nothing is left to make the document in.
+            let _ = this.update(cx, |this, cx| this.new_document_chosen(chosen, cx));
+        })
+        .detach();
+    }
+
+    fn new_document_chosen(&mut self, chosen: Chosen<PathBuf>, cx: &mut Context<Self>) {
+        match chosen {
+            Chosen::Path(path) => self.create_document(&path, cx),
+            Chosen::Nothing => {}
+            Chosen::Failed(text) => {
+                let text = command_failed_text(command_title(COMMAND_NEW_DOCUMENT), &text);
+                self.notice(NoticeLevel::Error, text, cx);
+            }
+        }
+    }
+
+    /// `Documents::create` at `path`; `Created` opens its tab, `CreateFailed` is a notice.
+    fn create_document(&mut self, path: &Path, cx: &mut Context<Self>) {
+        let created = self
+            .models
+            .documents
+            .update(cx, |documents, cx| documents.create(path, cx));
+        if let Err(error) = created {
+            self.notice(NoticeLevel::Error, create_refused_text(path, &error), cx);
+        }
+    }
+
+    /// `설정: 설정 파일 열기` and the settings window's `설정 파일 열기` (49.5 item 6, 49.13):
+    /// `settings.toml` of the roaming folder as a document of the main window.
+    pub(super) fn open_settings_file(&mut self, cx: &mut Context<Self>) {
+        let file = match &self.folders {
+            Ok(folders) => folders.roaming.join(SETTINGS_FILE),
+            Err(_) => {
+                let reason = format!("쓸 수 없음({UNAVAILABLE_NO_SETTINGS_FOLDER})");
+                let text = command_failed_text(command_title(COMMAND_OPEN_SETTINGS_FILE), &reason);
+                self.notice(NoticeLevel::Warning, text, cx);
+                return;
+            }
+        };
+        self.open(&file, NavTarget::Start, Purpose::SettingsFile, cx);
+    }
+
+    /// `편집기: 찾기` and `편집기: 바꾸기`: the active tab's view does what the key does; its
+    /// refusal is a notice (49.11).
+    fn editor_action(
+        &mut self,
+        context: &CommandContext,
+        id: &'static str,
+        action: EditorAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // The check said a document tab is active; every document tab is in the tab map.
+        let Some(view) = context
+            .active_tab
+            .as_ref()
+            .and_then(|tab| self.source_view(tab))
+        else {
+            return;
+        };
+        if let Err(error) = view.update(cx, |view, cx| view.perform(action, window, cx)) {
+            self.notice(
+                NoticeLevel::Error,
+                command_failed_text(command_title(id), &error),
+                cx,
+            );
+        }
+    }
+
+    /// `창: 닫기` and the menu's `종료`: the shell's window close (49.6, 49.11).
+    fn close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(shell) = self.shell.clone() else {
+            return;
+        };
+        if let Err(error) = shell.update(cx, |shell, cx| shell.request_close_window(window, cx)) {
+            let text = command_failed_text(command_title(COMMAND_CLOSE_WINDOW), &error);
+            self.notice(NoticeLevel::Warning, text, cx);
+        }
+    }
+}

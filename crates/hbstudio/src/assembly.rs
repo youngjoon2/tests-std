@@ -1,28 +1,65 @@
 //! The assembly entity, its models, its records and its start (`hbstudio.md` 49.2 to 49.13;
 //! S2-CG plan 7.4).
 //!
-//! Real in contract row c1: the types, the accessors and `open_folder` (it asks the project).
-//! The stage stub until package S2-G7 (plan G-1): `Assembly::start` answers
-//! `StartError::NotInThisStage`, so no `Assembly` exists yet and `open_document` does nothing
-//! (49.17).
+//! The entity and what every part of it shares live here: the start (49.3), the accessors,
+//! `open_folder` and `open_document`, the notice log and the three status items' lines, the
+//! title. The parts live in child modules, one file each beside this one:
+//!
+//! - `register` (`assembly_register.rs`): the fixed registrations held until the window
+//!   (panel, status items, commands, menu) and what their factories leave for the assembly.
+//! - `window` (`assembly_window.rs`): the main window when the UI state answers, the
+//!   session restore, the settings window and the appearance (49.3, 49.9, 49.10, 49.13).
+//! - `tabs` (`assembly_tabs.rs`): documents and their tabs, saves, the changed-on-disk
+//!   question, closing a tab (49.4, 49.5, 49.6 item 1).
+//! - `quit` (`assembly_quit.rs`): the window close and the quit order (49.6 item 2).
+//! - `finder` (`assembly_finder.rs`): the file finder's list and its flow (49.12).
+//! - `commands` (`assembly_commands.rs`): what the commands and the menu entries do (49.11).
 
-use std::collections::HashMap;
+#[path = "assembly_commands.rs"]
+mod commands;
+#[path = "assembly_finder.rs"]
+mod finder;
+#[path = "assembly_quit.rs"]
+mod quit;
+#[path = "assembly_register.rs"]
+mod register;
+#[path = "assembly_tabs.rs"]
+mod tabs;
+#[path = "assembly_window.rs"]
+mod window;
+
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::Path;
+use std::rc::Rc;
+use std::sync::Arc;
 
-use gpui::{AnyWindowHandle, App, Context, Entity, EventEmitter, SharedString};
-use hbs_shell::{RegistrationError, Shell, TabId};
+use gpui::{
+    AnyWindowHandle, App, AppContext, Context, Entity, EventEmitter, SharedString, Subscription,
+    Window,
+};
+use hbs_shell::{RegistrationError, Registry, Shell, TabId};
+use hbs_ui::UiAppearance;
 use hbs_view_explorer::ExplorerView;
 use hbs_view_settings::SettingsView;
 use hbs_view_source::SourceView;
 use hbs_workspace::{
-    DocumentId, Documents, NavTarget, Navigator, Project, ProjectError, Settings, UiStateStore,
-    WorkspaceContext,
+    AppFolders, DocumentId, Documents, FolderError, NavTarget, Navigator, NavigatorEvent,
+    OpenRequest, Project, ProjectError, ProjectState, RECENT_FOLDERS_MAX, ScanLimits, Settings,
+    UiStateStore, WorkspaceContext,
 };
 
 use crate::inputs::AppInputs;
-use crate::notices::NoticeLog;
-use crate::status::StatusFrame;
+use crate::items::{Item, StatusItemView};
+use crate::notices::{Notice, NoticeLevel, NoticeLog};
+use crate::status::{StatusFrame, StatusLine, document_status, settings_status};
+use crate::text::{app_folders_notice, open_failed_text};
+
+use self::finder::FinderState;
+use self::quit::QuitStep;
+use self::register::{Fixed, Look, WindowParts};
+use self::tabs::{OpenTab, Opening, Purpose, Question};
+use self::window::Restore;
 
 /// Why the assembly did not start (49.3). Only `Window` comes after `Assembly::start`
 /// returned, as `AssemblyEvent::WindowFailed`.
@@ -35,8 +72,6 @@ pub enum StartError {
     /// The main window did not open: gpui's text. The one failure no window can show; the
     /// executable then exits with a code that is not zero (49.3).
     Window(SharedString),
-    /// The stage stub of contract row c1 (plan G-1). Package S2-G7 removes it.
-    NotInThisStage,
 }
 
 impl fmt::Display for StartError {
@@ -45,7 +80,6 @@ impl fmt::Display for StartError {
             StartError::Keymap(text) => write!(f, "키를 등록하지 못함: {text}"),
             StartError::Registration(error) => write!(f, "등록하지 못함: {error}"),
             StartError::Window(text) => write!(f, "창을 열지 못함: {text}"),
-            StartError::NotInThisStage => f.write_str("이 단계에 없음"),
         }
     }
 }
@@ -112,30 +146,188 @@ impl Models {
 /// [`AssemblyEvent`] and its state changes on the foreground only.
 pub struct Assembly {
     models: Models,
+    /// The app folders, or why they are not known, as the inputs gave them.
+    folders: Result<AppFolders, FolderError>,
+    /// The fixed registrations, held from the start until the main window takes them (49.3).
+    registry: Option<Registry>,
+    /// What the registrations' factories leave for the assembly when the shell builds them.
+    parts: Rc<WindowParts>,
+    /// The one-line texts the shell takes, checked once at the start.
+    fixed: Rc<Fixed>,
     shell: Option<Entity<Shell>>,
     main_window: Option<AnyWindowHandle>,
+    main_appearance: Option<Entity<UiAppearance>>,
     explorer: Option<Entity<ExplorerView>>,
+    /// The three status item views, in the order of `STATUS_ITEMS`.
+    items: Vec<(Item, Entity<StatusItemView>)>,
     settings_window: Option<AnyWindowHandle>,
     settings_view: Option<Entity<SettingsView>>,
+    settings_appearance: Option<Entity<UiAppearance>>,
+    /// The subscription to the settings view's events, while its window is open.
+    settings_events: Option<Subscription>,
+    /// The look applied to the windows last (49.9).
+    applied: Option<Look>,
     /// The tab map (49.4): per document, the shell's id of its one tab and the view it holds.
-    tabs: HashMap<DocumentId, (TabId, Entity<SourceView>)>,
+    tabs: HashMap<DocumentId, OpenTab>,
+    /// The open requests that wait for their answer, with what to do with it.
+    opens: HashMap<OpenRequest, Opening>,
+    /// Documents that opened before the main window, shown when it opens.
+    early: Vec<(DocumentId, NavTarget)>,
+    /// The session being restored (49.10).
+    restore: Option<Restore>,
+    /// The settings file opened as a document by `설정: 설정 파일 열기` (49.5 item 6).
+    settings_document: Option<DocumentId>,
+    /// Documents whose running save was asked with `then_close` (49.5 item 2).
+    then_close: HashSet<DocumentId>,
+    /// Documents whose tab closed while a save ran: closed when that save ends (49.6 item 1).
+    close_after_save: HashSet<DocumentId>,
+    /// The changed-on-disk questions on screen, by their id.
+    prompts: HashMap<SharedString, Question>,
+    next_prompt: u64,
+    quit: QuitStep,
+    /// A UI-state write of a confirmed close failed: the next one quits without writing.
+    ui_state_failed: bool,
+    /// The layout text the shell refused, written back with every save (49.10).
+    layout_rejected: Option<String>,
+    /// Most recent first, each once, at most `RECENT_FOLDERS_MAX` (49.10).
+    recent_folders: Vec<Arc<Path>>,
+    finder: FinderState,
     status: StatusFrame,
     notices: NoticeLog,
+    _subscriptions: Vec<Subscription>,
 }
 
 impl EventEmitter<AssemblyEvent> for Assembly {}
 
 impl Assembly {
-    /// Starts one run over `inputs` (49.3): the keymaps, the registrations, the models and the
+    /// Starts one run over `inputs` (49.3): the keymaps, the models, the registrations and the
     /// UI-state read. The main window opens when that read answers, so it does not exist yet
     /// when this returns; `Err` is only what fails before: the key protection or a
     /// registration.
-    ///
-    /// Stage stub until package S2-G7: `Err(StartError::NotInThisStage)`, and nothing is
-    /// installed, made or read.
     pub fn start(inputs: AppInputs, cx: &mut App) -> Result<Entity<Assembly>, StartError> {
-        let _ = (inputs, cx);
-        Err(StartError::NotInThisStage)
+        hbs_shell::install_keymap(cx);
+        hbs_view_settings::install_keymap(cx);
+        hbs_ui::install_text_input_keymap(cx).map_err(|text| StartError::Keymap(text.into()))?;
+        let folders = inputs.folders().clone();
+        let documents = cx.new(Documents::new);
+        let project = cx.new(|cx| Project::new(documents.clone(), ScanLimits::PRODUCT, cx));
+        let context = cx.new(WorkspaceContext::new);
+        let navigator = cx.new(Navigator::new);
+        let settings = cx.new(|cx| Settings::new(folders.clone(), cx));
+        let ui_state = cx.new(|cx| UiStateStore::new(folders.clone(), cx));
+        let models = Models {
+            documents,
+            project,
+            context,
+            navigator,
+            settings,
+            ui_state,
+        };
+        let fixed = Rc::new(Fixed::new().map_err(StartError::Registration)?);
+        let parts = Rc::new(WindowParts::new(Look::of(
+            &models.settings.read(cx).snapshot(),
+        )));
+        let mut refused = None;
+        let assembly = cx.new(|cx| {
+            let registry = match register::registry(&models, &parts, &fixed, cx.weak_entity()) {
+                Ok(registry) => Some(registry),
+                Err(error) => {
+                    refused = Some(error);
+                    None
+                }
+            };
+            Assembly::new(models.clone(), folders, registry, parts, fixed, cx)
+        });
+        if let Some(error) = refused {
+            return Err(StartError::Registration(error));
+        }
+        // The read answers through the subscription `new` made (activated before the answer).
+        models.ui_state.update(cx, |store, cx| store.load(cx));
+        Ok(assembly)
+    }
+
+    /// The assembly over its models; subscribes to them. A start problem the window shows is
+    /// a notice from here on (49.3 item 3).
+    fn new(
+        models: Models,
+        folders: Result<AppFolders, FolderError>,
+        registry: Option<Registry>,
+        parts: Rc<WindowParts>,
+        fixed: Rc<Fixed>,
+        cx: &mut Context<Self>,
+    ) -> Assembly {
+        let weak = cx.weak_entity();
+        let subscriptions = vec![
+            cx.subscribe(&models.documents, |this, _, event, cx| {
+                this.document_event(event, cx)
+            }),
+            cx.subscribe(&models.project, |this, _, event, cx| {
+                this.project_event(event, cx)
+            }),
+            cx.subscribe(&models.settings, |this, _, event, cx| {
+                this.settings_event(event, cx)
+            }),
+            cx.subscribe(&models.ui_state, |this, _, event, cx| {
+                this.ui_state_event(event, cx)
+            }),
+            cx.subscribe(&models.navigator, |this, _, event, cx| match event {
+                NavigatorEvent::Requested(request) => {
+                    this.open_document(&request.path, request.target.clone(), cx)
+                }
+                NavigatorEvent::SelectionChanged(_) => {}
+            }),
+            // A window that closes: the settings window by its own close button, or either
+            // window when the assembly removes it. The callback runs inside the update that
+            // removed the window, maybe one of this entity's, so it defers.
+            cx.on_window_closed(move |cx, id| {
+                let weak = weak.clone();
+                cx.defer(move |cx| {
+                    // `Err` only when the assembly is gone: nothing is left to tell.
+                    let _ = weak.update(cx, |this, cx| this.window_closed(id, cx));
+                });
+            }),
+        ];
+        let mut assembly = Assembly {
+            models,
+            folders,
+            registry,
+            parts,
+            fixed,
+            shell: None,
+            main_window: None,
+            main_appearance: None,
+            explorer: None,
+            items: Vec::new(),
+            settings_window: None,
+            settings_view: None,
+            settings_appearance: None,
+            settings_events: None,
+            applied: None,
+            tabs: HashMap::new(),
+            opens: HashMap::new(),
+            early: Vec::new(),
+            restore: None,
+            settings_document: None,
+            then_close: HashSet::new(),
+            close_after_save: HashSet::new(),
+            prompts: HashMap::new(),
+            next_prompt: 1,
+            quit: QuitStep::Idle,
+            ui_state_failed: false,
+            layout_rejected: None,
+            recent_folders: Vec::new(),
+            finder: FinderState::default(),
+            status: StatusFrame::default(),
+            notices: NoticeLog::new(),
+            _subscriptions: subscriptions,
+        };
+        if let Err(error) = &assembly.folders {
+            let text = app_folders_notice(error);
+            assembly.notice(NoticeLevel::Error, text, cx);
+        }
+        let snapshot = assembly.models.settings.read(cx).snapshot();
+        assembly.status.settings = settings_status(&snapshot);
+        assembly
     }
 
     /// The model entities.
@@ -170,15 +362,15 @@ impl Assembly {
 
     /// The tab of the document `id`, when it has one (49.4).
     pub fn tab_of(&self, id: DocumentId) -> Option<TabId> {
-        self.tabs.get(&id).map(|(tab, _)| tab.clone())
+        self.tabs.get(&id).map(|open| open.tab.clone())
     }
 
     /// The view the tab `tab` holds: the one way to reach a document's view (49.15).
     pub fn source_view(&self, tab: &TabId) -> Option<Entity<SourceView>> {
         self.tabs
             .values()
-            .find(|(id, _)| id == tab)
-            .map(|(_, view)| view.clone())
+            .find(|open| open.tab == *tab)
+            .map(|open| open.view.clone())
     }
 
     /// What the three status items hold now (49.7).
@@ -191,21 +383,147 @@ impl Assembly {
         &self.notices
     }
 
-    /// Opens the folder `root` (49.10, 49.11): `Project::open_folder`; from package S2-G7 on the
-    /// folder also becomes the first recent folder and the session's folder. The project's
-    /// refusal is returned and nothing else changes. In contract row c1 it asks the project
-    /// only.
+    /// Opens the folder `root` (49.10, 49.11): `Project::open_folder`; the folder becomes the
+    /// first recent folder and the session's folder. The project's refusal is returned and
+    /// nothing else changes. A root that cannot be listed is a notice when the scan says so.
     pub fn open_folder(&mut self, root: &Path, cx: &mut Context<Self>) -> Result<(), ProjectError> {
         self.models
             .project
-            .update(cx, |project, cx| project.open_folder(root, cx))
+            .update(cx, |project, cx| project.open_folder(root, cx))?;
+        let root: Arc<Path> = Arc::from(root);
+        self.recent_folders.retain(|folder| **folder != *root);
+        self.recent_folders.insert(0, root);
+        self.recent_folders.truncate(RECENT_FOLDERS_MAX);
+        self.refresh_title(cx);
+        Ok(())
     }
 
     /// Opens the document at `path`, or activates its tab, and reveals `target` (49.4): what a
-    /// `NavigatorEvent::Requested` does.
-    ///
-    /// Stage stub until package S2-G7: nothing happens.
+    /// `NavigatorEvent::Requested` does. A refused or failed open is a notice and opens no
+    /// tab.
     pub fn open_document(&mut self, path: &Path, target: NavTarget, cx: &mut Context<Self>) {
-        let _ = (path, target, cx);
+        self.open(path, target, Purpose::Navigate, cx);
+    }
+
+    /// Asks the documents service to open `path`; its answer does what `purpose` says.
+    /// `false` when the call refused at once (a notice).
+    fn open(
+        &mut self,
+        path: &Path,
+        target: NavTarget,
+        purpose: Purpose,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match self
+            .models
+            .documents
+            .update(cx, |documents, cx| documents.open(path, cx))
+        {
+            Ok(request) => {
+                self.opens.insert(request, Opening { target, purpose });
+                true
+            }
+            Err(error) => {
+                self.notice(NoticeLevel::Error, open_failed_text(path, &error), cx);
+                false
+            }
+        }
+    }
+
+    /// Adds a notice to the log; the message item shows it (49.8).
+    fn notice(&mut self, level: NoticeLevel, text: impl Into<SharedString>, cx: &mut App) {
+        self.notices.push(Notice::new(level, text));
+        self.refresh_message(cx);
+    }
+
+    /// The message item's line from the log.
+    fn refresh_message(&mut self, cx: &mut App) {
+        self.status.message = self.notices.line();
+        self.show_item(Item::Message, cx);
+    }
+
+    /// The document item's lines from the active document tab's snapshot (49.7 item 1).
+    fn refresh_document_status(&mut self, cx: &mut App) {
+        let snapshot = self
+            .active_document(cx)
+            .and_then(|id| self.models.documents.read(cx).snapshot(id));
+        let lines = document_status(snapshot.as_deref());
+        if lines != self.status.document {
+            self.status.document = lines;
+            self.show_item(Item::Document, cx);
+        }
+    }
+
+    /// Gives an item view the lines the frame holds for it.
+    fn show_item(&self, item: Item, cx: &mut App) {
+        let lines: Vec<StatusLine> = match item {
+            Item::Document => self.status.document.clone(),
+            Item::Settings => self.status.settings.iter().cloned().collect(),
+            Item::Message => self.status.message.iter().cloned().collect(),
+        };
+        if let Some((_, view)) = self.items.iter().find(|(shown, _)| *shown == item) {
+            view.update(cx, |view, cx| view.set_lines(lines, cx));
+        }
+    }
+
+    /// The document of the active document tab, if a document tab is active.
+    fn active_document(&self, cx: &App) -> Option<DocumentId> {
+        let tab = self.shell.as_ref()?.read(cx).active_tab()?;
+        self.document_of(&tab)
+    }
+
+    /// The document whose tab is `tab`.
+    fn document_of(&self, tab: &TabId) -> Option<DocumentId> {
+        self.tabs
+            .iter()
+            .find(|(_, open)| open.tab == *tab)
+            .map(|(id, _)| *id)
+    }
+
+    /// The title: the open folder's name and the active document's file name (49.4 item 6).
+    fn refresh_title(&mut self, cx: &mut App) {
+        let Some(shell) = self.shell.clone() else {
+            return;
+        };
+        let state = self.models.project.read(cx).state();
+        let folder = folder_root(&state).map(|root| name_of(root));
+        let file = self
+            .active_document(cx)
+            .and_then(|id| self.models.documents.read(cx).snapshot(id))
+            .map(|snapshot| name_of(&snapshot.path));
+        shell.update(cx, |shell, cx| shell.set_title(folder, file, cx));
+    }
+
+    /// Runs `update` in the main window with its shell. `None` when there is no main window or
+    /// it is gone (the quit removed it). The assembly's event handlers use it; a command or a
+    /// menu entry already runs in the window and passes that window on instead.
+    fn in_main_window<R>(
+        &self,
+        cx: &mut App,
+        update: impl FnOnce(&Entity<Shell>, &mut Window, &mut App) -> R,
+    ) -> Option<R> {
+        let (Some(handle), Some(shell)) = (self.main_window, self.shell.clone()) else {
+            return None;
+        };
+        handle
+            .update(cx, |_, window, cx| update(&shell, window, cx))
+            .ok()
+    }
+}
+
+/// The root of the open folder, whatever its scan says; `None` when no folder is open.
+fn folder_root(state: &ProjectState) -> Option<&Arc<Path>> {
+    match state {
+        ProjectState::NoFolder => None,
+        ProjectState::Scanning { root, .. } | ProjectState::Failed { root, .. } => Some(root),
+        ProjectState::Ready(snapshot) => Some(snapshot.root()),
+    }
+}
+
+/// The last segment of `path` as text, or the whole path when it has none (a drive's root).
+fn name_of(path: &Path) -> SharedString {
+    match path.file_name() {
+        Some(name) => name.to_string_lossy().into_owned().into(),
+        None => path.display().to_string().into(),
     }
 }

@@ -12,7 +12,7 @@
 //! - `surface`: one test per thing contract row c1 delivers working (the inputs, the notice
 //!   log, the status lines, the words of failures, the facts two crates share) and the probe
 //!   of plan 9 check 3.
-//! - `start`, `finder`: package S2-G7 writes the case list of `hbstudio.md` 49.16 here.
+//! - `start`, `finder`: the case list of `hbstudio.md` 49.16, written by package S2-G7.
 //! - `scenario`: package S2-G10 writes the joined run of part 2 here.
 //!
 //! A wave package writes only its own modules (plan 10.2).
