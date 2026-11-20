@@ -5,10 +5,11 @@
 //!
 //! The slips these catch: another byte than the formatted file's, a byte order mark or a CRLF
 //! lost, a refused file touched or its diagnostics missing, a write under `--check`, a path
-//! line missing, doubled or written without `--check`, a code other than the largest of the
-//! files', a failure that stops the files after it, a file already in the standard form that
-//! is written anyway, a failed save that changes the file or leaves its temporary file, and a
-//! file given twice done once.
+//! line missing, doubled, ended with another byte than LF or written without `--check`, a code
+//! other than the largest of the files', a failure that stops the files after it, a file
+//! already in the standard form that is written anyway, a failed save that changes the file or
+//! leaves its temporary file, a file given twice done once, the warning of a file that is not
+//! refused written, and a refused file whose warning is left out or counted as an error.
 
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
@@ -16,8 +17,10 @@ use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use hbs_schema::{Layer, Severity};
 use hbs_script::fixtures::{FMT_CASES, TEXT_FULL_BOM_CRLF, TEXT_S3_CYCLE};
 use hbs_testkit::Bounded;
+use hbs_text::TextDocument;
 
 use super::ran;
 use crate::support::{case_folder, lines_of, supervised};
@@ -59,9 +62,38 @@ fn fmt(check: bool, files: &[&Path]) -> Bounded {
     ran(&args, &case_folder())
 }
 
-/// The path line `--check` writes for `file`.
-fn line_of(file: &Path) -> String {
-    file.display().to_string()
+/// The bytes `--check` writes for `files`, the files that would change in their order: for
+/// each, its `Path::display` text and LF (`hbs_cli.md` 19.2 item 3), and nothing else.
+fn path_lines(files: &[&Path]) -> Vec<u8> {
+    files
+        .iter()
+        .flat_map(|file| format!("{}\n", file.display()).into_bytes())
+        .collect()
+}
+
+/// A test file that `format` does not refuse and whose script has a warning: the window of
+/// its sixth line opens after the action above it (`window-not-attached`, layer `structure`,
+/// severity `warning`; `hbs_script.md` 20). Its first line has spaces the standard form takes
+/// out.
+const WARNED: &str = "uses   supply main\nuses relay ign\n\ntest A window after an action\n  ign.close\n  within 3 s\n    expect main.output == on\n";
+
+/// [`WARNED`] in the standard form, written by hand: one space between the tokens of its first
+/// line, every other byte the same.
+const WARNED_FORMATTED: &str = "uses supply main\nuses relay ign\n\ntest A window after an action\n  ign.close\n  within 3 s\n    expect main.output == on\n";
+
+/// A test file with the warning of [`WARNED`] on its sixth line and an error on its ninth
+/// (`tset`: `unknown-keyword`, layer `syntax`, severity `error`): `format` refuses it.
+const WARNED_AND_REFUSED: &str = "uses supply main\nuses relay ign\n\ntest A window after an action\n  ign.close\n  within 3 s\n    expect main.output == on\n\ntset A misspelled head\n  main.set   voltage = 12 V\n";
+
+/// The severity, layer and kind of each diagnostic of the script of `text`, in their order:
+/// the precondition of a test that needs them.
+fn diagnostics_of(text: &str) -> Vec<(Severity, Layer, &'static str)> {
+    let document = TextDocument::parse(text.as_bytes()).unwrap();
+    hbs_script::parse(&document)
+        .diagnostics
+        .iter()
+        .map(|diagnostic| (diagnostic.severity, diagnostic.layer, diagnostic.kind.0))
+        .collect()
 }
 
 /// The names in `folder`, sorted.
@@ -181,7 +213,7 @@ fn check_writes_nothing_and_names_each_file_that_would_change() {
         match case.formatted {
             Some(_) if changes => {
                 assert_eq!(ran.exit_code, Some(1), "{}", case.name);
-                assert_eq!(lines_of(&ran.stdout), [line_of(&path)], "{}", case.name);
+                assert_eq!(ran.stdout, path_lines(&[&path]), "{}", case.name);
                 assert!(ran.stderr.is_empty(), "{}: {:?}", case.name, ran.stderr);
             }
             Some(_) => {
@@ -302,13 +334,13 @@ fn the_code_of_several_files_is_the_largest_and_every_file_is_done() {
     // 0 and 1 under `--check`: 1, and only the file that would change is named.
     let ran = fmt(true, &[&standard, &spacing]);
     assert_eq!(ran.exit_code, Some(1));
-    assert_eq!(lines_of(&ran.stdout), [line_of(&spacing)]);
+    assert_eq!(ran.stdout, path_lines(&[&spacing]));
     assert!(ran.stderr.is_empty());
 
     // 1 and 2 under `--check`: 2, the path line still written, every file as it was.
     let ran = fmt(true, &[&spacing, &refused]);
     assert_eq!(ran.exit_code, Some(2));
-    assert_eq!(lines_of(&ran.stdout), [line_of(&spacing)]);
+    assert_eq!(ran.stdout, path_lines(&[&spacing]));
     assert_refused(&refused, &ran.stderr);
     assert_eq!(fs::read_to_string(&spacing).unwrap(), case_of("spacing").0);
 
@@ -377,7 +409,7 @@ fn a_file_given_twice_is_done_twice_in_order() {
     // Under `--check` it is named twice and stays.
     let ran = fmt(true, &[&path, &path]);
     assert_eq!(ran.exit_code, Some(1));
-    assert_eq!(lines_of(&ran.stdout), [line_of(&path), line_of(&path)]);
+    assert_eq!(ran.stdout, path_lines(&[&path, &path]));
     assert!(ran.stderr.is_empty());
     assert_eq!(fs::read_to_string(&path).unwrap(), spacing);
     // Without it, the first time writes the file and the second finds nothing to change.
@@ -428,7 +460,94 @@ fn a_document_of_ten_thousand_lines_is_checked_within_the_bound() {
         "{:?}",
         String::from_utf8_lossy(&ran.stderr)
     );
-    assert_eq!(lines_of(&ran.stdout), [line_of(&path)]);
+    assert_eq!(ran.stdout, path_lines(&[&path]));
     assert!(ran.stderr.is_empty());
     assert_eq!(fs::read_to_string(&path).unwrap(), text);
+}
+
+/// 19.2 item 7 (decision 20, item 7): the warning of a file that is not refused is not
+/// written, under `--check` or not, and the formatted file, which keeps it (19.5), is quiet too.
+#[test]
+fn the_warning_of_a_file_that_is_not_refused_is_not_written() {
+    if supervised("fmt::files::the_warning_of_a_file_that_is_not_refused_is_not_written") {
+        return;
+    }
+    let warning = (Severity::Warning, Layer::Structure, "window-not-attached");
+    assert_eq!(diagnostics_of(WARNED), [warning]);
+    assert_eq!(diagnostics_of(WARNED_FORMATTED), [warning]);
+    let folder = folder();
+    let path = put(&folder, "경고 파일.hbt", WARNED.as_bytes());
+    let ran = fmt(true, &[&path]);
+    assert_eq!(ran.exit_code, Some(1));
+    assert_eq!(ran.stdout, path_lines(&[&path]));
+    assert!(
+        ran.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), WARNED);
+    let ran = fmt(false, &[&path]);
+    assert_eq!(ran.exit_code, Some(0));
+    assert!(ran.stdout.is_empty());
+    assert!(
+        ran.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), WARNED_FORMATTED);
+    for check in [true, false] {
+        let ran = fmt(check, &[&path]);
+        assert_eq!(ran.exit_code, Some(0), "check {check}");
+        assert!(
+            ran.stdout.is_empty() && ran.stderr.is_empty(),
+            "check {check}"
+        );
+    }
+    assert_eq!(fs::read_to_string(&path).unwrap(), WARNED_FORMATTED);
+}
+
+/// 19.2 item 5 and the refusal line of 19.8: a refused file says every diagnostic of the
+/// layers `syntax` and `structure`, the warning too, in the order of the list, and the count
+/// of the refusal line is that of its errors alone.
+#[test]
+fn a_refused_file_says_its_warning_and_its_error_and_counts_the_error() {
+    if supervised("fmt::files::a_refused_file_says_its_warning_and_its_error_and_counts_the_error")
+    {
+        return;
+    }
+    assert_eq!(
+        diagnostics_of(WARNED_AND_REFUSED),
+        [
+            (Severity::Warning, Layer::Structure, "window-not-attached"),
+            (Severity::Error, Layer::Syntax, "unknown-keyword"),
+        ]
+    );
+    let folder = folder();
+    let path = put(&folder, "경고와 오류.hbt", WARNED_AND_REFUSED.as_bytes());
+    for check in [true, false] {
+        let ran = fmt(check, &[&path]);
+        assert_eq!(ran.exit_code, Some(2), "check {check}");
+        assert!(ran.stdout.is_empty(), "check {check}");
+        let said = lines_of(&ran.stderr);
+        let [warning, error, refused] = said.as_slice() else {
+            panic!("three lines: {said:?}");
+        };
+        // The message of a diagnostic is not contract (7.3): only the part before it is held.
+        let warning_head = format!("{}:6:3 warning[window-not-attached] ", path.display());
+        assert!(warning.starts_with(&warning_head), "{warning}");
+        let error_head = format!("{}:9:1 error[unknown-keyword] ", path.display());
+        assert!(error.starts_with(&error_head), "{error}");
+        assert_eq!(
+            refused,
+            &format!(
+                "hbs: {}: 정리하지 않았다(오류 진단 1개, 위에 적었다)",
+                path.display()
+            )
+        );
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            WARNED_AND_REFUSED,
+            "check {check}"
+        );
+    }
 }

@@ -395,9 +395,18 @@ pub(crate) fn fmt_refused(path: &Path, errors: usize) -> String {
     )
 }
 
+/// The file on disk is no longer the bytes it was read with, or is gone; it was not written.
+pub(crate) fn changed_on_disk(path: &Path) -> String {
+    format!(
+        "hbs: {}: 읽은 뒤 디스크에서 바뀌었다. 쓰지 않았다",
+        path.display()
+    )
+}
+
 /// The save of a file failed at `step`; the file holds the bytes it held before.
 pub(crate) fn save_failed(path: &Path, step: SaveStep, detail: &str) -> String {
     let step = match step {
+        SaveStep::Compare => "비교",
         SaveStep::WriteTemporary => "임시 파일 쓰기",
         SaveStep::Replace => "바꾸기",
     };
@@ -818,6 +827,14 @@ mod tests {
         assert_eq!(
             fmt_refused(path, 2),
             r"hbs: C:\프로젝트 폴더\tests\a b.hbt: 정리하지 않았다(오류 진단 2개, 위에 적었다)"
+        );
+        assert_eq!(
+            changed_on_disk(path),
+            r"hbs: C:\프로젝트 폴더\tests\a b.hbt: 읽은 뒤 디스크에서 바뀌었다. 쓰지 않았다"
+        );
+        assert_eq!(
+            save_failed(path, SaveStep::Compare, "in use"),
+            r"hbs: C:\프로젝트 폴더\tests\a b.hbt: 저장하지 못했다(비교): in use"
         );
         assert_eq!(
             save_failed(path, SaveStep::WriteTemporary, "access denied"),

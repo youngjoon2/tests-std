@@ -5,9 +5,9 @@
 - 크레이트: `hbs_cli`. 실행 파일 계층이다. 라이브러리 하나와 실행 파일 `hbs`(`hbs.exe`) 하나. 순수 크레이트 전부(`hbs_text`, `hbs_schema`, `hbs_script`, `hbs_catalog`, `hbs_bench`, `hbs_plan`, `hbs_record`, `hbs_engine`)와 `hbs_rpc`, `hbs_wire`, `hbs_files`, `hbs_run_store`, 외부 크레이트 `futures`(`executor` 없이)에 의존한다. 시험에서만 `hbs_testkit`과 `hbs_record`의 fixture를 쓴다.
 - 하는 일: 명령줄을 읽고, 저장된 입력 파일을 경로로 받아 바이트를 스스로 읽고 다이제스트를 계산하고(입력을 넘기는 규칙, 설계 7장, I9, HB-20), 계획을 짓고, 실행 폴더에 입력과 기록을 쓰고, `hbs-sim.exe`를 띄워 엔진을 몰고, 기록을 다시 읽어 접은 결과를 보이고, 그 결과의 종료 코드로 끝난다.
 - 하지 않는 일: 판정하지 않는다(엔진). 기록을 접는 규칙을 갖지 않는다(`hbs_record::fold`, `exit_code`). 전송 필드 이름을 모른다(`hbs_wire`). 환경 변수와 설정을 읽지 않는다. 옆의 `hbs-sim.exe` 말고는 아무것도 띄우지 않고, 띄운 것을 죽이지 않는다.
-- 사용자가 보는 글: `hbs run`이 보일 수 있는 모든 사용법, 적재, 복호, 저장 오류의 한국어 글은 이 문서의 8절이 가진다(꾸러미 S1-C 결정 6절 5번과 23번). 아래 크레이트의 오류 열거에는 `Display`가 없고, CLI가 오류 값을 8절의 표에 대응시킨다. 그 밖의 어디도 오류 값을 사용자에게 출력하지 않는다.
-- 상태: 구현되었다(구현 꾸러미 S1-15, ACC-1.6. 별도 검토 뒤 수정 회차 하나). 2절의 표면은 모두 3~11절대로 동작한다. "이 단계에 없음"을 돌려주는 갈래는 없다.
-- 계약 50: 2단계의 명령줄과 적재의 계약이다(꾸러미 S2-C 결정 2절, 계획의 "contract 48"). 이 문서에는 지금 그 가운데 `hbs fmt`의 절(19절)만 있다. 글만 있고 코드는 1단계 그대로다: `fmt`는 구현 꾸러미 S2-N5까지 3.3절의 박아 둔 답을 준다. 나머지(`check`, `plan`, 테스트 파일 여럿, `--test`, `--tag`, 팩을 찾는 적재)는 계약 행 i3(꾸러미 S2-C3)이 쓴다.
+- 사용자가 보는 글: `hbs run`이 보일 수 있는 모든 사용법, 적재, 복호, 저장 오류의 한국어 글은 이 문서의 8절이 가진다(꾸러미 S1-C 결정 6절 5번과 23번). `hbs fmt`의 글은 8.1절과 19.8절이 가진다. 아래 크레이트의 오류 열거에는 `Display`가 없고, CLI가 오류 값을 8절의 표에 대응시킨다. 그 밖의 어디도 오류 값을 사용자에게 출력하지 않는다.
+- 상태: 구현되었다(구현 꾸러미 S1-15, ACC-1.6. 별도 검토 뒤 수정 회차 하나). 2절의 표면은 모두 3~11절과 19절대로 동작한다. "이 단계에 없음"을 돌려주는 갈래는 없다.
+- 계약 50: 2단계의 명령줄과 적재의 계약이다(꾸러미 S2-C 결정 2절, 계획의 "contract 48"). 이 문서에는 지금 그 가운데 `hbs fmt`의 절(19절)만 있고, 구현 꾸러미 S2-N5가 그것을 구현했다(19.6절). 나머지(`check`, `plan`, 테스트 파일 여럿, `--test`, `--tag`, 팩을 찾는 적재)는 계약 행 i3(꾸러미 S2-C3)이 쓴다.
 
 ## 1. 근거
 
@@ -42,10 +42,11 @@
 ```rust
 pub struct InputRef { pub path: PathBuf, pub expected: Option<Digest> }
 pub struct RunRequest { pub tests: Vec<InputRef>, pub dut: InputRef, pub target: RunTarget, pub out: PathBuf }
-#[non_exhaustive] pub enum Command { Run(RunRequest) }
+#[non_exhaustive] pub enum Command { Run(RunRequest), Fmt(FmtRequest) }
 pub enum UsageError { NotUnicode { argument: OsString }, Unknown { argument: OsString }, Missing { option: &'static str },
-    Repeated { option: &'static str }, NotSupportedYet { option: &'static str } }
+    Repeated { option: &'static str }, NotSupportedYet { option: &'static str }, NotHbt { argument: OsString } }
 pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError>;
+// FmtRequest, FmtCode, fmt: 19.1절
 
 pub struct Install { /* 비공개 */ }
 impl Install {
@@ -72,21 +73,21 @@ pub fn run(request: &RunRequest, install: &Install, limits: &HostLimits, tool_ve
 |---|---|---|
 | `InputRef` | 저장된 입력 파일 하나: 경로와, 호출자가 알면 그 바이트가 가져야 할 다이제스트 | `expected`가 있으면 엔진 프로세스가 읽은 바이트와 대조한다(`hbs_files::read_input`). 명령줄에서 온 요청은 언제나 `None`이다(3절) |
 | `RunRequest` | `hbs run` 한 번 | 1단계는 `tests`가 정확히 하나다(아니면 `TestCount`). `target`은 `RunTarget::Simulated`뿐이다 |
-| `Command` | `hbs.exe`의 명령 | 1단계는 `run`뿐이다. `#[non_exhaustive]`: 뒤 계약(OD-42)이 넓힌다 |
-| `UsageError` | 인자가 이 단계의 명령이 아니다 | `option`의 철자는 3.3절의 것이다. 유니코드가 아닌 인자는 `NotUnicode`다. 사용자 글은 8.1절 |
+| `Command` | `hbs.exe`의 명령 | `run`과 `fmt`(19절)다. `#[non_exhaustive]`: 뒤 계약(OD-42)이 넓힌다 |
+| `UsageError` | 인자가 이 단계의 명령이 아니다 | `option`의 철자는 3.3절과 19.1절의 것이다. 유니코드가 아닌 인자는 `NotUnicode`다. `NotHbt`는 `fmt`의 것이다(19.1절). 사용자 글은 8.1절 |
 | `Install` | `hbs.exe` 옆의 `hbs-sim.exe`와 std 팩 | 4절. 경로를 지을 뿐 있는지 보지 않는다 |
 | `HostLimits` | 시뮬레이터의 생존만 묶는 실제 시간 한도 | 시험 시간과 상관없다(시험 시간은 가상이다). 시험은 짧은 한도를 줄 수 있다 |
 | `CALL_DEADLINE_MS` | 엔진이 모든 호출에 붙이는 `deadline_ms` | 기준 대화록이 고정한다 |
 | `CliError` | `run`이 접은 결과를 보이지 못하고 멈춘 까닭 | `run`은 이것을 돌려주기 전에 그 메시지(8절)를 `err`에 이미 썼다. 호출자는 `exit_code`로 종료 코드만 얻는다. `Output`만은 기록을 다시 읽어 접은 뒤의 오류이고 그 fold의 종료 코드(`code`)를 지닌다 |
 
-- 이 크레이트의 타입에는 `Display`가 없다. 사용자가 보는 글은 8절의 표다. 실행 파일이 쓰는 글(8.1절의 글과 사용법 줄, 8.5절의 "실행 파일 경로를 모름")은 `src/main.rs`가, `run`이 쓰는 글은 `src/text.rs`가 짓는다. 시험이 표의 행마다 사례로 견준다(16절).
+- 이 크레이트의 타입에는 `Display`가 없다. 사용자가 보는 글은 8절과 19.8절의 표다. 실행 파일이 쓰는 글(8.1절의 글과 사용법 줄 둘(3.1절, 19.1절), 8.5절의 "실행 파일 경로를 모름")은 `src/main.rs`가, `run`과 `fmt`가 쓰는 글은 `src/text.rs`가 짓는다. 시험이 표의 행마다 사례로 견준다(16절).
 - `CliError::Text`와 `CliError::Toml`은 계획의 `Text(TextError)`, `Toml(TomlError)`에 경로를 더한 것이다. `TestCount`, `NotUnicode`, `OutPath`, `Registry`, `Engine`, `Fold`, `Output`은 계획에 없던 갈래다(18절 1, 8, 17).
 - `UsageError::NotUnicode`는 계획에 없던 갈래다(18절 17).
 - `Install`에 접근자 둘(`sim_host`, `type_files`)을 더했다. 배치를 시험할 길이 필요했다(18절 2).
 
 ### 2.1 실행 파일 (`src/main.rs`)
 
-1. 인자는 `std::env::args_os()`에서 프로그램 이름을 뺀 것이다. `parse_args`가 `Err(e)`면 8.1절의 메시지와 사용법 줄을 stderr에 쓰고 종료 코드 2다.
+1. 인자는 `std::env::args_os()`에서 프로그램 이름을 뺀 것이다. `parse_args`가 `Err(e)`면 8.1절의 메시지와 사용법 줄을 stderr에 쓰고 종료 코드 2다. `Ok(Command::Fmt(request))`면 설치를 찾지 않고 `fmt(&request, stdout, stderr)`를 부르고 그 코드의 수로 끝난다(19.3절). 아래 2~4는 `run`의 것이다.
 2. `std::env::current_exe()`로 자기 경로를 얻어 `Install::beside`에 준다. 실패하면 8.5절의 메시지를 stderr에 쓰고 종료 코드 2다. 다른 길로 배치를 찾지 않는다.
 3. `run(&request, &install, &HostLimits::PRODUCT, <빌드의 판>, stdout, stderr)`. `<빌드의 판>`은 `hbs_cli` 패키지의 판(`CARGO_PKG_VERSION`, 컴파일할 때 정해진다)이다.
 4. `Ok(code)`면 `code`의 수(0~4)로, `Err(e)`면 `e.exit_code()`의 수로 끝난다. `Err(e)`의 메시지는 `run`이 이미 썼으므로 다시 쓰지 않는다.
@@ -100,16 +101,17 @@ pub fn run(request: &RunRequest, install: &Install, limits: &HostLimits, tool_ve
 hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>
 ```
 
-사용법 줄(8.1절의 메시지 뒤에 쓴다)은 정확히 이것이다.
+첫 인자가 `fmt`가 아닌 사용법 오류의 사용법 줄(8.1절의 메시지 뒤에 쓴다)은 정확히 이것이다. `fmt`의 줄은 19.1절이다.
 
 ```
 사용법: hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>
 ```
 
-### 3.2 1단계가 받는 것
+### 3.2 이 단계가 받는 것
 
-- 테스트 파일 정확히 하나, `--dut`, `--simulated`, `--out`. 넷 다 있어야 한다. 순서는 자유다.
-- 설계 7장의 다른 명령(`check`, `plan`, `fmt`, `pack`, `probe`, `safe`, `engine`)과 선택(`--bench`, `--arm`, `--test`, `--tag`, `--image`, `--require`)은 뒤 계약의 것이다(OD-42). 이름으로 알아보고 `NotSupportedYet`으로 거부한다. 모르는 인자로 다루지 않는다.
+- `run`: 테스트 파일 정확히 하나, `--dut`, `--simulated`, `--out`. 넷 다 있어야 한다. 순서는 자유다.
+- `fmt`: 19절(구현 꾸러미 S2-N5).
+- 설계 7장의 다른 명령(`check`, `plan`, `pack`, `probe`, `safe`, `engine`)과 선택(`--bench`, `--arm`, `--test`, `--tag`, `--image`, `--require`)은 뒤 계약의 것이다(OD-42). 이름으로 알아보고 `NotSupportedYet`으로 거부한다. 모르는 인자로 다루지 않는다.
 - 테스트 파일 여럿은 설계의 꼴이지만 1단계에 없다. 둘째 테스트 파일은 `NotSupportedYet`이다.
 
 ### 3.3 `parse_args`의 규칙
@@ -120,7 +122,7 @@ hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>
 
 | 첫 인자 | 결과 |
 |---|---|
-| 없음 | `Missing { option: "run" }` |
+| 없음 | `Missing { option: "<command>" }`(`run`과 `fmt` 둘이 명령이므로 어느 하나를 대지 않는다. 19.7절의 17) |
 | `run` | 아래 표로 나머지를 읽는다 |
 | `fmt` | 19.1절의 표로 나머지를 읽는다(구현 꾸러미 S2-N5, 19.6절) |
 | `check`, `plan`, `pack`, `probe`, `safe`, `engine` | `NotSupportedYet { option: <그 글> }` |
@@ -351,19 +353,19 @@ hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>
 
 `<경로>`는 `Path::display`의 글, `<인자>`는 `OsStr::to_string_lossy`의 글(유니코드가 아닌 부분은 U+FFFD), `<다이제스트>`는 `Digest::as_str()`, `<id>`는 타입 id의 글(`supply@1`)이다. 줄 끝은 LF다. 아래 글이 바이트로 계약이다. S1-15의 시험은 행마다 한 사례로 견준다.
 
-### 8.1 사용법 오류 (종료 2. 메시지 뒤에 3.1절의 사용법 줄)
+### 8.1 사용법 오류 (종료 2. 메시지 뒤에 사용법 줄: 첫 인자가 `fmt`면 19.1절의 줄, 그 밖은 3.1절의 줄)
 
 | 오류 | 메시지 |
 |---|---|
 | `NotUnicode { argument }` | `hbs: 유니코드가 아닌 인자: <인자>` |
 | `Unknown { argument }` | `hbs: 알 수 없는 인자: <인자>` |
-| `Missing { option: "run" }` | `hbs: 명령이 없다. 이 단계의 명령은 run 하나다` |
+| `Missing { option: "<command>" }` | `hbs: 명령이 없다. 이 단계의 명령은 run과 fmt다` |
 | `Missing { option: "<test.hbt>" }` | `hbs: 빠진 인자: 테스트 파일` |
 | `Missing { option }` (그 밖) | `hbs: 빠진 인자: <option>` (값이 빠졌거나 빈 글인 때도 같다) |
 | `Repeated { option }` | `hbs: 두 번 쓴 인자: <option>` |
 | `NotSupportedYet { option: "<test.hbt>" }` | `hbs: 둘째 테스트 파일: 쓸 수 없음(이 단계는 테스트 파일 하나만 받는다)` |
 | `NotSupportedYet { option }` (그 밖) | `hbs: <option>: 쓸 수 없음(이 단계에 없음)` |
-| `NotHbt { argument }` (`hbs fmt`의 파일, 19.1절) | `hbs: .hbt 파일이 아니다: <인자>`. 첫 인자가 `fmt`인 사용법 오류는 이 행이든 위의 행이든 메시지 뒤에 3.1절의 줄이 아니라 19.1절의 사용법 줄을 쓴다 |
+| `NotHbt { argument }` (`hbs fmt`의 파일, 19.1절) | `hbs: .hbt 파일이 아니다: <인자>` |
 
 ### 8.2 적재 오류 (종료 2, 실행 폴더 없음)
 
@@ -579,7 +581,6 @@ hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>
 
 | 없는 것 | 어디서 오나 |
 |---|---|
-| `fmt` | 계약 50의 `fmt` 절(19절). 구현은 S2-N5(물결 1c) |
 | `check`, `plan`, 테스트 파일 여럿, `--test`, `--tag` | 계약 50(계약 행 i3이 이 문서에 쓴다). 구현은 S2-N16a, S2-N16b |
 | `pack`, `probe`, `safe`, `engine` 모드, `--bench`, `--arm`, `--image`, `--require` | 3단계의 계약(꾸러미 S2-C 계획 4절의 계약 48 "Refused as before") |
 | 장치, 시계, 전송 trait과 제어 입력(Stop, "안전 상태로"), 콘솔 제어 처리기 | 계약 32, 33 |
@@ -661,7 +662,7 @@ S1-15가 이 문서만 읽고 구현하므로 계약 단위가 1~17을 정했다
 
 ## 19. `hbs fmt` (계약 50의 `fmt` 절)
 
-계약 50 가운데 `hbs fmt`의 글이다. 계약 행(꾸러미 S2-C1 행 c)이 글을 쓰고, 주도 세션이 그 행이 열어 둔 일곱을 정하고(꾸러미 S2-C 결정 20절, 19.7절), 구현 꾸러미 S2-N5(물결 1c)가 구현했다(19.6절). 1단계에서 `fmt`가 받던 박아 둔 답(`NotSupportedYet { option: "fmt" }`, `hbs: fmt: 쓸 수 없음(이 단계에 없음)`)은 없어졌다. 3.2절의 "뒤 계약의 명령", 2절 표의 `Command` 행("1단계는 `run`뿐"), 15절의 `fmt` 행이 말하는 상태 가운데 `fmt`에 관한 것은 이 절이 대신한다.
+계약 50 가운데 `hbs fmt`의 글이다. 계약 행(꾸러미 S2-C1 행 c)이 글을 쓰고, 주도 세션이 그 행이 열어 둔 일곱을 정하고(꾸러미 S2-C 결정 20절, 19.7절), 구현 꾸러미 S2-N5(물결 1c)가 구현했다(19.6절). 1단계에서 `fmt`가 받던 박아 둔 답(`NotSupportedYet { option: "fmt" }`, `hbs: fmt: 쓸 수 없음(이 단계에 없음)`)은 없어졌다.
 
 ### 19.1 꼴과 인자
 
@@ -687,12 +688,12 @@ hbs fmt <file.hbt>... [--check]
 사용법: hbs fmt <file.hbt>... [--check]
 ```
 
-공개 표면에 더한 것이다. 2절의 나머지는 그대로다.
+`fmt`의 공개 표면이다. `Command`와 `UsageError`는 2절에도 있고, 아래는 그 가운데 `fmt`의 갈래다.
 
 ```rust
 pub struct FmtRequest { pub files: Vec<PathBuf>, pub check: bool }
 #[non_exhaustive] pub enum Command { Run(RunRequest), Fmt(FmtRequest) }
-pub enum UsageError { /* 2절의 다섯 갈래, 그리고 */ NotHbt { argument: OsString } }
+pub enum UsageError { /* 1단계의 다섯 갈래, 그리고 */ NotHbt { argument: OsString } }
 pub enum FmtCode { Clean = 0, WouldChange = 1, Errored = 2 }                // + Copy, PartialOrd, Ord
 pub fn fmt(request: &FmtRequest, out: &mut dyn Write, err: &mut dyn Write) -> FmtCode;
 ```
@@ -707,9 +708,14 @@ pub fn fmt(request: &FmtRequest, out: &mut dyn Write, err: &mut dyn Write) -> Fm
 ### 19.2 동작
 
 1. 파일마다 따로, 받은 차례대로 처리한다. 한 파일이 실패해도 다음 파일을 처리한다(19.7절의 3). 파일마다 바이트를 읽고(`read_input`), 글로 읽고(`TextDocument::parse`), 해석하고(`hbs_script::parse`), `format`의 패치를 그 글에 적용한다.
-2. `--check`가 없으면 바뀌는 파일을 다시 쓴다. 저장은 ER-7의 규칙이다: 대상과 같은 폴더에 임시 파일 `.hbs-save-<프로세스 번호>-<n>.tmp`(`n`은 그 호출이 시작한 저장의 차례, 1부터)를 배타적으로 만들어 바이트를 쓰고 flush한 뒤, 그 파일로 대상을 바꾼다(19.7절의 13). 실패한 저장은 옛 바이트를 남기고, 만든 임시 파일을 지우고, 반쯤 쓰인 파일을 남기지 않는다. 지우기마저 실패하면 그 임시 파일이 남고 19.8절의 줄이 그것을 말한다. stdout에는 아무것도 쓰지 않는다.
+2. `--check`가 없으면 바뀌는 파일을 다시 쓴다. 저장은 ER-7의 규칙이고 걸음은 셋이다(19.7절의 13).
+   1. 비교: 대상을 다시 열어 그 바이트가 이 파일에서 읽은 바이트와 같은지 본다. 다르거나 파일이 없어졌으면 읽은 뒤 디스크에서 바뀐 것이다: 아무것도 만들거나 쓰지 않고 19.8절의 "디스크에서 바뀜" 줄을 쓴다(19.7절의 16). 대상을 열거나 읽지 못하면 이 걸음의 저장 실패다.
+   2. 임시 파일 쓰기: 대상과 같은 폴더에 임시 파일 `.hbs-save-<프로세스 번호>-<n>.tmp`(`n`은 그 호출이 시작한 저장의 차례, 1부터)를 배타적으로 만들어 바이트를 쓰고 flush한다.
+   3. 바꾸기: 그 파일로 대상을 바꾼다.
+
+   실패한 저장은 옛 바이트를 남기고, 만든 임시 파일을 지우고, 반쯤 쓰인 파일을 남기지 않는다. 지우기마저 실패하면 그 임시 파일이 남고 19.8절의 줄이 그것을 말한다. stdout에는 아무것도 쓰지 않는다.
 3. `--check`가 있으면 아무것도 쓰지 않는다. 바뀔 파일마다 그 경로(받은 그대로의 `Path::display` 글) 한 줄을 stdout에 쓴다(19.7절의 5). 줄 끝은 LF다. stdout에 쓰지 못하면 8.5절의 `Output` 줄을 stderr에 한 번 쓰고 그 뒤의 경로 줄은 쓰지 않는다. 종료 코드는 바뀌지 않는다(19.7절의 14).
-4. 바뀌는 파일은 `format`의 패치를 적용한 바이트가 읽은 바이트와 다른 파일이다. 패치가 없거나 적용한 바이트가 같은 파일은 쓰지 않고 이름도 대지 않는다(19.7절의 15).
+4. 바뀌는 파일은 `format`이 패치를 준 파일이다. `format`은 바뀌는 곳에만 패치를 주므로(`hbs_script.md` 25절) 그 패치를 적용한 바이트는 읽은 바이트와 다르다. 패치가 없는 파일은 쓰지 않고 이름도 대지 않는다(19.7절의 15).
 5. `format`이 `FormatRefusal::HasErrors`로 거절한 파일은 건드리지 않는다. 그 파일의 진단 가운데 층 `syntax`와 `structure`의 것을 심각도와 상관없이 진단 목록의 순서로 7.3절의 진단 줄로 stderr에 쓰고(19.7절의 12), 그 뒤에 19.8절의 거절 줄을 쓴다(19.7절의 11).
 6. 읽지 못한 파일과 UTF-8이 아닌 파일은 건드리지 않고, 8.2절의 `Input(Read)` 행과 `Text { error: InvalidUtf8 }` 행의 글을 stderr에 쓴다.
 7. 거절되지 않은 파일의 진단(경고 포함)은 쓰지 않는다. 단계 라벨도 쓰지 않는다(19.7절의 7). 정리는 검사가 아니고 경고는 `hbs check`가 보인다.
@@ -721,7 +727,7 @@ pub fn fmt(request: &FmtRequest, out: &mut dyn Write, err: &mut dyn Write) -> Fm
 |---|---|---|
 | 0 | `Clean` | 바꿀 것이 없었거나, 바뀌는 파일을 썼다 |
 | 1 | `WouldChange` | `--check`가 그 파일이 바뀔 것을 찾았다 |
-| 2 | `Errored` | 파일을 읽지 못했거나, UTF-8이 아니거나, `format`이 거절했거나(`HasErrors`), 저장하지 못했다(19.7절의 4) |
+| 2 | `Errored` | 파일을 읽지 못했거나, UTF-8이 아니거나, `format`이 거절했거나(`HasErrors`), 읽은 뒤 디스크에서 바뀌어 쓰지 않았거나, 저장하지 못했다(19.7절의 4) |
 
 - 파일 여럿의 코드는 파일들의 코드 가운데 가장 큰 것이다(2, 1, 0의 차례. 19.7절의 3).
 - 사용법 오류는 2이고 어떤 파일도 읽거나 쓰지 않는다(8.1절).
@@ -735,6 +741,7 @@ pub fn fmt(request: &FmtRequest, out: &mut dyn Write, err: &mut dyn Write) -> Fm
 5. 한글과 공백이 든 경로가 동작한다(WU-4).
 6. 표준 표기는 사용자가 이 명령을 부를 때만 돈다(HBT-12). `hbs run`, `hbs check`, `hbs plan`은 파일을 정리하지 않는다.
 7. 이미 표준 표기인 파일은 쓰지 않는다. 한 파일의 실패가 다른 파일의 처리를 막지 않는다.
+8. 읽은 뒤 저장의 비교 전에 디스크에서 바뀐 파일은 쓰지 않는다. 다른 프로그램이 쓴 바이트가 정리한 옛 바이트로 말없이 바뀌지 않고, 없어진 파일이 다시 생기지 않는다. 그 파일은 2이고 19.8절의 줄이 그것을 말한다. 편집기 저장의 비교 걸음과 같은 보장이다(`hbs_workspace.md` 3.7절 4의 1, ER-7).
 
 ### 19.5 호출자가 가정하면 안 되는 것
 
@@ -743,17 +750,17 @@ pub fn fmt(request: &FmtRequest, out: &mut dyn Write, err: &mut dyn Write) -> Fm
 - 진단의 `message` 글과 시스템의 글(`Read::detail`, 저장 실패의 `<detail>`). 계약은 7.3절의 경로, 위치, 심각도, 종류와 19.8절의 앞 글이다.
 - 같은 파일을 가리키는 다른 글(`a.hbt`와 `.\a.hbt`)이 한 번 처리된다. 받은 글마다 따로 처리한다.
 - 저장한 파일이 옛 파일의 속성과 접근 권한을 지닌다. 바꾸기로 들어온 새 파일의 것이다(`hbs_workspace.md` 3.7절 10과 같다).
-- 읽은 뒤 저장하기 전에 다른 프로그램이 그 파일을 바꾸지 않았다. 이 명령은 저장 전에 파일을 다시 견주지 않는다(편집기 저장의 비교 걸음이 없다).
+- 저장의 비교와 바꾸기 사이에 다른 프로그램이 쓴 바이트도 남는다. 비교는 그 걸음 앞에 바뀐 것만 본다. 파일을 잠그지 않는다(편집기 저장과 같다, `hbs_workspace.md` 3.7절).
 - 1만 줄 문서의 처리 시간. S2-N5가 재어 꾸러미 보고에 적었고, 시험은 시간을 단언하지 않는다(ACC-2.1).
 
 ### 19.6 구현 꾸러미가 닫은 것 (S2-N5, 물결 1c)
 
-S2-N5가 이 절을 구현했다. 1단계의 박아 둔 답을 고정하던 시험(`tests/args`의 첫 인자 표)은 `fmt`가 명령이라는 새 답을 본다. 그 밖의 1단계 시험은 그대로다. 프로세스를 띄우는 시험은 `hbs_testkit::supervise`의 한도 있는 감독기 아래에서 `hbs.exe`를 `run_bounded`로 띄우고 사건(끝남)으로 촉발한다. 파일은 사례 폴더(`target\testkit\` 아래) 안의 한글과 공백이 든 폴더에 쓴다.
+S2-N5가 이 절을 구현했다. 별도 검토 뒤 수정 회차가 하나 있었다(꾸러미 S2-N5의 `fix.md`, 결정 21절). 1단계의 박아 둔 답을 고정하던 시험(`tests/args`의 첫 인자 표)은 `fmt`가 명령이라는 새 답을 본다. 명령이 없을 때의 답(3.3절, 8.1절)을 고정하던 1단계 시험(`tests/args`의 첫 인자 표, `tests/binary`의 8.1절 행)은 수정 회차에서 새 철자 `<command>`와 새 글을 본다(19.7절의 17). 그 밖의 1단계 시험은 그대로다. 프로세스를 띄우는 시험은 `hbs_testkit::supervise`의 한도 있는 감독기 아래에서 `hbs.exe`를 `run_bounded`로 띄우고 사건(끝남)으로 촉발한다. 파일은 사례 폴더(`target\testkit\` 아래) 안의 한글과 공백이 든 폴더에 쓴다.
 
 - `tests/fmt/args`: 19.1절의 표의 행마다 `parse_args`의 답(순서, 같은 파일 둘, `--check` 둘, `-`로 시작하는 인자, `<이름>.hbt`가 아닌 이름, 파일 없음, 첫 오류에서 멈춤, 유니코드가 아닌 인자). 실행 파일에서는 사용법 오류마다 8.1절의 메시지와 19.1절의 사용법 줄, 종료 2, 빈 stdout, 건드리지 않은 파일.
-- `tests/fmt/files`: `hbs_script::fixtures::FMT_CASES`의 파일마다 정리 뒤의 바이트가 기대 파일과 같고, 다시 `--check`하면 0이다. `--check`는 바이트를 남기고, 바뀔 파일의 줄을 쓰고, 1이다. `refused`는 2이고 바이트가 그대로이며 stderr에 그 진단 줄과 거절 줄이 있다. BOM과 CRLF가 남는다(BOM과 CRLF로 쓴 `spacing`, 그리고 표준 표기인 `fixtures/s2/script/lossless/full_bom_crlf.hbt`). 이미 표준 표기인 파일은 바꾸기가 실패하도록 잡아 두어도 0이다(쓰지 않는다). 저장 실패: 잡아 둔 파일은 2, 경로와 걸음 `바꾸기`의 줄, 옛 바이트, 남지 않은 임시 파일, 그 뒤의 파일은 저장된다. 파일 여럿의 코드(0과 1, 1과 2, 읽지 못한 파일과 거절된 파일 사이의 파일들), 같은 파일 둘, UTF-8이 아닌 파일. 1만 줄 문서(S3의 테스트를 번호 붙인 제목으로 500번, 들여쓰기를 두 배로)가 감독기의 한도 안에 검사되고 1이다. 걸린 시간은 시험이 찍고 단언하지 않는다.
+- `tests/fmt/files`: `hbs_script::fixtures::FMT_CASES`의 파일마다 정리 뒤의 바이트가 기대 파일과 같고, 다시 `--check`하면 0이다. `--check`는 바이트를 남기고, 바뀔 파일의 줄을 쓰고, 1이다. `refused`는 2이고 바이트가 그대로이며 stderr에 그 진단 줄과 거절 줄이 있다. BOM과 CRLF가 남는다(BOM과 CRLF로 쓴 `spacing`, 그리고 표준 표기인 `fixtures/s2/script/lossless/full_bom_crlf.hbt`). 이미 표준 표기인 파일은 바꾸기가 실패하도록 잡아 두어도 0이다(쓰지 않는다). 저장 실패: 잡아 둔 파일은 2, 경로와 걸음 `바꾸기`의 줄, 옛 바이트, 남지 않은 임시 파일, 그 뒤의 파일은 저장된다. 파일 여럿의 코드(0과 1, 1과 2, 읽지 못한 파일과 거절된 파일 사이의 파일들), 같은 파일 둘, UTF-8이 아닌 파일. 1만 줄 문서(S3의 테스트를 번호 붙인 제목으로 500번, 들여쓰기를 두 배로)가 감독기의 한도 안에 검사되고 1이다. 걸린 시간은 시험이 찍고 단언하지 않는다. `--check`의 경로 줄은 stdout의 바이트 전체로 본다(경로의 글과 LF). 경고(`window-not-attached`)가 있고 거절되지 않은 파일은 `--check`에서 1과 경로 줄, 쓰기에서 0과 손으로 쓴 정리 뒤의 바이트이고, 어느 쪽이든 stderr가 비었다. 경고와 오류가 있어 거절된 파일은 두 진단 줄을 목록 차례로 쓰고 거절 줄의 수는 오류의 수(1)다. 두 시험은 먼저 `hbs_script::parse`로 그 파일들의 진단이 그것임을 본다.
 - `tests/fmt/calls`(이 프로세스에서 `fmt`를 부른다): 임시 파일의 이름이 이미 있어 첫 걸음이 실패하는 저장과 그 뒤의 파일(이름에 저장하는 프로세스의 번호가 들므로 자식 프로세스로는 미리 잡을 수 없다), 쓰지 못하는 출력(한 번 말하고 코드는 그대로), `hbs run`이 시험 파일을 정리하지 않는다(19.4절의 6).
-- `src/`의 단위 시험: 저장의 세 끝(`save::tests`: 바꾸기, 이름이 이미 있는 임시 파일, 바꿀 수 없는 대상), 19.8절의 글(`text::tests`).
+- `src/`의 단위 시험: 저장의 끝(`save::tests`: 바꾸기, 읽은 뒤 바뀐 대상(같은 길이의 다른 바이트, 더 긴 것, 더 짧은 것, 빈 것, 없어진 것), 읽을 수 없는 대상(비교 걸음의 실패), 이름이 이미 있는 임시 파일, 바꿀 수 없는 대상), 읽은 뒤 디스크에서 바뀐 파일이 코드 2와 19.8절의 줄이라는 것(`fmt::tests`. 읽기와 저장 사이에 파일을 바꾸는 일은 `hbs.exe`를 띄우는 시험이 이음매 없이 일으킬 수 없다), 19.8절의 글(`text::tests`).
 - 동작 시험이 없는 갈래: 임시 파일을 만든 뒤 쓰기가 실패하는 저장과, 실패한 저장의 임시 파일을 지우지 못한 경우. 시험이 이음매 없이 그것을 일으킬 길이 없다(`hbs_workspace.md` 9절과 27.12절의 확인할 것 5가 같은 갈래를 그렇게 적었다). 그 글은 단위 시험으로 본다.
 
 ### 19.7 정한 것
@@ -770,7 +777,7 @@ S2-N5가 이 절을 구현했다. 1단계의 박아 둔 답을 고정하던 시�
 | 6 | 같은 파일을 두 번 받으면 받은 차례대로 두 번 처리한다(경로를 정규화해 견주지 않는다, 3.3절) | 19.1절 |
 | 7 | 거절되지 않은 파일의 경고도, 단계 라벨도 쓰지 않는다. 정리는 검사가 아니고 경고는 `hbs check`가 보인다 | 19.2절 |
 
-그 아래는 S2-N5가 구현하며 이 일곱과 3.3절, 8절에 맞춰 고른 읽기다(꾸러미 S2-N5 보고).
+그 아래는 S2-N5가 구현하며 이 일곱과 3.3절, 8절에 맞춰 고른 읽기다(꾸러미 S2-N5 보고). 13과 15는 수정 회차가 고쳤고 16과 17은 수정 회차가 더했다(결정 21절).
 
 | # | 읽기 | 이유 |
 |---|---|---|
@@ -779,9 +786,11 @@ S2-N5가 이 절을 구현했다. 1단계의 박아 둔 답을 고정하던 시�
 | 10 | 파일이 없을 때의 메시지는 8.1절의 `Missing { option }`(그 밖) 행이다: `hbs: 빠진 인자: <file.hbt>` | 8.1절에 더하는 행은 `NotHbt`의 것 하나다(위의 2) |
 | 11 | 거절된 파일은 진단 줄 뒤에 19.8절의 거절 줄 하나를 쓴다 | 진단 줄만으로는 그 파일을 정리하지 않았다는 것이 글로 남지 않는다(ER-4). 6.1절이 적재 오류에서 진단 뒤에 메시지 한 줄을 쓰는 것(`Decode`)과 같은 꼴이다 |
 | 12 | 거절된 파일의 진단은 층 `syntax`와 `structure`의 것을 심각도와 상관없이 쓴다 | 이 절의 계약 글(19.2절의 5): "그 파일의 진단(층 `syntax`와 `structure`)". 다른 층의 진단은 위의 7대로 쓰지 않는다 |
-| 13 | 저장의 걸음과 임시 파일의 이름은 편집기 저장(`hbs_workspace.md` 3.7절)의 둘째와 셋째 걸음과 같다. 비교 걸음은 없다. 지우지 못한 임시 파일은 줄 하나로 말한다 | 꾸러미 S2-N5의 지시: "1단계와 같은 안전한 쓰기(임시 파일, 바꾸기)". ER-7의 주: 남은 파일은 이름으로 알아본다. 계약 27이 둘째 원인을 싣기로 정했다(`leftover`) |
+| 13 | 저장의 걸음 셋(비교, 임시 파일 쓰기, 바꾸기)과 임시 파일의 이름은 편집기 저장(`hbs_workspace.md` 3.7절 4)과 같다. 비교의 기준은 이 호출이 그 파일에서 읽은 바이트다. 지우지 못한 임시 파일은 줄 하나로 말한다 | 꾸러미 S2-N5의 지시: "1단계와 같은 안전한 쓰기(임시 파일, 바꾸기)". 처음 보고는 비교 걸음 없이 둘째와 셋째 걸음만 가져왔고, 검토의 계약 문제 1이 그 사이에 다른 프로그램이 쓴 바이트를 잃는다고 보였다. 주도 세션이 비교를 요구했다(결정 21절, `fix.md`의 F4). ER-7의 주: 남은 파일은 이름으로 알아본다. 계약 27이 둘째 원인을 싣기로 정했다(`leftover`) |
 | 14 | `--check`의 경로 줄을 stdout에 쓰지 못하면 8.5절의 `Output` 줄을 한 번 쓰고 코드는 그대로다 | 6.2절: 결과 줄을 쓰지 못해도 코드는 결과의 것이다. 같은 실패를 줄마다 되풀이하지 않는다 |
-| 15 | 바뀌는지는 패치를 적용한 바이트와 읽은 바이트를 견주어 본다 | 이 절의 계약 글(19.2절의 2) "패치가 없는 파일은 쓰지 않는다"와 꾸러미 S2-N5의 지시 "바이트 그대로 둘 파일은 쓰지 않는다". `format`은 바뀌는 곳에만 패치를 주므로 둘은 같다 |
+| 15 | 바뀌는지는 `format`의 패치가 있는지로 본다. 적용한 바이트를 읽은 바이트와 다시 견주지 않는다 | 이 절의 계약 글 "패치가 없는 파일은 쓰지 않는다"와 꾸러미 S2-N5의 지시 "바이트 그대로 둘 파일은 쓰지 않는다". `format`은 바뀌는 들여쓰기와 바뀌는 코드에만 패치를 주고 이미 표준인 문서에는 패치가 없으므로(`hbs_script.md` 25절) 둘은 같다. 처음 보고는 바이트를 다시 견주는 갈래를 두었으나 어떤 입력에서도 돌지 않았다(검토 F3, AGENTS 10) |
+| 16 | 저장의 비교에서 대상이 없어졌으면 바뀐 것이다: 다시 만들지 않는다. 비교는 대상을 읽은 바이트의 길이보다 한 바이트 더 읽어 견준다. 대상을 열거나 읽지 못하면(다른 프로그램이 공유 없이 잡은 파일 같은 것) 걸음 `비교`의 저장 실패다 | 꾸러미 S2-N5의 `fix.md` F4: "읽은 뒤에 디스크의 파일이 바뀌었으면 그 파일을 쓰지 않는다". 지운 파일은 사용자가 지운 것이다. 편집기는 없어진 파일을 새로 쓰지만(`hbs_workspace.md` 3.7절 4의 1) 그것은 사용자가 편집한 문서의 저장이고, `fmt`가 쓸 바이트는 없어진 파일에서 지은 것이다. 한 바이트 더 읽으면 더 긴 파일을 알아본다 |
+| 17 | 명령이 없으면 `Missing { option: "<command>" }`이고 그 글은 `hbs: 명령이 없다. 이 단계의 명령은 run과 fmt다`다. 그 뒤의 사용법 줄은 3.1절의 줄이다(위의 9) | 1단계의 `Missing { option: "run" }`과 글 "이 단계의 명령은 run 하나다"는 `fmt`가 생겨 사실이 아니다(정직성 규칙, 검토의 계약 문제 4, 결정 21절, `fix.md`의 F5). 철자는 `<test.hbt>`, `<file.hbt>`처럼 자리를 대는 글이다. 이 단계에 명령을 더하는 꾸러미(`check`, `plan`)가 이 글과 그것을 고정한 시험을 다시 맞춘다 |
 
 ### 19.8 메시지
 
@@ -792,6 +801,7 @@ S2-N5가 이 절을 구현했다. 1단계의 박아 둔 답을 고정하던 시�
 | 읽지 못한 파일 | 8.2절의 `Input(Read { path, detail })` 행: `hbs: <경로>: 파일을 읽지 못했다: <detail>` |
 | UTF-8이 아닌 파일 | 8.2절의 `Text { path, error: InvalidUtf8 { .. } }` 행: `hbs: <경로>:<줄>:<칸>: UTF-8이 아니다: <바이트>` |
 | `format`이 거절한 파일(진단 줄 뒤) | `hbs: <경로>: 정리하지 않았다(오류 진단 <n>개, 위에 적었다)`. `<n>`은 위에 쓴 진단 가운데 심각도 `error`인 것의 수 |
-| 저장 실패 | `hbs: <경로>: 저장하지 못했다(<걸음>): <detail>`. `<걸음>`은 `임시 파일 쓰기`(임시 파일을 만들고 쓰고 flush하기)나 `바꾸기`(임시 파일로 대상을 바꾸기) |
+| 읽은 뒤 디스크에서 바뀌어 쓰지 않은 파일(바이트가 다르거나 없어짐) | `hbs: <경로>: 읽은 뒤 디스크에서 바뀌었다. 쓰지 않았다` |
+| 저장 실패 | `hbs: <경로>: 저장하지 못했다(<걸음>): <detail>`. `<걸음>`은 `비교`(대상을 열고 읽기), `임시 파일 쓰기`(임시 파일을 만들고 쓰고 flush하기), `바꾸기`(임시 파일로 대상을 바꾸기) |
 | 실패한 저장의 임시 파일을 지우지 못함(저장 실패 줄 뒤) | `hbs: <임시 파일>: 임시 파일을 지우지 못해 남았다: <detail>` |
 | `--check`의 경로 줄을 stdout에 쓰지 못함 | 8.5절의 `Output` 행: `hbs: 결과를 쓰지 못했다: <detail>` |

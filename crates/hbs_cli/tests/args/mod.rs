@@ -68,7 +68,13 @@ fn the_full_command_line_is_a_run_request_whatever_the_order() {
 
 #[test]
 fn the_first_argument_is_the_command() {
-    assert_eq!(parse_args(&[]), Err(UsageError::Missing { option: "run" }));
+    // No command: the spelling names no command, as both `run` and `fmt` are (S2-N5).
+    assert_eq!(
+        parse_args(&[]),
+        Err(UsageError::Missing {
+            option: "<command>"
+        })
+    );
     for command in ["check", "plan", "pack", "probe", "safe", "engine"] {
         assert_eq!(
             parse_args(&words(&[command, "x"])),

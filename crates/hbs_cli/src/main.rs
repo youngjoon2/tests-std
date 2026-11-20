@@ -35,9 +35,9 @@ fn usage(error: &UsageError) -> String {
         UsageError::Unknown { argument } => {
             format!("hbs: 알 수 없는 인자: {}", argument.to_string_lossy())
         }
-        UsageError::Missing { option: "run" } => {
-            "hbs: 명령이 없다. 이 단계의 명령은 run 하나다".to_owned()
-        }
+        UsageError::Missing {
+            option: "<command>",
+        } => "hbs: 명령이 없다. 이 단계의 명령은 run과 fmt다".to_owned(),
         UsageError::Missing {
             option: "<test.hbt>",
         } => "hbs: 빠진 인자: 테스트 파일".to_owned(),

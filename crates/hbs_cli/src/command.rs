@@ -61,8 +61,10 @@ pub enum UsageError {
     NotHbt { argument: OsString },
 }
 
-/// The command of stage 1; also the spelling of the missing command.
+/// The command of stage 1.
 const RUN: &str = "run";
+/// The spelling that stands for the missing command in [`UsageError`].
+const COMMAND: &str = "<command>";
 /// The spelling that stands for the test file in [`UsageError`].
 const TEST_FILE: &str = "<test.hbt>";
 const DUT: &str = "--dut";
@@ -103,7 +105,7 @@ const LATER_OPTIONS: [&str; 6] = [
 pub fn parse_args(args: &[OsString]) -> Result<Command, UsageError> {
     let mut rest = args.iter();
     let Some(command) = rest.next() else {
-        return Err(UsageError::Missing { option: RUN });
+        return Err(UsageError::Missing { option: COMMAND });
     };
     let word = text(command)?;
     if word == FMT {

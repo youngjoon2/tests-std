@@ -4,7 +4,8 @@
 //! Every file is read, formatted and saved on its own, in the order given; a file that fails
 //! does not stop the others. The exit code is the largest of the files' codes. The rules of the
 //! standard form are `hbs_script`'s; this module only applies its patches and saves the result
-//! (ER-7). No warning and no stage label is written: formatting is no check (19.7).
+//! (ER-7), never over a file that changed on disk after it was read. No warning and no stage
+//! label is written: formatting is no check (19.7).
 
 use std::io::Write;
 use std::path::Path;
@@ -16,7 +17,7 @@ use hbs_text::{Patch, TextBuffer, TextDocument, TextError};
 
 use crate::command::FmtRequest;
 use crate::diagnostic::{line, utf8_place};
-use crate::save::{save, temporary_beside};
+use crate::save::{SaveFailure, save, temporary_beside};
 use crate::text::{self, say};
 
 /// The exit code of `hbs fmt` (`hbs_cli.md` 19.3). The variants are in the order of their
@@ -35,8 +36,9 @@ pub enum FmtCode {
 ///
 /// With `request.check` nothing is written; the path of every file that would change is one
 /// line on `out`. Without it a file that changes is saved through a temporary file beside it
-/// and `out` gets nothing. A file whose bytes are already the standard form is never written.
-/// Every failure has its message on `err` (`hbs_cli.md` 19.8) and gives that file the code
+/// and `out` gets nothing; a file whose bytes on disk are no longer the ones it was read with
+/// is not written. A file whose bytes are already the standard form is never written. Every
+/// failure has its message on `err` (`hbs_cli.md` 19.8) and gives that file the code
 /// [`FmtCode::Errored`]; the next file is still done.
 pub fn fmt(request: &FmtRequest, out: &mut dyn Write, err: &mut dyn Write) -> FmtCode {
     let mut files = Files {
@@ -104,23 +106,42 @@ impl Files {
                 return FmtCode::Errored;
             }
         };
+        // `format` gives a patch only where the bytes change (`hbs_script.md` 25): a file with
+        // patches is one that changes (19.7 item 15).
         if patches.is_empty() {
             return FmtCode::Clean;
         }
         let formatted = applied(document, &patches);
-        if formatted == bytes {
-            return FmtCode::Clean;
-        }
         if self.check {
             self.name(path, out, err);
             return FmtCode::WouldChange;
         }
+        self.store(path, &bytes, &formatted, err)
+    }
+
+    /// Saves `formatted` over `path`, whose bytes were `read` (19.2 item 2): the code of the
+    /// file, and the message of a failure on `err`.
+    fn store(
+        &mut self,
+        path: &Path,
+        read: &[u8],
+        formatted: &[u8],
+        err: &mut dyn Write,
+    ) -> FmtCode {
         self.saves += 1;
-        match save(&formatted, path, &temporary_beside(path, self.saves)) {
+        match save(formatted, read, path, &temporary_beside(path, self.saves)) {
             Ok(()) => FmtCode::Clean,
-            Err(failure) => {
-                say(err, &text::save_failed(path, failure.step, &failure.detail));
-                if let Some(leftover) = &failure.leftover {
+            Err(SaveFailure::ChangedOnDisk) => {
+                say(err, &text::changed_on_disk(path));
+                FmtCode::Errored
+            }
+            Err(SaveFailure::Step {
+                step,
+                detail,
+                leftover,
+            }) => {
+                say(err, &text::save_failed(path, step, &detail));
+                if let Some(leftover) = &leftover {
                     say(err, &text::leftover(&leftover.path, &leftover.detail));
                 }
                 FmtCode::Errored
@@ -149,5 +170,78 @@ fn applied(document: TextDocument, patches: &[Patch]) -> Vec<u8> {
     match buffer.apply(patches) {
         Ok(_) => buffer.snapshot().as_bytes().to_vec(),
         Err(error) => unreachable!("the patches of `format` do not apply: {error:?}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! What a run of `hbs.exe` cannot show: a file that changes on disk between its read and
+    //! its save (19.2 item 2, 19.4 item 8). The slips these catch: such a file written over,
+    //! made again when it is gone, said with another message, or given another code than 2.
+
+    use std::fs;
+    use std::path::Path;
+
+    use hbs_testkit::scratch_dir;
+
+    use super::{Files, FmtCode};
+
+    fn files() -> Files {
+        Files {
+            check: false,
+            saves: 0,
+            out_broken: false,
+        }
+    }
+
+    fn names_in(folder: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_file_that_changed_on_disk_after_it_was_read_is_not_written_and_is_a_failure() {
+        let folder = scratch_dir("cli-fmt-changed").join("정리 폴더");
+        fs::create_dir(&folder).unwrap();
+        let path = folder.join("a b.hbt");
+        let read = b"uses   supply main\n";
+        let formatted = b"uses supply main\n";
+        let written_since = b"uses   supply main\n# written after the read\n";
+        fs::write(&path, written_since).unwrap();
+        let mut err = Vec::new();
+        assert_eq!(
+            files().store(&path, read, formatted, &mut err),
+            FmtCode::Errored
+        );
+        let said = format!(
+            "hbs: {}: 읽은 뒤 디스크에서 바뀌었다. 쓰지 않았다\n",
+            path.display()
+        );
+        assert_eq!(String::from_utf8(err).unwrap(), said);
+        assert_eq!(fs::read(&path).unwrap(), written_since);
+        assert_eq!(names_in(&folder), ["a b.hbt"]);
+        // Gone since the read: not made again.
+        fs::remove_file(&path).unwrap();
+        let mut err = Vec::new();
+        assert_eq!(
+            files().store(&path, read, formatted, &mut err),
+            FmtCode::Errored
+        );
+        assert_eq!(String::from_utf8(err).unwrap(), said);
+        assert!(names_in(&folder).is_empty());
+        // The bytes that were read are still there: saved.
+        fs::write(&path, read).unwrap();
+        let mut err = Vec::new();
+        assert_eq!(
+            files().store(&path, read, formatted, &mut err),
+            FmtCode::Clean
+        );
+        assert!(err.is_empty());
+        assert_eq!(fs::read(&path).unwrap(), formatted);
+        fs::remove_dir_all(folder.parent().unwrap()).unwrap();
     }
 }
