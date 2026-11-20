@@ -212,3 +212,19 @@ Routed to briefs:
 - **S2-N10**: e1 5 (`crates/hbs_simhost/src/text.rs` in its scope; the tests listed).
 - **S2-N12**: e2 5.
 - **Stage-end document pass** (section 7): d1 1 (design 14 lines and the `hbstudio.toml` example), d2 6 (design 3 and 14 type excerpts), e1 9 (design 14's model).
+
+## 24. S2-C2 review (2026-11-21)
+
+The review (`S2-C2\review.md`, 수정 필요 at `55512b0`; six row-sliced reviewers and one combiner that re-read every finding at the commit) finds no blocker, six majors (F1 to F6) and twenty-five minors. Judged in `S2-C2\fix.md`: all six majors and twenty-three minors are accepted for one fix round, with two contract problems promoted to defects: problem 1 as **F33** (`find_project` refuses a relative path with a visible error; contract 50's caller makes the path absolute) and problem 8 as **F32** (the `ratings` wire form is the element form `{ kind, min?, max }` of OD-D-10 (a): fixed field names, no data value as a key). Problem 5 (which place a discovery problem belongs to) goes with F1.
+
+- **Where the fix round runs.** On `n2`, branch `pkg/S2-C2m`: main `2aa0684` with `55512b0` merged by the lead (no conflict, the core gate passed on it). The fix is written and tested against the bodies that main already has (S2-N1's `with_units`, S2-N4a/b, S2-N5). The scope file's `base` becomes `2aa0684`; every changed path since then is inside the package's scope. The lead merges the fix head into main (the merge of the branch carries `55512b0`).
+- **Not accepted here:** F15 (`hbs_schema.md` 586, outside the scope) goes to S2-C3 row h1. F23: S2-N8 removes `PlaceProblem::NotInThisStage` (its scope gets that variant's file in `hbs_catalog`).
+- **Contract problems decided without a fix:**
+  - 2: the stage-end document pass that changes design 14 also changes the `hbs_bench` tests that compare its blocks (`tests/example`, `tests/ecu_a_model`); its scope lists them.
+  - 3: S2-CX may change the path column of `std.txt` and the three tests that compare it (paths only; content digests unchanged). W-5's "no test names the staged path" is read as "after S2-CX".
+  - 4: e2's changes to `hbs_wire/tests/pin`, `tests/transcripts` and `hbs_simhost/tests/premises` are accepted: the contract surface (annex C 3.2.2, `Method` with thirteen variants) forced them, the expected error kinds and bytes are unchanged. Acceptance criterion 2 is met with that note.
+  - 6: `Verb::typical` (annex B D-3.1) is accepted over the plan's `Timing::typical`.
+  - 7: `safe-word-unknown` in `hbs_catalog` and in contract 25: row h1 tells the two apart as with `empty-window` (S2-C3 brief).
+  - 9: where `with_units` problems of a record's header go (store, `read_run`): the S2-C3 29c unit decides it with the text-carrying value (decision 23 item 3).
+  - 10: the arithmetic of `MAX_SCOPE_DEPTH` against nested group calls (about 15 + 8 × 15 scopes; the compile-time assertion of row f compares other quantities) goes with decision 23 item 5 to S2-C3's 29c unit.
+  - 11: S2-C3's scope holds `hbs_record.md`; row j1 keeps section 16 true when it amends a scenario text.

@@ -1,5 +1,5 @@
 # S2-C2 stage-2 N contracts part 2: rows d1 to g
-base f216108b91d2c7d0e2390ccb575d15e46602feb7
+base 2aa0684c9a7fe11704e9ef7763d598947da49e63
 path crates/hbs_bench/src/**
 path crates/hbs_bench/tests/**
 path crates/hbs_files/src/**

@@ -56,7 +56,8 @@
 2. (29c) 머리가 선언하지 않은 단위 기호를 지닌 값은 "그 글을 지닌 값"으로 읽는다. 그 타입은 `hbs_record`(계약 29c)에 두고 `hbs_schema::Value`에 두지 않는다. `hbs_record.md` 4.5절의 그 문장을 맞춘다. `hbs_wire`의 읽기 본문은 S2-N12의 몫이다.
 3. (29c) `Value::Path`(이미지 값 포함)와 `Value::Role`의 기록 철자를 `as`의 목록에 더한다(계약 29가 철자의 주인이다, ADR 0028 D). 행 j1이 `s2_flash`의 기록을 쓰기 전이다.
 4. (29c, i3) 기록 머리에 선택을 쓴 그대로(OD-66 (a))와 이미지 해시(설계 7장)를 싣는다. 29c 단위가 `hbs_record`의 멤버를, 행 i3이 그 값을 채우는 계약을 더한다. 실행 입력 다이제스트는 계획 3.5절의 줄 그대로다(이미지 줄 없음). 같은 파일이 `dut`와 `listed_dut`에 함께 들 때의 규칙은 행 i3이 계약 50에 적는다. `hbs_record::PackPlace`와 `hbs_catalog::PackPlace`는 둘로 두고 계약 50이 옮긴다.
-5. (29c) `MAX_SCOPE_DEPTH`(64)가 `hbs_catalog`의 `MAX_CALL_DEPTH`로 만들 수 있는 가장 깊은 계획보다 얕지 않은지 보고 문서에 적는다.
+5. (29c) `MAX_SCOPE_DEPTH`(64)가 `hbs_catalog`의 `MAX_CALL_DEPTH`로 만들 수 있는 가장 깊은 계획보다 얕지 않은지 보고 문서에 적는다. S2-C2 검토의 셈(결정 24절의 10): `MAX_DEPTH` 16 안에서 한 파일은 약 15겹의 범위를 열고, `MAX_CALL_DEPTH` 8의 그룹 호출이 겹치면 대략 15 + 8×15겹이다. 행 f의 컴파일 때 단언은 다른 양을 견준다.
+6. (29c) 기록 머리의 단위 선언에 대한 `with_units`의 문제를 저장소와 `read_run`이 지금 버린다. 그 문제를 보일 자리를 위 2의 "그 글을 지닌 값"과 함께 정한다(결정 24절의 9).
 
 **행마다 넘어온 것**
 
@@ -66,6 +67,8 @@
   - 결정 23절의 7: 타입이 선언한 기본값(예: `probe.read32`의 `mask`)은 계획의 결합이 채우고 그 출처를 지닌다. 세계는 채우지 않는다.
   - 결정 23절의 8: 모델 조건이 사건을 읽으면 계약 25의 검사가 진단을 낸다(`operand-not-allowed`, 부록 B D-3.6). 검사의 사례는 행 h2다.
   - 결정 23절의 10: `ImportRead::PathForm`과 `Unreadable`이 계획 입력에 실려 가져오기 줄의 진단으로 보인다. 지우지 않는다.
+  - 결정 24절의 7: `safe-word-unknown`은 `hbs_catalog`(16.11절, `safe.default`가 위치가 아님)와 계약 25(역할의 낱말이 타입의 위치가 아님)에서 쓰인다. `empty-window`와 같이 두 뜻을 가르는 법을 `hbs_plan.md`에 적는다.
+  - S2-C2 검토 F15: `hbs_schema.md` 586행 근처의 "`hbs_wire`의 기록 줄 읽기는 … 넷만 받고 … `WrongType { field: "path" }`로 거절한다"는 행 d3 뒤로 사실이 아니다(읽기는 `ScopeSeg::parse`의 일곱 마디를 받는다). 고친다.
 - 행 h2: 결정 9절 행 b의 6(`boot.diag`의 세 줄, `path-needs-raw`, 6행의 `unresolved`).
 - 행 i1: `OpenedRole::ratings`는 `hbs_wire::device::ratings_from_wire`로 짓고 `groups`는 `Endpoint::groups`에서 온다.
 - 행 i2: 시뮬레이터는 `ratings_to_wire`로 열기 답의 `ratings`를 짓는다. `hbs_simhost/src/session.rs`의 `of_bundle_b`와 `handle`의 묶음 B 갈래, `tests/premises/`의 두 시험. `hbs_simhost/src/text.rs`의 낡은 주석과 `QuantityError` 와일드카드(위 h1과 같은 결정).
@@ -77,6 +80,7 @@
   - 줄 입력(행 e1의 요청 8): S3에서 `M7`의 프레임은 프레임 스트림의 구독이 생긴 뒤(둘째 반복부터) 장벽 앞에 놓인다. `M3`, `M4`는 시각 0에 `World::new` 안에서 쓴다. S1의 배너는 `ign.close` 뒤 300 ms에 나고 250 mA의 전류도 그때부터다.
   - `tests/s2_scenarios`에 일곱 파일(시나리오 글 넷, demo `.hbt` 셋)의 `parse(&document_<id>()) == script_<id>()`를 더한다(행 g의 요청 2).
   - `pair`의 기준이 선택이 뺀 테스트를 기록에서 어떻게 보이는지 정하고 적는다(행 g의 요청 7. 계약 29와 50).
+  - 이 행이 시나리오 글을 고치면 `hbs_record.md` 16절(그 글의 바이트, 줄, sha256 표와 줄별 기대 경과)을 같은 커밋에서 맞춘다(결정 24절의 11).
   - `stream_faults`의 step "Window end without a watermark"(제목은 행 g가 정했다)가 시뮬레이션의 워터마크 규칙(B16 (c)) 아래에서 낼 수 없는 잘못이면 그 step을 고치고 이유를 적는다(행 g의 요청 8).
 - 행 j3: `fixtures/README.md`의 2단계 표에 `hbs_files::fixtures::example_project()`, `example.txt`의 두 이미지 다이제스트, 해시한 글을 가진 다이제스트 파일(`registry.txt`, `runs.txt`, `demo.txt`)의 꼴(둘째 칸이 이름표)을 맞추고, 결정 9절 행 b의 3(`fixtures/s2/errors/*.hbt`의 문장과 `DIAG_CASES`)을 반영한다.
 
