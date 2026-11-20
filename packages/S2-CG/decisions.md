@@ -26,3 +26,10 @@ Nothing blocks. The trust wording (OD-39 with N OD-4) is recorded by ADR 0028 an
 
 - The first stage-2 package that changes `hbs_ui` (contract package S2-CGa) gives `reason =` to the remaining `allow(clippy::unwrap_used)` of `examples/gallery/{main,modal,picker,table,tabs,tree}.rs` and the source head line (and `NOTICE.md` rows) to `tests/{picker,table,tree,modal,tabs,surface}`.
 - Contract 28 decides what `EditorFrame` records while the viewport is zero (today it keeps the last painted frame; 46.12 says "rows painted in that frame").
+
+## 6. S2-Z1 accepted (2026-11-21)
+
+- The `[키맵]` rows of the new key tables (12.6, 13.7, 15.5, 16.6, 17.4) stay: they restate facts the merged sections 8.6, 8.8, 8.12, 9.2, 9.5, 9.9 already hold, with those sections and lines as their source.
+- The six new key tables count as the reference's tables for the key-evidence tests of the G contracts; their source is the documentation site, which the tables say per row. `ux.md` 12 and design 10 gain that sentence in the next document pass.
+- No package reads the pinned keymap for the keys the site does not give (next and previous diagnostic, closing the completion and code-action menus, `enter` in the project panel, keys inside the outline panel and the file finder, the in-app path picker). The G contracts mark those keys `[ours]` (G-12) and the owner's screen checklist covers them.
+- Where Zed differs from the plan's answers, the answers stay and the difference is written in `ux.md` (`ux.md` 0: an unwritten difference is a defect): OD-7 (outline panel in the left region; Zed docks it right), OD-23 (dot folders not listed and press activates by the kit tree rule; Zed lists dot files and opens a preview on one press), the tree rule of `ux.md` 2.1 against the project and outline panels (14.3, 15.2), inline diagnostics (Zed's line-end text is off by default; underline and pointer tooltip are on). Document package S2-D2 writes them, together with the stale paragraphs S2-Z1 listed (`ux.md` 2.1 "no reference section yet", 7.1 `Ctrl-P` source, design 10's list of covered sections). ADR 0018 stays as approved; ADR 0028 already moved the timing.
