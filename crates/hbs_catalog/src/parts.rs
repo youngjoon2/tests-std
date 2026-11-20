@@ -139,7 +139,7 @@ pub enum PartProblem {
     /// A listed file is not there. Every file a `[[type]]` or `[[command]]` of a decoded
     /// manifest names is listed: the manifest decoder refuses another (`file-not-listed`).
     Missing { file: String },
-    /// A file is there but could not be read, or is larger than the loader's bound.
+    /// A listed file is there but could not be read. `detail` is the system's message.
     Unreadable { file: String, detail: String },
     /// Findings of decoding a type file or of parsing a command file, ranges in `text`, the
     /// file as read. Made by `build`.
@@ -153,8 +153,8 @@ pub enum PartProblem {
 /// What is wrong with a place, as discovery found it (`hbs_files::discover_packs`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlaceProblem {
-    /// The place or a folder in it could not be listed. `path` is the path the loader looked
-    /// at; parts that are not Unicode are U+FFFD.
+    /// The place or a folder in it could not be listed, or a manifest could not be read. `path`
+    /// is the path the loader looked at; parts that are not Unicode are U+FFFD.
     Unreadable {
         place: PackPlace,
         path: String,
@@ -170,7 +170,4 @@ pub enum PlaceProblem {
         folder: String,
         limit: u64,
     },
-    /// The loader's stage stub (plan C-1): nothing was looked at. The wave package of
-    /// `hbs_files` (S2-N8) removes it.
-    NotInThisStage,
 }

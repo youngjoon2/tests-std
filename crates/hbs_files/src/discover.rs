@@ -1,10 +1,13 @@
 //! Finding the packs of the product place and the project place by their manifests (design
 //! 4, "위치"). The user place is not read in stage 2 (S2-C plan OD-62 (a)).
 
-use std::path::PathBuf;
+use std::fs;
+use std::io::{self, ErrorKind, Read as _};
+use std::path::{Path, PathBuf};
 
 use hbs_catalog::PackPlace;
 
+use crate::digests::digest;
 use crate::input::InputFile;
 
 /// The most pack folders one place may hold. More is a problem, never a silent cut.
@@ -57,9 +60,6 @@ pub enum DiscoveryProblem {
         path: PathBuf,
         limit: u64,
     },
-    /// Not in this stage's skeleton: nothing was looked at. The wave package of `hbs_files`
-    /// removes it.
-    NotInThisStage,
 }
 
 /// What was found, per place, each list in the byte order of the folder names.
@@ -70,15 +70,146 @@ pub struct Discovery {
     pub problems: Vec<DiscoveryProblem>,
 }
 
+/// The file name of a pack's manifest in its folder.
+const MANIFEST: &str = "pack.toml";
+
 /// Looks for packs in the given places: `<place>\<pack id>\pack.toml`, read as exact bytes
 /// (`hbs_files.md`, discovery). No process starts, nothing is written, no other place is read.
 ///
-/// Stage stub: nothing found, one problem `NotInThisStage`.
+/// The product place is looked at first, then the project place; each place by itself, so a
+/// problem is that of the place it was met in even when both name one folder. Only the folders
+/// of a place are looked at: a file or a link in it is not a folder (a link would lead out of the
+/// place), and neither is a `pack.toml` that is not a file. A place with more than
+/// [`PLACE_PACKS_MAX`] folders gives [`DiscoveryProblem::TooMany`] and no pack: no part of it is
+/// chosen. The content of a manifest is not looked at (its decoder checks its `id` against the
+/// folder name).
 pub fn discover_packs(places: &PackPlaces) -> Discovery {
-    let _ = places;
+    let mut problems = Vec::new();
+    let product = match &places.product {
+        Some(place) => look_in(PackPlace::Product, place, &mut problems),
+        None => Vec::new(),
+    };
+    let project = match &places.project {
+        Some(place) => look_in(PackPlace::Project, place, &mut problems),
+        None => Vec::new(),
+    };
     Discovery {
-        product: Vec::new(),
-        project: Vec::new(),
-        problems: vec![DiscoveryProblem::NotInThisStage],
+        product,
+        project,
+        problems,
     }
+}
+
+/// The packs of one place, in the byte order of their folder names.
+fn look_in(
+    place: PackPlace,
+    folder: &Path,
+    problems: &mut Vec<DiscoveryProblem>,
+) -> Vec<FoundPack> {
+    let unreadable = |path: &Path, error: io::Error| DiscoveryProblem::Unreadable {
+        place,
+        path: path.to_path_buf(),
+        detail: error.to_string(),
+    };
+    let listing = match fs::read_dir(folder) {
+        Ok(listing) => listing,
+        Err(error) => {
+            problems.push(unreadable(folder, error));
+            return Vec::new();
+        }
+    };
+    let mut folders: Vec<PathBuf> = Vec::new();
+    for entry in listing {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                problems.push(unreadable(folder, error));
+                continue;
+            }
+        };
+        match entry.file_type() {
+            Ok(kind) if kind.is_dir() => {}
+            Ok(_) => continue,
+            Err(error) => {
+                problems.push(unreadable(&entry.path(), error));
+                continue;
+            }
+        }
+        if folders.len() == PLACE_PACKS_MAX {
+            problems.push(DiscoveryProblem::TooMany {
+                place,
+                limit: PLACE_PACKS_MAX,
+            });
+            return Vec::new();
+        }
+        folders.push(entry.path());
+    }
+    folders.sort_by(|a, b| name_bytes(a).cmp(name_bytes(b)));
+    let mut found = Vec::new();
+    for folder in folders {
+        let manifest = folder.join(MANIFEST);
+        match fs::symlink_metadata(&manifest) {
+            Ok(meta) if meta.is_file() => {}
+            Ok(_) => {
+                missing(place, folder, problems);
+                continue;
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                missing(place, folder, problems);
+                continue;
+            }
+            Err(error) => {
+                problems.push(unreadable(&manifest, error));
+                continue;
+            }
+        }
+        let bytes = match read_bounded(&manifest) {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => {
+                problems.push(DiscoveryProblem::TooLarge {
+                    place,
+                    path: manifest,
+                    limit: MANIFEST_BYTES_MAX,
+                });
+                continue;
+            }
+            Err(error) => {
+                problems.push(unreadable(&manifest, error));
+                continue;
+            }
+        };
+        found.push(FoundPack {
+            folder,
+            manifest: InputFile {
+                path: manifest,
+                digest: digest(&bytes),
+                bytes,
+            },
+        });
+    }
+    found
+}
+
+/// A folder without a manifest: a problem in the product place (an installed product says so),
+/// not a pack and not a problem in the project place.
+fn missing(place: PackPlace, folder: PathBuf, problems: &mut Vec<DiscoveryProblem>) {
+    if place == PackPlace::Product {
+        problems.push(DiscoveryProblem::ManifestMissing { place, folder });
+    }
+}
+
+/// The exact bytes of the manifest at `path`, or `None` when it has more than
+/// [`MANIFEST_BYTES_MAX`] bytes. At most one byte more than the bound is read.
+fn read_bounded(path: &Path) -> io::Result<Option<Vec<u8>>> {
+    let file = fs::File::open(path)?;
+    let mut bytes = Vec::new();
+    file.take(MANIFEST_BYTES_MAX + 1).read_to_end(&mut bytes)?;
+    let over = u64::try_from(bytes.len()).map_or(true, |length| length > MANIFEST_BYTES_MAX);
+    Ok((!over).then_some(bytes))
+}
+
+/// The bytes of the last component of `path`, the folder name, as the system encodes it.
+fn name_bytes(path: &Path) -> &[u8] {
+    path.file_name()
+        .map_or(&[][..], |name| name.as_encoded_bytes())
 }

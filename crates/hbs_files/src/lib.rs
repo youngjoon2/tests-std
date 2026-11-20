@@ -10,8 +10,11 @@
 //! digest, applies the path rules (a path relative to the file it is written in, the name a
 //! DUT profile file gives, the project folder of a file) and computes the digests. It writes no
 //! file and reads no environment variable or setting; the app's folders come from the Windows
-//! known-folder call. The functions of contract 23 that a wave package fills answer their stage
-//! stub until then (`NotInThisStage`).
+//! known-folder call. It reads the chain of a DUT profile file, finds the packs of the product
+//! and the project place, reads the files their manifests list into the parts of a registry,
+//! reads the segments of an image and the file one import names, and makes range patches of a
+//! TOML document; every refusal is a value that names its file, its place and the excerpt
+//! there.
 //!
 //! This is the only crate that computes a digest (`docs/architecture/quality-rules.md` RS-8).
 //! The pure crates receive `Digest` values and trees.

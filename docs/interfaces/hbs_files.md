@@ -5,7 +5,7 @@
 - 크레이트: `hbs_files`. IO 계층이다. 순수 데이터 크레이트 가운데 `hbs_text`, `hbs_schema`, `hbs_catalog`, `hbs_bench`에 의존한다(`hbs_catalog`과 `hbs_bench`는 계약 23과 26의 적재를 위해 S2-C1 행 c가 매니페스트에 더했다. 계약 26의 적재기 `load_registry`가 둘을 쓴다). `.hbt`를 해석하지 않으므로 `hbs_script`에는 일반 의존이 없다(계획 4절 계약 23). 외부 크레이트는 `toml_edit` 0.22.27(기능 `parse`만, TOML 1.0)과 `sha2` 0.10.9다(꾸러미 S1-C 결정 OD-39). 계약 변경 S2-C4가 Windows 대상에 `windows` =0.62.2(기능 `Win32_System_Com`, `Win32_UI_Shell`: known-folder 호출 하나)를 더했다(30절).
 - 하는 일: TOML 문서를 범위 있는 트리(`hbs_schema::Tree`)로 읽는다. 실행의 입력 파일을 정확한 바이트와 그 다이제스트로 읽는다. 상대 경로와 프로필 이름의 경로 규칙을 적용한다. 다이제스트를 계산한다: 제품에서 다이제스트를 계산하는 크레이트는 이것 하나다(`architecture/quality-rules.md` RS-8). 계약 23: 오류에 붙는 원문 발췌, 프로필 사슬, 프로젝트 뿌리, 팩 발견, 팩 다이제스트, 범위 패치, 이미지 구간, import 하나의 읽기, 파일 이름의 종류, 앱 자리(30절).
 - 하지 않는 일: 트리의 스키마를 복호하지 않는다(순수 크레이트의 일). `.hbt`를 해석하지 않는다(import의 닫힘은 `hbs_plan::close_imports`). 파일을 쓰지 않는다. 편집기 문서의 읽기와 쓰기는 `hbs_workspace`의 일이다(설계 11, 계약 45).
-- 상태: 계약 16의 표면은 구현되었다(구현 꾸러미 S1-7, ACC-1.9의 파일 부분). 2절의 표면은 모두 3~6절대로 동작한다. 11절의 `runs.txt` 항목은 S1-15의 시험이 닫았다. 계약 23의 표면은 골격이다(14.1절의 표): 진짜 본문과 단계 골격(`NotInThisStage`)을 그 표가 나눈다. 구현 꾸러미 S2-N8이 골격을 채운다(27절). 계약 26의 표면은 29절이다: `load_registry`는 골격, 두 다이제스트 함수는 진짜 본문이다. 계약 변경 S2-C4의 앱 자리(`app_places`, 30절)는 진짜 본문이다.
+- 상태: 계약 16의 표면은 구현되었다(구현 꾸러미 S1-7, ACC-1.9의 파일 부분). 2절의 표면은 모두 3~6절대로 동작한다. 11절의 `runs.txt` 항목은 S1-15의 시험이 닫았다. 계약 23의 표면은 구현되었다: 골격이던 함수(14.1절의 표)는 구현 꾸러미 S2-N8이 채웠고(27절) 이 크레이트에 `NotInThisStage`가 없다. 계약 26의 표면(29절)도 모두 진짜 본문이다(`load_registry`는 S2-N8). 계약 변경 S2-C4의 앱 자리(`app_places`, 30절)는 진짜 본문이다. S2-N8이 계약의 글이 고르지 않은 자리에서 고른 읽기는 31절이다.
 
 ## 1. 근거
 
@@ -30,7 +30,7 @@
 | 계약 26: 레지스트리 적재(조각), 레지스트리 내용 다이제스트, 실행 입력 다이제스트의 줄과 그 손 계산 견본 | 꾸러미 S2-C 계획 4절 계약 26, 3.2절, 3.5절, 7.1절 행 f. 부록 B D-2.3, D-4.4. 결정 OD-4 (b), OD-46 (a), OD-48 (b), OD-62 (a), OD-69 (a). `hbs_catalog.md` 23절 |
 | 계약 변경 S2-C4: 조각이 파일의 바이트를 싣고 적재 문제마다 발췌가 있다(16.1절, 29.1절). 앱 자리(30절). 범위 패치의 규칙 (a)~(d)(21절) | 꾸러미 S2-C 결정 25절의 F1(길 (a)), 27절. 꾸러미 S2-CG 결정 21절의 1~3(G 계획 OD-43 (a)). 부록 B D-2.3("findings stay attached to their file with its bytes"), ACC-2.3. `quality-rules.md` ST-6 |
 
-계획과 설계의 글자가 정하지 않아 이 문서가 정한 것은 13절(계약 16)과 28절(계약 23)에 모았다. 13절은 주도 세션이 확인했다: 구현 꾸러미 S1-7이 이대로 구현했고 그 시험이 통과한다(꾸러미 S1-C 결정 18절). 28절은 계약 23의 병합 때 확인한다.
+계획과 설계의 글자가 정하지 않아 이 문서가 정한 것은 13절(계약 16)과 28절(계약 23)에 모았다. 계약의 글이 고르지 않은 자리에서 구현 꾸러미 S2-N8이 고른 읽기는 31절이다. 13절은 주도 세션이 확인했다: 구현 꾸러미 S1-7이 이대로 구현했고 그 시험이 통과한다(꾸러미 S1-C 결정 18절). 28절은 계약 23의 병합 때 확인한다.
 
 ## 2. 공개 표면
 
@@ -167,11 +167,11 @@ pub fn run_input_digest(tests: &[Digest], dut: &Digest, sim: Option<&Digest>, re
 
 | 없는 것 | 어디서 오나 |
 |---|---|
-| 폼 편집을 위한 범위 패치(편집 국소성) | 계약 23(21절). 본문은 S2-N8 |
-| 오류의 원문 발췌 | 계약 23(16절). `excerpt`는 진짜 본문이고 `parse_toml`의 `Syntax`에 붙는다. 발췌를 싣는 갈래와 싣지 않는 갈래는 16.1절의 표이고, 사슬, import, 이미지의 갈래에 발췌를 채우는 것은 그 함수의 본문을 채우는 S2-N8이다 |
+| 폼 편집을 위한 범위 패치(편집 국소성) | 계약 23(21절). 본문은 S2-N8이 채웠다 |
+| 오류의 원문 발췌 | 계약 23(16절). `excerpt`는 진짜 본문이고 `parse_toml`의 `Syntax`에 붙는다. 발췌를 싣는 갈래와 싣지 않는 갈래는 16.1절의 표이고, 사슬, import, 이미지의 갈래의 발췌는 S2-N8이 그 함수의 본문과 함께 채웠다 |
 | 팩 발견, 팩 다이제스트, 프로필 사슬, 프로젝트 뿌리 | 계약 23(17~20절). 매니페스트와 프로젝트 파일의 모델은 `hbs_bench.md` 23, 24절 |
-| 레지스트리 적재(`load_registry`) | 계약 26이 표면을 더했다(29절). 본문은 S2-N8 |
-| 이미지 구간 판독기 | 계약 23(22절). 본문은 S2-N8 |
+| 레지스트리 적재(`load_registry`) | 계약 26이 표면을 더했다(29절). 본문은 S2-N8이 채웠다 |
+| 이미지 구간 판독기 | 계약 23(22절). 본문은 S2-N8이 채웠다 |
 | 사용자 팩 자리 | 3단계(`hbs_machine_store`, `hbs pack enable`과 함께, 계획 OD-62 (a)) |
 | 기술 파일의 내용 | 계약 35. 여기서는 나열된 파일의 바이트와 다이제스트다 |
 | 편집기 문서의 읽기와 쓰기 | 계약 45(`hbs_workspace`) |
@@ -257,8 +257,8 @@ pub enum ChainError { Input(InputError), Toml { path: PathBuf, error: TomlError 
     Cycle { names: Vec<String>, path: PathBuf, range: ByteRange, excerpt: Option<Box<Excerpt>> },
     TooDeep { limit: usize, path: PathBuf, range: ByteRange, excerpt: Option<Box<Excerpt>> },
     ExtendsForm { path: PathBuf, range: ByteRange, excerpt: Option<Box<Excerpt>> },
-    LengthMismatch { expected: usize, read: usize }, NotInThisStage }
-pub fn read_profile_chain(leaf: &Path, expected: &[Digest]) -> Result<ProfileChain, ChainError>;   // S
+    LengthMismatch { expected: usize, read: usize } }
+pub fn read_profile_chain(leaf: &Path, expected: &[Digest]) -> Result<ProfileChain, ChainError>;   // 17절
 
 // ---- 프로젝트 뿌리와 팩 자리 ----
 pub const PROJECT_FILE: &str = "hbstudio.toml";
@@ -271,32 +271,32 @@ pub struct PackPlaces { pub product: Option<PathBuf>, pub project: Option<PathBu
 pub struct FoundPack { pub folder: PathBuf, pub manifest: InputFile }
 pub enum DiscoveryProblem { Unreadable { place: PackPlace, path: PathBuf, detail: String },
     ManifestMissing { place: PackPlace, folder: PathBuf }, TooMany { place: PackPlace, limit: usize },
-    TooLarge { place: PackPlace, path: PathBuf, limit: u64 }, NotInThisStage }
+    TooLarge { place: PackPlace, path: PathBuf, limit: u64 } }
 pub struct Discovery { pub product: Vec<FoundPack>, pub project: Vec<FoundPack>, pub problems: Vec<DiscoveryProblem> }
-pub fn discover_packs(places: &PackPlaces) -> Discovery;                                          // S
+pub fn discover_packs(places: &PackPlaces) -> Discovery;                                          // 19절
 pub fn pack_digest(files: &[(String, Digest)]) -> Digest;                                         // 진짜. 20절
 
 // ---- 범위 패치 ----
 pub enum TomlScalar { Text(String), Integer(i128), Bool(bool) }
-pub enum PatchError { NoSuchPath, NotAScalar, KeyExists, NotATable, StaleTree, NotInThisStage }
-pub fn patch_set_value(source: &[u8], tree: &Tree, path: &[&str], value: &TomlScalar) -> Result<Patch, PatchError>;   // S
-pub fn patch_insert_key(source: &[u8], tree: &Tree, table: &[&str], key: &str, value: &TomlScalar) -> Result<Patch, PatchError>;   // S
-pub fn patch_remove_key(source: &[u8], tree: &Tree, path: &[&str]) -> Result<Patch, PatchError>;   // S
-pub fn patch_append_table(source: &[u8], tree: &Tree, header: &[&str], entries: &[(String, TomlScalar)]) -> Result<Patch, PatchError>;   // S
+pub enum PatchError { NoSuchPath, NotAScalar, KeyExists, NotATable, StaleTree }
+pub fn patch_set_value(source: &[u8], tree: &Tree, path: &[&str], value: &TomlScalar) -> Result<Patch, PatchError>;   // 21절
+pub fn patch_insert_key(source: &[u8], tree: &Tree, table: &[&str], key: &str, value: &TomlScalar) -> Result<Patch, PatchError>;   // 21절
+pub fn patch_remove_key(source: &[u8], tree: &Tree, path: &[&str]) -> Result<Patch, PatchError>;   // 21절
+pub fn patch_append_table(source: &[u8], tree: &Tree, header: &[&str], entries: &[(String, TomlScalar)]) -> Result<Patch, PatchError>;   // 21절
 
 // ---- 이미지 구간 ----
 pub const IMAGE_BYTES_MAX: u64 = 64 << 20;
 pub enum ImageFormat { Elf, IntelHex, Binary }
 pub struct ImageSegments { pub format: ImageFormat, pub segments: Vec<AddressRange> }
 pub enum ImageError { Empty, Malformed { format: ImageFormat, at: u64, detail: String, excerpt: Option<Box<Excerpt>> },
-    BaseMissing, TooLarge { limit: u64 }, NotInThisStage }
-pub fn image_segments(bytes: &[u8], base: Option<u64>) -> Result<ImageSegments, ImageError>;      // S
+    BaseMissing, TooLarge { limit: u64 } }
+pub fn image_segments(bytes: &[u8], base: Option<u64>) -> Result<ImageSegments, ImageError>;      // 22절
 
 // ---- import 하나, 파일 종류 ----
 pub enum ImportRead { File { path: PathBuf, file: InputFile }, Missing, CaseMismatch { on_disk: String },
     NotText { path: PathBuf, valid_up_to: usize, excerpt: Option<Box<Excerpt>> },
-    PathForm { text: String }, Unreadable { path: PathBuf, detail: String }, NotInThisStage }
-pub fn read_import(importing_file: &Path, written: &str) -> ImportRead;                           // S
+    PathForm { text: String }, Unreadable { path: PathBuf, detail: String } }
+pub fn read_import(importing_file: &Path, written: &str) -> ImportRead;                           // 23절
 #[non_exhaustive] pub enum FileKind { Test, DutProfile, SimModel, Bench, Project, PackManifest, TypeFile, Other }
 pub fn kind_of(path: &Path) -> FileKind;                                                          // 진짜. 24절
 
@@ -309,11 +309,11 @@ pub struct AppPlaces { pub folders: Result<AppFolders, AppFolderError>, pub prod
 pub fn app_places(executable: &Path) -> AppPlaces;                                                // 진짜. 30절
 ```
 
-### 14.1 골격 표
+### 14.1 골격 표 (S2-N8이 채웠다)
 
-`S`는 단계 골격이다(계획 C-1). 그 밖의 함수는 진짜 본문이고 시험이 있다(26.2절). `NotInThisStage`는 이 표의 자리에만 있다.
+계약 23의 병합 때 아래 함수는 단계 골격이었다(계획 C-1): 각자의 오류 열거의 `NotInThisStage`를 답했다. 구현 꾸러미 S2-N8이 모두 채웠고 그 갈래들을 없앴다(27절). 이제 모든 함수가 진짜 본문이고 시험이 있다(26.2절, 27절).
 
-| 함수 | 골격의 답 | 채우는 꾸러미 |
+| 함수 | 골격의 답이던 것 | 채운 꾸러미 |
 |---|---|---|
 | `read_profile_chain` | `Err(ChainError::NotInThisStage)` | S2-N8 |
 | `discover_packs` | `Discovery { product: [], project: [], problems: [DiscoveryProblem::NotInThisStage] }` | S2-N8 |
@@ -321,12 +321,12 @@ pub fn app_places(executable: &Path) -> AppPlaces;                              
 | `image_segments` | `Err(ImageError::NotInThisStage)` | S2-N8 |
 | `read_import` | `ImportRead::NotInThisStage` | S2-N8 |
 
-진짜 본문: `excerpt`(16절, `parse_toml`의 `Syntax`가 쓴다), `find_project`와 `project_pack_place`(18절), `pack_digest`(20절), `kind_of`(24절), `app_places`(30절, 계약 변경 S2-C4). 계약 16의 함수는 3~6절 그대로다.
+처음부터 진짜 본문이던 것: `excerpt`(16절, `parse_toml`의 `Syntax`가 쓴다), `find_project`와 `project_pack_place`(18절), `pack_digest`(20절), `kind_of`(24절), `app_places`(30절, 계약 변경 S2-C4). 계약 16의 함수는 3~6절 그대로다.
 
 ### 14.2 모양 바뀜 (W-3)
 
 - `TomlError::Syntax`에 멤버 `excerpt: Option<Box<Excerpt>>`를 더했다. `parse_toml`이 채운다(3.1절 3번). 계약 16의 다른 멤버와 값은 그대로다. 이 멤버를 빠짐없이 짚던 하류의 패턴(`hbs_cli`의 `load.rs`와 `tests/load`, `hbs_simhost`의 `start.rs`)은 `..`을 더했다. 동작은 같다: 둘 다 자기 규칙으로 원문의 줄을 보인다(`hbs_cli.md` 8.2절).
-- `InputError`는 바꾸지 않았다: `hbs_cli`가 빠짐없이 `match`한다. 그래서 골격인 함수는 자기 오류 열거의 `NotInThisStage`를 쓰고, 진짜 본문인 `find_project`는 자기 오류 열거 `FindProjectError`를 쓴다(18절. `InputError`에 "절대 경로가 아님"의 갈래를 더하면 같은 `match`가 깨진다).
+- `InputError`는 바꾸지 않았다: `hbs_cli`가 빠짐없이 `match`한다. 그래서 골격이던 함수는 자기 오류 열거의 `NotInThisStage`를 썼고(S2-N8이 없앴다), 진짜 본문인 `find_project`는 자기 오류 열거 `FindProjectError`를 쓴다(18절. `InputError`에 "절대 경로가 아님"의 갈래를 더하면 같은 `match`가 깨진다).
 
 ## 15. 예제 프로젝트의 이미지 파일
 
@@ -377,11 +377,10 @@ pub fn app_places(executable: &Path) -> AppPlaces;                              
 | `DiscoveryProblem::ManifestMissing`, `TooMany`, `TooLarge` | 없는 파일, 폴더의 수, 바이트의 수다. 발견은 매니페스트의 내용을 보지 않는다(19절). 내용의 지적(폴더 이름과 다른 `id` 포함)은 적재기가 부르는 `decode_manifest`의 진단이다(29.1절) |
 | `ImageError::Empty`, `BaseMissing`, `TooLarge` | 바이트가 없음, 부른 쪽의 인자, 바이트의 수다 |
 | `PatchError`의 갈래 | 파일의 오류가 아니라 부른 쪽의 요청(경로, 표, 키, 트리)에 대한 답이다. 바이트와 트리는 부른 쪽의 것이다 |
-| 각 열거의 `NotInThisStage` | 골격의 답이다. 아무것도 읽지 않았다(14.1절) |
 | `FindProjectError::NotAbsolute`, `ParentSegment` | 부른 쪽이 준 경로의 꼴이다 |
 | `AppFolderError`의 갈래 | 파일의 내용이 아니라 known-folder 호출의 실패다(30절) |
 | `PartProblem::Missing`, `Unreadable` | 읽기의 실패다. 읽은 내용이 없다 |
-| `PlaceProblem`의 갈래 | 발견의 문제를 옮긴 것이다(29.1절의 2): 읽기의 실패, 없는 파일, 폴더의 수, 바이트의 수. `NotInThisStage`는 골격의 답이다 |
+| `PlaceProblem`의 갈래 | 발견의 문제를 옮긴 것이다(29.1절의 2): 읽기의 실패, 없는 파일, 폴더의 수, 바이트의 수 |
 
 **적재의 문제**(계약 변경 S2-C4, 꾸러미 S2-C 결정 25절의 F1 길 (a)). `load_registry`가 낸 조각의 문제와 `Registry::build`가 낸 문제(`PartProblem`)는 `hbs_catalog`의 값이다. `hbs_catalog`은 이 크레이트 아래 층의 순수 크레이트라 `Excerpt`를 이름 짓지 못한다. 그래서 파일의 내용에 대한 문제는 발췌 대신 그 파일의 바이트를 싣고, 부르는 쪽이 발췌를 `excerpt(그 바이트, 자리)`로 짓는다(부록 B D-2.3: "findings stay attached to their file with its bytes, so a view can show the excerpt"). 바이트는 문제와 함께 `RegistryProblem::Pack`에 들어가므로 레지스트리만 가진 쪽도 발췌를 짓는다. 발췌의 규칙은 16절 그대로다: `NotToml`의 발췌는 같은 바이트를 `parse_toml`이 읽을 때 `Syntax`가 싣는 발췌와 같다.
 
@@ -561,14 +560,14 @@ pub fn app_places(executable: &Path) -> AppPlaces;                              
 - `tests/excerpts`: 16절의 규칙마다 손으로 센 사례, 그리고 UTF-8 글의 모든 바이트에서 `TextDocument::position`과의 견줌. `parse_toml`의 `Syntax`가 발췌를 가진다.
 - `tests/project_root`: 한글과 빈칸이 든 임시 폴더에서 가장 가까운 프로젝트, 폴더인 `hbstudio.toml`, 프로젝트 파일이 위에 없는 절대 경로의 `None`, 절대 경로가 아닌 꼴 일곱의 `NotAbsolute`(`..`가 든 상대 경로 포함), 글대로 걸으면 다른 프로젝트를 지나는 경로의 `ParentSegment`, 예제 프로젝트, `project_pack_place`.
 - `tests/pack_digests`: 20절의 표. `tests/file_kinds`: 24절의 표.
-- `tests/skeleton`: 14.1절의 골격 답.
+- `tests/skeleton`: 계약 행에서는 14.1절의 골격 답이었다. S2-N8 뒤에는 골격이던 함수들이 같은 입력에 주는 동작이다(27절).
 - `tests/surface`: 새 타입의 파생 trait, 공개 필드, 한도 상수. 16.1절에서 발췌를 싣는 갈래와 발견의 문제를 멤버를 모두 적어 짓고 푼다(멤버가 빠지면 컴파일되지 않는다). 발견의 문제마다 자리가 있다.
 - 계약 변경 S2-C4: `tests/places`(30절: 이 PC의 두 폴더의 꼴(절대 경로, 이름 `hbstudio`, 있는 known folder 아래, 둘이 다름), 부르기가 폴더를 만들지 않음, 실행 파일 옆의 `packs`(한글과 빈칸이 든 경로 포함), 표면). 호출이 실패할 때의 답은 크레이트 안의 시험(`src/places.rs`의 `#[cfg(test)]`)이 본다: 호출을 바꿔 끼운 답(로밍이 실패하면 로컬을 묻지 않고 그 실패가 답이다, 로컬의 실패, 제품 자리는 남는다), 그리고 Windows가 모르는 폴더 id로 부른 진짜 호출이 `Call { folder, code, detail }`(실패 코드, 시스템의 글)이다. `tests/registry_load`의 발췌 시험(16.1절의 적재의 문제마다 그 바이트에서 지은 발췌, `NotToml`의 발췌가 `parse_toml`의 것과 같음, 내용이 없는 문제에는 발췌가 없음).
 - 계약 30(행 g): `tests/demo_files`(데모 프로젝트의 파일 여덟과 `demo.txt`의 블록, 팩과 레지스트리 내용 다이제스트, `demo_project()`의 바이트와 프로젝트 자리, [`demo-pack.md`](demo-pack.md) 8절), `tests/fixture_files`의 `scenarios.txt`(계약 29의 시나리오 글, `hbs_record.md` 16절). 해시한 글이 있는 다이제스트 파일(`registry.txt`, `demo.txt`)은 시험의 `support`가 한 함수로 읽는다.
 
-## 27. 구현 꾸러미가 닫을 것 (S2-N8)
+## 27. 구현 꾸러미가 닫은 것 (S2-N8)
 
-ACC-2.3과 부록 B D-2.5의 둘째 항목(계획 7.2절):
+ACC-2.3과 부록 B D-2.5의 둘째 항목(계획 7.2절). S2-N8이 닫았다. 시험의 자리: 국소성 속성은 `tests/locality`(스키마 여섯의 낱말로 생성한 문서와 저장소의 자료 파일 열여덟, 그 CRLF 꼴), 패치의 바이트 사례와 규칙 (a)~(d)와 거절은 `tests/patches`, 이미지는 `tests/images`, 사슬은 `tests/chains`, 발견은 `tests/discovery`, import는 `tests/imports`, 자료 파일의 복호는 `tests/data_files`, 적재는 `tests/registry_load`(저장소)와 `tests/load_cases`(29.1절의 갈래), 골격이던 함수의 동작은 `tests/skeleton`이다. 계약의 글이 고르지 않은 자리에서 고른 읽기는 31절이다.
 
 - 국소성 속성(21절)을 계약 23의 모든 스키마에서 생성한 문서의 속성 시험으로(`proptest`).
 - 세 이미지 형식의 바이트 사례와 거부(22절). 예제의 두 ELF에서 `segments_elf_ecu()`.
@@ -579,7 +578,9 @@ ACC-2.3과 부록 B D-2.5의 둘째 항목(계획 7.2절):
 - 예제 파일마다 `decode(parse_toml(바이트)) == fixture`(`hbs_bench.md` 27.2절).
 - 14.1절의 모든 `NotInThisStage`를 없앤다. `tests/skeleton`을 동작의 시험으로 바꾼다.
 
-레지스트리 적재(`load_registry`가 `fixtures/s2/packs/`, 예제 프로젝트, 데모 프로젝트에서)는 계약 26의 몫이고 같은 꾸러미(S2-N8)가 닫는다(29.5절). 다이제스트 줄과 `digests/registry.txt`의 견줌은 행 f의 시험이 이미 한다.
+레지스트리 적재(`load_registry`가 `fixtures/s2/packs/`, 예제 프로젝트, 데모 프로젝트에서)는 계약 26의 몫이고 같은 꾸러미(S2-N8)가 닫았다(29.5절). 다이제스트 줄과 `digests/registry.txt`의 견줌은 행 f의 시험이 한다.
+
+- 발견의 사례는 두 자리(제품, 프로젝트)다. 부록 B D-2.5의 "자리 셋, 충돌, 폴더 이름 어긋남, 사용자 판 둘" 가운데 사용자 자리는 2단계에 읽지 않고(19절, OD-62 (a)), 충돌과 폴더 이름은 발견이 아니라 적재와 `build`의 사례다(19절, 28절의 6): `tests/load_cases`가 두 자리의 같은 id(한 팩과 충돌)와 폴더 이름과 다른 `id`(`name-mismatch`)를 본다.
 
 ## 28. 계획의 글자보다 더 정한 것 (계약 23)
 
@@ -610,7 +611,7 @@ ACC-2.3과 부록 B D-2.5의 둘째 항목(계획 7.2절):
 
 ```rust
 pub fn load_registry(places: &PackPlaces, project: Option<&hbs_bench::Project>,
-    states: &[(TypeName, hbs_catalog::PackState)]) -> hbs_catalog::RegistryParts;                // S. 29.1절
+    states: &[(TypeName, hbs_catalog::PackState)]) -> hbs_catalog::RegistryParts;                // 진짜. 29.1절
 pub fn registry_content_digest(packs: &[(TypeName, String, Digest)], pins: &[(TypeName, u32)]) -> Digest;   // 진짜. 29.2절
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RunInputs<'a> { pub tests: &'a [Digest], pub dut: &'a [Digest], pub sim: Option<&'a Digest>,
@@ -618,7 +619,7 @@ pub struct RunInputs<'a> { pub tests: &'a [Digest], pub dut: &'a [Digest], pub s
 pub fn run_inputs_digest(inputs: &RunInputs<'_>) -> Digest;                                      // 진짜. 29.3절
 ```
 
-- 골격 표: `load_registry`의 답은 `RegistryParts { packs: [], type_pins: [], unmatched_pins: [], not_read: [], problems: [PlaceProblem::NotInThisStage] }`다. 채우는 꾸러미는 S2-N8이다. 두 다이제스트 함수는 진짜 본문이고 시험이 있다(29.5절).
+- 골격 표: 계약 26의 병합 때 `load_registry`의 답은 `RegistryParts { packs: [], type_pins: [], unmatched_pins: [], not_read: [], problems: [PlaceProblem::NotInThisStage] }`였다. S2-N8이 본문을 채우고 그 갈래를 없앴다. 두 다이제스트 함수는 처음부터 진짜 본문이다. 모두 시험이 있다(29.5절).
 - `run_input_digest`(6절)는 그대로 있고 `run_inputs_digest`의 1단계 꼴이다(프로필 파일 하나, 새 입력 없음). 같은 바이트를 해시한다. 1단계의 적재 길(`hbs_cli`)이 그것을 쓰고, 그 길을 2단계 적재로 바꾸는 꾸러미(S2-N16b, 계획 2절의 12)가 함께 없앤다.
 - 매니페스트의 모델(`hbs_bench`)을 레지스트리의 조각(`hbs_catalog`)으로 옮기는 것은 이 크레이트다. 두 크레이트는 한 층이고 서로 모른다(OD-48 (b)).
 
@@ -703,11 +704,11 @@ pub fn run_inputs_digest(inputs: &RunInputs<'_>) -> Digest;                     
 - 만든 방법: 해시한 글을 `printf`로 임시 파일에 써서 Git Bash의 `sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 계산했고 같았다. 29.2절의 표도 같다. 견본의 1단계 꼴(`test` 둘, `dut` 하나, `sim`, `registry`)이 12절의 `6767e96b…a870`과 같은 것도 그렇게 확인했다.
 - Rust 값: `hbs_catalog::fixtures::{TEXT_DIGESTS_REGISTRY, digest_std_pack, digest_std_registry, digest_example_registry}`(`hbs_catalog.md` 23.10절).
 
-### 29.5 시험 (행 f)과 구현 꾸러미가 닫을 것 (S2-N8)
+### 29.5 시험 (행 f)과 구현 꾸러미가 닫은 것 (S2-N8)
 
-- 행 f의 시험: `tests/registry_digests`(29.2절과 29.3절의 표, 1단계 꼴의 같음, `registry.txt`의 블록마다 값이 그 글의 다이제스트이고 그 블록의 함수가 같은 값을 준다), `tests/registry_load`(골격 답, 시그니처, 그리고 `hbs_record::MAX_SCOPE_DEPTH >= hbs_catalog::MAX_CALL_DEPTH`를 컴파일 때 본다).
-- S2-N8이 닫을 것: `load_registry`가 `product_place()`와 예제 프로젝트(`example_project()`)에서 std 팩과 `acme.relay8`의 조각을 낸다: 자리, 폴더, `ManifestPart`(`acme.relay8`은 드라이버 요약 하나, 코드 없음), 상태(`ProductUnverified`, `NotEnabled`), 다이제스트(`registry.txt`의 두 `pack` 값), 고정(`acme.relay8`은 `Fits`), `type_pins` 다섯, `not_read` `[User]`. 그 조각을 `Registry::build`에 넣은 레지스트리의 고른 팩과 고정으로 계산한 내용 다이제스트가 `digest_example_registry()`다. 프로젝트 없이 제품 자리만이면 `digest_std_registry()`다. 데모 프로젝트(계약 30)도 같은 방법으로: `demo_project()`에서 `demo`의 조각과 `digest_demo_registry()`(`demo.txt`의 `registry demo`, [`demo-pack.md`](demo-pack.md) 4절, 9절). 29.1절의 갈래마다 사례(한글과 빈칸이 든 임시 폴더: 없는 나열 파일, 나열되지 않은 타입 파일(매니페스트의 `file-not-listed`로 `Manifest { diagnostics }`, 매니페스트 `None`, 그 파일은 읽지 않는다), 폴더 이름과 다른 `id`(`name-mismatch`로 `Manifest { diagnostics }`), TOML이 아닌 타입 파일, UTF-8이 아닌 매니페스트·타입 파일·명령 파일(문제마다 그 파일의 바이트를 싣는다, 16.1절), 복호되지 않는 매니페스트, 코드가 있는 매니페스트, `states`의 상태, 맞지 않는 고정, 팩이 없는 고정, 두 자리의 발견 문제가 저마다의 자리로 옮겨짐).
-- 이 절의 골격 답 `PlaceProblem::NotInThisStage`를 없앤다.
+- 행 f의 시험: `tests/registry_digests`(29.2절과 29.3절의 표, 1단계 꼴의 같음, `registry.txt`의 블록마다 값이 그 글의 다이제스트이고 그 블록의 함수가 같은 값을 준다), `tests/registry_load`(시그니처, 그리고 `hbs_record::MAX_SCOPE_DEPTH >= hbs_catalog::MAX_CALL_DEPTH`를 컴파일 때 본다. 골격 답의 시험은 S2-N8이 적재의 시험으로 바꿨다).
+- S2-N8이 닫았다. 저장소의 세 자리는 `tests/registry_load`, 29.1절의 갈래마다의 사례는 `tests/load_cases`다: `load_registry`가 `product_place()`와 예제 프로젝트(`example_project()`)에서 std 팩과 `acme.relay8`의 조각을 낸다: 자리, 폴더, `ManifestPart`(`acme.relay8`은 드라이버 요약 하나, 코드 없음), 상태(`ProductUnverified`, `NotEnabled`), 다이제스트(`registry.txt`의 두 `pack` 값), 고정(`acme.relay8`은 `Fits`), `type_pins` 다섯, `not_read` `[User]`. 그 조각을 `Registry::build`에 넣은 레지스트리의 고른 팩과 고정으로 계산한 내용 다이제스트가 `digest_example_registry()`다. 프로젝트 없이 제품 자리만이면 `digest_std_registry()`다. 데모 프로젝트(계약 30)도 같은 방법으로: `demo_project()`에서 `demo`의 조각과 `digest_demo_registry()`(`demo.txt`의 `registry demo`, [`demo-pack.md`](demo-pack.md) 4절, 9절). 29.1절의 갈래마다 사례(한글과 빈칸이 든 임시 폴더: 없는 나열 파일, 나열되지 않은 타입 파일(매니페스트의 `file-not-listed`로 `Manifest { diagnostics }`, 매니페스트 `None`, 그 파일은 읽지 않는다), 폴더 이름과 다른 `id`(`name-mismatch`로 `Manifest { diagnostics }`), TOML이 아닌 타입 파일, UTF-8이 아닌 매니페스트·타입 파일·명령 파일(문제마다 그 파일의 바이트를 싣는다, 16.1절), 복호되지 않는 매니페스트, 코드가 있는 매니페스트, `states`의 상태, 맞지 않는 고정, 팩이 없는 고정, 두 자리의 발견 문제가 저마다의 자리로 옮겨짐).
+- 이 절의 골격 답 `PlaceProblem::NotInThisStage`를 없앤다(S2-N8이 없앴다).
 - 계약 변경 S2-C4의 시험: 적재의 문제마다 그 바이트에서 지은 발췌(`tests/registry_load`, 16.1절). `build`가 타입 파일과 명령 파일의 지적에 그 파일의 글을 싣는 것은 `hbs_catalog`의 `tests/build`다.
 
 ### 29.6 계획의 글자보다 더 정한 것 (계약 26)
@@ -770,3 +771,31 @@ pub fn run_inputs_digest(inputs: &RunInputs<'_>) -> Digest;                     
 **보장.** 같은 PC, 같은 사용자, 같은 실행 파일 경로는 같은 답이다. 폴더는 절대 경로이고 마지막 조각이 `hbstudio`다(호출이 준 known folder 아래). 실패는 원인이 보이는 값이고 다른 폴더가 아니다.
 
 **호출자가 가정하면 안 되는 것.** `hbstudio` 폴더가 있다. 제품 자리가 있다. 로밍 폴더와 로컬 폴더가 다른 디스크나 다른 PC에서도 같다. `detail`의 글. 이 함수가 요청마다 싸다(시작할 때 한 번 부르고 값을 가진다).
+
+## 31. 구현 꾸러미 S2-N8이 정한 읽기
+
+계약의 글이 고르지 않은 자리에서 S2-N8이 구현하며 고른 읽기다(꾸러미 S2-C 결정 17절). 주도 세션이 확인한다.
+
+| # | 읽기 | 계약이 말한 것 |
+|---|---|---|
+| 1 | 사슬의 이름: 잎의 이름은 그 파일 이름이 주는 이름(`profile_name_of`)이고, 조상의 이름은 앞 파일의 `extends` 글이다. 잎의 파일 이름이 프로필 이름을 주지 않으면 아무것도 읽지 않고 `Input(PathForm { text })`다. 뿌리의 `extends`만 사슬의 것이다(표 아래의 `extends`는 복호기의 일) | 17절: 같은 이름이 또 나오면 `Cycle`, `names`는 사슬의 이름이 차례대로. 잎의 이름이 어디서 오는지는 적지 않았다 |
+| 2 | `LengthMismatch`는 사슬을 끝까지 읽은 뒤에 본다: 기대 다이제스트가 모자라면 남은 파일은 대조하지 않고 읽는다. 다른 사슬 오류(읽기, 다이제스트, 순환, 깊이, 꼴)가 먼저이고, `read`는 읽은 파일 수다 | 17절: 수가 사슬의 파일 수와 다르면 `LengthMismatch` |
+| 3 | 발견은 자리의 항목 가운데 폴더만 본다. 심볼릭 링크와 junction은 폴더가 아니다: 따라가면 준 자리 밖을 읽는다(25.1절의 2). 파일이 아닌(폴더나 링크인) `pack.toml`은 없는 매니페스트다(제품 자리에서 `ManifestMissing`) | 19절: 폴더가 아닌 항목은 보지 않는다. 링크는 적지 않았다 |
+| 4 | 폴더가 `PLACE_PACKS_MAX`보다 많은 자리는 `TooMany` 하나이고 그 자리의 팩은 하나도 주지 않는다: 어느 256개를 고를지가 짐작이다. 257번째 폴더에서 나열을 멈춘다 | 19절: 넘으면 `TooMany`이고 말없이 자르지 않는다 |
+| 5 | 매니페스트는 한도보다 1바이트 더까지만 읽고 그 길이로 `TooLarge`를 본다 | 19절: 매니페스트마다 1 MiB |
+| 6 | 주어진 자리를 나열하지 못하면, 폴더가 없어서여도 `Unreadable`이다(`detail`은 시스템의 글). 그래서 `.hbstudio\packs`가 없는 프로젝트에 프로젝트 자리를 주면 문제 하나다 | 19절: 자리를 나열하지 못하면 `Unreadable`, 주지 않은 자리는 문제가 아니다 |
+| 7 | 적재는 나열된 `pack.toml`에 발견이 읽은 바이트를 쓰고 다시 읽지 않는다: 한 팩의 복호한 매니페스트와 다이제스트가 같은 바이트다. 나열된 파일이 "없음"이면(시스템의 `NotFound`) `Missing`, 그 밖의 읽기 실패는 `Unreadable`이다. 나열된 파일에는 크기 한도가 없다(`hbs_catalog::PartProblem::Unreadable`의 문서 주석에서 "적재기의 한도" 문장을 지웠다) | 29.1절의 3: 나열된 파일을 모두 `read_input`으로 읽는다. 29.1절의 6: 한도는 발견과 `read_input`의 것 |
+| 8 | 매니페스트가 없는 팩(읽히지 않거나 복호되지 않은 팩)에는 `states`도 `[pack]` 고정도 대지 않는다: 견줄 id가 없다. 그 고정은 `unmatched_pins`에 든다 | 29.1절의 4, 5 |
+| 9 | 그룹 `[[command]]`의 id는 매니페스트에 쓴 글을 `TypeId`로 읽어 `CommandId { name, major: Some(major) }`로 짓는다. 복호된 매니페스트에서는 언제나 그 꼴이다(`hbs_bench.md` 30절의 19). 아니면 깨진 내부 불변식이다 | 29.1절의 3: `id`는 매니페스트의 `<팩>.<그룹>@<major>` |
+| 10 | 패치의 트리는 `parse_toml(source)`와 같아야 한다. 다르면(소스가 TOML이 아닐 때 포함) `StaleTree`다 | 21절: `source`에 속하지 않는 트리(바이트 밖의 범위, 키의 범위에 그 키가 아닌 바이트) |
+| 11 | 넣기와 지우기를 받는 표는 뿌리와 자기 머리가 있는 표(`[a]`, 부모로 먼저 이름이 나온 표 포함)다. 인라인 표, 점 키가 만든 표, 머리에 부모로만 이름이 있는 표, 스칼라와 배열은 `NotATable`이다. `patch_remove_key`는 `<키> = <값>` 한 쌍만 지운다: 머리 표, 점 키가 만든 표, 부모로만 있는 표, 표 배열은 `NotAScalar`, 인라인 표나 점 키 안의 쌍은 `NotATable`이다. 점 키의 줄을 지우면 같은 부모를 먼저 쓴 줄이 바뀌어 부모의 키 범위가 옮겨 가므로, 국소성(21절)을 지킬 수 없다 | 21절: 다른 꼴을 다시 써야 하는 연산은 `NotAScalar`나 `NotATable` |
+| 12 | `patch_set_value`는 글, 정수, 참거짓 말고 부동소수와 날짜의 토큰도 바꾼다(한 스칼라 토큰이다). 배열과 표는 `NotAScalar`다. 빈 경로, 스칼라나 배열을 지나는 경로는 `NoSuchPath`다: 표 배열의 원소와 배열 안의 값은 키 경로로 닿지 않는다 | 21절: 그 키의 값 토큰. 경로는 키의 열이다 |
+| 13 | 표 몸의 마지막 줄은 그 표의 몸(머리 끝부터 다음 표 머리 앞까지)에 쓴 마지막 키/값 쌍이 끝나는 줄이다: 여러 줄 값은 값이 끝나는 줄, 점 키의 쌍도 센다, 같은 줄의 주석을 포함한다. 쌍이 없는 머리 표는 머리 줄(같은 줄의 주석 포함) 뒤다. 규칙 (d)를 머리 표에도 같게 읽었다 | 21절: 그 표의 몸의 마지막 줄 끝. (d)는 뿌리 표만 적었다 |
+| 14 | 넣기의 줄바꿈은 그 뒤에 넣는 줄의 줄바꿈이고, 그 줄에 줄바꿈이 없으면 문서의 줄바꿈이다. 뿌리의 쌍이 없어 첫 표 머리 앞에 넣을 때는 그 머리 줄의 시작에 `<키> = <값>`과 문서의 줄바꿈이다 | 21절의 표("그 줄의 것")와 (b), (d) |
+| 15 | `patch_append_table`의 파일 끝: 문서가 줄바꿈으로 끝나면 머리와 항목마다 뒤에 문서의 줄바꿈, 줄바꿈 없이 끝나면 문서의 줄바꿈을 먼저 쓰고 마지막 줄에는 붙이지 않는다, 빈 문서(BOM만 있는 문서 포함)는 줄마다 뒤에 LF다((a), (b)와 같다). 앞에 빈 줄을 두지 않는다. 빈 머리는 `NotATable`, 이미 있는 표(부모로만 있는 표 포함: 머리를 주면 그 표의 범위가 바뀐다)는 `KeyExists`, 위의 표가 머리 표나 부모로만 있는 표가 아니면 `NotATable`, 항목의 키가 겹치면 `KeyExists`다 | 21절: 파일 끝의 빈 범위, `[<머리>]`와 항목들, 줄바꿈은 파일의 것 |
+| 16 | 키는 `[A-Za-z0-9_-]`만이면 맨 키, 아니면 기본 글이다. 기본 글은 `"`, `\`, 짧은 탈출이 있는 다섯(`\b \t \n \f \r`), 그 밖의 제어 문자(`\uXXXX`)를 탈출한다. 정수는 `i128`의 십진수 그대로 쓴다 | 21절: TOML이 요구하는 탈출을 한 기본 글, 십진 정수 |
+| 17 | 규칙 (c)는 지운 줄 앞의 줄바꿈 하나만 지운다. 그 앞 줄이 빈 줄이면 결과는 줄바꿈으로 끝난다 | 21절 (c): 그 앞의 줄바꿈도 지운다 |
+| 18 | ELF: 프로그램 머리 수가 구역 머리에 있는 파일(`PN_XNUM`, 0xFFFF)은 읽지 않고 `Malformed`다. 프로그램 머리 항목 크기가 머리보다 작은 것, 적재 구간의 데이터가 파일 밖인 것도 `Malformed`다. `at`: 짧은 머리는 파일의 끝, 그 밖은 잘못된 필드의 첫 바이트(`e_phoff`, `e_phentsize`, `e_phnum`, `p_offset`, `p_filesz`), 겹침은 파일에서 나중인 프로그램 머리의 시작 | 22절: 머리가 짧거나 표가 파일 밖이거나 끝이 `u64`를 넘으면 `Malformed`, `at`은 잘못이 있는 바이트 |
+| 19 | Intel HEX: 레코드 앞뒤와 사이, 끝 레코드 뒤에는 ASCII 공백(빈칸, 탭, CR, LF, FF)만 온다. 16진수는 대소문자 둘 다다. 레코드의 길이가 바이트 수가 말하는 것과 다르면, 01에 데이터가 있으면, 02와 04가 2바이트가 아니면, 03과 05가 4바이트가 아니면 `Malformed`다. 02의 주소는 `세그먼트 × 16 + 오프셋`, 04는 `상위 × 65536 + 오프셋`이고 64 KiB 경계에서 감싸지 않는다. `at`: 체크섬은 그 첫 자리, 형식은 그 첫 자리, 바이트 수의 잘못은 바이트 수, 끝 레코드 없음은 파일의 끝, 겹침은 파일에서 나중인 레코드의 `:` | 22절: 레코드 00, 01, 02, 04를 읽고 03, 05는 버린다, 체크섬, 이어진 데이터는 하나로, 끝 레코드가 없으면 `Malformed` |
+| 20 | 이진 파일의 끝이 `u64`를 넘으면 `Malformed { format: Binary }`이고 `at`은 마지막 주소를 넘는 첫 바이트다. 발췌는 없다(글이 아니다) | 22절: 구간 하나 `base ..= base + 길이 - 1` |
+| 21 | import의 대소문자: 쓴 조각마다 그 폴더를 나열해 이름이 정확히 같은 항목을 찾고, 없으면 대소문자만 다른(유니코드 소문자가 같은) 항목을 찾는다(여럿이면 바이트 차례로 첫째). 그것도 없거나 폴더가 없으면 `Missing`이다. 파일 시스템과 상관없이 같은 답이다. `on_disk`는 쓴 경로를 디스크의 철자로 고친 글이다(`/`로 잇고, `.`과 `..`은 쓴 그대로). 폴더를 나열하지 못하면 그 폴더의 `Unreadable`이다. 폴더 없이 파일 이름만인 `importing_file`은 현재 폴더를 나열한다 | 23절: 대소문자는 경로의 조각마다 디스크의 이름과 견준다. `on_disk`의 꼴은 적지 않았다 |

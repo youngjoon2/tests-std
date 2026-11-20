@@ -1,10 +1,12 @@
 //! Integration tests of contract 16 (files part): reading TOML into ranged trees, input
 //! files, the two path rules and the digests; the fixture `product_place` of the stage-2
 //! contracts (S2-C plan W-5); and contract 23: excerpts, the project root, file kinds, pack
-//! digests, the data files of the example project, and the stage stubs; and contract 24: the
-//! digests and the place of the staged std pack's files, and the digest of the example's
-//! simulation model. Contract 26: the registry content digest, the stage-2 lines of the run
-//! input digest, the blocks of `fixtures/s2/digests/registry.txt`, and the loader's stub.
+//! digests, the data files of the example project and their decoding, profile chains, pack
+//! discovery, range patches with their locality property, image segments, imports, and the
+//! functions that were stage stubs; and contract 24: the digests and the place of the staged
+//! std pack's files, and the digest of the example's simulation model. Contract 26: the
+//! registry content digest, the stage-2 lines of the run input digest, the blocks of
+//! `fixtures/s2/digests/registry.txt`, and the loader over the repository and its cases.
 //! Contract 30: the files of the demo project, their digests, its pack and registry digests,
 //! and its project root; and the digests of the scenario texts of contract 29. Contract change
 //! S2-C4: the places of the app, and the excerpts of the load problems from their own bytes.
@@ -13,17 +15,29 @@
 //! second `.rs` file directly under `tests/` would be a second target.
 
 #[cfg(feature = "fixtures")]
+mod chains;
+mod data_files;
+#[cfg(feature = "fixtures")]
 mod demo_files;
 mod digests;
+#[cfg(feature = "fixtures")]
+mod discovery;
 #[cfg(feature = "fixtures")]
 mod example_files;
 mod excerpts;
 mod file_kinds;
 mod fixture_files;
+#[cfg(feature = "fixtures")]
+mod images;
+mod imports;
 mod input_files;
+#[cfg(feature = "fixtures")]
+mod load_cases;
+mod locality;
 #[cfg(feature = "fixtures")]
 mod model_file;
 mod pack_digests;
+mod patches;
 mod path_rules;
 mod places;
 #[cfg(feature = "fixtures")]

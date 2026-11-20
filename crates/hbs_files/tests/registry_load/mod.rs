@@ -1,66 +1,39 @@
-//! `load_registry` (`hbs_files.md` 29.1): its stage stub answer, the bound of nested group
-//! calls against the depth of record scopes (`hbs_record.md` 14 #29: the scope depth is not
-//! shallower than the call depth), and the excerpt of each load problem from the bytes it
-//! carries (16.1, contract change S2-C4).
+//! `load_registry` (`hbs_files.md` 29.1, 29.5) over the repository: the product place with the
+//! staged std pack alone, with the example project and with the demo project, each against the
+//! hand-made parts and registries of `hbs_catalog::fixtures` and the content digests of
+//! `registry.txt` and `demo.txt`. And the bound of nested group calls against the depth of
+//! record scopes (`hbs_record.md` 14 #29), the signatures of contract 26, and the excerpt of
+//! each load problem from the bytes it carries (16.1, contract change S2-C4). The cases of each
+//! step of 29.1 are in `load_cases`.
 
-use std::path::PathBuf;
-
-use hbs_bench::{PackPin, Project, TypePin, VersionReq};
-use hbs_catalog::fixtures::std_pack_entry;
-use hbs_catalog::{MAX_CALL_DEPTH, PackState, PartProblem, PlaceProblem, RegistryParts};
-use hbs_files::fixtures::{example_project, product_place};
+use hbs_bench::Project;
+use hbs_bench::fixtures::{project_demo, project_example};
+use hbs_catalog::fixtures::{
+    TEXT_DEMO_FAN_TYPE, TEXT_DIGESTS_REGISTRY, TEXT_STD_CAN, TEXT_STD_CONSOLE, TEXT_STD_DEBUGGER,
+    TEXT_STD_RAW, TEXT_STD_RELAY, TEXT_STD_SUPPLY, digest_demo_fan_type, digest_demo_pack,
+    digest_demo_registry, digest_example_registry, digest_std_can, digest_std_console,
+    digest_std_debugger, digest_std_pack, digest_std_raw, digest_std_registry, digest_std_relay,
+    digest_std_supply, registry_demo, std_registry,
+};
+use hbs_catalog::{
+    CommandId, DriverSummary, GroupFilePart, MAX_CALL_DEPTH, ManifestPart, PackPart, PackPlace,
+    PackState, PartProblem, PinFit, Registry, RegistryParts, TypeFilePart,
+};
+use hbs_files::fixtures::{demo_project, example_project, product_place};
 use hbs_files::{
     Excerpt, PackPlaces, RunInputs, TomlError, excerpt, load_registry, parse_toml,
     project_pack_place, registry_content_digest, run_inputs_digest,
 };
-use hbs_schema::fixtures::type_name;
+use hbs_schema::fixtures::{name, type_id, type_name};
 use hbs_schema::{
-    Diagnostic, DiagnosticData, DiagnosticKind, Digest, Layer, Severity, Spanned, TypeName,
+    Diagnostic, DiagnosticData, DiagnosticKind, Digest, Layer, Severity, TypeName, UnitTable,
 };
+use hbs_script::fixtures::{TEXT_DEMO_SPIN_UP, digest_demo_spin_up};
 use hbs_text::ByteRange;
 
-const _: () = assert!(hbs_record::MAX_SCOPE_DEPTH >= MAX_CALL_DEPTH);
+use crate::support::digest_blocks;
 
-/// Stage stub: whatever the places, the project and the states, no pack, no pin, no place
-/// left unread, and the one problem `NotInThisStage`.
-#[test]
-fn load_registry_answers_its_stage_stub() {
-    let places = PackPlaces {
-        product: Some(product_place()),
-        project: Some(project_pack_place(&example_project())),
-    };
-    let project = Project {
-        packs: vec![PackPin {
-            id: type_name("acme.relay8"),
-            version: Spanned {
-                value: VersionReq::Caret {
-                    major: 0,
-                    minor: Some(1),
-                    patch: None,
-                },
-                range: ByteRange { start: 0, end: 0 },
-            },
-        }],
-        types: vec![TypePin {
-            name: type_name("supply"),
-            major: 1,
-        }],
-    };
-    let states: Vec<(TypeName, PackState)> = vec![(std_pack_entry().id, PackState::Enabled)];
-    let stub = RegistryParts {
-        packs: Vec::new(),
-        type_pins: Vec::new(),
-        unmatched_pins: Vec::new(),
-        not_read: Vec::new(),
-        problems: vec![PlaceProblem::NotInThisStage],
-    };
-    assert_eq!(load_registry(&places, Some(&project), &states), stub);
-    let nowhere = PackPlaces {
-        product: None,
-        project: Some(PathBuf::from("no such place")),
-    };
-    assert_eq!(load_registry(&nowhere, None, &[]), stub);
-}
+const _: () = assert!(hbs_record::MAX_SCOPE_DEPTH >= MAX_CALL_DEPTH);
 
 /// The state of a pack by its id, as `load_registry` takes it.
 type States<'s> = &'s [(TypeName, PackState)];
@@ -76,10 +49,215 @@ fn the_functions_of_contract_26_have_their_listed_signatures() {
     let _: for<'i, 'r> fn(&'r RunInputs<'i>) -> Digest = run_inputs_digest;
 }
 
+/// A type file part as the loader makes it: the path as the manifest lists it, the digest, the
+/// tree of its bytes and its text.
+fn type_file(file: &str, text: &str, digest: Digest) -> TypeFilePart {
+    TypeFilePart {
+        file: file.to_owned(),
+        digest,
+        tree: crate::support::toml(text.as_bytes()),
+        text: text.to_owned(),
+    }
+}
+
+/// The std pack in the product place as `fixtures/s2/packs/std/` holds it.
+fn std_part() -> PackPart {
+    PackPart {
+        place: PackPlace::Product,
+        folder: "std".to_owned(),
+        manifest: Some(ManifestPart {
+            id: type_name("std"),
+            version: "0.2.0".to_owned(),
+            license: "LicenseRef-hbstudio".to_owned(),
+            has_code: false,
+            drivers: Vec::new(),
+        }),
+        state: PackState::ProductUnverified,
+        digest: Some(digest_std_pack()),
+        pin: PinFit::NotPinned,
+        types: vec![
+            type_file(
+                "types/supply.type.toml",
+                TEXT_STD_SUPPLY,
+                digest_std_supply(),
+            ),
+            type_file("types/relay.type.toml", TEXT_STD_RELAY, digest_std_relay()),
+            type_file(
+                "types/debugger.type.toml",
+                TEXT_STD_DEBUGGER,
+                digest_std_debugger(),
+            ),
+            type_file(
+                "types/console.type.toml",
+                TEXT_STD_CONSOLE,
+                digest_std_console(),
+            ),
+            type_file("types/can.type.toml", TEXT_STD_CAN, digest_std_can()),
+            type_file("types/raw.type.toml", TEXT_STD_RAW, digest_std_raw()),
+        ],
+        groups: Vec::new(),
+        problems: Vec::new(),
+    }
+}
+
+/// The value of a block of `registry.txt`.
+fn registry_block(label: &str) -> Digest {
+    let blocks = digest_blocks(TEXT_DIGESTS_REGISTRY);
+    match blocks.into_iter().find(|block| block.label == label) {
+        Some(block) => block.digest,
+        None => panic!("no block `{label}` in registry.txt"),
+    }
+}
+
+/// The registry content digest of a built registry, from its selected packs and its pins, as
+/// the snapshot's supplier computes it (`hbs_catalog.md` 23.8).
+fn content(registry: &Registry) -> Digest {
+    let packs: Vec<(TypeName, String, Digest)> = registry
+        .packs()
+        .iter()
+        .filter(|pack| pack.selected)
+        .map(|pack| (pack.id.clone(), pack.version.clone(), pack.digest.clone()))
+        .collect();
+    registry_content_digest(&packs, registry.pins())
+}
+
+/// The product place alone, without a project: the std pack's part, the user place not read,
+/// no problem; built, the registry of `std_registry()` with the content digest of
+/// `registry std`.
+#[test]
+fn the_product_place_alone_gives_the_std_registry() {
+    let places = PackPlaces {
+        product: Some(product_place()),
+        project: None,
+    };
+    let parts = load_registry(&places, None, &[]);
+    assert_eq!(
+        parts,
+        RegistryParts {
+            packs: vec![std_part()],
+            type_pins: Vec::new(),
+            unmatched_pins: Vec::new(),
+            not_read: vec![PackPlace::User],
+            problems: Vec::new(),
+        }
+    );
+    let registry = Registry::build(parts, UnitTable::product());
+    assert_eq!(registry, std_registry());
+    assert_eq!(content(&registry), digest_std_registry());
+}
+
+/// The example project: the std pack and `acme.relay8` (one descriptor driver, no code, not
+/// enabled, pinned and fitting), the five `[type]` pins; built, the content digest of
+/// `registry example`.
+#[test]
+fn the_example_project_gives_the_std_pack_and_acme_relay8() {
+    let places = PackPlaces {
+        product: Some(product_place()),
+        project: Some(project_pack_place(&example_project())),
+    };
+    let parts = load_registry(&places, Some(&project_example()), &[]);
+    let relay8 = PackPart {
+        place: PackPlace::Project,
+        folder: "acme.relay8".to_owned(),
+        manifest: Some(ManifestPart {
+            id: type_name("acme.relay8"),
+            version: "0.1.0".to_owned(),
+            license: "MIT".to_owned(),
+            has_code: false,
+            drivers: vec![DriverSummary {
+                id: type_name("acme.relay8"),
+                implements: vec![type_id("relay", 1)],
+                groups: vec![name("readback")],
+                transports: vec![name("serial")],
+            }],
+        }),
+        state: PackState::NotEnabled,
+        digest: Some(registry_block("pack acme.relay8 0.1.0")),
+        pin: PinFit::Fits,
+        types: Vec::new(),
+        groups: Vec::new(),
+        problems: Vec::new(),
+    };
+    let pins = ["supply", "relay", "debugger", "console", "can"]
+        .map(|name| (type_name(name), 1))
+        .to_vec();
+    assert_eq!(
+        parts,
+        RegistryParts {
+            packs: vec![std_part(), relay8],
+            type_pins: pins,
+            unmatched_pins: Vec::new(),
+            not_read: vec![PackPlace::User],
+            problems: Vec::new(),
+        }
+    );
+    assert_eq!(registry_block("pack std 0.2.0"), digest_std_pack());
+    let registry = Registry::build(parts, UnitTable::product());
+    assert_eq!(content(&registry), digest_example_registry());
+    assert_eq!(
+        registry_block("registry example"),
+        digest_example_registry()
+    );
+}
+
+/// The demo project (`demo-pack.md` 9): the pack `demo` in the project place with its type
+/// file and its group command file, the pin `demo.fan = 1`; built, `registry_demo()` with the
+/// content digest of `registry demo`.
+#[test]
+fn the_demo_project_gives_the_demo_pack_in_the_project_place() {
+    let places = PackPlaces {
+        product: Some(product_place()),
+        project: Some(project_pack_place(&demo_project())),
+    };
+    let parts = load_registry(&places, Some(&project_demo()), &[]);
+    let demo = PackPart {
+        place: PackPlace::Project,
+        folder: "demo".to_owned(),
+        manifest: Some(ManifestPart {
+            id: type_name("demo"),
+            version: "0.1.0".to_owned(),
+            license: "MIT".to_owned(),
+            has_code: false,
+            drivers: Vec::new(),
+        }),
+        state: PackState::NotEnabled,
+        digest: Some(digest_demo_pack()),
+        pin: PinFit::Fits,
+        types: vec![type_file(
+            "types/fan.type.toml",
+            TEXT_DEMO_FAN_TYPE,
+            digest_demo_fan_type(),
+        )],
+        groups: vec![GroupFilePart {
+            id: CommandId {
+                name: type_name("demo.spin_up"),
+                major: Some(1),
+            },
+            file: "commands/fan.hbt".to_owned(),
+            digest: digest_demo_spin_up(),
+            text: TEXT_DEMO_SPIN_UP.to_owned(),
+        }],
+        problems: Vec::new(),
+    };
+    assert_eq!(
+        parts,
+        RegistryParts {
+            packs: vec![std_part(), demo],
+            type_pins: vec![(type_name("demo.fan"), 1)],
+            unmatched_pins: Vec::new(),
+            not_read: vec![PackPlace::User],
+            problems: Vec::new(),
+        }
+    );
+    let registry = Registry::build(parts, UnitTable::product());
+    assert_eq!(registry, registry_demo());
+    assert_eq!(content(&registry), digest_demo_registry());
+}
+
 /// The excerpt of a load problem (`hbs_files.md` 16.1, contract change S2-C4) as a caller makes
 /// it: `excerpt` of the bytes the problem carries at the start of each range it names. A
 /// problem about no content has none.
-fn excerpts_of(problem: &PartProblem) -> Vec<Option<Excerpt>> {
+pub fn excerpts_of(problem: &PartProblem) -> Vec<Option<Excerpt>> {
     let at = |start: usize| ByteRange { start, end: start };
     match problem {
         PartProblem::Manifest { diagnostics, text }

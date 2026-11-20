@@ -3,11 +3,23 @@
 //! `hbs_bench` to the plain parts of `hbs_catalog` (plan OD-48 (b)). Selection, the unit table
 //! and decoding are `hbs_catalog::Registry::build`.
 
-use hbs_bench::Project;
-use hbs_catalog::{PackState, PlaceProblem, RegistryParts};
-use hbs_schema::TypeName;
+use std::io::ErrorKind;
+use std::path::Path;
 
-use crate::discover::PackPlaces;
+use hbs_bench::{CommandEntry, DriverBody, PackManifest, Project, VersionReq, decode_manifest};
+use hbs_catalog::{
+    CommandId, DriverSummary, GroupFilePart, ManifestPart, PackPart, PackPlace, PackState,
+    PartProblem, PinFit, PlaceProblem, RegistryParts, TypeFilePart,
+};
+use hbs_schema::{Decoded, Digest, TypeId, TypeName};
+
+use crate::codec::{TomlError, parse_toml};
+use crate::digests::pack_digest;
+use crate::discover::{DiscoveryProblem, FoundPack, PackPlaces, discover_packs};
+use crate::input::{InputFile, read_exact};
+
+/// The manifest's own path among the listed files.
+const MANIFEST_FILE: &str = "pack.toml";
 
 /// The parts of a registry from the given places (`hbs_files.md` 29.1). `project` is the
 /// decoded project file of the project the places belong to, `None` without one. `states`
@@ -16,20 +28,359 @@ use crate::discover::PackPlaces;
 /// `NotEnabled` in the project place, never `Enabled`. The user place is not read in stage 2;
 /// the parts say so (`not_read`). It never fails: problems are values of the parts.
 ///
-/// Stage stub (plan C-1): parts with no pack, no pin, no place left unread, and the one
-/// problem [`PlaceProblem::NotInThisStage`]. The wave package of this crate (S2-N8) gives the
-/// body.
+/// One part per pack folder discovery found, product place first, each place in the byte order
+/// of its folder names. A manifest is parsed and decoded with its folder name as the expected
+/// id; a pack whose manifest has a finding has no manifest and nothing else is read for it.
+/// The files a decoded manifest lists are read once each (`pack.toml` is the manifest discovery
+/// read); its type and group command files are those bytes.
 pub fn load_registry(
     places: &PackPlaces,
     project: Option<&Project>,
     states: &[(TypeName, PackState)],
 ) -> RegistryParts {
-    let _ = (places, project, states);
+    let discovery = discover_packs(places);
+    let problems = discovery.problems.iter().map(place_problem).collect();
+    let found = discovery
+        .product
+        .iter()
+        .map(|pack| (PackPlace::Product, pack))
+        .chain(
+            discovery
+                .project
+                .iter()
+                .map(|pack| (PackPlace::Project, pack)),
+        );
+    let packs: Vec<PackPart> = found
+        .map(|(place, pack)| pack_part(place, pack, project, states))
+        .collect();
+    let (type_pins, unmatched_pins) = match project {
+        Some(project) => {
+            let type_pins = project
+                .types
+                .iter()
+                .map(|pin| (pin.name.clone(), pin.major))
+                .collect();
+            let unmatched = project
+                .packs
+                .iter()
+                .filter(|pin| {
+                    !packs.iter().any(|part| {
+                        part.manifest
+                            .as_ref()
+                            .is_some_and(|manifest| manifest.id == pin.id)
+                    })
+                })
+                .map(|pin| (pin.id.clone(), spelling(&pin.version.value)))
+                .collect();
+            (type_pins, unmatched)
+        }
+        None => (Vec::new(), Vec::new()),
+    };
     RegistryParts {
-        packs: Vec::new(),
-        type_pins: Vec::new(),
-        unmatched_pins: Vec::new(),
-        not_read: Vec::new(),
-        problems: vec![PlaceProblem::NotInThisStage],
+        packs,
+        type_pins,
+        unmatched_pins,
+        not_read: vec![PackPlace::User],
+        problems,
+    }
+}
+
+/// A discovery problem as a problem of the registry's place, in the place it was met in. A path
+/// is its text, the parts that are not Unicode U+FFFD.
+fn place_problem(problem: &DiscoveryProblem) -> PlaceProblem {
+    match problem {
+        DiscoveryProblem::Unreadable {
+            place,
+            path,
+            detail,
+        } => PlaceProblem::Unreadable {
+            place: *place,
+            path: path.to_string_lossy().into_owned(),
+            detail: detail.clone(),
+        },
+        DiscoveryProblem::ManifestMissing { place, folder } => PlaceProblem::ManifestMissing {
+            place: *place,
+            folder: name_of(folder),
+        },
+        DiscoveryProblem::TooMany { place, limit } => PlaceProblem::TooMany {
+            place: *place,
+            limit: *limit,
+        },
+        DiscoveryProblem::TooLarge { place, path, limit } => PlaceProblem::TooLarge {
+            place: *place,
+            folder: path.parent().map_or_else(|| name_of(path), name_of),
+            limit: *limit,
+        },
+    }
+}
+
+/// The last component of `path` as text, the parts that are not Unicode U+FFFD.
+fn name_of(path: &Path) -> String {
+    match path.file_name() {
+        Some(name) => name.to_string_lossy().into_owned(),
+        None => path.to_string_lossy().into_owned(),
+    }
+}
+
+/// The state of a pack the states do not name, or of a pack without a manifest.
+fn place_state(place: PackPlace) -> PackState {
+    match place {
+        PackPlace::Product => PackState::ProductUnverified,
+        PackPlace::User | PackPlace::Project => PackState::NotEnabled,
+    }
+}
+
+/// The part of one found pack.
+fn pack_part(
+    place: PackPlace,
+    found: &FoundPack,
+    project: Option<&Project>,
+    states: &[(TypeName, PackState)],
+) -> PackPart {
+    let folder = name_of(&found.folder);
+    let mut part = PackPart {
+        place,
+        folder: folder.clone(),
+        manifest: None,
+        state: place_state(place),
+        digest: None,
+        pin: PinFit::NotPinned,
+        types: Vec::new(),
+        groups: Vec::new(),
+        problems: Vec::new(),
+    };
+    let Some(manifest) = decoded_manifest(&found.manifest, &folder, &mut part.problems) else {
+        return part;
+    };
+    if let Some((_, state)) = states.iter().find(|(id, _)| *id == manifest.id) {
+        part.state = *state;
+    }
+    if let Some(pin) =
+        project.and_then(|project| project.packs.iter().find(|pin| pin.id == manifest.id))
+    {
+        part.pin = if pin.version.value.matches(&manifest.version) {
+            PinFit::Fits
+        } else {
+            PinFit::Unfit {
+                wanted: spelling(&pin.version.value),
+            }
+        };
+    }
+    let listed = read_listed(found, &manifest, &mut part.problems);
+    if listed.len() == manifest.files.len() {
+        let lines: Vec<(String, Digest)> = listed
+            .iter()
+            .map(|(path, file)| ((*path).to_owned(), file.digest.clone()))
+            .collect();
+        part.digest = Some(pack_digest(&lines));
+    }
+    let bytes_of = |path: &str| {
+        listed
+            .iter()
+            .find(|(listed_path, _)| *listed_path == path)
+            .map(|(_, file)| file)
+    };
+    for declared in &manifest.types {
+        if let Some(file) = bytes_of(&declared.value) {
+            type_file(&declared.value, file, &mut part);
+        }
+    }
+    for entry in &manifest.commands {
+        let CommandEntry::Group { id, file: declared } = entry else {
+            continue;
+        };
+        if let Some(file) = bytes_of(&declared.value) {
+            group_file(&id.value, &declared.value, file, &mut part);
+        }
+    }
+    part.manifest = Some(manifest_part(manifest));
+    part
+}
+
+/// The manifest parsed and decoded with the folder name as the expected id, or `None` with the
+/// problem that says why, carrying the manifest's bytes.
+fn decoded_manifest(
+    manifest: &InputFile,
+    folder: &str,
+    problems: &mut Vec<PartProblem>,
+) -> Option<PackManifest> {
+    let bytes = &manifest.bytes;
+    let tree = match parse_toml(bytes) {
+        Ok(tree) => tree,
+        Err(TomlError::InvalidUtf8 { valid_up_to }) => {
+            problems.push(PartProblem::NotText {
+                file: MANIFEST_FILE.to_owned(),
+                valid_up_to,
+                bytes: bytes.clone(),
+            });
+            return None;
+        }
+        Err(TomlError::Syntax { range, detail, .. }) => {
+            problems.push(PartProblem::NotToml {
+                file: MANIFEST_FILE.to_owned(),
+                range,
+                detail,
+                text: text_of(bytes),
+            });
+            return None;
+        }
+    };
+    match decode_manifest(&tree, Some(folder)) {
+        Decoded {
+            value: Some(manifest),
+            diagnostics,
+        } if diagnostics.is_empty() => Some(manifest),
+        Decoded { diagnostics, .. } => {
+            problems.push(PartProblem::Manifest {
+                diagnostics,
+                text: text_of(bytes),
+            });
+            None
+        }
+    }
+}
+
+/// The text of bytes that parsed as TOML (or that the parser read as UTF-8 and refused).
+fn text_of(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+/// The listed files that read, in the manifest's order, each with its path as listed; a file
+/// that did not read is a problem instead.
+fn read_listed<'m>(
+    found: &FoundPack,
+    manifest: &'m PackManifest,
+    problems: &mut Vec<PartProblem>,
+) -> Vec<(&'m str, InputFile)> {
+    let mut listed = Vec::new();
+    for path in &manifest.files {
+        let written = path.value.as_str();
+        if written == MANIFEST_FILE {
+            listed.push((written, found.manifest.clone()));
+            continue;
+        }
+        let on_disk = written
+            .split('/')
+            .fold(found.folder.clone(), |at, segment| at.join(segment));
+        match read_exact(&on_disk) {
+            Ok(file) => listed.push((written, file)),
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                problems.push(PartProblem::Missing {
+                    file: written.to_owned(),
+                });
+            }
+            Err(error) => problems.push(PartProblem::Unreadable {
+                file: written.to_owned(),
+                detail: error.to_string(),
+            }),
+        }
+    }
+    listed
+}
+
+/// One `[[type]]` file: parsed into its part, or the problem that says why not.
+fn type_file(written: &str, file: &InputFile, part: &mut PackPart) {
+    match parse_toml(&file.bytes) {
+        Ok(tree) => part.types.push(TypeFilePart {
+            file: written.to_owned(),
+            digest: file.digest.clone(),
+            tree,
+            text: text_of(&file.bytes),
+        }),
+        Err(TomlError::InvalidUtf8 { valid_up_to }) => part.problems.push(PartProblem::NotText {
+            file: written.to_owned(),
+            valid_up_to,
+            bytes: file.bytes.clone(),
+        }),
+        Err(TomlError::Syntax { range, detail, .. }) => {
+            part.problems.push(PartProblem::NotToml {
+                file: written.to_owned(),
+                range,
+                detail,
+                text: text_of(&file.bytes),
+            });
+        }
+    }
+}
+
+/// One group `[[command]]` file: its text into its part, or the problem that it is not UTF-8.
+fn group_file(id: &str, written: &str, file: &InputFile, part: &mut PackPart) {
+    let text = match std::str::from_utf8(&file.bytes) {
+        Ok(text) => text.to_owned(),
+        Err(error) => {
+            part.problems.push(PartProblem::NotText {
+                file: written.to_owned(),
+                valid_up_to: error.valid_up_to(),
+                bytes: file.bytes.clone(),
+            });
+            return;
+        }
+    };
+    // The manifest decoder reads a command id only as a type id (`hbs_bench.md` 30, 19).
+    let Some(TypeId { name, major }) = TypeId::parse(id) else {
+        unreachable!("hbs_files::load_registry: the decoded command id `{id}` is not a type id")
+    };
+    part.groups.push(GroupFilePart {
+        id: CommandId {
+            name,
+            major: Some(major),
+        },
+        file: written.to_owned(),
+        digest: file.digest.clone(),
+        text,
+    });
+}
+
+/// The declarations of a decoded manifest the registry keeps: the descriptor drivers, and
+/// whether any driver or command declares `run`.
+fn manifest_part(manifest: PackManifest) -> ManifestPart {
+    let has_code = manifest
+        .drivers
+        .iter()
+        .any(|driver| matches!(driver.body, DriverBody::Run(_)))
+        || manifest
+            .commands
+            .iter()
+            .any(|command| matches!(command, CommandEntry::Code(_)));
+    let version = manifest.version;
+    ManifestPart {
+        id: manifest.id,
+        version: format!("{}.{}.{}", version.major, version.minor, version.patch),
+        license: manifest.license,
+        has_code,
+        drivers: manifest
+            .drivers
+            .into_iter()
+            .filter(|driver| matches!(driver.body, DriverBody::Descriptor(_)))
+            .map(|driver| DriverSummary {
+                id: driver.id,
+                implements: driver.implements,
+                groups: driver.groups,
+                transports: driver.transports,
+            })
+            .collect(),
+    }
+}
+
+/// The one spelling of a version requirement (`hbs_bench.md` 23): `=x.y.z`, `^x`, `^x.y`,
+/// `^x.y.z`.
+fn spelling(requirement: &VersionReq) -> String {
+    match *requirement {
+        VersionReq::Exact(version) => {
+            format!("={}.{}.{}", version.major, version.minor, version.patch)
+        }
+        VersionReq::Caret {
+            major, minor: None, ..
+        } => format!("^{major}"),
+        VersionReq::Caret {
+            major,
+            minor: Some(minor),
+            patch: None,
+        } => format!("^{major}.{minor}"),
+        VersionReq::Caret {
+            major,
+            minor: Some(minor),
+            patch: Some(patch),
+        } => format!("^{major}.{minor}.{patch}"),
     }
 }

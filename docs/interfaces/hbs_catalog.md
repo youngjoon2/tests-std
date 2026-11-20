@@ -5,7 +5,7 @@
 - 크레이트: `hbs_catalog`. 순수 계층의 셋째 층이다. `hbs_text`, `hbs_schema`에 의존하고, 허가된 의존으로 `hbs_script`를 쓴다(타입 파일의 조건을 같은 조건 문법으로 읽는다). 시험에서만 `proptest`를 쓴다.
 - 하는 일: 타입 파일 하나를 읽은 트리를 타입 있는 모델 `DeviceType`으로 복호한다. 타입들을 변하지 않는 레지스트리로 묶고, 맨 타입 이름으로 찾는다. 계약 26: 적재기가 준 조각에서 팩을 고르고 단위를 모아 레지스트리를 짓고, 명령 정의의 모양 하나(`CommandDef`)와 검색, 세대가 붙은 스냅샷을 준다.
 - 하지 않는 일: 파일을 읽지 않는다(트리는 `hbs_files`가 만든다). 다이제스트를 계산하지 않는다. 이름이나 열거 낱말에서 뜻을 읽지 않는다. 쌍둥이를 돌리지 않는다(`hbs_sim`).
-- 상태: 계약 17의 표면은 구현되었다(구현 꾸러미 S1-5, ACC-1.9의 타입 부분). 계약 24와 26의 `hbs_catalog` 몫은 구현 꾸러미 S2-N6이 채웠다: `decode_type`은 타입 파일 전체를 16절의 규칙대로 복호하고, `Registry::build`(23.4절)와 `group_command`(23.6절)는 진짜 본문이다. 이 크레이트에 골격 함수와 부분집합 표지(`not-supported-yet`)가 없다. 남은 `NotInThisStage`는 적재기의 골격 답인 `PlaceProblem::NotInThisStage` 하나이고 S2-N8이 없앤다(23.1절).
+- 상태: 계약 17의 표면은 구현되었다(구현 꾸러미 S1-5, ACC-1.9의 타입 부분). 계약 24와 26의 `hbs_catalog` 몫은 구현 꾸러미 S2-N6이 채웠다: `decode_type`은 타입 파일 전체를 16절의 규칙대로 복호하고, `Registry::build`(23.4절)와 `group_command`(23.6절)는 진짜 본문이다. 이 크레이트에 골격 함수와 부분집합 표지(`not-supported-yet`)가 없다. 적재기의 골격 답이던 `PlaceProblem::NotInThisStage`는 적재기(`hbs_files::load_registry`)의 본문을 채운 S2-N8이 없앴다(23.1절). 이 크레이트에 `NotInThisStage`가 없다.
 - 4절과 5절은 1단계 부분집합의 글이다. 그 가운데 `not-supported-yet`을 적은 문장(4.2, 4.3, 4.4, 5.1, 5.2절)은 S2-N6까지의 답이고, 지금의 답은 16절과 24절이다(24절의 1, 2).
 
 ## 1. 근거
@@ -1060,7 +1060,7 @@ pub enum PartProblem { Manifest { diagnostics: Vec<Diagnostic>, text: String },
     NotText { file: String, valid_up_to: usize, bytes: Vec<u8> }, Missing { file: String }, Unreadable { file: String, detail: String },
     Findings { file: String, diagnostics: Vec<Diagnostic>, text: String } }
 pub enum PlaceProblem { Unreadable { place: PackPlace, path: String, detail: String }, ManifestMissing { place: PackPlace, folder: String },
-    TooMany { place: PackPlace, limit: usize }, TooLarge { place: PackPlace, folder: String, limit: u64 }, NotInThisStage }   // 적재기의 골격 답, S2-N8
+    TooMany { place: PackPlace, limit: usize }, TooLarge { place: PackPlace, folder: String, limit: u64 } }   // 적재기의 골격 답 갈래는 S2-N8이 없앴다
 // 명령
 pub struct CommandId { pub name: TypeName, pub major: Option<u32> }                 // + Ord, Hash
 impl CommandId { pub fn as_text(&self) -> String; }
@@ -1107,7 +1107,7 @@ impl Registry {
 
 **골격 표.** 없다. 계약 26이 골격으로 둔 `Registry::build`(문제 `RegistryProblem::NotInThisStage` 하나인 레지스트리)와 `group_command`(`Err(GroupCommandError::NotInThisStage)`)는 S2-N6이 진짜 본문으로 채웠고, 두 갈래를 없앴다. 모든 함수가 진짜 본문이고 시험이 있다(23.10절, 23.11절).
 
-`hbs_files::load_registry`의 골격 답은 문제가 `PlaceProblem::NotInThisStage` 하나인 조각이다(`hbs_files.md` 29.1절, S2-N8).
+`hbs_files::load_registry`의 골격 답이던 것(문제가 `PlaceProblem::NotInThisStage` 하나인 조각)은 S2-N8이 적재기의 본문으로 바꾸고 그 갈래를 없앴다(`hbs_files.md` 29.1절).
 
 **모양 바뀜(W-3).** `Registry`의 필드는 비공개라 하류의 리터럴이 깨지지 않는다. `new`의 시그니처와 답(`types()`의 순서, `units()`, `lookup`, `DuplicateType`)은 그대로다. `new`와 fixture가 지은 레지스트리도 이제 멤버 명령을 가진다(23.5절). 하류 크레이트(`hbs_plan`, `hbs_engine`, `hbs_cli`)에 고칠 자리는 없었다.
 

@@ -241,7 +241,7 @@ fn the_content_errors_carry_their_place_and_excerpt() {
             assert_ne!(problem, other);
         }
     }
-    // Every problem but the stub names its place: no path is read to tell it.
+    // Every problem names its place: no path is read to tell it.
     let places: Vec<PackPlace> = problems
         .iter()
         .map(|problem| match problem {
@@ -249,7 +249,6 @@ fn the_content_errors_carry_their_place_and_excerpt() {
             | DiscoveryProblem::ManifestMissing { place, .. }
             | DiscoveryProblem::TooMany { place, .. }
             | DiscoveryProblem::TooLarge { place, .. } => *place,
-            DiscoveryProblem::NotInThisStage => panic!("the stub names no place"),
         })
         .collect();
     assert_eq!(
