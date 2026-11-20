@@ -5,3 +5,4 @@ path crates/hbs_script/tests/**
 crate hbs_catalog
 crate hbs_bench
 crate hbs_plan
+path crates/hbs_bench/tests/kind/mod.rs
