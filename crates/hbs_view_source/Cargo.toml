@@ -1,0 +1,44 @@
+[package]
+name = "hbs_view_source"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# Hand-made test values (src/fixtures/) for the crate's integration tests; never a
+# default and never asked for by a normal dependency (tools/README.md, "Fixture paths").
+# `scenario_cases()` (row c2) takes its expected completion labels from contract 25's one
+# table, `hbs_plan::fixtures::completion_cases()`, by reference (S2-CG plan 5.4; S2-C plan
+# section 8: the G fixtures write no completion table of their own). Fixture code can name
+# only normal dependencies, so `hbs_plan` is an optional one that only this feature
+# switches on; row c2 edits no manifest (S2-CG plan 9).
+fixtures = ["dep:hbs_plan", "hbs_plan/fixtures"]
+
+[dependencies]
+gpui.workspace = true
+hbs_ui.workspace = true
+hbs_workspace.workspace = true
+hbs_text.workspace = true
+hbs_schema.workspace = true
+hbs_script.workspace = true
+hbs_catalog.workspace = true
+hbs_plan = { workspace = true, optional = true }
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+hbs_ui = { workspace = true, features = ["fixtures"] }
+hbs_workspace = { workspace = true, features = ["fixtures"] }
+# The completion table of contract 25 (S2-CG plan 1.2 wave 3, 9).
+hbs_plan = { workspace = true, features = ["fixtures"] }
+hbs_testkit.workspace = true
+
+[lints]
+workspace = true
+
+# The measurement example of S2-GM (S2-CG plan 10.2, OD-25): it runs without a window
+# and its windowless test checks that every field of the report is printed.
+[[example]]
+name = "measure"
+path = "examples/measure/main.rs"
+test = true

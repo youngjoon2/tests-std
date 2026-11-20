@@ -1,0 +1,40 @@
+//! The settings view (contract 49; S2-CG plan 7.3; `docs/interfaces/hbs_view_settings.md`):
+//! the content of the settings window over the workspace's `Settings`. A view crate (plan
+//! G-8): it registers nothing and names no shell item and no other view.
+//!
+//! - `items`: the two categories and the eight items, with the control of each.
+//! - `keymap`: the three keys of the settings window and the function that binds them.
+//! - `text`: the fixed strings and the pure functions that word a state.
+//! - `frame`: the record of what the last render drew.
+//! - `view`: the view entity, its services and its events.
+//!
+//! The view draws the workspace's settings snapshot and asks the workspace to change it. It
+//! never applies appearance itself and never writes the settings file.
+
+mod frame;
+mod items;
+mod keymap;
+mod text;
+mod view;
+
+pub use frame::{
+    BannerButton, BannerFrame, BannerKind, CategoryFrame, FieldFrame, ItemButton, ItemButtonFrame,
+    ItemFrame, ItemLine, ItemLineKind, SettingsFrame, UnknownListFrame, UnknownRowFrame,
+};
+pub use items::{
+    SETTINGS_CATEGORIES, SETTINGS_ITEMS, SettingsCategory, SettingsControl, SettingsItem,
+    settings_item,
+};
+pub use keymap::{
+    Close, FocusSearch, SETTINGS_CONTEXT, SETTINGS_SEARCH_KEYMAP, SettingsAction, install_keymap,
+};
+pub use text::{
+    FieldRefusal, SETTINGS_CHANGED_ON_DISK, SETTINGS_DRAWN_WITH_DEFAULT, SETTINGS_FILE_ERROR,
+    SETTINGS_NEXT_AGENT, SETTINGS_NO_MATCH, SETTINGS_OPEN_FILE, SETTINGS_PENDING, SETTINGS_RELOAD,
+    SETTINGS_RESET, SETTINGS_SEARCH_PLACEHOLDER, SETTINGS_SIZE_LARGEST, SETTINGS_SIZE_SMALLEST,
+    SETTINGS_STEP_DOWN, SETTINGS_STEP_UP, SETTINGS_UNKNOWN_HEADING, SETTINGS_WRITING, broken_text,
+    fault_text, invalid_banner_text, invalid_text, no_folder_text, not_stored_text,
+    path_reason_text, path_use_line, refusal_text, refused_text, too_large_text, unavailable,
+    unknown_row_text, unreadable_text,
+};
+pub use view::{SettingsServices, SettingsView, SettingsViewEvent};

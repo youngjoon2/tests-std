@@ -1,0 +1,141 @@
+//! The notice log of the message status item (`hbstudio.md` 49.8; S2-CG plan 7.4 item 7,
+//! G-9, OD-44; `ux.md` 1).
+//!
+//! The one rule plan G-9 lets the assembly hold: the presentation state of its own status
+//! item. A pure value; real in contract row c1.
+
+use std::collections::VecDeque;
+
+use gpui::SharedString;
+
+use crate::status::{StatusKind, StatusLine, more_text};
+
+/// The most notices the log keeps [출발점]. A code constant (RS-5), not a setting.
+pub const NOTICES_MAX: usize = 100;
+
+/// How a notice is drawn: with the error or the warning icon (`ux.md` 3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum NoticeLevel {
+    /// A failure: a file that did not open, a write that failed, a start problem.
+    Error,
+    /// A refusal the user can correct: an input a field did not take, a command that cannot
+    /// run now.
+    Warning,
+}
+
+impl NoticeLevel {
+    /// The kind of the status line that shows a notice of this level.
+    pub const fn kind(self) -> StatusKind {
+        match self {
+            NoticeLevel::Error => StatusKind::NoticeError,
+            NoticeLevel::Warning => StatusKind::NoticeWarning,
+        }
+    }
+}
+
+/// One notice: its level and its full text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Notice {
+    pub level: NoticeLevel,
+    pub text: SharedString,
+}
+
+impl Notice {
+    /// A notice of `level` with the text `text`.
+    pub fn new(level: NoticeLevel, text: impl Into<SharedString>) -> Notice {
+        Notice {
+            level,
+            text: text.into(),
+        }
+    }
+}
+
+/// The notices of one run, oldest first, at most [`NOTICES_MAX`], each with whether it was
+/// seen (49.8). The item shows the newest notice not seen yet; activating the item marks that
+/// one seen, and the item then shows the newest of the rest. When the log is full a new notice
+/// drops the oldest one, seen or not, and the log counts the dropped ones. A notice is never
+/// only logged (ER-4): every unseen notice is shown in turn.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NoticeLog {
+    notices: VecDeque<(Notice, bool)>,
+    dropped: u64,
+}
+
+impl NoticeLog {
+    /// An empty log.
+    pub fn new() -> NoticeLog {
+        NoticeLog::default()
+    }
+
+    /// Adds `notice` as the newest, not seen. A full log first drops its oldest notice.
+    pub fn push(&mut self, notice: Notice) {
+        if self.notices.len() == NOTICES_MAX {
+            self.notices.pop_front();
+            self.dropped += 1;
+        }
+        self.notices.push_back((notice, false));
+    }
+
+    /// How many notices the log keeps.
+    pub fn len(&self) -> usize {
+        self.notices.len()
+    }
+
+    /// Whether the log keeps no notice.
+    pub fn is_empty(&self) -> bool {
+        self.notices.is_empty()
+    }
+
+    /// How many notices are not seen.
+    pub fn unseen(&self) -> usize {
+        self.notices.iter().filter(|(_, seen)| !seen).count()
+    }
+
+    /// How many notices a full log dropped since it was made.
+    pub fn dropped(&self) -> u64 {
+        self.dropped
+    }
+
+    /// The notices kept, oldest first, each with whether it was seen.
+    pub fn notices(&self) -> impl Iterator<Item = (&Notice, bool)> {
+        self.notices.iter().map(|(notice, seen)| (notice, *seen))
+    }
+
+    /// The notice the item shows: the newest one not seen; `None` when every notice was seen.
+    pub fn shown(&self) -> Option<&Notice> {
+        self.notices
+            .iter()
+            .rev()
+            .find(|(_, seen)| !seen)
+            .map(|(notice, _)| notice)
+    }
+
+    /// Marks the shown notice seen (the item was activated). `false` when no notice was
+    /// shown.
+    pub fn mark_shown_seen(&mut self) -> bool {
+        match self.notices.iter_mut().rev().find(|(_, seen)| !seen) {
+            Some((_, seen)) => {
+                *seen = true;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The line of the message item: the shown notice's text on one line, ` 외 {n}건` when `n`
+    /// more are not seen, and ` · 버린 알림 {d}건` when the log dropped `d`; the tooltip holds
+    /// the notice's full text. `None` when no notice is shown: the item is empty.
+    pub fn line(&self) -> Option<StatusLine> {
+        let notice = self.shown()?;
+        let mut text = notice.text.to_string();
+        text.push_str(&more_text(self.unseen() - 1));
+        if self.dropped > 0 {
+            text.push_str(&format!(" · 버린 알림 {}건", self.dropped));
+        }
+        Some(StatusLine::new(
+            notice.level.kind(),
+            &text,
+            notice.text.clone(),
+        ))
+    }
+}

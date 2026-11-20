@@ -1,0 +1,23 @@
+[package]
+name = "hbs_view_explorer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# No `fixtures` feature: the explorer has no contract fixture; its cases are written over
+# the fixtures of contract 27 (S2-CG plan 8.1).
+
+[dependencies]
+gpui.workspace = true
+hbs_ui.workspace = true
+hbs_workspace.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+hbs_ui = { workspace = true, features = ["fixtures"] }
+hbs_workspace = { workspace = true, features = ["fixtures"] }
+hbs_testkit.workspace = true
+
+[lints]
+workspace = true

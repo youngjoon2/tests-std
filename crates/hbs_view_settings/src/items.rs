@@ -1,0 +1,125 @@
+//! The two categories and the eight items of the settings window (`ux.md` 11; S2-CG plan 7.3
+//! items 1 and 2; `quality-rules.md` 2).
+
+use hbs_workspace::SettingKey;
+
+/// A category of the left column (`ux.md` 11).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SettingsCategory {
+    /// 모양: the theme mode and the two font sizes.
+    Appearance,
+    /// 에이전트: the five agent paths.
+    Agents,
+}
+
+/// The categories in the order of the left column, with their words (`ux.md` 11).
+pub const SETTINGS_CATEGORIES: [(SettingsCategory, &str); 2] = [
+    (SettingsCategory::Appearance, "모양"),
+    (SettingsCategory::Agents, "에이전트"),
+];
+
+/// The control of an item (`ux.md` 11: the kinds of Zed's settings editor, reference 3.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SettingsControl {
+    /// The theme mode: the kit's combo box over the three words of
+    /// `hbs_workspace::THEME_MODE_WORDS`.
+    Mode,
+    /// A font size: a numeric text input with a minus and a plus button.
+    FontSize,
+    /// An agent path: a text input.
+    Path,
+}
+
+/// One item of the right column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SettingsItem {
+    pub key: SettingKey,
+    pub category: SettingsCategory,
+    pub control: SettingsControl,
+    /// The item's name: the setting's name in the table of `quality-rules.md` 2, without its
+    /// code marks.
+    pub label: &'static str,
+    /// The item's description: what holds when the setting is empty, after the column
+    /// "비었을 때" of that table ([ours] wording). The search compares it with the query as it
+    /// compares the label.
+    pub note: &'static str,
+}
+
+const CODEX_NOTE: &str = "Codex의 node.exe, 진입 파일, CLI 가운데 하나라도 비었거나 그 자리에 없으면 Codex를 쓸 수 없다. 다른 경로로 대신하지 않는다.";
+
+/// The eight items in the order the window shows them: the category 모양 first, then
+/// 에이전트, each in the order of `ux.md` 11 (theme mode, UI font size, content font size;
+/// Claude, Codex `node.exe`, entry file and CLI, Copilot).
+pub const SETTINGS_ITEMS: [SettingsItem; 8] = [
+    SettingsItem {
+        key: SettingKey::ThemeMode,
+        category: SettingsCategory::Appearance,
+        control: SettingsControl::Mode,
+        label: "테마 모드",
+        note: "비었으면 system: OS의 밝기 모드를 따른다.",
+    },
+    SettingsItem {
+        key: SettingKey::UiFontSize,
+        category: SettingsCategory::Appearance,
+        control: SettingsControl::FontSize,
+        label: "UI 글꼴 크기",
+        note: "비었으면 16. 간격도 이 크기에 비례한다.",
+    },
+    SettingsItem {
+        key: SettingKey::ContentFontSize,
+        category: SettingsCategory::Appearance,
+        control: SettingsControl::FontSize,
+        label: "내용 글꼴 크기",
+        note: "비었으면 15.",
+    },
+    SettingsItem {
+        key: SettingKey::ClaudePath,
+        category: SettingsCategory::Agents,
+        control: SettingsControl::Path,
+        label: "Claude의 실행 파일 경로",
+        note: "비었으면 Claude를 쓸 수 없다. PATH를 탐색하지 않는다.",
+    },
+    SettingsItem {
+        key: SettingKey::CodexNodePath,
+        category: SettingsCategory::Agents,
+        control: SettingsControl::Path,
+        label: "Codex의 node.exe 경로",
+        note: CODEX_NOTE,
+    },
+    SettingsItem {
+        key: SettingKey::CodexEntryPath,
+        category: SettingsCategory::Agents,
+        control: SettingsControl::Path,
+        label: "Codex의 진입 파일(.js) 경로",
+        note: CODEX_NOTE,
+    },
+    SettingsItem {
+        key: SettingKey::CodexCliPath,
+        category: SettingsCategory::Agents,
+        control: SettingsControl::Path,
+        label: "Codex의 CLI 실행 파일 경로",
+        note: CODEX_NOTE,
+    },
+    SettingsItem {
+        key: SettingKey::CopilotPath,
+        category: SettingsCategory::Agents,
+        control: SettingsControl::Path,
+        label: "Copilot의 실행 파일 경로",
+        note: "비었으면 Copilot을 쓸 수 없다. PATH를 탐색하지 않는다.",
+    },
+];
+
+/// The item of `key` in [`SETTINGS_ITEMS`]. Every key has exactly one.
+pub fn settings_item(key: SettingKey) -> &'static SettingsItem {
+    let index = match key {
+        SettingKey::ThemeMode => 0,
+        SettingKey::UiFontSize => 1,
+        SettingKey::ContentFontSize => 2,
+        SettingKey::ClaudePath => 3,
+        SettingKey::CodexNodePath => 4,
+        SettingKey::CodexEntryPath => 5,
+        SettingKey::CodexCliPath => 6,
+        SettingKey::CopilotPath => 7,
+    };
+    &SETTINGS_ITEMS[index]
+}

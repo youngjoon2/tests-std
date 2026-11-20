@@ -1,0 +1,434 @@
+# 접점 49: 조립 (`hbstudio`)
+
+계약 49(첫 실행 가능한 앱)의 세 크레이트 가운데 조립과 실행 파일의 설명 문서다. 나머지 둘은 `hbs_view_explorer.md`와 `hbs_view_settings.md`에 있다. 구현과 시험은 `crates/hbstudio/`에 있다.
+
+- 크레이트: `hbstudio`. 실행 파일 계층이고 창을 연다(`tools/policy/layers.json`: `layer: exe`, `gpui: all`, 의존은 `@pure_data`, `@model`, `@ui`). `[lib]`(시험이 돌리는 조립)과 `[[bin]] hbstudio`(그것을 띄우는 실행 파일)가 있다. 일반 의존은 `gpui`, `gpui_platform`, `hbs_ui`, `hbs_shell`, `hbs_workspace`, 세 뷰, `hbs_text`다. 시험에서만 `gpui`의 `test-support`, `hbs_workspace`, `hbs_shell`, `hbs_view_source`, `hbs_plan`의 `fixtures`, `hbs_testkit`을 쓴다. 자기 `fixtures` 기능이 있다(49.16). 새 외부 크레이트는 없다.
+- 하는 일: 만드는 차례, 등록(패널, 상태 표시줄 항목, 명령, 메뉴), 모델의 사건을 셸의 호출이나 뷰의 메서드로 옮기는 구독, 상태 표시줄 항목 셋. 탭과 문서를 잇고, 저장과 닫기와 창 닫기의 차례를 지키고, 알림을 보이고, 세션을 되살린다.
+- 하지 않는 일: 규칙을 두지 않는다(계획 G-9). 무엇이 저장 안 됨인지(작업공간), 찾기의 순위(셸), 누르면 무엇이 열리는지(탐색), 어느 파일이 찾기에 드는지(작업공간)는 그 주인의 것이고 거기서 시험한다. 예외는 하나다: 메시지 항목의 알림 기록(`NoticeLog`, 49.8). 파일을 직접 읽거나 쓰지 않는다(작업공간이 한다). 프로세스를 띄우지 않는다. 명령줄과 환경 변수를 읽지 않는다(ST-4).
+- 상태: 꾸러미 S2-CGc1(계약 49의 행 c1)이 1부의 표면, 표, 문구와 문구 함수, 상태 줄의 함수, 알림 기록, fixture, 시험 틀, 확인할 것 1과 3을 썼다. 무엇이 동작하고 무엇이 단계 표지인지는 49.17절에 있다. 1부의 본문은 꾸러미 S2-G7이, 2부(개요 패널, 편집기 명령 넷, 레지스트리와 분석)는 행 c2(S2-CGc2)와 꾸러미 S2-G10이 쓴다.
+- 표기. **[출발점]**은 계획이 "[ours]"로 적은 값이거나 이 계약이 정한 값이다: 설계, `ux.md`, 참고서가 정하지 않았다. Zed의 사실이 아니고 소유자 화면 확인표 1차에 오른다(`ux.md` 12절). "계획"은 꾸러미 S2-CG의 `plan.md`이고 "결정"은 그 `decisions.md`다. "참고서 §N"은 `zed-reference.md`의 절이다.
+
+## 49.1 근거와 구현의 자리
+
+| 이 문서의 내용 | 온 곳 |
+|---|---|
+| 조립의 의무 열다섯(시작, 탭, 저장 안 됨, 저장, 닫기, 창 닫기와 끝내는 차례, 상태 항목, 모양, 세션, 명령, 메뉴, 경로 창, 제목, 파일 찾기 목록, 둘째 창) | 계획 7.4절(이 문서가 그 계약의 글이다), `hbs_shell.md` 46.10, 48.6, 48.14 |
+| 상태 표시줄 항목 셋, 그 자리, 앱 메뉴 | `ux.md` 1절, 계획 OD-24, OD-26 |
+| 창을 닫을 때, 새 문서와 경로 창, 열린 탭의 저장과 복원 | `ux.md` 2.1.1절, 계획 OD-12, OD-18, OD-19, OD-20, OD-21 |
+| 파일 찾기의 명령과 그 이유 | `ux.md` 2.1.2절, `hbs_shell.md` 48.5 |
+| 디스크에서 바뀐 파일의 물음 | `ux.md` 4.7절, 계획 7.4, OD-13 |
+| 상태 낱말, 메시지, `쓸 수 없음(이유)`, `이 버전이 모르는 값` | `ux.md` 3절, `quality-rules.md` FB-2, FB-5, ER-1, ER-2, ER-4, ER-6 |
+| 설정 창, 설정 파일의 두 쓰는 쪽 | `ux.md` 11절, 계획 OD-17, OD-38, `hbs_view_settings.md` |
+| 작업공간의 서비스와 그 실패 값(`Display`가 없다) | `hbs_workspace.md` 27.2~27.9절 |
+| 탐색, 원문 뷰, 설정 창의 표면과 호출자의 의무 | `hbs_view_explorer.md` 49.10, `hbs_view_source.md` 5절, `hbs_view_settings.md` 49.10 |
+| fixture와 시험 틀, 단계 표지를 보는 시험의 자리 | 계획 8절, G-15, G-16, 결정 9절 |
+| 확인할 것 1과 3 | 계획 9절 |
+
+| 무엇 | 소스(`crates/hbstudio/src/`) | 시험(`tests/hbstudio.rs`의 모듈) |
+|---|---|---|
+| 들어오는 것 | `inputs.rs` | `surface/inputs.rs` |
+| 조립, 모델, 사건, 시작의 오류 | `assembly.rs` | `start`, `finder`(S2-G7), `scenario`(S2-G10) |
+| 명령, 메뉴, 이유 | `commands.rs` | `fixture` |
+| 상태 항목의 id, 낱말, 줄 | `status.rs` | `surface/status.rs`, `fixture` |
+| 알림 기록 | `notices.rs` | `surface/notices.rs` |
+| 물음의 문구, 실패의 낱말 | `text.rs` | `surface/text.rs`, `fixture` |
+| 실행 파일 | `main.rs` | 없음(빌드만 한다, 49.15) |
+| fixture | `fixtures/part1.rs` | `fixture` |
+| 시험 틀 | | `support`(그 시험은 `support/tests.rs`) |
+
+## 49.2 표면
+
+값 타입은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `AppFolders`, `FolderError`, `Documents`, `Project`, `ProjectError`, `WorkspaceContext`, `Navigator`, `NavTarget`, `Settings`, `UiStateStore`, `DocumentId`, `DocumentSnapshot`, `SettingsSnapshot`과 실패 값들은 `hbs_workspace`의 것이다. `Shell`, `TabId`, `RegistrationError`, `ShellError`는 `hbs_shell`, `Icon`, `StatusTone`, `ModalSpec`, `ModalError`는 `hbs_ui`의 것이다.
+
+```rust
+// 들어오는 것(inputs.rs)
+pub struct AppInputs { /* 비공개 */ }
+impl AppInputs {
+    pub fn new(folders: Result<AppFolders, FolderError>) -> AppInputs;
+    pub fn folders(&self) -> &Result<AppFolders, FolderError>;
+    // 행 c2: pub fn with_pack_places(self, places: PackPlaceInputs) -> AppInputs;
+}
+
+// 조립(assembly.rs)
+pub enum StartError { Keymap(SharedString), Registration(RegistrationError), Window(SharedString), NotInThisStage }   // + Display, Error
+pub enum AssemblyEvent { WindowFailed(StartError), Quit }
+pub struct Models { /* 비공개 */ }                                // Clone
+impl Models {
+    pub fn documents(&self) -> &Entity<Documents>;  pub fn project(&self) -> &Entity<Project>;
+    pub fn context(&self) -> &Entity<WorkspaceContext>;  pub fn navigator(&self) -> &Entity<Navigator>;
+    pub fn settings(&self) -> &Entity<Settings>;  pub fn ui_state(&self) -> &Entity<UiStateStore>;
+    // 행 c2: registries(), analysis()
+}
+pub struct Assembly { /* 비공개 */ }                              // EventEmitter<AssemblyEvent>
+impl Assembly {
+    pub fn start(inputs: AppInputs, cx: &mut App) -> Result<Entity<Assembly>, StartError>;
+    pub fn models(&self) -> &Models;
+    pub fn shell(&self) -> Option<Entity<Shell>>;
+    pub fn main_window(&self) -> Option<AnyWindowHandle>;
+    pub fn explorer(&self) -> Option<Entity<ExplorerView>>;
+    pub fn settings_window(&self) -> Option<AnyWindowHandle>;
+    pub fn settings_view(&self) -> Option<Entity<SettingsView>>;
+    pub fn tab_of(&self, id: DocumentId) -> Option<TabId>;
+    pub fn source_view(&self, tab: &TabId) -> Option<Entity<SourceView>>;
+    pub fn status(&self) -> StatusFrame;
+    pub fn notices(&self) -> &NoticeLog;
+    pub fn open_folder(&mut self, root: &Path, cx: &mut Context<Self>) -> Result<(), ProjectError>;
+    pub fn open_document(&mut self, path: &Path, target: NavTarget, cx: &mut Context<Self>);
+}
+
+// 명령과 메뉴(commands.rs). id는 49.11의 표
+pub const COMMAND_OPEN_FOLDER, COMMAND_RESCAN, COMMAND_NEW_DOCUMENT, COMMAND_OPEN_SETTINGS_FILE,
+    COMMAND_EDITOR_FIND, COMMAND_EDITOR_REPLACE, COMMAND_CLOSE_WINDOW: &str;
+pub const COMMANDS: [(&str /* id */, &str /* 제목 */); 9];
+pub const MENU: [(&str /* 이름 */, &str /* 돌리는 명령의 id */); 5];
+pub const UNAVAILABLE_NO_FOLDER, UNAVAILABLE_NO_SETTINGS_FOLDER, UNAVAILABLE_NO_SETTINGS_FILE, UNAVAILABLE_PENDING: &str;
+
+// 상태 항목(status.rs)
+pub const STATUS_DOCUMENT: &str = "hbstudio.status.document";  pub const STATUS_SETTINGS: &str = "hbstudio.status.settings";
+pub const STATUS_MESSAGE: &str = "hbstudio.status.message";    pub const STATUS_ITEMS: [&str; 3];
+pub const STATUS_UNSAVED, STATUS_SAVING, STATUS_SAVE_FAILED, STATUS_SETTINGS_FILE_ERROR, STATUS_SETTINGS_INVALID,
+    STATUS_SETTINGS_CHANGED_ON_DISK, STATUS_SETTINGS_NOT_STORED: &str;
+pub enum StatusKind { Unsaved, Saving, SaveFailed, SettingsUnavailable, SettingsFileError, SettingsInvalid,
+    SettingsChangedOnDisk, SettingsNotStored, NoticeError, NoticeWarning }        // + Copy, Hash; const fn icon(self) -> Icon; const fn tone(self) -> StatusTone
+pub struct StatusLine { pub kind: StatusKind, pub text: SharedString, pub tooltip: SharedString }
+impl StatusLine { pub fn new(kind: StatusKind, text: &str, tooltip: impl Into<SharedString>) -> StatusLine; pub const fn icon(&self) -> Icon; }
+pub struct StatusFrame { pub document: Vec<StatusLine>, pub settings: Option<StatusLine>, pub message: Option<StatusLine> }   // + Default
+pub fn document_status(snapshot: Option<&DocumentSnapshot>) -> Vec<StatusLine>;
+pub fn settings_status(snapshot: &SettingsSnapshot) -> Option<StatusLine>;
+pub fn more_text(more: usize) -> String;
+
+// 알림(notices.rs)
+pub const NOTICES_MAX: usize = 100;                                // [출발점]
+pub enum NoticeLevel { Error, Warning }                            // + Copy, Hash; const fn kind(self) -> StatusKind
+pub struct Notice { pub level: NoticeLevel, pub text: SharedString }   // Notice::new(level, text)
+pub struct NoticeLog { /* 비공개 */ }                              // + Default
+impl NoticeLog {
+    pub fn new() -> NoticeLog;  pub fn push(&mut self, notice: Notice);
+    pub fn len(&self) -> usize;  pub fn is_empty(&self) -> bool;  pub fn unseen(&self) -> usize;  pub fn dropped(&self) -> u64;
+    pub fn notices(&self) -> impl Iterator<Item = (&Notice, bool)>;
+    pub fn shown(&self) -> Option<&Notice>;  pub fn mark_shown_seen(&mut self) -> bool;  pub fn line(&self) -> Option<StatusLine>;
+}
+
+// 물음과 실패의 낱말(text.rs). 글은 49.14
+pub const CHANGED_ON_DISK_TITLE, CHANGED_ON_DISK_DETAIL: &str;  pub const CHANGED_ON_DISK_CHOICES: [&str; 3];
+pub const CHANGED_ON_DISK_RELOAD: usize = 0;  pub const CHANGED_ON_DISK_OVERWRITE: usize = 1;  pub const CHANGED_ON_DISK_CANCEL: usize = 2;
+pub const UNKNOWN_VALUE: &str;
+pub fn changed_on_disk_message(title: &str) -> String;
+pub fn changed_on_disk_prompt(title: &str) -> Result<ModalSpec, ModalError>;
+pub fn io_text(failure: &IoFailure) -> String;  pub fn unknown_text(value: &impl Debug) -> String;
+pub fn open_error_text(error: &OpenError) -> String;
+pub fn open_failed_text(path: &Path, error: &OpenError) -> String;  pub fn reload_failed_text(path: &Path, error: &OpenError) -> String;
+pub fn create_failed_text(path: &Path, failure: &CreateFailure) -> String;  pub fn create_refused_text(path: &Path, error: &CreateError) -> String;
+pub fn save_cause_text(error: &SaveError) -> String;  pub fn save_error_text(error: &SaveError) -> String;
+pub fn folder_refused_text(path: &Path, error: &ProjectError) -> String;  pub fn folder_failed_text(path: &Path, failure: &IoFailure) -> String;
+pub fn app_folders_text(error: &FolderError) -> String;
+pub fn ui_state_fault_text(fault: &UiStateFault) -> String;  pub fn ui_state_load_text(load: &UiStateLoad) -> Option<String>;
+pub fn ui_state_save_failed_text(failure: &UiStateSaveFailure) -> String;
+pub fn layout_rejected_text(cause: &str) -> String;  pub fn menu_refused_text(label: &str, error: &ShellError) -> String;
+```
+
+- **넓힘의 자리**(계획 G-14). `AppInputs`와 `Models`는 비공개 필드와 생성자, 접근자를 갖는다. 행 c2가 `with_pack_places`, `registries()`, `analysis()`를 더해도 쓰는 쪽의 코드가 깨지지 않는다. `Assembly`의 상태는 비공개이고 접근자로만 읽는다.
+- 계획 7.4의 스케치와 다른 곳은 49.19의 1~9다.
+- 문구 함수는 보이는 글만 만든다. 아무도 그 글로 갈래를 나누지 않는다(ER-1): 상태 줄은 글 옆에 `StatusKind`를, 알림은 `NoticeLevel`을 둔다.
+
+## 49.3 시작의 차례 (계획 7.4의 1)
+
+1. **`start`.** 차례대로: 셸의 `install_keymap`, 설정 창의 `hbs_view_settings::install_keymap`, 키트의 `install_text_input_keymap`(앞의 둘 뒤, 마지막. 키트 T058, `hbs_view_settings.md` 49.10). 모델 엔티티 여섯(`Documents`, `Project`(`ScanLimits::PRODUCT`), `WorkspaceContext`, `Navigator`, `Settings`(`AppInputs`의 폴더), `UiStateStore`(같은 폴더)). 등록(패널 `탐색`(`hbs_view_explorer::EXPLORER_TITLE`)을 왼쪽에, 행 c2부터 `개요`를 왼쪽에. 상태 항목 셋을 `STATUS_ITEMS`의 차례로. `COMMANDS`의 명령. `MENU`)은 창까지 `Registry`로 쥔다. 패널의 공장이 모델을 쥐므로 모델이 등록보다 먼저다(계획 7.4의 1은 등록을 먼저 적었다, 49.19의 읽기 7). 그리고 `UiStateStore::load`(배경 실행기). `start`가 `Err`를 돌려주는 것은 이 동기 부분의 실패뿐이다: 키트가 보호를 거절함(`Keymap`), 셸이 고정 표의 등록을 거절함(`Registration`). 둘 다 이 크레이트의 결함이고 시험이 잡는다.
+2. **창.** `UiStateEvent::Loaded`가 오면: 배치 글의 `layout_from_text`, `PreparedLayout::for_app`, 주 창(`window_options`), 쥔 등록으로 `Shell::new`, 그다음 세션 복원(49.10). 창은 작고 한도가 있는 읽기 하나(`UI_STATE_MAX_BYTES`)만 기다린다: 훑기, 레지스트리, 설정 파일, 문서를 기다리지 않고 프로세스를 띄우지 않는다(PF-5, R4).
+3. **시작의 문제는 창에 보인다.** 콘솔이 없기 때문이다(실행 파일은 `windows_subsystem = "windows"`). 앱 폴더를 모름(`AppInputs`가 `Err`), 읽지 못했거나 거절한 UI 상태 파일, 셸이 거절한 배치 글은 각각 기본 배치의 창을 열고 알림 하나가 된다(49.14의 `app_folders_text`, `ui_state_load_text`, `layout_rejected_text`). 앱 폴더를 모르면 설정 항목도 `쓸 수 없음(설정 폴더를 알 수 없음: …)`을 보인다(49.7). 어느 것도 프로세스를 끝내지 않는다.
+4. **조용한 실패는 하나다.** 주 창이 열리지 않으면(`App::open_window`의 `Err`) 보일 곳이 없다. 조립은 `AssemblyEvent::WindowFailed(StartError::Window(gpui의 글))`을 내고 앱을 끝낸다. 실행 파일은 그 사건을 받아 0이 아닌 코드로 끝난다. 이것이 이 앱의 유일한 조용한 실패다.
+5. **실행 파일**(`main.rs`)은 몇 줄이다: `gpui_platform::application()`, 실행 중인 사용자의 앱 폴더로 `AppInputs::new`(그 폴더는 `hbs_workspace`가 넘겨주는 `hbs_files`의 한 함수가 준다, 계획 OD-43, 행 a2), `Assembly::start`, `WindowFailed`의 구독. `start`의 `Err`와 `WindowFailed`는 0이 아닌 끝 코드다.
+
+## 49.4 탭, 저장 안 됨, 제목 (계획 7.4의 2, 3, 13)
+
+1. **탭의 지도.** `DocumentId`마다 탭 하나와 그 `SourceView` 하나다. `TabId`는 문서 id로 짓는다(철자는 계약이 아니다). 저장하지 않는다: 세션은 `DocumentSnapshot::path`를 저장한다. 조립은 경로를 견주지 않는다: 같은 파일을 다른 철자나 대소문자로 열어도 문서 서비스가 같은 id를 준다(`hbs_workspace.md` 3.2).
+2. **열기.** `NavigatorEvent::Requested { path, target }` → `Documents::open(path)`. `Opened { id }`가 오면: 지도에 그 id의 탭이 있으면 `activate_tab` 뒤 그 뷰의 `reveal(target)`, 없으면 `SourceView`를 만들고 `open_tab`(제목은 파일 이름, 툴팁은 전체 경로) 뒤 `reveal`. `open_document`는 같은 일을 `Navigator`를 거치지 않고 한다.
+3. **열지 못함.** `OpenFailed { path, error }`는 알림 `open_failed_text`이고 탭을 열지 않는다(ER-2, ER-6: `TooLarge`는 크기와 한도를 든다). `open`이 곧바로 `Err`이면 같은 알림이다.
+4. **테스트 대상.** 1부에서 `Test(key)`는 처음 자리를 드러내고 뷰의 알림(원문 뷰의 단계 표지)이 알림으로 보인다. S2-G9부터 뷰가 그것을 푼다(`hbs_view_source.md` 3절).
+5. **저장 안 됨.** 탭이 있는 문서의 `Changed`, `Saved`, `SaveFailed`마다 `set_tab_dirty(id, snapshot.dirty)`. 셸은 스스로 정하지 않는다(`hbs_shell.md` 46.10).
+6. **제목.** `Shell::set_title(폴더 이름, 활성 파일 이름)`. 폴더가 없으면 첫째가, 활성 문서 탭이 없으면 둘째가 `None`이다.
+7. **뷰의 사건.** `SourceViewEvent::Notice(n)`, `ExplorerEvent`, `ShellNotice`는 알림이다(49.8). 글은 그 값의 `Display`나 실은 글이고 조립은 갈래를 짜 맞추지 않는다.
+
+## 49.5 저장과 디스크에서 바뀐 파일 (계획 7.4의 4, OD-13)
+
+1. `TabEvent::SaveRequested { id, then_close }` → 그 문서의 `Documents::save`.
+2. `Saved`: 걸린 닫기가 있으면 `report_saved`. `then_close`이면 `request_close_tab`을 다시 부른다(`hbs_shell.md` 46.10).
+3. **그 밖은 모두 먼저 실패다.** `SaveFailed`(어떤 갈래든, `ChangedOnDisk`도)와 `save`가 곧바로 돌려준 `Err`(`InProgress`, `UnknownDocument`)는 먼저 `report_save_failed`다. `SaveFailed`의 원인은 그 문서의 스냅샷(`save_error`)에 남아 문서 항목이 보인다(49.7). 곧바로 돌려준 `Err`는 스냅샷을 바꾸지 않으므로 알림이다(`save_error_text`).
+4. **그 뒤에만** `ChangedOnDisk { disk }`이면 `Shell::open_prompt(id, changed_on_disk_prompt(탭 제목))`. 답(`PromptEvent::Answered`):
+   - `다시 읽기`(`CHANGED_ON_DISK_RELOAD`): `Documents::reload`. 실패(`ReloadFailed`)는 알림 `reload_failed_text`다.
+   - `덮어쓰기`(`CHANGED_ON_DISK_OVERWRITE`): `save_with(id, Overwrite { seen: disk })`. 다시 `ChangedOnDisk`가 오면 새 판으로 다시 묻는다.
+   - `취소`(`CHANGED_ON_DISK_CANCEL`, 처음 포커스와 `escape`): 아무것도 하지 않는다. 문서는 `저장 안 됨`으로 남는다.
+5. 걸린 닫기는 3에서 이미 끝났으므로 어느 답도 창을 닫지 않는다. `다시 읽기` 뒤에도 문서는 이력과 함께 열려 있어 물음의 글이 한 약속(닫기 전까지 되돌리기로 되찾음)이 선다. 다른 층이 떠 있어 물음이 `OverlayOpen`이면 알림 `save_error_text`가 남고 다음 저장에서 다시 묻는다 [출발점].
+6. 설정 파일을 문서로 열어 저장하면(`Saved`의 경로가 `settings.toml`) `Settings::reload`를 부른다(OD-38). 견줌은 문서 서비스가 정한 경로로 한다: 조립은 `설정: 설정 파일 열기`로 연 문서의 id를 기억하고 그 id의 `Saved`를 본다.
+
+## 49.6 닫기, 창 닫기, 끝내는 차례 (계획 7.4의 5, 6)
+
+1. **탭 닫기.** `TabEvent::Closed { id }` → 지도에서 빼고 뷰를 놓은 뒤 `Documents::close`. 쓰는 중이어도 그렇다(`hbs_shell.md` 46.10). 문서 하나에 탭 하나이므로 탭을 닫아도 다른 탭이 보이는 글을 버리지 않는다.
+2. **창 닫기.** `WindowEvent::CloseConfirmed`이면:
+   1. `Documents::writes_running()`이 0이 되고 설정 쓰기가 `Writing`이 아니게 될 때까지 그 결과 사건으로 기다린다. `저장 안 함` 뒤에도 그렇다: 앞서 시작한 저장을 끊지 않는다.
+   2. 그사이 탭이 저장 안 됨이 되었으면 멈춘다: 창이 남는다.
+   3. `UiStateStore::save(UiState { 배치 글, layout_rejected, 최근 폴더, 세션 })`와 그 답을 기다린다.
+   4. `Saved`나 `SaveRefused`(시작에서 이미 보였다): 문서를 닫고, 설정 창과 주 창을 닫고, `AssemblyEvent::Quit`을 낸 뒤 `App::quit`. `SaveFailed`: 창이 남고 알림 `ui_state_save_failed_text`. 그다음 확정된 닫기는 다시 쓰지 않고 끝낸다(알림이 상태를 저장하지 못했다고 이미 말했다).
+3. 기다림은 쓰기 자신의 사건으로 끝난다. 타이머도 sleep도 없다.
+4. 설정 창은 주 창과 함께 닫힌다. 설정 창만 닫는 것(`SettingsViewEvent::CloseRequested`, 창의 닫기 단추)은 창 하나를 닫을 뿐이고 앱을 끝내지 않는다.
+
+## 49.7 상태 표시줄 항목 (계획 7.4의 7, OD-24)
+
+항목 셋은 `hbstudio`의 `Render` 엔티티이고 키트의 `StatusLabel`과 `TruncatedLabel`만으로 그린다(계획 G-9). 셸의 버튼 다음에 `STATUS_ITEMS`의 차례로 등록한다(`ux.md` 1 [출발점]). 줄의 글은 한 줄이고(CR과 LF가 빈칸 하나가 된다) 전체 글은 툴팁에 있다. 줄은 바뀔 때(모델의 사건, 활성 탭의 바뀜, 알림) 준비하고 render 안에서 짓지 않는다(PF-1). `Assembly::status`가 세 항목이 지금 쥔 것이다.
+
+1. **`STATUS_DOCUMENT`**(`document_status`). 활성 문서 탭의 스냅샷으로: `dirty`이면 `저장 안 됨`, `saving`이 `Some`이면 `저장 중`, 둘이면 둘 다 그 차례로, `save_error`가 `Some`이면 그 뒤에 `저장하지 못함: {원인}`(남은 임시 파일이 있으면 그것도, `save_error_text`). 활성 문서 탭이 없거나 어느 것도 아니면 비었다. 이 항목이 탭 띠의 이름 붙은 예외의 받침이다(`ux.md` 3, ADR 0025 B7).
+2. **`STATUS_SETTINGS`**(`settings_status`). 문제가 있는 동안 보인다. 문제의 차례: 쓸 수 없는 파일(폴더를 모름 → `쓸 수 없음(설정 폴더를 알 수 없음: 시스템 오류 {code})`, 깨짐·읽지 못함·너무 큼 → `설정 파일 오류`), `Invalid`인 값마다(`SETTINGS_ITEMS`의 차례) `잘못된 설정: {이름}`, `changed_on_disk`이면 `디스크의 설정 파일이 바뀜`, `Stored::No`인 값마다(같은 차례) `설정이 저장되지 않음: {이름}`. 줄은 첫 문제와 ` 외 {n}건`이고 툴팁은 모든 문제를 ` · `로 잇는다. `이름`은 설정 창의 항목 이름(`hbs_view_settings::SETTINGS_ITEMS`)이다. 아직 읽지 않은 파일(`NotRead`), `Missing`, 쓰는 중(`Writing`)은 문제가 아니다. 스냅샷 말고는 아무것도 이 항목을 지우지 않는다(`ux.md` 11). 활성으로 하면 설정 창을 연다.
+3. **`STATUS_MESSAGE`**(`NoticeLog::line`). 49.8.
+4. **아이콘과 색조** [출발점](키트의 아이콘 스물에서, OD-24).
+
+   | 종류 | 아이콘 | 색조 |
+   |---|---|---|
+   | `Unsaved` | `File` | `Info` |
+   | `Saving` | `Refresh` | `Info` |
+   | `SaveFailed`, `SettingsUnavailable`, `SettingsFileError`, `SettingsNotStored`, `NoticeError` | `Error` | `Error` |
+   | `SettingsInvalid`, `SettingsChangedOnDisk`, `NoticeWarning` | `Warning` | `Warning` |
+
+## 49.8 알림 기록 (계획 7.4의 7, G-9, OD-44)
+
+알림은 상태가 아니지만 보여야 하는 것이다: 셸의 알림(`ShellNotice`), 원문 뷰의 알림, 탐색의 사건, 열기·다시 읽기·새 문서의 실패, UI 상태의 결과, 메뉴가 돌리지 못한 명령, 시작의 문제(`ux.md` 1, 2.3의 "notice"). 모두 `NoticeLog` 하나에 든다. 수준은 내는 쪽의 뜻으로 조립이 정한다: 실패는 `Error`, 사용자가 고칠 수 있는 거절(칸이 받지 않은 입력, 지금 쓸 수 없는 명령)은 `Warning`.
+
+1. 기록은 오래된 것부터 `NOTICES_MAX`개까지 알림과 그것을 보았는지를 쥔다.
+2. 항목은 아직 보지 않은 가장 새 알림을 보인다(`shown`). 보지 않은 것이 더 있으면 ` 외 {n}건`, 기록이 버린 것이 있으면 ` · 버린 알림 {d}건`이 붙는다. 툴팁은 그 알림의 전체 글이다.
+3. 항목을 활성으로 하면 보인 알림이 본 것이 되고(`mark_shown_seen`) 남은 것 가운데 가장 새 것이 보인다. 보지 않은 것이 없으면 항목은 비었다.
+4. 기록이 차면 새 알림이 가장 오래된 알림을 (보았든 아니든) 밀어내고 버린 수가 오른다.
+5. 그래서 세션 복원에서 실패한 파일 셋은 알림 셋이고, 알림은 기록에만 남지 않는다(ER-4).
+
+## 49.9 모양 (계획 7.4의 8)
+
+`SettingsEvent::Changed`마다 모든 창의 `UiAppearance`에 `set_mode`와 `set_fonts`. `Unset`, `Unknown`, `Invalid`인 값은 `quality-rules.md` 2장의 기본값(`THEME_MODE_DEFAULT`, `UI_FONT_DEFAULT`, `CONTENT_FONT_DEFAULT`)으로 그린다. 그 사실은 설정 창과 설정 항목이 보인다. 두 크레이트가 한 사실을 갖는 곳은 시험이 견준다: 작업공간의 `FONT_PX_MIN`, `FONT_PX_MAX`, 기본값 둘은 키트 `FontSize`의 범위와 기본값과 같다(`surface/facts.rs`). `COMPLETION_ITEMS_MAX == MENU_ITEMS_MAX`는 앞의 이름이 들어오는 행 b(S2-CGb3) 뒤에 같은 시험에 더한다.
+
+## 49.10 세션 복원 (계획 7.4의 9, OD-19)
+
+창이 열린 뒤 UI 상태에 세션이 있으면: `open_folder(folder)`, 그다음 열린 문서를 차례대로(`SESSION_TABS_MAX`개까지) 열고 저장된 활성 문서를 활성으로 한다. 실패한 폴더나 파일은 각각 경로와 원인을 든 알림 하나이고 빠진다(`folder_refused_text`, `folder_failed_text`, `open_failed_text`). 저장 안 된 글은 되살리지 않는다(그런 글은 저장되지 않았다). 세션이 없으면 폴더가 없고 탐색은 `열린 폴더 없음`, 가운데는 `패널 없음`이다(환영 쪽은 4단계).
+
+- 최근 폴더는 `open_folder`가 성공할 때마다 맨 앞에 들고, 한 폴더는 한 번, `RECENT_FOLDERS_MAX`개까지다(`hbs_workspace.md` 27.9의 의무).
+- 셸이 거절한 배치 글(`LayoutTextError`나 `RejectedState`)은 바꾸지 않고 `layout_rejected`에 넣어 저장마다 다시 쓴다(`hbs_workspace.md` 27.8의 8, `hbs_shell.md` 48.11의 5).
+
+## 49.11 명령, 메뉴, 경로 창 (계획 7.4의 10, 11, 12, OD-20, OD-26)
+
+**명령**(`COMMANDS`, 이 차례로 등록). 있는 기능의 명령만 둔다. 지금 돌 수 없는 명령은 빼지 않고 `쓸 수 없음(이유)`로 꺼 둔다(`ux.md` 2.1.2).
+
+| id | 제목 | 하는 일 | 쓸 수 없을 때 |
+|---|---|---|---|
+| `COMMAND_OPEN_FOLDER` (`hbstudio.project.open_folder`) | `프로젝트: 폴더 열기` | 시스템의 경로 창(`prompt_for_paths`, 폴더 하나) 뒤 `open_folder` | 없다 |
+| `COMMAND_RESCAN` (`hbstudio.project.rescan`) | `프로젝트: 새로 고침` | `Project::rescan` | 연 폴더가 없음: `열린 폴더 없음` |
+| `FILE_FINDER` (`shell.finder.file`, 셸의 id) | `파일: 파일 찾기` | 49.12의 목록으로 `open_finder` | 연 폴더가 없음: `열린 폴더 없음`(`ux.md` 2.1.2) |
+| `COMMAND_NEW_DOCUMENT` (`hbstudio.file.new_document`) | `파일: 새 문서` | 시스템의 새 경로 창(`prompt_for_new_path`) 뒤 `Documents::create`. `Created`에 탭을 연다 | 없다 |
+| `SETTINGS_OPEN` (`shell.settings.open`, 셸의 id) | `설정: 설정 열기` | 설정 창을 연다. 열려 있으면 그 창을 활성으로 한다 | 없다 |
+| `COMMAND_OPEN_SETTINGS_FILE` (`hbstudio.settings.open_file`) | `설정: 설정 파일 열기` | 로밍 폴더의 `settings.toml`을 주 창에 문서로 연다(49.5의 6) | 폴더를 모름: `설정 폴더를 알 수 없음`. 아직 읽지 않음: `찾는 중`. 파일이 없음: `설정 파일 없음` [출발점] |
+| `COMMAND_EDITOR_FIND` (`hbstudio.editor.find`) | `편집기: 찾기` | 활성 탭 뷰의 `perform(EditorAction::OpenFind)` | 활성 문서 탭이 없음: `열린 문서 탭 없음`(셸의 `UNAVAILABLE_NO_DOCUMENT_TAB`) |
+| `COMMAND_EDITOR_REPLACE` (`hbstudio.editor.replace`) | `편집기: 바꾸기` | 활성 탭 뷰의 `perform(EditorAction::OpenReplace)` | 같다 |
+| `COMMAND_CLOSE_WINDOW` (`hbstudio.window.close`) | `창: 닫기` | `Shell::request_close_window`(49.6) | 없다 |
+
+- 편집기 명령의 `run`은 `CommandContext::active_tab`으로 탭의 지도에서 뷰를 찾는다(GD-26). 뷰의 `Err`는 알림이다.
+- 2부의 명령 넷(`COMMANDS_PART2`)은 행 c2가 따로 둔다.
+- `파일: 새 문서`의 `CreateFailed`와 곧바로 돌려준 `Err`는 알림이다(`create_failed_text`, `create_refused_text`). 새 문서는 경로를 먼저 고른다. 이름 없는 문서와 다른 이름으로 저장이 없다(OD-12).
+
+**메뉴**(`MENU`, 이 차례로 등록. `ux.md` 1 [출발점]: 동작하는 항목 다섯의 평평한 목록). 항목은 그 명령을 팔레트처럼 `Shell::run_command`로 돌린다. 그래서 명령이 쓸 수 있을 때만 무엇을 한다. 돌지 못하면(`Err`) 알림 `menu_refused_text`다.
+
+| 이름 | 돌리는 명령 |
+|---|---|
+| `폴더 열기` | `COMMAND_OPEN_FOLDER` |
+| `새 문서` | `COMMAND_NEW_DOCUMENT` |
+| `저장` | 셸의 `COMMAND_TAB_SAVE`(`shell.tab.save`) |
+| `설정` | `SETTINGS_OPEN` |
+| `종료` | `COMMAND_CLOSE_WINDOW`. 주 창이 닫히면 앱이 끝난다(49.6) |
+
+**경로 창**(OD-20). 폴더와 새 문서의 경로는 gpui의 시스템 경로 창으로 고른다. 시험은 그 창을 거치지 않고 그 뒤의 함수(`open_folder`, `Documents::create`)를 부른다. 경로 창은 소유자 화면 확인표에 오른다. 고르지 않고 닫으면 아무 일도 없다. 경로 창의 실패는 알림이다.
+
+## 49.12 파일 찾기의 목록 (계획 7.4의 14)
+
+조립은 `ProjectSnapshot`의 세대마다 `Arc<[FinderItem]>` 하나를 배경 실행기에서 `ProjectSnapshot::files()`로 짓는다: id는 그 항목의 상대 경로(`ProjectEntry::path`, 세대 안에서 겹치지 않는다), `label`은 `name`, `detail`은 `folder`(빈 글이면 `None`). 어느 파일이 드는지는 정하지 않는다(`hbs_workspace.md` 27.4의 11). `Ctrl+P`(`FILE_FINDER`)가 그 목록을 준다. 훑는 동안(`Scanning`)은 `pending: true`이고 스냅샷이 오면 `set_finder_items`를 부른다(`FinderNotShown`이면 목록을 버린다). `Truncated`는 `incomplete`로 준다(글은 탐색의 `EXPLORER_TRUNCATED`). 고른 항목(`FinderEvent::Confirmed`)은 뿌리에 그 상대 경로를 이은 경로로 `Navigator::go_to(Start)`이고, 열린 파일이면 그 탭이 활성이 된다(49.4의 2).
+
+## 49.13 둘째 창과 안전 키 (계획 7.4의 15, OD-17)
+
+설정 화면은 둘째 창이다(OD-17 (a). 확인할 것 3이 그렇다고 답했다, 49.18). 조립이 연다: 그 창의 `UiAppearance`로 `SettingsView`를 짓고 뷰의 handle에 포커스를 준다. `SettingsViewEvent::CloseRequested`에 그 창을 닫고, `OpenFileRequested`에 `설정: 설정 파일 열기`와 같은 일을 한다(`hbs_view_settings.md` 49.10).
+
+설정 창의 글 칸은 주 창의 뿌리 바인딩이 닿지 않는 곳이다. 2단계에는 `ux.md` 2.2의 키가 없다. **4단계의 계약은 "안전 상태로" 키가 모든 창과 시스템 대화상자에서 동작하게 하거나 설정의 자리를 바꿔야 한다.** 시스템 경로 창(49.11)도 같은 기록이다(`ux.md` 2.1.1 "새 문서와 경로 창").
+
+## 49.14 문구
+
+고정 문구(계획 G-3: 상수와 fixture의 사본, 근거 시험). "온 곳"이 `ux.md`나 계획인 것은 그 글자 그대로다.
+
+| 상수 | 글 | 쓰는 곳 | 온 곳 |
+|---|---|---|---|
+| `STATUS_UNSAVED` | `저장 안 됨` | 문서 항목 | `ux.md` 3(문서 축) |
+| `STATUS_SAVING` | `저장 중` | 문서 항목 | `ux.md` 3(문서 축) |
+| `STATUS_SAVE_FAILED` | `저장하지 못함` | 문서 항목의 `저장하지 못함: {원인}` | `ux.md` 1 |
+| `STATUS_SETTINGS_FILE_ERROR` | `설정 파일 오류` | 설정 항목 | `ux.md` 11, 계획 7.4의 7 |
+| `STATUS_SETTINGS_INVALID` | `잘못된 설정` | 설정 항목의 `잘못된 설정: {이름}` | 계획 7.4의 7 |
+| `STATUS_SETTINGS_CHANGED_ON_DISK` | `디스크의 설정 파일이 바뀜` | 설정 항목 | [출발점]: 설정 창의 같은 거절의 글(`hbs_view_settings.md` 49.4의 `refusal_text`) |
+| `STATUS_SETTINGS_NOT_STORED` | `설정이 저장되지 않음` | 설정 항목의 `설정이 저장되지 않음: {이름}` | 계획 7.4의 7. `: {이름}`은 [출발점] |
+| `UNAVAILABLE_NO_FOLDER` | `열린 폴더 없음` | `쓸 수 없음(열린 폴더 없음)` | `ux.md` 2.1.2 |
+| `UNAVAILABLE_NO_SETTINGS_FOLDER` | `설정 폴더를 알 수 없음` | `설정: 설정 파일 열기`의 이유 | `ux.md` 11 |
+| `UNAVAILABLE_NO_SETTINGS_FILE` | `설정 파일 없음` | `설정: 설정 파일 열기`의 이유 | [출발점] |
+| `UNAVAILABLE_PENDING` | `찾는 중` | `설정: 설정 파일 열기`의 이유 | `ux.md` 3 |
+| `UNKNOWN_VALUE` | `이 버전이 모르는 값` | 이 판이 모르는 갈래의 원인 | `ux.md` 3, FB-2 |
+| `CHANGED_ON_DISK_TITLE` | `디스크의 파일이 바뀌었습니다` | 물음의 제목 | `ux.md` 4.7, 계획 7.4 |
+| `CHANGED_ON_DISK_DETAIL` | `다시 읽으면 지금 편집은 이 문서를 닫기 전까지 되돌리기로 되찾을 수 있습니다. 덮어쓰면 디스크의 변경이 사라집니다.` | 물음의 덧붙임 | `ux.md` 4.7, 계획 7.4 |
+| `CHANGED_ON_DISK_CHOICES` | `다시 읽기` / `덮어쓰기` / `취소` | 물음의 답. 처음 포커스와 `escape`는 `취소` | `ux.md` 4.7, 계획 7.4 |
+| `NOTICES_MAX` | `100` | 알림 기록의 상한 | 계획 7.4 [출발점] |
+
+- 물음의 글은 `changed_on_disk_message(제목)`: `'{title}'이(가) 다른 프로그램에서 바뀌었습니다.`(`ux.md` 4.7).
+- 명령의 제목과 메뉴의 이름은 49.11의 표다. 근거는 `ux.md` 1, 2.1.1~2.1.3, `hbs_shell.md` 48.10, 48.18, `hbs_view_source.md` 3.6이다.
+- 이 글은 메시지이고 `저장 안 됨`, `저장 중`, `쓸 수 없음`만 상태 라벨이다(`ux.md` 3).
+
+**문구 함수**(모두 [출발점]의 글이다. 따옴표 안의 낱말만 `ux.md`의 것이다. `{원인}`은 아래의 원인 글이다).
+
+| 함수 | 글 |
+|---|---|
+| `io_text(f)` | 시스템의 글에서 앞뒤 공백을 지운 것. 비었으면 `시스템 오류 {code}`, 코드도 없으면 `ErrorKind`의 철자. 뜻을 읽지 않는다(ER-2) |
+| `unknown_text(v)` | `이 버전이 모르는 값 {v의 Debug}`(FB-2) |
+| `open_error_text` | `NotAbsolute` → `절대 경로가 아님`, `Io(f)` → `io_text(f)`, `InvalidUtf8 { valid_up_to }` → `UTF-8이 아님: {valid_up_to + 1}바이트째`, `TooLarge { bytes, limit }` → `한도를 넘음: {bytes}바이트, 한도 {limit}바이트`(ER-6), 모르는 갈래 → `unknown_text` |
+| `open_failed_text(p, e)` | `열지 못함: {p}: {open_error_text(e)}` |
+| `reload_failed_text(p, e)` | `다시 읽지 못함: {p}: {open_error_text(e)}` |
+| `create_failed_text(p, f)` | `만들지 못함: {p}: {원인}`. `Exists` → `그 자리에 파일이나 폴더가 있음`, `ParentMissing` → `부모 폴더가 없음`, `AlreadyOpen` → `이미 열린 문서`, `Io(f)` → `io_text(f)` |
+| `create_refused_text(p, e)` | `만들지 못함: {p}: 절대 경로가 아님` |
+| `save_cause_text` | `UnknownDocument` → `열려 있지 않은 문서`, `InProgress` → `저장이 이미 도는 중`, `ChangedOnDisk` → `디스크의 파일이 바뀜`, `Io { step, failure, leftover }` → 걸음(`Compare` → `파일을 견주지 못함`, `WriteTemporary` → `임시 파일을 쓰지 못함`, `Replace` → `파일을 바꾸지 못함`)`: {io_text}`, 남은 임시 파일이 있으면 ` · 남은 임시 파일 {경로}: {io_text}`(`ux.md` 1, 4.7) |
+| `save_error_text` | `저장하지 못함: {save_cause_text}` |
+| `folder_refused_text(p, e)` | `폴더를 열지 못함: {p}: {원인}`. `NotAbsolute` → `절대 경로가 아님`, `NoFolder` → `연 폴더 없음` |
+| `folder_failed_text(p, f)` | `폴더를 열지 못함: {p}: {io_text(f)}`(뿌리를 나열하지 못함) |
+| `app_folders_text` | `앱 폴더를 알 수 없음: 시스템 오류 {code}` |
+| `ui_state_fault_text` | `TooLarge` → `너무 큼: {size}바이트, 한도 {limit}바이트`, `Version` → `모르는 판 {found}`, `Malformed` → `{line}줄 {column}칸에서 읽지 못함` |
+| `ui_state_load_text` | `Missing`, `Loaded` → 없음. `NoFolder(e)` → `화면 상태를 읽지 못함: {app_folders_text(e)}`, `Unreadable(f)` → `화면 상태를 읽지 못함: {io_text(f)}`, `Rejected { kept_as: Some(p) }` → `화면 상태 파일을 쓰지 않음: {까닭}: {p}(으)로 옮김`, `kept_as: None` → `화면 상태 파일을 쓰지 않음: {까닭}: 옮기지 못해 이번에는 화면 상태를 저장하지 않음` |
+| `ui_state_save_failed_text` | `화면 상태를 저장하지 못함: {원인}`(계획 7.4의 6). `Io(f)` → `io_text(f)`, `PathNotUnicode(p)` → `유니코드가 아닌 경로 {p}` |
+| `layout_rejected_text(c)` | `창 배치를 되살리지 못함: {c}`. `c`는 셸의 글(`LayoutTextError`나 `StateError`의 `Display`) |
+| `menu_refused_text(l, e)` | `Unavailable { reason }` → `{l}: 쓸 수 없음({reason})`, 그 밖 → `{l}: {e의 Display}` |
+| `more_text(n)` | 0이면 빈 글, 아니면 ` 외 {n}건`(`ux.md` 1: "더 있으면 그 수") |
+| `StartError`의 `Display` | `Keymap(t)` → `키를 등록하지 못함: {t}`, `Registration(e)` → `등록하지 못함: {e}`(셸의 글), `Window(t)` → `창을 열지 못함: {t}`(gpui의 글). 보일 창이 없을 때의 글이라 실행 파일만 쓴다 |
+
+## 49.15 보장, 호출자의 의무, 가정하면 안 되는 것
+
+**보장.**
+
+- 창은 UI 상태 읽기 하나만 기다리고 열린다. 시작의 문제는 창 안의 알림이고, 조용한 실패는 창이 열리지 않는 것 하나다(49.3).
+- 문서 하나에 탭 하나다. 경로로 탭을 정하지 않는다.
+- 실패한 저장은 언제나 먼저 셸에 알린다. 그래서 디스크에서 바뀐 파일의 물음은 창을 닫지 않는다(49.5).
+- 저장 안 된 글은 재시작을 넘어 남지 않고, 묻지 않고 버려지지 않는다(셸의 `저장 안 함`이나 탭의 `discard_tab`만 버린다).
+- 앱은 쓰는 중인 저장과 설정 쓰기, 그리고 UI 상태 쓰기의 답 뒤에만 끝난다. 기다림은 사건으로 끝난다(49.6).
+- 알림은 기록에만 남지 않는다. 상태 항목의 낱말은 `ux.md` 3의 것이고 아이콘이 붙는다(49.7, 49.8).
+- 없는 것은 없다고 보인다: 읽기 전의 설정은 문제가 아니고 값도 아니다, 훑는 동안의 찾기는 `찾는 중`이다(셸), 이 판이 모르는 갈래는 `이 버전이 모르는 값`과 그 철자다.
+- 명령줄과 환경 변수를 읽지 않고, 프로세스를 띄우지 않고, PATH를 찾지 않는다. 그것은 `layers.json`의 금지와 실행 파일의 몇 줄이 지킨다. 시험하지 않는다.
+
+**호출자의 의무.**
+
+- 실행 파일: `AppInputs::new`에 실행 중인 사용자의 앱 폴더를 준다(지어낸 폴더나 지어낸 오류를 주지 않는다). `start`의 `Err`와 `WindowFailed`에 0이 아닌 코드로 끝난다. `Assembly`의 엔티티를 앱이 끝날 때까지 쥔다.
+- 시험: 앱 폴더에 스크래치 폴더를 준다(`hbs_workspace.md` 27.9: `AppFolders`의 경로를 기록이나 fixture에 넣지 않는다). 한 앱에서 `start`를 두 번 부르지 않는다: 키 바인딩이 두 번 든다. 다시 시작은 둘째 앱이다(49.16의 시험 틀).
+- 앞으로 조립을 넓히는 계약: 뷰는 탭의 지도로만 닿는다, 규칙은 모델·셸·뷰에 둔다, 새 상태 낱말은 `ux.md` 3에 먼저 든다.
+
+**가정하면 안 되는 것**(조립을 넓히는 뒤 단계를 위해).
+
+- 뷰에 탭의 지도 밖으로 닿을 수 있다(`source_view`는 탭으로만 찾는다).
+- 조립이 규칙을 갖는다(알림 기록 말고).
+- `hbstudio.exe`가 명령줄이나 환경 변수를 읽는다(ST-4): 둘 다 없다.
+- 경로가 탭을 정한다. `TabId`의 철자에 뜻이 있다. `TabId`나 `DocumentId`가 저장된다.
+- `start`가 돌아왔을 때 창이 열려 있다(`main_window`는 UI 상태가 답한 뒤에 `Some`이다).
+- `AssemblyEvent::Quit` 전에 앱이 끝났다, 또는 `Quit` 뒤에 아무 사건도 없다(앱이 끝나는 중의 사건은 남은 entity에 올 수 있다).
+- 상태 항목의 글로 상태를 알 수 있다(`StatusKind`를 본다). 시험 플랫폼의 그림이 Windows의 실제 창과 같다.
+- 단계 표지(49.17)가 무엇을 답한다.
+
+## 49.16 fixture, 시험 대상, 사례 목록
+
+**fixture**(`src/fixtures/part1.rs`, 행 c1이 썼고 물결 꾸러미는 고치지 않는다. 행 c2는 자기 파일에 `expected_commands_part2()`를 둔다).
+
+| 값 | 담은 것 | 읽는 쪽 |
+|---|---|---|
+| `expected_commands()` | `COMMANDS`의 아홉 줄(id, 제목), 그 차례 | S2-G7, S2-G10 |
+| `expected_menu()` | `MENU`의 다섯 줄(이름, 명령 id) | S2-G7 |
+| `expected_status_items()` | 상태 항목 셋의 id, 등록 차례 | S2-G7 |
+| `expected_changed_on_disk()` | 물음의 제목, 덧붙임, 답 셋, 답의 번호(다시 읽기, 덮어쓰기, 처음, 취소), 지어낸 제목 둘과 그 글(`ChangedOnDisk`) | S2-G7 |
+| `expected_status_words()` | 49.14의 낱말, 이유, `NOTICES_MAX`(`StatusWords`) | S2-G7 |
+| `expected_explorer_after_open()` | 계약 27의 `PROJECT_FILES`와 `PROJECT_EMPTY_FOLDERS`를 스크래치에 쓰고 `open_folder`와 훑기가 끝난 뒤, 펼친 것도 거르기도 없을 때 탐색의 행: `drafts`(항목 0), `tests`(1), `README.md`(5). 손으로 썼고 N 차선의 파일과 테스트 색인에 기대지 않는다 | S2-G7 |
+
+**시험 대상**(`tests/hbstudio.rs`의 모듈).
+
+| 모듈 | 내용 | 쓴 쪽 |
+|---|---|---|
+| `support` | 창 없는 시험 틀: `ScratchApp`(스크래치 앱 폴더 둘과 프로젝트 폴더, `write_project`, `project_path`, 설정과 UI 상태 파일의 자리, 읽기와 쓰기, 이름 목록, `finish`), `AppHarness`(시험 앱에서 `Assembly::start`, `settle`, 읽기와 갱신, 상태, 두 창의 운전자, 기록기), `WindowDriver`(창 하나의 그리기, 키 하나, 입력기로 가는 키들, 포커스, `simulate_close`), `record`와 `Recorder`, 문서의 절과 표를 읽는 `section`, `spec_table`, `code_spans`. 다시 시작은 둘째 앱이다: 시험은 `cx_a`와 `cx_b`를 받고 같은 `ScratchApp` 위에 둘째 `AppHarness`를 연다. 그 시험은 `support/tests.rs`(`start`는 단계 표지라 보지 않는다) | 행 c1. 물결 꾸러미는 고치지 않는다 |
+| `fixture` | 사본 시험(명령, 메뉴, 상태 항목, 물음, 낱말), 근거 시험(명령의 제목마다 그 문서의 코드 조각, `ux.md` 1의 메뉴 목록과 항목의 차례, `ux.md` 4.7의 물음 표, `ux.md` 1·2.1.2·3·11의 낱말, 49.14의 표), 탐색의 행이 계약 27의 `snapshot_small()`의 깊이 0 항목과 같음 | 행 c1 |
+| `surface` | 동작하는 것(49.17): `AppInputs`, `StartError`의 글과 `AssemblyEvent`, 알림 기록의 걸음 표와 찬 기록, 문서·설정 항목의 줄과 종류의 아이콘·색조, 문구 함수마다의 표, 두 크레이트의 한 사실(49.9), 확인할 것 3의 탐침(49.18) | 행 c1 |
+| `start`, `finder` | 행 c1: 빈 모듈. S2-G7: 아래 사례 목록과 단계 표지를 보는 시험 | S2-G7 |
+| `scenario` | 행 c1: 빈 모듈. S2-G10: 2부의 이은 시나리오(계획 1.2 물결 3) | S2-G10 |
+
+**사례 목록**(S2-G7이 `tests/start/`와 `tests/finder/`에 시험으로 쓴다, 계획 G-15, 1.2 물결 2). 프로젝트는 `ScratchApp::write_project`로 쓰고 앱 폴더는 스크래치다. 기다림은 `settle`(`run_until_parked`)이고 sleep이 없다.
+
+- **시작.** 훑는 동안(`Scanning`) 셸의 틀이 그려지고 탐색은 `찾는 중`이지 `열린 폴더 없음`이 아니다(PF-5). UI 상태를 읽기 전에는 창이 없고(`main_window`가 `None`), 읽은 뒤에 있다. 앱 폴더를 모르는 `AppInputs`(`Err`)도 창을 열고 알림 하나와 설정 항목 `쓸 수 없음(…)`을 보인다. 거절된 UI 상태 파일과 셸이 거절한 배치 글은 기본 배치와 알림 하나이고, 거절된 배치 글은 다음 끝내기 뒤에도 파일에 있다(`layout_rejected`).
+- **폴더와 문서.** `open_folder` 뒤 탐색의 행이 `expected_explorer_after_open()`이다. 파일 행의 `enter`가 탭을 연다(`Shell::tabs()`). 원문 뷰의 기록이 첫 줄을 보인다. 같은 파일을 다른 철자로 청하면 그 탭이 활성이 되고 둘째 탭이 열리지 않는다. 열지 못한 파일은 알림이고 탭이 없다.
+- **저장.** 입력이 탭의 저장 안 됨을 켜고 문서 항목이 `저장 안 됨`이다. `ctrl-s`가 `저장 중`, 그다음 둘 다 아님. 파일 바이트가 기대와 같다. 실패한 저장은 `저장 안 됨`을 남기고 원인을 보인다. 곧바로 돌려준 `Err`(`InProgress`)는 알림이다.
+- **디스크에서 바뀐 파일.** 물음과 그 글(fixture), 답마다의 결과: `다시 읽기`(글이 디스크의 것, 되돌리기로 앞 글), `덮어쓰기`(파일이 문서의 바이트), 그 사이에 또 바뀌면 다시 물음, `취소`(그대로 `저장 안 됨`).
+- **창 닫기.** 저장 안 된 탭이 있으면 한 번 묻고 답마다의 결과. 특히: 저장이 거절되는 탭 하나(`ChangedOnDisk`, 또는 `Err(InProgress)`)와 함께 `모두 저장`이면 물음이 뜨기 전에 걸린 닫기가 끝나고, `다시 읽기`도 `취소`도 창을 닫지 않고 편집을 잃지 않는다. 앱은 UI 상태 쓰기가 답한 뒤에만 끝난다: 쓰기의 결과 사건 전에 `AssemblyEvent::Quit`이 없다(`run_until_parked`만으로는 보이지 않는 차례다). UI 상태를 쓰지 못하면 창이 남고 알림, 다음 닫기는 다시 쓰지 않고 끝난다. 쓰는 중인 저장은 `저장 안 함` 뒤에도 끝까지 기다린다.
+- **다시 시작.** 같은 앱 폴더로 둘째 앱을 열면 폴더, 탭, 배치가 되살아나고 저장 안 된 글은 없다. 사라진 파일과 폴더는 알림 하나씩이다.
+- **상태 항목.** 문서 항목의 조합(저장 안 됨, 저장 중, 둘 다, 저장하지 못함), 설정 항목의 문제마다와 그 차례·수, 메시지 항목의 활성(본 것이 되고 다음이 보임). 알림 기록의 규칙 자체는 `surface/notices.rs`가 본다.
+- **명령과 메뉴.** `COMMANDS`의 줄마다 그 제목으로 등록되었다(그것만 등록되었다고 보지 않는다, 계획 G-16). 연 폴더가 없으면 `파일: 파일 찾기`와 `프로젝트: 새로 고침`이 `쓸 수 없음(열린 폴더 없음)`, 활성 문서 탭이 없으면 편집기 명령이 `쓸 수 없음(열린 문서 탭 없음)`. 메뉴 항목이 그 명령을 돌리고, 돌지 못하면 알림.
+- **파일 찾기**(`finder`). `ctrl-p`가 찾기를 연다. 입력기로 친 글이 셸의 규칙으로 거르고 순위를 매긴다. `enter`가 파일을 탭에 열고 그 뷰에 포커스를 준다. 이미 연 파일의 둘째 `ctrl-p`는 그 탭을 활성으로 한다. `escape`가 포커스를 돌린다. 훑는 동안 `찾는 중`. `FINDER_RESULTS_MAX`보다 많으면 `더 있음`의 줄. 폴더가 없으면 그 명령이 꺼져 있고 이유가 보인다.
+- **설정 창.** `ctrl-,`(셸)가 둘째 창을 연다. 그 창의 `escape`가 그 창만 닫는다. 주 창을 닫으면 설정 창도 닫힌다. `설정 파일 열기`가 주 창에 `settings.toml`을 열고, 그 문서의 저장 뒤 설정을 다시 읽는다.
+- **모양.** 설정의 바뀜이 두 창의 모양에 들고, `Unset`, `Unknown`, `Invalid`는 기본값으로 그린다.
+
+## 49.17 이 단계의 자리와 S2-G7, S2-G10의 몫
+
+행 c1의 자리는 계획 G-1의 단계 표지 `StartError::NotInThisStage`(글 `이 단계에 없음`)다. S2-G7이 본문을 쓰고 그 갈래를 지운다. 단계 표지를 보는 시험은 S2-G7의 `tests/start/`에만 있다(결정 9절).
+
+| 표면 | 행 c1의 본문 | S2-G7 |
+|---|---|---|
+| `AppInputs` | 동작한다 | - |
+| 명령, 메뉴, 이유, 상태 항목의 id와 낱말, 물음의 문구, 문구 함수 | 동작한다 | 등록과 쓰임 |
+| `StatusKind`, `StatusLine`, `StatusFrame`, `document_status`, `settings_status`, `more_text` | 동작한다 | 항목 셋의 `Render` 엔티티 |
+| `NoticeLevel`, `Notice`, `NoticeLog` | 동작한다 | 알림을 넣고 항목이 그린다 |
+| `StartError`, `AssemblyEvent`, `Models`와 접근자 | 값과 접근자가 동작한다 | - |
+| `Assembly::start` | 표지: `Err(StartError::NotInThisStage)`. 아무것도 설치하지도, 짓지도, 읽지도 않는다 | 49.3~49.13. 비공개 표지를 지운다 |
+| `Assembly`의 접근자 | 쥔 것을 준다(`Assembly`가 아직 없다) | 채운다 |
+| `open_folder` | 프로젝트에 묻는다 | 최근 폴더와 세션 |
+| `open_document` | 표지: 아무것도 하지 않는다 | 49.4 |
+| `main.rs` | 표지: 0이 아닌 코드로 곧바로 끝난다(앱 폴더가 행 a2에서 온다) | 49.3의 5 |
+
+- S2-G7이 고치는 것은 `src/*.rs`와 `tests/start/**`, `tests/finder/**`뿐이다(계획 10.2). 이 문서, `src/fixtures/**`, `tests/hbstudio.rs`, `tests/support/**`, `tests/surface/**`, `tests/fixture/**`는 고치지 않는다.
+- S2-G7은 세 뷰의 본문(S2-G2, S2-G5, S2-G6)과 셸의 본문(S2-G4)과 작업공간 1b(S2-G3b) 뒤에 시작한다(계획 3.2). S2-G10은 행 c2(S2-CGc2)와 S2-G9 뒤다. S2-G7 → S2-G10의 쌍에서 S2-G7의 시험은 `COMMANDS`와 패널 `탐색`이 등록된 전부라고 보지 않고, `Test` 대상에 대해 "문서가 열린다" 밖을 보지 않는다(계획 G-16, 10.2).
+
+## 49.18 확인할 것 1과 3 (계획 9절의 탐침)
+
+**확인할 것 1: `gpui_platform`이 `layer: exe, gpui: all` 크레이트의 일반 의존으로 gate의 `layers` 단계를 지나는가. 답: 그렇다.** 근거는 이 꾸러미의 핵심 gate다: 행 1이 `crates/hbstudio/Cargo.toml`의 `[dependencies]`에 `gpui_platform.workspace = true`를 넣었고(뿌리의 `gpui_platform`은 `gpui`와 같은 고정 커밋의 git 의존), 그 커밋과 이 행의 커밋에서 `layers` 단계가 통과했다(보고서의 gate 출력). `layers.json`은 `hbstudio`만 `gpui: all`이고 셋째 쪽(`zed.direct`)이 `gpui_platform`을 Zed의 직접 의존으로 받는다. 정책을 고치지 않았다. 행 c1의 `main.rs`는 아직 `gpui_platform`을 부르지 않는다(단계 표지, 49.17). 부르는 것은 S2-G7이고 의존은 이미 선언되어 있어 매니페스트를 고칠 일이 없다.
+
+**확인할 것 3: `TestAppContext`에서 둘째 창을 열고 다룰 수 있는가. 답: 그렇다. 그래서 OD-17은 (a)다: 설정 화면은 둘째 창이다.** 시험은 `surface/probe.rs`의 `probe_check_3_a_second_window_opens_and_is_driven_beside_the_main_window`다.
+
+- 주 창은 조립이 여는 것처럼 연다: 셸, 설정 창, 키트의 키를 그 차례로 설치하고, `PreparedLayout::prepare`의 `window_options`로 `App::open_window`, 그 안에 빈 등록의 `Shell`.
+- 둘째 창은 명령의 실행처럼 앱의 갱신에서 `App::open_window(WindowOptions)`로 연다. 제 `UiAppearance`와 키트 `TextInput`을 뿌리로 둔다(설정 창의 뿌리는 S2-G6까지 단계 표지라 쓰지 않았다). 창이 둘이고 id가 다르다.
+- 둘째 창의 `VisualTestContext`로: 창을 활성으로 하고, 그리고, 칸에 포커스를 주고, 입력기로 친 `abc`가 그 칸의 값이고 사건 셋이 온다. 둘째 창에서 친 `ctrl-shift-p`(셸의 키)는 주 창의 셸에 닿지 않는다(층 없음).
+- 주 창도 그대로 다룬다: 활성으로 하고 `ctrl-shift-p`가 팔레트를 열고, 거기서 친 글은 둘째 창의 칸에 가지 않고, `escape`가 닫는다. 한 앱이므로 한 창의 엔티티를 다른 창의 문맥에서 읽는다.
+- 앱이 둘째 창을 닫는다(`Window::remove_window`): 창이 하나가 되고 그것이 주 창이며 셸이 그대로다.
+- 실제 Windows의 두 창(활성 전환, 작업 표시줄, 시스템 닫기)은 소유자 화면 확인표에 오른다.
+
+## 49.19 계획의 글자보다 더 정한 것과 주도 세션에 묻는 것
+
+**계획의 글자와 다른 곳**(행 c1이 정했다).
+
+1. **`start`는 `Result<Entity<Assembly>, StartError>`이고 `Assembly`는 엔티티다**(계획: `Result<Assembly, StartError>`, `open_folder(&self, …, cx: &mut App)`). 조립은 바뀌는 상태(탭의 지도, 알림 기록, UI 상태가 답한 뒤에야 생기는 창)를 쥐고 사건을 낸다. gpui에서 그 둘은 엔티티의 일이다(AGENTS 11, 계획 G-10). 그래서 `open_folder`와 `open_document`는 `&mut self`와 `Context<Self>`를 받고, 접근자는 `cx` 없이 쥔 것을 준다.
+2. **`StartError`에 `Keymap`과 `Registration`을 더했고 `Window`는 사건으로 온다**(`AssemblyEvent::WindowFailed`). 창은 UI 상태가 답한 뒤에 열리므로(계획 7.4의 1) `start`가 돌아올 때 창의 실패를 알 수 없다. `start`의 동기 부분이 실패할 수 있는 것은 키트의 보호와 셸의 등록이다(둘 다 `Result`이고 `unwrap`하지 않는다).
+3. **`AssemblyEvent::Quit`을 더했다.** 시험 플랫폼의 `App::quit`은 아무것도 하지 않아서, "UI 상태 쓰기의 답 전에는 끝나지 않는다"(계획 7.4의 6, 8.2)를 시험이 볼 길이 사건뿐이다.
+4. **`MENU`는 `[(&str, &str); 5]`(이름, 명령 id)다**(계획: `[&str; M]`). 메뉴는 팔레트의 명령을 id로 돌리므로 쓸 수 있음과 동작이 팔레트와 같다. `저장`은 셸의 `COMMAND_TAB_SAVE`, `종료`는 `창: 닫기`다.
+5. **명령 id 일곱**(`hbstudio.` 접두어)과 이유의 낱말 넷, 설정 파일 열기가 꺼지는 때(폴더를 모름, 아직 읽지 않음, 파일 없음)를 정했다. 계획은 제목만 적었다.
+6. **상태 항목의 값과 함수**(`StatusKind`, `StatusLine`, `StatusFrame`, `document_status`, `settings_status`)와 문구 함수를 행 c1에서 본문까지 썼다. 계획은 글자와 규칙만 적었다. 작업공간의 실패 값에 `Display`가 없어 보이는 글을 이 계약이 정해야 했고(계획 2.3의 "notice", `hbs_workspace.md` 27.2), 그 글을 물결 꾸러미가 지어내지 않게 하려고 함수로 고정하고 표로 시험했다.
+7. **`NoticeLog`의 본문과 그 표 시험을 행 c1이 썼다**(계획: 표 시험은 S2-G7). 순수한 값이고 규칙이 계획 7.4의 7에 다 있어, 행 c1의 `surface`에 두면 물결 꾸러미가 고칠 수 없는 자리에서 규칙이 고정된다. S2-G7은 알림을 넣고 그리는 쪽을 시험한다.
+8. **설정 항목의 넷째 문제의 낱말**: 계획은 문제 넷에 낱말 셋(`설정 파일 오류`, `잘못된 설정: {키}`, `설정이 저장되지 않음`)을 적었다. `changed_on_disk`에는 설정 창의 같은 거절의 글 `디스크의 설정 파일이 바뀜`을 썼고, `{키}`는 설정 창의 항목 이름이다(설정 창의 `잘못된 설정: …` 배너와 같다). `설정이 저장되지 않음`에도 `: {이름}`을 붙였다. 폴더를 모르는 파일은 계획 7.4의 1대로 `쓸 수 없음(이유)`다.
+9. **곧바로 돌려준 저장의 `Err`는 알림이다**(계획 7.4의 4: "the cause in the status item"). 그 `Err`는 문서의 스냅샷을 바꾸지 않으므로 문서 항목에 들 자리가 없다. 상태 표시줄의 메시지 항목에 든다.
+
+**읽기**(주도 세션이 받아들이거나 고친다).
+
+1. 물음이 `OverlayOpen`으로 뜨지 못하면 알림이 남고 다음 저장에서 다시 묻는다(49.5의 5).
+2. 설정 창만 닫는 것은 앱을 끝내지 않는다(49.6의 4).
+3. 이미 열린 설정 창의 `설정: 설정 열기`는 그 창을 활성으로 한다(49.11).
+4. `파일: 새 문서`와 `프로젝트: 폴더 열기`는 늘 쓸 수 있다(경로 창이 고른다).
+5. 경로 창을 고르지 않고 닫으면 아무 일도 없다.
+6. 파일 찾기의 `detail`이 빈 글(뿌리의 파일)이면 `None`이다(셸의 `FinderItem::detail`은 `Option<OneLine>`이다).
+7. 시작에서 모델 엔티티가 등록보다 먼저다(49.3의 1). 창이 열리기 전에 하는 일은 계획의 것과 같다.
+
+**주도 세션에 묻는 것.**
+
+1. **[출발점]의 글을 `ux.md`에 적을지**(문서 꾸러미): 49.14의 문구 함수 전부(열기, 다시 읽기, 새 문서, 저장, 폴더, 앱 폴더, UI 상태, 배치, 메뉴의 글), `외 {n}건`과 `버린 알림 {d}건`의 꼴, 설정 항목의 넷째 낱말과 `: {이름}`, `설정 파일 없음`, 상태 항목의 아이콘과 색조(49.7의 4), `NOTICES_MAX`의 값.
+2. **`ux.md` 1의 상태 항목 문장**: "메시지" 항목에 "메뉴가 돌리지 못한 명령"과 "곧바로 거절된 저장"을 더할지(49.8, 49.19의 9).
+3. **소유자 화면 확인표 1차**에: 상태 항목 셋의 모양과 툴팁, 알림의 활성, 디스크에서 바뀐 파일의 물음, 설정 창(둘째 창)의 열기와 닫기와 활성 전환, 경로 창, 세션 복원, 창이 뜨기까지.
+4. **`COMPLETION_ITEMS_MAX`의 사실 시험**(계획 7.4의 8)은 그 이름이 들어오는 행 b 뒤라 이 행에 없다. 행 c2가 `surface/facts.rs`에 더한다.

@@ -1,0 +1,50 @@
+//! The assembly of the first runnable app (contract 49; S2-CG plan 7.4;
+//! `docs/interfaces/hbstudio.md`): construction order, registrations, the subscriptions that
+//! map a model event to a shell call or a view method, and the three status items (plan G-9).
+//! No rule lives here but the one plan G-9 names: the notice log of the message item.
+//!
+//! - `inputs`: what the executable gives the assembly.
+//! - `assembly`: the assembly entity, its models, its records and its start.
+//! - `commands`: the palette commands, the app menu and the reasons of a command that cannot
+//!   run now.
+//! - `status`: the three status items, their words and the lines they show.
+//! - `notices`: the notice log of the message item.
+//! - `text`: the changed-on-disk question and the words of failures.
+//!
+//! Package S2-CGc1 (contract row c1) wrote the surface; what is real and what is the stage
+//! stub is listed in `hbstudio.md` 49.17. Package S2-G7 writes the rest of part 1.
+
+mod assembly;
+mod commands;
+mod inputs;
+mod notices;
+mod status;
+mod text;
+
+#[cfg(feature = "fixtures")]
+pub mod fixtures;
+
+pub use assembly::{Assembly, AssemblyEvent, Models, StartError};
+pub use commands::{
+    COMMAND_CLOSE_WINDOW, COMMAND_EDITOR_FIND, COMMAND_EDITOR_REPLACE, COMMAND_NEW_DOCUMENT,
+    COMMAND_OPEN_FOLDER, COMMAND_OPEN_SETTINGS_FILE, COMMAND_RESCAN, COMMANDS, MENU,
+    UNAVAILABLE_NO_FOLDER, UNAVAILABLE_NO_SETTINGS_FILE, UNAVAILABLE_NO_SETTINGS_FOLDER,
+    UNAVAILABLE_PENDING,
+};
+pub use inputs::AppInputs;
+pub use notices::{NOTICES_MAX, Notice, NoticeLevel, NoticeLog};
+pub use status::{
+    STATUS_DOCUMENT, STATUS_ITEMS, STATUS_MESSAGE, STATUS_SAVE_FAILED, STATUS_SAVING,
+    STATUS_SETTINGS, STATUS_SETTINGS_CHANGED_ON_DISK, STATUS_SETTINGS_FILE_ERROR,
+    STATUS_SETTINGS_INVALID, STATUS_SETTINGS_NOT_STORED, STATUS_UNSAVED, StatusFrame, StatusKind,
+    StatusLine, document_status, more_text, settings_status,
+};
+pub use text::{
+    CHANGED_ON_DISK_CANCEL, CHANGED_ON_DISK_CHOICES, CHANGED_ON_DISK_DETAIL,
+    CHANGED_ON_DISK_OVERWRITE, CHANGED_ON_DISK_RELOAD, CHANGED_ON_DISK_TITLE, UNKNOWN_VALUE,
+    app_folders_text, changed_on_disk_message, changed_on_disk_prompt, create_failed_text,
+    create_refused_text, folder_failed_text, folder_refused_text, io_text, layout_rejected_text,
+    menu_refused_text, open_error_text, open_failed_text, reload_failed_text, save_cause_text,
+    save_error_text, ui_state_fault_text, ui_state_load_text, ui_state_save_failed_text,
+    unknown_text,
+};

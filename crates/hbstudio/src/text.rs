@@ -1,0 +1,272 @@
+//! The fixed strings of the changed-on-disk question and the words the assembly gives a
+//! failure (`hbstudio.md` 49.5, 49.14; S2-CG plan 7.4).
+//!
+//! The workspace's failure values have no `Display` (`hbs_workspace.md` 27.2): the layer that
+//! shows them words them, and for the assembly that is this module. Every function is real in
+//! contract row c1 and pure. A function only words a value: nobody branches on the text it
+//! makes (ER-1). A variant this version does not know is worded with the fixed phrase
+//! `이 버전이 모르는 값` and the value's spelling (FB-2).
+
+use std::fmt::Debug;
+use std::path::Path;
+
+use gpui::SharedString;
+use hbs_shell::ShellError;
+use hbs_ui::modal::{ModalError, ModalSpec};
+use hbs_workspace::{
+    CreateError, CreateFailure, FolderError, IoFailure, OpenError, ProjectError, SaveError,
+    SaveStep, UiStateFault, UiStateLoad, UiStateSaveFailure, UiStateTextError,
+};
+
+use crate::status::STATUS_SAVE_FAILED;
+
+/// The title of the changed-on-disk question (plan 7.4, OD-13).
+pub const CHANGED_ON_DISK_TITLE: &str = "디스크의 파일이 바뀌었습니다";
+/// The detail line of the changed-on-disk question (plan 7.4, OD-13).
+pub const CHANGED_ON_DISK_DETAIL: &str = "다시 읽으면 지금 편집은 이 문서를 닫기 전까지 되돌리기로 되찾을 수 있습니다. 덮어쓰면 디스크의 변경이 사라집니다.";
+/// The answers of the changed-on-disk question, in their order (plan 7.4).
+pub const CHANGED_ON_DISK_CHOICES: [&str; 3] = ["다시 읽기", "덮어쓰기", "취소"];
+/// The index of `다시 읽기`: `Documents::reload`.
+pub const CHANGED_ON_DISK_RELOAD: usize = 0;
+/// The index of `덮어쓰기`: `Documents::save_with(Overwrite { seen })`.
+pub const CHANGED_ON_DISK_OVERWRITE: usize = 1;
+/// The index of `취소`: the answer focused when the question opens and the one `escape`
+/// chooses; it does nothing.
+pub const CHANGED_ON_DISK_CANCEL: usize = 2;
+
+/// The phrase of a value this version does not know (`ux.md` 3, FB-2).
+pub const UNKNOWN_VALUE: &str = "이 버전이 모르는 값";
+
+/// The message of the changed-on-disk question for the tab title `title`:
+/// `'{title}'이(가) 다른 프로그램에서 바뀌었습니다.` (plan 7.4).
+pub fn changed_on_disk_message(title: &str) -> String {
+    format!("'{title}'이(가) 다른 프로그램에서 바뀌었습니다.")
+}
+
+/// The changed-on-disk question for the tab title `title`: the title, the message, the
+/// detail, the three answers, focus and `escape` on `취소`. It is refused only for what
+/// `ModalSpec::new` refuses: a title that is empty or only white space makes no message
+/// that is empty, so the box is always built for a file name.
+pub fn changed_on_disk_prompt(title: &str) -> Result<ModalSpec, ModalError> {
+    ModalSpec::new(
+        CHANGED_ON_DISK_TITLE.into(),
+        changed_on_disk_message(title).into(),
+        Some(CHANGED_ON_DISK_DETAIL.into()),
+        CHANGED_ON_DISK_CHOICES
+            .iter()
+            .map(|choice| SharedString::from(*choice))
+            .collect(),
+        CHANGED_ON_DISK_CANCEL,
+        CHANGED_ON_DISK_CANCEL,
+    )
+}
+
+/// The cause a system failure shows: its message without the white space around it; when
+/// that is empty, `시스템 오류 {code}`; when there is no code either, the kind's spelling.
+/// The message is shown as given and nobody reads meaning from it (ER-2).
+pub fn io_text(failure: &IoFailure) -> String {
+    let message = failure.message.trim();
+    if !message.is_empty() {
+        message.to_owned()
+    } else if let Some(code) = failure.os_code {
+        format!("시스템 오류 {code}")
+    } else {
+        format!("{:?}", failure.kind)
+    }
+}
+
+/// `이 버전이 모르는 값 {Debug}` for a variant this version does not know (FB-2).
+pub fn unknown_text(value: &impl Debug) -> String {
+    format!("{UNKNOWN_VALUE} {value:?}")
+}
+
+/// Why a file could not be opened: `절대 경로가 아님`, the system's cause,
+/// `UTF-8이 아님: {n}바이트째`, `한도를 넘음: {bytes}바이트, 한도 {limit}바이트` (ER-6).
+pub fn open_error_text(error: &OpenError) -> String {
+    match error {
+        OpenError::NotAbsolute => "절대 경로가 아님".to_owned(),
+        OpenError::Io(failure) => io_text(failure),
+        OpenError::InvalidUtf8 { valid_up_to, .. } => {
+            format!("UTF-8이 아님: {}바이트째", valid_up_to + 1)
+        }
+        OpenError::TooLarge { bytes, limit } => {
+            format!("한도를 넘음: {bytes}바이트, 한도 {limit}바이트")
+        }
+        other => unknown_text(other),
+    }
+}
+
+/// The notice of a file that did not open: `열지 못함: {path}: {원인}` (plan 7.4 item 2).
+pub fn open_failed_text(path: &Path, error: &OpenError) -> String {
+    format!("열지 못함: {}: {}", path.display(), open_error_text(error))
+}
+
+/// The notice of a reload that failed: `다시 읽지 못함: {path}: {원인}`.
+pub fn reload_failed_text(path: &Path, error: &OpenError) -> String {
+    format!(
+        "다시 읽지 못함: {}: {}",
+        path.display(),
+        open_error_text(error)
+    )
+}
+
+/// The notice of a new document that was not made: `만들지 못함: {path}: {원인}` (plan 7.4
+/// item 12). The causes: `그 자리에 파일이나 폴더가 있음`, `부모 폴더가 없음`,
+/// `이미 열린 문서`, the system's cause.
+pub fn create_failed_text(path: &Path, failure: &CreateFailure) -> String {
+    let cause = match failure {
+        CreateFailure::Exists => "그 자리에 파일이나 폴더가 있음".to_owned(),
+        CreateFailure::ParentMissing => "부모 폴더가 없음".to_owned(),
+        CreateFailure::AlreadyOpen(_) => "이미 열린 문서".to_owned(),
+        CreateFailure::Io(failure) => io_text(failure),
+        other => unknown_text(other),
+    };
+    format!("만들지 못함: {}: {cause}", path.display())
+}
+
+/// The notice of a `Documents::create` call that was refused: `만들지 못함: {path}: {원인}`.
+pub fn create_refused_text(path: &Path, error: &CreateError) -> String {
+    let cause = match error {
+        CreateError::NotAbsolute => "절대 경로가 아님".to_owned(),
+        other => unknown_text(other),
+    };
+    format!("만들지 못함: {}: {cause}", path.display())
+}
+
+/// Why a save did not write (`ux.md` 1, 4.7): `디스크의 파일이 바뀜`, `저장이 이미 도는 중`,
+/// `열려 있지 않은 문서`, or the step and the system's cause; a temporary file the failed save
+/// could not remove is named after ` · `: `남은 임시 파일 {path}: {원인}`.
+pub fn save_cause_text(error: &SaveError) -> String {
+    match error {
+        SaveError::UnknownDocument => "열려 있지 않은 문서".to_owned(),
+        SaveError::InProgress => "저장이 이미 도는 중".to_owned(),
+        SaveError::ChangedOnDisk { .. } => "디스크의 파일이 바뀜".to_owned(),
+        SaveError::Io {
+            step,
+            failure,
+            leftover,
+            ..
+        } => {
+            let step = match step {
+                SaveStep::Compare => "파일을 견주지 못함",
+                SaveStep::WriteTemporary => "임시 파일을 쓰지 못함",
+                SaveStep::Replace => "파일을 바꾸지 못함",
+            };
+            let mut text = format!("{step}: {}", io_text(failure));
+            if let Some(leftover) = leftover {
+                text.push_str(&format!(
+                    " · 남은 임시 파일 {}: {}",
+                    leftover.path.display(),
+                    io_text(&leftover.failure)
+                ));
+            }
+            text
+        }
+        other => unknown_text(other),
+    }
+}
+
+/// `저장하지 못함: {원인}`: the message of a failed save (`ux.md` 1).
+pub fn save_error_text(error: &SaveError) -> String {
+    format!("{STATUS_SAVE_FAILED}: {}", save_cause_text(error))
+}
+
+/// The notice of a folder that did not open: `폴더를 열지 못함: {path}: {원인}` (plan 7.4
+/// item 9). The causes: `절대 경로가 아님`, `연 폴더 없음`.
+pub fn folder_refused_text(path: &Path, error: &ProjectError) -> String {
+    let cause = match error {
+        ProjectError::NotAbsolute => "절대 경로가 아님".to_owned(),
+        ProjectError::NoFolder => "연 폴더 없음".to_owned(),
+        other => unknown_text(other),
+    };
+    format!("폴더를 열지 못함: {}: {cause}", path.display())
+}
+
+/// The notice of a folder whose root could not be listed (`ProjectState::Failed`):
+/// `폴더를 열지 못함: {path}: {원인}`.
+pub fn folder_failed_text(path: &Path, failure: &IoFailure) -> String {
+    format!("폴더를 열지 못함: {}: {}", path.display(), io_text(failure))
+}
+
+/// The notice of app folders that are not known (plan 7.4 item 1):
+/// `앱 폴더를 알 수 없음: 시스템 오류 {code}`.
+pub fn app_folders_text(error: &FolderError) -> String {
+    match error {
+        FolderError::Unavailable { os_code } => {
+            format!("앱 폴더를 알 수 없음: 시스템 오류 {os_code}")
+        }
+        other => format!("앱 폴더를 알 수 없음: {}", unknown_text(other)),
+    }
+}
+
+/// Why a UI-state text was not taken: `너무 큼: {size}바이트, 한도 {limit}바이트`,
+/// `모르는 판 {found}`, `{line}줄 {column}칸에서 읽지 못함`.
+pub fn ui_state_fault_text(fault: &UiStateFault) -> String {
+    match fault {
+        UiStateFault::TooLarge { size, limit } => {
+            format!("너무 큼: {size}바이트, 한도 {limit}바이트")
+        }
+        UiStateFault::Version { found } => format!("모르는 판 {found}"),
+        UiStateFault::Malformed { line, column } => format!("{line}줄 {column}칸에서 읽지 못함"),
+    }
+}
+
+/// The notice of a UI-state load, `None` for `Missing` and `Loaded` (`hbs_workspace.md` 27.8
+/// item 7). A rejected file names where it was kept, or that it stays in place and nothing is
+/// written in this run.
+pub fn ui_state_load_text(load: &UiStateLoad) -> Option<String> {
+    match load {
+        UiStateLoad::Missing | UiStateLoad::Loaded(_) => None,
+        UiStateLoad::NoFolder(error) => Some(format!(
+            "화면 상태를 읽지 못함: {}",
+            app_folders_text(error)
+        )),
+        UiStateLoad::Unreadable(failure) => {
+            Some(format!("화면 상태를 읽지 못함: {}", io_text(failure)))
+        }
+        UiStateLoad::Rejected {
+            kept_as: Some(kept_as),
+            reason,
+        } => Some(format!(
+            "화면 상태 파일을 쓰지 않음: {}: {}(으)로 옮김",
+            ui_state_fault_text(reason),
+            kept_as.display()
+        )),
+        UiStateLoad::Rejected {
+            kept_as: None,
+            reason,
+        } => Some(format!(
+            "화면 상태 파일을 쓰지 않음: {}: 옮기지 못해 이번에는 화면 상태를 저장하지 않음",
+            ui_state_fault_text(reason)
+        )),
+    }
+}
+
+/// The notice of a UI-state write that failed (plan 7.4 item 6):
+/// `화면 상태를 저장하지 못함: {원인}`.
+pub fn ui_state_save_failed_text(failure: &UiStateSaveFailure) -> String {
+    let cause = match failure {
+        UiStateSaveFailure::Io(failure) => io_text(failure),
+        UiStateSaveFailure::Text(UiStateTextError::PathNotUnicode(path)) => {
+            format!("유니코드가 아닌 경로 {}", path.display())
+        }
+    };
+    format!("화면 상태를 저장하지 못함: {cause}")
+}
+
+/// The notice of a layout text the shell did not take (plan 7.4 item 1, `hbs_shell.md`
+/// 48.11): `창 배치를 되살리지 못함: {원인}`, the cause being the shell's text.
+pub fn layout_rejected_text(cause: &str) -> String {
+    format!("창 배치를 되살리지 못함: {cause}")
+}
+
+/// The notice of a menu entry whose command did not run: `{label}: 쓸 수 없음({이유})` for a
+/// command that cannot run now, else `{label}: {the shell's text}`.
+pub fn menu_refused_text(label: &str, error: &ShellError) -> String {
+    match error {
+        ShellError::Unavailable { reason, .. } => {
+            format!("{label}: 쓸 수 없음({})", reason.as_str())
+        }
+        other => format!("{label}: {other}"),
+    }
+}

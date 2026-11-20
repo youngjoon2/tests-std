@@ -1,0 +1,31 @@
+//! Integration tests of `hbstudio` (contract 49; S2-CG plan 1.2, 7.4;
+//! `docs/interfaces/hbstudio.md` 49.16).
+//!
+//! The crate has one integration test target. A module here is a folder with a `mod.rs`:
+//! a second `.rs` file directly under `tests\` would be a second target.
+//!
+//! - `support`: the windowless harness over the public API (scratch app folders and the
+//!   project of contract 27, the assembly in a test app, a driver for any of its windows, an
+//!   event recorder, readers for the specification documents), with its own tests.
+//! - `fixture`: the copy tests and the evidence tests of plan G-3 for the fixtures of
+//!   `hbstudio::fixtures`, and the properties of the explorer rows fixture.
+//! - `surface`: one test per thing contract row c1 delivers working (the inputs, the notice
+//!   log, the status lines, the words of failures, the facts two crates share) and the probe
+//!   of plan 9 check 3.
+//! - `start`, `finder`: package S2-G7 writes the case list of `hbstudio.md` 49.16 here.
+//! - `scenario`: package S2-G10 writes the joined run of part 2 here.
+//!
+//! A wave package writes only its own modules (plan 10.2).
+
+// Assertions and harness setup may panic in test code (LN-3).
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+#[cfg(not(feature = "fixtures"))]
+compile_error!("the hbstudio tests use hbstudio::fixtures: run cargo with --all-features");
+
+mod finder;
+mod fixture;
+mod scenario;
+mod start;
+mod support;
+mod surface;
