@@ -81,7 +81,7 @@
 | 26 | 레지스트리 스냅샷 | `hbs_catalog` | `hbs_catalog.md` | 계획 |
 | 27 | 작업공간 서비스 전체 | `hbs_workspace` | `hbs_workspace.md`(45를 넓힌다) | 행 a 골격 병합(S2-CGb1). 행 a2, b는 계획 |
 | 28 | 편집기 최소 기능의 나머지: 완성, 진단, outline(`hbs_view_source`) | `hbs_ui`, `hbs_view_source` | `hbs_ui.md`(계약 3을 넓힌다). 목록은 [ux.md](../spec/ux.md) 4절 | 키트 몫 골격 병합(S2-CGa). 뷰 몫은 계획 |
-| 29 | 프로토콜 묶음 B | `hbs_wire` | `hbs_wire.md` | 계획 |
+| 29 | 프로토콜 묶음 B | `hbs_wire`, `hbs_rpc`(29a), `hbs_record`·`hbs_run_store`(29c), `hbs_engine`, `hbs_simhost`, `hbs_cli` | `hbs_wire.md`, `hbs_rpc.md` | 29a 골격 병합(S2-C1). 나머지는 계획 |
 | 30 | 바깥 팩 fixture 1부(`demo` 팩: 이름공간 타입과 쌍둥이, 그룹 명령) | 없음(팩 파일 폴더) | `demo-pack.md` | 계획 |
 | 48 | 셸의 2단계 추가분: 파일 찾기의 겹창, 창 닫기 확인, 질문, 알림, 키 둘(`ctrl-p`, `ctrl-,`), 활성 탭을 다시 누를 때의 포커스, 배치 상태의 글 | `hbs_shell` | `hbs_shell.md`(계약 4와 46을 넓힌다) | 골격 병합 |
 | 49 | 첫 실행 가능한 앱: 프로젝트 트리, 설정 창, 조립 | `hbs_view_explorer`, `hbs_view_settings`, `hbstudio` | `hbs_view_explorer.md`, `hbs_view_settings.md`, `hbstudio.md` | 계획 |
