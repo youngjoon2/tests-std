@@ -1,14 +1,15 @@
-//! A virtualized tree over the rows its caller gives (contract 46; S1-CG plan 3.3,
-//! `hbs_ui.md` 46.18).
+//! A virtualized tree over a row source (contract 46, widened by package S2-CGa2; S1-CG plan
+//! 3.3, S2-CG decisions 8, `hbs_ui.md` 46.18).
 //!
-//! The caller gives the visible rows in order with their depth; the part owns neither the
-//! hierarchy nor the expansion state. It reports selection, toggle requests and activation
-//! as events.
+//! The owner keeps the visible rows in order with their depth and gives the tree a
+//! [`TreeSource`] over them; the part owns neither the hierarchy nor the expansion state. It
+//! asks the source only for the rows it paints and the rows a key or a press needs, checks
+//! each row it asks for, and reports selection, toggle requests and activation as events.
 //
 // The uniform-list and paint-probe API patterns are adapted from
 // https://github.com/zed-industries/zed, e8bc16acee5ae1937600d571d441c4b5d7b0d288,
 // crates/gpui/src/elements/{uniform_list,canvas,div}.rs (Apache-2.0), as this kit's list.
-// See ../NOTICE.md. Row checks, keys and the frame record are original.
+// See ../NOTICE.md. The row source, row checks, keys and the frame record are original.
 
 use crate::{
     TruncatedLabel, UiAppearance,
@@ -22,7 +23,7 @@ use gpui::{
     KeyDownEvent, Pixels, Render, ScrollStrategy, SharedString, UniformListScrollHandle, Window,
     canvas, div, prelude::*, px, uniform_list,
 };
-use std::{cell::RefCell, collections::HashMap, fmt, ops::Range, rc::Rc};
+use std::{cell::RefCell, fmt, ops::Range, rc::Rc};
 
 /// One visible row. `expanded` is `None` for a leaf, `Some(state)` for a row that can expand.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,23 +36,73 @@ pub struct TreeRow {
     pub expanded: Option<bool>,
 }
 
+/// The visible rows of a tree, in order, as their owner keeps them (`hbs_ui.md` 46.18).
+///
+/// A source is a value: once given to the tree it answers the same for as long as it lives.
+/// The tree calls it on the foreground while it paints and while it handles a key or a press,
+/// so every answer must be cheap and must not scan the rows. The tree checks the answers for
+/// each row it asks for and shows a row whose answers break a rule as a faulty row.
+pub trait TreeSource {
+    /// The number of visible rows.
+    fn len(&self) -> usize;
+    /// Whether there is no visible row.
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+    /// The visible row at `index`; `None` past the end.
+    fn row(&self, index: usize) -> Option<TreeRow>;
+    /// The index of the visible row whose id is `id`.
+    fn position(&self, id: &str) -> Option<usize>;
+    /// The index of the parent of the row at `index`: the nearest earlier row that is one
+    /// level less deep. `None` for a row of depth 0.
+    fn parent(&self, index: usize) -> Option<usize>;
+}
+
+/// The source of a new tree: no rows.
+struct NoRows;
+
+impl TreeSource for NoRows {
+    fn len(&self) -> usize {
+        0
+    }
+    fn row(&self, _: usize) -> Option<TreeRow> {
+        None
+    }
+    fn position(&self, _: &str) -> Option<usize> {
+        None
+    }
+    fn parent(&self, _: usize) -> Option<usize> {
+        None
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TreeError {
     DuplicateId { index: usize },
     DepthJump { index: usize },
     EmptyLabel { index: usize },
+    MissingRow { index: usize },
+    WrongParent { index: usize },
     UnknownId,
 }
 
 impl fmt::Display for TreeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::DuplicateId { index } => write!(f, "행 {index}의 식별이 앞의 행과 같습니다"),
+            Self::DuplicateId { index } => write!(
+                f,
+                "행 {index}의 식별이 이 행을 가리키지 않습니다: 다른 행과 식별이 같거나 원천의 답이 다릅니다"
+            ),
             Self::DepthJump { index } => write!(
                 f,
                 "행 {index}의 깊이가 맞지 않습니다: 첫 행은 0이고, 다음 행은 앞 행보다 한 단계까지만 깊어집니다"
             ),
             Self::EmptyLabel { index } => write!(f, "행 {index}의 이름이 비어 있습니다"),
+            Self::MissingRow { index } => write!(f, "행 {index}의 내용을 원천이 주지 않습니다"),
+            Self::WrongParent { index } => write!(
+                f,
+                "행 {index}의 부모가 맞지 않습니다: 부모는 한 단계 얕은 가장 가까운 앞 행입니다"
+            ),
             Self::UnknownId => f.write_str("그 식별의 행이 없습니다"),
         }
     }
@@ -66,6 +117,8 @@ pub enum TreeEvent {
     Activated { id: SharedString },
 }
 
+/// One painted row. A faulty row records its fault; a missing row is drawn at depth 0 as a
+/// leaf.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TreeRowFrame {
     pub index: usize,
@@ -73,6 +126,7 @@ pub struct TreeRowFrame {
     pub depth: u16,
     pub expanded: Option<bool>,
     pub selected: bool,
+    pub fault: Option<TreeError>,
 }
 
 /// What the last paint submitted; not a reading of the screen. Empty until a paint.
@@ -84,6 +138,14 @@ pub struct TreeFrame {
     pub empty: bool,
 }
 
+/// The keyboard selection: a row of the current source, and its id when the row passed its
+/// checks. A faulty row can hold the selection but is named to no one.
+#[derive(Clone, Debug)]
+struct Selection {
+    index: usize,
+    id: Option<SharedString>,
+}
+
 /// Fixed-height, virtualized rows of a tree with one keyboard selection, kept by id.
 ///
 /// The parent gives it a bounded height. The list keys move the selection; `right`,
@@ -91,12 +153,11 @@ pub struct TreeFrame {
 /// leaf. A press selects, a press on the chevron requests the toggle, a double press
 /// activates. The part reports; the caller owns the hierarchy and the expansion state.
 pub struct Tree {
-    rows: Vec<TreeRow>,
-    /// The row of each id; prepared by `set_rows`.
-    index: HashMap<SharedString, usize>,
-    /// The nearest earlier row one level up, for each row; prepared by `set_rows`.
-    parents: Vec<Option<usize>>,
-    selected: Option<usize>,
+    source: Rc<dyn TreeSource>,
+    /// Rises with every `set_source`; a press on a row drawn from an earlier source does
+    /// nothing.
+    generation: u64,
+    selected: Option<Selection>,
     empty_label: SharedString,
     appearance: Entity<UiAppearance>,
     focus: FocusHandle,
@@ -112,6 +173,95 @@ impl Focusable for Tree {
     }
 }
 
+/// What the tree knows of the row before the one it checks.
+enum Before {
+    /// The row checked is the first one.
+    First,
+    /// The source gives no row there.
+    Missing,
+    /// The row before and the source's parent of it.
+    Row(TreeRow, Option<usize>),
+}
+
+impl Before {
+    /// Asks the source for the row at `index` and its parent.
+    fn ask(source: &dyn TreeSource, index: usize) -> Before {
+        match source.row(index) {
+            None => Before::Missing,
+            Some(row) => Before::Row(row, source.parent(index)),
+        }
+    }
+}
+
+/// The source's parent of the row at `index` and the row's first fault (`hbs_ui.md`
+/// 46.18): its depth against the row before, its parent against the parent the depths give,
+/// its id against the source's position, its label. The parent the depths give is the row
+/// before when the row is one level deeper, and otherwise the parent of the row before's
+/// ancestor at the row's depth, found by walking up the source's parents from the row before.
+fn row_fault(
+    source: &dyn TreeSource,
+    index: usize,
+    row: &TreeRow,
+    before: &Before,
+) -> (Option<usize>, Option<TreeError>) {
+    let depth = u32::from(row.depth);
+    let parent = source.parent(index);
+    let fault = |fault| (parent, Some(fault));
+    match before {
+        Before::First => {
+            if depth != 0 {
+                return fault(TreeError::DepthJump { index });
+            }
+            if parent.is_some() {
+                return fault(TreeError::WrongParent { index });
+            }
+        }
+        Before::Missing => {
+            return fault(TreeError::MissingRow {
+                index: index.saturating_sub(1),
+            });
+        }
+        Before::Row(before, before_parent) => {
+            let before_depth = u32::from(before.depth);
+            if depth > before_depth + 1 {
+                return fault(TreeError::DepthJump { index });
+            }
+            let expected = if depth == before_depth + 1 {
+                Some(index - 1)
+            } else {
+                let mut at = index - 1;
+                let mut up = *before_parent;
+                for _ in depth..before_depth {
+                    match up {
+                        Some(next) if next < at => {
+                            at = next;
+                            up = source.parent(at);
+                        }
+                        _ => return fault(TreeError::WrongParent { index }),
+                    }
+                }
+                // `at` is the row's earlier sibling: its parent lies before it, or it has
+                // none at depth 0.
+                match up {
+                    Some(next) if depth > 0 && next < at => up,
+                    None if depth == 0 => up,
+                    _ => return fault(TreeError::WrongParent { index }),
+                }
+            };
+            if parent != expected {
+                return fault(TreeError::WrongParent { index });
+            }
+        }
+    }
+    if source.position(&row.id) != Some(index) {
+        return fault(TreeError::DuplicateId { index });
+    }
+    if row.label.trim().is_empty() {
+        return fault(TreeError::EmptyLabel { index });
+    }
+    (parent, None)
+}
+
 impl Tree {
     /// An idle tree without rows and without a selection.
     pub fn new(
@@ -122,16 +272,16 @@ impl Tree {
     ) -> Self {
         cx.observe(&appearance, |this: &mut Self, _, cx| {
             // A new row height invalidates the pixel offset; keep the selection in view.
-            if let Some(index) = this.selected {
-                this.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+            if let Some(selection) = &this.selected {
+                this.scroll
+                    .scroll_to_item(selection.index, ScrollStrategy::Nearest);
             }
             cx.notify();
         })
         .detach();
         Self {
-            rows: Vec::new(),
-            index: HashMap::new(),
-            parents: Vec::new(),
+            source: Rc::new(NoRows),
+            generation: 0,
             selected: None,
             empty_label: empty_label.into(),
             appearance,
@@ -141,74 +291,101 @@ impl Tree {
         }
     }
 
-    /// The id of the selected row.
+    /// The id of the selected row; `None` without a selection and while the selection is on a
+    /// faulty row.
     pub fn selected(&self) -> Option<SharedString> {
-        self.selected.map(|index| self.rows[index].id.clone())
+        self.selected
+            .as_ref()
+            .and_then(|selection| selection.id.clone())
     }
 
     pub fn frame(&self) -> TreeFrame {
         self.frame.borrow().clone()
     }
 
-    /// Replaces the visible rows. Checked row by row before anything changes, and refused as
-    /// a whole at the first fault: a first row deeper than 0 or a row more than one level
-    /// deeper than the row before (`DepthJump`), an id of an earlier row (`DuplicateId`), a
-    /// label that is empty or only white space (`EmptyLabel`). The selection survives by id;
-    /// a selected id that is gone becomes `None` without an event.
-    pub fn set_rows(
-        &mut self,
-        rows: Vec<TreeRow>,
-        cx: &mut Context<Self>,
-    ) -> Result<(), TreeError> {
-        let mut index = HashMap::with_capacity(rows.len());
-        let mut parents = Vec::with_capacity(rows.len());
-        // The nearest earlier row of each depth up to the current one.
-        let mut ancestors: Vec<usize> = Vec::new();
-        for (at, row) in rows.iter().enumerate() {
-            let depth = usize::from(row.depth);
-            if depth > ancestors.len() {
-                return Err(TreeError::DepthJump { index: at });
-            }
-            if index.insert(row.id.clone(), at).is_some() {
-                return Err(TreeError::DuplicateId { index: at });
-            }
-            if row.label.trim().is_empty() {
-                return Err(TreeError::EmptyLabel { index: at });
-            }
-            ancestors.truncate(depth);
-            parents.push(ancestors.last().copied());
-            ancestors.push(at);
-        }
-        let selected = self
+    /// Shows the rows of `source` from the next paint. Nothing is checked or copied here:
+    /// the tree asks the source for the selected id's row and nothing else. The selection
+    /// survives by id when that id leads to a row that passes its checks; otherwise it
+    /// becomes `None` without an event.
+    pub fn set_source(&mut self, source: Rc<dyn TreeSource>, cx: &mut Context<Self>) {
+        self.source = source;
+        self.generation += 1;
+        let kept = self
             .selected
-            .and_then(|old| index.get(&self.rows[old].id).copied());
-        self.rows = rows;
-        self.index = index;
-        self.parents = parents;
-        self.selected = selected;
-        if let Some(index) = selected {
-            self.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+            .take()
+            .and_then(|selection| selection.id)
+            .and_then(|id| {
+                let index = self.source.position(&id)?;
+                let row = self.checked(index).ok()?;
+                (row.id == id).then_some(Selection {
+                    index,
+                    id: Some(id),
+                })
+            });
+        if let Some(selection) = &kept {
+            self.scroll
+                .scroll_to_item(selection.index, ScrollStrategy::Nearest);
         }
+        self.selected = kept;
         cx.notify();
+    }
+
+    /// Selects the row with `id` and brings it into view; `UnknownId` when the source has no
+    /// row with it, and the row's fault when it is a faulty row. Nothing changes on an error.
+    /// Emits `Selected` when the selection changed.
+    pub fn select(&mut self, id: &str, cx: &mut Context<Self>) -> Result<(), TreeError> {
+        let index = self
+            .source
+            .position(id)
+            .filter(|&index| index < self.source.len())
+            .ok_or(TreeError::UnknownId)?;
+        let row = self.checked(index)?;
+        if row.id.as_ref() != id {
+            return Err(TreeError::UnknownId);
+        }
+        self.set_selected(index, Ok(row), cx);
         Ok(())
     }
 
-    /// Selects the row with `id` and brings it into view; `UnknownId` when no row has it,
-    /// and nothing changes. Emits `Selected` when the selection changed.
-    pub fn select(&mut self, id: &str, cx: &mut Context<Self>) -> Result<(), TreeError> {
-        let index = *self.index.get(id).ok_or(TreeError::UnknownId)?;
-        self.select_index(index, cx);
-        Ok(())
+    /// The row at `index`, asked for with the row before it, or its first fault.
+    fn checked(&self, index: usize) -> Result<TreeRow, TreeError> {
+        let source = &*self.source;
+        if index >= source.len() {
+            return Err(TreeError::MissingRow { index });
+        }
+        let row = source.row(index).ok_or(TreeError::MissingRow { index })?;
+        let before = match index.checked_sub(1) {
+            None => Before::First,
+            Some(before) => Before::ask(source, before),
+        };
+        match row_fault(source, index, &row, &before) {
+            (_, Some(fault)) => Err(fault),
+            (_, None) => Ok(row),
+        }
     }
 
     fn select_index(&mut self, index: usize, cx: &mut Context<Self>) {
-        let changed = self.selected != Some(index);
-        self.selected = Some(index);
+        let checked = self.checked(index);
+        self.set_selected(index, checked, cx);
+    }
+
+    /// Moves the selection to `index` and brings it into view. `Selected` is emitted when the
+    /// selection changed and the row passed its checks; a faulty row is named to no one.
+    fn set_selected(
+        &mut self,
+        index: usize,
+        checked: Result<TreeRow, TreeError>,
+        cx: &mut Context<Self>,
+    ) {
+        let changed = self.selected.as_ref().map(|selection| selection.index) != Some(index);
+        let id = checked.ok().map(|row| row.id);
+        self.selected = Some(Selection {
+            index,
+            id: id.clone(),
+        });
         self.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
-        if changed {
-            cx.emit(TreeEvent::Selected {
-                id: self.rows[index].id.clone(),
-            });
+        if changed && let Some(id) = id {
+            cx.emit(TreeEvent::Selected { id });
         }
         cx.notify();
     }
@@ -220,45 +397,70 @@ impl Tree {
         }
         let key = event.keystroke.key.as_str();
         if matches!(key, "right" | "left" | "enter" | "space") {
-            let Some(index) = self.selected else {
+            let Some(index) = self.selected.as_ref().map(|selection| selection.index) else {
                 return;
             };
-            let row = &self.rows[index];
-            let id = row.id.clone();
-            match (key, row.expanded) {
-                ("right", Some(false)) => cx.emit(TreeEvent::ToggleRequested { id, expand: true }),
-                ("right", Some(true)) => {
-                    let depth = row.depth;
-                    if self
-                        .rows
-                        .get(index + 1)
-                        .is_some_and(|child| child.depth == depth + 1)
-                    {
-                        self.select_index(index + 1, cx);
+            // A faulty row takes these keys and does nothing with them.
+            if let Ok(row) = self.checked(index) {
+                let id = row.id.clone();
+                match (key, row.expanded) {
+                    ("right", Some(false)) => {
+                        cx.emit(TreeEvent::ToggleRequested { id, expand: true })
                     }
-                }
-                ("left", Some(true)) => cx.emit(TreeEvent::ToggleRequested { id, expand: false }),
-                ("left", _) => {
-                    if let Some(parent) = self.parents[index] {
-                        self.select_index(parent, cx);
+                    ("right", Some(true)) => {
+                        let child = index + 1;
+                        if child < self.source.len()
+                            && self.source.row(child).is_some_and(|next| {
+                                u32::from(next.depth) == u32::from(row.depth) + 1
+                            })
+                        {
+                            self.select_index(child, cx);
+                        }
                     }
+                    ("left", Some(true)) => {
+                        cx.emit(TreeEvent::ToggleRequested { id, expand: false })
+                    }
+                    ("left", _) => {
+                        // The check confirmed the source's parent of this row.
+                        if let Some(parent) = self.source.parent(index) {
+                            self.select_index(parent, cx);
+                        }
+                    }
+                    ("enter" | "space", Some(expanded)) if !event.is_held => {
+                        cx.emit(TreeEvent::ToggleRequested {
+                            id,
+                            expand: !expanded,
+                        })
+                    }
+                    ("enter" | "space", None) if !event.is_held => {
+                        cx.emit(TreeEvent::Activated { id })
+                    }
+                    _ => {}
                 }
-                ("enter" | "space", Some(expanded)) if !event.is_held => {
-                    cx.emit(TreeEvent::ToggleRequested {
-                        id,
-                        expand: !expanded,
-                    })
-                }
-                ("enter" | "space", None) if !event.is_held => cx.emit(TreeEvent::Activated { id }),
-                _ => {}
             }
             cx.stop_propagation();
             return;
         }
         let page = page_rows(self.frame.borrow().viewport, &self.appearance, cx);
-        if let Some(index) = list_key_target(key, self.selected, self.rows.len(), page) {
+        let selected = self.selected.as_ref().map(|selection| selection.index);
+        if let Some(index) = list_key_target(key, selected, self.source.len(), page) {
             self.select_index(index, cx);
             cx.stop_propagation();
+        }
+    }
+
+    /// The press on the row at `index` drawn for `generation`.
+    fn press(&mut self, index: usize, generation: u64, clicks: usize, cx: &mut Context<Self>) {
+        // The rows may have changed since the frame of the press: a row of an earlier source
+        // is not the row at that index now.
+        if generation != self.generation {
+            return;
+        }
+        let checked = self.checked(index);
+        let activate = (clicks >= 2).then(|| checked.as_ref().ok().map(|row| row.id.clone()));
+        self.set_selected(index, checked, cx);
+        if let Some(Some(id)) = activate {
+            cx.emit(TreeEvent::Activated { id });
         }
     }
 
@@ -271,70 +473,81 @@ impl Tree {
         let style = self.appearance.read(cx).snapshot();
         let metrics = style.metrics;
         let theme = style.theme;
+        let source = self.source.clone();
+        let generation = self.generation;
+        let selected = self.selected.as_ref().map(|selection| selection.index);
+        let range = range.start..range.end.min(source.len());
         self.frame.borrow_mut().constructed += range.len();
-        range
-            .filter_map(|index| {
-                let row = self.rows.get(index)?;
-                let selected = self.selected == Some(index);
-                let depth = row.depth;
-                let expanded = row.expanded;
-                let id = row.id.clone();
-                let mut chevron = div()
-                    .id(("tree-chevron", index))
-                    .flex()
-                    .flex_shrink_0()
-                    .items_center()
-                    .justify_center()
-                    .size(px(metrics.icon_size()));
-                if let Some(open) = expanded {
-                    // The shape tells the state: down when expanded, right when collapsed.
-                    chevron = chevron
-                        .cursor_pointer()
-                        .child(if open { Icon::Down } else { Icon::Next }.draw(
-                            theme,
-                            Token::Icon,
-                            metrics,
-                        ))
-                        .on_click(cx.listener(move |this, _, window, cx| {
+        // The row before the first one and its parent are asked for once, to check the first
+        // one; each later row is checked against the row and the parent asked just before.
+        let mut before = match range.start.checked_sub(1) {
+            None => Before::First,
+            Some(before) => Before::ask(&*source, before),
+        };
+        let mut elements = Vec::with_capacity(range.len());
+        for index in range {
+            let row = source.row(index);
+            let (parent, fault) = match &row {
+                None => (None, Some(TreeError::MissingRow { index })),
+                Some(row) => row_fault(&*source, index, row, &before),
+            };
+            let sound = fault.is_none();
+            let is_selected = selected == Some(index);
+            let depth = row.as_ref().map_or(0, |row| row.depth);
+            let expanded = row.as_ref().and_then(|row| row.expanded);
+            let mut chevron = div()
+                .id(("tree-chevron", index))
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .justify_center()
+                .size(px(metrics.icon_size()));
+            if let Some(open) = expanded {
+                // The shape tells the state: down when expanded, right when collapsed.
+                chevron = chevron.child(if open { Icon::Down } else { Icon::Next }.draw(
+                    theme,
+                    Token::Icon,
+                    metrics,
+                ));
+                if let Some(id) = row.as_ref().filter(|_| sound).map(|row| row.id.clone()) {
+                    chevron = chevron.cursor_pointer().on_click(cx.listener(
+                        move |this, _, window, cx| {
                             window.focus(&this.focus, cx);
-                            cx.emit(TreeEvent::ToggleRequested {
-                                id: id.clone(),
-                                expand: !open,
-                            });
-                            cx.stop_propagation();
-                        }));
-                }
-                let painted = self.frame.clone();
-                let mut element = div()
-                    .id(index)
-                    .relative()
-                    .w_full()
-                    .h(px(metrics.row_height()))
-                    .overflow_hidden()
-                    .flex()
-                    .items_center()
-                    .gap(px(metrics.space()))
-                    .pl(px(metrics.padding() + metrics.rem_pixels(f32::from(depth))))
-                    .pr(px(metrics.padding()))
-                    .bg(theme.color(if selected {
-                        Token::GhostSelected
-                    } else {
-                        Token::GhostBackground
-                    }))
-                    .hover(move |element| element.bg(theme.color(Token::GhostHover)))
-                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                        window.focus(&this.focus, cx);
-                        // The row belongs to the frame of the press; the rows may have
-                        // changed since, so the index is checked again.
-                        if index < this.rows.len() {
-                            this.select_index(index, cx);
-                            if event.click_count() >= 2 {
-                                let id = this.rows[index].id.clone();
-                                cx.emit(TreeEvent::Activated { id });
+                            if this.generation == generation {
+                                cx.emit(TreeEvent::ToggleRequested {
+                                    id: id.clone(),
+                                    expand: !open,
+                                });
                             }
-                        }
-                    }))
-                    .child(chevron);
+                            cx.stop_propagation();
+                        },
+                    ));
+                }
+            }
+            let painted = self.frame.clone();
+            let mut element = div()
+                .id(index)
+                .relative()
+                .w_full()
+                .h(px(metrics.row_height()))
+                .overflow_hidden()
+                .flex()
+                .items_center()
+                .gap(px(metrics.space()))
+                .pl(px(metrics.padding() + metrics.rem_pixels(f32::from(depth))))
+                .pr(px(metrics.padding()))
+                .bg(theme.color(if is_selected {
+                    Token::GhostSelected
+                } else {
+                    Token::GhostBackground
+                }))
+                .hover(move |element| element.bg(theme.color(Token::GhostHover)))
+                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                    window.focus(&this.focus, cx);
+                    this.press(index, generation, event.click_count(), cx);
+                }))
+                .child(chevron);
+            if let Some(row) = &row {
                 if let Some(icon) = row.icon {
                     element = element.child(div().flex().flex_shrink_0().child(icon.draw(
                         theme,
@@ -342,6 +555,7 @@ impl Tree {
                         metrics,
                     )));
                 }
+                // The label as the source gave it, also when it is the fault.
                 element = element.child(
                     TruncatedLabel::new(
                         ("tree-label", index),
@@ -350,39 +564,58 @@ impl Tree {
                     )
                     .content_style(true),
                 );
-                if let Some(detail) = &row.detail {
-                    element = element.child(
-                        div()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .text_color(theme.color(Token::TextMuted))
-                            .child(detail.clone()),
-                    );
-                }
-                Some(
-                    element
-                        .child(
-                            canvas(
-                                |_, _, _| {},
-                                move |bounds, _, _, _| {
-                                    painted.borrow_mut().rows.push(TreeRowFrame {
-                                        index,
-                                        bounds,
-                                        depth,
-                                        expanded,
-                                        selected,
-                                    })
-                                },
-                            )
-                            .absolute()
-                            .top_0()
-                            .left_0()
-                            .size_full(),
+            }
+            if let Some(fault) = fault {
+                // The fault in words with its icon; colour is not the only signal.
+                element = element.child(
+                    div()
+                        .flex()
+                        .flex_shrink_0()
+                        .items_center()
+                        .gap(px(metrics.space()))
+                        .text_color(theme.color(Token::Error))
+                        .child(Icon::Error.draw(theme, Token::Error, metrics))
+                        .child(SharedString::from(fault.to_string())),
+                );
+            }
+            if let Some(detail) = row.as_ref().and_then(|row| row.detail.clone()) {
+                element = element.child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_color(theme.color(Token::TextMuted))
+                        .child(detail),
+                );
+            }
+            elements.push(
+                element
+                    .child(
+                        canvas(
+                            |_, _, _| {},
+                            move |bounds, _, _, _| {
+                                painted.borrow_mut().rows.push(TreeRowFrame {
+                                    index,
+                                    bounds,
+                                    depth,
+                                    expanded,
+                                    selected: is_selected,
+                                    fault,
+                                })
+                            },
                         )
-                        .into_any_element(),
-                )
-            })
-            .collect()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                    )
+                    .into_any_element(),
+            );
+            before = match row {
+                None => Before::Missing,
+                Some(row) => Before::Row(row, parent),
+            };
+        }
+        elements
     }
 }
 
@@ -391,8 +624,9 @@ impl Render for Tree {
         let style = self.appearance.read(cx).snapshot();
         let metrics = style.metrics;
         let theme = style.theme;
+        let count = self.source.len();
         *self.frame.borrow_mut() = TreeFrame {
-            empty: self.rows.is_empty(),
+            empty: count == 0,
             ..TreeFrame::default()
         };
         let viewport = self.frame.clone();
@@ -428,7 +662,7 @@ impl Render for Tree {
                 .left_0()
                 .size_full(),
             );
-        root = if self.rows.is_empty() {
+        root = if count == 0 {
             root.child(
                 div()
                     .size_full()
@@ -440,15 +674,11 @@ impl Render for Tree {
             )
         } else {
             root.child(
-                uniform_list(
-                    "tree-rows",
-                    self.rows.len(),
-                    cx.processor(Self::render_rows),
-                )
-                .track_scroll(&self.scroll)
-                .flex_1()
-                .min_h_0()
-                .w_full(),
+                uniform_list("tree-rows", count, cx.processor(Self::render_rows))
+                    .track_scroll(&self.scroll)
+                    .flex_1()
+                    .min_h_0()
+                    .w_full(),
             )
         };
         root

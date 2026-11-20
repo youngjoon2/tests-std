@@ -13,8 +13,8 @@ use gpui::Keystroke;
 use hbs_ui::{
     editor::{
         COMPLETION_KEYMAP, DECORATION_PENDING_EDITS_MAX, DECORATION_SPANS_MAX, EDITOR_KEYMAP,
-        EditorError, FIND_BAR_KEYMAP, LANGUAGE_KEYMAP, MARK_MESSAGE_LINES_MAX, MARK_STALE_LABEL,
-        MENU_ITEMS_MAX, MENU_LEFT_OUT, mark_more_lines_text,
+        FIND_BAR_KEYMAP, LANGUAGE_KEYMAP, MARK_MESSAGE_LINES_MAX, MARK_STALE_LABEL, MENU_ITEMS_MAX,
+        MENU_LEFT_OUT, mark_more_lines_text,
     },
     fixtures::completion::{
         SiteEvidence, expected_completion_keymap, expected_contract28_strings,
@@ -54,10 +54,6 @@ fn the_strings_and_bounds_equal_their_hand_written_copy() {
     for (more, text) in expected.more_lines {
         assert_eq!(mark_more_lines_text(more), text);
     }
-    assert_eq!(
-        EditorError::NotInThisStage.to_string(),
-        expected.not_in_this_stage
-    );
     assert_eq!(DECORATION_SPANS_MAX, expected.decoration_spans_max);
     assert_eq!(
         DECORATION_PENDING_EDITS_MAX,

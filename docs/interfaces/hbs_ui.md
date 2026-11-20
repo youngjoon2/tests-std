@@ -27,7 +27,7 @@ T054에서 병합한 표면이다. T로 시작하는 번호는 피벗 전의 작
 | `editor::DocumentEditor`와 그 값 타입 | 계약 46. 글을 갖지 않는 문서 편집기와 찾기·바꾸기 막대(46.3~46.15). 계약 28이 장식(`Decorations`), 메뉴(`EditorMenu`), 진단 동작, 옵션 바꾸기, 줄 옮기기의 행을 더한다(28) |
 | `picker::Picker`, `picker::match_label` | 계약 46. 검색 칸 아래의 가상 목록과 키트의 제목 맞추기(46.16) |
 | `table::Table`, `table::TableColumns` | 계약 46. 머리 행이 고정된 가상 표(46.17) |
-| `tree::Tree`, `tree::TreeRow` | 계약 46. 호출자가 준 보이는 행의 가상 트리(46.18) |
+| `tree::Tree`, `tree::TreeRow`, `tree::TreeSource` | 계약 46. 호출자가 준 원천의 보이는 행을 묻는 가상 트리(46.18. 원천은 꾸러미 S2-CGa2) |
 | `modal::Modal`, `modal::ModalSpec`, `modal::overlay_layer` | 계약 46. 답이 셋까지인 상자와 그것을 띄우는 겹침 층(46.19) |
 | `fixtures`(기능 `fixtures`) | 계약 46. 손으로 만든 시험 값. 크레이트의 `tests\`에서만 부른다(46.21) |
 
@@ -86,9 +86,11 @@ focus_scope("root", &root_focus, style)
 
 ## 토큰 목록과 요소 대응
 
-`Token::ALL`은 아래 105개 색 토큰을 모두 열거한다. 각각 `.name()`은 표의 이름을,
+`Token::ALL`은 아래 111개 색 토큰을 모두 열거한다. 각각 `.name()`은 표의 이름을,
 `Theme::color`는 그 테마의 색을 준다. 색 값은 `ux.md` 9절과 같으며 시험이 그 문서의
-독립된 표를 읽어 모든 토큰을 대조한다. 색 리터럴은 `theme.rs`에만 있다.
+독립된 표를 읽어 모든 토큰을 대조한다. 그 표가 옮긴 참고서 §2.2의 표도 같은 방식으로
+읽어 모든 토큰을 대조한다(꾸러미 S2-CGa2). 색 리터럴은 `theme.rs`에만 있다. 구문 색
+여섯(`syntax.*`)은 계약 28이 더했다(28.4).
 
 | 이름 또는 묶음 | 요소 |
 |---|---|
@@ -108,6 +110,7 @@ focus_scope("root", &root_focus, style)
 | `error`, `warning`, `success`, `info`, `hint`, `predictive`, `unreachable`, `conflict`, `created`, `modified`, `deleted`, `renamed`, `hidden`, `ignored` 및 각각 `.background`, `.border` | 문구·아이콘과 함께 쓰는 상태 계열 |
 | `version_control.added/modified/deleted/word_added/word_deleted` | 차이 표시에 제공하는 값 |
 | `players[0].cursor/background/selection` | 선택과 커서에 제공하는 값 |
+| `syntax.keyword/variable/function/number/string/comment` | 문서 편집기의 토큰 색(28.4) |
 
 `OptionalToken`은 null 또는 한쪽에 없는 값을 별도 enum으로 둔다.
 `panel.focused_border`, `pane.focused_border`는 양쪽 모두 null이다.
@@ -850,7 +853,7 @@ UIA나 화면 낭독기 지원은 이 작업의 확인 범위에 없다.
 | `editor` | `DocumentEditor`: 글을 갖지 않는 문서 편집기와 그 찾기·바꾸기 막대 | S1-G1a |
 | `picker` | `Picker`: 검색 칸 아래의 가상 목록. `match_label`: 키트의 제목 맞추기 | S1-G1b |
 | `table` | `Table`: 머리 행이 고정된 가상 표 | S1-G1b |
-| `tree` | `Tree`: 호출자가 준 보이는 행의 가상 트리 | S1-G1b |
+| `tree` | `Tree`: 호출자가 준 원천(`TreeSource`)의 보이는 행을 묻는 가상 트리 | S1-G1b. 원천은 S2-CGa2(46.18) |
 | `modal` | `Modal`: 답이 셋까지인 상자. `overlay_layer`: 그것을 띄우는 겹침 층 | S1-G1b |
 | `tabs` | `TabBar`의 넓힘: 항목의 툴팁, 저장 안 된 표시, 닫기 표시와 닫기 요청, 선택의 까닭, 포커스를 가져가지 않는 선택, 그리기 기록 | S1-G1b |
 | `fixtures` | 기능 `fixtures` 뒤의 손으로 만든 시험 값(46.21) | 계약 46 |
@@ -907,7 +910,7 @@ UIA나 화면 낭독기 지원은 이 작업의 확인 범위에 없다.
 | 편집기 | `src/editor/`의 `mod.rs`(표면, 위젯 상태, 동작, 찾기, 원본 바꾸기, 주인의 편집), `text.rs`(줄, 캐럿 자리, 글자, 낱말), `rules.rs`(46.7의 편집 규칙), `layout.rs`(줄의 표시 글), `element.rs`(그리기, gutter, 그리기 기록, 찾기 막대, 포인터), `input.rs`(입력 handler). 입력 핵에 더한 것은 `input_buffer.rs`(46.10)와 `input_keymap.rs`(46.6) | S1-G1a | `tests/editor/`(`cases`, `frame`, `keys`, `ime`, `find`), 견본 `examples/gallery/editor.rs`의 시험 |
 | 고르기 목록 | `src/picker.rs` | S1-G1b | `tests/picker/` |
 | 표 | `src/table.rs`. 목록 키의 계산(`list_key_target`, `page_rows`)은 트리와 함께 쓴다 | S1-G1b | `tests/table/` |
-| 트리 | `src/tree.rs` | S1-G1b | `tests/tree/` |
+| 트리 | `src/tree.rs` | S1-G1b. 행의 원천으로 바꾼 것은 S2-CGa2(46.18) | `tests/tree/`, 탐침 `tests/surface/contract28.rs`(28.13) |
 | 모달과 겹침 층 | `src/modal.rs` | S1-G1b | `tests/modal/` |
 | 탭 막대의 넓힘 | `src/tabs.rs`. 툴팁의 글은 소스 안의 시험 모듈 `tooltip_tests`가 본다 | S1-G1b | `tests/tabs/` |
 | fixture | `src/fixtures/`(46.21, 근거 타입 `fixtures::Evidence` 하나) | 계약 46 | `tests/fixture/` |
@@ -1762,39 +1765,99 @@ impl Table {
 
 ### 46.18 트리 (`tree`)
 
+꾸러미 S2-CGa2가 이 절의 묶음 표면(`set_rows`: 보이는 행 전부를 한 번에 받아 전경에서 검사)을
+**행의 원천**으로 바꾸었다(S2-CG 결정 8절, OD-46 (b)). 5만 행 묶음 하나를 받는 `set_rows`가 22~27 ms였다
+(28.13). 키, 포인터, 선택, 빈 트리, 읽기의 동작은 1단계 그대로다. 같은 일을 하는 묶음의 길은 남기지
+않았다.
+
 ```rust
 pub struct TreeRow { pub id: SharedString, pub depth: u16, pub label: SharedString, pub detail: Option<SharedString>,
     pub icon: Option<Icon>, pub expanded: Option<bool> }                        // expanded: None = 잎
+pub trait TreeSource {                                                          // 주인이 구현한다
+    fn len(&self) -> usize;                                                     // 보이는 행의 수
+    fn is_empty(&self) -> bool { self.len() == 0 }                              // 주어진 함수
+    fn row(&self, index: usize) -> Option<TreeRow>;                             // 끝 너머는 None
+    fn position(&self, id: &str) -> Option<usize>;                              // 그 식별의 행
+    fn parent(&self, index: usize) -> Option<usize>;                            // 한 단계 얕은 가장 가까운 앞 행. 깊이 0은 None
+}
 pub enum TreeError { DuplicateId { index: usize }, DepthJump { index: usize }, EmptyLabel { index: usize },
-    UnknownId }                                                                 // + Copy, Display, Error
+    MissingRow { index: usize }, WrongParent { index: usize }, UnknownId }      // + Copy, Display, Error
 pub enum TreeEvent { Selected { id: SharedString }, ToggleRequested { id: SharedString, expand: bool }, Activated { id: SharedString } }
-pub struct TreeRowFrame { pub index: usize, pub bounds: Bounds<Pixels>, pub depth: u16, pub expanded: Option<bool>, pub selected: bool }
+pub struct TreeRowFrame { pub index: usize, pub bounds: Bounds<Pixels>, pub depth: u16, pub expanded: Option<bool>, pub selected: bool,
+    pub fault: Option<TreeError> }
 pub struct TreeFrame { pub constructed: usize, pub rows: Vec<TreeRowFrame>, pub viewport: Option<Bounds<Pixels>>, pub empty: bool }   // + Default
 pub struct Tree { /* 비공개 */ }   // EventEmitter<TreeEvent>, Focusable, Render
 impl Tree {
     pub fn new(empty_label: impl Into<SharedString>, appearance: Entity<UiAppearance>, tab_index: isize, cx: &mut Context<Self>) -> Self;
     pub fn selected(&self) -> Option<SharedString>; pub fn frame(&self) -> TreeFrame;
-    pub fn set_rows(&mut self, rows: Vec<TreeRow>, cx: &mut Context<Self>) -> Result<(), TreeError>;
+    pub fn set_source(&mut self, source: Rc<dyn TreeSource>, cx: &mut Context<Self>);
     pub fn select(&mut self, id: &str, cx: &mut Context<Self>) -> Result<(), TreeError>;
 }
 ```
 
-- **행.** 호출자가 **보이는** 행을 차례대로 깊이와 함께 준다. 부품은 계층도 펼침 상태도 갖지
-  않는다. 고정 높이의 가상 행이고 보이는 행만 만든다(`VirtualList`처럼). 행의 높이는 키트 목록의
-  행 높이(`UiMetrics::row_height`)이고 여백은 `padding`과 `space`다(46.16과 같다). 깊이마다 1rem
-  들여 쓴다.
-  펼칠 수 있는 행에는 모양으로 상태를 보이는 갈매기 표시가 있다.
-- **검사.** `set_rows`는 묶음 전체를 거절한다: 깊이가 0보다 깊은 첫 행, 앞 행보다 두 단계 이상
-  깊은 행(`DepthJump`), 앞 행과 같은 식별(`DuplicateId`), 비었거나 공백뿐인 이름(`EmptyLabel`).
-- **선택.** 키보드 선택 하나이고 `set_rows` 너머로 식별로 남는다. 사라지면 `None`이다.
-  `select(id)`는 그 식별의 행이 없으면 `UnknownId`다. 빈 트리는 호출자의 `empty_label`을 보인다.
+- **원천.** 주인이 **보이는** 행을 차례대로 깊이와 함께 갖고, 트리에는 그 행의 원천
+  (`Rc<dyn TreeSource>`)을 준다. 편집기의 `EditorSource`와 같은 모양이다(46.3). 부품은 계층도 펼침
+  상태도 갖지 않는다. 원천은 바뀌지 않는 값이다: 트리에 준 뒤로 살아 있는 동안 같은 답을 준다.
+  행을 바꾸려면 새 원천을 `set_source`로 준다. 트리는 그리는 동안과 키와 누르기를 다루는 동안 전경에서
+  원천에 묻는다.
+- **원천에 묻는 것.** 트리는 그리는 행과, 키나 누르기가 닿는 행만 묻는다.
+  - 그리기: 한 프레임에 만드는 행마다 `row`, `position`, `parent`를 한 번씩 묻고, 만드는 범위마다 그
+    범위 첫 행의 앞 행을 `row`와 `parent`로 한 번 더 묻는다(첫 행의 깊이와 부모를 보려고). 앞 행보다
+    얕아지는 행은 그 단계마다 `parent`를 하나 더 묻는다. 만드는 행은 보이는 행과 목록의 재사용 행이다
+    (gpui `uniform_list`는 행 높이를 재려고 프레임마다 첫 행을 한 번 만든다). 그래서 한 프레임에 묻는
+    행의 수는 원천의 행 수와 상관없다(28.13의 측정: 5만 행에서 22행).
+  - 키와 누르기: 그 행과 앞 행, 그 행의 부모. `left`는 원천의 `parent`로 부모에 가고 행을 거슬러 읽지
+    않는다.
+  - `set_source`: 선택이 있으면 그 식별의 `position`과, 그 행과 앞 행과 그 부모. 선택이 없으면 아무
+    것도 묻지 않는다. 행을 검사하지도 옮겨 담지도 않는다.
+- **행.** 고정 높이의 가상 행이고 보이는 행만 만든다(`VirtualList`처럼). 행의 높이는 키트 목록의 행
+  높이(`UiMetrics::row_height`)이고 여백은 `padding`과 `space`다(46.16과 같다). 깊이마다 1rem 들여
+  쓴다. 펼칠 수 있는 행에는 모양으로 상태를 보이는 갈매기 표시가 있다.
+- **검사: 언제, 어디서.** 트리는 묻는 행을 **물을 때마다** 검사한다: 그릴 때 그 프레임에 만드는 행,
+  키나 누르기가 닿는 행, `select`와 `set_source`가 찾는 행. 원천 전체를 미리 검사하지 않는다(그러면
+  행 수에 비례한다). 한 행의 검사는 차례대로 보고 첫 결함 하나다.
+  1. `MissingRow { index }`: `len()`보다 앞의 번호인데 `row`가 `None`이다. 앞 행이 없으면 그 행의
+     깊이와 부모를 확인할 수 없으므로 그 행도 앞 행의 번호로 `MissingRow`다.
+  2. `DepthJump { index }`: 첫 행이 0보다 깊거나, 앞 행보다 두 단계 이상 깊다(1단계와 같다).
+  3. `WrongParent { index }`: `parent`의 답이 깊이가 정하는 부모가 아니다. 깊이가 정하는 부모는 앞
+     행보다 한 단계 깊으면 앞 행이고, 아니면 앞 행에서 원천의 `parent`를 그 행의 깊이까지 거슬러 오른
+     행(그 행의 앞 형제)의 부모다. 깊이 0의 행은 부모가 없다. 오르는 길에 원천의 답이 앞 행이 아니거나
+     없으면 그것도 `WrongParent`다.
+  4. `DuplicateId { index }`: `position(행의 식별)`이 이 행이 아니다. 다른 행과 식별이 같거나(그
+     식별은 다른 행을 가리킨다) 원천의 답이 다르다.
+  5. `EmptyLabel { index }`: 이름이 비었거나 공백뿐이다(1단계와 같다).
+- **걸린 행.** 검사에 걸린 행은 **숨기지도 고쳐 그리지도 않는다**(AGENTS 2절). 원천이 준 그 자리에,
+  원천이 준 깊이, 갈매기 표시, 아이콘, 이름(비었어도 그대로)으로 그리고, 이름 뒤에 결함의 글
+  (`TreeError`의 `Display`)을 `Icon::Error`와 `error` 토큰으로 붙인다. 색만이 신호가 아니다. 행이
+  없는 자리(`MissingRow`)는 깊이 0의 잎으로 그리고 결함의 글만 있다. `frame().rows`의 그 행에
+  `fault`가 있다.
+  - 걸린 행은 **누구에게도 이름으로 알리지 않는다**: 그 행의 식별은 그 행을 가리키지 않을 수 있다.
+    목록의 키와 누르기로 선택은 그 행에 갈 수 있고(보이는 행을 키보드에서 건너뛰지 않는다) 그 행이
+    선택으로 그려지지만, `Selected`를 보내지 않고 `selected()`는 `None`이다. 그 행에서 `right`,
+    `left`, `enter`, `space`는 소비되고 아무 일도 없다. 갈매기 표시를 눌러도, 두 번 눌러도 사건이
+    없다. `select(그 식별)`은 그 행의 결함을 `Err`로 돌려주고 아무것도 바꾸지 않는다. 새 원천이 오면
+    걸린 행 위의 선택은 따라갈 식별이 없으므로 `None`이 된다(사건 없음).
+  - 앞 행이 걸렸으면 다음 행도 그 앞 행을 바탕으로 확인하므로 함께 걸릴 수 있다(앞 행이 없을 때의
+    `MissingRow`, 깊이가 어긋난 앞 행 뒤의 `WrongParent`).
+  - 트리는 결함을 사건으로 알리지 않는다. 결함은 원천의 잘못이고, 그 행과 기록에 보인다.
+- **원천 바꾸기와 세대.** `set_source`는 원천을 바꾸고 다음 그리기부터 그 원천을 그린다. 트리는 받은
+  원천의 수를 안에서 세대로 센다(공개하지 않는다). 앞 원천으로 그린 행을 누른 것(원천이 바뀐 뒤 아직
+  그리지 않은 프레임의 누르기)은 아무 일도 하지 않는다: 그 번호의 행이 이제 다른 행일 수 있다. 사건은
+  번호가 아니라 식별을 싣는다. 그래서 주인은 늦은 사건을 자기의 지금 상태에서 식별로 다룬다.
+- **선택.** 키보드 선택 하나이고 원천 너머로 **식별로** 남는다: 새 원천에서 그 식별의 행이 검사를
+  지나면 그 행으로 옮기고 보이게 하고, 아니면 `None`이다(사건 없음). `select(id)`는 원천에 그 식별의
+  행이 없으면(또는 `position`의 행이 그 식별이 아니면) `UnknownId`, 그 행이 걸린 행이면 그 결함이다.
+  빈 원천(행 0개)이면 호출자의 `empty_label`을 보인다.
+- **펼침.** 펼침 상태는 주인의 것이다. 트리는 `ToggleRequested { id, expand }`로 요청만 하고 스스로
+  펼치지 않는다. 주인은 그 식별의 펼침을 바꾸고 보이는 행을 새로 만들어 새 원천을 준다. 그 사이에
+  트리는 지금 원천을 그린다.
 - **키.** 목록의 키(`up`, `down`, `home`, `end`, `pageup`, `pagedown`). `right`: 접힌 행이면
   `ToggleRequested { expand: true }`, 펼친 행이면 첫 자식으로 간다. `left`: 펼친 행이면
   `ToggleRequested { expand: false }`, 아니면 부모로 간다. `enter`와 `space`: 펼칠 수 있는 행이면
   `ToggleRequested`, 잎이면 `Activated`.
 - **포인터.** 누르면 고른다. 갈매기 표시를 누르면 펼침을 요청한다. 두 번 누르면 `Activated`다.
 - **읽기**(결정 9절의 읽기 5, 6, 9).
-  - `select`는 선택이 바뀔 때 `Selected`를 보낸다. `set_rows`로 사라진 선택에는 사건이 없다.
+  - `select`는 선택이 바뀔 때 `Selected`를 보낸다. 새 원천으로 사라진 선택에는 사건이 없다.
   - 갈매기 표시를 누르면 펼침만 요청하고 선택하지 않는다(탭의 닫기 표시와 같다).
   - 선택이 있을 때 다음 키는 아무 일도 하지 않지만 소비된다: 자식이 없는 펼친 행의 `right`, 부모가
     없는 깊이 0 행의 `left`, 잎의 `right`. 선택이 없으면 `right`, `left`, `enter`, `space`를 소비하지
@@ -1803,7 +1866,54 @@ impl Tree {
   - 1단계의 트리에는 스크롤 막대가 없다. `pageup`과 `pagedown`은 언제나 받는다(46.17과 같다).
 - 부품은 사건만 알린다. 누르기나 `space`가 무엇을 여는지(Zed의 프로젝트 패널은 한 번 누르기와
   `space`에 미리보기를 연다, 참고서 §9.5)는 탐색 화면이 자기 참고서 절과 함께 정한다.
-- 기록(`frame()`)은 만든 행 수, 그린 행마다 깊이·펼침·선택, 보이는 영역, 빈 상태다.
+- 기록(`frame()`)은 만든 행 수, 그린 행마다 번호·깊이·펼침·선택·결함, 보이는 영역, 빈 상태다. 걸린
+  행의 깊이와 펼침은 원천이 준 값이고, 행이 없는 자리는 깊이 0과 `None`이다.
+
+**보장.**
+
+- 한 프레임에 원천에 묻는 행은 그 프레임에 만드는 행과 범위마다 하나다. `set_source`는 행을 묻지
+  않거나(선택 없음) 둘까지 묻는다. 키 하나는 몇 행을 묻는다. 어느 것도 원천의 행 수에 비례하지 않는다.
+- 검사에 걸린 행은 그 자리에 원천이 준 대로 결함의 글과 함께 보이고, 사건과 `selected()`에 그 행의
+  식별이 나오지 않는다.
+- 사건의 식별은 검사를 지난 행의 것이다. 선택은 식별로 원천 너머로 남는다.
+
+**호출자의 의무.**
+
+- 원천을 바뀌지 않는 값으로 준다. 답은 싸고 행을 훑지 않는다(`position`과 `parent`는 미리 만든 표의
+  찾기). 트리가 전경에서 부른다.
+- `parent`는 한 단계 얕은 가장 가까운 앞 행이다. `position`은 식별마다 한 행이다. 식별은 행마다
+  다르다. 어기면 그 행은 걸린 행으로 보인다.
+- 많은 행(탐색 화면의 5만 행)은 행과 두 표를 백그라운드 executor에서 만들고, 끝난 원천만 전경에서
+  `set_source`로 준다(PF-3, 계획 7.2절 5). 더 늦게 끝난 앞 세대의 원천은 버린다.
+- **앞 원천의 메모리.** 트리는 `set_source`에서 앞 원천의 `Rc`를 놓을 뿐이다. 그것이 마지막 손잡이면 그
+  원천의 행은 그 자리(전경)에서 풀린다. 5만 행에서 그것만으로 2.5~4.9 ms였다(28.13, test 프로필). 그래서 많은
+  행의 주인은 행을 `Arc`로 나눠 쥐고, 원천을 바꿀 때 앞 행의 손잡이를 백그라운드에서 놓는다.
+- 펼침 요청에는 새 원천으로 답한다(또는 답하지 않는다). 트리는 스스로 펼치지 않는다.
+
+**호출자가 가정하면 안 되는 것:** 트리가 원천 전체를 검사한다(묻는 행만 본다. 그리지 않은 행의 결함은
+그 행을 그릴 때 보인다). 걸린 행이 사건을 보낸다. 선택이 걸린 행에 있을 때 `selected()`가 무엇을
+돌려준다. 트리가 원천을 복사해 쥔다(받은 `Rc`를 쥔다). 트리가 앞 원천의 메모리를 백그라운드에서
+푼다. `ToggleRequested` 뒤에 행이 스스로 펼쳐진다. 사건의 행 번호(사건에는 식별만 있다).
+
+**사례 목록**(이 꾸러미의 시험: `tests/tree`, `tests/fixture/kit.rs`, `tests/surface/kit.rs`,
+`tests/surface/contract28.rs`의 탐침).
+
+- 원천: 5만 행에서 한 프레임에 묻는 행이 만든 행과 범위의 앞 행뿐이고 그 번호가 그리는 자리 둘레에만
+  있음(처음, 가운데, 끝). 선택 없는 `set_source`는 아무것도 묻지 않고 앞 원천도 읽지 않음. 선택 있는
+  `set_source`는 행 둘, `position` 둘, `parent` 둘까지. `left`가 5만 행 떨어진 부모로 가며 그 사이의
+  행을 묻지 않음.
+- 기록: 깊이·펼침·선택·결함 없음, 행의 높이와 이음.
+- 걸린 행: 고정 fixture의 걸린 원천 아홉(첫 행이 깊음, 두 단계 깊음, 앞 행의 식별, 빈 이름, 공백뿐인
+  이름, 주지 않는 끝 행, 가장 가까운 앞 행이 아닌 부모, 깊이 0 행의 부모, 한 단계 얕아진 뒤 맞는
+  깊이지만 가장 가깝지 않은 부모)마다 그 행만 그 결함으로 제자리에 그려짐. 가운데가 빈 원천에서 빈
+  자리와 그 다음 행. 걸린 행으로 가는 키와 누르기에 사건이 없고 `selected()`가 `None`, 그 행의 키
+  넷과 갈매기 표시와 두 번 누르기에 사건 없음, `select`가 그 결함, 새 원천에서 그 선택이 사라짐. 식별이
+  다른 행을 가리키는 행은 그 식별로 불리지 않음.
+- 원천 바꾸기: 선택이 식별로 옮겨 감과 사라짐(사건 없음), 앞 원천으로 그린 행의 누르기는 아무 일도
+  없음.
+- 1단계의 동작: 목록의 키, `right`와 `left`, `enter`와 `space`, 누르기·갈매기 표시·두 번 누르기,
+  알 수 없는 식별, 빈 트리와 빈 원천, 글꼴을 따르는 행.
+- 견본(`examples/gallery/tree.rs`): 쪽이 자기 원천(`PageRows`)을 만들고 펼침 요청마다 새 원천을 준다.
 
 ### 46.19 모달과 겹침 층 (`modal`)
 
@@ -1952,7 +2062,7 @@ impl TabBar {
 | `fixtures::cases` | `editor_cases()`: 46.7~46.11의 규칙을 바이트로 적은 사례(`EditorCase`와 `Step`, 되풀이 방법은 모듈 문서). 주인의 호출(`SetSource`, `SetSelection`, `Answer`, `OwnerEdit`)은 단계마다 기대하는 돌려받는 값을 적는다. 묶음: 이동과 선택, 친 글자(`Err`로 끝난 호출 뒤의 묶음 포함), 빈 선택의 `tab`, 줄바꿈, 지우기, 낱말 지우기, 들여쓰기와 내어쓰기, 주석(넣는 자리의 캐럿 포함), 줄 옮기기(닿지 않은 줄의 시작에서 끝나는 선택 포함), 줄 복제, 클립보드, 되돌리기, IME, 포인터(두 번 누르기 포함), 밖에서 온 글(맞지 않는 `Replaced` 쌍 포함), 주인의 편집(거부, 낡은 세대, 위치 오류), 찾기(두 번째 답 포함). `utf16_reject_cases()`: 한 줄 입력과 편집기가 같은 `InputError`로 거부하고 아무것도 바꾸지 않을 UTF-16 범위 |
 | `fixtures::keys` | `expected_editor_keymap()`, `expected_find_bar_keymap()`: 46.6의 두 표를 줄마다 근거와 함께. `expected_editor_strings()`: 46.11의 문구 |
 | `fixtures::picker` | `expected_picker_keymap()`: 46.16의 키 표를 근거와 함께. `match_cases()`, `order_cases()`: 맞추기와 순서의 사례(라틴 문자, 한글, 대소문자, 빈칸이 든 검색어, 맞지 않음, 빈 검색어, 바이트로 세면 차례가 바뀌는 사례) |
-| `fixtures::rows` | `tree_rows_valid()`, `tree_rows_invalid()`, `table_columns_valid()`, `table_columns_invalid()`, `modal_specs_invalid()`: 올바른 묶음과, 규칙 하나씩을 어기고 기대 오류를 단 묶음. `tab_items()`: 저장 안 된 탭과 닫을 수 있는 탭이 여러 쪽에 걸친 열두 탭. `expected_kit_strings()`: 탭 막대와 고르기 목록의 문구 |
+| `fixtures::rows` | `tree_rows_valid()`, `table_columns_valid()`, `table_columns_invalid()`, `modal_specs_invalid()`: 올바른 묶음과, 규칙 하나씩을 어기고 기대 오류를 단 묶음. `RowSource`(꾸러미 S2-CGa2): 손으로 쓴 행 위의 `TreeSource`. `position`은 그 식별의 첫 행, `parent`는 한 단계 얕은 가장 가까운 앞 행을 `new`에서 한 번 만든 표로 답하고, 물은 행의 번호와 `position`·`parent`의 횟수를 기록한다. `with_len`(주지 않는 끝 행)과 `with_parent`(한 행의 부모를 달리 답함)로 의무를 어기는 원천을 만든다. `tree_sources_invalid()`: 한 행이 규칙 하나를 어긴 원천과 그 행과 결함(46.18의 다섯 갈래 모두). `tab_items()`: 저장 안 된 탭과 닫을 수 있는 탭이 여러 쪽에 걸친 열두 탭. `expected_kit_strings()`: 탭 막대와 고르기 목록의 문구 |
 
 **통합 시험 대상.** 크레이트의 통합 시험 대상은 `tests/hbs_ui.rs` 하나다. 기능 없이 빌드하면
 `compile_error!`로 멈추므로 `--all-features`로 돌린다. 모듈은 `mod.rs`가 있는 폴더다.
@@ -2140,7 +2250,9 @@ impl TabBar {
   확인표 1차에 오른다(`ux.md` 4.8, 12절). "참고서 §N"은 `zed-reference.md`의 절이다.
 - **상태.** 꾸러미 S2-CGa 행 1이 표면, 값 타입, `Decorations::new`, 두 키 표, 줄 옮기기의 행,
   `TabSelected::changed`, 고정 문구, 두 탐침을 썼다. 그리기, 키, 메뉴, 이동, 옵션, 다시 누름의
-  본문은 꾸러미 S2-G1이 쓴다. 그때까지의 자리(`NotInThisStage`)는 28.16에 있다.
+  본문은 꾸러미 S2-G1이 쓴다. 그때까지의 자리(`NotInThisStage`)는 28.16에 있다. 계약 변경 꾸러미
+  S2-CGa2(S2-CG 결정 8절)가 테마의 구문 색 토큰 여섯(28.4), 단계 표지가 있는 곳의 정리(28.14,
+  28.16), 확인할 것 7의 답인 트리의 행 원천(46.18, 28.13)을 더했다.
 
 ### 28.1 표면
 
@@ -2251,8 +2363,13 @@ pub struct TabSelected { pub index: usize, pub cause: TabSelectCause, pub change
 - **토큰.** 토큰 범위는 글을 그 종류의 색으로 칠한다. 범위 밖의 글은 `editor.foreground`다. 종류와
   색의 짝은 `ux.md` 9절의 "구문 색"이다: `Keyword`는 One 테마 `syntax`의 `keyword`, `Name`은
   `variable`, `Command`는 `function`, `Literal`은 `number`, `Text`는 `string`, `Comment`는
-  `comment`다. 키트의 `Token`이 이 여섯 값을 갖는 일은 28.17의 요청 1이다(값이 아직 `ux.md` 9절과
-  참고서 §2.2에 없다). `frame().tokens`는 그린 줄의 토큰 범위와 칠한 토큰이다.
+  `comment`다. 키트의 토큰으로는 `Keyword` → `Token::SyntaxKeyword`(`syntax.keyword`),
+  `Name` → `Token::SyntaxVariable`(`syntax.variable`), `Command` → `Token::SyntaxFunction`
+  (`syntax.function`), `Literal` → `Token::SyntaxNumber`(`syntax.number`), `Text` →
+  `Token::SyntaxString`(`syntax.string`), `Comment` → `Token::SyntaxComment`(`syntax.comment`)다.
+  값은 `ux.md` 9절의 토큰 값 표에 있고 "토큰 목록과 요소 대응"의 시험이 본다(꾸러미 S2-CGa2).
+  `syntax.variable`은 두 테마에서 `editor.foreground`와 값이 같아서 `Name`은 범위 밖의 글과 같은
+  색으로 보인다(참고서 §2.2). `frame().tokens`는 그린 줄의 토큰 범위와 칠한 토큰이다.
 - **표시.** 표시는 그 범위에 밑줄이다. 밑줄의 색은 모양과 같은 이름의 상태 토큰(`error`, `warning`,
   `info`, `hint`)이다(`ux.md` 9절의 토큰 대응). `frame().marks`는 그린 조각마다 하나다.
 - **메시지 띠.** 색은 유일한 신호가 아니다(`ux.md` 3절). 캐럿 아래의 첫 표시(28.7의 "아래")는
@@ -2477,12 +2594,36 @@ pub struct TabSelected { pub index: usize, pub cause: TabSelectCause, pub change
 `StatusLabel`, `Icon`, `UiMetrics`를 읽기만 한다. `src/editor/**` 밖에서 바꿔야 하는 파일은 없다
 (`modal.rs`, `list.rs`, `scrollbar.rs`, `lib.rs` 그대로). 메시지 띠와 아이콘(28.4)도 같다.
 
-**확인할 것 7: `Tree::set_rows`에 50 000행.** 시험 `probe_tree_set_rows_takes_50_000_rows_and_reports_its_time`이
-탐색 화면 모양의 행 50 000개(폴더 50개, 그 아래 폴더 9개씩, 그 아래 파일 110개씩, 경로 모양의
-식별)를 만든 뒤 시계를 켜고 `set_rows` 한 번(모든 행의 검사와 바꾼 행의 버림 포함)을 7번 재서
-표준 오류로 찍는다. 시험은 시간을 판정하지 않는다: 결과가 `Ok`, 보이는 행만 만듦, 마지막 행의
-선택을 본다. 측정값은 꾸러미 S2-CGa의 보고(행 1)에 있고, 주도 세션이 그것으로 OD-46을 정한다
-(S2-CG 결정 2절). 시험 플랫폼의 값이고 Windows 창의 값이 아니다.
+**확인할 것 7: 트리에 50 000행.** 행 1의 탐침은 탐색 화면 모양의 행 50 000개(폴더 50개, 그 아래 폴더
+9개씩, 그 아래 파일 110개씩, 경로 모양의 식별)로 묶음 표면의 `set_rows` 한 번(모든 행의 검사와 바꾼
+행의 버림 포함)을 7번 재었고, test 프로필에서 22.4~27.3 ms였다(꾸러미 S2-CGa의 보고, 행 1). 주도
+세션이 그것으로 OD-46을 (b)로 정했다(S2-CG 결정 8절). 그래서 꾸러미 S2-CGa2가 트리를 행의 원천으로
+바꾸었고(46.18), 같은 행으로 같은 방식의 탐침을 다시 썼다:
+`probe_tree_source_of_50_000_rows_asks_for_the_painted_rows_and_reports_the_time_of_a_new_source`.
+시험은 시간을 판정하지 않는다. 묻는 행의 수, 선택이 식별로 남음을 본다.
+
+- 원천 둘(같은 행, 따로 만든 것)을 번갈아 7번 준다. 가운데 행을 고른 채라 `set_source`마다 그 식별을
+  따라간다. 주인이 앞 원천의 손잡이를 쥐고 있어 호출 안에서 풀리는 행은 없다. 그 뒤 프레임 하나가
+  묻는 행을 센다. 이어서 시험이 손잡이를 놓아 트리가 앞 원천의 마지막 손잡이를 쥔 채 새 원천을 7번
+  준다(호출 안에서 앞 원천의 5만 행이 풀린다).
+- 시간은 호출 하나만(`set_source` 앞뒤, 갱신 안에서) 잰다. 행 1처럼 갱신 전체(`harness.update`)를
+  재면, gpui 시험 플랫폼은 알린 갱신이 끝날 때 창을 그리므로 그 프레임도 든다. 행 1의 22.4~27.3 ms에도
+  그 프레임이 들어 있었다(이 꾸러미가 찾은 것. 아래 표의 둘째 줄이 그 프레임의 몫이다).
+
+시험 하나만 `--test-threads 1`로 두 번 돌렸다. 빌드는 test 프로필(`opt-level` 0)이고, 이 worktree의
+다른 빌드는 없었으며 다른 worktree의 빌드는 통제하지 않았다. 값은 1회째 / 2회째다.
+
+| 잰 것 | 최소 | 중앙 | 최대 |
+|---|---|---|---|
+| `set_source` 호출 하나, 주인이 앞 원천을 쥠 | 6 / 6 µs | 6 / 6 µs | 7 / 7 µs |
+| 같은 것을 갱신 전체로(호출과 그 뒤에 그리는 프레임 하나) | 3.42 / 3.45 ms | 3.47 / 3.49 ms | 3.53 / 3.55 ms |
+| `set_source` 호출 하나, 트리가 앞 원천의 마지막 손잡이를 쥠(5만 행을 풂) | 2.54 / 2.58 ms | 2.79 / 2.81 ms | 4.63 / 4.90 ms |
+
+- 프레임 하나가 원천에 물은 행: 22(만든 행 21, 그린 행 19). 원천의 행 수와 상관없다.
+- 시험 플랫폼의 값이고 Windows 창이나 최적화 빌드의 값이 아니다. 같은 시험이
+  `.\tools\cargo.ps1 test -p hbs_ui --all-features --test hbs_ui '--' probe_tree --nocapture`로 잰다.
+- 그래서 원천을 바꾸는 전경의 일은 행 수와 상관없고, 남는 것은 앞 원천의 메모리를 어디서 푸는가다.
+  그것은 주인의 의무로 두었다(46.18의 "앞 원천의 메모리").
 
 ### 28.14 fixture, 시험 대상, 사례 목록, 견본
 
@@ -2492,7 +2633,7 @@ pub struct TabSelected { pub index: usize, pub cause: TabSelectCause, pub change
 |---|---|
 | `expected_completion_keymap()` | 표 1을 줄마다 근거(`SiteEvidence`: 참고서의 표, 동작, 문맥, 출처 표시, 또는 우리가 정함과 그 동작의 참고서 줄)와 함께 |
 | `expected_language_keymap()` | 표 2를 같은 꼴로 |
-| `expected_contract28_strings()` | `더 있음`, `낡음`, `외 {n}줄`의 예, `NotInThisStage`의 글, 상한 넷 |
+| `expected_contract28_strings()` | `더 있음`, `낡음`, `외 {n}줄`의 예, 상한 넷. 단계 표지의 글은 싣지 않는다(28.16) |
 
 **시험 대상**(`tests/hbs_ui.rs`의 모듈).
 
@@ -2550,6 +2691,25 @@ pub struct TabSelected { pub index: usize, pub cause: TabSelectCause, pub change
 행 1의 자리는 계획 G-1의 단계 표지(`NotInThisStage`, 글 `이 단계에 없음`)다. S2-G1이 본문을 쓰고
 `EditorError::NotInThisStage`를 지운다.
 
+**표지가 있는 곳**(S2-CG 결정 8절과 9절, 꾸러미 S2-CGa2). S2-G1이 `src/editor/**`,
+`tests/decorations/**`, `tests/completion/**` 밖의 파일을 고치지 않고 그 갈래를 지울 수 있도록,
+갈래와 그 글은 아래에만 있다.
+
+| 곳 | 무엇 | S2-G1의 범위 |
+|---|---|---|
+| `src/editor/mod.rs` | 갈래의 정의와 글(`Display`), `set_options`, `set_decorations`, `set_menu`, `perform`의 표지 | 그렇다 |
+| `tests/decorations/mod.rs`, `tests/completion/mod.rs` | 표지를 보는 시험 다섯 | 그렇다 |
+| `examples/gallery/decorations.rs`, `examples/gallery/completion.rs` | 주석의 갈래 이름과 자리 쪽이 그리는 글 `이 단계에 없음`(컴파일에 닿지 않는다) | 그렇다(계획 10.2) |
+
+- fixture(`src/fixtures/**`), fixture 시험(`tests/fixture/**`), 표면 시험(`tests/surface/**`)은 그
+  갈래도 그 글도 부르지 않는다. 그 셋과 이 문서는 표지가 지워진 뒤에도 참인 것만 적는다. 다만 이
+  절(28.1의 오류 갈래 줄, 28.8의 표, 28.16)은 이 단계의 자리를 적은 기록이고, S2-G1이 병합된 뒤의
+  문서 정리가 고친다(물결 꾸러미는 `docs/**`를 고치지 않는다).
+- 같은 크레이트의 다른 오류 열거(`TreeError`, `PickerError` 같은 것)는 단계 표지를 갖지 않는다.
+- 꾸러미 S2-CGa2가 위 표의 범위 안 파일만 고쳐 갈래를 지워 보았다(`src/editor/mod.rs`의 갈래, 글,
+  다섯 자리와 두 시험 모듈의 표지 시험). `hbs_ui`와 `hbs_shell`의 모든 대상이 컴파일되었고 `hbs_ui`의
+  시험(소스 안, 통합, 견본)이 모두 통과했다. 그 시도는 되돌렸다.
+
 | 표면 | 행 1의 본문 | S2-G1 |
 |---|---|---|
 | `Decorations::new`와 접근자, 상수, 값 타입, 두 키 표, 문구 | 동작한다 | - |
@@ -2601,7 +2761,8 @@ pub struct TabSelected { pub index: usize, pub cause: TabSelectCause, pub change
    10). `theme.rs`의 시험이 그 표의 모든 행과 `Token`의 수를 견주므로 키트의 토큰 여섯과 표의 행은
    같은 커밋에 들어와야 한다. 행 1은 `ux.md`를 고칠 수 없어 `Token`을 넓히지 않았다. 값(참고서
    §2.2에 먼저)과, `ux.md` 9절과 `theme.rs`를 한 커밋에서 고칠 꾸러미가 필요하다. 그 전에는
-   S2-G1이 토큰 색을 칠할 수 없다.
+   S2-G1이 토큰 색을 칠할 수 없다. **답**(S2-CG 결정 8절): 꾸러미 S2-CGa2가 그 한 커밋을 했다.
+   토큰 여섯과 그 짝은 28.4에 있다.
 2. **아이콘과 낱말의 기록.** 28.4의 아이콘(낡음 `Icon::Refresh`, `Hint` `Icon::Info`)을 `ux.md`
    3절에 적는 일.
 3. **`ux.md`의 차이 표.** 28.15의 다르게 하는 것과 28.6의 [출발점]을 `ux.md` 4.1과 4.8에 적는 일.

@@ -320,7 +320,7 @@ pub fn expected_find_bar_keymap() -> Vec<FindBarKeyRow> {
     ]
 }
 
-/// The strings of `ux.md` 4.4 and the stage stub's text.
+/// The strings of `ux.md` 4.4.
 pub fn expected_editor_strings() -> EditorStrings {
     EditorStrings {
         query_placeholder: "찾기",

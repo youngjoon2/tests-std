@@ -1,6 +1,7 @@
 //! The working functions and value types of contract 28's kit share (S2-CGa row 1; S2-CG
 //! plan 5.5), the probe of plan 9, check 4 (the completion menu hosted inside the editor
-//! element) and the measurement of check 7 (`Tree::set_rows` with 50 000 rows).
+//! element) and the measurement of check 7 (the tree over 50 000 rows: since package
+//! S2-CGa2 a row source, `Tree::set_source`).
 //!
 //! Only what the contract delivers working is tested here, and only what stays true when
 //! package S2-G1 fills the kit share: `Decorations::new`, the line-move rows of a request, the
@@ -30,8 +31,11 @@ use hbs_ui::{
         EditorOptions, LANGUAGE_KEYMAP, LineBreak, LineMove, Mark, MarkSegment, MarkStyle,
         Selection, TokenKind, TokenSpan,
     },
-    fixtures::text::{HostCall, RecordingHost},
-    tree::{Tree, TreeRow},
+    fixtures::{
+        rows::RowSource,
+        text::{HostCall, RecordingHost},
+    },
+    tree::{Tree, TreeRow, TreeSource},
 };
 use std::{
     cell::{Cell, RefCell},
@@ -590,7 +594,7 @@ fn probe_a_press_on_the_menu_does_not_reach_the_text_under_it_and_keeps_the_focu
     assert!(probe.harness.is_focused(&focus));
 }
 
-// ---- plan 9, check 7: Tree::set_rows with 50 000 rows ----
+// ---- plan 9, check 7: the tree over 50 000 rows ----
 
 const TREE_ROWS: usize = 50_000;
 const TREE_RUNS: usize = 7;
@@ -634,44 +638,118 @@ fn explorer_rows() -> Vec<TreeRow> {
     rows
 }
 
+/// Min, median and max of `times` in microseconds, and all of them in order.
+fn spread(mut times: Vec<Duration>) -> String {
+    times.sort();
+    let micros: Vec<u128> = times.iter().map(Duration::as_micros).collect();
+    format!(
+        "min {} us, median {} us, max {} us (all: {micros:?})",
+        micros[0],
+        micros[micros.len() / 2],
+        micros[micros.len() - 1]
+    )
+}
+
+/// The check of plan 9, check 7, again over the row source that replaced the batch (S2-CG
+/// decisions 8, OD-46 (b); package S2-CGa2, `hbs_ui.md` 28.13). The time is printed and not
+/// judged: the test asserts what the tree asks and keeps.
 #[gpui::test]
-fn probe_tree_set_rows_takes_50_000_rows_and_reports_its_time(cx: &mut TestAppContext) {
+fn probe_tree_source_of_50_000_rows_asks_for_the_painted_rows_and_reports_the_time_of_a_new_source(
+    cx: &mut TestAppContext,
+) {
     let mut harness = Harness::new(cx, &[], |appearance, _, cx| {
         cx.new(|cx| Tree::new("행 없음", appearance, 1, cx))
     });
-    let mut times: Vec<Duration> = Vec::with_capacity(TREE_RUNS);
-    for _ in 0..TREE_RUNS {
-        let rows = explorer_rows();
-        assert_eq!(rows.len(), TREE_ROWS);
-        // The batch is built before the clock starts: only the foreground call is measured,
-        // the check of every row and the drop of the rows it replaces included.
+    let sources: Vec<Rc<RowSource>> = (0..2)
+        .map(|_| Rc::new(RowSource::new(explorer_rows())))
+        .collect();
+    assert!(sources.iter().all(|source| source.len() == TREE_ROWS));
+    // A selection in the middle, so that every new source has an id to follow.
+    let middle = "bench-25/group-4/test-055.hbt";
+    let first: Rc<dyn TreeSource> = sources[0].clone();
+    harness.update(|tree, _, cx| tree.set_source(first, cx));
+    harness.draw();
+    assert_eq!(
+        harness.update(|tree, _, cx| tree.select(middle, cx)),
+        Ok(())
+    );
+    // The owner keeps every source it gives, so the call frees no row (46.18: the owner
+    // frees rows off the foreground). The sources are built before the clock starts. Two
+    // times per run: the call alone, measured inside the update, and the whole update as
+    // S2-CGa row 1 measured `set_rows`, which includes the frame gpui's test platform draws
+    // when an update that notified ends.
+    let mut kept = Vec::with_capacity(TREE_RUNS);
+    let mut kept_with_frame = Vec::with_capacity(TREE_RUNS);
+    for run in 0..TREE_RUNS {
+        let source = sources[(run + 1) % 2].clone();
+        source.forget_asked();
+        let given: Rc<dyn TreeSource> = source.clone();
+        let counted = source.clone();
         let started = Instant::now();
-        let result = harness.update(|tree, _, cx| tree.set_rows(rows, cx));
-        times.push(started.elapsed());
-        assert_eq!(result, Ok(()));
+        let (call, asked) = harness.update(move |tree, _, cx| {
+            let started = Instant::now();
+            tree.set_source(given, cx);
+            (
+                started.elapsed(),
+                (counted.rows_asked(), counted.positions_asked()),
+            )
+        });
+        kept_with_frame.push(started.elapsed());
+        kept.push(call);
+        assert!(asked.0 <= 2 && asked.1 <= 2, "{asked:?}");
     }
+    // One frame asks for the painted rows only.
+    let current = &sources[TREE_RUNS % 2];
+    current.forget_asked();
     harness.draw();
     let frame = harness.read(|tree, _| tree.frame());
+    let asked = current.rows_asked();
     assert!(
         frame.constructed > 0 && frame.constructed < 100,
         "{}",
         frame.constructed
     );
-    // The last row is known after the batch.
-    let last = "bench-49/group-8/test-109.hbt";
-    assert_eq!(harness.update(|tree, _, cx| tree.select(last, cx)), Ok(()));
-    times.sort();
-    let micros: Vec<u128> = times.iter().map(Duration::as_micros).collect();
+    assert!(
+        asked >= frame.rows.len() && asked <= frame.constructed + 1,
+        "asked {asked} for {} built",
+        frame.constructed
+    );
+    assert_eq!(
+        harness.read(|tree, _| tree.selected()).as_deref(),
+        Some(middle)
+    );
+    // The tree holds the last handle of the source it replaces, so the call also frees its
+    // 50 000 rows on the foreground.
+    drop(sources);
+    let mut freed = Vec::with_capacity(TREE_RUNS);
+    for _ in 0..TREE_RUNS {
+        let fresh: Rc<dyn TreeSource> = Rc::new(RowSource::new(explorer_rows()));
+        let call = harness.update(move |tree, _, cx| {
+            let started = Instant::now();
+            tree.set_source(fresh, cx);
+            started.elapsed()
+        });
+        freed.push(call);
+    }
+    assert_eq!(
+        harness.read(|tree, _| tree.selected()).as_deref(),
+        Some(middle)
+    );
+    let build = if cfg!(debug_assertions) {
+        "debug (test profile)"
+    } else {
+        "optimized"
+    };
     eprintln!(
-        "S2-CG plan 9 check 7: Tree::set_rows with {TREE_ROWS} rows, {TREE_RUNS} runs on the \
-         gpui test platform, {} build: min {} us, median {} us, max {} us (all: {micros:?})",
-        if cfg!(debug_assertions) {
-            "debug (test profile)"
-        } else {
-            "optimized"
-        },
-        micros[0],
-        micros[TREE_RUNS / 2],
-        micros[TREE_RUNS - 1],
+        "S2-CG plan 9 check 7 (S2-CGa2): Tree::set_source over {TREE_ROWS} rows, {TREE_RUNS} runs \
+         each on the gpui test platform, {build} build, a selection to follow. The owner keeps \
+         the old source, the call alone: {}. The same, the whole update with the frame it \
+         draws: {}. The tree frees the old source, the call alone: {}. One frame asked {asked} \
+         rows ({} built, {} painted).",
+        spread(kept),
+        spread(kept_with_frame),
+        spread(freed),
+        frame.constructed,
+        frame.rows.len(),
     );
 }

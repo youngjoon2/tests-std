@@ -14,9 +14,12 @@ use gpui::{AnyView, App, Context, Entity, SharedString, Window, div, prelude::*,
 use hbs_ui::{
     UiAppearance,
     icons::Icon,
-    tree::{Tree, TreeEvent, TreeRow},
+    tree::{Tree, TreeEvent, TreeRow, TreeSource},
 };
-use std::collections::HashSet;
+use std::{
+    collections::{HashMap, HashSet},
+    rc::Rc,
+};
 
 pub(crate) const TITLE: &str = "트리";
 
@@ -123,13 +126,14 @@ impl TreePage {
         page
     }
 
-    /// Gives the tree the rows that are visible with the current expansion.
+    /// Gives the tree the rows that are visible with the current expansion. The page has
+    /// about two thousand rows and makes them here; an owner of many rows makes them on the
+    /// background executor (`hbs_ui.md` 46.18).
     fn show(&mut self, cx: &mut Context<Self>) {
         let mut rows = Vec::new();
         visible(None, 0, &self.expanded, &mut rows);
-        if let Err(error) = self.tree.update(cx, |tree, cx| tree.set_rows(rows, cx)) {
-            self.status = format!("거절: {error}").into();
-        }
+        let source: Rc<dyn TreeSource> = Rc::new(PageRows::new(rows));
+        self.tree.update(cx, |tree, cx| tree.set_source(source, cx));
         cx.notify();
     }
 
@@ -149,6 +153,59 @@ impl TreePage {
             }
         }
         cx.notify();
+    }
+}
+
+/// The page's visible rows with the two tables a tree source answers from: the row of each
+/// id and the parent of each row, made once for each expansion.
+struct PageRows {
+    rows: Vec<TreeRow>,
+    positions: HashMap<SharedString, usize>,
+    parents: Vec<Option<usize>>,
+}
+
+impl PageRows {
+    fn new(rows: Vec<TreeRow>) -> Self {
+        let positions = rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| (row.id.clone(), index))
+            .collect();
+        // The rows of the open folders above the current row, one per depth.
+        let mut open: Vec<usize> = Vec::new();
+        let parents = rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| {
+                open.truncate(usize::from(row.depth));
+                let parent = open.last().copied();
+                open.push(index);
+                parent
+            })
+            .collect();
+        Self {
+            rows,
+            positions,
+            parents,
+        }
+    }
+}
+
+impl TreeSource for PageRows {
+    fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    fn row(&self, index: usize) -> Option<TreeRow> {
+        self.rows.get(index).cloned()
+    }
+
+    fn position(&self, id: &str) -> Option<usize> {
+        self.positions.get(id).copied()
+    }
+
+    fn parent(&self, index: usize) -> Option<usize> {
+        self.parents.get(index).copied().flatten()
     }
 }
 

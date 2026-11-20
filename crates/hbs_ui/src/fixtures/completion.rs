@@ -60,8 +60,6 @@ pub struct Contract28Strings {
     pub mark_stale_label: &'static str,
     /// `(more, text)`: the words after the last shown line of a longer message.
     pub more_lines: Vec<(usize, &'static str)>,
-    /// The `Display` text of the stage stub (plan G-1).
-    pub not_in_this_stage: &'static str,
     pub decoration_spans_max: usize,
     pub decoration_pending_edits_max: usize,
     pub mark_message_lines_max: usize,
@@ -178,7 +176,6 @@ pub fn expected_contract28_strings() -> Contract28Strings {
         menu_left_out: "더 있음",
         mark_stale_label: "낡음",
         more_lines: vec![(1, "외 1줄"), (3, "외 3줄"), (12, "외 12줄")],
-        not_in_this_stage: "이 단계에 없음",
         decoration_spans_max: 1_048_576,
         decoration_pending_edits_max: 256,
         mark_message_lines_max: 4,
