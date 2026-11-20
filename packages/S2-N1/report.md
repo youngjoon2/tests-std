@@ -1,8 +1,63 @@
 # S2-N1 보고
 - rev: 14 | package: S2-N1 | status: done
-- branch: pkg/S2-N1 | commit: 7e8f058bdaf61f457c4176b473aa75555c55689e | gate: PASS
+- branch: pkg/S2-N1 | commit: 81a452f86254b927ba67c1cffd5784d9fd2f2096 | gate: PASS
 
 ## 변경 요약
+
+### 수정
+
+- 커밋: `81a452f86254b927ba67c1cffd5784d9fd2f2096` (앞 커밋 `7e8f058bdaf61f457c4176b473aa75555c55689e` 위에 더했다. 보고한 커밋은 다시 쓰지 않았다)
+- `fix.md`의 항목마다 한 일
+  - **D1 고침. 0보다 작은 중심에 건 비율 허용 오차.**
+    - `src/tolerance.rs`의 `bounds`
+      - 비율일 때 t는 중심의 수 × 허용 오차의 `to_base`다. 중심이 0보다 작으면 그 곱의 부호를 바꾼다(`0 - 곱`). 그래서 t는 중심의 크기 × 비율이다.
+      - 이제 `-12 V +- 5 %`는 (`-12.60 V`, `-11.40 V`)다.
+      - 허용 오차 자체가 0보다 작으면 거절하는 규칙(`ToleranceBelowZero`)과, t가 0보다 작으면 거절하는 규칙은 그대로다. 두 끝은 바꾸지 않는다. `-12 V +- -5 %`는 여전히 거절된다.
+    - 문서
+      - 4.7절 규칙 2를 이 답으로 바꿨다.
+      - 열린 문장이던 4.7절의 글머리를 결정된 답과 이유(결정 14절)로 바꿨다.
+      - 표의 `-12 V +- 5 %` 행을 (`-12.60 V`, `-11.40 V`)로 바꾸고, `-12 V +- -5 %`를 거절 행에 더했다.
+      - 12절 표의 그 행은 지웠다.
+    - 시험(`tests/tolerance/`)
+      - 표 시험에 그 행을 더했다.
+      - 음수 시험은 이제 `-12 V +- -5 %`와 `-1 kV +- -1 ppm`을 거절하고, `-250 mA +- 2 %`와 `-1 kV +- 1 ppm`의 두 끝을 본다.
+      - `factor`가 0보다 작은 손으로 만든 단위(`nV`는 Voltage에 -1, `np`는 Ratio에 -0.01)로 t만 0보다 작은 경우를 본다. 중심이 양수일 때와 음수일 때 둘 다 거절된다. 이 경우는 곱의 부호를 바꾸지 않고 절댓값을 취하는 변이를 잡는다.
+      - 속성 `a_ratio_is_the_centre_times_the_ratio_on_each_side`는 `a_ratio_is_the_size_of_the_centre_times_the_ratio_on_each_side`가 되었다. 중심의 부호가 아무것이어도 되고, 양쪽 거리는 |중심| × 비율이다.
+      - 속성 `the_ends_are_ordered_around_the_centre_in_its_unit`에서 `ToleranceBelowZero`는 이제 쓴 허용 오차가 0보다 작을 때만 나온다.
+  - **D2 고침. 온도에 건 비율 허용 오차.**
+    - `QuantityError`에 데이터 없는 갈래 `RatioOfTemperature`를 더했다(`src/unit.rs`). `ToleranceBelowZero`처럼 호출자가 이미 그 `Tolerance`를 가지고 있어 데이터를 두지 않았다.
+    - `bounds`
+      - 규칙 2 안에서, 중심의 차원이 `Temperature`이고 허용 오차가 `Ratio`이면 수를 계산하기 전에 이 오류를 낸다.
+      - 그래서 허용 오차의 크기와 부호와 상관없이(`0 %`, `-5 %`도) 이 오류다. 부호 검사(4번)보다 먼저다.
+      - 팩이 `temperature`에 더한 단위도 같다.
+      - 온도에 건 절대 허용 오차는 그대로 계산된다(`20 degC +- 0.5 degC`, `300 K +- 2 K`, `-40 degC +- 1 degC`).
+      - 다른 눈금의 허용 오차는 여전히 `TemperatureScales`다(`293 K +- 1 degC`).
+    - 문서
+      - 2절 코드 블록과 2.1절에 이 갈래를 더했다.
+      - 4.7절 규칙 2, 오류 차례의 예(`20 degC +- -5 %`), 온도의 글머리(이유와 결정 14절), 표의 두 행(`20 degC +- 0.5 degC`, 그리고 `20 degC +- 5 %`와 `293 K +- 5 %`)을 썼다.
+    - 시험
+      - 새 예 시험 `a_ratio_of_a_temperature_is_refused_and_an_absolute_tolerance_is_not`: `degC`, `K`, 손으로 만든 `mK`, `%`, `ppm`, 0, 음수, 음의 중심. 절대 허용 오차와 다른 눈금, 다른 차원도 본다.
+      - 새 속성 `a_ratio_of_a_temperature_is_always_refused`: 제품 표의 온도 단위와 비율 단위, 아무 수.
+      - 표 시험에 두 행을 더했다. 순서 속성에 `RatioOfTemperature` 갈래의 단정을 더했다.
+  - **D3 고침. 낡은 글.**
+    - `src/fixtures/mod.rs`의 `celsius` 주석: 손으로 쓴 단위가 제품 표의 `degC`와 같고 표의 시험이 그것을 본다고 썼다. 코드는 바꾸지 않았다(범위가 주석 한 곳이다).
+    - 문서 13.1절의 같은 문장: 같은 뜻으로 바꿨다. 보는 시험은 `tests/unit/`의 `the_temperature_rows_of_the_conversion_table`이다.
+    - 문서 14절
+      - 14.1절에서 S2-N1이 없앤 스텁 시험 둘과 옮긴 `src/unit.rs` 시험에 그 사실을 적었다.
+      - "S2-N1이 닫을 것" 항목은 새 14.2절("넓힘의 본문(구현 꾸러미 S2-N1)")로 바꿨다. 14.2절은 `tests/unit/`, `tests/pack_units/`, `tests/tolerance/`의 시험을 적는다.
+    - 문서 2.1절: 결정 14절이 받아들인 셋째 넘김 시험(`every_dimension_has_one_unit_with_the_factor_one_except_the_ratio`)을 적었다. 14.2절이 "세 시험"이라 쓰므로 맞춘 것이다.
+    - `hbs_plan`과 `hbs_simhost`의 주석은 고치지 않았다(S2-C3의 몫).
+- 계획과 달라진 곳과 이유
+  1. **부호를 바꾸는 자리.** t는 문서의 글대로 "곱을 구한 뒤 중심이 음수이면 그 부호를 바꾼다"로 구했다. |중심|을 먼저 구하지 않았다.
+     - 수로는 같다.
+     - 다른 점은 `i128::MIN`의 중심 하나다. 이때 |중심|을 먼저 구하면 넘친다. 곱을 먼저 구하면 `i128::MIN V +- 0 %`가 넘치지 않고 (`중심`, `중심`)을 준다. 이 경우는 코드를 읽고 따진 것이고 시험하지 않았다. 계약 11절은 어느 입력이 넘침의 경계에 걸리는지 적지 않는다.
+     - 부호 바꿈이 넘치면 `Number(Overflow)`다(규칙 5가 2번의 오류를 그대로 돌려준다).
+  2. **0 %의 온도 비율도 거절한다.** 결정은 온도에 건 비율을 예외 없이 거절하라고 했다. `0 %`는 눈금에 따라 달라지지 않지만 특례를 짓지 않았다. 문서 4.7절에 "`0 %`도"라고 적었고 시험이 본다.
+  3. **문서에서 고친 곳이 `fix.md`가 든 절보다 조금 넓다.** 새 갈래를 더하려면 2절의 코드 블록과 2.1절의 두 문장(더한 갈래 목록, 하류를 고칠 일이 없었다는 문장)이 코드와 맞아야 한다. 2.1절의 셋째 넘김 시험 문장은 위 D3의 이유로 고쳤다.
+  4. 하류: `QuantityError`를 가리는 하류의 `match` 둘(`hbs_plan` `src/action.rs`, `hbs_simhost` `src/text.rs`)은 와일드카드 갈래가 있어 고칠 것이 없었다. 하류에서 `Tolerance::bounds`를 부르는 곳은 없다. gate의 하류 시험이 통과했다.
+- 주도 세션에 넘길 요청
+  1. 갈래 이름 `RatioOfTemperature`는 이 꾸러미가 정했다(결정은 "typed error"만 정했다). 화면이나 진단의 낱말로 보일 때의 이름은 그것을 보이는 층(계약 25, S2-C3)이 정한다.
+  2. 앞 보고서의 요청 1과 4는 결정 14절과 이 회차로 닫혔다. 요청 2의 `hbs_plan`과 `hbs_simhost` 주석은 결정 14절대로 S2-C3에 남는다. 요청 3과 5는 결정 14절이 답했다.
 
 ### 행 1
 
@@ -85,6 +140,27 @@
 
 ## 수용 기준별 근거
 
+수정 회차에서 더한 근거(D1, D2). 아래 행 1의 근거 가운데 `-12 V +- 5 %`의 거절은 이 회차에서 (`-12.60 V`, `-11.40 V`)로 바뀌었다.
+
+- D1
+  - `the_table_of_the_contract`의 `-12 V +- 5 %` 행
+  - `a_tolerance_below_zero_is_refused_and_zero_gives_two_equal_ends`: 음의 중심에 건 비율의 두 끝, 음의 비율, 음의 `factor`
+  - 속성 `a_ratio_is_the_size_of_the_centre_times_the_ratio_on_each_side`
+  - 잡는 변이
+    - 부호를 바꾸지 않는 구현: 표 행과 속성이 잡는다.
+    - 곱의 절댓값을 취하는 구현: 음의 `factor` 비율(`-12 V +- 5 np`)이 잡는다.
+    - 0보다 작은 t를 받아 두 끝을 바꾸는 구현: 손으로 만든 `nV`와 `np`가 잡는다.
+- D2
+  - `the_table_of_the_contract`의 두 온도 행
+  - `a_ratio_of_a_temperature_is_refused_and_an_absolute_tolerance_is_not`
+  - 속성 `a_ratio_of_a_temperature_is_always_refused`. 순서 속성의 `RatioOfTemperature` 갈래도 본다.
+  - 잡는 변이
+    - 온도 검사를 없앤 구현: 모든 온도 비율 행이 잡는다.
+    - 부호 뒤에 검사하는 구현: `20 degC +- -5 %`가 잡는다.
+    - 절대 허용 오차까지 막는 구현: 절대 허용 오차 행이 잡는다.
+    - 제품 철자만 보는 구현: `mK`가 잡는다.
+- gate가 하류 열 크레이트까지 돌린 시험 결과 줄의 합은 통과 1114, 실패 0이다(앞 회차는 1112였고, 새 시험 둘이 더해졌다).
+
 1. **허용 오차 표와 속성**
    - 표 시험(`tests/tolerance/`)
      - `the_table_of_the_contract`: 4.7절의 일곱 행
@@ -132,11 +208,13 @@
 
 ## gate 출력
 
+수정 회차(`.\tools\cargo.ps1 fmt --all` 뒤, 커밋 전의 작업 트리):
+
 ```
-[gate] mode=core tree=D:\hbstudio-wt\n3 scope=D:\hbstudio-wt\coord\packages\S2-N1\scope.txt base=f216108b91d2c7d0e2390ccb575d15e46602feb7; 8 changed path(s)
+[gate] mode=core tree=D:\hbstudio-wt\n3 scope=D:\hbstudio-wt\coord\packages\S2-N1\scope.txt base=f216108b91d2c7d0e2390ccb575d15e46602feb7; 9 changed path(s)
 [gate] policy from D:\hbstudio-wt\n3\tools; build slots in D:\hbstudio\.git\hbs-build-tokens
 [gate] Rust 1.98.1 / x86_64-pc-windows-msvc
-[gate] Paths: 8 changed path(s) authorized (committed since base, index, working tree, untracked)
+[gate] Paths: 9 changed path(s) authorized (committed since base, index, working tree, untracked)
 [gate] Layers: 19 workspace crate(s) checked against the policy; API rules applied to 19 crate(s); fixture paths checked in 218 file(s) outside tests/ and src/fixtures/
 [gate] Compile-time reads: 283 include_str!/include_bytes! call(s) in 10 crate(s); 0 unresolved (the source does not name the file)
 [gate] Scans: 873 files outside legacy/ (873 text, 0 binary and not read, 0 unreadable); 16 banned terms; 16 wire field names and 87 wire key names (as keys also allowed in hbs_rpc); stage-stub marker NotInThisStage found 96 time(s)
@@ -148,13 +226,21 @@
 [gate] PASS (core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests)
 ```
 
-gate는 작업 트리에서 돌렸고, 통과한 그대로 커밋했다. 그 뒤에 고친 것은 없다. gate가 센 "stage-stub marker found 96"은 다른 크레이트의 것이고 `hbs_schema`에는 없다. 전체 로그는 `D:\hbstudio-wt\n3\target\s2n1\gate.log`에 있다.
+- gate는 작업 트리에서 돌렸다. 통과한 그대로 커밋했고, 그 뒤에 고친 것은 없다.
+- 넷째 줄의 "9 changed path(s)"는 base부터 센 것이다. 행 1의 여덟에 `src/fixtures/mod.rs`가 더해졌다.
+- `hbs-peer.exe`는 gate 전에 `.\tools\cargo.ps1 build -p hbs_testkit --bin hbs-peer`로 빌드했다.
+- "stage-stub marker found 96"은 다른 크레이트의 것이고 `hbs_schema`에는 없다.
+- 전체 로그는 `D:\hbstudio-wt\n3\target\s2n1\gate-fix.log`에 있다. 행 1의 로그는 `gate.log`다.
 
 ## 계약과 다른 점, 남은 것
 
-- "계획과 달라진 곳" 2번: 음의 중심에 비율을 건 경우의 거절은 S2-N1이 고른 답이다.
-- "계획과 달라진 곳" 4번: 문서에서 고친 줄이 허락된 줄보다 넓다.
-- 요청 2와 3의 낡은 글은 범위 밖이라 남아 있다.
+- 수정 회차
+  - 행 1 "계획과 달라진 곳" 2번(음의 중심에 건 비율의 거절)은 결정 14절대로 바뀌었다(D1).
+  - 온도에 건 비율은 `RatioOfTemperature`로 거절된다(D2).
+  - 갈래 이름과 `0 %`도 거절하는 것은 이 꾸러미가 정했다("수정"의 계획과 달라진 곳 2번, 요청 1).
+  - 문서에서 고친 곳은 "수정"의 계획과 달라진 곳 3번과 같다.
+  - 남은 낡은 글은 `hbs_plan`과 `hbs_simhost`의 주석뿐이고, S2-C3의 몫이다.
+- 행 1의 "계획과 달라진 곳" 4번: 문서에서 고친 줄이 허락된 줄보다 넓다(결정 14절이 받아들였다).
 
 ## 의존성과 lock 변경
 
@@ -162,6 +248,7 @@ gate는 작업 트리에서 돌렸고, 통과한 그대로 커밋했다. 그 뒤
 
 ## 리드에게 요청
 
-"변경 요약 / 행 1 / 주도 세션에 넘길 요청"의 1~5.
+- 수정 회차: "변경 요약 / 수정 / 주도 세션에 넘길 요청"의 1, 2.
+- 행 1: "변경 요약 / 행 1 / 주도 세션에 넘길 요청"의 1~5(결정 14절이 답했다).
 
-ROW 행 1 7e8f058bdaf61f457c4176b473aa75555c55689e gate=PASS
+ROW 수정 81a452f86254b927ba67c1cffd5784d9fd2f2096 gate=PASS

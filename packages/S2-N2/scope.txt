@@ -1,5 +1,5 @@
 # S2-N2 stage-2 wave 1a: hbs_rpc 29a bodies
-base f216108b91d2c7d0e2390ccb575d15e46602feb7
+base 61b3063c394f48fb1e313ef5dbb1a4126d69d973
 path crates/hbs_rpc/src/*.rs
 path crates/hbs_rpc/tests/**
 crate hbs_simhost
