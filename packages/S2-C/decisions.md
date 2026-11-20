@@ -371,3 +371,5 @@ S2-N9b, S2-N11 and S2-N12 are cut for wave 3b (after the part-3b merge). S2-N11 
 ## 37. Engine keyword texts drafted by the contract row (2026-11-21)
 
 Section 23 item 14 said the lead writes the titles and help of the 29 engine keywords into the S2-CGb3 brief. Changed: as with every contract text (lead.md 1), the contract row S2-CGb3 drafts them from design 6.2 and 6.6 (one line each, no new meaning), writes them as a table in `hbs_catalog.md` with an evidence test, and the lead accepts them at its intake.
+
+S2-CGb3's scope holds `hbs_plan`'s completion table, tests and document for item 2 of its brief (the order of line-head keywords and `$name`), which S2-N9b also touches: S2-CGb3 starts after S2-N9b merges (one package per path at a time).
