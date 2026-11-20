@@ -207,3 +207,10 @@ S1-10b (`hbs_sim` settle bound)
 
 - S1-14b: the readings are accepted (CR and LF in stderr text shown as U+240D and U+240A; `detail` bounded at 1024 bytes with the left-out count shown; a request whose `id` alone leaves no room for any answer still ends with the transport failure of 23). Its three proposed sentences for `hbs_sim.md` 22, 24 and 25 go into S1-D3.
 - The full gate on main after S1-D2 and ADR 0027 (`9977f9f`) failed: `hbs_ui` test `fixture::kit::the_fixed_strings_are_the_words_of_ux_md` compared the `ux.md` 3 "문서" cell with one word, and ADR 0027 made it a list. Main is not pushed until S1-G4 (the test reads the word list) merges. S1-D2's core gate selected no crate, so it did not run that test; S1-T3 makes the core gate select the crates that read a changed file at compile time.
+
+## 18. Confirmations for the stage-end document pass (2026-11-20)
+
+- The sections in which a contract unit wrote down what the plan and the design left open (`hbs_bench.md` 14, `hbs_files.md` 13, `hbs_catalog.md` 15, and the like sections of `hbs_text.md`, `hbs_schema.md`, `hbs_script.md`) are confirmed as merged: the wave packages implemented them and their tests pass. S1-D3 replaces "주도 세션의 확인이 필요하다" by a pointer to this section.
+- S1-1 request 1: the reading "a patch that writes the same bytes is not an edited line" (`hbs_text.md` 4.3 item 8 as implemented, test `edit::a_patch_that_rewrites_the_same_lines_follows_the_rules_inside_a_changing_call`) is confirmed; S1-D3 makes 4.3 item 8 say what the code does.
+- The readings of S1-5, S1-6 (part 1, row d requests 36 and 42) that S1-D2 found without a decision are confirmed as implemented, unless the stage-wide review finds a defect in one of them.
+- The S1-G2 "남은 것" 3 (a floating close confirmation keeps the title it opened with), S1-G2 design decisions 1 and 2, S1-G1a's CRLF and caret decisions and S1-G3 decision 2 are confirmed as implemented; S1-D3 writes them where the documents describe that behaviour.
