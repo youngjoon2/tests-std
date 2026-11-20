@@ -1,0 +1,6 @@
+# S1-5 hbs_catalog implementation
+base f2dc4ac9aed4a6861918a97b2b9e7f1be47fc34d
+path crates/hbs_catalog/src/*.rs
+path crates/hbs_catalog/tests/**
+crate hbs_plan
+crate hbs_sim
