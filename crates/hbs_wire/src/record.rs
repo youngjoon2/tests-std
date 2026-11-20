@@ -21,7 +21,7 @@
 
 use crate::common::{Received, WireError};
 use crate::{line_read, line_write, mask};
-use hbs_record::{Event, Header};
+use hbs_record::{Event, Header, PackUnit};
 use hbs_schema::{TypeName, UnitDecl, UnitProblem, UnitTable};
 
 /// The header members that differ between runs, written [`MASK`] in the reference records
@@ -63,18 +63,28 @@ pub fn decode_line(line: &str, units: &UnitTable) -> Result<Received<Event>, Wir
 }
 
 /// The unit table a record is read and written with (contract 29c, plan section 2 item 18):
-/// the product table with the unit declarations of the header's `units`, given to
-/// [`UnitTable::with_units`] in one call, one entry per declaring pack in the order the
-/// header first names it, each with its declarations in header order. The problems are
-/// those `with_units` gives; a declaration it leaves out is not in the table. A header
-/// without `units` gives the product table and no problem.
+/// [`pack_unit_table`] of the header's `units`. A header without `units` gives the product
+/// table and no problem.
 pub fn unit_table(header: &Header) -> (UnitTable, Vec<UnitProblem>) {
+    pack_unit_table(&header.units)
+}
+
+/// The product table with these pack unit declarations, given to [`UnitTable::with_units`]
+/// in one call, one entry per declaring pack in the order the list first names it, each with
+/// its declarations in list order. The problems are those `with_units` gives; a declaration
+/// it leaves out is not in the table. An empty list gives the product table and no problem.
+///
+/// The record reader builds a record's table with it ([`unit_table`]), and the simulator its
+/// table from the units input `hbs.exe` gives it (contract 29e, `hbs_sim.md` 18.1): both
+/// from the list the registry's `pack_units` gives, so both read the same bytes in the same
+/// units as the registry.
+pub fn pack_unit_table(units: &[PackUnit]) -> (UnitTable, Vec<UnitProblem>) {
     let product = UnitTable::product();
-    if header.units.is_empty() {
+    if units.is_empty() {
         return (product, Vec::new());
     }
     let mut packs: Vec<(&TypeName, Vec<UnitDecl>)> = Vec::new();
-    for declared in &header.units {
+    for declared in units {
         match packs.iter_mut().find(|(pack, _)| **pack == declared.pack) {
             Some((_, units)) => units.push(declared.unit.clone()),
             None => packs.push((&declared.pack, vec![declared.unit.clone()])),
@@ -85,6 +95,27 @@ pub fn unit_table(header: &Header) -> (UnitTable, Vec<UnitProblem>) {
         .map(|(pack, units)| (*pack, units.as_slice()))
         .collect();
     product.with_units(&declared)
+}
+
+/// The text of the simulator's units input (contract 29e, `hbs_sim.md` 18.1): the pack unit
+/// declarations of the run, in the spelling of the header's `units` member, one JSON array
+/// and one line ending (`hbs_wire.md` 19).
+///
+/// Stage stub (plan C-1): `Err(WireError::NotInThisStage)`; S2-N12 writes it with the
+/// header's `units` member.
+pub fn encode_units(units: &[PackUnit]) -> Result<String, WireError> {
+    let _ = units;
+    Err(WireError::NotInThisStage)
+}
+
+/// The pack unit declarations of a units input, read back from the text [`encode_units`]
+/// writes, in the order written.
+///
+/// Stage stub (plan C-1): `Err(WireError::NotInThisStage)`; S2-N12 reads it with the
+/// header's `units` member.
+pub fn decode_units(text: &str) -> Result<Vec<PackUnit>, WireError> {
+    let _ = text;
+    Err(WireError::NotInThisStage)
 }
 
 /// A header line with the members of [`MASKED_HEADER_FIELDS`] written [`MASK`]; every other

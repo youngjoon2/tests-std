@@ -64,7 +64,9 @@ impl Plan {
 pub struct FileScope { pub file: u32, pub setup: Vec<PlanNode>, pub teardown: Vec<PlanNode>, pub tests: Range<usize> }
 pub struct RunnablePlan { /* 비공개 */ }
 impl RunnablePlan { pub fn plan(&self) -> &Plan; pub fn images(&self) -> &[ImageFact];
-    pub fn with_images(self, images: Vec<ImageFact>) -> RunnablePlan; }
+    pub fn with_images(self, images: Vec<ImageFact>) -> RunnablePlan;
+    pub fn selected(&self) -> &[usize];                                          // 행 j0. 진짜(6.1절)
+    pub fn with_selected(self, selected: Vec<usize>) -> Result<RunnablePlan, RunnablePlan>; }   // 행 j0. 진짜
 pub struct PlanRole { pub role: Name, pub type_id: TypeId, pub position: Option<Name>, pub safe: RoleSafe }
 impl PlanRole { pub fn reach(&self) -> Option<&PlanSafe>; }
 pub enum RoleSafe { Reach(PlanSafe), Nothing, NoneDeclared }
@@ -152,6 +154,7 @@ pub struct Refusal { pub kind: PreflightKind, pub source: Option<SourceMap>, pub
 #[non_exhaustive] pub enum PreflightKind { CannotSimulate, DutModelMissing, ImageMissing, ImageUnreadable,
     ImageDigestMismatch, ImageOutsideRegions, RoleNotWired, DriverTypeMismatch, GroupNotOffered,
     DriverNotEnabled, NotSupportedYet, NotInThisStage }                          // + Copy
+impl PreflightKind { pub fn as_str(&self) -> &'static str; }                    // 행 j0. 진짜(6.3절)
 pub fn preflight(plan: &RunnablePlan, input: &PreflightInput<'_>) -> Preflight; // 골격(S)
 
 // 진단 종류 (kind.rs)
@@ -159,7 +162,7 @@ pub enum PlanKind { /* 4.12절의 표 */ }                                      
 impl PlanKind { pub fn as_str(&self) -> &'static str; pub fn severity(self) -> Severity; }
 ```
 
-- `Plan`과 `RunnablePlan`의 필드는 비공개다. 계획을 부분에서 짓거나 고치는 공개 함수는 없다. 계획을 짓는 것은 `build`, `build_run`과 `fixtures`뿐이다. `RunnablePlan::with_images`는 이미지 사실만 바꾼다.
+- `Plan`과 `RunnablePlan`의 필드는 비공개다. 계획을 부분에서 짓거나 고치는 공개 함수는 없다. 계획을 짓는 것은 `build`, `build_run`과 `fixtures`뿐이다. `RunnablePlan::with_images`는 이미지 사실만, `with_selected`는 고른 테스트만 바꾼다(행 j0).
 - 이 계약의 타입에는 `Display` 구현이 없다. 진단의 `message`는 그 진단을 낸 크레이트의 것이다: 결합의 진단은 이 크레이트가, 그대로 옮겨 오는 스크립트의 진단은 `hbs_script`가 쓴다. 그 글은 계약이 아니다(4.9절). 사람이 읽는 계획의 글은 `render`(5절)다.
 - `PlanKind::NotSupportedYet`은 2단계의 끝까지 코드 명령(설계 5장, 계약 39)에만 남는다(계획 C-7). 그때까지는 결합이 아직 계획하지 않는 꼴에도 쓴다(4.2절). 철자는 `hbs_script`의 같은 갈래와 같다.
 
@@ -664,6 +667,7 @@ diagnostic  = "diagnostic " 파일번호 " " 시작 ".." 끝 " " 심각도 " " �
 - 어느 파일의 진단이든 심각도가 `error`나 `unresolved`인 것이 하나라도 있거나 프로필이 없으면 `Err(plan)`으로 계획을 그대로 돌려준다. 진단을 빼거나 고치지 않는다. 호출자(계약 21의 `hbs run`)는 그 진단으로 `refused` 줄을 쓴다.
 - 경고와 힌트만 있거나 진단이 없으면 `Ok(RunnablePlan)`이다. 테스트가 없는 계획도 돌 수 있다(`hbs run`은 그때 시뮬레이터를 띄우지 않는다).
 - `RunnablePlan::images`는 처음에 비어 있다. 호출자가 사전 점검에 준 이미지 사실을 `with_images`로 실어 엔진에 넘긴다(가드의 영역 검사, 계약 29d).
+- **고른 테스트**(꾸러미 S2-C3 행 j0, 꾸러미 S2-C 결정 34절의 5). `RunnablePlan::selected`는 실행의 선택이 고른 테스트의 `Plan::tests` 안 번호이고, 계획의 차례, 각각 한 번, 건너뛴 테스트도 든다. `into_runnable`은 계획의 모든 테스트를 준다: 선택을 받지 않은 실행은 모두를 고른다(OD-66 (a), 기록 머리에 `selection`이 없는 실행). 사전 점검을 한 호출자는 `Preflight::selected`를 `with_selected`로 실어 엔진에 넘긴다(`hbs_engine.md` 16.9절). `with_selected`는 앞의 것을 바꾼다. 계획의 차례가 아니거나, 같은 번호가 둘이거나, 테스트가 아닌 번호가 든 목록은 `Err`이고 계획이 바뀌지 않은 채 돌아온다: 고치거나 거르거나 정렬하지 않는다. 빈 목록은 아무 테스트도 돌지 않는 실행이다(오류가 아니다). `with_images`는 고른 테스트를, `with_selected`는 이미지 사실을 그대로 둔다.
 
 ### 6.2 `preflight` (S2-N9b)
 
@@ -671,9 +675,34 @@ diagnostic  = "diagnostic " 파일번호 " " 시작 ".." 끝 " " 심각도 " " �
 
 - 시뮬레이션 대상: 쌍둥이가 없는 타입의 역할, 그리고 테스트가 쓰거나 엔진이 그 역할에 스스로 부르는 멤버(안전 위치의 동작과 확인 읽기, `requires_fresh`와 `confirmed_by` 읽기, `[identify]`의 읽기) 가운데 쌍둥이 항목이 없는 것은 `CannotSimulate`(멤버를 `subject`에)이다. 부분만 시뮬레이션하는 실행은 없다. 시뮬레이션 모델이 없는 프로필은 주석 `DutModelMissing`이다. 계획이 올리는 이미지는 `Present`여야 하고(`ImageMissing`, `ImageUnreadable`), 프로필이 고정한 `sha256`이 다르면 `ImageDigestMismatch`, 구간이 역할의 `flash_regions` 밖이면 `ImageOutsideRegions`다.
 - 벤치(OD-36 (a), 명령줄 길 없음): 계획의 역할마다 연결이 있고(`RoleNotWired`), 연결된 드라이버가 역할의 타입을 구현하고(`DriverTypeMismatch`), 드라이버가 선언한 그룹이 역할의 `needs`를 덮고(`GroupNotOffered`), 드라이버의 팩이 켜져 있다(`DriverNotEnabled`). 정격, 정체, 열 때 알리는 것은 사전 점검이 아니다.
-- `selected`는 선택이 고른 테스트 가운데 건너뛰지 않은 것이다. 비어도 거절이 아니다: 실행은 건너뛴 범위를 쓰고 종료 코드 3으로 끝난다(꾸러미 S2-C 계획 2절 19번. 그래서 `NothingSelected`는 없다).
+- `selected`는 선택이 고른 테스트이고 건너뛴 테스트도 든다(행 j0: 엔진이 건너뛴 테스트를 건너뜀의 범위로 쓰려면 그것이 골라졌는지 알아야 한다, `hbs_engine.md` 16.9절의 S4). 건너뛰지 않은 테스트가 하나도 들지 않아도(빈 목록 포함) 거절이 아니다: 실행은 건너뛴 범위를 쓰고 종료 코드 3으로 끝난다(꾸러미 S2-C 계획 2절 19번. 그래서 `NothingSelected`는 없다).
 - 코드 명령은 `NotSupportedYet`이다.
 - 골격: 거절 `NotInThisStage` 하나(`source: None`, 빈 `subject`), 주석 없음, 고른 테스트 없음.
+
+### 6.3 거절의 철자와 기록 (꾸러미 S2-C3 행 j0)
+
+꾸러미 S2-C 결정 34절의 9다. 사전 점검이 거절한 실행은 기록에 머리, `refused`, 꼬리를 쓰고 종료 2다(OD-8). 그 `refused` 줄의 꼴은 계약 29c(`hbs_record.md` 18.1절의 `refusals`)이고, 이 계약은 철자와 자리를 준다.
+
+| `PreflightKind` | `as_str` |
+|---|---|
+| `CannotSimulate` | `cannot-simulate` |
+| `DutModelMissing` | `dut-model-missing` |
+| `ImageMissing` | `image-missing` |
+| `ImageUnreadable` | `image-unreadable` |
+| `ImageDigestMismatch` | `image-digest-mismatch` |
+| `ImageOutsideRegions` | `image-outside-regions` |
+| `RoleNotWired` | `role-not-wired` |
+| `DriverTypeMismatch` | `driver-type-mismatch` |
+| `GroupNotOffered` | `group-not-offered` |
+| `DriverNotEnabled` | `driver-not-enabled` |
+| `NotSupportedYet` | `not-supported-yet` |
+| `NotInThisStage` | `not-in-this-stage` |
+
+- 철자는 진단 종류(4.12절)처럼 소문자와 `-`다. `not-supported-yet`은 결합의 같은 철자와 같은 글이고 둘을 가르는 것은 단계다: 결합의 진단은 `refused`의 `diagnostics`에 층과 함께, 사전 점검의 거절은 `refusals`에 층 없이 선다.
+- **층.** 사전 점검의 거절에는 층(`hbs_schema::Layer`)이 없다. `Layer`의 셋(`syntax`, `structure`, `binding`)은 계획을 짓는 검사의 층이고 사전 점검은 그 뒤의 단계다(설계 1장의 규칙 3, 7장). 기록에서는 `refusals`라는 목록이 그 단계다.
+- **원천이 없는 거절.** `Refusal::source`가 `None`인 거절(프로필의 이미지, 역할의 타입에 쌍둥이가 없음처럼 테스트 파일의 줄이 아니라 프로필이나 대상에 대한 것)은 기록에 자리 없이 선다: 입력, 위치, 범위를 적지 않고 `subject`만 그것을 이름 짓는다. 자리를 지어내지 않는다. 원천이 있는 거절은 그 파일(`Plan::files`의 다이제스트)과 범위의 시작 위치와 범위를 싣는다.
+- 주석(`notes`)은 거절이 아니고 `refused` 줄에 들지 않는다.
+- 골격의 거절 `not-in-this-stage`도 같은 꼴이다. 이 단계의 `hbs run`은 사전 점검을 부르지 않는다(1단계 적재 길, `hbs_cli.md` 20.7절).
 
 ## 7. 닫힘
 
@@ -848,3 +877,19 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `bu
 | 41 | 상한의 값과 이유(`limits.rs`, `MAX_CLOSURE_FILES` 64, `COMPLETION_ITEMS_MAX` 200) | OD-33: 저자가 이유와 함께 정한다 |
 | 42 | `PreflightKind`에 `ImageUnreadable`, `DriverNotEnabled`를 더하고 `PlanHasErrors`를 뺐다(`preflight`는 `RunnablePlan`만 받는다) | 부록 A 4.1절의 목록. 계획: 켜지지 않은 팩의 드라이버는 거절 |
 | 43 | 맨 앞 매개변수를 선언한 동작(계약 24)의 맨 앞 값은 1단계 결합에서 `not-supported-yet`이다 | 1단계 타입에는 맨 앞 매개변수가 없었다 |
+
+## 16. 꾸러미 S2-C3 행 j0이 더한 것
+
+꾸러미 S2-C 결정 34절의 5와 9다. 이 크레이트의 결합 본문(S2-N9a)은 고치지 않았다.
+
+- **표면.** `RunnablePlan::selected`, `RunnablePlan::with_selected`(6.1절), `PreflightKind::as_str`(6.3절). `Preflight::selected`의 뜻이 넓어졌다: 건너뛴 테스트도 든다(6.2절).
+- **모양 바뀜.** 없다. `RunnablePlan`에 비공개 필드 하나가 더해졌고, `into_runnable`과 fixture의 `RunnablePlan::assemble`이 모든 테스트를 고른다. 그래서 모든 `runnable_<id>()`가 `into_runnable`의 답과 그대로 같다.
+- **시험.** `tests/selection/`: 문을 지난 계획은 모든 테스트를 고르고 fixture도 같다, 계획의 차례의 선택이 앞의 것을 바꾸고 빈 선택도 받으며 이미지 사실과 서로를 건드리지 않는다, 차례가 아니거나 둘이거나 계획 밖인 선택은 계획을 그대로 돌려준다, 사전 점검의 종류마다 제 철자다.
+- **정한 것**(주도 세션이 확인한다).
+
+| # | 정한 것 | 결정이 말한 것 |
+|---|---|---|
+| 1 | 고른 테스트는 `RunnablePlan`의 번호 목록이고 `with_selected`가 싣는다. `into_runnable`은 모두를 고른다. 차례가 아닌 목록은 `Err`다 | 결정 34절의 5: "contract 25 gives `RunnablePlan` the selected tests". 행 i1의 요청 5: "`with_images`와 같은 꼴" |
+| 2 | `Preflight::selected`에 건너뛴 테스트도 든다. 아무 테스트도 돌지 않는 조건은 "건너뛰지 않은 번호가 없다"이다 | 건너뛰지 않은 것만 들면 엔진이 어느 건너뛴 테스트를 골랐는지 몰라 건너뜀의 범위(S4)를 쓸 수 없다. 6.2절의 앞 글은 건너뛰지 않은 것만 들었다 |
+| 3 | 사전 점검의 종류의 철자(6.3절의 표). 거절에는 층이 없고 원천이 없으면 자리가 없다 | 결정 34절의 9: "contracts 25 and 29c give the refused line's diagnostic a layer and kind spelling for preflight and say what stands when a `Refusal` has no source". `hbs_schema::Layer`는 닫힌 셋이고 이 행의 범위 밖이다. 사전 점검의 층을 그 셋의 하나로 쓰면 단계가 섞인다 |
+

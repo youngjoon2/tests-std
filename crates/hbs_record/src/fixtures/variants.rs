@@ -133,6 +133,7 @@ fn safe_plan(
             .collect(),
         outcome,
         detail: detail(kind, text),
+        nothing: None,
     })
 }
 
@@ -251,6 +252,7 @@ pub fn line_variants() -> Vec<Event> {
                     "section-order",
                 ),
             ],
+            preflight: Vec::new(),
         }),
         // 2 to 5: the fault kinds the scenarios lack.
         fault(

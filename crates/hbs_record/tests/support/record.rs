@@ -237,7 +237,7 @@ pub fn read(step: StepRef, cause: ReadCause, outcome: LineOutcome) -> EventBody 
         cause,
         clock: t.map(|_| ClockName::Virtual),
         t,
-        outcome,
+        outcome: ActionOutcome::Issued(outcome),
         values: Vec::new(),
         detail: detail_of(outcome),
         args: Vec::new(),

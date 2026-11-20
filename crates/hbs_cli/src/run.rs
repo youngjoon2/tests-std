@@ -172,6 +172,8 @@ pub fn run(
             host.append(&EventBody::Refused(Refused {
                 stage: RefusalStage::Preflight,
                 diagnostics,
+                // Stage 1 runs no preflight (contract 50, S2-N16b).
+                preflight: Vec::new(),
             }))
             .map_err(|error| host.store_failed(error))?;
             host.tail()?;

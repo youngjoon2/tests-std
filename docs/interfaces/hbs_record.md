@@ -1,6 +1,6 @@
 # 접점 19: 기록 핵심과 머리의 가릴 필드 (`hbs_record`), 계약 29c가 넓힘
 
-계약 19의 설명 문서 가운데 순수 부분(`hbs_record`)이다. 2단계의 계약 29c(묶음 B의 기록 부분 B, 꾸러미 S2-C2 행 d3)가 타입, 철자, 머리의 팩 목록과 단위 선언으로 넓혔다(15절). 꾸러미 S2-C3의 29c 단위가 기록 줄의 값(머리가 선언하지 않은 단위의 양을 쓴 그대로 지니는 값), 머리의 선택과 이미지 해시, 값의 `as` 철자 `path`와 `role`을 더했다(17절). 2단계의 기준 기록이 입력으로 쓰는 계약 29의 시나리오 글은 16절이다(행 g). 실행 폴더와 기록 파일의 몫(`hbs_run_store`)은 같은 계약의 저장 부분이고 `hbs_run_store.md`가 적는다. 줄을 바이트로 쓰고 읽는 것은 `hbs_wire`(계약 18)다. 코드와 fixture는 `crates/hbs_record/`에, 기준 기록은 `fixtures/s1/runs/`에, 다이제스트는 `fixtures/s1/digests/runs.txt`에 있다.
+계약 19의 설명 문서 가운데 순수 부분(`hbs_record`)이다. 2단계의 계약 29c(묶음 B의 기록 부분 B, 꾸러미 S2-C2 행 d3)가 타입, 철자, 머리의 팩 목록과 단위 선언으로 넓혔다(15절). 꾸러미 S2-C3의 29c 단위가 기록 줄의 값(머리가 선언하지 않은 단위의 양을 쓴 그대로 지니는 값), 머리의 선택과 이미지 해시, 값의 `as` 철자 `path`와 `role`을 더했다(17절). 꾸러미 S2-C3 행 j0이 2단계 가드의 거부와 신원 확인, 거부된 읽기, 사전 점검의 거절, 보내는 것이 없는 안전 계획의 줄을 더했다(18절). 2단계의 기준 기록이 입력으로 쓰는 계약 29의 시나리오 글은 16절이다(행 g). 실행 폴더와 기록 파일의 몫(`hbs_run_store`)은 같은 계약의 저장 부분이고 `hbs_run_store.md`가 적는다. 줄을 바이트로 쓰고 읽는 것은 `hbs_wire`(계약 18)다. 코드와 fixture는 `crates/hbs_record/`에, 기준 기록은 `fixtures/s1/runs/`에, 다이제스트는 `fixtures/s1/digests/runs.txt`에 있다.
 
 - 크레이트: `hbs_record`. 순수 계층의 다섯째 층이다. `hbs_text`, `hbs_schema`에 의존한다. fixture에서만, 기능 `fixtures`가 켜는 선택 의존으로 `hbs_script`, `hbs_catalog`, `hbs_bench`를 쓴다(머리가 인용하는 다이제스트가 그 크레이트의 fixture에 있다). 시험에서만 `proptest`를 쓴다. `hbs_plan`에는 의존하지 않는다: 단계 참조는 `hbs_schema`의 이름이므로 기록은 계획기 없이 읽고 접힌다.
 - 하는 일: 엔진과 호스트가 내는 기록 줄의 타입 있는 모델, 기록을 판정과 종료 코드로 접는 fold, 종료 코드.
@@ -28,7 +28,7 @@
 
 ## 2. 공개 표면
 
-파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `Name`, `TypeId`, `TypeName`, `Digest`, `StepRef`, `Source`, `ClockName`, `Origin`, `EffectClass`, `Value`, `Quantity`, `Decimal`, `Verdict`, `SkipReason`, `UnitDecl`, `LimitNote`, `Detail`, `Nanos`, `TimeSpan`, `TimeInterval`, `Severity`, `Layer`는 `hbs_schema`의 것, `ByteRange`, `Position`은 `hbs_text`의 것이다. `// 29c` 표시는 계약 29c가 더하거나 바꾼 것이다(15절). `// 29c(S2-C3)` 표시는 그 가운데 꾸러미 S2-C3의 29c 단위가 더하거나 바꾼 것이다(17절).
+파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `Name`, `TypeId`, `TypeName`, `Digest`, `StepRef`, `Source`, `ClockName`, `Origin`, `EffectClass`, `Value`, `Quantity`, `Decimal`, `Verdict`, `SkipReason`, `UnitDecl`, `LimitNote`, `Detail`, `Nanos`, `TimeSpan`, `TimeInterval`, `Severity`, `Layer`는 `hbs_schema`의 것, `ByteRange`, `Position`은 `hbs_text`의 것이다. `// 29c` 표시는 계약 29c가 더하거나 바꾼 것이다(15절). `// 29c(S2-C3)` 표시는 그 가운데 꾸러미 S2-C3의 29c 단위가 더하거나 바꾼 것이다(17절). `// 29c(j0)` 표시는 꾸러미 S2-C3 행 j0이 더하거나 바꾼 것이다(18절). `AddressRange`는 `hbs_schema`의 것이다.
 
 ```rust
 pub const RECORD_VERSION: u32 = 1;
@@ -50,14 +50,20 @@ pub enum InputKind { Test, Dut, Sim, Type, Import, Procedure, ListedDut }       
 pub struct InputRef { pub kind: InputKind, pub path: String, pub input: Digest }
 pub struct RoleRef { pub role: Name, pub type_id: TypeId, pub source: Source, pub driver: Option<String> }
 #[non_exhaustive] pub enum RefusalStage { Preflight }                                           // + Copy
-pub struct Refused { pub stage: RefusalStage, pub diagnostics: Vec<RefusedDiagnostic> }
+pub struct Refused { pub stage: RefusalStage, pub diagnostics: Vec<RefusedDiagnostic>,
+    pub preflight: Vec<PreflightRefusal> }                                                     // 29c(j0): preflight
+pub struct PreflightRefusal { pub kind: String, pub subject: String, pub place: Option<RefusedPlace> }   // 29c(j0)
+pub struct RefusedPlace { pub input: Digest, pub position: Position, pub range: ByteRange }    // 29c(j0)
 pub struct RefusedDiagnostic { pub input: Digest, pub position: Position, pub range: ByteRange, pub severity: Severity,
     pub layer: Layer, pub kind: String, pub exceeded: Option<LineLimitNote> }                    // 29c(S2-C3): LineLimitNote
-#[non_exhaustive] pub enum FaultKind { LaunchFailed, HandshakeFailed, OpenFailed, PortLost, SimNotExited }   // + Copy
+#[non_exhaustive] pub enum FaultKind { LaunchFailed, HandshakeFailed, OpenFailed, PortLost, SimNotExited,
+    IdentityMismatch }                                                                         // + Copy. 29c(j0): IdentityMismatch
 pub struct FaultEvent { pub kind: FaultKind, pub detail: Option<Detail>, pub at: Option<Nanos>, pub clock: Option<ClockName> }
 pub enum LineOutcome { Done, DeviceRejected, AdapterRejected, Failed, Unknown, NotSent }       // + Copy
 pub struct SafePlanLine { pub channel: String, pub target: Name, pub delay_ms: u64, pub grace_ms: u64 }
-pub struct SafePlanEvent { pub role: Name, pub revision: u64, pub plan: Vec<SafePlanLine>, pub outcome: LineOutcome, pub detail: Option<Detail> }
+pub struct SafePlanEvent { pub role: Name, pub revision: u64, pub plan: Vec<SafePlanLine>, pub outcome: LineOutcome, pub detail: Option<Detail>,
+    pub nothing: Option<SafeNothing> }                                                         // 29c(j0): nothing
+pub enum SafeNothing { Position(Name), NoneDeclared }                                          // 29c(j0). as_str: position, none_declared
 #[non_exhaustive] pub enum ScopeKind { Test, FileSetup, FileTeardown, Step, Call, Iteration }  // + Copy. 29c: 뒤의 다섯
 pub struct IterInfo { pub index: u32, pub count: Option<u32>, pub vars: Vec<(Name, LineValue)> }   // 29c
 pub struct Enter { pub step: StepRef, pub scope: ScopeKind, pub title: Option<String>, pub at: Nanos, pub clock: ClockName,
@@ -72,18 +78,26 @@ pub enum LimitRefusal { AboveMax(LineLimitNote), Negative { limit_kind: Name, go
     Incomparable { limit_kind: Name, got: LineValue, from: String } }                          // 29c(S2-C3): 줄의 값
 impl LimitRefusal { pub fn rule(&self) -> LimitRule; }
 #[non_exhaustive] pub enum RefusalError { LimitRefused(Vec<LimitRefusal>), LimitUnbound(Vec<UnboundNote>),
-    PreconditionUnverified { reading: Name, cause: PreconditionCause }, EffectRefused { effect: EffectClass } }
+    PreconditionUnverified { reading: Name, cause: PreconditionCause }, EffectRefused { effect: EffectClass },
+    GroupNotOffered { group: Name }, OutsideRegion(Vec<RegionNote>),                           // 29c(j0): 뒤의 다섯
+    ImageUnavailable { from: String, image: Option<Name>, cause: ImageCause },
+    IdentityMismatch(Box<IdentityNote>), IdentityUnverified { check: u32, cause: IdentityCause } }
+pub struct RegionNote { pub from: String, pub range: AddressRange }                            // 29c(j0)
+pub enum ImageCause { NoEntry, Missing, Unreadable }                                           // 29c(j0), + Copy
+pub struct IdentityNote { pub check: u32, pub field: Name, pub expected: Vec<LineValue>, pub got: LineValue }   // 29c(j0)
+pub enum IdentityCause { ReadFailed, ReadRejected, ReadNotSent, ReadUnknown, FieldMissing, NotKnown, OriginWeak,
+    ValueUnreadable }                                                                          // 29c(j0), + Copy
 impl RefusalError { pub fn as_str(&self) -> &'static str; }
 pub enum ActionOutcome { Issued(LineOutcome), Refused(RefusalError) }
 impl ActionOutcome { pub fn as_str(&self) -> &'static str; }
 pub struct ActionEvent { pub step: StepRef, pub role: Name, pub verb: Name, pub args: Vec<(Name, LineValue)>, pub t: Option<TimeSpan>,
     pub clock: Option<ClockName>, pub outcome: ActionOutcome, pub below_min: Vec<LineLimitNote>, pub detail: Option<Detail>,
     pub engine_release: bool }                                                                 // 29c: engine_release. 29c(S2-C3): args, below_min
-pub enum ReadCause { Line, Window, Precondition, SafeConfirm, Watch, Let, WaitUntil }          // + Copy. 29c: 뒤의 셋
+pub enum ReadCause { Line, Window, Precondition, SafeConfirm, Watch, Let, WaitUntil, Identity } // + Copy. 29c: Watch, Let, WaitUntil. 29c(j0): Identity
 pub struct ReadValue { pub field: Name, pub value: LineValue, pub origin: Origin, pub t: TimeInterval, pub clock: ClockName }   // 29c(S2-C3): value
 pub struct ReadEvent { pub step: Option<StepRef>, pub role: Name, pub reading: Name, pub cause: ReadCause, pub t: Option<TimeSpan>,
-    pub clock: Option<ClockName>, pub outcome: LineOutcome, pub values: Vec<ReadValue>, pub detail: Option<Detail>,
-    pub args: Vec<(Name, LineValue)> }                                                         // 29c: args
+    pub clock: Option<ClockName>, pub outcome: ActionOutcome, pub values: Vec<ReadValue>, pub detail: Option<Detail>,
+    pub args: Vec<(Name, LineValue)> }                                                         // 29c: args. 29c(j0): outcome가 ActionOutcome
 pub struct WaitEvent { pub step: StepRef, pub t: TimeSpan, pub clock: ClockName, pub late: Option<u64>, pub until_met: bool }   // 29c: late가 Option, until_met
 pub enum Mode { Expect, Always, Never, WatchAlways, WatchNever, Let, WaitUntil }               // + Copy. 29c: 뒤의 다섯
 pub enum VerdictNote { StimulusUnconfirmed }                                                   // 29c, + Copy
@@ -220,6 +234,8 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 | `let` | 새 줄 | `step`, `name`, `reading`, `value`, `origin`, `evidence`?, `clock`? (`LetEvent`, X1, X2). `name`은 `let`이 묶는 이름이고 `$`가 없다(`$idle`의 `idle`). `reading`은 `<role>.<reading>`이다: `LetEvent`의 `role`과 `reading`을 점 하나로 잇는다(`main.current`). `read`, `subscribe`, `resource`의 `reading`과 같은 철자다. `evidence`는 그 값의 증거 구간 [ns \| `null`, ns]이고 `clock`은 `evidence`가 있을 때만, 함께 있다 |
 | `resource` | 새 줄 | `step`?(엔진이 풀 때 없다), `op`(`start` \| `stop` \| `attach`), `handle`, `reading`?(`start`에, `<role>.<reading>`), `outcome`(`done` \| `not_started` \| `failed`), `release`?(`engine`), `path`?(`attach`에, `attachments/<handle>.jsonl`), `items`?(`stop`과 `attach`에, 잡은 줄의 수), `detail`? (`ResourceEvent`, H1~H4) |
 
+꾸러미 S2-C3 행 j0이 넓힌 줄과 멤버(가드 거부 둘째 묶음, 거부된 읽기, 신원 읽기, 신원 불일치의 고장, 사전 점검의 거절, 보내는 것이 없는 안전 계획, 채널이 없는 장치의 채널)는 18절이다.
+
 이 표의 줄과 멤버를 쓰고 읽는 본문은 S2-N12(`hbs_wire`)다. 그 전까지 `hbs_wire::record::encode_line`은 새 줄 종류와, 무엇을 담은 새 멤버(`packs`, `units`, `selection`, `images`, 제목 없는 `enter`, `iter`, `reason`, `release`, 읽기의 `args`, `late` 없는 `wait`, `until`, `hold`, `through`, `notes`)를 `Unencodable`로 거절한다. 담은 것을 바이트에서 빠뜨리지 않으려는 것이다. `decode_line`은 그런 멤버를 모르는 멤버로 알리고, 새 줄 종류는 `k`의 `WrongType`이다. 넓힌 철자 표(4.3절)와 경로 마디(4.1절)는 지금 쓰고 읽는다.
 
 `detail`이 있는 때: `action`과 `read`는 `outcome`이 `device_rejected`, `adapter_rejected`, `failed`, `not_sent`, `unknown`일 때(`unknown`이면 `kind`가 원인: `deadline`, `reply_lost`, `outcome_unknown`, `io`, `not_understood`). `safe_plan`과 `safe`는 `done`이 아닐 때. 줄이 담는 결과의 철자는 `safe_plan`과 `safe`가 `done`, `adapter_rejected`, `not_sent`, `unknown`, `read`와 `action`이 여섯 모두다.
@@ -233,15 +249,18 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 | `InputKind` | `test dut sim type import procedure listed_dut` |
 | `PackPlace` | `product user project` |
 | `RefusalStage` | `preflight` |
-| `FaultKind` | `launch_failed handshake_failed open_failed port_lost sim_not_exited` |
+| `FaultKind` | `launch_failed handshake_failed open_failed port_lost sim_not_exited identity_mismatch`(뒤의 하나는 행 j0) |
 | `LineOutcome` | `done device_rejected adapter_rejected failed unknown not_sent` |
 | `ActionOutcome` | 위의 여섯과 `refused` |
-| `RefusalError` | `limit_refused limit_unbound precondition_unverified effect_refused` |
+| `RefusalError` | `limit_refused limit_unbound precondition_unverified effect_refused group_not_offered outside_region image_unavailable identity_mismatch identity_unverified`(뒤의 다섯은 행 j0) |
+| `ImageCause` | `no_entry missing unreadable`(행 j0) |
+| `IdentityCause` | `read_failed read_rejected read_not_sent read_unknown field_missing not_known origin_weak value_unreadable`(행 j0) |
+| `SafeNothing`의 `reason` | `position none_declared`(행 j0. 라벨에 위치 이름을 싣는 갈래가 있어 `as_str`만 있다) |
 | `LimitRule` | `above_max negative incomparable` |
 | `ScopeKind` | `test file_setup file_teardown step call iteration` |
 | `Flow` | `ran_to_end stopped_on_fail stopped_on_error port_lost stopped_on_watch skipped file_setup_failed` |
 | `PreconditionCause` | `read_failed read_rejected read_not_sent read_unknown field_missing value_unreadable origin_lowered` |
-| `ReadCause` | `line window precondition safe_confirm watch let wait_until` |
+| `ReadCause` | `line window precondition safe_confirm watch let wait_until identity`(뒤의 하나는 행 j0) |
 | `Mode` | `expect always never watch_always watch_never let wait_until` |
 | `VerdictNote` | `stimulus_unconfirmed` |
 | `ResourceOp` | `start stop attach` |
@@ -330,6 +349,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 | 쓴 요청의 답을 잃음(`Outstanding::Written(ReplyLost)`) | `reply_lost` | 없음 |
 | 쓴 요청의 호스트 한도가 지남(`Outstanding::Written(Deadline)`) | `deadline` | 없음 |
 | 쓰지 못한 요청(`Outstanding::NotWritten`) | 포트를 잃은 이유(아래 목록) | 그 목록대로 |
+| 구독이 이미 `STREAM_BUDGET`개라 보내지 않은 구독(`subscribe` 줄의 `not_sent`, 계약 29f, 부록 C B8) | `stream_budget` | 없음 |
 
 **포트를 잃은 이유.** 연결이 왜 끝났는지, 왜 요청을 실을 수 없었는지를 말하는 낱말의 목록은 이것 하나다. `fault` `port_lost`의 자세한 것(`Input::PortLost::detail`)과 쓰지 못한 요청 줄(`not_sent`)의 자세한 것이 이 낱말을 쓴다. 연결의 끝이 다른 고장(`launch_failed`, `handshake_failed`, `open_failed`)을 낳았으면 그 고장의 자세한 것도 이 낱말이다. 자세한 것은 실제로 일어난 이유다: 요청이 쓰이기 전에 거절되었으면 그 순간의 실제 끝 이유이고, 아는 이유 대신 다른 낱말을 쓰지 않는다. 계약 21(`hbs_cli.md`)은 이 목록을 가리키고 다른 낱말을 쓰지 않는다. 연결의 끝이 아닌 고장의 자세한 것(띄우기 실패, 다른 프로토콜, 다른 다이제스트 같은 것)은 계약 21이 정한다.
 
@@ -345,8 +365,10 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 | `not_understood` | 실행을 이어 갈 수 없는 답: `sim.advance`의 오류 응답, 보낸 `to_ns`와 다른 값, 알아듣지 못한 답(시뮬레이터의 시계를 믿을 수 없다) | 받은 `result`나 `error` 멤버의 JSON 글 그대로 |
 | `transport` | 연결은 끝나지 않았는데 `hbs_rpc`가 요청을 쓰기 전에 거절했다(송신 큐가 가득 참 `QueueFull`, 대기 한도 `PendingLimit`, 번호 소진 `IdExhausted` 같은 보내기 전 오류) | 그 오류의 글 |
 | `unencodable` | 요청을 부호화할 수 없다(`hbs_wire`가 거절한 인자) | 거절의 글 |
+| `credit_exceeded` | 구독의 남은 credit이 0인데 `device.event`가 왔다(부록 C B9, 계약 29f) | 그 `subscription` |
+| `subscription_unknown` | 구독 표에 없는 `subscription`의 `device.event`가 왔다(B9, 계약 29f) | 그 `subscription` |
 
-- 앞의 여섯은 `hbs_rpc::EndReason`의 갈래마다 하나다(`Fault`는 오류 종류로 셋). `EndReason`은 닫힌 열거이므로 호스트의 대응은 빠짐이 없다. 뒤의 넷은 호스트가 정하는 이유다.
+- 앞의 여섯은 `hbs_rpc::EndReason`의 갈래마다 하나다(`Fault`는 오류 종류로 셋). `EndReason`은 닫힌 열거이므로 호스트의 대응은 빠짐이 없다. 그 뒤의 넷은 호스트가 정하는 이유다. 마지막 둘(`credit_exceeded`, `subscription_unknown`)은 묶음 B의 받기가 정하는 이유이고(`hbs_cli.md` 21.3절, 21.6절), 첫 표의 `stream_budget`과 함께 꾸러미 S2-C3 행 j0이 더했다(꾸러미 S2-C 결정 34절의 10).
 - 연결이 끝난 뒤 쓰려던 요청이 거절되면(`hbs_rpc`의 `Closed`) 자세한 것은 `transport`가 아니라 그 연결의 끝 이유의 낱말이다. 연결의 입력은 끝 이유가 저장되기 전에 닫힐 수 있으므로(어댑터가 나갔고 그 출력을 아직 끝까지 읽는 중), 호스트는 끝 이유를 연결의 종료 신호(`Connection::termination()`, `hbs_rpc.md`)로 호스트 한도(`sim_reply`)까지 기다린다. 그 안에 오지 않으면 자세한 것은 `deadline`이다: 한도가 답 없이 지났다. `transport`는 끝난 연결에 쓰지 않는다(`hbs_cli.md` 6.5절, 꾸러미 S1-R 판정의 honesty-2와 그 뒤의 판정).
 - 오류의 글(`e`의 글, `transport`의 `hbs_rpc` 오류 글, `unencodable`의 `hbs_wire` 거절 글)은 사람이 읽는 글이고 그 모양은 계약이 아니다. 낱말(`kind`)이 계약이다. `not_understood`의 `text`는 받은 원문 그대로다.
 
@@ -394,8 +416,10 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 
 - 줄 종류 `subscribe`, `mark`, `event`, `let`, `resource`.
 - `test`가 아닌 범위의 `enter`와 `leave`. 제목이 없거나 `iter`가 있는 `enter`. 흐름이 `stopped_on_watch`, `skipped`, `file_setup_failed`이거나 `reason`이 있는 `leave`.
-- 엔진이 풀려고 낸 `action`(`engine_release`). 원인이 `watch`, `let`, `wait_until`이거나 `args`가 있는 `read`. `late`가 없거나 맞은(`until_met`) `wait`. 모드가 `expect`, `always`가 아니거나 `hold`, `through`, `notes`가 있는 `verdict`.
+- 엔진이 풀려고 낸 `action`(`engine_release`). 원인이 `watch`, `let`, `wait_until`, `identity`(행 j0)이거나 `args`가 있거나 결과가 `refused`(행 j0)인 `read`. `late`가 없거나 맞은(`until_met`) `wait`. 모드가 `expect`, `always`가 아니거나 `hold`, `through`, `notes`가 있는 `verdict`.
 - 단계 경로에 `step:<k>`, `call:<line>`, `iter:<i>`가 든 줄.
+
+행 j0의 나머지 꼴은 1단계 규칙으로 접힌다(18절): 둘째 묶음의 거부로 끝난 `action`은 다른 거부처럼 `done`으로 끝나지 않은 동작이다(fold는 거부의 종류를 읽지 않는다). 고장 `identity_mismatch`는 다른 고장처럼 `faults`에 들고 종료 2다. 사전 점검의 거절을 실은 `refused`는 계획이 거부한 실행처럼 `refused`다. 안전 계획의 `nothing`은 fold가 읽지 않는다.
 
 머리의 `packs`, `units`, `selection`, `images`, 새 입력 종류는 결과를 바꾸지 않는다: fold는 머리에서 판과 대상만 읽는다. 줄의 값(`LineValue`, `LineQuantity`)도 읽지 않으므로 `UnknownUnit`인 값은 그 줄의 결과를 바꾸지 않는다(4.5절). 1단계 기록의 결과에서 계약 29c의 멤버는 "선언 없음"이다: `scopes`는 `[]`, `engine_released`와 `file_setup_failed`는 거짓, `files`와 `attachments`는 `[]`. 그래서 1단계의 모든 기록과 시험은 넓힘 전과 같은 결과로 접힌다(W-1).
 
@@ -459,6 +483,9 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 - 머리의 `units`가 모두 단위 표에 들었다. 표에 든 것은 `unit_table`이 말하고, 들지 못한 것은 그 문제의 목록에 있다(4.5절).
 - `selection`이 없으면 실행이 테스트를 하나도 고르지 않았다. 선택을 받지 않았다는 것이다(모든 테스트를 고른 실행). 기록에 없는 테스트가 무엇인지는 `selection`이 말하지 않는다.
 - `images`가 프로필의 모든 이미지를 든다. 해시를 낸 이미지만 든다(4.2절).
+- 줄이 없는 테스트는 모두 선택이 뺀 것이다. 신원 불일치로 실행이 멈추면 남은 테스트에도 줄이 없고, 그 앞의 고장 줄 `identity_mismatch`가 그것을 말한다(18절).
+- 사전 점검의 거절에 언제나 자리가 있다. 프로필이나 대상에 대한 거절(이미지, 쌍둥이가 없는 타입)에는 자리가 없다(18절).
+- 채널 글이 언제나 `1` 같은 수다. 채널이 없는 장치의 채널은 끝점 id(`twin`)다(18절).
 - `Debug` 출력의 모양.
 
 ## 10. 이 단계에 없는 것
@@ -472,7 +499,9 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 | 벤치 실행의 머리(`target` `bench`, 드라이버), 3단계의 끝 상태 반쪽("벤치 끝 상태 확인 안 됨") | 3단계(계약 32와 관문) |
 | `as`가 붙은 값과 `UnknownUnit`의 바이트, 머리의 `selection`과 `images`의 바이트 | S2-N12(`hbs_wire`, 4.2절, 4.5절) |
 | 머리의 `selection`과 `images`를 채우는 것 | 계약 50(꾸러미 S2-C3 행 i3)이 규칙을, S2-N16b가 본문을 쓴다 |
-| 단위 기호 값(`Value::Unit`)의 기록 철자 | 정해지지 않았다(14절의 39) |
+| 단위 기호 값(`Value::Unit`)의 기록 철자 | 꾸러미 S2-C 결정 31절의 10: `as: "unit"`. S2-N12가 더한다 |
+| 행 j0의 멤버(`refusals`, `nothing`, 둘째 묶음의 거부 멤버, 거부된 읽기)의 바이트 | S2-N12(`hbs_wire`, 18절) |
+| 행 j0의 꼴 가운데 신원 읽기와 거부된 읽기의 fold | S2-N11(6.4절) |
 | 장비 신원과 검증 수준 | 3단계 |
 | JUnit, CSV 내보내기 | 7단계(EXE-6). ADR 0024 C의 `NoVerdict` 규칙은 이미 fold에 있다 |
 | "기록 정리" | 5단계 |
@@ -689,8 +718,9 @@ S1-9와 이웃 계약(18, 21)이 이 문서만 읽고 구현하므로 계약 단
 
 1. 선택이 뺀 테스트(`Console open`)는 기록에 줄이 하나도 없다: `enter`도 `leave`도 없다. 건너뛴 테스트(`duts`, `needs`, 흐름 `skipped`와 그 이유, 6.5절의 규칙 3)와 다르다: 건너뜀은 고른 테스트가 이 실행의 프로필에서 돌 수 없다는 것이고, 고르지 않은 테스트는 이 실행이 맡지 않은 것이다.
 2. 머리의 `selection`이 받은 선택을 쓴 그대로 싣는다: `{"tests":[],"tags":["pair"]}`(4.2절). 기록을 읽는 쪽은 줄이 없는 테스트가 선택 때문인지를 이 멤버와 계획으로 안다. 기록은 무엇을 뺐는지 적지 않는다(9절).
-3. `pair_b.hbt`에는 고른 테스트(`Ignition still open`)가 있고 건너뛰지 않으므로 그 파일 범위(준비 `ign.close`, 정리 `ign.open`)가 돈다(`hbs_engine.md` 16.9절의 S4는 고른 테스트가 모두 건너뛸 때만 파일 범위를 돌지 않는다). 고른 테스트가 하나도 없는 파일의 범위가 도는지는 이 시나리오에 없고 이 행이 정하지 않았다.
+3. `pair_b.hbt`에는 고른 테스트(`Ignition still open`)가 있고 건너뛰지 않으므로 그 파일 범위(준비 `ign.close`, 정리 `ign.open`)가 돈다(`hbs_engine.md` 16.9절의 S4는 고른 테스트가 모두 건너뛸 때만 파일 범위를 돌지 않는다). 고른 테스트가 하나도 없는 파일은 아무것도 돌지 않고 기록에 줄이 없다(파일 범위의 `enter`도 없다, 꾸러미 S2-C 결정 34절의 3, `hbs_engine.md` 16.9절, 행 j0).
 4. 결과(`RunResult::tests`)와 종료 코드는 기록의 fold이므로 고르지 않은 테스트를 모른다.
+5. 고르지 않은 테스트만 쓰는 역할(`uart`: `Console open`만 쓴다)은 열지 않는다(결정 34절의 3, `hbs_engine.md` 16.9절의 `roles_to_open`). 그래서 이 기록에는 `uart`의 `safe_plan`, `safe`, 확인 읽기, `end_state`가 없다. 머리의 `roles`는 계획의 역할 차례 그대로이고 `uart`가 든다: 계획이 그 역할을 묶었다.
 
 ### 16.5 행 j1이 쓴 기준과 아직 쓰지 않은 기준 (꾸러미 S2-C3 행 j1)
 
@@ -727,11 +757,11 @@ S1-9와 이웃 계약(18, 21)이 이 문서만 읽고 구현하므로 계약 단
 
 | 기준 | 막는 것 |
 |---|---|
-| `s1_boot`, `s2_flash`, `s3_cycle`, `suite`, `stream_faults`, `pair`, `demo_fan`의 `<id>.run.jsonl`과 그 `events_<id>()`, `result_<id>()`, `exit_<id>()`, `s3_cycle.trace.jsonl` | 모든 실행이 채널이 없는 타입(`per_channel = false`)의 역할을 연다: `uart`(`console`), `bus`(`can`), `probe`(`debugger`), `cooler`(`demo.fan`). 기록의 `safe_plan` 항목의 `channel`, `safe`의 `channels[].channel`, `end_state`의 `channel`(4.2절)은 채널 글 하나를 요구하는데, 그런 끝점의 열기 답은 `"channels":[]`이고 그 안전 계획과 안전 답의 채널은 정해지지 않았다(`hbs_sim.md` 27절 Q3, `hbs_engine.md` 16.12절, `hbs_cli.md` 20.16절의 4). 길은 (a) 시뮬레이션 열기가 채널 `1`을 알린다, (b) 끝점 id를 채널로 쓴다 같은 것이고 계약 24, 29d, 29e, 50의 결정이다 |
-| 더해 `s2_flash` | 신원 읽기의 줄(원인), 2단계 가드 거부 둘째 묶음(그룹 없음, 영역 밖, 이미지 사실 없음, 신원 불일치와 두 값, 신원 확인 불가)의 `error` 철자와 멤버, 신원 불일치가 실행을 멈춘 것을 말하는 줄(`hbs_engine.md` 16.20절의 1) |
-| 더해 `pair` | 고르지 않은 테스트만 쓰는 역할(`uart`, `Console open`만 쓴다)을 실행이 여는지. 계획의 역할에는 든다 |
+| `s1_boot`, `s2_flash`, `s3_cycle`, `suite`, `stream_faults`, `pair`, `demo_fan`의 `<id>.run.jsonl`과 그 `events_<id>()`, `result_<id>()`, `exit_<id>()`, `s3_cycle.trace.jsonl` | 모든 실행이 채널이 없는 타입(`per_channel = false`)의 역할을 연다: `uart`(`console`), `bus`(`can`), `probe`(`debugger`), `cooler`(`demo.fan`). **답(꾸러미 S2-C 결정 34절의 1, 행 j0):** 그런 장치의 채널 하나는 끝점 id(`twin`)이고, 기록의 채널 글이 그것이다(18절) |
+| 더해 `s2_flash` | 신원 읽기의 줄(원인), 2단계 가드 거부 둘째 묶음의 `error` 철자와 멤버, 신원 불일치가 실행을 멈춘 것을 말하는 줄, 보내는 것이 없는 `probe`(`leave`)의 안전 계획. **답(결정 34절의 2, 행 j0):** 18절 |
+| 더해 `pair` | 고르지 않은 테스트만 쓰는 역할(`uart`)을 여는지. **답(결정 34절의 3, 행 j0):** 열지 않는다(16.4절의 5) |
 
-위 결정이 나면 같은 계약 행이 기록과 fixture를 쓰고, `hbs_engine/tests/steps`의 사례 표에 더하고, 이 절을 고친다.
+답이 났으므로 행 j1이 남은 기록과 fixture를 쓰고, `hbs_engine/tests/steps`의 사례 표에 더하고, 이 절을 고친다.
 
 ## 17. 계약 29c의 넓힘, 둘째 (꾸러미 S2-C3의 29c 단위)
 
@@ -750,3 +780,51 @@ S1-9와 이웃 계약(18, 21)이 이 문서만 읽고 구현하므로 계약 단
 - **고친 앞 단계의 시험.** 1단계와 1부의 시험은 위의 리터럴(W-3)만 바뀌었고 기대는 그대로다. 2부의 시험 하나의 기대가 바뀌었다: `hbs_wire/tests/bundle_b`의 `log_levels_and_value_kinds_are_closed_tables`가 `ValueKind`의 표를 다섯으로 박아 두고 `path`와 `role`을 철자가 아닌 글로 들었다. 지시(결정 23절의 5)가 그 두 철자를 더하게 했으므로 표를 일곱으로 바꾸고, 철자가 아닌 글의 목록에서 둘을 빼고 `Path`, `image`, `unit`을 넣었다.
 - **판.** `RECORD_VERSION`, `PROTOCOL`, 기준 파일의 판 줄은 오르지 않는다(OD-9, ADR 0028 E). 1단계 기록의 바이트는 모두 그대로다: 새 멤버는 선택 멤버이고 1단계의 값은 모두 `Known`의 양과 낱말이다.
 - **`MAX_SCOPE_DEPTH`.** 값은 64 그대로이고, 가장 깊은 계획과의 셈을 14절의 38에 적었다. 64는 `repeat-limit`이 펼친 계획의 반복 깊이를 셀 때만 가장 깊은 계획보다 얕지 않다.
+
+## 18. 계약 29c의 넓힘, 셋째 (꾸러미 S2-C3 행 j0)
+
+꾸러미 S2-C 결정 34절의 1, 2, 9, 10이 계약 29c에 준 것이다. 행 j1이 `s2_flash`, `pair`와 채널이 없는 역할을 여는 기록을 쓰기 전에 그 줄의 꼴과 철자를 정한다. 2절의 `// 29c(j0)` 표시가 표면이다. 엔진 쪽의 규칙(언제 어느 줄을 쓰는지)은 `hbs_engine.md` 16.9절, 16.11절, 16.12절, 호스트 쪽은 `hbs_cli.md` 20.7절과 20.8절이다.
+
+### 18.1 줄의 꼴
+
+4.2절의 표와 4.1절의 규칙에 더한다. 새 멤버는 적은 자리에 오고, `?`는 4.1절의 규칙이다. 1단계와 앞의 넓힘의 기록에는 이 멤버가 하나도 없으므로 그 바이트는 그대로다.
+
+| `k` | 바뀐 것 | 타입의 필드와 규칙 |
+|---|---|---|
+| `refused` | `diagnostics` 뒤에 `refusals`? | `Refused::preflight`. 사전 점검(계약 25의 `preflight`)이 거절한 실행이다. 항목 {`kind`, `subject`, `in`?, `line`?, `column`?, `range`?}마다 거절 하나, 사전 점검의 차례다(`PreflightRefusal`). `kind`는 `hbs_plan::PreflightKind::as_str`의 철자(`image-missing` 따위, `hbs_plan.md` 6.3절), `subject`는 거절이 이름 짓는 것(역할, 멤버, 이미지)이다. `in`, `line`, `column`, `range`는 함께 있거나 함께 없다: 거절이 테스트 파일의 줄을 가리키면(`Refusal::source`) 그 파일의 다이제스트와 그 줄 범위의 시작 위치와 범위, 가리키지 않으면(프로필의 이미지, 쌍둥이가 없는 타입) 넷 다 없다. 자리를 지어내지 않는다. 사전 점검의 거절에는 `severity`와 `layer`가 없다: 사전 점검은 계획의 검사 층(`syntax`, `structure`, `binding`)이 아닌 다른 단계이고(설계 1장의 규칙 3), 멤버 `refusals`가 그 단계를 말한다. 그 줄의 `stage`는 `preflight`이고 `diagnostics`는 `[]`다: 거부하는 진단이 있는 계획은 사전 점검에 오지 않는다(`hbs_plan.md` 6.1절). 주석(`notes`, `dut-model-missing`)은 거절이 아니고 이 줄에 없다 |
+| `fault` | `kind` +1 | `identity_mismatch`: 신원 확인이 보드가 그 프로필의 것이 아님을 보였고 실행이 멈췄다(`hbs_engine.md` 16.11절의 7). `detail`이 없고 `at`과 `clock`은 엔진 시계다. 두 값은 그 앞의 거부된 `action` 줄이 지닌다. 그 뒤의 테스트와 파일에는 줄이 없다 |
+| `safe_plan` | `detail` 뒤에 `nothing`? | `SafePlanEvent::nothing`. 항목이 없는 안전 계획의 까닭(OD-64 (a)): {`reason`: `position`, `position`: 프로필이 준 위치의 이름}(위치가 보내는 것이 없다, 디버거의 `leave`), {`reason`: `none_declared`}(타입에 안전 상태가 없다). 항목이 있는 계획에는 없다 |
+| `action` | `error` +5와 그 멤버 | 2단계 가드의 거부(`hbs_engine.md` 16.11절). `group_not_offered`: `group`(그 멤버의 능력 그룹 이름). `outside_region`: `region` [{`from`, `first`, `last`}](영역 밖의 주소 인자마다, 그다음 이미지 구간마다. `from`은 `arg:<이름>`, `first`와 `last`는 양 끝을 포함한 주소이고 JSON 정수다. 주소 인자는 두 끝이 같다). `image_unavailable`: `image` {`from`, `name`?, `cause`}(`name`은 쓴 경로가 그 값인 `[image]` 항목의 이름이고 그런 항목이 없으면 없다. `cause`는 `ImageCause`의 철자). `identity_mismatch`: `identity` {`check`, `field`, `expected` [값], `got` 값}(`check`는 프로필 `[identify] check`에서 그 조건의 자리, 1부터. `expected`는 조건이 견주는 값들을 조건이 쓴 차례로: `OP 값`이면 하나, `in 낮은 .. 높은`이면 둘. 연산자와 읽기는 프로필의 것이다). `identity_unverified`: `identity` {`check`, `cause`}(`cause`는 `IdentityCause`의 철자). 값은 4.5절의 철자다 |
+| `read` | `cause` +1, `outcome` +1 | `cause`는 `identity`를 더한다: 가드가 `destructive` 호출 앞에 `[identify]`의 조건마다 하는 읽기이고, 단계는 그 동작의 것이며 그 동작 줄 앞에 온다. `outcome`은 `refused`를 더한다(`ReadEvent::outcome`이 `ActionOutcome`이다): 가드가 거부한 읽기(능력 그룹, 읽기 인자의 한계)이고 `t`, `clock`, `values`, `detail`이 없으며 `outcome` 뒤에 `action` 줄과 같은 `error`와 그 멤버(`refusal`, `group` 따위)가 온다 |
+
+**채널이 없는 장치의 채널**(꾸러미 S2-C 결정 34절의 1). `per_channel = false`인 타입(std의 `console`, `can`, `debugger`, `raw`, 데모의 `fan`)의 장치는 채널이 하나이고 그 이름은 끝점 id다. 그래서 `safe_plan`의 `plan[].channel`, `safe`의 `channels[].channel`, `end_state`의 `channel`은 그 이름(시뮬레이터에서 `twin`, `hbs_sim.md` 21.2절)이다. 줄의 꼴은 그대로이고 철자 표도 그대로다: 채널은 받은 글이다.
+
+### 18.2 fold
+
+6.4절과 같다. 원인이 `identity`이거나 결과가 `refused`인 `read`는 `NotInThisStage`이고 S2-N11이 접는다. 나머지는 1단계 규칙으로 이미 접힌다: 둘째 묶음의 거부로 끝난 `action`은 `done`으로 끝나지 않은 동작이고(테스트는 그 문맥의 오류), `identity_mismatch`의 고장은 `faults`에 들어 종료 2이고, 사전 점검의 거절을 실은 `refused`는 `refused`가 참이고 종료 2이며, `nothing`은 결과를 바꾸지 않는다. 신원 불일치로 돌지 않은 테스트는 결과에 없다(선택이 뺀 테스트처럼, 8절의 4).
+
+### 18.3 이 단계에 없는 것과 S2-N12
+
+- 바이트(S2-N12, `hbs_wire.md` 19절): `encode_line`은 거부된 읽기, `refusals`, `nothing`, 둘째 묶음의 거부를 `Unencodable`로 거절한다. `decode_line`은 `refusals`와 `nothing`을 모르는 멤버로 알리고, `read`의 `outcome` `refused`와 둘째 묶음의 `error` 철자는 그 멤버의 `WrongType`이다. 새 라벨 철자 둘(`read`의 `cause` `identity`, `fault`의 `kind` `identity_mismatch`)은 이 크레이트의 표로 지금 쓰고 읽는다(15절의 "넓힌 라벨" 그대로).
+- 그 줄을 쓰는 엔진(S2-N14)과 호스트(S2-N16b).
+
+### 18.4 모양이 바뀐 것(W-3)과 하류에서 맞춘 곳
+
+- `Refused`에 `preflight`, `SafePlanEvent`에 `nothing`, `ReadEvent::outcome`이 `LineOutcome`에서 `ActionOutcome`으로. `RefusalError`, `FaultKind`(둘 다 `#[non_exhaustive]`)에 갈래, `ReadCause`(닫힌 표)에 `Identity`.
+- 맞춘 곳(동작과 기대는 그대로, 1단계의 값은 모두 빈 목록, `None`, `ActionOutcome::Issued`): 이 크레이트의 fixture(`build.rs`, `builders.rs`, `scenarios.rs`, `stage2.rs`, `variants.rs`. 빌더 `read_event`와 `refused`의 인자는 그대로이고 빌더가 싼다), 시험(`tests/builders`, `tests/properties`, `tests/support`, `tests/verdicts`, 그리고 `tests/steps`의 `ReadCause` 표에 `Identity`), fold(읽기의 결과 견줌), `hbs_wire`의 읽기와 쓰기(18.3절)와 시험 `tests/lines`의 한 줄, `hbs_engine`의 `src/run.rs`(읽기 줄과 안전 계획 줄)와 시험 `tests/surface`의 한 견줌, `hbs_cli`의 `src/run.rs`(`refused` 줄)와 시험 `tests/scenarios/peer.rs`의 한 견줌.
+- 시험 `tests/record_answers/`(행 j0): 새 거부 철자가 서로와 앞의 넷과 다르다, 새 표가 닫혀 있다, 신원 읽기와 거부된 읽기는 `NotInThisStage`다, 둘째 묶음의 거부는 테스트의 오류이고 종료 2다, 신원 불일치의 고장은 종료 2다(그 앞의 테스트가 통과해도), 사전 점검이 거절한 실행은 `refused`이고 종료 2다(자리 없는 거절도), 보내는 것이 없는 안전 계획은 결과를 바꾸지 않는다.
+
+### 18.5 정한 것
+
+주도 세션이 확인한다.
+
+| # | 정한 것 | 결정이 말한 것 |
+|---|---|---|
+| 1 | 사전 점검의 거절은 `refused` 줄의 둘째 목록 `refusals`이고 항목은 `kind`, `subject`, 자리(있을 때)다. 층과 심각도는 없다: 목록이 단계를 말한다. 자리가 없는 거절은 네 자리 멤버가 모두 없다 | 결정 34절의 9: "give the refused line's diagnostic a layer and kind spelling for preflight and say what stands when a `Refusal` has no source". `hbs_schema::Layer`는 닫힌 셋(`syntax`, `structure`, `binding`)이라 사전 점검의 층을 그 안에 짓지 않았다. 계획의 진단(`diagnostics`)에 사전 점검의 거절을 섞으면 그 항목이 요구하는 입력, 위치, 범위, 층, 심각도를 지어내야 한다 |
+| 2 | 그룹 없음 `group_not_offered`(`group`), 영역 밖 `outside_region`(`region`의 목록), 이미지 사실 없음 `image_unavailable`(`image`, 원인 셋), 신원 불일치 `identity_mismatch`(`identity`: 조건의 자리, 필드, 견주는 값들, 읽은 값), 신원 확인 불가 `identity_unverified`(`identity`: 조건의 자리, 원인 여덟) | 결정 34절의 2: "the error spellings and members of the stage-2 guard refusals (no group, outside the region, no image fact, identity mismatch with both values, identity not verifiable with its cause)". 설계 7장: "두 값을 기록한다". 조건의 연산자와 읽기 인자는 프로필(기록의 입력)에 있어 다시 적지 않았다 |
+| 3 | 거부된 읽기는 `read` 줄의 결과 `refused`이고 `action`과 같은 `error`와 멤버를 쓴다 | 결정 34절의 2: "a refused read" |
+| 4 | 신원 읽기의 원인은 `identity`이다 | 결정 34절의 2: "the identity read and its cause" |
+| 5 | 신원 불일치가 실행을 멈춘 것은 고장 줄 `identity_mismatch`다 | 결정 34절의 2: "the line that says a run stopped on an identity mismatch". 새 줄 종류 대신 고장 줄을 쓴 것은, 그것이 테스트가 아니라 실행이 멈춘 까닭이고(OD-31의 `fault`), fold가 이미 고장을 종료 2로 접기 때문이다 |
+| 6 | 보내는 것이 없는 안전 계획의 까닭은 `nothing` {`reason`, `position`?}이다 | 결정 34절의 2("the lines `s2_flash` needs")와 행 i1의 요청 3, OD-64 (a): "the `safe_plan` line names the role and the declared position as the reason". `s2_flash`의 `probe`(`leave`)가 이 줄을 쓴다 |
+| 7 | 채널이 없는 장치의 채널 글은 끝점 id다 | 결정 34절의 1 |
+| 8 | 5.4절에 `credit_exceeded`, `subscription_unknown`, `stream_budget` | 결정 34절의 10 |

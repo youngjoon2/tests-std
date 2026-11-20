@@ -47,7 +47,8 @@ pub enum SimError { UnknownRole(Name), DuplicateRole(Name), UnknownName { role: 
     Mismatch { role: Name, name: Name }, TimeBackwards { now: Nanos, to: Nanos }, Unsettled { at: Nanos },
     TooManyActivations { at: Nanos }, Value(QuantityError) }
 pub struct TwinValue { pub name: Name, pub value: Value, pub origin: Origin }
-#[non_exhaustive] pub enum TwinReply { Done { values: Vec<TwinValue> }, Unsupported, Rejected { detail: String } }
+#[non_exhaustive] pub enum TwinReply { Done { values: Vec<TwinValue> }, Unsupported, Rejected { detail: String },
+    OutsideRating { detail: String } }                                                  // 행 j0(2.2절)
 pub struct World { /* 비공개 */ }
 impl World {
     pub fn new(roles: &[SimRole<'_>], model: Option<&SimModel>, units: &UnitTable) -> Result<World, SimError>;
@@ -62,11 +63,11 @@ impl World {
 | `SimRole` | 세계의 역할 하나와 그 쌍둥이를 지을 타입 | 빌린 두 값이다. 호스트는 DUT 프로필의 역할 순서로, 역할의 타입 이름을 레지스트리에서 찾은 타입과 함께 넘긴다 |
 | `World` | 한 실행의 쌍둥이들, 그것을 잇는 규칙, 가상 시계 | 평범한 데이터다. `World::new`만이 세계를 짓는다. 받은 타입과 모델을 복제해 가지므로 수명 인자가 없다. `Send + Sync`다 |
 | `TwinValue` | 읽기의 필드 하나에 대한 값 | `value`는 필드가 단위를 선언하면 그 단위의 양이다(5.4절). `origin`은 그 읽기가 선언한 출처다. 시각은 없다: 호스트가 `[now, now]`와 시계 `virtual`을 붙인다(계획 3.12절 규칙 4) |
-| `TwinReply` | 호출 하나에 대한 쌍둥이의 답 | 동작의 `Done`은 값이 없다. `Unsupported`와 `Rejected`는 아무것도 바꾸지 않는다. `#[non_exhaustive]`: 계약 24가 넓힌다 |
+| `TwinReply` | 호출 하나에 대한 쌍둥이의 답 | 동작의 `Done`은 값이 없다. `Unsupported`, `Rejected`, `OutsideRating`은 아무것도 바꾸지 않는다. `#[non_exhaustive]`: 계약 24가 넓힌다(`OutsideRating`은 2.2절) |
 | `SimError` | 세계를 지을 수 없거나 호출에 답이 없는 이유 | 8절 |
 
 - 이 계약의 타입에는 `Display` 구현이 없다. 오류 열거(`SimError`)에도 없다: 순수 크레이트는 오류 열거에 `Display`를 주지 않는다(`hbs_schema.md` 2절). 오류를 사람에게 보이는 일은 호스트 부분이 한다.
-- `TwinReply::Rejected::detail`은 사람이 읽는 글이고 계약이 아니다.
+- `TwinReply::Rejected::detail`과 `TwinReply::OutsideRating::detail`은 사람이 읽는 글이고 계약이 아니다.
 
 ### 2.1 계약 24가 넓힌 표면
 
@@ -104,6 +105,14 @@ impl World {
 | `World::new`가 4.6절의 "이 단계" 꼴을 만날 때 | `Err(NotInThisStage)` |
 
 진짜 본문: `next_event_time`(기다리는 규칙의 활성화. 기다리는 `later` 블록은 S2-N10이 더한다, 6.4절), `take_events`, `pending_events`(사건 줄. 이 단계의 세계에는 사건을 내는 꼴이 없으므로 줄은 언제나 비었다). 부록 B의 스케치는 `take_events`와 `pending_events`를 골격으로 적었으나 두 함수에는 골격을 돌려줄 갈래가 없다. 계획 C-1의 첫 줄(작은 전체 함수는 진짜)대로 진짜 본문과 시험을 두었다(16절 21).
+
+### 2.2 정격 거부의 답 (꾸러미 S2-C3 행 j0)
+
+꾸러미 S2-C 결정 34절의 7이다(27절 Q2의 답). 계약 24를 넓힌다.
+
+- `TwinReply::OutsideRating { detail }`: 쌍둥이가 장비로서 호출을 거부했다. 정격이 있는 인자가 쌍둥이 자신의 정격(`twin.rating`) 밖이다(5.5절의 2). 아무것도 바뀌지 않는다. `Rejected`(인자가 멤버의 선언에 맞지 않는다, 5.2절, 5.5절의 1, `later`의 `after`)와 갈래가 다르다: 인자는 선언에 맞고, 거부한 것은 장비다. 그래서 호스트는 이 답을 장비의 거부로 옮긴다(계약 29e, 21.2절: 응답 `outcome` `rejected`, 기록의 결과 낱말 `device_rejected`). 호스트가 정격을 다시 견주지 않는다: 규칙은 이 크레이트 한 곳에 있다.
+- 차례는 5.5절 그대로다: 인자의 확인이 먼저(`Rejected`), 그다음 정격(`OutsideRating`), 그다음 동작의 계산(`Rejected`가 될 수 있는 `after`).
+- 이 가지의 세계는 정격이 있는 쌍둥이를 4.6절의 골격으로 거부하므로 이 갈래에 닿지 않는다. 본문(`World::invoke`의 정격 점검이 이 갈래로 답한다)은 main에 병합된 구현 꾸러미 S2-N10의 본문(`src/world.rs`의 `rating_refusal` 자리)과 그 시험(`tests/ratings/`, `tests/demo_twin/`, 13.13절의 표)이 이 갈래를 쓰게 바뀌는 것이다. 이 가지는 표면, 13.13절의 표, 시험 `tests/rating_reply/`(갈래가 따로 있다)를 더했다. 3b 병합이 두 쪽을 맞춘다.
 
 ## 3. 세계
 
@@ -338,7 +347,7 @@ impl World {
    | `Role(t)` | `Value::Role` |
    | `Unit` | 없다(값의 갈래가 아직 없다, `hbs_catalog.md` 16.6절의 끝) |
 
-2. **정격**(부록 B D-3.5의 3). 동작의 인자 가운데 `limit = k`이고 쌍둥이에 종류 `k`의 정격이 있는 것: 값이 `max`보다 크거나 `min`보다 작으면 `Rejected { detail }`이고 아무것도 바뀌지 않는다. 끝값과 같으면 받는다. 견줌은 `Quantity::compare`다(`30001 mV`는 `30 V`보다 크다). 견줄 수 없으면 `Err(Value(그 오류))`다. 인자의 확인(1) 다음에 본다. 이것은 계측기 자신의 거부이고 가드가 실효 한계와 견준 것과 다르다. 호스트는 장비의 거부(기록의 결과 낱말 `device_rejected`)로 옮긴다(계약 29e).
+2. **정격**(부록 B D-3.5의 3). 동작의 인자 가운데 `limit = k`이고 쌍둥이에 종류 `k`의 정격이 있는 것: 값이 `max`보다 크거나 `min`보다 작으면 `OutsideRating { detail }`(2.2절, 꾸러미 S2-C3 행 j0)이고 아무것도 바뀌지 않는다. 끝값과 같으면 받는다. 견줌은 `Quantity::compare`다(`30001 mV`는 `30 V`보다 크다). 견줄 수 없으면 `Err(Value(그 오류))`다. 인자의 확인(1) 다음에 본다. 이것은 계측기 자신의 거부이고 가드가 실효 한계와 견준 것과 다르다. 호스트는 장비의 거부(기록의 결과 낱말 `device_rejected`)로 옮긴다(계약 29e).
 3. **동작**(5.3절을 넓힌다, 부록 B D-3.5의 2).
    1. `set`, `put`의 열쇠와 값, `emit`의 필드, `later`의 `after`를 모두 동작 앞의 상태로 계산한다. `after`가 0 이하이거나 ns의 정수배가 아니면 `Rejected`이고 아무것도 바뀌지 않는다.
    2. `set`을 넣고 `put`을 목록 순서로 쓴다(같은 열쇠는 뒤의 것이 남는다).
@@ -531,7 +540,7 @@ impl World {
 - 호스트는 `roles`를 DUT 프로필의 역할로, 타입을 레지스트리에서 찾은 타입으로, `model`을 프로필의 `sim`이 가리키는 모델로, `units`를 레지스트리의 단위 표로 짓는다.
 - 계약 24: 쌍둥이 데이터의 모양과 글(표, 식, `later`, 사건, 쌍둥이 규칙, 정격, `not_known`)은 `hbs_catalog.md` 16절이다. 이름과 꼴은 그 복호기가 보고, 값의 타입은 이 크레이트가 본다(4.6절). std 팩의 내용은 `hbs_catalog.md` 17절이다.
 - 계약 24: 모델의 `emit`과 `put`은 `hbs_bench.md` 5.1~5.3절이다. 복호기는 글을 글로 두고(범위와 함께), 그 글을 타입으로 읽는 것은 이 크레이트다(4.6절의 표).
-- 계약 24: 사건을 스트림의 메시지로 옮기는 일, 구독하지 않은 스트림의 사건을 버리는 일(부록 C B5), 정격의 거부를 장비의 거부(`device_rejected`)로 옮기는 일, 열기의 답에 `opened`를 싣는 일은 호스트(계약 29e)다. 엔진의 시험 하네스(S2-N14)가 이 세계를 스트림 포트로 모는 방법은 `hbs_engine.md`가 적는다(계획 1.4절).
+- 계약 24: 사건을 스트림의 메시지로 옮기는 일, 구독하지 않은 스트림의 사건을 버리는 일(부록 C B5), 정격의 거부(`OutsideRating`, 2.2절)를 장비의 거부(`device_rejected`)로 옮기는 일, 열기의 답에 `opened`를 싣는 일은 호스트(계약 29e)다. 엔진의 시험 하네스(S2-N14)가 이 세계를 스트림 포트로 모는 방법은 `hbs_engine.md`가 적는다(계획 1.4절).
 - 계약 24: 세계에 오는 인자는 가드를 지난 것이다. 타입이 `default`를 선언한 인자를 호출 앞에서 누가 채우는지는 계약 25와 29d의 것이고, 세계는 채우지 않는다(5.5절, 16절 27).
 
 ## 13. 기준 표
@@ -798,14 +807,14 @@ S1-10이 시험으로 옮기는 기대값이다. 이 문서의 3~7절과 아래 
 | # | 호출 | 답 |
 |---|---|---|
 | 1 | `set(30 V, 5 A)`, `setpoint` | `Done`; `voltage = 30 V`, `limit = 5 A`. 끝값은 받는다 |
-| 2 | 1 뒤에 `set(31 V, 2 A)`, `setpoint` | `Rejected`; `voltage = 30 V`, `limit = 5 A` |
-| 3 | `set(30001 mV, 2 A)` | `Rejected`. 철자가 아니라 수로 견준다 |
-| 4 | `set(12 V, 5001 mA)` | `Rejected` |
-| 5 | `set_ovp(voltage = 31 V)` | `Rejected` |
+| 2 | 1 뒤에 `set(31 V, 2 A)`, `setpoint` | `OutsideRating`; `voltage = 30 V`, `limit = 5 A` |
+| 3 | `set(30001 mV, 2 A)` | `OutsideRating`. 철자가 아니라 수로 견준다 |
+| 4 | `set(12 V, 5001 mA)` | `OutsideRating` |
+| 5 | `set_ovp(voltage = 31 V)` | `OutsideRating` |
 | 6 | `set_ovp(voltage = 30 V)`, `set_ocp(current = 5 A)` | `Done`, `Done` |
-| 7 | `invoke(main, set, [(voltage, 31 V)])` | `Rejected`. 인자의 확인(`limit`이 없다)이 먼저이고 답은 같다 |
+| 7 | `invoke(main, set, [(voltage, 31 V)])` | `Rejected`. 인자의 확인(`limit`이 없다)이 정격보다 먼저다: 정격 밖의 값이어도 `OutsideRating`이 아니다 |
 | 8 | `ramp(voltage = 31 V, time = 1 s)` | `Ok(Unsupported)`. 쌍둥이 항목이 없다. 인자와 정격보다 먼저다 |
-| 9 | `set(12 V, 2 A)`, `on`, `set(31 V, 2 A)`, `voltage` | `Done`, `Done`, `Rejected`; `voltage = 12 V` |
+| 9 | `set(12 V, 2 A)`, `on`, `set(31 V, 2 A)`, `voltage` | `Done`, `Done`, `OutsideRating`; `voltage = 12 V` |
 
 ### 13.14 표, 마스크, 동작의 사건 (`[probe: De]`, 모델 없음, 그리고 `E`)
 
@@ -922,6 +931,7 @@ S1-10이 이 문서만 읽고 구현하므로 계약 단위가 1~16을 정했다
 - 하지 않는 일: 장비, 포트, 네트워크를 열지 않는다. 파일을 쓰지 않는다. 환경 변수와 설정을 읽지 않는다. 프로세스를 띄우지 않는다. 실제 시간으로 기다리지 않는다. 한계를 보지 않는다: 가드는 `hbs.exe`의 엔진에 있다(계약 21). 요청을 보내지 않는다. 묶음 A에는 어댑터가 보내는 메시지가 없다. 계약 29e(구현 꾸러미 S2-N15 뒤)에서 보내는 알림은 구독한 스트림의 `device.event` 하나뿐이다. `log`는 보내지 않는다(21.2절).
 - 상태: 1단계의 호스트 부분은 구현되었다(구현 꾸러미 S1-14, ACC-1.6의 시뮬레이터 호스트 부분. 후속 꾸러미 S1-14b가 stderr의 한 줄과 `detail`의 상한을 더했다). 18~25절의 1단계 글대로 동작한다. "이 단계에 없음"으로 끝나는 길은 없다.
 - 계약 29e(꾸러미 S2-C 계획 4절 계약 29의 단위 29e, 부록 C 3.5절, 꾸러미 S2-C3 행 i2)가 호스트 부분을 넓혔다. 넓힌 것은 각 절의 "계약 29e" 소절과 줄에 있다: 2단계의 인자(18.1절), 시작(19.1절), 구독이 있는 세션의 서빙(20.1절), 묶음 B의 메서드와 스트림(21.2절), 22절, 23절, 24절, 25절의 줄, 구현 꾸러미가 닫을 것(26.1절), 정한 것과 묻는 것(27절의 H20부터와 Q1~Q4).
+- 꾸러미 S2-C3 행 j0(꾸러미 S2-C 결정 34절의 1, 6, 7, 8)이 27절의 물음 Q1~Q4에 답했다: 시뮬레이터의 단위 표와 단위 입력(18.1절, 19.1절), 정격의 거부(21.2절, 2.2절), 채널이 없는 장치의 채널(21.2절), 구독을 거르는 것과 `through_ns`(21.2절). 그 읽기는 27절의 H36~H41이다.
 - 넓힌 것의 본문은 구현 꾸러미 S2-N15가 채운다. 이 계약 행의 `hbs-sim.exe`는 1단계의 인자, 시작, 답 그대로다(21.3절, 계획 W-1, W-2 (a)). 넓힌 글이 기대는 본문이 이 계약 행에서 골격이기 때문이다: `hbs_sim`의 계약 24 세계와 `World::opened`(S2-N10), `hbs_wire`의 묶음 B 본문, `data_to_wire`, `ratings_to_wire`(S2-N12).
 
 | 이 절들의 내용 | 온 곳 |
@@ -944,7 +954,7 @@ S1-10이 이 문서만 읽고 구현하므로 계약 단위가 1~16을 정했다
 | 계약 29e의 인자: 사슬의 파일마다 `--input dut`(잎이 먼저), 프로필의 역할이 쓰는 타입마다 `--input type`, 팩 단위는 그 타입 파일 안, 타입 집합 다이제스트로 악수 | 계획 OD-47 (a)(부록 B OD-D-33). 꾸러미 S2-C 결정 1절. `hbs_files.md` 17절 |
 | 계약 29e: 사슬을 층마다 복호하고 푼다. 다이제스트로 이름 붙은 사본은 이름 규칙 없이 복호한다 | `hbs_bench.md` 4절, 16절, 17절. 꾸러미 S2-C 결정 27절의 2 |
 
-계획과 설계의 글자가 정하지 않아 호스트 부분이 정한 것은 27절에 모았다. H1~H19는 주도 세션이 확인했다(꾸러미 S1-C 결정 9절 53, 15절, 17절). H20부터는 계약 29e가 정했고 주도 세션의 확인을 기다린다. 이 계약 행이 정할 수 없어 묻는 것은 27절의 Q1~Q4다.
+계획과 설계의 글자가 정하지 않아 호스트 부분이 정한 것은 27절에 모았다. H1~H19는 주도 세션이 확인했다(꾸러미 S1-C 결정 9절 53, 15절, 17절). H20부터는 계약 29e가 정했고 주도 세션의 확인을 기다린다(H36부터는 행 j0). 계약 29e가 물었던 Q1~Q4와 그 답(꾸러미 S2-C 결정 34절)은 27절에 있다.
 
 ## 18. 인자
 
@@ -964,16 +974,17 @@ hbs-sim.exe --input type <digest> <path> [--input type <digest> <path> ...]
 
 ```
 hbs-sim.exe --input type <digest> <path> [--input type <digest> <path> ...]
+            [--input units <digest> <path>]
             --input dut <digest> <path> [--input dut <digest> <path> ...]
             [--input sim <digest> <path>]
 ```
 
-- 넷씩 묶은 꼴, 낱말 `--input`, 종류, 다이제스트, 경로의 규칙은 18절 그대로다. 바뀌는 것은 `dut`의 수 하나다.
+- 넷씩 묶은 꼴, 낱말 `--input`, 종류, 다이제스트, 경로의 규칙은 18절 그대로다. 바뀌는 것은 `dut`의 수와 종류 `units` 하나다(행 j0).
 - **`dut`.** 하나 이상이고 `hbs_files::PROFILE_CHAIN_MAX`(8)개까지다. DUT 프로필 사슬(`extends`)의 파일마다 하나이고, 잎(사용자가 준 프로필)이 먼저, 그다음은 앞의 파일이 넓히는 프로필이다. 차례는 `hbs_files::read_profile_chain`이 준 차례다(`hbs_files.md` 17절). `PROFILE_CHAIN_MAX`보다 많으면 사용 오류다. 사슬의 모든 파일이 실행의 입력이다: 실행 입력 다이제스트에는 파일마다 `dut` 줄이 하나 있다(`hbs_files.md`, 계약 26).
 - **`type`.** 실행의 DUT 프로필의 역할이 쓰는 타입마다 하나다. 레지스트리의 모든 타입을 주지 않는다(계획 OD-47 (a)). 그 수의 상한과 그 이름 붙은 오류는 인자를 짓는 `hbs.exe`의 것이다(계약 50, `hbs_cli.md`). 시뮬레이터는 둘째 상한을 두지 않고 받은 타입을 모두 복호한다(1단계 그대로). 인자 벡터의 길이는 OS가 묶는다(27절 H20).
-- **팩 단위.** 팩이 더하는 단위는 그 단위를 쓰는 타입 파일 안에 있다(`[unit.<기호>]`, `hbs_catalog.md` 16.7절, 계획 2절의 22). 단위를 따로 주는 입력은 없다.
-- **악수.** `initialize`의 `manifest_sha256`은 19절 9의 타입 집합 다이제스트 그대로다(계획 3.5절의 첫째 항목). 타입 파일 안의 단위 선언도 그 파일의 다이제스트가 덮으므로, 두 쪽이 복호하는 모든 것을 이 다이제스트가 덮는다.
-- 차례는 `type` 하나 이상, `dut` 하나 이상, `sim` 없거나 하나다. 그 밖은 18절의 사용 오류다(`dut` 뒤의 `type`, `sim` 뒤의 `dut` 따위).
+- **`units`**(꾸러미 S2-C 결정 34절의 6, 27절 Q1의 길 (b)). 실행의 팩 단위 선언을 입력 하나로 준다. 내용은 기록 머리의 `units`와 같은 목록, 곧 레지스트리의 `Registry::pack_units()`다(고른 팩의 선언마다 그 팩과 함께, `hbs_catalog.md` 23.13절, `hbs_cli.md` 20.8절). 파일의 바이트는 `hbs_wire::record::encode_units`의 글이다(머리의 `units` 멤버와 같은 철자의 JSON 배열 하나와 줄바꿈 하나, `hbs_wire.md` 19절). `hbs.exe`가 그 글을 입력 저장소에 `store_input`으로 두고 그 경로와 다이제스트를 준다. 목록이 비면(고른 팩이 단위를 선언하지 않음) 이 입력은 없다. 둘 이상이면 18절의 사용 오류다. 팩이 더하는 단위는 타입 파일 안에도 있지만(`[unit.<기호>]`, `hbs_catalog.md` 16.7절) 시뮬레이터는 그것을 표를 짓는 데 쓰지 않는다: 타입 파일과 인자에는 선언한 팩의 id가 없다(Q1).
+- **악수.** `initialize`의 `manifest_sha256`은 19절 9의 타입 집합 다이제스트 그대로다(계획 3.5절의 첫째 항목). `units` 입력은 그 다이제스트에 들지 않고 자기 다이제스트로 묶인다(19절 2). 그 목록은 레지스트리의 고른 팩에서 오고, 레지스트리 내용 다이제스트(기록 머리의 `registry`)가 그 팩들을 덮는다.
+- 차례는 `type` 하나 이상, `units` 없거나 하나, `dut` 하나 이상, `sim` 없거나 하나다. 그 밖은 18절의 사용 오류다(`dut` 뒤의 `type`, `sim` 뒤의 `dut`, `type` 앞의 `units` 따위).
 - **이 계약 행.** `hbs-sim.exe`는 18절의 꼴만 받는다. 둘째 `dut`은 사용 오류다: 1단계 시험 `start::every_usage_error_of_the_argument_vector_ends_with_code_2_before_serving`의 사례 "two duts"가 그 답을 고정한다(계획 W-2 (a)). 사슬은 S2-N15가 받는다. 그때 그 사례(같은 프로필 둘)는 사용 오류가 아니라 19.1절의 시작 실패(사슬이 어긋남)다. 둘 다 종료 코드 2이고 stdout이 비어 있으므로 그 시험의 단언은 그대로 선다. 사례를 사용 오류의 목록에서 옮기는 것은 S2-N15다(26.1절).
 
 ## 19. 시작
@@ -998,10 +1009,10 @@ hbs-sim.exe --input type <digest> <path> [--input type <digest> <path> ...]
 
 19절의 차례에서 3, 5, 6이 바뀌고 4는 3의 표로 레지스트리를 짓는다. 1, 2, 7~10은 그대로다(2의 입력에는 사슬의 파일이 모두 든다).
 
-- **3. 단위 표.** 타입 파일은 제품 단위와 자기가 선언한 단위만 쓴다(계획 2절의 22). 그래서 시뮬레이터의 단위 표는 제품 표(`UnitTable::product()`)에 받은 타입 파일들의 `[unit.<기호>]` 선언을 더한 표여야 하고, `hbs.exe`의 레지스트리 표(`Registry::build`, `hbs_catalog.md` 23.4절의 5)와 같아야 한다. 두 쪽이 같은 바이트를 다른 단위로 읽지 않기 위해서다. 타입 파일, 프로필의 층, 모델을 모두 그 표로 복호한다. **정하지 않았다(27절 Q1).** 표를 짓는 `UnitTable::with_units`는 선언마다 그것을 선언한 팩의 id를 받는다(팩 차원의 이름 `<팩 id>.<낱말>`을 보려고, `hbs_schema.md` 4.6절). 그런데 이 인자 벡터에는 타입 파일의 팩이 없고, 타입 파일도 자기 팩을 적지 않으며, 타입 id의 이름공간은 팩 id와 같지 않다(팩 `acme.relay8`이 선언하는 id는 그 첫 점 조각 `acme.`으로 시작할 뿐이다, `hbs_bench.md` 24절). 이 계약 행은 그 팩을 짐작하지 않는다(AGENTS 2절의 1). 답이 오기까지 표는 1단계처럼 `UnitTable::product()`다.
+- **3. 단위 표**(행 j0, Q1의 답). 시뮬레이터의 단위 표는 `units` 입력이 있으면 그 글을 `hbs_wire::record::decode_units`로 읽은 목록의 `hbs_wire::record::pack_unit_table`이다(제품 표에 팩마다 한 항목으로 `UnitTable::with_units`를 한 번 부른다). 없으면 `UnitTable::product()`다. 그 표가 `hbs.exe`의 레지스트리 표(`Registry::units`)와 같은 것은 같은 목록을 같은 함수로 짓기 때문이다(`hbs_catalog.md` 23.13절): 두 쪽이 같은 바이트를 다른 단위로 읽지 않는다. 글이 읽히지 않으면 시작 실패다(19절, 코드 2). `with_units`의 문제는 시작을 멈추지 않고 쓰지 않는다: 같은 문제를 레지스트리가 이미 보였고(`RegistryProblem::Unit`), 문제의 선언은 두 표에 똑같이 없다. 타입 파일, 프로필의 층, 모델을 모두 그 표로 복호한다. 타입 파일 안의 `[unit.<기호>]`는 그 파일의 복호가 1단계처럼 받는 대로이고 표에 더하지 않는다.
 - **5. DUT 프로필.** `dut`의 파일마다 인자의 차례로 `parse_toml`, 그다음 `hbs_bench::decode_dut_layer(트리, 표, None)`이다. 이름 규칙은 19절 5와 같은 까닭으로 보지 않는다(`hbs_bench.md` 4절). 층마다 값이 없으면 실패다. 그다음 `hbs_bench::resolve_profile(층들)`(잎이 먼저)이 프로필이고 값이 없으면 실패다. 고리가 맞지 않는 사슬도 `resolve_profile`이 값 없이 진단으로 답한다(꾸러미 S2-C 결정 27절의 2: "a chain whose links do not hold has no value"). 층의 진단은 그 층의 파일 범위이고 `resolve_profile`의 진단은 잎의 파일 범위다(`hbs_bench.md` 17절). 그래서 실패의 줄은 그 진단을 낸 파일의 경로를 적는다(24절). 시뮬레이터는 `extends`의 이름으로 파일을 찾지 않는다: 사슬의 파일은 인자 벡터가 준 것뿐이다. 사슬을 읽는 `read_profile_chain`은 `hbs.exe`가 부른다.
 - **6. 모델.** 풀린 프로필의 `sim`(그것을 쓴 가장 가까운 층의 것)으로 19절 6을 본다.
-- **이 계약 행.** 19절 그대로다(`decode_dut_profile`, 제품 표). 사슬을 푸는 것은 S2-N15다.
+- **이 계약 행.** 19절 그대로다(`decode_dut_profile`, 제품 표). 사슬을 푸는 것과 `units` 입력은 S2-N15다: 1단계의 인자 꼴(18절)에는 `units`가 없고, 2단계의 팩 단위를 쓰는 타입은 모두 계약 24의 꼴이라 이 단계의 세계가 거부한다(4.6절).
 
 ## 20. 서빙
 
@@ -1107,7 +1118,7 @@ hbs-sim.exe --input type <digest> <path> [--input type <digest> <path> ...]
 
 | 메서드 | 받는 것. 어기면 22절 | 하는 일과 답 |
 |---|---|---|
-| `device.subscribe` | `params`가 `Subscribe`로 읽힌다(20절의 요청 읽기). `device`가 열린 장치, `endpoint` = `twin`. `channel`은 그 장치의 열기 답에 채널 `1`이 있으면 `1`이고, 채널이 없으면 없다. `stream`이 그 역할 타입의 사건 읽기다(`DeviceType::reading`의 `class`가 `Event`. 아니면 `unsupported`). 그 장치의 그 스트림에 살아 있는 구독이 없다(B4. 아니면 `rejected`). `credit`은 0도 받는다(B7) | 구독 `u<k>`를 짓고(남은 credit = `credit`, 마지막 `seq` = 0) `k`를 하나 올린다. 답 `subscription` = `u<k>`. 그 앞에 난 항목은 이 구독으로 오지 않는다(B5). 세계와 시각을 바꾸지 않는다 |
+| `device.subscribe` | `params`가 `Subscribe`로 읽힌다(20절의 요청 읽기). `device`가 열린 장치, `endpoint` = `twin`. `channel`은 그 장치의 열기 답이 알린 채널 하나다(채널이 있는 타입은 `1`, 없는 타입은 끝점 id `twin`, 아래 `device.open`). `stream`은 그 역할 타입의 사건 읽기이거나(`DeviceType::reading`의 `class`가 `Event`, 부록 C), 그 타입의 스트림(`[stream.<s>]`) 가운데 쌍둥이가 내는 것(`twin.streams`)이다. 그 밖, 곧 쌍둥이가 내지 않는 스트림(`debugger.trace`, `supply.telemetry`)과 어느 것도 아닌 이름은 `unsupported`다: 시뮬레이션할 수 없다(꾸러미 S2-C 결정 34절의 8, H35). 그 장치의 그 스트림에 살아 있는 구독이 없다(B4. 아니면 `rejected`). `credit`은 0도 받는다(B7) | 구독 `u<k>`를 짓고(남은 credit = `credit`, 마지막 `seq` = 0) `k`를 하나 올린다. 답 `subscription` = `u<k>`. 그 앞에 난 항목은 이 구독으로 오지 않는다(B5). 세계와 시각을 바꾸지 않는다. 사건 읽기의 구독은 그 읽기의 사건을, 쌍둥이가 내는 스트림의 구독은 그 스트림이 `records`하는 사건 읽기의 사건을 항목으로 받는다(`records`가 없는 스트림은 항목이 없다) |
 | `device.mark` | `params`가 `Mark`로 읽힌다. `subscription`이 살아 있는 구독이다(아니면 `rejected`) | V2: 그 구독에 걸린 항목을 먼저 보낸다(B11). 시뮬레이터에서는 그것이 언제나 없다: 앞의 요청이 낳은 항목은 그 요청의 답 앞에 이미 갔고(V2, V4), 기다리는 동안 온 `device.mark`는 그 뒤에 처리한다(20.1절). 그래서 곧바로 답한다: `mark_seq` = 그 구독으로 보낸 마지막 `seq`(보낸 것이 없으면 0), `t` = [지금, 지금], `clock` = `virtual`(B11, B14). 세계와 시각을 바꾸지 않는다 |
 | `device.credit`(알림) | `params`가 `Credit`으로 읽힌다. `subscription`이 살아 있는 구독이다 | 남은 credit에 `credit`을 더한다(B7). 답하지 않는다(알림). 읽지 못하는 `params`, 모르는 멤버, 살아 있지 않은 구독, `u64`를 넘는 합은 stderr에 한 줄이고 아무것도 바꾸지 않는다. 계속 서빙한다 |
 | 요청으로 온 `device.credit`, `device.event`, `log` | | 오류 `unsupported`. `params`를 읽지 않는다. 앞의 것은 알림의 메서드이고 뒤의 둘은 어댑터가 보내는 메서드다 |
@@ -1119,12 +1130,13 @@ hbs-sim.exe --input type <digest> <path> [--input type <digest> <path> ...]
 - **`device.open`.** 끝점의 `groups` = `World::opened(역할)`의 `groups`(이름의 글), `channels` = 그 `channels`, `ratings` = `hbs_wire::device::ratings_to_wire(그 rating)`(`hbs_wire.md` 17.3절: 정격이 없으면 `{}`)이다. 나머지는 21절 그대로다. `opened`나 `ratings_to_wire`가 `Err`면 오류 `rejected`이고 장치는 열리지 않는다(다음 장치 번호도 그대로).
   - 그룹과 정격을 선언하지 않은 채널별 쌍둥이(1단계의 `supply@1`)의 답은 1단계의 바이트 그대로다.
   - 2단계 std `supply@1`(`hbs_catalog.md` 17.2절의 표)의 끝점은 `"groups":["protection","watchdog","remote_sense"]`와 17.3절 꼴의 `"ratings":{"items":[{"kind":"voltage","max":{"value":"30","unit":"V"}},{"kind":"current","max":{"value":"5","unit":"A"}}]}`를 싣는다.
-  - 채널이 없는 타입(`per_channel = false`: std의 `console`, `can`, `debugger`, `raw`와 팩 `demo`의 `fan`)의 끝점은 `"channels":[]`다(2.1절의 `TwinOpened`). 그런 장치의 안전 계획 항목과 `device.safe` 답의 `channel`은 정하지 않았다(27절 Q3).
+  - **채널이 없는 타입**(`per_channel = false`: std의 `console`, `can`, `debugger`, `raw`와 팩 `demo`의 `fan`. 꾸러미 S2-C 결정 34절의 1, Q3의 답). 그런 장치의 채널은 하나이고 그 이름은 끝점 id다. 그래서 끝점은 `"channels":["twin"]`을 알린다. `World::opened`의 `channels`(그런 타입은 비었다, 2.1절)를 그대로 싣지 않고, 타입의 `per_channel`이 거짓이면 끝점 id 하나를 싣는다. 열기 답, 안전 계획 항목, `device.safe` 답, `device.invoke`와 `device.subscribe`의 `channel`, 기록(`safe_plan`, `safe`, `end_state`의 채널)은 동결된 꼴 그대로 그 이름을 쓴다. 채널 `1`을 지어내지 않는다.
 - **`device.invoke`.**
-  - 채널: 장치에 채널 `1`이 있으면 21절 그대로(`channel` = `1`, 없으면 거부)다. 채널이 없는 장치에는 `channel`이 없어야 한다(있으면 `rejected`).
-  - 세계의 답이 정격의 거부(5.5절의 2)면 장비의 거부다: `result` {`outcome`: `rejected`, `values`: {}}(`hbs_wire.md` 3절의 둘째 `rejected`, 기록의 결과 낱말 `device_rejected`). 세계는 바뀌지 않았다. 그 밖의 `Rejected`(인자가 맞지 않음, 5.2절, 5.5절의 1)는 21.1절대로 오류 `rejected`다. 세계의 답 `TwinReply::Rejected`는 지금 둘을 가르지 않는다(27절 Q2).
+  - 채널: 그 장치의 열기 답이 알린 채널 하나여야 한다(채널이 있는 타입은 `1`, 없는 타입은 `twin`). 없거나 다르면 `rejected`다(21절의 "`channel` = `1`, 없으면 거부"를 넓힌다).
+  - 세계의 답이 `TwinReply::OutsideRating`(정격의 거부, 2.2절, 5.5절의 2)이면 장비의 거부다: `result` {`outcome`: `rejected`, `values`: {}}(`hbs_wire.md` 3절의 둘째 `rejected`, 기록의 결과 낱말 `device_rejected`). 세계는 바뀌지 않았다. `TwinReply::Rejected`(인자가 맞지 않음, 5.2절, 5.5절의 1)는 21.1절대로 오류 `rejected`다(Q2의 답).
   - 동작의 답 앞에 그 동작이 낳은 항목을 보낸다(V2). 그래서 동작이 낸 사건은 그 동작의 답과 경주하고, 그 동작에 붙은 창이 센다(설계 6.5절). 읽기는 세계를 바꾸지 않으므로 사건이 없다.
-- **`device.safe`.** 항목마다의 `World::invoke` 뒤에 사건을 꺼내고, 답 앞에 보낸다(V2).
+- **`device.safe_plan`.** 항목의 `channel`은 그 장치의 열기 답이 알린 채널이다(채널이 없는 타입은 `twin`). 그 밖은 21절 그대로다.
+- **`device.safe`.** 항목마다의 `World::invoke` 뒤에 사건을 꺼내고, 답 앞에 보낸다(V2). 답의 `channel`은 항목의 채널 그대로다(채널이 없는 타입은 `twin`).
 - **`device.close`.** 그 장치의 구독을 모두 끝낸다(B3, OD-P-3). 끝난 구독의 id는 살아 있지 않다: 그 뒤의 `device.mark`는 `rejected`이고 `device.credit`은 stderr의 한 줄이다. 걸린 항목은 없다(앞의 요청이 모두 보냈다). 쌍둥이는 세계에 남아 사건을 내고(21절), 그 사건은 구독이 없으므로 버린다.
 - **`sim.advance`**(V3).
   1. `to_ns`가 지금 시각보다 작으면 21절처럼 `out_of_range`다.
@@ -1138,7 +1150,7 @@ hbs-sim.exe --input type <digest> <path> [--input type <digest> <path> ...]
 이 계약 행의 `hbs-sim.exe`가 21.2절 대신 주는 답이다. 모두 1단계의 답이고, 이 크레이트에는 `NotInThisStage`가 없다(계획 W-2 (a): 1단계의 시험이나 기준이 고정한 답은 구현 꾸러미까지 남는다).
 
 - **묶음 B의 메서드 다섯.** 1단계에서 "묶음 A 밖의 메서드"가 받던 답이다: 요청은 오류 `unsupported`이고 `params`를 읽지 않는다. 알림은 stderr에 한 줄이다. 기준 대화록 `sim_faults`(`params`가 `{}`인 `device.subscribe`)와 `tests/session/`의 `advance_close_shutdown_and_methods_outside_bundle_a`(`params`가 없음, 배열, `{}`)가 그 답을 고정한다. 그 답은 `src/session.rs`의 `handle` 한 곳에 있다. 21.2절은 `params`를 먼저 읽으므로 그 셋은 `rejected`가 된다: S2-N15가 그 시험을 바꾸고(26.1절) 1단계의 `sim_faults`는 물러난다(계획 W-5).
-- **`device.open`의 끝점.** 1단계의 `"groups":[]`, `"channels":["1"]`, `"ratings":{}`다. 이 단계의 `World::new`는 계약 24의 꼴(표, 그룹, 스트림, 정격, 쌍둥이 규칙, `put`, `emit`, `later`)을 가진 쌍둥이를 `NotInThisStage`로 거부한다(4.6절). 그래서 서빙하는 세션의 모든 쌍둥이에서 `groups`와 `ratings`는 21.2절의 답과 같은 바이트다. `channels`는 다르다: 채널이 없는 타입(`per_channel = false`)의 쌍둥이도 1단계처럼 채널 `1` 하나를 알린다(21.2절은 `[]`, Q3). std 타입과 데모 타입의 쌍둥이는 모두 계약 24의 꼴을 가져 이 단계에 돌지 않으므로, 손으로 지은 타입에서만 닿는다. 같은 까닭으로 이 단계의 세계는 사건을 내지 않는다(사건 줄이 언제나 비었다, 2.1절).
+- **`device.open`의 끝점.** 1단계의 `"groups":[]`, `"channels":["1"]`, `"ratings":{}`다. 이 단계의 `World::new`는 계약 24의 꼴(표, 그룹, 스트림, 정격, 쌍둥이 규칙, `put`, `emit`, `later`)을 가진 쌍둥이를 `NotInThisStage`로 거부한다(4.6절). 그래서 서빙하는 세션의 모든 쌍둥이에서 `groups`와 `ratings`는 21.2절의 답과 같은 바이트다. `channels`는 다르다: 채널이 없는 타입(`per_channel = false`)의 쌍둥이도 1단계처럼 채널 `1` 하나를 알린다(21.2절은 끝점 id `twin`). std 타입과 데모 타입의 쌍둥이는 모두 계약 24의 꼴을 가져 이 단계에 돌지 않으므로, 손으로 지은 타입에서만 닿는다. 같은 까닭으로 이 단계의 세계는 사건을 내지 않는다(사건 줄이 언제나 비었다, 2.1절).
 - **분류.** 20절 그대로다(`device.credit`도 `Lossy`). 묶음 B를 서빙하기 전에는 그 알림이 아무것도 바꾸지 않으므로 답이 다르지 않다.
 - **인자와 시작.** 18절과 19절 그대로다(18.1절과 19.1절의 끝 항목).
 
@@ -1159,10 +1171,10 @@ hbs-sim.exe --input type <digest> <path> [--input type <digest> <path> ...]
 
 | 종류 | 언제 | `detail` |
 |---|---|---|
-| `unsupported` | 묶음 A와 B 밖의 메서드(위 표의 "묶음 A 밖의 메서드"를 대신한다). 요청으로 온 `device.credit`, `device.event`, `log`. `device.subscribe`의 `stream`이 그 역할 타입의 사건 읽기가 아님 | 없다 |
-| `rejected` | `device.subscribe`와 `device.mark`의 `params`가 없거나 읽히지 않음, 모르는 멤버나 철자. `device.subscribe`의 열리지 않은 장치, `twin`이 아닌 끝점, 맞지 않거나 빠지거나 남는 `channel`, 이미 있는 구독(B4). `device.mark`의 살아 있지 않은 구독. 채널이 없는 장치에 온 `device.invoke`의 `channel`. `device.open`에서 `opened`나 `ratings_to_wire`의 `Err`. `sim.advance`의 걸음 상한과 걸음 가운데 세계의 `Err`. 어느 요청이든 세계의 `EventOverflow` | 있다(위 표와 같은 상한) |
+| `unsupported` | 묶음 A와 B 밖의 메서드(위 표의 "묶음 A 밖의 메서드"를 대신한다). 요청으로 온 `device.credit`, `device.event`, `log`. `device.subscribe`의 `stream`이 그 역할 타입의 사건 읽기도, 쌍둥이가 내는 스트림도 아님 | 없다 |
+| `rejected` | `device.subscribe`와 `device.mark`의 `params`가 없거나 읽히지 않음, 모르는 멤버나 철자. `device.subscribe`의 열리지 않은 장치, `twin`이 아닌 끝점, 맞지 않거나 빠지거나 남는 `channel`, 이미 있는 구독(B4). `device.mark`의 살아 있지 않은 구독. 열기 답이 알린 채널이 아니거나 빠진 `device.invoke`의 `channel`. `device.open`에서 `opened`나 `ratings_to_wire`의 `Err`. `sim.advance`의 걸음 상한과 걸음 가운데 세계의 `Err`. 어느 요청이든 세계의 `EventOverflow` | 있다(위 표와 같은 상한) |
 
-- 결과 `outcome` `rejected`는 오류 답이 아니다: 정격의 거부(21.2절의 `device.invoke`)이고 `values`는 `{}`다.
+- 결과 `outcome` `rejected`는 오류 답이 아니다: 정격의 거부(`TwinReply::OutsideRating`, 21.2절의 `device.invoke`)이고 `values`는 `{}`다.
 - 보는 차례는 위의 차례 그대로다. `device.subscribe`: `params`, 장치, 끝점, 채널(`rejected`), 그다음 스트림(`unsupported`), 마지막에 이미 있는 구독(`rejected`). `device.mark`: `params`, 그다음 구독.
 - 알림 `device.credit`의 잘못은 오류 답이 아니다: 답할 `id`가 없으므로 stderr에 한 줄이다(21.2절).
 - 오류 답은 아무것도 바꾸지 않는다: 위의 것에 더해 구독의 표, 남은 credit, 보낸 `seq`, 다음 구독 번호도 그대로다. 오류 답 앞에는 메시지도 없다.
@@ -1259,8 +1271,8 @@ hbs-sim.exe --input type <digest> <path> [--input type <digest> <path> ...]
 - **대화록.** 계약 29의 기준 행(S2-C3 행 j2, j3)이 쓴 실제 시뮬레이터의 대화록마다(계획 1.3절의 실제 시뮬레이터 시나리오와 `sim_streams`, `demo_fan`, 그리고 `a_<id>` 가운데 시뮬레이터가 답하는 것): 26절의 방법(S1-14)으로 `> ` 줄을 하나씩 보내고, 그 뒤에 와야 하는 `< ` 줄을 `mask_transcript_line`으로 가려 바이트로 견준다. `> ` 줄이 알림(`device.credit`)이면 답이 없다. `< ` 줄이 알림(`device.event`)이면 답 앞에 온다(`hbs_testkit.md`, `hbs_wire.md` 17.1절).
 - **기다림.** credit을 기다리는 동안 stdin이 끝나면 그 앞의 답 뒤에 코드 0(23절). 기다리는 동안 온 요청은 진행 중인 요청 뒤에 온 차례로 답한다(20.1절). 모아 둔 요청의 상한(H28).
 - **결정성.** 같은 입력으로 두 번 돈 세션의 출력이 바이트로 같다(25절 9).
-- **인자와 시작.** 18.1절의 사슬(`PROFILE_CHAIN_MAX`와 그 하나 위), 19.1절의 사슬 풀기와 고리가 맞지 않는 사슬, 팩 단위가 든 타입 파일(Q1의 답 뒤).
-- **21.2절의 줄과 22절의 계약 29e 줄마다** 사례 하나 이상: 구독의 확인 차례, 스트림이 아닌 읽기, 둘째 구독, 끝난 구독의 장벽, `device.credit`의 잘못(stderr 한 줄, 아무것도 바뀌지 않음), 요청으로 온 알림 메서드, 나눈 메시지의 `through_ns`(H27), 이른 멈춤의 걸음 상한과 그 거부 뒤의 시각(H29), 정격의 거부(Q2의 답 뒤), 열기의 `groups`와 `ratings`.
+- **인자와 시작.** 18.1절의 사슬(`PROFILE_CHAIN_MAX`와 그 하나 위), 19.1절의 사슬 풀기와 고리가 맞지 않는 사슬, `units` 입력(있음, 없음, 둘, 읽히지 않는 글, 팩 차원의 단위를 쓰는 `demo_fan`), 그 표가 레지스트리의 표와 같다는 것.
+- **21.2절의 줄과 22절의 계약 29e 줄마다** 사례 하나 이상: 구독의 확인 차례, 스트림이 아닌 읽기, 둘째 구독, 끝난 구독의 장벽, `device.credit`의 잘못(stderr 한 줄, 아무것도 바뀌지 않음), 요청으로 온 알림 메서드, 나눈 메시지의 `through_ns`(H27), 이른 멈춤의 걸음 상한과 그 거부 뒤의 시각(H29), 정격의 거부(`OutsideRating`이 `outcome` `rejected`, 인자의 거부는 오류 `rejected`), 열기의 `groups`와 `ratings`, 채널이 없는 장치의 채널 `twin`(열기, 안전 계획, 안전 답, 호출과 구독의 `channel`), 쌍둥이가 내는 스트림과 내지 않는 스트림의 구독.
 - **넘김**(1단계의 시험 가운데 21.2절이 답을 바꾸는 것, 계획 W-4의 꼴로 지시가 적는다):
   - `tests/session/`의 `advance_close_shutdown_and_methods_outside_bundle_a`: `device.subscribe`를 "묶음 A 밖의 메서드"로 보내는 고리. 21.2절에서 그 셋은 `rejected`다. 묶음 A와 B 밖의 메서드로 바꾼다.
   - `tests/start/`의 `every_usage_error_of_the_argument_vector_ends_with_code_2_before_serving`의 사례 "two duts": 사용 오류가 아니라 시작 실패다(18.1절). 단언(코드 2, 빈 stdout, stderr 한 줄)은 그대로다.
@@ -1279,7 +1291,7 @@ hbs-sim.exe --input type <digest> <path> [--input type <digest> <path> ...]
 | 타입 목록을 고르는 일 | `hbs.exe`가 프로필의 역할이 쓰는 타입을 준다(18.1절, 계약 50). 시뮬레이터는 매니페스트를 읽지 않는다 |
 | `log`를 보내는 일 | 없다(결정성 V6, 부록 C 3.5.2절) |
 | 구독을 끝내는 메시지 | 없다(OD-P-3: `device.close`가 그 장치의 구독을 끝낸다) |
-| 레벨 스트림(`supply.telemetry`)과 쌍둥이가 내지 않는 스트림(`debugger.trace`) | 계획 OD-56(레벨은 표본으로 본다). 그 쌍둥이의 `streams`에 없다(`hbs_catalog.md` 17.2절). `start … as h`가 무엇을 구독하는지는 계약 29d의 것이고, 시뮬레이터는 사건 읽기의 구독만 받는다(H35, Q4) |
+| 레벨 스트림(`supply.telemetry`)과 쌍둥이가 내지 않는 스트림(`debugger.trace`) | 계획 OD-56(레벨은 표본으로 본다). 그 쌍둥이의 `streams`에 없다(`hbs_catalog.md` 17.2절). `start … as h`가 무엇을 구독하는지는 계약 29d의 것이다. 시뮬레이터는 사건 읽기와 쌍둥이가 내는 스트림의 구독을 받고, 내지 않는 스트림의 구독은 `unsupported`다(H35, H41) |
 | 묶음 C(`device.cancel`, `device.kick`, `device.health`) | 계약 33 |
 | 실제 속도로 맞춰 보기 | UI 상태(설계 7장) |
 
@@ -1309,7 +1321,7 @@ hbs-sim.exe --input type <digest> <path> [--input type <digest> <path> ...]
 | H20 | `--input type`의 수에 시뮬레이터의 상한을 따로 두지 않는다. 받은 타입은 모두 복호한다(1단계 그대로). 인자 벡터의 길이는 OS가 묶는다(Windows의 명령줄은 32 767 UTF-16 단위다) | 계획 계약 50과 OD-47 (a)의 "bounded by a code constant with a named error"는 인자를 짓는 `hbs.exe`의 것이다. 같은 뜻의 상수를 두 크레이트에 두지 않는다(AGENTS 10절) |
 | H21 | `dut`은 `hbs_files::PROFILE_CHAIN_MAX`개까지이고 넘으면 사용 오류다. 층마다 `decode_dut_layer(.., None)`, 그다음 `resolve_profile`이다. `extends`의 이름으로 파일을 찾지 않는다(19.1절) | OD-47 (a)는 "one `--input dut` per chain file, leaf first"만 적었다. 사슬의 상한은 `hbs_files.md` 17절의 상수다. 다이제스트로 이름 붙은 사본은 이름 규칙 없이 복호한다(`hbs_bench.md` 4절) |
 | H22 | 구독 id는 `u<k>`이고 `k`는 세션에서 구독을 연 차례로 1부터다. 끝난 구독의 id도 다시 주지 않는다 | 부록 C 3.5.2절: "id `u<k>` from 1 in subscribe order". B2: "never reused on a connection" |
-| H23 | `device.subscribe`와 `device.invoke`의 `channel`: 열기 답에 채널 `1`이 있으면 `1`이어야 하고(없으면 거부), 채널이 없는 장치에는 없어야 한다(있으면 거부) | 부록 C 3.5.2절: "`channel` = `1`". 채널이 없는 타입의 `TwinOpened::channels`는 비었다(2.1절). 1단계의 `device.invoke`는 채널 `1`만 받았다(21절). Q3 |
+| H23 | `device.subscribe`와 `device.invoke`의 `channel`: 열기 답이 알린 채널 하나여야 한다(채널이 있는 타입은 `1`, 없는 타입은 끝점 id `twin`). 없거나 다르면 거부(행 j0이 바꿨다: 전에는 채널이 없는 장치에 `channel`이 없어야 했다) | 부록 C 3.5.2절: "`channel` = `1`". 꾸러미 S2-C 결정 34절의 1: 그런 장치의 채널 하나는 끝점 id로 이름 짓는다. 1단계의 `device.invoke`는 채널 `1`만 받았다(21절) |
 | H24 | `device.subscribe`의 `credit`은 0도 받는다. 0이면 `device.credit`이 올 때까지 그 구독으로 보내지 않는다 | B7: "carries the initial credit". 0을 거부하는 글은 없다. B6 |
 | H25 | `device.credit`의 잘못(읽지 못함, 모르는 멤버, 살아 있지 않은 구독, `u64`를 넘는 합)은 stderr에 한 줄이고 아무것도 바꾸지 않는다. 합을 깎거나 감싸지 않는다 | 부록 C 3.5.2절: "unknown subscription: one stderr line, no answer (it is a notification), keeps serving". 다른 잘못은 정하지 않았다 |
 | H26 | 요청으로는 `Method::kind`가 요청이고 `Method::direction`이 호스트에서 어댑터인 메서드만 받는다. 요청으로 온 `device.credit`, `device.event`, `log`는 `unsupported`이고 `params`를 읽지 않는다 | 부록 C는 정하지 않았다. 이 호스트가 서빙하지 않는 메서드의 답은 1단계에서 `unsupported`였다(H7). 메서드의 방향과 종류는 `hbs_wire`의 표 한 곳에 있다 |
@@ -1321,16 +1333,27 @@ hbs-sim.exe --input type <digest> <path> [--input type <digest> <path> ...]
 | H32 | `data_to_wire`가 항목의 값을 쓰지 못하면 전송 실패(코드 1)다 | 정하지 않았다. 세계가 이미 바뀐 뒤라 오류 답(22절: 아무것도 바꾸지 않는다)으로 답할 수 없고, 항목을 빼면 증거를 지운다(AGENTS 2절의 2) |
 | H33 | 열기에서 `World::opened`나 `ratings_to_wire`가 `Err`면 `rejected`이고 장치는 열리지 않는다 | 정하지 않았다. 세계의 `Err`와 쓸 수 없는 답은 `rejected`다(H7, 21.1절) |
 | H34 | credit을 기다리다 stdin이 끝나면 기다리던 요청과 모아 둔 요청에 답하지 않고 코드 0으로 끝난다 | 부록 C 3.5.2절: "stdin end while waiting for credit ends with code 0 after the earlier answers". V4: "End of input while waiting ends the session as in `hbs_sim.md` 23" |
-| H35 | `device.subscribe`는 역할 타입의 사건 읽기만 받는다. 쌍둥이의 스트림 선언(`twin.streams`)이나 타입의 스트림(`[stream.<s>]`)으로 거르지 않는다 | 부록 C 3.5.2절: "`stream` is an event reading of the role's type (else `unsupported`)". B1: 스트림은 그 읽기의 이름으로 부른다. Q4 |
+| H35 | `device.subscribe`는 역할 타입의 사건 읽기(부록 C)와 타입의 스트림 가운데 쌍둥이가 내는 것(`twin.streams`)을 받는다. 쌍둥이가 내지 않는 스트림과 그 밖의 이름은 `unsupported`다. 열기 답이 알린 그룹으로는 거르지 않는다: 알리지 않은 그룹의 멤버는 엔진의 가드가 거부한다(행 j0이 바꿨다) | 부록 C 3.5.2절: "`stream` is an event reading of the role's type (else `unsupported`)". 꾸러미 S2-C 결정 34절의 8: 쌍둥이가 내지 않는 스트림의 구독은 시뮬레이션할 수 없으므로 `unsupported`, 사건 읽기의 구독은 부록 C. 스트림의 항목은 그것이 `records`하는 읽기의 사건이다(`hbs_catalog.md` 16.1절). Q4 |
 
-주도 세션에 묻는 것(계약 29e가 정할 수 없다. S2-N15가 닿기 전에 답이 필요하다):
+꾸러미 S2-C3 행 j0이 정한 것(꾸러미 S2-C 결정 34절의 답을 적은 읽기. 주도 세션의 확인을 기다린다):
 
-| # | 물음 | 왜 정할 수 없나, 길 |
+| # | 정한 것 | 결정이 말한 것 |
 |---|---|---|
-| Q1 | 시뮬레이터의 단위 표: 타입 파일의 `[unit.<기호>]` 선언을 어느 팩의 것으로 `UnitTable::with_units`에 넘기나(19.1절의 3) | `with_units`는 선언한 팩의 id를 받는다(`hbs_schema.md` 4.6절). OD-47 (a)의 인자와 타입 파일에는 팩 id가 없고, 타입 id의 이름공간은 팩 id가 아니다. 길: (a) 인자가 타입마다 팩 id를 싣는다(넷씩 묶은 꼴이 바뀐다, 계약 50과 함께), (b) `hbs.exe`가 실행의 팩 단위 선언(기록 머리의 `units`와 같은 내용, 계획 2절의 18)을 입력 하나로 주고 다이제스트로 묶는다, (c) 팩 없이 선언을 받는 표 짓기(계약 14의 넓힘). 어느 길이든 `hbs.exe`의 레지스트리 표와 같은 표여야 한다. 데모의 `rig_a`와 그 모델이 `rpm`을 쓰므로 `demo_fan`의 실제 시뮬레이터 실행(S2-N15, S2-N16b)이 이 답을 기다린다 |
-| Q2 | 정격의 거부를 세계의 답에서 어떻게 가르나(21.2절의 `device.invoke`) | 5.5절의 2와 12절은 정격의 거부를 호스트가 장비의 거부(`device_rejected`)로 옮긴다고 적었다. 세계는 인자의 거부와 같은 `TwinReply::Rejected { detail }`로 답하고 `detail`의 글은 계약이 아니다(2절). 길: `hbs_sim`이 정격의 거부에 갈래를 따로 준다(`TwinReply`는 `#[non_exhaustive]`, 계약 24의 넓힘, S2-N10 안이나 그 전). 호스트가 정격을 다시 견주면 규칙이 두 곳이 된다 |
-| Q3 | 채널이 없는 장치(`per_channel = false`: std의 `console`, `can`, `debugger`, `raw`와 `demo.fan`)의 열기 답, 안전 계획, 안전 답 | `TwinOpened::channels`는 비었다(2.1절). 묶음 A의 안전 계획 항목과 `device.safe` 답의 원소에서 `channel`은 필수 글이다(`hbs_wire.md` 3절). 1단계의 엔진과 호스트는 역할마다 채널이 정확히 하나라고 본다(`hbs_engine.md` 15절의 6: 채널이 하나가 아닌 열기 답은 `open_failed`). 단계 시나리오 `s1_boot`의 `uart`(`console`)가 여기에 닿는다. 계약 29d(행 i1)와 50(행 i3)이 엔진과 호스트 쪽을, 이 문서가 시뮬레이터 쪽을 같은 답으로 적어야 한다 |
-| Q4 | 구독을 쌍둥이의 스트림 선언(`twin.streams`)이나 열기 답이 알린 그룹(`twin.groups`)으로도 거르나 | H35는 부록 C의 글대로 사건 읽기만 본다. `hbs_catalog.md` 16.1절 표의 `Twin::streams`("쌍둥이가 내는 스트림")가 구독에도 걸린다는 뜻이라면, 또는 알리지 않은 그룹의 사건 읽기(예: 그룹 `protection`의 `supply.trip`)를 시뮬레이터가 거부해야 한다면 H35와 22절의 `unsupported` 줄이 바뀐다. 그룹을 거부하는 것은 지금 엔진의 가드다(계획 계약 29의 가드 2) |
+| H36 | 시뮬레이터의 단위 표는 `units` 입력의 목록으로 `pack_unit_table`이 짓는다(19.1절의 3). 목록이 비면 입력이 없다. 입력은 `type` 뒤, `dut` 앞에 많아야 하나다(18.1절) | 결정 34절의 6: "the simulator gets the run's pack unit declarations as one input, the same list the record header carries". 자리와 수는 정하지 않았다 |
+| H37 | `units` 입력의 바이트는 `hbs_wire::record::encode_units`의 글(머리 `units` 멤버의 철자)이고 `store_input`으로 입력 저장소에 둔다. 기록 머리의 `inputs`와 실행 입력 다이제스트에는 들지 않는다 | 결정 34절의 6. 글의 꼴과 저장은 정하지 않았다. 그 목록은 레지스트리에서 오고 머리의 `units`와 `registry`가 덮는다 |
+| H38 | `with_units`의 문제는 시작을 멈추지 않는다 | 정하지 않았다. 레지스트리가 같은 문제를 이미 보였고 두 표가 같다 |
+| H39 | 채널이 없는 타입의 끝점은 `"channels":["twin"]`을 알린다. 안전 계획, 안전 답, 호출과 구독의 `channel`도 `twin`이다. `World::opened`의 빈 `channels`는 타입의 `per_channel`이 거짓일 때 끝점 id로 바뀐다 | 결정 34절의 1: "The single channel of such a device is named by its endpoint id; the open answer, the safe plan, `device.safe` and the record keep their frozen shapes with that name" |
+| H40 | `OutsideRating`이 장비의 거부(`outcome` `rejected`)이고, `Rejected`는 오류 `rejected`다 | 결정 34절의 7 |
+| H41 | 쌍둥이가 내는 스트림의 구독은 그 스트림이 `records`하는 읽기의 사건을 받는다. 한 순간을 나눈 메시지에서는 마지막 것만 `through_ns`를 싣는다(H27 그대로) | 결정 34절의 8: "a subscription to a stream the twin does not produce is refused `unsupported` ... Only the last message of a split instant carries `through` (H27)" |
+
+주도 세션에 물었던 것과 그 답(꾸러미 S2-C 결정 34절):
+
+| # | 물음 | 답 |
+|---|---|---|
+| Q1 | 시뮬레이터의 단위 표: 타입 파일의 `[unit.<기호>]` 선언을 어느 팩의 것으로 `UnitTable::with_units`에 넘기나(19.1절의 3) | `with_units`는 선언한 팩의 id를 받는다(`hbs_schema.md` 4.6절). OD-47 (a)의 인자와 타입 파일에는 팩 id가 없고, 타입 id의 이름공간은 팩 id가 아니다. 길: (a) 인자가 타입마다 팩 id를 싣는다(넷씩 묶은 꼴이 바뀐다, 계약 50과 함께), (b) `hbs.exe`가 실행의 팩 단위 선언(기록 머리의 `units`와 같은 내용, 계획 2절의 18)을 입력 하나로 주고 다이제스트로 묶는다, (c) 팩 없이 선언을 받는 표 짓기(계약 14의 넓힘). 어느 길이든 `hbs.exe`의 레지스트리 표와 같은 표여야 한다. **답(결정 34절의 6): 길 (b).** 18.1절의 `units` 입력, 19.1절의 3, H36~H38 |
+| Q2 | 정격의 거부를 세계의 답에서 어떻게 가르나(21.2절의 `device.invoke`) | 5.5절의 2와 12절은 정격의 거부를 호스트가 장비의 거부(`device_rejected`)로 옮긴다고 적었다. 세계는 인자의 거부와 같은 `TwinReply::Rejected { detail }`로 답하고 `detail`의 글은 계약이 아니다(2절). 길: `hbs_sim`이 정격의 거부에 갈래를 따로 준다(`TwinReply`는 `#[non_exhaustive]`, 계약 24의 넓힘, S2-N10 안이나 그 전). 호스트가 정격을 다시 견주면 규칙이 두 곳이 된다. **답(결정 34절의 7): 갈래 `TwinReply::OutsideRating`(2.2절).** 21.2절, H40 |
+| Q3 | 채널이 없는 장치(`per_channel = false`: std의 `console`, `can`, `debugger`, `raw`와 `demo.fan`)의 열기 답, 안전 계획, 안전 답 | `TwinOpened::channels`는 비었다(2.1절). 묶음 A의 안전 계획 항목과 `device.safe` 답의 원소에서 `channel`은 필수 글이다(`hbs_wire.md` 3절). 1단계의 엔진과 호스트는 역할마다 채널이 정확히 하나라고 본다(`hbs_engine.md` 15절의 6: 채널이 하나가 아닌 열기 답은 `open_failed`). 단계 시나리오 `s1_boot`의 `uart`(`console`)가 여기에 닿는다. 계약 29d(행 i1)와 50(행 i3)이 엔진과 호스트 쪽을, 이 문서가 시뮬레이터 쪽을 같은 답으로 적어야 한다. **답(결정 34절의 1): 채널 하나, 이름은 끝점 id.** 21.2절, H23, H39 |
+| Q4 | 구독을 쌍둥이의 스트림 선언(`twin.streams`)이나 열기 답이 알린 그룹(`twin.groups`)으로도 거르나 | H35는 부록 C의 글대로 사건 읽기만 본다. `hbs_catalog.md` 16.1절 표의 `Twin::streams`("쌍둥이가 내는 스트림")가 구독에도 걸린다는 뜻이라면, 또는 알리지 않은 그룹의 사건 읽기(예: 그룹 `protection`의 `supply.trip`)를 시뮬레이터가 거부해야 한다면 H35와 22절의 `unsupported` 줄이 바뀐다. 그룹을 거부하는 것은 지금 엔진의 가드다(계획 계약 29의 가드 2). **답(결정 34절의 8): 쌍둥이가 내지 않는 스트림은 `unsupported`, 사건 읽기는 부록 C, 그룹으로는 거르지 않는다.** 21.2절, H35, H41 |
 
 주도 세션이 정한 것(꾸러미 S1-C 결정 9절):
 

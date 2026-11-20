@@ -422,7 +422,7 @@ impl CallLine {
                 cause,
                 t,
                 clock,
-                outcome,
+                outcome: ActionOutcome::Issued(outcome),
                 values,
                 detail,
                 args: Vec::new(),
@@ -736,6 +736,8 @@ impl Run {
                 plan: entries,
                 outcome,
                 detail,
+                // The stage-1 engine runs no role whose safe state sends nothing (`fit.rs`).
+                nothing: None,
             }),
         );
         // The run goes on whatever the result (section 15, 9).
@@ -1456,6 +1458,7 @@ impl Run {
                         plan: entries.clone(),
                         outcome,
                         detail: Some(lost_detail),
+                        nothing: None,
                     }),
                 );
             }

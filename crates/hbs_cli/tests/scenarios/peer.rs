@@ -44,7 +44,7 @@ use hbs_bench::fixtures::{
 use hbs_catalog::fixtures::digest_supply_v1;
 use hbs_cli::{CliError, HostLimits, Install, run};
 use hbs_record::fixtures::{TEXT_RUN_SIM_LOST, events_sim_lost, fault_event};
-use hbs_record::{EventBody, ExitCode, FaultEvent, FaultKind, LineOutcome};
+use hbs_record::{ActionOutcome, EventBody, ExitCode, FaultEvent, FaultKind, LineOutcome};
 use hbs_rpc::Message;
 use hbs_run_store::StoreError;
 use hbs_schema::{Detail, Digest, UnitTable};
@@ -273,7 +273,9 @@ fn a_simulator_that_does_not_answer_is_lost_at_the_deadline() {
         .into_iter()
         .skip(1)
         .map(|event| match event.body {
-            EventBody::Read(mut read) if read.outcome == LineOutcome::Unknown => {
+            EventBody::Read(mut read)
+                if read.outcome == ActionOutcome::Issued(LineOutcome::Unknown) =>
+            {
                 read.detail = Some(deadline());
                 EventBody::Read(read)
             }

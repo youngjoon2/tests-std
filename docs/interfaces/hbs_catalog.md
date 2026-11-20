@@ -1083,6 +1083,7 @@ pub enum HitField { Id, Title, Help }                                           
 impl Registry {
     pub fn build(parts: RegistryParts, product_units: UnitTable) -> Registry;           // S. 23.4절
     pub fn packs(&self) -> &[PackEntry];  pub fn pins(&self) -> &[(TypeName, u32)];  pub fn problems(&self) -> &[RegistryProblem];
+    pub fn pack_units(&self) -> &[(TypeName, UnitDecl)];                                  // 행 j0(23.13절). 진짜
     pub fn lookup(&self, name: &TypeName) -> TypeLookup<'_>;                             // 넓힘: 고정을 따른다
     pub fn type_by_id(&self, id: &TypeId) -> Option<&DeviceType>;
     pub fn pack_of_type(&self, id: &TypeId) -> Option<&PackEntry>;
@@ -1112,6 +1113,7 @@ impl Registry {
 - `PackEntry::places`: 같은 바이트로 그 팩이 있던 자리 모두, `PackPlace`의 차례(제품, 사용자, 프로젝트). `types`: 그 팩이 레지스트리에 낸 타입, 타입 id 차례. `drivers`: 기술 파일 드라이버의 요약. 2단계에 `run`을 선언한 팩은 레지스트리에 없으므로 모든 드라이버가 기술 파일 드라이버다.
 - `types()`: `new`는 준 차례, `build`는 타입 id의 차례(이름의 바이트, 그다음 major).
 - `units()`: `new`는 준 표, `build`는 23.4절 5의 표.
+- `pack_units()`(꾸러미 S2-C3 행 j0): `build`가 23.4절 5에서 `with_units`에 넘긴 선언, 팩마다 그 팩 id와 함께(23.13절). `new`의 레지스트리에는 없다.
 - `pins()`: 프로젝트 파일의 `[type]` 고정, 파일 차례. `new`의 레지스트리에는 없다.
 - `commands()`: 모든 타입의 멤버 명령(23.5절)과 그룹 명령(23.6절). id의 차례다: 이름의 바이트, 그다음 major(`None`이 먼저). id의 글(`as_text`)의 바이트 차례가 아니다(`supply.on`이 `supply.on0`보다, `x@9`가 `x@10`보다 앞이다).
 - `problems()`: 23.4절의 차례. `new`의 레지스트리에는 없다.
@@ -1347,3 +1349,12 @@ impl Registry {
 | 22 | 꼴이 틀린 `[unit.<기호>]`는 복호의 지적이고 `with_units`에 넘기지 않는다. 꼴이 맞고 `with_units`가 받지 않은 선언은 `Unit` 하나이고 복호는 그 표에 지적을 더하지 않는다. 매니페스트가 없는 조각의 문제는 id가 있는 팩들 앞에 조각의 차례로 둔다 | 계획 3.2절은 단위 문제와 복호를 나누지 않았다(꾸러미 S2-C2 수정 회차의 F22) |
 | 23 | `PartProblem`에 `NotListed`가 없다 | 행 f는 나열되지 않은 `[[type]]`·`[[command]]` 파일의 갈래를 두었다. 그런 매니페스트는 복호가 `file-not-listed`로 거부해 조각의 `manifest`가 `None`이므로 그 갈래에 닿는 입력이 없다(`hbs_bench.md` 24절, `hbs_files.md` 29.1절, 꾸러미 S2-C2 수정 회차의 F24) |
 | 24 | `PlaceProblem`에 `FolderName`이 없다 | 행 f는 발견의 `DiscoveryProblem::FolderName`을 옮기는 갈래를 두었다. 발견에서 그 갈래가 없어졌다: 폴더 이름과 다른 `id`는 매니페스트 복호의 `name-mismatch`이고 그 팩의 `Manifest { diagnostics }`다(`hbs_files.md` 19절, 29.1절의 2, 꾸러미 S2-C2 수정 회차의 F1) |
+
+### 23.13 실행의 팩 단위 선언 (`pack_units`, 꾸러미 S2-C3 행 j0)
+
+꾸러미 S2-C 결정 34절의 6이다(`hbs_sim.md` 27절 Q1의 길 (b), `hbs_cli.md` 20.16절의 3). 기록 머리의 `units`와 시뮬레이터의 `units` 입력이 같은 목록을 쓰도록 레지스트리가 그 목록을 내준다.
+
+- **`pack_units()`(진짜).** 23.4절 5에서 `product_units.with_units`에 넘긴 선언 전부이고, 선언마다 그것을 선언한 팩의 id와 함께다. 차례는 넘긴 차례(팩 id 차례, 그 안에서 매니페스트의 타입 파일 차례, 파일 안의 `[unit.<기호>]` 차례)다. `with_units`가 받지 않은 선언도 든다: 그 문제는 `RegistryProblem::Unit`이 말하고, 같은 목록을 다시 `with_units`에 주면 같은 문제와 같은 표가 나온다. 꼴이 틀려 넘기지 않은 선언(23.4절 5)은 들지 않는다. 고르지 않은 팩의 선언도 들지 않는다. `new`의 레지스트리와 단위를 선언한 고른 팩이 없는 레지스트리는 빈 목록이다.
+- **같은 표.** 제품 표에 이 목록을 팩마다 한 항목(목록이 처음 든 차례)으로 `with_units`에 한 번 주면 `units()`와 같은 표다: 23.4절 5가 같은 선언을 같은 차례로 넘겼기 때문이다(한 팩의 선언은 목록에서 이어져 있다). 그것을 짓는 함수는 `hbs_wire::record::pack_unit_table`이고, 기록 머리(`unit_table`)와 시뮬레이터(`hbs_sim.md` 19.1절의 3)가 그것으로 짓는다(`hbs_wire.md` 19.2절).
+- **이 가지의 본문.** 이 가지의 `build`는 골격(23.4절, S2-N6 전)이라 그 목록이 비어 있고, 손으로 지은 레지스트리(`fixtures`의 `Content`)도 이 필드를 빈 채로 둔다(`..Content::plain`). main에 병합된 S2-N6의 `build` 본문은 이 목록을 23.4절 5의 선언 목록에서 그대로 싣고, 23.10절의 fixture(`registry_demo()`의 `demo`와 `rpm`, `registry_two_dimensions()`의 두 팩, 겹친 기호와 차원의 레지스트리들)가 그 목록을 싣는다. 3b 병합이 그 두 자리를 맞춘다(꾸러미 S2-C3 보고의 행 j0).
+- 시험: `src/registry.rs`의 단위 시험(지은 레지스트리가 준 선언을 팩과 함께 그 차례로 준다, `new`와 `build`의 골격은 빈 목록). 병합 뒤의 시험(S2-N6의 `tests/registry/` 꼴): `build`의 목록이 `with_units`에 넘긴 것과 같고, 그 목록의 `pack_unit_table`이 `units()`와 같다.

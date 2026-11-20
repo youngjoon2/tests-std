@@ -122,10 +122,7 @@ impl Plan {
         if refused {
             Err(self)
         } else {
-            Ok(RunnablePlan {
-                plan: self,
-                images: Vec::new(),
-            })
+            Ok(RunnablePlan::of(self))
         }
     }
 
@@ -183,12 +180,58 @@ pub struct FileScope {
 pub struct RunnablePlan {
     plan: Plan,
     images: Vec<ImageFact>,
+    selected: Vec<usize>,
 }
 
 impl RunnablePlan {
+    /// A runnable plan of `plan` without image facts, every test chosen.
+    fn of(plan: Plan) -> RunnablePlan {
+        let selected = (0..plan.tests.len()).collect();
+        RunnablePlan {
+            plan,
+            images: Vec::new(),
+            selected,
+        }
+    }
+
     /// The plan.
     pub fn plan(&self) -> &Plan {
         &self.plan
+    }
+
+    /// The tests the run's selection chose: their indices in [`Plan::tests`], in plan order,
+    /// each once, skipped tests included (a skipped test runs as its skipped scope,
+    /// `hbs_engine.md` 16.9, S4). The engine runs these and writes no line of any other test
+    /// (OD-66 (a)).
+    ///
+    /// [`Plan::into_runnable`] gives every test of the plan: a run without a selection chooses
+    /// them all, as the record's header says when it has no `selection`. The caller that ran
+    /// preflight gives its choice with [`RunnablePlan::with_selected`].
+    pub fn selected(&self) -> &[usize] {
+        &self.selected
+    }
+
+    /// The same runnable plan with the tests preflight chose ([`Preflight::selected`] of this
+    /// plan). They replace the ones given before.
+    ///
+    /// `Err` with the plan unchanged when the list is not in plan order, names a test twice or
+    /// names an index that is no test of the plan: nothing is dropped, sorted or repaired
+    /// behind the caller's back. An empty list is a run that runs no test (exit 3), not an
+    /// error.
+    ///
+    /// [`Preflight::selected`]: crate::Preflight::selected
+    #[expect(
+        clippy::result_large_err,
+        reason = "the plan comes back whole and unchanged, as from `into_runnable`; a plan is made once per run, so its size is not a cost"
+    )]
+    pub fn with_selected(self, selected: Vec<usize>) -> Result<RunnablePlan, RunnablePlan> {
+        let tests = self.plan.tests.len();
+        let in_order = selected.windows(2).all(|pair| pair[0] < pair[1]);
+        let in_plan = selected.iter().all(|&index| index < tests);
+        if !(in_order && in_plan) {
+            return Err(self);
+        }
+        Ok(RunnablePlan { selected, ..self })
     }
 
     /// What the IO layer found for the images of the run's profile, for the guard's region
@@ -200,19 +243,14 @@ impl RunnablePlan {
     /// The same runnable plan with these image facts, as the caller computed them for
     /// preflight. They replace any given before.
     pub fn with_images(self, images: Vec<ImageFact>) -> RunnablePlan {
-        RunnablePlan {
-            plan: self.plan,
-            images,
-        }
+        RunnablePlan { images, ..self }
     }
 
     /// A runnable plan from a plan, unchecked: for the hand-made plans of the fixture module.
+    /// Every test is chosen, as [`Plan::into_runnable`] chooses them.
     #[cfg(feature = "fixtures")]
     pub(crate) fn assemble(plan: Plan) -> RunnablePlan {
-        RunnablePlan {
-            plan,
-            images: Vec::new(),
-        }
+        RunnablePlan::of(plan)
     }
 }
 

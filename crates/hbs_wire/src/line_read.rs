@@ -163,6 +163,7 @@ fn safe_plan(fields: &mut Fields<'_, '_>) -> Result<SafePlanEvent, WireError> {
         })?,
         outcome: fields.parsed("outcome", LineOutcome::parse)?,
         detail: detail(fields)?,
+        nothing: None,
     })
 }
 
@@ -357,7 +358,11 @@ impl Reader<'_> {
                 exceeded,
             })
         })?;
-        Ok(Refused { stage, diagnostics })
+        Ok(Refused {
+            stage,
+            diagnostics,
+            preflight: Vec::new(),
+        })
     }
 
     fn action(&self, fields: &mut Fields<'_, '_>) -> Result<ActionEvent, WireError> {
@@ -569,7 +574,7 @@ impl Reader<'_> {
             cause,
             t,
             clock,
-            outcome,
+            outcome: ActionOutcome::Issued(outcome),
             values,
             detail: detail(fields)?,
             args: Vec::new(),

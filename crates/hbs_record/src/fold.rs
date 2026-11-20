@@ -255,8 +255,9 @@ fn of_a_later_form(body: &EventBody) -> bool {
         EventBody::Read(read) => {
             matches!(
                 read.cause,
-                ReadCause::Watch | ReadCause::Let | ReadCause::WaitUntil
+                ReadCause::Watch | ReadCause::Let | ReadCause::WaitUntil | ReadCause::Identity
             ) || !read.args.is_empty()
+                || matches!(read.outcome, ActionOutcome::Refused(_))
                 || read.step.as_ref().is_some_and(later_path)
         }
         EventBody::Wait(wait) => wait.late.is_none() || wait.until_met || later_path(&wait.step),
@@ -355,10 +356,16 @@ impl Folder {
                 (Some(_), ReadCause::SafeConfirm) | (None, _) => return Err(Refusal::Misplaced),
                 (Some(step), ReadCause::Line | ReadCause::Window | ReadCause::Precondition) => {
                     let (open, context) = self.locate(step)?;
-                    open.exchange(context, read.outcome == LineOutcome::Done);
+                    open.exchange(
+                        context,
+                        read.outcome == ActionOutcome::Issued(LineOutcome::Done),
+                    );
                 }
                 // Of a later form, refused above.
-                (Some(_), ReadCause::Watch | ReadCause::Let | ReadCause::WaitUntil) => {
+                (
+                    Some(_),
+                    ReadCause::Watch | ReadCause::Let | ReadCause::WaitUntil | ReadCause::Identity,
+                ) => {
                     return Err(Refusal::Later);
                 }
             },

@@ -104,7 +104,11 @@ pub fn role_ref(role: Name, type_id: TypeId, source: Source) -> RoleRef {
 
 /// A `refused` line.
 pub fn refused(stage: RefusalStage, diagnostics: Vec<RefusedDiagnostic>) -> Refused {
-    Refused { stage, diagnostics }
+    Refused {
+        stage,
+        diagnostics,
+        preflight: Vec::new(),
+    }
 }
 
 /// One refusing diagnostic that names no limit.
@@ -160,6 +164,7 @@ pub fn safe_plan_event(
         plan,
         outcome,
         detail: None,
+        nothing: None,
     }
 }
 
@@ -250,7 +255,7 @@ pub fn read_event(
         cause,
         t: None,
         clock: None,
-        outcome,
+        outcome: ActionOutcome::Issued(outcome),
         values,
         detail: None,
         args: Vec::new(),

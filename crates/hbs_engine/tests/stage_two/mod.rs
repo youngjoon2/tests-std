@@ -14,7 +14,7 @@ use hbs_catalog::fixtures::{registry_demo, registry_std, std_registry, supply_v1
 use hbs_catalog::{DeviceType, Registry, Verb};
 use hbs_engine::{
     Effect, Engine, EngineError, ExchangeOutcome, Input, ItemIn, OpenedRole, RunEnd, StreamBatch,
-    StreamItem,
+    StreamItem, roles_to_open,
 };
 use hbs_plan::RunnablePlan;
 use hbs_plan::fixtures::{
@@ -180,6 +180,43 @@ fn the_stage_answer_comes_before_the_fit() {
     assert_eq!(
         answer(runnable_suite(), registry_std(), dut_board_a()),
         Err(EngineError::NotInThisStage)
+    );
+}
+
+/// A selection that leaves a test out is not in this stage, before the fit: this engine runs
+/// every test, so taking the plan would run a test the selection left out. The selection of
+/// every test is the plan as stage 1 runs it. `roles_to_open` answers the same and, for every
+/// test, the roles of the plan in plan order (package S2-C3 row j0, section 16.9).
+/// Catches: an engine that takes a selection and runs every test anyway, a selection check
+/// after the fit, roles to open that are not the plan's in its order.
+#[test]
+fn a_selection_that_leaves_a_test_out_is_not_in_this_stage() {
+    let every = runnable_pass();
+    assert_eq!(every.selected(), [0]);
+    assert_eq!(answer(every.clone(), registry_std(), dut_board_a()), Ok(()));
+    assert_eq!(roles_to_open(&every), Ok(vec![name("main")]));
+    let Ok(none) = every.with_selected(Vec::new()) else {
+        panic!("an empty selection is a selection");
+    };
+    assert_eq!(
+        answer(none.clone(), registry_std(), dut_board_a()),
+        Err(EngineError::NotInThisStage)
+    );
+    // Before the fit: the stage-2 profile has no role `main` of `supply@1` of stage 1.
+    assert_eq!(
+        answer(none.clone(), registry_std(), dut_ecu_a()),
+        Err(EngineError::NotInThisStage)
+    );
+    assert_eq!(roles_to_open(&none), Err(EngineError::NotInThisStage));
+    let pair = runnable_pair();
+    assert_eq!(
+        roles_to_open(&pair),
+        Ok(pair
+            .plan()
+            .roles()
+            .iter()
+            .map(|role| role.role.clone())
+            .collect())
     );
 }
 

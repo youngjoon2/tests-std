@@ -145,6 +145,7 @@ fn a_refusal_and_a_fault_hold_no_limit_no_detail_and_no_time() {
         Refused {
             stage: RefusalStage::Preflight,
             diagnostics: vec![diagnostic()],
+            preflight: Vec::new(),
         }
     );
     assert_eq!(
@@ -178,6 +179,7 @@ fn the_lines_of_a_test_hold_their_arguments_and_nothing_optional() {
             plan: vec![line()],
             outcome: LineOutcome::Done,
             detail: None,
+            nothing: None,
         }
     );
     assert_eq!(
@@ -294,7 +296,7 @@ fn the_lines_of_a_test_hold_their_arguments_and_nothing_optional() {
             cause: ReadCause::Window,
             t: None,
             clock: None,
-            outcome: LineOutcome::Done,
+            outcome: ActionOutcome::Issued(LineOutcome::Done),
             values: vec![value()],
             detail: None,
             args: Vec::new(),

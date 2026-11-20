@@ -300,6 +300,7 @@ pub fn events_limit_static() -> Vec<Event> {
                     .into(),
                 ),
             }],
+            preflight: Vec::new(),
         }),
         EventBody::Tail,
     ])

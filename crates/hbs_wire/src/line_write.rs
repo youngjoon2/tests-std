@@ -206,6 +206,9 @@ impl Writer<'_> {
     }
 
     fn refused(&self, out: &mut Object<'_>, refused: &Refused) -> Result<(), WireError> {
+        if !refused.preflight.is_empty() {
+            return Err(not_written_yet("the refusals of preflight"));
+        }
         out.string("stage", refused.stage.as_str());
         out.array("diagnostics", |items| {
             refused.diagnostics.iter().try_for_each(|diagnostic| {
@@ -254,7 +257,13 @@ impl Writer<'_> {
             })
         })?;
         out.string("outcome", plan.outcome.as_str());
-        detail(out, plan.detail.as_ref())
+        detail(out, plan.detail.as_ref())?;
+        if plan.nothing.is_some() {
+            return Err(not_written_yet(
+                "the reason of a safe plan that sends nothing",
+            ));
+        }
+        Ok(())
     }
 
     fn enter(&self, out: &mut Object<'_>, enter: &Enter) -> Result<(), WireError> {
@@ -483,6 +492,9 @@ impl Writer<'_> {
         if !read.args.is_empty() {
             return Err(not_written_yet("args of a read"));
         }
+        if let ActionOutcome::Refused(_) = read.outcome {
+            return Err(not_written_yet("a refused read"));
+        }
         if let Some(at) = &read.step {
             step(out, at)?;
         }
@@ -497,7 +509,7 @@ impl Writer<'_> {
         clock(out, read.t.is_some(), read.clock)?;
         out.string("outcome", read.outcome.as_str());
         if !read.values.is_empty() {
-            if read.outcome != LineOutcome::Done {
+            if read.outcome != ActionOutcome::Issued(LineOutcome::Done) {
                 return Err(unencodable("values of a read that did not end done"));
             }
             json::unique_keys("values", read.values.iter().map(|v| v.field.as_str()))?;

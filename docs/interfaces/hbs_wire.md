@@ -1,6 +1,6 @@
 # 접점 18: 프로토콜 묶음 A와 가상 시간 규약 (`hbs_wire`), 계약 29b와 29c의 저장 부분이 넓힘
 
-계약 18의 설명 문서다. 2단계의 계약 29b(묶음 B의 본문)와 계약 29c의 저장 부분(기록의 단위 표, 꾸러미 S2-C2 행 e2)이 넓혔다(17절). 꾸러미 S2-C3의 29c 단위가 기록 줄의 값(`hbs_record::LineValue`), 머리의 선택과 이미지 해시, `as`의 `path`와 `role`을 더했다(18절). 코드는 `crates/hbs_wire/`에, 기준 대화록은 `fixtures/s1/transcripts/`에 있다. 기록 줄의 꼴(계약 19, 29c)은 [`hbs_record.md`](hbs_record.md) 4절이 정하고, 이 크레이트는 그 꼴을 바이트로 쓰고 읽는다.
+계약 18의 설명 문서다. 2단계의 계약 29b(묶음 B의 본문)와 계약 29c의 저장 부분(기록의 단위 표, 꾸러미 S2-C2 행 e2)이 넓혔다(17절). 꾸러미 S2-C3의 29c 단위가 기록 줄의 값(`hbs_record::LineValue`), 머리의 선택과 이미지 해시, `as`의 `path`와 `role`을 더했다(18절). 꾸러미 S2-C3 행 j0이 기록 줄의 새 꼴과 시뮬레이터의 단위 입력을 더했다(19절). 코드는 `crates/hbs_wire/`에, 기준 대화록은 `fixtures/s1/transcripts/`에 있다. 기록 줄의 꼴(계약 19, 29c)은 [`hbs_record.md`](hbs_record.md) 4절이 정하고, 이 크레이트는 그 꼴을 바이트로 쓰고 읽는다.
 
 - 크레이트: `hbs_wire`. IO 계층이다. `hbs_text`, `hbs_schema`, `hbs_record`에 의존한다. 외부 크레이트는 `serde`와 `serde_json`(기능 `preserve_order`, `raw_value`)이다. `hbs_rpc`에도 `hbs_engine`에도 의존하지 않는다(정책 결정 11): 타입 있는 본문을 원문 JSON으로 바꾸고 되돌릴 뿐이고, 호스트가 그 JSON을 `hbs_rpc`에 넘긴다.
 - 하는 일: 전송 필드 이름을 아는 유일한 곳이다(설계 11장 규칙 5). 묶음 A의 요청과 응답 본문, 묶음 B의 요청, 응답, 알림 본문, JSON-RPC 오류 객체, 기록 줄을 쓰고 읽는다. 받은 값을 선언된 타입에 대 본다. 기록의 단위 표를 그 기록 자기 머리에서 짓는다. 기준 파일과 견줄 때 가리는 자리를 가린다.
@@ -119,6 +119,9 @@ pub mod record {
     pub fn encode_line(event: &Event, units: &UnitTable) -> Result<String, WireError>;           // 29c: units
     pub fn decode_line(line: &str, units: &UnitTable) -> Result<Received<Event>, WireError>;     // 29c: units
     pub fn unit_table(header: &Header) -> (UnitTable, Vec<UnitProblem>);                         // 29c. 진짜(8.1절)
+    pub fn pack_unit_table(units: &[PackUnit]) -> (UnitTable, Vec<UnitProblem>);                 // 행 j0. 진짜(19절)
+    pub fn encode_units(units: &[PackUnit]) -> Result<String, WireError>;                        // 행 j0. S(19절)
+    pub fn decode_units(text: &str) -> Result<Vec<PackUnit>, WireError>;                         // 행 j0. S(19절)
     pub fn mask_header(line: &str) -> Result<String, WireError>;
 }
 ```
@@ -241,7 +244,7 @@ pub mod record {
 
 ### 8.1 기록의 단위 표 (계약 29c의 저장 부분, 계획 2절의 18)
 
-- **규칙.** 기록은 그 기록 자기 머리로 지은 단위 표로 쓰고 읽는다. 살아 있는 레지스트리로 읽지 않는다: 팩이 바뀌거나 떠난 뒤에도 기록은 읽힌다(설계 7장: 결과는 기록의 투영이다). 표를 짓는 것은 `unit_table(header)` 하나다.
+- **규칙.** 기록은 그 기록 자기 머리로 지은 단위 표로 쓰고 읽는다. 살아 있는 레지스트리로 읽지 않는다: 팩이 바뀌거나 떠난 뒤에도 기록은 읽힌다(설계 7장: 결과는 기록의 투영이다). 표를 짓는 것은 `unit_table(header)` 하나다(그 본문은 `pack_unit_table`이고 시뮬레이터의 표도 그것으로 짓는다, 19.2절).
 - **`unit_table(header)`**(진짜). 제품 단위 표에 머리의 `units`(`hbs_record.md` 4.2절)를 `UnitTable::with_units`로 한 번에 더한 표와 그 호출이 준 문제들이다. `with_units`에 주는 목록은 머리가 처음 든 차례의 팩마다 하나이고, 팩마다 그 선언을 머리의 차례대로 담는다. 문제가 된 선언은 표에 없다(`hbs_schema.md`: 두 번 선언된 기호는 어느 쪽에도 들지 않는다). `units`가 없는 머리(1단계의 모든 기록)는 제품 표와 빈 문제 목록이다. 머리의 줄에는 양이 없으므로 머리 줄은 어느 표로도 같게 읽힌다.
 - **줄 함수.** `encode_line(event, units)`와 `decode_line(line, units)`는 호출자가 그 기록의 머리로 지은 표를 받는다. 1단계 기록에는 제품 표이고, 1단계의 모든 입력에서 두 함수의 답은 넓힘 전과 같다(W-1). `hbs_run_store`의 `read_run`과 `read_attachment`는 표를 받지 않고 스스로 짓는다(`hbs_run_store.md` 6절, 14절). 그래서 저장소의 호출자는 표를 고르지 않는다.
 - **표에 없는 기호.** 계획(계약 29, "The unit table of a record")은 머리가 선언하지 않은 기호를 줄 오류도 짐작도 아닌 "그 글을 지닌 값"(이 버전이 모르는 값)으로 읽으라 한다. 그 값은 `hbs_record::UnknownUnit { value, symbol }`이고 기록 줄의 모든 값 자리(`LineValue`)와 양 자리(`LineQuantity`)에 설 수 있다(`hbs_record.md` 4.5절, S2-C 결정 23절의 3). 읽기(S2-N12): `unit`이 있고 그 기호가 표에 없으면, `value`를 다른 양처럼 표준 글의 `Decimal`로 읽고(아니면 `WrongType { field: "value" }`) 기호를 쓴 그대로 지닌다. 빈 기호는 지금처럼 `WrongType { field: "unit" }`이다(8절 "없음은 없다"). 쓰기(S2-N12): 지닌 수와 기호를 그대로 쓰고, 쓰는 표가 그 기호를 가지면 `Unencodable`이다. 이 판은 그 본문이 없어 1단계의 답 `WrongType { field: "unit" }`을 지키고(1단계 시험 `tests/lines`의 `a_value_is_a_quantity_of_the_product_table_or_a_word`가 박아 두었다, W-2의 (a)), `UnknownUnit`을 쓰지 않는다. 묶음 A와 B의 본문에서 모르는 기호는 그대로 `ValueFault::UnitUnknown`이다(4절): 받은 값은 선언된 타입에 대 보고, 장비의 답은 기록이 아니다.
@@ -537,3 +540,27 @@ S1-12와 이웃 계약(19, 21, 44)이 이 문서만 읽고 구현하므로 계�
 - 머리의 `selection`과 `images`(`hbs_record.md` 4.2절)를 쓰고 읽는 것, 머리의 `units`를 거르지 않고 쓴 그대로 읽는 것(8.1절).
 - `as`의 일곱 철자를 세 자리에서 쓰고 읽는 것(4.1절). `s2_flash`의 `probe.load image=…`가 기록 줄의 `args`와 묶음 A의 `args`에서 `path`로 다닌다.
 - 이 단위가 더한 `tests/line_values/`의 쓰기 거절 시험은 S2-N12가 본문의 시험으로 바꾼다.
+
+## 19. 계약 29c와 29e의 넓힘 (꾸러미 S2-C3 행 j0)
+
+꾸러미 S2-C 결정 34절의 1, 2, 6, 9가 이 크레이트에 준 것이다. 기록 쪽의 타입과 줄의 꼴은 `hbs_record.md` 18절, 시뮬레이터 쪽은 `hbs_sim.md` 18.1절과 19.1절이 적는다.
+
+### 19.1 기록 줄의 새 꼴
+
+- **라벨 둘(진짜).** `read`의 `cause` `identity`와 `fault`의 `kind` `identity_mismatch`는 `hbs_record`의 닫힌 표로 지금 쓰고 읽는다(15절의 "넓힌 라벨"과 같은 길).
+- **아직 쓰지 않는 것(S2-N12).** `encode_line`은 거부된 읽기(`outcome` `refused`), `refused` 줄의 `refusals`, `safe_plan` 줄의 `nothing`, 둘째 묶음의 거부(`group_not_offered`, `outside_region`, `image_unavailable`, `identity_mismatch`, `identity_unverified`)를 `Unencodable`로 거절한다: 담은 것을 바이트에서 빠뜨리지 않는다. `decode_line`은 `refusals`와 `nothing`을 모르는 멤버로 알리고, `read`의 `outcome` `refused`는 `WrongType { field: "outcome" }`, 둘째 묶음의 `error` 철자는 `WrongType { field: "error" }`다(1단계의 답).
+- 읽기 줄의 결과가 `hbs_record::ActionOutcome`이 되어(W-3) `src/line_read.rs`는 읽은 결과를 `ActionOutcome::Issued`로 싸고, `src/line_write.rs`는 거부된 읽기를 위처럼 거절한다.
+
+### 19.2 시뮬레이터의 단위 입력 (계약 29e, 결정 34절의 6)
+
+- **`pack_unit_table(units)`(진짜).** 제품 표에 팩 단위 선언의 목록을 `UnitTable::with_units`로 한 번에 더한 표와 그 문제들이다. 팩마다 한 항목, 목록이 처음 든 차례이고, 팩마다 선언은 목록의 차례다. `unit_table(header)`는 `pack_unit_table(&header.units)`다(8.1절의 규칙 그대로). 시뮬레이터가 `units` 입력의 목록으로 짓는 표도 이것이다(`hbs_sim.md` 19.1절의 3): 레지스트리의 `Registry::pack_units()`가 주는 목록이 머리의 `units`이고 시뮬레이터의 입력이므로, 세 자리의 표가 같은 함수, 같은 목록에서 나온다(`hbs_catalog.md` 23.13절).
+- **`encode_units(units)`, `decode_units(text)`(골격, S2-N12).** `units` 입력의 글이다: 머리의 `units` 멤버와 같은 철자의 JSON 배열 하나([{`pack`, `symbol`, `dimension`, `factor`}], `factor`는 십진수의 표준 글)와 줄바꿈(LF) 하나, 공백 없음, BOM 없음. 읽기는 쓴 차례 그대로 주고 모르는 멤버, 이름이 아닌 팩, 표준 글이 아닌 수는 `WrongType`이다. 이 판은 둘 다 `Err(WireError::NotInThisStage)`이고 아무것도 읽거나 쓰지 않는다. 본문은 머리의 `units` 멤버를 쓰고 읽는 S2-N12가 같은 코드로 쓴다.
+
+### 19.3 시험
+
+`tests/record_answers/`: 두 라벨이 바이트에서 읽히고 같은 바이트로 쓰인다, 거부된 읽기는 읽히지 않고 쓰이지 않는다, 행 j0의 멤버는 쓰기가 거절한다, `units` 입력의 두 함수는 골격이고 `pack_unit_table`은 같은 선언을 든 머리의 `unit_table`과 같다.
+
+### 19.4 S2-N12가 닫는 것
+
+- 19.1절의 멤버와 거부 철자를 쓰고 읽는 것(`hbs_record.md` 18.1절의 표), `encode_units`와 `decode_units`의 본문과 그 시험(머리의 `units` 멤버와 같은 바이트, 쓴 차례, 거절).
+

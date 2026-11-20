@@ -621,7 +621,9 @@ fn with_read(event: &Event, change: impl FnOnce(&mut ReadEvent)) -> Event {
 #[test]
 fn a_read_has_values_only_when_it_ended_done() {
     let read = events_pass()[4].clone();
-    let failed = with_read(&read, |read| read.outcome = LineOutcome::Failed);
+    let failed = with_read(&read, |read| {
+        read.outcome = ActionOutcome::Issued(LineOutcome::Failed);
+    });
     assert!(unencodable(&failed));
     let line = pass_line(5);
     assert_eq!(

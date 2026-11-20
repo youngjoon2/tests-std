@@ -194,6 +194,7 @@ pub(crate) fn safe_plan(role: &str) -> EventBody {
         }],
         outcome: LineOutcome::Done,
         detail: None,
+        nothing: None,
     })
 }
 
@@ -301,7 +302,7 @@ pub(crate) fn read(read: Read<'_>) -> EventBody {
         cause: read.cause,
         clock: read.t.map(|_| ClockName::Virtual),
         t: read.t,
-        outcome: read.outcome,
+        outcome: ActionOutcome::Issued(read.outcome),
         values: read.values,
         detail: read.detail,
         args: Vec::new(),

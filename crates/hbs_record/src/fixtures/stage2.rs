@@ -184,6 +184,7 @@ pub fn events_demo_fan_limit() -> Vec<Event> {
                     from: "arg:speed".to_owned(),
                 }),
             }],
+            preflight: Vec::new(),
         }),
         EventBody::Tail,
     ])
@@ -431,7 +432,7 @@ fn read_done(
         cause,
         t: span(at_ns, at_ns),
         clock: virt(),
-        outcome: LineOutcome::Done,
+        outcome: ActionOutcome::Issued(LineOutcome::Done),
         values: vec![ReadValue {
             field: name(field),
             value,
