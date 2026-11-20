@@ -24,6 +24,7 @@
 - 앱 자리는 `hbs_workspace`의 `app_places`(그 아래 `hbs_files::app_places`)로 얻는다. 얻지 못하면 원인이 보이는 오류다(fallback 경로 없음). 앱 폴더는 쓰는 쪽이 만든다(결정 21절의 3).
 - 열기 실패와 다시 읽기 실패의 원인 글(결정 21절의 5): `OpenError::LineTooLong`은 `줄이 너무 긺: {line}줄 {bytes}바이트, 한도 {limit}바이트`, `OpenError::Buffer(EditError::Exhausted)`는 `버퍼에 남은 번호가 없음`, 그 밖의 `EditError`는 FB-2의 꼴이다. `open_error_text`, `reload_failed_text`가 그것을 쓰고, `docs\spec\ux.md` 1절 알림 표의 "문서를 열지 못함" 원인 목록에 두 원인을 더한다(이 꾸러미의 범위에 그 파일이 있다. 그 행만 고친다).
 - 앱 폴더를 얻지 못함(결정 22절): `FolderError::Unavailable`은 어느 폴더인지와 시스템의 글을, `NoCall`은 `이 시스템에서 앱 폴더를 물을 수 없음`을 보인다(`app_folders_text`). 진짜 `main`은 `app_places`의 `folders`를 `AppInputs::new`에 넘기고, 실행 파일의 경로를 얻지 못할 때의 글은 이 꾸러미가 정해 `hbstudio.md`에 적는다.
+- `ux.md`의 낡은 문장 둘(결정 23절의 3): 2.1.3절의 "`hbs_view_explorer.md` 49.4.2에는 쌍점이 든 꼴이 있고 꾸러미 S2-G5가 이 꼴로 맞춘다"(맞춰졌다), 4.7절의 "이 원인을 보이는 낱말은 아직 정하지 않았다"(결정 21절의 5가 정했다).
 - `ux.md`에 두 문장을 더한다(결정 22절): 앱 폴더는 첫 쓰기가 만든다. 디스크에서 바뀐 파일이나 쓸 수 없는 파일을 찾은 뒤의 설정 쓰기는 파일을 다시 읽을 때까지 저장되지 않는다.
 - 모르는 값은 `ux.md` 3절의 한 꼴로 보인다(결정 13절).
 - 프로세스를 띄우지 않는다(`layers.json`의 금지). 창 없는 시험(`TestAppContext`)으로만 시험한다. 데스크톱 입력 합성, GUI 띄우기, 화면을 읽는 도구를 쓰지 않는다(AGENTS 4절). 눈으로 봐야 하는 것은 보고서의 "소유자 확인 필요"에 적는다.
