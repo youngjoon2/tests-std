@@ -1,19 +1,29 @@
 //! Integration tests of contract 16 (files part): reading TOML into ranged trees, input
-//! files, the two path rules and the digests; and the fixture `product_place` of the stage-2
-//! contracts (S2-C plan W-5).
+//! files, the two path rules and the digests; the fixture `product_place` of the stage-2
+//! contracts (S2-C plan W-5); and contract 23: excerpts, the project root, file kinds, pack
+//! digests, the data files of the example project, and the stage stubs.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
 
 mod digests;
+#[cfg(feature = "fixtures")]
+mod example_files;
+mod excerpts;
+mod file_kinds;
 mod fixture_files;
 mod input_files;
+mod pack_digests;
 mod path_rules;
 #[cfg(feature = "fixtures")]
 mod product_place;
+#[cfg(feature = "fixtures")]
+mod project_root;
 mod refusals;
 mod robustness;
 mod rules;
+#[cfg(feature = "fixtures")]
+mod skeleton;
 mod support;
 mod surface;
 mod trees;

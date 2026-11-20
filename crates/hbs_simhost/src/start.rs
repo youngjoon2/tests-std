@@ -180,7 +180,7 @@ pub fn describe(error: &StartError) -> String {
             TomlError::InvalidUtf8 { valid_up_to } => {
                 format!("{}: not UTF-8 after byte {valid_up_to}", shown(path))
             }
-            TomlError::Syntax { range, detail } => match range {
+            TomlError::Syntax { range, detail, .. } => match range {
                 Some(range) => format!(
                     "{}: not TOML at bytes {}..{}: {detail}",
                     shown(path),

@@ -1,12 +1,12 @@
-# 접점 16: DUT 프로필과 시뮬레이션 모델의 부분집합 (`hbs_bench`)
+# 접점 16, 23: DUT 프로필, 시뮬레이션 모델, 벤치, 프로젝트 파일, 팩 매니페스트 (`hbs_bench`)
 
-계약 16의 설명 문서 가운데 `hbs_bench`의 몫이다. 파일을 읽어 트리로 만들고 다이제스트를 계산하는 몫은 [`hbs_files.md`](hbs_files.md)에 있다. 코드와 fixture는 `crates/hbs_bench/`에, DUT 파일은 `fixtures/s1/project/duts/`에 있다.
+계약 16과 계약 23의 설명 문서 가운데 `hbs_bench`의 몫이다. 파일을 읽어 트리로 만들고, 다이제스트를 계산하고, 경로와 팩 자리를 다루는 몫은 [`hbs_files.md`](hbs_files.md)에 있다. 코드와 fixture는 `crates/hbs_bench/`에, 1단계 DUT 파일은 `fixtures/s1/project/duts/`에, 2단계 예제 프로젝트의 파일은 `fixtures/s2/example/`에 있다. 시뮬레이션 모델의 2단계 몫(`emit`, `put`, 규칙 효과)은 계약 24(행 e1)가 5절과 그 모델 파일에 더한다.
 
-- 크레이트: `hbs_bench`. 순수 계층의 셋째 층이다. `hbs_text`, `hbs_schema`에 의존하고, 허가된 예외로 `hbs_script`에 의존한다(시뮬레이션 모델의 `when`이 `.hbt`와 같은 조건 문법이다). 시험에서만 `proptest`를 쓴다. `hbs_catalog`에는 의존하지 않는다: 역할의 타입은 여기서 이름일 뿐이고, 레지스트리에 있는지는 계획이 묻는다.
-- 하는 일: `hbs_files`가 만든 트리(`hbs_schema::Tree`)에서 DUT 프로필과 시뮬레이션 모델을 타입 있는 모델로 복호한다. 역할이 어느 한계에 묶이는지 답한다.
-- 하지 않는 일: 파일을 읽지 않고, 다이제스트를 계산하지 않고, 경로를 풀지 않는다. 벤치, 배선, 팩, 이미지, `extends`는 1단계에 없다(9절).
-- 상태: 구현되었다(구현 꾸러미 S1-6, ACC-1.9의 DUT와 모델 부분). 2절의 표면은 모두 3~6절의 규칙대로 동작한다. "이 단계에 없음"을 돌려주는 갈래는 없다.
-- 1단계는 설계 14의 DUT 프로필과 시뮬레이션 모델 가운데 부분집합만 복호한다. 그 밖의 설계 키는 `not-supported-yet` 진단 하나를 받고, 그런 파일은 값을 내지 않는다. 모르는 부분을 무시하고 나머지를 복호하지 않는다.
+- 크레이트: `hbs_bench`. 순수 계층의 셋째 층이다. `hbs_text`, `hbs_schema`에 의존하고, 허가된 예외로 `hbs_script`에 의존한다(시뮬레이션 모델의 `when`과 프로필의 `[identify]`가 `.hbt`와 같은 조건 문법이다). 시험에서만 `proptest`를 쓴다. `hbs_catalog`에는 의존하지 않는다: 역할의 타입은 여기서 이름일 뿐이고, 레지스트리에 있는지는 계획이 묻는다. 매니페스트의 모델은 이 크레이트에 있고, 레지스트리의 몫(계약 26)으로 옮기는 일은 `hbs_files::load_registry`가 한다(계획 OD-48 (b)).
+- 하는 일: `hbs_files`가 만든 트리(`hbs_schema::Tree`)에서 DUT 프로필, 시뮬레이션 모델, 벤치 파일, 프로젝트 파일(`hbstudio.toml`), 팩 매니페스트(`pack.toml`)를 타입 있는 모델로 복호한다. `extends`의 사슬을 프로필 하나로 푼다. 역할이 어느 한계에 묶이는지, `$dut.<경로>`가 무엇을 읽는지 답한다. 배선을 연 장비에 대어 풀고, 한계와 정격의 교집합을 구하고, 안전 지문의 글을 쓴다. 버전과 버전 범위를 읽는다.
+- 하지 않는 일: 파일을 읽지 않고, 다이제스트를 계산하지 않고, 경로를 풀지 않는다. 기술 파일의 모델(계약 35), 주소의 전송별 꼴(계약 32), 신뢰 기록과 허용(3단계)은 여기에 없다(9절).
+- 상태: 계약 16의 표면(1단계)은 구현되었다(구현 꾸러미 S1-6, ACC-1.9의 DUT와 모델 부분). 계약 23의 표면은 골격이다(15절의 표): 진짜 본문인 것과 단계 골격(`not-in-this-stage`, `NotInThisStage`)인 것을 그 표가 나눈다. 구현 꾸러미 S2-N7이 골격을 채운다(26절).
+- 1단계 복호기(`decode_dut_profile`)는 S2-N7까지 1단계의 답을 지킨다(계획 W-1, W-2 (a)): 계약 23이 더하는 설계 키는 `not-supported-yet` 진단 하나를 받고, 그런 파일은 값을 내지 않는다. 모르는 부분을 무시하고 나머지를 복호하지 않는다. S2-N7 뒤에는 16~24절의 규칙대로 복호한다.
 
 ## 1. 근거
 
@@ -23,17 +23,29 @@
 | 표면, 부분집합의 키, `feeds`의 한계 규칙, 복호 종류의 목록, 이름 규칙을 확인하는 쪽, fixture의 목록 | 꾸러미 S1-C 계획 3.4절, 1.2절, 계약 16 |
 | 시뮬레이션 모델의 판 키(OD-21), 쌍둥이의 시작 상태(OD-4), TOML은 범위 있는 트리로 읽고 순수 크레이트가 복호한다(OD-22), 새 종류 이름은 계약 저자가 정한다(OD-27), 부분집합 경계의 이름 하나(C-7) | 꾸러미 S1-C의 결정 |
 | 수용 기준 ACC-1.9(DUT와 모델 부분) | 설계 12장. `spec/requirements.md` |
+| 계약 23의 표면, 키, 규칙: `extends`, `[limit.*]`, `[role.<r>.limits]`, 배선, 정격의 교집합, 안전 지문, 프로젝트 파일, 매니페스트, 버전 | 꾸러미 S2-C 계획 4절 계약 23, 부록 B(`part-data.md`) D-2. 계획과 부록이 다르면 계획을 따른다 |
+| `safe_order`는 `Option`이고 선언한 빈 배열은 거부, `flash_regions`와 정격은 `hbs_schema`의 `AddressRange`, `Rating`, `[var]`의 글은 글이고 양은 드러내어 쓴다 | 계획 4절 계약 23 "Changed against annex B D-2", 3.1절, 2절의 20, OD-68 (b) |
+| 매니페스트의 `[[unit]]`은 2단계에 받지 않는다(팩 단위는 타입 파일에) | 계획 2절의 22, OD-41 (a) |
+| 결정: OD-10(`[role.<r>.limits]`), OD-11(`procedures`), OD-12(`hbstudio.toml`), OD-13(버전), OD-14(`[image]`), OD-15(`extends`), OD-16(키, 배선, 정격, 지문), OD-17(매니페스트와 id 규칙), OD-68(`[var]`) | 꾸러미 S2-C 결정 1절(권고대로) |
+| 예제 프로젝트의 파일, `ecu_a`·`ecu_b`의 `[var]`, 예제 벤치의 `bus` | 설계 14장. S2-C 결정 7절(벤치의 `bus`), 9절 행 b의 5(`dut-value-missing`) |
+| 크레이트의 몫: DUT 프로필, 벤치 파일, 매니페스트의 모델. 역할 해석, 한계, 배선, 정격 교집합, 안전 지문 | 설계 11장 |
 
-계획과 설계의 글자가 정하지 않아 이 문서가 정한 것은 14절에 모았다. 주도 세션이 확인했다(꾸러미 S1-C 결정 18절).
+계획과 설계의 글자가 정하지 않아 이 문서가 정한 것은 14절(계약 16)과 29절(계약 23)에 모았다. 14절은 주도 세션이 확인했다(꾸러미 S1-C 결정 18절). 29절은 계약 23의 병합 때 확인한다.
 
 ## 2. 공개 표면
 
-파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `Name`, `TypeName`, `Quantity`, `Value`, `Nanos`, `Spanned`, `Decoded`, `Tree`, `UnitTable`은 `hbs_schema`의 것이고 `Condition`은 `hbs_script`의 것이다. 이 크레이트는 다시 내보내지 않는다.
+파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `Name`, `TypeName`, `TypeId`, `Quantity`, `QuantityError`, `Value`, `Nanos`, `Spanned`, `Decoded`, `Tree`, `TreeTable`, `UnitTable`, `Digest`, `Rating`, `AddressRange`, `EffectClass`, `Origin`은 `hbs_schema`의 것이고 `Condition`은 `hbs_script`의 것이다. 이 크레이트는 다시 내보내지 않는다. 이 절은 계약 16의 표면과, 계약 23이 넓힌 두 구조체(`DutProfile`, `Role`)다. 계약 23이 더한 나머지는 15절에 있다.
 
 ```rust
-pub struct DutProfile { pub name: Name, pub sim: Option<Spanned<String>>, pub rails: Vec<Rail>, pub roles: Vec<Role> }
+pub struct DutProfile { pub name: Name, pub extends: Option<Spanned<Name>>, pub sim: Option<Spanned<String>>,
+    pub procedures: Option<Spanned<String>>, pub features: Vec<Name>, pub safe_order: Option<Vec<Name>>,
+    pub pause_limit: Option<Quantity>, pub idle_limit: Option<Quantity>, pub allow_unguarded: Vec<UnguardedRef>,
+    pub identify: Vec<Condition>, pub rails: Vec<Rail>, pub limits: Vec<Limit>, pub roles: Vec<Role>,
+    pub images: Vec<Image>, pub vars: Vec<Var>, pub inherited: Vec<Inherited> }      // 계약 23이 넓혔다(15.2절)
 pub struct Rail { pub name: Name, pub nominal: Quantity, pub min: Quantity, pub max: Quantity, pub max_current: Quantity }
-pub struct Role { pub name: Name, pub type_name: TypeName, pub needs: Vec<Name>, pub feeds: Option<Name> }
+pub struct Role { pub name: Name, pub type_name: TypeName, pub needs: Vec<Name>, pub feeds: Option<Name>,
+    pub switches: Option<Name>, pub limits: Vec<RoleLimit>, pub safe: Option<Spanned<Name>>,
+    pub flash_regions: Vec<AddressRange>, pub target: Option<TreeTable> }              // 계약 23이 넓혔다(15.2절)
 pub struct LimitBinding { pub kind: Name, pub min: Option<Quantity>, pub max: Quantity, pub origin: String, pub min_origin: Option<String> }
 pub enum LimitLookup { Bound(LimitBinding), Unbound, NoSuchRole }
 pub struct SimModel { pub initial: Vec<InitialState>, pub rules: Vec<Rule> }
@@ -42,39 +54,45 @@ pub struct Rule { pub when: Vec<Condition>, pub after: Nanos, pub effects: Vec<R
 #[non_exhaustive] pub enum RuleEffect { Draw { role: Name, input: Name, value: Quantity } }
 pub enum BenchKind { KeyUnknown, KeyMissing, ValueType, SchemaUnknown, NameInvalid, NameMismatch, UnitMissing,
     UnitUnknown, DimensionMismatch, RailUnknown, RailOrder, ConditionInvalid, OperandNotAllowed, EffectMissing,
-    SimModelMissing, NotSupportedYet }                                        // + Copy
+    SimModelMissing, NotSupportedYet,
+    // 계약 23(25절)
+    MemberDuplicate, RoleUnknown, SafeOrderEmpty, LimitUnknown, LimitBindingConflict, LimitOrder, ExtendsInvalid,
+    ExtendsNeedsChain, ValueOutOfRange, DigestInvalid, AddressRangeInvalid, AddressRangeOrder, AddressInvalid,
+    WireInvalid, PathForm, FileNotListed, IdNamespace, VersionInvalid, KeyConflict, UnitInManifest, WordUnknown,
+    NotInThisStage }                                                          // + Copy
 impl BenchKind { pub fn as_str(&self) -> &'static str; }
 
 pub fn decode_dut_profile(tree: &Tree, units: &UnitTable, expected_name: Option<&str>) -> Decoded<DutProfile>;
 pub fn decode_sim_model(tree: &Tree, units: &UnitTable) -> Decoded<SimModel>;
-impl DutProfile { pub fn limit(&self, role: &Name, kind: &Name) -> LimitLookup; }
+impl DutProfile { pub fn limit(&self, role: &Name, kind: &Name) -> LimitLookup; }   // 계약 23이 넓혔다(3절)
 ```
 
 | 타입 | 뜻 | 불변식(복호한 값에서) |
 |---|---|---|
-| `DutProfile` | DUT 프로필 하나의 1단계 부분집합 | `rails`와 `roles`는 파일의 키 순서다. 한 표 안의 이름은 겹치지 않는다(TOML이 같은 키를 거부한다) |
+| `DutProfile` | DUT 프로필 하나. 1단계 복호기가 낸 값에서는 계약 23의 멤버가 모두 "선언 없음"(`None`, 빈 목록)이다 | `rails`와 `roles`는 파일의 키 순서다. 한 표 안의 이름은 겹치지 않는다(TOML이 같은 키를 거부한다). 계약 23의 멤버와 불변식은 15.2절 |
 | `DutProfile::sim` | 시뮬레이션 모델의 경로, 쓴 글 그대로 | 범위는 프로필 파일에서 그 값의 범위(따옴표 포함, `hbs_schema.md` 10절 규칙 2). 경로를 푸는 것은 `hbs_files::resolve_sibling`이다. `None`이면 모델이 없다 |
 | `Rail` | 전원 레일 하나 | `nominal`, `min`, `max`는 전압, `max_current`는 전류. `min <= nominal <= max` |
-| `Role` | 보드가 필요로 하는 논리 장비 하나 | `type_name`은 판이 없는 이름이다. `needs`는 쓴 순서. `feeds`는 이 프로필의 레일 이름이다 |
+| `Role` | 보드가 필요로 하는 논리 장비 하나 | `type_name`은 판이 없는 이름이다. `needs`는 쓴 순서. `feeds`는 이 프로필의 레일 이름이다. 계약 23의 멤버는 15.2절 |
 | `LimitBinding` | 역할 하나가 한계 종류 하나에 대해 가진 한계 | `origin`은 최대값을 정한 프로필 경로(`rail.vbat.max`), `min_origin`은 최소값의 경로(`rail.vbat.min`). `min`은 권고다: 그 아래는 허용하고 적는다 |
 | `LimitLookup` | 한계를 찾은 결과 | 3절 |
 | `SimModel` | 시뮬레이션 모델 하나의 1단계 부분집합 | `initial`과 `rules`는 파일 순서다 |
 | `InitialState` | 역할 하나의 쌍둥이가 타입의 기본값 대신 갖고 시작하는 상태 값 | `values`는 파일 순서다 |
 | `Rule` | 규칙 하나: 조건이 모두 참이면 `after` 뒤에 효과가 적용된다 | `when`의 범위는 조건 글 자신 안의 위치다. 파일의 위치가 아니다(`hbs_script.md` 6절) |
 | `RuleEffect::Draw` | 규칙이 살아 있는 동안 역할 `role`의 쌍둥이 입력 `input`을 `value`로 몬다 | 입력이 쌍둥이에 있는지, 차원이 맞는지는 `hbs_sim`이 본다 |
-| `BenchKind` | 두 복호기가 내는 지적의 종류 | `as_str()`이 `Diagnostic::kind`에 들어가는 고정 이름이다(6절) |
+| `BenchKind` | 이 크레이트의 복호기가 내는 지적의 종류 | `as_str()`이 `Diagnostic::kind`에 들어가는 고정 이름이다(6절, 계약 23의 종류는 25절) |
 
 - `LimitLookup`에는 clippy의 `large_enum_variant`를 이유와 함께 받아들인 표시가 있다. 계획이 `Bound(LimitBinding)`을 평범한 데이터로 정했기 때문이다. 그대로 둔다.
 - 이 계약의 타입에는 `Display` 구현이 없다. 진단을 `파일:줄:칸`으로 보이는 일은 원문을 가진 쪽이 `range`에서 한다(`hbs_schema.md` 9.2절). 사용자가 보는 글은 계약 21의 `hbs_cli.md`가 가진다.
 
 ## 3. 한계의 묶음 (`DutProfile::limit`)
 
-역할은 `feeds`로만 한계에 묶인다(설계 14: "전압과 전류 한계를 vbat에 묶는다"). `limit(role, kind)`는 다음 순서로 답한다.
+역할은 `[role.<r>.limits]`(계약 23)와 `feeds`로 한계에 묶인다(설계 2: "역할이 그 종류를 DUT 프로필의 한계에 묶는다", 설계 14: "전압과 전류 한계를 vbat에 묶는다"). `limit(role, kind)`는 다음 순서로 답한다. 이 함수는 계약 23의 행에서 넓힌 진짜 본문이다. 1단계의 모든 프로필에는 역할의 `limits`가 비어 있으므로 1단계의 답은 그대로다(계획 W-1).
 
 1. `roles`에 이름이 `role`인 역할이 없으면 `NoSuchRole`.
-2. 그 역할에 `feeds`가 없으면 `Unbound`.
-3. `feeds`가 이 프로필의 레일 이름이 아니면 `Unbound`. 복호한 프로필에는 이런 역할이 없다(`rail-unknown`). 손으로 만든 프로필에는 있을 수 있다.
-4. 레일 `r`(이름 `<r>`)에 대해:
+2. 그 역할의 `limits`에 종류가 `kind`인 항목이 있으면 그 항목의 한계 `n`(프로필의 `limits`에서 이름으로 찾은 것)에 묶인다: `Bound { kind, min: n.min, max: n.max, origin: "limit.<n>.max", min_origin: n.min이 있을 때 Some("limit.<n>.min") }`. 그 이름의 한계가 프로필에 없으면 `Unbound`다(복호한 프로필에는 없다: `limit-unknown`).
+3. 그 역할에 `feeds`가 없으면 `Unbound`.
+4. `feeds`가 이 프로필의 레일 이름이 아니면 `Unbound`. 복호한 프로필에는 이런 역할이 없다(`rail-unknown`). 손으로 만든 프로필에는 있을 수 있다.
+5. 레일 `r`(이름 `<r>`)에 대해:
 
    | `kind` | 결과 |
    |---|---|
@@ -83,12 +101,14 @@ impl DutProfile { pub fn limit(&self, role: &Name, kind: &Name) -> LimitLookup; 
    | 그 밖 | `Unbound` |
 
 - 한계 종류는 이름으로 정확히 견준다. 대소문자가 다르거나 비슷한 이름(`Voltage`, `voltage_max`)은 `Unbound`다. 기본값으로 채우지 않는다(ADR 0021).
+- 복호한 프로필에서는 한 종류를 두 곳(`limits`와 `feeds`)에서 묶는 역할이 없다(`limit-binding-conflict`). 그래서 2번이 3~5번보다 먼저인 차례는 복호한 프로필에서 두 후보 가운데 고르는 일이 되지 않는다. 손으로 만든 값에서는 2번의 답이다.
+- `origin`은 풀린 프로필의 TOML 경로다. 그 항목을 어느 조상이 적었는지는 `source_of("limit.<n>")`, `source_of("rail.<r>")`가 답한다(17절).
 - `nominal`은 어떤 한계도 아니다.
 - 가드와 계획기는 이 답을 그대로 쓴다. 바인딩이 없는 한계 종류는 계획에서 `limit-unbound`, 실행에서 `limit_unbound`다(계약 21, 43).
 
 ## 4. DUT 프로필의 복호 (`decode_dut_profile`)
 
-`decode_dut_profile(tree, units, expected_name)`은 `*.dut.toml`의 트리를 복호한다. 양은 `units`로 읽는다(`Quantity::parse`, `hbs_schema.md` 4.3절). 이 절과 5절의 "범위"는 트리의 범위(`hbs_schema.md` 10절)다: 키의 범위는 `key_range`, 값의 범위는 `TreeValue::range`, 표의 범위는 그 표의 `range`다.
+`decode_dut_profile(tree, units, expected_name)`은 `*.dut.toml`의 트리를 복호한다. 양은 `units`로 읽는다(`Quantity::parse`, `hbs_schema.md` 4.3절). 이 절은 1단계의 부분집합이고, 계약 23의 행에서도 이 함수는 이 절대로 답한다(계획 W-1: 1단계 시험이 고정한 `not-supported-yet`이 그대로다). 구현 꾸러미 S2-N7 뒤의 답은 16.7절이다. 그때 이 절의 표에서 `not-supported-yet`인 키는 16절의 규칙을 따르고, 내는 값에 계약 23의 멤버가 찬다. 1단계 표에 없던 계약 23의 키(`procedures`, `idle_limit`, 역할의 `limits`)는 그때까지 1단계 답 그대로 `key-unknown`이다. 이 절과 5절의 "범위"는 트리의 범위(`hbs_schema.md` 10절)다: 키의 범위는 `key_range`, 값의 범위는 `TreeValue::range`, 표의 범위는 그 표의 `range`다.
 
 **뿌리 표**
 
@@ -218,17 +238,20 @@ impl DutProfile { pub fn limit(&self, role: &Name, kind: &Name) -> LimitLookup; 
 - 한 파일의 지적은 모두 낸다. 첫 지적에서 멈추지 않는다.
 - `diagnostics`는 범위의 시작 순서다. 시작이 같은 지적끼리의 순서는 계약이 아니다.
 - `Decoded::value`는 심각도 `error`인 지적이 하나라도 있으면 `None`이다. 경고(`sim-model-missing`)만 있으면 `Some`이다.
-- `not-supported-yet`은 이 단계의 경계 표시다(계획 C-7). 부분집합을 넓히는 계약(23, 24)이 없앤다.
+- `not-supported-yet`은 이 단계의 경계 표시다(계획 C-7). 부분집합을 넓히는 계약(23, 24)의 구현 꾸러미(S2-N7, 모델은 계약 24)가 없앤다.
+- 계약 23이 더한 종류(`member-duplicate`부터 `not-in-this-stage`까지)의 심각도, 층, 범위는 25절이다. 원칙은 이 절과 같다.
 - 종류 이름 가운데 `unit-missing`, `unit-unknown`은 설계 6.9절의 철자다. 나머지는 이 계약이 정한다(OD-27). `key-unknown`, `key-missing`, `value-type`, `schema-unknown`, `name-invalid`, `unit-missing`, `unit-unknown`, `dimension-mismatch`, `condition-invalid`, `operand-not-allowed`는 계약 17의 타입 파일 복호기와 같은 철자이고 같은 뜻이다.
 
 ## 7. 보장
+
+이 절은 계약 16의 두 복호기의 보장이다. 계약 23의 복호기와 함수의 보장은 26.1절이고 이 절의 일곱을 포함한다.
 
 1. 복호기는 실패하지 않고 panic하지 않는다. 어떤 트리에도 `Decoded`를 돌려준다.
 2. 부분집합 밖의 키가 든 파일은 그 부분을 무시하고 복호되지 않는다: 그런 파일의 `value`는 `None`이다.
 3. 모든 지적에 그 파일의 키나 값의 범위가 있다. 없는 키의 지적은 그 키가 없는 표의 범위를 가진다.
 4. 값을 지어내지 않는다: 없는 선택 키는 `None`이거나 빈 목록이고, 0이나 기본 단위로 채우지 않는다. 양은 쓴 철자 그대로다(`12 V`는 mantissa 12, scale 0, `V`).
 5. 같은 트리와 같은 인자는 같은 결과를 준다.
-6. `limit`은 `feeds`와 레일에서만 답한다. 이름이 비슷한 한계 종류나 역할로 답하지 않는다.
+6. `limit`은 역할의 `limits`와 프로필의 한계, `feeds`와 레일에서만 답한다(3절). 이름이 비슷한 한계 종류나 역할로 답하지 않는다.
 
 ## 8. 호출자가 가정하면 안 되는 것
 
@@ -245,10 +268,14 @@ impl DutProfile { pub fn limit(&self, role: &Name, kind: &Name) -> LimitLookup; 
 
 | 없는 것 | 어디서 오나 |
 |---|---|
-| DUT 프로필의 나머지 키: `extends`, `features`, `safe_order`, `pause_limit`, `allow_unguarded`, `identify`, `image`, `var`, `[limit.*]`, 역할의 `switches`, `safe`, `flash_regions`, `target` | 계약 23 |
-| 벤치 파일, 배선, 정격의 교집합, 안전 지문, 매니페스트와 기술 파일의 모델 | 계약 23 이후 |
+| DUT 프로필의 나머지 키: `extends`, `features`, `safe_order`, `pause_limit`, `idle_limit`, `allow_unguarded`, `identify`, `image`, `var`, `[limit.*]`, `procedures`, 역할의 `switches`, `safe`, `flash_regions`, `limits`, `target` | 계약 23. 표면과 규칙은 15~18절, 본문은 S2-N7 |
+| 벤치 파일, 배선, 정격의 교집합, 안전 지문, 프로젝트 파일, 매니페스트의 모델 | 계약 23(19~24절). 본문은 S2-N7(`wires_for`, 버전 읽기는 이미 진짜 본문이다) |
+| 기술 파일의 모델과 그 템플릿 언어 | 계약 35(3단계). 계약 23은 매니페스트가 기술 파일을 가리키는 것만 복호한다 |
+| 주소의 전송별 꼴, 신원 상태, 장비를 열 때 `settings`의 검사 | 계약 32(3단계) |
+| 신뢰 기록과 허용 | 3단계(`hbs_machine_store`) |
+| 프로필의 AI 허용 목록 | 6단계 |
 | 시뮬레이션 모델의 `emit`과 콘솔·메모리 효과 | 계약 24 |
-| 폼 편집을 위한 범위 패치 | 계약 23(`hbs_files`) |
+| 폼 편집을 위한 범위 패치 | 계약 23(`hbs_files.md`) |
 
 ## 10. 다른 계약과의 경계
 
@@ -256,6 +283,7 @@ impl DutProfile { pub fn limit(&self, role: &Name, kind: &Name) -> LimitLookup; 
 - 조건 문법과 `parse_condition`은 계약 15(`hbs_script.md` 6절)다. 문맥이 받는 피연산자의 확인은 여기 5절이다.
 - 계획기(계약 43)는 `limit`의 답으로 정적 검사(`limit-exceeded`, `limit-unbound`, 하한 미만 주석)를 하고, 가드(계약 21)는 실행 때 같은 답으로 거부한다. 둘 다 `LimitBinding::origin`과 `min_origin`으로 한계를 부른다.
 - 쌍둥이 세계(계약 44)는 `SimModel`과 타입의 쌍둥이를 잇는다. 이름의 확인은 거기서 한다.
+- 계약 23: 프로필 사슬의 파일을 읽고(`read_profile_chain`), 팩을 찾고, 다이제스트를 계산하고, 이미지 구간을 읽는 것은 `hbs_files`(`hbs_files.md`)다. 역할의 타입, 그룹, 안전 낱말이 타입에 있는지, `safe_order`가 빠짐없는지, `$dut.<경로>`의 타입, 이미지 구간과 `flash_regions`의 견줌은 계획(계약 25)이다. 정격과 그룹으로 하는 실행 때의 거부는 엔진의 가드(계약 29d)다. 매니페스트를 레지스트리의 몫으로 옮기는 것은 `hbs_files::load_registry`(계약 26)다.
 
 ## 11. fixture
 
@@ -367,3 +395,485 @@ S1-6이 구현하며 이 표 밖에서 고른 읽기(S1-6 보고의 a~h)도 결�
 | f. `Operand`의 다른 갈래도 `operand-not-allowed`다 | 5절 `parse_condition`의 표 |
 | g. 1이 아닌 정수의 `schema`는 `schema-unknown`, 정수가 아니면 `value-type`이다 | 4절 뿌리 표, 5절 뿌리 표의 글머리 |
 | h. 부분집합 밖의 키를 머리 표로 써도 지적은 그 키에 하나다 | 4절 뿌리 표와 `[role.<이름>]` 표 |
+
+## 15. 계약 23: 넓힌 표면
+
+계약 23(꾸러미 S2-C 계획 4절, 부록 B D-2)이 더한 표면이다. 2절의 파생 규칙이 그대로다. `BoundSource`, `Version`, `VersionReq`는 `Copy`도 있다. `Version`은 `PartialOrd, Ord, Hash`도 있다.
+
+```rust
+// ---- DUT 프로필(2절의 DutProfile, Role에 더한 멤버의 타입) ----
+pub struct Limit { pub name: Name, pub min: Option<Quantity>, pub max: Quantity }              // [limit.<name>]
+pub struct RoleLimit { pub kind: Name, pub limit: Name }                                       // [role.<r>.limits]의 항목
+pub struct UnguardedRef { pub role: Name, pub vendor: Option<Name>, pub verb: Name }
+pub struct Image { pub name: Name, pub path: Spanned<String>, pub sha256: Option<Digest>, pub base: Option<u64> }
+pub struct Var { pub name: Name, pub value: VarValue }
+pub enum VarValue { Quantity(Quantity), Text(String), Int(i128), Bool(bool) }
+pub struct Inherited { pub path: String, pub from: Name }
+pub enum DutValue { Quantity(Quantity), Text(String), Int(i128), Bool(bool), Image(Name), Missing, NotAValue }
+impl DutProfile {
+    pub fn value_at(&self, path: &[&str]) -> DutValue;                    // 진짜. 18절
+    pub fn values(&self) -> Vec<(String, DutValue)>;                      // 진짜. 18절
+    pub fn source_of(&self, path: &str) -> Option<&Name>;                 // 진짜. 17절
+}
+pub struct DutLayer { /* 비공개 */ }
+impl DutLayer { pub fn name(&self) -> &Name; pub fn extends(&self) -> Option<&Spanned<Name>>; }
+pub fn decode_dut_layer(tree: &Tree, units: &UnitTable, expected_name: Option<&str>) -> Decoded<DutLayer>;   // S
+pub fn resolve_profile(leaf_first: &[DutLayer]) -> Decoded<DutProfile>;                                       // S
+
+// ---- 벤치 ----
+pub struct Bench { pub name: Name, pub devices: Vec<Device>, pub wiring: Vec<Wire>, pub dut_wiring: Vec<DutWiring> }
+pub struct Device { pub name: Name, pub driver: Spanned<TypeName>, pub address: Spanned<Address>, pub unit: Option<u32>,
+    pub expect: Vec<(Name, String)>, pub settings: Option<TreeTable> }
+pub struct Address { pub transport: Name, pub rest: String }
+pub struct Wire { pub role: Name, pub target: Spanned<WireTarget> }
+pub struct WireTarget { pub device: Name, pub rest: Vec<String> }
+pub struct DutWiring { pub dut: Name, pub wires: Vec<Wire> }
+pub fn decode_bench(tree: &Tree, expected_name: Option<&str>) -> Decoded<Bench>;                              // S
+pub fn wires_for(bench: &Bench, dut: &Name) -> Vec<Wire>;                                                     // 진짜. 20절
+
+// ---- 배선과 정격 ----
+pub struct EndpointDecl { pub id: Name, pub type_id: TypeId, pub groups: Vec<Name>, pub channels: Vec<String>, pub rating: Vec<Rating> }
+pub struct DeviceDecl { pub device: Name, pub endpoints: Vec<EndpointDecl> }
+pub struct RoleType { pub role: Name, pub type_id: TypeId }
+pub struct ResolvedRole { pub role: Name, pub device: Name, pub endpoint: Name, pub channel: Option<String>,
+    pub groups: Vec<Name>, pub rating: Vec<Rating> }
+#[non_exhaustive] pub enum WiringProblem { Unwired { role }, Duplicate { role, targets }, DeviceUnknown { role, target },
+    NotOpened { role, target }, TypeNotOffered { role, target }, Ambiguous { role, target }, ChannelMissing { role, target },
+    EndpointUnknown { role, target }, ChannelUnknown { role, target }, TypeMismatch { role, target, wanted, offered },
+    GroupMissing { role, target, group }, ChannelShared { role, target, with }, TargetInvalid { role, target, key },
+    NotInThisStage }
+pub struct Wiring { pub roles: Vec<ResolvedRole>, pub problems: Vec<WiringProblem> }
+pub fn resolve_wiring(bench: &Bench, profile: &DutProfile, types: &[RoleType], opened: &[DeviceDecl]) -> Wiring;   // S
+pub struct EffectiveLimit { pub kind: Name, pub min: Option<Quantity>, pub max: Quantity, pub max_from: BoundSource,
+    pub origin: String, pub min_origin: Option<String> }
+pub enum BoundSource { Limit, Rating }
+pub enum RatingCheck { Covered(EffectiveLimit), Short { nominal: Quantity, rating_max: Quantity } }
+pub enum IntersectError { KindMismatch { limit: Name, rating: Name }, Compare(QuantityError), NotInThisStage }
+pub fn intersect(binding: &LimitBinding, nominal: Option<&Quantity>, rating: &Rating) -> Result<RatingCheck, IntersectError>;   // S
+
+// ---- 안전 지문 ----
+pub struct IdentityNote { pub device: Name, pub state: String, pub reported: Option<String> }
+pub enum FingerprintError { ControlCharacter { item: String }, NotInThisStage }
+pub fn safety_fingerprint_text(profile: &DutProfile, wiring: &[ResolvedRole], identities: &[IdentityNote])
+    -> Result<String, FingerprintError>;                                                                      // S
+
+// ---- 프로젝트 파일과 버전 ----
+pub struct Version { pub major: u64, pub minor: u64, pub patch: u64 }
+pub enum VersionReq { Exact(Version), Caret { major: u64, minor: Option<u64>, patch: Option<u64> } }
+impl Version { pub fn parse(text: &str) -> Option<Version>; }                                                 // 진짜. 23절
+impl VersionReq { pub fn parse(text: &str) -> Option<VersionReq>; pub fn matches(&self, version: &Version) -> bool; }   // 진짜
+pub struct Project { pub packs: Vec<PackPin>, pub types: Vec<TypePin> }
+pub struct PackPin { pub id: TypeName, pub version: Spanned<VersionReq> }
+pub struct TypePin { pub name: TypeName, pub major: u32 }
+pub fn decode_project(tree: &Tree) -> Decoded<Project>;                                                       // S
+
+// ---- 팩 매니페스트 ----
+pub struct PackManifest { pub id: TypeName, pub version: Version, pub host_api: VersionReq, pub license: String,
+    pub files: Vec<Spanned<String>>, pub drivers: Vec<DriverDecl>, pub types: Vec<Spanned<String>>, pub commands: Vec<CommandEntry> }
+pub struct DriverDecl { pub id: TypeName, pub implements: Vec<TypeId>, pub groups: Vec<Name>, pub transports: Vec<Name>,
+    pub settings: Vec<ParamSchema>, pub target: Vec<ParamSchema>, pub open_effects: Vec<Name>, pub identify: Option<String>,
+    pub body: DriverBody }
+pub enum DriverBody { Descriptor(Spanned<String>), Run(RunSpec) }
+pub enum RunSpec { Program { program: String }, Interpreter { interpreter: Name, args: Vec<String> } }
+pub enum CommandEntry { Group { id: Spanned<String>, file: Spanned<String> }, Code(CodeCommandDecl) }
+pub struct CodeCommandDecl { pub id: Spanned<String>, pub run: RunSpec, pub params: Vec<ParamSchema>, pub outputs: Vec<OutputSchema>,
+    pub roles: Vec<(Name, TypeName)>, pub effects: Vec<EffectClass>, pub sim_host_only: bool }
+pub struct ParamSchema { pub name: Name, pub type_word: Spanned<String>, pub range: Option<Spanned<String>>, pub default: Option<Spanned<String>> }
+pub struct OutputSchema { pub name: Name, pub unit: Option<String>, pub origin: Origin, pub class: Spanned<String> }
+pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackManifest>;                     // S
+```
+
+### 15.1 골격 표
+
+`S`는 단계 골격이다(계획 C-1). 골격의 답은 아래와 같고, 그 밖의 모든 함수는 진짜 본문이며 시험이 있다(27.3절). `NotInThisStage`는 이 표의 자리에만 있다.
+
+| 함수 | 골격의 답 | 채우는 꾸러미 |
+|---|---|---|
+| `decode_dut_layer`, `decode_bench`, `decode_project`, `decode_manifest` | 값 `None`과 진단 하나: 종류 `not-in-this-stage`, 심각도 error, 층 structure, 범위는 뿌리 표(문서 전체) | S2-N7 |
+| `resolve_profile` | 값 `None`과 진단 하나 `not-in-this-stage`(범위 `0..0`). S2-N7 전에는 `DutLayer`를 만드는 길이 없으므로 이 답에 닿는 입력도 없다 | S2-N7 |
+| `resolve_wiring` | `Wiring { roles: [], problems: [WiringProblem::NotInThisStage] }` | S2-N7 |
+| `intersect` | `Err(IntersectError::NotInThisStage)` | S2-N7 |
+| `safety_fingerprint_text` | `Err(FingerprintError::NotInThisStage)` | S2-N7 |
+
+진짜 본문: `DutProfile::limit`(넓힘, 3절), `value_at`, `values`, `source_of`(17, 18절), `wires_for`(20절), `Version::parse`, `VersionReq::parse`, `VersionReq::matches`(23절), `BenchKind::as_str`(25절). `decode_dut_profile`과 `decode_sim_model`은 1단계의 본문 그대로다(4, 5절).
+
+### 15.2 넓힌 멤버와 그 불변식 (W-3의 모양 바뀜)
+
+계약 23은 병합된 크레이트가 읽는 두 구조체에 멤버를 더했다(계획 W-3, 이름으로 적는다). 1단계 복호기와 모든 1단계 fixture의 값에서 새 멤버는 "선언 없음"이다(`None`, 빈 목록). 빌더 `fixtures::dut_profile`, `fixtures::role`이 새 멤버를 "선언 없음"으로 채운다. `BenchKind`에 갈래 22개를 더했다(`#[non_exhaustive]`가 아니다: 이 크레이트 밖에서 빠짐없이 `match`하는 곳은 없다).
+
+| 멤버 | 뜻 | 불변식(복호한 값에서) |
+|---|---|---|
+| `DutProfile::extends` | 잎 파일에 쓴 `extends`와 그 값의 범위 | 이름이다 |
+| `procedures` | DUT 절차 파일의 경로, 쓴 글 그대로(OD-11 (a)) | 경로를 푸는 것은 호출자(`hbs_files::resolve_sibling`)다 |
+| `features` | 기능 표지, 파일 순서 | 겹치지 않는다 |
+| `safe_order` | 선언한 안전 순서. 없으면 `None` | `Some`이면 비어 있지 않고 겹치지 않으며 모두 프로필의 역할이다 |
+| `pause_limit`, `idle_limit` | 무장 중 쉼과 한가함의 한도. 프로필은 엔진의 한도를 줄이기만 한다(엔진이 견준다) | 시간의 양이고 0보다 크다 |
+| `allow_unguarded` | 허용한 `unguarded` 동작, 파일 순서. 와일드카드는 없다 | 역할은 프로필의 역할이다 |
+| `identify` | `[identify]`의 `check` 조건, 파일 순서. 비면 신원 확인을 선언하지 않은 것이다 | 조건의 범위는 그 조건 글 안의 위치다. 왼쪽은 `역할.읽기`(인자 포함)이고 그 역할은 프로필의 역할이다 |
+| `limits` | 이름 붙은 한계, 파일 순서 | `min`과 `max`의 차원이 같고 `min <= max`다 |
+| `images`, `vars` | `[image]`, `[var]`, 파일 순서 | 16절 |
+| `inherited` | 조상이 적은 최상위 항목, 17절의 순서 | `extends`가 없는 프로필에서는 비어 있다 |
+| `Role::switches` | 역할이 여닫는 레일. 한계를 묶지 않는다 | 프로필의 레일이다 |
+| `Role::limits` | 한계 종류를 이름 붙은 한계에 묶는다(OD-10 (a)) | 한계는 프로필의 한계다. `feeds`가 묶는 종류(`voltage`, `current`)와 겹치지 않는다 |
+| `Role::safe` | 역할의 안전 위치 낱말 | 이름이다. 타입에 있는지는 계획이 본다 |
+| `Role::flash_regions` | 디버거 역할이 쓸 수 있는 구간, 양 끝 포함, 파일 순서 | `first <= last`. 겹쳐도 합치지 않는다 |
+| `Role::target` | `[role.<r>.target]`의 범위 있는 표, 쓴 그대로 | 여기서 키를 보지 않는다 |
+
+## 16. DUT 프로필의 키 전체 (S2-N7 뒤의 `decode_dut_layer`)
+
+설계 14의 모든 키다. 4절의 1단계 규칙(필수 레일 키, `rail-order`, `rail-unknown`, 판이 붙은 `type`은 `name-invalid`, 값 읽기의 공통 규칙)은 그대로다. 표 안의 "결합"은 값을 그 값 밖의 표에 대는 확인이고, `extends`가 있으면 풀린 프로필에서 한다(17절). 범위의 규칙은 4절과 같다.
+
+### 16.1 뿌리
+
+| 키 | TOML 값 | 필수 | 모델 | 확인 |
+|---|---|---|---|---|
+| `schema`, `name`, `sim` | 4절 | 4절 | 4절 | 4절 |
+| `extends` | 글 | 아니오 | `extends` | 이름이 아니면 `name-invalid` |
+| `procedures` | 글 | 아니오 | `procedures` | 경로의 꼴은 여기서 보지 않는다 |
+| `features` | 글의 배열 | 아니오 | `features` | 원소가 이름이 아니면 `name-invalid`. 같은 이름이 또 나오면 뒤의 원소에 `member-duplicate` |
+| `safe_order` | 글의 배열 | 아니오 | `safe_order` | 빈 배열이면 그 값에 `safe-order-empty`. 원소는 이름(`name-invalid`), 겹침은 `member-duplicate`. 결합: 프로필의 역할이 아니면 `role-unknown` |
+| `pause_limit`, `idle_limit` | 양의 글 | 아니오 | 같은 이름의 멤버 | 차원은 시간(`dimension-mismatch`). 0 이하면 `value-out-of-range` |
+| `allow_unguarded` | 글의 배열 | 아니오 | `allow_unguarded` | 원소는 `<역할>.<동작>` 또는 `<역할>.<벤더>.<동작>`이고 조각마다 이름이다. 아니면 `name-invalid`. 결합: 역할이 프로필에 없으면 `role-unknown` |
+| `rail`, `role` | 표 | 아니오 | 4절과 16.2절 | |
+| `limit` | 표 | 아니오 | `limits`: 항목마다 한계 하나, 키 순서 | 16.3절 |
+| `identify` | 표 | 아니오 | `identify` | 16.4절 |
+| `image` | 표 | 아니오 | `images` | 16.5절 |
+| `var` | 표 | 아니오 | `vars` | 16.6절 |
+| 그 밖 | | | | `key-unknown` |
+
+### 16.2 `[role.<이름>]`
+
+4절의 `type`, `feeds`, `needs`에 더해:
+
+| 키 | TOML 값 | 모델 | 확인 |
+|---|---|---|---|
+| `switches` | 글 | `switches` | 이름이 아니면 `name-invalid`. 결합: 프로필의 레일이 아니면 `rail-unknown` |
+| `safe` | 글 | `safe`(값의 범위) | 이름이 아니면 `name-invalid`. 타입의 안전 위치인지는 계획이 본다(`safe-word-unknown`, 계약 25) |
+| `flash_regions` | 글의 배열 | `flash_regions` | 원소는 `0x<16진수> .. 0x<16진수>`(사이는 빈칸 하나, `..`, 빈칸 하나. 16진수는 대소문자 아무것이나, 1~16자리). 꼴이 아니면 `address-range-invalid`, 처음이 끝보다 크면 `address-range-order`. 겹친 구간은 받고 합치지 않는다 |
+| `limits` | 표 | `limits`: 항목마다 `RoleLimit`, 키 순서 | 키는 한계 종류(이름, `name-invalid`), 값은 한계 이름의 글(`value-type`, `name-invalid`). 결합: 프로필의 한계가 아니면 `limit-unknown`. 같은 역할에 `feeds`가 있고 키가 `voltage`나 `current`이면 그 항목의 값에 `limit-binding-conflict`(우선이 아니다, FB-8) |
+| `target` | 표 | `target`: 범위 있는 표 그대로 | 표가 아니면 `value-type`. 키는 여기서 보지 않는다. 역할이 배선된 드라이버의 `target` 스키마가 `resolve_wiring`에서 본다. 시뮬레이션 세션은 읽지 않는다 |
+
+### 16.3 `[limit.<이름>]`
+
+| 키 | TOML 값 | 필수 | 모델 | 확인 |
+|---|---|---|---|---|
+| `max` | 양의 글 | 예 | `max` | 한계의 차원은 `max`의 차원이다 |
+| `min` | 양의 글 | 아니오 | `min` | `max`와 차원이 다르면 `dimension-mismatch`(`min`의 값) |
+| 그 밖 | | | | `key-unknown` |
+
+- `<이름>`이 이름이 아니면 `name-invalid`(키의 범위). 항목이 표가 아니면 `value-type`.
+- 둘을 다 읽었고 `min > max`이면 그 한계의 표에 `limit-order`다. `Quantity::compare`가 `Err`이면 순서가 보이지 않으므로 `limit-order`다(4절의 레일과 같다).
+
+### 16.4 `[identify]`
+
+| 키 | TOML 값 | 필수 | 모델 | 확인 |
+|---|---|---|---|---|
+| `check` | 글의 배열 | 예 | `identify`: 원소마다 조건 하나 | 원소마다 `hbs_script::parse_condition`. `Err`이면 `condition-invalid`. 왼쪽이 `Operand::Reading`(인자 포함)이 아니면 `operand-not-allowed`. 결합: 그 역할이 프로필에 없으면 `role-unknown`. 범위는 그 원소의 값이다 |
+| 그 밖 | | | | `key-unknown` |
+
+- 빈 `check`는 받는다: 신원 확인을 선언하지 않은 것과 같다. 그래서 `destructive` 동사는 1단계처럼 거부된다(계약 29d). 선언과 없음이 같은 답을 주므로 따로 된 종류가 없다.
+
+### 16.5 `[image]` (OD-14)
+
+- 항목마다 `<이름> = "<경로>"` 또는 `<이름> = { path = "<경로>", sha256 = "<다이제스트>", base = <정수> }`. `<이름>`은 이름이다(`name-invalid`).
+- 표의 꼴: `path`는 필수(`key-missing`)이고 글이다. `sha256`은 다이제스트의 꼴(`sha256:`과 소문자 16진수 64자, `hbs_schema.md` 8.2절)이 아니면 `digest-invalid`. `base`는 정수이고 0 이상 `u64` 안이 아니면 `value-out-of-range`. 그 밖의 키는 `key-unknown`.
+- 글도 표도 아니면 `value-type`. 경로의 꼴과 파일이 있는지는 여기서 보지 않는다. 이미지의 구간은 `hbs_files::image_segments`가 읽는다.
+
+### 16.6 `[var]` (OD-68 (b))
+
+| TOML 값 | `VarValue` |
+|---|---|
+| 글 | `Text`. 글의 철자에서 양을 읽지 않는다(`"5 V"`도 글이다) |
+| 정수 | `Int` |
+| 참거짓 | `Bool` |
+| 표 `{ quantity = "<양>" }` | `Quantity`. `quantity`가 없으면 `key-missing`, 다른 키는 `key-unknown`, 양의 글은 4절 공통 규칙 |
+| 그 밖(부동소수, 날짜, 배열) | `value-type` |
+
+### 16.7 `decode_dut_profile`이 S2-N7 뒤에 하는 일
+
+`decode_dut_profile(tree, units, expected_name)`은 `extends`가 없는 파일 하나를 층 하나로 복호하고 그 층 하나로 푼 것과 같다(`resolve_profile(&[layer])`). 파일에 `extends`가 있으면 그 키에 `extends-needs-chain`이고 값을 내지 않는다: 사슬은 `hbs_files::read_profile_chain`으로 읽고 `decode_dut_layer`와 `resolve_profile`로 푼다. 계약 23의 행에서는 4절의 1단계 답 그대로다.
+
+## 17. `extends`와 사슬 풀기 (`resolve_profile`, OD-15 (a))
+
+`extends = "<프로필 이름>"`은 같은 폴더의 `<이름>.dut.toml`을 가리킨다(설계 14의 파일 이름 규칙). 사슬을 읽고, 길이를 제한하고, 순환과 없는 파일을 알리는 것은 `hbs_files::read_profile_chain`이다. `resolve_profile(leaf_first)`는 복호한 층들을 받는다. 잎(사용자가 준 파일)이 먼저이고, 그다음은 앞의 것이 물려받는 프로필이다.
+
+- 뿌리의 스칼라 키(`sim`, `procedures`, `pause_limit`, `idle_limit`)는 그 키를 쓴 가장 가까운 층의 값이다. 뿌리의 배열(`features`, `safe_order`, `allow_unguarded`)은 통째로 바뀌고 이어 붙이지 않는다.
+- `rail`, `limit`, `role`에서 바꾸는 단위는 이름 붙은 항목이다. `[rail.vbat]`를 쓴 층은 물려받은 레일 `vbat` 전체를 바꾸고(네 키가 다시 필수다) 다른 레일은 물려받는다. `[role.<r>]`를 쓴 층은 그 역할을 `limits`, `target`과 함께 바꾼다.
+- `image`, `var`, `identify`는 쓰면 통째로 바뀐다("적은 표는 통째로 바뀐다(합치지 않는다)", 설계 14).
+- `name`과 `extends`는 잎의 것이다.
+- `inherited`: 잎이 쓰지 않아 조상에서 온 뿌리 키(`features`, `sim`, `procedures`, `safe_order`, `pause_limit`, `idle_limit`, `allow_unguarded`, `identify`, `image`, `var`)와 이름 붙은 항목(`rail.<r>`, `limit.<n>`, `role.<r>`)마다 하나, 그것을 쓴 조상의 이름과 함께다. 차례는 가까운 조상부터, 한 조상 안에서는 그 파일에 쓴 차례다. 빈 배열을 쓴 키(`allow_unguarded = []`)도 쓴 것이다.
+- 풀린 프로필의 값의 범위는 그 값을 쓴 층의 파일 안이다. `inherited`가 그 항목의 조상을 말한다. `source_of(path)`는 `inherited`에서 그 경로의 조상을 답하고, 잎이 쓴 항목과 없는 항목에는 `None`이다(진짜 본문).
+- 결합 확인(`rail-unknown`, `role-unknown`, `limit-unknown`, `limit-binding-conflict`, 레일과 한계의 순서)은 풀린 프로필에서 한다. 키가 잎에 있는 지적은 그 키나 값의 범위다. 조상의 키만으로 생기는 지적은 잎의 `extends` 값의 범위에 종류 `extends-invalid`다. 조상은 그것을 잎으로 복호할 때 자기 지적을 보인다.
+- 층의 지적(층 하나만 보고 아는 것)은 `decode_dut_layer`가 그 층의 파일에서 낸다. `resolve_profile`의 진단은 모두 잎의 파일 범위다.
+- 빈 사슬(`&[]`)은 값도 진단도 없다: 지적을 둘 파일이 없다. 호출자는 언제나 `read_profile_chain`이 준 사슬(비지 않는다)을 넘긴다.
+- 예: `ecu_b`는 `[rail.vbat]`, `[image]`, `[var]`를 쓰고 나머지를 `ecu_a`에서 물려받는다(`dut_ecu_b()`, 27절).
+
+## 18. `$dut` 값 (`value_at`, `values`)
+
+`value_at(path)`는 테스트가 `$dut.<경로>`(설계 6.3)로 읽는 값이다. 경로는 점으로 나눈 조각이다. 진짜 본문이다.
+
+| 경로 | 답 |
+|---|---|
+| `rail.<r>.nominal`, `.min`, `.max`, `.max_current` | 그 레일의 양. 레일이 없으면 `Missing` |
+| `limit.<n>.min`, `limit.<n>.max` | 그 한계의 양. 한계가 없거나 `min`이 없으면 `Missing` |
+| `var.<v>` | 그 변수의 값(`VarValue`의 갈래가 같은 이름의 `DutValue`가 된다). 없으면 `Missing` |
+| `image.<i>` | `Image(<i>)`. 없으면 `Missing`. 파일을 읽을 수 있는지는 말하지 않는다 |
+| 그 밖 | `NotAValue`. 위 꼴의 앞부분만이거나 더 긴 경로, 다른 필드 이름, 대소문자가 다른 첫 조각 모두다. 역할의 타입이나 배선은 `$dut`로 읽지 않는다 |
+
+`values()`는 `value_at`이 값으로 답하는 모든 경로와 그 값이다(완성용): 레일마다 네 필드, 한계마다 `min`(있을 때)과 `max`, 변수마다, 이미지마다, 이 차례이고 각각 프로필의 차례다. `Missing`과 `NotAValue`는 들지 않는다.
+
+## 19. 벤치 파일 (S2-N7 뒤의 `decode_bench`)
+
+| 키 | TOML 값 | 필수 | 모델 | 확인 |
+|---|---|---|---|---|
+| `schema` | 정수 | 예 | 남지 않는다 | 4절과 같다 |
+| `name` | 글 | 예 | `name` | 이름이 아니면 `name-invalid`. `expected_name`(파일 이름에서 `.bench.toml`을 뺀 것)과 다르면 `name-mismatch` |
+| `device` | 표 | 아니오 | `devices`: 항목마다 장비 하나, 키 순서 | 아래 |
+| `wiring` | 표 | 아니오 | `wiring`: 항목마다 배선 하나, 키 순서 | 아래 |
+| `dut` | 표 | 아니오 | `dut_wiring`: 항목마다 프로필 하나, 키 순서 | `[dut.<프로필>]`은 `wiring` 표 하나만 받는다(그 밖은 `key-unknown`). `<프로필>`은 이름이다 |
+| 그 밖 | | | | `key-unknown` |
+
+`[device.<이름>]`:
+
+| 키 | TOML 값 | 필수 | 모델 | 확인 |
+|---|---|---|---|---|
+| `driver` | 글 | 예 | `driver`(값의 범위) | 점으로 한정한 이름이 아니면 `name-invalid`. 레지스트리에 있는지는 보지 않는다 |
+| `address` | 글 | 예 | `address`(값의 범위) | `<전송>:<나머지>`. 첫 `:` 앞이 전송이고 이름이어야 하며 나머지는 비지 않는다. 아니면 `address-invalid`. 나머지의 꼴은 읽지 않는다(계약 32) |
+| `unit` | 정수 | 아니오 | `unit` | 0 이상 `u32` 안이 아니면 `value-out-of-range` |
+| `expect` | 글의 표 | 아니오 | `expect`: 키 순서 | 키는 이름, 값은 글(`value-type`) |
+| `settings` | 표 | 아니오 | `settings`: 범위 있는 표 그대로 | 키는 여기서 보지 않는다. 장비를 열 때 드라이버의 `settings` 스키마로 본다(계약 32) |
+| 그 밖 | | | | `key-unknown` |
+
+배선 `<역할> = "<대상>"`(`[wiring]`, `[dut.<p>.wiring]`): `<역할>`은 이름이고, `<대상>`은 `<장비>` 뒤에 점으로 나눈 조각이 0~2개다. 조각은 비지 않고 쓴 그대로다(`ch1`, `2`). 장비는 이름이다. 꼴이 아니면 `wire-invalid`. 장비가 벤치에 있는지, 같은 역할이 두 번 배선되었는지는 `resolve_wiring`이 문제로 알린다(복호기는 보지 않는다).
+
+## 20. 배선 (`wires_for`, `resolve_wiring`, OD-16)
+
+`wires_for(bench, dut)`는 `[wiring]`의 배선, 그다음 `[dut.<dut>.wiring]`의 배선이고 각각 파일 순서다. 같은 프로필의 표가 둘이면(손으로 만든 값) 둘 다 차례대로 든다. 무엇도 덮어쓰지 않고 버리지 않는다: 두 곳에 쓴 역할은 목록에 두 번 든다. 진짜 본문이다.
+
+`resolve_wiring(bench, profile, types, opened)`는 프로필의 모든 역할마다 풀린 역할 하나나 문제를 답한다. 고르지 않는다. `roles`는 프로필의 역할 차례다. `types`는 호출자가 레지스트리로 푼 역할의 타입 id다.
+
+| 경우 | 답 |
+|---|---|
+| 역할에 배선이 없다 | `Unwired`(O5: 벤치 실행은 모든 역할이 배선되었거나 시작하지 않는다) |
+| 역할이 `[wiring]`과 `[dut.<p>.wiring]`에, 또는 한 표에 두 번 배선되었다 | `Duplicate`(덮어쓰기가 없다) |
+| 장비가 벤치에 없다 / `opened`에 없다 | `DeviceUnknown` / `NotOpened` |
+| 조각이 없다 | 역할의 타입 id인 끝점이 하나면 그것. 없으면 `TypeNotOffered`, 여럿이면 `Ambiguous`. 그 끝점에 채널이 있으면 `ChannelMissing`("첫 채널"은 없다, 설계 1 원칙 2) |
+| 조각이 하나다 | 장비의 끝점 id이거나, 역할의 타입인 끝점 하나의 채널이다. 둘 다 되면 `Ambiguous`(FB-8). 둘 다 아니면 `EndpointUnknown` |
+| 조각이 둘이다 | 끝점, 그다음 채널. `EndpointUnknown`, `ChannelUnknown` |
+| 끝점의 타입 id가 역할의 것과 다르다 | `TypeMismatch`(이름이나 major) |
+| 역할의 `needs`의 그룹이 끝점의 그룹에 없다 | 그룹마다 `GroupMissing`(설계 3: 줄인 실행이 없다) |
+| 두 역할이 같은 장비, 끝점, 채널로 풀린다 | 뒤의 역할에 `ChannelShared` |
+| 역할에 `target`이 있고 드라이버의 `target` 스키마가 거부한다 | `TargetInvalid { key }`. 스키마는 3단계에 `DeviceDecl`과 함께 온다. 2단계의 표 시험에는 손으로 만든 경우만 있다 |
+
+문제의 `target`은 대상의 글(`psu1.ch1`)이다. `Duplicate`의 `targets`는 두 대상의 글을 `wires_for`의 차례로 든다.
+
+## 21. 정격의 교집합 (`intersect`, OD-16, 부록 B OD-D-10 (a))
+
+정격은 연 끝점이 한계 종류 하나에 대해 알리는 값이다(`hbs_schema::Rating`, 끝점마다 종류마다 하나). `intersect(binding, nominal, rating)`:
+
+- `binding.kind`와 `rating.kind`가 다르면 `Err(KindMismatch)`.
+- 실제 최대는 `binding.max`와 `rating.max` 가운데 작은 것이고 `max_from`이 어느 쪽인지 말한다. 같으면 `Limit`다. 실제 최소는 둘 다 있을 때 큰 것이다. 하나만 있으면 그것이다. `origin`과 `min_origin`은 묶음의 것이다(최소를 정격이 정해도 `min_origin`은 묶음의 것이다).
+- `nominal`(레일의 `nominal`, `feeds`가 있는 역할의 `voltage`)이 주어지고 `rating.max`가 그보다 작으면 `Short`다: "레일의 정격 값에 닿지 못하는 장비는 사전 점검 오류다"(설계 3). `nominal`이 없으면 닿는지 보지 않는다.
+- 비교 오류(`Quantity::compare`의 `Err`)는 `Err(Compare)`로 돌려준다. 삼키지 않는다.
+- 가드는 인자를 실제 한계와 견준다(엔진의 몫, 계약 29d). 정격 때문의 거부는 경계의 출처로 `rating`을 든다.
+
+## 22. 안전 지문 (`safety_fingerprint_text`, OD-16, 부록 B OD-D-11 (a))
+
+무장한 세션이 묶이는 글이다(설계 7 "무장"). 그 글의 `hbs_files::digest`가 지문이다(RS-8: 순수 크레이트는 다이제스트를 계산하지 않는다).
+
+- 첫 줄은 `hbs-safety 1`이다. 그다음 항목마다 한 줄이고 줄마다 LF로 끝난다. 항목 줄은 바이트 순서로 정렬한다.
+- 낱말 사이는 빈칸 하나다. 양은 수와 기호를 붙여 쓴다(`16V`, `250mA`. 수는 쓴 철자의 `Decimal`). 목록은 `,`로 잇고 비면 `-`다. 없는 값은 `-`다. 주소는 `0x`와 대문자 16진수 16자리다.
+- 지문에 드는 항목(설계 7):
+
+  | 줄 | 언제 |
+  |---|---|
+  | `rail <r> nominal=<양> min=<양> max=<양> max_current=<양>` | 역할이 `feeds`나 `switches`로 쓰는 레일마다 |
+  | `limit <n> min=<양 또는 -> max=<양>` | 역할이 `limits`로 묶는 한계마다 |
+  | `role <r> type=<타입> needs=<목록> feeds=<레일> switches=<레일> safe=<낱말> limits=<종류:한계 목록> flash_regions=<처음..끝 목록>` | 역할마다 |
+  | `safe_order <목록>` | 한 줄. 선언하지 않았으면 `safe_order -` |
+  | `allow_unguarded <목록>` | 한 줄. 원소는 `<역할>.<동작>` 또는 `<역할>.<벤더>.<동작>` |
+  | `pause_limit <양>`, `idle_limit <양>` | 한 줄씩 |
+  | `wire <역할> <장비> <끝점> <채널 또는 ->` | 풀린 역할마다 |
+  | `identity <장비> state="<상태>" reported="<보고>"` | 신원 메모마다. 보고가 없으면 `reported=-`. 글은 큰따옴표 안에 쓰고 `"`와 `\`는 앞에 `\`를 붙인다. 제어 문자가 있으면 `Err(ControlCharacter { item: <장비 이름> })` |
+- 지문에 들지 않는 것: `var`, `image`, `features`, `sim`, `procedures`, `identify`, 역할의 `target`, 장비의 `settings`, 프로필의 `name`과 `extends`. 그래서 변수를 바꾸면 글이 그대로이고, 위 표의 항목 하나를 바꾸면 글이 바뀐다(S2-N7의 표 시험).
+- 같은 입력은 같은 글이다. 줄의 순서는 정렬이 정하므로 입력의 차례에 기대지 않는다. 목록 안의 차례는 쓴 차례이고 글에 든다(`safe_order`의 차례는 안전과 상관있다).
+
+## 23. 프로젝트 파일과 버전 (OD-12 (a), OD-13 (a))
+
+`hbstudio.toml`(S2-N7 뒤의 `decode_project`):
+
+| 키 | TOML 값 | 필수 | 모델 | 확인 |
+|---|---|---|---|---|
+| `schema` | 정수 | 예 | 남지 않는다 | 4절과 같다 |
+| `pack` | 표 | 아니오 | `packs`: 키 순서 | `<팩 id> = "<버전 범위>"`. 키가 점으로 한정한 이름이 아니면 `name-invalid`(점이 든 키는 따옴표로 쓴다: `"acme.relay8"`). 값이 글이 아니면 `value-type`, 범위로 읽히지 않으면 `version-invalid` |
+| `type` | 표 | 아니오 | `types`: 키 순서 | `<타입 이름> = <major>`. 키는 점으로 한정한 이름. 값이 정수가 아니면 `value-type`, 0 이상 `u32` 안이 아니면 `value-out-of-range` |
+| 그 밖 | | | | `key-unknown` |
+
+이 파일은 고정만 하고 무엇도 허용하지 않는다. 같은 이름이 두 번 나올 수 없다(TOML이 거부한다).
+
+버전 읽기(진짜 본문):
+
+- `Version::parse`: `x.y.z`. 세 수는 부호와 앞의 0이 없는 십진수(0 자체는 수다)이고 `u64` 안이며 점 하나로 잇는다. 앞뒤에 아무것도 없다. 사전 배포와 빌드 꼬리표(`-alpha`, `+build`), `v`, 빈칸, 부분이 더 적거나 많은 것은 `None`이다. 차례는 세 수의 차례다.
+- `VersionReq::parse`: `=x.y.z`(`Exact`)와 `^x`, `^x.y`, `^x.y.z`(`Caret`, 수는 위와 같다). 맨 버전(`1.2.3`)은 `None`이다: "정확히"와 "호환"의 뜻 가운데 하나를 고르는 일이기 때문이다(설계 1 원칙 7). `~`, `*`, `>=`, 빈칸, 범위 둘도 `None`이다.
+- `VersionReq::matches`: `Exact`는 같음이다. `Caret`는 `major.minor.patch`(쓰지 않은 부분은 0) 이상이고, 쓴 부분 가운데 0이 아닌 가장 왼쪽 부분까지 같은 것이다. `^1.2`는 `1.2.0` 이상 `2.0.0` 미만, `^0.2`는 `0.2.x`, `^0.0.3`은 `0.0.3`만, `^0.0`은 `0.0.x`, `^0`은 `0.x.y`다. 다음 major가 없는 `^<u64 최대>`는 그 major의 모든 버전(하한 이상)이다.
+
+## 24. 팩 매니페스트 (S2-N7 뒤의 `decode_manifest`, OD-17)
+
+뿌리: `id`, `version`, `host_api`, `license`, `files`는 필수다(설계 4). 표 배열 `driver`, `type`, `command`. 매니페스트에는 `schema`가 없다(설계 14). 형식의 판은 `host_api` 범위다.
+
+| 키 | 확인 |
+|---|---|
+| `id` | 점으로 한정한 이름(`name-invalid`). `expected_id`(팩 폴더의 이름)와 다르면 `name-mismatch` |
+| `version` | `Version::parse`로 읽히지 않으면 원문과 함께 `version-invalid`(FB-2) |
+| `host_api` | `VersionReq::parse`로 읽히지 않으면 `version-invalid` |
+| `license` | 글. SPDX의 꼴은 보지 않는다 |
+| `files` | 경로 글의 배열. 원소마다 경로 규칙(아래). `pack.toml` 자신이 없으면 `files`의 값에 `file-not-listed` |
+| `[[driver]]` | `id`(한정한 이름, id 규칙), `implements`(타입 id 글의 배열 `relay@1`, 아니면 `name-invalid`), `groups`, `transports`, `open_effects`(이름의 배열), `identify`(글), `settings`, `target`(`<이름> = { type = "<타입 낱말>", range = "<범위>", default = "<값>" }`의 표: `ParamSchema`, `type`은 필수), 그리고 `descriptor`(경로)나 `run`(아래) 가운데 정확히 하나: 둘 다 없으면 `key-missing`, 둘 다 있으면 뒤의 키에 `key-conflict` |
+| `[[type]]` | `file`(경로, 필수) |
+| `[[command]]` | 그룹 꼴: `id`(`<팩>.<그룹>@<major>`)와 `file`(경로). 코드 꼴: `id`, `run`, `params`(`ParamSchema`의 표), `outputs`(`<이름> = { unit, origin, class }`: `origin`은 `hbs_schema::Origin`의 철자, 아니면 `word-unknown`), `roles`(`<역할> = "<타입 이름>"`), `effects`(`EffectClass`의 철자의 배열, 아니면 `word-unknown`), `sim`(`"host_only"`만, 아니면 `word-unknown`). `file`과 `run`이 함께 있으면 `key-conflict` |
+| `[[unit]]` | 키에 `unit-in-manifest`. 2단계에는 팩 단위를 그 단위를 쓰는 타입 파일에 선언한다(계획 2절의 22, OD-41 (a)). 매니페스트의 단위는 아직 열린 결정이다 |
+| 그 밖 | `key-unknown` |
+
+- `run`: `{ program = "<경로>" }` 또는 `{ interpreter = "<이름>", args = ["..", ..] }`. 다른 꼴은 `value-type`이나 `key-unknown`. 설계 4의 `bin\\adapter.exe`처럼 `\`가 든 경로는 `path-form`이다(구분자는 `/`, OD-17).
+- 경로 규칙: 매니페스트의 모든 경로는 팩 폴더에서의 상대 경로이고 `/`로 나눈다. `..` 조각, 드라이브, `:`, 앞의 `/`, `\`, 빈 조각이 있으면 `path-form`이다. 그리고 `files`에 나열되어야 한다(`file-not-listed`, 설계 4: "나열되지 않은 파일은 호스트가 읽지 않는다").
+- id 규칙(OD-17, 부록 B OD-D-13 (a)): 팩이 선언하는 모든 id(드라이버, 명령, 그룹 명령)는 팩 id의 첫 점 조각으로 시작한다. 아니면 `id-namespace`. 팩 `std`만 예외이고 맨 이름을 선언한다.
+- 코드 명령은 복호하고 나열한다. 계약 39 전에는 아무것도 그것을 돌리지 않는다.
+- 이 크레이트는 매니페스트가 가리키는 파일을 읽지 않는다. 타입 파일을 복호하는 것은 `Registry::build`(계약 26), 팩 다이제스트는 `hbs_files::pack_digest`다.
+
+## 25. 진단 (계약 23의 종류)
+
+6절의 원칙(층의 구분, 값 하나에 지적 하나, 지적을 받은 값에 기대는 확인은 하지 않음, 범위의 시작 순서, 오류가 하나라도 있으면 값이 없음)이 그대로다. 6절의 종류는 계약 23의 복호기에서도 같은 뜻이다.
+
+| 종류 | 심각도 | 층 | 범위 | 내는 곳 |
+|---|---|---|---|---|
+| `member-duplicate` | error | structure | 겹친 원소 | 16.1절 |
+| `role-unknown` | error | binding | 역할 이름을 쓴 값 | 16.1절, 16.4절 |
+| `safe-order-empty` | error | structure | `safe_order`의 값 | 16.1절 |
+| `limit-unknown` | error | binding | `limits` 항목의 값 | 16.2절 |
+| `limit-binding-conflict` | error | binding | `limits` 항목의 값 | 16.2절 |
+| `limit-order` | error | structure | 그 한계의 표 | 16.3절 |
+| `extends-invalid` | error | binding | 잎의 `extends` 값 | 17절 |
+| `extends-needs-chain` | error | binding | `extends` 키 | 16.7절 |
+| `value-out-of-range` | error | structure | 그 값 | 16.1, 16.5, 19, 23절 |
+| `digest-invalid` | error | syntax | 그 값 | 16.5절 |
+| `address-range-invalid` | error | syntax | 그 원소 | 16.2절 |
+| `address-range-order` | error | structure | 그 원소 | 16.2절 |
+| `address-invalid` | error | syntax | `address`의 값 | 19절 |
+| `wire-invalid` | error | syntax | 배선의 값 | 19절 |
+| `path-form` | error | syntax | 그 경로의 값 | 24절 |
+| `file-not-listed` | error | binding | 그 경로의 값, 또는 `files`의 값(`pack.toml`이 없을 때) | 24절 |
+| `id-namespace` | error | binding | 그 id의 값 | 24절 |
+| `version-invalid` | error | syntax | 그 값 | 23, 24절 |
+| `key-conflict` | error | structure | 뒤에 쓴 키 | 24절 |
+| `unit-in-manifest` | error | structure | `unit` 키 | 24절 |
+| `word-unknown` | error | structure | 그 값(배열이면 그 원소) | 24절 |
+| `not-in-this-stage` | error | structure | 뿌리 표 | 15.1절의 골격. S2-N7이 없앤다 |
+
+- 종류 이름은 이 계약이 정한다(OD-27의 규칙). 계약 22의 오류 말뭉치에 이 이름들을 넘긴다(부록 B F-1).
+- 배선의 문제는 진단이 아니라 `WiringProblem`의 값이다(20절). 문서의 범위가 아니라 대상의 글을 가진다.
+
+## 26. 보장과 가정하면 안 되는 것 (계약 23)
+
+### 26.1 보장
+
+1. 7절의 보장이 모든 복호기에 그대로다: panic이 없고, 오류 지적이 있는 파일은 값이 없고, 모든 지적에 그 파일의 범위가 있고, 값을 지어내지 않고, 같은 입력은 같은 결과다.
+2. `resolve_profile`은 쓴 표를 물려받은 표와 합치지 않는다. `resolve_wiring`과 `limit`은 두 후보 가운데 고르지 않는다(복호한 값에서).
+3. `value_at`은 18절의 표 밖의 경로에 값을 주지 않는다. `values`는 `value_at`과 어긋나지 않는다.
+4. `wires_for`는 덮어쓰지 않고 버리지 않는다.
+5. 버전 읽기는 표에 없는 꼴을 받지 않는다. 맨 버전을 범위로 읽지 않는다.
+6. 빠진 선택 키는 "선언 없음"(`None`, 빈 목록)이고 0, 빈 글, 기본 단위로 채우지 않는다. `safe_order`의 선언과 없음은 서로 다른 값이다.
+7. 이 크레이트는 파일을 읽지 않고, 환경 변수나 설정을 읽지 않고, 다이제스트를 계산하지 않는다.
+
+### 26.2 호출자가 가정하면 안 되는 것
+
+- 역할의 타입, 그룹, 안전 낱말이 레지스트리에 있다(계획이 본다). 배선이 장비를 열기 전에 풀린다: 끝점, 채널, 정격은 `DeviceDecl`로만 안다.
+- `Address::rest`가 꼴을 검사받았다. `target`과 `settings`가 복호기에서 검사받았다.
+- 복호한 매니페스트가 그 팩이 허용되었거나 그 파일이 있다는 뜻이다. `Project`의 고정이 설치된 것으로 채워진다.
+- 지문이 22절의 목록 밖의 것을 덮는다.
+- `DutValue::Image`가 읽을 수 있는 파일을 준다. `identify`가 비지 않았다.
+- 풀린 프로필의 모든 범위가 잎의 파일 안이다(17절: 그 값을 쓴 층의 파일이다).
+- 손으로 만든 값이 15.2절의 불변식을 지킨다.
+
+## 27. fixture와 시험 (계약 23)
+
+### 27.1 데이터 (주인: 계약 23)
+
+`fixtures/s2/example/`의 파일 여덟. TOML 파일은 LF, BOM 없음, 끝 줄바꿈 하나이고, 설계 14의 코드 블록을 바이트로 옮긴 뒤 아래 줄만 더했다. 주석과 맞춘 빈칸은 설계의 글 그대로다. 주소와 식별자는 `192.0.2.x`, `localhost`, `EXAMPLE000n`, `FFFF:000n`뿐이다.
+
+| 파일 | 바이트 | 줄 | 설계 14와 다른 곳 |
+|---|---|---|---|
+| `hbstudio.toml` | 106 | 11 | 설계에 없다. `schema = 1`, `[pack]`의 `"acme.relay8" = "=0.1.0"`, `[type]`의 `supply`, `relay`, `debugger`, `console`, `can` = 1 |
+| `duts/ecu_a.dut.toml` | 1205 | 51 | `[var]` 끝에 `alive_id = 0x123`(정수). `fixtures/s2/errors/cycle.hbt`의 `dut-value-missing`의 전제다(`hbs_script.md` 27.4, S2-C 결정 9절 행 b의 5) |
+| `duts/ecu_b.dut.toml` | 190 | 15 | 끝에 빈 줄과 `[var]`, `boot_banner = "BOOT OK"`. `ecu_b`는 `alive_id` 없는 자기 `[var]`를 쓴다 |
+| `benches/desk3.bench.toml` | 924 | 38 | `[device.con1]` 뒤에 빈 줄과 `[device.can1]`(`driver  = "std.can"`, `address = "serial:usb=FFFF:0003:EXAMPLE0003"`), `[wiring]`에 `bus = "can1"`. 이유는 29절의 10 |
+| `.hbstudio/packs/acme.relay8/pack.toml` | 261 | 13 | 없다(첫 줄 `# pack.toml`까지 설계의 블록 그대로) |
+| `.hbstudio/packs/acme.relay8/relay8.driver.toml` | 958 | 23 | 없다. 내용은 계약 35의 것이고 여기서는 다이제스트가 있는 바이트다 |
+| `build/ecu_a/app.elf`, `build/ecu_b/app.elf` | 100씩 | | 설계에 없다. 바이트는 `hbs_files.md` 15절 |
+
+다이제스트 `fixtures/s2/digests/example.txt`: 첫 줄 `hbs-digests 1`, 그다음 위 표의 차례로 여덟 줄 `sha256:<16진수>  <저장소에서의 경로>`. 값은 Git Bash의 `sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 계산했고 같았다.
+
+| 파일 | sha256 |
+|---|---|
+| `hbstudio.toml` | `33eccb56c19b8b38153cf42530e8498a3d77efcdb553466466643882f1c1c00e` |
+| `ecu_a.dut.toml` | `6d71555454721557bcd40601b4adf44b82ef7bed63d492089eee3d6458e028e7` |
+| `ecu_b.dut.toml` | `7ad8d7de75131bb8d98bf8399f973b12750dda93dfacb159f064e861e6550c9c` |
+| `desk3.bench.toml` | `a8caccd68a71bf4be8bda9850fef952c410f176f138ae234163607452b792ab6` |
+| `pack.toml` | `e851b10fd881c0a3edde23ef993e36b16077de1cf6f2fd350dd2172d036ee31d` |
+| `relay8.driver.toml` | `80751903da63037dcf71674330f16525619341103d269bd51a7938f81d6ff09f` |
+| `ecu_a/app.elf` | `aa3fc0bce1e1f8411e9e9a187f179e272e38b49d417eef0f13d48bb9c7ea180f` |
+| `ecu_b/app.elf` | `0fd0869db1f75d4ca9835c11e71f209bd20a1c59b7400abb9722d2fd672abc43` |
+
+### 27.2 코드 (`hbs_bench::fixtures`, 계약 23)
+
+손으로 만든 값이다. 복호기와 해석기를 부르지 않는다. 범위는 박아 넣은 글에서 손으로 셌고 시험이 글과 견준다. 2단계 파일의 트리 fixture는 쓰지 않는다(부록 B OD-D-16 (a)): S2-N7이 시험에 필요한 트리를 `TreeBuilder`로 선언하고, S2-N8이 `decode(parse_toml(바이트)) == fixture`를 본다.
+
+| 이름 | 돌려주는 것 |
+|---|---|
+| `TEXT_PROJECT_EXAMPLE`, `TEXT_DUT_ECU_A`, `TEXT_DUT_ECU_B`, `TEXT_BENCH_DESK3`, `TEXT_MANIFEST_RELAY8`, `TEXT_DESCRIPTOR_RELAY8`, `TEXT_DIGESTS_EXAMPLE` | 파일의 글(`include_str!`) |
+| `digest_project_example()`, `digest_dut_ecu_a()`, `digest_dut_ecu_b()`, `digest_bench_desk3()`, `digest_manifest_relay8()`, `digest_descriptor_relay8()` | 그 파일의 `Digest`. `example.txt`의 값이다. 두 이미지의 다이제스트는 `hbs_files::fixtures`에 있다 |
+| `project_example()` | `hbstudio.toml`의 `Project` |
+| `dut_ecu_a()` | `ecu_a.dut.toml`의 프로필: 역할 다섯(`main` feeds `vbat`, `ign` switches `vbat`과 `safe = open`, `probe`의 `safe = leave`와 `flash_regions` `0x08000000 ..= 0x080FFFFF`와 `target` 표, `uart`의 `target` 표, `bus`), `features = [sleep_mode]`, `safe_order = [ign, main]`, `pause_limit` 10 `min`, 빈 `allow_unguarded`, `identify` 조건 하나(`probe.read32 addr=0x1FFF0000 == 0xEC0A0001`), 이미지 `app`, 변수 `boot_banner`(글)와 `alive_id`(정수 `0x123`) |
+| `dut_ecu_b()` | `ecu_b.dut.toml`을 `ecu_a.dut.toml`과 푼 프로필: 잎의 `extends`, 레일 `vbat`(24 V, 9~32 V, 2 A), 이미지, 변수 `boot_banner`. 나머지는 `ecu_a`의 값이고 범위도 `ecu_a.dut.toml`의 것이다. `inherited`는 `features`, `sim`, `safe_order`, `pause_limit`, `allow_unguarded`, `role.main`, `role.ign`, `role.probe`, `role.uart`, `role.bus`, `identify`, 모두 `ecu_a`에서 |
+| `bench_desk3()` | `desk3.bench.toml`의 벤치: 장비 다섯, 공통 배선 셋(`probe`, `uart`, `bus`), 프로필마다 둘 |
+| `manifest_relay8()` | `acme.relay8`의 매니페스트: 기술 파일 드라이버 하나(`relay@1`, 그룹 `readback`, 전송 `serial`), 타입과 명령 없음 |
+| `opened_desk3()` | 배선 표의 시험을 위해 손으로 만든 연 장비 다섯: 채널 둘(`ch1`, `ch2`)과 그룹 `protection`, 정격 30 V와 3 A의 `supply@1` 끝점 `out`, 채널 여덟(`1`~`8`)과 `readback`의 `relay@1` 끝점 `relays`, `flash`와 `symbols`의 `debugger@1` 끝점 `debug`, `console@1` 끝점 `serial`, `can@1` 끝점 `can`. 어떤 실제 장비도 이것을 알리지 않았다 |
+
+`DutLayer`의 fixture는 없다: 그 속은 S2-N7이 정한다(29절의 3).
+
+### 27.3 계약 행의 시험
+
+- `tests/example`: 파일마다 설계 14의 블록과 바이트로 같거나 27.1절의 줄만 더했다. 다이제스트 파일이 fixture의 값을 그 차례로 든다. fixture의 모든 범위가 글을 가리킨다. `dut_ecu_b()`의 물려받은 항목이 `dut_ecu_a()`의 것이다. `alive_id`가 `ecu_a`에 있고 `ecu_b`에 없다.
+- `tests/versions`: 23절의 읽기와 맞춤의 표. `tests/dut_values`: 18절과 3절(넓힌 `limit`). `tests/wire_lists`: 20절의 `wires_for`.
+- `tests/skeleton`: 15.1절의 골격 답. 1단계 복호기가 계약 23의 키에 1단계 답을 지킨다.
+- `tests/surface`, `tests/kind`, `tests/builders`: 새 타입의 파생 trait과 공개 필드, 종류 38개의 철자, 빌더가 새 멤버를 "선언 없음"으로 채운다.
+- 파일 바이트의 다이제스트와 이미지의 바이트는 `hbs_files`의 시험이다(`hbs_files.md` 26절).
+
+## 28. 구현 꾸러미가 닫을 것 (S2-N7)
+
+- 다섯 TOML 파일(`hbstudio.toml`, 두 프로필, 벤치, 매니페스트)이 fixture로 복호된다: `decode_project`, `decode_bench(.., Some("desk3"))`, `decode_manifest(.., Some("acme.relay8"))`, `decode_dut_layer`. `resolve_profile([ecu_b의 층, ecu_a의 층]) == dut_ecu_b()`, `resolve_profile([ecu_a의 층]) == dut_ecu_a()`.
+- 16~17절, 19~22절, 24절의 표마다 행마다 표 시험. 25절의 종류마다 사례 하나 이상(종류, 심각도, 층, 범위).
+- `decode_dut_profile`이 16.7절대로 답한다. 1단계의 `not-supported-yet` 사례를 그 답으로 옮긴다.
+- 12절의 속성(panic 없음, 범위 규칙, 같은 입력의 같은 답)을 새 복호기에도.
+- `safe_order`가 없을 때, 선언했을 때, 빈 배열일 때(계획 7.2절의 S2-N7 수용).
+- `BenchKind::NotSupportedYet`(경계 표시)과 15.1절의 모든 `NotInThisStage`를 없앤다. `tests/skeleton`을 동작의 시험으로 바꾼다.
+
+## 29. 계획의 글자보다 더 정한 것 (계약 23)
+
+| # | 정한 것 | 계획과 설계가 말한 것 |
+|---|---|---|
+| 1 | 1단계 복호기는 계약 23의 행에서 1단계의 답을 지키고, 새 복호기는 골격이다 | 부록 B D-C1은 새 키에 골격 진단을 주라고 했다. 계획 W-1: 1단계 입력의 답은 그대로다 |
+| 2 | `limit`을 계약 행에서 진짜로 넓혔다(역할의 `limits`가 먼저, 그다음 `feeds`) | 부록 B D-2.2의 차례. `LimitLookup`에는 골격 갈래가 없고, 넓히지 않으면 손으로 만든 값의 `limits`를 말없이 무시한다 |
+| 3 | `DutLayer`는 필드가 비공개이고 이름과 `extends`만 내보인다. `layer_ecu_b()` fixture는 없다 | 부록 B D-2.1은 속을 적지 않았고 D-2.4는 `layer_ecu_b()`를 적었다. 층은 지적의 범위를 위해 값의 범위를 가져야 하는데 그 모양은 구현의 것이다. fixture는 공개 표면만 쓴다(11.2절) |
+| 4 | `wires_for`, `value_at`, `values`, `source_of`는 진짜 본문이다 | 부록 B는 `wires_for`를 골격으로 적었다. `Vec`과 `DutValue`에는 골격 통로가 없다 |
+| 5 | `intersect`의 오류는 `IntersectError`(`KindMismatch`, `Compare`, `NotInThisStage`)다 | 부록 B는 `Result<_, QuantityError>`다. `QuantityError::NotInThisStage`는 S2-N1이 없애므로 골격 통로가 될 수 없고, 종류가 다른 두 값의 교집합은 지적되어야 한다 |
+| 6 | `safety_fingerprint_text`는 `Result<String, FingerprintError>`다. 줄의 꼴(22절)을 정했다 | 부록 B는 `-> String`이고 줄의 꼴은 "값은 쓴 그대로"뿐이다. 장비가 알린 글에 줄바꿈이 있으면 줄이 위조된다 |
+| 7 | `Device::unit`은 `Option<u32>`다 | 부록 B는 `Option<i128>`. 국번에 음수는 없다 |
+| 8 | `Var`의 값은 `VarValue`(넷)이고 `DutValue`는 평평하다 | 부록 B는 `Var { value: Value }`. `Value`의 다른 갈래는 복호기가 내지 않는다 |
+| 9 | 빈 `[identify] check`는 받고 선언 없음과 같다 | 계획: `[identify]`가 없으면 `destructive`는 1단계처럼 거부된다. 빈 목록도 같은 거부를 준다 |
+| 10 | 예제 벤치 `desk3`가 `bus`를 장비 `can1`(드라이버 `std.can`)에 배선한다 | S2-C 결정 7절이 행 d1에 맡겼다. O5와 20절(프로필의 모든 역할)대로면 `bus` 없는 `desk3`에서는 `ecu_a`와 `ecu_b`의 어떤 벤치 실행도 시작하지 않아 설계 14의 "벤치 실행"이 거짓이 된다. 드라이버 id는 설계 14의 `std.console`과 같은 꼴이고 2단계 팩은 어느 것도 선언하지 않는다(정직한 답: 레지스트리에 없는 드라이버) |
+| 11 | `ecu_a`의 `[var]`에 `alive_id = 0x123`, `ecu_b`에 `[var] boot_banner = "BOOT OK"` | S2-C 결정 9절 행 b의 5. 설계 14는 단계 끝 문서 손질에서 이 파일을 따른다(결정 7절) |
+| 12 | `hbstudio.toml`은 프로젝트 팩을 `=0.1.0`으로, std 타입 다섯을 major 1로 고정하고 std 팩은 고정하지 않는다 | OD-12 (a)의 꼴. std 팩의 버전은 계약 24(행 d2)가 정한다 |
+| 13 | 25절의 종류 이름 22개와 그 층 | 부록 B: "D-2.2의 새 지적마다 종류 하나". 철자는 계약 저자가 정한다(OD-27) |
+| 14 | `flash_regions`의 꼴: 빈칸 하나, `..`, 빈칸 하나, 1~16자리 16진수 | 부록 B: "`<address> .. <address>`, `0x`가 붙은 16진수" |
+| 15 | 매니페스트에 `schema`를 쓰면 `key-unknown`이다 | 부록 B D-2.2: "the manifest has no `schema` key" |
+| 16 | 맨 버전(`1.2.3`)은 버전 범위가 아니다 | OD-13 (a)의 꼴 셋 가운데 `x.y.z`는 `Version`의 꼴이다 |

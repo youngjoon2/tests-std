@@ -3,7 +3,7 @@
 use hbs_bench::BenchKind;
 
 /// Every kind with its name, written by hand from the description document.
-const KINDS: [(BenchKind, &str); 16] = [
+const KINDS: [(BenchKind, &str); 38] = [
     (BenchKind::KeyUnknown, "key-unknown"),
     (BenchKind::KeyMissing, "key-missing"),
     (BenchKind::ValueType, "value-type"),
@@ -20,6 +20,28 @@ const KINDS: [(BenchKind, &str); 16] = [
     (BenchKind::EffectMissing, "effect-missing"),
     (BenchKind::SimModelMissing, "sim-model-missing"),
     (BenchKind::NotSupportedYet, "not-supported-yet"),
+    (BenchKind::MemberDuplicate, "member-duplicate"),
+    (BenchKind::RoleUnknown, "role-unknown"),
+    (BenchKind::SafeOrderEmpty, "safe-order-empty"),
+    (BenchKind::LimitUnknown, "limit-unknown"),
+    (BenchKind::LimitBindingConflict, "limit-binding-conflict"),
+    (BenchKind::LimitOrder, "limit-order"),
+    (BenchKind::ExtendsInvalid, "extends-invalid"),
+    (BenchKind::ExtendsNeedsChain, "extends-needs-chain"),
+    (BenchKind::ValueOutOfRange, "value-out-of-range"),
+    (BenchKind::DigestInvalid, "digest-invalid"),
+    (BenchKind::AddressRangeInvalid, "address-range-invalid"),
+    (BenchKind::AddressRangeOrder, "address-range-order"),
+    (BenchKind::AddressInvalid, "address-invalid"),
+    (BenchKind::WireInvalid, "wire-invalid"),
+    (BenchKind::PathForm, "path-form"),
+    (BenchKind::FileNotListed, "file-not-listed"),
+    (BenchKind::IdNamespace, "id-namespace"),
+    (BenchKind::VersionInvalid, "version-invalid"),
+    (BenchKind::KeyConflict, "key-conflict"),
+    (BenchKind::UnitInManifest, "unit-in-manifest"),
+    (BenchKind::WordUnknown, "word-unknown"),
+    (BenchKind::NotInThisStage, "not-in-this-stage"),
 ];
 
 #[test]
@@ -60,7 +82,29 @@ fn the_table_holds_every_kind() {
             | BenchKind::OperandNotAllowed
             | BenchKind::EffectMissing
             | BenchKind::SimModelMissing
-            | BenchKind::NotSupportedYet => {}
+            | BenchKind::NotSupportedYet
+            | BenchKind::MemberDuplicate
+            | BenchKind::RoleUnknown
+            | BenchKind::SafeOrderEmpty
+            | BenchKind::LimitUnknown
+            | BenchKind::LimitBindingConflict
+            | BenchKind::LimitOrder
+            | BenchKind::ExtendsInvalid
+            | BenchKind::ExtendsNeedsChain
+            | BenchKind::ValueOutOfRange
+            | BenchKind::DigestInvalid
+            | BenchKind::AddressRangeInvalid
+            | BenchKind::AddressRangeOrder
+            | BenchKind::AddressInvalid
+            | BenchKind::WireInvalid
+            | BenchKind::PathForm
+            | BenchKind::FileNotListed
+            | BenchKind::IdNamespace
+            | BenchKind::VersionInvalid
+            | BenchKind::KeyConflict
+            | BenchKind::UnitInManifest
+            | BenchKind::WordUnknown
+            | BenchKind::NotInThisStage => {}
         }
     }
 }

@@ -36,6 +36,20 @@ pub fn registry_digest(types: &[(TypeId, Digest)]) -> Digest {
     digest(lines.concat().as_bytes())
 }
 
+/// The digest of a pack (contract 23): SHA-256 of one line `file <path> <file digest>` and a
+/// line feed per listed file, the path as the manifest lists it, the lines sorted by their
+/// bytes. The order of `files` does not matter; every entry is a line, an entry given twice
+/// included. The caller gives the listed files of a manifest, whose paths the manifest's path
+/// rule took (no line break, `/` between segments).
+pub fn pack_digest(files: &[(String, Digest)]) -> Digest {
+    let mut lines: Vec<String> = files
+        .iter()
+        .map(|(path, file)| format!("file {path} {}\n", file.as_str()))
+        .collect();
+    lines.sort_unstable();
+    digest(lines.concat().as_bytes())
+}
+
 /// The digest of one run's inputs: SHA-256 of the lines `test <file digest>` (one per test
 /// file, in the order given, which is the command-line order), `dut <file digest>`,
 /// `sim <file digest>` (only with a model) and `registry <registry digest>`, each with a line

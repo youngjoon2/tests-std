@@ -1,0 +1,59 @@
+//! `kind_of` (`hbs_files.md`, file kinds): the table of file names, matched exactly on the
+//! last path component; nothing is read from the disk.
+
+use std::path::Path;
+
+use hbs_files::{FileKind, kind_of};
+
+#[test]
+fn every_name_of_the_table_has_its_kind() {
+    let table = [
+        ("tests/boot.hbt", FileKind::Test),
+        ("duts/ecu_a.dut.toml", FileKind::DutProfile),
+        ("duts/ecu_a.sim.toml", FileKind::SimModel),
+        ("benches/desk3.bench.toml", FileKind::Bench),
+        ("hbstudio.toml", FileKind::Project),
+        ("a/b/hbstudio.toml", FileKind::Project),
+        (
+            ".hbstudio/packs/acme.relay8/pack.toml",
+            FileKind::PackManifest,
+        ),
+        ("types/supply.type.toml", FileKind::TypeFile),
+        ("시험 폴더/전원 켜기.hbt", FileKind::Test),
+    ];
+    for (path, kind) in table {
+        assert_eq!(kind_of(Path::new(path)), kind, "{path}");
+    }
+}
+
+/// Other names, other letter case, a suffix without a name in front, and a path without a
+/// file name are `Other`: no kind is guessed.
+#[test]
+fn every_other_name_is_other() {
+    for path in [
+        "relay8.driver.toml",
+        "board.toml",
+        "notes.txt",
+        "boot.HBT",
+        "ecu_a.DUT.toml",
+        "Hbstudio.toml",
+        "PACK.toml",
+        "x.hbstudio.toml",
+        "my.pack.toml",
+        ".hbt",
+        ".dut.toml",
+        ".type.toml",
+        "boot.hbt.bak",
+        "",
+        "..",
+    ] {
+        assert_eq!(kind_of(Path::new(path)), FileKind::Other, "{path:?}");
+    }
+}
+
+/// Only the file name counts: a folder named like a kind does not give its kind.
+#[test]
+fn only_the_last_component_counts() {
+    assert_eq!(kind_of(Path::new("pack.toml/notes.txt")), FileKind::Other);
+    assert_eq!(kind_of(Path::new("a.hbt/b.dut.toml")), FileKind::DutProfile);
+}

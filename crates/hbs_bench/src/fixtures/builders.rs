@@ -31,13 +31,27 @@ pub fn rule(when: Vec<Condition>, after: Nanos, effects: Vec<RuleEffect>) -> Rul
     }
 }
 
-/// A DUT profile without a model.
+/// A DUT profile without a model, and with nothing else declared: no `extends`, no
+/// procedures, features, safe order, pause or idle limit, allowed `unguarded` verbs, identity
+/// check, named limits, images, variables or inherited items (contract 23).
 pub fn dut_profile(name: Name, rails: Vec<Rail>, roles: Vec<Role>) -> DutProfile {
     DutProfile {
         name,
+        extends: None,
         sim: None,
+        procedures: None,
+        features: Vec::new(),
+        safe_order: None,
+        pause_limit: None,
+        idle_limit: None,
+        allow_unguarded: Vec::new(),
+        identify: Vec::new(),
         rails,
+        limits: Vec::new(),
         roles,
+        images: Vec::new(),
+        vars: Vec::new(),
+        inherited: Vec::new(),
     }
 }
 
@@ -58,13 +72,19 @@ pub fn rail(
     }
 }
 
-/// A role that no rail feeds.
+/// A role that no rail feeds, with nothing else declared: no switched rail, no limit
+/// bindings, no safe word, no flash regions, no target settings (contract 23).
 pub fn role(name: Name, type_name: TypeName, needs: Vec<Name>) -> Role {
     Role {
         name,
         type_name,
         needs,
         feeds: None,
+        switches: None,
+        limits: Vec::new(),
+        safe: None,
+        flash_regions: Vec::new(),
+        target: None,
     }
 }
 

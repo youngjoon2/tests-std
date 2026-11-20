@@ -11,16 +11,19 @@ use hbs_script::CompareOp;
 use hbs_script::fixtures::{compare, condition, quantity, word};
 use hbs_text::ByteRange;
 
+use super::builders::{self, dut_profile};
 use crate::{DutProfile, InitialState, Rail, Role, Rule, RuleEffect, SimModel};
 
 /// The profile of `board_a.dut.toml`.
 pub fn dut_board_a() -> DutProfile {
     DutProfile {
-        name: name("board_a"),
         // Line 3, `sim = "board_a.sim.toml"`, starts at byte 28.
         sim: Some(written("board_a.sim.toml", 34, 52)),
-        rails: vec![rail_vbat()],
-        roles: vec![supply_role("main", Some("vbat"))],
+        ..dut_profile(
+            name("board_a"),
+            vec![rail_vbat()],
+            vec![supply_role("main", Some("vbat"))],
+        )
     }
 }
 
@@ -28,11 +31,13 @@ pub fn dut_board_a() -> DutProfile {
 /// other model.
 pub fn dut_board_a_foreign() -> DutProfile {
     DutProfile {
-        name: name("board_a_foreign"),
         // Line 3, `sim = "board_a_foreign.sim.toml"`, starts at byte 36.
         sim: Some(written("board_a_foreign.sim.toml", 42, 68)),
-        rails: vec![rail_vbat()],
-        roles: vec![supply_role("main", Some("vbat"))],
+        ..dut_profile(
+            name("board_a_foreign"),
+            vec![rail_vbat()],
+            vec![supply_role("main", Some("vbat"))],
+        )
     }
 }
 
@@ -62,22 +67,20 @@ pub fn sim_board_a_foreign() -> SimModel {
 /// Process-free case `unbound_runtime` (plan 1.4): the rail of `board_a`, and a role `main`
 /// that no rail feeds, so it has no limit of any kind. The profile exists only as this value.
 pub fn dut_no_feeds() -> DutProfile {
-    DutProfile {
-        name: name("board_no_feeds"),
-        sim: None,
-        rails: vec![rail_vbat()],
-        roles: vec![supply_role("main", None)],
-    }
+    dut_profile(
+        name("board_no_feeds"),
+        vec![rail_vbat()],
+        vec![supply_role("main", None)],
+    )
 }
 
 /// Process-free case `two_roles` (plan 1.4): two supply roles, each fed by its own rail.
 /// `main` on `vbat` as in `board_a`, and `aux` on `vaux` (5 V nominal, 4.5 V to 5.5 V, at
 /// most 1 A). The profile exists only as this value.
 pub fn dut_two_roles() -> DutProfile {
-    DutProfile {
-        name: name("board_two_roles"),
-        sim: None,
-        rails: vec![
+    dut_profile(
+        name("board_two_roles"),
+        vec![
             rail_vbat(),
             Rail {
                 name: name("vaux"),
@@ -87,11 +90,11 @@ pub fn dut_two_roles() -> DutProfile {
                 max_current: amps(1, 0),
             },
         ],
-        roles: vec![
+        vec![
             supply_role("main", Some("vbat")),
             supply_role("aux", Some("vaux")),
         ],
-    }
+    )
 }
 
 /// `[rail.vbat]` of `board_a`: 12 V nominal, 6 V to 16 V, at most 3 A.
@@ -111,10 +114,8 @@ fn supply_role(role: &str, feeds: Option<&str>) -> Role {
         panic!("hbs_bench::fixtures: `supply` is not a type name");
     };
     Role {
-        name: name(role),
-        type_name,
-        needs: Vec::new(),
         feeds: feeds.map(name),
+        ..builders::role(name(role), type_name, Vec::new())
     }
 }
 

@@ -1,5 +1,5 @@
-//! Hand-made fixtures of contract 16 (plan C-2): values built by hand, behind the feature
-//! `fixtures`. No product path calls them.
+//! Hand-made fixtures of contracts 16 and 23 (plan C-2): values built by hand, behind the
+//! feature `fixtures`. No product path calls them.
 //!
 //! - The DUT files of the slice, embedded: two DUT profiles and two simulation models
 //!   (`fixtures/s1/project/duts/`), and their digest file.
@@ -13,16 +13,29 @@
 //! - The builders of the plain structs a stage-2 contract widens ([`sim_model`],
 //!   [`initial_state`], [`rule`], [`dut_profile`], [`rail`], [`role`], [`limit_binding`]):
 //!   the value with every member a later contract adds "nothing declared" (S2-C plan W-3).
+//! - The TOML files of the example project (`fixtures/s2/example/`, contract 23), embedded,
+//!   with the values the decoders of contract 23 must give for them ([`project_example`],
+//!   [`dut_ecu_a`], [`dut_ecu_b`], [`bench_desk3`], [`manifest_relay8`]), their digests and
+//!   digest file, and the devices `desk3` would report when opened ([`opened_desk3`]). No tree
+//!   fixture is written for a stage-2 file: the wave package declares the trees its tests need
+//!   (S2-C plan, annex B OD-D-16).
 //!
 //! Nothing here calls a decoder or a parser. A helper that is given something it cannot build
 //! stops with a `panic!` that names the fixture and the piece that is wrong.
 
 mod builders;
+mod example;
 mod files;
 mod models;
 
 pub use builders::{dut_profile, initial_state, limit_binding, rail, role, rule, sim_model};
 
+pub use example::{
+    TEXT_BENCH_DESK3, TEXT_DESCRIPTOR_RELAY8, TEXT_DIGESTS_EXAMPLE, TEXT_DUT_ECU_A, TEXT_DUT_ECU_B,
+    TEXT_MANIFEST_RELAY8, TEXT_PROJECT_EXAMPLE, bench_desk3, digest_bench_desk3,
+    digest_descriptor_relay8, digest_dut_ecu_a, digest_dut_ecu_b, digest_manifest_relay8,
+    digest_project_example, dut_ecu_a, dut_ecu_b, manifest_relay8, opened_desk3, project_example,
+};
 pub use files::{
     TEXT_DIGESTS_DUTS, TEXT_DUT_BOARD_A, TEXT_DUT_BOARD_A_FOREIGN, TEXT_SIM_BOARD_A,
     TEXT_SIM_BOARD_A_FOREIGN, digest_dut_board_a, digest_dut_board_a_foreign, digest_sim_board_a,
