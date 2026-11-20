@@ -380,8 +380,9 @@ impl Shell {
         self.confirmation.clone()
     }
     /// Appends `tab` to the center strip, activates it, focuses its view, and emits
-    /// `Opened` then `Activated`. An id that is open already is `DuplicateId`; a title that
-    /// is empty, only white space or holds a line break is `InvalidTitle`.
+    /// `Opened` then `Activated`. An id that is open already is `DuplicateId`; a title, or a
+    /// tooltip line given with `DocumentTab::tooltip`, that is empty, only white space or
+    /// holds a line break is `InvalidTitle` (the tooltip line: the lead's answer f to row 3).
     pub fn open_tab(
         &mut self,
         _tab: DocumentTab,
@@ -399,8 +400,9 @@ impl Shell {
     ) -> Result<(), TabError> {
         Err(TabError::NotInThisStage)
     }
-    /// Sets the title and the first tooltip line of the document tab `id`. The title follows
-    /// the rule of `open_tab` (`InvalidTitle`).
+    /// Sets the title and the first tooltip line of the document tab `id`. The title and a
+    /// given tooltip line follow the rule of `open_tab` (`InvalidTitle`); `None` lets the
+    /// tooltip start with the title.
     pub fn set_tab_title(
         &mut self,
         _id: &TabId,

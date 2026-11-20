@@ -150,6 +150,15 @@ fn every_error_has_its_own_message() {
 }
 
 #[test]
+fn the_title_error_names_the_tooltip_line_as_well() {
+    // The lead's answer f to row 3: the first tooltip line of a tab follows the one-line rule
+    // of its title and is refused with the same error, so the error's text names both.
+    let text = TabError::InvalidTitle.to_string();
+    assert!(text.contains("제목"), "{text}");
+    assert!(text.contains("툴팁 첫 줄"), "{text}");
+}
+
+#[test]
 fn the_confirmation_message_names_the_title_as_given() {
     assert_eq!(
         unsaved_confirm_message("벤치 시험 1.hbt"),

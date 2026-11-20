@@ -645,6 +645,62 @@ fn an_owner_edit_the_host_refuses_is_a_value_and_one_rejection() {
     assert!(seen >= 1);
 }
 
+/// The lead's answer e to row 3: a call that ended with `Err` leaves the typing run as it
+/// was, so text typed right after it continues the run of the text typed right before it.
+#[test]
+fn text_typed_after_a_call_that_ended_with_an_error_continues_the_run() {
+    let mut seen = 0;
+    for case in editor_cases() {
+        let around_an_error = case.steps.windows(3).any(|steps| {
+            matches!(steps[0], Step::Commit(_))
+                && is_refused_call(&steps[1])
+                && matches!(steps[2], Step::Commit(_))
+        });
+        if !around_an_error {
+            continue;
+        }
+        seen += 1;
+        let typed: Vec<&EditRequest> = case
+            .requests
+            .iter()
+            .filter_map(edits_of)
+            .filter(|request| request.kind == EditKind::Typing)
+            .collect();
+        assert!(
+            matches!(typed.as_slice(), [.., before, after] if !before.continues && after.continues),
+            "{}",
+            case.name
+        );
+    }
+    assert!(seen >= 3, "{seen} cases of typing around an error");
+}
+
+/// The lead's answer c to row 3: once an answer to the current request was taken
+/// (`Ok(true)`), a second answer to it is ignored like a late one (`Ok(false)`), whatever it
+/// holds. An answer refused with an error took nothing, so the next answer is a first one.
+#[test]
+fn a_second_answer_to_an_answered_request_expects_a_late_answer() {
+    let mut seen = 0;
+    for case in editor_cases() {
+        for steps in case.steps.windows(2) {
+            let [
+                Step::Answer { result: first, .. },
+                Step::Answer { result: second, .. },
+            ] = steps
+            else {
+                continue;
+            };
+            seen += 1;
+            match first {
+                Ok(true) => assert_eq!(second, &Ok(false), "{}", case.name),
+                Err(_) => assert_ne!(second, &Ok(false), "{}", case.name),
+                Ok(false) => {}
+            }
+        }
+    }
+    assert!(seen >= 4, "{seen} pairs of answers");
+}
+
 #[test]
 fn cases_that_answer_or_replace_name_a_search_first() {
     for case in editor_cases() {

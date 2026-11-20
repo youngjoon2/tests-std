@@ -283,7 +283,7 @@ impl TabId { pub fn new(text: impl Into<SharedString>) -> Option<TabId>; pub fn 
 pub struct DocumentTab { /* 비공개: id, 제목, 툴팁, 저장 안 됨, 보기, 포커스 */ }
 impl DocumentTab {
     pub fn new<V: Render + Focusable>(id: TabId, title: impl Into<SharedString>, view: Entity<V>, cx: &App) -> DocumentTab;
-    pub fn tooltip(self, text: impl Into<SharedString>) -> DocumentTab;
+    pub fn tooltip(self, text: impl Into<SharedString>) -> DocumentTab;   // 툴팁 첫 줄. 검사는 open_tab이 한다(InvalidTitle)
     pub fn dirty(self, dirty: bool) -> DocumentTab;
 }
 pub struct TabInfo { pub id: TabId, pub title: SharedString, pub dirty: bool }
@@ -334,9 +334,14 @@ impl Shell {
   차례로 보낸다. 이미 열린 ID는 `DuplicateId`이고, 그때는 호출자가 그 탭을 스스로 활성으로 한다.
   비었거나 공백뿐이거나 줄바꿈(CR, LF)이 든 제목은 `InvalidTitle`이다. 명령 제목과 같은 규칙이다
   (주도 세션의 답. 이 갈래가 `EmptyTitle`을 대신한다).
+- **툴팁의 첫 줄**(주도 세션의 답 6절 f). 탭이 툴팁의 첫 줄을 가지면(`DocumentTab::tooltip`,
+  `set_tab_title`의 `Some`) 그 줄도 제목과 같은 한 줄 규칙을 따르고 같은 오류 `InvalidTitle`로
+  거절된다: 비었거나, 공백뿐이거나, 줄바꿈(CR, LF)이 들었다. `DocumentTab::tooltip`은 만드는 함수라
+  검사하지 않고, 검사는 `open_tab`과 `set_tab_title`이 한다. 툴팁의 첫 줄이 없으면(`None`) 툴팁은
+  제목으로 시작한다(`hbs_ui.md` 46.20). `InvalidTitle`의 글은 제목과 툴팁 첫 줄을 함께 말한다.
 - `activate_tab(id)`: 활성으로 하고, 그 보기에 포커스를 두고, `Activated`를 보낸다.
-  `set_tab_title(id, title, tooltip)`: 제목과 툴팁의 첫 줄을 바꾼다(제목의 규칙은 `open_tab`과 같다,
-  `InvalidTitle`).
+  `set_tab_title(id, title, tooltip)`: 제목과 툴팁의 첫 줄을 바꾼다(제목과 주어진 툴팁 첫 줄의
+  규칙은 `open_tab`과 같다, `InvalidTitle`).
   `set_tab_dirty(id, dirty)`: 저장 안 됨 여부를 바꾼다. 열려 있지 않은 ID는 모두 `UnknownTab`이다.
 - 열린 탭의 목록은 바뀔 때(열기, 닫기, 제목, 저장 안 됨) 준비하고 공유 조각 하나로 내준다
   (`tabs()`, `ShellFrame::tabs`). render의 기록은 그 handle을 복제할 뿐이라 열린 탭 수에 비례해
@@ -504,8 +509,9 @@ impl Shell {
 쪽은 2단계의 조립(실행 파일 `hbstudio`)이고, 셸에 닿는 호출은 모두 조립이 한다. 뷰는 셸을 부를 수
 없다.
 
-- **연다.** `DocumentTab::new`로 탭을 만들고(처음 저장 안 됨은 `dirty`, 툴팁의 첫 줄은 `tooltip`)
-  `open_tab`으로 연다. `TabId`와 자기가 만든 보기의 대응은 등록한 쪽이 갖는다.
+- **연다.** `DocumentTab::new`로 탭을 만들고(처음 저장 안 됨은 `dirty`, 툴팁의 첫 줄은 `tooltip`.
+  제목과 툴팁의 첫 줄은 한 줄로 준다, 46.3) `open_tab`으로 연다. `TabId`와 자기가 만든 보기의
+  대응은 등록한 쪽이 갖는다.
 - **알린다.** 문서의 저장 안 됨 여부가 바뀔 때마다 `set_tab_dirty`를, 제목이 바뀌면 `set_tab_title`을
   부른다. 셸은 저장 안 됨을 스스로 정하지 않는다. 표시는 등록한 쪽이 알린 값 그대로다.
 - **저장한다.** `SaveRequested { id, then_close }`를 받으면 그 문서를 저장한다. 결과가 오면 문서에서
@@ -622,7 +628,7 @@ impl Shell {
 | 모듈 | 내용 | 쓰는 쪽 |
 |---|---|---|
 | `support` | 공개 표면만 쓰는 창 없는 시험 수단 `ShellHarness`(그리기, 키, 포커스, 크기, 글꼴, 테마, 사건 기록), 포커스를 받는 시험 보기 `TestView`, 셸이 생기기 전에 등록한 콜백이 셸을 부르게 하는 `ShellSlot`과 셸의 메서드를 부르는 명령 `shell_command`, 명세 문서의 표 읽기와 그 시험 | 계약 46 |
-| `surface` | 동작하는 함수마다 시험 하나: 키맵 등록, 값 타입(`OneLine` 포함), 오류 문구, 명령 등록(`InvalidTitle` 포함), 아무것도 열지 않은 셸, 미루는 메뉴 콜백 | 계약 46 |
+| `surface` | 동작하는 함수마다 시험 하나: 키맵 등록, 값 타입(`OneLine` 포함), 오류 문구(제목과 툴팁 첫 줄을 함께 말하는 `TabError::InvalidTitle` 포함), 명령 등록(`InvalidTitle` 포함), 아무것도 열지 않은 셸, 미루는 메뉴 콜백 | 계약 46 |
 | `fixture` | fixture의 성질마다 시험 하나, 키 표의 두 시험(손 사본과의 대조, 참고서 §9.9·§10.7과 `ux.md` 7.1절의 근거 확인), 고정 문구와 `ux.md` 2.1.1·2.1.2절의 대조 | 계약 46 |
 | `tabs`, `palette` | 문서 탭과 닫기 확인, 명령 팔레트의 시험. 골격에서는 "이 단계에 없음"을 확인한다 | 꾸러미 S1-G2가 바꾼다 |
 
@@ -633,8 +639,8 @@ impl Shell {
 
 ### 46.15 계획의 글자보다 더 정한 것과 주도 세션의 답
 
-주도 세션이 2026-11-20에 행 2의 요청 넷에 답했다(꾸러미 S1-CG의 결정 5절). 답은 위의 절들에 들어
-있다.
+주도 세션이 2026-11-20에 행 2의 요청 넷에 답했고(꾸러미 S1-CG의 결정 5절), 행 3 보완의 요청에도
+답했다(6절). 답은 위의 절들에 들어 있다.
 
 **이 문서가 골격에 맞춰 적은 것.**
 
@@ -666,7 +672,7 @@ impl Shell {
 
 행 2의 요청 4(시험 지원의 `ShellSlot`, `shell_command`)는 받아들여졌다.
 
-**이 문서가 답에서 읽어 낸 것.** 주도 세션의 확인이 필요하다.
+**이 문서가 답에서 읽어 낸 것.**
 
 1. 이유의 값 타입은 하나로 두고 설명에도 쓴다: `OneLine`. 이름은 답에 없어 이 문서가 정했다. 설명도
    한 줄이어야 고르기 목록이 받으므로 같은 검사를 쓴다. 빈 설명은 `None`으로 준다.
@@ -675,5 +681,10 @@ impl Shell {
 4. 팔레트는 바깥 누르기의 알림에 닫히고 닫기 확인은 아무것도 하지 않는다. 알림은 어느 마우스 단추든
    온다(`hbs_ui.md` 46.19).
 
-**아직 정하지 않은 것.** `set_tab_title`과 `DocumentTab::tooltip`이 받는 툴팁 첫 줄에 줄바꿈이
-들었을 때. 계획과 답에 그 규칙이 없다.
+1, 3, 4는 행 3 보완이 확인을 청한 읽기 열하나에 들고, 주도 세션이 적힌 대로 받아들였다(결정 6절,
+요청 1). 2(검사의 차례)는 그 열하나에 따로 들지 않았다. 주도 세션의 확인이 필요하다.
+
+**정하지 않았던 것과 그 답.** 탭 툴팁의 첫 줄은 제목과 같은 한 줄 규칙을 따르고 같은 오류
+`TabError::InvalidTitle`로 거절된다(결정 6절, 요청 2의 f. 46.3 "툴팁의 첫 줄"). 이 문서가 그 답에서
+정한 것: 검사하는 곳은 `open_tab`과 `set_tab_title`이고 만드는 함수 `DocumentTab::tooltip`은 검사하지
+않는다(만드는 함수는 실패하지 않는다). 그래서 `InvalidTitle`의 글이 제목과 툴팁 첫 줄을 함께 말한다.

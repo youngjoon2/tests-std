@@ -462,12 +462,17 @@ pub enum FindStatus {
     },
 }
 
-/// Why the widget refused something. A call that returns one of these sent nothing and
-/// emitted nothing; [`EditorEvent::Rejected`] carries the ones of input that has no caller to
-/// answer (keys, the input method, the pointer) and the host's refusals.
+/// Why the widget refused something. A call that returns one of these sent nothing, emitted
+/// nothing and left the widget as it was, the typing run included, so text typed right after
+/// it continues the run (the lead's answer e to row 3); [`EditorEvent::Rejected`] carries the
+/// ones of input that has no caller to answer (keys, the input method, the pointer) and the
+/// host's refusals.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EditorError {
-    /// A range or composition error of the kit's one input core.
+    /// A range or composition error of the kit's one input core. In the editor also a byte
+    /// range argument whose ends are caret places but that does not fit as a range:
+    /// `InvalidRange` for a `Replaced` pair of `set_source` that does not fit, and for a
+    /// `reveal` range that ends before it starts (answer b to row 3).
     Input(InputError),
     /// Owner-made edits or match ranges overlap or are not in ascending order, or an owner
     /// edit's range ends before it starts.
@@ -687,7 +692,9 @@ impl DocumentEditor {
     ) -> Result<(), EditorError> {
         Err(EditorError::NotInThisStage)
     }
-    /// Both ends must be caret places (else `Err(PositionOutOfRange)`).
+    /// Both ends must be caret places (else `Err(PositionOutOfRange)`), checked first; a range
+    /// that ends before it starts is `Err(Input(InvalidRange))` and nothing scrolls. An empty
+    /// range reveals that caret place (answer b to row 3).
     pub fn reveal(
         &mut self,
         _range: Range<usize>,
@@ -736,6 +743,10 @@ impl DocumentEditor {
     /// longer holds). A current answer is checked first for its count (`TooManyMatches`), then
     /// range by range in order: a bad range is `InvalidMatch { index }`, one that starts
     /// before the end of the one before is `Overlap`. A refused answer changes nothing.
+    /// A second answer to a request that was answered already (an answer to it returned
+    /// `Ok(true)`, also one with `complete: false`) is ignored unchecked like a late one:
+    /// `Ok(false)` (answer c to row 3). An answer refused with an error took nothing, so the
+    /// request still waits for its answer.
     pub fn set_find_matches(
         &mut self,
         _request: &FindRequest,

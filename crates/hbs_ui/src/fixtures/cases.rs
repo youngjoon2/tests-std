@@ -2,11 +2,14 @@
 //! find cases of the document editor as bytes (S1-CG plan 4.1).
 //!
 //! Every expected value is written by hand from the rules of plan 3.1 (`ux.md` 4.2 to 4.6)
-//! with the lead's answers A1.1 to A1.13 (`hbs_ui.md` 46.7 to 46.11). A case is left out
-//! where those rules do not fix one outcome; the contract report names each such gap. The
-//! composition cases of A2 (handover between inputs, candidate bounds, the outer action
-//! count) are tests of package S1-G1a, not cases here. A call that returns `Err` emits no
-//! `Rejected` (`hbs_ui.md` 46.9), so such a case expects none.
+//! with the lead's answers A1.1 to A1.13 and the answers to row 3 (a caret at the comment
+//! insertion point, a second find answer, the selection end in a line move, the typing run
+//! after an error; `hbs_ui.md` 46.7 to 46.11). A case is left out where those rules do not
+//! fix one outcome; the contract report names each such gap. The composition cases of A2
+//! (handover between inputs, candidate bounds, the outer action count) are tests of package
+//! S1-G1a, not cases here. A call that returns `Err` emits no `Rejected` and leaves the
+//! widget as it was, the typing run included (`hbs_ui.md` 46.3), so such a case expects no
+//! rejection and typed text after it continues the run.
 //!
 //! # How a case is replayed
 //!
@@ -961,6 +964,69 @@ fn typing_cases() -> Vec<EditorCase> {
             ed(&[(2, 2, "z")], Typing, false, c(3)),
         ])
         .with_rejected(vec![EditorError::Refused]),
+        // Row 3, answer e: a call that ended with `Err` leaves the widget as it was, the
+        // typing run included, so the next typed text continues the run. A refused request
+        // (above) is not such a call: it was sent.
+        E::new(
+            "typing: an owner edit that ended with an error keeps the run",
+            &[("ab", "")],
+            c(1),
+            vec![
+                Step::Commit("x"),
+                owner_edit(
+                    None,
+                    &[(1, 9, "z")],
+                    EditKind::Program,
+                    None,
+                    Err(EditorError::PositionOutOfRange),
+                ),
+                Step::Commit("y"),
+            ],
+            "axyb",
+            c(3),
+        )
+        .with_requests(vec![
+            ed(&[(1, 1, "x")], Typing, false, c(2)),
+            ed(&[(2, 2, "y")], Typing, true, c(3)),
+        ]),
+        E::new(
+            "typing: a stale owner edit keeps the run",
+            &[("ab", "")],
+            c(1),
+            vec![
+                Step::Commit("x"),
+                owner_edit(
+                    Some(0),
+                    &[(0, 1, "z")],
+                    EditKind::Program,
+                    None,
+                    Err(EditorError::Stale),
+                ),
+                Step::Commit("y"),
+            ],
+            "axyb",
+            c(3),
+        )
+        .with_requests(vec![
+            ed(&[(1, 1, "x")], Typing, false, c(2)),
+            ed(&[(2, 2, "y")], Typing, true, c(3)),
+        ]),
+        E::new(
+            "typing: a selection call that ended with an error keeps the run",
+            &[("ab", "")],
+            c(1),
+            vec![
+                Step::Commit("x"),
+                select(c(9), Err(EditorError::PositionOutOfRange)),
+                Step::Commit("y"),
+            ],
+            "axyb",
+            c(3),
+        )
+        .with_requests(vec![
+            ed(&[(1, 1, "x")], Typing, false, c(2)),
+            ed(&[(2, 2, "y")], Typing, true, c(3)),
+        ]),
     ]
 }
 
@@ -1858,6 +1924,45 @@ fn comment_cases() -> Vec<EditorCase> {
             s(9, 0),
         )
         .with_requests(vec![ed(&[(0, 0, "# "), (3, 3, "# ")], K, false, s(9, 0))]),
+        // Row 3, answer a: a caret (an empty selection) at the insertion point moves after the
+        // inserted text, with the content of the row.
+        E::new(
+            "comment: a caret at the insertion point moves after the prefix",
+            &[("ab", "")],
+            c(0),
+            vec![key("ctrl-/")],
+            "# ab",
+            c(2),
+        )
+        .with_requests(vec![ed(&[(0, 0, "# ")], K, false, c(2))]),
+        E::new(
+            "comment: a caret at the insertion point of an indented row moves after the prefix",
+            &[("  ab", "")],
+            c(2),
+            vec![key("ctrl-/")],
+            "  # ab",
+            c(4),
+        )
+        .with_requests(vec![ed(&[(2, 2, "# ")], K, false, c(4))]),
+        E::new(
+            "comment: a caret at the insertion point after a byte order mark",
+            &[("ab", "")],
+            c(3),
+            vec![key("ctrl-/")],
+            "\u{feff}# ab",
+            c(5),
+        )
+        .with_bom()
+        .with_requests(vec![ed(&[(3, 3, "# ")], K, false, c(5))]),
+        E::new(
+            "comment: a caret before the insertion point stays",
+            &[("  ab", "")],
+            c(1),
+            vec![key("ctrl-/")],
+            "  # ab",
+            c(1),
+        )
+        .with_requests(vec![ed(&[(2, 2, "# ")], K, false, c(1))]),
     ]
 }
 
@@ -1965,6 +2070,55 @@ fn move_cases() -> Vec<EditorCase> {
             "ab\n",
             c(3),
         ),
+        // Row 3, answer d: a selection that ends at the content start of a row that is not
+        // moved keeps that row out of the block, and its end moves with the block: it stays
+        // at the start of the row that follows the block afterwards. The selection keeps its
+        // shape relative to the moved rows.
+        E::new(
+            "move down: a selection end at the start of the next row moves with the block",
+            &[("ab", "\n"), ("cd", "\n"), ("ef", "\n"), ("gh", "")],
+            s(3, 6),
+            vec![key("alt-down")],
+            "ab\nef\ncd\ngh",
+            s(6, 9),
+        )
+        .with_requests(vec![ed(&[(3, 8, "ef\ncd")], K, false, s(6, 9))]),
+        E::new(
+            "move up: a selection end at the start of the next row moves with the block",
+            &[("ab", "\n"), ("cd", "\n"), ("ef", "\n"), ("gh", "")],
+            s(3, 6),
+            vec![key("alt-up")],
+            "cd\nab\nef\ngh",
+            s(0, 3),
+        )
+        .with_requests(vec![ed(&[(0, 5, "cd\nab")], K, false, s(0, 3))]),
+        E::new(
+            "move up: a reversed selection ending at the next row keeps its direction",
+            &[("ab", "\n"), ("cd", "\n"), ("ef", "\n"), ("gh", "")],
+            s(6, 3),
+            vec![key("alt-up")],
+            "cd\nab\nef\ngh",
+            s(3, 0),
+        )
+        .with_requests(vec![ed(&[(0, 5, "cd\nab")], K, false, s(3, 0))]),
+        E::new(
+            "move up: two rows with a selection end at the start of the next row",
+            &[("ab", "\n"), ("cd", "\n"), ("ef", "\n"), ("gh", "")],
+            s(3, 9),
+            vec![key("alt-up")],
+            "cd\nef\nab\ngh",
+            s(0, 6),
+        )
+        .with_requests(vec![ed(&[(0, 8, "cd\nef\nab")], K, false, s(0, 6))]),
+        E::new(
+            "move down: the selection end follows the block past a CRLF ending",
+            &[("ab", "\r\n"), ("cd", "\n"), ("ef", "")],
+            s(0, 4),
+            vec![key("alt-down")],
+            "cd\r\nab\nef",
+            s(4, 7),
+        )
+        .with_requests(vec![ed(&[(0, 6, "cd\r\nab")], K, false, s(4, 7))]),
     ]
 }
 
@@ -3482,6 +3636,86 @@ fn find_cases() -> Vec<EditorCase> {
         )
         .with_finds(vec![find(0, "ab")])
         .with_status(Searching),
+        // Row 3, answer c: a second answer to a request that was answered already (an answer
+        // to it returned `Ok(true)`) is handled like a late one: `Ok(false)`, unchecked, and
+        // nothing changes. An answer refused with `Err` changed nothing (46.3), so the
+        // request still waits for its answer.
+        E::new(
+            "find: a second answer to an answered request changes nothing",
+            &[("ab ab", "")],
+            c(0),
+            vec![
+                key("ctrl-f"),
+                answer(&[0..2, 3..5], true, Ok(true)),
+                answer(&[], true, Ok(false)),
+            ],
+            "ab ab",
+            c(0),
+        )
+        .with_finds(vec![find(0, "ab")])
+        .with_status(Matches {
+            active: 0,
+            total: 2,
+            complete: true,
+        }),
+        E::new(
+            "find: a second answer is not checked",
+            &[("ab ab", "")],
+            c(0),
+            vec![
+                key("ctrl-f"),
+                answer(&[0..2, 3..5], true, Ok(true)),
+                answer(&[3..9, 0..2], true, Ok(false)),
+            ],
+            "ab ab",
+            c(0),
+        )
+        .with_finds(vec![find(0, "ab")])
+        .with_status(Matches {
+            active: 0,
+            total: 2,
+            complete: true,
+        }),
+        E::new(
+            "find: a second answer after an incomplete one changes nothing",
+            &[("ab ab", "")],
+            c(0),
+            vec![
+                key("ctrl-f"),
+                answer(&[0..2, 3..5], false, Ok(true)),
+                answer(&[], true, Ok(false)),
+            ],
+            "ab ab",
+            c(0),
+        )
+        .with_finds(vec![find(0, "ab")])
+        .with_status(Matches {
+            active: 0,
+            total: 2,
+            complete: false,
+        }),
+        E::new(
+            "find: an answer refused with an error leaves the request waiting",
+            &[("ab ab", "")],
+            c(0),
+            vec![
+                key("ctrl-f"),
+                answer(
+                    &[0..2, 3..3],
+                    true,
+                    Err(EditorError::InvalidMatch { index: 1 }),
+                ),
+                answer(&[0..2, 3..5], true, Ok(true)),
+            ],
+            "ab ab",
+            c(0),
+        )
+        .with_finds(vec![find(0, "ab")])
+        .with_status(Matches {
+            active: 0,
+            total: 2,
+            complete: true,
+        }),
     ]
 }
 

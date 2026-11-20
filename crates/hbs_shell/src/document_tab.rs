@@ -78,7 +78,10 @@ impl DocumentTab {
         }
     }
 
-    /// The first line of the tab's tooltip; without it the tooltip starts with the title.
+    /// The first line of the tab's tooltip; without it the tooltip starts with the title. It
+    /// follows the rule of the title: `Shell::open_tab` refuses a tab whose tooltip line is
+    /// empty, only white space or holds a line break, with `TabError::InvalidTitle` (the lead's
+    /// answer f to row 3). This builder checks nothing.
     pub fn tooltip(self, text: impl Into<SharedString>) -> DocumentTab {
         DocumentTab {
             tooltip: Some(text.into()),
@@ -107,8 +110,10 @@ pub enum TabError {
     UnknownTab(TabId),
     /// A document tab with this id is open already; the caller activates it itself.
     DuplicateId(TabId),
-    /// The title is empty, only white space, or holds a line break (CR or LF): the rule of a
-    /// command title (`RegistrationError::InvalidTitle`).
+    /// The title, or the first line of the tooltip when one is given, is empty, only white
+    /// space, or holds a line break (CR or LF): the rule of a command title
+    /// (`RegistrationError::InvalidTitle`). The tooltip line follows the title's rule (the
+    /// lead's answer f to row 3).
     InvalidTitle,
     /// A close request for a dirty tab while the palette or the confirmation is shown.
     OverlayOpen,
@@ -121,7 +126,9 @@ impl fmt::Display for TabError {
         match self {
             Self::UnknownTab(id) => write!(f, "열려 있지 않은 탭: {}", id.as_str()),
             Self::DuplicateId(id) => write!(f, "이미 열린 탭: {}", id.as_str()),
-            Self::InvalidTitle => f.write_str("탭의 제목이 비었거나 줄바꿈이 있습니다"),
+            Self::InvalidTitle => {
+                f.write_str("탭의 제목이나 툴팁 첫 줄이 비었거나 줄바꿈이 있습니다")
+            }
             Self::OverlayOpen => f.write_str("팔레트나 닫기 확인이 떠 있습니다"),
             Self::NotInThisStage => f.write_str("이 단계에 없음"),
         }
