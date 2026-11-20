@@ -4,13 +4,15 @@
 //! the number section 20 gives each line and none of the subset of contract 15, the tree no
 //! deeper than the bound, the code of every typed line covered once by its tokens, and one
 //! grammar for a condition alone and on a line. The submodule `trees` reads generated valid
-//! trees back.
+//! trees back and puts them into the standard form; the submodule `tools` runs the edit
+//! functions on any text.
 //!
 //! The texts are drawn from the words of HBT 1, broken forms of them, the letters section 5.2
 //! refuses, quotes, comments, byte order marks, both line endings and any character. The
 //! checks are written from the description document, not from the parser: lines, indentation
 //! and comments are found here again by hand.
 
+mod tools;
 mod trees;
 
 use hbs_schema::{Decimal, DiagnosticData, Layer, Name, Severity, Spanned};
@@ -540,7 +542,14 @@ fn condition_parts(
         check_value(document, value)?;
         parts.push(value.range);
     }
-    prop_assert_eq!(condition.range.start, parts[0].start);
+    // Section 21: the range starts at the first byte of the source, which for a `call` source
+    // is the word `call` before the name.
+    if let Operand::Call(call) = &condition.left {
+        let before_name = range(condition.range.start, call.name.range.start);
+        prop_assert_eq!(written(document, before_name).trim_end_matches(' '), "call");
+    } else {
+        prop_assert_eq!(condition.range.start, parts[0].start);
+    }
     prop_assert_eq!(condition.range.end, parts[parts.len() - 1].end);
     Ok(parts)
 }

@@ -5,8 +5,8 @@
 - 크레이트: `hbs_script`. 순수 계층의 셋째 층이다. `hbs_text`와 `hbs_schema`에만 의존하고, 시험에서만 `proptest`를 쓴다.
 - 하는 일: `.hbt` 문서를 줄마다 노드로 읽는다. 조건 하나를 읽는다(`.hbt`의 `expect`와 `always`, 시뮬레이션 모델의 `when`, 타입 파일의 `when`과 `safe.confirm`이 같은 문법을 쓴다).
 - 하지 않는 일: 명령, 읽기, 타입, 단위가 무엇을 선언했는지 묻지 않는다. 타입 있는 노드는 "글이 이 꼴이다"라는 뜻이고 "실행할 수 있다"는 뜻이 아니다. 결합은 `hbs_plan`의 일이다.
-- 상태: 계약 15는 구현되었다(구현 꾸러미 S1-4, ACC-1.4). 계약 22는 골격이 병합되었다(꾸러미 S2-C1 행 b). 계약 22가 넓힌 표면과 규칙은 16절부터다.
-- `parse`는 아직 계약 15의 해석기다. HBT 1의 부분집합만 타입으로 읽고, 그 밖의 올바른 HBT 1은 줄을 그대로 두고 진단 `not-supported-yet` 하나를 낸다. 어떤 줄도 버리거나 건너뛰지 않는다. 3~15절이 그 동작이다. 구현 꾸러미 S2-N4a가 16~21절의 규칙으로 바꾸고, 그때 3~15절 가운데 16.2절이 적은 곳은 효력을 잃는다.
+- 상태: 계약 15는 구현되었다(구현 꾸러미 S1-4, ACC-1.4). 계약 22도 구현되었다. 해석, 조건, 토큰은 구현 꾸러미 S2-N4a가, 소유, 구조 편집, 빠른 수정, 표준 표기는 S2-N4b가 채웠다(29절). 계약 22가 넓힌 표면과 규칙은 16절부터다.
+- `parse`는 HBT 1 전체를 읽는다. 꼴에 맞지 않는 줄과 자리가 받지 않는 줄은 그대로 두고 진단 하나를 낸다. 어떤 줄도 버리거나 건너뛰지 않는다. 3~15절은 계약 15의 기록이고, 그 가운데 16.2절이 적은 곳은 17~21절이 대신한다. 그 절들은 대신하는 절을 가리키고, 남는 규칙만 적는다.
 
 ## 1. 근거
 
@@ -40,7 +40,7 @@ pub struct Node { pub line: LineId, pub range: ByteRange, pub kind: NodeKind, pu
 #[non_exhaustive] pub enum NodeKind {
     Version(Spanned<u32>), Uses(Uses), Test(Spanned<String>), About(Spanned<String>), Setup, Teardown,
     Action(Action), Within(Within), Expect(Judge), Always(Judge), Wait(Spanned<ValueExpr>),
-    Unsupported(UnsupportedKind), Broken, Uninterpreted,
+    Broken, Uninterpreted,
     // 계약 22가 더한 갈래(18절)
     Import(Spanned<String>), Group(Spanned<Name>), Param(Param), Id(Spanned<Name>), Tags(Vec<Spanned<Name>>),
     Duts(Vec<Spanned<Name>>), Needs(Vec<Spanned<Name>>), OnFail(Spanned<OnFail>),
@@ -50,7 +50,6 @@ pub struct Node { pub line: LineId, pub range: ByteRange, pub kind: NodeKind, pu
     ForEach { variable: Spanned<Name>, values: Vec<Spanned<ValueExpr>> }, In(Vec<Spanned<ValueExpr>>),
     ArgumentLine(Vec<Argument>),
 }
-#[non_exhaustive] pub enum UnsupportedKind { Keyword(Keyword), ArgumentLine, VendorAction, Form }
 pub enum Keyword { Hbt, Uses, Import, Group, Param, Test, About, Id, Tags, Duts, Needs, On, Watch, Setup, Teardown,
     Step, Within, Expect, Always, Never, Wait, Let, Call, Start, Stop, Attach, Repeat, For, In }   // + Copy
 impl Keyword { pub fn as_str(&self) -> &'static str; }
@@ -59,7 +58,7 @@ pub struct Action { pub role: Spanned<Name>, pub vendor: Option<Spanned<Name>>, 
     pub primary: Option<Spanned<ValueExpr>>, pub args: Vec<Argument> }
 pub struct Argument { pub name: Spanned<Name>, pub value: Spanned<ValueExpr> }
 pub struct Judge { pub condition: Condition, pub hold: Option<Spanned<ValueExpr>> }
-#[non_exhaustive] pub enum ValueExpr { Number(Decimal), Quantity { number: Decimal, unit: Spanned<String> }, Word(Name), Unsupported,
+#[non_exhaustive] pub enum ValueExpr { Number(Decimal), Quantity { number: Decimal, unit: Spanned<String> }, Word(Name),
     Integer { value: i128, radix: Radix }, Text(String), Raw(String), Bytes(Vec<u8>), Reference(Reference),
     Toleranced { center: Box<Spanned<ValueExpr>>, tolerance: Box<Spanned<ValueExpr>> } }
 pub struct Within { pub delay: Option<Spanned<ValueExpr>>, pub length: Spanned<ValueExpr>, pub full: Option<ByteRange> }
@@ -77,24 +76,23 @@ pub enum CompareOp { Eq, Ne, Lt, Le, Gt, Ge }                                // 
 impl CompareOp { pub fn as_str(&self) -> &'static str; }
 pub enum ScriptKind { VersionUnknown, TitleDuplicate, SectionOrder, UnknownKeyword, NumberInvalid, LineInvalid,
     TabInIndent, TabInLine, SpaceNotAscii, QuoteNotAscii, ConflictMarker, IndentNotMultiple, IndentJump,
-    OrphanIndent, ChildNotAllowed, NotSupportedYet,
+    OrphanIndent, ChildNotAllowed,
     AlwaysNeedsWindow, EmptyWindow, UnitNotAscii, UnitOnRadix, EscapeInvalid, ThenReserved, WindowNotAttached,
     NeverNeedsWindow, HoldNeedsWindow, HoldNotAllowed, EmptyBlock, StepInStep, IdDuplicate, DepthLimit }   // + Copy
 impl ScriptKind { pub fn as_str(&self) -> &'static str; }
 ```
 
-계약 22가 더한 나머지 표면(`Call`, `Start`, `Param`, `ParamType`, `OnFail`, `WatchMode`, `Radix`, `Reference`, `MAX_DEPTH`, 편집, 빠른 수정, 표준 표기, 토큰, 개요)은 16.1절이다. 위의 갈래 가운데 `Unsupported`, `UnsupportedKind`, `ValueExpr::Unsupported`, `ScriptKind::NotSupportedYet`는 구현 꾸러미 S2-N4a가 없앤다(16.3절).
+계약 22가 더한 나머지 표면(`Call`, `Start`, `Param`, `ParamType`, `OnFail`, `WatchMode`, `Radix`, `Reference`, `MAX_DEPTH`, 편집, 빠른 수정, 표준 표기, 토큰, 개요)은 16.1절이다. 계약 15의 부분집합 표지(`NodeKind::Unsupported`, `UnsupportedKind`, `ValueExpr::Unsupported`, `ScriptKind::NotSupportedYet`)는 구현 꾸러미 S2-N4a가 없앴다(16.3절).
 
 | 타입 | 뜻 | 불변식 |
 |---|---|---|
 | `Script` | 문서 하나를 읽은 결과 | 바이트는 `TextDocument`에 남는다. 모든 범위는 그 스냅샷의 범위다. `nodes`는 파일 깊이의 줄이고 줄 순서다 |
 | `Node` | 빈 줄도 주석 줄도 아닌 물리 줄 하나 | `line`은 그 줄의 `LineId`. `range`는 3.3절. `children`은 이 줄 아래의 줄이고 줄 순서다 |
-| `NodeKind` | 줄이 무엇인가 | 계약 15의 타입 있는 갈래 11개, `Unsupported`, `Broken`, `Uninterpreted`, 그리고 계약 22의 갈래 21개(18절). 지금의 `parse`는 계약 22의 갈래를 내지 않는다 |
-| `UnsupportedKind` | 부분집합 밖의 어느 것인가 | `Keyword`는 뒤 계약의 머리 키워드, `ArgumentLine`은 명령 아래의 인자 줄, `VendorAction`은 `역할.벤더.동작`, `Form`은 1단계 꼴로 시작해 뒤 계약의 꼴로 이어지는 줄 |
-| `Keyword` | 줄 머리 키워드 29개 | 설계 6.2절의 순서 그대로다. `parse`가 `UnsupportedKind::Keyword`에 담는 것은 1단계 밖의 19개뿐이다 |
-| `ValueExpr` | 글이 준 값 하나 | 수는 쓴 그대로의 `Decimal`. 양의 단위는 쓴 낱말 그대로이고 찾아보지 않는다. `Unsupported`는 뒤 계약의 값 꼴이고 그 글은 `Spanned`의 범위가 가진다. 계약 22의 갈래는 17절 |
-| `Judge` | 판정 줄의 조건과 유지 `for D` | `hold`는 `for` 뒤의 값이다. 지금의 `parse`는 언제나 `None`을 준다 |
-| `Condition` | 조건 하나 | `range`는 왼쪽 피연산자의 첫 바이트부터 마지막 값의 끝까지. 이 크레이트가 돌려준 조건 안에는 `ValueExpr::Unsupported`가 없다(6절) |
+| `NodeKind` | 줄이 무엇인가 | 계약 15의 타입 있는 갈래 11개, `Broken`, `Uninterpreted`, 그리고 계약 22의 갈래 21개(18절) |
+| `Keyword` | 줄 머리 키워드 29개 | 설계 6.2절의 순서 그대로다 |
+| `ValueExpr` | 글이 준 값 하나 | 수는 쓴 그대로의 `Decimal`. 양의 단위는 쓴 낱말 그대로이고 찾아보지 않는다. 계약 22의 갈래는 17절 |
+| `Judge` | 판정 줄의 조건과 유지 `for D` | `hold`는 `for` 뒤의 값이고, `for`가 없으면 `None`이다(18.2절) |
+| `Condition` | 조건 하나 | `range`는 원천의 첫 바이트부터 시험의 마지막 바이트까지다(21절) |
 | `ScriptKind` | 이 크레이트가 내는 지적의 종류 | `as_str()`이 `Diagnostic::kind`에 들어가는 고정 이름이다(7절, 20절). `#[non_exhaustive]`가 아니다: 계약 22가 이 크레이트의 종류를 모두 적었다 |
 
 이 계약의 타입에는 `Display` 구현이 없다. 진단을 `파일:줄:칸`으로 보이는 일은 문서를 가진 쪽이 `range`에서 한다(`hbs_schema.md` 9.2절).
@@ -121,7 +119,7 @@ impl ScriptKind { pub fn as_str(&self) -> &'static str; }
   - 토큰 안에서 `"`를 만나면 다음의 탈출되지 않은 `"`까지가 구간이다. `\` 다음의 한 글자는 건너뛴다.
   - `'`를 만나면 다음의 `'`까지가 구간이다. 구간 안의 `''`는 작은따옴표 한 글자이고 구간을 끝내지 않는다.
   - 닫는 따옴표가 없으면 구간은 내용의 끝까지다. 줄 끝의 공백도 그 구간에 든다. 그래서 그런 줄의 코드와 `Node::range`도 내용의 끝까지다.
-- **제목 줄**: 첫 토큰이 정확히 `test`이거나 `about`인 줄. 이 줄에는 주석도 따옴표 구간도 없다. 키워드 뒤의 U+0020들을 건너뛴 곳부터 내용의 끝까지가 **제목**이다. 제목 안에서는 `#`, 탭, 따옴표, ASCII가 아닌 공백이 모두 글자다. 줄 끝의 공백도 제목에 든다.
+- **제목 줄**: 첫 토큰이 정확히 `test`, `about`, `step`인 줄(17.2절). 이 줄에는 주석도 따옴표 구간도 없다. 키워드 뒤의 U+0020들을 건너뛴 곳부터 내용의 끝까지가 **제목**이다. 제목 안에서는 `#`, 탭, 따옴표, ASCII가 아닌 공백이 모두 글자다. 줄 끝의 공백도 제목에 든다.
 - 제목 줄이 아닌 줄에서, 따옴표 구간 밖에 있고 토큰의 첫 바이트인 `#`은 **주석**을 시작한다. 거기서 내용의 끝까지가 주석이다. 토큰의 첫 바이트가 아닌 `#`(`a#b`, `on#`)은 글자다.
 - **코드**는 첫 토큰의 시작부터 주석 앞 마지막 토큰의 끝까지다.
 
@@ -129,7 +127,7 @@ impl ScriptKind { pub fn as_str(&self) -> &'static str; }
 
 - 제목 줄: 첫 토큰의 시작부터 내용의 끝까지.
 - 그 밖의 줄: 코드. 그래서 들여쓰기, 줄 끝 주석, 주석 앞의 공백, 줄 끝의 공백, 줄바꿈, BOM이 들지 않는다.
-- 줄의 종류와 무관하다. `Broken`, `Unsupported`, `Uninterpreted` 줄의 범위도 이 규칙이다.
+- 줄의 종류와 무관하다. `Broken`, `Uninterpreted` 줄의 범위도 이 규칙이다. 제목 없는 `step`의 범위는 키워드다(17.2절).
 
 ## 4. 구조
 
@@ -142,7 +140,7 @@ impl ScriptKind { pub fn as_str(&self) -> &'static str; }
 상태는 둘이다.
 
 - **사슬**: 지금 열려 있는 줄들. 깊이 0, 1, 2, …의 줄이 하나씩이다. 처음에는 비어 있다.
-- **묶는 머리**: 바로 앞의 `Unsupported`나 `Broken` 줄. 없을 수 있다.
+- **묶는 머리**: 바로 앞의 `Broken` 줄. 없을 수 있다.
 
 노드 줄마다 다음을 차례로 본다. 먼저 맞는 것이 그 줄의 결과다.
 
@@ -150,15 +148,15 @@ impl ScriptKind { pub fn as_str(&self) -> &'static str; }
 2. **줄 머리의 탭.** 들여쓰기에 U+0009가 있으면: `Broken`이고 종류는 `tab-in-indent`다. 깊이를 모르는 줄이다(아래).
 3. **배수가 아님.** 들여쓰기 칸 수가 단위의 배수가 아니면: `Broken`, `indent-not-multiple`. 깊이를 모르는 줄이다.
 4. **깊이.** 깊이 d는 칸 수를 단위로 나눈 값이다(들여쓰기가 없으면 0). 사슬에서 깊이가 d 이상인 줄을 닫는다. d가 0이면 부모는 파일이다. d가 1 이상이면 사슬의 가장 깊은 줄의 깊이가 d − 1일 때 그 줄이 부모다. 부모가 없으면: `Broken`이고 종류는 4.3절이 정한다. 깊이를 모르는 줄이다. (사슬의 깊이는 0부터 빈틈이 없으므로, 부모가 없는 것은 줄이 사슬의 가장 깊은 줄보다 두 단계 이상 깊을 때뿐이고 그때 닫힌 줄은 없다.)
-5. **꼴.** 부모가 정해졌다. 줄의 꼴을 읽는다(5절). 줄은 부모의 마지막 자식이 되고(부모가 파일이면 `Script::nodes`의 끝에 놓인다), 깊이 d로 사슬에 들어간다. 결과가 `Unsupported`나 `Broken`이면 이 줄이 묶는 머리가 된다.
+5. **꼴.** 부모가 정해졌다. 깊이가 `MAX_DEPTH` 이상이면 17.10절이다. 줄의 머리와 자리와 꼴을 읽는다(18절, 19.1절). 줄은 부모의 마지막 자식이 되고(부모가 파일이면 `Script::nodes`의 끝에 놓인다), 깊이 d로 사슬에 들어간다. 결과가 `Broken`이면 이 줄이 묶는 머리가 된다.
 
-**깊이를 모르는 줄**(2, 3, 4번의 `Broken`)은 사슬의 가장 깊은 줄의 마지막 자식이 된다. 그 줄이 `Unsupported`나 `Broken`이어도 그렇다. 사슬이 비었으면 `Script::nodes`의 끝에 놓인다. 사슬은 바뀌지 않는다. 이 줄이 묶는 머리가 된다.
+**깊이를 모르는 줄**(2, 3, 4번의 `Broken`)은 사슬의 가장 깊은 줄의 마지막 자식이 된다. 그 줄이 `Broken`이어도 그렇다. 사슬이 비었으면 `Script::nodes`의 끝에 놓인다. 사슬은 바뀌지 않는다. 이 줄이 묶는 머리가 된다.
 
 이 규칙의 결과:
 
 - 노드를 바깥에서 안으로, 위에서 아래로 읽으면 문서의 노드 줄이 줄 순서대로 한 번씩 나온다.
 - `Uninterpreted` 줄은 머리의 자식으로 나란히 놓인다. 서로를 품지 않고 자식이 없다.
-- `Unsupported`나 `Broken` 줄의 자식은 `Uninterpreted`뿐이다.
+- `Broken` 줄의 자식은 `Uninterpreted`뿐이다.
 - 깨진 줄은 사슬을 건드리지 않거나 자기 깊이에만 들어간다. 그래서 그 뒤의, 머리 아래가 아닌 줄은 평소대로 읽힌다(설계 6.9절: "다음 줄에서 해석을 잇는다").
 - 줄 머리에 탭이 있는 줄들은 저마다 `Broken`이다. 진단 `tab-in-indent`는 파일에서 그런 줄 가운데 첫 줄에만 붙는다(설계 6.2절: "파일당 진단 하나"). 나머지는 진단 없는 `Broken`이다.
 - 병합 충돌 표식 줄은 보통의 `Broken` 줄이다. 들여쓰기가 없으므로 깊이 0에 놓이고, 그 뒤의 들여쓴 줄은 다음 깊이 0의 줄이 나올 때까지 그 표식에 묶인다.
@@ -172,32 +170,19 @@ impl ScriptKind { pub fn as_str(&self) -> &'static str; }
 
 ### 4.4 자리가 받는 줄
 
-4.2절 5번에서 줄의 머리가 1단계의 꼴일 때(5.1절), 부모가 그 줄을 받는지 본다. 받지 않으면 `Broken`이고 종류는 `child-not-allowed`다.
+4.2절 5번에서 줄의 머리가 정해지면(18.1절) 부모가 그 줄을 받는지 본다. 받지 않으면 `Broken`이고 종류는 `child-not-allowed`다. 어느 부모가 어느 줄을 받는지는 19.1절의 표다. 계약 15의 표는 그 표가 대신했다.
 
-| 부모 | 받는 줄 |
-|---|---|
-| 파일(깊이 0) | `hbt`, `uses`, `setup`, `teardown`, `test` |
-| `test` | `about`, `setup`, `teardown`, 명령, `within`, `expect`, `always`, `wait` |
-| `setup`, `teardown` | 명령, `within`, `expect`, `always`, `wait` |
-| 명령 | `within` |
-| `within` | `expect`, `always` |
-| `hbt`, `uses`, `about`, `expect`, `always`, `wait` | 없음 |
-
-- `always`가 창 밖에 있는 것, `within`이 블록 자리에 있는 것, 파일 범위의 `setup`과 `teardown`은 여기서 막지 않는다. 타입으로 읽고, 받아들일지는 `hbs_plan`이 정한다.
-- 깊이를 아는 줄의 부모가 `Unsupported`나 `Broken` 줄이면(묶이지 않은 줄이 그 줄의 깊이 바로 아래에 온 경우) 표의 마지막 행에 걸리므로 `child-not-allowed`다.
-- 뒤 계약의 머리 키워드로 시작하는 줄, 벤더 동작, 인자 줄은 자리를 따지지 않는다. 어디에 있든 `Unsupported`다.
+- 창 밖의 판정 줄과 블록 자리의 `within`은 여기서 막지 않는다. 타입으로 읽고 19.3절의 지적을 받는다.
+- 깊이를 아는 줄의 부모가 `Broken` 줄이면(묶이지 않은 줄이 그 줄의 깊이 바로 아래에 온 경우) 19.1절 표의 마지막 행에 걸리므로 `child-not-allowed`다.
 
 ### 4.5 구획 순서
 
-타입 있는 줄이 형제 사이에서 제자리에 있는지 본다. 틀리면 그 줄은 **타입을 지키고** 진단 `section-order` 하나를 받는다. 그 줄의 자식은 평소대로 읽힌다.
+타입 있는 줄이 형제 사이에서 제자리에 있는지 본다. 틀리면 그 줄은 **타입을 지키고** 진단 `section-order` 하나를 받는다. 그 줄의 자식은 평소대로 읽힌다. 부모마다의 번호는 19.2절의 표다. 계약 15의 번호는 그 표가 대신했다.
 
-- 파일: `hbt`는 파일의 첫 노드 줄일 때만 제자리다. 나머지는 `uses` 1, `setup` 2, `teardown` 3, `test` 4의 번호를 가진다.
-- `test` 아래: `about` 0, `setup` 1, 본문(명령, `within`, `expect`, `always`, `wait`) 2, `teardown` 3.
 - 줄의 번호가 같은 부모 아래에서 앞서 제자리에 놓인 줄들의 가장 큰 번호보다 작으면 틀린 것이다.
 - `setup`과 `teardown`은 부모 아래에 하나씩이다. 같은 번호의 줄이 이미 제자리에 있으면 틀린 것이다.
 - 틀린 줄은 "가장 큰 번호"를 바꾸지 않는다.
-- `setup`, `teardown`, 명령, `within` 아래에는 순서가 없다.
-- `Unsupported`, `Broken`, `Uninterpreted` 줄은 순서에 끼지 않는다. 번호를 올리지도 않고 지적받지도 않는다. 다만 `hbt`의 "첫 노드 줄"을 셀 때는 노드 줄이다: `Broken`이나 `Unsupported` 줄 뒤의 `hbt`는 `section-order`다.
+- `Broken`, `Uninterpreted` 줄은 순서에 끼지 않는다. 번호를 올리지도 않고 지적받지도 않는다. 다만 `hbt`의 "첫 노드 줄"을 셀 때는 노드 줄이다: `Broken` 줄 뒤의 `hbt`는 `section-order`다.
 
 ### 4.6 제목 중복
 
@@ -205,25 +190,14 @@ impl ScriptKind { pub fn as_str(&self) -> &'static str; }
 
 ## 5. 줄의 꼴
 
+계약 15의 꼴이다. 계약 22에서는 17절(어휘)과 18절(꼴)이 대신한다. 5.2절의 글자 검사와 5.4절의 `hbt`, `within` 행은 18절이 그대로 쓴다.
+
 ### 5.1 머리 토큰
 
-줄의 첫 토큰으로 가른다. 위에서부터 먼저 맞는 것이다.
-
-| 첫 토큰 | 줄 |
-|---|---|
-| 정확히 `<<<<<<<`, `=======`, `>>>>>>>` 가운데 하나 | `Broken`, `conflict-marker` |
-| 정확히 `test`, `about` | 제목 줄(5.4절). 아래의 글자 검사를 하지 않는다 |
-| (여기서 5.2절의 글자 검사를 한다) | |
-| 1단계 키워드 `hbt`, `uses`, `setup`, `teardown`, `within`, `expect`, `always`, `wait` | 그 구문(5.4절) |
-| 그 밖의 머리 키워드 `import group param id tags duts needs on watch step never let call start stop attach repeat for in` | `Unsupported(Keyword(k))`, `not-supported-yet`. 줄의 나머지는 보지 않는다 |
-| 이름 둘을 점 하나로 이은 것(`main.set`) | 명령(5.4절) |
-| 이름 셋을 점으로 이은 것(`main.acme.ramp`) | `Unsupported(VendorAction)`, `not-supported-yet`. 줄의 나머지는 보지 않는다 |
-| 부모가 타입 있는 명령이고, 첫 토큰이 `이름=`로 시작하거나, 첫 토큰이 이름이고 다음 토큰이 `=`로 시작하는 줄 | `Unsupported(ArgumentLine)`, `not-supported-yet` |
-| 그 밖 | `Broken`, `unknown-keyword` |
+계약 22의 머리는 18.1절이다. 남는 것:
 
 - 키워드와 이름은 대소문자를 가린다. `Test`는 키워드가 아니다.
 - 키워드는 줄 머리에서만 키워드다. `on.set`은 역할 `on`의 명령이다.
-- 1단계의 머리(1단계 키워드, `test`, `about`, 명령)는 이 다음에 자리(4.4절)를 보고, 그다음에 줄의 나머지를 읽는다.
 
 ### 5.2 글자 검사
 
@@ -239,101 +213,35 @@ impl ScriptKind { pub fn as_str(&self) -> &'static str; }
 
 ### 5.3 조각과 값
 
-줄의 나머지는 **조각**으로 읽는다. 조각은 토큰이다. 명령 줄에서만, 따옴표 구간 밖의 `=`가 저 혼자 조각이 되어 토큰을 나눈다(`voltage=12V`는 `voltage`, `=`, `12V`. 설계 6.4절: "`=` 양옆의 공백은 받아들인다"). 비교 연산자, `in`, `..`, `+-`는 앞뒤가 띄어진 토큰일 때만 그 낱말이다.
-
-**값**은 단순값 하나, 또는 `단순값 +- 단순값`이다. 단순값은 다음 가운데 하나다.
-
-1. **수 꼴 조각.** 첫 글자가 숫자이거나, `+`나 `-` 다음이 숫자나 `.`이거나, `.` 다음이 숫자인 조각. 아래를 차례로 보고 먼저 맞는 것이 결과다.
-   - 부호를 뗀 글이 `0x`와 16진 숫자로, 또는 `0b`와 `0`이나 `1`로 시작하면 뒤 계약의 값 꼴이다.
-   - 그 밖에는 부호, 정수부(숫자 0개 이상), 그리고 `.`이 있으면 소수부(숫자 0개 이상)를 가장 길게 읽는다. 남은 글이 나머지다.
-   - 나머지가 `_`와 숫자로 시작하면 뒤 계약의 값 꼴이다(`1_000`).
-   - 정수부가 비었거나(`.5`), `.`이 있는데 소수부가 비었거나(`5.`), 정수부가 두 자리 이상이면서 `0`으로 시작하면(`012`, `00.5`) 줄은 `Broken`, `number-invalid`다.
-   - 읽은 수(부호, 정수부, 소수부)를 `Decimal`이 담지 못하면(소수점 뒤 30자리 초과, `i128` 초과) 그것도 `number-invalid`다.
-   - 나머지가 비어 있지 않으면 `Quantity`다. 단위는 나머지 그대로다(`12V`의 `V`, `1e3`의 `e3`).
-   - 나머지가 비었고 다음 조각이 단위 낱말이면 `Quantity`다. 값의 범위는 수의 시작부터 단위의 끝까지다(`0.1 A`).
-   - 그 밖에는 `Number`다.
-2. **이름인 조각.** `Word`다(`on`, `true`도 낱말이다).
-3. **뒤 계약의 값 꼴.** 조각 전체가 큰따옴표 구간 하나(`"BOOT OK"`), 작은따옴표 구간 하나(`'a b'`), `hex`와 큰따옴표 구간 하나(`hex"DE AD"`), 또는 `$`와 이름과 그 뒤의 `.이름`들(`$dut.rail.vbat.nominal`)인 것.
-4. 그 밖의 조각은 값이 아니다. 줄은 `Broken`, `line-invalid`다. 닫히지 않은 따옴표 구간이 든 조각도 값이 아니다.
-
-**단위 낱말**은 수 다음의 조각이 다음을 모두 채울 때다(설계 6.3절: "수 다음의 낱말은, 뒤에 `=`가 오지 않고 그 자리의 키워드가 아니면 단위다").
-
-- `=`가 아니고, 그다음 조각이 `=`가 아니다.
-- 첫 글자가 숫자, `+`, `-`, `.`, `"`, `'`, `$`가 아니고, 따옴표 구간이 없다.
-- 그 자리의 키워드가 아니다: `within` 줄의 `full`, 조건의 `for`.
-
-단위는 쓴 그대로 둔다. 표에서 찾지 않는다. 모르는 단위(`Ms`, `e3`)는 `hbs_plan`이 지적한다.
-
-값의 결과:
-
-- 뒤 계약의 값 꼴이 하나라도 든 값, 그리고 `+-`가 든 값은 `ValueExpr::Unsupported`다. 범위는 값 전체다(`12 V +- 100 mV`는 `12`부터 `mV`까지).
-- `+-` 뒤에 단순값이 없으면 줄은 `Broken`, `line-invalid`다.
-- 수의 범위는 조각이다. `Spanned<ValueExpr>`의 범위에는 부호와 붙은 단위가 든다.
+계약 22의 조각과 값은 17.3~17.9절이다: `=`와 `,`를 떼는 자리, 수, 단위 낱말, 단위의 글자, 글과 바이트, 참조, 허용 오차. 계약 15에서 뒤 계약의 꼴이던 값(`0x`, `0b`, `_`, 따옴표 글, `hex"..."`, `$` 참조, `+-`)은 모두 그 절의 값이다.
 
 ### 5.4 구문
 
-"끝"은 코드의 끝이다. 표의 꼴에 맞지 않는 줄은 `Broken`, `line-invalid`다.
+"끝"은 코드의 끝이다. 표의 꼴에 맞지 않는 줄은 `Broken`, `line-invalid`다. 계약 22의 꼴은 18.2절이고, 아래 두 행은 18.2절이 그대로 쓴다.
 
 | 줄 | 꼴 | 결과 |
 |---|---|---|
 | `hbt` | `hbt N` 끝. N은 ASCII 숫자만으로 된 토큰 | `Version`. N이 1이 아니면 타입을 지키고 진단 `version-unknown`. N이 두 자리 이상이면서 `0`으로 시작하거나 `u32`에 들지 않으면 `Broken`, `number-invalid` |
-| `uses` | `uses 타입 역할` 끝, 또는 `uses 타입 역할 needs 그룹 …` 끝(그룹 하나 이상). 타입, 역할, 그룹은 이름 | `Uses`. 타입이 이름 둘 이상을 점으로 이은 것(`acme.chamber`)이면 `Unsupported(Form)`, `not-supported-yet`이고 나머지는 보지 않는다 |
-| `test`, `about` | 키워드와 제목 | `Test`, `About`. 값은 제목의 글, 범위는 제목. 제목이 비었으면 `Broken`, `line-invalid` |
-| `setup`, `teardown` | 키워드 끝 | `Setup`, `Teardown` |
-| 명령 | `역할.동작 [값] {이름 = 값}` 끝 | `Action`. 머리 다음 조각이 이름이고 그다음이 `=`이면 이름 붙은 인자이고, 아니면 맨 앞 값(`primary`)이다. 맨 앞 값은 하나까지이고 이름 붙은 인자보다 앞이다 |
 | `within` | `within 값` 끝, `within 값 .. 값` 끝, 그리고 둘 다 끝 앞에 `full`이 올 수 있다 | `Within`. `..`이 있으면 앞의 값이 `delay`, 뒤의 값이 `length`. `full`은 그 낱말의 범위 |
-| `wait` | `wait 값` 끝 | `Wait`. 둘째 토큰이 정확히 `until`이면 `Unsupported(Form)`, `not-supported-yet`이고 나머지는 보지 않는다 |
-| `expect`, `always` | 키워드와 조건(6절) 끝 | `Expect`, `Always`. 조건이 뒤 계약의 꼴이면 `Unsupported(Form)`, `not-supported-yet` |
-
-- 명령, `within`, `wait`의 값이 `ValueExpr::Unsupported`이면 줄은 타입을 지키고 진단 `not-supported-yet` 하나를 받는다. 범위는 그런 값 가운데 첫 값이다.
-- 줄은 왼쪽에서 오른쪽으로 읽고, 처음 걸린 것이 결과다. `Broken`이나 `Unsupported`가 된 줄의 진단은 그 하나뿐이다. 그 앞에서 본 `Unsupported` 값의 진단은 내지 않는다.
-- 인자 이름이 겹치는지, 동작이 맨 앞 값을 받는지, 값의 타입과 단위가 맞는지는 보지 않는다. `hbs_plan`의 일이다.
 
 ## 6. 조건 문법과 `parse_condition`
 
-```
-cond    = operand ( OP value | "in" value ".." value )
-operand = NAME "." NAME [ "." NAME ]        # 역할.읽기[.필드]
-        | NAME                              # 맨 이름
-OP      = "==" | "!=" | "<" | "<=" | ">" | ">="
-value   = NUMBER [ UNIT ] | WORD            # 5.3절의 Number, Quantity, Word
-```
+조건의 문법은 21절이다. 계약 15의 문법은 그 절이 대신했다. `parse_condition(text)`는 `text` 전체를 조건 하나로 읽는다.
 
-`parse_condition(text)`는 `text` 전체를 조건 하나로 읽는다.
-
-- `text`를 3.2절의 토큰으로 나눈다. 주석은 없다: `#`은 글자다. 앞뒤의 U+0020은 버린다.
+- `text`를 3.2절의 토큰으로 나누고 17.3절의 조각으로 읽는다. 주석은 없다: `#`은 글자다. 앞뒤의 U+0020은 버린다.
 - 5.2절의 글자가 따옴표 구간 밖에 있으면 `Err`이고 종류와 범위는 그 표와 같다.
-- 피연산자는 토큰 하나다. 이름 하나면 `Operand::Bare`, 이름 둘이나 셋을 점으로 이은 것이면 `Operand::Reading`이다.
-- 연산자, `in`, `..`은 저 혼자 토큰이어야 한다. `main.output==on`은 조건이 아니다.
-- `in low .. high`는 `ConditionTest::InRange`다.
+- 연산자, `in`, `..`, `contains`, `matches`는 저 혼자 조각이어야 한다. `main.output==on`은 조건이 아니다.
 - 결과와 진단의 범위는 `text` 안의 바이트 위치다.
 
 | `text` | 결과 |
 |---|---|
-| 위 문법 그대로이고 값이 `Number`, `Quantity`, `Word` | `Ok(Condition)` |
-| 뒤 계약의 꼴(아래) | `Err`, 종류 `not-supported-yet`, 범위는 첫 토큰의 시작부터 마지막 토큰의 끝까지 |
-| 수가 5.3절의 `number-invalid` | `Err`, 종류 `number-invalid`, 범위는 그 수 꼴 조각 |
+| 21절의 문법 그대로 | `Ok(Condition)` |
+| 값에서 걸린 진단(`number-invalid`, `unit-on-radix`, `unit-not-ascii`, `escape-invalid`) | `Err`, 그 종류, 범위는 17절의 것 |
 | 그 밖(토큰이 없는 글 포함) | `Err`, 종류 `line-invalid`, 범위는 첫 토큰의 시작부터 마지막 토큰의 끝까지. 토큰이 없으면 `0..0` |
 
-뒤 계약의 꼴은 왼쪽에서 읽다가 다음을 만난 경우다. 그 뒤의 글은 보지 않는다.
+진단은 모두 심각도 `error`, 층 `syntax`다.
 
-- 피연산자 자리의 토큰이 `call`이거나 `$`로 시작한다.
-- 피연산자 뒤에 토큰이 없다(비교 없는 읽기, "발생한다").
-- 피연산자 다음 토큰이 `contains`이거나 `matches`다.
-- 피연산자 다음 토큰이 `이름=`로 시작하거나, 이름이고 그다음 토큰이 `=`로 시작하되 `==`가 아니다(읽기의 인자).
-- 값이 5.3절의 `ValueExpr::Unsupported`다(`0x30`, `"text"`, `$ref`, `12 V +- 100 mV`).
-- 비교나 범위가 끝난 뒤의 토큰이 `for`다.
-
-그래서 `Ok`인 조건에는 `ValueExpr::Unsupported`가 없다. 진단은 모두 심각도 `error`, 층 `syntax`다.
-
-`parse`는 `expect`와 `always` 뒤의 코드를 같은 규칙으로 읽는다.
-
-| 조건의 결과 | 줄 |
-|---|---|
-| `Ok` | `Expect`, `Always`. 범위는 문서의 범위다 |
-| `not-supported-yet` | `Unsupported(Form)`. 진단의 범위는 `Node::range` |
-| `number-invalid` | `Broken`. 진단의 범위는 그 수 꼴 조각 |
-| `line-invalid` | `Broken`. 진단의 범위는 `Node::range` |
+`parse`는 판정 줄, `watch`, `wait until` 줄의 조건을 같은 규칙으로 읽는다. 조건이 `Ok`이면 그 줄의 타입이고 범위는 문서의 범위다. `Err`이면 줄은 `Broken`이고 진단은 같은 종류다. 그 범위는 `line-invalid`이면 `Node::range`, 그 밖에는 그 진단의 범위를 문서로 옮긴 것이다.
 
 세 문맥이 같은 해석기를 쓴다. 어느 피연산자를 받는지는 문맥이 정하고, 받지 않는 피연산자는 그 문맥의 진단이다. 구문 오류가 아니다.
 
@@ -345,40 +253,11 @@ value   = NUMBER [ UNIT ] | WORD            # 5.3절의 Number, Quantity, Word
 
 ## 7. 진단
 
-`Diagnostic::kind`는 `DiagnosticKind(kind.as_str())`이고 `kind`는 `ScriptKind`의 갈래다. 지금의 `parse`가 내는 진단의 심각도는 모두 `error`다(계약 22의 `window-not-attached`만 `warning`이다. 20절). `data`는 언제나 `DiagnosticData::None`이다. `message`는 사람이 읽는 한국어 문장이고 계약이 아니다. 아무것도 그 글에 기대지 않는다.
+`Diagnostic::kind`는 `DiagnosticKind(kind.as_str())`이고 `kind`는 `ScriptKind`의 갈래다. 심각도는 `window-not-attached`만 `warning`이고 나머지는 모두 `error`다(20절). `data`는 언제나 `DiagnosticData::None`이다. `message`는 사람이 읽는 한국어 문장이고 계약이 아니다. 아무것도 그 글에 기대지 않는다.
 
 층은 이렇게 가른다: 그 줄의 글만으로 정해지면 `syntax`, 다른 줄과의 관계로 정해지면 `structure`. `binding`은 이 크레이트가 내지 않는다.
 
-| 이름 | 층 | 줄 | 범위 |
-|---|---|---|---|
-| `version-unknown` | `syntax` | `Version`(타입을 지킨다) | 수 토큰 |
-| `title-duplicate` | `structure` | `Test`(타입을 지킨다) | 제목 |
-| `section-order` | `structure` | 타입 있는 줄(타입을 지킨다) | `Node::range` |
-| `not-supported-yet` | `syntax` | `Unsupported(..)` | `Node::range` |
-| `not-supported-yet` | `syntax` | `Unsupported` 값이 든 타입 있는 줄 | 그런 값 가운데 첫 값 |
-| `unknown-keyword` | `syntax` | `Broken` | 첫 토큰 |
-| `number-invalid` | `syntax` | `Broken` | 그 수 꼴 조각(붙은 단위 포함, 띄운 단위 제외) |
-| `line-invalid` | `syntax` | `Broken` | `Node::range` |
-| `tab-in-indent` | `syntax` | `Broken` | 그 줄의 들여쓰기 |
-| `tab-in-line` | `syntax` | `Broken` | 그 탭 한 바이트 |
-| `space-not-ascii` | `syntax` | `Broken` | 그 글자 |
-| `quote-not-ascii` | `syntax` | `Broken` | 그 글자 |
-| `conflict-marker` | `syntax` | `Broken` | 표식 토큰(7바이트) |
-| `indent-not-multiple` | `structure` | `Broken` | `Node::range` |
-| `indent-jump` | `structure` | `Broken` | `Node::range` |
-| `orphan-indent` | `structure` | `Broken` | `Node::range` |
-| `child-not-allowed` | `structure` | `Broken` | `Node::range` |
-
-줄 하나의 진단 수:
-
-- `Unsupported` 줄: 정확히 하나.
-- `Broken` 줄: 정확히 하나. 예외는 줄 머리의 탭으로 깨진 줄 가운데 파일의 첫 줄이 아닌 줄뿐이고, 그 줄에는 진단이 없다.
-- `Uninterpreted` 줄: 없다.
-- 타입 있는 줄: 없거나, 다음에서 하나씩이다: 그 줄의 구문 지적(`version-unknown`이나 값의 `not-supported-yet`), `section-order`, `title-duplicate`.
-
-`Script::diagnostics`는 범위의 시작 순서다. 위의 범위 규칙에서, 한 문서의 두 진단은 같은 바이트에서 시작하지 않는다.
-
-`not-supported-yet`은 "HBT 1의 꼴이지만 이 단계의 부분집합 밖이다"라는 뜻이다. 뒤 계약의 머리로 시작한 줄은 나머지가 올바른지 보지 않았다. 1단계가 끝나도 남고, 부분집합을 넓히는 계약(22)이 없앤다.
+종류마다의 층, 심각도, 줄, 범위, 줄 하나의 진단 수, 진단의 차례는 20절이다. 계약 15의 표는 그 절이 대신했다.
 
 ## 8. 보장
 
@@ -386,11 +265,11 @@ value   = NUMBER [ UNIT ] | WORD            # 5.3절의 Number, Quantity, Word
 2. 빈 줄도 주석 줄도 아닌 줄은 정확히 한 `Node`에 든다. 노드를 바깥에서 안으로, 위에서 아래로 읽으면 그 줄들이 줄 순서대로 나온다.
 3. `Node::range`는 들여쓰기, 줄 끝 주석, 줄바꿈, BOM을 뺀 그 줄이다(3.3절).
 4. 토큰의 범위는 문서의 범위이고, `document.text(range)`는 쓴 그대로의 토큰이다. 한 줄의 토큰 범위들은 줄 순서이고, 겹치지 않고, `Node::range` 안에 있다. 양의 단위 범위는 그 값의 범위 안에 있다.
-5. 깨진 줄과 범위 밖의 줄의 진단 수는 7절과 같다. 그 아래의 줄은 진단을 더하지 않는다.
-6. 진단은 범위의 시작 순서이고 종류는 7절의 고정 이름이다.
+5. 깨진 줄의 진단 수는 20절과 같다. 그 아래의 줄은 진단을 더하지 않는다.
+6. 진단은 범위의 시작 순서이고(시작이 같으면 20절 표의 차례), 종류는 20절의 고정 이름이다.
 7. 양의 단위는 쓴 그대로이고 찾아보지 않는다. 어휘 분석에 단위 표가 없다.
 8. 어떤 결과도 동작, 읽기, 타입이 선언한 것에 기대지 않는다. 같은 바이트는 같은 `Script`를 준다.
-9. `parse_condition`은 어떤 글에도 panic하지 않는다. `Ok`인 조건 안에는 `ValueExpr::Unsupported`가 없다.
+9. `parse_condition`은 어떤 글에도 panic하지 않는다.
 10. `.hbt` 줄의 조건과 `parse_condition`은 같은 문법이다. 같은 조건 글에 대해, `Ok`이면 범위의 기준점만 다른 같은 `Condition`이고 `Err`이면 같은 종류다.
 
 ## 9. "무손실"의 뜻 (ACC-1.4)
@@ -411,7 +290,7 @@ value   = NUMBER [ UNIT ] | WORD            # 5.3절의 Number, Quantity, Word
 - `Decimal`이 부호의 철자를 기억한다(`+12`, `-0`). 그것은 토큰의 글에 있다.
 - `Operand::Bare`가 `.hbt`에서 허용된다. 구문은 받고 `hbs_plan`이 지적한다.
 - `parse_condition`의 범위가 파일의 위치다. `text` 안의 위치다. TOML 문자열에는 탈출이 있을 수 있으므로, 타입 파일과 시뮬레이션 모델의 복호기는 문자열 전체의 범위로 알린다.
-- `Unsupported`나 `Broken` 줄의 자식에 타입이 있다. 모두 `Uninterpreted`다.
+- `Broken` 줄의 자식에 타입이 있다. 모두 `Uninterpreted`다.
 - `Uninterpreted` 줄의 글이 올바르다. 그 줄은 읽지 않았다.
 - `indent_unit`이 2다. 파일이 정한다. 들여쓴 줄이 없으면 `None`이다.
 - 범위가 다른 스냅샷에서도 맞다(`hbs_text.md`).
@@ -420,7 +299,7 @@ value   = NUMBER [ UNIT ] | WORD            # 5.3절의 Number, Quantity, Word
 
 ## 11. 이 단계에 없는 것
 
-계약 15를 쓸 때 뒤로 미룬 것은 모두 계약 22가 받았다(16절). 표면은 지금 있고 본문은 구현 꾸러미 S2-N4a와 S2-N4b가 채운다. 무엇을 어느 꾸러미가 닫는지는 29절이다.
+계약 15를 쓸 때 뒤로 미룬 것은 모두 계약 22가 받았고(16절), 구현 꾸러미 S2-N4a와 S2-N4b가 본문을 채웠다. 무엇을 어느 꾸러미가 닫았는지는 29절이다.
 
 | 미룬 것 | 계약 22의 자리 |
 |---|---|
@@ -656,19 +535,19 @@ pub fn block_of(document: &TextDocument, script: &Script, node: LineId) -> Resul
 }
 pub enum ChildPlace { First, Last, Before(LineId), After(LineId) }                  // + Copy
 pub struct EditPlan { pub patches: Vec<Patch>, pub reparented: Vec<LineId>, pub reindented: Vec<LineId> }
-pub enum EditRefusal { UnknownLine, NotANode, PlaceNotAllowed, BrokenContext, NotOneLine, NotInThisStage }   // + Copy
+pub enum EditRefusal { UnknownLine, NotANode, PlaceNotAllowed, BrokenContext, NotOneLine }   // + Copy
 pub fn edit(document: &TextDocument, script: &Script, op: &EditOp) -> Result<EditPlan, EditRefusal>;
 
 // 빠른 수정(24절)과 표준 표기(25절)
-pub enum FixRefusal { NoFix, NotOfThisDocument, NotInThisStage }                   // + Copy
+pub enum FixRefusal { NoFix, NotOfThisDocument }                                   // + Copy
 pub fn quick_fix(document: &TextDocument, script: &Script, diagnostic: &Diagnostic) -> Result<Vec<Patch>, FixRefusal>;
-pub enum FormatRefusal { HasErrors, NotInThisStage }                               // + Copy
+pub enum FormatRefusal { HasErrors }                                               // + Copy
 pub fn format(document: &TextDocument, script: &Script) -> Result<Vec<Patch>, FormatRefusal>;
 
 // 토큰 부류와 개요(26절)
 pub struct Token { pub range: ByteRange, pub class: TokenClass }                   // + Copy
 #[non_exhaustive] pub enum TokenClass { Keyword, Role, Member, Argument, Name, Type, Number, Unit, Word, Text,
-    Reference, Operator, Comment, Title, Broken, NotInThisStage }                  // + Copy
+    Reference, Operator, Comment, Title, Broken }                                  // + Copy
 pub fn tokens(document: &TextDocument, script: &Script) -> Vec<Token>;
 pub struct OutlineItem { pub line: LineId, pub kind: OutlineKind, pub title: Option<String>, pub depth: u32 }
 pub enum OutlineKind { Test, Step, Setup, Teardown, Group }                         // + Copy
@@ -677,20 +556,20 @@ pub fn outline(script: &Script) -> Vec<OutlineItem>;
 
 ### 16.2 본문의 종류
 
-| 표면 | 본문 | 채우는 꾸러미 |
+| 표면 | 본문 | 채운 꾸러미 |
 |---|---|---|
-| `parse` | 넓혀진 함수(W-1, W-2 (a)). 1단계 입력과 1단계 시험이 고정한 입력의 답은 그대로다. 뒤 계약의 꼴은 지금도 `not-supported-yet`이다 | S2-N4a가 17~21절의 규칙으로 바꾼다 |
-| `parse_condition` | 위와 같다 | S2-N4a |
-| `Keyword::as_str`, `CompareOp::as_str`, `ScriptKind::as_str` | 실제 본문 | 끝났다 |
-| `outline` | 실제 본문(26.2절). 어떤 나무에도 정의된 전함수다 | 끝났다 |
-| `tokens` | 단계 골격. 오류 통로가 없으므로 골격은 값에 보인다: 노드 줄마다 `Node::range`를 덮는 토큰 하나, 부류 `TokenClass::NotInThisStage` | S2-N4a가 26.1절로 바꾸고 `TokenClass::NotInThisStage`를 없앤다 |
-| `block_of`, `edit`, `quick_fix`, `format` | 단계 골격: 어떤 입력에도 그 거절 열거의 `NotInThisStage` | S2-N4b가 22~25절로 바꾸고 세 거절 열거의 `NotInThisStage`를 없앤다 |
+| `parse` | 실제 본문(17~21절) | S2-N4a |
+| `parse_condition` | 실제 본문(21절) | S2-N4a |
+| `Keyword::as_str`, `CompareOp::as_str`, `ScriptKind::as_str` | 실제 본문 | 계약 단위(S2-C1 행 b) |
+| `outline` | 실제 본문(26.2절). 어떤 나무에도 정의된 전함수다 | 계약 단위(S2-C1 행 b) |
+| `tokens` | 실제 본문(26.1절) | S2-N4a. `TokenClass::NotInThisStage`를 없앴다 |
+| `block_of`, `edit`, `quick_fix`, `format` | 실제 본문(22~25절) | S2-N4b. 세 거절 열거의 `NotInThisStage`를 없앴다 |
 
-`parse`가 계약 22의 규칙으로 바뀌면 3~15절 가운데 다음이 효력을 잃는다: 3.2절의 제목 줄 목록(17.2절이 대신한다), 3.3절의 범위 규칙 가운데 `step`(17.2절), 4.4절과 4.5절의 표(19절), 5.1~5.4절(17, 18절), 6절(21절), 7절의 `not-supported-yet` 행과 표(20절), 12절의 1단계 진단 말뭉치(27절이 물러남을 적는다). 1~2절, 3.1절, 4.1~4.3절, 8~10절은 남고 17~21절이 그 위에 더한다.
+S2-N4a가 `parse`를 계약 22의 규칙으로 바꾸어 3~15절 가운데 다음은 효력을 잃었다: 3.2절의 제목 줄 목록(17.2절이 대신한다), 3.3절의 범위 규칙 가운데 `step`(17.2절), 4.4절과 4.5절의 표(19절), 5.1~5.4절(17, 18절), 6절의 문법(21절), 7절의 표(20절), 12절의 1단계 진단 말뭉치(27절이 물러남을 적는다). 그 절들은 대신하는 절을 가리키고 남는 규칙만 적는다. 1~2절, 3.1절, 4.1~4.3절, 8~10절은 남고 17~21절이 그 위에 더한다.
 
 ### 16.3 부분집합 표지의 끝
 
-`NodeKind::Unsupported`, `UnsupportedKind`, `ValueExpr::Unsupported`, `ScriptKind::NotSupportedYet`는 계약 22에서도 남는다. 지금의 `parse`가 그것으로 답하고 병합된 하류가 그 답에 기대기 때문이다(W-1). 하류가 자기 `not-supported-yet`으로 넘겨받은 뒤(행 c, W-4) S2-N4a가 넷을 없앤다. 그 뒤로 이 크레이트에 `not-supported-yet`은 없다.
+`NodeKind::Unsupported`, `UnsupportedKind`, `ValueExpr::Unsupported`, `ScriptKind::NotSupportedYet`는 계약 22의 골격 동안 남았다. 병합된 하류가 그 답에 기댔기 때문이다(W-1). 하류가 자기 `not-supported-yet`으로 넘겨받은 뒤(행 c, W-4) S2-N4a가 넷을 없앴다. 이 크레이트에 `not-supported-yet`은 없다.
 
 ## 17. 어휘
 
@@ -744,6 +623,8 @@ pub fn outline(script: &Script) -> Vec<OutlineItem>;
 3. 그 자리의 키워드가 아니다: `within` 줄의 `full`. 조건 안의 `in`, `contains`, `matches`, `for`, `then`. `wait until` 줄의 `timeout`. `start` 줄의 `as`.
 4. 인자 목록(명령, `call`, `start`, 인자 줄의 인자, 읽기의 인자) 안에서는 그다음 조각이 `=`가 아니다. 인자 목록 밖(`param` 줄의 범위와 기본값, `within`, `wait`, `repeat`, 값 목록, 비교의 값)에서는 이 조건이 없다. 그래서 `param limit current in 0.1 A .. 3 A = 2 A`의 `3 A`는 양이다.
 
+3번의 자리 키워드는 이렇게 읽는다(꾸러미 S2-N4a의 읽기 3, 4): `for D`의 값 뒤에서는 `then`도 단위가 아니다(18.2절의 `then-reserved`가 그 자리다). 원천의 인자 값과 `call` 원천의 맨 앞 값 뒤에서는 `in`, `contains`, `matches`, `for`, `then`, `timeout`이 단위가 아니다(21절: 원천이 끝난다). 시험의 값 뒤에서 `timeout`은 `wait until` 줄에서만 키워드다. 그래서 `parse_condition("x == 5 timeout")`의 값은 양 `5 timeout`이다.
+
 ### 17.6 단위의 글자
 
 붙은 단위나 단위 낱말에 ASCII가 아닌 글자가 있으면 줄은 `Broken`, `unit-not-ascii`이고 범위는 그 단위 전체다(`500µA`의 `µA`, `10 kΩ`의 `kΩ`). 빠른 수정이 있는 글자는 24절의 표다. 단위는 그 밖에는 쓴 그대로이고 표에서 찾지 않는다.
@@ -753,7 +634,7 @@ pub fn outline(script: &Script) -> Vec<OutlineItem>;
 - **`"..."`.** 조각 전체가 큰따옴표 구간 하나이면 `Text`다. 값은 따옴표 안의 글에서 탈출을 푼 것이다: `\"` `\\` `\n` `\r` `\t`, 그리고 `\xNN`(16진 숫자 둘, 값이 `7F` 이하)이다. 그 밖의 `\`는 줄을 `Broken`, `escape-invalid`로 만든다. 범위는 `\`와 그다음 글자다(`\p`). `\x` 뒤에 16진 숫자가 둘이 아니면 범위는 `\x`이고, 둘인데 `7F`보다 크면 범위는 `\xNN` 네 바이트다. 한 조각에서는 처음 걸린 탈출이 결과다.
 - **`'...'`.** 조각 전체가 작은따옴표 구간 하나이면 `Raw`다. 값은 따옴표 안의 글이고 `''`는 작은따옴표 하나다. 탈출은 없다.
 - **`hex"..."`.** 조각이 `hex`와 큰따옴표 구간 하나이면 `Bytes`다. 따옴표 안은 비었거나, 16진 숫자 두 개씩의 묶음이 이어지거나 U+0020 하나로 나뉜 것이다(`hex"DEADBEEF"`, `hex"DE AD BE EF"`). 그 밖이면 줄은 `Broken`, `line-invalid`다.
-- 따옴표 구간이 조각의 일부만 덮거나(`a"b"`), 닫히지 않았으면 값이 아니다(`line-invalid`).
+- 따옴표 구간이 조각의 일부만 덮거나(`a"b"`), 닫히지 않았으면 값이 아니다(`line-invalid`). 수 꼴 조각도 그렇다: `12"V"`는 단위 `"V"`의 양이 아니다(꾸러미 S2-N4a의 읽기 5).
 
 ### 17.8 참조
 
@@ -773,6 +654,7 @@ pub fn outline(script: &Script) -> Vec<OutlineItem>;
 
 - 이유: 나무를 걷는 이 크레이트의 함수들과 `Node`의 파생 `Clone`, `PartialEq`, `Debug`, `Drop`이 단계마다 한 번 되부른다. 문서는 바깥 입력이므로 그 깊이가 스택의 깊이를 정하면 안 된다(`quality-rules.md` ER-5, RS-5). 테스트가 쓰는 가장 깊은 줄은 깊이 12쯤이다(파일, 테스트, step, 겹친 반복 몇, 명령, 창, 판정 줄). 16은 그 위에 여유를 두고 걷기를 작은 고정 단 수로 묶는다.
 - 설계 11장의 "임의 깊이"는 "이 상한까지의 어떤 깊이"로 읽는다. 설계의 글은 주도 세션이 맞춘다.
+- `depth-limit` 줄은 사슬에 들지 않는다. 그래서 그 아래의 깊이 모르는 줄도 깊이 17을 넘지 않고, 깊이 17 이상의 줄은 부모가 없어 `indent-jump`(또는 `orphan-indent`)다. `depth-limit`은 깊이가 정확히 16인 줄에만 난다(꾸러미 S2-N4a의 읽기 1).
 
 ## 18. 줄의 꼴
 
@@ -828,6 +710,9 @@ pub fn outline(script: &Script) -> Vec<OutlineItem>;
 - **`then`.** `expect`, `always`, `never`, `watch` 줄에서 조건(과 `for 값`)이 끝난 자리의 조각이 `then`이면 줄은 `Broken`, `then-reserved`이고 범위는 그 조각이다(설계 6.5절: 순서 있는 기대를 위해 예약한 낱말). 아무것도 가정하지 않는다.
 - 값의 꼴은 17.4~17.9절이고, 값에서 걸린 진단(`number-invalid`, `unit-on-radix`, `unit-not-ascii`, `escape-invalid`)이 그 줄의 진단이다.
 - 인자 이름이 겹치는지, 맨 앞 값을 받는지, 값의 타입과 단위가 맞는지, 이름이 있는지는 보지 않는다. `hbs_plan`의 일이다.
+- 머리는 첫 토큰으로 가르고(18.1절), 꼴은 조각으로 읽는다. 그래서 `main.set=3`은 `unknown-keyword`이고 범위는 `main.set=3`이다. 인자 줄만 첫 조각과 둘째 조각으로 본다. `hbt` 줄도 조각으로 읽으므로 `hbt 01=`은 `01`의 `number-invalid`다(꾸러미 S2-N4a의 읽기 6).
+- `for each` 줄의 `,`는 넷째 토큰이 정확히 `in`일 때 그 뒤의 토큰에서만 뗀다(17.3절). 그 밖의 `for` 줄은 어차피 꼴이 아니다(읽기 7).
+- `start` 줄은 이름 다음 조각이 `as`이면 맨 앞 값을 읽지 않는다: `start bus.log as trace`의 `as`는 값이 아니다. 21절의 `call` 원천이 줄의 낱말을 맨 앞 값으로 읽지 않는 것과 같다(읽기 8).
 
 ## 19. 자리와 구획 순서
 
@@ -847,7 +732,7 @@ pub fn outline(script: &Script) -> Vec<OutlineItem>;
 | 파일과 테스트의 `setup`, `teardown` | 항목 줄 가운데 `repeat`와 `for each`를 뺀 것(설계 6.6절: 반복은 "본문, step, 그룹") |
 | 명령, `call`, `start` | 인자 줄, `within` |
 | `within` | `expect`, `always`, `never`, `let` |
-| 그 밖의 타입 있는 줄, `Unsupported`, `Broken` | 없음 |
+| 그 밖의 타입 있는 줄, `Broken` | 없음 |
 
 받지 않으면 `Broken`, `child-not-allowed`다. 그 줄은 묶는 머리가 되므로 그 아래의 줄은 `Uninterpreted`다.
 
@@ -907,7 +792,6 @@ pub fn outline(script: &Script) -> Vec<OutlineItem>;
 | `indent-jump` | `structure` | `error` | `Broken` | `Node::range` |
 | `orphan-indent` | `structure` | `error` | `Broken` | `Node::range` |
 | `child-not-allowed` | `structure` | `error` | `Broken` | `Node::range` |
-| `not-supported-yet` | `syntax` | `error` | 7절. S2-N4a가 없앤다 | 7절 |
 | `always-needs-window` | `structure` | `error` | `Always`(타입을 지킨다) | 19.3절 |
 | `empty-window` | `structure` | `error` | `Within`(타입을 지킨다) | 19.3절 |
 | `unit-not-ascii` | `syntax` | `error` | `Broken` | 그 단위(17.6절) |
@@ -929,7 +813,7 @@ pub fn outline(script: &Script) -> Vec<OutlineItem>;
 - 타입 있는 줄: 없거나, 위 표에서 그 줄에 걸리는 종류마다 하나씩이다. `section-order`, `title-duplicate`, `id-duplicate`, `step-in-step`과 19.3절의 종류는 함께 걸릴 수 있다(창 밖의 `always … for 1 s`는 `always-needs-window`와 `hold-not-allowed`를 함께 받는다).
 - `Uninterpreted` 줄: 없다.
 
-`Script::diagnostics`는 범위의 시작 순서이고, 시작이 같으면 위 표의 순서다. 계약 15와 달리 두 진단이 같은 바이트에서 시작할 수 있다(`section-order`와 `always-needs-window`는 둘 다 `Node::range`다).
+`Script::diagnostics`는 범위의 시작 순서이고, 시작이 같으면 위 표의 순서다(꾸러미 S2-N4a의 읽기 10). 계약 15와 달리 두 진단이 같은 바이트에서 시작할 수 있다(`section-order`와 `always-needs-window`는 둘 다 `Node::range`다).
 
 ## 21. 조건 문법
 
@@ -949,6 +833,7 @@ OP      = "==" | "!=" | "<" | "<=" | ">" | ">="
 - **비교가 없는 원천**은 `ConditionTest::Occurs`("발생한다")다. 사건에만 쓰는지는 계획이 본다.
 - `contains`와 `matches`의 값은 값 하나다(글, 원문, 참조. 어느 것을 받는지는 계획이 본다). `matches`는 `*`, `?`의 양 끝 고정 와일드카드이고 정규식이 아니다(설계 6.4절).
 - `Condition::range`는 원천의 첫 바이트부터 시험의 마지막 바이트까지이고, `Occurs`이면 원천의 마지막 바이트(인자 포함)까지다.
+- `parse_condition`의 `line-invalid` 범위는 6절 그대로다: 첫 토큰의 시작부터 마지막 토큰의 끝까지, 토큰이 없으면 `0..0`이다. 값에서 걸린 종류의 범위는 17절의 것이다(꾸러미 S2-N4a의 읽기 9).
 - `parse_condition`은 `for`, `then`, `timeout`을 읽지 않는다: 머무름과 시간 제한은 줄의 것이다. 조건 뒤에 조각이 남으면 `line-invalid`다. 세 문맥(`.hbt`, 시뮬레이션 모델의 `when`, 타입 파일의 `when`과 `safe.confirm`)이 같은 해석기를 쓰고, 문맥이 받지 않는 꼴은 그 문맥의 진단이다(W-4: 각 소비자의 자기 `not-supported-yet`).
 
 ## 22. 주석과 빈 줄의 소속
@@ -959,7 +844,9 @@ OP      = "==" | "!=" | "<" | "<=" | ">" | ">="
 - 줄 끝 주석은 그 줄에 속한다.
 - 빈 줄은 어느 노드에도 속하지 않고 제자리에 남는다. 빈 줄 바로 위의 주석 줄은 어느 노드에도 속하지 않는다.
 - `block_of(node)`의 `first`는 그 노드에 속한 가장 위의 주석 줄(없으면 노드의 줄), `last`는 노드의 하위 나무의 마지막 줄이다. 그 사이의 빈 줄과 주석 줄도 블록에 든다.
-- 거절: 스냅샷에 없는 줄 id는 `UnknownLine`, 빈 줄이나 주석 줄은 `NotANode`다.
+- "들여쓰기가 같다"는 들여쓰기의 바이트가 같다는 것이다. 들여쓰기가 다른 주석 줄이 끼면 거기서 이어짐이 끊기고, 그 위의 주석 줄은 아래 노드에 속하지 않는다.
+- `block_of`는 깨진 줄에도 답한다: 그 줄과 그 아래의 묶인 줄이 블록이다. 편집이 깨진 줄을 받는지는 23절이 정한다.
+- 거절: 스냅샷에 없는 줄 id는 `UnknownLine`, 빈 줄이나 주석 줄, 그리고 스크립트에 노드가 없는 줄은 `NotANode`다.
 
 ## 23. 구조 편집
 
@@ -967,17 +854,21 @@ OP      = "==" | "!=" | "<" | "<=" | ">" | ">="
 
 | 편집 | 바이트 |
 |---|---|
-| `ReplaceToken` | 그 범위의 바이트가 `text`가 된다. 범위는 한 줄 안이어야 한다 |
-| `AddArgument` | 그 줄의 마지막 코드 토큰 뒤, 줄 끝 주석 앞의 공백 구간 앞에 ` 이름=값`을 넣는다 |
-| `InsertChild` | 부모의 들여쓰기에 한 단위(파일의 단위, 없으면 2)를 더한 들여쓰기와 `text`로 된 줄 하나를 넣는다. 줄바꿈은 이웃 줄의 것이다. `text`에 줄바꿈이 있으면 `NotOneLine`이다 |
-| `InsertUses` | `uses 타입 역할` 줄을 마지막 `uses`나 `import` 줄 뒤에, 없으면 `hbt` 줄과 맨 앞의 주석 줄들 뒤에 넣는다 |
-| `RemoveBlock` | `block_of`의 줄들을 지운다 |
-| `MoveBlock` | `block_of`의 줄들을 새 자리로 옮기고 다시 들여 쓴다. 머리 공백만 바뀐 줄은 `reindented`에, 소속 노드가 바뀐 줄(옛 이웃에 붙어 있던 주석이 남는 경우 같은 것)은 `reparented`에 적는다 |
+| `ReplaceToken` | 그 범위의 바이트가 `text`가 된다. 범위는 한 줄의 내용(줄바꿈과 BOM 밖) 안이어야 한다. 그렇지 않거나 스냅샷의 범위가 아니면 `NotOneLine`이고, `text`에 줄바꿈이 있어도 `NotOneLine`이다 |
+| `AddArgument` | 그 줄의 마지막 코드 토큰 뒤, 줄 끝 주석 앞의 공백 구간 앞에 ` 이름=값`을 넣는다. 인자를 받는 줄은 명령, `call`, `start`, 인자 줄, 그리고 원천이 읽기나 `call`인 판정 줄, `watch`, `wait until`, `let` 줄이다. 그 밖의 줄은 `PlaceNotAllowed`다. 편집 뒤 그 줄의 인자는 하나 늘고 마지막 인자의 이름이 `name`이어야 한다. 그래서 끝에 `as 핸들`이 있는 `start` 줄과 비교가 있는 판정 줄은 `PlaceNotAllowed`다. `value`에 줄바꿈이 있으면 `NotOneLine`이다 |
+| `InsertChild` | 부모의 들여쓰기에 한 단위(파일의 단위, 없으면 2)를 더한 들여쓰기와 `text`로 된 줄 하나를 넣는다. `text`에 줄바꿈이 있으면 `NotOneLine`이다. 자리는 `First`가 부모 줄 바로 아래, `Last`가 부모의 하위 나무 마지막 줄 다음, `Before(c)`가 `c`의 블록(22절) 앞, `After(c)`가 `c`의 하위 나무 마지막 줄 다음이다. 그래서 새 줄은 노드와 그 노드에 속한 주석 사이에 들지 않는다. `c`가 부모의 자식이 아니면 `PlaceNotAllowed`다. 새 줄은 편집 뒤 그 부모의 타입 있는 자식이어야 한다: 빈 글, 주석, 더 깊은 들여쓰기는 `PlaceNotAllowed`다 |
+| `InsertUses` | `uses 타입 역할` 줄을 마지막 `uses`나 `import` 줄의 하위 나무 뒤에, 없으면 `hbt` 줄과 맨 앞의 주석 줄들 뒤에 넣는다. "맨 앞의 주석 줄들"은 `hbt` 줄 다음(그 줄이 파일의 첫 노드 줄일 때. 아니면 파일의 처음)부터 이어지는 주석 줄이고, 빈 줄이나 노드 줄에서 끝난다. 그 주석 줄 가운데 들여쓰기가 없는 것은 새 줄 바로 위에 오므로 새 줄에 속하게 되고, 소속이 바뀌었으면 `reparented`에 적힌다 |
+| `RemoveBlock` | `block_of`의 줄들을 줄바꿈과 함께 지운다. 블록이 문서의 마지막 줄까지이고 그 줄에 줄바꿈이 없으면, 블록 위 줄의 줄바꿈을 지워서 문서는 여전히 줄바꿈 없이 끝난다 |
+| `MoveBlock` | `block_of`의 줄들을 새 자리로 옮기고 다시 들여 쓴다. 새 자리는 `before`의 블록 앞, `before`가 없으면 부모의 하위 나무 마지막 줄 다음(부모가 파일이면 마지막 파일 깊이 노드의 하위 나무 다음)이다. 옮긴 노드의 들여쓰기는 부모의 들여쓰기에 한 단위를 더한 것(파일이면 없음)이고, 블록의 다른 줄도 같은 칸만큼 움직인다. 빈 줄은 그대로다. 칸을 줄일 때 앞 공백이 모자란 주석 줄은 있는 공백만 잃는다. 옮긴 줄은 자기 줄바꿈을 지닌다. 머리 공백만 바뀐 줄은 `reindented`에, 소속 노드가 바뀐 줄(옛 이웃에 붙어 있던 주석이 남는 경우 같은 것)은 `reparented`에 적는다. `before`가 부모의 자식이 아니거나, 부모가 옮기는 블록의 노드이거나 그 하위 나무에 있으면 `PlaceNotAllowed`다. 블록이 제자리에 남으면(새 자리가 블록의 처음이나 끝) 패치는 바뀌는 들여쓰기뿐이다 |
 
-- 문법이 그 자리에 그 줄을 받지 않으면(19.1절) `PlaceNotAllowed`다.
-- `Broken`, `Unsupported`, `Uninterpreted` 줄이나 그 머리를 건드리는 편집은 `BrokenContext`다.
-- 편집 뒤의 문서를 해석하면 새 진단이 없다(S2-N4b의 수용 기준).
-- 옮긴 줄의 `LineId`가 남는지는 `hbs_text`의 줄 옮기기(계약 13 넓힘, OD-35)가 정한다. `EditPlan`은 어느 경우든 주어진 스냅샷의 id를 적는다.
+- 문법이 그 자리에 그 줄을 받지 않으면(19.1절) `PlaceNotAllowed`다. 편집은 편집 뒤의 글을 해석해서 본다: 편집이 놓은 줄이 뜻한 자리의 타입 있는 줄이 아니거나, 타입 있던 줄이 깨지거나, 새 진단이 있으면 `PlaceNotAllowed`다.
+- 새 진단은 줄마다, 종류마다 센다. 편집 뒤의 진단은 그 줄이 온 스냅샷 줄에 같은 종류의 진단이 남아 있을 때만 새것이 아니다. 새 줄의 진단은 모두 새것이다. 경고(`window-not-attached`)도 센다. 그래서 창을 비우는 `RemoveBlock`, 빈 창을 넣는 `InsertChild`도 `PlaceNotAllowed`다.
+- 편집하는 줄(바꾸는 줄, 인자를 더하는 줄, 자식을 넣을 부모, 지우거나 옮기는 블록의 줄, 옮겨 갈 부모)이 `Broken`이나 `Uninterpreted`이면 `BrokenContext`다. 편집 뒤에 타입 있던 줄이나 새 줄이 깨진 줄에 묶이게 되면(4.2절 1번) 역시 `BrokenContext`다.
+- 편집 뒤의 문서를 해석하면 새 진단이 없다(S2-N4b의 수용 기준). 편집 밖의 줄은 바이트와 `LineId`를 지킨다.
+- 줄바꿈: 새 줄은 그 자리 위의 가장 가까운, 줄바꿈이 있는 줄의 줄바꿈을 쓴다. 파일의 처음이면 아래 줄의 것이고, 어느 줄에도 없으면 LF다. 마지막 줄에 줄바꿈이 없는 문서의 끝에 넣는 줄은 줄바꿈을 줄 앞에 두므로, 문서는 여전히 줄바꿈 없이 끝난다. BOM은 언제나 문서의 첫 바이트로 남는다. 그래서 첫 줄을 지우거나 첫 줄 앞에 넣으면 BOM 뒤의 줄이 바뀐다.
+- `reparented`는 편집 전후에 모두 주석 줄인 스냅샷 줄 가운데 소속(22절)이 바뀐 줄이다: 다른 스냅샷 줄의 노드, 새 줄, 소속 없음 사이의 어떤 바뀜도 든다. `InsertUses`, `RemoveBlock`, `MoveBlock`이 낼 수 있다. `reindented`는 옮긴 줄 가운데 앞 공백이 바뀐 줄이다. 둘 다 스냅샷의 줄 차례이고 줄 id는 스냅샷의 것이다.
+- 옮긴 줄의 `LineId`가 남는지는 `hbs_text`의 줄 옮기기(계약 13 넓힘, OD-35)가 정한다. `EditPlan`은 어느 경우든 주어진 스냅샷의 id를 적는다. 이 크레이트의 패치는 지우고 넣으므로, 옮긴 줄은 `hbs_text`의 편집 규칙(`hbs_text.md` 4.3절)으로 새 id를 받는다.
+- `block_of`와 `edit`은 어떤 문서와 그 스크립트에도 panic하지 않는다. 스크립트는 그 문서의 `parse` 결과다.
 
 ## 24. 빠른 수정
 
@@ -991,6 +882,13 @@ OP      = "==" | "!=" | "<" | "<=" | ">" | ">="
 | `quote-not-ascii` | 그 줄의, 따옴표 구간과 제목과 주석 밖의 모든 U+201C, U+201D가 `"`, U+2018, U+2019가 `'`가 된다. 원래 줄에서 밖에 있던 것을 한꺼번에 바꾸므로 짝이 함께 바뀐다 |
 | `unit-not-ascii` | 진단의 범위(단위) 안에서 U+00B5 `µ`와 U+03BC `μ`가 `u`, U+2126 `Ω`와 U+03A9 `Ω`가 `ohm`, U+2103 `℃`가 `degC`가 된다. 범위에 이 다섯 밖의 ASCII 아닌 글자가 있으면 `NoFix`다 |
 | `window-not-attached` | 그 `within` 줄과 하위 나무의 줄 가운데 빈 줄이 아닌 것의 머리에 한 단위의 공백을 더한다(설계 6.5절, 6.9절) |
+
+- 진단이 이 스크립트의 것인지(`Script::diagnostics`에 같은 진단이 있고 범위가 문서의 것인지)를 먼저 보고, 그다음 종류를 본다. 그래서 다른 스크립트의 진단은 고칠 수 있는 종류여도 `NotOfThisDocument`다.
+- `tab-in-indent`의 "파일의 모든 줄"은 노드 줄, 주석 줄, 빈 줄을 모두 가리킨다.
+- 글자 셋(`tab-in-line`, `space-not-ascii`, `quote-not-ascii`)의 "그 줄"은 진단의 범위가 시작하는 줄이다. 따옴표 구간과 주석은 그 줄을 지금 그대로 읽어 정한다. 제목 줄에는 바꿀 글자가 없다.
+- 패치는 문서 차례이고, 바꾸는 글자마다(창은 줄마다 머리에 넣는 공백마다, 단위는 그 단위 하나) 패치 하나다. 바꿀 것이 없으면 `NoFix`다.
+- 고친 문서에 그 종류의 진단이 다시 없다는 것은 고치는 줄의 진단에만 해당한다. 수정 뒤의 다른 진단은 약속하지 않는다(줄 머리 탭을 바꾸어 파일의 단위가 바뀌는 경우 같은 것).
+- `quick_fix`는 어떤 문서와 그 스크립트, 어떤 진단에도 panic하지 않는다.
 
 말뭉치 `fixtures/s2/script/fix/`의 쌍이 각 줄의 바이트를 고정한다(27절).
 
@@ -1007,6 +905,15 @@ OP      = "==" | "!=" | "<" | "<=" | ">" | ">="
 - **바꾸지 않는 것.** 제목과 `about`의 글, 주석과 줄 끝 주석 앞의 공백 구간, 빈 줄, 따옴표 안의 글, 수의 철자(`0x`, `_`, 부호, 끝의 0), BOM, 줄바꿈, 마지막 줄바꿈의 유무.
 - **거절.** 스크립트에 층 `syntax`나 `structure`의 `error` 진단이 하나라도 있으면 통째로 `HasErrors`이고 패치가 없다(OD-23 (i)). 경고(`window-not-attached`)는 거절하지 않는다.
 - **보장.** 결과에 `format`을 다시 하면 패치가 없다. 정리한 문서는 같은 노드 종류와 값을 같은 순서로 갖고 새 진단이 없다. 이미 표준인 문서는 패치가 없다.
+- **읽기.** 계획과 이 절이 글자로 정하지 않아 S2-N4b가 정한 것이다(30절 35번).
+  - 제목 줄(`test`, `about`, `step`)은 들여쓰기만 바뀐다. 키워드와 제목 사이의 공백도 그대로다: 3.3절이 제목 줄의 범위를 코드와 따로 정한다.
+  - 줄 끝 주석이 없는 줄의 코드 뒤 공백은 바꾸지 않는다(계획 OD-23은 (b)의 "줄 끝 공백"을 고르지 않았다).
+  - 인자 목록의 맨 앞 값(18.2절)도 인자의 값이다: `main.set 12 V`는 `main.set 12V`가 된다. 원천의 인자 값과 `call` 원천의 맨 앞 값도 그렇다.
+  - 표준 철자로 읽으면 다른 값이 되는 양은 쓴 띄움을 지킨다(위의 보장 때문이다): 붙이면 `0x1`이 되는 `limit=0 x1`, `_`와 숫자로 시작하는 단위(`rate=1 _5`), 떼면 `full`이 그 자리의 키워드가 되는 `within 3full`. 띄운 것은 공백 하나로 쓴다.
+  - 들여쓰기에 탭이 있는 주석 줄과 단위의 배수가 아닌 주석 줄은 바꾸지 않는다.
+  - 나무에 `Broken`이나 `Uninterpreted` 줄이 있는 스크립트도 `HasErrors`다.
+  - 패치는 문서 차례이고, 바뀌는 들여쓰기 하나와 바뀌는 코드(`Node::range`) 하나가 저마다 패치 하나다.
+- `format`은 어떤 문서와 그 스크립트에도 panic하지 않는다.
 
 말뭉치 `fixtures/s2/script/fmt/`의 쌍이 바이트를 고정한다(27절).
 
@@ -1032,7 +939,9 @@ OP      = "==" | "!=" | "<" | "<=" | ">" | ">="
 | `Operator` | 이름 사이의 `.`, `=`, `..`, `+-`, `,`, 비교 연산자 |
 | `Comment` | 주석 줄의 `#`부터 끝, 줄 끝 주석 |
 | `Title` | `test`, `step`의 제목, `about`의 글 |
-| `Broken` | `Broken`, `Unsupported`, `Uninterpreted` 줄의 코드 토큰. 그 줄의 줄 끝 주석은 `Comment`다 |
+| `Broken` | `Broken`, `Uninterpreted` 줄의 코드 토큰. 그 줄의 줄 끝 주석은 `Comment`다 |
+
+`Operand::Bare`의 부류는 `Member`다: 맨 이름은 그 문맥이 읽는 것의 읽기나 필드다(타입 파일의 `output == off`. 꾸러미 S2-N4a의 읽기 2).
 
 화면 기준(`ux.md` 9절 "구문 색")의 여섯 종류와의 대응은 G 차선의 `token_kind`가 정한다. 이 문서가 권하는 대응은 키워드 ← `Keyword`, 이름 ← `Role`·`Argument`·`Name`, 명령 ← `Member`, 값 ← `Number`·`Unit`·`Word`, 글 ← `Text`·`Title`, 주석 ← `Comment`이고, `Type`, `Reference`, `Operator`, `Broken`은 색이 없다(`editor.foreground`).
 
@@ -1042,7 +951,7 @@ OP      = "==" | "!=" | "<" | "<=" | ">" | ">="
 
 - `title`: 테스트의 제목, 제목이 있는 `step`의 제목, 그룹의 이름. `setup`, `teardown`, 제목 없는 `step`은 `None`이다.
 - `depth`: 그 항목을 품는 개요 항목의 수. 파일 깊이의 테스트, 그룹, 파일의 `setup`·`teardown`은 0이다. 개요에 들지 않는 줄(`for each`, `repeat`, 명령)은 깊이를 더하지 않는다.
-- 나무의 모든 노드를 본다. `Broken`, `Unsupported`, `Uninterpreted` 줄은 항목이 아니다.
+- 나무의 모든 노드를 본다. `Broken`, `Uninterpreted` 줄은 항목이 아니다.
 
 ## 27. fixture (계약 22)
 
@@ -1131,7 +1040,7 @@ pub fn condition_of(text: &str, source: Source, check: Check) -> Condition;
 
 사례마다 그 종류가 걸린 줄과 걸리지 않은 이웃 노드 줄이 있다. 줄과 범위가 덮는 글은 `tests/s2_diag/`의 표와 `.diag`가 같다.
 
-1단계 해석기는 계약 22의 종류를 내지 않으므로, 종류마다의 층과 심각도(20절의 표)는 `src/kind.rs`의 단위 시험 `every_kind_has_the_layer_and_severity_of_the_table_of_section_20`이 그 표를 손으로 옮긴 것과 견준다. 30종류 모두이고, 이 크레이트의 진단 하나가 그 층, 심각도, 이름, 범위, 빈 데이터를 갖는지도 본다.
+종류마다의 층과 심각도(20절의 표)는 `src/kind.rs`의 단위 시험 `every_kind_has_the_layer_and_severity_of_the_table_of_section_20`이 그 표를 손으로 옮긴 것과 견준다. 29종류 모두이고, 이 크레이트의 진단 하나가 그 층, 심각도, 이름, 범위, 빈 데이터를 갖는지도 본다. `parse`가 내는 진단은 `tests/reference/`가 `.diag`와 바이트로 견준다.
 
 | 사례 | 담은 것 | 진단 수 |
 |---|---|---|
@@ -1184,7 +1093,6 @@ pub fn condition_of(text: &str, source: Source, check: Check) -> Condition;
 
 10절에 더한다.
 
-- 지금의 `parse`가 계약 22의 갈래를 낸다. S2-N4a 전까지는 내지 않는다(16.2절).
 - 구조 지적(`structure`)이 있는 줄에 타입이 없다. 19.3절의 줄은 타입을 지킨다. 타입이 없는 것은 `Broken` 줄뿐이다.
 - `ParamType::Word("voltage")`가 차원이다. 쓴 낱말이다. `ValueExpr::Word`는 열거 낱말, 역할, 핸들, `true`일 수 있다.
 - `ValueExpr::Raw`가 경로다, `ValueExpr::Text`가 경로가 아니다. 무엇이어야 하는지는 매개변수의 선언된 타입이 정한다(`path-needs-raw`는 계획의 것).
@@ -1192,17 +1100,19 @@ pub fn condition_of(text: &str, source: Source, check: Check) -> Condition;
 - `format`, `edit`, `quick_fix`가 문서를 바꾼다. 한 스냅샷에 대한 패치를 돌려줄 뿐이다. 범위와 `LineId`는 그 스냅샷의 것이다(`hbs_text.md`).
 - `format`이 파일을 올바르게 만든다. 오류가 있는 파일은 거절한다.
 - 두 진단의 시작이 다르다. 계약 22에서는 같을 수 있다(20절).
-- 지금의 `tokens`가 부류를 준다. S2-N4a 전까지는 노드 줄마다 `NotInThisStage` 토큰 하나다.
+- 편집이 문서의 진단을 없앤다. 새 진단을 만들지 않을 뿐이다(23절).
+- `MoveBlock`으로 옮긴 줄이 `LineId`를 지킨다. 지우고 넣는 패치이므로 새 id를 받는다(23절).
+- `format`이 줄 끝 공백이나 마지막 줄바꿈을 고친다. 고치지 않는다(25절).
 - `MAX_DEPTH`의 값. 그 값에 기대는 기준은 자기 경계 사례(`depth_limit`)뿐이다.
 - `parse`의 비용. 1만 줄 문서의 측정은 S2-N5가 보고한다(ACC-2.1).
 
-## 29. 이 단계에 없는 것과 구현 꾸러미가 닫는 것
+## 29. 구현 꾸러미가 닫은 것
 
-| 꾸러미 | 닫는 것 |
-|---|---|
-| S2-N4a | 17~21절의 `parse`와 `parse_condition`. `parse(&document_<id>()) == script_<id>()`(다섯 파일, 진단 없음). `S2_DIAG_CASES`의 사례마다 `.diag`와 바이트로 같음, 오류 말뭉치의 이 크레이트 층 줄. 생성한 유효 나무가 진단 없이 그 나무로 다시 읽힌다는 속성(해석기와 코드를 나누지 않는 출력기로). 임의 UTF-8 문서의 덮음, 범위, panic 없음, 줄마다의 진단 수, `Unsupported`와 `not-supported-yet`이 없음. `tokens`(26.1절의 덮음 속성). 1만 줄 문서가 진단 없이 읽히고 노드 수가 맞음(시간은 재지 않는다). `depth-limit`의 경계와 그 하나 위. 16.3절의 넷과 `TokenClass::NotInThisStage`를 없앤다 |
-| S2-N4b | 22~25절. `FIX_CASES`와 `FMT_CASES`의 쌍, `format`의 멱등과 "같은 스크립트"(무작위 공백으로 찍은 유효 나무의 속성), BOM과 CRLF가 남음. `EditOp`마다 편집 국소성, 줄 끝 주석이 있는 줄의 `AddArgument`, `for each` 안팎으로 `step`을 옮길 때의 `reindented`와 남는 주석의 `reparented`, 문법이 막는 자리와 깨진 문맥의 거절, 편집 뒤 새 진단 없음. 세 거절 열거의 `NotInThisStage`를 없앤다 |
-| S2-N5 | `hbs fmt`(계약 50의 `fmt` 절). 이 크레이트의 표면만 쓴다 |
+| 꾸러미 | 닫은 것 | 시험(`tests/`의 모듈) |
+|---|---|---|
+| S2-N4a | 17~21절의 `parse`와 `parse_condition`. `parse(&document_<id>()) == script_<id>()`(다섯 파일, 진단 없음). `S2_DIAG_CASES`의 사례마다 `.diag`와 바이트로 같음, 오류 말뭉치의 이 크레이트 층 줄. 생성한 유효 나무가 진단 없이 그 나무로 다시 읽힌다는 속성(해석기와 코드를 나누지 않는 출력기로). 임의 UTF-8 문서의 덮음, 범위, panic 없음, 줄마다의 진단 수, 부분집합 표지가 없음. `tokens`(26.1절의 덮음 속성). 1만 줄 문서가 진단 없이 읽히고 노드 수가 맞음(시간은 재지 않는다). `depth-limit`의 경계와 그 하나 위. 16.3절의 넷과 `TokenClass::NotInThisStage`를 없앴다 | `scripts_read`, `reference`, `lossless`, `properties`, `properties::trees`, `rules`, `conditions_read`, `s2_surface::tokens` |
+| S2-N4b | 22~25절. `FIX_CASES`와 `FMT_CASES`의 쌍. `format`의 멱등과 "같은 스크립트": 생성한 유효 나무를 무작위 공백, 단위, BOM, CRLF로 찍은 글이 표준 표기로 찍은 글과 바이트로 같아지고, 그 글이 같은 나무로 읽히고 다시 패치가 없음. `EditOp`마다 편집 국소성(편집 밖의 줄이 바이트와 id를 지킴)과 편집 뒤 새 진단 없음, 줄 끝 주석이 있는 줄의 `AddArgument`, `for each` 안팎으로 `step`을 옮길 때의 `reindented`와 남는 주석의 `reparented`, 문법이 막는 자리와 깨진 문맥의 거절, BOM과 CRLF가 남음. 생성한 나무의 무작위 편집과 임의 글에서의 panic 없음, 패치가 적용됨. 세 거절 열거의 `NotInThisStage`를 없앴다 | `s2_surface::edits`, `s2_surface::fixes`, `s2_surface::standard`, `properties::trees`, `properties::tools`, `s2_surface`(골격이 없음) |
+| S2-N5 | `hbs fmt`(계약 50의 `fmt` 절). 이 크레이트의 표면만 쓴다 | `hbs_cli` |
 
 ## 30. 계획의 글자보다 더 정한 것 (계약 22)
 
@@ -1235,3 +1145,14 @@ pub fn condition_of(text: &str, source: Source, check: Check) -> Condition;
 | 23 | 표준 표기에서 주석 줄을 다시 들여 쓴다. 인자 값은 읽기의 인자와 인자 줄에서도 붙인다. `let`, `param`의 `=`는 띄운다 | 부록 A 3.2절 11번. 주석 줄을 두면 단위가 바뀔 때 `orphan-indent`가 생긴다 |
 | 24 | `ParamType::Word`는 점 없는 모든 낱말(장비 타입 포함), `TypeName`은 점 있는 것 | 부록 A 3.1절: "which word is a dimension is the plan's question" |
 | 25 | 오류 말뭉치의 위치는 파일의 것이다 | 계획 OD-25 (a) |
+| 26 | 편집은 편집 뒤의 글을 해석해서 본다. 놓은 줄이 뜻한 자리의 타입 있는 줄이 아니거나, 타입 있던 줄이 깨지거나, 새 진단이 있으면 `PlaceNotAllowed`다 | 23절: "문법이 그 자리에 그 줄을 받지 않으면 `PlaceNotAllowed`", "편집 뒤의 문서를 해석하면 새 진단이 없다". 새 진단에 맞는 거절이 따로 없다 |
+| 27 | 새 진단은 줄마다, 종류마다 센다. 경고도 센다 | 23절은 "새 진단"의 셈을 정하지 않았다 |
+| 28 | 편집 뒤에 타입 있던 줄이나 새 줄이 깨진 줄에 묶이면 `BrokenContext`다 | 23절: "깨진 줄이나 그 머리를 건드리는 편집". 묶인 줄은 진단이 없어서 새 진단의 셈으로는 잡히지 않는다 |
+| 29 | `ChildPlace`의 네 자리(23절 표), `InsertUses`의 "맨 앞의 주석 줄들"(`hbt` 다음부터 이어지는 주석 줄, 빈 줄에서 끝남) | 23절과 부록 A 3.2절 9번은 자리의 이름만 준다 |
+| 30 | 새 줄의 줄바꿈은 위의 가장 가까운 줄바꿈, 처음이면 아래 줄의 것, 없으면 LF. 줄바꿈 없는 끝은 그대로 남고 BOM은 첫 바이트로 남는다 | 23절: "줄바꿈은 이웃 줄의 것이다". 계획 3.5절: 편집은 BOM과 줄바꿈을 지킨다 |
+| 31 | `AddArgument`가 받는 줄과 편집 뒤의 확인(인자가 하나 늘고 마지막 이름이 그것). 끝에 `as 핸들`이 있는 `start` 줄은 받지 않는다 | 23절: "마지막 코드 토큰 뒤". `start`의 인자는 `as` 앞에 있다 |
+| 32 | `MoveBlock`의 들여쓰기: 노드는 부모 더하기 한 단위, 블록은 같은 칸만큼, 빈 줄은 그대로, 앞 공백이 모자란 주석 줄은 있는 만큼. 옮긴 줄은 자기 줄바꿈을 지닌다 | 23절: "옮기고 다시 들여 쓴다" |
+| 33 | `reparented`는 편집 전후에 주석 줄인 줄의 소속 바뀜(없음에서 생김, 생김에서 없음 포함)이고 모든 편집이 낼 수 있다 | 설계 6.10절, 23절은 `MoveBlock`의 예만 든다 |
+| 34 | `ReplaceToken`의 범위는 한 줄의 내용 안이고, 어긋나면 `NotOneLine`이다 | 23절: "범위는 한 줄 안이어야 한다". 맞는 거절은 `NotOneLine`뿐이다 |
+| 35 | 표준 표기의 읽기(25절의 "읽기"): 제목 줄은 들여쓰기만, 줄 끝 공백은 그대로, 맨 앞 값은 인자 값, 다른 값이 되는 양은 쓴 띄움, 탭이 든 주석 줄은 그대로, 깨진 나무는 `HasErrors` | 25절, 부록 A 3.2절 11번, 계획 OD-23 (a) |
+| 36 | 빠른 수정은 진단이 이 스크립트의 것인지 먼저 본다. `tab-in-indent`의 "모든 줄"에는 주석 줄과 빈 줄이 든다 | 24절 |

@@ -112,7 +112,7 @@ pub(crate) const UNTIL_WORDS: [&str; 6] = ["in", "contains", "matches", "for", "
 const SOURCE_WORDS: [&str; 6] = ["in", "contains", "matches", "for", "then", "timeout"];
 
 /// Where a value of a source stands: in an argument list, before the words of a condition.
-const SOURCE_PLACE: Place<'static> = Place {
+pub(crate) const SOURCE_PLACE: Place<'static> = Place {
     keywords: &SOURCE_WORDS,
     arguments: true,
 };

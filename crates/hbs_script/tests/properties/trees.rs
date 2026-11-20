@@ -11,16 +11,25 @@
 //!
 //! The generator is plain recursive code driven by rolls that proptest draws: a strategy
 //! nested as deep as the tree would overflow the stack of a test thread.
+//!
+//! The printer writes a tree in one of three layouts: as generated (one space between tokens,
+//! the `=` and the units joined or spaced as the generator chose, two spaces per level), in the
+//! standard form of section 25, or spaced out (one to three spaces between tokens and any
+//! number of spaces per level). With a byte order mark and CRLF endings when asked. Section 25
+//! (plan annex A 3.7 item 5) is held on the last two: `format` of the spaced-out text gives the
+//! standard text byte for byte, which reads as the same tree and gives no patch again.
 
 use hbs_schema::{Decimal, Name, Spanned, TypeName};
 use hbs_script::{
     Action, Argument, Call, CompareOp, Condition, ConditionTest, Judge, Node, NodeKind, OnFail,
     Operand, Param, ParamType, Radix, Reference, Script, Start, Uses, ValueExpr, WatchMode, Within,
-    parse,
+    format, parse,
 };
 use hbs_text::fixtures::document_lf;
 use hbs_text::{ByteRange, TextDocument};
 use proptest::prelude::*;
+
+use crate::support::patched;
 
 /// The rolls the generator decides by. Past the last roll every roll is 0: the first choice,
 /// the fewest lines.
@@ -546,6 +555,22 @@ fn file(dice: &mut Dice) -> Vec<GLine> {
 
 // The printer.
 
+/// How the printer spaces a file.
+#[derive(Clone, Debug)]
+enum Layout {
+    /// One space between tokens; the `=` of an argument and the unit of a quantity joined or
+    /// spaced as the generator chose; two spaces per level.
+    Generated,
+    /// The standard form of section 25: one space between tokens, argument values joined to
+    /// their names with the unit attached, every other quantity with one space before its unit,
+    /// a `,` joined to the value before it, two spaces per level.
+    Standard,
+    /// As generated, but with one to three spaces wherever a space goes (the `gaps`, taken in
+    /// turn) and `unit` spaces per level. The space after a title keyword stays one: `format`
+    /// does not touch a title line.
+    Spaced { unit: usize, gaps: Vec<u8> },
+}
+
 /// A node of the expected tree before the document gives its line ids: its line number.
 struct Printed {
     number: usize,
@@ -567,6 +592,15 @@ struct Printer {
     comments: bool,
     /// The next token stands right after the last one, without a space.
     glue: bool,
+    layout: Layout,
+    /// How many gaps of a spaced-out layout are used.
+    gap: usize,
+    /// Whether a value being written is a value of an argument list.
+    in_arguments: bool,
+    /// The start of the first token written since it was last cleared.
+    mark: Option<usize>,
+    /// The line ending of every line.
+    ending: &'static str,
 }
 
 fn decimal(mantissa: i128, scale: u8) -> Decimal {
@@ -583,6 +617,7 @@ impl Printer {
         let start = self.text.len();
         self.text.push_str(token);
         self.first.get_or_insert(start);
+        self.mark.get_or_insert(start);
         self.last = self.text.len();
         ByteRange {
             start,
@@ -590,12 +625,35 @@ impl Printer {
         }
     }
 
-    /// Writes a space, then `token`; no space right after a glued `=`.
+    /// Writes a space, then `token`; no space right after a glued `=`. A spaced-out layout
+    /// writes one to three spaces.
     fn token(&mut self, token: &str) -> ByteRange {
         if self.first.is_some() && !std::mem::take(&mut self.glue) {
-            self.text.push(' ');
+            let spaces = match &self.layout {
+                Layout::Spaced { gaps, .. } => {
+                    let gap = gaps.get(self.gap).copied().unwrap_or(0);
+                    self.gap += 1;
+                    1 + usize::from(gap % 3)
+                }
+                Layout::Generated | Layout::Standard => 1,
+            };
+            self.text.push_str(&" ".repeat(spaces));
         }
         self.here(token)
+    }
+
+    /// Writes one space, then `token`, in every layout: the title of a title line.
+    fn single(&mut self, token: &str) -> ByteRange {
+        self.text.push(' ');
+        self.here(token)
+    }
+
+    /// A value of an argument list: the leading value or the value of an argument.
+    fn argument_value(&mut self, value: &GValue) -> Spanned<ValueExpr> {
+        let outer = std::mem::replace(&mut self.in_arguments, true);
+        let read = self.value(value);
+        self.in_arguments = outer;
+        read
     }
 
     fn name(&mut self, text: &str) -> Spanned<Name> {
@@ -617,8 +675,12 @@ impl Printer {
                 unit,
                 spaced,
             } => {
+                let spaced = match self.layout {
+                    Layout::Standard => !self.in_arguments,
+                    Layout::Generated | Layout::Spaced { .. } => *spaced,
+                };
                 let number_range = self.token(text);
-                let unit_range = if *spaced {
+                let unit_range = if spaced {
                     self.token(unit)
                 } else {
                     self.here(unit)
@@ -700,7 +762,7 @@ impl Printer {
             if index > 0 {
                 // `,` joined to the value before it, then a space (or none: it is a piece of
                 // its own either way).
-                if index.is_multiple_of(2) {
+                if index.is_multiple_of(2) || matches!(self.layout, Layout::Standard) {
                     self.here(",");
                 } else {
                     self.token(",");
@@ -715,13 +777,13 @@ impl Printer {
         args.iter()
             .map(|(argument, value, spaced)| {
                 let name = self.name(argument);
-                if *spaced {
+                if *spaced && !matches!(self.layout, Layout::Standard) {
                     self.token("=");
                 } else {
                     self.here("=");
                     self.glue = true;
                 }
-                let value = self.value(value);
+                let value = self.argument_value(value);
                 Argument { name, value }
             })
             .collect()
@@ -771,7 +833,7 @@ impl Printer {
             } => {
                 self.token("call");
                 let name = self.type_name(called);
-                let primary = primary.as_ref().map(|value| self.value(value));
+                let primary = primary.as_ref().map(|value| self.argument_value(value));
                 let args = self.arguments(args);
                 Operand::Call(Call {
                     name,
@@ -793,8 +855,9 @@ impl Printer {
     }
 
     fn condition(&mut self, (source, test): &(GSource, GTest)) -> Condition {
-        let start = self.text.len() + usize::from(self.first.is_some());
+        self.mark = None;
         let left = self.source(source);
+        let start = self.mark.unwrap_or(self.text.len());
         let test = match test {
             GTest::Compare(op, value) => {
                 let range = self.token(op.as_str());
@@ -832,7 +895,11 @@ impl Printer {
 
     /// Starts a line at `depth`.
     fn open(&mut self, depth: usize) {
-        self.text.push_str(&"  ".repeat(depth));
+        let unit = match self.layout {
+            Layout::Spaced { unit, .. } => unit,
+            Layout::Generated | Layout::Standard => 2,
+        };
+        self.text.push_str(&" ".repeat(unit * depth));
         self.indented |= depth > 0;
         self.first = None;
     }
@@ -849,14 +916,13 @@ impl Printer {
         if self.comments && !title_keyword && self.line.is_multiple_of(3) {
             self.text.push_str("  # note");
         }
-        self.text.push('\n');
+        self.text.push_str(self.ending);
         self.line += 1;
         if self.comments && self.line.is_multiple_of(4) {
-            self.text.push_str(if self.line.is_multiple_of(8) {
-                "\n"
-            } else {
-                "# between\n"
-            });
+            if !self.line.is_multiple_of(8) {
+                self.text.push_str("# between");
+            }
+            self.text.push_str(self.ending);
             self.line += 1;
         }
         range
@@ -956,7 +1022,7 @@ impl Printer {
             GLine::Test(base, lines) => {
                 self.token("test");
                 let title = self.title(base);
-                let range = self.token(&title);
+                let range = self.single(&title);
                 title_line = true;
                 children = lines;
                 NodeKind::Test(Spanned {
@@ -967,7 +1033,7 @@ impl Printer {
             GLine::About(base) => {
                 self.token("about");
                 let text = self.title(base);
-                let range = self.token(&text);
+                let range = self.single(&text);
                 title_line = true;
                 NodeKind::About(Spanned { value: text, range })
             }
@@ -1029,7 +1095,7 @@ impl Printer {
                 children = lines;
                 let title = base.map(|base| {
                     let title = self.title(base);
-                    let range = self.token(&title);
+                    let range = self.single(&title);
                     Spanned {
                         value: title,
                         range,
@@ -1060,7 +1126,7 @@ impl Printer {
                     range: self.here(verb),
                     value: name(verb),
                 };
-                let primary = primary.as_ref().map(|value| self.value(value));
+                let primary = primary.as_ref().map(|value| self.argument_value(value));
                 let args = self.arguments(args);
                 children = lines;
                 NodeKind::Action(Action {
@@ -1079,7 +1145,7 @@ impl Printer {
             } => {
                 self.token("call");
                 let name = self.type_name(called);
-                let primary = primary.as_ref().map(|value| self.value(value));
+                let primary = primary.as_ref().map(|value| self.argument_value(value));
                 let args = self.arguments(args);
                 children = lines;
                 NodeKind::Call(Call {
@@ -1103,7 +1169,7 @@ impl Printer {
                     range: self.here(member),
                     value: name(member),
                 };
-                let primary = primary.as_ref().map(|value| self.value(value));
+                let primary = primary.as_ref().map(|value| self.argument_value(value));
                 let args = self.arguments(args);
                 self.token("as");
                 let handle = self.name(handle);
@@ -1239,8 +1305,24 @@ impl Printer {
 
 /// The text of a generated file and the script `parse` must give for it.
 fn print(lines: &[GLine], comments: bool) -> (String, impl Fn(&TextDocument) -> Script) {
+    print_as(lines, Layout::Generated, comments, false, false)
+}
+
+/// The text of a generated file in a layout, with a byte order mark and CRLF endings when
+/// asked, and the script `parse` must give for it.
+fn print_as(
+    lines: &[GLine],
+    layout: Layout,
+    comments: bool,
+    mark: bool,
+    crlf: bool,
+) -> (String, impl Fn(&TextDocument) -> Script) {
+    let unit = match layout {
+        Layout::Spaced { unit, .. } => unit,
+        Layout::Generated | Layout::Standard => 2,
+    };
     let mut printer = Printer {
-        text: String::new(),
+        text: if mark { "\u{feff}" } else { "" }.to_owned(),
         line: 1,
         titles: 0,
         ids: 0,
@@ -1249,9 +1331,14 @@ fn print(lines: &[GLine], comments: bool) -> (String, impl Fn(&TextDocument) -> 
         indented: false,
         comments,
         glue: false,
+        layout,
+        gap: 0,
+        in_arguments: false,
+        mark: None,
+        ending: if crlf { "\r\n" } else { "\n" },
     };
     let printed: Vec<Printed> = lines.iter().map(|line| printer.line(line, 0)).collect();
-    let unit = printer.indented.then_some(2);
+    let unit = printer.indented.then_some(unit);
     let text = printer.text;
     let expected = move |document: &TextDocument| {
         fn node(document: &TextDocument, printed: &Printed) -> Node {
@@ -1291,6 +1378,248 @@ proptest! {
 {:?}", text, script.diagnostics);
         prop_assert_eq!(script, expected(&document), "{}", text);
     }
+}
+
+/// Every node of a script with its parent, in line order.
+fn with_parents(script: &Script) -> Vec<(&Node, Option<&Node>)> {
+    fn walk<'s>(
+        nodes: &'s [Node],
+        parent: Option<&'s Node>,
+        into: &mut Vec<(&'s Node, Option<&'s Node>)>,
+    ) {
+        for node in nodes {
+            into.push((node, parent));
+            walk(&node.children, Some(node), into);
+        }
+    }
+    let mut all = Vec::new();
+    walk(&script.nodes, None, &mut all);
+    all
+}
+
+/// The lines of a text that are not blank, without their indentation, sorted: what a move
+/// keeps.
+fn moved_lines(text: &str) -> Vec<&str> {
+    let mut lines: Vec<&str> = text
+        .lines()
+        .map(|line| line.trim_start_matches(' '))
+        .filter(|line| !line.is_empty())
+        .collect();
+    lines.sort_unstable();
+    lines
+}
+
+/// Plans edits of the tree of `rolls` (`picks`: the node, the other node, the kind of edit)
+/// and holds each planned one: the edited document has no finding; a move keeps every line that
+/// is not blank and changes only leading spaces; each line reported as reindented is one of the
+/// moved lines with only its leading spaces changed. The number of planned edits of each kind
+/// comes back, and last the number of planned moves that reindented lines.
+fn edits_of_a_tree(
+    rolls: &[u32],
+    picks: &[(u16, u16, u8)],
+    comments: bool,
+) -> Result<[usize; 6], proptest::test_runner::TestCaseError> {
+    let mut planned = [0; 6];
+    let lines = file(&mut Dice { rolls, at: 0 });
+    let (text, _) = print(&lines, comments);
+    let document = document_lf(&text);
+    let script = parse(&document);
+    let all = with_parents(&script);
+    if all.is_empty() {
+        return Ok(planned);
+    }
+    for &(node, other, op) in picks {
+        let (node, node_parent) = all[usize::from(node) % all.len()];
+        let (other, other_parent) = all[usize::from(other) % all.len()];
+        let kind = usize::from(op % 5);
+        let op = match kind {
+            0 => hbs_script::EditOp::RemoveBlock { node: node.line },
+            1 => hbs_script::EditOp::MoveBlock {
+                node: node.line,
+                parent: Some(other.line),
+                before: None,
+            },
+            2 => hbs_script::EditOp::MoveBlock {
+                node: node.line,
+                parent: other_parent.map(|parent| parent.line),
+                before: Some(other.line),
+            },
+            3 => hbs_script::EditOp::InsertChild {
+                parent: other.line,
+                at: hbs_script::ChildPlace::Last,
+                text: "wait 1 s".to_owned(),
+            },
+            _ => match node_parent {
+                Some(parent) => hbs_script::EditOp::InsertChild {
+                    parent: parent.line,
+                    at: hbs_script::ChildPlace::Before(node.line),
+                    text: "wait 1 s".to_owned(),
+                },
+                None => hbs_script::EditOp::InsertUses {
+                    type_name: TypeName::new("relay")
+                        .unwrap_or_else(|| panic!("`relay` is a type name")),
+                    role: name("ign"),
+                },
+            },
+        };
+        let Ok(plan) = hbs_script::edit(&document, &script, &op) else {
+            continue;
+        };
+        planned[kind] += 1;
+        if !plan.reindented.is_empty() {
+            planned[5] += 1;
+        }
+        let after = patched(&document, &plan.patches);
+        let again = parse(&after);
+        prop_assert!(
+            again.diagnostics.is_empty(),
+            "{:?}\n{}\n{:?}",
+            op,
+            after.as_str(),
+            again.diagnostics
+        );
+        if matches!(op, hbs_script::EditOp::MoveBlock { .. }) {
+            prop_assert_eq!(moved_lines(after.as_str()), moved_lines(&text), "{:?}", op);
+        }
+        for id in &plan.reindented {
+            let line = document
+                .line(*id)
+                .unwrap_or_else(|| panic!("{id:?} is not a line of the snapshot"));
+            let written = document
+                .text(line.content)
+                .unwrap_or_default()
+                .trim_start_matches(' ');
+            prop_assert!(
+                after
+                    .as_str()
+                    .lines()
+                    .any(|line| line.trim_start_matches(' ') == written)
+            );
+        }
+    }
+    Ok(planned)
+}
+
+/// The edits of the property are planned, not only refused: over the trees of a fixed sequence
+/// of rolls every kind of edit is planned many times, and a move to another depth reports its
+/// lines as reindented.
+#[test]
+fn the_edits_of_generated_trees_are_planned_of_every_kind() {
+    let mut state: u64 = 0xD1B5_4A32_D192_ED03;
+    let mut next = || {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        u32::try_from(state >> 33).unwrap_or(0)
+    };
+    let mut planned = [0; 6];
+    for round in 0..100 {
+        let rolls: Vec<u32> = (0..400).map(|_| next()).collect();
+        let picks: Vec<(u16, u16, u8)> = (0..20)
+            .map(|index| {
+                let roll = next();
+                (
+                    u16::try_from(roll & 0xFFFF).unwrap_or(0),
+                    u16::try_from(roll >> 16).unwrap_or(0),
+                    u8::try_from(index % 5).unwrap_or(0),
+                )
+            })
+            .collect();
+        let counted = edits_of_a_tree(&rolls, &picks, round % 2 == 0)
+            .unwrap_or_else(|failure| panic!("{failure}"));
+        for (all, count) in planned.iter_mut().zip(counted) {
+            *all += count;
+        }
+    }
+    assert!(planned.iter().all(|count| *count >= 20), "{planned:?}");
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { failure_persistence: None, cases: 256, ..ProptestConfig::default() })]
+
+    /// Section 23 on generated valid trees: an edit planned on any node and any place either
+    /// is refused or gives a document without a finding (`edits_of_a_tree`).
+    #[test]
+    fn an_edit_of_a_generated_tree_keeps_it_free_of_findings(
+        rolls in proptest::collection::vec(any::<u32>(), 0..400),
+        picks in proptest::collection::vec((any::<u16>(), any::<u16>(), 0u8..5), 1..8),
+        comments in any::<bool>(),
+    ) {
+        edits_of_a_tree(&rolls, &picks, comments)?;
+    }
+
+    /// Section 25: a generated tree spaced out, with or without a byte order mark and CRLF
+    /// endings, is put into the standard form byte for byte. The result reads as the tree
+    /// (the same node kinds and values in the same order, no finding), keeps the mark and the
+    /// endings, and `format` of it gives no patch; the standard text gives none either.
+    #[test]
+    fn a_generated_tree_spaced_out_formats_to_its_standard_form(
+        rolls in proptest::collection::vec(any::<u32>(), 0..400),
+        gaps in proptest::collection::vec(any::<u8>(), 0..300),
+        unit in 1usize..5,
+        comments in any::<bool>(),
+        mark in any::<bool>(),
+        crlf in any::<bool>(),
+    ) {
+        let lines = file(&mut Dice { rolls: &rolls, at: 0 });
+        let (spaced, read_spaced) =
+            print_as(&lines, Layout::Spaced { unit, gaps }, comments, mark, crlf);
+        let (standard, read_standard) =
+            print_as(&lines, Layout::Standard, comments, mark, crlf);
+        let document = TextDocument::parse(spaced.as_bytes()).unwrap();
+        let script = parse(&document);
+        prop_assert!(script.diagnostics.is_empty(), "{}\n{:?}", spaced, script.diagnostics);
+        prop_assert_eq!(&script, &read_spaced(&document), "{}", spaced);
+        let patches = format(&document, &script).unwrap();
+        let after = patched(&document, &patches);
+        prop_assert_eq!(after.as_str(), standard.as_str());
+        let again = parse(&after);
+        prop_assert_eq!(&again, &read_standard(&after), "{}", standard);
+        prop_assert_eq!(format(&after, &again), Ok(Vec::new()));
+        let standard_document = TextDocument::parse(standard.as_bytes()).unwrap();
+        let standard_script = parse(&standard_document);
+        prop_assert_eq!(format(&standard_document, &standard_script), Ok(Vec::new()));
+    }
+}
+
+/// The printer's layouts differ where they should: the spaced-out text has gaps of more than
+/// one space and its own unit, the standard text has the argument values joined and the other
+/// quantities spaced, and all three read as the same tree.
+#[test]
+fn the_layouts_of_the_printer_read_as_the_same_tree() {
+    let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut spread = false;
+    let mut rewritten = false;
+    for _ in 0..50 {
+        let rolls: Vec<u32> = (0..400)
+            .map(|_| {
+                state = state
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                u32::try_from(state >> 33).unwrap_or(0)
+            })
+            .collect();
+        let lines = file(&mut Dice {
+            rolls: &rolls,
+            at: 0,
+        });
+        let gaps: Vec<u8> = rolls
+            .iter()
+            .map(|roll| u8::try_from(roll % 251).unwrap_or(0))
+            .collect();
+        let (generated, _) = print(&lines, true);
+        let (spaced, _) = print_as(&lines, Layout::Spaced { unit: 3, gaps }, true, true, true);
+        let (standard, _) = print_as(&lines, Layout::Standard, true, false, false);
+        let shape = |text: &str| {
+            let document = TextDocument::parse(text.as_bytes()).unwrap();
+            crate::support::without_places(&parse(&document))
+        };
+        assert_eq!(shape(&spaced), shape(&generated), "{spaced}");
+        assert_eq!(shape(&standard), shape(&generated), "{standard}");
+        spread |= spaced.contains("   ") && spaced.contains("\r\n   ");
+        rewritten |= standard != generated;
+    }
+    assert!(spread && rewritten);
 }
 
 /// The generator reaches every typed line form of section 18.2 and every value form of
