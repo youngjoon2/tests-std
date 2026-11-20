@@ -155,14 +155,18 @@ fn quantity(error: &QuantityError) -> String {
             format!("{left:?} against {right:?}")
         }
         QuantityError::Number(error) => format!("{error:?}"),
+        // The errors contract 14 widened adds (two temperature scales, its stage stub), as
+        // their debug form, like a number error.
+        other => format!("{other:?}"),
     }
 }
 
-/// The error findings of a decoded file: kind, byte range and message of each.
+/// The error findings of a decoded file: kind, byte range and message of each. A warning
+/// and a hint are not errors and are not listed.
 pub fn findings(diagnostics: &[Diagnostic]) -> String {
     let errors: Vec<&Diagnostic> = diagnostics
         .iter()
-        .filter(|diagnostic| diagnostic.severity != Severity::Warning)
+        .filter(|diagnostic| matches!(diagnostic.severity, Severity::Error | Severity::Unresolved))
         .collect();
     let mut text = errors
         .iter()
@@ -179,4 +183,37 @@ pub fn findings(diagnostics: &[Diagnostic]) -> String {
         text.push_str(&format!("; {} more", errors.len() - FINDINGS_SHOWN));
     }
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use hbs_schema::{Diagnostic, DiagnosticData, DiagnosticKind, Layer, Severity};
+    use hbs_text::ByteRange;
+
+    use super::findings;
+
+    fn finding(severity: Severity, kind: &'static str) -> Diagnostic {
+        Diagnostic {
+            severity,
+            layer: Layer::Structure,
+            kind: DiagnosticKind(kind),
+            range: ByteRange { start: 0, end: 1 },
+            message: "m".to_owned(),
+            data: DiagnosticData::None,
+        }
+    }
+
+    #[test]
+    fn a_warning_and_a_hint_are_not_listed_among_the_error_findings() {
+        let listed = findings(&[
+            finding(Severity::Hint, "a-hint"),
+            finding(Severity::Warning, "a-warning"),
+            finding(Severity::Error, "an-error"),
+            finding(Severity::Unresolved, "unresolved"),
+        ]);
+        assert_eq!(
+            listed,
+            "an-error at bytes 0..1: m; unresolved at bytes 0..1: m"
+        );
+    }
 }

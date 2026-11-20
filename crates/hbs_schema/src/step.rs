@@ -47,7 +47,7 @@ pub struct StepRef {
     pub path: Vec<ScopeSeg>,
 }
 
-/// One scope of a step path. Step, group and repeat segments arrive with a later contract.
+/// One scope of a step path.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ScopeSeg {
@@ -56,36 +56,56 @@ pub enum ScopeSeg {
     Test(u32),
     Setup,
     Teardown,
+    /// The 1-based ordinal of the `step` in its test, in file order.
+    Step(u32),
+    /// The 1-based physical line of a `call` line in the file that holds it. The lines of
+    /// the group that call expands sit inside it.
+    Call(u32),
+    /// The 1-based round of the enclosing `repeat` or `for each`.
+    Iter(u32),
 }
 
 const SEG_FILE: &str = "file";
 const SEG_SETUP: &str = "setup";
 const SEG_TEARDOWN: &str = "teardown";
-const SEG_TEST_PREFIX: &str = "test:";
+const SEG_TEST: &str = "test";
+const SEG_STEP: &str = "step";
+const SEG_CALL: &str = "call";
+const SEG_ITER: &str = "iter";
 
 impl ScopeSeg {
-    /// The text form: `file`, `test:<k>`, `setup`, `teardown`.
+    /// The text form: `file`, `test:<k>`, `setup`, `teardown`, `step:<k>`, `call:<line>`,
+    /// `iter:<i>`.
     pub fn as_text(&self) -> String {
         match self {
             ScopeSeg::File => SEG_FILE.to_owned(),
-            ScopeSeg::Test(ordinal) => format!("{SEG_TEST_PREFIX}{ordinal}"),
+            ScopeSeg::Test(ordinal) => format!("{SEG_TEST}:{ordinal}"),
             ScopeSeg::Setup => SEG_SETUP.to_owned(),
             ScopeSeg::Teardown => SEG_TEARDOWN.to_owned(),
+            ScopeSeg::Step(ordinal) => format!("{SEG_STEP}:{ordinal}"),
+            ScopeSeg::Call(line) => format!("{SEG_CALL}:{line}"),
+            ScopeSeg::Iter(round) => format!("{SEG_ITER}:{round}"),
         }
     }
 
     /// The segment with exactly this text form: the inverse of [`ScopeSeg::as_text`]. The
-    /// ordinal is a decimal number without sign and without a leading zero. Only the shape is
-    /// checked, not whether a test with that ordinal exists.
+    /// number is a decimal number without sign and without a leading zero. Only the shape is
+    /// checked, not whether a test, step, line or round with that number exists.
     pub fn parse(text: &str) -> Option<ScopeSeg> {
         match text {
-            SEG_FILE => Some(ScopeSeg::File),
-            SEG_SETUP => Some(ScopeSeg::Setup),
-            SEG_TEARDOWN => Some(ScopeSeg::Teardown),
-            _ => text
-                .strip_prefix(SEG_TEST_PREFIX)
-                .and_then(plain_u32)
-                .map(ScopeSeg::Test),
+            SEG_FILE => return Some(ScopeSeg::File),
+            SEG_SETUP => return Some(ScopeSeg::Setup),
+            SEG_TEARDOWN => return Some(ScopeSeg::Teardown),
+            _ => {}
+        }
+        let (kind, number) = text.split_once(':')?;
+        let number = plain_u32(number)?;
+        match kind {
+            SEG_TEST => Some(ScopeSeg::Test(number)),
+            SEG_STEP => Some(ScopeSeg::Step(number)),
+            SEG_CALL => Some(ScopeSeg::Call(number)),
+            SEG_ITER => Some(ScopeSeg::Iter(number)),
+            _ => None,
         }
     }
 }

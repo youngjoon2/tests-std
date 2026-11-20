@@ -1,14 +1,21 @@
 //! Device-side additions of contract 20: send lanes, receive classes and the
 //! launching entry for adapters and simulators. The rules are in
-//! `docs/interfaces/hbs_rpc.md`, section "장비용 추가 (계약 20)".
+//! `docs/interfaces/hbs_rpc.md`, section "장비용 추가 (계약 20)"; the `Flow`
+//! lane of contract 29a is in its section "묶음 B의 추가 (계약 29a)".
 use crate::{Connection, Error, Events, Exit, LaunchSpec, Message, rpc, task};
 
-/// Send lane of an outgoing request. The order of the variants is the send
-/// order: the writer takes `Urgent` first. Contract-10 sends are `Normal`.
+/// Send lane of an outgoing frame. The order of the variants is the send
+/// order: the writer takes `Urgent`, then `Flow`, then `Normal`; a frame
+/// being written is never cut. Contract-10 sends are `Normal`.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Lane {
     Urgent,
+    /// Contract 29a: flow-control frames (stream credit) with their own
+    /// `FLOW_SEND_SLOTS` outside the send queue, so that they do not wait
+    /// behind queued normal frames. A request on this lane counts against
+    /// `MAX_PENDING_REQUESTS`.
+    Flow,
     Normal,
 }
 

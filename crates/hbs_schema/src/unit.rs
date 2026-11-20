@@ -1,14 +1,19 @@
-//! Dimensions, units, the product unit table and quantities.
+//! Dimensions, units, the product unit table, pack unit declarations and quantities.
 
 use std::cmp::Ordering;
 use std::fmt;
 
 use crate::decimal::{Decimal, DecimalError, Exact};
+use crate::name::TypeName;
 use crate::time::Nanos;
 
-/// What a unit measures. Temperature and the data dimensions arrive with a later contract.
+/// What a unit measures.
+///
+/// A pack dimension is named by its qualified name (`<pack id>.<word>`), never by an index
+/// into a table, so it is the same value in every table and in none. That name is why a
+/// dimension is not `Copy`.
 #[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Dimension {
     Voltage,
     Current,
@@ -17,7 +22,27 @@ pub enum Dimension {
     Frequency,
     Duration,
     Ratio,
+    Temperature,
+    /// An amount of data (`bit`, `byte`, `kB`, `MB`).
+    Data,
+    /// Data per time (`bps`, `kbps`, `Mbps`).
+    DataRate,
+    /// A dimension a pack declares, by its qualified name (`demo.speed`).
+    Pack(TypeName),
 }
+
+/// The words of the product dimensions that have one (design 6.8). `Data` and `DataRate`
+/// have no word: the design names none.
+const DIMENSION_WORDS: [(&str, Dimension); 8] = [
+    ("voltage", Dimension::Voltage),
+    ("current", Dimension::Current),
+    ("power", Dimension::Power),
+    ("resistance", Dimension::Resistance),
+    ("frequency", Dimension::Frequency),
+    ("duration", Dimension::Duration),
+    ("temperature", Dimension::Temperature),
+    ("ratio", Dimension::Ratio),
+];
 
 /// One spelled unit.
 ///
@@ -38,7 +63,9 @@ pub struct UnitTable {
 }
 
 /// The product table of stage 1, in the order `UnitTable::units` gives it. Base units have
-/// the factor 1; the base of a ratio is the pure number.
+/// the factor 1; the base of a ratio is the pure number. The temperature and data units of
+/// contract 14 widened are appended by its implementation package (S2-N1); until then a
+/// stage-1 test pins this table (plan W-1).
 const PRODUCT_UNITS: [(&str, Dimension, Decimal); 26] = [
     ("uV", Dimension::Voltage, Decimal::constant(1, 6)),
     ("mV", Dimension::Voltage, Decimal::constant(1, 3)),
@@ -76,15 +103,60 @@ const PRODUCT_UNITS: [(&str, Dimension, Decimal); 26] = [
     ("ppm", Dimension::Ratio, Decimal::constant(1, 6)),
 ];
 
+/// One unit a pack declares, as the declaration writes it: the symbol, the dimension (a
+/// product dimension word or the qualified name of a pack dimension) and the exact factor
+/// to the base unit of that dimension.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnitDecl {
+    pub symbol: String,
+    pub dimension: String,
+    pub factor: Decimal,
+}
+
+/// Why a declared unit is not in the table [`UnitTable::with_units`] gives. Nothing wins
+/// silently: a unit in conflict is left out for every pack that declares it, and the problem
+/// names them all.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UnitProblem {
+    /// The symbol is not a name (`[A-Za-z_][A-Za-z0-9_]*`).
+    SymbolInvalid { pack: TypeName, symbol: String },
+    /// The factor is zero or below zero.
+    FactorNotPositive { pack: TypeName, symbol: String },
+    /// The dimension is neither a product dimension word nor a dimension name of the
+    /// declaring pack. `dimension` is kept as written.
+    DimensionUnknown {
+        pack: TypeName,
+        symbol: String,
+        dimension: String,
+    },
+    /// The table already has the symbol, or two or more declarations carry it. `packs` are
+    /// the declaring packs in the order given, each once.
+    SymbolTaken {
+        symbol: String,
+        packs: Vec<TypeName>,
+    },
+    /// The table already has the pack dimension, or two or more entries name it. `packs` are
+    /// the declaring packs in the order given, each once.
+    DimensionTaken {
+        dimension: TypeName,
+        packs: Vec<TypeName>,
+    },
+    /// A new pack dimension has no unit whose factor is one.
+    BaseMissing { pack: TypeName, dimension: TypeName },
+    /// The stage stub (plan C-1): no declaration was looked at.
+    NotInThisStage,
+}
+
 impl UnitTable {
-    /// The units the product defines. Packs add theirs with a later contract.
+    /// The units the product defines, in table order.
     pub fn product() -> UnitTable {
         let units = PRODUCT_UNITS
             .iter()
-            .map(|&(symbol, dimension, factor)| Unit {
-                symbol: symbol.to_owned(),
-                dimension,
-                factor,
+            .map(|(symbol, dimension, factor)| Unit {
+                symbol: (*symbol).to_owned(),
+                dimension: dimension.clone(),
+                factor: *factor,
             })
             .collect();
         UnitTable { units }
@@ -98,6 +170,47 @@ impl UnitTable {
     /// The unit with exactly this symbol. Letter case counts.
     pub fn lookup(&self, symbol: &str) -> Option<&Unit> {
         self.units.iter().find(|unit| unit.symbol == symbol)
+    }
+
+    /// This table with the units of every selected pack, given in one call: each pack's id
+    /// with its declarations. The call never fails as a whole; a declaration that is not
+    /// added is a problem of the list. A symbol or a pack dimension declared twice is left
+    /// out for every pack that declares it, never added for one of them.
+    ///
+    /// Stage stub (plan C-1): this table unchanged and the one problem
+    /// [`UnitProblem::NotInThisStage`].
+    pub fn with_units(
+        &self,
+        _declared: &[(&TypeName, &[UnitDecl])],
+    ) -> (UnitTable, Vec<UnitProblem>) {
+        (self.clone(), vec![UnitProblem::NotInThisStage])
+    }
+
+    /// The dimension a type word names: a product dimension word (`voltage`, `current`,
+    /// `power`, `resistance`, `frequency`, `duration`, `temperature`, `ratio`), or the
+    /// qualified name of a pack dimension this table has a unit of. `None` for every other
+    /// text. Letter case counts.
+    pub fn dimension_named(&self, word: &str) -> Option<Dimension> {
+        if let Some((_, dimension)) = DIMENSION_WORDS.iter().find(|(known, _)| *known == word) {
+            return Some(dimension.clone());
+        }
+        self.units.iter().find_map(|unit| match &unit.dimension {
+            Dimension::Pack(name) if name.as_str() == word => Some(unit.dimension.clone()),
+            _ => None,
+        })
+    }
+
+    /// The word [`UnitTable::dimension_named`] reads for this dimension: the product word, or
+    /// the qualified name of a pack dimension this table has a unit of. `None` for `Data` and
+    /// `DataRate`, which have no word, and for a pack dimension this table does not have.
+    pub fn dimension_name(&self, dimension: &Dimension) -> Option<&str> {
+        if let Some((word, _)) = DIMENSION_WORDS.iter().find(|(_, known)| known == dimension) {
+            return Some(word);
+        }
+        self.units.iter().find_map(|unit| match &unit.dimension {
+            Dimension::Pack(name) if unit.dimension == *dimension => Some(name.as_str()),
+            _ => None,
+        })
     }
 }
 
@@ -118,6 +231,12 @@ pub enum QuantityError {
     DimensionMismatch { left: Dimension, right: Dimension },
     /// The number calculation has no result.
     Number(DecimalError),
+    /// Two temperatures in different units (`degC`, `K`): their zero points differ, which a
+    /// factor cannot say, so they are not compared or converted. `left` is the symbol of the
+    /// receiver.
+    TemperatureScales { left: String, right: String },
+    /// The stage stub (plan C-1) of [`Tolerance::bounds`](crate::Tolerance::bounds).
+    NotInThisStage,
 }
 
 /// Why a text is not a quantity.
@@ -187,7 +306,7 @@ impl Quantity {
     /// The numeric order of two quantities of one dimension, by their numbers in the base
     /// unit. Two dimensions are an error, never an order.
     pub fn compare(&self, other: &Quantity) -> Result<Ordering, QuantityError> {
-        self.same_dimension(other.unit.dimension)?;
+        self.same_dimension(&other.unit.dimension)?;
         Ok(self.to_base()?.cmp_value(&other.to_base()?))
     }
 
@@ -196,7 +315,7 @@ impl Quantity {
     /// below the scale of the value that holds it. A factor of zero in `to` is a division by
     /// zero.
     pub fn convert(&self, to: &Unit) -> Result<Quantity, QuantityError> {
-        self.same_dimension(to.dimension)?;
+        self.same_dimension(&to.dimension)?;
         let (value, from, into) = (self.value, self.unit.factor, to.factor);
         // value * from / into = |v| * |f| / |t| * 10^-(scale v + scale f - scale t).
         let value = Exact {
@@ -246,7 +365,7 @@ impl Quantity {
     /// [`DecimalError::Inexact`] first, then [`DecimalError::Overflow`] for a negative time or
     /// one beyond `u64`.
     pub fn to_nanos(&self) -> Result<Nanos, QuantityError> {
-        self.same_dimension(Dimension::Duration)?;
+        self.same_dimension(&Dimension::Duration)?;
         let (value, factor) = (self.value, self.unit.factor);
         // The number of seconds times 10^9, which must be held at scale 0.
         let nanos = Exact {
@@ -268,16 +387,19 @@ impl Quantity {
     /// The number of `other` in the unit of `self`, after the dimension check that names the
     /// dimension of `self` on the left.
     fn in_my_unit(&self, other: &Quantity) -> Result<Decimal, QuantityError> {
-        self.same_dimension(other.unit.dimension)?;
+        self.same_dimension(&other.unit.dimension)?;
         Ok(other.convert(&self.unit)?.value)
     }
 
-    fn same_dimension(&self, right: Dimension) -> Result<(), QuantityError> {
-        let left = self.unit.dimension;
+    fn same_dimension(&self, right: &Dimension) -> Result<(), QuantityError> {
+        let left = &self.unit.dimension;
         if left == right {
             Ok(())
         } else {
-            Err(QuantityError::DimensionMismatch { left, right })
+            Err(QuantityError::DimensionMismatch {
+                left: left.clone(),
+                right: right.clone(),
+            })
         }
     }
 }

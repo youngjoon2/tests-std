@@ -335,7 +335,7 @@ fn the_unit_table_has_the_spellings_the_tables_use() {
     let factor = |symbol: &str| {
         units
             .lookup(symbol)
-            .map(|found| (found.dimension, found.factor))
+            .map(|found| (found.dimension.clone(), found.factor))
     };
     assert_eq!(factor("V"), Some((Dimension::Voltage, decimal(1, 0))));
     assert_eq!(factor("mV"), Some((Dimension::Voltage, decimal(1, 3))));

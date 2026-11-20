@@ -34,6 +34,11 @@ pub enum ErrorKind {
     ForceForbidden,
     /// `serve_stdio` already succeeded once in this process (contract 20).
     AlreadyServing,
+    /// Stage stub of the contract-29a skeleton: `Server::notify`,
+    /// `Connection::notify_in` and the `Flow` send lane. The wave package that
+    /// fills the last of these bodies removes it (`tools/README.md`,
+    /// stage-stub marker).
+    NotInThisStage,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

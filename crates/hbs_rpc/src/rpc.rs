@@ -293,6 +293,11 @@ impl Core {
     }
     /// Read frames until EOF (then `eof` is the end reason), a fault that ends
     /// reading, or a full receive queue. `stream` names the pipe in errors.
+    ///
+    /// Receive order (contract 29a): one thread handles the lines one by one,
+    /// and a line's event is queued or counted as dropped before the next
+    /// line is read. So the future of a reply becomes ready only after every
+    /// line read before that reply is in `Events` or counted as dropped.
     pub(crate) fn read(&self, mut read: impl BufRead, stream: &str, eof: EndReason) {
         loop {
             match framing::line(&mut read, MAX_LINE_BYTES, stream) {
@@ -384,6 +389,13 @@ impl Writer {
                 URGENT_SEND_SLOTS,
                 "urgent send slot is full",
             ),
+            Lane::Flow => {
+                return Err(Error::new(
+                    ErrorKind::NotInThisStage,
+                    "queue write",
+                    "contract 29a skeleton: the flow lane is not in this stage",
+                ));
+            }
             Lane::Normal => (
                 &mut state.items,
                 crate::EVENT_CAPACITY,
@@ -484,7 +496,9 @@ impl Connection {
         self.core.events.dropped()
     }
     /// Queue a request in `lane`. `Lane::Normal` is `request`; `Lane::Urgent`
-    /// has its own pending slot and reserved send slot and is written first.
+    /// has its own pending slot and reserved send slot and is written first;
+    /// `Lane::Flow` (contract 29a) counts against the normal pending limit
+    /// and uses the flow lane's send slots.
     pub fn request_in(
         &mut self,
         lane: Lane,
@@ -501,7 +515,9 @@ impl Connection {
                 URGENT_PENDING_REQUESTS,
                 "an urgent request is outstanding or its response unconsumed",
             ),
-            Lane::Normal => (
+            // Contract 29a: a request on the flow lane counts against the
+            // normal pending limit; only its send slot differs.
+            Lane::Flow | Lane::Normal => (
                 requests.slots.clone(),
                 MAX_PENDING_REQUESTS,
                 "outstanding or unconsumed response limit reached",
@@ -560,6 +576,22 @@ impl Connection {
     }
     pub fn notify(&self, method: &str, params: Option<&RawValue>) -> Result<Receipt, Error> {
         self.send(method_message(None, method, params)?)
+    }
+    /// Queue a notification in `lane` (contract 29a). `Lane::Normal` is
+    /// `notify`; `Lane::Flow` has its own `FLOW_SEND_SLOTS` and is written
+    /// after any urgent frame and before every queued normal frame.
+    pub fn notify_in(
+        &self,
+        lane: Lane,
+        method: &str,
+        params: Option<&RawValue>,
+    ) -> Result<Receipt, Error> {
+        let _ = (lane, method, params);
+        Err(Error::new(
+            ErrorKind::NotInThisStage,
+            "notify_in",
+            "contract 29a skeleton: notifications by lane are not in this stage",
+        ))
     }
     pub fn respond(&self, id: &Id, outcome: Outcome<'_>) -> Result<Receipt, Error> {
         self.send(response_message(id, outcome)?)

@@ -11,8 +11,8 @@ mod tree;
 pub use tree::{TreeBuilder, TreeItem};
 
 use crate::{
-    Decimal, Digest, LimitNote, Name, Quantity, ScopeSeg, StepRef, TypeId, TypeName, Unit,
-    UnitTable,
+    Decimal, Digest, Dimension, LimitNote, Name, Quantity, ScopeSeg, StepRef, TypeId, TypeName,
+    Unit, UnitTable,
 };
 
 /// The decimal `mantissa / 10^scale`: `decimal(25, 2)` is `0.25`, `decimal(120, 1)` is
@@ -55,6 +55,20 @@ pub fn seconds(mantissa: i128, scale: u8) -> Quantity {
     quantity(mantissa, scale, "s")
 }
 
+/// A temperature in `degC`: `celsius(25, 0)` is `25 degC`. The unit is written by hand as
+/// the widened product table spells it (`degC`, `Temperature`, factor `1`), because the
+/// table returns the stage-1 units until the implementation package S2-N1.
+pub fn celsius(mantissa: i128, scale: u8) -> Quantity {
+    Quantity {
+        value: decimal(mantissa, scale),
+        unit: Unit {
+            symbol: "degC".to_owned(),
+            dimension: Dimension::Temperature,
+            factor: decimal(1, 0),
+        },
+    }
+}
+
 fn quantity(mantissa: i128, scale: u8, symbol: &str) -> Quantity {
     Quantity {
         value: decimal(mantissa, scale),
@@ -67,6 +81,15 @@ pub fn name(text: &str) -> Name {
     match Name::new(text) {
         Some(name) => name,
         None => panic!("hbs_schema::fixtures::name: `{text}` is not a name"),
+    }
+}
+
+/// The type name with this text: one name, or names joined by single dots (`supply`,
+/// `demo.speed`). A pack id and the qualified name of a pack dimension have this shape too.
+pub fn type_name(text: &str) -> TypeName {
+    match TypeName::new(text) {
+        Some(name) => name,
+        None => panic!("hbs_schema::fixtures::type_name: `{text}` is not a type name"),
     }
 }
 

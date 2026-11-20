@@ -1,7 +1,9 @@
 //! `Severity`, `Layer`, `Diagnostic` and the two carriers.
 
-use hbs_schema::fixtures::{limit_note, volts};
-use hbs_schema::{Decoded, Diagnostic, DiagnosticData, DiagnosticKind, Layer, Severity, Spanned};
+use hbs_schema::fixtures::{limit_note, name, volts};
+use hbs_schema::{
+    Decoded, Diagnostic, DiagnosticData, DiagnosticKind, Layer, LimitNote, Severity, Spanned,
+};
 use hbs_text::ByteRange;
 
 #[test]
@@ -186,6 +188,57 @@ fn a_spanned_value_compares_its_value_and_its_range() {
         Spanned {
             value: "13V",
             range: ByteRange { start: 4, end: 7 },
+        }
+    );
+}
+
+#[test]
+fn a_hint_has_its_spelling_and_is_a_severity_of_its_own() {
+    assert_eq!(Severity::Hint.as_str(), "hint");
+    assert_eq!(Severity::parse("hint"), Some(Severity::Hint));
+    for text in ["Hint", "hints", "hint ", "info", "note"] {
+        assert_eq!(Severity::parse(text), None, "{text:?}");
+    }
+    for other in [Severity::Error, Severity::Warning, Severity::Unresolved] {
+        assert_ne!(Severity::Hint, other);
+        assert_ne!(Severity::Hint.as_str(), other.as_str());
+    }
+    let hint = Diagnostic {
+        severity: Severity::Hint,
+        ..finding()
+    };
+    assert_ne!(finding(), hint);
+}
+
+#[test]
+fn the_profile_a_finding_was_found_in_is_part_of_the_equality() {
+    let note = || {
+        limit_note(
+            "rail.vbat.max",
+            "voltage",
+            volts(16, 0),
+            volts(20, 0),
+            "arg:voltage",
+        )
+    };
+    let in_profile = |profile: &str, limit: Option<LimitNote>| Diagnostic {
+        data: DiagnosticData::Profile {
+            profile: name(profile),
+            limit,
+        },
+        ..finding()
+    };
+    let found = in_profile("ecu_a", Some(note()));
+    assert_eq!(found, in_profile("ecu_a", Some(note())));
+    assert_ne!(found, in_profile("ecu_b", Some(note())));
+    assert_ne!(found, in_profile("ecu_a", None));
+    // The profile is not the plain limit note, and no profile is not an absent one.
+    assert_ne!(found, finding());
+    assert_ne!(
+        in_profile("ecu_a", None),
+        Diagnostic {
+            data: DiagnosticData::None,
+            ..finding()
         }
     );
 }

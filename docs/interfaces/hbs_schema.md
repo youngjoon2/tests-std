@@ -1,10 +1,10 @@
 # 접점 14: 단위와 값 (`hbs_schema`)
 
-계약 14의 설명 문서다. 코드와 fixture는 `crates/hbs_schema/`에 있다.
+계약 14의 설명 문서다. 2단계에 넓혔다(꾸러미 S2-C1의 행 a1, 계획 3.1절). 코드와 fixture는 `crates/hbs_schema/`에 있다.
 
 - 크레이트: `hbs_schema`. 순수 계층의 둘째 층이다. `hbs_text`에만 의존하고(`ByteRange`), 시험에서만 `proptest`를 쓴다.
-- 하는 일: 다른 모든 크레이트가 함께 쓰는 낱말을 가진다. 정확한 십진수, 단위와 차원, 양, 이름과 타입 id, 값과 값 타입, 고정 라벨(효과 등급, 출처, 원천, 시계 이름, 판정), 시각, 다이제스트와 단계 참조, 한계 주석과 상세, 진단의 모양, 범위가 붙은 데이터 트리다.
-- 상태: 구현되었다(구현 꾸러미 S1-2, ACC-1.2). 2절의 표면은 모두 3절부터의 보장대로 동작한다. "이 단계에 없음"을 돌려주는 갈래는 없다.
+- 하는 일: 다른 모든 크레이트가 함께 쓰는 낱말을 가진다. 정확한 십진수, 단위와 차원, 양, 팩의 단위 선언, 허용 오차, 정격, 주소 범위, 이름과 타입 id, 값과 값 타입, 고정 라벨(효과 등급, 출처, 원천, 시계 이름, 판정), 시각, 다이제스트와 단계 참조, 한계 주석과 상세, 진단의 모양, 범위가 붙은 데이터 트리다.
+- 상태: 1단계의 표면은 구현되었다(구현 꾸러미 S1-2, ACC-1.2). 넓힌 표면은 계약을 병합할 때 골격이다. 2.1절의 표가 그때 동작하는 것, "이 단계에 없음"을 돌려주는 것, 구현 꾸러미 S2-N1까지 1단계의 답을 내는 것을 가른다. 1단계 입력에 대한 1단계 표면의 답은 바뀌지 않는다(계획 W-1).
 - 이 크레이트에는 부동소수 타입이 없다(`f32`, `f64`). 수는 쓴 그대로 보존하고 정확히 계산한다.
 - 이 크레이트에는 화면 문구가 없다. 여기의 철자는 파일, 전송, 기록에 쓰는 것이다. 화면과 출력의 낱말(`spec/ux.md` 3절)은 그것을 보이는 크레이트가 이 라벨에서 고른다.
 
@@ -31,10 +31,15 @@
 | 판정의 무게와 무게 없는 셋(OD-14), 출처의 순서(OD-15), 온도와 자료 단위는 뒤로(OD-20), TOML은 범위가 붙은 트리로 읽고 순수 크레이트가 복호한다(OD-22), 뒤의 것의 주인(OD-42) | 꾸러미 S1-C의 결정 |
 | 0으로 나누기는 따로 된 오류 `DivisionByZero`다. 계산은 `i128`의 검사하는 연산이고 중간값이 넘으면 `Overflow`다. 필드 없는 라벨 열거와 `Verdict`는 `Copy`, `Hash`다. 오류 열거에는 `Display`가 없고 사용자가 보는 글은 `hbs_cli.md`가 가진다 | 꾸러미 S1-C의 결정(행 a·b의 요청 17, 19, 23에 대한 답) |
 | `factor`가 0인 손으로 만든 `Unit`으로 `convert`하면 `Number(DivisionByZero)`다 | 꾸러미 S1-C의 결정(행 a·b 보완의 요청 25에 대한 답) |
+| 온도와 자료의 단위 철자. 팩이 타입 파일에서 단위를 더한다. 허용 오차 `v +- tol`은 같은 차원이면 절대값, `%`이면 v에 대한 비율이다 | 설계 6.3절, 3장 |
+| 인자 타입: 차원 있는 양, `duration`, `int`, `bool`, 열거, `text`, `bytes`, `address`, `path`, `image`, 역할. 타입 낱말 `voltage current power resistance frequency duration temperature ratio` | 설계 5장, 6.8절 |
+| 벤더 고유 동작은 힌트로 알린다 | 설계 5장 |
+| 넓힌 표면: 값 타입과 값, `Tolerance`, 범위 조각, `Severity::Hint`, 프로필 진단 데이터, 차원 넷, 단위 선언과 차원 낱말, `Rating`, `AddressRange` | 꾸러미 S2-C 계획 3.1절, 2절 16·20번. 부록 A 2절, 부록 B D-3.4 |
+| `Hint`(OD-21). 범위 조각의 철자(OD-27). 팩 차원은 한정 이름이고 `Dimension`은 `Copy`를 잃는다, 2단계의 팩 단위는 타입 파일에서만(OD-41 (a)(i)). `kB`는 1000배, `degC`와 `K`를 섞으면 타입 있는 오류(OD-42 (a)). 단위 기호의 타입 낱말(OD-45). 한 번의 호출로 모든 팩의 단위, 두 번 선언된 것은 둘 다 거부 | 꾸러미 S2-C의 결정(`decisions.md` 1절)과 계획 3.1절 |
 
 ## 2. 공개 표면
 
-파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다.
+파생 trait은 따로 적지 않으면 `Clone, Debug, PartialEq, Eq`다. `// S`는 골격의 본문이 단계 스텁을 돌려준다는 표시다(2.1절).
 
 ```rust
 // 십진수
@@ -54,16 +59,27 @@ impl Decimal {
 }
 
 // 단위와 양
-#[non_exhaustive] pub enum Dimension { Voltage, Current, Power, Resistance, Frequency, Duration, Ratio }   // + Copy, Hash
+#[non_exhaustive] pub enum Dimension { Voltage, Current, Power, Resistance, Frequency, Duration, Ratio,
+    Temperature, Data, DataRate, Pack(TypeName) }                           // + Hash. Copy가 아니다
 pub struct Unit { pub symbol: String, pub dimension: Dimension, pub factor: Decimal }
 pub struct UnitTable { /* 비공개 */ }
+pub struct UnitDecl { pub symbol: String, pub dimension: String, pub factor: Decimal }
+#[non_exhaustive] pub enum UnitProblem {
+    SymbolInvalid { pack: TypeName, symbol: String }, FactorNotPositive { pack: TypeName, symbol: String },
+    DimensionUnknown { pack: TypeName, symbol: String, dimension: String },
+    SymbolTaken { symbol: String, packs: Vec<TypeName> }, DimensionTaken { dimension: TypeName, packs: Vec<TypeName> },
+    BaseMissing { pack: TypeName, dimension: TypeName }, NotInThisStage }   // 끝 갈래는 골격에만 있다
 impl UnitTable {
     pub fn product() -> UnitTable;
     pub fn units(&self) -> &[Unit];
     pub fn lookup(&self, symbol: &str) -> Option<&Unit>;
+    pub fn with_units(&self, declared: &[(&TypeName, &[UnitDecl])]) -> (UnitTable, Vec<UnitProblem>);   // S
+    pub fn dimension_named(&self, word: &str) -> Option<Dimension>;
+    pub fn dimension_name(&self, dimension: &Dimension) -> Option<&str>;
 }
 pub struct Quantity { pub value: Decimal, pub unit: Unit }
-pub enum QuantityError { DimensionMismatch { left: Dimension, right: Dimension }, Number(DecimalError) }
+pub enum QuantityError { DimensionMismatch { left: Dimension, right: Dimension }, Number(DecimalError),
+    TemperatureScales { left: String, right: String }, NotInThisStage }  // 끝 갈래는 골격에만 있다
 pub enum QuantityParseError { Number(DecimalError), UnitMissing, UnitUnknown { symbol: String }, Trailing { at: usize } }
 impl Quantity {
     pub fn parse(text: &str, units: &UnitTable) -> Result<Quantity, QuantityParseError>;
@@ -75,6 +91,12 @@ impl Quantity {
     pub fn to_nanos(&self) -> Result<Nanos, QuantityError>;
 }
 
+// 허용 오차, 정격, 주소 범위
+pub struct Tolerance { pub center: Quantity, pub tolerance: Quantity }
+impl Tolerance { pub fn bounds(&self) -> Result<(Quantity, Quantity), QuantityError>; }   // S
+pub struct Rating { pub kind: Name, pub min: Option<Quantity>, pub max: Quantity }
+pub struct AddressRange { pub first: u64, pub last: u64 }                  // + Copy, Hash
+
 // 이름
 pub struct Name(String);                                                    // + Hash, PartialOrd, Ord
 impl Name { pub fn new(text: &str) -> Option<Name>; pub fn as_str(&self) -> &str; }
@@ -84,8 +106,10 @@ pub struct TypeId { pub name: TypeName, pub major: u32 }                    // +
 impl TypeId { pub fn parse(text: &str) -> Option<TypeId>; }
 
 // 값
-#[non_exhaustive] pub enum ValueType { Quantity(Dimension), Int, Bool, Text, Enum(Vec<Name>) }
-#[non_exhaustive] pub enum Value { Quantity(Quantity), Int(i128), Bool(bool), Text(String), Word(Name) }
+#[non_exhaustive] pub enum ValueType { Quantity(Dimension), Int, Bool, Text, Enum(Vec<Name>),
+    Bytes, Address, Path, Image, Role(TypeName), Unit }
+#[non_exhaustive] pub enum Value { Quantity(Quantity), Int(i128), Bool(bool), Text(String), Word(Name),
+    Bytes(Vec<u8>), Address(u64), Path(String), Role(Name) }
 
 // 라벨
 pub enum EffectClass { Observe, Setpoint, Stimulate, Energize, DeEnergize, Destructive, Unguarded }   // + Copy, Hash
@@ -115,16 +139,16 @@ pub struct TimeInterval { pub earliest: Option<Nanos>, pub latest: Nanos }  // +
 pub struct Digest(String);                                                  // + Hash
 impl Digest { pub fn new(text: &str) -> Option<Digest>; pub fn as_str(&self) -> &str; pub fn hex(&self) -> &str; }
 pub struct StepRef { pub input: Digest, pub line: u32, pub path: Vec<ScopeSeg> }   // + Hash
-#[non_exhaustive] pub enum ScopeSeg { File, Test(u32), Setup, Teardown }    // + Copy, Hash
+#[non_exhaustive] pub enum ScopeSeg { File, Test(u32), Setup, Teardown, Step(u32), Call(u32), Iter(u32) }   // + Copy, Hash
 impl ScopeSeg { pub fn as_text(&self) -> String; pub fn parse(text: &str) -> Option<ScopeSeg>; }
 
 // 주석과 진단
 pub struct LimitNote { pub limit: String, pub limit_kind: Name, pub bound: Quantity, pub got: Quantity, pub from: String }
 pub struct Detail { pub kind: String, pub text: Option<String> }
-pub enum Severity { Error, Warning, Unresolved }                            // + Copy. as_str, parse
+pub enum Severity { Error, Warning, Unresolved, Hint }                      // + Copy. as_str, parse
 pub enum Layer { Syntax, Structure, Binding }                               // + Copy. as_str, parse
 pub struct DiagnosticKind(pub &'static str);                                // + Copy
-#[non_exhaustive] pub enum DiagnosticData { None, Limit(LimitNote) }
+#[non_exhaustive] pub enum DiagnosticData { None, Limit(LimitNote), Profile { profile: Name, limit: Option<LimitNote> } }
 pub struct Diagnostic { pub severity: Severity, pub layer: Layer, pub kind: DiagnosticKind, pub range: ByteRange,
     pub message: String, pub data: DiagnosticData }                         // Clone, Debug. PartialEq와 Eq는 손으로: message를 견주지 않는다
 pub struct Decoded<T> { pub value: Option<T>, pub diagnostics: Vec<Diagnostic> }
@@ -141,10 +165,29 @@ impl TreeTable { pub fn get(&self, key: &str) -> Option<&TreeEntry>; }
 
 `ByteRange`는 `hbs_text`의 것이다. 이 크레이트는 다시 내보내지 않는다.
 
-`as_str`과 `parse`가 있는 것은 계획 3.2절이 철자를 적은 열거뿐이다. `Dimension`에는 없다. 타입 파일의 인자 타입 낱말(`voltage`, `int`, …)을 `ValueType`으로 옮기는 표는 그 낱말을 읽는 계약 17의 것이다.
+`as_str`과 `parse`가 있는 것은 계획 3.2절이 철자를 적은 열거뿐이다. `Dimension`에는 없다. 차원의 타입 낱말은 단위 표가 준다(`dimension_named`, `dimension_name`, 4.5절). 타입 파일의 나머지 인자 타입 낱말(`int`, `bytes`, 열거, 역할의 타입 이름, …)을 `ValueType`으로 옮기는 표는 그 낱말을 읽는 계약 17과 그것을 넓히는 계약 24의 것이다.
 
 - `Display` 구현은 셋이다: `Decimal`(3.2절), `Quantity`(4.3절), `TypeId`(5절). 출력은 그 절에 적힌 글 그대로다.
-- 오류 열거(`DecimalError`, `QuantityError`, `QuantityParseError`)에는 `Display`가 없고, 그래서 `std::error::Error` 구현도 없다. 이것은 정해진 것이다: 순수 크레이트는 오류 열거에 `Display`를 주지 않는다. 사용자가 보는 글은 그것을 보이는 층이 가진다: `hbs run`이 알릴 수 있는 읽기, 복호, 사용 오류의 한국어 글은 계약 21의 `hbs_cli.md`가 표로 가지고, CLI가 오류 값을 그 표에 대응시킨다. 그 밖의 어디도 오류 값을 사용자에게 출력하지 않는다.
+- 오류 열거(`DecimalError`, `QuantityError`, `QuantityParseError`)와 `UnitProblem`에는 `Display`가 없고, 그래서 `std::error::Error` 구현도 없다. 이것은 정해진 것이다: 순수 크레이트는 오류 열거에 `Display`를 주지 않는다. 사용자가 보는 글은 그것을 보이는 층이 가진다: `hbs run`이 알릴 수 있는 읽기, 복호, 사용 오류의 한국어 글은 계약 21의 `hbs_cli.md`가 표로 가지고, CLI가 오류 값을 그 표에 대응시킨다. 그 밖의 어디도 오류 값을 사용자에게 출력하지 않는다.
+
+### 2.1 넓힘의 골격과 모양 바뀜
+
+계약을 병합할 때의 넓힌 부분:
+
+| 동작한다(시험이 있다) | "이 단계에 없음"을 돌려준다 | S2-N1까지 1단계의 답이다 |
+|---|---|---|
+| 새 타입과 새 갈래(평범한 데이터). `ScopeSeg`의 `as_text`와 `parse`(8.3절). `Severity::Hint`의 철자(7절). `dimension_named`, `dimension_name`(4.5절). fixture `type_name`, `celsius`(13.1절) | `UnitTable::with_units` → 이 표 그대로와 `[UnitProblem::NotInThisStage]`. `Tolerance::bounds` → `Err(QuantityError::NotInThisStage)` | `UnitTable::product()`는 1단계의 스물여섯 단위다(1단계 시험이 그 표를 고정한다). `compare`, `convert`, `checked_add`, `checked_sub`는 온도 규칙(4.4절)을 아직 보지 않는다. 어느 표에도 온도 단위가 없으므로 손으로 만든 `Unit`으로만 거기에 닿는다 |
+
+- 구현 꾸러미 S2-N1이 4.1절의 넓힌 제품 표, 4.4절의 온도 규칙, 4.6절의 `with_units`, 4.7절의 `bounds`를 채우고 `NotInThisStage` 두 갈래를 없앤다. 1단계 표를 고정한 시험(`tests/unit/`의 `the_product_table_is_the_stage_1_table_in_its_order`, 그리고 `lookup_knows_only_the_listed_spellings`의 온도와 자료 줄)은 그때 넓힌 표의 시험으로 바꾼다.
+- 호출자는 `NotInThisStage`를 이름으로 가려 쓰지 않는다. `QuantityError`를 빠짐없이 가리는 하류의 `match`는 넓힘이 더한 두 갈래를 와일드카드 한 갈래로 받는다. 그래서 S2-N1이 스텁 갈래를 없애도 하류를 고칠 일이 없다.
+
+모양 바뀜(계획 W-3). `#[non_exhaustive]`인 열거(`Dimension`, `ValueType`, `Value`, `ScopeSeg`, `DiagnosticData`)의 새 갈래와 새 타입, 새 함수는 더하기일 뿐이다. 그 밖의 바뀜과 이 계약의 행이 고친 하류:
+
+| 바뀜 | 하류에서 고친 곳 |
+|---|---|
+| `Dimension`이 `Copy`를 잃었다(팩 차원이 이름을 가진다, OD-41 (i)) | `hbs_bench` `src/decode_profile.rs`, `hbs_catalog` `src/members.rs`, `hbs_plan` `src/value.rs`, `hbs_sim` `src/condition.rs`(내부 타입 `Kind`, `Left`도 `Copy`를 잃었다), `src/setup.rs`, `tests/premises/`. 복사를 `clone`이나 빌림으로 바꿨을 뿐이고 동작은 같다 |
+| `QuantityError`에 `TemperatureScales`와 `NotInThisStage`(이 열거는 `#[non_exhaustive]`가 아니다) | `hbs_plan` `src/action.rs`와 `hbs_simhost` `src/text.rs`의 `match`에 와일드카드 한 갈래. 1단계 입력에서는 둘 다 나오지 않는다 |
+| `Severity`에 `Hint`(이 열거는 `#[non_exhaustive]`가 아니다) | `hbs_simhost` `src/text.rs`의 `findings`: 경고만 빼던 거르개를 오류(`Error`, `Unresolved`)만 고르는 거르개로 바꿨다. 그대로였다면 힌트를 오류로 적었을 것이다. `hbs_cli`의 진단 줄(`hint[<종류>]`로 쓴다), 오류 셈(`Error`만), 기록에 드는 진단(`Error`, `Unresolved`만), `hbs_plan::Plan::into_runnable`(`Error`, `Unresolved`만 멈춘다)은 고칠 것이 없었다 |
 
 ## 3. 십진수 `Decimal`
 
@@ -247,11 +290,12 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 
 ### 4.1 차원과 단위
 
-- `Dimension`은 단위가 재는 것이다. 1단계는 일곱이다. 온도와 자료의 차원은 뒤의 계약이 더한다(12절). `#[non_exhaustive]`다.
+- `Dimension`은 단위가 재는 것이다. 제품의 차원은 열이다: 1단계의 일곱과 `Temperature`, `Data`(자료의 양), `DataRate`(시간당 자료). `#[non_exhaustive]`다.
+- `Pack(이름)`은 팩이 선언한 차원이다. 이름은 한정 이름 `<팩 id>.<낱말>`이다(`demo.speed`). 표 안의 자리가 아니라 선언된 이름 자체이므로 같은 이름의 팩 차원은 어느 표에서나, 어느 표에도 없어도 같은 값이다. 그래서 두 레지스트리나 두 세대의 값이 뜻으로 견주어진다. 이 이름 때문에 `Dimension`은 `Copy`가 아니다(`Hash`는 그대로다). 팩 차원은 이름의 마지막 낱말이 제품 낱말이어도 제품 차원이 아니다(`demo.voltage`는 `Voltage`가 아니다).
 - `Unit`은 철자 하나다. `factor`는 그 단위의 수에 곱하면 그 차원의 기준 단위의 수가 되는 값이다.
 - 철자는 ASCII이고 대소문자를 가린다. 하나하나 나열한다. 접두어를 규칙으로 곱하지 않는다: `Ms`, `MV`는 없다.
 
-제품 단위 표. `UnitTable::product()`가 주고, `units()`는 이 순서다.
+제품 단위 표. `UnitTable::product()`가 주고, `units()`는 이 순서다. 2.1절대로 골격의 `product()`는 S2-N1까지 앞의 일곱 줄(스물여섯 단위)만 준다.
 
 | 차원 | 철자 (`factor`의 mantissa, scale) | 기준 단위 |
 |---|---|---|
@@ -262,10 +306,15 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 | `Frequency` | `Hz` (1, 0), `kHz` (1000, 0), `MHz` (1000000, 0), `GHz` (1000000000, 0) | `Hz` |
 | `Duration` | `ns` (1, 9), `us` (1, 6), `ms` (1, 3), `s` (1, 0), `min` (60, 0), `h` (3600, 0) | `s` |
 | `Ratio` | `%` (1, 2), `ppm` (1, 6) | 단위 없는 수 |
+| `Temperature` | `degC` (1, 0), `K` (1, 0) | 없다. 영점이 달라 배율 하나로 잇지 못한다(4.4절) |
+| `Data` | `bit` (1, 0), `byte` (8, 0), `kB` (8000, 0), `MB` (8000000, 0) | `bit` |
+| `DataRate` | `bps` (1, 0), `kbps` (1000, 0), `Mbps` (1000000, 0) | `bps`(초당 비트) |
 
+- 넓힌 표는 1단계의 스물여섯 뒤에 이 아홉을 이 순서로 붙인 서른다섯이다. 1단계 단위의 자리와 값은 바뀌지 않는다.
+- `kB`와 `MB`는 1000배다(`1 kB` = `1000 byte`). 1024배가 아니다(결정 OD-42 (a)).
 - `factor`의 철자도 계약이다. `Unit`의 `==`가 `factor`를 철자로 견주기 때문이다.
 - `lookup(symbol)`은 철자가 정확히 같은 단위다. 없으면 `None`이다.
-- 표를 만드는 공개 길은 `product()`뿐이다. 팩의 단위는 뒤의 계약이 더한다.
+- 표를 만드는 공개 길은 `product()`와 `with_units`(4.6절)다.
 
 ### 4.2 양
 
@@ -314,6 +363,8 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 - 정확하지 않은 변환은 오류다. 가까운 값으로 답하지 않는다.
 - 제품 단위 표에는 `factor`가 0인 단위가 없다. 그러나 `Unit`의 필드는 공개라 그런 단위를 손으로 만들 수 있다. 그런 단위로(`to`로) `convert`하면 `Number(DivisionByZero)`다. 3.4절의 0으로 나누기와 같은 갈래이고 `Number(Inexact)`가 아니다. `self`의 단위로 `convert`하는 `checked_add`와 `checked_sub`도 `self`의 `factor`가 0이면 그렇다.
 - `to_nanos`는 정수배가 아닌 것을 먼저 본다. 음의 시간은 `Number(Overflow)`다.
+- 온도: 두 양의 차원이 `Temperature`이고 단위 철자가 다르면 `compare`, `convert`, `checked_add`, `checked_sub`는 `TemperatureScales { left, right }`다. `left`는 `self` 단위의 철자, `right`는 상대(`other`나 `to`)의 철자다. 차원을 먼저 보고(`DimensionMismatch`) 그다음에 이것을 본다. 같은 철자의 두 온도는 다른 차원과 똑같이 계산한다. `degC`와 `K`는 영점이 달라 `factor` 하나로 잇지 못하고, 이 계약은 영점을 옮기는 계산을 하지 않는다(결정 OD-42 (a)). 팩이 `temperature` 차원에 더한 단위도 이 규칙을 따른다.
+- 온도의 `to_base`는 수와 `factor`의 곱이다. 단위 철자가 다른 두 온도의 `to_base`는 같은 눈금의 수가 아니다(11절).
 
 | 식 | 결과 |
 |---|---|
@@ -331,6 +382,84 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 | `1.5 ms`의 `to_nanos` | `Nanos(1500000)` |
 | `0.5 ns`의 `to_nanos` | `Number(Inexact)` |
 | `12 V`의 `to_nanos` | `DimensionMismatch { left: Voltage, right: Duration }` |
+| `20 degC`와 `293 K`의 `compare` | `TemperatureScales { left: "degC", right: "K" }` |
+| `20 degC`를 `K`로 | `TemperatureScales { left: "degC", right: "K" }` |
+| `20 degC` + `5 degC` | `25 degC` |
+| `20 degC`와 `12 V`의 `compare` | `DimensionMismatch { left: Temperature, right: Voltage }` |
+
+### 4.5 차원의 낱말
+
+타입 파일과 시험 글이 차원을 부르는 낱말이다(설계 6.8절).
+
+| 낱말 | 차원 |
+|---|---|
+| `voltage` | `Voltage` |
+| `current` | `Current` |
+| `power` | `Power` |
+| `resistance` | `Resistance` |
+| `frequency` | `Frequency` |
+| `duration` | `Duration` |
+| `temperature` | `Temperature` |
+| `ratio` | `Ratio` |
+
+- `dimension_named(word)`는 위 표의 낱말이면 그 차원이다. 그 밖에는 이 표에 그 차원의 단위가 있는 팩 차원의 한정 이름이면 `Pack(그 이름)`이다. 그 밖의 글은 `None`이다. 대소문자를 가리고 앞뒤의 공백을 받지 않는다.
+- `dimension_name(d)`는 그 역이다: 위 표의 낱말, 또는 이 표에 단위가 있는 팩 차원의 한정 이름. `Data`와 `DataRate`는 `None`이다: 설계 6.8절의 타입 낱말에 자료의 차원이 없다. 이 표에 단위가 없는 팩 차원도 `None`이다.
+- 왕복: `dimension_name(d)`가 `Some(w)`이면 `dimension_named(w) == Some(d)`다.
+- 표에 따라 답이 다른 것은 팩 차원뿐이다. 거부된 팩 단위만 가졌던 팩 차원은 그 표에 없으므로, 그 차원으로 선언한 인자나 필드는 그 낱말을 읽는 쪽에서 모르는 타입이 된다(계약 26: 거부된 단위를 쓰는 타입은 복호된 값 대신 문제를 가진다).
+
+### 4.6 팩의 단위 `with_units`
+
+팩은 단위를 그것을 쓰는 타입 파일에서 선언한다(설계 3장). 2단계에 매니페스트의 `[[unit]]`은 없다(결정 OD-41 (a)). 어느 파일의 어느 선언을 넘기는지는 계약 24와 26이 정한다.
+
+- `UnitDecl`은 선언 하나를 쓴 그대로 담는다: `symbol`, `dimension`(제품 차원의 낱말, 또는 팩 차원의 한정 이름), 그 차원의 기준 단위에 대한 정확한 `factor`.
+- `with_units(declared)`는 고른 모든 팩의 선언을 한 번에 받는다. `declared`의 원소는 팩 id와 그 팩의 선언들이다. 결과는 이 표에 받아들인 선언을 붙인 새 표와, 받아들이지 않은 선언의 문제 목록이다. 호출 전체로는 실패하지 않는다. `self`는 바뀌지 않는다.
+- 아무것도 이기지 않는다: 두 번 선언된 기호나 팩 차원은 선언한 모든 팩에서 빠지고, 문제가 그 팩을 모두 든다. 한쪽에만 더하지 않는다. 각 팩의 나머지 선언은 그대로 받아들인다.
+
+보는 차례. 앞 단계에서 빠진 선언은 뒤 단계에 들지 않는다.
+
+1. 선언마다: 기호가 이름(`[A-Za-z_][A-Za-z0-9_]*`)이 아니면 `SymbolInvalid`. `factor`가 0 이하면 `FactorNotPositive`. `dimension`이 4.5절 표의 낱말이면 그 차원이고, `<그 팩 id>.<이름>` 꼴이면 `Pack(그 글)`이고, 그 밖에는 `DimensionUnknown`(글은 쓴 그대로)이다. 선언 하나에 문제는 처음 걸린 하나다.
+2. 기호: 이 표에 이미 있는 기호, 또는 남은 선언 둘 이상이 가진 기호(한 팩 안에서 두 번이어도)는 `SymbolTaken { symbol, packs }`이고 그 기호의 선언은 모두 빠진다. `packs`는 그 기호를 선언한 팩을 입력 순서로 한 번씩 든다. 기호마다 문제는 하나다.
+3. 팩 차원: 이 표에 이미 단위가 있는 팩 차원, 또는 입력의 두 원소 이상이 남은 선언으로 부르는 팩 차원은 `DimensionTaken { dimension, packs }`이고 그 차원의 선언은 모두 빠진다. 1번의 이름 규칙 때문에 서로 다른 두 팩은 한 팩 차원을 부르지 못한다. 같은 팩 id가 입력에 두 번 오면 여기에 걸린다.
+4. 기준 단위: 남은 선언 가운데 새 팩 차원의 단위에 `factor`가 수로 1(`cmp_value`가 `Equal`)인 것이 없으면 `BaseMissing { pack, dimension }`이고 그 차원의 선언은 모두 빠진다.
+5. 남은 선언은 입력 순서(원소의 순서, 그 안의 선언 순서)로 표의 끝에 붙는다.
+
+- 문제 목록은 단계의 차례이고, 한 단계 안에서는 그 문제의 첫 선언이 입력에 나온 차례다.
+- 제품 차원에 팩이 단위를 더할 수 있다(`dimension`이 `voltage`인 선언). 그 단위는 그 차원의 다른 단위와 똑같이 계산된다. `temperature`에 더한 단위는 4.4절의 온도 규칙을 따른다.
+- 단위 기호와 차원 이름은 기록과 전송에 쓰는 이름이다. 기록을 읽을 때의 단위 표(머리 줄의 단위 선언으로 만든다)는 계약 29c가 정한다.
+
+| 입력(팩 id: 선언) | 결과 표에 붙는 것 | 문제 |
+|---|---|---|
+| `demo`: `rpm` `demo.speed` 1, `krpm` `demo.speed` 1000 | `rpm`, `krpm` | 없음 |
+| `demo`: `krpm` `demo.speed` 1000 | 없음 | `BaseMissing { pack: demo, dimension: demo.speed }` |
+| `demo`: `V` `voltage` 1 | 없음 | `SymbolTaken { symbol: "V", packs: [demo] }` |
+| `a`: `rpm` `a.speed` 1. `b`: `rpm` `b.speed` 1 | 없음 | `SymbolTaken { symbol: "rpm", packs: [a, b] }` |
+| `demo`: `rpm` `acme.speed` 1 | 없음 | `DimensionUnknown { pack: demo, symbol: "rpm", dimension: "acme.speed" }` |
+| `demo`: `r p m` `demo.speed` 1 | 없음 | `SymbolInvalid { pack: demo, symbol: "r p m" }` |
+| `demo`: `rpm` `demo.speed` 0 | 없음 | `FactorNotPositive { pack: demo, symbol: "rpm" }` |
+
+### 4.7 허용 오차 `Tolerance`
+
+`v +- tol`(설계 6.3절)을 쓴 그대로 담는다. 필드를 만들 때 확인하는 것은 없다.
+
+`bounds()`는 아래 끝과 위 끝이다. 둘 다 범위에 든다. 단위는 중심의 단위다. 정확하거나 오류이고 반올림하지 않는다.
+
+1. 허용 오차의 차원이 중심의 차원과 같으면 절대값이다: t는 허용 오차를 중심의 단위로 `convert`한 수다(4.4절).
+2. 그렇지 않고 허용 오차의 차원이 `Ratio`이면 중심에 대한 비율이다: t는 중심의 수와 허용 오차의 `to_base`의 `checked_mul`이다(3.4절).
+3. 그 밖에는 `DimensionMismatch { left: 중심의 차원, right: 허용 오차의 차원 }`이다.
+4. 끝은 중심의 수에서 t를 `checked_sub`한 값과 `checked_add`한 값이다(3.4절의 자릿수). 그 계산과 1, 2번의 오류는 그대로 돌려준다(`Number(..)`, `TemperatureScales`).
+
+- 중심도 비율이면 1번이 먼저다: `50 % +- 1 %`는 `49 %`부터 `51 %`까지다.
+- 허용 오차의 수가 0보다 작을 때의 답은 이 계약이 아직 정하지 않았다. S2-N1 전에 주도 세션이 정한다.
+
+| 식 | 결과 |
+|---|---|
+| `12 V +- 0.5 V` | (`11.5 V`, `12.5 V`) |
+| `12 V +- 500 mV` | (`11.5 V`, `12.5 V`) |
+| `12 V +- 5 %` | (`11.40 V`, `12.60 V`) |
+| `1 V +- 1 ppm` | (`0.999999 V`, `1.000001 V`) |
+| `50 % +- 1 %` | (`49 %`, `51 %`) |
+| `12 V +- 1 A` | `DimensionMismatch { left: Voltage, right: Current }` |
+| `20 degC +- 1 K` | `TemperatureScales { left: "K", right: "degC" }`(1번의 `convert`가 허용 오차에서 중심의 단위로 간다) |
 
 ## 5. 이름과 타입 id
 
@@ -347,7 +476,28 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 - `Value`는 값 하나다. 값은 자기 `ValueType`을 갖고 다니지 않는다. 선언을 가진 쪽이 값을 선언에 대어 본다.
 - `Value::Word`는 열거 낱말이다. 제품은 낱말에서 뜻을 읽지 않는다(`unknown`이라는 낱말도 그렇다).
 - `Value::Quantity`의 같음은 양의 같음이다(4.2절): 철자로 견준다.
-- 둘 다 `#[non_exhaustive]`다. 바이트, 주소, 경로, 이미지, 역할의 타입은 뒤의 계약이 더한다(12절).
+- 둘 다 `#[non_exhaustive]`다.
+
+넓힘이 더한 타입과 값(설계 5장의 인자 타입):
+
+| `ValueType` | 뜻 | 그 값 |
+|---|---|---|
+| `Bytes` | 바이트열(`hex"DE AD"`) | `Value::Bytes(바이트)` |
+| `Address` | 메모리 주소 | `Value::Address(u64)` |
+| `Path` | 파일 경로. `'원문'`으로 쓰고 그것이 적힌 파일의 폴더가 기준이다(설계 6.3절) | `Value::Path(쓴 그대로의 글)` |
+| `Image` | 올릴 이미지를 가리키는 경로 | `Value::Path`. 이미지라는 것은 타입이 말한다 |
+| `Role(타입 이름)` | 그 이름의 장비 타입을 쓰는 역할 | `Value::Role(역할 이름)` |
+| `Unit` | 단위 기호(엔진이 줄에서 수를 뽑는 읽기의 `unit` 인자, 결정 OD-45) | 이 계약이 정하지 않았다(12절) |
+
+- `Value::Path`는 쓴 글이다. 기준 폴더에 대어 풀지 않았고 파일이 있는지도 모른다.
+- 경로, 텍스트, 역할 이름, 낱말은 글자가 같아도 서로 다른 값이다. `Value::Address(1)`과 `Value::Int(1)`도 다르다.
+- 이 타입들의 낱말(`bytes`, `address`, `path`, `image`, 단위 기호의 타입 낱말)을 읽는 표는 계약 24의 것이다.
+
+### 6.1 정격과 주소 범위
+
+- `Rating`은 한계 종류 하나(`kind`)에 대해 장비가 받을 수 있는 범위다. 열린 끝점이 알리는 것, 쌍둥이가 선언하는 것, DUT 한계와의 교집합이 받는 것이 모두 이 타입 하나다(계획 2절 20번). `min`이 `None`이면 선언된 아래 정격이 없다는 뜻이다. `None`은 0이 아니다.
+- `AddressRange`는 `first`부터 `last`까지의 주소이고 양 끝을 포함한다(`first ..= last`). 이미지의 구간, `flash_regions`, 이미지 사실이 모두 이 타입 하나다(계획 2절 16번). 양 끝을 포함하므로 가장 짧은 범위는 주소 하나다.
+- 두 타입 모두 평범한 데이터다. 필드가 공개이고, `first <= last`, `min <= max`, 양이 `kind`의 차원인지는 만드는 쪽이 지킨다. 이 크레이트는 보지 않는다.
 
 ## 7. 라벨
 
@@ -363,7 +513,7 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 | `InconclusiveReason` | `PausedInWindow` `paused_in_window`, `NoSample` `no_sample`, `EdgeStraddle` `edge_straddle`, `ObservationGap` `observation_gap`, `TooFewSamples` `too_few_samples`, `WeakOrigin` `weak_origin` |
 | `NotEvaluatedReason` | `EarlierFailure` `earlier_failure`, `EarlierError` `earlier_error` |
 | `SkipReason` | `NotApplicable` `not_applicable`, `FeatureMissing` `feature_missing` |
-| `Severity` | `Error` `error`, `Warning` `warning`, `Unresolved` `unresolved` |
+| `Severity` | `Error` `error`, `Warning` `warning`, `Unresolved` `unresolved`, `Hint` `hint` |
 | `Layer` | `Syntax` `syntax`, `Structure` `structure`, `Binding` `binding` |
 
 설계의 낱말과 대응:
@@ -422,10 +572,18 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 
 - `StepRef`는 프로세스 사이와 기록에서 계획 노드 하나를 가리키는 이름이다.
 - `input`은 그 줄이 든 파일의 다이제스트, `line`은 1부터 세는 물리 줄 번호, `path`는 바깥에서 안으로 적은 범위들이다.
-- `ScopeSeg`의 글 표현은 `file`, `test:<k>`, `setup`, `teardown`이다. `<k>`는 그 파일에서 테스트의 1부터 세는 순번이고, 부호와 앞자리 0이 없는 십진수다.
-- `as_text`와 `parse`는 서로 역이다. `parse(t)`가 `Some(s)`이면 `s.as_text() == t`다.
-- `parse`는 모양만 본다. 그 순번의 테스트가 있는지는 보지 않는다. `test:0`은 읽히지만 어느 테스트도 가리키지 않는다.
-- 본문의 줄은 `path`에 `setup`이나 `teardown` 조각이 없다. step, 그룹, 반복의 조각은 계약 25가 더한다(`#[non_exhaustive]`).
+- `ScopeSeg`의 글 표현은 `file`, `test:<k>`, `setup`, `teardown`, `step:<k>`, `call:<line>`, `iter:<i>`다. 수는 모두 부호와 앞자리 0이 없는 십진수이고 `u32`에 든다(결정 OD-27).
+
+  | 조각 | 수의 뜻 |
+  |---|---|
+  | `test:<k>` | 그 파일에서 테스트의 순번. 1부터 |
+  | `step:<k>` | 그 테스트의 `step` 가운데 파일 순서로 몇째인가. 1부터(설계 14장의 `step:1`) |
+  | `call:<line>` | `call` 줄이 든 파일에서 그 줄의 물리 줄 번호. 1부터. 그 호출이 펼친 그룹의 줄은 이 조각 안에 든다. 그래서 한 그룹을 두 번 부르면 단계 참조가 다르다 |
+  | `iter:<i>` | 감싸는 `repeat`나 `for each`의 몇째 돌기인가. 1부터 |
+
+- `as_text`와 `parse`는 서로 역이다. `parse(t)`가 `Some(s)`이면 `s.as_text() == t`이고, 모든 조각 `s`에 대해 `parse(s.as_text()) == Some(s)`다.
+- `parse`는 모양만 본다. 그 수의 테스트, step, 줄, 돌기가 있는지는 보지 않는다. `test:0`, `step:0`은 읽히지만 아무것도 가리키지 않는다.
+- 본문의 줄은 `path`에 `setup`이나 `teardown` 조각이 없다. 어느 노드의 경로에 어느 조각을 언제 붙이는지(계획이 붙이는 `step`과 `call`, 엔진이 실행 중에 붙이는 `iter`, 펼친 줄의 `input`은 그 줄이 든 파일의 다이제스트)는 계약 25와 29의 것이다.
 
 ## 9. 주석, 진단, 두 운반 타입
 
@@ -447,8 +605,8 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 
 - `Diagnostic`은 문서 하나의 바이트 범위 하나에 대한 지적 하나다.
 - `kind`는 고정된 이름이다(`unit-missing`). 이름은 그 종류를 내는 크레이트의 계약이 정한다. 이 크레이트는 이름을 하나도 정하지 않는다.
-- `severity`: `Error`, `Warning`, `Unresolved`. "풀리지 않음"은 별도의 심각도다. `layer`: `Syntax`(구문), `Structure`(구조), `Binding`(결합).
-- `data`는 타입 있는 덧붙임이다. `None`이거나 `Limit(LimitNote)`다.
+- `severity`: `Error`, `Warning`, `Unresolved`, `Hint`. "풀리지 않음"은 별도의 심각도다. `Hint`(힌트)는 알아 둘 것을 가리킨다(설계 5장: 벤더 고유 동작). 경고처럼 계획을 멈추지 않는다. 계획을 멈추는 것은 `Error`와 `Unresolved`뿐이다(계약 25). `layer`: `Syntax`(구문), `Structure`(구조), `Binding`(결합).
+- `data`는 타입 있는 덧붙임이다. `None`, `Limit(LimitNote)`, `Profile { profile, limit }`이다. `Profile`은 그 진단을 어느 DUT 프로필에 대어 찾았는지(그 실행의 프로필, 또는 `duts` 줄이 든 프로필)를 적고, 한계에 대한 진단이면 그 한계 주석을 함께 든다. 어느 종류가 이 데이터를 쓰는지는 그 종류를 내는 계약(25)이 정한다.
 - `==`는 `severity`, `layer`, `kind`, `range`, `data`를 견준다. `message`는 견주지 않는다. 그래서 시험과 기준 계획이 문구에 기대지 않는다.
 - `range`는 그것을 낸 문서 스냅샷에서만 뜻이 있다(`hbs_text.md`).
 - 파일 이름, 줄, 칸은 여기에 없다. 문서를 가진 쪽이 `range`에서 낸다.
@@ -559,17 +717,27 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 - `UnitTable::lookup`과 `TreeTable::get`의 비용. 이 계약은 정하지 않는다.
 - `Diagnostic`의 `message`가 같다. 문구는 사람이 읽는 것이고 바뀔 수 있다.
 - `TreeBuilder`가 TOML을 읽는다(13.2절).
+- `Dimension`이 `Copy`다. 팩 차원은 이름을 가진다.
+- 팩 차원의 이름을 가진 단위가 어느 표에 있다. 같은 이름이면 같은 차원이지만, 그 차원의 단위가 있는지는 표마다 다르다(4.5절).
+- `with_units`가 선언을 모두 받아들였다. 문제 목록이 비었는지 본다.
+- 단위 철자가 다른 두 온도의 `to_base`가 같은 눈금의 수다(4.4절).
+- `Rating`의 `min`과 `max`가 `kind`의 차원이고 `min <= max`다. `AddressRange`의 `first <= last`다(6.1절).
+- `Value::Path`가 있는 파일을 가리키거나 풀린 경로다(6절).
+- `ScopeSeg`의 새 조각의 수가 무엇을 가리킨다(`step:0`, `call:0`, `iter:0`도 읽힌다).
+- 골격의 `product()`가 넓힌 표를 준다(2.1절).
 
 ## 12. 이 단계에 없는 것
 
 | 없는 것 | 어디서 오나 |
 |---|---|
-| 온도와 자료의 단위(`degC K bit byte kB MB bps kbps Mbps`)와 그 열린 물음(`kB`의 배율, `degC`의 덧셈) | 계약 24가 계약 14를 넓힌다(꾸러미 S1-C의 결정 OD-20, OD-42) |
-| 팩이 더하는 단위 | 계약 24, 26 |
-| 값 타입 `bytes address path image role`, 허용 오차 `+-`의 계산 | 계약 22가 계약 14를 넓힌다(OD-42) |
-| step, 그룹, 반복의 `ScopeSeg` | 계약 25 |
-| `Dimension`의 철자 | 정해진 것이 없다. 필요해지면 계약 변경으로 더한다 |
-| 오류 열거의 `Display`와 `std::error::Error` 구현 | 오지 않는다(2절). 사용자가 보는 글은 계약 21의 `hbs_cli.md`가 가진다 |
+| 넓힌 제품 표, 온도 규칙, `with_units`와 `Tolerance::bounds`의 본문 | 구현 꾸러미 S2-N1(2.1절). 마지막 본문과 함께 `NotInThisStage` 두 갈래가 없어진다 |
+| 영점을 옮기는 온도 계산(`degC`와 `K` 사이의 변환과 비교) | 그것이 필요한 소비자가 생기면 계약 변경으로(결정 OD-42 (a)) |
+| 매니페스트의 `[[unit]]` | 아직 열려 있다(결정 OD-41 (a)). 2단계의 팩 단위는 타입 파일에서만 온다 |
+| 자료 차원(`Data`, `DataRate`)의 타입 낱말 | 정해진 것이 없다. 설계 6.8절에 없고, 필요해지면 계약 변경으로 더한다 |
+| 단위 기호 타입(`ValueType::Unit`)의 값의 모양 | 그 인자를 읽는 계약 22와 24가 정한다. `Value`는 `#[non_exhaustive]`라 더하기만 하면 된다 |
+| 허용 오차의 수가 0보다 작을 때의 `bounds`의 답 | 정해진 것이 없다(4.7절). S2-N1 전에 주도 세션이 정한다 |
+| `Dimension`의 `as_str`과 `parse` | 오지 않는다. 차원의 낱말은 단위 표의 `dimension_named`와 `dimension_name`이 준다(4.5절) |
+| 오류 열거와 `UnitProblem`의 `Display`와 `std::error::Error` 구현 | 오지 않는다(2절). 사용자가 보는 글은 그것을 보이는 층이 가진다 |
 
 ## 13. fixture
 
@@ -587,13 +755,15 @@ cargo 기능 `fixtures` 뒤의 `hbs_schema::fixtures`다. 손으로 만든 값�
 | `amps(mantissa, scale) -> Quantity` | `A`의 양. `amps(25, 2)`는 `0.25 A` | 같다 |
 | `millis(mantissa, scale) -> Quantity` | `ms`의 양. `millis(100, 0)`은 `100 ms` | 같다 |
 | `seconds(mantissa, scale) -> Quantity` | `s`의 양 | 같다 |
+| `celsius(mantissa, scale) -> Quantity` | `degC`의 양. `celsius(25, 0)`은 `25 degC`. 단위는 4.1절의 넓힌 표가 적는 그대로(`degC`, `Temperature`, `factor` (1, 0)) 손으로 쓴 것이다. 골격의 `product()`에는 S2-N1까지 `degC`가 없기 때문이다 | `decimal`과 같다 |
 | `name(text: &str) -> Name` | 그 이름 | 이름이 아닌 글 |
+| `type_name(text: &str) -> TypeName` | 그 타입 이름. 팩 id와 팩 차원의 한정 이름도 이 꼴이다(`demo.speed`) | 타입 이름이 아닌 글 |
 | `type_id(text_name: &str, major: u32) -> TypeId` | `<text_name>@<major>` | 타입 이름이 아닌 글 |
 | `digest(fill: char) -> Digest` | `sha256:`과 `fill` 64개. 어느 바이트의 것도 아님이 보이는 가짜다 | 소문자 16진수가 아닌 글자 |
 | `step(input: &Digest, line: u32, path: &[ScopeSeg]) -> StepRef` | 그 단계 참조 | 없다 |
 | `limit_note(limit: &str, limit_kind: &str, bound: Quantity, got: Quantity, from: &str) -> LimitNote` | 그 주석 | 한계 종류가 이름이 아니다 |
 
-다른 단위의 양은 구조체로 쓴다: `Quantity { value: decimal(250, 0), unit: unit("mA") }`.
+다른 단위의 양은 구조체로 쓴다: `Quantity { value: decimal(250, 0), unit: unit("mA") }`. 팩 차원은 `Dimension::Pack(type_name("demo.speed"))`, 정격과 주소 범위와 허용 오차와 단위 선언은 구조체 리터럴로 쓴다.
 
 ### 13.2 `TreeBuilder`
 
@@ -663,5 +833,14 @@ TreeBuilder::new("tree_example", TEXT)
 - "부동소수 없음"은 부동소수로 짠 구현이 틀리는 정확성 시험으로 닫았다: 값으로 `0.1 + 0.2`가 `0.3`과 같다, 소수점 뒤 28자리, 2^53을 넘는 mantissa, 4.4절의 변환 사례(`tests/arithmetic/`, `tests/unit/`). 크레이트의 소스에 부동소수 타입이 없다.
 - 0으로 나누기는 나뉘는 수가 0이어도 `DivisionByZero`이고(3.4절, `tests/arithmetic/`), `factor`가 0인 손으로 만든 `Unit`으로의 `convert`는 `Number(DivisionByZero)`다(4.4절, `tests/unit/`).
 - 라벨의 철자 표와 판정 함수는 `tests/label/`, 이름과 타입 id는 `tests/name/`, 다이제스트와 단계 참조는 `tests/step/`, 진단은 `tests/diagnostic/`, `TreeTable::get`은 `tests/tree/`, `TreeBuilder`의 범위 규칙 여덟과 그것이 거절하는 것은 `tests/tree_builder/`, 값 도우미는 `tests/fixture/`가 본다. 표면의 파생 trait은 `tests/surface/`가 컴파일로 본다.
-- `src/fixtures/`는 계약의 것이다. fixture가 부르는 것은 공개 표면뿐이다: `Decimal::from_parts`, `UnitTable::product`와 `lookup`, `Name::new`, `TypeName::new`, `Digest::new`, 그리고 트리 타입의 공개 필드.
-- `DiagnosticData`에는 clippy의 `large_enum_variant`를 이유와 함께 받아들인 표시가 있다. 계약이 `Limit(LimitNote)`를 평범한 데이터로 정했기 때문이다. 그대로 둔다.
+- `src/fixtures/`는 계약의 것이다. fixture가 부르는 것은 공개 표면뿐이다: `Decimal::from_parts`, `UnitTable::product`와 `lookup`, `Name::new`, `TypeName::new`, `Digest::new`, 그리고 트리 타입과 `Unit`, `Quantity`의 공개 필드.
+- 1단계의 `DiagnosticData`에는 clippy의 `large_enum_variant`를 받아들인 표시가 있었다. 넓힘이 `Limit`만큼 큰 `Profile`을 더해 그 lint가 더는 걸리지 않으므로 표시를 뺐다.
+
+### 14.1 넓힘의 시험(계약 행 a1)
+
+- `tests/step/`: 새 조각 셋의 글 표현 표와 왕복 속성, 받지 않는 철자, 같은 수의 네 조각이 서로 다른 값과 글이라는 것. 1단계 시험 `only_the_one_spelling_of_a_scope_segment_is_read`의 목록에서 `step:1`("뒤의 계약의 조각")을 뺐다. 이 계약이 그 조각을 읽기 때문이다.
+- `tests/diagnostic/`: `hint`의 철자, 힌트가 다른 심각도와 다르다는 것, `Profile` 데이터가 같음에 든다는 것.
+- `tests/unit/`: 4.5절의 낱말 표와 왕복, 낱말이 아닌 글, 자료 차원에 낱말이 없다는 것, 제품 표가 팩 차원을 모른다는 것, `with_units`와 `bounds`의 단계 스텁.
+- `tests/surface/`: 새 타입의 파생 trait(`AddressRange`의 `Copy`, `Hash`), 팩 차원이 이름으로만 같다는 것, 새 값끼리의 같음. `Dimension`의 `Copy`를 보던 줄을 뺐다.
+- `tests/fixture/`: `type_name`, `celsius`.
+- S2-N1이 닫을 것: 넓힌 제품 표(위의 1단계 표 시험을 그 표의 시험으로 바꾼다), 온도 규칙과 그 속성(다른 철자의 두 온도는 네 연산 모두 `TemperatureScales`), 4.6절의 차례와 표(여러 팩, 두 번 선언된 기호와 차원은 둘 다 거부, 기준 단위가 없는 새 차원), 4.7절의 표와 속성(아래 끝 ≤ 위 끝, 두 끝은 중심의 단위, 정확하지 않으면 `Number(Inexact)`).

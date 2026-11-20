@@ -154,7 +154,7 @@ impl Decoder<'_, '_> {
         let fields = match values? {
             Values::Unit(unit) => vec![ReadingField {
                 name: name.clone(),
-                value_type: ValueType::Quantity(unit.dimension),
+                value_type: ValueType::Quantity(unit.dimension.clone()),
                 unit: Some(unit),
                 limit: None,
             }],
@@ -251,7 +251,7 @@ impl Decoder<'_, '_> {
         let unit = unit?;
         Some(ReadingField {
             name: name?,
-            value_type: ValueType::Quantity(unit.dimension),
+            value_type: ValueType::Quantity(unit.dimension.clone()),
             unit: Some(unit),
             limit: limit?,
         })

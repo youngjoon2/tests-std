@@ -5,14 +5,14 @@
 use std::fmt::Debug;
 use std::hash::Hash;
 
-use hbs_schema::fixtures::{name, volts};
+use hbs_schema::fixtures::{amps, decimal, name, type_name, volts};
 use hbs_schema::{
-    ClockName, Decimal, DecimalError, Decoded, Detail, Diagnostic, DiagnosticData, DiagnosticKind,
-    Digest, Dimension, EffectClass, InconclusiveReason, Layer, LimitNote, Name, Nanos,
-    NotEvaluatedReason, Origin, Quantity, QuantityError, QuantityParseError, ScopeSeg, Severity,
-    SkipReason, Source, Spanned, StepRef, TimeInterval, TimeSpan, Tree, TreeEntry, TreeKind,
-    TreeTable, TreeValue, TypeId, TypeName, Unit, UnitTable, Value, ValueType, Verdict,
-    VerdictKind,
+    AddressRange, ClockName, Decimal, DecimalError, Decoded, Detail, Diagnostic, DiagnosticData,
+    DiagnosticKind, Digest, Dimension, EffectClass, InconclusiveReason, Layer, LimitNote, Name,
+    Nanos, NotEvaluatedReason, Origin, Quantity, QuantityError, QuantityParseError, Rating,
+    ScopeSeg, Severity, SkipReason, Source, Spanned, StepRef, TimeInterval, TimeSpan, Tolerance,
+    Tree, TreeEntry, TreeKind, TreeTable, TreeValue, TypeId, TypeName, Unit, UnitDecl, UnitProblem,
+    UnitTable, Value, ValueType, Verdict, VerdictKind,
 };
 
 fn value<T: Clone + Debug + PartialEq + Eq>() {}
@@ -71,7 +71,7 @@ fn every_type_is_a_comparable_value() {
 fn the_listed_types_are_copied_hashed_and_ordered() {
     copied::<Decimal>();
     hashed::<Decimal>();
-    copied::<Dimension>();
+    // A dimension is not copied since a pack dimension carries its name (contract 14 widened).
     hashed::<Dimension>();
     hashed::<Name>();
     ordered::<Name>();
@@ -181,4 +181,99 @@ fn a_detail_without_text_is_not_a_detail_with_empty_text() {
         text: Some(String::new()),
     };
     assert_ne!(silent, empty);
+}
+
+#[test]
+fn the_types_of_contract_14_widened_are_comparable_values_with_their_listed_traits() {
+    value::<Tolerance>();
+    value::<Rating>();
+    value::<AddressRange>();
+    value::<UnitDecl>();
+    value::<UnitProblem>();
+    copied::<AddressRange>();
+    hashed::<AddressRange>();
+    shared_between_threads::<Rating>();
+    shared_between_threads::<Tolerance>();
+}
+
+#[test]
+fn a_pack_dimension_is_its_qualified_name_and_nothing_else() {
+    // The same name is the same dimension wherever the value was made.
+    assert_eq!(
+        Dimension::Pack(type_name("demo.speed")),
+        Dimension::Pack(type_name("demo.speed"))
+    );
+    assert_ne!(
+        Dimension::Pack(type_name("demo.speed")),
+        Dimension::Pack(type_name("acme.speed"))
+    );
+    // A pack dimension is never a product dimension, also when its last word is one.
+    assert_ne!(
+        Dimension::Pack(type_name("demo.voltage")),
+        Dimension::Voltage
+    );
+}
+
+#[test]
+fn the_new_values_are_equal_only_to_the_same_kind_with_the_same_content() {
+    // A path, a text and a role name with the same letters are three values.
+    assert_ne!(Value::Path("a".to_owned()), Value::Text("a".to_owned()));
+    assert_ne!(Value::Role(name("a")), Value::Word(name("a")));
+    assert_ne!(Value::Address(1), Value::Int(1));
+    assert_ne!(Value::Bytes(vec![1]), Value::Bytes(vec![1, 0]));
+    // An image is declared by its type; its value is a path.
+    assert_ne!(ValueType::Image, ValueType::Path);
+    assert_ne!(
+        ValueType::Role(type_name("supply")),
+        ValueType::Role(type_name("relay"))
+    );
+}
+
+#[test]
+fn a_rating_without_a_lower_bound_is_not_a_rating_whose_lower_bound_is_zero() {
+    let open = Rating {
+        kind: name("voltage"),
+        min: None,
+        max: volts(30, 0),
+    };
+    let from_zero = Rating {
+        kind: name("voltage"),
+        min: Some(volts(0, 0)),
+        max: volts(30, 0),
+    };
+    assert_ne!(open, from_zero);
+}
+
+#[test]
+fn an_address_range_and_a_tolerance_are_plain_data() {
+    let range = AddressRange {
+        first: 0x0800_0000,
+        last: 0x0807_ffff,
+    };
+    let copy = range;
+    assert_eq!(copy, range);
+    assert_ne!(
+        range,
+        AddressRange {
+            first: 0x0800_0000,
+            last: 0x0808_0000,
+        }
+    );
+    let tolerance = Tolerance {
+        center: volts(12, 0),
+        tolerance: volts(5, 1),
+    };
+    assert_ne!(
+        tolerance,
+        Tolerance {
+            center: volts(12, 0),
+            tolerance: amps(5, 1),
+        }
+    );
+    let declared = UnitDecl {
+        symbol: "rpm".to_owned(),
+        dimension: "demo.speed".to_owned(),
+        factor: decimal(1, 0),
+    };
+    assert_eq!(declared.clone(), declared);
 }

@@ -3,21 +3,25 @@
 use hbs_text::ByteRange;
 
 use crate::label::spellings;
+use crate::name::Name;
 use crate::note::LimitNote;
 
 /// How much a finding weighs. `Unresolved` is a severity of its own: the line stays as it is
-/// and the plan that holds it is refused.
+/// and the plan that holds it is refused. A `Hint` points at something worth knowing (a
+/// vendor action, design 5) and, like a warning, never stops a plan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Severity {
     Error,
     Warning,
     Unresolved,
+    Hint,
 }
 
 spellings!(Severity {
     Error => "error",
     Warning => "warning",
     Unresolved => "unresolved",
+    Hint => "hint",
 });
 
 /// Which check found it: the text alone, the block structure, or the binding to the
@@ -43,13 +47,15 @@ pub struct DiagnosticKind(pub &'static str);
 /// Typed data of a finding, for the kinds that carry some.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "contract 14 fixes the variant as plain data that fixtures write as a literal; a document has few findings, so the size of one is not a cost"
-)]
 pub enum DiagnosticData {
     None,
     Limit(LimitNote),
+    /// The finding was found against this DUT profile (one a `duts` line lists, or the run's),
+    /// with the limit note when the finding is about a limit.
+    Profile {
+        profile: Name,
+        limit: Option<LimitNote>,
+    },
 }
 
 /// One finding on one byte range of one document.

@@ -64,7 +64,7 @@ impl Plan {
     }
 
     /// The plan as a runnable plan, or the plan back when a diagnostic has severity
-    /// [`Severity::Error`] or [`Severity::Unresolved`]. Warnings do not stop it.
+    /// [`Severity::Error`] or [`Severity::Unresolved`]. Warnings and hints do not stop it.
     pub fn into_runnable(self) -> Result<RunnablePlan, Plan> {
         let refusing = self.diagnostics.iter().any(|diagnostic| {
             matches!(diagnostic.severity, Severity::Error | Severity::Unresolved)

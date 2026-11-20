@@ -141,7 +141,7 @@ fn rail(found: &mut Findings, item: &TreeEntry, units: &UnitTable) -> Option<Rai
         let at = place_of(&place, &entry.key);
         match RAIL_KEYS.iter().position(|(key, _)| *key == entry.key) {
             Some(index) => {
-                let dimension = RAIL_KEYS[index].1;
+                let dimension = RAIL_KEYS[index].1.clone();
                 values[index] = read::quantity(found, &entry.value, units, Some(dimension), &at);
             }
             None => found.add(BenchKind::KeyUnknown, entry.key_range, &at),

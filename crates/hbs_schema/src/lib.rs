@@ -1,5 +1,5 @@
 //! Exact decimals, units and dimensions, values and value types, labels, step references,
-//! diagnostics and the ranged data tree (contract 14).
+//! diagnostics and the ranged data tree (contract 14, widened for stage 2).
 //!
 //! The description document is `docs/interfaces/hbs_schema.md`. Numbers are kept as written
 //! and calculated exactly: a calculation gives the exact result or an error, never a rounded
@@ -12,8 +12,10 @@ mod diagnostic;
 mod label;
 mod name;
 mod note;
+mod rating;
 mod step;
 mod time;
+mod tolerance;
 mod tree;
 mod unit;
 mod value;
@@ -31,8 +33,12 @@ pub use label::{
 };
 pub use name::{Name, TypeId, TypeName};
 pub use note::{Detail, LimitNote};
+pub use rating::{AddressRange, Rating};
 pub use step::{Digest, ScopeSeg, StepRef};
 pub use time::{Nanos, TimeInterval, TimeSpan};
+pub use tolerance::Tolerance;
 pub use tree::{Tree, TreeEntry, TreeKind, TreeTable, TreeValue};
-pub use unit::{Dimension, Quantity, QuantityError, QuantityParseError, Unit, UnitTable};
+pub use unit::{
+    Dimension, Quantity, QuantityError, QuantityParseError, Unit, UnitDecl, UnitProblem, UnitTable,
+};
 pub use value::{Value, ValueType};

@@ -39,7 +39,9 @@ pub(crate) fn bind(
     }
     let not_this = NoValue::Finding(PlanKind::ValueType, range);
     match declared {
-        ValueType::Quantity(dimension) => quantity(written, *dimension, units).map(Value::Quantity),
+        ValueType::Quantity(dimension) => {
+            quantity(written, dimension.clone(), units).map(Value::Quantity)
+        }
         ValueType::Int => match &written.value {
             ValueExpr::Number(number) if number.scale() == 0 => Ok(Value::Int(number.mantissa())),
             _ => Err(not_this),

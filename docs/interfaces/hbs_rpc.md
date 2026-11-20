@@ -1,8 +1,8 @@
-# 접점 10: 프로세스·줄 단위 JSON-RPC (계약 20의 장비용 추가 포함)
+# 접점 10: 프로세스·줄 단위 JSON-RPC (계약 20의 장비용 추가와 계약 29a 포함)
 
 T014의 전송 접점에 T020의 MCP 클라이언트, T057의 stderr 누락 계수와 T063의 독립적인 전송 종료 통지를 더한다. `hbs_rpc`는 도메인을 모르는 IO 계층이다. 접점의 보장은 `architecture/interfaces.md` 4.10, 실행·수명 제약은 I6~I8과 WU-1~4·9, HB-1~2다. MCP 초기화·도구 나열·호출은 별도 `mcp` 표면이 맡는다. ACP 초기화, 도메인 도구·응답 본문과 종료 코드의 의미는 포함하지 않는다.
 
-T로 시작하는 번호(T014 등)는 피벗 전의 작업 번호다. 이 표면을 만든 순서를 가리키는 이름으로만 남겼고, 그때의 기록은 git 이력(`pre-pivot` 태그까지의 커밋 제목)에 있다. 장비용 추가 가운데 서버 루프, 기한 있는 대기, 한도 있는 회수, 우선순위 칸, 받는 쪽 분류, 스레드 모델은 계약 20이 더하고 아래 "장비용 추가 (계약 20)" 절에 있다. 계약 20은 그 절이 "계약 10 보장의 수정"으로 적은 한 곳 말고는 계약 10의 보장을 바꾸지 않는다. `SafeOnEof`는 계약 31이 더한다.
+T로 시작하는 번호(T014 등)는 피벗 전의 작업 번호다. 이 표면을 만든 순서를 가리키는 이름으로만 남겼고, 그때의 기록은 git 이력(`pre-pivot` 태그까지의 커밋 제목)에 있다. 장비용 추가 가운데 서버 루프, 기한 있는 대기, 한도 있는 회수, 우선순위 칸, 받는 쪽 분류, 스레드 모델은 계약 20이 더하고 아래 "장비용 추가 (계약 20)" 절에 있다. 계약 20은 그 절이 "계약 10 보장의 수정"으로 적은 한 곳 말고는 계약 10의 보장을 바꾸지 않는다. 받는 쪽의 알림 보내기, 칸을 고른 알림, `Flow` 칸, 받는 차례의 보장은 계약 29(프로토콜 묶음 B)의 단위 29a가 더하고 아래 "묶음 B의 추가 (계약 29a)" 절에 있다. 계약 29a는 계약 10과 20의 보장을 바꾸지 않는다. 그 절이 넓힌 계약 20의 문장(칸의 목록, 받는 쪽이 보내는 것, 이 단계에 없는 것)은 제자리에서 고쳤다. `SafeOnEof`는 계약 31이 더한다.
 
 ## 공개 표면
 
@@ -220,21 +220,21 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 | `Connection::dropped()` | 동작한다. `connect`로 만든 연결에서는 늘 0이다 |
 | `connect_device`, `Connection::request_in`, `Connection::reap_within`, `serve_stdio`, `Server`(`respond`, `close_output`, `end_reason`, `termination`) | 동작한다. 1단계 물결 1의 `hbs_rpc` 꾸러미(S1-3)가 이 절의 규칙대로 채웠다 |
 
-시험은 아래 "시험"에 있다. 이 크레이트에는 "이 단계에 없음" 오류 갈래가 없다.
+시험은 아래 "시험"에 있다. 계약 20의 표면에는 "이 단계에 없음" 오류 갈래가 없다. 계약 29a의 골격이 그 갈래(`ErrorKind::NotInThisStage`)를 다시 들였다(아래 "묶음 B의 추가 (계약 29a)").
 
 ### 공개 표면
 
 | 표면 | 계약 |
 |---|---|
-| `Lane` | `Urgent`, `Normal`. `#[non_exhaustive]`. 변형의 순서(`Urgent < Normal`)가 보내는 순서다 |
+| `Lane` | `Urgent`, `Flow`(계약 29a), `Normal`. `#[non_exhaustive]`. 변형의 순서(`Urgent < Flow < Normal`)가 보내는 순서다 |
 | `Intake` | `Urgent`, `Normal`, `Lossy`. 받은 메시지 하나의 분류 |
 | `DevicePolicy { classify: fn(&Message) -> Intake }` | 호출자의 분류표. 이 크레이트는 메서드 이름을 모른다. `Event::Message`가 될 받은 메시지(요청과 알림)마다 한 번 묻는다. 자기 요청의 응답은 그 `PendingResponse`로 가므로 묻지 않는다 |
 | `connect_device(spec, policy).await` | `(Connection, Events)` 또는 `Error`. `connect`의 실행 규칙(실행 파일, CWD, 환경, 종료 정책, 스레드 넷)에 아래 받는 쪽 분류를 더한다 |
-| `Connection::request_in(&mut self, lane, method, params)` | 칸을 고른 요청. `Lane::Normal`은 `request`와 같다. 거절은 보내기 전이고 `request`와 같은 종류를 쓴다 |
+| `Connection::request_in(&mut self, lane, method, params)` | 칸을 고른 요청. `Lane::Normal`은 `request`와 같다. 거절은 보내기 전이고 `request`와 같은 종류를 쓴다. `Lane::Flow`는 계약 29a 절에 있다 |
 | `Connection::reap_within(&self, limit)` → `Reaped` | `Exited(Exit)`, `StillRunning`, `Failed(Error)` |
 | `Connection::dropped(&self)` → `DropCount` | 연결이 버린 것의 누적값 사본. `stderr_loss()`와 같은 방식이다 |
 | `serve_stdio(policy)` | 이 프로세스의 stdin과 stdout을 받는 쪽 연결로 쓴다. `(Server, Events)` 또는 `Error` |
-| `Server` | 복제할 수 없다. `respond(&Id, Outcome)` → `Receipt`, `close_output()`, `end_reason()`, `termination()` |
+| `Server` | 복제할 수 없다. `respond(&Id, Outcome)` → `Receipt`, `close_output()`, `end_reason()`, `termination()`. 알림을 보내는 `notify`는 계약 29a 절에 있다 |
 | `DropCount` | `messages`(버린 `Lossy` 메시지), `faults`(버린 형식 위반 사건), `overflowed`. 기본값은 0, 0, 거짓 |
 | `wait_until(&mut future, limit)` | `Result<F::Output, Elapsed>`. `F: Future + Unpin`을 빌린다 |
 | `Elapsed` | 한 번의 `wait_until`에서 limit이 먼저 지났다. 상대에 대해서는 아무것도 말하지 않는다 |
@@ -253,7 +253,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 - `Server`를 놓으면 `close_output()`과 같다. 받아 둔 답을 쓴 뒤 출력을 닫는다. 놓을 때 닫지 않으면 아무도 답할 수 없는데 쓰기 스레드가 표준 출력을 쥔 채 남기 때문이다. 입력은 끝까지 계속 읽어 호출자가 가진 `Events`에 넘긴다.
 - 받는 쪽의 쓰기 실패는 계약 10처럼 전송을 끝낸다. 그것이 처음 이유이면 끝난 이유는 `Fault(Write)`이고 `operation`은 `stdout`이다. 같은 `Fault` 사건이 오고 그 뒤의 `respond`는 `Closed`다. 출력을 닫다가 실패해도 같다(`operation`은 `close stdout`). 입력의 끝(EOF, 읽기 실패, 수신 큐 초과)은 출력을 닫지 않는다. 읽기 오류의 `operation`은 `stdin`이다.
 - `end_reason()`과 `termination()`은 계약 10의 규칙이다. 처음 정해진 이유 하나를 덮어쓰지 않는다. 신호는 사건 소비와 무관하게 깨어나고, 관측자 하나를 놓아도 다른 관측자에 영향이 없다.
-- 이 단계의 받는 쪽은 답만 보낸다. 받는 쪽에서 요청과 알림을 보내는 것은 묶음 B와 C(계약 29, 33)가 더한다.
+- 받는 쪽은 답과 알림을 보낸다. 알림(`Server::notify`)은 계약 29a가 더했다(아래 "묶음 B의 추가 (계약 29a)"). 받는 쪽이 요청을 보내는 것은 묶음 D(계약 39)의 일이고 이 크레이트에 아직 없다.
 
 ### 보내는 칸
 
@@ -263,6 +263,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 - 긴급 대기 칸이 차 있으면(응답이 오지 않았거나 그 응답을 아직 소비하지 않은 긴급 요청이 있으면) 다음 긴급 요청은 보내기 전에 `PendingLimit`으로 거절한다. 기다렸다 보내거나 앞의 것을 다시 보내지 않는다(I7).
 - 긴급 요청도 같은 id 열(`rpc:1`, `rpc:2`, ...)을 쓴다.
 - 칸은 `connect`와 `connect_device`로 만든 연결에 모두 있다. `Urgent`를 쓰지 않는 호출자에게는 계약 10과 달라지는 것이 없다.
+- `Urgent`와 `Normal` 사이의 `Flow` 칸은 계약 29a가 더했다(아래 "묶음 B의 추가 (계약 29a)").
 
 ### 받는 쪽 분류 (결정 OD-37)
 
@@ -282,6 +283,7 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 - `Events`를 놓을 때 큐에 남아 있던 손실 허용 항목은 `dropped()`에 세지 않는다. 분류 규칙이 버린 것이 아니라 호출자가 스트림과 함께 놓은 것이다.
 - `Events`를 놓은 뒤 도착한 손실 허용 항목은 버리고 누적값에만 센다. 연결을 끝내지 않는다. 그 뒤 도착한 `Normal`·`Urgent` 사건은 계약 10처럼 `QueueFull`로 연결을 끝낸다.
 - 여유 칸의 수는 코드 상수이고 이유를 그 주석에 적는다(ST-3).
+- **받는 차례 (계약 29a의 보장).** 받은 줄은 읽기 스레드 하나가 읽은 차례대로 하나씩 다룬다. 한 줄의 사건은 다음 줄을 읽기 전에 받는 큐에 들거나 버린 수로 세어진다. 그래서 요청의 future(`PendingResponse`)가 그 응답(`Ok(Message)`)으로 준비되는 것은, 그 응답보다 먼저 읽은 줄(요청, 알림, 짝 없는 응답, 형식 위반 줄)의 사건이 모두 `Events`에 들었거나 버린 수로 세어진(`Dropped`, `dropped()`) 뒤다. 응답을 받은 뒤 `Events`를 비우는 호출자는, 상대가 그 응답보다 먼저 쓴 메시지를 모두 사건으로 받거나 버린 수로 안다. 이 보장은 분류표가 없는 `connect`의 연결에도 있다(거기서는 버리는 것이 없다). stderr는 다른 파이프라 이 차례 밖이다. 묶음 B의 호스트가 여기에 기댄다: 시간을 묻는 요청의 답보다 먼저 쓴 사건과 장벽의 답보다 먼저 쓴 사건을 그 답과 함께 본다(계약 29).
 
 **계약 10 보장의 수정.** `architecture/interfaces.md` 4.10의 "어긋난 입력은 버리지 않고 구분되는 오류로 올린다"는 장비 연결에서만 위 표처럼 바뀐다. 설계 4장이 요구한다: 형식 위반 줄, `log`, stderr가 safe와 cancel을 굶기지 못하게 한다. `connect`로 만든 연결은 예전 보장을 지킨다. 아무것도 버리지 않고, `dropped()`는 늘 0이며, `Dropped` 사건이 없다. `architecture/interfaces.md` 4.10절은 이 예외를 함께 적는다(결정 OD-37).
 
@@ -332,7 +334,8 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
 ### 이 단계에 없는 것과 넓히는 계약
 
 - `SafeOnEof` 종료 정책: 계약 31(3단계).
-- 받는 쪽에서 요청과 알림 보내기, 칸 더하기(cancel, kick, credit): 계약 29(묶음 B), 33(묶음 C).
+- 받는 쪽에서 알림 보내기와 `Flow` 칸: 계약 29a가 더했다(아래 절. 지금은 골격이다).
+- 받는 쪽에서 요청 보내기: 묶음 D(계약 39). 칸 더하기(kick): 묶음 C(계약 33).
 - credit과 스트림 도우미는 호출자에 남는다.
 - 기한 없는 대기: 이 크레이트에 두지 않는다(결정 OD-38).
 
@@ -345,6 +348,71 @@ OwnedTree의 종료 순회가 남은 구성원을 미리 정지시킨다고 가�
   - `tests/transport/device.rs`의 `an_elapsed_wait_keeps_the_request_and_the_same_future_gets_the_late_reply`와 `reap_within_reports_a_held_child_as_running_and_then_its_exit`다.
 - 같은 꾸러미가 기존 프로세스 시험을 `hbs_testkit`으로 옮기고 `tests/support/`의 자체 감독기를 지운다. 새 시험은 `transport` 시험 대상의 모듈이다.
   - 옮겼다. 감독 한도와 `supervised`는 `tests/support/kit.rs`에 있다.
+
+## 묶음 B의 추가 (계약 29a)
+
+계약 29(프로토콜 묶음 B와 실행의 뜻)의 단위 29a다. 계약 20을 넓힌다. 어댑터와 시뮬레이터는 자기 stdout으로 알림(묶음 B의 `device.event`, `log`)을 보내야 한다. 호스트는 흐름 조절 알림(`device.credit`)을 대기열에 걸린 일반 요청 뒤에 묶이지 않게 보내야 한다. 근거: 설계 [4장](../design/04-packs.md)의 큐 차례("safe, kick, cancel과 credit, invoke 순")와 "스트림은 credit 안에서만 온다". 이 크레이트는 여전히 메서드 이름을 모른다(`architecture/interfaces.md` 4.10). 어느 메시지를 어느 칸에 보낼지, credit을 얼마나 줄지는 호출자가 정한다. 이 절이 적지 않은 것은 계약 10과 20의 규칙을 따른다.
+
+### 이 단계의 상태
+
+| 표면 | 지금 |
+|---|---|
+| `Lane::Flow`, `FLOW_SEND_SLOTS` | 값. 그대로 쓴다 |
+| `Connection::notify_in`, `Server::notify` | 골격. 언제나 보내기 전에 `NotInThisStage`로 거절한다 |
+| `Connection::request_in(Lane::Flow, ..)` | `request`와 같은 보내기 전 거절(`Closed`, `PendingLimit` 등)을 먼저 하고, 그것을 지나면 `NotInThisStage`로 거절한다. 아무것도 쓰지 않고 id도 쓰지 않는다 |
+| 받는 차례의 보장 | 동작한다. 계약 10과 20의 읽기 스레드가 이미 이렇게 한다. 이 절이 보장으로 적는다("받는 쪽 분류"의 "받는 차례") |
+
+`ErrorKind::NotInThisStage`는 이 골격의 갈래다. 물결 1a의 `hbs_rpc` 꾸러미(S2-N2)가 위 본문을 채우고 이 갈래를 지운다.
+
+### 공개 표면
+
+| 표면 | 계약 |
+|---|---|
+| `Lane::Flow` | `Urgent`와 `Normal` 사이에 든 변형. 변형의 순서(`Urgent < Flow < Normal`)가 보내는 순서라는 계약 20의 문장은 그대로 참이다. `Lane`은 `#[non_exhaustive]`라서 하류의 `match`는 깨지지 않는다 |
+| `FLOW_SEND_SLOTS` | `Flow` 칸의 송신 칸 수(8). 공개 코드 상수다 |
+| `Connection::notify_in(&self, lane, method, params)` | 칸을 고른 알림 하나. `Receipt` 또는 보내기 전 거절. `Lane::Normal`은 `notify`와 같다 |
+| `Server::notify(&self, method, params)` | 받는 쪽이 부모에게 보내는 알림 하나. `Receipt` 또는 보내기 전 거절 |
+| `ErrorKind::NotInThisStage` | 위 골격의 갈래. 본문을 채우는 꾸러미가 지운다 |
+
+### 보내는 칸 (넓힘)
+
+- 송신 대기열은 계약 10의 16칸, 계약 20의 `Urgent` 칸 하나, `Flow` 칸 `FLOW_SEND_SLOTS`(8)다. 칸은 서로의 자리를 쓰지 않는다.
+- 쓰는 스레드는 프레임 사이에서 `Urgent`, `Flow`, `Normal`의 차례로 꺼낸다. 한 칸 안에서는 넣은 순서다. 이미 쓰고 있는 프레임은 끊지 않는다.
+- `Flow` 칸이 차 있으면 보내기 전에 거절한다(`QueueFull`, 다른 칸이 찼을 때와 같은 종류). 기다렸다 보내거나 앞의 것을 다시 보내지 않는다(I7).
+- 칸의 송신 규칙(칸 수, 꺼내는 차례, 보내기 전 거절)은 요청과 알림에 같다. 알림은 대기 칸을 쓰지 않는다.
+- `notify_in(Lane::Normal, ..)`은 `notify`와 같다.
+- `request_in(Lane::Flow, ..)`은 받는다. 그 요청은 대기 한도 `MAX_PENDING_REQUESTS`(32)를 `Normal` 요청과 함께 센다. 송신 칸만 `Flow`의 것을 쓴다. 2단계의 호출자는 `Flow`로 요청을 보내지 않는다(묶음 B의 `device.credit`과 묶음 C의 `device.cancel`은 알림이다).
+- `Server::notify`는 알림 프레임 하나를 `respond`와 같은 송신 대기열(`Normal`의 16칸)로 쓴다. `respond`와 `notify`는 부른 차례대로 쓰인다. `close_output()` 뒤와 쓰기 실패로 출력이 닫힌 뒤에는 `Closed`이고 아무것도 쓰지 않는다.
+- 알림의 `Receipt`는 그 쓰기의 완료나 실패다. 상대가 받았다는 뜻이 아니다(계약 10).
+
+### 받는 차례
+
+"받는 쪽 분류"의 "받는 차례"에 있다. 응답이 준비되면 그보다 먼저 읽은 메시지는 모두 `Events`에 있거나 버린 수로 세어져 있다.
+
+### 고정 한도 (ST-3)
+
+| 대상 | 한도와 이유 |
+|---|---|
+| `Flow` 송신 칸 | 송신 대기열 16칸과 긴급 칸 밖의 8칸(`FLOW_SEND_SLOTS`). credit 같은 흐름 조절 알림이 대기열의 일반 요청 뒤에 묶이면, credit을 기다리며 스트림을 붙든 상대와 그 상대의 답을 기다리는 호스트가 서로를 기다릴 수 있다. 8은 한 연결의 스트림이 여덟까지일 때 스트림마다 기다리는 credit 줄 하나다. 스트림을 여는 호출자는 스트림 수를 이 상수 이하로 두고 컴파일할 때 확인한다(계약 29의 단위 29f, `hbs_cli`의 `STREAM_BUDGET`) |
+
+### 호출자가 가정하면 안 되는 것 (계약 29a)
+
+- 알림을 상대가 받았다. `Receipt`의 성공은 쓰기가 끝났다는 것뿐이다.
+- `Flow` 프레임이 이미 쓰고 있는 프레임이나 `Urgent` 프레임을 앞지른다.
+- 받는 쪽이 요청을 보낼 수 있다. 그것은 묶음 D(계약 39)의 일이다.
+- 이 크레이트가 credit을 세거나 스트림을 안다. credit과 스트림 도우미는 호출자에 남는다.
+- 받는 차례의 보장이 stderr에도 있다.
+
+### 시험
+
+- 계약 단위(프로세스 없음): `tests/contract.rs`의 `device_surface_keeps_the_contract_signatures_and_send_order`가 `Connection::notify_in`과 `Server::notify`의 시그니처, `Urgent < Flow < Normal`, `FLOW_SEND_SLOTS`의 값을 본다. 공유 fixture는 없다. 이 크레이트는 메서드 이름을 모른다(`architecture/interfaces.md` 4.10).
+- 물결 1a의 `hbs_rpc` 꾸러미(S2-N2)가 닫는 것: `hbs_testkit::supervise` 아래에서 사건으로 촉발하는 프로세스 시험(TS-11).
+  - 받는 쪽 자식이 답 사이에 알림을 쓰고, 부모는 그것을 쓴 차례대로 받는다.
+  - `Normal` 요청 16개가 대기열에 있을 때 쓴 `Flow` 알림이, 상대의 수신 기록에서 `Urgent` 프레임 바로 다음 프레임이다.
+  - `Flow` 칸이 차면 보내기 전에 거절한다.
+  - `close_output()` 뒤의 `Server::notify`는 `Closed`다.
+  - 받는 차례: 받는 쪽 자식이 알림 여럿을 쓰고 나서 답을 쓴다. 부모는 future가 준비된 때 그 알림을 모두 `Events`에서 찾는다.
+  - 그리고 `NotInThisStage`를 지운다.
 
 ## MCP 클라이언트 (T020)
 

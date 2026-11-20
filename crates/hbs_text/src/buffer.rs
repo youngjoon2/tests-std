@@ -1,6 +1,7 @@
 //! The editing buffer: one source text and one bounded history of snapshots.
 
 use std::collections::VecDeque;
+use std::ops::Range;
 use std::sync::Arc;
 
 use crate::document::{
@@ -39,8 +40,16 @@ pub enum EditError {
     InvalidRange(ByteRange),
     /// Two patches of one call overlap; `first` does not start after `second`.
     Overlap { first: ByteRange, second: ByteRange },
+    /// The lines of a [`TextBuffer::move_lines`] call, or the place they would move to, do
+    /// not lie inside the current snapshot: `lines` is reversed or reaches past the last line,
+    /// or `lines` shifted by `by` would start before the first line or end after the last
+    /// one. The fields are the arguments as they were given.
+    InvalidLines { lines: Range<usize>, by: isize },
     /// The buffer has no line id or no revision left to give.
     Exhausted,
+    /// Skeleton only: [`TextBuffer::move_lines`] has no body in this stage. The
+    /// implementation package S2-N3 removes this variant together with the stub.
+    NotInThisStage,
 }
 
 /// The most history steps a buffer keeps.
@@ -52,8 +61,9 @@ pub const HISTORY_LIMIT: usize = 200;
 pub const HISTORY_BYTES: usize = 64 * 1024 * 1024;
 
 /// One source text with one bounded history. Every edit, whoever makes it, goes through
-/// [`TextBuffer::apply`] or [`TextBuffer::apply_merged`], so raw edits and form edits share
-/// the history.
+/// [`TextBuffer::apply`] or [`TextBuffer::apply_merged`], and a line move that keeps the ids
+/// of the lines through [`TextBuffer::move_lines`], so raw edits and form edits share the
+/// history.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextBuffer {
     document: Arc<TextDocument>,
@@ -115,6 +125,19 @@ impl TextBuffer {
     /// [`TextBuffer::apply`].
     pub fn apply_merged(&mut self, patches: &[Patch]) -> Result<EditOutcome, EditError> {
         self.edit(patches, true)
+    }
+
+    /// Moves the lines at `lines`, indices (from 0) into [`TextDocument::lines`] of the
+    /// current snapshot, by `by` places as one history step: up when `by` is negative, down
+    /// when it is positive. The contents of the lines change places; the line endings and the
+    /// byte order mark stay where they are, and the lines keep their ids (guarantee 4.8 of the
+    /// description document, which also names the one case in which an empty line goes).
+    ///
+    /// Skeleton: every call answers [`EditError::NotInThisStage`] and changes nothing until
+    /// the implementation package S2-N3 fills the body.
+    pub fn move_lines(&mut self, lines: Range<usize>, by: isize) -> Result<EditOutcome, EditError> {
+        let _ = (lines, by);
+        Err(EditError::NotInThisStage)
     }
 
     /// Goes back one history step and restores that snapshot together with its line ids.

@@ -204,6 +204,9 @@ impl<'a> Binder<'a> {
                 let kind = match error {
                     QuantityError::DimensionMismatch { .. } => PlanKind::DimensionMismatch,
                     QuantityError::Number(_) => PlanKind::ValueType,
+                    // Two temperature scales and the stage stub of contract 14 widened do not
+                    // come from comparing a value with a stage-1 limit; contract 25 names them.
+                    _ => PlanKind::ValueType,
                 };
                 self.findings.report(kind, range);
                 return false;
