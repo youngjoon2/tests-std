@@ -1,0 +1,8 @@
+hbs-digests 1
+sha256:ebf09bb4f69b6b1967261f5de2bd9e323ac3183cfce801571865142026be3bcd  fixtures/s2/packs/std/pack.toml
+sha256:a77b8fb48b1ce8d19192f882ed3c31e173c2c966b6bc367b5921f9559f1cf2cb  fixtures/s2/packs/std/types/supply.type.toml
+sha256:eed369b81a8d1b210115a3fb7a1178d867195c8fa9fb177c58d3a37314c8d8be  fixtures/s2/packs/std/types/relay.type.toml
+sha256:df6e19d455d31c7d97eca71a1fab67a3c6047122aa6101749823fc157257be39  fixtures/s2/packs/std/types/debugger.type.toml
+sha256:8c4788717b07bcda3b3705a581f2376938a3a637f119635016414e19e64c1931  fixtures/s2/packs/std/types/console.type.toml
+sha256:b018203fc994b3510f395db05c1da7060b2c09219e6c3d50e834be0741d95345  fixtures/s2/packs/std/types/can.type.toml
+sha256:7f114c55eb7f3ee2795ff49bff651bdcf4b6f9cd8d08aac7af5c7dd4dfd0d37d  fixtures/s2/packs/std/types/raw.type.toml

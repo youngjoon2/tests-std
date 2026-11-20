@@ -19,7 +19,7 @@ use hbs_sim::{SimError, SimRole, TwinReply, World};
 
 use crate::support::{
     P, advance, assert_current, build_with, call, done, invoke, measured, output, quantity, read,
-    readback, set, set_12_volts, setpoint, verb, word,
+    readback, set, set_12_volts, setpoint, twin_mut, verb, word,
 };
 
 fn supply_with(change: impl FnOnce(&mut DeviceType)) -> DeviceType {
@@ -50,7 +50,7 @@ fn an_event_reading_is_unsupported() {
 #[test]
 fn a_reading_without_a_twin_entry_is_unsupported() {
     let supply = supply_with(|supply| {
-        supply.twin.readings.remove(2);
+        twin_mut(supply).readings.remove(2);
     });
     let mut world = built(build_with(&supply, Some(&sim_board_a())));
     assert_eq!(call(&mut world, "setpoint"), Ok(TwinReply::Unsupported));
@@ -62,7 +62,7 @@ fn a_reading_without_a_twin_entry_is_unsupported() {
 #[test]
 fn a_reading_answers_the_fields_its_entry_gives_in_type_order() {
     let reversed = supply_with(|supply| {
-        supply.twin.readings[2].values = vec![
+        twin_mut(supply).readings[2].values = vec![
             (name("limit"), TwinExpr::Var(name("limit"))),
             (name("voltage"), TwinExpr::Var(name("voltage"))),
         ];
@@ -75,7 +75,8 @@ fn a_reading_answers_the_fields_its_entry_gives_in_type_order() {
     );
 
     let voltage_only = supply_with(|supply| {
-        supply.twin.readings[2].values = vec![(name("voltage"), TwinExpr::Var(name("voltage")))];
+        twin_mut(supply).readings[2].values =
+            vec![(name("voltage"), TwinExpr::Var(name("voltage")))];
     });
     let mut world = built(build_with(&voltage_only, None));
     set_12_volts(&mut world);
@@ -105,7 +106,7 @@ fn a_parameter_the_twin_uses_must_be_given() {
 
     let unused_limit = supply_with(|supply| {
         supply.verbs[0].params[1].required = false;
-        supply.twin.verbs[0].set = vec![(name("voltage"), TwinExpr::Param(name("voltage")))];
+        twin_mut(supply).verbs[0].set = vec![(name("voltage"), TwinExpr::Param(name("voltage")))];
     });
     let mut world = built(build_with(&unused_limit, None));
     assert_eq!(
@@ -129,11 +130,10 @@ fn a_parameter_the_twin_uses_must_be_given() {
 #[test]
 fn the_expressions_of_a_verb_see_the_state_before_it() {
     let swapping = supply_with(|supply| {
-        supply
-            .twin
+        twin_mut(supply)
             .state
             .push(hbs_catalog::fixtures::twin_var(name("mode"), word("on")));
-        supply.twin.verbs[1].set = vec![
+        twin_mut(supply).verbs[1].set = vec![
             (name("output"), TwinExpr::Var(name("mode"))),
             (name("mode"), TwinExpr::Var(name("output"))),
         ];
@@ -149,9 +149,9 @@ fn the_expressions_of_a_verb_see_the_state_before_it() {
 #[test]
 fn of_two_entries_for_one_reading_the_first_is_used() {
     let twice = supply_with(|supply| {
-        let mut second = supply.twin.readings[3].clone();
+        let mut second = twin_mut(supply).readings[3].clone();
         second.values = vec![(name("output"), TwinExpr::Literal(word("on")))];
-        supply.twin.readings.push(second);
+        twin_mut(supply).readings.push(second);
     });
     let mut world = built(build_with(&twice, None));
     assert_eq!(read(&mut world, "output"), output("off"));
@@ -161,7 +161,7 @@ fn of_two_entries_for_one_reading_the_first_is_used() {
 #[test]
 fn of_two_set_entries_for_one_variable_the_first_is_used() {
     let twice = supply_with(|supply| {
-        supply.twin.verbs[1]
+        twin_mut(supply).verbs[1]
             .set
             .push((name("output"), TwinExpr::Literal(word("off"))));
     });
@@ -174,16 +174,16 @@ fn of_two_set_entries_for_one_variable_the_first_is_used() {
 /// refuses them is not part of the contract.
 #[test]
 fn values_that_break_the_decoded_shapes_are_refused() {
-    let without_otherwise = supply_with(|supply| supply.twin.readings[0].otherwise = None);
+    let without_otherwise = supply_with(|supply| twin_mut(supply).readings[0].otherwise = None);
     assert!(build_with(&without_otherwise, None).is_err());
 
     let otherwise_without_when = supply_with(|supply| {
-        supply.twin.readings[3].otherwise = Some(word("off"));
+        twin_mut(supply).readings[3].otherwise = Some(word("off"));
     });
     assert!(build_with(&otherwise_without_when, None).is_err());
 
     let reading_operand_in_the_twin = supply_with(|supply| {
-        supply.twin.readings[0].when = vec![condition(
+        twin_mut(supply).readings[0].when = vec![condition(
             "main.output == on",
             &["main", "output"],
             compare(CompareOp::Eq, written_word("on")),

@@ -6,7 +6,7 @@
 
 use hbs_bench::{Rule, RuleEffect, SimModel};
 use hbs_catalog::{
-    DeviceType, Param, Reading, ReadingClass, ReadingField, TwinExpr, TwinReading, TwinVar,
+    DeviceType, Param, Reading, ReadingClass, ReadingField, Twin, TwinExpr, TwinReading, TwinVar,
     TwinVerb,
 };
 use hbs_schema::{Name, Nanos, Quantity, UnitTable, Value, ValueType};
@@ -30,9 +30,10 @@ pub(crate) struct Setup {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct TwinSetup {
     pub(crate) role: Name,
-    /// The type as given. Its verbs and readings say what a call names, its twin's state and
-    /// inputs give the start values and the base values.
+    /// The type as given. Its verbs and readings say what a call names.
     pub(crate) device_type: DeviceType,
+    /// The type's twin: its state and inputs give the start values and the base values.
+    pub(crate) data: Twin,
     /// The twin's verb entries, in type-file order.
     pub(crate) verbs: Vec<VerbSetup>,
     /// The twin's reading entries, in type-file order.
@@ -193,8 +194,7 @@ pub(crate) fn build(
         .map(|twin| RoleState {
             role: twin.role.clone(),
             values: twin
-                .device_type
-                .twin
+                .data
                 .state
                 .iter()
                 .map(|var| (var.name.clone(), var.initial.clone()))
@@ -216,14 +216,25 @@ pub(crate) fn build(
         now: Nanos(0),
         state,
         phases: vec![Phase::Resting; rules.len()],
+        events: Vec::new(),
     };
     Ok((Setup { twins, rules }, live))
 }
 
 /// The twin of one role (section 4.2): the kinds of its variables, then its verb entries, then
 /// its reading entries, each in list order.
+///
+/// A type without a twin (`twin = "none"`, contract 24) is `NoTwin`. A twin that holds a form
+/// contract 24 added, or an entry for a member this world cannot call yet (section 4.6), is
+/// `NotInThisStage`: this world does not run those forms yet, and runs no twin with a part
+/// left out (S2-C plan W-2; the wave package of this crate runs them).
 fn twin(role: &Name, device_type: &DeviceType, units: &UnitTable) -> Result<TwinSetup, SimError> {
-    let twin = &device_type.twin;
+    let Some(twin) = &device_type.twin else {
+        return Err(SimError::NoTwin(role.clone()));
+    };
+    if holds_later_forms(twin) || calls_later_members(device_type, twin) {
+        return Err(SimError::NotInThisStage);
+    }
     let vars = Vars {
         state: kinds(role, &twin.state)?,
         inputs: kinds(role, &twin.inputs)?,
@@ -241,9 +252,57 @@ fn twin(role: &Name, device_type: &DeviceType, units: &UnitTable) -> Result<Twin
     Ok(TwinSetup {
         role: role.clone(),
         device_type: device_type.clone(),
+        data: twin.clone(),
         verbs,
         readings,
     })
+}
+
+/// Whether a twin holds a form of contract 24 that this world does not run.
+fn holds_later_forms(twin: &Twin) -> bool {
+    !twin.tables.is_empty()
+        || !twin.groups.is_empty()
+        || !twin.streams.is_empty()
+        || !twin.rating.is_empty()
+        || !twin.rules.is_empty()
+        || twin
+            .verbs
+            .iter()
+            .any(|entry| !entry.put.is_empty() || !entry.emit.is_empty() || !entry.later.is_empty())
+}
+
+/// Whether a twin has an entry for a member whose declaration takes what this world does not
+/// check yet (section 4.6): a reading with parameters (the arguments of a reading are contract
+/// 24's), or a member with a parameter of a value type of contract 22 (bytes, an address, a
+/// path, an image, a role, a unit symbol), whose values this world would refuse as not
+/// fitting. A member without an entry answers `Unsupported` and is not looked at.
+fn calls_later_members(device_type: &DeviceType, twin: &Twin) -> bool {
+    let later_params = |params: &[Param]| {
+        params
+            .iter()
+            .any(|param| !is_stage_one_type(&param.value_type))
+    };
+    twin.verbs.iter().any(|entry| {
+        device_type
+            .verb(&entry.verb)
+            .is_some_and(|verb| later_params(&verb.params))
+    }) || twin.readings.iter().any(|entry| {
+        device_type
+            .reading(&entry.reading)
+            .is_some_and(|reading| !reading.params.is_empty())
+    })
+}
+
+/// The value types of the parameters stage 1 calls with (section 5.2).
+fn is_stage_one_type(value_type: &ValueType) -> bool {
+    matches!(
+        value_type,
+        ValueType::Quantity(_)
+            | ValueType::Enum(_)
+            | ValueType::Int
+            | ValueType::Bool
+            | ValueType::Text
+    )
 }
 
 /// The kind of each variable, from its start value: a quantity or a word, nothing else.
@@ -454,8 +513,6 @@ fn field_test(
     units: &UnitTable,
 ) -> Result<FieldTest, SimError> {
     let (role, reading, field) = match &condition.left {
-        // A reading with arguments is a form of contract 22 that this world does not read
-        // yet: it falls to the last arm.
         Operand::Reading {
             role,
             reading,
@@ -466,6 +523,9 @@ fn field_test(
             &reading.value,
             field.as_ref().map_or(&reading.value, |field| &field.value),
         ),
+        // Reading arguments in a model condition are a form of contract 24 that this world
+        // does not read yet (section 4.6).
+        Operand::Reading { .. } => return Err(SimError::NotInThisStage),
         // The shape of section 4.4: a model condition reads `role.reading[.field]`. A bare name
         // stands where the role stands.
         Operand::Bare(name) => return Err(SimError::UnknownRole(name.value.clone())),
@@ -511,23 +571,21 @@ fn field_test(
 }
 
 /// An effect of a rule: a draw on an input of a role's twin that holds a quantity of the
-/// draw's dimension.
+/// draw's dimension. `emit` and `put` (contract 24) are not run yet (section 4.6).
 fn draw(effect: &RuleEffect, twins: &[TwinSetup]) -> Result<Draw, SimError> {
-    let RuleEffect::Draw { role, input, value } = effect else {
+    let (role, input, value) = match effect {
+        RuleEffect::Draw { role, input, value } => (role, input, value),
+        RuleEffect::Emit { .. } | RuleEffect::Put { .. } => {
+            return Err(SimError::NotInThisStage);
+        }
         // An effect form of a later contract cannot be applied, so the rules cannot be settled
         // with it at the time the world starts (section 4.4).
-        return Err(SimError::Unsettled { at: Nanos(0) });
+        _ => return Err(SimError::Unsettled { at: Nanos(0) }),
     };
     let Some(twin) = twins.iter().find(|twin| twin.role == *role) else {
         return Err(SimError::UnknownRole(role.clone()));
     };
-    let Some(declared) = twin
-        .device_type
-        .twin
-        .inputs
-        .iter()
-        .find(|known| known.name == *input)
-    else {
+    let Some(declared) = twin.data.inputs.iter().find(|known| known.name == *input) else {
         return Err(unknown(role, input));
     };
     match Kind::of(&declared.initial) {

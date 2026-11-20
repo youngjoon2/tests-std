@@ -9,6 +9,7 @@
 //! <out>\
 //!   inputs\<64 hex>
 //!   <started_utc>-<run>\run.jsonl
+//!   <started_utc>-<run>\attachments\<handle>.jsonl     contract 29c, stage stub
 //! ```
 //!
 //! The store writes record lines through `hbs_wire::record` and reads them back the same way.
@@ -18,13 +19,14 @@
 
 mod read;
 mod store;
+mod units;
 
 use hbs_record::Event;
 use hbs_schema::Digest;
 use hbs_wire::WireError;
 use std::path::PathBuf;
 
-pub use read::read_run;
+pub use read::{read_attachment, read_run};
 pub use store::{RunStore, create_run};
 
 /// Why the store could not create, write or read. Every variant names the path or the line.
@@ -53,6 +55,9 @@ pub enum StoreError {
     InvalidName { name: String },
     /// The bytes given to `store_input` do not have the digest given with them.
     DigestMismatch { expected: Digest, actual: Digest },
+    /// The stage stub (plan C-1) of the attachment functions of contract 29c
+    /// (`hbs_run_store.md` 14): nothing was created, written or read.
+    NotInThisStage,
 }
 
 /// A record as read back: every complete line as an event, and the bytes after the last LF

@@ -11,15 +11,24 @@
 //! A twin does only what its type file and the DUT simulation model say. Nothing here reads a
 //! wall clock, draws a random number or reads a meaning from a name or from an enumeration
 //! word. A simulated pass proves the test, the plan and the engine, not a driver.
+//!
+//! Contract 24 widens the world (description document, section 2.1): [`World::take_events`]
+//! and [`World::pending_events`] hand out the events twins produced, oldest first;
+//! [`World::next_event_time`] answers the next instant at which something scheduled changes
+//! the world; [`World::opened`] is what a simulated open of a role reports. The world does not
+//! run the twin and model forms of contract 24 yet: a world given one is refused with
+//! [`SimError::NotInThisStage`], so no twin runs with a part left out.
 
 mod arguments;
 mod condition;
 mod error;
+mod event;
 mod reply;
 mod run;
 mod setup;
 mod world;
 
 pub use error::SimError;
+pub use event::{TwinEvent, TwinOpened};
 pub use reply::{TwinReply, TwinValue};
 pub use world::{SimRole, World};

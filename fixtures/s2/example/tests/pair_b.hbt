@@ -1,0 +1,18 @@
+uses relay ign
+uses console uart
+
+setup
+  ign.close
+
+teardown
+  ign.open
+
+test Ignition still open
+  about 실행의 둘째 파일. 파일 준비가 닫은 점화를 열렸다고 기대하므로 실패하고, 실행의 종료 코드가 1이 된다
+  tags pair
+  expect ign.state == open
+
+test Console open
+  about 태그가 pair가 아니므로 --tag pair인 실행은 이 테스트를 고르지 않는다
+  tags manual
+  expect uart.state == open

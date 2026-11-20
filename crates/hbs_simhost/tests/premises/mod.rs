@@ -73,10 +73,11 @@ fn every_initialize_cites_the_registry_digest_of_the_type_files_on_both_sides() 
 }
 
 /// The requests section 22 answers with an error in `sim_faults`, by method: a method outside
-/// bundle A (`None`), a `sim.advance` below the time reached, a `device.invoke` of a member the
+/// bundle A (`device.subscribe`, a method of bundle B since contract 29b, which this host does
+/// not serve yet), a `sim.advance` below the time reached, a `device.invoke` of a member the
 /// type does not have, a `device.safe_plan` with a stale revision.
 const SIM_FAULTS_ERRORS: [Option<Method>; 4] = [
-    None,
+    Some(Method::DeviceSubscribe),
     Some(Method::SimAdvance),
     Some(Method::DeviceInvoke),
     Some(Method::DeviceSafePlan),
@@ -99,9 +100,10 @@ fn only_sim_faults_holds_error_replies_and_they_answer_the_requests_of_the_table
                 "{name}: the scenario sessions have no error reply, not {answered:?}"
             );
         }
-        // A method outside bundle A is answered with an error wherever it is sent.
+        // A method outside bundle A is answered with an error wherever it is sent (one of
+        // bundle B too, until this host serves it).
         for x in &all {
-            if Method::parse(&x.method).is_none() {
+            if Method::parse(&x.method).is_none_or(|method| !Method::ALL[..8].contains(&method)) {
                 assert!(
                     x.is_error(),
                     "{}: {} is not in bundle A",
@@ -214,7 +216,16 @@ fn every_error_answer_has_the_kind_of_section_22_for_its_request_and_no_detail()
         let mut now = 0;
         for x in exchanges(name, body) {
             let expected = match Method::parse(&x.method) {
-                None => Some(ErrorKind::Unsupported),
+                // A method outside bundle A; those of bundle B (contract 29b) are answered so
+                // until this host serves them (S2-N15).
+                None
+                | Some(
+                    Method::DeviceSubscribe
+                    | Method::DeviceMark
+                    | Method::DeviceCredit
+                    | Method::DeviceEvent
+                    | Method::Log,
+                ) => Some(ErrorKind::Unsupported),
                 Some(Method::SimAdvance) => {
                     let request: SimAdvance = decoded(x.request.field("params"), &x.context);
                     if request.to_ns < now {

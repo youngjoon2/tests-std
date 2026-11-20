@@ -1,0 +1,44 @@
+uses supply main
+uses relay ign
+uses console uart
+uses can bus
+
+test Stream faults
+  about 재생 상대가 실제 시뮬레이터가 내지 않는 스트림의 잘못을 차례로 낸다
+  on fail continue
+
+  step Item before the barrier
+    ign.close
+      within 1 s
+        expect uart.line contains "BOOT OK"
+
+  step Gap in the sequence
+    uart.send_line text="status"
+      within 1 s
+        expect uart.line contains "OK"
+
+  step Foreign clock and items not understood
+    bus.send id=0x100 data=hex"01"
+      within 1 s
+        expect bus.frame id=0x123
+
+  step Subscribe refused
+    main.set voltage=$dut.rail.vbat.nominal limit=2A
+      within 0 s .. 500 ms
+        never main.trip
+
+  step Mark refused
+    uart.send_line text="again"
+      within 1 s
+        expect uart.line contains "AGAIN"
+
+  step Window end without a watermark
+    uart.send_line text="quiet"
+      within 0 s .. 500 ms
+        never uart.line contains "PANIC"
+        expect uart.line contains "QUIET"
+
+  step Event without credit
+    ign.open
+      within 1 s
+        expect uart.line contains "BYE"

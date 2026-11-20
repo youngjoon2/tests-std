@@ -127,6 +127,10 @@ pub fn run(
             })
             .collect(),
         flags: Vec::new(),
+        // The pack list and the unit declarations of contract 29c: the loader of stage 2
+        // (S2-N16a, S2-N16b) fills them; this run loads the stage-1 type file list.
+        packs: Vec::new(),
+        units: Vec::new(),
     };
     if let Err(error) = store.append(&EventBody::Header(header)) {
         return Err(stop(err, &folder, error));

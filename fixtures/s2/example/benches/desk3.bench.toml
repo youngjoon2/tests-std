@@ -1,0 +1,38 @@
+schema = 1
+name = "desk3"
+
+[device.psu1]
+driver  = "rigol.dp800"
+address = "tcp:192.0.2.10:5555"                 # 예시 주소
+expect  = { model = "DP832" }
+
+[device.relay1]
+driver  = "acme.relay8"                         # 아래의 사용자 드라이버
+address = "serial:usb=FFFF:0001:EXAMPLE0001"    # COM 번호가 아니라 USB 식별로 적는다
+settings = { baud = 9600, dtr = false, rts = false }
+
+[device.t32]
+driver  = "lauterbach.trace32"
+address = "tcp:localhost:20000"
+
+[device.con1]
+driver  = "std.console"
+address = "serial:usb=FFFF:0002:EXAMPLE0002"
+settings = { dtr = false, rts = false }
+
+[device.can1]
+driver  = "std.can"
+address = "serial:usb=FFFF:0003:EXAMPLE0003"
+
+[wiring]                                        # 모든 DUT 프로필에 공통
+probe = "t32"
+uart = "con1"
+bus = "can1"
+
+[dut.ecu_a.wiring]
+main = "psu1.ch1"
+ign = "relay1.2"
+
+[dut.ecu_b.wiring]
+main = "psu1.ch2"
+ign = "relay1.3"

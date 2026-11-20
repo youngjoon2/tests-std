@@ -108,6 +108,8 @@ fn a_header_and_its_parts_hold_their_arguments_and_no_model_and_no_driver() {
             inputs: vec![test()],
             roles: vec![main()],
             flags: vec!["flag".to_owned()],
+            packs: Vec::new(),
+            units: Vec::new(),
         }
     );
 }
@@ -187,9 +189,10 @@ fn the_lines_of_a_test_hold_their_arguments_and_nothing_optional() {
         Enter {
             step: at(2),
             scope: ScopeKind::Test,
-            title: "Power".to_owned(),
+            title: Some("Power".to_owned()),
             at: Nanos(5),
             clock: ClockName::Virtual,
+            iter: None,
         }
     );
     assert_eq!(
@@ -206,6 +209,7 @@ fn the_lines_of_a_test_hold_their_arguments_and_nothing_optional() {
             flow: Flow::StoppedOnFail,
             at: Nanos(6),
             clock: ClockName::Virtual,
+            reason: None,
         }
     );
     assert_eq!(
@@ -244,6 +248,7 @@ fn the_lines_of_a_test_hold_their_arguments_and_nothing_optional() {
             outcome: ActionOutcome::Issued(LineOutcome::Done),
             below_min: below(),
             detail: None,
+            engine_release: false,
         }
     );
     let interval = || TimeInterval {
@@ -287,6 +292,7 @@ fn the_lines_of_a_test_hold_their_arguments_and_nothing_optional() {
             outcome: LineOutcome::Done,
             values: vec![value()],
             detail: None,
+            args: Vec::new(),
         }
     );
     assert_eq!(
@@ -295,7 +301,8 @@ fn the_lines_of_a_test_hold_their_arguments_and_nothing_optional() {
             step: at(4),
             t: span(9, 10),
             clock: ClockName::Virtual,
-            late: 11,
+            late: Some(11),
+            until_met: false,
         }
     );
     assert_eq!(
@@ -311,6 +318,9 @@ fn the_lines_of_a_test_hold_their_arguments_and_nothing_optional() {
             samples: 12,
             gap: None,
             verdict: Verdict::Fail,
+            hold: None,
+            through: None,
+            notes: Vec::new(),
         }
     );
 }
@@ -385,6 +395,9 @@ fn the_results_of_a_fold_hold_their_arguments() {
             setup_failed: true,
             cleanup_failed: false,
             lines: vec![line()],
+            scopes: Vec::new(),
+            engine_released: false,
+            file_setup_failed: false,
         }
     );
     let end = || end_state_result(name("main"), "1".to_owned(), EndState::Confirmed);
@@ -412,6 +425,8 @@ fn the_results_of_a_fold_hold_their_arguments() {
             source: Source::Simulated,
             tests: vec![test()],
             end_states: vec![end()],
+            files: Vec::new(),
+            attachments: Vec::new(),
         }
     );
 }

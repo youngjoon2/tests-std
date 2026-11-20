@@ -1,8 +1,10 @@
-//! Creating a run folder, storing inputs and appending record lines (`hbs_run_store.md` 3 to 5).
+//! Creating a run folder, storing inputs and appending record lines (`hbs_run_store.md` 3 to 5),
+//! and the attachment files of contract 29c (`hbs_run_store.md` 14, stage stub).
 
+use crate::units::LineUnits;
 use crate::{INPUTS_FOLDER, RECORD_FILE, StoreError};
 use hbs_record::{Event, EventBody};
-use hbs_schema::{Digest, Source};
+use hbs_schema::{Digest, Name, Source};
 use hbs_wire::record::encode_line;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Write};
@@ -30,6 +32,8 @@ pub struct RunStore {
     source: Source,
     /// The number of lines written, so the `n` of the next one.
     written: u64,
+    /// The unit table of the next line (`hbs_run_store.md` 5): the rule `read_run` reads with.
+    units: LineUnits,
     /// The system's text of the write or flush of a line that failed. Once set, the record
     /// takes no more lines: nothing is written after a torn line.
     failed: Option<String>,
@@ -75,6 +79,7 @@ pub fn create_run(
         file,
         source,
         written: 0,
+        units: LineUnits::new(),
         failed: None,
     })
 }
@@ -123,7 +128,10 @@ impl RunStore {
     }
 
     /// Writes one record line: assigns the next `n` (from 0), stamps the store's source,
-    /// writes the line and its LF, and returns `n` after the line is on disk.
+    /// writes the line and its LF, and returns `n` after the line is on disk. The lines after
+    /// the first header written are written with the unit table of that header
+    /// (`hbs_wire::record::unit_table`); that header line and the lines before it with the
+    /// product table, as [`crate::read_run`] reads them.
     ///
     /// Nothing is written, and the next line keeps this `n`, when the body is a header whose
     /// `target` is not the store's source ([`StoreError::SourceMismatch`]) or when the codec
@@ -147,10 +155,11 @@ impl RunStore {
             source: self.source,
             body: body.clone(),
         };
-        let mut line = encode_line(&event).map_err(|error| StoreError::Line {
-            number: n + 1,
-            error,
-        })?;
+        let mut line =
+            encode_line(&event, self.units.table()).map_err(|error| StoreError::Line {
+                number: n + 1,
+                error,
+            })?;
         line.push('\n');
         // The line and its LF in one write, then flushed: a line `append` returned for is
         // whole on disk.
@@ -167,7 +176,23 @@ impl RunStore {
             });
         }
         self.written = n + 1;
+        // Only a line on disk passes: a refused header gives no table.
+        self.units.passed(body);
         Ok(n)
+    }
+
+    /// Appends one record-shaped line to the attachment of the capture `handle`,
+    /// `<run folder>\attachments\<handle>.jsonl`, creating the file on the first call, and
+    /// returns its `n`, counted within the file from 0 (`hbs_run_store.md` 14).
+    ///
+    /// Stage stub (plan C-1): [`StoreError::NotInThisStage`]; nothing is created or written.
+    /// S2-N13 gives the body.
+    pub fn append_attachment(
+        &mut self,
+        _handle: &Name,
+        _body: &EventBody,
+    ) -> Result<u64, StoreError> {
+        Err(StoreError::NotInThisStage)
     }
 }
 

@@ -1,0 +1,13 @@
+# pack.toml
+id = "acme.relay8"
+version = "0.1.0"
+host_api = "^1"
+license = "MIT"
+files = ["pack.toml", "relay8.driver.toml"]
+
+[[driver]]
+id = "acme.relay8"
+implements = ["relay@1"]
+groups = ["readback"]
+transports = ["serial"]
+descriptor = "relay8.driver.toml"

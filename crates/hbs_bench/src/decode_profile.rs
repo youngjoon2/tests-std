@@ -1,5 +1,6 @@
 //! Decoding the tree of a DUT profile (`*.dut.toml`), the stage-1 subset (contract 16,
-//! section 4).
+//! section 4). The keys of contract 23 keep their stage-1 answer `not-supported-yet` here
+//! until the wave package of `hbs_bench` decodes them (S2-C plan W-1, W-2 (a)).
 
 use std::cmp::Ordering;
 
@@ -90,9 +91,21 @@ pub fn decode_dut_profile(
     let profile = match (name, rails, roles) {
         (Some(name), Some(rails), Some(roles)) => Some(DutProfile {
             name,
+            extends: None,
             sim,
+            procedures: None,
+            features: Vec::new(),
+            safe_order: None,
+            pause_limit: None,
+            idle_limit: None,
+            allow_unguarded: Vec::new(),
+            identify: Vec::new(),
             rails,
+            limits: Vec::new(),
             roles,
+            images: Vec::new(),
+            vars: Vec::new(),
+            inherited: Vec::new(),
         }),
         _ => None,
     };
@@ -209,6 +222,11 @@ fn role(found: &mut Findings, item: &TreeEntry, rail_keys: Option<&[&str]>) -> O
         type_name: type_name?,
         needs: needs?,
         feeds: feeds?,
+        switches: None,
+        limits: Vec::new(),
+        safe: None,
+        flash_regions: Vec::new(),
+        target: None,
     })
 }
 

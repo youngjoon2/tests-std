@@ -1,0 +1,59 @@
+//! The kind of a document by its file name (request N-3 of the G lane): a table, no content
+//! is read.
+
+use std::path::Path;
+
+/// The kind of a document of the product.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileKind {
+    /// `*.hbt`
+    Test,
+    /// `*.dut.toml`
+    DutProfile,
+    /// `*.sim.toml`
+    SimModel,
+    /// `*.bench.toml`
+    Bench,
+    /// `hbstudio.toml`
+    Project,
+    /// `pack.toml`
+    PackManifest,
+    /// `*.type.toml`
+    TypeFile,
+    /// Any other name.
+    Other,
+}
+
+/// The suffixes of the kinds a file name ends with, each with a name in front of it.
+const SUFFIXES: [(&str, FileKind); 5] = [
+    (".hbt", FileKind::Test),
+    (".dut.toml", FileKind::DutProfile),
+    (".sim.toml", FileKind::SimModel),
+    (".bench.toml", FileKind::Bench),
+    (".type.toml", FileKind::TypeFile),
+];
+
+/// The kind of the document at `path`, from the last path component only. The two whole
+/// names `hbstudio.toml` and `pack.toml` and the suffixes `.hbt`, `.dut.toml`, `.sim.toml`,
+/// `.bench.toml` and `.type.toml` (with a non-empty name in front) are matched exactly, letter
+/// case included. Every other name, a path without a file name and a name that is not Unicode
+/// are `Other`. Nothing is read from the disk.
+pub fn kind_of(path: &Path) -> FileKind {
+    let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
+        return FileKind::Other;
+    };
+    match file_name {
+        "hbstudio.toml" => return FileKind::Project,
+        "pack.toml" => return FileKind::PackManifest,
+        _ => {}
+    }
+    SUFFIXES
+        .iter()
+        .find(|(suffix, _)| {
+            file_name
+                .strip_suffix(suffix)
+                .is_some_and(|stem| !stem.is_empty())
+        })
+        .map_or(FileKind::Other, |(_, kind)| *kind)
+}

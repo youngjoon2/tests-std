@@ -7,7 +7,7 @@
 
 use hbs_bench::fixtures::dut_board_a;
 use hbs_catalog::fixtures::{reading_field, supply_v1};
-use hbs_catalog::{DeviceType, Reading, ReadingClass, Registry};
+use hbs_catalog::{DeviceType, Reading, ReadingClass, Registry, SafeDecl};
 use hbs_engine::{CallReply, ExchangeOutcome, SafeChannelResult};
 use hbs_record::{EndState, EventBody, Flow, LineOutcome, Mode, ReadCause, VerdictEvent};
 use hbs_schema::fixtures::name;
@@ -40,14 +40,17 @@ fn registry() -> Registry {
     let mut readings = kind.readings.clone();
     readings.push(level("count", Origin::Measured, ValueType::Int));
     readings.push(level("enabled", Origin::SetpointReadback, ValueType::Bool));
-    let mut safe = kind.safe.clone();
+    // The stage-1 type has one fixed safe state (contract 24 made `safe` an enumeration).
+    let SafeDecl::Fixed(mut safe) = kind.safe.clone() else {
+        panic!("supply@1 has one fixed safe state");
+    };
     safe.confirm = match parse_condition("enabled == false") {
         Ok(condition) => condition,
         Err(error) => panic!("the confirm condition does not parse: {error:?}"),
     };
     let kind = DeviceType {
         readings,
-        safe,
+        safe: SafeDecl::Fixed(safe),
         ..kind
     };
     match Registry::new(vec![kind], UnitTable::product()) {

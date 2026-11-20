@@ -1,0 +1,5 @@
+uses demo.fan cooler
+
+test Speed above the profile limit
+  about 프로필의 한계 3000 rpm을 넘는 속도는 무엇도 돌기 전에 거부된다
+  cooler.set_speed speed=3500rpm

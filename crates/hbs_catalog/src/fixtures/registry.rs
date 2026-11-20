@@ -1,13 +1,40 @@
-//! Registries for the fixtures of the plan and the engine, built from parts.
+//! Registries for the fixtures of the plan and the engine, built from parts (contract 17), and
+//! the hand-made registry values of contract 26 (`hbs_catalog.md` 23.10).
 //!
-//! `Registry::new` has no body in the skeleton, so these registries are assembled from their
-//! parts. Each one is a registry that `new` accepts: no two of its types have one id.
+//! The registries are assembled from their parts, not through `Registry::new` or
+//! `Registry::build`. Each one is a registry that `new` accepts: no two of its types have one
+//! id. The member commands of an assembled registry are made from its types by the
+//! registry itself (`member_commands`), as for every registry: they are derived data, not a
+//! fixture value. The rules that make them are checked against the tables of
+//! `hbs_catalog.md` 23.5.
 
-use hbs_schema::fixtures::{name, type_id};
-use hbs_schema::{EffectClass, UnitTable};
+use std::sync::Arc;
 
+use hbs_schema::fixtures::{
+    TreeBuilder, TreeItem, decimal, digest as fake, name, type_id, type_name,
+};
+use hbs_schema::{
+    Diagnostic, DiagnosticData, DiagnosticKind, Digest, Dimension, EffectClass, Layer, Nanos,
+    Origin, Severity, Tree, TreeKind, TreeTable, TypeId, Unit, UnitDecl, UnitProblem, UnitTable,
+    ValueType,
+};
+use hbs_text::ByteRange;
+
+use crate::fixtures::std_pack::{
+    std_can_v1, std_console_v1, std_debugger_v1, std_raw_v1, std_relay_v1, std_supply_v1,
+};
 use crate::fixtures::supply::supply_v1;
-use crate::{DeviceType, Registry, Verb};
+use crate::registry::Content;
+use crate::{
+    DeviceType, EffectDecl, Generation, ManifestPart, PackEntry, PackPart, PackPlace, PackState,
+    Param, PartProblem, PinFit, Reading, ReadingClass, ReadingField, Registry, RegistryParts,
+    RegistryProblem, RegistrySnapshot, SafeDecl, Twin, TypeFilePart, Verb,
+};
+
+/// `fixtures/s2/digests/registry.txt`: the hand-hashed pack digests, registry content digests
+/// and run input digest of contract 26, each with the text that was hashed.
+pub const TEXT_DIGESTS_REGISTRY: &str =
+    include_str!("../../../../fixtures/s2/digests/registry.txt");
 
 /// The std pack of stage 1: `supply@1` and the product unit table.
 pub fn registry_std() -> Registry {
@@ -32,9 +59,624 @@ pub fn registry_with_destructive() -> Registry {
     let mut supply = supply_v1();
     supply.verbs.push(Verb {
         name: name("erase"),
-        effect: EffectClass::Destructive,
+        group: None,
+        effect: EffectDecl::Always(EffectClass::Destructive),
         params: Vec::new(),
+        outputs: Vec::new(),
         requires_fresh: Vec::new(),
+        confirmed_by: None,
+        pair: None,
+        timing: None,
+        typical: None,
+        title: None,
+        help: None,
     });
     Registry::assemble(vec![supply], UnitTable::product())
+}
+
+/// The types of [`registry_two_majors`] with the project pin `supply = 1`: the bare name
+/// `supply` answers `supply@1` only, and the member commands of `supply@2` answer to no
+/// qualified name lookup.
+pub fn registry_pinned() -> Registry {
+    let supply_v2 = DeviceType {
+        id: type_id("supply", 2),
+        ..supply_v1()
+    };
+    Registry::assemble_with(Content {
+        pins: vec![(type_name("supply"), 1)],
+        ..Content::plain(vec![supply_v2, supply_v1()], UnitTable::product())
+    })
+}
+
+/// The pack digest of the staged std pack: the line `file <path> <digest>` of each of the
+/// seven listed files with the digests of `std.txt`, sorted (`registry.txt`, `pack std
+/// 0.2.0`).
+pub fn digest_std_pack() -> Digest {
+    known(
+        "digest_std_pack",
+        "sha256:ea365120c656856725df311142fe88e140181551079584df8320e89812ead294",
+    )
+}
+
+/// The registry content digest of [`std_registry`]: the one line `pack std 0.2.0 <pack
+/// digest>` (`registry.txt`, `registry std`).
+pub fn digest_std_registry() -> Digest {
+    known(
+        "digest_std_registry",
+        "sha256:028b2492600fe1cac24321b8c95c79460d9647b94443ef8e5760467aa815d2b8",
+    )
+}
+
+/// The registry content digest of the example project of design 14: the std pack and the
+/// project pack `acme.relay8`, both selected, and the five `[type]` pins of its
+/// `hbstudio.toml` (`registry.txt`, `registry example`).
+pub fn digest_example_registry() -> Digest {
+    known(
+        "digest_example_registry",
+        "sha256:51d3afd5c75f0627eab0a5a77e2b3cf2a48b6e77db2db7be55fad166e677bac0",
+    )
+}
+
+/// The std pack as the registry lists it when it is found in the product place and nothing
+/// verified it (plan OD-46 (a)).
+pub fn std_pack_entry() -> PackEntry {
+    PackEntry {
+        id: type_name("std"),
+        version: "0.2.0".to_owned(),
+        places: vec![PackPlace::Product],
+        state: PackState::ProductUnverified,
+        digest: digest_std_pack(),
+        license: "LicenseRef-hbstudio".to_owned(),
+        selected: true,
+        drivers: Vec::new(),
+        types: std_types().iter().map(|kind| kind.id.clone()).collect(),
+    }
+}
+
+/// The registry `build` makes from the staged std pack in the product place, without a
+/// project file: the pack `std` (`ProductUnverified`), its six types in type id order, the
+/// product units (the std files declare none), no pin, and the one problem that says the user
+/// place was not read (plan OD-62 (a)).
+pub fn std_registry() -> Registry {
+    Registry::assemble_with(Content {
+        packs: vec![std_pack_entry()],
+        problems: vec![RegistryProblem::PlaceNotRead {
+            place: PackPlace::User,
+        }],
+        ..Content::plain(std_types(), UnitTable::product())
+    })
+}
+
+/// [`std_registry`] as the first snapshot of a supplier: generation 1 and the content digest
+/// [`digest_std_registry`].
+pub fn std_snapshot() -> RegistrySnapshot {
+    RegistrySnapshot {
+        generation: Generation(1),
+        content: digest_std_registry(),
+        registry: Arc::new(std_registry()),
+    }
+}
+
+/// The six std types in type id order: `can`, `console`, `debugger`, `raw`, `relay`, `supply`.
+fn std_types() -> Vec<DeviceType> {
+    vec![
+        std_can_v1(),
+        std_console_v1(),
+        std_debugger_v1(),
+        std_raw_v1(),
+        std_relay_v1(),
+        std_supply_v1(),
+    ]
+}
+
+/// The type file of the hand-made pack `alpha`: a pack dimension `alpha.speed` with its base
+/// unit `rpm`, a verb whose parameter has that dimension and a level in that unit. Not a file
+/// of the repository.
+pub const TEXT_ALPHA_FAN: &str = "type = \"alpha.fan@1\"
+per_channel = false
+safe = \"none\"
+
+[unit.rpm]
+dimension = \"alpha.speed\"
+factor = \"1\"
+
+[verb.set_speed]
+effect = \"setpoint\"
+
+[verb.set_speed.param.speed]
+type = \"alpha.speed\"
+
+[reading.speed]
+class = \"level\"
+unit = \"rpm\"
+origin = \"measured\"
+poll_period = \"100 ms\"
+
+[twin]
+";
+
+/// The type file of the hand-made pack `beta`: [`TEXT_ALPHA_FAN`] with the pack dimension
+/// `beta.rate`, its base unit `bpm`, the verb `set_rate` and the level `rate`.
+pub const TEXT_BETA_PUMP: &str = "type = \"beta.pump@1\"
+per_channel = false
+safe = \"none\"
+
+[unit.bpm]
+dimension = \"beta.rate\"
+factor = \"1\"
+
+[verb.set_rate]
+effect = \"setpoint\"
+
+[verb.set_rate.param.rate]
+type = \"beta.rate\"
+
+[reading.rate]
+class = \"level\"
+unit = \"bpm\"
+origin = \"measured\"
+poll_period = \"100 ms\"
+
+[twin]
+";
+
+/// The type file of `alpha` in the unit conflict: the symbol `rpm` of the dimension
+/// `alpha.speed`, and one level in it.
+pub const TEXT_ALPHA_FAN_RPM: &str = "type = \"alpha.fan@1\"
+per_channel = false
+safe = \"none\"
+
+[unit.rpm]
+dimension = \"alpha.speed\"
+factor = \"1\"
+
+[reading.speed]
+class = \"level\"
+unit = \"rpm\"
+origin = \"measured\"
+poll_period = \"100 ms\"
+
+[twin]
+";
+
+/// The type file of `beta` in the unit conflict: the same symbol `rpm`, of its own dimension
+/// `beta.speed`, and one level in it.
+pub const TEXT_BETA_PUMP_RPM: &str = "type = \"beta.pump@1\"
+per_channel = false
+safe = \"none\"
+
+[unit.rpm]
+dimension = \"beta.speed\"
+factor = \"1\"
+
+[reading.speed]
+class = \"level\"
+unit = \"rpm\"
+origin = \"measured\"
+poll_period = \"100 ms\"
+
+[twin]
+";
+
+/// The tree of [`TEXT_ALPHA_FAN`].
+pub fn tree_alpha_fan() -> Tree {
+    unit_type_tree(
+        "tree_alpha_fan",
+        TEXT_ALPHA_FAN,
+        &Shape {
+            type_id: "alpha.fan@1",
+            symbol: "rpm",
+            dimension: "alpha.speed",
+            verb: Some(("set_speed", "speed")),
+            reading: "speed",
+        },
+    )
+}
+
+/// The tree of [`TEXT_BETA_PUMP`].
+pub fn tree_beta_pump() -> Tree {
+    unit_type_tree(
+        "tree_beta_pump",
+        TEXT_BETA_PUMP,
+        &Shape {
+            type_id: "beta.pump@1",
+            symbol: "bpm",
+            dimension: "beta.rate",
+            verb: Some(("set_rate", "rate")),
+            reading: "rate",
+        },
+    )
+}
+
+/// The tree of [`TEXT_ALPHA_FAN_RPM`].
+pub fn tree_alpha_fan_rpm() -> Tree {
+    unit_type_tree(
+        "tree_alpha_fan_rpm",
+        TEXT_ALPHA_FAN_RPM,
+        &Shape {
+            type_id: "alpha.fan@1",
+            symbol: "rpm",
+            dimension: "alpha.speed",
+            verb: None,
+            reading: "speed",
+        },
+    )
+}
+
+/// The tree of [`TEXT_BETA_PUMP_RPM`].
+pub fn tree_beta_pump_rpm() -> Tree {
+    unit_type_tree(
+        "tree_beta_pump_rpm",
+        TEXT_BETA_PUMP_RPM,
+        &Shape {
+            type_id: "beta.pump@1",
+            symbol: "rpm",
+            dimension: "beta.speed",
+            verb: None,
+            reading: "speed",
+        },
+    )
+}
+
+/// The type `alpha.fan@1` that [`TEXT_ALPHA_FAN`] decodes to with a table that holds `rpm`.
+pub fn alpha_fan_v1() -> DeviceType {
+    unit_type(
+        "alpha",
+        "fan",
+        ("rpm", "speed"),
+        Some(("set_speed", "speed")),
+        "speed",
+    )
+}
+
+/// The type `beta.pump@1` that [`TEXT_BETA_PUMP`] decodes to with a table that holds `bpm`.
+pub fn beta_pump_v1() -> DeviceType {
+    unit_type(
+        "beta",
+        "pump",
+        ("bpm", "rate"),
+        Some(("set_rate", "rate")),
+        "rate",
+    )
+}
+
+/// Two selected packs in the project place, `alpha` and `beta`, each with one type file that
+/// declares a pack dimension and its base unit (plan contract 26: hand-made parts, no file).
+/// No project file, no place left unread.
+pub fn parts_two_dimensions() -> RegistryParts {
+    RegistryParts {
+        packs: vec![
+            unit_pack_part("alpha", 'a', 'c', tree_alpha_fan()),
+            unit_pack_part("beta", 'b', 'd', tree_beta_pump()),
+        ],
+        type_pins: Vec::new(),
+        unmatched_pins: Vec::new(),
+        not_read: Vec::new(),
+        problems: Vec::new(),
+    }
+}
+
+/// What `build` makes of [`parts_two_dimensions`] with the product units: both packs, both
+/// types, and the product table with `rpm` (`alpha.speed`) and then `bpm` (`beta.rate`)
+/// appended. No problem.
+///
+/// The table is the one `UnitTable::with_units` gives for the two declarations (`hbs_schema.md`
+/// 4.6, the first row of its table): the only constructor of a table with pack units. A
+/// problem of the declarations is a `panic!` that names it.
+pub fn registry_two_dimensions() -> Registry {
+    let alpha = type_name("alpha");
+    let beta = type_name("beta");
+    let (units, problems) = UnitTable::product().with_units(&[
+        (&alpha, &[declaration("rpm", "alpha.speed")][..]),
+        (&beta, &[declaration("bpm", "beta.rate")][..]),
+    ]);
+    if !problems.is_empty() {
+        panic!("registry_two_dimensions: `with_units` refused a declaration: {problems:?}");
+    }
+    Registry::assemble_with(Content {
+        packs: vec![
+            unit_pack_entry("alpha", 'a', vec![type_id("alpha.fan", 1)]),
+            unit_pack_entry("beta", 'b', vec![type_id("beta.pump", 1)]),
+        ],
+        ..Content::plain(vec![alpha_fan_v1(), beta_pump_v1()], units)
+    })
+}
+
+/// The packs `alpha` and `beta` declare the one symbol `rpm`, each for its own dimension
+/// (plan contract 26: hand-made parts, no file).
+pub fn parts_unit_conflict() -> RegistryParts {
+    RegistryParts {
+        packs: vec![
+            unit_pack_part("alpha", 'a', 'c', tree_alpha_fan_rpm()),
+            unit_pack_part("beta", 'b', 'd', tree_beta_pump_rpm()),
+        ],
+        type_pins: Vec::new(),
+        unmatched_pins: Vec::new(),
+        not_read: Vec::new(),
+        problems: Vec::new(),
+    }
+}
+
+/// What `build` makes of [`parts_unit_conflict`]: neither declaration of `rpm` is in the table
+/// (one problem names both packs), so neither type decodes: each type file has the one finding
+/// `unit-unknown` on the value of its reading's `unit`. Both packs stay selected and
+/// contribute no type. The table is the product table.
+pub fn registry_unit_conflict() -> Registry {
+    let finding = |folder: &str, tree: &Tree| RegistryProblem::Pack {
+        place: PackPlace::Project,
+        folder: folder.to_owned(),
+        problem: PartProblem::Findings {
+            file: TYPE_FILE.to_owned(),
+            diagnostics: vec![Diagnostic {
+                severity: Severity::Error,
+                layer: Layer::Syntax,
+                kind: DiagnosticKind("unit-unknown"),
+                range: value_range(tree, &["reading", "speed", "unit"]),
+                message: String::new(),
+                data: DiagnosticData::None,
+            }],
+        },
+    };
+    Registry::assemble_with(Content {
+        packs: vec![
+            unit_pack_entry("alpha", 'a', Vec::new()),
+            unit_pack_entry("beta", 'b', Vec::new()),
+        ],
+        problems: vec![
+            RegistryProblem::Unit(UnitProblem::SymbolTaken {
+                symbol: "rpm".to_owned(),
+                packs: vec![type_name("alpha"), type_name("beta")],
+            }),
+            finding("alpha", &tree_alpha_fan_rpm()),
+            finding("beta", &tree_beta_pump_rpm()),
+        ],
+        ..Content::plain(Vec::new(), UnitTable::product())
+    })
+}
+
+/// The path of the one type file of each hand-made pack, as its manifest would list it.
+const TYPE_FILE: &str = "types/main.type.toml";
+
+/// What differs between the four small type files.
+struct Shape<'a> {
+    type_id: &'a str,
+    symbol: &'a str,
+    dimension: &'a str,
+    /// The verb and its one parameter, when the file has one.
+    verb: Option<(&'a str, &'a str)>,
+    reading: &'a str,
+}
+
+fn unit_type_tree(fixture: &str, text: &str, shape: &Shape<'_>) -> Tree {
+    let text_item = TreeItem::text;
+    let mut builder = TreeBuilder::new(fixture, text)
+        .pair("type", text_item(shape.type_id))
+        .pair("per_channel", TreeItem::boolean(false))
+        .pair("safe", text_item("none"))
+        .header(&["unit", shape.symbol])
+        .pair("dimension", text_item(shape.dimension))
+        .pair("factor", text_item("1"));
+    if let Some((verb, param)) = shape.verb {
+        builder = builder
+            .header(&["verb", verb])
+            .pair("effect", text_item("setpoint"))
+            .header(&["verb", verb, "param", param])
+            .pair("type", text_item(shape.dimension));
+    }
+    builder
+        .header(&["reading", shape.reading])
+        .pair("class", text_item("level"))
+        .pair("unit", text_item(shape.symbol))
+        .pair("origin", text_item("measured"))
+        .pair("poll_period", text_item("100 ms"))
+        .header(&["twin"])
+        .finish()
+}
+
+/// `<pack>.<kind>@1` with the declared unit `symbol` of the dimension `<pack>.<word>`, factor
+/// one; the verb with one required parameter of that dimension, when given; one level in
+/// that unit, measured, every 100 ms; no safe state and an empty twin.
+fn unit_type(
+    pack: &str,
+    kind: &str,
+    (symbol, word): (&str, &str),
+    verb: Option<(&str, &str)>,
+    reading: &str,
+) -> DeviceType {
+    let dimension_name = format!("{pack}.{word}");
+    let dimension = Dimension::Pack(type_name(&dimension_name));
+    let unit = Unit {
+        symbol: symbol.to_owned(),
+        dimension: dimension.clone(),
+        factor: decimal(1, 0),
+    };
+    DeviceType {
+        id: type_id(&format!("{pack}.{kind}"), 1),
+        title: None,
+        help: None,
+        per_channel: false,
+        safe: SafeDecl::None,
+        limit_kinds: Vec::new(),
+        groups: Vec::new(),
+        verbs: verb
+            .map(|(verb, param)| Verb {
+                name: name(verb),
+                group: None,
+                effect: EffectDecl::Always(EffectClass::Setpoint),
+                params: vec![Param {
+                    name: name(param),
+                    value_type: ValueType::Quantity(dimension.clone()),
+                    limit: None,
+                    required: true,
+                    default: None,
+                    primary: false,
+                    range: None,
+                    filter: None,
+                    help: None,
+                }],
+                outputs: Vec::new(),
+                requires_fresh: Vec::new(),
+                confirmed_by: None,
+                pair: None,
+                timing: None,
+                typical: None,
+                title: None,
+                help: None,
+            })
+            .into_iter()
+            .collect(),
+        readings: vec![Reading {
+            name: name(reading),
+            group: None,
+            class: ReadingClass::Level,
+            origin: Origin::Measured,
+            fields: vec![ReadingField {
+                name: name(reading),
+                value_type: ValueType::Quantity(dimension),
+                unit: Some(unit),
+                limit: None,
+                not_known: Vec::new(),
+            }],
+            default_field: None,
+            params: Vec::new(),
+            poll_period: Some(Nanos(100_000_000)),
+            derived: None,
+            title: None,
+            help: None,
+        }],
+        streams: Vec::new(),
+        units: vec![declaration(symbol, &dimension_name)],
+        twin: Some(Twin {
+            state: Vec::new(),
+            inputs: Vec::new(),
+            tables: Vec::new(),
+            groups: Vec::new(),
+            streams: Vec::new(),
+            rating: Vec::new(),
+            verbs: Vec::new(),
+            readings: Vec::new(),
+            rules: Vec::new(),
+        }),
+    }
+}
+
+fn declaration(symbol: &str, dimension: &str) -> UnitDecl {
+    UnitDecl {
+        symbol: symbol.to_owned(),
+        dimension: dimension.to_owned(),
+        factor: decimal(1, 0),
+    }
+}
+
+/// A pack `<id>` 1.0.0 in the project place, not enabled, with the digest `<pack digit>` 64
+/// times and one type file with the digest `<file digit>` 64 times.
+fn unit_pack_part(id: &str, pack_digit: char, file_digit: char, tree: Tree) -> PackPart {
+    PackPart {
+        place: PackPlace::Project,
+        folder: id.to_owned(),
+        manifest: Some(ManifestPart {
+            id: type_name(id),
+            version: "1.0.0".to_owned(),
+            license: "LicenseRef-example".to_owned(),
+            has_code: false,
+            drivers: Vec::new(),
+        }),
+        state: PackState::NotEnabled,
+        digest: Some(fake(pack_digit)),
+        pin: PinFit::NotPinned,
+        types: vec![TypeFilePart {
+            file: TYPE_FILE.to_owned(),
+            digest: fake(file_digit),
+            tree,
+        }],
+        groups: Vec::new(),
+        problems: Vec::new(),
+    }
+}
+
+fn unit_pack_entry(id: &str, pack_digit: char, types: Vec<TypeId>) -> PackEntry {
+    PackEntry {
+        id: type_name(id),
+        version: "1.0.0".to_owned(),
+        places: vec![PackPlace::Project],
+        state: PackState::NotEnabled,
+        digest: fake(pack_digit),
+        license: "LicenseRef-example".to_owned(),
+        selected: true,
+        drivers: Vec::new(),
+        types,
+    }
+}
+
+/// The range of the value at `path` in a hand-built tree: tables by key, then the value.
+fn value_range(tree: &Tree, path: &[&str]) -> ByteRange {
+    let mut table: &TreeTable = &tree.root;
+    for (at, key) in path.iter().enumerate() {
+        let Some(entry) = table.get(key) else {
+            panic!("value_range: no `{key}` in the tree");
+        };
+        if at + 1 == path.len() {
+            return entry.value.range;
+        }
+        match &entry.value.kind {
+            TreeKind::Table(inner) => table = inner,
+            _ => panic!("value_range: `{key}` is not a table"),
+        }
+    }
+    panic!("value_range: an empty path")
+}
+
+fn known(fixture: &str, text: &str) -> Digest {
+    match Digest::new(text) {
+        Some(digest) => digest,
+        None => panic!("{fixture}: `{text}` is not a digest"),
+    }
+}
+
+/// The pin branch of the lookups (`hbs_catalog.md` 23.2) on a registry whose pinned major no
+/// type has. No fixture registry is such a registry, and the tests outside the crate cannot
+/// make one (`build` is the stage stub until S2-N6). The test sits here because only this
+/// folder of the crate may name fixtures (`tools/README.md`, fixture paths).
+#[cfg(test)]
+mod tests {
+    use hbs_schema::UnitTable;
+    use hbs_schema::fixtures::{type_id, type_name};
+
+    use crate::fixtures::supply_v1;
+    use crate::registry::Content;
+    use crate::{CommandLookup, DeviceType, Registry, TypeLookup};
+
+    fn supply(major: u32) -> DeviceType {
+        DeviceType {
+            id: type_id("supply", major),
+            ..supply_v1()
+        }
+    }
+
+    fn pinned(types: Vec<DeviceType>, major: u32) -> Registry {
+        Registry::assemble_with(Content {
+            pins: vec![(type_name("supply"), major)],
+            ..Content::plain(types, UnitTable::product())
+        })
+    }
+
+    /// A name pinned to a major no type has is `Missing`, though other majors hold the name:
+    /// not the one other major (`Found`), not the unpinned answer (`Ambiguous`). The member
+    /// commands of the name answer the same way.
+    #[test]
+    fn a_name_pinned_to_a_major_no_type_has_is_missing() {
+        for (types, major) in [(vec![supply(2)], 1), (vec![supply(2), supply(1)], 3)] {
+            let registry = pinned(types, major);
+            assert_eq!(
+                registry.lookup(&type_name("supply")),
+                TypeLookup::Missing,
+                "pin {major}"
+            );
+            assert_eq!(
+                registry.command(&type_name("supply.on")),
+                CommandLookup::Missing,
+                "pin {major}"
+            );
+        }
+    }
 }

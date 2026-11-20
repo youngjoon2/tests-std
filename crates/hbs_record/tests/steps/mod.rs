@@ -30,7 +30,11 @@ fn check(id: &str, lines: &[ScriptLine], event: &Event) {
             let LineKind::Test { title } = &line(id, lines, &enter.step).kind else {
                 panic!("{id}: enter {n} is not on a `test` line");
             };
-            assert_eq!(&enter.title, title, "{id}: title of enter {n}");
+            assert_eq!(
+                enter.title.as_ref(),
+                Some(title),
+                "{id}: title of enter {n}"
+            );
         }
         EventBody::Leave(leave) => {
             let LineKind::Test { .. } = &line(id, lines, &leave.step).kind else {
@@ -67,7 +71,11 @@ fn check(id: &str, lines: &[ScriptLine], event: &Event) {
                     LineKind::Judging { role, reading, in_window, .. }
                         if *role == read.role && *reading == read.reading
                             && *in_window == (read.cause == ReadCause::Window)),
-                ReadCause::SafeConfirm => false,
+                // The stage-1 records hold no read of a later cause.
+                ReadCause::SafeConfirm
+                | ReadCause::Watch
+                | ReadCause::Let
+                | ReadCause::WaitUntil => false,
             };
             assert!(fits, "{id}: read {n} ({:?}) is on {kind:?}", read.cause);
         }

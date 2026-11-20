@@ -94,15 +94,32 @@ fn a_profile_has_no_model_and_a_role_no_rail() {
             type_name: supply(),
             needs: vec![name("protection")],
             feeds: None,
+            switches: None,
+            limits: Vec::new(),
+            safe: None,
+            flash_regions: Vec::new(),
+            target: None,
         }
     );
     assert_eq!(
         dut_profile(name("board"), vec![vbat()], vec![main()]),
         DutProfile {
             name: name("board"),
+            extends: None,
             sim: None,
+            procedures: None,
+            features: Vec::new(),
+            safe_order: None,
+            pause_limit: None,
+            idle_limit: None,
+            allow_unguarded: Vec::new(),
+            identify: Vec::new(),
             rails: vec![vbat()],
+            limits: Vec::new(),
             roles: vec![main()],
+            images: Vec::new(),
+            vars: Vec::new(),
+            inherited: Vec::new(),
         }
     );
 }

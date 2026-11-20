@@ -10,7 +10,7 @@
 //! grammar, most of them other spellings, are generated apart and are refused or read back
 //! as the same bytes.
 
-use crate::support::raw;
+use crate::support::{json_string, raw};
 use hbs_record::fixtures::{self as record, TEXT_RUN_PASS};
 use hbs_record::{
     ActionEvent, ActionOutcome, EndState, EventBody, FaultEvent, FaultKind, Flow, Header,
@@ -351,8 +351,10 @@ fn every_generated_body_is_read_back_as_written() {
             .into_iter()
             .map(|name| {
                 let value = ArgValue {
-                    value: g.text(),
+                    // An argument's value is a JSON string (`hbs_wire.md` 3).
+                    value: json_string(&g.text()),
                     unit: g.maybe(Gen::text),
+                    kind: None,
                 };
                 (name, value)
             })
@@ -372,6 +374,7 @@ fn every_generated_body_is_read_back_as_written() {
                 let value = ValueOut {
                     value: g.json(),
                     unit: g.maybe(Gen::text),
+                    kind: None,
                     origin: g.known(&ORIGINS, Origin::parse),
                     t: g.interval(),
                     clock: g.known(&CLOCKS, ClockName::parse),
@@ -848,11 +851,11 @@ fn a_line_with_a_decimal_in_any_spelling_is_refused_or_written_back_as_itself() 
         let text = number_text(&mut g);
         let line = set.replacen(from, &format!("{{\"value\":\"{text}\","), 1);
         let standard = Decimal::parse(&text).is_ok_and(|number| number.to_string() == text);
-        match decode_line(&line) {
+        match decode_line(&line, &UnitTable::product()) {
             Ok(received) => {
                 assert!(standard, "read: {line}");
                 assert_eq!(
-                    encode_line(&received.value).as_deref(),
+                    encode_line(&received.value, &UnitTable::product()).as_deref(),
                     Ok(line.as_str()),
                     "{text}"
                 );
@@ -882,17 +885,20 @@ fn every_generated_record_line_is_read_back_as_written() {
                 g.pick(&[Source::Simulated, Source::Bench]),
                 body(&mut g, kind),
             );
-            let line = match encode_line(&event) {
+            let line = match encode_line(&event, &UnitTable::product()) {
                 Ok(line) => line,
                 Err(error) => panic!("{event:?}: {error:?}"),
             };
-            let read = match decode_line(&line) {
+            let read = match decode_line(&line, &UnitTable::product()) {
                 Ok(read) => read,
                 Err(error) => panic!("{line}: {error:?}"),
             };
             assert_eq!(read.value, event, "{line}");
             assert_eq!(read.unknown_fields, Vec::<String>::new(), "{line}");
-            assert_eq!(encode_line(&read.value).as_deref(), Ok(line.as_str()));
+            assert_eq!(
+                encode_line(&read.value, &UnitTable::product()).as_deref(),
+                Ok(line.as_str())
+            );
         }
     }
 }

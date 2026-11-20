@@ -4,13 +4,17 @@
 //! The tree is read from the root by the tables of section 4.2, every table to its end, and
 //! every finding is kept. Two parts are not read: what is below `group`, and the rest of a
 //! reading table whose class is `event`. A value is built only when nothing was found.
+//!
+//! This is the stage-1 body. The keys contract 24 adds keep their stage-1 answers here
+//! (`not-supported-yet` or `key-unknown`) until the wave package of this crate decodes them
+//! (S2-C plan W-1, W-2 (a); `hbs_catalog.md` 16).
 
 use hbs_schema::{Decoded, Name, Tree, TreeEntry, TreeKind, TreeTable, TreeValue, UnitTable};
 
 use crate::declared::{Declared, Lookup, Shape};
 use crate::findings::{Findings, slots, written};
 use crate::kind::CatalogKind;
-use crate::model::{DeviceType, SafeState};
+use crate::model::{DeviceType, SafeDecl, SafeState};
 
 /// Decodes the tree of one type file. `value` is `None` when any diagnostic is reported:
 /// a file outside the stage-1 subset is never decoded with the unknown part ignored.
@@ -111,14 +115,21 @@ impl Decoder<'_, '_> {
             );
         }
 
+        // The stage-1 subset reads one fixed safe state, base members only, a twin table, and
+        // none of the keys contract 24 adds (`hbs_catalog.md` 16): each is "nothing declared".
         Some(DeviceType {
             id: id?,
+            title: None,
+            help: None,
             per_channel: per_channel?,
-            safe: safe?,
+            safe: SafeDecl::Fixed(safe?),
             limit_kinds: limit_kinds?,
+            groups: Vec::new(),
             verbs: verbs?,
             readings: readings?,
-            twin: twin?,
+            streams: Vec::new(),
+            units: Vec::new(),
+            twin: Some(twin?),
         })
     }
 

@@ -18,6 +18,7 @@ use hbs_cli::CliError;
 use hbs_record::fixtures::{TEXT_RUN_NOTHING, TEXT_RUN_PASS, tool};
 use hbs_record::{EventBody, ExitCode, FaultKind, InputKind};
 use hbs_run_store::StoreError;
+use hbs_schema::UnitTable;
 use hbs_wire::record::{decode_line, mask_header};
 
 use crate::load::Case;
@@ -174,7 +175,8 @@ fn a_simulator_that_cannot_be_launched_is_launch_failed() {
     );
     let events: Vec<EventBody> = lines[1..]
         .iter()
-        .map(|line| decode_line(line).unwrap().value.body)
+        // A stage-1 record: its header declares no unit, so its table is the product table.
+        .map(|line| decode_line(line, &UnitTable::product()).unwrap().value.body)
         .collect();
     let [EventBody::Fault(fault), EventBody::Tail] = events.as_slice() else {
         panic!("{events:?}");

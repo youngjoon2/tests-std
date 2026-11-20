@@ -323,7 +323,7 @@ fn a_file_that_is_not_toml_names_the_place_and_shows_the_line() {
     let (result, out, err) = case.run(&request);
     let Err(CliError::Toml {
         path,
-        error: TomlError::Syntax { range, detail },
+        error: TomlError::Syntax { range, detail, .. },
     }) = &result
     else {
         panic!("{result:?}");

@@ -7,6 +7,10 @@
 //! not touched when a later contract adds a member or makes one optional: that contract
 //! changes the builder, and nowhere else. A builder checks nothing and computes nothing: a
 //! value it gives may be a line no writer writes (a clock without a time, for example).
+//!
+//! Contract 29c (row d3) added members to these structs. Each builder gives them "nothing
+//! declared" (an empty list, `None`, `false`), and a member 29c made optional (`Enter::title`,
+//! `WaitEvent::late`) is still an argument that the builder wraps in `Some`.
 
 use hbs_schema::{
     ClockName, Digest, Layer, LimitNote, Name, Nanos, Origin, Severity, Source, StepRef,
@@ -59,6 +63,8 @@ pub fn header(
         inputs,
         roles,
         flags,
+        packs: Vec::new(),
+        units: Vec::new(),
     }
 }
 
@@ -148,18 +154,19 @@ pub fn safe_plan_event(
     }
 }
 
-/// An `enter` line.
+/// An `enter` line with a title and without a round.
 pub fn enter(step: StepRef, scope: ScopeKind, title: String, at: Nanos, clock: ClockName) -> Enter {
     Enter {
         step,
         scope,
-        title,
+        title: Some(title),
         at,
         clock,
+        iter: None,
     }
 }
 
-/// A `leave` line.
+/// A `leave` line without a skip reason.
 pub fn leave(step: StepRef, scope: ScopeKind, flow: Flow, at: Nanos, clock: ClockName) -> Leave {
     Leave {
         step,
@@ -167,6 +174,7 @@ pub fn leave(step: StepRef, scope: ScopeKind, flow: Flow, at: Nanos, clock: Cloc
         flow,
         at,
         clock,
+        reason: None,
     }
 }
 
@@ -175,7 +183,7 @@ pub fn unbound_note(limit_kind: Name, from: String) -> UnboundNote {
     UnboundNote { limit_kind, from }
 }
 
-/// An `action` line without a time and without a detail.
+/// An `action` line without a time and without a detail, not a release by the engine.
 pub fn action_event(
     step: StepRef,
     role: Name,
@@ -194,6 +202,7 @@ pub fn action_event(
         outcome,
         below_min,
         detail: None,
+        engine_release: false,
     }
 }
 
@@ -214,7 +223,7 @@ pub fn read_value(
     }
 }
 
-/// A `read` line without a step, a time and a detail.
+/// A `read` line without a step, a time, a detail and reading arguments.
 pub fn read_event(
     role: Name,
     reading: Name,
@@ -232,20 +241,23 @@ pub fn read_event(
         outcome,
         values,
         detail: None,
+        args: Vec::new(),
     }
 }
 
-/// A `wait` line.
+/// A `wait` line of a `wait D`: with its lateness, not a met `wait until`.
 pub fn wait_event(step: StepRef, t: TimeSpan, clock: ClockName, late: u64) -> WaitEvent {
     WaitEvent {
         step,
         t,
         clock,
-        late,
+        late: Some(late),
+        until_met: false,
     }
 }
 
-/// A `verdict` line without a window, an evidence, a clock, a value, an origin and a gap.
+/// A `verdict` line without a window, an evidence, a clock, a value, an origin, a gap, a hold,
+/// a watermark and notes.
 pub fn verdict_event(step: StepRef, mode: Mode, samples: u32, verdict: Verdict) -> VerdictEvent {
     VerdictEvent {
         step,
@@ -258,6 +270,9 @@ pub fn verdict_event(step: StepRef, mode: Mode, samples: u32, verdict: Verdict) 
         samples,
         gap: None,
         verdict,
+        hold: None,
+        through: None,
+        notes: Vec::new(),
     }
 }
 
@@ -300,7 +315,8 @@ pub fn line_result(step: StepRef, verdict: Verdict) -> LineResult {
     LineResult { step, verdict }
 }
 
-/// The fold of one test.
+/// The fold of one test without scopes, not released by the engine, not stopped by its file's
+/// setup.
 pub fn test_result(
     step: StepRef,
     title: String,
@@ -318,6 +334,9 @@ pub fn test_result(
         setup_failed,
         cleanup_failed,
         lines,
+        scopes: Vec::new(),
+        engine_released: false,
+        file_setup_failed: false,
     }
 }
 
@@ -330,7 +349,7 @@ pub fn end_state_result(role: Name, channel: String, state: EndState) -> EndStat
     }
 }
 
-/// The fold of one record.
+/// The fold of one record without file scopes and without attachments.
 pub fn run_result(
     complete: bool,
     refused: bool,
@@ -346,5 +365,7 @@ pub fn run_result(
         source,
         tests,
         end_states,
+        files: Vec::new(),
+        attachments: Vec::new(),
     }
 }

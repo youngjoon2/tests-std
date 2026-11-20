@@ -1,0 +1,15 @@
+schema = 1
+name = "ecu_b"
+extends = "ecu_a"
+
+[rail.vbat]
+nominal = "24 V"
+min = "9 V"
+max = "32 V"
+max_current = "2 A"
+
+[image]
+app = "../build/ecu_b/app.elf"
+
+[var]
+boot_banner = "BOOT OK"

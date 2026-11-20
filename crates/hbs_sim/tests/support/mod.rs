@@ -4,14 +4,30 @@
 
 use hbs_bench::SimModel;
 use hbs_bench::fixtures::{sim_board_a, sim_board_a_foreign};
-use hbs_catalog::DeviceType;
 use hbs_catalog::fixtures::supply_v1;
+use hbs_catalog::{DeviceType, Twin};
 use hbs_schema::fixtures::{amps, decimal, name, unit, volts};
 use hbs_schema::{Name, Nanos, Origin, Quantity, UnitTable, Value};
 use hbs_sim::{SimError, SimRole, TwinReply, TwinValue, World};
 
 /// `p` of the tables: 100 ms in nanoseconds.
 pub const P: u64 = 100_000_000;
+
+/// The twin of a type that has one. Every stage-1 type has one; contract 24 made the member
+/// optional (`twin = "none"`).
+pub fn twin_of(kind: &DeviceType) -> &Twin {
+    kind.twin
+        .as_ref()
+        .unwrap_or_else(|| panic!("{:?} has no twin", kind.id))
+}
+
+/// The twin of a type that has one, to change it.
+pub fn twin_mut(kind: &mut DeviceType) -> &mut Twin {
+    let id = kind.id.clone();
+    kind.twin
+        .as_mut()
+        .unwrap_or_else(|| panic!("{id:?} has no twin"))
+}
 
 /// The model a world of the tables is built with.
 #[derive(Clone, Copy, Debug)]

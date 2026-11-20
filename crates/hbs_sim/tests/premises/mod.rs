@@ -11,6 +11,8 @@ use hbs_schema::fixtures::{amps, decimal, name, unit, volts};
 use hbs_schema::{Dimension, Name, Nanos, Origin, Quantity, UnitTable, Value, ValueType};
 use hbs_script::{CompareOp, Condition, ConditionTest, Operand, ValueExpr};
 
+use crate::support::twin_of;
+
 /// A field of a reading and the symbol of the unit it reports in.
 type FieldUnit<'a> = (&'a str, Option<&'a str>);
 
@@ -67,7 +69,7 @@ fn twin_reading<'a>(entries: &'a [TwinReading], reading: &str) -> &'a TwinReadin
 /// Table 13 starts every twin at 0 V, 0 A and `off`, with the input `current` at 0 A.
 #[test]
 fn the_supply_twin_starts_at_zero_volts_zero_amps_and_off() {
-    let twin = supply_v1().twin;
+    let twin = twin_of(&supply_v1()).clone();
     let state: Vec<(&str, &Value)> = twin
         .state
         .iter()
@@ -108,8 +110,7 @@ fn the_supply_verbs_write_the_state_the_tables_read() {
             ("limit", &ValueType::Quantity(Dimension::Current), true),
         ]
     );
-    let sets: Vec<(&str, Vec<(&str, &TwinExpr)>)> = supply
-        .twin
+    let sets: Vec<(&str, Vec<(&str, &TwinExpr)>)> = twin_of(&supply)
         .verbs
         .iter()
         .map(|entry| {
@@ -195,7 +196,7 @@ fn the_supply_readings_have_the_fields_units_and_origins_of_the_tables() {
 /// 0 V and 0 A. `setpoint` and `output` follow the state always.
 #[test]
 fn the_twin_readings_follow_the_state_while_the_output_is_on() {
-    let twin = supply_v1().twin;
+    let twin = twin_of(&supply_v1()).clone();
     let entry = |reading: &str| twin_reading(&twin.readings, reading);
     for (reading, otherwise) in [
         ("voltage", Value::Quantity(volts(0, 0))),
@@ -300,8 +301,7 @@ fn the_destructive_verb_has_no_twin_entry() {
         .map(|verb| verb.name.clone())
         .collect();
     assert_eq!(names(&verbs), ["set", "on", "off", "erase"]);
-    let entries: Vec<Name> = types[0]
-        .twin
+    let entries: Vec<Name> = twin_of(&types[0])
         .verbs
         .iter()
         .map(|entry| entry.verb.clone())

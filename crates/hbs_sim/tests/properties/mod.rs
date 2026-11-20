@@ -22,7 +22,7 @@ use proptest::prelude::*;
 use proptest::sample::select;
 use proptest::test_runner::TestCaseError;
 
-use crate::support::{P, quantity, word};
+use crate::support::{P, quantity, twin_mut, word};
 
 /// One call of a sequence.
 #[derive(Clone, Debug)]
@@ -636,7 +636,7 @@ enum Twist {
 
 impl Twist {
     fn apply(self, supply: &mut DeviceType) {
-        let twin = &mut supply.twin;
+        let twin = twin_mut(supply);
         match self {
             Twist::StateValue(at, value) => {
                 if let Some(var) = twin.state.get_mut(at) {

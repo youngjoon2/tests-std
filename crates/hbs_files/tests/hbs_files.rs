@@ -1,19 +1,44 @@
 //! Integration tests of contract 16 (files part): reading TOML into ranged trees, input
-//! files, the two path rules and the digests; and the fixture `product_place` of the stage-2
-//! contracts (S2-C plan W-5).
+//! files, the two path rules and the digests; the fixture `product_place` of the stage-2
+//! contracts (S2-C plan W-5); and contract 23: excerpts, the project root, file kinds, pack
+//! digests, the data files of the example project, and the stage stubs; and contract 24: the
+//! digests and the place of the staged std pack's files, and the digest of the example's
+//! simulation model. Contract 26: the registry content digest, the stage-2 lines of the run
+//! input digest, the blocks of `fixtures/s2/digests/registry.txt`, and the loader's stub.
+//! Contract 30: the files of the demo project, their digests, its pack and registry digests,
+//! and its project root; and the digests of the scenario texts of contract 29.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
 
+#[cfg(feature = "fixtures")]
+mod demo_files;
 mod digests;
+#[cfg(feature = "fixtures")]
+mod example_files;
+mod excerpts;
+mod file_kinds;
 mod fixture_files;
 mod input_files;
+#[cfg(feature = "fixtures")]
+mod model_file;
+mod pack_digests;
 mod path_rules;
 #[cfg(feature = "fixtures")]
 mod product_place;
+#[cfg(feature = "fixtures")]
+mod project_root;
 mod refusals;
+#[cfg(feature = "fixtures")]
+mod registry_digests;
+#[cfg(feature = "fixtures")]
+mod registry_load;
 mod robustness;
 mod rules;
+#[cfg(feature = "fixtures")]
+mod skeleton;
+#[cfg(feature = "fixtures")]
+mod std_pack_files;
 mod support;
 mod surface;
 mod trees;

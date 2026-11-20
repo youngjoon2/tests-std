@@ -105,6 +105,8 @@ pub fn value_fault(fault: &ValueFault) -> String {
             format!("unit {symbol} is not a unit of the declared dimension")
         }
         ValueFault::UnitMissing => "the quantity has no unit".to_owned(),
+        // The stage stub of contract 29b's `data_from_wire`; this host does not call it yet.
+        ValueFault::NotInThisStage => "not in this stage".to_owned(),
     }
 }
 
@@ -116,6 +118,8 @@ pub fn wire_error(error: &WireError) -> String {
         WireError::Missing { field } => format!("member {field} is missing"),
         WireError::WrongType { field } => format!("member {field} has the wrong type"),
         WireError::Unencodable { detail } => format!("no spelling: {detail}"),
+        // The stage stub of contract 29b's bundle-B bodies; this host does not call them yet.
+        WireError::NotInThisStage => "not in this stage".to_owned(),
     }
 }
 
@@ -145,6 +149,18 @@ pub fn sim_error(error: &SimError) -> String {
         ),
         SimError::Value(error) => {
             format!("an exact calculation has no result: {}", quantity(error))
+        }
+        SimError::NoTwin(role) => format!(
+            "the type of role {} declares no twin and cannot be simulated",
+            role.as_str()
+        ),
+        SimError::EventOverflow { limit } => {
+            format!("more than {limit} events would wait to be taken; the call is not taken")
+        }
+        SimError::NotInThisStage => {
+            "the world holds a form of contract 24 this simulator does not run yet \
+             (not in this stage)"
+                .to_owned()
         }
     }
 }

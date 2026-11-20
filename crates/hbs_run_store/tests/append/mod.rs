@@ -4,10 +4,11 @@
 
 use crate::support::{RECORD, RUN, bytes, created, header_of, line_of, out_in, remove, scratch};
 use hbs_record::fixtures::{event, events_pass, fault_event};
-use hbs_record::{Event, EventBody, FaultEvent, FaultKind, FoldError, fold};
+use hbs_record::{Event, EventBody, FaultEvent, FaultKind, FoldError, PackUnit, fold};
 use hbs_run_store::{StoreError, read_run};
-use hbs_schema::{Nanos, Source};
+use hbs_schema::{Decimal, Nanos, Quantity, Source, TypeName, UnitDecl, Value};
 use hbs_wire::WireError;
+use hbs_wire::record::unit_table;
 use std::fs::File;
 
 /// A header of `pass` whose `target` is `source`.
@@ -197,6 +198,71 @@ fn the_store_writes_lines_in_any_order_and_the_fold_judges_them() {
     };
     assert_eq!(read.events.len(), bodies.len());
     assert_eq!(fold(&read.events), Err(FoldError::NoHeader));
+    drop(store);
+    remove(&scratch);
+}
+
+/// `pass` with a header that declares the unit `rpm` of pack `demo`, and an action of `pass`
+/// whose first quantity argument is 1 rpm, in the unit that header's table holds.
+fn declaring_rpm() -> (EventBody, EventBody) {
+    let events = events_pass();
+    let mut header = header_of(&events);
+    let (Ok(one), Some(demo)) = (Decimal::parse("1"), TypeName::new("demo")) else {
+        panic!("1 is a decimal and demo a type name");
+    };
+    header.units = vec![PackUnit {
+        pack: demo,
+        unit: UnitDecl {
+            symbol: "rpm".to_owned(),
+            dimension: "demo.speed".to_owned(),
+            factor: one,
+        },
+    }];
+    let Some(rpm) = unit_table(&header).0.lookup("rpm").cloned() else {
+        panic!("the header's table has no rpm");
+    };
+    let is_quantity = |value: &Value| matches!(value, Value::Quantity(_));
+    let action = events.into_iter().find_map(|event| match event.body {
+        EventBody::Action(action) if action.args.iter().any(|(_, value)| is_quantity(value)) => {
+            Some(action)
+        }
+        _ => None,
+    });
+    let Some(mut action) = action else {
+        panic!("pass has no action with a quantity argument");
+    };
+    if let Some((_, value)) = action.args.iter_mut().find(|(_, value)| is_quantity(value)) {
+        *value = Value::Quantity(Quantity {
+            value: one,
+            unit: rpm,
+        });
+    }
+    (EventBody::Header(header), EventBody::Action(action))
+}
+
+/// The slip it catches: the unit table of a header taken before its line is on disk
+/// (`hbs_run_store.md` 5 item 4: the header line has the table of the lines before it, and a
+/// refused header gives no table). In this version a header that declares units is refused
+/// (`hbs_wire` writes `units` from S2-N12), so the line after it that uses the declared unit
+/// is refused too: the product table does not hold it.
+#[test]
+fn a_refused_header_gives_no_unit_table_to_the_lines_after_it() {
+    let scratch = scratch("append-units");
+    let out = out_in(&scratch);
+    let mut store = created(&out, RUN, Source::Simulated);
+    let record = store.folder().join(RECORD);
+    let (header, action) = declaring_rpm();
+    for body in [&header, &action] {
+        match store.append(body) {
+            Err(StoreError::Line {
+                number: 1,
+                error: WireError::Unencodable { .. },
+            }) => {}
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(bytes(&record), b"");
+    assert_eq!(store.append(&header_for(Source::Simulated)), Ok(0));
     drop(store);
     remove(&scratch);
 }

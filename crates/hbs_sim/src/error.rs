@@ -36,4 +36,20 @@ pub enum SimError {
     /// A calculation of exact numbers has no result (a conversion to the unit of a field, the
     /// sum of what drives an input, a comparison).
     Value(QuantityError),
+    /// The role's type declares no twin (`twin = "none"`, contract 24): it cannot be
+    /// simulated.
+    NoTwin(Name),
+    /// A call would leave more events waiting to be taken than the world keeps (contract 24;
+    /// `limit` is the bound, a constant of the crate). The call changes nothing: no event is
+    /// dropped.
+    EventOverflow { limit: usize },
+    /// The world was given a form of contract 24 that it does not run yet, or a function of
+    /// contract 24 was called whose body is not written yet (description document, section
+    /// 2.1): a twin's table, declared group or stream, rating or rule; a verb entry with
+    /// `put`, `emit` or `later`; a twin entry for a reading with parameters or for a member
+    /// with a parameter of a value type of contract 22; a model effect `emit` or `put`; a
+    /// model condition with reading arguments; [`World::opened`](crate::World::opened). No
+    /// twin runs with a part left out. The wave package of this crate removes it (S2-C plan
+    /// C-1, W-2).
+    NotInThisStage,
 }

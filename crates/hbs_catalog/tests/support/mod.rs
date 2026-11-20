@@ -1,8 +1,42 @@
-//! Helpers of the tests: the lines of a text and walks over a hand-built tree. Nothing here is
-//! the code under test.
+//! Helpers of the tests: the lines of a text, walks over a hand-built tree, and the stage-1
+//! shapes of three members contract 24 widened. Nothing here is the code under test.
 
-use hbs_schema::{TreeEntry, TreeKind, TreeTable, TreeValue};
+use hbs_catalog::{DeviceType, EffectDecl, SafeDecl, SafeState, Twin, Verb};
+use hbs_schema::{EffectClass, TreeEntry, TreeKind, TreeTable, TreeValue};
 use hbs_text::ByteRange;
+
+/// The twin of a type that has one. Every stage-1 type has one; contract 24 made the member
+/// optional (`twin = "none"`).
+pub fn twin_of(kind: &DeviceType) -> &Twin {
+    kind.twin
+        .as_ref()
+        .unwrap_or_else(|| panic!("{:?} has no twin", kind.id))
+}
+
+/// The twin of a type that has one, to change it.
+pub fn twin_of_mut(kind: &mut DeviceType) -> &mut Twin {
+    let id = kind.id.clone();
+    kind.twin
+        .as_mut()
+        .unwrap_or_else(|| panic!("{id:?} has no twin"))
+}
+
+/// The one safe state of a type with a fixed safe state: the stage-1 shape of `safe`.
+pub fn fixed_safe(kind: &DeviceType) -> &SafeState {
+    match &kind.safe {
+        SafeDecl::Fixed(state) => state,
+        other => panic!("{:?} has the safe declaration {other:?}", kind.id),
+    }
+}
+
+/// The one effect class of a verb whose effect does not depend on the role: the stage-1
+/// shape of `effect`.
+pub fn fixed_effect(verb: &Verb) -> EffectClass {
+    match verb.effect {
+        EffectDecl::Always(effect) => effect,
+        other => panic!("{} has the effect {other:?}", verb.name.as_str()),
+    }
+}
 
 /// The lines of a text, cut after each line feed, without the line feed.
 pub fn lines(text: &str) -> Vec<&str> {

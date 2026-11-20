@@ -1,0 +1,9 @@
+hbs-digests 1
+sha256:33eccb56c19b8b38153cf42530e8498a3d77efcdb553466466643882f1c1c00e  fixtures/s2/example/hbstudio.toml
+sha256:6d71555454721557bcd40601b4adf44b82ef7bed63d492089eee3d6458e028e7  fixtures/s2/example/duts/ecu_a.dut.toml
+sha256:7ad8d7de75131bb8d98bf8399f973b12750dda93dfacb159f064e861e6550c9c  fixtures/s2/example/duts/ecu_b.dut.toml
+sha256:a8caccd68a71bf4be8bda9850fef952c410f176f138ae234163607452b792ab6  fixtures/s2/example/benches/desk3.bench.toml
+sha256:e851b10fd881c0a3edde23ef993e36b16077de1cf6f2fd350dd2172d036ee31d  fixtures/s2/example/.hbstudio/packs/acme.relay8/pack.toml
+sha256:80751903da63037dcf71674330f16525619341103d269bd51a7938f81d6ff09f  fixtures/s2/example/.hbstudio/packs/acme.relay8/relay8.driver.toml
+sha256:aa3fc0bce1e1f8411e9e9a187f179e272e38b49d417eef0f13d48bb9c7ea180f  fixtures/s2/example/build/ecu_a/app.elf
+sha256:0fd0869db1f75d4ca9835c11e71f209bd20a1c59b7400abb9722d2fd672abc43  fixtures/s2/example/build/ecu_b/app.elf

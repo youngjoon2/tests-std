@@ -6,24 +6,26 @@
 //! come with it, also an origin or a clock this version does not know and a time without its
 //! earlier bound, as the reference replies hold them.
 
-use crate::support::{File, lines, raw, transcript, variants};
+use crate::support::{File, json_string, lines, raw, transcript, variants};
 use hbs_record::fixtures::TEXT_RAW_RESULTS;
 use hbs_schema::fixtures::{amps, decimal, name, unit, volts};
 use hbs_schema::{
     ClockName, Dimension, Nanos, Origin, Quantity, TimeInterval, UnitTable, Value, ValueType,
 };
 use hbs_wire::device::{
-    ArgValue, Body, Invoked, ValueFault, ValueOut, arg_from_wire, value_from_wire,
+    ArgValue, Body, Invoke, Invoked, ValueFault, ValueOut, arg_from_wire, value_from_wire,
     value_out_to_wire, value_to_wire,
 };
 use hbs_wire::{Known, RawJson, WireError};
 use serde_json::value::RawValue;
 use std::collections::BTreeMap;
 
+/// An argument whose value is the JSON string of `value`.
 fn arg(value: &str, unit: Option<&str>) -> ArgValue {
     ArgValue {
-        value: value.to_owned(),
+        value: json_string(value),
         unit: unit.map(str::to_owned),
+        kind: None,
     }
 }
 
@@ -47,6 +49,7 @@ fn returned_with(
     ValueOut {
         value: RawJson::new(raw(json)),
         unit: unit.map(str::to_owned),
+        kind: None,
         origin,
         t,
         clock,
@@ -526,6 +529,84 @@ fn a_received_argument_follows_the_same_rules() {
     );
 }
 
+/// The one argument of a `device.invoke` read by the codec, as a simulator receives it: the
+/// argument's value is the JSON text `value`, written by hand with the escapes under test.
+fn received_arg(value: &str, unit: Option<&str>) -> ArgValue {
+    let unit = unit.map_or_else(String::new, |unit| format!(r#","unit":"{unit}""#));
+    let request = format!(
+        r#"{{"device":"d1","endpoint":"twin","call":"c1","verb":"set","channel":"1","args":{{"count":{{"value":{value}{unit}}}}},"deadline_ms":5000}}"#
+    );
+    let received = match Invoke::decode(&raw(&request)) {
+        Ok(received) => received,
+        Err(error) => panic!("{request}: {error:?}"),
+    };
+    assert!(received.unknown_fields.is_empty(), "{request}");
+    match received.value.args.into_iter().next() {
+        Some((_, arg)) => arg,
+        None => panic!("{request}: no argument"),
+    }
+}
+
+/// W-1 (`hbs_wire.md` 4 and 17.5): a received argument holds the escapes it came with, but the
+/// raw text of its fault is the string in the standard escapes, the answer from before the
+/// argument's value became `RawJson`. `hbs-sim` repeats that text in the `detail` of its
+/// refusal, so the same request gets the same answer bytes as before.
+#[test]
+fn the_raw_text_of_a_received_argument_has_the_standard_escapes_not_the_received_ones() {
+    let units = UnitTable::product();
+    let int = ValueType::Int;
+    for (received, standard) in [
+        (r#""\u0031x""#, r#""1x""#),
+        (r#""a\/b""#, r#""a/b""#),
+        (r#""\u0009""#, r#""\t""#),
+        (r#""\u001F""#, r#""\u001f""#),
+        (r#""\u0022\u005c""#, r#""\"\\""#),
+        (r#""\uD83D\uDE00""#, "\"\u{1F600}\""),
+    ] {
+        assert_eq!(
+            arg_from_wire(&received_arg(received, None), &int, &units),
+            Err(not_of_type(standard)),
+            "{received}"
+        );
+    }
+    assert_eq!(
+        arg_from_wire(
+            &received_arg(r#""\u0074welve""#, Some("V")),
+            &voltage(),
+            &units
+        ),
+        Err(not_of_type(r#""twelve""#))
+    );
+    let range = words(&["low", "high"]);
+    assert_eq!(
+        arg_from_wire(&received_arg(r#""m\u00e9dium""#, None), &range, &units),
+        Err(not_of_type("\"m\u{e9}dium\""))
+    );
+    // The escapes change no value: a received value of the type reads as itself.
+    assert_eq!(
+        arg_from_wire(&received_arg(r#""\u0033""#, None), &int, &units),
+        Ok(Value::Int(3))
+    );
+    assert_eq!(
+        arg_from_wire(&received_arg(r#""\u0068igh""#, None), &range, &units),
+        Ok(Value::Word(name("high")))
+    );
+    // A value that is no JSON string (built in the process: the codec refuses it on reading)
+    // is its JSON text as held.
+    for text in ["291", "true"] {
+        let arg = ArgValue {
+            value: RawJson::new(raw(text)),
+            unit: None,
+            kind: None,
+        };
+        assert_eq!(
+            arg_from_wire(&arg, &int, &units),
+            Err(not_of_type(text)),
+            "{text}"
+        );
+    }
+}
+
 #[test]
 fn every_kind_of_value_is_answered_and_read_back_as_itself() {
     let units = UnitTable::product();
@@ -565,6 +646,7 @@ fn every_kind_of_value_is_answered_and_read_back_as_itself() {
             ValueOut {
                 value: RawJson::new(raw(json)),
                 unit: symbol.map(str::to_owned),
+                kind: None,
                 origin: Known::Known(Origin::SetpointReadback),
                 t,
                 clock: Known::Known(ClockName::Virtual),

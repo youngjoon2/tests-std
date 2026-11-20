@@ -1,7 +1,8 @@
 //! The digests of the fixture files of the slice: `digest` of the exact bytes equals the
 //! value in the digest file of the owner and the owner's Rust digest fixture, for the three
-//! digest files of stage 1 (`tests.txt`, `types.txt`, `duts.txt`) and the digest file of the
-//! stage-2 test corpus (`fixtures/s2/digests/tests.txt`, contract 22).
+//! digest files of stage 1 (`tests.txt`, `types.txt`, `duts.txt`), the digest file of the
+//! stage-2 test corpus (`fixtures/s2/digests/tests.txt`, contract 22) and the digest file of
+//! the scenario texts of contract 29 (`fixtures/s2/digests/scenarios.txt`).
 
 use hbs_bench::fixtures::{
     TEXT_DIGESTS_DUTS, TEXT_DUT_BOARD_A, TEXT_DUT_BOARD_A_FOREIGN, TEXT_SIM_BOARD_A,
@@ -12,12 +13,14 @@ use hbs_catalog::fixtures::{TEXT_DIGESTS_TYPES, TEXT_SUPPLY_V1, digest_supply_v1
 use hbs_files::digest;
 use hbs_schema::Digest;
 use hbs_script::fixtures::{
-    TEXT_BOOT, TEXT_DIGESTS_TESTS, TEXT_DIGESTS_TESTS_S2, TEXT_FAIL_CURRENT, TEXT_FAIL_TEARDOWN,
-    TEXT_FOREIGN_SETPOINT, TEXT_LIMIT_STATIC, TEXT_NO_VERDICT, TEXT_NOTHING, TEXT_PASS,
-    TEXT_PEER_FAULTS, TEXT_POWER, TEXT_S1_BOOT, TEXT_S2_FLASH, TEXT_S3_CYCLE, digest_boot,
-    digest_fail_current, digest_fail_teardown, digest_foreign_setpoint, digest_limit_static,
-    digest_no_verdict, digest_nothing, digest_pass, digest_peer_faults, digest_power,
-    digest_s1_boot, digest_s2_flash, digest_s3_cycle,
+    TEXT_BOOT, TEXT_DIGESTS_SCENARIOS, TEXT_DIGESTS_TESTS, TEXT_DIGESTS_TESTS_S2,
+    TEXT_FAIL_CURRENT, TEXT_FAIL_TEARDOWN, TEXT_FOREIGN_SETPOINT, TEXT_LIMIT_STATIC,
+    TEXT_NO_VERDICT, TEXT_NOTHING, TEXT_PAIR_A, TEXT_PAIR_B, TEXT_PASS, TEXT_PEER_FAULTS,
+    TEXT_POWER, TEXT_S1_BOOT, TEXT_S2_FLASH, TEXT_S3_CYCLE, TEXT_STREAM_FAULTS, TEXT_SUITE,
+    digest_boot, digest_fail_current, digest_fail_teardown, digest_foreign_setpoint,
+    digest_limit_static, digest_no_verdict, digest_nothing, digest_pair_a, digest_pair_b,
+    digest_pass, digest_peer_faults, digest_power, digest_s1_boot, digest_s2_flash,
+    digest_s3_cycle, digest_stream_faults, digest_suite,
 };
 
 /// The listed lines of a digest file: `sha256:<hex>`, two spaces, the path.
@@ -132,6 +135,27 @@ fn the_stage_2_test_files_have_the_digests_of_the_stage_2_tests_txt() {
             (&paths[2], TEXT_S3_CYCLE, digest_s3_cycle()),
             (&paths[3], TEXT_BOOT, digest_boot()),
             (&paths[4], TEXT_POWER, digest_power()),
+        ],
+    );
+}
+
+/// The scenario texts of contract 29 (`fixtures/s2/digests/scenarios.txt`, row g).
+#[test]
+fn the_scenario_texts_have_the_digests_of_scenarios_txt() {
+    let path = |file: &str| format!("fixtures/s2/example/tests/{file}");
+    let paths = [
+        path("suite.hbt"),
+        path("stream_faults.hbt"),
+        path("pair_a.hbt"),
+        path("pair_b.hbt"),
+    ];
+    check(
+        TEXT_DIGESTS_SCENARIOS,
+        &[
+            (&paths[0], TEXT_SUITE, digest_suite()),
+            (&paths[1], TEXT_STREAM_FAULTS, digest_stream_faults()),
+            (&paths[2], TEXT_PAIR_A, digest_pair_a()),
+            (&paths[3], TEXT_PAIR_B, digest_pair_b()),
         ],
     );
 }
