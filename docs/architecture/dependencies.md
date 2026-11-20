@@ -10,8 +10,8 @@ hbstudio가 쓸 수 있는 외부 크레이트, 요청 절차, 기각한 것과 
 |---|---|---|---|---|---|
 | gpui | UI 프레임워크 | 모델·UI 계층 | Apache-2.0 | 도입됨. 뿌리 `[workspace.dependencies]`에 고정 커밋으로 둔다. `hbs_ui`, `hbs_shell`, `hbs_workspace`의 일반 의존. 시험에는 `test-support` 기능을 켠 dev 의존 | Zed 저장소의 한 커밋에 고정한다: v1.28.1 태그의 `e8bc16acee5ae1937600d571d441c4b5d7b0d288` |
 | gpui_platform | gpui의 플랫폼 백엔드 선택 | UI 계층(실행 파일, 예제, 시험) | Apache-2.0 | 도입됨. `hbs_ui`의 dev 의존 | gpui와 같은 커밋 |
-| serde | 직렬화 | IO·모델·UI 계층 | MIT OR Apache-2.0 | 도입됨(=1.0.229. `hbs_rpc`: 겹친 키를 거절하는 읽기. `hbs_wire`) | 순수 계층에서는 쓰지 않는다 |
-| serde_json | JSON(장비 프로토콜, 제어 프로토콜, 기록 줄, ACP, MCP, UI 상태 파일) | IO·모델·UI 계층 | MIT OR Apache-2.0 | 도입됨(=1.0.154. `hbs_rpc`, `hbs_wire`) | 기능은 모든 선언에서 `preserve_order`와 `raw_value`다. gpui가 작업공간 빌드에서 켜는 기능을 그대로 선언해, 빌드 선택에 따라 JSON 바이트가 달라지지 않게 한다. 순수 계층에서는 쓰지 않는다 |
+| serde | 직렬화 | IO·모델·UI 계층 | MIT OR Apache-2.0 | 도입됨(=1.0.229. `hbs_rpc`: 겹친 키를 거절하는 읽기. `hbs_wire`. `hbs_shell`: 배치의 글) | 순수 계층에서는 쓰지 않는다 |
+| serde_json | JSON(장비 프로토콜, 제어 프로토콜, 기록 줄, ACP, MCP, UI 상태 파일) | IO·모델·UI 계층 | MIT OR Apache-2.0 | 도입됨(=1.0.154. `hbs_rpc`, `hbs_wire`, `hbs_shell`) | 기능은 모든 선언에서 `preserve_order`와 `raw_value`다. gpui가 작업공간 빌드에서 켜는 기능을 그대로 선언해, 빌드 선택에 따라 JSON 바이트가 달라지지 않게 한다. 순수 계층에서는 쓰지 않는다 |
 | futures | 실행기에 묶이지 않는 채널과 비동기 조합. `block_on`(아래 예외) | IO·모델 계층. UI 크레이트는 시험과 예제의 dev 의존으로 | MIT OR Apache-2.0 | 도입됨(=0.3.34. 기본 기능 없이 `std`와 `async-await`. `hbs_rpc`와 `hbs_cli`의 일반 의존, `hbs_simhost`는 `executor`를 더한 일반 의존. 시험에는 `executor`를 더한 dev 의존) | 고정 커밋의 Zed 매니페스트가 0.3.34를 요구한다 |
 | log | 로그 facade | 순수 계층을 뺀 전부 | MIT OR Apache-2.0 | 미도입 | |
 | anyhow | 오류 묶음 | 실행 파일과 gpui 호출 경계에서만 | MIT OR Apache-2.0 | 미도입 | 크레이트 경계의 오류에는 쓰지 않는다(`quality-rules.md` ER-1) |
