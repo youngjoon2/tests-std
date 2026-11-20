@@ -5,7 +5,7 @@
 - 크레이트: `hbs_files`. IO 계층이다. 순수 데이터 크레이트 가운데 `hbs_text`, `hbs_schema`에만 의존한다. 외부 크레이트는 `toml_edit` 0.22.27(기능 `parse`만, TOML 1.0)과 `sha2` 0.10.9다(꾸러미 S1-C 결정 OD-39).
 - 하는 일: TOML 문서를 범위 있는 트리(`hbs_schema::Tree`)로 읽는다. 실행의 입력 파일을 정확한 바이트와 그 다이제스트로 읽는다. 상대 경로와 프로필 이름의 경로 규칙을 적용한다. 다이제스트를 계산한다: 제품에서 다이제스트를 계산하는 크레이트는 이것 하나다(`architecture/quality-rules.md` RS-8).
 - 하지 않는 일: 트리의 스키마를 복호하지 않는다(순수 크레이트의 일). 파일을 쓰지 않는다. 편집기 문서의 읽기와 쓰기는 `hbs_workspace`의 일이다(설계 11, 계약 45).
-- 상태: 구현되었다(구현 꾸러미 S1-7, ACC-1.9의 파일 부분). 2절의 표면은 모두 3~6절대로 동작한다. "이 단계에 없음"을 돌려주는 갈래는 없다. 11절의 한 항목(`runs.txt`)은 아직 닫히지 않았다.
+- 상태: 구현되었다(구현 꾸러미 S1-7, ACC-1.9의 파일 부분). 2절의 표면은 모두 3~6절대로 동작한다. "이 단계에 없음"을 돌려주는 갈래는 없다. 11절의 `runs.txt` 항목은 S1-15의 시험이 닫았다.
 
 ## 1. 근거
 
@@ -22,7 +22,7 @@
 | TOML 1.0, `toml_edit`은 해석 전용이고 편집은 글의 범위 패치로 한다(OD-39), 트리로 읽고 순수 크레이트가 복호한다(OD-22) | 꾸러미 S1-C의 결정 |
 | 수용 기준 ACC-1.9(파일 부분: 트리의 같음, 중복 키 거부, 다이제스트 파일) | 설계 12장. `spec/requirements.md` |
 
-계획과 설계의 글자가 정하지 않아 이 문서가 정한 것은 13절에 모았다. 주도 세션의 확인이 필요하다.
+계획과 설계의 글자가 정하지 않아 이 문서가 정한 것은 13절에 모았다. 주도 세션이 확인했다: 구현 꾸러미 S1-7이 이대로 구현했고 그 시험이 통과한다(꾸러미 S1-C 결정 18절).
 
 ## 2. 공개 표면
 
@@ -188,7 +188,7 @@ pub fn run_input_digest(tests: &[Digest], dut: &Digest, sim: Option<&Digest>, re
 - `read_input`: 한글과 공백이 든 경로의 파일에서 정확한 바이트와 다이제스트, `DigestMismatch`, 없는 파일의 `Read`.
 - `resolve_sibling`과 `profile_name_of`: 5절의 갈래마다 사례.
 - 다이제스트 파일: `tests.txt`, `types.txt`, `duts.txt`의 값이 맞는다.
-- 닫히지 않은 것: `runs.txt`의 레지스트리 다이제스트와 실행 입력 다이제스트가 `registry_digest`와 `run_input_digest`의 결과, 그리고 `hbs_record::fixtures`의 값과 같다는 것. S1-7의 base에는 `runs.txt`와 그 fixture가 없었다(계약 19는 그 뒤에 병합되었다). 이 크레이트의 시험 가운데 `runs.txt`를 읽는 것은 아직 없다. 세 함수 자체는 `tests/digests/`의 손으로 계산한 기대값이 본다.
+- `runs.txt`: 레지스트리 다이제스트와 실행 입력 다이제스트가 `registry_digest`와 `run_input_digest`의 결과와 같다는 것은 구현 꾸러미 S1-15가 닫았다(꾸러미 S1-C 결정 16절, S1-7의 요청 1). S1-7의 base에는 `runs.txt`와 그 fixture가 없었다(계약 19는 그 뒤에 병합되었다). `hbs_cli`의 시나리오 시험(`scenarios::real`의 다이제스트 검사. 재생 상대 시나리오를 포함해 아홉)이 `run`이 이 두 함수로 계산해 머리에 쓴 값을 `runs.txt`(`hbs_record::fixtures::TEXT_DIGESTS_RUNS`)의 값과 견주고, 그 값이 가리키는 해시한 글(`fixtures/s1/runs/digest_texts/`)이 머리의 입력으로 지은 글과 같다는 것을 본다(`hbs_cli.md` 16절). 이 크레이트의 시험 가운데 `runs.txt`를 읽는 것은 없다. 세 함수 자체는 `tests/digests/`의 손으로 계산한 기대값이 본다.
 - `fixtures/`, 다른 크레이트의 `src/fixtures/`, 이 문서는 계약의 것이다. 틀려 보이는 기준은 고치지 않고 보고한다.
 
 ## 12. 만든 방법
