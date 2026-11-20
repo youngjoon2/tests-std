@@ -172,3 +172,21 @@ S1-12 (`hbs_wire`)
 - 1: the three sentences it proposes (`hbs_wire.md` 8 "값." and 13, `hbs_record.md` 4.1) go into the stage-end document pass; S1-D2 was already running.
 - 2: the device side keeps reading quantities and integers with the grammar of `Decimal::parse` (an adapter's `+12` is the value 12); the record then holds the standard text of that value. `hbs_wire.md` 4 states this in the stage-end document pass. The number is the same; only the spelling of the reply is not kept in the record (the transcript keeps the reply bytes).
 - 3: noted: `1.50` is a standard text (`scale` 2); the brief's example was wrong, the implementation is right.
+
+## 15. Answers to the requests of wave 4 (S1-11, S1-13, S1-14, S1-10b; 2026-11-20)
+
+S1-11 (`hbs_engine`): the review asks for fixes; `packages\S1-11\fix.md` holds the decisions (F1 to F4, F6 to F8 accepted, F5 deferred to contract 25; report readings 1 to 10 accepted; `Int` and `Bool` compare among themselves).
+
+S1-13 (`hbs_run_store`)
+- 1: a failure to create, write or sync an input file is `Write` (contract 4.4). Accepted.
+- 2: the empty run folder left by a `create_run` that fails after making it, and a CR before LF read as part of the line, go into `hbs_run_store.md` in the stage-end document pass.
+
+S1-14 (`hbs_simhost`)
+- 1: a role is opened at most once per session; opening it again after `device.close` is `rejected` (H5). Accepted.
+- 2: the receiving side takes at most `EVENT_CAPACITY` requests written ahead of their answers; `hbs.exe` writes one request and waits for its answer. This goes into `hbs_sim.md` 20 or 23 (stage-end document pass) and into S1-15's brief.
+- 4: a clean end (code 0) writes nothing to stderr; the "one line at the end" is the line of a failing end. Accepted.
+- Review F1 (a TOML syntax message with a line break gives two stderr lines) and F2 (a refusal `detail` that repeats an over-long request text can exceed the line limit and end the session without an answer) are minor; follow-up package S1-14b fixes both. Contract problems 1 (`serve_stdio` failure cannot be caused by a test: mark it unreachable in 26), 2 (the twin's `detail` text is not contract: one sentence for 21.1 and 22) and 3 (a peer's response is classified `Normal`) go into the stage-end document pass.
+
+S1-10b (`hbs_sim` settle bound)
+- 1: `hbs_sim.md` 6.2 and 8 state the bound and its answer (`Unsettled { at }`); the value (1024) is a crate constant and goes into 10 (what callers must not assume). Stage-end document pass.
+- 2: the bound's tests stay in `tests/settling/`.
