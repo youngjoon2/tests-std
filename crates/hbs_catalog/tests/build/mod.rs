@@ -56,6 +56,7 @@ fn type_file(file: &str, text: &'static str, digest: Digest) -> TypeFilePart {
         file: file.to_owned(),
         digest,
         tree: tree_of(file, text),
+        text: text.to_owned(),
     }
 }
 
@@ -312,6 +313,83 @@ poll_period = \"100 ms\"
 [twin]
 ";
 
+/// A problem about the content of a file carries that file's bytes into the registry (contract
+/// change S2-C4, `hbs_files.md` 16.1): the loader's problems of a part as they are given, and
+/// the findings `build` makes of a type file and of a command file with the text of that file,
+/// so that every range of a finding lies in bytes the problem holds.
+#[test]
+fn a_problem_about_a_file_carries_the_bytes_of_that_file() {
+    let manifest_text = "id = \"loose\"\nversion = 1\n";
+    let not_toml = "[verb\n";
+    let not_text = b"type = \"acme.x@1\"\n\xFF\n".to_vec();
+    let loose = PackPart {
+        manifest: None,
+        problems: vec![
+            PartProblem::Manifest {
+                diagnostics: Vec::new(),
+                text: manifest_text.to_owned(),
+            },
+            PartProblem::NotToml {
+                file: "types/x.type.toml".to_owned(),
+                range: Some(hbs_text::ByteRange { start: 5, end: 6 }),
+                detail: "expected `]`".to_owned(),
+                text: not_toml.to_owned(),
+            },
+            PartProblem::NotText {
+                file: "commands/x.hbt".to_owned(),
+                valid_up_to: 18,
+                bytes: not_text.clone(),
+            },
+        ],
+        ..part(PackPlace::Project, "loose", None)
+    };
+    let group_text = "group bad\n  ???\n";
+    let mut acme = with_types(
+        part(PackPlace::Project, "acme", Some(fake('a'))),
+        &[("types/meter.type.toml", METER_NO_FACTOR)],
+    );
+    acme.groups = vec![group_file("acme.bad", 1, group_text)];
+    let built = Registry::build(parts(vec![loose.clone(), acme]), UnitTable::product());
+    let [manifest, toml, text, type_findings, group_findings] = built.problems() else {
+        panic!("{:?}", built.problems());
+    };
+    let given: Vec<&PartProblem> = [manifest, toml, text]
+        .into_iter()
+        .map(|problem| match problem {
+            RegistryProblem::Pack { problem, .. } => problem,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    let expected: Vec<&PartProblem> = loose.problems.iter().collect();
+    assert_eq!(given, expected);
+    for (problem, file, written) in [
+        (type_findings, "types/meter.type.toml", METER_NO_FACTOR),
+        (group_findings, "commands/main.hbt", group_text),
+    ] {
+        let RegistryProblem::Pack {
+            problem:
+                PartProblem::Findings {
+                    file: named,
+                    diagnostics,
+                    text,
+                },
+            ..
+        } = problem
+        else {
+            panic!("{problem:?}");
+        };
+        assert_eq!((named.as_str(), text.as_str()), (file, written));
+        assert!(!diagnostics.is_empty(), "{file}");
+        for diagnostic in diagnostics {
+            assert!(diagnostic.range.end <= text.len(), "{file}: {diagnostic:?}");
+            assert!(
+                text.is_char_boundary(diagnostic.range.start),
+                "{file}: {diagnostic:?}"
+            );
+        }
+    }
+}
+
 fn with_types(mut part: PackPart, files: &[(&str, &'static str)]) -> PackPart {
     part.types = files
         .iter()
@@ -336,6 +414,9 @@ fn a_part_without_a_manifest_gives_its_problems_only() {
         manifest: None,
         problems: vec![PartProblem::Manifest {
             diagnostics: Vec::new(),
+            text: "id = 1
+"
+            .to_owned(),
         }],
         ..part(PackPlace::Project, "broken", Some(fake('a')))
     };
@@ -370,7 +451,10 @@ fn a_part_without_a_manifest_gives_its_problems_only() {
                 place: PackPlace::Project,
                 folder: "broken".to_owned(),
                 problem: PartProblem::Manifest {
-                    diagnostics: Vec::new()
+                    diagnostics: Vec::new(),
+                    text: "id = 1
+"
+                    .to_owned(),
                 },
             },
         ]
@@ -608,13 +692,19 @@ fn the_unit_declarations_of_the_selected_packs_make_the_table() {
         })
     );
     let RegistryProblem::Pack {
-        problem: PartProblem::Findings { file, diagnostics },
+        problem:
+            PartProblem::Findings {
+                file,
+                diagnostics,
+                text,
+            },
         ..
     } = findings
     else {
         panic!("{findings:?}");
     };
     assert_eq!(file, "types/meter.type.toml");
+    assert_eq!(text, METER_ZERO);
     let kinds: Vec<&str> = diagnostics.iter().map(|d| d.kind.0).collect();
     assert_eq!(kinds, ["unit-unknown"]);
     assert!(built.types().is_empty());

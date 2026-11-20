@@ -401,7 +401,7 @@ fn role_body(found: &mut Findings, table: &TreeTable, place: &str) -> RoleBody {
         let at = place_of(place, key);
         let value = &entry.value;
         match key {
-            // A type name without a major (`supply`, `demo.fan`; `supply@1` is not one).
+            // A type name without a major (`supply`, `acme.chamber`; `supply@1` is not one).
             "type" => body.type_name = read::type_name(found, value, &at),
             "needs" => body.needs = read::names(found, value, &at),
             "feeds" => body.feeds = Slot::of(read::spanned_name(found, value, &at)),

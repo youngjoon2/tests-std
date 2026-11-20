@@ -1,0 +1,119 @@
+//! `app_places` (`hbs_files.md` 30): the two `hbstudio\` folders from the known-folder call on
+//! this system, and the product pack place beside the executable. The real folders are only
+//! looked at for their form; no path of this PC is written into a value or a message here
+//! (AGENTS 4). The answer for a failed call is tested inside the crate (`src/places.rs`), where
+//! the call can be replaced.
+
+use std::path::{Component, Path, PathBuf};
+
+use hbs_files::{APP_FOLDER, AppFolders, PRODUCT_PACKS, app_places};
+
+/// The known folders of the user running the test, read once.
+fn folders() -> AppFolders {
+    match app_places(Path::new(r"C:\EXAMPLE\install\hbs.exe")).folders {
+        Ok(folders) => folders,
+        Err(error) => panic!("the known-folder call failed: {error:?}"),
+    }
+}
+
+/// Each folder is `hbstudio` in an absolute folder that is there, written without `.` or `..`,
+/// and the two are not one folder.
+#[test]
+fn the_app_folders_are_hbstudio_in_the_roaming_and_the_local_known_folder() {
+    let AppFolders { roaming, local } = folders();
+    for folder in [&roaming, &local] {
+        assert!(folder.is_absolute());
+        assert_eq!(
+            folder.file_name().and_then(|name| name.to_str()),
+            Some(APP_FOLDER)
+        );
+        assert!(
+            folder
+                .components()
+                .all(|part| !matches!(part, Component::CurDir | Component::ParentDir))
+        );
+        let Some(known) = folder.parent() else {
+            panic!("an app folder has a parent");
+        };
+        assert!(known.is_dir(), "the known folder is there");
+    }
+    assert_ne!(roaming, local);
+    assert_eq!(APP_FOLDER, "hbstudio");
+}
+
+/// The call creates nothing: whether each `hbstudio` folder is there is the same before and
+/// after it, and the same each time it is asked.
+#[test]
+fn asking_for_the_places_creates_no_folder() {
+    let first = folders();
+    let there = (first.roaming.exists(), first.local.exists());
+    let again = folders();
+    assert!(again == first, "the same folders each time");
+    assert!(
+        (again.roaming.exists(), again.local.exists()) == there,
+        "no folder was made"
+    );
+}
+
+/// The product pack place is `packs` beside the executable, formed from the path as given
+/// (a folder with Hangul and a space too), and nothing is looked at for it.
+#[test]
+fn the_product_pack_place_is_packs_beside_the_executable() {
+    for (executable, packs) in [
+        (r"C:\EXAMPLE\install\hbs.exe", r"C:\EXAMPLE\install\packs"),
+        (
+            r"C:\EXAMPLE\설치 폴더\hbstudio.exe",
+            r"C:\EXAMPLE\설치 폴더\packs",
+        ),
+    ] {
+        assert_eq!(
+            app_places(Path::new(executable)).product_packs,
+            PathBuf::from(packs)
+        );
+    }
+    assert_eq!(PRODUCT_PACKS, "packs");
+}
+
+fn value<T: Clone + std::fmt::Debug + PartialEq + Eq>() {}
+fn copied<T: Copy + std::hash::Hash>() {}
+
+/// The surface of 30: the types are plain data with public members (every member named, so a
+/// lost one does not compile), and the function and constants have their listed shape.
+#[test]
+fn the_places_have_their_listed_shape() {
+    use hbs_files::{AppFolderError, AppPlaces, KnownFolder};
+    value::<AppPlaces>();
+    value::<AppFolders>();
+    value::<AppFolderError>();
+    value::<KnownFolder>();
+    copied::<KnownFolder>();
+    let _: fn(&Path) -> AppPlaces = app_places;
+    let _: (&str, &str) = (APP_FOLDER, PRODUCT_PACKS);
+    let places = AppPlaces {
+        folders: Err(AppFolderError::Call {
+            folder: KnownFolder::RoamingAppData,
+            code: -1,
+            detail: String::new(),
+        }),
+        product_packs: PathBuf::new(),
+    };
+    let AppPlaces {
+        folders,
+        product_packs: _,
+    } = places;
+    match folders {
+        Ok(AppFolders {
+            roaming: _,
+            local: _,
+        }) => panic!("made as an error"),
+        Err(AppFolderError::Call {
+            folder,
+            code: _,
+            detail: _,
+        })
+        | Err(AppFolderError::NoCall { folder }) => {
+            assert_eq!(folder, KnownFolder::RoamingAppData);
+        }
+    }
+    assert_ne!(KnownFolder::RoamingAppData, KnownFolder::LocalAppData);
+}

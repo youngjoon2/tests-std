@@ -432,3 +432,86 @@ fn every_name_a_twin_uses_is_declared() {
         }
     }
 }
+
+/// 17.2 (contract change S2-C4): the debugger twin answers `reset(mode)`. Its entry keeps the
+/// mode in the state variable `reset_mode` (`none` at first) and does nothing else; for each
+/// word of the parameter's enumeration exactly one twin rule turns that word into the state the
+/// document names (`halt` is `halted`, `run` is `running`, both words of the level `state`) and
+/// puts `reset_mode` back to `none`, with no event. No reading reads `reset_mode`.
+#[test]
+fn the_debugger_twin_turns_each_reset_mode_into_its_state() {
+    use hbs_catalog::{TwinRule, TwinVerb};
+    use hbs_schema::Value;
+    use hbs_script::CompareOp;
+    use hbs_script::fixtures::{compare, condition, word};
+
+    let debugger = std_debugger_v1();
+    let Some(twin) = &debugger.twin else {
+        panic!("the debugger has a twin");
+    };
+    let literal = |text: &str| TwinExpr::Literal(Value::Word(name(text)));
+    assert!(
+        twin.state
+            .iter()
+            .any(|var| var.name == name("reset_mode") && var.initial == Value::Word(name("none")))
+    );
+    let entries: Vec<&TwinVerb> = twin
+        .verbs
+        .iter()
+        .filter(|entry| entry.verb == name("reset"))
+        .collect();
+    let [entry] = entries.as_slice() else {
+        panic!("one reset entry: {entries:?}");
+    };
+    assert_eq!(
+        (&entry.set, &entry.put, &entry.emit, &entry.later),
+        (
+            &vec![(name("reset_mode"), TwinExpr::Param(name("mode")))],
+            &Vec::new(),
+            &Vec::new(),
+            &Vec::new()
+        )
+    );
+    let Some(reset) = debugger.verb(&name("reset")) else {
+        panic!("no debugger.reset");
+    };
+    let [mode] = reset.params.as_slice() else {
+        panic!("reset has one parameter");
+    };
+    assert_eq!(
+        mode.value_type,
+        ValueType::Enum(vec![name("halt"), name("run")])
+    );
+    let Some(state) = debugger.reading(&name("state")) else {
+        panic!("no debugger.state");
+    };
+    let ValueType::Enum(states) = &state.fields[0].value_type else {
+        panic!("state is an enumeration");
+    };
+    for (mode, reached) in [("halt", "halted"), ("run", "running")] {
+        assert!(states.contains(&name(reached)), "{reached}");
+        let text = format!("reset_mode == {mode}");
+        let expected = TwinRule {
+            when: vec![condition(
+                &text,
+                &["reset_mode"],
+                compare(CompareOp::Eq, word(mode)),
+            )],
+            set: vec![
+                (name("state"), literal(reached)),
+                (name("reset_mode"), literal("none")),
+            ],
+            emit: Vec::new(),
+        };
+        let matching = twin.rules.iter().filter(|rule| **rule == expected).count();
+        assert_eq!(matching, 1, "{mode}");
+    }
+    assert_eq!(twin.rules.len(), 2);
+    let reads_reset_mode = |expr: &TwinExpr| *expr == TwinExpr::Var(name("reset_mode"));
+    assert!(twin.readings.iter().all(|reading| {
+        !reading
+            .values
+            .iter()
+            .any(|(_, expr)| reads_reset_mode(expr))
+    }));
+}

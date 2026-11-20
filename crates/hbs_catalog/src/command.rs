@@ -1,8 +1,9 @@
 //! The one shape of a command definition (design 5, contract 26) and the member commands a
 //! type generates.
 
-use hbs_schema::{EffectClass, Name, Nanos, Origin, TypeId, TypeName, Unit, ValueType};
+use hbs_schema::{Diagnostic, EffectClass, Name, Nanos, Origin, TypeId, TypeName, Unit, ValueType};
 use hbs_script::Node;
+use hbs_text::TextDocument;
 
 use crate::model::{DeviceType, EffectDecl, Param, Reading, ReadingClass, Timing, Verb};
 use crate::registry::Registry;
@@ -121,12 +122,23 @@ pub enum CommandLookup<'a> {
     Ambiguous(Vec<CommandId>),
 }
 
-/// Why [`group_command`] gave no definition.
+/// Why [`group_command`] gave no definition (`hbs_catalog.md` 23.6).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GroupCommandError {
-    /// The node is not a `group` line, or a `param` line of the group has a range or a
-    /// default that is no value of its type (`hbs_catalog.md` 24).
+    /// The node is not a `group` line.
     NotAGroup,
+    /// A `param` line of the group has a type word that is no type, or a range or a default
+    /// that is no value of its type (a `$dut.…` reference, a unit the registry's table does not
+    /// have, a quantity without a unit): the 1-based number of that line in the document and
+    /// the finding, whose range is the failing part in the document. The finding is boxed so
+    /// that the error stays small (a `Diagnostic` is some hundred bytes).
+    Param {
+        line: u32,
+        diagnostic: Box<Diagnostic>,
+    },
+    /// A line of the group is not a line of the document given: the node was not parsed from
+    /// it. No line number is made up.
+    NotInDocument,
 }
 
 /// The member commands of a type: one per verb, in `verbs` order, then one per reading, in
@@ -144,14 +156,17 @@ pub fn member_commands(kind: &DeviceType) -> Vec<CommandDef> {
 /// registry as its only context (`hbs_catalog.md` 23.6): the help of its `about` line, a
 /// parameter per `param` line, and the effects of its lines. A `call` takes the effects of the
 /// registry's command of that name; a group of the same file is not in the registry.
+///
+/// `document` is the document `group` was parsed from: the line numbers of `NotDerivable` and
+/// of [`GroupCommandError::Param`] are its 1-based line numbers.
 pub fn group_command(
     id: CommandId,
     group: &Node,
+    document: &TextDocument,
     origin: CommandOrigin,
     registry: &Registry,
 ) -> Result<CommandDef, GroupCommandError> {
-    crate::group::group_command(id, group, origin, registry)
-        .map_err(|_| GroupCommandError::NotAGroup)
+    crate::group::group_command(id, group, document, origin, registry)
 }
 
 fn verb_command(kind: &DeviceType, verb: &Verb) -> CommandDef {

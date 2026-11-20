@@ -1,7 +1,8 @@
 //! What the loader hands the pure builder (contract 26): per found pack the place, the
-//! manifest's declarations, the read and parsed type files with their digests and the text of
-//! its group command files. Nothing here is decoded; [`Registry::build`](crate::Registry::build)
-//! selects, merges the units and decodes.
+//! manifest's declarations, the read and parsed type files with their digests and text and the
+//! text of its group command files. Nothing here is decoded;
+//! [`Registry::build`](crate::Registry::build) selects, merges the units and decodes. A problem
+//! about a file's content carries the file's bytes (contract change S2-C4).
 //!
 //! The loader is `hbs_files::load_registry` (IO). This crate never sees a manifest type: the
 //! mapping from `hbs_bench::PackManifest` is the loader's (plan OD-48 (b)).
@@ -89,6 +90,10 @@ pub struct TypeFilePart {
     pub file: String,
     pub digest: Digest,
     pub tree: Tree,
+    /// The file's bytes as read; they parsed, so they are UTF-8. The ranges of `tree` and of
+    /// the findings of decoding it are ranges in this text, so `build` hands it on with them
+    /// (`PartProblem::Findings`) and a caller can show their excerpt (`hbs_files::excerpt`).
+    pub text: String,
 }
 
 /// One group command of a pack: its id from the manifest and the text of its command file,
@@ -103,27 +108,45 @@ pub struct GroupFilePart {
 }
 
 /// What is wrong with one pack.
+///
+/// A problem about the content of a file carries that file's bytes, so that the problem, also
+/// inside `RegistryProblem::Pack`, names its file, the place in it and the bytes the excerpt of
+/// that place is made from (`hbs_files.md` 16.1). This crate does not make the excerpt: the
+/// excerpt is `hbs_files`' type.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PartProblem {
-    /// `pack.toml` did not decode: the findings of the manifest decoder, ranges in its bytes.
-    Manifest { diagnostics: Vec<Diagnostic> },
-    /// The manifest or a type file is not TOML: the parser's range and text.
+    /// `pack.toml` did not decode: the findings of the manifest decoder, ranges in `text`,
+    /// the manifest as read.
+    Manifest {
+        diagnostics: Vec<Diagnostic>,
+        text: String,
+    },
+    /// The manifest or a type file is UTF-8 but not TOML: the parser's range in `text`, the
+    /// file as read, and the parser's text.
     NotToml {
         file: String,
         range: Option<ByteRange>,
         detail: String,
+        text: String,
     },
-    /// A command file whose bytes are not UTF-8.
-    NotText { file: String },
+    /// The manifest, a type file or a command file whose bytes are not UTF-8: the length of
+    /// the longest UTF-8 prefix of `bytes`, the file as read.
+    NotText {
+        file: String,
+        valid_up_to: usize,
+        bytes: Vec<u8>,
+    },
     /// A listed file is not there. Every file a `[[type]]` or `[[command]]` of a decoded
     /// manifest names is listed: the manifest decoder refuses another (`file-not-listed`).
     Missing { file: String },
     /// A file is there but could not be read, or is larger than the loader's bound.
     Unreadable { file: String, detail: String },
-    /// Findings of decoding a type file or of parsing a command file. Made by `build`.
+    /// Findings of decoding a type file or of parsing a command file, ranges in `text`, the
+    /// file as read. Made by `build`.
     Findings {
         file: String,
         diagnostics: Vec<Diagnostic>,
+        text: String,
     },
 }
 

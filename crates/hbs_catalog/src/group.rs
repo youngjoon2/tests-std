@@ -8,11 +8,16 @@
 //! The groups of one registry are derived once each, without recursion on the call stack, so
 //! a chain of calls of any length takes a bounded stack.
 
-use hbs_schema::{Decimal, EffectClass, Name, Quantity, TypeName, UnitTable, Value, ValueType};
+use hbs_schema::{
+    Decimal, Diagnostic, DiagnosticData, DiagnosticKind, EffectClass, Name, Quantity, Severity,
+    TypeName, UnitTable, Value, ValueType,
+};
 use hbs_script::{Node, NodeKind, ParamType, ValueExpr};
-use hbs_text::{ByteRange, LineId};
+use hbs_text::{ByteRange, TextDocument};
 
-use crate::command::{CommandDef, CommandId, CommandKind, CommandOrigin, Effects, MAX_CALL_DEPTH};
+use crate::command::{
+    CommandDef, CommandId, CommandKind, CommandOrigin, Effects, GroupCommandError, MAX_CALL_DEPTH,
+};
 use crate::findings::Fail;
 use crate::kind::CatalogKind;
 use crate::model::{EffectDecl, Param};
@@ -47,11 +52,30 @@ pub(crate) enum Callee {
     Unresolved,
 }
 
-/// Why a line is no definition: it is not a `group` line, or a parameter's range or default
-/// has no value of its type (its range in the file and the finding).
+/// Why a line is no definition: it is not a `group` line, or a `param` line's type word is no
+/// type or its range or default has no value of its type (the number of that line, the range
+/// in the file and the finding).
 pub(crate) enum DefineError {
     NotAGroup,
-    Value { range: ByteRange, fail: Fail },
+    Value {
+        line: u32,
+        range: ByteRange,
+        fail: Fail,
+    },
+}
+
+impl DefineError {
+    /// The finding of a `Value` as a diagnostic of this crate's kind and layer, at its range.
+    pub(crate) fn diagnostic(range: ByteRange, fail: Fail) -> Diagnostic {
+        Diagnostic {
+            severity: Severity::Error,
+            layer: fail.kind.layer(),
+            kind: DiagnosticKind(fail.kind.as_str()),
+            range,
+            message: fail.message,
+            data: DiagnosticData::None,
+        }
+    }
 }
 
 /// Makes the definition of a `group` line: its parameters, its help, and the resolvable
@@ -74,7 +98,12 @@ pub(crate) fn define(
         match &child.kind {
             NodeKind::About(text) if help.is_none() => help = Some(text.value.clone()),
             NodeKind::Param(line) => {
-                let param = group_param(line, units)?;
+                let param =
+                    group_param(line, units).map_err(|(range, fail)| DefineError::Value {
+                        line: number(child),
+                        range,
+                        fail,
+                    })?;
                 if let ValueType::Role(type_name) = &param.value_type {
                     roles.push((param.name.clone(), type_name.clone()));
                 }
@@ -169,38 +198,36 @@ fn item(
 }
 
 /// One `param` line: its name, the value type of its type word, its range and its default.
-/// A role parameter has the type `Role` of its type name.
-fn group_param(line: &hbs_script::Param, units: &UnitTable) -> Result<Param, DefineError> {
+/// A role parameter has the type `Role` of its type name. A failure is the range of the part
+/// that failed and the finding.
+fn group_param(line: &hbs_script::Param, units: &UnitTable) -> Result<Param, (ByteRange, Fail)> {
     let value_type = match &line.type_word.value {
-        ParamType::Word(word) => {
-            word_type(word.as_str(), units).ok_or_else(|| DefineError::Value {
-                range: line.type_word.range,
-                fail: Fail::new(
+        ParamType::Word(word) => word_type(word.as_str(), units).ok_or_else(|| {
+            (
+                line.type_word.range,
+                Fail::new(
                     CatalogKind::ValueType,
                     format!("타입 낱말이 아니다: `{}`", word.as_str()),
                 ),
-            })?
-        }
+            )
+        })?,
         ParamType::TypeName(type_name) => match units.dimension_named(type_name.as_str()) {
             Some(dimension) => ValueType::Quantity(dimension),
             None => ValueType::Role(type_name.clone()),
         },
         ParamType::Enumeration(words) => ValueType::Enum(words.clone()),
         _ => {
-            return Err(DefineError::Value {
-                range: line.type_word.range,
-                fail: Fail::new(
+            return Err((
+                line.type_word.range,
+                Fail::new(
                     CatalogKind::ValueType,
                     "이 판이 모르는 인자 타입의 꼴이다".to_owned(),
                 ),
-            });
+            ));
         }
     };
     let value = |spanned: &hbs_schema::Spanned<ValueExpr>| {
-        value_of(&spanned.value, &value_type, units).map_err(|fail| DefineError::Value {
-            range: spanned.range,
-            fail,
-        })
+        value_of(&spanned.value, &value_type, units).map_err(|fail| (spanned.range, fail))
     };
     let range = match &line.range {
         None => None,
@@ -447,31 +474,47 @@ pub(crate) fn derive(groups: &mut [Defined], resolve: &dyn Fn(&TypeName) -> Call
     found
 }
 
+/// The 1-based number of a node's line in `document`, `None` when the line is not one of the
+/// document's.
+pub(crate) fn line_number(document: &TextDocument, node: &Node) -> Option<u32> {
+    document
+        .line(node.line)
+        .map(|line| u32::try_from(line.number).unwrap_or(u32::MAX))
+}
+
 /// The definition of a group of a project command file or of a DUT procedure file, with the
 /// registry as its only context (`hbs_catalog.md` 23.6). A `call` follows a command of the
-/// registry; a group of the same file is not one, so a call of it is not resolved.
-///
-/// The node carries no document, so the line numbers of `NotDerivable` count the lines of the
-/// group's own nodes: the `group` line is 1, and each node line below it in line order the
-/// next number (`hbs_catalog.md` 24).
+/// registry; a group of the same file is not one, so a call of it is not resolved. The line
+/// numbers are those of `document`, the document the node was parsed from.
 pub(crate) fn group_command(
     id: CommandId,
     group: &Node,
+    document: &TextDocument,
     origin: CommandOrigin,
     registry: &Registry,
-) -> Result<CommandDef, DefineError> {
-    let mut lines: Vec<(LineId, u32)> = Vec::new();
+) -> Result<CommandDef, GroupCommandError> {
+    if !matches!(group.kind, NodeKind::Group(_)) {
+        return Err(GroupCommandError::NotAGroup);
+    }
+    let mut foreign = false;
     walk(group, &mut |node| {
-        let next = u32::try_from(lines.len() + 1).unwrap_or(u32::MAX);
-        lines.push((node.line, next));
+        foreign |= line_number(document, node).is_none();
     });
-    let number = |node: &Node| {
-        lines
-            .iter()
-            .find(|(line, _)| *line == node.line)
-            .map_or(0, |(_, number)| *number)
+    if foreign {
+        return Err(GroupCommandError::NotInDocument);
+    }
+    // Every line of the group is one of the document's (seen above): no number is made up.
+    let number = |node: &Node| line_number(document, node).unwrap_or(0);
+    let defined = match define(id, group, origin, registry, &number) {
+        Ok(defined) => defined,
+        Err(DefineError::NotAGroup) => return Err(GroupCommandError::NotAGroup),
+        Err(DefineError::Value { line, range, fail }) => {
+            return Err(GroupCommandError::Param {
+                line,
+                diagnostic: Box::new(DefineError::diagnostic(range, fail)),
+            });
+        }
     };
-    let defined = define(id, group, origin, registry, &number)?;
     let mut groups = [defined];
     derive(&mut groups, &|name| match registry.command(name) {
         crate::command::CommandLookup::Found(command) => Callee::Known(match &command.effects {

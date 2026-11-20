@@ -661,7 +661,7 @@ S1-10이 시험으로 옮기는 기대값이다. 이 문서의 3~7절과 아래 
 13.7~13.14절은 S2-N10이 시험으로 옮기는 기대값이다(계획 4절 계약 24, 부록 B D-3.8). 3.1~7.3절의 뜻과 아래 fixture의 사실에서 손으로 셌다. 그 사실(예제 프로필의 역할, std 타입 다섯의 쌍둥이와 멤버, 예제 모델의 규칙)은 `crates/hbs_sim/tests/premises_s2/`가 확인한다. fixture가 그 사실 하나를 바꾸면 거기서 실패하고, 이 표는 같은 계약 변경에서 다시 쓴다. 이 단계에는 이 세계들이 지어지지 않는다(4.6절의 `NotInThisStage`).
 
 - `Sp`, `Re`, `De`, `Co`, `Ca`는 `hbs_catalog::fixtures`의 `std_supply_v1()`, `std_relay_v1()`, `std_debugger_v1()`, `std_console_v1()`, `std_can_v1()`이고, `M`은 `hbs_bench::fixtures::sim_ecu_a()`다. 단위 표는 `UnitTable::product()`다.
-- 세계 `E`는 `World::new(&[main: Sp, ign: Re, probe: De, uart: Co, bus: Ca], Some(&M), &units)`다. 역할은 `dut_ecu_a()`의 역할 순서다. `M`의 규칙은 파일 순서로 `M1`~`M8`이고(`hbs_bench.md` 5.3절), `Sp`의 쌍둥이 규칙은 `T`(트립)다.
+- 세계 `E`는 `World::new(&[main: Sp, ign: Re, probe: De, uart: Co, bus: Ca], Some(&M), &units)`다. 역할은 `dut_ecu_a()`의 역할 순서다. `M`의 규칙은 파일 순서로 `M1`~`M8`이고(`hbs_bench.md` 5.3절), `Sp`의 쌍둥이 규칙은 `T`(트립)다. `De`의 쌍둥이 규칙은 파일 순서로 `Dh`(`reset_mode == halt`면 `state = halted`, `reset_mode = none`)와 `Dr`(`reset_mode == run`이면 `state = running`, `reset_mode = none`)이다(계약 변경 S2-C4, `hbs_catalog.md` 17.2절). 둘은 `reset` 뒤의 고르기 말고는 언제나 쉼이다: 13.7~13.14절의 다른 행에서 바뀌는 것이 없다.
 - 13.12~13.14절의 첫 표는 역할 하나에 모델이 없는 세계다: `[ign: Re]`, `[main: Sp]`, `[probe: De]`.
 - 13절의 적는 법(양의 철자, 시각은 ns, `p` = 100 000 000)이 그대로다. `ms`와 `s`로 적은 시각은 ns로 옮긴 값이다(`300 ms` = 300 000 000).
 - 인자의 값: 주소는 `Value::Address`, 정수는 `Value::Int`, 글은 `Value::Text`, 경로는 `Value::Path`, 참거짓은 `Value::Bool`, 바이트는 `Value::Bytes`다. 정수와 주소는 16진으로 적기도 한다(`0x1FFF0000`).
@@ -728,11 +728,11 @@ S1-10이 시험으로 옮기는 기대값이다. 이 문서의 3~7절과 아래 
 | 10 | | `advance(500 ms)`, 그다음 `probe.var(name = "boot_state")` | `Ok`; `var = 3` | |
 | 11 | 500 ms | `probe.halt`(teardown), 그다음 `probe.state` | `Done`; `halted`. `M5`, `M6`이 쉰다 | `probe.halted{reason = request} @500 ms` |
 | 12 | 500 ms | `main.off`, 그다음 `probe.var(name = "boot_state")`, `probe.read32(addr = 0x20000000, mask = 0xFFFFFFFF)` | `Done`; `var = 3`; `read32 = 0xCAFE0001`. 쓴 값은 남는다 | |
-| 13 | 0 | (5 대신) `probe.reset(mode = halt)` | `Ok(Unsupported)`: 쌍둥이 항목이 없다(`hbs_catalog.md` 17.2절) | |
+| 13 | 0 | (4 뒤, 5 앞에) `probe.reset(mode = halt)`, 그다음 `probe.state` | `Done`; `halted`. 고르기의 첫 차례에 `Dh`가 살아 있음이 되어 `state = halted`, `reset_mode = none`을 넣고 다음 차례에 쉰다. 그 뒤는 5행부터 같다 | |
 
 - `wait until probe.var name="boot_state" == 3`의 표본은 0, 100 ms, ..., 400 ms에서 `0`이고 500 ms에서 `3`이다.
 - 4의 `verify`는 기본값이 있어 필수가 아니고 쌍둥이 항목이 쓰지 않는다. 그래서 빠져도 받는다.
-- 13: 설계 14장의 `boot.hbt`는 `probe.reset mode=halt`를 부르므로 시뮬레이션할 수 없다(사전 점검의 "시뮬레이션할 수 없음", 계약 25).
+- 13: 설계 14장의 `boot.hbt`가 `probe.go` 앞에 부르는 `probe.reset mode=halt`다. 쌍둥이 항목이 있으므로(계약 변경 S2-C4) 그 테스트는 시뮬레이션된다. `reset`은 사건을 내지 않는다.
 
 ### 13.10 S3의 호출 (`E`)
 
@@ -821,7 +821,11 @@ S1-10이 시험으로 옮기는 기대값이다. 이 문서의 3~7절과 아래 
 | 6 | `state` | `disconnected` | |
 | 7 | 시각 0에 `halt`, 그다음 `state` | `Done`; `halted` | `probe.halted{reason = request} @0`. `pc`는 싣지 않는다 |
 | 8 | 7 뒤에 `go`, `halt` | `Done`, `Done` | `probe.halted{reason = request} @0`(둘째) |
-| 9 | `reset(mode = halt)`, `wait_halt(timeout = 1 s)`, `write32(addr = 0x20000000, value = 1)`, `step` | 모두 `Ok(Unsupported)`. 쌍둥이 항목이 없다 | |
+| 9 | `wait_halt(timeout = 1 s)`, `write32(addr = 0x20000000, value = 1)`, `step` | 모두 `Ok(Unsupported)`. 쌍둥이 항목이 없다 | |
+| 9a | 새 세계. 시각 0에 `reset(mode = halt)`, 그다음 `state` | `Done`; `halted`. `Dh`가 그 순간에 옮기고 쉰다 | 없다 |
+| 9b | 새 세계. 시각 0에 `reset(mode = run)`, 그다음 `state` | `Done`; `running`. `Dr`가 옮긴다 | 없다 |
+| 9c | 새 세계. `reset(mode = halt)`, `go`, `reset(mode = halt)`, 그다음 `state` | `Done` 셋; `halted`. `Dh`는 쉼으로 돌아갔으므로 같은 모드의 둘째 `reset`에 다시 살아 있음이 된다 | 없다 |
+| 9d | 새 세계. `reset(mode = stop)`(`Value::Word(stop)`), `invoke(probe, reset, [])` | 둘 다 `Rejected`(5.2절: 목록 밖 낱말, 필수 인자가 없다). 세계는 그대로다(`state`는 `disconnected`) | |
 | 10 | `load(image = Path("app.elf"), verify = true)`, `image` | `Done`; `loaded` | |
 
 세계 `E`의 시작(13.7절)에서, 모델이 쓴 `memory[0x1FFF0000] = 0xEC0A0001` 위:

@@ -9,9 +9,11 @@ use hbs_bench::fixtures::{dut_ecu_a, sim_ecu_a};
 use hbs_catalog::fixtures::{
     std_can_v1, std_console_v1, std_debugger_v1, std_relay_v1, std_supply_v1,
 };
-use hbs_catalog::{DeviceType, ReadingClass, TwinExpr};
+use hbs_catalog::{DeviceType, ReadingClass, TwinExpr, TwinRule};
 use hbs_schema::fixtures::{amps, name, volts};
 use hbs_schema::{Dimension, Name, Nanos, Origin, Value, ValueType};
+use hbs_script::CompareOp;
+use hbs_script::fixtures::{compare, condition, word as written_word};
 
 use crate::support::{quantity, twin_of, word};
 
@@ -308,14 +310,19 @@ fn the_relay_twin_closes_and_opens_again_after_the_pulse_width() {
 }
 
 /// Tables 13.9 and 13.14: the debugger twin's state machine, its two tables, the event of
-/// `halt`, the expressions of the memory and symbol readings, and their parameters.
+/// `halt`, the `reset` entry with the rules `Dh` and `Dr` (13.6), the expressions of the
+/// memory and symbol readings, and their parameters.
 #[test]
 fn the_debugger_twin_has_the_state_machine_tables_and_halted_event() {
     let debugger = std_debugger_v1();
     assert!(!debugger.per_channel);
     assert_eq!(
         state_of(&debugger),
-        [("state", word("disconnected")), ("image", word("none"))]
+        [
+            ("state", word("disconnected")),
+            ("image", word("none")),
+            ("reset_mode", word("none"))
+        ]
     );
     let twin = twin_of(&debugger);
     let tables: Vec<(&str, ValueType, ValueType)> = twin
@@ -333,11 +340,49 @@ fn the_debugger_twin_has_the_state_machine_tables_and_halted_event() {
     assert_eq!(texts(&twin.groups), ["flash", "symbols"]);
     assert_eq!(
         verb_entries(&debugger),
-        ["connect", "disconnect", "halt", "go", "load"]
+        ["connect", "disconnect", "reset", "halt", "go", "load"]
     );
     assert_eq!(
         sets(&debugger, "connect"),
         [assignment("state", literal("halted"))]
+    );
+    assert_eq!(
+        sets(&debugger, "reset"),
+        [assignment("reset_mode", param("mode"))]
+    );
+    let Some(reset) = twin
+        .verbs
+        .iter()
+        .find(|entry| entry.verb.as_str() == "reset")
+    else {
+        panic!("no reset entry");
+    };
+    assert!(reset.emit.is_empty() && reset.put.is_empty() && reset.later.is_empty());
+    assert_eq!(
+        verb_params(&debugger, "reset"),
+        [(
+            "mode",
+            ValueType::Enum(vec![name("halt"), name("run")]),
+            None,
+            None
+        )]
+    );
+    let reset_rule = |mode: &str, reached: &str| TwinRule {
+        when: vec![condition(
+            &format!("reset_mode == {mode}"),
+            &["reset_mode"],
+            compare(CompareOp::Eq, written_word(mode)),
+        )],
+        set: vec![
+            assignment("state", literal(reached)),
+            assignment("reset_mode", literal("none")),
+        ],
+        emit: Vec::new(),
+    };
+    assert_eq!(
+        twin.rules,
+        [reset_rule("halt", "halted"), reset_rule("run", "running")],
+        "Dh and Dr in file order"
     );
     assert_eq!(
         sets(&debugger, "halt"),
@@ -416,7 +461,7 @@ fn the_debugger_twin_has_the_state_machine_tables_and_halted_event() {
             ("verify", ValueType::Bool, None, Some(Value::Bool(true)))
         ]
     );
-    for member in ["reset", "wait_halt", "write32", "step"] {
+    for member in ["wait_halt", "write32", "step"] {
         assert!(
             debugger.verb(&name(member)).is_some(),
             "{member} is a member"

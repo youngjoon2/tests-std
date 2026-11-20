@@ -474,14 +474,31 @@ fn group_command_of_a_line_that_is_no_group_is_not_a_group() {
         major: None,
     };
     assert_eq!(
-        group_command(id, node, CommandOrigin::ProjectFile, &registry_std()),
+        group_command(
+            id,
+            node,
+            &document,
+            CommandOrigin::ProjectFile,
+            &registry_std()
+        ),
         Err(GroupCommandError::NotAGroup)
     );
 }
 
-/// The group of `text` whose name is `group`, with the registry as its context.
+/// The group of `text` whose name is `group`, with the registry as its context and the
+/// document of `text`.
 fn defined(
     text: &str,
+    group: &str,
+    registry: &hbs_catalog::Registry,
+) -> Result<CommandDef, GroupCommandError> {
+    defined_in(text, text, group, registry)
+}
+
+/// The group of `text` whose name is `group`, given with the document of `given`.
+fn defined_in(
+    text: &str,
+    given: &str,
     group: &str,
     registry: &hbs_catalog::Registry,
 ) -> Result<CommandDef, GroupCommandError> {
@@ -493,12 +510,15 @@ fn defined(
         .iter()
         .find(|node| matches!(&node.kind, hbs_script::NodeKind::Group(name) if name.value.as_str() == group))
         .unwrap_or_else(|| panic!("no group {group}"));
+    let given = TextDocument::parse(given.as_bytes())
+        .unwrap_or_else(|error| panic!("not a document: {error:?}"));
     group_command(
         CommandId {
             name: type_name(group),
             major: None,
         },
         node,
+        &given,
         CommandOrigin::ProjectFile,
         registry,
     )
@@ -583,7 +603,8 @@ fn group_command_follows_a_call_into_a_group_of_the_registry() {
 /// A line that does not resolve is not guessed and not dropped: a role that is no role
 /// parameter, a verb the type does not have, a vendor action, a call of a group that is not in
 /// the registry (another group of the same file is not), a line that did not read. The lines
-/// count from the `group` line as 1 (the node has no document, `hbs_catalog.md` 24).
+/// are the 1-based lines of the document (23.6): the comment and the blank line before the
+/// group count, so the group line is 3 and its lines 5 to 8 do not resolve.
 #[test]
 fn group_command_names_every_line_it_cannot_resolve() {
     use hbs_catalog::fixtures::std_registry;
@@ -592,27 +613,67 @@ fn group_command_names_every_line_it_cannot_resolve() {
     assert_eq!(
         def.effects,
         Effects::NotDerivable {
-            lines: vec![3, 4, 5, 6]
+            lines: vec![5, 6, 7, 8]
         }
     );
     let broken = "group odd\n  ???\n";
     let def = defined(broken, "odd", &std_registry()).unwrap_or_else(|error| panic!("{error:?}"));
     assert_eq!(def.effects, Effects::NotDerivable { lines: vec![2] });
+    // A blank line and a comment inside the group count as lines of the file too.
+    let spaced = "group odd\n\n  # here\n  ???\n";
+    let def = defined(spaced, "odd", &std_registry()).unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(def.effects, Effects::NotDerivable { lines: vec![4] });
 }
 
 /// A `param` line whose range or default has no value (a value of the DUT profile, a unit the
-/// registry's table does not have) makes no definition (`hbs_catalog.md` 24).
+/// registry's table does not have, a quantity without a unit) is `Param` with the line's number
+/// in the document and the finding at the failing value (23.6); not `NotAGroup`.
 #[test]
-fn group_command_of_a_group_whose_default_has_no_value_is_not_a_group() {
+fn group_command_of_a_param_line_without_a_value_names_the_line_and_the_finding() {
     use hbs_catalog::fixtures::std_registry;
-    for text in [
-        "group g\n  param level voltage = $dut.max\n",
-        "group g\n  param level voltage = 12 Vx\n",
+    for (text, kind, value) in [
+        (
+            "# lead\ngroup g\n  about A group.\n  param level voltage = $dut.max\n",
+            "value-type",
+            "$dut.max",
+        ),
+        (
+            "# lead\ngroup g\n  about A group.\n  param level voltage = 12 Vx\n",
+            "unit-unknown",
+            "12 Vx",
+        ),
+        (
+            "# lead\ngroup g\n  about A group.\n  param level voltage in 0 .. 5 V\n",
+            "value-type",
+            "0",
+        ),
     ] {
+        let Err(GroupCommandError::Param { line, diagnostic }) =
+            defined(text, "g", &std_registry())
+        else {
+            panic!("not a param error: {text}");
+        };
+        assert_eq!(line, 4, "{text}");
+        assert_eq!(diagnostic.kind.0, kind, "{text}");
+        assert_eq!(diagnostic.severity, hbs_schema::Severity::Error, "{text}");
         assert_eq!(
-            defined(text, "g", &std_registry()),
-            Err(GroupCommandError::NotAGroup),
+            &text[diagnostic.range.start..diagnostic.range.end],
+            value,
             "{text}"
         );
+        assert!(!diagnostic.message.is_empty(), "{text}");
     }
+}
+
+/// A group given with a document it was not parsed from, whose lines that document lacks, is
+/// `NotInDocument`: no line number is made up.
+#[test]
+fn group_command_of_a_node_not_from_the_document_is_not_in_the_document() {
+    use hbs_catalog::fixtures::std_registry;
+    let text = "# lead\n\ngroup g\n  param psu supply\n  psu.on\n";
+    assert_eq!(
+        defined_in(text, "group g\n", "g", &std_registry()),
+        Err(GroupCommandError::NotInDocument)
+    );
+    assert!(defined_in(text, text, "g", &std_registry()).is_ok());
 }

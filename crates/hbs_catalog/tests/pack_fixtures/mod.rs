@@ -24,6 +24,7 @@ use hbs_schema::{
     Dimension, Layer, Severity, Tree, TreeKind, TypeId, TypeName, Unit, UnitProblem, UnitTable,
 };
 use hbs_script::Node;
+use hbs_text::TextDocument;
 
 fn value<T: Clone + Debug + PartialEq + Eq>() {}
 fn copied<T: Copy + Ord + Hash>() {}
@@ -112,8 +113,13 @@ fn the_functions_of_contract_26_have_their_listed_signatures() {
     let _: for<'r> fn(&'r Registry, &Dimension) -> Vec<&'r hbs_schema::Unit> = Registry::units_of;
     let _: for<'r> fn(&'r Registry, &str, usize) -> Vec<Hit<'r>> = Registry::search;
     let _: fn(&DeviceType) -> Vec<CommandDef> = member_commands;
-    let _: fn(CommandId, &Node, CommandOrigin, &Registry) -> Result<CommandDef, GroupCommandError> =
-        group_command;
+    let _: fn(
+        CommandId,
+        &Node,
+        &TextDocument,
+        CommandOrigin,
+        &Registry,
+    ) -> Result<CommandDef, GroupCommandError> = group_command;
     let _: fn(&CommandId) -> String = CommandId::as_text;
 }
 
@@ -329,13 +335,19 @@ fn the_unit_conflict_refuses_the_symbol_for_both_packs() {
         let RegistryProblem::Pack {
             place: PackPlace::Project,
             folder: found,
-            problem: PartProblem::Findings { file, diagnostics },
+            problem:
+                PartProblem::Findings {
+                    file,
+                    diagnostics,
+                    text: carried,
+                },
         } = problem
         else {
             panic!("not a finding of a project pack: {problem:?}");
         };
         assert_eq!(found, folder);
         assert_eq!(file, "types/main.type.toml");
+        assert_eq!(carried, text);
         assert_eq!(diagnostics.len(), 1);
         let finding = &diagnostics[0];
         assert_eq!(finding.kind.0, "unit-unknown");

@@ -550,16 +550,18 @@ impl Decoder<'_, '_> {
             None => Some(Vec::new()),
             Some(entry) => self.when(&entry.value),
         };
-        let value = value.map(|entry| {
+        let value = value.map(|written| {
             let kept_here = kept.is_some_and(|kept| kept.key == "value");
             if kept_here && matches!(shape, Shape::Fields(_)) {
                 self.findings.report(
                     CatalogKind::TwinNameUnknown,
-                    entry.key_range,
+                    written.key_range,
                     "필드가 여럿인 읽기에는 `value`를 쓸 수 없다. `fields`로 쓴다".to_owned(),
                 );
             }
-            self.field_expression(&entry.value, Params::Of(&params), &entry.key, &entry.key)
+            // The field of a single-valued reading has the reading's name (section 3), so a
+            // word of its enumeration is that word (section 16.6, "열거 필드의 낱말").
+            self.field_expression(&written.value, Params::Of(&params), &entry.key, &entry.key)
         });
         let fields =
             fields.map(|fields| self.twin_fields(&fields.value, &entry.key, shape, &params));

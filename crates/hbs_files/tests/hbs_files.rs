@@ -6,7 +6,8 @@
 //! simulation model. Contract 26: the registry content digest, the stage-2 lines of the run
 //! input digest, the blocks of `fixtures/s2/digests/registry.txt`, and the loader's stub.
 //! Contract 30: the files of the demo project, their digests, its pack and registry digests,
-//! and its project root; and the digests of the scenario texts of contract 29.
+//! and its project root; and the digests of the scenario texts of contract 29. Contract change
+//! S2-C4: the places of the app, and the excerpts of the load problems from their own bytes.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -24,6 +25,7 @@ mod input_files;
 mod model_file;
 mod pack_digests;
 mod path_rules;
+mod places;
 #[cfg(feature = "fixtures")]
 mod product_place;
 #[cfg(feature = "fixtures")]

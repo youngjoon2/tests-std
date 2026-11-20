@@ -121,10 +121,10 @@ LF, BOM 없음, ASCII, 끝 줄바꿈 하나. 첫 줄 `hbs-digests 1`. 그다음 
 |---|---|---|
 | 2절의 표의 차례로 파일 여덟 | 그 파일의 바이트 | 2절의 표 |
 | `pack demo 0.1.0` | 나열된 파일 셋의 `file <경로> <다이제스트>` 줄, 정렬(`hbs_files.md` 20절) | `bb9672f60ff1c97c36b7ae7bb7d6835a048615d862b34261346b5448fa97d024` |
-| `registry demo` | `pack demo 0.1.0 <위의 값>`, `pack std 0.2.0 <std 팩의 값>`, `pin demo.fan 1`, 정렬(`hbs_files.md` 29.2절) | `9a02470552add0c348cccb95414720a352337b9ffa19d93b7e5c2a87d25e7e05` |
+| `registry demo` | `pack demo 0.1.0 <위의 값>`, `pack std 0.2.0 <std 팩의 값>`, `pin demo.fan 1`, 정렬(`hbs_files.md` 29.2절) | `c934b114643ddaabfb62f63289f8c19602cb9e19dd784dd002b9c1b5c8ada52a` |
 
 - `registry demo`는 데모 프로젝트에서 `load_registry`와 `Registry::build`가 낼 레지스트리(제품 자리의 std 팩과 프로젝트 자리의 `demo`, 둘 다 고름)의 내용 다이제스트다. 실행 입력 다이제스트의 `registry` 줄이 된다.
-- std 팩의 값은 `registry.txt`의 `pack std 0.2.0` 블록의 값이다(지금 `ea365120c656856725df311142fe88e140181551079584df8320e89812ead294`). std 팩의 파일이 바뀌면 이 블록의 둘째 줄과 값이 함께 바뀐다(꾸러미 S2-C2 수정 회차에서 std 타입 파일 셋이 바뀌어 다시 냈다).
+- std 팩의 값은 `registry.txt`의 `pack std 0.2.0` 블록의 값이다(지금 `cda20240ff301cd798ec25d42fc816d967193d7d4dcec3fed88bd955aacad17f`). std 팩의 파일이 바뀌면 이 블록의 둘째 줄과 값이 함께 바뀐다(꾸러미 S2-C2 수정 회차에서 std 타입 파일 셋이 바뀌어 다시 냈고, 계약 변경 S2-C4에서 `debugger.type.toml`의 `reset` 항목으로 다시 냈다).
 - 만든 방법: 해시한 글을 `printf`로 임시 파일에 써서 Git Bash의 `sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 계산했고 같았다.
 
 ## 5. 증명 규칙
@@ -138,6 +138,7 @@ LF, BOM 없음, ASCII, 끝 줄바꿈 하나. 첫 줄 `hbs-digests 1`. 그다음 
   ```
 
   결과는 `crates/hbs_schema/src/unit.rs`의 두 자리뿐이다: 30줄의 문서 주석(``A dimension a pack declares, by its qualified name (`demo.speed`)``)과 414줄부터의 `#[cfg(test)]` 모듈(시험이라 허용된다). 문서 주석은 이 팩의 차원(`demo.rotation`)이 아닌 예를 들지만 팩 id `demo`를 적는다. `hbs_schema`는 이 행의 범위 밖이라 고치지 않았다(꾸러미 S2-C2 보고의 요청). 행 f가 `crates/hbs_catalog/src/command.rs`의 문서 주석에 예로 쓴 `demo.spin_up`은 이 행이 `acme.adc_read`(설계 6.4절의 예)로 바꿨다.
+- 계약 변경 S2-C4의 커밋에서 같은 검색의 결과: `hbs_catalog`(`src`), `hbs_files`(`src`), `hbs_bench`(`src`)와 `fixtures/s2/packs/std/`에는 없다. `hbs_catalog.md` 16.4절의 예는 `acme.speed`로 바꿨다(꾸러미 S2-C 결정 23절의 18). 꾸러미 S2-N7이 쓴 `hbs_bench`의 주석 둘도 이 꾸러미가 바꿨다(결정 30절): `crates/hbs_bench/src/dut_file.rs`의 `demo.fan`은 `acme.chamber`(`hbs_schema.md` 5절의 `TypeName`의 예)로, `crates/hbs_bench/src/project.rs`의 `demo`는 `supply`(예제 프로젝트 `hbstudio.toml`의 `[type]` 키)로. 남은 하나인 `crates/hbs_schema/src/unit.rs` 31줄의 문서 주석(`demo.speed`)은 S2-C3의 행 h1이 main에서 `acme.speed`로 고쳤다(같은 결정). `hbs_run_store/src/units.rs`의 자리는 `#[cfg(test)]` 모듈 안이라 허용된다.
 - 기계적인 검사(gate의 검색)는 계획의 후속 L-7이다.
 
 ## 6. 단계마다 더하는 것

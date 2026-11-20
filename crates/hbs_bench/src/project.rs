@@ -149,7 +149,7 @@ pub struct TypePin {
 }
 
 /// Decodes the tree of `hbstudio.toml`: `schema`, the pack pins of `[pack]` and the type pins
-/// of `[type]`, each in key order. A key is a type name form (`demo`, `"acme.relay8"`).
+/// of `[type]`, each in key order. A key is a type name form (`supply`, `"acme.relay8"`).
 ///
 /// The value is `None` when any diagnostic is an error. Nothing here says that a pinned pack
 /// or type is installed.
