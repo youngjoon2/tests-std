@@ -13,3 +13,4 @@ crate hbs_sim
 crate hbs_simhost
 crate hbs_engine
 crate hbs_cli
+path crates/hbs_schema/src/fixtures/mod.rs
