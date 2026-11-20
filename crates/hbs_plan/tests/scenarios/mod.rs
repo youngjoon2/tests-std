@@ -282,3 +282,27 @@ fn steps_number_the_lines_of_the_snapshot_and_sources_keep_its_line_ids() {
         .collect();
     assert_eq!(warnings, fixture);
 }
+
+#[test]
+fn limit_static_with_a_profile_that_allows_20v_is_runnable() {
+    // Decision 9, 52 (a): the engine package builds the runnable plan of `limit_runtime` with
+    // a hand-made profile whose limits allow the call. The plan holds the value as written
+    // and no limit of the profile.
+    let mut wide = dut_board_a();
+    wide.rails[0].max = volts(24, 0);
+    let document = document_limit_static();
+    let file = digest_limit_static();
+    let plan = build(&PlanInput {
+        document: &document,
+        script: &parse(&document),
+        file: &file,
+        registry: &registry_std(),
+        dut: &wide,
+    });
+    assert!(plan.diagnostics().is_empty());
+    // The same roles and nodes as with `board_a`, where the same `set` is refused.
+    let refused = plan_limit_static();
+    assert_eq!(plan.tests(), refused.tests());
+    assert_eq!(plan.roles(), refused.roles());
+    assert!(plan.into_runnable().is_ok());
+}
