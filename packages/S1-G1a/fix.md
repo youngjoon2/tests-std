@@ -11,6 +11,9 @@ F1 [차단] `crates/hbs_ui/tests/surface/editor.rs`, 시험 `a_new_editor_is_idl
 F2 [차단] `crates/hbs_ui/src/fixtures/cases.rs`, 사례 `"paste: LF in the clipboard into a CRLF row"`. 어긴 것: 붙여넣기 뒤의 캐럿은 넣은 글의 끝이다(다른 붙여넣기 사례와 같다).
    실패 방식: `"ab\r\n"`의 1에 `"x\r\ny\r\nz"`(7바이트)를 넣으면 넣은 글의 끝은 8인데, 사례는 끝의 선택과 요청의 선택을 `c(9)`로 적었다. 기대: 둘 다 `c(8)`.
 
+F3 [경미] `crates/hbs_ui/NOTICE.md`. 어긴 것: LC-3(gpui 예제와 소스에서 온 파일마다 출처 줄). `NOTICE.md`는 이 꾸러미의 범위라서 S1-G1b(병합됨, main `324c765`)가 쓴 파일의 줄이 빠져 있다.
+   실패 방식: main을 이 가지에 들이면 `src/picker.rs`, `src/table.rs`, `src/tree.rs`, `src/modal.rs`(더한 upstream), `src/tabs.rs`(더한 upstream), `examples/gallery/{picker,table,tree,modal,tabs}.rs`의 출처 줄이 없다. 넣을 줄은 `D:\hbstudio-wt\coord\packages\S1-G1beport.md`의 "리드에게 요청" 1의 표다. 기대: 그 줄들이 `NOTICE.md`에 있다. 이 결함을 고치려면 먼저 main(`324c765`)을 이 가지에 병합한다(git merge. 충돌이 나면 멈추고 보고한다).
+
 ## 그 밖
 
 - 보고서의 "계약과 다른 점" 1~10은 모두 받아들였다(결정 10절). 고칠 것이 없다.
