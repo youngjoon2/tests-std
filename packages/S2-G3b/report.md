@@ -1,24 +1,25 @@
 # S2-G3b 보고
-- rev: 14 | package: S2-G3b | status: blocked
-- branch: pkg/S2-G3b | commit: 31d877397af8b200824904a8883bf2ea0c533a1a | gate: FAIL
-
-(`D:\hbstudio-wt\coord\packages\S2-G3b\report.md`는 쓰지 못했다. 하네스가 파일 쓰기를 막았다. 지시대로 같은 내용을 이 메시지에 넣는다.)
+- rev: 14 | package: S2-G3b | status: done
+- branch: pkg/S2-G3b | commit: 2b60c242744c53a33dbf8367e28c60cf41fad0bf | gate: PASS
 
 ## 변경 요약
 
+이 가지에는 커밋이 넷 있다(base `c6f5515`). 핵심 gate는 마지막 커밋과 같은 바이트의 작업 트리에서 돌아 통과했다. 커밋한 뒤 작업 트리는 깨끗하다.
+
+| 실행 | 커밋 | gate | 한 일 |
+|---|---|---|---|
+| 첫 실행 | `31d877397af8b200824904a8883bf2ea0c533a1a` | FAIL(tests: 측정 예) | 본문, 계약 변경 넷, 문서, 시험 |
+| 마무리 1 | `e20a743858e53536cce6546e458ed94b60db16a6` | PASS | 측정 예의 셋째 문서를 줄 한도의 줄로 |
+| 마무리 2 | `5c0f08fa09a834296032fd753f0bad8474c72b15` | FAIL(clippy: 범위 밖 시험 일곱 파일) | `FolderError::Unavailable`에 `folder`와 `message` |
+| 마무리 3 | `2b60c242744c53a33dbf8367e28c60cf41fad0bf` | PASS | 그 일곱 파일의 아홉 곳에 두 칸 |
+
 ### S2-G3b
 
-- **커밋**: `31d877397af8b200824904a8883bf2ea0c533a1a`(base `c6f5515`). 이 꾸러미의 행은 이것 하나다.
-  - 핵심 gate는 이 커밋과 같은 바이트의 작업 트리에서 돌았다.
-  - 커밋한 뒤 작업 트리는 깨끗하다.
-
-- **막힌 곳(gate=FAIL).** 핵심 gate는 tests 단계에서 시험 하나만 실패한다.
-  - 실패한 시험: 범위 밖의 측정 예(`crates/hbs_view_source/examples/measure`, 꾸러미 S2-GM)의 `the_report_prints_the_build_the_window_the_samples_the_statistics_and_the_load_field`.
-  - 까닭: 이 예는 `DOCUMENT_MAX_BYTES`의 문서 가운데 1 MiB 줄 하나가 든 문서를 `Documents::open`으로 연다(`documents.rs`의 `long_line_at_limit`, `run.rs:193`).
-  - 이 꾸러미가 지시대로 줄 길이의 한도(GD-21, ADR 0029, `hbs_workspace.md` 27.18)를 열기에 넣었다. 그래서 그 문서는 이제 `OpenFailed(LineTooLong { line: 17140, bytes: 1048576, limit: 65536 })`이고, 예가 panic한다.
-  - 그 파일은 `scope.txt`의 `path` 줄에 없다. AGENTS 7절대로 고치지 않고 멈췄다(요청 1).
-  - 다른 단계(inputs, toolchain, paths, format, layers, scans, dependencies, clippy)는 모두 통과했다.
-  - 같은 시험 명령을 `--no-fail-fast`로 돌리면 이 시험 하나 말고 모두 통과한다:
+- **커밋**: `31d877397af8b200824904a8883bf2ea0c533a1a`(base `c6f5515`).
+- **그때 막힌 곳(gate=FAIL, 마무리 1이 풀었다).**
+  - tests 단계에서 범위 밖의 측정 예 시험 하나만 실패했다. 그 예는 `crates/hbs_view_source/examples/measure`(꾸러미 S2-GM)이고, 시험은 `the_report_prints_the_build_the_window_the_samples_the_statistics_and_the_load_field`다.
+  - 까닭: 그 예의 셋째 문서는 `DOCUMENT_MAX_BYTES` 안에 1 MiB 줄 하나를 담았다. 이 꾸러미가 줄 길이의 한도를 열기에 넣었다(GD-21, ADR 0029, `hbs_workspace.md` 27.18). 그래서 그 문서는 `OpenFailed(LineTooLong { line: 17140, bytes: 1048576, limit: 65536 })`가 되었고 예가 panic했다.
+  - 다른 단계는 모두 통과했다. `--no-fail-fast`로 돌리면 그 시험 말고는 모두 통과했다.
 
     | 크레이트 | 통과한 시험 |
     |---|---|
@@ -28,7 +29,7 @@
     | `hbs_view_settings` | 34 |
     | `hbstudio` | 40 |
 
-- **한 일.** 행 a2가 단계 표지로 둔 자리에 본문을 쓰고, 지시의 계약 변경 넷을 표면, 문서, 시험과 함께 넣었다. `EditFailure::NotInThisStage`와 `SettingsError::NotInThisStage`를 지웠다. 이제 `crates/hbs_workspace`에 단계 표지가 없다.
+- **한 일.** 행 a2가 단계 표지로 둔 자리에 본문을 썼다. 지시의 계약 변경 넷은 표면, 문서, 시험과 함께 넣었다. `EditFailure::NotInThisStage`와 `SettingsError::NotInThisStage`를 지웠다. 이제 `crates/hbs_workspace`에 단계 표지가 없다.
   - **줄 옮기기**(`documents.rs`). `move_lines`가 `TextBuffer::move_lines`를 넘겨준다.
     - 거절은 이 차례다: `UnknownDocument`, `StaleBase`, 버퍼가 거절한 `Text(InvalidLines | Exhausted)`. 거절된 호출은 아무것도 바꾸지 않는다.
     - 옮길 것이 없는 호출은 지금 스냅샷을 그대로 돌려주고 사건을 내지 않는다.
@@ -49,14 +50,16 @@
       - 키는 첫 `id` 줄의 이름이고, `id` 줄이 없으면 제목이다.
       - 태그는 `tags` 줄들의 이름을 줄의 차례로 이은 것이다.
       - 테스트 아래 어느 깊이에든 `Broken`이나 `Uninterpreted` 줄이 있으면 태그는 `Tags::Unknown`이다.
-    - `Saved` 뒤에 그 문서가 놓인 스냅샷의 테스트 파일 항목이면:
+    - `Saved`가 오고, 그 문서가 놓인 스냅샷의 테스트 파일 항목이면 이렇게 한다.
       - 그 항목이 `NotIndexed`인 스냅샷을 곧바로 놓고, 배경에서 읽은 색인을 그 뒤에 놓는다.
       - 그 항목을 더 새로 읽는 중이거나, 폴더가 닫혔거나, 다시 훑었으면 늦게 온 결과를 놓지 않는다.
   - **저장 안 된 항목**(같은 파일들).
     - 문서 사건마다 그 문서의 `dirty`를 따른다.
-    - `dirty`가 바뀌었으면 배경에서 집합을 다시 정하고, 집합이 바뀌었을 때만 새 스냅샷을 놓는다.
+    - `dirty`가 바뀌었으면 배경에서 집합을 다시 정한다. 집합이 바뀌었을 때만 새 스냅샷을 놓는다.
     - 훑기는 시작할 때 저장 안 된 문서들로 집합을 정한다.
-    - 문서와 항목은 두 정규 경로로 대조한다: 문서 서비스가 쥔 문서의 정규 경로(`Documents::file`, `pub(crate)`)와 훑기가 구한 뿌리의 정규 경로.
+    - 문서와 항목은 정규 경로 둘로 대조한다.
+      - 하나는 문서 서비스가 쥔 문서의 정규 경로다(`Documents::file`, `pub(crate)`).
+      - 다른 하나는 훑기가 구한 뿌리의 정규 경로다.
     - 색인이나 집합이 바뀐 새 스냅샷은 같은 훑기의 것이다.
       - 세대, 항목, 파일 목록이 같고, 입력 세대는 오르지 않는다.
       - 항목과 파일 목록은 `Arc`로 나눠 쓴다. 색인은 256 항목의 덩어리로 쥔다.
@@ -67,10 +70,11 @@
     - 쓰기는 이렇게 한다:
       - 파일을 읽어, 마지막으로 읽었거나 쓴 바이트와 견준다.
       - 같으면 `parse_toml`의 나무에서 패치 하나를 짓는다: `patch_set_value`, 뿌리 표의 `patch_insert_key`, `patch_remove_key`.
-      - 로밍 폴더가 없으면 만들고, 문서 저장의 임시 파일과 바꾸기 걸음으로 쓴다.
+      - 로밍 폴더가 없으면 만든다. 쓰기는 문서 저장의 임시 파일 걸음과 바꾸기 걸음으로 한다.
       - 지울 키가 없는 `reset`은 아무것도 쓰지 않는다.
     - 디스크의 파일이 바뀌었으면:
-      - `changed_on_disk`가 참이 되고, 이 쓰기와 다음 읽기 앞에서 기다리던 쓰기들이 `No(ChangedOnDisk)`다.
+      - `changed_on_disk`가 참이 된다.
+      - 이 쓰기와, 다음 읽기 앞에서 기다리던 쓰기들이 `No(ChangedOnDisk)`다.
       - 그 뒤로는 다시 읽을 때까지 아무것도 쓰지 않는다.
   - **계약 변경**(지시의 1~4, 문서 27.27).
     1. 앱 자리.
@@ -83,7 +87,7 @@
        - 시작과 읽기는 아무것도 만들지 않는다.
     3. 설정 쓰기의 둘째 원인.
        - `Settings::write_failure(key) -> Option<&SettingsWriteFailure>`와 `SettingsWriteFailure { step, failure, leftover }`를 더했다.
-       - `WriteRefusal`은 그대로다. 그래서 설정 창은 고치지 않았다.
+       - `WriteRefusal`은 그대로다. 그래서 설정 창의 `refusal_text`는 고치지 않았다.
     4. `set_cases()`에 규칙 (a)와 (b)의 사례 셋을 더했다: 빈 파일, 줄바꿈 없는 문서, CRLF 문서.
   - **문서**(`hbs_workspace.md`).
     - 단계 문장을 지금에 맞췄다: 머리의 상태, 2절, 27.2절, 27.11절 표, 27.13절 3, 27.25절 표.
@@ -94,14 +98,11 @@
     - 새 동작의 시험 모듈: `index`(`files`, `rebuild`, `unsaved`), `lines`(`moves`, `limit`), `settings_write`(`cases`, `order`, `refusals`), `places`.
     - 소스 안의 단위 시험: `folders.rs`(오류의 옮김), `index.rs`(색인 표).
     - 행 a2가 둔 단계 표지 시험 셋은 새 동작의 시험으로 다시 썼다.
-
 - **계획과 달라진 곳과 이유**
   1. **`FolderError::NoCall`을 더했다.**
      - `hbs_files::AppFolderError::NoCall`(Windows가 아닌 시스템)을 옮길 갈래가 없었다.
-     - `FolderError`는 `#[non_exhaustive]`이다. 쓰는 쪽(설정 창, 조립)은 모르는 갈래를 FB-2의 꼴로 보이므로 깨지지 않는다.
-  2. **`FolderError`는 실패한 호출의 코드만 싣는다.**
-     - `Call { folder, code, detail }`의 `folder`(물은 폴더)와 `detail`(시스템의 글)은 버린다.
-     - `Unavailable`에 칸을 더하면 그것을 짜 맞추는 `hbs_view_settings::no_folder_text`와 `hbstudio::app_folders_text`가 깨진다. `hbstudio`는 이 꾸러미의 범위 밖이다(요청 3).
+     - `FolderError`는 `#[non_exhaustive]`이다. 설정 창과 조립은 모르는 갈래를 FB-2의 꼴로 보인다. 그래서 깨지지 않는다.
+  2. **첫 실행의 `FolderError`는 실패한 호출의 코드만 실었다.** 결정 22절이 넓히기로 정했고, 마무리 2가 넓혔다(아래).
   3. **`AppPlaces`의 꼴.**
      - 계획 4.2의 스케치는 `packs: PackPlaceInputs`였다. 그 타입은 행 b의 것이고, 2단계에는 사용자 팩 자리가 없다(OD-62 (a)).
      - 그래서 `hbs_files::AppPlaces`처럼 `product_packs: Arc<Path>`로 두었다.
@@ -109,21 +110,86 @@
   4. **앱 폴더를 만드는 일은 `WriteTemporary` 걸음에 넣었다.** `SaveStep`에 갈래를 더하면, 그것을 빠짐없이 짜 맞추는 쪽이 깨진다.
   5. **27.20 4.2의 "기다리던 모든 쓰기"를 "다음 읽기 앞까지"로 읽었다.**
      - 그래서 다시 읽기 뒤에 부른 쓰기는 그 읽기가 읽은 바이트에 쓴다.
-     - 글자대로 읽으면 다시 읽기 뒤에 부른 쓰기도 거절된다. 그 다시 읽기가 `stored`를 지우므로, 사용자가 고른 값이 흔적 없이 사라진다.
+     - 글자대로 읽으면 다시 읽기 뒤에 부른 쓰기도 거절된다. 그 다시 읽기는 `stored`를 지운다. 그러면 사용자가 고른 값이 흔적 없이 사라진다.
   6. **다시 읽기 전에는 쓰지 않는다**(`ux.md` 11절).
      - `changed_on_disk` 뒤에 차례가 온 쓰기는 파일을 읽지도 쓰지도 않고 `No(ChangedOnDisk)`다.
-     - 쓸 수 없는 파일을 찾은 읽기 뒤에 차례가 온 쓰기도 그렇다. 이때 `changed_on_disk`는 거짓으로 남는다: 스냅샷이 디스크에 있는 그대로이기 때문이다.
+     - 쓸 수 없는 파일을 찾은 읽기 뒤에 차례가 온 쓰기도 그렇다. 이때 `changed_on_disk`는 거짓으로 남는다. 스냅샷이 디스크에 있는 그대로이기 때문이다.
      - 27.20은 이 두 경우를 적지 않았다.
   7. **저장 안 된 항목을 찾는 일 하나는 전경에서 한다.**
      - 27.16의 10은 집합의 계산을 배경에서 하라고 한다. 집합은 배경에서 다시 정한다.
      - 다만 `Saved` 뒤에 `NotIndexed`를 곧바로 놓으려면 그 문서의 항목을 전경에서 찾아야 한다. 훑기가 배경에서 지은 표를 한 번 찾는 일이다.
-  8. **훑기가 뿌리의 정규 경로를 구하지 못하면 `Failed`다.** 정규 경로는 나열한 뒤에 구하므로, S2-G3이 시험한 실패 사례는 그대로다.
+  8. **훑기가 뿌리의 정규 경로를 구하지 못하면 `Failed`다.** 정규 경로는 나열한 뒤에 구한다. 그래서 S2-G3이 시험한 실패 사례는 그대로다.
   9. **`surface/contract27a2/ui_state.rs`의 시험 하나를 고쳤다**(`a_failed_write_has_its_step_and_leftover`).
      - 계약 변경 2 때문에 "로컬 폴더를 지운 뒤의 쓰기"가 이제 성공한다.
      - 그래서 실패 수단을 "부모 폴더가 없는 로컬 폴더"로 바꿨다.
      - 단언(실패한 걸음, 같은 실패, `leftover: None`, 그 뒤의 성공)은 그대로이고, "부모 폴더를 만들지 않음"을 더했다.
+- **주도 세션에 넘길 요청**: 첫 실행의 요청 1~6에는 결정 22절이 답했다(아래 "리드에게 요청").
 
-- **주도 세션에 넘길 요청**: 아래 "리드에게 요청"에 있다. 요청 1이 이 꾸러미를 막고 있다.
+### S2-G3b 마무리 1
+
+- **커밋**: `e20a743858e53536cce6546e458ed94b60db16a6`. 결정 22절이 범위에 `crates/hbs_view_source/examples/measure/**`를 넣은 뒤 핵심 gate를 돌렸고 통과했다.
+- **한 일.**
+  - 측정 예의 셋째 문서를 바꿨다(`documents.rs`의 `line_at_line_limit`).
+    - 크기는 `DOCUMENT_MAX_BYTES`이고, 길이가 정확히 `LINE_MAX_BYTES`인 줄 하나가 든다. 다른 줄은 모두 더 짧다.
+    - 편집기가 여는 가장 나쁜 경우다.
+  - 문서 이름은 `한도 크기, 한도 길이의 줄 하나`다. 예의 시험(`tests.rs`)은 셋째 문서의 가장 긴 줄을 손으로 쓴 `65_536.`으로 본다.
+  - 한도를 길이로 바꾸는 일은 함수 `length` 하나가 두 한도에 쓰인다. 옛 `limit`을 대신한다.
+  - 셋째 문서가 바뀐 까닭을 `main.rs`의 머리 주석과 `hbs_workspace.md` 3절 3번에 적었다.
+- **잰 값**(test 프로필. 참고일 뿐 받아들임의 기준이 아니다)
+
+  | 문서 | 타자 한 글자 중앙값 | 타자 p95 | 넘기기 한 프레임 중앙값 |
+  |---|---|---|---|
+  | 둘째(한도 크기) | 6.1 ms | - | - |
+  | 셋째(한도 크기, 한도 길이의 줄 하나) | 21.4 ms | 22.7 ms | 6.7 ms |
+
+  - 원문은 `D:\hbstudio-wt\g1\target\s2-g3b-fin-measure.txt`에 있다.
+- **계획과 달라진 곳**: 없음.
+
+### S2-G3b 마무리 2
+
+- **커밋**: `5c0f08fa09a834296032fd753f0bad8474c72b15`. 핵심 gate는 clippy에서 실패했다(아래).
+- **한 일**(결정 22절의 `FolderError::Unavailable`).
+  - `FolderError::Unavailable`을 `{ folder: KnownFolder, os_code: i32, message: String }`로 넓혔다.
+    - `hbs_files::AppFolderError::Call { folder, code, detail }`을 그대로 옮긴다.
+    - `NoCall`은 폴더를 싣지 않는다. 그 시스템에서는 어느 폴더도 물을 수 없다.
+  - `hbs_workspace`가 `hbs_files::KnownFolder`를 넘겨준다(`lib.rs`). 뷰가 `hbs_files`에 의존하지 않기 때문이다.
+  - `hbs_view_settings::no_folder_text`와 `hbstudio::app_folders_text`의 짜 맞춤에 `..`를 더했다. 각 한 줄이다.
+    - 보이는 글은 그대로다.
+    - 폴더와 글은 S2-G6과 S2-G7이 보인다.
+  - 범위 안의 시험을 새 값으로 맞췄다.
+    - `folders.rs` 단위 시험: 폴더와 글까지 옮기는 것을 본다.
+    - `places/mod.rs`, `settings_write/refusals.rs`.
+    - `surface/contract27/settings.rs`: `KnownFolder`가 `Copy`이고 `Hash`인 값인지 본다.
+  - `hbs_workspace.md`에서 표면 두 곳(27.7의 스케치, 27.27의 앱 자리)과 27.27의 1번을 고쳤다.
+- **그때 막힌 곳**: 범위 밖 시험 일곱 파일의 아홉 곳이 옛 값 `Unavailable { os_code }`를 지었다. 그래서 컴파일되지 않았다. 결정 22절 끝이 그 일곱 경로를 범위에 넣었다(마무리 3).
+
+### S2-G3b 마무리 3
+
+- **커밋**: `2b60c242744c53a33dbf8367e28c60cf41fad0bf`. 핵심 gate PASS.
+- **한 일.** 범위에 새로 든 시험 일곱 파일에서 `FolderError::Unavailable`을 짓는 곳은 아홉이다.
+  - 아홉 곳 모두에 `folder`와 `message`를 더했다.
+  - `os_code`, 기대한 답, 시험의 뜻은 그대로다.
+  - 각 파일의 `use`에 `KnownFolder`를 더했다. `cargo fmt`가 줄을 다시 나눴다.
+
+  | 파일 | 시험 | `folder` | `os_code` |
+  |---|---|---|---|
+  | `hbs_view_settings/tests/support/tests.rs` | `a_harness_without_folders_hands_the_service_the_folder_error` | `RoamingAppData` | 2 |
+  | `hbs_view_settings/tests/surface/text.rs` | `the_words_ux_11_gives_are_written_as_it_writes_them` | `RoamingAppData` | 3 |
+  | `hbs_view_settings/tests/surface/text.rs` | `a_file_that_cannot_be_used_is_worded_by_its_state` | `RoamingAppData` | -2147024894 |
+  | `hbs_workspace/tests/settings/mod.rs` | `without_folders_nothing_is_read` | `RoamingAppData` | 2 |
+  | `hbs_workspace/tests/ui_state/mod.rs` | `without_folders_the_load_is_no_folder_and_saves_are_refused` | `LocalAppData` | 3 |
+  | `hbstudio/tests/surface/inputs.rs` | `app_inputs_keep_the_folders_or_the_error_as_given` | `LocalAppData` | 5 |
+  | `hbstudio/tests/surface/status.rs` | `the_settings_item_names_the_first_problem_and_counts_the_others` | `RoamingAppData` | 3 |
+  | `hbstudio/tests/surface/text.rs` | `folder_failures_name_the_path_and_the_cause` | `RoamingAppData` | 2 |
+  | `hbstudio/tests/surface/text.rs` | `ui_state_outcomes_are_notices_but_missing_and_loaded` | `LocalAppData` | 2 |
+
+  - `message`는 아홉 곳 모두 가짜 값 `"EXAMPLE"`이다. 마무리 2의 `refusals.rs`, `contract27/settings.rs`와 같다.
+  - `folder`는 그 값이 가는 곳의 폴더다.
+    - 로밍: 설정 창, 설정 서비스, 설정 상태 항목, 앱 폴더의 글.
+    - 로컬: UI 상태와 `AppInputs`.
+    - 기대한 답은 폴더에 기대지 않는다.
+- **계획과 달라진 곳과 이유**: 없음.
+- **주도 세션에 넘길 요청**: 없음. 위 텍스트 시험 다섯 곳(`hbs_view_settings` 둘, `hbstudio` 셋)의 기대한 답은 아직 코드만 보인다. S2-G6과 S2-G7이 폴더와 글을 보이게 하면 그 답이 바뀐다.
 
 ## 수용 기준별 근거
 
@@ -156,7 +222,8 @@
        - 주석.
        - `DOC_ODDITIES` 그대로.
      - `a_saved_test_file_is_indexed_again`.
-       - `Saved` 뒤에 입력 세대가 한 번 오르고, 그 항목만 `NotIndexed`인 스냅샷이 곧바로 놓이고, 그 뒤에 새 색인이 놓인다.
+       - `Saved` 뒤에 입력 세대가 한 번 오른다.
+       - 그 항목만 `NotIndexed`인 스냅샷이 곧바로 놓이고, 그 뒤에 새 색인이 놓인다.
        - 다른 항목의 색인은 같은 값이다. 세대, 항목, 파일 목록도 같다.
      - `a_rescan_indexes_again_and_nothing_is_watched`.
        - 다른 프로그램이 바꾼 파일은 `rescan` 전에는 사건도 바뀐 값도 없다.
@@ -180,11 +247,13 @@
      - 옮길 것이 없는 호출은 같은 `Arc`를 돌려주고 사건이 없다.
      - 모든 문서가 한글과 빈칸이 든 경로에 있다.
    - **줄 길이의 한도**(`lines/limit.rs`).
-     - 한도와 같은 길이의 줄은 열린다. 한 바이트 더 긴 줄은 `LineTooLong { line, bytes: 65_537, limit: 65_536 }`이고, 처음 넘은 줄의 번호를 싣는다.
+     - 한도와 같은 길이의 줄은 열린다.
+     - 한 바이트 더 긴 줄은 `LineTooLong { line, bytes: 65_537, limit: 65_536 }`이고, 처음 넘은 줄의 번호를 싣는다.
      - CRLF와 BOM은 내용으로 세지 않는다. 홀로 있는 CR은 내용으로 센다.
      - 끝 줄바꿈 없는 마지막 줄도 본다.
      - 긴 줄이 있고 UTF-8도 아닌 파일은 `InvalidUtf8`이다. 크기가 한도를 넘으면 그것이 먼저다(`TooLarge`).
      - `reload`도 같은 규칙이고, 실패한 다시 읽기 뒤에는 같은 `Arc`가 남는다.
+     - 측정 예의 셋째 문서(마무리 1)도 한도에 닿는다. 한도 크기에 한도 길이의 줄 하나가 든 문서를 열고 편집한다.
    - **설정 쓰기**(`settings_write/`).
      - `cases`.
        - `set_cases()`의 22 사례마다: 곧바로 `Writing`과 고른 값이 보이고, 다른 키는 그대로다.
@@ -218,20 +287,25 @@
      - 설정 쓰기와 UI 상태 저장은 없는 폴더를 만든다.
        - 부모 폴더가 없으면 `WriteTemporary`와 시스템의 글로 실패하고, 아무것도 만들지 않는다.
      - 시작과 읽기는 아무것도 만들지 않는다.
-     - `FolderError` 두 갈래가 서비스에 그대로 간다.
-     - 오류의 옮김은 `folders.rs`의 단위 시험이 본다.
-   - **`set_cases()`의 (a), (b)**: `fixture/contract27a2.rs`의 모형이 규칙 (a), (b)로 같은 바이트를 주고, 사례 검사가 세 경우가 다 있기를 요구한다.
-3. **기존 시험이 고치지 않은 채 통과한다.**
-   - 행 a와 S2-G3의 시험은 고치지 않았고 모두 통과한다: `documents`, `documents2`, `project`, `settings`, `ui_state`, `navigate`, `surface/contract27`, `fixture/contract27.rs`.
-   - 행 a2의 시험은 계약 변경이 바꾼 자리만 고쳤다(달라진 곳 9, 계약 변경 4의 모형).
-4. **핵심 gate**: **FAIL**. tests 단계에서 범위 밖의 측정 예 하나가 실패한다(위 "막힌 곳"과 요청 1). 범위의 `crate` 줄의 다른 시험은 모두 통과한다.
+     - `FolderError` 두 갈래가 서비스에 그대로 간다: 폴더와 글을 실은 `Unavailable`, 그리고 `NoCall`.
+     - 오류의 옮김은 `folders.rs`의 단위 시험이 본다. 두 폴더 각각에서 폴더, 코드, 글이 그대로 온다(마무리 2).
+   - **`set_cases()`의 (a), (b)**: `fixture/contract27a2.rs`의 모형이 규칙 (a), (b)로 같은 바이트를 준다. 사례 검사는 세 경우가 다 있기를 요구한다.
+3. **기존 시험이 고치지 않은 채(또는 계약 변경이 바꾼 자리만 고친 채) 통과한다.**
+   - 행 a와 S2-G3의 시험은 동작을 고치지 않았고 모두 통과한다: `documents`, `documents2`, `project`, `settings`, `ui_state`, `navigate`, `surface/contract27`, `fixture/contract27.rs`.
+   - 계약 변경이 바꾼 자리만 고쳤다:
+     - 행 a2의 `surface/contract27a2/ui_state.rs` 하나(첫 실행의 달라진 곳 9)와 계약 변경 4의 모형.
+     - `FolderError::Unavailable`의 두 칸(결정 22절). 값만 더했고 기대한 답은 그대로다.
+       - 마무리 2: 범위 안의 `places`, `settings_write/refusals.rs`, `surface/contract27/settings.rs`.
+       - 마무리 3: 범위에 새로 든 일곱 파일의 아홉 곳.
+   - 측정 예의 시험은 셋째 문서의 가장 긴 줄 값만 바뀌었다(마무리 1).
+4. **핵심 gate**: PASS(마무리 3의 작업 트리, 아래 "gate 출력"). 범위의 `crate` 줄 때문에 `hbs_view_source`, `hbs_view_explorer`, `hbs_view_settings`, `hbstudio`의 시험도 돌았다.
 
 ## 설계 결정과 이유
 
 - **설정의 한 줄.**
   - 읽기와 쓰기를 `VecDeque`의 일로 두고 하나씩 돌린다.
   - 줄의 마지막 일이 읽기이면 새 `reload`는 그것에 합쳐진다.
-  - 그래서 행 a의 "읽는 동안의 `reload`는 한 번 더 읽는다"와 27.20의 "부른 차례"가 함께 지켜진다.
+  - 그래서 두 규칙이 함께 지켜진다: 행 a의 "읽는 동안의 `reload`는 한 번 더 읽는다"와 27.20의 "부른 차례".
 - **읽기가 놓일 때 기다리는 쓰기.**
   - 읽기의 스냅샷에 기다리는 쓰기의 값과 `Writing`을 얹는다.
   - 얹지 않으면 쓰기가 끝날 때까지 사용자가 고른 값이 사라졌다가 돌아온다.
@@ -241,28 +315,37 @@
   - 기다리는 쓰기의 경로는 읽기가 다시 묻는다.
 - **알고 있는 바이트.**
   - 쓰기는 마지막으로 읽었거나 쓴 바이트(`Arc<[u8]>`)와 견준다. 파일은 기억한 길이보다 한 바이트 더까지만 읽는다.
-  - 알고 있는 바이트는 해석된 바이트이거나 그것에 범위 패치를 한 결과다. 그래서 `parse_toml`이 그것을 거절하면 불변식이 깨진 것이다(`unreachable!`, `hbs_files.md` 21절의 국소성).
+  - 알고 있는 바이트는 해석된 바이트이거나, 그것에 범위 패치를 한 결과다.
+  - 그래서 `parse_toml`이 그것을 거절하면 불변식이 깨진 것이다(`unreachable!`, `hbs_files.md` 21절의 국소성).
 - **색인 표의 덩어리.**
-  - 한 항목이 바뀐 스냅샷을 전경에서 놓을 때, 항목 수(최대 5만)만큼 복사하지 않으려고 256 항목씩 쥔다.
+  - 한 항목이 바뀐 스냅샷을 전경에서 놓을 때 항목 수(최대 5만)만큼 복사하지 않으려고, 256 항목씩 쥔다.
   - 전경은 덩어리 하나와 덩어리 목록만 복사한다. 5만 항목이면 덩어리 목록은 196개다.
 - **문서의 정규 경로.** `Documents`가 열 때와 만들 때 배경에서 구한 정규 경로를 크레이트 안에서 읽는다(`pub(crate) fn file`). 정규 경로를 다시 구하지 않는다.
 - **걷는 동안의 저장.**
-  - 걷기가 도는 동안 끝난 저장은 그 파일을 기록해 두고, 그 걷기의 스냅샷을 놓은 뒤에 다시 색인한다.
+  - 걷기가 도는 동안 저장이 끝나면 그 파일을 기록해 둔다. 그 걷기의 스냅샷을 놓은 뒤에 다시 색인한다.
   - 그 걷기가 멈추면 기록을 버린다. 뒤의 걷기가 저장된 뒤의 바이트를 읽기 때문이다.
-- **변이 확인.** 변이 둘을 직접 넣어, 시험이 실패하는 것을 보았다.
+- **`KnownFolder`를 넘겨준다**(마무리 2).
+  - 뷰는 `hbs_files`에 의존하지 않는다(`layers.json`).
+  - 그래서 `FolderError`가 싣는 폴더 값을 이 크레이트가 다시 내보낸다. `Excerpt`, `FileKind`, `PatchError`와 같은 방식이다.
+- **측정 예의 셋째 문서**(마무리 1).
+  - 한도 크기와 한도 길이를 함께 채워, 여는 문서 가운데 가장 나쁜 경우를 잰다.
+  - 타자는 그 줄의 머리에서 한다. 그래서 재는 동안 줄이 한도를 넘지만, 편집은 그것 때문에 거절되지 않는다(27.18의 5).
+- **변이 확인.** 첫 실행에서 변이 둘을 직접 넣었고, 시험이 실패하는 것을 보았다.
   - 앱 폴더를 만들지 않게 하면 `places`의 시험 둘과 `surface/contract27a2/ui_state.rs`가 실패한다.
   - `Saved` 뒤에 `NotIndexed`를 놓지 않게 하면 `index::rebuild`의 시험 셋이 실패한다.
 - **가져온 코드**: 없다.
 
 ## gate 출력
 
+아래는 마무리 3의 작업 트리에서 돌린 핵심 gate다. 그 트리는 커밋 `2b60c242744c53a33dbf8367e28c60cf41fad0bf`과 바이트가 같다. 원문의 `[gate]` 줄과 `test result` 줄을 그대로 옮겼고, 그 사이의 cargo 출력과 시험 이름 줄은 뺐다.
+
 ```
-[gate] mode=core tree=D:\hbstudio-wt\g1 scope=D:\hbstudio-wt\coord\packages\S2-G3b\scope.txt base=c6f5515777771fb76f6a396486662eb8555c09e3; 27 changed path(s)
+[gate] mode=core tree=D:\hbstudio-wt\g1 scope=D:\hbstudio-wt\coord\packages\S2-G3b\scope.txt base=c6f5515777771fb76f6a396486662eb8555c09e3; 40 changed path(s)
 [gate] policy from D:\hbstudio-wt\g1\tools; build slots in D:\hbstudio\.git\hbs-build-tokens
 [gate] START toolchain
 [gate] Rust 1.98.1 / x86_64-pc-windows-msvc
 [gate] START paths
-[gate] Paths: 27 changed path(s) authorized (committed since base, index, working tree, untracked)
+[gate] Paths: 40 changed path(s) authorized (committed since base, index, working tree, untracked)
 [gate] START format
 [gate] START layers
 [gate] Layers: 23 workspace crate(s) checked against the policy; API rules applied to 23 crate(s); fixture paths checked in 295 file(s) outside tests/ and src/fixtures/
@@ -271,82 +354,85 @@
 [gate] Scans: 1164 files outside legacy/ (1162 text, 2 binary and not read, 0 unreadable); 16 banned terms; 18 wire field names and 107 wire key names (as keys also allowed in hbs_rpc); stage-stub marker NotInThisStage found 115 time(s)
 [gate] START dependencies
 [gate] Licenses and sources: target x86_64-pc-windows-msvc; normal, build and dev dependencies; all features; 636 external packages before target filtering
-[gate] Selection: owners of changed files [hbs_workspace]; crate entries [hbs_view_source, hbs_view_explorer, hbs_view_settings, hbstudio]; readers of changed files []; unresolved readers []
+[gate] Selection: owners of changed files [hbs_view_settings, hbs_view_source, hbs_workspace, hbstudio]; crate entries [hbs_view_source, hbs_view_explorer, hbs_view_settings, hbstudio]; readers of changed files []; unresolved readers []
 [gate] START clippy
 [gate] Clippy pass: non-test targets, unwrap family forbidden
 [gate] Clippy pass: all targets
 [gate] Compiled sources: 717 file(s) from 29 dep-info file(s); none under legacy/, every .rs file scanned; 220 compile-time read(s) of files outside their crate, each named in its source
 [gate] START tests
-test result: ok. 0 passed; 0 failed; ...
-test result: ok. 33 passed; 0 failed; ...
-test result: ok. 0 passed; 0 failed; ...
-test result: ok. 34 passed; 0 failed; ...
-test result: ok. 0 passed; 0 failed; ...
-test result: ok. 41 passed; 0 failed; ...
-test tests::the_report_prints_the_build_the_window_the_samples_the_statistics_and_the_load_field ... FAILED
-thread 'tests::the_report_prints_the_build_the_window_the_samples_the_statistics_and_the_load_field' (11576) panicked at crates\hbs_view_source\examples\measure\run.rs:193:29:
-opening the document failed: LineTooLong { line: 17140, bytes: 1048576, limit: 65536 }
-test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.68s
-error: test failed, to rerun pass `-p hbs_view_source --example measure`
-[gate] FAIL [tests]: cargo test failed (exit 101)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 41 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.97s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.85s
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 216 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.35s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 40 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+[gate] PASS (core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests)
 ```
 
-- 원문 전체는 `D:\hbstudio-wt\g1\target\s2-g3b-gate.txt`에 있다.
-- 위의 `test result: ok ...` 줄 여섯은 원문 줄을 `...`로 줄인 것이다.
+- 원문 전체는 `D:\hbstudio-wt\g1\target\s2-g3b-fin3-gate.txt`에 있다.
+- 앞 실행들의 원문:
+
+  | 실행 | 파일 | 결과 |
+  |---|---|---|
+  | 첫 실행 | `D:\hbstudio-wt\g1\target\s2-g3b-gate.txt` | FAIL, tests |
+  | 마무리 1 | `D:\hbstudio-wt\g1\target\s2-g3b-fin-gate-a.txt` | PASS |
+  | 마무리 2 | `D:\hbstudio-wt\g1\target\s2-g3b-fin-gate-b.txt` | FAIL, clippy |
+
 - `NotInThisStage` 115회는 작업 트리 전체에서 센 수다. `crates/hbs_workspace`에서 나온 것은 없다.
-- cargo가 첫 실패에서 멈춰서, gate는 `hbs_workspace`와 `hbstudio`의 시험을 돌리지 않았다.
-  - 같은 명령을 `--no-fail-fast`로 다시 돌렸다.
-  - `hbs_workspace` 단위 12개와 통합 216개, `hbstudio` 40개가 통과했다.
-  - 실패는 위의 측정 예 하나뿐이다.
+- 시험 수:
+
+  | 크레이트 | 통과한 시험 |
+  |---|---|
+  | `hbs_view_explorer` | 33 |
+  | `hbs_view_settings` | 34 |
+  | `hbs_view_source` | 41, 측정 예 2 |
+  | `hbs_workspace` | 단위 12, 통합 216, 문서 시험 4 |
+  | `hbstudio` | 40 |
 
 ## 계약과 다른 점, 남은 것
 
-- **계약과 다른 점**: 변경 요약의 "계획과 달라진 곳" 1~9다. 문서 27.27에 읽기 1~12로 적었다.
+- **계약과 다른 점**
+  - 첫 실행의 "계획과 달라진 곳" 가운데 1, 3~9가 남는다. 문서 27.27에 읽기 1~12로 적었고, 결정 22절이 받아들였다.
+  - 2는 마무리 2가 없앴다.
+  - 마무리 1~3에는 계약과 다른 점이 없다.
 - **시험하지 않은 것**
   - 다시 읽기를 버퍼가 거절하는 경우(27.19의 4): 창 없는 시험이 버퍼의 판 2^64개를 다 쓰게 할 길이 없다.
   - `leftover: Some`(27.3의 5): 설정 쓰기에서도 같은 까닭으로 시험하지 않았다.
-  - `FolderError::NoCall`이 실제로 나오는 시스템: 이 PC는 Windows다. 오류의 옮김은 단위 시험이 본다.
+  - `FolderError::NoCall`이 실제로 나오는 시스템과, known-folder 호출이 실제로 실패하는 경우: 이 PC는 Windows이고 호출이 성공한다. 오류의 옮김은 단위 시험이 본다.
   - 걷는 동안 끝난 저장의 다시 색인: 창 없는 시험이 걷기와 저장의 차례를 맞출 수 없다.
 - **남은 것**
-  - 측정 예의 긴 줄 문서(요청 1).
   - 규칙 (c)와 (d)의 사례는 `set_cases()`에 없다. 지시가 (a)와 (b)만 적었다.
-  - 세 갈래의 보이는 글은 조립, 탐색, 설정 창이 더한다(결정 21절의 5): `OpenError::LineTooLong`, `OpenError::Buffer`, `FolderError::NoCall`.
+  - 보이는 글은 조립, 탐색, 설정 창이 더한다(결정 21절의 5, 22절).
+    - 글이 아직 없는 것: `OpenError::LineTooLong`, `OpenError::Buffer`, `FolderError::NoCall`의 글, `FolderError::Unavailable`의 폴더와 시스템의 글.
+    - 지금 `no_folder_text`와 `app_folders_text`는 코드만 보인다. 그 시험 다섯 곳의 기대한 답도 코드만 본다.
+  - 측정 예의 `--release` 값: 결정 22절대로 주도 세션이 병합 뒤에 한 번 돌린다.
 
 ## 의존성과 lock 변경
 
-없음. 매니페스트, lock, 정책은 고치지 않았다. `hbs_view_settings`도 고치지 않았다.
+없음. 매니페스트, lock, 정책은 고치지 않았다. 범위 밖 크레이트의 소스도 고치지 않았다.
+
+`hbs_view_settings`와 `hbstudio`에서 고친 것은 이것뿐이다.
+- 마무리 2: 범위 안 `src/text.rs`의 짜 맞춤 한 줄씩.
+- 마무리 3: 범위에 든 시험 다섯 파일.
 
 ## 리드에게 요청
 
-1. **측정 예의 긴 줄 문서. 이것이 이 꾸러미를 막고 있다.**
-   - 지금 상태:
-     - `crates/hbs_view_source/examples/measure`의 셋째 문서는 `DOCUMENT_MAX_BYTES` 안에 1 MiB 줄 하나를 담는다.
-     - `Documents::open`이 이제 그 문서를 `LineTooLong`으로 거절해서, 그 예의 시험이 panic한다.
-   - 까닭:
-     - 줄 길이의 한도는 결정 20절의 GD-21이고, 이 꾸러미의 지시가 그것을 열기에 넣으라고 했다.
-     - 그 예는 이 꾸러미의 범위 밖이다.
-   - 정해 줄 것:
-     - 범위를 넓혀 이 꾸러미가 그 예를 맞출지, 다른 꾸러미가 맞출지.
-     - 긴 줄이 한도 밖이 된 지금 셋째 문서로 무엇을 잴지.
-   - 그 뒤의 일: 예를 맞춘 뒤 이 꾸러미의 핵심 gate를 다시 돌리면 된다. 이 커밋의 다른 단계와 다른 시험은 모두 통과했다.
-2. **읽기의 판정.** 문서 27.27의 읽기 1~12를 판정해 달라. 특히 이 넷이다:
-   - 3: 거절되는 "기다리던 쓰기"는 다음 읽기 앞까지다.
-   - 4: 다시 읽기 전, 그리고 쓸 수 없는 파일을 찾은 읽기 뒤에는 쓰지 않는다.
-   - 7: 저장 안 된 항목을 위해 전경에서 한 번 찾는다.
-   - 8: 뿌리의 정규 경로를 구하지 못하면 `Failed`다.
-3. **`FolderError`의 칸.**
-   - 물은 폴더와 시스템의 글까지 보이려면 세 가지가 함께 바뀌어야 한다:
-     - `FolderError::Unavailable`을 넓히는 계약 행.
-     - `hbs_view_settings::no_folder_text`.
-     - `hbstudio::app_folders_text`.
-   - 지금은 시스템 코드만 보인다.
-4. **`FolderError::NoCall`의 글.**
-   - 설정 창(`no_folder_text`)과 조립(`app_folders_text`)에 이 갈래의 글이 없다.
-   - 그동안은 FB-2의 꼴(`이 버전이 모르는 값`)로 보인다.
-   - S2-G6과 S2-G7에 넘겨 달라.
-5. **조립의 진짜 `main`(S2-G7).**
-   - `hbs_workspace::app_places`가 준 `folders`를 `AppInputs::new`에 넘긴다.
-   - 실행 파일의 경로를 얻지 못할 때 보일 글은 그 꾸러미가 정한다.
-6. **`ux.md`(문서 꾸러미).** 화면에 닿는 다음 둘을 적을지 정해 달라:
-   - 앱 폴더는 첫 쓰기가 만든다.
-   - 디스크의 파일이 바뀐 뒤와 쓸 수 없는 파일을 찾은 뒤의 쓰기는 다시 읽을 때까지 저장되지 않는다.
+없음. 첫 실행의 요청 1~6에는 결정 22절이 답했다.
+
+1. 측정 예의 긴 줄 문서: 범위를 넓혀 이 꾸러미가 맞췄다(마무리 1).
+2. 읽기 1~12: 받아들였다.
+3. `FolderError::Unavailable`의 폴더와 글: 마무리 2와 3이 넓혔다. 화면은 S2-G6과 S2-G7이 맡는다.
+4. `FolderError::NoCall`의 글 `이 시스템에서 앱 폴더를 물을 수 없음`: S2-G6과 S2-G7이 맡는다.
+5. 조립의 `main`: S2-G7의 지시로 넘어갔다.
+6. `ux.md`의 두 문장: S2-G7의 지시로 넘어갔다.
