@@ -56,15 +56,10 @@ pub enum PlanKind {
     /// Warning: an `always` or a `never` in a window without a delay under an action judges
     /// from the send instant.
     WindowFromSend,
-    /// An `always` outside a window. The place rule is `hbs_script`'s (structure); the binding
-    /// layer keeps its stage-1 answer until the wave package (description document, 4.12).
-    AlwaysNeedsWindow,
-    /// A `within` without a judging line the binding binds. As `AlwaysNeedsWindow`.
-    EmptyWindow,
     /// A duration that is not a whole number of nanoseconds.
     DurationNotWholeNs,
-    /// Valid HBT 1 that this plan does not hold: in stage 2 a code command (stage 5); until the
-    /// wave packages of contract 25, every form the stage-1 binding does not plan (plan W-2).
+    /// Valid HBT 1 that this plan does not hold: a code command (stage 5, contract 39), which is
+    /// the source `call ...` of a condition or a `let`.
     NotSupportedYet,
     /// An event read outside a window (`expect`, `let`).
     NeedsWindow,
@@ -155,9 +150,6 @@ pub enum PlanKind {
     RatioOfTemperature,
     /// A tolerance below zero.
     ToleranceBelowZero,
-    /// The stage stub of a function of contract 25 that answers with a plan. The wave package
-    /// of this crate removes it.
-    NotInThisStage,
 }
 
 impl PlanKind {
@@ -186,8 +178,6 @@ impl PlanKind {
             PlanKind::OperandNotAllowed => "operand-not-allowed",
             PlanKind::EqNeedsTolerance => "eq-needs-tolerance",
             PlanKind::WindowFromSend => "window-from-send",
-            PlanKind::AlwaysNeedsWindow => "always-needs-window",
-            PlanKind::EmptyWindow => "empty-window",
             PlanKind::DurationNotWholeNs => "duration-not-whole-ns",
             PlanKind::NotSupportedYet => "not-supported-yet",
             PlanKind::NeedsWindow => "needs-window",
@@ -233,7 +223,6 @@ impl PlanKind {
             PlanKind::TemperatureScales => "temperature-scales",
             PlanKind::RatioOfTemperature => "ratio-of-temperature",
             PlanKind::ToleranceBelowZero => "tolerance-below-zero",
-            PlanKind::NotInThisStage => "not-in-this-stage",
         }
     }
 
@@ -271,8 +260,6 @@ impl PlanKind {
             | PlanKind::FieldUnknown
             | PlanKind::OperandNotAllowed
             | PlanKind::EqNeedsTolerance
-            | PlanKind::AlwaysNeedsWindow
-            | PlanKind::EmptyWindow
             | PlanKind::DurationNotWholeNs
             | PlanKind::NotSupportedYet
             | PlanKind::NeedsWindow
@@ -310,8 +297,7 @@ impl PlanKind {
             | PlanKind::SourceMismatch
             | PlanKind::TemperatureScales
             | PlanKind::RatioOfTemperature
-            | PlanKind::ToleranceBelowZero
-            | PlanKind::NotInThisStage => Severity::Error,
+            | PlanKind::ToleranceBelowZero => Severity::Error,
         }
     }
 
@@ -352,10 +338,10 @@ impl PlanKind {
             PlanKind::WindowFromSend => {
                 "지연 없는 창의 `always`와 `never`는 요청을 보낸 순간부터 판정한다"
             }
-            PlanKind::AlwaysNeedsWindow => "`always`는 창 안에서만 쓴다",
-            PlanKind::EmptyWindow => "이 `within` 아래에 판정 줄이 없다",
             PlanKind::DurationNotWholeNs => "시간이 ns의 정수배가 아니다",
-            PlanKind::NotSupportedYet => "HBT 1의 꼴이지만 이 단계의 계획이 담지 않는다",
+            PlanKind::NotSupportedYet => {
+                "HBT 1의 꼴이지만 이 단계의 계획이 담지 않는다: 코드 명령은 5단계에 온다"
+            }
             PlanKind::NeedsWindow => "사건이다. 원인이 된 명령 아래의 `within`에 써라",
             PlanKind::OccursNeedsEvent => "레벨은 일어나지 않는다. 비교나 범위를 써라",
             PlanKind::WaitUntilEvent => {
@@ -405,34 +391,77 @@ impl PlanKind {
             PlanKind::TemperatureScales => "눈금이 다른 두 온도는 견주지 않는다",
             PlanKind::RatioOfTemperature => "온도에는 비율 허용 오차를 쓰지 않는다",
             PlanKind::ToleranceBelowZero => "허용 오차가 0보다 작다",
-            PlanKind::NotInThisStage => "쓸 수 없음(이 단계에 없음)",
         }
     }
 }
 
-/// The findings of the binding of one file, in the order they were made.
+/// The findings of a binding, each with the input file whose document its range is of, in the
+/// order they were made.
 #[derive(Default)]
 pub(crate) struct Findings {
-    found: Vec<Diagnostic>,
+    found: Vec<(usize, Diagnostic)>,
 }
 
 impl Findings {
-    /// A finding of `kind` on `range`, without data.
-    pub(crate) fn report(&mut self, kind: PlanKind, range: ByteRange) {
-        self.found.push(finding(kind, range, DiagnosticData::None));
+    /// A finding of `kind` on `range` of file `file`, without data.
+    pub(crate) fn report(&mut self, file: usize, kind: PlanKind, range: ByteRange) {
+        self.found
+            .push((file, finding(kind, range, DiagnosticData::None)));
     }
 
-    /// The error `limit-exceeded` on the value at `range`, with its note.
-    pub(crate) fn limit_exceeded(&mut self, range: ByteRange, note: LimitNote) {
-        self.found.push(finding(
-            PlanKind::LimitExceeded,
-            range,
-            DiagnosticData::Limit(note),
+    /// A finding of `kind` on `range` of file `file`, with `data`.
+    pub(crate) fn report_with(
+        &mut self,
+        file: usize,
+        kind: PlanKind,
+        range: ByteRange,
+        data: DiagnosticData,
+    ) {
+        self.found.push((file, finding(kind, range, data)));
+    }
+
+    /// The error `limit-exceeded` on the value at `range` of file `file`, with its note.
+    pub(crate) fn limit_exceeded(&mut self, file: usize, range: ByteRange, note: LimitNote) {
+        self.found.push((
+            file,
+            finding(PlanKind::LimitExceeded, range, DiagnosticData::Limit(note)),
         ));
     }
 
+    /// A diagnostic made elsewhere, as it is.
+    pub(crate) fn push(&mut self, file: usize, diagnostic: Diagnostic) {
+        self.found.push((file, diagnostic));
+    }
+
+    /// How many findings were made so far: a mark to look back from.
+    pub(crate) fn mark(&self) -> usize {
+        self.found.len()
+    }
+
+    /// Whether a finding made since `mark` stops a plan (an error or an unresolved name).
+    pub(crate) fn refusing_since(&self, mark: usize) -> bool {
+        self.found.get(mark..).is_some_and(|made| {
+            made.iter().any(|(_, diagnostic)| {
+                matches!(diagnostic.severity, Severity::Error | Severity::Unresolved)
+            })
+        })
+    }
+
+    /// The findings made since `mark`, taken out.
+    pub(crate) fn split_off(&mut self, mark: usize) -> Vec<(usize, Diagnostic)> {
+        if mark >= self.found.len() {
+            return Vec::new();
+        }
+        self.found.split_off(mark)
+    }
+
+    /// Puts back findings taken out with [`Findings::split_off`].
+    pub(crate) fn extend(&mut self, made: Vec<(usize, Diagnostic)>) {
+        self.found.extend(made);
+    }
+
     /// The findings, in the order they were made.
-    pub(crate) fn into_vec(self) -> Vec<Diagnostic> {
+    pub(crate) fn into_vec(self) -> Vec<(usize, Diagnostic)> {
         self.found
     }
 }

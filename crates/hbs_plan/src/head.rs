@@ -1,0 +1,450 @@
+//! The tests of a test file and its file scope (description document, sections 3.1, 3.2 and
+//! 4.10 item 7): the test head (`id`, `tags`, `duts`, `needs`, `on fail`, `watch`), whether
+//! the test applies to the run's profile, the profiles a test's `$dut` values are checked
+//! against, and the sections of the test and of the file.
+
+use hbs_schema::{DiagnosticData, Name, ScopeSeg, SkipReason, Spanned};
+use hbs_script::{
+    Condition, ConditionTest, Node, NodeKind, OnFail, Operand, Reference, ValueExpr, WatchMode,
+};
+use hbs_text::ByteRange;
+
+use crate::bind::{Binder, Ctx, Roles};
+use crate::input::Listed;
+use crate::kind::{PlanKind, finding};
+use crate::node::{ObserveMode, PlanNode};
+use crate::plan::PlanTest;
+
+/// What the test file binds to: its file `setup` and `teardown` and its tests.
+pub(crate) struct FileParts {
+    pub(crate) setup: Vec<PlanNode>,
+    pub(crate) teardown: Vec<PlanNode>,
+    pub(crate) tests: Vec<PlanTest>,
+}
+
+/// The `$dut.<path>` values written on a line and on the lines under it, with their ranges.
+fn dut_values<'n>(node: &'n Node, found: &mut Vec<(&'n [Name], ByteRange)>) {
+    let mut value = |written: &'n Spanned<ValueExpr>| dut_value(written, found);
+    match &node.kind {
+        NodeKind::Action(action) => {
+            action.primary.iter().for_each(&mut value);
+            action
+                .args
+                .iter()
+                .for_each(|argument| value(&argument.value));
+        }
+        NodeKind::Call(call) => {
+            call.primary.iter().for_each(&mut value);
+            call.args.iter().for_each(|argument| value(&argument.value));
+        }
+        NodeKind::Start(start) => {
+            start.primary.iter().for_each(&mut value);
+            start
+                .args
+                .iter()
+                .for_each(|argument| value(&argument.value));
+        }
+        NodeKind::ArgumentLine(arguments) => {
+            arguments.iter().for_each(|argument| value(&argument.value));
+        }
+        NodeKind::Wait(written) | NodeKind::Repeat(written) => value(written),
+        NodeKind::WaitUntil { condition, timeout } => {
+            condition_values(condition, found);
+            dut_value(timeout, found);
+        }
+        NodeKind::Expect(judge) | NodeKind::Always(judge) | NodeKind::Never(judge) => {
+            condition_values(&judge.condition, found);
+            if let Some(hold) = &judge.hold {
+                dut_value(hold, found);
+            }
+        }
+        NodeKind::Within(within) => {
+            within.delay.iter().for_each(&mut value);
+            value(&within.length);
+        }
+        NodeKind::ForEach { values, .. } | NodeKind::In(values) => {
+            values.iter().for_each(&mut value);
+        }
+        NodeKind::Let { source, .. } => operand_values(source, found),
+        _ => {}
+    }
+    for child in &node.children {
+        dut_values(child, found);
+    }
+}
+
+/// The `$dut.<path>` values of a condition: its source's arguments and its test's values.
+fn condition_values<'n>(condition: &'n Condition, found: &mut Vec<(&'n [Name], ByteRange)>) {
+    operand_values(&condition.left, found);
+    match &condition.test {
+        ConditionTest::Compare { value, .. }
+        | ConditionTest::Contains(value)
+        | ConditionTest::Matches(value) => dut_value(value, found),
+        ConditionTest::InRange { low, high } => {
+            dut_value(low, found);
+            dut_value(high, found);
+        }
+        _ => {}
+    }
+}
+
+fn operand_values<'n>(operand: &'n Operand, found: &mut Vec<(&'n [Name], ByteRange)>) {
+    match operand {
+        Operand::Reading { args, .. } => {
+            for argument in args {
+                dut_value(&argument.value, found);
+            }
+        }
+        Operand::Call(call) => {
+            for argument in &call.args {
+                dut_value(&argument.value, found);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn dut_value<'n>(written: &'n Spanned<ValueExpr>, found: &mut Vec<(&'n [Name], ByteRange)>) {
+    match &written.value {
+        ValueExpr::Reference(Reference::Dut { path }) => found.push((path, written.range)),
+        ValueExpr::Toleranced { center, tolerance } => {
+            dut_value(center, found);
+            dut_value(tolerance, found);
+        }
+        _ => {}
+    }
+}
+
+/// The `call dut.<name>` lines at and under a line, with the name and its range.
+fn procedure_calls(node: &Node, found: &mut Vec<(Name, ByteRange)>) {
+    if let NodeKind::Call(call) = &node.kind
+        && let Some(name) = call
+            .name
+            .value
+            .as_str()
+            .strip_prefix("dut.")
+            .and_then(Name::new)
+    {
+        found.push((name, call.name.range));
+    }
+    for child in &node.children {
+        procedure_calls(child, found);
+    }
+}
+
+impl<'a> Binder<'a> {
+    /// The listed profiles (indices into `listed`) that the `duts` names `names` give, other
+    /// than the run's.
+    fn listed_of(&self, names: &[&Name]) -> Vec<usize> {
+        let run = self.dut.map(|dut| &dut.name);
+        self.listed
+            .iter()
+            .enumerate()
+            .filter_map(|(index, listed)| match listed {
+                Listed::Profile(input)
+                    if names.contains(&&input.profile.name) && Some(&input.profile.name) != run =>
+                {
+                    Some(index)
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The `duts` names of a test, in the order written.
+    fn duts_of(test: &'a Node) -> Vec<&'a Spanned<Name>> {
+        test.children
+            .iter()
+            .filter_map(|child| match &child.kind {
+                NodeKind::Duts(names) => Some(names.iter()),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    }
+
+    /// The file scope and the tests of the test file, in file order.
+    pub(crate) fn bind_file(&mut self) -> FileParts {
+        let mut parts = FileParts {
+            setup: Vec::new(),
+            teardown: Vec::new(),
+            tests: Vec::new(),
+        };
+        let Some(unit) = self.units.first() else {
+            return parts;
+        };
+        let script = unit.source.script;
+        // File `setup` and `teardown` are checked against every profile a test of the file
+        // lists (section 4.10, item 7).
+        let mut every: Vec<&Name> = Vec::new();
+        for node in &script.nodes {
+            if let NodeKind::Test(_) = node.kind {
+                every.extend(Self::duts_of(node).into_iter().map(|name| &name.value));
+            }
+        }
+        let file_check = self.listed_of(&every);
+        let mut count: u32 = 0;
+        for node in &script.nodes {
+            match &node.kind {
+                NodeKind::Setup => {
+                    let ctx = self.file_ctx(ScopeSeg::Setup, &file_check);
+                    parts.setup.extend(self.lines(&ctx, &node.children));
+                }
+                NodeKind::Teardown => {
+                    // The names the file `teardown` makes are its own: the tests after it in the
+                    // file do not see them.
+                    let mark = self.names.len();
+                    let ctx = self.file_ctx(ScopeSeg::Teardown, &file_check);
+                    parts.teardown.extend(self.lines(&ctx, &node.children));
+                    self.names.truncate(mark);
+                }
+                NodeKind::Test(title) => {
+                    // A step reference numbers tests with a `u32`. No document holds that many
+                    // test lines; a test past the last number would get none.
+                    let Some(k) = count.checked_add(1) else {
+                        continue;
+                    };
+                    count = k;
+                    parts.tests.extend(self.test_line(node, title, k));
+                }
+                _ => {}
+            }
+        }
+        parts
+    }
+
+    /// The place of the lines of the file `setup` or `teardown`.
+    fn file_ctx(&mut self, section: ScopeSeg, check: &[usize]) -> Ctx {
+        let counter = self.new_counter();
+        Ctx {
+            file: 0,
+            path: vec![ScopeSeg::File, section],
+            roles: Roles::File,
+            check: check.to_vec(),
+            in_step: false,
+            loops: 0,
+            calls: Vec::new(),
+            floor: 0,
+            frame: 0,
+            counter,
+            at: None,
+        }
+    }
+
+    /// Test `k` of the file: its head, and its `setup`, body and `teardown` lines in line
+    /// order (section 4.10, item 7). A test with a `duts` line that does not name the run's
+    /// profile is skipped `NotApplicable`, one that `needs` a feature the run's profile does not
+    /// declare `FeatureMissing`; a skipped test has no nodes and nothing of it is bound to the
+    /// run's profile, while its `$dut` values and `call dut.` lines are still checked against
+    /// the listed profiles of its `duts` line.
+    fn test_line(&mut self, node: &'a Node, title: &Spanned<String>, k: u32) -> Option<PlanTest> {
+        let body = vec![ScopeSeg::File, ScopeSeg::Test(k)];
+        let (step, source) = self.place(0, node, &body)?;
+        let mut id = None;
+        let mut tags = Vec::new();
+        let mut needs: Vec<&'a Spanned<Name>> = Vec::new();
+        let mut on_fail = None;
+        for child in &node.children {
+            match &child.kind {
+                NodeKind::Id(name) if id.is_none() => id = Some(name.value.clone()),
+                NodeKind::Tags(names) => tags.extend(names.iter().map(|name| name.value.clone())),
+                NodeKind::Needs(names) => needs.extend(names),
+                NodeKind::OnFail(choice) if on_fail.is_none() => on_fail = Some(choice.value),
+                _ => {}
+            }
+        }
+        let duts = Self::duts_of(node);
+        self.duts_profiles(&duts);
+        let names: Vec<&Name> = duts.iter().map(|name| &name.value).collect();
+        let check = self.listed_of(&names);
+        self.features(&duts, &needs);
+        let skip = self.dut.and_then(|dut| {
+            if !names.is_empty() && !names.contains(&&dut.name) {
+                Some(SkipReason::NotApplicable)
+            } else if needs
+                .iter()
+                .any(|feature| !dut.features.contains(&feature.value))
+            {
+                Some(SkipReason::FeatureMissing)
+            } else {
+                None
+            }
+        });
+        let counter = self.new_counter();
+        let mark = self.names.len();
+        let ctx = Ctx {
+            file: 0,
+            path: body.clone(),
+            roles: Roles::File,
+            check,
+            in_step: false,
+            loops: 0,
+            calls: Vec::new(),
+            floor: 0,
+            frame: mark,
+            counter,
+            at: None,
+        };
+        let mut watches = Vec::new();
+        let mut setup = Vec::new();
+        let mut lines = Vec::new();
+        let mut teardown = Vec::new();
+        if skip.is_some() {
+            self.skipped(&ctx, node);
+        } else {
+            for child in &node.children {
+                match &child.kind {
+                    NodeKind::Watch { mode, condition } => {
+                        let mode = match mode.value {
+                            WatchMode::Always => ObserveMode::Always,
+                            WatchMode::Never => ObserveMode::Never,
+                        };
+                        watches.extend(self.watch(&ctx, child, mode, condition));
+                    }
+                    NodeKind::Setup => {
+                        let inner = ctx.inside(ScopeSeg::Setup);
+                        setup.extend(self.lines(&inner, &child.children));
+                    }
+                    NodeKind::Teardown => {
+                        let inner = ctx.inside(ScopeSeg::Teardown);
+                        teardown.extend(self.lines(&inner, &child.children));
+                    }
+                    NodeKind::About(_)
+                    | NodeKind::Id(_)
+                    | NodeKind::Tags(_)
+                    | NodeKind::Duts(_)
+                    | NodeKind::Needs(_)
+                    | NodeKind::OnFail(_) => {}
+                    _ => lines.extend(self.line(&ctx, child)),
+                }
+            }
+        }
+        self.names.truncate(mark);
+        Some(PlanTest {
+            step,
+            source,
+            title: title.value.clone(),
+            id,
+            tags,
+            duts: names.into_iter().cloned().collect(),
+            needs: needs.iter().map(|feature| feature.value.clone()).collect(),
+            on_fail: on_fail.unwrap_or(OnFail::Stop),
+            watches,
+            skip,
+            setup,
+            body: lines,
+            teardown,
+        })
+    }
+
+    /// The `duts` names the caller gave no profile for (`dut-profile-unknown`) or could not
+    /// read (`dut-profile-unreadable`, with the loader's reason), on the name (plan OD-69 (a)).
+    /// Without a profile of the run these are not looked at.
+    fn duts_profiles(&mut self, duts: &[&Spanned<Name>]) {
+        let Some(run) = self.dut else {
+            return;
+        };
+        for name in duts {
+            if name.value == run.name {
+                continue;
+            }
+            let found = self.listed.iter().find(|listed| match listed {
+                Listed::Profile(input) => input.profile.name == name.value,
+                Listed::NotLoaded { name: missing, .. } => *missing == name.value,
+            });
+            match found {
+                Some(Listed::Profile(_)) => {}
+                Some(Listed::NotLoaded { reason, .. }) => {
+                    let mut diagnostic = finding(
+                        PlanKind::DutProfileUnreadable,
+                        name.range,
+                        DiagnosticData::None,
+                    );
+                    diagnostic.message = format!("{}: {reason}", diagnostic.message);
+                    self.findings.push(0, diagnostic);
+                }
+                None => self
+                    .findings
+                    .report(0, PlanKind::DutProfileUnknown, name.range),
+            }
+        }
+    }
+
+    /// `feature-missing` on each feature of a test's `needs` that no profile of its `duts` line
+    /// declares (plan OD-29 (b)). Only a test with a `duts` line whose every profile was given
+    /// is looked at: a profile not known is not one without the feature.
+    fn features(&mut self, duts: &[&Spanned<Name>], needs: &[&Spanned<Name>]) {
+        let Some(run) = self.dut else {
+            return;
+        };
+        if duts.is_empty() {
+            return;
+        }
+        let mut profiles = Vec::new();
+        for name in duts {
+            if name.value == run.name {
+                profiles.push(run);
+                continue;
+            }
+            let given = self.listed.iter().find_map(|listed| match listed {
+                Listed::Profile(input) if input.profile.name == name.value => Some(input.profile),
+                _ => None,
+            });
+            match given {
+                Some(profile) => profiles.push(profile),
+                None => return,
+            }
+        }
+        for feature in needs {
+            let declared = profiles
+                .iter()
+                .any(|profile| profile.features.contains(&feature.value));
+            if !declared {
+                self.findings
+                    .report(0, PlanKind::FeatureMissing, feature.range);
+            }
+        }
+    }
+
+    /// The checks a skipped test still has: its `$dut` values and its `call dut.` lines against
+    /// the listed profiles of its `duts` line.
+    fn skipped(&mut self, ctx: &Ctx, test: &'a Node) {
+        let mut values = Vec::new();
+        let mut calls = Vec::new();
+        for child in &test.children {
+            dut_values(child, &mut values);
+            procedure_calls(child, &mut calls);
+        }
+        for (path, range) in values {
+            let segments: Vec<&str> = path.iter().map(Name::as_str).collect();
+            self.dut_in_listed(ctx, &segments, range);
+        }
+        let listed = self.listed;
+        for (name, range) in calls {
+            for index in &ctx.check {
+                let Some(Listed::Profile(input)) = listed.get(*index) else {
+                    continue;
+                };
+                let defined = input.procedures.is_some_and(|file| {
+                    self.units.get(file).is_some_and(|unit| {
+                        unit.matched
+                            && unit.source.script.nodes.iter().any(|node| {
+                                matches!(&node.kind, NodeKind::Group(group) if group.value == name)
+                            })
+                    })
+                });
+                if !defined {
+                    self.report_with(
+                        ctx,
+                        PlanKind::Unresolved,
+                        range,
+                        DiagnosticData::Profile {
+                            profile: input.profile.name.clone(),
+                            limit: None,
+                        },
+                    );
+                }
+            }
+        }
+    }
+}

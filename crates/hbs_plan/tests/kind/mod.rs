@@ -4,8 +4,10 @@
 use hbs_plan::PlanKind;
 use hbs_schema::Severity;
 
-/// Every kind of section 6 with its fixed name.
-pub const KINDS: [(PlanKind, &str); 26] = [
+/// Every kind of section 6 with its fixed name. `always-needs-window` and `empty-window` left
+/// the binding with S2-N9a: their place rules are `hbs_script`'s (description document, 4.12;
+/// S2-C decisions 29 item 4).
+pub const KINDS: [(PlanKind, &str); 24] = [
     (PlanKind::RoleUndeclared, "role-undeclared"),
     (PlanKind::RoleTypeMismatch, "role-type-mismatch"),
     (PlanKind::RoleDuplicate, "role-duplicate"),
@@ -28,8 +30,6 @@ pub const KINDS: [(PlanKind, &str); 26] = [
     (PlanKind::OperandNotAllowed, "operand-not-allowed"),
     (PlanKind::EqNeedsTolerance, "eq-needs-tolerance"),
     (PlanKind::WindowFromSend, "window-from-send"),
-    (PlanKind::AlwaysNeedsWindow, "always-needs-window"),
-    (PlanKind::EmptyWindow, "empty-window"),
     (PlanKind::DurationNotWholeNs, "duration-not-whole-ns"),
     (PlanKind::NotSupportedYet, "not-supported-yet"),
 ];

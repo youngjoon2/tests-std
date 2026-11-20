@@ -37,7 +37,8 @@ impl<'a> SourceFile<'a> {
 
 /// What one `import` line resolved to (design 6.8). The IO layer resolves the path and reads
 /// the file (`hbs_files::read_import`); [`close_imports`](crate::close_imports) follows the
-/// imports of the files it read.
+/// imports of the files it read. An `import` line with no entry in its file's
+/// [`SourceFile::imports`] was given no file: the binding says `import-missing` there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ImportTarget {
     /// The file, as an index into the slice of files the import line's file belongs to.
@@ -54,9 +55,6 @@ pub enum ImportTarget {
     /// The file is there and could not be read; `detail` is the system's message
     /// (`hbs_files::ImportRead::Unreadable`; S2-C decisions 23 item 10).
     Unreadable { detail: String },
-    /// The closure of this stage's skeleton followed nothing (`close_imports` is a stage
-    /// stub). The wave package of this crate removes it.
-    NotInThisStage,
 }
 
 /// The DUT profile of the run, or one a `duts` line names, with the index of its procedure file

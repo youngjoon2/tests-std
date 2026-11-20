@@ -458,19 +458,20 @@ fn cases() -> Vec<Case> {
         ),
         case(
             "always_needs_window",
+            // S2-N9a: the place rule is the script's (`always-needs-window`, structure); the
+            // binding adds nothing and the line has no node (description document, 4.12).
             "uses supply main\ntest Case\n  always main.voltage in 11 V .. 13 V\n",
-            vec![at(AlwaysNeedsWindow, 3, "always")],
+            Vec::new(),
             vec![2],
             false,
         ),
         case(
             "empty_window",
             // The second window holds only a line the script breaks (`child-not-allowed`).
+            // S2-N9a: the script's `empty-window` and `child-not-allowed` stand for them; the
+            // windows stay without observers (description document, 4.12).
             "uses supply main\ntest Case\n  main.on\n    within 1 s\n  main.off\n    within 1 s\n      main.on\n",
-            vec![
-                at(EmptyWindow, 4, "within 1 s"),
-                at(EmptyWindow, 6, "within 1 s"),
-            ],
+            Vec::new(),
             vec![2, 3, 4, 5, 6],
             false,
         ),
@@ -487,18 +488,21 @@ fn cases() -> Vec<Case> {
         ),
         case(
             "not_supported_yet",
+            // A code command (stage 5): the one form the binding does not plan after S2-N9a
+            // (annex A 4.6 item 9), as the source of a condition, on the line.
+            "uses supply main\ntest Case\n  expect call power_up == on\n  main.on\n",
+            vec![at(NotSupportedYet, 3, "expect call power_up == on")],
+            vec![2, 4],
+            false,
+        ),
+        case(
+            "file_scope_and_windows_of_contract_25",
+            // S2-N9a binds what `not_supported_yet` pinned before (plan W-2 (a)): file scope, a
+            // second window, a delay, `full`, a window at block position. The file teardown's
+            // `aux` is unknown.
             "uses supply main\nsetup\n  main.on\nteardown\n  aux.off\ntest Case\n  main.on\n    within 1 s\n      expect main.output == on\n    within 2 s\n      expect main.output == on\n  main.off\n    within 100 ms .. 1 s\n      expect main.output == off\n  main.off\n    within 1 s full\n      expect main.output == off\n  within 1 s\n    expect main.output == on\n",
-            // File scope, a second window, a delay, `full`, a window under no action. The
-            // lines under them are not bound (`aux` is unknown and says nothing).
-            vec![
-                at(NotSupportedYet, 2, "setup"),
-                at(NotSupportedYet, 4, "teardown"),
-                at(NotSupportedYet, 10, "within 2 s"),
-                at(NotSupportedYet, 13, "within 100 ms .. 1 s"),
-                at(NotSupportedYet, 16, "within 1 s full"),
-                at(NotSupportedYet, 18, "within 1 s"),
-            ],
-            vec![6, 7, 8, 9, 12, 15],
+            vec![at(RoleUnknown, 5, "aux")],
+            vec![6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18],
             false,
         ),
         case(
@@ -509,16 +513,17 @@ fn cases() -> Vec<Case> {
             false,
         ),
         case(
-            "later_forms_are_not_supported_yet_by_the_binding",
+            "later_forms_are_bound_by_contract_25",
             "uses supply main\ntest Case\n  main.acme.ramp rate=1\n  repeat 3\n    main.on\n  main.set voltage=12V +- 1V limit=2A\n  main.on\n",
-            // Each later form is `not-supported-yet` of the binding too (plan W-4 (1)): a line
-            // on the line, a value on the value. The lines under `repeat` are not bound.
+            // S2-N9a binds the later forms this case pinned as `not-supported-yet` (plan W-2
+            // (a)): a vendor action names nothing the registry declares (`unresolved` on
+            // `VENDOR.VERB`, plan OD-44 (c)), `repeat` is a node, and a tolerance is no value of
+            // an argument (`value-type`).
             vec![
-                at(NotSupportedYet, 3, "main.acme.ramp rate=1"),
-                at(NotSupportedYet, 4, "repeat 3"),
-                at(NotSupportedYet, 6, "12V +- 1V"),
+                at(Unresolved, 3, "acme.ramp"),
+                at(ValueType, 6, "12V +- 1V"),
             ],
-            vec![2, 7],
+            vec![2, 4, 7],
             false,
         ),
         Case {
@@ -526,16 +531,15 @@ fn cases() -> Vec<Case> {
             ..case(
                 "value_types",
                 "uses supply main\ntest Case\n  main.config count=3 enable=true mode=fast\n  main.config count=3.0 enable=yes mode=medium\n  main.config count=3V enable=false mode=slow\n  main.label text=word\n  main.label text=\"quoted\"\n  main.pulse\n",
-                // A string is a later form: `not-supported-yet` on the value (plan W-4 (1)).
+                // S2-N9a: a string binds to a `text` (it was a later form, plan W-2 (a)).
                 vec![
                     at(ValueType, 4, "3.0"),
                     at(ValueType, 4, "yes"),
                     at(ValueType, 4, "medium"),
                     at(ValueType, 5, "3V"),
                     at(ValueType, 6, "word"),
-                    at(NotSupportedYet, 7, "\"quoted\""),
                 ],
-                vec![2, 3, 8],
+                vec![2, 3, 7, 8],
                 false,
             )
         },
@@ -651,13 +655,14 @@ fn only_the_cases_that_break_a_rule_of_the_script_have_script_findings() {
     // The script reads the whole grammar (S2-N4a): a later form is a typed line, and the
     // script finds only what its own rules of places and windows say (`hbs_script.md` 19).
     // `empty_window` holds a window without lines and a line its window does not take,
-    // `always_needs_window` an `always` outside a window, and `not_supported_yet` a window at
-    // block position right after an action (`window-not-attached`).
+    // `always_needs_window` an `always` outside a window, and
+    // `file_scope_and_windows_of_contract_25` a window at block position right after an action
+    // (`window-not-attached`).
     for case in cases() {
         let built = build_with(case.text, &(case.registry)(), &(case.dut)());
         let breaks_a_rule = matches!(
             case.name,
-            "empty_window" | "always_needs_window" | "not_supported_yet"
+            "empty_window" | "always_needs_window" | "file_scope_and_windows_of_contract_25"
         );
         assert_eq!(
             !built.script.diagnostics.is_empty(),

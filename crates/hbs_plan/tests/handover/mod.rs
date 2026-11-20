@@ -1,12 +1,12 @@
-//! The boundary handover of plan W-4: every node kind, value form and condition form of
-//! contract 22 that this crate does not plan yet is `not-supported-yet` of the binding, also
-//! when the parser types it. The script here is built by hand the way the full parser types
-//! each line (`hbs_script::fixtures::ScriptBuilder`), because the parser of stage 1 holds
-//! these forms as later forms; the cases of `cases` show the same findings for the lines the
-//! stage-1 parser reads.
-//!
-//! A line is refused on the line, a value of an action or a duration on the value, a condition
-//! on its line. The lines under a refused line are not bound and say nothing.
+//! The boundary handover of plan W-4, closed by S2-N9a: every node kind, value form and
+//! condition form of contract 22 that the stage-1 binding refused with `not-supported-yet` is
+//! bound when the parser types it, and gives the findings of its binding (W-2 (a): the answer
+//! this test pinned stays until the wave package implements the form). Only a code command (the
+//! source `call …` of a condition, stage 5) stays `not-supported-yet` (annex A 4.6 item 9). The
+//! script here is built by hand the way the full parser types each line
+//! (`hbs_script::fixtures::ScriptBuilder`); it holds no finding of the script, so a line the
+//! script's place rules refuse (a `never` or a held `expect` outside a window) shows that the
+//! binding adds nothing to it.
 
 use hbs_bench::fixtures::dut_board_a;
 use hbs_catalog::fixtures::registry_std;
@@ -33,7 +33,7 @@ test Case
   id case_1
   tags smoke
   duts board_a
-  needs can
+  tags more
   on fail continue
   watch always main.output == on
   step Power
@@ -79,49 +79,38 @@ test Case
   expect main.output == \"on\"
 ";
 
-/// The expected findings: line, text, occurrence, all `not-supported-yet`, in plan order.
-const REFUSED: &[(usize, &str)] = &[
-    (2, "import 'common.hbt'"),
-    (3, "group power_up"),
-    (6, "id case_1"),
-    (7, "tags smoke"),
-    (8, "duts board_a"),
-    (9, "needs can"),
-    (10, "on fail continue"),
-    (11, "watch always main.output == on"),
-    (12, "step Power"),
-    (14, "main.acme.ramp rate=1"),
-    (15, "call power_up"),
-    (16, "start main.voltage as trace"),
-    (17, "stop trace"),
-    (18, "attach trace"),
-    (19, "repeat 3"),
-    (21, "for each level in 1, 2"),
-    (23, "let level = main.voltage"),
-    (24, "wait until main.output == on timeout 1 s"),
-    (25, "never main.output == off"),
-    (26, "expect main.output == on for 1 s"),
-    (28, "ramp=1V"),
-    (30, "never main.output == off"),
-    (31, "watch never main.output == off"),
-    (33, "0x0C"),
-    (34, "\"12\""),
-    (35, "'12'"),
-    (36, "hex\"0C\""),
-    (37, "$level"),
-    (38, "$dut.rail.vbat.nominal"),
-    (39, "12V +- 1V"),
-    (40, "$level"),
-    (42, "$level"),
-    (44, "expect main.voltage channel=1 > 0 V"),
-    (45, "expect call power_up == on"),
-    (46, "expect $level > 1 V"),
-    (47, "expect main.output"),
-    (48, "expect main.output contains \"on\""),
-    (49, "expect main.output matches \"o*\""),
-    (50, "expect main.voltage == 12 V +- 1 V"),
-    (51, "expect main.voltage in $level .. 13 V"),
-    (52, "expect main.output == \"on\""),
+/// The expected findings: line, the text of their range, and kind, in plan order.
+const FOUND: &[(usize, &str, PlanKind)] = &[
+    // The file names no file for the `import` line.
+    (2, "'common.hbt'", PlanKind::ImportMissing),
+    // The group `power_up` touches a role that is no role parameter (design 6.8); its call gets
+    // `call-has-errors`.
+    (4, "main", PlanKind::RoleUnknown),
+    // A vendor action names nothing the registry declares (plan OD-44 (c)).
+    (14, "acme.ramp", PlanKind::Unresolved),
+    (15, "call power_up", PlanKind::CallHasErrors),
+    // `supply@1` of stage 1 has no stream; the handle of a `start` that did not bind is no
+    // handle.
+    (16, "voltage", PlanKind::Unresolved),
+    (17, "trace", PlanKind::StopWithoutStart),
+    (18, "trace", PlanKind::StopWithoutStart),
+    // An argument line names a parameter `set` does not declare: the line has no node, and its
+    // window is not bound.
+    (28, "ramp", PlanKind::ArgUnknown),
+    (33, "0x0C", PlanKind::ValueType),
+    (34, "\"12\"", PlanKind::ValueType),
+    (35, "'12'", PlanKind::ValueType),
+    (36, "hex\"0C\"", PlanKind::ValueType),
+    (39, "12V +- 1V", PlanKind::ValueType),
+    // `$level` is a voltage (`let level = main.voltage`), no duration.
+    (40, "$level", PlanKind::RefType),
+    (42, "$level", PlanKind::RefType),
+    (44, "channel", PlanKind::ArgUnknown),
+    (45, "expect call power_up == on", PlanKind::NotSupportedYet),
+    (47, "main.output", PlanKind::OccursNeedsEvent),
+    (48, "\"on\"", PlanKind::ValueType),
+    (49, "\"o*\"", PlanKind::ValueType),
+    (52, "\"on\"", PlanKind::ValueType),
 ];
 
 /// `main.set voltage=<value> limit=2A`.
@@ -147,7 +136,7 @@ fn script(document: &TextDocument) -> Script {
         b.id(6, "case_1"),
         b.tags(7, &["smoke"]),
         b.duts(8, &["board_a"]),
-        b.needs(9, &["can"]),
+        b.tags(9, &["more"]),
         b.on_fail(10, OnFail::Continue),
         b.watch(11, WatchMode::Always, output(), output_on()),
         b.step(12, Some("Power"), vec![on(13)]),
@@ -275,7 +264,7 @@ fn script(document: &TextDocument) -> Script {
 }
 
 #[test]
-fn every_later_form_the_parser_types_is_not_supported_yet_of_the_binding() {
+fn every_later_form_the_parser_types_is_bound_and_only_a_code_command_is_not_supported_yet() {
     let document = match TextDocument::parse(FILE.as_bytes()) {
         Ok(document) => document,
         Err(error) => panic!("the file is UTF-8: {error:?}"),
@@ -294,33 +283,36 @@ fn every_later_form_the_parser_types_is_not_supported_yet_of_the_binding() {
         }),
         listed: &[],
     });
-    let expected: Vec<Diagnostic> = REFUSED
+    let expected: Vec<Diagnostic> = FOUND
         .iter()
-        .map(|(line, text)| Diagnostic {
-            severity: severity(PlanKind::NotSupportedYet),
+        .map(|(line, text, kind)| Diagnostic {
+            severity: severity(*kind),
             layer: Layer::Binding,
-            kind: DiagnosticKind(PlanKind::NotSupportedYet.as_str()),
+            kind: DiagnosticKind(kind.as_str()),
             range: token("handover", &document, *line, text, 1),
             message: String::new(),
             data: DiagnosticData::None,
         })
         .collect();
     assert_eq!(plan.diagnostics(), expected.as_slice());
-    // The one test and the lines of the stage-1 subset still bind: the first set with its
-    // window and its one judging line, and the `main.on` whose window did not bind.
+    // The lines of the body that bind: the step, the call, the loops, the `let`, the `wait
+    // until`, the `set`s of a slot and of a `$dut` value, the `main.on` whose window did not
+    // bind, and the checks of a slot, a tolerance and a range with a slot.
     let test = &plan.tests()[0];
     let lines: Vec<u32> = test.body.iter().map(|node| node.step.line).collect();
-    assert_eq!(lines, [27, 41]);
+    assert_eq!(lines, [12, 15, 19, 21, 23, 24, 37, 38, 41, 46, 50, 51]);
+    assert_eq!(test.watches.len(), 1);
+    assert_eq!(test.id, Some(hbs_schema::fixtures::name("case_1")));
 }
 
 #[test]
-fn every_later_form_has_a_line_of_its_own_in_the_file() {
+fn every_found_form_has_a_line_of_its_own_in_the_file() {
     // Each expected range is found once on its line, so no finding stands for two forms.
     let document = match TextDocument::parse(FILE.as_bytes()) {
         Ok(document) => document,
         Err(error) => panic!("the file is UTF-8: {error:?}"),
     };
-    for (line, text) in REFUSED {
+    for (line, text, _) in FOUND {
         let content = &document.lines()[line - 1].content;
         let Some(on_line) = document.text(*content) else {
             panic!("line {line} has no text");

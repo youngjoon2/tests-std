@@ -1,14 +1,23 @@
 //! Written values bound to the type a declaration gives them (description document, sections
-//! 4.3, 4.4 and 4.6). A bound value is the value as written: the unit is the written one,
-//! looked up in the unit table, never converted.
+//! 3.3, 3.4, 4.3 and 4.10 item 4). A bound value is the value as written: the unit is the
+//! written one, looked up in the unit table, never converted. A `$dut.<path>` is the value the
+//! run's profile holds there, a `$name` the caller's value of a `param` or the slot of a loop
+//! variable or a `let`.
 
+use std::cmp::Ordering;
+
+use hbs_bench::{DutProfile, DutValue};
 use hbs_schema::{
-    DecimalError, Dimension, Quantity, QuantityError, Spanned, UnitTable, Value, ValueType,
+    DecimalError, Diagnostic, DiagnosticData, Dimension, Name, Quantity, QuantityError, Spanned,
+    UnitTable, Value, ValueType,
 };
-use hbs_script::ValueExpr;
+use hbs_script::{Reference, ValueExpr};
 use hbs_text::ByteRange;
 
-use crate::kind::PlanKind;
+use crate::bind::{Binder, Ctx, Named};
+use crate::input::Listed;
+use crate::kind::{PlanKind, finding};
+use crate::node::PlanValue;
 
 /// The words that are the two values of a `bool` (design 6.3).
 const TRUE: &str = "true";
@@ -17,53 +26,84 @@ const FALSE: &str = "false";
 /// Why a written value gives no bound value: a finding of the binding layer, on this range.
 pub(crate) struct NoValue(pub(crate) PlanKind, pub(crate) ByteRange);
 
-/// Whether a written value is of a form this crate binds: a number, a quantity or a word.
-/// Every other form of the grammar (contract 22) is `not-supported-yet` here on the value,
-/// whatever the parser made of it (plan W-4): the stage-1 parser holds such a value as a value
-/// of a later form, the full parser as the form itself.
-pub(crate) fn is_bound_form(value: &ValueExpr) -> bool {
-    matches!(
-        value,
-        ValueExpr::Number(_) | ValueExpr::Quantity { .. } | ValueExpr::Word(_)
-    )
+/// What the plan knows, when it is built, of the value a place gets.
+#[derive(Clone, Debug)]
+pub(crate) enum Known {
+    /// One value: written, read from the profile, or the caller's.
+    One(Value),
+    /// One of the values a `for each` lists, each where it is written.
+    Each(Vec<Located>),
+    /// A value a run fills in (`let`).
+    Unknown,
 }
 
-/// The written value bound to the declared type, or why it does not bind.
+/// A value of a `for each` line and where it is written.
+#[derive(Clone, Debug)]
+pub(crate) struct Located {
+    pub(crate) value: Value,
+    pub(crate) file: usize,
+    pub(crate) range: ByteRange,
+}
+
+/// A bound value: what the plan holds, what is known of it, and the token it was written as.
+#[derive(Clone, Debug)]
+pub(crate) struct Bound {
+    pub(crate) value: PlanValue,
+    pub(crate) known: Known,
+    pub(crate) range: ByteRange,
+}
+
+/// The written value bound to the declared type, or why it does not bind. References are not
+/// read here ([`Binder::value`]).
 ///
 /// A quantity needs a unit of the table (`unit-missing`, `unit-unknown` on the unit word) of
-/// the declared dimension (`dimension-mismatch`). An integer is a number without a fraction,
-/// a `bool` the word `true` or `false`, an enumeration one of its words. Anything else is
-/// `value-type`. A value of another form than these three (a string, a tolerance, ...) is
-/// `not-supported-yet` before any of this.
-pub(crate) fn bind(
+/// the declared dimension (`dimension-mismatch`). An integer is a number without a fraction or
+/// a `0x`/`0b` number, an address a whole number from 0 to `u64::MAX`, a `bool` the word
+/// `true` or `false`, an enumeration one of its words, a unit a symbol of the table. A text is
+/// a `"…"` or `'…'` string, a path or an image a `'…'` string (`path-needs-raw` for `"…"`),
+/// bytes a `hex"…"`. Anything else is `value-type`.
+pub(crate) fn literal(
     written: &Spanned<ValueExpr>,
     declared: &ValueType,
     units: &UnitTable,
 ) -> Result<Value, NoValue> {
     let range = written.range;
-    if !is_bound_form(&written.value) {
-        return Err(NoValue(PlanKind::NotSupportedYet, range));
-    }
     let not_this = NoValue(PlanKind::ValueType, range);
-    match declared {
-        ValueType::Quantity(dimension) => {
+    match (declared, &written.value) {
+        (ValueType::Quantity(dimension), _) => {
             quantity(written, dimension.clone(), units).map(Value::Quantity)
         }
-        ValueType::Int => match &written.value {
-            ValueExpr::Number(number) if number.scale() == 0 => Ok(Value::Int(number.mantissa())),
-            _ => Err(not_this),
+        (ValueType::Int, ValueExpr::Number(number)) if number.scale() == 0 => {
+            Ok(Value::Int(number.mantissa()))
+        }
+        (ValueType::Int, ValueExpr::Integer { value, .. }) => Ok(Value::Int(*value)),
+        (ValueType::Address, ValueExpr::Number(number)) if number.scale() == 0 => {
+            u64::try_from(number.mantissa())
+                .map(Value::Address)
+                .map_err(|_| not_this)
+        }
+        (ValueType::Address, ValueExpr::Integer { value, .. }) => u64::try_from(*value)
+            .map(Value::Address)
+            .map_err(|_| not_this),
+        (ValueType::Bool, ValueExpr::Word(word)) if word.as_str() == TRUE => Ok(Value::Bool(true)),
+        (ValueType::Bool, ValueExpr::Word(word)) if word.as_str() == FALSE => {
+            Ok(Value::Bool(false))
+        }
+        (ValueType::Enum(words), ValueExpr::Word(word)) if words.contains(word) => {
+            Ok(Value::Word(word.clone()))
+        }
+        (ValueType::Text, ValueExpr::Text(text) | ValueExpr::Raw(text)) => {
+            Ok(Value::Text(text.clone()))
+        }
+        (ValueType::Path | ValueType::Image, ValueExpr::Raw(path)) => Ok(Value::Path(path.clone())),
+        (ValueType::Path | ValueType::Image, ValueExpr::Text(_)) => {
+            Err(NoValue(PlanKind::PathNeedsRaw, range))
+        }
+        (ValueType::Bytes, ValueExpr::Bytes(bytes)) => Ok(Value::Bytes(bytes.clone())),
+        (ValueType::Unit, ValueExpr::Word(word)) => match units.lookup(word.as_str()) {
+            Some(unit) => Ok(Value::Unit(unit.clone())),
+            None => Err(NoValue(PlanKind::UnitUnknown, range)),
         },
-        ValueType::Bool => match &written.value {
-            ValueExpr::Word(word) if word.as_str() == TRUE => Ok(Value::Bool(true)),
-            ValueExpr::Word(word) if word.as_str() == FALSE => Ok(Value::Bool(false)),
-            _ => Err(not_this),
-        },
-        ValueType::Enum(words) => match &written.value {
-            ValueExpr::Word(word) if words.contains(word) => Ok(Value::Word(word.clone())),
-            _ => Err(not_this),
-        },
-        // `Text` takes only string forms, which are later forms (contract 22); the value types
-        // of later contracts take nothing in stage 1.
         _ => Err(not_this),
     }
 }
@@ -86,34 +126,432 @@ fn quantity(
             }),
         },
         ValueExpr::Number(_) => Err(NoValue(PlanKind::UnitMissing, written.range)),
-        ValueExpr::Word(_) => Err(NoValue(PlanKind::ValueType, written.range)),
-        _ => Err(NoValue(PlanKind::NotSupportedYet, written.range)),
+        _ => Err(NoValue(PlanKind::ValueType, written.range)),
     }
 }
 
-/// The written duration of a `wait` or a `within`, as written: a quantity of time that is a
-/// whole number of nanoseconds (`duration-not-whole-ns`). A time below zero or beyond `u64` ns
-/// does not fit a duration (`value-type`).
-pub(crate) fn duration(
+/// A value of a `for each` line, typed by its form (there is no declaration): a whole number
+/// is an `int`, a quantity of the table its dimension, `true` and `false` a `bool`, another
+/// word an enumeration of that word, a `"…"` string a text, a `'…'` string a path, `hex"…"`
+/// bytes. Anything else is `value-type`.
+pub(crate) fn listed(
     written: &Spanned<ValueExpr>,
     units: &UnitTable,
-) -> Result<Quantity, NoValue> {
-    let time = quantity(written, Dimension::Duration, units)?;
-    match time.to_nanos() {
-        Ok(_) => Ok(time),
-        Err(error) => Err(NoValue(not_a_duration(&error), written.range)),
+) -> Result<(Value, ValueType), NoValue> {
+    let range = written.range;
+    match &written.value {
+        ValueExpr::Number(number) if number.scale() == 0 => {
+            Ok((Value::Int(number.mantissa()), ValueType::Int))
+        }
+        ValueExpr::Integer { value, .. } => Ok((Value::Int(*value), ValueType::Int)),
+        ValueExpr::Quantity { number, unit } => match units.lookup(&unit.value) {
+            None => Err(NoValue(PlanKind::UnitUnknown, unit.range)),
+            Some(found) => Ok((
+                Value::Quantity(Quantity {
+                    value: *number,
+                    unit: found.clone(),
+                }),
+                ValueType::Quantity(found.dimension.clone()),
+            )),
+        },
+        ValueExpr::Word(word) if word.as_str() == TRUE => Ok((Value::Bool(true), ValueType::Bool)),
+        ValueExpr::Word(word) if word.as_str() == FALSE => {
+            Ok((Value::Bool(false), ValueType::Bool))
+        }
+        ValueExpr::Word(word) => Ok((
+            Value::Word(word.clone()),
+            ValueType::Enum(vec![word.clone()]),
+        )),
+        ValueExpr::Text(text) => Ok((Value::Text(text.clone()), ValueType::Text)),
+        ValueExpr::Raw(path) => Ok((Value::Path(path.clone()), ValueType::Path)),
+        ValueExpr::Bytes(bytes) => Ok((Value::Bytes(bytes.clone()), ValueType::Bytes)),
+        _ => Err(NoValue(PlanKind::ValueType, range)),
     }
 }
 
-/// The finding of a time that is no duration. Every error of `to_nanos` is named, so an error
-/// a later widening adds does not fall to a kind by a wildcard.
-fn not_a_duration(error: &QuantityError) -> PlanKind {
+/// Whether the type `next` joins the type `first` of the values of one `for each`: the same
+/// type, or two enumerations (their words joined, in order).
+pub(crate) fn unify(first: &mut ValueType, next: &ValueType) -> bool {
+    match (first, next) {
+        (ValueType::Enum(words), ValueType::Enum(more)) => {
+            for word in more {
+                if !words.contains(word) {
+                    words.push(word.clone());
+                }
+            }
+            true
+        }
+        (first, next) => *first == *next,
+    }
+}
+
+/// Whether a value of type `source` (of a `$name`) fits a place of type `place`: the same
+/// type, an enumeration whose words the place's has, or a path for an image and back.
+pub(crate) fn fits(source: &ValueType, place: &ValueType) -> bool {
+    match (source, place) {
+        (ValueType::Enum(words), ValueType::Enum(allowed)) => {
+            words.iter().all(|word| allowed.contains(word))
+        }
+        (ValueType::Path, ValueType::Image) | (ValueType::Image, ValueType::Path) => true,
+        _ => source == place,
+    }
+}
+
+/// The finding of a time that is no duration of a `wait` or a `within`: not a whole number of
+/// nanoseconds (`duration-not-whole-ns`), below zero or beyond `u64` ns (`value-type`).
+pub(crate) fn duration_fault(time: &Quantity) -> Option<PlanKind> {
+    match time.to_nanos() {
+        Ok(_) => None,
+        Err(error) => Some(quantity_fault(&error, PlanKind::DurationNotWholeNs)),
+    }
+}
+
+/// The kind of an error of the exact arithmetic of quantities (S2-C decisions 11, 14 and 15):
+/// every error is named, so an error a later widening adds does not fall to a kind by a
+/// wildcard. `inexact` is the kind of a number that is not exact in the unit asked for.
+pub(crate) fn quantity_fault(error: &QuantityError, inexact: PlanKind) -> PlanKind {
     match error {
-        QuantityError::Number(DecimalError::Inexact) => PlanKind::DurationNotWholeNs,
+        QuantityError::Number(DecimalError::Inexact) => inexact,
         QuantityError::Number(_) => PlanKind::ValueType,
         QuantityError::DimensionMismatch { .. } => PlanKind::DimensionMismatch,
         QuantityError::TemperatureScales { .. } => PlanKind::TemperatureScales,
         QuantityError::ToleranceBelowZero => PlanKind::ToleranceBelowZero,
         QuantityError::RatioOfTemperature => PlanKind::RatioOfTemperature,
+    }
+}
+
+/// Where `value` stands against the declared range `low ..= high`: `None` inside, `Some(kind)`
+/// outside (`range-exceeded`) or when the two cannot be compared (the kind of the comparison's
+/// error).
+pub(crate) fn range_fault(value: &Value, low: &Value, high: &Value) -> Option<PlanKind> {
+    let compare = |a: &Value, b: &Value| -> Result<Ordering, PlanKind> {
+        match (a, b) {
+            (Value::Quantity(a), Value::Quantity(b)) => a
+                .compare(b)
+                .map_err(|error| quantity_fault(&error, PlanKind::ValueType)),
+            (Value::Int(a), Value::Int(b)) => Ok(a.cmp(b)),
+            (Value::Address(a), Value::Address(b)) => Ok(a.cmp(b)),
+            _ => Err(PlanKind::ValueType),
+        }
+    };
+    match (compare(value, low), compare(value, high)) {
+        (Err(kind), _) | (_, Err(kind)) => Some(kind),
+        (Ok(Ordering::Less), _) | (_, Ok(Ordering::Greater)) => Some(PlanKind::RangeExceeded),
+        _ => None,
+    }
+}
+
+/// Why a profile gives no value for a place.
+enum DutFault {
+    /// The path is not a value of this profile (`dut-value-missing`).
+    Missing,
+    /// The value does not fit the place.
+    Kind(PlanKind),
+}
+
+/// Whether `profile` holds a value at `path`.
+pub(crate) fn holds(profile: &DutProfile, path: &[&str]) -> bool {
+    !matches!(
+        profile.value_at(path),
+        DutValue::Missing | DutValue::NotAValue
+    )
+}
+
+/// The value `$dut.<path>` of `profile` for a place of type `place` (section 3.3): a quantity
+/// of the place's dimension, a text, an integer (an address when the place is one), a `bool`,
+/// or for an image the path its entry writes.
+fn dut_value(profile: &DutProfile, path: &[&str], place: &ValueType) -> Result<Value, DutFault> {
+    match (profile.value_at(path), place) {
+        (DutValue::Missing | DutValue::NotAValue, _) => Err(DutFault::Missing),
+        (DutValue::Quantity(quantity), ValueType::Quantity(dimension)) => {
+            if quantity.unit.dimension == *dimension {
+                Ok(Value::Quantity(quantity))
+            } else {
+                Err(DutFault::Kind(PlanKind::DimensionMismatch))
+            }
+        }
+        (DutValue::Text(text), ValueType::Text) => Ok(Value::Text(text)),
+        (DutValue::Int(number), ValueType::Int) => Ok(Value::Int(number)),
+        (DutValue::Int(number), ValueType::Address) => u64::try_from(number)
+            .map(Value::Address)
+            .map_err(|_| DutFault::Kind(PlanKind::ValueType)),
+        (DutValue::Bool(flag), ValueType::Bool) => Ok(Value::Bool(flag)),
+        (DutValue::Image(name), ValueType::Image | ValueType::Path) => profile
+            .images
+            .iter()
+            .find(|image| image.name == name)
+            .map(|image| Value::Path(image.path.value.clone()))
+            .ok_or(DutFault::Missing),
+        _ => Err(DutFault::Kind(PlanKind::ValueType)),
+    }
+}
+
+/// The value `$dut.<path>` of `profile` with its type, for a `for each` line.
+fn dut_listed(profile: &DutProfile, path: &[&str]) -> Option<(Value, ValueType)> {
+    Some(match profile.value_at(path) {
+        DutValue::Quantity(quantity) => {
+            let dimension = quantity.unit.dimension.clone();
+            (Value::Quantity(quantity), ValueType::Quantity(dimension))
+        }
+        DutValue::Text(text) => (Value::Text(text), ValueType::Text),
+        DutValue::Int(number) => (Value::Int(number), ValueType::Int),
+        DutValue::Bool(flag) => (Value::Bool(flag), ValueType::Bool),
+        DutValue::Image(name) => {
+            let image = profile.images.iter().find(|image| image.name == name)?;
+            (Value::Path(image.path.value.clone()), ValueType::Image)
+        }
+        DutValue::Missing | DutValue::NotAValue => return None,
+    })
+}
+
+impl Binder<'_> {
+    /// The written value of a line of `ctx` bound to the place's type, or `None` after its
+    /// finding.
+    pub(crate) fn value(
+        &mut self,
+        ctx: &Ctx,
+        written: &Spanned<ValueExpr>,
+        place: &ValueType,
+    ) -> Option<Bound> {
+        let range = written.range;
+        match &written.value {
+            ValueExpr::Reference(Reference::Name { name, field }) => {
+                self.named(ctx, name, field.as_ref(), range, place)
+            }
+            ValueExpr::Reference(Reference::Dut { path }) => self.dut(ctx, path, range, place),
+            _ => match literal(written, place, self.registry.units()) {
+                Ok(value) => Some(Bound {
+                    value: PlanValue::Literal(value.clone()),
+                    known: Known::One(value),
+                    range,
+                }),
+                Err(NoValue(kind, at)) => {
+                    self.report(ctx, kind, at);
+                    None
+                }
+            },
+        }
+    }
+
+    /// A duration of a `wait`, a `within` or a `timeout`: a time that is a whole number of
+    /// nanoseconds from 0 to `u64` ns, checked for every value it can have.
+    pub(crate) fn duration(&mut self, ctx: &Ctx, written: &Spanned<ValueExpr>) -> Option<Bound> {
+        let bound = self.value(ctx, written, &ValueType::Quantity(Dimension::Duration))?;
+        let mut whole = true;
+        match &bound.known {
+            Known::One(Value::Quantity(time)) => {
+                if let Some(kind) = duration_fault(time) {
+                    self.report(ctx, kind, bound.range);
+                    whole = false;
+                }
+            }
+            Known::Each(located) => {
+                for at in located {
+                    if let Value::Quantity(time) = &at.value
+                        && let Some(kind) = duration_fault(time)
+                    {
+                        self.findings.report(at.file, kind, at.range);
+                        whole = false;
+                    }
+                }
+            }
+            _ => {}
+        }
+        whole.then_some(bound)
+    }
+
+    /// A `$name` of a line: the caller's value of a `param` of the group, or the slot of a
+    /// loop variable or a `let`, of a type that fits the place (`ref-type`); no such name is
+    /// `ref-unknown`. A field of a name (`$name.field`) is not a value of this plan
+    /// (`ref-type`): a slot holds one field.
+    fn named(
+        &mut self,
+        ctx: &Ctx,
+        name: &Name,
+        field: Option<&Name>,
+        range: ByteRange,
+        place: &ValueType,
+    ) -> Option<Bound> {
+        let answer = match self.lookup(ctx, name) {
+            None => Err(PlanKind::RefUnknown),
+            Some(_) if field.is_some() => Err(PlanKind::RefType),
+            Some(Named::Value {
+                value,
+                known,
+                value_type,
+            }) if fits(value_type, place) => Ok(Bound {
+                value: value.clone(),
+                known: known.clone(),
+                range,
+            }),
+            Some(Named::Slot {
+                id,
+                value_type: Some(value_type),
+                known,
+                ..
+            }) if fits(value_type, place) => Ok(Bound {
+                value: PlanValue::Slot(*id),
+                known: known.clone(),
+                range,
+            }),
+            Some(_) => Err(PlanKind::RefType),
+        };
+        match answer {
+            Ok(bound) => Some(bound),
+            Err(kind) => {
+                self.report(ctx, kind, range);
+                None
+            }
+        }
+    }
+
+    /// `$dut.<path>`: the value the run's profile holds at `path`, of a type that fits the
+    /// place; a path the profile does not hold is `dut-value-missing` with the profile. The
+    /// profiles of `ctx.check` are asked too. Without a profile of the run the value is not
+    /// known and the line has no node (the plan says it has no profile).
+    fn dut(
+        &mut self,
+        ctx: &Ctx,
+        path: &[Name],
+        range: ByteRange,
+        place: &ValueType,
+    ) -> Option<Bound> {
+        let segments: Vec<&str> = path.iter().map(Name::as_str).collect();
+        let text = segments.join(".");
+        let answer = self
+            .dut
+            .map(|profile| (profile, dut_value(profile, &segments, place)));
+        let bound = match answer {
+            None => None,
+            Some((_, Ok(value))) => Some(Bound {
+                value: PlanValue::Dut {
+                    path: text,
+                    value: value.clone(),
+                },
+                known: Known::One(value),
+                range,
+            }),
+            Some((profile, Err(DutFault::Missing))) => {
+                self.missing_value(ctx, profile, range);
+                None
+            }
+            Some((_, Err(DutFault::Kind(kind)))) => {
+                self.report(ctx, kind, range);
+                None
+            }
+        };
+        self.dut_in_listed(ctx, &segments, range);
+        bound
+    }
+
+    /// `dut-value-missing` for `profile` on the `$dut` token at `range`.
+    fn missing_value(&mut self, ctx: &Ctx, profile: &DutProfile, range: ByteRange) {
+        self.report_with(
+            ctx,
+            PlanKind::DutValueMissing,
+            range,
+            DiagnosticData::Profile {
+                profile: profile.name.clone(),
+                limit: None,
+            },
+        );
+    }
+
+    /// `dut-value-missing` for every profile of `ctx.check` that does not hold `path`.
+    pub(crate) fn dut_in_listed(&mut self, ctx: &Ctx, path: &[&str], range: ByteRange) {
+        let listed = self.listed;
+        for index in &ctx.check {
+            if let Some(Listed::Profile(input)) = listed.get(*index)
+                && !holds(input.profile, path)
+            {
+                self.missing_value(ctx, input.profile, range);
+            }
+        }
+    }
+
+    /// A value of a `for each` line with its type: written, `$dut.<path>` or a `$name`.
+    pub(crate) fn listed_value(
+        &mut self,
+        ctx: &Ctx,
+        written: &Spanned<ValueExpr>,
+    ) -> Option<(Bound, ValueType)> {
+        let range = written.range;
+        match &written.value {
+            ValueExpr::Reference(Reference::Name { name, field }) => {
+                let found = match (self.lookup(ctx, name), field) {
+                    (None, _) => {
+                        self.report(ctx, PlanKind::RefUnknown, range);
+                        return None;
+                    }
+                    (Some(Named::Value { value_type, .. }), None) => Some(value_type.clone()),
+                    (
+                        Some(Named::Slot {
+                            value_type: Some(value_type),
+                            ..
+                        }),
+                        None,
+                    ) => Some(value_type.clone()),
+                    _ => None,
+                };
+                let Some(value_type) = found else {
+                    self.report(ctx, PlanKind::RefType, range);
+                    return None;
+                };
+                let bound = self.named(ctx, name, None, range, &value_type)?;
+                Some((bound, value_type))
+            }
+            ValueExpr::Reference(Reference::Dut { path }) => {
+                let segments: Vec<&str> = path.iter().map(Name::as_str).collect();
+                let answer = match self.dut {
+                    None => None,
+                    Some(profile) => match dut_listed(profile, &segments) {
+                        Some((value, value_type)) => Some((
+                            Bound {
+                                value: PlanValue::Dut {
+                                    path: segments.join("."),
+                                    value: value.clone(),
+                                },
+                                known: Known::One(value),
+                                range,
+                            },
+                            value_type,
+                        )),
+                        None => {
+                            self.missing_value(ctx, profile, range);
+                            None
+                        }
+                    },
+                };
+                self.dut_in_listed(ctx, &segments, range);
+                answer
+            }
+            _ => match listed(written, self.registry.units()) {
+                Ok((value, value_type)) => Some((
+                    Bound {
+                        value: PlanValue::Literal(value.clone()),
+                        known: Known::One(value),
+                        range,
+                    },
+                    value_type,
+                )),
+                Err(NoValue(kind, at)) => {
+                    self.report(ctx, kind, at);
+                    None
+                }
+            },
+        }
+    }
+
+    /// The finding of a group file's `param` line that `hbs_catalog::group_command` refused,
+    /// as a finding of this layer (`unit-unknown` or `value-type`) on its range.
+    pub(crate) fn param_finding(&mut self, file: usize, found: &Diagnostic) {
+        let kind = if found.kind.0 == PlanKind::UnitUnknown.as_str() {
+            PlanKind::UnitUnknown
+        } else {
+            PlanKind::ValueType
+        };
+        let mut diagnostic = finding(kind, found.range, DiagnosticData::None);
+        diagnostic.message.clone_from(&found.message);
+        self.findings.push(file, diagnostic);
     }
 }

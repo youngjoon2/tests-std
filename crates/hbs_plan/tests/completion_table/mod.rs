@@ -27,12 +27,6 @@ fn every_caret_and_patch_lies_in_its_text() {
         assert!(!case.expected.candidates.is_empty(), "{}", case.name);
         for candidate in &case.expected.candidates {
             assert!(!candidate.label.is_empty(), "{}", case.name);
-            assert_ne!(
-                candidate.kind,
-                CandidateKind::NotInThisStage,
-                "{}",
-                case.name
-            );
             assert!(!candidate.patches.is_empty(), "{}", case.name);
             let mut end = 0;
             for patch in &candidate.patches {

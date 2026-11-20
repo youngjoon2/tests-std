@@ -1,160 +1,238 @@
-//! The roles of a file: each `uses` line bound to a type of the registry and to a role of the
-//! DUT profile, and the type's safe state lowered for the role (description document, section
-//! 4.1).
+//! The roles of a test file: each `uses` line bound to a type of the registry and to a role of
+//! the DUT profile, and the role's safe state (description document, sections 4.1 and 4.10
+//! item 8).
 
-use hbs_catalog::{DeviceType, EffectDecl, SafeDecl, TypeLookup};
-use hbs_schema::{Name, TypeName};
-use hbs_script::{NodeKind, Operand, Script, Uses};
+use hbs_catalog::{DeviceType, SafeLookup, TypeLookup};
+use hbs_schema::Name;
+use hbs_script::{NodeKind, Operand, Uses};
 use hbs_text::ByteRange;
 
-use crate::build::Binder;
+use crate::bind::{Binder, BoundRole, Ctx, Roles};
 use crate::kind::PlanKind;
-use crate::observe::Place;
+use crate::node::Observation;
 use crate::plan::{PlanRole, PlanSafe, RoleSafe};
 
-/// A role of the file's `uses` lines.
+/// A role of the test file's `uses` lines.
 #[derive(Clone, Copy)]
 pub(crate) struct RoleSlot<'a> {
     pub(crate) name: &'a Name,
-    /// The role's type when its `uses` line bound. A line that names a role whose `uses`
-    /// line did not bind gets no node and no finding of its own: the finding of the `uses`
-    /// line stands for it.
+    /// The role's type when its `uses` line bound. A line that names a role whose `uses` line
+    /// did not bind gets no node and no finding of its own: the finding of the `uses` line
+    /// stands for it.
     pub(crate) bound: Option<&'a DeviceType>,
+    /// The groups the DUT role needs; `None` without a profile.
+    pub(crate) needs: Option<&'a [Name]>,
+}
+
+/// What the safe state of a role is.
+enum SafeAnswer {
+    Known(Box<RoleSafe>),
+    /// Without a profile, a type whose roles choose their position and that has no default:
+    /// the position is the profile's, so the plan cannot say.
+    NotKnown,
+    /// A finding says why not.
+    Refused,
 }
 
 impl<'a> Binder<'a> {
-    /// The roles of the `uses` lines, in line order. A second `uses` line of a role is
-    /// `role-duplicate` and binds nothing.
-    pub(crate) fn bind_roles(&mut self) -> Vec<PlanRole> {
-        let script: &'a Script = self.input.script;
+    /// The roles of the `uses` lines of the test file, in line order, each with the range of
+    /// its role token. A second `uses` line of a role is `role-duplicate` and binds nothing.
+    ///
+    /// Without a profile a role whose safe position only the profile can give binds its lines
+    /// to its type and has no `PlanRole` (description document, section 4.10 item 10).
+    pub(crate) fn bind_roles(&mut self) -> Vec<(PlanRole, ByteRange)> {
+        let Some(unit) = self.units.first() else {
+            return Vec::new();
+        };
+        let script = unit.source.script;
         let mut planned = Vec::new();
         for node in &script.nodes {
             let NodeKind::Uses(uses) = &node.kind else {
                 continue;
             };
-            if self.role(&uses.role.value).is_some() {
+            if self.roles.iter().any(|slot| *slot.name == uses.role.value) {
                 self.findings
-                    .report(PlanKind::RoleDuplicate, uses.role.range);
+                    .report(0, PlanKind::RoleDuplicate, uses.role.range);
                 continue;
             }
-            let bound = self.bind_uses(uses);
+            let (bound, role) = self.bind_uses(uses);
+            let needs = self.dut.and_then(|dut| {
+                dut.roles
+                    .iter()
+                    .find(|role| role.name == uses.role.value)
+                    .map(|role| role.needs.as_slice())
+            });
             self.roles.push(RoleSlot {
                 name: &uses.role.value,
-                bound: bound.as_ref().map(|(kind, _)| *kind),
+                bound,
+                needs,
             });
-            planned.extend(bound.map(|(_, role)| role));
+            planned.extend(role.map(|role| (role, uses.role.range)));
         }
         planned
     }
 
-    /// One `uses` line. Every check that does not depend on another's answer reports: the
-    /// role in the DUT profile, the type in the registry, and, once the type is found, the
-    /// groups and the safe state. The role binds only when all pass.
-    fn bind_uses(&mut self, uses: &'a Uses) -> Option<(&'a DeviceType, PlanRole)> {
+    /// One `uses` line. Every check that does not depend on another's answer reports: the role
+    /// in the DUT profile, the type in the registry, and, once the type is found, the groups and
+    /// the safe state. The role binds only when all pass.
+    fn bind_uses(&mut self, uses: &'a Uses) -> (Option<&'a DeviceType>, Option<PlanRole>) {
         let mut bound = true;
         let declared = self
-            .input
             .dut
-            .roles
-            .iter()
-            .find(|role| role.name == uses.role.value);
-        match declared {
-            None => {
-                self.findings
-                    .report(PlanKind::RoleUndeclared, uses.role.range);
-                bound = false;
+            .and_then(|dut| dut.roles.iter().find(|role| role.name == uses.role.value));
+        if self.dut.is_some() {
+            match declared {
+                None => {
+                    self.findings
+                        .report(0, PlanKind::RoleUndeclared, uses.role.range);
+                    bound = false;
+                }
+                Some(role) if role.type_name.as_str() != uses.type_name.value.as_str() => {
+                    self.findings
+                        .report(0, PlanKind::RoleTypeMismatch, uses.type_name.range);
+                    bound = false;
+                }
+                Some(_) => {}
             }
-            Some(role) if role.type_name.as_str() != uses.type_name.value.as_str() => {
-                self.findings
-                    .report(PlanKind::RoleTypeMismatch, uses.type_name.range);
-                bound = false;
-            }
-            Some(_) => {}
         }
-        let kind = self.find_type(uses)?;
-        // Stage-1 types declare no group (description document, section 4.1).
+        let Some(kind) = self.find_type(uses) else {
+            return (None, None);
+        };
         for group in &uses.needs {
-            self.findings.report(PlanKind::GroupMissing, group.range);
-            bound = false;
+            let offered = kind.groups.contains(&group.value)
+                && declared.is_none_or(|role| role.needs.contains(&group.value));
+            if !offered {
+                self.findings.report(0, PlanKind::GroupMissing, group.range);
+                bound = false;
+            }
         }
-        let safe = self.safe(kind, &uses.role.value, uses.type_name.range);
-        match safe {
-            Some(safe) if bound => Some((
-                kind,
-                PlanRole {
-                    role: uses.role.value.clone(),
-                    type_id: kind.id.clone(),
-                    position: None,
-                    safe: RoleSafe::Reach(safe),
-                },
-            )),
-            _ => None,
+        let word = declared.and_then(|role| role.safe.as_ref().map(|safe| &safe.value));
+        let needs = declared.map(|role| role.needs.as_slice());
+        // The safe word is the profile role's: it is looked at only for a role the line binds
+        // (S2-C3 row h2, 4.13.1).
+        let answer = self.safe(kind, &uses.role.value, needs, word, uses, bound);
+        let role = |safe| PlanRole {
+            role: uses.role.value.clone(),
+            type_id: kind.id.clone(),
+            position: word.cloned(),
+            safe,
+        };
+        match answer {
+            SafeAnswer::Known(safe) if bound => (Some(kind), Some(role(*safe))),
+            SafeAnswer::NotKnown if bound => (Some(kind), None),
+            _ => (None, None),
         }
     }
 
-    /// The type of the `uses` line's bare type name: one major of the registry, or
+    /// The type of the `uses` line's type name: one major of the registry (or the pinned one),
     /// `unresolved` when none has it and `type-ambiguous` when two or more have it.
     fn find_type(&mut self, uses: &Uses) -> Option<&'a DeviceType> {
-        let registry = self.input.registry;
+        let registry = self.registry;
         let range = uses.type_name.range;
-        // A name is always a type name, so `None` does not occur; no type is found by it.
-        let answer =
-            TypeName::new(uses.type_name.value.as_str()).map(|name| registry.lookup(&name));
-        match answer {
-            Some(TypeLookup::Found(kind)) => Some(kind),
-            Some(TypeLookup::Ambiguous(_)) => {
-                self.findings.report(PlanKind::TypeAmbiguous, range);
+        match registry.lookup(&uses.type_name.value) {
+            TypeLookup::Found(kind) => Some(kind),
+            TypeLookup::Ambiguous(_) => {
+                self.findings.report(0, PlanKind::TypeAmbiguous, range);
                 None
             }
-            Some(TypeLookup::Missing) | None => {
-                self.findings.report(PlanKind::Unresolved, range);
+            TypeLookup::Missing => {
+                self.findings.report(0, PlanKind::Unresolved, range);
                 None
             }
         }
     }
 
-    /// The type's safe state lowered for `role`: the safe verb, its effect class, and the
-    /// confirmation condition as an observation of the role, read the way the `.hbt`
-    /// conditions are (section 4.4).
+    /// The safe state of a role whose profile writes the position `word` (`DeviceType::
+    /// safe_for`): the verb, its effect on this role (`DeviceType::effect_of`) and the
+    /// confirmation as an observation of the role (`Reach`), a position that sends nothing
+    /// (`Nothing`), or a type without a safe state (`NoneDeclared`). A word the type does not
+    /// have is `safe-word-unknown`, a missing one where the type has no default
+    /// `safe-word-missing`, both on the role token, for a role whose profile role and type the
+    /// line `bound` already.
     ///
-    /// The type file is not this document, so a finding about the safe state of a type is
-    /// put on the type token `at` of the `uses` line. A decoded type always has its safe
-    /// verb and a bare-name confirmation of a reading it has.
-    ///
-    /// A safe state the role chooses (`SafeDecl::ByRole`), a type without one
-    /// (`SafeDecl::None`) and a safe verb whose effect depends on the role are forms of
-    /// contract 24 this binder does not implement yet: `not-supported-yet` at `at` (S2-C plan
-    /// W-2; the wave package of this crate binds them with `DeviceType::safe_for`).
-    fn safe(&mut self, kind: &'a DeviceType, role: &Name, at: ByteRange) -> Option<PlanSafe> {
-        let SafeDecl::Fixed(declared) = &kind.safe else {
-            self.findings.report(PlanKind::NotSupportedYet, at);
-            return None;
-        };
-        let Some(verb) = kind.verb(&declared.verb) else {
-            self.findings.report(PlanKind::Unresolved, at);
-            return None;
-        };
-        let EffectDecl::Always(effect) = verb.effect else {
-            self.findings.report(PlanKind::NotSupportedYet, at);
-            return None;
-        };
-        let confirm = &declared.confirm;
-        let reading = match &confirm.left {
-            Operand::Bare(reading) => reading,
-            Operand::Reading { .. } => {
-                self.findings.report(PlanKind::OperandNotAllowed, at);
-                return None;
+    /// The type file is not this document, so a finding about the type's own safe state is put
+    /// on the type token of the `uses` line.
+    fn safe(
+        &mut self,
+        kind: &'a DeviceType,
+        role: &'a Name,
+        needs: Option<&'a [Name]>,
+        word: Option<&'a Name>,
+        uses: &Uses,
+        bound: bool,
+    ) -> SafeAnswer {
+        let at = uses.type_name.range;
+        match kind.safe_for(word) {
+            SafeLookup::Reach(state) => {
+                let Some(verb) = kind.verb(&state.verb) else {
+                    self.findings.report(0, PlanKind::Unresolved, at);
+                    return SafeAnswer::Refused;
+                };
+                let Some(effect) = kind.effect_of(&state.verb, word) else {
+                    self.findings.report(0, PlanKind::Unresolved, at);
+                    return SafeAnswer::Refused;
+                };
+                let Operand::Bare(reading) = &state.confirm.left else {
+                    self.findings.report(0, PlanKind::OperandNotAllowed, at);
+                    return SafeAnswer::Refused;
+                };
+                let ctx = Ctx {
+                    file: 0,
+                    path: Vec::new(),
+                    roles: Roles::File,
+                    check: Vec::new(),
+                    in_step: false,
+                    loops: 0,
+                    calls: Vec::new(),
+                    floor: self.names.len(),
+                    frame: self.names.len(),
+                    counter: 0,
+                    at: Some(at),
+                };
+                let lowered = BoundRole {
+                    name: role,
+                    kind,
+                    needs,
+                };
+                let Some(source) =
+                    self.reading_source(&ctx, lowered, reading, None, Vec::new(), at)
+                else {
+                    return SafeAnswer::Refused;
+                };
+                if source.event {
+                    self.findings.report(0, PlanKind::NeedsWindow, at);
+                    return SafeAnswer::Refused;
+                }
+                let Some(test) = self.test(&ctx, &source, &state.confirm.test) else {
+                    return SafeAnswer::Refused;
+                };
+                SafeAnswer::Known(Box::new(RoleSafe::Reach(PlanSafe {
+                    verb: verb.name.clone(),
+                    effect,
+                    confirm: Observation {
+                        source: source.source,
+                        test,
+                    },
+                })))
             }
-            _ => {
-                self.findings.report(PlanKind::NotSupportedYet, at);
-                return None;
+            SafeLookup::Nothing => SafeAnswer::Known(Box::new(RoleSafe::Nothing)),
+            SafeLookup::NoneDeclared => SafeAnswer::Known(Box::new(RoleSafe::NoneDeclared)),
+            SafeLookup::WordUnknown => {
+                if self.dut.is_some() && bound {
+                    self.findings
+                        .report(0, PlanKind::SafeWordUnknown, uses.role.range);
+                }
+                SafeAnswer::Refused
             }
-        };
-        let confirm = self.observe(role, kind, reading, None, &confirm.test, Place::All(at))?;
-        Some(PlanSafe {
-            verb: verb.name.clone(),
-            effect,
-            confirm,
-        })
+            SafeLookup::WordMissing => {
+                if self.dut.is_some() && bound {
+                    self.findings
+                        .report(0, PlanKind::SafeWordMissing, uses.role.range);
+                    SafeAnswer::Refused
+                } else {
+                    SafeAnswer::NotKnown
+                }
+            }
+        }
     }
 }
