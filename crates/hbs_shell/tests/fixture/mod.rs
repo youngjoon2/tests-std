@@ -2,8 +2,8 @@
 //!
 //! The property tests check each fixture with small rules written here, never with the
 //! code under test, so a fixture that contradicts S1-CG plan 3.6 fails on its own. The
-//! fixtures of contract 48 (`close_window`, `layout_text`) are tested in `contract48`
-//! (S2-CGa row 2).
+//! fixtures of contract 48 (`close_window`, `contract48`, `layout_text` and the two new key
+//! rows with the evidence of reference 3.2) are tested in `contract48` (S2-CGa row 2).
 
 mod contract48;
 
@@ -105,7 +105,10 @@ fn every_key_with_zed_evidence_is_that_row_of_reference_9_9_or_10_7() {
             "{key}: no row of {section} binds it to {action} in {context}"
         );
     }
-    assert_eq!(zed_rows, 7, "the seven keys of contract 46 follow Zed");
+    assert_eq!(
+        zed_rows, 8,
+        "the seven keys of contract 46 and ctrl-p of contract 48 follow Zed"
+    );
 }
 
 #[test]
@@ -119,7 +122,7 @@ fn every_key_is_a_row_of_ux_7_1_with_its_source() {
             .unwrap_or_else(|| panic!("{key} is not a key of ux.md 7.1"));
         let source = &row[2];
         match evidence {
-            Evidence::Zed { section, .. } => assert!(
+            Evidence::Zed { section, .. } | Evidence::ZedKeyTable { section, .. } => assert!(
                 source.contains(&format!("참고서 §{section}")),
                 "{key}: ux.md 7.1 gives {source:?}, the copy reference {section}"
             ),
@@ -137,7 +140,7 @@ fn the_keys_are_distinct_and_none_is_reserved() {
         .into_iter()
         .map(|(key, _, _)| key)
         .collect();
-    assert_eq!(keys.len(), 10);
+    assert_eq!(keys.len(), 12);
     for key in keys {
         assert!(!RESERVED_KEYS.contains(&key), "{key}");
     }

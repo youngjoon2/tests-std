@@ -1,0 +1,12 @@
+{
+  "regions": {
+    "auxiliary": {"active_panel": null, "preferred": {"height_rem": 7}, "open": false},
+    "bottom": {"open": true, "active_panel": null, "preferred": {"height_rem": 12.25}},
+    "right": {"open": false, "preferred": {"width_rem": 18}, "active_panel": "개요"},
+    "center": {"preferred": "flexible", "open": true, "active_panel": "primary"},
+    "left": {"open": true, "preferred": {"width_rem": 16.5}, "active_panel": "explorer"}
+  },
+  "maximized": true,
+  "normal_bounds": {"height": 900, "width": 1440, "y": 64, "x": -8},
+  "version": 1
+}

@@ -419,3 +419,110 @@ fn rejected_state_stays_available_and_error_is_visible(cx: &mut TestAppContext) 
         assert_eq!(s.state(), LayoutState::default());
     });
 }
+
+// --- contract 48: a press on the active entry of the center strip --------------------------
+//
+// The kit reports a pointer press on the selected tab as `TabSelected { changed: false }`
+// (`hbs_ui.md` 28.11, from package S2-G1). The shell takes it as a press: a document tab
+// becomes active again and its view gets focus; a registered panel keeps focus where the
+// strip put it (`hbs_shell.md` 48.9). The strip's event is emitted here directly, so the
+// shell's part holds before and after the kit's.
+
+struct DocView {
+    focus: FocusHandle,
+}
+impl Render for DocView {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().track_focus(&self.focus).size_full()
+    }
+}
+impl Focusable for DocView {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Fixture {
+    /// Opens a document tab `id` whose view is a focusable box; gives the view's handle.
+    fn open_document(&mut self, id: &str) -> (TabId, FocusHandle) {
+        let tab = TabId::new(id.to_owned()).unwrap();
+        let shell = self.view.clone();
+        let focus = self.cx.update(|window, cx| {
+            let view = cx.new(|cx| DocView {
+                focus: focus_handle(0, cx),
+            });
+            let focus = view.read(cx).focus.clone();
+            let document = crate::DocumentTab::new(tab.clone(), id.to_owned(), view, cx);
+            shell
+                .update(cx, |shell, cx| shell.open_tab(document, window, cx))
+                .unwrap();
+            focus
+        });
+        self.draw();
+        (tab, focus)
+    }
+
+    /// Emits the center strip's event for a pointer press on its entry `index` that did not
+    /// change the selection.
+    fn press_selected(&mut self, index: usize) {
+        let shell = self.view.clone();
+        self.cx.update(|_, cx| {
+            let strip = shell.read(cx).center_strip.clone();
+            strip.update(cx, |_, cx| {
+                cx.emit(TabSelected {
+                    index,
+                    cause: hbs_ui::tabs::TabSelectCause::Pointer,
+                    changed: false,
+                })
+            });
+        });
+        self.draw();
+    }
+}
+
+#[gpui::test]
+fn a_press_on_the_active_document_tab_focuses_its_view(cx: &mut TestAppContext) {
+    let mut f = Fixture::new(cx, false, None);
+    let (_, _) = f.open_document("doc-a");
+    let (b, b_focus) = f.open_document("doc-b");
+    let shell = f.view.clone();
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let sink = events.clone();
+    let _subscription = f.cx.update(|_, cx| {
+        cx.subscribe(&shell, move |_, event: &crate::TabEvent, _| {
+            sink.borrow_mut().push(event.clone())
+        })
+    });
+    // Focus leaves the view (to the status bar), the tab stays active.
+    f.cx.update(|w, cx| {
+        let status = shell.read(cx).status_focus.focus_handle();
+        w.focus(&status, cx);
+    });
+    f.draw();
+    f.cx.update(|w, _| assert!(!b_focus.is_focused(w)));
+    // The registered panels come first in the strip; there are none, so `doc-b` is entry 1.
+    f.press_selected(1);
+    f.cx.update(|w, _| assert!(b_focus.is_focused(w)));
+    assert_eq!(
+        f.view.read_with(&f.cx, |s, _| s.active_tab()),
+        Some(b.clone())
+    );
+    assert_eq!(*events.borrow(), [crate::TabEvent::Activated { id: b }]);
+}
+
+#[gpui::test]
+fn a_press_on_the_active_registered_panel_leaves_focus_where_it_is(cx: &mut TestAppContext) {
+    let mut f = Fixture::new(cx, true, None);
+    f.focus_region(Region::Left);
+    let state = f.state();
+    f.press_selected(0);
+    f.cx.update(|w, cx| {
+        assert!(
+            f.view.read(cx).regions[Region::Left.index()]
+                .focus_handle()
+                .contains_focused(w, cx)
+        );
+    });
+    assert_eq!(f.state(), state);
+    assert_eq!(f.view.read_with(&f.cx, |s, _| s.active_tab()), None);
+}

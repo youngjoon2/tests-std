@@ -4,32 +4,47 @@
 //! registrant's question, notices, two keys and the text form of the layout state.
 mod command;
 mod document_tab;
+mod finder;
 #[cfg(feature = "fixtures")]
 pub mod fixtures;
 mod keymap;
 mod layout;
 mod layout_text;
+mod notice;
+mod prompt;
 mod registry;
 mod shell;
 mod state;
+mod window_close;
 
 pub use command::{
     Availability, COMMAND_TAB_CLOSE, COMMAND_TAB_NEXT, COMMAND_TAB_PREVIOUS, COMMAND_TAB_SAVE,
-    Command, CommandContext, OneLine, PALETTE_EMPTY, PALETTE_PLACEHOLDER, SHELL_COMMANDS,
-    ShellError, UNAVAILABLE_NO_DOCUMENT_TAB, UNAVAILABLE_NO_OTHER_TAB,
+    Command, CommandContext, OneLine, PALETTE_EMPTY, PALETTE_PLACEHOLDER, SETTINGS_OPEN,
+    SHELL_COMMANDS, ShellError, UNAVAILABLE_NO_DOCUMENT_TAB, UNAVAILABLE_NO_OTHER_TAB,
 };
 pub use document_tab::{
     DocumentTab, TabError, TabEvent, TabId, TabInfo, UNSAVED_CONFIRM_CANCEL,
     UNSAVED_CONFIRM_CHOICES, UNSAVED_CONFIRM_DETAIL, UNSAVED_CONFIRM_TITLE,
     unsaved_confirm_message,
 };
+pub use finder::{
+    FILE_FINDER, FINDER_FOREGROUND_MAX, FINDER_MORE, FINDER_RESULTS_MAX, FinderEvent, FinderId,
+    FinderItem, FinderSpec,
+};
 pub use keymap::{KEYMAP, RESERVED_KEYS, ShellAction, install_keymap};
 pub use layout::{Layout, Visibility};
+pub use layout_text::{LAYOUT_TEXT_EXCERPT_MAX, LayoutTextError, layout_from_text, layout_to_text};
+pub use notice::ShellNotice;
+pub use prompt::PromptEvent;
 pub use registry::{Panel, RegistrationError, Registry, StatusItem};
 pub use shell::{LayoutChanged, Shell, ShellFrame, ShellOverlay};
 pub use state::{
     INITIAL_SIZE, LayoutState, NATIVE_MIN, NoUsableDisplay, PlacementAdjusted, PreferredSize,
     PreparedLayout, Rect, Region, RegionState, RejectedState, STATE_VERSION, StateError,
+};
+pub use window_close::{
+    CLOSE_WINDOW_CANCEL, CLOSE_WINDOW_CHOICES, CLOSE_WINDOW_NAMES_MAX, CLOSE_WINDOW_TITLE,
+    CloseCancel, WindowEvent, close_window_message,
 };
 
 #[cfg(test)]

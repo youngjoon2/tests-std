@@ -6,13 +6,13 @@
 // Contract 48 (stage 2) adds `shell_finder.rs`, `shell_window.rs` and `shell_prompt.rs` the
 // same way.
 use crate::{
-    Command, Layout, LayoutState, PreferredSize, PreparedLayout, Rect, Region, Registry,
-    RejectedState, StateError, TabId, TabInfo, Visibility,
+    Command, FinderId, Layout, LayoutState, PreferredSize, PreparedLayout, Rect, Region, Registry,
+    RejectedState, ShellNotice, StateError, TabId, TabInfo, Visibility,
 };
 use crate::{
     keymap::{
-        CloseTab, NextRegion, NextTab, OpenMenu, PreviousRegion, PreviousTab, SaveTab,
-        TogglePalette,
+        CloseTab, NextRegion, NextTab, OpenMenu, OpenSettings, PreviousRegion, PreviousTab,
+        SaveTab, ToggleFileFinder, TogglePalette,
     },
     layout::{CENTER_H, CENTER_W, LOWER_MIN, SIDE_MIN},
     registry::MenuCallback,
@@ -80,8 +80,9 @@ pub struct ShellFrame {
     /// The active document tab of the render; `None` while a registered panel or nothing
     /// is active (contract 46).
     pub active_tab: Option<TabId>,
-    /// Where the overlay layer (palette or confirmation) was painted; `None` when none was
-    /// shown (contract 46).
+    /// Where the overlay layer was painted (the palette or the confirmation of contract 46;
+    /// the finder, the window-close confirmation or a question of contract 48); `None` when
+    /// none was shown.
     pub overlay: Option<Rect>,
 }
 impl Default for ShellFrame {
@@ -110,6 +111,12 @@ pub enum ShellOverlay {
     Palette,
     /// The unsaved-changes confirmation for the document tab `tab`.
     UnsavedConfirm { tab: TabId },
+    /// The finder `id` (contract 48).
+    Finder { id: FinderId },
+    /// The window-close confirmation (contract 48).
+    CloseWindowConfirm,
+    /// The registrant's question `id` (contract 48).
+    Prompt { id: SharedString },
 }
 
 /// An open document tab (contract 46).
@@ -191,6 +198,7 @@ pub struct Shell {
     commands: Vec<Command>,
 }
 impl EventEmitter<LayoutChanged> for Shell {}
+impl EventEmitter<ShellNotice> for Shell {}
 
 impl Shell {
     pub fn new(
@@ -927,6 +935,12 @@ impl Render for Shell {
             }))
             .on_action(cx.listener(|this, _: &PreviousTab, window, cx| {
                 this.shell_command(ShellCommand::Previous, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToggleFileFinder, window, cx| {
+                this.file_finder_key(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
+                this.command_key(crate::SETTINGS_OPEN, window, cx)
             }))
             .child(self.title_bar(style));
         if self.layout.too_small {

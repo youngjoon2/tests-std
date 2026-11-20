@@ -12,7 +12,9 @@ actions!(
         SaveTab,
         CloseTab,
         NextTab,
-        PreviousTab
+        PreviousTab,
+        ToggleFileFinder,
+        OpenSettings
     ]
 );
 
@@ -31,11 +33,18 @@ pub enum ShellAction {
     NextTab,
     /// Activates the entry before the active one in the center strip (contract 46).
     PreviousTab,
+    /// Runs the registrant's command `FILE_FINDER`, or closes the file finder when it is
+    /// shown (contract 48).
+    ToggleFileFinder,
+    /// Runs the registrant's command `SETTINGS_OPEN` (contract 48).
+    OpenSettings,
 }
 /// All shell bindings, fixed in code. Unmodified reserved keys have no action.
 /// Contract 4 gave the first three. Contract 46 adds the seven after them, each a row of
-/// the reference's tables 9.9 and 10.7 (`ux.md` 7.1). Adding a key is a contract change.
-pub const KEYMAP: [(&str, ShellAction); 10] = [
+/// the reference's tables 9.9 and 10.7 (`ux.md` 7.1). Contract 48 adds the last two: the
+/// file finder (reference 9.9) and the settings window (reference 3.2). Adding a key is a
+/// contract change.
+pub const KEYMAP: [(&str, ShellAction); 12] = [
     ("ctrl-alt-right", ShellAction::NextRegion),
     ("ctrl-alt-left", ShellAction::PreviousRegion),
     ("ctrl-alt-m", ShellAction::OpenMenu),
@@ -46,6 +55,8 @@ pub const KEYMAP: [(&str, ShellAction); 10] = [
     ("ctrl-f4", ShellAction::CloseTab),
     ("ctrl-pagedown", ShellAction::NextTab),
     ("ctrl-pageup", ShellAction::PreviousTab),
+    ("ctrl-p", ShellAction::ToggleFileFinder),
+    ("ctrl-,", ShellAction::OpenSettings),
 ];
 pub const RESERVED_KEYS: [&str; 5] = ["f5", "f6", "f9", "f10", "f11"];
 /// Register before hbs_ui::install_text_input_keymap. Every shell binding must
@@ -60,5 +71,7 @@ pub fn install_keymap(cx: &mut App) {
         ShellAction::CloseTab => KeyBinding::new(key, CloseTab, Some("Shell")),
         ShellAction::NextTab => KeyBinding::new(key, NextTab, Some("Shell")),
         ShellAction::PreviousTab => KeyBinding::new(key, PreviousTab, Some("Shell")),
+        ShellAction::ToggleFileFinder => KeyBinding::new(key, ToggleFileFinder, Some("Shell")),
+        ShellAction::OpenSettings => KeyBinding::new(key, OpenSettings, Some("Shell")),
     }));
 }

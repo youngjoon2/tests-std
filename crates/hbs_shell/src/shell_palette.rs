@@ -1,5 +1,6 @@
 //! The command palette: its list, availability, running commands, and the shell's four tab
-//! commands (contract 46; `hbs_shell.md` 46.5, 46.8).
+//! commands (contract 46; `hbs_shell.md` 46.5, 46.8). Contract 48 adds the keys that run a
+//! registrant's command and the notices of the query field (`hbs_shell.md` 48.5, 48.8, 48.10).
 //!
 //! A child module of `shell`, so it reads the shell's private fields. The list is built from
 //! rows asked when the palette opens; the kit's picker shows what it is given.
@@ -12,7 +13,7 @@ use super::{Layer, LayerKind, Shell};
 use crate::{
     Availability, COMMAND_TAB_CLOSE, COMMAND_TAB_NEXT, COMMAND_TAB_PREVIOUS, COMMAND_TAB_SAVE,
     CommandContext, OneLine, PALETTE_EMPTY, PALETTE_PLACEHOLDER, SHELL_COMMANDS, ShellError,
-    TabEvent, UNAVAILABLE_NO_DOCUMENT_TAB, UNAVAILABLE_NO_OTHER_TAB,
+    ShellNotice, TabEvent, UNAVAILABLE_NO_DOCUMENT_TAB, UNAVAILABLE_NO_OTHER_TAB,
 };
 use gpui::{App, Context, Entity, Focusable, SharedString, Window, prelude::*};
 use hbs_ui::picker::{Picker, PickerEvent, PickerItem, match_label};
@@ -172,6 +173,21 @@ impl Shell {
         Ok(())
     }
 
+    /// A key that runs the registrant's command `id` as `run_command` does (contract 48:
+    /// `ctrl-p` with no overlay, `ctrl-,`; `hbs_shell.md` 48.5, 48.10). While an overlay is
+    /// shown the key does nothing (46.6). A command that is not registered or cannot run now
+    /// runs nothing and the key does nothing, as a tab key without a document tab (46.5);
+    /// the palette lists such a command with its reason.
+    pub(super) fn command_key(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.layer.is_some() {
+            return;
+        }
+        match self.run_command(id, window, cx) {
+            Ok(()) | Err(ShellError::UnknownCommand(_) | ShellError::Unavailable { .. }) => {}
+            Err(other) => panic!("run_command has no other refusal: {other}"),
+        }
+    }
+
     /// What the shell knows when a command is listed or run.
     fn context(&self) -> CommandContext {
         CommandContext {
@@ -308,9 +324,12 @@ impl Shell {
                 self.confirm_command(&id, window, cx);
             }
             PickerEvent::Dismissed => self.close_layer(window, cx),
-            // The query field refused input (a pasted line break) or could not shape its text.
-            // The shell has no place of its own for either in stage 1; reported to the lead.
-            PickerEvent::Rejected(_) | PickerEvent::RenderFailed(_) => {}
+            // The query field refused input (a pasted line break) or could not shape its text:
+            // a notice for the registrant to show (contract 48, `hbs_shell.md` 48.8).
+            PickerEvent::Rejected(error) => {
+                cx.emit(ShellNotice::QueryRejected(error.to_string().into()))
+            }
+            PickerEvent::RenderFailed(text) => cx.emit(ShellNotice::RenderFailed(text.clone())),
         }
     }
 

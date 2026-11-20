@@ -111,7 +111,9 @@ pub enum TabError {
     /// (`RegistrationError::InvalidTitle`). The tooltip line follows the title's rule (the
     /// lead's answer f to row 3).
     InvalidTitle,
-    /// A close request for a dirty tab while the palette or the confirmation is shown.
+    /// A close request for a dirty tab while an overlay is shown (in stage 1: the palette or
+    /// the confirmation; contract 48 adds the finder, the window-close confirmation and a
+    /// registrant's question).
     OverlayOpen,
 }
 
@@ -123,7 +125,7 @@ impl fmt::Display for TabError {
             Self::InvalidTitle => {
                 f.write_str("탭의 제목이나 툴팁 첫 줄이 비었거나 줄바꿈이 있습니다")
             }
-            Self::OverlayOpen => f.write_str("팔레트나 닫기 확인이 떠 있습니다"),
+            Self::OverlayOpen => f.write_str("겹침 층이 떠 있습니다"),
         }
     }
 }
