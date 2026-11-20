@@ -83,10 +83,21 @@ fn lines(bytes: &[u8]) -> Vec<Line> {
     lines
 }
 
+/// The line break of a document (`hbs_files.md` 21): that of its first line with one, LF when
+/// no line has one.
+fn document_line_break(bytes: &[u8]) -> &[u8] {
+    lines(bytes)
+        .iter()
+        .find(|line| line.content_end < line.end)
+        .map_or(b"\n", |line| &bytes[line.content_end..line.end])
+}
+
 /// The bytes after the write of `case` by the rules: a set of a key the root holds replaces
 /// its value token; a set of a key it does not hold inserts the line break of the last line
-/// and `key = token` at the end of that line's content; a reset removes the key's line with
-/// its own line break; a reset of a key the root does not hold changes nothing.
+/// and `key = token` at the end of that line's content, or, when the last line has no line
+/// break, the document's line break first and none after the new line (rule (b)), or into an
+/// empty document `key = token` and LF (rule (a)); a reset removes the key's line with its own
+/// line break; a reset of a key the root does not hold changes nothing.
 fn model(case: &SetCase) -> Vec<u8> {
     let before = case.before;
     let tree = match parse_toml(before) {
@@ -106,17 +117,24 @@ fn model(case: &SetCase) -> Vec<u8> {
             ])
         }
         (SetChange::Set(value), None) => {
+            let line = format!("{key} = {}", token(value));
             let all = lines(before);
             let Some(last) = all.last() else {
-                panic!("{}: no line to insert after", case.name);
+                // Rule (a): an empty document.
+                return [line.as_bytes(), b"\n"].concat();
             };
-            let ending = &before[last.content_end..last.end];
+            let own = &before[last.content_end..last.end];
+            let ending = if own.is_empty() {
+                // Rule (b): the last line has no line break.
+                document_line_break(before)
+            } else {
+                own
+            };
             assert!(
                 ending == b"\n" || ending == b"\r\n",
-                "{}: the last line has no line break, which the rule does not decide",
+                "{}: a line break is LF or CR LF",
                 case.name
             );
-            let line = format!("{key} = {}", token(value));
             joined(&[
                 &before[..last.content_end],
                 ending,
@@ -220,7 +238,8 @@ fn each_write_leaves_the_value_it_asked_for() {
 /// file's line break (CRLF, and the last line's in a mixed file), whole-line removal, string
 /// escapes; CRLF and no final line break for sets and resets; a byte order mark; comments, an
 /// unknown key and an invalid value that keep their bytes; each kind of setting; a reset with
-/// nothing to remove. The names are unique.
+/// nothing to remove; and rules (a) and (b) of `hbs_files.md` 21 (the contract change of
+/// package S2-G3b). The names are unique.
 #[test]
 fn the_write_cases_cover_the_rules() {
     let cases = set_cases();
@@ -238,6 +257,16 @@ fn the_write_cases_cover_the_rules() {
     let is_reset = |case: &SetCase| case.change == SetChange::Reset;
     let crlf = |case: &SetCase| case.before.windows(2).any(|pair| pair == b"\r\n");
     let no_final = |case: &SetCase| !case.before.ends_with(b"\n");
+    any("rule (a): an insert into an empty file", &|c| {
+        is_set(c) && c.before.is_empty()
+    });
+    any(
+        "rule (b): an insert after a last line without a line break",
+        &|c| is_set(c) && !holds(c) && !c.before.is_empty() && no_final(c) && !crlf(c),
+    );
+    any("rule (b) in a CR LF document", &|c| {
+        is_set(c) && !holds(c) && !c.before.is_empty() && no_final(c) && crlf(c)
+    });
     any("set of a key the file holds", &|c| is_set(c) && holds(c));
     any("set of a key the file does not hold", &|c| {
         is_set(c) && !holds(c)
@@ -291,7 +320,8 @@ fn the_write_cases_cover_the_rules() {
 }
 
 /// A write keeps the kind of every line break it does not remove: a CRLF text has no bare LF
-/// after it, and the byte order mark stays where it was.
+/// after it, and the byte order mark stays where it was. An empty file has no line break to
+/// keep: the one line written into it ends with LF (rule (a)).
 #[test]
 fn each_write_keeps_the_line_breaks_and_the_byte_order_mark() {
     for case in set_cases() {
@@ -301,7 +331,16 @@ fn each_write_keeps_the_line_breaks_and_the_byte_order_mark() {
                 .enumerate()
                 .any(|(at, &byte)| byte == b'\n' && (at == 0 || bytes[at - 1] != b'\r'))
         };
-        if !bare_lf(case.before) {
+        if case.before.is_empty() {
+            assert!(
+                case.after.ends_with(b"\n") && !case.after.ends_with(b"\r\n"),
+                "{}: one line with LF",
+                case.name
+            );
+            continue;
+        }
+        let crlf = case.before.windows(2).any(|pair| pair == b"\r\n");
+        if crlf && !bare_lf(case.before) {
             assert!(!bare_lf(case.after), "{}: a bare LF", case.name);
         }
         assert_eq!(

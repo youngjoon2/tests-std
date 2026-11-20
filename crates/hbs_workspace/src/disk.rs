@@ -1,6 +1,8 @@
 //! The file work of the documents service. Every function here blocks on the file system and
 //! runs on the gpui background executor; the results are applied on the foreground by
-//! `Documents`. The temporary-file and replace steps are shared with the UI state store.
+//! `Documents`. The temporary-file and replace steps, and the making of an app folder before
+//! them, are shared with the settings writes and the UI state store; the reading under the open
+//! rules with the test index of a project.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
@@ -11,8 +13,8 @@ use hbs_text::{TextDocument, TextError};
 
 use crate::version::VersionChain;
 use crate::{
-    CreateFailure, DOCUMENT_MAX_BYTES, DiskVersion, IoFailure, Leftover, OpenError, SaveError,
-    SaveStep,
+    CreateFailure, DOCUMENT_MAX_BYTES, DiskVersion, IoFailure, LINE_MAX_BYTES, Leftover, OpenError,
+    SaveError, SaveStep,
 };
 
 /// The bytes one read of a file takes while its version is computed. A code constant (RS-5).
@@ -33,13 +35,15 @@ pub(crate) fn resolve(path: &Path) -> Result<PathBuf, OpenError> {
     fs::canonicalize(path).map_err(|error| OpenError::Io(io_failure(&error)))
 }
 
-/// Reads and parses the document file at `path` (`hbs_workspace.md` 3.1). `open` and
-/// `reload` read with it.
+/// Reads and parses the document file at `path` (`hbs_workspace.md` 3.1, 27.18). `open`,
+/// `reload` and the test index of a project read with it.
 ///
 /// The size is checked before a byte is read, so a file over the limit is `TooLarge` whatever
-/// its bytes are, also when they are not UTF-8: of the two open errors a file can have at once,
+/// its bytes are, also when they are not UTF-8: of the open errors a file can have at once,
 /// the size comes first. The read takes at most one byte more than the limit, so a file that
-/// grew after the size check is `TooLarge` too and never read whole.
+/// grew after the size check is `TooLarge` too and never read whole. Lines exist only in UTF-8
+/// text, so the line length comes after UTF-8: the first line whose content is longer than
+/// `LINE_MAX_BYTES` is `LineTooLong`, and the file is not opened.
 pub(crate) fn read_document(path: &Path) -> Result<TextDocument, OpenError> {
     let io = |error: io::Error| OpenError::Io(io_failure(&error));
     let mut file = File::open(path).map_err(io)?;
@@ -59,7 +63,7 @@ pub(crate) fn read_document(path: &Path) -> Result<TextDocument, OpenError> {
         let now = file.metadata().map_err(io)?.len();
         return Err(too_large(now.max(read)));
     }
-    TextDocument::parse(&bytes).map_err(|error| match error {
+    let document = TextDocument::parse(&bytes).map_err(|error| match error {
         TextError::InvalidUtf8 {
             valid_up_to,
             error_len,
@@ -67,13 +71,48 @@ pub(crate) fn read_document(path: &Path) -> Result<TextDocument, OpenError> {
             valid_up_to,
             error_len,
         },
-    })
+    })?;
+    match long_line(&document) {
+        Some(error) => Err(error),
+        None => Ok(document),
+    }
 }
 
 fn too_large(bytes: u64) -> OpenError {
     OpenError::TooLarge {
         bytes,
         limit: DOCUMENT_MAX_BYTES,
+    }
+}
+
+/// The first line of `document` whose content (`hbs_text::Line::content`: without its line
+/// break and, on line 1, without the byte order mark) holds more than `LINE_MAX_BYTES` bytes,
+/// as the open error that names it (27.18 item 2). A line of exactly the limit is opened.
+fn long_line(document: &TextDocument) -> Option<OpenError> {
+    document.lines().iter().find_map(|line| {
+        let bytes = (line.content.end - line.content.start) as u64;
+        (bytes > LINE_MAX_BYTES).then_some(OpenError::LineTooLong {
+            line: line.number,
+            bytes,
+            limit: LINE_MAX_BYTES,
+        })
+    })
+}
+
+/// Creates `folder`, one level, when it is not there (S2-CG decisions 21 item 3): an app
+/// folder is made by the writer that needs it, just before its temporary file. Its parent is
+/// never created. Something already at the path is left as it is; the temporary file then
+/// fails on its own. A failure is the temporary-file step's, with the system's answer: the
+/// temporary file has nowhere to go, and none was made.
+pub(crate) fn make_folder(folder: &Path) -> Result<(), WriteFailure> {
+    match fs::create_dir(folder) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(()),
+        Err(error) => Err(WriteFailure {
+            step: SaveStep::WriteTemporary,
+            failure: io_failure(&error),
+            leftover: None,
+        }),
     }
 }
 

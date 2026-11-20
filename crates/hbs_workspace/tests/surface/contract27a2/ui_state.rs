@@ -110,13 +110,22 @@ fn a_refused_file_that_stays_has_its_second_cause(cx: &mut TestAppContext) {
     scratch.finish();
 }
 
-/// A write that cannot create its temporary file (the local folder is gone) answers
-/// `SaveFailed(Io(failure))`, and while that answer is handled the store holds the step, the
-/// same failure and no leftover (none was made). The next write that ends `Saved` clears it.
+/// A write that cannot create its temporary file answers `SaveFailed(Io(failure))`, and while
+/// that answer is handled the store holds the step, the same failure and no leftover (none was
+/// made). The next write that ends `Saved` clears it.
+///
+/// The write makes the local `hbstudio` folder when it is not there, one level only (the
+/// contract change of package S2-G3b, `hbs_workspace.md` 27.27), so the failing write here has
+/// a local folder whose parent is gone; once the parent is there, the next write makes the
+/// folder and succeeds.
 #[gpui::test]
 fn a_failed_write_has_its_step_and_leftover(cx: &mut TestAppContext) {
     let scratch = Scratch::new("ws2b-ui-write");
-    let folders = app_folders(&scratch);
+    let parent = scratch.root().join("gone");
+    let folders = AppFolders {
+        local: Arc::from(parent.join("local").as_path()),
+        ..app_folders(&scratch)
+    };
     let (store, seen, _subscription) = start(folders.clone(), cx);
     store.update(cx, |store, cx| store.load(cx));
     cx.run_until_parked();
@@ -129,7 +138,6 @@ fn a_failed_write_has_its_step_and_leftover(cx: &mut TestAppContext) {
         )]
     );
 
-    fs::remove_dir_all(&folders.local).unwrap();
     store.update(cx, |store, cx| store.save(empty_state(), cx));
     cx.run_until_parked();
     let seen_now = seen.take();
@@ -147,8 +155,9 @@ fn a_failed_write_has_its_step_and_leftover(cx: &mut TestAppContext) {
         }
     );
     assert_eq!(failure.kind, std::io::ErrorKind::NotFound);
+    assert!(!parent.exists(), "no parent is made");
 
-    fs::create_dir(&folders.local).unwrap();
+    fs::create_dir(&parent).unwrap();
     store.update(cx, |store, cx| store.save(empty_state(), cx));
     cx.run_until_parked();
     assert_eq!(seen.take(), [(UiStateEvent::Saved, None, None)]);

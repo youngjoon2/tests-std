@@ -8,19 +8,21 @@
 //!
 //! Contract 27 row a2 adds the file kinds, the test index and the entries with unsaved edits
 //! to the snapshot (`hbs_workspace.md` 27.16). A snapshot `new` builds has every test file
-//! `NotIndexed` and no unsaved entry; building the index and following the dirty flags is the
-//! service's, written by package S2-G3b.
+//! `NotIndexed` and no unsaved entry. The service indexes the test files of each scan before it
+//! places the snapshot, indexes a test file again after a `Saved` of its document, and follows
+//! the documents with unsaved edits (package S2-G3b; the index is `index.rs`).
 
 use std::cmp::Ordering;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{self, AtomicBool};
 
 use gpui::{AppContext, Context, Entity, EventEmitter, Subscription};
 use hbs_files::{FileKind, kind_of};
 
+use crate::index::{IndexTable, ScanFiles, index_file};
 use crate::scan::{self, Walked};
 use crate::{DocumentEvent, DocumentId, Documents, IoFailure, OpenError};
 
@@ -155,16 +157,17 @@ pub enum FileIndex {
 /// off the foreground and shared as an `Arc`.
 ///
 /// The fields are private so that a later contract row can add to the snapshot (S2-CG plan
-/// G-14).
+/// G-14). The entries and the file list are shared between the snapshots of one scan, so a
+/// snapshot whose index or unsaved entries changed is cheap to make (27.16 item 9).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProjectSnapshot {
     root: Arc<Path>,
     generation: u64,
-    entries: Vec<ProjectEntry>,
+    entries: Arc<[ProjectEntry]>,
     scan: ScanState,
     files: Arc<[FileListItem]>,
     /// One per entry, in entry order.
-    index: Arc<[FileIndex]>,
+    index: IndexTable,
     /// Entry numbers, ascending, each once.
     unsaved: Arc<[u32]>,
 }
@@ -184,7 +187,7 @@ impl ProjectSnapshot {
             return Err(SnapshotError::TooMany);
         }
         let files = check_order(&entries)?;
-        let index = entries
+        let index: Vec<FileIndex> = entries
             .iter()
             .map(|entry| match entry_kind(entry) {
                 FileKind::Test => FileIndex::NotIndexed,
@@ -194,12 +197,34 @@ impl ProjectSnapshot {
         Ok(ProjectSnapshot {
             root,
             generation,
-            entries,
+            entries: entries.into(),
             scan,
             files,
-            index,
+            index: IndexTable::new(&index),
             unsaved: Arc::from([]),
         })
+    }
+
+    /// The same scan with `index` as its test index (crate-internal: the walk and the project
+    /// service place the index they built).
+    pub(crate) fn with_index(&self, index: IndexTable) -> ProjectSnapshot {
+        ProjectSnapshot {
+            index,
+            ..self.clone()
+        }
+    }
+
+    /// The same scan with `unsaved` as its entries with unsaved edits.
+    pub(crate) fn with_unsaved(&self, unsaved: Arc<[u32]>) -> ProjectSnapshot {
+        ProjectSnapshot {
+            unsaved,
+            ..self.clone()
+        }
+    }
+
+    /// The test index as a table, to make a changed one from.
+    pub(crate) fn index_table(&self) -> &IndexTable {
+        &self.index
     }
 
     /// The folder that was scanned.
@@ -399,17 +424,19 @@ pub enum TestKey {
 /// only and never calls `notify` (S2-CG plan OD-15).
 pub struct Project {
     /// The documents whose events this service follows, held as long as the project lives.
-    _documents: Entity<Documents>,
-    /// The subscription to their events: `Saved` raises the input generation, `Created` and
-    /// the first save of a created document start a rescan (27.4 items 12, 14).
+    documents: Entity<Documents>,
+    /// The subscription to their events: `Saved` raises the input generation and indexes the
+    /// saved file again, `Created` and the first save of a created document start a rescan,
+    /// and every event of a document says whether it has unsaved edits (27.4 items 12, 14;
+    /// 27.16 items 6, 8).
     _events: Subscription,
     limits: ScanLimits,
     state: Arc<ProjectState>,
     inputs: u64,
     /// The open folder.
     root: Option<Arc<Path>>,
-    /// The last snapshot a scan placed: the `previous` of a scan of the same root. Forgotten
-    /// when the folder closes.
+    /// The last snapshot placed for the open folder: the `previous` of a scan of the same
+    /// root. Forgotten when the folder closes.
     last: Option<Arc<ProjectSnapshot>>,
     /// The stop flag of the scan that runs. There is at most one (27.4 item 3).
     running: Option<Arc<AtomicBool>>,
@@ -420,6 +447,30 @@ pub struct Project {
     next_scan: u64,
     /// Documents that `Documents` created and that have not been saved yet.
     created: HashSet<DocumentId>,
+    /// How a document's file is found among the entries of the placed snapshot, with that
+    /// snapshot's generation. `Some` exactly while the state is `Ready`.
+    placed: Option<Placed>,
+    /// The canonical file of each open document with unsaved edits (27.16 item 8).
+    dirty: HashMap<DocumentId, PathBuf>,
+    /// Rises whenever `dirty` changes: unsaved entries worked out from an older value are not
+    /// placed.
+    dirty_version: u64,
+    /// The generation of the walk that runs, while one runs.
+    walking: u64,
+    /// The files whose documents were saved while the walk of that generation ran. That walk
+    /// may have read a file before the save wrote it, so the file is indexed again when the
+    /// walk's snapshot is placed.
+    saved_while_walking: Vec<(u64, PathBuf)>,
+    /// The newest read of each entry indexed again after a `Saved`: only its result is placed.
+    reading: HashMap<u32, u64>,
+    /// The number of the next such read.
+    next_read: u64,
+}
+
+/// The placed snapshot's scan: its generation and how its files are found.
+struct Placed {
+    generation: u64,
+    files: Arc<ScanFiles>,
 }
 
 impl EventEmitter<ProjectEvent> for Project {}
@@ -430,8 +481,20 @@ impl Project {
         let events = cx.subscribe(&documents, |project, _, event, cx| {
             project.document_event(event, cx);
         });
+        // The documents that were open before the project, with unsaved edits.
+        let dirty = {
+            let open = documents.read(cx);
+            open.ids()
+                .into_iter()
+                .filter_map(|id| {
+                    let dirty = open.snapshot(id)?.dirty;
+                    let file = open.file(id)?;
+                    dirty.then(|| (id, file.to_path_buf()))
+                })
+                .collect()
+        };
         Project {
-            _documents: documents,
+            documents,
             _events: events,
             limits,
             state: Arc::new(ProjectState::NoFolder),
@@ -442,6 +505,13 @@ impl Project {
             waiting: false,
             next_scan: 1,
             created: HashSet::new(),
+            placed: None,
+            dirty,
+            dirty_version: 0,
+            walking: 0,
+            saved_while_walking: Vec::new(),
+            reading: HashMap::new(),
+            next_read: 1,
         }
     }
 
@@ -470,7 +540,7 @@ impl Project {
     }
 
     /// Scans the open folder again; a scan that runs is stopped first, and requests made while
-    /// it runs are merged into one.
+    /// it runs are merged into one. Every test file is indexed again with it (27.16 item 6).
     pub fn rescan(&mut self, cx: &mut Context<Self>) -> Result<(), ProjectError> {
         if self.root.is_none() {
             return Err(ProjectError::NoFolder);
@@ -480,7 +550,7 @@ impl Project {
     }
 
     /// Closes the open folder: the state is `NoFolder` and a scan that runs is stopped. With no
-    /// folder open nothing changes.
+    /// folder open nothing changes. No result of a read for the closed folder is placed.
     pub fn close(&mut self, cx: &mut Context<Self>) {
         if self.root.take().is_none() {
             return;
@@ -490,6 +560,8 @@ impl Project {
         }
         self.waiting = false;
         self.last = None;
+        self.reading.clear();
+        self.saved_while_walking.clear();
         self.set_state(ProjectState::NoFolder, cx);
         self.raise_inputs(cx);
     }
@@ -498,21 +570,195 @@ impl Project {
         let rescan = match event {
             DocumentEvent::Created { id, .. } => {
                 self.created.insert(*id);
+                self.follow(*id, cx);
                 true
             }
             DocumentEvent::Saved { id, .. } => {
                 self.raise_inputs(cx);
+                self.follow(*id, cx);
+                self.index_saved(*id, cx);
                 self.created.remove(id)
             }
             DocumentEvent::Closed { id } => {
                 self.created.remove(id);
+                self.follow(*id, cx);
                 false
             }
-            _ => false,
+            DocumentEvent::Opened { id, .. }
+            | DocumentEvent::Changed { id, .. }
+            | DocumentEvent::SaveFailed { id, .. }
+            | DocumentEvent::Reloaded { id }
+            | DocumentEvent::ReloadFailed { id, .. } => {
+                self.follow(*id, cx);
+                false
+            }
+            DocumentEvent::OpenFailed { .. } | DocumentEvent::CreateFailed { .. } => false,
         };
         if rescan && self.root.is_some() {
             self.scan(cx);
         }
+    }
+
+    /// Notes whether document `id` has unsaved edits now. When that changed, the unsaved
+    /// entries of the placed snapshot are worked out again (27.16 item 8).
+    fn follow(&mut self, id: DocumentId, cx: &mut Context<Self>) {
+        let now = {
+            let documents = self.documents.read(cx);
+            documents
+                .snapshot(id)
+                .filter(|snapshot| snapshot.dirty)
+                .and_then(|_| documents.file(id).map(Path::to_path_buf))
+        };
+        if self.dirty.get(&id) == now.as_ref() {
+            return;
+        }
+        match now {
+            Some(file) => {
+                self.dirty.insert(id, file);
+            }
+            None => {
+                self.dirty.remove(&id);
+            }
+        }
+        self.dirty_version += 1;
+        self.place_unsaved(cx);
+    }
+
+    /// Works out the unsaved entries of the placed snapshot on the background executor and
+    /// places a snapshot with them when they differ from its own (27.16 items 8 to 10).
+    fn place_unsaved(&mut self, cx: &mut Context<Self>) {
+        let Some(placed) = &self.placed else {
+            // While a scan runs, its own result follows the documents.
+            return;
+        };
+        let generation = placed.generation;
+        let files = Arc::clone(&placed.files);
+        let version = self.dirty_version;
+        let dirty: Vec<PathBuf> = self.dirty.values().cloned().collect();
+        let working = cx.background_spawn(async move { files.unsaved(&dirty) });
+        // `update` answers `None` when the service was released before the work ended.
+        cx.spawn(async move |this, cx| -> Option<()> {
+            let unsaved = working.await;
+            this.update(cx, |project, cx| {
+                project.finish_unsaved(generation, version, unsaved, cx);
+            })
+            .ok()
+        })
+        .detach();
+    }
+
+    /// Places unsaved entries worked out for the documents as they were at `version` over the
+    /// snapshot of scan `generation`, unless either changed since: a newer call then follows,
+    /// or a scan placed its own (G-10). An unchanged set places nothing.
+    fn finish_unsaved(
+        &mut self,
+        generation: u64,
+        version: u64,
+        unsaved: Arc<[u32]>,
+        cx: &mut Context<Self>,
+    ) {
+        if version != self.dirty_version {
+            return;
+        }
+        let Some(current) = self.current(generation) else {
+            return;
+        };
+        if current.unsaved() == &*unsaved {
+            return;
+        }
+        self.place(current.with_unsaved(unsaved), cx);
+    }
+
+    /// After a `Saved` of document `id`. A save that ends while a walk runs is noted, since the
+    /// walk may have read the file before the save wrote it.
+    fn index_saved(&mut self, id: DocumentId, cx: &mut Context<Self>) {
+        let Some(file) = self.documents.read(cx).file(id).map(Path::to_path_buf) else {
+            return;
+        };
+        if self.running.is_some() {
+            self.saved_while_walking.push((self.walking, file.clone()));
+        }
+        self.index_again(&file, cx);
+    }
+
+    /// When `file` is a test file of the placed snapshot: places the snapshot with that entry
+    /// `NotIndexed` at once, so that the index of the bytes before the save is never shown as
+    /// current, and reads the saved bytes on the background executor (27.16 item 6).
+    fn index_again(&mut self, file: &Path, cx: &mut Context<Self>) {
+        let Some(placed) = &self.placed else {
+            return;
+        };
+        let generation = placed.generation;
+        let Some(entry) = placed.files.entry_of(file) else {
+            return;
+        };
+        let Some(current) = self.current(generation) else {
+            return;
+        };
+        if current.kind(entry) != Some(FileKind::Test) {
+            return;
+        }
+        let path = placed
+            .files
+            .path_of(&current.entries()[entry as usize].path);
+        let read = self.next_read;
+        self.next_read += 1;
+        self.reading.insert(entry, read);
+        if current.index(entry) != Some(&FileIndex::NotIndexed) {
+            let index = current
+                .index_table()
+                .with(entry as usize, FileIndex::NotIndexed);
+            self.place(current.with_index(index), cx);
+        }
+        let indexing = cx.background_spawn(async move { index_file(&path) });
+        // `update` answers `None` when the service was released before the read ended.
+        cx.spawn(async move |this, cx| -> Option<()> {
+            let value = indexing.await;
+            this.update(cx, |project, cx| {
+                project.finish_index(generation, entry, read, value, cx);
+            })
+            .ok()
+        })
+        .detach();
+    }
+
+    /// Places the index value of read `read` of `entry` in the snapshot of scan `generation`,
+    /// unless a newer read of the entry runs, or the folder was closed or scanned again (G-10).
+    fn finish_index(
+        &mut self,
+        generation: u64,
+        entry: u32,
+        read: u64,
+        value: FileIndex,
+        cx: &mut Context<Self>,
+    ) {
+        if self.reading.get(&entry) != Some(&read) {
+            return;
+        }
+        let Some(current) = self.current(generation) else {
+            return;
+        };
+        self.reading.remove(&entry);
+        let index = current.index_table().with(entry as usize, value);
+        self.place(current.with_index(index), cx);
+    }
+
+    /// The placed snapshot when it is of scan `generation`.
+    fn current(&self, generation: u64) -> Option<Arc<ProjectSnapshot>> {
+        match (&*self.state, &self.placed) {
+            (ProjectState::Ready(snapshot), Some(placed)) if placed.generation == generation => {
+                Some(Arc::clone(snapshot))
+            }
+            _ => None,
+        }
+    }
+
+    /// Places a new snapshot of the scan that is placed (27.16 item 9): `Ready` with it, one
+    /// `Changed`, the input generation unchanged.
+    fn place(&mut self, snapshot: ProjectSnapshot, cx: &mut Context<Self>) {
+        let snapshot = Arc::new(snapshot);
+        self.last = Some(Arc::clone(&snapshot));
+        self.set_state(ProjectState::Ready(snapshot), cx);
     }
 
     /// Makes the state `Scanning` for the open folder and asks for a scan of it.
@@ -546,33 +792,55 @@ impl Project {
         }
     }
 
-    /// Starts the walk of the open folder on the background executor.
+    /// Starts the walk of the open folder on the background executor, with the files of the
+    /// documents that have unsaved edits now.
     fn start_scan(&mut self, cx: &mut Context<Self>) {
         let Some(root) = self.root.clone() else {
             return;
         };
         let generation = self.next_scan;
         self.next_scan += 1;
+        self.walking = generation;
         let stop = Arc::new(AtomicBool::new(false));
         self.running = Some(Arc::clone(&stop));
         let limits = self.limits;
+        let version = self.dirty_version;
+        let dirty: Vec<PathBuf> = self.dirty.values().cloned().collect();
         let walking = cx.background_spawn({
             let stop = Arc::clone(&stop);
-            async move { scan::walk(root, generation, limits, &stop) }
+            async move { scan::walk(root, generation, limits, &stop, &dirty) }
         });
         // `update` answers `None` when the service was released before the walk ended.
         cx.spawn(async move |this, cx| -> Option<()> {
             let walked = walking.await;
-            this.update(cx, |project, cx| project.finish_scan(&stop, walked, cx))
-                .ok()
+            this.update(cx, |project, cx| {
+                project.finish_scan(&stop, version, walked, cx);
+            })
+            .ok()
         })
         .detach();
     }
 
     /// Places what a walk gave, unless it was stopped: a stopped walk is not current, whatever
-    /// it found (G-10). Then the scan that waited starts.
-    fn finish_scan(&mut self, stop: &AtomicBool, walked: Walked, cx: &mut Context<Self>) {
+    /// it found (G-10). Then the scan that waited starts. A placed walk was given the
+    /// documents with unsaved edits as they were at `version`; when they changed since, its
+    /// unsaved entries are worked out again, and the files saved while it ran are indexed
+    /// again.
+    fn finish_scan(
+        &mut self,
+        stop: &AtomicBool,
+        version: u64,
+        walked: Walked,
+        cx: &mut Context<Self>,
+    ) {
         self.running = None;
+        let generation = self.walking;
+        // A save noted while an earlier, stopped walk ran was read by the walk after it.
+        let saved: Vec<PathBuf> = std::mem::take(&mut self.saved_while_walking)
+            .into_iter()
+            .filter(|(walk, _)| *walk == generation)
+            .map(|(_, file)| file)
+            .collect();
         let stopped = stop.load(atomic::Ordering::Relaxed);
         let root = match (&self.root, stopped) {
             (Some(root), false) => Arc::clone(root),
@@ -585,9 +853,14 @@ impl Project {
             }
         };
         let state = match walked {
-            Walked::Done(snapshot) => {
-                let snapshot = Arc::new(snapshot);
+            Walked::Done(scanned) => {
+                let snapshot = Arc::new(scanned.snapshot);
                 self.last = Some(Arc::clone(&snapshot));
+                self.placed = Some(Placed {
+                    generation: snapshot.generation(),
+                    files: Arc::new(scanned.files),
+                });
+                self.reading.clear();
                 ProjectState::Ready(snapshot)
             }
             Walked::Failed(failure) => ProjectState::Failed { root, failure },
@@ -596,9 +869,22 @@ impl Project {
         };
         self.set_state(state, cx);
         self.raise_inputs(cx);
+        if self.placed.is_some() {
+            if version != self.dirty_version {
+                self.place_unsaved(cx);
+            }
+            for file in saved {
+                self.index_again(&file, cx);
+            }
+        }
     }
 
+    /// Makes `state` the current state and emits it. A state other than `Ready` has no placed
+    /// snapshot to update.
     fn set_state(&mut self, state: ProjectState, cx: &mut Context<Self>) {
+        if !matches!(state, ProjectState::Ready(_)) {
+            self.placed = None;
+        }
         self.state = Arc::new(state);
         cx.emit(ProjectEvent::Changed(Arc::clone(&self.state)));
     }

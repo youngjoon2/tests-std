@@ -1,13 +1,16 @@
 //! The app settings: the eight of `quality-rules.md` 2, read from one TOML file (contract 27
-//! row a; S2-CG plan 4.2 "settings", 4.3 items 29 to 33, OD-16). Writing them is row a2 (4.3
-//! item 34, `hbs_workspace.md` 27.20): `set` and `reset` are its stage stubs until package
-//! S2-G3b.
+//! row a; S2-CG plan 4.2 "settings", 4.3 items 29 to 33, OD-16) and written one key at a time
+//! (row a2; 4.3 item 34, `hbs_workspace.md` 27.20; package S2-G3b).
 //!
 //! The service reads the file on the background executor when it is made and on `reload`
 //! (`hbs_workspace.md` 27.7), with the stage-1 TOML tree of `hbs_files`, and asks the disk once
 //! per read about each path a path setting holds. A file it cannot parse is broken, with the
-//! excerpt of contract 23 (27.21).
+//! excerpt of contract 23 (27.21). A write changes the bytes of one key with a range patch of
+//! contract 23 after comparing the file with the bytes it knows, makes the roaming `hbstudio`
+//! folder when it is not there, and writes with the temporary-file and replace steps of a
+//! document save. Reads and writes run one at a time in call order.
 
+use std::collections::VecDeque;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
@@ -15,12 +18,15 @@ use std::str::Utf8Error;
 use std::sync::Arc;
 
 use gpui::{AppContext, Context, EventEmitter};
-use hbs_files::{Excerpt, PatchError, TomlError, excerpt, parse_toml};
+use hbs_files::{
+    Excerpt, PatchError, TomlError, TomlScalar, excerpt, parse_toml, patch_insert_key,
+    patch_remove_key, patch_set_value,
+};
 use hbs_schema::{TreeKind, TreeValue};
 use hbs_text::ByteRange;
 
-use crate::disk::io_failure;
-use crate::{AppFolders, FolderError, IoFailure};
+use crate::disk::{self, io_failure};
+use crate::{AppFolders, FolderError, IoFailure, Leftover, SaveStep};
 
 /// The name of the settings file in the roaming folder (OD-16).
 pub const SETTINGS_FILE: &str = "settings.toml";
@@ -157,6 +163,8 @@ pub enum SettingState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum WriteRefusal {
+    /// A file operation failed: the failure of the step that failed; the file is as it was.
+    /// The step and a temporary file left behind are `Settings::write_failure` (ER-4).
     Io(IoFailure),
     /// The file changed on disk since this service last read or wrote it; nothing was written.
     ChangedOnDisk,
@@ -181,8 +189,19 @@ pub enum SettingsError {
     Invalid(SettingFault),
     /// The value is of another setting's kind (a mode for a font size, a size for a path).
     WrongKind,
-    /// Stage stub (S2-CG plan G-1). Package S2-G3b writes the bodies and removes the variant.
-    NotInThisStage,
+}
+
+/// A settings write whose file operations failed, in full (ER-4; contract change of package
+/// S2-G3b, `hbs_workspace.md` 27.27): the step, the system's answer (the `IoFailure` of
+/// `WriteRefusal::Io`), and the temporary file that could not be removed with the cause of
+/// that second failure (`None` when it was removed or never made), as a document save reports
+/// them (`SaveError::Io`, 3.7 item 5) and as the UI state store does (`UiStateWriteFailure`).
+/// Making the app folder is part of the temporary-file step.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SettingsWriteFailure {
+    pub step: SaveStep,
+    pub failure: IoFailure,
+    pub leftover: Option<Leftover>,
 }
 
 /// Whether the shown value of a setting is the file's.
@@ -352,12 +371,57 @@ pub struct Settings {
     /// The settings file in the roaming folder, or why the folders are not known.
     file: Result<PathBuf, FolderError>,
     snapshot: Arc<SettingsSnapshot>,
-    /// A read of the file runs.
-    reading: bool,
-    /// `reload` was called while a read ran: one more read follows it (the calls merge).
-    again: bool,
-    /// The number of the newest read; the path answers of an older read are not placed.
-    read: u64,
+    /// What the service last read from or wrote to the file: what a write compares the file
+    /// with (27.20 item 4.2).
+    known: Known,
+    /// The reads and writes that wait, in call order. One runs at a time (27.20 item 3).
+    queue: VecDeque<Job>,
+    /// A read or a write runs.
+    running: bool,
+    /// The token of the newest question about each key's path: an answer with another token
+    /// is not placed (G-10).
+    asked: [u64; 8],
+    /// The token of the next question.
+    next_token: u64,
+    /// The number in the name of the next temporary file a write makes.
+    next_write: u64,
+    /// The failed write of each key whose `stored` is `No(WriteRefusal::Io(..))` (ER-4).
+    write_failures: [Option<SettingsWriteFailure>; 8],
+}
+
+/// What the service knows of the file's bytes.
+#[derive(Clone)]
+enum Known {
+    /// Nothing that can be written over: no read has ended yet, or the last read found a file
+    /// that cannot be used.
+    Unusable,
+    /// The last read found no file: "no file".
+    NoFile,
+    /// The bytes last read or written.
+    Bytes(Arc<[u8]>),
+}
+
+/// One read or one write of the file, waiting for its turn.
+enum Job {
+    Read,
+    Write { key: SettingKey, change: Change },
+}
+
+/// What a write does to its key.
+#[derive(Clone)]
+enum Change {
+    Set(SettingValue),
+    Reset,
+}
+
+impl Change {
+    /// The value the snapshot shows for the key from the call on.
+    fn state(&self) -> SettingState {
+        match self {
+            Change::Set(value) => SettingState::Set(value.clone()),
+            Change::Reset => SettingState::Unset,
+        }
+    }
 }
 
 impl EventEmitter<SettingsEvent> for Settings {}
@@ -367,7 +431,7 @@ impl Settings {
     /// the snapshot is "not read yet" until it ends: every value `Unknown`, path keys
     /// `NotChecked`. Without folders the file can never be read: `SettingsFile::NoFolder`,
     /// every value `Unknown`, path keys `Unavailable(SettingError)`, and nothing is read or
-    /// emitted.
+    /// emitted. Nothing is created.
     pub fn new(folders: Result<AppFolders, FolderError>, cx: &mut Context<Self>) -> Self {
         let (file, path_use) = match &folders {
             Ok(_) => (SettingsFile::NotRead, PathUse::NotChecked),
@@ -393,11 +457,15 @@ impl Settings {
                 paths,
                 unknown: Arc::from([]),
             }),
-            reading: false,
-            again: false,
-            read: 0,
+            known: Known::Unusable,
+            queue: VecDeque::new(),
+            running: false,
+            asked: [0; 8],
+            next_token: 1,
+            next_write: 1,
+            write_failures: SETTING_KEYS.map(|_| None),
         };
-        settings.start_read(cx);
+        settings.reload(cx);
         settings
     }
 
@@ -406,15 +474,18 @@ impl Settings {
         Arc::clone(&self.snapshot)
     }
 
-    /// Reads the settings file again on the background executor (27.7 item 2). The end of the
-    /// read emits `Changed`; a call while a read runs makes one more read after it. Without
-    /// folders nothing is read.
+    /// Reads the settings file again on the background executor (27.7 item 2) after the reads
+    /// and writes called before it (27.20 item 3). The end of the read emits `Changed`; calls
+    /// made while a read waits or runs, with no write called between them, merge into one more
+    /// read. Without folders nothing is read.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
-        if self.reading {
-            self.again = true;
-        } else {
-            self.start_read(cx);
+        if self.file.is_err() {
+            return;
         }
+        if !matches!(self.queue.back(), Some(Job::Read)) {
+            self.queue.push_back(Job::Read);
+        }
+        self.next(cx);
     }
 
     /// Sets `key` to `value` in the file: the snapshot shows the value at once with
@@ -422,55 +493,149 @@ impl Settings {
     /// bytes of that key (contract 23's range patches) after comparing the file with the bytes
     /// this service last read or wrote (`hbs_workspace.md` 27.20).
     ///
-    /// Stage stub (contract 27 row a2): `Err(SettingsError::NotInThisStage)`; nothing changes.
+    /// Refused at once, in this order, with nothing changed and no event: a value of another
+    /// kind (`WrongKind`), a value that is not one of the setting (`Invalid`), no read ended yet
+    /// (`NotRead`), a file that cannot be used (`FileNotUsable`). A path key's new path is
+    /// asked about once.
     pub fn set(
         &mut self,
         key: SettingKey,
         value: SettingValue,
         cx: &mut Context<Self>,
     ) -> Result<(), SettingsError> {
-        let _ = (key, value, cx);
-        Err(SettingsError::NotInThisStage)
+        refuse_kind(key, &value)?;
+        refuse_value(&value)?;
+        self.refuse_file()?;
+        self.accept(key, Change::Set(value), cx);
+        Ok(())
     }
 
     /// Removes `key` from the file, so that the setting is unset: the line of that key goes
-    /// with one line break, by the same write as `set` (27.20).
-    ///
-    /// Stage stub (contract 27 row a2): `Err(SettingsError::NotInThisStage)`; nothing changes.
+    /// with one line break, by the same write as `set` (27.20). A key the file does not hold
+    /// is not written. Refused at once as `set` is for the file.
     pub fn reset(&mut self, key: SettingKey, cx: &mut Context<Self>) -> Result<(), SettingsError> {
-        let _ = (key, cx);
-        Err(SettingsError::NotInThisStage)
+        self.refuse_file()?;
+        self.accept(key, Change::Reset, cx);
+        Ok(())
+    }
+
+    /// The failed write of `key` in full (ER-4; `hbs_workspace.md` 27.27): the step that
+    /// failed, the system's answer, and the temporary file the write left behind. `Some`
+    /// exactly when `snapshot().stored[key]` is `Stored::No(WriteRefusal::Io(failure))`, with
+    /// that `failure`; set in the update that emits that snapshot, so a subscriber reads it
+    /// while it handles the event.
+    pub fn write_failure(&self, key: SettingKey) -> Option<&SettingsWriteFailure> {
+        self.write_failures[key.index()].as_ref()
+    }
+
+    /// `NotRead` before the first read ends, `FileNotUsable` for a file that cannot be used
+    /// (27.20 item 1).
+    fn refuse_file(&self) -> Result<(), SettingsError> {
+        match &self.snapshot.file {
+            SettingsFile::NotRead => Err(SettingsError::NotRead),
+            SettingsFile::Missing | SettingsFile::Read => Ok(()),
+            SettingsFile::NoFolder(_)
+            | SettingsFile::Broken(_)
+            | SettingsFile::Unreadable(_)
+            | SettingsFile::TooLarge { .. } => Err(SettingsError::FileNotUsable),
+        }
+    }
+
+    /// Takes a write: the snapshot shows its value with `Writing` at once (one `Changed`), a
+    /// path key's path is asked about, and the write waits for its turn (27.20 items 2, 3).
+    fn accept(&mut self, key: SettingKey, change: Change, cx: &mut Context<Self>) {
+        let index = key.index();
+        let mut next = (*self.snapshot).clone();
+        next.values[index] = change.state();
+        next.stored[index] = Stored::Writing;
+        self.write_failures[index] = None;
+        let mut question = None;
+        if key.is_path() {
+            let token = self.new_token();
+            self.asked[index] = token;
+            next.paths[index] = match &change {
+                Change::Set(SettingValue::Path(path)) => {
+                    question = Some((token, Arc::clone(path)));
+                    PathUse::NotChecked
+                }
+                // A path key takes a path only (`refuse_kind`); a reset leaves it empty.
+                Change::Set(_) | Change::Reset => PathUse::Unavailable(PathReason::Empty),
+            };
+        }
+        self.snapshot = Arc::new(next);
+        cx.emit(SettingsEvent::Changed(Arc::clone(&self.snapshot)));
+        if let Some((token, path)) = question {
+            self.ask(token, vec![(key, path)], cx);
+        }
+        self.queue.push_back(Job::Write { key, change });
+        self.next(cx);
+    }
+
+    /// Starts the job whose turn it is, when none runs.
+    fn next(&mut self, cx: &mut Context<Self>) {
+        if self.running {
+            return;
+        }
+        let Some(job) = self.queue.pop_front() else {
+            return;
+        };
+        self.running = true;
+        match job {
+            Job::Read => self.start_read(cx),
+            Job::Write { key, change } => self.start_write(key, change, cx),
+        }
+    }
+
+    fn new_token(&mut self) -> u64 {
+        let token = self.next_token;
+        self.next_token += 1;
+        token
     }
 
     fn start_read(&mut self, cx: &mut Context<Self>) {
+        // `reload` queues a read only with folders.
         let Ok(path) = &self.file else {
+            self.running = false;
             return;
         };
-        self.reading = true;
-        self.read += 1;
-        let number = self.read;
-        let reading = cx.background_spawn({
-            let path = path.clone();
-            async move { read_settings(&path) }
-        });
+        let path = path.clone();
+        // The answers of the questions asked before this read are not placed (G-10): the read
+        // asks about what it finds.
+        let token = self.new_token();
+        self.asked = [token; 8];
+        let reading = cx.background_spawn(async move { read_settings(&path) });
         // `update` answers `None` when the service was released before the read ended.
         cx.spawn(async move |this, cx| -> Option<()> {
             let read = reading.await;
-            this.update(cx, |settings, cx| settings.finish_read(number, read, cx))
+            this.update(cx, |settings, cx| settings.finish_read(read, cx))
                 .ok()
         })
         .detach();
     }
 
-    /// Places a read and asks about the paths it set, unless another read follows.
-    fn finish_read(&mut self, number: u64, read: FileRead, cx: &mut Context<Self>) {
-        self.reading = false;
+    /// Places a read: the file's values, every key stored, the file as it is on disk (27.7
+    /// item 10). A write that waits behind the read keeps showing its value with `Writing`.
+    /// The read asks about the paths it shows, unless another read follows at once.
+    fn finish_read(&mut self, read: FileRead, cx: &mut Context<Self>) {
+        self.running = false;
+        self.known = read.known;
+        self.write_failures = SETTING_KEYS.map(|_| None);
+        let mut values = read.values;
+        let mut stored = SETTING_KEYS.map(|_| Stored::Yes);
+        for job in &self.queue {
+            if let Job::Write { key, change } = job {
+                values[key.index()] = change.state();
+                stored[key.index()] = Stored::Writing;
+            }
+        }
+        let token = self.new_token();
+        self.asked = [token; 8];
         let mut questions = Vec::new();
         let paths = SETTING_KEYS.map(|(key, _, _)| {
             if !key.is_path() {
                 return PathUse::NotAPathKey;
             }
-            match &read.values[key.index()] {
+            match &values[key.index()] {
                 SettingState::Set(SettingValue::Path(path)) => {
                     questions.push((key, Arc::clone(path)));
                     PathUse::NotChecked
@@ -483,27 +648,22 @@ impl Settings {
         self.snapshot = Arc::new(SettingsSnapshot {
             file: read.file,
             changed_on_disk: false,
-            values: read.values,
-            stored: SETTING_KEYS.map(|_| Stored::Yes),
+            values,
+            stored,
             paths,
             unknown: read.unknown,
         });
         cx.emit(SettingsEvent::Changed(Arc::clone(&self.snapshot)));
-        if std::mem::take(&mut self.again) {
-            self.start_read(cx);
-        } else if !questions.is_empty() {
-            self.ask_paths(number, questions, cx);
+        // A read that follows at once asks itself (the calls merged).
+        if !matches!(self.queue.front(), Some(Job::Read)) && !questions.is_empty() {
+            self.ask(token, questions, cx);
         }
+        self.next(cx);
     }
 
-    /// Asks the disk once about each path that read `number` set (27.7 item 9): one
-    /// `std::fs::metadata` each, on the background executor, no polling, nothing started.
-    fn ask_paths(
-        &mut self,
-        number: u64,
-        questions: Vec<(SettingKey, Arc<str>)>,
-        cx: &mut Context<Self>,
-    ) {
+    /// Asks the disk once about each path (27.7 item 9): one `std::fs::metadata` each, on the
+    /// background executor, no polling, nothing started. The answers come with `token`.
+    fn ask(&mut self, token: u64, questions: Vec<(SettingKey, Arc<str>)>, cx: &mut Context<Self>) {
         let asking = cx.background_spawn(async move {
             questions
                 .into_iter()
@@ -512,27 +672,30 @@ impl Settings {
         });
         cx.spawn(async move |this, cx| -> Option<()> {
             let answers = asking.await;
-            this.update(cx, |settings, cx| {
-                settings.finish_paths(number, answers, cx)
-            })
-            .ok()
+            this.update(cx, |settings, cx| settings.finish_paths(token, answers, cx))
+                .ok()
         })
         .detach();
     }
 
-    /// Places the path answers of read `number`, unless a newer read started (G-10).
+    /// Places the answers asked with `token` for the keys whose newest question it still is
+    /// (G-10): one `Changed` when any is placed.
     fn finish_paths(
         &mut self,
-        number: u64,
+        token: u64,
         answers: Vec<(SettingKey, PathUse)>,
         cx: &mut Context<Self>,
     ) {
-        if number != self.read {
-            return;
-        }
         let mut paths = self.snapshot.paths.clone();
+        let mut placed = false;
         for (key, answer) in answers {
-            paths[key.index()] = answer;
+            if self.asked[key.index()] == token {
+                paths[key.index()] = answer;
+                placed = true;
+            }
+        }
+        if !placed {
+            return;
         }
         self.snapshot = Arc::new(SettingsSnapshot {
             paths,
@@ -540,20 +703,268 @@ impl Settings {
         });
         cx.emit(SettingsEvent::Changed(Arc::clone(&self.snapshot)));
     }
+
+    /// Starts the write of `key` on the background executor, against the bytes known now.
+    fn start_write(&mut self, key: SettingKey, change: Change, cx: &mut Context<Self>) {
+        // `set` and `reset` refuse without folders (`FileNotUsable`).
+        let Ok(target) = &self.file else {
+            self.running = false;
+            return;
+        };
+        let target = target.clone();
+        // The name of a document save's temporary file, with this service's own number.
+        let temporary = target.with_file_name(format!(
+            ".hbs-save-{}-{}.tmp",
+            std::process::id(),
+            self.next_write
+        ));
+        self.next_write += 1;
+        let job = WriteJob {
+            target,
+            temporary,
+            known: self.known.clone(),
+            changed_on_disk: self.snapshot.changed_on_disk,
+            key: SETTING_KEYS[key.index()].1,
+            change,
+        };
+        let writing = cx.background_spawn(async move { write_setting(&job) });
+        // `update` answers `None` when the service was released before the write ended.
+        cx.spawn(async move |this, cx| -> Option<()> {
+            let end = writing.await;
+            this.update(cx, |settings, cx| settings.finish_write(key, end, cx))
+                .ok()
+        })
+        .detach();
+    }
+
+    /// Places the end of a write of `key` (27.20 items 4 and 5) and emits `Changed` once. The
+    /// shown value stays the one the user chose. A key with another write waiting stays
+    /// `Writing`. A file the compare found changed on disk refuses this write and every write
+    /// that waits before the next read, and sets `changed_on_disk`; nothing is written until a
+    /// read.
+    fn finish_write(&mut self, key: SettingKey, end: WriteEnd, cx: &mut Context<Self>) {
+        self.running = false;
+        let index = key.index();
+        let mut next = (*self.snapshot).clone();
+        self.write_failures[index] = None;
+        let waits = self
+            .queue
+            .iter()
+            .any(|job| matches!(job, Job::Write { key: other, .. } if *other == key));
+        let stored = match end {
+            WriteEnd::Written(bytes) => {
+                self.known = Known::Bytes(bytes);
+                Stored::Yes
+            }
+            WriteEnd::Nothing => Stored::Yes,
+            WriteEnd::ReadFirst => Stored::No(WriteRefusal::ChangedOnDisk),
+            WriteEnd::Patch(error) => Stored::No(WriteRefusal::Patch(error)),
+            WriteEnd::Io(failed) => {
+                let stored = Stored::No(WriteRefusal::Io(failed.failure.clone()));
+                if !waits {
+                    self.write_failures[index] = Some(failed);
+                }
+                stored
+            }
+            WriteEnd::ChangedOnDisk => {
+                next.changed_on_disk = true;
+                while let Some(Job::Write { key: other, .. }) = self.queue.front() {
+                    let other = other.index();
+                    next.stored[other] = Stored::No(WriteRefusal::ChangedOnDisk);
+                    self.write_failures[other] = None;
+                    self.queue.pop_front();
+                }
+                // The writes of this key that waited before the next read are refused with it.
+                next.stored[index] = Stored::No(WriteRefusal::ChangedOnDisk);
+                self.snapshot = Arc::new(next);
+                cx.emit(SettingsEvent::Changed(Arc::clone(&self.snapshot)));
+                self.next(cx);
+                return;
+            }
+        };
+        next.stored[index] = if waits { Stored::Writing } else { stored };
+        self.snapshot = Arc::new(next);
+        cx.emit(SettingsEvent::Changed(Arc::clone(&self.snapshot)));
+        self.next(cx);
+    }
 }
 
-/// What one read of the settings file found.
+/// `WrongKind` for a value of another setting's kind (27.20 item 1.1).
+fn refuse_kind(key: SettingKey, value: &SettingValue) -> Result<(), SettingsError> {
+    let fits = match value {
+        SettingValue::Mode(_) => key == SettingKey::ThemeMode,
+        SettingValue::Px(_) => matches!(key, SettingKey::UiFontSize | SettingKey::ContentFontSize),
+        SettingValue::Path(_) => key.is_path(),
+    };
+    if fits {
+        Ok(())
+    } else {
+        Err(SettingsError::WrongKind)
+    }
+}
+
+/// `Invalid` for a value that is not one of its setting, by the rules of the read (27.20 item
+/// 1.2, 27.7 item 7).
+fn refuse_value(value: &SettingValue) -> Result<(), SettingsError> {
+    match value {
+        SettingValue::Px(px) if !(FONT_PX_MIN..=FONT_PX_MAX).contains(px) => {
+            Err(SettingsError::Invalid(SettingFault::OutOfRange {
+                min: FONT_PX_MIN,
+                max: FONT_PX_MAX,
+            }))
+        }
+        SettingValue::Path(path) if !Path::new(&**path).is_absolute() => {
+            Err(SettingsError::Invalid(SettingFault::NotAbsolutePath))
+        }
+        SettingValue::Mode(_) | SettingValue::Px(_) | SettingValue::Path(_) => Ok(()),
+    }
+}
+
+/// One write, owned so that it can move to the background executor.
+struct WriteJob {
+    target: PathBuf,
+    temporary: PathBuf,
+    known: Known,
+    changed_on_disk: bool,
+    /// The key in the file.
+    key: &'static str,
+    change: Change,
+}
+
+/// How a write ended.
+enum WriteEnd {
+    /// The file holds these bytes now.
+    Written(Arc<[u8]>),
+    /// A reset of a key the file does not hold: nothing to write, nothing written.
+    Nothing,
+    /// The compare found a file that is not the one the service knows; nothing written.
+    ChangedOnDisk,
+    /// A read must come first: the file changed on disk and was not read since, or the last
+    /// read found a file that cannot be used. Nothing read or written.
+    ReadFirst,
+    /// The range patch refused the edit; nothing written.
+    Patch(PatchError),
+    /// A file operation failed; the file is as it was.
+    Io(SettingsWriteFailure),
+}
+
+/// The write of one key (27.20 item 4): read the file and compare it with the known bytes,
+/// make the range patch of contract 23 from those bytes, make the app folder when it is not
+/// there, and write the patched bytes with the temporary-file and replace steps of a document
+/// save.
+///
+/// Once the file changed on disk nothing is written before a read (`ux.md` 11), nor after a
+/// read that found a file that cannot be used: the bytes the call was made against are gone,
+/// so the write is refused as changed on disk without reading the file.
+fn write_setting(job: &WriteJob) -> WriteEnd {
+    let known = match &job.known {
+        Known::NoFile => None,
+        Known::Bytes(bytes) => Some(&**bytes),
+        Known::Unusable => return WriteEnd::ReadFirst,
+    };
+    if job.changed_on_disk {
+        return WriteEnd::ReadFirst;
+    }
+    let bytes = match compare(&job.target, known) {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return WriteEnd::ChangedOnDisk,
+        Err(failure) => {
+            return WriteEnd::Io(SettingsWriteFailure {
+                step: SaveStep::Compare,
+                failure,
+                leftover: None,
+            });
+        }
+    };
+    let tree = match parse_toml(&bytes) {
+        Ok(tree) => tree,
+        // The known bytes are those of a read that parsed them, no bytes, or a range patch of
+        // such bytes, whose result parses (`hbs_files.md` 21, ACC-2.3).
+        Err(error) => unreachable!("the settings bytes the service knows are no TOML: {error:?}"),
+    };
+    let patch = match (&job.change, tree.root.get(job.key)) {
+        (Change::Set(value), Some(_)) => patch_set_value(&bytes, &tree, &[job.key], &scalar(value)),
+        (Change::Set(value), None) => patch_insert_key(&bytes, &tree, &[], job.key, &scalar(value)),
+        (Change::Reset, Some(_)) => patch_remove_key(&bytes, &tree, &[job.key]),
+        (Change::Reset, None) => return WriteEnd::Nothing,
+    };
+    let patch = match patch {
+        Ok(patch) => patch,
+        Err(error) => return WriteEnd::Patch(error),
+    };
+    let mut after =
+        Vec::with_capacity(bytes.len() - (patch.range.end - patch.range.start) + patch.text.len());
+    after.extend_from_slice(&bytes[..patch.range.start]);
+    after.extend_from_slice(patch.text.as_bytes());
+    after.extend_from_slice(&bytes[patch.range.end..]);
+    let written = match job.target.parent() {
+        Some(folder) => disk::make_folder(folder),
+        None => Ok(()),
+    }
+    .and_then(|()| disk::write_replacing(&after, &job.target, &job.temporary));
+    match written {
+        Ok(()) => WriteEnd::Written(after.into()),
+        Err(failed) => WriteEnd::Io(SettingsWriteFailure {
+            step: failed.step,
+            failure: failed.failure,
+            leftover: failed.leftover,
+        }),
+    }
+}
+
+/// The bytes of the file at `target` when they are the `known` ones (`None` known: no file),
+/// `Ok(None)` when they are not. At most one byte more than the known bytes is read, which is
+/// enough to see that the file differs.
+fn compare(target: &Path, known: Option<&[u8]>) -> Result<Option<Vec<u8>>, IoFailure> {
+    let mut file = match File::open(target) {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            return Ok(known.is_none().then(Vec::new));
+        }
+        Err(error) => return Err(io_failure(&error)),
+    };
+    // A file is there where the service knew of none: an empty one too.
+    let Some(known) = known else {
+        return Ok(None);
+    };
+    let mut bytes = Vec::with_capacity(known.len());
+    (&mut file)
+        .take(known.len() as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| io_failure(&error))?;
+    Ok((bytes == known).then_some(bytes))
+}
+
+/// The token of a value in the file (27.20 item 4.3): the mode's word and the path as a
+/// string, the font size as an integer.
+fn scalar(value: &SettingValue) -> TomlScalar {
+    match value {
+        SettingValue::Mode(mode) => {
+            match THEME_MODE_WORDS.iter().find(|(listed, _)| listed == mode) {
+                Some((_, word)) => TomlScalar::Text((*word).to_owned()),
+                None => unreachable!("THEME_MODE_WORDS names every mode"),
+            }
+        }
+        SettingValue::Px(px) => TomlScalar::Integer(i128::from(*px)),
+        SettingValue::Path(path) => TomlScalar::Text(path.to_string()),
+    }
+}
+
+/// What one read of the settings file found, with what a later write compares the file with.
 struct FileRead {
     file: SettingsFile,
+    known: Known,
     values: [SettingState; 8],
     unknown: Arc<[UnknownSetting]>,
 }
 
 impl FileRead {
-    /// A file that cannot be used (27.7 item 5): what the user wrote is not known.
+    /// A file that cannot be used (27.7 item 5): what the user wrote is not known, and nothing
+    /// is written over it.
     fn unusable(file: SettingsFile) -> FileRead {
         FileRead {
             file,
+            known: Known::Unusable,
             values: SETTING_KEYS.map(|_| SettingState::Unknown),
             unknown: Arc::from([]),
         }
@@ -570,6 +981,7 @@ fn read_settings(path: &Path) -> FileRead {
         Err(error) if error.kind() == ErrorKind::NotFound => {
             return FileRead {
                 file: SettingsFile::Missing,
+                known: Known::NoFile,
                 values: SETTING_KEYS.map(|_| SettingState::Unset),
                 unknown: Arc::from([]),
             };
@@ -637,6 +1049,7 @@ fn decode(bytes: &[u8]) -> FileRead {
     }
     FileRead {
         file: SettingsFile::Read,
+        known: Known::Bytes(Arc::from(bytes)),
         values,
         unknown: unknown.into(),
     }

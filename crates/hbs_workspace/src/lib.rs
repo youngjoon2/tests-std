@@ -11,7 +11,9 @@
 //! Contract 27 row a2 adds the file kinds, the test index and the unsaved entries of a project
 //! snapshot, the settings writes, the id-keeping line move, the line-length limit of opening,
 //! the excerpt of a broken settings file and the second causes of the UI state store
-//! (`hbs_workspace.md` 27.14 onward).
+//! (`hbs_workspace.md` 27.14 onward). Package S2-G3b wrote their bodies and, as its contract
+//! change, the places of the app passed on from `hbs_files` ([`app_places`]), the making of an
+//! app folder by its writer and the second cause of a settings write (27.27).
 
 mod change;
 mod context;
@@ -20,6 +22,7 @@ mod documents;
 mod errors;
 mod folders;
 mod ids;
+mod index;
 mod navigator;
 mod project;
 mod scan;
@@ -39,7 +42,7 @@ pub use errors::{
     CloseError, CreateError, CreateFailure, EditFailure, IoFailure, Leftover, OpenError,
     ReloadError, SaveError, SaveStep,
 };
-pub use folders::{AppFolders, FolderError};
+pub use folders::{AppFolders, AppPlaces, FolderError, app_places};
 /// Values of `hbs_files` that this crate's surface carries, passed on so that a view can name
 /// them (a view does not depend on `hbs_files`, `layers.json`): the kind of a project file
 /// (`ProjectSnapshot::kind`), the excerpt of a broken settings file (`BrokenFile::excerpt`)
@@ -55,9 +58,9 @@ pub use project::{
 pub use settings::{
     BrokenFile, CONTENT_FONT_DEFAULT, FONT_PX_MAX, FONT_PX_MIN, PathReason, PathUse, SETTING_KEYS,
     SETTINGS_FILE, SETTINGS_MAX_BYTES, SettingFault, SettingKey, SettingState, SettingValue,
-    Settings, SettingsError, SettingsEvent, SettingsFile, SettingsSnapshot, Stored,
-    THEME_MODE_DEFAULT, THEME_MODE_WORDS, ThemeModeSetting, UI_FONT_DEFAULT, UnknownSetting,
-    WriteRefusal,
+    Settings, SettingsError, SettingsEvent, SettingsFile, SettingsSnapshot, SettingsWriteFailure,
+    Stored, THEME_MODE_DEFAULT, THEME_MODE_WORDS, ThemeModeSetting, UI_FONT_DEFAULT,
+    UnknownSetting, WriteRefusal,
 };
 pub use snapshot::{DocumentEvent, DocumentSnapshot};
 pub use ui_state::{

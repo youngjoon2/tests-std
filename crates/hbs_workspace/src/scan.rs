@@ -1,5 +1,6 @@
-//! The walk of a project folder (`hbs_workspace.md` 27.4 items 4 to 9). It blocks on the file
-//! system and runs on the gpui background executor; `Project` places what it gives.
+//! The walk of a project folder (`hbs_workspace.md` 27.4 items 4 to 9) and the test index of
+//! its scan (27.16 items 6 to 8). It blocks on the file system and runs on the gpui background
+//! executor; `Project` places what it gives.
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -7,19 +8,30 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use hbs_files::FileKind;
+
 use crate::disk::io_failure;
+use crate::index::{IndexTable, ScanFiles, index_file};
 use crate::project::sibling_order;
 use crate::{
-    EntryIssue, EntryKind, IoFailure, ProjectEntry, ProjectSnapshot, ScanLimits, ScanState,
+    EntryIssue, EntryKind, FileIndex, IoFailure, ProjectEntry, ProjectSnapshot, ScanLimits,
+    ScanState,
 };
 
 /// What a walk gave.
 pub(crate) enum Walked {
     /// The stop flag was set; nothing of the walk is current.
     Stopped,
-    /// The root could not be listed.
+    /// The root could not be listed or resolved.
     Failed(IoFailure),
-    Done(ProjectSnapshot),
+    Done(Scanned),
+}
+
+/// A finished scan: its snapshot with the test index and the unsaved entries, and how its files
+/// are found from a document's file.
+pub(crate) struct Scanned {
+    pub(crate) snapshot: ProjectSnapshot,
+    pub(crate) files: ScanFiles,
 }
 
 /// The type of a directory entry itself, not of what a link names: what decides its kind.
@@ -76,12 +88,15 @@ struct Frame {
 }
 
 /// Walks `root` depth first, iteratively, within `limits`, and builds the snapshot of scan
-/// number `generation` off the foreground. The stop flag is checked at every entry.
+/// number `generation` off the foreground: the entries, then the test index of every test file
+/// it listed and the entries of `dirty`, the files of the documents with unsaved edits (27.16
+/// items 6 to 8). The stop flag is checked at every entry and at every test file.
 pub(crate) fn walk(
     root: Arc<Path>,
     generation: u64,
     limits: ScanLimits,
     stop: &AtomicBool,
+    dirty: &[PathBuf],
 ) -> Walked {
     let top = match list(&root, stop) {
         Err(failure) => return Walked::Failed(failure),
@@ -141,12 +156,34 @@ pub(crate) fn walk(
             });
         }
     }
-    match ProjectSnapshot::new(root, generation, entries, scan) {
-        Ok(snapshot) => Walked::Done(snapshot),
+    let snapshot = match ProjectSnapshot::new(Arc::clone(&root), generation, entries, scan) {
+        Ok(snapshot) => snapshot,
         // The walk places the children of each folder in `sibling_order`, below the folder it
         // entered last, with plain names from the directory listing.
         Err(error) => panic!("the walk broke the contract order: {error:?}"),
+    };
+    // A document is an entry when its canonical path is the canonical root joined with the
+    // entry's path (27.16 item 7). The root was just listed; when it cannot be resolved, no
+    // document could be matched to an entry, and the scan answers that failure.
+    let canonical = match fs::canonicalize(&root) {
+        Ok(canonical) => canonical,
+        Err(error) => return Walked::Failed(io_failure(&error)),
+    };
+    let mut index = Vec::with_capacity(snapshot.entries().len());
+    for (number, entry) in (0u32..).zip(snapshot.entries()) {
+        if stop.load(Ordering::Relaxed) {
+            return Walked::Stopped;
+        }
+        index.push(match snapshot.kind(number) {
+            Some(FileKind::Test) => index_file(&root.join(&entry.path)),
+            _ => FileIndex::NotATest,
+        });
     }
+    let files = ScanFiles::new(canonical, &snapshot);
+    let snapshot = snapshot
+        .with_index(IndexTable::new(&index))
+        .with_unsaved(files.unsaved(dirty));
+    Walked::Done(Scanned { snapshot, files })
 }
 
 /// The listed children of `folder` in the contract order, or `None` when the stop flag was
