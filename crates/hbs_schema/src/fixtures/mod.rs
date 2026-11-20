@@ -56,8 +56,8 @@ pub fn seconds(mantissa: i128, scale: u8) -> Quantity {
 }
 
 /// A temperature in `degC`: `celsius(25, 0)` is `25 degC`. The unit is written by hand as
-/// the widened product table spells it (`degC`, `Temperature`, factor `1`), because the
-/// table returns the stage-1 units until the implementation package S2-N1.
+/// the product table spells it (`degC`, `Temperature`, factor `1`), and it is the `degC` of
+/// that table, which the tests of the table check.
 pub fn celsius(mantissa: i128, scale: u8) -> Quantity {
     Quantity {
         value: decimal(mantissa, scale),

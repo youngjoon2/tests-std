@@ -433,6 +433,11 @@ pub enum QuantityError {
     /// ([`Tolerance::bounds`](crate::Tolerance::bounds)). It is not taken as its absolute
     /// value, and the ends are not swapped.
     ToleranceBelowZero,
+    /// A ratio tolerance (`%`, `ppm`) around a temperature
+    /// ([`Tolerance::bounds`](crate::Tolerance::bounds)): the zero of a temperature scale is a
+    /// convention, so a part of a temperature depends on the scale (5 % of 20 degC is not
+    /// 5 % of 293.15 K). An absolute tolerance around a temperature has bounds.
+    RatioOfTemperature,
 }
 
 /// Why a text is not a quantity.

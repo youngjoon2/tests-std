@@ -79,7 +79,7 @@ impl UnitTable {
 }
 pub struct Quantity { pub value: Decimal, pub unit: Unit }
 pub enum QuantityError { DimensionMismatch { left: Dimension, right: Dimension }, Number(DecimalError),
-    TemperatureScales { left: String, right: String }, ToleranceBelowZero }
+    TemperatureScales { left: String, right: String }, ToleranceBelowZero, RatioOfTemperature }
 pub enum QuantityParseError { Number(DecimalError), UnitMissing, UnitUnknown { symbol: String }, Trailing { at: usize } }
 impl Quantity {
     pub fn parse(text: &str, units: &UnitTable) -> Result<Quantity, QuantityParseError>;
@@ -174,8 +174,8 @@ impl TreeTable { pub fn get(&self, key: &str) -> Option<&TreeEntry>; }
 
 계약을 병합할 때 넓힌 부분 가운데 `UnitTable::with_units`와 `Tolerance::bounds`는 "이 단계에 없음"(`UnitProblem::NotInThisStage`, `QuantityError::NotInThisStage`)을 돌려주는 골격이었고, `UnitTable::product()`는 1단계의 스물여섯 단위였고, `compare`, `convert`, `checked_add`, `checked_sub`는 온도 규칙을 보지 않았다. 나머지(새 타입과 새 갈래, `ScopeSeg`의 `as_text`와 `parse`, `Severity::Hint`의 철자, `dimension_named`, `dimension_name`, fixture `type_name`, `celsius`)는 그때부터 동작했다.
 
-- 구현 꾸러미 S2-N1이 4.1절의 넓힌 제품 표, 4.4절의 온도 규칙, 4.6절의 `with_units`, 4.7절의 `bounds`를 채우고 `NotInThisStage` 두 갈래를 없앴다. `QuantityError`에는 4.7절의 `ToleranceBelowZero`를 더했다. 1단계 표를 고정한 시험(`tests/unit/`의 `the_product_table_is_the_stage_1_table_in_its_order`, 그리고 `lookup_knows_only_the_listed_spellings`의 온도와 자료 줄)은 넓힌 표의 시험으로 바뀌었다.
-- `QuantityError`를 빠짐없이 가리는 하류의 `match`는 넓힘이 더한 갈래를 와일드카드 한 갈래로 받는다. 그래서 S2-N1이 스텁 갈래를 없애고 `ToleranceBelowZero`를 더해도 하류를 고칠 일이 없었다.
+- 구현 꾸러미 S2-N1이 4.1절의 넓힌 제품 표, 4.4절의 온도 규칙, 4.6절의 `with_units`, 4.7절의 `bounds`를 채우고 `NotInThisStage` 두 갈래를 없앴다. `QuantityError`에는 4.7절의 `ToleranceBelowZero`와 `RatioOfTemperature`를 더했다. 1단계 표를 고정한 시험(`tests/unit/`의 `the_product_table_is_the_stage_1_table_in_its_order`, `lookup_knows_only_the_listed_spellings`의 온도와 자료 줄, 그리고 같은 넘김으로 받아들인 `every_dimension_has_one_unit_with_the_factor_one_except_the_ratio`)은 넓힌 표의 시험으로 바뀌었다(꾸러미 S2-C 결정 14절).
+- `QuantityError`를 빠짐없이 가리는 하류의 `match`는 넓힘이 더한 갈래를 와일드카드 한 갈래로 받는다. 그래서 S2-N1이 스텁 갈래를 없애고 `ToleranceBelowZero`와 `RatioOfTemperature`를 더해도 하류를 고칠 일이 없었다.
 
 모양 바뀜(계획 W-3). `#[non_exhaustive]`인 열거(`Dimension`, `ValueType`, `Value`, `ScopeSeg`, `DiagnosticData`)의 새 갈래와 새 타입, 새 함수는 더하기일 뿐이다. 그 밖의 바뀜과 이 계약의 행이 고친 하류:
 
@@ -440,28 +440,31 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 `bounds()`는 아래 끝과 위 끝이다. 둘 다 범위에 든다. 단위는 중심의 단위다. 정확하거나 오류이고 반올림하지 않는다.
 
 1. 허용 오차의 차원이 중심의 차원과 같으면 절대값이다: t는 허용 오차를 중심의 단위로 `convert`한 수다(4.4절).
-2. 그렇지 않고 허용 오차의 차원이 `Ratio`이면 중심에 대한 비율이다: t는 중심의 수와 허용 오차의 `to_base`의 `checked_mul`이다(3.4절).
+2. 그렇지 않고 허용 오차의 차원이 `Ratio`이면 중심의 크기에 대한 비율이다. 중심의 차원이 `Temperature`이면 `RatioOfTemperature`다. 그 밖에는 t는 중심의 수와 허용 오차의 `to_base`를 `checked_mul`한 곱이고(3.4절), 중심의 수가 0보다 작으면 그 곱의 부호를 바꾼 것이다.
 3. 그 밖에는 `DimensionMismatch { left: 중심의 차원, right: 허용 오차의 차원 }`이다.
-4. 허용 오차의 수가 0보다 작거나 t가 0보다 작으면 `ToleranceBelowZero`다. 절댓값을 취하지 않고 두 끝을 바꾸지 않는다. 그래서 결과의 아래 끝은 위 끝보다 크지 않다. t가 0이면 두 끝은 같다.
+4. 허용 오차의 수가 0보다 작거나 t가 0보다 작으면 `ToleranceBelowZero`다. 허용 오차의 절댓값을 취하지 않고 두 끝을 바꾸지 않는다. 그래서 결과의 아래 끝은 위 끝보다 크지 않다. t가 0이면 두 끝은 같다. `product()`와 `with_units`의 단위는 `factor`가 0보다 크므로(4.1절, 4.6절), 허용 오차의 수가 0 이상인데 t가 0보다 작은 것은 `factor`가 0보다 작은 손으로 만든 단위에서만 온다.
 5. 끝은 중심의 수에서 t를 `checked_sub`한 값과 `checked_add`한 값이다(3.4절의 자릿수). 그 계산과 1, 2번의 오류는 그대로 돌려준다(`Number(..)`, `TemperatureScales`).
 
-- 오류는 번호의 차례로 본다: t를 구하는 1~3번의 오류가 4번보다 먼저다(`12 V +- -1 A`는 `DimensionMismatch`다).
+- 오류는 번호의 차례로 본다: t를 구하는 1~3번의 오류가 4번보다 먼저다(`12 V +- -1 A`는 `DimensionMismatch`이고 `20 degC +- -5 %`는 `RatioOfTemperature`다).
 - 중심도 비율이면 1번이 먼저다: `50 % +- 1 %`는 `49 %`부터 `51 %`까지다.
-- 0보다 작은 중심에 비율을 건 허용 오차(`-12 V +- 5 %`)는 t가 `-0.60 V`라 4번의 `ToleranceBelowZero`다. 이 답은 계약이 정하지 않았던 것이고, 두 끝의 순서를 지키려고 S2-N1이 골랐다(12절).
+- 0보다 작은 중심에 건 비율은 그 중심의 크기에 대한 비율이다: `-12 V +- 5 %`의 t는 `0.60 V`이고 두 끝은 `-12.60 V`와 `-11.40 V`다. 음의 전원 레일을 재는 시험을 쓸 수 있어야 하기 때문이다(꾸러미 S2-C 결정 14절). 허용 오차 자체가 0보다 작으면(`-12 V +- -5 %`) 중심의 부호와 상관없이 4번대로 거절한다.
+- 온도에 건 비율: 중심의 차원이 `Temperature`이고 허용 오차의 차원이 `Ratio`이면 허용 오차의 크기와 부호와 상관없이(`0 %`도) `RatioOfTemperature`다. 온도 눈금의 영점은 약속이라 비율이 눈금에 따라 달라지기 때문이다(`20 degC`의 5 %는 `293.15 K`의 5 %가 아니다. 꾸러미 S2-C 결정 14절). 팩이 `temperature` 차원에 더한 단위(4.6절)도 온도다. 온도에 건 절대 허용 오차는 1번대로 계산하고(`20 degC +- 0.5 degC`), 눈금이 다른 허용 오차는 1번의 `convert`가 `TemperatureScales`를 낸다.
 
 | 식 | 결과 |
 |---|---|
 | `12 V +- 0.5 V` | (`11.5 V`, `12.5 V`) |
 | `12 V +- 500 mV` | (`11.5 V`, `12.5 V`) |
 | `12 V +- 5 %` | (`11.40 V`, `12.60 V`) |
+| `-12 V +- 5 %` | (`-12.60 V`, `-11.40 V`) |
 | `1 V +- 1 ppm` | (`0.999999 V`, `1.000001 V`) |
 | `50 % +- 1 %` | (`49 %`, `51 %`) |
 | `12 V +- 1 A` | `DimensionMismatch { left: Voltage, right: Current }` |
+| `20 degC +- 0.5 degC` | (`19.5 degC`, `20.5 degC`) |
 | `20 degC +- 1 K` | `TemperatureScales { left: "K", right: "degC" }`(1번의 `convert`가 허용 오차에서 중심의 단위로 간다) |
+| `20 degC +- 5 %`, `293 K +- 5 %` | `RatioOfTemperature` |
 | `1 min +- 1 s` | `Number(Inexact)` |
 | `12 V +- 0 V` | (`12 V`, `12 V`) |
-| `12 V +- -0.5 V`, `12 V +- -5 %`, `0 V +- -5 %` | `ToleranceBelowZero` |
-| `-12 V +- 5 %` | `ToleranceBelowZero` |
+| `12 V +- -0.5 V`, `12 V +- -5 %`, `0 V +- -5 %`, `-12 V +- -5 %` | `ToleranceBelowZero` |
 | `-12 V +- 0.5 V` | (`-12.5 V`, `-11.5 V`) |
 
 ## 5. 이름과 타입 id
@@ -737,7 +740,6 @@ digits = DIGIT { DIGIT }                      # ASCII 0-9
 | 매니페스트의 `[[unit]]` | 아직 열려 있다(결정 OD-41 (a)). 2단계의 팩 단위는 타입 파일에서만 온다 |
 | 자료 차원(`Data`, `DataRate`)의 타입 낱말 | 정해진 것이 없다. 설계 6.8절에 없고, 필요해지면 계약 변경으로 더한다 |
 | 단위 기호 타입(`ValueType::Unit`)의 값의 모양 | 그 인자를 읽는 계약 22와 24가 정한다. `Value`는 `#[non_exhaustive]`라 더하기만 하면 된다 |
-| 0보다 작은 중심에 비율을 건 허용 오차(`-12 V +- 5 %`)의 `bounds`의 답 | 정해진 것이 없다. S2-N1은 `ToleranceBelowZero`로 거절한다(4.7절). 주도 세션이 정한다 |
 | `Dimension`의 `as_str`과 `parse` | 오지 않는다. 차원의 낱말은 단위 표의 `dimension_named`와 `dimension_name`이 준다(4.5절) |
 | 오류 열거와 `UnitProblem`의 `Display`와 `std::error::Error` 구현 | 오지 않는다(2절). 사용자가 보는 글은 그것을 보이는 층이 가진다 |
 
@@ -757,7 +759,7 @@ cargo 기능 `fixtures` 뒤의 `hbs_schema::fixtures`다. 손으로 만든 값�
 | `amps(mantissa, scale) -> Quantity` | `A`의 양. `amps(25, 2)`는 `0.25 A` | 같다 |
 | `millis(mantissa, scale) -> Quantity` | `ms`의 양. `millis(100, 0)`은 `100 ms` | 같다 |
 | `seconds(mantissa, scale) -> Quantity` | `s`의 양 | 같다 |
-| `celsius(mantissa, scale) -> Quantity` | `degC`의 양. `celsius(25, 0)`은 `25 degC`. 단위는 4.1절의 넓힌 표가 적는 그대로(`degC`, `Temperature`, `factor` (1, 0)) 손으로 쓴 것이다. 골격의 `product()`에는 S2-N1까지 `degC`가 없기 때문이다 | `decimal`과 같다 |
+| `celsius(mantissa, scale) -> Quantity` | `degC`의 양. `celsius(25, 0)`은 `25 degC`. 단위는 4.1절의 제품 표가 적는 그대로(`degC`, `Temperature`, `factor` (1, 0)) 손으로 쓴 것이고, 그 표의 `degC`와 같다(`tests/unit/`의 `the_temperature_rows_of_the_conversion_table`이 본다) | `decimal`과 같다 |
 | `name(text: &str) -> Name` | 그 이름 | 이름이 아닌 글 |
 | `type_name(text: &str) -> TypeName` | 그 타입 이름. 팩 id와 팩 차원의 한정 이름도 이 꼴이다(`demo.speed`) | 타입 이름이 아닌 글 |
 | `type_id(text_name: &str, major: u32) -> TypeId` | `<text_name>@<major>` | 타입 이름이 아닌 글 |
@@ -842,9 +844,14 @@ TreeBuilder::new("tree_example", TEXT)
 
 - `tests/step/`: 새 조각 셋의 글 표현 표와 왕복 속성, 받지 않는 철자, 같은 수의 네 조각이 서로 다른 값과 글이라는 것. 1단계 시험 `only_the_one_spelling_of_a_scope_segment_is_read`의 목록에서 `step:1`("뒤의 계약의 조각")을 뺐다. 이 계약이 그 조각을 읽기 때문이다. 주도 세션이 이것을 W-4의 넘김으로 받아들였다(꾸러미 S2-C 결정 9절 행 a 1).
 - `tests/diagnostic/`: `hint`의 철자, 힌트가 다른 심각도와 다르다는 것, `Profile` 데이터가 같음에 든다는 것.
-- `tests/unit/`: 4.5절의 낱말 표와 왕복, 낱말이 아닌 글, 자료 차원에 낱말이 없다는 것, 제품 표가 팩 차원을 모른다는 것, `with_units`와 `bounds`의 단계 스텁.
-- `src/unit.rs`의 단위 시험: `dimension_named`와 `dimension_name`의 팩 차원 갈래. `with_units`가 골격이라 팩 단위가 든 표를 짓는 공개 길이 없으므로, 그 모듈 안에서 비공개 목록에 팩 단위를 더한 표로 본다. 팩 차원이 한정 이름으로 읽히고 그 이름을 주는 것, 표에 단위가 없는 팩 차원과 다른 철자는 `None`인 것, 제품 낱말이 그대로인 것.
+- `tests/unit/`: 4.5절의 낱말 표와 왕복, 낱말이 아닌 글, 자료 차원에 낱말이 없다는 것, 제품 표가 팩 차원을 모른다는 것. `with_units`와 `bounds`의 단계 스텁을 보던 두 시험은 S2-N1이 없앴다(14.2절).
+- `src/unit.rs`의 단위 시험: `dimension_named`와 `dimension_name`의 팩 차원 갈래. `with_units`가 골격이라 팩 단위가 든 표를 짓는 공개 길이 없으므로, 그 모듈 안에서 비공개 목록에 팩 단위를 더한 표로 본다. 팩 차원이 한정 이름으로 읽히고 그 이름을 주는 것, 표에 단위가 없는 팩 차원과 다른 철자는 `None`인 것, 제품 낱말이 그대로인 것. S2-N1이 이 시험을 공개 길(`with_units`)로 표를 짓는 `tests/pack_units/`로 옮겼다(14.2절).
 - `hbs_wire`의 `tests/lines`(`a_record_path_takes_only_the_four_segments_of_the_frozen_record_core`): 기록 줄의 경로가 `parse`가 읽는 새 조각 셋을 1단계처럼 거절한다(8.3절. 꾸러미 S2-C 결정 11절).
 - `tests/surface/`: 새 타입의 파생 trait(`AddressRange`의 `Copy`, `Hash`), 팩 차원이 이름으로만 같다는 것, 새 값끼리의 같음. `Dimension`의 `Copy`를 보던 줄을 뺐다.
 - `tests/fixture/`: `type_name`, `celsius`.
-- S2-N1이 닫을 것: 넓힌 제품 표(위의 1단계 표 시험을 그 표의 시험으로 바꾼다), 온도 규칙과 그 속성(다른 철자의 두 온도는 네 연산 모두 `TemperatureScales`), 4.6절의 차례와 표(여러 팩, 두 번 선언된 기호와 차원은 둘 다 거부, 기준 단위가 없는 새 차원), 4.7절의 표와 속성(아래 끝 ≤ 위 끝, 두 끝은 중심의 단위, 정확하지 않으면 `Number(Inexact)`).
+
+### 14.2 넓힘의 본문(구현 꾸러미 S2-N1)
+
+- `tests/unit/`: 넓힌 제품 표의 차례와 값(`the_product_table_is_the_widened_table_in_its_order`), 서른다섯 철자의 `lookup`, 표에 없는 철자, 기준 단위의 목록(`every_dimension_has_one_unit_with_the_factor_one_but_the_ratio_and_the_temperature`), 자료 단위의 변환, 4.4절 표의 온도 행, 철자가 다른 두 온도는 만나지 않고 한 철자 안에서는 계산된다는 것, 속성 시험(철자가 다른 두 온도는 네 연산 모두 `TemperatureScales`). 1단계 표를 고정한 세 시험은 넓힌 표의 시험으로 바뀌었고(2.1절), 같은 차원 안의 두 속성 시험은 만나는 단위의 쌍(차원이 같고, 온도이면 철자도 같은 쌍)만 뽑는다.
+- `tests/pack_units/`: 4.6절의 표, 여러 팩을 한 번에 넘기고 두 번 선언된 기호는 선언한 팩 모두에서 거절되는 것, 한 팩 안에서 두 번 선언된 기호, 단계의 차례와 앞 단계에서 빠진 선언, 팩 단위가 이미 든 표, 선언 하나의 모양(기호, 차원, `factor`), 팩 차원의 낱말(`dimension_named`, `dimension_name`. 위의 `src/unit.rs` 시험을 옮긴 것), 제품 차원에 더한 단위의 계산과 온도 규칙. 속성 시험 둘: 모든 선언은 표에 붙거나 문제에 이름이 든다. 팩의 순서는 어느 단위가 붙는지를 정하지 않는다.
+- `tests/tolerance/`: 4.7절의 표, 0인 허용 오차와 0보다 작은 허용 오차(`factor`가 0보다 작은 손으로 만든 단위의 t를 포함), 0보다 작은 중심에 건 비율, 온도에 건 비율의 거절과 온도에 건 절대 허용 오차, 섞인 단위, 정확하지 않은 결과(`Inexact`, `TooPrecise`, `Overflow`, `DivisionByZero`). 속성 시험 넷: 두 끝은 중심의 단위이고 아래 끝 ≤ 중심 ≤ 위 끝이며 중심이 가운데에 있고, 0보다 작은 허용 오차와 온도에 건 비율에는 결과가 없다. 절대 허용 오차는 중심에서 두 끝까지의 거리이고 그 부호를 바꾸면 거절된다. 온도가 아닌 중심에 건 비율은 중심의 부호와 상관없이 양쪽 모두 정확히 중심의 크기 × 비율이다. 온도에 건 비율은 크기와 부호와 상관없이 `RatioOfTemperature`다.
