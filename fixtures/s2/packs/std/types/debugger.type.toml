@@ -200,7 +200,7 @@ limit = "voltage"
 effect = "de_energize"
 
 [twin]
-state = { state = "disconnected", image = "none" }
+state = { state = "disconnected", image = "none", reset_mode = "none" }
 groups = ["flash", "symbols"]
 [twin.table.memory]
 key = "address"
@@ -212,6 +212,8 @@ value = "int"
 set = { state = "halted" }
 [twin.verb.disconnect]
 set = { state = "disconnected" }
+[twin.verb.reset]
+set = { reset_mode = "{mode}" }
 [twin.verb.halt]
 set = { state = "halted" }
 emit = { halted = { reason = "request" } }
@@ -233,3 +235,9 @@ value = "memory[{addr}] & {mask}"
 value = "image"
 [twin.reading.var]
 value = "symbol[{name}]"
+[[twin.rule]]
+when = ["reset_mode == halt"]
+set = { state = "halted", reset_mode = "none" }
+[[twin.rule]]
+when = ["reset_mode == run"]
+set = { state = "running", reset_mode = "none" }

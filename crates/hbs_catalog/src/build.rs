@@ -6,18 +6,15 @@
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
-use hbs_schema::{
-    Decimal, Diagnostic, DiagnosticData, DiagnosticKind, Severity, TreeKind, TreeTable, TypeId,
-    TypeName, UnitDecl, UnitTable,
-};
+use hbs_schema::{Decimal, Severity, TreeKind, TreeTable, TypeId, TypeName, UnitDecl, UnitTable};
 use hbs_script::{Node, NodeKind, parse};
-use hbs_text::TextDocument;
+use hbs_text::{TextDocument, TextError};
 
 use crate::command::{
     CommandDef, CommandId, CommandOrigin, Effects, MAX_CALL_DEPTH, member_commands,
 };
 use crate::decode::decode_type;
-use crate::group::{Callee, DefineError, Defined, define, derive};
+use crate::group::{Callee, DefineError, Defined, define, derive, line_number};
 use crate::model::DeviceType;
 use crate::pack::{PackEntry, PackPlace};
 use crate::parts::{PackPart, PartProblem, PinFit, RegistryParts};
@@ -109,6 +106,7 @@ pub(crate) fn build(parts: RegistryParts, product_units: &UnitTable) -> Content 
                     problem: PartProblem::Findings {
                         file: file.file.clone(),
                         diagnostics: result.diagnostics,
+                        text: file.text.clone(),
                     },
                 });
                 continue;
@@ -428,26 +426,28 @@ fn pack_group(
 ) -> Option<Defined> {
     // The part's text is a `String`, so it is UTF-8 and a document; were it not, the file is
     // said not to be text.
-    let Ok(document) = TextDocument::parse(file.text.as_bytes()) else {
-        problems.push(RegistryProblem::Pack {
-            place: pack.part.place,
-            folder: pack.part.folder.clone(),
-            problem: PartProblem::NotText {
-                file: file.file.clone(),
-            },
-        });
-        return None;
+    let document = match TextDocument::parse(file.text.as_bytes()) {
+        Ok(document) => document,
+        Err(TextError::InvalidUtf8 { valid_up_to, .. }) => {
+            problems.push(RegistryProblem::Pack {
+                place: pack.part.place,
+                folder: pack.part.folder.clone(),
+                problem: PartProblem::NotText {
+                    file: file.file.clone(),
+                    valid_up_to,
+                    bytes: file.text.as_bytes().to_vec(),
+                },
+            });
+            return None;
+        }
     };
     let script = parse(&document);
     let mut diagnostics = script.diagnostics.clone();
     let has_error = diagnostics
         .iter()
         .any(|diagnostic| diagnostic.severity == Severity::Error);
-    let number = |node: &Node| {
-        document
-            .line(node.line)
-            .map_or(0, |line| u32::try_from(line.number).unwrap_or(u32::MAX))
-    };
+    // The nodes are the parse of this document, so every line is one of its lines.
+    let number = |node: &Node| line_number(&document, node).unwrap_or(0);
     let mut defined = None;
     let mut not_once = None;
     if !has_error {
@@ -469,14 +469,9 @@ fn pack_group(
                     &number,
                 ) {
                     Ok(group) => defined = Some(group),
-                    Err(DefineError::Value { range, fail }) => diagnostics.push(Diagnostic {
-                        severity: Severity::Error,
-                        layer: fail.kind.layer(),
-                        kind: DiagnosticKind(fail.kind.as_str()),
-                        range,
-                        message: fail.message,
-                        data: DiagnosticData::None,
-                    }),
+                    Err(DefineError::Value { range, fail, .. }) => {
+                        diagnostics.push(DefineError::diagnostic(range, fail));
+                    }
                     Err(DefineError::NotAGroup) => {}
                 }
             }
@@ -494,6 +489,7 @@ fn pack_group(
             problem: PartProblem::Findings {
                 file: file.file.clone(),
                 diagnostics,
+                text: file.text.clone(),
             },
         });
     }

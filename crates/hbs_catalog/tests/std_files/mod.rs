@@ -57,8 +57,8 @@ fn files() -> [(&'static str, &'static str, usize, usize, Digest); 7] {
         (
             "fixtures/s2/packs/std/types/debugger.type.toml",
             TEXT_STD_DEBUGGER,
-            4546,
-            235,
+            4801,
+            243,
             digest_std_debugger(),
         ),
         (

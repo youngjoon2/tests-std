@@ -70,7 +70,7 @@ pub fn digest_std_relay() -> Digest {
 pub fn digest_std_debugger() -> Digest {
     known(
         "digest_std_debugger",
-        "sha256:df6e19d455d31c7d97eca71a1fab67a3c6047122aa6101749823fc157257be39",
+        "sha256:bc5426d7dd8b5c96f12225cb8e0bd6e9ac4861c01a81dc27381c59c1247eb0df",
     )
 }
 
@@ -429,7 +429,8 @@ pub fn std_relay_v1() -> DeviceType {
 /// `flash`, `symbols`, `script`, `trace` and `target_power` (whose `power_on` takes the
 /// voltage held against the limit kind `voltage`, which the role's `feeds` rail binds), safe
 /// positions `leave` (the default, nothing sent), `halt` and `disconnect`, and a twin with the
-/// state machine of `state`, the memory and symbol tables, and the image state.
+/// state machine of `state` (`reset` keeps its mode in `reset_mode`, and one rule per mode
+/// turns it into the state at that instant), the memory and symbol tables, and the image state.
 pub fn std_debugger_v1() -> DeviceType {
     let confirmed = |verb: Verb| Verb {
         confirmed_by: Some(name("state")),
@@ -607,6 +608,7 @@ pub fn std_debugger_v1() -> DeviceType {
             state: vec![
                 var("state", word_value("disconnected")),
                 var("image", word_value("none")),
+                var("reset_mode", word_value("none")),
             ],
             inputs: Vec::new(),
             tables: vec![
@@ -627,6 +629,7 @@ pub fn std_debugger_v1() -> DeviceType {
             verbs: vec![
                 twin_verb("connect", vec![("state", literal_word("halted"))]),
                 twin_verb("disconnect", vec![("state", literal_word("disconnected"))]),
+                twin_verb("reset", vec![("reset_mode", from_param("mode"))]),
                 TwinVerb {
                     emit: vec![TwinEmit {
                         reading: name("halted"),
@@ -655,8 +658,22 @@ pub fn std_debugger_v1() -> DeviceType {
                     )],
                 ),
             ],
-            rules: Vec::new(),
+            rules: vec![reset_rule("halt", "halted"), reset_rule("run", "running")],
         }),
+    }
+}
+
+/// A rule of the debugger twin that applies the mode `reset` asked for (`hbs_catalog.md` 17.2):
+/// when `reset_mode` is `mode`, the state becomes `state` and `reset_mode` is `none` again.
+fn reset_rule(mode: &str, state: &str) -> TwinRule {
+    let text = format!("reset_mode == {mode}");
+    TwinRule {
+        when: vec![is(&text, "reset_mode", mode)],
+        set: assignments(vec![
+            ("state", literal_word(state)),
+            ("reset_mode", literal_word("none")),
+        ]),
+        emit: Vec::new(),
     }
 }
 

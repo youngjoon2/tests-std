@@ -961,6 +961,70 @@ state = { tag = '\"hi\"', raw = 'hex\"DE AD\"' }
     );
 }
 
+/// 16.6, "열거 필드의 낱말" on a twin reading: the `value` of a reading and a field of `fields`
+/// that declare an enumeration read a word of it before a variable of the same name; the same
+/// text for a field without an enumeration, and in a `set`, is the variable.
+#[test]
+fn a_twin_reading_reads_a_word_of_its_enumeration_before_a_variable() {
+    let text = r#"type = "acme.cell@1"
+per_channel = false
+safe = "none"
+[verb.flip]
+effect = "setpoint"
+[reading.mode]
+class = "level"
+values = ["auto", "manual"]
+origin = "measured"
+poll_period = "100 ms"
+[reading.count]
+class = "level"
+type = "int"
+origin = "measured"
+poll_period = "100 ms"
+[reading.pair]
+class = "level"
+origin = "measured"
+poll_period = "100 ms"
+[reading.pair.field.mode]
+values = ["auto", "manual"]
+[reading.pair.field.count]
+type = "int"
+[twin]
+state = { auto = "manual", manual = "auto" }
+[twin.verb.flip]
+set = { auto = "manual" }
+[twin.reading.mode]
+value = "auto"
+[twin.reading.count]
+value = "auto"
+[twin.reading.pair]
+fields = { mode = "manual", count = "manual" }
+"#;
+    let kind = decoded(text, &UnitTable::product());
+    let twin = twin_of(&kind);
+    let word = |text: &str| TwinExpr::Literal(Value::Word(name(text)));
+    let values: Vec<&[(hbs_schema::Name, TwinExpr)]> = twin
+        .readings
+        .iter()
+        .map(|reading| reading.values.as_slice())
+        .collect();
+    assert_eq!(
+        values,
+        [
+            &[(name("mode"), word("auto"))][..],
+            &[(name("count"), TwinExpr::Var(name("auto")))][..],
+            &[
+                (name("mode"), word("manual")),
+                (name("count"), TwinExpr::Var(name("manual")))
+            ][..],
+        ]
+    );
+    assert_eq!(
+        twin.verbs[0].set,
+        [(name("auto"), TwinExpr::Var(name("manual")))]
+    );
+}
+
 /// 16.6, rule 4 and rule 5 together: a text of an `emit` field is a word of the field's
 /// enumeration before it is a variable of the same name (`hbs_catalog.md` 24); a text that is
 /// no word of it and names a variable is that variable.

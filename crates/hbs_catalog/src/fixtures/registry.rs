@@ -94,7 +94,7 @@ pub fn registry_pinned() -> Registry {
 pub fn digest_std_pack() -> Digest {
     known(
         "digest_std_pack",
-        "sha256:ea365120c656856725df311142fe88e140181551079584df8320e89812ead294",
+        "sha256:cda20240ff301cd798ec25d42fc816d967193d7d4dcec3fed88bd955aacad17f",
     )
 }
 
@@ -103,7 +103,7 @@ pub fn digest_std_pack() -> Digest {
 pub fn digest_std_registry() -> Digest {
     known(
         "digest_std_registry",
-        "sha256:028b2492600fe1cac24321b8c95c79460d9647b94443ef8e5760467aa815d2b8",
+        "sha256:666839687b3ee182418b49f4f44f6c477f0f1ade4ad8ad7c19f43d28b6c0cdb9",
     )
 }
 
@@ -113,7 +113,7 @@ pub fn digest_std_registry() -> Digest {
 pub fn digest_example_registry() -> Digest {
     known(
         "digest_example_registry",
-        "sha256:51d3afd5c75f0627eab0a5a77e2b3cf2a48b6e77db2db7be55fad166e677bac0",
+        "sha256:3717f3f86d2baca66ebbd0704b806f4f07dc354d649d56ebfed12d9f58a1e89e",
     )
 }
 
@@ -346,8 +346,8 @@ pub fn beta_pump_v1() -> DeviceType {
 pub fn parts_two_dimensions() -> RegistryParts {
     RegistryParts {
         packs: vec![
-            unit_pack_part("alpha", 'a', 'c', tree_alpha_fan()),
-            unit_pack_part("beta", 'b', 'd', tree_beta_pump()),
+            unit_pack_part("alpha", 'a', 'c', tree_alpha_fan(), TEXT_ALPHA_FAN),
+            unit_pack_part("beta", 'b', 'd', tree_beta_pump(), TEXT_BETA_PUMP),
         ],
         type_pins: Vec::new(),
         unmatched_pins: Vec::new(),
@@ -387,8 +387,8 @@ pub fn registry_two_dimensions() -> Registry {
 pub fn parts_unit_conflict() -> RegistryParts {
     RegistryParts {
         packs: vec![
-            unit_pack_part("alpha", 'a', 'c', tree_alpha_fan_rpm()),
-            unit_pack_part("beta", 'b', 'd', tree_beta_pump_rpm()),
+            unit_pack_part("alpha", 'a', 'c', tree_alpha_fan_rpm(), TEXT_ALPHA_FAN_RPM),
+            unit_pack_part("beta", 'b', 'd', tree_beta_pump_rpm(), TEXT_BETA_PUMP_RPM),
         ],
         type_pins: Vec::new(),
         unmatched_pins: Vec::new(),
@@ -402,7 +402,7 @@ pub fn parts_unit_conflict() -> RegistryParts {
 /// `unit-unknown` on the value of its reading's `unit`. Both packs stay selected and
 /// contribute no type. The table is the product table.
 pub fn registry_unit_conflict() -> Registry {
-    let finding = |folder: &str, tree: &Tree| RegistryProblem::Pack {
+    let finding = |folder: &str, tree: &Tree, text: &str| RegistryProblem::Pack {
         place: PackPlace::Project,
         folder: folder.to_owned(),
         problem: PartProblem::Findings {
@@ -415,6 +415,7 @@ pub fn registry_unit_conflict() -> Registry {
                 message: String::new(),
                 data: DiagnosticData::None,
             }],
+            text: text.to_owned(),
         },
     };
     Registry::assemble_with(Content {
@@ -427,8 +428,8 @@ pub fn registry_unit_conflict() -> Registry {
                 symbol: "rpm".to_owned(),
                 packs: vec![type_name("alpha"), type_name("beta")],
             }),
-            finding("alpha", &tree_alpha_fan_rpm()),
-            finding("beta", &tree_beta_pump_rpm()),
+            finding("alpha", &tree_alpha_fan_rpm(), TEXT_ALPHA_FAN_RPM),
+            finding("beta", &tree_beta_pump_rpm(), TEXT_BETA_PUMP_RPM),
         ],
         ..Content::plain(Vec::new(), UnitTable::product())
     })
@@ -569,8 +570,14 @@ fn declaration(symbol: &str, dimension: &str) -> UnitDecl {
 }
 
 /// A pack `<id>` 1.0.0 in the project place, not enabled, with the digest `<pack digit>` 64
-/// times and one type file with the digest `<file digit>` 64 times.
-fn unit_pack_part(id: &str, pack_digit: char, file_digit: char, tree: Tree) -> PackPart {
+/// times and one type file, `text` with its tree, with the digest `<file digit>` 64 times.
+fn unit_pack_part(
+    id: &str,
+    pack_digit: char,
+    file_digit: char,
+    tree: Tree,
+    text: &str,
+) -> PackPart {
     PackPart {
         place: PackPlace::Project,
         folder: id.to_owned(),
@@ -588,6 +595,7 @@ fn unit_pack_part(id: &str, pack_digit: char, file_digit: char, tree: Tree) -> P
             file: TYPE_FILE.to_owned(),
             digest: fake(file_digit),
             tree,
+            text: text.to_owned(),
         }],
         groups: Vec::new(),
         problems: Vec::new(),
