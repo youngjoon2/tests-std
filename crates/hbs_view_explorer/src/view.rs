@@ -1,28 +1,39 @@
 //! The explorer view: a tag filter field above the kit tree (`hbs_view_explorer.md` 49.2,
-//! 49.7, 49.8; S2-CG plan 7.2, G-8, decisions 8 and 10).
+//! 49.5 to 49.8; S2-CG plan 7.2, G-8, decisions 8 and 10).
 //!
-//! Real in this row: the services, the frame and state values, the error and event types, the
-//! constructor (an idle view with its field and tree), the two setters that keep their value,
-//! the frame record of what the view holds, and focus. The stage stub until package S2-G5:
-//! `render` draws the text of `ExplorerError::NotInThisStage`; nothing subscribes to the
-//! project, builds rows or answers the tree yet (49.9).
+//! The view follows the project's `ProjectEvent::Changed`, the field's value and the tree's
+//! requests. Whenever the snapshot it shows, the expansion or the tag filter changes, it builds
+//! the rows and the row source on the background executor and gives the finished source to
+//! the tree on the foreground, unless one of the three changed while the build ran (49.6).
+//! Activating a row asks the navigator to go to a file or a test; the view opens nothing.
 
-use std::fmt;
+use std::path::Path;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Render, SharedString,
-    Window, div, prelude::*,
+    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Render,
+    SharedString, Subscription, Window, div, prelude::*, px,
 };
 use hbs_ui::{
-    InputTextStyle, TextInput, UiAppearance,
+    InputTextStyle, TextInput, TextInputEvent, UiAppearance,
+    metrics::FONT_FAMILY,
     theme::Token,
-    tree::{Tree, TreeFrame},
+    tree::{Tree, TreeEvent, TreeFrame, TreeSource},
 };
-use hbs_workspace::{Navigator, Project, ProjectState};
+use hbs_workspace::{
+    FileIndex, NavRequest, NavTarget, Navigator, Project, ProjectEvent, ProjectSnapshot,
+    ProjectState, TestKey,
+};
 
-use crate::rows::ExplorerRow;
-use crate::strings::{EXPLORER_FILTER_PLACEHOLDER, EXPLORER_NO_ROWS};
+use crate::rows::{
+    ExpandedSet, ExplorerRow, ExplorerRowKind, TagFilter, issue_row, last_segment, visible_rows,
+};
+use crate::source::ExplorerSource;
+use crate::strings::{
+    EXPLORER_FILTER_PLACEHOLDER, EXPLORER_NO_FOLDER, EXPLORER_NO_ROWS, EXPLORER_SCANNING,
+    failure_note,
+};
 
 /// The model entities the explorer reads and calls (plan 7.2). It reads the project's state
 /// and asks the navigator to go to a file or a test.
@@ -78,22 +89,6 @@ pub struct ExplorerFrame {
     pub tree: Option<TreeFrame>,
 }
 
-/// The stage stub of this crate (plan G-1). Package S2-G5 removes it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ExplorerError {
-    NotInThisStage,
-}
-
-impl fmt::Display for ExplorerError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            ExplorerError::NotInThisStage => f.write_str("이 단계에 없음"),
-        }
-    }
-}
-
-impl std::error::Error for ExplorerError {}
-
 /// What the view reports for its owner to show as a notice (49.7). It reports nothing else:
 /// activation goes to the navigator.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -104,27 +99,55 @@ pub enum ExplorerEvent {
     RenderFailed(SharedString),
 }
 
+/// The source the tree has, and the snapshot its rows were built from (`None` for the rows of
+/// no snapshot). A tree event names a row of this source, so its entry and test numbers are
+/// read in this snapshot, not in a newer one a build is still working on.
+struct Shown {
+    source: ExplorerSource,
+    snapshot: Option<Arc<ProjectSnapshot>>,
+}
+
+/// The three values one build is made from (49.6 item 5).
+struct Inputs {
+    snapshot: Arc<ProjectSnapshot>,
+    expanded: Arc<ExpandedSet>,
+    tags: TagFilter,
+}
+
+/// A finished build: its inputs and the source it made.
+struct Built {
+    inputs: Inputs,
+    source: ExplorerSource,
+}
+
 /// The explorer panel (49.2): the tag filter field, the state line and the tree.
 pub struct ExplorerView {
-    /// Read and called by package S2-G5 (the project's events, `Navigator::go_to`).
-    _services: ExplorerServices,
+    services: ExplorerServices,
     appearance: Entity<UiAppearance>,
     filter_input: Entity<TextInput>,
     tree: Entity<Tree>,
     state: Arc<ProjectState>,
+    /// The filter text as given, and the filter it names.
     filter: SharedString,
-    rows: Arc<[ExplorerRow]>,
+    tags: TagFilter,
+    /// Shared with the builds that run; a change copies it when one holds it.
+    expanded: Arc<ExpandedSet>,
+    shown: Shown,
     builds: u64,
     dropped: u64,
+    /// Whether the last `render` drew the tree.
+    tree_drawn: bool,
+    _subscriptions: [Subscription; 3],
 }
 
 impl EventEmitter<ExplorerEvent> for ExplorerView {}
 
 impl ExplorerView {
-    /// An idle view of the project's current state with an empty filter. The filter field
-    /// takes `tab_index` and the tree `tab_index + 1` (49.2). Does not fail (plan G-7): the
-    /// field's placeholder is the one-line `EXPLORER_FILTER_PLACEHOLDER`; a refusal of it
-    /// would be emitted as `FilterRejected`, as the kit's picker does.
+    /// A view of the project's current state with an empty filter and nothing expanded. The
+    /// filter field takes `tab_index` and the tree `tab_index + 1` (49.2). Does not fail (plan
+    /// G-7): the field's placeholder is the one-line `EXPLORER_FILTER_PLACEHOLDER`; a refusal
+    /// of it would be emitted as `FilterRejected`, as the kit's picker does. The view follows
+    /// the project's events from here on.
     pub fn new(
         services: ExplorerServices,
         appearance: Entity<UiAppearance>,
@@ -154,47 +177,75 @@ impl ExplorerView {
                 cx,
             )
         });
+        let subscriptions = [
+            cx.subscribe(&services.project, Self::project_event),
+            cx.subscribe(&filter_input, Self::filter_event),
+            cx.subscribe(&tree, Self::tree_event),
+        ];
         let state = services.project.read(cx).state();
-        ExplorerView {
-            _services: services,
+        let mut view = ExplorerView {
+            services,
             appearance,
             filter_input,
             tree,
             state,
             filter: SharedString::default(),
-            rows: Arc::from([]),
+            tags: TagFilter::default(),
+            expanded: Arc::new(ExpandedSet::new()),
+            shown: Shown {
+                source: ExplorerSource::new(None, Arc::from([])),
+                snapshot: None,
+            },
             builds: 0,
             dropped: 0,
-        }
+            tree_drawn: false,
+            _subscriptions: subscriptions,
+        };
+        view.show_state(true, cx);
+        view
     }
 
     /// Makes `tags` the filter text in effect (49.5). The field calls it on every change of
     /// its value; a caller may call it to set a filter without typing (the field's own text
-    /// is then not changed).
+    /// is then not changed). The rows are built again when the names it gives changed.
     pub fn set_tag_filter(&mut self, tags: &str, cx: &mut Context<Self>) {
-        self.filter = SharedString::from(tags.to_owned());
+        self.filter = SharedString::from(tags);
+        let names = TagFilter::new(tags);
+        if names != self.tags {
+            self.tags = names;
+            self.start_build(cx);
+        }
         cx.notify();
     }
 
     /// Makes `state` the project state the view shows (49.7). The view calls it on every
     /// `ProjectEvent::Changed`; a test may call it with a hand-built state. The last call or
-    /// event wins. The assembly does not call it.
+    /// event wins. The assembly does not call it. A state with a snapshot builds the rows when
+    /// that snapshot is another `Arc` than the one shown before; a state without one gives the
+    /// tree its rows here, without a build.
     pub fn set_project_state(&mut self, state: Arc<ProjectState>, cx: &mut Context<Self>) {
-        self.state = state;
+        let previous = std::mem::replace(&mut self.state, state);
+        let same = match (shown_snapshot(&previous), shown_snapshot(&self.state)) {
+            (Some(before), Some(now)) => Arc::ptr_eq(before, now),
+            _ => false,
+        };
+        self.show_state(!same, cx);
+        // The previous state may hold the last handle of a large snapshot.
+        release(previous, cx);
         cx.notify();
     }
 
     /// What the view holds now and what its tree last painted (49.7).
-    pub fn frame(&self, _cx: &App) -> ExplorerFrame {
+    pub fn frame(&self, cx: &App) -> ExplorerFrame {
         ExplorerFrame {
             state: ExplorerState::of(&self.state),
-            message: None,
+            message: state_message(&self.state),
             filter: self.filter.clone(),
-            generation: None,
-            rows: Arc::clone(&self.rows),
+            generation: self.shown.source.generation(),
+            rows: Arc::clone(self.shown.source.rows()),
             builds: self.builds,
             dropped: self.dropped,
-            tree: None,
+            tree: self.tree_drawn.then(|| self.tree.read(cx).frame()),
         }
     }
 
@@ -203,6 +254,250 @@ impl ExplorerView {
     pub fn filter_focus_handle(&self, cx: &App) -> FocusHandle {
         self.filter_input.focus_handle(cx)
     }
+
+    /// Shows the state held: a build for a state with a snapshot (when `rebuild`), else the
+    /// rows of the state given to the tree at once.
+    fn show_state(&mut self, rebuild: bool, cx: &mut Context<Self>) {
+        let rows: Arc<[ExplorerRow]> = match &*self.state {
+            ProjectState::Ready(_)
+            | ProjectState::Scanning {
+                previous: Some(_), ..
+            } => {
+                if rebuild {
+                    self.start_build(cx);
+                }
+                return;
+            }
+            ProjectState::NoFolder | ProjectState::Scanning { previous: None, .. } => Arc::from([]),
+            ProjectState::Failed { root, failure } => {
+                Arc::from([issue_row(last_segment(root), Some(failure_note(failure)))])
+            }
+        };
+        self.show(ExplorerSource::new(None, rows), None, cx);
+    }
+
+    /// Starts one build over the snapshot shown, the expansion and the filter (49.6 item 5).
+    /// Nothing starts while no snapshot is shown.
+    fn start_build(&mut self, cx: &mut Context<Self>) {
+        let Some(snapshot) = shown_snapshot(&self.state) else {
+            return;
+        };
+        let inputs = Inputs {
+            snapshot: Arc::clone(snapshot),
+            expanded: Arc::clone(&self.expanded),
+            tags: self.tags.clone(),
+        };
+        self.builds += 1;
+        let building = cx.background_spawn(async move {
+            let rows = visible_rows(&inputs.snapshot, &inputs.expanded, &inputs.tags);
+            let source = ExplorerSource::new(Some(inputs.snapshot.generation()), rows.into());
+            Built { inputs, source }
+        });
+        cx.spawn(async move |view, cx| {
+            let mut built = Some(building.await);
+            // `update` fails when the view was released; the build is then released here.
+            view.update(cx, |view, cx| {
+                if let Some(built) = built.take() {
+                    view.finish_build(built, cx);
+                }
+            })
+            .ok();
+            if let Some(built) = built {
+                cx.background_spawn(async move { drop(built) }).detach();
+            }
+        })
+        .detach();
+    }
+
+    /// Gives the tree the source of a finished build when the snapshot shown, the expansion
+    /// and the filter are still the values it was made from; otherwise drops it (I3).
+    fn finish_build(&mut self, built: Built, cx: &mut Context<Self>) {
+        let Built { inputs, source } = built;
+        let current = shown_snapshot(&self.state).is_some_and(|snapshot| {
+            Arc::ptr_eq(snapshot, &inputs.snapshot)
+                && (Arc::ptr_eq(&self.expanded, &inputs.expanded)
+                    || *self.expanded == *inputs.expanded)
+                && self.tags == inputs.tags
+        });
+        if current {
+            self.show(source, Some(Arc::clone(&inputs.snapshot)), cx);
+        } else {
+            self.dropped += 1;
+            release(source, cx);
+        }
+        release(inputs, cx);
+        cx.notify();
+    }
+
+    /// Gives `source` to the tree and releases the previous one off the foreground: the tree
+    /// drops only its own handle, so the rows of the previous source are freed in the
+    /// background (49.6 item 6).
+    fn show(
+        &mut self,
+        source: ExplorerSource,
+        snapshot: Option<Arc<ProjectSnapshot>>,
+        cx: &mut Context<Self>,
+    ) {
+        let given: Rc<dyn TreeSource> = Rc::new(source.clone());
+        self.tree.update(cx, |tree, cx| tree.set_source(given, cx));
+        let previous = std::mem::replace(&mut self.shown, Shown { source, snapshot });
+        release(previous, cx);
+        cx.notify();
+    }
+
+    /// Expands or collapses the folder or test file of `row` (49.8 item 2). While a filter is
+    /// set nothing changes: the filter decides the rows (49.5 item 4).
+    fn set_expanded(&mut self, row: &ExplorerRow, expand: bool, cx: &mut Context<Self>) {
+        if !self.tags.is_empty() {
+            return;
+        }
+        if !matches!(
+            row.kind,
+            ExplorerRowKind::Folder { .. } | ExplorerRowKind::File { expanded: Some(_) }
+        ) {
+            return;
+        }
+        // A folder or file row has an entry of the snapshot its source was built from.
+        let Some(path) = self.entry(row).map(|(_, entry_path)| entry_path) else {
+            return;
+        };
+        let expanded = Arc::make_mut(&mut self.expanded);
+        let changed = if expand {
+            expanded.insert(path)
+        } else {
+            expanded.remove(&path)
+        };
+        if changed {
+            self.start_build(cx);
+        }
+    }
+
+    /// Activates `row` (49.8 item 3).
+    fn activate(&mut self, row: &ExplorerRow, cx: &mut Context<Self>) {
+        let target = match row.kind {
+            ExplorerRowKind::Folder { expanded } => {
+                self.set_expanded(row, !expanded, cx);
+                return;
+            }
+            ExplorerRowKind::File { .. } | ExplorerRowKind::Link => NavTarget::Start,
+            // A test row names a test of the index its source was built from.
+            ExplorerRowKind::Test => match self.test_key(row) {
+                Some(key) => NavTarget::Test(key),
+                None => return,
+            },
+            ExplorerRowKind::Issue => return,
+        };
+        // Every row but an `Issue` row has an entry of the snapshot its source was built from.
+        let Some((root, entry_path)) = self.entry(row) else {
+            return;
+        };
+        let request = NavRequest {
+            path: Arc::from(root.join(&*entry_path)),
+            target,
+        };
+        self.services
+            .navigator
+            .update(cx, |navigator, cx| navigator.go_to(request, cx));
+    }
+
+    /// The root and the relative path of the entry of `row`, in the snapshot its source was
+    /// built from; `None` for a row without an entry.
+    fn entry(&self, row: &ExplorerRow) -> Option<(Arc<Path>, Arc<Path>)> {
+        let snapshot = self.shown.snapshot.as_ref()?;
+        let entry = snapshot.entries().get(usize::try_from(row.entry?).ok()?)?;
+        Some((Arc::clone(snapshot.root()), Arc::clone(&entry.path)))
+    }
+
+    /// The name design 6.7 gives the test of a `Test` row, in the snapshot its source was
+    /// built from.
+    fn test_key(&self, row: &ExplorerRow) -> Option<TestKey> {
+        let snapshot = self.shown.snapshot.as_ref()?;
+        let Some(FileIndex::Tests(tests)) = snapshot.index(row.entry?) else {
+            return None;
+        };
+        let test = tests.get(usize::try_from(row.test?).ok()?)?;
+        Some(test.key.clone())
+    }
+
+    fn project_event(&mut self, _: Entity<Project>, event: &ProjectEvent, cx: &mut Context<Self>) {
+        match event {
+            ProjectEvent::Changed(state) => self.set_project_state(Arc::clone(state), cx),
+            ProjectEvent::InputsChanged(_) => {}
+        }
+    }
+
+    fn filter_event(
+        &mut self,
+        _: Entity<TextInput>,
+        event: &TextInputEvent,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            TextInputEvent::Changed(value) => self.set_tag_filter(value, cx),
+            TextInputEvent::Confirmed(_) | TextInputEvent::Cancelled => {}
+            TextInputEvent::Rejected(error) => {
+                cx.emit(ExplorerEvent::FilterRejected(error.to_string().into()))
+            }
+            TextInputEvent::RenderFailed(message) => {
+                cx.emit(ExplorerEvent::RenderFailed(message.clone()))
+            }
+        }
+    }
+
+    /// A tree event names a row of the source the tree has, which is `self.shown.source`. An
+    /// id that source does not know does nothing (49.8 item 3). A selection does nothing
+    /// (49.8 item 5).
+    fn tree_event(&mut self, _: Entity<Tree>, event: &TreeEvent, cx: &mut Context<Self>) {
+        let (id, expand) = match event {
+            TreeEvent::Selected { .. } => return,
+            TreeEvent::ToggleRequested { id, expand } => (id, Some(*expand)),
+            TreeEvent::Activated { id } => (id, None),
+        };
+        let Some(row) = self.shown.source.explorer_row(id).cloned() else {
+            return;
+        };
+        match expand {
+            Some(expand) => self.set_expanded(&row, expand, cx),
+            None => self.activate(&row, cx),
+        }
+    }
+}
+
+/// The snapshot whose rows a state shows: the ready one, or the previous one of a rescan.
+fn shown_snapshot(state: &ProjectState) -> Option<&Arc<ProjectSnapshot>> {
+    match state {
+        ProjectState::Ready(snapshot) => Some(snapshot),
+        ProjectState::Scanning { previous, .. } => previous.as_ref(),
+        ProjectState::NoFolder | ProjectState::Failed { .. } => None,
+    }
+}
+
+/// The state line of a state (49.7 item 1).
+fn state_message(state: &ProjectState) -> Option<SharedString> {
+    match state {
+        ProjectState::NoFolder => Some(SharedString::new_static(EXPLORER_NO_FOLDER)),
+        ProjectState::Scanning { .. } => Some(SharedString::new_static(EXPLORER_SCANNING)),
+        ProjectState::Ready(_) | ProjectState::Failed { .. } => None,
+    }
+}
+
+/// Whether a state draws the tree: not while no folder is open and not during a first scan
+/// (49.7 item 1).
+fn draws_tree(state: &ProjectState) -> bool {
+    match state {
+        ProjectState::NoFolder | ProjectState::Scanning { previous: None, .. } => false,
+        ProjectState::Scanning {
+            previous: Some(_), ..
+        }
+        | ProjectState::Ready(_)
+        | ProjectState::Failed { .. } => true,
+    }
+}
+
+/// Drops `value` on the background executor, so that freeing what it holds last (the rows of
+/// a source, the entries of a snapshot) costs the foreground nothing.
+fn release<T: Send + 'static>(value: T, cx: &mut Context<ExplorerView>) {
+    cx.background_spawn(async move { drop(value) }).detach();
 }
 
 impl Focusable for ExplorerView {
@@ -213,15 +508,36 @@ impl Focusable for ExplorerView {
 }
 
 impl Render for ExplorerView {
-    /// Stage stub until package S2-G5: the text of `ExplorerError::NotInThisStage`.
+    /// The filter field on top, the state line under it when there is one, and the tree in
+    /// the rest of the height (49.7 item 3). Reads what the view holds; builds nothing.
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let style = self.appearance.read(cx).snapshot();
+        let metrics = style.metrics;
+        let theme = style.theme;
+        self.tree_drawn = draws_tree(&self.state);
         div()
+            .flex()
+            .flex_col()
             .size_full()
-            .text_color(style.theme.color(Token::Text))
-            .child(SharedString::from(
-                ExplorerError::NotInThisStage.to_string(),
-            ))
+            .min_h_0()
+            .gap(px(metrics.space()))
+            .p(px(metrics.padding()))
+            .bg(theme.color(Token::PanelBackground))
+            .text_color(theme.color(Token::Text))
+            .font_family(FONT_FAMILY)
+            .text_size(px(metrics.ui_font_size()))
+            .child(div().flex_shrink_0().child(self.filter_input.clone()))
+            .when_some(state_message(&self.state), |panel, message| {
+                panel.child(
+                    div()
+                        .flex_shrink_0()
+                        .text_color(theme.color(Token::TextMuted))
+                        .child(message),
+                )
+            })
+            .when(self.tree_drawn, |panel| {
+                panel.child(div().flex_1().min_h_0().child(self.tree.clone()))
+            })
     }
 }
 

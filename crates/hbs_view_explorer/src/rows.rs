@@ -1,10 +1,9 @@
 //! The rows the explorer's tree shows (`hbs_view_explorer.md` 49.3 to 49.5; S2-CG plan 7.2
 //! items 2 and 4).
 //!
-//! [`ExpandedSet`] and [`TagFilter`] are real values. [`visible_rows`] is the stage stub until
-//! package S2-G5: the rows of test files, their tests, the filter and the notes of unsaved
-//! files need the test index and the unsaved set of `hbs_workspace` row a2 (S2-CGb2), which
-//! this row cannot name yet (49.9).
+//! [`visible_rows`] is a pure function of a snapshot, an expansion set and a tag filter. The
+//! view calls it on the background executor (49.6); it reads the snapshot's entries, file
+//! kinds, test index and unsaved entries, and nothing else.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -12,9 +11,14 @@ use std::sync::Arc;
 
 use gpui::SharedString;
 use hbs_ui::icons::Icon;
-use hbs_workspace::ProjectSnapshot;
+use hbs_workspace::{
+    EntryKind, FileIndex, FileKind, ProjectEntry, ProjectSnapshot, ScanState, Tags, TestEntry,
+};
 
-use crate::view::ExplorerError;
+use crate::strings::{
+    EXPLORER_LINK, EXPLORER_NOTE_SEPARATOR, EXPLORER_SAVED_BYTES, EXPLORER_SCANNING,
+    EXPLORER_TAGS_UNKNOWN, EXPLORER_TRUNCATED, EXPLORER_UNSAVED, issue_note, open_error_note,
+};
 
 /// What a row of the explorer stands for (49.3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,25 +121,305 @@ impl TagFilter {
     pub fn is_empty(&self) -> bool {
         self.names.is_empty()
     }
+
+    /// Whether the test stays while this filter is set (49.5 items 2 and 3): its tags are known
+    /// and hold every name of the filter, compared letter for letter, or its tags are not
+    /// known (neither a match nor a mismatch, so not hidden).
+    fn keeps(&self, test: &TestEntry) -> bool {
+        match &test.tags {
+            Tags::Known(tags) => self.names.iter().all(|name| tags.contains(name)),
+            Tags::Unknown => true,
+        }
+    }
 }
 
 /// The rows of `snapshot` under `expanded` and `filter`, in the tree's order (49.3 to 49.5).
 /// Pure; the view calls it on the background executor, never in `render`.
 ///
-/// Stage stub until package S2-G5: one `Issue` row whose label is the text of
-/// `ExplorerError::NotInThisStage`.
+/// A truncated scan starts with an `Issue` row that says so. Then, with an empty filter, the
+/// entries whose folders above are all in `expanded`, each test file in `expanded` followed by
+/// its tests; with a filter, the tests the filter keeps with their files and the folders above
+/// them, expanded, and every entry whose content is not known (a folder with an issue, a link,
+/// a test file not indexed yet or not readable), whatever `expanded` holds.
 pub fn visible_rows(
-    _snapshot: &ProjectSnapshot,
-    _expanded: &ExpandedSet,
-    _filter: &TagFilter,
+    snapshot: &ProjectSnapshot,
+    expanded: &ExpandedSet,
+    filter: &TagFilter,
 ) -> Vec<ExplorerRow> {
-    vec![ExplorerRow {
+    let mut rows = Vec::new();
+    if matches!(snapshot.scan(), ScanState::Truncated { .. }) {
+        rows.push(issue_row(
+            SharedString::new_static(EXPLORER_TRUNCATED),
+            None,
+        ));
+    }
+    if filter.is_empty() {
+        expanded_rows(snapshot, expanded, &mut rows);
+    } else {
+        filtered_rows(snapshot, filter, &mut rows);
+    }
+    rows
+}
+
+/// A row that is not an entry, at depth 0 with the warning icon (49.3 item 1, 49.7).
+pub(crate) fn issue_row(label: SharedString, note: Option<SharedString>) -> ExplorerRow {
+    ExplorerRow {
         entry: None,
         test: None,
         depth: 0,
-        label: ExplorerError::NotInThisStage.to_string().into(),
+        label,
         kind: ExplorerRowKind::Issue,
-        note: None,
+        note,
         icon: Some(Icon::Warning),
-    }]
+    }
+}
+
+/// The last segment of `path` as Unicode text, U+FFFD where it is not; the whole path when it
+/// has no last segment (a root such as `C:\`). An entry path is plain name segments
+/// (`ProjectSnapshot::new` checks it), so an entry always has its last segment.
+pub(crate) fn last_segment(path: &Path) -> SharedString {
+    SharedString::from(
+        path.file_name()
+            .unwrap_or(path.as_os_str())
+            .to_string_lossy(),
+    )
+}
+
+/// The rows while no filter is set (49.3).
+fn expanded_rows(snapshot: &ProjectSnapshot, expanded: &ExpandedSet, rows: &mut Vec<ExplorerRow>) {
+    // While the entries of a collapsed folder go by, the depth of that folder.
+    let mut collapsed: Option<u16> = None;
+    // The snapshot refuses more entries than a `u32` names, so the numbers do not run out.
+    for (number, entry) in (0u32..).zip(snapshot.entries()) {
+        if let Some(depth) = collapsed {
+            if entry.depth > depth {
+                continue;
+            }
+            collapsed = None;
+        }
+        match entry.kind {
+            EntryKind::Folder => {
+                let open = expanded.contains(&entry.path);
+                rows.push(folder_row(number, entry, open));
+                if !open {
+                    collapsed = Some(entry.depth);
+                }
+            }
+            EntryKind::Link => rows.push(link_row(number, entry)),
+            EntryKind::File => {
+                let file = FileFacts::of(snapshot, number);
+                if file.tests.is_empty() {
+                    rows.push(file.row(number, entry, None));
+                } else {
+                    let open = expanded.contains(&entry.path);
+                    rows.push(file.row(number, entry, Some(open)));
+                    if open {
+                        rows.extend(
+                            (0u32..)
+                                .zip(file.tests)
+                                .map(|(index, test)| file.test_row(number, entry, index, test)),
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The rows while a filter is set (49.5 item 3).
+fn filtered_rows(snapshot: &ProjectSnapshot, filter: &TagFilter, rows: &mut Vec<ExplorerRow>) {
+    // The folders above the current entry, outermost first, each with whether its row is
+    // already out: a folder's row goes out, expanded, before the first row that stays in it.
+    let mut above: Vec<(u32, &ProjectEntry, bool)> = Vec::new();
+    for (number, entry) in (0u32..).zip(snapshot.entries()) {
+        while above
+            .last()
+            .is_some_and(|(_, folder, _)| folder.depth >= entry.depth)
+        {
+            above.pop();
+        }
+        match entry.kind {
+            EntryKind::Folder if entry.issue.is_none() => above.push((number, entry, false)),
+            // What is inside is not known, so the folder stays (49.13 reading 3), collapsed:
+            // nothing of it is shown (49.14 reading 1).
+            EntryKind::Folder => {
+                open_above(&mut above, rows);
+                rows.push(folder_row(number, entry, false));
+            }
+            EntryKind::Link => {
+                open_above(&mut above, rows);
+                rows.push(link_row(number, entry));
+            }
+            EntryKind::File => {
+                let file = FileFacts::of(snapshot, number);
+                match file.index {
+                    Some(FileIndex::Tests(tests)) => {
+                        let kept: Vec<(u32, &TestEntry)> = (0u32..)
+                            .zip(tests.iter())
+                            .filter(|(_, test)| filter.keeps(test))
+                            .collect();
+                        if !kept.is_empty() {
+                            open_above(&mut above, rows);
+                            rows.push(file.row(number, entry, Some(true)));
+                            rows.extend(
+                                kept.into_iter()
+                                    .map(|(index, test)| file.test_row(number, entry, index, test)),
+                            );
+                        }
+                    }
+                    // Not listed yet or not readable: its tests are not known, so it stays as
+                    // a leaf with its note (49.5 item 3).
+                    Some(FileIndex::NotIndexed | FileIndex::Unreadable(_)) => {
+                        open_above(&mut above, rows);
+                        rows.push(file.row(number, entry, None));
+                    }
+                    Some(FileIndex::NotATest) | None => {}
+                }
+            }
+        }
+    }
+}
+
+/// Puts out, expanded, the rows of the folders above that are not out yet.
+fn open_above(above: &mut [(u32, &ProjectEntry, bool)], rows: &mut Vec<ExplorerRow>) {
+    for (number, folder, out) in above.iter_mut() {
+        if !*out {
+            rows.push(folder_row(*number, folder, true));
+            *out = true;
+        }
+    }
+}
+
+fn folder_row(number: u32, entry: &ProjectEntry, expanded: bool) -> ExplorerRow {
+    let icon = match (&entry.issue, expanded) {
+        (Some(_), _) => Icon::Warning,
+        (None, true) => Icon::FolderOpen,
+        (None, false) => Icon::Folder,
+    };
+    ExplorerRow {
+        entry: Some(number),
+        test: None,
+        depth: entry.depth,
+        label: last_segment(&entry.path),
+        kind: ExplorerRowKind::Folder { expanded },
+        note: entry.issue.as_ref().map(issue_note),
+        icon: Some(icon),
+    }
+}
+
+fn link_row(number: u32, entry: &ProjectEntry) -> ExplorerRow {
+    ExplorerRow {
+        entry: Some(number),
+        test: None,
+        depth: entry.depth,
+        label: last_segment(&entry.path),
+        kind: ExplorerRowKind::Link,
+        note: Some(SharedString::new_static(EXPLORER_LINK)),
+        icon: Some(Icon::Link),
+    }
+}
+
+/// What a file row and its test rows need from the snapshot.
+struct FileFacts<'a> {
+    /// The test index of a file of kind `FileKind::Test`; `None` for any other file.
+    index: Option<&'a FileIndex>,
+    /// The tests of the index; empty unless it is `Tests`.
+    tests: &'a [TestEntry],
+    /// Whether it is a test file with unsaved edits.
+    unsaved: bool,
+}
+
+impl<'a> FileFacts<'a> {
+    fn of(snapshot: &'a ProjectSnapshot, number: u32) -> FileFacts<'a> {
+        if snapshot.kind(number) != Some(FileKind::Test) {
+            return FileFacts {
+                index: None,
+                tests: &[],
+                unsaved: false,
+            };
+        }
+        let index = snapshot.index(number);
+        let tests = match index {
+            Some(FileIndex::Tests(tests)) => &tests[..],
+            _ => &[],
+        };
+        FileFacts {
+            index,
+            tests,
+            unsaved: snapshot.unsaved().binary_search(&number).is_ok(),
+        }
+    }
+
+    /// The file's row. Only a test file has notes (S2-CG plan 7.2 item 2): unsaved, then not
+    /// indexed yet or the reason it could not be read.
+    fn row(&self, number: u32, entry: &ProjectEntry, expanded: Option<bool>) -> ExplorerRow {
+        let mut notes = Vec::with_capacity(2);
+        if self.unsaved {
+            notes.push(SharedString::new_static(EXPLORER_UNSAVED));
+        }
+        let mut icon = Icon::File;
+        match self.index {
+            Some(FileIndex::NotIndexed) => notes.push(SharedString::new_static(EXPLORER_SCANNING)),
+            Some(FileIndex::Unreadable(error)) => {
+                notes.push(open_error_note(error));
+                icon = Icon::Warning;
+            }
+            Some(FileIndex::NotATest | FileIndex::Tests(_)) | None => {}
+        }
+        ExplorerRow {
+            entry: Some(number),
+            test: None,
+            depth: entry.depth,
+            label: last_segment(&entry.path),
+            kind: ExplorerRowKind::File { expanded },
+            note: joined(notes),
+            icon: Some(icon),
+        }
+    }
+
+    /// The row of the test at `index` of the file's index: its title as written; its tags, or
+    /// that they are not known; then that the list is of the saved bytes when the file has
+    /// unsaved edits (OD-30).
+    fn test_row(
+        &self,
+        number: u32,
+        entry: &ProjectEntry,
+        index: u32,
+        test: &TestEntry,
+    ) -> ExplorerRow {
+        let mut notes = Vec::with_capacity(2);
+        match &test.tags {
+            Tags::Known(names) if !names.is_empty() => {
+                let names: Vec<&str> = names.iter().map(|name| &**name).collect();
+                notes.push(SharedString::from(names.join(" ")));
+            }
+            Tags::Known(_) => {}
+            Tags::Unknown => notes.push(SharedString::new_static(EXPLORER_TAGS_UNKNOWN)),
+        }
+        if self.unsaved {
+            notes.push(SharedString::new_static(EXPLORER_SAVED_BYTES));
+        }
+        ExplorerRow {
+            entry: Some(number),
+            test: Some(index),
+            // An entry is at most as deep as a path has segments, far below `u16::MAX`.
+            depth: entry.depth.saturating_add(1),
+            label: SharedString::from(&test.title),
+            kind: ExplorerRowKind::Test,
+            note: joined(notes),
+            icon: None,
+        }
+    }
+}
+
+/// The notes of a row joined by `EXPLORER_NOTE_SEPARATOR`; `None` without a note.
+fn joined(notes: Vec<SharedString>) -> Option<SharedString> {
+    match notes.as_slice() {
+        [] => None,
+        [one] => Some(one.clone()),
+        _ => {
+            let notes: Vec<&str> = notes.iter().map(SharedString::as_str).collect();
+            Some(SharedString::from(notes.join(EXPLORER_NOTE_SEPARATOR)))
+        }
+    }
 }

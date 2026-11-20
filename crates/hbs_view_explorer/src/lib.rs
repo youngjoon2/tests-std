@@ -9,8 +9,8 @@
 //! - `source`: the kit tree's row source over one finished batch of rows (`hbs_ui.md` 46.18).
 //! - `view`: the view entity, its services, its events and its frame record.
 //!
-//! Package S2-CGc1 (contract row c1) wrote the surface. What is real and what is the stage
-//! stub is listed in `hbs_view_explorer.md` 49.9; package S2-G5 writes the rest.
+//! Package S2-CGc1 (contract row c1) wrote the surface; package S2-G5 wrote the bodies of
+//! `visible_rows` and the view and removed the stage stub (`hbs_view_explorer.md` 49.9, 49.14).
 
 mod rows;
 mod source;
@@ -27,6 +27,5 @@ pub use strings::{
     EXPLORER_UNREADABLE, EXPLORER_UNSAVED, failure_note, issue_note, open_error_note,
 };
 pub use view::{
-    ExplorerError, ExplorerEvent, ExplorerFrame, ExplorerServices, ExplorerState, ExplorerView,
-    create_explorer,
+    ExplorerEvent, ExplorerFrame, ExplorerServices, ExplorerState, ExplorerView, create_explorer,
 };
