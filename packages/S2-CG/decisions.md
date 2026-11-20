@@ -66,3 +66,17 @@ S2-CGa2 (`8a7554d`) is accepted as reported. The report was saved by the lead fr
 - The six syntax tokens are named after the One theme keys (`SyntaxKeyword`, `SyntaxVariable`, `SyntaxFunction`, `SyntaxNumber`, `SyntaxString`, `SyntaxComment`); the kind-to-token pairing is `hbs_ui.md` 28.4. Accepted. The theme test now compares the whole reference table §2.2 with the theme.
 - Finding: the test platform paints a frame at the end of a notifying update, so the S2-CGa row-1 measurement of `set_rows` (22.4 to 27.3 ms) included one frame (about 3.5 ms). OD-46 (b) stands: the batch check was still about 19 ms.
 - Requests: (1) plan 7.2 item 5 is replaced for S2-G5: the explorer builds its rows and the `position`/`parent` table in the background and gives a `TreeSource`; the previous source is released in the background (`hbs_ui.md` 46.18). (2) S2-D2 and the owner screen checklist 1 take the faulty tree row's look and the fact that `syntax.variable` equals `editor.foreground`; `ux.md` 2.1.3 may gain one line on the source. (3) The stage records of `hbs_ui.md` 28.1, 28.8, 28.16 are tidied by the document pass after S2-G1.
+
+## 11. S2-CGb1 intake (2026-11-21)
+
+S2-CGb1 (`30c44fa`, contract 27 row a) is accepted. The report was saved by the lead from the agent's final message.
+
+- **`hbs_schema` in row a** (plan 9 put it in row b): accepted; row b (S2-CGb3) does not add it again.
+- **Check 5:** no seam-free way to make the temporary file's removal fail; `leftover: Some` is stated as untested (`hbs_workspace.md` 27.3). Accepted.
+- **Check 6 (links):** `std` cannot make a link without privileges on Rust 1.98.1 (`symlink_dir` needs admin or developer mode; `junction_point` is unstable). No junction helper is added to `hbs_testkit` in stage 2: S2-G3 tests the link rule on the crate's function that maps a directory entry to `EntryKind`, and the limit stays written (27.10). Tests do not rely on the privileges of this PC. Revisit at the stage-2 stage-wide review.
+- **Surface differences** (`hbs_workspace.md` 27.13, 1 to 13) are accepted, among them `DocumentEvent::Reloaded`, `ContextEvent` with `WorkspaceContext::new` and `Navigator::new`, `UiStateFault`, `UiStateSaveFailure` in `SaveFailed`, and the public `ui_state_to_text` / `ui_state_from_text`.
+- **`BrokenFile` equality always true**: accepted for row a only (the plan keeps the parser's message and, in row a, the position out of the comparison). Row a2 (S2-CGb2) compares the position, as plan 4.5 says for `set_cases()`.
+- **Readings 1 to 10** (27.13) are accepted. On reading 1 (the disk version is a digest of the whole file, whatever its size): S2-G3 computes it off the foreground and without holding the whole file in memory.
+- **Settings key names** (`claude_path`, `codex_node_path`, `codex_entry_path`, `copilot_path`, `theme_mode`, `ui_font_size`, `content_font_size`, `codex_cli_path`) are the contract's names; S2-D2 writes them into `quality-rules.md` 2 and `ux.md` 11.
+- **Text for `ux.md`** (the `Target` folder is listed, reloading equal bytes, the refused oversized UI state file and the name `ui-state.rejected-<n>.json`) goes to S2-D2.
+- **Ledger:** `serde`, `serde_json`, and the stage list of `hbs_workspace`'s dependencies (lead, with the merge).
