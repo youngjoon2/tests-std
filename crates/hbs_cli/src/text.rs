@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use hbs_engine::EngineError;
 use hbs_files::InputError;
-use hbs_record::FoldError;
+use hbs_record::{FoldError, MAX_SCOPE_DEPTH};
 use hbs_run_store::StoreError;
 use hbs_schema::TypeId;
 use hbs_text::Position;
@@ -256,6 +256,14 @@ pub(crate) fn fold(error: &FoldError, record: &Path) -> String {
         }
         FoldError::Misplaced { n } => {
             format!("hbs: {record}: 기록이 아니다: 자리가 없는 줄(n {n})")
+        }
+        // The two errors of contract 29c (`hbs_record.md` 6.1). Their rows in `hbs_cli.md`
+        // 8.4 are contract 50's to write (S2-C3 row i3).
+        FoldError::TooDeep { n } => {
+            format!("hbs: {record}: 기록이 아니다: 범위가 {MAX_SCOPE_DEPTH}겹보다 깊은 줄(n {n})")
+        }
+        FoldError::NotInThisStage { n } => {
+            format!("hbs: {record}: 쓸 수 없음(이 단계에 없음): 이 단계가 접지 않는 줄(n {n})")
         }
     }
 }
@@ -659,6 +667,19 @@ mod tests {
         for (error, words) in cases {
             assert_eq!(fold(&error, record), format!("hbs: {RECORD}: {words}"));
         }
+    }
+
+    #[test]
+    fn the_fold_errors_of_contract_29c_name_their_line() {
+        let record = Path::new(RECORD);
+        assert_eq!(
+            fold(&FoldError::TooDeep { n: 8 }, record),
+            format!("hbs: {RECORD}: 기록이 아니다: 범위가 64겹보다 깊은 줄(n 8)")
+        );
+        assert_eq!(
+            fold(&FoldError::NotInThisStage { n: 9 }, record),
+            format!("hbs: {RECORD}: 쓸 수 없음(이 단계에 없음): 이 단계가 접지 않는 줄(n 9)")
+        );
     }
 
     #[test]

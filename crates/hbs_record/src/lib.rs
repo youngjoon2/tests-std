@@ -16,11 +16,15 @@ pub mod fixtures;
 
 pub use event::{
     ActionEvent, ActionOutcome, DutRef, EndState, EndStateEvent, Enter, Event, EventBody,
-    FaultEvent, FaultKind, Flow, Header, InputKind, InputRef, Leave, LimitRefusal, LimitRule,
-    LineOutcome, Mode, PreconditionCause, RECORD_VERSION, ReadCause, ReadEvent, ReadValue,
-    RefusalError, RefusalStage, Refused, RefusedDiagnostic, RoleRef, SafeChannelLine, SafeEvent,
-    SafePlanEvent, SafePlanLine, ScopeKind, Tool, UnboundNote, VerdictEvent, WaitEvent,
+    FaultEvent, FaultKind, Flow, Header, InputKind, InputRef, IterInfo, Leave, LetEvent,
+    LimitRefusal, LimitRule, LineOutcome, MarkEvent, Mode, PackItem, PackPlace, PackRef, PackUnit,
+    PreconditionCause, RECORD_VERSION, ReadCause, ReadEvent, ReadValue, RefusalError, RefusalStage,
+    Refused, RefusedDiagnostic, ResourceEvent, ResourceOp, ResourceOutcome, RoleRef,
+    SafeChannelLine, SafeEvent, SafePlanEvent, SafePlanLine, ScopeKind, StreamEvent,
+    StreamItemLine, StreamRef, SubscribeEvent, Tool, UnboundNote, VerdictEvent, VerdictNote,
+    WaitEvent,
 };
 pub use fold::{
-    EndStateResult, ExitCode, FoldError, LineResult, RunResult, TestResult, exit_code, fold,
+    EndStateResult, ExitCode, FileResult, FoldError, LineResult, MAX_SCOPE_DEPTH, RunResult,
+    ScopeResult, TestResult, exit_code, fold,
 };

@@ -4,18 +4,42 @@
 //! and 7). Nothing of a [`RunResult`] is stored in the record: it is always folded again from
 //! the lines.
 
-use hbs_schema::{Name, ScopeSeg, Source, StepRef, Verdict};
+use hbs_schema::{Digest, Name, ScopeSeg, Source, StepRef, Verdict};
 
 use crate::event::{
-    ActionOutcome, EndState, Enter, Event, EventBody, FaultKind, Flow, LineOutcome, RECORD_VERSION,
-    ReadCause,
+    ActionOutcome, EndState, Enter, Event, EventBody, FaultKind, Flow, IterInfo, LineOutcome, Mode,
+    RECORD_VERSION, ReadCause, ScopeKind,
 };
+
+/// The deepest nesting of scopes a record may hold: a test counts one, each step, call and
+/// iteration inside it one more. A record is external input, so the fold and the drop of its
+/// result never recurse deeper than this (ER-5). The script bounds the nesting of one file
+/// (`hbs_script::MAX_DEPTH`, 16) and contract 26 bounds nested group calls; four times the
+/// script's bound leaves room for calls into groups of other files and stays far below what
+/// a thread's stack holds.
+pub const MAX_SCOPE_DEPTH: usize = 64;
 
 /// The verdict of one judging line of a test.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LineResult {
     pub step: StepRef,
     pub verdict: Verdict,
+}
+
+/// The fold of one scope inside a test: a step, a call or an iteration.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScopeResult {
+    /// The step of the line that opened the scope.
+    pub step: StepRef,
+    pub scope: ScopeKind,
+    pub title: Option<String>,
+    pub iter: Option<IterInfo>,
+    /// The heaviest verdict of its children and lines (design 6.7).
+    pub verdict: Verdict,
+    /// The scopes nested in it, in record order.
+    pub children: Vec<ScopeResult>,
+    /// Its verdict lines, in record order.
+    pub lines: Vec<LineResult>,
 }
 
 /// The fold of one test.
@@ -34,6 +58,26 @@ pub struct TestResult {
     pub cleanup_failed: bool,
     /// Every verdict line of the test (setup, body, teardown), in record order.
     pub lines: Vec<LineResult>,
+    /// The steps, calls and iterations of the test, outermost first, in record order.
+    pub scopes: Vec<ScopeResult>,
+    /// The engine released a holding the test still held at its end (design 6.7: recorded as
+    /// a warning). It changes neither the verdict nor the exit code.
+    pub engine_released: bool,
+    /// The test did not run because the file's setup failed.
+    pub file_setup_failed: bool,
+}
+
+/// The fold of the file scope of one test file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileResult {
+    /// The digest of the test file.
+    pub input: Digest,
+    /// Something in the file's setup went wrong (파일 준비 실패).
+    pub setup_failed: bool,
+    /// Something in the file's teardown went wrong.
+    pub cleanup_failed: bool,
+    /// The engine released a holding the file scope still held at its end.
+    pub engine_released: bool,
 }
 
 /// The end state of one channel.
@@ -59,6 +103,11 @@ pub struct RunResult {
     pub tests: Vec<TestResult>,
     /// One result per `end_state` line, in record order.
     pub end_states: Vec<EndStateResult>,
+    /// One result per test file whose file scope the record holds, in record order.
+    pub files: Vec<FileResult>,
+    /// The attachment files the record made part of the result, relative to the run folder,
+    /// in record order.
+    pub attachments: Vec<String>,
 }
 
 /// The exit code of `hbs run` (design 7).
@@ -93,6 +142,11 @@ pub enum FoldError {
     /// An event stands where the record has no place for it (section 6.1 of the description
     /// document).
     Misplaced { n: u64 },
+    /// An `enter` line would nest scopes deeper than [`MAX_SCOPE_DEPTH`].
+    TooDeep { n: u64 },
+    /// The stage stub (plan C-1): the event is of a form whose fold this stage does not have
+    /// (section 6.4 of the description document).
+    NotInThisStage { n: u64 },
 }
 
 /// Folds a record into its result.
@@ -100,7 +154,13 @@ pub enum FoldError {
 /// The record is read from its first line on, and the first problem that makes it no record
 /// is the answer (section 6.1). The first line must be a header of [`RECORD_VERSION`]; then
 /// every line, the header included, is checked in the order of that table: its number, its
-/// source, a tail before it, its place.
+/// source, a tail before it, its form, its place.
+///
+/// Stage stub (plan C-1): a line of a form contract 29c adds (section 6.4: the line kinds
+/// `subscribe`, `mark`, `event`, `let`, `resource`; a scope other than a test; a later flow,
+/// cause or mode; a new member that holds something; a step path with a `step`, `call` or
+/// `iter` segment) is [`FoldError::NotInThisStage`]. The fold of those lines and the bound
+/// [`MAX_SCOPE_DEPTH`] are the wave package's (S2-N11).
 ///
 /// A test's verdict is the heaviest of what its lines give (section 6.3): the weighted verdict
 /// lines of the body, `Error` for an action or read of the body or the setup that did not end
@@ -132,16 +192,83 @@ pub fn fold(events: &[Event]) -> Result<RunResult, FoldError> {
         }
         // The header at place 0 was read above; every later line must find its place.
         if place > 0 {
-            folder
-                .take(&event.body)
-                .map_err(|Misplaced| FoldError::Misplaced { n })?;
+            folder.take(&event.body).map_err(|refusal| match refusal {
+                Refusal::Later => FoldError::NotInThisStage { n },
+                Refusal::Misplaced => FoldError::Misplaced { n },
+            })?;
         }
     }
     Ok(folder.finish())
 }
 
-/// A line has no place in the record where it stands.
-struct Misplaced;
+/// Why the fold does not take a line.
+enum Refusal {
+    /// The line is of a form whose fold this stage does not have (contract 29c).
+    Later,
+    /// The line has no place in the record where it stands.
+    Misplaced,
+}
+
+/// A step path holds a segment of a later contract: `step:<k>`, `call:<line>`, `iter:<i>`.
+fn later_path(step: &StepRef) -> bool {
+    step.path.iter().any(|segment| {
+        !matches!(
+            segment,
+            ScopeSeg::File | ScopeSeg::Test(_) | ScopeSeg::Setup | ScopeSeg::Teardown
+        )
+    })
+}
+
+/// The line is of a form of contract 29c that the stage-1 fold does not fold (section 6.4):
+/// a new line kind, a new scope, flow, cause or mode, a new member that holds something, or a
+/// step path with a later segment. Every stage-1 line is of no later form.
+fn of_a_later_form(body: &EventBody) -> bool {
+    match body {
+        EventBody::Header(_)
+        | EventBody::Refused(_)
+        | EventBody::Fault(_)
+        | EventBody::SafePlan(_)
+        | EventBody::Safe(_)
+        | EventBody::EndState(_)
+        | EventBody::Tail => false,
+        EventBody::Enter(enter) => {
+            enter.scope != ScopeKind::Test
+                || enter.title.is_none()
+                || enter.iter.is_some()
+                || later_path(&enter.step)
+        }
+        EventBody::Leave(leave) => {
+            leave.scope != ScopeKind::Test
+                || matches!(
+                    leave.flow,
+                    Flow::StoppedOnWatch | Flow::Skipped | Flow::FileSetupFailed
+                )
+                || leave.reason.is_some()
+                || later_path(&leave.step)
+        }
+        EventBody::Action(action) => action.engine_release || later_path(&action.step),
+        EventBody::Read(read) => {
+            matches!(
+                read.cause,
+                ReadCause::Watch | ReadCause::Let | ReadCause::WaitUntil
+            ) || !read.args.is_empty()
+                || read.step.as_ref().is_some_and(later_path)
+        }
+        EventBody::Wait(wait) => wait.late.is_none() || wait.until_met || later_path(&wait.step),
+        EventBody::Verdict(verdict) => {
+            !matches!(verdict.mode, Mode::Expect | Mode::Always)
+                || verdict.hold.is_some()
+                || verdict.through.is_some()
+                || !verdict.notes.is_empty()
+                || later_path(&verdict.step)
+        }
+        EventBody::Subscribe(_)
+        | EventBody::Mark(_)
+        | EventBody::Stream(_)
+        | EventBody::Let(_)
+        | EventBody::Resource(_) => true,
+    }
+}
 
 /// Where a line of a test stands, read from its step path (section 6.3, rule 1).
 #[derive(Clone, Copy)]
@@ -179,11 +306,15 @@ impl Folder {
         }
     }
 
-    /// Takes one line after the header.
-    fn take(&mut self, body: &EventBody) -> Result<(), Misplaced> {
+    /// Takes one line after the header. A line of a later form is refused before its place is
+    /// looked at.
+    fn take(&mut self, body: &EventBody) -> Result<(), Refusal> {
+        if of_a_later_form(body) {
+            return Err(Refusal::Later);
+        }
         match body {
             // A second header.
-            EventBody::Header(_) => return Err(Misplaced),
+            EventBody::Header(_) => return Err(Refusal::Misplaced),
             EventBody::Refused(_) => self.refused = true,
             EventBody::Fault(fault) => self.faults.push(fault.kind),
             // The safing of the run belongs to no test and gives no verdict; how it ended
@@ -191,13 +322,17 @@ impl Folder {
             EventBody::SafePlan(_) | EventBody::Safe(_) => {}
             EventBody::Enter(enter) => {
                 if self.open.is_some() {
-                    return Err(Misplaced);
+                    return Err(Refusal::Misplaced);
                 }
-                self.open = Some(OpenTest::new(enter));
+                // A test without a title is of a later form and was refused above.
+                let Some(title) = &enter.title else {
+                    return Err(Refusal::Later);
+                };
+                self.open = Some(OpenTest::new(enter, title));
             }
             EventBody::Leave(leave) => {
                 let Some(open) = self.open.take_if(|open| open.step == leave.step) else {
-                    return Err(Misplaced);
+                    return Err(Refusal::Misplaced);
                 };
                 let result = open.close(leave.flow != Flow::PortLost);
                 self.tests.push(result);
@@ -212,10 +347,14 @@ impl Folder {
             EventBody::Read(read) => match (&read.step, read.cause) {
                 // The confirm read of the safing has no step and belongs to no test.
                 (None, ReadCause::SafeConfirm) => {}
-                (Some(_), ReadCause::SafeConfirm) | (None, _) => return Err(Misplaced),
+                (Some(_), ReadCause::SafeConfirm) | (None, _) => return Err(Refusal::Misplaced),
                 (Some(step), ReadCause::Line | ReadCause::Window | ReadCause::Precondition) => {
                     let (open, context) = self.locate(step)?;
                     open.exchange(context, read.outcome == LineOutcome::Done);
+                }
+                // Of a later form, refused above.
+                (Some(_), ReadCause::Watch | ReadCause::Let | ReadCause::WaitUntil) => {
+                    return Err(Refusal::Later);
                 }
             },
             EventBody::Wait(wait) => {
@@ -231,15 +370,21 @@ impl Folder {
                 state: end.state,
             }),
             EventBody::Tail => self.complete = true,
+            // Of later forms, refused above.
+            EventBody::Subscribe(_)
+            | EventBody::Mark(_)
+            | EventBody::Stream(_)
+            | EventBody::Let(_)
+            | EventBody::Resource(_) => return Err(Refusal::Later),
         }
         Ok(())
     }
 
     /// The open test a step points into, and where in it. A step outside the open test, or a
     /// step while no test is open, has no place.
-    fn locate(&mut self, step: &StepRef) -> Result<(&mut OpenTest, Context), Misplaced> {
-        let open = self.open.as_mut().ok_or(Misplaced)?;
-        let context = open.context_of(step).ok_or(Misplaced)?;
+    fn locate(&mut self, step: &StepRef) -> Result<(&mut OpenTest, Context), Refusal> {
+        let open = self.open.as_mut().ok_or(Refusal::Misplaced)?;
+        let context = open.context_of(step).ok_or(Refusal::Misplaced)?;
         Ok((open, context))
     }
 
@@ -255,6 +400,9 @@ impl Folder {
             source: self.source,
             tests: self.tests,
             end_states: self.end_states,
+            // Only lines of later forms give these, and the stage-1 fold takes none of them.
+            files: Vec::new(),
+            attachments: Vec::new(),
         }
     }
 }
@@ -273,10 +421,10 @@ struct OpenTest {
 }
 
 impl OpenTest {
-    fn new(enter: &Enter) -> OpenTest {
+    fn new(enter: &Enter, title: &str) -> OpenTest {
         OpenTest {
             step: enter.step.clone(),
-            title: enter.title.clone(),
+            title: title.to_owned(),
             heaviest: None,
             checks: 0,
             setup_failed: false,
@@ -373,6 +521,10 @@ impl OpenTest {
             setup_failed: self.setup_failed,
             cleanup_failed: self.cleanup_failed,
             lines: self.lines,
+            // Only lines of later forms give these, and the stage-1 fold takes none of them.
+            scopes: Vec::new(),
+            engine_released: false,
+            file_setup_failed: false,
         }
     }
 }

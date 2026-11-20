@@ -95,7 +95,11 @@ fn every_step_of_the_events_names_a_place_of_the_plan_that_fits_the_line() {
                     let Place::Test(test) = place(id, &places, &enter.step, n) else {
                         panic!("{id}: enter {n} names no test");
                     };
-                    assert_eq!(enter.title, test.title, "{id}: title of enter {n}");
+                    assert_eq!(
+                        enter.title.as_ref(),
+                        Some(&test.title),
+                        "{id}: title of enter {n}"
+                    );
                 }
                 EventBody::Leave(leave) => {
                     let Place::Test(_) = place(id, &places, &leave.step, n) else {
@@ -160,7 +164,10 @@ fn every_step_of_the_events_names_a_place_of_the_plan_that_fits_the_line() {
                     let Place::Wait(duration) = place(id, &places, &wait.step, n) else {
                         panic!("{id}: wait {n} names no wait line");
                     };
-                    let waited = wait.t.end.0 - wait.t.start.0 - wait.late;
+                    let Some(late) = wait.late else {
+                        panic!("{id}: wait {n} has no lateness");
+                    };
+                    let waited = wait.t.end.0 - wait.t.start.0 - late;
                     assert_eq!(waited, duration.0, "{id}: duration of wait {n}");
                 }
                 EventBody::Verdict(verdict) => match place(id, &places, &verdict.step, n) {

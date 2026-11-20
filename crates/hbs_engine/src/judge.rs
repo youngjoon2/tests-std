@@ -68,6 +68,10 @@ impl Judgement {
             samples: self.samples,
             gap: self.gap,
             verdict: self.verdict,
+            // Contract 29c's members: no observer of stage 1 has a hold, a watermark or a note.
+            hold: None,
+            through: None,
+            notes: Vec::new(),
         }
     }
 }

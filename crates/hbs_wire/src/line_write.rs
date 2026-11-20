@@ -30,6 +30,14 @@ fn unencodable(detail: &str) -> WireError {
     }
 }
 
+/// A member contract 29c adds that holds something: S2-N12 writes it. Until then the line is
+/// refused, so that nothing it holds is dropped from the bytes.
+fn not_written_yet(member: &str) -> WireError {
+    WireError::Unencodable {
+        detail: format!("{member}: a member of contract 29c this version does not write yet"),
+    }
+}
+
 /// The `k` of a line.
 fn kind(body: &EventBody) -> Result<&'static str, WireError> {
     Ok(match body {
@@ -174,6 +182,12 @@ impl Writer<'_> {
             })
         })?;
         out.strings("flags", &header.flags);
+        if !header.packs.is_empty() {
+            return Err(not_written_yet("packs"));
+        }
+        if !header.units.is_empty() {
+            return Err(not_written_yet("units"));
+        }
         Ok(())
     }
 
@@ -232,9 +246,15 @@ impl Writer<'_> {
     fn enter(&self, out: &mut Object<'_>, enter: &Enter) -> Result<(), WireError> {
         step(out, &enter.step)?;
         out.string("scope", enter.scope.as_str());
-        out.string("title", &enter.title);
+        match &enter.title {
+            Some(title) => out.string("title", title),
+            None => return Err(not_written_yet("an enter line without title")),
+        }
         out.number("at", enter.at.0);
         out.string("clock", enter.clock.as_str());
+        if enter.iter.is_some() {
+            return Err(not_written_yet("iter"));
+        }
         Ok(())
     }
 
@@ -244,10 +264,16 @@ impl Writer<'_> {
         out.string("flow", leave.flow.as_str());
         out.number("at", leave.at.0);
         out.string("clock", leave.clock.as_str());
+        if leave.reason.is_some() {
+            return Err(not_written_yet("reason"));
+        }
         Ok(())
     }
 
     fn action(&self, out: &mut Object<'_>, action: &ActionEvent) -> Result<(), WireError> {
+        if action.engine_release {
+            return Err(not_written_yet("release"));
+        }
         step(out, &action.step)?;
         out.string("verb", &joined(&action.role, &action.verb));
         if !action.args.is_empty() {
@@ -410,6 +436,9 @@ impl Writer<'_> {
     }
 
     fn read(&self, out: &mut Object<'_>, read: &ReadEvent) -> Result<(), WireError> {
+        if !read.args.is_empty() {
+            return Err(not_written_yet("args of a read"));
+        }
         if let Some(at) = &read.step {
             step(out, at)?;
         }
@@ -453,11 +482,26 @@ impl Writer<'_> {
             Ok(())
         })?;
         out.string("clock", wait.clock.as_str());
-        out.number("late", wait.late);
+        if wait.until_met {
+            return Err(not_written_yet("until"));
+        }
+        match wait.late {
+            Some(late) => out.number("late", late),
+            None => return Err(not_written_yet("a wait line without late")),
+        }
         Ok(())
     }
 
     fn verdict(&self, out: &mut Object<'_>, verdict: &VerdictEvent) -> Result<(), WireError> {
+        if verdict.hold.is_some() {
+            return Err(not_written_yet("hold"));
+        }
+        if verdict.through.is_some() {
+            return Err(not_written_yet("through"));
+        }
+        if !verdict.notes.is_empty() {
+            return Err(not_written_yet("notes"));
+        }
         step(out, &verdict.step)?;
         out.string("mode", verdict.mode.as_str());
         if let Some(window) = &verdict.window {

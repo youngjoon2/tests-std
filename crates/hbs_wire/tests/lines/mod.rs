@@ -840,38 +840,48 @@ fn every_closed_spelling_of_a_line_is_checked() {
 }
 
 #[test]
-fn a_record_path_takes_only_the_four_segments_of_the_frozen_record_core() {
-    // `hbs_record.md` 4.1: a record path holds `file`, `test:<k>`, `setup` and `teardown`.
-    // `ScopeSeg` reads three more segments since contract 14 was widened. The frozen record
-    // core keeps its stage-1 answer and refuses them (S2-C decisions 11) until contract 29c
-    // widens the record path together with `hbs_record.md`.
+fn a_record_path_takes_every_segment_of_a_step_path() {
+    // `hbs_record.md` 4.1: since contract 29c (S2-C decisions 11 and 12) a record path holds
+    // every segment of `ScopeSeg` (`file`, `test:<k>`, `setup`, `teardown`, `step:<k>`,
+    // `call:<line>`, `iter:<i>`), read and written alike. A text that is no segment is still
+    // refused.
     let enter = pass_line(3);
     let action = pass_line(4);
     assert!(enter.contains(r#""path":["file","test:1"]"#));
     assert!(action.contains(r#""path":["file","test:1","setup"]"#));
     for segment in ["step:1", "call:7", "iter:1", "step:12"] {
-        assert!(ScopeSeg::parse(segment).is_some(), "{segment} is a segment");
+        let Some(read_as) = ScopeSeg::parse(segment) else {
+            panic!("{segment} is a segment");
+        };
         let quoted = format!("\"{segment}\"");
         let cases = [
             // In place of a stage-1 segment.
-            (enter, enter.replacen("\"test:1\"", &quoted, 1)),
-            (action, action.replacen("\"setup\"", &quoted, 1)),
+            (
+                enter.replacen("\"test:1\"", &quoted, 1),
+                vec![ScopeSeg::File, read_as],
+            ),
+            (
+                action.replacen("\"setup\"", &quoted, 1),
+                vec![ScopeSeg::File, ScopeSeg::Test(1), read_as],
+            ),
             // After the stage-1 segments.
             (
-                enter,
                 enter.replacen("\"test:1\"]", &format!("\"test:1\",{quoted}]"), 1),
+                vec![ScopeSeg::File, ScopeSeg::Test(1), read_as],
             ),
         ];
-        for (line, changed) in cases {
-            assert_ne!(changed, line, "{segment}: the case changed nothing");
-            assert_eq!(
-                error_of(&changed),
-                WireError::WrongType { field: "path" },
-                "{changed}"
-            );
+        for (changed, path) in cases {
+            let read = event(segment, &changed);
+            let step = match &read.body {
+                EventBody::Enter(line) => &line.step,
+                EventBody::Action(line) => &line.step,
+                other => panic!("{segment}: not an enter or action line: {other:?}"),
+            };
+            assert_eq!(step.path, path, "{changed}");
+            assert_eq!(encoded(segment, &read), changed, "{segment}: written back");
         }
     }
-    // The four are read, `teardown` after `test:<k>` too.
+    // The four of stage 1 are read as before, `teardown` after `test:<k>` too.
     let teardown = enter.replacen("\"test:1\"]", "\"test:1\",\"teardown\"]", 1);
     let EventBody::Enter(read) = event("teardown", &teardown).body else {
         panic!("not an enter line: {teardown}");
@@ -880,6 +890,15 @@ fn a_record_path_takes_only_the_four_segments_of_the_frozen_record_core() {
         read.step.path,
         [ScopeSeg::File, ScopeSeg::Test(1), ScopeSeg::Teardown]
     );
+    // A text that is no segment of a step path.
+    for text in ["step:01", "step", "call:", "iter:x", "group:1", "Step:1"] {
+        let changed = enter.replacen("\"test:1\"", &format!("\"{text}\""), 1);
+        assert_eq!(
+            error_of(&changed),
+            WireError::WrongType { field: "path" },
+            "{text}"
+        );
+    }
 }
 
 #[test]

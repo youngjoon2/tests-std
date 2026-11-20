@@ -3,8 +3,8 @@
 //! are written in, the agreement of each transcript with the reference record of the same
 //! scenario (`hbs_record::fixtures`), and the codec held against all of them: every body and
 //! every record line decoded and written back to the same bytes, the reading rules of section
-//! 5 case by case, the value rules of section 4 branch by branch, the masks, and generated
-//! values written and read back.
+//! 5 case by case, the value rules of section 4 branch by branch, the masks, generated values
+//! written and read back, and what contract 29c changed in the record codec before S2-N12.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -21,3 +21,4 @@ mod support;
 mod transcripts;
 mod values;
 mod variants;
+mod widened;

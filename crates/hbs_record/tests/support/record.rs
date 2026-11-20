@@ -127,9 +127,10 @@ pub fn enter(k: u32) -> EventBody {
     EventBody::Enter(Enter {
         step: test_step(k),
         scope: ScopeKind::Test,
-        title: format!("Test {k}"),
+        title: Some(format!("Test {k}")),
         at: Nanos(0),
         clock: ClockName::Virtual,
+        iter: None,
     })
 }
 
@@ -140,6 +141,7 @@ pub fn leave(k: u32, flow: Flow) -> EventBody {
         flow,
         at: Nanos(0),
         clock: ClockName::Virtual,
+        reason: None,
     })
 }
 
@@ -215,6 +217,7 @@ pub fn act(step: StepRef, outcome: ActionOutcome) -> EventBody {
         outcome,
         below_min: Vec::new(),
         detail,
+        engine_release: false,
     })
 }
 
@@ -237,6 +240,7 @@ pub fn read(step: StepRef, cause: ReadCause, outcome: LineOutcome) -> EventBody 
         outcome,
         values: Vec::new(),
         detail: detail_of(outcome),
+        args: Vec::new(),
     })
 }
 
@@ -267,6 +271,9 @@ pub fn judged(step: StepRef, verdict: Verdict) -> EventBody {
         samples: 0,
         gap: None,
         verdict,
+        hold: None,
+        through: None,
+        notes: Vec::new(),
     })
 }
 
@@ -276,7 +283,8 @@ pub fn wait(step: StepRef, late: u64) -> EventBody {
         step,
         t: instant(),
         clock: ClockName::Virtual,
-        late,
+        late: Some(late),
+        until_met: false,
     })
 }
 

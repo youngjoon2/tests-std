@@ -173,6 +173,8 @@ pub(crate) fn header(parts: HeaderParts<'_>) -> EventBody {
             })
             .collect(),
         flags: Vec::new(),
+        packs: Vec::new(),
+        units: Vec::new(),
     })
 }
 
@@ -197,9 +199,10 @@ pub(crate) fn enter(step: StepRef, title: &str, at: u64) -> EventBody {
     EventBody::Enter(Enter {
         step,
         scope: ScopeKind::Test,
-        title: title.to_owned(),
+        title: Some(title.to_owned()),
         at: Nanos(at),
         clock: ClockName::Virtual,
+        iter: None,
     })
 }
 
@@ -210,6 +213,7 @@ pub(crate) fn leave(step: StepRef, flow: Flow, at: u64) -> EventBody {
         flow,
         at: Nanos(at),
         clock: ClockName::Virtual,
+        reason: None,
     })
 }
 
@@ -240,6 +244,7 @@ pub(crate) fn action(action: Action<'_>) -> EventBody {
         outcome: action.outcome,
         below_min: action.below_min,
         detail: action.detail,
+        engine_release: false,
     })
 }
 
@@ -297,6 +302,7 @@ pub(crate) fn read(read: Read<'_>) -> EventBody {
         outcome: read.outcome,
         values: read.values,
         detail: read.detail,
+        args: Vec::new(),
     })
 }
 
@@ -384,6 +390,9 @@ pub(crate) fn verdict(judged: Judged) -> EventBody {
         samples: judged.samples,
         gap: judged.gap,
         verdict: judged.verdict,
+        hold: None,
+        through: None,
+        notes: Vec::new(),
     })
 }
 
@@ -429,7 +438,8 @@ pub(crate) fn wait(step: StepRef, from: u64, to: u64, late: u64) -> EventBody {
         step,
         t: span(from, to),
         clock: ClockName::Virtual,
-        late,
+        late: Some(late),
+        until_met: false,
     })
 }
 

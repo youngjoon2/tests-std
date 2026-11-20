@@ -149,7 +149,10 @@ fn a_line_that_is_not_utf8_is_line_not_object() {
     let scratch = scratch("read-utf8");
     let events = events_pass();
     let title = match &events[2].body {
-        EventBody::Enter(enter) => enter.title.clone(),
+        EventBody::Enter(enter) => match &enter.title {
+            Some(title) => title.clone(),
+            None => panic!("the enter line of pass has no title"),
+        },
         other => panic!("line 3 of pass is not an enter line: {other:?}"),
     };
     let mut bad = line_of(&events[2]);

@@ -136,6 +136,9 @@ mod tests {
             setup_failed,
             cleanup_failed,
             lines: vec![],
+            scopes: vec![],
+            engine_released: false,
+            file_setup_failed: false,
         }
     }
 
@@ -154,6 +157,8 @@ mod tests {
                     state,
                 })
                 .collect(),
+            files: vec![],
+            attachments: vec![],
         }
     }
 
