@@ -13,7 +13,6 @@ F2 [차단] `crates/hbs_ui/src/fixtures/cases.rs`, 사례 `"paste: LF in the cli
 
 F3 [경미] `crates/hbs_ui/NOTICE.md`. 어긴 것: LC-3(gpui 예제와 소스에서 온 파일마다 출처 줄). `NOTICE.md`는 이 꾸러미의 범위라서 S1-G1b(병합됨, main `324c765`)가 쓴 파일의 줄이 빠져 있다.
    실패 방식: 주도 세션이 main(`324c765`)을 이 가지에 병합했다(`4e227e6`). 그래서 이제 이 가지에 `src/picker.rs`, `src/table.rs`, `src/tree.rs`, `src/modal.rs`(더한 upstream), `src/tabs.rs`(더한 upstream), `examples/gallery/{picker,table,tree,modal,tabs}.rs`가 있는데 그 출처 줄이 `NOTICE.md`에 없다. 넣을 줄은 `D:\hbstudio-wt\coord\packages\S1-G1b\report.md`의 "리드에게 요청" 1의 표다. 기대: 그 줄들이 `NOTICE.md`에 있다.
-eport.md`의 "리드에게 요청" 1의 표다. 기대: 그 줄들이 `NOTICE.md`에 있다. 이 결함을 고치려면 먼저 main(`324c765`)을 이 가지에 병합한다(git merge. 충돌이 나면 멈추고 보고한다).
 
 ## 그 밖
 
