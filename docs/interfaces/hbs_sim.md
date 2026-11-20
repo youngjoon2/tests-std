@@ -1276,7 +1276,7 @@ hbs-sim.exe --input type <digest> <path> [--input type <digest> <path> ...]
 - **넘김**(1단계의 시험 가운데 21.2절이 답을 바꾸는 것, 계획 W-4의 꼴로 지시가 적는다):
   - `tests/session/`의 `advance_close_shutdown_and_methods_outside_bundle_a`: `device.subscribe`를 "묶음 A 밖의 메서드"로 보내는 고리. 21.2절에서 그 셋은 `rejected`다. 묶음 A와 B 밖의 메서드로 바꾼다.
   - `tests/start/`의 `every_usage_error_of_the_argument_vector_ends_with_code_2_before_serving`의 사례 "two duts": 사용 오류가 아니라 시작 실패다(18.1절). 단언(코드 2, 빈 stdout, stderr 한 줄)은 그대로다.
-  - `tests/premises/`와 `tests/transcripts/`: 1단계의 대화록(`fixtures/s1/transcripts/`)을 2단계의 `a_<id>`로 옮긴다(계획 W-5). 1단계 `sim_faults`의 `device.subscribe` 줄은 21.2절에서 답이 `rejected`가 되어 더는 참이 아니다.
+  - `tests/premises/`와 `tests/transcripts/`: 1단계의 대화록(`fixtures/s1/transcripts/`)을 2단계의 `a_<id>`로 옮긴다(계획 W-5). 1단계 `sim_faults`의 `device.subscribe` 줄은 21.2절에서 답이 `rejected`가 되어 더는 참이 아니다. `a_sim_faults`는 그 자리에 묶음 C의 `device.kick`을 둔다(`hbs_wire.md` 21절).
 - 이 크레이트의 `session.rs`에서 묶음 B의 1단계 답(21.3절)이 없어지고, 21.3절의 다른 항목도 21.2절의 답으로 바뀐다.
 
 ## 27. 이 단계에 없는 것과 계획의 글자보다 더 정한 것 (호스트 부분)

@@ -1,6 +1,6 @@
 # 접점 19: 기록 핵심과 머리의 가릴 필드 (`hbs_record`), 계약 29c가 넓힘
 
-계약 19의 설명 문서 가운데 순수 부분(`hbs_record`)이다. 2단계의 계약 29c(묶음 B의 기록 부분 B, 꾸러미 S2-C2 행 d3)가 타입, 철자, 머리의 팩 목록과 단위 선언으로 넓혔다(15절). 꾸러미 S2-C3의 29c 단위가 기록 줄의 값(머리가 선언하지 않은 단위의 양을 쓴 그대로 지니는 값), 머리의 선택과 이미지 해시, 값의 `as` 철자 `path`와 `role`을 더했다(17절). 꾸러미 S2-C3 행 j0이 2단계 가드의 거부와 신원 확인, 거부된 읽기, 사전 점검의 거절, 보내는 것이 없는 안전 계획의 줄을 더했다(18절). 2단계의 기준 기록이 입력으로 쓰는 계약 29의 시나리오 글은 16절이다(행 g). 실행 폴더와 기록 파일의 몫(`hbs_run_store`)은 같은 계약의 저장 부분이고 `hbs_run_store.md`가 적는다. 줄을 바이트로 쓰고 읽는 것은 `hbs_wire`(계약 18)다. 코드와 fixture는 `crates/hbs_record/`에, 기준 기록은 `fixtures/s1/runs/`에, 다이제스트는 `fixtures/s1/digests/runs.txt`에 있다.
+계약 19의 설명 문서 가운데 순수 부분(`hbs_record`)이다. 2단계의 계약 29c(묶음 B의 기록 부분 B, 꾸러미 S2-C2 행 d3)가 타입, 철자, 머리의 팩 목록과 단위 선언으로 넓혔다(15절). 꾸러미 S2-C3의 29c 단위가 기록 줄의 값(머리가 선언하지 않은 단위의 양을 쓴 그대로 지니는 값), 머리의 선택과 이미지 해시, 값의 `as` 철자 `path`와 `role`을 더했다(17절). 꾸러미 S2-C3 행 j0이 2단계 가드의 거부와 신원 확인, 거부된 읽기, 사전 점검의 거절, 보내는 것이 없는 안전 계획의 줄을 더했다(18절). 2단계의 기준 기록이 입력으로 쓰는 계약 29의 시나리오 글은 16절이다(행 g). 1단계 시나리오를 2단계의 적재와 팩으로 다시 낸 기록 `a_<id>`와 2단계 기준 실행의 다이제스트 파일 `fixtures/s2/digests/runs.txt`는 16.6절이다(행 j3). 실행 폴더와 기록 파일의 몫(`hbs_run_store`)은 같은 계약의 저장 부분이고 `hbs_run_store.md`가 적는다. 줄을 바이트로 쓰고 읽는 것은 `hbs_wire`(계약 18)다. 코드와 fixture는 `crates/hbs_record/`에, 기준 기록은 `fixtures/s1/runs/`에, 다이제스트는 `fixtures/s1/digests/runs.txt`에 있다.
 
 - 크레이트: `hbs_record`. 순수 계층의 다섯째 층이다. `hbs_text`, `hbs_schema`에 의존한다. fixture에서만, 기능 `fixtures`가 켜는 선택 의존으로 `hbs_script`, `hbs_catalog`, `hbs_bench`를 쓴다(머리가 인용하는 다이제스트가 그 크레이트의 fixture에 있다). 시험에서만 `proptest`를 쓴다. `hbs_plan`에는 의존하지 않는다: 단계 참조는 `hbs_schema`의 이름이므로 기록은 계획기 없이 읽고 접힌다.
 - 하는 일: 엔진과 호스트가 내는 기록 줄의 타입 있는 모델, 기록을 판정과 종료 코드로 접는 fold, 종료 코드.
@@ -822,6 +822,43 @@ registry sha256:51d3afd5c75f0627eab0a5a77e2b3cf2a48b6e77db2db7be55fad166e677bac0
 **행 h1의 경고가 기록에 보이는 자리**(꾸러미 S2-C 결정 29절의 3). 경고는 기록 줄이 아니다(`refused`는 `error`와 `unresolved`만 싣는다). 그 판단은 이렇게 보인다: `suite` 17행 `left-held`는 테스트 끝에 엔진이 그 보유를 놓는 `action`의 `release`(`engine`)와 fold의 `engine_released`, `stream_faults` 38행과 `demo_fan` 16행 `stimulus-unconfirmed`는 그 `never` 판정 줄의 `notes`(`stimulus_unconfirmed`, E7)다.
 
 **기록을 쓸 때의 입력**(꾸러미 S2-C3 지시의 행 j1, S2-C2 행 e1의 요청 8). `s3_cycle`: 모델 `M7`의 프레임은 프레임 스트림의 구독이 생긴 뒤(둘째 반복부터) 장벽 앞에 놓인다. `M3`, `M4`는 시각 0에 `World::new` 안에서 쓴다. `s1_boot`: 배너는 `ign.close` 뒤 300 ms에 나고 250 mA의 전류도 그때부터다.
+
+### 16.6 1단계 시나리오의 재발행 `a_<id>`와 `runs.txt` (꾸러미 S2-C3 행 j3)
+
+계획 7.1절의 행 j3이다: 1단계 시나리오 아홉을 2단계의 적재와 std 팩으로 다시 낸 기록(`fixtures/s2/runs/a_<id>.run.jsonl`, 계획 1.3절의 `a_pass` … `a_sim_lost`, OD-1 (a), W-5), 그 대화록(`hbs_wire.md` 21절), 그리고 2단계 기준 실행의 다이제스트 파일 `fixtures/s2/digests/runs.txt`다. 입력은 `fixtures/s1/project/**` 그대로다(프로젝트 파일이 없다).
+
+**기록 아홉.** 저마다 1단계 기록(`fixtures/s1/runs/<id>.run.jsonl`)에서 아래만 다르다. 그 밖의 줄은 바이트로 같다.
+
+| id | 줄 | 1단계와 다른 것 |
+|---|---|---|
+| `a_pass`, `a_fail_current`, `a_fail_teardown`, `a_limit_static`, `a_foreign_setpoint`, `a_nothing`, `a_no_verdict`, `a_sim_lost` | 1단계와 같다(32, 37, 40, 3, 13, 2, 13, 11) | 머리 |
+| `a_peer_faults` | 42(1단계 41) | 머리, 그리고 첫 테스트의 `leave` 앞에 엔진이 놓는 `main.off` 한 줄(`n` 6, 그 뒤의 `n`은 하나씩 밀린다) |
+
+- **머리**(`hbs_cli.md` 20.8절). `registry`는 레지스트리 내용 다이제스트 `registry.txt`의 `registry std`(`sha256:028b2492…`, 프로젝트 파일 없이 std 팩만 고른 레지스트리. 1단계 머리의 `registry`는 타입 집합 다이제스트였다, `hbs_cli.md` 20.15절의 12). `input_digest`는 `runs.txt`의 `run a_<id>`. `inputs`의 `type`은 2단계 `supply.type.toml`(`std.txt`의 `sha256:a77b8fb4…`) 하나다: `board_a`의 역할은 `main` 하나다(A11). `packs`는 `std` 0.2.0(`registry.txt`의 `pack std 0.2.0`, `product_unverified`)과 사용자 자리(`not_read`)이고 `flags` 뒤, `source` 앞에 선다. 프로젝트 자리의 항목은 없다(프로젝트가 없다). 팩이 단위를 선언하지 않아 `units`가 없고, 선택과 이미지도 없다. `dut`, `sim_model`, `roles`와 나머지 입력은 1단계 그대로다.
+- **`a_peer_faults`의 해제**(`hbs_engine.md` 16.10절의 H2, 16.5절의 읽기 8). 2단계 `supply@1`은 `on`과 `off`를 쌍 `output`으로 선언한다. 첫 테스트 "Output is switched on and left on"은 6행의 `main.on`을 놓지 않으므로, 엔진이 테스트 끝에 역할의 안전 동작으로 놓는다: `{"k":"action","n":6,"step":<첫 테스트의 enter 단계(3행, file, test:1)>,"verb":"main.off","t":[0,0],"clock":"virtual","outcome":"done","release":"engine","source":"simulated"}`. 그 테스트의 흐름(`ran_to_end`)과 끝 안전화의 줄은 그대로다: 재생 상대의 각본이 끝 안전화에서 `commanded` 거짓과 `on`을 답한다(1단계 그대로). fold는 그 테스트에 `engine_released`를 세운다(6.5절, 판정과 종료 코드는 그대로). 계획의 경고는 6행 `main.on`의 `left-held`다(`hbs_plan.md` 4.13.4).
+- **다른 여덟에 해제가 없는 까닭.** `limit_static`과 `nothing`은 아무 테스트도 돌지 않는다. `main.on`을 쓰는 다른 테스트는 모두 `teardown`에서 `main.off`로 놓거나(`pass`, `fail_current`, `fail_teardown`, `no_verdict`, `foreign_setpoint`. `foreign_setpoint`의 `on`은 가드에서 거부되어 보유도 없다), 포트를 잃어 놓을 길이 없다(`sim_lost`: 5.8절과 16.5절의 읽기 6대로 그 뒤에 줄이 없다).
+- **2단계의 다른 규칙이 이 줄을 바꾸지 않는 까닭.** 가드의 실제 한계(`hbs_engine.md` 16.11절의 4)는 묶음과 쌍둥이 정격(30 V, 5 A)의 교집합이고, `board_a`의 묶음(`rail.vbat`의 16 V, 3 A, 하한 6 V)이 더 좁아 거부와 하한 노트의 `limit`과 `bound`가 1단계 그대로다(`a_foreign_setpoint`, `a_no_verdict`). 부르는 멤버(`set`, `on`, `off`, 레벨 읽기 넷)는 그룹에 들지 않는다. 엔진은 계획의 실효 주기로 표본 순간을 정하지 않는다(`hbs_engine.md` 16.5절). 쌍둥이 규칙(`current > $ocp`)은 0.25 A에서 서지 않는다. 경고(`needs-hold`, `energize-unset`, `left-held`)는 기록 줄이 아니다.
+- **`err`**는 이 기록의 일이 아니다(S2-N16b가 고정한다). 1단계의 기대(`hbs_cli.md` 10절)에 2단계 검사의 경고(`hbs_plan.md` 4.13.4: `pass`, `fail_current`, `fail_teardown`, `sim_lost`의 `needs-hold`, `foreign_setpoint`의 `energize-unset`, `peer_faults`의 `left-held`)와 레지스트리 문제의 줄(사용자 자리를 읽지 않음, `hbs_cli.md` 20.9절)이 더해진다.
+
+**`fixtures/s2/digests/runs.txt`.** LF, BOM 없음, ASCII, 끝 줄바꿈 하나. 첫 줄 `hbs-digests 1`, 그다음 블록 스물이다. 블록은 `registry.txt`의 꼴이다(`hbs_files.md` 29.4절): 줄 `sha256:<16진수 64자>`, U+0020 둘, 이름표, 그 뒤에 U+0020 둘로 시작하는 해시한 글의 줄들. 둘째 칸은 경로가 아니라 이름표다.
+
+| 이름표 | 해시한 글 | 값을 인용하는 것 |
+|---|---|---|
+| `run <id>`: `s1_boot`, `s2_flash`, `s3_cycle`, `suite`, `stream_faults`, `pair`, `demo_fan`, `demo_fan_limit` | 16.5절의 실행 입력 다이제스트의 글(`hbs_files.md` 29.3절) | 그 기록 머리의 `input_digest`, `run_input_digest_<id>()` |
+| `run a_<id>`: `a_pass`, `a_fail_current`, `a_fail_teardown`, `a_limit_static`, `a_foreign_setpoint`, `a_nothing`, `a_no_verdict`, `a_peer_faults`, `a_sim_lost` | `fixtures/s1/runs/digest_texts/run_<id>.txt`의 `test`, `dut`, `sim` 줄과 `registry <registry std>`. `a_pass`와 `a_sim_lost`는 같은 글이다(1단계처럼 같은 입력) | 그 기록 머리의 `input_digest` |
+| `types ecu_a`, `types rig_a`, `types board_a` | 그 프로필로 도는 실행이 시뮬레이터에 주는 타입 파일의 줄 `type <타입 id> <파일 다이제스트>`, 바이트 차례(`hbs_wire.md` 20.3절) | 대화록 `initialize`의 `manifest_sha256`(양쪽): 예제의 여섯과 `sim_streams`, `demo_fan`, `a_<id>` 여덟 |
+
+- 값은 해시한 글을 꾸러미 worktree의 `target\` 아래 파일에 써서 `sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 셌고 같았다. `run a_<id>`의 값: `a_pass`, `a_sim_lost` `96d14b98…5f`, `a_fail_current` `dbc80829…99`, `a_fail_teardown` `4708b2f4…2e`, `a_limit_static` `1468ccd2…25`, `a_foreign_setpoint` `468e2897…a7`, `a_nothing` `73a5b956…8e`, `a_no_verdict` `649b767a…8b`, `a_peer_faults` `547245d1…f8`. `types board_a`는 `2a591c5e1f077cdeab28fed2447c6bc177568a6b489a0f99f40d2136b0c1cde5`다.
+- 1단계 `fixtures/s1/digests/runs.txt`와 `digest_texts/`는 1단계 기록의 것으로 그대로 남는다(`fixtures/README.md`의 물러나는 기준 표).
+
+**만든 방법.** 1단계 기준은 손으로 쓴 것이다. 그 위에 이 절이 정한 바뀜(머리 멤버 셋과 `packs`, `a_peer_faults`의 해제 한 줄과 `n`)만 꾸러미 worktree의 `target\` 아래 작은 스크립트(커밋하지 않았다)가 줄마다 글로 바꾸어 적었다. 제품 코드를 부르지 않았다. 시험은 다른 길(`serde_json`으로 1단계 줄을 읽어 바꾼 뒤 다시 쓴 바이트)로 같은 줄을 짓고 견준다.
+
+**시험.**
+
+- `hbs_wire/tests/reissues/`: 기록마다 머리가 1단계 머리에 위의 바뀜만 한 것이고(값은 `registry.txt`, `std.txt`, `runs.txt`에서 읽는다), 나머지 줄이 1단계 줄과 바이트로 같다. `a_peer_faults`의 해제 줄과 그 자리(첫 테스트의 `main.on` 뒤, `leave` 앞)와 단계. `runs.txt`의 블록이 이름표의 차례대로 있고, 열일곱 기록(16.5절의 여덟과 `a_<id>` 아홉)의 머리가 그 블록의 값을 인용하며 해시한 글이 머리의 `inputs`(타입 파일 밖)와 `registry`다. `types` 블록의 파일 다이제스트가 그 프로필 기록의 `type` 입력이고 대화록이 그 값을 인용한다. 대화록은 `hbs_wire.md` 21절.
+- `hbs_cli/tests/run_digests/`: 블록마다 값이 해시한 글의 SHA-256이고(`hbs_files::digest`), `run` 블록의 글이 그 실행이 읽는 파일(테스트 파일, 프로필 사슬, 모델, 목록의 프로필)의 다이제스트와 레지스트리 내용 다이제스트(`registry.txt`, `demo.txt`)로 지은 글이며 값이 `run_inputs_digest`이고, 행 j1의 여덟은 `run_input_digest_<id>()`와 같다. `types` 블록이 그 타입 파일의 `registry_digest`다.
+- 잡는 변이는 각 시험의 주석에 있다. 변이 여덟(머리의 `registry`를 1단계 값으로, 해제 줄의 `release` 빼기, 본문 값 하나, `a_sim_faults`의 메서드를 되돌리기, 열기 답의 정격, `runs.txt`의 해시한 줄 한 자리, 대화록의 타입 집합을 1단계 값으로, `a_peer_faults`의 호출 번호)을 넣어 저마다 하나 이상의 시험이 잡는 것을 보고 되돌렸다.
+- 구현 꾸러미가 닫는 것: S2-N12는 이 기록의 모든 줄이 읽히고 같은 바이트로 쓰인다는 것(1단계의 `events_<id>()`가 본문의 타입 있는 꼴이다), S2-N11은 fold(`a_peer_faults`의 `engine_released`), S2-N16b는 `hbs run`이 낸 기록이 `mask_header` 뒤에 이 기록과 같고 머리의 다이제스트가 `runs.txt`의 값이라는 것과 각 실행의 `err`이다.
 
 ## 17. 계약 29c의 넓힘, 둘째 (꾸러미 S2-C3의 29c 단위)
 

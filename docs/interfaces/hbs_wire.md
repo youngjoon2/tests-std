@@ -1,6 +1,6 @@
 # 접점 18: 프로토콜 묶음 A와 가상 시간 규약 (`hbs_wire`), 계약 29b와 29c의 저장 부분이 넓힘
 
-계약 18의 설명 문서다. 2단계의 계약 29b(묶음 B의 본문)와 계약 29c의 저장 부분(기록의 단위 표, 꾸러미 S2-C2 행 e2)이 넓혔다(17절). 꾸러미 S2-C3의 29c 단위가 기록 줄의 값(`hbs_record::LineValue`), 머리의 선택과 이미지 해시, `as`의 `path`와 `role`을 더했다(18절). 꾸러미 S2-C3 행 j0이 기록 줄의 새 꼴과 시뮬레이터의 단위 입력을 더했다(19절). 꾸러미 S2-C3 행 j2가 묶음 B의 기준 대화록과 메시지 변형 줄을 썼다(20절). 코드는 `crates/hbs_wire/`에, 기준 대화록은 `fixtures/s1/transcripts/`(1단계)와 `fixtures/s2/transcripts/`, `fixtures/s2/demo/transcripts/`(2단계)에 있다. 기록 줄의 꼴(계약 19, 29c)은 [`hbs_record.md`](hbs_record.md) 4절이 정하고, 이 크레이트는 그 꼴을 바이트로 쓰고 읽는다.
+계약 18의 설명 문서다. 2단계의 계약 29b(묶음 B의 본문)와 계약 29c의 저장 부분(기록의 단위 표, 꾸러미 S2-C2 행 e2)이 넓혔다(17절). 꾸러미 S2-C3의 29c 단위가 기록 줄의 값(`hbs_record::LineValue`), 머리의 선택과 이미지 해시, `as`의 `path`와 `role`을 더했다(18절). 꾸러미 S2-C3 행 j0이 기록 줄의 새 꼴과 시뮬레이터의 단위 입력을 더했다(19절). 꾸러미 S2-C3 행 j2가 묶음 B의 기준 대화록과 메시지 변형 줄을 썼다(20절). 꾸러미 S2-C3 행 j3이 1단계 시나리오를 2단계의 적재와 팩으로 다시 낸 대화록 `a_<id>`를 썼다(21절). 코드는 `crates/hbs_wire/`에, 기준 대화록은 `fixtures/s1/transcripts/`(1단계)와 `fixtures/s2/transcripts/`, `fixtures/s2/demo/transcripts/`(2단계)에 있다. 기록 줄의 꼴(계약 19, 29c)은 [`hbs_record.md`](hbs_record.md) 4절이 정하고, 이 크레이트는 그 꼴을 바이트로 쓰고 읽는다.
 
 - 크레이트: `hbs_wire`. IO 계층이다. `hbs_text`, `hbs_schema`, `hbs_record`에 의존한다. 외부 크레이트는 `serde`와 `serde_json`(기능 `preserve_order`, `raw_value`)이다. `hbs_rpc`에도 `hbs_engine`에도 의존하지 않는다(정책 결정 11): 타입 있는 본문을 원문 JSON으로 바꾸고 되돌릴 뿐이고, 호스트가 그 JSON을 `hbs_rpc`에 넘긴다.
 - 하는 일: 전송 필드 이름을 아는 유일한 곳이다(설계 11장 규칙 5). 묶음 A의 요청과 응답 본문, 묶음 B의 요청, 응답, 알림 본문, JSON-RPC 오류 객체, 기록 줄을 쓰고 읽는다. 받은 값을 선언된 타입에 대 본다. 기록의 단위 표를 그 기록 자기 머리에서 짓는다. 기준 파일과 견줄 때 가리는 자리를 가린다.
@@ -566,7 +566,7 @@ S1-12와 이웃 계약(19, 21, 44)이 이 문서만 읽고 구현하므로 계�
 
 ## 20. 계약 29의 기준 대화록 (꾸러미 S2-C3 행 j2)
 
-꾸러미 S2-C 계획 7.1절의 행 j2: 2단계 시나리오의 대화록, 메시지 변형 줄, 데모 대화록이다. 모두 손으로 썼다(20.8절). 9절의 바이트 규칙이 그대로 선다: ASCII(UTF-8), LF, BOM 없음, 끝 줄바꿈 하나, 탭·빈 줄·줄 끝 공백이 없다. 가림 자리(9.3절)는 `initialize`의 두 `version`뿐이다. 행 j3의 `a_<id>` 대화록은 이 절에 들지 않는다.
+꾸러미 S2-C 계획 7.1절의 행 j2: 2단계 시나리오의 대화록, 메시지 변형 줄, 데모 대화록이다. 모두 손으로 썼다(20.8절). 9절의 바이트 규칙이 그대로 선다: ASCII(UTF-8), LF, BOM 없음, 끝 줄바꿈 하나, 탭·빈 줄·줄 끝 공백이 없다. 가림 자리(9.3절)는 `initialize`의 두 `version`뿐이다. 행 j3의 `a_<id>` 대화록은 이 절에 들지 않는다(21절).
 
 ### 20.1 파일
 
@@ -714,3 +714,47 @@ S1-12와 이웃 계약(19, 21, 44)이 이 문서만 읽고 구현하므로 계�
 | 5 | `sim_streams`는 예제 프로젝트의 `ecu_a`로 띄우고, 계획 1.3절의 다섯에 쌍둥이가 내지 않는 스트림의 구독(`unsupported`)과 `device.close` 뒤의 장벽(`rejected`)을 더했다 | 계획 1.3절: "credit 1, waiting for `device.credit` inside `sim.advance`, mark with nothing pending, second subscribe, credit for an unknown subscription, early stop". 입력은 적지 않았다. 더한 둘은 `hbs_sim.md` 21.2절의 H35와 `device.close`의 줄이다 |
 | 6 | `sim_streams`의 `rejected` 오류 둘은 `detail`의 글을 견주지 않는다(비지 않은 글인지만 본다) | `hbs_sim.md` 22절: `detail`의 글은 계약이 아니다. 같은 절의 끝 줄은 "바이트로 고정한다"고 적었다. 이 행이 그 줄을 이 규칙에 맞췄다 |
 | 7 | 묶음 B의 `variants.lines`에 묶음 A 메서드의 29b 멤버(`as`, `ratings`의 내용, `channels`의 `twin`)도 둔다 | 부록 C 3.2.4절: "every member and spelling of 3.2.1 that no session holds"(묶음 B의 메시지). 계획 4절 계약 29의 단위 29b가 `values`와 `data`의 `as`, `ratings`의 내용(부록 B OD-D-10)을 같은 단위에 둔다 |
+
+## 21. 1단계 시나리오의 재발행 대화록 `a_<id>` (꾸러미 S2-C3 행 j3)
+
+꾸러미 S2-C 계획 7.1절의 행 j3: 1단계 시나리오를 2단계의 적재와 std 팩으로 다시 낸 대화록 여덟(`fixtures/s2/transcripts/a_<id>.transcript`, 계획 1.3절, OD-1 (a), W-5)이다. 같은 이름의 기록 아홉과 `runs.txt`는 [`hbs_record.md`](hbs_record.md) 16.6절이다. 9절의 바이트 규칙이 그대로 선다(ASCII, LF, BOM 없음, 끝 줄바꿈 하나, 탭·빈 줄·줄 끝 공백 없음). 가림 자리는 9.3절 그대로 `initialize`의 두 `version`이다.
+
+### 21.1 파일
+
+| id | 줄 | `< ` 줄을 쓰는 쪽 | 입력(`hbs_sim.md` 18.1절) |
+|---|---|---|---|
+| `a_pass`, `a_fail_current`, `a_fail_teardown`, `a_no_verdict` | 77, 87, 87, 25 | 실제 시뮬레이터(그리고 1단계처럼 재생 상대) | `board_a.dut.toml`, `board_a.sim.toml`, 2단계 std `supply.type.toml` |
+| `a_foreign_setpoint` | 21 | 같다 | `board_a_foreign.dut.toml`, `board_a_foreign.sim.toml`, 같은 타입 파일 |
+| `a_sim_faults` | 21 | 실제 시뮬레이터(`hbs_simhost`의 시험이 요청을 하나씩 보낸다) | `board_a`와 같다 |
+| `a_peer_faults` | 41(1단계 39) | 재생 상대 | 같다(상대는 읽지 않는다) |
+| `a_sim_lost` | 15 | 재생 상대(`! exit 1`로 끝난다) | 같다 |
+
+1단계 대화록(`fixtures/s1/transcripts/<id>.transcript`)에서 아래만 다르다. 그 밖의 줄은 바이트로 같다.
+
+1. **형식 줄** `hbs-transcript 1 bundle B`(20.11절의 4와 같은 규칙: 열기 답의 `groups`와 `ratings`가 2단계의 것이다). 묶음 B의 메시지는 없다.
+2. **악수.** `initialize`의 `manifest_sha256`(양쪽)은 2단계 `supply.type.toml` 하나의 타입 집합 다이제스트 `2a591c5e1f077cdeab28fed2447c6bc177568a6b489a0f99f40d2136b0c1cde5`다(해시한 글은 `type supply@1 sha256:a77b8fb4…`와 LF, `runs.txt`의 `types board_a`). `board_a`의 역할은 `main` 하나다(`hbs_cli.md` 20.4절의 A11).
+3. **열기 답.** `main`의 끝점은 20.2절의 표 그대로다: `groups` `["protection","watchdog","remote_sense"]`, `channels` `["1"]`, `ratings` `{"items":[{"kind":"voltage","max":{"value":"30","unit":"V"}},{"kind":"current","max":{"value":"5","unit":"A"}}]}`.
+4. **`a_peer_faults`의 해제.** `on`의 교환(`rpc:6`) 바로 뒤에 엔진이 첫 테스트 끝에 놓는 `main.off`(`hbs_record.md` 16.6절)의 교환이 하나 선다: `device.invoke` `{"device":"d1","endpoint":"twin","call":"c4","verb":"off","channel":"1","args":{},"deadline_ms":5000}`(`rpc:7`), 답 `{"outcome":"done","values":{}}`. 그 뒤의 요청 id와 호출 번호는 하나씩 밀린다(`rpc:8`부터, `c5`부터). 상대의 다른 답은 1단계 그대로다.
+5. **`a_sim_faults`의 묶음 밖 메서드.** 1단계의 `device.subscribe`(`params` `{}`)는 2단계 시뮬레이터에서 묶음 B의 메서드이고 `params`를 먼저 읽어 `rejected`(계약이 아닌 `detail`)가 된다(`hbs_sim.md` 21.2절, 22절의 29e 표). 그 자리에 묶음 C의 `device.kick`(`params` `{}`)을 둔다: 묶음 A와 B 밖의 메서드라 `params`를 읽지 않고 `unsupported`(`detail` 없음)이고, 답의 바이트는 1단계 그대로다(꾸러미 S2-C3 행 i2의 요청 6). 네 오류(`unsupported` 둘, `out_of_range` 둘)는 그대로 넷이고 `detail`이 없다.
+
+- `a_sim_faults`의 `trip` 호출: 2단계 `supply@1`에서 `trip`은 그룹 `protection`의 사건 읽기다. 사건 읽기의 `device.invoke`도 `unsupported`이고 `detail`이 없다(`hbs_sim.md` 22절의 표, H7). 그래서 그 줄의 바이트는 1단계 그대로이지만, 이 사례가 고정하는 것은 "타입에 없는 멤버"가 아니라 "사건 읽기"다(21.3절의 3).
+- `a_limit_static`과 `a_nothing`에는 대화록이 없다: 1단계처럼 자식을 띄우지 않는다.
+
+### 21.2 시험
+
+- `hbs_wire/tests/reissues/`: 대화록마다 1단계 대화록의 줄을 `serde_json`으로 읽어 위 1~5의 바뀜만 한 뒤 다시 쓴 바이트가 그 줄이다(나머지 줄은 바이트로 같다). 열기 답의 `main` 끝점이 2단계 대화록 `s1_boot`의 것과 같다. `a_sim_faults`의 메서드가 묶음 A와 B 밖이고(`Method::parse`가 모른다) 오류가 `unsupported`이며 넷 다 `detail`이 없다. `runs.txt`의 `types` 블록 셋을 대화록이 인용하고 그 파일 다이제스트가 그 프로필 기록의 `type` 입력이다. 기록과 `runs.txt`의 시험은 `hbs_record.md` 16.6절.
+- `hbs_simhost/tests/reissues/`: 여덟 대화록의 `initialize`가 2단계 `supply.type.toml`로 `hbs_files::registry_digest`가 셈하는 값을 요청과 답에 한 번씩 적고, 1단계 타입 집합(`a60433e3…`)을 어디에도 적지 않는다.
+- `hbs_cli/tests/run_digests/`: `runs.txt`의 블록 값이 해시한 글의 SHA-256이다(`hbs_record.md` 16.6절).
+
+### 21.3 구현 꾸러미가 닫는 것과 정한 것
+
+- **S2-N15**: 시뮬레이터가 답하는 여섯(`a_pass`, `a_fail_current`, `a_fail_teardown`, `a_foreign_setpoint`, `a_no_verdict`, `a_sim_faults`)을 21.1절의 입력으로 띄워 `> ` 줄을 하나씩 보내고 `< ` 줄을 가려 견준다(`hbs_sim.md` 26.1절). 1단계 대화록의 시험은 이것으로 옮긴다(W-5).
+- **S2-N16b**: `hbs run`이 재생 상대로 돈 일곱(`a_sim_faults` 밖)의 일지가 `> ` 줄과 같고, 실제 시뮬레이터로 돈 다섯이 이 세션을 지난다.
+- **S2-N12**: 이 대화록의 모든 묶음 A 본문이 읽히고 같은 바이트로 쓰인다(`a_sim_faults`의 `device.kick` 줄은 묶음 밖이라 본문이 없다).
+
+| # | 정한 것 | 계약과 계획이 말한 것 |
+|---|---|---|
+| 1 | 형식 줄은 `bundle B`다 | 계획 1.2절: `a_<id>`는 "the nine stage-1 scenarios under the stage-2 loader and pack". 20.11절의 4. 행 j2의 요청 2가 이 물음을 넘겼다 |
+| 2 | `a_sim_faults`의 묶음 밖 메서드는 묶음 C의 `device.kick`이다 | 행 i2의 요청 6(권고). 1단계 9.1절: "묶음 A에 없는 메서드" |
+| 3 | `a_sim_faults`의 `trip`은 그대로 둔다. 이제 사건 읽기의 `unsupported`를 고정한다. 타입에 없는 멤버의 사례가 따로 필요하면 이름을 바꿔야 한다(주도 세션이 정한다) | 9.1절의 `sim_faults`: "타입에 없는 멤버 `trip`의 `device.invoke` → `unsupported`". 2단계 `supply@1`의 그룹 `protection`이 `trip`을 선언한다 |
+| 4 | `a_peer_faults`의 해제 교환은 `on`의 교환 바로 뒤이고 답은 `done`이다 | `hbs_engine.md` 16.10절 H2, `hbs_record.md` 16.5절의 읽기 8. 재생 상대의 답은 각본이 정한다 |
