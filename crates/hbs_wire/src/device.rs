@@ -580,7 +580,12 @@ pub fn value_from_wire(
 /// gives (simulator side, `hbs_wire.md` 4). The same rules as [`value_from_wire`], on the
 /// argument's `value` and `unit`. In this version an argument's value is a JSON string;
 /// any other JSON value is [`ValueFault::NotOfType`], so a `Bool` parameter takes no argument.
-/// The raw text of [`ValueFault::NotOfType`] is the argument's value as its JSON text.
+///
+/// The raw text of [`ValueFault::NotOfType`] is the argument's string written again with the
+/// standard escapes of this crate's writer, not with the escapes it was received with:
+/// `"\u0031x"` and `"1x"` both give `"1x"`, the answer from before contract 29b kept the
+/// received text (W-1, `hbs_wire.md` 4). A value that is no JSON string is its JSON text as
+/// held.
 pub fn arg_from_wire(
     raw: &ArgValue,
     expected: &ValueType,
@@ -592,8 +597,18 @@ pub fn arg_from_wire(
         Err(_) => Scalar::Other,
     };
     checked(scalar, raw.unit.as_deref(), expected, units, || {
-        text.to_owned()
+        standard_spelling(text)
     })
+}
+
+/// A JSON string in the standard escapes of [`json::escaped`], any other JSON text as it is.
+/// Only the raw text of a fault is built with it, so the string is read a second time there
+/// and not for every argument.
+fn standard_spelling(text: &str) -> String {
+    match serde_json::from_str::<String>(text) {
+        Ok(string) => json::escaped(&string),
+        Err(_) => text.to_owned(),
+    }
 }
 
 /// The wire form of one returned value (simulator side, `hbs_wire.md` 4): the value in the
@@ -858,16 +873,24 @@ pub fn data_to_wire(_value: &Value) -> Result<DataValue, WireError> {
 }
 
 /// The ratings of an endpoint of the `device.open` result (host side): the content of the
-/// opaque member `ratings` (`hbs_wire.md` 17.3), one [`Rating`] per limit kind in the order
-/// received, its quantities in units of `units`.
+/// opaque member `ratings` (`hbs_wire.md` 17.3). `ratings` is a JSON object whose member
+/// `items` holds the elements `{kind, min?, max}` of annex B OD-D-10 (a), one per limit kind;
+/// `{}` is no rating. The ratings come in the order received, their quantities in units of
+/// `units`; members this version does not know are named in
+/// [`Received::unknown_fields`] by their path from the `ratings` object (`items.0.extra`).
 ///
 /// Stage stub (plan C-1): `Err(WireError::NotInThisStage)`; S2-N12.
-pub fn ratings_from_wire(_raw: &RawJson, _units: &UnitTable) -> Result<Vec<Rating>, WireError> {
+pub fn ratings_from_wire(
+    _raw: &RawJson,
+    _units: &UnitTable,
+) -> Result<Received<Vec<Rating>>, WireError> {
     Err(WireError::NotInThisStage)
 }
 
 /// The member `ratings` of an endpoint for these ratings (simulator side, `hbs_wire.md`
-/// 17.3).
+/// 17.3): `{}` for none, as a stage-1 session writes it, otherwise the elements
+/// `{kind, min?, max}` in the given order under `items`. Two ratings of one kind are
+/// [`WireError::Unencodable`].
 ///
 /// Stage stub (plan C-1): `Err(WireError::NotInThisStage)`; S2-N12.
 pub fn ratings_to_wire(_ratings: &[Rating]) -> Result<RawJson, WireError> {

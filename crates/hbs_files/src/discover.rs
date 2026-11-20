@@ -3,6 +3,8 @@
 
 use std::path::PathBuf;
 
+use hbs_catalog::PackPlace;
+
 use crate::input::InputFile;
 
 /// The most pack folders one place may hold. More is a problem, never a silent cut.
@@ -30,20 +32,31 @@ pub struct FoundPack {
     pub manifest: InputFile,
 }
 
-/// A problem met while looking; a value of the result, never a skipped pack.
+/// A problem met while looking; a value of the result, never a skipped pack. Each names the
+/// place it was met in, so the loader moves it to the registry without looking at its path.
+/// None is about the content of a manifest: the manifest's own findings (its `id` against the
+/// folder name among them) are its decoder's (`hbs_bench::decode_manifest`), called by the
+/// loader.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DiscoveryProblem {
-    /// A place, a folder or a manifest could not be read. `detail` is the system's message.
-    Unreadable { path: PathBuf, detail: String },
+    /// The place, a folder of it or a manifest could not be read. `path` is what was read;
+    /// `detail` is the system's message.
+    Unreadable {
+        place: PackPlace,
+        path: PathBuf,
+        detail: String,
+    },
     /// A folder of the product place without `pack.toml`: an installed product says so. (A
     /// folder of the project place without one is not a pack and not a problem.)
-    ManifestMissing { folder: PathBuf },
-    /// The manifest's `id` is not the folder's name.
-    FolderName { folder: PathBuf, id: String },
+    ManifestMissing { place: PackPlace, folder: PathBuf },
     /// The place holds more than [`PLACE_PACKS_MAX`] folders.
-    TooMany { place: PathBuf, limit: usize },
-    /// A manifest has more than [`MANIFEST_BYTES_MAX`] bytes.
-    TooLarge { path: PathBuf, limit: u64 },
+    TooMany { place: PackPlace, limit: usize },
+    /// The manifest at `path` has more than [`MANIFEST_BYTES_MAX`] bytes.
+    TooLarge {
+        place: PackPlace,
+        path: PathBuf,
+        limit: u64,
+    },
     /// Not in this stage's skeleton: nothing was looked at. The wave package of `hbs_files`
     /// removes it.
     NotInThisStage,

@@ -245,19 +245,27 @@ fn the_data_and_ratings_conversions_are_not_in_this_stage() {
         data_to_wire(&Value::Int(291)),
         Err(WireError::NotInThisStage)
     );
-    // One rating per limit kind, keyed by the kind (`hbs_wire.md` 17.3).
-    let ratings =
-        json(r#"{"voltage":{"min":{"value":"0","unit":"V"},"max":{"value":"30","unit":"V"}}}"#);
-    assert_eq!(
-        ratings_from_wire(&ratings, &units),
-        Err(WireError::NotInThisStage)
-    );
+    // The forms of `hbs_wire.md` 17.3: the elements `{kind, min?, max}` under `items`, `{}`
+    // for no rating (a stage-1 session), and the stage-1 opaque example of `variants.lines`
+    // (no rating and the unknown member `voltage`). The stub reads none of them.
+    for ratings in [
+        r#"{"items":[{"kind":"voltage","min":{"value":"0","unit":"V"},"max":{"value":"30","unit":"V"}},{"kind":"current","max":{"value":"5","unit":"A"}}]}"#,
+        "{}",
+        r#"{"voltage":{"value":"30","unit":"V"}}"#,
+    ] {
+        assert_eq!(
+            ratings_from_wire(&json(ratings), &units),
+            Err(WireError::NotInThisStage),
+            "{ratings}"
+        );
+    }
     let rating = Rating {
         kind: name("voltage"),
         min: Some(volts(0, 0)),
         max: volts(30, 0),
     };
     assert_eq!(ratings_to_wire(&[rating]), Err(WireError::NotInThisStage));
+    assert_eq!(ratings_to_wire(&[]), Err(WireError::NotInThisStage));
     // The stage stub is no answer about the dimension: the same for a quantity type.
     assert_eq!(
         data_from_wire(
@@ -365,13 +373,18 @@ fn an_argument_value_is_a_json_string_in_this_version() {
             "{text}"
         );
     }
-    // The received text of a string is kept as it was received, escapes included.
-    let request = r#"{"device":"d1","endpoint":"twin","call":"c1","verb":"write32","channel":"1","args":{"count":{"value":"2"}},"deadline_ms":5000}"#;
+    // The received text of a string is kept as it was received, escapes included: escapes
+    // this crate's writer never writes (`\u0032` for `2`, `\/`, `\u00e9`, the upper-case
+    // `\u001F`) stay, and writing the argument again gives the received bytes.
+    let request = r#"{"device":"d1","endpoint":"twin","call":"c1","verb":"write32","channel":"1","args":{"count":{"value":"\u0032\/\u00e9\u001F"}},"deadline_ms":5000}"#;
     let received = match Invoke::decode(&raw(request)) {
         Ok(received) => received,
         Err(error) => panic!("{error:?}"),
     };
-    assert_eq!(received.value.args[0].1.value.get(), r#""2""#);
+    assert_eq!(
+        received.value.args[0].1.value.get(),
+        r#""\u0032\/\u00e9\u001F""#
+    );
     match received.value.encode() {
         Ok(written) => assert_eq!(written.get(), request),
         Err(error) => panic!("{error:?}"),

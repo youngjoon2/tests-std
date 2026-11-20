@@ -245,3 +245,81 @@ fn the_other_kinds_follow_feeds_or_are_unbound() {
         LimitLookup::NoSuchRole
     );
 }
+
+/// The order of the limit rule (`hbs_bench.md` 3, step 2 before steps 3 to 5) on a hand-made
+/// role that is fed by `vbat` and also names limits for `voltage` and `current`, which a
+/// decoded profile never holds (`limit-binding-conflict`): the `limits` entry is read first,
+/// and an entry that names a limit the profile does not have is `Unbound` without falling
+/// through to `feeds`. The same role without the entries is bound by `feeds` for both kinds,
+/// so the answers above come from the entries.
+#[test]
+fn a_limits_entry_comes_before_feeds_also_when_its_limit_is_missing() {
+    let fed = |limits: Vec<RoleLimit>| DutProfile {
+        limits: vec![Limit {
+            name: name("lim"),
+            min: Some(volts(8, 0)),
+            max: volts(14, 0),
+        }],
+        ..dut_profile(
+            name("rig"),
+            vec![rail(
+                name("vbat"),
+                volts(12, 0),
+                volts(6, 0),
+                volts(16, 0),
+                amps(3, 0),
+            )],
+            vec![Role {
+                feeds: Some(name("vbat")),
+                limits,
+                ..role(name("main"), type_name("supply"), Vec::new())
+            }],
+        )
+    };
+    let both = fed(vec![
+        RoleLimit {
+            kind: name("voltage"),
+            limit: name("lim"),
+        },
+        RoleLimit {
+            kind: name("current"),
+            limit: name("no_such_limit"),
+        },
+    ]);
+    assert_eq!(
+        both.limit(&name("main"), &name("voltage")),
+        LimitLookup::Bound(LimitBinding {
+            kind: name("voltage"),
+            min: Some(volts(8, 0)),
+            max: volts(14, 0),
+            origin: "limit.lim.max".to_owned(),
+            min_origin: Some("limit.lim.min".to_owned()),
+        })
+    );
+    assert_eq!(
+        both.limit(&name("main"), &name("current")),
+        LimitLookup::Unbound
+    );
+
+    let only_feeds = fed(Vec::new());
+    assert_eq!(
+        only_feeds.limit(&name("main"), &name("voltage")),
+        LimitLookup::Bound(LimitBinding {
+            kind: name("voltage"),
+            min: Some(volts(6, 0)),
+            max: volts(16, 0),
+            origin: "rail.vbat.max".to_owned(),
+            min_origin: Some("rail.vbat.min".to_owned()),
+        })
+    );
+    assert_eq!(
+        only_feeds.limit(&name("main"), &name("current")),
+        LimitLookup::Bound(LimitBinding {
+            kind: name("current"),
+            min: None,
+            max: amps(3, 0),
+            origin: "rail.vbat.max_current".to_owned(),
+            min_origin: None,
+        })
+    );
+}

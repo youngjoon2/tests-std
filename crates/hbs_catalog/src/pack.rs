@@ -60,7 +60,8 @@ impl PackState {
     }
 }
 
-/// One pack of a registry: a pack whose manifest decoded and that declares no code.
+/// One pack of a registry: a pack whose manifest decoded, whose listed files were all read and
+/// that declares no code (`hbs_catalog.md` 23.4, steps 1 to 3).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PackEntry {
     pub id: TypeName,

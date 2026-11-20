@@ -9,15 +9,15 @@
 use hbs_catalog::fixtures::{
     TEXT_DEMO_FAN_TYPE, TEXT_DIGESTS_DEMO, demo_fan_v1, demo_pack_entry, demo_snapshot,
     demo_spin_up, digest_demo_fan_type, digest_demo_pack, digest_demo_registry, digest_std_pack,
-    registry_demo, std_pack_entry,
+    registry_demo, std_pack_entry, units_demo,
 };
 use hbs_catalog::{
     CommandId, CommandKind, CommandLookup, CommandOrigin, DeviceType, EffectDecl, Effects,
     Generation, PackPlace, PackState, ReadingClass, RegistryProblem, SafeDecl, SafeLookup,
     TypeLookup,
 };
-use hbs_schema::fixtures::{name, type_id, type_name};
-use hbs_schema::{Dimension, EffectClass, Origin, Value, ValueType};
+use hbs_schema::fixtures::{decimal, name, type_id, type_name};
+use hbs_schema::{Dimension, EffectClass, Origin, Unit, UnitTable, Value, ValueType};
 use hbs_script::fixtures::{document_demo_spin_up, script_demo_spin_up};
 use hbs_script::{NodeKind, ParamType};
 
@@ -388,4 +388,29 @@ fn the_demo_registry_holds_both_packs_the_pin_and_the_group() {
     assert_eq!(snapshot.generation, Generation(1));
     assert_eq!(snapshot.content, digest_demo_registry());
     assert_eq!(*snapshot.registry, registry);
+}
+
+/// `demo-pack.md` 7: the unit table of the demo project is the product table with the pack's
+/// `rpm` appended, the base unit of `demo.rotation`; it is the registry's table, the unit of
+/// the type's `speed`, and the one unit `units_of` gives for the pack dimension.
+/// `units_demo()` stops when `with_units` refuses the declaration; this is what it holds when
+/// it does not.
+#[test]
+fn the_demo_unit_table_is_the_product_table_with_rpm_appended() {
+    let rotation = Dimension::Pack(type_name("demo.rotation"));
+    let rpm = Unit {
+        symbol: "rpm".to_owned(),
+        dimension: rotation.clone(),
+        factor: decimal(1, 0),
+    };
+    let mut expected = UnitTable::product().units().to_vec();
+    expected.push(rpm.clone());
+    assert_eq!(units_demo().units(), expected.as_slice());
+    let registry = registry_demo();
+    assert_eq!(registry.units(), &units_demo());
+    assert_eq!(registry.units_of(&rotation), [&rpm]);
+    let Some(speed) = demo_fan_v1().reading(&name("speed")).cloned() else {
+        panic!("no demo.fan.speed");
+    };
+    assert_eq!(speed.fields[0].unit.as_ref(), Some(&rpm));
 }

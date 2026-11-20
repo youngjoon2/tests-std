@@ -223,9 +223,14 @@ fn later_lines_in_a_test() -> Vec<(String, EventBody)> {
         "verdict with a note".to_owned(),
         verdict_with(|line| line.notes = vec![VerdictNote::StimulusUnconfirmed]),
     ));
-    // Every line kind with a step, on a path with a later segment.
+    // Every line kind with a step, on a path with a later segment. The `leave` is otherwise of
+    // stage 1 (scope `test`, flow `ran_to_end`, no reason): only its path is of a later form.
     for segment in later_segments() {
         let at = deeper(segment);
+        cases.push((
+            format!("leave at {segment:?}"),
+            leave_with(|line| line.step = at.clone()),
+        ));
         cases.push((
             format!("action at {segment:?}"),
             act(at.clone(), ActionOutcome::Issued(LineOutcome::Done)),

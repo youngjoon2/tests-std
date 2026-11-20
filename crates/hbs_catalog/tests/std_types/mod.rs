@@ -12,7 +12,8 @@ use hbs_catalog::fixtures::{
 use hbs_catalog::{
     DeviceType, EffectDecl, Reading, ReadingClass, SafeDecl, SafeState, Timing, TwinEmit, TwinExpr,
 };
-use hbs_schema::{Name, ValueType};
+use hbs_schema::fixtures::name;
+use hbs_schema::{Dimension, EffectClass, Name, ValueType};
 
 fn std_types() -> [DeviceType; 6] {
     [
@@ -282,6 +283,59 @@ fn every_state_pair_holds_the_safe_verbs_of_its_type() {
         pairs_seen,
         ["supply.output", "relay.contact", "demo.fan.running"]
     );
+}
+
+/// Section 16.3: an energize verb is in a state pair, so that the role's safe verb ends what
+/// it left on, with the one exception the section names: `debugger.power_on`. That verb takes
+/// the voltage held against the limit kind `voltage`, which the role's `feeds` rail binds
+/// (design 3), and no safe position of the debugger sends `power_off`.
+#[test]
+fn every_energize_verb_is_in_a_pair_but_the_target_power_of_the_debugger() {
+    let mut outside = Vec::new();
+    for kind in checked_types() {
+        for verb in &kind.verbs {
+            let energizes = match verb.effect {
+                EffectDecl::Always(class) => class == EffectClass::Energize,
+                EffectDecl::BySafeSide {
+                    toward_safe,
+                    otherwise,
+                } => toward_safe == EffectClass::Energize || otherwise == EffectClass::Energize,
+            };
+            if energizes && verb.pair.is_none() {
+                outside.push(format!("{}.{}", kind.id.name.as_str(), verb.name.as_str()));
+            }
+        }
+    }
+    assert_eq!(outside, ["debugger.power_on"]);
+    let debugger = std_debugger_v1();
+    assert_eq!(debugger.limit_kinds, [name("voltage")]);
+    let Some(power_on) = debugger.verb(&name("power_on")) else {
+        panic!("no debugger.power_on");
+    };
+    let held: Vec<(&str, &ValueType, Option<&str>, bool)> = power_on
+        .params
+        .iter()
+        .map(|param| {
+            (
+                param.name.as_str(),
+                &param.value_type,
+                param.limit.as_ref().map(Name::as_str),
+                param.required,
+            )
+        })
+        .collect();
+    assert_eq!(
+        held,
+        [(
+            "voltage",
+            &ValueType::Quantity(Dimension::Voltage),
+            Some("voltage"),
+            true
+        )]
+    );
+    for state in safe_states(&debugger) {
+        assert_ne!(state.verb.as_str(), "power_off");
+    }
 }
 
 /// Section 16.10: every name a twin entry, expression, emitted event, table, rating, group or

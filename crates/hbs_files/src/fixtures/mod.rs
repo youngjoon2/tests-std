@@ -28,9 +28,10 @@ pub const ELF_ECU_B: &[u8] = include_bytes!("../../../../fixtures/s2/example/bui
 /// test that needs the product place takes it from here and never writes the staged path, so
 /// the cutover changes this function and no test.
 ///
-/// The repository is the folder two levels above this crate's manifest, the way the tests of
-/// `hbs_cli` find it (`crates/hbs_cli/tests/support/mod.rs`): known when the crate is
-/// compiled, never looked up when the test runs. Whether the folder exists is not looked at.
+/// The repository is the folder two levels above this crate's manifest, the folder the tests
+/// of `hbs_cli` find (`crates/hbs_cli/tests/support/mod.rs`): known when the crate is compiled,
+/// never looked up when the test runs. Whether the folder exists is not looked at. The path is
+/// absolute and has no `..` segment, so it is a path `find_project` takes.
 pub fn product_place() -> PathBuf {
     repository().join("fixtures").join("s2").join("packs")
 }
@@ -71,8 +72,17 @@ pub fn segments_elf_ecu() -> ImageSegments {
     }
 }
 
+/// The folder two levels above this crate's manifest folder, formed by taking parents, so
+/// that no `..` segment is written.
 fn repository() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    match manifest.ancestors().nth(2) {
+        Some(repository) => repository.to_path_buf(),
+        None => panic!(
+            "hbs_files::fixtures: the manifest folder {} has no folder two levels up",
+            manifest.display()
+        ),
+    }
 }
 
 fn known(hex: &str) -> Digest {

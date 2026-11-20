@@ -49,4 +49,4 @@ pub use load::load_registry;
 pub use patch::{
     PatchError, TomlScalar, patch_append_table, patch_insert_key, patch_remove_key, patch_set_value,
 };
-pub use project::{PROJECT_FILE, find_project, project_pack_place};
+pub use project::{FindProjectError, PROJECT_FILE, find_project, project_pack_place};

@@ -1,5 +1,6 @@
 type = "debugger@1"
 per_channel = false
+limit_kinds = ["voltage"]
 
 [safe]
 default = "leave"
@@ -192,6 +193,9 @@ type = "text"
 
 [group.target_power.verb.power_on]
 effect = "energize"
+[group.target_power.verb.power_on.param.voltage]
+type = "voltage"
+limit = "voltage"
 [group.target_power.verb.power_off]
 effect = "de_energize"
 

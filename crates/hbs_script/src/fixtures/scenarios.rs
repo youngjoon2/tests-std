@@ -113,7 +113,7 @@ pub fn digest_pair_b() -> Digest {
 pub fn digest_demo_fan() -> Digest {
     digest(
         "digest_demo_fan",
-        "sha256:348a1e0bc1e3aa8882e648a5bea0309b4673cbac88c05173a5c772277d0b679e",
+        "sha256:d7ca76f95b9019311c44f92d360df475aa637dd4958530627b3f0a85329b060a",
     )
 }
 
@@ -624,7 +624,7 @@ pub fn script_demo_fan() -> Script {
                                     quantity("1100 rpm", 1100, 0, "rpm"),
                                     quantity("1300 rpm", 1300, 0, "rpm"),
                                 ),
-                                None,
+                                Some(quantity("200 ms", 200, 0, "ms")),
                             ),
                             b.never(
                                 16,

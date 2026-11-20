@@ -19,9 +19,9 @@ use hbs_catalog::{
     PlaceProblem, Registry, RegistryParts, RegistryProblem, RegistrySnapshot, TypeFilePart,
     group_command, member_commands,
 };
-use hbs_schema::fixtures::{type_id, type_name};
+use hbs_schema::fixtures::{decimal, type_id, type_name};
 use hbs_schema::{
-    Dimension, Layer, Severity, Tree, TreeKind, TypeId, TypeName, UnitProblem, UnitTable,
+    Dimension, Layer, Severity, Tree, TreeKind, TypeId, TypeName, Unit, UnitProblem, UnitTable,
 };
 use hbs_script::Node;
 
@@ -56,6 +56,46 @@ fn every_type_of_contract_26_is_a_comparable_value() {
     copied::<HitField>();
     let _: fn(PackState) -> PackState = |state| state;
     let _: fn(&PackState) -> PackState = |state| *state;
+}
+
+/// 23.1 and 23.4: the problem of a type without a twin outside the product place names the
+/// type, its pack and its file; the problem of a group command file without exactly one
+/// `group` line of the command's name names the command, its pack, its file and those lines.
+/// A field the surface of 23.1 lists that is renamed or dropped does not compile here.
+#[test]
+fn the_twin_and_group_line_problems_carry_what_their_rule_names() {
+    let twin = RegistryProblem::TwinNoneOutsideProduct {
+        id: type_id("acme.probe", 1),
+        pack: type_name("acme"),
+        file: "types/probe.type.toml".to_owned(),
+    };
+    let RegistryProblem::TwinNoneOutsideProduct { id, pack, file } = &twin else {
+        panic!("{twin:?}");
+    };
+    assert_eq!(
+        (id, pack, file.as_str()),
+        (
+            &type_id("acme.probe", 1),
+            &type_name("acme"),
+            "types/probe.type.toml"
+        )
+    );
+    let group = |lines: Vec<u32>| RegistryProblem::GroupNotDefinedOnce {
+        id: CommandId {
+            name: type_name("acme.power_up"),
+            major: Some(1),
+        },
+        pack: type_name("acme"),
+        file: "commands/power.hbt".to_owned(),
+        lines,
+    };
+    let none = group(Vec::new());
+    let twice = group(vec![3, 9]);
+    assert_ne!(none, twice);
+    let RegistryProblem::GroupNotDefinedOnce { lines, .. } = &twice else {
+        panic!("{twice:?}");
+    };
+    assert_eq!(lines, &[3, 9]);
 }
 
 #[test]
@@ -203,6 +243,18 @@ fn the_small_types_declare_and_use_the_unit_of_their_file() {
 /// part's manifest, place, state and digest, selected, and the types decoded from its file.
 #[test]
 fn the_two_dimension_parts_and_their_registry_agree() {
+    // The table `with_units` gives for the two declarations: the product table with `rpm`
+    // and then `bpm` appended, each the base unit of its pack dimension. The fixture stops
+    // when a declaration is refused; this is what it holds when none is.
+    let pack_unit = |symbol: &str, dimension: &str| Unit {
+        symbol: symbol.to_owned(),
+        dimension: Dimension::Pack(type_name(dimension)),
+        factor: decimal(1, 0),
+    };
+    let mut units = UnitTable::product().units().to_vec();
+    units.push(pack_unit("rpm", "alpha.speed"));
+    units.push(pack_unit("bpm", "beta.rate"));
+    assert_eq!(registry_two_dimensions().units().units(), units.as_slice());
     let parts = parts_two_dimensions();
     let registry = registry_two_dimensions();
     assert_eq!(registry.types(), [alpha_fan_v1(), beta_pump_v1()]);

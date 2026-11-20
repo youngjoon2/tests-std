@@ -1,11 +1,12 @@
 //! Reading a record back (`hbs_run_store.md` 6), and an attachment (`hbs_run_store.md` 14,
 //! stage stub).
 
+use crate::units::LineUnits;
 use crate::{RECORD_FILE, RunRecord, StoreError};
 use hbs_record::{Event, EventBody};
 use hbs_schema::{Name, UnitTable};
 use hbs_wire::WireError;
-use hbs_wire::record::{decode_line, unit_table};
+use hbs_wire::record::decode_line;
 use std::fs;
 use std::path::Path;
 
@@ -19,7 +20,8 @@ use std::path::Path;
 ///
 /// The record is read with its own unit table, never with a live registry: the lines up to
 /// and with its first header are read with the product table, the lines after it with the
-/// table `hbs_wire::record::unit_table` builds from that header. The caller gives no table.
+/// table `hbs_wire::record::unit_table` builds from that header, the rule
+/// [`crate::RunStore::append`] writes with. The caller gives no table.
 pub fn read_run(folder: &Path) -> Result<RunRecord, StoreError> {
     let path = folder.join(RECORD_FILE);
     let bytes = fs::read(&path).map_err(|error| StoreError::Read {
@@ -29,21 +31,13 @@ pub fn read_run(folder: &Path) -> Result<RunRecord, StoreError> {
     let mut events = Vec::new();
     let mut trailing = None;
     let mut number: u64 = 0;
-    let mut units = UnitTable::product();
-    let mut header_read = false;
+    let mut units = LineUnits::new();
     for piece in bytes.split_inclusive(|byte| *byte == b'\n') {
         match piece.strip_suffix(b"\n") {
             Some(line) => {
                 number += 1;
-                let event = event(number, line, &units)?;
-                if let EventBody::Header(header) = &event.body
-                    && !header_read
-                {
-                    // A declaration the table leaves out is refused on the line that uses
-                    // it; the problems themselves need no place here.
-                    units = unit_table(header).0;
-                    header_read = true;
-                }
+                let event = event(number, line, units.table())?;
+                units.passed(&event.body);
                 events.push(event);
             }
             // Only the last piece can lack its LF: a torn last line, kept as it is.

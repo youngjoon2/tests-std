@@ -156,3 +156,86 @@ fn the_empty_query_lists_every_command_in_id_order() {
         .collect();
     assert_eq!(found, all);
 }
+
+/// A registry where the id order is the reverse of the strength order inside one field: in the
+/// id field for the query `pump` (`a.pxuxmxp` has its letters in order, `b.pump` and
+/// `c.go_pump` have it after `.` and `_`, `pump.z` starts with it), and in the title field
+/// for the query `run` (titles `rxuxn`, `x_run`, `running` and `Run` on `t.a` to `t.d`, whose
+/// ids hold neither query).
+fn ranking_registry() -> Registry {
+    let titled = |verb_name: &str, title: &str| {
+        with_text(
+            verb(
+                name(verb_name),
+                EffectClass::Stimulate,
+                Vec::new(),
+                Vec::new(),
+            ),
+            Some(title),
+            None,
+        )
+    };
+    let plain = |verb_name: &str| {
+        verb(
+            name(verb_name),
+            EffectClass::Stimulate,
+            Vec::new(),
+            Vec::new(),
+        )
+    };
+    let types = vec![
+        kind(("a", 1), vec![plain("pxuxmxp")], Vec::new()),
+        kind(("b", 1), vec![plain("pump")], Vec::new()),
+        kind(("c", 1), vec![plain("go_pump")], Vec::new()),
+        kind(("pump", 1), vec![plain("z")], Vec::new()),
+        kind(
+            ("t", 1),
+            vec![
+                titled("a", "rxuxn"),
+                titled("b", "x_run"),
+                titled("c", "running"),
+                titled("d", "Run"),
+            ],
+            Vec::new(),
+        ),
+    ];
+    match Registry::new(types, UnitTable::product()) {
+        Ok(registry) => registry,
+        Err(error) => panic!("refused: {error:?}"),
+    }
+}
+
+/// 23.7 rule 3 and 4: inside one field the strength ranks before the id. The field is the
+/// query, then starts with it, then has it right after a `.` or a `_`, then has its letters
+/// in order; the id breaks a tie only. Each answer here is the reverse of the id order, so
+/// a strength that is lost, swapped with another or no longer seen after one separator
+/// changes it.
+#[test]
+fn inside_one_field_the_strength_ranks_before_the_id() {
+    let registry = ranking_registry();
+    let hits = |query: &str| -> Vec<(String, HitField)> {
+        registry
+            .search(query, 10)
+            .into_iter()
+            .map(|hit| (hit.command.id.as_text(), hit.matched))
+            .collect()
+    };
+    assert_eq!(
+        hits("pump"),
+        expect(&[
+            ("pump.z@1", Id),
+            ("b.pump@1", Id),
+            ("c.go_pump@1", Id),
+            ("a.pxuxmxp@1", Id),
+        ])
+    );
+    assert_eq!(
+        hits("run"),
+        expect(&[
+            ("t.d@1", Title),
+            ("t.c@1", Title),
+            ("t.b@1", Title),
+            ("t.a@1", Title),
+        ])
+    );
+}

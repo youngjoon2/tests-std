@@ -7,8 +7,8 @@ use hbs_catalog::fixtures::{
     std_supply_v1, supply_v1,
 };
 use hbs_catalog::{
-    CommandDef, CommandId, CommandKind, CommandOrigin, DeviceType, Effects, GroupCommandError,
-    Output, ReadingClass, Timing, group_command, member_commands,
+    CommandDef, CommandId, CommandKind, CommandOrigin, DeviceType, EffectDecl, Effects,
+    GroupCommandError, Output, ReadingClass, Timing, group_command, member_commands,
 };
 use hbs_schema::fixtures::{name, type_name};
 use hbs_schema::{EffectClass, Nanos, Origin};
@@ -94,7 +94,10 @@ const SUPPLY: [Row; 15] = [
         Some("protection"),
         &["current"],
     ),
-    verb("supply.clear_trip@1", &[Energize], Some("protection"), &[]),
+    Row {
+        pair: Some("output"),
+        ..verb("supply.clear_trip@1", &[Energize], Some("protection"), &[])
+    },
     verb("supply.arm@1", &[Setpoint], Some("watchdog"), &["period"]),
     verb("supply.kick@1", &[Stimulate], Some("watchdog"), &[]),
     verb(
@@ -158,6 +161,7 @@ const RELAY: [Row; 5] = [
         ..verb("relay.open@1", &[DeEnergize, Energize], None, &[])
     },
     Row {
+        pair: Some("contact"),
         timed_by: Some("width"),
         ..verb("relay.pulse@1", &[Energize], Some("pulse"), &["width"])
     },
@@ -379,6 +383,42 @@ fn outputs_are_the_declared_fields_and_none_is_made_up() {
         .find(|command| command.id.as_text() == "console.number@1")
         .unwrap_or_else(|| panic!("no console.number: {console:?}"));
     assert!(number.outputs.is_empty());
+}
+
+/// 23.5, the row `effects`: an effect by safe side lists each class once. When the two classes
+/// are the same the command declares that class alone, not twice; when they differ, the class
+/// toward safe and then the other. No std type has one class on both sides, so the relay's
+/// `close` is given one here.
+#[test]
+fn an_effect_by_safe_side_with_one_class_on_both_sides_is_declared_once() {
+    let mut relay = std_relay_v1();
+    let Some(close) = relay
+        .verbs
+        .iter_mut()
+        .find(|verb| verb.name.as_str() == "close")
+    else {
+        panic!("no relay.close");
+    };
+    close.effect = EffectDecl::BySafeSide {
+        toward_safe: Stimulate,
+        otherwise: Stimulate,
+    };
+    let commands = member_commands(&relay);
+    let effects_of = |id: &str| {
+        commands
+            .iter()
+            .find(|command| command.id.as_text() == id)
+            .map(|command| command.effects.clone())
+            .unwrap_or_else(|| panic!("no {id}"))
+    };
+    assert_eq!(
+        effects_of("relay.close@1"),
+        Effects::Declared(vec![Stimulate])
+    );
+    assert_eq!(
+        effects_of("relay.open@1"),
+        Effects::Declared(vec![DeEnergize, Energize])
+    );
 }
 
 #[test]

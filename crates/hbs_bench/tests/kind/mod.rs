@@ -3,7 +3,7 @@
 use hbs_bench::BenchKind;
 
 /// Every kind with its name, written by hand from the description document.
-const KINDS: [(BenchKind, &str); 38] = [
+const KINDS: [(BenchKind, &str); 39] = [
     (BenchKind::KeyUnknown, "key-unknown"),
     (BenchKind::KeyMissing, "key-missing"),
     (BenchKind::ValueType, "value-type"),
@@ -28,6 +28,7 @@ const KINDS: [(BenchKind, &str); 38] = [
     (BenchKind::LimitOrder, "limit-order"),
     (BenchKind::ExtendsInvalid, "extends-invalid"),
     (BenchKind::ExtendsNeedsChain, "extends-needs-chain"),
+    (BenchKind::ChainEmpty, "chain-empty"),
     (BenchKind::ValueOutOfRange, "value-out-of-range"),
     (BenchKind::DigestInvalid, "digest-invalid"),
     (BenchKind::AddressRangeInvalid, "address-range-invalid"),
@@ -91,6 +92,7 @@ fn the_table_holds_every_kind() {
             | BenchKind::LimitOrder
             | BenchKind::ExtendsInvalid
             | BenchKind::ExtendsNeedsChain
+            | BenchKind::ChainEmpty
             | BenchKind::ValueOutOfRange
             | BenchKind::DigestInvalid
             | BenchKind::AddressRangeInvalid

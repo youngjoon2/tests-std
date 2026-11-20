@@ -1,0 +1,112 @@
+//! The unit table of each line of a record (`hbs_run_store.md` 5 and 6): one rule, followed
+//! by the writing side and the reading side alike.
+
+use hbs_record::EventBody;
+use hbs_schema::UnitTable;
+use hbs_wire::record::unit_table;
+
+/// The unit table of the lines of one record, line after line: the product table for the
+/// lines up to and with the first header, the table [`unit_table`] builds from that header
+/// for every line after it. A later header changes nothing (it is fold's `Misplaced`).
+///
+/// `RunStore::append` and `read_run` both take the table of a line from here, so a line is
+/// read with the table it was written with. The header line itself has the table of the
+/// lines before it: the reading side cannot know the header's table before it has read the
+/// header.
+#[derive(Debug)]
+pub(crate) struct LineUnits {
+    table: UnitTable,
+    /// Whether the first header was passed, so `table` is that header's.
+    header_passed: bool,
+}
+
+impl LineUnits {
+    pub(crate) fn new() -> LineUnits {
+        LineUnits {
+            table: UnitTable::product(),
+            header_passed: false,
+        }
+    }
+
+    /// The table of the next line.
+    pub(crate) fn table(&self) -> &UnitTable {
+        &self.table
+    }
+
+    /// `body` was written or read as the next line: the first header gives the table of the
+    /// lines after it. The problems of its declarations need no place here: a symbol the
+    /// table leaves out is refused on the line that uses it (`hbs_run_store.md` 13 row 14).
+    pub(crate) fn passed(&mut self, body: &EventBody) {
+        if let EventBody::Header(header) = body
+            && !self.header_passed
+        {
+            self.table = unit_table(header).0;
+            self.header_passed = true;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::LineUnits;
+    use hbs_record::{EventBody, PackUnit};
+    use hbs_schema::{Decimal, TypeName, UnitDecl, UnitTable};
+    use hbs_wire::record::decode_line;
+
+    /// The reference record `pass` (the fixture modules are for `tests\` only, `tools/README.md`).
+    const PASS: &str = include_str!("../../../fixtures/s1/runs/pass.run.jsonl");
+
+    /// Line `index` (from 0) of `pass` as a body.
+    fn line_of_pass(index: usize) -> EventBody {
+        let line = PASS.lines().nth(index).unwrap();
+        let received = decode_line(line, &UnitTable::product()).unwrap();
+        assert!(received.unknown_fields.is_empty(), "{line}");
+        received.value.body
+    }
+
+    /// The header of `pass` with the units `symbols` of pack `demo` declared (dimension
+    /// `demo.speed`).
+    fn header_declaring(symbols: &[&str]) -> EventBody {
+        let EventBody::Header(mut header) = line_of_pass(0) else {
+            panic!("the first line of pass is no header");
+        };
+        header.units = symbols
+            .iter()
+            .map(|symbol| PackUnit {
+                pack: TypeName::new("demo").unwrap(),
+                unit: UnitDecl {
+                    symbol: (*symbol).to_owned(),
+                    dimension: "demo.speed".to_owned(),
+                    factor: Decimal::parse("1").unwrap(),
+                },
+            })
+            .collect();
+        EventBody::Header(header)
+    }
+
+    /// `hbs_run_store.md` 5 item 4 and 6 item 5, the one rule of both sides: the lines up to
+    /// and with the first header have the product table, the lines after it that header's
+    /// table, and a second header changes nothing. Through the public surface the difference
+    /// cannot be seen in this version (a header line holds no quantity, and a header with
+    /// `units` is neither written nor read until S2-N12), so the rule is held here.
+    #[test]
+    fn the_first_header_gives_the_table_of_the_lines_after_it_not_its_own_line() {
+        let first = header_declaring(&["rpm"]);
+        let second = header_declaring(&["krpm"]);
+        let mut units = LineUnits::new();
+        assert_eq!(units.table(), &UnitTable::product());
+        // A line before the header leaves the product table.
+        units.passed(&line_of_pass(1));
+        assert_eq!(units.table(), &UnitTable::product());
+        // The header line itself is written and read with the product table.
+        assert_eq!(units.table().lookup("rpm"), None);
+        units.passed(&first);
+        assert!(units.table().lookup("rpm").is_some());
+        assert_ne!(units.table(), &UnitTable::product());
+        let after_first = units.table().clone();
+        // A second header does not change the table.
+        units.passed(&second);
+        assert_eq!(units.table(), &after_first);
+        assert_eq!(units.table().lookup("krpm"), None);
+    }
+}

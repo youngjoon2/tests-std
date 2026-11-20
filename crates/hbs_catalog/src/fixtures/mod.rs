@@ -36,7 +36,9 @@
 //! [`Registry::build`](crate::Registry::build), a TOML reader, `parse_condition`, or a parser of
 //! numbers and quantities. A helper that is given something it cannot build stops with a
 //! `panic!` that names the fixture and the piece that is wrong. The one table builder of
-//! another crate a fixture calls is `UnitTable::with_units` (`registry_two_dimensions`).
+//! another crate the fixtures call is `UnitTable::with_units`: [`registry_two_dimensions`] and
+//! [`units_demo`] call it (and [`registry_demo`] through [`units_demo`]), and a problem it
+//! gives stops the fixture with a `panic!` that names the problem.
 
 mod builders;
 mod demo;

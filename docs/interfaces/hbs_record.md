@@ -192,7 +192,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 | `k` | 바뀐 것 | 타입의 필드와 규칙 |
 |---|---|---|
 | `header` | `flags` 뒤에 `packs`?, `units`? | `packs` [항목]: 팩은 {`id`, `version`, `digest`, `state`}, 읽지 않은 팩 자리는 {`place`, `state`}이고 그 `state`는 `not_read`다(`PackItem`, OD-8, OD-62). 팩 항목의 `state`는 레지스트리가 그 팩에 준 상태의 철자(계약 26) 그대로다. `units` [{`pack`, `symbol`, `dimension`, `factor`}]: 실행의 레지스트리가 가진, 제품 단위가 아닌 단위 선언 하나마다 하나이고 `factor`는 십진수의 표준 글이다(`PackUnit`). 2단계 실행의 머리에는 언제나 `packs`가 있다(사용자 자리를 읽지 않은 항목 하나는 있다). `inputs[].kind`는 `import`(import한 명령 파일), `procedure`(프로필의 절차 파일), `listed_dut`(`duts` 줄이 나열한 프로필과 그 사슬의 파일, OD-69)를 더한다. 실행 프로필의 사슬 파일은 모두 `dut`이고 잎이 먼저다 |
-| `enter` | `scope` +5, `title`?, 끝에 `iter`? | `scope`는 `file_setup`, `file_teardown`, `step`, `call`, `iteration`을 더한다. `title`은 테스트, 제목 있는 `step`, `call`(그룹의 한정 이름)에 있다. `iter` {`index`, `count`?, `vars` {이름: 값}}은 `iteration`에만 있다(S1) |
+| `enter` | `scope` +5, `title`?, 끝에 `iter`? | `scope`는 `file_setup`, `file_teardown`, `step`, `call`, `iteration`을 더한다. `title`은 테스트, 제목 있는 `step`, `call`(그룹의 한정 이름)에 있다. `iter` {`index`, `count`?, `vars` {이름: 값}}은 `iteration`에만 있다(S1). `index`는 그 회차의 차례이고 1부터 센다: 첫 회차가 `1`, 둘째가 `2`다(`IterInfo::index`). `count`는 회차가 시작할 때 회차의 수를 알 때만 있다. `vars`는 그 회차의 반복 변수와 값이고, 반복이 변수를 이름 붙인 차례다 |
 | `leave` | `flow` +3, 끝에 `reason`? | `flow`는 `stopped_on_watch`, `skipped`, `file_setup_failed`를 더한다. `reason`은 `skipped`에만 있고 `SkipReason`의 철자다(`not_applicable`, `feature_missing`)(S3, S4) |
 | `action` | `detail` 뒤에 `release`? | `release`는 엔진이 범위 끝에 지닌 것을 풀려고 낸 동작에만 있고 값은 `engine`이다(`engine_release`). 그때 `step`은 그 범위의 단계다(H2) |
 | `read` | `cause` +3, `reading` 뒤에 `args`? | `cause`는 `watch`, `let`, `wait_until`을 더한다. `args` {이름: 값}은 읽기 인자다(L4) |
@@ -201,7 +201,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 | `subscribe` | 새 줄 | `stream`(엔진의 `s<n>`), `reading`(`<role>.<reading>`), `t`?, `clock`?, `outcome`, `detail`? (`SubscribeEvent`). 구독마다 하나. `outcome`은 `safe_plan`의 철자 |
 | `mark` | 새 줄 | `stream`, `step`(그 표시가 열거나 닫는 판정 줄이나 `watch` 줄), `mark_seq`?, `t`?, `clock`?, `outcome`, `detail`? (`MarkEvent`). `mark_seq`는 `done`에만. `t`는 그 교환의 엔진 시계 구간 |
 | `event` | 새 줄 | `stream`, `seq`, `at`, `clock`, `items` [{`t` [ns \| `null`, ns], `clock`, `origin`, `data` {필드: 값}} \| {`raw`}], `through`? [ns, 시계 이름] (`StreamEvent`). 엔진에 넘긴 `device.event` 하나마다 하나(OD-P-7). `at`은 넘긴 순간(실행 시계), 항목의 `t`와 `clock`은 어댑터의 것이다. 호스트가 알아듣지 못한 항목은 `{"raw":"<받은 JSON 글>"}`이고 증거가 아니다. `through`는 받은 그대로, 그 시계가 무엇이든 |
-| `let` | 새 줄 | `step`, `name`, `reading`, `value`, `origin`, `evidence`?, `clock`? (`LetEvent`, X1, X2) |
+| `let` | 새 줄 | `step`, `name`, `reading`, `value`, `origin`, `evidence`?, `clock`? (`LetEvent`, X1, X2). `name`은 `let`이 묶는 이름이고 `$`가 없다(`$idle`의 `idle`). `reading`은 `<role>.<reading>`이다: `LetEvent`의 `role`과 `reading`을 점 하나로 잇는다(`main.current`). `read`, `subscribe`, `resource`의 `reading`과 같은 철자다. `evidence`는 그 값의 증거 구간 [ns \| `null`, ns]이고 `clock`은 `evidence`가 있을 때만, 함께 있다 |
 | `resource` | 새 줄 | `step`?(엔진이 풀 때 없다), `op`(`start` \| `stop` \| `attach`), `handle`, `reading`?(`start`에, `<role>.<reading>`), `outcome`(`done` \| `not_started` \| `failed`), `release`?(`engine`), `path`?(`attach`에, `attachments/<handle>.jsonl`), `items`?(`stop`과 `attach`에, 잡은 줄의 수), `detail`? (`ResourceEvent`, H1~H4) |
 
 이 표의 줄과 멤버를 쓰고 읽는 본문은 S2-N12(`hbs_wire`)다. 그 전까지 `hbs_wire::record::encode_line`은 새 줄 종류와, 무엇을 담은 새 멤버(`packs`, `units`, 제목 없는 `enter`, `iter`, `reason`, `release`, 읽기의 `args`, `late` 없는 `wait`, `until`, `hold`, `through`, `notes`)를 `Unencodable`로 거절한다. 담은 것을 바이트에서 빠뜨리지 않으려는 것이다. `decode_line`은 그런 멤버를 모르는 멤버로 알리고, 새 줄 종류는 `k`의 `WrongType`이다. 넓힌 철자 표(4.3절)와 경로 마디(4.1절)는 지금 쓰고 읽는다.
@@ -561,6 +561,7 @@ S1-9와 이웃 계약(18, 21)이 이 문서만 읽고 구현하므로 계약 단
 | 31 | 경로 값과 역할 값에는 기록 철자가 없다 | OD-6의 `as` 목록은 `text int bool bytes address`뿐이다. `s2_flash`의 `load`는 이미지 인자(경로 값)를 가진다 |
 | 32 | 머리의 선택(OD-66 (a): "the header carries the selection as written")과 이미지 해시(설계 7장)의 멤버를 더하지 않았다 | 계획의 행 표는 그 멤버를 어느 행에도 주지 않았다(OD-66은 행 h1, i1, i3, j1). 이 행의 몫은 팩 목록과 단위 선언과 입력 종류다 |
 | 33 | `wait`의 `until`(`met`)과 `release`(`engine`)는 라벨 타입이 아니라 참거짓 필드다(`until_met`, `engine_release`) | 부록 C 3.3.3의 표면 그대로. 3.3.1의 철자 표 목록에 든 `WaitUntil`은 이 한 낱말짜리 멤버다 |
+| 34 | `enter`의 `iter.index`는 1부터 센다. `let` 줄의 `reading`은 `<role>.<reading>`이고 `name`에는 `$`가 없다(4.2절) | 부록 C 3.3.1은 `iter`? {`index`, `count`?, `vars`}와 `let`의 멤버 `reading`만 적었다. 1부터 세는 것은 `IterInfo::index`의 문서 주석과 설계 6.8절의 회차(`37/1000`)다. `LetEvent`는 `role`과 `reading`을 따로 가지므로 한 멤버에 싣는 철자는 `read`, `subscribe`, `resource`의 `reading`과 같게 했다. 꾸러미 S2-C2 검토 F16 |
 
 ## 15. 계약 29c의 넓힘 (S2-C2 행 d3)
 
@@ -595,11 +596,11 @@ S1-9와 이웃 계약(18, 21)이 이 문서만 읽고 구현하므로 계약 단
 
 | 자리 | 줄 | 기대 |
 |---|---|---|
-| 파일 준비 | `main.set …`, `main.on` | `main`의 보유 `output`을 파일 범위가 잡는다. 이때 모델 `M7`, `M8`의 프레임은 구독이 없어 전해지지 않는다(B5) |
+| 파일 준비 | `main.set …`, `main.on` | `main`의 보유 `output`을 파일 범위가 잡는다. `main.on`의 순간(시각 0)에 모델 `M7`의 프레임 `0x700`이 나지만 구독이 없어 전해지지 않는다(B5). `M8`은 100 ms 대기에 든다(`hbs_sim.md` 13.8절의 2) |
 | `Boot windows` | `let idle = main.current` | 창 밖의 `let`: 한 번 읽어 0 A(`ign`이 열려 있다) |
-| | `ign.close`와 창 둘 | 보내기 전에 `uart.line`과 `bus.frame`을 구독하고 장벽을 친다(E1). `ign`의 보유 `contact`를 이 테스트가 잡는다 |
+| | `ign.close`와 창 둘 | 보내기 전에 `uart.line`과 `bus.frame`을 구독하고 장벽을 친다(E1). 파일 준비, `let idle`, 이 줄 사이에 `sim.advance`가 없고 호출은 시간을 움직이지 않으므로(`hbs_sim.md` 1절) 구독은 시각 0에 선다. 구독에는 거르개가 없으므로(`device.subscribe`에 거르는 인자가 없다) `M8`의 프레임 `0x123`은 100 ms에 `bus.frame`의 스트림으로 전해진다: `sim.advance`가 100 ms에서 멈추고(V3) 기록에 그 `event` 줄이 남는다. 그 항목은 둘째 창의 판정 구간 앞이고 `id=0x7FF`에도 맞지 않으므로 어느 판정도 바꾸지 않는다. `ign`의 보유 `contact`를 이 테스트가 잡는다 |
 | | `within 3 s`: `expect uart.line contains "BOOT OK"`, `let banner = uart.line` | 300 ms의 배너로 통과. `let`은 그 항목의 값(판정 줄 없음, X2) |
-| | `within 200 ms .. 1 s full`: `expect main.current in 0.1 A .. 0.5 A for 200 ms`, `never bus.frame id=0x7FF` | 판정 구간 [d + 200 ms, d + 1 s]. 250 mA가 300 ms부터 이어지므로 `for 200 ms`는 통과(L2). `full`이라 창은 d + 1 s까지 열리고, 프레임이 없으므로 `never`는 창 끝에서 통과(E7) |
+| | `within 200 ms .. 1 s full`: `expect main.current in 0.1 A .. 0.5 A for 200 ms`, `never bus.frame id=0x7FF` | 판정 구간 [d + 200 ms, d + 1 s]. 250 mA가 300 ms부터 이어지므로 `for 200 ms`는 통과(L2). `full`이라 창은 d + 1 s까지 열리고, 판정 구간에 `id=0x7FF`인 프레임이 없으므로 `never`는 창 끝에서 통과(E7) |
 | | `wait until main.current > 0.1 A timeout 2 s` | 첫 표본에서 맞음(`wait` 줄의 `until`) |
 | | 블록 자리 `within 500 ms`: `always main.voltage in 11 V .. 13 V` | 위 줄이 끝난 순간부터. 12 V이므로 창 끝에서 통과 |
 | | `expect main.current > $idle` | 250 mA > 0 A, 통과(X3) |

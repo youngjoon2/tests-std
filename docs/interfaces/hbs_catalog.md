@@ -615,9 +615,9 @@ impl DeviceType {
 | `Param::required` | 기본값도 필터도 없는 인자 | `required`는 `default`가 없고 `filter`가 없을 때 정확히 참이다 |
 | `Param::primary` | 이름 없이 쓸 수 있는 주 인자 | 멤버마다 많아야 하나이고, 같은 값 타입의 다른 인자가 없다(설계 5장) |
 | `Param::range` | 양 끝을 포함하는 범위, 인자의 타입으로 읽은 값 | 아래 끝이 위 끝보다 크지 않다 |
-| `Param::filter` | 사건 읽기의 인자가 그 필드를 같음으로 좁힌다 | 사건 읽기의 인자에만 있다. 그 읽기의 필드다 |
+| `Param::filter` | 사건 읽기의 인자가 그 필드를 같음으로 좁힌다 | 파생이 아닌 사건 읽기의 인자에만 있다. 그 읽기의 필드다 |
 | `Reading::default_field` | 조건이 필드를 적지 않을 때 읽는 필드 | 필드가 여럿인 사건에만 있고, 그 사건의 필드다. 필드가 여럿인 레벨은 조건이 필드를 적는다(1단계 그대로) |
-| `Reading::params` | 레벨에서는 질의 인자, 사건에서는 필터 인자 | `Param`의 불변식 |
+| `Reading::params` | 레벨에서는 질의 인자, 파생이 아닌 사건에서는 필터 인자, 파생 사건에서는 추출기의 입력(16.4절: `console.number`의 `pattern`과 `unit`). 추출기의 입력은 필터가 아니다: 파생 사건에는 좁힐 필드가 없다 | `Param`의 불변식. 추출기의 입력에는 `filter`가 없어서 기본값이 없으면 필수다 |
 | `Reading::derived` | 엔진이 사건 읽기에서 계산하는 읽기(`console.number`) | `from`은 사건 읽기이고 `extract`는 16.4절의 낱말이다. 이런 읽기에는 필드가 없다(16.5절) |
 | `ReadingField::not_known` | "모름"을 뜻하는 열거 낱말(16.8절) | 그 필드의 열거 낱말이다 |
 | `Stream` | 시작형 `start <역할>.<스트림> as <이름>`(설계 3장의 `capture`, `log`, `telemetry`, `trace`) | `records`는 사건 읽기다. 스트림이 기록에 남기는 것은 계약 29의 것이다 |
@@ -659,9 +659,14 @@ impl DeviceType {
 계획 4절 계약 24와 OD-40 (a)의 "상태 쌍"(부록 C H1: 보유를 만드는 동작과 끝내는 동작)을 동작마다 키 `pair = "<쌍>"` 하나로 적는다.
 
 - 쌍 `p`에 속한 동작 가운데 역할의 안전 동작(`safe_for`의 `Reach(s)`의 `s.verb`)이 아닌 것을 부르면 (역할, 채널)에 보유 `p`가 생긴다. 역할의 안전 동작이 그것을 끝낸다. 범위를 나갈 때 엔진이 남은 보유를 안전 동작으로 놓는 것(H2)과 같은 동작이다.
-- `supply`: `on`과 `off`가 쌍 `output`이다. `on`이 잡고 안전 동작 `off`가 놓는다. `relay`: `close`와 `open`이 쌍 `contact`이다. `safe = "open"`인 역할에서는 `close`가 잡고 `open`이 놓고, `safe = "closed"`인 역할에서는 반대다.
+- `supply`: `on`, `off`, 그리고 그룹 `protection`의 `clear_trip`이 쌍 `output`이다. `on`과 `clear_trip`이 잡고(둘 다 출력을 켠다) 안전 동작 `off`가 놓는다. `relay`: `close`, `open`, 그리고 그룹 `pulse`의 `pulse`가 쌍 `contact`이다. `safe = "open"`인 역할에서는 `close`와 `pulse`가 잡고 `open`이 놓는다. `safe = "closed"`인 역할에서는 `open`과 `pulse`가 잡고 `close`가 놓는다. `pulse`는 너비가 지나면 접점을 `open`에 둔다(17.2절의 쌍둥이). 그래서 `safe = "closed"`인 역할에서는 펄스 뒤에 energize 쪽에 남고, 그 보유를 범위 끝의 `close`가 놓는다.
 - 규칙(`pair-incomplete`): 쌍에는 동작이 둘 이상 있고, 보내는 동작이 있는 안전 위치마다 그 동작이 쌍에 있다(고정 안전 상태는 그 동작). 아무것도 보내지 않는 위치가 있는 타입이나 `safe = "none"`인 타입에는 쌍이 없다(놓을 동작이 없다). 그래서 `debugger`에는 쌍이 없다.
 - 어느 동작이 잡는지는 선언(쌍의 소속)과 선언된 안전 동작에서만 온다. 효과 등급이나 동작의 이름에서 읽지 않는다.
+- std 팩에서 장비의 출력을 켠 채로 둘 수 있는 energize 동작은 모두 쌍에 든다. 예외는 하나, `debugger.power_on`(그룹 `target_power`)이다. 아래가 그 예외의 전부다.
+  - **되돌리지 않는 것.** 디버거에는 아무것도 보내지 않는 위치 `leave`가 있어 쌍이 없고(위의 규칙), 어느 안전 위치도 `power_off`를 보내지 않는다. 그래서 `power_on`은 보유를 만들지 않고, 켠 대상 전원은 범위 해제(H2)로도 실행 끝 안전화(역할마다 안전 위치의 동작)로도 내려가지 않는다. 테스트가 `power_off`를 불러야 내려간다.
+  - **검사(설계 3장의 "역할의 `feeds` 레일로 검사").** `power_on`의 인자 `voltage`는 한계 종류 `voltage`에 묶인다(타입의 `limit_kinds = ["voltage"]`). 디버거 역할의 `feeds` 레일이 그 종류를 레일의 `min`과 `max`에 묶는다(`hbs_bench.md` 3절의 5). `feeds`가 없는 역할에는 묶음이 없다.
+  - **검사의 자리와 때.** 정적 검사: 계획의 결합(계약 25)이 묶음이 없는 역할의 `power_on`에 `limit-unbound`를, 레일의 `max`를 넘는 값에 `limit-exceeded`를 낸다(`hbs_plan.md` 4절). 실행: 가드(계약 29d)가 호출마다 같은 판단을 실행 때의 프로필과 연 끝점의 정격(교집합, `hbs_bench.md` 21절)으로 다시 하고, 넘으면 보내지 않는다. 시뮬레이션: `target_power`에는 쌍둥이 항목이 없어서 그 동작을 쓰는 실행은 사전 점검에서 "시뮬레이션할 수 없음"이다(17.2절).
+  - **내려가지 않는 것의 자리.** 실장비의 연결과 무장은 3단계 안전 관문까지 꺼져 있다. 실행 끝에 대상 전원을 내리는 규칙(안전 동작이 아닌 동작으로 놓는 보유)은 이 계약에 없다. 3단계 안전 관문 전에 정할 일로 주도 세션에 요청했다(꾸러미 S2-C2 수정 회차의 보고).
 
 ### 16.4 낱말의 표
 
@@ -684,6 +689,10 @@ impl DeviceType {
 **시간 성질**(`timing`): `immediate`, `blocks`, `device_timed`, `uninterruptible`. `timed_by = "<인자>"`는 `blocks`에 필수이고 `device_timed`에 선택이며 나머지에는 없다. `typical = "<시간>"`은 0보다 큰 시간이다. 둘 다 없으면 제공 안 됨이다.
 
 **추출기**(`extract`): 엔진이 아는 닫힌 목록. 2단계에는 `number` 하나다(줄에서 수 하나를 뽑아 `unit` 인자의 단위를 붙인다, 설계 3장). 패턴의 문법은 엔진의 것이다(계약 29d).
+
+- 추출기는 파생 읽기의 인자를 입력으로 읽는다. `number`의 입력은 둘이다: `pattern`(`text`, 줄에서 수를 찾는 패턴)과 `unit`(`unit`, 뽑은 수에 붙이는 단위 기호). `console.number`가 이 둘을 선언한다(17.2절).
+- 추출기의 입력은 필터가 아니다. 파생 읽기에는 필드가 없어서(16.5절) 좁힐 것이 없다. 그래서 `filter`를 쓰면 `field-unknown`이다(16.10절). 기본값이 없으면 필수다(16.1절의 `Param::required`).
+- 이 계약에는 파생 읽기의 인자를 추출기의 입력과 견주는 규칙이 없다. `decode_type`은 그 인자를 다른 읽기의 인자처럼 16.5절로만 복호한다. 엔진이 이 이름으로 입력을 읽는다(계약 29d).
 
 ### 16.5 타입 파일의 키 전체 (S2-N6 뒤의 `decode_type`)
 
@@ -853,14 +862,23 @@ impl DeviceType {
 | `twin-incomplete` | `binding` | 16.9절 | `twin` 키 |
 
 - 1단계의 종류는 넓힌 자리에서도 같은 뜻이다: 새 키의 TOML 종류는 `value-type`, 모르는 키는 `key-unknown`, 함께 쓸 수 없는 키는 `key-conflict`, 겹친 이름은 `member-duplicate`(그룹 멤버와 스트림 포함, 위치 낱말, 쌍둥이 표의 이름).
-- `twin = "none"`은 제품 팩만 쓸 수 있다(부록 B D-3.2). 어느 팩의 파일인지는 `decode_type`이 모르므로 이 지적은 레지스트리의 문제다(계약 26, 행 f).
+- `twin = "none"`은 제품 팩만 쓸 수 있다(부록 B D-3.2). 2단계의 제품 팩은 제품 자리(`PackPlace::Product`)에서 찾은 팩이다(23.3절). 어느 팩의 파일인지는 `decode_type`이 모르므로 이 지적은 레지스트리의 문제 `TwinNoneOutsideProduct`다(23.4절의 6).
 - `not-supported-yet`은 S2-N6이 이 크레이트에서 없앤다(계획 C-7).
 
 ### 16.12 1단계 복호기의 답 (S2-N6까지)
 
-- `decode_type`은 1단계의 본문이다. 계약 24의 키는 1단계의 답을 받는다: `group`, `class = "event"`, 참거짓이 아닌 `per_channel`, 4.3절 밖의 인자 타입 낱말은 `not-supported-yet`이고, 나머지 새 키(`title`, `help`, `stream`, `unit`, `confirmed_by`, `pair`, `timing`, `timed_by`, `typical`, `output`, `default`, `primary`, `range`, `filter`, `not_known`, `default_field`, `from`, `extract`, 위치 꼴의 `safe`, `twin = "none"`, 쌍둥이의 `table`, `groups`, `streams`, `rating`, `rule`, `put`, `emit`, `later`)는 그 자리의 1단계 답(`key-unknown`이나 `value-type`)이다. 그런 파일은 값을 내지 않는다.
+- `decode_type`은 1단계의 본문이다. 계약 24의 키는 1단계의 답을 받는다: `group`, `class = "event"`, 참거짓이 아닌 `per_channel`, 4.3절 밖의 인자 타입 낱말은 `not-supported-yet`이고, 나머지 새 키(`title`, `help`, `stream`, `unit`, `confirmed_by`, `pair`, `timing`, `timed_by`, `typical`, `output`, `default`, `primary`, `range`, `filter`, `not_known`, `default_field`, `from`, `extract`, 위치 꼴의 `safe`, `twin = "none"`, 쌍둥이의 `table`, `groups`, `streams`, `rating`, `rule`, `put`, `emit`, `later`)는 그 자리의 1단계 답(`key-unknown`이나 `value-type`)이다. 새 꼴이 1단계의 필수 키를 대신하는 자리는 그 필수 키의 `key-missing`도 받는다(위치 꼴의 `safe`에 `verb`와 `confirm`, `type`으로 적은 레벨에 `unit`·`values`·`field`). 읽지 않은 멤버(그룹 안의 멤버, 사건)를 가리키는 쌍둥이 항목은 `twin-name-unknown`, 1단계에 없는 식(`<표>[…]`, `… & …`)은 `value-type`이다. 그런 파일은 값을 내지 않는다.
 - 1단계 부분집합의 파일이 낸 값: `safe`는 `Fixed`, 모든 동작의 `effect`는 `Always`, `twin`은 `Some`, 계약 24의 새 멤버는 모두 "선언 없음"이다. 그래서 1단계의 모든 시험과 기준이 그대로 참이다.
-- std 팩의 2단계 파일 여섯은 S2-N6 전에는 복호되지 않는다(그룹이 있어서 `not-supported-yet`이다). 그 값은 fixture(19절)가 손으로 적는다.
+- std 팩의 2단계 파일 여섯은 S2-N6 전에는 복호되지 않는다. 그 값은 fixture(19절)가 손으로 적는다. 파일마다 이유가 다르다(`tests/std_stage_one`이 지적의 종류와 범위를 차례대로 고정한다):
+
+| 파일 | 1단계 복호기가 값을 내지 않는 이유 |
+|---|---|
+| `supply` | 그룹(`not-supported-yet`). `confirmed_by`, `pair`, `not_known`, 쌍둥이의 `groups`, `rating`, `rule`(`key-unknown`). 그룹 동작의 쌍둥이 항목 여섯(`twin-name-unknown`) |
+| `relay` | 위치 꼴의 `safe`(`key-missing` 둘, `key-unknown`). 안전 쪽에 따른 효과(`value-type`). `confirmed_by`, `pair`, `not_known`, 쌍둥이의 `groups`, `later`(`key-unknown`). 그룹(`not-supported-yet`). 쌍둥이 항목 `pulse`(`twin-name-unknown`) |
+| `debugger` | 위치 꼴의 `safe`. `confirmed_by`, `timing`, `timed_by`, `not_known`(`key-unknown`). 인자 타입 `(halt\|run)`과 `address`, 사건 `halted`, 그룹(`not-supported-yet`). `type`과 인자로 적은 레벨 다섯(`key-missing`과 `key-unknown`). 쌍둥이의 `groups`, `table`, `emit`(`key-unknown`). 쌍둥이 항목 `load`, `image`, `var`(`twin-name-unknown`). 표를 찾는 식 다섯(`value-type`) |
+| `console` | 인자 타입 `bytes`, 사건 `line`과 `number`, 그룹(`not-supported-yet`). `confirmed_by`, `stream`, 쌍둥이의 `streams`(`key-unknown`) |
+| `can` | 인자 타입 `bytes`, 사건 `frame`, 그룹(`not-supported-yet`). `confirmed_by`, `stream`, 쌍둥이의 `streams`(`key-unknown`) |
+| `raw` | `safe = "none"`과 `twin = "none"`(`value-type`). 인자 타입 `bytes`(`not-supported-yet`). 출력 `output`(`key-unknown`). 그룹은 없다 |
 
 ## 17. std 팩 (계약 24, 단계적 자리)
 
@@ -876,9 +894,9 @@ impl DeviceType {
 
 | 타입 | 기본 멤버 | 그룹 | 안전 | 쌍둥이 |
 |---|---|---|---|---|
-| `supply@1`(채널별) | 1단계의 `set`, `on`, `off`와 읽기 넷. 더한 것: `set`은 `setpoint`로, `on`·`off`는 `output`으로 확인한다. `on`과 `off`는 쌍 `output`. `output`의 `not_known = ["unknown"]` | `protection`: `set_ovp(voltage)`·`set_ocp(current)` setpoint, 한계 대상. `clear_trip` energize, `output`으로 확인. 사건 `trip{cause}`(`ovp ocp unknown`, `not_known = ["unknown"]`). `watchdog`: `arm(period)` setpoint, `kick` stimulate. `remote_sense`: `sense(mode)`, `mode`는 `(local\|remote)`, setpoint. `ramp`: `ramp(voltage, time)` setpoint, `device_timed`, `timed_by = "time"`. `telemetry`: 스트림 `telemetry` | 고정: `off`, `output == off` | 1단계의 항목에 더해 상태 `ovp`(30 V), `ocp`(5 A), `sense`(`local`), `watchdog`(`disarmed`), `period`(0 s). 그룹 `protection`, `watchdog`, `remote_sense`. 정격 `voltage` 30 V, `current` 5 A. `set_ovp`, `set_ocp`, `clear_trip`(`output = on`), `arm`, `kick`, `sense`의 항목. 규칙 하나: `output == on`이고 `current > $ocp`면 `output = tripped`, 사건 `trip{cause = ocp}`. `ramp`와 `telemetry`에는 항목이 없다 |
-| `relay@1`(채널별) | `close`, `open`: `effect = { toward_safe = de_energize, otherwise = energize }`, `state`로 확인, 쌍 `contact`. 레벨 `state`(`closed open unknown`, `not_known = ["unknown"]`), 출처의 상한 `setpoint_readback` | `readback`(멤버 없음). `pulse`: `pulse(width)` energize, `device_timed`, `timed_by = "width"`. `metering`: 레벨 `current`(A, measured) | 역할이 고른다: 위치 `open`(`open`, `state == open`), `closed`(`close`, `state == closed`). 기본 위치 없음 | 상태 `state`(`open`). 그룹 `readback`, `pulse`. `close`, `open`, 그리고 `pulse`: `state = closed`, `{width}` 뒤에 `state = open`. `metering`에는 항목이 없다 |
-| `debugger@1` | `connect`, `disconnect`, `reset(mode)`(`(halt\|run)`), `halt`, `go`: stimulate, `state`로 확인. `step` stimulate. `wait_halt(timeout)` stimulate, `blocks`, `timed_by = "timeout"`. `write8`, `write16`, `write32`, `write64`(`addr` address, `value` int), `write_reg(name, value)`: destructive. `break_set(addr)`, `break_clear(addr)`: stimulate. 레벨 `state`(`running halted disconnected unknown`, `not_known`), `read8..64(addr, mask)`(값 int, `mask`의 기본값은 그 폭의 모든 비트), `reg(name, mask)`. 사건 `halted{reason, pc}`(`reason`은 `request breakpoint step fault unknown`, 기본 필드 `reason`; `pc`는 address) | `flash`: `load(image, verify)` destructive, `uninterruptible`, `verify`의 기본값 `true`; 레벨 `image`(`none loaded unknown`, 출처 `commanded`). `symbols`: 레벨 `var(name)`(int). `script`: `run(text)` unguarded. `trace`: 스트림 `trace`. `target_power`: `power_on` energize, `power_off` de_energize | 역할이 고른다: `leave`(기본, 아무것도 보내지 않는다), `halt`(`halt`, `state == halted`), `disconnect`(`disconnect`, `state == disconnected`) | 상태 `state`(`disconnected`), `image`(`none`). 표 `memory`(address → int), `symbol`(text → int). 그룹 `flash`, `symbols`. `connect`·`halt`는 `state = halted`(`halt`는 사건 `halted{reason = request}`도 낸다), `disconnect`는 `disconnected`, `go`는 `running`, `load`는 `image = loaded`. 읽기 `state`, `image`, `read8..64` = `memory[{addr}] & {mask}`, `var` = `symbol[{name}]`. 표는 DUT 모델이 채운다(행 e1). `reset`, `step`, `wait_halt`, 쓰기, 레지스터, 중단점, `script`, `trace`, `target_power`에는 항목이 없다 |
+| `supply@1`(채널별) | 1단계의 `set`, `on`, `off`와 읽기 넷. 더한 것: `set`은 `setpoint`로, `on`·`off`는 `output`으로 확인한다. `on`과 `off`는 쌍 `output`. `output`의 `not_known = ["unknown"]` | `protection`: `set_ovp(voltage)`·`set_ocp(current)` setpoint, 한계 대상. `clear_trip` energize, `output`으로 확인, 쌍 `output`(16.3절). 사건 `trip{cause}`(`ovp ocp unknown`, `not_known = ["unknown"]`). `watchdog`: `arm(period)` setpoint, `kick` stimulate. `remote_sense`: `sense(mode)`, `mode`는 `(local\|remote)`, setpoint. `ramp`: `ramp(voltage, time)` setpoint, `device_timed`, `timed_by = "time"`. `telemetry`: 스트림 `telemetry` | 고정: `off`, `output == off` | 1단계의 항목에 더해 상태 `ovp`(30 V), `ocp`(5 A), `sense`(`local`), `watchdog`(`disarmed`), `period`(0 s). 그룹 `protection`, `watchdog`, `remote_sense`. 정격 `voltage` 30 V, `current` 5 A. `set_ovp`, `set_ocp`, `clear_trip`(`output = on`), `arm`, `kick`, `sense`의 항목. 규칙 하나: `output == on`이고 `current > $ocp`면 `output = tripped`, 사건 `trip{cause = ocp}`. `ramp`와 `telemetry`에는 항목이 없다 |
+| `relay@1`(채널별) | `close`, `open`: `effect = { toward_safe = de_energize, otherwise = energize }`, `state`로 확인, 쌍 `contact`. 레벨 `state`(`closed open unknown`, `not_known = ["unknown"]`), 출처의 상한 `setpoint_readback` | `readback`(멤버 없음). `pulse`: `pulse(width)` energize, 쌍 `contact`(16.3절), `device_timed`, `timed_by = "width"`. `metering`: 레벨 `current`(A, measured) | 역할이 고른다: 위치 `open`(`open`, `state == open`), `closed`(`close`, `state == closed`). 기본 위치 없음 | 상태 `state`(`open`). 그룹 `readback`, `pulse`. `close`, `open`, 그리고 `pulse`: `state = closed`, `{width}` 뒤에 `state = open`. `metering`에는 항목이 없다 |
+| `debugger@1` | 한계 종류 `voltage`(`target_power`의 검사, 16.3절). `connect`, `disconnect`, `reset(mode)`(`(halt\|run)`), `halt`, `go`: stimulate, `state`로 확인. `step` stimulate. `wait_halt(timeout)` stimulate, `blocks`, `timed_by = "timeout"`. `write8`, `write16`, `write32`, `write64`(`addr` address, `value` int), `write_reg(name, value)`: destructive. `break_set(addr)`, `break_clear(addr)`: stimulate. 레벨 `state`(`running halted disconnected unknown`, `not_known`), `read8..64(addr, mask)`(값 int, `mask`의 기본값은 그 폭의 모든 비트), `reg(name, mask)`. 사건 `halted{reason, pc}`(`reason`은 `request breakpoint step fault unknown`, 기본 필드 `reason`; `pc`는 address) | `flash`: `load(image, verify)` destructive, `uninterruptible`, `verify`의 기본값 `true`; 레벨 `image`(`none loaded unknown`, 출처 `commanded`). `symbols`: 레벨 `var(name)`(int). `script`: `run(text)` unguarded. `trace`: 스트림 `trace`. `target_power`: `power_on(voltage)` energize, `voltage`는 한계 `voltage`(역할의 `feeds` 레일이 묶는다), 쌍 없음; `power_off` de_energize. 안전 위치가 `power_off`를 보내지 않는다(16.3절) | 역할이 고른다: `leave`(기본, 아무것도 보내지 않는다), `halt`(`halt`, `state == halted`), `disconnect`(`disconnect`, `state == disconnected`) | 상태 `state`(`disconnected`), `image`(`none`). 표 `memory`(address → int), `symbol`(text → int). 그룹 `flash`, `symbols`. `connect`·`halt`는 `state = halted`(`halt`는 사건 `halted{reason = request}`도 낸다), `disconnect`는 `disconnected`, `go`는 `running`, `load`는 `image = loaded`. 읽기 `state`, `image`, `read8..64` = `memory[{addr}] & {mask}`, `var` = `symbol[{name}]`. 표는 DUT 모델이 채운다(행 e1). `reset`, `step`, `wait_halt`, 쓰기, 레지스터, 중단점, `script`, `trace`, `target_power`에는 항목이 없다 |
 | `console@1` | `send(text)`, `send_line(text)`, `send_bytes(data)`: stimulate, 확인 없음. 안전 동작 `close` de_energize, `state`로 확인. 레벨 `state`(`open closed`, 출처 `setpoint_readback`). 사건 `line{text}`. 파생 사건 `number(pattern, unit)`: `from = "line"`, `extract = "number"`. 스트림 `capture`(`records = "line"`) | `control_lines`: `set_dtr(level)`, `set_rts(level)`(bool), `send_break`: stimulate | 고정: `close`, `state == closed` | 상태 `state`(`open`). 스트림 `capture`. 보내기 셋은 아무것도 바꾸지 않는다(`set = {}`). `close`는 `state = closed`. `line` 사건은 DUT 모델의 `emit`이 낸다(행 e1) |
 | `can@1` | `send(id, data)` stimulate. 안전 동작 `bus_off` de_energize, `state`로 확인. 레벨 `state`(`on off`). 사건 `frame{id, data, dlc}`(int, bytes, int), 기본 필드 `data`, 필터 인자 `id`(`filter = "id"`). 스트림 `log`(`records = "frame"`) | `fd`(멤버 없음). `error_frames`: 사건 `error_frame{kind}`(text) | 고정: `bus_off`, `state == off` | 상태 `state`(`on`). 스트림 `log`. `send`는 아무것도 바꾸지 않는다. `bus_off`는 `state = off`. `frame`은 DUT 모델의 `emit`이 낸다 |
 | `raw@1`(끝점) | `send(data)`, `query(data)`: unguarded. `query`의 출력 `reply`(bytes). 읽기 없음 | 없음 | `safe = "none"` | `twin = "none"` |
@@ -894,9 +912,9 @@ impl DeviceType {
 | 파일 | 바이트 | 줄 | sha256 |
 |---|---|---|---|
 | `pack.toml` | 530 | 31 | `ebf09bb4f69b6b1967261f5de2bd9e323ac3183cfce801571865142026be3bcd` |
-| `types/supply.type.toml` | 3201 | 142 | `df663785f79ccaa537660bb6ca71380405e2ed8142587b2d715bcacf160d62f4` |
-| `types/relay.type.toml` | 1108 | 54 | `3d34ead5ae0023837685236be02f97fce2297459d5bef1d5f17e67cc1530d6e4` |
-| `types/debugger.type.toml` | 4436 | 231 | `d23984e8612c6d738a03f2c78f4109270486a50bc244c2f9d4adf32d949604e6` |
+| `types/supply.type.toml` | 3217 | 143 | `a77b8fb48b1ce8d19192f882ed3c31e173c2c966b6bc367b5921f9559f1cf2cb` |
+| `types/relay.type.toml` | 1125 | 55 | `eed369b81a8d1b210115a3fb7a1178d867195c8fa9fb177c58d3a37314c8d8be` |
+| `types/debugger.type.toml` | 4546 | 235 | `df6e19d455d31c7d97eca71a1fab67a3c6047122aa6101749823fc157257be39` |
 | `types/console.type.toml` | 1326 | 72 | `8c4788717b07bcda3b3705a581f2376938a3a637f119635016414e19e64c1931` |
 | `types/can.type.toml` | 958 | 55 | `b018203fc994b3510f395db05c1da7060b2c09219e6c3d50e834be0741d95345` |
 | `types/raw.type.toml` | 250 | 16 | `7f114c55eb7f3ee2795ff49bff651bdcf4b6f9cd8d08aac7af5c7dd4dfd0d37d` |
@@ -940,8 +958,9 @@ impl DeviceType {
 
 ### 19.3 계약 행의 시험
 
-- `tests/std_files`: 일곱 파일의 바이트 성질과 바이트 수와 줄 수. 매니페스트의 목록. `supply` 파일이 1단계 줄을 지킨다(17.3절의 한 줄 예외). 타입 파일마다 표의 구조(멤버, 그룹, 인자, 필드, 출력, 위치, 쌍둥이 항목, 표, 정격, 규칙의 수)와 낱말로 적힌 키(효과, 등급, 출처, 타입 낱말, 한계, 기본값, 필터, 확인, 쌍, 시간 성질)가 fixture의 값과 같다. `std.txt`가 fixture의 다이제스트를 그 차례로 든다.
-- `tests/std_types`: 타입 집합(O1), 16.1절의 불변식, 16.9절의 완전성, 16.3절의 쌍 규칙, 16.10절의 참조를 fixture 위에서 본다.
+- `tests/std_files`: 일곱 파일의 바이트 성질과 바이트 수와 줄 수. 매니페스트의 목록. `supply` 파일이 1단계 줄을 지킨다(17.3절의 한 줄 예외). 타입 파일마다 표의 구조(멤버, 그룹, 인자, 필드, 출력, 위치, 쌍둥이 항목, 표, 정격, 규칙의 수)와 낱말로 적힌 키(효과, 등급, 출처, 타입 낱말, 한계, 기본값, 필터, 확인, 쌍, 시간 성질)가 fixture의 값과 같다. 쌍둥이는 값까지 견준다: 상태와 입력의 처음 값, `set`·`put`·`emit`·`later`의 식, 읽기의 `value`·`fields`·`when`·`otherwise`, 정격의 `min`·`max`, 규칙의 조건과 효과. 리터럴과 식은 fixture의 값을 16.6절의 글로 옮겨 글자 그대로 견주고, 조건은 파일의 글을 조건 문법(`hbs_script::parse_condition`)으로 읽어 fixture의 조건과 견준다. `std.txt`가 fixture의 다이제스트를 그 차례로 든다.
+- `tests/std_stage_one`: 16.12절의 답. 여섯 파일을 1단계 `decode_type`에 넣으면 값이 없고, 지적(종류와 범위가 덮는 글)이 표의 이유 그대로 차례대로 나온다. 트리는 파일의 글에서 줄마다 `TreeBuilder`에 선언한다(이 꾸러미의 시험에는 TOML 읽개가 없다).
+- `tests/std_types`: 타입 집합(O1), 16.1절의 불변식, 16.9절의 완전성, 16.3절의 쌍 규칙과 쌍 밖의 energize 동작(`debugger.power_on` 하나), 16.10절의 참조를 fixture 위에서 본다.
 - `tests/safe_lookup`: 16.2절의 두 표와 `stream`. `tests/s2_surface`: 새 타입의 파생 trait과 새 함수의 시그니처. `tests/kind`: 종류 32개의 철자와 층. `tests/builders`: 빌더가 새 멤버를 "선언 없음"으로 채운다.
 - 파일 바이트의 SHA-256은 `hbs_files`의 시험이다(`tests/std_pack_files`: `std.txt`의 값, `parse_toml`이 읽는다, `product_place()` 아래 `std`에 같은 바이트가 있다).
 - 18절의 적응: `hbs_plan/tests/safe_forms`, `hbs_engine/tests/fitting`의 새 시험 하나, `hbs_sim/tests/twin_forms`.
@@ -949,7 +968,7 @@ impl DeviceType {
 
 ## 20. 구현 꾸러미가 닫을 것 (S2-N6)
 
-- 여섯 std 파일이 fixture로 복호된다: `decode_type(<그 파일의 트리>, &UnitTable::product()).value == Some(std_<타입>_v1())`, 진단 없음. 1단계 파일은 계속 `supply_v1()`로 복호된다.
+- 여섯 std 파일이 fixture로 복호된다: `decode_type(<그 파일의 트리>, &UnitTable::product()).value == Some(std_<타입>_v1())`, 진단 없음. 1단계 파일은 계속 `supply_v1()`로 복호된다. 이 시험이 `tests/std_stage_one`(16.12절의 1단계 답)을 대신한다.
 - 16.5절의 표마다, 16.10절과 16.11절의 행마다 사례 하나 이상(종류, 층, 범위, 순서). `twin-incomplete`, `pair-incomplete`, `unit-foreign`을 포함한다. 4.4절과 16.6절의 리터럴과 식.
 - `safe_for`, `effect_of`의 표는 이미 시험이 있다(19.3절). S2-N6은 복호한 `relay`와 `debugger`에서 같은 답을 본다.
 - 1단계의 `not-supported-yet` 사례(`tests/diagnostics`, `tests/principles`의 그룹, 사건, `per_channel`, 인자 타입 낱말)를 그 꼴의 새 답으로 옮기고, `CatalogKind::NotSupportedYet`을 없앤다(계획 C-7). 그 사례 목록은 S2-N6의 지시가 넘김으로 적는다.
@@ -960,9 +979,9 @@ impl DeviceType {
 
 **보장.** std 타입과 팩 타입은 한 복호기와 한 해석기를 지난다. 제품에만 있는 멤버는 `twin = "none"`뿐이다(I14). 타입은 선언한 대로만 알려진다: 안전 쪽에 따른 효과, 안전 위치, "모름" 낱말, 상태 쌍, 확인 읽기, 시간 성질, 도움말은 데이터이고, 없는 선택 키는 제공 안 됨이다. 쌍둥이는 파일이 말한 것만 답한다. 9절의 보장이 넓힌 모델에도 그대로다.
 
-**호출자가 가정하면 안 되는 것.** std 타입의 모든 멤버에 쌍둥이 항목이 있다(17.2절이 없는 것을 적는다). 쌍둥이가 콘솔이나 버스로 보낸 것에 반응한다. 쌍둥이가 전류 제한, 워치독 만료, 잡음, 고장을 모형으로 갖는다. 시뮬레이션의 정격이 어떤 실제 계측기의 것이다. 타입이 적은 그룹이 장비에 있다(연 장비가 말한다). `effect_of`가 언제나 등급을 준다(쪽을 모르면 `None`). `pair`가 없는 동작은 아무것도 잡지 않는다고 확인되었다(선언하지 않았을 뿐이다). 파생 읽기에 필드가 있다. `halted`가 `pc`를 싣는다(쌍둥이는 `reason`만 싣는다).
+**호출자가 가정하면 안 되는 것.** std 타입의 모든 멤버에 쌍둥이 항목이 있다(17.2절이 없는 것을 적는다). 쌍둥이가 콘솔이나 버스로 보낸 것에 반응한다. 쌍둥이가 전류 제한, 워치독 만료, 잡음, 고장을 모형으로 갖는다. 시뮬레이션의 정격이 어떤 실제 계측기의 것이다. 타입이 적은 그룹이 장비에 있다(연 장비가 말한다). `effect_of`가 언제나 등급을 준다(쪽을 모르면 `None`). `pair`가 없는 동작은 아무것도 잡지 않는다고 확인되었다(선언하지 않았을 뿐이다). 안전화가 역할의 장비를 모두 내린다: 쌍 밖의 energize 동작 `debugger.power_on`이 켠 대상 전원은 범위 해제로도 실행 끝 안전화로도 내려가지 않는다(16.3절). 안전 동작이 장비가 재는 동작의 남은 시간을 끊는다(쌍둥이에서 `pulse`의 뒤 블록은 다른 동작이 버리지 않는다, `hbs_sim.md` 5.5절). 파생 읽기에 필드가 있다. 파생 읽기의 인자가 필터다(추출기의 입력이다, 16.4절). 파생 읽기가 그 추출기의 입력을 모두 선언했다(복호가 보지 않는다). `halted`가 `pc`를 싣는다(쌍둥이는 `reason`만 싣는다).
 
-**이 단계에 없는 것.** 쌍둥이와 시뮬레이터 호스트의 고장 주입: 3단계 안전 관문. 장비가 시간을 재는 기다림 동작의 시뮬레이션(`wait_halt`): OD-D-27 (a), 항목 없음. 벤더 동작의 선언: OD-44. 매니페스트의 `[[unit]]`: OD-41. 레지스트리 스냅샷, 팩 선택과 고정: 계약 26(23절). 팩 다이제스트: `hbs_files.md` 20절.
+**이 단계에 없는 것.** 쌍둥이와 시뮬레이터 호스트의 고장 주입: 3단계 안전 관문. 실행 끝에 대상 전원(`debugger.power_on`)을 내리는 규칙: 3단계 안전 관문 전(16.3절, 주도 세션에 요청). 장비가 시간을 재는 기다림 동작의 시뮬레이션(`wait_halt`): OD-D-27 (a), 항목 없음. 벤더 동작의 선언: OD-44. 매니페스트의 `[[unit]]`: OD-41. 레지스트리 스냅샷, 팩 선택과 고정: 계약 26(23절). 팩 다이제스트: `hbs_files.md` 20절.
 
 ## 22. 계획의 글자보다 더 정한 것 (계약 24)
 
@@ -980,17 +999,20 @@ impl DeviceType {
 | 8 | 파생 읽기(`number`)는 사건이고 필드가 없다. 값은 `unit` 인자의 단위를 붙인 양 하나다. 추출기 목록은 `number` 하나다 | 부록 B OD-D-28 (a): `from`, `extract`, 닫힌 목록 |
 | 9 | 기본 필드는 필드가 여럿인 사건에만 있다 | 부록 B D-3.2는 사건에 대해서만 적었다 |
 | 10 | 필터 인자는 기본값 없이 필수가 아니다 | 부록 B D-3.2: "`required`는 기본값이 있을 때 정확히 거짓". 필터가 없으면 좁히지 않는다는 뜻이라, 그 규칙에 필터를 더했다 |
-| 11 | std 파일에 지은 값: 쌍둥이 정격 30 V·5 A, `ocp` 처음 5 A(`set_ocp` 전에는 사실상 트립하지 않는다), `ovp` 30 V. 등급: `arm` setpoint, `kick` stimulate, `sense` setpoint, `ramp` setpoint, `pulse` energize, 중단점과 제어선 stimulate, `target_power` energize/de_energize. 낱말: `trip.cause`, `halted.reason`, `console.state`, `can.state`, `debugger.image`. 기본값: `mask`는 그 폭의 모든 비트, `verify`는 `true`. 팩 버전 `0.2.0`, 라이선스 `LicenseRef-hbstudio` | 설계 3장과 부록 B D-3.3은 이름과 등급의 일부만 준다. 값은 어떤 계측기의 것도 아니다 |
+| 11 | std 파일에 지은 값: 쌍둥이 정격 30 V·5 A, `ocp` 처음 5 A(`set_ocp` 전에는 사실상 트립하지 않는다), `ovp` 30 V. 등급: `arm` setpoint, `kick` stimulate, `sense` setpoint, `ramp` setpoint, `pulse` energize, 중단점과 제어선 stimulate, `target_power` energize/de_energize(`power_on`의 인자 `voltage`는 23행). 낱말: `trip.cause`, `halted.reason`, `console.state`, `can.state`, `debugger.image`. 기본값: `mask`는 그 폭의 모든 비트, `verify`는 `true`. 팩 버전 `0.2.0`, 라이선스 `LicenseRef-hbstudio` | 설계 3장과 부록 B D-3.3은 이름과 등급의 일부만 준다. 값은 어떤 계측기의 것도 아니다 |
 | 12 | 더한 멤버: `relay.metering`의 `current`, `debugger.flash`의 `image`(DUT 모델이 "이미지를 올린 뒤"를 조건으로 쓸 수 있게), `debugger.target_power`의 `power_on`/`power_off`, `can.error_frame`의 `kind` | 부록 B D-3.3은 그룹 이름만 적었다(`metering`, `target_power`) 또는 상태 변수 `image`를 적고 그것을 읽을 읽기는 적지 않았다 |
 | 13 | 쌍둥이 항목이 없는 것: `reset`(모드 낱말 `halt`/`run`이 상태 낱말이 아니고 동작 항목에는 갈래가 없다), 메모리 쓰기 넷과 `write_reg`. 보내기(`console`, `can`)는 `set = {}`로 아무것도 바꾸지 않는다 | 부록 B D-3.3은 `reset`과 쓰기를 항목 없는 목록에 적지 않았고, 보내기는 "상태 변수로 센다"였다. 식에는 셈이 없다(부록 B D-3.5) |
 | 14 | `supply` 파일은 1단계의 모든 줄을 지키되 쌍둥이 `state` 한 줄을 늘렸다 | 부록 B D-3.3: "1단계 줄을 모두 지키고 새 표를 뒤에 더한다". TOML은 정의한 표를 뒤에서 늘리지 못한다(`[verb.on]`에 키를 더하는 것도 그 표 안에 넣었다) |
 | 15 | 종류 열둘의 이름과 층(16.11절). `NotInThisStage`는 없다(골격 함수가 없다) | 부록 B D-3.1: "새 지적 종류, S2-D1까지 `NotInThisStage`". 철자는 저자가 정한다(OD-27) |
-| 16 | `twin = "none"`을 제품 팩만 쓸 수 있다는 규칙은 레지스트리의 문제다 | 부록 B D-3.2. `decode_type`은 어느 팩의 파일인지 모른다 |
+| 16 | `twin = "none"`을 제품 팩만 쓸 수 있다는 규칙은 레지스트리의 문제 `TwinNoneOutsideProduct`다(23.4절의 6). 2단계의 제품 팩은 제품 자리에서 찾은 팩이다 | 부록 B D-3.2. `decode_type`은 어느 팩의 파일인지 모른다. 2단계에는 설치 목록이 없어 상태 `Product`가 생기지 않으므로(23.3절) 상태가 아니라 자리로 가른다 |
 | 17 | "모름" 낱말 위의 쌍둥이·모델 조건은 성립하지 않는 것으로 치고 다른 갈래를 고르지 않는다 | 계획 4절 계약 24의 제안 그대로. OD-33의 확인 목록 |
 | 18 | 단위 선언을 복호 전에 모으는 것은 `Registry::build`(행 f)이고 이 행은 키의 꼴만 정한다 | 계획 3.2절 |
 | 19 | 2단계 std 레지스트리 fixture는 행 f에 둔다 | 부록 B D-3.8은 `registry_std()`에 여섯을 담으라고 했다. 계획 7.1절은 `src/fixtures/registry.rs`를 행 f에 주었고, `registry_std()`는 1단계 시험이 쓰는 이름이다(계획 4절 계약 24: 1단계 fixture는 그대로) |
 | 20 | 하류의 적응: `hbs_plan`은 `not-supported-yet`, `hbs_engine`은 `ContextMismatch`, `hbs_sim`은 `NoTwin`과 `NotInThisStage`(18절) | 계획 W-3("기계적인 수정")과 W-2. `hbs_sim`의 `NoTwin`은 부록 B D-3.5의 이름이다 |
 | 21 | S2-N6 뒤에 참거짓이 아닌 `per_channel`은 `value-type`이다 | 1단계는 "`per_channel`의 다른 꼴"을 `not-supported-yet`으로 두었다(15절의 5). 부록 B D-3.2: "`per_channel` stays a required boolean". 설계에 다른 꼴이 없다 |
+| 22 | 파생 사건의 인자는 필터가 아니라 추출기의 입력이다(`console.number`의 `pattern`과 `unit`, 16.1절과 16.4절). `filter`가 없어서 기본값이 없으면 필수다. 입력을 추출기와 견주는 규칙은 두지 않았다 | 부록 B D-3.2: "on an event each parameter has `filter`". 설계 3장의 `number(pattern, unit)`은 필터로 좁힐 필드가 없는 사건이다(OD-D-28 (a)) |
+| 23 | 디버거는 한계 종류 `voltage`를 선언하고 `target_power`의 `power_on`이 인자 `voltage`(한계 `voltage`)를 받는다. 그래서 역할의 `feeds` 레일이 그 값을 묶는다. `power_on`은 쌍에 들지 않고 어느 안전 위치도 `power_off`를 보내지 않는다(16.3절의 예외) | 설계 3장: "`target_power`(역할의 `feeds` 레일로 검사)". 부록 B D-3.3은 그룹 이름만 적었다. 디버거에는 아무것도 보내지 않는 위치가 있어 쌍을 둘 수 없다(16.3절). 실행 끝에 대상 전원을 내리는 규칙은 주도 세션에 요청했다(꾸러미 S2-C2 수정 회차의 F2) |
+| 24 | `supply.clear_trip`은 쌍 `output`, `relay.pulse`는 쌍 `contact`에 든다 | 설계 3장: `clear_trip`은 energize, `pulse`는 장비가 시간을 잰다. 둘 다 출력을 켜거나 접점을 energize 쪽에 둘 수 있어서, 1~2행의 원칙(쌍 안에서 안전 동작이 아닌 동작이 잡는다)으로 보유를 만든다(꾸러미 S2-C2 수정 회차의 F10) |
 
 ## 23. 계약 26: 레지스트리 스냅샷 (S2-C2 행 f)
 
@@ -1024,11 +1046,10 @@ pub enum PinFit { NotPinned, Fits, Unfit { wanted: String } }
 pub struct TypeFilePart { pub file: String, pub digest: Digest, pub tree: Tree }
 pub struct GroupFilePart { pub id: CommandId, pub file: String, pub digest: Digest, pub text: String }
 pub enum PartProblem { Manifest { diagnostics: Vec<Diagnostic> }, NotToml { file: String, range: Option<ByteRange>, detail: String },
-    NotText { file: String }, Missing { file: String }, Unreadable { file: String, detail: String }, NotListed { file: String },
+    NotText { file: String }, Missing { file: String }, Unreadable { file: String, detail: String },
     Findings { file: String, diagnostics: Vec<Diagnostic> } }
 pub enum PlaceProblem { Unreadable { place: PackPlace, path: String, detail: String }, ManifestMissing { place: PackPlace, folder: String },
-    FolderName { place: PackPlace, folder: String, id: String }, TooMany { place: PackPlace, limit: usize },
-    TooLarge { place: PackPlace, folder: String, limit: u64 }, NotInThisStage }
+    TooMany { place: PackPlace, limit: usize }, TooLarge { place: PackPlace, folder: String, limit: u64 }, NotInThisStage }
 // 명령
 pub struct CommandId { pub name: TypeName, pub major: Option<u32> }                 // + Ord, Hash
 impl CommandId { pub fn as_text(&self) -> String; }
@@ -1054,7 +1075,10 @@ pub enum HitField { Id, Title, Help }                                           
     Pack { place: PackPlace, folder: String, problem: PartProblem }, PackHasCode { id: TypeName, place: PackPlace },
     PackConflict { id: TypeName, places: Vec<PackPlace> }, PackPinUnsatisfied { id: TypeName, wanted: String },
     TypePinUnsatisfied { name: TypeName, major: u32 }, Unit(UnitProblem),
-    DuplicateType { id: TypeId, packs: Vec<TypeName> }, DuplicateCommand { id: CommandId, packs: Vec<TypeName> },
+    TwinNoneOutsideProduct { id: TypeId, pack: TypeName, file: String },
+    DuplicateType { id: TypeId, packs: Vec<TypeName> },
+    GroupNotDefinedOnce { id: CommandId, pack: TypeName, file: String, lines: Vec<u32> },
+    DuplicateCommand { id: CommandId, packs: Vec<TypeName> },
     GroupRecursion { ids: Vec<CommandId> }, CallTooDeep { id: CommandId, limit: usize }, NotInThisStage }
 impl Registry {
     pub fn build(parts: RegistryParts, product_units: UnitTable) -> Registry;           // S. 23.4절
@@ -1084,7 +1108,7 @@ impl Registry {
 ### 23.2 레지스트리가 담는 것
 
 - 변하지 않는다. 만든 뒤에 바꾸는 공개 함수가 없다.
-- `packs()`: 매니페스트가 복호되었고 코드가 없는 팩마다 하나(23.4절의 1~3). 고르지 않은 팩(충돌, 맞지 않는 고정)도 `selected: false`로 든다. id의 바이트, 그다음 판의 차례다. `new`의 레지스트리에는 없다.
+- `packs()`: 매니페스트가 복호되었고, 나열된 파일을 모두 읽었고(다이제스트가 있다), 코드가 없는 팩마다 하나(23.4절의 1~3). 고르지 않은 팩(충돌, 맞지 않는 고정)도 `selected: false`로 든다. 매니페스트가 없는 조각, 다이제스트가 없는 조각, 코드가 있는 조각은 `packs()`에 없고 문제로만 보인다(23.4절의 1, 3). id의 바이트, 그다음 판의 차례다. `new`의 레지스트리에는 없다.
 - `PackEntry::places`: 같은 바이트로 그 팩이 있던 자리 모두, `PackPlace`의 차례(제품, 사용자, 프로젝트). `types`: 그 팩이 레지스트리에 낸 타입, 타입 id 차례. `drivers`: 기술 파일 드라이버의 요약. 2단계에 `run`을 선언한 팩은 레지스트리에 없으므로 모든 드라이버가 기술 파일 드라이버다.
 - `types()`: `new`는 준 차례, `build`는 타입 id의 차례(이름의 바이트, 그다음 major).
 - `units()`: `new`는 준 표, `build`는 23.4절 5의 표.
@@ -1130,17 +1154,29 @@ impl Registry {
 
 `build(parts, product_units)`는 실패하지 않는다. 문제는 내용이다. 단계마다:
 
-1. **조각.** `manifest`가 `None`인 조각은 고르지 않는다. 그 `problems`가 레지스트리 문제가 된다.
-2. **코드.** `manifest.has_code`인 조각은 아무것도 내지 않고 `packs()`에도 없다. `PackHasCode { id, place }` 하나다(OD-4 (b)).
-3. **같은 id.** 남은 조각을 id로 묶는다. 두 자리의 같은 id는 두 `digest`가 모두 있고 같으면 팩 하나(`places`는 둘, 항목의 나머지는 `PackPlace` 차례로 앞 자리의 것)이고, 아니면 `PackConflict { id, places }`이고 어느 쪽도 고르지 않는다(`selected: false`로 둘 다 든다).
-4. **팩 고정.** `pin`이 `Unfit { wanted }`인 팩은 고르지 않고 `PackPinUnsatisfied { id, wanted }`다. `unmatched_pins`의 항목마다 `PackPinUnsatisfied`다. 나머지는 고른다(`selected: true`).
-5. **단위.** 고른 팩마다 타입 파일의 트리에서 `[unit.<기호>]` 선언(16.7절)을 읽어(꼴이 틀린 선언은 넘기지 않는다: 그 지적은 6의 복호가 낸다) `product_units.with_units`에 한 번에 넘긴다. 차례는 팩 id 차례, 그 안에서 매니페스트의 차례다. 받지 않은 선언은 `Unit(UnitProblem)`이다(`hbs_schema.md` 4.6절의 차례). 받은 표가 레지스트리의 단위 표다.
-6. **복호.** 고른 팩의 타입 파일마다 5의 표로 `decode_type`. 진단이 있으면 그 타입은 없고 `Pack { place, folder, problem: Findings { file, diagnostics } }`다. 다른 팩이 같은 타입 id를 내면 둘 다 빠지고 `DuplicateType { id, packs }`다. 받지 않은 단위를 쓰는 타입은 단위 표에 그 기호가 없으므로 `unit-unknown`을 받는다. 선언 표 `[unit.<기호>]` 자체에는 지적이 없다: 그 선언의 문제는 5의 `Unit`이다.
-7. **명령.** 남은 타입마다 멤버 명령(23.5절). 고른 팩의 그룹(`groups`)마다 글을 `hbs_script::parse`로 읽고(진단은 `Findings`) 이름이 id의 마지막 조각인 `group` 줄의 정의를 23.6절로 만든다(출처 `Pack(팩 id)`). 같은 id의 명령이 둘이면 둘 다 빠지고 `DuplicateCommand`다.
+1. **조각.** `manifest`가 `None`인 조각은 id가 없다. 아무것도 내지 않고 `packs()`에 없다. 그 `problems`가 레지스트리 문제가 된다(`Pack { place, folder, problem }`).
+2. **같은 id.** 매니페스트가 있는 조각을 모두 id로 묶는다. 코드가 있는 조각과 다이제스트가 없는 조각도 묶는다: 3에서 빠질 쪽이 있어도 같은 id의 다른 쪽이 말없이 이기지 않는다(설계 4장). 두 자리의 같은 id는 두 `digest`가 모두 있고 같으면 팩 하나(`places`는 둘, 항목의 나머지는 `PackPlace` 차례로 앞 자리의 것)다. 아니면(다르거나, 한쪽이라도 `None`) `PackConflict { id, places }`이고 어느 쪽도 고르지 않는다. 충돌한 조각 가운데 3에서 빠지지 않는 것은 `selected: false`로 `packs()`에 든다.
+3. **내지 않는 조각.** 다음 조각은 아무것도 내지 않고 `packs()`에 없다.
+   - 코드: `manifest.has_code`인 조각. 조각마다 `PackHasCode { id, place }`다(OD-4 (b)).
+   - 다이제스트 없음: `digest`가 `None`인 조각(나열된 파일 가운데 읽지 못한 것이 있다). 그 바이트를 이름 붙일 다이제스트가 없어서 `PackEntry`도, 내용 다이제스트의 줄(23.8절)도 지을 수 없다. 다이제스트를 지어내지 않는다. 따로 된 문제는 없다: 적재기는 `None`과 함께 읽지 못한 파일의 `Missing`이나 `Unreadable`을 그 조각의 `problems`에 준다(`hbs_files.md` 29.1절의 3).
+4. **팩 고정.** 남은 팩 가운데 충돌하지 않은 것에서 `pin`이 `Unfit { wanted }`인 팩은 고르지 않고 `PackPinUnsatisfied { id, wanted }`다. `unmatched_pins`의 항목마다 `PackPinUnsatisfied`다. 나머지는 고른다(`selected: true`).
+5. **단위.** 고른 팩마다 타입 파일의 트리에서 꼴이 맞는 `[unit.<기호>]` 선언(16.7절: 키는 `dimension`과 `factor` 둘이고, 둘 다 문자열이며, `factor`가 십진수다)을 읽어 `product_units.with_units`에 한 번에 넘긴다. 차례는 팩 id 차례, 그 안에서 매니페스트의 차례다. 꼴이 틀린 선언은 넘기지 않는다: 그 꼴의 지적(`key-missing`, `key-unknown`, `value-type`)은 6의 복호가 그 파일에 낸다. 넘긴 선언 가운데 받지 않은 것은 `Unit(UnitProblem)`이다(`hbs_schema.md` 4.6절의 차례: 이름이 아닌 기호, 0 이하의 배율, 그 팩의 것이 아닌 차원, 겹친 기호 등). 받은 표가 레지스트리의 단위 표다.
+6. **복호.** 고른 팩의 타입 파일마다 5의 표로 `decode_type`. 진단이 있으면 그 타입은 없고 `Pack { place, folder, problem: Findings { file, diagnostics } }`다. 꼴이 맞는 선언 표 `[unit.<기호>]`에는 복호가 지적을 더하지 않는다: `with_units`가 받지 않은 선언의 문제는 5의 `Unit` 하나다. 그 기호를 쓰는 양은 단위 표에 그 기호가 없으므로 `unit-unknown`을 받는다. 복호한 타입의 `twin`이 `None`이고 그 팩의 `places`에 `Product`가 없으면 그 타입은 없고 `TwinNoneOutsideProduct { id, pack, file }`다(16.11절, 부록 B D-3.2). 남은 타입 가운데 다른 팩이 같은 타입 id를 내면 둘 다 빠지고 `DuplicateType { id, packs }`다.
+7. **명령.** 남은 타입마다 멤버 명령(23.5절). 고른 팩의 그룹(`groups`)마다 글을 `hbs_script::parse`로 읽는다. 진단이 있으면 모두 `Pack { place, folder, problem: Findings { file, diagnostics } }` 하나이고, 심각도 `error`인 것이 있으면 그 파일에서 명령을 만들지 않는다. 아니면 그 파일의 `group` 줄 가운데 이름이 id의 마지막 조각인 것을 찾는다. 정확히 하나면 그 정의를 23.6절로 만든다(출처 `Pack(팩 id)`). 없거나 둘 이상이면 명령은 없고 `GroupNotDefinedOnce { id, pack, file, lines }`다(`lines`는 그런 줄의 1부터 센 번호, 오름차순, 없으면 빈 목록). 첫 줄을 고르지 않는다. 같은 id의 명령이 둘이면 둘 다 빠지고 `DuplicateCommand`다.
 8. **타입 고정.** `type_pins`의 `(이름, major)`마다 그 id의 타입이 없으면 `TypePinUnsatisfied`다. 고정은 `pins()`에 그대로 남는다.
 9. **안 읽은 자리.** `not_read`의 자리마다 `PlaceNotRead`.
 
-`problems()`의 차례: `PlaceNotRead`(9), `Place`(조각의 `problems` 차례), 팩마다(id 차례, 같은 id는 자리 차례) 1~4의 문제와 그 조각의 `problems`, 단위(5), 복호의 지적(6, 팩 id 차례, 매니페스트 차례), `DuplicateType`, 명령(7), `TypePinUnsatisfied`(8). 같은 단계 안에서는 그 문제를 만든 입력의 차례다.
+`problems()`의 차례:
+
+1. `PlaceNotRead`(9), 그다음 `Place`(`RegistryParts::problems`의 차례).
+2. id가 없는 조각(1)마다 그 조각의 `problems`. 적재기가 준 조각의 차례다(자리, 그 안에서 폴더 이름의 바이트).
+3. id마다, id의 바이트 차례로. 조각이 없는 `unmatched_pins`의 id도 이 차례에 든다. 한 id 안에서는 `PackConflict`(2), 조각마다(자리 차례) `PackHasCode`(3), `PackPinUnsatisfied`(4), 그다음 조각마다(자리 차례) 그 조각의 `problems`.
+4. 단위(5): `Unit`, `hbs_schema.md` 4.6절의 차례.
+5. 복호(6): 고른 팩의 id 차례, 그 안에서 매니페스트의 차례로 파일마다 `Findings`나 `TwinNoneOutsideProduct`. 그다음 `DuplicateType`.
+6. 명령(7): 고른 팩의 id 차례, 그 안에서 매니페스트의 차례로 그룹마다 `Findings`와 `GroupNotDefinedOnce`. 그다음 `DuplicateCommand`, `GroupRecursion`, `CallTooDeep`.
+7. `TypePinUnsatisfied`(8).
+
+같은 단계 안의 나머지는 그 문제를 만든 입력의 차례다.
 
 ### 23.5 멤버 명령 (`member_commands`, 진짜)
 
@@ -1167,7 +1203,7 @@ impl Registry {
 | `supply.off@1` | 동작 | de_energize | | | output | | | |
 | `supply.set_ovp@1` | 동작 | setpoint | protection | voltage | | | | |
 | `supply.set_ocp@1` | 동작 | setpoint | protection | current | | | | |
-| `supply.clear_trip@1` | 동작 | energize | protection | | | | | |
+| `supply.clear_trip@1` | 동작 | energize | protection | | output | | | |
 | `supply.arm@1` | 동작 | setpoint | watchdog | period | | | | |
 | `supply.kick@1` | 동작 | stimulate | watchdog | | | | | |
 | `supply.sense@1` | 동작 | setpoint | remote_sense | mode | | | | |
@@ -1184,7 +1220,7 @@ impl Registry {
 |---|---|---|---|---|---|---|---|---|
 | `relay.close@1` | 동작 | de_energize, energize | | | contact | | | |
 | `relay.open@1` | 동작 | de_energize, energize | | | contact | | | |
-| `relay.pulse@1` | 동작 | energize | pulse | width | | device_timed(width) | | |
+| `relay.pulse@1` | 동작 | energize | pulse | width | contact | device_timed(width) | | |
 | `relay.state@1` | 읽기 | observe | | | | | 100 ms | state, setpoint_readback, level |
 | `relay.current@1` | 읽기 | observe | metering | | | | 100 ms | current, measured, level |
 
@@ -1234,9 +1270,9 @@ impl Registry {
 
 ### 23.9 보장, 가정하면 안 되는 것, 이 단계에 없는 것 (계약 26)
 
-**보장.** 레지스트리는 변하지 않는다. 아무것도 말없이 이기지 않는다: 같은 타입 id, 명령 id, 단위 기호를 고른 두 팩이 내면 어느 쪽도 들지 않고 문제가 두 팩을 든다(FB-8). 나머지는 남는다. 문제는 건너뛴 팩이 아니라 값이다. 제공되지 않은 메타데이터는 `None`이고 이름에서 글을 짓지 않는다. 찾기는 첫 일치를 고르지 않는다. `member_commands`, `search`와 찾기는 어떤 입력에도 panic하지 않고 같은 입력에 같은 답이다.
+**보장.** 레지스트리는 변하지 않는다. 아무것도 말없이 이기지 않는다: 같은 타입 id, 명령 id, 단위 기호를 고른 두 팩이 내면 어느 쪽도 들지 않고 문제가 두 팩을 든다(FB-8). 같은 팩 id가 두 자리에 다른 내용으로 있으면 한쪽에 코드가 있거나 한쪽의 파일을 읽지 못했어도 충돌이고 어느 쪽도 고르지 않는다. 나머지는 남는다. 고른 팩에는 언제나 팩 다이제스트가 있다(지어낸 다이제스트는 없다). 제품 자리 밖의 팩이 낸 타입에는 쌍둥이가 있다(I14). 문제는 건너뛴 팩이 아니라 값이다. 제공되지 않은 메타데이터는 `None`이고 이름에서 글을 짓지 않는다. 찾기는 첫 일치를 고르지 않는다. `member_commands`, `search`와 찾기는 어떤 입력에도 panic하지 않고 같은 입력에 같은 답이다.
 
-**가정하면 안 되는 것.** 레지스트리에 문제가 없다. `packs()`의 팩이 무언가를 냈다. 목록에 있는 드라이버를 띄워도 된다. 그룹의 `Derived`가 계획이 보낼 것과 같다(계획은 호출마다 인자로 펼친다. 유도한 목록은 줄들의 합이다). 세대가 공급자나 프로세스를 넘어 견줄 수 있다. `search`가 뜻으로 순위를 매긴다. `Member` 명령이 장비에 있다(연 끝점의 그룹이 정한다). `new`의 레지스트리에 팩, 고정, 문제가 있다. `build`, `search`, 찾기의 비용(그리는 길에 두지 않는다: 뷰는 스냅샷을 가진다, PF-1). `PackState`가 2단계에 `Enabled`일 수 있다.
+**가정하면 안 되는 것.** 레지스트리에 문제가 없다. `packs()`의 팩이 무언가를 냈다. `packs()`가 찾은 팩을 모두 든다(매니페스트가 복호되지 않은 팩, 나열된 파일을 다 읽지 못한 팩, 코드가 있는 팩은 문제로만 보인다). 그룹 명령 파일의 첫 `group` 줄이 그 명령이다(이름이 맞는 줄이 정확히 하나여야 한다). 목록에 있는 드라이버를 띄워도 된다. 그룹의 `Derived`가 계획이 보낼 것과 같다(계획은 호출마다 인자로 펼친다. 유도한 목록은 줄들의 합이다). 세대가 공급자나 프로세스를 넘어 견줄 수 있다. `search`가 뜻으로 순위를 매긴다. `Member` 명령이 장비에 있다(연 끝점의 그룹이 정한다). `new`의 레지스트리에 팩, 고정, 문제가 있다. `build`, `search`, 찾기의 비용(그리는 길에 두지 않는다: 뷰는 스냅샷을 가진다, PF-1). `PackState`가 2단계에 `Enabled`일 수 있다.
 
 **이 단계에 없는 것.**
 
@@ -1269,13 +1305,13 @@ impl Registry {
 
 - 조립한 레지스트리의 멤버 명령은 레지스트리가 타입에서 만든다(`member_commands`). fixture의 값이 아니라 파생 자료다. 그 규칙은 23.5절의 표가 시험한다.
 - fixture가 부르는 크레이트 안쪽의 것: 12.2절의 `Registry::assemble`과, 계약 26이 더한 `Registry::assemble_with`(`pub(crate)`, 기능 `fixtures`일 때만. 타입, 단위 표, 팩, 고정, 그룹 명령, 문제를 확인 없이 그대로 담는다).
-- `registry_two_dimensions()`의 단위 표는 `UnitTable::product().with_units(..)`가 준다: 팩 단위가 든 표를 짓는 길이 그것 하나다(`hbs_schema`의 필드는 비공개). `with_units`의 본문(S2-N1)이 없는 가지에서는 그 표가 제품 표뿐이다. 그래서 이 행의 시험은 그 표를 견주지 않는다.
-- 행 f의 시험: `tests/commands`(23.5절의 두 표, 모든 std 타입과 1단계 타입에서의 복사 규칙, id의 글과 차례, `group_command`의 골격 답), `tests/packs`(23.2절의 찾기, 고정, `build`의 골격 답, `new`의 명령, 스냅샷), `tests/search`(23.7절의 표), `tests/pack_fixtures`(표면, 철자, 깊이, fixture끼리의 일치). 다이제스트의 값은 `hbs_files`의 `tests/registry_digests`가 본다.
+- `registry_two_dimensions()`와 `units_demo()`(그래서 `registry_demo()`도)의 단위 표는 `UnitTable::product().with_units(..)`가 준다: 팩 단위가 든 표를 짓는 길이 그것 하나다(`hbs_schema`의 필드는 비공개). `with_units`가 선언을 받지 않으면 두 fixture는 그 문제를 든 `panic!`으로 멈춘다: 말없이 제품 표만 갖지 않는다. 시험이 그 표를 손으로 적은 단위와 견준다(`tests/pack_fixtures`, `tests/demo_pack`). 이 견줌은 S2-N1이 `with_units`의 본문을 넣은 트리에서 돈다(꾸러미 S2-C2 수정 회차의 F25).
+- 행 f의 시험: `tests/commands`(23.5절의 두 표, 모든 std 타입과 1단계 타입에서의 복사 규칙, 두 쪽이 같은 등급인 `BySafeSide`가 그 등급 하나인 것, id의 글과 차례, `group_command`의 골격 답), `tests/packs`(23.2절의 찾기, 고정, `build`의 골격 답, `new`의 명령, 스냅샷), `tests/search`(23.7절의 표, 그리고 한 필드 안에서 세기가 id보다 먼저인 것: 질의마다 답이 id 차례의 거꾸로라서 세기 하나를 잃거나 차례를 바꾸거나 구분자 하나를 놓치면 답이 바뀐다), `tests/pack_fixtures`(표면, 철자, 깊이, fixture끼리의 일치). 고정한 major의 타입이 없을 때의 `lookup`과 `command`는 크레이트 안의 시험(`src/fixtures/registry.rs`의 `#[cfg(test)]` 모듈. fixture를 부를 수 있는 자리는 `tests/`와 `src/fixtures/`뿐이다)이 본다: 그런 레지스트리를 짓는 공개 길은 S2-N6의 `build`뿐이다. 다이제스트의 값은 `hbs_files`의 `tests/registry_digests`가 본다.
 
 ### 23.11 구현 꾸러미가 닫을 것 (S2-N6)
 
 - `Registry::build(parts_two_dimensions(), UnitTable::product()) == registry_two_dimensions()`, `build(parts_unit_conflict(), ..) == registry_unit_conflict()`. 한 팩의 단위로 쓴 양이 다른 팩의 차원으로 선언된 인자에 묶이지 않는다는 것은 계획의 결합(S2-N9a)이 이 레지스트리로 본다.
-- 23.4절의 단계마다 사례: 매니페스트 없음, 코드, 같은 id(같은 다이제스트, 다른 다이제스트, 없는 다이제스트), 팩 고정(맞음, 안 맞음, 없는 팩), 타입 고정, 같은 타입 id, 같은 명령 id, 문제의 차례. 그 조각의 트리는 시험이 `TreeBuilder`로 짓는다(부록 B OD-D-16 (a)).
+- 23.4절의 단계마다 사례: 매니페스트 없음, 코드, 같은 id(같은 다이제스트, 다른 다이제스트, 없는 다이제스트, 한쪽에만 코드), 혼자인 다이제스트 없는 조각, 팩 고정(맞음, 안 맞음, 없는 팩), 꼴이 틀린 단위 선언과 `with_units`가 받지 않은 선언, 제품 자리 밖의 `twin = "none"`과 제품 자리의 것, 타입 고정, 같은 타입 id, 그룹 줄이 없는 명령 파일과 둘인 파일, 오류가 있는 명령 파일, 같은 명령 id, 문제의 차례(id가 없는 조각, 조각이 없는 고정을 포함). 그 조각의 트리는 시험이 `TreeBuilder`로 짓는다(부록 B OD-D-16 (a)).
 - std 파일 여섯의 조각에서 `std_registry()`(트리는 시험이 짓는다).
 - 23.6절의 그룹: 유도한 효과, 중첩 호출, 재귀, 깊이, 풀리지 않는 줄, 다이아몬드를 그룹마다 한 번. `NotAGroup`.
 - 검색의 속성(부록 B D-4.2): 모든 답이 규칙에 맞는다, `limit`이 허락하면 맞는 명령이 빠지지 않는다, 같은 입력에 같은 차례, id와 같은 질의는 그 명령을 맨 앞에 둔다.
@@ -1302,3 +1338,12 @@ impl Registry {
 | 13 | id의 차례는 이름의 바이트, 그다음 major다 | 부록 B: "sorted by id bytes". 글의 바이트로는 `x@10`이 `x@9`보다 앞선다 |
 | 14 | 손 조각 fixture 둘의 기대 레지스트리에서 받지 않은 단위를 쓰는 타입은 `unit-unknown` 하나만 받는다(23.4절 6) | 계획: "a type that uses the refused unit gets a problem instead of a decoded value". 지적의 모양은 적지 않았다 |
 | 15 | 2단계 std 레지스트리 fixture의 이름은 `std_registry()`, `std_snapshot()`이다. `parts_std()`, `registry_conflict()`, `parts_pinned()`는 두지 않았다 | 부록 B D-4.5. `registry_std()`는 1단계 시험이 쓰는 이름이다. std 파일 여섯의 트리를 손으로 짓는 것은 S2-N6의 몫이다(OD-D-16 (a)). 한 크레이트 안에서 닫히는 사례는 물결의 몫이다(W-6) |
+| 16 | `group_command`은 마디 `&hbs_script::Node`를 받고 `Result<CommandDef, GroupCommandError>`를 준다. 갈래는 `NotAGroup`(준 마디가 `group` 줄이 아니다)과 골격의 `NotInThisStage`다 | 부록 B: `group_command(id, group: &hbs_script::Group, ..) -> CommandDef`. `hbs_script`에는 `Group` 타입이 없고 `group` 줄은 `Node`다(계약 22). 그러면 `group` 줄이 아닌 마디에 줄 답이 필요하다. 골격 답도 `CommandDef`로는 지을 수 없다(지어낸 정의가 된다) |
+| 17 | `units_of`는 차원을 빌려 받는다(`&Dimension`) | 부록 B: `units_of(&self, dimension: Dimension)`. 찾기만 하는 함수라 값을 가져갈 까닭이 없다. 답은 같다 |
+| 18 | 같은 id는 코드와 다이제스트로 빼기 전에 묶는다(23.4절의 2). 코드가 있거나 파일을 다 읽지 못한 쪽이 있어도 두 자리의 다른 내용은 충돌이다 | 설계 4장: "두 위치에 같은 id가 다른 내용으로 있으면 충돌로 보고한다". 23.9절: 아무것도 말없이 이기지 않는다(꾸러미 S2-C2 수정 회차의 F21) |
+| 19 | 다이제스트가 없는 조각은 고르지 않고 `packs()`에 없다. 따로 된 문제 없이 그 조각의 `Missing`이나 `Unreadable`이 말한다(23.4절의 3) | 계획 계약 26은 그 조각을 말하지 않았다. `PackEntry::digest`와 내용 다이제스트의 줄에는 값이 있어야 하고, 지어내지 않는다(꾸러미 S2-C2 수정 회차의 F3) |
+| 20 | `twin = "none"`의 규칙은 `TwinNoneOutsideProduct`이고 그 타입은 레지스트리에 없다. 2단계의 제품 팩은 `places`에 `Product`가 있는 팩이다 | 계약 24가 이 계약에 넘겼다(16.11절, 22절 16행). 부록 B D-3.2: 제품 팩만. 2단계에는 상태 `Product`가 생기지 않는다(23.3절, 꾸러미 S2-C2 수정 회차의 F4) |
+| 21 | 그룹 명령 파일: 이름이 id의 마지막 조각인 `group` 줄이 정확히 하나여야 하고, 아니면 `GroupNotDefinedOnce`. 심각도 `error`인 진단이 있는 파일에서는 명령을 만들지 않는다 | 계획: 팩의 `[[command]]`가 그룹 하나를 가리킨다. 없거나 여럿일 때와 진단이 있을 때는 적지 않았다(꾸러미 S2-C2 수정 회차의 F22) |
+| 22 | 꼴이 틀린 `[unit.<기호>]`는 복호의 지적이고 `with_units`에 넘기지 않는다. 꼴이 맞고 `with_units`가 받지 않은 선언은 `Unit` 하나이고 복호는 그 표에 지적을 더하지 않는다. 매니페스트가 없는 조각의 문제는 id가 있는 팩들 앞에 조각의 차례로 둔다 | 계획 3.2절은 단위 문제와 복호를 나누지 않았다(꾸러미 S2-C2 수정 회차의 F22) |
+| 23 | `PartProblem`에 `NotListed`가 없다 | 행 f는 나열되지 않은 `[[type]]`·`[[command]]` 파일의 갈래를 두었다. 그런 매니페스트는 복호가 `file-not-listed`로 거부해 조각의 `manifest`가 `None`이므로 그 갈래에 닿는 입력이 없다(`hbs_bench.md` 24절, `hbs_files.md` 29.1절, 꾸러미 S2-C2 수정 회차의 F24) |
+| 24 | `PlaceProblem`에 `FolderName`이 없다 | 행 f는 발견의 `DiscoveryProblem::FolderName`을 옮기는 갈래를 두었다. 발견에서 그 갈래가 없어졌다: 폴더 이름과 다른 `id`는 매니페스트 복호의 `name-mismatch`이고 그 팩의 `Manifest { diagnostics }`다(`hbs_files.md` 19절, 29.1절의 2, 꾸러미 S2-C2 수정 회차의 F1) |

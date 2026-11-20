@@ -5,10 +5,11 @@
 //! digest file, and the agreement of the hand-made tree, model and registries with the file
 //! and with each other; and the builders of the stage-2 contracts. Contract 24: the widened
 //! surface, the lookups of the safe state, the effect and the stream, the staged std pack's
-//! files against their fixtures, and the rules the std types satisfy. Contract 26: the member
-//! commands, the registry of packs and its lookups, the search table, and the hand-made
-//! registry values and parts. Contract 30: the demo pack's type file, its digest file, its
-//! group command and the registry of the demo project.
+//! files against their fixtures, the stage-1 decoder's answer for them, and the rules the std
+//! types satisfy. Contract 26: the member commands, the registry of packs and its lookups, the
+//! search table and the strength order, the pin lookups, and the hand-made registry values and
+//! parts. Contract 30: the demo pack's type file, its digest file, its group command, its unit
+//! table and the registry of the demo project.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -54,6 +55,8 @@ mod safe_lookup;
 mod search;
 #[cfg(feature = "fixtures")]
 mod std_files;
+#[cfg(feature = "fixtures")]
+mod std_stage_one;
 #[cfg(feature = "fixtures")]
 mod std_types;
 #[cfg(feature = "fixtures")]

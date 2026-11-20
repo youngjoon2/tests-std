@@ -67,6 +67,7 @@ limit = "current"
 [group.protection.verb.clear_trip]
 effect = "energize"
 confirmed_by = "output"
+pair = "output"
 [group.protection.reading.trip]
 class = "event"
 origin = "measured"

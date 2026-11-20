@@ -18,7 +18,9 @@ use hbs_script::fixtures::{
     document_suite, script_demo_fan, script_demo_fan_limit, script_demo_spin_up, script_pair_a,
     script_pair_b, script_stream_faults, script_suite,
 };
-use hbs_script::{Node, NodeKind, OnFail, ParamType, Script, WatchMode};
+use hbs_script::{
+    CompareOp, ConditionTest, Node, NodeKind, OnFail, Operand, ParamType, Script, WatchMode,
+};
 use hbs_text::TextDocument;
 
 use crate::support::{line_number, lines, lines_with_a_node, nodes, written};
@@ -58,7 +60,7 @@ const FILES: [(&str, &str, &str, usize, usize); 7] = [
         "demo_fan",
         TEXT_DEMO_FAN,
         "fixtures/s2/demo/tests/fan.hbt",
-        606,
+        617,
         26,
     ),
     (
@@ -437,6 +439,53 @@ fn the_demo_test_calls_the_pack_group_on_a_pack_role() {
         .collect();
     assert_eq!(lines[1], "cooler.set_speed speed=3500rpm");
     assert_eq!(lines.len(), 2);
+}
+
+/// `demo_fan` passes the static check without the warning `needs-hold` (design 6.9, S2-C
+/// annex A 1.2: an `expect` in a window that compares a level by a range or an order without
+/// `for`). This crate does not see the registry, so the levels of `demo.fan` are named here as
+/// `demo-pack.md` 3.3 declares them (`speed`, `state`; `alarm` is an event). The range check of
+/// the first test is such a line, so the rule is not held vacuously.
+#[test]
+fn every_window_expect_of_the_demo_that_compares_a_level_by_range_or_order_holds() {
+    let levels = ["speed", "state"];
+    let document = document_demo_fan();
+    let script = script_demo_fan();
+    let mut held: Vec<&str> = Vec::new();
+    for window in nodes(&script)
+        .into_iter()
+        .filter(|node| matches!(node.kind, NodeKind::Within(_)))
+    {
+        for line in &window.children {
+            let NodeKind::Expect(judge) = &line.kind else {
+                continue;
+            };
+            let Operand::Reading { role, reading, .. } = &judge.condition.left else {
+                continue;
+            };
+            let on_a_level =
+                role.value.as_str() == "cooler" && levels.contains(&reading.value.as_str());
+            let by_range_or_order = match &judge.condition.test {
+                ConditionTest::InRange { .. } => true,
+                ConditionTest::Compare { op, .. } => {
+                    !matches!(op.value, CompareOp::Eq | CompareOp::Ne)
+                }
+                _ => false,
+            };
+            if on_a_level && by_range_or_order {
+                assert!(
+                    judge.hold.is_some(),
+                    "`{}` has no `for`",
+                    code(&document, line)
+                );
+                held.push(code(&document, line));
+            }
+        }
+    }
+    assert_eq!(
+        held,
+        ["expect cooler.speed in 1100 rpm .. 1300 rpm for 200 ms"]
+    );
 }
 
 /// The pack's command file: one group `spin_up` whose two parameters are typed with qualified

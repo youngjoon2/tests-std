@@ -54,7 +54,7 @@ pub fn digest_std_manifest() -> Digest {
 pub fn digest_std_supply() -> Digest {
     known(
         "digest_std_supply",
-        "sha256:df663785f79ccaa537660bb6ca71380405e2ed8142587b2d715bcacf160d62f4",
+        "sha256:a77b8fb48b1ce8d19192f882ed3c31e173c2c966b6bc367b5921f9559f1cf2cb",
     )
 }
 
@@ -62,7 +62,7 @@ pub fn digest_std_supply() -> Digest {
 pub fn digest_std_relay() -> Digest {
     known(
         "digest_std_relay",
-        "sha256:3d34ead5ae0023837685236be02f97fce2297459d5bef1d5f17e67cc1530d6e4",
+        "sha256:eed369b81a8d1b210115a3fb7a1178d867195c8fa9fb177c58d3a37314c8d8be",
     )
 }
 
@@ -70,7 +70,7 @@ pub fn digest_std_relay() -> Digest {
 pub fn digest_std_debugger() -> Digest {
     known(
         "digest_std_debugger",
-        "sha256:d23984e8612c6d738a03f2c78f4109270486a50bc244c2f9d4adf32d949604e6",
+        "sha256:df6e19d455d31c7d97eca71a1fab67a3c6047122aa6101749823fc157257be39",
     )
 }
 
@@ -99,8 +99,8 @@ pub fn digest_std_raw() -> Digest {
 }
 
 /// `supply@1` of the stage-2 file: the stage-1 type with confirming readings and the state
-/// pair `output`, the not-known word of `output`, the five groups, and a twin with the
-/// protection, watchdog and sense state, ratings and the trip rule.
+/// pair `output` (`on`, `off` and `clear_trip`), the not-known word of `output`, the five
+/// groups, and a twin with the protection, watchdog and sense state, ratings and the trip rule.
 pub fn std_supply_v1() -> DeviceType {
     let set_confirmed = |verb: Verb, confirmed_by: &str, pair: Option<&str>| Verb {
         confirmed_by: Some(name(confirmed_by)),
@@ -171,7 +171,7 @@ pub fn std_supply_v1() -> DeviceType {
                     Vec::new(),
                 ),
                 "output",
-                None,
+                Some("output"),
             ),
             verb(
                 Some("watchdog"),
@@ -336,9 +336,10 @@ pub fn std_supply_v1() -> DeviceType {
     }
 }
 
-/// `relay@1`: `close` and `open` with an effect by safe side and the state pair `contact`,
-/// safe positions `open` and `closed` without a default, the groups `readback`, `pulse` and
-/// `metering`, and a twin of `state` with a pulse that opens again after its width.
+/// `relay@1`: `close` and `open` with an effect by safe side and the state pair `contact`
+/// (with `pulse`), safe positions `open` and `closed` without a default, the groups
+/// `readback`, `pulse` and `metering`, and a twin of `state` with a pulse that opens again
+/// after its width.
 pub fn std_relay_v1() -> DeviceType {
     let by_side = |verb_name: &str| Verb {
         effect: EffectDecl::BySafeSide {
@@ -367,6 +368,7 @@ pub fn std_relay_v1() -> DeviceType {
             by_side("close"),
             by_side("open"),
             Verb {
+                pair: Some(name("contact")),
                 timing: Some(Timing::DeviceTimed {
                     by: Some(name("width")),
                 }),
@@ -424,9 +426,10 @@ pub fn std_relay_v1() -> DeviceType {
 }
 
 /// `debugger@1`: the base verbs and readings of design 3 with the event `halted`, the groups
-/// `flash`, `symbols`, `script`, `trace` and `target_power`, safe positions `leave` (the
-/// default, nothing sent), `halt` and `disconnect`, and a twin with the state machine of
-/// `state`, the memory and symbol tables, and the image state.
+/// `flash`, `symbols`, `script`, `trace` and `target_power` (whose `power_on` takes the
+/// voltage held against the limit kind `voltage`, which the role's `feeds` rail binds), safe
+/// positions `leave` (the default, nothing sent), `halt` and `disconnect`, and a twin with the
+/// state machine of `state`, the memory and symbol tables, and the image state.
 pub fn std_debugger_v1() -> DeviceType {
     let confirmed = |verb: Verb| Verb {
         confirmed_by: Some(name("state")),
@@ -477,7 +480,7 @@ pub fn std_debugger_v1() -> DeviceType {
             ],
             default: Some(name("leave")),
         },
-        limit_kinds: Vec::new(),
+        limit_kinds: vec![name("voltage")],
         groups: names(&["flash", "symbols", "script", "trace", "target_power"]),
         verbs: vec![
             confirmed(stimulate("connect", Vec::new())),
@@ -527,7 +530,7 @@ pub fn std_debugger_v1() -> DeviceType {
                 Some("target_power"),
                 "power_on",
                 EffectClass::Energize,
-                Vec::new(),
+                vec![limited("voltage", Dimension::Voltage, "voltage")],
             ),
             verb(
                 Some("target_power"),

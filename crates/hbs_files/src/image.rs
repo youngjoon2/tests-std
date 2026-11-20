@@ -3,6 +3,8 @@
 
 use hbs_schema::AddressRange;
 
+use crate::excerpt::Excerpt;
+
 /// The most bytes an image file may have.
 pub const IMAGE_BYTES_MAX: u64 = 64 << 20;
 
@@ -27,11 +29,13 @@ pub enum ImageError {
     /// The file has no bytes: it loads nothing that a range could name.
     Empty,
     /// The bytes are of `format` and break it at byte `at`: a short header, a bad checksum,
-    /// a missing end record, overlapping segments.
+    /// a missing end record, overlapping segments. `excerpt` is the excerpt at byte `at` of an
+    /// Intel HEX file, a text; an ELF file is not a text and has none.
     Malformed {
         format: ImageFormat,
         at: u64,
         detail: String,
+        excerpt: Option<Box<Excerpt>>,
     },
     /// A raw binary and no base address was given.
     BaseMissing,

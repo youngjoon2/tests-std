@@ -1,10 +1,11 @@
 //! Creating a run folder, storing inputs and appending record lines (`hbs_run_store.md` 3 to 5),
 //! and the attachment files of contract 29c (`hbs_run_store.md` 14, stage stub).
 
+use crate::units::LineUnits;
 use crate::{INPUTS_FOLDER, RECORD_FILE, StoreError};
 use hbs_record::{Event, EventBody};
-use hbs_schema::{Digest, Name, Source, UnitTable};
-use hbs_wire::record::{encode_line, unit_table};
+use hbs_schema::{Digest, Name, Source};
+use hbs_wire::record::encode_line;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -31,11 +32,8 @@ pub struct RunStore {
     source: Source,
     /// The number of lines written, so the `n` of the next one.
     written: u64,
-    /// The unit table the lines are written with: the product table until a header is
-    /// written, then the table of the first header written (`hbs_run_store.md` 5).
-    units: UnitTable,
-    /// Whether a header line was written, so `units` is that header's.
-    header_written: bool,
+    /// The unit table of the next line (`hbs_run_store.md` 5): the rule `read_run` reads with.
+    units: LineUnits,
     /// The system's text of the write or flush of a line that failed. Once set, the record
     /// takes no more lines: nothing is written after a torn line.
     failed: Option<String>,
@@ -81,8 +79,7 @@ pub fn create_run(
         file,
         source,
         written: 0,
-        units: UnitTable::product(),
-        header_written: false,
+        units: LineUnits::new(),
         failed: None,
     })
 }
@@ -131,9 +128,10 @@ impl RunStore {
     }
 
     /// Writes one record line: assigns the next `n` (from 0), stamps the store's source,
-    /// writes the line and its LF, and returns `n` after the line is on disk. The line is
-    /// written with the unit table of the first header written, the product table before it
-    /// (`hbs_wire::record::unit_table`); that header line is written with its own table.
+    /// writes the line and its LF, and returns `n` after the line is on disk. The lines after
+    /// the first header written are written with the unit table of that header
+    /// (`hbs_wire::record::unit_table`); that header line and the lines before it with the
+    /// product table, as [`crate::read_run`] reads them.
     ///
     /// Nothing is written, and the next line keeps this `n`, when the body is a header whose
     /// `target` is not the store's source ([`StoreError::SourceMismatch`]) or when the codec
@@ -157,17 +155,11 @@ impl RunStore {
             source: self.source,
             body: body.clone(),
         };
-        // The first header gives the table. The problems of its declarations need no place
-        // here: a symbol the table leaves out is refused on the line that uses it.
-        let header_units = match body {
-            EventBody::Header(header) if !self.header_written => Some(unit_table(header).0),
-            _ => None,
-        };
-        let units = header_units.as_ref().unwrap_or(&self.units);
-        let mut line = encode_line(&event, units).map_err(|error| StoreError::Line {
-            number: n + 1,
-            error,
-        })?;
+        let mut line =
+            encode_line(&event, self.units.table()).map_err(|error| StoreError::Line {
+                number: n + 1,
+                error,
+            })?;
         line.push('\n');
         // The line and its LF in one write, then flushed: a line `append` returned for is
         // whole on disk.
@@ -184,10 +176,8 @@ impl RunStore {
             });
         }
         self.written = n + 1;
-        if let Some(units) = header_units {
-            self.units = units;
-            self.header_written = true;
-        }
+        // Only a line on disk passes: a refused header gives no table.
+        self.units.passed(body);
         Ok(n)
     }
 

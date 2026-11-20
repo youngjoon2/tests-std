@@ -29,6 +29,7 @@ poll_period = "100 ms"
 
 [group.pulse.verb.pulse]
 effect = "energize"
+pair = "contact"
 timing = "device_timed"
 timed_by = "width"
 [group.pulse.verb.pulse.param.width]

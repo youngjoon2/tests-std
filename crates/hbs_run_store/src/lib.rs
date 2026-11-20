@@ -19,6 +19,7 @@
 
 mod read;
 mod store;
+mod units;
 
 use hbs_record::Event;
 use hbs_schema::Digest;

@@ -10,7 +10,7 @@ use hbs_catalog::fixtures::{
     std_can_v1, std_console_v1, std_debugger_v1, std_raw_v1, std_relay_v1, std_supply_v1, supply_v1,
 };
 use hbs_catalog::{DeviceType, TwinEmit, TwinExpr, TwinLater, TwinRule, TwinTable};
-use hbs_schema::fixtures::{name, volts};
+use hbs_schema::fixtures::{name, type_name, volts};
 use hbs_schema::{Name, Rating, UnitTable, Value, ValueType};
 use hbs_script::CompareOp;
 use hbs_script::fixtures::{
@@ -124,11 +124,13 @@ fn an_entry_for_a_member_with_parameters_of_contract_24_is_not_run_yet() {
     with_param(&mut reading, ValueType::Int);
     assert_eq!(refused(&reading), Some(SimError::NotInThisStage), "reading");
 
+    // Every value type of contract 22 that section 4.6 names, each alone.
     for value_type in [
         ValueType::Bytes,
         ValueType::Address,
         ValueType::Path,
         ValueType::Image,
+        ValueType::Role(type_name("supply")),
         ValueType::Unit,
     ] {
         let mut verb = supply_v1();

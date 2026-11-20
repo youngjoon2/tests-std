@@ -40,7 +40,9 @@ pub struct PackPart {
     pub manifest: Option<ManifestPart>,
     /// The state the loader gives the pack.
     pub state: PackState,
-    /// The pack digest over the listed files. `None` when a listed file could not be read.
+    /// The pack digest over the listed files. `None` when a listed file could not be read:
+    /// such a part is never selected and has no entry in `Registry::packs` (`hbs_catalog.md`
+    /// 23.4, step 3); its problems say which file.
     pub digest: Option<Digest>,
     /// How the project's `[pack]` pin for this id, if any, fits the manifest's version.
     pub pin: PinFit,
@@ -113,12 +115,11 @@ pub enum PartProblem {
     },
     /// A command file whose bytes are not UTF-8.
     NotText { file: String },
-    /// A listed file, or a file a `[[type]]` or `[[command]]` names, is not there.
+    /// A listed file is not there. Every file a `[[type]]` or `[[command]]` of a decoded
+    /// manifest names is listed: the manifest decoder refuses another (`file-not-listed`).
     Missing { file: String },
     /// A file is there but could not be read, or is larger than the loader's bound.
     Unreadable { file: String, detail: String },
-    /// A file a `[[type]]` or `[[command]]` names that `files` does not list. It is not read.
-    NotListed { file: String },
     /// Findings of decoding a type file or of parsing a command file. Made by `build`.
     Findings {
         file: String,
@@ -138,12 +139,6 @@ pub enum PlaceProblem {
     },
     /// A folder of the product place without `pack.toml`.
     ManifestMissing { place: PackPlace, folder: String },
-    /// The manifest's `id` is not the folder's name.
-    FolderName {
-        place: PackPlace,
-        folder: String,
-        id: String,
-    },
     /// The place holds more pack folders than the loader's bound. Nothing is cut silently.
     TooMany { place: PackPlace, limit: usize },
     /// A manifest larger than the loader's bound.

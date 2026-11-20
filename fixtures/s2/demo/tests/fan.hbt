@@ -12,7 +12,7 @@ test Spin up
   about 팩의 그룹으로 팬을 돌리고 속도를 보며 경보가 없는지 본다
   call demo.spin_up fan=cooler speed=1200rpm
     within 1 s
-      expect cooler.speed in 1100 rpm .. 1300 rpm
+      expect cooler.speed in 1100 rpm .. 1300 rpm for 200 ms
       never cooler.alarm
   teardown
     cooler.stop

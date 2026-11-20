@@ -16,7 +16,7 @@ pub enum BenchKind {
     ValueType,
     /// A `schema` other than 1.
     SchemaUnknown,
-    /// A text that must be a name (or a dotted name, or a type id) and is not.
+    /// A text that must be a name (or a type name, a dotted name, a type id) and is not.
     NameInvalid,
     /// A name that differs from the name its file or folder was given under.
     NameMismatch,
@@ -60,6 +60,8 @@ pub enum BenchKind {
     ExtendsInvalid,
     /// A profile with `extends` given to the decoder of one file without its chain.
     ExtendsNeedsChain,
+    /// An empty chain of layers: there is no file to resolve. Its range is `0..0`.
+    ChainEmpty,
     /// A number outside the range the key takes (a duration not above zero, a negative
     /// address).
     ValueOutOfRange,
@@ -121,6 +123,7 @@ impl BenchKind {
             BenchKind::LimitOrder => "limit-order",
             BenchKind::ExtendsInvalid => "extends-invalid",
             BenchKind::ExtendsNeedsChain => "extends-needs-chain",
+            BenchKind::ChainEmpty => "chain-empty",
             BenchKind::ValueOutOfRange => "value-out-of-range",
             BenchKind::DigestInvalid => "digest-invalid",
             BenchKind::AddressRangeInvalid => "address-range-invalid",
@@ -184,6 +187,7 @@ impl BenchKind {
             | BenchKind::NotSupportedYet
             | BenchKind::MemberDuplicate
             | BenchKind::SafeOrderEmpty
+            | BenchKind::ChainEmpty
             | BenchKind::LimitOrder
             | BenchKind::ValueOutOfRange
             | BenchKind::AddressRangeOrder
@@ -225,6 +229,7 @@ impl BenchKind {
             BenchKind::ExtendsNeedsChain => {
                 "`extends`가 있는 프로필은 물려받는 사슬과 함께 읽어야 한다"
             }
+            BenchKind::ChainEmpty => "풀 프로필 사슬이 비어 있다: 층이 하나도 없다",
             BenchKind::ValueOutOfRange => "이 키가 받는 범위 밖의 값이다",
             BenchKind::DigestInvalid => "다이제스트의 꼴(`sha256:`과 소문자 16진수 64자)이 아니다",
             BenchKind::AddressRangeInvalid => "주소 범위의 꼴(`0x<16진수> .. 0x<16진수>`)이 아니다",

@@ -375,6 +375,43 @@ fn invoke_refuses_what_its_member_does_not_declare_and_refusals_change_nothing()
     assert_eq!(finished.code, Some(0));
 }
 
+/// W-1 (`hbs_wire.md` 4 and 17.5): the refusal of an argument repeats it in the standard
+/// escapes, so a stage-1 request that writes the argument with other escapes gets the same
+/// answer as the one without them, as before the argument's value became `RawJson`.
+#[test]
+fn a_refused_argument_gets_the_same_answer_whatever_escapes_it_came_with() {
+    if supervised("session::a_refused_argument_gets_the_same_answer_whatever_escapes_it_came_with")
+    {
+        return;
+    }
+    let case = case_folder();
+    let mut simulator = Simulator::on(&case, &board_a());
+    let opened: DeviceOpened = result(&simulator.send(Method::DeviceOpen, &opening("main")));
+    assert_eq!(opened.device, "d1");
+    let set = |voltage: &str| {
+        let mut request = call(
+            "d1",
+            "set",
+            &[("voltage", "", Some("V")), ("limit", "2", Some("A"))],
+        );
+        request.args[0].1.value = raw_json(voltage);
+        request
+    };
+    for (plain, escaped) in [
+        (r#""twelve""#, r#""\u0074welve""#),
+        (r#""twelve""#, r#""tw\u0065lv\u0065""#),
+        (r#""/twelve""#, r#""\/twelve""#),
+    ] {
+        let answer = simulator.send(Method::DeviceInvoke, &set(plain));
+        assert_rejected(&answer, plain);
+        let reply = simulator.send(Method::DeviceInvoke, &set(escaped));
+        assert_rejected(&reply, escaped);
+        assert_eq!(error(&reply), error(&answer), "{escaped}");
+    }
+    let finished = simulator.finish();
+    assert_eq!(finished.code, Some(0));
+}
+
 #[test]
 fn a_safe_plan_takes_only_the_stage_1_shape_and_safe_runs_the_stored_plan() {
     if supervised("session::a_safe_plan_takes_only_the_stage_1_shape_and_safe_runs_the_stored_plan")

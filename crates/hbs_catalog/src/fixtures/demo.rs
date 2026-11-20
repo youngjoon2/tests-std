@@ -8,7 +8,8 @@
 //! The values are struct literals; nothing is read from the text. No tree is declared here
 //! (annex B OD-D-16 (a), as for the std pack): the wave package declares the trees it needs.
 //! The pack's unit `rpm` (dimension `demo.rotation`, factor 1) is a struct literal; the table
-//! of the registry is the one `UnitTable::with_units` gives for the declaration.
+//! of the registry is the one `UnitTable::with_units` gives for the declaration, and a
+//! declaration it refuses stops the fixture.
 
 use std::sync::Arc;
 
@@ -61,7 +62,7 @@ pub fn digest_demo_pack() -> Digest {
 pub fn digest_demo_registry() -> Digest {
     known(
         "digest_demo_registry",
-        "sha256:db70deaf3afe9424e1fb6614dfab7c5e950781e65f8e93a48a8a0bae080936e2",
+        "sha256:9a02470552add0c348cccb95414720a352337b9ffa19d93b7e5c2a87d25e7e05",
     )
 }
 
@@ -92,11 +93,15 @@ fn rpm(value: i128) -> Quantity {
 }
 
 /// The unit table of a run with the pack `demo`: the product table and `rpm`, as
-/// `UnitTable::with_units` gives it for the pack's one declaration (`hbs_schema.md` 4.6). Until
-/// `with_units` has its body (S2-N1) the table is the product table alone.
+/// `UnitTable::with_units` gives it for the pack's one declaration (`hbs_schema.md` 4.6). A
+/// problem of that declaration is a `panic!` that names it: the table is never the product
+/// table alone without a word.
 pub fn units_demo() -> UnitTable {
     let demo = type_name("demo");
-    let (units, _) = UnitTable::product().with_units(&[(&demo, &[rpm_declaration()][..])]);
+    let (units, problems) = UnitTable::product().with_units(&[(&demo, &[rpm_declaration()][..])]);
+    if !problems.is_empty() {
+        panic!("units_demo: `with_units` refused the declaration of `rpm`: {problems:?}");
+    }
     units
 }
 

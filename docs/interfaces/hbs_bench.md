@@ -60,7 +60,7 @@ pub enum BenchKind { KeyUnknown, KeyMissing, ValueType, SchemaUnknown, NameInval
     SimModelMissing, NotSupportedYet,
     // 계약 23(25절)
     MemberDuplicate, RoleUnknown, SafeOrderEmpty, LimitUnknown, LimitBindingConflict, LimitOrder, ExtendsInvalid,
-    ExtendsNeedsChain, ValueOutOfRange, DigestInvalid, AddressRangeInvalid, AddressRangeOrder, AddressInvalid,
+    ExtendsNeedsChain, ChainEmpty, ValueOutOfRange, DigestInvalid, AddressRangeInvalid, AddressRangeOrder, AddressInvalid,
     WireInvalid, PathForm, FileNotListed, IdNamespace, VersionInvalid, KeyConflict, UnitInManifest, WordUnknown,
     NotInThisStage }                                                          // + Copy
 impl BenchKind { pub fn as_str(&self) -> &'static str; }
@@ -88,6 +88,10 @@ impl DutProfile { pub fn limit(&self, role: &Name, kind: &Name) -> LimitLookup; 
 
 - `LimitLookup`에는 clippy의 `large_enum_variant`를 이유와 함께 받아들인 표시가 있다. 계획이 `Bound(LimitBinding)`을 평범한 데이터로 정했기 때문이다. 그대로 둔다.
 - 이 계약의 타입에는 `Display` 구현이 없다. 진단을 `파일:줄:칸`으로 보이는 일은 원문을 가진 쪽이 `range`에서 한다(`hbs_schema.md` 9.2절). 사용자가 보는 글은 계약 21의 `hbs_cli.md`가 가진다.
+- 이름의 꼴은 이 문서에서 두 말로만 쓴다(29절의 17).
+  - **타입 이름 꼴**: `TypeName::new`가 받는 글. 이름 하나, 또는 이름 여럿을 점 하나씩으로 이은 것이다(`supply`, `std`, `acme.relay8`, `hbs_schema.md` 5절).
+  - **점으로 한정한 이름**: 점이 하나 이상 든 타입 이름 꼴이다(`std.can`, `acme.relay8`). 맨 이름(`supply`, `std`)은 타입 이름 꼴이지만 점으로 한정한 이름이 아니다.
+  - 판이 붙은 글(`supply@1`)은 둘 다 아니다.
 
 ## 3. 한계의 묶음 (`DutProfile::limit`)
 
@@ -147,7 +151,7 @@ impl DutProfile { pub fn limit(&self, role: &Name, kind: &Name) -> LimitLookup; 
 
 | 키 | TOML 값 | 필수 | 모델 | 확인 |
 |---|---|---|---|---|
-| `type` | 글 | 예 | `type_name` | 타입 이름(점으로 한정한 이름 포함, `hbs_schema.md` 5절)이 아니면 `name-invalid`. `supply@1`처럼 판이 붙은 글도 그렇다 |
+| `type` | 글 | 예 | `type_name` | 타입 이름 꼴(2절: 맨 이름과 점으로 한정한 이름)이 아니면 `name-invalid`. `supply@1`처럼 판이 붙은 글도 그렇다 |
 | `feeds` | 글 | 아니오 | `feeds` | 이름이 아니면 `name-invalid`. 이 파일의 `rail` 표에 그 이름의 항목이 없으면 `rail-unknown`. 그 레일 항목에 다른 지적이 있어도 항목이 있으면 `rail-unknown`이 아니다 |
 | `needs` | 글의 배열 | 아니오 | `needs`: 쓴 순서, 겹침도 그대로. 없으면 빈 목록 | 원소가 글이 아니면 `value-type`, 이름이 아니면 `name-invalid`(원소의 범위) |
 | `switches`, `safe`, `flash_regions`, `target` | | | | `not-supported-yet`. 값은 보지 않는다. 머리 표로 써도(`[role.main.target]`) 지적은 그 키에 하나이고 표 안은 보지 않는다 |
@@ -279,7 +283,7 @@ S2-N7이 닫을 것: `decode_sim_model(<ecu_a.sim.toml의 트리>, &UnitTable::p
 | `digest_sim_ecu_a()` | 그 파일의 `Digest`. `model.txt`의 값이다 |
 | `sim_ecu_a()` | 그 파일을 S2-N7 뒤의 `decode_sim_model`이 `UnitTable::product()`로 낼 모델: `initial` 없음, 규칙 여덟(`M1`~`M8`). 조건은 `hbs_script::fixtures::condition`으로 지었고 범위는 조건 글 안의 위치다. 효과의 글은 위 범위다 |
 
-**계약 행의 시험.** `hbs_bench/tests/ecu_a_model`: 첫 규칙이 설계 14장의 블록과 바이트까지 같다, 파일의 바이트 성질, fixture의 규칙마다 조건과 지연과 효과와 범위가 글과 같다, 시나리오가 기대는 사실(`M1`과 `M2`는 디버거의 상태만 다르다, 신원 값이 `ecu_a`의 `[identify]`와 같다), 프로필이 이 파일을 가리킨다, 다이제스트 파일. `hbs_files/tests/model_file`: 바이트의 SHA-256이 `model.txt`와 fixture의 값이다, `parse_toml`이 읽는다. `hbs_sim/tests/twin_forms`, `tests/premises_s2`: 이 모델과 std 타입 다섯의 세계가 이 단계에 `NotInThisStage`이고, 그 기준 표(`hbs_sim.md` 13.7~13.11절)가 기대는 모델의 사실.
+**계약 행의 시험.** `hbs_bench/tests/ecu_a_model`: 첫 규칙이 설계 14장의 블록과 바이트까지 같다, 파일의 바이트 성질, fixture의 규칙마다 조건과 지연과 효과와 범위가 글과 같다, 시나리오가 기대는 사실(`M1`과 `M2`는 디버거의 상태만 다르다. 프로필 `[identify]`가 읽는 주소와 견주는 값을 그 파일의 글과 `dut_ecu_a()`에서 꺼내고, 모델의 규칙 하나만이 조건과 지연 없이 그 역할의 `memory` 표의 그 주소에 그 값을 `put`한다), 프로필이 이 파일을 가리킨다, 다이제스트 파일. `hbs_files/tests/model_file`: 바이트의 SHA-256이 `model.txt`와 fixture의 값이다, `parse_toml`이 읽는다. `hbs_sim/tests/twin_forms`, `tests/premises_s2`: 이 모델과 std 타입 다섯의 세계가 이 단계에 `NotInThisStage`이고, 그 기준 표(`hbs_sim.md` 13.7~13.11절)가 기대는 모델의 사실.
 
 ### 5.4 계획의 글자보다 더 정한 것 (계약 24)
 
@@ -577,7 +581,7 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 | 함수 | 골격의 답 | 채우는 꾸러미 |
 |---|---|---|
 | `decode_dut_layer`, `decode_bench`, `decode_project`, `decode_manifest` | 값 `None`과 진단 하나: 종류 `not-in-this-stage`, 심각도 error, 층 structure, 범위는 뿌리 표(문서 전체) | S2-N7 |
-| `resolve_profile` | 값 `None`과 진단 하나 `not-in-this-stage`(범위 `0..0`). S2-N7 전에는 `DutLayer`를 만드는 길이 없으므로 이 답에 닿는 입력도 없다 | S2-N7 |
+| `resolve_profile` | 값 `None`과 진단 하나: 종류 `not-in-this-stage`, 심각도 error, 층 structure, 범위 `0..0`(트리를 받지 않는다, 25절). S2-N7 전에는 `DutLayer`를 만드는 길이 없으므로 이 답에 닿는 입력은 빈 사슬(`&[]`)뿐이다 | S2-N7 |
 | `resolve_wiring` | `Wiring { roles: [], problems: [WiringProblem::NotInThisStage] }` | S2-N7 |
 | `intersect` | `Err(IntersectError::NotInThisStage)` | S2-N7 |
 | `safety_fingerprint_text` | `Err(FingerprintError::NotInThisStage)` | S2-N7 |
@@ -586,7 +590,7 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 
 ### 15.2 넓힌 멤버와 그 불변식 (W-3의 모양 바뀜)
 
-계약 23은 병합된 크레이트가 읽는 두 구조체에 멤버를 더했다(계획 W-3, 이름으로 적는다). 1단계 복호기와 모든 1단계 fixture의 값에서 새 멤버는 "선언 없음"이다(`None`, 빈 목록). 빌더 `fixtures::dut_profile`, `fixtures::role`이 새 멤버를 "선언 없음"으로 채운다. `BenchKind`에 갈래 22개를 더했다(`#[non_exhaustive]`가 아니다: 이 크레이트 밖에서 빠짐없이 `match`하는 곳은 없다).
+계약 23은 병합된 크레이트가 읽는 두 구조체에 멤버를 더했다(계획 W-3, 이름으로 적는다). 1단계 복호기와 모든 1단계 fixture의 값에서 새 멤버는 "선언 없음"이다(`None`, 빈 목록). 빌더 `fixtures::dut_profile`, `fixtures::role`이 새 멤버를 "선언 없음"으로 채운다. `BenchKind`에 갈래 23개를 더했다(`#[non_exhaustive]`가 아니다: 이 크레이트 밖에서 빠짐없이 `match`하는 곳은 없다).
 
 | 멤버 | 뜻 | 불변식(복호한 값에서) |
 |---|---|---|
@@ -692,7 +696,7 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 - 풀린 프로필의 값의 범위는 그 값을 쓴 층의 파일 안이다. `inherited`가 그 항목의 조상을 말한다. `source_of(path)`는 `inherited`에서 그 경로의 조상을 답하고, 잎이 쓴 항목과 없는 항목에는 `None`이다(진짜 본문).
 - 결합 확인(`rail-unknown`, `role-unknown`, `limit-unknown`, `limit-binding-conflict`, 레일과 한계의 순서)은 풀린 프로필에서 한다. 키가 잎에 있는 지적은 그 키나 값의 범위다. 조상의 키만으로 생기는 지적은 잎의 `extends` 값의 범위에 종류 `extends-invalid`다. 조상은 그것을 잎으로 복호할 때 자기 지적을 보인다.
 - 층의 지적(층 하나만 보고 아는 것)은 `decode_dut_layer`가 그 층의 파일에서 낸다. `resolve_profile`의 진단은 모두 잎의 파일 범위다.
-- 빈 사슬(`&[]`)은 값도 진단도 없다: 지적을 둘 파일이 없다. 호출자는 언제나 `read_profile_chain`이 준 사슬(비지 않는다)을 넘긴다.
+- 빈 사슬(`&[]`)은 값이 없고 진단 하나다: 종류 `chain-empty`, 심각도 error, 층 structure, 범위 `0..0`(지적을 둘 파일이 없다). 호출자는 언제나 `read_profile_chain`이 준 사슬(비지 않는다)을 넘기므로, 이 진단은 사슬을 거치지 않은 호출자의 잘못을 보인다(29절의 18).
 - 예: `ecu_b`는 `[rail.vbat]`, `[image]`, `[var]`를 쓰고 나머지를 `ecu_a`에서 물려받는다(`dut_ecu_b()`, 27절).
 
 ## 18. `$dut` 값 (`value_at`, `values`)
@@ -724,7 +728,7 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 
 | 키 | TOML 값 | 필수 | 모델 | 확인 |
 |---|---|---|---|---|
-| `driver` | 글 | 예 | `driver`(값의 범위) | 점으로 한정한 이름이 아니면 `name-invalid`. 레지스트리에 있는지는 보지 않는다 |
+| `driver` | 글 | 예 | `driver`(값의 범위) | 점으로 한정한 이름(2절)이 아니면 `name-invalid`. 맨 이름(`console`)도 그렇다. 레지스트리에 있는지는 보지 않는다 |
 | `address` | 글 | 예 | `address`(값의 범위) | `<전송>:<나머지>`. 첫 `:` 앞이 전송이고 이름이어야 하며 나머지는 비지 않는다. 아니면 `address-invalid`. 나머지의 꼴은 읽지 않는다(계약 32) |
 | `unit` | 정수 | 아니오 | `unit` | 0 이상 `u32` 안이 아니면 `value-out-of-range` |
 | `expect` | 글의 표 | 아니오 | `expect`: 키 순서 | 키는 이름, 값은 글(`value-type`) |
@@ -792,8 +796,8 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 | 키 | TOML 값 | 필수 | 모델 | 확인 |
 |---|---|---|---|---|
 | `schema` | 정수 | 예 | 남지 않는다 | 4절과 같다 |
-| `pack` | 표 | 아니오 | `packs`: 키 순서 | `<팩 id> = "<버전 범위>"`. 키가 점으로 한정한 이름이 아니면 `name-invalid`(점이 든 키는 따옴표로 쓴다: `"acme.relay8"`). 값이 글이 아니면 `value-type`, 범위로 읽히지 않으면 `version-invalid` |
-| `type` | 표 | 아니오 | `types`: 키 순서 | `<타입 이름> = <major>`. 키는 점으로 한정한 이름. 값이 정수가 아니면 `value-type`, 0 이상 `u32` 안이 아니면 `value-out-of-range` |
+| `pack` | 표 | 아니오 | `packs`: 키 순서 | `<팩 id> = "<버전 범위>"`. 키가 타입 이름 꼴(2절)이 아니면 `name-invalid`. 맨 이름(`demo = "=0.1.0"`)과 점으로 한정한 이름(따옴표로 쓴다: `"acme.relay8"`)을 다 받는다. 값이 글이 아니면 `value-type`, 범위로 읽히지 않으면 `version-invalid` |
+| `type` | 표 | 아니오 | `types`: 키 순서 | `<타입 이름> = <major>`. 키가 타입 이름 꼴(2절: `supply = 1`, `"demo.fan" = 1`)이 아니면 `name-invalid`. 값이 정수가 아니면 `value-type`, 0 이상 `u32` 안이 아니면 `value-out-of-range` |
 | 그 밖 | | | | `key-unknown` |
 
 이 파일은 고정만 하고 무엇도 허용하지 않는다. 같은 이름이 두 번 나올 수 없다(TOML이 거부한다).
@@ -810,12 +814,12 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 
 | 키 | 확인 |
 |---|---|
-| `id` | 점으로 한정한 이름(`name-invalid`). `expected_id`(팩 폴더의 이름)와 다르면 `name-mismatch` |
+| `id` | 타입 이름 꼴(2절: `std`, `demo`, `acme.relay8`)이 아니면 `name-invalid`. `expected_id`(팩 폴더의 이름)와 다르면 `name-mismatch` |
 | `version` | `Version::parse`로 읽히지 않으면 원문과 함께 `version-invalid`(FB-2) |
 | `host_api` | `VersionReq::parse`로 읽히지 않으면 `version-invalid` |
 | `license` | 글. SPDX의 꼴은 보지 않는다 |
 | `files` | 경로 글의 배열. 원소마다 경로 규칙(아래). `pack.toml` 자신이 없으면 `files`의 값에 `file-not-listed` |
-| `[[driver]]` | `id`(한정한 이름, id 규칙), `implements`(타입 id 글의 배열 `relay@1`, 아니면 `name-invalid`), `groups`, `transports`, `open_effects`(이름의 배열), `identify`(글), `settings`, `target`(`<이름> = { type = "<타입 낱말>", range = "<범위>", default = "<값>" }`의 표: `ParamSchema`, `type`은 필수), 그리고 `descriptor`(경로)나 `run`(아래) 가운데 정확히 하나: 둘 다 없으면 `key-missing`, 둘 다 있으면 뒤의 키에 `key-conflict` |
+| `[[driver]]` | `id`(점으로 한정한 이름(2절)이 아니면 `name-invalid`. 벤치의 `driver`가 이 id를 부른다(19절). 그리고 id 규칙), `implements`(타입 id 글의 배열 `relay@1`, 아니면 `name-invalid`), `groups`, `transports`, `open_effects`(이름의 배열), `identify`(글), `settings`, `target`(`<이름> = { type = "<타입 낱말>", range = "<범위>", default = "<값>" }`의 표: `ParamSchema`, `type`은 필수), 그리고 `descriptor`(경로)나 `run`(아래) 가운데 정확히 하나: 둘 다 없으면 `key-missing`, 둘 다 있으면 뒤의 키에 `key-conflict` |
 | `[[type]]` | `file`(경로, 필수) |
 | `[[command]]` | 그룹 꼴: `id`(`<팩>.<그룹>@<major>`)와 `file`(경로). 코드 꼴: `id`, `run`, `params`(`ParamSchema`의 표), `outputs`(`<이름> = { unit, origin, class }`: `origin`은 `hbs_schema::Origin`의 철자, 아니면 `word-unknown`), `roles`(`<역할> = "<타입 이름>"`), `effects`(`EffectClass`의 철자의 배열, 아니면 `word-unknown`), `sim`(`"host_only"`만, 아니면 `word-unknown`). `file`과 `run`이 함께 있으면 `key-conflict` |
 | `[[unit]]` | 키에 `unit-in-manifest`. 2단계에는 팩 단위를 그 단위를 쓰는 타입 파일에 선언한다(계획 2절의 22, OD-41 (a)). 매니페스트의 단위는 아직 열린 결정이다 |
@@ -823,7 +827,7 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 
 - `run`: `{ program = "<경로>" }` 또는 `{ interpreter = "<이름>", args = ["..", ..] }`. 다른 꼴은 `value-type`이나 `key-unknown`. 설계 4의 `bin\\adapter.exe`처럼 `\`가 든 경로는 `path-form`이다(구분자는 `/`, OD-17).
 - 경로 규칙: 매니페스트의 모든 경로는 팩 폴더에서의 상대 경로이고 `/`로 나눈다. `..` 조각, 드라이브, `:`, 앞의 `/`, `\`, 빈 조각이 있으면 `path-form`이다. 그리고 `files`에 나열되어야 한다(`file-not-listed`, 설계 4: "나열되지 않은 파일은 호스트가 읽지 않는다").
-- id 규칙(OD-17, 부록 B OD-D-13 (a)): 팩이 선언하는 모든 id(드라이버, 명령, 그룹 명령)는 팩 id의 첫 점 조각으로 시작한다. 아니면 `id-namespace`. 팩 `std`만 예외이고 맨 이름을 선언한다.
+- id 규칙(OD-17, 부록 B OD-D-13 (a)): 팩이 선언하는 모든 id(드라이버, 명령, 그룹 명령)는 팩 id의 첫 점 조각으로 시작한다. 아니면 `id-namespace`. 팩 `std`만 예외이고 맨 이름을 선언한다. 드라이버의 `id`는 `std`에서도 점으로 한정한 이름이다(위 `[[driver]]`).
 - 코드 명령은 복호하고 나열한다. 계약 39 전에는 아무것도 그것을 돌리지 않는다.
 - 이 크레이트는 매니페스트가 가리키는 파일을 읽지 않는다. 타입 파일을 복호하는 것은 `Registry::build`(계약 26), 팩 다이제스트는 `hbs_files::pack_digest`다.
 
@@ -841,6 +845,7 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 | `limit-order` | error | structure | 그 한계의 표 | 16.3절 |
 | `extends-invalid` | error | binding | 잎의 `extends` 값 | 17절 |
 | `extends-needs-chain` | error | binding | `extends` 키 | 16.7절 |
+| `chain-empty` | error | structure | `0..0`(파일이 없다) | 17절 |
 | `value-out-of-range` | error | structure | 그 값 | 16.1, 16.5, 19, 23절 |
 | `digest-invalid` | error | syntax | 그 값 | 16.5절 |
 | `address-range-invalid` | error | syntax | 그 원소 | 16.2절 |
@@ -854,7 +859,7 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 | `key-conflict` | error | structure | 뒤에 쓴 키 | 24절 |
 | `unit-in-manifest` | error | structure | `unit` 키 | 24절 |
 | `word-unknown` | error | structure | 그 값(배열이면 그 원소) | 24절 |
-| `not-in-this-stage` | error | structure | 뿌리 표 | 15.1절의 골격. S2-N7이 없앤다 |
+| `not-in-this-stage` | error | structure | 뿌리 표(문서 전체). 트리를 받지 않는 `resolve_profile`은 `0..0` | 15.1절의 골격. S2-N7이 없앤다 |
 
 - 종류 이름은 이 계약이 정한다(OD-27의 규칙). 계약 22의 오류 말뭉치에 이 이름들을 넘긴다(부록 B F-1).
 - 배선의 문제는 진단이 아니라 `WiringProblem`의 값이다(20절). 문서의 범위가 아니라 대상의 글을 가진다.
@@ -863,7 +868,7 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 
 ### 26.1 보장
 
-1. 7절의 보장이 모든 복호기에 그대로다: panic이 없고, 오류 지적이 있는 파일은 값이 없고, 모든 지적에 그 파일의 범위가 있고, 값을 지어내지 않고, 같은 입력은 같은 결과다.
+1. 7절의 보장이 모든 복호기에 그대로다: panic이 없고, 오류 지적이 있는 파일은 값이 없고, 모든 지적에 그 파일의 범위가 있고, 값을 지어내지 않고, 같은 입력은 같은 결과다. 값이 없는 답에는 언제나 오류 지적이 있다. 파일이 없는 지적(빈 사슬의 `chain-empty`, 골격 `resolve_profile`의 `not-in-this-stage`)만 범위가 `0..0`이다.
 2. `resolve_profile`은 쓴 표를 물려받은 표와 합치지 않는다. `resolve_wiring`과 `limit`은 두 후보 가운데 고르지 않는다(복호한 값에서).
 3. `value_at`은 18절의 표 밖의 경로에 값을 주지 않는다. `values`는 `value_at`과 어긋나지 않는다.
 4. `wires_for`는 덮어쓰지 않고 버리지 않는다.
@@ -934,13 +939,13 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 - `tests/example`: 파일마다 설계 14의 블록과 바이트로 같거나 27.1절의 줄만 더했다. 다이제스트 파일이 fixture의 값을 그 차례로 든다. fixture의 모든 범위가 글을 가리킨다. `dut_ecu_b()`의 물려받은 항목이 `dut_ecu_a()`의 것이다. `alive_id`가 `ecu_a`에 있고 `ecu_b`에 없다.
 - `tests/versions`: 23절의 읽기와 맞춤의 표. `tests/dut_values`: 18절과 3절(넓힌 `limit`). `tests/wire_lists`: 20절의 `wires_for`.
 - `tests/skeleton`: 15.1절의 골격 답. 1단계 복호기가 계약 23의 키에 1단계 답을 지킨다.
-- `tests/surface`, `tests/kind`, `tests/builders`: 새 타입의 파생 trait과 공개 필드, 종류 38개의 철자, 빌더가 새 멤버를 "선언 없음"으로 채운다.
+- `tests/surface`, `tests/kind`, `tests/builders`: 새 타입의 파생 trait과 공개 필드, 종류 39개의 철자, 빌더가 새 멤버를 "선언 없음"으로 채운다.
 - 파일 바이트의 다이제스트와 이미지의 바이트는 `hbs_files`의 시험이다(`hbs_files.md` 26절).
 
 ## 28. 구현 꾸러미가 닫을 것 (S2-N7)
 
 - 다섯 TOML 파일(`hbstudio.toml`, 두 프로필, 벤치, 매니페스트)이 fixture로 복호된다: `decode_project`, `decode_bench(.., Some("desk3"))`, `decode_manifest(.., Some("acme.relay8"))`, `decode_dut_layer`. `resolve_profile([ecu_b의 층, ecu_a의 층]) == dut_ecu_b()`, `resolve_profile([ecu_a의 층]) == dut_ecu_a()`.
-- 16~17절, 19~22절, 24절의 표마다 행마다 표 시험. 25절의 종류마다 사례 하나 이상(종류, 심각도, 층, 범위).
+- 16~17절, 19~22절, 24절의 표마다 행마다 표 시험. 25절의 종류마다 사례 하나 이상(종류, 심각도, 층, 범위). 빈 사슬의 `chain-empty`(17절)도 그 하나다.
 - `decode_dut_profile`이 16.7절대로 답한다. 1단계의 `not-supported-yet` 사례를 그 답으로 옮긴다.
 - 12절의 속성(panic 없음, 범위 규칙, 같은 입력의 같은 답)을 새 복호기에도.
 - `safe_order`가 없을 때, 선언했을 때, 빈 배열일 때(계획 7.2절의 S2-N7 수용).
@@ -962,7 +967,9 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 | 10 | 예제 벤치 `desk3`가 `bus`를 장비 `can1`(드라이버 `std.can`)에 배선한다 | S2-C 결정 7절이 행 d1에 맡겼다. O5와 20절(프로필의 모든 역할)대로면 `bus` 없는 `desk3`에서는 `ecu_a`와 `ecu_b`의 어떤 벤치 실행도 시작하지 않아 설계 14의 "벤치 실행"이 거짓이 된다. 드라이버 id는 설계 14의 `std.console`과 같은 꼴이고 2단계 팩은 어느 것도 선언하지 않는다(정직한 답: 레지스트리에 없는 드라이버) |
 | 11 | `ecu_a`의 `[var]`에 `alive_id = 0x123`, `ecu_b`에 `[var] boot_banner = "BOOT OK"` | S2-C 결정 9절 행 b의 5. 설계 14는 단계 끝 문서 손질에서 이 파일을 따른다(결정 7절) |
 | 12 | `hbstudio.toml`은 프로젝트 팩을 `=0.1.0`으로, std 타입 다섯을 major 1로 고정하고 std 팩은 고정하지 않는다 | OD-12 (a)의 꼴. std 팩의 버전은 계약 24(행 d2)가 정한다 |
-| 13 | 25절의 종류 이름 22개와 그 층 | 부록 B: "D-2.2의 새 지적마다 종류 하나". 철자는 계약 저자가 정한다(OD-27) |
+| 13 | 25절의 종류 이름 23개와 그 층 | 부록 B: "D-2.2의 새 지적마다 종류 하나". 철자는 계약 저자가 정한다(OD-27) |
 | 14 | `flash_regions`의 꼴: 빈칸 하나, `..`, 빈칸 하나, 1~16자리 16진수 | 부록 B: "`<address> .. <address>`, `0x`가 붙은 16진수" |
 | 15 | 매니페스트에 `schema`를 쓰면 `key-unknown`이다 | 부록 B D-2.2: "the manifest has no `schema` key" |
 | 16 | 맨 버전(`1.2.3`)은 버전 범위가 아니다 | OD-13 (a)의 꼴 셋 가운데 `x.y.z`는 `Version`의 꼴이다 |
+| 17 | 이름의 꼴을 두 말로 나눴다(2절): 타입 이름 꼴(맨 이름 포함)과 점으로 한정한 이름(점이 든 것). 프로필 역할의 `type`, `hbstudio.toml`의 `[pack]`·`[type]` 키, 매니페스트의 `id`는 타입 이름 꼴이다. 벤치의 `driver`와 매니페스트 `[[driver]]`의 `id`는 점으로 한정한 이름이고, std 팩의 드라이버도 그렇다 | 부록 B D-2.2: 벤치의 `driver`는 "a dotted driver id", 프로젝트 파일은 "Quoted keys carry dotted names (`"demo.fan" = 1`)", std는 "declares bare type names"(OD-D-13). 이 꾸러미의 자료 파일이 맨 이름을 쓴다: `supply = 1`, `id = "std"`, `id = "demo"`, `demo = "=0.1.0"`. 이 문서의 앞 판은 같은 말을 두 뜻으로 써서 그것들을 거부하는 글이었다(S2-C2 검토 F7) |
+| 18 | 빈 사슬(`resolve_profile(&[])`)은 값이 없고 `chain-empty` 하나(error, structure, 범위 `0..0`)다. 종류 `chain-empty`를 더했다. `resolve_profile` 골격 진단의 범위도 15.1절과 25절이 같게 `0..0`이다 | 부록 B D-2.2(`extends`, OD-D-7)는 빈 사슬을 말하지 않는다: "the chain is given by the caller". AGENTS 2절의 2와 6: 값이 없으면 이유가 보인다. 이 문서의 앞 판은 "값도 진단도 없다"였다(S2-C2 검토 F9) |

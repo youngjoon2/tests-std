@@ -9,7 +9,7 @@
 //! here the fixture is held against the text itself.
 
 use hbs_bench::fixtures::{
-    TEXT_DIGESTS_MODEL, TEXT_SIM_ECU_A, digest_sim_ecu_a, dut_ecu_a, sim_ecu_a,
+    TEXT_DIGESTS_MODEL, TEXT_DUT_ECU_A, TEXT_SIM_ECU_A, digest_sim_ecu_a, dut_ecu_a, sim_ecu_a,
 };
 use hbs_bench::{Rule, RuleEffect};
 use hbs_schema::{Name, Spanned};
@@ -317,8 +317,7 @@ fn the_model_fixture_is_what_the_text_says() {
 
 /// What the scenarios need from the model, as the fixture holds it (`hbs_bench.md` 5.3): the
 /// design's rule and the rule without a debugger differ only in the debugger's state, and both
-/// give the banner of `ecu_a`'s `[var]` and draw 250 mA; the identity value is the one
-/// `ecu_a`'s `[identify]` compares with.
+/// give the banner of `ecu_a`'s `[var]` and draw 250 mA. The identity value is the next test.
 #[test]
 fn the_rules_hold_what_the_scenarios_need() {
     let rules = sim_ecu_a().rules;
@@ -360,26 +359,91 @@ fn the_rules_hold_what_the_scenarios_need() {
         banner,
         Some(&hbs_bench::VarValue::Text("BOOT OK".to_owned()))
     );
-    let identify = &profile.identify;
-    assert_eq!(identify.len(), 1);
-    let Some(written) = TEXT_SIM_ECU_A
-        .lines()
-        .find(|line| line.contains("key = \"0x1FFF0000\""))
+}
+
+/// A hexadecimal text with `0x`, as the model's `put` and the profile's check write one.
+fn hex(text: &str) -> Option<i128> {
+    i128::from_str_radix(text.strip_prefix("0x")?, 16).ok()
+}
+
+/// The identity premise of S2 (plan 1.2: "the memory value at the address `ecu_a`'s
+/// `[identify]` reads"). The address and the value are taken from the profile: from the check
+/// as `ecu_a.dut.toml` writes it and from the fixture `dut_ecu_a()` that spells it. Exactly
+/// one rule of the model puts that value at that address of the memory table of the
+/// identify's role (`read32` of the debugger type reads that table), with no condition and no
+/// delay, so that the value is there before any check reads it.
+#[test]
+fn the_model_puts_the_identity_value_at_the_address_identify_reads() {
+    let profile = dut_ecu_a();
+    let [check] = profile.identify.as_slice() else {
+        panic!("ecu_a has not one identity check: {:?}", profile.identify);
+    };
+    let Some((_, written)) = TEXT_DUT_ECU_A.split_once("check = ['") else {
+        panic!("ecu_a.dut.toml has no check");
+    };
+    let Some((written, _)) = written.split_once("']") else {
+        panic!("the check of ecu_a.dut.toml is not closed");
+    };
+    let Operand::Reading {
+        role,
+        reading,
+        field: None,
+        args,
+    } = &check.left
     else {
-        panic!("no identity value");
+        panic!(
+            "the identity check does not read a reading: {:?}",
+            check.left
+        );
     };
-    assert!(written.contains("table = \"memory\""));
-    assert!(written.contains("value = \"0xEC0A0001\""));
-    let ConditionTest::Compare { value, .. } = &identify[0].test else {
-        panic!("the identity check is a comparison");
+    assert_eq!(at(written, role.range), role.value.as_str());
+    assert_eq!(at(written, reading.range), "read32");
+    let [arg] = args.as_slice() else {
+        panic!("read32 has not one argument: {args:?}");
     };
-    assert_eq!(
-        value.value,
-        ValueExpr::Integer {
-            value: 0xEC0A_0001,
-            radix: hbs_script::Radix::Hex
-        }
-    );
+    assert_eq!(at(written, arg.name.range), "addr");
+    let ValueExpr::Integer { value: address, .. } = arg.value.value else {
+        panic!("the address is not an integer: {:?}", arg.value);
+    };
+    assert_eq!(hex(at(written, arg.value.range)), Some(address));
+    let ConditionTest::Compare { op, value } = &check.test else {
+        panic!("the identity check is not a comparison: {:?}", check.test);
+    };
+    assert_eq!(op.value, CompareOp::Eq);
+    let ValueExpr::Integer {
+        value: identity, ..
+    } = value.value
+    else {
+        panic!("the identity value is not an integer: {value:?}");
+    };
+    assert_eq!(hex(at(written, value.range)), Some(identity));
+
+    let rules = sim_ecu_a().rules;
+    let puts: Vec<(&Rule, &Spanned<String>)> = rules
+        .iter()
+        .flat_map(|rule| {
+            rule.effects.iter().filter_map(move |effect| match effect {
+                RuleEffect::Put {
+                    role: put_role,
+                    table,
+                    key,
+                    value,
+                } if *put_role == role.value
+                    && table.as_str() == "memory"
+                    && hex(&key.value) == Some(address) =>
+                {
+                    Some((rule, value))
+                }
+                _ => None,
+            })
+        })
+        .collect();
+    let [(rule, put)] = puts.as_slice() else {
+        panic!("not one rule puts at memory {address:#X} of {role:?}: {puts:?}");
+    };
+    assert!(rule.when.is_empty(), "{:?}", rule.when);
+    assert_eq!(rule.after.0, 0);
+    assert_eq!(hex(&put.value), Some(identity));
 }
 
 /// The profile `ecu_a` names this file as its model.

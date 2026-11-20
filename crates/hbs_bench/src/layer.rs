@@ -46,10 +46,12 @@ pub fn decode_dut_layer(
 
 /// Resolves a chain of layers, the leaf (the file the user gave) first and each next one the
 /// profile the one before it extends, into one profile with `inherited` filled
-/// (`hbs_bench.md`, the `extends` rules). Its findings have ranges in the leaf's file.
+/// (`hbs_bench.md`, the `extends` rules). Its findings have ranges in the leaf's file. The
+/// empty chain has no file: its answer is no value and one finding `chain-empty` at `0..0`.
 ///
-/// Stage stub: one finding `not-in-this-stage` at the start of the leaf's file, no value. No
-/// [`DutLayer`] exists before the wave package, so nothing reaches the stub.
+/// Stage stub: one finding `not-in-this-stage` at `0..0` and no value, for every chain. No
+/// [`DutLayer`] exists before the wave package, so the empty chain is the only one that
+/// reaches the stub, and it answers the stub too.
 pub fn resolve_profile(leaf_first: &[DutLayer]) -> Decoded<DutProfile> {
     let _ = leaf_first;
     read::not_in_this_stage(ByteRange { start: 0, end: 0 }, "dut profile chain")

@@ -94,7 +94,7 @@ pub fn registry_pinned() -> Registry {
 pub fn digest_std_pack() -> Digest {
     known(
         "digest_std_pack",
-        "sha256:b79a299c78c735676dd652943192ca74598689a2deeac82cebd5397822d5c314",
+        "sha256:ea365120c656856725df311142fe88e140181551079584df8320e89812ead294",
     )
 }
 
@@ -103,7 +103,7 @@ pub fn digest_std_pack() -> Digest {
 pub fn digest_std_registry() -> Digest {
     known(
         "digest_std_registry",
-        "sha256:6abdacf21fb2729b7120ed92fb24bba8b82b486fc54651e5fa556c05a24b0b5b",
+        "sha256:028b2492600fe1cac24321b8c95c79460d9647b94443ef8e5760467aa815d2b8",
     )
 }
 
@@ -113,7 +113,7 @@ pub fn digest_std_registry() -> Digest {
 pub fn digest_example_registry() -> Digest {
     known(
         "digest_example_registry",
-        "sha256:7182a547bac1eb3786482524bd985730442dd3986b9f1104b8fbaa9a9e14c0ad",
+        "sha256:51d3afd5c75f0627eab0a5a77e2b3cf2a48b6e77db2db7be55fad166e677bac0",
     )
 }
 
@@ -361,15 +361,18 @@ pub fn parts_two_dimensions() -> RegistryParts {
 /// appended. No problem.
 ///
 /// The table is the one `UnitTable::with_units` gives for the two declarations (`hbs_schema.md`
-/// 4.6, the first row of its table): the only constructor of a table with pack units. Until
-/// `with_units` has its body (S2-N1) the table is the product table alone.
+/// 4.6, the first row of its table): the only constructor of a table with pack units. A
+/// problem of the declarations is a `panic!` that names it.
 pub fn registry_two_dimensions() -> Registry {
     let alpha = type_name("alpha");
     let beta = type_name("beta");
-    let (units, _) = UnitTable::product().with_units(&[
+    let (units, problems) = UnitTable::product().with_units(&[
         (&alpha, &[declaration("rpm", "alpha.speed")][..]),
         (&beta, &[declaration("bpm", "beta.rate")][..]),
     ]);
+    if !problems.is_empty() {
+        panic!("registry_two_dimensions: `with_units` refused a declaration: {problems:?}");
+    }
     Registry::assemble_with(Content {
         packs: vec![
             unit_pack_entry("alpha", 'a', vec![type_id("alpha.fan", 1)]),
@@ -627,5 +630,53 @@ fn known(fixture: &str, text: &str) -> Digest {
     match Digest::new(text) {
         Some(digest) => digest,
         None => panic!("{fixture}: `{text}` is not a digest"),
+    }
+}
+
+/// The pin branch of the lookups (`hbs_catalog.md` 23.2) on a registry whose pinned major no
+/// type has. No fixture registry is such a registry, and the tests outside the crate cannot
+/// make one (`build` is the stage stub until S2-N6). The test sits here because only this
+/// folder of the crate may name fixtures (`tools/README.md`, fixture paths).
+#[cfg(test)]
+mod tests {
+    use hbs_schema::UnitTable;
+    use hbs_schema::fixtures::{type_id, type_name};
+
+    use crate::fixtures::supply_v1;
+    use crate::registry::Content;
+    use crate::{CommandLookup, DeviceType, Registry, TypeLookup};
+
+    fn supply(major: u32) -> DeviceType {
+        DeviceType {
+            id: type_id("supply", major),
+            ..supply_v1()
+        }
+    }
+
+    fn pinned(types: Vec<DeviceType>, major: u32) -> Registry {
+        Registry::assemble_with(Content {
+            pins: vec![(type_name("supply"), major)],
+            ..Content::plain(types, UnitTable::product())
+        })
+    }
+
+    /// A name pinned to a major no type has is `Missing`, though other majors hold the name:
+    /// not the one other major (`Found`), not the unpinned answer (`Ambiguous`). The member
+    /// commands of the name answer the same way.
+    #[test]
+    fn a_name_pinned_to_a_major_no_type_has_is_missing() {
+        for (types, major) in [(vec![supply(2)], 1), (vec![supply(2), supply(1)], 3)] {
+            let registry = pinned(types, major);
+            assert_eq!(
+                registry.lookup(&type_name("supply")),
+                TypeLookup::Missing,
+                "pin {major}"
+            );
+            assert_eq!(
+                registry.command(&type_name("supply.on")),
+                CommandLookup::Missing,
+                "pin {major}"
+            );
+        }
     }
 }

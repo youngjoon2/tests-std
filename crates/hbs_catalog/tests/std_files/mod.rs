@@ -1,12 +1,17 @@
 //! The staged std pack of contract 24 (`fixtures/s2/packs/std/`, `hbs_catalog.md` 17): the
 //! byte properties of the seven files, the manifest's lists, the stage-1 lines the supply file
-//! keeps, the table structure of every type file against the hand-made type of the fixtures,
-//! and the digest file `fixtures/s2/digests/std.txt` against the digest fixtures. The structure
-//! check ([`check_type_file`]) also serves the demo pack's type file (`demo_pack`).
+//! keeps, the table structure of every type file against the hand-made type of the fixtures
+//! with every value of the twin (start values, expressions, reading values, ratings, rule
+//! conditions), and the digest file `fixtures/s2/digests/std.txt` against the digest fixtures.
+//! The structure check ([`check_type_file`]) also serves the demo pack's type file
+//! (`demo_pack`).
 //!
 //! The structure is read from the header lines and the `key = value` lines of each table, as
-//! written; this is not a TOML reader and the decoder is not called. The digests themselves are
-//! compared with the file bytes by `hbs_files` (`tests/std_pack_files`), which computes SHA-256.
+//! written; this is not a TOML reader and the decoder is not called. The fixture's twin values
+//! are written out in the spelling of `hbs_catalog.md` 16.6 and compared as text; a condition
+//! is read from the file with the condition grammar and compared with the fixture's. The
+//! digests themselves are compared with the file bytes by `hbs_files` (`tests/std_pack_files`),
+//! which computes SHA-256.
 
 use hbs_catalog::fixtures::{
     TEXT_DIGESTS_STD, TEXT_STD_CAN, TEXT_STD_CONSOLE, TEXT_STD_DEBUGGER, TEXT_STD_MANIFEST,
@@ -17,8 +22,10 @@ use hbs_catalog::fixtures::{
 };
 use hbs_catalog::{
     DeviceType, EffectDecl, Param, Reading, ReadingClass, ReadingField, SafeDecl, Timing, Twin,
+    TwinEmit, TwinExpr, TwinVar,
 };
-use hbs_schema::{Digest, Dimension, Value, ValueType};
+use hbs_schema::{Digest, Dimension, Name, Value, ValueType};
+use hbs_script::Condition;
 
 use crate::support::lines;
 
@@ -36,22 +43,22 @@ fn files() -> [(&'static str, &'static str, usize, usize, Digest); 7] {
         (
             "fixtures/s2/packs/std/types/supply.type.toml",
             TEXT_STD_SUPPLY,
-            3201,
-            142,
+            3217,
+            143,
             digest_std_supply(),
         ),
         (
             "fixtures/s2/packs/std/types/relay.type.toml",
             TEXT_STD_RELAY,
-            1108,
-            54,
+            1125,
+            55,
             digest_std_relay(),
         ),
         (
             "fixtures/s2/packs/std/types/debugger.type.toml",
             TEXT_STD_DEBUGGER,
-            4436,
-            231,
+            4546,
+            235,
             digest_std_debugger(),
         ),
         (
@@ -471,7 +478,111 @@ fn effect_text(effect: EffectDecl) -> String {
     }
 }
 
-fn check_twin(tables: &[Table<'_>], twin: &Twin, label: &str) {
+/// The text a twin literal is written with in the files (`hbs_catalog.md` 16.6): a quantity
+/// in its spaced canonical form (`0 V`, `5000 rpm`), a word as itself.
+fn literal_text(value: &Value, label: &str) -> String {
+    match value {
+        Value::Quantity(quantity) => quantity.to_string(),
+        Value::Word(word) => word.as_str().to_owned(),
+        other => panic!("{label}: no type file of the fixtures writes the twin literal {other:?}"),
+    }
+}
+
+/// The text a twin expression is written with (`hbs_catalog.md` 16.6): `{p}`, a bare name,
+/// a literal, `<table>[<key>]`, `<value> & <mask>`.
+fn expr_text(expr: &TwinExpr, label: &str) -> String {
+    match expr {
+        TwinExpr::Param(param) => format!("{{{}}}", param.as_str()),
+        TwinExpr::Var(var) => var.as_str().to_owned(),
+        TwinExpr::Literal(value) => literal_text(value, label),
+        TwinExpr::Lookup { table, key } => {
+            format!("{}[{}]", table.as_str(), expr_text(key, label))
+        }
+        TwinExpr::Masked { value, mask } => {
+            format!("{} & {}", expr_text(value, label), expr_text(mask, label))
+        }
+        other => panic!("{label}: no type file of the fixtures writes {other:?}"),
+    }
+}
+
+/// An inline table as the files write it: `{ a = <value>, b = <value> }`, `{}` when empty.
+fn inline(members: &[(String, String)]) -> String {
+    if members.is_empty() {
+        return "{}".to_owned();
+    }
+    let members: Vec<String> = members
+        .iter()
+        .map(|(key, value)| format!("{key} = {value}"))
+        .collect();
+    format!("{{ {} }}", members.join(", "))
+}
+
+/// `{ variable = "<expression>", … }`.
+fn assignments(set: &[(Name, TwinExpr)], label: &str) -> String {
+    let members: Vec<(String, String)> = set
+        .iter()
+        .map(|(target, expr)| (target.as_str().to_owned(), quoted(&expr_text(expr, label))))
+        .collect();
+    inline(&members)
+}
+
+/// `{ <event> = { <field> = "<expression>", … }, … }`.
+fn emits(emit: &[TwinEmit], label: &str) -> String {
+    let members: Vec<(String, String)> = emit
+        .iter()
+        .map(|event| {
+            (
+                event.reading.as_str().to_owned(),
+                assignments(&event.fields, label),
+            )
+        })
+        .collect();
+    inline(&members)
+}
+
+/// `{ name = "<literal>", … }`: the state variables or the inputs with their start values.
+fn start_values(vars: &[TwinVar], label: &str) -> String {
+    let members: Vec<(String, String)> = vars
+        .iter()
+        .map(|var| {
+            (
+                var.name.as_str().to_owned(),
+                quoted(&literal_text(&var.initial, label)),
+            )
+        })
+        .collect();
+    inline(&members)
+}
+
+/// The strings of a string array as written: `["a", "b"]`.
+fn strings(written: &str) -> Vec<&str> {
+    let inner = written
+        .strip_prefix("[\"")
+        .and_then(|rest| rest.strip_suffix("\"]"))
+        .unwrap_or_else(|| panic!("`{written}` is no array of strings"));
+    inner.split("\", \"").collect()
+}
+
+/// The conditions of a `when` array: each written condition reads, with the condition grammar,
+/// to the fixture's condition (the fixtures build each condition over its own text).
+fn check_when(written: Option<&str>, when: &[Condition], label: &str) {
+    let texts = written.map(strings).unwrap_or_default();
+    assert_eq!(texts.len(), when.len(), "{label}: when");
+    for (text, condition) in texts.iter().zip(when) {
+        assert_eq!(
+            hbs_script::parse_condition(text).as_ref(),
+            Ok(condition),
+            "{label}: when `{text}`"
+        );
+    }
+}
+
+/// The twin of a type file against the fixture's (`hbs_catalog.md` 16.5, 16.6): the entries,
+/// tables, ratings, rules, groups and streams by name and order, and every value as written:
+/// the start values of the state and the inputs, each expression of `set`, `put`, `emit` and
+/// `later`, the values, conditions and `otherwise` of each reading, the bounds of each rating
+/// and the conditions and effects of each rule.
+fn check_twin(tables: &[Table<'_>], twin: &Twin, kind: &DeviceType, label: &str) {
     let verbs: Vec<&str> = twin.verbs.iter().map(|entry| entry.verb.as_str()).collect();
     assert_eq!(below(tables, &["twin", "verb"]), verbs, "{label}");
     let readings: Vec<&str> = twin.readings.iter().map(|r| r.reading.as_str()).collect();
@@ -495,13 +606,46 @@ fn check_twin(tables: &[Table<'_>], twin: &Twin, label: &str) {
     }
     let ratings: Vec<&str> = twin.rating.iter().map(|r| r.kind.as_str()).collect();
     assert_eq!(below(tables, &["twin", "rating"]), ratings, "{label}");
-    let rules = tables
+    for rating in &twin.rating {
+        let rating_label = format!("{label}: rating {}", rating.kind.as_str());
+        let written = table_at(tables, &["twin", "rating", rating.kind.as_str()]);
+        assert_eq!(
+            written.get("max").map(str::to_owned),
+            Some(quoted(&rating.max.to_string())),
+            "{rating_label}"
+        );
+        assert_eq!(
+            written.get("min").map(str::to_owned),
+            rating.min.as_ref().map(|min| quoted(&min.to_string())),
+            "{rating_label}"
+        );
+        assert_eq!(
+            written.pairs.len(),
+            1 + usize::from(rating.min.is_some()),
+            "{rating_label}"
+        );
+    }
+    let rules: Vec<&Table<'_>> = tables
         .iter()
         .filter(|table| table.path == ["twin", "rule", "[]"])
-        .count();
-    assert_eq!(rules, twin.rules.len(), "{label}");
+        .collect();
+    assert_eq!(rules.len(), twin.rules.len(), "{label}");
+    for (written, rule) in rules.into_iter().zip(&twin.rules) {
+        let rule_label = format!("{label}: rule");
+        check_when(written.get("when"), &rule.when, &rule_label);
+        assert_eq!(
+            written.get("set").map(str::to_owned),
+            (!rule.set.is_empty()).then(|| assignments(&rule.set, &rule_label)),
+            "{rule_label}"
+        );
+        assert_eq!(
+            written.get("emit").map(str::to_owned),
+            (!rule.emit.is_empty()).then(|| emits(&rule.emit, &rule_label)),
+            "{rule_label}"
+        );
+    }
     let root = table_at(tables, &["twin"]);
-    let declared = |key: &str, names: &[hbs_schema::Name]| {
+    let declared = |key: &str, names: &[Name]| {
         let names: Vec<&str> = names.iter().map(|name| name.as_str()).collect();
         assert_eq!(
             root.get(key).map(str::to_owned),
@@ -511,42 +655,106 @@ fn check_twin(tables: &[Table<'_>], twin: &Twin, label: &str) {
     };
     declared("groups", &twin.groups);
     declared("streams", &twin.streams);
-    let state = root
-        .get("state")
-        .unwrap_or_else(|| panic!("{label}: no twin state"));
-    for var in &twin.state {
-        assert!(
-            state.contains(&format!("{} = ", var.name.as_str())),
-            "{label}: {}",
-            var.name.as_str()
-        );
-    }
-    assert_eq!(state.matches(" = ").count(), twin.state.len(), "{label}");
-    match root.get("input") {
-        Some(input) => assert_eq!(input.matches(" = ").count(), twin.inputs.len()),
-        None => assert!(twin.inputs.is_empty(), "{label}"),
-    }
+    assert_eq!(
+        root.get("state").map(str::to_owned),
+        Some(start_values(&twin.state, label)),
+        "{label}: twin state"
+    );
+    assert_eq!(
+        root.get("input").map(str::to_owned),
+        (!twin.inputs.is_empty()).then(|| start_values(&twin.inputs, label)),
+        "{label}: twin input"
+    );
     for entry in &twin.verbs {
+        let entry_label = format!("{label}: twin verb {}", entry.verb.as_str());
         let written = table_at(tables, &["twin", "verb", entry.verb.as_str()]);
-        let set = written
-            .get("set")
-            .unwrap_or_else(|| panic!("{label}: no set"));
-        assert_eq!(set.matches(" = ").count(), entry.set.len(), "{label}");
         assert_eq!(
-            written.get("emit").is_some(),
-            !entry.emit.is_empty(),
-            "{label}"
+            written.get("set").map(str::to_owned),
+            Some(assignments(&entry.set, &entry_label)),
+            "{entry_label}"
+        );
+        let puts: Vec<String> = entry
+            .put
+            .iter()
+            .map(|put| {
+                inline(&[
+                    ("table".to_owned(), quoted(put.table.as_str())),
+                    ("key".to_owned(), quoted(&expr_text(&put.key, &entry_label))),
+                    (
+                        "value".to_owned(),
+                        quoted(&expr_text(&put.value, &entry_label)),
+                    ),
+                ])
+            })
+            .collect();
+        assert_eq!(
+            written.get("put").map(str::to_owned),
+            (!puts.is_empty()).then(|| format!("[{}]", puts.join(", "))),
+            "{entry_label}"
         );
         assert_eq!(
-            written.get("later").is_some(),
-            !entry.later.is_empty(),
-            "{label}"
+            written.get("emit").map(str::to_owned),
+            (!entry.emit.is_empty()).then(|| emits(&entry.emit, &entry_label)),
+            "{entry_label}"
         );
+        let laters: Vec<String> = entry
+            .later
+            .iter()
+            .map(|later| {
+                let mut members = vec![
+                    (
+                        "after".to_owned(),
+                        quoted(&expr_text(&later.after, &entry_label)),
+                    ),
+                    ("set".to_owned(), assignments(&later.set, &entry_label)),
+                ];
+                if !later.emit.is_empty() {
+                    members.push(("emit".to_owned(), emits(&later.emit, &entry_label)));
+                }
+                inline(&members)
+            })
+            .collect();
         assert_eq!(
-            written.get("put").is_some(),
-            !entry.put.is_empty(),
-            "{label}"
+            written.get("later").map(str::to_owned),
+            (!laters.is_empty()).then(|| format!("[{}]", laters.join(", "))),
+            "{entry_label}"
         );
+    }
+    for entry in &twin.readings {
+        let entry_label = format!("{label}: twin reading {}", entry.reading.as_str());
+        let written = table_at(tables, &["twin", "reading", entry.reading.as_str()]);
+        check_when(written.get("when"), &entry.when, &entry_label);
+        assert_eq!(
+            written.get("otherwise").map(str::to_owned),
+            entry
+                .otherwise
+                .as_ref()
+                .map(|value| quoted(&literal_text(value, &entry_label))),
+            "{entry_label}"
+        );
+        // A reading of one field named as the reading writes `value`; any other writes
+        // `fields` (4.2).
+        let single = kind.reading(&entry.reading).is_some_and(|reading| {
+            reading.fields.len() == 1 && reading.fields[0].name == reading.name
+        });
+        match entry.values.as_slice() {
+            [(field, expr)] if single && *field == entry.reading => {
+                assert_eq!(
+                    written.get("value").map(str::to_owned),
+                    Some(quoted(&expr_text(expr, &entry_label))),
+                    "{entry_label}"
+                );
+                assert_eq!(written.get("fields"), None, "{entry_label}");
+            }
+            values => {
+                assert_eq!(
+                    written.get("fields").map(str::to_owned),
+                    Some(assignments(values, &entry_label)),
+                    "{entry_label}"
+                );
+                assert_eq!(written.get("value"), None, "{entry_label}");
+            }
+        }
     }
 }
 
@@ -765,7 +973,7 @@ pub(crate) fn check_type_file(text: &str, kind: &DeviceType) {
         None => assert_eq!(root.get("twin"), Some("\"none\""), "{label}"),
         Some(twin) => {
             assert_eq!(root.get("twin"), None, "{label}");
-            check_twin(&tables, twin, &label);
+            check_twin(&tables, twin, kind, &label);
         }
     }
 }

@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::excerpt::Excerpt;
 use crate::input::InputFile;
 
 /// What reading one written import gave.
@@ -14,8 +15,13 @@ pub enum ImportRead {
     Missing,
     /// A file is there under a name of other letter case; `on_disk` is the name on disk.
     CaseMismatch { on_disk: String },
-    /// The file's bytes are not UTF-8 text.
-    NotText,
+    /// The bytes of the file at `path` are not UTF-8 from byte `valid_up_to` on; `excerpt` is
+    /// the excerpt at that byte.
+    NotText {
+        path: PathBuf,
+        valid_up_to: usize,
+        excerpt: Option<Box<Excerpt>>,
+    },
     /// The written path is not a relative path with `/` (the rule of
     /// [`resolve_sibling`](crate::resolve_sibling)), as written.
     PathForm { text: String },

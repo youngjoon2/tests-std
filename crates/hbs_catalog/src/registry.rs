@@ -61,10 +61,11 @@ pub enum RegistryProblem {
         folder: String,
         problem: PartProblem,
     },
-    /// The pack declares `run` somewhere: it contributes nothing in stage 2 (plan OD-4 (b)).
+    /// The part declares `run` somewhere: it contributes nothing in stage 2 and is not in
+    /// [`Registry::packs`] (plan OD-4 (b)). One per part.
     PackHasCode { id: TypeName, place: PackPlace },
-    /// One id in two places with different bytes, or with bytes that could not all be read.
-    /// Neither is selected.
+    /// One id in two places with different bytes, or with bytes that could not all be read,
+    /// whether or not a part declares code. Neither is selected.
     PackConflict {
         id: TypeName,
         places: Vec<PackPlace>,
@@ -76,8 +77,25 @@ pub enum RegistryProblem {
     TypePinUnsatisfied { name: TypeName, major: u32 },
     /// A unit declaration of a selected pack that is not in the table.
     Unit(UnitProblem),
+    /// A type with `twin = "none"` in a pack that is not in the product place: only a product
+    /// pack may declare a type without a twin (annex B D-3.2, `hbs_catalog.md` 16.11). The type
+    /// is not in the registry.
+    TwinNoneOutsideProduct {
+        id: TypeId,
+        pack: TypeName,
+        file: String,
+    },
     /// Two selected packs declare this type id. Neither type is in the registry.
     DuplicateType { id: TypeId, packs: Vec<TypeName> },
+    /// The command file of a pack group holds no `group` line, or two or more, named by the
+    /// last segment of the id: `lines` are their line numbers (1-based, ascending), empty for
+    /// none. No command is made of the file.
+    GroupNotDefinedOnce {
+        id: CommandId,
+        pack: TypeName,
+        file: String,
+        lines: Vec<u32>,
+    },
     /// Two selected packs declare this command id. Neither command is in the registry.
     DuplicateCommand { id: CommandId, packs: Vec<TypeName> },
     /// Groups that call each other, in call order, the first one again at the end.
