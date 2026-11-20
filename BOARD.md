@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-21 | main@037a3bb (origin과 같음) | 2단계: 물결 1a·1b 끝, G 물결 1의 G1·G2·G3. S2-C2(행 d3), S2-N5, S2-G4, S2-G1b가 돈다
+updated: 2026-11-21 | main@4775697 (origin과 같음) | 2단계: S2-G4, S2-G1b 병합. S2-C2, S2-N5, S2-D2, S2-GM이 돈다
 
 **지금.** 소유자가 절차를 가볍게 하고 3단계까지 먼저 완성하기로 정했다(ADR 0026). 1단계가 끝났다(f75f328). 2단계(언어 전체와 첫 실행 가능한 앱): G 계약 S2-CGa, S2-CGa2, S2-CGb1, S2-CGc1(앱 크레이트 넷이 들어옴)과 N 계약 1부(S2-C1), 물결 1a의 S2-N1, S2-N3, S2-N4a, G 물결 1의 S2-G1이 병합되었다. 지금 N 계약 2부(S2-C2), S2-N4b, S2-N2, G 물결 1의 S2-G3, S2-G2가 돈다. 소유자가 할 일은 없다. 타입 집합(O1)은 S2-C2 행 d2에서 기본 다섯으로 굳는다.
 
@@ -47,9 +47,11 @@ updated: 2026-11-21 | main@037a3bb (origin과 같음) | 2단계: 물결 1a·1b �
 | S2-CGa | G 계약: 계약 28의 키트 몫과 48(셸). 확인할 것 4, 7, 8, 9 | G | merged(559800d) | 요청의 판정은 `S2-CG\decisions.md` 8절 |
 | S2-CGa2 | 키트 계약 변경: 트리의 행 원천(OD-46 (b)), 구문 색 토큰 여섯과 값 행, 단계 표지의 고정 풀기 | G | merged(2b5456e) | 판정은 `S2-CG\decisions.md` 10절 |
 | S2-G1 | G 물결 1: 편집기의 장식, 완성·빠른 수정 메뉴, 진단 동작, 탭 다시 누름 | G | merged(5013299) | 판정은 `S2-CG\decisions.md` 12절 |
-| S2-G1b | 키트 계약 변경: 조합을 확정한 글의 완성 묻기(1단계 IME 시험 하나), 28절 문서 정리 | G, g2 | running, base 1614c26 | 병합, 그다음 S2-D2 |
+| S2-G1b | 키트 계약 변경: 조합을 확정한 글의 완성 묻기, 28절 문서 정리 | G | merged(4775697) | 판정은 `S2-CG\decisions.md` 17절 |
+| S2-D2 | 문서: `ux.md`의 Zed와 다른 점과 [출발점], 화면 확인표 1차의 목록, `interfaces.md` 4.4·4.10, 설정 키의 이름, 설계 10장 | G, g1 | running, base 4cc3f38 | 병합 |
+| S2-GM | 측정 예: 큰 문서의 타자와 넘기기(GD-15, GD-21의 근거) | G, g2 | running, base 4775697 | 병합, 주도 세션이 돌려 GD-15·21을 정함 |
 | S2-G3 | G 물결 1: `hbs_workspace` 1부의 본문 | G | merged(ac50251) | 판정은 `S2-CG\decisions.md` 14절. 다음은 S2-CGb2(S2-C2 병합 뒤) |
-| S2-G4 | G 물결 2: `hbs_shell` 파일 찾기, 창 닫기, 물음 | G, g1 | 첫 에이전트가 gate를 기다리다 커밋 없이 끝남 → 같은 worktree에서 이어서 running | 병합 |
+| S2-G4 | G 물결 2: `hbs_shell` 파일 찾기, 창 닫기, 물음 | G | merged(4cc3f38) | 판정은 `S2-CG\decisions.md` 16절 |
 | S2-CGb1 | 계약 27 행 a: `hbs_workspace` 1부의 표면, 확인할 것 2, 5, 6, 9, 10 | G | merged(cb1d856) | 판정은 `S2-CG\decisions.md` 11절. 다음은 S2-G3(지시 써 둠, g1이 비면) |
 | S2-CGc1 | G 계약: 네 크레이트를 들임(`hbs_view_source` 1부, `hbs_view_explorer`, `hbs_view_settings`, `hbstudio` 1부), 확인할 것 1, 3(OD-17 (a)) | G | merged(4452822) | 판정은 `S2-CG\decisions.md` 13절 |
 | S2-G2 | G 물결 1: `hbs_view_source` 1부(원문 뷰의 본문, 바이트 시험) | G | merged(1614c26) | 판정은 `S2-CG\decisions.md` 15절 |
