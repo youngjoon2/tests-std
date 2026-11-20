@@ -1,0 +1,50 @@
+# 시뮬레이션 모델. 조건은 .hbt의 조건 문법이고 전부 참이어야 한다.
+# 첫 규칙은 설계 14장의 것이다. 나머지는 6.11절의 S1~S3과 설계 14장의 둘째 테스트가 까닭 있게 지나가게 한다.
+schema = 1
+
+[[rule]]
+when  = ["main.output == on", "main.voltage >= 9 V", "ign.state == closed", "probe.state == running"]
+after = "300 ms"
+emit  = { role = "uart", line = "BOOT OK" }
+draw  = { role = "main", current = "250 mA" }
+
+# 디버거가 붙지 않은 보드도 전원과 점화가 들어오면 스스로 부팅한다(S1).
+[[rule]]
+when  = ["main.output == on", "main.voltage >= 9 V", "ign.state == closed", "probe.state == disconnected"]
+after = "300 ms"
+emit  = { role = "uart", line = "BOOT OK" }
+draw  = { role = "main", current = "250 mA" }
+
+# 보드의 신원 값. 프로필의 [identify]가 읽는다(S2).
+[[rule]]
+when  = []
+after = "0 s"
+put   = { role = "probe", table = "memory", key = "0x1FFF0000", value = "0xEC0A0001" }
+
+# 부팅을 마치기 전의 boot_state.
+[[rule]]
+when  = []
+after = "0 s"
+put   = { role = "probe", table = "symbol", key = "boot_state", value = "0" }
+
+# 내려받은 이미지가 돌면 RAM 표식을 쓰고, 그 뒤에 부팅을 마친다(S2, 설계 14장의 둘째 테스트).
+[[rule]]
+when  = ["main.output == on", "main.voltage >= 9 V", "probe.state == running", "probe.image == loaded"]
+after = "400 ms"
+put   = { role = "probe", table = "memory", key = "0x20000000", value = "0xCAFE0001" }
+
+[[rule]]
+when  = ["main.output == on", "main.voltage >= 9 V", "probe.state == running", "probe.image == loaded"]
+after = "500 ms"
+put   = { role = "probe", table = "symbol", key = "boot_state", value = "3" }
+
+# 전원이 들어온 순간 네트워크 관리 프레임을, 100 ms 뒤에 응용 프레임 0x123을 낸다(S3).
+[[rule]]
+when  = ["main.output == on", "main.voltage >= 9 V"]
+after = "0 s"
+emit  = { role = "bus", frame = { id = "0x700", data = 'hex"01"', dlc = "1" } }
+
+[[rule]]
+when  = ["main.output == on", "main.voltage >= 9 V"]
+after = "100 ms"
+emit  = { role = "bus", frame = { id = "0x123", data = 'hex"0102"', dlc = "2" } }

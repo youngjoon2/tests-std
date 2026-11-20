@@ -19,6 +19,9 @@
 //!   digest file, and the devices `desk3` would report when opened ([`opened_desk3`]). No tree
 //!   fixture is written for a stage-2 file: the wave package declares the trees its tests need
 //!   (S2-C plan, annex B OD-D-16).
+//! - The simulation model of the example project (contract 24): the text of
+//!   `fixtures/s2/example/duts/ecu_a.sim.toml` and of its digest file, its digest, and the
+//!   model the decoder of contract 24 must give for it ([`sim_ecu_a`]).
 //!
 //! Nothing here calls a decoder or a parser. A helper that is given something it cannot build
 //! stops with a `panic!` that names the fixture and the piece that is wrong.
@@ -43,5 +46,6 @@ pub use files::{
     tree_sim_board_a_foreign,
 };
 pub use models::{
-    dut_board_a, dut_board_a_foreign, dut_no_feeds, dut_two_roles, sim_board_a, sim_board_a_foreign,
+    TEXT_DIGESTS_MODEL, TEXT_SIM_ECU_A, digest_sim_ecu_a, dut_board_a, dut_board_a_foreign,
+    dut_no_feeds, dut_two_roles, sim_board_a, sim_board_a_foreign, sim_ecu_a,
 };

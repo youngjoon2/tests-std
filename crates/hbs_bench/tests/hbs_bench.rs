@@ -3,7 +3,8 @@
 //! the slice, every kind of finding, arbitrary trees), the limit lookup, the spelling table of
 //! the decode kinds and the listed traits; the builders of the stage-2 contracts; and contract
 //! 23: the files of the example project and their fixtures, `$dut` values and named limits,
-//! versions, wire lists, and the stage stubs.
+//! versions, wire lists, and the stage stubs; and contract 24: the simulation model of the
+//! example project and its fixture.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -19,6 +20,8 @@ mod builders;
 mod decoded;
 #[cfg(feature = "fixtures")]
 mod dut_values;
+#[cfg(feature = "fixtures")]
+mod ecu_a_model;
 #[cfg(feature = "fixtures")]
 mod example;
 #[cfg(feature = "fixtures")]

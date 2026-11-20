@@ -914,7 +914,7 @@ impl DeviceType {
 | `hbs_sim`(`setup.rs`, `error.rs`) | `twin: None`, 쌍둥이의 새 꼴(표, 그룹, 스트림, 정격, 규칙, `put`, `emit`, `later`) | `World::new`가 `SimError::NoTwin(역할)`, `SimError::NotInThisStage`. 새 꼴을 빼고 돌리지 않는다(`tests/twin_forms`). `hbs_simhost`는 두 갈래의 글을 준다 | 행 e1(표면), S2-N10(본문) |
 | `hbs_cli` | 없음(시험 모듈의 리터럴에 새 멤버를 "선언 없음"으로 채웠다) | | |
 
-- `SimError`의 두 갈래는 `hbs_sim.md` 8절의 표에 아직 없다. 그 문서의 1~16절은 행 e1의 것이라 이 행은 고치지 않았다(꾸러미 S2-C2 보고의 요청).
+- `SimError`의 두 갈래는 행 e1이 `hbs_sim.md` 8절의 표와 2.1절, 4.6절에 더했다.
 - 1단계 소비자가 계약 24의 다른 새 멤버(읽기의 인자, 기본값이 있는 인자, 그룹 멤버, 사건)를 만나도 이 행은 거부를 더하지 않았다. S2-N6이 그런 값을 복호하기 시작하면 S2-N9a, S2-N10, S2-N14 전까지 소비자가 그것을 모른다(꾸러미 S2-C2 보고의 요청).
 
 ## 19. fixture와 시험 (계약 24)

@@ -1,6 +1,6 @@
 # 접점 16, 23: DUT 프로필, 시뮬레이션 모델, 벤치, 프로젝트 파일, 팩 매니페스트 (`hbs_bench`)
 
-계약 16과 계약 23의 설명 문서 가운데 `hbs_bench`의 몫이다. 파일을 읽어 트리로 만들고, 다이제스트를 계산하고, 경로와 팩 자리를 다루는 몫은 [`hbs_files.md`](hbs_files.md)에 있다. 코드와 fixture는 `crates/hbs_bench/`에, 1단계 DUT 파일은 `fixtures/s1/project/duts/`에, 2단계 예제 프로젝트의 파일은 `fixtures/s2/example/`에 있다. 시뮬레이션 모델의 2단계 몫(`emit`, `put`, 규칙 효과)은 계약 24(행 e1)가 5절과 그 모델 파일에 더한다.
+계약 16과 계약 23의 설명 문서 가운데 `hbs_bench`의 몫이다. 파일을 읽어 트리로 만들고, 다이제스트를 계산하고, 경로와 팩 자리를 다루는 몫은 [`hbs_files.md`](hbs_files.md)에 있다. 코드와 fixture는 `crates/hbs_bench/`에, 1단계 DUT 파일은 `fixtures/s1/project/duts/`에, 2단계 예제 프로젝트의 파일은 `fixtures/s2/example/`에 있다. 시뮬레이션 모델의 2단계 몫(규칙 효과 `emit`, `put`, 예제 모델 `ecu_a.sim.toml`)은 계약 24(행 e1)의 것이고 5.1~5.3절에 있다.
 
 - 크레이트: `hbs_bench`. 순수 계층의 셋째 층이다. `hbs_text`, `hbs_schema`에 의존하고, 허가된 예외로 `hbs_script`에 의존한다(시뮬레이션 모델의 `when`과 프로필의 `[identify]`가 `.hbt`와 같은 조건 문법이다). 시험에서만 `proptest`를 쓴다. `hbs_catalog`에는 의존하지 않는다: 역할의 타입은 여기서 이름일 뿐이고, 레지스트리에 있는지는 계획이 묻는다. 매니페스트의 모델은 이 크레이트에 있고, 레지스트리의 몫(계약 26)으로 옮기는 일은 `hbs_files::load_registry`가 한다(계획 OD-48 (b)).
 - 하는 일: `hbs_files`가 만든 트리(`hbs_schema::Tree`)에서 DUT 프로필, 시뮬레이션 모델, 벤치 파일, 프로젝트 파일(`hbstudio.toml`), 팩 매니페스트(`pack.toml`)를 타입 있는 모델로 복호한다. `extends`의 사슬을 프로필 하나로 푼다. 역할이 어느 한계에 묶이는지, `$dut.<경로>`가 무엇을 읽는지 답한다. 배선을 연 장비에 대어 풀고, 한계와 정격의 교집합을 구하고, 안전 지문의 글을 쓴다. 버전과 버전 범위를 읽는다.
@@ -29,8 +29,9 @@
 | 결정: OD-10(`[role.<r>.limits]`), OD-11(`procedures`), OD-12(`hbstudio.toml`), OD-13(버전), OD-14(`[image]`), OD-15(`extends`), OD-16(키, 배선, 정격, 지문), OD-17(매니페스트와 id 규칙), OD-68(`[var]`) | 꾸러미 S2-C 결정 1절(권고대로) |
 | 예제 프로젝트의 파일, `ecu_a`·`ecu_b`의 `[var]`, 예제 벤치의 `bus` | 설계 14장. S2-C 결정 7절(벤치의 `bus`), 9절 행 b의 5(`dut-value-missing`) |
 | 크레이트의 몫: DUT 프로필, 벤치 파일, 매니페스트의 모델. 역할 해석, 한계, 배선, 정격 교집합, 안전 지문 | 설계 11장 |
+| 계약 24: 모델의 효과 `emit`, `put`, 읽기 인자가 있는 모델 조건, 예제 모델의 규칙 | 꾸러미 S2-C 계획 4절 계약 24, 1.2절, 1.3절, 부록 B D-3.6. 설계 14장의 모델 |
 
-계획과 설계의 글자가 정하지 않아 이 문서가 정한 것은 14절(계약 16)과 29절(계약 23)에 모았다. 14절은 주도 세션이 확인했다(꾸러미 S1-C 결정 18절). 29절은 계약 23의 병합 때 확인한다.
+계획과 설계의 글자가 정하지 않아 이 문서가 정한 것은 14절(계약 16), 29절(계약 23), 5.4절(계약 24)에 모았다. 14절은 주도 세션이 확인했다(꾸러미 S1-C 결정 18절). 29절은 계약 23의 병합 때 확인한다.
 
 ## 2. 공개 표면
 
@@ -51,7 +52,9 @@ pub enum LimitLookup { Bound(LimitBinding), Unbound, NoSuchRole }
 pub struct SimModel { pub initial: Vec<InitialState>, pub rules: Vec<Rule> }
 pub struct InitialState { pub role: Name, pub values: Vec<(Name, Value)> }
 pub struct Rule { pub when: Vec<Condition>, pub after: Nanos, pub effects: Vec<RuleEffect> }
-#[non_exhaustive] pub enum RuleEffect { Draw { role: Name, input: Name, value: Quantity } }
+#[non_exhaustive] pub enum RuleEffect { Draw { role: Name, input: Name, value: Quantity },
+    Emit { role: Name, reading: Name, fields: Vec<(Option<Name>, Spanned<String>)> },    // 계약 24(5.1절)
+    Put { role: Name, table: Name, key: Spanned<String>, value: Spanned<String> } }      // 계약 24(5.1절)
 pub enum BenchKind { KeyUnknown, KeyMissing, ValueType, SchemaUnknown, NameInvalid, NameMismatch, UnitMissing,
     UnitUnknown, DimensionMismatch, RailUnknown, RailOrder, ConditionInvalid, OperandNotAllowed, EffectMissing,
     SimModelMissing, NotSupportedYet,
@@ -75,10 +78,12 @@ impl DutProfile { pub fn limit(&self, role: &Name, kind: &Name) -> LimitLookup; 
 | `Role` | 보드가 필요로 하는 논리 장비 하나 | `type_name`은 판이 없는 이름이다. `needs`는 쓴 순서. `feeds`는 이 프로필의 레일 이름이다. 계약 23의 멤버는 15.2절 |
 | `LimitBinding` | 역할 하나가 한계 종류 하나에 대해 가진 한계 | `origin`은 최대값을 정한 프로필 경로(`rail.vbat.max`), `min_origin`은 최소값의 경로(`rail.vbat.min`). `min`은 권고다: 그 아래는 허용하고 적는다 |
 | `LimitLookup` | 한계를 찾은 결과 | 3절 |
-| `SimModel` | 시뮬레이션 모델 하나의 1단계 부분집합 | `initial`과 `rules`는 파일 순서다 |
+| `SimModel` | 시뮬레이션 모델 하나 | `initial`과 `rules`는 파일 순서다 |
 | `InitialState` | 역할 하나의 쌍둥이가 타입의 기본값 대신 갖고 시작하는 상태 값 | `values`는 파일 순서다 |
 | `Rule` | 규칙 하나: 조건이 모두 참이면 `after` 뒤에 효과가 적용된다 | `when`의 범위는 조건 글 자신 안의 위치다. 파일의 위치가 아니다(`hbs_script.md` 6절) |
 | `RuleEffect::Draw` | 규칙이 살아 있는 동안 역할 `role`의 쌍둥이 입력 `input`을 `value`로 몬다 | 입력이 쌍둥이에 있는지, 차원이 맞는지는 `hbs_sim`이 본다 |
+| `RuleEffect::Emit` | 규칙이 살아 있음이 되는 순간 역할 `role`의 쌍둥이가 사건 읽기 `reading`의 사건 하나를 낸다(계약 24) | `fields`는 쓴 순서다. `None`은 글 하나로 쓴 기본 필드다. 글은 쓴 그대로이고 범위는 따옴표를 포함한 값의 범위다. 읽기와 필드가 있는지, 글의 타입은 `hbs_sim`이 본다 |
+| `RuleEffect::Put` | 규칙이 살아 있음이 되는 순간 역할 `role`의 쌍둥이 표 `table`의 `key`에 `value`를 쓴다(계약 24). 규칙이 쉬어도 남는다 | 열쇠와 값은 쓴 그대로의 글과 범위다. 표가 있는지, 글의 타입은 `hbs_sim`이 본다 |
 | `BenchKind` | 이 크레이트의 복호기가 내는 지적의 종류 | `as_str()`이 `Diagnostic::kind`에 들어가는 고정 이름이다(6절, 계약 23의 종류는 25절) |
 
 - `LimitLookup`에는 clippy의 `large_enum_variant`를 이유와 함께 받아들인 표시가 있다. 계획이 `Bound(LimitBinding)`을 평범한 데이터로 정했기 때문이다. 그대로 둔다.
@@ -186,7 +191,8 @@ impl DutProfile { pub fn limit(&self, role: &Name, kind: &Name) -> LimitLookup; 
 | `when` | 글의 배열 | 예 | `when`: 원소마다 조건 하나, 순서대로 | 아래 |
 | `after` | 양의 글 | 예 | `after`: ns | 차원은 시간. `Quantity::to_nanos`가 실패하면(ns의 정수배가 아님, 음수, `u64` 초과) `value-type` |
 | `draw` | 표 | 아니오 | `effects`의 `Draw` | 아래 |
-| `emit` | | | | `not-supported-yet` |
+| `emit` | | | | `not-supported-yet`(S2-N7까지. 그 뒤는 5.1절) |
+| `put` | | | | `key-unknown`(1단계 그대로, S2-N7까지. 그 뒤는 5.1절) |
 | 그 밖 | | | | `key-unknown` |
 
 - `draw`도 `emit`도 없으면 `effect-missing`이고 범위는 그 규칙 표의 범위다.
@@ -207,6 +213,87 @@ impl DutProfile { pub fn limit(&self, role: &Name, kind: &Name) -> LimitLookup; 
   - `role`이 없으면 `key-missing`(그 `draw` 표의 범위). 이름이 아니면 `name-invalid`.
   - 입력 키가 이름이 아니면 `name-invalid`(키의 범위). 그래도 `role`이 아닌 키는 입력 키이므로 그 `draw`는 `effect-missing`을 받지 않는다. 값은 양의 글이고 공통 규칙대로 읽는다. 차원은 보지 않는다(입력의 차원은 타입이 안다).
   - 입력 키가 하나도 없으면 `effect-missing`(그 `draw` 표의 범위). 빈 `draw`(`draw = {}`)는 `key-missing`(`role`)과 `effect-missing` 둘을 받는다.
+
+### 5.1 계약 24: 효과 `emit`과 `put` (S2-N7 뒤)
+
+꾸러미 S2-C 계획 4절의 계약 24와 부록 B D-3.6이다. 규칙은 `draw`, `emit`, `put` 가운데 무엇이든 가질 수 있고 셋 다 없으면 `effect-missing`이다(그 규칙 표). 효과의 차례는 키의 파일 순서이고, `draw` 표 안의 입력은 그 자리에서 파일 순서다. 복호기는 역할의 타입을 모른다: 사건 읽기, 필드, 표가 있는지와 글의 타입은 `hbs_sim`이 본다(`hbs_sim.md` 4.6절).
+
+| 키 | TOML 값 | 모델 | 확인 |
+|---|---|---|---|
+| `emit` | 표 | `Emit` 하나 | 아래 |
+| `put` | 표 | `Put` 하나 | 아래 |
+
+- `emit = { role = "<역할>", <사건 읽기> = <값> }`: 키 `role`(글, 이름, 필수)과 그 밖의 키 정확히 하나. 그 키가 사건 읽기의 이름이다. 값이 글이면 그 읽기의 기본 필드의 글이고 `fields = [(None, 글)]`이다(`emit = { role = "uart", line = "BOOT OK" }`). 값이 표이면 필드 이름마다 글이고 `fields = [(Some(필드), 글), ...]`, 파일 순서다(`frame = { id = "0x123", data = 'hex"0102"', dlc = "2" }`).
+  - `role`이 없으면 `key-missing`(그 `emit` 표). 사건 읽기의 키가 없으면 `effect-missing`(그 `emit` 표), 둘째 키부터는 `key-conflict`(그 키). 이름이 아닌 `role`, 읽기 키, 필드 키는 `name-invalid`. 글도 표도 아닌 값, 글이 아닌 필드 값은 `value-type`. 빈 필드 표는 `effect-missing`(그 표).
+- `put = { role = "<역할>", table = "<표>", key = "<글>", value = "<글>" }`: 네 키가 모두 필수이고(`key-missing`, 그 `put` 표), 그 밖의 키는 `key-unknown`. `role`과 `table`은 이름(`name-invalid`), `key`와 `value`는 글(`value-type`)이다. 같은 표의 같은 열쇠를 여러 규칙이 써도 된다.
+- 글은 쓴 그대로 범위와 함께 남는다(`Spanned<String>`). 범위는 따옴표를 포함한 그 값의 범위다(`hbs_schema.md` 10절 규칙 2). 기본 문자열과 리터럴 문자열(`'hex"01"'`)이 같다: 값은 따옴표 안의 글이다.
+- 조건은 읽기 인자를 받는다(부록 B D-3.6: `probe.read32 addr=0x20000000 == 1`). 왼쪽은 `역할.읽기[.필드]`에 인자가 붙은 것이고, 인자와 비교의 값은 수, 양, 낱말, `0x`·`0b` 정수, 글, 바이트다. 그 밖의 계약 22 꼴(`call`이나 `$`인 원천, 원천만 쓴 조건, `contains`, `matches`, `+-`, `$` 참조인 값)은 `operand-not-allowed`(왼쪽)이거나 `condition-invalid`(값)다. 사건 읽기가 왼쪽에 오는지는 타입을 알아야 하므로 여기서 보지 않는다(`hbs_sim.md` 4.6절, 16절 33).
+
+### 5.2 이 단계의 답 (S2-N7까지)
+
+`decode_sim_model`은 1단계의 본문 그대로다(계획 W-1, W-2 (a)):
+
+- `emit`은 `not-supported-yet`(키의 범위)이고 그 파일은 값을 내지 않는다. `model_findings`의 시험이 이 답을 박았다(`emit_is_not_supported_yet_on_the_key_and_the_file_gives_no_value`).
+- `put`은 1단계의 입력이므로 1단계의 답 그대로 `key-unknown`이다. `effect-missing`은 `draw`와 `emit`만 본다: `put`만 있는 규칙은 `key-unknown`과 `effect-missing` 둘을 받는다.
+- 읽기 인자와 계약 22의 값 꼴이 든 조건은 `not-supported-yet`이다(5절의 표).
+- 그래서 `ecu_a.sim.toml`은 S2-N7 전에는 값을 내지 않는다: `emit`이 든 규칙 넷(`M1`, `M2`, `M7`, `M8`)에 `not-supported-yet`, `put`만 든 규칙 넷(`M3`~`M6`)에 `key-unknown`과 `effect-missing`이다. 그 값은 fixture `sim_ecu_a()`가 손으로 적는다(5.3절).
+- 효과 `Emit`, `Put`은 `RuleEffect`의 새 갈래다(`#[non_exhaustive]`라 더하기만 했다). 그런 모델을 받은 `hbs_sim::World::new`는 이 단계에 `NotInThisStage`다(`hbs_sim.md` 4.6절).
+
+S2-N7이 닫을 것: `decode_sim_model(<ecu_a.sim.toml의 트리>, &UnitTable::product())`의 값이 `Some(sim_ecu_a())`이고 지적이 없다. 5.1절의 지적마다 사례 하나. 위 `emit`의 1단계 시험을 새 답으로 옮기는 것은 넘김이다(S2-N7의 지시가 그 시험을 넘김으로 적는다).
+
+### 5.3 예제 모델 `ecu_a.sim.toml` (주인: 계약 24)
+
+`fixtures/s2/example/duts/ecu_a.sim.toml`. 프로필 `ecu_a`의 `sim`이 가리키는 파일이고, `ecu_b`가 물려받는다. LF, BOM 없음, 끝 줄바꿈 하나, 탭과 줄 끝 공백 없음. 2123바이트, 50줄. 머리의 주석 두 줄 다음 3번 줄이 판 필드 `schema = 1`이다(`fixtures/README.md`). 주석 줄은 한국어이고 나머지는 ASCII다. 첫 규칙은 설계 14장의 블록 그대로다(바이트까지, `tests/ecu_a_model`이 본다). 설계 14장의 모델은 그 규칙 하나다. 나머지 일곱은 6.11절의 S1~S3과 설계 14장의 둘째 테스트가 까닭 있게 지나가게 하려고 더했다(부록 B D-3.6, 계획 1.2절).
+
+| # | 줄 | `when` | `after` | 효과 | 까닭 |
+|---|---|---|---|---|---|
+| `M1` | 5 | `main.output == on`, `main.voltage >= 9 V`, `ign.state == closed`, `probe.state == running` | `300 ms` | `emit = { role = "uart", line = "BOOT OK" }`, `draw = { role = "main", current = "250 mA" }` | 설계 14장. `probe.go` 뒤 300 ms에 배너와 전류 |
+| `M2` | 12 | `M1`의 앞 셋과 `probe.state == disconnected` | `300 ms` | `M1`과 같다 | S1: 디버거가 붙지 않은 보드도 전원과 점화로 부팅한다 |
+| `M3` | 19 | 없음 | `0 s` | `put = { role = "probe", table = "memory", key = "0x1FFF0000", value = "0xEC0A0001" }` | S2: 프로필의 `[identify]`가 읽는 신원 값(`probe.read32 addr=0x1FFF0000 == 0xEC0A0001`, 계획 1.2절) |
+| `M4` | 25 | 없음 | `0 s` | `put = { role = "probe", table = "symbol", key = "boot_state", value = "0" }` | 부팅 전의 `boot_state`. `wait until`의 표본이 처음부터 값을 갖는다 |
+| `M5` | 31 | `main.output == on`, `main.voltage >= 9 V`, `probe.state == running`, `probe.image == loaded` | `400 ms` | `put = { role = "probe", table = "memory", key = "0x20000000", value = "0xCAFE0001" }` | S2와 설계 14장 둘째 테스트의 RAM 표식 |
+| `M6` | 36 | `M5`와 같다 | `500 ms` | `put = { role = "probe", table = "symbol", key = "boot_state", value = "3" }` | 부팅을 마친다. 표식이 먼저이므로 `wait until` 뒤의 `expect`가 이미 참이다 |
+| `M7` | 42 | `main.output == on`, `main.voltage >= 9 V` | `0 s` | `emit = { role = "bus", frame = { id = "0x700", data = 'hex"01"', dlc = "1" } }` | S3: 전원이 들어온 순간의 네트워크 관리 프레임. 둘째 반복부터 창의 장벽 앞에 놓이는 프레임이다(계획 1.3절 `s3_cycle`: "a frame before the barrier") |
+| `M8` | 47 | `M7`과 같다 | `100 ms` | `emit = { role = "bus", frame = { id = "0x123", data = 'hex"0102"', dlc = "2" } }` | S3: `within 500 ms` 안의 응용 프레임 |
+
+**범위**(값의 범위, 따옴표 포함. `sim_ecu_a()`가 쓰고 `tests/ecu_a_model`이 글과 견준다):
+
+| 규칙 | 글 | 범위 |
+|---|---|---|
+| `M1` | `"BOOT OK"` | `411..420` |
+| `M2` | `"BOOT OK"` | `735..744` |
+| `M3` | `"0x1FFF0000"`, `"0xEC0A0001"` | `944..956`, `966..978` |
+| `M4` | `"boot_state"`, `"0"` | `1107..1119`, `1129..1132` |
+| `M5` | `"0x20000000"`, `"0xCAFE0001"` | `1443..1455`, `1465..1477` |
+| `M6` | `"boot_state"`, `"3"` | `1661..1673`, `1683..1686` |
+| `M7` | `"0x700"`, `'hex"01"'`, `"1"` | `1920..1927`, `1936..1945`, `1953..1956` |
+| `M8` | `"0x123"`, `'hex"0102"'`, `"2"` | `2080..2087`, `2096..2107`, `2115..2118` |
+
+**다이제스트** `fixtures/s2/digests/model.txt`: 첫 줄 `hbs-digests 1`, 그다음 한 줄 `sha256:<16진수>  fixtures/s2/example/duts/ecu_a.sim.toml`, LF, 끝 줄바꿈 있음. `tests.txt`, `example.txt`와 같은 꼴이다. sha256은 `26dd6dc39341bae4f97e129c6359737ee8d4af7d1bc9b4c0295fc55a6041e345`이다. Git Bash의 `sha256sum`과 `Get-FileHash -Algorithm SHA256`으로 따로 계산했고 같았다. 범위는 파일의 줄 시작에서 셌다.
+
+**코드** (`hbs_bench::fixtures`, 계약 24). 손으로 만든 값이다. 복호기와 해석기를 부르지 않는다.
+
+| 이름 | 돌려주는 것 |
+|---|---|
+| `TEXT_SIM_ECU_A`, `TEXT_DIGESTS_MODEL` | 두 파일의 글(`include_str!`) |
+| `digest_sim_ecu_a()` | 그 파일의 `Digest`. `model.txt`의 값이다 |
+| `sim_ecu_a()` | 그 파일을 S2-N7 뒤의 `decode_sim_model`이 `UnitTable::product()`로 낼 모델: `initial` 없음, 규칙 여덟(`M1`~`M8`). 조건은 `hbs_script::fixtures::condition`으로 지었고 범위는 조건 글 안의 위치다. 효과의 글은 위 범위다 |
+
+**계약 행의 시험.** `hbs_bench/tests/ecu_a_model`: 첫 규칙이 설계 14장의 블록과 바이트까지 같다, 파일의 바이트 성질, fixture의 규칙마다 조건과 지연과 효과와 범위가 글과 같다, 시나리오가 기대는 사실(`M1`과 `M2`는 디버거의 상태만 다르다, 신원 값이 `ecu_a`의 `[identify]`와 같다), 프로필이 이 파일을 가리킨다, 다이제스트 파일. `hbs_files/tests/model_file`: 바이트의 SHA-256이 `model.txt`와 fixture의 값이다, `parse_toml`이 읽는다. `hbs_sim/tests/twin_forms`, `tests/premises_s2`: 이 모델과 std 타입 다섯의 세계가 이 단계에 `NotInThisStage`이고, 그 기준 표(`hbs_sim.md` 13.7~13.11절)가 기대는 모델의 사실.
+
+### 5.4 계획의 글자보다 더 정한 것 (계약 24)
+
+계약 24의 병합 때 주도 세션이 확인한다.
+
+| # | 정한 것 | 계획과 설계가 말한 것 |
+|---|---|---|
+| 1 | `emit`은 `role`과 그 밖의 키 하나이고, 그 키가 사건 읽기다. 값이 글이면 기본 필드, 표이면 필드마다 글이다. 읽기 키가 없으면 `effect-missing`, 둘째부터 `key-conflict` | 부록 B D-3.6: "besides `role`, one key that names an event reading of the role's type; its value is a string (the default field) or a table of fields" |
+| 2 | `put`은 `role`, `table`, `key`, `value` 넷이 모두 필수다 | 부록 B D-3.6의 예 하나 |
+| 3 | 효과의 글은 쓴 그대로 범위와 함께 두고 타입으로 읽지 않는다 | 부록 B D-3.6: "Field and key texts are typed by `hbs_sim` against the role's type (the decoder knows no type)" |
+| 4 | S2-N7까지 `put`은 `key-unknown`이다(1단계의 답). 단계 골격 진단을 주지 않는다 | 부록 B D-C1은 1단계에 `not-supported-yet`이던 키에만 골격을 준다. 계획 W-1: 1단계의 입력은 1단계의 답을 지킨다(`hbs_catalog.md` 16.12절도 새 쌍둥이 키에 1단계의 답을 준다) |
+| 5 | 예제 모델에 설계 14장의 규칙 말고 일곱을 더했다(5.3절의 `M2`~`M8`과 그 까닭). 지연(400 ms, 500 ms, 100 ms, 0 s)과 프레임의 값(`0x700`, `hex"01"`, `0x0102`), `boot_state`의 처음 값 0은 지은 값이다 | 계획 1.2절: "the model of design 14 with `emit`, plus the memory, symbol and frame rules the scenarios need, among them the memory value at the address `ecu_a`'s `[identify]` reads". 부록 B D-3.6: "after `probe.go` with the image loaded, `symbol boot_state = 3` and `memory 0x20000000 = 0xCAFE0001` after a delay". 계획 1.3절의 `s3_cycle`: "a frame before the barrier" |
+| 6 | S1에서는 디버거가 붙지 않으므로 `probe.state`가 `disconnected`다. 설계 14장의 규칙(`probe.state == running`)만으로는 S1의 배너가 나지 않아 `M2`를 두었다 | 설계 6.11절 S1은 `probe`를 쓰지 않는다. `debugger`의 쌍둥이는 `disconnected`에서 시작한다(`hbs_catalog.md` 17.2절) |
+| 7 | S2-N7 뒤의 모델 조건은 읽기 인자와 정수, 글, 바이트 값을 받는다. 그 밖의 계약 22 꼴은 받지 않는다 | 부록 B D-3.6: "Conditions may use reading arguments once contract 22 has them (`probe.read32 addr=0x20000000 == 1`)" |
 
 ## 6. 진단
 
@@ -274,7 +361,7 @@ impl DutProfile { pub fn limit(&self, role: &Name, kind: &Name) -> LimitLookup; 
 | 주소의 전송별 꼴, 신원 상태, 장비를 열 때 `settings`의 검사 | 계약 32(3단계) |
 | 신뢰 기록과 허용 | 3단계(`hbs_machine_store`) |
 | 프로필의 AI 허용 목록 | 6단계 |
-| 시뮬레이션 모델의 `emit`과 콘솔·메모리 효과 | 계약 24 |
+| 시뮬레이션 모델의 `emit`과 `put`(콘솔 줄, 프레임, 메모리와 기호의 값)의 복호 | 계약 24(5.1절). 본문은 S2-N7. 그 효과를 돌리는 것은 `hbs_sim`(S2-N10) |
 | 폼 편집을 위한 범위 패치 | 계약 23(`hbs_files.md`) |
 
 ## 10. 다른 계약과의 경계

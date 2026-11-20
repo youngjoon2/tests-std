@@ -2,7 +2,8 @@
 //! files, the two path rules and the digests; the fixture `product_place` of the stage-2
 //! contracts (S2-C plan W-5); and contract 23: excerpts, the project root, file kinds, pack
 //! digests, the data files of the example project, and the stage stubs; and contract 24: the
-//! digests and the place of the staged std pack's files.
+//! digests and the place of the staged std pack's files, and the digest of the example's
+//! simulation model.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -14,6 +15,8 @@ mod excerpts;
 mod file_kinds;
 mod fixture_files;
 mod input_files;
+#[cfg(feature = "fixtures")]
+mod model_file;
 mod pack_digests;
 mod path_rules;
 #[cfg(feature = "fixtures")]
