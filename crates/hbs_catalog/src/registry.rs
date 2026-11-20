@@ -1,5 +1,7 @@
 //! The registry: an immutable set of types with the unit table they were read with.
 
+use std::collections::BTreeSet;
+
 use hbs_schema::{TypeId, TypeName, UnitTable};
 
 use crate::model::DeviceType;
@@ -17,8 +19,6 @@ pub struct Registry {
 pub enum RegistryError {
     /// Two types have this id. They are refused, not merged.
     DuplicateType(TypeId),
-    /// Stage stub: the body is not written in this stage.
-    NotInThisStage,
 }
 
 /// The answer to a lookup by bare type name.
@@ -33,15 +33,23 @@ pub enum TypeLookup<'a> {
 }
 
 impl Registry {
-    /// A registry of these types, in this order, with this unit table. Two types with one id
-    /// are `Err(RegistryError::DuplicateType(id))`.
-    pub fn new(_types: Vec<DeviceType>, _units: UnitTable) -> Result<Registry, RegistryError> {
-        Err(RegistryError::NotInThisStage)
+    /// A registry of these types, in this order, with this unit table. Looked at from the
+    /// front, the first type whose id an earlier type has is
+    /// `Err(RegistryError::DuplicateType(id))`: neither is chosen and nothing is merged. The
+    /// types are not checked again; they come from [`decode_type`](crate::decode_type).
+    pub fn new(types: Vec<DeviceType>, units: UnitTable) -> Result<Registry, RegistryError> {
+        let mut ids = BTreeSet::new();
+        for kind in &types {
+            if !ids.insert(&kind.id) {
+                return Err(RegistryError::DuplicateType(kind.id.clone()));
+            }
+        }
+        Ok(Registry { types, units })
     }
 
-    /// The registry of these parts as they are, for the hand-made registries of the
-    /// fixtures, which exist before [`Registry::new`] has a body. Every fixture registry is
-    /// one that `new` accepts.
+    /// The registry of these parts as they are, without the check of [`Registry::new`], for
+    /// the hand-made registries of the fixtures. Every fixture registry is one that `new`
+    /// accepts.
     #[cfg(feature = "fixtures")]
     pub(crate) fn assemble(types: Vec<DeviceType>, units: UnitTable) -> Registry {
         Registry { types, units }
