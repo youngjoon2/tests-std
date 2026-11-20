@@ -4,11 +4,20 @@
 //! looks a process up by name, never reads windows and never touches a process that is not a
 //! member of its own job. Job completion messages are not used: Windows does not guarantee them
 //! (Microsoft Learn, `JOBOBJECT_ASSOCIATE_COMPLETION_PORT`; `docs/interfaces/hbs_rpc.md` records
-//! the same), so emptiness is asked from the job's member list.
+//! the same), so the members are asked from the job's member list.
+//!
+//! The member list alone does not say that a member's handles are closed: a terminated member
+//! leaves the list before Windows has closed its handles (package S1-F1 saw the list empty right
+//! after `TerminateJobObject` returned in each of 400 runs, while the member's exclusively opened
+//! file was still locked). The process object does say it: Windows closes every handle a process
+//! opened before it signals the process (Microsoft Learn, `ExitProcess`, remarks, steps 6 and 8;
+//! `TerminateProcess`, remarks: wait on the process handle to be sure it has terminated). So a
+//! reap pins each member with a handle of its own before it ends any, ends each one through that
+//! handle and waits on it.
 //!
 //! Layouts and constants: Microsoft Learn, `JOBOBJECT_EXTENDED_LIMIT_INFORMATION`,
 //! `JOBOBJECT_BASIC_PROCESS_ID_LIST`, `THREADENTRY32`, `QueryInformationJobObject`,
-//! `IsProcessInJob`, `TerminateJobObject`, `CreateToolhelp32Snapshot`, `ResumeThread`.
+//! `IsProcessInJob`, `TerminateProcess`, `CreateToolhelp32Snapshot`, `ResumeThread`.
 
 use std::{
     ffi::c_void,
@@ -72,14 +81,6 @@ struct ExtendedLimits {
     peak_job_memory: usize,
 }
 
-/// One identifier slot: a partial list is enough, the reap takes one member at a time.
-#[repr(C)]
-struct ProcessIdList {
-    assigned: u32,
-    listed: u32,
-    ids: [usize; 1],
-}
-
 #[repr(C)]
 #[derive(Default)]
 struct ThreadEntry {
@@ -93,9 +94,12 @@ struct ThreadEntry {
 }
 
 const EXTENDED_LIMITS_SIZE: u32 = size_of::<ExtendedLimits>() as u32;
-const PROCESS_ID_LIST_SIZE: u32 = size_of::<ProcessIdList>() as u32;
 const THREAD_ENTRY_SIZE: u32 = size_of::<ThreadEntry>() as u32;
 const _: () = assert!(size_of::<ThreadEntry>() == 28);
+/// `JOBOBJECT_BASIC_PROCESS_ID_LIST` is two `u32` counts followed by `usize` identifiers. On this
+/// 64-bit target the two counts fill exactly the first `usize`, so a list is read into a `usize`
+/// buffer: the counts in slot 0, the identifiers from slot 1 on.
+const _: () = assert!(size_of::<usize>() == 2 * size_of::<u32>());
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
@@ -109,7 +113,6 @@ unsafe extern "system" {
         returned: *mut u32,
     ) -> Bool;
     fn AssignProcessToJobObject(job: Handle, process: Handle) -> Bool;
-    fn TerminateJobObject(job: Handle, exit_code: u32) -> Bool;
     fn IsProcessInJob(process: Handle, job: Handle, result: *mut Bool) -> Bool;
     fn OpenProcess(access: u32, inherit: Bool, process_id: u32) -> Handle;
     fn TerminateProcess(process: Handle, exit_code: u32) -> Bool;
@@ -121,31 +124,38 @@ unsafe extern "system" {
     fn ResumeThread(thread: Handle) -> u32;
 }
 
-/// What the job's member list said the last time it was asked.
+/// How far a reap had come when its limit passed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Members {
     /// The list was not asked yet.
     NotAsked,
-    /// No process is assigned.
-    Empty,
-    /// Processes are counted as assigned but none is listed: a member is leaving right now.
-    Changing,
-    /// This process is a member (the first one listed).
-    Process(u32),
+    /// The list counted more members than its buffer had room for; it was to be asked again
+    /// with room.
+    Incomplete { listed: usize, assigned: usize },
+    /// Every member listed so far was seen ended; the list was to be asked again.
+    SeenEnded { count: usize },
+    /// This member was ended but not seen ended.
+    Ending(u32),
 }
 
 impl fmt::Display for Members {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Members::NotAsked => f.write_str("the member list was not asked"),
-            Members::Empty => f.write_str("no member"),
-            Members::Changing => f.write_str("a member was leaving"),
-            Members::Process(pid) => write!(f, "process {pid} was still a member"),
+            Members::Incomplete { listed, assigned } => write!(
+                f,
+                "the member list counted {assigned} members but held {listed}"
+            ),
+            Members::SeenEnded { count } => write!(
+                f,
+                "{count} members were seen ended and the list was not asked again"
+            ),
+            Members::Ending(pid) => write!(f, "process {pid} was ended but not seen ended"),
         }
     }
 }
 
-/// Why a reap did not end with an empty job.
+/// Why a reap did not end with every member seen ended.
 #[derive(Debug)]
 pub(crate) enum ReapError {
     /// A Windows call failed; `step` says what was being done.
@@ -153,7 +163,7 @@ pub(crate) enum ReapError {
         step: &'static str,
         error: io::Error,
     },
-    /// The reap limit passed before the job was seen empty.
+    /// The reap limit passed before every member was seen ended.
     LimitPassed { last: Members },
 }
 
@@ -174,6 +184,22 @@ fn os(step: &'static str) -> ReapError {
         step,
         error: io::Error::last_os_error(),
     }
+}
+
+fn listing_failed(error: io::Error) -> ReapError {
+    ReapError::Os {
+        step: "asking the owned tree for its members",
+        error,
+    }
+}
+
+/// The member list as one call returned it.
+struct Listing {
+    /// The identifiers the buffer held.
+    ids: Vec<u32>,
+    /// How many members the job counted: more than `ids` holds when the buffer was too small,
+    /// or when a counted member is already ending and no longer listed.
+    assigned: usize,
 }
 
 /// A job with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`: when its only handle closes (this value is
@@ -216,38 +242,85 @@ impl Job {
         Ok(())
     }
 
-    /// Ends every member and waits until the job has none, giving up at `deadline`.
+    /// Ends every member and returns once each member it ended has been seen ended through a
+    /// handle of its own, giving up at `deadline`. The files and folders those members held are
+    /// free then (see the module comment).
+    ///
+    /// Each round asks for the whole member list and pins every listed member it has not seen
+    /// end, before it ends any: ending one member can end others (one may hold the last handle
+    /// of a nested job that kills on close), and those must already be pinned to be waited for.
+    /// Then it ends the pinned members through their handles and waits on each. It returns when
+    /// every listed member is one it has seen end, an empty list included. A member that began
+    /// to end by itself and left the list before a round pinned it is not waited for.
     ///
     /// The deadline is checked before every look at the member list, so a deadline that has
     /// already passed fails even for an empty job.
     pub(crate) fn reap_by(&self, deadline: Instant) -> Result<(), ReapError> {
-        // SAFETY: the job handle is owned by `self`.
-        if unsafe { TerminateJobObject(self.handle.as_raw_handle(), REAPED_EXIT_CODE) } == 0 {
-            return Err(os("terminating the owned tree"));
-        }
+        // Members seen ended. Their handles stay open until the reap returns, so a listed
+        // identifier equal to one of them still names that same, ended process.
+        let mut ended: Vec<(u32, OwnedHandle)> = Vec::new();
+        let mut room = 1;
         let mut last = Members::NotAsked;
         loop {
             if Instant::now() >= deadline {
                 return Err(ReapError::LimitPassed { last });
             }
-            last = self.members()?;
-            match last {
-                Members::NotAsked => {}
-                Members::Empty => return Ok(()),
-                // A member is being removed right now; ask again. Bounded by the deadline.
-                Members::Changing => std::thread::yield_now(),
-                Members::Process(pid) => {
-                    if !self.end_member(pid, deadline)? {
-                        return Err(ReapError::LimitPassed { last });
-                    }
+            let listing = self.list(room)?;
+            // Microsoft Learn, JOBOBJECT_BASIC_PROCESS_ID_LIST: when the list is shorter than the
+            // count, the buffer may have been too small. Then ask again with room for every
+            // counted member before pinning, so that no member is ended before all are pinned.
+            // A list shorter than the count in a buffer with room for it is complete: the
+            // members counted but not listed are already ending by themselves (package S1-F1
+            // saw it with the conhost.exe of a console program that had exited), have no
+            // identifier to pin, and are not waited for.
+            if listing.ids.len() < listing.assigned && room < listing.assigned {
+                last = Members::Incomplete {
+                    listed: listing.ids.len(),
+                    assigned: listing.assigned,
+                };
+                room = listing.assigned;
+                continue;
+            }
+            let mut pinned = Vec::new();
+            let mut unseen = false;
+            for pid in listing.ids {
+                if ended.iter().any(|(seen, _)| *seen == pid) {
+                    continue;
+                }
+                unseen = true;
+                if let Some(process) = self.pin(pid)? {
+                    pinned.push((pid, process));
                 }
             }
+            if !unseen {
+                return Ok(());
+            }
+            for (_, process) in &pinned {
+                end_process(process)?;
+            }
+            for (pid, process) in pinned {
+                let seen_ended =
+                    wait_process(process.as_raw_handle(), deadline).map_err(|error| {
+                        ReapError::Os {
+                            step: "waiting for a member of the owned tree",
+                            error,
+                        }
+                    })?;
+                if !seen_ended {
+                    return Err(ReapError::LimitPassed {
+                        last: Members::Ending(pid),
+                    });
+                }
+                ended.push((pid, process));
+            }
+            last = Members::SeenEnded { count: ended.len() };
         }
     }
 
-    /// Pins `pid`, makes sure it is still a member, ends it and waits for it. Returns false
-    /// when the deadline passed while waiting.
-    fn end_member(&self, pid: u32, deadline: Instant) -> Result<bool, ReapError> {
+    /// A handle to the listed process `pid` while it is a member of this job. None when no
+    /// process has that identifier any more, or when it now names a process outside the job:
+    /// the member ended by itself and is gone, and the next list does not hold it.
+    fn pin(&self, pid: u32) -> Result<Option<OwnedHandle>, ReapError> {
         // SAFETY: the opened handle is owned below; every call gets valid handles and buffers.
         unsafe {
             let raw = OpenProcess(
@@ -258,8 +331,7 @@ impl Job {
             if raw.is_null() {
                 let error = io::Error::last_os_error();
                 if error.raw_os_error() == Some(ERROR_INVALID_PARAMETER) {
-                    // The member ended between the list and the open; ask the list again.
-                    return Ok(true);
+                    return Ok(None);
                 }
                 return Err(ReapError::Os {
                     step: "opening a member of the owned tree",
@@ -278,67 +350,75 @@ impl Job {
             }
             if member == 0 {
                 // The identifier now names a process outside the job: never touch it.
-                return Ok(true);
+                return Ok(None);
             }
-            if TerminateProcess(process.as_raw_handle(), REAPED_EXIT_CODE) == 0 {
-                let error = io::Error::last_os_error();
-                // Access denied: the process is already exiting; wait for it below.
-                if error.raw_os_error() != Some(ERROR_ACCESS_DENIED) {
-                    return Err(ReapError::Os {
-                        step: "ending a member of the owned tree",
-                        error,
-                    });
-                }
-            }
-            wait_process(process.as_raw_handle(), deadline).map_err(|error| ReapError::Os {
-                step: "waiting for a member of the owned tree",
-                error,
-            })
+            Ok(Some(process))
         }
     }
 
-    pub(crate) fn members(&self) -> Result<Members, ReapError> {
-        let mut list = ProcessIdList {
-            assigned: 0,
-            listed: 0,
-            ids: [0],
-        };
-        // SAFETY: the buffer has the documented layout and the size passed.
+    /// The member list, read into a buffer with room for `room` identifiers.
+    fn list(&self, room: usize) -> Result<Listing, ReapError> {
+        let mut buffer = vec![0_usize; room + 1];
+        let length = u32::try_from(buffer.len() * size_of::<usize>())
+            .map_err(|error| listing_failed(io::Error::other(error)))?;
+        // SAFETY: the buffer has the documented layout (see the assertion at the top) and the
+        // length passed.
         let ok = unsafe {
             QueryInformationJobObject(
                 self.handle.as_raw_handle(),
                 JOB_OBJECT_BASIC_PROCESS_ID_LIST,
-                (&raw mut list).cast(),
-                PROCESS_ID_LIST_SIZE,
+                buffer.as_mut_ptr().cast(),
+                length,
                 ptr::null_mut(),
             )
         };
         if ok == 0 {
             let error = io::Error::last_os_error();
-            // More members than slots: the first one is listed, which is all a reap needs.
-            if error.raw_os_error() != Some(ERROR_MORE_DATA) || list.listed != 1 {
-                return Err(ReapError::Os {
-                    step: "asking the owned tree for its members",
-                    error,
-                });
+            // More members than room: the list is partial and the counts say how many there are.
+            if error.raw_os_error() != Some(ERROR_MORE_DATA) {
+                return Err(listing_failed(error));
             }
         }
-        match (list.listed, list.assigned) {
-            (0, 0) => Ok(Members::Empty),
-            (0, _) => Ok(Members::Changing),
-            (1, _) => match u32::try_from(list.ids[0]) {
-                Ok(pid) => Ok(Members::Process(pid)),
-                Err(error) => Err(ReapError::Os {
-                    step: "reading a member identifier of the owned tree",
-                    error: io::Error::other(error),
-                }),
-            },
-            (listed, _) => Err(ReapError::Os {
-                step: "asking the owned tree for its members",
-                error: io::Error::other(format!("{listed} identifiers listed in one slot")),
-            }),
+        let counts = buffer[0].to_ne_bytes();
+        let assigned = u32::from_ne_bytes([counts[0], counts[1], counts[2], counts[3]]);
+        let listed = u32::from_ne_bytes([counts[4], counts[5], counts[6], counts[7]]);
+        let (Ok(assigned), Ok(listed)) = (usize::try_from(assigned), usize::try_from(listed))
+        else {
+            return Err(listing_failed(io::Error::other(
+                "a member count does not fit usize",
+            )));
+        };
+        if listed > room {
+            return Err(listing_failed(io::Error::other(format!(
+                "{listed} identifiers listed in room for {room}"
+            ))));
+        }
+        let ids = buffer[1..=listed]
+            .iter()
+            .map(|&id| u32::try_from(id))
+            .collect::<Result<Vec<u32>, _>>()
+            .map_err(|error| ReapError::Os {
+                step: "reading a member identifier of the owned tree",
+                error: io::Error::other(error),
+            })?;
+        Ok(Listing { ids, assigned })
+    }
+}
+
+/// Ends the pinned process. A process that has already terminated refuses with access denied
+/// (Microsoft Learn, `TerminateProcess`, remarks); it is waited for like the others.
+fn end_process(process: &OwnedHandle) -> Result<(), ReapError> {
+    // SAFETY: the caller owns the handle, opened with PROCESS_TERMINATE.
+    if unsafe { TerminateProcess(process.as_raw_handle(), REAPED_EXIT_CODE) } == 0 {
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() != Some(ERROR_ACCESS_DENIED) {
+            return Err(ReapError::Os {
+                step: "ending a member of the owned tree",
+                error,
+            });
         }
     }
+    Ok(())
 }
 
 /// `from + limit`, or a panic naming the limit when it does not fit the monotonic clock.
@@ -416,7 +496,9 @@ mod tests {
     #[test]
     fn an_empty_job_is_reaped_without_completion_messages() {
         let job = Job::new().unwrap();
-        assert_eq!(job.members().unwrap(), Members::Empty);
+        let listing = job.list(1).unwrap();
+        assert!(listing.ids.is_empty());
+        assert_eq!(listing.assigned, 0);
         job.reap_by(Instant::now() + Duration::from_secs(10))
             .unwrap();
         // A second reap of the same job is the same answer.
