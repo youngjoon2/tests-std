@@ -1,4 +1,4 @@
-//! The two numbers the service hands out: documents and open requests.
+//! The numbers the service hands out: documents, open requests and create requests.
 
 /// One open document of one [`Documents`](crate::Documents).
 ///
@@ -53,3 +53,11 @@ impl OpenRequest {
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CreateRequest(u64);
+
+impl CreateRequest {
+    /// The number with this raw value. Inside the crate only: the service numbers its
+    /// requests.
+    pub(crate) const fn from_raw(raw: u64) -> Self {
+        Self(raw)
+    }
+}

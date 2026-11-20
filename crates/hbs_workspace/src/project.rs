@@ -1,17 +1,22 @@
-//! The open folder and its scan (contract 27; S2-CG plan 4.2 "project", 4.3 items 7 to 14).
+//! The open folder and its scan (contract 27; S2-CG plan 4.2 "project", 4.3 items 7 to 14;
+//! `hbs_workspace.md` 27.4).
 //!
-//! [`ProjectSnapshot::new`] is real: it checks the contract order of the entries and builds the
-//! file list once. The entity [`Project`] is a skeleton until package S2-G3: it holds no
-//! folder, `open_folder` and `rescan` answer `NotInThisStage`, and `close` changes nothing.
+//! [`ProjectSnapshot::new`] checks the contract order of the entries and builds the file list
+//! once. The entity [`Project`] holds the open folder, scans it on the background executor one
+//! scan at a time (the walk is `scan.rs`), and follows the events of `Documents` for the input
+//! generation and the rescans after a created document.
 
 use std::cmp::Ordering;
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::path::{Component, Path};
 use std::sync::Arc;
+use std::sync::atomic::{self, AtomicBool};
 
-use gpui::{Context, Entity, EventEmitter};
+use gpui::{AppContext, Context, Entity, EventEmitter, Subscription};
 
-use crate::{Documents, IoFailure};
+use crate::scan::{self, Walked};
+use crate::{DocumentEvent, DocumentId, Documents, IoFailure};
 
 /// The bounds of one scan (S2-CG plan OD-23, [ours]). They are code constants, not settings
 /// (ST-3, RS-5); tests pass small values.
@@ -282,8 +287,6 @@ pub enum ProjectError {
     NotAbsolute,
     /// `rescan` with no folder open.
     NoFolder,
-    /// The call is not built in this stage of the skeleton.
-    NotInThisStage,
 }
 
 /// What the project service reports.
@@ -306,25 +309,50 @@ pub enum TestKey {
 /// The open folder of a workspace, as a gpui entity (RS-1). It reports changes by events
 /// only and never calls `notify` (S2-CG plan OD-15).
 pub struct Project {
-    /// Package S2-G3 subscribes to its `Saved` events (the input generation, a rescan after
-    /// `Created`).
+    /// The documents whose events this service follows, held as long as the project lives.
     _documents: Entity<Documents>,
-    /// Package S2-G3 scans with these bounds.
-    _limits: ScanLimits,
+    /// The subscription to their events: `Saved` raises the input generation, `Created` and
+    /// the first save of a created document start a rescan (27.4 items 12, 14).
+    _events: Subscription,
+    limits: ScanLimits,
     state: Arc<ProjectState>,
     inputs: u64,
+    /// The open folder.
+    root: Option<Arc<Path>>,
+    /// The last snapshot a scan placed: the `previous` of a scan of the same root. Forgotten
+    /// when the folder closes.
+    last: Option<Arc<ProjectSnapshot>>,
+    /// The stop flag of the scan that runs. There is at most one (27.4 item 3).
+    running: Option<Arc<AtomicBool>>,
+    /// A scan of the open folder starts when the running one has stopped: the requests made
+    /// while it ran, merged into one.
+    waiting: bool,
+    /// The generation of the next scan.
+    next_scan: u64,
+    /// Documents that `Documents` created and that have not been saved yet.
+    created: HashSet<DocumentId>,
 }
 
 impl EventEmitter<ProjectEvent> for Project {}
 
 impl Project {
     /// A service with no folder open. The assembly passes `ScanLimits::PRODUCT`.
-    pub fn new(documents: Entity<Documents>, limits: ScanLimits, _cx: &mut Context<Self>) -> Self {
+    pub fn new(documents: Entity<Documents>, limits: ScanLimits, cx: &mut Context<Self>) -> Self {
+        let events = cx.subscribe(&documents, |project, _, event, cx| {
+            project.document_event(event, cx);
+        });
         Project {
             _documents: documents,
-            _limits: limits,
+            _events: events,
+            limits,
             state: Arc::new(ProjectState::NoFolder),
             inputs: 0,
+            root: None,
+            last: None,
+            running: None,
+            waiting: false,
+            next_scan: 1,
+            created: HashSet::new(),
         }
     }
 
@@ -339,26 +367,155 @@ impl Project {
         self.inputs
     }
 
-    /// Opens `root` in place of the open folder and scans it on the background executor.
-    ///
-    /// Skeleton: answers `ProjectError::NotInThisStage` and changes nothing (package S2-G3).
-    pub fn open_folder(
-        &mut self,
-        _root: &Path,
-        _cx: &mut Context<Self>,
-    ) -> Result<(), ProjectError> {
-        Err(ProjectError::NotInThisStage)
+    /// Opens `root` in place of the open folder and scans it on the background executor
+    /// (27.4 items 2, 3). The state is `Scanning` at once and `Ready` or `Failed` when the scan
+    /// ends; a scan that runs is stopped first.
+    pub fn open_folder(&mut self, root: &Path, cx: &mut Context<Self>) -> Result<(), ProjectError> {
+        if !root.is_absolute() {
+            return Err(ProjectError::NotAbsolute);
+        }
+        self.root = Some(Arc::from(root));
+        self.scan(cx);
+        self.raise_inputs(cx);
+        Ok(())
     }
 
-    /// Scans the open folder again.
-    ///
-    /// Skeleton: answers `ProjectError::NotInThisStage` and changes nothing (package S2-G3).
-    pub fn rescan(&mut self, _cx: &mut Context<Self>) -> Result<(), ProjectError> {
-        Err(ProjectError::NotInThisStage)
+    /// Scans the open folder again; a scan that runs is stopped first, and requests made while
+    /// it runs are merged into one.
+    pub fn rescan(&mut self, cx: &mut Context<Self>) -> Result<(), ProjectError> {
+        if self.root.is_none() {
+            return Err(ProjectError::NoFolder);
+        }
+        self.scan(cx);
+        Ok(())
     }
 
-    /// Closes the open folder.
-    ///
-    /// Skeleton: no folder is ever open, so nothing changes (package S2-G3).
-    pub fn close(&mut self, _cx: &mut Context<Self>) {}
+    /// Closes the open folder: the state is `NoFolder` and a scan that runs is stopped. With no
+    /// folder open nothing changes.
+    pub fn close(&mut self, cx: &mut Context<Self>) {
+        if self.root.take().is_none() {
+            return;
+        }
+        if let Some(stop) = &self.running {
+            stop.store(true, atomic::Ordering::Relaxed);
+        }
+        self.waiting = false;
+        self.last = None;
+        self.set_state(ProjectState::NoFolder, cx);
+        self.raise_inputs(cx);
+    }
+
+    fn document_event(&mut self, event: &DocumentEvent, cx: &mut Context<Self>) {
+        let rescan = match event {
+            DocumentEvent::Created { id, .. } => {
+                self.created.insert(*id);
+                true
+            }
+            DocumentEvent::Saved { id, .. } => {
+                self.raise_inputs(cx);
+                self.created.remove(id)
+            }
+            DocumentEvent::Closed { id } => {
+                self.created.remove(id);
+                false
+            }
+            _ => false,
+        };
+        if rescan && self.root.is_some() {
+            self.scan(cx);
+        }
+    }
+
+    /// Makes the state `Scanning` for the open folder and asks for a scan of it.
+    fn scan(&mut self, cx: &mut Context<Self>) {
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        let previous = self
+            .last
+            .clone()
+            .filter(|snapshot| snapshot.root() == &root);
+        let unchanged = matches!(
+            &*self.state,
+            ProjectState::Scanning { root: shown, previous: before }
+                if *shown == root
+                    && match (before, &previous) {
+                        (Some(before), Some(previous)) => Arc::ptr_eq(before, previous),
+                        (None, None) => true,
+                        _ => false,
+                    }
+        );
+        if !unchanged {
+            self.set_state(ProjectState::Scanning { root, previous }, cx);
+        }
+        match &self.running {
+            Some(stop) => {
+                stop.store(true, atomic::Ordering::Relaxed);
+                self.waiting = true;
+            }
+            None => self.start_scan(cx),
+        }
+    }
+
+    /// Starts the walk of the open folder on the background executor.
+    fn start_scan(&mut self, cx: &mut Context<Self>) {
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        let generation = self.next_scan;
+        self.next_scan += 1;
+        let stop = Arc::new(AtomicBool::new(false));
+        self.running = Some(Arc::clone(&stop));
+        let limits = self.limits;
+        let walking = cx.background_spawn({
+            let stop = Arc::clone(&stop);
+            async move { scan::walk(root, generation, limits, &stop) }
+        });
+        // `update` answers `None` when the service was released before the walk ended.
+        cx.spawn(async move |this, cx| -> Option<()> {
+            let walked = walking.await;
+            this.update(cx, |project, cx| project.finish_scan(&stop, walked, cx))
+                .ok()
+        })
+        .detach();
+    }
+
+    /// Places what a walk gave, unless it was stopped: a stopped walk is not current, whatever
+    /// it found (G-10). Then the scan that waited starts.
+    fn finish_scan(&mut self, stop: &AtomicBool, walked: Walked, cx: &mut Context<Self>) {
+        self.running = None;
+        let stopped = stop.load(atomic::Ordering::Relaxed);
+        let root = match (&self.root, stopped) {
+            (Some(root), false) => Arc::clone(root),
+            // Only `close` takes the folder, and it sets the flag.
+            _ => {
+                if std::mem::take(&mut self.waiting) {
+                    self.start_scan(cx);
+                }
+                return;
+            }
+        };
+        let state = match walked {
+            Walked::Done(snapshot) => {
+                let snapshot = Arc::new(snapshot);
+                self.last = Some(Arc::clone(&snapshot));
+                ProjectState::Ready(snapshot)
+            }
+            Walked::Failed(failure) => ProjectState::Failed { root, failure },
+            // A walk stops only when the flag is set.
+            Walked::Stopped => return,
+        };
+        self.set_state(state, cx);
+        self.raise_inputs(cx);
+    }
+
+    fn set_state(&mut self, state: ProjectState, cx: &mut Context<Self>) {
+        self.state = Arc::new(state);
+        cx.emit(ProjectEvent::Changed(Arc::clone(&self.state)));
+    }
+
+    fn raise_inputs(&mut self, cx: &mut Context<Self>) {
+        self.inputs += 1;
+        cx.emit(ProjectEvent::InputsChanged(self.inputs));
+    }
 }
