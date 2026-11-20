@@ -14,7 +14,8 @@ use hbs_view_settings::{
     refused_text, too_large_text, unavailable, unknown_row_text, unreadable_text,
 };
 use hbs_workspace::{
-    FolderError, IoFailure, PathReason, PathUse, SettingFault, SettingKey, WriteRefusal,
+    FolderError, IoFailure, KnownFolder, PathReason, PathUse, SettingFault, SettingKey,
+    WriteRefusal,
 };
 use std::io::ErrorKind;
 
@@ -110,8 +111,12 @@ fn the_words_ux_11_gives_are_written_as_it_writes_them() {
     assert!(not_stored_text(&WriteRefusal::ChangedOnDisk).starts_with("저장하지 못함: "));
     assert!(screen.contains("설정 폴더를 알 수 없음"));
     assert!(
-        no_folder_text(&FolderError::Unavailable { os_code: 3 })
-            .starts_with("설정 폴더를 알 수 없음: ")
+        no_folder_text(&FolderError::Unavailable {
+            folder: KnownFolder::RoamingAppData,
+            os_code: 3,
+            message: "EXAMPLE".to_owned(),
+        })
+        .starts_with("설정 폴더를 알 수 없음: ")
     );
 }
 
@@ -235,7 +240,9 @@ fn a_file_that_cannot_be_used_is_worded_by_its_state() {
     );
     assert_eq!(
         no_folder_text(&FolderError::Unavailable {
-            os_code: -2147024894
+            folder: KnownFolder::RoamingAppData,
+            os_code: -2147024894,
+            message: "EXAMPLE".to_owned(),
         }),
         "설정 폴더를 알 수 없음: 시스템 오류 -2147024894"
     );
