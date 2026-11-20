@@ -1,24 +1,30 @@
 // GPUI window controls, subscriptions and paint probes use the Apache-2.0
 // APIs listed in ../NOTICE.md. Composition and state transitions are original.
+//
+// Contract 46 (document tabs, the unsaved-changes confirmation, the command palette) lives in
+// the child modules `shell_tabs.rs` and `shell_palette.rs`, which read the shell's fields.
 use crate::{
-    Command, DocumentTab, Layout, LayoutState, PreferredSize, PreparedLayout, Rect, Region,
-    Registry, RejectedState, ShellError, StateError, TabError, TabEvent, TabId, TabInfo,
-    Visibility,
+    Command, Layout, LayoutState, PreferredSize, PreparedLayout, Rect, Region, Registry,
+    RejectedState, StateError, TabId, TabInfo, Visibility,
 };
 use crate::{
-    keymap::{NextRegion, OpenMenu, PreviousRegion},
+    keymap::{
+        CloseTab, NextRegion, NextTab, OpenMenu, PreviousRegion, PreviousTab, SaveTab,
+        TogglePalette,
+    },
     layout::{CENTER_H, CENTER_W, LOWER_MIN, SIDE_MIN},
     registry::MenuCallback,
 };
 use gpui::{
-    AnyView, Bounds, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, Pixels, Render,
-    ScrollHandle, SharedString, Stateful, Window, WindowControlArea, canvas, div, prelude::*, px,
+    AnyElement, AnyView, AnyWindowHandle, Bounds, Context, Div, Entity, EventEmitter, FocusHandle,
+    Focusable, MouseDownEvent, Pixels, Render, ScrollHandle, SharedString, Stateful, Subscription,
+    Window, WindowControlArea, canvas, div, prelude::*, px,
 };
 use hbs_ui::{
     Button, FocusRegion, TruncatedLabel, UiAppearance, UiStyle, focus_handle, focus_scope,
     icons::Icon,
     menu::{Menu, MenuEntry, MenuSelected},
-    modal::Modal,
+    modal::{Modal, overlay_layer},
     picker::Picker,
     restore_hidden_focus,
     split::{SplitAxis, SplitChanged, SplitExtent, Splitter},
@@ -26,6 +32,16 @@ use hbs_ui::{
     theme::Token,
 };
 use std::{cell::RefCell, rc::Rc, sync::Arc};
+
+#[path = "shell_palette.rs"]
+mod palette;
+#[path = "shell_tabs.rs"]
+mod tabs;
+
+use palette::{PALETTE_WIDTH_REM, PaletteRow, ShellCommand};
+
+/// The index of the center region in the per-region arrays.
+const CENTER: usize = 1;
 
 struct Content {
     id: SharedString,
@@ -88,13 +104,55 @@ pub enum ShellOverlay {
     UnsavedConfirm { tab: TabId },
 }
 
+/// An open document tab (contract 46).
+struct OpenTab {
+    info: TabInfo,
+    tooltip: Option<SharedString>,
+    view: AnyView,
+    focus: FocusHandle,
+}
+
+/// One entry of the center strip: a registered center panel (its index in registration
+/// order) or a document tab.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum CenterItem {
+    Panel(usize),
+    Tab(TabId),
+}
+
+/// The overlay layer while it is shown: what it holds, where focus was and which center entry
+/// was active when it opened (`hbs_shell.md` 46.6, "층이 닫힐 때의 포커스"), and the
+/// subscription to its part, dropped with it.
+struct Layer {
+    kind: LayerKind,
+    return_focus: Option<FocusHandle>,
+    return_item: Option<CenterItem>,
+    _events: Subscription,
+}
+
+enum LayerKind {
+    /// The palette, with the rows asked when it opened or when its list was last built anew.
+    Palette {
+        picker: Entity<Picker>,
+        rows: Vec<PaletteRow>,
+    },
+    /// The unsaved-changes confirmation for the document tab `tab`.
+    Confirm { tab: TabId, modal: Entity<Modal> },
+}
+
 pub struct Shell {
     appearance: Entity<UiAppearance>,
     state: LayoutState,
     layout: Layout,
     panels: [Vec<Content>; 5],
+    /// The active registered panel of each region. At the center it is the registered panel
+    /// that was active last, also while a document tab is active (`active_tab`).
     active: [Option<usize>; 5],
+    /// The strips of the regions other than the center; `None` at the center index.
     tabs: [Option<Entity<TabBar>>; 5],
+    /// The one center strip: the registered center panels, then the document tabs
+    /// (contract 46).
+    center_strip: Entity<TabBar>,
     regions: [FocusRegion; 5],
     title_focus: FocusRegion,
     status_focus: FocusRegion,
@@ -110,20 +168,21 @@ pub struct Shell {
     rejected: Option<RejectedState>,
     restore_message: Option<SharedString>,
     frame: Rc<RefCell<ShellFrame>>,
-    /// The open document tabs in strip order, prepared when they change (contract 46).
+    /// The window the shell fills, for the strip updates of the calls that get no window.
+    window: AnyWindowHandle,
+    /// The open document tabs in strip order (contract 46).
+    documents: Vec<OpenTab>,
+    /// `documents` as the shared slice of `tabs()`, prepared when they change.
     document_tabs: Arc<[TabInfo]>,
     active_tab: Option<TabId>,
-    overlay: Option<ShellOverlay>,
-    palette: Option<Entity<Picker>>,
-    confirmation: Option<Entity<Modal>>,
-    #[expect(
-        dead_code,
-        reason = "contract 46 skeleton: the palette that lists and runs commands comes with package S1-G2"
-    )]
+    /// The center entries in the order they were last activated, the latest last, each once.
+    /// A closed tab leaves it; the entry that becomes active after a close is its last one
+    /// (reference 9.2, `tabs.activate_on_close` `history`).
+    history: Vec<CenterItem>,
+    layer: Option<Layer>,
     commands: Vec<Command>,
 }
 impl EventEmitter<LayoutChanged> for Shell {}
-impl EventEmitter<TabEvent> for Shell {}
 
 impl Shell {
     pub fn new(
@@ -150,7 +209,7 @@ impl Shell {
             .collect();
         let menu = cx.new(|cx| Menu::new("메뉴", entries, appearance.clone(), 0, cx));
         let tabs = std::array::from_fn(|i| {
-            if panels[i].is_empty() {
+            if i == CENTER || panels[i].is_empty() {
                 None
             } else {
                 Some(cx.new(|cx| {
@@ -163,6 +222,7 @@ impl Shell {
                 }))
             }
         });
+        let center_strip = cx.new(|cx| TabBar::new(Vec::new(), appearance.clone(), 0, cx));
         let regions = std::array::from_fn(|i| FocusRegion::new(i as isize, cx));
         let status = registry
             .status
@@ -205,6 +265,7 @@ impl Shell {
             panels,
             active: [None; 5],
             tabs,
+            center_strip,
             regions,
             title_focus: FocusRegion::new(-1, cx),
             status_focus: FocusRegion::new(5, cx),
@@ -220,11 +281,12 @@ impl Shell {
             rejected: prepared.rejected,
             restore_message,
             frame: Rc::new(RefCell::new(ShellFrame::default())),
+            window: window.window_handle(),
+            documents: Vec::new(),
             document_tabs: Arc::new([]),
             active_tab: None,
-            overlay: None,
-            palette: None,
-            confirmation: None,
+            history: Vec::new(),
+            layer: None,
             commands,
         };
         for region in Region::ALL {
@@ -235,6 +297,10 @@ impl Shell {
             };
             if let Some(index) = this.active[i] {
                 this.state.regions[i].active_panel = Some(this.panels[i][index].id.to_string());
+            }
+            if i == CENTER {
+                this.start_center_strip(window, cx);
+                continue;
             }
             if let (Some(tab), Some(index)) = (&this.tabs[i], this.active[i]) {
                 tab.update(cx, |tab, cx| {
@@ -248,11 +314,10 @@ impl Shell {
                     tab,
                     window,
                     move |this, _, event: &TabSelected, window, cx| {
-                        // Focus after a selection depends on its cause only for a document
-                        // tab, which takes focus on `Pointer` (S1-CG plan 3.6; document tabs
-                        // come with package S1-G2). A registered panel gives the shell no
-                        // focus handle, so for every cause focus stays where the strip put
-                        // it: on the strip, or on its paging control for `Paging`.
+                        // A registered panel gives the shell no focus handle, so for every
+                        // cause focus stays where the strip put it: on the strip, or on its
+                        // paging control for `Paging` (`hbs_shell.md` 46.4). The center strip
+                        // reads the cause in `center_selected`.
                         let TabSelected { index, cause: _ } = *event;
                         if let Some(panel) = this.panels[i].get(index) {
                             let id = panel.id.to_string();
@@ -356,111 +421,6 @@ impl Shell {
     }
     pub fn rejected_state(&self) -> Option<&RejectedState> {
         self.rejected.as_ref()
-    }
-    /// The open document tabs in strip order (after the registered center panels, which
-    /// are not in it), as one shared slice prepared when a tab opens, closes or changes its
-    /// title or dirty flag (contract 46).
-    pub fn tabs(&self) -> Arc<[TabInfo]> {
-        self.document_tabs.clone()
-    }
-    /// The active document tab; `None` while a registered panel or nothing is active.
-    pub fn active_tab(&self) -> Option<TabId> {
-        self.active_tab.clone()
-    }
-    /// What the overlay layer shows; `None` when it is hidden.
-    pub fn overlay(&self) -> Option<ShellOverlay> {
-        self.overlay.clone()
-    }
-    /// The palette's picker while the palette is shown.
-    pub fn palette(&self) -> Option<Entity<Picker>> {
-        self.palette.clone()
-    }
-    /// The unsaved-changes confirmation while it is shown.
-    pub fn confirmation(&self) -> Option<Entity<Modal>> {
-        self.confirmation.clone()
-    }
-    /// Appends `tab` to the center strip, activates it, focuses its view, and emits
-    /// `Opened` then `Activated`. An id that is open already is `DuplicateId`; a title, or a
-    /// tooltip line given with `DocumentTab::tooltip`, that is empty, only white space or
-    /// holds a line break is `InvalidTitle` (the tooltip line: the lead's answer f to row 3).
-    pub fn open_tab(
-        &mut self,
-        _tab: DocumentTab,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
-    ) -> Result<(), TabError> {
-        Err(TabError::NotInThisStage)
-    }
-    /// Activates the document tab `id`, focuses its view and emits `Activated`.
-    pub fn activate_tab(
-        &mut self,
-        _id: &TabId,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
-    ) -> Result<(), TabError> {
-        Err(TabError::NotInThisStage)
-    }
-    /// Sets the title and the first tooltip line of the document tab `id`. The title and a
-    /// given tooltip line follow the rule of `open_tab` (`InvalidTitle`); `None` lets the
-    /// tooltip start with the title.
-    pub fn set_tab_title(
-        &mut self,
-        _id: &TabId,
-        _title: SharedString,
-        _tooltip: Option<SharedString>,
-        _cx: &mut Context<Self>,
-    ) -> Result<(), TabError> {
-        Err(TabError::NotInThisStage)
-    }
-    /// Sets whether the document tab `id` is dirty (`저장 안 됨`). The registrant feeds it
-    /// from its document.
-    pub fn set_tab_dirty(
-        &mut self,
-        _id: &TabId,
-        _dirty: bool,
-        _cx: &mut Context<Self>,
-    ) -> Result<(), TabError> {
-        Err(TabError::NotInThisStage)
-    }
-    /// Asks to close the document tab `id`: a clean tab closes at once (`Closed`); a dirty
-    /// tab stays and the unsaved-changes confirmation is shown.
-    pub fn request_close_tab(
-        &mut self,
-        _id: &TabId,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
-    ) -> Result<(), TabError> {
-        Err(TabError::NotInThisStage)
-    }
-    /// Closes the document tab `id` without asking, also a dirty one, and emits `Closed`.
-    pub fn discard_tab(
-        &mut self,
-        _id: &TabId,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
-    ) -> Result<(), TabError> {
-        Err(TabError::NotInThisStage)
-    }
-    /// Shows the command palette, or closes it when it is shown. A press outside the palette
-    /// also closes it (the kit layer's `on_outside_press`). When the overlay closes, focus goes
-    /// back to where it was if the active center item is still the one that was active when
-    /// the overlay opened, else to the active item (the lead's answer to row 2, request 2).
-    pub fn toggle_palette(
-        &mut self,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
-    ) -> Result<(), ShellError> {
-        Err(ShellError::NotInThisStage)
-    }
-    /// Runs the command `id` as the palette does, without the palette: deferred, after the
-    /// shell's update has ended. An unknown id and an unavailable command are errors.
-    pub fn run_command(
-        &mut self,
-        _id: &str,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
-    ) -> Result<(), ShellError> {
-        Err(ShellError::NotInThisStage)
     }
     pub fn set_title(
         &mut self,
@@ -585,6 +545,10 @@ impl Shell {
         cx.notify();
     }
     fn move_region(&mut self, reverse: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // While the palette or the confirmation is shown the region keys do nothing (46.6).
+        if self.layer.is_some() {
+            return;
+        }
         self.menu.update(cx, |menu, cx| menu.close(window, cx));
         // Title, left, center, right, auxiliary, bottom, status. Only present
         // regions participate; no registration or panel handle list is copied.
@@ -669,12 +633,21 @@ impl Shell {
     fn region(&self, region: Region, rect: Rect, style: UiStyle) -> impl IntoElement {
         let i = region.index();
         let mut content = div().relative().size_full().flex().flex_col();
-        if let Some(tab) = &self.tabs[i] {
-            // All central/lower tabs are visible, including a single panel.
+        if region == Region::Center {
+            // The one center strip shows while an entry of it is active, also a single
+            // registered panel or a single document tab.
+            if self.active_item().is_some() {
+                content = content.child(
+                    div()
+                        .flex_shrink_0()
+                        .h(px(style.metrics.tab_height()))
+                        .child(self.center_strip.clone()),
+                );
+            }
+        } else if let Some(tab) = &self.tabs[i] {
+            // Lower tabs are visible, including a single panel.
             // Other regions show a strip only when more than one is registered.
-            if self.active[i].is_some()
-                && (matches!(region, Region::Center | Region::Bottom) || self.panels[i].len() > 1)
-            {
+            if self.active[i].is_some() && (region == Region::Bottom || self.panels[i].len() > 1) {
                 content = content.child(
                     div()
                         .flex_shrink_0()
@@ -684,7 +657,16 @@ impl Shell {
             }
         }
         let body = div().flex_1().min_h_0().min_w_0().overflow_hidden();
-        let body = if region == Region::Center && self.restore_message.is_some() {
+        // An active document tab shows its view, also after a rejected layout state: the
+        // restore message takes the place of the registered panels (contract 4).
+        let document = if region == Region::Center {
+            self.active_document()
+        } else {
+            None
+        };
+        let body = if let Some(tab) = document {
+            body.child(tab.view.clone())
+        } else if region == Region::Center && self.restore_message.is_some() {
             body.child(Icon::Error.draw(style.theme, Token::Error, style.metrics))
                 .children(self.restore_message.clone())
         } else if let Some(index) = self.active[i] {
@@ -844,6 +826,39 @@ impl Shell {
             self.layout.status,
         )
     }
+    /// The overlay layer over the window content, as the last child of the root, with the
+    /// probe that records where it was painted (`ShellFrame::overlay`).
+    fn overlay_element(&self, layer: &Layer, style: UiStyle, cx: &mut Context<Self>) -> Div {
+        let content: AnyElement = match &layer.kind {
+            LayerKind::Palette { picker, .. } => div()
+                .w(px(style.metrics.rem_pixels(PALETTE_WIDTH_REM)))
+                .max_w_full()
+                .p(px(style.metrics.padding()))
+                .child(picker.clone())
+                .into_any_element(),
+            LayerKind::Confirm { modal, .. } => modal.clone().into_any_element(),
+        };
+        let outside =
+            cx.listener(|this, _: &MouseDownEvent, window, cx| this.outside_press(window, cx));
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .child(overlay_layer(style, content, outside))
+            .child(probe(self.frame.clone(), Probe::Overlay))
+    }
+    /// A press outside the box of the overlay layer: the palette closes, the confirmation
+    /// does nothing (46.6). Either way the press reaches nothing below the layer.
+    fn outside_press(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(Layer {
+            kind: LayerKind::Palette { .. },
+            ..
+        }) = self.layer
+        {
+            self.close_layer(window, cx);
+        }
+    }
 }
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -855,8 +870,13 @@ impl Render for Shell {
                 Token::TitleBarInactiveBackground
             },
             too_small: self.layout.too_small,
+            // While a document tab is active no registered panel is shown at the center.
             active_panels: std::array::from_fn(|i| {
-                self.active[i].map(|index| self.panels[i][index].id.clone())
+                if i == CENTER && self.active_tab.is_some() {
+                    None
+                } else {
+                    self.active[i].map(|index| self.panels[i][index].id.clone())
+                }
             }),
             tabs: self.document_tabs.clone(),
             active_tab: self.active_tab.clone(),
@@ -874,7 +894,27 @@ impl Render for Shell {
                 this.move_region(true, window, cx)
             }))
             .on_action(cx.listener(|this, _: &OpenMenu, window, cx| {
-                this.menu.update(cx, |m, cx| m.toggle(window, cx))
+                // The menu key does nothing while the overlay is shown (46.6).
+                if this.layer.is_none() {
+                    this.menu.update(cx, |m, cx| m.toggle(window, cx))
+                }
+            }))
+            .on_action(cx.listener(|this, _: &TogglePalette, window, cx| {
+                // The only error is the confirmation being shown; then the key does nothing
+                // (46.8).
+                let _ = this.toggle_palette(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SaveTab, window, cx| {
+                this.shell_command(ShellCommand::Save, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
+                this.shell_command(ShellCommand::Close, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &NextTab, window, cx| {
+                this.shell_command(ShellCommand::Next, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &PreviousTab, window, cx| {
+                this.shell_command(ShellCommand::Previous, window, cx)
             }))
             .child(self.title_bar(style));
         if self.layout.too_small {
@@ -897,7 +937,11 @@ impl Render for Shell {
                 }
             }
         }
-        root.child(self.status_bar(style, window, cx))
+        root = root.child(self.status_bar(style, window, cx));
+        if let Some(layer) = &self.layer {
+            root = root.child(self.overlay_element(layer, style, cx));
+        }
+        root
     }
 }
 
@@ -921,6 +965,7 @@ enum Probe {
     Drag,
     Control(usize),
     Status,
+    Overlay,
 }
 fn probe(frame: Rc<RefCell<ShellFrame>>, part: Probe) -> impl IntoElement {
     canvas(
@@ -934,6 +979,7 @@ fn probe(frame: Rc<RefCell<ShellFrame>>, part: Probe) -> impl IntoElement {
                 Probe::Drag => frame.title_drag = Some(rect),
                 Probe::Control(i) => frame.controls[i] = Some(rect),
                 Probe::Status => frame.status = Some(rect),
+                Probe::Overlay => frame.overlay = Some(rect),
             }
         },
     )
