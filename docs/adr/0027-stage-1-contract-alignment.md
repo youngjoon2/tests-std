@@ -4,7 +4,7 @@
 
 | 상태 | 날짜 | 결정자 | 출처 |
 |---|---|---|---|
-| 제안 | 2026-11-20 | 주도 세션 | 1단계 N 차선의 계약 계획 `D:\hbstudio-wt\coord\packages\S1-C\plan.md`(1.2절, 3.10절, 7.2절, 열린 결정 OD-3, OD-4, OD-13, OD-23)와 주도 세션의 답 `D:\hbstudio-wt\coord\packages\S1-C\decisions.md`(1절, 2절의 3과 4, 4절). G 차선의 계약 계획 `D:\hbstudio-wt\coord\packages\S1-CG\plan.md`(7.2절)와 답 `D:\hbstudio-wt\coord\packages\S1-CG\decisions.md`(3절, 4절의 4). [ADR 0025](0025-stage-1-screen-decisions.md)의 GD-19, GD-29와 B의 7. 병합된 기준 파일 `packs\std\types\supply.type.toml`, `fixtures\s1\` |
+| 승인 | 2026-11-20 | 주도 세션 | 1단계 N 차선의 계약 계획 `D:\hbstudio-wt\coord\packages\S1-C\plan.md`(1.2절, 3.10절, 7.2절, 열린 결정 OD-3, OD-4, OD-13, OD-23)와 주도 세션의 답 `D:\hbstudio-wt\coord\packages\S1-C\decisions.md`(1절, 2절의 3과 4, 4절). G 차선의 계약 계획 `D:\hbstudio-wt\coord\packages\S1-CG\plan.md`(7.2절)와 답 `D:\hbstudio-wt\coord\packages\S1-CG\decisions.md`(3절, 4절의 4). [ADR 0025](0025-stage-1-screen-decisions.md)의 GD-19, GD-29와 B의 7. 병합된 기준 파일 `packs\std\types\supply.type.toml`, `fixtures\s1\` |
 
 ## 맥락
 
