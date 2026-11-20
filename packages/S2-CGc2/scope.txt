@@ -1,0 +1,8 @@
+# S2-CGc2 stage-2 G contract: contract 28 view share part 2 and 49 part 2 (row c2)
+base BASE
+path crates/hbs_view_source/src/**
+path crates/hbs_view_source/tests/**
+path docs/interfaces/hbs_view_source.md
+path crates/hbstudio/src/**
+path crates/hbstudio/tests/**
+path docs/interfaces/hbstudio.md

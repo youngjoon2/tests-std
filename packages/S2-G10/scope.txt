@@ -1,0 +1,5 @@
+# S2-G10 stage-2 G wave 3 (last): hbstudio assembly part 2
+base BASE
+path crates/hbstudio/src/*.rs
+path crates/hbstudio/tests/scenario/**
+path docs/interfaces/hbstudio.md

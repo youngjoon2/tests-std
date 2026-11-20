@@ -1,0 +1,6 @@
+# S2-G9 stage-2 G wave 3: hbs_view_source part 2
+base BASE
+path crates/hbs_view_source/src/*.rs
+path crates/hbs_view_source/tests/part2/**
+path docs/interfaces/hbs_view_source.md
+crate hbstudio
