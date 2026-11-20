@@ -148,8 +148,8 @@ impl Command {
 /// A command, palette or overlay request the shell refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ShellError {
-    /// Another overlay is shown (in stage 1: the unsaved-changes confirmation); it is closed
-    /// or answered first (`hbs_shell.md` 46.6, 48.3).
+    /// Another overlay is shown (the palette, a confirmation, a finder or a question); it is
+    /// closed or answered first (`hbs_shell.md` 46.6, 48.3).
     OverlayOpen,
     /// No command has this id.
     UnknownCommand(SharedString),
@@ -159,8 +159,6 @@ pub enum ShellError {
     ClosePending,
     /// No finder with this id is shown (contract 48).
     FinderNotShown(FinderId),
-    /// The stage marker of contract 48 (S2-CG plan G-1): the body comes with package S2-G4.
-    NotInThisStage,
 }
 
 impl fmt::Display for ShellError {
@@ -173,7 +171,6 @@ impl fmt::Display for ShellError {
             }
             Self::ClosePending => f.write_str("창 닫기가 저장을 기다리는 중입니다"),
             Self::FinderNotShown(id) => write!(f, "떠 있지 않은 찾기: {id}"),
-            Self::NotInThisStage => f.write_str("이 단계에 없음"),
         }
     }
 }

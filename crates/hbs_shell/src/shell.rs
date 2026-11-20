@@ -46,7 +46,9 @@ mod tabs;
 #[path = "shell_window.rs"]
 mod window;
 
-use palette::{PALETTE_WIDTH_REM, PaletteRow, ShellCommand};
+use finder::FinderLayer;
+use palette::{PICKER_BOX_WIDTH_REM, PaletteRow, ShellCommand};
+use window::PendingClose;
 
 /// The index of the center region in the per-region arrays.
 const CENTER: usize = 1;
@@ -153,6 +155,15 @@ enum LayerKind {
     },
     /// The unsaved-changes confirmation for the document tab `tab`.
     Confirm { tab: TabId, modal: Entity<Modal> },
+    /// A finder with its list and its background run (contract 48).
+    Finder(FinderLayer),
+    /// The window-close confirmation (contract 48).
+    CloseWindow { modal: Entity<Modal> },
+    /// The registrant's question `id` (contract 48).
+    Prompt {
+        id: SharedString,
+        modal: Entity<Modal>,
+    },
 }
 
 pub struct Shell {
@@ -196,6 +207,9 @@ pub struct Shell {
     history: Vec<CenterItem>,
     layer: Option<Layer>,
     commands: Vec<Command>,
+    /// The close of the window that waits for the saves of a `모두 저장` (contract 48). It is
+    /// not a layer: the keys and the palette work while it waits.
+    pending_close: Option<PendingClose>,
 }
 impl EventEmitter<LayoutChanged> for Shell {}
 impl EventEmitter<ShellNotice> for Shell {}
@@ -304,6 +318,7 @@ impl Shell {
             history: Vec::new(),
             layer: None,
             commands,
+            pending_close: None,
         };
         for region in Region::ALL {
             let i = region.index();
@@ -421,6 +436,7 @@ impl Shell {
         .detach();
         cx.observe_window_activation(window, |_, _, cx| cx.notify())
             .detach();
+        this.watch_window_close(window, cx);
         this.refresh(window, cx, None);
         let initial_focus = if this.layout.regions[Region::Center.index()].is_some() {
             this.regions[Region::Center.index()].focus_handle()
@@ -565,7 +581,7 @@ impl Shell {
         cx.notify();
     }
     fn move_region(&mut self, reverse: bool, window: &mut Window, cx: &mut Context<Self>) {
-        // While the palette or the confirmation is shown the region keys do nothing (46.6).
+        // While an overlay is shown the region keys do nothing (46.6, 48.3).
         if self.layer.is_some() {
             return;
         }
@@ -849,14 +865,20 @@ impl Shell {
     /// The overlay layer over the window content, as the last child of the root, with the
     /// probe that records where it was painted (`ShellFrame::overlay`).
     fn overlay_element(&self, layer: &Layer, style: UiStyle, cx: &mut Context<Self>) -> Div {
-        let content: AnyElement = match &layer.kind {
-            LayerKind::Palette { picker, .. } => div()
-                .w(px(style.metrics.rem_pixels(PALETTE_WIDTH_REM)))
+        let picker_box = |picker: &Entity<Picker>| {
+            div()
+                .w(px(style.metrics.rem_pixels(PICKER_BOX_WIDTH_REM)))
                 .max_w_full()
                 .p(px(style.metrics.padding()))
                 .child(picker.clone())
-                .into_any_element(),
-            LayerKind::Confirm { modal, .. } => modal.clone().into_any_element(),
+                .into_any_element()
+        };
+        let content: AnyElement = match &layer.kind {
+            LayerKind::Palette { picker, .. } => picker_box(picker),
+            LayerKind::Finder(finder) => picker_box(&finder.picker),
+            LayerKind::Confirm { modal, .. }
+            | LayerKind::CloseWindow { modal }
+            | LayerKind::Prompt { modal, .. } => modal.clone().into_any_element(),
         };
         let outside =
             cx.listener(|this, _: &MouseDownEvent, window, cx| this.outside_press(window, cx));
@@ -868,15 +890,20 @@ impl Shell {
             .child(overlay_layer(style, content, outside))
             .child(probe(self.frame.clone(), Probe::Overlay))
     }
-    /// A press outside the box of the overlay layer: the palette closes, the confirmation
-    /// does nothing (46.6). Either way the press reaches nothing below the layer.
+    /// A press outside the box of the overlay layer: a choosing layer closes (the palette;
+    /// a finder with `Dismissed`), a question layer does nothing (46.6, 48.3). Either way the
+    /// press reaches nothing below the layer.
     fn outside_press(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(Layer {
-            kind: LayerKind::Palette { .. },
-            ..
-        }) = self.layer
-        {
-            self.close_layer(window, cx);
+        match self.layer {
+            Some(Layer {
+                kind: LayerKind::Palette { .. },
+                ..
+            }) => self.close_layer(window, cx),
+            Some(Layer {
+                kind: LayerKind::Finder(_),
+                ..
+            }) => self.dismiss_finder(window, cx),
+            _ => {}
         }
     }
 }
@@ -920,8 +947,8 @@ impl Render for Shell {
                 }
             }))
             .on_action(cx.listener(|this, _: &TogglePalette, window, cx| {
-                // The only error is the confirmation being shown; then the key does nothing
-                // (46.8).
+                // The only error is another overlay being shown; then the key does nothing
+                // (46.8, 48.3).
                 let _ = this.toggle_palette(window, cx);
             }))
             .on_action(cx.listener(|this, _: &SaveTab, window, cx| {
