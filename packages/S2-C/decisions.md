@@ -46,3 +46,45 @@ OD-1 (a), OD-2 (a), OD-3 (a), OD-5 (a, simulated target only; the guard rules ar
 
 - As in stage 1 (`S1-C\decisions.md` 107), a contract package that holds a crate of the ADR 0026 list gets one review of the whole package after its last row, one fix round for accepted defects, no re-review: S2-C1 (`hbs_rpc` 29a), S2-C2 (`hbs_wire` 29b), S2-C3 (engine, simulator host, command line).
 - Step 0 item 7.8: if row e2 changes the signatures of `decode_line` and `encode_line`, row e2 also adapts the five calls in `hbs_cli` tests (W-3); S2-C2's scope lists `hbs_cli`.
+
+## 9. S2-C1 report: answers to the requests (2026-11-21)
+
+Row a (`S2-C1\report.md`, "주도 세션에 넘길 요청" 1 to 13):
+
+1. `ScopeSeg::parse` stays a real body (plan 3.1). The removed line of `hbs_schema/tests/step/mod.rs` pinned a stage-1 limit ("a segment of a later contract" → `None`); it is accepted as a handover in the sense of W-4 and listed with them.
+2. Accepted as written: `Dimension::Pack(TypeName)`, the shape of `with_units` (all packs in one call, both declarations refused, `UnitProblem` with the pack, the order of `hbs_schema.md` 4.6), `bit` as the base of data, no words for `Data` and `DataRate`, `TemperatureScales`, the arithmetic of `Tolerance::bounds` (4.7).
+3. **A tolerance below zero** (absolute or ratio) is refused by `bounds` with a typed error of `QuantityError`; `bounds` never takes the absolute value and never swaps the ends. A zero tolerance gives two equal ends. S2-N1 adds the variant, the sentence of 4.7 and the test.
+4. The value shape of `ValueType::Unit` (OD-45) is decided by row d2 (contract 24, where a type declares such a parameter). Until then `Value` has no variant for it.
+5. Inputs to the S2-N1 brief: the widened product table and the two stage-1 table tests replaced by tests of that table; the temperature rule; `with_units`; `bounds` with item 3; removing `QuantityError::NotInThisStage` and `UnitProblem::NotInThisStage`.
+6. 29a readings accepted: `FLOW_SEND_SLOTS`; the ordinary refusals before the stub on `Flow`; a full `Flow` queue answers `QueueFull`; an urgent notification uses an urgent send slot. The S2-C3 brief (unit i3, 29f) names `FLOW_SEND_SLOTS`.
+7. `interfaces.md` 3.3 row 29: the lead adds `hbs_rpc` to the crate list at the merge. The text of 4.10 (notifications from the receiving side, the `Flow` lane, the receive order) goes to the document package S2-D2.
+8. `move_lines` readings accepted (`hbs_text.md` 4.8): `usize`/`isize`; ends of lines and BOM stay; the case where one empty line and its id go; equal contents swapped count as a change. Which of `InvalidLines` and `Exhausted` wins when both hold is decided and tested by S2-N3. The G contract row S2-CGb2 converts from the kit's `u32`/`i32` and points to `hbs_text.md` 4.8 for the byte rules (item 10).
+9. `EditError` stays without `#[non_exhaustive]` (C-5; widening is a W-3 change).
+10. See 8.
+11. `hbs_text.md` line 22 ("계약 28이 넓힌다") is corrected by S2-D2 (one line, the move is contract 13 widened by OD-35).
+12. Scope files: accepted as the lead's omission. From S2-C2 on, every N contract and wave scope lists as `crate` entries the N crates that read the changed crates (W-1), including `hbs_testkit` where it reads them.
+13. Noted: `hbs_cli` library tests need `hbs-peer.exe` built (`hbs_testkit`).
+
+Row b (requests 1 to 14):
+
+1. The 25 readings of `hbs_script.md` 30 are accepted, including the changed signatures, `tokens` answering the stub as a value until S2-N4a, `outline` real, `MAX_DEPTH = 16`, the `TokenClass` list and the colour mapping of 26.1.
+2. Inputs to the G briefs S2-CGc2 and S2-G9: `ArgumentLine(Vec<Argument>)`, `Operand::Reference(Spanned<Reference>)`, `Start::primary`, the sixteen `TokenClass` variants (`NotInThisStage` goes with S2-N4a), `outline` is real, the six kinds `quick_fix` repairs (24, `QUICK_FIX_TITLES`).
+3. The `fixtures/README.md` sentence on `fixtures/s2/errors/*.hbt` is corrected by row j3 as the report proposes (and `hbs_script::fixtures::DIAG_CASES` joins the table).
+4. The positions of the design-6.9 corpus follow the files (`hbs_script.md` 27.4) in the stage-2 end document pass (section 7).
+5. **`dut-value-missing` in `cycle.hbt`.** Row d1 writes the example's `ecu_a.dut.toml` and `ecu_b.dut.toml` so that the diagnostic arises as `hbs_script.md` 27.4 lists (for example `alive_id` in `ecu_a`'s `[var]`, and `ecu_b` with its own `[var]` without it), and reports the lines of design 14 that differ. Design 14 follows the merged contract in the stage-2 end document pass (section 7): until then the contract documents and fixtures are the norm.
+6. Input to the S2-C3 brief (row h2): `boot.diag` holds the three lines of `ERRORS_BOOT_SCRIPT_DIAG`; `path-needs-raw` assumes contract 24's `debugger@1` declares `load`'s `image` as an image type; `unresolved` is the type of line 6.
+7. and 8. Closed by row c.
+9. Input to the S2-C3 brief (row h1): `hbs_plan.md` records that `always-needs-window` and `empty-window` moved to `hbs_script` (OD-18) and how equal spellings in two crates are told apart.
+10. Design 11 ("임의 깊이" → up to `MAX_DEPTH`) and the new kind names of design 6.9 go to the stage-2 end document pass.
+11. and 12. Inputs to the S2-N4a and S2-N4b briefs: the stub tests of `hbs_script/tests/s2_surface` are theirs to rewrite; S2-N4a's `crate` entries are `hbs_catalog`, `hbs_bench`, `hbs_plan`, `hbs_sim`, `hbs_cli`, `hbs_record`.
+13. See row a 12.
+14. Accepted as a stated limit (the neighbour line is hand-written, not tested to be of the kind's form).
+
+Row c (requests 1 to 6):
+
+1. The builder rules are accepted. Input to the S2-C2 brief: each of rows d1, d2, d3, e1 converts, under W-3, the literals of its own crate (src, `src/fixtures`, tests) and the downstream src and `#[cfg(test)]` literals it breaks, and adds new members to the builders as "not declared"; a row that turns a member into an `Option` keeps the builder's arguments.
+2. The two stage-1 expectations that change with S2-N4a (`hbs_bench/tests/model_findings/mod.rs`, the case `main.output == on for 1 s`; `hbs_plan/tests/cases/mod.rs`, `only_the_cases_of_later_forms_have_script_findings`) are changed by S2-N4a: its scope gets exactly those two files as extra paths, and the brief lists them as handovers like W-4 (the case name follows the new answer).
+3. The W-4 sentences of the documents go to the rows that own them: row d1 (`hbs_bench.md`), row d2 (`hbs_catalog.md`), row h1 (`hbs_plan.md`), with the lines the report lists.
+4. `dependencies.md`: `proptest` gains `hbs_files` as a user (lead, at the merge).
+5. The seven open items of `hbs_cli.md` 19.7 are decided by the lead when the S2-N5 brief is written.
+6. See row a 12.

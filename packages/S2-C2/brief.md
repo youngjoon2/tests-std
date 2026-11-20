@@ -39,6 +39,11 @@
 - 기준 글(대화록, 기록 줄, 시나리오 글)은 손으로 쓴다. 시험 대상 코덱이 뱉은 것을 기준으로 삼지 않는다(lead.md 4절).
 - 예제와 demo 팩의 값은 지어낸 것이고 private 값이 없다(AGENTS 4절: 주소는 192.0.2.x, 시리얼은 `EXAMPLE0001` 같은 것).
 - 새 외부 크레이트는 없다.
+- **1부의 보고에서 이 꾸러미로 넘어온 것**(`S2-C\decisions.md` 9절):
+  - 행 d1, d2, d3, e1은 W-3으로 자기 크레이트의 리터럴(src, `src/fixtures`, tests)과 자기 변경이 깨는 하류 src와 `#[cfg(test)]`의 리터럴을 고치고, 새 멤버는 1부의 빌더에 "선언 없음"으로 넣는다. 멤버를 `Option`으로 바꾸는 행은 빌더의 인자를 그대로 둔다(9절 행 c의 1).
+  - W-4의 동작을 적는 문서의 문장: 행 d1은 `hbs_bench.md`(179, 211, 350번 줄 근처), 행 d2는 `hbs_catalog.md`(265, 272, 303, 499번 줄 근처)를 고친다(`S2-C1\report.md` 행 c의 요청 3).
+  - 행 d1은 예제의 `ecu_a.dut.toml`과 `ecu_b.dut.toml`을 `fixtures\s2\errors\cycle.hbt`의 `dut-value-missing`이 `hbs_script.md` 27.4절대로 나도록 쓰고, 설계 14장과 다른 줄을 보고서에 적는다(9절 행 b의 5).
+  - 행 d2는 `ValueType::Unit`의 값 모양을 정한다(9절 행 a의 4).
 
 ## 범위 밖
 
