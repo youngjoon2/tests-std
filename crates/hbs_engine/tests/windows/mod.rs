@@ -1,18 +1,19 @@
-//! Windows (description document, section 5.3): the process-free cases `weak_origin`,
-//! `observation_gap`, `edge_straddle` and `too_few_samples`, the late visit of a sample instant
-//! the clock has passed, and lines of two poll periods in one window.
+//! Windows (description document, sections 5.3 and 5.4): the process-free cases `weak_origin`,
+//! `observation_gap`, `edge_straddle` and `too_few_samples`, the samples of an `always` that lie
+//! across the end of the window, the origin of an `always` that passes, the late visit of a
+//! sample instant the clock has passed, and lines of two poll periods in one window.
 
 use hbs_bench::fixtures::{dut_board_a, sim_board_a};
 use hbs_catalog::Registry;
 use hbs_catalog::fixtures::{registry_std, supply_v1};
 use hbs_engine::{CallCause, CallParts, CallReply, Input};
 use hbs_record::{EventBody, Flow, Mode, ReadCause, VerdictEvent};
-use hbs_schema::{InconclusiveReason, Nanos, Origin, TimeSpan, UnitTable, Verdict};
+use hbs_schema::{InconclusiveReason, Nanos, Origin, TimeSpan, UnitTable, Value, Verdict};
 
 use crate::harness::{Asked, Hooked, Ran, Twin, drive, engine, observed, started};
 use crate::lines::{
-    In, Judged, P, SECOND, a, at, flows, interval, runnable_of, span, tests_of, verdict, verdicts,
-    word,
+    In, Judged, P, SECOND, a, at, flows, interval, runnable_of, span, tests_of, v, verdict,
+    verdicts, word,
 };
 
 /// Runs `text` with `registry` against `board_a` and its model on the twin, with `hook`.
@@ -109,10 +110,10 @@ fn weak_origin_is_inconclusive_at_once() {
     assert_eq!(tests_of(&ran.lines), [(weak, false, false)]);
 }
 
-const LATE_ON: &str = "\
+const ALWAYS_VOLTAGE: &str = "\
 uses supply main
 
-test Late answer
+test Voltage holds
   setup
     main.set voltage=12V limit=2A
   main.on
@@ -126,7 +127,7 @@ test Late answer
 #[test]
 fn observation_gap_when_the_first_sample_is_late() {
     let late = 250_000_000;
-    let ran = run(LATE_ON, &registry_std(), move |call, _| {
+    let ran = run(ALWAYS_VOLTAGE, &registry_std(), move |call, _| {
         if call.member.as_str() == "on" {
             Hooked::Late(late)
         } else {
@@ -204,6 +205,146 @@ fn edge_straddle_when_the_only_match_lies_across_the_end() {
             samples: 11,
             gap: Some(P),
             verdict: inconclusive(InconclusiveReason::EdgeStraddle),
+        },
+    ));
+    assert_eq!(verdicts(&ran.lines), [&expected]);
+}
+
+/// The answer `value` of `origin` to the read `call`, asked at `now` and known at `end`.
+fn answered(call: &CallParts, value: Value, origin: Origin, now: Nanos, end: u64) -> Hooked {
+    Hooked::Instead(Input::Reply {
+        serial: call.serial,
+        reply: CallReply::Done {
+            values: vec![observed(call.member.as_str(), value, origin, now)],
+        },
+        at: TimeSpan {
+            start: now,
+            end: Nanos(end),
+        },
+    })
+}
+
+/// Whether `call` is the window read of `voltage` asked at `instant`.
+fn voltage_at(call: &CallParts, now: Nanos, instant: u64) -> bool {
+    call.member.as_str() == "voltage" && call.cause == CallCause::Window && now == Nanos(instant)
+}
+
+/// The `always` line of a window of `[start, end]` judged inconclusive for `reason` by its
+/// samples: their number, the first ask to the last answer, the gap; no value, no origin.
+fn always_inconclusive(
+    window: (u64, u64),
+    evidence: (u64, u64),
+    samples: u32,
+    gap: u64,
+    reason: InconclusiveReason,
+) -> VerdictEvent {
+    the(verdict(
+        at(8, In::Body(1)),
+        Mode::Always,
+        Judged {
+            window: Some(span(window.0, window.1)),
+            evidence: Some(interval(evidence.0, evidence.1)),
+            value: None,
+            origin: None,
+            samples,
+            gap: Some(gap),
+            verdict: inconclusive(reason),
+        },
+    ))
+}
+
+/// The sample of the `always` at `d + T` is asked at the end of the window and answered after
+/// it, with a value that breaks the test. It lies across the end: no evidence of a failure and
+/// none of a pass, so the line is inconclusive (edge straddle), never a pass.
+#[test]
+fn a_breaking_always_sample_across_the_end_is_an_edge_straddle() {
+    let after = SECOND + 50_000_000;
+    let ran = run(ALWAYS_VOLTAGE, &registry_std(), move |call, now| {
+        if voltage_at(call, now, SECOND) {
+            return answered(call, v(9, 0), Origin::Measured, now, after);
+        }
+        Hooked::Twin
+    });
+    let straddle = InconclusiveReason::EdgeStraddle;
+    let expected = always_inconclusive((0, SECOND), (0, after), 11, P, straddle);
+    assert_eq!(verdicts(&ran.lines), [&expected]);
+    assert_eq!(flows(&ran.lines), [Flow::RanToEnd]);
+    assert_eq!(
+        tests_of(&ran.lines),
+        [(inconclusive(straddle), false, false)]
+    );
+}
+
+/// A sample of the `always` that meets the test but lies across `d + T` is no evidence for a
+/// pass: at the end of the window the line is inconclusive (edge straddle). That reason comes
+/// after an incomplete coverage (observation gap) and before too few samples: a window of 1 s
+/// whose last sample straddles, a window of length 0 whose only sample straddles, and a window
+/// with a late first sample whose last sample straddles.
+#[test]
+fn a_meeting_always_sample_across_the_end_is_an_edge_straddle() {
+    let straddle = InconclusiveReason::EdgeStraddle;
+    let after = SECOND + 50_000_000;
+    let ran = run(ALWAYS_VOLTAGE, &registry_std(), move |call, now| {
+        if voltage_at(call, now, SECOND) {
+            return answered(call, v(12, 0), Origin::Measured, now, after);
+        }
+        Hooked::Twin
+    });
+    let expected = always_inconclusive((0, SECOND), (0, after), 11, P, straddle);
+    assert_eq!(verdicts(&ran.lines), [&expected], "a window of 1 s");
+
+    let after = 50_000_000;
+    let ran = run(ZERO_WINDOW, &registry_std(), move |call, now| {
+        if voltage_at(call, now, 0) {
+            return answered(call, v(12, 0), Origin::Measured, now, after);
+        }
+        Hooked::Twin
+    });
+    let expected = always_inconclusive((0, 0), (0, after), 1, 0, straddle);
+    assert_eq!(verdicts(&ran.lines), [&expected], "a window of length 0");
+
+    let late = 250_000_000;
+    let end = late + SECOND;
+    let after = end + 50_000_000;
+    let ran = run(ALWAYS_VOLTAGE, &registry_std(), move |call, now| {
+        if call.member.as_str() == "on" {
+            return Hooked::Late(late);
+        }
+        if voltage_at(call, now, end) {
+            return answered(call, v(12, 0), Origin::Measured, now, after);
+        }
+        Hooked::Twin
+    });
+    let gap = InconclusiveReason::ObservationGap;
+    let expected = always_inconclusive((0, end), (late, after), 11, late, gap);
+    assert_eq!(verdicts(&ran.lines), [&expected], "a late first sample");
+}
+
+/// An `always` that passes names the value of its last sample and the lowest origin of all its
+/// samples (`Origin::rank`): here the sample at 300 ms is `acknowledged`, the last one, at the
+/// end, `setpoint_readback` and 12.5 V, the others `measured`.
+#[test]
+fn an_always_pass_names_the_lowest_origin_of_its_samples() {
+    let ran = run(ALWAYS_VOLTAGE, &registry_std(), |call, now| {
+        if voltage_at(call, now, 3 * P) {
+            return answered(call, v(12, 0), Origin::Acknowledged, now, now.0);
+        }
+        if voltage_at(call, now, SECOND) {
+            return answered(call, v(125, 1), Origin::SetpointReadback, now, now.0);
+        }
+        Hooked::Twin
+    });
+    let expected = the(verdict(
+        at(8, In::Body(1)),
+        Mode::Always,
+        Judged {
+            window: Some(span(0, SECOND)),
+            evidence: Some(interval(0, SECOND)),
+            value: Some(v(125, 1)),
+            origin: Some(Origin::Acknowledged),
+            samples: 11,
+            gap: Some(P),
+            verdict: Verdict::Pass,
         },
     ));
     assert_eq!(verdicts(&ran.lines), [&expected]);

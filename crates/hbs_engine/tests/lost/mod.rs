@@ -226,39 +226,57 @@ fn port_lost_during_a_wait_writes_no_wait_line() {
     assert!(!kinds(&ran.lines).contains(&"wait"));
 }
 
-/// Lost while the safe plan is stored, or while an action or the safe request is outstanding:
-/// the exchange's line, the fault, and the end states; a `leave` only inside a test.
+/// Lost while the safe plan is stored (three ways), or while an action or the safe request is
+/// outstanding: the exchange's line, the fault, and the end states; a `leave` only inside a
+/// test.
 #[test]
 fn port_lost_at_every_other_exchange() {
     let registry = registry_std();
     let dut = dut_board_a();
     let text = "uses supply main\n\ntest Off\n  main.off\n";
 
-    let plan = runnable_of(text, &registry, &dut);
-    let mut engine = crate::harness::engine(plan, &registry, &dut);
-    let mut twin = Twin::new(&registry, &dut, None).on_store(|_, now| {
-        Some(lost(
-            port_detail("transport", Some("queue full")),
-            now,
+    // The safe plan: written and its connection ends, written and its deadline passes, or not
+    // written. The line is `unknown` with the cause, or `not_sent` with the port's detail.
+    for (outstanding, outcome, store_detail) in [
+        (
+            Outstanding::Written(UnknownCause::ReplyLost),
+            LineOutcome::Unknown,
+            detail("reply_lost", None),
+        ),
+        (
+            Outstanding::Written(UnknownCause::Deadline),
+            LineOutcome::Unknown,
+            detail("deadline", None),
+        ),
+        (
             Outstanding::NotWritten,
-        ))
-    });
-    let ran = drive(&mut engine, started(&["main"]), &mut twin);
-    let expected = vec![
-        safe_plan(
-            "main",
             LineOutcome::NotSent,
             detail("transport", Some("queue full")),
         ),
-        EventBody::Fault(hbs_record::FaultEvent {
-            kind: hbs_record::FaultKind::PortLost,
-            detail: detail("transport", Some("queue full")),
-            at: Some(Nanos(0)),
-            clock: Some(hbs_schema::ClockName::Virtual),
-        }),
-        end_state("main", EndState::Unknown),
-    ];
-    assert_eq!(ran.lines, expected);
+    ] {
+        let plan = runnable_of(text, &registry, &dut);
+        let mut engine = crate::harness::engine(plan, &registry, &dut);
+        let mut twin = Twin::new(&registry, &dut, None).on_store(move |_, now| {
+            Some(lost(
+                port_detail("transport", Some("queue full")),
+                now,
+                outstanding,
+            ))
+        });
+        let ran = drive(&mut engine, started(&["main"]), &mut twin);
+        let expected = vec![
+            safe_plan("main", outcome, store_detail),
+            EventBody::Fault(hbs_record::FaultEvent {
+                kind: hbs_record::FaultKind::PortLost,
+                detail: detail("transport", Some("queue full")),
+                at: Some(Nanos(0)),
+                clock: Some(hbs_schema::ClockName::Virtual),
+            }),
+            end_state("main", EndState::Unknown),
+        ];
+        assert_eq!(ran.lines, expected, "{outstanding:?}");
+        assert_eq!(ran.end, RunEnd::PortLost, "{outstanding:?}");
+    }
 
     let plan = runnable_of(text, &registry, &dut);
     let mut engine = crate::harness::engine(plan, &registry, &dut);

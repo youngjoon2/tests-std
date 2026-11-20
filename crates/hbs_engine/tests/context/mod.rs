@@ -1,42 +1,45 @@
 //! The context of a line decides what a failure does (description document, section 5.5, design
 //! 6.6): the process-free cases `setup_expect_fails`, `teardown_expect_fails`,
-//! `teardown_action_fails` and `earlier_error`, and an error inside a window of the body. The
-//! verdict of each test is read from the lines folded as a record (`hbs_record::fold`).
+//! `teardown_action_fails` and `earlier_error`, the setup stopped by an inconclusive line and by
+//! an error (in a window and outside one), and an error inside a window of the body. The verdict
+//! of each test is read from the lines folded as a record (`hbs_record::fold`).
 
 use hbs_bench::fixtures::{dut_board_a, sim_board_a};
 use hbs_catalog::fixtures::registry_std;
 use hbs_engine::{CallCause, CallParts, CallReply, Input};
 use hbs_plan::fixtures::runnable_pass;
-use hbs_record::{Flow, LineOutcome, Mode, ReadCause};
-use hbs_schema::{Nanos, NotEvaluatedReason, Origin, ScopeSeg, StepRef, Verdict};
+use hbs_record::{EventBody, Flow, LineOutcome, Mode, ReadCause};
+use hbs_schema::{
+    InconclusiveReason, Nanos, NotEvaluatedReason, Origin, ScopeSeg, StepRef, Value, Verdict,
+};
 
-use crate::harness::{Hooked, Ran, Twin, detail as port_detail, drive, engine, point, started};
+use crate::harness::{
+    Hooked, Ran, Twin, detail as port_detail, drive, engine, observed, point, started,
+};
 use crate::lines::{
-    In, Judged, P, SECOND, assert_lines, at, checked, detail, done, enter, flows, interval, issued,
-    leave, not_evaluated, read_one, runnable_of, safe_plan, safed, set_12_2, setpoint, span,
-    tests_of, verdict, verdicts, wait, word,
+    In, Judged, P, SECOND, a, assert_lines, at, checked, detail, done, enter, flows, interval,
+    issued, leave, not_evaluated, read, read_one, runnable_of, safe_plan, safed, set_12_2,
+    setpoint, span, tests_of, v, value, verdict, verdicts, wait, word,
 };
 
 const EARLIER_ERROR: Verdict = Verdict::NotEvaluated(NotEvaluatedReason::EarlierError);
 
-/// Runs `text` against `board_a` on the twin (no model); `failing` names a call that answers
-/// `failed` the first time it is made in the context `cause`.
-fn run(text: &str, failing: Option<(&'static str, CallCause)>) -> Ran {
+/// Runs `text` against `board_a` on the twin (no model); `first` names a call that is answered
+/// with its reply, in place of the twin, the first time it is made in the context `cause`.
+fn run(text: &str, first: Option<(&'static str, CallCause, CallReply)>) -> Ran {
     let registry = registry_std();
     let dut = dut_board_a();
     let plan = runnable_of(text, &registry, &dut);
     let mut engine = engine(plan, &registry, &dut);
-    let mut failed = false;
+    let mut first = first;
     let twin = Twin::new(&registry, &dut, None).on_call(move |call: &CallParts, now: Nanos| {
-        let hit = failing
-            .is_some_and(|(member, cause)| call.member.as_str() == member && call.cause == cause);
-        if hit && !failed {
-            failed = true;
+        let hit = first.as_ref().is_some_and(|(member, cause, _)| {
+            call.member.as_str() == *member && call.cause == *cause
+        });
+        if let Some((_, _, reply)) = first.take_if(|_| hit) {
             return Hooked::Instead(Input::Reply {
                 serial: call.serial,
-                reply: CallReply::Failed {
-                    detail: port_detail("failed", None),
-                },
+                reply,
                 at: point(now),
             });
         }
@@ -44,6 +47,12 @@ fn run(text: &str, failing: Option<(&'static str, CallCause)>) -> Ran {
     });
     let mut twin = twin;
     drive(&mut engine, started(&["main"]), &mut twin)
+}
+
+fn failed() -> CallReply {
+    CallReply::Failed {
+        detail: port_detail("failed", None),
+    }
 }
 
 const SETUP_FAILS: &str = "\
@@ -97,6 +106,260 @@ fn setup_expect_fails_stops_before_the_body() {
     assert_eq!(tests_of(&ran.lines), [(Verdict::Error, true, false)]);
 }
 
+const WEAK: Verdict = Verdict::Inconclusive(InconclusiveReason::WeakOrigin);
+
+/// A `done` answer of `commanded_unconfirmed` values: an origin too weak to judge by.
+fn unconfirmed(values: Vec<(&str, Value)>) -> CallReply {
+    CallReply::Done {
+        values: values
+            .into_iter()
+            .map(|(field, value)| observed(field, value, Origin::CommandedUnconfirmed, Nanos(0)))
+            .collect(),
+    }
+}
+
+fn not_sent() -> CallReply {
+    CallReply::NotSent {
+        detail: port_detail("not_sent", Some("port closed")),
+    }
+}
+
+/// The line of an `expect` outside a window that errs: no evidence, no value, no sample.
+fn check_error(step: StepRef) -> EventBody {
+    verdict(
+        step,
+        Mode::Expect,
+        Judged {
+            window: None,
+            evidence: None,
+            value: None,
+            origin: None,
+            samples: 0,
+            gap: None,
+            verdict: Verdict::Error,
+        },
+    )
+}
+
+/// The lines of a test whose setup stopped after `before`: the judging lines `not_run` are not
+/// evaluated (an earlier error), the body does not run, the teardown `main.off` on line
+/// `teardown` runs, the test stopped on an error and the end safing follows.
+fn setup_stopped(
+    title: &str,
+    before: Vec<EventBody>,
+    not_run: &[(u32, In)],
+    teardown: u32,
+) -> Vec<EventBody> {
+    let mut lines = vec![
+        safe_plan("main", LineOutcome::Done, None),
+        enter(at(3, In::Body(1)), title, 0),
+        set_12_2(at(5, In::Setup(1)), 0),
+    ];
+    lines.extend(before);
+    for (line, place) in not_run {
+        lines.push(not_evaluated(
+            at(*line, *place),
+            Mode::Expect,
+            EARLIER_ERROR,
+        ));
+    }
+    lines.push(done(at(teardown, In::Teardown(1)), "off", Vec::new(), 0));
+    lines.push(leave(at(3, In::Body(1)), Flow::StoppedOnError, 0));
+    lines.extend(safed(0));
+    lines
+}
+
+const SETUP_WINDOW: &str = "\
+uses supply main
+
+test Setup window
+  setup
+    main.set voltage=12V limit=2A
+      within 200 ms
+        expect main.setpoint.voltage in 11 V .. 13 V
+        expect main.output == off
+  main.on
+    within 1 s
+      expect main.current in 0.1 A .. 0.5 A
+  expect main.output == on
+  teardown
+    main.off
+";
+
+/// A window of the setup stops the setup on every verdict but a pass (section 5.5). A sample of
+/// a weak origin makes its line inconclusive: the other read of that instant is still made and
+/// judged, then the setup stops. A sample read that ends `not_sent` is an error of its line: the
+/// setup stops at once, and the other line of the window is not evaluated. Either way the body
+/// does not run, its judging lines are not evaluated (an earlier error), the teardown runs, and
+/// the test errs with a failed setup.
+#[test]
+fn an_inconclusive_or_erring_window_of_the_setup_stops_before_the_body() {
+    let window = Some(span(0, 2 * P));
+    let body = [(11, In::Body(1)), (12, In::Body(1))];
+
+    let weak = unconfirmed(vec![("voltage", v(12, 0)), ("limit", a(2, 0))]);
+    let ran = run(SETUP_WINDOW, Some(("setpoint", CallCause::Window, weak)));
+    let before = vec![
+        read(
+            Some(at(7, In::Setup(1))),
+            "setpoint",
+            ReadCause::Window,
+            Some(span(0, 0)),
+            LineOutcome::Done,
+            vec![
+                value("voltage", v(12, 0), Origin::CommandedUnconfirmed, 0),
+                value("limit", a(2, 0), Origin::CommandedUnconfirmed, 0),
+            ],
+            None,
+        ),
+        verdict(
+            at(7, In::Setup(1)),
+            Mode::Expect,
+            Judged {
+                window,
+                evidence: Some(interval(0, 0)),
+                value: None,
+                origin: Some(Origin::CommandedUnconfirmed),
+                samples: 1,
+                gap: Some(0),
+                verdict: WEAK,
+            },
+        ),
+        read_one(
+            Some(at(8, In::Setup(1))),
+            "output",
+            ReadCause::Window,
+            0,
+            word("off"),
+            Origin::SetpointReadback,
+        ),
+        verdict(
+            at(8, In::Setup(1)),
+            Mode::Expect,
+            Judged {
+                window,
+                evidence: Some(interval(0, 0)),
+                value: Some(word("off")),
+                origin: Some(Origin::SetpointReadback),
+                samples: 1,
+                gap: Some(0),
+                verdict: Verdict::Pass,
+            },
+        ),
+    ];
+    let expected = setup_stopped("Setup window", before, &body, 14);
+    assert_lines(&ran.lines, &expected, "a weak sample in the setup");
+    assert_eq!(
+        ran.members(),
+        ["set", "setpoint", "output", "off", "output"]
+    );
+    assert_eq!(tests_of(&ran.lines), [(Verdict::Error, true, false)]);
+
+    let ran = run(
+        SETUP_WINDOW,
+        Some(("setpoint", CallCause::Window, not_sent())),
+    );
+    let before = vec![
+        read(
+            Some(at(7, In::Setup(1))),
+            "setpoint",
+            ReadCause::Window,
+            Some(span(0, 0)),
+            LineOutcome::NotSent,
+            Vec::new(),
+            detail("not_sent", Some("port closed")),
+        ),
+        verdict(
+            at(7, In::Setup(1)),
+            Mode::Expect,
+            Judged {
+                window,
+                evidence: None,
+                value: None,
+                origin: None,
+                samples: 0,
+                gap: None,
+                verdict: Verdict::Error,
+            },
+        ),
+    ];
+    let not_run = [(8, In::Setup(1)), body[0], body[1]];
+    let expected = setup_stopped("Setup window", before, &not_run, 14);
+    assert_lines(&ran.lines, &expected, "a sample not sent in the setup");
+    assert_eq!(ran.members(), ["set", "setpoint", "off", "output"]);
+    assert_eq!(tests_of(&ran.lines), [(Verdict::Error, true, false)]);
+}
+
+const SETUP_CHECK: &str = "\
+uses supply main
+
+test Setup check
+  setup
+    main.set voltage=12V limit=2A
+    expect main.output == off
+  main.on
+  expect main.output == on
+  teardown
+    main.off
+";
+
+/// A check of the setup outside a window stops the setup on every verdict but a pass: an
+/// inconclusive read (a weak origin) and an error (the read ended `not_sent`) stop it as a
+/// failure does. The body does not run, its judging line is not evaluated (an earlier error),
+/// the teardown runs, and the test errs with a failed setup.
+#[test]
+fn an_inconclusive_or_erring_check_of_the_setup_stops_before_the_body() {
+    let body = [(8, In::Body(1))];
+
+    let weak = unconfirmed(vec![("output", word("off"))]);
+    let ran = run(SETUP_CHECK, Some(("output", CallCause::Line, weak)));
+    let before = vec![
+        read_one(
+            Some(at(6, In::Setup(1))),
+            "output",
+            ReadCause::Line,
+            0,
+            word("off"),
+            Origin::CommandedUnconfirmed,
+        ),
+        verdict(
+            at(6, In::Setup(1)),
+            Mode::Expect,
+            Judged {
+                window: None,
+                evidence: Some(interval(0, 0)),
+                value: None,
+                origin: Some(Origin::CommandedUnconfirmed),
+                samples: 1,
+                gap: None,
+                verdict: WEAK,
+            },
+        ),
+    ];
+    let expected = setup_stopped("Setup check", before, &body, 10);
+    assert_lines(&ran.lines, &expected, "a weak check in the setup");
+    assert_eq!(ran.members(), ["set", "output", "off", "output"]);
+    assert_eq!(tests_of(&ran.lines), [(Verdict::Error, true, false)]);
+
+    let ran = run(SETUP_CHECK, Some(("output", CallCause::Line, not_sent())));
+    let before = vec![
+        read(
+            Some(at(6, In::Setup(1))),
+            "output",
+            ReadCause::Line,
+            Some(span(0, 0)),
+            LineOutcome::NotSent,
+            Vec::new(),
+            detail("not_sent", Some("port closed")),
+        ),
+        check_error(at(6, In::Setup(1))),
+    ];
+    let expected = setup_stopped("Setup check", before, &body, 10);
+    assert_lines(&ran.lines, &expected, "a check not sent in the setup");
+    assert_eq!(ran.members(), ["set", "output", "off", "output"]);
+    assert_eq!(tests_of(&ran.lines), [(Verdict::Error, true, false)]);
+}
+
 const TEARDOWN_CHECK_FAILS: &str = "\
 uses supply main
 
@@ -120,12 +383,7 @@ fn teardown_expect_fails_is_a_cleanup_failure() {
         safe_plan("main", LineOutcome::Done, None),
         enter(at(3, In::Body(1)), "Teardown check fails", 0),
         set_12_2(at(5, In::Setup(1)), 0),
-        setpoint(
-            at(6, In::Body(1)),
-            0,
-            crate::lines::v(12, 0),
-            crate::lines::a(2, 0),
-        ),
+        setpoint(at(6, In::Body(1)), 0, v(12, 0), a(2, 0)),
         done(at(6, In::Body(1)), "on", Vec::new(), 0),
         read_one(
             Some(at(7, In::Body(1))),
@@ -186,17 +444,15 @@ test Teardown action fails
 /// cleanup failed (section 15, 18).
 #[test]
 fn teardown_action_fails_keeps_the_verdict() {
-    let ran = run(TEARDOWN_ACTION_FAILS, Some(("off", CallCause::Line)));
+    let ran = run(
+        TEARDOWN_ACTION_FAILS,
+        Some(("off", CallCause::Line, failed())),
+    );
     let mut expected = vec![
         safe_plan("main", LineOutcome::Done, None),
         enter(at(3, In::Body(1)), "Teardown action fails", 0),
         set_12_2(at(5, In::Setup(1)), 0),
-        setpoint(
-            at(6, In::Body(1)),
-            0,
-            crate::lines::v(12, 0),
-            crate::lines::a(2, 0),
-        ),
+        setpoint(at(6, In::Body(1)), 0, v(12, 0), a(2, 0)),
         done(at(6, In::Body(1)), "on", Vec::new(), 0),
         read_one(
             Some(at(7, In::Body(1))),
@@ -263,17 +519,12 @@ test An action fails
 /// the test errs.
 #[test]
 fn earlier_error_stops_the_body() {
-    let ran = run(ACTION_FAILS, Some(("on", CallCause::Line)));
+    let ran = run(ACTION_FAILS, Some(("on", CallCause::Line, failed())));
     let mut expected = vec![
         safe_plan("main", LineOutcome::Done, None),
         enter(at(3, In::Body(1)), "An action fails", 0),
         set_12_2(at(5, In::Setup(1)), 0),
-        setpoint(
-            at(6, In::Body(1)),
-            0,
-            crate::lines::v(12, 0),
-            crate::lines::a(2, 0),
-        ),
+        setpoint(at(6, In::Body(1)), 0, v(12, 0), a(2, 0)),
         issued(
             at(6, In::Body(1)),
             "on",
@@ -344,7 +595,7 @@ fn an_error_in_a_window_of_the_body_stops_at_once() {
     let expected: Vec<_> = expected
         .iter()
         .map(|line| match line {
-            hbs_record::EventBody::Verdict(verdict) => verdict,
+            EventBody::Verdict(verdict) => verdict,
             _ => unreachable!(),
         })
         .collect();

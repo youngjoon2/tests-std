@@ -13,6 +13,8 @@ compile_error!(
 );
 
 #[cfg(feature = "fixtures")]
+mod compare;
+#[cfg(feature = "fixtures")]
 mod context;
 #[cfg(feature = "fixtures")]
 mod fitting;

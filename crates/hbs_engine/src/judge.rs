@@ -23,8 +23,8 @@ pub(crate) enum Holds {
     Yes,
     No,
     /// The value cannot be held against the operands: not the same kind of value, quantities
-    /// of different dimensions, or an order or a range on words. The engine reads no meaning
-    /// from a word: words are only equal or not.
+    /// of different dimensions, or an order or a range on words or on truth values. The engine
+    /// reads no meaning from a word: words, like truth values, are only equal or not.
     Incomparable,
 }
 
@@ -81,18 +81,14 @@ pub(crate) fn mode(mode: ObserveMode) -> Mode {
 }
 
 /// Whether `value` meets `test`. Quantities are compared by number with `Quantity::compare`,
-/// which converts the unit; a range holds both its ends.
+/// which converts the unit, and integers by number, both by order and equality; a range holds
+/// both its ends. Words and truth values are only equal or not.
 pub(crate) fn holds(test: &PlanTestExpr, value: &Value) -> Holds {
     match test {
         PlanTestExpr::Compare { op, value: operand } => compare(*op, value, operand),
-        PlanTestExpr::InRange { low, high } => match (value, low, high) {
-            (Value::Quantity(value), Value::Quantity(low), Value::Quantity(high)) => {
-                match (value.compare(low), value.compare(high)) {
-                    (Ok(from_low), Ok(to_high)) => {
-                        answer(from_low != Ordering::Less && to_high != Ordering::Greater)
-                    }
-                    _ => Holds::Incomparable,
-                }
+        PlanTestExpr::InRange { low, high } => match (order(value, low), order(value, high)) {
+            (Some(from_low), Some(to_high)) => {
+                answer(from_low != Ordering::Less && to_high != Ordering::Greater)
             }
             _ => Holds::Incomparable,
         },
@@ -100,24 +96,35 @@ pub(crate) fn holds(test: &PlanTestExpr, value: &Value) -> Holds {
 }
 
 fn compare(op: CompareOp, value: &Value, operand: &Value) -> Holds {
+    if let Some(order) = order(value, operand) {
+        return answer(match op {
+            CompareOp::Eq => order == Ordering::Equal,
+            CompareOp::Ne => order != Ordering::Equal,
+            CompareOp::Lt => order == Ordering::Less,
+            CompareOp::Le => order != Ordering::Greater,
+            CompareOp::Gt => order == Ordering::Greater,
+            CompareOp::Ge => order != Ordering::Less,
+        });
+    }
+    let equal = match (value, operand) {
+        (Value::Word(value), Value::Word(operand)) => value == operand,
+        (Value::Bool(value), Value::Bool(operand)) => value == operand,
+        _ => return Holds::Incomparable,
+    };
+    match op {
+        CompareOp::Eq => answer(equal),
+        CompareOp::Ne => answer(!equal),
+        CompareOp::Lt | CompareOp::Le | CompareOp::Gt | CompareOp::Ge => Holds::Incomparable,
+    }
+}
+
+/// The order of `value` against `operand` when both have one: two quantities of one dimension
+/// (`Quantity::compare`), or two integers. `None` for every other pair.
+fn order(value: &Value, operand: &Value) -> Option<Ordering> {
     match (value, operand) {
-        (Value::Quantity(value), Value::Quantity(operand)) => match value.compare(operand) {
-            Ok(order) => answer(match op {
-                CompareOp::Eq => order == Ordering::Equal,
-                CompareOp::Ne => order != Ordering::Equal,
-                CompareOp::Lt => order == Ordering::Less,
-                CompareOp::Le => order != Ordering::Greater,
-                CompareOp::Gt => order == Ordering::Greater,
-                CompareOp::Ge => order != Ordering::Less,
-            }),
-            Err(_) => Holds::Incomparable,
-        },
-        (Value::Word(value), Value::Word(operand)) => match op {
-            CompareOp::Eq => answer(value == operand),
-            CompareOp::Ne => answer(value != operand),
-            CompareOp::Lt | CompareOp::Le | CompareOp::Gt | CompareOp::Ge => Holds::Incomparable,
-        },
-        _ => Holds::Incomparable,
+        (Value::Quantity(value), Value::Quantity(operand)) => value.compare(operand).ok(),
+        (Value::Int(value), Value::Int(operand)) => Some(value.cmp(operand)),
+        _ => None,
     }
 }
 

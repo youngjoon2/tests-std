@@ -1,6 +1,7 @@
 //! The guard (description document, section 6) on the process-free cases of section 11:
 //! `limit_runtime`, `limit_rules`, `unbound_runtime`, `effect_refused` and the seven
-//! `precondition_<cause>`, and the rules of the limit table on arguments and read-back fields.
+//! `precondition_<cause>`, and the rules of the limit table, and their order, on arguments and
+//! read-back fields.
 //! The guard refuses and never trims: a refused call has no `Effect::Call`, so it is not in the
 //! port's call log, and its action line has no time.
 
@@ -286,6 +287,43 @@ fn limit_rules_name_the_rule_a_read_back_value_broke() {
         &ran.lines,
         &refused_record("Switch on", vec![read_line], line),
         "incomparable",
+    );
+    assert_eq!(ran.members(), ["setpoint", "output"]);
+}
+
+/// The rules of the limit table are looked at in order: a value that cannot be compared with its
+/// binding is `incomparable` even when it is below zero (section 15, 14). The read-back `-5 V`
+/// meets a `voltage` binding in A: the entry is `incomparable`, not `negative`.
+#[test]
+fn a_value_below_zero_that_cannot_be_compared_is_incomparable() {
+    let amps_for_volts = board_a_with(|rail| {
+        rail.min = amps(1, 0);
+        rail.max = amps(5, 0);
+    });
+    let below_zero = setpoint_done(v(-5, 0), Origin::SetpointReadback, Some(a(2, 0)));
+    let ran = run(
+        ON,
+        &registry_std(),
+        &dut_board_a(),
+        &amps_for_volts,
+        Some(below_zero),
+    );
+    let entry = LimitRefusal::Incomparable {
+        limit_kind: name("voltage"),
+        got: v(-5, 0),
+        from: "main.setpoint.voltage".to_owned(),
+    };
+    let line = refused(
+        at(4, In::Body(1)),
+        "on",
+        Vec::new(),
+        RefusalError::LimitRefused(vec![entry]),
+    );
+    let read_line = setpoint(at(4, In::Body(1)), 0, v(-5, 0), a(2, 0));
+    assert_lines(
+        &ran.lines,
+        &refused_record("Switch on", vec![read_line], line),
+        "incomparable before negative",
     );
     assert_eq!(ran.members(), ["setpoint", "output"]);
 }
