@@ -1,7 +1,14 @@
 //! Record lines (`run.jsonl`): one [`Event`] per line, members as `hbs_record.md` section 4
 //! states them, and the header mask (contracts 18 and 19; plan 3.10).
+//!
+//! A line is one JSON object without white space: `k`, `n`, the members of its kind in the
+//! order of the table, `source` last. A member marked `?` in that table is absent when there
+//! is nothing to say; reading it written as `[]`, `{}` or `""` is [`WireError::WrongType`].
+//! Values are quantities and words only (`hbs_record.md` 4.5); a unit symbol is one of the
+//! product unit table (`UnitTable::product()`).
 
 use crate::common::{Received, WireError};
+use crate::{line_read, line_write, mask};
 use hbs_record::Event;
 
 /// The header members that differ between runs, written [`MASK`] in the reference records
@@ -12,21 +19,25 @@ pub const MASKED_HEADER_FIELDS: [&str; 4] = ["tool.version", "run", "started_utc
 pub const MASK: &str = "*";
 
 /// One record line without its line ending.
+///
+/// [`WireError::Unencodable`] when the event cannot be written so that [`decode_line`] reads
+/// the same event back: an `Int`, `Bool` or `Text` value, a unit that is not the product
+/// table's unit of its symbol, a time member without its clock or a clock without a time
+/// member, values of a read that did not end `done`, a `detail` on a refused action, a refusal
+/// without entries, two arguments or values of one name, an empty `detail` text.
 pub fn encode_line(event: &Event) -> Result<String, WireError> {
-    let _ = event;
-    Err(WireError::NotInThisStage)
+    line_write::encode(event)
 }
 
 /// One record line (without its line ending) as an event, with the names of the members this
 /// version does not know.
 pub fn decode_line(line: &str) -> Result<Received<Event>, WireError> {
-    let _ = line;
-    Err(WireError::NotInThisStage)
+    line_read::decode(line)
 }
 
-/// A header line with the members of [`MASKED_HEADER_FIELDS`] written [`MASK`]. Every other
-/// line comes back unchanged.
+/// A header line with the members of [`MASKED_HEADER_FIELDS`] written [`MASK`]; every other
+/// byte stays as it is. Every other line comes back unchanged. A line that is not one JSON
+/// object is [`WireError::NotObject`].
 pub fn mask_header(line: &str) -> Result<String, WireError> {
-    let _ = line;
-    Err(WireError::NotInThisStage)
+    mask::header_line(line)
 }

@@ -1,8 +1,17 @@
 //! The reference transcripts as data: their texts, their lines, and the request and reply of
 //! each exchange as generic JSON. Generic JSON here is a reading aid of the tests, not the
-//! codec under test: it checks the hand-written bytes before the codec exists.
+//! codec under test: it checks the hand-written bytes independently of the codec.
 
+use serde_json::value::RawValue;
 use serde_json::{Map, Value};
+
+/// One JSON text as the raw value a body is decoded from.
+pub fn raw(text: &str) -> Box<RawValue> {
+    match RawValue::from_string(text.to_owned()) {
+        Ok(raw) => raw,
+        Err(error) => panic!("{text}: not JSON: {error}"),
+    }
+}
 
 pub const HEADER_TRANSCRIPT: &str = "hbs-transcript 1 bundle A";
 pub const HEADER_VARIANTS: &str = "hbs-lines 1 bundle A";

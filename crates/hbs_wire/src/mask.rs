@@ -1,0 +1,93 @@
+//! The two masks used when a line is held against a reference file: the values of a few
+//! members are written as the mask text, and every other byte of the line stays as it is
+//! (`hbs_wire.md` 8 and 9.3; plan 5, rule 7).
+
+use std::ops::Range;
+
+use crate::common::WireError;
+use crate::json::{self, Kind, Node};
+use crate::record::MASK;
+
+/// `params.host.version` of an `initialize` request and `result.adapter.version` of a reply
+/// whose `result.adapter` is an object with a `version`.
+pub(crate) fn transcript_line(line: &str) -> Result<String, WireError> {
+    let node = json::read(line)?;
+    let mut targets = Vec::new();
+    let initialize = member(&node, "method")
+        .and_then(|method| method.string("method").ok())
+        .is_some_and(|method| method == "initialize");
+    if initialize && let Some(version) = within(&node, &["params", "host", "version"]) {
+        targets.push(version);
+    }
+    if let Some(version) = within(&node, &["result", "adapter", "version"]) {
+        targets.push(version);
+    }
+    splice(line, &targets)
+}
+
+/// `tool.version`, `run`, `started_utc` and every `inputs[].path` of a header line.
+pub(crate) fn header_line(line: &str) -> Result<String, WireError> {
+    let node = json::read(line)?;
+    let mut targets = Vec::new();
+    let header = member(&node, "k")
+        .and_then(|kind| kind.string("k").ok())
+        .is_some_and(|kind| kind == "header");
+    if header {
+        targets.extend(within(&node, &["tool", "version"]));
+        targets.extend(member(&node, "run"));
+        targets.extend(member(&node, "started_utc"));
+        if let Some(Node {
+            kind: Kind::Array(inputs),
+            ..
+        }) = member(&node, "inputs")
+        {
+            targets.extend(inputs.iter().filter_map(|input| member(input, "path")));
+        }
+    }
+    splice(line, &targets)
+}
+
+/// The value of the member `key` of an object.
+fn member<'n, 'a>(node: &'n Node<'a>, key: &str) -> Option<&'n Node<'a>> {
+    match &node.kind {
+        Kind::Object(members) => members
+            .iter()
+            .find(|member| member.key == key)
+            .map(|member| &member.value),
+        _ => None,
+    }
+}
+
+/// The value at a path of member keys.
+fn within<'n, 'a>(node: &'n Node<'a>, keys: &[&str]) -> Option<&'n Node<'a>> {
+    keys.iter().try_fold(node, |node, key| member(node, key))
+}
+
+/// The line with the text of each target replaced by the mask.
+fn splice(line: &str, targets: &[&Node<'_>]) -> Result<String, WireError> {
+    // A node is always a slice of the line it was read from; a target that is not one cannot
+    // be placed, and nothing is guessed.
+    let mut spans = targets
+        .iter()
+        .map(|target| span_in(line, target.text()))
+        .collect::<Option<Vec<_>>>()
+        .ok_or(WireError::NotObject)?;
+    spans.sort_by_key(|span| span.start);
+    let mask = json::escaped(MASK);
+    let mut out = String::with_capacity(line.len());
+    let mut at = 0;
+    for span in spans {
+        out.push_str(line.get(at..span.start).ok_or(WireError::NotObject)?);
+        out.push_str(&mask);
+        at = span.end;
+    }
+    out.push_str(line.get(at..).ok_or(WireError::NotObject)?);
+    Ok(out)
+}
+
+/// Where `inner`, a slice of `outer`, lies in it.
+fn span_in(outer: &str, inner: &str) -> Option<Range<usize>> {
+    let start = inner.as_ptr().addr().checked_sub(outer.as_ptr().addr())?;
+    let end = start.checked_add(inner.len())?;
+    (end <= outer.len()).then_some(start..end)
+}
