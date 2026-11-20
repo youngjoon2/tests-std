@@ -1,4 +1,5 @@
-//! The messages `hbs run` writes to its error stream: the tables of `hbs_cli.md` 8.2 to 8.5.
+//! The messages `hbs run` writes to its error stream: the tables of `hbs_cli.md` 8.2 to 8.5;
+//! and those of `hbs fmt` (19.8).
 //!
 //! The text of every function here is a byte contract; the tests below hold one case of each
 //! row. Nothing in the crates below prints an error value to a user (none has `Display`): the
@@ -16,6 +17,8 @@ use hbs_run_store::StoreError;
 use hbs_schema::TypeId;
 use hbs_text::Position;
 use hbs_wire::WireError;
+
+use crate::save::SaveStep;
 
 /// The file name of the record in a run folder (`hbs_run_store.md` 3): `<기록>` of 8.3 and 8.4.
 pub(crate) const RECORD_FILE: &str = "run.jsonl";
@@ -379,6 +382,34 @@ pub(crate) fn stderr_dropped(bytes: u64) -> String {
 
 pub(crate) fn output(detail: &str) -> String {
     format!("hbs: 결과를 쓰지 못했다: {detail}")
+}
+
+// 19.8: `hbs fmt`. A file it cannot read or that is not UTF-8 has the words of 8.2 ([`input`],
+// [`not_utf8`]); an output it cannot write has those of 8.5 ([`output`]).
+
+/// A file `format` refused (`HasErrors`); its `errors` error diagnostics were written above.
+pub(crate) fn fmt_refused(path: &Path, errors: usize) -> String {
+    format!(
+        "hbs: {}: 정리하지 않았다(오류 진단 {errors}개, 위에 적었다)",
+        path.display()
+    )
+}
+
+/// The save of a file failed at `step`; the file holds the bytes it held before.
+pub(crate) fn save_failed(path: &Path, step: SaveStep, detail: &str) -> String {
+    let step = match step {
+        SaveStep::WriteTemporary => "임시 파일 쓰기",
+        SaveStep::Replace => "바꾸기",
+    };
+    format!("hbs: {}: 저장하지 못했다({step}): {detail}", path.display())
+}
+
+/// The temporary file of a failed save could not be removed and stays.
+pub(crate) fn leftover(temporary: &Path, detail: &str) -> String {
+    format!(
+        "hbs: {}: 임시 파일을 지우지 못해 남았다: {detail}",
+        temporary.display()
+    )
 }
 
 #[cfg(test)]
@@ -778,6 +809,30 @@ mod tests {
                 "hbs: 시뮬레이터가 보낸 알아듣지 못한 메시지: {}\u{FFFD}",
                 "x".repeat(511)
             )
+        );
+    }
+
+    #[test]
+    fn the_messages_of_fmt_have_the_words_of_19_8() {
+        let path = Path::new(r"C:\프로젝트 폴더\tests\a b.hbt");
+        assert_eq!(
+            fmt_refused(path, 2),
+            r"hbs: C:\프로젝트 폴더\tests\a b.hbt: 정리하지 않았다(오류 진단 2개, 위에 적었다)"
+        );
+        assert_eq!(
+            save_failed(path, SaveStep::WriteTemporary, "access denied"),
+            r"hbs: C:\프로젝트 폴더\tests\a b.hbt: 저장하지 못했다(임시 파일 쓰기): access denied"
+        );
+        assert_eq!(
+            save_failed(path, SaveStep::Replace, "in use"),
+            r"hbs: C:\프로젝트 폴더\tests\a b.hbt: 저장하지 못했다(바꾸기): in use"
+        );
+        assert_eq!(
+            leftover(
+                Path::new(r"C:\프로젝트 폴더\tests\.hbs-save-7-2.tmp"),
+                "in use"
+            ),
+            r"hbs: C:\프로젝트 폴더\tests\.hbs-save-7-2.tmp: 임시 파일을 지우지 못해 남았다: in use"
         );
     }
 }
