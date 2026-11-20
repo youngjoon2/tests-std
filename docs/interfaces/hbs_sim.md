@@ -1,6 +1,6 @@
 # 접점 44: 쌍둥이 모델과 시뮬레이터 호스트의 부분집합 (`hbs_sim`, `hbs_simhost`)
 
-계약 44의 설명 문서다. 1~16절은 순수 부분(`hbs_sim`: 쌍둥이 해석기, DUT 규칙, 가상 시간)이다. 시뮬레이터 호스트 `hbs-sim.exe`(`hbs_simhost`)의 인자, 서빙, 종료는 같은 계약의 호스트 부분이 이 문서에 더한다. 골격은 `crates/hbs_sim/`에 있다. 이 크레이트에는 fixture가 없다: 시험은 계약 16, 17의 fixture를 쓴다.
+계약 44의 설명 문서다. 1~16절은 순수 부분(`hbs_sim`: 쌍둥이 해석기, DUT 규칙, 가상 시간)이다. 17~27절은 호스트 부분(`hbs_simhost`: 시뮬레이터 호스트 `hbs-sim.exe`의 인자, 시작, 서빙, 끝남)이다. 골격은 `crates/hbs_sim/`과 `crates/hbs_simhost/`에 있다. 두 크레이트에는 fixture가 없다: 시험은 계약 16, 17의 fixture와 계약 18의 기준 대화록을 쓴다.
 
 - 크레이트: `hbs_sim`. 순수 계층의 다섯째 층이다. `hbs_text`, `hbs_schema`, `hbs_script`, `hbs_catalog`, `hbs_bench`에 의존하고 허가된 예외는 없다. 시험에서만 `proptest`를 쓴다. `hbs_plan`, `hbs_engine`, 드라이버 크레이트, 기술 파일 해석기에 의존하지 않는다(설계 11 규칙 6, `architecture/quality-rules.md` TS-7).
 - 하는 일: 역할마다 타입의 쌍둥이 하나를 짓는다. DUT 시뮬레이션 모델의 시작 상태와 규칙으로 쌍둥이들을 잇는다. 가상 시계 위에서 동작과 읽기의 호출에 답하고, 요청받은 시각까지 규칙을 적용한다.
@@ -340,7 +340,7 @@ impl World {
 - 모델 데이터는 계약 16(`hbs_bench.md`)이다. 복호기는 조건의 구문과 피연산자의 꼴을 본다. 역할, 읽기, 필드, 상태 변수, 입력이 있는지와 값의 타입은 이 크레이트가 본다(4.3절).
 - 조건은 계약 15의 `Condition`이다. 이 크레이트는 조건 글을 해석하지 않는다.
 - 엔진(계약 21)은 이 크레이트에 의존하지 않는다. 엔진의 시나리오 시험만 dev 의존으로 이 세계를 쌍둥이 포트로 쓴다(`tools/policy/layers.json`의 `hbs_engine` 예외). 가드는 쌍둥이 앞에서 거부한다.
-- 가상 시간 규약은 계약 18(계획 3.12절)이다. 호스트는 `sim.advance { to_ns }`를 `advance(Nanos(to_ns))`로, `device.invoke`를 `invoke`로, `device.safe`를 저장된 안전 계획의 항목마다 `invoke(역할, target, [])`로 옮긴다. 답을 전송으로 옮기는 일, 시각과 시계를 붙이는 일, 오류를 사람에게 보이는 일은 호스트 부분이다.
+- 가상 시간 규약은 계약 18(계획 3.12절)이다. 호스트는 `sim.advance { to_ns }`를 `advance(Nanos(to_ns))`로, `device.invoke`를 `invoke`로, `device.safe`를 저장된 안전 계획의 항목마다 `invoke(역할, target, [])`로 옮긴다. 답을 전송으로 옮기는 일, 시각과 시계를 붙이는 일, 오류를 알리는 일은 호스트 부분이다(21~24절).
 - 호스트는 `roles`를 DUT 프로필의 역할로, 타입을 레지스트리에서 찾은 타입으로, `model`을 프로필의 `sim`이 가리키는 모델로, `units`를 레지스트리의 단위 표로 짓는다.
 
 ## 13. 기준 표
@@ -510,3 +510,220 @@ S1-10이 이 문서만 읽고 구현하므로 계약 단위가 정했다. 주도
 | 14 | 실패한 호출(`Err`)은 세계를 바꾸지 않는다 | 정하지 않았다 |
 | 15 | 복호기가 보장하는 꼴을 어긴 손 지은 값은 오류로 거부하고 그 갈래는 계약이 아니다. 같은 이름이 둘인 손 지은 값은 목록의 처음 것을 쓴다(`DeviceType::verb`와 같다). 역할 이름의 겹침만 거부한다 | 정하지 않았다. 계약 17은 `verb`, `reading`에서 처음 것을 쓴다고 정했다 |
 | 16 | 기준 표(13절)의 사례와 이름: 없는 멤버 `trip`, 없는 인자 `ramp`, 없는 역할 `aux`, 없는 읽기 `temperature`, 목록 밖 낱말 `running`, 고를 수 없는 두 모델 | 계획: "a table test of the rule timing ... the reading spellings of section 1.3; determinism" |
+
+## 17. 호스트 부분 (`hbs_simhost`, `hbs-sim.exe`)
+
+여기부터 27절까지가 계약 44의 호스트 부분이다. 골격은 `crates/hbs_simhost/`에 있다.
+
+- 크레이트: `hbs_simhost`. 실행 파일 계층이고 대상은 실행 파일 `hbs-sim`(`hbs-sim.exe`) 하나다. 라이브러리가 없다. `hbs_text`, `hbs_schema`, `hbs_script`, `hbs_catalog`, `hbs_bench`, `hbs_sim`, `hbs_rpc`, `hbs_wire`, `hbs_files`에 의존하고, 외부 크레이트는 `futures`(기능 `executor`: 기한 없는 대기의 `block_on`, 결정 OD-38) 하나다. `hbs_engine`, 드라이버 크레이트, 기술 파일 해석기에 의존하지 않는다(정책 결정 12, 설계 11 규칙 6). 시험에서만 `hbs_testkit`과 계약 16, 17의 fixture를 쓴다.
+- 하는 일: 한 실행의 입력 파일을 argv로 받아 바이트를 직접 읽고, 다이제스트를 대 보고, `hbs.exe`와 같은 크레이트로 복호한다. DUT 프로필의 역할마다 쌍둥이 하나를 둔 세계(`World`) 하나를 짓고, 자기 stdin과 stdout에서 묶음 A를 서빙한다. `shutdown`이나 stdin의 끝에서 끝난다.
+- 하지 않는 일: 장비, 포트, 네트워크를 열지 않는다. 파일을 쓰지 않는다. 환경 변수와 설정을 읽지 않는다. 프로세스를 띄우지 않는다. 실제 시간으로 기다리지 않는다. 한계를 보지 않는다: 가드는 `hbs.exe`의 엔진에 있다(계약 21). 요청과 알림을 보내지 않는다: 묶음 A에는 어댑터가 보내는 메시지가 없다.
+- 상태: 계약을 병합할 때는 골격이다. 골격의 `hbs-sim.exe`는 어떤 argv에도 서빙하지 않고 24절의 "서빙하지 않음"으로 끝난다: stderr에 한 줄, stdout에 아무것도 없음, 종료 코드 2. 그래서 골격이 서빙한 시뮬레이터로 보일 길이 없다. 본문은 구현 꾸러미 S1-14가 채운다(1단계 물결 4). 18~25절은 본문이 채워진 뒤의 동작이다.
+
+| 이 절들의 내용 | 온 곳 |
+|---|---|
+| 엔진이 시뮬레이터 호스트를 띄워 stdio로 말한다. 어댑터와 같은 프로토콜이고 `sim.advance`는 시뮬레이터 호스트만 받는다. 시간은 가상이고 엔진이 소유한다 | 설계 4장 "프로토콜 v1 스케치", 7장 |
+| 입력은 경로와 다이제스트로 주고, 쓰는 프로세스가 바이트를 직접 읽고, 다이제스트가 다르면 오류다 | 설계 7장. `quality-rules.md` HB-20. 계획 계약 21의 입력 전달 규칙 |
+| argv의 꼴(OD-6), 서빙, `unsupported`와 `out_of_range`를 주는 곳, `device.safe`, EOF, 1단계에 검증하지 않는 것, 보장, 수용 | 꾸러미 S1-C 계획 계약 44 |
+| 종료 정책은 `Cooperative`(OD-18). 시뮬레이터 호스트에는 지킬 장비가 없고, 끝나지 않는 호스트를 끝낼지는 계약 31이 정한다 | 계획 OD-18. 꾸러미 S1-C 결정 2절 2번 |
+| 세션의 모양, 고정 글, 오류 객체, 값의 철자, 가상 시간 규약 | `hbs_wire.md` 3, 4, 6, 7절(계약 18) |
+| 받는 쪽 연결, EOF를 보는 스레드, 받는 쪽 분류, 기한 없는 대기의 자리 | `hbs_rpc.md` "장비용 추가 (계약 20)" |
+| 저장된 사본의 프로필은 이름 규칙 없이 복호한다 | `hbs_bench.md`(계약 16). 계획 비평 Down-B1 |
+| 입력 저장소의 파일 이름은 다이제스트의 16진 64자다 | `hbs_run_store.md`(계약 19) |
+| 맨 타입 이름은 주 버전이 하나뿐일 때만 풀린다 | 계획 OD-25. `hbs_catalog.md` |
+| 수용 기준 ACC-1.6의 시뮬레이터 호스트 부분 | 계획 계약 44. 설계 12장 |
+
+계획과 설계의 글자가 정하지 않아 호스트 부분이 정한 것은 27절에 모았다. 주도 세션의 확인이 필요하다.
+
+## 18. 인자
+
+```
+hbs-sim.exe --input type <digest> <path> [--input type <digest> <path> ...]
+            --input dut <digest> <path>
+            [--input sim <digest> <path>]
+```
+
+- argv는 넷씩 묶인 입력들이다: 낱말 `--input`, 종류, 다이제스트, 경로. 종류는 `type`, `dut`, `sim`이다.
+- 순서는 위와 같다: `type`이 하나 이상, 그다음 `dut`이 정확히 하나, 그다음 `sim`이 없거나 하나. 그 밖의 argv는 모두 사용 오류다: 빈 argv, 다른 낱말이나 종류, 빠진 자리, 남는 인자, 다른 순서, `type`이 없음, 두 번째 `dut`이나 `sim`.
+- 다이제스트는 `sha256:`과 소문자 16진 64자다(`Digest::new`). 아니면 사용 오류다.
+- 경로는 받은 그대로 쓴다. 상대 경로는 작업 폴더가 기준이다. 실행에서는 입력 저장소의 파일(`<out>\inputs\<16진 64자>`)을 가리킨다. 경로의 꼴(폴더, 파일 이름, 확장자)을 보지 않는다. 경로는 OS의 글 그대로이고 UTF-8이 아니어도 된다. `--input`, 종류, 다이제스트 자리가 UTF-8이 아니면 사용 오류다.
+- 옵션은 없다. 설정, 환경 변수, 기본 경로, 찾아보기도 없다. 타입 파일의 목록은 `hbs.exe`가 argv로 준다. 시뮬레이터는 `packs\std\`를 스스로 찾지 않는다.
+
+## 19. 시작
+
+아래 순서로 한다. 처음 실패한 곳에서 멈추고 서빙하지 않는다(24절의 코드 2). 반쯤 지은 세계로 서빙하지 않는다.
+
+1. argv를 18절대로 읽는다.
+2. 입력마다 argv의 순서로 `hbs_files::read_input(경로, Some(다이제스트))`. 읽지 못함과 다이제스트 불일치는 실패다(HB-20). 바이트는 그대로다.
+3. 타입 파일마다 `parse_toml`, 그다음 `decode_type(트리, &UnitTable::product())`. 값이 없으면 실패다.
+4. `Registry::new(타입들, UnitTable::product())`. 타입은 argv의 순서다. `DuplicateType`은 실패다.
+5. DUT 프로필: `parse_toml`, 그다음 `decode_dut_profile(트리, registry.units(), None)`. 이름 규칙은 보지 않는다: 저장된 사본의 파일 이름은 다이제스트이고, 그 바이트는 `hbs.exe`가 사용자의 경로로 이름 규칙을 본 바이트와 다이제스트로 묶여 있다(계약 16). 값이 없으면 실패다. 경고는 멈추지 않고 쓰지도 않는다.
+6. 모델: 프로필에 `sim`이 있으면 `--input sim`이 있어야 하고, 없으면 없어야 한다. 어긋나면 실패다. 있으면 `parse_toml`, 그다음 `decode_sim_model(트리, registry.units())`. 값이 없으면 실패다. 프로필의 `sim` 글(상대 경로)은 풀지 않는다: 모델의 바이트는 argv가 준 파일이다.
+7. 프로필의 역할마다 프로필 순서로 `registry.lookup(역할의 타입 이름)`. `Found`만 받는다. `Missing`과 `Ambiguous`는 실패다(OD-25).
+8. `World::new(역할들, 모델, registry.units())`. 역할은 프로필 순서의 `SimRole`이다. `Err`는 실패다.
+9. 레지스트리 다이제스트: `hbs_files::registry_digest`에 타입마다 (타입 id, 그 파일의 다이제스트)를 준다. 그 16진 64자가 이 세션의 `manifest_sha256`이다(계획 3.11절, `hbs_wire.md` 7절).
+10. `hbs_rpc::serve_stdio(정책)`(20절). 실패하면 실패다.
+
+- 1단계에는 쌍둥이가 없는 타입의 역할이 없다: 타입 복호기가 `[twin]`을 요구한다(계약 17).
+- 모델이 없는 세션은 이어지지 않은 쌍둥이로 돈다. "DUT 모델 없음"은 `hbs.exe`가 붙인다.
+
+## 20. 서빙
+
+- **연결.** `serve_stdio(DevicePolicy { classify })`. 분류: 요청은 메서드가 `device.safe`면 `Intake::Urgent`, 그 밖의 모든 요청은 `Intake::Normal`이다. 묶음 A 밖의 메서드도 `Normal`이다: 그 요청에도 답해야 한다. 알림은 `Intake::Lossy`다(`hbs_rpc.md` "받는 쪽 분류", 계획 3.8절의 칸).
+- **차례.** 사건을 받은 순서로 하나씩 처리한다. 요청 하나에 답 하나를 쓰고, 그 답의 쓰기가 끝난 뒤(`Receipt`) 다음 사건을 받는다. 그래서 답은 요청이 온 순서이고, stdin의 끝을 볼 때는 그 앞에 받은 요청에 모두 답한 뒤다.
+- **기다림.** 사건과 `Receipt`는 `futures::executor::block_on`으로 기한 없이 기다린다(OD-38, `architecture/dependencies.md`의 `block_on` 예외). 쌍둥이는 기다리지 않는다. 호출을 실제 시간으로 묶는 것은 `hbs.exe`의 한도 `sim_reply`다(계획 3.12절 규칙 6).
+- **요청 읽기.** `params`를 그 메서드의 구조체로 `hbs_wire::device::Body::decode`한다. 복호의 실패, 모르는 멤버(`Received::unknown_fields`가 비지 않음), 모르는 철자(`Known::Unrecognized`)는 22절의 거부다. 묶음 A 밖의 메서드는 `params`를 읽지 않는다.
+- **답 쓰기.** 정상 답은 그 메서드의 `result` 구조체를, 오류 답은 `ErrorObject`를 `Body::encode`로 쓰고 `Server::respond`로 보낸다. envelope와 그 키 순서는 `hbs_rpc`의 것이고 `id`는 요청의 것 그대로다.
+- **사건마다.**
+
+| 사건 | 하는 일 |
+|---|---|
+| `Message`, 요청 | 21절과 22절대로 답한다 |
+| `Message`, 알림 | 답하지 않는다(JSON-RPC는 알림에 답하지 않는다). stderr에 한 줄. 계속 서빙한다 |
+| `Fault(..)`(형식 위반 줄, 짝 없는 응답 따위) | 답할 `id`가 없다. stderr에 한 줄. 계속 서빙한다 |
+| `Dropped(..)` | stderr에 한 줄. 계속 서빙한다 |
+| `Ended(InputClosed)` | 23절의 stdin의 끝 |
+| 그 밖의 `Ended`, `Ended` 없이 끝난 사건 스트림 | 23절의 전송 실패 |
+
+- **결정성.** 답은 입력 파일의 바이트와 요청의 순서로만 정해진다. 벽시계, 난수, 주소, 맵의 순서에 기대지 않는다(계획 3.12절 규칙 7). 빌드마다 다른 바이트는 `adapter.version`뿐이고 견줄 때 가린다(`hbs_wire.md` 9.3절).
+
+## 21. 메서드
+
+세션의 상태: 세계(지금 시각 포함), 열린 장치의 표(장치 id → 역할), 장치마다 저장된 안전 계획(판과 항목), 다음 장치 번호 `k`(1부터).
+
+| 메서드 | 받는 것. 어기면 22절 | 하는 일과 답 |
+|---|---|---|
+| `initialize` | `protocol`이 1이고 `manifest_sha256`이 19절 9의 값이다. `host`는 보지 않는다 | `protocol` 1, `adapter` {`name`: `hbs-sim`, `version`: 이 빌드의 패키지 판(`CARGO_PKG_VERSION`)}, `manifest_sha256`: 19절 9의 값. 상태를 바꾸지 않는다 |
+| `device.open` | `instance`가 프로필의 역할이고 아직 열리지 않았다. `driver` = `sim`, `address` = `sim:<instance>`, `settings` = `{}`, `mode` = `normal`, `unit`과 `target`이 없다. `deadline_ms`는 보지 않는다 | 그 역할에 장치 id `d<k>`를 주고 `k`를 하나 올린다. 답: `device` = `d<k>`, `identity` = `null`, `endpoints` = [{`id`: `twin`, `type`: 역할의 타입 id(`supply@1`), `groups`: [], `channels`: [`1`], `ratings`: `{}`}], `sent` = [] |
+| `device.safe_plan` | `device`가 열린 장치다. 항목마다 `endpoint` = `twin`, `channel` = `1`, `target`이 그 타입의 동작(`DeviceType::verb`), `delay_ms`와 `grace_ms`가 0. 저장된 계획이 있으면 `revision`이 그 판보다 크다(아니면 `out_of_range`) | 그 장치의 계획을 이것으로 바꾼다. 빈 계획도 받는다. 저장된 계획이 없으면 어느 판이든 받는다. 답: `stored` = `revision` |
+| `device.invoke` | `device`가 열린 장치, `endpoint` = `twin`, `channel` = `1`(없으면 거부), `verb`가 이름이다. `call`과 `deadline_ms`는 보지 않는다 | 21.1 |
+| `device.safe` | `device`가 열린 장치이고 저장된 계획이 있다. `deadline_ms`는 보지 않는다 | 계획의 항목마다 순서대로 `World::invoke(역할, target, [])`. 답: `channels` = 항목마다 {`endpoint`: `twin`, `channel`: `1`, `commanded`: 그 호출이 `Ok(Done)`이면 참, 아니면 거짓}. 계획은 저장된 채로 남는다 |
+| `device.close` | `device`가 열린 장치다 | 그 장치 id와 계획을 잊는다. 그 id는 다시 주지 않는다. 쌍둥이는 세계에 남고 규칙도 돈다. 답 `{}` |
+| `shutdown` | `params`가 `{}` | 답 `{}`을 쓴 뒤 끝낸다(23절) |
+| `sim.advance` | `to_ns`가 지금 시각보다 작지 않다(아니면 `out_of_range`) | `World::advance(Nanos(to_ns))`. 답: `delivered_through_ns` = `to_ns`. 지금과 같은 시각도 받는다(6.3절) |
+| 묶음 A 밖 | | 오류 `unsupported`. `params`를 읽지 않는다 |
+
+- 요청이 `initialize`로 시작해야 한다는 차례는 보지 않는다. 장치를 부르는 메서드는 그 장치가 열려 있어야 할 뿐이다.
+- `device.safe`의 `commanded`는 보냈다는 것뿐이다. 도달은 `hbs.exe`가 확인 읽기로 본다(설계 4장).
+
+### 21.1 `device.invoke`
+
+1. 장치의 역할을 `R`, 그 타입을 `T`, `verb`의 이름을 `m`이라 한다.
+2. `m`이 `T`의 동작도 읽기도 아니면 오류 `unsupported`다. 인자는 보지 않는다.
+3. 인자를 값으로 읽는다. 받은 순서다.
+   - `m`이 동작이면 인자마다 이름이 그 동작의 인자(`Verb::params`)여야 하고, 값은 그 인자의 타입으로 `hbs_wire.md` 4절 "받을 때"의 규칙을 인자의 `value`와 `unit`에 대어 읽는다: 양은 십진 문자열과 단위 표(`registry.units()`)의 같은 차원 기호, 열거는 목록 안의 낱말, 정수는 십진 문자열, 글은 그대로다. 참거짓 인자는 이 판에 전송 철자가 없다(`hbs_wire.md` 4절). 이름이 인자가 아니거나 읽지 못하면 거부다.
+   - `m`이 읽기면 인자가 하나라도 있으면 거부다.
+   - 단위와 자릿수를 바꾸지 않는다. `12000 mV`는 `12000 mV`로 세계에 간다(5.2절).
+4. `World::invoke(R, m, 인자들)`.
+5. 세계의 답을 전송의 답으로 옮긴다.
+
+| 세계의 답 | 전송의 답 |
+|---|---|
+| `Ok(Done { values })` | `result`: `outcome` = `done`, `values` = 세계가 준 순서로 값마다 {필드 이름: {`value`, `unit`?, `origin`, `t`, `clock`}}. `value`와 `unit`은 `hbs_wire.md` 4절 "보낼 때"의 철자(양은 `Decimal`의 표준 글과 단위 기호, 낱말은 그 글자, `unit`은 양에만), `origin`은 `TwinValue::origin`의 철자, `t` = [지금, 지금], `clock` = `virtual`(계획 3.12절 규칙 4). 동작의 답은 `values` = `{}` |
+| `Ok(Unsupported)` | 오류 `unsupported` |
+| `Ok(Rejected { detail })` | 오류 `rejected`. `detail`은 쌍둥이의 글 |
+| `Err(e)` | 오류 `rejected`. `detail`이 `e`를 적는다. 세계는 그대로다(8절) |
+
+- 응답 `outcome`의 `rejected`와 `failed`는 이 시뮬레이터가 내지 않는다. 쌍둥이는 장비의 거절과 실패를 모형으로 갖지 않는다(계약 24). 쌍둥이가 인자를 받지 않는 것은 장비에 닿기 전의 거절이므로 오류 `rejected`다(`hbs_wire.md` 3절의 두 `rejected`).
+
+## 22. 오류 답
+
+| 종류 | 언제 | `detail` |
+|---|---|---|
+| `unsupported` | 묶음 A 밖의 메서드. `device.invoke`의 멤버가 타입에 없음, 쌍둥이에 항목이 없음, 사건 읽기(`Ok(Unsupported)`) | 없다 |
+| `out_of_range` | `sim.advance`의 `to_ns`가 지금 시각보다 작다. `device.safe_plan`의 `revision`이 저장된 판보다 크지 않다 | 없다 |
+| `rejected` | 그 밖에 21절이 받지 않는 모든 요청: `params`가 없거나 복호되지 않음, 모르는 멤버나 철자, 21절의 "받는 것"을 어긴 값(1단계 시뮬레이션 세션의 모양 밖), 열리지 않은 장치, 이미 열린 역할, 계획 없는 `device.safe`, 읽지 못한 인자, 쌍둥이의 `Rejected`, 세계의 `Err` | 있다. 무엇을 받지 않았는지 적은 글이고 계약이 아니다 |
+| `not_sent`, `outcome_unknown`, `io` | 내지 않는다. 시뮬레이터에는 장비로 가는 길이 없어 보내지 못하거나 결과를 모르는 일이 없다 | |
+
+- 보는 차례: 요청의 꼴과 장치(거부)를 먼저 보고, 그다음 `unsupported`와 `out_of_range`의 조건을, 그다음 `device.invoke`의 인자(거부)를, 마지막에 세계를 본다. 묶음 A 밖의 메서드만은 `params`를 보지 않고 `unsupported`다.
+- 오류 답은 아무것도 바꾸지 않는다: 세계와 시각, 열린 장치, 저장된 계획, 다음 장치 번호.
+- `code`와 `message`는 종류의 것이다(`hbs_wire.md` 3절, OD-16). 기준 대화록 `sim_faults`가 `unsupported` 둘과 `out_of_range` 둘을 바이트로 고정한다.
+
+## 23. 끝남
+
+- **`shutdown`.** 답 `{}`의 쓰기가 끝나면 출력을 닫고(`Server::close_output`) 종료 코드 0으로 끝난다. 그 뒤에 온 줄은 읽지 않는다. 열린 장치가 있어도 같다.
+- **stdin의 끝**(`Ended(InputClosed)`). 그 앞에 받은 요청은 20절의 차례로 이미 모두 답했다. 출력을 닫고 종료 코드 0으로 끝난다.
+- **전송 실패.** 답을 쓰지 못함(`respond`나 `Receipt`의 오류), stdin 읽기의 실패, 받는 큐의 넘침, `Ended` 없이 끝난 사건 스트림: stderr에 한 줄을 쓰고 종료 코드 1로 끝난다.
+- **끝날 때의 안전 계획.** 설계 4장은 어댑터가 stdin이 닫히면 저장해 둔 안전 계획을 실행한다고 말한다. 시뮬레이터 호스트는 지킬 장비가 없고, 프로세스가 끝난 뒤의 쌍둥이를 관측할 수 있는 것이 없다. 그래서 1단계는 `hbs-sim.exe`가 그것을 한다고 주장하지도 시험하지도 않는다. 3단계 관문("제어 통로를 닫으면 쌍둥이가 안전해진다")에 필요한 관측 수단은 계약 24나 31이 정한다.
+- **종료 정책(OD-18).** `hbs.exe`는 이 프로세스를 `Cooperative`로 띄운다. 시뮬레이터 호스트에는 지킬 장비가 없다. 끝나지 않는 호스트를 실제 시간 한도 뒤에 끝낼지는 계약 31(`SafeOnEof`, 3단계)이 정한다. 1단계에서는 아무것도 그것을 끝내지 않는다: 한도 안에 끝나지 않으면 `hbs.exe`가 기록에 `sim_not_exited`를 적을 뿐이다(계약 21).
+
+## 24. 종료 코드와 stderr
+
+| 코드 | 뜻 |
+|---|---|
+| 0 | 세션이 깨끗이 끝났다: `shutdown`에 답했거나, stdin이 끝났고 그 앞의 요청에 모두 답했다 |
+| 1 | 서빙하던 중에 전송이 끊겼다(23절) |
+| 2 | 서빙하지 않았다: 사용 오류, 읽기, 다이제스트, 복호, 레지스트리, 역할의 타입, 모델의 있고 없음, 세계, 연결 만들기(18, 19절). stdout에 아무것도 쓰지 않았다 |
+
+- `hbs.exe`는 이 코드를 읽지 않는다(`hbs_wire.md` 9.1절의 `sim_lost`와 같다). 시험과 사람이 본다.
+- stdout에는 프로토콜 줄(답)만 쓴다. stderr에는 20절의 줄과 끝날 때의 한 줄만 쓴다. 서빙하지 않고 끝날 때의 줄은 무엇이 어디서 틀렸는지 적는다: argv의 자리, 파일의 경로, 진단의 종류와 자리(ER-2). stderr의 글은 계약이 아니다. 사용자에게 보이는 글은 `hbs.exe`의 몫이다(계약 21의 표).
+- 골격은 어떤 argv에도 stderr에 한 줄(`쓸 수 없음(...)`)을 쓰고 코드 2로 끝난다.
+
+## 25. 보장과 호출자가 가정하면 안 되는 것 (호스트 부분)
+
+보장:
+
+1. 같은 입력 파일, 같은 argv, 같은 요청 순서는 바이트로 같은 답을 준다(`adapter.version`을 가린 뒤).
+2. 요청마다 답이 하나이고 요청이 온 순서다. stdin이 끝나기 전에 받은 요청에는 모두 답한다.
+3. stdout에는 답만 있다. 서빙하지 않고 끝나면 stdout은 비어 있다.
+4. 서빙하기 전의 모든 실패는 코드 2이고 답이 하나도 없다. 반쯤 지은 세계로 서빙하지 않는다.
+5. 오류 답은 아무것도 바꾸지 않는다.
+6. 파일을 쓰지 않고, 환경 변수와 설정을 읽지 않고, 프로세스를 띄우지 않고, 장비와 포트와 네트워크를 열지 않는다.
+7. 읽기 답의 출처는 타입이 선언한 출처이고, 값은 필드의 단위로 옮긴 값이며, 시각은 [지금, 지금]과 시계 `virtual`이다.
+
+가정하면 안 되는 것:
+
+- 시뮬레이터가 한계, 호출 번호(`call`), `deadline_ms`를 본다. 한계는 가드의 일이다.
+- 시뮬레이터가 끝날 때 안전 계획을 실행한다(23절).
+- 종료 코드가 기록에 들어간다. `detail`과 stderr의 글.
+- `adapter.version`의 값.
+- 닫은 장치의 쌍둥이가 멈춘다. 규칙은 계속 돈다.
+- `commanded` 참이 안전 상태에 이르렀다는 뜻이다.
+- 쌍둥이가 드라이버를 검증한다(설계 13장). 이 단계의 쌍둥이에 결함 모드가 있다(안전 관문, TS-19).
+- 시뮬레이터가 1단계 시뮬레이션 세션의 모양 밖의 열기(`safe_only`, `settings`, 다른 끝점과 채널)나 지연 있는 안전 계획을 받는다.
+
+## 26. 구현 꾸러미가 닫는 것 (S1-14)
+
+S1-14가 읽는 계약 문서는 이것(17~27절과 그 절들이 부르는 순수 부분)과 `hbs_wire.md`, `hbs_rpc.md`, `hbs_testkit.md`다. `hbs_rpc`(S1-3), `hbs_files`(S1-7), `hbs_catalog`(S1-5), `hbs_bench`(S1-6), `hbs_sim`(S1-10), `hbs_wire`(S1-12)가 병합된 뒤에 시작한다. ACC-1.6의 시뮬레이터 호스트 부분을 닫는다. 프로세스 시험은 모두 `hbs_testkit::supervise` 아래에서 돌고, 사건(EOF, 종료, 거부)으로 촉발하며 걸린 시간으로 단언하지 않는다(TS-11, TS-14).
+
+- 대화록 다섯(`pass`, `fail_current`, `fail_teardown`, `foreign_setpoint`, `no_verdict`)과 `sim_faults`마다: 입력 파일을 다이제스트 이름의 입력 저장소에 두고, `hbs-sim.exe`를 `hbs_rpc::connect_device`(`Cooperative`)로 띄운다. `> ` 줄마다 그 메서드와 `params`로 요청 하나를 보내 답을 기다리고, 받은 원문을 `mask_transcript_line`으로 가려 `< ` 줄과 바이트로 견준다. 프로필과 모델은 `foreign_setpoint`가 `board_a_foreign`, 나머지가 `board_a`다.
+- stdin을 닫으면 코드 0으로 끝난다. `shutdown` 뒤에도 0이다.
+- 다이제스트가 틀린 입력 하나면 답 없이 코드 2로 끝난다(stdout이 비어 있다).
+- 프로필이 자기 `name`이 아닌 파일 이름(다이제스트)으로 저장되어 있어도 서빙한다. 입력 저장소의 시험이 그것이다.
+- 18절의 사용 오류, 19절의 실패, 22절의 거부마다 사례 하나 이상. 거부는 종류와 `detail`이 있다는 것까지만 단언한다.
+- `tests/skeleton/`은 본문을 채울 때 이 시험들로 바꾼다. `tests/premises/`는 그대로 둔다: 호스트 부분이 기대는 사실(레지스트리 다이제스트, 읽기 답의 선언, 오류 답의 표)을 기준 대화록과 fixture 사이에서 본다.
+- 이 문서, 기준 대화록, `fixtures/`는 고칠 수 없다. 틀려 보이는 기준은 고치지 않고 보고한다.
+
+## 27. 이 단계에 없는 것과 계획의 글자보다 더 정한 것 (호스트 부분)
+
+| 없는 것 | 어디서 오나 |
+|---|---|
+| 호스트의 본문 | 구현 꾸러미 S1-14(1단계 물결 4). 본문과 함께 `HostError::NotInThisStage`가 없어진다 |
+| 묶음 B(`device.subscribe`, `device.mark`, `device.credit`, `device.event`, `through_ns`), 스트림 | 계약 29 |
+| stdin이 닫힐 때의 안전 계획 실행, 그 관측 수단, `SafeOnEof` | 계약 24, 31 |
+| 다른 네 타입의 쌍둥이, 결함 모드, 정격 | 계약 24 |
+| 지연과 유예가 있는 안전 계획, `mode: safe_only`, `settings`·`target`·`unit`의 내용 | 계약 24, 31, 32 |
+| 팩 매니페스트로 정하는 타입 목록 | 계약 23 |
+| 실제 속도로 맞춰 보기 | UI 상태(설계 7장) |
+
+호스트 부분이 정한 것. S1-14가 이 문서만 읽고 구현하므로 계약 단위가 정했다. 주도 세션의 확인이 필요하다.
+
+| # | 정한 것 | 계획과 설계가 말한 것 |
+|---|---|---|
+| H1 | argv의 순서를 그대로 받는다: `type` 하나 이상, `dut` 하나, `sim` 없거나 하나. 그 밖은 사용 오류(18절) | 계획 OD-6의 꼴. 순서와 개수의 규칙은 정하지 않았다 |
+| H2 | `--input sim`은 프로필에 `sim`이 있을 때만, 그때는 반드시 있다. 프로필의 `sim` 글은 풀지 않는다(19절 6) | 계획: `[--input sim <digest> <path>]`는 선택이다. 어긋날 때를 정하지 않았다 |
+| H3 | 시작의 차례(19절). 단위 표는 `UnitTable::product()`다. 경고는 멈추지 않고 쓰지 않는다 | 계획: "reads each file, compares its digest, decodes with the same crates as the host, builds one twin per DUT role" |
+| H4 | `initialize`는 `protocol` 1과 같은 `manifest_sha256`만 받고, 아니면 거부한다. `initialize`가 먼저라는 차례는 보지 않는다 | 계획: 호스트가 `protocol`과 `manifest_sha256`을 대 본다(계약 21). 시뮬레이터 쪽은 정하지 않았다. 설계 4장: "`initialize`로 매니페스트 해시를 맞춘다" |
+| H5 | `device.open`은 1단계 시뮬레이션 세션의 값만 받는다. 역할마다 한 번 연다. 장치 id는 다시 주지 않는다. 닫아도 쌍둥이는 돈다 | 계획 OD-5: 세션의 모양. 다른 값과 다시 열기를 정하지 않았다 |
+| H6 | 안전 계획의 항목은 `twin`, `1`, 타입의 동작, 지연과 유예 0만 받는다. 빈 계획을 받는다. 저장된 계획이 없으면 어느 판이든 받는다. `device.safe`의 `commanded`는 쌍둥이 호출이 `Done`일 때 참이고 계획은 남는다 | 계획: "invokes each entry's `target` on the twin and reports `commanded` true; without a stored plan it answers error `rejected`", "a revision not above the stored one is error `out_of_range`" |
+| H7 | `unsupported`와 `out_of_range`는 계획이 적은 넷에만 쓰고 `detail`이 없다. 그 밖의 모든 거부는 `rejected`이고 `detail`이 있다. 쌍둥이의 `Rejected`와 세계의 `Err`도 `rejected`다. `outcome`의 `rejected`와 `failed`, 오류 `not_sent`·`outcome_unknown`·`io`는 내지 않는다(21.1절, 22절) | 계획: `unsupported`와 `out_of_range`를 주는 곳만. `TwinReply`를 전송으로 옮기는 규칙은 정하지 않았다. `hbs_wire.md` 16절 5: `sim_faults`의 네 오류에는 `detail`이 없다 |
+| H8 | 보는 차례: 꼴과 장치, 그다음 `unsupported`·`out_of_range`, 그다음 인자, 마지막에 세계(22절) | 정하지 않았다 |
+| H9 | 인자는 동작의 인자 타입으로 `hbs_wire.md` 4절 "받을 때"의 규칙대로 읽는다. 인자 이름이 아닌 것과 읽기의 인자는 세계에 가기 전에 거부한다 | 계획 3.8절: "A value is decoded against the declared `ValueType`" |
+| H10 | 사건을 하나씩 처리하고 답의 쓰기가 끝난 뒤 다음을 받는다. 알림, `Fault`, `Dropped`는 답 없이 stderr에 한 줄. 분류는 `device.safe`가 `Urgent`, 다른 요청은 `Normal`(묶음 A 밖 포함), 알림은 `Lossy`(20절) | 계획: "answers requests strictly in arrival order". 3.8절: `device.safe`는 긴급 칸 |
+| H11 | 끝남: `shutdown`은 답을 쓴 뒤 0이고 그 뒤의 줄은 읽지 않는다. stdin의 끝은 0. 전송 실패는 1. 서빙하지 않음은 2(23, 24절) | 계획: "exits 0 after `shutdown`", "End of stdin ... then it exits 0", 서빙 전 실패는 2. 전송 실패의 코드는 정하지 않았다 |
+| H12 | `adapter.version`은 빌드의 패키지 판이다 | 계획 OD-40은 `adapter.name`만 정했다. 견줄 때 가린다 |
+
+주도 세션에 묻는 것:
+
+- **받는 쪽의 값 변환.** 21.1절은 인자를 `hbs_wire.md` 4절 "받을 때"의 규칙으로 읽고 값을 "보낼 때"의 철자로 쓴다. `hbs_wire`의 표면에는 그 방향의 함수가 없다: `value_from_wire`는 응답의 `ValueOut`을 받고, `value_to_wire`는 인자의 `ArgValue`를 준다. 시뮬레이터는 인자(`ArgValue`와 선언된 타입)에서 `Value`를, `Value`와 출처와 시각에서 응답의 `ValueOut`(`RawJson` 값 포함)을 만들어야 한다. 계약 18을 그 두 함수로 넓힐지, S1-14가 이 크레이트 안에서 같은 규칙으로 할지 주도 세션이 정한다. 뒤의 것이면 같은 규칙이 두 곳에 있게 된다.
+- **골격의 자리.** 계획 4장은 호스트 부분의 서명을 적지 않았다. 이 골격은 C-1대로 서빙 전에 끝나는 길 하나를 `HostError::NotInThisStage`로 둔다(`crates/hbs_simhost/src/main.rs`). 수용 기준 6이 보는 자리 목록에 더할지 정한다.
