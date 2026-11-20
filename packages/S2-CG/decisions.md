@@ -181,3 +181,13 @@ S2-CGb2 (`ba964de`, row a2 of contract 27) is accepted. The deviations 1 to 11 a
 6. S2-G3b's scope: `tests/index/**`, `tests/settings_write/**`, `tests/lines/**`, `tests/places/**`.
 7. ADR 0029 is approved by the lead at the merge, with the reason for 64 KiB and the options not taken (the draft says the record has none): at about 20 µs per KiB on the test platform a 64 KiB line costs about 1.3 ms per keystroke, which leaves room for a Windows text system several times slower inside 16.7 ms, while 1 MiB already measured 21 to 29 ms; not taken: no limit (breaks R2), showing a cut line (breaks I1), laying out only the visible part of a long line (a widget change beyond stage 2).
 8. B-3 b (`settings.toml` has no `FileKind`): to the S2-CGb3 brief (row b).
+
+## 22. S2-G3b stopped at its gate (2026-11-21)
+
+S2-G3b's run committed `31d8773` with `gate=FAIL`: the measurement example of `hbs_view_source` (S2-GM, `examples/measure`) builds its third document with one 1 MiB line, and `Documents::open` now refuses it with `LineTooLong` (GD-21, section 20). Every other stage and test passed (`hbs_workspace` 12 + 216, `hbstudio` 40, rerun with `--no-fail-fast`). The lead missed this consequence when it decided GD-21.
+
+- **The third document of the measurement** becomes a document of `DOCUMENT_MAX_BYTES` with one line of exactly `LINE_MAX_BYTES`: the worst case the editor accepts. S2-G3b's scope gains `crates/hbs_view_source/examples/measure/**` and its run finishes in the same worktree. The 1 MiB numbers of section 20 stay the record of why the limit exists.
+- The readings 1 to 12 of `hbs_workspace.md` 27.27 are accepted (among them: a waiting write that is refused stands until the next read; nothing is written before a reload or after a read that found the file unusable; one foreground lookup for the entry of an unsaved document; a root whose canonical path cannot be found is `Failed`).
+- **`FolderError::Unavailable`** carries which folder and the system's text, not only the code: S2-G3b widens it (part of its contract change; `hbs_files::AppFolderError::Call` already has both) and adapts the one line of `hbs_view_settings` and `hbstudio` that matches it; S2-G6 and S2-G7 show them.
+- **`FolderError::NoCall`** (a system without the known-folder call): its text is `이 시스템에서 앱 폴더를 물을 수 없음`; S2-G6 (`no_folder_text`) and S2-G7 (`app_folders_text`).
+- To the S2-G7 brief: `main` passes the `folders` of `app_places` to `AppInputs::new` and names the text shown when the executable's path cannot be found; `ux.md` gets two sentences: the app folder is made by the first write, and after a changed-on-disk file or an unusable file a write is not stored until the file is read again.

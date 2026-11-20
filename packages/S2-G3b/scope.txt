@@ -11,6 +11,8 @@ path crates/hbs_workspace/tests/support/**
 path crates/hbs_workspace/tests/hbs_workspace.rs
 path docs/interfaces/hbs_workspace.md
 path crates/hbs_view_settings/src/*.rs
+path crates/hbs_view_source/examples/measure/**
+path crates/hbstudio/src/*.rs
 crate hbs_view_source
 crate hbs_view_explorer
 crate hbs_view_settings
