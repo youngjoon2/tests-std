@@ -6,7 +6,7 @@ use crate::support::{
     RECORD, RUN, bytes, created, folder, line_of, out_in, remove, scratch, write,
 };
 use hbs_record::fixtures::{
-    TEXT_RUN_PASS, events_pass, events_truncated, exit_truncated, result_truncated,
+    TEXT_RUN_PASS, event, events_pass, events_truncated, exit_truncated, result_truncated,
 };
 use hbs_record::{Event, EventBody, FoldError, exit_code, fold};
 use hbs_run_store::{RunRecord, StoreError, read_run};
@@ -301,11 +301,7 @@ fn lines_out_of_order_or_of_another_source_come_back_as_they_are() {
     let scratch = scratch("read-asis");
     let events = events_pass();
     let mut shuffled = vec![events[0].clone(), events[3].clone(), events[1].clone()];
-    shuffled.push(Event {
-        n: 3,
-        source: Source::Bench,
-        body: EventBody::Tail,
-    });
+    shuffled.push(event(3, Source::Bench, EventBody::Tail));
     let run = planted(&scratch, "shuffled", &lines(&shuffled));
     let record = read(&run);
     assert_eq!(record.events, shuffled);

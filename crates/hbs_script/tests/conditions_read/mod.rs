@@ -6,12 +6,12 @@ use hbs_schema::fixtures::{decimal, name};
 use hbs_schema::{Diagnostic, DiagnosticData, DiagnosticKind, Layer, Severity, Spanned};
 use hbs_script::fixtures::{compare, condition, in_range, number, quantity, word};
 use hbs_script::{
-    CompareOp, ConditionTest, Node, NodeKind, Operand, ScriptKind, UnsupportedKind, ValueExpr,
-    parse, parse_condition,
+    CompareOp, ConditionTest, Judge, Node, NodeKind, Operand, ScriptKind, UnsupportedKind,
+    ValueExpr, parse, parse_condition,
 };
 use hbs_text::fixtures::document_lf;
 
-use crate::support::{moved, moved_condition, range};
+use crate::support::{moved, moved_condition, range, unheld};
 
 /// The finding `parse_condition` gives: every one is a syntax error without data.
 fn finding(kind: ScriptKind, start: usize, end: usize) -> Diagnostic {
@@ -397,10 +397,14 @@ fn a_condition_reads_the_same_alone_and_on_a_line() {
             match parse_condition(text) {
                 Ok(alone) => {
                     let alone = moved_condition(&alone, at);
+                    let judge = Judge {
+                        condition: alone,
+                        hold: None,
+                    };
                     let expected = if keyword == "expect" {
-                        NodeKind::Expect(alone)
+                        NodeKind::Expect(judge)
                     } else {
-                        NodeKind::Always(alone)
+                        NodeKind::Always(judge)
                     };
                     assert_eq!(line.kind, expected, "{keyword} {text}");
                     assert!(diagnostics.is_empty(), "{keyword} {text}");
@@ -436,7 +440,10 @@ fn a_condition_reads_the_same_alone_and_on_a_line() {
 fn a_comment_after_a_condition_on_a_line_is_not_part_of_it() {
     let (line, diagnostics, at) = on_a_line("expect", "main.output == on # checked");
     let alone = parse_condition("main.output == on").unwrap();
-    assert_eq!(line.kind, NodeKind::Expect(moved_condition(&alone, at)));
+    assert_eq!(
+        line.kind,
+        NodeKind::Expect(unheld(moved_condition(&alone, at)))
+    );
     assert!(diagnostics.is_empty());
     assert_eq!(
         refused("main.output == on # checked"),
@@ -455,6 +462,9 @@ fn the_range_of_a_condition_on_a_line_is_the_condition() {
         in_range(quantity("11 V", 11, 0, "V"), quantity("13 V", 13, 0, "V")),
     );
     assert_eq!(expected.range, range(0, 28));
-    assert_eq!(line.kind, NodeKind::Always(moved_condition(&expected, at)));
+    assert_eq!(
+        line.kind,
+        NodeKind::Always(unheld(moved_condition(&expected, at)))
+    );
     assert_eq!(line.range, range(at - 7, at + 28));
 }

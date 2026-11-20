@@ -1,0 +1,5 @@
+uses console uart
+
+test Quotes that are not ASCII
+  about 제목 안의 “둥근 따옴표”는 글자다
+  uart.send text=“BOOT”

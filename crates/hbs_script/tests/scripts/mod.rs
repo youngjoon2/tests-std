@@ -16,13 +16,13 @@ use hbs_script::fixtures::{
     script_primary_value,
 };
 use hbs_script::{
-    Action, Argument, CompareOp, Condition, ConditionTest, Node, NodeKind, Operand, Script,
+    Action, Argument, CompareOp, Condition, ConditionTest, Judge, Node, NodeKind, Operand, Script,
     ValueExpr,
 };
 use hbs_text::{Position, TextDocument};
 
 use crate::support::{
-    line_number, lines_with_a_node, nodes, range, spell, tokens, values, written,
+    line_number, lines_with_a_node, nodes, range, spell, tokens, unheld, values, written,
 };
 
 fn all() -> Vec<(&'static str, TextDocument, Script)> {
@@ -244,7 +244,10 @@ fn names_are_the_names_written_in_the_text() {
         for node in nodes(&script) {
             match &node.kind {
                 NodeKind::Uses(uses) => {
-                    check(&document, &uses.type_name);
+                    assert_eq!(
+                        written(&document, uses.type_name.range),
+                        uses.type_name.value.as_str()
+                    );
                     check(&document, &uses.role);
                     uses.needs.iter().for_each(|group| check(&document, group));
                 }
@@ -255,21 +258,20 @@ fn names_are_the_names_written_in_the_text() {
                         check(&document, &argument.name);
                     }
                 }
-                NodeKind::Expect(condition) | NodeKind::Always(condition) => {
-                    match &condition.left {
-                        Operand::Reading {
-                            role,
-                            reading,
-                            field,
-                        } => {
-                            check(&document, role);
-                            check(&document, reading);
-                            field.iter().for_each(|field| check(&document, field));
-                        }
-                        Operand::Bare(name) => check(&document, name),
-                        other => panic!("an operand the fixtures do not build: {other:?}"),
+                NodeKind::Expect(judge) | NodeKind::Always(judge) => match &judge.condition.left {
+                    Operand::Reading {
+                        role,
+                        reading,
+                        field,
+                        ..
+                    } => {
+                        check(&document, role);
+                        check(&document, reading);
+                        field.iter().for_each(|field| check(&document, field));
                     }
-                }
+                    Operand::Bare(name) => check(&document, name),
+                    other => panic!("an operand the fixtures do not build: {other:?}"),
+                },
                 NodeKind::Test(text) | NodeKind::About(text) => {
                     assert_eq!(written(&document, text.range), text.value);
                 }
@@ -528,6 +530,7 @@ fn the_action_of_line_six_of_pass_byte_by_byte() {
         range: range(146, 175),
         kind: NodeKind::Action(Action {
             role: spanned("main", 146, 150),
+            vendor: None,
             verb: spanned("set", 151, 154),
             primary: None,
             args: vec![
@@ -573,7 +576,7 @@ fn the_conditions_of_pass_byte_by_byte() {
     assert_eq!(expect.range, range(207, 244));
     assert_eq!(
         expect.kind,
-        NodeKind::Expect(Condition {
+        NodeKind::Expect(unheld(Condition {
             range: range(214, 244),
             left: Operand::Reading {
                 role: Spanned {
@@ -585,12 +588,13 @@ fn the_conditions_of_pass_byte_by_byte() {
                     range: range(219, 226),
                 },
                 field: None,
+                args: Vec::new(),
             },
             test: ConditionTest::InRange {
                 low: amps(1, 230),
                 high: amps(5, 239),
             },
-        })
+        }))
     );
     // `  expect main.output == on`: `expect` 303..309, `main` 310..314, `output` 315..321,
     // `==` 322..324, `on` 325..327.
@@ -598,7 +602,7 @@ fn the_conditions_of_pass_byte_by_byte() {
     assert_eq!(check.range, range(303, 327));
     assert_eq!(
         check.kind,
-        NodeKind::Expect(Condition {
+        NodeKind::Expect(unheld(Condition {
             range: range(310, 327),
             left: Operand::Reading {
                 role: Spanned {
@@ -610,6 +614,7 @@ fn the_conditions_of_pass_byte_by_byte() {
                     range: range(315, 321),
                 },
                 field: None,
+                args: Vec::new(),
             },
             test: ConditionTest::Compare {
                 op: Spanned {
@@ -621,7 +626,7 @@ fn the_conditions_of_pass_byte_by_byte() {
                     range: range(325, 327),
                 },
             },
-        })
+        }))
     );
 }
 
@@ -725,7 +730,7 @@ fn the_ranges_after_a_hangul_title_are_byte_ranges() {
     // Line 4 is 53 bytes with its line feed and line 5 is 10, so line 6 starts at byte 123:
     // `  expect main.output != off` has `main` at 132..136, `output` at 137..143, `!=` at
     // 144..146 and `off` at 147..150.
-    let NodeKind::Expect(condition) = &test.children[2].kind else {
+    let NodeKind::Expect(Judge { condition, .. }) = &test.children[2].kind else {
         panic!("line 6 is not an expect line: {:?}", test.children[2]);
     };
     let ConditionTest::Compare { op, value } = &condition.test else {

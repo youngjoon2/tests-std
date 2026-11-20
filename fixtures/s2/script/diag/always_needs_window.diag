@@ -1,0 +1,4 @@
+hbs-diag 1
+5:5 error structure always-needs-window 59..83
+9:3 error structure always-needs-window 142..177
+11:5 error structure always-needs-window 195..219

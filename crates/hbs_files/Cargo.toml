@@ -8,8 +8,18 @@ publish.workspace = true
 [dependencies]
 hbs_text.workspace = true
 hbs_schema.workspace = true
+hbs_catalog.workspace = true
+hbs_bench.workspace = true
 toml_edit.workspace = true
 sha2.workspace = true
+
+[features]
+fixtures = [
+    "hbs_text/fixtures",
+    "hbs_schema/fixtures",
+    "hbs_catalog/fixtures",
+    "hbs_bench/fixtures",
+]
 
 [dev-dependencies]
 hbs_schema = { workspace = true, features = ["fixtures"] }
@@ -18,6 +28,7 @@ hbs_catalog = { workspace = true, features = ["fixtures"] }
 hbs_bench = { workspace = true, features = ["fixtures"] }
 hbs_record = { workspace = true, features = ["fixtures"] }
 hbs_testkit.workspace = true
+proptest.workspace = true
 
 [lints]
 workspace = true

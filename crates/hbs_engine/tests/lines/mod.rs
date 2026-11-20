@@ -5,11 +5,11 @@
 use hbs_bench::DutProfile;
 use hbs_catalog::Registry;
 use hbs_plan::{Plan, PlanInput, RunnablePlan};
+use hbs_record::fixtures as record;
 use hbs_record::{
-    ActionEvent, ActionOutcome, DutRef, EndState, EndStateEvent, Enter, Event, EventBody,
-    FaultEvent, FaultKind, Flow, Header, Leave, LineOutcome, Mode, RECORD_VERSION, ReadCause,
-    ReadEvent, ReadValue, RefusalError, RunResult, SafeChannelLine, SafeEvent, SafePlanEvent,
-    SafePlanLine, ScopeKind, Tool, VerdictEvent, WaitEvent, fold,
+    ActionEvent, ActionOutcome, EndState, Event, EventBody, FaultEvent, FaultKind, Flow,
+    LineOutcome, Mode, RECORD_VERSION, ReadCause, ReadEvent, ReadValue, RefusalError, RunResult,
+    SafeChannelLine, SafeEvent, SafePlanEvent, ScopeKind, VerdictEvent, fold,
 };
 use hbs_schema::fixtures::{amps, digest, name, volts};
 use hbs_schema::{
@@ -111,37 +111,28 @@ pub fn detail(kind: &str, text: Option<&str>) -> Option<Detail> {
 
 pub fn safe_plan(role: &str, outcome: LineOutcome, detail: Option<Detail>) -> EventBody {
     EventBody::SafePlan(SafePlanEvent {
-        role: name(role),
-        revision: 1,
-        plan: vec![SafePlanLine {
-            channel: "1".to_owned(),
-            target: name("off"),
-            delay_ms: 0,
-            grace_ms: 0,
-        }],
-        outcome,
         detail,
+        ..record::safe_plan_event(
+            name(role),
+            1,
+            vec![record::safe_plan_line("1".to_owned(), name("off"), 0, 0)],
+            outcome,
+        )
     })
 }
 
 pub fn enter(step: StepRef, title: &str, at: u64) -> EventBody {
-    EventBody::Enter(Enter {
+    EventBody::Enter(record::enter(
         step,
-        scope: ScopeKind::Test,
-        title: title.to_owned(),
-        at: Nanos(at),
-        clock: V,
-    })
+        ScopeKind::Test,
+        title.to_owned(),
+        Nanos(at),
+        V,
+    ))
 }
 
 pub fn leave(step: StepRef, flow: Flow, at: u64) -> EventBody {
-    EventBody::Leave(Leave {
-        step,
-        scope: ScopeKind::Test,
-        flow,
-        at: Nanos(at),
-        clock: V,
-    })
+    EventBody::Leave(record::leave(step, ScopeKind::Test, flow, Nanos(at), V))
 }
 
 /// An action line of `main` that was sent at `t` and ended as `outcome`.
@@ -154,18 +145,19 @@ pub fn issued(
     detail: Option<Detail>,
 ) -> EventBody {
     EventBody::Action(ActionEvent {
-        step,
-        role: name("main"),
-        verb: name(verb),
-        args: args
-            .into_iter()
-            .map(|(arg, value)| (name(arg), value))
-            .collect(),
         t,
         clock: t.map(|_| V),
-        outcome: ActionOutcome::Issued(outcome),
-        below_min: Vec::new(),
         detail,
+        ..record::action_event(
+            step,
+            name("main"),
+            name(verb),
+            args.into_iter()
+                .map(|(arg, value)| (name(arg), value))
+                .collect(),
+            ActionOutcome::Issued(outcome),
+            Vec::new(),
+        )
     })
 }
 
@@ -198,33 +190,29 @@ pub fn refused(
     args: Vec<(&str, Value)>,
     error: RefusalError,
 ) -> EventBody {
-    EventBody::Action(ActionEvent {
+    EventBody::Action(record::action_event(
         step,
-        role: name("main"),
-        verb: name(verb),
-        args: args
-            .into_iter()
+        name("main"),
+        name(verb),
+        args.into_iter()
             .map(|(arg, value)| (name(arg), value))
             .collect(),
-        t: None,
-        clock: None,
-        outcome: ActionOutcome::Refused(error),
-        below_min: Vec::new(),
-        detail: None,
-    })
+        ActionOutcome::Refused(error),
+        Vec::new(),
+    ))
 }
 
 pub fn value(field: &str, value: Value, origin: Origin, at: u64) -> ReadValue {
-    ReadValue {
-        field: name(field),
+    record::read_value(
+        name(field),
         value,
         origin,
-        t: TimeInterval {
+        TimeInterval {
             earliest: Some(Nanos(at)),
             latest: Nanos(at),
         },
-        clock: V,
-    }
+        V,
+    )
 }
 
 /// A read line of `main` that was sent at `t` and ended as `outcome`.
@@ -239,14 +227,10 @@ pub fn read(
 ) -> EventBody {
     EventBody::Read(ReadEvent {
         step,
-        role: name("main"),
-        reading: name(reading),
-        cause,
         t,
         clock: t.map(|_| V),
-        outcome,
-        values,
         detail,
+        ..record::read_event(name("main"), name(reading), cause, outcome, values)
     })
 }
 
@@ -302,16 +286,13 @@ pub struct Judged {
 pub fn verdict(step: StepRef, mode: Mode, judged: Judged) -> EventBody {
     let timed = judged.window.is_some() || judged.evidence.is_some();
     EventBody::Verdict(VerdictEvent {
-        step,
-        mode,
         window: judged.window,
         evidence: judged.evidence,
         clock: timed.then_some(V),
         value: judged.value,
         origin: judged.origin,
-        samples: judged.samples,
         gap: judged.gap,
-        verdict: judged.verdict,
+        ..record::verdict_event(step, mode, judged.samples, judged.verdict)
     })
 }
 
@@ -356,12 +337,7 @@ pub fn not_evaluated(step: StepRef, mode: Mode, verdict_word: Verdict) -> EventB
 }
 
 pub fn wait(step: StepRef, from: u64, to: u64, late: u64) -> EventBody {
-    EventBody::Wait(WaitEvent {
-        step,
-        t: span(from, to),
-        clock: V,
-        late,
-    })
+    EventBody::Wait(record::wait_event(step, span(from, to), V, late))
 }
 
 pub fn safe(
@@ -372,27 +348,25 @@ pub fn safe(
     detail: Option<Detail>,
 ) -> EventBody {
     EventBody::Safe(SafeEvent {
-        role: name(role),
         t,
         clock: t.map(|_| V),
-        outcome,
-        channels: channels
-            .into_iter()
-            .map(|(channel, commanded)| SafeChannelLine {
-                channel: channel.to_owned(),
-                commanded,
-            })
-            .collect(),
         detail,
+        ..record::safe_event(
+            name(role),
+            outcome,
+            channels
+                .into_iter()
+                .map(|(channel, commanded)| SafeChannelLine {
+                    commanded,
+                    ..record::safe_channel_line(channel.to_owned())
+                })
+                .collect(),
+        )
     })
 }
 
 pub fn end_state(role: &str, state: EndState) -> EventBody {
-    EventBody::EndState(EndStateEvent {
-        role: name(role),
-        channel: "1".to_owned(),
-        state,
-    })
+    EventBody::EndState(record::end_state_event(name(role), "1".to_owned(), state))
 }
 
 /// The end safing of `main` on the twin at the point `at`: the safe request done with channel
@@ -420,10 +394,10 @@ pub fn safed(at: u64) -> Vec<EventBody> {
 
 pub fn fault(detail_kind: &str, at: u64) -> EventBody {
     EventBody::Fault(FaultEvent {
-        kind: FaultKind::PortLost,
         detail: detail(detail_kind, None),
         at: Some(Nanos(at)),
         clock: Some(V),
+        ..record::fault_event(FaultKind::PortLost)
     })
 }
 
@@ -500,39 +474,28 @@ pub fn actions(lines: &[EventBody]) -> Vec<&ActionEvent> {
 /// The run's lines folded as a record: a header of fake digests before them, the tail after
 /// them (`hbs_record::fold`). The tests read the verdicts of the tests from it.
 pub fn folded(lines: &[EventBody]) -> RunResult {
-    let header = Header {
-        record: RECORD_VERSION,
-        protocol: 1,
-        tool: Tool {
-            name: "hbs".to_owned(),
-            version: "*".to_owned(),
-        },
-        run: "*".to_owned(),
-        started_utc: "*".to_owned(),
-        target: Source::Simulated,
-        clock: V,
-        checked: Vec::new(),
-        dut: DutRef {
-            name: name("board"),
-            input: digest('d'),
-        },
-        sim_model: None,
-        registry: digest('e'),
-        input_digest: digest('f'),
-        inputs: Vec::new(),
-        roles: Vec::new(),
-        flags: Vec::new(),
-    };
+    let header = record::header(
+        RECORD_VERSION,
+        1,
+        record::tool("hbs".to_owned(), "*".to_owned()),
+        "*".to_owned(),
+        "*".to_owned(),
+        Source::Simulated,
+        V,
+        Vec::new(),
+        record::dut_ref(name("board"), digest('d')),
+        digest('e'),
+        digest('f'),
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+    );
     let bodies = std::iter::once(EventBody::Header(header))
         .chain(lines.iter().cloned())
         .chain(std::iter::once(EventBody::Tail));
     let events: Vec<Event> = bodies
         .zip(0..)
-        .map(|(body, n)| Event {
-            n,
-            source: Source::Simulated,
-            body,
-        })
+        .map(|(body, n)| record::event(n, Source::Simulated, body))
         .collect();
     match fold(&events) {
         Ok(result) => result,

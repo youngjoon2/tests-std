@@ -1,9 +1,21 @@
 //! What a parsed `.hbt` document is: nodes, one per line that is neither blank nor a comment.
 
-use hbs_schema::{Decimal, Diagnostic, Name, Spanned};
+use hbs_schema::{Decimal, Diagnostic, Name, Spanned, TypeName};
 use hbs_text::{ByteRange, LineId};
 
-use crate::condition::Condition;
+use crate::condition::{Condition, Operand};
+
+/// The deepest a line may stand: a line whose depth (0 at file level) is `MAX_DEPTH` or more
+/// is a broken line with the finding `depth-limit`, and the lines under it are not read
+/// (contract 22, `hbs_script.md` 17.10).
+///
+/// Every function of this crate that walks the tree recurses once per level, and so do the
+/// derived `Clone`, `PartialEq`, `Debug` and `Drop` of [`Node`]; a document is outside input,
+/// so its depth must not decide how deep the stack goes (quality rules ER-5, RS-5). The
+/// deepest line a test needs is about depth 12: file, test, step, a few nested loops, an
+/// action, its window and the judging line under it. Sixteen leaves room above that and
+/// keeps every walk a small, fixed number of frames.
+pub const MAX_DEPTH: usize = 16;
 
 /// A parsed document. The bytes stay in the `TextDocument` it was parsed from; every range
 /// here is a range of that snapshot.
@@ -43,20 +55,78 @@ pub enum NodeKind {
     Teardown,
     Action(Action),
     Within(Within),
-    Expect(Condition),
-    Always(Condition),
+    /// `expect C [for D]`.
+    Expect(Judge),
+    /// `always C [for D]`. A hold on this line is the finding `hold-not-allowed`.
+    Always(Judge),
     /// `wait D`: the duration as written.
     Wait(Spanned<ValueExpr>),
-    /// Valid HBT 1 outside the stage-1 subset. The line has one diagnostic.
+    /// Valid HBT 1 outside the stage-1 subset. The line has one diagnostic. The package that
+    /// reads the whole grammar (S2-N4a) removes it.
     Unsupported(UnsupportedKind),
     /// A line that is not HBT 1. The line has one diagnostic; the lines broken by a tab in
     /// their indentation share the one such diagnostic of the file.
     Broken,
     /// A line under an `Unsupported` or `Broken` line. It has no diagnostic of its own.
     Uninterpreted,
+    /// `import 'PATH'`: the path with `''` read as one quote; the range is the quoted token.
+    Import(Spanned<String>),
+    /// `group NAME`.
+    Group(Spanned<Name>),
+    /// `param NAME TYPE [in LOW .. HIGH] [= VALUE]`.
+    Param(Param),
+    /// `id NAME`.
+    Id(Spanned<Name>),
+    /// `tags NAME..`: one name or more.
+    Tags(Vec<Spanned<Name>>),
+    /// `duts NAME..`: one name or more.
+    Duts(Vec<Spanned<Name>>),
+    /// `needs FEATURE..` in a test head: one name or more.
+    Needs(Vec<Spanned<Name>>),
+    /// `on fail stop` or `on fail continue`: the range is the last word.
+    OnFail(Spanned<OnFail>),
+    /// `watch always C` or `watch never C`.
+    Watch {
+        mode: Spanned<WatchMode>,
+        condition: Condition,
+    },
+    /// `step [TITLE]`: the title, to the end of the line, when the line has one.
+    Step(Option<Spanned<String>>),
+    /// `never C [for D]`. A hold on this line is the finding `hold-not-allowed`.
+    Never(Judge),
+    /// `wait until C timeout D`.
+    WaitUntil {
+        condition: Condition,
+        timeout: Spanned<ValueExpr>,
+    },
+    /// `let NAME = SOURCE`.
+    Let {
+        name: Spanned<Name>,
+        source: Operand,
+    },
+    Call(Call),
+    Start(Start),
+    /// `stop NAME`.
+    Stop(Spanned<Name>),
+    /// `attach NAME`.
+    Attach(Spanned<Name>),
+    /// `repeat COUNT`.
+    Repeat(Spanned<ValueExpr>),
+    /// `for each NAME [in VALUES]`: the values of the head line only; `in` lines under it
+    /// are children.
+    ForEach {
+        variable: Spanned<Name>,
+        values: Vec<Spanned<ValueExpr>>,
+    },
+    /// `in VALUES` under a `for each` line.
+    In(Vec<Spanned<ValueExpr>>),
+    /// `NAME=value [NAME=value ..]` under an action, `call` or `start` line: one argument or
+    /// more.
+    ArgumentLine(Vec<Argument>),
 }
 
-/// Which part of HBT 1 outside the subset a line is.
+/// Which part of HBT 1 outside the subset a line is. The package that reads the whole
+/// grammar (S2-N4a) removes it.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UnsupportedKind {
@@ -104,18 +174,58 @@ pub enum Keyword {
     In,
 }
 
+impl Keyword {
+    /// The word as design 6.2 writes it.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Keyword::Hbt => "hbt",
+            Keyword::Uses => "uses",
+            Keyword::Import => "import",
+            Keyword::Group => "group",
+            Keyword::Param => "param",
+            Keyword::Test => "test",
+            Keyword::About => "about",
+            Keyword::Id => "id",
+            Keyword::Tags => "tags",
+            Keyword::Duts => "duts",
+            Keyword::Needs => "needs",
+            Keyword::On => "on",
+            Keyword::Watch => "watch",
+            Keyword::Setup => "setup",
+            Keyword::Teardown => "teardown",
+            Keyword::Step => "step",
+            Keyword::Within => "within",
+            Keyword::Expect => "expect",
+            Keyword::Always => "always",
+            Keyword::Never => "never",
+            Keyword::Wait => "wait",
+            Keyword::Let => "let",
+            Keyword::Call => "call",
+            Keyword::Start => "start",
+            Keyword::Stop => "stop",
+            Keyword::Attach => "attach",
+            Keyword::Repeat => "repeat",
+            Keyword::For => "for",
+            Keyword::In => "in",
+        }
+    }
+}
+
 /// `uses TYPE ROLE [needs GROUP..]`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Uses {
-    pub type_name: Spanned<Name>,
+    /// One name, or names joined by dots for a type of a pack (`acme.chamber`).
+    pub type_name: Spanned<TypeName>,
     pub role: Spanned<Name>,
     pub needs: Vec<Spanned<Name>>,
 }
 
-/// `ROLE.VERB [value] [NAME=value ..]`.
+/// `ROLE.VERB [value] [NAME=value ..]` or `ROLE.VENDOR.VERB [value] [NAME=value ..]`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Action {
     pub role: Spanned<Name>,
+    /// The middle name of `ROLE.VENDOR.VERB`.
+    pub vendor: Option<Spanned<Name>>,
     pub verb: Spanned<Name>,
     /// The one unnamed value before the named ones, when the line has one.
     pub primary: Option<Spanned<ValueExpr>>,
@@ -129,6 +239,69 @@ pub struct Argument {
     pub value: Spanned<ValueExpr>,
 }
 
+/// `call QNAME [value] [NAME=value ..]`, as a line or as the source of a condition.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Call {
+    /// `power_up`, `dut.reset`, `acme.adc_read`: one name or names joined by dots.
+    pub name: Spanned<TypeName>,
+    pub primary: Option<Spanned<ValueExpr>>,
+    pub args: Vec<Argument>,
+}
+
+/// `start ROLE.NAME [value] [NAME=value ..] as HANDLE`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Start {
+    pub role: Spanned<Name>,
+    pub member: Spanned<Name>,
+    pub primary: Option<Spanned<ValueExpr>>,
+    pub args: Vec<Argument>,
+    pub handle: Spanned<Name>,
+}
+
+/// `param NAME TYPE [in LOW .. HIGH] [= VALUE]`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Param {
+    pub name: Spanned<Name>,
+    pub type_word: Spanned<ParamType>,
+    pub range: Option<(Spanned<ValueExpr>, Spanned<ValueExpr>)>,
+    pub default: Option<Spanned<ValueExpr>>,
+}
+
+/// The type word of a `param` line, as written. Which word is a dimension, a value type or
+/// a device type is the plan's question.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ParamType {
+    /// One name: `voltage`, `int`, `supply`.
+    Word(Name),
+    /// `(fast|slow)`: the words in written order.
+    Enumeration(Vec<Name>),
+    /// Names joined by dots: a device type of a pack (`acme.chamber`).
+    TypeName(TypeName),
+}
+
+/// What a test does after a failed expectation (design 6.7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnFail {
+    Stop,
+    Continue,
+}
+
+/// `watch always` or `watch never`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WatchMode {
+    Always,
+    Never,
+}
+
+/// A judging line's condition and its hold `for D`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Judge {
+    pub condition: Condition,
+    /// The duration after `for`, when the line has one.
+    pub hold: Option<Spanned<ValueExpr>>,
+}
+
 /// A value as the text gives it. The unit of a quantity is the word as written: it is not
 /// looked up here.
 #[non_exhaustive]
@@ -140,8 +313,45 @@ pub enum ValueExpr {
         unit: Spanned<String>,
     },
     Word(Name),
-    /// A value form of a later contract. The range of the value holds its text.
+    /// A value form of a later contract. The range of the value holds its text. The package
+    /// that reads the whole grammar (S2-N4a) removes it.
     Unsupported,
+    /// `0x..` or `0b..`: the integer, with the base it was written in.
+    Integer {
+        value: i128,
+        radix: Radix,
+    },
+    /// `"..."` with its escapes decoded.
+    Text(String),
+    /// `'...'` with `''` read as one quote. Kept apart from `Text`: a path is written raw.
+    Raw(String),
+    /// `hex"DE AD BE EF"`.
+    Bytes(Vec<u8>),
+    Reference(Reference),
+    /// `center +- tolerance`.
+    Toleranced {
+        center: Box<Spanned<ValueExpr>>,
+        tolerance: Box<Spanned<ValueExpr>>,
+    },
+}
+
+/// The base of an integer written with a prefix.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Radix {
+    /// `0x`.
+    Hex,
+    /// `0b`.
+    Binary,
+}
+
+/// A `$` reference: a name of the file (`param`, loop variable, `let`) or a value of the DUT
+/// profile of the run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reference {
+    /// `$name` or `$name.field`.
+    Name { name: Name, field: Option<Name> },
+    /// `$dut.<path>`: the names of the path after `dut`, as written.
+    Dut { path: Vec<Name> },
 }
 
 /// `within D [.. D] [full]`.

@@ -13,7 +13,8 @@
 //! `t + n` therefore passes exactly `n` activation times, `t + 1` to `t + n`. Without the bound
 //! an advance of a few virtual seconds would run for hours.
 
-use hbs_bench::{InitialState, Rule, RuleEffect, SimModel};
+use hbs_bench::fixtures::{initial_state, rule, sim_model};
+use hbs_bench::{RuleEffect, SimModel};
 use hbs_catalog::fixtures::supply_v1;
 use hbs_schema::Nanos;
 use hbs_schema::fixtures::{amps, name};
@@ -28,25 +29,25 @@ const BOUND: u64 = 10_000;
 
 /// The model of the module documentation.
 fn re_arming() -> SimModel {
-    SimModel {
-        initial: vec![InitialState {
-            role: name("main"),
-            values: vec![(name("output"), word("on"))],
-        }],
-        rules: vec![Rule {
-            when: vec![condition(
+    sim_model(
+        vec![initial_state(
+            name("main"),
+            vec![(name("output"), word("on"))],
+        )],
+        vec![rule(
+            vec![condition(
                 "main.current < 100 mA",
                 &["main", "current"],
                 compare(CompareOp::Lt, written_quantity("100 mA", 100, 0, "mA")),
             )],
-            after: Nanos(1),
-            effects: vec![RuleEffect::Draw {
+            Nanos(1),
+            vec![RuleEffect::Draw {
                 role: name("main"),
                 input: name("current"),
                 value: quantity(250, 0, "mA"),
             }],
-        }],
-    }
+        )],
+    )
 }
 
 fn world() -> World {

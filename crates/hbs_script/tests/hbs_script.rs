@@ -1,7 +1,8 @@
-//! Integration tests of contract 15: the listed traits, the spelling table of the diagnostic
-//! kinds, the byte properties of every corpus file, the reference diagnostics, the
-//! hand-built documents, scripts and conditions, and what `parse` and `parse_condition` give
-//! for them and for any other text.
+//! Integration tests of contracts 15 and 22: the listed traits, the spelling table of the
+//! diagnostic kinds, the byte properties of every corpus file, the reference diagnostics, the
+//! hand-built documents, scripts and conditions, what `parse` and `parse_condition` give for
+//! the stage-1 corpus and for any other text, and the contract-22 corpus as data (the `s2_`
+//! modules).
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -29,6 +30,14 @@ mod properties;
 mod reference;
 #[cfg(feature = "fixtures")]
 mod rules;
+#[cfg(feature = "fixtures")]
+mod s2_diag;
+#[cfg(feature = "fixtures")]
+mod s2_files;
+#[cfg(feature = "fixtures")]
+mod s2_scripts;
+#[cfg(feature = "fixtures")]
+mod s2_surface;
 #[cfg(feature = "fixtures")]
 mod scripts;
 #[cfg(feature = "fixtures")]

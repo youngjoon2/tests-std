@@ -1,0 +1,19 @@
+uses supply for
+uses relay as
+uses console each
+uses supply needs
+uses supply on
+uses debugger probe
+
+test In-line words as names
+  for.set voltage=12V limit=2A
+  as.close
+  needs.on
+  on.set voltage=1V limit=1A
+  each.send_line text="x" until=1 timeout=5s in=2 as=3 for=4 full=5 each=6 fail=7 contains=8 matches=9 then=10
+  probe.wait_halt timeout=5s
+  for.on
+    within 1 s
+      expect each.line contains "ok"
+      expect for.output == full
+  call check until=1 timeout=2

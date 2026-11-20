@@ -3,7 +3,7 @@
 //! write.
 
 use crate::support::{RECORD, RUN, bytes, created, header_of, line_of, out_in, remove, scratch};
-use hbs_record::fixtures::events_pass;
+use hbs_record::fixtures::{event, events_pass, fault_event};
 use hbs_record::{Event, EventBody, FaultEvent, FaultKind, FoldError, fold};
 use hbs_run_store::{StoreError, read_run};
 use hbs_schema::{Nanos, Source};
@@ -20,10 +20,8 @@ fn header_for(source: Source) -> EventBody {
 /// A line the codec refuses: a time member without its clock.
 fn unwritable() -> EventBody {
     EventBody::Fault(FaultEvent {
-        kind: FaultKind::PortLost,
-        detail: None,
         at: Some(Nanos(5)),
-        clock: None,
+        ..fault_event(FaultKind::PortLost)
     })
 }
 
@@ -43,7 +41,7 @@ fn lines_get_n_from_0_and_the_source_of_the_store() {
         }
         let expected: Vec<Event> = (0u64..)
             .zip(bodies)
-            .map(|(n, body)| Event { n, source, body })
+            .map(|(n, body)| event(n, source, body))
             .collect();
         assert_eq!(
             read_run(store.folder()).map(|record| record.events),
@@ -95,16 +93,8 @@ fn a_header_of_another_source_is_source_mismatch_and_writes_nothing() {
         );
         assert_eq!(store.append(&EventBody::Tail), Ok(1));
         let lines = [
-            line_of(&Event {
-                n: 0,
-                source,
-                body: header_for(source),
-            }),
-            line_of(&Event {
-                n: 1,
-                source,
-                body: EventBody::Tail,
-            }),
+            line_of(&event(0, source, header_for(source))),
+            line_of(&event(1, source, EventBody::Tail)),
         ]
         .concat();
         assert_eq!(bytes(&record), lines);

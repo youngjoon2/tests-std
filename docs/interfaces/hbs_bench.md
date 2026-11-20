@@ -174,10 +174,13 @@ impl DutProfile { pub fn limit(&self, role: &Name, kind: &Name) -> LimitLookup; 
 
   | `parse_condition`의 결과 | 복호 |
   |---|---|
+  | `Ok`, 1단계의 꼴이 아니다(아래) | `not-supported-yet` |
   | `Ok`, 왼쪽이 `Operand::Reading` | 그 `Condition`을 담는다. 범위는 글 안의 위치다 |
-  | `Ok`, 왼쪽이 `Operand::Reading`이 아니다(`Operand::Bare`, 그리고 `#[non_exhaustive]`인 `Operand`에 뒤 계약이 더할 갈래) | `operand-not-allowed`. 모델의 조건은 `역할.읽기[.필드]`만 받는다(계획 2.4절) |
+  | `Ok`, 왼쪽이 맨 이름(`Operand::Bare`) | `operand-not-allowed`. 모델의 조건은 `역할.읽기[.필드]`만 받는다(계획 2.4절) |
   | `Err`, 종류 `not-supported-yet` | `not-supported-yet` |
   | `Err`, 그 밖의 종류 | `condition-invalid` |
+
+  1단계의 꼴은 왼쪽이 인자 없는 `역할.읽기[.필드]`나 맨 이름이고, 시험이 비교나 범위이며, 값이 수, 양, 낱말인 조건이다. 그 밖의 꼴(계약 22의 읽기 인자, `call`이나 `$`인 원천과 `Operand`에 뒤 계약이 더할 갈래, 원천만 쓴 조건, `contains`, `matches`, 문자열, `+-`, `0x`·`0b` 수 같은 값)은 다른 어떤 지적보다 먼저 `not-supported-yet`이다(꾸러미 S2-C 계획 W-4). 1단계 해석기는 그런 꼴을 경계 표시의 `Err`로 거절하고, 전체 문법의 해석기(S2-N4a)는 타입으로 읽는다. 어느 쪽이든 이 크레이트의 답은 같다. `Err`의 종류는 이 크레이트의 `BenchKind::NotSupportedYet`의 철자와 견준다. 경계 표시의 철자는 모든 크레이트에 하나다(계획 C-7). 이 크레이트는 `ScriptKind`를 부르지 않는다.
 
   원소가 글이 아니면 `value-type`이다. 빈 배열은 받는다: 조건이 없는 규칙은 언제나 참이다. 역할과 읽기가 있는지는 `hbs_sim`이 본다.
 - `draw`는 키 `role`(글, 이름, 필수)과 입력 키 하나 이상이다. 입력 키마다 효과 하나 `Draw { role, input: 키, value }`이고 파일 순서다.
@@ -208,7 +211,7 @@ impl DutProfile { pub fn limit(&self, role: &Name, kind: &Name) -> LimitLookup; 
 | `operand-not-allowed` | error | structure | `when`의 그 원소 | 5절 |
 | `effect-missing` | error | structure | 그 규칙의 표, 또는 입력 키가 없는 `draw` 표 | 5절 |
 | `sim-model-missing` | warning | structure | 뿌리 표(문서 전체) | 4절 |
-| `not-supported-yet` | error | structure | 부분집합 밖의 그 키, 또는 뒤 계약의 꼴인 `when` 원소 | 4, 5절 |
+| `not-supported-yet` | error | structure | 부분집합 밖의 그 키, 또는 1단계의 꼴이 아닌 `when` 원소(해석기가 경계 표시로 거절했든 타입으로 읽었든) | 4, 5절 |
 
 - 값 하나에 지적은 하나다. 지적을 받은 값에 기대는 확인은 하지 않는다(읽지 못한 레일 값이 있으면 `rail-order`를 보지 않고, 이름이 아닌 `feeds`에는 `rail-unknown`을 내지 않는다).
 - "값 하나에 지적 하나"는 값 자신의 종류와 꼴에 대한 지적을 말한다. 표 하나는 지적을 여럿 받을 수 있다: 빠진 필수 키마다 `key-missing` 하나이고, 규칙 표와 `draw` 표는 `key-missing`과 `effect-missing`을 함께 받을 수 있다(4절 공통 규칙, 5절).
@@ -347,7 +350,7 @@ S1-6이 이 문서만 읽고 구현하므로 계약 단위가 정했다. 주도 
 | 11 | 시작 상태의 값: 이름이면 낱말, 아니면 양. 그 밖은 지적이다. 상태 이름과 타입의 확인은 `hbs_sim`이다 | 계획 1.2절: `[initial.main]` `voltage = "30 V"`, `limit = "5 A"`. 쌍둥이의 글 꼴은 "값 리터럴(양이나 열거 낱말)"이다 |
 | 12 | `when`, `after`는 필수이고 `when`의 빈 배열은 받는다(언제나 참) | 설계 14: "조건은 전부 참이어야 한다". 계획은 필수 여부를 말하지 않는다 |
 | 13 | `draw`는 `role`과 입력 키 하나 이상이고 입력 키마다 효과 하나다. 입력 키가 없으면 `effect-missing`(그 `draw` 표), 규칙에 `draw`와 `emit`이 둘 다 없으면 `effect-missing`(그 규칙 표) | 계획: `Draw { role, input, value }`, 종류 `effect-missing`. 설계 14의 예는 입력 하나다 |
-| 14 | `when`의 원소에 대한 지적의 범위는 그 원소 글 값 전체다. 뒤 계약의 조건 꼴은 `not-supported-yet`이다 | 계획 계약 15: "호출자는 글 전체의 범위를 보고한다". C-7 |
+| 14 | `when`의 원소에 대한 지적의 범위는 그 원소 글 값 전체다. 뒤 계약의 조건 꼴은 해석기가 그것을 경계 표시로 거절하든 타입으로 읽든 `not-supported-yet`이다(5절) | 계획 계약 15: "호출자는 글 전체의 범위를 보고한다". C-7. 꾸러미 S2-C 계획 W-4 |
 | 15 | `limit`에서 `feeds`가 프로필에 없는 레일을 가리키면 `Unbound`다 | 계획: `LimitLookup { Bound, Unbound, NoSuchRole }`. 이 경우는 말하지 않는다 |
 | 16 | 처리 없는 사례의 프로필 이름(`board_no_feeds`, `board_two_roles`)과 `vaux` 레일의 값, 두 역할의 이름(`main`, `aux`)과 순서 | 계획 1.4절: "`feeds`가 없는 역할의 손으로 만든 프로필", "supply 역할 둘" |
 | 17 | `board_a_foreign.sim.toml`에서 `[initial.main]`이 규칙 앞에 있다 | 계획 1.2절: "같은 규칙에 더해 외부 시작 상태" |

@@ -9,6 +9,13 @@
 //!   `pass` cut before its tail.
 //! - `result_<id>()` and `exit_<id>()`: what `fold` and `exit_code` must give for them.
 //! - [`registry_digest`] and `run_input_digest_<id>()`: the digests the headers cite.
+//! - One builder per plain struct a stage-2 contract widens ([`header`], [`tool`],
+//!   [`dut_ref`], [`input_ref`], [`role_ref`], [`refused`], [`refused_diagnostic`],
+//!   [`fault_event`], [`safe_plan_line`], [`safe_plan_event`], [`enter`], [`leave`],
+//!   [`unbound_note`], [`action_event`], [`read_value`], [`read_event`], [`wait_event`],
+//!   [`verdict_event`], [`safe_channel_line`], [`safe_event`], [`end_state_event`], [`event`],
+//!   [`line_result`], [`test_result`], [`end_state_result`], [`run_result`]): the value with
+//!   every member a later contract adds "nothing declared" (S2-C plan W-3).
 //!
 //! Nothing here calls [`fold`](crate::fold) or [`exit_code`](crate::exit_code), and nothing
 //! reads the embedded records: the typed and the byte forms were each written by hand, and
@@ -16,11 +23,18 @@
 //! with a `panic!` that names the fixture.
 
 mod build;
+mod builders;
 mod files;
 mod results;
 mod scenarios;
 mod variants;
 
+pub use builders::{
+    action_event, dut_ref, end_state_event, end_state_result, enter, event, fault_event, header,
+    input_ref, leave, line_result, read_event, read_value, refused, refused_diagnostic, role_ref,
+    run_result, safe_channel_line, safe_event, safe_plan_event, safe_plan_line, test_result, tool,
+    unbound_note, verdict_event, wait_event,
+};
 pub use files::{
     TEXT_DIGESTS_RUNS, TEXT_RAW_RESULTS, TEXT_RUN_FAIL_CURRENT, TEXT_RUN_FAIL_TEARDOWN,
     TEXT_RUN_FOREIGN_SETPOINT, TEXT_RUN_LIMIT_STATIC, TEXT_RUN_NO_VERDICT, TEXT_RUN_NOTHING,

@@ -2192,6 +2192,7 @@ dependencies = [
  "hbs_script",
  "hbs_testkit",
  "hbs_text",
+ "proptest",
  "sha2",
  "toml_edit 0.22.27",
 ]

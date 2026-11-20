@@ -1,0 +1,7 @@
+uses supply main
+
+test Tabs at the start of lines
+	main.set voltage=12V limit=2A
+	main.on
+		within 1 s
+  main.off

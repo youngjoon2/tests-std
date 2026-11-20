@@ -5,8 +5,8 @@
 //! `hbs_script::fixtures::condition`; "the first" and "the second" are the two conditions of
 //! the board rule, `main.output == on` and `main.voltage >= 9 V`.
 
-use hbs_bench::fixtures::{sim_board_a, sim_board_a_foreign};
-use hbs_bench::{InitialState, Rule, RuleEffect, SimModel};
+use hbs_bench::fixtures::{initial_state, rule, sim_board_a, sim_board_a_foreign, sim_model};
+use hbs_bench::{InitialState, RuleEffect, SimModel};
 use hbs_catalog::fixtures::supply_v1;
 use hbs_catalog::{DeviceType, TwinExpr};
 use hbs_schema::fixtures::{amps, decimal, name, unit, volts};
@@ -115,10 +115,10 @@ fn draw_on_current(value: Quantity) -> RuleEffect {
 }
 
 fn starts_with_output(state: &str) -> Vec<InitialState> {
-    vec![InitialState {
-        role: name("main"),
-        values: vec![(name("output"), word(state))],
-    }]
+    vec![initial_state(
+        name("main"),
+        vec![(name("output"), word(state))],
+    )]
 }
 
 /// The type `S` with one change.
@@ -350,27 +350,27 @@ fn row_21_a_reading_whose_field_gets_a_word_variable_is_refused() {
 /// condition off and on again at time 0.
 #[test]
 fn row_22_a_rule_that_switches_itself_at_the_start_cannot_be_settled() {
-    let model = SimModel {
-        initial: starts_with_output("on"),
-        rules: vec![Rule {
-            when: vec![current_below_a_tenth()],
-            after: Nanos(0),
-            effects: vec![draw_on_current(quantity(250, 0, "mA"))],
-        }],
-    };
+    let model = sim_model(
+        starts_with_output("on"),
+        vec![rule(
+            vec![current_below_a_tenth()],
+            Nanos(0),
+            vec![draw_on_current(quantity(250, 0, "mA"))],
+        )],
+    );
     assert_eq!(build(&model), Err(SimError::Unsettled { at: Nanos(0) }));
 }
 
 /// The model of rows 22 and 23 without a start state: the rule alone.
 fn self_switching_rule() -> SimModel {
-    SimModel {
-        initial: Vec::new(),
-        rules: vec![Rule {
-            when: vec![current_below_a_tenth()],
-            after: Nanos(0),
-            effects: vec![draw_on_current(quantity(250, 0, "mA"))],
-        }],
-    }
+    sim_model(
+        Vec::new(),
+        vec![rule(
+            vec![current_below_a_tenth()],
+            Nanos(0),
+            vec![draw_on_current(quantity(250, 0, "mA"))],
+        )],
+    )
 }
 
 /// Row 23: the world is built (with the output off, `current` reads `0 A`, so the active rule
@@ -393,29 +393,29 @@ fn row_23_a_verb_after_which_the_time_cannot_be_settled_changes_nothing() {
 /// before it is taken.
 #[test]
 fn row_24_an_advance_over_a_time_that_cannot_be_settled_changes_nothing() {
-    let model = SimModel {
-        initial: Vec::new(),
-        rules: vec![
-            Rule {
-                when: vec![condition(
+    let model = sim_model(
+        Vec::new(),
+        vec![
+            rule(
+                vec![condition(
                     "main.output == on",
                     &["main", "output"],
                     compare(CompareOp::Eq, written_word("on")),
                 )],
-                after: Nanos(300_000_000),
-                effects: vec![draw_on_current(quantity(250, 0, "mA"))],
-            },
-            Rule {
-                when: vec![condition(
+                Nanos(300_000_000),
+                vec![draw_on_current(quantity(250, 0, "mA"))],
+            ),
+            rule(
+                vec![condition(
                     "main.current >= 0.1 A",
                     &["main", "current"],
                     compare(CompareOp::Ge, written_quantity("0.1 A", 1, 1, "A")),
                 )],
-                after: Nanos(0),
-                effects: vec![draw_on_current(quantity(-250, 0, "mA"))],
-            },
+                Nanos(0),
+                vec![draw_on_current(quantity(-250, 0, "mA"))],
+            ),
         ],
-    };
+    );
     let mut world = built(build(&model));
     verb(&mut world, "on");
     let before = world.clone();
@@ -435,10 +435,7 @@ fn row_24_an_advance_over_a_time_that_cannot_be_settled_changes_nothing() {
 /// on` does not hold, and `output` is an error.
 #[test]
 fn row_25_a_word_outside_the_field_list_is_not_answered() {
-    let model = SimModel {
-        initial: starts_with_output("running"),
-        rules: Vec::new(),
-    };
+    let model = sim_model(starts_with_output("running"), Vec::new());
     let mut world = built(build(&model));
     assert_eq!(
         read(&mut world, "voltage"),
@@ -487,26 +484,23 @@ fn a_sum_without_a_result_is_a_value_error_of_new_and_of_the_reading() {
     let overflow = Err(SimError::Value(QuantityError::Number(
         DecimalError::Overflow,
     )));
-    let drawing = Rule {
-        when: Vec::new(),
-        after: Nanos(0),
-        effects: vec![draw_on_current(largest("A")), draw_on_current(largest("A"))],
-    };
-    let reading_current = Rule {
-        when: vec![current_below_a_tenth()],
-        after: Nanos(0),
-        effects: vec![draw_on_current(quantity(1, 0, "mA"))],
-    };
-    let model = SimModel {
-        initial: starts_with_output("on"),
-        rules: vec![drawing.clone(), reading_current],
-    };
+    let drawing = rule(
+        Vec::new(),
+        Nanos(0),
+        vec![draw_on_current(largest("A")), draw_on_current(largest("A"))],
+    );
+    let reading_current = rule(
+        vec![current_below_a_tenth()],
+        Nanos(0),
+        vec![draw_on_current(quantity(1, 0, "mA"))],
+    );
+    let model = sim_model(
+        starts_with_output("on"),
+        vec![drawing.clone(), reading_current],
+    );
     assert_eq!(build(&model).map(|world| world.now()), overflow);
 
-    let model = SimModel {
-        initial: starts_with_output("on"),
-        rules: vec![drawing],
-    };
+    let model = sim_model(starts_with_output("on"), vec![drawing]);
     let mut world = built(build(&model));
     let before = world.clone();
     assert_eq!(call(&mut world, "current").map(|_| Nanos(0)), overflow);

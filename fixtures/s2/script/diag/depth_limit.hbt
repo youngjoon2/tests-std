@@ -1,0 +1,21 @@
+uses supply main
+
+test Deep nesting
+  repeat 2
+    repeat 2
+      repeat 2
+        repeat 2
+          repeat 2
+            repeat 2
+              repeat 2
+                repeat 2
+                  repeat 2
+                    repeat 2
+                      repeat 2
+                        repeat 2
+                          repeat 2
+                            repeat 2
+                              repeat 2
+                                main.on
+                                  within 1 s
+  main.off

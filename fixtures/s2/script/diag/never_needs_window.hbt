@@ -1,0 +1,9 @@
+uses supply main
+
+test Never outside a window
+  main.on
+    within 1 s
+      never main.output == tripped
+  never main.output == tripped
+  step Check
+    never main.voltage > 13 V

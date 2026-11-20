@@ -8,10 +8,10 @@
 use std::cmp::Ordering;
 use std::collections::HashSet;
 
-use hbs_schema::fixtures::{amps, decimal, millis, seconds, unit, volts};
+use hbs_schema::fixtures::{amps, decimal, millis, seconds, type_name, unit, volts};
 use hbs_schema::{
-    Decimal, DecimalError, Dimension, Nanos, Quantity, QuantityError, QuantityParseError, Unit,
-    UnitTable,
+    Decimal, DecimalError, Dimension, Nanos, Quantity, QuantityError, QuantityParseError,
+    Tolerance, Unit, UnitDecl, UnitProblem, UnitTable,
 };
 use proptest::prelude::*;
 
@@ -63,7 +63,7 @@ fn the_product_table_is_the_stage_1_table_in_its_order() {
         .map(|unit| {
             (
                 unit.symbol.as_str(),
-                unit.dimension,
+                unit.dimension.clone(),
                 unit.factor.mantissa(),
                 unit.factor.scale(),
             )
@@ -128,7 +128,7 @@ fn every_dimension_has_one_unit_with_the_factor_one_except_the_ratio() {
         .units()
         .iter()
         .filter(|unit| unit.factor == decimal(1, 0))
-        .map(|unit| (unit.symbol.as_str(), unit.dimension))
+        .map(|unit| (unit.symbol.as_str(), unit.dimension.clone()))
         .collect();
     assert_eq!(
         bases,
@@ -535,8 +535,8 @@ proptest! {
     ) {
         let (left_unit, right_unit) = units;
         let mismatch = QuantityError::DimensionMismatch {
-            left: left_unit.dimension,
-            right: right_unit.dimension,
+            left: left_unit.dimension.clone(),
+            right: right_unit.dimension.clone(),
         };
         let left = Quantity { value: left, unit: left_unit };
         let right = Quantity { value: right, unit: right_unit };
@@ -548,7 +548,7 @@ proptest! {
 
     #[test]
     fn only_a_duration_counts_nanoseconds(value in any_decimal(), unit in any_unit()) {
-        let dimension = unit.dimension;
+        let dimension = unit.dimension.clone();
         let result = Quantity { value, unit }.to_nanos();
         if dimension == Dimension::Duration {
             let is_mismatch = matches!(result, Err(QuantityError::DimensionMismatch { .. }));
@@ -607,4 +607,102 @@ proptest! {
             }
         }
     }
+}
+
+/// The product dimension words of design 6.8, by hand, with the dimension each names.
+const DIMENSION_WORDS: [(&str, Dimension); 8] = [
+    ("voltage", Dimension::Voltage),
+    ("current", Dimension::Current),
+    ("power", Dimension::Power),
+    ("resistance", Dimension::Resistance),
+    ("frequency", Dimension::Frequency),
+    ("duration", Dimension::Duration),
+    ("temperature", Dimension::Temperature),
+    ("ratio", Dimension::Ratio),
+];
+
+#[test]
+fn every_product_dimension_word_names_its_dimension_and_back() {
+    let table = UnitTable::product();
+    for (word, dimension) in DIMENSION_WORDS {
+        assert_eq!(
+            table.dimension_named(word),
+            Some(dimension.clone()),
+            "{word}"
+        );
+        assert_eq!(table.dimension_name(&dimension), Some(word), "{word}");
+    }
+}
+
+#[test]
+fn only_the_listed_words_name_a_dimension() {
+    let table = UnitTable::product();
+    for text in [
+        "",
+        "Voltage",
+        "VOLTAGE",
+        "voltage ",
+        " voltage",
+        "volt",
+        "time",
+        "int",
+        "bytes",
+        "data",
+        "data_rate",
+        "datarate",
+        "demo.speed",
+        "speed",
+    ] {
+        assert_eq!(table.dimension_named(text), None, "{text:?}");
+    }
+}
+
+#[test]
+fn the_data_dimensions_have_no_word() {
+    let table = UnitTable::product();
+    assert_eq!(table.dimension_name(&Dimension::Data), None);
+    assert_eq!(table.dimension_name(&Dimension::DataRate), None);
+}
+
+#[test]
+fn a_pack_dimension_has_a_word_only_in_a_table_with_a_unit_of_it() {
+    // The product table has no pack unit, so it names no pack dimension, whatever its name.
+    let table = UnitTable::product();
+    let speed = Dimension::Pack(type_name("demo.speed"));
+    assert_eq!(table.dimension_name(&speed), None);
+    assert_eq!(table.dimension_named("demo.speed"), None);
+    assert_eq!(
+        table.dimension_name(&Dimension::Pack(type_name("demo.voltage"))),
+        None
+    );
+}
+
+#[test]
+fn adding_pack_units_answers_the_stage_stub_and_leaves_the_table_as_it_was() {
+    let product = UnitTable::product();
+    let rpm = UnitDecl {
+        symbol: "rpm".to_owned(),
+        dimension: "demo.speed".to_owned(),
+        factor: decimal(1, 0),
+    };
+    let demo = type_name("demo");
+    let declared = [rpm];
+    let (table, problems) = product.with_units(&[(&demo, &declared[..])]);
+    assert_eq!(table, product);
+    assert_eq!(problems, [UnitProblem::NotInThisStage]);
+    assert_eq!(table.lookup("rpm"), None);
+}
+
+#[test]
+fn the_bounds_of_a_tolerance_answer_the_stage_stub() {
+    let absolute = Tolerance {
+        center: volts(12, 0),
+        tolerance: volts(5, 1),
+    };
+    let ratio = Tolerance {
+        center: volts(12, 0),
+        tolerance: quantity(5, 0, "%"),
+    };
+    assert_eq!(absolute.bounds(), Err(QuantityError::NotInThisStage));
+    assert_eq!(ratio.bounds(), Err(QuantityError::NotInThisStage));
 }

@@ -20,7 +20,7 @@ use proptest::test_runner::TestCaseError;
 
 use crate::kind::NAMES;
 use crate::support::{
-    line_number, line_of, lines_with_a_node, moved, moved_condition, range, written,
+    line_number, line_of, lines_with_a_node, moved, moved_condition, range, unheld, written,
 };
 
 /// Words of conditions and of the rest of a line: forms of the subset, forms of later
@@ -308,6 +308,7 @@ fn condition_parts(
             role,
             reading,
             field,
+            ..
         } => {
             for name in [Some(role), Some(reading), field.as_ref()]
                 .into_iter()
@@ -358,7 +359,12 @@ fn parts(document: &TextDocument, node: &Node) -> Result<Vec<ByteRange>, TestCas
             parts.push(number.range);
         }
         NodeKind::Uses(uses) => {
-            for name in [&uses.type_name, &uses.role].into_iter().chain(&uses.needs) {
+            prop_assert_eq!(
+                written(document, uses.type_name.range),
+                uses.type_name.value.as_str()
+            );
+            parts.push(uses.type_name.range);
+            for name in [&uses.role].into_iter().chain(&uses.needs) {
                 check_name(document, name)?;
                 parts.push(name.range);
             }
@@ -394,8 +400,8 @@ fn parts(document: &TextDocument, node: &Node) -> Result<Vec<ByteRange>, TestCas
                 parts.push(full);
             }
         }
-        NodeKind::Expect(condition) | NodeKind::Always(condition) => {
-            parts.extend(condition_parts(document, condition)?);
+        NodeKind::Expect(judge) | NodeKind::Always(judge) => {
+            parts.extend(condition_parts(document, &judge.condition)?);
         }
         NodeKind::Wait(duration) => {
             check_value(document, duration)?;
@@ -565,7 +571,10 @@ fn check_condition_on_a_line(text: &str) -> Result<(), TestCaseError> {
     let at = head.len();
     match parse_condition(text) {
         Ok(alone) => {
-            prop_assert_eq!(&line.kind, &NodeKind::Expect(moved_condition(&alone, at)));
+            prop_assert_eq!(
+                &line.kind,
+                &NodeKind::Expect(unheld(moved_condition(&alone, at)))
+            );
             prop_assert!(script.diagnostics.is_empty());
         }
         Err(alone) => {

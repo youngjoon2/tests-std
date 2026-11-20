@@ -6,8 +6,8 @@
 //! is scripted, so every value is the one the case gives.
 
 use hbs_bench::fixtures::dut_board_a;
-use hbs_catalog::fixtures::supply_v1;
-use hbs_catalog::{DeviceType, Reading, ReadingClass, ReadingField, Registry};
+use hbs_catalog::fixtures::{reading_field, supply_v1};
+use hbs_catalog::{DeviceType, Reading, ReadingClass, Registry};
 use hbs_engine::{CallReply, ExchangeOutcome, SafeChannelResult};
 use hbs_record::{EndState, EventBody, Flow, LineOutcome, Mode, ReadCause, VerdictEvent};
 use hbs_schema::fixtures::name;
@@ -23,16 +23,13 @@ use crate::lines::{
 /// A level reading of one field of its own name, sampled every 100 ms.
 fn level(reading: &str, origin: Origin, value_type: ValueType) -> Reading {
     Reading {
-        name: name(reading),
-        class: ReadingClass::Level,
-        origin,
-        fields: vec![ReadingField {
-            name: name(reading),
-            value_type,
-            unit: None,
-            limit: None,
-        }],
         poll_period: Some(Nanos(P)),
+        ..hbs_catalog::fixtures::reading(
+            name(reading),
+            ReadingClass::Level,
+            origin,
+            vec![reading_field(name(reading), value_type)],
+        )
     }
 }
 

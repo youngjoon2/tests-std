@@ -9,7 +9,7 @@ use hbs_schema::{Diagnostic, Name, Spanned};
 use hbs_text::ByteRange;
 
 use crate::kind::{ScriptKind, diagnostic};
-use crate::node::ValueExpr;
+use crate::node::{Argument, Call, Reference, ValueExpr};
 use crate::scan::{Pieces, Scan, dotted_names, starts_with_name_and_equals};
 use crate::value;
 
@@ -26,14 +26,20 @@ pub struct Condition {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Operand {
-    /// `role.reading` or `role.reading.field`.
+    /// `role.reading` or `role.reading.field`, with the arguments of the reading
+    /// (`probe.read32 addr=0x20000000`, `bus.frame id=0x123`).
     Reading {
         role: Spanned<Name>,
         reading: Spanned<Name>,
         field: Option<Spanned<Name>>,
+        args: Vec<Argument>,
     },
     /// A name alone. Which context takes it is that context's question.
     Bare(Spanned<Name>),
+    /// `call QNAME [value] [NAME=value ..]`: the output of a group or code command.
+    Call(Call),
+    /// `$name` or `$name.field`: a value of the file. The range is the `$` token.
+    Reference(Spanned<Reference>),
 }
 
 /// What the read value is held against.
@@ -50,6 +56,12 @@ pub enum ConditionTest {
         low: Spanned<ValueExpr>,
         high: Spanned<ValueExpr>,
     },
+    /// The source alone: "it happens". Only an event is read this way (the plan's question).
+    Occurs,
+    /// `contains TEXT`.
+    Contains(Spanned<ValueExpr>),
+    /// `matches PATTERN`: `*` and `?` anchored at both ends, not a regular expression.
+    Matches(Spanned<ValueExpr>),
 }
 
 /// `==`, `!=`, `<`, `<=`, `>`, `>=`.
@@ -61,6 +73,20 @@ pub enum CompareOp {
     Le,
     Gt,
     Ge,
+}
+
+impl CompareOp {
+    /// The operator as design 6.4 writes it.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            CompareOp::Eq => "==",
+            CompareOp::Ne => "!=",
+            CompareOp::Lt => "<",
+            CompareOp::Le => "<=",
+            CompareOp::Gt => ">",
+            CompareOp::Ge => ">=",
+        }
+    }
 }
 
 /// Reads one condition. The ranges of the result, and of the diagnostic, are byte offsets
@@ -118,13 +144,14 @@ pub(crate) fn read(pieces: &Pieces) -> Result<Condition, Fault> {
     if matches!(next, "contains" | "matches") || has_reading_argument(pieces, next) {
         return Err(Fault::NotSupportedYet);
     }
-    let (test, after) = if next == "in" {
+    let (test, end, after) = if next == "in" {
         let (low, at) = value(pieces, 2)?;
         if !pieces.is(at, "..") {
             return Err(Fault::LineInvalid);
         }
         let (high, after) = value(pieces, at + 1)?;
-        (ConditionTest::InRange { low, high }, after)
+        let end = high.range.end;
+        (ConditionTest::InRange { low, high }, end, after)
     } else {
         let op = compare_op(next).ok_or(Fault::LineInvalid)?;
         let (value, after) = value(pieces, 2)?;
@@ -132,7 +159,8 @@ pub(crate) fn read(pieces: &Pieces) -> Result<Condition, Fault> {
             value: op,
             range: next_range,
         };
-        (ConditionTest::Compare { op, value }, after)
+        let end = value.range.end;
+        (ConditionTest::Compare { op, value }, end, after)
     };
     if after < pieces.len() {
         return Err(if pieces.is(after, "for") {
@@ -141,10 +169,6 @@ pub(crate) fn read(pieces: &Pieces) -> Result<Condition, Fault> {
             Fault::LineInvalid
         });
     }
-    let end = match &test {
-        ConditionTest::Compare { value, .. } => value.range.end,
-        ConditionTest::InRange { high, .. } => high.range.end,
-    };
     Ok(Condition {
         range: ByteRange {
             start: first.start,
@@ -164,6 +188,7 @@ fn operand(source: &str, range: ByteRange) -> Option<Operand> {
             role,
             reading,
             field,
+            args: Vec::new(),
         }),
         _ => None,
     }

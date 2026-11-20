@@ -1,0 +1,22 @@
+# boot.hbt -- 역할 이름만 쓴다. 실제 장비와 포트는 벤치 파일에서 연결한다.
+uses supply main
+uses relay ign
+uses console uart
+
+test Power-on boot check
+  about 전원을 넣고 점화 릴레이를 닫은 뒤 3초 안에 부팅 배너와 소비 전류를 확인한다
+  tags smoke power
+
+  step Apply power
+    main.set voltage=$dut.rail.vbat.nominal limit=2A
+    main.on
+
+  step Ignition on, DUT boots
+    ign.close
+      within 3 s                     # ign.close를 보낸 순간부터 응답 뒤 3초까지
+        expect uart.line contains $dut.var.boot_banner
+        expect main.current in 0.1 A .. 0.5 A for 200 ms
+
+  teardown                           # 앞 단계가 실패해도 실행된다
+    ign.open
+    main.off

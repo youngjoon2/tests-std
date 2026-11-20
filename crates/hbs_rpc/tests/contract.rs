@@ -19,8 +19,9 @@ fn termination_signal_is_an_independent_cloneable_send_future() {
 
 #[test]
 fn device_surface_keeps_the_contract_signatures_and_send_order() {
-    // Contract 20: a signature change is a contract change, so it fails to
-    // compile here. Lane's variant order is the send order (Urgent first).
+    // Contracts 20 and 29a: a signature change is a contract change, so it
+    // fails to compile here. Lane's variant order is the send order (Urgent,
+    // then Flow, then Normal).
     fn launches<F: Future<Output = Result<(Connection, Events), Error>>>(
         _: impl FnOnce(LaunchSpec, DevicePolicy) -> F,
     ) {
@@ -28,10 +29,13 @@ fn device_surface_keeps_the_contract_signatures_and_send_order() {
     launches(connect_device);
     let _: fn(&mut Connection, Lane, &str, Option<&RawValue>) -> Result<PendingResponse, Error> =
         Connection::request_in;
+    let _: fn(&Connection, Lane, &str, Option<&RawValue>) -> Result<Receipt, Error> =
+        Connection::notify_in;
     let _: fn(&Connection, Duration) -> Reaped = Connection::reap_within;
     let _: fn(&Connection) -> DropCount = Connection::dropped;
     let _: fn(DevicePolicy) -> Result<(Server, Events), Error> = serve_stdio;
     let _: fn(&Server, &Id, Outcome<'_>) -> Result<Receipt, Error> = Server::respond;
+    let _: fn(&Server, &str, Option<&RawValue>) -> Result<Receipt, Error> = Server::notify;
     let _: fn(&Server) = Server::close_output;
     let _: fn(&Server) -> Option<EndReason> = Server::end_reason;
     let _: fn(&Server) -> TerminationSignal = Server::termination;
@@ -45,7 +49,10 @@ fn device_surface_keeps_the_contract_signatures_and_send_order() {
     let policy = DevicePolicy { classify };
     let note = Message::parse(br#"{"jsonrpc":"2.0","method":"note"}"#).unwrap();
     assert_eq!((policy.classify)(&note), Intake::Lossy);
-    assert!(Lane::Urgent < Lane::Normal);
+    assert!(Lane::Urgent < Lane::Flow && Lane::Flow < Lane::Normal);
+    // Contract 29a: the flow lane's send slots are a public code constant;
+    // a host checks its stream budget against it at compile time.
+    assert_eq!(FLOW_SEND_SLOTS, 8);
     assert_eq!(
         DropCount::default(),
         DropCount {

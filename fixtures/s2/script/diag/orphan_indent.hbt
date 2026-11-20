@@ -1,0 +1,7 @@
+uses supply main
+
+test A parent line that became a comment
+  # main.on
+    within 1 s
+      expect main.output == on
+  main.off

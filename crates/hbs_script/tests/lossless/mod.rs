@@ -201,10 +201,10 @@ fn the_ranges_of_bom_crlf_are_those_of_the_real_bytes() {
     // Line 6: `  expect main.output == on` from 83; the condition is 92..109.
     let check = &test.children[1];
     assert_eq!(check.range, range(85, 109));
-    let NodeKind::Expect(condition) = &check.kind else {
+    let NodeKind::Expect(judge) = &check.kind else {
         panic!("line 6 is not an expect line: {check:?}");
     };
-    assert_eq!(condition.range, range(92, 109));
+    assert_eq!(judge.condition.range, range(92, 109));
     // Line 8: `    main.off` from 123: `main.off` is 127..135, and the file ends at 137.
     assert_eq!(test.children[2].children[0].range, range(127, 135));
     assert_eq!(document.as_bytes().len(), 137);

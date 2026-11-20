@@ -99,21 +99,11 @@ fn registry_of(change: fn(&mut DeviceType)) -> Registry {
 }
 
 fn param(param_name: &str, value_type: ValueType, required: bool) -> Param {
-    Param {
-        name: name(param_name),
-        value_type,
-        limit: None,
-        required,
-    }
+    hbs_catalog::fixtures::param(name(param_name), value_type, required)
 }
 
 fn verb(verb_name: &str, params: Vec<Param>) -> Verb {
-    Verb {
-        name: name(verb_name),
-        effect: EffectClass::Setpoint,
-        params,
-        requires_fresh: Vec::new(),
-    }
+    hbs_catalog::fixtures::verb(name(verb_name), EffectClass::Setpoint, params, Vec::new())
 }
 
 /// `supply@1` with verbs whose parameters have the other value types: `config` (an `int`, a
@@ -513,7 +503,13 @@ fn cases() -> Vec<Case> {
         case(
             "later_forms_have_the_script_findings_only",
             "uses supply main\ntest Case\n  main.acme.ramp rate=1\n  repeat 3\n    main.on\n  main.set voltage=12V +- 1V limit=2A\n  main.on\n",
-            Vec::new(),
+            // Each later form is `not-supported-yet` of the binding too (plan W-4 (1)): a line
+            // on the line, a value on the value. The lines under `repeat` are not bound.
+            vec![
+                at(NotSupportedYet, 3, "main.acme.ramp rate=1"),
+                at(NotSupportedYet, 4, "repeat 3"),
+                at(NotSupportedYet, 6, "12V +- 1V"),
+            ],
             vec![2, 7],
             false,
         ),
@@ -522,13 +518,14 @@ fn cases() -> Vec<Case> {
             ..case(
                 "value_types",
                 "uses supply main\ntest Case\n  main.config count=3 enable=true mode=fast\n  main.config count=3.0 enable=yes mode=medium\n  main.config count=3V enable=false mode=slow\n  main.label text=word\n  main.label text=\"quoted\"\n  main.pulse\n",
-                // A string is a later form: the script's finding only.
+                // A string is a later form: `not-supported-yet` on the value (plan W-4 (1)).
                 vec![
                     at(ValueType, 4, "3.0"),
                     at(ValueType, 4, "yes"),
                     at(ValueType, 4, "medium"),
                     at(ValueType, 5, "3V"),
                     at(ValueType, 6, "word"),
+                    at(NotSupportedYet, 7, "\"quoted\""),
                 ],
                 vec![2, 3, 8],
                 false,

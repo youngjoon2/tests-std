@@ -1,0 +1,350 @@
+//! One builder per plain struct of this crate that a stage-2 contract widens (S2-C plan W-3).
+//!
+//! A builder takes the members of the stage-1 shape that are not optional, in the order the
+//! struct declares them, and gives the value with every other member "nothing declared": an
+//! optional member is `None`. A test that builds a value with its builder, and sets an
+//! optional member with struct update syntax (`FaultEvent { detail, ..fault_event(..) }`), is
+//! not touched when a later contract adds a member or makes one optional: that contract
+//! changes the builder, and nowhere else. A builder checks nothing and computes nothing: a
+//! value it gives may be a line no writer writes (a clock without a time, for example).
+
+use hbs_schema::{
+    ClockName, Digest, Layer, LimitNote, Name, Nanos, Origin, Severity, Source, StepRef,
+    TimeInterval, TimeSpan, TypeId, Value, Verdict,
+};
+use hbs_text::{ByteRange, Position};
+
+use crate::{
+    ActionEvent, ActionOutcome, DutRef, EndState, EndStateEvent, EndStateResult, Enter, Event,
+    EventBody, FaultEvent, FaultKind, Flow, Header, InputKind, InputRef, Leave, LineOutcome,
+    LineResult, Mode, ReadCause, ReadEvent, ReadValue, RefusalStage, Refused, RefusedDiagnostic,
+    RoleRef, RunResult, SafeChannelLine, SafeEvent, SafePlanEvent, SafePlanLine, ScopeKind,
+    TestResult, Tool, UnboundNote, VerdictEvent, WaitEvent,
+};
+
+/// A header without a simulation model.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the builder takes every member a header of stage 1 must have, one argument each, so that a member added later is written here and not at every call"
+)]
+pub fn header(
+    record: u32,
+    protocol: u32,
+    tool: Tool,
+    run: String,
+    started_utc: String,
+    target: Source,
+    clock: ClockName,
+    checked: Vec<String>,
+    dut: DutRef,
+    registry: Digest,
+    input_digest: Digest,
+    inputs: Vec<InputRef>,
+    roles: Vec<RoleRef>,
+    flags: Vec<String>,
+) -> Header {
+    Header {
+        record,
+        protocol,
+        tool,
+        run,
+        started_utc,
+        target,
+        clock,
+        checked,
+        dut,
+        sim_model: None,
+        registry,
+        input_digest,
+        inputs,
+        roles,
+        flags,
+    }
+}
+
+/// The tool of a header.
+pub fn tool(name: String, version: String) -> Tool {
+    Tool { name, version }
+}
+
+/// The DUT profile of a header.
+pub fn dut_ref(name: Name, input: Digest) -> DutRef {
+    DutRef { name, input }
+}
+
+/// One input of a header.
+pub fn input_ref(kind: InputKind, path: String, input: Digest) -> InputRef {
+    InputRef { kind, path, input }
+}
+
+/// One role of a header, without a driver.
+pub fn role_ref(role: Name, type_id: TypeId, source: Source) -> RoleRef {
+    RoleRef {
+        role,
+        type_id,
+        source,
+        driver: None,
+    }
+}
+
+/// A `refused` line.
+pub fn refused(stage: RefusalStage, diagnostics: Vec<RefusedDiagnostic>) -> Refused {
+    Refused { stage, diagnostics }
+}
+
+/// One refusing diagnostic that names no limit.
+pub fn refused_diagnostic(
+    input: Digest,
+    position: Position,
+    range: ByteRange,
+    severity: Severity,
+    layer: Layer,
+    kind: String,
+) -> RefusedDiagnostic {
+    RefusedDiagnostic {
+        input,
+        position,
+        range,
+        severity,
+        layer,
+        kind,
+        exceeded: None,
+    }
+}
+
+/// A `fault` line without a detail and without a time.
+pub fn fault_event(kind: FaultKind) -> FaultEvent {
+    FaultEvent {
+        kind,
+        detail: None,
+        at: None,
+        clock: None,
+    }
+}
+
+/// One line of a safe plan.
+pub fn safe_plan_line(channel: String, target: Name, delay_ms: u64, grace_ms: u64) -> SafePlanLine {
+    SafePlanLine {
+        channel,
+        target,
+        delay_ms,
+        grace_ms,
+    }
+}
+
+/// A `safe_plan` line without a detail.
+pub fn safe_plan_event(
+    role: Name,
+    revision: u64,
+    plan: Vec<SafePlanLine>,
+    outcome: LineOutcome,
+) -> SafePlanEvent {
+    SafePlanEvent {
+        role,
+        revision,
+        plan,
+        outcome,
+        detail: None,
+    }
+}
+
+/// An `enter` line.
+pub fn enter(step: StepRef, scope: ScopeKind, title: String, at: Nanos, clock: ClockName) -> Enter {
+    Enter {
+        step,
+        scope,
+        title,
+        at,
+        clock,
+    }
+}
+
+/// A `leave` line.
+pub fn leave(step: StepRef, scope: ScopeKind, flow: Flow, at: Nanos, clock: ClockName) -> Leave {
+    Leave {
+        step,
+        scope,
+        flow,
+        at,
+        clock,
+    }
+}
+
+/// A limit kind a role has no binding for.
+pub fn unbound_note(limit_kind: Name, from: String) -> UnboundNote {
+    UnboundNote { limit_kind, from }
+}
+
+/// An `action` line without a time and without a detail.
+pub fn action_event(
+    step: StepRef,
+    role: Name,
+    verb: Name,
+    args: Vec<(Name, Value)>,
+    outcome: ActionOutcome,
+    below_min: Vec<LimitNote>,
+) -> ActionEvent {
+    ActionEvent {
+        step,
+        role,
+        verb,
+        args,
+        t: None,
+        clock: None,
+        outcome,
+        below_min,
+        detail: None,
+    }
+}
+
+/// One value of a `read` line.
+pub fn read_value(
+    field: Name,
+    value: Value,
+    origin: Origin,
+    t: TimeInterval,
+    clock: ClockName,
+) -> ReadValue {
+    ReadValue {
+        field,
+        value,
+        origin,
+        t,
+        clock,
+    }
+}
+
+/// A `read` line without a step, a time and a detail.
+pub fn read_event(
+    role: Name,
+    reading: Name,
+    cause: ReadCause,
+    outcome: LineOutcome,
+    values: Vec<ReadValue>,
+) -> ReadEvent {
+    ReadEvent {
+        step: None,
+        role,
+        reading,
+        cause,
+        t: None,
+        clock: None,
+        outcome,
+        values,
+        detail: None,
+    }
+}
+
+/// A `wait` line.
+pub fn wait_event(step: StepRef, t: TimeSpan, clock: ClockName, late: u64) -> WaitEvent {
+    WaitEvent {
+        step,
+        t,
+        clock,
+        late,
+    }
+}
+
+/// A `verdict` line without a window, an evidence, a clock, a value, an origin and a gap.
+pub fn verdict_event(step: StepRef, mode: Mode, samples: u32, verdict: Verdict) -> VerdictEvent {
+    VerdictEvent {
+        step,
+        mode,
+        window: None,
+        evidence: None,
+        clock: None,
+        value: None,
+        origin: None,
+        samples,
+        gap: None,
+        verdict,
+    }
+}
+
+/// One channel of a `safe` line, without what the adapter reported.
+pub fn safe_channel_line(channel: String) -> SafeChannelLine {
+    SafeChannelLine {
+        channel,
+        commanded: None,
+    }
+}
+
+/// A `safe` line without a time and without a detail.
+pub fn safe_event(role: Name, outcome: LineOutcome, channels: Vec<SafeChannelLine>) -> SafeEvent {
+    SafeEvent {
+        role,
+        t: None,
+        clock: None,
+        outcome,
+        channels,
+        detail: None,
+    }
+}
+
+/// An `end_state` line.
+pub fn end_state_event(role: Name, channel: String, state: EndState) -> EndStateEvent {
+    EndStateEvent {
+        role,
+        channel,
+        state,
+    }
+}
+
+/// One record line.
+pub fn event(n: u64, source: Source, body: EventBody) -> Event {
+    Event { n, source, body }
+}
+
+/// The verdict of one judging line.
+pub fn line_result(step: StepRef, verdict: Verdict) -> LineResult {
+    LineResult { step, verdict }
+}
+
+/// The fold of one test.
+pub fn test_result(
+    step: StepRef,
+    title: String,
+    verdict: Verdict,
+    checks: u32,
+    setup_failed: bool,
+    cleanup_failed: bool,
+    lines: Vec<LineResult>,
+) -> TestResult {
+    TestResult {
+        step,
+        title,
+        verdict,
+        checks,
+        setup_failed,
+        cleanup_failed,
+        lines,
+    }
+}
+
+/// The end state of one channel.
+pub fn end_state_result(role: Name, channel: String, state: EndState) -> EndStateResult {
+    EndStateResult {
+        role,
+        channel,
+        state,
+    }
+}
+
+/// The fold of one record.
+pub fn run_result(
+    complete: bool,
+    refused: bool,
+    faults: Vec<FaultKind>,
+    source: Source,
+    tests: Vec<TestResult>,
+    end_states: Vec<EndStateResult>,
+) -> RunResult {
+    RunResult {
+        complete,
+        refused,
+        faults,
+        source,
+        tests,
+        end_states,
+    }
+}

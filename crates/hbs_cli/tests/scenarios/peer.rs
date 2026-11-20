@@ -43,7 +43,7 @@ use hbs_bench::fixtures::{
 };
 use hbs_catalog::fixtures::digest_supply_v1;
 use hbs_cli::{CliError, HostLimits, Install, run};
-use hbs_record::fixtures::{TEXT_RUN_SIM_LOST, events_sim_lost};
+use hbs_record::fixtures::{TEXT_RUN_SIM_LOST, events_sim_lost, fault_event};
 use hbs_record::{EventBody, ExitCode, FaultEvent, FaultKind, LineOutcome};
 use hbs_rpc::Message;
 use hbs_run_store::StoreError;
@@ -483,13 +483,11 @@ fn a_greeting_with_another_registry_digest_is_handshake_failed_and_nothing_follo
         events,
         [
             EventBody::Fault(FaultEvent {
-                kind: FaultKind::HandshakeFailed,
                 detail: Some(Detail {
                     kind: "manifest".to_owned(),
                     text: Some(other.clone()),
                 }),
-                at: None,
-                clock: None,
+                ..fault_event(FaultKind::HandshakeFailed)
             }),
             EventBody::Tail,
         ]
@@ -538,13 +536,11 @@ fn a_device_opened_with_two_channels_is_open_failed_and_the_session_is_shut_down
         events,
         [
             EventBody::Fault(FaultEvent {
-                kind: FaultKind::OpenFailed,
                 detail: Some(Detail {
                     kind: "not_understood".to_owned(),
                     text: Some(raw.clone()),
                 }),
-                at: None,
-                clock: None,
+                ..fault_event(FaultKind::OpenFailed)
             }),
             EventBody::Tail,
         ]
@@ -592,13 +588,11 @@ fn a_greeting_that_does_not_come_within_the_limit_is_launch_failed_and_nothing_f
         events,
         [
             EventBody::Fault(FaultEvent {
-                kind: FaultKind::LaunchFailed,
                 detail: Some(Detail {
                     kind: "deadline".to_owned(),
                     text: None,
                 }),
-                at: None,
-                clock: None,
+                ..fault_event(FaultKind::LaunchFailed)
             }),
             EventBody::Tail,
         ]
@@ -884,13 +878,11 @@ fn an_open_that_gets_no_reply_is_open_failed_and_nothing_follows() {
         events,
         [
             EventBody::Fault(FaultEvent {
-                kind: FaultKind::OpenFailed,
                 detail: Some(Detail {
                     kind: "deadline".to_owned(),
                     text: None,
                 }),
-                at: None,
-                clock: None,
+                ..fault_event(FaultKind::OpenFailed)
             }),
             EventBody::Tail,
         ]

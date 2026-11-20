@@ -2,7 +2,7 @@
 //! corpus text. Nothing here is the code under test.
 
 use hbs_schema::{Name, Spanned};
-use hbs_script::{Condition, ConditionTest, Node, NodeKind, Operand, Script, ValueExpr};
+use hbs_script::{Condition, ConditionTest, Judge, Node, NodeKind, Operand, Script, ValueExpr};
 use hbs_text::{ByteRange, Line, TextDocument};
 
 pub fn range(start: usize, end: usize) -> ByteRange {
@@ -14,6 +14,15 @@ pub fn moved(range: ByteRange, by: usize) -> ByteRange {
     ByteRange {
         start: range.start + by,
         end: range.end + by,
+    }
+}
+
+/// The judging-line payload of a condition without a hold: what an `expect` or `always`
+/// line without `for` holds.
+pub fn unheld(condition: Condition) -> Judge {
+    Judge {
+        condition,
+        hold: None,
     }
 }
 
@@ -47,10 +56,12 @@ pub fn moved_condition(condition: &Condition, by: usize) -> Condition {
             role,
             reading,
             field,
-        } => Operand::Reading {
+            args,
+        } if args.is_empty() => Operand::Reading {
             role: name(role, by),
             reading: name(reading, by),
             field: field.as_ref().map(|field| name(field, by)),
+            args: Vec::new(),
         },
         Operand::Bare(bare) => Operand::Bare(name(bare, by)),
         other => panic!("an operand this helper does not know: {other:?}"),
@@ -141,7 +152,8 @@ pub fn tokens(node: &Node) -> Vec<ByteRange> {
                 role,
                 reading,
                 field,
-            } => {
+                args,
+            } if args.is_empty() => {
                 into.push(role.range);
                 into.push(reading.range);
                 into.extend(field.iter().map(|field| field.range));
@@ -185,7 +197,9 @@ pub fn tokens(node: &Node) -> Vec<ByteRange> {
             all.push(within.length.range);
             all.extend(within.full);
         }
-        NodeKind::Expect(expected) | NodeKind::Always(expected) => condition(expected, &mut all),
+        NodeKind::Expect(expected) | NodeKind::Always(expected) => {
+            condition(&expected.condition, &mut all)
+        }
         NodeKind::Wait(duration) => all.push(duration.range),
         other => panic!("a node the stage-1 fixtures do not build: {other:?}"),
     }
@@ -208,7 +222,7 @@ pub fn values(node: &Node) -> Vec<&Spanned<ValueExpr>> {
             .chain(action.args.iter().map(|argument| &argument.value))
             .collect(),
         NodeKind::Within(within) => within.delay.iter().chain([&within.length]).collect(),
-        NodeKind::Expect(expected) | NodeKind::Always(expected) => condition(expected),
+        NodeKind::Expect(expected) | NodeKind::Always(expected) => condition(&expected.condition),
         NodeKind::Wait(duration) => vec![duration],
         _ => Vec::new(),
     }

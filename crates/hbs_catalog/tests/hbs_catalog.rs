@@ -3,7 +3,7 @@
 //! finding built from it, the principles and the order of the findings, properties on edited
 //! trees, the registry, the member lookups, the byte properties of the type file and of its
 //! digest file, and the agreement of the hand-made tree, model and registries with the file
-//! and with each other.
+//! and with each other; and the builders of the stage-2 contracts.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -13,6 +13,8 @@ compile_error!(
     "the hbs_catalog tests read the type file through hbs_catalog::fixtures: run cargo with --all-features"
 );
 
+#[cfg(feature = "fixtures")]
+mod builders;
 #[cfg(feature = "fixtures")]
 mod cases;
 #[cfg(feature = "fixtures")]

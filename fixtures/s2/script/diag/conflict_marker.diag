@@ -1,0 +1,4 @@
+hbs-diag 1
+5:1 error syntax conflict-marker 63..70
+7:1 error syntax conflict-marker 110..117
+9:1 error syntax conflict-marker 152..159

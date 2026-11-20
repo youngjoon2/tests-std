@@ -1,0 +1,5 @@
+uses supply main
+
+test Tabs between tokens
+  about 설명	안의 탭은 글자다
+  main.set voltage=12V limit=2A # 주석	안의 탭

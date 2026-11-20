@@ -95,13 +95,78 @@ fn only_the_one_spelling_of_a_scope_segment_is_read() {
         "test:4294967296",
         "Test:1",
         "test:1:2",
-        // a segment of a later contract
-        "step:1",
         "set_up",
         "tear_down",
     ] {
         assert_eq!(ScopeSeg::parse(text), None, "{text:?}");
     }
+}
+
+#[test]
+fn the_segments_of_contract_14_widened_have_their_text_forms() {
+    let table = [
+        (ScopeSeg::Step(1), "step:1"),
+        (ScopeSeg::Step(12), "step:12"),
+        (ScopeSeg::Call(7), "call:7"),
+        (ScopeSeg::Call(u32::MAX), "call:4294967295"),
+        (ScopeSeg::Iter(1), "iter:1"),
+        (ScopeSeg::Iter(30), "iter:30"),
+        // Only the shape is read: no step, line or round 0 exists, and the text is still read.
+        (ScopeSeg::Step(0), "step:0"),
+        (ScopeSeg::Call(0), "call:0"),
+        (ScopeSeg::Iter(0), "iter:0"),
+    ];
+    for (segment, text) in table {
+        assert_eq!(segment.as_text(), text);
+        assert_eq!(ScopeSeg::parse(text), Some(segment));
+    }
+}
+
+#[test]
+fn only_the_one_spelling_of_a_new_scope_segment_is_read() {
+    for text in [
+        "step",
+        "step:",
+        "step:01",
+        "step:+1",
+        "step:-1",
+        "step: 1",
+        "step:1 ",
+        "Step:1",
+        "steps:1",
+        "step:4294967296",
+        "call",
+        "call:",
+        "call:007",
+        "call:x",
+        "Call:7",
+        "call:7:1",
+        "iter",
+        "iter:",
+        "iter:1.0",
+        "Iter:1",
+        "iteration:1",
+        // the words of the language are not the segment texts
+        "repeat:1",
+        "for:1",
+        "group:1",
+    ] {
+        assert_eq!(ScopeSeg::parse(text), None, "{text:?}");
+    }
+}
+
+#[test]
+fn one_number_under_two_segment_kinds_is_two_segments() {
+    let kinds = [
+        ScopeSeg::Test(3),
+        ScopeSeg::Step(3),
+        ScopeSeg::Call(3),
+        ScopeSeg::Iter(3),
+    ];
+    let distinct: HashSet<ScopeSeg> = kinds.into_iter().collect();
+    assert_eq!(distinct.len(), kinds.len());
+    let texts: HashSet<String> = kinds.iter().map(ScopeSeg::as_text).collect();
+    assert_eq!(texts.len(), kinds.len());
 }
 
 proptest! {
@@ -112,6 +177,24 @@ proptest! {
         let segment = ScopeSeg::Test(ordinal);
         prop_assert_eq!(segment.as_text(), format!("test:{ordinal}"));
         prop_assert_eq!(ScopeSeg::parse(&segment.as_text()), Some(segment));
+    }
+
+    #[test]
+    fn a_numbered_segment_is_read_back_from_its_text(number in any::<u32>(), kind in 0_usize..3) {
+        let make: [fn(u32) -> ScopeSeg; 3] = [ScopeSeg::Step, ScopeSeg::Call, ScopeSeg::Iter];
+        let prefix = ["step", "call", "iter"][kind];
+        let segment = make[kind](number);
+        prop_assert_eq!(segment.as_text(), format!("{prefix}:{number}"));
+        prop_assert_eq!(ScopeSeg::parse(&segment.as_text()), Some(segment));
+    }
+
+    #[test]
+    fn a_numbered_text_is_a_segment_only_when_it_is_the_text_of_that_segment(
+        text in "(test|step|call|iter):[0-9+ -]{0,11}",
+    ) {
+        if let Some(segment) = ScopeSeg::parse(&text) {
+            prop_assert_eq!(segment.as_text(), text);
+        }
     }
 
     #[test]

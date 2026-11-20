@@ -283,7 +283,7 @@ fn executable(
         },
         NodeKind::Wait(_) => LineKind::Wait,
         NodeKind::Expect(condition) | NodeKind::Always(condition) => {
-            let (role, reading) = operand(condition);
+            let (role, reading) = operand(&condition.condition);
             LineKind::Judging {
                 always: matches!(node.kind, NodeKind::Always(_)),
                 role,
@@ -312,7 +312,7 @@ fn executable(
             let (NodeKind::Expect(condition) | NodeKind::Always(condition)) = &judging.kind else {
                 panic!("line {line}: a window of the scenarios holds only judging lines");
             };
-            let (role, reading) = operand(condition);
+            let (role, reading) = operand(&condition.condition);
             found.push(ScriptLine {
                 line: number(document, judging),
                 path: path.to_vec(),

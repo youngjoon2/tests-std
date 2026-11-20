@@ -1,0 +1,8 @@
+group power_up
+  about 정격 전압과 전류 제한을 걸고 출력을 켠 뒤 점화 릴레이를 닫는다
+  param psu supply
+  param sw relay
+  param limit current = 2 A
+  psu.set voltage=$dut.rail.vbat.nominal limit=$limit
+  psu.on
+  sw.close

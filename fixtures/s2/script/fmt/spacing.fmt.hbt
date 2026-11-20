@@ -1,0 +1,9 @@
+uses supply main
+
+test Spacing  of tokens
+  main.set voltage=12V limit=2A
+  main.on
+    within 3 s full
+      expect main.current in 0.1 A .. 0.5 A
+  wait 100 ms
+  call power psu=main limit=1.5A

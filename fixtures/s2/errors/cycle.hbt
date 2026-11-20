@@ -1,0 +1,10 @@
+uses supply main
+uses can bus
+
+test Bus alive after a power cycle
+  about 두 프로필의 alive 프레임 id로 확인한다
+  duts ecu_a ecu_b
+  main.set voltage=$dut.rail.vbat.nominal limit=2A
+  main.on
+    within 500 ms
+      expect bus.frame id=$dut.var.alive_id

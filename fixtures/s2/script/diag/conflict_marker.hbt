@@ -1,0 +1,10 @@
+uses supply main
+
+test Merge conflict left in the file
+  setup
+<<<<<<< HEAD
+    main.set voltage=12V limit=2A
+=======
+    main.set voltage=13V limit=2A
+>>>>>>> feature
+  main.on

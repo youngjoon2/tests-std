@@ -11,13 +11,12 @@
 //! as the same bytes.
 
 use crate::support::raw;
-use hbs_record::fixtures::TEXT_RUN_PASS;
+use hbs_record::fixtures::{self as record, TEXT_RUN_PASS};
 use hbs_record::{
-    ActionEvent, ActionOutcome, DutRef, EndState, EndStateEvent, Enter, Event, EventBody,
-    FaultEvent, FaultKind, Flow, Header, InputKind, InputRef, Leave, LimitRefusal, LineOutcome,
-    Mode, PreconditionCause, ReadCause, ReadEvent, ReadValue, RefusalError, RefusalStage, Refused,
-    RefusedDiagnostic, RoleRef, SafeChannelLine, SafeEvent, SafePlanEvent, SafePlanLine, ScopeKind,
-    Tool, UnboundNote, VerdictEvent, WaitEvent,
+    ActionEvent, ActionOutcome, EndState, EventBody, FaultEvent, FaultKind, Flow, Header,
+    InputKind, LimitRefusal, LineOutcome, Mode, PreconditionCause, ReadCause, ReadEvent,
+    RefusalError, RefusalStage, RefusedDiagnostic, RoleRef, SafeChannelLine, SafeEvent,
+    SafePlanEvent, ScopeKind, VerdictEvent,
 };
 use hbs_schema::{
     ClockName, Decimal, Detail, Digest, EffectClass, InconclusiveReason, Layer, LimitNote, Name,
@@ -517,15 +516,9 @@ fn refusal(g: &mut Gen) -> RefusalError {
             RefusalError::LimitRefused(entries)
         }
         1 => {
-            let mut notes = g.list(3, |g| UnboundNote {
-                limit_kind: g.name(),
-                from: g.text(),
-            });
+            let mut notes = g.list(3, |g| record::unbound_note(g.name(), g.text()));
             if notes.is_empty() {
-                notes.push(UnboundNote {
-                    limit_kind: g.name(),
-                    from: g.text(),
-                });
+                notes.push(record::unbound_note(g.name(), g.text()));
             }
             RefusalError::LimitUnbound(notes)
         }
@@ -557,122 +550,145 @@ fn refusal(g: &mut Gen) -> RefusalError {
 
 fn header(g: &mut Gen) -> Header {
     let source = g.pick(&[Source::Simulated, Source::Bench]);
-    Header {
-        record: g.u32(),
-        protocol: g.u32(),
-        tool: Tool {
-            name: g.text(),
-            version: g.text(),
-        },
-        run: g.text(),
-        started_utc: g.text(),
-        target: source,
-        clock: g.pick(&CLOCKS),
-        checked: g.list(3, Gen::text),
-        dut: DutRef {
-            name: g.name(),
-            input: g.digest(),
-        },
-        sim_model: g.maybe(Gen::digest),
-        registry: g.digest(),
-        input_digest: g.digest(),
-        inputs: g.list(4, |g| InputRef {
-            kind: g.pick(&[
+    // Drawn in the order of the members, so the generator gives what it gave for a literal.
+    let version = g.u32();
+    let protocol = g.u32();
+    let tool = record::tool(g.text(), g.text());
+    let run = g.text();
+    let started_utc = g.text();
+    let clock = g.pick(&CLOCKS);
+    let checked = g.list(3, Gen::text);
+    let dut = record::dut_ref(g.name(), g.digest());
+    let sim_model = g.maybe(Gen::digest);
+    let registry = g.digest();
+    let input_digest = g.digest();
+    let inputs = g.list(4, |g| {
+        record::input_ref(
+            g.pick(&[
                 InputKind::Test,
                 InputKind::Dut,
                 InputKind::Sim,
                 InputKind::Type,
             ]),
-            path: g.text(),
-            input: g.digest(),
-        }),
-        roles: g.list(3, |g| {
-            let name = match TypeName::new(&format!("{}.{}", g.name().as_str(), g.name().as_str()))
-            {
-                Some(name) => name,
-                None => panic!("not a type name"),
-            };
-            RoleRef {
-                role: g.name(),
-                type_id: TypeId {
-                    name,
-                    major: g.u32(),
-                },
-                source,
-                driver: g.maybe(Gen::text),
-            }
-        }),
-        flags: g.list(2, Gen::text),
+            g.text(),
+            g.digest(),
+        )
+    });
+    let roles = g.list(3, |g| {
+        let name = match TypeName::new(&format!("{}.{}", g.name().as_str(), g.name().as_str())) {
+            Some(name) => name,
+            None => panic!("not a type name"),
+        };
+        let role = g.name();
+        let type_id = TypeId {
+            name,
+            major: g.u32(),
+        };
+        let driver = g.maybe(Gen::text);
+        RoleRef {
+            driver,
+            ..record::role_ref(role, type_id, source)
+        }
+    });
+    let flags = g.list(2, Gen::text);
+    Header {
+        sim_model,
+        ..record::header(
+            version,
+            protocol,
+            tool,
+            run,
+            started_utc,
+            source,
+            clock,
+            checked,
+            dut,
+            registry,
+            input_digest,
+            inputs,
+            roles,
+            flags,
+        )
     }
 }
 
+/// One body of the line kind `kind`. The values are drawn in the order of the members of the
+/// line, whatever order the builder of `hbs_record::fixtures` takes them in.
 fn body(g: &mut Gen, kind: usize) -> EventBody {
     match kind {
         0 => EventBody::Header(header(g)),
-        1 => EventBody::Refused(Refused {
-            stage: RefusalStage::Preflight,
-            diagnostics: g.list(3, |g| RefusedDiagnostic {
-                input: g.digest(),
-                position: Position {
-                    line: g.u64() as usize,
-                    column: g.u64() as usize,
-                },
-                range: ByteRange {
-                    start: g.u64() as usize,
-                    end: g.u64() as usize,
-                },
-                severity: g.pick(&[Severity::Error, Severity::Warning, Severity::Unresolved]),
-                layer: g.pick(&[Layer::Syntax, Layer::Structure, Layer::Binding]),
-                kind: g.text(),
-                exceeded: g.maybe(note),
+        1 => EventBody::Refused(record::refused(
+            RefusalStage::Preflight,
+            g.list(3, |g| {
+                let diagnostic = record::refused_diagnostic(
+                    g.digest(),
+                    Position {
+                        line: g.u64() as usize,
+                        column: g.u64() as usize,
+                    },
+                    ByteRange {
+                        start: g.u64() as usize,
+                        end: g.u64() as usize,
+                    },
+                    g.pick(&[Severity::Error, Severity::Warning, Severity::Unresolved]),
+                    g.pick(&[Layer::Syntax, Layer::Structure, Layer::Binding]),
+                    g.text(),
+                );
+                RefusedDiagnostic {
+                    exceeded: g.maybe(note),
+                    ..diagnostic
+                }
             }),
-        }),
+        )),
         2 => {
             let (at, clock) = timed(g, |g| Nanos(g.u64()));
+            let kind = g.pick(&[
+                FaultKind::LaunchFailed,
+                FaultKind::HandshakeFailed,
+                FaultKind::OpenFailed,
+                FaultKind::PortLost,
+                FaultKind::SimNotExited,
+            ]);
             EventBody::Fault(FaultEvent {
-                kind: g.pick(&[
-                    FaultKind::LaunchFailed,
-                    FaultKind::HandshakeFailed,
-                    FaultKind::OpenFailed,
-                    FaultKind::PortLost,
-                    FaultKind::SimNotExited,
-                ]),
                 detail: detail(g),
                 at,
                 clock,
+                ..record::fault_event(kind)
             })
         }
-        3 => EventBody::SafePlan(SafePlanEvent {
-            role: g.name(),
-            revision: g.u64(),
-            plan: g.list(3, |g| SafePlanLine {
-                channel: g.text(),
-                target: g.name(),
-                delay_ms: g.u64(),
-                grace_ms: g.u64(),
-            }),
-            outcome: g.pick(&OUTCOMES),
-            detail: detail(g),
-        }),
-        4 => EventBody::Enter(Enter {
-            step: step(g),
-            scope: ScopeKind::Test,
-            title: g.text(),
-            at: Nanos(g.u64()),
-            clock: g.pick(&CLOCKS),
-        }),
-        5 => EventBody::Leave(Leave {
-            step: step(g),
-            scope: ScopeKind::Test,
-            flow: g.pick(&[
+        3 => {
+            let plan = record::safe_plan_event(
+                g.name(),
+                g.u64(),
+                g.list(3, |g| {
+                    record::safe_plan_line(g.text(), g.name(), g.u64(), g.u64())
+                }),
+                g.pick(&OUTCOMES),
+            );
+            EventBody::SafePlan(SafePlanEvent {
+                detail: detail(g),
+                ..plan
+            })
+        }
+        4 => EventBody::Enter(record::enter(
+            step(g),
+            ScopeKind::Test,
+            g.text(),
+            Nanos(g.u64()),
+            g.pick(&CLOCKS),
+        )),
+        5 => EventBody::Leave(record::leave(
+            step(g),
+            ScopeKind::Test,
+            g.pick(&[
                 Flow::RanToEnd,
                 Flow::StoppedOnFail,
                 Flow::StoppedOnError,
                 Flow::PortLost,
             ]),
-            at: Nanos(g.u64()),
-            clock: g.pick(&CLOCKS),
-        }),
+            Nanos(g.u64()),
+            g.pick(&CLOCKS),
+        )),
         6 => {
             let (t, clock) = timed(g, Gen::span);
             let args = distinct_names(g, 3)
@@ -684,16 +700,13 @@ fn body(g: &mut Gen, kind: usize) -> EventBody {
             } else {
                 (ActionOutcome::Refused(refusal(g)), None)
             };
+            let action =
+                record::action_event(step(g), g.name(), g.name(), args, outcome, g.list(2, note));
             EventBody::Action(ActionEvent {
-                step: step(g),
-                role: g.name(),
-                verb: g.name(),
-                args,
                 t,
                 clock,
-                outcome,
-                below_min: g.list(2, note),
                 detail,
+                ..action
             })
         }
         7 => {
@@ -702,40 +715,46 @@ fn body(g: &mut Gen, kind: usize) -> EventBody {
             let values = if outcome == LineOutcome::Done {
                 distinct_names(g, 3)
                     .into_iter()
-                    .map(|field| ReadValue {
-                        field,
-                        value: g.value(),
-                        origin: g.pick(&ORIGINS),
-                        t: g.interval(),
-                        clock: g.pick(&CLOCKS),
+                    .map(|field| {
+                        record::read_value(
+                            field,
+                            g.value(),
+                            g.pick(&ORIGINS),
+                            g.interval(),
+                            g.pick(&CLOCKS),
+                        )
                     })
                     .collect()
             } else {
                 Vec::new()
             };
-            EventBody::Read(ReadEvent {
-                step: g.maybe(step),
-                role: g.name(),
-                reading: g.name(),
-                cause: g.pick(&[
+            let at_step = g.maybe(step);
+            let read = record::read_event(
+                g.name(),
+                g.name(),
+                g.pick(&[
                     ReadCause::Line,
                     ReadCause::Window,
                     ReadCause::Precondition,
                     ReadCause::SafeConfirm,
                 ]),
-                t,
-                clock,
                 outcome,
                 values,
+            );
+            EventBody::Read(ReadEvent {
+                step: at_step,
+                t,
+                clock,
                 detail: detail(g),
+                ..read
             })
         }
-        8 => EventBody::Wait(WaitEvent {
-            step: step(g),
-            t: g.span(),
-            clock: g.pick(&CLOCKS),
-            late: g.u64(),
-        }),
+        8 => EventBody::Wait(record::wait_event(
+            step(g),
+            g.span(),
+            g.pick(&CLOCKS),
+            g.u64(),
+        )),
         9 => {
             let window = g.maybe(Gen::span);
             let evidence = g.maybe(Gen::interval);
@@ -744,43 +763,53 @@ fn body(g: &mut Gen, kind: usize) -> EventBody {
             } else {
                 None
             };
+            let at_step = step(g);
+            let mode = g.pick(&[Mode::Expect, Mode::Always]);
+            let value = g.maybe(Gen::value);
+            let origin = g.maybe(|g| g.pick(&ORIGINS));
+            let samples = g.u32();
+            let gap = g.maybe(Gen::u64);
+            let verdict = g.pick(&verdicts());
             EventBody::Verdict(VerdictEvent {
-                step: step(g),
-                mode: g.pick(&[Mode::Expect, Mode::Always]),
                 window,
                 evidence,
                 clock,
-                value: g.maybe(Gen::value),
-                origin: g.maybe(|g| g.pick(&ORIGINS)),
-                samples: g.u32(),
-                gap: g.maybe(Gen::u64),
-                verdict: g.pick(&verdicts()),
+                value,
+                origin,
+                gap,
+                ..record::verdict_event(at_step, mode, samples, verdict)
             })
         }
         10 => {
             let (t, clock) = timed(g, Gen::span);
+            let safe = record::safe_event(
+                g.name(),
+                g.pick(&OUTCOMES),
+                g.list(3, |g| {
+                    let line = record::safe_channel_line(g.text());
+                    SafeChannelLine {
+                        commanded: g.maybe(Gen::flag),
+                        ..line
+                    }
+                }),
+            );
             EventBody::Safe(SafeEvent {
-                role: g.name(),
                 t,
                 clock,
-                outcome: g.pick(&OUTCOMES),
-                channels: g.list(3, |g| SafeChannelLine {
-                    channel: g.text(),
-                    commanded: g.maybe(Gen::flag),
-                }),
                 detail: detail(g),
+                ..safe
             })
         }
-        11 => EventBody::EndState(EndStateEvent {
-            role: g.name(),
-            channel: g.text(),
-            state: g.pick(&[
+        11 => EventBody::EndState(record::end_state_event(
+            g.name(),
+            g.text(),
+            g.pick(&[
                 EndState::Confirmed,
                 EndState::Commanded,
                 EndState::Failed,
                 EndState::Unknown,
             ]),
-        }),
+        )),
         _ => EventBody::Tail,
     }
 }
@@ -848,11 +877,11 @@ fn every_generated_record_line_is_read_back_as_written() {
     let mut g = Gen(3);
     for _ in 0..CASES {
         for kind in 0..=12 {
-            let event = Event {
-                n: g.u64(),
-                source: g.pick(&[Source::Simulated, Source::Bench]),
-                body: body(&mut g, kind),
-            };
+            let event = record::event(
+                g.u64(),
+                g.pick(&[Source::Simulated, Source::Bench]),
+                body(&mut g, kind),
+            );
             let line = match encode_line(&event) {
                 Ok(line) => line,
                 Err(error) => panic!("{event:?}: {error:?}"),

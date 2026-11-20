@@ -1,6 +1,6 @@
 //! Values and the types they are declared with.
 
-use crate::name::Name;
+use crate::name::{Name, TypeName};
 use crate::unit::{Dimension, Quantity};
 
 /// The declared type of an argument, a reading field or a twin variable. A duration is
@@ -14,6 +14,19 @@ pub enum ValueType {
     Text,
     /// The words of an enumeration, in declared order.
     Enum(Vec<Name>),
+    /// A run of bytes.
+    Bytes,
+    /// A memory address.
+    Address,
+    /// A file path, written raw and relative to the file that holds it.
+    Path,
+    /// A file path that names an image to load. Its value is a [`Value::Path`]; the type says
+    /// that it is an image.
+    Image,
+    /// A role of the run whose device type has this name.
+    Role(TypeName),
+    /// A unit symbol (the `unit` argument of a reading the engine derives from a line).
+    Unit,
 }
 
 /// One value. A value alone does not carry its [`ValueType`]: it is checked against a
@@ -27,4 +40,10 @@ pub enum Value {
     Text(String),
     /// An enumeration word. The product reads no meaning from the word.
     Word(Name),
+    Bytes(Vec<u8>),
+    Address(u64),
+    /// A path as written. An image value is a path too.
+    Path(String),
+    /// The name of a role.
+    Role(Name),
 }

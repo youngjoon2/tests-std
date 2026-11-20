@@ -41,6 +41,14 @@ pub const MAX_LINE_BYTES: usize = 256 * 1024;
 pub const EVENT_CAPACITY: usize = 16;
 // Bound requests without replies AND replies not yet consumed by the caller.
 pub const MAX_PENDING_REQUESTS: usize = 32;
+// ST-3, contract 29a: the send slots of `Lane::Flow`, outside the 16 of the
+// send queue and the urgent slot. A flow-control frame (a stream credit) must
+// not wait behind queued normal frames: the peer may hold back its stream
+// until the credit arrives. Eight is one waiting credit line for each of up to
+// eight streams on one connection; a caller that opens streams keeps their
+// number at or below this and checks it at compile time. A full flow lane
+// refuses before sending. A code constant, no setting.
+pub const FLOW_SEND_SLOTS: usize = 8;
 // Overflow is an error, never truncation presented as a complete CLI output.
 // Readers continue draining until EOF. There is no runtime limit setting.
 pub const MAX_CAPTURE_BYTES: usize = 8 * 1024 * 1024;

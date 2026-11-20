@@ -9,7 +9,7 @@ use hbs_script::{CompareOp, ConditionTest, ValueExpr};
 use crate::error::SimError;
 
 /// The kind of a twin variable, which its start value gives (section 3). It never changes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
     /// A quantity of this dimension.
     Quantity(Dimension),
@@ -22,7 +22,7 @@ impl Kind {
     /// which no twin variable takes.
     pub(crate) fn of(value: &Value) -> Option<Kind> {
         match value {
-            Value::Quantity(quantity) => Some(Kind::Quantity(quantity.unit.dimension)),
+            Value::Quantity(quantity) => Some(Kind::Quantity(quantity.unit.dimension.clone())),
             Value::Word(_) => Some(Kind::Word),
             _ => None,
         }
@@ -30,7 +30,7 @@ impl Kind {
 }
 
 /// The left side of a condition, as the check of section 7.1 sees it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum Left<'a> {
     /// A quantity of this dimension: a variable of that kind, or a field of type `Quantity(d)`.
     Quantity(Dimension),
@@ -74,7 +74,7 @@ impl Test {
             }
             (Left::Quantity(dimension), ConditionTest::InRange { low, high }) => {
                 Some(Test::InRange {
-                    low: quantity(&low.value, dimension, units)?,
+                    low: quantity(&low.value, dimension.clone(), units)?,
                     high: quantity(&high.value, dimension, units)?,
                 })
             }

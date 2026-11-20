@@ -13,6 +13,9 @@ mod codec;
 mod digests;
 mod input;
 
+#[cfg(feature = "fixtures")]
+pub mod fixtures;
+
 pub use codec::{TomlError, parse_toml};
 pub use digests::{digest, registry_digest, run_input_digest};
 pub use input::{InputError, InputFile, profile_name_of, read_input, resolve_sibling};

@@ -1,0 +1,23 @@
+uses supply main
+uses debugger probe
+
+test Flash and run
+  about 디버거로 이미지를 내려받아 실행하고 부팅 완료와 메모리 표식을 확인한다
+  tags flash debugger
+
+  setup
+    main.set voltage=$dut.rail.vbat.nominal limit=2A
+    main.on
+    probe.connect
+
+  step Download and start
+    probe.load image=$dut.image.app   # 경로는 DUT 프로필에 있다. 굽기 전에 이미지 구간을 허용 영역과 대조한다
+    probe.go
+    wait until probe.var name="boot_state" == 3 timeout 5 s
+
+  step Check the marker
+    expect probe.read32 addr=0x20000000 == 0xCAFE0001
+
+  teardown
+    probe.halt
+    main.off

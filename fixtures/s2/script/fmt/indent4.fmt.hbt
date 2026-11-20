@@ -1,0 +1,11 @@
+uses supply main
+
+test Four spaces
+  setup
+    main.set voltage=12V limit=2A
+  main.on
+    within 1 s
+      expect main.output == on
+  # a comment line at depth 1
+  teardown
+    main.off

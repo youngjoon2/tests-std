@@ -2,9 +2,10 @@
 //! something it cannot build stops with its own name.
 
 use hbs_schema::fixtures::{
-    amps, decimal, digest, limit_note, millis, name, seconds, step, type_id, unit, volts,
+    amps, celsius, decimal, digest, limit_note, millis, name, seconds, step, type_id, type_name,
+    unit, volts,
 };
-use hbs_schema::{Decimal, Digest, Dimension, ScopeSeg};
+use hbs_schema::{Decimal, Digest, Dimension, ScopeSeg, TypeName};
 
 #[test]
 fn decimal_is_the_decimal_of_its_parts() {
@@ -171,4 +172,27 @@ fn limit_note_refuses_a_kind_that_is_not_a_name() {
         volts(20, 0),
         "arg:voltage",
     );
+}
+
+#[test]
+fn type_name_is_the_type_name_with_that_text() {
+    assert_eq!(type_name("supply").as_str(), "supply");
+    assert_eq!(type_name("demo.speed").as_str(), "demo.speed");
+    assert_eq!(Some(type_name("acme.relay8")), TypeName::new("acme.relay8"));
+}
+
+#[test]
+#[should_panic(expected = "hbs_schema::fixtures::type_name: `demo..speed` is not a type name")]
+fn type_name_refuses_an_empty_part() {
+    let _ = type_name("demo..speed");
+}
+
+#[test]
+fn celsius_is_a_temperature_in_degrees_celsius_written_by_hand() {
+    let warm = celsius(25, 0);
+    assert_eq!(warm.value, decimal(25, 0));
+    assert_eq!(warm.unit.symbol, "degC");
+    assert_eq!(warm.unit.dimension, Dimension::Temperature);
+    assert_eq!(warm.unit.factor, decimal(1, 0));
+    assert_eq!(celsius(-405, 1).value, decimal(-405, 1));
 }

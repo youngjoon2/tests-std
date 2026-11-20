@@ -1,0 +1,7 @@
+uses console uart
+
+test Escapes of a text
+  uart.send text="a\"b\\c\n\r\t\x41"
+  uart.send text="C:\path"
+  uart.send text="\x80"
+  uart.send text='C:\path'

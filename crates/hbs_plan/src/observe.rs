@@ -4,7 +4,9 @@
 
 use hbs_catalog::{DeviceType, ReadingClass, ReadingField};
 use hbs_schema::{Name, ScopeSeg, Spanned, Value, ValueType};
-use hbs_script::{CompareOp, Condition, ConditionTest, Node, NodeKind, Operand, ValueExpr, Within};
+use hbs_script::{
+    CompareOp, Condition, ConditionTest, Judge, Node, NodeKind, Operand, ValueExpr, Within,
+};
 use hbs_text::ByteRange;
 
 use crate::build::{ALWAYS, Binder, keyword, source};
@@ -59,7 +61,7 @@ impl<'a> Binder<'a> {
                         self.findings.report(PlanKind::NotSupportedYet, child.range);
                     }
                 }
-                NodeKind::Unsupported(_) | NodeKind::Broken | NodeKind::Uninterpreted => {}
+                NodeKind::Broken | NodeKind::Uninterpreted => {}
                 _ => self.findings.report(PlanKind::NotSupportedYet, child.range),
             }
         }
@@ -78,9 +80,17 @@ impl<'a> Binder<'a> {
         let mut judging = false;
         for child in &node.children {
             let (mode, condition) = match &child.kind {
-                NodeKind::Expect(condition) => (ObserveMode::Expect, condition),
-                NodeKind::Always(condition) => (ObserveMode::Always, condition),
-                NodeKind::Unsupported(_) | NodeKind::Broken | NodeKind::Uninterpreted => continue,
+                // A hold `for D` is a form of contract 22 that this crate does not plan yet:
+                // such a line falls to the arm of the other typed lines.
+                NodeKind::Expect(Judge {
+                    condition,
+                    hold: None,
+                }) => (ObserveMode::Expect, condition),
+                NodeKind::Always(Judge {
+                    condition,
+                    hold: None,
+                }) => (ObserveMode::Always, condition),
+                NodeKind::Broken | NodeKind::Uninterpreted => continue,
                 _ => {
                     self.findings.report(PlanKind::NotSupportedYet, child.range);
                     continue;
@@ -117,23 +127,30 @@ impl<'a> Binder<'a> {
 
     /// The observation of a condition of an `expect` or `always` line whose node range is
     /// `line`. The left operand is `role.reading[.field]` of a role of the file's `uses`
-    /// lines; a bare name is `operand-not-allowed`.
+    /// lines; a bare name is `operand-not-allowed`. A condition of a form this crate does not
+    /// plan yet is `not-supported-yet` on the line before anything else (`is_bound_form`).
     pub(crate) fn condition(
         &mut self,
         condition: &Condition,
         line: ByteRange,
     ) -> Option<Observation> {
+        if !is_bound_form(condition) {
+            self.findings.report(PlanKind::NotSupportedYet, line);
+            return None;
+        }
         let (role, reading, field) = match &condition.left {
             Operand::Reading {
                 role,
                 reading,
                 field,
+                ..
             } => (role, reading, field.as_ref()),
             Operand::Bare(name) => {
                 self.findings
                     .report(PlanKind::OperandNotAllowed, name.range);
                 return None;
             }
+            // Not reached: `is_bound_form` let no other source through.
             _ => {
                 self.findings.report(PlanKind::NotSupportedYet, line);
                 return None;
@@ -263,11 +280,32 @@ impl<'a> Binder<'a> {
     ) -> Option<Value> {
         match value::bind(written, declared, self.input.registry.units()) {
             Ok(bound) => Some(bound),
-            Err(value::NoValue::Finding(kind, range)) => {
+            Err(value::NoValue(kind, range)) => {
                 self.findings.report(kind, place.token(range));
                 None
             }
-            Err(value::NoValue::Later) => None,
         }
     }
+}
+
+/// Whether a condition is of the forms this crate plans: a left operand `role.reading[.field]`
+/// without arguments or a bare name (which has its own finding), and a comparison with, or a
+/// range of, values of the bound forms (`value::is_bound_form`). Every other form of the
+/// grammar (contract 22: a `call` or `$` source, reading arguments, a source alone,
+/// `contains`, `matches`, a string or a tolerance as the value) is `not-supported-yet` here,
+/// whatever the parser made of it (plan W-4).
+fn is_bound_form(condition: &Condition) -> bool {
+    let left = match &condition.left {
+        Operand::Reading { args, .. } => args.is_empty(),
+        Operand::Bare(_) => true,
+        _ => false,
+    };
+    let values = match &condition.test {
+        ConditionTest::Compare { value, .. } => value::is_bound_form(&value.value),
+        ConditionTest::InRange { low, high } => {
+            value::is_bound_form(&low.value) && value::is_bound_form(&high.value)
+        }
+        _ => false,
+    };
+    left && values
 }

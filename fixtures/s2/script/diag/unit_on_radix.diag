@@ -1,0 +1,3 @@
+hbs-diag 1
+5:24 error syntax unit-on-radix 95..96
+6:13 error syntax unit-on-radix 118..120

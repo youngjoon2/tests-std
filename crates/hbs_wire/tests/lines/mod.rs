@@ -17,7 +17,7 @@ use hbs_record::{
     RefusalError,
 };
 use hbs_schema::fixtures::{name, volts};
-use hbs_schema::{ClockName, Decimal, Detail, Quantity, Unit, Value};
+use hbs_schema::{ClockName, Decimal, Detail, Quantity, ScopeSeg, Unit, Value};
 use hbs_wire::record::{decode_line, encode_line};
 use hbs_wire::{Received, WireError};
 
@@ -836,6 +836,49 @@ fn every_closed_spelling_of_a_line_is_checked() {
     assert_eq!(
         error_of(r#"{"k":"tail","n":1}"#),
         WireError::Missing { field: "source" }
+    );
+}
+
+#[test]
+fn a_record_path_takes_only_the_four_segments_of_the_frozen_record_core() {
+    // `hbs_record.md` 4.1: a record path holds `file`, `test:<k>`, `setup` and `teardown`.
+    // `ScopeSeg` reads three more segments since contract 14 was widened. The frozen record
+    // core keeps its stage-1 answer and refuses them (S2-C decisions 11) until contract 29c
+    // widens the record path together with `hbs_record.md`.
+    let enter = pass_line(3);
+    let action = pass_line(4);
+    assert!(enter.contains(r#""path":["file","test:1"]"#));
+    assert!(action.contains(r#""path":["file","test:1","setup"]"#));
+    for segment in ["step:1", "call:7", "iter:1", "step:12"] {
+        assert!(ScopeSeg::parse(segment).is_some(), "{segment} is a segment");
+        let quoted = format!("\"{segment}\"");
+        let cases = [
+            // In place of a stage-1 segment.
+            (enter, enter.replacen("\"test:1\"", &quoted, 1)),
+            (action, action.replacen("\"setup\"", &quoted, 1)),
+            // After the stage-1 segments.
+            (
+                enter,
+                enter.replacen("\"test:1\"]", &format!("\"test:1\",{quoted}]"), 1),
+            ),
+        ];
+        for (line, changed) in cases {
+            assert_ne!(changed, line, "{segment}: the case changed nothing");
+            assert_eq!(
+                error_of(&changed),
+                WireError::WrongType { field: "path" },
+                "{changed}"
+            );
+        }
+    }
+    // The four are read, `teardown` after `test:<k>` too.
+    let teardown = enter.replacen("\"test:1\"]", "\"test:1\",\"teardown\"]", 1);
+    let EventBody::Enter(read) = event("teardown", &teardown).body else {
+        panic!("not an enter line: {teardown}");
+    };
+    assert_eq!(
+        read.step.path,
+        [ScopeSeg::File, ScopeSeg::Test(1), ScopeSeg::Teardown]
     );
 }
 

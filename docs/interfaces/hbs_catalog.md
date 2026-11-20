@@ -262,14 +262,16 @@ impl Registry {
 
 | 결과 | 진단 |
 |---|---|
+| `Ok`이고 1단계의 꼴이 아니다(아래) | `not-supported-yet` |
 | `Err`이고 종류가 `not-supported-yet` | `not-supported-yet` |
 | 그 밖의 `Err` | `condition-invalid` |
-| `Ok`이고 왼쪽이 `Operand::Bare`가 아니다 | `operand-not-allowed` |
+| `Ok`이고 왼쪽이 `Operand::Bare`가 아니다(인자 없는 `역할.읽기[.필드]`) | `operand-not-allowed` |
 | `safe.confirm`의 맨 이름이 이 타입의 읽기가 아니거나 `field` 표가 있는 읽기다 | `member-unknown` |
 | `when`의 맨 이름이 `twin.state`나 `twin.input`의 키가 아니다 | `twin-name-unknown` |
 | 그 밖 | 그 `Condition` 그대로. 범위는 조건 글 안의 위치다 |
 
-- 해석기의 `Err`는 그 진단의 종류가 `ScriptKind::NotSupportedYet.as_str()`와 같으면 `not-supported-yet`이고, 그 밖은 모두 `condition-invalid`다. 해석기의 문장은 `condition-invalid`의 문장 끝에 덧붙는다(문장은 계약이 아니다).
+- 1단계의 꼴: 왼쪽이 맨 이름이나 인자 없는 `역할.읽기[.필드]`이고, 시험이 비교나 범위이며, 값이 수, 양, 낱말인 조건이다. 그 밖의 꼴(계약 22의 읽기 인자, `call`이나 `$`인 원천, 원천만 쓴 조건, `contains`, `matches`, 문자열, `+-`, `0x`·`0b` 수 같은 값)은 다른 어떤 지적보다 먼저 `not-supported-yet`이다(꾸러미 S2-C 계획 W-4). 1단계 해석기는 그런 꼴을 경계 표시의 `Err`로 거절하고, 전체 문법의 해석기(S2-N4a)는 타입으로 읽는다. 어느 쪽이든 이 크레이트의 답은 같다.
+- 해석기의 `Err`는 그 진단의 종류의 철자가 이 크레이트의 `not-supported-yet`(`CatalogKind::NotSupportedYet.as_str()`)과 같으면 `not-supported-yet`이고, 그 밖은 모두 `condition-invalid`다. 경계 표시의 철자는 모든 크레이트에 하나다(계획 C-7). 이 크레이트는 `ScriptKind`를 부르지 않는다. 해석기의 문장은 `condition-invalid`의 문장 끝에 덧붙는다(문장은 계약이 아니다).
 - 진단의 범위는 언제나 그 문자열 값 전체(따옴표 포함)다. TOML 문자열에는 탈출이 있을 수 있어서 조건 안의 위치를 파일의 위치로 옮기지 않는다(`hbs_script.md` 10절).
 - `safe.confirm`의 맨 이름 `r`은 읽기 `r`의 필드 `r`이다. 그래서 필드가 여럿인 읽기는 가리킬 수 없다.
 - 조건의 값이 그 읽기나 변수의 타입에 맞는지는 보지 않는다. 안전 확인은 `hbs_plan`이 역할마다 낮추면서(`PlanSafe::confirm`) 값을 바꾸고, 쌍둥이의 조건은 `hbs_sim`이 평가한다.
@@ -300,7 +302,7 @@ impl Registry {
 | `key-conflict` | `structure` | 서로 배제하는 키가 한 표에 있다(4.2절) | 뒤에 쓰인 키 |
 | `value-type` | `structure` | TOML의 종류가 다르다. 글이 그 키가 받는 꼴이 아니다(인자 타입 낱말, 읽기 등급 낱말, 시간, 리터럴). 빈 `values`, `field`, `when` | 그 값 |
 | `schema-unknown` | `structure` | `schema`가 1이 아니다 | 그 값 |
-| `not-supported-yet` | `structure` | 설계에 있지만 1단계 부분집합 밖의 꼴: `group`, 참거짓이 아닌 `per_channel`, `class = "event"`, 뒤 계약의 인자 타입 낱말, 해석기가 `not-supported-yet`으로 답한 조건 | `group`은 그 키, 나머지는 그 값 |
+| `not-supported-yet` | `structure` | 설계에 있지만 1단계 부분집합 밖의 꼴: `group`, 참거짓이 아닌 `per_channel`, `class = "event"`, 뒤 계약의 인자 타입 낱말, 1단계의 꼴이 아닌 조건(4.4절의 조건. 해석기가 경계 표시로 거절했든 타입으로 읽었든) | `group`은 그 키, 나머지는 그 값 |
 | `dimension-mismatch` | `structure` | 시간이 아닌 `poll_period` | 그 값 |
 | `operand-not-allowed` | `structure` | 조건의 왼쪽이 맨 이름이 아니다 | 그 문자열 값 |
 | `name-invalid` | `syntax` | 이름이어야 하는 키나 글이 이름이 아니다 | 그 키, 또는 그 값 |
@@ -496,7 +498,7 @@ S1-5가 이 문서만 읽고 구현하므로 계약 단위가 정했다. 주도 
 | 8 | `poll_period`는 0보다 크고 ns의 정수배인 시간이다 | 계획: "`poll_period` is required for levels" |
 | 9 | 쌍둥이의 식: `{p}`는 그 동작의 인자, 상태 변수나 입력의 이름은 변수, 그 밖은 리터럴(이름이면 낱말, 아니면 양). `set`의 왼쪽은 상태 변수뿐이다. 리터럴 자리(`state`, `input`, `otherwise`)는 변수를 가리키지 않는다 | 계획 1.2절: "a bare name is a twin state variable or input; anything else is a value literal (quantity or enumeration word)". 파일의 `set = { output = "on" }`이 낱말이어야 한다 |
 | 10 | `value`는 필드 `<읽기>`의 식이다(그래서 필드가 여럿인 읽기에는 쓸 수 없다). `when`과 `otherwise`는 `value`와만 함께 쓰고, `when`은 하나 이상이다 | 계획: "either `value` (single-valued reading) or `fields`; `when` and `otherwise` are optional and come together". 모델의 `otherwise`는 값 하나다 |
-| 11 | 조건: 해석기의 `not-supported-yet`은 그대로 `not-supported-yet`, 다른 해석 오류는 `condition-invalid`, 범위는 문자열 전체. 왼쪽은 맨 이름뿐(`operand-not-allowed`). `safe.confirm`은 값 하나짜리 읽기를 가리킨다 | 계획 2.4절: 받지 않는 피연산자는 그 문맥의 진단. `hbs_script.md` 10절: 복호기는 문자열 전체의 범위로 알린다 |
+| 11 | 조건: 1단계의 꼴이 아닌 조건은 해석기가 경계 표시로 거절했든 타입으로 읽었든 `not-supported-yet`, 다른 해석 오류는 `condition-invalid`, 범위는 문자열 전체. 왼쪽은 맨 이름뿐(`operand-not-allowed`). `safe.confirm`은 값 하나짜리 읽기를 가리킨다 | 계획 2.4절: 받지 않는 피연산자는 그 문맥의 진단. `hbs_script.md` 10절: 복호기는 문자열 전체의 범위로 알린다. 꾸러미 S2-C 계획 W-4 |
 | 12 | `safe.verb`가 동작을 가리키는지 본다(`member-unknown`). 그 동작의 효과 등급과 인자는 보지 않는다 | 계획 3.3절: `confirm`은 같은 타입의 읽기를 가리킨다. `verb`에 대한 말은 없다 |
 | 13 | 복호기는 이름과 꼴만 본다. 식, 리터럴, 조건의 값이 선언된 타입에 맞는지는 보지 않는다 | 계획의 종류 목록에 그런 검사가 없다. 안전 확인은 `hbs_plan`이 낮추고, 쌍둥이는 `hbs_sim`이 평가한다 |
 | 14 | 원칙: 키·값 하나에 진단 하나, 진단이 꼬리를 물지 않는다, 이름 참조는 표 키로 푼다, 진단의 순서(5.4절). 시작이 같은 진단의 순서까지 정했다(계약 16은 그 순서를 정하지 않았다) | 계획: 진단에는 범위가 있다 |

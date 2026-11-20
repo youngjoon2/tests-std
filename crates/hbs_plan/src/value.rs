@@ -14,12 +14,18 @@ use crate::kind::PlanKind;
 const TRUE: &str = "true";
 const FALSE: &str = "false";
 
-/// Why a written value gives no bound value.
-pub(crate) enum NoValue {
-    /// A finding of the binding layer, on this range.
-    Finding(PlanKind, ByteRange),
-    /// A value form of a later contract. The script gave the line its diagnostic.
-    Later,
+/// Why a written value gives no bound value: a finding of the binding layer, on this range.
+pub(crate) struct NoValue(pub(crate) PlanKind, pub(crate) ByteRange);
+
+/// Whether a written value is of a form this crate binds: a number, a quantity or a word.
+/// Every other form of the grammar (contract 22) is `not-supported-yet` here on the value,
+/// whatever the parser made of it (plan W-4): the stage-1 parser holds such a value as a value
+/// of a later form, the full parser as the form itself.
+pub(crate) fn is_bound_form(value: &ValueExpr) -> bool {
+    matches!(
+        value,
+        ValueExpr::Number(_) | ValueExpr::Quantity { .. } | ValueExpr::Word(_)
+    )
 }
 
 /// The written value bound to the declared type, or why it does not bind.
@@ -27,19 +33,22 @@ pub(crate) enum NoValue {
 /// A quantity needs a unit of the table (`unit-missing`, `unit-unknown` on the unit word) of
 /// the declared dimension (`dimension-mismatch`). An integer is a number without a fraction,
 /// a `bool` the word `true` or `false`, an enumeration one of its words. Anything else is
-/// `value-type`. Strings are a later form: the script holds them as `ValueExpr::Unsupported`.
+/// `value-type`. A value of another form than these three (a string, a tolerance, ...) is
+/// `not-supported-yet` before any of this.
 pub(crate) fn bind(
     written: &Spanned<ValueExpr>,
     declared: &ValueType,
     units: &UnitTable,
 ) -> Result<Value, NoValue> {
     let range = written.range;
-    if matches!(written.value, ValueExpr::Unsupported) {
-        return Err(NoValue::Later);
+    if !is_bound_form(&written.value) {
+        return Err(NoValue(PlanKind::NotSupportedYet, range));
     }
-    let not_this = NoValue::Finding(PlanKind::ValueType, range);
+    let not_this = NoValue(PlanKind::ValueType, range);
     match declared {
-        ValueType::Quantity(dimension) => quantity(written, *dimension, units).map(Value::Quantity),
+        ValueType::Quantity(dimension) => {
+            quantity(written, dimension.clone(), units).map(Value::Quantity)
+        }
         ValueType::Int => match &written.value {
             ValueExpr::Number(number) if number.scale() == 0 => Ok(Value::Int(number.mantissa())),
             _ => Err(not_this),
@@ -67,18 +76,18 @@ fn quantity(
 ) -> Result<Quantity, NoValue> {
     match &written.value {
         ValueExpr::Quantity { number, unit } => match units.lookup(&unit.value) {
-            None => Err(NoValue::Finding(PlanKind::UnitUnknown, unit.range)),
+            None => Err(NoValue(PlanKind::UnitUnknown, unit.range)),
             Some(found) if found.dimension != dimension => {
-                Err(NoValue::Finding(PlanKind::DimensionMismatch, written.range))
+                Err(NoValue(PlanKind::DimensionMismatch, written.range))
             }
             Some(found) => Ok(Quantity {
                 value: *number,
                 unit: found.clone(),
             }),
         },
-        ValueExpr::Unsupported => Err(NoValue::Later),
-        ValueExpr::Number(_) => Err(NoValue::Finding(PlanKind::UnitMissing, written.range)),
-        _ => Err(NoValue::Finding(PlanKind::ValueType, written.range)),
+        ValueExpr::Number(_) => Err(NoValue(PlanKind::UnitMissing, written.range)),
+        ValueExpr::Word(_) => Err(NoValue(PlanKind::ValueType, written.range)),
+        _ => Err(NoValue(PlanKind::NotSupportedYet, written.range)),
     }
 }
 
@@ -92,6 +101,6 @@ pub(crate) fn duration(written: &Spanned<ValueExpr>, units: &UnitTable) -> Resul
             QuantityError::Number(DecimalError::Inexact) => PlanKind::DurationNotWholeNs,
             _ => PlanKind::ValueType,
         };
-        NoValue::Finding(kind, written.range)
+        NoValue(kind, written.range)
     })
 }

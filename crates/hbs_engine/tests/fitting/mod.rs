@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use hbs_bench::fixtures::{dut_board_a, dut_two_roles};
 use hbs_bench::{DutProfile, Rail};
-use hbs_catalog::fixtures::{registry_std, supply_v1};
-use hbs_catalog::{DeviceType, Param, Registry, Verb};
+use hbs_catalog::fixtures::{param, registry_std, supply_v1};
+use hbs_catalog::{DeviceType, Registry, Verb};
 use hbs_engine::{Engine, EngineError, RunEnd};
 use hbs_plan::RunnablePlan;
 use hbs_plan::fixtures::runnable_pass;
@@ -211,12 +211,11 @@ const SET_WITHOUT_LIMIT: &str =
 #[test]
 fn arguments_other_than_the_verb_declares_do_not_fit() {
     let with_ramp = supply_with(|kind| {
-        verb_mut(kind, "set").params.push(Param {
-            name: name("ramp"),
-            value_type: ValueType::Quantity(Dimension::Duration),
-            limit: None,
-            required: true,
-        });
+        verb_mut(kind, "set").params.push(param(
+            name("ramp"),
+            ValueType::Quantity(Dimension::Duration),
+            true,
+        ));
     });
     let plan = runnable_of(SET_WITH_RAMP, &with_ramp, &dut_board_a());
     assert_eq!(fits(new(plan.clone(), with_ramp, dut_board_a())), Ok(()));

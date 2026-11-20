@@ -2,8 +2,9 @@
 //! history (contract 13).
 //!
 //! The description document is `docs/interfaces/hbs_text.md`. A document is parsed from its
-//! bytes and kept byte for byte; a buffer edits it with patches, gives every physical line an
-//! id that survives edits, undo and redo, and keeps a bounded history.
+//! bytes and kept byte for byte; a buffer edits it with patches and moves runs of lines,
+//! gives every physical line an id that survives edits, line moves, undo and redo, and keeps a
+//! bounded history. The line move is a skeleton in this stage (`EditError::NotInThisStage`).
 
 mod buffer;
 mod document;

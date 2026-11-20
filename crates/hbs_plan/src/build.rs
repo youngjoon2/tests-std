@@ -6,7 +6,7 @@
 //! conditions), `value` (written values against declared types).
 
 use hbs_schema::{Diagnostic, Name, Nanos, ScopeSeg, Spanned, StepRef};
-use hbs_script::{Node, NodeKind, Script, ValueExpr};
+use hbs_script::{Judge, Node, NodeKind, Script, ValueExpr};
 use hbs_text::{ByteRange, Line, LineId};
 
 use crate::kind::{Findings, PlanKind};
@@ -64,8 +64,10 @@ impl<'a> Binder<'a> {
     }
 
     /// The tests of the file. The file's other lines are `hbt`, the `uses` lines (bound
-    /// before), lines the script left untyped, and the file-scope `setup` and `teardown` of a
-    /// later contract.
+    /// before), lines the script broke, and lines of forms this crate does not plan yet (the
+    /// file-scope `setup` and `teardown`, `import`, `group`, ...): each of those is
+    /// `not-supported-yet`, whether the parser typed the line or held it as a later form
+    /// (plan W-4).
     fn bind_file(&mut self) -> Vec<PlanTest> {
         let script: &'a Script = self.input.script;
         let mut tests = Vec::new();
@@ -85,11 +87,10 @@ impl<'a> Binder<'a> {
                 }
                 NodeKind::Version(_)
                 | NodeKind::Uses(_)
-                | NodeKind::Unsupported(_)
                 | NodeKind::Broken
                 | NodeKind::Uninterpreted => {}
-                // File-scope `setup` and `teardown`, and any other typed line at file depth.
-                // The lines under it are not bound: this one finding stands for them.
+                // File-scope `setup` and `teardown`, and any other line at file depth. The
+                // lines under it are not bound: this one finding stands for them.
                 _ => self.findings.report(PlanKind::NotSupportedYet, node.range),
             }
         }
@@ -138,21 +139,29 @@ impl<'a> Binder<'a> {
     /// The node of one line of a test's body, `setup` or `teardown`, when the line binds.
     fn line(&mut self, node: &'a Node, path: &[ScopeSeg]) -> Option<PlanNode> {
         let kind = match &node.kind {
-            NodeKind::Action(action) => return self.action(node, action, path),
+            // `ROLE.VENDOR.VERB` is a form this crate does not plan yet: it falls to the last
+            // arm.
+            NodeKind::Action(action) if action.vendor.is_none() => {
+                return self.action(node, action, path);
+            }
             NodeKind::Wait(written) => PlanNodeKind::Wait {
                 duration: self.duration(written)?,
             },
-            NodeKind::Expect(condition) => {
-                PlanNodeKind::Check(self.condition(condition, node.range)?)
-            }
+            // A hold `for D` is a form of contract 22 that this crate does not plan yet: such a
+            // line falls to the last arm.
+            NodeKind::Expect(Judge {
+                condition,
+                hold: None,
+            }) => PlanNodeKind::Check(self.condition(condition, node.range)?),
             NodeKind::Always(_) => {
                 self.findings
                     .report(PlanKind::AlwaysNeedsWindow, keyword(node.range, ALWAYS));
                 return None;
             }
-            NodeKind::Unsupported(_) | NodeKind::Broken | NodeKind::Uninterpreted => return None,
-            // A `within` that is not under an action, and any typed line this place does not
-            // take. The lines under it are not bound: this one finding stands for them.
+            NodeKind::Broken | NodeKind::Uninterpreted => return None,
+            // A `within` that is not under an action, and any other line this place does not
+            // take, typed or held as a later form. The lines under it are not bound: this one
+            // finding stands for them.
             _ => {
                 self.findings.report(PlanKind::NotSupportedYet, node.range);
                 return None;
@@ -176,11 +185,10 @@ impl<'a> Binder<'a> {
         }
     }
 
-    /// Reports why a value did not bind. A later value form has its script diagnostic.
+    /// Reports why a value did not bind.
     pub(crate) fn no_value(&mut self, missing: NoValue) {
-        if let NoValue::Finding(kind, range) = missing {
-            self.findings.report(kind, range);
-        }
+        let NoValue(kind, range) = missing;
+        self.findings.report(kind, range);
     }
 
     /// The step of a line inside the scopes `path`: the file's digest and the line's

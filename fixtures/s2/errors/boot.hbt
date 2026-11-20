@@ -1,0 +1,21 @@
+# 설계 6.9절의 흔한 실수를 한 파일에 모은 오류 말뭉치다. 고치지 않는다
+uses supply main
+uses relay ign
+uses console uart
+uses debugger probe
+uses acme.chamber box
+
+test Boot with common mistakes
+  setup
+    main.set voltage=12V limit=2
+    main.on
+  expect uart.line contains $dut.var.boot_banner
+  wait 300 Ms
+  main.set	voltage=12V limit=2A
+  ign.close
+  within 3 s
+    expect main.current in 0.1 A .. 0.5 A
+  probe.go
+    # within 1 s
+      expect uart.line contains "READY"
+  probe.load image="scripts\reset.cmm"

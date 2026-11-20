@@ -1,0 +1,5 @@
+hbs-diag 1
+5:33 error syntax unit-not-ascii 95..98
+7:30 error syntax unit-not-ascii 163..167
+8:31 error syntax unit-not-ascii 198..201
+9:12 error syntax unit-not-ascii 213..216

@@ -1,0 +1,9 @@
+uses supply main
+
+test A window without lines
+  main.on
+    within 1 s
+    within 2 s
+      expect main.output == on
+  wait 100 ms
+  within 1 s

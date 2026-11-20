@@ -1,0 +1,31 @@
+﻿uses supply main
+uses can bus
+
+group power_cycle
+  about 전원을 끄고 off_time 뒤에 다시 켠다
+  param psu supply
+  param off_time duration in 10 ms .. 60 s
+  psu.off
+  wait $off_time
+  psu.on
+
+test Power-cycle regression
+  about 전원을 껐다 켠 뒤 500 ms 안에 CAN 0x123 메시지가 다시 나오는지 확인한다
+  tags regression can
+  duts ecu_a ecu_b                   # 이 두 프로필에만 해당한다. 실행 한 번에는 프로필이 하나다
+
+  setup
+    main.set voltage=$dut.rail.vbat.nominal limit=2A
+    main.on
+    start bus.log as trace
+
+  for each off_time in 100 ms, 1 s, 5 s
+    step Power cycle and bus recovery
+      call power_cycle psu=main off_time=$off_time
+        within 500 ms                # call이 끝난 순간(psu.on의 응답 뒤)부터 센다
+          expect bus.frame id=0x123
+
+  teardown
+    stop trace
+    attach trace                     # 실패한 실행에도 로그가 결과에 남는다
+    main.off

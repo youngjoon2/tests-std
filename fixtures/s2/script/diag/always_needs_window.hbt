@@ -1,0 +1,11 @@
+uses supply main
+
+test Always outside a window
+  setup
+    always main.output == on
+  main.on
+    within 1 s
+      always main.output == on
+  always main.voltage in 11 V .. 13 V
+  step Check
+    always main.output == on

@@ -1,0 +1,9 @@
+hbs-diag 1
+4:1 error structure section-order 33..49
+8:3 error structure section-order 73..89
+13:3 error structure section-order 162..171
+17:5 error structure section-order 232..240
+20:5 error structure section-order 271..277
+23:3 error structure section-order 304..312
+24:1 error structure section-order 313..321
+26:1 error structure section-order 333..338

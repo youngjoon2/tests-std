@@ -1,8 +1,9 @@
 //! Served side of contract 20: an adapter or simulator answers its parent's
 //! requests on its own stdin and stdout. The rules are in
-//! `docs/interfaces/hbs_rpc.md`, section "장비용 추가 (계약 20)".
+//! `docs/interfaces/hbs_rpc.md`, section "장비용 추가 (계약 20)"; sending
+//! notifications (contract 29a) is in its section "묶음 B의 추가 (계약 29a)".
 use crate::{
-    DevicePolicy, EndReason, Error, ErrorKind, Events, Id, Lane, Outcome, Receipt,
+    DevicePolicy, EndReason, Error, ErrorKind, Events, Id, Lane, Outcome, RawValue, Receipt,
     TerminationSignal, platform, queue,
     rpc::{Core, Writer, response_message, worker},
 };
@@ -106,6 +107,17 @@ impl Server {
     pub fn respond(&self, id: &Id, outcome: Outcome<'_>) -> Result<Receipt, Error> {
         self.writer
             .push(response_message(id, outcome)?, Lane::Normal)
+    }
+    /// Send one notification to the parent (contract 29a), through the same
+    /// send queue as `respond` and in call order with it. Refused with
+    /// `Closed` after the output is closed.
+    pub fn notify(&self, method: &str, params: Option<&RawValue>) -> Result<Receipt, Error> {
+        let _ = (method, params);
+        Err(Error::new(
+            ErrorKind::NotInThisStage,
+            "notify",
+            "contract 29a skeleton: notifications from the served side are not in this stage",
+        ))
     }
     /// Write the responses already accepted, then close the output. Later
     /// `respond` calls are refused with `Closed`.

@@ -5,8 +5,8 @@
 //! refusal of values that break the shapes the decoders guarantee (section 4.4), rounds that
 //! do not see each other (section 6.2) and the activation time beyond `u64` (section 6.1).
 
-use hbs_bench::fixtures::sim_board_a;
-use hbs_bench::{InitialState, Rule, RuleEffect, SimModel};
+use hbs_bench::RuleEffect;
+use hbs_bench::fixtures::{initial_state, sim_board_a, sim_model};
 use hbs_catalog::fixtures::supply_v1;
 use hbs_catalog::{DeviceType, ReadingClass, TwinExpr};
 use hbs_schema::fixtures::{amps, name, volts};
@@ -129,10 +129,10 @@ fn a_parameter_the_twin_uses_must_be_given() {
 #[test]
 fn the_expressions_of_a_verb_see_the_state_before_it() {
     let swapping = supply_with(|supply| {
-        supply.twin.state.push(hbs_catalog::TwinVar {
-            name: name("mode"),
-            initial: word("on"),
-        });
+        supply
+            .twin
+            .state
+            .push(hbs_catalog::fixtures::twin_var(name("mode"), word("on")));
         supply.twin.verbs[1].set = vec![
             (name("output"), TwinExpr::Var(name("mode"))),
             (name("mode"), TwinExpr::Var(name("output"))),
@@ -199,12 +199,13 @@ fn values_that_break_the_decoded_shapes_are_refused() {
     );
     assert!(build_with(&supply_v1(), Some(&bare_in_the_model)).is_err());
 
-    let mut unsupported_value = sim_board_a();
-    let ConditionTest::Compare { value, .. } = &mut unsupported_value.rules[0].when[1].test else {
+    // A value form this crate does not take: a string of contract 22 (plan W-4 (3)).
+    let mut later_value = sim_board_a();
+    let ConditionTest::Compare { value, .. } = &mut later_value.rules[0].when[1].test else {
         panic!("the second condition of the board rule is a comparison");
     };
-    value.value = ValueExpr::Unsupported;
-    assert!(build_with(&supply_v1(), Some(&unsupported_value)).is_err());
+    value.value = ValueExpr::Text("on".to_owned());
+    assert!(build_with(&supply_v1(), Some(&later_value)).is_err());
 
     let event = supply_with(|supply| supply.readings[3].class = ReadingClass::Event);
     assert!(build_with(&event, Some(&sim_board_a())).is_err());
@@ -223,19 +224,18 @@ fn the_rules_of_one_round_do_not_see_each_other() {
             compare(CompareOp::Lt, written_quantity("0.1 A", 1, 1, "A")),
         )
     };
-    let rule = |reads: &str, draws: &str| Rule {
-        when: vec![low(reads)],
-        after: Nanos(0),
-        effects: vec![RuleEffect::Draw {
-            role: name(draws),
-            input: name("current"),
-            value: quantity(250, 0, "mA"),
-        }],
+    let rule = |reads: &str, draws: &str| {
+        hbs_bench::fixtures::rule(
+            vec![low(reads)],
+            Nanos(0),
+            vec![RuleEffect::Draw {
+                role: name(draws),
+                input: name("current"),
+                value: quantity(250, 0, "mA"),
+            }],
+        )
     };
-    let on = |role: &str| InitialState {
-        role: name(role),
-        values: vec![(name("output"), word("on"))],
-    };
+    let on = |role: &str| initial_state(name(role), vec![(name("output"), word("on"))]);
     let names: [Name; 2] = [name("main"), name("aux")];
     let supply = supply_v1();
     let roles: Vec<SimRole<'_>> = names
@@ -249,10 +249,7 @@ fn the_rules_of_one_round_do_not_see_each_other() {
         vec![rule("main", "aux"), rule("aux", "main")],
         vec![rule("aux", "main"), rule("main", "aux")],
     ] {
-        let model = SimModel {
-            initial: vec![on("main"), on("aux")],
-            rules,
-        };
+        let model = sim_model(vec![on("main"), on("aux")], rules);
         assert_eq!(
             World::new(&roles, Some(&model), &UnitTable::product()),
             Err(SimError::Unsettled { at: Nanos(0) })

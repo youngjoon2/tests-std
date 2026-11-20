@@ -1,0 +1,3 @@
+hbs-diag 1
+5:11 error syntax space-not-ascii 110..112
+6:11 error syntax space-not-ascii 143..146

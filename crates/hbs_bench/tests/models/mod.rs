@@ -109,6 +109,7 @@ fn condition_matches(condition: &Condition, written: &str) {
             role,
             reading,
             field,
+            ..
         } => {
             named(role);
             named(reading);
