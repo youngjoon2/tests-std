@@ -7,7 +7,7 @@ use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
 
-use hbs_cli::{Command, InputRef, RunRequest, UsageError, parse_args};
+use hbs_cli::{Command, FmtRequest, InputRef, RunRequest, UsageError, parse_args};
 use hbs_engine::RunTarget;
 
 fn words(words: &[&str]) -> Vec<OsString> {
@@ -68,15 +68,35 @@ fn the_full_command_line_is_a_run_request_whatever_the_order() {
 
 #[test]
 fn the_first_argument_is_the_command() {
-    assert_eq!(parse_args(&[]), Err(UsageError::Missing { option: "run" }));
-    for command in ["check", "plan", "fmt", "pack", "probe", "safe", "engine"] {
+    // No command: the spelling names no command, as both `run` and `fmt` are (S2-N5).
+    assert_eq!(
+        parse_args(&[]),
+        Err(UsageError::Missing {
+            option: "<command>"
+        })
+    );
+    for command in ["check", "plan", "pack", "probe", "safe", "engine"] {
         assert_eq!(
             parse_args(&words(&[command, "x"])),
             Err(UsageError::NotSupportedYet { option: command }),
             "{command}"
         );
     }
-    for unknown in ["Run", "go", "--simulated", ""] {
+    // `fmt` is the command of section 19 (S2-N5): what follows it is read by 19.1 (`tests/fmt`).
+    assert_eq!(
+        parse_args(&words(&["fmt", "x.hbt"])),
+        Ok(Command::Fmt(FmtRequest {
+            files: vec![PathBuf::from("x.hbt")],
+            check: false
+        }))
+    );
+    assert_eq!(
+        parse_args(&words(&["fmt", "x"])),
+        Err(UsageError::NotHbt {
+            argument: OsString::from("x")
+        })
+    );
+    for unknown in ["Run", "Fmt", "go", "--simulated", ""] {
         assert_eq!(
             parse_args(&words(&[unknown, "--simulated"])),
             Err(UsageError::Unknown {

@@ -35,7 +35,7 @@ fn every_usage_error_is_its_message_and_the_usage_line_with_code_2() {
             words(&["go", "--out", out_text]),
             "hbs: 알 수 없는 인자: go",
         ),
-        (words(&[]), "hbs: 명령이 없다. 이 단계의 명령은 run 하나다"),
+        (words(&[]), "hbs: 명령이 없다. 이 단계의 명령은 run과 fmt다"),
         (
             words(&[
                 "run",
