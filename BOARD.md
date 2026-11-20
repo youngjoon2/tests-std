@@ -1,7 +1,7 @@
 # BOARD
-updated: 2026-11-21 | main@2aa0684 (origin과 같음) | 2단계: N 물결 1 끝. S2-C2(N 계약 2부)가 일곱 행을 마치고 별도 검토 중. 그다음 S2-C3, S2-N6, S2-N7, S2-CGb2가 함께 시작한다
+updated: 2026-11-21 | main@78149aa (origin은 2aa0684, push 보류: 전체 gate가 G 크레이트 한 줄에서 실패, S2-C2f가 고침) | 2단계: N 계약 2부(S2-C2) 병합. 지금 S2-C2f(g1), S2-N6(n1), S2-N7(n2), S2-C3 행 h1(n3)이 돈다
 
-**지금.** 소유자가 절차를 가볍게 하고 3단계까지 먼저 완성하기로 정했다(ADR 0026). 1단계가 끝났다(f75f328). 2단계(언어 전체와 첫 실행 가능한 앱): N 차선은 계약 1부와 물결 1(S2-N1~N5)이 병합되었고, 계약 2부(S2-C2)가 일곱 행을 마쳐 별도 검토(`hbs_wire`)를 받는 중이다. G 차선은 계약 넷(S2-CGa, a2, b1, c1)과 S2-G1, G1b, G2, G3, G4, 문서 S2-D2, 측정 S2-GM이 병합되었다. 측정으로 문서 한도 2 MiB 유지와 줄 길이 한도 64 KiB를 정했다(S2-CG 결정 20절). 소유자가 할 일은 없다.
+**지금.** 소유자가 절차를 가볍게 하고 3단계까지 먼저 완성하기로 정했다(ADR 0026). 1단계가 끝났다(f75f328). 2단계(언어 전체와 첫 실행 가능한 앱): N 차선은 계약 1부·2부와 물결 1(S2-N1~N5)이 병합되었다. 계약 2부(S2-C2)는 별도 검토의 수정 회차를 거쳐 병합했고, 병합 뒤 전체 gate가 `hbs_workspace`의 패턴 한 줄에서 컴파일되지 않아 S2-C2f가 고친다(그때까지 main을 올리지 않는다). 물결 2a(S2-N6, S2-N7)와 계약 3부(S2-C3)가 돈다. G 차선은 계약 넷과 물결 1·2의 다섯, 문서, 측정이 병합되었고 다음은 S2-CGb2(S2-C2f 뒤). 소유자가 할 일은 없다.
 
 **소유자 지시(2026-11-19 밤, 말 그대로).** "그대로 계속 진행해줘. 멈추지말고 구현까지 진행", "끝가지 진행", "완료될때까지 진행". 주도 세션은 묻지 않고 단계를 이어간다. 소유자에게 남기는 것은 문서가 소유자 몫으로 정한 것뿐이다.
 
@@ -49,17 +49,18 @@ updated: 2026-11-21 | main@2aa0684 (origin과 같음) | 2단계: N 물결 1 끝.
 | S2-G1 | G 물결 1: 편집기의 장식, 완성·빠른 수정 메뉴, 진단 동작, 탭 다시 누름 | G | merged(5013299) | 판정은 `S2-CG\decisions.md` 12절 |
 | S2-G1b | 키트 계약 변경: 조합을 확정한 글의 완성 묻기, 28절 문서 정리 | G | merged(4775697) | 판정은 `S2-CG\decisions.md` 17절 |
 | S2-D2 | 문서: `ux.md`의 Zed와 다른 점과 [출발점], 화면 확인표 1차의 목록, `interfaces.md` 4.4·4.10, 설정 키의 이름, 설계 10장 | G | merged(150922b) | 판정은 `S2-CG\decisions.md` 18절 |
-| S2-CGb2 | 계약 27 행 a2: `hbs_workspace` 1부 b의 표면, 줄 길이 한도(GD-21, ADR 0029 초안) | G | 지시 써 둠, S2-C2 병합 뒤 g1 | 그다음 S2-G3b(S2-N8 뒤), S2-G5, S2-G6 |
+| S2-CGb2 | 계약 27 행 a2: `hbs_workspace` 1부 b의 표면, 줄 길이 한도(GD-21, ADR 0029 초안) | G | 지시 써 둠, S2-C2f 병합 뒤 | 그다음 S2-G3b(S2-N8 뒤), S2-G5, S2-G6 |
 | S2-GM | 측정 예: 큰 문서의 타자와 넘기기 | G | merged(08480de) | 판정은 `S2-CG\decisions.md` 19절. GD-15·21은 릴리스 측정 뒤 |
 | S2-G3 | G 물결 1: `hbs_workspace` 1부의 본문 | G | merged(ac50251) | 판정은 `S2-CG\decisions.md` 14절. 다음은 S2-CGb2(S2-C2 병합 뒤) |
 | S2-G4 | G 물결 2: `hbs_shell` 파일 찾기, 창 닫기, 물음 | G | merged(4cc3f38) | 판정은 `S2-CG\decisions.md` 16절 |
 | S2-CGb1 | 계약 27 행 a: `hbs_workspace` 1부의 표면, 확인할 것 2, 5, 6, 9, 10 | G | merged(cb1d856) | 판정은 `S2-CG\decisions.md` 11절. 다음은 S2-G3(지시 써 둠, g1이 비면) |
 | S2-CGc1 | G 계약: 네 크레이트를 들임(`hbs_view_source` 1부, `hbs_view_explorer`, `hbs_view_settings`, `hbstudio` 1부), 확인할 것 1, 3(OD-17 (a)) | G | merged(4452822) | 판정은 `S2-CG\decisions.md` 13절 |
 | S2-G2 | G 물결 1: `hbs_view_source` 1부(원문 뷰의 본문, 바이트 시험) | G | merged(1614c26) | 판정은 `S2-CG\decisions.md` 15절 |
-| S2-C2 | N 계약 2부: 행 d1~g(계약 23, 24, 29b·c, 26, 30). 타입 다섯 | N, n1(가지), n2(main과 합친 트리 `pkg/S2-C2m`) | review, 커밋 55512b0. 인수 gate PASS, main과 합친 트리의 핵심 gate PASS | 검토 판정 → 수정 회차(n2) → 병합. 요청의 판정은 `S2-C\decisions.md` 23절 |
-| S2-C3 | N 계약 3부: 행 h1(3a로 먼저 병합) → h2+29c → i1+i2 → i3 → j1 → j2 → j3. 결정 23절의 넓힘(`Value::Unit`, 기록의 값과 머리, `as` 철자 둘) | N | 지시와 범위 써 둠, S2-C2 병합 뒤 | 끝에 별도 검토 |
-| S2-N6, S2-N7 | 물결 2a: `hbs_catalog`, `hbs_bench` | N | 지시와 범위 써 둠, S2-C2 병합 뒤 | 그다음 S2-N8(2b), S2-C4 |
-| S2-C4 | 계약 24 변경: `debugger@1` 쌍둥이의 `reset`, `hbs_catalog.md`의 예 | N | 계획(결정 23절의 9) | S2-N6 병합 뒤, S2-N10 앞 |
+| S2-C2 | N 계약 2부: 행 d1~g(계약 23, 24, 29b·c, 26, 30). 타입 다섯 | N | merged(e667866, 별도 검토 수정 필요 → 수정 회차 33dbc98, main과 합친 트리에서) | 판정은 `S2-C\decisions.md` 23~26절 |
+| S2-C2f | 수정: S2-C2 병합 뒤 `hbs_workspace`의 `TomlError::Syntax` 패턴 | G, g1 | running, base 78149aa | 병합, 전체 gate, push. 그다음 g1에 S2-CGb2 |
+| S2-C3 | N 계약 3부: 행 h1(3a로 먼저 병합) → h2+29c → i1+i2 → i3 → j1 → j2 → j3. 결정 23~25절의 넓힘 | N, n3 | running(행 h1), base 78149aa | h1 병합(3a) 뒤 나머지 행, 끝에 별도 검토 |
+| S2-N6, S2-N7 | 물결 2a: `hbs_catalog`, `hbs_bench` | N, n1, n2 | running, base 78149aa | 그다음 S2-C4, S2-N8(2b) |
+| S2-C4 | 계약 변경: 조각이 파일 바이트를 싣는다(적재 문제의 발췌), `debugger@1` 쌍둥이의 `reset`, `hbs_catalog.md`의 예 | N | 지시와 범위 써 둠 | S2-N6 병합 뒤, S2-N8과 S2-N10 앞 |
 | S2-N4a | 물결 1a: `hbs_script` 1부(문법 전체의 해석, 표지 없앰) | N | merged(54acab9) | 판정은 `S2-C\decisions.md` 16절 |
 | S2-N4b | 물결 1b: `hbs_script` 2부(소유, 편집, 빠른 수정, 표준 표기) | N | merged(037a3bb) | 판정은 `S2-C\decisions.md` 19절 |
 | S2-N5 | 물결 1c: `hbs fmt` | N | merged(2aa0684, 검토 수정 회차 포함) | 판정은 `S2-C\decisions.md` 21, 22절 |
