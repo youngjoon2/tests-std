@@ -31,6 +31,10 @@ pub fn encode_line(event: &Event) -> Result<String, WireError> {
 
 /// One record line (without its line ending) as an event, with the names of the members this
 /// version does not know.
+///
+/// A decimal is read in the standard spelling of [`hbs_schema::Decimal`] only (the text its
+/// `Display` writes, `hbs_record.md` 4.1); another spelling of a number, such as `+12` or
+/// `-0`, is [`WireError::WrongType`] and is never written back as other digits.
 pub fn decode_line(line: &str) -> Result<Received<Event>, WireError> {
     line_read::decode(line)
 }
