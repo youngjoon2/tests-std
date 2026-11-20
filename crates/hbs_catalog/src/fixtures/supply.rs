@@ -10,8 +10,8 @@ use hbs_script::fixtures::{compare, condition, word};
 use hbs_script::{CompareOp, Condition};
 
 use crate::{
-    DeviceType, Param, Reading, ReadingClass, ReadingField, SafeState, Twin, TwinExpr, TwinReading,
-    TwinVar, TwinVerb, Verb,
+    DeviceType, EffectDecl, Param, Reading, ReadingClass, ReadingField, SafeDecl, SafeState, Twin,
+    TwinExpr, TwinReading, TwinVar, TwinVerb, Verb,
 };
 
 /// The type file `packs/std/types/supply.type.toml`.
@@ -130,38 +130,37 @@ pub fn tree_supply_v1() -> Tree {
         .finish()
 }
 
-/// The type that decoding [`tree_supply_v1`] gives.
+/// The type that decoding [`tree_supply_v1`] gives. Every member contract 24 added is
+/// "nothing declared": the stage-1 file declares none of them.
 pub fn supply_v1() -> DeviceType {
     DeviceType {
         id: type_id("supply", 1),
+        title: None,
+        help: None,
         per_channel: true,
-        safe: SafeState {
+        safe: SafeDecl::Fixed(SafeState {
             verb: name("off"),
             confirm: output_is("output == off", "off"),
-        },
+        }),
         limit_kinds: vec![name("voltage"), name("current")],
+        groups: Vec::new(),
         verbs: vec![
-            Verb {
-                name: name("set"),
-                effect: EffectClass::Setpoint,
-                params: vec![
+            stage_one_verb(
+                "set",
+                EffectClass::Setpoint,
+                vec![
                     param("voltage", Dimension::Voltage, "voltage"),
                     param("limit", Dimension::Current, "current"),
                 ],
-                requires_fresh: Vec::new(),
-            },
-            Verb {
-                name: name("on"),
-                effect: EffectClass::Energize,
-                params: Vec::new(),
-                requires_fresh: vec![name("setpoint")],
-            },
-            Verb {
-                name: name("off"),
-                effect: EffectClass::DeEnergize,
-                params: Vec::new(),
-                requires_fresh: Vec::new(),
-            },
+                Vec::new(),
+            ),
+            stage_one_verb(
+                "on",
+                EffectClass::Energize,
+                Vec::new(),
+                vec![name("setpoint")],
+            ),
+            stage_one_verb("off", EffectClass::DeEnergize, Vec::new(), Vec::new()),
         ],
         readings: vec![
             level(
@@ -195,16 +194,23 @@ pub fn supply_v1() -> DeviceType {
                     ]),
                     unit: None,
                     limit: None,
+                    not_known: Vec::new(),
                 }],
             ),
         ],
-        twin: Twin {
+        streams: Vec::new(),
+        units: Vec::new(),
+        twin: Some(Twin {
             state: vec![
                 var("voltage", Value::Quantity(volts(0, 0))),
                 var("limit", Value::Quantity(amps(0, 0))),
                 var("output", Value::Word(name("off"))),
             ],
             inputs: vec![var("current", Value::Quantity(amps(0, 0)))],
+            tables: Vec::new(),
+            groups: Vec::new(),
+            streams: Vec::new(),
+            rating: Vec::new(),
             verbs: vec![
                 TwinVerb {
                     verb: name("set"),
@@ -212,14 +218,23 @@ pub fn supply_v1() -> DeviceType {
                         (name("voltage"), TwinExpr::Param(name("voltage"))),
                         (name("limit"), TwinExpr::Param(name("limit"))),
                     ],
+                    put: Vec::new(),
+                    emit: Vec::new(),
+                    later: Vec::new(),
                 },
                 TwinVerb {
                     verb: name("on"),
                     set: vec![(name("output"), TwinExpr::Literal(Value::Word(name("on"))))],
+                    put: Vec::new(),
+                    emit: Vec::new(),
+                    later: Vec::new(),
                 },
                 TwinVerb {
                     verb: name("off"),
                     set: vec![(name("output"), TwinExpr::Literal(Value::Word(name("off"))))],
+                    put: Vec::new(),
+                    emit: Vec::new(),
+                    later: Vec::new(),
                 },
             ],
             readings: vec![
@@ -251,7 +266,8 @@ pub fn supply_v1() -> DeviceType {
                     otherwise: None,
                 },
             ],
-        },
+            rules: Vec::new(),
+        }),
     }
 }
 
@@ -270,6 +286,29 @@ fn output_is(text: &str, value: &str) -> Condition {
     condition(text, &["output"], compare(CompareOp::Eq, word(value)))
 }
 
+/// A base verb of the stage-1 file: one effect class, none of the keys contract 24 adds.
+fn stage_one_verb(
+    verb_name: &str,
+    effect: EffectClass,
+    params: Vec<Param>,
+    requires_fresh: Vec<hbs_schema::Name>,
+) -> Verb {
+    Verb {
+        name: name(verb_name),
+        group: None,
+        effect: EffectDecl::Always(effect),
+        params,
+        outputs: Vec::new(),
+        requires_fresh,
+        confirmed_by: None,
+        pair: None,
+        timing: None,
+        typical: None,
+        title: None,
+        help: None,
+    }
+}
+
 /// A required parameter that holds a quantity and is held against a limit kind.
 fn param(param_name: &str, dimension: Dimension, limit: &str) -> Param {
     Param {
@@ -277,6 +316,11 @@ fn param(param_name: &str, dimension: Dimension, limit: &str) -> Param {
         value_type: ValueType::Quantity(dimension),
         limit: Some(name(limit)),
         required: true,
+        default: None,
+        primary: false,
+        range: None,
+        filter: None,
+        help: None,
     }
 }
 
@@ -284,10 +328,16 @@ fn param(param_name: &str, dimension: Dimension, limit: &str) -> Param {
 fn level(reading_name: &str, origin: Origin, fields: Vec<ReadingField>) -> Reading {
     Reading {
         name: name(reading_name),
+        group: None,
         class: ReadingClass::Level,
         origin,
         fields,
+        default_field: None,
+        params: Vec::new(),
         poll_period: Some(POLL_PERIOD),
+        derived: None,
+        title: None,
+        help: None,
     }
 }
 
@@ -303,6 +353,7 @@ fn quantity_field(
         value_type: ValueType::Quantity(dimension),
         unit: Some(unit(symbol)),
         limit: limit.map(name),
+        not_known: Vec::new(),
     }
 }
 

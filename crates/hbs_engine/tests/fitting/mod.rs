@@ -8,7 +8,7 @@ use std::sync::Arc;
 use hbs_bench::fixtures::{dut_board_a, dut_two_roles};
 use hbs_bench::{DutProfile, Rail};
 use hbs_catalog::fixtures::{param, registry_std, supply_v1};
-use hbs_catalog::{DeviceType, Registry, Verb};
+use hbs_catalog::{DeviceType, EffectDecl, Registry, SafeDecl, SafePosition, SafeState, Verb};
 use hbs_engine::{Engine, EngineError, RunEnd};
 use hbs_plan::RunnablePlan;
 use hbs_plan::fixtures::runnable_pass;
@@ -44,6 +44,14 @@ fn supply_with(change: impl FnOnce(&mut DeviceType)) -> Registry {
     let mut kind = supply_v1();
     change(&mut kind);
     registry_of(kind)
+}
+
+/// The one fixed safe state of a stage-1 type (contract 24 made `safe` an enumeration).
+fn fixed_mut(kind: &mut DeviceType) -> &mut SafeState {
+    match &mut kind.safe {
+        SafeDecl::Fixed(state) => state,
+        other => panic!("supply@1 has the safe declaration {other:?}"),
+    }
 }
 
 fn verb_mut<'k>(kind: &'k mut DeviceType, verb: &str) -> &'k mut Verb {
@@ -108,30 +116,32 @@ fn a_registry_without_the_exact_type_id_does_not_fit() {
 /// safe state is another cannot change them.
 #[test]
 fn a_safe_state_other_than_the_type_declares_does_not_fit() {
-    let safe_on = supply_with(|kind| kind.safe.verb = name("on"));
+    let safe_on = supply_with(|kind| fixed_mut(kind).verb = name("on"));
     assert_eq!(
         fits(new(runnable_pass(), safe_on, dut_board_a())),
         mismatch("main")
     );
-    let off_energizes = supply_with(|kind| verb_mut(kind, "off").effect = EffectClass::Energize);
+    let off_energizes = supply_with(|kind| {
+        verb_mut(kind, "off").effect = EffectDecl::Always(EffectClass::Energize)
+    });
     assert_eq!(
         fits(new(runnable_pass(), off_energizes, dut_board_a())),
         mismatch("main")
     );
     let other_word =
-        supply_with(|kind| kind.safe.confirm = parse_condition("output == on").unwrap());
+        supply_with(|kind| fixed_mut(kind).confirm = parse_condition("output == on").unwrap());
     assert_eq!(
         fits(new(runnable_pass(), other_word, dut_board_a())),
         mismatch("main")
     );
     let other_op =
-        supply_with(|kind| kind.safe.confirm = parse_condition("output != off").unwrap());
+        supply_with(|kind| fixed_mut(kind).confirm = parse_condition("output != off").unwrap());
     assert_eq!(
         fits(new(runnable_pass(), other_op, dut_board_a())),
         mismatch("main")
     );
     let other_reading =
-        supply_with(|kind| kind.safe.confirm = parse_condition("voltage < 1 V").unwrap());
+        supply_with(|kind| fixed_mut(kind).confirm = parse_condition("voltage < 1 V").unwrap());
     assert_eq!(
         fits(new(runnable_pass(), other_reading, dut_board_a())),
         mismatch("main")
@@ -283,4 +293,44 @@ fn limits_are_not_looked_at_when_the_engine_is_made() {
     let ran = drive(&mut engine, started(&["main"]), &mut twin);
     assert_eq!(ran.end, RunEnd::Completed);
     assert_eq!(ran.members(), ["output"], "only the confirm read is a call");
+}
+
+/// Contract 24: a safe state the role chooses, a type without one, and a verb of the plan whose
+/// effect depends on the role's safe position are declarations this engine does not run yet
+/// (S2-C plan W-2): the role does not fit.
+#[test]
+fn a_safe_state_or_an_effect_chosen_by_the_role_does_not_fit_yet() {
+    let by_side = EffectDecl::BySafeSide {
+        toward_safe: EffectClass::DeEnergize,
+        otherwise: EffectClass::Energize,
+    };
+    let on_by_side = supply_with(|kind| verb_mut(kind, "on").effect = by_side);
+    assert_eq!(
+        fits(new(runnable_pass(), on_by_side, dut_board_a())),
+        mismatch("main")
+    );
+    let off_by_side = supply_with(|kind| verb_mut(kind, "off").effect = by_side);
+    assert_eq!(
+        fits(new(runnable_pass(), off_by_side, dut_board_a())),
+        mismatch("main")
+    );
+    let by_role = supply_with(|kind| {
+        let off = fixed_mut(kind).clone();
+        kind.safe = SafeDecl::ByRole {
+            positions: vec![SafePosition {
+                word: name("off"),
+                reach: Some(off),
+            }],
+            default: Some(name("off")),
+        };
+    });
+    assert_eq!(
+        fits(new(runnable_pass(), by_role, dut_board_a())),
+        mismatch("main")
+    );
+    let without = supply_with(|kind| kind.safe = SafeDecl::None);
+    assert_eq!(
+        fits(new(runnable_pass(), without, dut_board_a())),
+        mismatch("main")
+    );
 }

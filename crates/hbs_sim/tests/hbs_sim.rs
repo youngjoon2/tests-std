@@ -5,7 +5,8 @@
 //! show, the bound on settling at one instant, the bound on the activation times one advance
 //! passes, the property tests of section 14, the listed traits and public fields of the plain
 //! types, the list of the error variants, and the facts of the type and model fixtures that
-//! the reference tables are written from.
+//! the reference tables are written from; and the twins of contract 24 this world does not run
+//! yet.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -22,3 +23,4 @@ mod start;
 mod support;
 mod surface;
 mod timing;
+mod twin_forms;

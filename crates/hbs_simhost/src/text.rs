@@ -146,6 +146,12 @@ pub fn sim_error(error: &SimError) -> String {
         SimError::Value(error) => {
             format!("an exact calculation has no result: {}", quantity(error))
         }
+        SimError::NoTwin(role) => format!(
+            "the type of role {} declares no twin and cannot be simulated",
+            role.as_str()
+        ),
+        SimError::NotInThisStage => "a twin holds a form this simulator does not run yet                                      (not in this stage)"
+            .to_owned(),
     }
 }
 

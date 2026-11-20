@@ -2,7 +2,7 @@
 //! DUT profile, and the type's safe state lowered for the role (description document, section
 //! 4.1).
 
-use hbs_catalog::{DeviceType, TypeLookup};
+use hbs_catalog::{DeviceType, EffectDecl, SafeDecl, TypeLookup};
 use hbs_schema::{Name, TypeName};
 use hbs_script::{NodeKind, Operand, Script, Uses};
 use hbs_text::ByteRange;
@@ -119,12 +119,25 @@ impl<'a> Binder<'a> {
     /// The type file is not this document, so a finding about the safe state of a type is
     /// put on the type token `at` of the `uses` line. A decoded type always has its safe
     /// verb and a bare-name confirmation of a reading it has.
+    ///
+    /// A safe state the role chooses (`SafeDecl::ByRole`), a type without one
+    /// (`SafeDecl::None`) and a safe verb whose effect depends on the role are forms of
+    /// contract 24 this binder does not implement yet: `not-supported-yet` at `at` (S2-C plan
+    /// W-2; the wave package of this crate binds them with `DeviceType::safe_for`).
     fn safe(&mut self, kind: &'a DeviceType, role: &Name, at: ByteRange) -> Option<PlanSafe> {
-        let Some(verb) = kind.verb(&kind.safe.verb) else {
+        let SafeDecl::Fixed(declared) = &kind.safe else {
+            self.findings.report(PlanKind::NotSupportedYet, at);
+            return None;
+        };
+        let Some(verb) = kind.verb(&declared.verb) else {
             self.findings.report(PlanKind::Unresolved, at);
             return None;
         };
-        let confirm = &kind.safe.confirm;
+        let EffectDecl::Always(effect) = verb.effect else {
+            self.findings.report(PlanKind::NotSupportedYet, at);
+            return None;
+        };
+        let confirm = &declared.confirm;
         let reading = match &confirm.left {
             Operand::Bare(reading) => reading,
             Operand::Reading { .. } => {
@@ -139,7 +152,7 @@ impl<'a> Binder<'a> {
         let confirm = self.observe(role, kind, reading, None, &confirm.test, Place::All(at))?;
         Some(PlanSafe {
             verb: verb.name.clone(),
-            effect: verb.effect,
+            effect,
             confirm,
         })
     }

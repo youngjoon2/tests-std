@@ -9,6 +9,7 @@ use hbs_schema::{Decoded, Dimension, Nanos, Quantity, TreeKind, UnitTable, Value
 use hbs_script::parse_condition;
 
 use crate::cases::{Case, blank, header, inline, pair, supply, text, texts};
+use crate::support::{fixed_safe, twin_of, twin_of_mut};
 
 /// ACC-1.9, type part: the type file is loaded.
 #[test]
@@ -30,8 +31,11 @@ fn the_conditions_are_those_the_condition_grammar_reads() {
     let Some(supply) = decode_type(&tree_supply_v1(), &UnitTable::product()).value else {
         panic!("the std type file does not decode");
     };
-    assert_eq!(Ok(supply.safe.confirm), parse_condition("output == off"));
-    for reading in &supply.twin.readings[..2] {
+    assert_eq!(
+        Ok(fixed_safe(&supply).confirm.clone()),
+        parse_condition("output == off")
+    );
+    for reading in &twin_of(&supply).readings[..2] {
         assert_eq!(reading.when.len(), 1);
         assert_eq!(Ok(reading.when[0].clone()), parse_condition("output == on"));
     }
@@ -112,7 +116,7 @@ fn an_absent_optional_key_is_an_empty_list() {
         .build("optional_absent");
     let mut expected = supply_v1();
     expected.verbs[1].requires_fresh.clear();
-    expected.twin.verbs.pop();
+    twin_of_mut(&mut expected).verbs.pop();
     assert_eq!(decoded(&case), expected);
 }
 
@@ -146,12 +150,13 @@ fn a_type_may_declare_no_limit_kind_no_verb_and_no_reading() {
             value_type: ValueType::Enum(vec![name("off")]),
             unit: None,
             limit: None,
+            not_known: Vec::new(),
         }]
     );
-    assert!(value.twin.state.is_empty());
-    assert!(value.twin.inputs.is_empty());
-    assert!(value.twin.verbs.is_empty());
-    assert!(value.twin.readings.is_empty());
+    assert!(twin_of(&value).state.is_empty());
+    assert!(twin_of(&value).inputs.is_empty());
+    assert!(twin_of(&value).verbs.is_empty());
+    assert!(twin_of(&value).readings.is_empty());
 }
 
 /// The ten type words of section 4.3, each to its value type, in file order.
@@ -187,6 +192,11 @@ fn every_type_word_of_stage_one_is_its_value_type() {
             value_type,
             limit: None,
             required: true,
+            default: None,
+            primary: false,
+            range: None,
+            filter: None,
+            help: None,
         })
         .collect();
     assert_eq!(value.verbs[2].params, expected);
@@ -245,7 +255,8 @@ fn the_twin_reads_parameters_variables_words_and_quantities_as_written() {
             vec![text("value", "outputs")],
         )
         .build("twin_forms");
-    let twin = decoded(&case).twin;
+    let value = decoded(&case);
+    let twin = twin_of(&value);
     assert_eq!(twin.state[0].initial, Value::Quantity(volts(150, 2)));
     assert_eq!(
         twin.state[1].initial,

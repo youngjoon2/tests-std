@@ -7,7 +7,7 @@ use crate::declared::Lookup;
 use crate::decode::{Decoder, NameList, all};
 use crate::findings::slots;
 use crate::kind::CatalogKind;
-use crate::model::{Param, Reading, ReadingClass, ReadingField, Verb};
+use crate::model::{EffectDecl, Param, Reading, ReadingClass, ReadingField, Verb};
 
 /// The keys of a reading table, in the order of the table of keys. `unit`, `values` and
 /// `field` are a group of which exactly one stands.
@@ -52,9 +52,19 @@ impl Decoder<'_, '_> {
         };
         Some(Verb {
             name: name?,
-            effect: effect?,
+            // The stage-1 subset reads base verbs only, with one effect class, and none of
+            // the keys contract 24 adds (`hbs_catalog.md` 16): each is "nothing declared".
+            group: None,
+            effect: EffectDecl::Always(effect?),
             params: params?,
+            outputs: Vec::new(),
             requires_fresh: requires_fresh?,
+            confirmed_by: None,
+            pair: None,
+            timing: None,
+            typical: None,
+            title: None,
+            help: None,
         })
     }
 
@@ -85,6 +95,11 @@ impl Decoder<'_, '_> {
             limit: limit?,
             // Stage 1 has no key that declares a default: every parameter is required.
             required: true,
+            default: None,
+            primary: false,
+            range: None,
+            filter: None,
+            help: None,
         })
     }
 
@@ -157,21 +172,29 @@ impl Decoder<'_, '_> {
                 value_type: ValueType::Quantity(unit.dimension.clone()),
                 unit: Some(unit),
                 limit: None,
+                not_known: Vec::new(),
             }],
             Values::Words(words) => vec![ReadingField {
                 name: name.clone(),
                 value_type: ValueType::Enum(words),
                 unit: None,
                 limit: None,
+                not_known: Vec::new(),
             }],
             Values::Fields(fields) => fields,
         };
         Some(Reading {
             name,
+            group: None,
             class: class?,
             origin: origin?,
             fields,
+            default_field: None,
+            params: Vec::new(),
             poll_period: Some(poll_period?),
+            derived: None,
+            title: None,
+            help: None,
         })
     }
 
@@ -254,6 +277,7 @@ impl Decoder<'_, '_> {
             value_type: ValueType::Quantity(unit.dimension.clone()),
             unit: Some(unit),
             limit: limit?,
+            not_known: Vec::new(),
         })
     }
 

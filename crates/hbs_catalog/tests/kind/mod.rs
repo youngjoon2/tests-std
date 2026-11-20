@@ -1,6 +1,7 @@
 //! `CatalogKind::as_str`: the fixed names of the findings, against a list written by hand
-//! from the description document (`docs/interfaces/hbs_catalog.md`, section 5.2), in the order of
-//! that table, with the layer that table gives each kind.
+//! from the description document (`docs/interfaces/hbs_catalog.md`, section 5.2 and, for the
+//! kinds contract 24 adds after them, section 16.11), in the order of those tables, with the
+//! layer they give each kind.
 
 use hbs_catalog::CatalogKind;
 use hbs_schema::Layer;
@@ -8,7 +9,7 @@ use hbs_schema::Layer;
 /// Every kind with its fixed name and its layer. `not-supported-yet` is the one name of the
 /// subset boundary (plan C-7); a failure that the DUT decoder or the planner also reports has
 /// their name.
-pub const NAMES: [(CatalogKind, &str, Layer); 20] = [
+pub const NAMES: [(CatalogKind, &str, Layer); 32] = [
     (CatalogKind::KeyUnknown, "key-unknown", Layer::Structure),
     (CatalogKind::KeyMissing, "key-missing", Layer::Structure),
     (CatalogKind::KeyConflict, "key-conflict", Layer::Structure),
@@ -61,6 +62,43 @@ pub const NAMES: [(CatalogKind, &str, Layer); 20] = [
         "twin-name-unknown",
         Layer::Binding,
     ),
+    // Contract 24 (section 16.11).
+    (CatalogKind::FieldUnknown, "field-unknown", Layer::Binding),
+    (CatalogKind::ParamUnknown, "param-unknown", Layer::Binding),
+    (
+        CatalogKind::SafeWordUnknown,
+        "safe-word-unknown",
+        Layer::Binding,
+    ),
+    (CatalogKind::WordUnknown, "word-unknown", Layer::Binding),
+    (
+        CatalogKind::ExtractUnknown,
+        "extract-unknown",
+        Layer::Syntax,
+    ),
+    (CatalogKind::UnitForeign, "unit-foreign", Layer::Binding),
+    (
+        CatalogKind::PrimaryConflict,
+        "primary-conflict",
+        Layer::Binding,
+    ),
+    (CatalogKind::RangeInvalid, "range-invalid", Layer::Syntax),
+    (CatalogKind::RangeOrder, "range-order", Layer::Structure),
+    (
+        CatalogKind::PairIncomplete,
+        "pair-incomplete",
+        Layer::Binding,
+    ),
+    (
+        CatalogKind::EffectSideUnknown,
+        "effect-side-unknown",
+        Layer::Binding,
+    ),
+    (
+        CatalogKind::TwinIncomplete,
+        "twin-incomplete",
+        Layer::Binding,
+    ),
 ];
 
 /// The layer section 5.2 gives `kind`.
@@ -94,7 +132,19 @@ fn listed(kind: CatalogKind) -> bool {
         | CatalogKind::MemberUnknown
         | CatalogKind::LimitKindUndeclared
         | CatalogKind::FreshUnknown
-        | CatalogKind::TwinNameUnknown => NAMES.iter().any(|(named, _, _)| *named == kind),
+        | CatalogKind::TwinNameUnknown
+        | CatalogKind::FieldUnknown
+        | CatalogKind::ParamUnknown
+        | CatalogKind::SafeWordUnknown
+        | CatalogKind::WordUnknown
+        | CatalogKind::ExtractUnknown
+        | CatalogKind::UnitForeign
+        | CatalogKind::PrimaryConflict
+        | CatalogKind::RangeInvalid
+        | CatalogKind::RangeOrder
+        | CatalogKind::PairIncomplete
+        | CatalogKind::EffectSideUnknown
+        | CatalogKind::TwinIncomplete => NAMES.iter().any(|(named, _, _)| *named == kind),
     }
 }
 
@@ -125,6 +175,12 @@ fn a_name_is_lowercase_words_joined_by_hyphens() {
             .all(|word| !word.is_empty() && word.bytes().all(|byte| byte.is_ascii_lowercase()));
         assert!(words_only, "{name}");
     }
+}
+
+/// The kind contract 24 names (S2-C plan, contract 24: `twin-incomplete`) has that spelling.
+#[test]
+fn the_kind_contract_24_names_keeps_its_spelling() {
+    assert_eq!(CatalogKind::TwinIncomplete.as_str(), "twin-incomplete");
 }
 
 /// The kinds plan contract 17 lists keep the plan's spelling.

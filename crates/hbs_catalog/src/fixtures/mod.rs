@@ -14,6 +14,11 @@
 //!   [`safe_state`], [`verb`], [`param`], [`reading`], [`reading_field`], [`twin`],
 //!   [`twin_var`], [`twin_verb`], [`twin_reading`]): the value with every member a later
 //!   contract adds "nothing declared" (S2-C plan W-3).
+//! - The staged std pack of contract 24 (`fixtures/s2/packs/std/`, S2-C plan W-5):
+//!   [`TEXT_STD_MANIFEST`] and the six type files, [`TEXT_DIGESTS_STD`], a digest per file,
+//!   and the types the full decoder must give for the six files ([`std_supply_v1`],
+//!   [`std_relay_v1`], [`std_debugger_v1`], [`std_console_v1`], [`std_can_v1`],
+//!   [`std_raw_v1`]). The stage-1 values above keep their meaning until the cutover.
 //!
 //! Nothing here calls [`decode_type`](crate::decode_type), [`Registry::new`](crate::Registry::new),
 //! a TOML reader, `parse_condition`, or a parser of numbers and quantities. A helper that is
@@ -22,6 +27,7 @@
 
 mod builders;
 mod registry;
+mod std_pack;
 mod supply;
 
 pub use builders::{
@@ -30,4 +36,10 @@ pub use builders::{
 };
 
 pub use registry::{registry_std, registry_two_majors, registry_with_destructive};
+pub use std_pack::{
+    TEXT_DIGESTS_STD, TEXT_STD_CAN, TEXT_STD_CONSOLE, TEXT_STD_DEBUGGER, TEXT_STD_MANIFEST,
+    TEXT_STD_RAW, TEXT_STD_RELAY, TEXT_STD_SUPPLY, digest_std_can, digest_std_console,
+    digest_std_debugger, digest_std_manifest, digest_std_raw, digest_std_relay, digest_std_supply,
+    std_can_v1, std_console_v1, std_debugger_v1, std_raw_v1, std_relay_v1, std_supply_v1,
+};
 pub use supply::{TEXT_DIGESTS_TYPES, TEXT_SUPPLY_V1, digest_supply_v1, supply_v1, tree_supply_v1};

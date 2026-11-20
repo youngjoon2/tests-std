@@ -1,0 +1,751 @@
+//! The staged std pack of contract 24 (`fixtures/s2/packs/std/`, `hbs_catalog.md` 17): the
+//! byte properties of the seven files, the manifest's lists, the stage-1 lines the supply file
+//! keeps, the table structure of every type file against the hand-made type of the fixtures,
+//! and the digest file `fixtures/s2/digests/std.txt` against the digest fixtures.
+//!
+//! The structure is read from the header lines and the `key = value` lines of each table, as
+//! written; this is not a TOML reader and the decoder is not called. The digests themselves are
+//! compared with the file bytes by `hbs_files` (`tests/std_pack_files`), which computes SHA-256.
+
+use hbs_catalog::fixtures::{
+    TEXT_DIGESTS_STD, TEXT_STD_CAN, TEXT_STD_CONSOLE, TEXT_STD_DEBUGGER, TEXT_STD_MANIFEST,
+    TEXT_STD_RAW, TEXT_STD_RELAY, TEXT_STD_SUPPLY, TEXT_SUPPLY_V1, digest_std_can,
+    digest_std_console, digest_std_debugger, digest_std_manifest, digest_std_raw, digest_std_relay,
+    digest_std_supply, std_can_v1, std_console_v1, std_debugger_v1, std_raw_v1, std_relay_v1,
+    std_supply_v1,
+};
+use hbs_catalog::{
+    DeviceType, EffectDecl, Param, Reading, ReadingClass, ReadingField, SafeDecl, Timing, Twin,
+};
+use hbs_schema::{Digest, Dimension, Value, ValueType};
+
+use crate::support::lines;
+
+/// The seven files: path from the root of the repository, text, byte length, line count,
+/// digest fixture. Lengths and counts were counted with `wc -lc` after the files were written.
+fn files() -> [(&'static str, &'static str, usize, usize, Digest); 7] {
+    [
+        (
+            "fixtures/s2/packs/std/pack.toml",
+            TEXT_STD_MANIFEST,
+            530,
+            31,
+            digest_std_manifest(),
+        ),
+        (
+            "fixtures/s2/packs/std/types/supply.type.toml",
+            TEXT_STD_SUPPLY,
+            3201,
+            142,
+            digest_std_supply(),
+        ),
+        (
+            "fixtures/s2/packs/std/types/relay.type.toml",
+            TEXT_STD_RELAY,
+            1108,
+            54,
+            digest_std_relay(),
+        ),
+        (
+            "fixtures/s2/packs/std/types/debugger.type.toml",
+            TEXT_STD_DEBUGGER,
+            4436,
+            231,
+            digest_std_debugger(),
+        ),
+        (
+            "fixtures/s2/packs/std/types/console.type.toml",
+            TEXT_STD_CONSOLE,
+            1326,
+            72,
+            digest_std_console(),
+        ),
+        (
+            "fixtures/s2/packs/std/types/can.type.toml",
+            TEXT_STD_CAN,
+            958,
+            55,
+            digest_std_can(),
+        ),
+        (
+            "fixtures/s2/packs/std/types/raw.type.toml",
+            TEXT_STD_RAW,
+            250,
+            16,
+            digest_std_raw(),
+        ),
+    ]
+}
+
+/// The six type files with the type the fixtures give for each.
+fn typed() -> [(&'static str, DeviceType); 6] {
+    [
+        (TEXT_STD_SUPPLY, std_supply_v1()),
+        (TEXT_STD_RELAY, std_relay_v1()),
+        (TEXT_STD_DEBUGGER, std_debugger_v1()),
+        (TEXT_STD_CONSOLE, std_console_v1()),
+        (TEXT_STD_CAN, std_can_v1()),
+        (TEXT_STD_RAW, std_raw_v1()),
+    ]
+}
+
+#[test]
+fn every_file_is_ascii_lf_text_without_byte_order_mark_with_one_final_line_feed() {
+    for (path, text, length, count, _) in files() {
+        assert!(text.is_ascii(), "{path}");
+        assert!(!text.contains('\r'), "{path}");
+        assert!(!text.contains('\t'), "{path}");
+        assert!(!text.contains('#'), "{path}: a comment");
+        assert!(text.ends_with('\n') && !text.ends_with("\n\n"), "{path}");
+        assert_eq!(text.len(), length, "{path}");
+        assert_eq!(lines(text).len(), count, "{path}");
+        for (line, number) in lines(text).into_iter().zip(1..) {
+            assert!(!line.ends_with(' '), "{path} line {number}: trailing space");
+            if !path.ends_with("pack.toml") {
+                assert!(!line.starts_with(' '), "{path} line {number}: indentation");
+            }
+        }
+    }
+}
+
+/// `std.txt`: the version line, then one line per file in the order of [`files`]:
+/// `sha256:<64 hex>`, two spaces, the path from the root of the repository.
+#[test]
+fn the_digest_file_lists_the_seven_files_with_the_digests_of_the_fixtures() {
+    assert!(TEXT_DIGESTS_STD.ends_with('\n') && !TEXT_DIGESTS_STD.contains('\r'));
+    let listed = lines(TEXT_DIGESTS_STD);
+    assert_eq!(listed[0], "hbs-digests 1");
+    assert_eq!(listed.len(), 8);
+    for (line, (path, _, _, _, digest)) in listed[1..].iter().zip(files()) {
+        let (written, written_path) = line
+            .split_once("  ")
+            .unwrap_or_else(|| panic!("no two spaces in `{line}`"));
+        assert_eq!(written_path, path);
+        assert_eq!(Digest::new(written), Some(digest), "{path}");
+    }
+}
+
+/// The manifest: `id = "std"`, a version, the host range, a license, `files` with itself and
+/// the six type files, and one `[[type]]` per type file in the same order. No driver, no
+/// command, no unit.
+#[test]
+fn the_manifest_lists_itself_and_the_six_type_files() {
+    let manifest = lines(TEXT_STD_MANIFEST);
+    assert_eq!(
+        &manifest[..5],
+        [
+            "id = \"std\"",
+            "version = \"0.2.0\"",
+            "host_api = \"^1\"",
+            "license = \"LicenseRef-hbstudio\"",
+            "files = [",
+        ]
+    );
+    let type_files = [
+        "types/supply.type.toml",
+        "types/relay.type.toml",
+        "types/debugger.type.toml",
+        "types/console.type.toml",
+        "types/can.type.toml",
+        "types/raw.type.toml",
+    ];
+    let mut listed = vec!["    \"pack.toml\",".to_owned()];
+    listed.extend(type_files.iter().map(|file| format!("    \"{file}\",")));
+    let listed: Vec<&str> = listed.iter().map(String::as_str).collect();
+    assert_eq!(manifest[5..12], listed[..]);
+    assert_eq!(manifest[12], "]");
+    let entries: Vec<&str> = manifest
+        .iter()
+        .filter_map(|line| line.strip_prefix("file = \""))
+        .map(|rest| rest.trim_end_matches('"'))
+        .collect();
+    assert_eq!(entries, type_files);
+    assert_eq!(
+        manifest.iter().filter(|line| **line == "[[type]]").count(),
+        6
+    );
+    for absent in ["[[driver]]", "[[command]]", "[[unit]]", "run", "descriptor"] {
+        assert!(!TEXT_STD_MANIFEST.contains(absent), "{absent}");
+    }
+    // Each listed type file declares the type of its name, major 1.
+    for ((text, kind), file) in typed().into_iter().zip(type_files) {
+        let declared = format!("type = \"{}@1\"", kind.id.name.as_str());
+        assert_eq!(lines(text)[0], declared, "{file}");
+        assert!(file.ends_with(&format!("{}.type.toml", kind.id.name.as_str())));
+        assert_eq!(kind.id.major, 1);
+    }
+}
+
+/// Annex B D-3.3: the supply file keeps every stage-1 line, in order. One line is the
+/// exception: the twin's `state` is an inline table, which TOML cannot extend later, so the
+/// stage-2 line is the stage-1 line with the new variables appended.
+#[test]
+fn the_supply_file_keeps_the_stage_one_lines_in_their_order() {
+    let stage_one = lines(TEXT_SUPPLY_V1);
+    let stage_two = lines(TEXT_STD_SUPPLY);
+    let mut at = 0;
+    let mut missing = Vec::new();
+    for line in &stage_one {
+        match stage_two[at..]
+            .iter()
+            .position(|candidate| candidate == line)
+        {
+            Some(found) => at += found + 1,
+            None => missing.push(*line),
+        }
+    }
+    let state = "state = { voltage = \"0 V\", limit = \"0 A\", output = \"off\" }";
+    assert_eq!(missing, [state]);
+    let widened = stage_two
+        .iter()
+        .find(|line| line.starts_with("state = "))
+        .unwrap_or_else(|| panic!("no state line"));
+    assert!(
+        widened.starts_with("state = { voltage = \"0 V\", limit = \"0 A\", output = \"off\", ")
+    );
+}
+
+/// One table of a type file as written: its header path and its `key = value` lines.
+struct Table<'t> {
+    path: Vec<&'t str>,
+    pairs: Vec<(&'t str, &'t str)>,
+}
+
+impl<'t> Table<'t> {
+    fn get(&self, key: &str) -> Option<&'t str> {
+        self.pairs
+            .iter()
+            .find(|(written, _)| *written == key)
+            .map(|(_, value)| *value)
+    }
+}
+
+/// The root pairs, then each table: `[a.b]` opens a table with the path `a`, `b`; `[[a.b]]`
+/// opens one with the path `a`, `b`, `[]`.
+fn tables(text: &str) -> Vec<Table<'_>> {
+    let mut found = vec![Table {
+        path: Vec::new(),
+        pairs: Vec::new(),
+    }];
+    for line in lines(text) {
+        if let Some(inner) = line
+            .strip_prefix("[[")
+            .and_then(|rest| rest.strip_suffix("]]"))
+        {
+            let mut path: Vec<&str> = inner.split('.').collect();
+            path.push("[]");
+            found.push(Table {
+                path,
+                pairs: Vec::new(),
+            });
+        } else if let Some(inner) = line
+            .strip_prefix('[')
+            .and_then(|rest| rest.strip_suffix(']'))
+        {
+            found.push(Table {
+                path: inner.split('.').collect(),
+                pairs: Vec::new(),
+            });
+        } else if let Some((key, value)) = line.split_once(" = ")
+            && let Some(table) = found.last_mut()
+        {
+            table.pairs.push((key, value));
+        }
+    }
+    found
+}
+
+fn quoted(text: &str) -> String {
+    format!("\"{text}\"")
+}
+
+/// The type word a parameter or field of this type is written with (`hbs_catalog.md` 16.4).
+fn type_word(value_type: &ValueType) -> String {
+    match value_type {
+        ValueType::Quantity(Dimension::Voltage) => "voltage".to_owned(),
+        ValueType::Quantity(Dimension::Current) => "current".to_owned(),
+        ValueType::Quantity(Dimension::Duration) => "duration".to_owned(),
+        ValueType::Int => "int".to_owned(),
+        ValueType::Bool => "bool".to_owned(),
+        ValueType::Text => "text".to_owned(),
+        ValueType::Bytes => "bytes".to_owned(),
+        ValueType::Address => "address".to_owned(),
+        ValueType::Image => "image".to_owned(),
+        ValueType::Unit => "unit".to_owned(),
+        ValueType::Enum(words) => {
+            let words: Vec<&str> = words.iter().map(|word| word.as_str()).collect();
+            format!("({})", words.join("|"))
+        }
+        other => panic!("no std file writes {other:?}"),
+    }
+}
+
+/// A list of names as the files write it: `["a", "b"]`.
+fn list(names: &[&str]) -> String {
+    let quoted: Vec<String> = names.iter().map(|name| quoted(name)).collect();
+    format!("[{}]", quoted.join(", "))
+}
+
+/// The path of a member's table: `verb.<v>` or `group.<g>.verb.<v>`.
+fn member_path<'a>(group: Option<&'a str>, kind: &'a str, name: &'a str) -> Vec<&'a str> {
+    match group {
+        None => vec![kind, name],
+        Some(group) => vec!["group", group, kind, name],
+    }
+}
+
+fn table_at<'t, 'a>(tables: &'a [Table<'t>], path: &[&str]) -> &'a Table<'t> {
+    tables
+        .iter()
+        .find(|table| table.path == path)
+        .unwrap_or_else(|| panic!("no table {path:?}"))
+}
+
+/// The names of the tables directly below `prefix`, in file order.
+fn below<'t>(tables: &[Table<'t>], prefix: &[&str]) -> Vec<&'t str> {
+    let mut names: Vec<&str> = Vec::new();
+    for table in tables {
+        if table.path.len() > prefix.len()
+            && table.path[..prefix.len()] == *prefix
+            && !names.contains(&table.path[prefix.len()])
+        {
+            names.push(table.path[prefix.len()]);
+        }
+    }
+    names
+}
+
+fn check_param(tables: &[Table<'_>], member: &[&str], param: &Param, label: &str) {
+    let mut path = member.to_vec();
+    path.extend(["param", param.name.as_str()]);
+    let table = table_at(tables, &path);
+    assert_eq!(
+        table.get("type"),
+        Some(quoted(&type_word(&param.value_type)).as_str()),
+        "{label}"
+    );
+    assert_eq!(
+        table.get("limit").map(str::to_owned),
+        param.limit.as_ref().map(|limit| quoted(limit.as_str())),
+        "{label}"
+    );
+    assert_eq!(
+        table.get("filter").map(str::to_owned),
+        param.filter.as_ref().map(|field| quoted(field.as_str())),
+        "{label}"
+    );
+    let default = param.default.as_ref().map(|value| match value {
+        Value::Int(number) => quoted(&format!("0x{number:X}")),
+        Value::Bool(truth) => quoted(&truth.to_string()),
+        other => panic!("{label}: no std file writes the default {other:?}"),
+    });
+    assert_eq!(table.get("default").map(str::to_owned), default, "{label}");
+    assert!(!param.primary && param.range.is_none() && param.help.is_none());
+}
+
+fn check_field(table: &Table<'_>, field: &ReadingField, label: &str) {
+    match &field.value_type {
+        ValueType::Quantity(_) => {
+            let symbol = field.unit.as_ref().map(|unit| quoted(&unit.symbol));
+            assert_eq!(table.get("unit").map(str::to_owned), symbol, "{label}");
+        }
+        ValueType::Enum(words) => {
+            let words: Vec<&str> = words.iter().map(|word| word.as_str()).collect();
+            assert_eq!(table.get("values"), Some(list(&words).as_str()), "{label}");
+        }
+        other => assert_eq!(
+            table.get("type"),
+            Some(quoted(&type_word(other)).as_str()),
+            "{label}"
+        ),
+    }
+    let not_known: Vec<&str> = field.not_known.iter().map(|word| word.as_str()).collect();
+    assert_eq!(
+        table.get("not_known").map(str::to_owned),
+        (!not_known.is_empty()).then(|| list(&not_known)),
+        "{label}"
+    );
+    assert_eq!(
+        table.get("limit").map(str::to_owned),
+        field.limit.as_ref().map(|limit| quoted(limit.as_str())),
+        "{label}"
+    );
+}
+
+fn check_reading(tables: &[Table<'_>], reading: &Reading) {
+    let label = reading.name.as_str();
+    let group = reading.group.as_ref().map(|group| group.as_str());
+    let path = member_path(group, "reading", label);
+    let table = table_at(tables, &path);
+    let class = match reading.class {
+        ReadingClass::Level => "\"level\"",
+        ReadingClass::Event => "\"event\"",
+    };
+    assert_eq!(table.get("class"), Some(class), "{label}");
+    assert_eq!(
+        table.get("origin"),
+        Some(quoted(reading.origin.as_str()).as_str()),
+        "{label}"
+    );
+    let period = reading.poll_period.map(|period| {
+        assert_eq!(period.0, 100_000_000, "{label}");
+        "\"100 ms\""
+    });
+    assert_eq!(table.get("poll_period"), period, "{label}");
+    assert_eq!(
+        table.get("default_field").map(str::to_owned),
+        reading
+            .default_field
+            .as_ref()
+            .map(|field| quoted(field.as_str())),
+        "{label}"
+    );
+    let derived = reading.derived.as_ref().map(|derived| {
+        (
+            quoted(derived.from.as_str()),
+            quoted(derived.extract.as_str()),
+        )
+    });
+    assert_eq!(
+        table.get("from").map(str::to_owned),
+        derived.as_ref().map(|(from, _)| from.clone()),
+        "{label}"
+    );
+    assert_eq!(
+        table.get("extract").map(str::to_owned),
+        derived.map(|(_, extract)| extract),
+        "{label}"
+    );
+    let params: Vec<&str> = reading.params.iter().map(|p| p.name.as_str()).collect();
+    let mut param_prefix = path.clone();
+    param_prefix.push("param");
+    assert_eq!(below(tables, &param_prefix), params, "{label}");
+    for param in &reading.params {
+        check_param(tables, &path, param, label);
+    }
+    let mut field_prefix = path.clone();
+    field_prefix.push("field");
+    let written_fields = below(tables, &field_prefix);
+    if written_fields.is_empty() {
+        // Single-valued: one field with the reading's own name, read from this table; or
+        // derived: no field.
+        match reading.derived {
+            Some(_) => assert!(reading.fields.is_empty(), "{label}"),
+            None => {
+                assert_eq!(reading.fields.len(), 1, "{label}");
+                assert_eq!(reading.fields[0].name, reading.name, "{label}");
+                check_field(table, &reading.fields[0], label);
+            }
+        }
+    } else {
+        let fields: Vec<&str> = reading.fields.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(written_fields, fields, "{label}");
+        for field in &reading.fields {
+            let mut field_path = field_prefix.clone();
+            field_path.push(field.name.as_str());
+            check_field(table_at(tables, &field_path), field, label);
+        }
+    }
+}
+
+fn effect_text(effect: EffectDecl) -> String {
+    match effect {
+        EffectDecl::Always(effect) => quoted(effect.as_str()),
+        EffectDecl::BySafeSide {
+            toward_safe,
+            otherwise,
+        } => format!(
+            "{{ toward_safe = {}, otherwise = {} }}",
+            quoted(toward_safe.as_str()),
+            quoted(otherwise.as_str())
+        ),
+    }
+}
+
+fn check_twin(tables: &[Table<'_>], twin: &Twin, label: &str) {
+    let verbs: Vec<&str> = twin.verbs.iter().map(|entry| entry.verb.as_str()).collect();
+    assert_eq!(below(tables, &["twin", "verb"]), verbs, "{label}");
+    let readings: Vec<&str> = twin.readings.iter().map(|r| r.reading.as_str()).collect();
+    assert_eq!(below(tables, &["twin", "reading"]), readings, "{label}");
+    let tables_declared: Vec<&str> = twin.tables.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(
+        below(tables, &["twin", "table"]),
+        tables_declared,
+        "{label}"
+    );
+    for table in &twin.tables {
+        let written = table_at(tables, &["twin", "table", table.name.as_str()]);
+        assert_eq!(
+            written.get("key"),
+            Some(quoted(&type_word(&table.key)).as_str())
+        );
+        assert_eq!(
+            written.get("value"),
+            Some(quoted(&type_word(&table.value)).as_str())
+        );
+    }
+    let ratings: Vec<&str> = twin.rating.iter().map(|r| r.kind.as_str()).collect();
+    assert_eq!(below(tables, &["twin", "rating"]), ratings, "{label}");
+    let rules = tables
+        .iter()
+        .filter(|table| table.path == ["twin", "rule", "[]"])
+        .count();
+    assert_eq!(rules, twin.rules.len(), "{label}");
+    let root = table_at(tables, &["twin"]);
+    let declared = |key: &str, names: &[hbs_schema::Name]| {
+        let names: Vec<&str> = names.iter().map(|name| name.as_str()).collect();
+        assert_eq!(
+            root.get(key).map(str::to_owned),
+            (!names.is_empty()).then(|| list(&names)),
+            "{label}: twin {key}"
+        );
+    };
+    declared("groups", &twin.groups);
+    declared("streams", &twin.streams);
+    let state = root
+        .get("state")
+        .unwrap_or_else(|| panic!("{label}: no twin state"));
+    for var in &twin.state {
+        assert!(
+            state.contains(&format!("{} = ", var.name.as_str())),
+            "{label}: {}",
+            var.name.as_str()
+        );
+    }
+    assert_eq!(state.matches(" = ").count(), twin.state.len(), "{label}");
+    match root.get("input") {
+        Some(input) => assert_eq!(input.matches(" = ").count(), twin.inputs.len()),
+        None => assert!(twin.inputs.is_empty(), "{label}"),
+    }
+    for entry in &twin.verbs {
+        let written = table_at(tables, &["twin", "verb", entry.verb.as_str()]);
+        let set = written
+            .get("set")
+            .unwrap_or_else(|| panic!("{label}: no set"));
+        assert_eq!(set.matches(" = ").count(), entry.set.len(), "{label}");
+        assert_eq!(
+            written.get("emit").is_some(),
+            !entry.emit.is_empty(),
+            "{label}"
+        );
+        assert_eq!(
+            written.get("later").is_some(),
+            !entry.later.is_empty(),
+            "{label}"
+        );
+        assert_eq!(
+            written.get("put").is_some(),
+            !entry.put.is_empty(),
+            "{label}"
+        );
+    }
+}
+
+/// Every table of each type file is a member, parameter, field, safe position or twin entry of
+/// the hand-made type, in the same order, and the keys that the type holds as words (effect,
+/// class, origin, type words, limits, the confirming reading, the pair, the timing) are
+/// written as the type holds them.
+#[test]
+fn every_type_file_has_the_structure_of_its_fixture() {
+    for (text, kind) in typed() {
+        let label = kind.id.name.as_str().to_owned();
+        let tables = tables(text);
+        let root = &tables[0];
+        assert_eq!(
+            root.get("per_channel"),
+            Some(if kind.per_channel { "true" } else { "false" }),
+            "{label}"
+        );
+        assert_eq!(
+            root.get("limit_kinds").map(str::to_owned),
+            (!kind.limit_kinds.is_empty()).then(|| {
+                let kinds: Vec<&str> = kind.limit_kinds.iter().map(|k| k.as_str()).collect();
+                list(&kinds)
+            }),
+            "{label}"
+        );
+        // The safe declaration.
+        match &kind.safe {
+            SafeDecl::Fixed(state) => {
+                let expected = format!(
+                    "{{ verb = {}, confirm = {} }}",
+                    quoted(state.verb.as_str()),
+                    quoted(&confirm_text(text, &state.confirm))
+                );
+                assert_eq!(root.get("safe"), Some(expected.as_str()), "{label}");
+            }
+            SafeDecl::None => assert_eq!(root.get("safe"), Some("\"none\""), "{label}"),
+            SafeDecl::ByRole { positions, default } => {
+                let words: Vec<&str> = positions.iter().map(|p| p.word.as_str()).collect();
+                assert_eq!(below(&tables, &["safe", "position"]), words, "{label}");
+                let safe_table = tables.iter().find(|table| table.path == ["safe"]);
+                assert_eq!(
+                    safe_table
+                        .and_then(|table| table.get("default"))
+                        .map(str::to_owned),
+                    default.as_ref().map(|word| quoted(word.as_str())),
+                    "{label}"
+                );
+                for position in positions {
+                    let written = table_at(&tables, &["safe", "position", position.word.as_str()]);
+                    match &position.reach {
+                        None => assert!(written.pairs.is_empty(), "{label}"),
+                        Some(state) => {
+                            assert_eq!(
+                                written.get("verb"),
+                                Some(quoted(state.verb.as_str()).as_str())
+                            );
+                            assert_eq!(
+                                written.get("confirm"),
+                                Some(quoted(&confirm_text(text, &state.confirm)).as_str())
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        // Groups and members.
+        let groups: Vec<&str> = kind.groups.iter().map(|g| g.as_str()).collect();
+        assert_eq!(below(&tables, &["group"]), groups, "{label}");
+        for (member, names) in [
+            (
+                "verb",
+                kind.verbs
+                    .iter()
+                    .map(|v| (&v.group, &v.name))
+                    .collect::<Vec<_>>(),
+            ),
+            (
+                "reading",
+                kind.readings.iter().map(|r| (&r.group, &r.name)).collect(),
+            ),
+            (
+                "stream",
+                kind.streams.iter().map(|s| (&s.group, &s.name)).collect(),
+            ),
+        ] {
+            let base: Vec<&str> = names
+                .iter()
+                .filter(|(group, _)| group.is_none())
+                .map(|(_, name)| name.as_str())
+                .collect();
+            assert_eq!(below(&tables, &[member]), base, "{label}: {member}");
+            for group in &groups {
+                let in_group: Vec<&str> = names
+                    .iter()
+                    .filter(|(of, _)| of.as_ref().map(|g| g.as_str()) == Some(*group))
+                    .map(|(_, name)| name.as_str())
+                    .collect();
+                assert_eq!(
+                    below(&tables, &["group", group, member]),
+                    in_group,
+                    "{label}: {member} of {group}"
+                );
+            }
+        }
+        for verb in &kind.verbs {
+            let verb_label = format!("{label}.{}", verb.name.as_str());
+            let group = verb.group.as_ref().map(|g| g.as_str());
+            let path = member_path(group, "verb", verb.name.as_str());
+            let table = table_at(&tables, &path);
+            assert_eq!(
+                table.get("effect"),
+                Some(effect_text(verb.effect).as_str()),
+                "{verb_label}"
+            );
+            let fresh: Vec<&str> = verb.requires_fresh.iter().map(|r| r.as_str()).collect();
+            assert_eq!(
+                table.get("requires_fresh").map(str::to_owned),
+                (!fresh.is_empty()).then(|| list(&fresh)),
+                "{verb_label}"
+            );
+            for (key, value) in [("confirmed_by", &verb.confirmed_by), ("pair", &verb.pair)] {
+                assert_eq!(
+                    table.get(key).map(str::to_owned),
+                    value.as_ref().map(|name| quoted(name.as_str())),
+                    "{verb_label}: {key}"
+                );
+            }
+            let (timing, timed_by) = match &verb.timing {
+                None => (None, None),
+                Some(Timing::Immediate) => (Some("immediate"), None),
+                Some(Timing::Blocks { by }) => (Some("blocks"), Some(by)),
+                Some(Timing::DeviceTimed { by }) => (Some("device_timed"), by.as_ref()),
+                Some(Timing::Uninterruptible) => (Some("uninterruptible"), None),
+            };
+            assert_eq!(
+                table.get("timing").map(str::to_owned),
+                timing.map(quoted),
+                "{verb_label}"
+            );
+            assert_eq!(
+                table.get("timed_by").map(str::to_owned),
+                timed_by.map(|by| quoted(by.as_str())),
+                "{verb_label}"
+            );
+            assert!(verb.typical.is_none() && verb.title.is_none() && verb.help.is_none());
+            let params: Vec<&str> = verb.params.iter().map(|p| p.name.as_str()).collect();
+            let mut prefix = path.clone();
+            prefix.push("param");
+            assert_eq!(below(&tables, &prefix), params, "{verb_label}");
+            for param in &verb.params {
+                check_param(&tables, &path, param, &verb_label);
+            }
+            let outputs: Vec<&str> = verb.outputs.iter().map(|o| o.name.as_str()).collect();
+            let mut prefix = path.clone();
+            prefix.push("output");
+            assert_eq!(below(&tables, &prefix), outputs, "{verb_label}");
+            for output in &verb.outputs {
+                let mut output_path = prefix.clone();
+                output_path.push(output.name.as_str());
+                check_field(table_at(&tables, &output_path), output, &verb_label);
+            }
+        }
+        for reading in &kind.readings {
+            check_reading(&tables, reading);
+        }
+        for stream in &kind.streams {
+            let group = stream.group.as_ref().map(|g| g.as_str());
+            let table = table_at(&tables, &member_path(group, "stream", stream.name.as_str()));
+            assert_eq!(
+                table.get("records").map(str::to_owned),
+                stream.records.as_ref().map(|r| quoted(r.as_str())),
+                "{label}"
+            );
+            assert!(stream.params.is_empty());
+        }
+        assert!(kind.units.is_empty() && kind.title.is_none() && kind.help.is_none());
+        match &kind.twin {
+            None => assert_eq!(root.get("twin"), Some("\"none\""), "{label}"),
+            Some(twin) => {
+                assert_eq!(root.get("twin"), None, "{label}");
+                check_twin(&tables, twin, &label);
+            }
+        }
+    }
+}
+
+/// The text of a condition of a fixture: the conditions are built over their own text, so
+/// the range of the whole condition covers it. The text must stand in the file.
+fn confirm_text(file: &str, condition: &hbs_script::Condition) -> String {
+    let candidates = [
+        "output == off",
+        "state == open",
+        "state == closed",
+        "state == halted",
+        "state == disconnected",
+        "state == off",
+    ];
+    let found: Vec<&str> = candidates
+        .into_iter()
+        .filter(|text| {
+            condition.range.end == text.len()
+                && hbs_script::parse_condition(text) == Ok(condition.clone())
+        })
+        .collect();
+    let [text] = found.as_slice() else {
+        panic!("no single text for the condition {condition:?}");
+    };
+    assert!(file.contains(&quoted(text)));
+    (*text).to_owned()
+}

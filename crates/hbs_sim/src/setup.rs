@@ -6,7 +6,7 @@
 
 use hbs_bench::{Rule, RuleEffect, SimModel};
 use hbs_catalog::{
-    DeviceType, Param, Reading, ReadingClass, ReadingField, TwinExpr, TwinReading, TwinVar,
+    DeviceType, Param, Reading, ReadingClass, ReadingField, Twin, TwinExpr, TwinReading, TwinVar,
     TwinVerb,
 };
 use hbs_schema::{Name, Nanos, Quantity, UnitTable, Value, ValueType};
@@ -30,9 +30,10 @@ pub(crate) struct Setup {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct TwinSetup {
     pub(crate) role: Name,
-    /// The type as given. Its verbs and readings say what a call names, its twin's state and
-    /// inputs give the start values and the base values.
+    /// The type as given. Its verbs and readings say what a call names.
     pub(crate) device_type: DeviceType,
+    /// The type's twin: its state and inputs give the start values and the base values.
+    pub(crate) data: Twin,
     /// The twin's verb entries, in type-file order.
     pub(crate) verbs: Vec<VerbSetup>,
     /// The twin's reading entries, in type-file order.
@@ -193,8 +194,7 @@ pub(crate) fn build(
         .map(|twin| RoleState {
             role: twin.role.clone(),
             values: twin
-                .device_type
-                .twin
+                .data
                 .state
                 .iter()
                 .map(|var| (var.name.clone(), var.initial.clone()))
@@ -222,8 +222,19 @@ pub(crate) fn build(
 
 /// The twin of one role (section 4.2): the kinds of its variables, then its verb entries, then
 /// its reading entries, each in list order.
+///
+/// A type without a twin (`twin = "none"`, contract 24) is `NoTwin`. A twin that holds a form
+/// contract 24 added (a table, a declared group or stream, a rating, a rule, or a verb entry
+/// with `put`, `emit` or `later`) is `NotInThisStage`: this world does not run those forms
+/// yet, and runs no twin with a part left out (S2-C plan W-2; the wave package of this crate
+/// runs them).
 fn twin(role: &Name, device_type: &DeviceType, units: &UnitTable) -> Result<TwinSetup, SimError> {
-    let twin = &device_type.twin;
+    let Some(twin) = &device_type.twin else {
+        return Err(SimError::NoTwin(role.clone()));
+    };
+    if holds_later_forms(twin) {
+        return Err(SimError::NotInThisStage);
+    }
     let vars = Vars {
         state: kinds(role, &twin.state)?,
         inputs: kinds(role, &twin.inputs)?,
@@ -241,9 +252,23 @@ fn twin(role: &Name, device_type: &DeviceType, units: &UnitTable) -> Result<Twin
     Ok(TwinSetup {
         role: role.clone(),
         device_type: device_type.clone(),
+        data: twin.clone(),
         verbs,
         readings,
     })
+}
+
+/// Whether a twin holds a form of contract 24 that this world does not run.
+fn holds_later_forms(twin: &Twin) -> bool {
+    !twin.tables.is_empty()
+        || !twin.groups.is_empty()
+        || !twin.streams.is_empty()
+        || !twin.rating.is_empty()
+        || !twin.rules.is_empty()
+        || twin
+            .verbs
+            .iter()
+            .any(|entry| !entry.put.is_empty() || !entry.emit.is_empty() || !entry.later.is_empty())
 }
 
 /// The kind of each variable, from its start value: a quantity or a word, nothing else.
@@ -521,13 +546,7 @@ fn draw(effect: &RuleEffect, twins: &[TwinSetup]) -> Result<Draw, SimError> {
     let Some(twin) = twins.iter().find(|twin| twin.role == *role) else {
         return Err(SimError::UnknownRole(role.clone()));
     };
-    let Some(declared) = twin
-        .device_type
-        .twin
-        .inputs
-        .iter()
-        .find(|known| known.name == *input)
-    else {
+    let Some(declared) = twin.data.inputs.iter().find(|known| known.name == *input) else {
         return Err(unknown(role, input));
     };
     match Kind::of(&declared.initial) {

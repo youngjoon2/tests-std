@@ -1,0 +1,55 @@
+type = "can@1"
+per_channel = false
+safe = { verb = "bus_off", confirm = "state == off" }
+
+[verb.send]
+effect = "stimulate"
+[verb.send.param.id]
+type = "int"
+[verb.send.param.data]
+type = "bytes"
+
+[verb.bus_off]
+effect = "de_energize"
+confirmed_by = "state"
+
+[reading.state]
+class = "level"
+values = ["on", "off"]
+origin = "setpoint_readback"
+poll_period = "100 ms"
+
+[reading.frame]
+class = "event"
+origin = "measured"
+default_field = "data"
+[reading.frame.param.id]
+type = "int"
+filter = "id"
+[reading.frame.field.id]
+type = "int"
+[reading.frame.field.data]
+type = "bytes"
+[reading.frame.field.dlc]
+type = "int"
+
+[stream.log]
+records = "frame"
+
+[group.fd]
+
+[group.error_frames.reading.error_frame]
+class = "event"
+origin = "measured"
+[group.error_frames.reading.error_frame.field.kind]
+type = "text"
+
+[twin]
+state = { state = "on" }
+streams = ["log"]
+[twin.verb.send]
+set = {}
+[twin.verb.bus_off]
+set = { state = "off" }
+[twin.reading.state]
+value = "state"

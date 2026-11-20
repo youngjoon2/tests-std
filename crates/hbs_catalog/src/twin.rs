@@ -37,11 +37,18 @@ impl Decoder<'_, '_> {
             None => Some(Vec::new()),
             Some(entry) => self.twin_readings(&entry.value),
         };
+        // The stage-1 subset has no key for the twin forms contract 24 adds (`hbs_catalog.md`
+        // 16.5): each is "nothing declared".
         Some(Twin {
             state: state?,
             inputs: inputs?,
+            tables: Vec::new(),
+            groups: Vec::new(),
+            streams: Vec::new(),
+            rating: Vec::new(),
             verbs: verbs?,
             readings: readings?,
+            rules: Vec::new(),
         })
     }
 
@@ -121,6 +128,9 @@ impl Decoder<'_, '_> {
         Some(TwinVerb {
             verb: verb?,
             set: set?,
+            put: Vec::new(),
+            emit: Vec::new(),
+            later: Vec::new(),
         })
     }
 

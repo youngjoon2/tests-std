@@ -1,33 +1,68 @@
-//! The typed model of one type file: the type, its verbs and readings, its safe state and its
-//! data twin.
+//! The typed model of one type file: the type, its verbs, readings and streams, its groups and
+//! units, its safe state and its data twin (contracts 17 and 24).
 //!
 //! Every field is public plain data. The invariants listed on each type hold for every value
 //! that [`decode_type`](crate::decode_type) returns; a value built by hand may break them,
 //! and nothing in this module checks them.
 
-use hbs_schema::{EffectClass, Name, Nanos, Origin, TypeId, Unit, Value, ValueType};
+use hbs_schema::{
+    EffectClass, Name, Nanos, Origin, Rating, TypeId, Unit, UnitDecl, Value, ValueType,
+};
 use hbs_script::Condition;
 
 /// One type file, typed.
 ///
-/// Invariants: verb and reading names are unique across both lists; every `limit` of a
-/// parameter or a reading field is in `limit_kinds`; every `requires_fresh` entry names a
-/// reading; `safe.verb` names a verb.
+/// Invariants: verb, reading and stream names are unique across the three lists (base and
+/// group members share one name space); every `limit` of a parameter or a reading field is in
+/// `limit_kinds`; every `requires_fresh` and `confirmed_by` entry names a level reading; every
+/// safe verb names a verb; every `group` of a member is in `groups`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeviceType {
     pub id: TypeId,
+    /// `title`: not provided when `None`.
+    pub title: Option<String>,
+    /// `help`: not provided when `None`.
+    pub help: Option<String>,
     pub per_channel: bool,
-    pub safe: SafeState,
+    pub safe: SafeDecl,
     /// The limit kinds a role binds to limits of its DUT profile, in declared order.
     pub limit_kinds: Vec<Name>,
-    /// In file order.
+    /// The capability groups the type declares (`[group.<g>]`), in file order.
+    pub groups: Vec<Name>,
+    /// Base verbs and group verbs, in file order (base first).
     pub verbs: Vec<Verb>,
-    /// In file order.
+    /// Base readings and group readings, in file order (base first).
     pub readings: Vec<Reading>,
-    pub twin: Twin,
+    /// Base streams and group streams, in file order (base first).
+    pub streams: Vec<Stream>,
+    /// The units the type file declares (`[unit.<symbol>]`), in file order.
+    pub units: Vec<UnitDecl>,
+    /// `None` only with an explicit `twin = "none"`.
+    pub twin: Option<Twin>,
 }
 
-/// How safing reaches the safe state and how it is confirmed.
+/// What safing a role of the type reaches, as the type declares it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "contract 24 fixes the variant as plain data that fixtures write as a literal and consumers match; a type holds one, so its size is not a cost"
+)]
+pub enum SafeDecl {
+    /// `safe = { verb, confirm }`: one safe state for every role.
+    Fixed(SafeState),
+    /// `[safe.position.<word>]`: the role names its position with `safe = "<word>"` in the
+    /// DUT profile. `default` is the position of a role that names none; without it the role
+    /// must name one.
+    ByRole {
+        /// In file order.
+        positions: Vec<SafePosition>,
+        default: Option<Name>,
+    },
+    /// `safe = "none"`: the type declares that it has no safe state.
+    None,
+}
+
+/// How safing reaches a safe state and how it is confirmed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SafeState {
     /// The verb that reaches the safe state.
@@ -37,27 +72,101 @@ pub struct SafeState {
     pub confirm: Condition,
 }
 
+/// One safe position of a type whose safe state the role chooses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SafePosition {
+    pub word: Name,
+    /// `None`: nothing is sent for this position (a debugger left as it is).
+    pub reach: Option<SafeState>,
+}
+
+/// The answer of [`DeviceType::safe_for`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SafeLookup<'a> {
+    /// Safing sends this verb and confirms with this condition.
+    Reach(&'a SafeState),
+    /// The position the role has sends nothing.
+    Nothing,
+    /// The type declares `safe = "none"` and the role names no word.
+    NoneDeclared,
+    /// The role names a word that is no position of the type (or the type has no positions).
+    WordUnknown,
+    /// The type's positions have no default and the role names none.
+    WordMissing,
+}
+
 /// One action of the type.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Verb {
     pub name: Name,
-    pub effect: EffectClass,
+    /// The capability group the verb belongs to; `None` for a base verb.
+    pub group: Option<Name>,
+    pub effect: EffectDecl,
     /// In file order.
     pub params: Vec<Param>,
+    /// `[verb.<v>.output.<o>]`: the values the verb's answer carries, in file order.
+    pub outputs: Vec<ReadingField>,
     /// Readings the engine reads, and holds against the role's limits, before every call of
     /// this verb.
     pub requires_fresh: Vec<Name>,
+    /// The level reading that confirms what the verb did. `None`: the verb is not confirmed
+    /// by any reading.
+    pub confirmed_by: Option<Name>,
+    /// The state pair the verb belongs to: a verb of the pair that is not the role's safe
+    /// verb takes the holding on (role, channel), the role's safe verb ends it.
+    pub pair: Option<Name>,
+    /// `None`: not provided.
+    pub timing: Option<Timing>,
+    /// The typical latency. `None`: not provided.
+    pub typical: Option<Nanos>,
+    pub title: Option<String>,
+    pub help: Option<String>,
 }
 
-/// One named argument of a verb.
+/// The effect class of a verb, fixed or chosen by the role's safe position.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EffectDecl {
+    Always(EffectClass),
+    /// `effect = { toward_safe, otherwise }`: `toward_safe` when the verb is the verb of the
+    /// role's safe position, `otherwise` for every other role.
+    BySafeSide {
+        toward_safe: EffectClass,
+        otherwise: EffectClass,
+    },
+}
+
+/// One named argument of a verb, a reading or a stream.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Param {
     pub name: Name,
     pub value_type: ValueType,
     /// The limit kind the argument is held against.
     pub limit: Option<Name>,
-    /// Stage 1: always `true`. The type-file subset has no key that declares a default.
+    /// `false` exactly when the parameter has a default or is an event filter.
     pub required: bool,
+    pub default: Option<Value>,
+    /// The argument may be written without its name. At most one per member.
+    pub primary: bool,
+    /// Both ends belong to the range.
+    pub range: Option<(Value, Value)>,
+    /// The field of the event reading this argument narrows by equality.
+    pub filter: Option<Name>,
+    pub help: Option<String>,
+}
+
+/// How the time of a verb passes (design 5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Timing {
+    Immediate,
+    /// The call blocks for as long as the parameter `by` says.
+    Blocks {
+        by: Name,
+    },
+    /// The device counts the time, by the parameter `by` when one is named.
+    DeviceTimed {
+        by: Option<Name>,
+    },
+    Uninterruptible,
 }
 
 /// Whether a reading is a level that can be asked at any time or an event that happens.
@@ -71,24 +180,60 @@ pub enum ReadingClass {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reading {
     pub name: Name,
+    /// The capability group the reading belongs to; `None` for a base reading.
+    pub group: Option<Name>,
     pub class: ReadingClass,
     /// The highest origin a value of this reading may carry. An adapter may only lower it.
     pub origin: Origin,
-    /// A single-valued reading has one field with the reading's own name.
+    /// A single-valued reading has one field with the reading's own name. A derived reading
+    /// has none.
     pub fields: Vec<ReadingField>,
+    /// The field a condition reads when it names none. `None` for a reading with one field.
+    pub default_field: Option<Name>,
+    /// Query arguments of a level, filter arguments of an event, in file order.
+    pub params: Vec<Param>,
     /// How often a level is sampled while a window is open. Present for every level.
     pub poll_period: Option<Nanos>,
+    /// Computed by the engine from an event reading.
+    pub derived: Option<Derived>,
+    pub title: Option<String>,
+    pub help: Option<String>,
 }
 
-/// One value of a reading.
+/// A reading the engine computes from another reading.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Derived {
+    /// The event reading it is computed from.
+    pub from: Name,
+    /// The extractor, a word of the engine's closed list.
+    pub extract: Name,
+}
+
+/// One value of a reading or of a verb's answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReadingField {
     pub name: Name,
     pub value_type: ValueType,
-    /// The unit the reading reports in. `None` for words.
+    /// The unit the reading reports in. `None` for values that are not quantities.
     pub unit: Option<Unit>,
     /// The limit kind the value is held against when the reading is a precondition.
     pub limit: Option<Name>,
+    /// The words of the field's enumeration that mean "not known": a condition over such a
+    /// value is neither true nor false.
+    pub not_known: Vec<Name>,
+}
+
+/// A started form: `start <role>.<stream> as <handle>`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stream {
+    pub name: Name,
+    /// The capability group the stream belongs to; `None` for a base stream.
+    pub group: Option<Name>,
+    /// The event reading whose items the stream carries.
+    pub records: Option<Name>,
+    pub params: Vec<Param>,
+    pub title: Option<String>,
+    pub help: Option<String>,
 }
 
 /// The data twin of the type: what the simulator runs.
@@ -98,8 +243,18 @@ pub struct Twin {
     pub state: Vec<TwinVar>,
     /// Inputs that a DUT model may drive, with their values while nothing drives them.
     pub inputs: Vec<TwinVar>,
+    /// Tables keyed by one type, in file order. Each starts empty.
+    pub tables: Vec<TwinTable>,
+    /// The groups a simulated open of the type reports, as declared.
+    pub groups: Vec<Name>,
+    /// The streams the twin serves, as declared.
+    pub streams: Vec<Name>,
+    /// The twin's own ratings: no instrument's.
+    pub rating: Vec<Rating>,
     pub verbs: Vec<TwinVerb>,
     pub readings: Vec<TwinReading>,
+    /// Reactions inside the twin, in file order.
+    pub rules: Vec<TwinRule>,
 }
 
 /// A twin state variable or input and its start value.
@@ -109,11 +264,58 @@ pub struct TwinVar {
     pub initial: Value,
 }
 
-/// What a verb does to the twin: each state variable named gets its expression, at once.
+/// A table of the twin: keys of one type to values of one type.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TwinTable {
+    pub name: Name,
+    pub key: ValueType,
+    pub value: ValueType,
+}
+
+/// What a verb does to the twin: each state variable named gets its expression, the table
+/// entries are written, the events are queued and the later blocks are scheduled, all
+/// computed on the state before the verb.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TwinVerb {
     pub verb: Name,
     pub set: Vec<(Name, TwinExpr)>,
+    pub put: Vec<TwinPut>,
+    pub emit: Vec<TwinEmit>,
+    pub later: Vec<TwinLater>,
+}
+
+/// One entry written into a table of the twin.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TwinPut {
+    pub table: Name,
+    pub key: TwinExpr,
+    pub value: TwinExpr,
+}
+
+/// One event the twin produces: an event reading of the type and its fields.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TwinEmit {
+    pub reading: Name,
+    /// Field name and expression, in file order. A field not listed is not carried.
+    pub fields: Vec<(Name, TwinExpr)>,
+}
+
+/// What a verb does after a delay.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TwinLater {
+    /// A duration parameter of the verb or a duration literal.
+    pub after: TwinExpr,
+    pub set: Vec<(Name, TwinExpr)>,
+    pub emit: Vec<TwinEmit>,
+}
+
+/// A reaction inside one twin: when every condition holds, at once.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TwinRule {
+    /// Conditions over state variables and inputs of the same twin.
+    pub when: Vec<Condition>,
+    pub set: Vec<(Name, TwinExpr)>,
+    pub emit: Vec<TwinEmit>,
 }
 
 /// Where the values of a reading come from in the twin.
@@ -133,12 +335,19 @@ pub struct TwinReading {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TwinExpr {
-    /// `"{name}"`: the argument of the verb's parameter `name`.
+    /// `"{name}"`: the argument of the verb's or reading's parameter `name`.
     Param(Name),
     /// A bare name: a state variable or an input.
     Var(Name),
-    /// A quantity or an enumeration word, as written.
+    /// A value as written.
     Literal(Value),
+    /// `"<table>[<key>]"`: the entry of a twin table. No entry gives no value.
+    Lookup { table: Name, key: Box<TwinExpr> },
+    /// `"<value> & <mask>"`: the bitwise and of two integers.
+    Masked {
+        value: Box<TwinExpr>,
+        mask: Box<TwinExpr>,
+    },
 }
 
 impl DeviceType {
@@ -150,5 +359,54 @@ impl DeviceType {
     /// The reading with this name.
     pub fn reading(&self, name: &Name) -> Option<&Reading> {
         self.readings.iter().find(|reading| reading.name == *name)
+    }
+
+    /// The stream with this name.
+    pub fn stream(&self, name: &Name) -> Option<&Stream> {
+        self.streams.iter().find(|stream| stream.name == *name)
+    }
+
+    /// The safe state of a role of this type that names `safe_word` (`safe = "<word>"` in the
+    /// DUT profile) or none.
+    pub fn safe_for(&self, safe_word: Option<&Name>) -> SafeLookup<'_> {
+        match (&self.safe, safe_word) {
+            (SafeDecl::Fixed(state), None) => SafeLookup::Reach(state),
+            (SafeDecl::None, None) => SafeLookup::NoneDeclared,
+            (SafeDecl::Fixed(_) | SafeDecl::None, Some(_)) => SafeLookup::WordUnknown,
+            (SafeDecl::ByRole { positions, default }, word) => {
+                let Some(word) = word.or(default.as_ref()) else {
+                    return SafeLookup::WordMissing;
+                };
+                match positions.iter().find(|position| position.word == *word) {
+                    Some(SafePosition {
+                        reach: Some(state), ..
+                    }) => SafeLookup::Reach(state),
+                    Some(SafePosition { reach: None, .. }) => SafeLookup::Nothing,
+                    None => SafeLookup::WordUnknown,
+                }
+            }
+        }
+    }
+
+    /// The effect class of `verb` for a role that names `safe_word`: the fixed class, or for
+    /// an effect by safe side, `toward_safe` when `verb` is the verb the role's safe state
+    /// sends and `otherwise` when it is not. `None` when the type has no such verb, or when
+    /// the effect depends on the side and the role's safe state is not known
+    /// ([`SafeLookup::NoneDeclared`], [`SafeLookup::WordUnknown`],
+    /// [`SafeLookup::WordMissing`]).
+    pub fn effect_of(&self, verb: &Name, safe_word: Option<&Name>) -> Option<EffectClass> {
+        match self.verb(verb)?.effect {
+            EffectDecl::Always(effect) => Some(effect),
+            EffectDecl::BySafeSide {
+                toward_safe,
+                otherwise,
+            } => match self.safe_for(safe_word) {
+                SafeLookup::Reach(state) if state.verb == *verb => Some(toward_safe),
+                SafeLookup::Reach(_) | SafeLookup::Nothing => Some(otherwise),
+                SafeLookup::NoneDeclared | SafeLookup::WordUnknown | SafeLookup::WordMissing => {
+                    None
+                }
+            },
+        }
     }
 }

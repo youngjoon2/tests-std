@@ -4,7 +4,8 @@
 //! properties of `build` on generated files, the gate
 //! `into_runnable`, and the plan fixtures of the scenarios against the hand-built scripts of
 //! their test files, the type `supply@1` and the DUT profiles (every node at its line, with
-//! its step, source, arguments, observation and the diagnostics of the plan).
+//! its step, source, arguments, observation and the diagnostics of the plan); and the safe
+//! declarations of contract 24 this binder does not implement yet.
 //!
 //! The record fixtures of contract 19 are checked against the same scripts by the
 //! `hbs_record` tests, so a plan and a record that disagree on a step fail one of the two.
@@ -29,6 +30,8 @@ mod nodes;
 mod properties;
 #[cfg(feature = "fixtures")]
 mod runnable;
+#[cfg(feature = "fixtures")]
+mod safe_forms;
 #[cfg(feature = "fixtures")]
 mod scenarios;
 #[cfg(feature = "fixtures")]

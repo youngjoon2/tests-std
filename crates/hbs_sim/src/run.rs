@@ -133,13 +133,7 @@ impl Setup {
         if let Some((_, value)) = state.values.iter().find(|(name, _)| name == var) {
             return Ok(value.clone());
         }
-        let Some(input) = twin
-            .device_type
-            .twin
-            .inputs
-            .iter()
-            .find(|input| input.name == *var)
-        else {
+        let Some(input) = twin.data.inputs.iter().find(|input| input.name == *var) else {
             return Err(unknown(&twin.role, var));
         };
         let mut value = input.initial.clone();

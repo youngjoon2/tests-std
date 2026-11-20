@@ -3,7 +3,9 @@
 //! finding built from it, the principles and the order of the findings, properties on edited
 //! trees, the registry, the member lookups, the byte properties of the type file and of its
 //! digest file, and the agreement of the hand-made tree, model and registries with the file
-//! and with each other; and the builders of the stage-2 contracts.
+//! and with each other; and the builders of the stage-2 contracts. Contract 24: the widened
+//! surface, the lookups of the safe state, the effect and the stream, the staged std pack's
+//! files against their fixtures, and the rules the std types satisfy.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -33,6 +35,14 @@ mod principles;
 mod properties;
 #[cfg(feature = "fixtures")]
 mod registry;
+#[cfg(feature = "fixtures")]
+mod s2_surface;
+#[cfg(feature = "fixtures")]
+mod safe_lookup;
+#[cfg(feature = "fixtures")]
+mod std_files;
+#[cfg(feature = "fixtures")]
+mod std_types;
 #[cfg(feature = "fixtures")]
 mod support;
 #[cfg(feature = "fixtures")]

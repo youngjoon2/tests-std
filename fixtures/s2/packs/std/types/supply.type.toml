@@ -1,0 +1,142 @@
+type = "supply@1"
+per_channel = true
+safe = { verb = "off", confirm = "output == off" }
+limit_kinds = ["voltage", "current"]
+
+[verb.set]
+effect = "setpoint"
+confirmed_by = "setpoint"
+[verb.set.param.voltage]
+type = "voltage"
+limit = "voltage"
+[verb.set.param.limit]
+type = "current"
+limit = "current"
+
+[verb.on]
+effect = "energize"
+requires_fresh = ["setpoint"]
+confirmed_by = "output"
+pair = "output"
+
+[verb.off]
+effect = "de_energize"
+confirmed_by = "output"
+pair = "output"
+
+[reading.voltage]
+class = "level"
+unit = "V"
+origin = "measured"
+poll_period = "100 ms"
+
+[reading.current]
+class = "level"
+unit = "A"
+origin = "measured"
+poll_period = "100 ms"
+
+[reading.setpoint]
+class = "level"
+origin = "setpoint_readback"
+poll_period = "100 ms"
+[reading.setpoint.field.voltage]
+unit = "V"
+limit = "voltage"
+[reading.setpoint.field.limit]
+unit = "A"
+limit = "current"
+
+[reading.output]
+class = "level"
+values = ["on", "off", "tripped", "unknown"]
+not_known = ["unknown"]
+origin = "setpoint_readback"
+poll_period = "100 ms"
+
+[group.protection.verb.set_ovp]
+effect = "setpoint"
+[group.protection.verb.set_ovp.param.voltage]
+type = "voltage"
+limit = "voltage"
+[group.protection.verb.set_ocp]
+effect = "setpoint"
+[group.protection.verb.set_ocp.param.current]
+type = "current"
+limit = "current"
+[group.protection.verb.clear_trip]
+effect = "energize"
+confirmed_by = "output"
+[group.protection.reading.trip]
+class = "event"
+origin = "measured"
+[group.protection.reading.trip.field.cause]
+values = ["ovp", "ocp", "unknown"]
+not_known = ["unknown"]
+
+[group.watchdog.verb.arm]
+effect = "setpoint"
+[group.watchdog.verb.arm.param.period]
+type = "duration"
+[group.watchdog.verb.kick]
+effect = "stimulate"
+
+[group.remote_sense.verb.sense]
+effect = "setpoint"
+[group.remote_sense.verb.sense.param.mode]
+type = "(local|remote)"
+
+[group.ramp.verb.ramp]
+effect = "setpoint"
+timing = "device_timed"
+timed_by = "time"
+[group.ramp.verb.ramp.param.voltage]
+type = "voltage"
+limit = "voltage"
+[group.ramp.verb.ramp.param.time]
+type = "duration"
+
+[group.telemetry.stream.telemetry]
+
+[twin]
+state = { voltage = "0 V", limit = "0 A", output = "off", ovp = "30 V", ocp = "5 A", sense = "local", watchdog = "disarmed", period = "0 s" }
+input = { current = "0 A" }
+groups = ["protection", "watchdog", "remote_sense"]
+[twin.verb.set]
+set = { voltage = "{voltage}", limit = "{limit}" }
+[twin.verb.on]
+set = { output = "on" }
+[twin.verb.off]
+set = { output = "off" }
+[twin.reading.voltage]
+when = ["output == on"]
+value = "voltage"
+otherwise = "0 V"
+[twin.reading.current]
+when = ["output == on"]
+value = "current"
+otherwise = "0 A"
+[twin.reading.setpoint]
+fields = { voltage = "voltage", limit = "limit" }
+[twin.reading.output]
+value = "output"
+[twin.verb.set_ovp]
+set = { ovp = "{voltage}" }
+[twin.verb.set_ocp]
+set = { ocp = "{current}" }
+[twin.verb.clear_trip]
+set = { output = "on" }
+[twin.verb.arm]
+set = { watchdog = "armed", period = "{period}" }
+[twin.verb.kick]
+set = { watchdog = "armed" }
+[twin.verb.sense]
+set = { sense = "{mode}" }
+[twin.rating.voltage]
+max = "30 V"
+[twin.rating.current]
+max = "5 A"
+[[twin.rule]]
+when = ["output == on", "current > $ocp"]
+set = { output = "tripped" }
+emit = { trip = { cause = "ocp" } }

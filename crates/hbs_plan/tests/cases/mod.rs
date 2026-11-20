@@ -9,7 +9,7 @@
 use hbs_bench::DutProfile;
 use hbs_bench::fixtures::{dut_board_a, dut_no_feeds, dut_two_roles};
 use hbs_catalog::fixtures::{registry_std, registry_two_majors, supply_v1};
-use hbs_catalog::{DeviceType, Param, Registry, Verb};
+use hbs_catalog::{DeviceType, Param, Registry, SafeDecl, Verb};
 use hbs_plan::{Invoke, Plan, PlanKind, PlanNode, PlanNodeKind};
 use hbs_schema::fixtures::{amps, limit_note, name, unit, volts};
 use hbs_schema::{
@@ -141,7 +141,10 @@ fn registry_value_types() -> Registry {
 /// a tolerance.
 fn registry_safe_on_quantity() -> Registry {
     registry_of(|supply| {
-        supply.safe.confirm = condition(
+        let SafeDecl::Fixed(safe) = &mut supply.safe else {
+            panic!("supply@1 has one fixed safe state");
+        };
+        safe.confirm = condition(
             "voltage == 0 V",
             &["voltage"],
             compare(CompareOp::Eq, quantity("0 V", 0, 0, "V")),
@@ -151,7 +154,12 @@ fn registry_safe_on_quantity() -> Registry {
 
 /// `supply@1` whose safe verb is not one of its verbs.
 fn registry_safe_verb_missing() -> Registry {
-    registry_of(|supply| supply.safe.verb = name("standby"))
+    registry_of(|supply| {
+        let SafeDecl::Fixed(safe) = &mut supply.safe else {
+            panic!("supply@1 has one fixed safe state");
+        };
+        safe.verb = name("standby");
+    })
 }
 
 /// `supply@1` whose `on` reads a reading the type does not have.

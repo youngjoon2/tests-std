@@ -748,9 +748,11 @@ mod tests {
             value_type,
             unit: unit.map(|symbol| UnitTable::product().lookup(symbol).unwrap().clone()),
             limit: None,
+            not_known: Vec::new(),
         };
         Reading {
             name: name("level"),
+            group: None,
             class: ReadingClass::Level,
             origin,
             fields: vec![
@@ -763,7 +765,12 @@ mod tests {
                 field("enabled", ValueType::Bool, None),
                 field("count", ValueType::Int, None),
             ],
+            default_field: None,
+            params: Vec::new(),
             poll_period: Some(Nanos(100_000_000)),
+            derived: None,
+            title: None,
+            help: None,
         }
     }
 

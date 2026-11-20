@@ -36,4 +36,11 @@ pub enum SimError {
     /// A calculation of exact numbers has no result (a conversion to the unit of a field, the
     /// sum of what drives an input, a comparison).
     Value(QuantityError),
+    /// The role's type declares no twin (`twin = "none"`, contract 24): it cannot be
+    /// simulated.
+    NoTwin(Name),
+    /// The role's twin holds a form of contract 24 that this world does not run yet (a
+    /// table, a declared group or stream, a rating, a rule, `put`, `emit` or `later`). The
+    /// wave package of this crate removes it (S2-C plan C-1, W-2).
+    NotInThisStage,
 }

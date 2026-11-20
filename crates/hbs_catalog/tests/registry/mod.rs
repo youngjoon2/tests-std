@@ -8,6 +8,8 @@ use hbs_catalog::{DeviceType, Registry, RegistryError, TypeLookup};
 use hbs_schema::fixtures::{name, type_id};
 use hbs_schema::{EffectClass, TypeName, UnitTable};
 
+use crate::support::{fixed_effect, twin_of};
+
 fn type_name(text: &str) -> TypeName {
     TypeName::new(text).unwrap_or_else(|| panic!("`{text}` is not a type name"))
 }
@@ -83,7 +85,7 @@ fn the_destructive_registry_adds_the_verb_erase_to_the_std_type() {
     let erase = supply
         .verb(&name("erase"))
         .unwrap_or_else(|| panic!("no verb erase"));
-    assert_eq!(erase.effect, EffectClass::Destructive);
+    assert_eq!(fixed_effect(erase), EffectClass::Destructive);
     assert!(erase.params.is_empty());
     assert!(erase.requires_fresh.is_empty());
     let mut without = supply.clone();
@@ -94,8 +96,7 @@ fn the_destructive_registry_adds_the_verb_erase_to_the_std_type() {
     // twin cannot answer the verb: a call that reached it would not be carried out.
     assert!(supply.reading(&name("erase")).is_none());
     assert!(
-        supply
-            .twin
+        twin_of(supply)
             .verbs
             .iter()
             .all(|twin_verb| twin_verb.verb != name("erase"))

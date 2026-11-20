@@ -7,7 +7,7 @@ use hbs_schema::fixtures::{name, type_id};
 use hbs_schema::{EffectClass, UnitTable};
 
 use crate::fixtures::supply::supply_v1;
-use crate::{DeviceType, Registry, Verb};
+use crate::{DeviceType, EffectDecl, Registry, Verb};
 
 /// The std pack of stage 1: `supply@1` and the product unit table.
 pub fn registry_std() -> Registry {
@@ -32,9 +32,17 @@ pub fn registry_with_destructive() -> Registry {
     let mut supply = supply_v1();
     supply.verbs.push(Verb {
         name: name("erase"),
-        effect: EffectClass::Destructive,
+        group: None,
+        effect: EffectDecl::Always(EffectClass::Destructive),
         params: Vec::new(),
+        outputs: Vec::new(),
         requires_fresh: Vec::new(),
+        confirmed_by: None,
+        pair: None,
+        timing: None,
+        typical: None,
+        title: None,
+        help: None,
     });
     Registry::assemble(vec![supply], UnitTable::product())
 }

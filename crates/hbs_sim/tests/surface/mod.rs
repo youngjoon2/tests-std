@@ -85,8 +85,9 @@ fn the_answers_are_told_apart() {
     );
 }
 
-/// The variants are exactly those of the description document (section 8). The match has no
-/// wildcard arm, so a variant added or taken away is a compile error here.
+/// The variants are exactly those of the description document (section 8), and the two
+/// contract 24 added (`NoTwin` for `twin = "none"`, the stage stub `NotInThisStage`). The match
+/// has no wildcard arm, so a variant added or taken away is a compile error here.
 #[test]
 fn the_error_variants_are_those_of_the_document() {
     let all = [
@@ -107,6 +108,8 @@ fn the_error_variants_are_those_of_the_document() {
         SimError::Unsettled { at: Nanos(0) },
         SimError::TooManyActivations { at: Nanos(1) },
         SimError::Value(QuantityError::Number(DecimalError::Overflow)),
+        SimError::NoTwin(name("link")),
+        SimError::NotInThisStage,
     ];
     let spellings: Vec<&str> = all
         .iter()
@@ -119,6 +122,8 @@ fn the_error_variants_are_those_of_the_document() {
             SimError::Unsettled { .. } => "unsettled",
             SimError::TooManyActivations { .. } => "too many activations",
             SimError::Value(_) => "value",
+            SimError::NoTwin(_) => "no twin",
+            SimError::NotInThisStage => "not in this stage",
         })
         .collect();
     assert_eq!(
@@ -132,6 +137,8 @@ fn the_error_variants_are_those_of_the_document() {
             "unsettled",
             "too many activations",
             "value",
+            "no twin",
+            "not in this stage",
         ]
     );
 }
