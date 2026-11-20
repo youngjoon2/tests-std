@@ -137,6 +137,8 @@ fn the_boundary_types_are_plain_data() {
             opened: vec![OpenedRole {
                 role: main.clone(),
                 channels: vec!["1".to_owned()],
+                ratings: Vec::new(),
+                groups: Vec::new(),
             }],
         },
         Input::Reply {

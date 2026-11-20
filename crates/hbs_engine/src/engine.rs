@@ -26,6 +26,12 @@ pub enum EngineError {
     UnexpectedInput { detail: String },
     /// The engine already finished the run.
     AlreadyFinished,
+    /// Not in this stage's skeleton (contract 29d, description document section 16.2): a plan
+    /// that holds a form of contract 25 beyond the forms of stage 1, a declaration this engine
+    /// does not honour yet (a declared safe order, a member of a capability group), an open
+    /// that reports ratings or groups, or an input of bundle B. The wave package of this crate
+    /// (S2-N14) removes it.
+    NotInThisStage,
 }
 
 /// One run of one runnable plan.
@@ -47,6 +53,10 @@ impl Engine {
     /// An engine for this plan, these declarations and this configuration (description document,
     /// section 3: roles, types, the safe state, the members and the argument names of every node
     /// against the declarations). The guard reads the registry and the profile for every call.
+    ///
+    /// The engine lowers the plan to its own forms, which are those of stage 1, before it fits
+    /// any role: a plan or a declaration that holds more is [`EngineError::NotInThisStage`]
+    /// (section 16.2).
     pub fn new(
         plan: RunnablePlan,
         registry: Arc<Registry>,

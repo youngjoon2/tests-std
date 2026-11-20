@@ -105,7 +105,8 @@ pub fn value_fault(fault: &ValueFault) -> String {
             format!("unit {symbol} is not a unit of the declared dimension")
         }
         ValueFault::UnitMissing => "the quantity has no unit".to_owned(),
-        // The stage stub of contract 29b's `data_from_wire`; this host does not call it yet.
+        // The stage stub of contract 29b's `data_from_wire` (S2-N12), the host side's reading
+        // of an event item. This host calls `arg_from_wire`, which does not give it.
         ValueFault::NotInThisStage => "not in this stage".to_owned(),
     }
 }
@@ -118,7 +119,8 @@ pub fn wire_error(error: &WireError) -> String {
         WireError::Missing { field } => format!("member {field} is missing"),
         WireError::WrongType { field } => format!("member {field} has the wrong type"),
         WireError::Unencodable { detail } => format!("no spelling: {detail}"),
-        // The stage stub of contract 29b's bundle-B bodies; this host does not call them yet.
+        // The stage stub of contract 29b's bundle-B bodies, `data_to_wire` and
+        // `ratings_to_wire` (S2-N12). This host calls them from S2-N15 on (`hbs_sim.md` 21.2).
         WireError::NotInThisStage => "not in this stage".to_owned(),
     }
 }
@@ -165,15 +167,24 @@ pub fn sim_error(error: &SimError) -> String {
     }
 }
 
+/// What an exact calculation of the world had no result for. Every error is named (S2-C
+/// decisions 11, 14 and 15): an error a later widening of contract 14 adds does not compile
+/// here until it has its own text, so it never shows as another cause.
 fn quantity(error: &QuantityError) -> String {
     match error {
         QuantityError::DimensionMismatch { left, right } => {
             format!("{left:?} against {right:?}")
         }
         QuantityError::Number(error) => format!("{error:?}"),
-        // The errors contract 14 widened adds (two temperature scales, its stage stub), as
-        // their debug form, like a number error.
-        other => format!("{other:?}"),
+        QuantityError::TemperatureScales { left, right } => format!(
+            "{left} against {right}, two temperature scales whose zero points differ, so they \
+             are not compared or converted"
+        ),
+        QuantityError::ToleranceBelowZero => "a tolerance below zero".to_owned(),
+        QuantityError::RatioOfTemperature => {
+            "a ratio tolerance around a temperature, whose zero is a convention of the scale"
+                .to_owned()
+        }
     }
 }
 
@@ -203,10 +214,35 @@ pub fn findings(diagnostics: &[Diagnostic]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use hbs_schema::{Diagnostic, DiagnosticData, DiagnosticKind, Layer, Severity};
+    use hbs_schema::{Diagnostic, DiagnosticData, DiagnosticKind, Layer, QuantityError, Severity};
+    use hbs_sim::SimError;
     use hbs_text::ByteRange;
 
-    use super::findings;
+    use super::{findings, sim_error};
+
+    /// The errors contract 14 widened adds each say their own cause. The slip: a wildcard that
+    /// writes them as their debug form, the text this file had before (S2-C1 review F3).
+    #[test]
+    fn each_quantity_error_contract_14_widened_adds_says_its_own_cause() {
+        let text = |error| sim_error(&SimError::Value(error));
+        assert_eq!(
+            text(QuantityError::TemperatureScales {
+                left: "degC".to_owned(),
+                right: "K".to_owned(),
+            }),
+            "an exact calculation has no result: degC against K, two temperature scales whose \
+             zero points differ, so they are not compared or converted"
+        );
+        assert_eq!(
+            text(QuantityError::ToleranceBelowZero),
+            "an exact calculation has no result: a tolerance below zero"
+        );
+        assert_eq!(
+            text(QuantityError::RatioOfTemperature),
+            "an exact calculation has no result: a ratio tolerance around a temperature, whose \
+             zero is a convention of the scale"
+        );
+    }
 
     fn finding(severity: Severity, kind: &'static str) -> Diagnostic {
         Diagnostic {

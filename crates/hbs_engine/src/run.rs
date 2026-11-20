@@ -498,13 +498,21 @@ impl Run {
         }
         let mut out = Vec::new();
         if matches!(self.stage, Stage::Unstarted) {
-            let Input::Started { now, opened } = input else {
-                return Err(unexpected("the first input of a run is Started"));
+            let (now, opened) = match input {
+                Input::Started { now, opened } => (now, opened),
+                Input::Subscribed { .. } | Input::Marked { .. } | Input::Stream { .. } => {
+                    return Err(EngineError::NotInThisStage);
+                }
+                _ => return Err(unexpected("the first input of a run is Started")),
             };
             self.start(cx, now, opened, &mut out)?;
         } else {
             match input {
                 Input::Started { .. } => return Err(unexpected("the run has started already")),
+                // The inputs of bundle B (contract 29d): this stage's engine runs no stream.
+                Input::Subscribed { .. } | Input::Marked { .. } | Input::Stream { .. } => {
+                    return Err(EngineError::NotInThisStage);
+                }
                 Input::Reply { serial, reply, at } => {
                     self.reply(cx, serial, reply, at, &mut out)?
                 }
@@ -535,7 +543,9 @@ impl Run {
     }
 
     /// `Started`: the opened roles are the plan's, each once, with one channel each (sections
-    /// 4.4 and 15, 6). A plan without tests ends at once.
+    /// 4.4 and 15, 6). A role whose endpoint reported ratings or groups is not in this stage:
+    /// this engine's guard has no rating and no group check (section 16.2). A plan without
+    /// tests ends at once.
     fn start(
         &mut self,
         cx: &Context,
@@ -556,6 +566,12 @@ impl Run {
             return Err(unexpected(
                 "Started opens every role of the plan exactly once, with one channel",
             ));
+        }
+        let reported = opened
+            .iter()
+            .any(|role| !role.ratings.is_empty() || !role.groups.is_empty());
+        if reported {
+            return Err(EngineError::NotInThisStage);
         }
         self.now = now;
         self.opened = opened;
