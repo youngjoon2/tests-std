@@ -1,0 +1,5 @@
+# S1-G2 hbs_shell document tabs, palette, confirmation
+base 324c76514b74ec6d376e2c5e13193fabda54ab81
+path crates/hbs_shell/src/*.rs
+path crates/hbs_shell/tests/tabs/**
+path crates/hbs_shell/tests/palette/**
