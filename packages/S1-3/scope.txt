@@ -4,3 +4,4 @@ path crates/hbs_rpc/src/**
 path crates/hbs_rpc/tests/**
 crate hbs_simhost
 crate hbs_cli
+path docs/interfaces/hbs_rpc.md
