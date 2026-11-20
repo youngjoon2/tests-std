@@ -85,15 +85,17 @@ fn the_report_prints_the_build_the_window_the_samples_the_statistics_and_the_loa
         "{load:?}"
     );
     assert!(line(&text, "통계: ").contains("가장 가까운 순위"));
-    // The documents, in order, each with its window size and both measures.
+    // The documents, in order, each with its window size and both measures. The third has
+    // the size of `DOCUMENT_MAX_BYTES` and its longest line the length of `LINE_MAX_BYTES`
+    // (S2-CG decisions 22), written here by hand.
     let documents = [
         ("[문서 1] 1만 줄: ", 10_000., None, None),
         ("[문서 2] 한도 크기: ", 0., Some(2_097_152.), None),
         (
-            "[문서 3] 한도 크기, 아주 긴 줄 하나: ",
+            "[문서 3] 한도 크기, 한도 길이의 줄 하나: ",
             0.,
             Some(2_097_152.),
-            Some(1_048_576.),
+            Some(65_536.),
         ),
     ];
     let mut rest = text.as_str();
