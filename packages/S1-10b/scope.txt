@@ -1,0 +1,6 @@
+# S1-10b hbs_sim follow-up: bound on settling at one instant
+base 49f9e9cdb08e6d4da18f5336fd597aea0b1f95b8
+path crates/hbs_sim/src/*.rs
+path crates/hbs_sim/tests/**
+crate hbs_engine
+crate hbs_simhost
