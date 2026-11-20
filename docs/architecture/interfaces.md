@@ -48,20 +48,20 @@
 
 | # | 계약 | 크레이트 | 문서 | 상태 |
 |---|---|---|---|---|
-| 13 | `hbs_text`의 표면과 id 보장 | `hbs_text` | `hbs_text.md` | 계획 |
-| 14 | 단위와 값 | `hbs_schema` | `hbs_schema.md` | 계획 |
-| 15 | 문법 부분집합, 조건 문법, 말뭉치 | `hbs_script` | `hbs_script.md` | 계획 |
-| 16 | DUT 프로필과 시뮬레이션 모델 스키마의 부분집합 | `hbs_bench`, `hbs_files` | `hbs_bench.md` | 계획 |
-| 17 | 쌍둥이가 든 `supply@1` 타입 파일 | `hbs_catalog`, `std` 팩 | `hbs_catalog.md` | 계획 |
-| 18 | 프로토콜 묶음 A와 가상 시간 규약 | `hbs_wire` | `hbs_wire.md` | 계획 |
-| 19 | 기록 핵심과 가릴 머리 필드 목록 | `hbs_record`, `hbs_run_store` | `hbs_record.md` | 계획 |
-| 20 | 장비용 `hbs_rpc`: 서버 루프, 기한 있는 대기, 한도 있는 회수, 우선순위 칸, 스레드 모델 | `hbs_rpc` | `hbs_rpc.md`(계약 10을 넓힌다) | 계획 |
-| 21 | 입력 전달 규칙: 실행은 저장된 파일의 경로와 다이제스트로 받는다 | `hbs_cli`, `hbs_engine` | `hbs_cli.md` | 계획 |
-| 43 | 계획 IR의 부분집합 | `hbs_plan` | `hbs_plan.md` | 계획 |
-| 44 | 쌍둥이 모델과 시뮬레이션 호스트의 부분집합 | `hbs_sim`, `hbs_simhost` | `hbs_sim.md` | 계획 |
-| 45 | 작업공간 서비스의 문서 부분 | `hbs_workspace` | `hbs_workspace.md` | 계획 |
-| 46 | 편집기 최소 기능의 위젯 몫, 문서 탭, 명령 팔레트 | `hbs_ui`, `hbs_shell` | `hbs_ui.md`, `hbs_shell.md`(계약 3과 4를 넓힌다). 기능 목록은 [ux.md](../spec/ux.md) 4절 | 계획 |
-| 47 | 한도 있는 감독기 | `hbs_testkit` | `hbs_testkit.md` | 계획 |
+| 13 | `hbs_text`의 표면과 id 보장 | `hbs_text` | `hbs_text.md` | 골격 병합 |
+| 14 | 단위와 값 | `hbs_schema` | `hbs_schema.md` | 골격 병합 |
+| 15 | 문법 부분집합, 조건 문법, 말뭉치 | `hbs_script` | `hbs_script.md` | 골격 병합 |
+| 16 | DUT 프로필과 시뮬레이션 모델 스키마의 부분집합 | `hbs_bench`, `hbs_files` | `hbs_bench.md` | 골격 병합 |
+| 17 | 쌍둥이가 든 `supply@1` 타입 파일 | `hbs_catalog`, `std` 팩 | `hbs_catalog.md` | 골격 병합 |
+| 18 | 프로토콜 묶음 A와 가상 시간 규약 | `hbs_wire` | `hbs_wire.md` | 골격 병합 |
+| 19 | 기록 핵심과 가릴 머리 필드 목록 | `hbs_record`, `hbs_run_store` | `hbs_record.md` | 골격 병합 |
+| 20 | 장비용 `hbs_rpc`: 서버 루프, 기한 있는 대기, 한도 있는 회수, 우선순위 칸, 스레드 모델 | `hbs_rpc` | `hbs_rpc.md`(계약 10을 넓힌다) | 골격 병합 |
+| 21 | 입력 전달 규칙: 실행은 저장된 파일의 경로와 다이제스트로 받는다 | `hbs_cli`, `hbs_engine` | `hbs_cli.md` | 골격 병합 |
+| 43 | 계획 IR의 부분집합 | `hbs_plan` | `hbs_plan.md` | 골격 병합 |
+| 44 | 쌍둥이 모델과 시뮬레이션 호스트의 부분집합 | `hbs_sim`, `hbs_simhost` | `hbs_sim.md` | 골격 병합 |
+| 45 | 작업공간 서비스의 문서 부분 | `hbs_workspace` | `hbs_workspace.md` | 골격 병합 |
+| 46 | 편집기 최소 기능의 위젯 몫, 문서 탭, 명령 팔레트 | `hbs_ui`, `hbs_shell` | `hbs_ui.md`, `hbs_shell.md`(계약 3과 4를 넓힌다). 기능 목록은 [ux.md](../spec/ux.md) 4절 | 골격 병합 |
+| 47 | 한도 있는 감독기 | `hbs_testkit` | `hbs_testkit.md` | 골격 병합 |
 
 - 크레이트는 계약 커밋으로만 작업공간에 들어온다. 그래서 1단계의 꾸러미가 만드는 크레이트마다 그것을 들이는 1단계 계약이 있다: text 13, schema 14, script 15, bench와 files 16, catalog 17, wire 18, record와 run_store 19, rpc 20, cli와 engine 21, plan 43, sim과 simhost 44, workspace 45, ui와 shell 46, testkit 47.
 - 2단계에서 계약 25가 43을, 24가 44를, 27이 45를 넓힌다. 편집기 최소 기능의 나머지(완성, 진단, outline)는 계약 28에 남는다.

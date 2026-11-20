@@ -8,17 +8,17 @@ hbstudio가 쓸 수 있는 외부 크레이트, 요청 절차, 기각한 것과 
 
 | 크레이트 | 용도 | 쓸 수 있는 곳 | 라이선스 | 상태 | 비고 |
 |---|---|---|---|---|---|
-| gpui | UI 프레임워크 | 모델·UI 계층 | Apache-2.0 | 도입됨. 뿌리 `[workspace.dependencies]`에 고정 커밋으로 둔다. `hbs_ui`, `hbs_shell`의 일반 의존. 시험에는 `test-support` 기능을 켠 dev 의존 | Zed 저장소의 한 커밋에 고정한다: v1.28.1 태그의 `e8bc16acee5ae1937600d571d441c4b5d7b0d288` |
+| gpui | UI 프레임워크 | 모델·UI 계층 | Apache-2.0 | 도입됨. 뿌리 `[workspace.dependencies]`에 고정 커밋으로 둔다. `hbs_ui`, `hbs_shell`, `hbs_workspace`의 일반 의존. 시험에는 `test-support` 기능을 켠 dev 의존 | Zed 저장소의 한 커밋에 고정한다: v1.28.1 태그의 `e8bc16acee5ae1937600d571d441c4b5d7b0d288` |
 | gpui_platform | gpui의 플랫폼 백엔드 선택 | UI 계층(실행 파일, 예제, 시험) | Apache-2.0 | 도입됨. `hbs_ui`의 dev 의존 | gpui와 같은 커밋 |
-| serde | 직렬화 | IO·모델·UI 계층 | MIT OR Apache-2.0 | 도입됨(=1.0.229. `hbs_rpc`: 겹친 키를 거절하는 읽기) | 순수 계층에서는 쓰지 않는다 |
-| serde_json | JSON(장비 프로토콜, 제어 프로토콜, 기록 줄, ACP, MCP, UI 상태 파일) | IO·모델·UI 계층 | MIT OR Apache-2.0 | 도입됨(=1.0.154. `hbs_rpc`) | 기능은 모든 선언에서 `preserve_order`와 `raw_value`다. gpui가 작업공간 빌드에서 켜는 기능을 그대로 선언해, 빌드 선택에 따라 JSON 바이트가 달라지지 않게 한다. 순수 계층에서는 쓰지 않는다 |
-| futures | 실행기에 묶이지 않는 채널과 비동기 조합. `block_on`(아래 예외) | IO·모델 계층. UI 크레이트는 시험과 예제의 dev 의존으로 | MIT OR Apache-2.0 | 도입됨(=0.3.34. 기본 기능 없이 `std`와 `async-await`. `hbs_rpc`의 일반 의존. 시험에는 `executor`를 더한 dev 의존) | 고정 커밋의 Zed 매니페스트가 0.3.34를 요구한다 |
+| serde | 직렬화 | IO·모델·UI 계층 | MIT OR Apache-2.0 | 도입됨(=1.0.229. `hbs_rpc`: 겹친 키를 거절하는 읽기. `hbs_wire`) | 순수 계층에서는 쓰지 않는다 |
+| serde_json | JSON(장비 프로토콜, 제어 프로토콜, 기록 줄, ACP, MCP, UI 상태 파일) | IO·모델·UI 계층 | MIT OR Apache-2.0 | 도입됨(=1.0.154. `hbs_rpc`, `hbs_wire`) | 기능은 모든 선언에서 `preserve_order`와 `raw_value`다. gpui가 작업공간 빌드에서 켜는 기능을 그대로 선언해, 빌드 선택에 따라 JSON 바이트가 달라지지 않게 한다. 순수 계층에서는 쓰지 않는다 |
+| futures | 실행기에 묶이지 않는 채널과 비동기 조합. `block_on`(아래 예외) | IO·모델 계층. UI 크레이트는 시험과 예제의 dev 의존으로 | MIT OR Apache-2.0 | 도입됨(=0.3.34. 기본 기능 없이 `std`와 `async-await`. `hbs_rpc`와 `hbs_cli`의 일반 의존, `hbs_simhost`는 `executor`를 더한 일반 의존. 시험에는 `executor`를 더한 dev 의존) | 고정 커밋의 Zed 매니페스트가 0.3.34를 요구한다 |
 | log | 로그 facade | 순수 계층을 뺀 전부 | MIT OR Apache-2.0 | 미도입 | |
 | anyhow | 오류 묶음 | 실행 파일과 gpui 호출 경계에서만 | MIT OR Apache-2.0 | 미도입 | 크레이트 경계의 오류에는 쓰지 않는다(`quality-rules.md` ER-1) |
 | windows | Win32 호출 | Win32 호출이 필요한 IO·모델·실행 파일 크레이트 전부(아래 규칙) | MIT OR Apache-2.0 | 도입됨(=0.62.2. `hbs_rpc`의 Windows 대상 의존: 프로세스 트리와 Windows 작업 개체. 시험의 콘솔 기능 하나는 dev 의존) | gpui가 쓰는 것과 같은 판이다. Windows 그래프의 windows는 0.62.2 하나여야 한다 |
-| proptest | 속성 시험 | 모든 크레이트의 시험(dev 의존으로만) | MIT OR Apache-2.0 | 미도입 | 제품에 링크되지 않는다. 순수 크레이트의 "외부 크레이트 없음"은 일반 의존 기준이다 |
+| proptest | 속성 시험 | 모든 크레이트의 시험(dev 의존으로만) | MIT OR Apache-2.0 | 도입됨(=1.12.0, 기본 기능 없이 `std`. 순수 크레이트 열의 dev 의존) | 제품에 링크되지 않는다. 순수 크레이트의 "외부 크레이트 없음"은 일반 의존 기준이다 |
 | sha2 | SHA-256. 입력 다이제스트, 팩의 신뢰 해시, 매니페스트 해시, 이미지 해시 | 다이제스트를 계산하는 IO 계층(`hbs_files`). 순수 계층은 불투명한 값만 받는다 | MIT OR Apache-2.0 | 미도입 | 판 =0.10.9, 기본 기능(`std`). lock에 이미 있는 판이다. 0.11은 lock에 없는 패키지로 옮겨 가므로 쓰지 않는다. 기각한 대안: `windows` 크레이트의 CNG(unsafe 호출과 상태 코드 처리가 든다) |
-| toml_edit | TOML 해석. 범위를 보존해서 편집 국소성을 지킨다 | TOML 코덱(`hbs_files`). 순수 계층에서는 쓰지 않는다 | MIT OR Apache-2.0 | 미도입. 승인은 소유자 결정 O4의 권장 기본값이다. 소유자가 달리 답하면 이 행을 고친다 | 해석 전용이다. 판은 도입하는 꾸러미가 정한다(lock에는 gpui 그래프로 0.22.27과 0.25.19가 이미 있다. Windows 그래프에 드는 판을 확인해 고정한다). TOML을 흉내 낸 자체 형식은 만들지 않는다 |
+| toml_edit | TOML 해석. 범위를 보존해서 편집 국소성을 지킨다 | TOML 코덱(`hbs_files`). 순수 계층에서는 쓰지 않는다 | MIT OR Apache-2.0 | 도입됨(=0.22.27, 기본 기능 없이 `parse`. `hbs_files`). 승인은 소유자 결정 O4의 권장 기본값이다. 소유자가 달리 답하면 이 행을 고친다 | 해석 전용이다. 판은 도입하는 꾸러미가 정한다(lock에는 gpui 그래프로 0.22.27과 0.25.19가 이미 있다. Windows 그래프에 드는 판을 확인해 고정한다). TOML을 흉내 낸 자체 형식은 만들지 않는다 |
 | hdrhistogram | gpui `profiler` 기능의 프레임 시간 집계 | 측정 전용 예제. 주 작업공간에는 들이지 않는다 | MIT OR Apache-2.0 | 보류. 피벗 전에 승인됐다. 측정 꾸러미가 생길 때 주도 세션이 다시 확인한다 | 주 작업공간에 두면 기능이 합쳐져 모든 gpui 시험이 `profiler`로 빌드된다 |
 
 **`futures`의 `block_on` 예외.** 비동기 런타임은 없다([설계 7장](../design/07-engine.md)). gpui가 있는 프로세스에서는 gpui 실행기만 쓴다. gpui가 없는 프로세스(엔진 호스트 `hbs_link`와 `hbs_cli`, 어댑터 런타임, 드라이버와 시뮬레이터 실행 파일)는 스레드를 쓰고, `hbs_rpc`의 future를 호출 스레드에서 막아 기다린다. 그 용도로 이 크레이트들은 `futures`의 `executor` 기능을 일반 의존으로 켤 수 있다. 쓰는 것은 `block_on`뿐이다. `thread-pool` 기능은 켜지 않는다. 다른 실행기를 더하지 않는다.
