@@ -1,0 +1,7 @@
+# S1-D3 stage-end document package
+base 92bb6c4ec9019d2bc099529540625c085152e9cf
+path docs/interfaces/*.md
+path docs/architecture/interfaces.md
+path docs/spec/requirements.md
+protected docs/process/lead.md
+protected docs/design/12-migration.md
