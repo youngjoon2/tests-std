@@ -1,30 +1,48 @@
 //! Run folders: the input store and the record files of a run (contract 19, store part).
 //!
-//! The description document is `docs/interfaces/hbs_run_store.md`. This is the contract
-//! skeleton: the types and the two accessors are real. Creating a run, storing an input,
-//! appending a line and reading a record answer with [`StoreError::NotInThisStage`] until the
-//! stage-1 implementation package fills them.
+//! The description document is `docs/interfaces/hbs_run_store.md`. Under the parent folder
+//! `out` the store creates one run folder per run, exclusively, with its record `run.jsonl`;
+//! beside the run folders it keeps the shared input folder `inputs\`, where every input file
+//! is stored once under the hex digits of its digest:
 //!
-//! The store writes lines through `hbs_wire::record` and never rewrites or deletes a run.
+//! ```text
+//! <out>\
+//!   inputs\<64 hex>
+//!   <started_utc>-<run>\run.jsonl
+//! ```
+//!
+//! The store writes record lines through `hbs_wire::record` and reads them back the same way.
+//! It does not look at what a line says (the order of the kinds, and when reading `n` and the
+//! source: that is `hbs_record::fold`), never rewrites or deletes a run folder or an input,
+//! and does not choose the run id or the start time (the caller does).
 
-use hbs_record::{Event, EventBody};
-use hbs_schema::{Digest, Source};
+mod read;
+mod store;
+
+use hbs_record::Event;
+use hbs_schema::Digest;
 use hbs_wire::WireError;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+
+pub use read::read_run;
+pub use store::{RunStore, create_run};
 
 /// Why the store could not create, write or read. Every variant names the path or the line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StoreError {
-    /// A folder or file could not be created. `detail` is the system's text.
+    /// A folder of `out` or the record file of a new run could not be created. `detail` is
+    /// the system's text.
     Create { path: PathBuf, detail: String },
     /// The run folder, or an input file with other bytes, already exists. Nothing was
     /// reused or overwritten.
     Exists { path: PathBuf },
-    /// A write or flush failed, or an earlier one did and the record takes no more lines.
+    /// Creating, writing or flushing an input or a record line failed, or an earlier record
+    /// line failed so and the record takes no more lines.
     Write { path: PathBuf, detail: String },
-    /// A record could not be read. `detail` is the system's text.
+    /// A record or a stored input could not be read. `detail` is the system's text.
     Read { path: PathBuf, detail: String },
-    /// Line `number` (from 1) of a record is not a record line.
+    /// Line `number` (from 1) of a record is not a record line (reading), or the event that
+    /// would be line `number` cannot be written (writing).
     Line { number: u64, error: WireError },
     /// Line `number` (from 1) of a record holds members this version does not know.
     UnknownFields { number: u64, fields: Vec<String> },
@@ -35,55 +53,6 @@ pub enum StoreError {
     InvalidName { name: String },
     /// The bytes given to `store_input` do not have the digest given with them.
     DigestMismatch { expected: Digest, actual: Digest },
-    /// Skeleton only. Removed by the stage-1 implementation package of this crate.
-    NotInThisStage,
-}
-
-/// One run being written: its folder, its record file and the next line number. Created only
-/// by [`create_run`]; not `Clone`.
-#[derive(Debug)]
-pub struct RunStore {
-    folder: PathBuf,
-    run: String,
-}
-
-/// Creates `<out>\<started_utc>-<run>\` exclusively, with an empty `run.jsonl`, and the shared
-/// input folder `<out>\inputs\` if it is not there. Every line the store writes carries
-/// `source`.
-pub fn create_run(
-    out: &Path,
-    started_utc: &str,
-    run: &str,
-    source: Source,
-) -> Result<RunStore, StoreError> {
-    let _ = (out, started_utc, run, source);
-    Err(StoreError::NotInThisStage)
-}
-
-impl RunStore {
-    /// The run folder `<out>\<started_utc>-<run>`.
-    pub fn folder(&self) -> &Path {
-        &self.folder
-    }
-
-    /// The run id the caller gave.
-    pub fn run(&self) -> &str {
-        &self.run
-    }
-
-    /// Stores the exact bytes of one input at `<out>\inputs\<64 hex of digest>` and returns that
-    /// path. Equal bytes already there: nothing is written.
-    pub fn store_input(&mut self, bytes: &[u8], digest: &Digest) -> Result<PathBuf, StoreError> {
-        let _ = (bytes, digest);
-        Err(StoreError::NotInThisStage)
-    }
-
-    /// Writes one record line: assigns the next `n` (from 0), stamps the store's source,
-    /// writes the line and its LF, and returns `n` after the line is on disk.
-    pub fn append(&mut self, body: &EventBody) -> Result<u64, StoreError> {
-        let _ = body;
-        Err(StoreError::NotInThisStage)
-    }
 }
 
 /// A record as read back: every complete line as an event, and the bytes after the last LF
@@ -94,8 +63,8 @@ pub struct RunRecord {
     pub trailing: Option<Vec<u8>>,
 }
 
-/// Reads `<folder>\run.jsonl`.
-pub fn read_run(folder: &Path) -> Result<RunRecord, StoreError> {
-    let _ = folder;
-    Err(StoreError::NotInThisStage)
-}
+/// The file name of the record in a run folder.
+const RECORD_FILE: &str = "run.jsonl";
+
+/// The name of the shared input folder in `out`.
+const INPUTS_FOLDER: &str = "inputs";
