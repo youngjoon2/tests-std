@@ -76,6 +76,10 @@ above, under Apache-2.0 (full license `assets/LICENSE-GPUI-APACHE`):
 | `src/modal.rs` (contract 46: the occluding overlay layer and its outside press) | `crates/gpui/src/elements/div.rs` |
 | `examples/gallery/main.rs` (moved from `examples/gallery.rs`) | `crates/gpui/examples/hello_world.rs`, `crates/gpui/examples/on_window_close_quit.rs` |
 | `tests/support/mod.rs` | `crates/gpui/src/app/test_context.rs`, `crates/gpui/src/window.rs` |
+| `src/editor/element.rs` (contract 46: the document editor's element, find bar, frame record and hover and drag listeners) | `crates/gpui/src/element.rs`, `crates/gpui/src/elements/div.rs`, `crates/gpui/src/elements/canvas.rs`, `crates/gpui/src/window.rs`, `crates/gpui/examples/input.rs` |
+| `src/editor/input.rs` (contract 46: the document editor's input handler on the kit's `InputBuffer`) | `crates/gpui/examples/input.rs`, `crates/gpui/src/input.rs`, `crates/gpui/src/window.rs` |
+| `src/editor/layout.rs` (contract 46: a row's display text, tab stops and control pictures) | `crates/gpui/src/text_system/line.rs`, `crates/gpui/src/text_system/line_layout.rs` |
+| `tests/editor/*.rs` (contract 46: the editor's windowless tests) | `crates/gpui/src/app/test_context.rs`, `crates/gpui/src/window.rs` |
 
 The button, focus, tooltip and test adaptations reuse patterns from
 `task/T009-shell-theme-spike`, commit

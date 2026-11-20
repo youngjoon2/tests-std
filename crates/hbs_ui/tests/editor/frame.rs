@@ -1,0 +1,574 @@
+//! The frame record of the editor (plan 1.3, first cell; `hbs_ui.md` 46.12): only the rows of
+//! the viewport are made and painted, every rectangle lies in the text viewport, the gutter,
+//! the reveal margins, tab stops and control pictures, the horizontal extent, the last row at
+//! the top, painted matches only, fonts and themes, the kit scroll bars on both axes.
+//!
+//! Expected geometry is computed from the rules and the test platform's glyph advance (0.6 of
+//! the font size for every glyph of one UTF-16 unit), not from the widget.
+
+use super::{Editor, lines};
+use crate::support::WINDOW;
+use gpui::{Bounds, Hsla, Modifiers, MouseButton, Pixels, TestAppContext, Window, point, px};
+use hbs_ui::{
+    editor::{
+        EDITOR_HSCROLL_MARGIN_COLUMNS, EDITOR_SCROLL_MARGIN_ROWS, EDITOR_TAB_COLUMNS, EditorAction,
+        EditorEvent, EditorFrame, FindMatches, FindRequest, Selection, SourceChange,
+    },
+    fixtures::text::PlainText,
+    theme::{ThemeMode, Token},
+};
+use std::rc::Rc;
+
+/// The content font of the default appearance.
+const FONT: f32 = 15.;
+const ROW: f32 = FONT * 1.5;
+const ADVANCE: f32 = FONT * 0.6;
+/// `UiMetrics::padding` at the default UI font 16.
+const PADDING: f32 = 8.;
+
+/// Whether a quad of `color` was painted over `bounds`; paint snaps quads to device pixels,
+/// so each edge may lie up to one device pixel away.
+fn painted(window: &Window, bounds: Bounds<Pixels>, color: Hsla) -> bool {
+    let scale = window.scale_factor();
+    let near = |painted: f32, wanted: Pixels| (painted - f32::from(wanted) * scale).abs() <= 1.;
+    window.painted_quads().iter().any(|quad| {
+        quad.background == color.into()
+            && near(quad.bounds.left().as_f32(), bounds.left())
+            && near(quad.bounds.right().as_f32(), bounds.right())
+            && near(quad.bounds.top().as_f32(), bounds.top())
+            && near(quad.bounds.bottom().as_f32(), bounds.bottom())
+    })
+}
+
+fn within(inner: Bounds<Pixels>, outer: Bounds<Pixels>) -> bool {
+    inner.left() >= outer.left()
+        && inner.right() <= outer.right()
+        && inner.top() >= outer.top()
+        && inner.bottom() <= outer.bottom()
+}
+
+/// `count` LF lines `행 {n} 내용`, the last without ending.
+fn many(count: usize) -> PlainText {
+    let contents: Vec<String> = (0..count).map(|n| format!("행 {n} 내용")).collect();
+    let pairs: Vec<(&str, &str)> = contents
+        .iter()
+        .enumerate()
+        .map(|(index, content)| (content.as_str(), if index + 1 == count { "" } else { "\n" }))
+        .collect();
+    PlainText::new(false, &pairs)
+}
+
+fn frame(editor: &mut Editor) -> EditorFrame {
+    editor.harness.read(|widget, _| widget.frame().clone())
+}
+
+fn head_row(editor: &mut Editor) -> usize {
+    editor.harness.read(|widget, _| {
+        widget
+            .source()
+            .line_at(widget.selection().head)
+            .unwrap_or(0)
+    })
+}
+
+#[gpui::test]
+fn fifty_thousand_rows_paint_and_make_only_the_rows_of_the_viewport(cx: &mut TestAppContext) {
+    let mut editor = Editor::new(cx, many(50_000), &[]);
+    let start = frame(&mut editor);
+    assert_eq!(start.total_rows, 50_000);
+    let text = start.text.unwrap();
+    assert_eq!(text.size.height, WINDOW.height);
+    let visible = (f32::from(text.size.height) / ROW).ceil() as usize;
+    assert_eq!(start.rows.len(), visible);
+    assert!(
+        start
+            .rows
+            .iter()
+            .enumerate()
+            .all(|(index, row)| row.row == index)
+    );
+    for key in ["ctrl-end", "pageup", "pageup", "ctrl-home", "pagedown"] {
+        editor.harness.key(key);
+        let shown = frame(&mut editor);
+        assert!(
+            shown.rows.len() <= visible + 1,
+            "{key}: {} rows",
+            shown.rows.len()
+        );
+        assert_eq!(
+            shown.constructed,
+            shown.rows.len(),
+            "{key}: the frame makes the rows it paints and no others"
+        );
+        let caret = shown.caret.expect("the caret row is revealed");
+        assert!(within(caret, text), "{key}: {caret:?}");
+    }
+    editor.harness.key("ctrl-end");
+    assert!(frame(&mut editor).rows.iter().any(|row| row.row == 49_999));
+}
+
+#[gpui::test]
+fn caret_selection_composition_and_matches_lie_inside_the_text_viewport(cx: &mut TestAppContext) {
+    let mut editor = Editor::new(cx, many(200), &[]);
+    let events = editor.events();
+    let start_of = |editor: &mut Editor, row: usize| {
+        editor
+            .harness
+            .read(|widget, _| widget.source().line(row).unwrap().start)
+    };
+    // A selection from a row above the viewport to one below it.
+    let (anchor, head) = (start_of(&mut editor, 2), start_of(&mut editor, 150));
+    editor.select(Selection { anchor, head });
+    editor
+        .harness
+        .update(|widget, window, cx| widget.perform(EditorAction::OpenFind, window, cx))
+        .unwrap();
+    editor.settle();
+    let request = events
+        .take()
+        .into_iter()
+        .find_map(|event| match event {
+            EditorEvent::FindRequested(request) => Some(request),
+            _ => None,
+        })
+        .expect("the bar asks for a search");
+    let ranges: Vec<_> = (0..200)
+        .map(|n| {
+            let start = editor
+                .harness
+                .read(|widget, _| widget.source().line(n).unwrap().start);
+            start..start + 3
+        })
+        .collect();
+    let answered = editor.harness.update(|widget, _, cx| {
+        widget.set_find_matches(
+            &request,
+            FindMatches {
+                ranges,
+                complete: true,
+            },
+            cx,
+        )
+    });
+    assert_eq!(answered, Ok(true));
+    let focus = editor.text_focus();
+    editor.harness.focus(&focus);
+    editor
+        .harness
+        .wheel(point(px(300.), px(300.)), point(px(0.), px(-500.)));
+    let shown = frame(&mut editor);
+    let text = shown.text.unwrap();
+    assert!(!shown.selection.is_empty());
+    assert!(!shown.matches.is_empty());
+    for bounds in shown
+        .selection
+        .iter()
+        .chain(shown.matches.iter().map(|found| &found.bounds))
+    {
+        assert!(within(*bounds, text), "{bounds:?} outside {text:?}");
+    }
+    assert!(
+        shown.matches.len() <= shown.rows.len(),
+        "only painted matches: {} for {} rows",
+        shown.matches.len(),
+        shown.rows.len()
+    );
+    // A composition and its caret stay inside too.
+    let row = shown.rows[5].row;
+    let caret = start_of(&mut editor, row);
+    editor.select(Selection::caret(caret));
+    let part = editor.harness.part.clone();
+    editor.harness.mark(&part, None, "한글", Some(2..2));
+    editor.harness.draw();
+    let shown = frame(&mut editor);
+    assert!(!shown.composition.is_empty());
+    for bounds in shown.composition.iter().chain(shown.caret.iter()) {
+        assert!(within(*bounds, text), "{bounds:?}");
+    }
+}
+
+#[gpui::test]
+fn the_gutter_numbers_the_painted_rows_and_reserves_at_least_four_digits(cx: &mut TestAppContext) {
+    let mut editor = Editor::new(cx, lines(&["ab", "cd"]), &[]);
+    let shown = frame(&mut editor);
+    let gutter = shown.gutter.unwrap();
+    assert_eq!(gutter.size.width, px(4. * ADVANCE + 2. * PADDING));
+    assert_eq!(shown.text.unwrap().left(), gutter.right());
+    assert_eq!(shown.rows.len(), 2);
+    for row in &shown.rows {
+        assert_eq!(row.number, row.row + 1);
+        assert_eq!(row.bounds.size.height, px(ROW));
+        assert_eq!(
+            row.bounds.top(),
+            shown.text.unwrap().top() + px(ROW) * row.row as f32
+        );
+    }
+    let mut big = Editor::new(&mut TestAppContext::single(), many(50_000), &[]);
+    let gutter = frame(&mut big).gutter.unwrap();
+    assert_eq!(gutter.size.width, px(5. * ADVANCE + 2. * PADDING));
+    big.harness.key("ctrl-end");
+    let shown = frame(&mut big);
+    let last = shown.rows.last().unwrap();
+    assert_eq!((last.row, last.number), (49_999, 50_000));
+}
+
+#[gpui::test]
+fn the_active_row_and_the_row_under_the_pointer_have_their_tokens(cx: &mut TestAppContext) {
+    let mut editor = Editor::new(cx, lines(&["ab", "cd", "ef", "gh"]), &[]);
+    editor.select(Selection::caret(4));
+    // The pointer below the last row: no row is under it.
+    editor
+        .harness
+        .cx
+        .simulate_mouse_move(point(px(400.), px(500.)), None, Modifiers::none());
+    editor.harness.draw();
+    let shown = frame(&mut editor);
+    for row in &shown.rows {
+        assert_eq!(row.active, row.row == 1);
+        let token = if row.row == 1 {
+            Token::EditorActiveLineNumber
+        } else {
+            Token::EditorLineNumber
+        };
+        assert_eq!(row.number_token, token, "row {}", row.row);
+    }
+    let over = shown.rows[3].bounds.center();
+    editor
+        .harness
+        .cx
+        .simulate_mouse_move(over, None, Modifiers::none());
+    editor.harness.draw();
+    let shown = frame(&mut editor);
+    assert_eq!(shown.rows[3].number_token, Token::EditorHoverLineNumber);
+    assert_eq!(shown.rows[1].number_token, Token::EditorActiveLineNumber);
+    assert_eq!(shown.rows[0].number_token, Token::EditorLineNumber);
+    // The active row is highlighted across gutter and text (`current_line_highlight` all).
+    let style = editor.harness.style();
+    let active = shown.rows[1].bounds;
+    editor.harness.cx.update(|window, _| {
+        let color = style.theme.color(Token::EditorActiveLineBackground);
+        assert!(painted(window, active, color));
+    });
+}
+
+#[gpui::test]
+fn keyboard_moves_keep_the_scroll_margins(cx: &mut TestAppContext) {
+    let mut editor = Editor::new(cx, many(400), &[]);
+    let text = frame(&mut editor).text.unwrap();
+    let margin = px(ROW) * EDITOR_SCROLL_MARGIN_ROWS as f32;
+    for step in 0..60 {
+        editor.harness.key("down");
+        let caret = frame(&mut editor).caret.unwrap();
+        assert!(
+            caret.bottom() + margin <= text.bottom() + px(0.01),
+            "down {step}: {caret:?} in {text:?}"
+        );
+    }
+    assert!(frame(&mut editor).scroll.y > px(0.));
+    for step in 0..40 {
+        editor.harness.key("up");
+        let caret = frame(&mut editor).caret.unwrap();
+        if head_row(&mut editor) >= EDITOR_SCROLL_MARGIN_ROWS {
+            assert!(
+                caret.top() >= text.top() + margin - px(0.01),
+                "up {step}: {caret:?}"
+            );
+        }
+    }
+    // A page is the number of whole rows of the viewport.
+    editor.harness.key("ctrl-home");
+    let page = (f32::from(text.size.height) / ROW).floor() as usize;
+    editor.harness.key("pagedown");
+    assert_eq!(head_row(&mut editor), page);
+    editor.harness.key("pageup");
+    assert_eq!(head_row(&mut editor), 0);
+    // Horizontal: the caret keeps five space advances from the right edge.
+    let long = "가나다라마바사아자차카타파하".repeat(20);
+    let mut wide = Editor::new(&mut TestAppContext::single(), lines(&[&long, "x"]), &[]);
+    wide.harness.key("end");
+    wide.harness.draw();
+    let shown = frame(&mut wide);
+    let caret = shown.caret.unwrap();
+    let text = shown.text.unwrap();
+    assert!(shown.scroll.x > px(0.));
+    let columns = px(ADVANCE) * EDITOR_HSCROLL_MARGIN_COLUMNS as f32;
+    assert!(
+        caret.left() + columns <= text.right() + px(0.01),
+        "{caret:?} {text:?}"
+    );
+    assert!(
+        caret.left() + columns >= text.right() - px(ADVANCE),
+        "revealed, not further"
+    );
+    wide.harness.key("home");
+    assert_eq!(frame(&mut wide).scroll.x, px(0.));
+}
+
+#[gpui::test]
+fn a_tab_reaches_its_stop_and_a_lone_carriage_return_has_a_place(cx: &mut TestAppContext) {
+    let text = PlainText::new(
+        false,
+        &[("\tab", "\n"), ("a\rb", "\n"), ("x\u{0}y\u{7f}", "")],
+    );
+    let mut editor = Editor::new(cx, text, &[]);
+    let left = frame(&mut editor).text.unwrap().left();
+    let x = |editor: &mut Editor, offset: usize| {
+        editor
+            .harness
+            .read(|widget, _| widget.caret_bounds(offset).unwrap().left())
+    };
+    let stop = px(ADVANCE) * EDITOR_TAB_COLUMNS as f32;
+    assert_eq!(x(&mut editor, 0), left);
+    assert_eq!(x(&mut editor, 1), left + stop, "after the tab");
+    assert_eq!(x(&mut editor, 2), left + stop + px(ADVANCE));
+    // "a\rb" starts at 4: the carriage return is drawn as one control picture.
+    assert_eq!(x(&mut editor, 5), left + px(ADVANCE));
+    assert_eq!(
+        x(&mut editor, 6),
+        left + px(2. * ADVANCE),
+        "after the lone CR"
+    );
+    assert_eq!(x(&mut editor, 7), left + px(3. * ADVANCE));
+    // U+0000 and U+007F each have a place of their own; "x\0y\x7f" starts at 8.
+    assert_eq!(x(&mut editor, 9), left + px(ADVANCE));
+    assert_eq!(x(&mut editor, 10), left + px(2. * ADVANCE));
+    assert_eq!(x(&mut editor, 12), left + px(4. * ADVANCE));
+    // A tab that starts between two stops reaches the next one.
+    let mut between = Editor::new(&mut TestAppContext::single(), lines(&["ab\tc"]), &[]);
+    let left = frame(&mut between).text.unwrap().left();
+    assert_eq!(x(&mut between, 3), left + stop);
+}
+
+#[gpui::test]
+fn the_horizontal_extent_grows_with_the_widest_row_shaped_and_does_not_shrink(
+    cx: &mut TestAppContext,
+) {
+    let long = "x".repeat(200);
+    let mut contents: Vec<&str> = vec!["ab"; 120];
+    contents[100] = &long;
+    let mut editor = Editor::new(cx, lines(&contents), &[]);
+    let margin = ADVANCE * EDITOR_HSCROLL_MARGIN_COLUMNS as f32;
+    assert_eq!(frame(&mut editor).content_width, px(2. * ADVANCE + margin));
+    editor.harness.key("ctrl-end");
+    let wide = frame(&mut editor).content_width;
+    assert_eq!(wide, px(200. * ADVANCE + margin));
+    editor.harness.key("ctrl-home");
+    assert_eq!(frame(&mut editor).content_width, wide, "it does not shrink");
+    // A new text starts again from the rows it shapes.
+    let source = Rc::new(lines(&["abc"]));
+    editor
+        .harness
+        .update(|widget, window, cx| widget.set_source(source, SourceChange::Reset, window, cx))
+        .unwrap();
+    editor.harness.draw();
+    assert_eq!(frame(&mut editor).content_width, px(3. * ADVANCE + margin));
+}
+
+#[gpui::test]
+fn the_last_row_can_be_scrolled_to_the_top_of_the_viewport(cx: &mut TestAppContext) {
+    let mut editor = Editor::new(cx, many(300), &[]);
+    for _ in 0..4 {
+        editor
+            .harness
+            .wheel(point(px(300.), px(300.)), point(px(0.), px(-100_000.)));
+    }
+    let shown = frame(&mut editor);
+    assert_eq!(shown.scroll.y, px(ROW * 299.));
+    assert_eq!(shown.rows.len(), 1);
+    assert_eq!(shown.rows[0].row, 299);
+    assert_eq!(shown.rows[0].bounds.top(), shown.text.unwrap().top());
+}
+
+#[gpui::test]
+fn every_font_size_and_both_themes_give_rows_of_one_and_a_half_the_content_font(
+    cx: &mut TestAppContext,
+) {
+    let mut editor = Editor::new(cx, lines(&["ab", "cd"]), &[]);
+    for mode in [ThemeMode::Light, ThemeMode::Dark] {
+        for font in [12, 16, 24] {
+            editor.harness.mode(mode);
+            editor.harness.fonts(font, font);
+            editor.harness.draw();
+            let shown = frame(&mut editor);
+            let size = font as f32;
+            assert_eq!(shown.font_size, px(size));
+            assert_eq!(shown.row_height, px(size * 1.5));
+            assert_eq!(
+                shown.content_width,
+                px(2. * 0.6 * size + 0.6 * size * EDITOR_HSCROLL_MARGIN_COLUMNS as f32)
+            );
+            let caret = shown.caret.unwrap();
+            assert_eq!(caret.size.height, px(size * 1.5));
+            assert!(within(caret, shown.text.unwrap()));
+            assert!(
+                shown
+                    .rows
+                    .iter()
+                    .all(|row| row.bounds.size.height == px(size * 1.5))
+            );
+            let style = editor.harness.style();
+            let gutter = shown.gutter.unwrap();
+            let active = shown.rows[0].bounds;
+            editor.harness.cx.update(|window, _| {
+                let color = |token| style.theme.color(token);
+                assert!(
+                    painted(window, gutter, color(Token::EditorGutterBackground)),
+                    "gutter {mode:?} {font}"
+                );
+                assert!(
+                    painted(window, active, color(Token::EditorActiveLineBackground)),
+                    "active row {mode:?} {font}"
+                );
+                assert!(
+                    painted(window, caret, color(Token::PlayerCursor)),
+                    "caret {mode:?} {font}"
+                );
+            });
+        }
+    }
+}
+
+#[gpui::test]
+fn the_kit_scroll_bars_scroll_both_axes(cx: &mut TestAppContext) {
+    let long = "가".repeat(400);
+    let mut contents: Vec<&str> = vec!["ab"; 300];
+    contents[0] = &long;
+    let mut editor = Editor::new(cx, lines(&contents), &[]);
+    editor.harness.draw();
+    let shown = frame(&mut editor);
+    let text = shown.text.unwrap();
+    let viewport = Bounds::from_corners(shown.gutter.unwrap().origin, text.bottom_right());
+    // The vertical track below its thumb pages down.
+    editor.harness.click(
+        point(viewport.right() - px(2.), viewport.bottom() - px(40.)),
+        Modifiers::none(),
+    );
+    let paged = frame(&mut editor).scroll;
+    assert!(paged.y > px(0.), "{paged:?}");
+    // The horizontal track right of its thumb pages right.
+    editor.harness.click(
+        point(viewport.right() - px(40.), viewport.bottom() - px(2.)),
+        Modifiers::none(),
+    );
+    let paged = frame(&mut editor).scroll;
+    assert!(paged.x > px(0.), "{paged:?}");
+    // The wheel scrolls too.
+    let before = frame(&mut editor).scroll.y;
+    editor
+        .harness
+        .wheel(point(px(300.), px(300.)), point(px(0.), px(-90.)));
+    assert_eq!(frame(&mut editor).scroll.y, before + px(90.));
+    // No timer runs while the editor is idle: the caret does not blink and an idle frame
+    // asks for no next frame.
+    editor
+        .harness
+        .cx
+        .update(|window, cx| window.simulate_next_frame(cx));
+    editor.harness.draw();
+    editor.harness.draw();
+    let scheduled = editor
+        .harness
+        .cx
+        .update(|window, cx| window.simulate_next_frame(cx));
+    assert_eq!(scheduled, 0);
+}
+
+#[gpui::test]
+fn a_click_near_the_edge_does_not_scroll_and_a_drag_past_it_scrolls_on_moves(
+    cx: &mut TestAppContext,
+) {
+    let mut editor = Editor::new(cx, many(300), &[]);
+    let shown = frame(&mut editor);
+    let text = shown.text.unwrap();
+    let last = shown.rows.last().unwrap().bounds;
+    editor.harness.click(
+        point(text.left() + px(4.), last.top() + px(2.)),
+        Modifiers::none(),
+    );
+    assert_eq!(frame(&mut editor).scroll.y, px(0.));
+    assert_eq!(head_row(&mut editor), shown.rows.len() - 1);
+    // A drag that leaves the viewport scrolls when the pointer moves, and only then.
+    let start = editor.point_of(0);
+    editor
+        .harness
+        .cx
+        .simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
+    editor.harness.draw();
+    let below = point(text.left() + px(10.), text.bottom() + px(5. * ROW));
+    editor
+        .harness
+        .cx
+        .simulate_mouse_move(below, MouseButton::Left, Modifiers::none());
+    editor.harness.draw();
+    let moved = frame(&mut editor).scroll.y;
+    assert!(moved > px(0.));
+    editor.harness.draw();
+    editor.harness.draw();
+    assert_eq!(
+        frame(&mut editor).scroll.y,
+        moved,
+        "no timer scrolls further"
+    );
+    editor
+        .harness
+        .cx
+        .simulate_mouse_up(below, MouseButton::Left, Modifiers::none());
+    editor.harness.draw();
+    let selection = editor.selection();
+    assert_eq!(selection.anchor, 0);
+    assert!(selection.head > 0);
+}
+
+#[gpui::test]
+fn the_find_bar_takes_its_place_above_the_text_and_matches_have_their_tokens(
+    cx: &mut TestAppContext,
+) {
+    let mut editor = Editor::new(cx, lines(&["ab ab"]), &[]);
+    let before = frame(&mut editor);
+    assert_eq!(before.find_bar, None);
+    editor
+        .harness
+        .update(|widget, window, cx| widget.perform(EditorAction::OpenFind, window, cx))
+        .unwrap();
+    editor.harness.draw();
+    let shown = frame(&mut editor);
+    let bar = shown.find_bar.unwrap();
+    let text = shown.text.unwrap();
+    assert!(within(bar, shown.bounds.unwrap()));
+    assert!(bar.bottom() <= text.top());
+    assert_eq!(
+        text.size.height,
+        before.text.unwrap().size.height - bar.size.height
+    );
+    let request = FindRequest {
+        generation: 0,
+        query: "ab".into(),
+        case_sensitive: false,
+    };
+    let answered = editor.harness.update(|widget, _, cx| {
+        widget.set_find_matches(
+            &request,
+            FindMatches {
+                ranges: vec![0..2, 3..5],
+                complete: true,
+            },
+            cx,
+        )
+    });
+    assert_eq!(answered, Ok(true));
+    editor.harness.draw();
+    let shown = frame(&mut editor);
+    assert_eq!(shown.matches.len(), 2);
+    assert_eq!(shown.matches.iter().filter(|found| found.active).count(), 1);
+    let style = editor.harness.style();
+    let (first, second) = (shown.matches[0].bounds, shown.matches[1].bounds);
+    editor.harness.cx.update(|window, _| {
+        let color = |token| style.theme.color(token);
+        assert!(painted(
+            window,
+            first,
+            color(Token::SearchActiveMatchBackground)
+        ));
+        assert!(painted(window, second, color(Token::SearchMatchBackground)));
+    });
+}

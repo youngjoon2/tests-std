@@ -1,159 +1,134 @@
 //! The document editor: frame records, `editor_cases()`, the one input core, the key tables
 //! (S1-CG plan 1.3; package S1-G1a).
 //!
-//! At contract time this module holds one test per function the skeleton answers with the
-//! stage stub (plan 4.3). Package S1-G1a replaces them with the tests of plan 1.3.
+//! - `cases`: every entry of `fixtures::cases::editor_cases()` replayed as its module
+//!   documentation says.
+//! - `frame`: the frame record over a 50 000-line source, the drawing rules of 46.12, fonts
+//!   and themes, the scroll bars on both axes.
+//! - `keys`: the two key tables row by row, keys outside them, the key protection.
+//! - `ime`: the one input core table, the composition cases of decision A2.
+//! - `find`: the answers the case table leaves to this package (`TooManyMatches`, late ones).
+
+mod cases;
+mod find;
+mod frame;
+mod ime;
+mod keys;
 
 use crate::support::Harness;
-use gpui::{EntityInputHandler, Focusable, TestAppContext, prelude::*};
+use gpui::{Focusable, Pixels, Point, TestAppContext, point, prelude::*};
 use hbs_ui::{
-    editor::{
-        DocumentEditor, EditKind, EditorAction, EditorError, EditorEvent, EditorFrame,
-        EditorOptions, FindMatches, FindRequest, LineBreak, Motion, Selection, SourceChange,
-    },
+    editor::{DocumentEditor, EditorEvent, EditorOptions, EditorSource, LineBreak, Selection},
     fixtures::text::{PlainText, RecordingHost},
 };
 use std::rc::Rc;
 
-fn stub(cx: &mut TestAppContext) -> (Harness<DocumentEditor>, Rc<RecordingHost>) {
-    let host = Rc::new(RecordingHost::new(PlainText::new(
-        false,
-        &[("ab", "\n"), ("cd", "")],
-    )));
-    let shown = host.clone();
-    let mut harness = Harness::new(cx, &[], move |appearance, window, cx| {
+/// One editor in a harness window, over a recording host.
+pub struct Editor {
+    pub harness: Harness<DocumentEditor>,
+    pub host: Rc<RecordingHost>,
+}
+
+impl Editor {
+    /// An editor over `text` with indent width 4, comment prefix `#` and LF, focused, with
+    /// `outer_keys` bound in the harness's outer context.
+    pub fn new(cx: &mut TestAppContext, text: PlainText, outer_keys: &[&'static str]) -> Self {
         let options = EditorOptions::new(4, Some("#".into()), LineBreak::Lf).unwrap();
-        let source = shown.source();
-        cx.new(|cx| DocumentEditor::new(appearance, options, source, shown, 1, window, cx))
-    });
-    let focus = harness.read(|editor, cx| editor.focus_handle(cx));
-    harness.focus(&focus);
-    (harness, host)
-}
-
-fn assert_unchanged(harness: &mut Harness<DocumentEditor>, host: &RecordingHost) {
-    harness.read(|editor, _| {
-        assert_eq!(editor.generation(), 0);
-        assert_eq!(editor.selection(), Selection::caret(0));
-        assert_eq!(editor.composition(), None);
-        assert_eq!(editor.frame(), &EditorFrame::default());
-    });
-    assert!(host.requests().is_empty());
-}
-
-#[gpui::test]
-fn set_source_is_not_in_this_stage(cx: &mut TestAppContext) {
-    let (mut harness, host) = stub(cx);
-    let next = Rc::new(PlainText::new(false, &[("x", "")]));
-    let result = harness
-        .update(|editor, window, cx| editor.set_source(next, SourceChange::Reset, window, cx));
-    assert_eq!(result, Err(EditorError::NotInThisStage));
-    assert_eq!(EditorError::NotInThisStage.to_string(), "이 단계에 없음");
-    assert_unchanged(&mut harness, &host);
-}
-
-#[gpui::test]
-fn set_selection_is_not_in_this_stage(cx: &mut TestAppContext) {
-    let (mut harness, host) = stub(cx);
-    let result =
-        harness.update(|editor, window, cx| editor.set_selection(Selection::caret(1), window, cx));
-    assert_eq!(result, Err(EditorError::NotInThisStage));
-    assert_unchanged(&mut harness, &host);
-}
-
-#[gpui::test]
-fn reveal_is_not_in_this_stage(cx: &mut TestAppContext) {
-    let (mut harness, host) = stub(cx);
-    let result = harness.update(|editor, window, cx| editor.reveal(0..1, window, cx));
-    assert_eq!(result, Err(EditorError::NotInThisStage));
-    assert_unchanged(&mut harness, &host);
-}
-
-#[gpui::test]
-fn perform_is_not_in_this_stage(cx: &mut TestAppContext) {
-    let (mut harness, host) = stub(cx);
-    for action in [
-        EditorAction::Move(Motion::Right),
-        EditorAction::DeleteForward,
-        EditorAction::Undo,
-    ] {
-        let result = harness.update(|editor, window, cx| editor.perform(action, window, cx));
-        assert_eq!(result, Err(EditorError::NotInThisStage), "{action:?}");
+        Self::with_options(cx, text, options, outer_keys)
     }
-    assert_unchanged(&mut harness, &host);
+
+    pub fn with_options(
+        cx: &mut TestAppContext,
+        text: PlainText,
+        options: EditorOptions,
+        outer_keys: &[&'static str],
+    ) -> Self {
+        let host = Rc::new(RecordingHost::new(text));
+        let shown = host.clone();
+        let mut harness = Harness::new(cx, outer_keys, move |appearance, window, cx| {
+            let source = shown.source();
+            cx.new(|cx| DocumentEditor::new(appearance, options, source, shown, 1, window, cx))
+        });
+        let focus = harness.read(|editor, cx| editor.focus_handle(cx));
+        harness.focus(&focus);
+        Self { harness, host }
+    }
+
+    pub fn select(&mut self, selection: Selection) {
+        self.harness
+            .update(|editor, window, cx| editor.set_selection(selection, window, cx))
+            .unwrap();
+        self.harness.draw();
+    }
+
+    /// Draws a frame, runs the callbacks it scheduled for the next frame, and draws again.
+    pub fn settle(&mut self) {
+        self.harness.draw();
+        self.harness
+            .cx
+            .update(|window, cx| window.simulate_next_frame(cx));
+        self.harness.draw();
+    }
+
+    pub fn selection(&mut self) -> Selection {
+        self.harness.read(|editor, _| editor.selection())
+    }
+
+    pub fn bytes(&mut self) -> String {
+        self.harness
+            .read(|editor, _| source_bytes(editor.source().as_ref()))
+    }
+
+    pub fn text_focus(&mut self) -> gpui::FocusHandle {
+        self.harness.read(|editor, cx| editor.focus_handle(cx))
+    }
+
+    /// The point a click on `offset` uses: the middle of the left edge of its caret rectangle
+    /// in the last frame.
+    pub fn point_of(&mut self, offset: usize) -> Point<Pixels> {
+        let bounds = self
+            .harness
+            .read(|editor, _| editor.caret_bounds(offset))
+            .unwrap_or_else(|| panic!("offset {offset} was not painted"));
+        point(bounds.left(), bounds.top() + bounds.size.height / 2.)
+    }
+
+    pub fn events(&mut self) -> crate::support::Recorder<EditorEvent> {
+        let editor = self.harness.part.clone();
+        self.harness.record::<DocumentEditor, EditorEvent>(&editor)
+    }
 }
 
-#[gpui::test]
-fn edit_is_not_in_this_stage(cx: &mut TestAppContext) {
-    let (mut harness, host) = stub(cx);
-    let result = harness.update(|editor, window, cx| {
-        editor.edit(0, Vec::new(), EditKind::Program, None, window, cx)
-    });
-    assert_eq!(result, Err(EditorError::NotInThisStage));
-    assert_unchanged(&mut harness, &host);
+/// The bytes of a source: the byte order mark when the first line starts after one, then
+/// every line's content and ending.
+pub fn source_bytes(source: &dyn EditorSource) -> String {
+    let mut text = String::new();
+    if source.line(0).is_some_and(|line| line.start > 0) {
+        text.push('\u{feff}');
+    }
+    for index in 0..source.line_count() {
+        let line = source.line(index).unwrap();
+        text.push_str(line.text);
+        text.push_str(line.ending);
+    }
+    text
 }
 
-#[gpui::test]
-fn commit_composition_is_not_in_this_stage(cx: &mut TestAppContext) {
-    let (mut harness, host) = stub(cx);
-    let result = harness.update(|editor, window, cx| editor.commit_composition(window, cx));
-    assert_eq!(result, Err(EditorError::NotInThisStage));
-    assert_unchanged(&mut harness, &host);
-}
-
-#[gpui::test]
-fn set_find_matches_is_not_in_this_stage(cx: &mut TestAppContext) {
-    let (mut harness, host) = stub(cx);
-    let request = FindRequest {
-        generation: 0,
-        query: "ab".into(),
-        case_sensitive: false,
-    };
-    let matches = FindMatches {
-        ranges: std::iter::once(0..2).collect(),
-        complete: true,
-    };
-    let result = harness.update(|editor, _, cx| editor.set_find_matches(&request, matches, cx));
-    assert_eq!(result, Err(EditorError::NotInThisStage));
-    assert_unchanged(&mut harness, &host);
-}
-
-#[gpui::test]
-fn the_input_handler_rejects_text_with_the_stage_stub(cx: &mut TestAppContext) {
-    let (mut harness, host) = stub(cx);
-    let editor = harness.part.clone();
-    let events = harness.record::<DocumentEditor, EditorEvent>(&editor);
-    harness.commit(&editor, None, "x");
-    harness.mark(&editor, None, "ㅎ", Some(1..1));
-    harness.unmark(&editor);
-    harness.draw();
-    assert_eq!(
-        events.take(),
-        [
-            EditorEvent::Rejected(EditorError::NotInThisStage),
-            EditorEvent::Rejected(EditorError::NotInThisStage),
-        ]
-    );
-    let answers = harness.update(|editor, window, cx| {
-        let mut adjusted = None;
-        (
-            editor.text_for_range(0..1, &mut adjusted, window, cx),
-            editor.selected_text_range(false, window, cx),
-            editor.marked_text_range(window, cx),
-            editor.character_index_for_point(gpui::point(gpui::px(1.), gpui::px(1.)), window, cx),
-        )
-    });
-    assert_eq!(answers.0, None);
-    assert!(answers.1.is_none());
-    assert_eq!(answers.2, None);
-    assert_eq!(answers.3, None);
-    assert_unchanged(&mut harness, &host);
-}
-
-#[gpui::test]
-fn the_skeleton_draws_without_recording_a_frame(cx: &mut TestAppContext) {
-    let (mut harness, host) = stub(cx);
-    harness.fonts(24, 24);
-    harness.key("right");
-    assert_unchanged(&mut harness, &host);
+/// `PlainText` of LF lines, the last without ending.
+pub fn lines(contents: &[&str]) -> PlainText {
+    let pairs: Vec<(&str, &str)> = contents
+        .iter()
+        .enumerate()
+        .map(|(index, content)| {
+            (
+                *content,
+                if index + 1 == contents.len() {
+                    ""
+                } else {
+                    "\n"
+                },
+            )
+        })
+        .collect();
+    PlainText::new(false, &pairs)
 }
