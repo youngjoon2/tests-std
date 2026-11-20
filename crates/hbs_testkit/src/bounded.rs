@@ -38,9 +38,11 @@ pub struct Bounded {
 /// [`crate::Role::Worker`]), so the worker's job already owns the program and everything it
 /// starts. The program also gets a job of its own inside that one: it is created suspended,
 /// assigned, and only then resumed. When the program exits, or when `limits.case` passes,
-/// every process still in its tree is ended within `limits.reap`, and the output is collected
-/// once the pipes have closed. A program that leaves processes running does not fail the call;
-/// they are ended.
+/// every process still in its tree is ended within `limits.reap` and seen ended through a
+/// handle of its own, and the output is collected once the pipes have closed. A program that
+/// leaves processes running does not fail the call; they are ended. When it returns, the program
+/// and the processes it left running have closed all their handles, so the files and folders
+/// they held can be opened, written and removed at once.
 ///
 /// The program inherits the test process's environment and gets no console window. Bytes of
 /// `stdin` the program does not read before it closes its input are not an error.
