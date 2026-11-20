@@ -28,6 +28,7 @@
   3. UI 상태의 둘째 원인(ER-4): 거절한 파일을 옮기지 못한 원인(`Rejected { kept_as: None }`의 원인), 쓰기의 실패한 걸음과 남은 임시 파일(`UiStateSaveFailure::Io`)을 실을 자리.
   4. `BrokenFile`의 같음이 행 a2에서 자리(줄, 칸)를 견준다(계획 4.5).
   5. 설정 fixture의 머리 주석("no test asks the disk about them")과 `tests/hbs_workspace.rs`의 머리 주석을 지금의 상태로 고친다.
+  6. `hbs_workspace.md` 222행과 273행의 측정 문서 문장: 측정 예는 같은 크기의 문서를 예 안에서 만든다(결정 19절).
 - 매니페스트: `crates\hbs_workspace\Cargo.toml`(보호)에 행 a2의 의존(`hbs_script`; OD-43 (a)이므로 `windows` 없음)만 더한다(계획 9절). `Cargo.lock`은 계획 9절의 방법(`update` 없이)으로 바뀌고, `hbs_workspace` 항목 밖이 바뀌면 멈추고 보고한다.
 - 단계 표지를 보는 시험은 S2-G3b의 시험 폴더(`tests/index/**`, `tests/settings_write/**`, `tests/places/**`)에만 둔다(결정 9절).
 - 시험이 디스크를 쓰면 이 worktree의 `target\` 아래에서만 쓴다. fixture에 실제 경로, 사용자 이름, 이 PC의 폴더를 넣지 않는다.
