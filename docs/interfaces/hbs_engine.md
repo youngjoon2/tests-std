@@ -1,11 +1,11 @@
 # 접점 21: 실행 엔진의 경계, 가드와 `CheckedCall` (`hbs_engine`)
 
-계약 21의 설명 문서 가운데 엔진 부분(`hbs_engine`)이다. 입력을 넘기는 규칙, `hbs run`의 순서, 응답의 대응표, 연결의 소유는 같은 계약의 CLI 부분(`hbs_cli.md`)이 적는다. 골격은 `crates/hbs_engine/`에 있다. 이 크레이트에는 fixture 모듈이 없다(12절).
+계약 21의 설명 문서 가운데 엔진 부분(`hbs_engine`)이다. 입력을 넘기는 규칙, `hbs run`의 순서, 응답의 대응표, 연결의 소유는 같은 계약의 CLI 부분(`hbs_cli.md`)이 적는다. 코드는 `crates/hbs_engine/`에 있다. 이 크레이트에는 fixture 모듈이 없다(12절).
 
 - 크레이트: `hbs_engine`. 순수 계층의 다섯째 층이다. `hbs_text`, `hbs_schema`, `hbs_script`, `hbs_catalog`, `hbs_bench`, `hbs_plan`과, 허가된 예외로 `hbs_record`에 의존한다(엔진이 기록 줄을 `hbs_record::EventBody`로 낸다. 호스트에 사본 모델이 없다). 시험에서만 `proptest`와 `hbs_sim`을 쓴다. `hbs_sim`은 일반 의존이 될 수 없다: 엔진은 쌍둥이를 모른다.
 - 하는 일: 돌 수 있는 계획 하나를 한 실행으로 돈다. 호스트가 넣는 입력(`Input`)마다 호스트가 할 일(`Effect`)을 순서대로 돌려주는 상태 기계다(OD-1). 모든 장비 호출을 가드에 통과시키고, 창 안의 판정 줄을 표본으로 판정하고, 끝에서 연 역할을 안전화하고, 기록의 줄을 낸다.
 - 하지 않는 일: IO, 시계, 스레드가 없다. 시간은 입력의 `now`와 `at`으로만 안다. 프로토콜과 필드 이름을 모른다(`hbs_wire`). 파일을 읽지 않고 다이제스트를 계산하지 않는다. 기록의 번호와 원천을 매기지 않는다(`hbs_run_store`). 결과와 종료 코드를 접지 않는다(`hbs_record::fold`). 응답을 해석하지 않는다: 알아듣지 못한 응답은 호스트가 이미 `Unknown(NotUnderstood)`로 바꿔 넘긴다.
-- 상태: 계약을 병합할 때는 골격이다. 2절의 표가 그때 동작하는 것과 "이 단계에 없음"을 돌려주는 것을 가른다. 본문은 구현 꾸러미 S1-11(1단계 물결 4)이 채운다. 3~7절은 본문이 채워진 뒤의 동작이다.
+- 상태: 구현되었다(구현 꾸러미 S1-11, ACC-1.5. 별도 검토 뒤 수정 회차 하나). 2절의 표면은 모두 3~7절대로 동작한다. "이 단계에 없음"을 돌려주는 갈래는 없다.
 
 ## 1. 근거
 
@@ -29,7 +29,7 @@
 | 타입의 동작, 읽기, 필드, 출처의 상한, `requires_fresh`, `safe` | `hbs_catalog.md` 3절 |
 | 수용 기준 ACC-1.5 | 설계 12장. `spec/requirements.md` |
 
-계획과 설계의 글자가 정하지 않아 이 문서가 정한 것은 15절에 모았다. 주도 세션의 확인이 필요하다.
+계획과 설계의 글자가 정하지 않아 이 문서가 정한 것은 15절에 모았다. 주도 세션이 확인했다(꾸러미 S1-C 결정 9절 53, 15절).
 
 ## 2. 공개 표면
 
@@ -40,8 +40,7 @@
 impl RunTarget { pub fn source(&self) -> Source; pub fn clock(&self) -> ClockName; }
 pub struct RunConfig { pub target: RunTarget, pub call_deadline_ms: u64 }             // + Copy
 
-pub enum EngineError { ContextMismatch { role: Name }, UnexpectedInput { detail: String }, AlreadyFinished,
-    NotInThisStage }                                                                   // 끝 갈래는 골격에만 있다
+pub enum EngineError { ContextMismatch { role: Name }, UnexpectedInput { detail: String }, AlreadyFinished }
 pub struct Engine { /* 비공개 */ }                                                     // Debug만
 impl Engine {
     pub fn new(plan: RunnablePlan, registry: Arc<Registry>, dut: Arc<DutProfile>, config: RunConfig) -> Result<Engine, EngineError>;
@@ -108,19 +107,7 @@ pub enum RunEnd { Completed, PortLost }                                         
 | `Input`, `Effect` | 호스트와 엔진 사이의 전부 | 4절. 둘 다 `#[non_exhaustive]`: 계약 32가 넓힌다. `Effect`는 `Clone`이 아니다 |
 
 - 이 계약의 타입에는 `Display` 구현이 없다. 오류 열거(`EngineError`)에도 없다. 사용자가 보는 글은 `hbs_cli.md`가 가진다. `UnexpectedInput::detail`은 사람이 읽는 글이고 계약이 아니다.
-
-계약을 병합할 때의 골격:
-
-| 동작한다(시험이 있다) | "이 단계에 없음"을 돌려준다 |
-|---|---|
-| 경계의 모든 타입(평범한 데이터) | `Engine::new` → `Err(EngineError::NotInThisStage)` |
-| `RunTarget::source`, `RunTarget::clock` | `Engine::handle` → `Err(EngineError::NotInThisStage)` |
-| `CallSerial::as_text`, `UnknownCause::as_str` | |
-
-- `CheckedCall::into_parts`와 `Engine::is_finished`도 본문이 있다. 골격에서는 엔진도 확인된 호출도 생기지 않으므로 닿을 수 없고, 시험은 S1-11이 쓴다.
-- 골격의 `Engine::new`는 엔진을 주지 않는다. 그래서 골격 위의 호스트는 아무것도 돌리기 전에 멈춘다. "테스트 없는 실행"으로 읽히지 않는다.
-- 골격에는 `CheckedCall`을 짓는 코드가 없다. 가드 모듈(`src/guard.rs`)이 그 타입을 정의하고, 필드가 그 모듈 밖에서 보이지 않으므로 짓는 코드도 그 모듈에만 있을 수 있다. S1-11은 가드를 그 모듈에 쓴다.
-- `EngineError::NotInThisStage`는 S1-11이 두 본문을 채우면서 없앤다. 호출자는 이 갈래를 이름으로 가려 쓰지 않는다.
+- 가드 모듈(`src/guard.rs`)이 `CheckedCall`을 정의하고 짓는다. 필드가 그 모듈 밖에서 보이지 않으므로 짓는 코드는 그 모듈에만 있을 수 있다(8절 2).
 
 ## 3. 엔진 짓기 (`Engine::new`)
 
@@ -129,9 +116,11 @@ pub enum RunEnd { Completed, PortLost }                                         
 1. DUT 프로필에 그 이름의 역할이 있고, 그 역할의 타입 이름이 계획 역할의 `type_id.name`이다.
 2. 레지스트리에 `type_id`와 정확히 같은 id의 타입이 있다(맨 이름 찾기가 아니다).
 3. `PlanRole::safe`가 그 타입의 `safe`를 낮춘 것이다: `verb`가 타입의 `safe.verb`, `effect`가 그 동작의 효과 등급, `confirm`이 `safe.confirm` 조건의 읽기, 필드, 연산자, 값이다.
-4. 계획의 노드가 부르는 역할이 계획의 역할이고, 그 노드가 부르는 동작, 읽기, 필드가 그 타입에 있다. 관측(`Observation`)의 `poll_period`가 그 읽기가 선언한 주기다.
+4. 계획의 노드가 부르는 역할이 계획의 역할이고, 그 노드가 부르는 동작, 읽기, 필드가 그 타입에 있다. 관측(`Observation`)의 읽기는 레벨 읽기이고 `poll_period`가 그 읽기가 선언한 주기다. 동작 노드가 부르는 동작의 `requires_fresh` 읽기마다 그 타입의 레벨 읽기다.
 5. 동작 노드(`Invoke`)의 인자 이름이 그 동작의 선언(`Verb::params`)과 맞는다: 선언에 없는 이름이 없고, 선언의 필수 인자(`Param::required`)가 모두 있다. 문제가 있으면 `ContextMismatch { role }`(그 노드의 역할)이다.
 
+- 계획의 역할을 모두 본 뒤, 계획이 묶지 않은 역할을 부르는 노드가 있으면 계획 순서로 첫 그런 노드의 역할이 `role`이다.
+- 1단계에 없는 노드 갈래(계약 25가 계획 IR을 넓힌다)가 든 계획도 맞지 않는다. 그때의 `role`은 계획의 첫 역할이고, 계획에 역할이 없으면 프로필의 이름이다. 어느 역할을 댈지는 계약 25가 정한다(꾸러미 S1-11 수정 전달의 F5 보류). 1단계의 계획기로는 그런 계획을 지을 수 없다.
 - 이 점검으로 가드와 판정 규칙의 찾기는 실패하지 않는다. 계획이 틀렸거나 계획기를 돌아 지은 계획이어도, 장비 호출의 점검은 계획이 아니라 선언에서 온다(6절). 안전 동작, 확인 읽기, 폴 주기도 선언과 다른 계획으로는 바꿀 수 없다.
 - 가드는 선언이 기술하지 않는 호출을 지나보내지 않는다(계획 2.3절). 선언에 없는 인자를 단 호출과 필수 인자가 빠진 호출은 장비 쪽의 판단에 맡기지 않고 엔진이 생기기 전에 거부한다(5번). 계획기는 같은 것을 `arg-unknown`과 `arg-missing`으로 거부하므로, 이 점검에 걸리는 계획은 계획을 지은 선언과 엔진에 준 선언이 다른 것뿐이다.
 - `new`는 인자의 값을 보지 않는다. 한계가 붙은 인자의 값은 호출마다 가드가 본다(6.1절). 1단계 `supply@1`의 인자는 모두 한계가 붙어 있다.
@@ -160,6 +149,7 @@ pub enum RunEnd { Completed, PortLost }                                         
 - 엔진 시계는 입력이 준다. `Started::now`가 처음 값이고, `Reply::at.end`, `SafeResult::at.end`, `TimeReached::now`, `PortLost::now`가 그 뒤의 값이다. `SafePlanResult`는 시계를 움직이지 않는다.
 - `Reply::at`과 `SafeResult::at`은 엔진 시계의 [보낸 순간, 호스트가 결과를 안 순간]이다. 기록 줄의 `t`가 이것이다(시뮬레이션에서는 점이다). 엔진은 `at.start`가 지금보다 이르거나 `at.end`가 `at.start`보다 이르면 받지 않는다.
 - 엔진이 쓰는 모든 시각의 시계 이름은 `RunConfig::target.clock()`이다.
+- 엔진이 더해서 짓는 시각(대기의 끝, 창의 끝 d + T, 표본 순간)은 `u64` ns를 넘으면 `u64::MAX`에서 멈춘다. 그 너머의 시각은 요청하지 않는다. `late`처럼 빼서 짓는 값은 0 아래로 내려가지 않는다.
 
 ### 4.3 호출 번호
 
@@ -180,7 +170,7 @@ pub enum RunEnd { Completed, PortLost }                                         
 
 ### 5.1 실행의 순서
 
-1. `Started`: 계획에 테스트가 없으면 `[Finished(Completed)]`만 돌려준다. 안전 계획도 줄도 없다(호스트는 그런 계획으로 시뮬레이터나 엔진을 띄우지 않는다).
+1. `Started`: 계획에 테스트가 없으면 `[Finished(Completed)]`만 돌려준다. 안전 계획도 줄도 없다(호스트는 그런 계획으로 시뮬레이터나 엔진을 띄우지 않는다). 그때도 `Started`는 4.4절의 역할 규칙으로 본다.
 2. 연 순서로 역할마다 `StoreSafePlan { role, revision: 1, entries }`. 항목은 채널마다 하나 {`channel`, `target`: `PlanRole::safe.verb`, `delay_ms`: 0, `grace_ms`: 0}이다(OD-9, OD-33). 답이 오면 `Record(SafePlan)`(같은 판, 같은 항목, 결과와 자세한 것). 저장이 `Done`이 아니어도 실행은 이어진다(15절의 9).
 3. 파일 순서로 테스트마다 5.2절.
 4. 끝 안전화(5.7절).
@@ -202,6 +192,7 @@ pub enum RunEnd { Completed, PortLost }                                         
 | `Wait { duration }` | 지금 + `duration`이 지금보다 늦으면 `WaitUntil`. 닿으면 `Record(Wait)`(`t` = [시작, 닿은 순간], `late` = 닿은 순간 − (시작 + `duration`)). `duration`이 0이면 기다리지 않고 `t` = [지금, 지금], `late` 0 |
 
 - 동작 줄의 `args`는 계획의 `Invoke::args` 그대로다(쓴 그대로의 값). 사전 조건 읽기의 줄은 동작 줄 바로 앞에 오고 단계는 동작의 것이다.
+- 동작의 답 `Done { values }`에 값이 있어도 동작 줄에 쓰지 않는다. 동작 줄에는 값의 자리가 없다(`hbs_record.md` 4.2절).
 - 읽기 줄의 `values`는 `done`일 때 답의 값을 답의 순서로 담는다(`Observed`의 `t`와 `clock`은 그대로). `done`이 아니면 `values`가 비고 결과의 자세한 것을 담는다.
 
 ### 5.3 창 (OD-12)
@@ -213,13 +204,17 @@ pub enum RunEnd { Completed, PortLost }                                         
 - 표본마다 구간은 [물은 순간, 답한 순간] = 그 읽기의 `at`이다.
 - 표본이 통과의 근거가 되는 것은 그 구간이 [s, d + T] 안에 있을 때뿐이다.
 - 덮임이 온전한 것은 첫 표본을 s + p보다 늦지 않게 물었고, 뒤의 표본마다 앞 표본에서 p보다 늦지 않게 물었고, d + T에 물은 표본이 있을 때다(물은 순간이 정확히 d + T). `gap`은 이 거리들(s에서 첫 표본까지 포함) 가운데 가장 긴 것이다.
+- 표본 하나는 이 차례로 본다. 창 밖 `expect`의 읽기도 같은 차례다(그 줄의 꼴은 5.4절).
+  1. 읽기가 `done`으로 끝나지 않았거나 관측 필드가 없으면 그 줄은 오류다.
+  2. 출처가 알 수 없음이나 지령(미확인)인 표본(`Origin::is_weak`)은 그 줄을 그 자리에서 판정 불가(약한 근거)로 만든다. 그 표본은 센다.
+  3. 값을 판정 값과 견줄 수 없으면 그 줄은 오류다. 그 표본은 세지 않는다.
+  4. 그다음에 아래의 모드대로 견준다.
 - `expect`: 맞고 안에 있는 첫 표본에서 통과. 맞는 표본이 창 끝에 걸치면(물은 순간 ≤ d + T < 답한 순간) 판정 불가(가장자리에 걸침). 창 끝까지 판정되지 않았으면 덮임이 온전하면 실패, 아니면 판정 불가(관측 공백).
-- `always`: 창 안의 표본이 맞지 않으면 그 자리에서 실패. 어긴 표본이 창 끝에 걸치면 판정 불가(가장자리에 걸침). 창 끝에서 덮임이 온전하지 않으면 판정 불가(관측 공백), 온전한데 표본이 하나면 판정 불가(표본 부족), 둘 이상이면 통과.
-- 출처가 알 수 없음이나 지령(미확인)인 표본(`Origin::is_weak`)은 그 줄을 그 자리에서 판정 불가(약한 근거)로 만든다.
+- `always`: 창 안의 표본이 맞지 않으면 그 자리에서 실패. 어긴 표본이 창 끝에 걸치면 그 자리에서 판정 불가(가장자리에 걸침). 맞는 표본이 창 끝에 걸치면 그 표본은 통과의 근거가 아니다. 창 끝에서는 이 차례로 본다: 덮임이 온전하지 않으면 판정 불가(관측 공백), 맞는 표본이 창 끝에 걸쳤으면 판정 불가(가장자리에 걸침), 표본이 하나면 판정 불가(표본 부족), 둘 이상이면 통과.
 - 판정 줄의 `verdict` 줄은 그것을 정한 표본의 읽기 줄 바로 뒤, 같은 순간의 다음 읽기 앞에 온다.
 - 창은 그 줄이 모두 판정되면 끝난다. 쌍둥이에서는 모든 구간이 점이고 s = d이므로 이 규칙이 계획 1.3절의 시간표를 준다.
-- 표본 읽기가 `done`으로 끝나지 않거나, `done`인데 관측 필드가 없거나 판정 값과 견줄 수 없으면, 그 줄은 오류다(5.4절의 표). 그 뒤는 5.5절의 문맥이 정한다.
-- 비교: 양은 `Quantity::compare`로(단위를 바꿔서), 낱말은 같음과 다름만. `InRange`는 양 끝을 포함한다. 엔진은 낱말에서 뜻을 읽지 않는다(OD-44).
+- 오류인 줄의 꼴은 5.4절의 표다. 그 뒤는 5.5절의 문맥이 정한다.
+- 비교: 양은 `Quantity::compare`로(단위를 바꿔서), 정수는 수로 견준다. 둘 다 차례와 같음이 있고 `InRange`를 받는다. 낱말과 참거짓은 같음과 다름(`==`, `!=`)만 받는다. 그 밖(종류가 다른 두 값, 차원이 다른 양, 낱말이나 참거짓의 차례와 범위)은 견줄 수 없음이다. `InRange`는 양 끝을 포함한다. 엔진은 낱말에서 뜻을 읽지 않는다(OD-44). 창 밖 `expect`(5.4절)와 끝의 확인 읽기(5.7절)도 같은 비교를 쓴다.
 
 ### 5.4 판정 줄이 적는 것
 
@@ -239,7 +234,7 @@ pub enum RunEnd { Completed, PortLost }                                         
 | 미평가 | 없음 | 없음 | 없음 | 0, 없음 |
 
 - `clock`은 `window`나 `evidence`가 있을 때만 있다. 1단계 엔진의 근거 구간은 엔진 시계의 교환 구간이므로 이른 쪽 경계가 늘 있다.
-- 표본 하나로 판정된 줄의 `gap`은 0이다. 창 밖 `expect`에는 `gap`이 없다.
+- 표본 하나로 판정된 창의 줄의 `gap`은 s에서 그 표본을 물은 순간까지의 거리다(5.3절의 `gap`). 쌍둥이처럼 s = d이고 첫 표본을 d에 물으면 0이고, 답이 늦은 동작의 창에서 첫 표본으로 판정된 줄은 그 거리다. 창 밖 `expect`에는 `gap`이 없다.
 
 ### 5.5 문맥 (설계 6.6절, OD-35)
 
@@ -247,10 +242,10 @@ pub enum RunEnd { Completed, PortLost }                                         
 
 | 문맥 | 무엇이 멈추게 하나 | 멈춘 뒤 |
 |---|---|---|
-| 본문 | 실패 판정(`on fail stop`). 판정 불가는 멈추지 않는다 | 그 표본 순간의 남은 읽기를 마친 뒤 멈춘다. 돌지 않은 본문 판정 줄은 미평가(앞의 실패). `flow` `stopped_on_fail`. `teardown`으로 |
+| 본문 | 실패 판정(`on fail stop`). 판정 불가는 멈추지 않는다 | 창 안의 실패는 그 표본 순간의 남은 읽기를 마친 뒤 멈춘다. 그 사이 같은 순간의 읽기가 오류 판정을 내면 그 자리에서 멈추고, 이유는 먼저 온 실패를 따른다. 창 밖 `expect`의 실패는 그 자리에서 멈춘다. 돌지 않은 본문 판정 줄은 미평가(앞의 실패). `flow` `stopped_on_fail`. `teardown`으로 |
 | 본문 | `done`으로 끝나지 않은 동작이나 읽기, 가드의 거부, 오류 판정 | 그 자리에서 멈춘다. 돌지 않은 본문 판정 줄은 미평가(앞의 오류). `flow` `stopped_on_error`. `teardown`으로 |
-| `setup` | 위의 모든 것과 통과가 아닌 판정(실패, 판정 불가, 오류) | 실패와 판정 불가는 그 순간의 읽기를 마친 뒤, 나머지는 그 자리에서 멈춘다. 돌지 않은 `setup`의 판정 줄과 본문의 모든 판정 줄은 미평가(앞의 오류). 본문은 돌지 않는다(준비 실패). `flow` `stopped_on_error`. `teardown`으로 |
-| `teardown` | 멈추지 않는다 | 잘못된 것은 정리 실패일 뿐이다. 남은 노드가 모두 돌고 열린 창은 끝까지 간다. 동작이 `done`으로 끝나지 않으면(가드의 거부 포함) 그 동작의 창은 열리지 않는다: 그 창의 판정 줄은 줄 순서로 미평가를 받고 이유는 앞의 오류(`earlier_error`)다. 그다음 노드로 간다. 판정을 다시 쓰지 않는다 |
+| `setup` | 위의 모든 것과 통과가 아닌 판정(실패, 판정 불가, 오류) | 창 안의 실패와 판정 불가는 그 표본 순간의 읽기를 마친 뒤 멈춘다. 창 밖 `expect`의 통과가 아닌 판정과 그 밖의 것(오류 판정, `done`이 아닌 동작이나 읽기, 거부)은 그 자리에서 멈춘다. 돌지 않은 `setup`의 판정 줄과 본문의 모든 판정 줄은 미평가(앞의 오류). 본문은 돌지 않는다(준비 실패). `flow` `stopped_on_error`. `teardown`으로 |
+| `teardown` | 멈추지 않는다 | 잘못된 것은 정리 실패일 뿐이다. 남은 노드가 모두 돌고 열린 창은 끝까지 간다. 창 안의 오류 판정도 그 줄만의 것이고 창의 다른 줄은 이어서 판정된다. 동작이 `done`으로 끝나지 않으면(가드의 거부 포함) 그 동작의 창은 열리지 않는다: 그 창의 판정 줄은 줄 순서로 미평가를 받고 이유는 앞의 오류(`earlier_error`)다. 그다음 노드로 간다. 판정을 다시 쓰지 않는다 |
 
 - 본문을 먼저 멈추게 한 것이 `flow`와 미평가의 이유를 정한다.
 - `setup`과 `teardown`의 판정 줄은 테스트의 검사가 아니다. 엔진은 줄을 쓸 뿐이고, 판정은 fold가 단계 경로로 접는다(`hbs_record.md` 6.3절).
@@ -314,11 +309,11 @@ pub enum RunEnd { Completed, PortLost }                                         
    | 묶음의 최대나 최소와 견줄 수 없다: 양이 아니거나 `Quantity::compare`가 오류다(다른 차원 등) | `Incomparable { limit_kind, got, from }` |
    | 수가 0보다 작다 | `Negative { limit_kind, got, from }` |
    | 최대를 넘는다 | `AboveMax(LimitNote { limit: <묶음의 origin>, limit_kind, bound: <최대>, got, from })` |
-   | 최소 아래다 | 거부하지 않는다. `below_min`에 `LimitNote { limit: <min_origin>, limit_kind, bound: <최소>, got, from }` |
+   | 최소 아래다 | 거부하지 않는다. `below_min`에 `LimitNote { limit: <min_origin>, limit_kind, bound: <최소>, got, from }`. 묶음에 `min`과 `min_origin`이 둘 다 있을 때만 적는다. `DutProfile::limit`이 주는 묶음은 둘이 함께 있거나 함께 없다(`hbs_bench.md` 3절). 손으로 지어 `min`만 가진 묶음(`LimitBinding`)에는 노트가 없다 |
 
    - 음의 값과 견줄 수 없는 값의 항목은 어기지 않은 한계의 이름과 최대를 들지 않는다. 정적 쪽의 `limit-exceeded`와 `limit-negative`(`hbs_plan.md` 6절)와 같은 구분이다.
    - 같은 차원의 다른 단위(`V` 인자에 `12000 mV`)는 견줄 수 있는 값이다. `compare`가 단위를 바꿔서 견준다.
-4. 사전 조건: `requires_fresh` 읽기마다 지금 읽는다(OD-29. 1단계에는 신선함의 기억이 없다: `on` 앞에서 언제나 다시 읽는다). 그 읽기도 가드를 지나는 호출이다(`Reading`, `cause` `precondition`, 단계는 동작의 것, 등급 `observe`). 답이 오면 6.2절. 지나면 동작 호출을 낸다.
+4. 사전 조건: `requires_fresh` 읽기마다 지금 읽는다(OD-29. 1단계에는 신선함의 기억이 없다: `on` 앞에서 언제나 다시 읽는다). 그 읽기도 가드를 지나는 호출이다(`Reading`, `cause` `precondition`, 단계는 동작의 것, 등급 `observe`). 읽기가 여럿이면 선언 순서로 하나씩 읽고 답마다 6.2절로 판단한다. 첫 거부가 답이고 그 뒤의 읽기는 하지 않는다. 모두 지나면 동작 호출을 낸다.
 
 - 읽기 호출(창의 표본, 창 밖 `expect`, 확인 읽기, 사전 조건)은 등급 `observe`이고 인자와 한계가 없다. 가드는 그 읽기가 타입에 있는 레벨 읽기인지만 본다(3절이 이미 보았다).
 - 1단계 가드가 하지 않는 것은 10절의 표다. 1단계 가드를 가드 전부로 여기지 않는다.
@@ -374,7 +369,6 @@ pub enum RunEnd { Completed, PortLost }                                         
 
 | 없는 것 | 어디서 오나 |
 |---|---|
-| `Engine::new`와 `Engine::handle`의 본문 | 구현 꾸러미 S1-11(1단계 물결 4). 본문과 함께 `NotInThisStage`가 없어진다 |
 | 벤치 대상(`RunTarget::Bench`), 무장과 토큰, 제품이 정의하지 않은 동작을 `energize` 이상으로 치기 | 3단계 안전 관문, 계약 32 |
 | 장비 정격과의 비교 | 계약 24 |
 | 무효화 사건이 있는 신선함의 기억(`requires_fresh`) | 계약 32 |
@@ -401,7 +395,7 @@ pub enum RunEnd { Completed, PortLost }                                         
 
 ## 11. 프로세스 없는 사례 (계획 1.4절)
 
-이 사례들은 엔진이 지켜야 할 동작이다. 가벼운 절차(`decisions.md` 8절)로 계약에는 그 fixture(계획, 포트 각본, 기대 사건, 기대 fold)가 없다. S1-11이 이 표와 3~7절에서 자기 시험으로 쓴다. 모두 `tests/` 안의 각본 포트(효과마다 각본의 답과 구간을 주고 호출 기록을 남긴다) 위에서 돈다.
+이 사례들은 엔진이 지켜야 할 동작이다. 가벼운 절차(`decisions.md` 8절)로 계약에는 그 fixture(계획, 포트 각본, 기대 사건, 기대 fold)가 없다. S1-11이 이 표와 3~7절에서 자기 시험으로 썼다(시험의 자리는 13절). 모두 `tests/` 안의 각본 포트(효과마다 각본의 답과 구간을 주고 호출 기록을 남긴다)나 훅을 단 쌍둥이 포트 위에서 돈다.
 
 | id | 각본에 쓰는 것 | 보아야 하는 것 |
 |---|---|---|
@@ -425,11 +419,11 @@ pub enum RunEnd { Completed, PortLost }                                         
 | `port_lost` | 창 한가운데의 `Input::PortLost`를 세 번: 표본 요청을 쓰고 연결이 끝남, 쓰고 한도가 지남, 쓰지 못함 | 걸려 있던 읽기가 `unknown`(`reply_lost`나 `deadline`)이나 `not_sent`(자세한 것은 `PortLost::detail`), 그다음 `fault`(자세한 것은 `PortLost::detail`), `flow` `port_lost`인 `leave`, 연 역할의 모든 채널에 알 수 없음, `Finished(PortLost)` |
 | `port_lost_confirming` (둘) | 끝 안전화에서 `device.safe`가 `done`, 채널의 `commanded`가 참(그리고 거짓)인 뒤 확인 읽기의 요청을 쓰고 연결이 끝남 | 확인 읽기가 `unknown`(`reply_lost`), `fault`, 그 채널의 끝 상태가 `commanded`(거짓이면 `unknown`), `Finished(PortLost)`(5.8절 4번) |
 
-각본이 쓰는 공개 표면은 골격에 다 있다:
+각본이 쓰는 공개 표면:
 
 - 포트에 주는 것: `Input`의 여섯 갈래와 그 안의 `CallReply`(여섯 갈래), `ExchangeOutcome`(넷), `UnknownCause`(다섯), `Outstanding`(셋), `Observed`(필드 이름, 값, 출처, 알린 구간과 시계), `SafeChannelResult`(`commanded`의 참, 거짓, 없음), 구간 `at`(답이 늦은 사례: `observation_gap`, `edge_straddle`).
 - 엔진이 내는 것: `Effect`의 여섯 갈래. 호출은 `CheckedCall::into_parts`로 열어 `CallParts`(번호, 역할, 멤버, 종류, 인자, 등급, 이유, 단계)를 각본과 견주고 호출 기록에 남긴다. 기대 줄은 `Effect::Record`의 `EventBody`와 `==`로 견준다.
-- 계획과 선언: 사례의 계획은 `hbs_plan::build`(S1-8 병합 뒤)로 시험 안에서 짓는다. `hbs_text::TextDocument`와 `hbs_script::parse`가 글을 주고, `DutProfile`과 `DeviceType`은 공개 필드로 손으로 지을 수 있다. 계획기가 거부할 계획이 필요한 두 사례는 엔진에 주는 선언이 계획을 지은 선언과 달라서 생긴다: `limit_runtime`은 최대가 20 V 이상인 손 지은 프로필로 지은 계획을 `dut_board_a()`로 돌리고, `unbound_runtime`은 `dut_board_a()`로 지은 계획을 `dut_no_feeds()`로 돌린다. `Engine::new`는 한계를 보지 않으므로(3절) 둘 다 받는다. 이 짓는 법은 정해졌다(`decisions.md` 9절 52와 58의 선택 (a), 15절의 13). 가드가 한계를 계획이 아니라 실행 때의 DUT 프로필에서 읽는다는 것을 이 두 사례가 보인다. `args_mismatch`도 같은 방법이다: 엔진에 주는 선언(같은 id의 손 지은 타입)이 계획을 지은 선언과 인자에서 다르다.
+- 계획과 선언: 사례의 계획은 `hbs_plan::build`로 시험 안에서 짓는다. `hbs_text::TextDocument`와 `hbs_script::parse`가 글을 주고, `DutProfile`과 `DeviceType`은 공개 필드로 손으로 지을 수 있다. 계획기가 거부할 계획이 필요한 두 사례는 엔진에 주는 선언이 계획을 지은 선언과 달라서 생긴다: `limit_runtime`은 최대가 20 V 이상인 손 지은 프로필로 지은 계획을 `dut_board_a()`로 돌리고, `unbound_runtime`은 `dut_board_a()`로 지은 계획을 `dut_no_feeds()`로 돌린다. `Engine::new`는 한계를 보지 않으므로(3절) 둘 다 받는다. 이 짓는 법은 정해졌다(`decisions.md` 9절 52와 58의 선택 (a), 15절의 13). 가드가 한계를 계획이 아니라 실행 때의 DUT 프로필에서 읽는다는 것을 이 두 사례가 보인다. `args_mismatch`도 같은 방법이다: 엔진에 주는 선언(같은 id의 손 지은 타입)이 계획을 지은 선언과 인자에서 다르다.
 - 쌍둥이 포트: 시뮬레이터 시나리오(`pass`, `fail_current`, `fail_teardown`, `foreign_setpoint`, `no_verdict`)는 `tests/` 안에서 `hbs_sim::World` 위의 포트로 돈다. `Call`은 `World::invoke`, `WaitUntil`은 `World::advance`, `Safe`는 저장된 안전 계획의 항목마다 `invoke(역할, target, [])`이고, 모든 구간은 [지금, 지금], 값의 시계는 `virtual`이다(계획 3.12절).
 
 ## 12. fixture
@@ -438,29 +432,28 @@ pub enum RunEnd { Completed, PortLost }                                         
 - cargo 기능 `fixtures`는 남는다: `hbs_schema`, `hbs_catalog`, `hbs_bench`, `hbs_plan`, `hbs_record`의 fixture를 켜는 전달이다. 이 크레이트의 시험은 그 fixture를 쓴다(`--all-features`).
 - 엔진의 시험이 쓰는 fixture: `hbs_plan::fixtures::runnable_<id>()`와 `plan_<id>()`, `hbs_record::fixtures::events_<id>()`, `hbs_catalog::fixtures::registry_std()`와 `registry_with_destructive()`, `hbs_bench::fixtures::dut_board_a()`, `dut_board_a_foreign()`, `dut_no_feeds()`, `dut_two_roles()`, `sim_board_a()`, `sim_board_a_foreign()`.
 
-## 13. 구현 꾸러미가 닫는 것
+## 13. 구현 꾸러미가 닫은 것
 
-S1-11이 읽는 계약 문서는 이것과 `hbs_cli.md`(엔진 부분), `hbs_plan.md`, `hbs_record.md`, `hbs_sim.md`다. ACC-1.5를 닫는다.
+구현 꾸러미 S1-11이 ACC-1.5를 닫았다. 별도 검토 뒤 수정 회차가 하나 있었다(꾸러미 S1-11의 수정 전달, ADR 0026). 시험은 통합 시험 대상 하나(`tests/hbs_engine.rs`)의 모듈과 문서 예(`compile_fail`)다. 통합 시험은 fixture를 쓰므로 cargo 기능 `fixtures`를 켜고 돈다(켜지 않으면 `compile_error!`로 멈춘다).
 
-- 엔진에 닿는 시뮬레이터 시나리오(`pass`, `fail_current`, `fail_teardown`, `foreign_setpoint`, `no_verdict`)를 쌍둥이 포트로 돌려, 낸 `Record`의 몸이 머리와 꼬리를 뺀 `events_<id>()`의 몸과 같다. 거부된 동작의 호출은 포트 기록에 없다.
-- 재생 상대 시나리오 둘의 엔진 쪽: `peer_faults`와 `sim_lost`를 그 대화록의 답을 주는 각본 포트로 돌려 같은 견줌을 한다(`peer_faults`의 읽기 원문은 호스트가 이미 `Unknown(NotUnderstood)`로 바꾼 것으로 준다). 계획의 ACC-1.5 목록 밖이다. 두 기준 기록이 엔진의 줄을 바이트로 고정하므로 이 문서가 더했다.
-- 11절의 사례마다 시험 하나 이상. 거부 사례마다 포트 기록에 그 호출이 없다.
-- 결정성: 같은 입력을 두 번 넣은 두 엔진이 같은 효과를 낸다. 4.4절의 받지 않는 입력마다 오류이고 엔진이 바뀌지 않는다.
-- `tests/skeleton/`은 본문을 채울 때 그 동작의 시험으로 바꾼다. `tests/steps/`(두 fixture의 대조)와 `tests/surface/`는 남긴다.
-- `docs/interfaces/`의 문서와 다른 크레이트의 `src/fixtures/`, `fixtures/`는 고칠 수 없다. 틀려 보이는 기준은 고치지 않고 보고한다.
+- 엔진에 닿는 시뮬레이터 시나리오(`pass`, `fail_current`, `fail_teardown`, `foreign_setpoint`, `no_verdict`)를 쌍둥이 포트로 돌려, 낸 `Record`의 몸이 머리와 꼬리를 뺀 `events_<id>()`의 몸과 줄마다 같다. 호출 기록은 `hbs_sim.md` 13.2절과 같고, 거부된 동작의 호출은 포트 기록에 없다. 테스트가 없는 계획은 `Started`에서 끝난다(`tests/scenarios/`).
+- 재생 상대 시나리오 둘의 엔진 쪽: `peer_faults`와 `sim_lost`를 그 대화록의 답을 주는 각본 포트로 돌려 같은 견줌을 한다(`peer_faults`의 읽기 원문은 호스트가 이미 `Unknown(NotUnderstood)`로 바꾼 것으로 준다)(`tests/replay/`). 계획의 ACC-1.5 목록 밖이다. 두 기준 기록이 엔진의 줄을 바이트로 고정하므로 이 문서가 더했다.
+- 11절의 사례마다 시험 하나 이상이고, 거부 사례마다 포트 기록에 그 호출이 없다: 3절의 규칙과 `args_mismatch`는 `tests/fitting/`, 가드의 사례(한계, 묶음, 효과 등급, 사전 조건의 원인, 규칙의 차례)는 `tests/guard/`, 문맥(준비 실패, 정리 실패, 앞의 오류, 창 안의 오류와 판정 불가)은 `tests/context/`, 창의 판정 불가(약한 근거, 관측 공백, 어긴 표본과 맞는 표본의 가장자리 걸침, 표본 부족)와 표본 순간, `always` 통과 줄의 출처는 `tests/windows/`, 결과의 대응은 `tests/replies/`, 끝 상태표의 칸과 두 역할은 `tests/safing/`, 포트를 잃음은 `tests/lost/`, 정수와 참거짓의 비교와 참거짓 확인 읽기는 `tests/compare/`다.
+- 결정성: 같은 입력을 두 번 넣은 두 엔진이 같은 효과를 낸다. 4.4절의 받지 않는 입력마다 오류이고 엔진이 바뀌지 않는다(`tests/scenarios/`, `tests/inputs/`, 속성 시험 `tests/properties/`. 속성 시험은 `failure_persistence: None`).
+- 계약 때의 `tests/steps/`(두 fixture의 대조)와 `tests/surface/`는 남았다. 계약 때의 `tests/skeleton/`은 `tests/fitting/`으로 바뀌었다.
+- `docs/interfaces/`의 문서와 다른 크레이트의 `src/fixtures/`, `fixtures/`는 계약의 것이다. 틀려 보이는 기준은 고치지 않고 보고한다.
 
 ## 14. 만든 방법
 
-- 골격은 계획 3.6절의 표와 계약 21의 시그니처를 그대로 옮겼다. 3~7절은 계획 2.3절, 기준 기록이 고정한 줄(`hbs_record.md` 5절)과 그 기록의 바이트, 계약 16·17·43의 fixture에서 썼다.
-- 시험(`tests/hbs_engine.rs`, 모듈 `skeleton`, `steps`, `support`, `surface`, 문서 예 7):
+- 표면은 계획 3.6절의 표와 계약 21의 시그니처를 그대로 옮겼다. 3~7절은 계획 2.3절, 기준 기록이 고정한 줄(`hbs_record.md` 5절)과 그 기록의 바이트, 계약 16·17·43의 fixture에서 썼다.
+- 계약 때 쓴 시험(`tests/hbs_engine.rs`의 모듈 `steps`, `support`, `surface`, 문서 예 7). 계약 때의 `skeleton`(돌 수 있는 계획 여덟이 모두 이 단계의 오류로 답한다)은 S1-11이 `fitting`으로 바꾸었다:
   - `steps`: 계획 5장 규칙 8. 시나리오 아홉마다 `events_<id>()`의 모든 단계 참조가 `plan_<id>()`의 자리를 가리키고 그 자리의 종류가 줄과 맞는다(들어감·나감은 테스트, 동작과 사전 조건 읽기는 동작 노드, 창 읽기와 그 판정은 같은 모드의 판정 줄, 줄 읽기와 그 판정은 창 밖 `expect`, 대기는 대기 노드). 두 모양이 함께 가진 것이 같다: 제목, 역할, 동작, 인자, 인자의 하한 미만 노트, 읽기, 모드, 대기 길이(`t`의 길이 − `late`), 안전 계획의 `target`, 확인 읽기의 읽기, 머리의 역할, `limit_static`의 거부 진단(파일, 종류, 범위, 심각도, 층, 한계 노트). 계획의 자리마다 단계가 하나다.
   - `surface`: `source`·`clock`, `as_text`, 원인 철자 다섯과 그 철자가 계약 19의 기록 fixture(시나리오 아홉과 `line_variants()`)의 모든 `unknown` 줄의 자세한 것에 쓰이고 다섯 모두 나온다는 것, 경계 타입의 공개 필드와 파생.
-  - `skeleton`: 돌 수 있는 계획 여덟이 모두 `NotInThisStage`다.
   - 문서 예(`compile_fail`): `CheckedCall`을 밖에서 짓기, 복사, 기본값, 두 번 쓰기, `Effect`와 `Engine`의 복사, `RunTarget`의 갈래를 다 적은 `match`.
 
 ## 15. 계획의 글자보다 더 정한 것
 
-S1-11과 이웃 단위(계약 18의 대화록, 계약 21의 CLI 부분)가 이 문서만 읽고 구현하므로 계약 단위가 정했다. 주도 세션의 확인이 필요하다.
+S1-11과 이웃 단위(계약 18의 대화록, 계약 21의 CLI 부분)가 이 문서만 읽고 구현하므로 계약 단위가 1~18을 정했다(주도 세션이 확인했다, 꾸러미 S1-C 결정 9절 53). 19부터는 S1-11이 구현하며 고른 읽기와 검토가 낸 계약의 문제이고 주도 세션이 받아들였다(결정 15절, 꾸러미 S1-11의 수정 전달).
 
 | # | 정한 것 | 계획과 설계가 말한 것 |
 |---|---|---|
@@ -482,3 +475,14 @@ S1-11과 이웃 단위(계약 18의 대화록, 계약 21의 CLI 부분)가 이 �
 | 16 | `energize`를 "낸" 역할: 가드가 확인된 호출을 돌려준 역할(결과와 상관없이) | 계획: "energized in reverse order of their first `energize` call" |
 | 17 | 이 크레이트에 fixture 모듈이 없다(뼈대가 둔 빈 모듈을 지웠다). 사건과 계획의 직접 대조(계획 5장 규칙 8)는 `tests/steps/`에 있다 | `report.md`의 요청 51. `hbs_record.md` 14절의 16, `hbs_plan.md` 13절의 15 |
 | 18 | `teardown`의 동작이 `done`으로 끝나지 않으면 그 창의 판정 줄은 미평가이고 이유는 앞의 오류(`earlier_error`)다. `teardown`은 이어진다(5.5절) | 계획 2.3절: "Teardown: anything that goes wrong is 정리 실패; teardown continues". 패키지 검토 A-F4의 결정 |
+| 19 | 답이 늦은 동작의 창에서 첫 표본으로 판정된 줄의 `gap`은 s에서 그 표본을 물은 순간까지의 거리다. "표본 하나는 0"은 s = d이고 첫 표본을 d에 물을 때뿐이다(5.4절) | 계획 2.3절: `gap`은 보낸 순간에서 첫 표본까지를 포함한다. S1-11 보고의 "계약과 다른 점" 1 |
+| 20 | `always`의 맞는 표본이 창 끝에 걸치면 판정 불가(가장자리에 걸침)다. 차례는 덮임 점검 다음, 표본 부족 앞이다(5.3절) | 5.3절은 이 경우를 정하지 않았다: "덮임이 온전하고 표본이 둘 이상이면 통과"와 "표본이 통과의 근거가 되는 것은 그 구간이 [s, d + T] 안에 있을 때뿐"이 다른 답을 준다. 검토의 계약 문제 1, F7 |
+| 21 | 엔진이 더해 짓는 시각은 `u64` ns를 넘으면 `u64::MAX`에서 멈춘다(4.2절) | 정하지 않았다. S1-11 보고의 "계약과 다른 점" 3 |
+| 22 | 표본과 창 밖 `expect`의 판단 차례: `done`이 아님과 필드 없음은 오류, 약한 출처는 판정 불가(그 표본은 센다), 견줄 수 없는 값은 오류(그 표본은 세지 않는다), 그다음 비교(5.3절) | 정하지 않았다. S1-11 보고의 "계약과 다른 점" 4 |
+| 23 | 정수끼리는 양처럼 차례와 같음으로, 참거짓끼리는 같음과 다름으로 견준다. 그 밖의 종류가 다른 값, 낱말과 참거짓의 차례와 범위는 견줄 수 없음이다(5.3절) | 5.3절의 비교는 양과 낱말만 말했다. `fit`은 정수와 참거짓의 확인 조건을 받는다. 검토의 계약 문제 2, F6 |
+| 24 | 동작의 `requires_fresh` 읽기가 여럿이면 선언 순서로 하나씩 읽고 첫 거부가 답이다(6.1절) | 정하지 않았다. S1-11 보고의 "계약과 다른 점" 6 |
+| 25 | `Engine::new`는 동작의 `requires_fresh` 읽기가 그 타입의 레벨 읽기인지도 본다(3절 4번) | 3절 4번은 노드가 부르는 동작, 읽기, 필드만 적었다. S1-11 보고의 "계약과 다른 점" 7 |
+| 26 | 하한 미만 노트는 묶음에 `min`과 `min_origin`이 둘 다 있을 때만 쓴다(6.1절) | 6.1절의 표는 `min_origin`이 있다고 보았다. 복호한 프로필에서는 닿지 않으므로 지금대로 둔다. 검토의 계약 문제 3 |
+| 27 | 문맥마다 멈추는 때: 본문의 창에서 실패가 멈춤을 기다리는 동안 같은 순간의 읽기가 오류를 내면 그 자리에서 멈추고 이유는 먼저 온 실패를 따른다. `setup`의 창에서는 실패와 판정 불가가 그 순간의 읽기를 마친 뒤 멈춘다. 창 밖 `expect`는 멈출 판정이면 곧바로 멈춘다. `teardown`의 창에서 오류는 그 줄만의 것이다(5.5절) | 계획 2.3절과 이 표의 7, 8은 이 겹침을 말하지 않았다. S1-11 보고의 "계약과 다른 점" 9, 검토 F2 |
+| 28 | 동작의 `Done` 답에 값이 있어도 줄에 쓰지 않는다. 테스트가 없는 계획의 `Started`도 4.4절의 역할 규칙으로 본다(5.1절, 5.2절) | 정하지 않았다. S1-11 보고의 "계약과 다른 점" 10 |
+| 29 | 1단계에 없는 노드 갈래가 든 계획은 `ContextMismatch`이고, 그 `role`은 계획의 첫 역할(없으면 프로필의 이름)이다(3절). 어느 역할을 댈지는 계약 25가 정한다 | 3절은 정하지 않았다. 1단계 계획 IR로는 닿지 않는다. 검토의 계약 문제 4, F5 보류 |

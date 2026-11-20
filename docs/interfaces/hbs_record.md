@@ -116,7 +116,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 - `?`가 붙은 멤버는 할 말이 없으면 없다. "없음" 대신 0, `false`, 빈 문자열을 쓰지 않는다. `?`가 없는 목록 멤버는 비어 있어도 `[]`로 있다.
 - 시각 멤버(`t`, `at`, `window`, `evidence`)가 하나라도 있는 줄에는 `clock`이 있고, 없는 줄에는 없다. 시뮬레이션 실행은 모든 줄에 `"source":"simulated"`, 시각이 있는 모든 줄에 `"clock":"virtual"`을 쓴다. 머리의 `clock`은 실행의 시계다.
 - `step`: `{"in":"sha256:…","line":N,"path":[…]}`. 경로 마디는 `"file"`, `"test:<k>"`, `"setup"`, `"teardown"`이다(`ScopeSeg::as_text`). 본문의 줄에는 셋째 마디가 없다.
-- 양: `{"value":"<십진수>","unit":"<기호>"}`. 낱말: `{"value":"<낱말>"}`. 십진수는 `Decimal`의 표준 글(쓴 자릿수를 지킨다: `2.0`은 `2.0`).
+- 양: `{"value":"<십진수>","unit":"<기호>"}`. 낱말: `{"value":"<낱말>"}`. 십진수는 `Decimal`의 표준 글(쓴 자릿수를 지킨다: `2.0`은 `2.0`). 읽는 쪽은 표준 글이 아닌 십진수(`+12`, `-0`, `-0.0` 같은 것)를 받지 않는다: 그 줄은 `WrongType { field: "value" }`다(`hbs_wire.md` 8절).
 - 구간: `[ns,ns]`. 이른 쪽 경계를 모를 수 있는 곳(`evidence`, 읽은 값의 `t`)은 `[null,ns]`.
 - 한계 항목: `{"limit","limit_kind","bound","got","from"}`(`bound`와 `got`은 양). 묶음 없는 항목: `{"limit_kind","from"}`.
 - 거부 항목(`limit_refused`의 `refusal`, `LimitRefusal`): 먼저 `rule`(값이 어긴 규칙, `LimitRule`의 철자)이고, 그 뒤는 그 규칙에 맞는 멤버만이다.
@@ -216,7 +216,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 | 미평가 | 없음 | 없음 | 없음 | 0, 없음 |
 | 읽기가 끝나지 않은 창 밖 `expect`(오류) | 없음 | 없음 | 없음 | 0, 없음 |
 
-간격(`gap`)은 보낸 순간에서 첫 표본까지를 포함해 표본 사이의 가장 긴 거리다(계획 2.3절). 표본 하나로 판정된 줄은 0이다.
+간격(`gap`)은 보낸 순간에서 첫 표본까지를 포함해 표본 사이의 가장 긴 거리다(계획 2.3절). 그래서 표본 하나로 판정된 줄은 보낸 순간에서 그 표본을 물은 순간까지의 거리다. 기준 기록처럼 보낸 순간에 답이 오고 첫 표본을 그 순간에 물으면 0이다(`hbs_engine.md` 5.4절).
 
 `samples`는 그 줄이 판정에 쓴 표본의 수다. 미평가 줄은 판정하지 않았으므로 0이다: 같은 창에서 그 줄을 위해 앞서 받은 표본의 읽기 줄(`cause` `window`)이 기록에 있어도 그렇다(창 안에서 본문이 멈춰 미평가를 받은 줄). 기준 기록에는 이 경우가 없다.
 
@@ -402,7 +402,7 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `fo
 - 철자 표는 `tests/spelling/`, 데이터 파일의 바이트와 다이제스트는 `tests/files/`, 결과 fixture가 기록에서 옮기는 부분은 `tests/results/`, 사건의 단계가 시험 파일의 맞는 줄을 가리킨다는 것은 `tests/steps/`가 본다(13절).
 - `src/fixtures/`, `fixtures/`, 이 문서는 계약의 것이다. 틀려 보이는 기준은 고치지 않고 보고한다.
 
-다른 꾸러미가 이 계약의 fixture로 닫는 것: `hbs_wire`(S1-12, 병합됨)는 기준 기록의 모든 줄과 `variants.lines`의 줄이 복호되어 같은 바이트로 다시 쓰이고 `events_<id>()`·`line_variants()`의 줄과 같다는 것을 확인한다. `hbs_run_store`(S1-13)는 쓴 파일이 `mask_header` 뒤에 기준과 바이트로 같다는 것을, 엔진(S1-11)은 내보낸 줄이 머리와 꼬리를 뺀 `events_<id>()`와 같다는 것을 확인한다. 계산한 레지스트리·실행 입력 다이제스트가 `runs.txt`와 같다는 것은 `hbs_files`의 몫인데 아직 그것을 보는 시험이 없다(`hbs_files.md` 11절).
+다른 꾸러미가 이 계약의 fixture로 닫는 것: `hbs_wire`(S1-12, 병합됨)는 기준 기록의 모든 줄과 `variants.lines`의 줄이 복호되어 같은 바이트로 다시 쓰이고 `events_<id>()`·`line_variants()`의 줄과 같다는 것을 확인한다. `hbs_run_store`(S1-13)는 쓴 파일이 `mask_header` 뒤에 기준과 바이트로 같다는 것을, 엔진(S1-11)은 내보낸 줄이 머리와 꼬리를 뺀 `events_<id>()`와 같다는 것을 확인한다. 계산한 레지스트리·실행 입력 다이제스트가 `runs.txt`와 같다는 것은 `hbs_cli`(S1-15)의 시나리오 시험이 본다(`hbs_files.md` 11절).
 
 ## 13. 만든 방법
 

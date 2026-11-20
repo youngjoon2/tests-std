@@ -134,7 +134,7 @@ pub mod record {
 - **보낼 때** `value_to_wire`: 양은 `Decimal`의 표준 글(`hbs_schema.md` 3.2절: 쓴 자릿수를 지킨다)과 단위 기호, 정수는 부호 있는 십진 글, 낱말과 글은 그 글자다. `unit`은 양에만 있다. `Bool` 인자는 이 판에 철자가 없다(`ArgValue::value`가 문자열이다): `Unencodable`.
 - **받을 때** `value_from_wire(raw, expected, units)`: 선언된 타입에 대 본다. 받은 값이 `Value`가 되는 곳은 이 함수와 `arg_from_wire` 둘이고 규칙은 같다.
   - `Quantity(d)`: `value`가 십진 문자열이고 `unit`이 있어야 한다. 이 차례로 본다: 문자열이 아니면 `NotOfType`, `unit`이 없으면 `UnitMissing`, 기호가 `units`에 없거나 차원이 `d`가 아니면 `UnitUnknown { symbol }`, 수가 아니면 `NotOfType`다. 수는 부동소수를 거치지 않는다. 단위를 바꾸지 않는다: 받은 단위 그대로의 양이다.
-  - 수의 철자는 `Decimal::parse`의 문법이다(`hbs_schema.md` 3.2절). `Int`는 그 문법에서 소수부가 없는 수다: `1.0`, `007`, `1e3`은 `NotOfType`이다. 표준 글이 아닌 철자(`+12` 같은 것)도 값으로 읽히고, 다시 쓰면 표준 글이다.
+  - 수의 철자는 `Decimal::parse`의 문법이다(`hbs_schema.md` 3.2절). `Int`는 그 문법에서 소수부가 없는 수다: `1.0`, `007`, `1e3`은 `NotOfType`이다. 장비 쪽(이 함수와 `arg_from_wire`)은 양과 정수에서 표준 글이 아닌 철자도 그 문법대로 값으로 읽는다: 어댑터가 답한 `+12`는 값 12다. 호스트가 그 양을 기록 줄에 적으면 기록은 그 값의 표준 글(`12`)을 가진다(1단계 기록 줄은 양과 낱말만 담는다, `hbs_record.md` 4.5절). 수는 같고, 답의 철자만 기록에 남지 않는다. 기록 줄을 읽을 때는 표준 글만 받는다(8절 "값.")(꾸러미 S1-C 결정 14절의 2).
   - `Int`: 십진 문자열, `unit` 없음. `Bool`: JSON 참거짓, `unit` 없음. `Text`: 문자열, `unit` 없음.
   - `Enum(words)`: 문자열이고 `words` 가운데 하나다. 목록 밖의 낱말은 `NotOfType`이다.
   - 그 밖의 모든 어긋남(다른 JSON 타입, 있어서는 안 되는 `unit`)은 `NotOfType { raw }`다. `raw`는 받은 `value`의 JSON 글 그대로다.
@@ -181,7 +181,7 @@ pub mod record {
 - **두 쪽의 대응.** `k`는 `EventBody`의 갈래다(`header refused fault safe_plan enter leave action read wait verdict safe end_state tail`). `verb`와 `reading`은 `<역할>.<이름>`이고, 읽을 때 첫 `.`에서 나눈다(이름에는 `.`이 없다). `step`의 `in`, `dut.in`, `sim_model.in`, `inputs[].in`은 `input` 필드다. `roles[].type`은 `RoleRef::type_id`의 글이다. `refused`의 `line`과 `column`은 `position`, `range`는 [시작, 끝]이다. `verdict`와 `reason`은 `Verdict::kind`와 `Verdict::reason`이고 읽을 때 `Verdict::from_parts`다.
 - **동작 줄의 결과.** `ActionOutcome::Issued(o)`는 `outcome` = `o`의 철자다. `Refused(e)`는 `outcome` = `refused`, `error` = `e.as_str()`이고, `LimitRefused`는 `refusal`에 거부 항목(`LimitRefusal`, 아래)을, `LimitUnbound`는 `refusal`에 {`limit_kind`, `from`}을, `PreconditionUnverified`는 `precondition` {`reading`, `cause`}를, `EffectRefused`는 `detail` {`kind`: 효과 등급의 철자}를 쓴다. 거부된 동작의 `ActionEvent::detail`이 `Some`이면 `Unencodable`이다(`hbs_record.md` 4.6절). 읽을 때 `effect_refused`가 아닌 거부에 `detail`이 있으면 `WrongType`이다.
 - **거부 항목**(`hbs_record.md` 4.1절). `LimitRefused`의 항목마다 먼저 `rule`(`LimitRule::as_str`)이고 그 뒤는 그 규칙의 멤버만이다: `above_max`는 {`rule`, `limit`, `limit_kind`, `bound`, `got`, `from`}(뒤의 다섯은 한계 항목 그대로), `negative`는 {`rule`, `limit_kind`, `got`, `from`}(`got`은 양), `incomparable`은 {`rule`, `limit_kind`, `got`, `from`}(`got`은 양이나 낱말). `negative`와 `incomparable`에는 어기지 않은 한계의 `limit`과 `bound`가 없다. 읽을 때 `rule`을 먼저 읽고(`LimitRule::parse`), 모르는 철자는 `WrongType { field: "rule" }`, 그 규칙의 멤버가 빠지면 `Missing { field }`, 그 규칙에 없는 멤버(`negative`의 `bound` 같은 것)는 다른 모르는 멤버처럼 `unknown_fields`에 경로로 적는다(`refusal.0.bound`). `incomparable`의 `got`은 아래 값의 규칙으로 읽는다(`unit`이 있으면 양, 없으면 낱말). 하한 미만의 `below_min`과 정적 진단의 `exceeded`는 한계 항목 그대로이고 `rule`이 없다. 기준: `foreign_setpoint.run.jsonl` 5줄(`above_max` 둘), 기록 `variants.lines`의 `n` 45(`negative`와 `incomparable`).
-- **값.** 양은 {`value`: 십진수의 표준 글, `unit`: 기호}, 낱말은 {`value`: 낱말}이다. `Int`, `Bool`, `Text` 값은 `Unencodable`이다(`hbs_record.md` 4.5절). 읽을 때 `unit`이 없으면 낱말(`Name`)로, 있으면 제품 단위 표(`UnitTable::product()`)의 그 기호로 읽는다. 표에 없는 기호는 `WrongType { field: "unit" }`이다. 팩이 단위를 더하는 계약(24, 26)이 이 규칙을 넓힌다.
+- **값.** 양은 {`value`: 십진수의 표준 글, `unit`: 기호}, 낱말은 {`value`: 낱말}이다. `Int`, `Bool`, `Text` 값은 `Unencodable`이다(`hbs_record.md` 4.5절). 읽을 때 `unit`이 없으면 낱말(`Name`)로, 있으면 제품 단위 표(`UnitTable::product()`)의 그 기호로 읽는다. 표에 없는 기호는 `WrongType { field: "unit" }`이다. 팩이 단위를 더하는 계약(24, 26)이 이 규칙을 넓힌다. 읽을 때 `value`가 `Decimal`의 표준 글(`Display`가 내는 글)이 아니면, 예를 들어 `+12`, `-0`, `-0.0`이면, 문법에 맞지 않는 수와 같이 `WrongType { field: "value" }`다. 그래서 받아들인 십진수는 같은 글로 다시 쓰인다. `1.50`은 표준 글이다(`scale` 2). 인자, 읽은 값, 한계 항목과 거부 항목의 `bound`와 `got`, `below_min`, 진단의 `exceeded`, 판정의 `value`가 모두 이 규칙을 지난다.
 - **없음은 없다.** `?`가 붙은 멤버는 할 말이 없으면 쓰지 않는다. 쓸 때 `Option`의 `None`과 빈 `below_min`은 멤버가 없는 것이다. 읽을 때 그런 멤버를 빈 값(`[]`, `{}`, `""`)으로 쓴 줄은 그 멤버 이름의 `WrongType`이다. 모든 `?` 멤버가 그렇다: `args`, `below_min`, `values`, `detail`, `text`, `refusal`, `precondition`, `exceeded`, 판정의 `value`, 읽기의 `step`, 값의 `unit`. `read`의 `values`는 `outcome`이 `done`일 때만 있고 다른 결과에 값이 있으면 `Unencodable`이다. `safe`의 `channels`는 언제나 있다.
 - **시각과 시계.** 시각 멤버(`t`, `at`, `window`, `evidence`)가 하나라도 있는 줄에만 `clock`이 있다. 쓸 때 어긋나면(시각이 있는데 `clock`이 `None`, 또는 그 반대) `Unencodable`, 읽을 때 어긋나면 `Missing { field: "clock" }`이나 `WrongType { field: "clock" }`이다. `evidence`와 읽은 값의 `t`만 이른 쪽에 `null`을 받는다.
 - **모르는 철자.** 기록 줄의 라벨(`k`, `source`, `clock`, `outcome`, `cause`, `scope`, `flow`, `rule` 같은 닫힌 표, `hbs_record.md` 4.3절)에 이 판이 모르는 철자가 오면 그 멤버의 `WrongType { field }`다. 기록 줄에는 `Known` 자리가 없다.
@@ -270,11 +270,14 @@ pub mod record {
 - 모든 대화록 줄과 `variants.lines` 줄의 `params`, `result`, `error`가 자기 구조체로 복호되고 같은 바이트로 다시 쓰인다(모르는 멤버가 든 넷과 묶음 A 밖의 메서드 `device.subscribe`의 요청은 빼고, 그 넷은 `unknown_fields`를 본다)(`tests/bodies/`).
 - 모든 기준 기록 줄과 기록 `variants.lines`의 줄이 복호되고 같은 바이트로 다시 쓰이며, 맞는 `hbs_record::fixtures`의 사건(`events_<id>()`, `line_variants()`)의 `encode_line`과 같다(`tests/lines/`).
 - 두 가림 함수가 실제 값이 든 줄에서 기준 줄을 준다(`tests/masks/`).
-- 5절의 오류마다 사례(`tests/reading/`, 기록 줄은 `tests/lines/`), `value_from_wire`와 `arg_from_wire`의 4절 갈래마다 사례(`tests/values/`). `value_out_to_wire`는 값의 다섯 종류마다 사례 하나이고, 각 사례에서 지은 `ValueOut`을 `value_from_wire`가 같은 값으로 읽는다.
+- 5절의 오류마다 사례(`tests/reading/`, 기록 줄은 `tests/lines/`. 기록 줄의 표준이 아닌 십진수도 든다), `value_from_wire`와 `arg_from_wire`의 4절 갈래마다 사례(`tests/values/`. 모르는 출처와 시계, 앞 끝이 없는 시각의 값도 든다). `value_out_to_wire`는 값의 다섯 종류마다 사례 하나이고, 각 사례에서 지은 `ValueOut`을 `value_from_wire`가 같은 값으로 읽는다.
 - 거부 항목의 세 규칙이 기준 줄(`foreign_setpoint`, 기록 `variants.lines`의 `n` 45)에서 같은 바이트로 왕복하고 `LimitRefusal`의 갈래와 맞는다.
 - 무손실 왕복의 속성 시험은 고정 씨앗의 생성기로 본문과 줄 종류마다 256번씩 짓는다(`tests/generated/`). 이 크레이트에는 `proptest` dev 의존이 없고, 이 생성기가 1단계에서 이 크레이트의 속성 시험이다(꾸러미 S1-C 결정 12절). 남기는 파일이 없고 줄이기(shrinking)는 없다.
 - 고정 시험(`tests/pin/`): `PROTOCOL`, `RECORD_VERSION`, 두 판 줄, `Method::ALL`의 철자, 철자 표와 오류 코드, 가림 목록. 15절의 손의 모양 견줌은 `tests/transcripts/`, `tests/shapes/`, `tests/variants/`, `tests/records/`다.
-- 검토의 경미한 것 둘(값을 돌려받는 시험이 모르는 출처와 시계, 앞 끝이 없는 시각을 넣지 않는 것, 기록 줄의 표준이 아닌 십진수 철자)은 후속 꾸러미 S1-12b의 몫이다(결정 12절, 13절).
+- 검토의 경미한 것 둘(값을 돌려받는 시험이 모르는 출처와 시계, 앞 끝이 없는 시각을 넣지 않는 것, 기록 줄의 표준이 아닌 십진수 철자)은 후속 꾸러미 S1-12b가 닫았다(결정 12절, 13절, 14절).
+  - `values::the_origin_the_time_and_the_clock_of_a_returned_value_are_not_looked_at`, `values::a_returned_value_of_an_unknown_origin_or_clock_or_without_an_earlier_bound_is_read_by_its_type`: `value_from_wire`는 출처, 시각, 시계를 보지 않는다(4절).
+  - `lines::a_decimal_of_a_line_is_read_in_its_standard_spelling_only`: 기준 기록에서 십진수가 서는 자리마다 표준 글은 읽히고 같은 바이트로 다시 쓰이며, 다른 철자와 수가 아닌 글은 `WrongType { field: "value" }`다(8절).
+  - `generated::a_line_with_a_decimal_in_any_spelling_is_refused_or_written_back_as_itself`: 고정 씨앗으로 지은 십진수 글이 읽히면 표준 글이고 같은 바이트로 다시 쓰이며, 거절되면 표준 글이 아니다.
 - `fixtures/`, 이 문서는 계약의 것이다. 틀려 보이는 기준은 고치지 않고 보고한다.
 
 다른 꾸러미가 이 계약의 기준으로 닫는 것: `hbs_simhost`(S1-14)는 시뮬레이터 대화록 다섯과 `sim_faults`의 요청에 바이트로 같은 답을 주고(가린 뒤), `hbs_cli`(S1-15)는 재생 상대의 일지가 대화록의 `> ` 줄과 같다는 것(가린 뒤)과 `variants.lines`의 응답마다의 대응(계약 21의 표)을 본다. `hbs_run_store`(S1-13)는 `encode_line`과 `decode_line`으로 기록을 쓰고 읽는다.
@@ -297,14 +300,14 @@ pub mod record {
 
 ## 16. 계획의 글자보다 더 정한 것
 
-S1-12와 이웃 계약(19, 21, 44)이 이 문서만 읽고 구현하므로 계약 단위가 1~13을 정했다(주도 세션이 확인했다, 꾸러미 S1-C 결정 9절 53). 14부터는 S1-12가 구현하며 고른 읽기와 검토가 낸 계약의 문제이고 주도 세션이 받아들였다(결정 12절, 13절).
+S1-12와 이웃 계약(19, 21, 44)이 이 문서만 읽고 구현하므로 계약 단위가 1~13을 정했다(주도 세션이 확인했다, 꾸러미 S1-C 결정 9절 53). 14부터는 S1-12와 S1-12b가 구현하며 고른 읽기와 검토가 낸 계약의 문제이고 주도 세션이 받아들였다(결정 12절, 13절, 14절).
 
 | # | 정한 것 | 계획과 설계가 말한 것 |
 |---|---|---|
 | 1 | `ErrorKind::ALL`을 더하고, 계획에 파생 trait이 없는 타입에 `Clone, Debug, PartialEq, Eq`를 주었다(라벨 열거에는 `Copy`, `Method`에는 `Hash`). 계약을 병합할 때 있던 "이 단계에 없음" 갈래 둘은 S1-12가 없앴다 | 계획의 표면. `Method::ALL`만 있다 |
 | 2 | 모르는 멤버의 이름은 읽은 객체에서의 경로를 점으로 잇는다. 배열 원소는 번호다(5절) | 계획: "reported by name (`unknown_fields`)" |
 | 3 | envelope의 키 순서는 `hbs_rpc`가 실제로 쓰는 바이트 순서 정렬이다. 오류 응답은 `error`, `id`, `jsonrpc`다(3절) | 계획 계약 18: "Envelope keys in the order `hbs_rpc` emits them (...; `id`, `jsonrpc`, `result` or `error`)". 괄호 안의 오류 응답 순서는 `hbs_rpc`의 `protocol::encode`(키를 `BTreeMap`으로 정렬한다)와 다르다. 규칙의 본문("`hbs_rpc`가 쓰는 순서")을 따랐다. 받는 쪽 `Server::respond`도 같은 정렬 인코더로 쓴다(S1-3, 꾸러미 S1-C 결정 9절 61) |
-| 4 | `call`은 가드가 통과시킨 호출마다 1부터 빈틈없이 오르고, 거부된 호출은 번호를 받지 않는다. `device.safe`는 번호가 없다(7절) | 계획: "`call` is `c1`, `c2`, ...", `CallSerial`은 "strictly increasing". 엔진의 골격(`hbs_engine::CallSerial`)이 같은 규칙을 적는다 |
+| 4 | `call`은 가드가 통과시킨 호출마다 1부터 빈틈없이 오르고, 거부된 호출은 번호를 받지 않는다. `device.safe`는 번호가 없다(7절) | 계획: "`call` is `c1`, `c2`, ...", `CallSerial`은 "strictly increasing". 엔진(`hbs_engine::CallSerial`, `hbs_engine.md` 4.3절)이 같은 규칙을 적는다 |
 | 5 | `sim_faults`의 묶음 A 밖 메서드는 `device.subscribe`(`params` `{}`)이고, 네 오류에는 `detail`이 없다. 늦은 시각은 99 999 999, 낡은 판은 같은 판 1이다 | 계획: "an unknown method, a `sim.advance` below the current time, a `device.invoke` for a member the type does not have, a safe plan with a stale revision". 오류 글은 정하지 않았다. 시뮬레이터 호스트(계약 44의 호스트 부분)가 이 바이트를 따른다 |
 | 6 | `sim_lost`의 상대는 코드 1로 끝난다 | 계획: "`! exit <code>`". 호스트는 그 코드를 읽지 않는다 |
 | 7 | `variants.lines`의 응답은 위에서 가장 가까운 요청에 답하고, 한 요청에 응답이 여럿일 수 있다(9.2절) | 계획: "`> ` and `< ` lines in no session order". 시험이 응답의 구조체를 알 규칙이 필요했다 |
@@ -323,3 +326,4 @@ S1-12와 이웃 계약(19, 21, 44)이 이 문서만 읽고 구현하므로 계�
 | 20 | `RawJson`은 받은 글 그대로 쓴다. 공백이 든 `RawJson`에서는 "쓰는 글에 공백이 없다"보다 `decode(encode(x)) == x`가 앞선다(5절, 10절) | 5절과 10절 1, 2가 함께 설 수 없었다. 검토의 계약 문제 4 |
 | 21 | 기록 줄의 모르는 철자는 `WrongType`이다. `Known::Unrecognized`는 묶음 A의 다섯 멤버뿐이다(5절, 8절, `hbs_record.md` 4.3절) | `hbs_record.md` 4.3절은 기록 줄도 원문을 지닌다고 적었다. 검토의 계약 문제 5 |
 | 22 | 두 가림 함수: 정한 자리의 값이 문자열이 아니어도 바꾸고, 같은 키가 둘인 줄은 `DuplicateKey`, 요청 규칙과 응답 규칙은 따로 적용한다(8절, 9.3절) | 8절과 9.3절의 답은 둘뿐이었다(그대로, `NotObject`). 검토 F1, 결정 13절, S1-12 보고의 설계 결정 12 |
+| 23 | 기록 줄의 십진수는 표준 글만 읽는다. 다른 철자는 `WrongType { field: "value" }`다(8절). 장비 쪽은 양과 정수를 `Decimal::parse`의 문법으로 읽고, 기록은 그 값의 표준 글을 가진다(4절) | 8절은 "십진수의 표준 글"을 쓸 때만 말했다. 검토의 계약 문제 6(결정 12절), S1-12b 보고의 설계 결정 1, 2, 결정 14절의 2 |
