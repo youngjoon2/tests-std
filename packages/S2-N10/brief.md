@@ -14,7 +14,7 @@
 
 - `docs\interfaces\hbs_sim.md` 1~16절(특히 5.5, 6.4, 7.3, 13.6~13.14, 14.1), `hbs_catalog.md`(16~17절, 쌍둥이의 꼴과 16.6절의 식), `hbs_bench.md`(5절의 모델), `demo-pack.md`, 설계 3장과 14장.
 - `D:\hbstudio-wt\coord\packages\S2-C\part-data.md`(부록 B): D-3.5, D-3.6, D-3.9의 셋째 항목, D-5.2. 부록의 `S2-D4`가 이 꾸러미다.
-- `D:\hbstudio-wt\coord\packages\S2-C\plan.md` 0절, 7.2절의 S2-N10 행. `S2-C\decisions.md` 23~29절.
+- `D:\hbstudio-wt\coord\packages\S2-C\plan.md` 0절, 7.2절의 S2-N10 행. `S2-C\decisions.md` 23~30절.
 - `D:\hbstudio-wt\coord\packages\S2-C2\report.md`(부록의 행 e1), `S2-N6\report.md`, `S2-N7\report.md`, `S2-C4\report.md`.
 
 ## 계약과 접점
@@ -23,6 +23,7 @@
 - 결정 17절: 이 꾸러미가 없앤 골격과 정한 읽기를 `hbs_sim.md` 1~16절에 적는다(17~27절은 S2-C3의 몫이라 고치지 않는다).
 - **넘김**(결정 23절, S2-C2 행 e1의 요청 5): `SimError::NotInThisStage`를 없애면 `crates/hbs_simhost/src/text.rs`의 그 갈래 줄이 컴파일되지 않는다. 이 꾸러미가 그 줄만 고친다(범위에 그 파일이 있다. 같은 파일의 다른 줄은 S2-C3 행 i2가 고칠 수 있으니 그 갈래 줄 밖을 다시 쓰지 않는다). 새 답을 받는 시험: `hbs_sim/tests/twin_forms/`, `tests/s2_surface`의 `opened_answers_the_stage_stub`과 `a_world_without_forms_of_contract_24_has_no_events`, `tests/surface`의 갈래 목록. 고친 시험마다 근거(계약 절)를 보고서에 적는다.
 - **새 멤버**(결정 23절의 16, 28절): 이 꾸러미 뒤에 쌍둥이가 받는 것: 새 쌍둥이 꼴(`put`, `emit`, `later`, 표, 정격, 규칙), 사건, 읽기의 인자, 기본값이 있는 인자. 타입이 선언한 기본값은 세계가 채우지 않는다(결정 23절의 7: 계획의 결합이 채운다). 받은 인자가 없으면 계약 문서의 답(거부)이다.
+- `debugger@1`의 `reset`은 S2-C4가 상태 변수 `reset_mode`와 쌍둥이 규칙 둘로 지었다(꼴을 넓히지 않았다, 결정 30절). 그 시험은 `hbs_sim.md` 13.9절 13행과 13.14절 9a~9d행이다.
 - 시간에 기대는 논리는 가상 시계로 시험한다. sleep을 쓰지 않는다.
 - 하류(`hbs_engine`, `hbs_simhost`)가 그대로 컴파일되고 시험을 통과해야 한다(W-1). 1단계의 쌍둥이 답(기준 표 13.1~13.5)은 그대로다.
 - 같은 main에서 S2-C3(엔진, 시뮬레이터 호스트, 명령줄, 기록)과 S2-N8(`hbs_files`)이 다른 worktree에서 돌 수 있다.

@@ -14,7 +14,7 @@
 
 - `docs\interfaces\hbs_files.md` 전체(특히 14~29절, 16.1절의 발췌 표, 21절의 규칙 (a)~(d), 27절과 29.5절의 S2-N8 사례 목록), `hbs_bench.md`(층과 사슬, 17절, 30절), `hbs_catalog.md`(23절, 조각의 모양), `demo-pack.md`.
 - `D:\hbstudio-wt\coord\packages\S2-C\part-data.md`(부록 B): D-2.3, D-2.5의 둘째 항목, D-4.4, D-4.5의 마지막 항목, D-5.2. 부록의 `S2-D3`이 이 꾸러미다.
-- `D:\hbstudio-wt\coord\packages\S2-C\plan.md` 0절, 7.2절의 S2-N8 행. `S2-C\decisions.md` 23~28절.
+- `D:\hbstudio-wt\coord\packages\S2-C\plan.md` 0절, 7.2절의 S2-N8 행. `S2-C\decisions.md` 23~30절.
 - `D:\hbstudio-wt\coord\packages\S2-C2\report.md`(수정 회차), `S2-N6\report.md`, `S2-N7\report.md`, `S2-C4\report.md`.
 
 ## 계약과 접점
@@ -25,6 +25,7 @@
   - `hbs_files/tests/skeleton`을 동작의 시험으로 바꾼다(결정 23절).
   - 사슬은 층마다 `hbs_bench::decode_dut_layer`로 읽고 `resolve_profile(&layers)`로 푼다. 층의 지적은 그 층 파일의 범위이고 `resolve_profile`의 지적은 잎 파일의 범위다. 발췌는 그 범위가 속한 파일의 바이트로 짓는다(결정 27절, S2-N7 요청 7).
   - 데모 파일은 `rpm`이 든 단위 표로 읽어야 값이 나온다.
+  - S2-C4가 정한 것(결정 30절): 적재 문제가 그 파일의 바이트를 지니고 `TypeFilePart::text`가 있다. 매니페스트와 타입 파일이 UTF-8이 아니면 `NotText`다(`hbs_files.md` 29.1절). 범위 패치는 21절의 규칙 (a)~(d)다. 앱 자리 `app_places`는 S2-C4의 본문이다(이 꾸러미가 고치지 않는다).
   - 팩 다이제스트, 레지스트리 내용 다이제스트, 실행 입력 다이제스트의 줄은 `fixtures\s2\digests\registry.txt`와 같다.
 - 경로: 팩 폴더에서 읽는 파일은 매니페스트가 나열한 파일뿐이다(계약 23의 경로 규칙). 그 밖을 읽지 않는다. 링크를 따라가지 않는 규칙이 계약에 있으면 그대로 지킨다.
 - 시험이 디스크를 쓰면 이 worktree의 `target\` 아래 scratch에서만 쓴다. 한글과 빈칸이 든 경로를 쓴다(WU-4). 실제 사용자 폴더의 경로를 fixture와 단언에 넣지 않는다.
