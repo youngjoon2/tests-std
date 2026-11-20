@@ -1,23 +1,20 @@
-//! Reading a document into nodes (contract 15, sections 3 to 5 and 7).
+//! Reading a document into nodes (`hbs_script.md` 3, 4.1 to 4.3, 17 to 20).
 //!
 //! The lines are read from top to bottom, once. Each line that is neither blank nor a comment
-//! becomes one node: first its place is found (section 4.2), then its form is read (section
-//! 5). The nodes are kept in a flat list with the indices of their children and are put
-//! together into the tree at the end, so that no step recurses over the depth of the file.
+//! becomes one node: first its place is found (section 4.2), then its head, whether its parent
+//! takes it (19.1), and its form (18). The nodes are kept in a flat list with the indices of
+//! their children and are put together into the tree at the end, so that no step recurses
+//! over the depth of the file.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use hbs_schema::{Diagnostic, Name, Spanned, TypeName};
+use hbs_schema::Diagnostic;
 use hbs_text::{ByteRange, Line, LineId, TextDocument};
 
-use crate::condition::{self, Fault as ConditionFault};
+use crate::form::{self, Broken, Head, LineForm, TitleWord, Typed};
 use crate::kind::{ScriptKind, diagnostic};
-use crate::node::{
-    Action, Argument, Judge, Keyword, Node, NodeKind, Script, UnsupportedKind, Uses, ValueExpr,
-    Within,
-};
-use crate::scan::{Pieces, Scan, dotted_names, starts_with_name_and_equals};
-use crate::value::{self, Fault as ValueFault};
+use crate::node::{Keyword, MAX_DEPTH, Node, NodeKind, Script};
+use crate::scan::{Pieces, Scan};
 
 /// Reads a document. It has no failure: a line that cannot be read is a node with a
 /// diagnostic, and no line is left out.
@@ -31,23 +28,22 @@ pub fn parse(document: &TextDocument) -> Script {
 
 /// A node before the tree is put together.
 struct Pending {
-    number: usize,
     id: LineId,
+    number: usize,
     range: ByteRange,
     kind: NodeKind,
     children: Vec<usize>,
-    /// The section order among the children, for a `test` line.
+    /// The section order among the children (section 19.2).
     order: Order,
 }
 
-/// The binding head (section 4.2): the last `Unsupported` or `Broken` line, and its
-/// indentation.
+/// The binding head (section 4.2): the last `Broken` line, and its indentation.
 struct Binder<'d> {
     indentation: &'d str,
     node: usize,
 }
 
-/// The section order of the children of one parent (section 4.5).
+/// The section order of the children of one parent (sections 4.5 and 19.2).
 #[derive(Default)]
 struct Order {
     /// The largest number among the lines in their place.
@@ -56,28 +52,13 @@ struct Order {
     teardown: bool,
 }
 
-/// The head of a stage-1 form, for the place check (section 4.4) and the order (4.5).
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Head {
-    Hbt,
-    Uses,
-    Test,
-    About,
-    Setup,
-    Teardown,
-    Action,
-    Within,
-    Expect,
-    Always,
-    Wait,
-}
-
-/// What a line looks like before its form is read: a title line (section 3.2) or a line of
+/// What a line looks like before its form is read: a title line (section 17.2) or a line of
 /// code.
 enum Shape {
     Title {
-        head: Head,
-        /// From the keyword to the end of the content.
+        word: TitleWord,
+        /// From the keyword to the end of the content; the keyword alone for a `step` without
+        /// a title.
         range: ByteRange,
         title: ByteRange,
     },
@@ -94,21 +75,24 @@ impl Shape {
     fn read(source: &str, start: usize, end: usize) -> Shape {
         let rest = &source[start..end];
         let word = rest.split(' ').next().unwrap_or(rest);
-        let head = match word {
-            "test" => Some(Head::Test),
-            "about" => Some(Head::About),
-            _ => None,
-        };
-        if let Some(head) = head {
+        if let Some(titled) = TitleWord::of(word) {
             let after_word = &rest[word.len()..];
             let spaces = after_word.len() - after_word.trim_start_matches(' ').len();
             let title = ByteRange {
                 start: start + word.len() + spaces,
                 end,
             };
+            let range = if titled == TitleWord::Step && title.start == title.end {
+                ByteRange {
+                    start,
+                    end: start + word.len(),
+                }
+            } else {
+                ByteRange { start, end }
+            };
             return Shape::Title {
-                head,
-                range: ByteRange { start, end },
+                word: titled,
+                range,
                 title,
             };
         }
@@ -124,36 +108,6 @@ impl Shape {
     }
 }
 
-/// What the form of a line gave: a typed line, or why the line is not typed.
-type Form = Result<Typed, Untyped>;
-
-/// A typed line, with the finding on its own text when it has one (`version-unknown`, or
-/// `not-supported-yet` on its first value of a later contract).
-struct Typed {
-    kind: NodeKind,
-    note: Option<Diagnostic>,
-}
-
-/// A line that is not typed.
-enum Untyped {
-    /// Valid HBT 1 outside the subset. Its finding covers the node range.
-    Unsupported(UnsupportedKind),
-    /// Not HBT 1: the kind and the range of its one finding.
-    Broken(ScriptKind, ByteRange),
-}
-
-fn typed(kind: NodeKind, note: Option<Diagnostic>) -> Form {
-    Ok(Typed { kind, note })
-}
-
-fn unsupported(kind: UnsupportedKind) -> Form {
-    Err(Untyped::Unsupported(kind))
-}
-
-fn broken(kind: ScriptKind, range: ByteRange) -> Form {
-    Err(Untyped::Broken(kind, range))
-}
-
 struct Reader<'d> {
     source: &'d str,
     unit: Option<usize>,
@@ -162,7 +116,8 @@ struct Reader<'d> {
     /// The open lines: the line of depth `k` at index `k`.
     chain: Vec<usize>,
     binder: Option<Binder<'d>>,
-    diagnostics: Vec<Diagnostic>,
+    /// The findings so far, with their kind for the order of section 20.
+    findings: Vec<(ScriptKind, ByteRange)>,
     /// Whether a line broken by a tab in its indentation has had the one finding of the file.
     tab_reported: bool,
     /// How many node lines came before this one.
@@ -170,6 +125,8 @@ struct Reader<'d> {
     file_order: Order,
     /// The titles of the typed `test` lines so far.
     titles: BTreeSet<&'d str>,
+    /// The names of the typed `id` lines so far.
+    ids: BTreeSet<&'d str>,
     /// The comment lines so far whose indentation is spaces only: their line numbers, by the
     /// width of the indentation.
     comments: BTreeMap<usize, Vec<usize>>,
@@ -184,11 +141,12 @@ impl<'d> Reader<'d> {
             roots: Vec::new(),
             chain: Vec::new(),
             binder: None,
-            diagnostics: Vec::new(),
+            findings: Vec::new(),
             tab_reported: false,
             node_lines: 0,
             file_order: Order::default(),
             titles: BTreeSet::new(),
+            ids: BTreeSet::new(),
             comments: BTreeMap::new(),
         }
     }
@@ -276,35 +234,28 @@ impl<'d> Reader<'d> {
             return;
         }
         let parent = self.chain.last().copied();
-        // 5. The form.
-        let form = self.form(parent, &shape);
-        let (kind, binds) = match form {
-            Ok(Typed { kind, note }) => {
-                self.diagnostics.extend(note);
-                if !self.in_section_order(parent, &kind) {
-                    self.report(ScriptKind::SectionOrder, range);
-                }
-                if let NodeKind::Test(title) = &kind {
-                    let text = &self.source[title.range.start..title.range.end];
-                    if !self.titles.insert(text) {
-                        self.report(ScriptKind::TitleDuplicate, title.range);
-                    }
-                }
-                (kind, false)
-            }
-            Err(Untyped::Unsupported(kind)) => {
-                self.report(ScriptKind::NotSupportedYet, range);
-                (NodeKind::Unsupported(kind), true)
-            }
-            Err(Untyped::Broken(kind, at)) => {
-                self.report(kind, at);
-                (NodeKind::Broken, true)
-            }
-        };
-        let node = self.push(parent, line, range, kind);
-        self.chain.push(node);
-        if binds {
+        // Section 17.10: a line this deep is broken and binds the lines under it. It does not
+        // enter the chain, so that no line under it gets a known depth: the tree is at most
+        // `MAX_DEPTH + 1` levels deep under the file.
+        if depth >= MAX_DEPTH {
+            self.report(ScriptKind::DepthLimit, range);
+            let node = self.push(parent, line, range, NodeKind::Broken);
             self.binder = Some(Binder { indentation, node });
+            return;
+        }
+        // 5. The head, the place and the form.
+        match self.form(parent, &shape) {
+            Ok(typed) => {
+                self.typed_findings(parent, &typed, range);
+                let node = self.push(parent, line, range, typed.kind);
+                self.chain.push(node);
+            }
+            Err((kind, at)) => {
+                self.report(kind, at);
+                let node = self.push(parent, line, range, NodeKind::Broken);
+                self.chain.push(node);
+                self.binder = Some(Binder { indentation, node });
+            }
         }
     }
 
@@ -328,340 +279,172 @@ impl<'d> Reader<'d> {
         })
     }
 
-    /// Section 5.1: the form of a line whose place is known.
-    fn form(&self, parent: Option<usize>, shape: &Shape) -> Form {
+    /// Sections 18.1 and 19.1: the form of a line whose place is known. The conflict markers
+    /// and the title lines come first, then the letters, the head, whether the parent takes
+    /// the line, and the rest of the line.
+    fn form(&self, parent: Option<usize>, shape: &Shape) -> Result<Typed, Broken> {
         let parent_kind = parent.map(|node| &self.pending[node].kind);
         let (range, scan) = match shape {
-            Shape::Title { head, range, title } => {
-                if !accepts(parent_kind, *head) {
-                    return broken(ScriptKind::ChildNotAllowed, *range);
+            Shape::Title { word, range, title } => {
+                if !accepts(parent_kind, Head::Keyword(word.keyword())) {
+                    return Err((ScriptKind::ChildNotAllowed, *range));
                 }
-                return self.title_line(*head, *range, *title);
+                return form::title_line(self.source, *word, *range, *title);
             }
             Shape::Code { range, scan } => (*range, scan),
         };
         let Some(&first) = scan.tokens.first() else {
-            return broken(ScriptKind::LineInvalid, range);
+            return Err((ScriptKind::LineInvalid, range));
         };
         let word = &self.source[first.start..first.end];
         if matches!(word, "<<<<<<<" | "=======" | ">>>>>>>") {
-            return broken(ScriptKind::ConflictMarker, first);
+            return Err((ScriptKind::ConflictMarker, first));
         }
-        if let Some((kind, at)) = scan.foreign_letter(self.source) {
-            return broken(kind, at);
+        if let Some(found) = scan.foreign_letter(self.source) {
+            return Err(found);
         }
-        if let Some(head) = stage_one_keyword(word) {
-            if !accepts(parent_kind, head) {
-                return broken(ScriptKind::ChildNotAllowed, range);
-            }
-            return self.keyword_line(head, range, scan);
-        }
-        if let Some(keyword) = later_keyword(word) {
-            return unsupported(UnsupportedKind::Keyword(keyword));
-        }
-        let names = dotted_names(word, first).unwrap_or_default();
-        if let [role, verb] = names.as_slice() {
-            if !accepts(parent_kind, Head::Action) {
-                return broken(ScriptKind::ChildNotAllowed, range);
-            }
-            return self.action_line(role.clone(), verb.clone(), range, scan);
-        }
-        if names.len() == 3 {
-            return unsupported(UnsupportedKind::VendorAction);
-        }
-        if matches!(parent_kind, Some(NodeKind::Action(_))) && self.is_argument_line(scan) {
-            return unsupported(UnsupportedKind::ArgumentLine);
-        }
-        broken(ScriptKind::UnknownKeyword, first)
-    }
-
-    /// `NAME=..`, or `NAME` and a token that starts with `=`.
-    fn is_argument_line(&self, scan: &Scan) -> bool {
-        let pieces = self.pieces(&scan.tokens, scan);
-        pieces.text(0).is_some_and(|first| {
-            starts_with_name_and_equals(first)
-                || (Name::new(first).is_some()
-                    && pieces.text(1).is_some_and(|next| next.starts_with('=')))
-        })
-    }
-
-    /// `test TITLE`, `about TEXT`: the title runs to the end of the line.
-    fn title_line(&self, head: Head, range: ByteRange, title: ByteRange) -> Form {
-        if title.start == title.end {
-            return broken(ScriptKind::LineInvalid, range);
-        }
-        let text = Spanned {
-            value: self.source[title.start..title.end].to_owned(),
-            range: title,
+        let plain = scan.pieces(self.source, None);
+        let takes_arguments = matches!(
+            parent_kind,
+            Some(NodeKind::Action(_) | NodeKind::Call(_) | NodeKind::Start(_))
+        );
+        let head = {
+            let pieces = Pieces {
+                source: self.source,
+                ranges: &plain,
+                scan,
+            };
+            form::head(&pieces, first, takes_arguments)
         };
-        let kind = if head == Head::Test {
-            NodeKind::Test(text)
-        } else {
-            NodeKind::About(text)
+        let Some(head) = head else {
+            return Err((ScriptKind::UnknownKeyword, first));
         };
-        typed(kind, None)
+        if !accepts(parent_kind, head) {
+            return Err((ScriptKind::ChildNotAllowed, range));
+        }
+        // Section 17.3: `,` is a piece of its own after the `in` of a `for each` line and on
+        // an `in` line.
+        let commas_after = match head {
+            Head::Keyword(Keyword::For) => scan
+                .tokens
+                .get(3)
+                .filter(|token| &self.source[token.start..token.end] == "in")
+                .map(|_| 3),
+            Head::Keyword(Keyword::In) => Some(0),
+            _ => None,
+        };
+        let ranges = match commas_after {
+            Some(_) => scan.pieces(self.source, commas_after),
+            None => plain,
+        };
+        let line = LineForm {
+            pieces: Pieces {
+                source: self.source,
+                ranges: &ranges,
+                scan,
+            },
+            range,
+        };
+        line.read(head)
     }
 
-    /// Section 5.4, the lines that start with a stage-1 keyword other than a title keyword.
-    fn keyword_line(&self, head: Head, range: ByteRange, scan: &Scan) -> Form {
-        let tokens = &scan.tokens;
-        let line_invalid = broken(ScriptKind::LineInvalid, range);
-        match head {
-            Head::Hbt => self.version_line(range, tokens),
-            Head::Uses => self.uses_line(range, scan),
-            Head::Setup | Head::Teardown if tokens.len() != 1 => line_invalid,
-            Head::Setup => typed(NodeKind::Setup, None),
-            Head::Teardown => typed(NodeKind::Teardown, None),
-            Head::Within => self.within_line(range, scan),
-            Head::Wait => self.wait_line(range, scan),
-            Head::Expect | Head::Always => {
-                let pieces = self.pieces(tokens.get(1..).unwrap_or_default(), scan);
-                match condition::read(&pieces) {
-                    Ok(condition) if head == Head::Expect => typed(
-                        NodeKind::Expect(Judge {
-                            condition,
-                            hold: None,
-                        }),
-                        None,
-                    ),
-                    Ok(condition) => typed(
-                        NodeKind::Always(Judge {
-                            condition,
-                            hold: None,
-                        }),
-                        None,
-                    ),
-                    Err(ConditionFault::NotSupportedYet) => unsupported(UnsupportedKind::Form),
-                    Err(ConditionFault::NumberInvalid(at)) => broken(ScriptKind::NumberInvalid, at),
-                    Err(ConditionFault::LineInvalid) => line_invalid,
+    /// The findings of a typed line that its text alone or its place among the other lines
+    /// give: `version-unknown`, the section order (19.2), the duplicates of titles and ids,
+    /// and the rules of section 19.3 that the line's parent and siblings decide.
+    fn typed_findings(&mut self, parent: Option<usize>, typed: &Typed, range: ByteRange) {
+        let kind = &typed.kind;
+        if !self.in_section_order(parent, kind) {
+            self.report(ScriptKind::SectionOrder, range);
+        }
+        let parent_kind = parent.map(|node| &self.pending[node].kind);
+        let in_window = matches!(parent_kind, Some(NodeKind::Within(_)));
+        let mut found = Vec::new();
+        match kind {
+            NodeKind::Version(number) if number.value != 1 => {
+                found.push((ScriptKind::VersionUnknown, number.range));
+            }
+            NodeKind::Test(title) => {
+                let text = &self.source[title.range.start..title.range.end];
+                if !self.titles.insert(text) {
+                    found.push((ScriptKind::TitleDuplicate, title.range));
                 }
             }
-            // A title line is read by `title_line`, an action by `action_line`.
-            Head::Test | Head::About | Head::Action => line_invalid,
-        }
-    }
-
-    /// `hbt N`: `N` is ASCII digits only.
-    fn version_line(&self, range: ByteRange, tokens: &[ByteRange]) -> Form {
-        let line_invalid = broken(ScriptKind::LineInvalid, range);
-        let Some(&number) = tokens.get(1) else {
-            return line_invalid;
-        };
-        let digits = &self.source[number.start..number.end];
-        if !digits.bytes().all(|byte| byte.is_ascii_digit()) {
-            return line_invalid;
-        }
-        if digits.len() > 1 && digits.starts_with('0') {
-            return broken(ScriptKind::NumberInvalid, number);
-        }
-        let Ok(value) = digits.parse::<u32>() else {
-            return broken(ScriptKind::NumberInvalid, number);
-        };
-        if tokens.len() > 2 {
-            return line_invalid;
-        }
-        let note = (value != 1).then(|| diagnostic(ScriptKind::VersionUnknown, number));
-        let version = Spanned {
-            value,
-            range: number,
-        };
-        typed(NodeKind::Version(version), note)
-    }
-
-    /// `uses TYPE ROLE`, or `uses TYPE ROLE needs GROUP ..` with one group or more.
-    fn uses_line(&self, range: ByteRange, scan: &Scan) -> Form {
-        let line_invalid = broken(ScriptKind::LineInvalid, range);
-        let pieces = self.pieces(&scan.tokens, scan);
-        let Some(type_name) = pieces.name(1) else {
-            let pack_type = pieces
-                .range(1)
-                .zip(pieces.text(1))
-                .and_then(|(at, text)| dotted_names(text, at))
-                .is_some_and(|names| names.len() > 1);
-            if pack_type {
-                return unsupported(UnsupportedKind::Form);
+            NodeKind::Id(name) => {
+                let text = &self.source[name.range.start..name.range.end];
+                if !self.ids.insert(text) {
+                    found.push((ScriptKind::IdDuplicate, name.range));
+                }
             }
-            return line_invalid;
-        };
-        let Some(role) = pieces.name(2) else {
-            return line_invalid;
-        };
-        let mut needs = Vec::new();
-        if pieces.len() > 3 {
-            if !pieces.is(3, "needs") || pieces.len() == 4 {
-                return line_invalid;
+            NodeKind::Step(_) => {
+                let in_step = self
+                    .chain
+                    .iter()
+                    .any(|&node| matches!(self.pending[node].kind, NodeKind::Step(_)));
+                if in_step {
+                    found.push((ScriptKind::StepInStep, range));
+                }
             }
-            for at in 4..pieces.len() {
-                let Some(group) = pieces.name(at) else {
-                    return line_invalid;
+            NodeKind::Expect(_) => {
+                if let Some(hold) = typed.hold.filter(|_| !in_window) {
+                    found.push((ScriptKind::HoldNeedsWindow, hold));
+                }
+            }
+            NodeKind::Always(_) | NodeKind::Never(_) => {
+                if !in_window {
+                    let needs = if matches!(kind, NodeKind::Always(_)) {
+                        ScriptKind::AlwaysNeedsWindow
+                    } else {
+                        ScriptKind::NeverNeedsWindow
+                    };
+                    found.push((needs, range));
+                }
+                if let Some(hold) = typed.hold {
+                    found.push((ScriptKind::HoldNotAllowed, hold));
+                }
+            }
+            NodeKind::Within(_) => {
+                let attached = matches!(
+                    parent_kind,
+                    Some(NodeKind::Action(_) | NodeKind::Call(_) | NodeKind::Start(_))
+                );
+                let before = match parent {
+                    Some(node) => self.pending[node].children.last(),
+                    None => self.roots.last(),
                 };
-                needs.push(group);
-            }
-        }
-        // A name is always a type name; `None` does not occur.
-        let Some(type_word) = TypeName::new(type_name.value.as_str()) else {
-            return line_invalid;
-        };
-        let type_name = Spanned {
-            value: type_word,
-            range: type_name.range,
-        };
-        let uses = Uses {
-            type_name,
-            role,
-            needs,
-        };
-        typed(NodeKind::Uses(uses), None)
-    }
-
-    /// `ROLE.VERB [value] {NAME = value}`: `=` is a piece of its own here.
-    fn action_line(
-        &self,
-        role: Spanned<Name>,
-        verb: Spanned<Name>,
-        range: ByteRange,
-        scan: &Scan,
-    ) -> Form {
-        let split = scan.split_at_equals(self.source);
-        let pieces = self.pieces(&split, scan);
-        let mut later = LaterValue::default();
-        let mut at = 1;
-        let mut primary = None;
-        let named_first = pieces.name(at).is_some() && pieces.is(at + 1, "=");
-        if at < pieces.len() && !named_first {
-            match value::read(&pieces, at, None) {
-                Ok((value, next)) => {
-                    later.note(&value);
-                    primary = Some(value);
-                    at = next;
+                let after_a_send = before.is_some_and(|&node| {
+                    matches!(
+                        self.pending[node].kind,
+                        NodeKind::Action(_) | NodeKind::Call(_) | NodeKind::Start(_)
+                    )
+                });
+                if !attached && after_a_send {
+                    found.push((ScriptKind::WindowNotAttached, range));
                 }
-                Err(fault) => return value_fault(fault, range),
             }
+            _ => {}
         }
-        let mut args = Vec::new();
-        while at < pieces.len() {
-            let Some(name) = pieces.name(at) else {
-                return broken(ScriptKind::LineInvalid, range);
-            };
-            if !pieces.is(at + 1, "=") {
-                return broken(ScriptKind::LineInvalid, range);
-            }
-            match value::read(&pieces, at + 2, None) {
-                Ok((value, next)) => {
-                    later.note(&value);
-                    args.push(Argument { name, value });
-                    at = next;
-                }
-                Err(fault) => return value_fault(fault, range),
-            }
-        }
-        let action = Action {
-            role,
-            vendor: None,
-            verb,
-            primary,
-            args,
-        };
-        typed(NodeKind::Action(action), later.finding())
+        self.findings.extend(found);
     }
 
-    /// `within D`, `within D .. T`, each with `full` before the end.
-    fn within_line(&self, range: ByteRange, scan: &Scan) -> Form {
-        let pieces = self.pieces(&scan.tokens, scan);
-        let mut later = LaterValue::default();
-        let (first, mut at) = match value::read(&pieces, 1, Some("full")) {
-            Ok(read) => read,
-            Err(fault) => return value_fault(fault, range),
-        };
-        later.note(&first);
-        let (delay, length) = if pieces.is(at, "..") {
-            let (length, next) = match value::read(&pieces, at + 1, Some("full")) {
-                Ok(read) => read,
-                Err(fault) => return value_fault(fault, range),
-            };
-            later.note(&length);
-            at = next;
-            (Some(first), length)
-        } else {
-            (None, first)
-        };
-        let full = if pieces.is(at, "full") {
-            let full = pieces.range(at);
-            at += 1;
-            full
-        } else {
-            None
-        };
-        if at < pieces.len() {
-            return broken(ScriptKind::LineInvalid, range);
-        }
-        let within = Within {
-            delay,
-            length,
-            full,
-        };
-        typed(NodeKind::Within(within), later.finding())
-    }
-
-    /// `wait D`. `wait until ..` is a form of a later contract.
-    fn wait_line(&self, range: ByteRange, scan: &Scan) -> Form {
-        let pieces = self.pieces(&scan.tokens, scan);
-        if pieces.is(1, "until") {
-            return unsupported(UnsupportedKind::Form);
-        }
-        let (duration, at) = match value::read(&pieces, 1, None) {
-            Ok(read) => read,
-            Err(fault) => return value_fault(fault, range),
-        };
-        if at < pieces.len() {
-            return broken(ScriptKind::LineInvalid, range);
-        }
-        let mut later = LaterValue::default();
-        later.note(&duration);
-        typed(NodeKind::Wait(duration), later.finding())
-    }
-
-    fn pieces<'p>(&self, ranges: &'p [ByteRange], scan: &'p Scan) -> Pieces<'p>
-    where
-        'd: 'p,
-    {
-        Pieces {
-            source: self.source,
-            ranges,
-            scan,
-        }
-    }
-
-    /// Section 4.5, for a typed line: whether it stands in its place among its siblings. A
-    /// line out of place does not move the largest number.
+    /// Sections 4.5 and 19.2, for a typed line: whether it stands in its place among its
+    /// siblings. A line out of place does not move the largest number.
     fn in_section_order(&mut self, parent: Option<usize>, kind: &NodeKind) -> bool {
         let first_line = self.node_lines == 0;
         let (order, number) = match parent {
             None => {
                 let number = match kind {
                     NodeKind::Version(_) => return first_line,
-                    NodeKind::Uses(_) => 1,
+                    NodeKind::Uses(_) | NodeKind::Import(_) => 1,
                     NodeKind::Setup => 2,
                     NodeKind::Teardown => 3,
-                    NodeKind::Test(_) => 4,
+                    NodeKind::Group(_) | NodeKind::Test(_) => 4,
                     _ => return true,
                 };
                 (&mut self.file_order, number)
             }
             Some(node) => {
-                if !matches!(self.pending[node].kind, NodeKind::Test(_)) {
+                let Some(number) = section_number(&self.pending[node].kind, kind) else {
                     return true;
-                }
-                let number = match kind {
-                    NodeKind::About(_) => 0,
-                    NodeKind::Setup => 1,
-                    NodeKind::Action(_)
-                    | NodeKind::Within(_)
-                    | NodeKind::Expect(_)
-                    | NodeKind::Always(_)
-                    | NodeKind::Wait(_) => 2,
-                    NodeKind::Teardown => 3,
-                    _ => return true,
                 };
                 (&mut self.pending[node].order, number)
             }
@@ -684,7 +467,7 @@ impl<'d> Reader<'d> {
     }
 
     fn report(&mut self, kind: ScriptKind, range: ByteRange) {
-        self.diagnostics.push(diagnostic(kind, range));
+        self.findings.push((kind, range));
     }
 
     fn push(
@@ -696,8 +479,8 @@ impl<'d> Reader<'d> {
     ) -> usize {
         let node = self.pending.len();
         self.pending.push(Pending {
-            number: line.number,
             id: line.id,
+            number: line.number,
             range,
             kind,
             children: Vec::new(),
@@ -710,9 +493,36 @@ impl<'d> Reader<'d> {
         node
     }
 
+    /// Section 19.3, the rules that need the whole of a line's children: a `within` without a
+    /// line under it, and a `step`, `repeat` or `for each` without a line under it other than
+    /// `in` lines. Broken and held lines are lines under it too.
+    fn empty_blocks(&mut self) {
+        let pending = &self.pending;
+        let empty = pending.iter().filter_map(|node| {
+            let only_in_lines = node
+                .children
+                .iter()
+                .all(|&child| matches!(pending[child].kind, NodeKind::In(_)));
+            match node.kind {
+                NodeKind::Within(_) if node.children.is_empty() => {
+                    Some((ScriptKind::EmptyWindow, node.range))
+                }
+                NodeKind::Step(_) | NodeKind::Repeat(_) | NodeKind::ForEach { .. }
+                    if only_in_lines =>
+                {
+                    Some((ScriptKind::EmptyBlock, node.range))
+                }
+                _ => None,
+            }
+        });
+        let empty: Vec<(ScriptKind, ByteRange)> = empty.collect();
+        self.findings.extend(empty);
+    }
+
     /// Puts the tree together. A child always comes after its parent in the list, so going
     /// from the end builds every child before its parent; each node is taken exactly once.
-    fn finish(self) -> Script {
+    fn finish(mut self) -> Script {
+        self.empty_blocks();
         let mut built: Vec<Option<Node>> = Vec::new();
         built.resize_with(self.pending.len(), || None);
         for (index, pending) in self.pending.into_iter().enumerate().rev() {
@@ -733,8 +543,13 @@ impl<'d> Reader<'d> {
             .into_iter()
             .filter_map(|root| built[root].take())
             .collect();
-        let mut diagnostics = self.diagnostics;
-        diagnostics.sort_by_key(|finding| (finding.range.start, finding.range.end));
+        // Section 20: by the start of the range, then by the order of the table.
+        let mut findings = self.findings;
+        findings.sort_by_key(|(kind, range)| (range.start, kind.order()));
+        let diagnostics: Vec<Diagnostic> = findings
+            .into_iter()
+            .map(|(kind, range)| diagnostic(kind, range))
+            .collect();
         Script {
             nodes,
             diagnostics,
@@ -743,124 +558,130 @@ impl<'d> Reader<'d> {
     }
 }
 
-/// Section 4.4: whether the parent takes a line with this head. A line under no line stands
+/// The lines a block holds (section 19.1): the item lines are every line that does something
+/// in a body, the body lines add `step`.
+fn is_item(head: Head) -> bool {
+    matches!(
+        head,
+        Head::Action
+            | Head::Keyword(
+                Keyword::Call
+                    | Keyword::Start
+                    | Keyword::Within
+                    | Keyword::Wait
+                    | Keyword::Expect
+                    | Keyword::Always
+                    | Keyword::Never
+                    | Keyword::Let
+                    | Keyword::Stop
+                    | Keyword::Attach
+                    | Keyword::Repeat
+                    | Keyword::For
+            )
+    )
+}
+
+fn is_body(head: Head) -> bool {
+    is_item(head) || head == Head::Keyword(Keyword::Step)
+}
+
+/// Section 19.1: whether the parent takes a line with this head. A line under no line stands
 /// in the file. A line that is not typed takes no line.
 fn accepts(parent: Option<&NodeKind>, head: Head) -> bool {
+    let keyword = |words: &[Keyword]| matches!(head, Head::Keyword(word) if words.contains(&word));
     let Some(parent) = parent else {
-        return matches!(
-            head,
-            Head::Hbt | Head::Uses | Head::Setup | Head::Teardown | Head::Test
-        );
+        return keyword(&[
+            Keyword::Hbt,
+            Keyword::Uses,
+            Keyword::Import,
+            Keyword::Setup,
+            Keyword::Teardown,
+            Keyword::Group,
+            Keyword::Test,
+        ]);
     };
+    match parent {
+        NodeKind::Group(_) => keyword(&[Keyword::About, Keyword::Param]) || is_body(head),
+        NodeKind::Param(_) => keyword(&[Keyword::About]),
+        NodeKind::Test(_) => {
+            keyword(&[
+                Keyword::About,
+                Keyword::Id,
+                Keyword::Tags,
+                Keyword::Duts,
+                Keyword::Needs,
+                Keyword::On,
+                Keyword::Watch,
+                Keyword::Setup,
+                Keyword::Teardown,
+            ]) || is_body(head)
+        }
+        NodeKind::Step(_) | NodeKind::Repeat(_) => is_body(head),
+        NodeKind::ForEach { .. } => keyword(&[Keyword::In]) || is_body(head),
+        // Design 6.6: a loop stands in a body, a step or a group, not in a section.
+        NodeKind::Setup | NodeKind::Teardown => {
+            is_item(head) && !keyword(&[Keyword::Repeat, Keyword::For])
+        }
+        NodeKind::Action(_) | NodeKind::Call(_) | NodeKind::Start(_) => {
+            head == Head::ArgumentLine || keyword(&[Keyword::Within])
+        }
+        NodeKind::Within(_) => keyword(&[
+            Keyword::Expect,
+            Keyword::Always,
+            Keyword::Never,
+            Keyword::Let,
+        ]),
+        _ => false,
+    }
+}
+
+/// Section 19.2: the number of a typed line among the children of its parent, when that
+/// parent orders its children.
+fn section_number(parent: &NodeKind, kind: &NodeKind) -> Option<u8> {
     let body = matches!(
-        head,
-        Head::Action | Head::Within | Head::Expect | Head::Always | Head::Wait
+        kind,
+        NodeKind::Action(_)
+            | NodeKind::Call(_)
+            | NodeKind::Start(_)
+            | NodeKind::Within(_)
+            | NodeKind::Wait(_)
+            | NodeKind::WaitUntil { .. }
+            | NodeKind::Expect(_)
+            | NodeKind::Always(_)
+            | NodeKind::Never(_)
+            | NodeKind::Let { .. }
+            | NodeKind::Stop(_)
+            | NodeKind::Attach(_)
+            | NodeKind::Repeat(_)
+            | NodeKind::ForEach { .. }
+            | NodeKind::Step(_)
     );
     match parent {
-        NodeKind::Test(_) => body || matches!(head, Head::About | Head::Setup | Head::Teardown),
-        NodeKind::Setup | NodeKind::Teardown => body,
-        NodeKind::Action(_) => head == Head::Within,
-        NodeKind::Within(_) => matches!(head, Head::Expect | Head::Always),
-        NodeKind::Version(_)
-        | NodeKind::Uses(_)
-        | NodeKind::About(_)
-        | NodeKind::Expect(_)
-        | NodeKind::Always(_)
-        | NodeKind::Wait(_)
-        | NodeKind::Unsupported(_)
-        | NodeKind::Broken
-        | NodeKind::Uninterpreted => false,
-        // Forms of contract 22 that this parser does not give yet (S2-N4a).
-        NodeKind::Import(_)
-        | NodeKind::Group(_)
-        | NodeKind::Param(_)
-        | NodeKind::Id(_)
-        | NodeKind::Tags(_)
-        | NodeKind::Duts(_)
-        | NodeKind::Needs(_)
-        | NodeKind::OnFail(_)
-        | NodeKind::Watch { .. }
-        | NodeKind::Step(_)
-        | NodeKind::Never(_)
-        | NodeKind::WaitUntil { .. }
-        | NodeKind::Let { .. }
-        | NodeKind::Call(_)
-        | NodeKind::Start(_)
-        | NodeKind::Stop(_)
-        | NodeKind::Attach(_)
-        | NodeKind::Repeat(_)
-        | NodeKind::ForEach { .. }
-        | NodeKind::In(_)
-        | NodeKind::ArgumentLine(_) => false,
-    }
-}
-
-/// The stage-1 keywords other than the two title keywords.
-fn stage_one_keyword(word: &str) -> Option<Head> {
-    match word {
-        "hbt" => Some(Head::Hbt),
-        "uses" => Some(Head::Uses),
-        "setup" => Some(Head::Setup),
-        "teardown" => Some(Head::Teardown),
-        "within" => Some(Head::Within),
-        "expect" => Some(Head::Expect),
-        "always" => Some(Head::Always),
-        "wait" => Some(Head::Wait),
+        NodeKind::Test(_) => match kind {
+            NodeKind::About(_)
+            | NodeKind::Id(_)
+            | NodeKind::Tags(_)
+            | NodeKind::Duts(_)
+            | NodeKind::Needs(_)
+            | NodeKind::OnFail(_)
+            | NodeKind::Watch { .. } => Some(0),
+            NodeKind::Setup => Some(1),
+            NodeKind::Teardown => Some(3),
+            _ => body.then_some(2),
+        },
+        NodeKind::Group(_) => match kind {
+            NodeKind::About(_) | NodeKind::Param(_) => Some(0),
+            _ => body.then_some(1),
+        },
+        NodeKind::ForEach { .. } => match kind {
+            NodeKind::In(_) => Some(0),
+            _ => body.then_some(1),
+        },
+        NodeKind::Action(_) | NodeKind::Call(_) | NodeKind::Start(_) => match kind {
+            NodeKind::ArgumentLine(_) => Some(0),
+            NodeKind::Within(_) => Some(1),
+            _ => None,
+        },
         _ => None,
-    }
-}
-
-/// The head keywords of HBT 1 outside the stage-1 subset.
-fn later_keyword(word: &str) -> Option<Keyword> {
-    match word {
-        "import" => Some(Keyword::Import),
-        "group" => Some(Keyword::Group),
-        "param" => Some(Keyword::Param),
-        "id" => Some(Keyword::Id),
-        "tags" => Some(Keyword::Tags),
-        "duts" => Some(Keyword::Duts),
-        "needs" => Some(Keyword::Needs),
-        "on" => Some(Keyword::On),
-        "watch" => Some(Keyword::Watch),
-        "step" => Some(Keyword::Step),
-        "never" => Some(Keyword::Never),
-        "let" => Some(Keyword::Let),
-        "call" => Some(Keyword::Call),
-        "start" => Some(Keyword::Start),
-        "stop" => Some(Keyword::Stop),
-        "attach" => Some(Keyword::Attach),
-        "repeat" => Some(Keyword::Repeat),
-        "for" => Some(Keyword::For),
-        "in" => Some(Keyword::In),
-        _ => None,
-    }
-}
-
-/// A value that is not a value breaks the line: a number the format refuses at its piece,
-/// anything else at the node range.
-fn value_fault(fault: ValueFault, range: ByteRange) -> Form {
-    match fault {
-        ValueFault::NumberInvalid(at) => broken(ScriptKind::NumberInvalid, at),
-        ValueFault::NotAValue => broken(ScriptKind::LineInvalid, range),
-    }
-}
-
-/// The first value of a later contract on a typed line, which the line's one
-/// `not-supported-yet` points at.
-#[derive(Default)]
-struct LaterValue {
-    first: Option<ByteRange>,
-}
-
-impl LaterValue {
-    fn note(&mut self, value: &Spanned<ValueExpr>) {
-        if value.value == ValueExpr::Unsupported && self.first.is_none() {
-            self.first = Some(value.range);
-        }
-    }
-
-    fn finding(&self) -> Option<Diagnostic> {
-        self.first
-            .map(|range| diagnostic(ScriptKind::NotSupportedYet, range))
     }
 }

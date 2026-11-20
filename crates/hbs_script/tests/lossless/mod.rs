@@ -1,6 +1,9 @@
 //! The byte cases (`fixtures/s1/script/lossless/`): each file has the byte property it is
 //! named after (TS-8), and `parse` reads the real bytes of the two files with CRLF or a byte
-//! order mark to their hand-built scripts.
+//! order mark to their hand-built scripts. The two byte cases of contract 22
+//! (`fixtures/s2/script/lossless/`) read from their real bytes too: S3 with a byte order mark
+//! and CRLF gives the tokens of S3, and the examples of design 6.8 with mixed endings give
+//! their script built here over the real document.
 //!
 //! These two files have no hand-built document: `hbs_text::fixtures::document_lf` builds LF
 //! documents only. Their documents are read here from the real bytes with
@@ -8,11 +11,14 @@
 //! below is a range of the real file: the byte order mark and the carriage returns lie
 //! outside every node and every token. The three LF byte cases are read in `scripts_read`.
 
+use hbs_schema::fixtures::name;
 use hbs_script::fixtures::{
-    TEXT_BOM_CRLF, TEXT_COMMENTS_AND_BLANKS, TEXT_HANGUL_TITLE, TEXT_MIXED_ENDINGS,
-    TEXT_NO_FINAL_NEWLINE, script_bom_crlf, script_mixed_endings,
+    ScriptBuilder, TEXT_ARGS_AND_IN_LINES, TEXT_BOM_CRLF, TEXT_COMMENTS_AND_BLANKS,
+    TEXT_FULL_BOM_CRLF, TEXT_HANGUL_TITLE, TEXT_MIXED_ENDINGS, TEXT_NO_FINAL_NEWLINE, bytes,
+    document_s3_cycle, dut, integer, quantity, reference, script_bom_crlf, script_mixed_endings,
+    script_s3_cycle,
 };
-use hbs_script::{NodeKind, Script, parse};
+use hbs_script::{NodeKind, ParamType, Radix, Script, TokenClass, parse, tokens as classes};
 use hbs_text::TextDocument;
 
 use crate::support::{
@@ -283,4 +289,146 @@ fn the_script_of_mixed_endings_names_every_line_of_the_file() {
         written(&document, window.range),
         "within 100 ms .. 1 s full"
     );
+}
+
+/// The class and the text of every token of a document, in document order.
+fn classed<'d>(document: &'d TextDocument, script: &Script) -> Vec<(TokenClass, &'d str)> {
+    classes(document, script)
+        .into_iter()
+        .map(|token| (token.class, written(document, token.range)))
+        .collect()
+}
+
+/// No node and no token of `tokens` holds a byte of the mark or of a line ending.
+fn check_no_token_holds_a_mark_or_an_ending(document: &TextDocument, script: &Script) {
+    for node in nodes(script) {
+        let text = written(document, node.range);
+        assert!(!text.contains(['\r', '\n', '\u{feff}']), "{text:?}");
+    }
+    for (_, text) in classed(document, script) {
+        assert!(!text.contains(['\r', '\n', '\u{feff}']), "{text:?}");
+    }
+}
+
+/// S3 with a byte order mark and CRLF on every line reads without a finding, every node line
+/// once, and with the tokens of S3: the same classes over the same texts.
+#[test]
+fn full_bom_crlf_reads_from_its_real_bytes_as_s3() {
+    let document = real(TEXT_FULL_BOM_CRLF);
+    assert_eq!(document.bom(), Some(range(0, 3)));
+    let script = parse(&document);
+    check_names_every_line(&document, &script);
+    check_no_token_holds_a_mark_or_an_ending(&document, &script);
+    assert_eq!(script.indent_unit, Some(2));
+    let s3 = document_s3_cycle();
+    assert_eq!(
+        classed(&document, &script),
+        classed(&s3, &script_s3_cycle())
+    );
+}
+
+/// The examples of design 6.8 with mixed line endings read to the script built here over the
+/// real bytes: the ranges are those of the file, carriage returns outside them.
+#[test]
+fn args_and_in_lines_reads_from_its_real_bytes_as_its_script() {
+    const ABOUT: &str = "\u{c815}\u{aca9} \u{c804}\u{c555}\u{acfc} \u{c804}\u{b958} \u{c81c}\u{d55c}\u{c744} \u{ac78}\u{ace0} \u{cd9c}\u{b825}\u{c744} \u{cf20}\u{b2e4}";
+    const LIMIT: &str = "\u{c804}\u{b958} \u{c81c}\u{d55c}";
+    let document = real(TEXT_ARGS_AND_IN_LINES);
+    let b = ScriptBuilder::new("args_and_in_lines", &document);
+    let nodes = vec![
+        b.uses(1, "supply", "main", &[]),
+        b.uses(2, "can", "bus", &[]),
+        b.group(
+            4,
+            "power_up",
+            vec![
+                b.about(5, ABOUT),
+                b.param(
+                    6,
+                    "psu",
+                    ParamType::Word(name("supply")),
+                    None,
+                    None,
+                    Vec::new(),
+                ),
+                b.param(
+                    7,
+                    "limit",
+                    ParamType::Word(name("current")),
+                    Some((quantity("0.1 A", 1, 1, "A"), quantity("3 A", 3, 0, "A"))),
+                    Some(quantity("2 A", 2, 0, "A")),
+                    vec![b.about(8, LIMIT)],
+                ),
+                b.action(
+                    9,
+                    "psu",
+                    "set",
+                    vec![
+                        (
+                            "voltage",
+                            dut("$dut.rail.vbat.nominal", &["rail", "vbat", "nominal"]),
+                        ),
+                        ("limit", reference("$limit", "limit", None)),
+                    ],
+                    Vec::new(),
+                ),
+                b.action(10, "psu", "on", Vec::new(), Vec::new()),
+            ],
+        ),
+        b.test(
+            12,
+            "Argument lines and in lines",
+            vec![
+                b.action(
+                    13,
+                    "bus",
+                    "send",
+                    Vec::new(),
+                    vec![
+                        b.argument_line(
+                            14,
+                            vec![("id", integer("0x18FF50E5", 0x18FF_50E5, Radix::Hex))],
+                        ),
+                        b.argument_line(
+                            15,
+                            vec![(
+                                "data",
+                                bytes("hex\"01 02 03 04 05 06 07 08\"", &[1, 2, 3, 4, 5, 6, 7, 8]),
+                            )],
+                        ),
+                    ],
+                ),
+                b.for_each(
+                    17,
+                    "v",
+                    Vec::new(),
+                    vec![
+                        b.in_line(
+                            18,
+                            vec![quantity("9 V", 9, 0, "V"), quantity("12 V", 12, 0, "V")],
+                        ),
+                        b.in_line(19, vec![quantity("16 V", 16, 0, "V")]),
+                        b.step(
+                            20,
+                            Some("Supply sweep"),
+                            vec![b.action(
+                                21,
+                                "main",
+                                "set",
+                                vec![
+                                    ("voltage", reference("$v", "v", None)),
+                                    ("limit", quantity("2A", 2, 0, "A")),
+                                ],
+                                Vec::new(),
+                            )],
+                        ),
+                    ],
+                ),
+            ],
+        ),
+    ];
+    let expected = b.finish(nodes, Some(2));
+    let script = parse(&document);
+    assert_eq!(script, expected);
+    check_no_token_holds_a_mark_or_an_ending(&document, &script);
 }

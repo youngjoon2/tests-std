@@ -91,7 +91,7 @@ pub enum EditRefusal {
     NotANode,
     /// The grammar does not take the line at that place.
     PlaceNotAllowed,
-    /// The edit touches a broken line, a line of a later form, or a line under one.
+    /// The edit touches a broken line or a line under one.
     BrokenContext,
     /// A text that is not exactly one line.
     NotOneLine,

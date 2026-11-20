@@ -3,16 +3,39 @@
 //! covers, against a table written by hand from the description document
 //! (`docs/interfaces/hbs_script.md`, sections 3 to 7).
 //!
-//! Nothing here parses a script. The module `reference` holds the diagnostics of `parse`
-//! against these files.
+//! Nothing here parses a script. This corpus is retired from the package S2-N4a on
+//! (description document, section 27.5): the parser of contract 22 reads its later forms as
+//! typed lines, so the module `reference` holds the diagnostics of `parse` against the corpus
+//! of contract 22. The files stay, and so does this check of them as data, until the cutover
+//! package removes both.
 
 use hbs_schema::{Layer, Severity};
 use hbs_script::fixtures::{DIAG_CASES, DiagCase, diag_case};
 use hbs_text::Position;
 use hbs_text::fixtures::document_lf;
 
-use crate::kind::{NAMES, STAGE_ONE_KINDS};
 use crate::support::{lines, range, written};
+
+/// The sixteen kinds of contract 15, `not-supported-yet` among them: the names this corpus
+/// was written with (section 7).
+const CONTRACT_15_KINDS: [&str; 16] = [
+    "version-unknown",
+    "title-duplicate",
+    "section-order",
+    "unknown-keyword",
+    "number-invalid",
+    "line-invalid",
+    "tab-in-indent",
+    "tab-in-line",
+    "space-not-ascii",
+    "quote-not-ascii",
+    "conflict-marker",
+    "indent-not-multiple",
+    "indent-jump",
+    "orphan-indent",
+    "child-not-allowed",
+    "not-supported-yet",
+];
 
 /// One line of a `.diag` file.
 #[derive(Debug)]
@@ -291,12 +314,12 @@ fn entries_are_sorted_by_start_and_no_two_start_at_the_same_byte() {
 }
 
 #[test]
-fn every_entry_is_an_error_of_a_kind_of_this_crate_in_the_layer_of_that_kind() {
+fn every_entry_is_an_error_of_a_kind_of_contract_15_in_the_layer_of_that_kind() {
     for case in DIAG_CASES {
         for entry in entries(&case) {
             assert_eq!(entry.severity, Severity::Error, "{}: {entry:?}", case.name);
             assert!(
-                NAMES.iter().any(|(_, name)| *name == entry.kind),
+                CONTRACT_15_KINDS.contains(&entry.kind),
                 "{}: {entry:?}",
                 case.name
             );
@@ -353,7 +376,7 @@ fn every_range_covers_the_text_written_for_it_by_hand() {
 /// Plan, contract 15: one case per kind of contract 15.
 #[test]
 fn every_kind_has_the_case_named_after_it() {
-    for (_, name) in NAMES[..STAGE_ONE_KINDS].iter().copied() {
+    for name in CONTRACT_15_KINDS {
         let case = diag_case(&name.replace('-', "_"));
         assert!(
             entries(&case).iter().any(|entry| entry.kind == name),

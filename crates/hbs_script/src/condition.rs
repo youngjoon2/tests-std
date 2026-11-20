@@ -1,22 +1,32 @@
-//! The condition grammar: one comparison of one source with a value or a range (contract 15,
-//! section 6).
+//! The condition grammar: a source, and what it is held against (`hbs_script.md` 21).
 //!
-//! The `.hbt` lines `expect` and `always`, the `when` entries of a simulation model, and the
-//! `when` and `safe.confirm` entries of a type file are all read by [`parse_condition`]. The
-//! `.hbt` reader reads the tokens after the keyword with the same [`read`].
+//! ```text
+//! cond    = source [ OP value | "in" value ".." value | "contains" value | "matches" value ]
+//! source  = ROLE "." READING [ "." FIELD ] { NAME "=" value }
+//!         | "call" QNAME [ value ] { NAME "=" value }
+//!         | "$" NAME [ "." FIELD ]
+//!         | NAME
+//! ```
+//!
+//! The `.hbt` judging lines (`expect`, `always`, `never`, `watch`, `wait until`), the `when`
+//! entries of a simulation model, and the `when` and `safe.confirm` entries of a type file are
+//! all read by the same grammar. [`parse_condition`] reads one condition text; the `.hbt`
+//! reader reads the pieces after the keyword with [`read`] and looks at what follows the
+//! condition itself (`for`, `then`, `timeout`).
 
-use hbs_schema::{Diagnostic, Name, Spanned};
+use hbs_schema::{Diagnostic, Name, Spanned, TypeName};
 use hbs_text::ByteRange;
 
 use crate::kind::{ScriptKind, diagnostic};
 use crate::node::{Argument, Call, Reference, ValueExpr};
-use crate::scan::{Pieces, Scan, dotted_names, starts_with_name_and_equals};
-use crate::value;
+use crate::scan::{OPERATORS, Pieces, Scan, dotted_names};
+use crate::value::{self, Fault, Place};
 
 /// One condition.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Condition {
-    /// From the first byte of the left operand to the last byte of the last value.
+    /// From the first byte of the source to the last byte of the test; for a source alone, to
+    /// the last byte of the source with its arguments.
     pub range: ByteRange,
     pub left: Operand,
     pub test: ConditionTest,
@@ -89,11 +99,30 @@ impl CompareOp {
     }
 }
 
+/// The words of a condition that a unit after a number of its test cannot be (section 17.5,
+/// rule 3).
+pub(crate) const TEST_WORDS: [&str; 5] = ["in", "contains", "matches", "for", "then"];
+
+/// The same words on a `wait until` line, where `timeout` follows the condition.
+pub(crate) const UNTIL_WORDS: [&str; 6] = ["in", "contains", "matches", "for", "then", "timeout"];
+
+/// The words that end a source (section 21): a value of an argument of a reading or of a
+/// `call` source is followed by none of them as a unit, and a `call` source takes no leading
+/// value that is one of them.
+const SOURCE_WORDS: [&str; 6] = ["in", "contains", "matches", "for", "then", "timeout"];
+
+/// Where a value of a source stands: in an argument list, before the words of a condition.
+const SOURCE_PLACE: Place<'static> = Place {
+    keywords: &SOURCE_WORDS,
+    arguments: true,
+};
+
 /// Reads one condition. The ranges of the result, and of the diagnostic, are byte offsets
 /// into `text`.
 ///
-/// The text is split into tokens as a line is, with no comment: `#` is a letter. Spaces
-/// around the condition are not part of it.
+/// The text is split into pieces as a line is, with no comment: `#` is a letter. Spaces
+/// around the condition are not part of it. A line's words after a condition (`for`, `then`,
+/// `timeout`) are not read here: a piece left after the condition is `line-invalid`.
 #[expect(
     clippy::result_large_err,
     reason = "contract 15 fixes the signature: the error is the diagnostic itself, which the caller stores as it is; a condition is read once per line or per key, so the size of the error is not a cost"
@@ -103,109 +132,178 @@ pub fn parse_condition(text: &str) -> Result<Condition, Diagnostic> {
     if let Some((kind, range)) = scan.foreign_letter(text) {
         return Err(diagnostic(kind, range));
     }
+    let ranges = scan.pieces(text, None);
     let pieces = Pieces {
         source: text,
-        ranges: &scan.tokens,
+        ranges: &ranges,
         scan: &scan,
     };
     // A text without a token has nothing to point at: its findings point at `0..0`.
     let tokens = scan.code().unwrap_or(ByteRange { start: 0, end: 0 });
-    read(&pieces).map_err(|fault| match fault {
-        Fault::NotSupportedYet => diagnostic(ScriptKind::NotSupportedYet, tokens),
-        Fault::NumberInvalid(range) => diagnostic(ScriptKind::NumberInvalid, range),
-        Fault::LineInvalid => diagnostic(ScriptKind::LineInvalid, tokens),
-    })
+    match read(&pieces, 0, &TEST_WORDS) {
+        Ok((condition, next)) if next == pieces.len() => Ok(condition),
+        Ok(_) | Err(Fault::Form) => Err(diagnostic(ScriptKind::LineInvalid, tokens)),
+        Err(Fault::At(kind, range)) => Err(diagnostic(kind, range)),
+    }
 }
 
-/// Why tokens are not a condition of the stage-1 grammar.
-pub(crate) enum Fault {
-    /// A condition form of a later contract.
-    NotSupportedYet,
-    /// A number the format refuses, with the range of its piece.
-    NumberInvalid(ByteRange),
-    /// Anything else.
-    LineInvalid,
+/// Reads the condition that starts at piece `at`, from left to right; the first thing that
+/// does not fit decides the fault. `words` are the words of the place that a unit of the
+/// test's values cannot be. The index after the condition comes back with it.
+pub(crate) fn read(
+    pieces: &Pieces,
+    at: usize,
+    words: &[&str],
+) -> Result<(Condition, usize), Fault> {
+    let start = pieces.range(at).ok_or(Fault::Form)?.start;
+    let (left, source_end, next) = source(pieces, at)?;
+    let (test, test_end, after) = test(pieces, next, words)?;
+    let range = ByteRange {
+        start,
+        end: test_end.unwrap_or(source_end),
+    };
+    Ok((Condition { range, left, test }, after))
 }
 
-/// Reads the condition that the pieces are, from left to right; the first thing that does
-/// not fit decides the fault, and nothing after it is looked at.
-pub(crate) fn read(pieces: &Pieces) -> Result<Condition, Fault> {
-    let (Some(first), Some(source)) = (pieces.range(0), pieces.text(0)) else {
-        return Err(Fault::LineInvalid);
+/// Reads the source that starts at piece `at`: the operand, the end of its last byte, and the
+/// index of the piece after it.
+pub(crate) fn source(pieces: &Pieces, at: usize) -> Result<(Operand, usize, usize), Fault> {
+    let (Some(range), Some(text)) = (pieces.range(at), pieces.text(at)) else {
+        return Err(Fault::Form);
     };
-    if source == "call" || source.starts_with('$') {
-        return Err(Fault::NotSupportedYet);
+    if !pieces.quoted_in(range).is_empty() {
+        return Err(Fault::Form);
     }
-    let left = operand(source, first).ok_or(Fault::LineInvalid)?;
-    let (Some(next_range), Some(next)) = (pieces.range(1), pieces.text(1)) else {
-        // A source without a comparison: "it happens".
-        return Err(Fault::NotSupportedYet);
-    };
-    if matches!(next, "contains" | "matches") || has_reading_argument(pieces, next) {
-        return Err(Fault::NotSupportedYet);
+    if text == "call" {
+        let (call, end, next) = call_source(pieces, at + 1)?;
+        return Ok((Operand::Call(call), end, next));
     }
-    let (test, end, after) = if next == "in" {
-        let (low, at) = value(pieces, 2)?;
-        if !pieces.is(at, "..") {
-            return Err(Fault::LineInvalid);
-        }
-        let (high, after) = value(pieces, at + 1)?;
-        let end = high.range.end;
-        (ConditionTest::InRange { low, high }, end, after)
-    } else {
-        let op = compare_op(next).ok_or(Fault::LineInvalid)?;
-        let (value, after) = value(pieces, 2)?;
-        let op = Spanned {
-            value: op,
-            range: next_range,
+    if let Some(path) = text.strip_prefix('$') {
+        // Only a name of the file, with its field, is a source: `$dut.` is not (section 21).
+        return match value::reference(path, range) {
+            Some(reference @ Reference::Name { .. }) => {
+                let reference = Spanned {
+                    value: reference,
+                    range,
+                };
+                Ok((Operand::Reference(reference), range.end, at + 1))
+            }
+            _ => Err(Fault::Form),
         };
-        let end = value.range.end;
-        (ConditionTest::Compare { op, value }, end, after)
+    }
+    let mut names = dotted_names(text, range).ok_or(Fault::Form)?.into_iter();
+    let (Some(role), second, field, None) =
+        (names.next(), names.next(), names.next(), names.next())
+    else {
+        return Err(Fault::Form);
     };
-    if after < pieces.len() {
-        return Err(if pieces.is(after, "for") {
-            Fault::NotSupportedYet
-        } else {
-            Fault::LineInvalid
-        });
+    let Some(reading) = second else {
+        return Ok((Operand::Bare(role), range.end, at + 1));
+    };
+    let (args, end, next) = arguments(pieces, at + 1, range.end)?;
+    let left = Operand::Reading {
+        role,
+        reading,
+        field,
+        args,
+    };
+    Ok((left, end, next))
+}
+
+/// `call QNAME [value] {NAME = value}` as a source, from the piece after `call`.
+fn call_source(pieces: &Pieces, at: usize) -> Result<(Call, usize, usize), Fault> {
+    let (Some(range), Some(text)) = (pieces.range(at), pieces.text(at)) else {
+        return Err(Fault::Form);
+    };
+    let value = TypeName::new(text).ok_or(Fault::Form)?;
+    let name = Spanned { value, range };
+    let mut end = range.end;
+    let mut next = at + 1;
+    let mut primary = None;
+    let leading = next < pieces.len()
+        && !pieces.is_any(next, &OPERATORS)
+        && !pieces.is_any(next, &SOURCE_WORDS)
+        && !pieces.argument_at(next);
+    if leading {
+        let (value, after) = value::read(pieces, next, SOURCE_PLACE)?;
+        end = value.range.end;
+        primary = Some(value);
+        next = after;
     }
-    Ok(Condition {
-        range: ByteRange {
-            start: first.start,
-            end,
-        },
-        left,
-        test,
-    })
+    let (args, end, next) = arguments(pieces, next, end)?;
+    let call = Call {
+        name,
+        primary,
+        args,
+    };
+    Ok((call, end, next))
 }
 
-/// One name, or two or three names joined by dots.
-fn operand(source: &str, range: ByteRange) -> Option<Operand> {
-    let mut names = dotted_names(source, range)?.into_iter();
-    match (names.next(), names.next(), names.next(), names.next()) {
-        (Some(name), None, None, None) => Some(Operand::Bare(name)),
-        (Some(role), Some(reading), field, None) => Some(Operand::Reading {
-            role,
-            reading,
-            field,
-            args: Vec::new(),
-        }),
-        _ => None,
+/// The arguments of a source: `NAME = value` while a name and `=` come next. `end` is the end
+/// of what was read before them.
+fn arguments(
+    pieces: &Pieces,
+    mut at: usize,
+    mut end: usize,
+) -> Result<(Vec<Argument>, usize, usize), Fault> {
+    let mut args = Vec::new();
+    while pieces.argument_at(at) {
+        let name = pieces.name(at).ok_or(Fault::Form)?;
+        let (value, after) = value::read(pieces, at + 2, SOURCE_PLACE)?;
+        end = value.range.end;
+        args.push(Argument { name, value });
+        at = after;
+    }
+    Ok((args, end, at))
+}
+
+/// What the source is held against, from piece `at`: the test, the end of its last byte (none
+/// for a source alone), and the index of the piece after it. A piece that starts no test is
+/// left to the line.
+fn test(
+    pieces: &Pieces,
+    at: usize,
+    words: &[&str],
+) -> Result<(ConditionTest, Option<usize>, usize), Fault> {
+    let place = Place {
+        keywords: words,
+        arguments: false,
+    };
+    let (Some(range), Some(text)) = (pieces.range(at), pieces.text(at)) else {
+        return Ok((ConditionTest::Occurs, None, at));
+    };
+    if let Some(op) = compare_op(text) {
+        let (value, next) = value::read(pieces, at + 1, place)?;
+        let end = value.range.end;
+        let op = Spanned { value: op, range };
+        return Ok((ConditionTest::Compare { op, value }, Some(end), next));
+    }
+    match text {
+        "in" => {
+            let (low, at) = value::read(pieces, at + 1, place)?;
+            if !pieces.is(at, "..") {
+                return Err(Fault::Form);
+            }
+            let (high, next) = value::read(pieces, at + 1, place)?;
+            let end = high.range.end;
+            Ok((ConditionTest::InRange { low, high }, Some(end), next))
+        }
+        "contains" => {
+            let (value, next) = value::read(pieces, at + 1, place)?;
+            let end = value.range.end;
+            Ok((ConditionTest::Contains(value), Some(end), next))
+        }
+        "matches" => {
+            let (value, next) = value::read(pieces, at + 1, place)?;
+            let end = value.range.end;
+            Ok((ConditionTest::Matches(value), Some(end), next))
+        }
+        _ => Ok((ConditionTest::Occurs, None, at)),
     }
 }
 
-/// An argument of the reading: the token after the source starts with `NAME=`, or it is a
-/// name and the token after it starts with `=` without being `==`.
-fn has_reading_argument(pieces: &Pieces, next: &str) -> bool {
-    starts_with_name_and_equals(next)
-        || (Name::new(next).is_some()
-            && pieces
-                .text(2)
-                .is_some_and(|after| after.starts_with('=') && after != "=="))
-}
-
-fn compare_op(token: &str) -> Option<CompareOp> {
-    match token {
+fn compare_op(piece: &str) -> Option<CompareOp> {
+    match piece {
         "==" => Some(CompareOp::Eq),
         "!=" => Some(CompareOp::Ne),
         "<" => Some(CompareOp::Lt),
@@ -213,15 +311,5 @@ fn compare_op(token: &str) -> Option<CompareOp> {
         ">" => Some(CompareOp::Gt),
         ">=" => Some(CompareOp::Ge),
         _ => None,
-    }
-}
-
-/// A value of the stage-1 grammar: a value form of a later contract ends the reading.
-fn value(pieces: &Pieces, at: usize) -> Result<(Spanned<ValueExpr>, usize), Fault> {
-    match value::read(pieces, at, Some("for")) {
-        Ok((value, _)) if value.value == ValueExpr::Unsupported => Err(Fault::NotSupportedYet),
-        Ok(read) => Ok(read),
-        Err(value::Fault::NumberInvalid(range)) => Err(Fault::NumberInvalid(range)),
-        Err(value::Fault::NotAValue) => Err(Fault::LineInvalid),
     }
 }

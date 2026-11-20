@@ -7,7 +7,7 @@ use hbs_schema::Spanned;
 use hbs_schema::fixtures::{decimal, name};
 use hbs_script::{
     Action, Argument, CompareOp, Condition, ConditionTest, Keyword, Node, NodeKind, Operand,
-    Script, ScriptKind, UnsupportedKind, Uses, ValueExpr, Within,
+    Script, ScriptKind, Uses, ValueExpr, Within,
 };
 
 use crate::support::range;
@@ -21,7 +21,6 @@ fn every_type_is_a_comparable_value() {
     value::<Script>();
     value::<Node>();
     value::<NodeKind>();
-    value::<UnsupportedKind>();
     value::<Keyword>();
     value::<Uses>();
     value::<Action>();
@@ -159,26 +158,12 @@ fn a_value_is_equal_only_to_the_same_form_with_the_same_content() {
             unit: unit(3)
         }
     );
-    assert_ne!(ValueExpr::Word(name("on")), ValueExpr::Unsupported);
+    // A word and a raw text of the same letters are two values.
+    assert_ne!(ValueExpr::Word(name("on")), ValueExpr::Raw("on".to_owned()));
 }
 
+/// Contract 22 (section 16.3): the two kinds of a line that is not typed are told apart.
 #[test]
-fn the_three_kinds_of_a_line_that_is_not_typed_are_told_apart() {
+fn the_two_kinds_of_a_line_that_is_not_typed_are_told_apart() {
     assert_ne!(NodeKind::Broken, NodeKind::Uninterpreted);
-    assert_ne!(
-        NodeKind::Unsupported(UnsupportedKind::Form),
-        NodeKind::Broken
-    );
-    assert_ne!(
-        NodeKind::Unsupported(UnsupportedKind::Keyword(Keyword::Step)),
-        NodeKind::Unsupported(UnsupportedKind::Keyword(Keyword::Repeat))
-    );
-    assert_ne!(
-        NodeKind::Unsupported(UnsupportedKind::Form),
-        NodeKind::Unsupported(UnsupportedKind::ArgumentLine)
-    );
-    assert_ne!(
-        NodeKind::Unsupported(UnsupportedKind::VendorAction),
-        NodeKind::Unsupported(UnsupportedKind::Form)
-    );
 }

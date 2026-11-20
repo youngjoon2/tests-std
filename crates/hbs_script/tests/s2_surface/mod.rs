@@ -1,6 +1,9 @@
 //! The surface contract 22 adds (description document, sections 16 to 26): the traits of the
 //! new types, the spellings of `Keyword` and `CompareOp`, the bound `MAX_DEPTH`, the stage
-//! stubs and where they stand, and the outline of the hand-built scripts.
+//! stubs of the edit functions (S2-N4b) and where they stand, the outline of the hand-built
+//! scripts, and the token classes (the submodule `tokens`).
+
+pub mod tokens;
 
 use std::fmt::Debug;
 
@@ -14,7 +17,6 @@ use hbs_script::{
     Block, Call, ChildPlace, CompareOp, EditOp, EditPlan, EditRefusal, FixRefusal, FormatRefusal,
     Judge, Keyword, MAX_DEPTH, OnFail, OutlineItem, OutlineKind, Param, ParamType, Radix,
     Reference, Start, Token, TokenClass, WatchMode, block_of, edit, format, outline, quick_fix,
-    tokens,
 };
 use hbs_text::TextDocument;
 
@@ -185,28 +187,9 @@ fn the_edit_functions_answer_the_stage_stub() {
     );
 }
 
-/// `tokens` has no error channel, so its stub is in the value: one token of class
-/// `NotInThisStage` over the range of each node line, in line order.
-#[test]
-fn tokens_answers_one_stub_token_per_node_line() {
-    let document = document_s3_cycle();
-    let script = script_s3_cycle();
-    let found = tokens(&document, &script);
-    let expected: Vec<Token> = nodes(&script)
-        .into_iter()
-        .map(|node| Token {
-            range: node.range,
-            class: TokenClass::NotInThisStage,
-        })
-        .collect();
-    assert_eq!(found, expected);
-    for pair in found.windows(2) {
-        assert!(pair[0].range.end <= pair[1].range.start);
-    }
-}
-
-/// `NotInThisStage` stands only in the module of the edit functions and in the token class
-/// (section 26): the other source files of the crate do not name it.
+/// `NotInThisStage` stands only in the module of the edit functions (section 16.2: S2-N4b
+/// fills them): the other source files of the crate do not name it, `tokens` among them
+/// (S2-N4a removed `TokenClass::NotInThisStage`).
 #[test]
 fn the_stage_stub_stands_only_where_the_document_says() {
     const MARKER: &str = "NotInThisStage";
@@ -214,10 +197,12 @@ fn the_stage_stub_stands_only_where_the_document_says() {
         ("lib.rs", include_str!("../../src/lib.rs")),
         ("node.rs", include_str!("../../src/node.rs")),
         ("condition.rs", include_str!("../../src/condition.rs")),
+        ("form.rs", include_str!("../../src/form.rs")),
         ("kind.rs", include_str!("../../src/kind.rs")),
         ("parse.rs", include_str!("../../src/parse.rs")),
         ("scan.rs", include_str!("../../src/scan.rs")),
         ("value.rs", include_str!("../../src/value.rs")),
+        ("view.rs", include_str!("../../src/view.rs")),
         ("fixtures/mod.rs", include_str!("../../src/fixtures/mod.rs")),
         (
             "fixtures/builder.rs",
@@ -236,7 +221,6 @@ fn the_stage_stub_stands_only_where_the_document_says() {
         assert!(!text.contains(MARKER), "{file}");
     }
     let edit_module = include_str!("../../src/edit.rs");
-    let view_module = include_str!("../../src/view.rs");
     for refusal in [
         "EditRefusal::NotInThisStage",
         "FixRefusal::NotInThisStage",
@@ -244,7 +228,29 @@ fn the_stage_stub_stands_only_where_the_document_says() {
     ] {
         assert!(edit_module.contains(refusal), "{refusal}");
     }
-    assert!(view_module.contains("TokenClass::NotInThisStage"));
+}
+
+/// Section 16.3: the markers of the subset of contract 15 are gone from the crate, and so is
+/// the finding they answered with.
+#[test]
+fn the_markers_of_the_subset_are_gone() {
+    let sources = [
+        include_str!("../../src/lib.rs"),
+        include_str!("../../src/node.rs"),
+        include_str!("../../src/condition.rs"),
+        include_str!("../../src/form.rs"),
+        include_str!("../../src/kind.rs"),
+        include_str!("../../src/parse.rs"),
+        include_str!("../../src/scan.rs"),
+        include_str!("../../src/value.rs"),
+        include_str!("../../src/view.rs"),
+        include_str!("../../src/edit.rs"),
+    ];
+    for marker in ["Unsupported", "NotSupportedYet", "not-supported-yet"] {
+        for source in sources {
+            assert!(!source.contains(marker), "{marker}");
+        }
+    }
 }
 
 fn outline_rows(

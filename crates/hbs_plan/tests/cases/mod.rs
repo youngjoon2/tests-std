@@ -636,15 +636,25 @@ fn every_kind_of_section_6_has_a_case() {
 }
 
 #[test]
-fn only_the_cases_of_later_forms_have_script_findings() {
-    // The cases are written in the stage-1 subset, so that the findings are the binding's.
+fn only_the_cases_that_break_a_rule_of_the_script_have_script_findings() {
+    // The script reads the whole grammar (S2-N4a): a later form is a typed line, and the
+    // script finds only what its own rules of places and windows say (`hbs_script.md` 19).
+    // `empty_window` holds a window without lines and a line its window does not take,
+    // `always_needs_window` an `always` outside a window, and `not_supported_yet` a window at
+    // block position right after an action (`window-not-attached`).
     for case in cases() {
         let built = build_with(case.text, &(case.registry)(), &(case.dut)());
-        let later = matches!(
+        let breaks_a_rule = matches!(
             case.name,
-            "empty_window" | "later_forms_have_the_script_findings_only" | "value_types"
+            "empty_window" | "always_needs_window" | "not_supported_yet"
         );
-        assert_eq!(!built.script.diagnostics.is_empty(), later, "{}", case.name);
+        assert_eq!(
+            !built.script.diagnostics.is_empty(),
+            breaks_a_rule,
+            "{}: {:?}",
+            case.name,
+            built.script.diagnostics
+        );
     }
 }
 

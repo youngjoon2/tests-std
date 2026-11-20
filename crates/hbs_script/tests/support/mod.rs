@@ -2,7 +2,9 @@
 //! corpus text. Nothing here is the code under test.
 
 use hbs_schema::{Name, Spanned};
-use hbs_script::{Condition, ConditionTest, Judge, Node, NodeKind, Operand, Script, ValueExpr};
+use hbs_script::{
+    Argument, Call, Condition, ConditionTest, Judge, Node, NodeKind, Operand, Script, ValueExpr,
+};
 use hbs_text::{ByteRange, Line, TextDocument};
 
 pub fn range(start: usize, end: usize) -> ByteRange {
@@ -26,63 +28,98 @@ pub fn unheld(condition: Condition) -> Judge {
     }
 }
 
-/// The condition with every range in it moved later by `by` bytes: a condition read from a
-/// string, placed where that string stands in a document.
-pub fn moved_condition(condition: &Condition, by: usize) -> Condition {
-    fn name(name: &Spanned<Name>, by: usize) -> Spanned<Name> {
-        Spanned {
-            value: name.value.clone(),
-            range: moved(name.range, by),
-        }
+fn moved_name(name: &Spanned<Name>, by: usize) -> Spanned<Name> {
+    Spanned {
+        value: name.value.clone(),
+        range: moved(name.range, by),
     }
-    fn value(value: &Spanned<ValueExpr>, by: usize) -> Spanned<ValueExpr> {
-        let moved_value = match &value.value {
-            ValueExpr::Quantity { number, unit } => ValueExpr::Quantity {
-                number: *number,
-                unit: Spanned {
-                    value: unit.value.clone(),
-                    range: moved(unit.range, by),
-                },
+}
+
+/// The value with every range in it moved later by `by` bytes.
+pub fn moved_value(value: &Spanned<ValueExpr>, by: usize) -> Spanned<ValueExpr> {
+    let moved_value = match &value.value {
+        ValueExpr::Quantity { number, unit } => ValueExpr::Quantity {
+            number: *number,
+            unit: Spanned {
+                value: unit.value.clone(),
+                range: moved(unit.range, by),
             },
-            other => other.clone(),
-        };
-        Spanned {
-            value: moved_value,
-            range: moved(value.range, by),
-        }
+        },
+        ValueExpr::Toleranced { center, tolerance } => ValueExpr::Toleranced {
+            center: Box::new(moved_value(center, by)),
+            tolerance: Box::new(moved_value(tolerance, by)),
+        },
+        other => other.clone(),
+    };
+    Spanned {
+        value: moved_value,
+        range: moved(value.range, by),
     }
-    let left = match &condition.left {
+}
+
+fn moved_arguments(args: &[Argument], by: usize) -> Vec<Argument> {
+    args.iter()
+        .map(|argument| Argument {
+            name: moved_name(&argument.name, by),
+            value: moved_value(&argument.value, by),
+        })
+        .collect()
+}
+
+/// The source with every range in it moved later by `by` bytes.
+pub fn moved_operand(operand: &Operand, by: usize) -> Operand {
+    match operand {
         Operand::Reading {
             role,
             reading,
             field,
             args,
-        } if args.is_empty() => Operand::Reading {
-            role: name(role, by),
-            reading: name(reading, by),
-            field: field.as_ref().map(|field| name(field, by)),
-            args: Vec::new(),
+        } => Operand::Reading {
+            role: moved_name(role, by),
+            reading: moved_name(reading, by),
+            field: field.as_ref().map(|field| moved_name(field, by)),
+            args: moved_arguments(args, by),
         },
-        Operand::Bare(bare) => Operand::Bare(name(bare, by)),
+        Operand::Bare(bare) => Operand::Bare(moved_name(bare, by)),
+        Operand::Call(call) => Operand::Call(Call {
+            name: Spanned {
+                value: call.name.value.clone(),
+                range: moved(call.name.range, by),
+            },
+            primary: call.primary.as_ref().map(|value| moved_value(value, by)),
+            args: moved_arguments(&call.args, by),
+        }),
+        Operand::Reference(reference) => Operand::Reference(Spanned {
+            value: reference.value.clone(),
+            range: moved(reference.range, by),
+        }),
         other => panic!("an operand this helper does not know: {other:?}"),
-    };
+    }
+}
+
+/// The condition with every range in it moved later by `by` bytes: a condition read from a
+/// string, placed where that string stands in a document.
+pub fn moved_condition(condition: &Condition, by: usize) -> Condition {
     let test = match &condition.test {
-        ConditionTest::Compare { op, value: right } => ConditionTest::Compare {
+        ConditionTest::Compare { op, value } => ConditionTest::Compare {
             op: Spanned {
                 value: op.value,
                 range: moved(op.range, by),
             },
-            value: value(right, by),
+            value: moved_value(value, by),
         },
         ConditionTest::InRange { low, high } => ConditionTest::InRange {
-            low: value(low, by),
-            high: value(high, by),
+            low: moved_value(low, by),
+            high: moved_value(high, by),
         },
+        ConditionTest::Occurs => ConditionTest::Occurs,
+        ConditionTest::Contains(value) => ConditionTest::Contains(moved_value(value, by)),
+        ConditionTest::Matches(value) => ConditionTest::Matches(moved_value(value, by)),
         other => panic!("a test this helper does not know: {other:?}"),
     };
     Condition {
         range: moved(condition.range, by),
-        left,
+        left: moved_operand(&condition.left, by),
         test,
     }
 }
