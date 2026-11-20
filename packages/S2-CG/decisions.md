@@ -80,3 +80,11 @@ S2-CGb1 (`30c44fa`, contract 27 row a) is accepted. The report was saved by the 
 - **Settings key names** (`claude_path`, `codex_node_path`, `codex_entry_path`, `copilot_path`, `theme_mode`, `ui_font_size`, `content_font_size`, `codex_cli_path`) are the contract's names; S2-D2 writes them into `quality-rules.md` 2 and `ux.md` 11.
 - **Text for `ux.md`** (the `Target` folder is listed, reloading equal bytes, the refused oversized UI state file and the name `ui-state.rejected-<n>.json`) goes to S2-D2.
 - **Ledger:** `serde`, `serde_json`, and the stage list of `hbs_workspace`'s dependencies (lead, with the merge).
+
+## 12. S2-G1 intake (2026-11-21)
+
+S2-G1 (`55c6f87`) is accepted and merged. The report was saved by the lead from the agent's final message.
+
+- **A committed composition and the completion trigger (difference 1).** Contract 28.6 stands: a `Composition` request that commits one scalar asks for completions like `Typing` (`ux.md` 4.8 "받아들여진 입력"; Hangul users type names through the IME). S2-G1 could not do it because the stage-1 test `tests/editor/ime.rs` (`composing_steps_make_no_request_and_no_selection_event_and_a_commit_makes_one`) asserts the exact event list after a commit. The small contract-change package **S2-G1b** widens that assertion (the request and `SelectionChanged`, plus the completion request), makes the commit ask, and tests it.
+- Differences 2 to 11 (event generations, the edit memory unit, empty-mark rule, undo replies that drop decorations, empty `label`, the menu while its anchor row is not painted, `menu()` as given, frame records, the private `segment_rows`, the bounded work in `render`) are accepted. S2-G1b writes them into `hbs_ui.md` 28.4 to 28.6 and removes the stage records of 28.1, 28.8 and 28.16 and the stale head comment of `tests/surface/contract28.rs` (S2-G1 request 2, S2-CGa2 request 3).
+- The [출발점] list (underline, band, menu, help, pointer) goes to the owner screen checklist 1 (S2-D2). The gallery's own pairing of shapes and words (request 4) is accepted as a gallery choice.
