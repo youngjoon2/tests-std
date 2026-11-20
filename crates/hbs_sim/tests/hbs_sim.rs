@@ -2,9 +2,9 @@
 //! `docs/interfaces/hbs_sim.md` section 13 (the start, the calls of the scenarios, the timing
 //! of the rule, the answers that are not `Done`, the worlds that cannot be built and the times
 //! that cannot be settled), behaviours on hand-built types and models that the tables do not
-//! show, the property tests of section 14, the listed traits and public fields of the plain
-//! types, the list of the error variants, and the facts of the type and model fixtures that the
-//! reference tables are written from.
+//! show, the bound on settling at one instant, the property tests of section 14, the listed
+//! traits and public fields of the plain types, the list of the error variants, and the facts
+//! of the type and model fixtures that the reference tables are written from.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -15,6 +15,7 @@ mod premises;
 mod properties;
 mod refusals;
 mod scenarios;
+mod settling;
 mod start;
 mod support;
 mod surface;

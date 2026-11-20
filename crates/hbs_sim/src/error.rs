@@ -25,7 +25,8 @@ pub enum SimError {
     /// [`World::advance`](crate::World::advance) was asked for a time before the current one.
     TimeBackwards { now: Nanos, to: Nanos },
     /// At this instant the rules do not reach a state that holds: a rule with no delay
-    /// switches itself, or another rule, off and on again.
+    /// switches itself, or another rule, off and on again, or the states of the rules still
+    /// change after the most rounds that one instant takes (a bound of the crate).
     Unsettled { at: Nanos },
     /// A calculation of exact numbers has no result (a conversion to the unit of a field, the
     /// sum of what drives an input, a comparison).
