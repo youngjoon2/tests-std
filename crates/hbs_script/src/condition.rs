@@ -17,7 +17,7 @@
 use hbs_schema::{Diagnostic, Name, Spanned, TypeName};
 use hbs_text::ByteRange;
 
-use crate::kind::{ScriptKind, diagnostic};
+use crate::kind::{PlainKind, diagnostic};
 use crate::node::{Argument, Call, Reference, ValueExpr};
 use crate::scan::{OPERATORS, Pieces, Scan, dotted_names};
 use crate::value::{self, Fault, Place};
@@ -142,7 +142,7 @@ pub fn parse_condition(text: &str) -> Result<Condition, Diagnostic> {
     let tokens = scan.code().unwrap_or(ByteRange { start: 0, end: 0 });
     match read(&pieces, 0, &TEST_WORDS) {
         Ok((condition, next)) if next == pieces.len() => Ok(condition),
-        Ok(_) | Err(Fault::Form) => Err(diagnostic(ScriptKind::LineInvalid, tokens)),
+        Ok(_) | Err(Fault::Form) => Err(diagnostic(PlainKind::LineInvalid, tokens)),
         Err(Fault::At(kind, range)) => Err(diagnostic(kind, range)),
     }
 }

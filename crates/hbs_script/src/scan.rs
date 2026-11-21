@@ -7,7 +7,7 @@
 use hbs_schema::{Name, Spanned};
 use hbs_text::ByteRange;
 
-use crate::kind::ScriptKind;
+use crate::kind::PlainKind;
 
 /// The quote that opens a quoted stretch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,7 +151,7 @@ impl Scan {
 
     /// The first letter of the code, outside quoted stretches, that a line may not hold: a
     /// tab, a space that is not ASCII, or a curly quote. Its kind and its range.
-    pub(crate) fn foreign_letter(&self, source: &str) -> Option<(ScriptKind, ByteRange)> {
+    pub(crate) fn foreign_letter(&self, source: &str) -> Option<(PlainKind, ByteRange)> {
         let code = self.code()?;
         let mut stretches = self.quoted.iter().peekable();
         for (offset, letter) in source[code.start..code.end].char_indices() {
@@ -167,9 +167,9 @@ impl Scan {
                 continue;
             }
             let kind = match letter {
-                '\t' => ScriptKind::TabInLine,
-                '\u{a0}' | '\u{3000}' => ScriptKind::SpaceNotAscii,
-                '\u{2018}' | '\u{2019}' | '\u{201c}' | '\u{201d}' => ScriptKind::QuoteNotAscii,
+                '\t' => PlainKind::TabInLine,
+                '\u{a0}' | '\u{3000}' => PlainKind::SpaceNotAscii,
+                '\u{2018}' | '\u{2019}' | '\u{201c}' | '\u{201d}' => PlainKind::QuoteNotAscii,
                 _ => continue,
             };
             return Some((

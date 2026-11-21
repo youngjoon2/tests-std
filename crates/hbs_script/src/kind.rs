@@ -1,4 +1,4 @@
-//! The fixed names of the findings this crate reports.
+//! The fixed names of the findings this crate reports, and the sentences they say.
 
 use hbs_schema::{Diagnostic, DiagnosticData, DiagnosticKind, Layer, Severity};
 use hbs_text::ByteRange;
@@ -158,66 +158,139 @@ impl ScriptKind {
             _ => Severity::Error,
         }
     }
+}
+
+/// A kind whose sentence is plain: the same words for every finding of the kind. The plain
+/// kinds are the kinds of [`ScriptKind`] of the same names, in its order, but
+/// `window-not-attached`: the one sentence of that kind names the line above the window, and
+/// [`window_not_attached`] alone builds it.
+///
+/// The parser reports every other finding by its plain kind, and [`diagnostic`] takes nothing
+/// else. So no path asks for a sentence of `window-not-attached` without the line above: none
+/// panics for the want of one (ER-5), and no second sentence of that kind stands in for it
+/// (the stage-wide review's arch-8, S2-C decisions 55 item 3). A kind added to the table is
+/// reported through a plain kind of its own, whose sentence [`PlainKind::message`] asks for,
+/// or through a builder of its own as `window-not-attached` is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PlainKind {
+    VersionUnknown,
+    TitleDuplicate,
+    SectionOrder,
+    UnknownKeyword,
+    NumberInvalid,
+    LineInvalid,
+    TabInIndent,
+    TabInLine,
+    SpaceNotAscii,
+    QuoteNotAscii,
+    ConflictMarker,
+    IndentNotMultiple,
+    IndentJump,
+    OrphanIndent,
+    ChildNotAllowed,
+    AlwaysNeedsWindow,
+    EmptyWindow,
+    UnitNotAscii,
+    UnitOnRadix,
+    EscapeInvalid,
+    ThenReserved,
+    NeverNeedsWindow,
+    HoldNeedsWindow,
+    HoldNotAllowed,
+    EmptyBlock,
+    StepInStep,
+    IdDuplicate,
+    DepthLimit,
+}
+
+impl PlainKind {
+    /// The kind of the table that this plain kind is.
+    pub(crate) fn kind(self) -> ScriptKind {
+        match self {
+            PlainKind::VersionUnknown => ScriptKind::VersionUnknown,
+            PlainKind::TitleDuplicate => ScriptKind::TitleDuplicate,
+            PlainKind::SectionOrder => ScriptKind::SectionOrder,
+            PlainKind::UnknownKeyword => ScriptKind::UnknownKeyword,
+            PlainKind::NumberInvalid => ScriptKind::NumberInvalid,
+            PlainKind::LineInvalid => ScriptKind::LineInvalid,
+            PlainKind::TabInIndent => ScriptKind::TabInIndent,
+            PlainKind::TabInLine => ScriptKind::TabInLine,
+            PlainKind::SpaceNotAscii => ScriptKind::SpaceNotAscii,
+            PlainKind::QuoteNotAscii => ScriptKind::QuoteNotAscii,
+            PlainKind::ConflictMarker => ScriptKind::ConflictMarker,
+            PlainKind::IndentNotMultiple => ScriptKind::IndentNotMultiple,
+            PlainKind::IndentJump => ScriptKind::IndentJump,
+            PlainKind::OrphanIndent => ScriptKind::OrphanIndent,
+            PlainKind::ChildNotAllowed => ScriptKind::ChildNotAllowed,
+            PlainKind::AlwaysNeedsWindow => ScriptKind::AlwaysNeedsWindow,
+            PlainKind::EmptyWindow => ScriptKind::EmptyWindow,
+            PlainKind::UnitNotAscii => ScriptKind::UnitNotAscii,
+            PlainKind::UnitOnRadix => ScriptKind::UnitOnRadix,
+            PlainKind::EscapeInvalid => ScriptKind::EscapeInvalid,
+            PlainKind::ThenReserved => ScriptKind::ThenReserved,
+            PlainKind::NeverNeedsWindow => ScriptKind::NeverNeedsWindow,
+            PlainKind::HoldNeedsWindow => ScriptKind::HoldNeedsWindow,
+            PlainKind::HoldNotAllowed => ScriptKind::HoldNotAllowed,
+            PlainKind::EmptyBlock => ScriptKind::EmptyBlock,
+            PlainKind::StepInStep => ScriptKind::StepInStep,
+            PlainKind::IdDuplicate => ScriptKind::IdDuplicate,
+            PlainKind::DepthLimit => ScriptKind::DepthLimit,
+        }
+    }
 
     /// The sentence a person reads. It is not part of the contract, but for the lines of design
-    /// 6.9 that `fixtures/s2/errors/boot.messages` fixes (`tab-in-line`, `orphan-indent`, and
-    /// `window-not-attached` as [`window_not_attached`] says it; S2-C decisions 31 item 3).
+    /// 6.9 that `fixtures/s2/errors/boot.messages` fixes (`tab-in-line` and `orphan-indent`
+    /// here, `window-not-attached` as [`window_not_attached`] says it; S2-C decisions 31
+    /// item 3).
     ///
-    /// Every kind has one sentence. That of `window-not-attached` names the line above the
-    /// window, so it is not here: [`window_not_attached`] builds it, and the parser makes that
-    /// kind through it alone (`Finding::NotAttached`). The match is exhaustive so that a kind
-    /// added to the table gets its sentence here; its arm for `window-not-attached` is a
-    /// broken invariant of the parser (ER-5), not a second sentence (the stage-wide review's
-    /// arch-8).
+    /// Every plain kind has one sentence. The match is exhaustive, so a plain kind added to the
+    /// type gets its sentence here.
     fn message(self) -> &'static str {
         match self {
-            ScriptKind::VersionUnknown => "이 판이 모르는 HBT 판 번호다. 아는 판은 1이다",
-            ScriptKind::TitleDuplicate => "파일의 앞선 테스트와 제목이 같다",
-            ScriptKind::SectionOrder => "이 줄은 형제 줄 사이에서 놓일 순서가 아니다",
-            ScriptKind::UnknownKeyword => "줄 머리가 키워드도 `역할.동작`도 아니다",
-            ScriptKind::NumberInvalid => "형식이 받지 않는 수다",
-            ScriptKind::LineInvalid => "줄이 그 머리의 꼴에 맞지 않는다",
-            ScriptKind::TabInIndent => "들여쓰기에 탭이 있다. 들여쓰기는 공백으로만 쓴다",
-            ScriptKind::TabInLine => "토큰 사이에 탭이 있다. 공백으로 바꿔라. (빠른 수정)",
-            ScriptKind::SpaceNotAscii => "ASCII가 아닌 공백이 따옴표 밖에 있다",
-            ScriptKind::QuoteNotAscii => "ASCII가 아닌 따옴표가 따옴표 밖에 있다",
-            ScriptKind::ConflictMarker => "병합 충돌 표식이 남아 있다",
-            ScriptKind::IndentNotMultiple => "들여쓰기가 파일의 들여쓰기 단위의 배수가 아니다",
-            ScriptKind::IndentJump => "들여쓰기가 윗줄보다 두 단계 이상 깊다",
-            ScriptKind::OrphanIndent => {
+            PlainKind::VersionUnknown => "이 판이 모르는 HBT 판 번호다. 아는 판은 1이다",
+            PlainKind::TitleDuplicate => "파일의 앞선 테스트와 제목이 같다",
+            PlainKind::SectionOrder => "이 줄은 형제 줄 사이에서 놓일 순서가 아니다",
+            PlainKind::UnknownKeyword => "줄 머리가 키워드도 `역할.동작`도 아니다",
+            PlainKind::NumberInvalid => "형식이 받지 않는 수다",
+            PlainKind::LineInvalid => "줄이 그 머리의 꼴에 맞지 않는다",
+            PlainKind::TabInIndent => "들여쓰기에 탭이 있다. 들여쓰기는 공백으로만 쓴다",
+            PlainKind::TabInLine => "토큰 사이에 탭이 있다. 공백으로 바꿔라. (빠른 수정)",
+            PlainKind::SpaceNotAscii => "ASCII가 아닌 공백이 따옴표 밖에 있다",
+            PlainKind::QuoteNotAscii => "ASCII가 아닌 따옴표가 따옴표 밖에 있다",
+            PlainKind::ConflictMarker => "병합 충돌 표식이 남아 있다",
+            PlainKind::IndentNotMultiple => "들여쓰기가 파일의 들여쓰기 단위의 배수가 아니다",
+            PlainKind::IndentJump => "들여쓰기가 윗줄보다 두 단계 이상 깊다",
+            PlainKind::OrphanIndent => {
                 "이 줄이 속할 윗줄이 없다(윗줄이 주석이거나 오류다). 다른 블록에 붙이지 않았다."
             }
-            ScriptKind::ChildNotAllowed => "이 자리는 이 줄을 받지 않는다",
-            ScriptKind::AlwaysNeedsWindow => "`always`는 창 안에만 쓴다",
-            ScriptKind::EmptyWindow => "창 아래에 줄이 없다",
-            ScriptKind::UnitNotAscii => "단위에 ASCII가 아닌 글자가 있다",
-            ScriptKind::UnitOnRadix => "`0x`나 `0b`로 쓴 수에는 단위를 붙이지 않는다",
-            ScriptKind::EscapeInvalid => "글의 탈출이 형식에 없다",
-            ScriptKind::ThenReserved => "`then`은 순서 있는 기대를 위해 예약된 낱말이다",
-            // Its one sentence names the line above: `window_not_attached` builds it.
-            ScriptKind::WindowNotAttached => unreachable!(
-                "window-not-attached is made by window_not_attached, whose sentence names the line above"
-            ),
-            ScriptKind::NeverNeedsWindow => "`never`는 창 안에만 쓴다",
-            ScriptKind::HoldNeedsWindow => "`for`로 머무름을 보는 `expect`는 창 안에만 쓴다",
-            ScriptKind::HoldNotAllowed => "`always`와 `never`에는 `for`를 쓰지 않는다",
-            ScriptKind::EmptyBlock => "본문이 비었다",
-            ScriptKind::StepInStep => "`step` 안에 `step`을 쓰지 않는다",
-            ScriptKind::IdDuplicate => "파일의 앞선 테스트와 `id`가 같다",
-            ScriptKind::DepthLimit => "줄이 너무 깊다. 이 줄과 그 아래의 줄은 읽지 않았다",
+            PlainKind::ChildNotAllowed => "이 자리는 이 줄을 받지 않는다",
+            PlainKind::AlwaysNeedsWindow => "`always`는 창 안에만 쓴다",
+            PlainKind::EmptyWindow => "창 아래에 줄이 없다",
+            PlainKind::UnitNotAscii => "단위에 ASCII가 아닌 글자가 있다",
+            PlainKind::UnitOnRadix => "`0x`나 `0b`로 쓴 수에는 단위를 붙이지 않는다",
+            PlainKind::EscapeInvalid => "글의 탈출이 형식에 없다",
+            PlainKind::ThenReserved => "`then`은 순서 있는 기대를 위해 예약된 낱말이다",
+            PlainKind::NeverNeedsWindow => "`never`는 창 안에만 쓴다",
+            PlainKind::HoldNeedsWindow => "`for`로 머무름을 보는 `expect`는 창 안에만 쓴다",
+            PlainKind::HoldNotAllowed => "`always`와 `never`에는 `for`를 쓰지 않는다",
+            PlainKind::EmptyBlock => "본문이 비었다",
+            PlainKind::StepInStep => "`step` 안에 `step`을 쓰지 않는다",
+            PlainKind::IdDuplicate => "파일의 앞선 테스트와 `id`가 같다",
+            PlainKind::DepthLimit => "줄이 너무 깊다. 이 줄과 그 아래의 줄은 읽지 않았다",
         }
     }
 }
 
-/// A finding of this crate of any kind but `window-not-attached` ([`window_not_attached`]). It
-/// carries no data.
-pub(crate) fn diagnostic(kind: ScriptKind, range: ByteRange) -> Diagnostic {
+/// A finding of this crate of a plain kind: of any kind but `window-not-attached`
+/// ([`window_not_attached`]). It carries no data.
+pub(crate) fn diagnostic(plain: PlainKind, range: ByteRange) -> Diagnostic {
+    let kind = plain.kind();
     Diagnostic {
         severity: kind.severity(),
         layer: kind.layer(),
         kind: DiagnosticKind(kind.as_str()),
         range,
-        message: kind.message().to_owned(),
+        message: plain.message().to_owned(),
         data: DiagnosticData::None,
     }
 }
@@ -246,7 +319,7 @@ mod tests {
     use hbs_schema::{DiagnosticData, Layer, Severity};
     use hbs_text::ByteRange;
 
-    use super::{ScriptKind, diagnostic, window_not_attached};
+    use super::{PlainKind, ScriptKind, diagnostic, window_not_attached};
 
     const SYNTAX: Layer = Layer::Syntax;
     const STRUCTURE: Layer = Layer::Structure;
@@ -325,6 +398,74 @@ mod tests {
         (ScriptKind::DepthLimit, "depth-limit", STRUCTURE, ERROR),
     ];
 
+    /// Every plain kind with the kind of the table it is, written by hand in the order of the
+    /// table of `hbs_script.md` 20: every kind but `window-not-attached`.
+    const PLAIN: [(PlainKind, ScriptKind); 28] = [
+        (PlainKind::VersionUnknown, ScriptKind::VersionUnknown),
+        (PlainKind::TitleDuplicate, ScriptKind::TitleDuplicate),
+        (PlainKind::SectionOrder, ScriptKind::SectionOrder),
+        (PlainKind::UnknownKeyword, ScriptKind::UnknownKeyword),
+        (PlainKind::NumberInvalid, ScriptKind::NumberInvalid),
+        (PlainKind::LineInvalid, ScriptKind::LineInvalid),
+        (PlainKind::TabInIndent, ScriptKind::TabInIndent),
+        (PlainKind::TabInLine, ScriptKind::TabInLine),
+        (PlainKind::SpaceNotAscii, ScriptKind::SpaceNotAscii),
+        (PlainKind::QuoteNotAscii, ScriptKind::QuoteNotAscii),
+        (PlainKind::ConflictMarker, ScriptKind::ConflictMarker),
+        (PlainKind::IndentNotMultiple, ScriptKind::IndentNotMultiple),
+        (PlainKind::IndentJump, ScriptKind::IndentJump),
+        (PlainKind::OrphanIndent, ScriptKind::OrphanIndent),
+        (PlainKind::ChildNotAllowed, ScriptKind::ChildNotAllowed),
+        (PlainKind::AlwaysNeedsWindow, ScriptKind::AlwaysNeedsWindow),
+        (PlainKind::EmptyWindow, ScriptKind::EmptyWindow),
+        (PlainKind::UnitNotAscii, ScriptKind::UnitNotAscii),
+        (PlainKind::UnitOnRadix, ScriptKind::UnitOnRadix),
+        (PlainKind::EscapeInvalid, ScriptKind::EscapeInvalid),
+        (PlainKind::ThenReserved, ScriptKind::ThenReserved),
+        (PlainKind::NeverNeedsWindow, ScriptKind::NeverNeedsWindow),
+        (PlainKind::HoldNeedsWindow, ScriptKind::HoldNeedsWindow),
+        (PlainKind::HoldNotAllowed, ScriptKind::HoldNotAllowed),
+        (PlainKind::EmptyBlock, ScriptKind::EmptyBlock),
+        (PlainKind::StepInStep, ScriptKind::StepInStep),
+        (PlainKind::IdDuplicate, ScriptKind::IdDuplicate),
+        (PlainKind::DepthLimit, ScriptKind::DepthLimit),
+    ];
+
+    /// The match has no wildcard arm: a plain kind added to the type stops the compilation
+    /// here, so `PLAIN` cannot fall behind unnoticed.
+    fn listed(plain: PlainKind) -> bool {
+        match plain {
+            PlainKind::VersionUnknown
+            | PlainKind::TitleDuplicate
+            | PlainKind::SectionOrder
+            | PlainKind::UnknownKeyword
+            | PlainKind::NumberInvalid
+            | PlainKind::LineInvalid
+            | PlainKind::TabInIndent
+            | PlainKind::TabInLine
+            | PlainKind::SpaceNotAscii
+            | PlainKind::QuoteNotAscii
+            | PlainKind::ConflictMarker
+            | PlainKind::IndentNotMultiple
+            | PlainKind::IndentJump
+            | PlainKind::OrphanIndent
+            | PlainKind::ChildNotAllowed
+            | PlainKind::AlwaysNeedsWindow
+            | PlainKind::EmptyWindow
+            | PlainKind::UnitNotAscii
+            | PlainKind::UnitOnRadix
+            | PlainKind::EscapeInvalid
+            | PlainKind::ThenReserved
+            | PlainKind::NeverNeedsWindow
+            | PlainKind::HoldNeedsWindow
+            | PlainKind::HoldNotAllowed
+            | PlainKind::EmptyBlock
+            | PlainKind::StepInStep
+            | PlainKind::IdDuplicate
+            | PlainKind::DepthLimit => PLAIN.iter().any(|(listed, _)| *listed == plain),
+        }
+    }
+
     #[test]
     fn every_kind_has_the_layer_and_severity_of_the_table_of_section_20() {
         // Twenty-nine distinct kinds: every kind, since `tests/kind` pins the enumeration to
@@ -335,9 +476,11 @@ mod tests {
         for (kind, name, layer, severity) in TABLE {
             assert_eq!(kind.as_str(), name);
             assert_eq!((kind.layer(), kind.severity()), (layer, severity), "{name}");
-            let found = match kind {
-                ScriptKind::WindowNotAttached => window_not_attached(range, "ign.close"),
-                _ => diagnostic(kind, range),
+            // `window-not-attached` alone is no plain kind
+            // (`window_not_attached_has_no_sentence_without_the_line_above`).
+            let found = match PLAIN.iter().find(|(_, of)| *of == kind) {
+                Some(&(plain, _)) => diagnostic(plain, range),
+                None => window_not_attached(range, "ign.close"),
             };
             assert_eq!(
                 (found.layer, found.severity, found.kind.0, found.range),
@@ -349,16 +492,24 @@ mod tests {
     }
 
     /// `window-not-attached` has one sentence, the one that names the line above the window
-    /// (design 6.9, `boot.messages`): no sentence without that line stands in for it. Catches a
-    /// second sentence of the kind, without the line above, coming back into `message`
-    /// (the stage-wide review's arch-8).
+    /// (design 6.9, `boot.messages`): no sentence without that line stands in for it.
+    /// `diagnostic` takes a plain kind, and the plain kinds are every kind of the table but
+    /// `window-not-attached`, each once, so `diagnostic` cannot build that kind and nothing
+    /// panics for it. Catches a second sentence of the kind, without the line above, coming
+    /// back (the stage-wide review's arch-8): as a plain kind of its own, `listed` stops
+    /// compiling; as a plain kind that is that kind, the kinds differ.
     #[test]
-    #[should_panic(expected = "window-not-attached is made by window_not_attached")]
     fn window_not_attached_has_no_sentence_without_the_line_above() {
-        let _ = diagnostic(
-            ScriptKind::WindowNotAttached,
-            ByteRange { start: 0, end: 1 },
-        );
+        let mut kinds = HashSet::new();
+        for (plain, kind) in PLAIN {
+            assert!(listed(plain), "{plain:?}");
+            assert_eq!(plain.kind(), kind, "{plain:?}");
+            assert_ne!(plain.kind(), ScriptKind::WindowNotAttached, "{plain:?}");
+            assert!(kinds.insert(kind.as_str()), "{plain:?}");
+        }
+        assert!(kinds.insert(ScriptKind::WindowNotAttached.as_str()));
+        let table: HashSet<&str> = TABLE.iter().map(|(kind, ..)| kind.as_str()).collect();
+        assert_eq!(kinds, table);
     }
 
     /// The order of two findings that start at the same byte is the order of the table.

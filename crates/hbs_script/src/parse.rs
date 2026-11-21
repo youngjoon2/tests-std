@@ -12,7 +12,7 @@ use hbs_schema::Diagnostic;
 use hbs_text::{ByteRange, Line, LineId, TextDocument};
 
 use crate::form::{self, Broken, Head, LineForm, TitleWord, Typed};
-use crate::kind::{ScriptKind, diagnostic, window_not_attached};
+use crate::kind::{PlainKind, ScriptKind, diagnostic, window_not_attached};
 use crate::node::{Keyword, MAX_DEPTH, Node, NodeKind, Script};
 use crate::scan::{Pieces, Scan};
 
@@ -39,8 +39,9 @@ struct Pending {
 
 /// A finding before the diagnostics are put in order (section 20).
 enum Finding<'d> {
-    /// A finding that says the sentence of its kind.
-    Kind(ScriptKind, ByteRange),
+    /// A finding of a plain kind, which says the sentence of its kind: every kind but
+    /// `window-not-attached`.
+    Kind(PlainKind, ByteRange),
     /// `window-not-attached`, whose sentence names the line above the window by its head as
     /// written (`ign.close`, `call power_up`, `start uart.capture`): the line of design 6.9
     /// that `fixtures/s2/errors/boot.messages` fixes (S2-C decisions 31 item 3, 42).
@@ -51,7 +52,7 @@ impl Finding<'_> {
     /// The start of the range, then the place of the kind in the table of section 20.
     fn order(&self) -> (usize, u8) {
         match self {
-            Finding::Kind(kind, range) => (range.start, kind.order()),
+            Finding::Kind(kind, range) => (range.start, kind.kind().order()),
             Finding::NotAttached { range, .. } => {
                 (range.start, ScriptKind::WindowNotAttached.order())
             }
@@ -233,7 +234,7 @@ impl<'d> Reader<'d> {
                     start,
                     end: start + indentation.len(),
                 };
-                self.report(ScriptKind::TabInIndent, indentation_range);
+                self.report(PlainKind::TabInIndent, indentation_range);
             }
             self.place_without_depth(line, indentation, range);
             return;
@@ -245,7 +246,7 @@ impl<'d> Reader<'d> {
             _ if width == 0 => 0,
             Some(unit) if width.is_multiple_of(unit) => width / unit,
             _ => {
-                self.report(ScriptKind::IndentNotMultiple, range);
+                self.report(PlainKind::IndentNotMultiple, range);
                 self.place_without_depth(line, indentation, range);
                 return;
             }
@@ -254,9 +255,9 @@ impl<'d> Reader<'d> {
         self.chain.truncate(depth);
         if self.chain.len() < depth {
             let kind = if self.parent_became_a_comment(width - width / depth) {
-                ScriptKind::OrphanIndent
+                PlainKind::OrphanIndent
             } else {
-                ScriptKind::IndentJump
+                PlainKind::IndentJump
             };
             self.report(kind, range);
             self.place_without_depth(line, indentation, range);
@@ -267,7 +268,7 @@ impl<'d> Reader<'d> {
         // enter the chain, so that no line under it gets a known depth: the tree is at most
         // `MAX_DEPTH + 1` levels deep under the file.
         if depth >= MAX_DEPTH {
-            self.report(ScriptKind::DepthLimit, range);
+            self.report(PlainKind::DepthLimit, range);
             let node = self.push(parent, line, range, NodeKind::Broken);
             self.binder = Some(Binder { indentation, node });
             return;
@@ -316,18 +317,18 @@ impl<'d> Reader<'d> {
         let (range, scan) = match shape {
             Shape::Title { word, range, title } => {
                 if !accepts(parent_kind, Head::Keyword(word.keyword())) {
-                    return Err((ScriptKind::ChildNotAllowed, *range));
+                    return Err((PlainKind::ChildNotAllowed, *range));
                 }
                 return form::title_line(self.source, *word, *range, *title);
             }
             Shape::Code { range, scan } => (*range, scan),
         };
         let Some(&first) = scan.tokens.first() else {
-            return Err((ScriptKind::LineInvalid, range));
+            return Err((PlainKind::LineInvalid, range));
         };
         let word = &self.source[first.start..first.end];
         if matches!(word, "<<<<<<<" | "=======" | ">>>>>>>") {
-            return Err((ScriptKind::ConflictMarker, first));
+            return Err((PlainKind::ConflictMarker, first));
         }
         if let Some(found) = scan.foreign_letter(self.source) {
             return Err(found);
@@ -346,10 +347,10 @@ impl<'d> Reader<'d> {
             form::head(&pieces, first, takes_arguments)
         };
         let Some(head) = head else {
-            return Err((ScriptKind::UnknownKeyword, first));
+            return Err((PlainKind::UnknownKeyword, first));
         };
         if !accepts(parent_kind, head) {
-            return Err((ScriptKind::ChildNotAllowed, range));
+            return Err((PlainKind::ChildNotAllowed, range));
         }
         // Section 17.3: `,` is a piece of its own after the `in` of a `for each` line and on
         // an `in` line.
@@ -383,7 +384,7 @@ impl<'d> Reader<'d> {
     fn typed_findings(&mut self, parent: Option<usize>, typed: &Typed, range: ByteRange) {
         let kind = &typed.kind;
         if !self.in_section_order(parent, kind) {
-            self.report(ScriptKind::SectionOrder, range);
+            self.report(PlainKind::SectionOrder, range);
         }
         let source = self.source;
         let parent_kind = parent.map(|node| &self.pending[node].kind);
@@ -391,18 +392,18 @@ impl<'d> Reader<'d> {
         let mut found = Vec::new();
         match kind {
             NodeKind::Version(number) if number.value != 1 => {
-                found.push(Finding::Kind(ScriptKind::VersionUnknown, number.range));
+                found.push(Finding::Kind(PlainKind::VersionUnknown, number.range));
             }
             NodeKind::Test(title) => {
                 let text = &source[title.range.start..title.range.end];
                 if !self.titles.insert(text) {
-                    found.push(Finding::Kind(ScriptKind::TitleDuplicate, title.range));
+                    found.push(Finding::Kind(PlainKind::TitleDuplicate, title.range));
                 }
             }
             NodeKind::Id(name) => {
                 let text = &source[name.range.start..name.range.end];
                 if !self.ids.insert(text) {
-                    found.push(Finding::Kind(ScriptKind::IdDuplicate, name.range));
+                    found.push(Finding::Kind(PlainKind::IdDuplicate, name.range));
                 }
             }
             NodeKind::Step(_) => {
@@ -411,25 +412,25 @@ impl<'d> Reader<'d> {
                     .iter()
                     .any(|&node| matches!(self.pending[node].kind, NodeKind::Step(_)));
                 if in_step {
-                    found.push(Finding::Kind(ScriptKind::StepInStep, range));
+                    found.push(Finding::Kind(PlainKind::StepInStep, range));
                 }
             }
             NodeKind::Expect(_) => {
                 if let Some(hold) = typed.hold.filter(|_| !in_window) {
-                    found.push(Finding::Kind(ScriptKind::HoldNeedsWindow, hold));
+                    found.push(Finding::Kind(PlainKind::HoldNeedsWindow, hold));
                 }
             }
             NodeKind::Always(_) | NodeKind::Never(_) => {
                 if !in_window {
                     let needs = if matches!(kind, NodeKind::Always(_)) {
-                        ScriptKind::AlwaysNeedsWindow
+                        PlainKind::AlwaysNeedsWindow
                     } else {
-                        ScriptKind::NeverNeedsWindow
+                        PlainKind::NeverNeedsWindow
                     };
                     found.push(Finding::Kind(needs, range));
                 }
                 if let Some(hold) = typed.hold {
-                    found.push(Finding::Kind(ScriptKind::HoldNotAllowed, hold));
+                    found.push(Finding::Kind(PlainKind::HoldNotAllowed, hold));
                 }
             }
             NodeKind::Within(_) => {
@@ -502,7 +503,7 @@ impl<'d> Reader<'d> {
         true
     }
 
-    fn report(&mut self, kind: ScriptKind, range: ByteRange) {
+    fn report(&mut self, kind: PlainKind, range: ByteRange) {
         self.findings.push(Finding::Kind(kind, range));
     }
 
@@ -541,12 +542,12 @@ impl<'d> Reader<'d> {
                 .all(|&child| matches!(pending[child].kind, NodeKind::In(_)));
             match node.kind {
                 NodeKind::Within(_) if node.children.is_empty() => {
-                    Some(Finding::Kind(ScriptKind::EmptyWindow, node.range))
+                    Some(Finding::Kind(PlainKind::EmptyWindow, node.range))
                 }
                 NodeKind::Step(_) | NodeKind::Repeat(_) | NodeKind::ForEach { .. }
                     if only_in_lines =>
                 {
-                    Some(Finding::Kind(ScriptKind::EmptyBlock, node.range))
+                    Some(Finding::Kind(PlainKind::EmptyBlock, node.range))
                 }
                 _ => None,
             }

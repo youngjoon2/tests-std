@@ -7,7 +7,7 @@
 use hbs_schema::{Decimal, Name, Spanned};
 use hbs_text::ByteRange;
 
-use crate::kind::ScriptKind;
+use crate::kind::PlainKind;
 use crate::node::{Radix, Reference, ValueExpr};
 use crate::scan::{Mark, OPERATORS, Pieces, dotted_names};
 
@@ -16,7 +16,7 @@ use crate::scan::{Mark, OPERATORS, Pieces, dotted_names};
 pub(crate) enum Fault {
     /// A finding of its own kind and range: `number-invalid`, `unit-on-radix`,
     /// `unit-not-ascii`, `escape-invalid`, `then-reserved`.
-    At(ScriptKind, ByteRange),
+    At(PlainKind, ByteRange),
     /// The pieces do not have the form: `line-invalid`, over the line (or over the tokens of
     /// a condition text).
     Form,
@@ -155,7 +155,7 @@ fn text_value(source: &str, inner: ByteRange) -> Result<String, Fault> {
         let at = inner.start + offset;
         let invalid = |length: usize| {
             Fault::At(
-                ScriptKind::EscapeInvalid,
+                PlainKind::EscapeInvalid,
                 ByteRange {
                     start: at,
                     end: at + length,
@@ -295,11 +295,11 @@ fn number(pieces: &Pieces, at: usize, range: ByteRange, text: &str, place: Place
     let sign = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
     if let Some(radix) = radix_prefix(&bytes[sign..]) {
         if sign == 1 {
-            return Err(Fault::At(ScriptKind::NumberInvalid, range));
+            return Err(Fault::At(PlainKind::NumberInvalid, range));
         }
         return integer(pieces, at, range, text, radix, place);
     }
-    let invalid = Fault::At(ScriptKind::NumberInvalid, range);
+    let invalid = Fault::At(PlainKind::NumberInvalid, range);
     let (whole_end, whole) = digit_run(bytes, sign, 10);
     let mut end = whole_end;
     let mut fraction = None;
@@ -349,7 +349,7 @@ fn integer(
     radix: Radix,
     place: Place,
 ) -> Read {
-    let invalid = Fault::At(ScriptKind::NumberInvalid, range);
+    let invalid = Fault::At(PlainKind::NumberInvalid, range);
     let (end, _) = digit_run(text.as_bytes(), 2, base(radix));
     let rest = &text[end..];
     if rest.starts_with(|letter: char| letter.is_ascii_digit() || letter == '_' || letter == '.') {
@@ -371,10 +371,10 @@ fn integer(
             start: range.start + end,
             end: range.end,
         };
-        return Err(Fault::At(ScriptKind::UnitOnRadix, unit_range));
+        return Err(Fault::At(PlainKind::UnitOnRadix, unit_range));
     }
     if let Some((unit_range, _)) = unit_word(pieces, at + 1, place) {
-        return Err(Fault::At(ScriptKind::UnitOnRadix, unit_range));
+        return Err(Fault::At(PlainKind::UnitOnRadix, unit_range));
     }
     let value = ValueExpr::Integer { value, radix };
     Ok((Spanned { value, range }, at + 1))
@@ -384,7 +384,7 @@ fn integer(
 /// (section 17.6).
 fn unit(written: &str, range: ByteRange) -> Result<Spanned<String>, Fault> {
     if !written.is_ascii() {
-        return Err(Fault::At(ScriptKind::UnitNotAscii, range));
+        return Err(Fault::At(PlainKind::UnitNotAscii, range));
     }
     Ok(Spanned {
         value: written.to_owned(),

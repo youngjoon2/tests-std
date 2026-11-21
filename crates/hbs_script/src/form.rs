@@ -9,7 +9,7 @@ use hbs_schema::{Name, Spanned, TypeName};
 use hbs_text::ByteRange;
 
 use crate::condition::{self, TEST_WORDS, UNTIL_WORDS};
-use crate::kind::ScriptKind;
+use crate::kind::PlainKind;
 use crate::node::{
     Action, Argument, Call, Judge, Keyword, NodeKind, OnFail, Param, ParamType, Start, Uses,
     ValueExpr, WatchMode, Within,
@@ -69,7 +69,7 @@ impl Typed {
 }
 
 /// The one finding of a line that is not typed: its kind and its range.
-pub(crate) type Broken = (ScriptKind, ByteRange);
+pub(crate) type Broken = (PlainKind, ByteRange);
 
 /// The 29 head keywords, in the order of design 6.2.
 const KEYWORDS: [Keyword; 29] = [
@@ -139,7 +139,7 @@ pub(crate) fn title_line(
     };
     let kind = match word {
         TitleWord::Step => NodeKind::Step((!empty).then_some(text)),
-        _ if empty => return Err((ScriptKind::LineInvalid, range)),
+        _ if empty => return Err((PlainKind::LineInvalid, range)),
         TitleWord::Test => NodeKind::Test(text),
         TitleWord::About => NodeKind::About(text),
     };
@@ -222,7 +222,7 @@ impl LineForm<'_> {
     fn finding(&self, fault: Fault) -> Broken {
         match fault {
             Fault::At(kind, range) => (kind, range),
-            Fault::Form => (ScriptKind::LineInvalid, self.range),
+            Fault::Form => (PlainKind::LineInvalid, self.range),
         }
     }
 
@@ -272,7 +272,7 @@ impl LineForm<'_> {
         if !digits.bytes().all(|byte| byte.is_ascii_digit()) {
             return Err(Fault::Form);
         }
-        let invalid = Fault::At(ScriptKind::NumberInvalid, number);
+        let invalid = Fault::At(PlainKind::NumberInvalid, number);
         if digits.len() > 1 && digits.starts_with('0') {
             return Err(invalid);
         }
@@ -389,7 +389,7 @@ impl LineForm<'_> {
     fn then_or_end(&self, at: usize) -> Read<()> {
         if self.pieces.is(at, "then") {
             let range = self.pieces.range(at).ok_or(Fault::Form)?;
-            return Err(Fault::At(ScriptKind::ThenReserved, range));
+            return Err(Fault::At(PlainKind::ThenReserved, range));
         }
         self.end(at)
     }
