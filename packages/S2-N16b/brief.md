@@ -42,6 +42,7 @@
 
 - **S2-N13에서 넘어온 것**(결정 46절의 2, 6): 첨부의 잡기 이름이 Windows 장치 이름이면 저장소는 `InvalidName`으로 답한다. `hbs_cli.md` 8.3절의 그 행의 글을 첨부 이름도 말하게 넓힌다. `CliError::NotInThisStage`를 없앨 때 8.4절 끝의 글머리(없앤 골격과 시험의 이름)를 사실로 맞춘다.
 - **S2-N14에서 넘어온 것**(결정 47절의 9): `hbs_cli.md` 20.11절의 "`EngineError::NotInThisStage`의 8.4절 글"과 21.7절의 "스트림이 있는 계획에 `NotInThisStage`" 문장을 사실로 맞춘다(8.4절 끝의 글머리와 함께).
+- **S2-N16a에서 넘어온 것**(결정 50절): `crates/hbs_cli/Cargo.toml`의 dev 의존에 `hbs_files`의 `fixtures` 기능 한 줄을 더해(보호 경로, 이 꾸러미에 허락됨) `tests/`가 `hbs_files::fixtures::product_place()`로 옮겨 둔 std 팩에 닿는다. `Cargo.lock`은 `update` 없이 바뀌고 그 밖이 바뀌면 멈추고 보고한다. `loader::Inputs`는 20.8절의 `inputs`와 A11, A12에 맞게 바꿔도 된다. `hbs plan`은 테스트 파일 하나만 받는다(2단계의 한계).
 ## 범위 밖
 
 - 데이터 경로의 전환(S2-CX), 묶음 B의 동결과 단계 끝 gate(주도 세션), 3단계의 안전 관문.

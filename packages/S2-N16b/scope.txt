@@ -6,3 +6,5 @@ path docs/interfaces/hbs_cli.md
 crate hbs_simhost
 crate hbs_run_store
 crate hbs_wire
+protected crates/hbs_cli/Cargo.toml
+protected Cargo.lock
