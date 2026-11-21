@@ -10,10 +10,18 @@
 //! stops its part stops it at once (an error, a `watch` violation, a line outside a window),
 //! or after the reads of the instant it was judged at (a fail of a window line in the body, a
 //! fail or inconclusive of a window line in a setup, section 5.5).
+//!
+//! The lines that observe an event reading ([`EventLine`]) are armed before their window opens
+//! (E1, T1): the streams they need are subscribed where no subscription exists yet, then one
+//! barrier per stream, in line order. Stream messages come between an exchange and its answer
+//! ([`streamed`]); what an item decides is written at once when the window is open, and a stop
+//! it makes waits for the answer of the exchange outstanding (the run moves on only with that
+//! answer, section 16.3).
 
+use hbs_catalog::ReadingClass;
 use hbs_plan::{
-    ObserveMode, ObservedSource, PlanNode, PlanNodeKind, PlanStep, PlanTest, PlanValue, PlanWindow,
-    SlotId, WindowEntry,
+    ObserveMode, ObservedReading, ObservedSource, PlanNode, PlanNodeKind, PlanStep, PlanTest,
+    PlanTestExpr, PlanValue, PlanWindow, SlotId, WindowEntry,
 };
 use hbs_record::{
     Enter, EventBody, FaultEvent, FaultKind, Flow, IterInfo, Leave, LetEvent, Mode, ReadCause,
@@ -30,9 +38,10 @@ use crate::call::CallCause;
 use crate::engine::EngineError;
 use crate::fit::SafeFit;
 use crate::guard::{self, Admitted, Awaiting, Identity, IdentityRead, Next, Refusal};
-use crate::judge::{self, Against, Judgement, Kind, Line, Sampled, Span};
-use crate::port::{CallReply, Effect};
+use crate::judge::{self, Against, Judgement, Kind, Line, Sampled, Span, Valued};
+use crate::port::{CallReply, Effect, ItemIn, StreamBatch};
 use crate::run::{CallLine, Context, Pending, Run, lost_place, mismatch, record};
+use crate::stream::{EventKind, EventLine, Outcome, Subscribed, Subscription};
 use crate::value::{self, Filled, Slot, Test, Unfilled};
 
 // ----- what the run holds -----
@@ -64,35 +73,11 @@ impl Held {
     }
 }
 
-/// One subscription of the run.
-#[derive(Clone, Debug)]
-pub(crate) struct Subscription {
-    pub(crate) role: Name,
-    pub(crate) reading: Name,
-    state: Subscribed,
-}
-
-#[derive(Clone, Debug)]
-enum Subscribed {
-    Asked,
-    Done,
-    Failed(Option<Detail>),
-}
-
-impl Subscription {
-    pub(crate) fn answer(&mut self, done: bool, detail: Option<Detail>) {
-        self.state = if done {
-            Subscribed::Done
-        } else {
-            Subscribed::Failed(detail)
-        };
-    }
-}
-
-/// The state of a handle `start … as h` made (H3, H4): its lines so far.
+/// The state of a handle `start … as h` made (H3, H4): the subscription it captures while it
+/// is started (an index into the run's subscriptions), and the lines it captured so far.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum HandleState {
-    Started(u64),
+    Started(usize, u64),
     Stopped(u64),
     NotStarted,
 }
@@ -107,7 +92,7 @@ pub(crate) struct Walk {
     /// The polled line whose sample read is outstanding, and the sample instant it is for.
     sampling: Option<(Sampler, Nanos)>,
     /// The armed `watch` lines of the current test (T1), in line order.
-    watches: Vec<Polled>,
+    watches: Vec<Watcher>,
     /// The handles of the run by slot.
     handles: Vec<(SlotId, HandleState)>,
 }
@@ -149,11 +134,23 @@ enum TestAt {
     Enter,
     Setup(Section),
     Arm,
+    /// The event watches are being armed (T1): their subscriptions and barriers.
+    Arming(Box<Arming>),
     Body(Section),
-    Disarm,
+    /// The watches are being disarmed (T3): the closing samples of the level watches, then
+    /// one closing barrier per stream of the event watches.
+    Disarm(Closing),
     Teardown(Section),
     Release(Releasing),
     Leave,
+}
+
+/// The closing barriers of the event watches (T3): the streams in line order of their first
+/// watch, each with the step of that watch, and the next one due.
+#[derive(Clone, Debug, Default)]
+struct Closing {
+    needs: Option<Vec<(usize, StepRef)>>,
+    next: usize,
 }
 
 /// What a part is, for the rules of what stops it (section 5.5, design 6.6).
@@ -198,6 +195,9 @@ struct Section {
     frames: Vec<Frame>,
     /// A stop that waits for the reads of the instant it came at.
     stopping: Option<(Stop, Nanos)>,
+    /// A stop a stream message made at once (an error, a `watch` violation): it is run when the
+    /// exchange outstanding was answered.
+    halt: Option<Stop>,
     /// What stopped the part.
     stopped: Option<Stop>,
 }
@@ -241,6 +241,8 @@ struct Frame {
     next: usize,
     work: Work,
     scope: Option<Scope>,
+    /// The event lines of the current node's windows, armed before the window opens (E1).
+    armed: Option<Box<Arming>>,
 }
 
 /// What the current node of a frame is doing.
@@ -270,6 +272,99 @@ enum Work {
     },
     /// The windows of the node are open.
     Windows(Vec<OpenWindow>),
+    /// The event lines of the node's windows are being armed (E1); then the node goes on.
+    Arming(Then),
+}
+
+/// What a node does once its event lines are armed.
+#[derive(Clone, Debug)]
+enum Then {
+    /// The action the windows are attached to is sent (the guard admitted it).
+    Act(Box<Action>),
+    /// A window at block position opens now.
+    Block,
+    /// The windows of a `call` open now, the call having ended.
+    Call,
+    /// The `start` goes on: its own subscription.
+    Start,
+}
+
+/// The arming of event lines before their window opens (E1, T1, `hbs_record.md` 16.5 reading
+/// 3): every stream they need, in line order of the first line that needs it, is subscribed
+/// where no subscription of it exists yet (B3, B4: a subscription is never asked again), then
+/// one barrier per stream that was subscribed, in the same order. The lines wait here, armed,
+/// until their window opens.
+#[derive(Clone, Debug)]
+struct Arming {
+    lines: Vec<EventLine>,
+    /// The streams the lines need: role, reading, the step of the first line that needs it.
+    needs: Vec<(Name, Name, StepRef)>,
+    next: usize,
+    marking: bool,
+}
+
+impl Arming {
+    fn new(lines: Vec<EventLine>) -> Arming {
+        let mut needs: Vec<(Name, Name, StepRef)> = Vec::new();
+        for line in lines.iter().filter(|line| line.unfilled.is_none()) {
+            let known = needs
+                .iter()
+                .any(|(role, reading, _)| *role == line.role && *reading == line.reading);
+            if !known {
+                needs.push((line.role.clone(), line.reading.clone(), line.step.clone()));
+            }
+        }
+        Arming {
+            lines,
+            needs,
+            next: 0,
+            marking: false,
+        }
+    }
+}
+
+/// A line that observes: polled (a level, section 5.3) or of an event reading (section 16.4).
+#[derive(Clone, Debug)]
+enum Watcher {
+    Polled(Polled),
+    Event(EventLine),
+}
+
+impl Watcher {
+    fn decided(&self) -> bool {
+        match self {
+            Watcher::Polled(polled) => polled.line.decided(),
+            Watcher::Event(line) => line.decided(),
+        }
+    }
+
+    fn step(&self) -> &StepRef {
+        match self {
+            Watcher::Polled(polled) => &polled.step,
+            Watcher::Event(line) => &line.step,
+        }
+    }
+
+    fn mode(&self) -> Mode {
+        match self {
+            Watcher::Polled(polled) => polled.mode,
+            Watcher::Event(line) => line.mode,
+        }
+    }
+
+    fn slot(&self) -> Option<SlotId> {
+        match self {
+            Watcher::Polled(polled) => polled.slot,
+            Watcher::Event(line) => line.slot,
+        }
+    }
+
+    fn polled(&self) -> Option<&Polled> {
+        match self {
+            Watcher::Polled(polled) => Some(polled),
+            Watcher::Event(_) => None,
+        }
+    }
 }
 
 /// An action on its way: its line and where it is.
@@ -299,17 +394,17 @@ enum Acting {
     Sent,
 }
 
-/// One open window (sections 5.3 and 16.6).
+/// One open window (sections 5.3 and 16.6), its lines in line order.
 #[derive(Clone, Debug)]
 struct OpenWindow {
     end: Nanos,
     full: bool,
-    lines: Vec<Polled>,
+    lines: Vec<Watcher>,
 }
 
 impl OpenWindow {
     fn decided(&self) -> bool {
-        self.lines.iter().all(|line| line.line.decided())
+        self.lines.iter().all(Watcher::decided)
     }
 }
 
@@ -378,8 +473,10 @@ impl Section {
                 next: 0,
                 work: Work::Start,
                 scope: None,
+                armed: None,
             }],
             stopping: None,
+            halt: None,
             stopped: None,
         }
     }
@@ -876,7 +973,7 @@ fn test_step(
     run: &mut Run,
     cx: &Context,
     test: &mut TestRun,
-    watches: &mut Vec<Polled>,
+    watches: &mut Vec<Watcher>,
     handles: &mut Vec<(SlotId, HandleState)>,
     out: &mut Vec<Effect>,
 ) -> Result<TestStepped, EngineError> {
@@ -917,7 +1014,20 @@ fn test_step(
             }
         }
         TestAt::Arm => {
-            *watches = arm(run, cx, planned)?;
+            let lines = watch_lines(run, cx, planned)?;
+            if lines.is_empty() {
+                *watches = arm(run, cx, planned, Vec::new(), out)?;
+                test.at = TestAt::Body(Section::new(Part::Body, Root::Body(test.test)));
+            } else {
+                test.at = TestAt::Arming(Box::new(Arming::new(lines)));
+            }
+        }
+        TestAt::Arming(arming) => {
+            if arming_step(run, arming, out)? {
+                return Ok(TestStepped::On);
+            }
+            let lines = std::mem::take(&mut arming.lines);
+            *watches = arm(run, cx, planned, lines, out)?;
             test.at = TestAt::Body(Section::new(Part::Body, Root::Body(test.test)));
         }
         TestAt::Body(section) => {
@@ -930,24 +1040,51 @@ fn test_step(
                 }
                 // The watches are disarmed before the teardown (T1, T3): each closes at now.
                 for watch in watches.iter_mut() {
-                    if watch.line.decided() {
-                        continue;
-                    }
-                    if let Some(judged) = watch.line.close(run.now) {
-                        verdict(out, cx, watch.step.clone(), watch.mode, judged);
+                    match watch {
+                        Watcher::Polled(polled) if !polled.line.decided() => {
+                            if let Some(judged) = polled.line.close(run.now) {
+                                verdict(out, cx, polled.step.clone(), polled.mode, judged);
+                            }
+                        }
+                        Watcher::Event(line) => line.close(run.now),
+                        Watcher::Polled(_) => {}
                     }
                 }
-                test.at = TestAt::Disarm;
+                test.at = TestAt::Disarm(Closing::default());
             }
         }
-        TestAt::Disarm => {
-            // The closing samples are served by `serve`; the teardown waits for them.
-            if watches.iter().all(|watch| watch.line.decided()) {
-                watches.clear();
-                test.at = TestAt::Teardown(Section::new(Part::Teardown, Root::Teardown(test.test)));
-            } else {
+        TestAt::Disarm(closing) => {
+            // The closing samples are served by `serve`; then the closing barriers (T3).
+            if !watches
+                .iter()
+                .filter_map(Watcher::polled)
+                .all(|polled| polled.line.decided())
+            {
                 wait_for(run, &candidates(watches, None), None, out)?;
+                return Ok(TestStepped::On);
             }
+            let needs = closing
+                .needs
+                .get_or_insert_with(|| closing_needs(run, watches));
+            if let Some((index, step)) = needs.get(closing.next).cloned() {
+                mark(run, index, step, out)?;
+                return Ok(TestStepped::On);
+            }
+            for watch in watches.iter_mut() {
+                let Watcher::Event(line) = watch else {
+                    continue;
+                };
+                let watermark = line
+                    .stream
+                    .and_then(|index| run.streams.get(index))
+                    .and_then(|subscription| subscription.watermark);
+                if let Some(outcome) = line.at_end(watermark) {
+                    // A watch judged while disarming stops nothing.
+                    outcome_lines(run, cx, line, outcome, out)?;
+                }
+            }
+            watches.clear();
+            test.at = TestAt::Teardown(Section::new(Part::Teardown, Root::Teardown(test.test)));
         }
         TestAt::Teardown(section) => {
             if part_step(run, cx, section, ctx(Part::Teardown), watches, handles, out)? {
@@ -987,14 +1124,94 @@ fn test_step(
     Ok(TestStepped::On)
 }
 
-/// The test's `watch` lines armed after its setup (T1): a level watch samples now and every
-/// poll period after.
-fn arm(run: &Run, cx: &Context, planned: &PlanTest) -> Result<Vec<Polled>, EngineError> {
-    let mut watches = Vec::new();
-    for observer in &planned.watches {
+/// The event watches of a test (T1), each at `(0, its index)`, to be armed after its setup.
+fn watch_lines(run: &Run, cx: &Context, planned: &PlanTest) -> Result<Vec<EventLine>, EngineError> {
+    let mut lines = Vec::new();
+    for (index, observer) in planned.watches.iter().enumerate() {
         let ObservedSource::Reading(reading) = &observer.observation.source else {
             return Err(lost_place());
         };
+        if reading.class != ReadingClass::Event {
+            continue;
+        }
+        let notes = if observer.stimulus_unconfirmed {
+            vec![VerdictNote::StimulusUnconfirmed]
+        } else {
+            Vec::new()
+        };
+        let line = event_line(
+            run,
+            cx,
+            Shape {
+                step: observer.step.clone(),
+                mode: Mode::WatchNever,
+                kind: EventKind::Never,
+                place: (0, index),
+                slot: None,
+                notes,
+            },
+            reading,
+            Some(&observer.observation.test),
+        )?;
+        if line.unfilled.is_some() {
+            return Err(lost_place());
+        }
+        lines.push(line);
+    }
+    Ok(lines)
+}
+
+/// The closing barriers of the event watches still undecided (T3): one per stream whose
+/// subscription is `done`, in line order of its first watch, with the step of that watch.
+fn closing_needs(run: &Run, watches: &[Watcher]) -> Vec<(usize, StepRef)> {
+    let mut needs: Vec<(usize, StepRef)> = Vec::new();
+    for watch in watches {
+        let Watcher::Event(line) = watch else {
+            continue;
+        };
+        let Some(index) = line.stream else {
+            continue;
+        };
+        let live = run.streams.get(index).is_some_and(Subscription::done);
+        if !line.decided() && live && !needs.iter().any(|(known, _)| *known == index) {
+            needs.push((index, line.step.clone()));
+        }
+    }
+    needs
+}
+
+/// The test's `watch` lines armed after its setup (T1): a level watch samples now and every
+/// poll period after; an event watch, its barrier answered (`lines`), judges from now on.
+fn arm(
+    run: &mut Run,
+    cx: &Context,
+    planned: &PlanTest,
+    mut lines: Vec<EventLine>,
+    out: &mut Vec<Effect>,
+) -> Result<Vec<Watcher>, EngineError> {
+    let mut watches = Vec::new();
+    for (index, observer) in planned.watches.iter().enumerate() {
+        let ObservedSource::Reading(reading) = &observer.observation.source else {
+            return Err(lost_place());
+        };
+        if reading.class == ReadingClass::Event {
+            let at = lines
+                .iter()
+                .position(|line| line.place == (0, index))
+                .ok_or_else(lost_place)?;
+            let mut line = lines.remove(at);
+            let watermark = watermark_of(run, line.stream);
+            let span = Span {
+                start: run.now,
+                end: Nanos(u64::MAX),
+            };
+            if let Some(outcome) = line.open(span, watermark) {
+                // An unarmed watch is judged at once (E2); it stops nothing in the body.
+                outcome_lines(run, cx, &line, outcome, out)?;
+            }
+            watches.push(Watcher::Event(line));
+            continue;
+        }
         let (test, weak) = value::resolve_test(&observer.observation.test, &run.slots)
             .map_err(|_| lost_place())?;
         let (args, _) = value::resolve_args(&reading.args, &run.slots).map_err(|_| lost_place())?;
@@ -1007,7 +1224,7 @@ fn arm(run: &Run, cx: &Context, planned: &PlanTest) -> Result<Vec<Polled>, Engin
             start: run.now,
             end: Nanos(u64::MAX),
         };
-        watches.push(Polled {
+        watches.push(Watcher::Polled(Polled {
             step: observer.step.clone(),
             mode,
             cause: ReadCause::Watch,
@@ -1020,9 +1237,331 @@ fn arm(run: &Run, cx: &Context, planned: &PlanTest) -> Result<Vec<Polled>, Engin
             not_known: not_known_of(cx, &reading.role, &reading.reading, &reading.field)?,
             line: Line::new(kind, period, span, run.now),
             slot: None,
-        });
+        }));
     }
     Ok(watches)
+}
+
+/// The watermark of a subscription (B16), when the line has one.
+fn watermark_of(run: &Run, stream: Option<usize>) -> Option<Nanos> {
+    stream
+        .and_then(|index| run.streams.get(index))
+        .and_then(|subscription| subscription.watermark)
+}
+
+/// What an event line's judging writes: its verdict line, and the slot of a `let` that got no
+/// value; or the `let` line and its slot (X2). Gives the verdict when it wrote one.
+fn outcome_lines(
+    run: &mut Run,
+    cx: &Context,
+    line: &EventLine,
+    outcome: Outcome,
+    out: &mut Vec<Effect>,
+) -> Result<Option<Verdict>, EngineError> {
+    match outcome {
+        Outcome::Judged(judged) => {
+            let verdict_of = judged.verdict;
+            verdict(out, cx, line.step.clone(), line.mode, judged);
+            if let Some(slot) = line.slot {
+                let why = if verdict_of == Verdict::Error {
+                    Unfilled::Errored
+                } else {
+                    Unfilled::Failed
+                };
+                run.slots.set(slot, Slot::Missing(why));
+            }
+            Ok(Some(verdict_of))
+        }
+        Outcome::Valued(valued) => {
+            let slot = line.slot.ok_or_else(lost_place)?;
+            let_line(
+                run,
+                cx,
+                &line.step,
+                slot,
+                &line.role,
+                &line.reading,
+                valued,
+                out,
+            )?;
+            Ok(None)
+        }
+    }
+}
+
+/// The `let` line of a value a `let` in a window got, and its slot (X2).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the members of one `let` line; a struct for two callers adds nothing"
+)]
+fn let_line(
+    run: &mut Run,
+    cx: &Context,
+    step: &StepRef,
+    slot: SlotId,
+    role: &Name,
+    reading: &Name,
+    valued: Valued,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    record(
+        out,
+        EventBody::Let(LetEvent {
+            step: step.clone(),
+            name: slot_name(cx, slot)?,
+            role: role.clone(),
+            reading: reading.clone(),
+            value: valued.value.clone().into(),
+            origin: valued.origin,
+            evidence: Some(valued.evidence),
+            clock: Some(cx.clock()),
+        }),
+    );
+    run.slots.set(
+        slot,
+        Slot::Filled(Filled {
+            value: valued.value,
+            origin: Some(valued.origin),
+            not_known: valued.not_known,
+        }),
+    );
+    Ok(())
+}
+
+/// What a decided line stops in its part (section 5.5, T2): a fail or an inconclusive of a
+/// window line waits for the reads of its instant; an error and a `watch` violation stop at
+/// once, when the exchange outstanding is answered.
+fn note_stop(section: &mut Section, ctx: Ctx, judged: Verdict, watch: bool, instant: Nanos) {
+    let Some(stop) = stop_of(ctx, judged, watch) else {
+        return;
+    };
+    if watch || judged == Verdict::Error {
+        section.halt.get_or_insert(stop);
+    } else {
+        section.stopping.get_or_insert((stop, instant));
+    }
+}
+
+/// The parts of an event line its place in the plan gives.
+struct Shape {
+    step: StepRef,
+    mode: Mode,
+    kind: EventKind,
+    place: (usize, usize),
+    slot: Option<SlotId>,
+    notes: Vec<VerdictNote>,
+}
+
+/// The event line of an observation of the event `reading`, its values resolved now (X3): the
+/// chosen field, the filter arguments with the fields they narrow (E4), the test and the origin
+/// of an operand on a weak ground. A value that holds no name gives a line judged by that.
+fn event_line(
+    run: &Run,
+    cx: &Context,
+    shape: Shape,
+    reading: &ObservedReading,
+    test: Option<&PlanTestExpr>,
+) -> Result<EventLine, EngineError> {
+    let declared = cx
+        .kind(&reading.role)?
+        .reading(&reading.reading)
+        .ok_or_else(|| mismatch(&reading.role))?;
+    let not_known = not_known_of(cx, &reading.role, &reading.reading, &reading.field)?;
+    let resolved = match test {
+        Some(test) => value::resolve_test(test, &run.slots)
+            .map(|(resolved, weak)| (resolved, weak_origin(weak, &run.slots, test))),
+        None => Ok((Test::Occurs, None)),
+    }
+    .and_then(|(test, weak)| {
+        let (args, _) = value::resolve_args(&reading.args, &run.slots)?;
+        Ok((test, weak, args))
+    });
+    let (resolved_test, weak, args, unfilled) = match resolved {
+        Ok((test, weak, args)) => (test, weak, args, None),
+        Err(why) => (Test::Occurs, None, Vec::new(), Some(why)),
+    };
+    let mut filters = Vec::with_capacity(args.len());
+    for (name, value) in args {
+        let field = declared
+            .params
+            .iter()
+            .find(|param| param.name == name)
+            .and_then(|param| param.filter.clone())
+            .ok_or_else(|| mismatch(&reading.role))?;
+        filters.push((field, value));
+    }
+    let line = EventLine::new(
+        shape.step,
+        shape.mode,
+        shape.kind,
+        reading.role.clone(),
+        reading.reading.clone(),
+        reading.field.clone(),
+        filters,
+        resolved_test,
+        weak,
+        not_known,
+        shape.slot,
+        shape.notes,
+        shape.place,
+    );
+    Ok(match unfilled {
+        Some(why) => line.unfilled(why),
+        None => line,
+    })
+}
+
+/// The event lines of the windows of a node, each at its (window, entry), in line order.
+fn event_lines(
+    run: &Run,
+    cx: &Context,
+    windows: &[PlanWindow],
+    iters: &[Iter],
+) -> Result<Vec<EventLine>, EngineError> {
+    let mut lines = Vec::new();
+    for (w, window) in windows.iter().enumerate() {
+        for (e, entry) in window.entries.iter().enumerate() {
+            let (shape, reading, test) = match entry {
+                WindowEntry::Observer(observer) => {
+                    let ObservedSource::Reading(reading) = &observer.observation.source else {
+                        continue;
+                    };
+                    if reading.class != ReadingClass::Event {
+                        continue;
+                    }
+                    // `always` and `for D` on an event reading are plan errors (E9).
+                    let kind = match (observer.mode, &observer.hold) {
+                        (ObserveMode::Expect, None) => EventKind::Expect,
+                        (ObserveMode::Never, None) => EventKind::Never,
+                        _ => return Err(mismatch(&reading.role)),
+                    };
+                    let notes =
+                        if observer.mode == ObserveMode::Never && observer.stimulus_unconfirmed {
+                            vec![VerdictNote::StimulusUnconfirmed]
+                        } else {
+                            Vec::new()
+                        };
+                    let shape = Shape {
+                        step: rewrite(&observer.step, iters),
+                        mode: judge::window_mode(observer.mode),
+                        kind,
+                        place: (w, e),
+                        slot: None,
+                        notes,
+                    };
+                    (shape, reading, Some(&observer.observation.test))
+                }
+                WindowEntry::Let(planned) => {
+                    let ObservedSource::Reading(reading) = &planned.reading else {
+                        continue;
+                    };
+                    if reading.class != ReadingClass::Event {
+                        continue;
+                    }
+                    let shape = Shape {
+                        step: rewrite(&planned.step, iters),
+                        mode: Mode::Let,
+                        kind: EventKind::Let,
+                        place: (w, e),
+                        slot: Some(planned.slot),
+                        notes: Vec::new(),
+                    };
+                    (shape, reading, None)
+                }
+            };
+            lines.push(event_line(run, cx, shape, reading, test)?);
+        }
+    }
+    Ok(lines)
+}
+
+/// Gives the host a subscription of `reading` of `role` (B3) and waits for its answer.
+fn subscribe(
+    run: &mut Run,
+    role: &Name,
+    reading: &Name,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    run.streams
+        .push(Subscription::new(role.clone(), reading.clone()));
+    let stream = StreamRef(u32::try_from(run.streams.len()).map_err(|_| lost_place())?);
+    out.push(Effect::Subscribe {
+        stream,
+        role: role.clone(),
+        reading: reading.clone(),
+    });
+    run.pending = Pending::Subscribe {
+        stream,
+        sent: run.now,
+    };
+    Ok(())
+}
+
+/// Gives the host a barrier on the subscription `index` (B11) for the line at `step`, and
+/// waits for its answer.
+fn mark(
+    run: &mut Run,
+    index: usize,
+    step: StepRef,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    let stream = StreamRef(u32::try_from(index + 1).map_err(|_| lost_place())?);
+    out.push(Effect::Mark { stream });
+    run.pending = Pending::Mark {
+        stream,
+        sent: run.now,
+        step,
+    };
+    Ok(())
+}
+
+/// The subscription of `reading` of `role`, when the run has one (B4: one per stream).
+fn find_stream(run: &Run, role: &Name, reading: &Name) -> Option<usize> {
+    run.streams
+        .iter()
+        .position(|subscription| subscription.role == *role && subscription.reading == *reading)
+}
+
+/// The next exchange of an arming: a subscription, then a barrier. `false` when the arming is
+/// over and every line is armed or knows why it is not (E2).
+fn arming_step(
+    run: &mut Run,
+    arming: &mut Arming,
+    out: &mut Vec<Effect>,
+) -> Result<bool, EngineError> {
+    while !arming.marking {
+        let Some((role, reading, _)) = arming.needs.get(arming.next).cloned() else {
+            arming.marking = true;
+            arming.next = 0;
+            break;
+        };
+        let Some(index) = find_stream(run, &role, &reading) else {
+            subscribe(run, &role, &reading, out)?;
+            return Ok(true);
+        };
+        let subscription = run.streams.get(index).ok_or_else(lost_place)?;
+        if matches!(subscription.state, Subscribed::Asked) {
+            return Err(lost_place());
+        }
+        let done = subscription.done();
+        for line in arming
+            .lines
+            .iter_mut()
+            .filter(|line| line.unfilled.is_none() && line.role == role && line.reading == reading)
+        {
+            line.subscribed(index, done);
+        }
+        arming.next += 1;
+    }
+    while let Some((role, reading, step)) = arming.needs.get(arming.next).cloned() {
+        let index = find_stream(run, &role, &reading).ok_or_else(lost_place)?;
+        if run.streams.get(index).is_some_and(Subscription::done) {
+            mark(run, index, step, out)?;
+            return Ok(true);
+        }
+        arming.next += 1;
+    }
+    Ok(false)
 }
 
 /// The origin to show when an operand of a test rests on a weak ground (X3, L5).
@@ -1077,18 +1616,21 @@ fn not_known_of(
 
 /// The polled lines that may be sampled, with their next instants, in line order: the test's
 /// watches, then the lines of the windows of the current node, then its `wait until`.
-fn candidates(watches: &[Polled], section: Option<&Section>) -> Vec<(Sampler, Nanos)> {
+fn candidates(watches: &[Watcher], section: Option<&Section>) -> Vec<(Sampler, Nanos)> {
     let mut out: Vec<(Sampler, Nanos)> = watches
         .iter()
         .enumerate()
-        .filter_map(|(index, watch)| watch.line.next().map(|next| (Sampler::Watch(index), next)))
+        .filter_map(|(index, watch)| {
+            let next = watch.polled()?.line.next()?;
+            Some((Sampler::Watch(index), next))
+        })
         .collect();
     if let Some(frame) = section.and_then(|section| section.frames.last()) {
         match &frame.work {
             Work::Windows(windows) => {
                 for (w, window) in windows.iter().enumerate() {
                     for (l, line) in window.lines.iter().enumerate() {
-                        if let Some(next) = line.line.next() {
+                        if let Some(next) = line.polled().and_then(|polled| polled.line.next()) {
                             out.push((Sampler::Window(w, l), next));
                         }
                     }
@@ -1106,22 +1648,78 @@ fn candidates(watches: &[Polled], section: Option<&Section>) -> Vec<(Sampler, Na
 }
 
 fn polled_mut<'w>(
-    watches: &'w mut [Polled],
+    watches: &'w mut [Watcher],
     section: Option<&'w mut Section>,
     sampler: Sampler,
 ) -> Option<&'w mut Polled> {
-    if let Sampler::Watch(index) = sampler {
-        return watches.get_mut(index);
-    }
-    let frame = section?.frames.last_mut()?;
-    match (&mut frame.work, sampler) {
-        (Work::Windows(windows), Sampler::Window(w, l)) => windows.get_mut(w)?.lines.get_mut(l),
-        (Work::Until(polled), Sampler::Until) => Some(polled),
-        _ => None,
+    let watcher = match sampler {
+        Sampler::Watch(index) => watches.get_mut(index)?,
+        Sampler::Window(w, l) => {
+            let frame = section?.frames.last_mut()?;
+            let Work::Windows(windows) = &mut frame.work else {
+                return None;
+            };
+            windows.get_mut(w)?.lines.get_mut(l)?
+        }
+        Sampler::Until => {
+            let frame = section?.frames.last_mut()?;
+            return match &mut frame.work {
+                Work::Until(polled) => Some(polled),
+                _ => None,
+            };
+        }
+    };
+    match watcher {
+        Watcher::Polled(polled) => Some(polled),
+        Watcher::Event(_) => None,
     }
 }
 
-/// Reads the sample that is due, or runs a stop that waited for the reads of its instant.
+/// The event lines of the open windows of the current node whose `je` the engine clock reached
+/// are judged at their end (E6, E7, X2), in line order. `true` when one was.
+fn close_events(
+    run: &mut Run,
+    cx: &Context,
+    section: Option<&mut Section>,
+    ctx: Option<Ctx>,
+    out: &mut Vec<Effect>,
+) -> Result<bool, EngineError> {
+    let (Some(section), Some(ctx)) = (section, ctx) else {
+        return Ok(false);
+    };
+    let Some(frame) = section.frames.last_mut() else {
+        return Ok(false);
+    };
+    let Work::Windows(windows) = &mut frame.work else {
+        return Ok(false);
+    };
+    let mut stops = Vec::new();
+    for window in windows.iter_mut() {
+        for watcher in &mut window.lines {
+            let Watcher::Event(line) = watcher else {
+                continue;
+            };
+            if !line.due(run.now) {
+                continue;
+            }
+            let watermark = watermark_of(run, line.stream);
+            let end = line.end().unwrap_or(run.now);
+            if let Some(outcome) = line.at_end(watermark)
+                && let Some(judged) = outcome_lines(run, cx, line, outcome, out)?
+            {
+                stops.push((judged, end));
+            }
+        }
+    }
+    let any = !stops.is_empty();
+    for (judged, end) in stops {
+        note_stop(section, ctx, judged, false, end);
+    }
+    Ok(any)
+}
+
+/// Reads the sample that is due, or runs a stop that waited for the reads of its instant. A
+/// stop a stream message made at once comes first; then the event lines whose end is reached.
 fn serve(
     run: &mut Run,
     cx: &Context,
@@ -1139,7 +1737,7 @@ fn serve(
         at,
         FileAt::Tests(Tests {
             test: Some(TestRun {
-                at: TestAt::Body(_) | TestAt::Disarm,
+                at: TestAt::Body(_) | TestAt::Disarm(_),
                 ..
             }),
             ..
@@ -1150,14 +1748,24 @@ fn serve(
         Some((section, ctx)) => (Some(section), Some(ctx)),
         None => (None, None),
     };
+    if let (Some(section), Some(ctx)) = (section.as_deref_mut(), ctx)
+        && let Some(stop) = section.halt.take()
+    {
+        let stop = section.stopping.take().map_or(stop, |(earlier, _)| earlier);
+        run_stop(run, cx, section, ctx, stop, None, out)?;
+        return Ok(true);
+    }
     let busy = section
         .as_deref()
         .and_then(|section| section.frames.last())
-        .is_some_and(|frame| matches!(frame.work, Work::Acting(_)));
+        .is_some_and(|frame| matches!(frame.work, Work::Acting(_) | Work::Arming(_)));
     if busy {
         return Ok(false);
     }
-    let armed: &[Polled] = if watching { watches } else { &[] };
+    if close_events(run, cx, section.as_deref_mut(), ctx, out)? {
+        return Ok(true);
+    }
+    let armed: &[Watcher] = if watching { watches } else { &[] };
     let found = candidates(armed, section.as_deref());
     let stopping = section.as_deref().and_then(|section| section.stopping);
     let due = match stopping {
@@ -1285,7 +1893,7 @@ fn read_call(
 fn sampled(
     run: &mut Run,
     cx: &Context,
-    watches: &mut [Polled],
+    watches: &mut [Watcher],
     mut section: Option<&mut Section>,
     ctx: Option<Ctx>,
     sampler: Sampler,
@@ -1301,28 +1909,16 @@ fn sampled(
         Sampled::Open => return Ok(()),
         Sampled::Valued(valued) => {
             let slot = polled.slot.ok_or_else(lost_place)?;
-            record(
-                out,
-                EventBody::Let(LetEvent {
-                    step: polled.step.clone(),
-                    name: slot_name(cx, slot)?,
-                    role: polled.role.clone(),
-                    reading: polled.reading.clone(),
-                    value: valued.value.clone().into(),
-                    origin: valued.origin,
-                    evidence: Some(valued.evidence),
-                    clock: Some(cx.clock()),
-                }),
-            );
-            run.slots.set(
+            return let_line(
+                run,
+                cx,
+                &polled.step,
                 slot,
-                Slot::Filled(Filled {
-                    value: valued.value,
-                    origin: Some(valued.origin),
-                    not_known: valued.not_known,
-                }),
+                &polled.role,
+                &polled.reading,
+                valued,
+                out,
             );
-            return Ok(());
         }
         Sampled::Judged(judged) => judged,
     };
@@ -1424,7 +2020,10 @@ fn wait_for(
         return Err(lost_place());
     }
     out.push(Effect::WaitUntil { at: next });
-    run.pending = Pending::Wait { at: next };
+    run.pending = Pending::Wait {
+        at: next,
+        streamed: false,
+    };
     Ok(())
 }
 
@@ -1496,6 +2095,7 @@ fn run_stop(
         if let Some(parent) = section.frames.last_mut() {
             parent.next += 1;
             parent.work = Work::Start;
+            parent.armed = None;
         }
         return Ok(true);
     }
@@ -1523,7 +2123,9 @@ fn watch_mode(mode: ObserveMode) -> Mode {
 }
 
 /// What of a frame's current node does not run when the frame is left: the undecided lines of
-/// its open windows; the windows of a `call` whose frame is left inside it.
+/// its open windows; the windows of a `call` whose frame is left inside it or whose windows
+/// are being armed; every judging line of a node whose windows are being armed or whose action
+/// is on its way (a stop a stream message made, section 16.3).
 fn frame_current(
     _cx: &Context,
     frame: &Frame,
@@ -1535,10 +2137,24 @@ fn frame_current(
         Work::Windows(windows) => {
             for window in windows {
                 for line in &window.lines {
-                    if !line.line.decided() && line.slot.is_none() {
-                        lines.push((line.step.clone(), line.mode));
+                    if !line.decided() && line.slot().is_none() {
+                        lines.push((line.step().clone(), line.mode()));
                     }
                 }
+            }
+        }
+        Work::Arming(Then::Call) => {
+            if let Some(PlanNode {
+                kind: PlanNodeKind::Call(call),
+                ..
+            }) = nodes.get(frame.next)
+            {
+                window_lines(&call.windows, iters, &mut lines);
+            }
+        }
+        Work::Arming(_) | Work::Acting(_) => {
+            if let Some(node) = nodes.get(frame.next) {
+                lines_of(node, iters, &mut lines);
             }
         }
         Work::Inside => {
@@ -1616,6 +2232,7 @@ fn done(section: &mut Section) {
     if let Some(frame) = section.frames.last_mut() {
         frame.next += 1;
         frame.work = Work::Start;
+        frame.armed = None;
     }
 }
 
@@ -1629,7 +2246,7 @@ fn part_step(
     cx: &Context,
     section: &mut Section,
     ctx: Ctx,
-    watches: &mut [Polled],
+    watches: &mut [Watcher],
     handles: &mut Vec<(SlotId, HandleState)>,
     out: &mut Vec<Effect>,
 ) -> Result<bool, EngineError> {
@@ -1650,7 +2267,7 @@ fn part_step(
                 run.now,
                 cx.clock(),
             );
-            after_child(run, cx, section, out)?;
+            after_child(run, cx, section, ctx, out)?;
         }
         return Ok(false);
     };
@@ -1701,15 +2318,61 @@ fn part_step(
             if ended {
                 done(section);
             } else {
-                // A `full` window whose lines are all judged ends at `je` (E10).
-                let target = windows
+                // A `full` window whose lines are all judged ends at `je` (E10); an event line
+                // is judged at its `je` when nothing decided it before (E6, E7).
+                let full = windows
                     .iter()
                     .filter(|window| window.full && window.decided() && run.now < window.end)
-                    .map(|window| window.end)
-                    .min();
+                    .map(|window| window.end);
+                let events = windows
+                    .iter()
+                    .flat_map(|window| &window.lines)
+                    .filter_map(|line| match line {
+                        Watcher::Event(line) if !line.decided() => line.end(),
+                        _ => None,
+                    })
+                    .filter(|end| *end > run.now);
+                let target = full.chain(events).min();
                 top(section)?.work = Work::Windows(windows);
                 let found = candidates(watches, Some(section));
                 wait_for(run, &found, target, out)?;
+            }
+        }
+        Work::Arming(then) => {
+            let frame = top(section)?;
+            let arming = frame.armed.as_deref_mut().ok_or_else(lost_place)?;
+            if arming_step(run, arming, out)? {
+                frame.work = Work::Arming(then);
+                return Ok(false);
+            }
+            // Armed: the node goes on (E1). A window that opens now counts from the instant
+            // after the last barrier's answer.
+            match then {
+                Then::Act(action) => frame.work = Work::Acting(action),
+                Then::Block => {
+                    let PlanNodeKind::Window(window) = &node.kind else {
+                        return Err(lost_place());
+                    };
+                    let (s, d) = (run.now, run.now);
+                    open_node_windows(
+                        run,
+                        cx,
+                        section,
+                        ctx,
+                        std::slice::from_ref(window),
+                        (s, d),
+                        &iters,
+                        out,
+                    )?;
+                }
+                Then::Call => {
+                    let PlanNodeKind::Call(call) = &node.kind else {
+                        return Err(lost_place());
+                    };
+                    let (s, d) = (run.now, run.now);
+                    open_node_windows(run, cx, section, ctx, &call.windows, (s, d), &iters, out)?;
+                }
+                Then::Start => start_node(run, cx, section, ctx, node, &iters, handles, out)?,
             }
         }
         other => {
@@ -1726,6 +2389,7 @@ fn after_child(
     run: &mut Run,
     cx: &Context,
     section: &mut Section,
+    ctx: Ctx,
     out: &mut Vec<Effect>,
 ) -> Result<(), EngineError> {
     let iters = iters(&section.frames);
@@ -1735,9 +2399,17 @@ fn after_child(
     match std::mem::replace(&mut frame.work, Work::Start) {
         Work::Inside => match &node.kind {
             PlanNodeKind::Call(call) if !call.windows.is_empty() => {
-                // A call window counts from the instant the call ended (design 6.5).
-                let windows = open_windows(run, cx, &call.windows, run.now, run.now, &iters, out)?;
-                top(section)?.work = Work::Windows(windows);
+                // A call window counts from the instant the call ended (design 6.5); its event
+                // lines are armed first (E1).
+                let lines = event_lines(run, cx, &call.windows, &iters)?;
+                if lines.is_empty() {
+                    let (s, d) = (run.now, run.now);
+                    open_node_windows(run, cx, section, ctx, &call.windows, (s, d), &iters, out)?;
+                } else {
+                    let frame = top(section)?;
+                    frame.armed = Some(Box::new(Arming::new(lines)));
+                    frame.work = Work::Arming(Then::Call);
+                }
             }
             _ => done(section),
         },
@@ -1839,6 +2511,7 @@ fn round(
             step,
             iter: Some(iter),
         }),
+        armed: None,
     });
     Ok(())
 }
@@ -1858,6 +2531,7 @@ fn inside(section: &mut Section, kind: ScopeKind, step: StepRef) -> Result<(), E
             step,
             iter: None,
         }),
+        armed: None,
     });
     Ok(())
 }
@@ -2005,10 +2679,20 @@ fn begin(
                 run.identified,
             ) {
                 Ok(admitted) => {
-                    top(section)?.work = Work::Acting(Box::new(Action {
+                    let action = Box::new(Action {
                         line,
                         state: Acting::Admitted(admitted),
-                    }));
+                    });
+                    // The event lines of its windows are armed before it is sent (E1), after
+                    // the guard took it on the declarations.
+                    let lines = event_lines(run, cx, &invoke.windows, iters)?;
+                    let frame = top(section)?;
+                    if lines.is_empty() {
+                        frame.work = Work::Acting(action);
+                    } else {
+                        frame.armed = Some(Box::new(Arming::new(lines)));
+                        frame.work = Work::Arming(Then::Act(action));
+                    }
                 }
                 Err(Refusal::Refused(error)) => {
                     refused_action(out, cx, &line, error);
@@ -2165,59 +2849,33 @@ fn begin(
             _ => return Err(lost_place()),
         },
         PlanNodeKind::Window(window) => {
-            // A window at block position counts from the instant the run reached it.
-            let windows = open_windows(
-                run,
-                cx,
-                std::slice::from_ref(window),
-                run.now,
-                run.now,
-                iters,
-                out,
-            )?;
-            top(section)?.work = Work::Windows(windows);
+            // A window at block position counts from the instant the run reached it, after the
+            // barriers of its event lines (E1).
+            let windows = std::slice::from_ref(window);
+            let lines = event_lines(run, cx, windows, iters)?;
+            if lines.is_empty() {
+                let (s, d) = (run.now, run.now);
+                open_node_windows(run, cx, section, ctx, windows, (s, d), iters, out)?;
+            } else {
+                let frame = top(section)?;
+                frame.armed = Some(Box::new(Arming::new(lines)));
+                frame.work = Work::Arming(Then::Block);
+            }
         }
         PlanNodeKind::Start(start) => {
-            let found = run.streams.iter().position(|subscription| {
-                subscription.role == start.role && subscription.reading == start.stream
-            });
-            match found.and_then(|index| run.streams.get(index)) {
-                Some(subscription) => {
-                    // The stream is subscribed already: no second subscription (B4).
-                    let (done_now, detail) = match &subscription.state {
-                        Subscribed::Done => (true, None),
-                        Subscribed::Failed(detail) => (false, detail.clone()),
-                        Subscribed::Asked => return Err(lost_place()),
-                    };
-                    started(
-                        run, cx, section, ctx, node, iters, handles, done_now, detail, None, out,
-                    )?;
-                }
-                None => {
-                    run.streams.push(Subscription {
-                        role: start.role.clone(),
-                        reading: start.stream.clone(),
-                        state: Subscribed::Asked,
-                    });
-                    let stream =
-                        StreamRef(u32::try_from(run.streams.len()).map_err(|_| lost_place())?);
-                    out.push(Effect::Subscribe {
-                        stream,
-                        role: start.role.clone(),
-                        reading: start.stream.clone(),
-                    });
-                    run.pending = Pending::Subscribe {
-                        stream,
-                        sent: run.now,
-                    };
-                    top(section)?.work = Work::Subscribing;
-                }
+            let lines = event_lines(run, cx, &start.windows, iters)?;
+            if lines.is_empty() {
+                start_node(run, cx, section, ctx, node, iters, handles, out)?;
+            } else {
+                let frame = top(section)?;
+                frame.armed = Some(Box::new(Arming::new(lines)));
+                frame.work = Work::Arming(Then::Start);
             }
         }
         PlanNodeKind::Stop { slot } => {
             let name = slot_name(cx, *slot)?;
             let (outcome, items) = match handle_state(handles, *slot) {
-                Some(HandleState::Started(items) | HandleState::Stopped(items)) => {
+                Some(HandleState::Started(_, items) | HandleState::Stopped(items)) => {
                     set_handle(handles, *slot, HandleState::Stopped(items));
                     run.held.retain(|held| held.what != Holding::Handle(*slot));
                     (ResourceOutcome::Done, Some(items))
@@ -2243,7 +2901,7 @@ fn begin(
         PlanNodeKind::Attach { slot } => {
             let name = slot_name(cx, *slot)?;
             let (outcome, path, items) = match handle_state(handles, *slot) {
-                Some(HandleState::Started(items) | HandleState::Stopped(items)) => (
+                Some(HandleState::Started(_, items) | HandleState::Stopped(items)) => (
                     ResourceOutcome::Done,
                     Some(format!("attachments/{}.jsonl", name.as_str())),
                     Some(items),
@@ -2296,6 +2954,46 @@ fn begin(
             }
         }
         _ => return Err(lost_place()),
+    }
+    Ok(())
+}
+
+/// A `start` whose event lines are armed (H3, B4): its stream is subscribed when no
+/// subscription of it exists yet; an existing one is used as it ended.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the start node, its place in the part, and the run's handles"
+)]
+fn start_node(
+    run: &mut Run,
+    cx: &Context,
+    section: &mut Section,
+    ctx: Ctx,
+    node: &PlanNode,
+    iters: &[Iter],
+    handles: &mut Vec<(SlotId, HandleState)>,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    let PlanNodeKind::Start(start) = &node.kind else {
+        return Err(lost_place());
+    };
+    match find_stream(run, &start.role, &start.stream) {
+        Some(index) => {
+            // The stream is subscribed already: no second subscription (B4).
+            let subscription = run.streams.get(index).ok_or_else(lost_place)?;
+            let (done_now, detail) = match &subscription.state {
+                Subscribed::Done => (true, None),
+                Subscribed::Failed(detail) => (false, detail.clone()),
+                Subscribed::Asked => return Err(lost_place()),
+            };
+            started(
+                run, cx, section, ctx, node, iters, handles, done_now, detail, None, out,
+            )?;
+        }
+        None => {
+            subscribe(run, &start.role, &start.stream, out)?;
+            top(section)?.work = Work::Subscribing;
+        }
     }
     Ok(())
 }
@@ -2420,7 +3118,8 @@ fn started(
         },
     );
     if done_now {
-        set_handle(handles, start.slot, HandleState::Started(0));
+        let index = find_stream(run, &start.role, &start.stream).ok_or_else(lost_place)?;
+        set_handle(handles, start.slot, HandleState::Started(index, 0));
         run.held.push(Held {
             owner: ctx.owner,
             what: Holding::Handle(start.slot),
@@ -2429,8 +3128,7 @@ fn started(
             done(section);
         } else {
             let (s, d) = at.map_or((run.now, run.now), |at| (at.start, at.end));
-            let windows = open_windows(run, cx, &start.windows, s, d, iters, out)?;
-            top(section)?.work = Work::Windows(windows);
+            open_node_windows(run, cx, section, ctx, &start.windows, (s, d), iters, out)?;
         }
     } else {
         set_handle(handles, start.slot, HandleState::NotStarted);
@@ -2450,20 +3148,54 @@ fn duration_of(value: &PlanValue, slots: &value::Slots) -> Result<Nanos, EngineE
         .ok_or_else(lost_place)
 }
 
+/// The windows of the top frame's current node open with `(s, d)` (sections 5.3, 16.4 to
+/// 16.6), its event lines armed before (the frame's `armed`). What a line decided as the windows
+/// opened stops its part as a window line does, at the instant `d`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the windows, their instants and the part they open in"
+)]
+fn open_node_windows(
+    run: &mut Run,
+    cx: &Context,
+    section: &mut Section,
+    ctx: Ctx,
+    windows: &[PlanWindow],
+    (s, d): (Nanos, Nanos),
+    iters: &[Iter],
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    let armed = top(section)?.armed.take();
+    let (open, decided) = open_windows(run, cx, windows, s, d, iters, armed, out)?;
+    top(section)?.work = Work::Windows(open);
+    for judged in decided {
+        note_stop(section, ctx, judged, false, run.now);
+    }
+    Ok(())
+}
+
 /// The windows under a line, opened (sections 5.3, 16.4 to 16.6): each judges over
 /// `[s, d + T]`, or `[d + D, d + T]` with a delay, and its polled lines sample from `d` (or
-/// `d + D`). A line whose value is a name that holds none is judged at once (X3).
+/// `d + D`). Its event lines are the ones `armed` holds, at their (window, entry). A line whose
+/// value is a name that holds none is judged at once (X3), and so is an event line whose stream
+/// or barrier did not end `done` (E2); the verdicts of the event lines decided so are given.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the windows, their instants, and the event lines armed for them"
+)]
 fn open_windows(
-    run: &Run,
+    run: &mut Run,
     cx: &Context,
     windows: &[PlanWindow],
     s: Nanos,
     d: Nanos,
     iters: &[Iter],
+    mut armed: Option<Box<Arming>>,
     out: &mut Vec<Effect>,
-) -> Result<Vec<OpenWindow>, EngineError> {
+) -> Result<(Vec<OpenWindow>, Vec<Verdict>), EngineError> {
     let mut open = Vec::with_capacity(windows.len());
-    for window in windows {
+    let mut decided = Vec::new();
+    for (w, window) in windows.iter().enumerate() {
         let length = duration_of(&window.length, &run.slots)?;
         let delay = match &window.delay {
             Some(delay) => Some(duration_of(delay, &run.slots)?),
@@ -2474,7 +3206,32 @@ fn open_windows(
         let start = if delay.is_some() { first } else { s };
         let span = Span { start, end };
         let mut lines = Vec::new();
-        for entry in &window.entries {
+        for (e, entry) in window.entries.iter().enumerate() {
+            let event = armed.as_deref_mut().and_then(|arming| {
+                let at = arming.lines.iter().position(|line| line.place == (w, e))?;
+                Some(arming.lines.remove(at))
+            });
+            if let Some(mut line) = event {
+                match line.unfilled {
+                    Some(Unfilled::Failed) => {
+                        let lines = vec![(line.step.clone(), line.mode)];
+                        not_evaluated(out, lines, NotEvaluatedReason::EarlierFailure);
+                    }
+                    Some(Unfilled::Errored) => {
+                        verdict(out, cx, line.step.clone(), line.mode, errored());
+                    }
+                    None => {
+                        let watermark = watermark_of(run, line.stream);
+                        if let Some(outcome) = line.open(span, watermark)
+                            && let Some(judged) = outcome_lines(run, cx, &line, outcome, out)?
+                        {
+                            decided.push(judged);
+                        }
+                        lines.push(Watcher::Event(line));
+                    }
+                }
+                continue;
+            }
             let (step, mode, kind, source, test, slot, notes) = match entry {
                 WindowEntry::Observer(observer) => {
                     let kind = match (observer.mode, &observer.hold) {
@@ -2538,7 +3295,7 @@ fn open_windows(
                 }
             };
             let period = reading.poll_period.ok_or_else(|| mismatch(&reading.role))?;
-            lines.push(Polled {
+            lines.push(Watcher::Polled(Polled {
                 step,
                 mode,
                 cause: ReadCause::Window,
@@ -2551,7 +3308,7 @@ fn open_windows(
                 not_known: not_known_of(cx, &reading.role, &reading.reading, &reading.field)?,
                 line: Line::new(kind, period, span, first).with_notes(notes),
                 slot,
-            });
+            }));
         }
         open.push(OpenWindow {
             end,
@@ -2559,7 +3316,7 @@ fn open_windows(
             lines,
         });
     }
-    Ok(open)
+    Ok((open, decided))
 }
 
 // ----- actions -----
@@ -2905,8 +3662,8 @@ pub(crate) fn answered(
                 match reply {
                     CallReply::Done { .. } if windows.is_empty() => done(section),
                     CallReply::Done { .. } => {
-                        let open = open_windows(run, cx, windows, at.start, at.end, &iters, out)?;
-                        top(section)?.work = Work::Windows(open);
+                        let (s, d) = (at.start, at.end);
+                        open_node_windows(run, cx, section, ctx, windows, (s, d), &iters, out)?;
                     }
                     _ => not_done(run, cx, section, ctx, node, &iters, out)?,
                 }
@@ -2983,7 +3740,8 @@ pub(crate) fn answered(
     Ok(())
 }
 
-/// The answer to the subscription of the current `start` node.
+/// The answer to a subscription: of the current `start` node, or of an arming (which goes on
+/// with its next step).
 pub(crate) fn subscribed(
     run: &mut Run,
     cx: &Context,
@@ -2997,9 +3755,22 @@ pub(crate) fn subscribed(
         handles,
         ..
     } = walk;
+    if let FileAt::Tests(Tests {
+        test: Some(TestRun {
+            at: TestAt::Arming(_),
+            ..
+        }),
+        ..
+    }) = place
+    {
+        return Ok(());
+    }
     let (section, ctx) = section_of(place, *file, cx).ok_or_else(lost_place)?;
     let iters = iters(&section.frames);
     let frame = top(section)?;
+    if matches!(frame.work, Work::Arming(_)) {
+        return Ok(());
+    }
     if !matches!(frame.work, Work::Subscribing) {
         return Err(lost_place());
     }
@@ -3033,6 +3804,222 @@ pub(crate) fn subscribed(
         Some(at),
         out,
     )
+}
+
+// ----- barriers and stream messages -----
+
+/// The answer to a barrier on the subscription `index` (E1, T3): the lines it arms (`armed`:
+/// the mark number, the barrier's end and the stream's watermark then, `None` when it did not
+/// end `done`), or the next closing barrier of the watches.
+pub(crate) fn marked(
+    cx: &Context,
+    walk: &mut Walk,
+    index: usize,
+    armed: Option<(u64, Nanos, Option<Nanos>)>,
+) -> Result<(), EngineError> {
+    let Walk {
+        file, at: place, ..
+    } = walk;
+    if let FileAt::Tests(Tests {
+        test: Some(TestRun { at, .. }),
+        ..
+    }) = place
+    {
+        match at {
+            TestAt::Arming(arming) => {
+                arm_marked(arming, index, armed);
+                return Ok(());
+            }
+            TestAt::Disarm(closing) => {
+                closing.next += 1;
+                return Ok(());
+            }
+            _ => {}
+        }
+    }
+    let (section, _) = section_of(place, *file, cx).ok_or_else(lost_place)?;
+    let frame = top(section)?;
+    if !matches!(frame.work, Work::Arming(_)) {
+        return Err(lost_place());
+    }
+    let arming = frame.armed.as_deref_mut().ok_or_else(lost_place)?;
+    arm_marked(arming, index, armed);
+    Ok(())
+}
+
+fn arm_marked(arming: &mut Arming, index: usize, armed: Option<(u64, Nanos, Option<Nanos>)>) {
+    for line in arming
+        .lines
+        .iter_mut()
+        .filter(|line| line.unfilled.is_none() && line.stream == Some(index))
+    {
+        line.marked(armed);
+    }
+    arming.next += 1;
+}
+
+/// One message of the subscription `index`, handed over at `at`, its `event` line written
+/// (`line`): the started captures of the stream take that line (H4), and the lines that observe
+/// the stream judge its items, in item order and, for one item, in line order (W2): the test's
+/// watches, then the event lines of the current node. `gap` says that its `seq` does not follow
+/// the last one (B12). A stop an item makes waits for the answer of the exchange outstanding.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the message, where it stands on its stream, and the line it wrote"
+)]
+pub(crate) fn streamed(
+    run: &mut Run,
+    cx: &Context,
+    walk: &mut Walk,
+    index: usize,
+    batch: &StreamBatch,
+    at: Nanos,
+    gap: bool,
+    line: &EventBody,
+    out: &mut Vec<Effect>,
+) -> Result<(), EngineError> {
+    let Walk {
+        file,
+        at: place,
+        watches,
+        handles,
+        ..
+    } = walk;
+    for (slot, state) in handles.iter_mut() {
+        if let HandleState::Started(stream, lines) = state
+            && *stream == index
+        {
+            *lines = lines.saturating_add(1);
+            out.push(Effect::Capture {
+                handle: slot_name(cx, *slot)?,
+                body: line.clone(),
+            });
+        }
+    }
+    let message = Message {
+        index,
+        batch,
+        at,
+        gap,
+    };
+    if let FileAt::Tests(Tests {
+        test: Some(TestRun {
+            at: TestAt::Arming(arming),
+            ..
+        }),
+        ..
+    }) = place
+    {
+        let mut lines: Vec<(&mut EventLine, bool)> = arming
+            .lines
+            .iter_mut()
+            .filter(|line| line.stream == Some(index))
+            .map(|line| (line, true))
+            .collect();
+        judge_message(run, cx, &mut lines, &message, out)?;
+        return Ok(());
+    }
+    let watching = matches!(
+        place,
+        FileAt::Tests(Tests {
+            test: Some(TestRun {
+                at: TestAt::Body(_) | TestAt::Disarm(_),
+                ..
+            }),
+            ..
+        })
+    );
+    let mut lines: Vec<(&mut EventLine, bool)> = Vec::new();
+    if watching {
+        for watch in watches.iter_mut() {
+            if let Watcher::Event(line) = watch
+                && line.stream == Some(index)
+            {
+                lines.push((line, true));
+            }
+        }
+    }
+    let Some((section, ctx)) = section_of(place, *file, cx) else {
+        judge_message(run, cx, &mut lines, &message, out)?;
+        return Ok(());
+    };
+    if let Some(frame) = section.frames.last_mut() {
+        let Frame { work, armed, .. } = frame;
+        if let Work::Windows(windows) = work {
+            for watcher in windows
+                .iter_mut()
+                .flat_map(|window| window.lines.iter_mut())
+            {
+                if let Watcher::Event(line) = watcher
+                    && line.stream == Some(index)
+                {
+                    lines.push((line, false));
+                }
+            }
+        }
+        if let Some(arming) = armed {
+            for line in arming
+                .lines
+                .iter_mut()
+                .filter(|line| line.stream == Some(index))
+            {
+                lines.push((line, false));
+            }
+        }
+    }
+    let stops = judge_message(run, cx, &mut lines, &message, out)?;
+    drop(lines);
+    for (judged, watch) in stops {
+        note_stop(section, ctx, judged, watch, at);
+    }
+    Ok(())
+}
+
+/// A stream message as the lines judge it.
+struct Message<'b> {
+    index: usize,
+    batch: &'b StreamBatch,
+    at: Nanos,
+    gap: bool,
+}
+
+/// The lines judge one message: its continuity and its items not understood first (E5), then
+/// each understood item, in order. Gives the verdicts written, with whether each was a watch's.
+fn judge_message(
+    run: &mut Run,
+    cx: &Context,
+    lines: &mut [(&mut EventLine, bool)],
+    message: &Message<'_>,
+    out: &mut Vec<Effect>,
+) -> Result<Vec<(Verdict, bool)>, EngineError> {
+    let batch = message.batch;
+    let raw = batch
+        .items
+        .iter()
+        .any(|item| matches!(item, ItemIn::Raw(_)));
+    for (line, _) in lines.iter_mut() {
+        line.message(batch.seq, message.gap, raw);
+    }
+    let watermark = run
+        .streams
+        .get(message.index)
+        .and_then(|subscription| subscription.watermark);
+    let run_clock = cx.simulated().then(|| cx.clock());
+    let mut stops = Vec::new();
+    for item in &batch.items {
+        let ItemIn::Understood(item) = item else {
+            continue;
+        };
+        for (line, watch) in lines.iter_mut() {
+            let Some(outcome) = line.item(batch.seq, message.at, item, watermark, run_clock) else {
+                continue;
+            };
+            if let Some(judged) = outcome_lines(run, cx, line, outcome, out)? {
+                stops.push((judged, *watch));
+            }
+        }
+    }
+    Ok(stops)
 }
 
 // ----- releases (H2) -----
@@ -3089,7 +4076,7 @@ fn release_step(
         }
         Holding::Handle(slot) => {
             if let Some((_, state)) = handles.iter_mut().find(|(candidate, _)| *candidate == slot)
-                && let HandleState::Started(items) = *state
+                && let HandleState::Started(_, items) = *state
             {
                 *state = HandleState::Stopped(items);
                 resource(

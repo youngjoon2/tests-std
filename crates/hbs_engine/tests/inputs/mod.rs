@@ -8,13 +8,14 @@ use hbs_bench::{DutProfile, SimModel};
 use hbs_catalog::fixtures::registry_std;
 use hbs_engine::{
     CallReply, CallSerial, EngineError, ExchangeOutcome, Input, OpenedRole, Outstanding,
-    UnknownCause,
+    StreamBatch, UnknownCause,
 };
 use hbs_plan::RunnablePlan;
 use hbs_plan::fixtures::{
     runnable_fail_current, runnable_fail_teardown, runnable_foreign_setpoint, runnable_nothing,
     runnable_pass,
 };
+use hbs_record::StreamRef;
 use hbs_schema::fixtures::name;
 use hbs_schema::{Nanos, TimeSpan};
 
@@ -157,9 +158,37 @@ pub fn wrong_inputs(asked: &Asked, now: Nanos) -> Vec<Input> {
             }
             wrong
         }
-        // The stage-1 runs subscribe to nothing.
-        Asked::Finished(_) | Asked::Subscribe(..) => Vec::new(),
+        // The stage-1 runs subscribe to nothing and put no barrier.
+        Asked::Finished(_) | Asked::Subscribe(..) | Asked::Mark(_) => Vec::new(),
     };
+    // Bundle B (contract 29d): a barrier answer no barrier asked for, a message of a stream
+    // the run did not subscribe, a subscription answer no subscription asked for.
+    if !matches!(asked, Asked::Finished(_) | Asked::Mark(_)) {
+        wrong.push(Input::Marked {
+            stream: StreamRef(1),
+            outcome: ExchangeOutcome::Done,
+            mark_seq: Some(0),
+            at: point(now),
+        });
+    }
+    if !matches!(asked, Asked::Finished(_)) {
+        wrong.push(Input::Stream {
+            stream: StreamRef(1),
+            batch: StreamBatch {
+                seq: 1,
+                items: Vec::new(),
+                through: None,
+            },
+            at: now,
+        });
+    }
+    if !matches!(asked, Asked::Finished(_) | Asked::Subscribe(..)) {
+        wrong.push(Input::Subscribed {
+            stream: StreamRef(1),
+            outcome: ExchangeOutcome::Done,
+            at: point(now),
+        });
+    }
     // A written request is lost with its reply or with its deadline, never for another cause.
     if !matches!(asked, Asked::Finished(_)) {
         for cause in [

@@ -1,8 +1,7 @@
-//! The forms of contract 25 that `Engine::new` takes (description document, section 16.2 item
-//! 1, as row r1 of S2-N14 leaves it): every form the binding gives is taken, and the engine
-//! walks the plan IR itself, with no lowering to the stage-1 shape. The one form not run yet is
-//! the observation of an event reading, which needs the barriers and watermarks of bundle B:
-//! `NotInThisStage`. Every case is a base text with one line changed, built from its text with
+//! The forms of contract 25 that `Engine::new` takes (description document, section 16.2, as
+//! rows r1 and r2 of S2-N14 leave it): every form the binding gives is taken, the observation
+//! of an event reading included, and the engine walks the plan IR itself, with no lowering to
+//! the stage-1 shape. Every case is a base text with one line changed, built from its text with
 //! `hbs_plan::build` against the declarations the engine is then given.
 
 use hbs_bench::fixtures::dut_board_a;
@@ -255,7 +254,7 @@ fn engine_answer(texts: &[&str], registry: &Registry, dut: &DutProfile) -> Resul
 /// an engine that keeps the stage-1 lowering and refuses one of these forms, or answers it with
 /// `ContextMismatch` (a fit that does not know the form).
 #[test]
-fn every_form_of_contract_25_but_an_event_observer_is_taken() {
+fn every_form_of_contract_25_is_taken() {
     let registry = registry_of(wide_supply());
     let dut = board();
     assert_eq!(engine_answer(&[BASE], &registry, &dut), Ok(()));
@@ -270,22 +269,22 @@ fn every_form_of_contract_25_but_an_event_observer_is_taken() {
     }
 }
 
-/// An observation of an event reading is not run by this row: `NotInThisStage`, before the
-/// fit (a profile that does not fit is not named). Catches: an event observer judged as a
-/// level, the stage answer after the fit.
+/// An observation of an event reading is taken (rows r1 and r2 of S2-N14): it fits like any
+/// other line, so a profile that does not fit names its role. Catches: the stage answer of row
+/// r1 kept, an event observer that skips the fit.
 #[test]
-fn an_event_observer_is_not_in_this_row() {
+fn an_event_observer_is_taken_and_fits() {
     let registry = registry_of(wide_supply());
     let dut = board();
     let text = BASE.replacen(
-        "      always main.voltage in 11 V .. 13 V\n",
-        "      always main.voltage in 11 V .. 13 V\n      expect main.trip\n",
+        "      always main.voltage in 11 V .. 13 V
+",
+        "      always main.voltage in 11 V .. 13 V
+      expect main.trip
+",
         1,
     );
-    assert_eq!(
-        engine_answer(&[&text], &registry, &dut),
-        Err(EngineError::NotInThisStage)
-    );
+    assert_eq!(engine_answer(&[&text], &registry, &dut), Ok(()));
     let mut misfit = dut.clone();
     misfit.roles[0].type_name = hbs_schema::fixtures::type_name("relay");
     assert_eq!(
@@ -294,7 +293,7 @@ fn an_event_observer_is_not_in_this_row() {
             registry.clone(),
             misfit
         ),
-        Err(EngineError::NotInThisStage)
+        Err(EngineError::ContextMismatch { role: name("main") })
     );
 }
 

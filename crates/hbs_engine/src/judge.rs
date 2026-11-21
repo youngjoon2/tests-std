@@ -42,6 +42,8 @@ pub(crate) struct Judgement {
     pub(crate) verdict: Verdict,
     /// The length of `for D`, on every line of an observer that has one and was judged.
     pub(crate) hold: Option<u64>,
+    /// The watermark on the run clock when the line was decided: event lines only (16.13).
+    pub(crate) through: Option<Nanos>,
     pub(crate) notes: Vec<VerdictNote>,
 }
 
@@ -56,6 +58,7 @@ impl Judgement {
             gap: None,
             verdict,
             hold: None,
+            through: None,
             notes: Vec::new(),
         }
     }
@@ -86,8 +89,8 @@ impl Judgement {
             gap: self.gap,
             verdict: self.verdict,
             hold: self.hold,
-            // A watermark is a member of event observers only; no polled line has one.
-            through: None,
+            // A watermark is a member of event lines only; no polled line has one.
+            through: self.through,
             notes: self.notes,
         }
     }
@@ -301,7 +304,7 @@ pub(crate) struct Span {
 }
 
 impl Span {
-    fn span(self) -> TimeSpan {
+    pub(crate) fn span(self) -> TimeSpan {
         TimeSpan {
             start: self.start,
             end: self.end,
@@ -680,6 +683,7 @@ impl Line {
             gap: (self.count > 0).then_some(self.gap),
             verdict,
             hold,
+            through: None,
             notes,
         }
     }

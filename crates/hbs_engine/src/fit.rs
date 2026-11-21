@@ -11,16 +11,18 @@
 //! first role with a problem is the answer. The values of the arguments and the limits are not
 //! looked at here: the guard holds every call against the profile when it is made.
 //!
-//! The engine walks the plan IR of contract 25 itself: nothing is lowered. One form is not run
-//! by this row of the wave package yet: an observation of an event reading (an event observer,
-//! a `let` or a `watch` of an event), which needs the barriers and watermarks of bundle B
-//! (`NotInThisStage`, before the fit).
+//! The engine walks the plan IR of contract 25 itself: nothing is lowered. Two forms are not run
+//! (`NotInThisStage`, before the fit): a form this version does not know, and an observation of
+//! a derived reading (`console.number`), whose extractor the description document does not
+//! define (section 16.2). An event reading is observed only where the design lets it be: by a
+//! window's `expect` or `never`, a `let` in a window, a `watch never` (E9, design 6.6); the
+//! planner refuses the other places, and a plan that holds one does not fit.
 
 use hbs_bench::DutProfile;
 use hbs_catalog::{DeviceType, Param, ReadingClass, Registry, SafeLookup};
 use hbs_plan::{
-    Observation, ObservedReading, ObservedSource, Plan, PlanNode, PlanNodeKind, PlanRole,
-    PlanTestExpr, PlanValue, PlanWindow, RoleSafe, RunnablePlan, WindowEntry,
+    Observation, ObserveMode, ObservedReading, ObservedSource, Plan, PlanNode, PlanNodeKind,
+    PlanRole, PlanTestExpr, PlanValue, PlanWindow, RoleSafe, RunnablePlan, WindowEntry,
 };
 use hbs_schema::{EffectClass, Name, UnitTable, Value};
 use hbs_script::{Condition, ConditionTest, Operand};
@@ -87,10 +89,12 @@ impl Use<'_> {
     }
 }
 
-/// The fit of `plan`. First the stage: `NotInThisStage` for a plan that observes an event
-/// reading. Then the fit: `ContextMismatch` for the first role, in plan order, with a problem,
-/// then for the first line, in plan order, that names a role the plan does not bind, then for
-/// the first `[identify]` condition that does not bind.
+/// The fit of `plan`. First the stage: `NotInThisStage` for a plan that holds a form this
+/// version does not know or observes a derived reading. Then the fit: `ContextMismatch` for the
+/// role of the first line that observes an event reading where the design does not let it, then
+/// for the first role, in plan order, with a problem, then for the first line, in plan order,
+/// that names a role the plan does not bind, then for the first `[identify]` condition that
+/// does not bind.
 pub(crate) fn fit(
     runnable: &RunnablePlan,
     registry: &Registry,
@@ -98,11 +102,15 @@ pub(crate) fn fit(
 ) -> Result<Fitted, EngineError> {
     let plan = runnable.plan();
     let uses = uses(plan);
-    let event = uses
-        .iter()
-        .any(|used| matches!(used, Use::Observe(reading) if reading.class == ReadingClass::Event));
-    if event || uses.iter().any(|used| matches!(used, Use::Unknown)) {
+    let derived = uses.iter().any(|used| match used {
+        Use::Observe(reading) => derived_reading(plan, registry, reading),
+        _ => false,
+    });
+    if derived || uses.iter().any(|used| matches!(used, Use::Unknown)) {
         return Err(EngineError::NotInThisStage);
+    }
+    if let Some(role) = misplaced_event(plan) {
+        return Err(mismatch(role));
     }
     let mut roles = Vec::new();
     for role in plan.roles() {
@@ -286,9 +294,17 @@ fn invoke_fits(invoke: &hbs_plan::Invoke, kind: &DeviceType, position: Option<&N
 }
 
 /// Rule 4 for an observation: a reading of the type of the plan's class, with the poll period
-/// the plan holds for a level, the field, and arguments that are its parameters.
+/// the plan holds for a level, the field, and arguments that are its parameters. The arguments
+/// of an event reading are its filters (E4): each names the field it narrows.
 fn reading_fits(observed: &ObservedReading, kind: &DeviceType) -> bool {
     kind.reading(&observed.reading).is_some_and(|reading| {
+        let filters = reading.class != ReadingClass::Event
+            || observed.args.iter().all(|(name, _)| {
+                reading
+                    .params
+                    .iter()
+                    .any(|param| param.name == *name && param.filter.is_some())
+            });
         reading.class == observed.class
             && (reading.class != ReadingClass::Level || reading.poll_period == observed.poll_period)
             && reading
@@ -296,6 +312,94 @@ fn reading_fits(observed: &ObservedReading, kind: &DeviceType) -> bool {
                 .iter()
                 .any(|field| field.name == observed.field)
             && args_fit(&observed.args, &reading.params)
+            && filters
+    })
+}
+
+/// Whether `observed` reads a derived reading of its role's type (`hbs_catalog.md` 16.4: the
+/// engine computes it from an event reading with an extractor). A role or a reading the
+/// registry does not hold is the fit's to name.
+fn derived_reading(plan: &Plan, registry: &Registry, observed: &ObservedReading) -> bool {
+    plan.roles()
+        .iter()
+        .find(|role| role.role == observed.role)
+        .and_then(|role| registry.types().iter().find(|kind| kind.id == role.type_id))
+        .and_then(|kind| kind.reading(&observed.reading))
+        .is_some_and(|reading| reading.derived.is_some())
+}
+
+/// The role an observation names when it reads an event reading.
+fn event_role(source: &ObservedSource) -> Option<&Name> {
+    match source {
+        ObservedSource::Reading(reading) if reading.class == ReadingClass::Event => {
+            Some(&reading.role)
+        }
+        _ => None,
+    }
+}
+
+/// The role of the first window line that observes an event reading with `always` or `for D`.
+fn misplaced_in_windows(windows: &[PlanWindow]) -> Option<&Name> {
+    windows
+        .iter()
+        .flat_map(|window| &window.entries)
+        .find_map(|entry| match entry {
+            WindowEntry::Observer(observer) => {
+                let role = event_role(&observer.observation.source)?;
+                let allowed = observer.hold.is_none()
+                    && matches!(observer.mode, ObserveMode::Expect | ObserveMode::Never);
+                (!allowed).then_some(role)
+            }
+            WindowEntry::Let(_) => None,
+        })
+}
+
+/// The role of the first line of `nodes` that observes an event reading where the design does
+/// not let it.
+fn misplaced_in_nodes(nodes: &[PlanNode]) -> Option<&Name> {
+    nodes.iter().find_map(|node| match &node.kind {
+        PlanNodeKind::Invoke(invoke) => misplaced_in_windows(&invoke.windows),
+        PlanNodeKind::Check(observation) => event_role(&observation.source),
+        PlanNodeKind::WaitUntil { observation, .. } => event_role(&observation.source),
+        PlanNodeKind::Let { reading, .. } => event_role(reading),
+        PlanNodeKind::Window(window) => misplaced_in_windows(std::slice::from_ref(window)),
+        PlanNodeKind::Start(start) => misplaced_in_windows(&start.windows),
+        PlanNodeKind::Call(call) => {
+            misplaced_in_nodes(&call.nodes).or_else(|| misplaced_in_windows(&call.windows))
+        }
+        PlanNodeKind::Step(step) => misplaced_in_nodes(&step.nodes),
+        PlanNodeKind::Repeat { nodes, .. } | PlanNodeKind::ForEach { nodes, .. } => {
+            misplaced_in_nodes(nodes)
+        }
+        _ => None,
+    })
+}
+
+/// The role of the first line, in plan order, that observes an event reading where the design
+/// does not let it (E9, design 6.6): an `expect` outside a window, a `wait until`, a `let`
+/// outside a window, `always` or `for D` in a window, a `watch always`. The planner refuses
+/// each; a plan that holds one does not fit, and the engine has no path for it.
+fn misplaced_event(plan: &Plan) -> Option<&Name> {
+    plan.scopes().iter().find_map(|scope| {
+        misplaced_in_nodes(&scope.setup)
+            .or_else(|| {
+                plan.tests()
+                    .get(scope.tests.clone())
+                    .unwrap_or(&[])
+                    .iter()
+                    .find_map(|test| {
+                        test.watches
+                            .iter()
+                            .find_map(|watch| {
+                                let role = event_role(&watch.observation.source)?;
+                                (watch.mode != ObserveMode::Never).then_some(role)
+                            })
+                            .or_else(|| misplaced_in_nodes(&test.setup))
+                            .or_else(|| misplaced_in_nodes(&test.body))
+                            .or_else(|| misplaced_in_nodes(&test.teardown))
+                    })
+            })
+            .or_else(|| misplaced_in_nodes(&scope.teardown))
     })
 }
 

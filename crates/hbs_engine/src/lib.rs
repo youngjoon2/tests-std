@@ -22,6 +22,7 @@ mod guard;
 mod judge;
 mod port;
 mod run;
+mod stream;
 mod target;
 mod value;
 mod walk;

@@ -19,8 +19,9 @@ use hbs_catalog::{DeviceType, Registry};
 use hbs_plan::RunnablePlan;
 use hbs_record::{
     ActionEvent, ActionOutcome, EndState, EndStateEvent, EventBody, FaultEvent, FaultKind,
-    LineOutcome, LineValue, ReadCause, ReadEvent, ReadValue, RefusalError, SafeChannelLine,
-    SafeEvent, SafeNothing, SafePlanEvent, SafePlanLine, StreamRef, SubscribeEvent,
+    LineOutcome, LineThrough, LineValue, MarkEvent, ReadCause, ReadEvent, ReadValue, RefusalError,
+    SafeChannelLine, SafeEvent, SafeNothing, SafePlanEvent, SafePlanLine, StreamEvent,
+    StreamItemLine, StreamRef, SubscribeEvent,
 };
 use hbs_schema::{
     ClockName, Detail, EffectClass, LimitNote, Name, Nanos, StepRef, TimeSpan, Value,
@@ -32,10 +33,11 @@ use crate::fit::{Fitted, RoleFit, SafeFit};
 use crate::guard::{Ask, CheckedCall, Cleared};
 use crate::judge::{self, Against};
 use crate::port::{
-    CallReply, Effect, ExchangeOutcome, Input, OpenedRole, Outstanding, RunEnd, SafeChannelResult,
-    UnknownCause,
+    CallReply, Effect, ExchangeOutcome, Input, ItemIn, OpenedRole, Outstanding, RunEnd,
+    SafeChannelResult, StreamBatch, UnknownCause,
 };
-use crate::target::RunConfig;
+use crate::stream::Subscription;
+use crate::target::{RunConfig, RunTarget};
 use crate::value::Slots;
 use crate::walk::{self, Walk};
 
@@ -55,6 +57,15 @@ pub(crate) struct Context {
 impl Context {
     pub(crate) fn clock(&self) -> ClockName {
         self.config.target.clock()
+    }
+
+    /// Whether the run is simulated: then the engine clock is the simulator's virtual time, and
+    /// the times a twin reports and the time the simulator reached are evidence (section 16.4's
+    /// named exception, B16 (a) and (c)).
+    pub(crate) fn simulated(&self) -> bool {
+        match self.config.target {
+            RunTarget::Simulated => true,
+        }
     }
 
     pub(crate) fn role(&self, role: &Name) -> Result<&RoleFit, EngineError> {
@@ -136,7 +147,7 @@ pub(crate) struct Run {
     /// What the scopes hold (H1), oldest first.
     pub(crate) held: Vec<walk::Held>,
     /// The subscriptions of the run, in subscribe order: `StreamRef(i + 1)`.
-    pub(crate) streams: Vec<walk::Subscription>,
+    pub(crate) streams: Vec<Subscription>,
     /// The identity of the run was verified (section 16.11 step 7).
     pub(crate) identified: bool,
 }
@@ -175,10 +186,19 @@ pub(crate) enum Pending {
     },
     Wait {
         at: Nanos,
+        /// A stream message came since the wait was given (V5).
+        streamed: bool,
     },
     Subscribe {
         stream: StreamRef,
         sent: Nanos,
+    },
+    /// A barrier, for the line at `step` (the first line of its arming that needs the stream,
+    /// or the watch it closes).
+    Mark {
+        stream: StreamRef,
+        sent: Nanos,
+        step: StepRef,
     },
 }
 
@@ -260,6 +280,20 @@ pub(crate) fn line_args(args: Vec<(Name, Value)>) -> Vec<(Name, LineValue)> {
     args.into_iter()
         .map(|(name, value)| (name, value.into()))
         .collect()
+}
+
+/// An item of a stream message as its `event` line holds it: what the host understood, with
+/// the time and clock the adapter reported, or the text it received (`hbs_record.md` 4.2).
+fn item_line(item: &ItemIn) -> StreamItemLine {
+    match item {
+        ItemIn::Understood(item) => StreamItemLine::Understood {
+            t: item.t,
+            clock: item.clock,
+            origin: item.origin,
+            data: line_args(item.values.clone()),
+        },
+        ItemIn::Raw(text) => StreamItemLine::Raw(text.clone()),
+    }
 }
 
 impl CallLine {
@@ -403,19 +437,22 @@ impl Run {
         if matches!(self.stage, Stage::Unstarted) {
             let (now, opened) = match input {
                 Input::Started { now, opened } => (now, opened),
-                // Barriers and stream messages: the second row of this wave package.
-                Input::Marked { .. } | Input::Stream { .. } => {
-                    return Err(EngineError::NotInThisStage);
-                }
                 _ => return Err(unexpected("the first input of a run is Started")),
             };
             self.start(cx, now, opened, &mut out)?;
         } else {
             match input {
                 Input::Started { .. } => return Err(unexpected("the run has started already")),
-                // Barriers and stream messages: the second row of this wave package.
-                Input::Marked { .. } | Input::Stream { .. } => {
-                    return Err(EngineError::NotInThisStage);
+                Input::Marked {
+                    stream,
+                    outcome,
+                    mark_seq,
+                    at,
+                } => self.marked(cx, stream, outcome, mark_seq, at, &mut out)?,
+                // The one input that answers no effect: the exchange stays outstanding.
+                Input::Stream { stream, batch, at } => {
+                    self.streamed(cx, stream, batch, at, &mut out)?;
+                    return Ok(out);
                 }
                 Input::Subscribed {
                     stream,
@@ -436,7 +473,7 @@ impl Run {
                     channels,
                     at,
                 } => self.safe_result(cx, role, outcome, channels, at, &mut out)?,
-                Input::TimeReached { now } => self.time_reached(now)?,
+                Input::TimeReached { now } => self.time_reached(cx, now)?,
                 Input::PortLost {
                     detail,
                     now,
@@ -667,14 +704,28 @@ impl Run {
         Ok(())
     }
 
-    fn time_reached(&mut self, now: Nanos) -> Result<(), EngineError> {
-        let Pending::Wait { at } = mem::replace(&mut self.pending, Pending::Nothing) else {
+    /// `TimeReached`: the time asked for, or an earlier one after a stream message (V5). On a
+    /// simulated run the time the simulator reached is the watermark of every subscription
+    /// (B16 (c), V3).
+    fn time_reached(&mut self, cx: &Context, now: Nanos) -> Result<(), EngineError> {
+        let Pending::Wait { at, streamed } = mem::replace(&mut self.pending, Pending::Nothing)
+        else {
             return Err(unexpected("no wait is outstanding"));
         };
-        if now < at {
-            return Err(unexpected("the time reached is before the time asked for"));
+        if now < self.now {
+            return Err(unexpected("the time reached is before the engine clock"));
+        }
+        if now < at && !streamed {
+            return Err(unexpected(
+                "the time reached is before the time asked for, and no stream message came",
+            ));
         }
         self.now = now;
+        if cx.simulated() {
+            for subscription in self.streams.iter_mut().filter(|sub| sub.done()) {
+                subscription.raise(now);
+            }
+        }
         Ok(())
     }
 
@@ -774,6 +825,132 @@ impl Run {
             _ => return Err(lost_place()),
         };
         Ok(())
+    }
+
+    /// `Marked`: the answer to the barrier outstanding (B11, B14). Its `mark` line holds the
+    /// engine's own interval of the exchange, not the time the adapter reported; a barrier
+    /// answered `done` is a watermark at its end (B16 (b)).
+    fn marked(
+        &mut self,
+        cx: &Context,
+        stream: StreamRef,
+        outcome: ExchangeOutcome,
+        mark_seq: Option<u64>,
+        at: TimeSpan,
+        out: &mut Vec<Effect>,
+    ) -> Result<(), EngineError> {
+        let Pending::Mark {
+            stream: due, step, ..
+        } = &self.pending
+        else {
+            return Err(unexpected("no barrier is outstanding"));
+        };
+        if *due != stream {
+            return Err(unexpected("the barrier answer names another stream"));
+        }
+        let done = matches!(outcome, ExchangeOutcome::Done);
+        if done != mark_seq.is_some() {
+            return Err(unexpected(
+                "a barrier answered done carries its mark number, and only then",
+            ));
+        }
+        self.check_span(at)?;
+        let step = step.clone();
+        self.pending = Pending::Nothing;
+        self.now = at.end;
+        let index = (stream.0 as usize).checked_sub(1).ok_or_else(lost_place)?;
+        let subscription = self.streams.get_mut(index).ok_or_else(lost_place)?;
+        if done {
+            subscription.raise(at.end);
+        }
+        let base = subscription.watermark;
+        let (line_outcome, detail) = exchange_of(outcome);
+        record(
+            out,
+            EventBody::Mark(MarkEvent {
+                stream,
+                step,
+                mark_seq,
+                t: Some(at),
+                clock: Some(cx.clock()),
+                outcome: line_outcome,
+                detail,
+            }),
+        );
+        let armed = mark_seq.map(|mark_seq| (mark_seq, at.end, base));
+        match &mut self.stage {
+            Stage::Walking(walk) => walk::marked(cx, walk, index, armed),
+            _ => Err(lost_place()),
+        }
+    }
+
+    /// `Stream`: one message of a subscription that answered `done`, at the instant it carries
+    /// (section 16.3). Its `event` line is written as it came; its `seq` is held against the
+    /// last one (B12) and a watermark on the run clock is counted on a simulated run (B16 (a));
+    /// a watermark on another clock, and one the host did not hand on as such, are recorded and
+    /// not used. The exchange outstanding stays outstanding.
+    fn streamed(
+        &mut self,
+        cx: &Context,
+        stream: StreamRef,
+        batch: StreamBatch,
+        at: Nanos,
+        out: &mut Vec<Effect>,
+    ) -> Result<(), EngineError> {
+        let index = (stream.0 as usize).checked_sub(1);
+        let live = index
+            .and_then(|index| self.streams.get(index))
+            .is_some_and(Subscription::done);
+        let (Some(index), true) = (index, live) else {
+            return Err(unexpected(
+                "a message names a stream the run did not subscribe, or whose subscription did not end done",
+            ));
+        };
+        if matches!(self.pending, Pending::Nothing) {
+            return Err(lost_place());
+        }
+        if at < self.now {
+            return Err(unexpected(
+                "a message carries an instant before the engine clock",
+            ));
+        }
+        self.now = at;
+        if let Pending::Wait { streamed, .. } = &mut self.pending {
+            *streamed = true;
+        }
+        let clock = cx.clock();
+        let line = EventBody::Stream(StreamEvent {
+            stream,
+            seq: batch.seq,
+            at,
+            clock,
+            items: batch.items.iter().map(item_line).collect(),
+            through: batch.through.clone(),
+        });
+        record(out, line.clone());
+        let subscription = self.streams.get_mut(index).ok_or_else(lost_place)?;
+        let gap = Some(batch.seq) != subscription.last_seq.checked_add(1);
+        subscription.last_seq = batch.seq;
+        if cx.simulated()
+            && let Some(LineThrough::Understood { ns, clock: on }) = &batch.through
+            && *on == clock
+        {
+            subscription.raise(*ns);
+        }
+        let stage = mem::replace(&mut self.stage, Stage::Finished);
+        match stage {
+            Stage::Walking(mut walk) => {
+                let result =
+                    walk::streamed(self, cx, &mut walk, index, &batch, at, gap, &line, out);
+                self.stage = Stage::Walking(walk);
+                result
+            }
+            // Outside the walk no line observes: the message is recorded, no evidence (T4).
+            other => {
+                self.stage = other;
+                Ok(())
+            }
+        }
     }
 
     // ----- end safing (sections 5.7 and 16.12) -----
@@ -1107,6 +1284,21 @@ impl Run {
                         }),
                     );
                 }
+            }
+            Pending::Mark { stream, sent, step } => {
+                let (t, outcome, lost_detail) = lost(*sent);
+                record(
+                    out,
+                    EventBody::Mark(MarkEvent {
+                        stream: *stream,
+                        step: step.clone(),
+                        mark_seq: None,
+                        t,
+                        clock: t.map(|_| clock),
+                        outcome,
+                        detail: Some(lost_detail),
+                    }),
+                );
             }
             // Whether the time was reached is not known: no wait line.
             Pending::Wait { .. } | Pending::Nothing => {}

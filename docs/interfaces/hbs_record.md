@@ -1000,7 +1000,7 @@ registry sha256:3717f3f86d2baca66ebbd0704b806f4f07dc354d649d56ebfed12d9f58a1e89e
   - 결정의 글은 `Profile` 데이터만 들지만 이 꼴은 `SafeOrder`와 `File`도 싣는다: 같은 회차의 C5와 C2가 `safe-order-unknown`(오류)과 `role-conflict`(오류)에 그 데이터를 주었고, 그 진단이 거부한 실행의 기록에서 모르는 이름과 앞 파일이 빠지면 정직성 규칙 2를 어긴다(검토의 계약의 문제 3이 든 예가 `safe-order-unknown`이다). 주도 세션이 확인한다(19.3절의 9).
   - 채우는 쪽: 호스트(`hbs_cli`의 `refused`, `hbs_cli.md` 6.1절의 8)가 진단마다 데이터를 옮긴다.
   - 바이트: 세 멤버를 쓰고 읽는 본문은 S2-N12다. 그 전까지 쓰기는 `about`이 `Some`인 항목을 든 줄을 `Unencodable`로 거절하고(`hbs_wire.md` 8절), 읽기는 세 멤버를 모르는 멤버로 알리고 `about`을 `None`으로 둔다. 그래서 이 판에서 그런 진단으로 거부된 실행은 기록을 덧붙이지 못하고 그 저장소 오류로 멈춘다(`hbs_cli.md` 6.1절의 8). 그 데이터를 뺀 줄을 쓰지 않는다. 1단계의 꼴로 쓴 입력에서는 그런 진단이 없다: 그 데이터를 내는 꼴(`duts` 줄, `$dut`, `call dut.`, 프로필의 `safe_order`, 시험 파일 둘)은 모두 2단계의 것이다. 기준은 변형 줄 `n` 56이다.
-- **넘기지 않은 워터마크를 엔진에 주는 자리**(C10). 기록 줄은 엔진이 쓴다(3절). 그래서 호스트가 `LineThrough::Raw`를 엔진에 넘겨야 기록에 남는다. 엔진의 입력 `StreamBatch::through`는 `Option<LineThrough>`다(`hbs_engine.md` 16.1절, 16.24절의 6): `Understood`는 호스트가 읽은 워터마크(그 시계가 무엇이든, B15)이고 엔진은 실행 시계의 것만 센다(B16). `Raw`는 호스트가 워터마크로 넘기지 않은 것이고 엔진은 세지 않고 그 `event` 줄의 `through_raw`로 쓴다. 호스트 쪽 글은 `hbs_cli.md` 21.3절의 5다. 이 단계의 엔진은 `Input::Stream`을 받지 않으므로(`hbs_engine.md` 16.2절의 6) 이 자리는 데이터뿐이고, 그 본문은 S2-N14(엔진)와 S2-N16b(호스트)다.
+- **넘기지 않은 워터마크를 엔진에 주는 자리**(C10). 기록 줄은 엔진이 쓴다(3절). 그래서 호스트가 `LineThrough::Raw`를 엔진에 넘겨야 기록에 남는다. 엔진의 입력 `StreamBatch::through`는 `Option<LineThrough>`다(`hbs_engine.md` 16.1절, 16.24절의 6): `Understood`는 호스트가 읽은 워터마크(그 시계가 무엇이든, B15)이고 엔진은 실행 시계의 것만 센다(B16). `Raw`는 호스트가 워터마크로 넘기지 않은 것이고 엔진은 세지 않고 그 `event` 줄의 `through_raw`로 쓴다. 호스트 쪽 글은 `hbs_cli.md` 21.3절의 5다. 그 본문은 S2-N14(엔진)와 S2-N16b(호스트)다. 엔진 쪽은 꾸러미 S2-N14 행 r2가 채웠다: `Raw`는 세지 않고 그 `event` 줄의 `through_raw`로 쓴다(`hbs_engine.md` 16.27절).
 
 ### 19.3 정한 것
 

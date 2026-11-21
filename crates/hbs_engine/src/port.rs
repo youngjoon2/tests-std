@@ -223,10 +223,8 @@ pub enum Input {
     },
     /// The answer to [`Effect::Mark`] (contract 29d): the barrier on the stream. `mark_seq` is
     /// the adapter's number of the last message it sent before the barrier, only with
-    /// [`ExchangeOutcome::Done`]. `at` as in `Reply`.
-    ///
-    /// Not run by row r1 of S2-N14 yet:
-    /// [`EngineError::NotInThisStage`](crate::EngineError::NotInThisStage).
+    /// [`ExchangeOutcome::Done`]. `at` as in `Reply`: the engine uses its own interval of the
+    /// exchange, never a time the adapter reported (B14).
     Marked {
         stream: StreamRef,
         outcome: ExchangeOutcome,
@@ -237,10 +235,9 @@ pub enum Input {
     /// no effect: it comes between an effect and its answer, and the outstanding exchange stays
     /// outstanding. `at` is the instant the message carries, on the engine clock: on a
     /// simulated run the answer of the `sim.advance` it came under, under any other exchange
-    /// the engine's now (description document, section 16.1; S2-C decisions 39 item 6).
-    ///
-    /// Not run by row r1 of S2-N14 yet:
-    /// [`EngineError::NotInThisStage`](crate::EngineError::NotInThisStage).
+    /// the engine's now (description document, section 16.1; S2-C decisions 39 item 6). It is
+    /// taken after `Started` and before `Finished` for a stream whose `Subscribed` was `done`,
+    /// and gives `Record` and `Capture` effects only (section 16.3).
     Stream {
         stream: StreamRef,
         batch: StreamBatch,
@@ -282,16 +279,19 @@ pub enum Effect {
     Finished(RunEnd),
     /// Subscribe the event reading or the stream (`start`) `reading` of `role` as the stream
     /// `stream` (contract 29d, B3). A terminal effect, answered by [`Input::Subscribed`]. The
-    /// engine gives it for a `start` whose stream is not subscribed yet.
+    /// engine gives it the first time an observer, a watch or a `start` needs the stream, and
+    /// never twice for one stream (B4).
     Subscribe {
         stream: StreamRef,
         role: Name,
         reading: Name,
     },
-    /// Put a barrier on the stream (contract 29d, B11). A terminal effect, answered by
-    /// [`Input::Marked`]. Not given by row r1 of S2-N14 yet.
+    /// Put a barrier on the stream (contract 29d, B11): before the line its observers are
+    /// attached to is sent (E1), and to close a `watch` (T3). A terminal effect, answered by
+    /// [`Input::Marked`].
     Mark { stream: StreamRef },
-    /// Append this line to the attachment of the started capture `handle` (contract 29d, H4).
-    /// Not terminal, like `Record`. Not given by row r1 of S2-N14 yet.
+    /// Append this line to the attachment of the started capture `handle` (contract 29d, H4):
+    /// the `event` line of each message of its stream while it is started. Not terminal, like
+    /// `Record`.
     Capture { handle: Name, body: EventBody },
 }

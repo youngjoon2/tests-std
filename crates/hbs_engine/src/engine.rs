@@ -27,10 +27,10 @@ pub enum EngineError {
     UnexpectedInput { detail: String },
     /// The engine already finished the run.
     AlreadyFinished,
-    /// Not run by this row of the wave package (S2-N14 row r1, description document section
-    /// 16.2): a plan that observes an event reading (an event observer, a `let` or a `watch` of
-    /// an event), and the inputs `Marked` and `Stream` of bundle B. The next row of the
-    /// package runs them and removes the variant.
+    /// Not run by this version (description document, section 16.2 as package S2-N14 row r2
+    /// leaves it): a plan that holds a form of contract 25 this version does not know, or that
+    /// observes a derived reading (`console.number`), whose extractor the description document
+    /// does not define. It names no role. The last row of the package settles both.
     NotInThisStage,
 }
 

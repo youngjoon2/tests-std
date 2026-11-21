@@ -1,20 +1,21 @@
-//! Contract 29d as package S2-N14 row r1 runs it (description document, sections 16.2 to 16.12):
-//! every node form of contract 25 but the observation of an event reading, on the twins of the
-//! std pack with the example profile `ecu_a` (`hbs_sim::World` as the port, `hbs_sim.md` 16.14).
+//! Contract 29d as package S2-N14 rows r1 and r2 run it (description document, sections 16.2
+//! to 16.14): every node form of contract 25, and the streams of bundle B (subscriptions,
+//! barriers, watermarks, the lines that observe an event reading), on the twins of the std
+//! pack with the example profile `ecu_a` (`hbs_sim::World` as the port, `hbs_sim.md` 16.14).
 //!
-//! The cases are the rows of 3.4.4 that row r1 closes and the declarations of section 16.2 item
-//! 3, written from their text: the plan is built with `hbs_plan::build_run` against the
-//! declarations the engine is then given, the port is the twin port of the harness with hooks
-//! for the answers a case scripts, and the expectation is the record line by line, each line
-//! written short by [`describe`]. The streams of bundle B (barriers, watermarks, event
-//! observers) and the scenarios are the later rows of the package; what they need answers
-//! `NotInThisStage` here.
+//! The cases are the rows of 3.4.4 and the declarations of section 16.2 item 3, written from
+//! their text: the plan is built with `hbs_plan::build_run` against the declarations the
+//! engine is then given, the port is the twin port of the harness with hooks for the answers
+//! and the stream messages a case scripts, and the expectation is the record line by line,
+//! each line written short by [`describe`]. The scenarios are the last row of the package.
 
 mod declarations;
 mod forms;
 mod guard;
+mod properties;
 mod runs;
 mod scopes;
+mod streams;
 
 use std::sync::Arc;
 
@@ -26,16 +27,19 @@ use hbs_engine::{
     CallParts, Effect, Engine, EngineError, ExchangeOutcome, Input, ItemIn, OpenedRole,
     StreamBatch, StreamItem, roles_to_open,
 };
-use hbs_plan::fixtures::{runnable_pair, runnable_s1_boot, runnable_s2_flash};
+use hbs_plan::fixtures::{
+    runnable_pair, runnable_s1_boot, runnable_s2_flash, runnable_s3_cycle, runnable_stream_faults,
+    runnable_suite,
+};
 use hbs_plan::{DutInput, ImageFact, PlanInput, RunnablePlan, SourceFile};
-use hbs_record::{ActionOutcome, EventBody, LineThrough, LineValue, StreamRef};
+use hbs_record::{ActionOutcome, EventBody, LineThrough, LineValue, StreamItemLine, StreamRef};
 use hbs_schema::fixtures::{digest, name};
 use hbs_schema::{
     ClockName, Digest, Nanos, Origin, ScopeSeg, StepRef, TimeInterval, Value, Verdict, VerdictKind,
 };
 use hbs_text::TextDocument;
 
-use crate::harness::{Hooked, Port, Ran, Twin, config, drive, point, time_of};
+use crate::harness::{Asked, Feed, Hooked, Port, Ran, Twin, config, drive_probed, point, time_of};
 
 /// One millisecond, in ns.
 pub const MS: u64 = 1_000_000;
@@ -137,6 +141,8 @@ pub fn started_for(
 
 type CallHook = Box<dyn FnMut(&CallParts, Nanos) -> Hooked>;
 type SubscribeHook = Box<dyn FnMut(StreamRef, Nanos) -> Input>;
+type MarkHook = Box<dyn FnMut(StreamRef, u64, Nanos) -> Input>;
+type FeedHook = Box<dyn FnMut(&Asked, Nanos) -> Feed>;
 type OpenEdit = Box<dyn FnMut(&mut OpenedRole)>;
 
 /// A case: the texts, the declarations, the port's hooks, what the endpoints report.
@@ -151,6 +157,8 @@ pub struct Case {
     engine_dut: Option<DutProfile>,
     hook: Option<CallHook>,
     subscribe: Option<SubscribeHook>,
+    mark: Option<MarkHook>,
+    feed: Option<FeedHook>,
     opened: Option<OpenEdit>,
 }
 
@@ -167,6 +175,8 @@ impl Case {
             engine_dut: None,
             hook: None,
             subscribe: None,
+            mark: None,
+            feed: None,
             opened: None,
         }
     }
@@ -202,6 +212,19 @@ impl Case {
         self
     }
 
+    /// Lets the hook answer barriers (given the stream and the last `seq` handed over on it).
+    pub fn mark(mut self, answer: impl FnMut(StreamRef, u64, Nanos) -> Input + 'static) -> Case {
+        self.mark = Some(Box::new(answer));
+        self
+    }
+
+    /// Lets the hook hand over stream messages before the answer to what the engine asked, and
+    /// give that answer.
+    pub fn feed(mut self, feed: impl FnMut(&Asked, Nanos) -> Feed + 'static) -> Case {
+        self.feed = Some(Box::new(feed));
+        self
+    }
+
     pub fn images(mut self, images: Vec<ImageFact>) -> Case {
         self.images = images;
         self
@@ -225,7 +248,13 @@ impl Case {
     }
 
     /// The run of the case on the twin port.
-    pub fn run(mut self) -> Ran {
+    pub fn run(self) -> Ran {
+        self.run_probed(|_, _| Vec::new())
+    }
+
+    /// The run of the case on the twin port, with the inputs `probe` gives put to the engine
+    /// before each answer: each must be unexpected (the harness's `drive_probed`).
+    pub fn run_probed(mut self, mut probe: impl FnMut(&Asked, Nanos) -> Vec<Input>) -> Ran {
         let plan = self.plan();
         let dut = self.engine_dut.clone().unwrap_or_else(|| self.dut.clone());
         let mut engine = match new(plan.clone(), self.registry.clone(), dut) {
@@ -243,7 +272,13 @@ impl Case {
         if let Some(answer) = self.subscribe.take() {
             port = port.on_subscribe(answer);
         }
-        drive(&mut engine, started, &mut port)
+        if let Some(answer) = self.mark.take() {
+            port = port.on_mark(answer);
+        }
+        if let Some(feed) = self.feed.take() {
+            port = port.on_feed(feed);
+        }
+        drive_probed(&mut engine, started, &mut port, &mut probe)
     }
 
     /// The record lines of the run, written short.
@@ -280,6 +315,13 @@ fn value(held: &LineValue) -> String {
         LineValue::Known(Value::Text(text)) => format!("{text:?}"),
         LineValue::Known(Value::Address(address)) => format!("{address:#X}"),
         LineValue::Known(Value::Path(path)) => format!("'{path}'"),
+        LineValue::Known(Value::Bytes(bytes)) => format!(
+            "hex\"{}\"",
+            bytes
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        ),
         other => format!("{other:?}"),
     }
 }
@@ -413,7 +455,7 @@ pub fn describe(body: &EventBody) -> String {
             if line.until_met { " met" } else { "" }
         ),
         EventBody::Verdict(line) => format!(
-            "verdict {} {} {}{}{} samples={}{}{}",
+            "verdict {} {} {}{}{} samples={}{}{}{}",
             line.mode.as_str(),
             path(&line.step),
             verdict_text(line.verdict),
@@ -428,8 +470,58 @@ pub fn describe(body: &EventBody) -> String {
             line.samples,
             line.hold
                 .map_or(String::new(), |hold| format!(" hold={}", ms(Nanos(hold)))),
+            line.through
+                .map_or(String::new(), |through| format!(" through={}", ms(through))),
             if line.notes.is_empty() { "" } else { " note" }
         ),
+        EventBody::Mark(line) => format!(
+            "mark {} {} {}{}{}",
+            line.stream.as_text(),
+            path(&line.step),
+            line.outcome.as_str(),
+            line.mark_seq
+                .map_or(String::new(), |seq| format!(" seq={seq}")),
+            line.t
+                .map_or(String::new(), |t| format!(" @{}", ms(t.start)))
+        ),
+        EventBody::Stream(line) => {
+            let items: Vec<String> = line
+                .items
+                .iter()
+                .map(|item| match item {
+                    StreamItemLine::Understood { data, origin, .. } => {
+                        let fields: Vec<String> = data
+                            .iter()
+                            .map(|(name, held)| format!("{}={}", name.as_str(), value(held)))
+                            .collect();
+                        if *origin == Origin::Measured {
+                            fields.join(",")
+                        } else {
+                            format!("{}/{}", fields.join(","), origin.as_str())
+                        }
+                    }
+                    StreamItemLine::Raw(_) => "raw".to_owned(),
+                })
+                .collect();
+            let through = match &line.through {
+                Some(LineThrough::Understood { ns, clock }) if *clock == ClockName::Virtual => {
+                    format!(" through={}", ms(*ns))
+                }
+                Some(LineThrough::Understood { ns, clock }) => {
+                    format!(" through={}@{}", ms(*ns), clock.as_str())
+                }
+                Some(LineThrough::Raw { ns, clock }) => format!(" through_raw={}@{clock}", ms(*ns)),
+                None => String::new(),
+            };
+            format!(
+                "event {} seq={} @{} [{}]{}",
+                line.stream.as_text(),
+                line.seq,
+                ms(line.at),
+                items.join(";"),
+                through
+            )
+        }
         EventBody::Let(line) => format!(
             "let {} {} {}.{}={} {}",
             line.name.as_str(),
@@ -494,7 +586,8 @@ pub fn assert_lines(got: &[String], expected: &[&str]) {
     assert_eq!(got.len(), expected.len(), "{got:#?}");
 }
 
-/// One input of each of the two kinds of bundle B this row does not run, at `now`.
+/// A barrier answer and a message of a stream, at `now`, for a run that asked for neither: no
+/// barrier is outstanding and the run subscribed to nothing.
 fn barrier_and_stream(now: Nanos) -> Vec<Input> {
     let stream = StreamRef(1);
     let item = StreamItem {
@@ -528,21 +621,22 @@ fn barrier_and_stream(now: Nanos) -> Vec<Input> {
     ]
 }
 
-/// The plans of the stage-2 scenarios that observe no event reading are taken; the plans that
-/// do are `NotInThisStage` until the next row of the package runs event observers. Catches: an
-/// engine that keeps the stage-1 lowering (`s2_flash` and `pair` hold forms beyond it), an
-/// engine that takes an event observer and judges it as a level.
+/// The plans of the stage-2 scenarios are taken, the ones that observe an event reading
+/// included (`s1_boot`, `s3_cycle`, `suite`, `stream_faults`). Catches: an engine that keeps
+/// the stage-1 lowering (`s2_flash` and `pair` hold forms beyond it), an engine that still
+/// answers an event observer with the stage skeleton.
 #[test]
-fn the_scenarios_without_an_event_observer_are_taken_and_the_others_wait() {
-    assert_eq!(
-        answer(runnable_s2_flash(), std_registry(), dut_ecu_a()),
-        Ok(())
-    );
-    assert_eq!(answer(runnable_pair(), std_registry(), dut_ecu_a()), Ok(()));
-    assert_eq!(
-        answer(runnable_s1_boot(), std_registry(), dut_ecu_a()),
-        Err(EngineError::NotInThisStage)
-    );
+fn the_scenario_plans_are_taken() {
+    for plan in [
+        runnable_s1_boot(),
+        runnable_s2_flash(),
+        runnable_s3_cycle(),
+        runnable_suite(),
+        runnable_stream_faults(),
+        runnable_pair(),
+    ] {
+        assert_eq!(answer(plan, std_registry(), dut_ecu_a()), Ok(()));
+    }
 }
 
 const PLAIN: &str = "\
@@ -555,13 +649,14 @@ test Plain
   main.off
 ";
 
-/// `Marked` and `Stream` are not in this row at every point of a run, before `Started`
-/// included, and change nothing; `Subscribed` without a subscription outstanding is unexpected
-/// (it answers the `Subscribe` of a `start`); after `Finished` both are `AlreadyFinished`.
-/// Catches: an engine that takes either and changes the run, or that takes a `Subscribed` no
-/// effect asked for.
+/// A barrier answer when no barrier is outstanding and a message of a stream the run did not
+/// subscribe are unexpected at every point of a run, before `Started` included, and change
+/// nothing; so is a `Subscribed` without a subscription outstanding; after `Finished` they are
+/// `AlreadyFinished` (sections 4.4 and 16.3). Catches: an engine that takes either and changes
+/// the run, that takes a message of a stream it never subscribed, or that still answers them
+/// with the stage skeleton.
 #[test]
-fn barriers_and_stream_messages_are_not_in_this_row_and_change_nothing() {
+fn barriers_and_stream_messages_nobody_asked_for_are_unexpected_and_change_nothing() {
     let plain = Case::ecu(&[PLAIN]).run();
     let case = Case::ecu(&[PLAIN]);
     let plan = case.plan();
@@ -575,7 +670,10 @@ fn barriers_and_stream_messages_are_not_in_this_row_and_change_nothing() {
         at: point(Nanos(0)),
     };
     for input in barrier_and_stream(Nanos(0)) {
-        assert_eq!(engine.handle(input), Err(EngineError::NotInThisStage));
+        assert!(matches!(
+            engine.handle(input),
+            Err(EngineError::UnexpectedInput { .. })
+        ));
     }
     assert!(matches!(
         engine.handle(unanswered.clone()),
@@ -613,7 +711,10 @@ fn barriers_and_stream_messages_are_not_in_this_row_and_change_nothing() {
             break;
         };
         for probe in barrier_and_stream(now) {
-            assert_eq!(engine.handle(probe), Err(EngineError::NotInThisStage));
+            assert!(matches!(
+                engine.handle(probe),
+                Err(EngineError::UnexpectedInput { .. })
+            ));
         }
         assert!(matches!(
             engine.handle(unanswered.clone()),
