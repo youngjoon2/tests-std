@@ -561,3 +561,17 @@ S2-CX's separate review (`review.md`) says PASS (blob ids identical, only path s
 ## 53. S2-T first run: the new scans find two lines; widened (2026-11-21)
 
 S2-T (`7c15a8c`) adds both L-7 checks to the gate: the `NotSupportedYet` stage-end allow list (`stageEndCrates` = `hbs_plan`, `hbs_cli`; refused elsewhere under `-StageEnd`) and the demo-pack proof scan of `demo-pack.md` 5 (every run, case-sensitive, test code told apart by module path, leaning to product code when unsure; 12 hits in test code allowed). The gate's self-test passes (273). The scans find two real lines: `crates/hbs_plan/src/node.rs` 75 names `spin_up` in a doc comment (way (a): S2-T's scope gains that file for the comment only, an example that is no demo name, as row g did for `command.rs`); and `crates/hbs_script/tests/s2_surface/mod.rs` 231 writes `NotSupportedYet` in a test that checks the marker is gone (the stage-end tidy takes it with the `NotInThisStage` lines of the same file). Dropping `hbs_cli` from the allow list at stage 3's end is the lead's.
+
+## 54. S2-D3 accepted; S2-R judged; the `hbs_text` property finding (2026-11-21)
+
+1. **S2-D3** (`a72d5b9`, three rows, each core gate PASS) is accepted and merged after S2-GD, with the full gate on the merged tree as the acceptance (its base `1b1b651` predates S2-T, S2-CG decision 33's follow-up). Its requests:
+   - (r1-1) The stage-2 design alignment gets its own ADR like 0027: the lead writes ADR 0031.
+   - (r1-2) `interfaces.md` 3.3 status cells: the lead updates them at the stage end (L-10).
+   - (r1-3) Design 4 names B8 a stage-3 safety-gate item; B8 is on the inventory 5 safety list (it was), nothing to change.
+   - (r1-4) Comparing the 6.9 list positions against `boot.messages` in `hbs_plan` tests: not now (optional, no defect).
+   - (r2-2, r2-3) The README "reading crates" column meaning and the `hbs_catalog.md` 22 head: left for stage 3's document pass (no defect in behaviour).
+   - (r3-1) The `hbs_rpc` changes are test-only (two test doubles reused, one new test whose two mutations are caught) and comments; no product behaviour changed, so no separate review under ADR 0026.
+   - (r3-2) Removing the word `NotSupportedYet` from `hbs_script/tests/s2_surface` is accepted (decision 53's stage-end allow list).
+   - (r3-5) see 3 below.
+2. **S2-R** (stage-wide review of `1b1b651`): blocker 0, major 10, minor 16, contract problems 23. Judged in `S2-R\decisions.md`: all defects accepted; fixes in S2-RF-N (after S2-D3) and S2-RF-G; the deferrals are in `S2-END\inventory.md` 5. Contract problem 21 (the `windows` ledger row) the lead fixed on main (`c6fefca`).
+3. **`hbs_text` 4.2 item 5 against 4.3 item 8.** S2-D3's first r3 gate run failed `edit::several_patches_are_single_patches_from_the_back` on a reduced input where a call of two patches leaves the bytes as they were (source `"\u{feff}\n…\r"`, patches `0..3` and `3..10`), while the same patches applied one by one from the back each change the bytes and give line B a new id. The rerun passed: the property is sound only on most seeds, so the full gate can fail at random. **Decision:** 4.2 item 5 wins. A call whose result bytes equal the snapshot before it changes nothing: no version, no history, the ids stay (`changed = false`). 4.3 item 8 names this as its second exception. Fix package **S2-N3f** (contract text and the property; the buffer's behaviour is already this if the whole call is first compared to the snapshot, otherwise the buffer too).

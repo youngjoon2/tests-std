@@ -1,0 +1,5 @@
+# S2-N3f hbs_text: a call whose result keeps the bytes keeps the line ids
+base d1965d5be2bb7e5714215e10c5500ad67f83f1dd
+path crates/hbs_text/src/**
+path crates/hbs_text/tests/**
+path docs/interfaces/hbs_text.md

@@ -1,5 +1,5 @@
 # S2-RF-N stage-2 stage-wide review fixes (N lane)
-base BASE
+base d1965d5be2bb7e5714215e10c5500ad67f83f1dd
 path crates/hbs_plan/src/**
 path crates/hbs_plan/tests/**
 path crates/hbs_engine/src/*.rs
