@@ -1,0 +1,24 @@
+# S2-CX stage-2 cutover: staged std pack to packs/std, retired stage-1 references
+base BASE
+path packs/std/**
+path fixtures/s2/packs/std/**
+path fixtures/s1/**
+path fixtures/s2/digests/std.txt
+path fixtures/README.md
+path crates/hbs_files/src/fixtures/**
+path crates/hbs_files/tests/**
+path crates/hbs_catalog/src/fixtures/**
+path crates/hbs_catalog/tests/**
+path docs/interfaces/hbs_files.md
+path docs/interfaces/hbs_catalog.md
+crate hbs_schema
+crate hbs_script
+crate hbs_bench
+crate hbs_plan
+crate hbs_record
+crate hbs_wire
+crate hbs_engine
+crate hbs_sim
+crate hbs_simhost
+crate hbs_run_store
+crate hbs_cli
