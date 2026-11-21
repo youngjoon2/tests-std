@@ -43,7 +43,7 @@ D1~D5는 확정이다. [0장](00-conclusion-and-decisions.md)의 표와 같다.
 
 남은 결정 O1~O9와 권장 기본값은 [0장](00-conclusion-and-decisions.md)의 상태 표와 [15장](15-owner-decisions.md)에 있다. 답이 없으면 권장값으로 진행한다. 0단계를 닫으며 정한 것은 [ADR 0024](../adr/0024-stage-0-closing-decisions.md)에 있다.
 
-- O1: 타입 집합은 기본 다섯(supply, relay, debugger, console, can)으로 간다. 소유자의 장비 목록(모델과 연결 방식)은 3단계 물결 4의 꾸러미를 자르기 전까지 받는다.
+- O1: 타입 집합은 기본 다섯(supply, relay, debugger, console, can)으로 간다. 소유자의 장비 목록(모델과 연결 방식)은 4단계의 꾸러미를 자르기 전까지 받는다([ADR 0030](../adr/0030-stage-3-without-devices.md)의 결정 7. 3단계는 장비 없이 가상 환경으로 검증한다).
 - O8: 답을 받았다(2026-11-19). 피벗 전 worktree 다섯 곳의 target을 지웠다(ADR 0024).
 
 ## 설계가 바뀌는 방식

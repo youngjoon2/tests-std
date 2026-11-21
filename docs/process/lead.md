@@ -67,8 +67,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File D:\hbstudio\ops\worktree.ps1
 - 0단계는 예외였다. worktree 도구가 생기기 전이라 에이전트들이 `D:\hbstudio`의 작업 트리를 경로 범위로 나눠 직접 고쳤고 주도 세션이 꾸러미별로 커밋했다. 1단계부터는 이 문서의 절차를 쓴다.
 - 0단계는 수용 체크리스트의 0단계 항목 다섯(ACC-0.1~0.5)이 모두 닫히면 끝난다. ACC-0.4는 그 가운데 하나이고 꾸러미 S0-5의 수용이다: "O8의 답이 문서에 적혔다. O1은 기본값과 새 기한이 문서에 적혔다"([ADR 0024](../adr/0024-stage-0-closing-decisions.md)). 소유자의 장비 목록 없이 0단계를 닫는다. 다섯 항목이 모두 닫히기 전에는 0단계를 끝났다고 적지 않는다.
 - O8: 답을 받았다(2026-11-19). 피벗 전 worktree 다섯 곳의 target을 지웠다(ADR 0024).
-- O1: 타입 집합은 기본 다섯(supply, relay, debugger, console, can)으로 간다. 소유자의 장비 목록(모델과 연결 방식)은 3단계 물결 4의 꾸러미를 자르기 전까지 받는다.
-- O1의 타입 집합은 0단계부터 기본 다섯이고, 2단계의 계약(타입 파일 전부)이 병합되기 전까지는 소유자의 답으로 바뀔 수 있다. 장비 목록은 1단계, 2단계, 3단계의 물결 1~3에 필요 없다. 쌍둥이로만 돌기 때문이다. 3단계 물결 4(`hbs_transport` 1부, `hbs probe`)의 꾸러미를 자르기 전에 필요하다. 3단계 끝의 읽기 전용 탐침과 4단계의 기술 파일을 그 목록에서 고른다. 주도 세션은 3단계를 시작할 때 소유자에게 다시 묻는다(13절).
+- O1: 타입 집합은 기본 다섯(supply, relay, debugger, console, can)으로 간다. 소유자의 장비 목록(모델과 연결 방식)은 4단계의 꾸러미를 자르기 전까지 받는다([ADR 0030](../adr/0030-stage-3-without-devices.md)의 결정 7. 3단계는 장비 없이 가상 환경으로 검증한다).
+- O1의 타입 집합은 0단계부터 기본 다섯이고, 2단계의 계약(타입 파일 전부)이 병합되기 전까지는 소유자의 답으로 바뀔 수 있다. 장비 목록은 1~3단계에 필요 없다. 3단계 물결 4(`hbs_transport` 1부, `hbs probe`)도 메모리 안의 바이트 상대와 루프백으로 검증하고, 기술 파일은 일반 꼴과 템플릿뿐이다(ADR 0030). 목록은 4단계의 꾸러미를 자르기 전에 필요하다. 읽기 전용 탐침과 4단계의 기술 파일을 그 목록에서 고른다. 3단계 끝의 읽기 전용 탐침은 장비가 생길 때까지 미룬다(ADR 0030의 결정 6). 주도 세션은 3단계를 시작할 때 소유자에게 다시 묻는다(13절).
 
 ## 4. 계약이 먼저다
 
@@ -306,7 +306,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Mode full -S
 | 묻는다 | 비고 |
 |---|---|
 | 확정된 결정 D1~D5와 제품 범위의 변경 | |
-| 남은 결정 O1~O9의 답 | 답이 없으면 권장값으로 간다([ADR 0023](../adr/0023-owner-decision-defaults.md)). O8: 답을 받았다(2026-11-19). 피벗 전 worktree 다섯 곳의 target을 지웠다(ADR 0024). O1: 타입 집합은 기본 다섯(supply, relay, debugger, console, can)으로 간다. 소유자의 장비 목록(모델과 연결 방식)은 3단계 물결 4의 꾸러미를 자르기 전까지 받는다. 3단계를 시작할 때 다시 묻는다(3절). 이 기한을 옮기는 것은 설계의 변경이다(14절). 근거는 [ADR 0024](../adr/0024-stage-0-closing-decisions.md)다 |
+| 남은 결정 O1~O9의 답 | 답이 없으면 권장값으로 간다([ADR 0023](../adr/0023-owner-decision-defaults.md)). O8: 답을 받았다(2026-11-19). 피벗 전 worktree 다섯 곳의 target을 지웠다(ADR 0024). O1: 타입 집합은 기본 다섯(supply, relay, debugger, console, can)으로 간다. 소유자의 장비 목록(모델과 연결 방식)은 4단계의 꾸러미를 자르기 전까지 받는다(ADR 0030의 결정 7). 3단계를 시작할 때 다시 묻는다(3절). 이 기한을 옮기는 것은 설계의 변경이다(14절). 근거는 [ADR 0024](../adr/0024-stage-0-closing-decisions.md)다 |
 | 되돌릴 수 없는 일 | 가지와 태그의 삭제, 얼어 있는 worktree의 제거. 피벗 전 worktree 다섯 곳의 `target\`은 소유자의 답(O8)을 받고 지웠다(16절). 그 밖의 것은 지우기 전에 묻는다 |
 | 차단 결함의 면제. 안전, 데이터 손실, 숨은 상태, 라이선스, private 값에 걸린 규칙의 면제 | [quality-rules.md](../architecture/quality-rules.md) 15장 |
 | 허용 라이선스 목록 밖의 의존성 | [dependencies.md](../architecture/dependencies.md) 5장 |

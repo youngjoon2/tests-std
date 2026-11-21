@@ -188,7 +188,7 @@ git -C D:\hbstudio-wt\coord push origin coord
 | 없는 것 | 그래서 |
 |---|---|
 | 실험실 장비: 전원 장치, 릴레이 보드, 디버그 프로브, CAN 인터페이스, DUT | 여기서는 아무것도 실장비로 검증되지 않는다. 시험은 장비와 포트를 열지 않는다. 실장비가 필요한 확인은 소유자 확인 지점이다([lead.md](lead.md) 12절). 결과에는 "실장비 미검증"이라고 적는다 |
-| 소유자가 가진 장비의 목록과 연결 방식 | O1: 타입 집합은 기본 다섯(supply, relay, debugger, console, can)으로 간다. 소유자의 장비 목록(모델과 연결 방식)은 3단계 물결 4의 꾸러미를 자르기 전까지 받는다. 근거는 [ADR 0024](../adr/0024-stage-0-closing-decisions.md)다 |
+| 소유자가 가진 장비의 목록과 연결 방식 | O1: 타입 집합은 기본 다섯(supply, relay, debugger, console, can)으로 간다. 소유자의 장비 목록(모델과 연결 방식)은 4단계의 꾸러미를 자르기 전까지 받는다([ADR 0030](../adr/0030-stage-3-without-devices.md)의 결정 7. 3단계는 장비 없이 가상 환경으로 검증한다). 근거는 [ADR 0024](../adr/0024-stage-0-closing-decisions.md)다 |
 | 벤더 DLL(TRACE32 원격 API 등)과 디버그 서버가 있는지에 대한 확인 | 찾아보지 않는다. 3단계 끝의 읽기 전용 탐침에서 소유자가 확인한다 |
 | GitHub Copilot CLI | 설치되지 않아 관측하지 못했다([ADR 0022](../adr/0022-carried-over-decisions.md)의 7) |
 | 키보드 앞의 사람 | 수용은 전부 자동이다. 데스크톱 입력을 합성하지 않고 화면을 읽지 않는다 |
