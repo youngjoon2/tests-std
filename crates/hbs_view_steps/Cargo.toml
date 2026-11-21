@@ -1,0 +1,40 @@
+[package]
+name = "hbs_view_steps"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# Hand-made test values (src/fixtures/) for the crate's integration tests and the assembly's
+# (hbstudio dev); never a default and never asked for by a normal dependency (tools/README.md,
+# "The `fixtures` feature in the manifests"). It switches on the fixtures of every normal
+# workspace dependency that has them, because fixture code can name only those and no later row
+# edits this manifest (G plan G-27).
+fixtures = [
+    "hbs_ui/fixtures",
+    "hbs_workspace/fixtures",
+    "hbs_text/fixtures",
+    "hbs_schema/fixtures",
+    "hbs_script/fixtures",
+    "hbs_plan/fixtures",
+]
+
+# The step cards (contract 56, S3-CGa a1; body S3-G1). Edges: G plan 6.1.
+[dependencies]
+gpui.workspace = true
+hbs_ui.workspace = true
+hbs_workspace.workspace = true
+hbs_text.workspace = true
+hbs_schema.workspace = true
+hbs_script.workspace = true
+hbs_plan.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+hbs_ui = { workspace = true, features = ["fixtures"] }
+hbs_workspace = { workspace = true, features = ["fixtures"] }
+hbs_testkit.workspace = true
+
+[lints]
+workspace = true

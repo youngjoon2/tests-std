@@ -1,0 +1,22 @@
+[package]
+name = "hbs_debug"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The debug model (contract 54, S3-C4 d; body S3-N7). A pure crate of the fifth tier. No
+# `fixtures` feature: no other crate's tests name fixtures of this crate (N plan 6).
+[dependencies]
+hbs_text.workspace = true
+hbs_schema.workspace = true
+hbs_plan.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+hbs_text = { workspace = true, features = ["fixtures"] }
+hbs_schema = { workspace = true, features = ["fixtures"] }
+hbs_plan = { workspace = true, features = ["fixtures"] }
+
+[lints]
+workspace = true

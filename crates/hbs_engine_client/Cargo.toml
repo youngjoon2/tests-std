@@ -1,0 +1,23 @@
+[package]
+name = "hbs_engine_client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The model layer's only way to the engine (contract 33d, S3-C2a a3; body S3-N4c). No
+# `fixtures` feature: the tests of hbs_station and hbs_runs name none of this crate (G plan 6.1).
+[dependencies]
+hbs_schema.workspace = true
+hbs_rpc.workspace = true
+hbs_wire.workspace = true
+# `std` without `executor`: the model waits with the gpui executor (part-proto.md 2).
+futures.workspace = true
+
+[dev-dependencies]
+# block_on in the tests only (part-proto.md 2).
+futures = { workspace = true, features = ["executor"] }
+hbs_testkit.workspace = true
+
+[lints]
+workspace = true

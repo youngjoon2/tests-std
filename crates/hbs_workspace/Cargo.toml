@@ -6,7 +6,18 @@ rust-version.workspace = true
 publish.workspace = true
 
 [features]
-fixtures = ["hbs_text/fixtures", "hbs_schema/fixtures", "hbs_script/fixtures"]
+# hbs_plan/fixtures: the hand-made plan values of S3-C4p (hbs_plan::fixtures), used by S3-CGa1
+# (decisions 8.3). hbs_machine_store/fixtures: the store's fixtures, named by src/fixtures/ of
+# S3-GW2; the `api` rule `machine-store-app` still keeps every path of that crate off until the
+# lead narrows it. Only dev-dependencies turn this feature on (tools/README.md, "The `fixtures`
+# feature in the manifests").
+fixtures = [
+    "hbs_text/fixtures",
+    "hbs_schema/fixtures",
+    "hbs_script/fixtures",
+    "hbs_plan/fixtures",
+    "hbs_machine_store/fixtures",
+]
 
 [dependencies]
 gpui.workspace = true
@@ -29,6 +40,10 @@ hbs_plan.workspace = true
 # which needs the derive macros.
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
+# Reading the trust state from the PC-wide store (G plan OD-35, G-25; contract 51's read-only
+# surface, rows d1 and S3-GW2). The `api` rule `machine-store-app` of tools/policy/layers.json
+# keeps this crate off every path of the store (G plan OD-41 (a)) until the lead narrows it.
+hbs_machine_store.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
@@ -42,6 +57,8 @@ hbs_catalog = { workspace = true, features = ["fixtures"] }
 hbs_bench = { workspace = true, features = ["fixtures"] }
 hbs_plan = { workspace = true, features = ["fixtures"] }
 hbs_files = { workspace = true, features = ["fixtures"] }
+# The trust-record writer for a test place (N plan OD-42; S3-GW2).
+hbs_machine_store = { workspace = true, features = ["fixtures"] }
 hbs_testkit.workspace = true
 
 [lints]

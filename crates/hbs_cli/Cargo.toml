@@ -23,11 +23,36 @@ hbs_wire.workspace = true
 hbs_files.workspace = true
 hbs_run_store.workspace = true
 futures.workspace = true
+# Stage 3 (N plan 6, S3-C0): the adapter hosting (contract 32b; S3-N4l, S3-N4e) and the PC-wide
+# store (contract 51; S3-N6). No `[features]` in this crate (Step 0 4, S3-C0 item 4).
+hbs_link.workspace = true
+hbs_machine_store.workspace = true
+
+# The engine host (N plan 6, OD-31, OD-90; S3-N4e). Each call compiles in a build of this
+# crate alone (the windows-0.62.2 cfg lines are in the S3-C0 report, third row):
+# - the console control handler: SetConsoleCtrlHandler, the CTRL_* events
+#   (Win32_System_Console);
+# - keeping the system awake while armed, either way: SetThreadExecutionState, or
+#   PowerCreateRequest, PowerSetRequest and PowerClearRequest (Win32_System_Power;
+#   PowerCreateRequest also needs Win32_System_Threading for REASON_CONTEXT, named here although
+#   hbs_rpc turns it on too);
+# - the power notifications: PowerRegisterSuspendResumeNotification or
+#   RegisterSuspendResumeNotification and their unregistration (Win32_System_Power; the two
+#   registrations also need Win32_UI_WindowsAndMessaging, where REGISTER_NOTIFICATION_FLAGS,
+#   DEVICE_NOTIFY_CALLBACK and the PBT_* events are; the callback form needs no window);
+# - the handles, CloseHandle and the error codes (Win32_Foundation).
+[target.'cfg(windows)'.dependencies]
+windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Power", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 hbs_testkit.workspace = true
 hbs_record = { workspace = true, features = ["fixtures"] }
 hbs_files = { workspace = true, features = ["fixtures"] }
+# The practice session of the gate tests and the store's test-place writers (ADR 0032 C 3,
+# Step 0 3.5; S3-GATE, S3-N6).
+hbs_link = { workspace = true, features = ["fixtures"] }
+hbs_engine = { workspace = true, features = ["fixtures"] }
+hbs_machine_store = { workspace = true, features = ["fixtures"] }
 
 [lints]
 workspace = true
