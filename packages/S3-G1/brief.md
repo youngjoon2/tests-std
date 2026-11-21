@@ -190,3 +190,7 @@
   - 추측 금지에서 만난 것.
 - gpui 빌드는 느리다. 고치는 동안에는 `.\tools\cargo.ps1 check --tests`로 확인하고, 끝에 시험과 핵심 gate를 돌린다. worktree 안에서 cargo는 한 번에 하나만 돈다.
 - 핵심 gate 밖에 더 돌릴 검사는 없다.
+
+## 주도 세션의 결정 (띄우기 전, 앞의 글보다 앞선다)
+
+`D:\hbstudio-wt\coord\packages\S3-C\decisions.md` 15절. 자기 크레이트의 설명 문서(`docs/interfaces/hbs_view_steps.md`, `docs/interfaces/hbs_view_command.md`)를 범위에 가진다. 고칠 수 있는 것은 셋뿐이다: 본문을 채워 거짓이 된 표지·단계 상태의 문장, 계약이 자리를 남긴 곳에서 이 꾸러미가 정한 읽기, 시험 목록. 계약의 규칙은 바꾸지 않는다.

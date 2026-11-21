@@ -7,3 +7,5 @@ path crates/hbs_text/tests/**
 # downstream N readers of hbs_text that core mode also runs (plan 7.4); G readers are seen by the lead's full gate
 crate hbs_script
 crate hbs_plan
+# own crate document (decisions 15.1)
+path docs/interfaces/hbs_text.md

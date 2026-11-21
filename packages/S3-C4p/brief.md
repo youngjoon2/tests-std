@@ -129,7 +129,7 @@
 
 ## 보고
 
-- 파일: D:\hbstudio-wt\coord\packages\S3-C4\report.md. 파일 쓰기가 막히면 같은 내용을 마지막 메시지에 넣는다.
+- 파일: D:\hbstudio-wt\coord\packages\S3-C4p\report.md. 파일 쓰기가 막히면 같은 내용을 마지막 메시지에 넣는다.
 - 보고서는 하나다. 행을 닫는 에이전트는 자기 행의 소절(커밋, gate 출력 요약부 원문, 수용 기준별 근거, 정한 이름과 작은 읽기)을 더하고 앞 행의 소절을 지우지 않는다. 띄우는 글이 맡긴 행을 모두 닫으면 그 마지막 커밋으로 `REPORT S3-C4 <커밋> gate=PASS|FAIL`을 내고 끝낸다. 행 t만 맡았으면 그 커밋이 1부다. 마지막 행을 닫는 에이전트가 머리 줄의 커밋과 gate, 꾸러미 전체의 수용 기준 대조를 쓴다.
 - 핵심 gate 밖에 더 돌릴 검사는 없다. G 크레이트(`hbs_workspace`, `hbs_view_source`, `hbstudio`가 `hbs_text`와 `hbs_plan`을 읽는다)는 주도 세션이 병합할 때 gpui worktree의 전체 gate가 본다.
 - 별도 검토는 없다(`hbs_text`, `hbs_plan`, `hbs_debug`는 ADR 0026 결정 1의 목록 밖, N 계획 7.2절). 계약 위반과 정직성 낱말은 단계 전체 검토 S3-R이 본다.
@@ -151,3 +151,5 @@
 **이 꾸러미는 행 t와 d만 한다.** 행 p는 꾸러미 S3-C4p로 따로 잘렸다(위 1). 범위 파일에서 p의 줄은 S3-C4p로 옮긴다.
 
 **S3-C4p는 행 p만 한다.** 이 지시서는 S3-C4의 글을 그대로 옮겼다. 행 t와 d는 S3-C4의 몫이고 이 꾸러미는 하지 않는다. 범위는 `scope.txt`(hbs_plan과 hbs_catalog의 문법 몫). base에 S3-C0, S3-CB, S3-CS가 있다.
+
+**판정 15절의 5와 6(띄우기 전).** `hbs_plan::fixtures`에 회차가 큰 손 계획 하나를 더한다(S3-N7이 RS-9의 "회차 수에 비례하지 않음"을 본다). `hbs_catalog`에 공개한 타입 낱말 문법은 본문이고 표지를 남기지 않는다. `TargetInvalid`를 쓰지 않기로 하면 그 갈래를 지우는 것은 S3-C3a 행 d다(이 꾸러미는 `hbs_bench`를 고치지 않는다).
