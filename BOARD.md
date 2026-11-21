@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-21 | main@f4f5eae (origin과 같음) | 2단계: 기능 꾸러미 모두 merged(S2-N16b 끝). 단계 끝: S2-CX(n3), S2-T(n2, gate 변경 L-7) running. 그다음 단계 끝 손질, 단계 전체 검토, 묶음 B 동결, 3~7단계 문서
+updated: 2026-11-21 | main@1b1b651 (origin과 같음) | 2단계 끝: S2-CX merged. 단계 전체 검토 S2-R(n4, 렌즈 일곱), 손질 S2-D3(n3)·S2-GD(g2), gate 변경 S2-T(n2) running. 그다음 검토 수정, StageEnd gate, s1_boot, 묶음 B 동결, 확인표, 3~7단계 문서
 
 **지금.** 소유자가 절차를 가볍게 하고 3단계까지 먼저 완성하기로 정했다(ADR 0026). 1단계가 끝났다(f75f328). 2단계(언어 전체와 첫 실행 가능한 앱): **첫 실행 가능한 앱이 병합되었다**(S2-G7, 0acdb2d): 폴더 열기, 탐색, 문서 탭과 편집·저장, 디스크에서 바뀐 파일의 물음, 창 닫기, 세션 복원, 파일 찾기, 설정 창. 띄우는 것은 소유자다(`D:\hbstudio`에서 `.\ops\env.ps1` 뒤 `.\tools\cargo.ps1 run -p hbstudio --release`). 화면 확인표 1차는 2단계 끝에 낸다. N 차선은 물결 3a까지 병합되었고 계약 3부(S2-C3)의 마지막 행들이 돈다. 소유자가 지금 할 일은 없다.
 
@@ -70,7 +70,8 @@ updated: 2026-11-21 | main@f4f5eae (origin과 같음) | 2단계: 기능 꾸러�
 | S2-N14, S2-CGb3 | 물결 4: `hbs_engine`(행 셋, 별도 검토, 수정 회차). G 계약 27 행 b | N, G | merged(7def0f3: 차단 F1 고침, 수정 회차 pkg/S2-N14m), S2-CGb3 merged(e0bfce4) | 판정은 `S2-C\decisions.md` 47, 49절 |
 | S2-N16a, S2-N9c | 물결 4: `hbs_cli` 적재기와 `check`·`plan`. 후속: 사건 읽기의 `always` 정적 거부 | N | merged(94d86c4, 7bfcc7d) | 판정은 `S2-C\decisions.md` 49, 50절 |
 | S2-N16b, S2-G11 | 물결 5: `hbs run`과 스트림(행 셋, 별도 검토, 수정 회차). G 물결 4: `hbs_workspace` 3부 | N, G | merged(f4f5eae, 8ad5922) | 판정은 `S2-C\decisions.md` 51절, `S2-CG\decisions.md` 32절 |
-| S2-CX, S2-T | 전환: std 팩을 `packs/std`로(별도 검토). gate 변경 L-7: `NotSupportedYet` 단계 끝 목록, 데모 팩 이름 검사 | N n3, n2 | running(base f4f5eae) | 그다음 단계 끝 손질(S2-END 목록) |
+| S2-CX, S2-T | 전환: std 팩을 `packs/std`로(별도 검토 PASS). gate 변경 L-7 | N | S2-CX merged(1b1b651, 결정 52). S2-T running | |
+| S2-R, S2-D3, S2-GD | 단계 전체 검토(렌즈 일곱, 반박 검증). 단계 끝 손질(N과 문서, 행 셋). G 정리 | N n4·n3, G g2 | running(base 1b1b651) | 목록은 `S2-END\inventory.md` |
 | S2-N1f, S2-N13, S2-CGc2, S2-G8 | 수정: `hbs_schema` 속성 시험. 물결 4 `hbs_run_store`. G 계약 행 c2. G 물결 3 `hbs_workspace` 2부 | N, G | merged: S2-N1f(8072add), S2-G8(4adfffc), S2-N13(d33de66). S2-CGc2(62dd804) | 판정은 `S2-C\decisions.md` 45, 46절, `S2-CG\decisions.md` 28, 29절 |
 | S2-G9, S2-G10 | G 물결 3: `hbs_view_source` 2부, `hbstudio` 조립 2부 | G | merged(c2b6662, c56bf87) | 판정은 `S2-CG\decisions.md` 30, 31절. 그다음 S2-G11(S2-N16a 뒤) |
 | S2-N15, S2-N15f | 물결 4: `hbs_simhost`(행 둘, 별도 검토 PASS). 후속: 사건 꺼내기, `device.safe`의 넘침, 경미 여섯 | N n1 | S2-N15 merged(adb6b5e). S2-N15f merged(7779a3b) | 판정은 `S2-C\decisions.md` 48절 |
