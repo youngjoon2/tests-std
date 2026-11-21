@@ -49,8 +49,10 @@ pub(crate) const BURST: &str = "burst";
 pub(crate) const LINGER: &str = "linger";
 
 /// The session the peer takes its wire lines from: the wire's member names are written only in
-/// `hbs_wire` and in the transcripts (design 11, rule 5).
-const PASS: &str = include_str!("../../../fixtures/s1/transcripts/pass.transcript");
+/// `hbs_wire` and in the transcripts (design 11, rule 5). It is the stage-2 re-issue `a_pass`
+/// (package S2-C3 row j3): the stage-1 transcript is a retired reference from S2-N16b on (plan
+/// W-5, `fixtures/README.md` addendum 5).
+const PASS: &str = include_str!("../../../fixtures/s2/transcripts/a_pass.transcript");
 
 /// The request of `pass` whose reply is the last line: its reply has an empty result.
 const LAST_ID: &str = "\"rpc:38\"";

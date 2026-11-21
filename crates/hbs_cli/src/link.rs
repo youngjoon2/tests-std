@@ -729,17 +729,26 @@ fn report(event: Event, said: &mut Said, err: &mut dyn Write) -> Option<Message>
 #[cfg(test)]
 mod tests {
     //! The response table of `hbs_cli.md` 11 (`hbs_cli.md` 16, "표 시험"): every reply line of
-    //! `peer_faults.transcript` and of the bundle-A `variants.lines` is put through the mapping
-    //! of `crate::reply`, and what comes out is held against the expectation written here by
-    //! hand from the table. The tests are in this module because they name the invoke method
-    //! and decode its request body, which only `src/link.rs` may (`hbs_cli.md` 9).
+    //! the session `a_peer_faults.transcript` and of the bundle-A `variants.lines` is put
+    //! through the mapping of `crate::reply`, and what comes out is held against the
+    //! expectation written here by hand from the table. The tests are in this module because
+    //! they name the invoke method and decode its request body, which only `src/link.rs` may
+    //! (`hbs_cli.md` 9).
     //!
-    //! The declaration a reply is read against is `supply@1` of the std pack for the session, and
-    //! for the variants a hand-made reading whose fields are the ones the lines carry. The slips
-    //! these catch: a reply mapped to another kind of result, a detail with another kind or text,
-    //! a value, origin, time or clock of a done reading that differs from what was received, an
-    //! unknown spelling, member, value or origin taken as understood, and an empty `detail`
-    //! taken as a text.
+    //! The sessions are the stage-2 re-issues `a_<id>` (package S2-C3 row j3): from S2-N16b on
+    //! `hbs.exe` runs with the stage-2 std pack, and the stage-1 transcripts are retired
+    //! references (plan W-5, `fixtures/README.md` addendum 5; S2-CX deletes them). The stage-1
+    //! `variants.lines` and `peer_faults_results.lines` stay true. A reply is read against
+    //! `supply@1` of `packs/std/types/supply.type.toml` or a hand-made reading whose fields are
+    //! the ones the line carries. That file holds the stage-1 bytes until the cutover S2-CX and
+    //! the stage-2 bytes after it (plan L-8); the stage-1 and the stage-2 `supply@1` declare
+    //! the same verbs `set`, `on`, `off` and the same readings `setpoint` and `output` these
+    //! replies are read against, and every expectation here holds with either. The slips these
+    //! catch:
+    //! a reply mapped to another kind of result, a detail with another kind or text, a value,
+    //! origin, time or clock of a done reading that differs from what was received, an unknown
+    //! spelling, member, value or origin taken as understood, the groups or ratings of the open
+    //! reply left out, and an empty `detail` taken as a text.
 
     use hbs_catalog::{DeviceType, Reading, ReadingClass, ReadingField, Registry, decode_type};
     use hbs_engine::{
@@ -748,8 +757,8 @@ mod tests {
     use hbs_files::parse_toml;
     use hbs_rpc::{Message, MessageKind};
     use hbs_schema::{
-        ClockName, Decimal, Detail, Dimension, Name, Nanos, Origin, Quantity, TimeInterval, TypeId,
-        UnitTable, Value, ValueType,
+        ClockName, Decimal, Detail, Dimension, Name, Nanos, Origin, Quantity, Rating, TimeInterval,
+        TypeId, UnitTable, Value, ValueType,
     };
     use hbs_wire::device::{Body, ErrorKind, Invoke, Method, SimAdvance};
 
@@ -758,10 +767,13 @@ mod tests {
     };
     use crate::why::Why;
 
-    const SESSION: &str = include_str!("../../../fixtures/s1/transcripts/peer_faults.transcript");
+    const SESSION: &str = include_str!("../../../fixtures/s2/transcripts/a_peer_faults.transcript");
     const VARIANTS: &str = include_str!("../../../fixtures/s1/transcripts/variants.lines");
     const RAW_RESULTS: &str = include_str!("../../../fixtures/s1/runs/peer_faults_results.lines");
     const SUPPLY: &str = include_str!("../../../packs/std/types/supply.type.toml");
+    /// The format line of the re-issued sessions `a_<id>`: the transcript format of bundle B,
+    /// although the sessions hold bundle-A methods only (S2-C3 row j3).
+    const SESSION_FORMAT: &str = "hbs-transcript 1 bundle B";
 
     /// One request line and the reply lines under it, with the line number of each reply.
     struct Exchange {
@@ -860,9 +872,9 @@ mod tests {
         line.field("error").unwrap().get()
     }
 
-    /// The only reply to the first request of `method` in `text`.
+    /// The only reply to the first request of `method` in the re-issued session `text`.
     fn first_reply(text: &str, method: Method) -> (Message, Message) {
-        let exchange = exchanges(text, "hbs-transcript 1 bundle A")
+        let exchange = exchanges(text, SESSION_FORMAT)
             .into_iter()
             .find(|exchange| exchange.method() == method)
             .unwrap();
@@ -878,7 +890,8 @@ mod tests {
         let supply = supply();
         let registry = Registry::new(vec![supply.clone()], UnitTable::product()).unwrap();
         let units = registry.units();
-        let manifest = "a60433e3347ce4fee2059f929633e67f12cc5e14430a53bc8d89d44357e2901f";
+        // The type-set digest of `board_a` (`fixtures/s2/digests/runs.txt`, `types board_a`).
+        let manifest = "2a591c5e1f077cdeab28fed2447c6bc177568a6b489a0f99f40d2136b0c1cde5";
         let raw: Vec<&str> = RAW_RESULTS.lines().skip(1).collect();
         let readback = |field: &str, value: &str| Observed {
             name: name(field),
@@ -904,6 +917,9 @@ mod tests {
                 },
             ),
             ("on", CallReply::Done { values: vec![] }),
+            // The engine's release of the output the first test left held (the stage-2 std
+            // pack's `supply` pairs `on` with `off`, S2-C decisions 31 items 5 and 6).
+            ("off", CallReply::Done { values: vec![] }),
             (
                 "set",
                 CallReply::DeviceRejected {
@@ -953,17 +969,22 @@ mod tests {
             ),
         ];
         let mut calls = calls.into_iter();
-        // The stage-1 simulator reports no group and no rating (`"groups":[]`,
-        // `"ratings":{}`): both are empty.
+        // The stage-2 twin reports the groups and ratings of the std pack's `supply`
+        // (`hbs_cli.md` 11.3): in the order of the reply.
+        let rating = |kind: &str, max: &str| Rating {
+            kind: name(kind),
+            min: None,
+            max: Quantity::parse(max, units).unwrap(),
+        };
         let twin = Opened {
             device: "d1".to_owned(),
             endpoint: "twin".to_owned(),
             channel: "1".to_owned(),
-            ratings: Vec::new(),
-            groups: Vec::new(),
+            ratings: vec![rating("voltage", "30 V"), rating("current", "5 A")],
+            groups: vec![name("protection"), name("watchdog"), name("remote_sense")],
         };
         let mut seen = 0;
-        for exchange in exchanges(SESSION, "hbs-transcript 1 bundle A") {
+        for exchange in exchanges(SESSION, SESSION_FORMAT) {
             let [(_, reply)] = exchange.replies.as_slice() else {
                 panic!("one reply per request in a session");
             };
@@ -1005,16 +1026,17 @@ mod tests {
                 ),
                 Method::DeviceClose | Method::Shutdown => assert_eq!(closed(reply), Closing::Done),
                 Method::SimAdvance => panic!("the replay session has no sim.advance"),
-                // Bundle B (contract 29b): a stage-1 session holds none of its methods.
+                // Bundle B (contract 29b): the session of a stage-1 test file holds none of its
+                // methods.
                 Method::DeviceSubscribe
                 | Method::DeviceMark
                 | Method::DeviceCredit
                 | Method::DeviceEvent
-                | Method::Log => panic!("a bundle-A session has no bundle-B method"),
+                | Method::Log => panic!("a session without a stream has no bundle-B method"),
             }
         }
         assert!(calls.next().is_none(), "every invoke reply was seen");
-        assert_eq!(seen, 19);
+        assert_eq!(seen, 20);
     }
 
     /// A reading declared by hand with the fields of the done line of `variants.lines`.
@@ -1083,7 +1105,7 @@ mod tests {
         // The session's reply against another registry: another digest, by its text; and the
         // same reply with an empty digest, which no record can hold as a text.
         let (_, session) = first_reply(SESSION, Method::Initialize);
-        let cited = "a60433e3347ce4fee2059f929633e67f12cc5e14430a53bc8d89d44357e2901f";
+        let cited = "2a591c5e1f077cdeab28fed2447c6bc177568a6b489a0f99f40d2136b0c1cde5";
         assert_eq!(
             initialized(&session, &manifest),
             Err(Why::Manifest(cited.to_owned()))
@@ -1307,7 +1329,7 @@ mod tests {
     fn an_error_reply_with_an_empty_detail_is_not_understood() {
         // Decision 12 of package S1-C (S1-12 2): a record cannot hold an empty text.
         let units = UnitTable::product();
-        let session = exchanges(SESSION, "hbs-transcript 1 bundle A");
+        let session = exchanges(SESSION, SESSION_FORMAT);
         let refusal = session
             .iter()
             .flat_map(|exchange| exchange.replies.iter())
@@ -1339,7 +1361,7 @@ mod tests {
         );
     }
 
-    const PASS: &str = include_str!("../../../fixtures/s1/transcripts/pass.transcript");
+    const PASS: &str = include_str!("../../../fixtures/s2/transcripts/a_pass.transcript");
 
     #[test]
     fn a_time_reply_counts_only_when_it_delivered_the_time_asked_for() {

@@ -450,8 +450,43 @@ mod tests {
         include_str!("../../../fixtures/s2/transcripts/stream_faults.transcript");
     const VARIANTS: &str = include_str!("../../../fixtures/s2/transcripts/variants.lines");
     const RAW_ITEMS: &str = include_str!("../../../fixtures/s2/runs/stream_faults_raw.lines");
-    const CONSOLE: &str = include_str!("../../../fixtures/s2/packs/std/types/console.type.toml");
-    const CAN: &str = include_str!("../../../fixtures/s2/packs/std/types/can.type.toml");
+    // The two event readings the stream messages of the reference sessions are read against:
+    // `line` of the std pack's `console@1` and `frame` of its `can@1`, declared by hand as
+    // `hbs_catalog.md` 16 gives them, in types that declare nothing else. The tests do not name
+    // the place the std pack is staged at (plan W-5, `fixtures/README.md` addendum 1), and a
+    // fixture module serves `tests/` only (the layer rule), so no pack file is read here.
+    const CONSOLE: &str = "type = \"console@1\"
+per_channel = false
+safe = \"none\"
+
+[reading.line]
+class = \"event\"
+origin = \"measured\"
+[reading.line.field.text]
+type = \"text\"
+
+[twin]
+";
+    const CAN: &str = "type = \"can@1\"
+per_channel = false
+safe = \"none\"
+
+[reading.frame]
+class = \"event\"
+origin = \"measured\"
+default_field = \"data\"
+[reading.frame.param.id]
+type = \"int\"
+filter = \"id\"
+[reading.frame.field.id]
+type = \"int\"
+[reading.frame.field.data]
+type = \"bytes\"
+[reading.frame.field.dlc]
+type = \"int\"
+
+[twin]
+";
 
     fn kind(text: &str) -> DeviceType {
         let tree = parse_toml(text.as_bytes()).unwrap();
