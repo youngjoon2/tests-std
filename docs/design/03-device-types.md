@@ -6,12 +6,17 @@
 
 | 타입 | 기본 동작(효과 등급) | 읽기, 스트림, 사건 | 선택 그룹 | 안전 상태 |
 |---|---|---|---|---|
-| `supply@1` (채널별) | `set(voltage, limit)`: setpoint, 둘 다 한계 대상. `on`: energize, 사전 조건은 설정값 되읽기. `off`: de_energize | `voltage`, `current`(측정, 레벨). `setpoint`(되읽기). `output`: on / off / tripped / unknown | `protection`(`set_ovp`, `set_ocp`, `clear_trip`은 energize, 사건 `trip`), `watchdog`(`arm`, `kick`), `remote_sense`, `ramp`(장비가 시간을 잰다), `telemetry` 스트림 | 출력 끔. 엔진이 `output`을 다시 읽어 확인한다 |
-| `relay@1` (채널별) | `close`, `open`. 역할의 `safe` 위치 반대쪽이 energize다 | `state`: closed / open / unknown. `readback`이 없으면 출처는 "지령(미확인)" | `readback`, `pulse(width)`(장비가 시간을 잰다), `metering` | 역할이 적은 위치. 포트를 열었거나 USB가 다시 잡힌 뒤에는 "알 수 없음" |
-| `debugger@1` | `connect`, `disconnect`, `reset(mode)`, `halt`, `go`, `step`, `wait_halt(timeout)`: stimulate. `write8..64(addr, value)`, `write_reg`: destructive, 영역 한계. `break_set`, `break_clear` | `state`: running / halted / disconnected / unknown. `read8..64(addr, mask)`, `reg(name, mask)`. 사건 `halted{reason, pc}` | `flash`(`load(image, verify)`: destructive, 중단 불가. 이미지 구간을 영역과 대조), `symbols`(`var(name)`), `script`(unguarded), `trace` 스트림, `target_power`(역할의 `feeds` 레일로 검사) | 역할이 적는다: 그대로 둠(기본), 정지, 분리 |
-| `console@1` | `send(text)`, `send_line(text)`, `send_bytes(data)`: stimulate | 사건 `line{text}`. `number(pattern, unit)`: 줄에서 수 하나를 뽑아 단위를 붙인다. 시작형 `capture`(로그 첨부) | `control_lines`(DTR, RTS, break) | 닫기. 포트를 열 때의 DTR/RTS 수준은 필수 설정이다 |
-| `can@1` | `send(id, data)`: stimulate | 사건 `frame{id, data, dlc}`(필터 `id`). 시작형 `log` | `fd`, `error_frames` | 버스에서 내려온다 |
-| `raw` (끝점) | `send`, `query`: unguarded | 없음 | 없음 | 없음(명시) |
+| `supply@1` (채널별) | `set(voltage, limit)`: setpoint, 둘 다 한계 대상, `setpoint`로 확인. `on`: energize, 사전 조건은 설정값 되읽기. `off`: de_energize. `on`과 `off`는 `output`으로 확인하고 상태 쌍 `output`이다 | `voltage`, `current`(측정, 레벨). `setpoint`(되읽기). `output`: on / off / tripped / unknown(`unknown`은 "모름" 낱말) | `protection`(`set_ovp`, `set_ocp`, `clear_trip`은 energize이고 쌍 `output`, 사건 `trip{cause}`), `watchdog`(`arm`, `kick`), `remote_sense`(`sense(mode)`), `ramp`(장비가 시간을 잰다), `telemetry` 스트림 | 출력 끔. 엔진이 `output`을 다시 읽어 확인한다 |
+| `relay@1` (채널별) | `close`, `open`. 역할의 `safe` 위치 반대쪽이 energize다. 둘 다 `state`로 확인하고 상태 쌍 `contact`다 | `state`: closed / open / unknown. `readback`이 없으면 출처는 "지령(미확인)" | `readback`, `pulse(width)`(energize, 쌍 `contact`, 장비가 시간을 잰다), `metering`(`current`) | 역할이 적은 위치(`open` 또는 `closed`, 기본 없음). 포트를 열었거나 USB가 다시 잡힌 뒤에는 "알 수 없음" |
+| `debugger@1` | `connect`, `disconnect`, `reset(mode)`, `halt`, `go`, `step`, `wait_halt(timeout)`: stimulate. `write8..64(addr, value)`, `write_reg`: destructive, 영역 한계. `break_set`, `break_clear` | `state`: running / halted / disconnected / unknown. `read8..64(addr, mask)`, `reg(name, mask)`. 사건 `halted{reason, pc}` | `flash`(`load(image, verify)`: destructive, 중단 불가. 이미지 구간을 영역과 대조. 레벨 `image`), `symbols`(`var(name)`), `script`(unguarded), `trace` 스트림, `target_power`(`power_on(voltage)`: energize, 역할의 `feeds` 레일로 검사. `power_off`: de_energize) | 역할이 적는다: 그대로 둠(`leave`, 기본. 아무것도 보내지 않는다), 정지(`halt`), 분리(`disconnect`) |
+| `console@1` | `send(text)`, `send_line(text)`, `send_bytes(data)`: stimulate. `close`: de_energize, `state`로 확인 | `state`: open / closed. 사건 `line{text}`. `number(pattern, unit)`: 줄에서 수 하나를 뽑아 단위를 붙인다. 시작형 `capture`(로그 첨부) | `control_lines`(DTR, RTS, break) | 닫기(`close`). 엔진이 `state`를 다시 읽어 확인한다. 포트를 열 때의 DTR/RTS 수준은 필수 설정이다 |
+| `can@1` | `send(id, data)`: stimulate. `bus_off`: de_energize, `state`로 확인 | `state`: on / off. 사건 `frame{id, data, dlc}`(필터 `id`). 시작형 `log` | `fd`, `error_frames`(사건 `error_frame{kind}`) | 버스에서 내려온다(`bus_off`). 엔진이 `state`를 다시 읽어 확인한다 |
+| `raw` (끝점) | `send(data)`, `query(data)`: unguarded | 없음 | 없음 | 없음(명시) |
+
+동작과 읽기의 철자, 그룹과 쌍둥이의 내용은 std 팩의 타입 파일이고 [hbs_catalog.md](../interfaces/hbs_catalog.md) 17.2절이 적는다. 상태 쌍(`pair`)은 보유를 잡는 동작과 그것을 놓는 안전 동작의 묶음이다(같은 문서 16.3절).
+
+- **`console`과 `can`의 안전 동작.** `close`와 `bus_off`는 `de_energize`다. 이 표가 안전 상태 쪽으로만 움직이는 동작에 주는 등급이다(`supply.off`와 같다). 그래서 콘솔과 CAN의 역할도 실행 끝에 안전화되고 엔진이 `state`를 읽어서 확인한다([ADR 0028](../adr/0028-stage-2-contract-decisions.md)의 G).
+- **아무것도 보내지 않는 위치.** 역할의 안전 위치가 아무것도 보내지 않으면(`debugger`의 `leave`) 안전 계획에 그 역할의 항목이 없다. 실행 끝에 엔진은 그 역할에 안전 요청도 확인 읽기도 보내지 않고, 그 역할은 끝 상태표에 들지 않는다. 아무것도 지령하지 않았으므로 어느 상태도 주장하지 않는다. 안전 계획을 저장한 기록 줄이 그 역할과 선언된 위치를 이유로 적는다. 종료 코드의 규칙은 바뀌지 않는다. 안전 상태가 없다고 선언한 타입(`raw`)의 역할도 같다([hbs_engine.md](../interfaces/hbs_engine.md) 16.12절).
 
 줄 조립과 스트림 대조는 엔진이 한다. 그래서 창은 한 곳에서만 판정된다.
 
@@ -25,4 +30,4 @@
 - **unguarded 동작**(`raw`, 벤더 스크립트)은 DUT 프로필의 `allow_unguarded`에 이름이 있어야 실행된다. 무장할 때 나열되고 결과에 표시된다.
 - **팩이 정의한 타입**은 같은 형식을 쓴다. 안전 상태(또는 명시적인 "없음")와 쌍둥이를 선언해야 한다. 한계 종류를 선언하면 DUT 프로필의 `[limit.*]`에 묶인다. 범용 폼, 모니터, 카탈로그, 검사, 시뮬레이션을 얻고, 전용 화면은 없다.
 - **단위는 팩이 더할 수 있다.** 기호, 차원, 기준 단위에 대한 정확한 배율을 타입 파일에 적는다(`rpm`, `Pa`, `dBm`). 어휘 분석은 단위 표를 쓰지 않으므로 문법은 그대로다.
-- **쌍둥이도 데이터다.** 타입 파일의 `[twin]`이 상태 변수, 동작의 효과, 읽기의 원천, 기본값을 적는다. `hbs_sim`이 표준 타입과 팩 타입을 같은 해석기로 돌린다.
+- **쌍둥이도 데이터다.** 타입 파일의 `[twin]`이 상태 변수, 표, 동작의 효과, 읽기의 원천, 기본값, 쌍둥이 자신의 정격, 그 안의 반응 규칙을 적는다([hbs_catalog.md](../interfaces/hbs_catalog.md) 16.5절과 16.6절). `hbs_sim`이 표준 타입과 팩 타입을 같은 해석기로 돌린다.

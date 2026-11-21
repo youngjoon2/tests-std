@@ -1,12 +1,12 @@
 //! The simulation model of the example project (contract 24, `hbs_bench.md` 5.1 and 5.3): the
-//! file against design 14 (its first rule is the design's, byte for byte), its bytes, the model
-//! fixture against the text (every condition, delay and effect, and every range), the profile
-//! that names the file, and the digest file against the digest fixture. That the digest is the
-//! SHA-256 of the bytes is `hbs_files`' test.
+//! file against design 14 (after its two comment lines it is the design's block, byte for
+//! byte), its bytes, the model fixture against the text (every condition, delay and effect, and
+//! every range), the profile that names the file, and the digest file against the digest
+//! fixture. That the digest is the SHA-256 of the bytes is `hbs_files`' test.
 //!
-//! The decoder of stage 1 does not read `emit` and `put` yet (5.3); its answer for them is the
-//! test of `model_findings`. No tree fixture is written for a stage-2 file (annex B OD-D-16):
-//! here the fixture is held against the text itself.
+//! What the decoder gives for the file is the test of `decode_files` (5.2). The fixture is also
+//! held against the text itself here, so a decoder that agreed with a wrong fixture would not
+//! pass.
 
 use hbs_bench::fixtures::{
     TEXT_DIGESTS_MODEL, TEXT_DUT_ECU_A, TEXT_SIM_ECU_A, digest_sim_ecu_a, dut_ecu_a, sim_ecu_a,
@@ -18,7 +18,7 @@ use hbs_text::ByteRange;
 
 use crate::support::{at, spell};
 
-/// Design 14, embedded: the model's first rule is its fourth TOML block.
+/// Design 14, embedded: the model is its fifth TOML block (`tests/example` lists the blocks).
 const DESIGN_14: &str = include_str!("../../../../docs/design/14-example.md");
 
 fn design_block(n: usize) -> String {
@@ -32,26 +32,32 @@ fn design_block(n: usize) -> String {
     text.to_owned()
 }
 
-/// Two comment lines, the version field `schema = 1` and an empty line before the first rule,
-/// then the block of design 14 byte for byte; every later rule follows an empty line, with or
-/// without a comment line.
+/// Two comment lines, then the block of design 14 byte for byte: the version field
+/// `schema = 1`, an empty line, and the rules; the first rule is the one the design's first test
+/// relies on, and every later rule follows an empty line, with or without a comment line.
 #[test]
-fn the_first_rule_is_the_rule_of_design_14_byte_for_byte() {
-    let rule = design_block(3);
-    assert!(rule.starts_with("[[rule]]\nwhen  = [\"main.output == on\""));
+fn after_its_two_comment_lines_the_file_is_the_model_of_design_14_byte_for_byte() {
+    let model = design_block(4);
+    let mut comments = TEXT_SIM_ECU_A.splitn(3, '\n');
+    let (Some(first_comment), Some(second_comment), Some(body)) =
+        (comments.next(), comments.next(), comments.next())
+    else {
+        panic!("the file has no two comment lines");
+    };
+    assert!(first_comment.starts_with("# ") && second_comment.starts_with("# "));
+    assert_eq!(
+        body, model,
+        "the file after its comment lines is not the design's block"
+    );
     let Some(first) = TEXT_SIM_ECU_A.find("[[rule]]") else {
         panic!("no rule");
     };
     let (head, rest) = TEXT_SIM_ECU_A.split_at(first);
     let head_lines: Vec<&str> = head.lines().collect();
     assert_eq!(head_lines.len(), 4, "{head}");
-    assert!(head_lines[0].starts_with("# ") && head_lines[1].starts_with("# "));
     assert_eq!(head_lines[2], "schema = 1");
     assert_eq!(head_lines[3], "");
-    assert!(
-        rest.starts_with(&rule),
-        "the design's rule is not the first"
-    );
+    assert!(rest.starts_with("[[rule]]\nwhen  = [\"main.output == on\""));
     for block in rest.split("\n\n").skip(1) {
         let mut lines = block.lines();
         let Some(mut first_line) = lines.next() else {

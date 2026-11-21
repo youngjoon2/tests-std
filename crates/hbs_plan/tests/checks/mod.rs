@@ -656,10 +656,9 @@ const MESSAGED: [&str; 10] = [
 ];
 
 /// Each line of `boot.messages` is the `hbs check` line of one finding of the corpus
-/// (`hbs_cli.md` 7.3, the file name for the path) with the words of design 6.9. The one
-/// difference is the line of the `duts` line that the `dut-value-missing` message names: the
-/// corpus file's (6), not the design listing's (12); positions are the corpus files' (S2-C
-/// OD-25 (a)).
+/// (`hbs_cli.md` 7.3, the file name for the path) with the words of design 6.9. Positions are
+/// the corpus files' (S2-C OD-25 (a)); the line of the `duts` line that the
+/// `dut-value-missing` message names is one of them (6), and the design listing writes it so.
 #[test]
 fn boot_messages_are_the_ten_lines_of_design_6_9_at_the_findings_of_the_corpus() {
     let Some(body) = TEXT_ERRORS_BOOT_MESSAGES.strip_prefix("hbs-messages 1\n") else {
@@ -727,12 +726,7 @@ fn boot_messages_are_the_ten_lines_of_design_6_9_at_the_findings_of_the_corpus()
         else {
             panic!("design 6.9 has no line {file} {head}");
         };
-        let worded = if finding.kind.0 == "dut-value-missing" {
-            listed.message.replace("(12행)", "(6행)")
-        } else {
-            listed.message.clone()
-        };
-        assert_eq!(message, worded, "{line}");
+        assert_eq!(message, listed.message, "{line}");
         kinds.push(finding.kind.0);
     }
     assert_eq!(kinds, MESSAGED);

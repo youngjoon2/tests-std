@@ -245,7 +245,7 @@ S2-N7 뒤에는 5.1절대로 복호한다.
 
 ### 5.3 예제 모델 `ecu_a.sim.toml` (주인: 계약 24)
 
-`fixtures/s2/example/duts/ecu_a.sim.toml`. 프로필 `ecu_a`의 `sim`이 가리키는 파일이고, `ecu_b`가 물려받는다. LF, BOM 없음, 끝 줄바꿈 하나, 탭과 줄 끝 공백 없음. 2123바이트, 50줄. 머리의 주석 두 줄 다음 3번 줄이 판 필드 `schema = 1`이다(`fixtures/README.md`). 주석 줄은 한국어이고 나머지는 ASCII다. 첫 규칙은 설계 14장의 블록 그대로다(바이트까지, `tests/ecu_a_model`이 본다). 설계 14장의 모델은 그 규칙 하나다. 나머지 일곱은 6.11절의 S1~S3과 설계 14장의 둘째 테스트가 까닭 있게 지나가게 하려고 더했다(부록 B D-3.6, 계획 1.2절).
+`fixtures/s2/example/duts/ecu_a.sim.toml`. 프로필 `ecu_a`의 `sim`이 가리키는 파일이고, `ecu_b`가 물려받는다. LF, BOM 없음, 끝 줄바꿈 하나, 탭과 줄 끝 공백 없음. 2123바이트, 50줄. 머리의 주석 두 줄 다음 3번 줄이 판 필드 `schema = 1`이다(`fixtures/README.md`). 주석 줄은 한국어이고 나머지는 ASCII다. 주석 두 줄 뒤(판 필드부터 끝까지)는 설계 14장의 모델 블록 그대로다(바이트까지, `tests/ecu_a_model`이 본다). 첫 규칙은 설계 14장의 첫 테스트의 것이다. 나머지 일곱은 6.11절의 S1~S3과 설계 14장의 테스트가 까닭 있게 지나가게 하려고 더했다(부록 B D-3.6, 계획 1.2절). 설계 14장은 처음에 첫 규칙 하나만 적었고, 단계 끝 문서 손질(꾸러미 S2-D3)이 파일 전체를 실었다(꾸러미 S2-C 결정 23절의 e1 9).
 
 | # | 줄 | `when` | `after` | 효과 | 까닭 |
 |---|---|---|---|---|---|
@@ -281,7 +281,7 @@ S2-N7 뒤에는 5.1절대로 복호한다.
 | `digest_sim_ecu_a()` | 그 파일의 `Digest`. `model.txt`의 값이다 |
 | `sim_ecu_a()` | 그 파일을 S2-N7 뒤의 `decode_sim_model`이 `UnitTable::product()`로 낼 모델: `initial` 없음, 규칙 여덟(`M1`~`M8`). 조건은 `hbs_script::fixtures::condition`으로 지었고 범위는 조건 글 안의 위치다. 효과의 글은 위 범위다 |
 
-**계약 행의 시험.** `hbs_bench/tests/ecu_a_model`: 첫 규칙이 설계 14장의 블록과 바이트까지 같다, 파일의 바이트 성질, fixture의 규칙마다 조건과 지연과 효과와 범위가 글과 같다, 시나리오가 기대는 사실(`M1`과 `M2`는 디버거의 상태만 다르다. 프로필 `[identify]`가 읽는 주소와 견주는 값을 그 파일의 글과 `dut_ecu_a()`에서 꺼내고, 모델의 규칙 하나만이 조건과 지연 없이 그 역할의 `memory` 표의 그 주소에 그 값을 `put`한다), 프로필이 이 파일을 가리킨다, 다이제스트 파일. `hbs_files/tests/model_file`: 바이트의 SHA-256이 `model.txt`와 fixture의 값이다, `parse_toml`이 읽는다. `hbs_sim/tests/twin_forms`, `tests/premises_s2`: 이 모델과 std 타입 다섯의 세계가 이 단계에 `NotInThisStage`이고, 그 기준 표(`hbs_sim.md` 13.7~13.11절)가 기대는 모델의 사실.
+**계약 행의 시험.** `hbs_bench/tests/ecu_a_model`: 주석 두 줄 뒤가 설계 14장의 모델 블록과 바이트까지 같다(단계 끝 문서 손질 전에는 첫 규칙만), 파일의 바이트 성질, fixture의 규칙마다 조건과 지연과 효과와 범위가 글과 같다, 시나리오가 기대는 사실(`M1`과 `M2`는 디버거의 상태만 다르다. 프로필 `[identify]`가 읽는 주소와 견주는 값을 그 파일의 글과 `dut_ecu_a()`에서 꺼내고, 모델의 규칙 하나만이 조건과 지연 없이 그 역할의 `memory` 표의 그 주소에 그 값을 `put`한다), 프로필이 이 파일을 가리킨다, 다이제스트 파일. `hbs_files/tests/model_file`: 바이트의 SHA-256이 `model.txt`와 fixture의 값이다, `parse_toml`이 읽는다. `hbs_sim/tests/twin_forms`, `tests/premises_s2`: 이 모델과 std 타입 다섯의 세계가 이 단계에 `NotInThisStage`이고, 그 기준 표(`hbs_sim.md` 13.7~13.11절)가 기대는 모델의 사실.
 
 ### 5.4 계획의 글자보다 더 정한 것 (계약 24)
 
@@ -877,11 +877,11 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 
 ### 27.1 데이터 (주인: 계약 23)
 
-`fixtures/s2/example/`의 파일 여덟. TOML 파일은 LF, BOM 없음, 끝 줄바꿈 하나이고, 설계 14의 코드 블록을 바이트로 옮긴 뒤 아래 줄만 더했다. 주석과 맞춘 빈칸은 설계의 글 그대로다. 주소와 식별자는 `192.0.2.x`, `localhost`, `EXAMPLE000n`, `FFFF:000n`뿐이다.
+`fixtures/s2/example/`의 파일 여덟. TOML 파일은 LF, BOM 없음, 끝 줄바꿈 하나이고, 설계 14의 코드 블록과 바이트로 같다. 계약 행(S2-C2 행 d1)은 설계의 블록을 바이트로 옮긴 뒤 아래 줄만 더했고, 단계 끝 문서 손질(꾸러미 S2-D3)이 설계 14를 이 파일들에 맞췄다(꾸러미 S2-C 결정 7절, 9절 행 b의 5, 23절의 d1 1). 주석과 맞춘 빈칸은 설계의 글 그대로다. 주소와 식별자는 `192.0.2.x`, `localhost`, `EXAMPLE000n`, `FFFF:000n`뿐이다.
 
-| 파일 | 바이트 | 줄 | 설계 14와 다른 곳 |
+| 파일 | 바이트 | 줄 | 계약 행이 설계의 블록에 더한 것 |
 |---|---|---|---|
-| `hbstudio.toml` | 106 | 11 | 설계에 없다. `schema = 1`, `[pack]`의 `"acme.relay8" = "=0.1.0"`, `[type]`의 `supply`, `relay`, `debugger`, `console`, `can` = 1 |
+| `hbstudio.toml` | 106 | 11 | 설계에 없던 파일이다. `schema = 1`, `[pack]`의 `"acme.relay8" = "=0.1.0"`, `[type]`의 `supply`, `relay`, `debugger`, `console`, `can` = 1 |
 | `duts/ecu_a.dut.toml` | 1205 | 51 | `[var]` 끝에 `alive_id = 0x123`(정수). `fixtures/s2/errors/cycle.hbt`의 `dut-value-missing`의 전제다(`hbs_script.md` 27.4, S2-C 결정 9절 행 b의 5) |
 | `duts/ecu_b.dut.toml` | 190 | 15 | 끝에 빈 줄과 `[var]`, `boot_banner = "BOOT OK"`. `ecu_b`는 `alive_id` 없는 자기 `[var]`를 쓴다 |
 | `benches/desk3.bench.toml` | 924 | 38 | `[device.con1]` 뒤에 빈 줄과 `[device.can1]`(`driver  = "std.can"`, `address = "serial:usb=FFFF:0003:EXAMPLE0003"`), `[wiring]`에 `bus = "can1"`. 이유는 29절의 10 |
@@ -923,7 +923,7 @@ pub fn decode_manifest(tree: &Tree, expected_id: Option<&str>) -> Decoded<PackMa
 
 ### 27.3 계약 행의 시험
 
-- `tests/example`: 파일마다 설계 14의 블록과 바이트로 같거나 27.1절의 줄만 더했다. 다이제스트 파일이 fixture의 값을 그 차례로 든다. fixture의 모든 범위가 글을 가리킨다. `dut_ecu_b()`의 물려받은 항목이 `dut_ecu_a()`의 것이다. `alive_id`가 `ecu_a`에 있고 `ecu_b`에 없다.
+- `tests/example`: 파일마다 설계 14의 자기 블록과 바이트로 같다(단계 끝 문서 손질 전에는 27.1절의 줄만 더한 것). 다이제스트 파일이 fixture의 값을 그 차례로 든다. fixture의 모든 범위가 글을 가리킨다. `dut_ecu_b()`의 물려받은 항목이 `dut_ecu_a()`의 것이다. `alive_id`가 `ecu_a`에 있고 `ecu_b`에 없다.
 - `tests/versions`: 23절의 읽기와 맞춤의 표. `tests/dut_values`: 18절과 3절(넓힌 `limit`). `tests/wire_lists`: 20절의 `wires_for`.
 - `tests/skeleton`: 계약 행에서는 15.1절의 골격 답과 1단계 답이었다. S2-N7 뒤에는 골격이던 함수들의 동작과 16.7절의 `extends-needs-chain`이다.
 - `tests/surface`, `tests/kind`, `tests/builders`: 새 타입의 파생 trait과 공개 필드, 종류의 철자(계약 행에서 39개, S2-N7 뒤 37개), 빌더가 새 멤버를 "선언 없음"으로 채운다.

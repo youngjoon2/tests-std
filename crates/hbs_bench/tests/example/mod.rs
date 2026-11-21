@@ -1,7 +1,7 @@
 //! The TOML files of the example project (contract 23) and their fixtures: each file against
-//! design 14 (byte for byte, or with exactly the listed lines added), every hand-written range
-//! of the fixtures against the embedded text, the digest file against the digest fixtures, and
-//! the resolved profile `ecu_b` against `ecu_a`.
+//! its block of design 14 byte for byte, every hand-written range of the fixtures against the
+//! embedded text, the digest file against the digest fixtures, and the resolved profile `ecu_b`
+//! against `ecu_a`.
 
 use hbs_bench::fixtures::{
     TEXT_BENCH_DESK3, TEXT_DESCRIPTOR_RELAY8, TEXT_DIGESTS_EXAMPLE, TEXT_DUT_ECU_A, TEXT_DUT_ECU_B,
@@ -49,39 +49,24 @@ fn check_table(text: &str, table: &TreeTable, written: &str) {
     }
 }
 
-/// The files that differ from design 14, and how: `ecu_a` adds `alive_id` to `[var]` (the
-/// premise of `dut-value-missing` in `fixtures/s2/errors/cycle.hbt`), `ecu_b` writes its own
-/// `[var]` without it, `desk3` adds the CAN interface `can1` and wires `bus` to it. The two
-/// files of the project pack are the design's blocks byte for byte.
+/// The TOML blocks of design 14, in its order: the project file (0), the type excerpt (1, not a
+/// file of the project), `ecu_a` (2), `ecu_b` (3), the model (4, `tests/ecu_a_model`), the
+/// bench (5), the project pack's manifest (6) and descriptor (7), the code command (8, not a
+/// file). Since the stage-end document pass (S2-D3, S2-C decisions 7, 9 row b 5 and 23 d1 1)
+/// the design prints the files as they are: `ecu_a` with `alive_id` (the premise of
+/// `dut-value-missing` in `fixtures/s2/errors/cycle.hbt`), `ecu_b` with its own `[var]`
+/// without it, `desk3` with the CAN interface `can1` wired to `bus`, and `hbstudio.toml`.
 #[test]
-fn every_toml_file_is_design_14_with_exactly_the_listed_lines() {
-    assert_eq!(
-        TEXT_DUT_ECU_A,
-        design_block(1) + "alive_id = 0x123\n",
-        "ecu_a"
-    );
-    assert_eq!(
-        TEXT_DUT_ECU_B,
-        design_block(2) + "\n[var]\nboot_banner = \"BOOT OK\"\n",
-        "ecu_b"
-    );
-    let bench = design_block(4)
-        .replace(
-            "settings = { dtr = false, rts = false }\n",
-            "settings = { dtr = false, rts = false }\n\n[device.can1]\ndriver  = \"std.can\"\naddress = \"serial:usb=FFFF:0003:EXAMPLE0003\"\n",
-        )
-        .replace("uart = \"con1\"\n", "uart = \"con1\"\nbus = \"can1\"\n");
-    assert_eq!(TEXT_BENCH_DESK3, bench, "desk3");
-    assert_eq!(TEXT_MANIFEST_RELAY8, design_block(5), "pack.toml");
+fn every_toml_file_is_its_block_of_design_14_byte_for_byte() {
+    assert_eq!(TEXT_PROJECT_EXAMPLE, design_block(0), "hbstudio.toml");
+    assert_eq!(TEXT_DUT_ECU_A, design_block(2), "ecu_a");
+    assert_eq!(TEXT_DUT_ECU_B, design_block(3), "ecu_b");
+    assert_eq!(TEXT_BENCH_DESK3, design_block(5), "desk3");
+    assert_eq!(TEXT_MANIFEST_RELAY8, design_block(6), "pack.toml");
     assert_eq!(
         TEXT_DESCRIPTOR_RELAY8,
-        design_block(6),
+        design_block(7),
         "relay8.driver.toml"
-    );
-    // The project file is not in design 14 (plan OD-12 (a)); its text is pinned here.
-    assert_eq!(
-        TEXT_PROJECT_EXAMPLE,
-        "schema = 1\n\n[pack]\n\"acme.relay8\" = \"=0.1.0\"\n\n[type]\nsupply = 1\nrelay = 1\ndebugger = 1\nconsole = 1\ncan = 1\n"
     );
 }
 
