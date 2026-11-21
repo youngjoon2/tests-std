@@ -232,3 +232,4 @@
   - `hbs run tests\boot.hbt --dut duts\ecu_a.dut.toml --simulated --out runs`(설계 14장): 종료 0, 두 테스트 `통과`
   - 같은 실행을 `duts\ecu_b.dut.toml`로: 종료 0, 두 테스트 `통과`
   - 모든 실행이 `hbs: 팩 자리 user: 쓸 수 없음(이 단계에서 읽지 않음)`을 쓴다(2단계의 사용자 팩 자리, `hbs_cli.md` 20.12의 5).
+- 2026-11-22: 소유자 화면 확인표 1차를 페이지로 냄: https://claude.ai/artifact/3KMj4qcXkBAooecBMVmqsV (화면별 20묶음 70항목, `ux.md` 12절 목록 전부, 손순서와 답 칸. 답은 그 페이지의 `answers` 모음에 항목 id로 남고 주도 세션이 읽는다). 원천은 `ux.md` 12절이고, 항목 JSON은 주도 세션의 scratch에서 만들었다(main `d03d7e4`).
