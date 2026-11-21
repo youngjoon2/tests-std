@@ -16,9 +16,13 @@
 //! the lines of `hbs_cli.md` 21.5 and 8.5 up to `LOG_LINES_MAX` lines of a run, a request of the
 //! adapter is answered `unsupported` (21.3), and a line `hbs_rpc` could not read and what was
 //! dropped are said with the messages of 8.5. None of that goes into the record or changes a
-//! result. The events are taken at most [`EVENTS_AT_ONCE`] at a time: a simulator that writes
-//! without pause cannot keep the host from its reply or from the limit (`hbs_cli.md` 6.4,
-//! `hbs_rpc.md`: the engine host does not wait without a limit). The host writes one request
+//! result. An answer `unsupported` refused before it was written while the connection is alive
+//! is counted, and the count said at the end of the session (S2-C decisions 51, C12). The events
+//! are taken at most [`EVENTS_AT_ONCE`] between two looks at the reply and at the limit, the
+//! messages handed to the caller among them, whichever calls of [`Link::next`] took them: a
+//! simulator that writes without pause, stderr or messages, cannot keep the host from its reply
+//! or from the limit (`hbs_cli.md` 6.4, 21.9 item 8; `hbs_rpc.md`: the engine host does not wait
+//! without a limit; S2-C decisions 51, C10). The host writes one request
 //! and waits for its answer before the next (the simulator takes at most `EVENT_CAPACITY`
 //! requests ahead of their answers; decision 15 of package S1-C, S1-14 2); a `device.credit` is
 //! a notification and is not answered. A request that got no reply within the limit stays
@@ -51,7 +55,7 @@ use hbs_wire::device::{
 };
 use hbs_wire::{Known, PROTOCOL, RawJson, WireError};
 
-use crate::intake::{self, Received, Subscriptions};
+use crate::intake::{self, Received, Subscriptions, Unpassed, Unserved};
 use crate::limits::{CALL_DEADLINE_MS, LOG_LINES_MAX, STREAM_CREDIT};
 use crate::reply::Opened;
 use crate::text::{self, say};
@@ -63,13 +67,15 @@ const HOST_NAME: &str = "hbs";
 /// `driver` of every `device.open` of a simulation session (`hbs_wire.md` 7).
 const SIM_DRIVER: &str = "sim";
 
-/// The most events taken in one go: in one poll of a waiting reply, after a reply came, and at
-/// the end of the session. A receive queue that nothing writes to any more holds at most
-/// `EVENT_CAPACITY` + 1 events, each with up to two reports of what was dropped ahead of it,
-/// then two reports and the last event (`hbs_rpc.md`, contract 20): fewer than this. So one
-/// batch takes all that is left once the simulator exited, and all a simulator wrote before a
-/// reply once that reply came; and a simulator that keeps writing holds the host for one batch
-/// at most before it looks at the reply and at the limit again.
+/// The most events taken in one go: between two looks at a waiting reply and at its limit
+/// (said, or handed to the caller as messages, over as many calls of [`Link::next`] as it takes),
+/// after a reply came, and at the end of the session. A receive queue that nothing writes to any
+/// more holds at most `EVENT_CAPACITY` + 1 events, each with up to two reports of what was
+/// dropped ahead of it, then two reports and the last event (`hbs_rpc.md`, contract 20): fewer
+/// than this. So one batch takes all that is left once the simulator exited, and all a simulator
+/// wrote before a reply once that reply came; and a simulator that keeps writing, stderr or
+/// messages, holds the host for one batch at most before it looks at the reply and at the limit
+/// again (S2-C decisions 51, C10).
 const EVENTS_AT_ONCE: usize = 4 * EVENT_CAPACITY;
 
 const _: () = assert!(3 * (EVENT_CAPACITY + 1) + 3 <= EVENTS_AT_ONCE);
@@ -86,15 +92,95 @@ pub(crate) enum Answer {
     Elapsed,
 }
 
-/// One request written, whose answer has not been taken yet.
-pub(crate) struct Exchange {
-    reply: PendingResponse,
+/// One request written, whose answer has not been taken yet. `R` is the future of its reply:
+/// that of `hbs_rpc`, or one a unit test makes.
+pub(crate) struct Exchange<R: Future = PendingResponse> {
+    reply: R,
     /// When it was written: `sim_reply` counts from here, however many events come meanwhile.
     written: Instant,
+    /// The events taken since the reply and the limit were last looked at, said or handed to
+    /// the caller: [`EVENTS_AT_ONCE`] at most before they are looked at again.
+    unlooked: usize,
     /// The reply, once its future was ready; the events read before it are served first.
-    ready: Option<Result<Message, RequestError>>,
+    ready: Option<R::Output>,
     /// The events taken since the reply was ready: one batch at most before it is handed over.
     after: usize,
+}
+
+impl<R: Future + Unpin> Exchange<R> {
+    /// The exchange of a request written now.
+    fn new(reply: R) -> Exchange<R> {
+        Exchange {
+            reply,
+            written: Instant::now(),
+            unlooked: 0,
+            ready: None,
+            after: 0,
+        }
+    }
+
+    /// The next thing the exchange gives ([`Link::next`]): a message `serve` gives back, the
+    /// reply's output, or the limit `limit` passing since the request was written. The events
+    /// of `events` are taken meanwhile, one batch at most between two looks at the reply and at
+    /// the limit, those `serve` acts on (a request of the adapter, answered there) and those it
+    /// gives back included, over as many calls as it takes. Once the reply's future is ready,
+    /// the events that are there are served first, one batch at most.
+    fn step<E: Stream<Item = Event> + Unpin>(
+        &mut self,
+        events: &mut Option<E>,
+        said: &mut Said,
+        err: &mut dyn Write,
+        limit: Duration,
+        serve: &mut dyn FnMut(Message) -> Option<Message>,
+    ) -> Step<R::Output> {
+        loop {
+            if self.ready.is_none() {
+                let left = limit.saturating_sub(self.written.elapsed());
+                let mut waiting = Waiting {
+                    reply: &mut self.reply,
+                    unlooked: &mut self.unlooked,
+                    events: &mut *events,
+                    said: &mut *said,
+                    err: &mut *err,
+                };
+                match wait_until(&mut waiting, left) {
+                    Ok(Got::Message(message)) => match serve(message) {
+                        Some(stream) => return Step::Message(stream),
+                        None => continue,
+                    },
+                    Ok(Got::Reply(reply)) => self.ready = Some(reply),
+                    Err(Elapsed) => return Step::Elapsed,
+                }
+            }
+            let mut context = Context::from_waker(Waker::noop());
+            while self.after < EVENTS_AT_ONCE {
+                self.after += 1;
+                match take(events, said, err, &mut context) {
+                    Took::Message(message) => {
+                        if let Some(stream) = serve(message) {
+                            return Step::Message(stream);
+                        }
+                    }
+                    Took::Said => {}
+                    Took::Idle => break,
+                }
+            }
+            return match self.ready.take() {
+                Some(reply) => Step::Reply(reply),
+                None => unreachable!("the answer of an exchange is taken once"),
+            };
+        }
+    }
+}
+
+/// What one step of the wait for an exchange gives ([`Exchange::step`]).
+enum Step<O> {
+    /// A message the caller is to serve, which came before the answer.
+    Message(Message),
+    /// The reply's future gave this.
+    Reply(O),
+    /// The limit passed without a reply.
+    Elapsed,
 }
 
 /// What [`Link::next`] gives.
@@ -142,13 +228,24 @@ pub(crate) struct Link {
     /// connection within it.
     stalled: bool,
     said: Said,
+    /// The `device.event` messages that came while the engine did not run and did not pass the
+    /// checks 1 to 3 of `hbs_cli.md` 21.3 (S2-C decisions 51, C7).
+    unserved: Unserved,
+    /// The answers `unsupported` refused before they were written while the connection was
+    /// alive (S2-C decisions 51, C12).
+    unanswered: u64,
 }
 
-/// What the end of a session gives: how the simulator ended, and the messages of it that were
-/// received past `LOG_LINES_MAX` lines and not written (`hbs_cli.md` 21.5).
+/// What the end of a session gives: how the simulator ended, and what is said of the session
+/// after that wait (`hbs_cli.md` 21.5, 21.9 items 5 and 6): the messages of it that were
+/// received past `LOG_LINES_MAX` lines and not written, the `device.event` messages no engine
+/// took that did not pass the checks 1 to 3, and the answers `unsupported` refused while the
+/// connection was alive.
 pub(crate) struct Ended {
     pub reaped: Reaped,
     pub unsaid: u64,
+    pub unserved: Unserved,
+    pub unanswered: u64,
 }
 
 /// The lane a request or notification of `method` is written on: the one its class names.
@@ -192,6 +289,8 @@ impl Link {
                 streams: Subscriptions::default(),
                 stalled: false,
                 said: Said::default(),
+                unserved: Unserved::default(),
+                unanswered: 0,
             }),
             Ok(Err(error)) => Err(Why::Launch(error.to_string())),
             Err(Elapsed) => Err(Why::Deadline),
@@ -201,6 +300,13 @@ impl Link {
     /// The opened roles, in the order they were opened.
     pub(crate) fn opened(&self) -> &[(Name, Opened)] {
         &self.opened
+    }
+
+    /// Counts a `device.event` that came while the engine did not run and did not pass the
+    /// checks 1 to 3 of `hbs_cli.md` 21.3: it goes to no engine and no record, and the count is
+    /// said at the end of the session (S2-C decisions 51, C7).
+    pub(crate) fn unserved(&mut self, unpassed: &Unpassed) {
+        self.unserved.count(unpassed);
     }
 
     /// Keeps what `role` was opened as.
@@ -411,12 +517,7 @@ impl Link {
             .connection
             .request_in(lane(method), method.as_str(), Some(&params))
         {
-            Ok(reply) => Ok(Exchange {
-                reply,
-                written: Instant::now(),
-                ready: None,
-                after: 0,
-            }),
+            Ok(reply) => Ok(Exchange::new(reply)),
             Err(error) => Err(Answer::NotWritten(self.refused(&error))),
         }
     }
@@ -434,85 +535,39 @@ impl Link {
 
     /// The next thing the outstanding request `exchange` gives: a `device.event` that came
     /// before its answer, or its answer (`hbs_cli.md` 5, 21.2). The reply is awaited up to
-    /// `sim_reply` from when the request was written, the events served meanwhile; once its
-    /// future is ready, the events that are there (all the simulator wrote before the reply,
+    /// `sim_reply` from when the request was written, the events served meanwhile; after one
+    /// batch of events ([`EVENTS_AT_ONCE`], the messages given to the caller and the requests of
+    /// the adapter answered here among them, over as many calls as it takes) the reply that is
+    /// there and the limit are looked at before the next event is taken (6.4, 21.9 item 8). Once
+    /// its future is ready, the events that are there (all the simulator wrote before the reply,
     /// contract 29a) are served first, one batch at most. After the limit the request stays
     /// outstanding, is not awaited any longer, and the link is [`Link::stalled`]. Nothing is
     /// sent again.
     pub(crate) fn next(&mut self, exchange: &mut Exchange, err: &mut dyn Write) -> Next {
-        loop {
-            if exchange.ready.is_none() {
-                let left = self.sim_reply.saturating_sub(exchange.written.elapsed());
-                let mut waiting = Waiting {
-                    reply: &mut exchange.reply,
-                    events: &mut self.events,
-                    said: &mut self.said,
-                    err: &mut *err,
-                };
-                match wait_until(&mut waiting, left) {
-                    Ok(Got::Message(message)) => match self.served(message) {
-                        Some(stream) => return Next::Stream(stream),
-                        None => continue,
-                    },
-                    Ok(Got::Reply(reply)) => exchange.ready = Some(reply),
-                    Err(Elapsed) => {
-                        self.stalled = true;
-                        return Next::Answer(Answer::Elapsed);
-                    }
-                }
-            }
-            let mut context = Context::from_waker(Waker::noop());
-            while exchange.after < EVENTS_AT_ONCE {
-                exchange.after += 1;
-                match take(&mut self.events, &mut self.said, err, &mut context) {
-                    Took::Message(message) => {
-                        if let Some(stream) = self.served(message) {
-                            return Next::Stream(stream);
-                        }
-                    }
-                    Took::Said => {}
-                    Took::Idle => break,
-                }
-            }
-            return Next::Answer(match exchange.ready.take() {
-                Some(Ok(message)) => Answer::Reply(message),
-                Some(Err(RequestError::NoResponse(reason))) => Answer::Lost(Why::ended(&reason)),
-                None => unreachable!("the answer of an exchange is taken once"),
-            });
-        }
-    }
-
-    /// A message for the link to act on: a `device.event` goes to the caller; a request of the
-    /// adapter is answered `unsupported` (`hbs_cli.md` 21.3, "어댑터의 요청"; its line was said).
-    fn served(&mut self, message: Message) -> Option<Message> {
-        match intake::received(&message) {
-            Received::Stream => Some(message),
-            Received::Request(id) => {
-                self.unsupported(&id);
-                None
-            }
-            Received::Log { .. } | Received::Other => None,
-        }
-    }
-
-    /// Answers the adapter's request `id` with the error object `unsupported` without a
-    /// `detail` (`hbs_wire.md` 3). The answer is no part of the run: a refusal to write it is
-    /// the connection's end or a full queue, which the outstanding exchange meets in its turn.
-    fn unsupported(&self, id: &Id) {
-        let kind = ErrorKind::Unsupported;
-        let error = ErrorObject {
-            code: kind.code(),
-            message: kind.as_str().to_owned(),
-            data: ErrorData {
-                kind: Known::Known(kind),
-                detail: None,
-            },
+        let connection = &self.connection;
+        let unanswered = &mut self.unanswered;
+        let mut serve = |message: Message| {
+            served(message, unanswered, |id, outcome| {
+                connection.respond(id, outcome).map(drop)
+            })
         };
-        match error.encode() {
-            Ok(raw) => {
-                let _answered = self.connection.respond(id, Outcome::Error(&raw));
+        let step = exchange.step(
+            &mut self.events,
+            &mut self.said,
+            err,
+            self.sim_reply,
+            &mut serve,
+        );
+        match step {
+            Step::Message(stream) => Next::Stream(stream),
+            Step::Reply(Ok(message)) => Next::Answer(Answer::Reply(message)),
+            Step::Reply(Err(RequestError::NoResponse(reason))) => {
+                Next::Answer(Answer::Lost(Why::ended(&reason)))
             }
-            Err(error) => unreachable!("the error object unsupported encodes: {error:?}"),
+            Step::Elapsed => {
+                self.stalled = true;
+                Next::Answer(Answer::Elapsed)
+            }
         }
     }
 
@@ -556,7 +611,59 @@ impl Link {
         Ended {
             reaped,
             unsaid: self.said.unshown,
+            unserved: self.unserved,
+            unanswered: self.unanswered,
         }
+    }
+}
+
+/// A message for the link to act on: a `device.event` goes back to the caller; a request of the
+/// adapter is answered `unsupported` through `respond` (`hbs_cli.md` 21.3, "어댑터의 요청"; its
+/// line was said), and an answer refused while the connection is alive is counted in
+/// `unanswered` ([`answer_unsupported`]).
+fn served(
+    message: Message,
+    unanswered: &mut u64,
+    respond: impl FnOnce(&Id, Outcome<'_>) -> Result<(), hbs_rpc::Error>,
+) -> Option<Message> {
+    match intake::received(&message) {
+        Received::Stream => Some(message),
+        Received::Request(id) => {
+            if answer_unsupported(&id, respond) {
+                *unanswered = unanswered.saturating_add(1);
+            }
+            None
+        }
+        Received::Log { .. } | Received::Other => None,
+    }
+}
+
+/// Answers the adapter's request `id` with the error object `unsupported` without a `detail`
+/// (`hbs_wire.md` 3) through `respond`. The answer is no part of the run. True when it was
+/// refused before it was written while the connection is alive (a full send queue, `hbs_rpc`'s
+/// refusals other than `Closed`): that is not lost without a word, it is counted and the count
+/// said at the end of the session (S2-C decisions 51, C12). A refusal of a closed connection is
+/// not counted: the outstanding exchange meets that end in its turn.
+fn answer_unsupported(
+    id: &Id,
+    respond: impl FnOnce(&Id, Outcome<'_>) -> Result<(), hbs_rpc::Error>,
+) -> bool {
+    let kind = ErrorKind::Unsupported;
+    let error = ErrorObject {
+        code: kind.code(),
+        message: kind.as_str().to_owned(),
+        data: ErrorData {
+            kind: Known::Known(kind),
+            detail: None,
+        },
+    };
+    let raw = match error.encode() {
+        Ok(raw) => raw,
+        Err(error) => unreachable!("the error object unsupported encodes: {error:?}"),
+    };
+    match respond(id, Outcome::Error(&raw)) {
+        Ok(()) => false,
+        Err(error) => error.kind != hbs_rpc::ErrorKind::Closed,
     }
 }
 
@@ -590,12 +697,16 @@ enum Got<O> {
 }
 
 /// A request's reply, awaited while the events of its connection are taken (`hbs_rpc.md`: the
-/// caller keeps consuming `Events` while it waits for a response). Each poll takes one batch of
-/// events at most, ends at a message the link acts on, and then looks at the reply; when the
-/// batch was cut short, the poll wakes its own thread, so `wait_until` looks at the limit and
-/// polls again at once.
+/// caller keeps consuming `Events` while it waits for a response). `unlooked` counts the events
+/// taken since the reply was last looked at, over the polls of every `Waiting` of the exchange:
+/// a poll takes events until that count is one batch, ends at a message the link acts on (which
+/// counts too), and then looks at the reply and starts the count again. When the batch was cut
+/// short, the poll wakes its own thread, so `wait_until` looks at the limit and polls again at
+/// once. So a simulator that keeps writing, stderr or messages, does not keep the reply that is
+/// there or the limit from being looked at (S2-C decisions 51, C10).
 struct Waiting<'a, 'b, R, E> {
     reply: &'a mut R,
+    unlooked: &'a mut usize,
     events: &'a mut Option<E>,
     said: &'a mut Said,
     err: &'a mut (dyn Write + 'b),
@@ -611,16 +722,20 @@ where
     fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Got<R::Output>> {
         let this = self.get_mut();
         let mut cut = true;
-        for _ in 0..EVENTS_AT_ONCE {
+        while *this.unlooked < EVENTS_AT_ONCE {
             match take(this.events, this.said, this.err, context) {
-                Took::Message(message) => return Poll::Ready(Got::Message(message)),
-                Took::Said => {}
+                Took::Message(message) => {
+                    *this.unlooked += 1;
+                    return Poll::Ready(Got::Message(message));
+                }
+                Took::Said => *this.unlooked += 1,
                 Took::Idle => {
                     cut = false;
                     break;
                 }
             }
         }
+        *this.unlooked = 0;
         let polled = Pin::new(&mut *this.reply).poll(context);
         if polled.is_pending() && cut {
             // More events may be ready, and nothing wakes the thread for events that were
@@ -1576,18 +1691,26 @@ mod refused {
 #[cfg(test)]
 mod waiting {
     //! The wait for a reply while the events of the connection are taken (`hbs_cli.md` 5, 6.4,
-    //! 21.3, 21.5): a stream that always has another event ready stands for a simulator that
-    //! writes without pause, and the reply is a future whose looks are counted. Nothing here
-    //! takes real time.
+    //! 21.3, 21.5, 21.9 item 8): a stream that always has another event ready stands for a
+    //! simulator that writes without pause (stderr, `device.event` messages, or requests of the
+    //! adapter), and the reply is a future whose looks are counted. Nothing here takes real time:
+    //! a limit of zero is a limit that has passed, and a reply that is ready never waits. Each
+    //! wait is driven as `Link::next` drives it ([`Exchange::step`], one call after another), and
+    //! the test's own loop stops at a bound and fails, so a wait that never ends fails the test
+    //! instead of hanging it.
     //!
     //! The slips these catch: events drained until the stream runs dry before the reply is
-    //! looked at (the stream fails the test after one batch without a look), a reply that came
-    //! and is not taken, a limit that is not looked at while events keep coming, a batch cut
-    //! short that does not wake its thread (the wait would sleep out the limit instead of saying
-    //! the events), stderr bytes not passed on as received, a `device.event` said instead of
-    //! given to the caller or given after a reply that was ready, a request of the adapter not
-    //! given to be answered, and the `log` lines of a run not bounded by `LOG_LINES_MAX` or the
-    //! ones past it not counted.
+    //! looked at (the stream fails the test after one batch without a look), a message handed
+    //! to the caller or a request of the adapter answered without counting towards that batch
+    //! (S2-C decisions 51, C10: a simulator writing messages without pause kept the host from the
+    //! reply that was there and from the limit), the count of a batch started again at each
+    //! call, a reply that came and is not taken, a limit that is not looked at while events keep
+    //! coming, a batch cut short that does not wake its thread (the wait would sleep out the
+    //! limit instead of saying the events), stderr bytes not passed on as received, a
+    //! `device.event` said instead of given to the caller or given after a reply that was ready,
+    //! a request of the adapter not given to be answered, an answer `unsupported` refused while
+    //! the connection is alive not counted (C12) or one of a closed connection counted, and the
+    //! `log` lines of a run not bounded by `LOG_LINES_MAX` or the ones past it not counted.
 
     use std::cell::Cell;
     use std::future::Future;
@@ -1600,14 +1723,24 @@ mod waiting {
 
     use futures::Stream;
     use futures::future::{pending, ready};
-    use hbs_rpc::{Elapsed, Event, Message, wait_until};
+    use hbs_rpc::{Elapsed, Error, ErrorKind, Event, Id, Message, Outcome, wait_until};
 
-    use super::{EVENTS_AT_ONCE, Got, Said, Waiting, batch};
+    use super::{EVENTS_AT_ONCE, Exchange, Got, Said, Step, Waiting, batch, served};
+    use crate::intake::{self, Received};
     use crate::limits::LOG_LINES_MAX;
 
     const S1_BOOT: &str = include_str!("../../../fixtures/s2/transcripts/s1_boot.transcript");
     const STREAM_FAULTS: &str =
         include_str!("../../../fixtures/s2/transcripts/stream_faults.transcript");
+    const SIM_FAULTS: &str =
+        include_str!("../../../fixtures/s2/transcripts/a_sim_faults.transcript");
+
+    /// A limit no test waits out: it is given only with a reply that is ready.
+    const LONG: Duration = Duration::from_secs(3600);
+
+    /// How many steps a test drives a wait at most before it fails: far past what the bound of
+    /// 6.4 allows (one batch before the reply is looked at, one after it was ready).
+    const STEPS: usize = 8 * EVENTS_AT_ONCE;
 
     /// The one `< ` line of `transcript` that holds `text`, as a message.
     fn line_with(transcript: &str, text: &str) -> Message {
@@ -1622,6 +1755,19 @@ mod waiting {
         Message::parse(line.as_bytes()).unwrap()
     }
 
+    /// The mark request of `s1_boot`, standing for a request of the adapter.
+    fn request() -> Message {
+        Message::parse(
+            S1_BOOT
+                .lines()
+                .filter_map(|line| line.strip_prefix("> "))
+                .find(|line| line.contains("\"device.mark\""))
+                .unwrap()
+                .as_bytes(),
+        )
+        .unwrap()
+    }
+
     /// Counts shared by the stream and the reply: the events taken in all, and since the reply
     /// was last looked at.
     #[derive(Clone, Default)]
@@ -1631,11 +1777,27 @@ mod waiting {
         looks: Rc<Cell<usize>>,
     }
 
-    /// A stream with `left` events ready (`None`: without end), each one stderr byte `e`; then
-    /// it has none ready. More than one batch without a look at the reply fails the test.
+    /// A stream with `left` events ready (`None`: without end), each one `event`; then it has
+    /// none ready. More than one batch without a look at the reply fails the test.
     struct Flood {
         counts: Counts,
         left: Option<usize>,
+        event: Event,
+    }
+
+    impl Flood {
+        /// A stream whose events are one stderr byte `e` each.
+        fn stderr(counts: &Counts, left: Option<usize>) -> Flood {
+            Flood::of(counts, left, Event::Stderr(b"e".to_vec()))
+        }
+
+        fn of(counts: &Counts, left: Option<usize>, event: Event) -> Flood {
+            Flood {
+                counts: counts.clone(),
+                left,
+                event,
+            }
+        }
     }
 
     impl Stream for Flood {
@@ -1649,11 +1811,11 @@ mod waiting {
             let since = self.counts.since_look.get() + 1;
             assert!(
                 since <= EVENTS_AT_ONCE,
-                "{since} events said without a look at the reply"
+                "{since} events taken without a look at the reply"
             );
             self.counts.since_look.set(since);
             self.counts.taken.set(self.counts.taken.get() + 1);
-            Poll::Ready(Some(Event::Stderr(b"e".to_vec())))
+            Poll::Ready(Some(self.event.clone()))
         }
     }
 
@@ -1661,6 +1823,15 @@ mod waiting {
     struct Looked<F> {
         counts: Counts,
         reply: F,
+    }
+
+    impl<F> Looked<F> {
+        fn new(counts: &Counts, reply: F) -> Looked<F> {
+            Looked {
+                counts: counts.clone(),
+                reply,
+            }
+        }
     }
 
     impl<F: Future + Unpin> Future for Looked<F> {
@@ -1682,21 +1853,59 @@ mod waiting {
         }
     }
 
+    /// How a wait driven step by step ended: what it gave last, the messages it gave the caller
+    /// before, and the messages `serve` answered (requests of the adapter).
+    struct Driven<O> {
+        end: Step<O>,
+        given: usize,
+        answered: usize,
+    }
+
+    /// Drives `exchange` as `Link::next` does, its messages from `events`, until it gives a
+    /// reply or the limit `limit` passes, at most [`STEPS`] steps. `serve` gives a stream
+    /// message back to the caller and answers a request of the adapter (`hbs_cli.md` 21.3).
+    fn drive<R: Future + Unpin>(
+        exchange: &mut Exchange<R>,
+        events: &mut Option<Flood>,
+        limit: Duration,
+    ) -> Driven<R::Output> {
+        let mut err = Vec::new();
+        let mut said = Said::default();
+        let mut answered = 0;
+        let mut serve = |message: Message| match intake::received(&message) {
+            Received::Stream => Some(message),
+            _ => {
+                answered += 1;
+                None
+            }
+        };
+        let mut given = 0;
+        for _ in 0..STEPS {
+            match exchange.step(events, &mut said, &mut err, limit, &mut serve) {
+                Step::Message(_) => given += 1,
+                end => {
+                    return Driven {
+                        end,
+                        given,
+                        answered,
+                    };
+                }
+            }
+        }
+        panic!("the wait did not end within {STEPS} steps while messages kept coming");
+    }
+
     #[test]
     fn a_reply_that_came_is_taken_however_many_events_keep_coming() {
         let counts = Counts::default();
-        let mut events = Some(Flood {
-            counts: counts.clone(),
-            left: None,
-        });
-        let mut reply = Looked {
-            counts: counts.clone(),
-            reply: ready(7),
-        };
+        let mut events = Some(Flood::stderr(&counts, None));
+        let mut reply = Looked::new(&counts, ready(7));
+        let mut unlooked = 0;
         let mut err = Vec::new();
         let mut said = Said::default();
         let mut waiting = Waiting {
             reply: &mut reply,
+            unlooked: &mut unlooked,
             events: &mut events,
             said: &mut said,
             err: &mut err,
@@ -1714,18 +1923,14 @@ mod waiting {
     #[test]
     fn without_a_reply_the_limit_is_looked_at_after_one_batch() {
         let counts = Counts::default();
-        let mut events = Some(Flood {
-            counts: counts.clone(),
-            left: None,
-        });
-        let mut reply = Looked {
-            counts: counts.clone(),
-            reply: pending::<()>(),
-        };
+        let mut events = Some(Flood::stderr(&counts, None));
+        let mut reply = Looked::new(&counts, pending::<()>());
+        let mut unlooked = 0;
         let mut err = Vec::new();
         let mut said = Said::default();
         let mut waiting = Waiting {
             reply: &mut reply,
+            unlooked: &mut unlooked,
             events: &mut events,
             said: &mut said,
             err: &mut err,
@@ -1742,18 +1947,14 @@ mod waiting {
     fn a_batch_cut_short_wakes_its_thread_and_a_dry_stream_does_not() {
         for (left, cut) in [(None, true), (Some(3), false)] {
             let counts = Counts::default();
-            let mut events = Some(Flood {
-                counts: counts.clone(),
-                left,
-            });
-            let mut reply = Looked {
-                counts: counts.clone(),
-                reply: pending::<()>(),
-            };
+            let mut events = Some(Flood::stderr(&counts, left));
+            let mut reply = Looked::new(&counts, pending::<()>());
+            let mut unlooked = 0;
             let mut err = Vec::new();
             let mut said = Said::default();
             let mut waiting = Waiting {
                 reply: &mut reply,
+                unlooked: &mut unlooked,
                 events: &mut events,
                 said: &mut said,
                 err: &mut err,
@@ -1769,20 +1970,72 @@ mod waiting {
     }
 
     #[test]
+    fn stream_messages_without_pause_keep_neither_a_reply_that_came_nor_the_limit_from_the_host() {
+        // The banner of `s1_boot`, a `device.event`, always ready (C10). A reply that is ready
+        // is taken after one batch of messages and the batch that is there once it was ready;
+        // without a reply the limit that passed ends the wait after one batch.
+        let banner = line_with(S1_BOOT, "BOOT OK");
+        let counts = Counts::default();
+        let mut events = Some(Flood::of(&counts, None, Event::Message(banner.clone())));
+        let mut exchange = Exchange::new(Looked::new(&counts, ready(7)));
+        let driven = drive(&mut exchange, &mut events, LONG);
+        assert!(matches!(driven.end, Step::Reply(7)));
+        assert!(
+            driven.given <= 2 * EVENTS_AT_ONCE,
+            "{} messages before the reply",
+            driven.given
+        );
+        assert_eq!(driven.answered, 0);
+
+        let counts = Counts::default();
+        let mut events = Some(Flood::of(&counts, None, Event::Message(banner)));
+        let mut exchange = Exchange::new(Looked::new(&counts, pending::<()>()));
+        let driven = drive(&mut exchange, &mut events, Duration::ZERO);
+        assert!(matches!(driven.end, Step::Elapsed));
+        assert!(
+            driven.given <= EVENTS_AT_ONCE,
+            "{} messages after the limit passed",
+            driven.given
+        );
+        assert!(counts.looks.get() >= 1);
+    }
+
+    #[test]
+    fn requests_of_the_adapter_without_pause_keep_neither_a_reply_that_came_nor_the_limit_from_the_host()
+     {
+        // A request of the adapter always ready, each answered where it is taken (C10): the
+        // wait does not go back to the caller between them, and still ends.
+        let counts = Counts::default();
+        let mut events = Some(Flood::of(&counts, None, Event::Message(request())));
+        let mut exchange = Exchange::new(Looked::new(&counts, pending::<()>()));
+        let driven = drive(&mut exchange, &mut events, Duration::ZERO);
+        assert!(matches!(driven.end, Step::Elapsed));
+        assert_eq!(driven.given, 0);
+        assert!(
+            (1..=EVENTS_AT_ONCE).contains(&driven.answered),
+            "{} requests answered after the limit passed",
+            driven.answered
+        );
+
+        let counts = Counts::default();
+        let mut events = Some(Flood::of(&counts, None, Event::Message(request())));
+        let mut exchange = Exchange::new(Looked::new(&counts, ready(7)));
+        let driven = drive(&mut exchange, &mut events, LONG);
+        assert!(matches!(driven.end, Step::Reply(7)));
+        assert!(
+            driven.answered <= 2 * EVENTS_AT_ONCE,
+            "{} requests answered before the reply",
+            driven.answered
+        );
+    }
+
+    #[test]
     fn a_stream_message_and_a_request_go_to_the_link_before_a_reply_that_is_ready() {
         // Stderr, a `log`, then the banner of `s1_boot` (a `device.event`), then the mark request
         // of `s1_boot` standing for a request of the adapter; the reply is ready all along.
         let banner = line_with(S1_BOOT, "BOOT OK");
         let log = line_with(STREAM_FAULTS, "\"log\"");
-        let request = Message::parse(
-            S1_BOOT
-                .lines()
-                .filter_map(|line| line.strip_prefix("> "))
-                .find(|line| line.contains("\"device.mark\""))
-                .unwrap()
-                .as_bytes(),
-        )
-        .unwrap();
+        let request = request();
         let mut events = Some(futures::stream::iter([
             Event::Stderr(b"x".to_vec()),
             Event::Message(log),
@@ -1790,10 +2043,12 @@ mod waiting {
             Event::Message(request.clone()),
         ]));
         let mut reply = ready(7);
+        let mut unlooked = 0;
         let mut err = Vec::new();
         let mut said = Said::default();
         let mut waiting = Waiting {
             reply: &mut reply,
+            unlooked: &mut unlooked,
             events: &mut events,
             said: &mut said,
             err: &mut err,
@@ -1821,6 +2076,60 @@ mod waiting {
             )
         );
         assert_eq!(said.shown, 2);
+    }
+
+    fn refusal(kind: ErrorKind) -> Error {
+        Error {
+            kind,
+            operation: "queue write".to_owned(),
+            detail: "refused".to_owned(),
+            path: None,
+            excerpt: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn an_answer_refused_while_the_connection_is_alive_is_counted() {
+        // C12: a request of the adapter is answered `unsupported` without a `detail` (the error
+        // member of the `unsupported` reply of `a_sim_faults`) for its own id. An answer refused
+        // before it was written is counted while the connection is alive, and not once the
+        // connection's input is closed (the outstanding exchange meets that end).
+        let request = request();
+        let Received::Request(id) = intake::received(&request) else {
+            panic!("not a request: {}", request.raw());
+        };
+        let unsupported = line_with(SIM_FAULTS, "\"rpc:4\"");
+        let expected = unsupported.field("error").unwrap().get().to_owned();
+        let cases = [
+            (Ok(()), 0),
+            (Err(refusal(ErrorKind::QueueFull)), 1),
+            (Err(refusal(ErrorKind::Closed)), 0),
+        ];
+        for (result, counted) in cases {
+            let mut unanswered = 0;
+            let mut sent: Option<(Id, String)> = None;
+            let given = served(request.clone(), &mut unanswered, |to, outcome| {
+                let Outcome::Error(raw) = outcome else {
+                    panic!("a result answered a request of the adapter");
+                };
+                sent = Some((to.clone(), raw.get().to_owned()));
+                result
+            });
+            assert!(given.is_none());
+            assert_eq!(unanswered, counted);
+            assert_eq!(sent, Some((id.clone(), expected.clone())));
+        }
+        // A stream message goes back to the caller and nothing is answered.
+        let banner = line_with(S1_BOOT, "BOOT OK");
+        let mut unanswered = 0;
+        let given = served(banner.clone(), &mut unanswered, |_, _| {
+            panic!("a stream message was answered")
+        });
+        assert_eq!(
+            given.map(|message| message.raw().to_owned()),
+            Some(banner.raw().to_owned())
+        );
+        assert_eq!(unanswered, 0);
     }
 
     #[test]
@@ -1853,10 +2162,7 @@ mod waiting {
         let waker = Waker::noop();
         let mut context = Context::from_waker(waker);
         let counts = Counts::default();
-        let mut endless = Some(Flood {
-            counts: counts.clone(),
-            left: None,
-        });
+        let mut endless = Some(Flood::stderr(&counts, None));
         let mut err = Vec::new();
         let mut said = Said::default();
         assert!(batch(&mut endless, &mut said, &mut err, &mut context));

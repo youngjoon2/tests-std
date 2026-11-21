@@ -15,8 +15,10 @@
 //! - `demo_fan_limit` is refused by the plan: its record and exit code, and no child is started.
 //!
 //! The modules below hold the abort path with an outstanding exchange and a live subscription
-//! (`aborted`, 21.3 "중단 길") and the messages the simulator sends on its own (`messages`, 21.3,
-//! 21.5).
+//! (`aborted`, 21.3 "중단 길"), the messages the simulator sends on its own (`messages`, 21.3,
+//! 21.5), the exchange a received message left outstanding when it lost the port and a record
+//! that fails after it (`lost`, 21.9 item 13), and the messages that come while the engine does
+//! not run (`unserved`, 21.9 item 5).
 //!
 //! The slips these catch: a stream message not handed to the engine, handed after its exchange's
 //! answer, at another instant (now instead of the instant of the `sim.advance` it came under, or
@@ -31,7 +33,9 @@
 //! child.
 
 mod aborted;
+mod lost;
 mod messages;
+mod unserved;
 
 use std::ffi::OsString;
 use std::fs;
@@ -467,15 +471,44 @@ fn a_message_under_an_advance_without_an_instant_of_the_run_clock_loses_the_port
         return;
     }
     // `s1_boot` with its banner (under the `sim.advance` to 300 ms) on the adapter's clock, item
-    // and watermark: a simulator that broke V1 and V2. The port is lost with the message's
-    // params as the text (S2-C decisions 40 item 4), at the instant before the advance; nothing
-    // of the message is recorded or credited, and nothing is written after the advance.
+    // and watermark: a simulator that broke V1 and V2 (S2-C decisions 40 item 4).
+    lost_under_the_advance(&|banner| {
+        assert_eq!(banner.matches("\"virtual\"").count(), 2, "{banner}");
+        banner.replace("\"virtual\"", "\"adapter\"")
+    });
+}
+
+#[test]
+fn a_message_under_an_advance_at_an_instant_past_the_advance_loses_the_port() {
+    if supervised(
+        "streams::a_message_under_an_advance_at_an_instant_past_the_advance_loses_the_port",
+    ) {
+        return;
+    }
+    // `s1_boot` with its banner (under the `sim.advance` to 300 ms) at 350 ms, item and
+    // watermark on the run clock: a simulator that broke V1 and V2 the other way (S2-C decisions
+    // 51, C8 and F3; `hbs_cli.md` 21.9 item 4). The slip this catches: the instant handed to the
+    // engine, the engine clock past the advance and the item's `event` line recorded, before the
+    // answer `x = 300 ms < now` lost the port.
+    // The member names are `hbs_wire`'s (design 11 rule 5): the three values of 300 ms (the
+    // item's two bounds and the watermark) change, nothing else.
+    lost_under_the_advance(&|banner| {
+        let at = "300000000";
+        assert_eq!(banner.matches(at).count(), 3, "{banner}");
+        banner.replace(at, "350000000")
+    });
+}
+
+/// `s1_boot` against the replay peer with its banner changed by `change` into a message whose
+/// instant is no instant of the run clock within the `sim.advance` it comes under. The port is
+/// lost with the message's params as the text, at the instant before the advance; nothing of
+/// the message is recorded or credited, and nothing is written after the advance.
+fn lost_under_the_advance(change: &dyn Fn(&str) -> String) {
     let banner = S1_BOOT
         .lines()
         .find(|line| line.starts_with("< ") && line.contains("BOOT OK"))
         .unwrap();
-    assert_eq!(banner.matches("\"virtual\"").count(), 2, "{banner}");
-    let foreign = banner.replace("\"virtual\"", "\"adapter\"");
+    let foreign = change(banner);
     let script = S1_BOOT.replacen(banner, &foreign, 1);
     let ran = run_reference(&S1_BOOT_RUN, Simulator::Peer(&script), &|_| {});
     assert_eq!(ran.code, Some(ExitCode::Errored as i64), "{:?}", ran.stderr);

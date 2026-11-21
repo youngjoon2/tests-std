@@ -256,9 +256,11 @@ mod tests {
     //! - A simulator that writes without pause and does not answer: the wait ends at
     //!   `sim_reply`, and at the end of its input the peer writes past the queue while the host
     //!   waits for it to exit, so what was dropped is said. A limit not looked at while events
-    //!   keep coming fails the case at the supervisor's limit when the host takes the events
-    //!   slower than the peer writes them; the `waiting` tests of `link` catch it whatever the
-    //!   speeds.
+    //!   keep coming fails the case at the supervisor's limit only when every poll of the host
+    //!   finds a request of the peer ready, which depends on the speeds: the peer writes its
+    //!   requests among lines that are no messages and stderr. The `waiting` tests of `link`
+    //!   catch it whatever the speeds, with a stream that always has the next stderr chunk,
+    //!   stream message or request of the adapter ready (S2-C decisions 51, C10).
     //! - A simulator that writes past the receive queue while the host waits for it to exit:
     //!   its stderr as received, a line for a message, for a line not read, for what was
     //!   dropped of each, and every message of the burst said or counted. The slips these catch: an

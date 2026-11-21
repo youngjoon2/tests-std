@@ -11,7 +11,9 @@
 //! - The subscription table of the connection ([`Subscriptions`]): subscription id, stream, the
 //!   event reading its items are read against, and the credit left (B3, B6 to B9).
 //! - A `device.event` read in the steps 1 to 5 of 21.3 ([`Subscriptions::take`]), and the checks
-//!   1 to 3 alone on the abort path ([`Subscriptions::passed`]).
+//!   1 to 3 alone while no engine takes it ([`Subscriptions::passed`]): on the abort path, and
+//!   before the engine runs or after it completed, where the messages that fail a check are
+//!   counted by it ([`Unserved`], 21.9 item 5).
 //!
 //! The wire's member names are `hbs_wire`'s (design 11 rule 5). One name is written here: the
 //! member of a `device.event` that holds its items, whose paths 21.3 item 5 names (`items.`)
@@ -144,6 +146,56 @@ pub(crate) enum Taken {
     Lost(Why),
 }
 
+/// Which of the checks 1 to 3 of `hbs_cli.md` 21.3 a `device.event` did not pass, with the text
+/// the detail of a lost port holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Unpassed {
+    /// 1: it does not read as `hbs_wire::device::Event`: the text of its `params` (of the whole
+    /// message when it has none).
+    Unread(String),
+    /// 2: its subscription is not in the table: the subscription as received.
+    Unknown(String),
+    /// 3: its subscription has no credit left: the subscription.
+    Uncredited(String),
+}
+
+impl Unpassed {
+    /// Why the port is lost for it while the engine runs (21.3 items 1 to 3, 21.6).
+    pub(crate) fn why(self) -> Why {
+        match self {
+            Unpassed::Unread(text) => Why::NotUnderstood(text),
+            Unpassed::Unknown(subscription) => Why::SubscriptionUnknown(subscription),
+            Unpassed::Uncredited(subscription) => Why::CreditExceeded(subscription),
+        }
+    }
+}
+
+/// The `device.event` messages that came while the engine did not run (before it starts, and
+/// while the session ends after it completed) and did not pass the checks 1 to 3, by the check
+/// (`hbs_cli.md` 21.9 item 5; S2-C decisions 51, C7). They go to no engine and no record: the
+/// counts are said on the error stream at the end of the session.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Unserved {
+    /// Check 1.
+    pub(crate) unread: u64,
+    /// Check 2.
+    pub(crate) unknown: u64,
+    /// Check 3.
+    pub(crate) uncredited: u64,
+}
+
+impl Unserved {
+    /// Counts one message that did not pass `unpassed`.
+    pub(crate) fn count(&mut self, unpassed: &Unpassed) {
+        let counter = match unpassed {
+            Unpassed::Unread(_) => &mut self.unread,
+            Unpassed::Unknown(_) => &mut self.unknown,
+            Unpassed::Uncredited(_) => &mut self.uncredited,
+        };
+        *counter = counter.saturating_add(1);
+    }
+}
+
 impl Subscriptions {
     /// No subscription was answered `done` on the connection.
     pub(crate) fn is_empty(&self) -> bool {
@@ -187,12 +239,12 @@ impl Subscriptions {
     }
 
     /// The row of the subscription `id`, with credit left: checks 2 and 3 of 21.3.
-    fn credited_row(&mut self, id: &str) -> Result<&mut Subscription, Why> {
+    fn credited_row(&mut self, id: &str) -> Result<&mut Subscription, Unpassed> {
         let Some(row) = self.rows.iter_mut().find(|row| row.id == id) else {
-            return Err(Why::SubscriptionUnknown(id.to_owned()));
+            return Err(Unpassed::Unknown(id.to_owned()));
         };
         if row.credit == 0 {
-            return Err(Why::CreditExceeded(id.to_owned()));
+            return Err(Unpassed::Uncredited(id.to_owned()));
         }
         Ok(row)
     }
@@ -209,7 +261,7 @@ impl Subscriptions {
     ) -> Taken {
         let (event, params) = match decoded(message) {
             Ok(decoded) => decoded,
-            Err(why) => return Taken::Lost(why),
+            Err(unpassed) => return Taken::Lost(unpassed.why()),
         };
         let raw = params.get().to_owned();
         let Some(texts) = raw_items(params).filter(|texts| texts.len() == event.value.items.len())
@@ -218,7 +270,7 @@ impl Subscriptions {
         };
         let row = match self.credited_row(&event.value.subscription) {
             Ok(row) => row,
-            Err(why) => return Taken::Lost(why),
+            Err(unpassed) => return Taken::Lost(unpassed.why()),
         };
         row.credit -= 1;
         // A member this version does not know at message level: nothing of the message is
@@ -287,27 +339,28 @@ impl Subscriptions {
         }
     }
 
-    /// A `device.event` on the abort path (`hbs_cli.md` 21.3, "중단 길" item 2): one that passes
-    /// the checks 1 to 3 uses one credit and its subscription is returned, for the host to give
-    /// the credit back; it goes to no engine. One that does not pass gets nothing.
-    pub(crate) fn passed(&mut self, message: &Message) -> Option<String> {
-        let (event, _) = decoded(message).ok()?;
-        let row = self.credited_row(&event.value.subscription).ok()?;
+    /// A `device.event` that comes while no engine takes it (`hbs_cli.md` 21.3, "중단 길" item
+    /// 2; 21.9 item 5): one that passes the checks 1 to 3 uses one credit and its subscription is
+    /// returned, for the host to give the credit back; it goes to no engine. One that does not
+    /// pass gets nothing: the check it failed is returned.
+    pub(crate) fn passed(&mut self, message: &Message) -> Result<String, Unpassed> {
+        let (event, _) = decoded(message)?;
+        let row = self.credited_row(&event.value.subscription)?;
         row.credit -= 1;
-        Some(row.id.clone())
+        Ok(row.id.clone())
     }
 }
 
 /// Step 1: the message's `params` read as `hbs_wire::device::Event`, and the params as received.
 /// A message that does not read is lost, with the text of its `params` (of the whole message
 /// when it has none).
-fn decoded(message: &Message) -> Result<(hbs_wire::Received<Event>, &RawValue), Why> {
+fn decoded(message: &Message) -> Result<(hbs_wire::Received<Event>, &RawValue), Unpassed> {
     let Some(params) = message.field(PARAMS) else {
-        return Err(Why::NotUnderstood(message.raw().to_owned()));
+        return Err(Unpassed::Unread(message.raw().to_owned()));
     };
     Event::decode(params)
         .map(|event| (event, params))
-        .map_err(|_| Why::NotUnderstood(params.get().to_owned()))
+        .map_err(|_| Unpassed::Unread(params.get().to_owned()))
 }
 
 /// An item understood against `reading` (`hbs_cli.md` 21.3 item 4): its origin and clock
@@ -441,7 +494,7 @@ mod tests {
     use hbs_schema::{ClockName, Name, Nanos, Origin, TimeInterval, UnitTable, Value};
     use hbs_wire::device::Method;
 
-    use super::{Received, Subscriptions, Taken, classify, elements, received};
+    use super::{Received, Subscriptions, Taken, Unpassed, Unserved, classify, elements, received};
     use crate::limits::{STREAM_BUDGET, STREAM_CREDIT};
     use crate::why::Why;
 
@@ -877,15 +930,49 @@ type = \"int\"
 
     #[test]
     fn on_the_abort_path_a_message_that_passes_the_checks_uses_a_credit_and_gets_it_back() {
+        // The slips this catches: a message that fails a check taken as passed, or said to fail
+        // another check than its own (the counts of 21.9 item 5 would be of another check).
         let (mut table, _) = console();
         let [banner] = lines_with(S1_BOOT, "BOOT OK").try_into().unwrap();
-        assert_eq!(table.passed(&banner), Some("u1".to_owned()));
-        // No credit left: nothing.
-        assert_eq!(table.passed(&banner), None);
+        assert_eq!(table.passed(&banner), Ok("u1".to_owned()));
+        // No credit left: check 3.
+        assert_eq!(
+            table.passed(&banner),
+            Err(Unpassed::Uncredited("u1".to_owned()))
+        );
         table.credited("u1");
-        assert_eq!(table.passed(&banner), Some("u1".to_owned()));
+        assert_eq!(table.passed(&banner), Ok("u1".to_owned()));
+        // A subscription the table does not hold: check 2.
         let [bye] = lines_with(STREAM_FAULTS, "BYE").try_into().unwrap();
-        assert_eq!(table.passed(&bye), None);
+        assert_eq!(table.passed(&bye), Err(Unpassed::Unknown("u3".to_owned())));
+        // A message that does not read (its subscription a number): check 1, with the text of its
+        // params.
+        let unread = changed(&banner, "\"u1\"", "1");
+        let params = unread.field("params").unwrap().get().to_owned();
+        assert_eq!(table.passed(&unread), Err(Unpassed::Unread(params)));
+    }
+
+    #[test]
+    fn the_messages_no_engine_took_are_counted_by_the_check_they_failed() {
+        // The slip this catches: a message counted under another check (S2-C decisions 51, C7).
+        let mut unserved = Unserved::default();
+        for unpassed in [
+            Unpassed::Unknown("u3".to_owned()),
+            Unpassed::Unread("{}".to_owned()),
+            Unpassed::Unknown("u4".to_owned()),
+        ] {
+            unserved.count(&unpassed);
+        }
+        assert_eq!(
+            unserved,
+            Unserved {
+                unread: 1,
+                unknown: 2,
+                uncredited: 0,
+            }
+        );
+        unserved.count(&Unpassed::Uncredited("u1".to_owned()));
+        assert_eq!(unserved.uncredited, 1);
     }
 
     #[test]

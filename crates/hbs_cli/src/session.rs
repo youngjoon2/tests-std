@@ -97,6 +97,19 @@ impl From<Failure> for Stop {
     }
 }
 
+/// Why no engine takes the `device.event` messages that come while the host waits for an answer
+/// ([`Host::settled`], `hbs_cli.md` 21.9 item 5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    /// The engine does not run: before it starts (the greeting, the opens, the closes after
+    /// `open_failed`) or after it completed (the closes and `shutdown`). A message that does
+    /// not pass the checks 1 to 3 of 21.3 is counted by the check, and the counts are said at
+    /// the end of the session (S2-C decisions 51, C7).
+    NotRunning,
+    /// The run stopped (21.3 "중단 길"): such a message gets nothing more (item 2).
+    Aborting,
+}
+
 impl Host<'_, '_> {
     /// Appends a line to the record.
     pub(crate) fn append(&mut self, body: &EventBody) -> Result<(), StoreError> {
@@ -193,9 +206,16 @@ impl Host<'_, '_> {
     /// runs, the requests that end the session, the safing of a run that stopped): a
     /// `device.event` that comes meanwhile goes to no engine, and one that passes the checks 1
     /// to 3 of `hbs_cli.md` 21.3 gets its credit back, so that the simulator can answer (the
-    /// abort path, item 2: V4). A credit refused before it was written ends the wait as the
-    /// connection's end does: nothing more is sent.
-    fn settled(&mut self, link: &mut Link, started: Result<Exchange, Answer>) -> Answer {
+    /// abort path, item 2: V4). One that does not pass is counted by the check while the engine
+    /// does not run ([`Phase::NotRunning`], 21.9 item 5) and gets nothing more on the abort path.
+    /// A credit refused before it was written ends the wait as the connection's end does:
+    /// nothing more is sent.
+    fn settled(
+        &mut self,
+        link: &mut Link,
+        started: Result<Exchange, Answer>,
+        phase: Phase,
+    ) -> Answer {
         let mut exchange = match started {
             Ok(exchange) => exchange,
             Err(answer) => return answer,
@@ -203,13 +223,18 @@ impl Host<'_, '_> {
         loop {
             match link.next(&mut exchange, self.err) {
                 Next::Answer(answer) => return answer,
-                Next::Stream(message) => {
-                    if let Some(subscription) = link.streams.passed(&message)
-                        && let Err(why) = link.credit(&subscription)
-                    {
-                        return Answer::Lost(why);
+                Next::Stream(message) => match link.streams.passed(&message) {
+                    Ok(subscription) => {
+                        if let Err(why) = link.credit(&subscription) {
+                            return Answer::Lost(why);
+                        }
                     }
-                }
+                    Err(unpassed) => {
+                        if phase == Phase::NotRunning {
+                            link.unserved(&unpassed);
+                        }
+                    }
+                },
             }
         }
     }
@@ -258,31 +283,38 @@ impl Host<'_, '_> {
     /// `device.close` for every opened role in the order they were opened, then `shutdown`,
     /// as long as each got a reply. Nothing when a request already went unanswered within the
     /// limit ([`Link::stalled`]).
-    fn close_all(&mut self, link: &mut Link) {
+    fn close_all(&mut self, link: &mut Link, phase: Phase) {
         if link.stalled() {
             return;
         }
         let roles: Vec<Name> = link.opened().iter().map(|(role, _)| role.clone()).collect();
         for role in &roles {
             let started = link.close(role);
-            let answer = self.settled(link, started);
+            let answer = self.settled(link, started, phase);
             if !self.closing(answer) {
                 return;
             }
         }
         let started = link.shutdown();
-        let answer = self.settled(link, started);
+        let answer = self.settled(link, started, phase);
         self.closing(answer);
     }
 
     /// Closes the simulator's stdin and waits for it to exit (`hbs_cli.md` 6.6, 4): a simulator
     /// that did not exit within `reap` is `sim_not_exited` and is not killed; a wait that failed
     /// is `sim_not_exited` with the error. `record` is false when the record takes no more
-    /// lines. Then, when messages of the simulator were received past `LOG_LINES_MAX` lines,
-    /// the line that counts them (21.5).
+    /// lines. Then the lines that count what the session did not say or serve, each when its
+    /// count is not 0: the messages of the simulator received past `LOG_LINES_MAX` lines (21.5),
+    /// the `device.event` messages no engine took that failed a check (21.9 item 5), and the
+    /// answers `unsupported` refused while the connection was alive (21.9 item 6).
     fn finish(&mut self, link: Link, record: bool) -> Result<(), StoreError> {
         let reap = self.limits.reap;
-        let Ended { reaped, unsaid } = link.finish(reap, self.err);
+        let Ended {
+            reaped,
+            unsaid,
+            unserved,
+            unanswered,
+        } = link.finish(reap, self.err);
         let stored = match reaped {
             Reaped::Exited(_) => Ok(()),
             Reaped::StillRunning => {
@@ -312,6 +344,12 @@ impl Host<'_, '_> {
         if unsaid > 0 {
             say(self.err, &text::unsaid(unsaid));
         }
+        if let Some(line) = text::unserved(unserved.unread, unserved.unknown, unserved.uncredited) {
+            say(self.err, &line);
+        }
+        if unanswered > 0 {
+            say(self.err, &text::unanswered(unanswered));
+        }
         stored
     }
 
@@ -322,7 +360,11 @@ impl Host<'_, '_> {
     /// 1. When a received `device.event` failed, its credit is given back first; then the
     ///    exchange that was outstanding is awaited up to `sim_reply` (21.3, abort path item 2).
     ///    Its answer, whatever it is, is not handed over (item 3). Without it, or when the
-    ///    connection ends or a credit is refused meanwhile, nothing more is sent (item 4).
+    ///    connection ends or a credit is refused meanwhile, nothing more is sent (item 4). The
+    ///    same holds for the exchange a received message left outstanding when it lost the port
+    ///    and the credit that message owed, when the run failed before it ended (S2-C decisions
+    ///    51, C9 and F4, 21.9 item 13): the safing comes first, after that answer, and the
+    ///    failure is said after it.
     /// 2. `device.safe` for every opened role in the order of the stored safe plan (20.7): the
     ///    opened roles `safe_order` names, in its order, then the others in the order they were
     ///    opened; then `device.close` in open order and `shutdown`, as long as each got a reply
@@ -350,7 +392,7 @@ impl Host<'_, '_> {
             going = false;
         }
         if going && let Some(exchange) = pending {
-            match self.settled(&mut link, Ok(exchange)) {
+            match self.settled(&mut link, Ok(exchange), Phase::Aborting) {
                 Answer::Reply(_) => {}
                 Answer::Elapsed => {
                     say(self.err, &text::abort_unanswered(sim_reply));
@@ -366,7 +408,7 @@ impl Host<'_, '_> {
         for (role, device) in &opened {
             let commanded = if going {
                 let (_, started) = link.safe(role);
-                let answer = self.settled(&mut link, started);
+                let answer = self.settled(&mut link, started, Phase::Aborting);
                 match self.replied(answer) {
                     Some(message) => self.safed(role, device, &message),
                     None => {
@@ -385,7 +427,7 @@ impl Host<'_, '_> {
             }
         }
         if going {
-            self.close_all(&mut link);
+            self.close_all(&mut link, Phase::Aborting);
         }
         self.give_up(link, failure)
     }
@@ -500,7 +542,7 @@ pub(crate) fn run(
     // the limit means the simulator did not start serving: `launch_failed` (`hbs_cli.md` 5).
     let reason = |why: &Why| why.reason(limits.sim_reply);
     let started = link.initialize(launch.manifest, launch.tool_version);
-    let failed = match host.settled(&mut link, started) {
+    let failed = match host.settled(&mut link, started, Phase::NotRunning) {
         Answer::Reply(message) => reply::initialized(&message, launch.manifest)
             .err()
             .map(|why| {
@@ -543,7 +585,7 @@ pub(crate) fn run(
             unreachable!("roles_to_open fits the role {} to its type", name.as_str())
         };
         let started = link.open(&role.role);
-        let opened = match host.settled(&mut link, started) {
+        let opened = match host.settled(&mut link, started, Phase::NotRunning) {
             Answer::Reply(message) => reply::opened(&message, kind, registry.units()),
             Answer::Elapsed => Err(Why::Deadline),
             Answer::NotWritten(why) | Answer::Lost(why) => Err(why),
@@ -592,6 +634,7 @@ pub(crate) fn run(
         registry: &registry,
         clock: launch.target.clock(),
         now: Nanos(0),
+        abandoned: None,
     }
     .run(opened);
     let end = match driven {
@@ -601,7 +644,7 @@ pub(crate) fn run(
 
     // 13: end the session, then the tail.
     if end == RunEnd::Completed {
-        host.close_all(&mut link);
+        host.close_all(&mut link, Phase::NotRunning);
     }
     host.finish(link, true)
         .map_err(|error| host.store_failed(error))?;
@@ -629,7 +672,7 @@ fn end_early(
         });
     }
     if close {
-        host.close_all(&mut link);
+        host.close_all(&mut link, Phase::NotRunning);
     }
     host.finish(link, true)
         .map_err(|error| host.store_failed(error))?;
@@ -682,26 +725,39 @@ fn items_reading<'r>(
 enum Under {
     /// A request other than `sim.advance`: the message's instant is the host's now.
     Other,
-    /// A `sim.advance`: the message's instant is the one it carries, and the messages handed
-    /// over under it are counted (V5).
-    Advance { streams: usize },
+    /// A `sim.advance { to_ns: to }`: the message's instant is the one it carries, from the
+    /// host's now to `to` (21.9 item 4), and the messages handed over under it are counted (V5).
+    Advance { streams: usize, to: Nanos },
 }
 
 /// Why serving a stream message did not go on.
 enum Halt {
     /// The port is lost (21.3 items 1 to 3, a credit refused, a message under `sim.advance`
-    /// without an instant of the run clock): the reason, as the answer of the exchange.
-    Lost(Why),
+    /// without an instant of the run clock within the advance): the reason, as the answer of the
+    /// exchange, and the subscription whose credit the message used and did not get back (it
+    /// was taken and not handed over, or its credit was refused).
+    Lost(Why, Option<String>),
     /// The record, an attachment or the engine failed: the run stops, the subscription still
     /// owed its credit.
     Stop(Box<Failure>, String),
 }
 
+/// An exchange a received message left outstanding when it lost the port (`hbs_cli.md` 21.9
+/// items 3 and 13): written, its answer not taken, and the credit that message owed. It goes to
+/// the abort path when the run fails before it ends (S2-C decisions 51, C9 and F4).
+struct Abandoned {
+    exchange: Exchange,
+    credit: Option<String>,
+}
+
 /// How an exchange of the engine ended.
 enum Waited {
     Answer(Answer),
-    /// A stream message lost the port before the answer.
-    Lost(Why),
+    /// A stream message lost the port before the answer, for `why`.
+    Lost {
+        why: Why,
+        left: Abandoned,
+    },
 }
 
 /// The engine driven against the link (`hbs_cli.md` 6.5, 21.2): every effect in order, one
@@ -716,6 +772,9 @@ struct Drive<'s, 'a, 'b> {
     /// `sim.advance` carries.
     clock: ClockName,
     now: Nanos,
+    /// The exchange a received message left outstanding when it lost the port, until the engine
+    /// finished: a failure meanwhile takes it to the abort path ([`Drive::stop`]).
+    abandoned: Option<Abandoned>,
 }
 
 impl Drive<'_, '_, '_> {
@@ -726,20 +785,47 @@ impl Drive<'_, '_, '_> {
             opened,
         };
         loop {
-            let effects = self
-                .engine
-                .handle(input)
-                .map_err(|error| Stop::from(Failure::engine(error)))?;
-            let Some(terminal) = self.perform(effects)? else {
-                unreachable!(
+            let effects = match self.engine.handle(input) {
+                Ok(effects) => effects,
+                Err(error) => return Err(self.stop(Failure::engine(error))),
+            };
+            let terminal = match self.perform(effects) {
+                Ok(Some(terminal)) => terminal,
+                Ok(None) => unreachable!(
                     "every list of effects ends with an exchange or the end (hbs_engine.md 4.1)"
-                )
+                ),
+                Err(failure) => return Err(self.stop(failure)),
             };
             input = match terminal {
                 Effect::Finished(end) => return Ok(end),
                 other => self.exchange(other)?,
             };
         }
+    }
+
+    /// The stop of a failure between two exchanges (`hbs_cli.md` 6.1, 21.3 "중단 길"). After a
+    /// received message lost the port, the exchange it left outstanding and the credit it owed
+    /// go with it: the abort path gives that credit back and awaits that answer before any
+    /// `device.safe`, so the connection never holds two requests and the safing of the stored
+    /// plan still goes out though the record failed (S2-C decisions 51, C9 (b) and F4).
+    fn stop(&mut self, failure: Failure) -> Stop {
+        let (credit, pending) = match self.abandoned.take() {
+            Some(Abandoned { exchange, credit }) => (credit, Some(exchange)),
+            None => (None, None),
+        };
+        Stop(Box::new(Stopped {
+            failure,
+            credit,
+            pending,
+        }))
+    }
+
+    /// The input after a received message lost the port for `why` with the exchange `left`
+    /// outstanding: kept for the abort path ([`Drive::stop`]); the engine finishes, and the
+    /// session sends nothing more unless the run fails first (6.6 item 2).
+    fn lost(&mut self, why: &Why, left: Abandoned, outstanding: Outstanding) -> Input {
+        self.abandoned = Some(left);
+        self.host.lost(why, self.now, outstanding)
     }
 
     /// Calls take no time on the virtual clock: the interval of an answer is [now, now].
@@ -794,7 +880,7 @@ impl Drive<'_, '_, '_> {
                                 at,
                             })
                     }
-                    Waited::Lost(why) => self.host.lost(&why, self.now, written),
+                    Waited::Lost { why, left } => self.lost(&why, left, written),
                 }
             }
             Effect::StoreSafePlan {
@@ -812,7 +898,7 @@ impl Drive<'_, '_, '_> {
                                 revision,
                             })
                     }
-                    Waited::Lost(why) => self.host.lost(&why, self.now, written),
+                    Waited::Lost { why, left } => self.lost(&why, left, written),
                 }
             }
             Effect::Safe { role } => {
@@ -831,17 +917,17 @@ impl Drive<'_, '_, '_> {
                             }
                         })
                     }
-                    Waited::Lost(why) => self.host.lost(&why, self.now, written),
+                    Waited::Lost { why, left } => self.lost(&why, left, written),
                 }
             }
             Effect::WaitUntil { at: to } => {
                 let from = self.now;
                 let started = self.link.advance(to.0);
-                let mut under = Under::Advance { streams: 0 };
+                let mut under = Under::Advance { streams: 0, to };
                 match self.wait(started, &mut under)? {
                     Waited::Answer(answer) => {
                         let streams = match under {
-                            Under::Advance { streams } => streams,
+                            Under::Advance { streams, .. } => streams,
                             Under::Other => 0,
                         };
                         let advance = Advance {
@@ -866,7 +952,7 @@ impl Drive<'_, '_, '_> {
                         input
                     }
                     // A wait has no line of its own (`hbs_engine.md` 5.8).
-                    Waited::Lost(why) => self.host.lost(&why, self.now, Outstanding::None),
+                    Waited::Lost { why, left } => self.lost(&why, left, Outstanding::None),
                 }
             }
             Effect::Subscribe {
@@ -906,7 +992,7 @@ impl Drive<'_, '_, '_> {
                                 }
                             })
                         }
-                        Waited::Lost(why) => self.host.lost(&why, self.now, written),
+                        Waited::Lost { why, left } => self.lost(&why, left, written),
                     }
                 }
             }
@@ -930,7 +1016,7 @@ impl Drive<'_, '_, '_> {
                             }
                         })
                     }
-                    Waited::Lost(why) => self.host.lost(&why, self.now, written),
+                    Waited::Lost { why, left } => self.lost(&why, left, written),
                 }
             }
             other => unreachable!("an effect this host does not know: {other:?}"),
@@ -939,8 +1025,9 @@ impl Drive<'_, '_, '_> {
 
     /// The answer of the outstanding exchange `started`, the stream messages that come before
     /// it served ([`Drive::stream`]). A message that loses the port ends the wait: the request
-    /// stays outstanding and nothing more is sent (the engine finishes, `hbs_cli.md` 6.6 2). A
-    /// failure stops the run with the exchange still outstanding (21.3 "중단 길").
+    /// stays outstanding, kept with the credit the message owed ([`Abandoned`]), and nothing
+    /// more is sent unless the run fails before the engine finishes (`hbs_cli.md` 6.6 2, 21.9
+    /// item 13). A failure stops the run with the exchange still outstanding (21.3 "중단 길").
     fn wait(
         &mut self,
         started: Result<Exchange, Answer>,
@@ -955,7 +1042,12 @@ impl Drive<'_, '_, '_> {
                 Next::Answer(answer) => return Ok(Waited::Answer(answer)),
                 Next::Stream(message) => match self.stream(&message, under) {
                     Ok(()) => {}
-                    Err(Halt::Lost(why)) => return Ok(Waited::Lost(why)),
+                    Err(Halt::Lost(why, credit)) => {
+                        return Ok(Waited::Lost {
+                            why,
+                            left: Abandoned { exchange, credit },
+                        });
+                    }
                     Err(Halt::Stop(failure, subscription)) => {
                         return Err(Stop(Box::new(Stopped {
                             failure: *failure,
@@ -972,9 +1064,10 @@ impl Drive<'_, '_, '_> {
     /// (items 1 to 5), handed to the engine at the instant it carries (21.2: under `sim.advance`
     /// the one it carries, which is the host's now after it; under another exchange now), the
     /// lines and captures the engine gives appended, and then its credit given back (item 7).
-    /// Under `sim.advance`, a message that carries no instant of the run clock, or one before
-    /// the host's now, breaks V1 to V3: the port is lost (S2-C decisions 40 item 4, `hbs_cli.md`
-    /// 21.9).
+    /// Under `sim.advance { to_ns }`, a message that carries no instant of the run clock, or one
+    /// before the host's now or after `to_ns`, breaks V1 to V3: the port is lost, the message
+    /// handed to no engine and its credit owed (S2-C decisions 40 item 4 and 51 C8, `hbs_cli.md`
+    /// 21.9 item 4).
     fn stream(&mut self, message: &Message, under: &mut Under) -> Result<(), Halt> {
         let (subscription, stream, batch, instant, raw) =
             match self
@@ -989,13 +1082,15 @@ impl Drive<'_, '_, '_> {
                     instant,
                     raw,
                 } => (subscription, stream, batch, instant, raw),
-                Taken::Lost(why) => return Err(Halt::Lost(why)),
+                Taken::Lost(why) => return Err(Halt::Lost(why, None)),
             };
         let at = match under {
             Under::Other => self.now,
-            Under::Advance { .. } => match instant {
-                Some(instant) if instant >= self.now => instant,
-                Some(_) | None => return Err(Halt::Lost(Why::NotUnderstood(raw))),
+            Under::Advance { to, .. } => match instant {
+                Some(instant) if instant >= self.now && instant <= *to => instant,
+                Some(_) | None => {
+                    return Err(Halt::Lost(Why::NotUnderstood(raw), Some(subscription)));
+                }
             },
         };
         let effects = match self.engine.handle(Input::Stream { stream, batch, at }) {
@@ -1011,11 +1106,14 @@ impl Drive<'_, '_, '_> {
             ),
             Err(failure) => return Err(Halt::Stop(Box::new(failure), subscription)),
         }
-        if let Under::Advance { streams } = under {
+        if let Under::Advance { streams, .. } = under {
             *streams += 1;
             self.now = at;
         }
-        self.link.credit(&subscription).map_err(Halt::Lost)
+        match self.link.credit(&subscription) {
+            Ok(()) => Ok(()),
+            Err(why) => Err(Halt::Lost(why, Some(subscription))),
+        }
     }
 }
 
@@ -1123,7 +1221,7 @@ mod aborted {
     use hbs_testkit::peer::{journal_path, script_path};
     use hbs_wire::device::mask_transcript_line;
 
-    use super::{Host, Launch, run};
+    use super::{Host, Launch, Phase, run};
     use crate::error::CliError;
     use crate::limits::HostLimits;
     use crate::link::{Answer, Link};
@@ -1342,7 +1440,7 @@ effect = \"energize\"
         let limits = limits();
         let mut link = Link::launch(&sim, Vec::new(), &folder, limits.sim_reply).unwrap();
         let started = link.initialize(PAIR_MANIFEST, "9.8.7-test");
-        let Answer::Reply(greeting) = host.settled(&mut link, started) else {
+        let Answer::Reply(greeting) = host.settled(&mut link, started, Phase::NotRunning) else {
             panic!("no greeting");
         };
         reply::initialized(&greeting, PAIR_MANIFEST).unwrap();
@@ -1353,7 +1451,7 @@ effect = \"energize\"
         ] {
             let role = Name::new(role).unwrap();
             let started = link.open(&role);
-            let Answer::Reply(message) = host.settled(&mut link, started) else {
+            let Answer::Reply(message) = host.settled(&mut link, started, Phase::NotRunning) else {
                 panic!("no reply to the open of {}", role.as_str());
             };
             let opened = reply::opened(&message, &kind, &units).unwrap();
@@ -1404,7 +1502,7 @@ mod budget {
     use hbs_schema::{ClockName, Detail, Name, Nanos, Source, TimeSpan};
     use hbs_testkit::peer::{journal_path, script_path};
 
-    use super::{Drive, Host};
+    use super::{Drive, Host, Phase};
     use crate::limits::{CALL_DEADLINE_MS, HostLimits, STREAM_BUDGET};
     use crate::link::{Answer, Link};
     use crate::loader_cases::{Case, DUT, TEST};
@@ -1463,7 +1561,10 @@ mod budget {
         };
         let mut link = Link::launch(&sim, Vec::new(), &folder, limits.sim_reply).unwrap();
         let started = link.initialize(MANIFEST, "9.8.7-test");
-        assert!(matches!(host.settled(&mut link, started), Answer::Reply(_)));
+        assert!(matches!(
+            host.settled(&mut link, started, Phase::NotRunning),
+            Answer::Reply(_)
+        ));
         for index in 1..=STREAM_BUDGET {
             let number = u32::try_from(index).unwrap();
             link.streams
@@ -1478,6 +1579,7 @@ mod budget {
             registry: &registry,
             clock: ClockName::Virtual,
             now,
+            abandoned: None,
         }
         .exchange(Effect::Subscribe {
             stream: StreamRef(9),

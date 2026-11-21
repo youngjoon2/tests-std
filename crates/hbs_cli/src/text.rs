@@ -457,6 +457,34 @@ pub(crate) fn unsaid(count: u64) -> String {
     format!("hbs: 시뮬레이터의 메시지 {count}개를 더 받았다. 쓰지 않았다")
 }
 
+/// The `device.event` messages that came while the engine did not run (before it started, and
+/// while the session ended after it completed) and did not pass the checks 1 to 3 of
+/// `hbs_cli.md` 21.3: how many failed each check, in the order of the checks, a check that none
+/// failed left out; `None` when none failed (21.9 item 5; S2-C decisions 51, C7).
+pub(crate) fn unserved(unread: u64, unknown: u64, uncredited: u64) -> Option<String> {
+    let counted: Vec<String> = [
+        ("읽히지 않는 메시지", unread),
+        ("모르는 구독의 메시지", unknown),
+        ("credit 없이 보낸 메시지", uncredited),
+    ]
+    .into_iter()
+    .filter(|(_, count)| *count > 0)
+    .map(|(what, count)| format!("{what} {count}개"))
+    .collect();
+    (!counted.is_empty()).then(|| {
+        format!(
+            "hbs: 엔진이 돌지 않는 동안 받은 device.event를 버렸다: {}",
+            counted.join(", ")
+        )
+    })
+}
+
+/// The answers `unsupported` to the adapter's requests that were refused before they were
+/// written while the connection was alive (21.9 item 6; S2-C decisions 51, C12).
+pub(crate) fn unanswered(count: u64) -> String {
+    format!("hbs: 어댑터의 요청 {count}개에 unsupported 답을 보내지 못했다: 쓰기 전에 거절되었다")
+}
+
 /// The exchange outstanding when the run stopped got no answer within `sim_reply`; no safing
 /// request was sent (`hbs_cli.md` 21.3, the abort path item 4).
 pub(crate) fn abort_unanswered(sim_reply: Duration) -> String {
@@ -838,6 +866,25 @@ mod tests {
         assert_eq!(
             unsaid(3),
             "hbs: 시뮬레이터의 메시지 3개를 더 받았다. 쓰지 않았다"
+        );
+        // 21.9 item 5: the messages no engine took that failed a check, by the check in its
+        // order, a check none failed left out, and no line when none failed (the slips: a count
+        // under another check, a zero said, a line of nothing).
+        assert_eq!(
+            unserved(1, 2, 3).as_deref(),
+            Some(
+                "hbs: 엔진이 돌지 않는 동안 받은 device.event를 버렸다: 읽히지 않는 메시지 1개, 모르는 구독의 메시지 2개, credit 없이 보낸 메시지 3개"
+            )
+        );
+        assert_eq!(
+            unserved(0, 4, 0).as_deref(),
+            Some("hbs: 엔진이 돌지 않는 동안 받은 device.event를 버렸다: 모르는 구독의 메시지 4개")
+        );
+        assert_eq!(unserved(0, 0, 0), None);
+        // 21.9 item 6: the answers refused while the connection was alive.
+        assert_eq!(
+            unanswered(2),
+            "hbs: 어댑터의 요청 2개에 unsupported 답을 보내지 못했다: 쓰기 전에 거절되었다"
         );
         // 8.5: the abort path's outstanding request.
         assert_eq!(
