@@ -102,6 +102,21 @@ pub(crate) fn text<'t>(found: &mut Findings, value: &'t TreeValue, place: &str) 
     }
 }
 
+/// A word of a closed list: `word-unknown` when `parse` does not take the text.
+pub(crate) fn word<T>(
+    found: &mut Findings,
+    value: &TreeValue,
+    place: &str,
+    parse: fn(&str) -> Option<T>,
+) -> Option<T> {
+    let text = text(found, value, place)?;
+    let read = parse(text);
+    if read.is_none() {
+        found.add(BenchKind::WordUnknown, value.range, place);
+    }
+    read
+}
+
 /// The table a value is.
 pub(crate) fn table<'t>(
     found: &mut Findings,

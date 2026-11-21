@@ -51,6 +51,7 @@ fn profile() -> DutProfile {
             },
             sha256: None,
             base: None,
+            format: None,
         }],
         ..dut_profile(
             name("rig"),

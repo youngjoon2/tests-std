@@ -113,8 +113,8 @@ pub struct UnguardedRef {
     pub verb: Name,
 }
 
-/// One entry of `[image]`: a path, with a pinned digest and a load address when the table
-/// form gives them.
+/// One entry of `[image]`: a path, with a pinned digest, a load address and a declared format
+/// when the table form gives them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Image {
     pub name: Name,
@@ -123,6 +123,42 @@ pub struct Image {
     pub sha256: Option<Digest>,
     /// The load address of a raw binary.
     pub base: Option<u64>,
+    /// The format the profile declares for the file (`format`). `None` when it declares none:
+    /// then the file's content tells, and a raw binary is not read (design 7, OD-34).
+    pub format: Option<ImageFormat>,
+}
+
+/// A format an `[image]` entry declares (`format = "elf" | "ihex" | "binary"`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageFormat {
+    /// An ELF file, read by its program headers.
+    Elf,
+    /// An Intel HEX text.
+    IntelHex,
+    /// A raw binary, loaded at the entry's `base`.
+    Binary,
+}
+
+impl ImageFormat {
+    /// The format a word of `format` declares. `None` for any other text, letter case
+    /// included.
+    pub fn parse(word: &str) -> Option<ImageFormat> {
+        match word {
+            "elf" => Some(ImageFormat::Elf),
+            "ihex" => Some(ImageFormat::IntelHex),
+            "binary" => Some(ImageFormat::Binary),
+            _ => None,
+        }
+    }
+
+    /// The word of `format` that declares this format.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ImageFormat::Elf => "elf",
+            ImageFormat::IntelHex => "ihex",
+            ImageFormat::Binary => "binary",
+        }
+    }
 }
 
 /// One entry of `[var]`.

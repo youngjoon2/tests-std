@@ -5,8 +5,8 @@
 
 use hbs_bench::fixtures::{dut_profile, role, tree_dut_board_a};
 use hbs_bench::{
-    DutLayer, DutProfile, Inherited, Limit, Rail, Role, UnguardedRef, decode_dut_layer,
-    decode_dut_profile, resolve_profile,
+    DutLayer, DutProfile, ImageFormat, Inherited, Limit, Rail, Role, UnguardedRef,
+    decode_dut_layer, decode_dut_profile, resolve_profile,
 };
 use hbs_schema::fixtures::{TreeBuilder, TreeItem, amps, name, seconds, type_name, volts};
 use hbs_schema::{Decoded, Layer, Severity, Spanned, Tree, UnitTable};
@@ -191,6 +191,7 @@ fn a_layer_replaces_what_it_writes_and_inherits_the_rest() {
             },
             sha256: None,
             base: None,
+            format: None,
         }],
         vars: vec![hbs_bench::Var {
             name: name("x"),
@@ -575,4 +576,66 @@ fn one_file_is_its_layer_resolved_alone() {
         let resolved = resolve_profile(&[layer.value.expect("a layer")]);
         assert_eq!(decoded, resolved);
     }
+}
+
+/// The declared format of an image is part of its entry, and `image` is replaced whole (31.5,
+/// 17): a leaf that writes `[image]` without `format` declares none, also where the ancestor
+/// declared one; a leaf that writes no `[image]` inherits the ancestor's entries with their
+/// format.
+#[test]
+fn an_image_format_comes_with_the_image_table_that_writes_it() {
+    let root = "schema = 1\nname = \"root\"\nsim = \"root.sim.toml\"\n\n[image]\napp = { path = \"app.bin\", format = \"binary\", base = 4096 }\n";
+    let root_tree = TreeBuilder::new("root_image", root)
+        .pair("schema", TreeItem::integer(1))
+        .pair("name", TreeItem::text("root"))
+        .pair("sim", TreeItem::text("root.sim.toml"))
+        .header(&["image"])
+        .pair(
+            "app",
+            TreeItem::inline(vec![
+                ("path", TreeItem::text("app.bin")),
+                ("format", TreeItem::text("binary")),
+                ("base", TreeItem::integer(4096)),
+            ]),
+        )
+        .finish();
+    let writes = "schema = 1\nname = \"leaf\"\nextends = \"root\"\n\n[image]\napp = { path = \"app.bin\", base = 4096 }\n";
+    let writes_tree = TreeBuilder::new("leaf_image", writes)
+        .pair("schema", TreeItem::integer(1))
+        .pair("name", TreeItem::text("leaf"))
+        .pair("extends", TreeItem::text("root"))
+        .header(&["image"])
+        .pair(
+            "app",
+            TreeItem::inline(vec![
+                ("path", TreeItem::text("app.bin")),
+                ("base", TreeItem::integer(4096)),
+            ]),
+        )
+        .finish();
+    let silent = "schema = 1\nname = \"leaf\"\nextends = \"root\"\n";
+    let silent_tree = TreeBuilder::new("leaf_silent", silent)
+        .pair("schema", TreeItem::integer(1))
+        .pair("name", TreeItem::text("leaf"))
+        .pair("extends", TreeItem::text("root"))
+        .finish();
+    let formats = |profile: &DutProfile| {
+        profile
+            .images
+            .iter()
+            .map(|image| (image.name.as_str().to_owned(), image.format, image.base))
+            .collect::<Vec<_>>()
+    };
+    let written = clean(resolve_profile(&[layer(&writes_tree), layer(&root_tree)]));
+    assert_eq!(
+        formats(&written),
+        vec![("app".to_owned(), None, Some(4096))]
+    );
+    assert_eq!(written.source_of("image"), None);
+    let inherited = clean(resolve_profile(&[layer(&silent_tree), layer(&root_tree)]));
+    assert_eq!(
+        formats(&inherited),
+        vec![("app".to_owned(), Some(ImageFormat::Binary), Some(4096))]
+    );
+    assert_eq!(inherited.source_of("image"), Some(&name("root")));
 }

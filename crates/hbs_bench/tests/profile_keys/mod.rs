@@ -6,8 +6,8 @@
 
 use hbs_bench::fixtures::{dut_profile, role};
 use hbs_bench::{
-    DutProfile, Image, Limit, LimitBinding, LimitLookup, Role, RoleLimit, UnguardedRef, Var,
-    VarValue, decode_dut_layer, decode_dut_profile,
+    DutProfile, Image, ImageFormat, Limit, LimitBinding, LimitLookup, Role, RoleLimit,
+    UnguardedRef, Var, VarValue, decode_dut_layer, decode_dut_profile,
 };
 use hbs_schema::fixtures::{
     TreeBuilder, TreeItem, amps, decimal, millis, name, type_name, unit, volts,
@@ -566,6 +566,7 @@ fn an_image_is_a_path_or_a_table_with_a_digest_and_a_base() {
                 },
                 sha256: None,
                 base: None,
+                format: None,
             },
             Image {
                 name: name("raw"),
@@ -575,6 +576,7 @@ fn an_image_is_a_path_or_a_table_with_a_digest_and_a_base() {
                 },
                 sha256: Some(digest),
                 base: Some(0x0800_0000),
+                format: None,
             },
         ]
     );
@@ -637,6 +639,152 @@ fn an_image_has_the_findings_of_its_form() {
             error("name-invalid", Layer::Syntax, only(&text, "\"x-y\"")),
         ],
     );
+}
+
+/// The table form declares a format with `format`: `elf`, `ihex` or `binary` (31.5). Without
+/// it, and in the path form, the entry declares none and none is filled in. `base` stays its
+/// own key: the decoder does not hold it against the format.
+#[test]
+fn an_image_declares_its_format_by_one_of_three_words() {
+    let lines = "[image]
+exe = { path = \"a.elf\", format = \"elf\" }
+hex = { path = \"a.hex\", format = \"ihex\" }
+raw = { path = \"a.bin\", format = \"binary\", base = 134217728 }
+bare = { path = \"b.bin\", format = \"binary\" }
+plain = { path = \"b.elf\" }
+written = \"c.elf\"
+";
+    let (_, decoded) = with_main("image_formats", lines, |b| {
+        b.header(&["image"])
+            .pair(
+                "exe",
+                TreeItem::inline(vec![
+                    ("path", TreeItem::text("a.elf")),
+                    ("format", TreeItem::text("elf")),
+                ]),
+            )
+            .pair(
+                "hex",
+                TreeItem::inline(vec![
+                    ("path", TreeItem::text("a.hex")),
+                    ("format", TreeItem::text("ihex")),
+                ]),
+            )
+            .pair(
+                "raw",
+                TreeItem::inline(vec![
+                    ("path", TreeItem::text("a.bin")),
+                    ("format", TreeItem::text("binary")),
+                    ("base", TreeItem::integer(0x0800_0000)),
+                ]),
+            )
+            .pair(
+                "bare",
+                TreeItem::inline(vec![
+                    ("path", TreeItem::text("b.bin")),
+                    ("format", TreeItem::text("binary")),
+                ]),
+            )
+            .pair(
+                "plain",
+                TreeItem::inline(vec![("path", TreeItem::text("b.elf"))]),
+            )
+            .pair("written", TreeItem::text("c.elf"))
+    });
+    let read: Vec<(String, Option<ImageFormat>, Option<u64>)> = clean(decoded)
+        .images
+        .into_iter()
+        .map(|image| (image.name.as_str().to_owned(), image.format, image.base))
+        .collect();
+    assert_eq!(
+        read,
+        vec![
+            ("exe".to_owned(), Some(ImageFormat::Elf), None),
+            ("hex".to_owned(), Some(ImageFormat::IntelHex), None),
+            (
+                "raw".to_owned(),
+                Some(ImageFormat::Binary),
+                Some(0x0800_0000)
+            ),
+            ("bare".to_owned(), Some(ImageFormat::Binary), None),
+            ("plain".to_owned(), None, None),
+            ("written".to_owned(), None, None),
+        ]
+    );
+}
+
+/// A format word is one of the three in this letter case, as a string: another word is
+/// `word-unknown` on the value, another kind `value-type`, and the entry gives no value.
+#[test]
+fn an_image_format_of_another_word_or_kind_is_refused() {
+    let lines = "[image]
+upper = { path = \"a.elf\", format = \"ELF\" }
+short = { path = \"a.hex\", format = \"hex\" }
+space = { path = \"a.bin\", format = \"binary \" }
+number = { path = \"b.bin\", format = 1 }
+";
+    let (text, decoded) = with_main("image_formats_refused", lines, |b| {
+        b.header(&["image"])
+            .pair(
+                "upper",
+                TreeItem::inline(vec![
+                    ("path", TreeItem::text("a.elf")),
+                    ("format", TreeItem::text("ELF")),
+                ]),
+            )
+            .pair(
+                "short",
+                TreeItem::inline(vec![
+                    ("path", TreeItem::text("a.hex")),
+                    ("format", TreeItem::text("hex")),
+                ]),
+            )
+            .pair(
+                "space",
+                TreeItem::inline(vec![
+                    ("path", TreeItem::text("a.bin")),
+                    ("format", TreeItem::text("binary ")),
+                ]),
+            )
+            .pair(
+                "number",
+                TreeItem::inline(vec![
+                    ("path", TreeItem::text("b.bin")),
+                    ("format", TreeItem::integer(1)),
+                ]),
+            )
+    });
+    assert!(decoded.value.is_none());
+    let number = only(&text, "format = 1 }");
+    assert_findings(
+        &decoded.diagnostics,
+        &[
+            error("word-unknown", Layer::Structure, only(&text, "\"ELF\"")),
+            error("word-unknown", Layer::Structure, only(&text, "\"hex\"")),
+            error("word-unknown", Layer::Structure, only(&text, "\"binary \"")),
+            error(
+                "value-type",
+                Layer::Structure,
+                range(number.start + 9, number.start + 10),
+            ),
+        ],
+    );
+}
+
+/// The three words and the formats they declare, both ways.
+#[test]
+fn every_format_word_reads_back_as_its_format() {
+    for (word, format) in [
+        ("elf", ImageFormat::Elf),
+        ("ihex", ImageFormat::IntelHex),
+        ("binary", ImageFormat::Binary),
+    ] {
+        assert_eq!(ImageFormat::parse(word), Some(format));
+        assert_eq!(format.as_str(), word);
+    }
+    for other in ["ELF", "hex", "bin", "raw", "intel_hex", " elf", ""] {
+        assert_eq!(ImageFormat::parse(other), None, "{other:?}");
+    }
 }
 
 // ---- 16.6 [var] ----

@@ -16,7 +16,7 @@ use hbs_script::{Condition, Operand, parse_condition};
 use hbs_text::ByteRange;
 
 use crate::kind::BenchKind;
-use crate::profile::{Image, UnguardedRef, Var, VarValue};
+use crate::profile::{Image, ImageFormat, UnguardedRef, Var, VarValue};
 use crate::read::{self, Findings, element_of, every, place_of};
 
 /// The four keys of a rail, all required, with the dimension of each, in the order of
@@ -640,24 +640,31 @@ fn identity_checks(
     )
 }
 
-/// `[image]`: `<name> = "<path>"` or `<name> = { path, sha256, base }`, in file order.
+/// `[image]`: `<name> = "<path>"` or `<name> = { path, sha256, base, format }`, in file
+/// order.
 fn images(found: &mut Findings, value: &TreeValue, place: &str) -> Option<Vec<Image>> {
     let table = read::table(found, value, place)?;
     every(table.entries.iter().map(|entry| {
         let at = place_of(place, &entry.key);
         let name = read::key_name(found, entry, &at);
         let image = image(found, &entry.value, &at);
-        let (name, (path, sha256, base)) = name.zip(image)?;
+        let (name, (path, sha256, base, format)) = name.zip(image)?;
         Some(Image {
             name,
             path,
             sha256,
             base,
+            format,
         })
     }))
 }
 
-type ImageParts = (Spanned<String>, Option<Digest>, Option<u64>);
+type ImageParts = (
+    Spanned<String>,
+    Option<Digest>,
+    Option<u64>,
+    Option<ImageFormat>,
+);
 
 fn image(found: &mut Findings, value: &TreeValue, place: &str) -> Option<ImageParts> {
     let table = match &value.kind {
@@ -666,7 +673,7 @@ fn image(found: &mut Findings, value: &TreeValue, place: &str) -> Option<ImagePa
                 value: path.clone(),
                 range: value.range,
             };
-            return Some((path, None, None));
+            return Some((path, None, None, None));
         }
         TreeKind::Table(table) => table,
         _ => {
@@ -677,19 +684,24 @@ fn image(found: &mut Findings, value: &TreeValue, place: &str) -> Option<ImagePa
     let mut path = None;
     let mut sha256 = Slot::Absent;
     let mut base = Slot::Absent;
+    let mut format = Slot::Absent;
     for entry in &table.entries {
         let at = place_of(place, &entry.key);
         match entry.key.as_str() {
             "path" => path = read::spanned_text(found, &entry.value, &at),
             "sha256" => sha256 = Slot::of(digest(found, &entry.value, &at)),
             "base" => base = Slot::of(read::bounded::<u64>(found, &entry.value, &at)),
+            "format" => {
+                format = Slot::of(read::word(found, &entry.value, &at, ImageFormat::parse));
+            }
             _ => found.add(BenchKind::KeyUnknown, entry.key_range, &at),
         }
     }
     read::require(found, table, place, &["path"]);
     let sha256 = sha256.optional()?.cloned();
     let base = base.optional()?.copied();
-    Some((path?, sha256, base))
+    let format = format.optional()?.copied();
+    Some((path?, sha256, base, format))
 }
 
 /// A digest `sha256:` and 64 lowercase hexadecimal digits.

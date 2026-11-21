@@ -4,8 +4,8 @@
 
 use hbs_bench::fixtures::{bench_desk3, dut_ecu_a, dut_ecu_b, dut_rig_a, opened_desk3, rail};
 use hbs_bench::{
-    DutProfile, FingerprintError, IdentityNote, ResolvedRole, RoleLimit, RoleType, UnguardedRef,
-    Var, VarValue, resolve_wiring, safety_fingerprint_text,
+    DutProfile, FingerprintError, IdentityNote, ImageFormat, ResolvedRole, RoleLimit, RoleType,
+    UnguardedRef, Var, VarValue, resolve_wiring, safety_fingerprint_text,
 };
 use hbs_schema::fixtures::{amps, millis, name, type_id, type_name, volts};
 use hbs_schema::{AddressRange, Spanned};
@@ -266,4 +266,25 @@ fn a_control_character_in_a_given_text_is_refused() {
             item: "main".to_owned(),
         })
     );
+}
+
+/// The declared format of an image is not in the text: `image` is not (22, 31.5), so
+/// declaring a format, another one or none leaves the text as it was.
+#[test]
+fn an_image_format_does_not_change_the_text() {
+    let base = dut_ecu_a();
+    let text = text_of(&base, &wiring_ecu_a(), &notes());
+    for format in [
+        Some(ImageFormat::Elf),
+        Some(ImageFormat::IntelHex),
+        Some(ImageFormat::Binary),
+    ] {
+        let mut declared = base.clone();
+        for image in &mut declared.images {
+            image.format = format;
+            image.base = Some(0x0800_0000);
+        }
+        assert_ne!(declared, base);
+        assert_eq!(text_of(&declared, &wiring_ecu_a(), &notes()), text);
+    }
 }

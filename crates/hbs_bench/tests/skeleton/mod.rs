@@ -116,6 +116,8 @@ fn wiring_intersection_and_fingerprint_answer() {
             max_from: BoundSource::Limit,
             origin: "rail.vbat.max".to_owned(),
             min_origin: None,
+            min_from: None,
+            rating_min: None,
         }))
     );
     let text = safety_fingerprint_text(&dut_ecu_a(), &wiring.roles, &[]).expect("a text");

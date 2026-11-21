@@ -33,14 +33,14 @@ pub struct Device {
     pub unit: Option<u32>,
     /// `expect`: identity clues the device should report, in file order, as written.
     pub expect: Vec<(Name, String)>,
-    /// `settings` as written: checked against the driver's settings schema when the device
-    /// opens (contract 32), never here.
+    /// `settings` as written. Holding it against the driver's settings schema is the plan's
+    /// check (contract 25 widening, `hbs_bench.md` 31.8), never the decoder's.
     pub settings: Option<TreeTable>,
 }
 
 /// A device address: the transport and the rest as written (`tcp:192.0.2.10:5555` is
-/// transport `tcp`, rest `192.0.2.10:5555`). The form of the rest per transport is contract
-/// 32's; it is not read here.
+/// transport `tcp`, rest `192.0.2.10:5555`). The decoder does not read the rest: its form per
+/// transport and its normal form are [`TransportAddress::read`](crate::TransportAddress::read)'s.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Address {
     pub transport: Name,
@@ -74,9 +74,10 @@ pub struct DutWiring {
 /// `.bench.toml`, or `None` when the caller does not check the name rule.
 ///
 /// The value is `None` when any diagnostic is an error. Whether a driver is declared by a
-/// pack, what the rest of an address means, and what `settings` holds are not looked at
-/// here; whether a wire's device is on the bench and a role is wired twice are
-/// [`resolve_wiring`](crate::resolve_wiring)'s answers.
+/// pack, what the rest of an address means (that is
+/// [`TransportAddress::read`](crate::TransportAddress::read), called apart), and what
+/// `settings` holds are not looked at here; whether a wire's device is on the bench and a role
+/// is wired twice are [`resolve_wiring`](crate::resolve_wiring)'s answers.
 pub fn decode_bench(tree: &Tree, expected_name: Option<&str>) -> Decoded<Bench> {
     let mut found = Findings::new();
     let root = &tree.root;
@@ -163,7 +164,7 @@ fn device(found: &mut Findings, item: &TreeEntry, place: &str) -> Option<Device>
 }
 
 /// `address`: `<transport>:<rest>`. The text before the first `:` is a name; the rest is not
-/// empty and is kept as written (its form per transport is contract 32's).
+/// empty and is kept as written (its form per transport is read apart, `hbs_bench.md` 31.2).
 fn device_address(
     found: &mut Findings,
     value: &TreeValue,
