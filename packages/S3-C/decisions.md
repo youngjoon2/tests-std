@@ -27,3 +27,21 @@
 
 - S3-CS는 G 행 a1, b2, S3-GW1, S3-G5a보다 먼저 병합한다.
 - Step 0과 S3-D0과 S3-Z1은 서로 범위가 겹치지 않아 함께 돈다. 계약 꾸러미는 S3-D0이 병합된 main을 base로 한다(설계와 등록부가 계약 번호와 나눔을 적은 뒤).
+
+## 4. Step 0의 답 (`step0.md` 5절, 2026-11-22)
+
+1. `crates/hbs_cli/src/text.rs`: S3-CS(걸음 1), S3-C2a r1(걸음 2), S3-C1b e(걸음 3)는 걸음이 달라 곁에 돌지 않는다. 셋의 범위에 그 파일을 정확한 경로로 적고, 병합은 그 차례다.
+2. `docs/interfaces/hbs_sim.md:1028`: S3-C1 d(24·44 넓힘)가 고친다.
+3. OD-11의 I1 규칙: 규칙은 팩 자리에서 타입을 받아들이는 레지스트리의 검사에 둔다(복호기가 아니다). 그래서 얼린 1단계 기준(`fixtures/s1/types/supply.type.toml`)은 그대로 얼린 채 남는다(S2-C 결정 52). 레지스트리를 거치는 손 타입을 쓰는 `hbs_simhost`, `hbs_catalog`, `hbs_cli`의 파일(2.7절의 목록)은 S3-CS의 범위에 정확한 경로로 넣는다.
+4. OD-34의 `[image]` 키: S3-CB(`hbs_bench`의 주인)가 갖는다.
+5. OD-84: 권고대로(1절의 1). 2.2절 (다)의 G 파일은 S3-CS의 범위에 정확한 경로로 넣는다. S3-CS는 gpui worktree(`g2`)에서 돈다.
+6. S3-CS의 문서 범위에 2.1절의 같은 값을 적은 문서(`hbs_record.md`, `demo-pack.md`, `hbs_wire.md`, `hbs_cli.md`, `fixtures/README.md`)를 넣는다.
+7. relay8 기술 파일의 철자 넷, `desk3` relay1 settings의 설계 14장 고침 후보, `[safe]` 템플릿 하나와 relay@1 안전 위치 둘의 뜻: 계약 35의 행(S3-C3a d)이 정하고, 설계 14장을 고쳐야 하면 그 행이 보고하고 주도 세션이 고친다.
+8. `tools/policy/names.json:40`의 증명 훑기 `places`에 `templates/**`, `conformance/**`를 더하는 것은 주도 세션의 정책 조정이고, 첫 파일을 넣는 S3-C3b(행 e, f)의 base 앞에 한다.
+9. 쓰지 않는 간선이 단계 끝에 남는지(3.2절)와 3.5절 틈 (b)는 주도 세션의 단계 끝 점검 목록과 S3-R의 렌즈에 둔다. 도구는 지금 넓히지 않는다.
+10. T-1(관문 전에 꺼진 것)의 거부는 `hbs fmt`에 걸지 않는다. `fmt`는 장비와 벤치에 닿지 않는다. `tests/fmt/args.rs:76`은 그대로다.
+11. S3-C2a r1의 범위에 `crates/hbs_engine/src/run.rs`를 정확한 경로로 넣는다(R12나 R4가 기존 구조체를 바꾸면 쓴다. 안 바꾸면 고치지 않는다).
+12. CS-b가 사용자 팩 자리를 `AppPlaces` 필드로 더하면 `crates/hbs_workspace/src/folders.rs`를 CS-b의 범위에 정확한 경로로 넣는다.
+13. 차이 다섯은 받아들인다. 계획 문서는 고치지 않고 지시서가 바로 적는다: F-8은 1.1절대로 읽는다(FFI는 `@pure`, `@spawn`, `hbs_transport`에 허용, 장비 API와 `std::net`은 `hbs_transport`와 `hbs_testkit`뿐). `AppPlaces.product_packs`는 있고 사용자 팩 자리와 `Product`를 내는 적재기는 없다. `RunStore`의 `folder()`, `run()` 접근자. V-i의 N 파일 다섯. S3-C1b e의 범위에 `crates/hbs_cli/src/text.rs`.
+14. 기계 의존(이 PC의 `%LOCALAPPDATA%\hbstudio\` 아래 자리): 조사 때 없었다. 단계 끝에 다시 본다.
+15. 계약 51의 경계: 지키지 못하면 G OD-41 (b)(행 d1과 S3-GW2에 별도 검토)로 간다.
