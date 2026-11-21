@@ -1,0 +1,9 @@
+# S3-G1 stage-3 G wave 1: hbs_view_steps and hbs_view_command (step cards, argument form, command help; bodies of contract 56)
+base BASE
+path crates/hbs_view_steps/src/*.rs
+path crates/hbs_view_steps/tests/steps/**
+path crates/hbs_view_command/src/*.rs
+path crates/hbs_view_command/tests/form/**
+# no protected path: no manifest, lock or policy change (ADR 0032 A; G plan 7.2 and G-27)
+# no doc path: docs/** is outside G wave scopes (G plan 7.2); stale doc sentences go to the report
+# no crate line: no downstream crate uses the two views before row b2 and S3-G5a (G plan 7.2)

@@ -1,0 +1,14 @@
+# S3-GS stage-3 G wave 1: hbs_shell stage-3 bodies (contract 55: subviews, dialog layer, activate_panel, keys3, drawn metrics)
+base BASE
+# the crate's sources (src/fixtures/** stays out: '*' does not cross a segment)
+path crates/hbs_shell/src/*.rs
+# the four wave folders already wired in tests/hbs_shell.rs (appendix V 4.1; hbs_shell.md 55.9, 55.10)
+path crates/hbs_shell/tests/subviews/**
+path crates/hbs_shell/tests/dialog/**
+path crates/hbs_shell/tests/keys3/**
+path crates/hbs_shell/tests/panels/**
+# ux.md 7.1 end only: Zed keys of the stage-3 key tables that hbstudio does not take (S3-C decisions 13.3)
+path docs/spec/ux.md
+# no protected path: no manifest, lock or policy change (ADR 0032 A; G plan G-27)
+# downstream that uses hbs_shell; the readers of docs/spec/ux.md are selected by the gate
+crate hbstudio
