@@ -567,7 +567,7 @@ S2-T (`7c15a8c`) adds both L-7 checks to the gate: the `NotSupportedYet` stage-e
 1. **S2-D3** (`a72d5b9`, three rows, each core gate PASS) is accepted and merged after S2-GD, with the full gate on the merged tree as the acceptance (its base `1b1b651` predates S2-T, S2-CG decision 33's follow-up). Its requests:
    - (r1-1) The stage-2 design alignment gets its own ADR like 0027: the lead writes ADR 0031.
    - (r1-2) `interfaces.md` 3.3 status cells: the lead updates them at the stage end (L-10).
-   - (r1-3) Design 4 names B8 a stage-3 safety-gate item; B8 is on the inventory 5 safety list (it was), nothing to change.
+   - (r1-3) Design 4 stated "telemetry cannot overflow the connection that carries safe" as a present guarantee; the lead rewrote it as the stage-3 safety-gate item B8 (with ADR 0031). B8 was already on the inventory 5 safety list.
    - (r1-4) Comparing the 6.9 list positions against `boot.messages` in `hbs_plan` tests: not now (optional, no defect).
    - (r2-2, r2-3) The README "reading crates" column meaning and the `hbs_catalog.md` 22 head: left for stage 3's document pass (no defect in behaviour).
    - (r3-1) The `hbs_rpc` changes are test-only (two test doubles reused, one new test whose two mutations are caught) and comments; no product behaviour changed, so no separate review under ADR 0026.
