@@ -1,6 +1,5 @@
 //! Integration tests of contract 13: the fixture builder, parsing, the accessors, edits and
-//! their line ids, line moves, the history, the listed traits and the skeleton of the line
-//! comparison.
+//! their line ids, line moves, the history, the listed traits and the line comparison.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -13,6 +12,8 @@ compile_error!(
 #[cfg(feature = "fixtures")]
 mod buffer;
 #[cfg(feature = "fixtures")]
+mod compare;
+#[cfg(feature = "fixtures")]
 mod document;
 #[cfg(feature = "fixtures")]
 mod edit;
@@ -24,8 +25,6 @@ mod history;
 mod line_move;
 #[cfg(feature = "fixtures")]
 mod parse;
-#[cfg(feature = "fixtures")]
-mod skeleton;
 #[cfg(feature = "fixtures")]
 mod support;
 #[cfg(feature = "fixtures")]
