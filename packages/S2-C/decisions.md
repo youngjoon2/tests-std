@@ -478,3 +478,5 @@ S2-N13 (`84839ae`, `hbs_run_store`: the unit table, attachment files, the stage 
 4. Attachment lines before the record's first header: unreachable (the engine captures only after the header); the rule stays written, no new error.
 5. **Nobody checks an attachment's line numbers and source against the record's `attach` line** in stage 2. Goes to the stage-3 results contract (`hbs_runs`, `hbs_view_results`) with the other result-side checks (decision 41 item 2).
 6. The bullet at the end of `hbs_cli.md` 8.4 that names the removed stage variants and test: S2-N16b tidies it when it removes `CliError::NotInThisStage` (it is the last package to touch those rows).
+
+S2-N13 merged as `d33de66` (full gate PASS). Correction to section 43's order: S2-N15 needs only S2-N2, N8, N10, N12 and shares no path with S2-N14, so it starts now on `n1` at `d33de66` (two rows: bundle-B serving, then the contract-24 twins and the finish). S2-N16a still waits for S2-N14 (both touch `hbs_cli`).
