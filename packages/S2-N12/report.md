@@ -1,6 +1,6 @@
 # S2-N12 보고
-- rev: 14 | package: S2-N12 | status: blocked
-- branch: pkg/S2-N12 | commit: dbbeab7cae072b81cb62f8ccfa220bd31d5d7cb2 | gate: FAIL
+- rev: 14 | package: S2-N12 | status: done
+- branch: pkg/S2-N12 | commit: 39e943d88b40587c7a58a63bd51071cc1f7a059a | gate: PASS
 
 ## 변경 요약
 
@@ -106,6 +106,73 @@
 4. **표면의 바뀜(W-3)**: `ValueKind::Unit`이 생겨 `ALL`이 여덟이다. 하류에 이 열거를 `match`하는 곳은 없다.
 5. **`hbs_record.md` 14절 39행**: 지시대로 S2-N11의 몫이라 고치지 않았다.
 
+### 본문 2
+
+- **커밋**: `39e943d88b40587c7a58a63bd51071cc1f7a059a`. 같은 가지에 `dbbeab7` 위로 더한 커밋 하나다. 메시지는 `S2-N12: 물결 3b, hbs_wire 이어서 (골격 갈래 둘 없앰, 저장소 시험의 넘김, 표에 없는 단위 기호의 값)`이고 귀속 줄로 끝난다. 작업 트리는 깨끗하다. 핵심 gate PASS.
+- **근거**: 범위를 넓힌 결정 42절의 S2-N12 1~2.
+
+**한 일**
+
+1. **골격 갈래 둘을 없앴다**(결정 34절의 12, 42절의 1).
+   - `WireError::NotInThisStage`(`crates/hbs_wire/src/common.rs`), `ValueFault::NotInThisStage`(`crates/hbs_wire/src/device.rs`).
+   - 하류에서 지운 것은 그 갈래의 줄과 그 주석뿐이다:
+     - `crates/hbs_cli/src/why.rs`의 `Why::unencodable`.
+     - `crates/hbs_cli/src/text.rs`의 `line_fault`.
+     - `crates/hbs_simhost/src/text.rs`의 `value_fault`, `wire_error`.
+   - `hbs_cli/src/text.rs`의 단위 시험 `the_stage_stubs_of_contract_29_say_not_in_this_stage`에서 `WireError::NotInThisStage`의 단언 하나를 지웠다. `StoreError::NotInThisStage`의 단언은 S2-N13의 것이라 그대로다.
+   - `hbs_cli.md` 8.3절에서 `Store(Line)` 행의 `NotInThisStage` → `쓸 수 없음(이 단계에 없음)`을 지웠다. 그 행의 나머지는 그대로다.
+   - 이제 `crates/hbs_wire`에 `NotInThisStage`가 없다. gate의 표지 수는 113에서 106이 되었다.
+2. **저장소 시험을 표면의 규칙으로 바꿨다**(W-2 (a)의 넘김, 결정 42절의 1).
+   - 옛 시험은 `crates/hbs_run_store/tests/append/mod.rs`의 `a_refused_header_gives_no_unit_table_to_the_lines_after_it`다. 새 이름은 `the_header_line_has_the_product_table_and_the_lines_after_it_that_headers_table`다.
+   - **근거**: 옛 시험은 "이 판은 `units`가 있는 머리를 거절한다"에 기대어 거부된 머리가 표를 주지 않는 것만 보았다. S2-N12가 머리의 `units`를 쓰고 읽으므로 그 전제가 거짓이 되었다.
+     - 규칙(`hbs_run_store.md` 5절의 4, 6절의 5, `hbs_wire.md` 16절의 30)은 이제 공개 표면으로 보인다.
+     - 그래서 시험이 그 규칙을 표면에서 본다. 옛 시험이 지키던 것(거부된 머리는 표를 주지 않는다)도 같이 본다.
+   - 시험이 보는 것:
+     - 머리 앞의 줄은 제품 표다. 팩 단위 `rpm`의 양을 쓴 동작은 `Line { number: 1, Unencodable }`이다.
+     - 다른 원천의 머리는 `SourceMismatch`다. 그 뒤의 같은 동작은 여전히 거절되고 파일은 비어 있다.
+     - 첫 머리(`rpm` 선언) 뒤의 동작은 그 머리의 표로 쓰인다.
+     - 둘째 머리(`krpm` 선언)는 표를 바꾸지 않는다. `krpm`의 동작은 `Line { number: 4 }`로 거절되고, `rpm`의 동작은 쓰인다.
+     - `read_run`이 네 줄을 같은 사건으로 읽는다.
+   - **보이지 않는 것**: 머리 줄 자신을 어느 표로 쓰는지는 보이지 않는다. 머리에는 양이 없어서다. 시험의 주석에 그렇게 적었다. 그 몫은 `src/units.rs`의 단위 시험이 그대로 진다.
+3. **표에 없는 기호의 단위 값**(결정 42절의 2, 계약 29c의 작은 바뀜).
+   - `crates/hbs_record/src/value.rs`: 새 갈래 `LineValue::UnknownUnitValue { symbol: String }`. `known()`은 이 갈래에 `None`이다.
+   - 읽기(`crates/hbs_wire/src/line_read.rs`의 `value_with_as`):
+     - `as` `unit`이고 기호가 표에 없으면, 빈 글이 아닌 기호를 그대로 지닌다.
+     - 빈 기호와 문자열이 아닌 `value`는 `WrongType { field: "value" }`다.
+   - 쓰기(`crates/hbs_wire/src/line_write.rs`의 `unknown_unit_value`):
+     - `{"value":"<기호>","as":"unit"}`로 쓴다.
+     - 다시 읽어 같은 값이 되지 않는 둘은 `Unencodable`이다: 빈 기호와, 쓰는 표가 가진 기호. 양의 `UnknownUnit`과 같은 규칙(F19)이다.
+   - 문서:
+     - `hbs_record.md`: 4.5절(값의 갈래 셋, 새 항목 "단위 값", "이 판"), 19.5절(새 절).
+     - `hbs_wire.md`: 2절, 8절의 "값."과 "쓰지 않는 것", 8.1절의 "표에 없는 기호", 16절의 44(고침)와 56(새 행), 18.2절, 22절.
+   - **같은 바이트의 시험**(`crates/hbs_wire/tests/line_values/`):
+     - `a_unit_value_the_table_does_not_hold_is_read_as_kept_and_written_back_as_its_bytes`: 손으로 쓴 줄 넷이다. 제품 표의 `rpm`과 `r/min`, 데모 표의 `x y`는 쓴 그대로 지니고, 데모 표의 `rpm`은 그 단위로 읽는다. 넷 다 같은 바이트로 다시 쓰인다.
+     - `a_unit_value_whose_unit_the_table_does_not_hold_is_written_as_kept_in_every_value_place`: 값이 서는 자리 모두에서 쓰고 같은 값으로 읽는다. 양만 서는 두 자리에는 그 값이 없음을 확인한다.
+     - `a_kept_unit_value_that_would_not_read_back_as_itself_is_not_written`: 빈 기호와 `V`를 거절한다.
+     - 생성기(`tests/generated/stage_two.rs`)가 값 자리에 이 갈래를 낸다.
+     - `hbs_record`의 `tests/line_values/`: `known()`이 `None`이고, 그 값이 든 `pass`가 `result_pass()`로 접힌다.
+   - **변이 시험**: 변이 다섯을 넣고, 저마다 새 시험 하나 이상이 잡는 것을 보고 되돌렸다.
+     - 읽기의 빈 기호 조건을 뒤집음: 세 시험이 잡았다.
+     - 쓰기의 "표가 가진 기호" 거절을 뺌, 쓰기의 빈 기호 거절을 뺌: 각각 거절 시험이 잡았다.
+     - 저장소의 "첫 머리만": 모든 머리가 표를 줌. 거부된 머리도 표를 줌(`passed`를 원천 검사 앞에 둠). 둘 다 새 저장소 시험이 잡았다.
+     - 도구와 로그는 `D:\hbstudio-wt\n3\target\n12\mut2\`에 있다. 저장소의 `src`는 범위 밖이라 시험 중에만 바꾸고 되돌렸다. 커밋에는 없다.
+
+**계획과 달라진 곳과 이유**
+
+1. **`hbs_record.md` 2절도 고쳤다.** 결정 42절은 4.5절과 19절만 들었다. 다음 둘이 거짓이 되어 함께 고쳤다:
+   - 표면의 `pub enum LineValue` 줄에 새 갈래를 넣었다.
+   - 2절 끝의 "`LineValue`와 `LineQuantity`… 두 갈래가 … 전부다"를 "`LineValue`의 세 갈래와 `LineQuantity`의 두 갈래"로 고쳤다.
+2. **`hbs_record`의 시험 `tests/stage_two_records/`의 `value_kind`에 갈래 줄 하나를 더했다.** 그 `match`는 컴파일되려면 새 갈래가 있어야 한다.
+   - 결정 42절은 "`LineValue` is matched only in `hbs_wire`"라 했으나, 시험 코드에 갈래마다 `match`하는 곳이 이 하나 더 있었다.
+   - 그 경로(`crates/hbs_record/tests/**`)는 범위 안이다.
+3. **주소 자리의 답을 하나로 맞췄다**(16절의 56).
+   - 대상은 영역의 `first`, `last`에 선 `as` `unit` 값이다.
+   - 첫 실행은 표에 있는 기호면 `WrongType { field: "as" }`, 없는 기호면 `WrongType { field: "value" }`였다.
+   - 이제 둘 다 `as`다. 종류가 틀린 값의 답이다. 이 답을 박아 둔 시험은 없었다.
+4. **첫 실행의 내 시험 하나를 바꿨다.** `line_values::a_value_with_as_is_read_in_its_standard_spelling_only`가 박아 둔 사례가 대상이다.
+   - 그 사례는 제품 표의 `{"value":"rpm","as":"unit"}` → `WrongType { field: "value" }`였다.
+   - 새 갈래로 그 답이 거짓이 되어 사례를 뺐다. 대신 빈 기호와 `true`의 사례를 더했다.
+
 ## 수용 기준별 근거
 
 1. **부록 C 3.2.4**:
@@ -121,11 +188,16 @@
    - 머리가 선언한 단위를 레지스트리 없이 읽는 것, 선언하지 않은 기호를 그 글로 지니는 것: `a_unit_the_header_declares_is_read_without_a_registry_and_an_undeclared_one_keeps_its_text`, `line_values::a_quantity_whose_unit_the_table_does_not_hold_is_written_as_kept_in_every_place`.
    - 1단계 기록의 시험은 그대로 통과한다.
 3. **넘어온 것의 사례마다 시험**: 위 "넘어온 것을 닫은 자리"의 표에 있다.
-4. **`NotInThisStage`, 하류, gate**: 크레이트의 어느 함수도 `NotInThisStage`를 돌려주지 않는다. 그러나 두 갈래는 남았다. `hbs_run_store`의 시험 하나가 실패하고, 그래서 gate가 FAIL이다. 이 기준은 서지 않는다.
+4. **`NotInThisStage`, 하류, gate**: 본문 2에서 섰다.
+   - `crates/hbs_wire`에 `NotInThisStage`가 없다(두 갈래를 없앴다).
+   - 범위의 하류 크레이트 시험이 모두 통과한다: `hbs_run_store`, `hbs_simhost`, `hbs_cli`, `hbs_record`, `hbs_engine`. gate의 `tests` 단계가 돌렸다.
+   - 핵심 gate PASS(아래).
+   - 첫 실행(`dbbeab7`)에서는 두 갈래가 남았고 `hbs_run_store`의 시험 하나로 gate가 FAIL이었다.
+5. **표에 없는 기호의 단위 값**(결정 42절의 2, 본문 2): 위 "본문 2"의 3. 머리가 선언하지 않은 기호는 양도 단위 값도 그 글을 지닌다(수용 기준 2의 둘째 문장이 단위 값에도 선다).
 
 ## 설계 결정과 이유
 
-이 꾸러미가 고른 읽기는 `hbs_wire.md` 16절의 39~55행에 적었다. 주도 세션이 확인할 것이다. 요점은 이렇다.
+이 꾸러미가 고른 읽기는 `hbs_wire.md` 16절의 39~56행에 적었다(56은 본문 2). 주도 세션이 확인할 것이다. 요점은 이렇다.
 
 - **39**: 한 철자를 한 모듈이 준다(계획 2절의 9). 쓰기도 읽기도 세 자리가 같은 함수를 쓴다.
 - **40**: `as`를 먼저 본다.
@@ -137,7 +209,10 @@
   - 장비 쪽은 `Decimal::parse`의 문법이다.
   - `bytes`는 어디서나 소문자 16진이다.
 - **43**: 인자의 `value`는 JSON 문자열이거나, `as`가 있는 인자의 JSON 참거짓이다. `as`가 없는 `true`는 1단계처럼 `WrongType { field: "value" }`다.
-- **44**: 기록 줄에서 표에 없는 기호의 단위 값은 `WrongType { field: "value" }`다. 그 값을 지닐 갈래가 없어서다(요청 3).
+- **44**: 기록 줄의 단위 값 철자. 첫 실행은 표에 없는 기호를 `WrongType { field: "value" }`로 두었다(그 값을 지닐 갈래가 없었다). 본문 2에서 56행으로 바뀌었다.
+- **56**(본문 2): 표에 없는 기호의 단위 값.
+  - 이 꾸러미가 정한 것: 갈래 이름 `UnknownUnitValue { symbol }`, 빈 기호의 답(`WrongType { field: "value" }`), 쓰기의 거절 둘, 주소 자리의 답(`as`).
+  - 양의 규칙(35행, F19)을 그대로 따랐다. 기호는 빈 글이 아니면 글자가 무엇이든 지닌다.
 - **48**: 줄이 배제하는 새 멤버는 쓸 때 `Unencodable`, 읽을 때 그 멤버의 `WrongType`이다(16절 19행의 넓힘).
   - 예: `iter`는 `iteration`에만, `reason`은 `skipped`에만, `nothing`은 항목이 없는 계획에만, `mark_seq`는 `done`에만 있다. 전부는 16절 48행에 있다.
   - 두 멤버가 함께일 때의 갈래는 이 꾸러미가 골랐다: `late`와 `until`이면 `late`, `through`와 `through_raw`면 `through_raw`.
@@ -147,6 +222,40 @@
 - **읽기 차례**: 1단계의 오류 차례를 지켰다. 인자는 `value`를 먼저 보고, 읽기 줄은 `t`와 `clock`을 `outcome`보다 먼저 읽는다.
 
 ## gate 출력
+
+**본문 2**(`39e943d`, 커밋 전 같은 트리에서 돌렸고 그 트리 그대로 커밋했다). 전체 로그는 `D:\hbstudio-wt\n3\target\n12\gate4.log`에 있다.
+
+```
+[gate] START inputs
+[gate] mode=core tree=D:\hbstudio-wt\n3 scope=D:\hbstudio-wt\coord\packages\S2-N12\scope.txt base=1220610735b6286f0bab67338a9d940ef8da14bc; 35 changed path(s)
+[gate] policy from D:\hbstudio-wt\n3\tools; build slots in D:\hbstudio\.git\hbs-build-tokens
+[gate] START toolchain
+[gate] Rust 1.98.1 / x86_64-pc-windows-msvc
+[gate] START paths
+[gate] Paths: 35 changed path(s) authorized (committed since base, index, working tree, untracked)
+[gate] START format
+[gate] START layers
+[gate] Layers: 23 workspace crate(s) checked against the policy; API rules applied to 23 crate(s); fixture paths checked in 311 file(s) outside tests/ and src/fixtures/
+[gate] Compile-time reads: 594 include_str!/include_bytes! call(s) in 17 crate(s); 0 unresolved (the source does not name the file)
+[gate] START scans
+[gate] Scans: 1413 files outside legacy/ (1411 text, 2 binary and not read, 0 unreadable); 16 banned terms; 18 wire field names and 127 wire key names (as keys also allowed in hbs_rpc); stage-stub marker NotInThisStage found 106 time(s)
+[gate] START dependencies
+[gate] Licenses and sources: target x86_64-pc-windows-msvc; normal, build and dev dependencies; all features; 636 external packages before target filtering
+[gate] Selection: owners of changed files [hbs_cli, hbs_record, hbs_run_store, hbs_simhost, hbs_wire]; crate entries [hbs_run_store, hbs_simhost, hbs_cli, hbs_record, hbs_engine]; readers of changed files []; unresolved readers []
+[gate] START clippy
+[gate] Clippy pass: non-test targets, unwrap family forbidden
+[gate] Clippy pass: all targets
+[gate] Compiled sources: 926 file(s) from 30 dep-info file(s); none under legacy/, every .rs file scanned; 449 compile-time read(s) of files outside their crate, each named in its source
+[gate] START tests
+[gate] PASS (core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests)
+```
+
+이 트리에서 gate는 세 번 돌았다:
+- 첫째: `format`에서 FAIL. `tests/line_values/mod.rs`의 줄바꿈 하나였고, `cargo fmt`로 고쳤다.
+- 둘째: PASS. 그 뒤 저장소 시험의 주석 하나를 고쳤다. 시험이 잡지 못하는 변이를 잡는다고 적고 있었다.
+- 셋째: 위의 PASS. 커밋한 트리가 이것이다.
+
+**첫 실행**(`dbbeab7`, 기록으로 남긴다):
 
 ```
 [gate] mode=core tree=D:\hbstudio-wt\n3 scope=D:\hbstudio-wt\coord\packages\S2-N12\scope.txt base=1220610735b6286f0bab67338a9d940ef8da14bc; 26 changed path(s)
@@ -168,13 +277,20 @@ error: test failed, to rerun pass `-p hbs_run_store --test hbs_run_store`
 
 ## 계약과 다른 점, 남은 것
 
-- **수용 기준 4의 둘**(위 "계획과 달라진 곳"의 1, 2). 범위가 넓어지면 한 커밋에 닫을 수 있다. 지울 것은 이렇다:
-  - 두 갈래와 하류 `match`의 갈래 셋.
-  - `hbs_cli/src/text.rs`의 갈래와 그 단위 시험의 단언 하나.
-  - `hbs_cli.md` 8.3절의 행.
-  - `hbs_run_store`의 시험 하나.
-- **표에 없는 기호의 단위 값**: 기록 줄에서 읽히지 않는다(16절의 44, 22.4절의 3).
-- **G 차선**: 크레이트는 짓지 않았다. 바뀐 공개 표면은 `ValueKind::Unit` 하나다.
+- 첫 실행의 남은 것 셋은 본문 2에서 닫혔다: 두 갈래, `hbs_run_store`의 시험, 표에 없는 기호의 단위 값.
+- **계약 29c의 작은 바뀜**(결정 42절의 2): `LineValue::UnknownUnitValue { symbol }`. `hbs_record.md` 2절, 4.5절, 19.5절에 적었다.
+  - 기준 파일과 fixture는 고치지 않았다.
+  - 그 값의 줄은 기준에 없고, 시험이 손으로 쓴다.
+- **남은 낡은 글, 범위 밖**:
+  - `crates/hbs_run_store/src/units.rs`의 단위 시험 주석은 이제 거짓이다. 그 주석은 "Through the public surface the difference cannot be seen in this version … a header with `units` is neither written nor read until S2-N12"라고 한다.
+  - 같은 파일 `passed`의 주석 "refused in this version"도 그렇다.
+  - S2-N13의 몫이다(`hbs_wire.md` 22.4절의 5).
+- `hbs_cli.md` 8.4절 끝의 항목은 그대로 두었다. "단계 골격의 행(… 8.3절의 `Store(NotInThisStage)`와 `NotInThisStage`의 `<까닭>`)은 … 없앤다"라고 하는 항목이다.
+  - 지시가 "그 줄과 행만"이라 했다.
+  - 그 항목은 어느 꾸러미가 무엇을 없애는지 말할 뿐이고, 거짓이 되지 않았다.
+- **G 차선**: 크레이트는 짓지 않았다.
+  - 바뀐 공개 표면은 `ValueKind::Unit`, 두 갈래의 제거, `LineValue::UnknownUnitValue`다.
+  - G 차선 크레이트에 `WireError`, `ValueFault`, `LineValue`를 쓰는 곳은 없다(grep으로 확인했다).
 
 ## 의존성과 lock 변경
 
@@ -182,18 +298,18 @@ error: test failed, to rerun pass `-p hbs_run_store --test hbs_run_store`
 
 ## 리드에게 요청
 
-1. **범위에 두 파일을 더해 주기 바란다**: `crates/hbs_cli/src/why.rs`, `crates/hbs_simhost/src/text.rs`. 그러면 수정 회차가 아래를 함께 지운다:
-   - `WireError::NotInThisStage`와 `ValueFault::NotInThisStage`.
-   - 세 `match`의 갈래.
-   - `hbs_cli/src/text.rs`의 `line_fault` 갈래와, 단위 시험 `the_stage_stubs_of_contract_29_say_not_in_this_stage`의 그 단언.
-   - `hbs_cli.md` 8.3절의 `NotInThisStage` 행.
-2. **`crates/hbs_run_store/tests/append/mod.rs`를 정해 주기 바란다.** 그 안의 `a_refused_header_gives_no_unit_table_to_the_lines_after_it`가 대상이다(W-2 (a)의 넘김). 두 길 가운데 하나다:
-   - 이 꾸러미의 범위에 더한다. 그 시험이 "머리 줄은 제품 표로, 그 뒤 줄은 그 머리의 표로 쓰인다"를 보게 바꾼다. 이제 공개 표면으로 보일 수 있는 규칙이다.
-   - S2-N13이 먼저 맞추게 한다.
+첫 실행의 요청 1~3은 결정 42절이 답했고 본문 2가 닫았다. 남은 것과 새것이다.
 
-   그때까지 이 가지의 핵심 gate는 이 시험 하나로 FAIL이다.
-3. **계약 29c에 갈래를 더할지 정해 주기 바란다.**
-   - `LineValue`에는 표에 없는 기호의 `Value::Unit`을 지닐 갈래가 없다.
-   - 그래서 머리의 선언이 `with_units`에서 빠진 팩 단위를 읽기 인자 `unit`으로 쓴 기록은 읽히지 않는다. 정직성 규칙 2와의 틈이다.
-4. **확인할 읽기**: `hbs_wire.md` 16절의 39~55행. 특히 41, 42, 48, 55를 봐 주기 바란다.
+1. **main(S2-N11 병합 뒤)과 합칠 때 `docs/interfaces/hbs_record.md`에 충돌이 날 자리 둘.** 이 가지는 `1220610`에서 시작했고 S2-N11(`a40f4be`)을 모른다. 두 곳 모두 S2-N11이 바로 윗줄을 고쳤다.
+   - **2절 끝**: S2-N11은 `FoldError`의 항목(`NotInThisStage`를 없앴다는 글)을 고쳤다. 이 가지는 바로 다음 줄 `LineValue`와 `LineQuantity`의 항목("세 갈래와 두 갈래")을 고쳤다. 둘 다 받으면 된다.
+   - **4.5절**: S2-N11은 "단위 기호의 값(`Value::Unit`…)" 줄(14절의 39, `as: "unit"` 철자)을 고쳤다. 이 가지는 그 줄을 고치지 않았다(지시대로 S2-N11의 몫). 대신 바로 다음 줄 "기록 쪽 값"(갈래 셋)을 고쳤다. S2-N11의 그 줄과 이 가지의 다음 줄을 함께 받으면 된다.
+   - 이 가지의 다른 고침은 S2-N11의 고침과 겹치지 않는다: 4.5절의 새 항목 "단위 값", "이 판", 19.5절, 2절의 표면 줄. S2-N11이 고친 19.4절의 1은 그대로이고, 19.5절은 19.4절 끝 뒤에 더했다.
+   - `crates/hbs_cli/src/text.rs`와 `hbs_cli.md`도 S2-N11이 고쳤다. 이 가지가 지운 자리(`line_fault`의 `WireError` 갈래, 단위 시험의 한 단언, 8.3절의 한 행 안)와 S2-N11이 지운 자리(`FoldError` 갈래, 8.4절)는 떨어져 있다.
+2. **결정 42절이 들지 않은 곳 둘을 고쳤다**(위 "본문 2"의 "계획과 달라진 곳" 1, 2). 확인을 바란다:
+   - `hbs_record.md` 2절: 표면 줄과 끝 항목.
+   - `hbs_record/tests/stage_two_records/`의 `match`에 더한 한 줄.
+3. **확인할 읽기**: `hbs_wire.md` 16절의 39~56행.
+   - 첫 실행 때 봐 달라고 한 것: 41, 42, 48, 55.
+   - 새로 정한 것: 56(갈래 이름, 빈 기호, 주소 자리의 답).
+4. **S2-N13의 지시에 넣을 것**: `crates/hbs_run_store/src/units.rs`의 두 주석이 이제 거짓이다(위 "남은 것"). 저장소 시험의 이름도 바뀌었다(`a_refused_header_gives_no_unit_table_to_the_lines_after_it` → `the_header_line_has_the_product_table_and_the_lines_after_it_that_headers_table`).
 5. **정책 파일**: 새 JSON 키는 없다. 정책 파일은 고치지 않았다.

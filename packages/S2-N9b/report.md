@@ -1,6 +1,6 @@
 # S2-N9b 보고
-- rev: 14 | package: S2-N9b | status: blocked
-- branch: pkg/S2-N9b | commit: 6b75b2b3bed746bb136d6a871217e076f6c4c01e | gate: FAIL
+- rev: 14 | package: S2-N9b | status: done
+- branch: pkg/S2-N9b | commit: 6642704c0fd741683987a2aa2f7574982f1fc9a6 | gate: PASS
 
 ## 변경 요약
 
@@ -119,7 +119,104 @@
    - 예외는 `two_calls_of_one_group_in_one_test_give_distinct_step_references`다. 줄을 그대로 두고 새 답(두 경고, 두 번 펼쳐도 한 번씩)을 견준다.
 9. **옛 1단계 fixture 다섯은 지우지 않았다.** 이제 `build`의 답이 아니다. 하지만 엔진 시험이 입력으로 쓰고, `src/fixtures/**`는 범위 밖이다(요청 5).
 
+### 본문 2
+
+- 커밋: `6642704c0fd741683987a2aa2f7574982f1fc9a6` (`S2-N9b: 물결 3b, hbs_plan 2부 이어서 (범위 밖의 1단계 고정: 시나리오 stderr, 가드 시험, window-not-attached의 글)`). 바탕은 본문의 `6b75b2b`이고, 같은 가지에 커밋 하나를 더했다.
+  - 근거: 꾸러미 S2-C 결정 42절의 S2-N9b 1~5. 넓어진 범위 파일의 `path` 줄 안만 고쳤다(gate의 paths 단계: 45개 경로).
+  - fixture와 기준 파일(`src/fixtures/**`, `fixtures/`)은 고치지 않았다. 작업 트리는 깨끗하다.
+- **gate PASS.** 본문의 FAIL 열 개(`hbs_cli` 아홉, `hbs_engine` 하나)가 모두 지난다. 그래서 위 "본문"의 "막힌 까닭"과 요청 1~3은 이 행이 닫았다.
+
+**한 일**
+
+1. **`hbs_cli` 1단계 시나리오의 stderr 기대(결정 42절의 1, W-2 (a)의 넘김).**
+   - `crates/hbs_cli/tests/scenarios/real.rs`의 `expected_stderr`만 고쳤다. `peer.rs`의 사례(`replayed`의 다섯과 `sim_lost`)는 같은 `assert_scenario`를 쓰므로 함께 고쳐진다.
+   - `hbs_cli.md` 10절의 "stderr에 있어야 하는 줄" 뒤에 두 항목을 더했다: 짝의 경고와 그 자리, 그리고 시험이 견주는 것.
+   - 바꾼 사례와 근거:
+
+   | 사례(`real::`, `peer::`) | 더한 기대 | 근거 |
+   |---|---|---|
+   | `pass`, `fail_current` | `9:7 warning[needs-hold]` | `plan_pass_s2()`, `plan_fail_current_s2()`가 9행 `expect main.current in … A`에 `needs-hold`를 가진다(`hbs_plan.md` 4.13.4절). 범위는 노드 범위이고, `expect`의 첫 바이트가 9행 7칸이다(들여쓰기 6칸) |
+   | `fail_teardown` | `18:7 warning[needs-hold]` | `plan_fail_teardown_s2()`가 둘째 테스트 18행에 그것을 가진다. 첫 테스트 8행은 `always`라서 없다 |
+   | `foreign_setpoint` | `4:3 warning[energize-unset]` | `plan_foreign_setpoint_s2()`가 4행 `main.on`(`ROLE.VERB`, 3칸)에 그것을 가진다. 앞선 `main.set`이 없다 |
+   | `sim_lost`(`peer::`만) | `9:7 warning[needs-hold]` | `plan_sim_lost_s2()`는 `plan_pass_s2()`다(`pass.hbt`를 돈다) |
+
+   - 바꾸지 않은 사례: `limit_static`, `nothing`, `no_verdict`, `peer_faults`. 4.13.4절대로 짝이 없고, 본문의 gate에서도 지났다.
+   - 메시지 글은 견주지 않는다. 시험은 경로, 위치, 심각도, 종류와 줄 끝의 데이터로 견준다. 짝의 경고에는 데이터가 없다(`""`). 기록, stdout, 종료 코드는 그대로다: 경고는 실행을 막지 않는다.
+2. **`hbs_engine` `tests/guard`의 `effect_refused_names_the_effect_class`(결정 42절의 1).**
+   - `unguarded` 쪽만 바꿨다. 계획을 짓는 프로필은 `board_a`에 `allow_unguarded = [main.erase]`(`UnguardedRef { role: main, vendor: None, verb: erase }`)를 더한 것이다.
+   - 엔진에 주는 프로필은 `dut_board_a()` 그대로다. 그래서 엔진의 맞춤(`fit.rs`)은 그 호출을 `NotInThisStage`로 보지 않는다. 기대한 `effect_refused`(`Unguarded`)가 그대로 서고, 기대 줄은 바꾸지 않았다.
+   - `destructive` 쪽은 그대로다. 까닭은 문서 주석에 적었다.
+3. **`window-not-attached`의 글(결정 42절의 2).**
+   - `crates/hbs_script/src/parse.rs`가 그 진단을 지을 때 윗줄(창의 바로 앞 형제)의 머리를 넣는다. 글은 `boot.messages` 16행과 바이트로 같다.
+   - 머리의 읽기(`hbs_plan.md` 15절의 95): 그 줄의 첫 토큰부터 보내는 것의 이름 끝까지의 글 그대로다.
+     - 동작은 `ROLE.VERB`, 벤더 동작은 `ROLE.VENDOR.VERB`다.
+     - `call`은 `call 이름`, `start`는 `start ROLE.STREAM`이다.
+     - 인자, 핸들, 줄 끝 주석은 넣지 않는다.
+   - 고친 곳:
+     - `parse.rs`: 발견을 담는 꼴을 `(ScriptKind, ByteRange)`에서 `enum Finding { Kind(..), NotAttached { range, above } }`로 바꿨다. 차례(범위 시작, 20절 표의 자리)는 그대로다. 다른 종류의 글은 그대로 `diagnostic(kind, range)`다.
+     - `kind.rs`: `window_not_attached(range, above)`가 6.9절의 글을 짓는다. 심각도, 층, 종류, 데이터는 `diagnostic`과 같다.
+     - `hbs_plan` `tests/checks`의 `the_corpus_findings_say_the_words_of_boot_messages`: "윗줄"로 바꿔 견주던 예외를 뺐다. 이제 열 줄 모두 글자 그대로 같다.
+     - `hbs_script` `tests/rules`의 새 사례 `a_window_not_attached_names_the_line_above_it`: 동작, 주석이 붙은 동작, 벤더 동작, `call`, `start`.
+4. **`hbs_plan.md`(결정 42절의 3, 4. 5도 맞췄다).**
+   - 결정 42절의 3은 한계로 적었다.
+     - 4.13.5절: 2단계에는 이 꼴(`source: None`, `CannotSimulate`, `역할.읽기`)로 둔다. 모델 규칙의 파일 범위는 나중 계약의 후보다.
+     - 10절("호출자가 가정하면 안 되는 것")에 한 줄을 더했다: 그 거절은 모델 파일의 자리를 가리키지 않는다.
+     - 15절의 82: "(주도 세션에 요청)"을 그 결정으로 바꿨다.
+   - 결정 42절의 4는 읽기로 적었다. 4.13.4절, 12.2절, 15절의 84에 같은 내용을 썼다.
+     - 옛 다섯과 그 `runnable_…`은 1단계 결합의 답으로 남고, 엔진의 1단계 시험이 그것을 입력으로 쓴다.
+     - 물러남은 그것을 읽는 시험이 없어진 뒤 단계 끝의 정리다.
+   - 결정 42절의 5(지시 밖의 작은 맞춤):
+     - 15절의 머리에 "74~94는 주도 세션이 받아들였다"를 더했다.
+     - 88, 89의 "(주도 세션이 확인한다/정한다)"를 결정의 답으로 바꿨다. 88은 둘 다 맞는 테스트, 89는 고르지 않은 테스트의 줄도 본다.
+   - 그 밖:
+     - 4.13.3절: `window-not-attached`의 글이 윗줄의 머리를 넣는다.
+     - 4.13.4절: 1단계 시나리오의 `hbs run` stderr에도 짝의 경고가 선다.
+     - 13.5절: "남은 것"을 "범위를 넓혀 고친 것"으로 바꿨다.
+     - 15절에 95를 새로 적었다.
+
+**계획과 달라진 곳과 이유**
+
+1. **`window-not-attached`의 글을 짓는 자리.** 지시는 "`parse.rs`에서 그 글만"이었지만 `kind.rs`도 고쳤다. 둘 다 범위 안이다.
+   - 나눈 까닭: 윗줄을 아는 것은 `parse.rs`이고, 다른 진단 글의 꼴은 모두 `kind.rs`에 있다. 그래서 `parse.rs`가 머리를 고르고 `kind.rs`의 `window_not_attached`가 글을 짓는다.
+   - `kind.rs`의 `message()`에는 `WindowNotAttached` 갈래가 남는다. 윗줄을 넣지 않은 꼴이다.
+     - 남긴 까닭: `match`가 모든 종류를 덮어야 하고, `diagnostic(kind, range)`가 모든 종류에 답한다. `kind.rs`의 단위 시험이 그것을 부른다.
+     - 해석기는 이 종류에 그 함수를 부르지 않는다. 윗줄은 언제나 이름을 가진 동작, `call`, `start`다.
+2. **머리의 읽기(15절의 95)는 계획과 설계가 정하지 않았다.**
+   - 6.9절과 `boot.messages`는 `ign.close` 하나만 보인다.
+   - 인자를 넣으면 글이 줄 길이만큼 길어진다. 그래서 이름 끝에서 끊었다.
+   - `call`과 `start`는 키워드가 있어야 그 줄로 읽혀서 키워드를 넣었다.
+   - 그 한 줄 밖의 글은 계약이 아니다(`hbs_script.md` 20절). 다른 꼴로 정하면 `parse.rs`의 한 `match`와 `tests/rules`의 표만 바뀐다.
+3. **gate를 두 번 돌렸다.**
+   - 첫 gate(`target\n9b\b2-gate.log`)는 `hbs_script`의 새 시험 하나에서 FAIL이었다.
+   - 까닭: 그 전에 새 시험에 변이를 넣어 보았다(`call` 줄의 머리에서 이름을 뺌). 그 뒤 `Copy-Item`으로 되돌렸는데, 되돌린 파일이 백업의 옛 수정 시각을 지녔다. 그래서 cargo가 변이로 지은 시험 바이너리를 다시 썼다.
+   - 소스는 바뀌지 않았다. 되돌린 파일은 백업과 해시로 같다.
+   - 수정 시각만 새로 하고 다시 돌린 gate(`target\n9b\b2-gate2.log`)가 PASS다. 커밋은 그 트리 그대로다.
+
+**변이 시험(본문 2)**
+
+| 넣은 변이 | 잡은 시험 |
+|---|---|
+| `call` 줄의 머리에서 그룹 이름을 뺌(`call `) | `hbs_script` `rules::a_window_not_attached_names_the_line_above_it` |
+| (본문의 gate가 보인 것) 시나리오 stderr에 짝의 경고를 기대하지 않음 | `hbs_cli` `scenarios::{real,peer}::{pass,fail_current,fail_teardown,foreign_setpoint}`, `peer::sim_lost`("a stderr line nobody expects") |
+| (본문의 gate가 보인 것) 계획을 `allow_unguarded` 없는 프로필로 지음 | `hbs_engine` `guard::effect_refused_names_the_effect_class` |
+
+- 새 사례 `a_window_not_attached_names_the_line_above_it`가 잡는 변이(문서 주석의 "Catches:"):
+  - 다른 줄(창, 테스트)을 이름 지음.
+  - 인자, 주석, 핸들을 넣음.
+  - `call`, `start`의 키워드를 뺌.
+  - 이름 없는 꼴로 돌아감.
+- 말뭉치의 `ign.close`가 다른 글이 되는 변이는 `hbs_plan`의 `checks::the_corpus_findings_say_the_words_of_boot_messages`가 잡는다.
+
+**주도 세션에 넘길 요청(본문 2)**
+
+1. `hbs_script.md`는 범위 밖이다. 그 20절에 15절의 95(윗줄의 머리)를 옮길지 정해 달라. 지금은 `hbs_plan.md`의 4.13.3절과 15절에만 있다.
+2. S2-N16a 지시(결정 42절의 6): `hbs check`의 말뭉치 열 줄은 이제 예외 없이 `Diagnostic::message` 그대로 `boot.messages`와 같다. 본문 요청 7의 "위 3의 한 줄만 예외"는 없어졌다.
+
 ## 수용 기준별 근거
+
+0. **본문 2 뒤의 상태.** 아래 2와 5의 "다르다", "실패한다"는 본문 때의 것이다.
+   - 2: 본문 2부터 `boot.messages`의 열 줄이 모두 같다.
+   - 5: 본문 2부터 `hbs_script` 292 + 2, `hbs_plan` 164 + 10, `hbs_engine` 94 + 7, `hbs_cli` 96 + 53 + 2가 모두 통과하고 핵심 gate가 PASS다.
 
 1. **4.6의 3** — `tests/checks::every_case_binds_to_its_findings`.
    - 사례 35개 모두: 통과 파일은 진단이 없고 계획이 돈다.
@@ -176,6 +273,51 @@
 
 ## gate 출력
 
+### 본문 2 (커밋 `6642704`, PASS)
+
+```
+[gate] START inputs
+[gate] mode=core tree=D:\hbstudio-wt\n1 scope=D:\hbstudio-wt\coord\packages\S2-N9b\scope.txt base=1220610735b6286f0bab67338a9d940ef8da14bc; 45 changed path(s)
+[gate] policy from D:\hbstudio-wt\n1\tools; build slots in D:\hbstudio\.git\hbs-build-tokens
+[gate] START toolchain
+[gate] Rust 1.98.1 / x86_64-pc-windows-msvc
+[gate] START paths
+[gate] Paths: 45 changed path(s) authorized (committed since base, index, working tree, untracked)
+[gate] START format
+[gate] START layers
+[gate] Layers: 23 workspace crate(s) checked against the policy; API rules applied to 23 crate(s); fixture paths checked in 311 file(s) outside tests/ and src/fixtures/
+[gate] Compile-time reads: 597 include_str!/include_bytes! call(s) in 17 crate(s); 0 unresolved (the source does not name the file)
+[gate] START scans
+[gate] Scans: 1412 files outside legacy/ (1410 text, 2 binary and not read, 0 unreadable); 16 banned terms; 18 wire field names and 127 wire key names (as keys also allowed in hbs_rpc); stage-stub marker NotInThisStage found 132 time(s)
+[gate] START dependencies
+[gate] Licenses and sources: target x86_64-pc-windows-msvc; normal, build and dev dependencies; all features; 636 external packages before target filtering
+[gate] Selection: owners of changed files [hbs_cli, hbs_engine, hbs_plan, hbs_script]; crate entries [hbs_script, hbs_engine, hbs_cli]; readers of changed files []; unresolved readers []
+[gate] START clippy
+[gate] Clippy pass: non-test targets, unwrap family forbidden
+[gate] Clippy pass: all targets
+[gate] Compiled sources: 1148 file(s) from 25 dep-info file(s); none under legacy/, every .rs file scanned; 380 compile-time read(s) of files outside their crate, each named in its source
+[gate] START tests
+test result: ok. 53 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.65s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 96 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.12s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 94 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 164 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 292 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.68s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+[gate] PASS (core: inputs, toolchain, paths, format, layers, scans, dependencies, clippy, tests)
+```
+
+- 전체 기록은 `D:\hbstudio-wt\n1\target\n9b\b2-gate2.log`에 있다. 위는 `[gate]` 줄과 `test result` 줄만 뽑은 것이다.
+- 그 앞의 FAIL 한 번(`b2-gate.log`)은 변이를 되돌린 뒤의 낡은 시험 바이너리 때문이었다(본문 2의 "계획과 달라진 곳" 3).
+
+### 본문 (커밋 `6b75b2b`, FAIL)
+
 ```
 [gate] mode=core tree=D:\hbstudio-wt\n1 scope=D:\hbstudio-wt\coord\packages\S2-N9b\scope.txt base=1220610735b6286f0bab67338a9d940ef8da14bc; 40 changed path(s)
 [gate] policy from D:\hbstudio-wt\n1\tools; build slots in D:\hbstudio\.git\hbs-build-tokens
@@ -225,8 +367,10 @@ test result: FAILED. 87 passed; 9 failed; 0 ignored; 0 measured; 0 filtered out;
 
 ## 계약과 다른 점, 남은 것
 
-- 달라진 곳은 위 1~9이고, 근거는 `hbs_plan.md` 15절의 74~94와 13.5절에 있다.
-- 남은 것은 요청 1~5다.
+- 달라진 곳은 위 1~9이고, 근거는 `hbs_plan.md` 15절의 74~94와 13.5절에 있다. 본문 2에서 달라진 곳은 그 소절의 1~3이고, 근거는 15절의 95다.
+- 본문의 요청 1~7은 결정 42절이 답했고 본문 2가 문서와 시험에 옮겼다(아래 "리드에게 요청"의 각 항목 머리).
+- 남은 것: 본문 2의 요청 1, 2.
+- 한계(결정 42절의 3): 사건을 읽는 모델 조건의 거절은 모델 파일의 자리를 싣지 않는다(`hbs_plan.md` 4.13.5절, 10절).
 - 확인하지 못한 것: G 크레이트(`hbs_view_source`, `hbstudio`)는 짓지 않았다.
   - 바뀐 표면은 `RoleSafe`에 갈래 하나를 더하고 `PreflightKind`에서 갈래 하나를 뺀 것뿐이다.
   - 그 둘을 쓰는 곳은 `hbs_engine` `fit.rs`의 `let … else`와 이 크레이트의 시험뿐이다(grep).
@@ -236,6 +380,20 @@ test result: FAILED. 87 passed; 9 failed; 0 ignored; 0 measured; 0 filtered out;
 없음.
 
 ## 리드에게 요청
+
+**본문 2(지금 열린 것)**
+
+1. `hbs_script.md`(범위 밖) 20절에 `window-not-attached`의 글이 윗줄의 머리를 넣는다는 읽기(`hbs_plan.md` 15절의 95)를 옮길지 정해 달라.
+2. S2-N16a 지시: `hbs check`의 말뭉치 열 줄은 예외 없이 `Diagnostic::message` 그대로 `boot.messages`와 같다. 아래 7의 "한 줄만 예외"는 없어졌다.
+
+**본문(결정 42절이 답했다)**
+
+- 1, 2: 결정 42절의 1. 본문 2가 고쳤다.
+- 3: 결정 42절의 2. 본문 2가 고쳤다.
+- 4: 결정 42절의 3. 본문 2가 한계로 적었다.
+- 5: 결정 42절의 4. 본문 2가 읽기로 적었다.
+- 6: 결정 42절의 5. 본문 2가 15절에 옮겼다.
+- 7: 결정 42절의 6. 위 본문 2의 요청 2가 그것을 고친다.
 
 1. **`hbs_cli` 1단계 시나리오 stderr의 짝 꾸러미(OD-20 (b)).** S2-N9b와 함께 병합해야 한다.
    - 고칠 곳: `crates/hbs_cli/tests/scenarios/real.rs`의 `expected_stderr`와 `hbs_cli.md` 10절.

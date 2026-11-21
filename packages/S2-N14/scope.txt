@@ -1,5 +1,5 @@
 # S2-N14 stage-2 wave 4: hbs_engine
-base BASE
+base 41d55e6bcf1ffcfd3c2e9627f0dfbd72975d50ac
 path crates/hbs_engine/src/*.rs
 path crates/hbs_engine/tests/**
 path docs/interfaces/hbs_engine.md
