@@ -219,3 +219,11 @@
 
 ## 6. 단계 끝 일의 기록 (주도 세션)
 - 2026-11-22: `hbstudio`와 `hbs_view_source`의 창 없는 시험을 `ITERATIONS=40`으로 한 번 돌림(main `fc0c851`, `tools\cargo.ps1 test -p hbstudio -p hbs_view_source --all-features --locked`). 106개, 114개, 시나리오 2개 모두 통과. 씨앗에 기대는 실패 없음. 출력은 `D:\hbstudio\target\lead\iter40.txt`.
+- 2026-11-22: 단계 끝 gate `gate.ps1 -Mode full -StageEnd`가 S2-RF-N 병합 트리(main `d53d22f`)에서 통과(`NotInThisStage` 0, `[hbs_plan, hbs_cli]` 밖 `NotSupportedYet` 0, 데모 팩 이름 0줄). 출력은 `D:\hbstudio\target\lead\stageend-S2-RF-N.txt`.
+- 2026-11-22: 단계 시나리오를 release 실행 파일로 손으로 돌림(main `d53d22f`, `tools\cargo.ps1 build --release -p hbs_cli -p hbs_simhost --locked`). `target\lead\s2-end\install\`에 `hbs.exe`, `hbs-sim.exe`, `packs\`를 두고 `fixtures\s2\example`의 사본에서:
+  - `hbs fmt --check tests\boot.hbt tests\s1_boot.hbt`: 종료 0
+  - `hbs check tests\boot.hbt tests\s1_boot.hbt --dut duts\ecu_a.dut.toml`: 종료 0
+  - `hbs run tests\s1_boot.hbt --dut duts\ecu_a.dut.toml --simulated --out runs`: 종료 0, `[시뮬레이션 실행] 통과: Power-on boot check`
+  - `hbs run tests\boot.hbt --dut duts\ecu_a.dut.toml --simulated --out runs`(설계 14장): 종료 0, 두 테스트 `통과`
+  - 같은 실행을 `duts\ecu_b.dut.toml`로: 종료 0, 두 테스트 `통과`
+  - 모든 실행이 `hbs: 팩 자리 user: 쓸 수 없음(이 단계에서 읽지 않음)`을 쓴다(2단계의 사용자 팩 자리, `hbs_cli.md` 20.12의 5).
