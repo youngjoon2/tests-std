@@ -263,3 +263,13 @@ S2-G9 (`dab2312`, `hbs_view_source` part 2: the analysis strip and decorations, 
 2. Readings 5 and 9: accepted.
 3. To S2-G10: the source view and the outline panel get the same analysis service through `with_analysis`; the outline's `Requested` is handled as in part 1 (open the document and reveal, 9.10); notice levels follow `hbstudio.md` 49's part-2 reading (`CompletionUnavailable` and `FixStale` are `Warning`, `FixRefused` is `Error`), where `source_notice` now shows every non-`Rejected` notice as `Error`.
 4. A test means to order a registry build against a completion (to test the registry-generation check of completion lists): to the stage-3 G contract (a harness helper or a service seam).
+
+## 31. S2-G10 intake (2026-11-21)
+
+S2-G10 (`0e93188`, `hbstudio` assembly part 2: the outline panel, the four editor commands, the registries and analysis wired, the joined scenario without the `uses` step) is accepted with the readings of `hbstudio.md` 49.29. The real `main` passes the product pack place. The scenario was checked under scheduler seeds 0 to 39. The lead saved its report. Its requests:
+
+1. The accessor `Assembly::outline()` is accepted as contract-49 surface (it is how a test sees the outline rows of the registered panel).
+2. The refusal level of part-1 editor commands (`편집기: 찾기`, `편집기: 바꾸기`) stays `Error` in stage 2; the levels of all editor-command refusals are put before the owner with the screen checklist and aligned at the stage-end pass.
+3. The [출발점] values (panel id `hbstudio.panel.outline`, the part-2 notice levels, the part-2 command refusal levels) and the list of acceptance item 4 (what can first be seen in a real window) go onto the owner's screen checklist 1 with decision 29 item 1.
+4. A means to test `FixRefused` at assembly level goes to the stage-3 G contract.
+5. **Scheduler seeds**: at the stage end the lead runs the `hbstudio` and `hbs_view_source` windowless tests once with `ITERATIONS=40` as a check (not a gate rule for now); a seed-dependent failure is a finding.
