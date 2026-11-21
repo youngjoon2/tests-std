@@ -10,7 +10,7 @@
 | 순수 | `hbs_schema` | 정확한 십진수, 단위와 차원, 값과 인자 타입, 효과 등급, 출처, 판정 |
 | 순수 | `hbs_script` | `.hbt` 구문: 명령 지식 없이 구조와 토큰을 코드 상수의 깊이 상한(`MAX_DEPTH`)까지 해석. 상한에 닿은 줄은 진단 `depth-limit`과 함께 깨진 줄로 남는다. 조건 문법(시뮬레이션 규칙과 공용). 구조 편집 |
 | 순수 | `hbs_catalog` | 레지스트리: 타입, 동작, 명령, 팩, 단위의 타입 있는 모델과 검색. 세대 id |
-| 순수 | `hbs_bench` | 벤치, DUT 프로필(`extends`), 시뮬레이션 모델, 매니페스트, 기술 파일의 모델. 역할 해석, 한계, 안전 지문 |
+| 순수 | `hbs_bench` | 벤치, DUT 프로필(`extends`), 시뮬레이션 모델, 매니페스트, 기술 파일의 모델, 복호기, 템플릿 파서. 역할 해석, 한계, 안전 지문 |
 | 순수 | `hbs_plan` | 결합과 계획: 스키마에 인자 묶기, 바이트 범위 진단, 계획 IR, 정적 검사, 자원 관계, 편집 영향 |
 | 순수 | `hbs_engine` | IO 없는 실행 핵: 가드, 관측자, 판정 규칙, 자원, 안전 계획과 사다리, 디버그 제어 |
 | 순수 | `hbs_record` | 사건 모델, 판정 접기, 내보내기 |
@@ -21,10 +21,10 @@
 | IO | `hbs_files` | TOML 코덱(범위 포함), 팩 발견, 다이제스트, 이미지 구간 판독기 |
 | IO | `hbs_run_store` | 프로젝트의 기록 폴더 |
 | IO | `hbs_machine_store` | PC 단위 저장: 신뢰 기록, 허가, 장비 잠금, 통전 기록부 |
-| IO | `hbs_link` | 어댑터 호스팅. `CheckedCall`만 받는다 |
+| IO | `hbs_link` | 어댑터 호스팅. `CheckedCall`만 받는다. 적합성 세션(터널로만 연다)과 그 판정 |
 | IO | `hbs_engine_client` | 모델 계층이 엔진에 닿는 유일한 길 |
 | IO | `hbs_adapter` | 제품 어댑터 런타임(EOF 감시, 시각 찍기, credit) |
-| IO | `hbs_transport` | TCP, 시리얼, HID, DLL 적재. 얇은 통신 trait |
+| IO | `hbs_transport` | TCP, 시리얼, HID, DLL 적재. 얇은 통신 trait. 3단계의 1부는 TCP, 시리얼 열기, 메모리 쌍이고 DLL 적재는 5단계 `hbs_driver_t32`와 함께 온다 |
 | IO | `hbs_agent`, `hbs_knowledge_mcp` | ACP 클라이언트와 변경 제안, 조회 전용 지식 통로 |
 | 실행 파일 | `hbs_cli`(`hbs.exe`), `hbs_simhost`(`hbs-sim.exe`), `hbs_driver_std`, `hbs_driver_gdb`, `hbs_driver_t32` | 엔진과 CLI, 시뮬레이터 호스트, 기술 파일 실행기, GDB RSP 드라이버, TRACE32 드라이버 |
 | 모델 | `hbs_workspace` | 문서, 판, 선택, 파일 IO, 파생 계획, 레지스트리 공급, 설정 |
@@ -37,6 +37,8 @@
 | 실행 파일 | `hbstudio` | 조립만 |
 | 개발 전용 | `hbs_testkit` | 한도 있는 감독기, 원문 fixture로 답하는 결함 상대, 가짜 GDB 상대, 대역 디버거 DLL |
 
+계약 32(장비, 시계, 통신의 trait)는 세 크레이트에 단위로 나뉜다: 32a `hbs_engine`, 32b `hbs_link`, 32c `hbs_transport`([ADR 0032](../adr/0032-stage-3-contract-decisions.md)의 B). 적합성 세션의 `device.invoke`는 가드를 지나지 않고, 주소를 받지 않으며 터널로만 지어지는 둘째 타입으로 나간다. `device.invoke`를 짓는 타입은 `CheckedCall`과 그것 둘뿐이다(ADR 0032의 N, 품질 규칙 HB-11).
+
 **의존 규칙.** gate가 기계로 검사한다. 리뷰어의 눈에 맡기지 않는다.
 
 1. 순수 크레이트에는 외부 크레이트, IO, 시계가 없다. 순서는 text → schema → script, catalog, bench → plan → record, engine, sim, debug다. `hbs_script`는 catalog와 plan에 의존하지 않는다. 크레이트별 clippy 금지 목록(`std::fs`, `std::net`, `std::process`, 시간 원천, 스레드)이 이것을 강제한다.
@@ -44,7 +46,7 @@
 3. 프로세스를 띄우는 일은 `hbs_rpc`에만 있다. 장비 통신은 `hbs_transport`에만 있고 드라이버 실행 파일만 링크한다. 이것은 옛 "프로세스와 네트워크는 `hbs_rpc`에만" 규칙을 고친 것이다.
 4. `hbs_link`는 `hbs_cli`만 링크한다. 모델 크레이트는 `hbs_engine_client`로 엔진에 닿는다.
 5. 전송 필드 이름은 `hbs_wire`에만 있다(gate가 훑는다). 기준 대화록은 명세에서 손으로 쓴다. 시험 대상 코덱이 뱉은 것을 쓰지 않는다. `hbs_testkit`의 상대 하나는 코덱 없이 원문 fixture 줄로 답한다.
-6. `hbs_sim`과 `hbs_simhost`는 `hbs_driver_std`와 기술 파일 파서에 의존하지 않는다.
+6. `hbs_sim`과 `hbs_simhost`는 `hbs_driver_std`에 의존하지 않고, 쌍둥이 쪽은 기술 파일을 해석하지 않는다(`hbs_bench`의 기술 파일·템플릿 파서 모듈에 닿지 않는다). 둘은 `hbs_bench`에 의존하므로 크레이트 간선이 아니라 `api` 규칙이 이것을 본다. 그 규칙은 기술 파일 계약(35)의 행이 병합될 때 들어온다([ADR 0032](../adr/0032-stage-3-contract-decisions.md)의 O).
 7. `hbs_knowledge_mcp`는 규칙을 그대로 지킨다: 프로세스, 네트워크, 쓰기가 없다.
 
 **Rust 방식(Zed를 따른다).** `AGENTS.md` 11절에 적는다. 별도 검토가 붙는 꾸러미(장비 안전과 프로토콜에 닿는 크레이트)에서는 검토 에이전트가 확인하고, 그 밖의 꾸러미는 단계 끝마다 두는 단계 전체의 검토가 본다([ADR 0026](../adr/0026-light-process-and-stage-3-first.md)).
