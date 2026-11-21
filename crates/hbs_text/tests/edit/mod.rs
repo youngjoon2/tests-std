@@ -1,12 +1,13 @@
 //! `TextBuffer::apply`: patches (4.2) and line ids (4.3). The id rules are also read here
 //! independently, for one patch at a time, from the lines of the document before and the
 //! bytes after (`expected_kept`); a call with several patches is compared with single-patch
-//! calls from the back of the document.
+//! calls from the back of the document, or, when its result keeps the bytes, with the
+//! document before it (the second exception of 4.3 number 8).
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use hbs_text::{EditError, LineId, Patch, TextBuffer, TextDocument};
+use hbs_text::{EditError, EditOutcome, LineId, Patch, TextBuffer, TextDocument};
 use proptest::prelude::*;
 
 use crate::support::{
@@ -283,6 +284,78 @@ fn a_patch_that_rewrites_the_same_lines_follows_the_rules_inside_a_changing_call
     assert_eq!(kept(&old, &new), [A, NEW, C]);
 }
 
+/// A buffer at the bytes of `source` with a step on each side of its history: a letter was put
+/// in front of the text and taken out again, and an edit after that was undone.
+fn with_a_step_on_each_side(source: &str) -> TextBuffer {
+    let mut buffer = TextBuffer::new(parsed(source.as_bytes()));
+    for edit in [patch(0, 0, "y"), patch(0, 1, ""), patch(0, 0, "z")] {
+        assert!(buffer.apply(&[edit]).is_ok_and(|outcome| outcome.changed));
+    }
+    assert!(buffer.undo().is_ok_and(|outcome| outcome.changed));
+    assert_eq!(buffer.snapshot().as_bytes(), source.as_bytes());
+    assert!(buffer.can_undo() && buffer.can_redo());
+    buffer
+}
+
+/// The second exception of 4.3 number 8, with 4.2 number 5 and 4.7 number 3: each patch of the
+/// call changes bytes, but together they leave the bytes as they were, so the call changes
+/// nothing: no revision, no step, redo stays, and every line keeps its id. The same patches
+/// made one at a time from the back each change the bytes, and a line gets a new id. The rows
+/// are the example of the description document and the input a property test found (package
+/// S2-C decision 54.3): a byte order mark (0..3), a line feed (3), U+C804 U+C6D0 (4..10) and a
+/// lone carriage return (10).
+#[test]
+fn a_call_whose_patches_together_keep_the_bytes_keeps_every_id() {
+    let rows: [(&str, [Patch; 2], &[Kept]); 2] = [
+        (
+            "a\nb\nc\n",
+            [patch(0, 1, "a\nb"), patch(1, 3, "")],
+            &[A, NEW, C],
+        ),
+        (
+            "\u{feff}\n\u{c804}\u{c6d0}\r",
+            [patch(0, 3, "\u{feff}\n\u{c804}\u{c6d0}"), patch(3, 10, "")],
+            &[A, NEW],
+        ),
+    ];
+    for (source, call, apart) in rows {
+        for merge in [false, true] {
+            let mut buffer = with_a_step_on_each_side(source);
+            let before = buffer.clone();
+            let snapshot = buffer.snapshot();
+            let outcome = if merge {
+                buffer.apply_merged(&call)
+            } else {
+                buffer.apply(&call)
+            };
+            assert_eq!(
+                outcome,
+                Ok(EditOutcome {
+                    changed: false,
+                    revision: before.revision()
+                }),
+                "{call:?} on {source:?}, merged: {merge}"
+            );
+            assert_eq!(buffer, before, "{call:?} on {source:?}, merged: {merge}");
+            let all: Vec<Kept> = (0..snapshot.lines().len()).map(Kept::Old).collect();
+            assert_eq!(kept(&snapshot, &buffer.snapshot()), all);
+        }
+        let original = parsed(source.as_bytes());
+        let mut single = TextBuffer::new(original.clone());
+        for edit in call.iter().rev() {
+            assert!(
+                single
+                    .apply(std::slice::from_ref(edit))
+                    .is_ok_and(|outcome| outcome.changed),
+                "{edit:?} on {source:?}"
+            );
+        }
+        let after = single.snapshot();
+        assert_eq!(after.as_bytes(), source.as_bytes());
+        assert_eq!(kept(&original, &after), apart, "{call:?} on {source:?}");
+    }
+}
+
 /// The ids of 4.3 for one patch, read from the rules: the touched lines (overlap, or a line
 /// joined to the text before it), the untouched lines on the result line that holds their
 /// first byte, and the result lines of the touched run.
@@ -339,8 +412,9 @@ fn expected_kept(before: &TextDocument, edit: &Patch, after: &TextDocument) -> V
 }
 
 /// Whether a patch writes the bytes it replaces again over a line feed. Such a patch has an
-/// effect on ids inside a call (see above) and none as a call of its own, so the comparison
-/// with single-patch calls leaves it out.
+/// effect on ids inside a call that changes the bytes (the first exception of 4.3 number 8, see
+/// above) and none as a call of its own, so the comparison with single-patch calls leaves it
+/// out.
 fn rewrites_a_line_feed(document: &TextDocument, edit: &Patch) -> bool {
     document
         .text(edit.range)
@@ -377,8 +451,11 @@ proptest! {
         }
     }
 
-    /// 4.3 number 8: a call with several patches gives the bytes and ids of single-patch calls
-    /// made from the back of the document, and it is one history step.
+    /// 4.3 number 8: a call with several patches gives the bytes of single-patch calls made
+    /// from the back of the document. When its result changes the bytes, it gives their ids
+    /// too and is one history step. When its result keeps the bytes (the second exception, 4.2
+    /// number 5) it changes nothing: its snapshot is the one before, ids included, whatever
+    /// the single calls did to the ids.
     #[test]
     fn several_patches_are_single_patches_from_the_back(
         source in text(24),
@@ -399,10 +476,10 @@ proptest! {
             .collect();
         call.sort_by_key(|(key, _)| *key);
         let call: Vec<Patch> = call.into_iter().map(|(_, edit)| edit).collect();
-        prop_assume!(!call.iter().any(|edit| rewrites_a_line_feed(&before, edit)));
 
         let mut whole = TextBuffer::new(before.clone());
-        prop_assert!(whole.apply(&call).is_ok());
+        let start = whole.revision();
+        let outcome = whole.apply(&call);
         let mut single = TextBuffer::new(before.clone());
         let mut from_the_back = call.clone();
         from_the_back.sort_by_key(|edit| (edit.range.start, edit.range.end));
@@ -411,12 +488,61 @@ proptest! {
         }
         let (together, apart) = (whole.snapshot(), single.snapshot());
         prop_assert_eq!(together.as_bytes(), apart.as_bytes());
-        prop_assert_eq!(kept(&before, &together), kept(&before, &apart));
-        if together.as_bytes() != before.as_bytes() {
+        if together.as_bytes() == before.as_bytes() {
+            prop_assert_eq!(outcome, Ok(EditOutcome { changed: false, revision: start }));
+            prop_assert_eq!(&*together, &before);
+            prop_assert!(!whole.can_undo());
+        } else {
+            prop_assume!(!call.iter().any(|edit| rewrites_a_line_feed(&before, edit)));
+            prop_assert!(outcome.is_ok_and(|outcome| outcome.changed));
+            prop_assert_eq!(kept(&before, &together), kept(&before, &apart));
             prop_assert!(whole.undo().is_ok());
             prop_assert_eq!(&*whole.snapshot(), &before);
             prop_assert!(!whole.can_undo());
         }
+    }
+
+    /// 4.2 number 5, 4.7 number 3 and the second exception of 4.3 number 8 for calls made to
+    /// keep the bytes: the ranges cut one stretch of the text into touching pieces, and their
+    /// texts are the same stretch cut at other places, so most patches change their own bytes
+    /// while the call keeps them. With `apply` or `apply_merged`, on a buffer with a step on
+    /// each side of its history, such a call changes nothing: no change at the same revision,
+    /// and the snapshot (ids included) and both sides of the history are as they were.
+    #[test]
+    fn a_call_whose_patches_put_the_same_bytes_back_changes_nothing(
+        source in text(24),
+        points in proptest::collection::vec(any::<usize>(), 3..9),
+        cuts in proptest::collection::vec(any::<usize>(), 7),
+        shuffle in proptest::collection::vec(any::<u32>(), 8),
+        merge in any::<bool>(),
+    ) {
+        let mut buffer = with_a_step_on_each_side(&source);
+        let before = buffer.clone();
+        let mut offsets: Vec<usize> = points.iter().map(|&point| range_in(&source, point, point).start).collect();
+        offsets.sort_unstable();
+        let stretch = &source[offsets[0]..offsets[offsets.len() - 1]];
+        // Where the text of each patch ends in the stretch, after a 0 for the start.
+        let mut ends: Vec<usize> = cuts[..offsets.len() - 2].iter().map(|&cut| range_in(stretch, cut, cut).start).collect();
+        ends.sort_unstable();
+        ends.insert(0, 0);
+        ends.push(stretch.len());
+        let mut call: Vec<(u32, Patch)> = Vec::new();
+        for (at, &key) in (1..offsets.len()).zip(&shuffle) {
+            let edit = patch(offsets[at - 1], offsets[at], &stretch[ends[at - 1]..ends[at]]);
+            // Insertions at one place are put in the order given (4.2 number 8), so one patch
+            // holds their texts and any order of the call keeps the bytes.
+            match call.last_mut() {
+                Some((_, last)) if last.range == edit.range && edit.range.start == edit.range.end => {
+                    last.text.push_str(&edit.text);
+                }
+                _ => call.push((key, edit)),
+            }
+        }
+        call.sort_by_key(|(key, _)| *key);
+        let call: Vec<Patch> = call.into_iter().map(|(_, edit)| edit).collect();
+        let outcome = if merge { buffer.apply_merged(&call) } else { buffer.apply(&call) };
+        prop_assert_eq!(outcome, Ok(EditOutcome { changed: false, revision: before.revision() }));
+        prop_assert_eq!(&buffer, &before);
     }
 
     /// 4.3 numbers 6 and 7: undo and redo restore every snapshot with its ids, and a new id
