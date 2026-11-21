@@ -199,6 +199,8 @@
 - 저장 구현 하나로(`hbs_cli` save와 `hbs_workspace` disk가 `hbs_files`의 함수 하나를 씀) — S2-R arch-5
 - import 매핑 하나로(`hbs_cli` loader와 `hbs_workspace` beside, S2-CG 결정 32절의 2와 함께) — S2-R arch-7
 - FX-5의 주소 검사를 gate로 기계화 — S2-R 계약의 문제 23
+- 링크한 팩 폴더(심볼릭 링크, junction)가 있다는 사실을 레지스트리 문제 줄로 남김: `hbs_catalog::PlaceProblem`과 `hbs_files` 발견 문제의 새 갈래, 사용자 팩 자리와 함께 — S2-R 계약의 문제 6, S2-C 결정 55절의 2
+- `hbs_script` `kind.rs` `message()`의 `WindowNotAttached` 갈래가 `unreachable!`(편집기 분석이 도는 길): 타입으로 막거나 panic하지 않는 길로 — S2-C 결정 55절의 3
 
 ### 3단계 G 계약
 - 빠진 `uses` 줄을 넣는 완성 단계의 앱 수준 시나리오(작업공간 수준은 S2-G11) — S2-CG 결정 29절의 2
