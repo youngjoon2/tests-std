@@ -1,5 +1,5 @@
 # BOARD
-updated: 2026-11-21 | main@0acdb2d (origin과 같음) | 2단계: S2-C3 별도 검토 수정 필요(주요 10, 경미 32) → 수정 회차가 main과 합친 트리(n1, pkg/S2-C3m)에서 돈다
+updated: 2026-11-21 | main@c1f45be (origin은 0acdb2d, ux.md 한 줄은 S2-C3 병합과 함께 push) | 2단계: S2-C3 수정 회차 행 r1(7cde77e), r2(6ccdb51) gate PASS, 행 r3(맞춤과 보고) 진행 중
 
 **지금.** 소유자가 절차를 가볍게 하고 3단계까지 먼저 완성하기로 정했다(ADR 0026). 1단계가 끝났다(f75f328). 2단계(언어 전체와 첫 실행 가능한 앱): **첫 실행 가능한 앱이 병합되었다**(S2-G7, 0acdb2d): 폴더 열기, 탐색, 문서 탭과 편집·저장, 디스크에서 바뀐 파일의 물음, 창 닫기, 세션 복원, 파일 찾기, 설정 창. 띄우는 것은 소유자다(`D:\hbstudio`에서 `.\ops\env.ps1` 뒤 `.\tools\cargo.ps1 run -p hbstudio --release`). 화면 확인표 1차는 2단계 끝에 낸다. N 차선은 물결 3a까지 병합되었고 계약 3부(S2-C3)의 마지막 행들이 돈다. 소유자가 지금 할 일은 없다.
 
@@ -58,7 +58,7 @@ updated: 2026-11-21 | main@0acdb2d (origin과 같음) | 2단계: S2-C3 별도 �
 | S2-G2 | G 물결 1: `hbs_view_source` 1부(원문 뷰의 본문, 바이트 시험) | G | merged(1614c26) | 판정은 `S2-CG\decisions.md` 15절 |
 | S2-C2 | N 계약 2부: 행 d1~g(계약 23, 24, 29b·c, 26, 30). 타입 다섯 | N | merged(e667866, 별도 검토 수정 필요 → 수정 회차 33dbc98, main과 합친 트리에서) | 판정은 `S2-C\decisions.md` 23~26절 |
 | S2-C2f | 수정: S2-C2 병합 뒤 `hbs_workspace`의 `TomlError::Syntax` 패턴 | G | merged(c21bde4), 전체 gate PASS | 판정은 `S2-C\decisions.md` 26절 |
-| S2-C3 | N 계약 3부: 행 h1(3a) → h2+29c → i1+i2 → i3 → j0 → j1 → j2 → j3 | N, n1(합친 트리 pkg/S2-C3m) | 검토 수정 필요 → 수정 회차 running(행 셋). 합친 트리 b809c98(S2-C3m, gate PASS) 위 | 판정은 `S2-C\decisions.md` 29, 31, 34, 38, 39절. 끝나면 n1에서 전체 gate, main 병합, 물결 3b |
+| S2-C3 | N 계약 3부: 행 h1(3a) → h2+29c → i1+i2 → i3 → j0 → j1 → j2 → j3 | N, n1(합친 트리 pkg/S2-C3m) | 검토 수정 필요 → 수정 회차: r1 7cde77e, r2 6ccdb51(둘 다 gate PASS), r3 running(사용 한도로 한 번 끊겨 다시 이음) | 판정은 `S2-C\decisions.md` 29, 31, 34, 38, 39절. 끝나면 n1에서 전체 gate, main 병합, 물결 3b |
 | S2-N6, S2-N7 | 물결 2a: `hbs_catalog`, `hbs_bench` | N | merged(4fd511a, 281bbf5) | 판정은 `S2-C\decisions.md` 27, 28절 |
 | S2-C4 | 계약 변경: 조각과 적재 문제의 파일 바이트, `debugger@1`의 `reset`, 앱 자리, 범위 패치의 규칙, `group_command`의 문서와 `Param`, 열거 낱말 우선 | N | merged(42c3c4e, 첫 실행 gate FAIL → 범위 넓힘 → 마무리 f0574a8) | 판정은 `S2-C\decisions.md` 30절 |
 | S2-N8 | 물결 2b: `hbs_files`(사슬, 발견과 적재, 범위 패치, 이미지, import) | N | merged(c6f5515) | 판정은 `S2-C\decisions.md` 32절 |
@@ -84,6 +84,7 @@ updated: 2026-11-21 | main@0acdb2d (origin과 같음) | 2단계: S2-C3 별도 �
 - Codex 둘(w1:p2, w1:p4)과 리뷰어 둘(w1:p3, w1:p9)은 대기. 새 작업을 보내지 않는다. 세션을 닫는 것은 사용자가 정한다. 그 세션들이 열린 옛 worktree에는 빌드 산출물이 없다(소스는 그대로).
 
 ## 운영 메모
+- 2026-11-21: 수정 회차의 행 r3이 주간 사용 한도로 끊겼다. 소유자가 계정을 바꾼 뒤 같은 실행을 이어 돌린다(r1, r2는 캐시). 끊긴 시도가 남긴 커밋 안 된 문서 두 줄은 맞아서 r3이 이어 쓴다.
 - 2026-11-20 01시쯤 Fable 사용 한도에 걸렸다(17시에 풀림). 소유자가 세션 모델을 Opus 5.5로 바꿨다. 그동안 설계 판단도 이 세션(Opus)이 하고, 모델을 지정하지 않은 에이전트도 Opus로 돈다.
 - cargo는 `tools\cargo.ps1`과 gate로만 돌린다(빌드 자리 둘, 작업 수 2). D: 여유 630 GB(23:0x).
 - 2026-11-21: S2-G3 병합 뒤 전체 gate가 tests에서 한 번 실패했고(다른 gate와 동시에 돌던 때), 같은 트리의 작업공간 시험과 다시 돌린 전체 gate는 통과했다. 실패한 시험은 남기지 못했다. 그 뒤로 전체 gate의 출력은 `D:\hbstudio\target\lead\`에 파일로 남긴다.
