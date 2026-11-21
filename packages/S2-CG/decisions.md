@@ -273,3 +273,13 @@ S2-G10 (`0e93188`, `hbstudio` assembly part 2: the outline panel, the four edito
 3. The [출발점] values (panel id `hbstudio.panel.outline`, the part-2 notice levels, the part-2 command refusal levels) and the list of acceptance item 4 (what can first be seen in a real window) go onto the owner's screen checklist 1 with decision 29 item 1.
 4. A means to test `FixRefused` at assembly level goes to the stage-3 G contract.
 5. **Scheduler seeds**: at the stage end the lead runs the `hbstudio` and `hbs_view_source` windowless tests once with `ITERATIONS=40` as a check (not a gate rule for now); a seed-dependent failure is a finding.
+
+## 32. S2-G11 first run: gate FAIL on three earlier tests; widened (2026-11-21)
+
+S2-G11's first run (`d70ab42`, `hbs_workspace` part 3: the derived plan, the registry and bench layers, files beside the document in one table, a build whose `problems()` change publishes, completion with a profile; fifteen mutations caught) fails its core gate on three tests of earlier packages that assume only the text layer has findings: `hbs_workspace/tests/analysis/text.rs` 98 and 193 (S2-G8) and `hbstudio/tests/scenario/commands.rs` 146 to 159 (S2-G10). Those assertions are the kind G-16 told the earlier packages not to make; this is the named exception to "a later package cannot edit an earlier folder". The scope gains those two files; S2-G11 changes them to compare the text layer only (and the diagnostic-command test to take every mark), with its reasons. The lead saved the first report. Its other requests:
+
+1. Readings 1 to 14 of `hbs_workspace.md` 27.40 are accepted (2: every pack group file of the registry is given to the plan; 4: a profile whose procedure file cannot be used is not used; 5: `NotToml` comes before the registry's reason; 6: the folder name for a manifest, `None` for a bench file; 10: a changed reason alone reanalyses, held beside the key).
+2. **Pack group files given to the plan** differ from the command line's (only the reached ones, `hbs_cli.md` 20.17 item 3), so the plan's `file` lines differ for a test that calls no pack group. One N-lane function that picks the reached files, used by both, goes to the stage-3 G contract (when a plan view first shows them); stated as a stage-2 limit.
+3. **A procedure file that cannot be used** gets its own reason (`ProfileProblem::Procedures` with the input error), not a borrowed chain error: done in this continuation (a small contract-27 change inside the scope).
+4. The bench file's name given to `decode_bench`, and an `import` line of a document whose path is not Unicode (now a false `import-missing`): to the stage-wide review.
+5. `AnalysisKey` keeps its shape (the unbound reason stays beside the key, reading 10).

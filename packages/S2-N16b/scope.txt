@@ -1,5 +1,5 @@
 # S2-N16b stage-2 wave 5: hbs_cli run and streams
-base BASE
+base 94d86c468695c5da37f09d16c716f06eb366548c
 path crates/hbs_cli/src/*.rs
 path crates/hbs_cli/tests/**
 path docs/interfaces/hbs_cli.md
