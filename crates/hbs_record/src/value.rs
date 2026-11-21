@@ -7,8 +7,13 @@
 //! pack that declared the unit changed or left (design 7: the result is a projection of the
 //! record; quality rules FB-2).
 //!
+//! A unit value (`as` `unit`, a [`Value::Unit`]) whose symbol that table does not hold is
+//! kept the same way, as [`LineValue::UnknownUnitValue`] with the symbol as the line wrote it
+//! (S2-C decision 42 item 2).
+//!
 //! The engine and the host write values they hold as [`LineValue::Known`]; only a reader of
-//! the bytes (`hbs_wire`, from S2-N12 on) gives an [`UnknownUnit`].
+//! the bytes (`hbs_wire`, from S2-N12 on) gives an [`UnknownUnit`] or a
+//! [`LineValue::UnknownUnitValue`].
 
 use hbs_schema::{Decimal, LimitNote, Name, Quantity, Value};
 
@@ -37,15 +42,23 @@ pub enum LineValue {
     Known(Value),
     /// A quantity whose unit the record's unit table does not hold.
     UnknownUnit(UnknownUnit),
+    /// A unit value (`as` `unit`) whose symbol the record's unit table does not hold ("이
+    /// 버전이 모르는 값"): the symbol as the line wrote it. This version does not know the
+    /// unit, so the value has no dimension and no factor, and nothing compares it or judges
+    /// with it. A read never gives an empty symbol (an empty `value` names no unit), so the
+    /// write refuses one, and one the table holds (read back, it is that unit): written, either
+    /// would not be read back as the same value (`hbs_record.md` 4.5).
+    UnknownUnitValue { symbol: String },
 }
 
 impl LineValue {
     /// The value, when this version reads it. `None` for a quantity in a unit it does not
-    /// know: the caller shows the text, it does not stand in another value.
+    /// know and for a unit value whose unit it does not know: the caller shows the text, it
+    /// does not stand in another value.
     pub fn known(&self) -> Option<&Value> {
         match self {
             LineValue::Known(value) => Some(value),
-            LineValue::UnknownUnit(_) => None,
+            LineValue::UnknownUnit(_) | LineValue::UnknownUnitValue { .. } => None,
         }
     }
 }

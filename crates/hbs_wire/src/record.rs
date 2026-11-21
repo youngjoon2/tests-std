@@ -1,25 +1,20 @@
-//! Record lines (`run.jsonl`): one [`Event`] per line, members as `hbs_record.md` section 4
-//! states them, the unit table of a record, and the header mask (contracts 18 and 19; plan
-//! 3.10; contract 29c).
+//! Record lines (`run.jsonl`): one [`Event`] per line, members as `hbs_record.md` sections 4
+//! and 18 state them, the unit table of a record, the simulator's units input, and the header
+//! mask (contracts 18 and 19; plan 3.10; contract 29c).
 //!
 //! A line is one JSON object without white space: `k`, `n`, the members of its kind in the
 //! order of the table, `source` last. A member marked `?` in that table is absent when there
 //! is nothing to say; reading it written as `[]`, `{}` or `""` is [`WireError::WrongType`].
-//! Values are quantities and words only (`hbs_record.md` 4.5); a unit symbol is one of the
-//! unit table the line is read or written with.
+//! A value is a quantity, a word, or a value with `as` (`hbs_record.md` 4.5); a unit symbol is
+//! looked up in the unit table the line is read or written with, and a quantity whose symbol
+//! that table does not hold is kept as written (`hbs_record::UnknownUnit`, `hbs_wire.md` 8.1).
 //!
-//! Contract 29c widened the record types (row d3): a step path takes every segment of
-//! `ScopeSeg`, and the labels read and write the spellings `hbs_record` added. Its store part
-//! (row e2) gave the two line functions the unit table of the record, which [`unit_table`]
-//! builds from the record's own header, never from a live registry (`hbs_wire.md` 8). Its
-//! S2-C3 unit made every value of a line a `hbs_record::LineValue` (or a `LineQuantity`), so
-//! that a quantity whose unit symbol that table does not hold can be kept as written
-//! (`hbs_record::UnknownUnit`, `hbs_wire.md` 8.1), and added the header's selection and image
-//! hashes and the `as` spellings `path` and `role`. The line kinds and the members contract
-//! 29c added are S2-N12's: a member that holds something is refused by [`encode_line`], and
-//! [`decode_line`] reports one on a line as an unknown member.
+//! The table is the record's own: [`unit_table`] builds it from the record's header, never
+//! from a live registry (`hbs_wire.md` 8.1), so a record stays readable after the pack that
+//! declared a unit changed or left.
 
 use crate::common::{Received, WireError};
+use crate::json::{self, Fields};
 use crate::{line_read, line_write, mask};
 use hbs_record::{Event, Header, PackUnit};
 use hbs_schema::{TypeName, UnitDecl, UnitProblem, UnitTable};
@@ -36,28 +31,29 @@ pub const MASK: &str = "*";
 /// declares no unit).
 ///
 /// [`WireError::Unencodable`] when the event cannot be written so that [`decode_line`] with
-/// the same table reads the same event back: an `Int`, `Bool` or `Text` value, a unit that is
-/// not the unit of its symbol in `units`, a time member without its clock or a clock without
-/// a time member, values of a read that did not end `done`, a `detail` on a refused action, a
-/// refusal without entries, two arguments or values of one name, an empty `detail` text, a
-/// line kind or a member contract 29c added that this version does not write yet (a header
-/// with packs, units, a selection or image hashes, an `enter` without title or with a round,
-/// a `leave` with a reason, an action released by the engine, a read with arguments, a `wait`
-/// without lateness or met, a verdict with a hold, a watermark or notes, a value with `as`, a
-/// quantity in a unit the table does not hold).
+/// the same table reads the same event back (`hbs_wire.md` 8, "쓰지 않는 것"): a unit that is
+/// not the unit of its symbol in `units`, a quantity or a unit value kept as written whose
+/// symbol is empty or one `units` holds, a time member without its clock or a clock without a
+/// time member, values of a read that did not end `done`, a `detail` on a refused action or
+/// read, a refusal without entries, two arguments or values of one name, an empty `detail`
+/// text, a member that its line's outcome, scope, flow or op leaves out (`hbs_wire.md` 22), a
+/// line kind, a value or a refusal this version does not know.
 pub fn encode_line(event: &Event, units: &UnitTable) -> Result<String, WireError> {
     line_write::encode(event, units)
 }
 
 /// One record line (without its line ending) as an event, with the names of the members this
 /// version does not know. A quantity is read in the unit of its symbol in `units`, the table
-/// [`unit_table`] gives for the record's header, and every value is a
-/// `hbs_record::LineValue::Known`. A symbol the table does not hold is [`WireError::WrongType`]
-/// in this version; S2-N12 reads it as a value that keeps its text (`hbs_wire.md` 8.1).
+/// [`unit_table`] gives for the record's header; a quantity whose non-empty symbol the table
+/// does not hold is a `hbs_record::LineValue::UnknownUnit` (or `LineQuantity::UnknownUnit`)
+/// with its number and its symbol as written, and a unit value (`as` `unit`) whose non-empty
+/// symbol it does not hold is a `hbs_record::LineValue::UnknownUnitValue` with its symbol as
+/// written: never a line error and never a guess (`hbs_wire.md` 8.1).
 ///
 /// A decimal is read in the standard spelling of [`hbs_schema::Decimal`] only (the text its
-/// `Display` writes, `hbs_record.md` 4.1); another spelling of a number, such as `+12` or
-/// `-0`, is [`WireError::WrongType`] and is never written back as other digits.
+/// `Display` writes, `hbs_record.md` 4.1), and so is the number of an integer or an address;
+/// another spelling of a number, such as `+12` or `-0`, is [`WireError::WrongType`] and is
+/// never written back as other digits.
 pub fn decode_line(line: &str, units: &UnitTable) -> Result<Received<Event>, WireError> {
     line_read::decode(line, units)
 }
@@ -98,24 +94,54 @@ pub fn pack_unit_table(units: &[PackUnit]) -> (UnitTable, Vec<UnitProblem>) {
 }
 
 /// The text of the simulator's units input (contract 29e, `hbs_sim.md` 18.1): the pack unit
-/// declarations of the run, in the spelling of the header's `units` member, one JSON array
-/// and one line ending (`hbs_wire.md` 19).
-///
-/// Stage stub (plan C-1): `Err(WireError::NotInThisStage)`; S2-N12 writes it with the
-/// header's `units` member.
+/// declarations of the run in the given order, in the spelling of the header's `units`
+/// member (`{pack, symbol, dimension, factor}`, the factor in the standard spelling of its
+/// decimal), as one JSON array without white space, and one line ending (`hbs_wire.md` 19.2).
+/// No declaration is `[]`.
 pub fn encode_units(units: &[PackUnit]) -> Result<String, WireError> {
-    let _ = units;
-    Err(WireError::NotInThisStage)
+    let mut text = json::array(|items| {
+        units
+            .iter()
+            .try_for_each(|declared| items.object(|out| line_write::unit_decl(out, declared)))
+    })?;
+    text.push('\n');
+    Ok(text)
 }
 
 /// The pack unit declarations of a units input, read back from the text [`encode_units`]
-/// writes, in the order written.
+/// writes, in the order written. The text is one JSON array and one line ending; each element
+/// is one declaration with the four members of the header's `units`. Kept as written: a
+/// declaration `with_units` would leave out is read, so its problem shows where the table is
+/// built.
 ///
-/// Stage stub (plan C-1): `Err(WireError::NotInThisStage)`; S2-N12 reads it with the
-/// header's `units` member.
+/// [`WireError::WrongType`]: of `units` for a text that is not one JSON array followed by one
+/// line ending, for an element that is no object and for a member this version does not
+/// know (the input has no place to report one); of `pack` for a pack that is no type name; of
+/// `factor` for a factor that is not a decimal in its standard spelling. A missing member is
+/// [`WireError::Missing`], a key twice [`WireError::DuplicateKey`].
 pub fn decode_units(text: &str) -> Result<Vec<PackUnit>, WireError> {
-    let _ = text;
-    Err(WireError::NotInThisStage)
+    let not_units = WireError::WrongType { field: "units" };
+    let Some(body) = text.strip_suffix('\n') else {
+        return Err(not_units);
+    };
+    // One line ending, no white space around the array (`hbs_wire.md` 19.2).
+    if body.trim() != body {
+        return Err(not_units);
+    }
+    let node = json::read_value(body).map_err(|error| match error {
+        WireError::NotObject => WireError::WrongType { field: "units" },
+        other => other,
+    })?;
+    let elements = node.items("units")?;
+    let mut units = Vec::with_capacity(elements.len());
+    for element in elements {
+        let mut fields = Fields::of(element, "units")?;
+        units.push(line_read::unit_decl(&mut fields)?);
+        if !fields.finish().is_empty() {
+            return Err(not_units);
+        }
+    }
+    Ok(units)
 }
 
 /// A header line with the members of [`MASKED_HEADER_FIELDS`] written [`MASK`]; every other

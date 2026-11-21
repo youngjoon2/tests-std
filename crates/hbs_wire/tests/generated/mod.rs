@@ -10,6 +10,8 @@
 //! grammar, most of them other spellings, are generated apart and are refused or read back
 //! as the same bytes.
 
+mod stage_two;
+
 use crate::support::{json_string, raw};
 use hbs_record::fixtures::{self as record, TEXT_RUN_PASS};
 use hbs_record::{

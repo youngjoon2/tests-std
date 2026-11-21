@@ -33,7 +33,14 @@ use hbs_record::fixtures::{
     TEXT_RUN_PAIR, TEXT_RUN_PASS, TEXT_RUN_PEER_FAULTS, TEXT_RUN_S1_BOOT, TEXT_RUN_S2_FLASH,
     TEXT_RUN_S3_CYCLE, TEXT_RUN_SIM_LOST, TEXT_RUN_STREAM_FAULTS, TEXT_RUN_SUITE,
 };
+use hbs_record::fixtures::{
+    events_fail_current, events_fail_teardown, events_foreign_setpoint, events_limit_static,
+    events_no_verdict, events_nothing, events_pass, events_peer_faults, events_sim_lost,
+};
+use hbs_record::{Event, EventBody, PackItem, PackPlace};
+use hbs_schema::UnitTable;
 use hbs_wire::device::Method;
+use hbs_wire::record::{decode_line, encode_line};
 use serde_json::{Map, Value, json};
 
 // Every file is read by `include_str!` with its path as one literal, outside any macro body, so
@@ -793,5 +800,117 @@ fn every_reissued_file_and_runs_txt_are_ascii_lf_without_blank_lines() {
         assert!(text.ends_with('\n'), "{name}: no final LF");
         assert!(!text.contains("\n\n"), "{name}: blank line");
         assert!(!text.contains(" \n"), "{name}: trailing space");
+    }
+}
+
+/// The re-issued sessions as (file stem, text, line count), for the codec's tests
+/// (`crate::stage_two_transcripts`): each with the format line of bundle B.
+pub(crate) fn reissued_sessions() -> Vec<(&'static str, &'static str, usize)> {
+    sessions()
+        .into_iter()
+        .map(|session| {
+            let name = match session.id {
+                "pass" => "a_pass",
+                "fail_current" => "a_fail_current",
+                "fail_teardown" => "a_fail_teardown",
+                "foreign_setpoint" => "a_foreign_setpoint",
+                "no_verdict" => "a_no_verdict",
+                "sim_faults" => "a_sim_faults",
+                "peer_faults" => "a_peer_faults",
+                _ => "a_sim_lost",
+            };
+            (name, session.text, session.text.lines().count())
+        })
+        .collect()
+}
+
+/// The typed form of the stage-1 record a re-issue re-issues.
+fn stage_one_events(id: &str) -> Vec<Event> {
+    match id {
+        "pass" => events_pass(),
+        "fail_current" => events_fail_current(),
+        "fail_teardown" => events_fail_teardown(),
+        "limit_static" => events_limit_static(),
+        "foreign_setpoint" => events_foreign_setpoint(),
+        "nothing" => events_nothing(),
+        "no_verdict" => events_no_verdict(),
+        "peer_faults" => events_peer_faults(),
+        _ => events_sim_lost(),
+    }
+}
+
+/// Every line of every re-issued record is read by the codec (`hbs_wire.md` 21.3, S2-N12) and
+/// written back as its bytes. Its header is the stage-1 header with the four members the
+/// re-issue changes (`registry`, `input_digest`, the supply file of `inputs`, the stage-2
+/// `packs`: `std` 0.2.0 and the unread user place), and every body line is the stage-1 typed
+/// event of its place (`a_peer_faults`: the release `n` 6, the later lines one down).
+/// Catches: a pack list read into the wrong items or not read, a header written back without
+/// it, a re-issued body line that the codec reads other than stage 1 did.
+#[test]
+fn every_reissued_record_line_is_read_and_written_back_by_the_codec() {
+    let units = UnitTable::product();
+    for record in records() {
+        let name = format!("a_{}.run.jsonl", record.id);
+        let lines = lines_of(&name, record.text);
+        let stage_one = stage_one_events(record.id);
+        let mut read = Vec::new();
+        for (index, line) in lines.iter().enumerate() {
+            let context = format!("{name} line {}", index + 1);
+            let received = match decode_line(line, &units) {
+                Ok(received) => received,
+                Err(error) => panic!("{context}: {error:?}"),
+            };
+            assert_eq!(received.unknown_fields, Vec::<String>::new(), "{context}");
+            assert_eq!(
+                encode_line(&received.value, &units).as_deref(),
+                Ok(*line),
+                "{context}: written back"
+            );
+            read.push(received.value);
+        }
+        let (EventBody::Header(header), EventBody::Header(old)) =
+            (&read[0].body, &stage_one[0].body)
+        else {
+            panic!("{name}: both start with their header");
+        };
+        let [PackItem::Pack(std), PackItem::NotRead { place }] = header.packs.as_slice() else {
+            panic!("{name}: packs {:?}", header.packs);
+        };
+        assert_eq!(
+            (std.id.as_str(), std.version.as_str(), std.state.as_str()),
+            ("std", "0.2.0", "product_unverified")
+        );
+        assert_eq!(*place, PackPlace::User);
+        let mut expected = old.clone();
+        expected.registry = header.registry.clone();
+        expected.input_digest = header.input_digest.clone();
+        expected.inputs = header.inputs.clone();
+        expected.packs = header.packs.clone();
+        assert_eq!(header, &expected, "{name}: only the re-issued members");
+        assert_ne!(header.registry, old.registry, "{name}: registry");
+        let body: Vec<Event> = if record.id == "peer_faults" {
+            let EventBody::Action(release) = &read[6].body else {
+                panic!("{name}: n 6 is the release");
+            };
+            assert!(
+                release.engine_release,
+                "{name}: n 6 is released by the engine"
+            );
+            read.iter()
+                .enumerate()
+                .filter(|(index, _)| *index != 6)
+                .map(|(_, event)| {
+                    let mut event = event.clone();
+                    if event.n > 6 {
+                        event.n -= 1;
+                    }
+                    event
+                })
+                .collect()
+        } else {
+            read.clone()
+        };
+        assert_eq!(body.len(), stage_one.len(), "{name}");
+        assert_eq!(body[1..], stage_one[1..], "{name}: body lines");
     }
 }

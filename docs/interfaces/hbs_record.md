@@ -137,7 +137,7 @@ pub struct Event { pub n: u64, pub source: Source, pub body: EventBody }
 // 필드 없는 라벨마다: as_str(&self) -> &'static str, parse(text: &str) -> Option<Self> (닫힌 표, 4.3절)
 // 29c(S2-C3): 줄의 값(4.5절). `From`과 `known`은 진짜다
 pub struct UnknownUnit { pub value: Decimal, pub symbol: String }
-pub enum LineValue { Known(Value), UnknownUnit(UnknownUnit) }
+pub enum LineValue { Known(Value), UnknownUnit(UnknownUnit), UnknownUnitValue { symbol: String } }   // S2-N12: UnknownUnitValue(19.5절)
 impl LineValue { pub fn known(&self) -> Option<&Value>; }
 impl From<Value> for LineValue;                                                                // Known
 pub enum LineQuantity { Known(Quantity), UnknownUnit(UnknownUnit) }
@@ -167,7 +167,7 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 ```
 
 - `FoldError`는 `#[non_exhaustive]`가 아니다(C-5). 29c의 두 변형이 그 `match`를 깨는 자리(`hbs_cli`의 메시지 표)는 행 d3이 맞췄다(W-3). 단계 골격 `NotInThisStage`는 S2-N11이 없앴고, 같은 꾸러미가 `hbs_cli`의 그 갈래(`src/text.rs`)와 그 글을 고정한 단위 시험의 사례, `hbs_cli.md` 8.4절의 그 행을 지웠다(꾸러미 S2-C 결정 34절의 12).
-- `LineValue`와 `LineQuantity`도 `#[non_exhaustive]`가 아니다(C-5): 두 갈래가 기록 줄의 값이 될 수 있는 것의 전부다(4.5절). `LineThrough`도 그렇다: 두 갈래가 `event` 줄의 워터마크가 설 수 있는 꼴의 전부다(19절). `RefusedAbout`도 그렇다: 세 갈래가 계약 25의 진단이 한계 노트 밖에 싣는 데이터의 전부이고(`hbs_schema::DiagnosticData`의 `Profile`, `SafeOrder`, `File`), 그 열거에 데이터 갈래를 더하는 계약이 여기에도 갈래를 더한다(19.2절).
+- `LineValue`와 `LineQuantity`도 `#[non_exhaustive]`가 아니다(C-5): `LineValue`의 세 갈래와 `LineQuantity`의 두 갈래가 기록 줄의 값과 양이 될 수 있는 것의 전부다(4.5절). `LineThrough`도 그렇다: 두 갈래가 `event` 줄의 워터마크가 설 수 있는 꼴의 전부다(19절). `RefusedAbout`도 그렇다: 세 갈래가 계약 25의 진단이 한계 노트 밖에 싣는 데이터의 전부이고(`hbs_schema::DiagnosticData`의 `Profile`, `SafeOrder`, `File`), 그 열거에 데이터 갈래를 더하는 계약이 여기에도 갈래를 더한다(19.2절).
 
 - 이 계약의 타입에는 `Display` 구현이 없다. 오류 열거(`FoldError`)에도 없다. 사용자가 보는 글은 `hbs_cli.md`(계약 21)가 가진다.
 
@@ -286,13 +286,14 @@ pub fn exit_code(result: &RunResult) -> ExitCode;
 - 양도 낱말도 아닌 값은 `value` 뒤에 멤버 `as`로 종류를 적는다([ADR 0028](../adr/0028-stage-2-contract-decisions.md) D, 이 철자의 주인은 계약 29다. ADR 0027 C의 4가 계약 24에 준 것을 대신한다): 글 `{"value":"BOOT OK","as":"text"}`, 정수 `{"value":"291","as":"int"}`(부호 있는 십진 글), 참거짓 `{"value":true,"as":"bool"}`(JSON 참거짓), 바이트 `{"value":"0102","as":"bytes"}`(소문자 16진, 가름표 없음), 주소 `{"value":"536870912","as":"address"}`(십진 글), 경로 `{"value":"build/ecu_a/app.elf","as":"path"}`(`Value::Path`의 글 그대로), 역할 `{"value":"main","as":"role"}`(`Value::Role`의 역할 이름). `as`가 없는 값은 글로 읽지 않는다. `as`의 철자는 `text int bool bytes address path role`다. 같은 규칙이 묶음 A의 `values`와 `args`, 묶음 B의 `data`에도 있다(`hbs_wire.md`, 한 함수가 세 자리를 읽는다).
 - 이미지 값은 경로 값이므로 `as`가 `path`다: 값은 그것이 이미지라는 것을 지니지 않고, 선언된 타입(`ValueType::Image`)이 말한다. `path`와 `role`은 꾸러미 S2-C3의 29c 단위가 더했다(S2-C 결정 23절의 5, 행 j1이 `s2_flash`의 `probe.load image=…`를 쓰기 전).
 - 단위 기호의 값(`Value::Unit`, 계약 14를 계약 24가 넓힌 것)의 기록 철자는 `as`가 `unit`이고 값의 글은 그 단위의 기호다: `{"value":"mA","as":"unit"}`(꾸러미 S2-C 결정 31절의 10, 14절의 39). 쓰고 읽는 본문은 S2-N12이고, 그 전까지 `hbs_wire`는 그 값을 쓰지 않는다(`Unencodable`).
-- **기록 쪽 값.** 기록 줄의 값 자리는 모두 `LineValue`이고(인자, 읽은 값, 판정의 `value`, `let`의 값, 회차의 `vars`, 사건 항목의 `data`, `incomparable`의 `got`), 양만 서는 자리는 `LineQuantity`다(한계 항목 `LineLimitNote`의 `bound`와 `got`, `negative`의 `got`). 갈래는 둘이다: 이 판이 읽은 값(`Known`)과 쓴 그대로 지닌 양(`UnknownUnit`). 엔진과 호스트는 자기가 가진 값을 `Known`으로 쓴다(`From<Value>`, `From<Quantity>`, `From<LimitNote>`). `UnknownUnit`을 주는 것은 바이트를 읽는 쪽(`hbs_wire`)뿐이다. 이 타입은 `hbs_record`에 있고 `hbs_schema::Value`에 두지 않는다(S2-C 결정 23절의 3): 쓴 그대로의 단위는 기록을 읽을 때만 생기는 사정이고, 계획과 엔진의 값은 언제나 단위를 안다.
+- **기록 쪽 값.** 기록 줄의 값 자리는 모두 `LineValue`이고(인자, 읽은 값, 판정의 `value`, `let`의 값, 회차의 `vars`, 사건 항목의 `data`, `incomparable`의 `got`), 양만 서는 자리는 `LineQuantity`다(한계 항목 `LineLimitNote`의 `bound`와 `got`, `negative`의 `got`). `LineValue`의 갈래는 셋이다: 이 판이 읽은 값(`Known`), 쓴 그대로 지닌 양(`UnknownUnit`), 쓴 그대로 지닌 단위 값(`UnknownUnitValue { symbol }`, 아래 "단위 값"). `LineQuantity`의 갈래는 앞의 둘이다. 엔진과 호스트는 자기가 가진 값을 `Known`으로 쓴다(`From<Value>`, `From<Quantity>`, `From<LimitNote>`). `UnknownUnit`과 `UnknownUnitValue`를 주는 것은 바이트를 읽는 쪽(`hbs_wire`)뿐이다. 이 타입은 `hbs_record`에 있고 `hbs_schema::Value`에 두지 않는다(S2-C 결정 23절의 3): 쓴 그대로의 단위는 기록을 읽을 때만 생기는 사정이고, 계획과 엔진의 값은 언제나 단위를 안다.
 - **팩 단위의 양.** 팩 단위의 양은 그 기록 자기 머리의 `units`와 제품 단위 표로 지은 단위 표로 읽는다. 살아 있는 레지스트리로 읽지 않는다(계획 계약 29 "The unit table of a record", 2절의 18). 그 표에 없는 기호의 양은 줄 오류가 아니고 짐작도 아니다: `UnknownUnit { value, symbol }`, 곧 그 줄이 쓴 수와 기호다("이 버전이 모르는 값"). 수는 다른 수처럼 표준 글만 받는다(4.1절). 이 판은 그 단위를 모르므로 그 값에 차원도 배율도 주지 않고, 아무것도 그 값을 견주거나 바꾸거나 판정에 쓰지 않는다. 그 값을 0, 제품 단위의 양, 낱말로 바꾸지 않는다(정직성 규칙 2, 6). fold는 값을 읽지 않으므로 그 값은 결과를 바꾸지 않는다(6절, 8절의 9).
 - **쓰기.** `UnknownUnit`은 지닌 그대로 {`value`: 그 수의 표준 글, `unit`: 그 기호}로 쓴다. 다시 읽어 같은 값이 되지 않는 것은 쓰지 않는다(`Unencodable`, `hbs_wire.md` 8절의 "쓰지 않는 것"): 쓰는 단위 표가 그 기호를 가지면(다시 읽으면 `Known`이 된다), 그리고 기호가 빈 글이면(읽기는 빈 기호를 `WrongType { field: "unit" }`로 거절한다, `hbs_wire.md` 8.1절). 필드가 공개라 쓰는 쪽은 그런 값을 지을 수 있으므로 이 규칙은 쓰기가 본다(검토의 F19).
+- **단위 값**(꾸러미 S2-C 결정 42절의 2, 19.5절). 단위 기호의 값(`as` `unit`)도 그 기록의 단위 표로 읽는다. 그 표에 없는 기호의 단위 값은 줄 오류가 아니고 짐작도 아니다: `LineValue::UnknownUnitValue { symbol }`, 곧 그 줄이 쓴 기호다(양의 `UnknownUnit`과 같은 "이 버전이 모르는 값"). 기호는 빈 글이 아닌 글이면 글자가 무엇이든 지닌다. 빈 기호는 단위를 이름 짓지 않으므로 줄이 아니다(`hbs_wire`의 읽기는 `WrongType { field: "value" }`). 이 판은 그 단위를 모르므로 그 값에 차원도 배율도 주지 않고, 아무것도 그 값을 견주거나 판정에 쓰지 않으며, 다른 단위나 낱말로 바꾸지 않는다(정직성 규칙 2, 6). 쓰기는 `{"value":"<기호>","as":"unit"}`이고, 다시 읽어 같은 값이 되지 않는 둘은 쓰지 않는다(`Unencodable`): 기호가 빈 글이면, 그리고 쓰는 단위 표가 그 기호를 가지면(다시 읽으면 `Known`의 `Value::Unit`이 된다). 단위 값은 값 자리에만 서므로 이 갈래는 `LineValue`에만 있다. `LineValue::known`은 이 갈래에 `None`이다.
 - **머리 단위 선언의 문제가 보이는 자리**(S2-C 결정 24절의 9). 머리의 `units`에서 `with_units`가 받지 않는 선언(이름이 아닌 기호, 0 이하의 배율, 모르는 차원, 둘 이상이 선언한 기호, `hbs_schema.md` 4.6절)은 기록의 오류가 아니다. 그 문제는 두 자리에서 보인다.
   1. 머리: 머리를 읽는 쪽은 그 선언을 거르지 않고 쓴 그대로 `Header::units`에 둔다. `hbs_wire::record::unit_table(&header)`가 표와 함께 그 문제의 목록을 돌려주므로, 기록을 보여 주는 쪽은 그 목록을 머리 곁에 보인다. 저장소(`RunStore::append`, `read_run`)는 그 목록을 따로 내지 않는다: `read_run`이 돌려주는 머리에서 같은 목록이 언제든 다시 나오므로 둘째 사본을 두지 않는다.
-  2. 그 선언을 쓰는 값: 문제로 표에 들지 못한 기호의 양은 `UnknownUnit`이고 그 기호를 지닌다. 어느 값도 쓰지 않는 선언의 문제는 값을 바꾸지 않고 머리에만 있다.
-- **이 판.** `as`와 `UnknownUnit`을 쓰고 읽는 본문은 S2-N12다(`hbs_wire.md` 18절). 그 전까지 `hbs_wire`는 양과 낱말이 아닌 값과 `UnknownUnit`을 쓰지 않고(`Unencodable`), 표에 없는 기호의 양을 읽으면 1단계의 답 `WrongType { field: "unit" }`을 지킨다(1단계 시험 `hbs_wire/tests/lines`의 `a_value_is_a_quantity_of_the_product_table_or_a_word`가 박아 두었다, 계획 W-2의 (a)).
+  2. 그 선언을 쓰는 값: 문제로 표에 들지 못한 기호의 양은 `UnknownUnit`, 단위 값은 `UnknownUnitValue`이고 그 기호를 지닌다. 어느 값도 쓰지 않는 선언의 문제는 값을 바꾸지 않고 머리에만 있다.
+- **이 판.** `as`, `UnknownUnit`, `UnknownUnitValue`를 쓰고 읽는 본문은 S2-N12다(`hbs_wire.md` 8절, 8.1절, 22절). S2-N12 전에는 `hbs_wire`가 양과 낱말이 아닌 값과 `UnknownUnit`을 쓰지 않았고(`Unencodable`), 표에 없는 기호의 양을 읽으면 1단계의 답 `WrongType { field: "unit" }`을 지켰다(1단계 시험 `hbs_wire/tests/lines`의 `a_value_is_a_quantity_of_the_product_table_or_a_word`가 박아 두었고, S2-N12가 W-2의 (a)의 넘김으로 그 기대를 바꿨다).
 
 ### 4.6 타입과 줄이 한 곳에서 만나는 두 자리
 
@@ -1025,3 +1026,13 @@ registry sha256:3717f3f86d2baca66ebbd0704b806f4f07dc354d649d56ebfed12d9f58a1e89e
 2. (닫힘) `hbs_engine.md` 16.11절의 "조건의 묶음"이 기본값을 채우는 규칙을 적는다(행 r3, 16.5절의 읽기 12).
 3. `through_raw`와 19.2절의 멤버는 `hbs_wire.md`의 8절(쓰지 않는 멤버의 목록)과 20.4절(대화록과 기록의 대응)에 섰다(행 r3). 새 기록 키 `through_raw`, `profile`, `safe_order`, `file`이 `tools/policy/wire-fields.txt`나 `wire-keys.txt`의 이름인지(묶음 B와 기록 B부의 "distinctive names")는 그 파일의 주인이 정한다(주도 세션에 요청).
 4. 메시지 수준의 모르는 멤버 자신(이름과 값)은 기록에 남지 않는다: `event` 줄은 항목의 원문과 워터마크만 지닌다. 정직성 규칙 2에 비추어 그것을 남길지는 C10이 말하지 않았다.
+
+### 19.5 표에 없는 기호의 단위 값 (꾸러미 S2-C 결정 42절의 2, 구현 꾸러미 S2-N12)
+
+S2-N12의 첫 실행이 짚은 틈이다. 단위 기호의 값(`Value::Unit`, `as` `unit`)은 읽기 인자 `unit`의 값이라 `read` 줄의 `args`에 선다. 그 기호가 기록의 단위 표에 없으면(머리의 선언이 `with_units`에서 빠진 팩 단위) `LineValue`에 그 값을 지닐 갈래가 없어, 쓰는 쪽이 쓴 줄이 다시 읽히지 않았다(정직성 규칙 2와 같은 바이트의 틈). 주도 세션이 갈래를 더하게 했다. 계약 29c의 작은 바뀜이다.
+
+- **표면(W-3).** `LineValue::UnknownUnitValue { symbol: String }`(2절). `LineValue`는 `#[non_exhaustive]`가 아니다. 그 열거를 갈래마다 `match`하는 곳은 `hbs_wire`(`src/line_write.rs`)와 이 크레이트의 시험 하나(`tests/stage_two_records/`의 `value_kind`)뿐이고 둘 다 같은 커밋에서 맞췄다. `LineQuantity`는 그대로다: 단위 값은 양만 서는 자리에 서지 않는다.
+- **규칙.** 4.5절의 "단위 값". 양의 `UnknownUnit`과 같은 규칙이다: 빈 글이 아닌 기호를 쓴 그대로 지니고, 다시 읽어 같은 값이 되지 않는 둘(빈 기호, 쓰는 표가 가진 기호)은 쓰지 않는다. 바이트는 `hbs_wire.md` 8절, 8.1절, 16절의 56이다.
+- **fold.** 값을 읽지 않으므로 그 값이 든 줄은 같은 결과로 접힌다(8절의 9와 같다).
+- **기준.** 기준 기록과 `variants.lines`에는 그 값의 줄이 없다(기준 파일은 고치지 않는다). 그 줄은 `hbs_wire`의 시험이 손으로 쓴다(`tests/line_values/`).
+- **시험.** `tests/line_values/`의 `a_value_the_writer_holds_is_known_and_a_kept_text_is_not`(그 갈래의 `known()`은 `None`이다. 잡는 변이: 그 갈래에 값을 지어 주는 `known`)과 `a_line_whose_value_keeps_its_text_folds_as_the_line_with_its_value`(그 값을 인자, 읽은 값, 판정의 값에 둔 `pass`가 `result_pass()`로 접힌다. 잡는 변이: 값을 읽는 fold).

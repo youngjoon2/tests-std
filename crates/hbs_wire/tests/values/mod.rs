@@ -1,22 +1,23 @@
 //! The value rules of `hbs_wire.md` 4, branch by branch: the argument a host sends
 //! (`value_to_wire`), the returned value a host receives (`value_from_wire`), the argument a
 //! simulator receives (`arg_from_wire`) and the value a simulator answers
-//! (`value_out_to_wire`), the last for each of the five kinds of value with the round trip
-//! through `value_from_wire`. A returned value reads the same whatever origin, time and clock
-//! come with it, also an origin or a clock this version does not know and a time without its
-//! earlier bound, as the reference replies hold them.
+//! (`value_out_to_wire`), the last for each kind of value with the round trip through
+//! `value_from_wire`, and the member `as` of `hbs_wire.md` 4.1 both ways (S2-N12). A returned
+//! value reads the same whatever origin, time and clock come with it, also an origin or a
+//! clock this version does not know and a time without its earlier bound, as the reference
+//! replies hold them.
 
 use crate::support::{File, json_string, lines, raw, transcript, variants};
 use hbs_record::fixtures::TEXT_RAW_RESULTS;
-use hbs_schema::fixtures::{amps, decimal, name, unit, volts};
+use hbs_schema::fixtures::{amps, decimal, name, type_name, unit, volts};
 use hbs_schema::{
     ClockName, Dimension, Nanos, Origin, Quantity, TimeInterval, UnitTable, Value, ValueType,
 };
 use hbs_wire::device::{
-    ArgValue, Body, Invoke, Invoked, ValueFault, ValueOut, arg_from_wire, value_from_wire,
-    value_out_to_wire, value_to_wire,
+    ArgValue, Body, Invoke, Invoked, ValueFault, ValueKind, ValueOut, arg_from_wire,
+    value_from_wire, value_out_to_wire, value_to_wire,
 };
-use hbs_wire::{Known, RawJson, WireError};
+use hbs_wire::{Known, RawJson};
 use serde_json::value::RawValue;
 use std::collections::BTreeMap;
 
@@ -98,6 +99,19 @@ fn quantity(mantissa: i128, scale: u8, symbol: &str) -> Value {
     })
 }
 
+/// An argument with the kind `as` names (`hbs_wire.md` 4.1).
+fn arg_as(value: &str, kind: ValueKind) -> ArgValue {
+    ArgValue {
+        kind: Some(Known::Known(kind)),
+        ..arg(value, None)
+    }
+}
+
+/// A quantity and a word are written as in stage 1; every other value has its kind in `as`
+/// (S2-N12 gives them their spelling, W-2 (a): stage 1 wrote an integer and a text without
+/// `as` and refused a bool).
+/// Catches: a quantity in another spelling or with `as`, a value that is neither a quantity
+/// nor a word written without its kind, a bool written as a string.
 #[test]
 fn an_argument_is_sent_in_its_standard_spelling() {
     assert_eq!(
@@ -112,24 +126,170 @@ fn an_argument_is_sent_in_its_standard_spelling() {
         value_to_wire(&quantity(25, 3, "s")),
         Ok(arg("0.025", Some("s")))
     );
-    assert_eq!(value_to_wire(&Value::Int(-7)), Ok(arg("-7", None)));
-    assert_eq!(
-        value_to_wire(&Value::Int(i128::MIN)),
-        Ok(arg("-170141183460469231731687303715884105728", None))
-    );
     assert_eq!(
         value_to_wire(&Value::Word(name("high"))),
         Ok(arg("high", None))
     );
     assert_eq!(
-        value_to_wire(&Value::Text("a \"b\"".to_owned())),
-        Ok(arg("a \"b\"", None))
+        value_to_wire(&Value::Int(-7)),
+        Ok(arg_as("-7", ValueKind::Int))
     );
-    // A Bool argument has no spelling in this version.
-    assert!(matches!(
+    assert_eq!(
+        value_to_wire(&Value::Int(i128::MIN)),
+        Ok(arg_as(
+            "-170141183460469231731687303715884105728",
+            ValueKind::Int
+        ))
+    );
+    assert_eq!(
+        value_to_wire(&Value::Text("a \"b\"".to_owned())),
+        Ok(arg_as("a \"b\"", ValueKind::Text))
+    );
+    assert_eq!(
         value_to_wire(&Value::Bool(true)),
-        Err(WireError::Unencodable { .. })
-    ));
+        Ok(ArgValue {
+            value: RawJson::new(raw("true")),
+            unit: None,
+            kind: Some(Known::Known(ValueKind::Bool)),
+        })
+    );
+    assert_eq!(
+        value_to_wire(&Value::Bytes(vec![0x0a, 0xff])),
+        Ok(arg_as("0aff", ValueKind::Bytes))
+    );
+    assert_eq!(
+        value_to_wire(&Value::Address(536_870_912)),
+        Ok(arg_as("536870912", ValueKind::Address))
+    );
+    assert_eq!(
+        value_to_wire(&Value::Path("build/ecu_a/app.elf".to_owned())),
+        Ok(arg_as("build/ecu_a/app.elf", ValueKind::Path))
+    );
+    assert_eq!(
+        value_to_wire(&Value::Role(name("main"))),
+        Ok(arg_as("main", ValueKind::Role))
+    );
+    assert_eq!(
+        value_to_wire(&Value::Unit(unit("mV"))),
+        Ok(arg_as("mV", ValueKind::Unit))
+    );
+}
+
+/// A value with `as` is of that kind, which must be the declared type's (`hbs_wire.md` 4.1);
+/// a value without `as` is read by its declared type as in stage 1, and the kinds stage 1 did
+/// not have take `as`.
+/// Catches: an `as` of another kind accepted, an unknown `as` read, a unit beside `as`, a
+/// stage-1 value without `as` refused, a bytes, address, path, role or unit value read without
+/// its kind, a bool argument without `as` read.
+#[test]
+fn a_value_with_as_is_read_as_its_kind_and_one_without_as_by_its_type() {
+    let units = UnitTable::product();
+    let with = |value: &str, kind: Known<ValueKind>, unit: Option<&str>| ValueOut {
+        kind: Some(kind),
+        ..returned(value, unit)
+    };
+    let int = ValueType::Int;
+    assert_eq!(
+        value_from_wire(
+            &with("\"291\"", Known::Known(ValueKind::Int), None),
+            &int,
+            &units
+        ),
+        Ok(Value::Int(291))
+    );
+    assert_eq!(
+        value_from_wire(
+            &with("\"+291\"", Known::Known(ValueKind::Int), None),
+            &int,
+            &units
+        ),
+        Ok(Value::Int(291))
+    );
+    assert_eq!(
+        value_from_wire(&returned("\"291\"", None), &int, &units),
+        Ok(Value::Int(291))
+    );
+    for (value, kind, unit) in [
+        ("\"291\"", Known::Known(ValueKind::Text), None),
+        ("\"291\"", Known::Unrecognized("float".to_owned()), None),
+        ("\"291\"", Known::Known(ValueKind::Int), Some("V")),
+        ("291", Known::Known(ValueKind::Int), None),
+    ] {
+        assert_eq!(
+            value_from_wire(&with(value, kind.clone(), unit), &int, &units),
+            Err(not_of_type(value)),
+            "{value} {kind:?} {unit:?}"
+        );
+    }
+    assert_eq!(
+        value_from_wire(
+            &with("\"12\"", Known::Known(ValueKind::Int), Some("V")),
+            &voltage(),
+            &units
+        ),
+        Err(not_of_type("\"12\""))
+    );
+    for (value, declared) in [
+        ("\"0102\"", ValueType::Bytes),
+        ("\"4096\"", ValueType::Address),
+        ("\"a.txt\"", ValueType::Path),
+        ("\"a.elf\"", ValueType::Image),
+        ("\"main\"", ValueType::Role(type_name("supply"))),
+        ("\"V\"", ValueType::Unit),
+    ] {
+        assert_eq!(
+            value_from_wire(&returned(value, None), &declared, &units),
+            Err(not_of_type(value)),
+            "{value} without as"
+        );
+    }
+    assert_eq!(
+        value_from_wire(
+            &with("\"a.elf\"", Known::Known(ValueKind::Path), None),
+            &ValueType::Image,
+            &units
+        ),
+        Ok(Value::Path("a.elf".to_owned()))
+    );
+    assert_eq!(
+        value_from_wire(
+            &with("\"Volt\"", Known::Known(ValueKind::Unit), None),
+            &ValueType::Unit,
+            &units
+        ),
+        Err(unit_unknown("Volt"))
+    );
+    // An argument: a bool has `as` and is a JSON bool.
+    let flag = ArgValue {
+        value: RawJson::new(raw("true")),
+        unit: None,
+        kind: Some(Known::Known(ValueKind::Bool)),
+    };
+    assert_eq!(
+        arg_from_wire(&flag, &ValueType::Bool, &units),
+        Ok(Value::Bool(true))
+    );
+    let bare = ArgValue { kind: None, ..flag };
+    assert_eq!(
+        arg_from_wire(&bare, &ValueType::Bool, &units),
+        Err(not_of_type("true"))
+    );
+    assert_eq!(
+        arg_from_wire(
+            &arg_as("0x10", ValueKind::Address),
+            &ValueType::Address,
+            &units
+        ),
+        Err(not_of_type("\"0x10\""))
+    );
+    assert_eq!(
+        arg_from_wire(
+            &arg_as("16", ValueKind::Address),
+            &ValueType::Address,
+            &units
+        ),
+        Ok(Value::Address(16))
+    );
 }
 
 #[test]
@@ -607,6 +767,11 @@ fn the_raw_text_of_a_received_argument_has_the_standard_escapes_not_the_received
     }
 }
 
+/// Every kind of value answered with its spelling (`hbs_wire.md` 4.1: a quantity and a word
+/// without `as`, every other value with its kind) and read back by its declared type (S2-N12
+/// gives the kinds of stage 1 their `as`, W-2 (a)).
+/// Catches: a value answered without its kind or with another, a bool answered as a string, an
+/// answer that does not read back as the value.
 #[test]
 fn every_kind_of_value_is_answered_and_read_back_as_itself() {
     let units = UnitTable::product();
@@ -620,23 +785,73 @@ fn every_kind_of_value_is_answered_and_read_back_as_itself() {
             ValueType::Quantity(Dimension::Current),
             "\"-1.250\"",
             Some("mA"),
+            None,
         ),
-        (Value::Int(-42), ValueType::Int, "\"-42\"", None),
-        (Value::Bool(false), ValueType::Bool, "false", None),
+        (
+            Value::Int(-42),
+            ValueType::Int,
+            "\"-42\"",
+            None,
+            Some(ValueKind::Int),
+        ),
+        (
+            Value::Bool(false),
+            ValueType::Bool,
+            "false",
+            None,
+            Some(ValueKind::Bool),
+        ),
         (
             Value::Text("a \"quoted\"\nline".to_owned()),
             ValueType::Text,
             r#""a \"quoted\"\nline""#,
             None,
+            Some(ValueKind::Text),
         ),
         (
             Value::Word(name("on")),
             words(&["off", "on"]),
             "\"on\"",
             None,
+            None,
+        ),
+        (
+            Value::Bytes(vec![1, 2]),
+            ValueType::Bytes,
+            "\"0102\"",
+            None,
+            Some(ValueKind::Bytes),
+        ),
+        (
+            Value::Address(134_217_728),
+            ValueType::Address,
+            "\"134217728\"",
+            None,
+            Some(ValueKind::Address),
+        ),
+        (
+            Value::Path("build/ecu_a/app.elf".to_owned()),
+            ValueType::Image,
+            "\"build/ecu_a/app.elf\"",
+            None,
+            Some(ValueKind::Path),
+        ),
+        (
+            Value::Role(name("uart")),
+            ValueType::Role(type_name("console")),
+            "\"uart\"",
+            None,
+            Some(ValueKind::Role),
+        ),
+        (
+            Value::Unit(unit("mA")),
+            ValueType::Unit,
+            "\"mA\"",
+            None,
+            Some(ValueKind::Unit),
         ),
     ];
-    for (value, declared, json, symbol) in cases {
+    for (value, declared, json, symbol, kind) in cases {
         let out = match value_out_to_wire(&value, Origin::SetpointReadback, t, ClockName::Virtual) {
             Ok(out) => out,
             Err(error) => panic!("{value:?}: {error:?}"),
@@ -646,7 +861,7 @@ fn every_kind_of_value_is_answered_and_read_back_as_itself() {
             ValueOut {
                 value: RawJson::new(raw(json)),
                 unit: symbol.map(str::to_owned),
-                kind: None,
+                kind: kind.map(Known::Known),
                 origin: Known::Known(Origin::SetpointReadback),
                 t,
                 clock: Known::Known(ClockName::Virtual),
