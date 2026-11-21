@@ -17,9 +17,9 @@
 //! plan 9: S1-11 F5). An event reading is observed only where the design lets it be: by a
 //! window's `expect` or `never`, a `let` in a window, a `watch never` (E9, design 6.6); the
 //! planner refuses the other places, and a plan that holds one does not fit. A derived reading
-//! (`console.number`) has no field and is computed by an extractor the description document does
-//! not define: the engine has no path for it, and a plan that observes one does not fit at that
-//! role (rule 4 of section 3, section 16.29).
+//! (`console.number`) is computed by an extractor the description document does not define: a
+//! plan that observes one fits when its line names the declared reading, and this engine does
+//! not run it (`Unsupported` with `DerivedReading`, section 3 and decision 47's C8).
 
 use hbs_bench::DutProfile;
 use hbs_catalog::{DeviceType, Param, ReadingClass, Registry, SafeLookup};
@@ -95,11 +95,11 @@ impl Use<'_> {
 /// The fit of `plan`. First the forms: `UnexpectedInput` for a plan that holds a form this
 /// version does not know (it names no role). Then the fit: `ContextMismatch` for the role of the
 /// first line that observes an event reading where the design does not let it, then for the
-/// first role, in plan order, with a problem (a line that observes a derived reading among
-/// them), then for the first line, in plan order, that names a role the plan does not bind,
-/// then for the first `[identify]` condition that does not bind. Last what this engine does not
-/// run: `Unsupported` for the first role, in plan order, whose safe verb declares a required
-/// parameter.
+/// first role, in plan order, with a problem, then for the first line, in plan order, that
+/// names a role the plan does not bind, then for the first `[identify]` condition that does not
+/// bind. Last what this engine does not run: `Unsupported` for the first role, in plan order,
+/// that a line observes a derived reading of (the first such line's reading) or whose safe verb
+/// declares a required parameter (the derived reading first).
 pub(crate) fn fit(
     runnable: &RunnablePlan,
     registry: &Registry,
@@ -145,11 +145,11 @@ pub(crate) fn fit(
     } else {
         Vec::new()
     };
-    if let Some((role, verb)) = safe_with_params(&roles, registry) {
+    if let Some((role, member, cause)) = unsupported(&roles, &uses, registry) {
         return Err(EngineError::Unsupported {
             role: role.clone(),
-            member: verb.clone(),
-            cause: UnsupportedCause::SafeVerbParams,
+            member: member.clone(),
+            cause,
         });
     }
     let open = open_roles(runnable, dut, &destructive);
@@ -160,21 +160,36 @@ pub(crate) fn fit(
     })
 }
 
-/// The first role, in plan order, whose safe verb declares a required parameter, with that
-/// verb (decision 47's C10). The engine calls a safe verb without arguments (the releases of
-/// H2, the safe plan it stores), so it has no value for such a parameter and does not run the
-/// plan.
-fn safe_with_params<'r>(roles: &'r [RoleFit], registry: &Registry) -> Option<(&'r Name, &'r Name)> {
+/// What this engine does not run, for the first role, in plan order, that has one (decision
+/// 47's C8 and C10): the derived reading the first line, in plan order, that observes one of
+/// the role's derived readings names (the engine has no extractor), else the role's safe verb
+/// when it declares a required parameter (the engine calls a safe verb without arguments, in
+/// the releases of H2 and the safe plan it stores, so it has no value for that parameter).
+fn unsupported<'r>(
+    roles: &'r [RoleFit],
+    uses: &[Use<'r>],
+    registry: &Registry,
+) -> Option<(&'r Name, &'r Name, UnsupportedCause)> {
     roles.iter().find_map(|role| {
+        let kind = registry.types().get(role.kind)?;
+        let derived = uses.iter().find_map(|used| match used {
+            Use::Observe(observed) if observed.role == role.role => kind
+                .reading(&observed.reading)
+                .is_some_and(|reading| reading.derived.is_some())
+                .then_some(&observed.reading),
+            _ => None,
+        });
+        if let Some(reading) = derived {
+            return Some((&role.role, reading, UnsupportedCause::DerivedReading));
+        }
         let SafeFit::Reach { verb, .. } = &role.safe else {
             return None;
         };
-        let declared = registry.types().get(role.kind)?.verb(verb)?;
-        declared
+        kind.verb(verb)?
             .params
             .iter()
             .any(|param| param.required)
-            .then_some((&role.role, verb))
+            .then_some((&role.role, verb, UnsupportedCause::SafeVerbParams))
     })
 }
 
@@ -326,26 +341,29 @@ fn invoke_fits(invoke: &hbs_plan::Invoke, kind: &DeviceType, position: Option<&N
 
 /// Rule 4 for an observation: a reading of the type of the plan's class, with the poll period
 /// the plan holds for a level, the field, and arguments that are its parameters. The arguments
-/// of an event reading are its filters (E4): each names the field it narrows. A derived reading
-/// (`console.number`, `hbs_catalog.md` 16.4) does not fit: it has no field, and the extractor
-/// that would compute its value is not in the description document, so the engine has no path
-/// for it (section 16.29; it does not invent one).
+/// of an event reading that is not derived are its filters (E4): each names the field it
+/// narrows. A derived reading (`console.number`, `hbs_catalog.md` 16.4) has no field: the line
+/// reads the reading itself, as the planner names it (its own name), and its arguments are the
+/// extractor's inputs, not filters. It fits so; this engine does not run it ([`unsupported`]).
 fn reading_fits(observed: &ObservedReading, kind: &DeviceType) -> bool {
     kind.reading(&observed.reading).is_some_and(|reading| {
+        let derived = reading.derived.is_some();
         let filters = reading.class != ReadingClass::Event
+            || derived
             || observed.args.iter().all(|(name, _)| {
                 reading
                     .params
                     .iter()
                     .any(|param| param.name == *name && param.filter.is_some())
             });
-        reading.derived.is_none()
-            && reading.class == observed.class
+        let field = reading
+            .fields
+            .iter()
+            .any(|field| field.name == observed.field)
+            || (derived && reading.fields.is_empty() && observed.field == reading.name);
+        reading.class == observed.class
             && (reading.class != ReadingClass::Level || reading.poll_period == observed.poll_period)
-            && reading
-                .fields
-                .iter()
-                .any(|field| field.name == observed.field)
+            && field
             && args_fit(&observed.args, &reading.params)
             && filters
     })

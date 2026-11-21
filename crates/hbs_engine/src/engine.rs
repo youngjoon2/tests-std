@@ -20,10 +20,9 @@ pub enum EngineError {
     /// type lacks a member a line names or a side for a verb that depends on it, the arguments
     /// of a call are not the ones its verb declares (a name the verb does not declare, a
     /// required argument missing), or an `[identify]` condition does not bind to the role it
-    /// reads, or a line observes a reading the engine has no path for (an event reading where
-    /// the design does not let it be observed, a derived reading: description document,
-    /// section 3 rule 4). The guard lets no call through that the declaration does not
-    /// describe.
+    /// reads, or a line observes an event reading where the design does not let it be observed
+    /// (E9: description document, section 3). The guard lets no call through that the
+    /// declaration does not describe.
     ContextMismatch { role: Name },
     /// The plan fits the declarations, and the member `member` of the role `role` is one this
     /// version of the engine does not run, for `cause` (description document, section 3). It is
@@ -47,6 +46,12 @@ pub enum EngineError {
 /// Not `#[non_exhaustive]`, as `EngineError` (C-5): the host's words follow every cause.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnsupportedCause {
+    /// A line observes the derived reading `member` of the role (`Reading::derived`, std's
+    /// `console.number`). Its value is computed from an event reading by an extractor whose
+    /// rules (the pattern, the number taken, the unit, the answer to a line that does not match)
+    /// the description document does not give, so this engine reads no derived reading and
+    /// invents none (decision 47's C8).
+    DerivedReading,
     /// The role's safe verb declares a required parameter. The engine calls it without
     /// arguments: to release what a scope holds (H2) and from the safe plan it stores (section
     /// 16.12), so it has no value to give that parameter and gives none (decision 47's C10).

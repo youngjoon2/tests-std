@@ -113,8 +113,7 @@ pub trait Port {
     fn safe(&mut self, role: &Name, now: Nanos) -> Input;
     fn wait(&mut self, at: Nanos, now: Nanos) -> Input;
     /// The answer to a subscription: `done` at the instant, unless a port says otherwise.
-    fn subscribe(&mut self, stream: StreamRef, role: &Name, reading: &Name, now: Nanos) -> Input {
-        let _ = (role, reading);
+    fn subscribe(&mut self, stream: StreamRef, now: Nanos) -> Input {
         Input::Subscribed {
             stream,
             outcome: ExchangeOutcome::Done,
@@ -133,8 +132,7 @@ pub trait Port {
     }
     /// The stream messages handed over before the answer to what the engine asked, and an
     /// answer in place of the port's own. None, unless a port says otherwise.
-    fn feed(&mut self, asked: &Asked, now: Nanos) -> Feed {
-        let _ = (asked, now);
+    fn feed(&mut self, _: &Asked, _: Nanos) -> Feed {
         Feed::default()
     }
 }
@@ -267,9 +265,7 @@ pub fn drive_probed(
                 Asked::Call(parts) => port.call(parts, now),
                 Asked::Store(role, revision, entries) => port.store(role, *revision, entries, now),
                 Asked::Safe(role) => port.safe(role, now),
-                Asked::Subscribe(stream, role, reading) => {
-                    port.subscribe(*stream, role, reading, now)
-                }
+                Asked::Subscribe(stream, ..) => port.subscribe(*stream, now),
                 Asked::Mark(stream) => {
                     let last = last_seq.get(&stream.0).copied().unwrap_or(0);
                     port.mark(*stream, last, now)
@@ -566,7 +562,7 @@ impl Port for Twin {
         }
     }
 
-    fn subscribe(&mut self, stream: StreamRef, _: &Name, _: &Name, now: Nanos) -> Input {
+    fn subscribe(&mut self, stream: StreamRef, now: Nanos) -> Input {
         match self.on_subscribe.as_mut() {
             Some(hook) => hook(stream, now),
             None => Input::Subscribed {

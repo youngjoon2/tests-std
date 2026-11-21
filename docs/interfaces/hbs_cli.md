@@ -441,6 +441,7 @@ hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>
 | 오류 | 메시지 |
 |---|---|
 | `Engine(ContextMismatch { role })` | `hbs: 내부 결함: 계획의 역할 <role>이 선언과 맞지 않는다` |
+| `Engine(Unsupported { role, member, cause: DerivedReading })` | `hbs: 쓸 수 없음(<role>.<member>: 이 판의 엔진은 파생 읽기를 읽지 않는다)` (꾸러미 S2-N14 수정 회차, 꾸러미 S2-C 결정 47절의 C8. 내부 결함이 아니다: 선언은 맞고 이 판의 엔진에는 파생 읽기의 추출기가 없다, `hbs_engine.md` 3절) |
 | `Engine(Unsupported { role, member, cause: SafeVerbParams })` | `hbs: 쓸 수 없음(<role>.<member>: 이 판의 엔진은 필수 매개변수가 있는 안전 동작을 부르지 않는다)` (꾸러미 S2-N14 수정 회차, 꾸러미 S2-C 결정 47절의 C10. 내부 결함이 아니다: 선언은 맞고 이 판의 엔진이 그것을 돌리지 않는다, `hbs_engine.md` 3절) |
 | `Engine(UnexpectedInput { detail })` | `hbs: 내부 결함: 엔진이 호스트의 입력을 받지 않았다: <detail>` |
 | `Engine(AlreadyFinished)` | `hbs: 내부 결함: 끝난 엔진에 입력을 넣었다` |

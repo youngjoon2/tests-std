@@ -15,7 +15,7 @@
 use std::collections::VecDeque;
 
 use hbs_bench::fixtures::{dut_ecu_a, dut_rig_a, sim_ecu_a, sim_rig_a};
-use hbs_bench::{DutProfile, SimModel};
+use hbs_bench::{DutProfile, Rule, RuleEffect, SimModel};
 use hbs_catalog::fixtures::{registry_demo, std_registry};
 use hbs_catalog::{DeviceType, ReadingClass, Registry};
 use hbs_engine::{
@@ -36,12 +36,15 @@ use hbs_record::{
     ActionOutcome, EventBody, LimitRefusal, LineQuantity, LineThrough, RefusalError, SafePlanLine,
     StreamRef,
 };
-use hbs_schema::fixtures::{decimal, name};
-use hbs_schema::{AddressRange, ClockName, Name, Nanos, Origin, TimeInterval, Value};
+use hbs_schema::fixtures::{amps, decimal, name, volts};
+use hbs_schema::{
+    AddressRange, ClockName, Name, Nanos, Origin, Quantity, Rating, Spanned, TimeInterval, Value,
+};
 use hbs_sim::{SimRole, TwinReply, World};
+use hbs_text::ByteRange;
 
 use super::streams::{item, line, message, through};
-use super::{Case, MS};
+use super::{Case, MS, between, describe, runnable};
 use crate::harness::{Asked, Feed, Port, Ran, detail, drive, engine, point};
 use crate::lines::assert_lines;
 use crate::scenarios::engine_lines;
@@ -79,34 +82,45 @@ pub struct Served {
     plans: Vec<(Name, Vec<SafePlanLine>)>,
 }
 
+/// The type of each role of `dut`, by its type name in `registry`.
+fn kinds_of(registry: &Registry, dut: &DutProfile) -> Vec<(Name, DeviceType)> {
+    dut.roles
+        .iter()
+        .map(|role| {
+            let found = registry
+                .types()
+                .iter()
+                .find(|kind| kind.id.name == role.type_name);
+            match found {
+                Some(kind) => (role.name.clone(), kind.clone()),
+                None => panic!("no type for the role {:?}", role.name),
+            }
+        })
+        .collect()
+}
+
+/// The world of the twins of these roles, joined by `model`, as it is built: settled at time 0,
+/// with the events of that settling not taken.
+fn world_of(kinds: &[(Name, DeviceType)], model: &SimModel, registry: &Registry) -> World {
+    let roles: Vec<SimRole<'_>> = kinds
+        .iter()
+        .map(|(role, kind)| SimRole {
+            role,
+            device_type: kind,
+        })
+        .collect();
+    match World::new(&roles, Some(model), registry.units()) {
+        Ok(world) => world,
+        Err(error) => panic!("the twins do not build: {error:?}"),
+    }
+}
+
 impl Served {
     pub fn new(registry: &Registry, dut: &DutProfile, model: &SimModel) -> Served {
-        let kinds: Vec<(Name, DeviceType)> = dut
-            .roles
-            .iter()
-            .map(|role| {
-                let found = registry
-                    .types()
-                    .iter()
-                    .find(|kind| kind.id.name == role.type_name);
-                match found {
-                    Some(kind) => (role.name.clone(), kind.clone()),
-                    None => panic!("no type for the role {:?}", role.name),
-                }
-            })
-            .collect();
-        let roles: Vec<SimRole<'_>> = kinds
-            .iter()
-            .map(|(role, kind)| SimRole {
-                role,
-                device_type: kind,
-            })
-            .collect();
-        let mut world = match World::new(&roles, Some(model), registry.units()) {
-            Ok(world) => world,
-            Err(error) => panic!("the twins do not build: {error:?}"),
-        };
-        // The settling at time 0 is before any subscription: its events go nowhere.
+        let kinds = kinds_of(registry, dut);
+        let mut world = world_of(&kinds, model, registry);
+        // The settling at time 0 is before any subscription: its events go nowhere (decision
+        // 33's 5, `hbs_sim.md` 21.2, B5).
         drop(world.take_events(usize::MAX));
         Served {
             world,
@@ -821,25 +835,59 @@ fn stream_faults_turns() -> Vec<Turn> {
     ]
 }
 
+/// The opens of `fixtures/s2/transcripts/stream_faults.transcript` (`rpc:2` to `rpc:5`), as the
+/// host reads them: per role, in the transcript's order, the channels, the groups and the
+/// ratings its endpoint reported. Written from the transcript, not from the twins.
+fn stream_faults_opened() -> Vec<OpenedRole> {
+    let opened = |role: &str, channel: &str, groups: &[&str], ratings: Vec<Rating>| OpenedRole {
+        role: name(role),
+        channels: vec![channel.to_owned()],
+        ratings,
+        groups: groups.iter().map(|group| name(group)).collect(),
+    };
+    let rating = |kind: &str, max: Quantity| Rating {
+        kind: name(kind),
+        min: None,
+        max,
+    };
+    vec![
+        opened(
+            "main",
+            "1",
+            &["protection", "watchdog", "remote_sense"],
+            vec![
+                rating("voltage", volts(30, 0)),
+                rating("current", amps(5, 0)),
+            ],
+        ),
+        opened("ign", "1", &["readback", "pulse"], Vec::new()),
+        opened("uart", "twin", &[], Vec::new()),
+        opened("bus", "twin", &[], Vec::new()),
+    ]
+}
+
 /// `stream_faults` on the replay of its transcript: what the real simulator never produces
-/// (annex C 1), each step under `on fail continue`. Catches: an item before the barrier taken as
-/// evidence, a `seq` gap or an item not understood that leaves coverage complete, a watermark of
-/// another clock counted, a refused subscription or barrier that arms the line, a weak item that
-/// passes, a port loss during a wait that writes a wait line or skips the end states.
+/// (annex C 1), each step under `on fail continue`. The run starts with the opens the
+/// transcript reports, which are the roles the engine asks for in that order (`roles_to_open`).
+/// Catches: an item before the barrier taken as evidence, a `seq` gap or an item not understood
+/// that leaves coverage complete, a watermark of another clock counted, a refused subscription
+/// or barrier that arms the line, a weak item that passes, a port loss during a wait that writes
+/// a wait line or skips the end states, roles opened in another order than the transcript's.
 #[test]
 fn stream_faults_gives_the_reference_lines() {
     let plan = runnable_stream_faults();
     let (registry, dut) = (std_registry(), dut_ecu_a());
-    let opened = Served::new(&registry, &dut, &sim_ecu_a()).started(&plan, &registry, &dut);
-    let Input::Started { opened: roles, .. } = &opened else {
-        panic!("Started");
+    let opened = stream_faults_opened();
+    let order = match roles_to_open(&plan, &registry, &dut) {
+        Ok(order) => order,
+        Err(error) => panic!("the roles of stream_faults: {error:?}"),
     };
-    let order: Vec<&str> = roles.iter().map(|role| role.role.as_str()).collect();
-    assert_eq!(
-        order,
-        ["main", "ign", "uart", "bus"],
-        "the transcript's opens"
-    );
+    let reported: Vec<Name> = opened.iter().map(|role| role.role.clone()).collect();
+    assert_eq!(order, reported, "the transcript's opens");
+    let opened = Input::Started {
+        now: Nanos(0),
+        opened,
+    };
     let mut port = Replay {
         turns: stream_faults_turns().into(),
     };
@@ -854,12 +902,81 @@ fn stream_faults_gives_the_reference_lines() {
     assert!(port.turns.is_empty(), "the transcript has turns left");
 }
 
+/// How many times each scenario runs to show that its effects do not change.
+const RUNS: usize = 8;
+
 /// Determinism (guarantee 4) over the streams: the same plan, declarations and served twins give
-/// the same effects twice. Catches: an order that rests on a map or on the order of arrival
-/// between equal instants.
+/// the same effects every time, eight engines in one process. Every run is given the same
+/// inputs in the same order, which is all guarantee 4 speaks of, so this does not see an engine
+/// whose effects rest on the order of arrival between equal instants. Catches: effects that
+/// differ from one run to the next, such as roles safed in the order of a hashed set (its seed
+/// differs from one set to the next; two such roles come in another order in about every second
+/// run, so eight runs all but surely show it).
 #[test]
-fn the_scenarios_run_the_same_twice() {
+fn the_scenarios_run_the_same_each_time() {
     for plan in [runnable_s1_boot, runnable_s3_cycle, runnable_suite] {
-        assert_eq!(example(plan()), example(plan()));
+        let first = example(plan());
+        for _ in 1..RUNS {
+            assert_eq!(example(plan()), first);
+        }
     }
+}
+
+/// Decision 33's 5 on the served port: `World::new` can give events at time 0 (a model's `emit`
+/// with no condition), before any subscription exists, and the host drops them (`hbs_sim.md`
+/// 21.2: an item made before a subscription does not come to it, B5). `ecu_a`'s model with one
+/// more rule, `uart` gives `EARLY` from the start, and a run whose first request subscribes
+/// `uart.line`: the built world holds that event, and no message of it reaches the run (no
+/// `event` line), so the `never` line passes at `je`. Catches: the events of the settling kept
+/// for the first subscription, or handed to it.
+#[test]
+fn the_events_of_the_settling_at_time_0_reach_no_subscription() {
+    let (registry, dut) = (std_registry(), dut_ecu_a());
+    let mut model = sim_ecu_a();
+    model.rules.push(Rule {
+        when: Vec::new(),
+        after: Nanos(0),
+        effects: vec![RuleEffect::Emit {
+            role: name("uart"),
+            reading: name("line"),
+            fields: vec![(
+                None,
+                Spanned {
+                    value: "EARLY".to_owned(),
+                    range: ByteRange { start: 0, end: 7 },
+                },
+            )],
+        }],
+    });
+    let mut built = world_of(&kinds_of(&registry, &dut), &model, &registry);
+    let settled: Vec<(String, u64)> = built
+        .take_events(usize::MAX)
+        .into_iter()
+        .map(|event| {
+            (
+                format!("{}.{}", event.role.as_str(), event.reading.as_str()),
+                event.at.0,
+            )
+        })
+        .collect();
+    assert_eq!(
+        settled,
+        [("uart.line".to_owned(), 0)],
+        "the settling's events"
+    );
+    let text = "uses console uart\n\ntest Early\n  uart.send_line text=\"go\"\n    within 1 s\n      never uart.line contains \"EARLY\"\n";
+    let ran = served(runnable(&[text], &registry, &dut), &registry, &dut, &model);
+    let lines: Vec<String> = ran.lines.iter().map(describe).collect();
+    assert_eq!(
+        between(&lines, "subscribe", "leave test"),
+        [
+            "subscribe s1 uart.line done",
+            "mark s1 file/test:1 done seq=0 @0",
+            "action uart.send_line(text=\"go\") file/test:1 done @0",
+            "verdict never file/test:1 pass [0,1000] samples=0 through=1000 note",
+            "leave test file/test:1 ran_to_end @1000",
+        ],
+        "{lines:#?}"
+    );
+    assert_eq!(ran.end, RunEnd::Completed);
 }

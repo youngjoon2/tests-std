@@ -5,7 +5,7 @@
 //! of `supply@1` is polled every 100 ms.
 
 use hbs_engine::{CallReply, Input};
-use hbs_schema::fixtures::{amps, name};
+use hbs_schema::fixtures::amps;
 use hbs_schema::{Nanos, Origin, TimeInterval, TimeSpan, Value};
 
 use super::{Case, MS, assert_lines, between};
@@ -592,7 +592,6 @@ fn wait_until_that_times_out_fails() {
         lines.contains(&"leave test file/test:1 stopped_on_fail @300".to_owned()),
         "{lines:#?}"
     );
-    let _ = name("main");
 }
 
 /// A test of `ecu_a` under `head` (an `on fail` line or nothing) with `main` on in its setup and

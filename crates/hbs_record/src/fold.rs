@@ -357,8 +357,9 @@ impl Folder {
             EventBody::Enter(enter) => self.enter(enter)?,
             EventBody::Leave(leave) => self.leave(n, leave)?,
             // A release of the scope of a file without a teardown stands after the file's last
-            // test, where its teardown would stand (S2-C decisions 41 item 3 (a)): it belongs
-            // to the file scope its step names.
+            // test, where its teardown would stand, outside any open scope: such a file has no
+            // file scope open after its tests (S2-C decision 47's C1, which corrects decision 41
+            // item 3 (a)). It belongs to the file scope its step names.
             EventBody::Action(action) if action.engine_release && self.open.is_none() => {
                 let done = action.outcome == ActionOutcome::Issued(LineOutcome::Done);
                 self.file_released(Some(&action.step.input), done)?;

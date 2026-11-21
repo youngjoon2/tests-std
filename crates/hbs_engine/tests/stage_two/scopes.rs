@@ -3,7 +3,6 @@
 //! `ecu_a`.
 
 use hbs_engine::{CallReply, ExchangeOutcome, Input};
-use hbs_record::{Flow, LineOutcome};
 use hbs_schema::{Nanos, TimeSpan};
 
 use super::{Case, assert_lines, between};
@@ -425,5 +424,4 @@ test Capture
         "leave test file/test:1 ran_to_end @0",
     ];
     assert_lines(&part, &expected);
-    let _ = (Flow::RanToEnd, LineOutcome::Done);
 }

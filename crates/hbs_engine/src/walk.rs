@@ -820,7 +820,8 @@ pub(crate) fn step(
                         ));
                     }
                     // A file without a teardown releases what its scope holds where its
-                    // teardown would stand (the brief of S2-N14, S2-C decisions 41 item 3 (a)).
+                    // teardown would stand, outside any open scope (S2-C decision 47's C1, which
+                    // corrects decision 41 item 3 (a)).
                     None => match first_step(&scope.setup) {
                         Some(step) => {
                             walk.at = FileAt::Release(
@@ -2178,7 +2179,7 @@ fn run_stop(
             Some(lines) => lines,
             None => {
                 frame_lets(frame, nodes, &mut slots);
-                frame_current(cx, frame, nodes, &iters)
+                frame_current(frame, nodes, &iters)
             }
         };
         for node in nodes.get(frame.next + 1..).unwrap_or(&[]) {
@@ -2233,12 +2234,7 @@ fn watch_mode(mode: ObserveMode) -> Mode {
 /// its open windows; the windows of a `call` whose frame is left inside it or whose windows
 /// are being armed; every judging line of a node whose windows are being armed or whose action
 /// is on its way (a stop a stream message made, section 16.3).
-fn frame_current(
-    _cx: &Context,
-    frame: &Frame,
-    nodes: &[PlanNode],
-    iters: &[Iter],
-) -> Vec<(StepRef, Mode)> {
+fn frame_current(frame: &Frame, nodes: &[PlanNode], iters: &[Iter]) -> Vec<(StepRef, Mode)> {
     let mut lines = Vec::new();
     match &frame.work {
         Work::Windows(windows) => {
@@ -3825,7 +3821,7 @@ pub(crate) fn answered(
         at: place,
         sampling,
         watches,
-        handles,
+        ..
     } = walk;
     if let Some((sampler, instant)) = sampling.take() {
         let current = section_of(place, *file, cx);
@@ -3978,7 +3974,6 @@ pub(crate) fn answered(
             return Err(lost_place());
         }
     }
-    let _ = handles;
     Ok(())
 }
 
