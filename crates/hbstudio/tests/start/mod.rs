@@ -18,8 +18,9 @@
 //! - `commands`: the registered commands, their reasons, the menu.
 //! - `settings`: the settings window, `설정 파일 열기`, the look of the windows.
 //!
-//! The stage stub of row c1 (`StartError::NotInThisStage`) is gone: every case here starts the
-//! assembly for real (S2-CG decisions 9).
+//! Row c1's stage stub (the stage variant of `StartError`, `hbstudio.md` 49.17) is gone:
+//! package S2-G7 removed it, and every case here starts the assembly for real (S2-CG
+//! decisions 9).
 
 mod close;
 mod commands;

@@ -920,7 +920,7 @@ impl UiStateStore {
 3. **차례.** 크기(`TooLarge`, 바이트를 읽기 전), UTF-8(`InvalidUtf8`), 줄 길이의 차례다. 줄은 UTF-8인 글에서 정해지므로 줄 길이는 UTF-8을 본 뒤에 본다. 그래서 긴 줄이 있고 UTF-8도 아닌 파일은 `InvalidUtf8`이다. 크기를 본 뒤에 자란 파일의 규칙(3.1절 7번)은 그대로다.
 4. **어디에.** 문서를 여는 규칙 하나이고 문서가 생기기 전에 본다(결정 20절): `open`(3.1절), `reload`(27.3의 4: 실패하면 `ReloadFailed { error: LineTooLong { .. } }`이고 아무것도 바뀌지 않는다), 테스트 색인의 읽기(27.16의 4). 설정 파일(27.7)과 UI 상태 파일(27.8)은 문서가 아니라 이 규칙을 쓰지 않는다.
 5. **편집은 거절하지 않는다.** 편집, 붙여넣기, 줄 옮기기가 한도보다 긴 줄을 만들어도 거절하지 않고, 저장은 그 바이트를 쓴다. 그 파일은 다음에 열 때 거절된다(ADR 0029의 위험).
-6. **보이는 글.** 이 크레이트는 값을 준다. 조립, 탐색, 원문 뷰가 이 갈래의 글을 더할 때까지 그 층은 이 판이 모르는 값의 꼴(FB-2)로 보인다(27.26의 묻는 것 5).
+6. **보이는 글.** 이 크레이트는 값을 주고 글을 짓지 않는다. 글은 원인 낱말 `줄이 너무 긺: {line}줄 {bytes}바이트, 한도 {limit}바이트`이고(꾸러미 S2-CG 결정 21절의 5, `ux.md` 1절과 4.7), 그것을 보이는 층이 짓는다: 조립의 `open_error_text`와 그것을 쓰는 `open_failed_text`, `reload_failed_text`(`hbstudio.md` 49.14, S2-G7), 탐색의 `open_error_note`(`hbs_view_explorer.md` 49.4.2, S2-G5: `쓸 수 없음(…)` 안에). 원문 뷰는 열기와 다시 읽기의 실패를 보이지 않는다(조립의 알림이다). 그래서 이 갈래가 FB-2의 꼴로 보이는 층은 없다(27.26의 묻는 것 5는 결정 21절의 5가 답했다).
 
 ### 27.19 다시 읽기를 버퍼가 거절할 때
 
@@ -1422,7 +1422,7 @@ pub struct CompletionList { pub request: CompletionRequest, pub document: Docume
 |---|---|---|
 | `surface/contract27b/` | 동작하는 것(27.37): 값 타입과 trait, `Send + Sync`, 두 서비스의 사건, 상수(`ANALYSES_RUNNING_MAX`, 계약 25의 `COMPLETION_ITEMS_MAX`), `CHECK_LAYERS`와 `index`, 손으로 쓴 `freshness`의 표(입력 하나와 둘이 바뀐 아홉 줄), `PackPlaceInputs::new`, `RegistryReady`의 접근자, 넘겨준 값, 호출의 시그니처 | 행 b |
 | `fixture/contract27b.rs` | fixture의 성질(위 표) | 행 b |
-| `support` | 더한 것: N 차선의 폴더를 스크래치에 베끼는 `copy_folder`, `example_project`, `demo_project`, `product_place`(`hbs_files::fixtures`의 경로. 시험은 옮겨 둔 자리의 경로를 글로 쓰지 않는다), 폴더 아래의 파일과 바이트 `files_under`, 분석의 서비스 다섯을 차례로 짓는 `Services::new(제품 자리, cx)`. 그 시험은 `support/checks.rs` | 행 b. 물결 꾸러미는 고치지 않는다 |
+| `support` | 더한 것: N 차선의 폴더를 스크래치에 베끼는 `copy_folder`, `example_project`, `demo_project`, `product_place`(`hbs_files::fixtures`의 경로, 저장소의 `packs/`. 시험은 그 경로를 글로 쓰지 않는다), 폴더 아래의 파일과 바이트 `files_under`, 분석의 서비스 다섯을 차례로 짓는 `Services::new(제품 자리, cx)`. 그 시험은 `support/checks.rs` | 행 b. 물결 꾸러미는 고치지 않는다 |
 | `registry`, `analysis` | 행 b: 단계 표지를 보는 시험 하나씩. S2-G8: 그것을 지우고 아래 사례 목록을 썼다(27.39) | S2-G8 |
 | `derived` | 행 b: 빈 모듈. S2-G11: 아래 사례 목록(27.40) | S2-G11 |
 
@@ -1468,7 +1468,7 @@ pub struct CompletionList { pub request: CompletionRequest, pub document: Docume
 9. **`COMPLETION_ITEMS_MAX`는 계약 25의 것을 넘겨준다.** 계획 4.2절은 이 크레이트의 상수 200을 적었지만, 계약 25가 같은 한도로 자르고 `omitted`를 세며 "G 차선은 이 상수를 이름 부르고 자기 것을 짓지 않는다"(`hbs_plan` 소스의 주석, N 계획 8절)고 했다. 그래서 `left_out`은 계약 25의 `omitted` 하나다.
 10. **`OutlineEntry::depth`는 `u32`**(계약 22의 `OutlineItem::depth`)이고, `range`는 그 줄의 `Line::content`다(계획: "of that line").
 11. **`AnalysisInput`, `PackNote`, `unsaved_inputs`, 파생 계획**(3부의 표면)도 이 행에 넣었다: 행 b는 이 크레이트의 마지막 계약 행이고, S2-G11이 계약을 고치지 않고 끝내야 한다(지시의 수용 기준 3).
-12. **시험 틀의 N 차선 목록.** 계획 8.2절은 `include_bytes!`의 목록(`EXAMPLE_PROJECT_FILES`, `STD_PACK_FILES`)을 적었다. N 계획의 W-5와 `fixtures/README.md`가 시험이 경로를 `hbs_files::fixtures`에서 받고 글로 쓰지 않게 했으므로(옮겨 둔 std 팩을 S2-CX가 옮겨도 G 크레이트를 고치지 않는다), 시험 틀은 그 폴더를 실행 때 스크래치로 베낀다(`copy_folder`). 목록은 없다.
+12. **시험 틀의 N 차선 목록.** 계획 8.2절은 `include_bytes!`의 목록(`EXAMPLE_PROJECT_FILES`, `STD_PACK_FILES`)을 적었다. N 계획의 W-5와 `fixtures/README.md`가 시험이 경로를 `hbs_files::fixtures`에서 받고 글로 쓰지 않게 했으므로(그래서 전환 꾸러미 S2-CX가 옮겨 둔 std 팩을 `packs/std/`로 옮길 때 G 크레이트를 고치지 않았다), 시험 틀은 그 폴더를 실행 때 스크래치로 베낀다(`copy_folder`). 목록은 없다.
 13. **`Services`**(분석의 서비스 다섯을 짓는 시험 틀)와 빈 모듈 `derived`를 더했다: S2-G8과 S2-G11이 공유 파일(`tests/hbs_workspace.rs`, `tests/support/**`)을 고칠 수 없다.
 
 **읽기**(주도 세션이 받아들이거나 고친다).
@@ -1595,3 +1595,13 @@ pub struct CompletionList { pub request: CompletionRequest, pub document: Docume
 4. **이유만 바뀐 키**(읽기 10). `AnalysisKey`에 결합하지 않은 이유가 없어서, 이유만 바뀌는 동안 `freshness`가 `Current`로 답한다. 답(32절의 5): `AnalysisKey`는 꼴을 지킨다. 이유는 키 옆에 쥔다.
 5. **앞 꾸러미의 시험 셋**(위 "바뀐 기존 시험"). 답(32절의 머리): 두 파일이 이 꾸러미의 범위에 들었고, 이 꾸러미가 텍스트 층만 견주게 바꿨다.
 6. **경로가 유니코드가 아닌 문서의 import**(시험하지 않은 것). `close_imports`의 읽기 함수가 파일을 글로 이름 짓기 때문에 그 문서의 import를 읽지 않고, 결합은 그 줄을 `import-missing`으로 본다. 읽지 못했다는 이유를 값으로 보이려면 계약 25의 읽기 함수가 경로를 받거나, 이 크레이트가 그 줄에 `ImportSource::Unreadable`을 줄 글을 정해야 한다. 답(32절의 4): 단계 전체 검토로 간다.
+
+## 2단계 끝 손질 (꾸러미 S2-GD)
+
+### 27.41 G 차선의 단계 끝 손질
+
+2단계 끝의 G 차선 손질이 이 크레이트의 시험과 이 문서에서 고친 것이다(꾸러미 S2-CG 결정 23절의 3, 32절 뒤 문단, S2-CX 검토의 경미 F2, 꾸러미 S2-C 결정 52절). 표면, 본문, fixture는 그대로다.
+
+1. **`ProcedureProblem`의 trait 시험**(`tests/surface/contract27b/`). 값 타입의 trait 목록(`Clone`, `Debug`, `PartialEq`, `Eq`)에 들었고, `a_procedure_problem_is_its_own_comparable_value`가 두 갈래의 값을 지어 본다: 넘겨준 `InputError`와 `Excerpt`를 싣는다, 같은 실패의 사슬의 오류(`ProfileProblem::Chain`)와 같지 않다, 필드(`path`, `valid_up_to`, `excerpt`)가 하나라도 다르면 같지 않다, `Debug`가 갈래와 값을 적는다.
+2. **낡은 글.** 27.18의 6(줄 길이의 글은 조립과 탐색이 보인다), 27.36의 `support` 행과 27.38의 12(std 팩은 S2-CX 뒤 저장소의 `packs/std/`에 있다), 시험 주석 둘(`tests/registry/rebuild.rs`, `tests/support/mod.rs`의 `product_place`).
+3. 원문 뷰가 `DutProfileNotLoaded(Procedures(_))`를 사슬의 오류와 다른 글로 보인다(`hbs_view_source.md` 9.15).

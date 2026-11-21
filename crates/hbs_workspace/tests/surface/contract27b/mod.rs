@@ -19,12 +19,13 @@ use hbs_text::{ByteRange, Revision, TextBuffer};
 use hbs_workspace::fixtures::snapshot_lf;
 use hbs_workspace::{
     ANALYSES_RUNNING_MAX, Analysis, AnalysisError, AnalysisEvent, AnalysisInput, AnalysisKey,
-    CHECK_LAYERS, COMPLETION_ITEMS_MAX, CandidateKind, CheckLayer, CompletionItem, CompletionList,
-    CompletionRequest, DocumentAnalysis, DocumentId, Documents, Excerpt, FileFindings, Finding,
-    FixState, Freshness, ItemPack, LayerReason, LayerState, Now, OutlineEntry, OutlineKind,
-    PackGroupFile, PackNote, PackPlaceInputs, ProfileProblem, Project, ProjectFileProblem,
-    ProjectFileState, Registries, RegistryEvent, RegistryReady, RegistryState, SourceToken,
-    TokenClass, TomlError, TomlTokenClass, WorkspaceContext, freshness,
+    CHECK_LAYERS, COMPLETION_ITEMS_MAX, CandidateKind, ChainError, CheckLayer, CompletionItem,
+    CompletionList, CompletionRequest, DocumentAnalysis, DocumentId, Documents, Excerpt,
+    FileFindings, Finding, FixState, Freshness, InputError, ItemPack, LayerReason, LayerState, Now,
+    OutlineEntry, OutlineKind, PackGroupFile, PackNote, PackPlaceInputs, ProcedureProblem,
+    ProfileProblem, Project, ProjectFileProblem, ProjectFileState, Registries, RegistryEvent,
+    RegistryReady, RegistryState, SourceToken, TokenClass, TomlError, TomlTokenClass,
+    WorkspaceContext, freshness,
 };
 
 fn value<T: Clone + Debug + PartialEq + Eq>() {}
@@ -47,6 +48,7 @@ fn every_value_type_is_a_comparable_value() {
     value::<Now>();
     value::<CheckLayer>();
     value::<ProfileProblem>();
+    value::<ProcedureProblem>();
     value::<LayerReason>();
     value::<LayerState>();
     value::<Freshness>();
@@ -267,6 +269,54 @@ fn the_registry_values_hold_what_they_are_made_of() {
         digest: digest('a'),
     };
     assert_eq!(input.clone(), input);
+}
+
+/// Why a procedure file could not be used is a value of its own (27.29; 27.40 reading 4,
+/// package S2-CG decisions 32 item 3): it carries the passed-on `InputError` and `Excerpt`, it
+/// is not the chain's error for the same failure, and two values are equal only when every
+/// field is. Catches a hand-written comparison that leaves a field out, and a variant that
+/// borrows another's value.
+#[test]
+fn a_procedure_problem_is_its_own_comparable_value() {
+    let path: Arc<Path> = Arc::from(Path::new(r"C:\hbs-fixture\리그\절차.hbt"));
+    let read = InputError::Read {
+        path: path.to_path_buf(),
+        detail: "지정된 파일을 찾을 수 없습니다. (os error 2)".to_owned(),
+    };
+    let input = ProcedureProblem::Input(read.clone());
+    assert_eq!(input.clone(), input);
+    assert_ne!(
+        input,
+        ProcedureProblem::Input(InputError::PathForm {
+            text: "../절차.hbt".to_owned(),
+        })
+    );
+    assert_ne!(
+        ProfileProblem::Procedures(input.clone()),
+        ProfileProblem::Chain(ChainError::Input(read))
+    );
+    let bytes = b"group a\n\xff\n";
+    let excerpt: Option<Box<Excerpt>> =
+        hbs_workspace::excerpt(bytes, ByteRange { start: 8, end: 8 }).map(Box::new);
+    assert!(excerpt.is_some());
+    let not_text =
+        |path: &Arc<Path>, valid_up_to, excerpt: &Option<Box<Excerpt>>| ProcedureProblem::NotText {
+            path: Arc::clone(path),
+            valid_up_to,
+            excerpt: excerpt.clone(),
+        };
+    let other: Arc<Path> = Arc::from(Path::new(r"C:\hbs-fixture\리그\다른.hbt"));
+    let at_8 = not_text(&path, 8, &excerpt);
+    assert_eq!(at_8.clone(), at_8);
+    assert_eq!(not_text(&path, 8, &excerpt), at_8);
+    assert_ne!(not_text(&path, 9, &excerpt), at_8, "valid_up_to");
+    assert_ne!(not_text(&other, 8, &excerpt), at_8, "path");
+    assert_ne!(not_text(&path, 8, &None), at_8, "excerpt");
+    assert_ne!(at_8, input);
+    // `Debug` names the variant and its values (an unknown variant is shown with it, FB-2).
+    let written = format!("{at_8:?}");
+    assert!(written.starts_with("NotText"), "{written}");
+    assert!(written.contains("valid_up_to: 8"), "{written}");
 }
 
 /// The values passed on are the ones of their crates: a view names them through this crate.

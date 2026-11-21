@@ -285,9 +285,9 @@ pub fn demo_project(scratch: &Scratch) -> PathBuf {
     copy_folder(scratch, &hbs_files::fixtures::demo_project(), "demo")
 }
 
-/// The product pack place of the tests (`hbs_files::fixtures::product_place()`, the staged std
-/// pack until package S2-CX) copied into the scratch folder as `packs`. No test names the
-/// staged path.
+/// The product pack place of the tests (`hbs_files::fixtures::product_place()`: the
+/// repository's `packs/`, which holds the std pack since package S2-CX) copied into the scratch
+/// folder as `packs`. No test writes that path: it comes from `hbs_files::fixtures`.
 pub fn product_place(scratch: &Scratch) -> PathBuf {
     copy_folder(scratch, &hbs_files::fixtures::product_place(), "packs")
 }

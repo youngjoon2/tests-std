@@ -5,7 +5,7 @@
 - 크레이트: `hbs_view_source`. UI 계층의 뷰 크레이트다(S2-CG 계획 G-8. `tools/policy/layers.json`: `hbs_ui`, `@model`, `@pure_data`). 아무것도 등록하지 않고, 셸의 것도 다른 뷰도 부르지 않는다. 다른 뷰와는 `hbs_workspace`의 모델 엔티티로만 닿는다(`interfaces.md` 4.4). 일반 의존은 `gpui`, `hbs_ui`, `hbs_workspace`, `hbs_text`, `hbs_schema`, `hbs_script`, `hbs_catalog`이고, 기능 `fixtures`만 `hbs_plan`을 켠다. 2부가 쓰는 의존도 행 c1이 선언했다(계획 9절): 행 c2는 매니페스트와 lock을 고치지 않았다. 2부의 fixture는 `hbs_plan`(계약 25의 완성 표)과, 기능 `fixtures`가 그것으로 켜는 `hbs_script`와 `hbs_catalog`의 fixture를 읽는다(9.11). 시험에서만 `gpui`의 `test-support`, `hbs_ui`와 `hbs_workspace`와 `hbs_plan`의 `fixtures`, `hbs_testkit`을 쓴다.
 - 하는 일: 문서 서비스(`Documents`)의 문서 하나를 키트의 문서 편집기(`DocumentEditor`, `hbs_ui.md` 46과 28)에 잇는다. 글을 위젯의 원본으로 주고, 위젯의 편집 요청을 서비스의 편집으로 바꾸고, 밖에서 온 변경을 위젯에 알리고, 찾기를 배경 실행기에서 하고, 바꾸기를 편집으로 만들고, 위젯의 거부를 알림으로 낸다. 2부부터: 분석의 토큰과 진단을 장식으로, 완성과 빠른 수정을 메뉴로 잇고, 개요 패널을 낸다.
 - 하지 않는 일: 글, 판, 이력, 파일을 갖지 않는다(서비스의 것). 저장하거나 닫지 않는다(조립이 서비스로 한다, 계약 49). 해석하지 않는다(PF-1. 2부의 분석은 작업공간의 것이다). 알림을 그리지 않는다(조립의 메시지 항목, 계약 49).
-- 상태: 행 c1이 표면, 값과 글, fixture, 시험 틀을 썼다. 꾸러미 S2-G2가 `SourceView`의 본문(3절)과 사례 목록의 시험(8절)을 썼다. 행 c2가 2부의 표면, 표와 띠의 글(진짜), 개요 패널의 자리, 시나리오 fixture, 시험 틀의 넓힘을 썼다(9절). 꾸러미 S2-G9가 2부의 본문(9.4~9.8)과 그 사례 목록의 시험(9.11)을 썼고, 1부에 남았던 단계 표지 셋과 개요 패널의 표지를 지웠다. 이 크레이트에는 단계 표지가 없다(7절, 9.12). S2-G9가 정한 읽기는 9.14에 있다.
+- 상태: 행 c1이 표면, 값과 글, fixture, 시험 틀을 썼다. 꾸러미 S2-G2가 `SourceView`의 본문(3절)과 사례 목록의 시험(8절)을 썼다. 행 c2가 2부의 표면, 표와 띠의 글(진짜), 개요 패널의 자리, 시나리오 fixture, 시험 틀의 넓힘을 썼다(9절). 꾸러미 S2-G9가 2부의 본문(9.4~9.8)과 그 사례 목록의 시험(9.11)을 썼고, 1부에 남았던 단계 표지 셋과 개요 패널의 표지를 지웠다. 이 크레이트에는 단계 표지가 없다(7절, 9.12). S2-G9가 정한 읽기는 9.14에 있다. 2단계 끝의 손질 S2-GD가 쓸 수 없는 문맥 프로필의 이유를 원인대로 나누었다(9.15).
 - 표기. **[출발점]**은 계획이 "[ours]"로 적은 값이거나 이 계약이 정한 값이다: 설계, `ux.md`, 참고서가 정하지 않았다. Zed의 사실이 아니고 소유자 화면 확인표 1차에 오른다(`ux.md` 12절). "참고서 §N"은 `zed-reference.md`의 절이다. "계획"은 꾸러미 S2-CG의 `plan.md`이고 "결정"은 그 `decisions.md`다.
 
 ## 1. 근거
@@ -465,9 +465,12 @@ impl OutlineView {
 | `LayerReason::RegistryLoading` | `레지스트리를 읽는 중` | [출발점] |
 | `LayerReason::ProjectFile` | `프로젝트 파일에 문제가 있음` | [출발점] |
 | `LayerReason::NoDutProfile` | `DUT 프로필을 고르지 않음` | [출발점] |
-| `LayerReason::DutProfileNotLoaded(_)` | `DUT 프로필을 읽지 못함` | [출발점] |
+| `LayerReason::DutProfileNotLoaded(Chain(_))` | `DUT 프로필을 읽지 못함` | [출발점]. 사슬을 읽지 못했다 |
+| `LayerReason::DutProfileNotLoaded(Findings(_))` | `DUT 프로필을 읽지 못함` | [출발점]. 층이나 그 풀이에 오류가 있다 |
+| `LayerReason::DutProfileNotLoaded(Procedures(_))` | `DUT 절차 파일을 읽지 못함` | [출발점](꾸러미 S2-GD, 9.15). 프로필이 이름 지은 절차 파일을 쓸 수 없다(`hbs_workspace.md` 27.40의 읽기 4). 사슬의 오류와 다른 글이다 |
 | `LayerReason::ProfileNotLoaded { name, .. }` | `프로필을 읽지 못함: {name}` | [출발점] |
 | 모르는 `LayerReason` | `이 버전이 모르는 값 {Debug}` | FB-2 |
+| `DutProfileNotLoaded`의 모르는 `ProfileProblem` | `이 버전이 모르는 값 {Debug}`. `Debug`는 그 `LayerReason`의 것 | FB-2(9.15) |
 | `count_text` | `{낱말} {수}` | 9.3의 낱말 |
 | `unavailable_text` | `{층}: 쓸 수 없음({이유})` | `ux.md` 3 |
 | `stale_text` | `{층}: 낡음` | `ux.md` 3 |
@@ -594,7 +597,7 @@ impl OutlineView {
 
 1. **[출발점]의 글과 값**을 `ux.md`에 적을지와 소유자 화면 확인표 1차에 올릴지: 9.9의 [출발점] 글, `QUICK_FIX_TITLES`, `Unresolved`의 모양(오류), 층 이름 셋, `팩: 알 수 없음`, 띠의 배치와 아이콘(S2-G9가 고른다).
 2. **`uses` 줄을 함께 넣는 완성**(계획 1.2 물결 3의 "choose a role whose `uses` line is missing: one history step inserts both"). 그런 후보는 DUT 프로필의 역할에서만 나오고(계약 25의 `a_role_without_uses`는 `EcuA`), 2단계의 완성은 S2-G11 전에는 프로필 없이 묻는다(`hbs_workspace.md` 27.33의 7). 그 프로필 파일의 바이트(`hbs_bench::fixtures`)는 이 크레이트와 `hbstudio`의 의존에 없다. 그래서 이 걸음은 시나리오에 없고 S2-G9와 S2-G10이 시험할 수 없다. S2-G11 뒤의 계약 행(시나리오에 프로필이 있는 사례 하나, 프로필의 바이트를 주는 의존)이나 S2-G11의 사례로 옮기는 것을 묻는다.
-3. **`hbs_view_explorer/tests/support`의 `allow(dead_code)`**(결정 23절의 3): 이 꾸러미의 범위에 그 크레이트가 없어 고치지 않았다.
+3. **`hbs_view_explorer/tests/support`의 `allow(dead_code)`**(결정 23절의 3): 이 꾸러미의 범위에 그 크레이트가 없어 고치지 않았다. 단계 끝 손질 S2-GD가 지웠다(9.15).
 
 ### 9.14 2부의 본문과 읽기 (꾸러미 S2-G9)
 
@@ -654,6 +657,17 @@ impl OutlineView {
 
 1. 읽기 1의 띠의 자리(뷰의 맨 위)와 읽기 2, 9의 아이콘과 색조를 소유자 화면 확인표 1차에 올릴지. `ux.md` 4.8의 "메시지 띠의 위"를 "위젯의 위"로 적을지.
 2. 읽기 5의 빈 목록에 앞 메뉴를 닫는 것과 읽기 9의 캐럿의 행을 트리의 선택으로 보이는 것을 받아들일지.
+
+### 9.15 단계 끝 손질 (꾸러미 S2-GD)
+
+2단계 끝의 G 차선 손질이 고친 것이다(꾸러미 S2-CG 결정 23절의 3, 29절의 5, 32절 뒤 문단). 표면, fixture, 시험 틀은 그대로다.
+
+1. **쓸 수 없는 문맥 프로필은 원인대로 읽힌다.** S2-G11이 쓸 수 없는 절차 파일에 자기 이유 `ProfileProblem::Procedures`를 주었지만(`hbs_workspace.md` 27.40의 읽기 4) 띠는 `DutProfileNotLoaded(_)`를 모두 `DUT 프로필을 읽지 못함`으로 보여, 사슬의 오류와 절차 파일의 오류가 같은 글이었다. 이제 `layer_reason_text`는 `Chain`과 `Findings`를 `DUT 프로필을 읽지 못함`으로, `Procedures`를 그 갈래(`Input`, `NotText`)와 상관없이 `DUT 절차 파일을 읽지 못함`으로 보인다(9.9의 표). 띠의 `unavailable_text`와 완성의 거절(`CompletionUnavailable(Refused(Unavailable(r)))`)이 같은 함수를 쓴다.
+2. **낱말.** 상태 라벨은 `쓸 수 없음(이유)` 하나이고(`ux.md` 3) 이유는 메시지다. 새 글에 고정 어휘의 낱말은 없다. `DUT 절차 파일`은 설계 2장과 6장의 이름이다. 새 글은 [출발점]이고 9.13의 묻는 것 1의 다른 [출발점] 글과 함께 소유자 화면 확인표 1차에 오른다.
+3. **모르는 `ProfileProblem`.** `ProfileProblem`은 `#[non_exhaustive]`다. 이 판이 모르는 갈래를 가장 가까운 글(`DUT 프로필을 읽지 못함`)로 보이지 않는다(FB-2). 모르는 `LayerReason`과 같은 꼴 `이 버전이 모르는 값 {Debug}`이고, `Debug`는 그 `LayerReason`의 것이라 어느 이유 안의 값인지 보인다. 시험하지 않는다: 다른 크레이트의 `#[non_exhaustive]` 열거의 모르는 갈래는 시험이 지을 수 없다.
+4. **`ProfileNotLoaded { name, .. }`**의 글은 그대로다. 그 글은 원인을 말하지 않고, 목록의 프로필은 절차 파일을 읽지 않으므로 그 `problem`이 `Procedures`가 되지 않는다(`hbs_workspace.md` 27.40의 읽기 4).
+5. **시험.** `tests/surface/part2.rs`의 `a_profile_that_cannot_be_used_reads_by_its_cause`: 원인 다섯(사슬, 층의 오류, 절차 파일의 읽기, 경로 규칙, UTF-8이 아닌 바이트)의 이유, 띠의 글, 완성의 거절의 글. `tests/fixture/part2.rs`의 근거 시험이 9.9의 새 세 행을 읽는다.
+6. **탐색의 시험 틀.** `hbs_view_explorer/tests/support`의 `keys`에 붙은 `allow(dead_code)`를 지웠다(9.13의 묻는 것 3). S2-G5의 거르기 시험(`tests/explorer/filter.rs`)이 그 함수를 쓴다.
 
 ## 10. Zed의 본보기와 차이, 출처
 
