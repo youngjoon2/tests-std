@@ -7,3 +7,5 @@ protected tools/lib/RustScan.cs
 protected tools/policy/names.json
 path crates/hbs_schema/src/unit.rs
 crate hbs_schema
+path crates/hbs_plan/src/node.rs
+crate hbs_plan
