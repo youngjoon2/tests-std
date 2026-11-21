@@ -4,34 +4,42 @@
 //! The description document is `docs/interfaces/hbs_sim.md`, sections 17 to 27. The host
 //! reads the input files the argument vector names as exact bytes against their digests,
 //! decodes them with the crates `hbs.exe` uses, builds one world with a twin per role of the
-//! DUT profile, and serves protocol bundle A on its stdin and stdout until `shutdown` or the
-//! end of stdin.
+//! DUT profile, and serves protocol bundles A and B on its stdin and stdout until `shutdown` or
+//! the end of stdin: the calls of bundle A and the subscriptions, credit, barriers and early
+//! stops of bundle B (contract 29e).
 //!
 //! - [`args`]: the argument vector (section 18).
 //! - [`start`]: the start order (section 19). Every failure before serving ends the host with
 //!   one line on stderr, nothing on stdout and exit code 2.
-//! - [`session`]: the state of a session and the answer to each method (sections 21, 22).
-//! - [`serve`]: the event loop and the end of the session (sections 20, 23).
+//! - [`session`]: the state of a session and the answer to each method (sections 21, 21.2,
+//!   22).
+//! - [`stream`]: the subscriptions and the `device.event` messages they get (section 21.2).
+//! - [`serve`]: the event loop, the wait for credit and the end of the session (sections 20,
+//!   20.1, 23).
 //!
 //! The host opens no device, port or network, writes no file, reads no environment variable
-//! or setting, starts no process and never waits in real time. Limits are not looked at: the
-//! guard is in the engine of `hbs.exe`.
+//! or setting, starts no process and never waits in real time. It sends no request and no
+//! notification but `device.event`, and no `log`. Limits are not looked at: the guard is in
+//! the engine of `hbs.exe`.
 
 mod args;
 mod serve;
 mod session;
 mod start;
+mod stream;
 mod text;
 
 use std::ffi::OsString;
 use std::process::ExitCode;
 
 /// The session ended cleanly: `shutdown` was answered, or stdin ended after every request
-/// before it was answered (`hbs_sim.md` section 24).
+/// before it was answered, or stdin ended while a stream message waited for credit, after the
+/// answers before that request (`hbs_sim.md` sections 23 and 24).
 const EXIT_CLEAN: u8 = 0;
 
-/// The transport broke while serving: an answer could not be written, stdin could not be
-/// read, the receive queue overflowed, or the event stream ended without an end reason.
+/// The transport broke while serving: an answer or a stream message could not be written,
+/// stdin could not be read, the receive queue overflowed, more requests came than are held
+/// while a message waits for credit, or the event stream ended without an end reason.
 const EXIT_TRANSPORT: u8 = 1;
 
 /// The host did not start serving: an argument, a read, a digest, a decode, the registry, a

@@ -7,13 +7,15 @@
 //! encoded with its codec; replies are read with the same codec. The envelope (`params`,
 //! `result`, `error`) is `hbs_rpc`'s.
 
+pub mod sessions;
+
 use futures::StreamExt;
 use futures::executor::block_on;
 use hbs_bench::fixtures::{
     TEXT_DUT_BOARD_A, TEXT_DUT_BOARD_A_FOREIGN, TEXT_SIM_BOARD_A, TEXT_SIM_BOARD_A_FOREIGN,
     digest_dut_board_a, digest_dut_board_a_foreign, digest_sim_board_a, digest_sim_board_a_foreign,
 };
-use hbs_catalog::fixtures::{TEXT_SUPPLY_V1, digest_supply_v1};
+use hbs_catalog::fixtures::{TEXT_STD_SUPPLY, TEXT_SUPPLY_V1, digest_std_supply, digest_supply_v1};
 use hbs_rpc::{
     Connection, DevicePolicy, Environment, Event, Intake, Lane, LaunchSpec, Message, MessageKind,
     RawValue, Termination, connect_device, wait_until,
@@ -33,6 +35,12 @@ use std::time::Duration;
 
 /// The format line of a session (`hbs_wire.md` 9.1).
 const FORMAT: &str = "hbs-transcript 1 bundle A";
+
+/// `a_sim_faults`, the re-issue of `sim_faults` (`hbs_wire.md` 21): the stage-2 `supply@1`, and
+/// in the place of the stage-1 `device.subscribe` a method of no bundle. Its format line is
+/// bundle B's and its lines pair as a stage-1 session's.
+pub const A_SIM_FAULTS: &str =
+    include_str!("../../../../fixtures/s2/transcripts/a_sim_faults.transcript");
 
 /// The sessions `hbs-sim.exe` itself answers (`hbs_wire.md` 9.1): the five real-simulator
 /// sessions and `sim_faults`. `peer_faults` and `sim_lost` are answered by the replay peer.
@@ -98,10 +106,15 @@ impl Exchange {
 }
 
 /// The exchanges of one session, in order. Every request has exactly one reply under it in
-/// the sessions the simulator answers.
+/// the sessions the simulator answers. The format line is bundle A's, or bundle B's for a
+/// re-issued session that has no message of bundle B (`hbs_wire.md` 21).
 pub fn exchanges(name: &str, text: &str) -> Vec<Exchange> {
     let mut lines = text.lines().enumerate();
-    assert_eq!(lines.next().map(|(_, line)| line), Some(FORMAT), "{name}");
+    let format = lines.next().map(|(_, line)| line);
+    assert!(
+        format == Some(FORMAT) || format == Some(sessions::FORMAT_B),
+        "{name}: {format:?}"
+    );
     let mut all = Vec::new();
     while let Some((index, line)) = lines.next() {
         let context = format!("{name}:{}", index + 1);
@@ -216,6 +229,14 @@ pub fn board_a() -> Vec<Input> {
         Input::fixture("dut", TEXT_DUT_BOARD_A, digest_dut_board_a()),
         Input::fixture("sim", TEXT_SIM_BOARD_A, digest_sim_board_a()),
     ]
+}
+
+/// The inputs of the re-issued sessions run on `board_a` (`hbs_wire.md` 21.1): the stage-2
+/// `supply.type.toml`, the DUT profile and its model.
+pub fn board_a_stage_two() -> Vec<Input> {
+    let mut inputs = board_a();
+    inputs[0] = Input::fixture("type", TEXT_STD_SUPPLY, digest_std_supply());
+    inputs
 }
 
 /// The inputs of `foreign_setpoint`: the type, `board_a_foreign` and its model.

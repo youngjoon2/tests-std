@@ -16,8 +16,9 @@ use hbs_testkit::run_bounded;
 use hbs_wire::device::{Body, DeviceOpened, Method};
 
 use crate::support::{
-    PROGRAM, Simulator, board_a, case_folder, exchanges, masked_lines, opening, program,
-    reply_lines, request_lines, result, store, supervised, transcript,
+    A_SIM_FAULTS, PROGRAM, Simulator, board_a, board_a_stage_two, case_folder, exchanges,
+    masked_lines, opening, program, reply_lines, request_lines, result, store, supervised,
+    transcript,
 };
 
 /// Every request before the end of stdin is answered, in order, and the host exits with 0.
@@ -49,15 +50,16 @@ fn at_the_end_of_stdin_every_request_before_it_is_answered_and_the_code_is_0() {
 }
 
 /// After `shutdown` is answered the host exits with 0 and reads no later line. The slip: a
-/// host that answers a request after `shutdown`, or that does not end there.
+/// host that answers a request after `shutdown`, or that does not end there. The session is
+/// `a_sim_faults` (the stage-1 `sim_faults` retired, plan W-5).
 #[test]
 fn after_shutdown_is_answered_no_later_line_is_read_and_the_code_is_0() {
     if supervised("ends::after_shutdown_is_answered_no_later_line_is_read_and_the_code_is_0") {
         return;
     }
     let case = case_folder();
-    let args = store(&case.join("inputs"), &board_a());
-    let all = exchanges("sim_faults", transcript("sim_faults"));
+    let args = store(&case.join("inputs"), &board_a_stage_two());
+    let all = exchanges("a_sim_faults", A_SIM_FAULTS);
     assert_eq!(
         Method::parse(&all[all.len() - 1].method),
         Some(Method::Shutdown)

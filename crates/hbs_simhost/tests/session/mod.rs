@@ -511,8 +511,8 @@ fn a_safe_plan_takes_only_the_stage_1_shape_and_safe_runs_the_stored_plan() {
 }
 
 #[test]
-fn advance_close_shutdown_and_methods_outside_bundle_a() {
-    if supervised("session::advance_close_shutdown_and_methods_outside_bundle_a") {
+fn advance_close_shutdown_and_methods_that_are_not_requests_of_the_host() {
+    if supervised("session::advance_close_shutdown_and_methods_that_are_not_requests_of_the_host") {
         return;
     }
     let case = case_folder();
@@ -544,10 +544,19 @@ fn advance_close_shutdown_and_methods_outside_bundle_a() {
     assert_eq!(voltage[0].4, at(100));
     assert_eq!(voltage[0].3, Origin::Measured);
 
-    // A method outside bundle A is `unsupported`; its params are not read.
-    for params in [None, Some(raw("[1]")), Some(raw("{}"))] {
-        let reply = simulator.request("device.subscribe", params.as_deref());
-        assert_error(&reply, ErrorKind::Unsupported, "a method outside bundle A");
+    // A method outside bundles A and B, and a notification method of bundle B sent as a
+    // request, are `unsupported`; their params are not read (sections 21.2 and 22, H26). The
+    // name of no bundle is the reserved one (`hbs_wire.md` 21.1).
+    for method in [
+        "fixture.no_such_method",
+        Method::DeviceCredit.as_str(),
+        Method::DeviceEvent.as_str(),
+        Method::Log.as_str(),
+    ] {
+        for params in [None, Some(raw("[1]")), Some(raw("{}"))] {
+            let reply = simulator.request(method, params.as_deref());
+            assert_error(&reply, ErrorKind::Unsupported, method);
+        }
     }
 
     let reply = simulator.send(Method::DeviceClose, &close("d9"));
