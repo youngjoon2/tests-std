@@ -7,7 +7,7 @@ use hbs_catalog::{ReadingClass, ReadingField};
 use hbs_schema::{Name, Nanos, Spanned, Tolerance, Value, ValueType};
 use hbs_script::{
     Argument, CompareOp, Condition, ConditionTest, Judge, Node, NodeKind, Operand, Reference,
-    ValueExpr, Within,
+    ValueExpr, WatchMode, Within,
 };
 use hbs_text::ByteRange;
 
@@ -28,8 +28,11 @@ pub(crate) enum Site {
     Check,
     /// `wait until`: a level read until it holds (`wait-until-event` for an event).
     WaitUntil,
-    /// `watch` in a test head: levels and events, in the background.
-    Watch,
+    /// `watch never` in a test head: levels and events, in the background.
+    WatchNever,
+    /// `watch always` in a test head: a level only, true through the whole span
+    /// (`always-on-event` for an event).
+    WatchAlways,
 }
 
 /// A bound source: what the plan observes, the type of its value, and its token.
@@ -218,7 +221,8 @@ impl<'a> Binder<'a> {
     }
 
     /// The observation of a condition of a line whose node range is `line`, at `site`: the
-    /// class rules of design 6.6 first (`needs-window`, `wait-until-event`), then the test.
+    /// class rules of design 6.6 first (`needs-window`, `wait-until-event`, `always-on-event`),
+    /// then the test.
     pub(crate) fn observation(
         &mut self,
         ctx: &Ctx,
@@ -228,16 +232,15 @@ impl<'a> Binder<'a> {
     ) -> Option<Observation> {
         let source = self.source(ctx, &condition.left, line)?;
         if source.event {
-            match site {
-                Site::Check => {
-                    self.report(ctx, PlanKind::NeedsWindow, source.range);
-                    return None;
-                }
-                Site::WaitUntil => {
-                    self.report(ctx, PlanKind::WaitUntilEvent, source.range);
-                    return None;
-                }
-                Site::Watch => {}
+            let refused = match site {
+                Site::Check => Some(PlanKind::NeedsWindow),
+                Site::WaitUntil => Some(PlanKind::WaitUntilEvent),
+                Site::WatchAlways => Some(PlanKind::AlwaysOnEvent),
+                Site::WatchNever => None,
+            };
+            if let Some(kind) = refused {
+                self.report(ctx, kind, source.range);
+                return None;
             }
         }
         let test = self.test(ctx, &source, &condition.test)?;
@@ -721,7 +724,9 @@ impl<'a> Binder<'a> {
     }
 
     /// One judging line of a window with its hold `for D` (a level only: `hold-on-event` on
-    /// the time), and the range of its source as written.
+    /// the time), and the range of its source as written. An `always` reads a level only: on
+    /// an event it is `always-on-event` on the source token, before its test (design 6.6, the
+    /// class rule first as at the other places).
     fn observer(
         &mut self,
         ctx: &Ctx,
@@ -731,6 +736,10 @@ impl<'a> Binder<'a> {
         hold: Option<&'a Spanned<ValueExpr>>,
     ) -> Option<(Observer, ByteRange)> {
         let source = self.source(ctx, &condition.left, node.range)?;
+        if source.event && mode == ObserveMode::Always {
+            self.report(ctx, PlanKind::AlwaysOnEvent, source.range);
+            return None;
+        }
         let test = self.test(ctx, &source, &condition.test);
         let hold = match hold {
             None => None,
@@ -761,15 +770,19 @@ impl<'a> Binder<'a> {
     }
 
     /// A `watch always C` or `watch never C` line of a test head: an observer at the test's
-    /// path, without a hold and without a stimulus.
+    /// path, without a hold and without a stimulus. `watch always` reads a level only.
     pub(crate) fn watch(
         &mut self,
         ctx: &Ctx,
         node: &'a Node,
-        mode: ObserveMode,
+        mode: WatchMode,
         condition: &'a Condition,
     ) -> Option<Observer> {
-        let observation = self.observation(ctx, condition, node.range, Site::Watch)?;
+        let (mode, site) = match mode {
+            WatchMode::Always => (ObserveMode::Always, Site::WatchAlways),
+            WatchMode::Never => (ObserveMode::Never, Site::WatchNever),
+        };
+        let observation = self.observation(ctx, condition, node.range, site)?;
         let (step, source) = self.place(ctx.file, node, &ctx.path)?;
         Some(Observer {
             step,

@@ -320,8 +320,8 @@ fn a_listed_profile_that_was_not_loaded_keeps_its_name_and_reason() {
 
 /// The kinds contract 25 adds to section 6, with their severities, written out from the
 /// table of section 4.12 (`not-in-this-stage` left with the stage stubs of the binding,
-/// S2-N9a).
-const ADDED: [(PlanKind, &str, Severity); 44] = [
+/// S2-N9a; `always-on-event` added by S2-N9c).
+const ADDED: [(PlanKind, &str, Severity); 45] = [
     (PlanKind::NeedsWindow, "needs-window", Severity::Error),
     (
         PlanKind::OccursNeedsEvent,
@@ -334,6 +334,7 @@ const ADDED: [(PlanKind, &str, Severity); 44] = [
         Severity::Error,
     ),
     (PlanKind::HoldOnEvent, "hold-on-event", Severity::Error),
+    (PlanKind::AlwaysOnEvent, "always-on-event", Severity::Error),
     (PlanKind::NeedsHold, "needs-hold", Severity::Warning),
     (PlanKind::OrderOnWord, "order-on-word", Severity::Error),
     (PlanKind::LetDuplicate, "let-duplicate", Severity::Error),

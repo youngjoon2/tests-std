@@ -5,7 +5,7 @@
 - 크레이트: `hbs_plan`. 순수 계층의 넷째 층이다. `hbs_text`, `hbs_schema`, `hbs_script`, `hbs_catalog`, `hbs_bench`에 의존한다. 허가된 예외는 없다. 시험에서만 `proptest`를 쓴다.
 - 하는 일: 해석된 `.hbt`(`Script`)를 레지스트리의 타입과 명령, DUT 프로필의 역할과 한계와 값에 묶어, 엔진이 돌릴 결정적인 계획(`Plan`)과 그 진단을 낸다. 실행 전 점검(`into_runnable`)으로 돌릴 수 있는 계획만 `RunnablePlan`이 된다. 계획을 글(`hbs-plan 1`, `render`)로 쓰고, `import`의 닫힘을 짓고(`close_imports`), 자동 완성의 후보를 내고(`complete`), 대상에 대한 사전 점검을 한다(`preflight`).
 - 하지 않는 일: 파일을 읽지 않고(읽기는 호출자가 넘긴다), 글을 해석하지 않고(`hbs_script`), 다이제스트를 계산하지 않는다(`hbs_files`). 장비를 부르지 않는다. 계획은 허가가 아니다: 엔진의 가드가 부를 때마다 선언(레지스트리와 DUT 프로필)을 읽어 정한다(계약 21, 29d).
-- 상태: 계약 43의 결합은 구현되었다(구현 꾸러미 S1-8). 계약 25는 골격이 병합되었다(꾸러미 S2-C3의 행 h1, 3a). 넓힌 IR, 계획 글 `render`, `listed_profiles`, `RunnablePlan::with_images`, 진단 종류의 표는 실제 본문이다. 계약 25의 결합(`build`, `build_run`), 닫힘(`close_imports`), 완성(`complete`)은 구현 꾸러미 S2-N9a가 채웠다(4.10절, 7절, 8절, 13.4절). 정적 검사(4.13절)와 사전 점검(`preflight`, 6.2절)은 구현 꾸러미 S2-N9b가 채웠다(13.5절). 이 크레이트에 단계 골격은 남지 않았다(11절).
+- 상태: 계약 43의 결합은 구현되었다(구현 꾸러미 S1-8). 계약 25는 골격이 병합되었다(꾸러미 S2-C3의 행 h1, 3a). 넓힌 IR, 계획 글 `render`, `listed_profiles`, `RunnablePlan::with_images`, 진단 종류의 표는 실제 본문이다. 계약 25의 결합(`build`, `build_run`), 닫힘(`close_imports`), 완성(`complete`)은 구현 꾸러미 S2-N9a가 채웠다(4.10절, 7절, 8절, 13.4절). 정적 검사(4.13절)와 사전 점검(`preflight`, 6.2절)은 구현 꾸러미 S2-N9b가 채웠다(13.5절). 후속 꾸러미 S2-N9c가 사건 읽기에 건 `always`(창 안, `watch always`)를 거부하는 등급 규칙 `always-on-event`를 더했고, 완성은 그 두 조건에 레벨 읽기만 낸다(13.6절). 이 크레이트에 단계 골격은 남지 않았다(11절).
 
 ## 1. 근거
 
@@ -203,7 +203,7 @@ impl PlanKind { pub fn as_str(&self) -> &'static str; pub fn severity(self) -> S
 | `PlanNode` | 실행되는 줄 하나 | `step`과 `source`는 그 줄의 것이다 |
 | `Invoke` | 동작 하나, 쓴 대로 묶은 것 | `args`는 줄에 쓴 순서이고 값은 쓴 그대로다(`12V`는 `12 V`, 단위를 바꾸지 않는다). 그 뒤에 줄이 쓰지 않은 매개변수의 선언된 기본값이 선언 순서로 `PlanValue::Default`로 온다(3.4절). `below_min`은 정적 점검이 본 하한 미만이다(표시용. 가드는 따로 계산한다). `windows`는 그 줄 아래의 `within`들, 줄 순서 |
 | `PlanWindow` | `within` 줄이 연 창 | `step`과 `source`는 `within` 줄의 것, `anchor`는 창이 붙은 자리(설계 6.5절의 표), `delay`는 `D .. T`의 `D`, `length`는 `T`(완료 순간 `d`에서 창 끝까지), `entries`는 판정 줄과 `let` 줄을 줄 순서로 |
-| `Observer` | 판정 줄 하나: 창 안의 줄이나 테스트 머리의 `watch` | `hold`는 `for D`. `stimulus_unconfirmed`는 3.6절 |
+| `Observer` | 판정 줄 하나: 창 안의 줄이나 테스트 머리의 `watch` | `hold`는 `for D`. `stimulus_unconfirmed`는 3.6절. 사건 읽기의 관측자는 창의 머무름 없는 `expect`와 `never`, 그리고 `watch never`뿐이다: `always`와 `for D`는 등급 규칙이 거부한다(4.4절) |
 | `Observation` | 무엇을 읽고 어떻게 판정하나 | `ObservedReading::field`는 읽는 필드다: 쓴 필드, 아니면 읽기의 기본 필드, 아니면 그 하나뿐인 필드. 값 하나짜리 읽기는 읽기 자신의 이름을 필드로 가진다. `poll_period`는 레벨의 선언된 주기이고 사건에는 없다. `effective_period`는 3.5절 |
 | `PlanTestExpr` | 판정의 꼴 | 피연산자는 쓴 그대로의 값이다. 단위를 바꾸지 않는다. `Occurs`는 원천만 쓴 조건(사건이 일어남)이다 |
 | `PlanValue` | 계획의 값 | `Literal`은 줄에 쓴 그대로, `Dut`은 `$dut.<path>`를 실행의 프로필에서 읽은 값(3.4절), `Slot`은 실행이 채우는 이름, `Default`는 줄이 쓰지 않은 매개변수의 선언된 기본값 |
@@ -296,6 +296,7 @@ impl PlanKind { pub fn as_str(&self) -> &'static str; pub fn severity(self) -> S
 
 - 동작, `start`, `call` 줄 아래의 `within`마다, 그리고 블록 자리의 `within`마다 창 하나다(4.10절의 5). 지연(`D .. T`의 D), 길이(T), `full`은 쓴 그대로다. 길이나 지연이 묶이지 않은 `within`은 창이 없고, 그 아래 판정 줄은 여전히 묶어 진단을 낸다(15절의 19).
 - 창 안의 `expect C [for D]`, `always C`, `never C`는 `Observer`다. 왼쪽은 `role.reading[.field]`(인자와 함께)이거나 슬롯(`$name`, `let`이나 반복 변수)이다. 맨 이름은 `operand-not-allowed`(범위: 그 이름). 역할이 없으면 `role-unknown`, 읽기가 타입에 없으면 `unresolved`(범위: 읽기 이름. 심각도 `unresolved`), 필드가 그 읽기에 없으면 `field-unknown`(범위: 필드 이름). 필드를 쓰지 않으면 읽기의 기본 필드, 그것도 없으면 그 하나뿐인 필드이고, 필드가 여럿인 읽기를 필드 없이 쓰면 `field-unknown`(범위: 읽기 이름)이다.
+- 사건 읽기에는 `always`와 머무름을 걸지 않는다(설계 6.5, 6.6절: `always C`는 구간 내내, `expect C for D`는 D 동안 참인지를 보는데 사건은 순간이다. 꾸러미 S2-C 결정 49절의 1). 창 안의 `always`가 사건을 읽으면 `always-on-event`(범위: 원천 토큰)이고, 그 줄은 조건의 시험을 묶지 않으며(창 밖 `expect`의 `needs-window`처럼 등급 규칙이 먼저다) 노드가 없다. 창 안의 `expect … for D`가 사건을 읽으면 `hold-on-event`(범위: 그 시간 값)이고 노드가 없다. 테스트 머리의 `watch always`가 사건을 읽어도 `always-on-event`이고 관측자가 없다(4.10절의 6). 사건은 창 안의 머무름 없는 `expect`, `never`, `let`과 `watch never`로 읽는다.
 - 조건의 값은 그 필드의 타입으로 묶는다(4.3절의 값 진단과 같다). 양에 허용 오차 없는 `==`나 `!=`는 `eq-needs-tolerance`(범위: 연산자).
 - 동작 줄에 지연 없이 붙은 창의 `always`와 `never`마다 경고 `window-from-send`(범위: 키워드)를 하나 낸다: 보내는 순간부터 판정한다(설계 6.5절). 경고는 계획을 멈추지 않는다. `call` 아래와 블록 자리의 창은 받지 않는다(4.13절).
 - 창 밖의 `always`와 `never`, 창 밖의 `expect … for D`, `always`·`never`의 `for D`, 아래에 줄이 없는 `within`은 스크립트의 진단(`structure`, `hbs_script.md` 19.3절)이 대신한다: 결합은 진단을 더하지 않고, 앞의 셋은 노드가 없으며 빈 창은 관측자 없이 남는다(4.12절, 꾸러미 S2-C 결정 29절의 4).
@@ -335,7 +336,7 @@ impl PlanKind { pub fn as_str(&self) -> &'static str; pub fn severity(self) -> S
 3. **반복(설계 6.8절).** `Repeat`과 `ForEach`는 몸을 한 번 가진 노드다. 펼치지 않는다. 반복 변수를 읽는 몸의 정적 검사는 나열한 값마다 돈다. 상한은 `MAX_REPEAT`, `MAX_LOOP_DEPTH`, `MAX_EACH_VALUES`(`repeat-limit`).
 4. **값.** 3.3절. `$dut.<path>`가 실행의 프로필이나 목록의 프로필에 없으면 `dut-value-missing`(데이터: `Profile { profile }`). `$name`이 없으면 `ref-unknown`, 타입이 자리에 맞지 않으면 `ref-type`. `let`은 한 범위에서 한 번(`let-duplicate`). 허용 오차 `v +- t`는 `PlanTestExpr::Near`이고 `hbs_schema::Tolerance`로 본다.
 5. **창(설계 6.5절).** 동작, `start`, `call` 아래와 블록 자리의 `within`마다 `PlanWindow` 하나와 그 `anchor`. 한 줄 아래의 창들은 줄 순서. 지연, 길이, `full`은 쓴 그대로. 판정 구간은 엔진이 계산한다.
-6. **레벨과 사건(설계 6.6절).** `ObservedReading::class`는 타입이 선언한 등급이다. 4.12절의 종류(`needs-window`, `occurs-needs-event`, `wait-until-event`, `hold-on-event`, `needs-hold`, `order-on-word`)가 1.2절의 등급 규칙이다.
+6. **레벨과 사건(설계 6.6절).** `ObservedReading::class`는 타입이 선언한 등급이다. 4.12절의 종류(`needs-window`, `occurs-needs-event`, `wait-until-event`, `hold-on-event`, `always-on-event`, `needs-hold`, `order-on-word`)가 1.2절의 등급 규칙이다. `always-on-event`(S2-N9c)는 창 안의 `always`와 테스트 머리의 `watch always`가 사건을 읽을 때다(범위: 원천 토큰, 4.4절). 그 `watch` 줄은 관측자가 없다.
 7. **`duts`와 `needs`(설계 6.7절).** 테스트에 `duts` 줄이 있고 실행의 프로필이 거기 없으면 `skip: NotApplicable`, `needs`의 기능이 실행의 프로필에 없으면 `FeatureMissing`이다. 건너뛴 테스트는 노드가 없고 실행의 프로필에 대한 결합 진단도 없다. `$dut` 검사와 `call dut.<그룹>` 검사는 목록의 모든 프로필에 대해 돈다(OD-28 (a)). 파일 `setup`·`teardown`은 실행의 프로필과 그 파일의 어느 테스트든 나열한 모든 프로필에 대해 본다. `listed`의 `NotLoaded`는 그 이름을 쓴 `duts` 줄의 이름 토큰에 `dut-profile-unreadable`이고, 호출자가 아무것도 주지 않은 이름은 `dut-profile-unknown`이다(OD-69 (a)).
 8. **역할의 안전 상태.** `DeviceType::safe_for`로 역할의 위치를 묶는다: `Reach`(위치가 있으면 `position`도), `Nothing`, `NoneDeclared`. 타입에 없는 위치는 `safe-word-unknown`, 기본값이 없는데 위치를 쓰지 않으면 `safe-word-missing`이다(범위: `uses` 줄의 역할 토큰).
 9. **진단.** 4.9절. 돌 수 있다는 것은 펼친 노드가 온 어느 파일에도 오류와 풀리지 않음이 없고 프로필이 있다는 것이다. 힌트와 경고는 계획을 멈추지 않는다.
@@ -411,6 +412,7 @@ S2-N9a가 위의 글을 구현하며 정한 읽기다(15절의 44~67에 근거�
 | `occurs-needs-event` | error | 레벨에 원천만 쓴 조건 | 원천 토큰 |
 | `wait-until-event` | error | 사건에 `wait until` | 원천 토큰 |
 | `hold-on-event` | error | 사건에 `for D` | 그 시간 값 |
+| `always-on-event` | error | 창 안의 `always`나 `watch always`가 사건을 읽는다(S2-N9c, 4.4절) | 원천 토큰 |
 | `needs-hold` | warning | 창 안에서 레벨을 범위나 순서로 `for` 없이 견준다(설계 6.9절) | 그 줄의 노드 범위 |
 | `order-on-word` | error | 낱말, 글, 참거짓에 순서 비교나 범위 | 연산자, 범위면 `in` |
 | `let-duplicate` | error | 한 범위의 같은 이름 둘째 `let` | 이름 |
@@ -467,7 +469,7 @@ S2-N9a가 위의 글을 구현하며 정한 읽기다(15절의 44~67에 근거�
   - `stimulus-unconfirmed`: 돈다. 프로필이 없으면 어느 그룹도 보장되지 않으므로 그룹에 기댄 확인은 확인이 아니다(3.6절).
   - `left-held`: `start` 핸들과, 안전 동작을 타입이 정하는 역할(고정된 안전 상태, 또는 기본 위치가 있는 위치 꼴)의 상태 쌍은 본다. 위치를 프로필이 골라야 하고 기본 위치가 없는 타입(`relay`)의 역할은 프로필이 없으면 안전 동작을 모르므로(4.10절의 18, 꾸러미 S2-C 결정 35절의 3) 그 쌍의 어느 동작이 잡고 어느 동작이 놓는지 모른다: 그 역할의 상태 쌍은 보지 않고 경고를 내지 않는다. 그 판단은 "프로필" 칸의 검사처럼 프로필이 있는 결합의 몫이고, 계획의 `profile()`이 없음과 그 역할의 `RoleSafe::NotKnown`(4.10절의 18)이 그것을 말한다. 예: 프로필 없는 편집기의 `uses relay ign` / `ign.close`에는 `left-held`가 없다.
 - 차례가 있는 검사(`energize-unset`, `left-held`, `stop-without-start`, `start-duplicate`)는 범위의 줄을 줄의 차례로 한 번 지나며 본다. 실패 뒤의 갈래는 보지 않는다. 테스트의 차례는 파일 `setup`, 테스트의 `setup`, 본문, `teardown`이다. 테스트마다 파일 `setup`이 남긴 상태에서 시작하고, 파일 `teardown`도 그 상태(테스트가 한 일 없이)에서 본다: 파일 범위의 줄은 파일 `setup`과 `teardown`이고, 한 테스트가 한 일은 다른 테스트의 것도 파일의 것도 아니다(15절의 94).
-- 부록 A 1.2절의 등급 규칙(`needs-window`, `occurs-needs-event`, `wait-until-event`, `hold-on-event`, `needs-hold`, `let-duplicate`)과 4.10절의 나머지 종류는 사례 파일이 없다: 계약 안에서 닫히므로 시험으로 쓴다(계획 W-6. S2-N9a의 `binding::classes`, `binding::values`와 S2-N9b의 `binding::checks`). 말뭉치(4.13.3)와 짝(4.13.4)이 `needs-window`와 `needs-hold`를 보인다.
+- 부록 A 1.2절의 등급 규칙(`needs-window`, `occurs-needs-event`, `wait-until-event`, `hold-on-event`, `needs-hold`, `let-duplicate`)과 4.10절의 나머지 종류, S2-N9c의 `always-on-event`는 사례 파일이 없다: 계약 안에서 닫히므로 시험으로 쓴다(계획 W-6. S2-N9a의 `binding::classes`, `binding::values`, S2-N9b의 `binding::checks`, S2-N9c의 `binding::classes`). 말뭉치(4.13.3)와 짝(4.13.4)이 `needs-window`와 `needs-hold`를 보인다.
 
 #### 4.13.1 검사마다의 규칙
 
@@ -720,7 +722,8 @@ diagnostic  = "diagnostic " 파일번호 " " 시작 ".." 끝 " " 심각도 " " �
 
 ## 8. 완성
 
-- `complete(input)`(S2-N9a)는 순수하다. 시계도 파일도 읽지 않는다. 후보의 차례는 설계 5장의 범주 차례(역할, 명령, 빠진 필수 인자, 그 차원의 단위, 열거 낱말, 타입이 맞는 `$dut.` 값)이고, 설계 5장이 적지 않은 둘은 설계 6.10절이 놓은 자리다: 줄 머리의 키워드는 역할 앞, `$name`은 `$` 참조로서 `$dut.` 값 뒤(계약 27 행 b, 아래). 그리고 자리마다 설계 6.10절이 내는 것만 낸다: 줄 머리에서는 그 깊이에 쓸 수 있는 키워드와 역할, `역할.` 뒤에서는 그 타입의 동작(조건 안에서는 읽기만, 창 밖의 조건에서는 레벨만, `start` 뒤에서는 스트림만), 그다음 빠진 인자, `=` 뒤에서는 열거 낱말, 단위, `$` 참조.
+- `complete(input)`(S2-N9a)는 순수하다. 시계도 파일도 읽지 않는다. 후보의 차례는 설계 5장의 범주 차례(역할, 명령, 빠진 필수 인자, 그 차원의 단위, 열거 낱말, 타입이 맞는 `$dut.` 값)이고, 설계 5장이 적지 않은 둘은 설계 6.10절이 놓은 자리다: 줄 머리의 키워드는 역할 앞, `$name`은 `$` 참조로서 `$dut.` 값 뒤(계약 27 행 b, 아래). 그리고 자리마다 설계 6.10절이 내는 것만 낸다: 줄 머리에서는 그 깊이에 쓸 수 있는 키워드와 역할, `역할.` 뒤에서는 그 타입의 동작(조건 안에서는 읽기만, 창 밖의 조건과 `always`와 `watch always`의 조건에서는 레벨만, `start` 뒤에서는 스트림만), 그다음 빠진 인자, `=` 뒤에서는 열거 낱말, 단위, `$` 참조.
+- **조건의 읽기**(설계 6.6절). 사건 읽기는 그 줄이 사건을 읽을 수 있을 때만 낸다: 창 안의 `expect`, `never`, `let`, 그리고 `watch never`. `always`(창 안)와 `watch always`는 구간 내내 참인지를 보고 사건은 순간이라, 그 조건의 사건 읽기는 언제나 `always-on-event`다(4.4절, S2-N9c). 그래서 그 둘은 창 밖의 조건(`expect`, `wait until`, `let`)처럼 레벨만 낸다. 자리의 나머지는 15절의 102다.
 - **범주 안의 차례**(OD-33): 선언의 차례 그대로이고 다시 정렬하지 않는다. 타입 파일의 차례(기본 멤버 먼저, 그다음 그룹 멤버, `DeviceType`의 목록 차례), 단위 표의 차례(`UnitTable::units`), DUT 프로필의 차례(역할, `DutProfile::values`), 테스트의 차례(`uses` 줄, 이름을 짓는 줄).
 - 프로필이 있으면 그룹 멤버는 DUT 역할의 `needs`가 그 그룹을 들 때만 낸다(OD-30 (a)). 프로필이 없으면 `uses` 줄의 역할만 낸다.
 - 이미 친 글이 있으면 라벨이 그것으로 시작하는 후보만 내고, 패치는 친 글을 라벨로 바꾼다. 빠진 인자의 패치는 `이름=`을 넣는다.
@@ -735,7 +738,7 @@ diagnostic  = "diagnostic " 파일번호 " " 시작 ".." 끝 " " 심각도 " " �
 - **`$name`**(계약 27 행 b). 값 자리에서 친 글이 `$`로 시작하면 `$dut.` 값 뒤에 캐럿 줄이 읽을 수 있는 `$name` 가운데 타입이 맞는 것을 선언한 줄의 차례로 낸다(`CandidateKind::Reference`, 도움말 없음). 이름의 범위는 4.10절의 15다: 그룹 안이면 그 그룹의 값 매개변수(타입은 `hbs_catalog::group_command`가 정의한 것. 역할 매개변수는 값이 아니다), 캐럿 줄을 품은 `for each`의 변수, 그 그룹 안에서 캐럿 줄 위의 `let`. 테스트 안이면 파일 `setup`의 `let`, 그다음 캐럿 줄을 품은 `for each`의 변수와 테스트 안에서 캐럿 줄 위의 `let`. 파일 `setup`이면 그 안의 앞선 `let`, 파일 `teardown`이면 파일 `setup`의 `let`과 그 안의 앞선 `let`. `repeat`나 `for each` 안에서 선언한 이름은 그 안에서만 보인다(결합이 그 몸을 나가며 이름을 버린다).
   - 타입: `let`은 원천 읽기의 필드(쓴 필드, 아니면 기본 필드, 아니면 하나뿐인 필드)나 앞선 `$name`의 타입, 반복 변수는 나열한 값들의 타입을 결합처럼 합친 것(`value::listed`와 `unify`), 매개변수는 선언 타입이다. 맞음은 결합의 `ref-type`과 같은 규칙(`value::fits`)이다. 타입을 여기서 알 수 없는 이름(`call`의 출력을 읽는 `let`, 글로 쓴 값이 아닌 것을 나열한 반복)은 내지 않는다: 결합에서도 어느 타입에도 맞지 않는다(`ref-type`). 조건의 왼쪽의 `$name`은 이 판이 내지 않는다(15절의 100).
 - `call` 뒤의 그룹에서 파일의 그룹과 절차의 `help`는 없다(`None`). 그룹의 `about`을 그 후보의 도움말로 볼지는 정해지지 않았다: 레지스트리의 그룹 명령은 `hbs_catalog::group_command`가 `about`을 `help`로 옮기지만 파일의 그룹에는 그런 선언이 없다. 표의 경우는 `about` 없는 그룹이다(주도 세션에 요청).
-- 기준 표는 `fixtures::completion_cases()`다(12절). 계약 27 행 b가 여섯을 더했다: 테스트의 빈 줄(키워드 스물과 역할), 친 글 `s`(그것으로 시작하는 키워드), 파일 깊이의 `te`(키워드 둘, 역할 없음), 창 안의 빈 줄(키워드 넷), 그룹의 값 자리(`$dut.` 값 셋과 값 매개변수), 테스트의 반복 안의 값 자리(`let`과 반복 변수, 타입이 안 맞는 `let`은 빠짐). 자름의 경우는 역할 이름을 `q…`로 바꿨다(`r`로 시작하는 키워드 `repeat`이 끼지 않게). 수정 회차(`fix.md`의 F14)가 셋을 더했다: `call` 뒤의 그룹(파일, 들여온 파일, 프로필의 절차, 레지스트리의 그룹 명령의 차례. 15절의 65), `uses` 뒤의 타입(레지스트리의 차례, 한 번씩, 타입의 `help`), `COMPLETION_ITEMS_MAX`를 넘는 후보(앞의 200개와 `omitted` 5). 그 경우들의 레지스트리는 `registry_demo()`이거나 `std_registry()`다. 병합된 `complete`(S2-N9a)가 세 경우 모두 표와 같은 답을 낸다(`binding::completion`). G 차선은 이 표를 다시 쓰지 않는다.
+- 기준 표는 `fixtures::completion_cases()`다(12절). 계약 27 행 b가 여섯을 더했다: 테스트의 빈 줄(키워드 스물과 역할), 친 글 `s`(그것으로 시작하는 키워드), 파일 깊이의 `te`(키워드 둘, 역할 없음), 창 안의 빈 줄(키워드 넷), 그룹의 값 자리(`$dut.` 값 셋과 값 매개변수), 테스트의 반복 안의 값 자리(`let`과 반복 변수, 타입이 안 맞는 `let`은 빠짐). 자름의 경우는 역할 이름을 `q…`로 바꿨다(`r`로 시작하는 키워드 `repeat`이 끼지 않게). 수정 회차(`fix.md`의 F14)가 셋을 더했다: `call` 뒤의 그룹(파일, 들여온 파일, 프로필의 절차, 레지스트리의 그룹 명령의 차례. 15절의 65), `uses` 뒤의 타입(레지스트리의 차례, 한 번씩, 타입의 `help`), `COMPLETION_ITEMS_MAX`를 넘는 후보(앞의 200개와 `omitted` 5). 그 경우들의 레지스트리는 `registry_demo()`이거나 `std_registry()`다. 병합된 `complete`(S2-N9a)가 세 경우 모두 표와 같은 답을 낸다(`binding::completion`). 후속 꾸러미 S2-N9c가 하나를 더했다: 창 안 `always`의 조건(`levels_in_an_always_of_a_window`: 프로필 `ecu_a`로 레벨 넷. `main`의 `needs`가 그 그룹을 들어 같은 창의 `expect`가 내는 사건 `trip`은 빠진다). G 차선은 이 표를 다시 쓰지 않는다.
 
 ## 9. 보장
 
@@ -857,6 +860,24 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `bu
   - `hbs_cli`의 1단계 시나리오 시험의 stderr 기대에 짝의 경고(`needs-hold`, `energize-unset`)를 넣었다(`hbs_cli.md` 10절).
   - `hbs_engine`의 `tests/guard`의 `effect_refused_names_the_effect_class`는 `unguarded` 동작의 계획을 `allow_unguarded`가 그 동작을 든 `board_a`로 짓는다. 엔진에 주는 프로필은 그대로 `board_a`다.
 
+### 13.6 S2-N9c가 닫은 것
+
+꾸러미 S2-C 결정 49절의 1이다: 계획기가 사건 읽기에 건 `always`(창 안 `always uart.line …`, `watch always uart.line …`)를 받고 엔진이 그 계획에 E9의 `ContextMismatch`로 답해(`hbs_engine.md` 3절의 4번, 16.33절의 요청 1) 명령줄이 사실이 아닌 "내부 결함"을 보이던 것을, 계약 25의 정적 검사가 그 줄에서 거부한다. 편집기와 `hbs check`가 그 줄에 진단을 보인다.
+
+- **표면.** `PlanKind::AlwaysOnEvent`(`always-on-event`, error, 층 `binding`, 데이터 없음, 범위는 원천 토큰). 4.12절의 표, 4.4절, 4.10절의 6. `PlanKind`는 `#[non_exhaustive]`가 아니다: 이 크레이트 밖에서 `PlanKind`를 가리는 `match`는 없다(하류는 진단의 `kind` 글을 읽는다).
+- **본문.** `src/observe.rs`: 창의 판정 줄(`observer`)과 `watch`(`observation`의 자리 `WatchAlways`)가 원천을 묶은 뒤, 시험을 묶기 전에 등급을 본다. `watch`는 스크립트의 `WatchMode`를 받아 자리를 정한다(`src/head.rs`). 글은 `src/message.rs`의 `always_on_event`이고 `src/bind.rs`의 `report`가 원천의 쓴 글로 짓는다.
+- **`for D`.** 사건 읽기의 `expect … for D`는 이미 `hold-on-event`(S2-N9a)다. 바뀐 것이 없고 그 사례에 레벨의 짝이 있다(`binding::classes`의 `a_hold_on_an_event_is_hold_on_event`). `always … for`와 `never … for`는 스크립트의 `hold-not-allowed`다.
+- **사례 파일.** 없다: 등급 규칙은 계약 안에서 닫히므로 시험으로 쓴다(4.13절의 머리). 기준 파일(검사 파일, `.plan`, `.diag`, `boot.messages`)은 바뀌지 않았다: 어느 기준 파일의 `always`도 레벨을 읽는다.
+- **시험.** `binding::classes`: 창의 세 자리(블록, 동작 아래, `start` 아래)에서 사건의 `always`는 `always-on-event`이고 관측자가 없으며 같은 자리의 레벨 `always`와 사건의 `never`는 묶인다. `watch always`의 사건은 `always-on-event`이고 레벨의 `watch always`와 사건의 `watch never`는 묶인다. 그룹의 줄은 그 줄에 진단을, `call` 줄은 `call-has-errors`를 받고, 글은 아래 표다. `binding::properties`가 이 줄들을 생성한 파일에 넣고 종류의 표에 새 종류를 둔다. `tests/skeleton`의 종류 표.
+- **글**(꾸러미 S2-C 결정 37절과 같은 꼴: 설계의 낱말에서 옮겼다. 주도 세션이 받아들였다, 결정 49절 뒤의 S2-N9c 문단). 근거 시험은 `binding::classes`의 `always_on_an_event_names_the_source_and_stands_in_a_group_too`다.
+
+| 종류 | 글 | 낱말이 온 곳 |
+|---|---|---|
+| `always-on-event` | ``` `<원천>`은 사건이다. `always`는 레벨에만 쓴다. 사건은 순간이라 구간 내내 참인지 판정할 수 없다. ``` (`<원천>`은 쓴 그대로, 예: `uart.line`. 줄의 글을 얻지 못하는 자리에서는 앞 문장 없이 끝의 마침표도 없는 종류의 글) | 앞 문장은 `needs-window`의 꼴(설계 6.9절 "`uart.line`은 사건이다"). "레벨에만 쓴다"는 설계 6.5절의 `wait until`("레벨 조건에만 쓴다")과 이 크레이트의 `wait-until-event`의 글. "구간 내내 참"은 설계 6.6절의 `always C`. "사건은 순간이라 … 판정할 수 없다"는 결정 49절의 1이 이 꾸러미에 준 까닭 |
+
+- **이 크레이트 밖**(본문 2. 꾸러미 S2-C 결정 49절 뒤의 S2-N9c 문단이 범위를 넓혔다). `hbs_engine`의 시험 `tests/stage_two/streams.rs`의 `a_derived_reading_is_not_run_and_always_on_an_event_is_refused_by_the_planner`(옛 이름 `…_does_not_fit`)는 창 안 `always uart.line contains "OK"`에 계획기의 거부를 기대한다: `uart.line`의 범위에 선 `always-on-event` 하나이고 계획은 실행할 수 없다. 같은 시험의 파생 읽기 넷은 그대로다. 엔진의 맞춤(E9의 `ContextMismatch`, `hbs_engine.md` 3절의 4번)은 그대로 엔진의 방어로 남는다: `build`를 거친 계획은 그 꼴을 들지 않는다. `hbs_engine.md`의 16.27절의 16, 16.28절의 요청 2, 16.33절의 3과 그 시험 줄과 요청 1을 이 거부에 맞췄다.
+- **완성**(본문 2). 창 안 `always`와 `watch always`의 조건에서 `complete`는 레벨 읽기만 낸다(8절의 "조건의 읽기", 15절의 102). 표에 `levels_in_an_always_of_a_window`를 더했다. `completion_table`의 `an_always_in_a_window_offers_the_levels_only`가 그 경우를 선언과 대 보고, `binding::completion`의 `a_condition_offers_the_readings_its_line_may_read`가 조건의 줄마다(창 안의 `expect`, `never`, `let`, `always`, 테스트의 `watch never`, `watch always`, `expect`, `wait until`) 낸 읽기를 본다.
+
 ## 14. 만든 방법
 
 - 계획 fixture는 계획 1.3절의 시나리오 표, 시험 파일의 줄, std 팩의 타입 파일, 예제와 demo의 프로필에서 구조체 리터럴로 썼다. `build`나 해석기를 부르지 않았다. `.plan` 파일은 5절의 문법에서 손으로 썼고, 진단의 바이트 범위는 시험 파일의 바이트에서 셌다.
@@ -864,7 +885,7 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `bu
 
 ## 15. 계획의 글자보다 더 정한 것
 
-1~25는 계약 43의 것이다(S1-8의 계약 단위와 구현이 정했고 주도 세션이 확인했다, 꾸러미 S1-C 결정 9절 53, 12절). 26~43은 계약 25의 행 h1이, 44~67은 구현 꾸러미 S2-N9a가, 68~73은 꾸러미 S2-C3의 수정 회차가(17절), 74~84는 행 h2가(4.13.7절에서 옮겼다), 85부터는 구현 꾸러미 S2-N9b가 정했다. 74~94는 주도 세션이 받아들였다(꾸러미 S2-C 결정 42절의 5).
+1~25는 계약 43의 것이다(S1-8의 계약 단위와 구현이 정했고 주도 세션이 확인했다, 꾸러미 S1-C 결정 9절 53, 12절). 26~43은 계약 25의 행 h1이, 44~67은 구현 꾸러미 S2-N9a가, 68~73은 꾸러미 S2-C3의 수정 회차가(17절), 74~84는 행 h2가(4.13.7절에서 옮겼다), 85부터는 구현 꾸러미 S2-N9b가 정했다. 74~94는 주도 세션이 받아들였다(꾸러미 S2-C 결정 42절의 5). 101과 102는 후속 꾸러미 S2-N9c가 정했다(주도 세션이 확인한다).
 
 | # | 정한 것 | 계획과 설계가 말한 것 |
 |---|---|---|
@@ -968,6 +989,8 @@ cargo 기능 `fixtures` 뒤에 있다. 손으로 만든 값만 돌려준다. `bu
 | 98 | (계약 27 행 b) 줄 머리의 역할은 부모가 명령 줄을 받는 자리에서만 낸다. 이 행 앞에는 어느 줄 머리에서나 냈다(파일 깊이, 창 안 포함). 1단계 계약의 시험 하나(`tests/skeleton`의 `complete_answers_with_candidates_not_a_stub`: 파일 첫 줄의 머리)가 그 답을 적었고, 이 행이 파일 깊이의 키워드 일곱으로 고쳤다 | 설계 6.10절의 "그 깊이에 쓸 수 있는 … 역할". 그 자리의 명령 줄은 `child-not-allowed`다(19.1절) |
 | 99 | (계약 27 행 b) `$name`은 `$dut.` 값 뒤, 선언한 줄의 차례다. 매개변수의 타입은 `group_command`의 정의, `let`의 타입은 원천 읽기의 필드, 반복 변수의 타입은 나열한 글의 값이다. 그 밖(`call`을 읽는 `let`, 참조를 나열한 반복)은 내지 않는다 | 설계 6.10절은 `=` 뒤의 `$` 참조를 한 범주로 적었고, 설계 5장의 차례는 `$dut.` 값으로 끝난다. 그래서 설계 5장이 적은 범주의 차례를 그대로 두고 `$name`을 그 뒤에 두었다. 범위는 4.10절의 15, 맞음은 `ref-type`의 규칙이다. 결합의 `listed_value`는 나열한 `$dut.` 값의 타입도 알지만, 완성은 프로필 없이도 돌아야 해서 글로 쓴 값만 본다 |
 | 100 | (계약 27 행 b) 이 판의 완성이 `$name`을 내는 자리는 값 자리(인자의 `=` 뒤, 조건의 비교 뒤)뿐이다. 조건의 왼쪽(`expect $v …`), 시간과 횟수의 자리(`wait`, `within`, `repeat`)의 참조는 내지 않는다 | 지시가 이 행에 준 것은 `$name`의 차례다. 그 자리들은 이 판의 완성이 다른 후보도 내지 않는 자리다(8절) |
+| 101 | (S2-N9c) 사건 읽기의 `always`(창 안, `watch always`)는 새 종류 `always-on-event`(error, 데이터 없음)다. 범위는 원천 토큰이고, 원천을 묶은 뒤 시험을 묶기 전에 등급을 본다: 그 줄의 진단은 하나이고 노드가 없다. 사례 파일 없이 시험으로 쓴다(13.6절) | 꾸러미 S2-C 결정 49절의 1: "a static check of contract 25 refuses it in the plan". 이름은 같은 꼴의 `hold-on-event`(사건에 건 `for D`)를 따랐다. 범위와 차례는 같은 등급 규칙 `needs-window`, `wait-until-event`(원천 토큰, 시험 앞)의 꼴이다. `hold-on-event`가 시간 값에 서는 것은 그 줄에서 틀린 것이 `for D`라서다. 심각도는 `hold-on-event`와 같은 error: 결정이 "거부한다"고 했고 `hbs_engine.md` 16절의 E9가 그 꼴을 계획의 오류라 적었다 |
+| 102 | (S2-N9c 본문 2) 완성의 조건이 사건 읽기도 내는 자리는 창 안의 `expect`, `never`, `let`과 `watch never`다. `always`, `watch always`, 창 밖의 `expect`와 `let`, `wait until`은 레벨만 낸다. `always`는 자리와 상관없이 레벨만이다: 창 밖의 `always`는 자리만으로 `always-needs-window`이고, 창 안에서도 그 사건은 `always-on-event`다. 창 밖의 `never`(자리만으로 `never-needs-window`)는 바뀌지 않았다: 창의 줄로 보아 사건도 낸다. `watch` 뒤의 낱말이 `always`가 아니면(`never`, 깨진 낱말) 바뀌지 않았다: 사건도 낸다 | 꾸러미 S2-C 결정 49절 뒤의 S2-N9c 문단: "in a window `always` or a `watch always` condition completion offers level readings only (an event candidate would always be refused)". 창 밖의 `always`는 결정이 적지 않았다. 이 행 앞에는 창 밖의 `always`와 `never`도 창의 줄로 보아 사건을 냈다. `always`를 그 읽기에 그대로 두면 창 밖의 `always`만 사건을 내게 되는데, 그 줄을 창 안에 옮기면 그 사건은 언제나 거부된다. 그래서 `always`의 읽기는 자리가 아니라 줄의 키워드로 정했다 |
 
 ## 16. 꾸러미 S2-C3 행 j0이 더한 것
 
