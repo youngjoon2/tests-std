@@ -38,9 +38,10 @@ use std::process::ExitCode;
 /// answers before that request (`hbs_sim.md` sections 23 and 24).
 const EXIT_CLEAN: u8 = 0;
 
-/// The transport broke while serving: an answer or a stream message could not be written,
-/// stdin could not be read, the receive queue overflowed, more requests came than are held
-/// while a message waits for credit, or the event stream ended without an end reason.
+/// The transport broke while serving: an answer or a stream message could not be written (also
+/// an answer or an item that has no wire form once the world has changed, H32 and H51), stdin
+/// could not be read, the receive queue overflowed, more requests came than are held while a
+/// message waits for credit, or the event stream ended without an end reason.
 const EXIT_TRANSPORT: u8 = 1;
 
 /// The host did not start serving: an argument, a read, a digest, the units input, a decode,

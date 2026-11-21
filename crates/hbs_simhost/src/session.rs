@@ -15,11 +15,18 @@
 //! without its `params` being read (21.2, H26).
 //!
 //! The world's events are taken after the world is built and after every call of the world:
-//! each `device.invoke`, each entry of `device.safe`, each step of `sim.advance` (21.2, H30). So
-//! the world's event queue holds at most what one call or one change instant produces. Each
-//! event becomes an item of every live subscription that receives its reading, or is dropped
-//! when none does (B5). A `sim.advance` with a live subscription goes from change instant to
-//! change instant and stops early at the first one that gave an item (V3).
+//! each `device.invoke`, each entry of `device.safe`, each change instant of `sim.advance`
+//! (21.2, H30). Every `sim.advance` goes from change instant to change instant, whether or not
+//! a subscription is live, so the world's event queue holds at most what one call or one change
+//! instant produces, and whether time can pass does not depend on who listens (S2-C decisions
+//! 48 item 1). Each event becomes an item of every live subscription that receives its reading,
+//! or is dropped when none does (B5). A `sim.advance` stops early at the first change instant
+//! that gave a live subscription an item (V3).
+//!
+//! `device.safe` answers for each entry of the plan: an entry the world did not carry out, also
+//! for an event overflow, is not commanded and its reason goes to stderr; the entries before it
+//! stay done (S2-C decisions 48 item 3). An answer that cannot be written once the world has
+//! changed ends the session (H51): an error answer would say that nothing changed.
 //!
 //! The open answer carries what the twin declares (`World::opened`): its groups, its ratings
 //! written by `ratings_to_wire`, and its one channel, `1` for a type with channels and the
@@ -29,12 +36,12 @@
 use hbs_catalog::{DeviceType, ReadingClass};
 use hbs_rpc::RawValue;
 use hbs_schema::{ClockName, Name, Nanos, Origin, TimeInterval, UnitTable};
-use hbs_sim::{SimError, TwinReply, World};
+use hbs_sim::{SimError, TwinReply, TwinValue, World};
 use hbs_wire::device::{
     Body, Close, Credit, DeviceOpen, DeviceOpened, Direction, Empty, Endpoint, ErrorData,
     ErrorKind, ErrorObject, Initialize, Initialized, Invoke, Invoked, Mark, Marked, MessageKind,
     Method, OpenMode, Outcome, PeerInfo, Safe, SafeChannel, SafeDone, SafePlan, SafePlanStored,
-    SimAdvance, SimAdvanced, Subscribe, Subscribed, arg_from_wire, ratings_to_wire,
+    SimAdvance, SimAdvanced, Subscribe, Subscribed, ValueOut, arg_from_wire, ratings_to_wire,
     value_out_to_wire,
 };
 use hbs_wire::{Known, PROTOCOL, RawJson};
@@ -57,9 +64,9 @@ const DRIVER: &str = "sim";
 /// type has no channels (S2-C decisions 34 item 1).
 const ENDPOINT: &str = "twin";
 
-/// The most change instants one `sim.advance` with a live subscription passes in its steps
-/// (`hbs_sim.md` 21.2 step 4, H29). One more before `to_ns` is refused `rejected`, and the
-/// world, the time and the subscriptions are as they were before that `sim.advance`.
+/// The most change instants one `sim.advance` passes in its steps (`hbs_sim.md` 21.2 step 3,
+/// H29). One more before `to_ns` is refused `rejected`, and the world, the time and the
+/// subscriptions are as they were before that `sim.advance`.
 ///
 /// Why a bound: each step is its own `World::advance` to one change instant, so the world's own
 /// bound on the change instants of one advance (`hbs_sim.md` 6.3) starts again at every step
@@ -68,9 +75,12 @@ const ENDPOINT: &str = "twin";
 /// answer of a `sim.advance` only `sim_reply` (`hbs_cli.md` 5), relying on it to come at once.
 ///
 /// Why 10 000: the world's bound on one advance is 10 000 change instants now (`hbs_sim.md`
-/// 10). A step does the work of one change instant of an advance and one `next_event_time`
-/// besides, so an advance in steps is bounded by about the work of one advance the world takes,
-/// and its answer comes as soon as the stage-1 answer that `sim_reply` was set for.
+/// 10), and it is the bound a stage-1 session met when its advance was one `World::advance`:
+/// so a session without a subscription refuses the same advances as in stage 1 (guarantee 8;
+/// only the `detail` differs, which is not part of the contract). A step does the work of one
+/// change instant of an advance and one `next_event_time` besides, so an advance in steps is
+/// bounded by about the work of one advance the world takes, and its answer comes as soon as
+/// the stage-1 answer that `sim_reply` was set for.
 const MAX_ADVANCE_STEPS: usize = 10_000;
 
 /// One role of the DUT profile and the type its twin is built from.
@@ -100,12 +110,17 @@ struct StoredPlan {
 /// answer at all.
 enum Refusal {
     Unsupported,
+    /// `unsupported` with the reason: the subscription of a derived event reading, which no
+    /// twin produces (S2-C decisions 48 item 4, H50). The text is not part of the contract and
+    /// it is never empty.
+    UnsupportedBecause(String),
     OutOfRange,
     /// Every other refusal. The text says what was not taken; it is not part of the contract
     /// and it is never empty.
     Rejected(String),
-    /// The session cannot go on: an item or a message has no wire form after the world has
-    /// changed (H32). No answer is written; serving ends as a broken transport.
+    /// The session cannot go on after the world has changed: an item or a message has no wire
+    /// form (H32), or the answer cannot be written (H51). No answer is written; serving ends as
+    /// a broken transport.
     Broken(String),
 }
 
@@ -117,12 +132,15 @@ pub enum Answer {
     Error(Box<RawValue>),
 }
 
-/// The answer to one request, the messages to send before it, and whether the session ends
-/// once it is written (`shutdown`).
+/// The answer to one request, the messages to send before it, the lines it leaves on stderr,
+/// and whether the session ends once it is written (`shutdown`).
 pub struct Reply {
     /// The `device.event` messages the request produced, in their order (V2). Each costs one
     /// credit of its subscription.
     pub messages: Vec<Outgoing>,
+    /// One text per entry of `device.safe` that was not commanded, with its reason (S2-C
+    /// decisions 48 item 3, H49): the answer has no member for it. Each is one stderr line.
+    pub notes: Vec<String>,
     pub answer: Answer,
     pub ends_session: bool,
 }
@@ -144,6 +162,8 @@ pub struct Session {
     /// `k` of the next device id `d<k>`.
     next_device: u64,
     streams: Streams,
+    /// The stderr texts of the request being answered ([`Reply::notes`]).
+    notes: Vec<String>,
 }
 
 impl Session {
@@ -166,20 +186,26 @@ impl Session {
             opened,
             next_device: 1,
             streams: Streams::new(),
+            notes: Vec::new(),
         }
     }
 
     /// The answer to the request `method` with `params`, after the messages it produced. `Err`
-    /// when the session cannot go on: a message or the error object itself cannot be written.
+    /// when the session cannot go on: a message or the error object itself cannot be written,
+    /// or the answer cannot be written once the world has changed.
     pub fn answer(&mut self, method: &str, params: Option<&RawValue>) -> Result<Reply, Broken> {
         let Some(method) = Method::parse(method).filter(|method| {
             method.kind() == MessageKind::Request && method.direction() == Direction::HostToAdapter
         }) else {
             return error_reply(Refusal::Unsupported);
         };
-        match self.handle(method, params) {
+        let handled = self.handle(method, params);
+        // Only a carried-out `device.safe` leaves notes; a refused request leaves none.
+        let notes = std::mem::take(&mut self.notes);
+        match handled {
             Ok(body) => Ok(Reply {
                 messages: self.streams.messages().map_err(Broken)?,
+                notes,
                 answer: Answer::Result(body),
                 ends_session: method == Method::Shutdown,
             }),
@@ -470,27 +496,26 @@ impl Session {
         self.take_events()?;
         match reply {
             Ok(TwinReply::Done { values }) => {
-                let at = TimeInterval {
-                    earliest: Some(now),
-                    latest: now,
-                };
-                let mut out = Vec::with_capacity(values.len());
-                for value in values {
-                    let wire =
-                        value_out_to_wire(&value.value, value.origin, at, ClockName::Virtual)
-                            .map_err(|error| {
-                                rejected(format!(
-                                    "the value of field {} cannot be written: {}",
-                                    value.name.as_str(),
-                                    text::wire_error(&error)
-                                ))
-                            })?;
-                    out.push((value.name.as_str().to_owned(), wire));
-                }
-                encode(&Invoked {
+                // A verb carried out has changed the world, so its answer cannot be an error
+                // any more (H51). A reading changes nothing (`hbs_sim.md` 5.4): a value it
+                // cannot write is refused.
+                let changed = kind == "verb";
+                let values = out_values(values, now).map_err(|detail| {
+                    if changed {
+                        Refusal::Broken(detail)
+                    } else {
+                        Refusal::Rejected(detail)
+                    }
+                })?;
+                let body = Invoked {
                     outcome: Known::Known(Outcome::Done),
-                    values: out,
-                })
+                    values,
+                };
+                if changed {
+                    encode_after_change(&body)
+                } else {
+                    encode(&body)
+                }
             }
             // The twin refused as the device: the call was taken and not carried out (21.2,
             // H40). The world did not change.
@@ -515,11 +540,14 @@ impl Session {
 
     /// `device.safe`: every entry of the stored plan, in order, as a call of its verb without
     /// arguments, each followed by taking the world's events (21.2). `commanded` is true when
-    /// that call was carried out. The plan stays stored. `deadline_ms` is not looked at.
+    /// that call was carried out (`Ok(Done)`). The plan stays stored. `deadline_ms` is not
+    /// looked at.
     ///
-    /// The world's `EventOverflow` refuses the request `rejected` (section 22: "어느 요청이든
-    /// 세계의 `EventOverflow`"). An error answer changes nothing, also not what an earlier entry
-    /// of the plan did, so the world is put back as it was before the request.
+    /// Each entry answers for itself (S2-C decisions 48 item 3): an entry the world did not
+    /// carry out, the world's `EventOverflow` among them, is not commanded and its reason is a
+    /// note for stderr (H49); the world is as it was before that entry, and the entries before
+    /// it stay done. So `device.safe` is never refused for what the world answers, and safing
+    /// that was done is not undone.
     fn safe(&mut self, request: Safe) -> Result<Box<RawValue>, Refusal> {
         let device = open_device(&self.devices, &request.device)?;
         let Some(plan) = &device.plan else {
@@ -531,28 +559,27 @@ impl Session {
         let role = self.roles[device.role].name.clone();
         let channel = device.channel.clone();
         let targets = plan.targets.clone();
-        let before = self.world.clone();
         let mut channels = Vec::with_capacity(targets.len());
-        for target in &targets {
+        for (index, target) in targets.iter().enumerate() {
             let reply = self.world.invoke(&role, target, &[]);
-            if let Err(error @ SimError::EventOverflow { .. }) = &reply {
-                let refusal = rejected(format!(
-                    "safe plan entry {}: {}",
-                    target.as_str(),
-                    text::sim_error(error)
-                ));
-                self.world = before;
-                self.streams.discard_pending();
-                return Err(refusal);
-            }
             self.take_events()?;
+            let why = not_carried_out(&reply);
+            let commanded = why.is_none();
+            if let Some(why) = why {
+                self.notes.push(format!(
+                    "device.safe of {}: plan entry {} ({}) is not commanded: {why}",
+                    request.device,
+                    index + 1,
+                    target.as_str()
+                ));
+            }
             channels.push(SafeChannel {
                 endpoint: ENDPOINT.to_owned(),
                 channel: channel.clone(),
-                commanded: matches!(reply, Ok(TwinReply::Done { .. })),
+                commanded,
             });
         }
-        encode(&SafeDone { channels })
+        encode_after_change(&SafeDone { channels })
     }
 
     /// `device.close`: forgets the device id and its plan and ends its subscriptions (B3). The
@@ -566,60 +593,42 @@ impl Session {
     }
 
     /// `sim.advance` (V3): the world to `to_ns`, which is not before the current time
-    /// (`out_of_range` otherwise). Without a live subscription that is one advance and the
-    /// answer is `to_ns`. With one it goes in steps, change instant by change instant, and
-    /// stops at the first that gave a live subscription an item (21.2).
+    /// (`out_of_range` otherwise), in steps, change instant by change instant, taking the
+    /// world's events at each, whether or not a subscription is live (21.2, S2-C decisions 48
+    /// item 1). It stops at the first change instant that gave a live subscription an item;
+    /// without one the answer is `to_ns`.
+    ///
+    /// A refusal (the step bound, an error of the world, an answer that cannot be written)
+    /// leaves the world, the time and the subscriptions as they were before the `sim.advance`:
+    /// the world is put back and the items are forgotten, none of which was sent (H29, section
+    /// 22).
     fn advance(&mut self, request: SimAdvance) -> Result<Box<RawValue>, Refusal> {
         let now = self.world.now();
         if request.to_ns < now.0 {
             return Err(Refusal::OutOfRange);
         }
-        let to = Nanos(request.to_ns);
-        let reached = if self.streams.any_live() {
-            self.advance_in_steps(to)?
-        } else {
-            self.world
-                .advance(to)
-                .map_err(|error| advance_refused(to, &error))?;
-            // Nothing is subscribed: the events are dropped (B5).
-            self.take_events()?;
-            to
-        };
-        encode(&SimAdvanced {
-            delivered_through_ns: reached.0,
-        })
-    }
-
-    /// The steps of a `sim.advance` with a live subscription (21.2 steps 3 and 4). A refusal
-    /// (the step bound, an error of the world) leaves the world, the time and the subscriptions
-    /// as they were before the `sim.advance`: the world is put back and the items are
-    /// forgotten, none of which was sent (H29).
-    fn advance_in_steps(&mut self, to: Nanos) -> Result<Nanos, Refusal> {
         let before = self.world.clone();
-        let reached = self.steps(to);
-        if reached.is_err() {
+        let answer = self.steps(Nanos(request.to_ns)).and_then(|reached| {
+            encode(&SimAdvanced {
+                delivered_through_ns: reached.0,
+            })
+        });
+        if answer.is_err() {
             self.world = before;
             self.streams.discard_pending();
         }
-        reached
+        answer
     }
 
+    /// The steps of a `sim.advance` (21.2 step 2 and 3): to the next change instant up to `to`,
+    /// its events taken, until a live subscription got an item or no change instant is left.
     fn steps(&mut self, to: Nanos) -> Result<Nanos, Refusal> {
         let mut passed = 0;
-        loop {
-            let Some(at) = self.world.next_event_time(to) else {
-                // No change up to `to`, so no event either.
-                self.world
-                    .advance(to)
-                    .map_err(|error| advance_refused(to, &error))?;
-                self.take_events()?;
-                return Ok(to);
-            };
+        while let Some(at) = self.world.next_event_time(to) {
             if passed == MAX_ADVANCE_STEPS {
                 return Err(rejected(format!(
-                    "more than {MAX_ADVANCE_STEPS} change instants come before {} ns while a \
-                     subscription is live; the first beyond the bound is at {} ns, and an \
-                     advance to a time before it is taken",
+                    "more than {MAX_ADVANCE_STEPS} change instants come before {} ns; the first \
+                     beyond the bound is at {} ns, and an advance to a time before it is taken",
                     to.0, at.0
                 )));
             }
@@ -627,11 +636,18 @@ impl Session {
             self.world
                 .advance(at)
                 .map_err(|error| advance_refused(at, &error))?;
+            // The events of a reading nobody subscribed are dropped here (B5).
             self.take_events()?;
             if self.streams.has_pending() {
                 return Ok(at);
             }
         }
+        // No change instant is left up to `to`, so no event comes either.
+        self.world
+            .advance(to)
+            .map_err(|error| advance_refused(to, &error))?;
+        self.take_events()?;
+        Ok(to)
     }
 
     /// `device.subscribe` (21.2). The checks in the order of section 22: the device, the
@@ -648,11 +664,10 @@ impl Session {
         }
         check_channel(request.channel.as_deref(), device, &request.device)?;
         let role = &self.roles[device.role];
-        let Some((stream, got)) = Name::new(&request.stream)
-            .and_then(|stream| receives(&role.device_type, &stream).map(|got| (stream, got)))
-        else {
+        let Some(stream) = Name::new(&request.stream) else {
             return Err(Refusal::Unsupported);
         };
+        let got = receives(&role.device_type, &stream)?;
         if let Some(existing) = self.streams.live_on(&request.device, &stream) {
             return Err(rejected(format!(
                 "stream {} of {} already has subscription {existing}",
@@ -728,27 +743,59 @@ fn check_channel(channel: Option<&str>, device: &OpenDevice, id: &str) -> Result
 
 /// What a subscription of `stream` on a device of `device_type` receives: an event reading
 /// receives its own events; a stream the twin produces (`twin.streams`) receives the events of
-/// the reading it `records`, or none when it records none (H35, H41). `None` for every other
-/// name, which is `unsupported`: a level reading, a stream the twin does not produce, a name
-/// the type does not have.
-fn receives(device_type: &DeviceType, stream: &Name) -> Option<Option<(Name, Origin)>> {
+/// the reading it `records`, or none when it records none (H35, H41). Every other name is
+/// `unsupported`: a level reading, a stream the twin does not produce, a name the type does not
+/// have; a derived event reading is `unsupported` with its reason, since no twin produces it
+/// (`hbs_sim.md` 5.5 item 5, S2-C decisions 48 item 4, H50).
+fn receives(device_type: &DeviceType, stream: &Name) -> Result<Option<(Name, Origin)>, Refusal> {
     if let Some(reading) = device_type.reading(stream) {
-        return (reading.class == ReadingClass::Event)
-            .then(|| Some((reading.name.clone(), reading.origin)));
+        if reading.class != ReadingClass::Event {
+            return Err(Refusal::Unsupported);
+        }
+        if let Some(derived) = &reading.derived {
+            return Err(Refusal::UnsupportedBecause(format!(
+                "{} is a derived event reading of {}, computed from {} by the engine; no twin \
+                 produces it, so it cannot be simulated in this stage",
+                stream.as_str(),
+                device_type.id,
+                derived.from.as_str()
+            )));
+        }
+        return Ok(Some((reading.name.clone(), reading.origin)));
     }
-    let declared = device_type.stream(stream)?;
+    let Some(declared) = device_type.stream(stream) else {
+        return Err(Refusal::Unsupported);
+    };
     let produced = device_type
         .twin
         .as_ref()
         .is_some_and(|twin| twin.streams.contains(stream));
     if !produced {
-        return None;
+        return Err(Refusal::Unsupported);
     }
-    Some(declared.records.as_ref().and_then(|records| {
+    Ok(declared.records.as_ref().and_then(|records| {
         device_type
             .reading(records)
             .map(|reading| (reading.name.clone(), reading.origin))
     }))
+}
+
+/// Why the world did not carry out an entry of `device.safe` (H49); `None` when it did
+/// (`Done`), and only then is the entry commanded.
+fn not_carried_out(reply: &Result<TwinReply, SimError>) -> Option<String> {
+    Some(match reply {
+        Ok(TwinReply::Done { .. }) => return None,
+        Ok(TwinReply::Unsupported) => "the twin does not model this verb".to_owned(),
+        Ok(TwinReply::Rejected { detail }) => format!("the twin refuses the call: {detail}"),
+        Ok(TwinReply::OutsideRating { detail }) => {
+            format!("the twin's rating refuses the call: {detail}")
+        }
+        // An answer a later contract adds (`TwinReply` is `#[non_exhaustive]`).
+        Ok(_) => {
+            "the twin gave an answer this version of the simulator host cannot carry".to_owned()
+        }
+        Err(error) => format!("the world has no answer: {}", text::sim_error(error)),
+    })
 }
 
 /// The refusal of a `sim.advance` the world did not take.
@@ -796,7 +843,8 @@ fn read_body<T: Body>(params: Option<&RawValue>) -> Result<T, String> {
 }
 
 /// The body as JSON. A body that cannot be written is refused: the request still gets an
-/// answer.
+/// answer. Only for a request that has not changed the world (section 22: an error answer
+/// changes nothing).
 fn encode<T: Body>(body: &T) -> Result<Box<RawValue>, Refusal> {
     body.encode().map_err(|error| {
         rejected(format!(
@@ -804,6 +852,42 @@ fn encode<T: Body>(body: &T) -> Result<Box<RawValue>, Refusal> {
             text::wire_error(&error)
         ))
     })
+}
+
+/// The body as JSON, for a request that has changed the world and keeps the change (a verb
+/// carried out, the entries of `device.safe`). A body that cannot be written ends the session
+/// (H51): an error answer would say that nothing changed, and the change is not undone.
+fn encode_after_change<T: Body>(body: &T) -> Result<Box<RawValue>, Refusal> {
+    body.encode().map_err(|error| {
+        Refusal::Broken(format!(
+            "the answer cannot be written after the world changed: {}",
+            text::wire_error(&error)
+        ))
+    })
+}
+
+/// The values of a `Done` answer in their wire form (`hbs_wire.md` 4 "답할 값"): each at
+/// [now, now] on clock `virtual`, in the order the world gave them. `Err` says which value has
+/// no wire form.
+fn out_values(values: Vec<TwinValue>, now: Nanos) -> Result<Vec<(String, ValueOut)>, String> {
+    let at = TimeInterval {
+        earliest: Some(now),
+        latest: now,
+    };
+    let mut out = Vec::with_capacity(values.len());
+    for value in values {
+        let wire = value_out_to_wire(&value.value, value.origin, at, ClockName::Virtual).map_err(
+            |error| {
+                format!(
+                    "the value of field {} cannot be written: {}",
+                    value.name.as_str(),
+                    text::wire_error(&error)
+                )
+            },
+        )?;
+        out.push((value.name.as_str().to_owned(), wire));
+    }
+    Ok(out)
 }
 
 /// The error answer for a refusal: the code and the message of its kind, and a `detail`
@@ -814,6 +898,9 @@ fn encode<T: Body>(body: &T) -> Result<Box<RawValue>, Refusal> {
 fn error_reply(refusal: Refusal) -> Result<Reply, Broken> {
     let (kind, detail) = match refusal {
         Refusal::Unsupported => (ErrorKind::Unsupported, None),
+        Refusal::UnsupportedBecause(detail) => {
+            (ErrorKind::Unsupported, Some(text::bounded_detail(detail)))
+        }
         Refusal::OutOfRange => (ErrorKind::OutOfRange, None),
         Refusal::Rejected(detail) => (ErrorKind::Rejected, Some(text::bounded_detail(detail))),
         Refusal::Broken(detail) => return Err(Broken(detail)),
@@ -835,6 +922,7 @@ fn error_reply(refusal: Refusal) -> Result<Reply, Broken> {
     })?;
     Ok(Reply {
         messages: Vec::new(),
+        notes: Vec::new(),
         answer: Answer::Error(body),
         ends_session: false,
     })

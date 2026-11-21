@@ -12,14 +12,18 @@
 //!   request by request, byte for byte.
 //! - `bundle_b`: the stage-2 sessions of contract 29 the simulator answers (`sim_streams`, the
 //!   scenario sessions on `ecu_a`, `demo_fan` on `rig_a`), line by line, and that they are the
-//!   same whenever credit comes (annex C 3.5.2).
+//!   same whenever credit comes (annex C 3.5.2); the first lines of `s3_cycle` written at once,
+//!   read on stdout as written.
 //! - `streams`: the serving of bundle B (`hbs_sim.md` 20.1, 21.2, 22 and 23): the wait for
 //!   credit and the end of stdin during it, the held requests and their bound, the refusals of
-//!   `device.subscribe`, `device.mark` and `device.credit`, a split instant, the step bound of
-//!   `sim.advance`, and the twin's rating refusal.
+//!   `device.subscribe` (a derived event reading among them), `device.mark` and
+//!   `device.credit`, a split instant, the step bound of `sim.advance`, and the twin's rating
+//!   refusal.
 //! - `twins`: the twins of contract 24 as the host serves them: the open answer of each twin,
-//!   the one channel `twin` of a type without channels, the events of the choice at time 0, and
-//!   the world's event queue kept under its bound.
+//!   the one channel `twin` of a type without channels, a reading's arguments, the events of the
+//!   choice at time 0, the world's events taken at every change instant whoever listens, a call
+//!   or an instant over the world's event bound, and the entries of `device.safe` that answer
+//!   for themselves.
 //! - `start`: the usage errors of sections 18 and 18.1, the failures of sections 19 and 19.1
 //!   (code 2), the profile chain and the units input.
 //! - `session`: the answers and refusals of sections 21 and 22.
