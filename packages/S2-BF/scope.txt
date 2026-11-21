@@ -1,0 +1,10 @@
+# S2-BF bundle B freeze: closing texts and the freeze record (documents only)
+base d53d22f618d2514c82532d0a493be3973440e4b6
+path docs/interfaces/hbs_wire.md
+path docs/interfaces/hbs_rpc.md
+path docs/interfaces/hbs_record.md
+path docs/interfaces/hbs_run_store.md
+path docs/interfaces/hbs_engine.md
+path docs/interfaces/hbs_sim.md
+path docs/interfaces/hbs_cli.md
+path docs/architecture/interfaces.md

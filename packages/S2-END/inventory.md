@@ -201,6 +201,11 @@
 - FX-5의 주소 검사를 gate로 기계화 — S2-R 계약의 문제 23
 - 링크한 팩 폴더(심볼릭 링크, junction)가 있다는 사실을 레지스트리 문제 줄로 남김: `hbs_catalog::PlaceProblem`과 `hbs_files` 발견 문제의 새 갈래, 사용자 팩 자리와 함께 — S2-R 계약의 문제 6, S2-C 결정 55절의 2
 - `hbs_script` `kind.rs` `message()`의 `WindowNotAttached` 갈래가 `unreachable!`(편집기 분석이 도는 길): 타입으로 막거나 panic하지 않는 길로 — S2-C 결정 55절의 3
+- `Engine::new`가 인자를 단 `start`를 거부함(지금은 맞춘 인자를 보내지 않음, B1). 사용자 팩 자리를 읽기 전에 — S2-C 결정 57절의 3(엔진 C-1)
+- 3단계 기록 계약: `reply_lost`의 넓은 쓰임(C9 (a)), 빈 구독 글, 정적 거부와 사전 점검 거절이 함께 쓰는 `stage = preflight`(C6), 판정 줄 없는 노드 오류의 원인 줄, C14 — S2-C 결정 51절, 49절의 2, 57절의 4
+- 목록 프로필의 절차 파일(결정 40절의 2)과 결정 49절의 4 — S2-C 결정 40절의 2, 49절의 4
+- `hbs_run_store`: 프로젝트 안의 기록 폴더 `.hbstudio\runs\`와 같은 `out`에 동시에 쓰기(RS-6, RS-7) — S2-C 결정 57절의 4
+- 시뮬레이터 호스트 `MAX_ADVANCE_STEPS`와 `hbs_sim` `MAX_ACTIVATIONS`를 컴파일 시점에 잇기와 그 경계 시험(H44) — `S2-END\bundle-b-open.md`
 
 ### 3단계 G 계약
 - 빠진 `uses` 줄을 넣는 완성 단계의 앱 수준 시나리오(작업공간 수준은 S2-G11) — S2-CG 결정 29절의 2
