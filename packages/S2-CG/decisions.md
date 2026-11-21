@@ -235,3 +235,11 @@ S2-CGb3 (`115bd71`, contract 27 row b: the `hbs_workspace` part-2 surface) is ac
 7. **The name a TOML decoder expects** (`decode_bench`, `decode_dut_layer`): the file's name by the existing rule (`hbs_files::profile_name_of` for profiles, the same rule for bench files); S2-N16a writes it into `hbs_cli.md` 20.4.
 8. **Completion `help` of file groups and procedures**: corrects S2-C decision 40 (which misread `hbs_plan.md` 15 item 73): in stage 2 they have no help (the body's `None`, shown as `제공 안 됨`).
 9. To the stage-end document pass: `ux.md` 4.8 lines for a TOML file without a name pattern and for a completion item whose pack is `NotNamed`.
+
+## 28. S2-G8 intake (2026-11-21)
+
+S2-G8 (`4969df2`, `hbs_workspace` part 2: registry supply, analysis, quick fixes, completion) is accepted with the readings 1 to 16 of `hbs_workspace.md` 27.39 (1: `find_project` is given `<root>\hbstudio.toml`; 2: a project pack place that is not "none" is given; 6: while the registry layer is `NotInThisStage`, `key.registry` is still the generation the binding would use; 10: completion borrows the parse of a waiting analysis). Ten mutations were each caught. The agent could not write `report.md`; the lead saved it. Its requests:
+
+1. **A build whose problems change but whose content does not** publishes nothing new (27.30 item 6), so a pack's manifest broken in a new way keeps showing the old problem. Decided: a build whose `problems()` differ publishes a new value (an honesty fix, a small contract-27 change). Given to S2-G11 (its scope holds `hbs_workspace.md` and `src`).
+2. **The import table held per input generation** for completion: S2-G11 decides inside its scope whether the registry layer's closure shares it, and says so in the document.
+3. To S2-G9: the registry layer of TOML documents is also `Unavailable(NotInThisStage)` until S2-G11; the source view shows that reason in the FB-2 form (`이 버전이 모르는 값 {철자}`, plan 10.2), never "no problems".
