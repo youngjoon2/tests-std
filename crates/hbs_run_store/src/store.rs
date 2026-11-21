@@ -1,11 +1,13 @@
 //! Creating a run folder, storing inputs and appending record lines (`hbs_run_store.md` 3 to 5),
-//! and the attachment files of contract 29c (`hbs_run_store.md` 14, stage stub).
+//! and appending to the attachment files of contract 29c (`hbs_run_store.md` 14).
 
 use crate::units::LineUnits;
-use crate::{INPUTS_FOLDER, RECORD_FILE, StoreError};
+use crate::{ATTACHMENTS_FOLDER, INPUTS_FOLDER, RECORD_FILE, StoreError, attachment_path};
 use hbs_record::{Event, EventBody};
 use hbs_schema::{Digest, Name, Source};
 use hbs_wire::record::encode_line;
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -16,27 +18,80 @@ const STARTED_UTC_FORM: &[u8; 16] = b"########T######Z";
 /// The number of lowercase hex digits of a run id.
 const RUN_DIGITS: usize = 8;
 
-/// One run being written: its folder, its record file and the next line number. Created only
-/// by [`create_run`]; not `Clone`.
+/// One run being written: its folder, its record file, the attachment files of its captures
+/// and the unit table of the next line. Created only by [`create_run`]; not `Clone`.
 #[derive(Debug)]
 pub struct RunStore {
     folder: PathBuf,
     run: String,
-    /// `<folder>\run.jsonl`.
-    record: PathBuf,
     /// `<out>\inputs`.
     inputs: PathBuf,
-    /// The record, opened for appending only.
-    file: File,
+    /// `<folder>\run.jsonl`.
+    record: LineFile,
+    /// The attachment files this store created, by handle.
+    attachments: BTreeMap<Name, LineFile>,
     /// The source every line is stamped with.
     source: Source,
+    /// The unit table of the next line (`hbs_run_store.md` 5): the rule `read_run` reads with.
+    /// The record's lines move it; an attachment line is written with it as it stands.
+    units: LineUnits,
+}
+
+/// A file of record lines this store created and appends to: the record or an attachment.
+#[derive(Debug)]
+struct LineFile {
+    path: PathBuf,
+    /// Opened for appending only.
+    file: File,
     /// The number of lines written, so the `n` of the next one.
     written: u64,
-    /// The unit table of the next line (`hbs_run_store.md` 5): the rule `read_run` reads with.
-    units: LineUnits,
-    /// The system's text of the write or flush of a line that failed. Once set, the record
+    /// The system's text of the write or flush of a line that failed. Once set, the file
     /// takes no more lines: nothing is written after a torn line.
     failed: Option<String>,
+}
+
+impl LineFile {
+    fn new(path: PathBuf, file: File) -> LineFile {
+        LineFile {
+            path,
+            file,
+            written: 0,
+            failed: None,
+        }
+    }
+
+    /// The `n` of the next line, or [`StoreError::Write`] again when a line of this file
+    /// failed before.
+    fn next(&self) -> Result<u64, StoreError> {
+        match &self.failed {
+            Some(detail) => Err(StoreError::Write {
+                path: self.path.clone(),
+                detail: detail.clone(),
+            }),
+            None => Ok(self.written),
+        }
+    }
+
+    /// Writes `line`, which ends with its LF, in one write and flushes it, then counts it and
+    /// returns its `n`: a line this returned for is whole on disk. A failed write or flush is
+    /// [`StoreError::Write`] and leaves the file taking no more lines.
+    fn write(&mut self, line: &str) -> Result<u64, StoreError> {
+        let done = self
+            .file
+            .write_all(line.as_bytes())
+            .and_then(|()| self.file.sync_data());
+        if let Err(error) = done {
+            let detail = error.to_string();
+            self.failed = Some(detail.clone());
+            return Err(StoreError::Write {
+                path: self.path.clone(),
+                detail,
+            });
+        }
+        let n = self.written;
+        self.written = n + 1;
+        Ok(n)
+    }
 }
 
 /// Creates `<out>\<started_utc>-<run>\` exclusively, with an empty `run.jsonl`, and the shared
@@ -74,13 +129,11 @@ pub fn create_run(
     Ok(RunStore {
         folder,
         run: run.to_owned(),
-        record,
         inputs,
-        file,
+        record: LineFile::new(record, file),
+        attachments: BTreeMap::new(),
         source,
-        written: 0,
         units: LineUnits::new(),
-        failed: None,
     })
 }
 
@@ -138,18 +191,68 @@ impl RunStore {
     /// refuses the event ([`StoreError::Line`] with `n + 1`). When writing or flushing fails
     /// the error is [`StoreError::Write`], and so is every later call, which writes nothing.
     pub fn append(&mut self, body: &EventBody) -> Result<u64, StoreError> {
-        if let Some(detail) = &self.failed {
-            return Err(StoreError::Write {
-                path: self.record.clone(),
-                detail: detail.clone(),
-            });
+        let n = self.record.next()?;
+        self.check_source(body)?;
+        let line = self.line(n, body)?;
+        let n = self.record.write(&line)?;
+        // Only a line on disk passes: a refused header gives no table.
+        self.units.passed(body);
+        Ok(n)
+    }
+
+    /// Appends one record line to the attachment of the capture `handle`,
+    /// `<run folder>\attachments\<handle>.jsonl`, and returns its `n` after the line is on disk
+    /// (`hbs_run_store.md` 14.2). Each attachment counts its own lines from 0; the record's
+    /// numbers are not used. The first call for a handle creates `attachments\` when it is not
+    /// there, and the file, exclusively; a later call with the same handle (a name used again
+    /// after its `stop`) appends to that file and goes on counting.
+    ///
+    /// The rules of [`RunStore::append`] hold for each attachment file: the store's source;
+    /// the record's unit table as it stands (that of the record's first header once that line
+    /// is on disk; a header in an attachment gives no table); nothing written, and this `n`
+    /// kept, for [`StoreError::SourceMismatch`] and for a line the codec refuses
+    /// ([`StoreError::Line`] with `n + 1` of the file); and after a failed write or flush the
+    /// file takes no more lines ([`StoreError::Write`]) while the record and the other
+    /// attachments go on.
+    ///
+    /// A handle that is a device name of Windows is [`StoreError::InvalidName`] and nothing is
+    /// opened. A file of the handle's name that this store did not create (on a file system
+    /// that does not tell case apart, also the file of the same handle in another case) is
+    /// [`StoreError::Exists`] and stays as it is. A folder or file that cannot be created is
+    /// [`StoreError::Create`].
+    pub fn append_attachment(
+        &mut self,
+        handle: &Name,
+        body: &EventBody,
+    ) -> Result<u64, StoreError> {
+        let path = attachment_path(&self.folder, handle)?;
+        let n = match self.attachments.get(handle) {
+            Some(attachment) => attachment.next()?,
+            None => 0,
+        };
+        self.check_source(body)?;
+        let line = self.line(n, body)?;
+        let attachment = match self.attachments.entry(handle.clone()) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => entry.insert(create_attachment(&self.folder, path)?),
+        };
+        attachment.write(&line)
+    }
+
+    /// [`StoreError::SourceMismatch`] when `body` is a header whose `target` is not the store's
+    /// source.
+    fn check_source(&self, body: &EventBody) -> Result<(), StoreError> {
+        match body {
+            EventBody::Header(header) if header.target != self.source => {
+                Err(StoreError::SourceMismatch)
+            }
+            _ => Ok(()),
         }
-        if let EventBody::Header(header) = body
-            && header.target != self.source
-        {
-            return Err(StoreError::SourceMismatch);
-        }
-        let n = self.written;
+    }
+
+    /// The line of `body` as the `n`-th line of its file, with its LF: the store's source, the
+    /// unit table of the next line. A refused event is [`StoreError::Line`] with `n + 1`.
+    fn line(&self, n: u64, body: &EventBody) -> Result<String, StoreError> {
         let event = Event {
             n,
             source: self.source,
@@ -161,38 +264,25 @@ impl RunStore {
                 error,
             })?;
         line.push('\n');
-        // The line and its LF in one write, then flushed: a line `append` returned for is
-        // whole on disk.
-        let done = self
-            .file
-            .write_all(line.as_bytes())
-            .and_then(|()| self.file.sync_data());
-        if let Err(error) = done {
-            let detail = error.to_string();
-            self.failed = Some(detail.clone());
-            return Err(StoreError::Write {
-                path: self.record.clone(),
-                detail,
-            });
-        }
-        self.written = n + 1;
-        // Only a line on disk passes: a refused header gives no table.
-        self.units.passed(body);
-        Ok(n)
+        Ok(line)
     }
+}
 
-    /// Appends one record-shaped line to the attachment of the capture `handle`,
-    /// `<run folder>\attachments\<handle>.jsonl`, creating the file on the first call, and
-    /// returns its `n`, counted within the file from 0 (`hbs_run_store.md` 14).
-    ///
-    /// Stage stub (plan C-1): [`StoreError::NotInThisStage`]; nothing is created or written.
-    /// S2-N13 gives the body.
-    pub fn append_attachment(
-        &mut self,
-        _handle: &Name,
-        _body: &EventBody,
-    ) -> Result<u64, StoreError> {
-        Err(StoreError::NotInThisStage)
+/// Creates the attachment file `path` of a run folder exclusively, and the folder
+/// `attachments\` first when it is not there.
+fn create_attachment(folder: &Path, path: PathBuf) -> Result<LineFile, StoreError> {
+    let attachments = folder.join(ATTACHMENTS_FOLDER);
+    match fs::create_dir(&attachments) {
+        Ok(()) => {}
+        // Made for an earlier handle of this run. The files in it are created exclusively, so
+        // whatever else is there is neither opened nor written.
+        Err(error) if error.kind() == ErrorKind::AlreadyExists && attachments.is_dir() => {}
+        Err(error) => return Err(create_error(&attachments, &error)),
+    }
+    match OpenOptions::new().append(true).create_new(true).open(&path) {
+        Ok(file) => Ok(LineFile::new(path, file)),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => Err(StoreError::Exists { path }),
+        Err(error) => Err(create_error(&path, &error)),
     }
 }
 

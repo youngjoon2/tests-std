@@ -1,5 +1,6 @@
 //! The unit table of each line of a record (`hbs_run_store.md` 5 and 6): one rule, followed
-//! by the writing side and the reading side alike.
+//! by the writing side and the reading side alike, for the record and its attachments
+//! (`hbs_run_store.md` 14.2).
 
 use hbs_record::EventBody;
 use hbs_schema::UnitTable;
@@ -12,7 +13,9 @@ use hbs_wire::record::unit_table;
 /// `RunStore::append` and `read_run` both take the table of a line from here, so a line is
 /// read with the table it was written with. The header line itself has the table of the
 /// lines before it: the reading side cannot know the header's table before it has read the
-/// header.
+/// header. `RunStore::append_attachment` writes with the table the record's lines have
+/// reached, and `read_attachment` reads with the table the record reaches at its first
+/// header; an attachment line moves nothing.
 #[derive(Debug)]
 pub(crate) struct LineUnits {
     table: UnitTable,
@@ -33,11 +36,18 @@ impl LineUnits {
         &self.table
     }
 
+    /// The table of the next line, taken.
+    pub(crate) fn into_table(self) -> UnitTable {
+        self.table
+    }
+
     /// `body` was written or read as the next line: the first header gives the table of the
     /// lines after it. The problems of its declarations need no place here: the header keeps
     /// every declaration as written, `unit_table` gives the problems to a reader that shows
-    /// them, and a symbol the table leaves out shows on the line that uses it (refused in this
-    /// version, a value that keeps its text from S2-N12 on; `hbs_record.md` 4.5).
+    /// them, and a symbol the table leaves out shows on the line that uses it: read, the value
+    /// keeps the text it was written with (`UnknownUnit`, `UnknownUnitValue`); written, a
+    /// known value in a unit the table does not hold is refused (`Unencodable`;
+    /// `hbs_record.md` 4.5).
     pub(crate) fn passed(&mut self, body: &EventBody) {
         if let EventBody::Header(header) = body
             && !self.header_passed
@@ -89,9 +99,11 @@ mod tests {
 
     /// `hbs_run_store.md` 5 item 4 and 6 item 5, the one rule of both sides: the lines up to
     /// and with the first header have the product table, the lines after it that header's
-    /// table, and a second header changes nothing. Through the public surface the difference
-    /// cannot be seen in this version (a header line holds no quantity, and a header with
-    /// `units` is neither written nor read until S2-N12), so the rule is held here.
+    /// table, and a second header changes nothing. Through the public surface one part cannot
+    /// be seen, the table of the header line itself (a header line holds no quantity); the
+    /// rest shows there (`tests/append`,
+    /// `the_header_line_has_the_product_table_and_the_lines_after_it_that_headers_table`). This
+    /// test holds the whole rule in one place.
     #[test]
     fn the_first_header_gives_the_table_of_the_lines_after_it_not_its_own_line() {
         let first = header_declaring(&["rpm"]);

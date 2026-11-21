@@ -432,7 +432,6 @@ hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>
 | `Store(SourceMismatch)` | `hbs: 내부 결함: 기록 머리의 대상이 저장소의 원천과 다르다` |
 | `Store(InvalidName { name })` | `hbs: 내부 결함: 실행 폴더 이름을 쓸 수 없다: <name>` |
 | `Store(DigestMismatch { expected, actual })` | `hbs: 내부 결함: 저장할 입력의 다이제스트가 다르다: 기대 <expected>, 실제 <actual>` |
-| `Store(NotInThisStage)` | `hbs: <기록>: 쓸 수 없음(이 단계에 없음): 첨부 파일` (계약 29c의 첨부 함수의 단계 골격, `hbs_run_store.md` 14절) |
 | 다시 읽은 기록 끝의 찢긴 바이트(6.1절) | `hbs: <기록>: 마지막 줄이 찢겼다. 기록이 미완이다` |
 
 - 실행 폴더가 생긴 뒤의 저장 오류면 그다음 줄에 `hbs: 기록이 미완이다: <실행 폴더>`를 쓴다. `create_run` 자체의 실패에는 이 줄이 없다: 호스트는 그 폴더를 받지 못했다(6.1절).

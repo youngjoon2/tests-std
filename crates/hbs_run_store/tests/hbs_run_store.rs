@@ -1,7 +1,8 @@
 //! Integration tests of contract 19, store part (`hbs_run_store.md` 10): the surface, the
 //! layout of `out` and the run folder, the input store, appending lines, reading a record
-//! back, and the nine reference records written, read back, masked and cut; and the
-//! attachment functions of contract 29c before S2-N13.
+//! back, and the nine reference records written, read back, masked and cut; and of the store
+//! part of contract 29c (`hbs_run_store.md` 14.4): the attachment files and the stage-2
+//! reference records through the store.
 //!
 //! Every test writes inside a folder of `hbs_testkit::scratch_dir` (TS-12) and removes it as
 //! its last step. `out` has Hangul and spaces in its path (WU-4).
@@ -15,5 +16,6 @@ mod folder;
 mod inputs;
 mod read;
 mod references;
+mod stage_two;
 mod support;
 mod surface;
