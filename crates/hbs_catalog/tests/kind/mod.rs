@@ -1,7 +1,7 @@
 //! `CatalogKind::as_str`: the fixed names of the findings, against a list written by hand
 //! from the description document (`docs/interfaces/hbs_catalog.md`, section 5.2 and, for the
-//! kinds contract 24 adds after them, section 16.11), in the order of those tables, with the
-//! layer they give each kind.
+//! kinds contract 24 adds after them, section 16.11, and the kind stage 3 adds, section 26.1),
+//! in the order of those tables, with the layer they give each kind.
 
 use hbs_catalog::CatalogKind;
 use hbs_schema::Layer;
@@ -9,7 +9,7 @@ use hbs_schema::Layer;
 /// Every kind with its fixed name and its layer. A failure that the DUT decoder or the planner
 /// also reports has their name. The subset marker `not-supported-yet` is gone: the decoder
 /// reads the whole type file (`hbs_catalog.md` 16.11, plan C-7).
-pub const NAMES: [(CatalogKind, &str, Layer); 31] = [
+pub const NAMES: [(CatalogKind, &str, Layer); 32] = [
     (CatalogKind::KeyUnknown, "key-unknown", Layer::Structure),
     (CatalogKind::KeyMissing, "key-missing", Layer::Structure),
     (CatalogKind::KeyConflict, "key-conflict", Layer::Structure),
@@ -94,6 +94,12 @@ pub const NAMES: [(CatalogKind, &str, Layer); 31] = [
         "twin-incomplete",
         Layer::Binding,
     ),
+    // Stage 3's safety gate (section 26.1).
+    (
+        CatalogKind::SafeVerbInvalid,
+        "safe-verb-invalid",
+        Layer::Binding,
+    ),
 ];
 
 /// The layer section 5.2 gives `kind`.
@@ -138,7 +144,8 @@ fn listed(kind: CatalogKind) -> bool {
         | CatalogKind::RangeOrder
         | CatalogKind::PairIncomplete
         | CatalogKind::EffectSideUnknown
-        | CatalogKind::TwinIncomplete => NAMES.iter().any(|(named, _, _)| *named == kind),
+        | CatalogKind::TwinIncomplete
+        | CatalogKind::SafeVerbInvalid => NAMES.iter().any(|(named, _, _)| *named == kind),
     }
 }
 

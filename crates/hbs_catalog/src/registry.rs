@@ -10,6 +10,7 @@ use crate::command::{CommandDef, CommandId, CommandKind, CommandLookup, member_c
 use crate::model::DeviceType;
 use crate::pack::{PackEntry, PackPlace};
 use crate::parts::{PartProblem, PlaceProblem, RegistryParts};
+use crate::rules::ReleaseFault;
 use crate::search::{self, Hit};
 
 /// An immutable set of types and the unit table, with the packs, the type pins, the commands
@@ -86,6 +87,16 @@ pub enum RegistryProblem {
         id: TypeId,
         pack: TypeName,
         file: String,
+    },
+    /// A verb of the type breaks the rule of the release verb (stage 3, gate item I1,
+    /// `hbs_catalog.md` 26.2): an `energize` verb in no state pair declares no fitting release
+    /// verb, or another verb declares one. One per fault, in the order of the type's verbs.
+    /// The type is not in the registry.
+    ReleaseUnfit {
+        id: TypeId,
+        pack: TypeName,
+        file: String,
+        fault: ReleaseFault,
     },
     /// Two selected packs declare this type id. Neither type is in the registry.
     DuplicateType { id: TypeId, packs: Vec<TypeName> },

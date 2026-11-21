@@ -1229,9 +1229,10 @@ fn chain_profile(
     }
 }
 
-/// A9: the fact of one image, its path relative to the file of the layer that wrote it. The
-/// absence of a file is told by the file system, not by the words of the read's error
-/// (`hbs_cli.md` 8.2: those are the system's).
+/// A9: the fact of one image, its path relative to the file of the layer that wrote it, read
+/// with the format and the base its entry declares (a raw binary only where it is declared,
+/// `hbs_files.md` 22). The absence of a file is told by the file system, not by the words of
+/// the read's error (`hbs_cli.md` 8.2: those are the system's).
 fn image_state(layer: &Path, image: &Image) -> ImageState {
     let Ok(path) = resolve_sibling(layer, &image.path.value) else {
         return ImageState::Unreadable {
@@ -1239,7 +1240,7 @@ fn image_state(layer: &Path, image: &Image) -> ImageState {
         };
     };
     match read_input(&path, None) {
-        Ok(file) => match image_segments(&file.bytes, image.base) {
+        Ok(file) => match image_segments(&file.bytes, image.format, image.base) {
             Ok(segments) => ImageState::Present {
                 digest: file.digest,
                 segments: segments.segments,

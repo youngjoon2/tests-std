@@ -1,9 +1,11 @@
-//! `image_segments` (`hbs_files.md` 22): byte cases of the three formats and their refusals.
+//! `image_segments` (`hbs_files.md` 22): byte cases of the three formats and their refusals,
+//! and stage 3's rule of the declared format (a raw binary only where it is declared).
 //! The ELF files are laid out here field by field from the ELF specification (32 and 64 bits,
 //! both byte orders); the Intel HEX texts are written by hand with their checksums worked out
 //! in the comments; the place of each refusal is counted by hand, with the excerpt of a HEX
 //! text there. The two example images give `segments_elf_ecu()`.
 
+use hbs_bench::ImageFormat as DeclaredFormat;
 use hbs_files::fixtures::{ELF_ECU_A, ELF_ECU_B, segments_elf_ecu};
 use hbs_files::{IMAGE_BYTES_MAX, ImageError, ImageFormat, ImageSegments, image_segments};
 use hbs_schema::AddressRange;
@@ -110,11 +112,17 @@ fn elf(wide: bool, big: bool, headers: &[Header], data: &[u8]) -> Vec<u8> {
 
 #[test]
 fn the_example_images_give_their_one_load_segment() {
-    assert_eq!(image_segments(ELF_ECU_A, None), Ok(segments_elf_ecu()));
-    assert_eq!(image_segments(ELF_ECU_B, None), Ok(segments_elf_ecu()));
+    assert_eq!(
+        image_segments(ELF_ECU_A, None, None),
+        Ok(segments_elf_ecu())
+    );
+    assert_eq!(
+        image_segments(ELF_ECU_B, None, None),
+        Ok(segments_elf_ecu())
+    );
     // A base is not used for ELF.
     assert_eq!(
-        image_segments(ELF_ECU_A, Some(0x2000_0000)),
+        image_segments(ELF_ECU_A, None, Some(0x2000_0000)),
         Ok(segments_elf_ecu())
     );
 }
@@ -153,7 +161,7 @@ fn every_class_and_byte_order_gives_the_load_segments_by_physical_address() {
         ];
         let bytes = elf(wide, big, &headers, &[0xAA; 12]);
         assert_eq!(
-            image_segments(&bytes, None),
+            image_segments(&bytes, None, None),
             segments(
                 ImageFormat::Elf,
                 &[(0x0800_0000, 0x0800_0007), (0x2000_0000, 0x2000_0003)]
@@ -173,7 +181,7 @@ fn every_class_and_byte_order_gives_the_load_segments_by_physical_address() {
         &[1, 2],
     );
     assert_eq!(
-        image_segments(&high, None),
+        image_segments(&high, None, None),
         segments(
             ImageFormat::Elf,
             &[(0xFFFF_0000_0000_0000, 0xFFFF_0000_0000_0001)]
@@ -186,38 +194,38 @@ fn every_class_and_byte_order_gives_the_load_segments_by_physical_address() {
 fn a_broken_elf_is_refused_at_its_fault() {
     // A short identification and a short header: at their end.
     assert_eq!(
-        refused(image_segments(b"\x7FELF", None)),
+        refused(image_segments(b"\x7FELF", None, None)),
         (ImageFormat::Elf, 4, None)
     );
     assert_eq!(
-        refused(image_segments(&ELF_ECU_A[..40], None)),
+        refused(image_segments(&ELF_ECU_A[..40], None, None)),
         (ImageFormat::Elf, 40, None)
     );
     // A class or a byte order that is neither: at its byte.
     let mut class = ELF_ECU_A.to_vec();
     class[4] = 3;
     assert_eq!(
-        refused(image_segments(&class, None)),
+        refused(image_segments(&class, None, None)),
         (ImageFormat::Elf, 4, None)
     );
     let mut order = ELF_ECU_A.to_vec();
     order[5] = 0;
     assert_eq!(
-        refused(image_segments(&order, None)),
+        refused(image_segments(&order, None, None)),
         (ImageFormat::Elf, 5, None)
     );
     // The program header table outside the file: at `e_phoff` (byte 28 of ELF32).
     let mut table = ELF_ECU_A.to_vec();
     table[28] = 90;
     assert_eq!(
-        refused(image_segments(&table, None)),
+        refused(image_segments(&table, None, None)),
         (ImageFormat::Elf, 28, None)
     );
     // Program header entries shorter than a program header: at `e_phentsize` (42).
     let mut entry = ELF_ECU_A.to_vec();
     entry[42] = 16;
     assert_eq!(
-        refused(image_segments(&entry, None)),
+        refused(image_segments(&entry, None, None)),
         (ImageFormat::Elf, 42, None)
     );
     // The count kept in a section header (0xFFFF): at `e_phnum` (44).
@@ -225,14 +233,14 @@ fn a_broken_elf_is_refused_at_its_fault() {
     count[44] = 0xFF;
     count[45] = 0xFF;
     assert_eq!(
-        refused(image_segments(&count, None)),
+        refused(image_segments(&count, None, None)),
         (ImageFormat::Elf, 44, None)
     );
     // The data of the load segment outside the file: at its `p_offset` (52 + 4).
     let mut data = ELF_ECU_A.to_vec();
     data[56] = 90;
     assert_eq!(
-        refused(image_segments(&data, None)),
+        refused(image_segments(&data, None, None)),
         (ImageFormat::Elf, 56, None)
     );
     // A segment that ends past the last address: at its `p_filesz` (64 + 32 of the first
@@ -249,7 +257,7 @@ fn a_broken_elf_is_refused_at_its_fault() {
         &[0; 16],
     );
     assert_eq!(
-        refused(image_segments(&past, None)),
+        refused(image_segments(&past, None, None)),
         (ImageFormat::Elf, 96, None)
     );
     // Two load segments that overlap: at the later program header (52 + 32).
@@ -273,7 +281,7 @@ fn a_broken_elf_is_refused_at_its_fault() {
         &[0; 8],
     );
     assert_eq!(
-        refused(image_segments(&overlap, None)),
+        refused(image_segments(&overlap, None, None)),
         (ImageFormat::Elf, 84, None)
     );
 }
@@ -286,19 +294,19 @@ fn intel_hex_gives_its_data_joined_and_sorted() {
     // 04 00 00 00 01 02 03 04: sum 0E, checksum F2. 00 00 00 01: sum 01, checksum FF.
     let one = ":0400000001020304F2\n:00000001FF\n";
     assert_eq!(
-        image_segments(one.as_bytes(), None),
+        image_segments(one.as_bytes(), None, None),
         segments(ImageFormat::IntelHex, &[(0, 3)])
     );
     // A base is not used for Intel HEX.
     assert_eq!(
-        image_segments(one.as_bytes(), Some(0x8000)),
+        image_segments(one.as_bytes(), None, Some(0x8000)),
         segments(ImageFormat::IntelHex, &[(0, 3)])
     );
     // 02 00 04 00 05 06: sum 11, checksum EF (contiguous with the first record);
     // 01 00 10 00 07: sum 18, checksum E8 (apart).
     let joined = "  \r\n:0100100007e8\r\n:0400000001020304f2\r\n:020004000506EF\r\n:00000001FF\r\n";
     assert_eq!(
-        image_segments(joined.as_bytes(), None),
+        image_segments(joined.as_bytes(), None, None),
         segments(ImageFormat::IntelHex, &[(0, 5), (0x10, 0x10)])
     );
     // 02 00 00 04 08 00: sum 0E, checksum F2 (linear 0x0800_0000); 02 00 00 02 10 00: sum 14,
@@ -308,7 +316,7 @@ fn intel_hex_gives_its_data_joined_and_sorted() {
     let based = ":020000040800F2\n:0100000000FF\n:020000021000EC\n:0400000300003800C1\n\
                  :04000005080000ED02\n:01000000AA55\n:00000001FF\n";
     assert_eq!(
-        image_segments(based.as_bytes(), None),
+        image_segments(based.as_bytes(), None, None),
         segments(
             ImageFormat::IntelHex,
             &[(0x1_0000, 0x1_0000), (0x0800_0000, 0x0800_0000)]
@@ -316,7 +324,7 @@ fn intel_hex_gives_its_data_joined_and_sorted() {
     );
     // The end record may close the file without a line break.
     assert_eq!(
-        image_segments(b":0400000001020304F2\n:00000001FF", None),
+        image_segments(b":0400000001020304F2\n:00000001FF", None, None),
         segments(ImageFormat::IntelHex, &[(0, 3)])
     );
 }
@@ -324,7 +332,7 @@ fn intel_hex_gives_its_data_joined_and_sorted() {
 /// The refusals of Intel HEX, at the byte where the fault is, with the excerpt there.
 #[test]
 fn a_broken_intel_hex_is_refused_at_its_fault_with_the_excerpt() {
-    let hex = |text: &[u8]| refused(image_segments(text, None));
+    let hex = |text: &[u8]| refused(image_segments(text, None, None));
     // No end record: at the end, line 2 column 1 of an empty line.
     assert_eq!(
         hex(b":0400000001020304F2\n"),
@@ -433,52 +441,137 @@ fn a_broken_intel_hex_is_refused_at_its_fault_with_the_excerpt() {
     );
 }
 
-/// A raw binary needs a base and is one segment over its length; the format is the content's,
-/// never a name's.
+/// A raw binary is read only where the profile declares it (`format = "binary"`, OD-34 (a)): then
+/// it needs a base and is one segment over its length. Catches: a declared binary read without
+/// its base, a segment of another length, an end past the last address taken.
 #[test]
-fn a_raw_binary_is_one_segment_at_its_base() {
+fn a_declared_raw_binary_is_one_segment_at_its_base() {
+    let binary = Some(DeclaredFormat::Binary);
     assert_eq!(
-        image_segments(b"\x00\x01\x02", Some(0x0800_0000)),
+        image_segments(b"\x00\x01\x02", binary, Some(0x0800_0000)),
         segments(ImageFormat::Binary, &[(0x0800_0000, 0x0800_0002)])
     );
     assert_eq!(
-        image_segments(b"\x00\x01\x02", None),
+        image_segments(b"\x00\x01\x02", binary, None),
         Err(ImageError::BaseMissing)
     );
     // A text that does not start with `:` is no HEX file; an ELF magic later in the bytes is
     // no ELF file.
     assert_eq!(
-        image_segments(b"x:00000001FF\n", Some(0)),
+        image_segments(b"x:00000001FF\n", binary, Some(0)),
         segments(ImageFormat::Binary, &[(0, 12)])
     );
     assert_eq!(
-        image_segments(b" \x7FELF", Some(0x10)),
+        image_segments(b" \x7FELF", binary, Some(0x10)),
         segments(ImageFormat::Binary, &[(0x10, 0x14)])
     );
     assert_eq!(
-        image_segments(b"\x00", Some(u64::MAX)),
+        image_segments(b"\x00", binary, Some(u64::MAX)),
         segments(ImageFormat::Binary, &[(u64::MAX, u64::MAX)])
     );
     assert_eq!(
-        refused(image_segments(b"\x00\x01\x02", Some(u64::MAX - 1))),
+        refused(image_segments(b"\x00\x01\x02", binary, Some(u64::MAX - 1))),
         (ImageFormat::Binary, 2, None)
     );
 }
 
-/// No bytes is `Empty`, with or without a base; more than `IMAGE_BYTES_MAX` is `TooLarge`.
+/// Without a declared format, bytes that are neither ELF nor Intel HEX are `FormatUnknown`,
+/// with a base or not: a broken ELF (no magic) is never read as a raw binary (stage 3 gate item
+/// I8, design 7). Catches: the stage-2 rule (a base makes anything a raw binary), a reason
+/// given as another refusal.
+#[test]
+fn bytes_of_no_declared_format_that_are_neither_elf_nor_hex_are_refused() {
+    for bytes in [
+        &b"\x00\x01\x02"[..],
+        &b"x:00000001FF\n"[..],
+        &b" \x7FELF"[..],
+        &ELF_ECU_A[1..],
+    ] {
+        assert_eq!(
+            image_segments(bytes, None, None),
+            Err(ImageError::FormatUnknown)
+        );
+        assert_eq!(
+            image_segments(bytes, None, Some(0x0800_0000)),
+            Err(ImageError::FormatUnknown)
+        );
+    }
+}
+
+/// A declared format is read when the content is that format and refused when it is another:
+/// `elf` and `ihex` are read from their content (the base is not used), and a declared format
+/// the content is not is `FormatMismatch` with what the content is. Catches: a declaration
+/// not held against the content, a mismatch read as the content's format, `found` made up.
+#[test]
+fn a_declared_format_is_held_against_the_content() {
+    let hex = ":0400000001020304F2\n:00000001FF\n";
+    assert_eq!(
+        image_segments(ELF_ECU_A, Some(DeclaredFormat::Elf), Some(0x10)),
+        Ok(segments_elf_ecu())
+    );
+    assert_eq!(
+        image_segments(hex.as_bytes(), Some(DeclaredFormat::IntelHex), None),
+        segments(ImageFormat::IntelHex, &[(0, 3)])
+    );
+    let mismatch = |declared, found| Err(ImageError::FormatMismatch { declared, found });
+    assert_eq!(
+        image_segments(ELF_ECU_A, Some(DeclaredFormat::Binary), Some(0)),
+        mismatch(ImageFormat::Binary, Some(ImageFormat::Elf))
+    );
+    assert_eq!(
+        image_segments(hex.as_bytes(), Some(DeclaredFormat::Binary), Some(0)),
+        mismatch(ImageFormat::Binary, Some(ImageFormat::IntelHex))
+    );
+    assert_eq!(
+        image_segments(hex.as_bytes(), Some(DeclaredFormat::Elf), None),
+        mismatch(ImageFormat::Elf, Some(ImageFormat::IntelHex))
+    );
+    assert_eq!(
+        image_segments(ELF_ECU_A, Some(DeclaredFormat::IntelHex), None),
+        mismatch(ImageFormat::IntelHex, Some(ImageFormat::Elf))
+    );
+    assert_eq!(
+        image_segments(b"\x00\x01", Some(DeclaredFormat::Elf), Some(0)),
+        mismatch(ImageFormat::Elf, None)
+    );
+    assert_eq!(
+        image_segments(b"\x00\x01", Some(DeclaredFormat::IntelHex), Some(0)),
+        mismatch(ImageFormat::IntelHex, None)
+    );
+    // A broken ELF declared `elf` is refused at its fault, not read otherwise.
+    assert_eq!(
+        refused(image_segments(
+            &ELF_ECU_A[..40],
+            Some(DeclaredFormat::Elf),
+            None
+        ))
+        .0,
+        ImageFormat::Elf
+    );
+}
+
+/// No bytes is `Empty`, with or without a base or a format; more than `IMAGE_BYTES_MAX` is
+/// `TooLarge`.
 #[test]
 fn empty_and_too_large_are_refused_before_the_format() {
-    assert_eq!(image_segments(b"", None), Err(ImageError::Empty));
-    assert_eq!(image_segments(b"", Some(0)), Err(ImageError::Empty));
+    let binary = Some(DeclaredFormat::Binary);
+    assert_eq!(image_segments(b"", None, None), Err(ImageError::Empty));
+    assert_eq!(image_segments(b"", binary, Some(0)), Err(ImageError::Empty));
     let bound = usize::try_from(IMAGE_BYTES_MAX).unwrap();
     let mut bytes = vec![0u8; bound];
     assert_eq!(
-        image_segments(&bytes, Some(0)),
+        image_segments(&bytes, binary, Some(0)),
         segments(ImageFormat::Binary, &[(0, IMAGE_BYTES_MAX - 1)])
     );
     bytes.push(0);
     assert_eq!(
-        image_segments(&bytes, Some(0)),
+        image_segments(&bytes, binary, Some(0)),
+        Err(ImageError::TooLarge {
+            limit: IMAGE_BYTES_MAX
+        })
+    );
+    assert_eq!(
+        image_segments(&bytes, None, None),
         Err(ImageError::TooLarge {
             limit: IMAGE_BYTES_MAX
         })

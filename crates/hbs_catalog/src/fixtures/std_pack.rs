@@ -917,6 +917,8 @@ pub(super) fn verb(
         requires_fresh: Vec::new(),
         confirmed_by: None,
         pair: None,
+        released_by: None,
+        spans: Vec::new(),
         timing: None,
         typical: None,
         title: None,

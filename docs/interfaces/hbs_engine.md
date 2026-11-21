@@ -5,7 +5,7 @@
 - 크레이트: `hbs_engine`. 순수 계층의 다섯째 층이다. `hbs_text`, `hbs_schema`, `hbs_script`, `hbs_catalog`, `hbs_bench`, `hbs_plan`과, 허가된 예외로 `hbs_record`에 의존한다(엔진이 기록 줄을 `hbs_record::EventBody`로 낸다. 호스트에 사본 모델이 없다). 시험에서만 `proptest`와 `hbs_sim`을 쓴다. `hbs_sim`은 일반 의존이 될 수 없다: 엔진은 쌍둥이를 모른다.
 - 하는 일: 돌 수 있는 계획 하나를 한 실행으로 돈다. 호스트가 넣는 입력(`Input`)마다 호스트가 할 일(`Effect`)을 순서대로 돌려주는 상태 기계다(OD-1). 모든 장비 호출을 가드에 통과시키고, 창 안의 판정 줄을 표본으로 판정하고, 끝에서 연 역할을 안전화하고, 기록의 줄을 낸다.
 - 하지 않는 일: IO, 시계, 스레드가 없다. 시간은 입력의 `now`와 `at`으로만 안다. 프로토콜과 필드 이름을 모른다(`hbs_wire`). 파일을 읽지 않고 다이제스트를 계산하지 않는다. 기록의 번호와 원천을 매기지 않는다(`hbs_run_store`). 결과와 종료 코드를 접지 않는다(`hbs_record::fold`). 응답을 해석하지 않는다: 알아듣지 못한 응답은 호스트가 이미 `Unknown(NotUnderstood)`로 바꿔 넘긴다.
-- 상태: 계약 21의 표면은 구현되었다(구현 꾸러미 S1-11, ACC-1.5. 별도 검토 뒤 수정 회차 하나). 2절의 표면은 모두 3~7절대로 동작한다. 계약 29의 단위 29d(꾸러미 S2-C3 행 i1)가 16절에서 표면과 동작을 넓혔다. 구현 꾸러미 S2-N14가 그 동작을 세 행으로 채운다. 행 r1(노드와 범위)이 계획을 1단계 모양으로 낮추던 길을 없앴다: 엔진은 계약 25의 계획 IR을 그대로 걷는다(`src/walk.rs`). 행 r2(스트림)가 묶음 B의 입력과 효과(구독, 장벽, 스트림 메시지, 잡기), 워터마크, 사건 읽기를 관찰하는 줄을 채웠다(`src/stream.rs`, 16.27절). 행 r3(시나리오와 마무리)이 시나리오 일곱을 기준 기록에 대어 닫고(`tests/stage_two/scenarios.rs`, 16.15절), `EngineError::NotInThisStage`를 없앴다(16.2절, 16.29절). 이 크레이트에 단계 골격은 없다. 별도 검토 뒤 수정 회차 하나가 세 행으로 결함과 계약의 문제를 고쳤다(꾸러미 S2-C 결정 47절: 16.31~16.33절). 이 판의 엔진이 돌리지 않는 선언(파생 읽기, 필수 매개변수가 있는 안전 동작)은 `EngineError::Unsupported`로 적힌 한계다(3절).
+- 상태: 계약 21의 표면은 구현되었다(구현 꾸러미 S1-11, ACC-1.5. 별도 검토 뒤 수정 회차 하나). 2절의 표면은 모두 3~7절대로 동작한다. 계약 29의 단위 29d(꾸러미 S2-C3 행 i1)가 16절에서 표면과 동작을 넓혔다. 구현 꾸러미 S2-N14가 그 동작을 세 행으로 채운다. 행 r1(노드와 범위)이 계획을 1단계 모양으로 낮추던 길을 없앴다: 엔진은 계약 25의 계획 IR을 그대로 걷는다(`src/walk.rs`). 행 r2(스트림)가 묶음 B의 입력과 효과(구독, 장벽, 스트림 메시지, 잡기), 워터마크, 사건 읽기를 관찰하는 줄을 채웠다(`src/stream.rs`, 16.27절). 행 r3(시나리오와 마무리)이 시나리오 일곱을 기준 기록에 대어 닫고(`tests/stage_two/scenarios.rs`, 16.15절), `EngineError::NotInThisStage`를 없앴다(16.2절, 16.29절). 이 크레이트에 단계 골격은 없다. 별도 검토 뒤 수정 회차 하나가 세 행으로 결함과 계약의 문제를 고쳤다(꾸러미 S2-C 결정 47절: 16.31~16.33절). 이 판의 엔진이 돌리지 않는 선언(파생 읽기, 안전 동작의 규칙을 어기는 타입, 인자를 단 `start`)은 `EngineError::Unsupported`로 적힌 한계다(3절. 뒤의 둘은 계약 변경 S3-CS 행 CS-a가 2단계의 "필수 매개변수가 있는 안전 동작" 자리에 두었다).
 
 ## 1. 근거
 
@@ -41,9 +41,9 @@ impl RunTarget { pub fn source(&self) -> Source; pub fn clock(&self) -> ClockNam
 pub struct RunConfig { pub target: RunTarget, pub call_deadline_ms: u64 }             // + Copy
 
 pub enum EngineError { ContextMismatch { role: Name },
-    Unsupported { role: Name, member: Name, cause: UnsupportedCause },                 // S2-N14 수정 회차(결정 47의 C8, C10), 3절
+    Unsupported { role: Name, member: Name, cause: UnsupportedCause },                 // S2-N14 수정 회차(결정 47의 C8), S3-CS CS-a, 3절
     UnexpectedInput { detail: String }, AlreadyFinished }
-pub enum UnsupportedCause { DerivedReading, SafeVerbParams }                           // + Copy. S2-N14 수정 회차
+pub enum UnsupportedCause { DerivedReading, SafeVerbRule, StartArguments }            // + Copy. S2-N14 수정 회차, S3-CS CS-a(SafeVerbParams를 대신한다)
 pub struct Engine { /* 비공개 */ }                                                     // Debug만
 impl Engine {
     pub fn new(plan: RunnablePlan, registry: Arc<Registry>, dut: Arc<DutProfile>, config: RunConfig) -> Result<Engine, EngineError>;
@@ -140,11 +140,12 @@ pub enum RunEnd { Completed, PortLost }                                         
 - 가드는 선언이 기술하지 않는 호출을 지나보내지 않는다(계획 2.3절). 선언에 없는 인자를 단 호출과 필수 인자가 빠진 호출은 장비 쪽의 판단에 맡기지 않고 엔진이 생기기 전에 거부한다(5번). 계획기는 같은 것을 `arg-unknown`과 `arg-missing`으로 거부하므로, 이 점검에 걸리는 계획은 계획을 지은 선언과 엔진에 준 선언이 다른 것뿐이다.
 - `new`는 인자의 값을 보지 않는다. 한계가 붙은 인자의 값은 호출마다 가드가 본다(6.1절). 1단계 `supply@1`의 인자는 모두 한계가 붙어 있다.
 - `new`는 한계를 보지 않는다. 한계는 호출마다 가드가 본다. 그래서 계획기가 넓은 한계로 지은 계획도 좁은 프로필로 돌면 가드가 거부한다(11절의 `limit_runtime`).
-- **이 판의 엔진이 돌리지 않는 선언**(꾸러미 S2-N14 수정 회차, 꾸러미 S2-C 결정 47절의 C8과 C10). 위의 모든 `ContextMismatch` 뒤에, 계획의 역할 차례로 아래 둘 가운데 하나가 있는 첫 역할이 `Err(EngineError::Unsupported { role, member, cause })`다. 한 역할 안에서는 1이 먼저다.
+- **이 판의 엔진이 돌리지 않는 선언**(꾸러미 S2-N14 수정 회차, 꾸러미 S2-C 결정 47절의 C8. 2와 3은 계약 변경 S3-CS 행 CS-a). 위의 모든 `ContextMismatch` 뒤에, 계획의 역할 차례로 아래 셋 가운데 하나가 있는 첫 역할이 `Err(EngineError::Unsupported { role, member, cause })`다. 한 역할 안에서는 1, 2, 3의 차례다.
   1. 그 역할의 파생 읽기(`Reading::derived`)를 관찰하는 줄이 있다(창의 `expect`와 `never`, 창 안 `let`, `watch never`): `member`는 계획 차례로 첫 그런 줄의 읽기이고 `cause`는 `UnsupportedCause::DerivedReading`이다. 그 값을 셈할 추출기(`hbs_catalog.md` 16.4절의 `number`: 패턴의 문법, 뽑는 수, 단위를 붙이는 규칙, 맞지 않는 줄의 답)의 글이 이 문서에 없고, 엔진은 그것을 지어내지 않는다. 선언이 그 읽기에 필드를 달아도(복호기가 내지 않는 손 지은 타입) 같다. 설계가 사건 읽기를 두지 않는 자리의 관찰은 그 앞의 `ContextMismatch`다(E9).
-  2. 그 역할의 안전 동작(그 역할의 위치에서 `DeviceType::safe_for`가 주는 `Reach`의 동작)이 필수 매개변수(`Param::required`)를 선언한다: `member`는 그 동작이고 `cause`는 `UnsupportedCause::SafeVerbParams`다. 엔진은 안전 동작을 인자 없이 부른다(범위의 해제 H2, 저장하는 안전 계획 16.12절): 그 매개변수에 줄 값이 없고, 값을 지어내지 않는다. 기본값이 있는 매개변수는 필수가 아니므로 이 갈래에 들지 않는다.
+  2. 그 역할의 타입이 안전 동작의 규칙(`hbs_catalog.md` 26.1절, 관문 I3, ADR 0032 F)을 어긴다: 타입의 안전 상태(고정 안전 상태, 또는 동작을 보내는 위치 모두. 역할이 고른 위치만이 아니다) 가운데 그 동작이 안전 쪽으로 `de_energize`가 아니거나 매개변수(필수든 기본값이 있든)를 선언하는 것이 있다. 규칙은 `hbs_catalog::safe_verb_faults(&타입.safe, &타입.verbs)` 하나이고 타입 파일의 복호기가 같은 함수를 부른다(N 계획 T-7). `member`는 선언 차례로 첫 그런 안전 상태의 동작이고 `cause`는 `UnsupportedCause::SafeVerbRule`이다. 엔진은 안전 동작을 인자 없이 부르고(범위의 해제 H2, 저장하는 안전 계획 16.12절) 선언된 기본값을 채우지 않는다(꾸러미 S2-C 결정 49절의 4). 팩 자리에서 온 타입은 복호기가 이미 거부하므로 이 갈래는 손으로 지은 타입에만 선다. 2단계의 갈래 `SafeVerbParams`(필수 매개변수만, 역할의 위치만, 결정 47절의 C10)를 이것이 대신한다.
+  3. 그 역할의 `start` 줄이 스트림에 인자를 준다(`PlanStart::args`가 비지 않았다. 계획기가 채운 선언된 기본값도 인자다): `member`는 계획 차례로 첫 그런 줄의 스트림이고 `cause`는 `UnsupportedCause::StartArguments`다. `Effect::Subscribe`에는 인자가 없어 엔진은 그 인자를 보낼 수 없고, 보내지 않은 채 도는 실행은 그 줄이 말한 실행이 아니다(묶음 B 동결의 이름 붙인 한계 7, 꾸러미 S2-C 결정 57절의 3, 16.26절의 3). 인자 없는 `start`는 그대로 돈다.
 
-  두 경우 모두 선언은 맞으므로 `ContextMismatch`(`hbs_cli.md` 8.4절의 "내부 결함")가 아니다. 이것은 단계 골격이 아니라 이 판의 엔진에 적힌 한계이고 3단계의 엔진 완성이 다시 본다. 사용자 글은 `hbs_cli.md` 8.4절의 `쓸 수 없음(<역할>.<멤버>: <까닭>)`이다. `roles_to_open`도 같은 답을 준다(16.9절): 호스트는 아무것도 열기 전에 그 오류로 멈춘다.
+  세 경우 모두 선언과 계획은 맞으므로 `ContextMismatch`(`hbs_cli.md` 8.4절의 "내부 결함")가 아니다. 1과 3은 단계 골격이 아니라 이 판의 엔진에 적힌 한계이고, 2는 타입이 어긴 안전 규칙이다. 사용자 글은 `hbs_cli.md` 8.4절의 `쓸 수 없음(<역할>.<멤버>: <까닭>)`이다. `roles_to_open`도 같은 답을 준다(16.9절): 호스트는 아무것도 열기 전에 그 오류로 멈춘다.
 
 ## 4. 구동
 
@@ -773,7 +774,7 @@ S2-N14가 이 표에서 자기 시험을 쓴다(W-6). 계획과 프로필은 손
 |---|---|
 | 스트림으로 하는 레벨 판정 | 2단계에 없다(OD-56 (a)). 묶음 B는 레벨 스트림의 소비자 없이 얼어붙었다: 이름 붙인 한계 1, 닫는 것은 계약 32(`hbs_wire.md` 14.1절) |
 | 어댑터 시각과 워터마크를 엔진 시계로 옮기기(벤치) | 계약 32(묶음 B 동결의 이름 붙인 한계 2, `hbs_wire.md` 14.1절) |
-| `start … arg=v`의 인자를 보내기 | 묶음 B 동결의 이름 붙인 한계 7: 맞춤은 인자를 받지만 `Effect::Subscribe`에 인자가 없다. 3단계에 사용자 팩을 읽기 전에 `Engine::new`가 인자를 단 `start`를 거부한다(꾸러미 S2-C 결정 57절의 3, 16.26절의 3) |
+| `start … arg=v`의 인자를 보내기 | 묶음 B 동결의 이름 붙인 한계 7: 맞춤은 인자를 받지만 `Effect::Subscribe`에 인자가 없다. 사용자 팩을 읽기 전에 `Engine::new`가 인자를 단 `start`를 `Unsupported`의 `StartArguments`로 거부한다(꾸러미 S2-C 결정 57절의 3, 16.26절의 3, 3절의 3. 계약 변경 S3-CS 행 CS-a가 넣었다) |
 | 판정 줄이 없는 노드의 오류 원인을 적는 줄 | 3단계 기록 계약(묶음 B 동결의 이름 붙인 한계 9, 꾸러미 S2-C 결정 49절의 2, 16.11절) |
 | `teardown` 전체의 기한 | 계약 32(OD-59) |
 | 안전 동작이 아닌 동작이 켠 것을 내리는 규칙 | 3단계 안전 관문의 항목(16.10절) |
@@ -791,7 +792,7 @@ S2-N14가 이 표에서 자기 시험을 쓴다(W-6). 계획과 프로필은 손
 | `runs` | `delayed_window`, `full_window`, `two_windows`, `block_window`, `call_window`, `hold_*`(줄을 찾음, 맞지 않는 표본이 끊음, 시간 빈틈이 끊음, `D` < `p`), `let_*`(창 밖, 읽기 실패, 창 안, 창 안에서 값 없음, 약한 출처), `wait_until_*`(맞음, 기한) |
 | `scopes` | `scope_*`(`on fail continue`와 `stop`, 파일 `setup` 실패, 건너뜀, 겹친 반복), `watch_*`(깨끗한 끝, 대기 중 위반과 `continue`, 풀 때 빈틈), `release_*`(테스트 끝, 새것부터, 파일 끝 `teardown` 안과 `teardown` 없이(fold), 놓기 실패, 시작하지 않은 핸들과 엔진이 멈춘 핸들) |
 | `guard` | 신원 확인(F35의 기본값), 다시 읽지 않음, `identity_mismatch`, `identity_unreadable`(넷), 확인 불가 뒤 다시 읽음, `identity_mismatch_after_unverifiable`(F7), `[identify]` 없는 `effect_refused`, `region_unreadable`(사실 없음, 항목 없음, 영역 밖 주소), `group_not_offered`(동작, 읽기), `rating_refused`, `allow_unguarded`. 수정 회차 행 r1(16.31절): 다른 타입의 주소와 이미지 인자(F1), 영역 끝에 걸친 이미지 구간과 읽지 못한 이미지(F10), 알리지 않은 그룹의 구독(C5), 신원이 읽는 역할을 엶(C4) |
-| `declarations` | "모름" 낱말(L5: 창 밖 `expect`, 창의 줄), `confirm_not_known`, `safe_order_declared`, `safe_order_partial`, `position_sends_nothing`, 안전 쪽에 따른 효과. 수정 회차 행 r1: 필수 매개변수가 있는 안전 동작의 `Unsupported`(C10, 16.31절) |
+| `declarations` | "모름" 낱말(L5: 창 밖 `expect`, 창의 줄), `confirm_not_known`, `safe_order_declared`, `safe_order_partial`, `position_sends_nothing`, 안전 쪽에 따른 효과. 수정 회차 행 r1: 필수 매개변수가 있는 안전 동작의 `Unsupported`(C10, 16.31절). 계약 변경 S3-CS 행 CS-a가 그 시험을 안전 동작의 규칙으로 바꿨다: 매개변수(필수와 기본값이 있는 것)가 있는 안전 동작의 `SafeVerbRule`, 그리고 `hbs_catalog::fixtures::safe_verb_cases`의 사례마다 복호기와 같은 답(`the_engine_refuses_each_case_of_the_safe_verb_rule_the_decoder_refuses`) |
 | `streams`(행 r2) | `event_pass_early`, `event_before_barrier`, `absence_without_watermark`, `absence_nothing_observed`, `fail_without_watermark`, `foreign_clock_watermark`(C10의 `through_raw`와 함께), `seq_gap`(C13), `edge_item`, `unknown_earlier_bound`, `raw_item`, `weak_item`, `mark_failed`, `subscribe_failed`, 사건 줄의 `delayed_window`, `full_window`, `two_windows`, `block_window`, `call_window`, 사건 감시(대기 중 위반, 동작의 답 중 위반, 풀 때 통과와 빈틈), 사건의 창 안 `let`(값, 실패, 공백), 거르개 인자, `stream_outside_window`, `port_lost_in_stream`(걸린 장벽, 무장한 관찰자의 줄 없음), 잡기(H4), 자리에 맞지 않는 스트림 입력(V5, 4.4절), 거절된 구독의 메시지, 사건 읽기 `always`의 `ContextMismatch`, 파생 읽기의 `Unsupported`(수정 회차 행 r3, C8: 창의 `expect`와 `never`, 창 안 `let`, `watch never`, 필드를 단 손 지은 타입, `roles_to_open`의 같은 답, 맞춤 뒤의 차례) |
 | `scenarios`(행 r3) | 16.14절의 쌍둥이 포트(`Served`: 구독, `take_events`와 (순간, 구독, 낸 차례)의 메시지, `EVENT_ITEMS_MAX`로 나눔, 순간의 마지막 메시지에만 `through`, 대기의 이른 멈춤, 안전 요청의 항목마다 꺼냄)로 `s1_boot`, `s2_flash`(이미지 사실 `app`, `hbs_files.md` 15절의 구간), `s3_cycle`(첨부 `trace_s3_cycle()`과 함께), `suite`, `pair`(`--tag pair`), `demo_fan`(계약 30의 `registry_demo()`, `rig_a`)이 `events_<id>()`의 몸과 줄마다 같다. `stream_faults`는 대화록의 답을 주는 각본 포트(`Replay`)로 같다. `demo_fan_limit`은 돌 수 있는 계획이 없고 기준에 엔진의 줄이 없으며, 넓은 한계로 지은 같은 파일을 `rig_a`로 돌리면 가드가 정적 거부와 같은 한계 주석으로 거부한다. 결정성(같은 입력, 같은 효과). 수정 회차 행 r3: `stream_faults`의 열기는 대화록에서 손으로 적은 값이다(F14). 시각 0에 조건 없는 `emit`이 낸 사건은 구독에 가지 않는다(F15, 결정 33절의 5) |
 | `never`(꾸러미 S2-AN, 2단계 ACC 확인의 G3) | 레벨 `never`(L1)와 레벨 `watch never`(T1~T3). 창(블록 자리): 조건을 맞춘 첫 표본에서 실패(그 표본이 증거, 구간 [0, 1000] ms, 본문이 멈춤), 창 앞쪽의 맞는 표본에서도 그 자리에서 실패, 덮음이 온전하고 맞지 않는 표본 여섯이면 끝에서 통과, 길이 0인 창의 표본 하나는 판정 불가(표본 부족), 빈틈은 판정 불가(관측 공백). 감시: 깨끗하게 풀면 통과, 대기 중 위반은 그 순간 본문을 멈춤(`on fail continue`에도, 흐름 `stopped_on_watch`), 빈틈은 판정 불가(관측 공백), 무장한 순간에 풀린 감시의 표본 하나는 판정 불가(표본 부족). 엔진은 계약대로 판정했고 제품 코드는 바뀌지 않았다 |
@@ -897,7 +898,7 @@ S2-N14가 이 표에서 자기 시험을 쓴다(W-6). 계획과 프로필은 손
 
 1. **`roles_to_open`과 `[identify]`.** 16.9절은 도는 부분에 `destructive` 동작이 있으면 `[identify]`의 조건이 읽는 역할을 연다고 하지만, `roles_to_open(plan)`은 계획만 받아 프로필의 조건도 동작의 효과 등급도 모른다. 행 r1은 아무 줄도 쓰지 않는 역할을 열고(1단계 그대로), 줄이 쓰는 역할은 그 부분이 돌 때만 연다. 그래서 `[identify]`만 읽고 돌지 않는 부분이 쓰는 역할은 열리지 않고, 그 신원 읽기는 열지 않은 역할의 읽기가 된다(엔진은 `UnexpectedInput`으로 답한다). 표면(계약 29d)을 바꿀지, 사전 점검이 그 실행을 거절할지 정해야 한다. (수정 회차가 답했다: 꾸러미 S2-C 결정 47절의 C4, `roles_to_open`이 레지스트리와 프로필을 받는다. 16.31절)
 2. **(답함: 결정 49절의 2. 2단계의 한계이고 3단계 기록 계약이 닫는다, 묶음 B 동결의 이름 붙인 한계 9, `hbs_wire.md` 14.1절) 판정 줄이 없는 노드가 값 없는 이름을 읽을 때**(16.25절의 8). 동작, 대기, `start`, 반복은 줄 없이 돌지 않는다. 그 사실을 보일 기록 줄의 꼴이 없다(정직성 규칙 2).
-3. **(답함: 결정 57절의 3. 묶음 B 동결의 이름 붙인 한계 7이다: 맞춘 인자는 보내지 않고, 3단계에 사용자 팩을 읽기 전에 `Engine::new`가 인자를 단 `start`를 거부한다. 2단계에는 매개변수가 있는 스트림을 선언한 팩이 없다) `start`의 인자.** `Effect::Subscribe`에 인자가 없어 `start … arg=v`의 인자를 보낼 수 없다. std 팩에서 매개변수가 있는 스트림을 `start`하는 기준은 없다.
+3. **(답함: 결정 57절의 3. 묶음 B 동결의 이름 붙인 한계 7이다: 맞춘 인자는 보내지 않고, 3단계에 사용자 팩을 읽기 전에 `Engine::new`가 인자를 단 `start`를 거부한다. 2단계에는 매개변수가 있는 스트림을 선언한 팩이 없다. 계약 변경 S3-CS 행 CS-a가 그 거부를 넣었다: 3절의 3, `UnsupportedCause::StartArguments`) `start`의 인자.** `Effect::Subscribe`에 인자가 없어 `start … arg=v`의 인자를 보낼 수 없다. std 팩에서 매개변수가 있는 스트림을 `start`하는 기준은 없다.
 4. **알 수 없는 꼴의 최종 답**(행 r1의 16.2절의 2, 행 r2 뒤의 16.2절의 1). 마지막 행이 `NotInThisStage`를 없애면 역할 없는 갈래는 `UnexpectedInput`과 `AlreadyFinished`뿐이다. 계획 7.4절의 "역할 없는 오류 갈래"를 어느 것으로 할지 정해야 한다. (행 r3이 `UnexpectedInput`으로 읽었다. 16.29절의 1)
 5. (답함: 결정 57절의 1) 16.25절의 읽기 1~17의 확인.
 

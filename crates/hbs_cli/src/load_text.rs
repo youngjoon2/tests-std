@@ -10,7 +10,7 @@
 
 use std::path::{Path, PathBuf};
 
-use hbs_catalog::{PackPlace, PartProblem, PlaceProblem, RegistryProblem};
+use hbs_catalog::{PackPlace, PartProblem, PlaceProblem, RegistryProblem, ReleaseCause};
 use hbs_files::{ChainError, Excerpt, FindProjectError, ImageError, ImageFormat, TomlError};
 use hbs_plan::PreflightKind;
 use hbs_schema::{Diagnostic, Name, TypeName, UnitProblem};
@@ -224,15 +224,33 @@ pub(crate) fn image(error: &ImageError) -> String {
         ImageError::Malformed {
             format, at, detail, ..
         } => {
-            let format = match format {
-                ImageFormat::Elf => "ELF",
-                ImageFormat::IntelHex => "Intel HEX",
-                ImageFormat::Binary => "이진",
-            };
+            let format = format_word(*format);
             format!("{format} 형식이 아니다(바이트 {at}): {detail}")
         }
         ImageError::BaseMissing => "이진 파일에 base가 없다".to_owned(),
         ImageError::TooLarge { limit } => format!("{limit}바이트보다 크다"),
+        ImageError::FormatUnknown => {
+            "형식을 알 수 없다: ELF도 Intel HEX도 아니고 프로필이 이진을 선언하지 않았다".to_owned()
+        }
+        ImageError::FormatMismatch { declared, found } => {
+            let found = match found {
+                Some(found) => format_word(*found),
+                None => "ELF도 Intel HEX도 아님",
+            };
+            format!(
+                "선언한 형식과 내용이 다르다(선언: {}, 내용: {found})",
+                format_word(*declared)
+            )
+        }
+    }
+}
+
+/// The word of an image format in the image's facts.
+fn format_word(format: ImageFormat) -> &'static str {
+    match format {
+        ImageFormat::Elf => "ELF",
+        ImageFormat::IntelHex => "Intel HEX",
+        ImageFormat::Binary => "이진",
     }
 }
 
@@ -314,6 +332,28 @@ pub(crate) fn registry_problem<'a>(
             "hbs: 팩 {}: {file}: 타입 {id}에 쌍둥이가 없다. 그것은 제품 팩만 할 수 있다",
             pack.as_str()
         ),
+        RegistryProblem::ReleaseUnfit {
+            id,
+            pack,
+            file,
+            fault,
+        } => {
+            let verb = fault.verb.as_str();
+            let why = match &fault.cause {
+                ReleaseCause::Undeclared => format!(
+                    "동작 {verb}는 상태 쌍에 들지 않는 energize 동작인데 놓는 동작(released_by)을 선언하지 않았다"
+                ),
+                ReleaseCause::NotTaken { release } => format!(
+                    "동작 {verb}는 상태 쌍에 들지 않는 energize 동작이 아니어서 놓는 동작 {}를 선언하지 않는다",
+                    release.as_str()
+                ),
+                ReleaseCause::Unfit { release } => format!(
+                    "동작 {verb}의 놓는 동작 {}는 같은 그룹의 매개변수 없는 de_energize 동작이 아니다",
+                    release.as_str()
+                ),
+            };
+            format!("hbs: 팩 {}: {file}: 타입 {id}: {why}", pack.as_str())
+        }
         RegistryProblem::DuplicateType { id, packs } => format!(
             "hbs: 타입 {id}: 팩 {}가 함께 선언했다. 어느 쪽도 쓰지 않는다",
             names(packs)
@@ -515,12 +555,16 @@ mod tests {
 
     use std::path::{Path, PathBuf};
 
-    use hbs_catalog::{CommandId, PackPlace, PartProblem, PlaceProblem, RegistryProblem};
+    use hbs_catalog::{
+        CommandId, PackPlace, PartProblem, PlaceProblem, RegistryProblem, ReleaseCause,
+        ReleaseFault,
+    };
     use hbs_files::{
         ChainError, Excerpt, FindProjectError, ImageError, ImageFormat, InputError, TomlError,
     };
     use hbs_schema::{
-        Diagnostic, DiagnosticData, DiagnosticKind, Layer, Severity, TypeId, TypeName, UnitProblem,
+        Diagnostic, DiagnosticData, DiagnosticKind, Layer, Name, Severity, TypeId, TypeName,
+        UnitProblem,
     };
     use hbs_text::{ByteRange, Position};
 
@@ -555,6 +599,10 @@ mod tests {
 
     fn type_name(text: &str) -> TypeName {
         TypeName::new(text).unwrap()
+    }
+
+    fn name(text: &str) -> Name {
+        Name::new(text).unwrap()
     }
 
     fn command(text: &str) -> CommandId {
@@ -886,6 +934,31 @@ mod tests {
             image(&ImageError::TooLarge { limit: 67_108_864 }),
             "67108864바이트보다 크다"
         );
+        assert_eq!(
+            image(&ImageError::FormatUnknown),
+            "형식을 알 수 없다: ELF도 Intel HEX도 아니고 프로필이 이진을 선언하지 않았다"
+        );
+        assert_eq!(
+            image(&ImageError::FormatMismatch {
+                declared: ImageFormat::Binary,
+                found: Some(ImageFormat::Elf),
+            }),
+            "선언한 형식과 내용이 다르다(선언: 이진, 내용: ELF)"
+        );
+        assert_eq!(
+            image(&ImageError::FormatMismatch {
+                declared: ImageFormat::Elf,
+                found: Some(ImageFormat::IntelHex),
+            }),
+            "선언한 형식과 내용이 다르다(선언: ELF, 내용: Intel HEX)"
+        );
+        assert_eq!(
+            image(&ImageError::FormatMismatch {
+                declared: ImageFormat::IntelHex,
+                found: None,
+            }),
+            "선언한 형식과 내용이 다르다(선언: Intel HEX, 내용: ELF도 Intel HEX도 아님)"
+        );
     }
 
     fn folder_of(place: PackPlace, folder: &str) -> PathBuf {
@@ -1134,6 +1207,38 @@ mod tests {
         ];
         for (problem, words) in cases {
             assert_eq!(line_of(problem), words);
+        }
+        let release = |cause: ReleaseCause| RegistryProblem::ReleaseUnfit {
+            id: TypeId {
+                name: type_name("acme.fan"),
+                major: 1,
+            },
+            pack: acme.clone(),
+            file: "types/fan.type.toml".to_owned(),
+            fault: ReleaseFault {
+                verb: name("spin"),
+                cause,
+            },
+        };
+        for (cause, words) in [
+            (
+                ReleaseCause::Undeclared,
+                "hbs: 팩 acme: types/fan.type.toml: 타입 acme.fan@1: 동작 spin는 상태 쌍에 들지 않는 energize 동작인데 놓는 동작(released_by)을 선언하지 않았다",
+            ),
+            (
+                ReleaseCause::NotTaken {
+                    release: name("stop"),
+                },
+                "hbs: 팩 acme: types/fan.type.toml: 타입 acme.fan@1: 동작 spin는 상태 쌍에 들지 않는 energize 동작이 아니어서 놓는 동작 stop를 선언하지 않는다",
+            ),
+            (
+                ReleaseCause::Unfit {
+                    release: name("stop"),
+                },
+                "hbs: 팩 acme: types/fan.type.toml: 타입 acme.fan@1: 동작 spin의 놓는 동작 stop는 같은 그룹의 매개변수 없는 de_energize 동작이 아니다",
+            ),
+        ] {
+            assert_eq!(line_of(release(cause)), words);
         }
     }
 

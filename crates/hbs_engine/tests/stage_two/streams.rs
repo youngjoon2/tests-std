@@ -1533,3 +1533,63 @@ fn a_derived_reading_is_answered_after_the_fit() {
         not_run("uart", "number")
     );
 }
+
+/// The std console with a parameter `level` (an integer, with the default `1` when `defaulted`)
+/// on its stream `capture`: no std stream declares one (`hbs_catalog.md` 17.2).
+fn capture_with_level(defaulted: bool) -> Registry {
+    super::guard::std_with(|types| {
+        let capture = types
+            .iter_mut()
+            .filter(|declared| declared.id.name.as_str() == "console")
+            .flat_map(|declared| declared.streams.iter_mut())
+            .find(|stream| stream.name.as_str() == "capture");
+        let Some(capture) = capture else {
+            panic!("the std console has no capture");
+        };
+        let mut level = hbs_catalog::fixtures::param(name("level"), ValueType::Int, !defaulted);
+        level.default = defaulted.then_some(Value::Int(1));
+        capture.params.push(level);
+    })
+}
+
+/// A `start` that gives its stream arguments is not run (bundle B's named limit 7, S2-C
+/// decisions 57 item 3, the row S3-CS CS-a): `Effect::Subscribe` carries none, so `Engine::new`
+/// and `roles_to_open` refuse the plan before anything is opened, with the role, the stream and
+/// `StartArguments`; a default the planner put in the line's arguments is an argument too. A
+/// `start` without arguments runs as it did. Catches: the arguments dropped without a word (the
+/// run would not be the line's), a default taken for no argument, a `start` without arguments
+/// refused.
+#[test]
+fn a_start_with_arguments_is_not_run_and_one_without_runs() {
+    let refused = Err(EngineError::Unsupported {
+        role: name("uart"),
+        member: name("capture"),
+        cause: UnsupportedCause::StartArguments,
+    });
+    let with = |line: &str| {
+        format!("uses console uart\n\ntest Capture\n  {line}\n  wait 1 s\n  stop log\n")
+    };
+    for (registry, line) in [
+        (
+            capture_with_level(false),
+            "start uart.capture level=2 as log",
+        ),
+        (
+            capture_with_level(true),
+            "start uart.capture level=2 as log",
+        ),
+        (capture_with_level(true), "start uart.capture as log"),
+    ] {
+        let text = with(line);
+        let plan = runnable(&[&text], &registry, &dut_ecu_a());
+        assert_eq!(
+            roles_to_open(&plan, &registry, &dut_ecu_a()).map(|_| ()),
+            refused,
+            "{line}"
+        );
+        assert_eq!(answer(plan, registry, dut_ecu_a()), refused, "{line}");
+    }
+    let text = with("start uart.capture as log");
+    let plan = runnable(&[&text], &std_registry(), &dut_ecu_a());
+    assert_eq!(answer(plan, std_registry(), dut_ecu_a()), Ok(()));
+}

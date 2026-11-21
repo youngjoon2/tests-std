@@ -1,11 +1,14 @@
 //! Reading the segments an image file loads: ELF, Intel HEX, or a raw binary at a given base
-//! (design 7: "읽지 못하는 형식은 거부한다").
+//! (design 7: "읽지 못하는 형식은 거부한다", and stage 3's rule of the image format, OD-34 (a)).
 //!
-//! The format is told by the content only, never by the file name: bytes that start with the
-//! ELF magic are ELF, a text whose first byte that is not blank is `:` is Intel HEX, anything
-//! else is a raw binary. Each reader refuses what it cannot read with the byte where the fault
-//! is; none guesses.
+//! The content tells ELF and Intel HEX, never the file name: bytes that start with the ELF
+//! magic are ELF, a text whose first byte that is not blank is `:` is Intel HEX. A raw binary is
+//! read only where the profile's `[image]` entry declares it (`format = "binary"`) with a base:
+//! other bytes of no declared format are refused (`FormatUnknown`), and a declared format the
+//! content is not is refused too (`FormatMismatch`). Each reader refuses what it cannot read
+//! with the byte where the fault is; none guesses.
 
+use hbs_bench::ImageFormat as DeclaredFormat;
 use hbs_schema::AddressRange;
 use hbs_text::ByteRange;
 
@@ -43,10 +46,20 @@ pub enum ImageError {
         detail: String,
         excerpt: Option<Box<Excerpt>>,
     },
-    /// A raw binary and no base address was given.
+    /// A raw binary was declared and no base address was given.
     BaseMissing,
     /// The file has more than `limit` bytes.
     TooLarge { limit: u64 },
+    /// The profile declares no format and the bytes are neither ELF nor Intel HEX: a raw
+    /// binary is read only where it is declared (design 7, the reason `format_unknown`). No
+    /// segment is given.
+    FormatUnknown,
+    /// The profile declares the format `declared` and the content is another: `found` is what
+    /// the content is, `None` when it is neither ELF nor Intel HEX. No segment is given.
+    FormatMismatch {
+        declared: ImageFormat,
+        found: Option<ImageFormat>,
+    },
 }
 
 /// The first four bytes of an ELF file.
@@ -58,8 +71,16 @@ const PT_LOAD: u64 = 1;
 /// The program header count that says the count is kept in the first section header.
 const PN_XNUM: u64 = 0xFFFF;
 
-/// The segments of the image `bytes`. `base` is the load address of a raw binary; it is not
-/// used for ELF or Intel HEX (`hbs_files.md`, image segments).
+/// The segments of the image `bytes`, whose profile entry declares the format `declared`
+/// (`hbs_bench::Image::format`; `None` when it declares none) and the base `base` (the load
+/// address of a raw binary; not used for ELF or Intel HEX, `hbs_files.md` 22).
+///
+/// - Without a declared format, ELF and Intel HEX are told by the content; other bytes are
+///   `FormatUnknown`, whatever the base.
+/// - A declared `elf` or `ihex` is read when the content is that format, and is
+///   `FormatMismatch` otherwise. A declared `binary` is read as a raw binary when the content
+///   is neither ELF nor Intel HEX (`BaseMissing` without a base), and is `FormatMismatch` when
+///   it is one of them.
 ///
 /// - ELF (32 and 64 bits, either byte order): one segment per program header of type load
 ///   with a file size above zero, from its physical address to that address plus the file size
@@ -73,7 +94,11 @@ const PN_XNUM: u64 = 0xFFFF;
 /// - A raw binary: one segment from `base` over its length.
 ///
 /// The segments are sorted by address; overlapping segments are refused.
-pub fn image_segments(bytes: &[u8], base: Option<u64>) -> Result<ImageSegments, ImageError> {
+pub fn image_segments(
+    bytes: &[u8],
+    declared: Option<DeclaredFormat>,
+    base: Option<u64>,
+) -> Result<ImageSegments, ImageError> {
     if bytes.is_empty() {
         return Err(ImageError::Empty);
     }
@@ -83,12 +108,32 @@ pub fn image_segments(bytes: &[u8], base: Option<u64>) -> Result<ImageSegments, 
             limit: IMAGE_BYTES_MAX,
         });
     }
-    if bytes.starts_with(ELF_MAGIC) {
-        return elf(bytes);
+    let found = if bytes.starts_with(ELF_MAGIC) {
+        Some(ImageFormat::Elf)
+    } else if bytes.iter().find(|byte| !byte.is_ascii_whitespace()) == Some(&b':') {
+        Some(ImageFormat::IntelHex)
+    } else {
+        None
+    };
+    match (declared, found) {
+        (None | Some(DeclaredFormat::Elf), Some(ImageFormat::Elf)) => elf(bytes),
+        (None | Some(DeclaredFormat::IntelHex), Some(ImageFormat::IntelHex)) => intel_hex(bytes),
+        (None, _) => Err(ImageError::FormatUnknown),
+        (Some(DeclaredFormat::Binary), None) => binary(length, base),
+        (Some(declared), found) => Err(ImageError::FormatMismatch {
+            declared: match declared {
+                DeclaredFormat::Elf => ImageFormat::Elf,
+                DeclaredFormat::IntelHex => ImageFormat::IntelHex,
+                DeclaredFormat::Binary => ImageFormat::Binary,
+            },
+            found,
+        }),
     }
-    if bytes.iter().find(|byte| !byte.is_ascii_whitespace()) == Some(&b':') {
-        return intel_hex(bytes);
-    }
+}
+
+/// A declared raw binary of `length` bytes (one or more): one segment from `base` over its
+/// length.
+fn binary(length: u64, base: Option<u64>) -> Result<ImageSegments, ImageError> {
     let Some(base) = base else {
         return Err(ImageError::BaseMissing);
     };

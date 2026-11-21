@@ -275,9 +275,10 @@ pub(crate) fn engine(error: &EngineError) -> String {
         } => {
             let why = match cause {
                 UnsupportedCause::DerivedReading => "이 판의 엔진은 파생 읽기를 읽지 않는다",
-                UnsupportedCause::SafeVerbParams => {
-                    "이 판의 엔진은 필수 매개변수가 있는 안전 동작을 부르지 않는다"
+                UnsupportedCause::SafeVerbRule => {
+                    "안전 동작은 안전 쪽으로 de_energize이고 매개변수가 없어야 한다"
                 }
+                UnsupportedCause::StartArguments => "이 판의 엔진은 start의 인자를 보내지 않는다",
             };
             format!(
                 "hbs: 쓸 수 없음({}.{}: {why})",
@@ -800,9 +801,17 @@ mod tests {
             engine(&EngineError::Unsupported {
                 role: Name::new("main").unwrap(),
                 member: Name::new("off").unwrap(),
-                cause: UnsupportedCause::SafeVerbParams,
+                cause: UnsupportedCause::SafeVerbRule,
             }),
-            "hbs: 쓸 수 없음(main.off: 이 판의 엔진은 필수 매개변수가 있는 안전 동작을 부르지 않는다)"
+            "hbs: 쓸 수 없음(main.off: 안전 동작은 안전 쪽으로 de_energize이고 매개변수가 없어야 한다)"
+        );
+        assert_eq!(
+            engine(&EngineError::Unsupported {
+                role: Name::new("uart").unwrap(),
+                member: Name::new("capture").unwrap(),
+                cause: UnsupportedCause::StartArguments,
+            }),
+            "hbs: 쓸 수 없음(uart.capture: 이 판의 엔진은 start의 인자를 보내지 않는다)"
         );
         assert_eq!(
             engine(&EngineError::Unsupported {

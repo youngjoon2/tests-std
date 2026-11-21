@@ -288,8 +288,10 @@ pub const IMAGE_BYTES_MAX: u64 = 64 << 20;
 pub enum ImageFormat { Elf, IntelHex, Binary }
 pub struct ImageSegments { pub format: ImageFormat, pub segments: Vec<AddressRange> }
 pub enum ImageError { Empty, Malformed { format: ImageFormat, at: u64, detail: String, excerpt: Option<Box<Excerpt>> },
-    BaseMissing, TooLarge { limit: u64 } }
-pub fn image_segments(bytes: &[u8], base: Option<u64>) -> Result<ImageSegments, ImageError>;      // 22절
+    BaseMissing, TooLarge { limit: u64 },
+    FormatUnknown, FormatMismatch { declared: ImageFormat, found: Option<ImageFormat> } }           // 뒤의 둘: S3-CS CS-a
+pub fn image_segments(bytes: &[u8], declared: Option<hbs_bench::ImageFormat>, base: Option<u64>)
+    -> Result<ImageSegments, ImageError>;                                                          // 22절. declared: S3-CS CS-a
 
 // ---- import 하나, 파일 종류 ----
 pub enum ImportRead { File { path: PathBuf, file: InputFile }, Missing, CaseMismatch { on_disk: String },
@@ -374,7 +376,7 @@ pub fn app_places(executable: &Path) -> AppPlaces;                              
 | `ChainError::LengthMismatch` | 부른 쪽이 준 다이제스트의 수다 |
 | `ImportRead::Missing`, `CaseMismatch` | 파일이 없거나 디스크의 이름이 다르다. 내용을 읽지 않았다 |
 | `DiscoveryProblem::ManifestMissing`, `TooMany`, `TooLarge` | 없는 파일, 폴더의 수, 바이트의 수다. 발견은 매니페스트의 내용을 보지 않는다(19절). 내용의 지적(폴더 이름과 다른 `id` 포함)은 적재기가 부르는 `decode_manifest`의 진단이다(29.1절) |
-| `ImageError::Empty`, `BaseMissing`, `TooLarge` | 바이트가 없음, 부른 쪽의 인자, 바이트의 수다 |
+| `ImageError::Empty`, `BaseMissing`, `TooLarge`, `FormatUnknown`, `FormatMismatch` | 바이트가 없음, 부른 쪽의 인자, 바이트의 수, 파일 전체의 형식이다(S3-CS CS-a의 둘도 바이트 하나를 가리키지 않는다) |
 | `PatchError`의 갈래 | 파일의 오류가 아니라 부른 쪽의 요청(경로, 표, 키, 트리)에 대한 답이다. 바이트와 트리는 부른 쪽의 것이다 |
 | `FindProjectError::NotAbsolute`, `ParentSegment` | 부른 쪽이 준 경로의 꼴이다 |
 | `AppFolderError`의 갈래 | 파일의 내용이 아니라 known-folder 호출의 실패다(30절) |
@@ -471,14 +473,17 @@ pub fn app_places(executable: &Path) -> AppPlaces;                              
   - (d) 뿌리 표의 몸의 마지막 줄은 그 마지막 키/값 줄(같은 줄의 주석 포함)이다. 새 뿌리 키는 바로 그 뒤에 들고, 그 뒤의 주석, 빈 줄, 첫 표 머리는 아래에 남는다. 뿌리의 키/값 줄이 없으면 새 키는 첫 표 머리 바로 앞에 들고(새 줄 뒤에 문서의 줄바꿈), 표 머리도 없으면 문서의 끝에 든다((a), (b)).
 - 국소성 속성(ACC-2.3): 계약 23의 모든 스키마(프로필, 벤치, 매니페스트, 프로젝트, 시뮬레이션 모델, 타입 파일)와 닿는 모든 스칼라 경로에서, 패치를 적용한 결과의 `parse_toml`은 대상 말고는 옛 트리와 같고, 패치 뒤의 범위는 모두 길이의 차이만큼 옮겨지며, BOM과 패치 밖의 모든 줄바꿈은 바이트가 같다.
 
-## 22. 이미지 구간 (S2-N8 뒤의 `image_segments`, OD-17)
+## 22. 이미지 구간 (S2-N8 뒤의 `image_segments`, OD-17. 형식의 규칙은 계약 변경 S3-CS 행 CS-a)
 
-내용으로만 알아본다. 파일 이름은 보지 않는다(설계 7: "읽지 못하는 형식은 거부한다").
+ELF와 Intel HEX는 내용으로 알아본다. 파일 이름은 보지 않는다(설계 7: "읽지 못하는 형식은 거부한다"). 원시 이진은 프로필의 `[image]` 항목이 이진을 선언하고(`format = "binary"`, `hbs_bench.md` 31.5절의 `Image::format`) `base`를 줄 때만 읽는다(설계 7장 "가드와 한계", N 계획 OD-34 (a), 관문 I8). 부르는 쪽은 그 항목의 `format`과 `base`를 그대로 준다(`hbs_cli` 적재의 A9, `hbs_cli.md` 20.4절).
 
-- 빈 바이트는 `Empty`다: 범위로 이름 지을 바이트가 없다. `IMAGE_BYTES_MAX`(64 MiB)를 넘으면 `TooLarge`.
+- 빈 바이트는 `Empty`다: 범위로 이름 지을 바이트가 없다. `IMAGE_BYTES_MAX`(64 MiB)를 넘으면 `TooLarge`. 둘 다 형식보다 먼저다.
+- **내용의 형식.** `7F 45 4C 46`으로 시작하면 ELF, 첫 공백 아닌 바이트가 `:`이면 Intel HEX, 둘 다 아니면 "알아본 형식 없음"이다.
+- **선언과 내용.** 선언이 없으면(`None`) ELF와 Intel HEX는 그 형식으로 읽고, 알아본 형식이 없으면 `FormatUnknown`이다(`base`가 있어도. 설계 7장의 이유 `format_unknown`): 깨진 ELF(마법 수가 없는 것)를 원시 이진으로 읽는 길이 없다. 선언이 `elf`나 `ihex`면 내용이 그 형식일 때만 그 형식으로 읽는다. 선언이 `binary`면 알아본 형식이 없을 때만 원시 이진으로 읽는다(`base`가 없으면 `BaseMissing`). 그 밖은 모두 `FormatMismatch { declared, found }`이고 `found`는 내용의 형식(알아본 것이 없으면 `None`)이다. 어느 거부에도 구간은 없다.
+- 선언한 형식의 값은 이 크레이트의 `ImageFormat`으로 옮겨 싣는다(`hbs_bench::ImageFormat`의 `Elf`, `IntelHex`, `Binary`가 이 크레이트의 같은 이름이다). 두 타입이 둘인 까닭과 정리는 `hbs_bench`를 다음에 가지는 행의 몫이다(꾸러미 S3-C 결정 10절의 F1).
 - `7F 45 4C 46`으로 시작하면 ELF다: 32비트와 64비트, 두 바이트 순서. 형식이 `load`이고 파일 크기가 0보다 큰 프로그램 머리마다 구간 하나: 처음은 물리 주소, 끝은 `처음 + 파일 크기 - 1`이다. 머리가 짧거나 표가 파일 밖이거나 끝이 `u64`를 넘으면 `Malformed`.
 - 첫 공백 아닌 바이트가 `:`인 글은 Intel HEX다: 레코드 형식 00, 01, 02, 04를 읽고 03과 05는 읽고 버린다. 체크섬은 모두 본다. 이어진 데이터는 구간 하나로 합친다. 끝 레코드가 없으면 `Malformed`.
-- 그 밖은 이진 파일이고 `base`가 필요하다(없으면 `BaseMissing`): 구간 하나 `base ..= base + 길이 - 1`. ELF와 HEX에 준 `base`는 쓰지 않는다.
+- 이진으로 읽는 파일(위의 규칙대로 선언된 것)은 `base`가 필요하다(없으면 `BaseMissing`): 구간 하나 `base ..= base + 길이 - 1`. 끝이 `u64`를 넘으면 `Malformed`. ELF와 HEX에 준 `base`는 쓰지 않는다.
 - 구간은 주소 순으로 정렬한다. 겹치는 구간은 `Malformed`다. `Malformed`의 `at`은 잘못이 있는 바이트의 자리다. `excerpt`는 Intel HEX(글)이면 바이트 `at`의 발췌이고, ELF는 글이 아니어서 `None`이다(16.1절).
 - 구간은 `hbs_schema::AddressRange`(양 끝 포함)다. 계획은 그것을 `flash_regions`와 견준다(계약 25). 판독이 이미지가 대상에 맞는다는 것을 증명하지 않는다.
 

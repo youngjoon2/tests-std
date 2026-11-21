@@ -452,7 +452,8 @@ S2-N16b부터 0~6번은 20.4절의 적재기(A0~A12)이고, 7~13번과 안전화
 |---|---|
 | `Engine(ContextMismatch { role })` | `hbs: 내부 결함: 계획의 역할 <role>이 선언과 맞지 않는다` |
 | `Engine(Unsupported { role, member, cause: DerivedReading })` | `hbs: 쓸 수 없음(<role>.<member>: 이 판의 엔진은 파생 읽기를 읽지 않는다)` (꾸러미 S2-N14 수정 회차, 꾸러미 S2-C 결정 47절의 C8. 내부 결함이 아니다: 선언은 맞고 이 판의 엔진에는 파생 읽기의 추출기가 없다, `hbs_engine.md` 3절) |
-| `Engine(Unsupported { role, member, cause: SafeVerbParams })` | `hbs: 쓸 수 없음(<role>.<member>: 이 판의 엔진은 필수 매개변수가 있는 안전 동작을 부르지 않는다)` (꾸러미 S2-N14 수정 회차, 꾸러미 S2-C 결정 47절의 C10. 내부 결함이 아니다: 선언은 맞고 이 판의 엔진이 그것을 돌리지 않는다, `hbs_engine.md` 3절) |
+| `Engine(Unsupported { role, member, cause: SafeVerbRule })` | `hbs: 쓸 수 없음(<role>.<member>: 안전 동작은 안전 쪽으로 de_energize이고 매개변수가 없어야 한다)` (계약 변경 S3-CS 행 CS-a, 2단계의 `SafeVerbParams`와 그 글 `이 판의 엔진은 필수 매개변수가 있는 안전 동작을 부르지 않는다`를 대신한다. 역할의 타입이 안전 동작의 규칙(`hbs_catalog.md` 26.1절, 관문 I3)을 어긴다: 팩 자리의 타입은 복호기가 이미 거부하므로 이 줄은 손으로 지은 타입에만 선다, `hbs_engine.md` 3절) |
+| `Engine(Unsupported { role, member, cause: StartArguments })` | `hbs: 쓸 수 없음(<role>.<member>: 이 판의 엔진은 start의 인자를 보내지 않는다)` (계약 변경 S3-CS 행 CS-a, 묶음 B의 이름 붙은 한계 7, 꾸러미 S2-C 결정 57절의 3. `<member>`는 그 `start`의 스트림이다. 계획기가 채운 기본값도 인자다, `hbs_engine.md` 3절) |
 | `Engine(UnexpectedInput { detail })` | `hbs: 내부 결함: 엔진이 호스트의 입력을 받지 않았다: <detail>` |
 | `Engine(AlreadyFinished)` | `hbs: 내부 결함: 끝난 엔진에 입력을 넣었다` |
 | `Fold(NoHeader)` | `hbs: <기록>: 기록이 아니다: 머리가 없다` |
@@ -980,7 +981,7 @@ hbs run   <test.hbt>... --dut <file.dut.toml> --simulated --out <folder> [--test
 | A6 | 절차 파일: `procedures`가 있으면 그 값을 쓴 층의 파일 옆에서 `resolve_sibling`, `read_input`, `TextDocument::parse`, `hbs_script::parse` | `Input`(경로 규칙의 글은 20.9절의 절차 파일 행), `Text` |
 | A7 | import: 테스트 파일마다 `close_imports(뿌리, 읽개)`. 읽개는 `read_import(가져오는 파일, 쓴 글)`의 답을 `ImportSource`로 옮긴다: `File { path, file }`은 경로의 글과 바이트와 다이제스트, 나머지는 같은 이름의 갈래다. 닫힘의 한도와 읽지 못한 import는 계획의 진단이다(`hbs_plan.md` 4.10절, 7절) | 없다(진단이다) |
 | A8 | 목록의 프로필(OD-69 (a)): 모든 테스트 파일의 `listed_profiles`를 처음 이름 지은 차례로 한 번씩, 실행 프로필의 이름은 빼고. 이름마다 실행 프로필 잎 파일의 폴더에서 `<이름>.dut.toml`로 A4를 한다. 그 절차 파일은 읽지 않는다(`procedures: None`). 실패는 멈추지 않는다: `Listed::NotLoaded { name, reason }`이고, `reason`은 그 실패가 실행 프로필의 것이었으면 쓴 메시지(8.2절, 20.9절)의 첫 줄에서 앞의 `hbs: `를 뺀 글이다. 그 진단(`duts` 줄)은 계획이 내고 오류로 센다 | 없다 |
-| A9 | 이미지: 풀린 프로필의 `[image]` 항목마다(프로필의 차례) 그 값을 쓴 층의 파일(`source_of("image")`) 옆에서 `resolve_sibling`, `read_input(경로, None)`, `image_segments(바이트, base)`. 사실은 `Present { digest, segments }`이고, 파일이 없으면 `Missing`, 그 밖의 읽기 실패, 경로 규칙의 실패, `image_segments`의 거절은 `Unreadable { detail }`(20.9절의 이미지 글)이다. 없음은 시스템의 글로 가르지 않는다(`InputError::Read`의 `detail`은 로캘마다 다르고 계약이 아니다, 8.2절): `read_input`이 `Read`로 실패하면 그 경로에 `std::path::Path::try_exists`를 한 번 묻고, `Ok(false)`면 `Missing`, `Ok(true)`나 `Err`면 그 `Read`의 `detail`로 `Unreadable`이다 | 없다(사전 점검이 본다, `hbs_plan.md` 6.2절) |
+| A9 | 이미지: 풀린 프로필의 `[image]` 항목마다(프로필의 차례) 그 값을 쓴 층의 파일(`source_of("image")`) 옆에서 `resolve_sibling`, `read_input(경로, None)`, `image_segments(바이트, format, base)`(항목이 선언한 형식과 기준 주소, `hbs_bench::Image`의 `format`과 `base`. 원시 이진은 `format = "binary"`가 선언할 때만 읽는다, 계약 변경 S3-CS 행 CS-a, `hbs_files.md` 22절). 사실은 `Present { digest, segments }`이고, 파일이 없으면 `Missing`, 그 밖의 읽기 실패, 경로 규칙의 실패, `image_segments`의 거절은 `Unreadable { detail }`(20.9절의 이미지 글)이다. 없음은 시스템의 글로 가르지 않는다(`InputError::Read`의 `detail`은 로캘마다 다르고 계약이 아니다, 8.2절): `read_input`이 `Read`로 실패하면 그 경로에 `std::path::Path::try_exists`를 한 번 묻고, `Ok(false)`면 `Missing`, `Ok(true)`나 `Err`면 그 `Read`의 `detail`로 `Unreadable`이다 | 없다(사전 점검이 본다, `hbs_plan.md` 6.2절) |
 | A10 | 계획: 테스트 파일마다 `PlanInput { files, pack_groups, registry, dut: Some(DutInput { profile, procedures }), listed }`. `files`는 그 파일의 닫힘(`Closure::files`), 그다음 절차 파일(있으면, `procedures`가 그 자리), 그다음 팩 그룹의 명령 파일이다. 팩 그룹의 명령 파일은 레지스트리 조각의 글(`GroupFilePart::text`)을 `TextDocument::parse`, `hbs_script::parse`한 것이고 `pack_groups`가 그 자리를 가리킨다(결정 29절의 2). `listed`는 그 테스트 파일의 `hbs_plan::listed_profiles(스크립트)`(그 파일의 `duts` 줄이 이름 지은 차례로 한 번씩)에서 실행 프로필의 이름을 뺀 이름마다, 그 차례로, A8이 그 이름에 지은 항목(`Listed::Profile` 또는 `Listed::NotLoaded`)이다: `PlanInput::listed`는 `files[0]`의 `duts` 줄이 이름 짓는 프로필이다. 다른 테스트 파일만 이름 지은 프로필은 그 파일의 입력에 들지 않고, 그 프로필의 진단(`NotLoaded`의 `duts` 줄 진단 포함)은 그 이름을 쓴 파일의 `duts` 줄에 선다. `run`과 `check`는 `build_run(입력들)`(테스트 파일의 차례), `plan`은 `build(입력)` | 없다(진단이다) |
 | A11 | 시뮬레이터의 타입(`run`만): 프로필의 역할마다(프로필 차례) `registry.lookup(역할의 타입 이름)`이 `Found`인 타입, 처음 쓴 차례로 한 번씩. 그 파일은 `pack_of_type`의 팩이 있는 자리와 폴더와 조각의 `TypeFilePart::file`이고, 바이트는 적재가 읽은 그 바이트다(조각의 글, 다시 읽지 않는다). 시뮬레이터의 단위 입력(행 j0): `registry.pack_units()`가 비지 않았으면 그 목록을 `PackUnit`으로 옮긴 것의 `hbs_wire::record::encode_units` 글(20.8절) | 계획이 검사를 지났는데(심각도 `error`나 `unresolved`인 진단이 없다) 프로필의 역할의 타입을 레지스트리가 찾지 못하거나(`Missing`) 둘 이상의 major로 찾으면(`Ambiguous`), 프로필 차례로 첫 그 역할에서 `RoleTypeMissing { role, type_name }`나 `RoleTypeAmbiguous { role, type_name }`다(S2-N16b 수정 회차, 꾸러미 S2-C 결정 51절의 C3, 20.19절의 2): 그런 역할은 어느 `uses` 줄도 부르지 않는 역할이다(부르는 줄은 자기 타입 이름을 묶고, 레지스트리가 주지 않는 타입은 계획의 진단이다). 시뮬레이터는 프로필의 모든 역할의 타입을 받으므로(`hbs_sim.md` 19절의 7) 그 타입 없이 띄우지 않는다. 계획이 검사를 지나지 못했으면 역할을 보지 않는다: 그 계획은 거부되어 시뮬레이터를 띄우지 않고(6.1절의 8) 진단이 까닭을 말한다. `TooManyTypes { count }`(`TYPE_INPUTS_MAX`보다 많으면). `encode_units`가 거절하면 `Units(그 오류)`다: 단위 입력을 빼고 띄우지 않는다. 그 목록은 머리의 `units`와 같은 값이고 같은 철자로 쓰이므로(`hbs_wire.md` 19절), 빼고 띄우면 시뮬레이터가 제품 표로 복호해 머리가 말하는 표와 다른 표를 쓰고, 그 머리도 쓰이지 않는다. 레지스트리가 받은 선언이라 S2-N12의 쓰기가 거절할 값은 없어야 하지만, 거절이 오면 말없이 넘기지 않고 이름 붙은 적재 오류로 멈춘다(종료 2, 실행 폴더 없음, 20.9절의 글) |
 | A12 | 다이제스트(`run`만): `run_inputs_digest(RunInputs { tests, dut, sim, imports, procedure, listed, registry })`. 목록은 20.8절의 `inputs`와 같은 파일, 같은 차례이고 `registry`는 A3의 내용 다이제스트다 | 없다 |
@@ -1148,6 +1149,9 @@ hbs: [사전 점검] image-unreadable: <subject> (<detail>)
 | `Unit(DimensionTaken { dimension, packs })` | `hbs: 차원 <dimension>: 이미 있거나 팩 <packs>가 함께 선언했다. 어느 쪽도 쓰지 않는다` |
 | `Unit(BaseMissing { pack, dimension })` | `hbs: 팩 <pack>: 차원 <dimension>에 배율이 1인 단위가 없다` |
 | `TwinNoneOutsideProduct { id, pack, file }` | `hbs: 팩 <pack>: <file>: 타입 <id>에 쌍둥이가 없다. 그것은 제품 팩만 할 수 있다` |
+| `ReleaseUnfit { id, pack, file, fault: { verb, cause: Undeclared } }` | `hbs: 팩 <pack>: <file>: 타입 <id>: 동작 <verb>는 상태 쌍에 들지 않는 energize 동작인데 놓는 동작(released_by)을 선언하지 않았다`(계약 변경 S3-CS 행 CS-a, `hbs_catalog.md` 26.2절. 아래 두 행도) |
+| `ReleaseUnfit { .., fault: { verb, cause: NotTaken { release } } }` | `hbs: 팩 <pack>: <file>: 타입 <id>: 동작 <verb>는 상태 쌍에 들지 않는 energize 동작이 아니어서 놓는 동작 <release>를 선언하지 않는다` |
+| `ReleaseUnfit { .., fault: { verb, cause: Unfit { release } } }` | `hbs: 팩 <pack>: <file>: 타입 <id>: 동작 <verb>의 놓는 동작 <release>는 같은 그룹의 매개변수 없는 de_energize 동작이 아니다` |
 | `DuplicateType { id, packs }` | `hbs: 타입 <id>: 팩 <packs>가 함께 선언했다. 어느 쪽도 쓰지 않는다` |
 | `GroupNotDefinedOnce { id, pack, file, lines }` | `hbs: 팩 <pack>: <file>: 그룹 <id>의 group 줄이 하나가 아니다(<lines>행)`. `lines`가 비면 `(없음)` |
 | `DuplicateCommand { id, packs }` | `hbs: 명령 <id>: 팩 <packs>가 함께 선언했다. 어느 쪽도 쓰지 않는다` |
@@ -1167,8 +1171,10 @@ hbs: [사전 점검] image-unreadable: <subject> (<detail>)
 | 경로 규칙(`resolve_sibling`의 `PathForm`) | `경로 <text>를 쓸 수 없다` |
 | `ImageError::Empty` | `빈 파일` |
 | `ImageError::Malformed { format, at, detail, .. }` | `<형식> 형식이 아니다(바이트 <at>): <detail>`. `<형식>`은 `ELF`, `Intel HEX`, `이진` |
-| `ImageError::BaseMissing` | `이진 파일에 base가 없다` |
+| `ImageError::BaseMissing` | `이진 파일에 base가 없다`(이진을 선언하고 `base`가 없다) |
 | `ImageError::TooLarge { limit }` | `<limit>바이트보다 크다` |
+| `ImageError::FormatUnknown` | `형식을 알 수 없다: ELF도 Intel HEX도 아니고 프로필이 이진을 선언하지 않았다`(계약 변경 S3-CS 행 CS-a. 설계 7장의 이유 `format_unknown`) |
+| `ImageError::FormatMismatch { declared, found }` | `선언한 형식과 내용이 다르다(선언: <형식>, 내용: <형식>)`. `<형식>`은 `ELF`, `Intel HEX`, `이진`이고, 내용이 ELF도 Intel HEX도 아니면(`found`가 `None`) 내용 칸은 `ELF도 Intel HEX도 아님`이다(계약 변경 S3-CS 행 CS-a) |
 
 ### 20.10 상한 (ST-3, RS-5)
 

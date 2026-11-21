@@ -4,7 +4,8 @@
 //! step: parts without a manifest, code, one id in two places (same bytes, other bytes, bytes
 //! not all read, code on one side), a lone part without a digest, the pack pins, the unit
 //! declarations, `twin = "none"`, the type pins, one type id twice, the command files and one
-//! command id twice, and the order of the problems.
+//! command id twice, and the order of the problems. Stage 3: the rule of the release verb
+//! (`hbs_catalog.md` 26.2) where a pack place's type is taken.
 
 use hbs_catalog::fixtures::{
     TEXT_DEMO_FAN_TYPE, TEXT_DIGESTS_DEMO, TEXT_DIGESTS_REGISTRY, TEXT_STD_CAN, TEXT_STD_CONSOLE,
@@ -14,9 +15,10 @@ use hbs_catalog::fixtures::{
 };
 use hbs_catalog::{
     CommandId, CommandLookup, Effects, GroupFilePart, ManifestPart, PackPart, PackPlace, PackState,
-    PartProblem, PinFit, PlaceProblem, Registry, RegistryParts, RegistryProblem, TypeFilePart,
+    PartProblem, PinFit, PlaceProblem, Registry, RegistryParts, RegistryProblem, ReleaseCause,
+    ReleaseFault, TypeFilePart,
 };
-use hbs_schema::fixtures::{digest as fake, type_id, type_name};
+use hbs_schema::fixtures::{digest as fake, name, type_id, type_name};
 use hbs_schema::{Digest, TypeId, UnitProblem, UnitTable};
 use hbs_script::fixtures::{TEXT_DEMO_SPIN_UP, digest_demo_spin_up};
 
@@ -245,13 +247,15 @@ fn the_built_registries_select_what_the_hand_computed_content_digests_hash() {
     );
 }
 
-/// A small type of a pack, without a safe state and with an empty twin.
+/// A small type of a pack, without a safe state and with an empty twin. Its one verb is
+/// `stimulate`: an `energize` verb in no state pair would need a release verb (`hbs_catalog.md`
+/// 26.2), which is not what these cases are about.
 const FAN: &str = "type = \"acme.fan@1\"
 per_channel = false
 safe = \"none\"
 
 [verb.spin]
-effect = \"energize\"
+effect = \"stimulate\"
 
 [twin]
 ";
@@ -1067,4 +1071,104 @@ fn calls_nest_at_most_max_call_depth_and_a_group_is_derived_once() {
         effects(&registry, "acme.top"),
         Effects::NotDerivable { .. }
     ));
+}
+
+/// A debugger-like type of a pack: `power_on` turns the target's power on outside every state
+/// pair and names its release verb `power_off` in the same group.
+const PROBE: &str = "type = \"acme.probe@1\"
+per_channel = false
+safe = \"none\"
+
+[group.target_power.verb.power_on]
+effect = \"energize\"
+released_by = \"power_off\"
+[group.target_power.verb.power_off]
+effect = \"de_energize\"
+
+[twin]
+";
+
+/// [`PROBE`] without `released_by`.
+const PROBE_UNRELEASED: &str = "type = \"acme.probe@1\"
+per_channel = false
+safe = \"none\"
+
+[group.target_power.verb.power_on]
+effect = \"energize\"
+[group.target_power.verb.power_off]
+effect = \"de_energize\"
+
+[twin]
+";
+
+/// Step 6, the rule of the release verb (26.2): a pack's type whose unpaired `energize` verb
+/// names a release verb is taken, and the pair is read from the registry; the same type
+/// without the declaration is a problem per fault and not in the registry, though it decodes
+/// without a finding (the rule is the registry's, not the decoder's). Catches: the rule left
+/// out of `build`, held in the decoder, or a refused type kept.
+#[test]
+fn an_unpaired_energize_verb_is_taken_only_with_its_release_verb() {
+    let taken = Registry::build(
+        parts(vec![with_types(
+            part(PackPlace::Project, "acme", Some(fake('a'))),
+            &[("types/probe.type.toml", PROBE)],
+        )]),
+        UnitTable::product(),
+    );
+    assert_eq!(taken.problems(), []);
+    let probe = taken
+        .type_by_id(&type_id("acme.probe", 1))
+        .unwrap_or_else(|| panic!("the probe is not in the registry"));
+    let power_on = probe
+        .verb(&name("power_on"))
+        .unwrap_or_else(|| panic!("no power_on"));
+    assert_eq!(power_on.released_by, Some(name("power_off")));
+    assert_eq!(
+        probe
+            .verb(&name("power_off"))
+            .map(|verb| verb.released_by.clone()),
+        Some(None)
+    );
+
+    let refused = Registry::build(
+        parts(vec![with_types(
+            part(PackPlace::Project, "acme", Some(fake('a'))),
+            &[("types/probe.type.toml", PROBE_UNRELEASED)],
+        )]),
+        UnitTable::product(),
+    );
+    assert!(refused.types().is_empty());
+    assert!(refused.packs()[0].types.is_empty());
+    assert_eq!(
+        refused.problems(),
+        [RegistryProblem::ReleaseUnfit {
+            id: type_id("acme.probe", 1),
+            pack: type_name("acme"),
+            file: "types/probe.type.toml".to_owned(),
+            fault: ReleaseFault {
+                verb: name("power_on"),
+                cause: ReleaseCause::Undeclared,
+            },
+        }]
+    );
+    // Not the decoder's rule: the text decodes as it did.
+    let decoded =
+        hbs_catalog::decode_type(&tree_of("probe", PROBE_UNRELEASED), &UnitTable::product());
+    assert_eq!(decoded.diagnostics, []);
+    assert!(decoded.value.is_some());
+}
+
+/// The rule of the release verb is held only where a pack place's type is taken: a registry of
+/// hand-given types (`Registry::new`, the stage-1 file's `supply@1` whose `on` is in no pair)
+/// holds it not. Catches: the rule moved into `new`.
+#[test]
+fn a_registry_of_given_types_does_not_hold_the_release_rule() {
+    let stage_one = hbs_catalog::fixtures::supply_v1();
+    let on = stage_one
+        .verb(&name("on"))
+        .unwrap_or_else(|| panic!("no on"));
+    assert_eq!((on.pair.clone(), on.released_by.clone()), (None, None));
+    let registry = Registry::new(vec![stage_one], UnitTable::product())
+        .unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(type_ids(&registry), [type_id("supply", 1)]);
 }

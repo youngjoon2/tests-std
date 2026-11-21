@@ -115,12 +115,30 @@ pub struct Verb {
     /// The state pair the verb belongs to: a verb of the pair that is not the role's safe
     /// verb takes the holding on (role, channel), the role's safe verb ends it.
     pub pair: Option<Name>,
+    /// `released_by`: the verb that releases what this verb turns on, for an `energize` verb
+    /// in no state pair (stage 3, ADR 0032 G). `None`: not declared. The rule it must meet is
+    /// [`release_faults`](crate::release_faults)'s, held where a pack place's type is taken.
+    pub released_by: Option<Name>,
+    /// The fixed write width each `address` parameter of the verb declares (`span`), in
+    /// parameter order (stage 3, OD-33 (a)). An address parameter that declares none has no
+    /// entry: no width is filled in.
+    pub spans: Vec<WriteSpan>,
     /// `None`: not provided.
     pub timing: Option<Timing>,
     /// The typical latency. `None`: not provided.
     pub typical: Option<Nanos>,
     pub title: Option<String>,
     pub help: Option<String>,
+}
+
+/// The write width one `address` parameter of a verb declares: a call writes the bytes from
+/// the argument's address to that address plus `bytes` less one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WriteSpan {
+    /// The `address` parameter.
+    pub param: Name,
+    /// One or more.
+    pub bytes: u64,
 }
 
 /// The effect class of a verb, fixed or chosen by the role's safe position.

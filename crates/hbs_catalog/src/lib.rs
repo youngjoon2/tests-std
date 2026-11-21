@@ -18,6 +18,13 @@
 //! Contract 27 row b adds the engine keywords as catalogue entries: the command kind
 //! [`CommandKind::Keyword`] and the constant table [`KEYWORD_ENTRIES`] of a Korean title and
 //! one line of help per line-head keyword of `hbs_script`.
+//!
+//! Stage 3's safety gate adds two rules on what a type declares (`hbs_catalog.md` 26), each
+//! one function that every place holding it calls: the rule of safe verbs
+//! ([`safe_verb_faults`], held by the decoder and by the engine) and the rule of the release
+//! verb ([`release_faults`], held where [`Registry::build`] takes a pack place's type); and two
+//! keys of a verb, `released_by` ([`Verb::released_by`]) and the write width `span` of an
+//! `address` parameter ([`Verb::spans`]).
 
 mod build;
 mod command;
@@ -33,6 +40,7 @@ mod model;
 mod pack;
 mod parts;
 mod registry;
+mod rules;
 mod safe;
 mod search;
 mod snapshot;
@@ -51,7 +59,7 @@ pub use kind::CatalogKind;
 pub use model::{
     Derived, DeviceType, EffectDecl, Param, Reading, ReadingClass, ReadingField, SafeDecl,
     SafeLookup, SafePosition, SafeState, Stream, Timing, Twin, TwinEmit, TwinExpr, TwinLater,
-    TwinPut, TwinReading, TwinRule, TwinTable, TwinVar, TwinVerb, Verb,
+    TwinPut, TwinReading, TwinRule, TwinTable, TwinVar, TwinVerb, Verb, WriteSpan,
 };
 pub use pack::{DriverSummary, PackEntry, PackPlace, PackState};
 pub use parts::{
@@ -59,5 +67,6 @@ pub use parts::{
     TypeFilePart,
 };
 pub use registry::{Registry, RegistryError, RegistryProblem, TypeLookup};
+pub use rules::{ReleaseCause, ReleaseFault, SafeVerbFault, release_faults, safe_verb_faults};
 pub use search::{Hit, HitField};
 pub use snapshot::{Generation, RegistrySnapshot};

@@ -106,9 +106,16 @@ fn the_four_patches_patch() {
 
 #[test]
 fn the_image_reader_reads_the_example_elf_and_a_raw_binary() {
-    assert_eq!(image_segments(ELF_ECU_A, None), Ok(segments_elf_ecu()));
     assert_eq!(
-        image_segments(b"\x00\x01", Some(0x0800_0000)),
+        image_segments(ELF_ECU_A, None, None),
+        Ok(segments_elf_ecu())
+    );
+    assert_eq!(
+        image_segments(
+            b"\x00\x01",
+            Some(hbs_bench::ImageFormat::Binary),
+            Some(0x0800_0000)
+        ),
         Ok(ImageSegments {
             format: ImageFormat::Binary,
             segments: vec![AddressRange {

@@ -667,6 +667,7 @@ impl DeviceType {
   - **검사(설계 3장의 "역할의 `feeds` 레일로 검사").** `power_on`의 인자 `voltage`는 한계 종류 `voltage`에 묶인다(타입의 `limit_kinds = ["voltage"]`). 디버거 역할의 `feeds` 레일이 그 종류를 레일의 `min`과 `max`에 묶는다(`hbs_bench.md` 3절의 5). `feeds`가 없는 역할에는 묶음이 없다.
   - **검사의 자리와 때.** 정적 검사: 계획의 결합(계약 25)이 묶음이 없는 역할의 `power_on`에 `limit-unbound`를, 레일의 `max`를 넘는 값에 `limit-exceeded`를 낸다(`hbs_plan.md` 4절). 실행: 가드(계약 29d)가 호출마다 같은 판단을 실행 때의 프로필과 연 끝점의 정격(교집합, `hbs_bench.md` 21절)으로 다시 하고, 넘으면 보내지 않는다. 시뮬레이션: `target_power`에는 쌍둥이 항목이 없어서 그 동작을 쓰는 실행은 사전 점검에서 "시뮬레이션할 수 없음"이다(17.2절).
   - **내려가지 않는 것의 자리.** 실장비의 연결과 무장은 3단계 안전 관문까지 꺼져 있다. 실행 끝에 대상 전원을 내리는 규칙(안전 동작이 아닌 동작으로 놓는 보유)은 이 계약에 없다. 3단계 안전 관문 전에 정할 일로 주도 세션에 요청했다(꾸러미 S2-C2 수정 회차의 보고).
+  - **3단계의 답**(계약 변경 S3-CS, 26.2절, ADR 0032 G). 쌍에 들지 않는 `energize` 동작은 같은 그룹의 `de_energize` 동작을 놓는 동작으로 선언해야(`released_by`) 팩 자리에서 받아들여진다. 그 규칙은 레지스트리의 것이고 복호기의 것이 아니다. std의 `power_on`에 `released_by = "power_off"`를 다는 것은 std 개정(같은 꾸러미의 행 CS-b)이고, 그 동작으로 범위 끝과 실행 끝에 놓고 안전 계획에 싣는 엔진은 S3-N2다. 위의 세 항목은 2단계 std의 기록이다.
 
 ### 16.4 낱말의 표
 
@@ -727,6 +728,7 @@ impl DeviceType {
 | `requires_fresh` | 문자열 배열 | 아니오 | 4.2절 그대로. 레벨 읽기여야 한다 |
 | `confirmed_by` | 문자열 | 아니오 | 레벨 읽기의 이름(`member-unknown`) |
 | `pair` | 문자열 | 아니오 | 쌍의 이름(16.3절) |
+| `released_by` | 문자열 | 아니오 | 놓는 동작(3단계, 26.2절): 이 타입의 동작(`member-unknown`). 그 동작이 놓을 수 있는지와 이 동작이 그 키를 가질 수 있는지는 레지스트리의 규칙이다 |
 | `timing`, `timed_by`, `typical` | 문자열 | 아니오 | 16.4절. `timed_by`는 이 동작의 인자다(`param-unknown`) |
 | `param` | 표 | 아니오 | 인자 이름마다 인자 표 |
 | `output` | 표 | 아니오 | 출력 이름마다 필드 표 |
@@ -742,6 +744,7 @@ impl DeviceType {
 | `primary` | 참거짓 | 아니오 | `primary-conflict`(16.1절의 규칙) |
 | `range` | 문자열 | 아니오 | `"<아래> .. <위>"`, 그 타입의 리터럴 둘(`range-invalid`, `range-order`) |
 | `filter` | 문자열 | 아니오 | 사건 읽기의 인자에서만. 그 읽기의 필드(`field-unknown`). 동작이나 레벨에 쓰면 `key-unknown`. 있으면 `required`는 거짓이다 |
+| `span` | 정수 | 아니오 | 쓰기 너비(3단계, 26.3절): 1 이상의 바이트 수(`value-type`). 어느 역할에서든 `destructive`일 수 있는 동작의 `address` 인자에서만, 그 밖에는 `key-unknown`. 값은 `Verb::spans`에 든다 |
 | `help` | 문자열 | 아니오 | |
 
 **읽기** `[reading.<r>]`, `[group.<g>.reading.<r>]`
@@ -842,6 +845,7 @@ impl DeviceType {
 | 규칙의 `set`, `when`, 조건의 `$<이름>` | 상태 변수(`set`), 상태 변수나 입력 | `twin-name-unknown` |
 | `BySafeSide` | `safe`가 `"none"`이 아니다 | `effect-side-unknown` |
 | `pair` | 16.3절의 규칙 | `pair-incomplete` |
+| `released_by` | 그 타입의 동작(3단계, 26.2절) | `member-unknown` |
 | 양을 쓴 단위 기호 | 제품 단위나 이 파일의 단위 | `unit-foreign` |
 
 ### 16.11 진단 (계약 24의 종류)
@@ -866,6 +870,7 @@ impl DeviceType {
 - 1단계의 종류는 넓힌 자리에서도 같은 뜻이다: 새 키의 TOML 종류는 `value-type`, 모르는 키는 `key-unknown`, 함께 쓸 수 없는 키는 `key-conflict`, 겹친 이름은 `member-duplicate`(그룹 멤버와 스트림 포함, 위치 낱말, 쌍둥이 표의 이름).
 - `twin = "none"`은 제품 팩만 쓸 수 있다(부록 B D-3.2). 2단계의 제품 팩은 제품 자리(`PackPlace::Product`)에서 찾은 팩이다(23.3절). 어느 팩의 파일인지는 `decode_type`이 모르므로 이 지적은 레지스트리의 문제 `TwinNoneOutsideProduct`다(23.4절의 6).
 - `not-supported-yet`은 S2-N6이 이 크레이트에서 없앴다(계획 C-7). 그 자리의 새 답은 24절의 1과 2다.
+- 3단계의 안전 관문이 이 표의 끝에 종류 하나를 더했다: `safe-verb-invalid`(26.1절).
 
 ### 16.12 1단계 복호기의 답 (S2-N6 전, 지금은 기록)
 
@@ -1090,6 +1095,7 @@ pub enum HitField { Id, Title, Help }                                           
     PackConflict { id: TypeName, places: Vec<PackPlace> }, PackPinUnsatisfied { id: TypeName, wanted: String },
     TypePinUnsatisfied { name: TypeName, major: u32 }, Unit(UnitProblem),
     TwinNoneOutsideProduct { id: TypeId, pack: TypeName, file: String },
+    ReleaseUnfit { id: TypeId, pack: TypeName, file: String, fault: ReleaseFault },   // S3-CS CS-a, 26.2절
     DuplicateType { id: TypeId, packs: Vec<TypeName> },
     GroupNotDefinedOnce { id: CommandId, pack: TypeName, file: String, lines: Vec<u32> },
     DuplicateCommand { id: CommandId, packs: Vec<TypeName> },
@@ -1172,7 +1178,7 @@ impl Registry {
    - 다이제스트 없음: `digest`가 `None`인 조각(나열된 파일 가운데 읽지 못한 것이 있다). 그 바이트를 이름 붙일 다이제스트가 없어서 `PackEntry`도, 내용 다이제스트의 줄(23.8절)도 지을 수 없다. 다이제스트를 지어내지 않는다. 따로 된 문제는 없다: 적재기는 `None`과 함께 읽지 못한 파일의 `Missing`이나 `Unreadable`을 그 조각의 `problems`에 준다(`hbs_files.md` 29.1절의 3).
 4. **팩 고정.** 남은 팩 가운데 충돌하지 않은 것에서 `pin`이 `Unfit { wanted }`인 팩은 고르지 않고 `PackPinUnsatisfied { id, wanted }`다. `unmatched_pins`의 항목마다 `PackPinUnsatisfied`다. 나머지는 고른다(`selected: true`).
 5. **단위.** 고른 팩마다 타입 파일의 트리에서 꼴이 맞는 `[unit.<기호>]` 선언(16.7절: 키는 `dimension`과 `factor` 둘이고, 둘 다 문자열이며, `factor`가 십진수다)을 읽어 `product_units.with_units`에 한 번에 넘긴다. 차례는 팩 id 차례, 그 안에서 매니페스트의 차례다. 꼴이 틀린 선언은 넘기지 않는다: 그 꼴의 지적(`key-missing`, `key-unknown`, `value-type`)은 6의 복호가 그 파일에 낸다. 넘긴 선언 가운데 받지 않은 것은 `Unit(UnitProblem)`이다(`hbs_schema.md` 4.6절의 차례: 이름이 아닌 기호, 0 이하의 배율, 그 팩의 것이 아닌 차원, 겹친 기호 등). 받은 표가 레지스트리의 단위 표다.
-6. **복호.** 고른 팩의 타입 파일마다 5의 표로 `decode_type`. 진단이 있으면 그 타입은 없고 `Pack { place, folder, problem: Findings { file, diagnostics, text } }`다. `text`는 그 조각의 `TypeFilePart::text`이고 진단의 범위는 그 글 안이다(계약 변경 S2-C4, `hbs_files.md` 16.1절의 적재의 문제). 꼴이 맞는 선언 표 `[unit.<기호>]`에는 복호가 지적을 더하지 않는다: `with_units`가 받지 않은 선언의 문제는 5의 `Unit` 하나다. 그 기호를 쓰는 양은 단위 표에 그 기호가 없으므로 `unit-unknown`을 받는다. 복호한 타입의 `twin`이 `None`이고 그 팩의 `places`에 `Product`가 없으면 그 타입은 없고 `TwinNoneOutsideProduct { id, pack, file }`다(16.11절, 부록 B D-3.2). 남은 타입 가운데 다른 팩이 같은 타입 id를 내면 둘 다 빠지고 `DuplicateType { id, packs }`다.
+6. **복호.** 고른 팩의 타입 파일마다 5의 표로 `decode_type`. 진단이 있으면 그 타입은 없고 `Pack { place, folder, problem: Findings { file, diagnostics, text } }`다. `text`는 그 조각의 `TypeFilePart::text`이고 진단의 범위는 그 글 안이다(계약 변경 S2-C4, `hbs_files.md` 16.1절의 적재의 문제). 꼴이 맞는 선언 표 `[unit.<기호>]`에는 복호가 지적을 더하지 않는다: `with_units`가 받지 않은 선언의 문제는 5의 `Unit` 하나다. 그 기호를 쓰는 양은 단위 표에 그 기호가 없으므로 `unit-unknown`을 받는다. 복호한 타입의 `twin`이 `None`이고 그 팩의 `places`에 `Product`가 없으면 그 타입은 없고 `TwinNoneOutsideProduct { id, pack, file }`다(16.11절, 부록 B D-3.2). 그다음 놓는 동작의 규칙(3단계, 26.2절): `release_faults(타입)`이 비지 않으면 그 타입은 없고 잘못마다 `ReleaseUnfit { id, pack, file, fault }`다(동작의 차례). 남은 타입 가운데 다른 팩이 같은 타입 id를 내면 둘 다 빠지고 `DuplicateType { id, packs }`다.
 7. **명령.** 남은 타입마다 멤버 명령(23.5절). 고른 팩의 그룹(`groups`)마다 글을 `hbs_script::parse`로 읽는다. 진단이 있으면 모두 `Pack { place, folder, problem: Findings { file, diagnostics, text } }` 하나이고(`text`는 `GroupFilePart::text`), 심각도 `error`인 것이 있으면 그 파일에서 명령을 만들지 않는다. 아니면 그 파일의 `group` 줄 가운데 이름이 id의 마지막 조각인 것을 찾는다. 정확히 하나면 그 정의를 23.6절로 만든다(출처 `Pack(팩 id)`). 없거나 둘 이상이면 명령은 없고 `GroupNotDefinedOnce { id, pack, file, lines }`다(`lines`는 그런 줄의 1부터 센 번호, 오름차순, 없으면 빈 목록). 첫 줄을 고르지 않는다. 같은 id의 명령이 둘이면 둘 다 빠지고 `DuplicateCommand`다.
 8. **타입 고정.** `type_pins`의 `(이름, major)`마다 그 id의 타입이 없으면 `TypePinUnsatisfied`다. 고정은 `pins()`에 그대로 남는다.
 9. **안 읽은 자리.** `not_read`의 자리마다 `PlaceNotRead`.
@@ -1183,7 +1189,7 @@ impl Registry {
 2. id가 없는 조각(1)마다 그 조각의 `problems`. 적재기가 준 조각의 차례다(자리, 그 안에서 폴더 이름의 바이트).
 3. id마다, id의 바이트 차례로. 조각이 없는 `unmatched_pins`의 id도 이 차례에 든다. 한 id 안에서는 `PackConflict`(2), 조각마다(자리 차례) `PackHasCode`(3), `PackPinUnsatisfied`(4), 그다음 조각마다(자리 차례) 그 조각의 `problems`.
 4. 단위(5): `Unit`, `hbs_schema.md` 4.6절의 차례.
-5. 복호(6): 고른 팩의 id 차례, 그 안에서 매니페스트의 차례로 파일마다 `Findings`나 `TwinNoneOutsideProduct`. 그다음 `DuplicateType`.
+5. 복호(6): 고른 팩의 id 차례, 그 안에서 매니페스트의 차례로 파일마다 `Findings`나 `TwinNoneOutsideProduct`나 `ReleaseUnfit`들. 그다음 `DuplicateType`.
 6. 명령(7): 고른 팩의 id 차례, 그 안에서 매니페스트의 차례로 그룹마다 `Findings`와 `GroupNotDefinedOnce`. 그다음 `DuplicateCommand`, `GroupRecursion`, `CallTooDeep`.
 7. `TypePinUnsatisfied`(8).
 
@@ -1453,3 +1459,152 @@ pub fn keyword_entry(keyword: Keyword) -> &'static KeywordEntry;                
 **시험**(`tests/keywords`). 근거 시험: 위 표의 줄을 이 문서에서 `include_str!`로 읽어 상수와 줄마다 견주고(철자, 제목, 도움말, 차례), 키워드의 철자와 차례를 설계 6.2절의 "줄 머리 키워드" 줄과 견준다. 사본 시험: 시험에 손으로 쓴 키워드의 차례와 `keyword_entry`가 그 키워드의 줄을 주는 것. 글의 꼴: 제목과 도움말이 비지 않고 한 줄이며 표의 칸 구분자(`|`)가 없고, 제목이 겹치지 않는다. `CommandKind::Keyword`의 같음. 크레이트 안의 단위 시험은 상수의 자리와 `match`가 맞는지 본다.
 
 **주도 세션이 볼 것.** 위 표의 제목과 도움말 58개(결정 37절). 제목은 설계가 이름을 주지 않은 곳에서 이 행이 지은 짧은 이름이다(`늘 참`, `한 번도 아님`, `값 줄` 같은 것). 고치면 이 표와 상수가 함께 바뀐다.
+
+## 26. 3단계 안전 관문이 타입에 거는 규칙과 키 (계약 변경 S3-CS 행 CS-a)
+
+3단계 안전 관문(설계 12장, 16장 3.6절, req 4장의 관문 I1, I3, I9)의 몫 가운데 타입 파일과 레지스트리가 지는 것이다. 근거: 설계 3장("안전 동작의 규칙", "놓는 동작"), 7장("가드와 한계", 놓는 동작), ADR 0032 F와 G, N 계획 OD-10, OD-11, OD-33 (a), T-7(규칙 하나, 부르는 곳 둘), T-14(작성자가 정하는 철자), 판정 파일 4절의 3(놓는 동작의 규칙은 레지스트리에), 부록 1 0.2절의 F-4~F-6.
+
+- 이 행은 std 팩의 바이트를 바꾸지 않는다. 2단계 std의 `debugger@1`은 안전 동작의 규칙(26.1절)과 놓는 동작의 규칙(26.2절)에 걸린다. 같은 꾸러미의 행 CS-b가 std를 개정한다(17절). 세 행은 한 번에 병합된다.
+- 골격은 없다. 새 함수 둘은 진짜 본문이고 `NotInThisStage`가 없다.
+
+```rust
+// 동작에 더한 멤버 (26.2절, 26.3절)
+pub struct Verb { /* 16.1절의 멤버 */ pub released_by: Option<Name>, pub spans: Vec<WriteSpan> }
+pub struct WriteSpan { pub param: Name, pub bytes: u64 }
+// 안전 동작의 규칙 (26.1절)
+pub struct SafeVerbFault { pub position: Option<Name>, pub verb: Name, pub effect: Option<EffectClass>, pub params: Vec<Name> }
+pub fn safe_verb_faults(safe: &SafeDecl, verbs: &[Verb]) -> Vec<SafeVerbFault>;          // 진짜
+// 놓는 동작의 규칙 (26.2절)
+pub struct ReleaseFault { pub verb: Name, pub cause: ReleaseCause }
+pub enum ReleaseCause { Undeclared, NotTaken { release: Name }, Unfit { release: Name } }
+pub fn release_faults(kind: &DeviceType) -> Vec<ReleaseFault>;                              // 진짜
+// 더한 갈래
+pub enum CatalogKind { /* 16.11절의 종류 */ SafeVerbInvalid }                               // "safe-verb-invalid"
+#[non_exhaustive] pub enum RegistryProblem { /* 23.1절 */ ReleaseUnfit { id: TypeId, pack: TypeName, file: String, fault: ReleaseFault } }
+```
+
+새 타입의 파생 trait은 `Clone, Debug, PartialEq, Eq`다.
+
+**모양 바뀜(W-3, 이름으로).**
+
+| 타입 | 바뀐 것 | 하류 |
+|---|---|---|
+| `Verb` | 새 멤버 `released_by`(없으면 `None`), `spans`(없으면 빈 목록) | 이 크레이트 밖에 `Verb`의 리터럴이 없다. 빌더 `fixtures::verb`가 두 멤버를 "선언 없음"으로 채운다(12.2절의 규칙) |
+| `CatalogKind` | 끝에 `SafeVerbInvalid` | `#[non_exhaustive]`가 아니다. 이 크레이트 밖에서 빠짐없이 `match`하는 곳은 없다 |
+| `RegistryProblem` | `ReleaseUnfit` | `#[non_exhaustive]`다. 명령줄의 글은 `hbs_cli.md` 20.9절. 앱의 글은 G 행의 것이다(꾸러미 S3-CS 지시서의 "범위 밖") |
+
+엔진 쪽의 바뀜(`hbs_engine::UnsupportedCause`의 `SafeVerbRule`, `StartArguments`)은 `hbs_engine.md` 3절이 적는다.
+
+### 26.1 안전 동작의 규칙 (관문 I3, ADR 0032 F)
+
+**규칙.** 역할에서 안전 동작의 효과는 `de_energize`이고 매개변수가 없다. 타입의 안전 상태마다(고정 안전 상태 하나, 또는 동작을 보내는 위치마다) 그 상태가 보내는 동작에 대해:
+
+1. 안전 쪽 등급이 `de_energize`다. 안전 쪽 등급은 `Always(c)`의 `c`, `BySafeSide`의 `toward_safe`다: 그 위치를 고른 역할에서 그 동작의 등급이다(16.2절의 `effect_of`). `otherwise`는 보지 않는다.
+2. 매개변수를 하나도 선언하지 않는다. 필수든 기본값이 있든 같다: 엔진은 안전 동작을 인자 없이 부르고(범위의 해제 H2, 저장하는 안전 계획) 선언된 기본값을 채우지 않는다(꾸러미 S2-C 결정 49절의 4).
+
+아무것도 보내지 않는 위치와 `safe = "none"`에는 보내는 동작이 없어 잘못이 없다.
+
+**함수 하나.** `safe_verb_faults(safe, verbs)`가 규칙이다. 안전 상태의 차례(고정 상태, 또는 위치의 파일 차례)로 어기는 상태마다 `SafeVerbFault { position, verb, effect, params }` 하나를 준다. `position`은 위치의 낱말(고정 상태는 `None`), `effect`는 `de_energize`가 아닐 때의 안전 쪽 등급, `params`는 선언한 매개변수 모두(선언 차례)다. `verbs`에서 이름으로 찾지 못한 동작의 상태는 보지 않는다.
+
+**부르는 곳 둘**(N 계획 T-7). 두 곳이 같은 함수를 부르고 둘째 구현은 없다.
+
+- 타입 파일의 복호기(`decode_type`): 진단 없이 복호된 동작들(뿌리와 그룹)에 댄다. 동작 표나 안전 표에 진단이 있으면 그 동작이나 상태는 보지 않는다(5.1절의 원칙 3: 진단이 꼬리를 물지 않는다). 잘못마다 아래 종류의 진단 하나이고 값은 없다(원칙 5).
+- `hbs_engine::Engine::new`와 `roles_to_open`(`hbs_engine.md` 3절의 "이 판의 엔진이 돌리지 않는 선언" 2): 계획의 역할마다 그 타입에 `safe_verb_faults(&타입.safe, &타입.verbs)`를 부르고, 첫 잘못이 `Unsupported { role, member: <그 동작>, cause: SafeVerbRule }`이다. 역할이 고른 위치만이 아니라 타입의 모든 안전 상태를 본다: 그래서 복호기가 거부하는 타입이면 어느 위치의 역할이든 엔진도 거부한다. 팩 자리에서 온 타입은 복호기가 이미 거부했으므로 이 갈래는 손으로 지은 타입에만 선다.
+
+| 이름 | 층 | 무엇 | 범위 |
+|---|---|---|---|
+| `safe-verb-invalid` | `binding` | 안전 상태가 보내는 동작이 안전 쪽으로 `de_energize`가 아니거나 매개변수를 선언한다 | 그 안전 상태의 `verb` 값(고정 상태는 `safe`의 `verb`, 위치는 `[safe.position.<낱말>]`의 `verb`) |
+
+- 순서는 5.4절 그대로이고 이 종류는 `CatalogKind`의 끝이다. 문장에는 동작의 이름과, 등급이나 매개변수의 이름이 든다(문장은 계약이 아니다).
+- 2단계 std의 `debugger@1`(`halt`, `disconnect`가 `stimulate`, 부록 1 F-4)은 이 규칙에 걸린다. 행 CS-b가 두 동작을 `{ toward_safe = "de_energize", otherwise = "stimulate" }`(릴레이의 꼴)로 개정한다(설계 3장의 표).
+- 2단계 엔진의 갈래 `SafeVerbParams`(필수 매개변수만, 역할의 위치만, 결정 47절의 C10)를 이 규칙이 대신한다(N 계획 9절 둘째 표의 4행).
+
+**사례 표.** `fixtures::safe_verb_cases()`가 사례 열셋을 준다(19.2절의 규칙: 손으로 지은 값이고 복호기와 규칙 함수를 부르지 않는다). 사례마다 작은 타입 `t@1`의 타입 파일 글, 그 글과 같은 선언을 손으로 지은 `DeviceType`, 실행의 역할이 고르는 위치 낱말, 규칙이 찾는 잘못이다. 이 크레이트의 시험이 글을 복호하고 `hbs_engine`의 시험이 손으로 지은 타입을 엔진에 준다: 한 표를 두 길이 읽는다.
+
+| 사례 | 잘못 |
+|---|---|
+| 고정 안전 상태, `de_energize` | 없음 |
+| 고정, `stimulate` / `setpoint` | 그 등급 |
+| 고정, `de_energize`이고 필수 매개변수 / 기본값이 있는 매개변수 | 매개변수 |
+| 고정, `stimulate`이고 매개변수 | 둘 다 |
+| 고정, `{ toward_safe = "de_energize", otherwise = "stimulate" }` | 없음 |
+| 릴레이의 위치 둘(`{ toward_safe = "de_energize", otherwise = "energize" }`) | 없음 |
+| 디버거의 위치(2단계 std의 꼴: `stimulate`) | `halt`, `disconnect` |
+| 디버거의 위치(개정의 꼴: 안전 쪽으로 `de_energize`) | 없음 |
+| 위치 둘 가운데 하나만 `stimulate`이고 역할은 다른 위치 | 그 하나(엔진도 거부한다) |
+| 아무것도 보내지 않는 위치만 | 없음 |
+| `safe = "none"` | 없음 |
+
+### 26.2 놓는 동작 (관문 I1, ADR 0032 G)
+
+**키.** 동작 표의 `released_by = "<동작>"`(16.5절). 복호기는 이름의 꼴과 참조만 본다: 그 타입의 동작이 아니면 `member-unknown`(16.10절). 그 동작이 놓을 수 있는지, 이 동작이 그 키를 가질 수 있는지는 아래 규칙이고 복호기의 것이 아니다.
+
+**규칙**(`release_faults(타입)`, 동작의 차례로 어기는 동작마다 `ReleaseFault { verb, cause }` 하나).
+
+- 어느 역할에서든 `energize`인 동작(`Always(Energize)`, 또는 `BySafeSide`의 어느 쪽이든 `Energize`)이 상태 쌍에 들지 않으면(`pair`가 없다) `released_by`로 놓는 동작을 선언한다. 놓는 동작은 같은 그룹의 동작(둘 다 기본 동작이거나 같은 그룹의 동작)이고, 모든 역할에서 `de_energize`이며(`Always(DeEnergize)`, 또는 `BySafeSide`의 두 쪽이 다 `DeEnergize`), 매개변수가 없다.
+- 그 밖의 동작은 `released_by`를 선언하지 않는다. 쌍에 든 동작은 역할의 안전 동작이 놓고(16.3절), 어느 역할에서도 `energize`가 아닌 동작은 켜는 것이 없다.
+
+| `ReleaseCause` | 뜻 |
+|---|---|
+| `Undeclared` | 쌍 밖의 `energize` 동작이 `released_by`를 선언하지 않았다 |
+| `NotTaken { release }` | 쌍 밖의 `energize` 동작이 아닌 동작이 `released_by = release`를 선언했다 |
+| `Unfit { release }` | 놓는 동작 `release`가 같은 그룹의, 모든 역할에서 `de_energize`인, 매개변수 없는 이 타입의 동작이 아니다 |
+
+**자리.** 규칙은 팩 자리에서 타입을 받아들이는 `Registry::build`의 6단계에 있다(23.4절, 판정 파일 4절의 3). 어기는 타입은 레지스트리에 없고 잘못마다 `RegistryProblem::ReleaseUnfit { id, pack, file, fault }`다. 복호기와 `Registry::new`는 이 규칙을 보지 않는다: 얼린 1단계 기준 `fixtures/s1/types/supply.type.toml`(쌍도 놓는 동작도 없는 `on`)과 레지스트리를 거치지 않는 손 타입은 지금처럼 복호된다(꾸러미 S2-C 결정 52절).
+
+- 선언한 타입은 그 짝을 레지스트리에서 읽는다: `registry.type_by_id(id)`의 `verb(동작)`의 `released_by`.
+- 그 동작으로 범위 끝과 실행 끝에 놓고 저장하는 안전 계획에 싣는 것은 엔진이다(설계 7장, S3-N2). 이 행은 선언과 그 규칙까지다.
+- 2단계 std의 `debugger.power_on`(그룹 `target_power`, 쌍 없음, 16.3절의 예외)은 이 규칙에 걸린다. 행 CS-b가 `released_by = "power_off"`를 단다.
+
+### 26.3 쓰기 너비 (관문 I9, OD-33 (a))
+
+**키.** 인자 표의 `span = <정수>`(16.5절): 그 인자의 주소부터 한 호출이 쓰는 바이트의 수다. 1 이상의 정수이고, 아니면(0, 음수, 글) `value-type`이다.
+
+- 어느 역할에서든 `destructive`일 수 있는 동작(`Always(Destructive)`, 또는 `BySafeSide`의 어느 쪽이든 `Destructive`)의 `address` 인자에서만 받는다. 다른 타입의 인자, 다른 등급의 동작의 인자, 읽기와 스트림의 인자에서는 그 표가 받지 않는 키다(`key-unknown`, 24절의 6과 같은 꼴).
+- 동작의 효과나 인자의 타입에 진단이 있으면 그것에 대어 보지 않고 값의 꼴만 본다(5.1절의 원칙 3).
+
+**모델.** `Verb::spans`: 너비를 선언한 `address` 인자마다 `WriteSpan { param, bytes }` 하나, 인자의 차례. 선언하지 않은 인자에는 항목이 없다: 너비를 기본값으로 채우지 않는다(5.1절의 원칙 6).
+
+- 인자(`Param`)가 아니라 동작에 둔 까닭: `Param`의 구조체 리터럴이 이 크레이트 밖(`hbs_engine`의 `tests/stage_two/forms.rs`)에 있어 멤버를 더하면 그 크레이트가 깨진다(W-3). 인자마다 한 항목을 동작에 두면 같은 사실을 그 리터럴을 깨지 않고 싣는다.
+- 레지스트리는 너비가 없는 `destructive` 동작을 거부하지 않는다: 없음으로 읽힐 뿐이다. 그런 호출을 거부하는 것(OD-33 (a)의 fail-closed)과 `[addr, addr + span - 1]`이 영역 하나에 통째로 드는지 보는 것은 가드의 몫이다(S3-N2).
+- std의 `write8`~`write64`가 1, 2, 4, 8을 선언하는 것은 행 CS-b다. `write_reg`에는 `address` 인자가 없다.
+
+### 26.4 고른 철자와 그 이유 (N 계획 T-14)
+
+| 철자 | 까닭 |
+|---|---|
+| `released_by` | 설계 3장과 계획의 가칭 그대로다. 동작의 키가 "그것을 놓는 동작"을 이름 짓는다. `tools/policy/wire-fields.txt`와 `wire-keys.txt`에 없다(W-7. `wire-keys.txt`의 `release`는 다른 낱말이고 JSON 키로만 막는다) |
+| `span` | 계획의 가칭 그대로다. 값은 바이트의 수다: 가드의 `[addr, addr + span - 1]`(OD-33 (a))과 같은 단위이고, 비트의 수(`write32`의 32)가 아니다. 두 목록에 없다 |
+| `safe-verb-invalid` | 16.11절의 이름 꼴(대상-잘못) |
+| `SafeVerbFault`, `ReleaseFault`, `ReleaseCause`, `ReleaseUnfit`, `WriteSpan` | Rust의 이름. 기록과 전송에 나가지 않는다 |
+
+두 키가 가칭 그대로이므로 설계 3장의 "가칭 `released_by`"는 철자로 확정할 수 있다(주도 세션의 글).
+
+### 26.5 보장과 가정하면 안 되는 것
+
+**보장.** 두 규칙은 저마다 함수 하나이고 부르는 곳이 그 함수를 부른다. 규칙은 선언된 등급, 쌍, 그룹, 매개변수, 안전 상태에서만 읽고 동작의 이름에서 아무것도 읽지 않는다. 어떤 입력에도 panic하지 않고 같은 입력에 같은 답이다. 너비와 놓는 동작을 기본값으로 채우지 않는다.
+
+**호출자가 가정하면 안 되는 것.** 레지스트리에 든 `destructive` 동작에 너비가 있다(없을 수 있고, 그 호출은 가드가 거부한다). `Registry::new`의 타입이 놓는 동작의 규칙을 지킨다(`new`는 보지 않는다). 손으로 지은 타입이 안전 동작의 규칙을 지킨다(`Engine::new`가 본다). `released_by`가 있으면 엔진이 그 동작으로 놓는다(S3-N2 전에는 놓지 않는다). 놓는 동작이나 안전 동작의 답이 장비가 내려갔다는 뜻이다(확인 읽기가 말한다, HB-17).
+
+### 26.6 시험
+
+- `tests/gate_rules`: 사례 표의 사례마다 손으로 지은 타입이 그 잘못을 주고, 글이 잘못이 없으면 그 타입으로, 있으면 잘못마다 `safe-verb-invalid` 하나(그 `verb` 값의 범위, 차례)와 값 없음으로 복호된다. 표가 규칙의 두 쪽(등급, 매개변수, 둘 다, 고정 상태와 위치, 기본값이 있는 매개변수)을 다 든다. 주지 않은 동작의 상태에는 잘못이 없다. 진단이 있는 안전 동작은 규칙에 대지 않는다. 놓는 동작의 조건마다(같은 그룹, 등급, 매개변수, 없는 동작, 쌍의 동작, `energize`가 아닌 동작, 안전 쪽에 따른 등급)와 잘못의 차례. `released_by`와 `span`의 복호, 참조, 꼴, 자리.
+- `tests/build`: 쌍 밖의 `energize` 동작은 놓는 동작과 함께만 레지스트리에 들고 그 짝을 읽을 수 있다. 없으면 `ReleaseUnfit` 하나이고 타입이 없으며, 같은 글이 진단 없이 복호된다. `Registry::new`는 그 규칙을 보지 않는다(1단계의 `supply@1`).
+- `tests/kind`: 종류 32개.
+- 이 행이 바꾼 이 크레이트의 시험과 근거(규칙이 그 손 타입을 거부하게 되었다): `tests/schema`의 `BASE`(안전 위치 `low`의 동작 `lower`에 기본값이 있는 매개변수가 있었다: 안전 동작을 매개변수 없는 `rest`로 바꾸고 `lower`는 그대로 둔다), `tests/decode`의 `every_type_word_of_stage_one_is_its_value_type`(인자를 안전 동작 `off`가 아니라 `on`에 둔다), `tests/build`의 `FAN`(쌍 없는 `energize` 동작 `spin`을 `stimulate`로).
+- `hbs_engine`: `tests/stage_two/declarations.rs`의 `a_safe_verb_with_a_parameter_is_not_run`(필수와 기본값이 있는 매개변수 둘 다 `SafeVerbRule`)과 `the_engine_refuses_each_case_of_the_safe_verb_rule_the_decoder_refuses`(사례 표), `tests/stage_two/streams.rs`의 `a_start_with_arguments_is_not_run_and_one_without_runs`.
+
+### 26.7 계획의 글자보다 더 정한 것
+
+주도 세션의 확인을 기다린다.
+
+| # | 정한 것 | 계획과 설계가 말한 것 |
+|---|---|---|
+| 1 | `Engine::new`는 역할이 고른 위치만이 아니라 역할의 타입의 모든 안전 상태를 규칙에 댄다 | 부록 1 1.2.3절의 23: "역할에서 안전 동작의 효과가 … 아니거나 매개변수를 받는 타입은 `Engine::new`가 거부한다". 지시서 수용 1: 사례 표의 타입마다 두 길의 답이 같다. 위치만 보면 위치 둘 가운데 하나가 어기는 타입을 복호기는 거부하고 엔진은 받는다 |
+| 2 | 기본값이 있는 매개변수도 규칙을 어긴다 | ADR 0032 F: "매개변수가 없다". 결정 49절의 4(기본값을 채우지 않는다). 2단계의 `SafeVerbParams`는 필수만 보았다 |
+| 3 | 복호기는 진단 없이 복호된 동작에만 규칙을 댄다 | 5.1절의 원칙 3 |
+| 4 | 놓는 동작은 매개변수가 없어야 한다 | 설계 3장과 ADR 0032 G는 "같은 그룹의 `de_energize` 동작"만 적는다. 엔진은 놓는 동작을 안전 동작처럼 인자 없이 부르고 기본값을 채우지 않으므로, 매개변수가 있으면 놓을 수 없거나 채우지 않을 값이 된다(fail-closed) |
+| 5 | `energize`는 어느 쪽이든 `energize`인 등급이고, 놓는 동작의 `de_energize`는 모든 쪽이 `de_energize`인 등급이다 | 설계는 등급이 쪽에 따른 동작을 이 규칙에서 말하지 않는다. 어느 역할에서든 켜는 동작은 놓아야 하고, 놓는 동작은 어느 역할에서든 내려야 한다 |
+| 6 | 쌍에 든 동작이나 `energize`가 아닌 동작의 `released_by`는 문제다(`NotTaken`) | 규칙은 "쌍에 들지 않는 energize 동작"의 선언만 적는다. 다른 동작의 선언은 무엇이 놓는지를 둘로 만든다(쌍의 안전 동작과 그 선언) |
+| 7 | `span`은 `destructive`일 수 있는 동작의 `address` 인자에서만 받고, 값은 `Verb::spans`에 둔다 | OD-33 (a): "`address` 매개변수의 고정 너비 키". 둔 자리의 까닭은 26.3절 |
+| 8 | 너비가 없는 `destructive` 동작을 레지스트리가 거부하지 않는다 | OD-33 (a): "그 동작은 거부된다(fail-closed)"는 가드의 문장이다(부록 1 1.7절 끝, S3-N2). 지시서 수용 3: "선언이 없으면 없음으로 읽힌다" |

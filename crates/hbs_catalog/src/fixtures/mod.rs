@@ -33,6 +33,10 @@
 //!   pack and of the demo project's registry content, the type [`demo_fan_v1`], the unit
 //!   table [`units_demo`], the group command [`demo_spin_up`], and the registry of the demo
 //!   project ([`demo_pack_entry`], [`registry_demo`], [`demo_snapshot`]).
+//! - Stage 3's rule of safe verbs (`hbs_catalog.md` 26.1): the cases [`safe_verb_cases`], each
+//!   a small type as a type file and as the same type built by hand, the role's safe position
+//!   word and the faults the rule finds. The decoder's tests and `hbs_engine`'s tests read the
+//!   one table.
 //!
 //! Nothing here calls [`decode_type`](crate::decode_type), [`Registry::new`](crate::Registry::new),
 //! [`Registry::build`](crate::Registry::build), a TOML reader, `parse_condition`, or a parser of
@@ -45,6 +49,7 @@
 mod builders;
 mod demo;
 mod registry;
+mod rules;
 mod std_pack;
 mod supply;
 
@@ -66,6 +71,7 @@ pub use registry::{
     registry_with_destructive, std_pack_entry, std_registry, std_snapshot, tree_alpha_fan,
     tree_alpha_fan_rpm, tree_beta_pump, tree_beta_pump_rpm,
 };
+pub use rules::{SafeVerbCase, safe_verb_cases};
 pub use std_pack::{
     TEXT_DIGESTS_STD, TEXT_STD_CAN, TEXT_STD_CONSOLE, TEXT_STD_DEBUGGER, TEXT_STD_MANIFEST,
     TEXT_STD_RAW, TEXT_STD_RELAY, TEXT_STD_SUPPLY, digest_std_can, digest_std_console,

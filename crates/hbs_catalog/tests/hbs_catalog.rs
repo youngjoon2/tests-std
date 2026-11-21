@@ -13,7 +13,8 @@
 //! the pin lookups, and the hand-made registry values and parts. Contract 27 row b: the
 //! engine keywords as catalogue entries against their table and design 6.2. Contract 30: the demo pack's
 //! type file, its digest file, its group command, its unit table and the registry of the demo
-//! project.
+//! project. Stage 3's safety gate: the rule of safe verbs on its case table, the rule of the
+//! release verb, and the keys `released_by` and `span`.
 //!
 //! The crate has one integration test target. A module here is a folder with a `mod.rs`: a
 //! second `.rs` file directly under `tests/` would be a second target.
@@ -41,6 +42,8 @@ mod device_type;
 mod diagnostics;
 #[cfg(feature = "fixtures")]
 mod forms;
+#[cfg(feature = "fixtures")]
+mod gate_rules;
 #[cfg(feature = "fixtures")]
 mod keywords;
 #[cfg(feature = "fixtures")]

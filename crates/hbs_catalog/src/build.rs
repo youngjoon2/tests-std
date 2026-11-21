@@ -19,6 +19,7 @@ use crate::model::DeviceType;
 use crate::pack::{PackEntry, PackPlace};
 use crate::parts::{PackPart, PartProblem, PinFit, RegistryParts};
 use crate::registry::{Content, Registry, RegistryProblem};
+use crate::rules::release_faults;
 
 /// A pack that has an entry in the registry: its entry and the part whose files it gives.
 struct Chosen<'p> {
@@ -127,6 +128,22 @@ pub(crate) fn build(parts: RegistryParts, product_units: &UnitTable) -> Content 
                     pack: pack.entry.id.clone(),
                     file: file.file.clone(),
                 });
+                continue;
+            }
+            // The rule of the release verb (`hbs_catalog.md` 26.2), held where a pack place's
+            // type is taken, not by the decoder (S3-C decisions 4, item 3).
+            let faults = release_faults(&kind);
+            if !faults.is_empty() {
+                problems.extend(
+                    faults
+                        .into_iter()
+                        .map(|fault| RegistryProblem::ReleaseUnfit {
+                            id: kind.id.clone(),
+                            pack: pack.entry.id.clone(),
+                            file: file.file.clone(),
+                            fault,
+                        }),
+                );
                 continue;
             }
             decoded.push((kind, pack.entry.id.clone()));

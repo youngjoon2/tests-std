@@ -221,7 +221,7 @@ fn type_name(text: &str) -> TypeName {
 #[test]
 fn the_registry_comes_from_the_product_and_the_project_place() {
     let case = Case::standard("cli-loader-places");
-    let beta = "type = \"beta.y@1\"\nper_channel = false\nsafe = \"none\"\n\n[verb.spin]\neffect = \"energize\"\n\n[twin]\n";
+    let beta = "type = \"beta.y@1\"\nper_channel = false\nsafe = \"none\"\n\n[verb.spin]\neffect = \"stimulate\"\n\n[twin]\n";
     case.pack(
         PROJECT_PACKS,
         "beta",
@@ -728,15 +728,18 @@ fn a_finding_of_a_command_file_is_written_once() {
 // A9: the images.
 
 /// The fact of each image, in the profile's order: read with its segments, not there, there
-/// and not readable, a path the rule refuses, and bytes `image_segments` refuses. Slips: a
-/// missing file told as unreadable or the other way round, an image left out, the words of
-/// another fact.
+/// and not readable, a path the rule refuses, and bytes `image_segments` refuses, with the
+/// format the entry declares (a raw binary only where `format = "binary"` declares it, stage 3
+/// OD-34 (a)): a declared binary without its base, bytes of no declared format that are neither
+/// ELF nor Intel HEX, and a declared format the content is not. Slips: a missing file told as
+/// unreadable or the other way round, an image left out, the words of another fact, the
+/// declared format not given to `image_segments`.
 #[test]
 fn each_image_of_the_profile_has_its_fact() {
     let case = Case::standard("cli-loader-images");
     case.write(
         DUT,
-        "schema = 1\nname = \"board\"\n\n[role.dev]\ntype = \"acme.x\"\n\n[image]\npresent = { path = \"이미지/app 1.bin\", base = 0x08000000 }\nmissing = \"이미지/없음.bin\"\nfolder = \"이미지/폴더\"\nform = \"이미지\\\\a.bin\"\nempty = { path = \"이미지/빈.bin\", base = 0 }\nnobase = \"이미지/app 1.bin\"\n",
+        "schema = 1\nname = \"board\"\n\n[role.dev]\ntype = \"acme.x\"\n\n[image]\npresent = { path = \"이미지/app 1.bin\", base = 0x08000000, format = \"binary\" }\nmissing = \"이미지/없음.bin\"\nfolder = \"이미지/폴더\"\nform = \"이미지\\\\a.bin\"\nempty = { path = \"이미지/빈.bin\", base = 0 }\nnobase = { path = \"이미지/app 1.bin\", format = \"binary\" }\nunknown = { path = \"이미지/app 1.bin\", base = 0x08000000 }\nmismatch = { path = \"이미지/app 1.bin\", format = \"elf\" }\n",
     );
     let bytes = b"\x00\x80\x00\x20\x41\x00\x00\x08\x45\x43\x55\x5F\x41\x00\x00\x00";
     case.write("프로젝트 폴더/duts/이미지/app 1.bin", bytes);
@@ -748,7 +751,7 @@ fn each_image_of_the_profile_has_its_fact() {
         name: name(image),
         state,
     };
-    assert_eq!(images.len(), 6);
+    assert_eq!(images.len(), 8);
     assert_eq!(
         images[0],
         fact(
@@ -796,6 +799,27 @@ fn each_image_of_the_profile_has_its_fact() {
             }
         )
     );
+    assert_eq!(
+        images[6],
+        fact(
+            "unknown",
+            ImageState::Unreadable {
+                detail:
+                    "형식을 알 수 없다: ELF도 Intel HEX도 아니고 프로필이 이진을 선언하지 않았다"
+                        .to_owned()
+            }
+        )
+    );
+    assert_eq!(
+        images[7],
+        fact(
+            "mismatch",
+            ImageState::Unreadable {
+                detail: "선언한 형식과 내용이 다르다(선언: ELF, 내용: ELF도 Intel HEX도 아님)"
+                    .to_owned()
+            }
+        )
+    );
 }
 
 // A3: one case of each registry problem row of 20.9, made in the pack places.
@@ -825,7 +849,7 @@ fn problem_lines(case: &Case) -> Vec<String> {
 /// that uses them.
 fn unit_type(pack: &str, units: &str) -> String {
     format!(
-        "type = \"{pack}.m@1\"\nper_channel = false\nsafe = \"none\"\n\n[verb.spin]\neffect = \"energize\"\n{units}\n[twin]\n"
+        "type = \"{pack}.m@1\"\nper_channel = false\nsafe = \"none\"\n\n[verb.spin]\neffect = \"stimulate\"\n{units}\n[twin]\n"
     )
 }
 
@@ -1139,7 +1163,7 @@ fn each_registry_problem_row_shows_its_line() {
         (
             "cli-problem-duptype",
             Box::new(|case: &Case| {
-                let fan = "type = \"dup.t@1\"\nper_channel = false\nsafe = \"none\"\n\n[verb.spin]\neffect = \"energize\"\n\n[twin]\n";
+                let fan = "type = \"dup.t@1\"\nper_channel = false\nsafe = \"none\"\n\n[verb.spin]\neffect = \"stimulate\"\n\n[twin]\n";
                 typed_pack(case, PRODUCT, "dup1", fan);
                 typed_pack(case, PRODUCT, "dup2", fan);
                 vec![Want::Is(
@@ -1613,7 +1637,7 @@ fn a_role_no_line_names_whose_type_the_registry_does_not_find_stops_a11() {
     let case = Case::standard("cli-loader-role-type");
     let beta = |major: u32| {
         format!(
-            "type = \"beta.y@{major}\"\nper_channel = false\nsafe = \"none\"\n\n[verb.spin]\neffect = \"energize\"\n\n[twin]\n"
+            "type = \"beta.y@{major}\"\nper_channel = false\nsafe = \"none\"\n\n[verb.spin]\neffect = \"stimulate\"\n\n[twin]\n"
         )
     };
     let (first, second) = (beta(1), beta(2));

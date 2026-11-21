@@ -184,11 +184,12 @@ fn every_type_word_of_stage_one_is_its_value_type() {
     let mut lines = Vec::new();
     for (index, (word, _)) in words.iter().enumerate() {
         let param = format!("p{index}");
-        lines.push(header(&["verb", "off", "param", &param]));
+        lines.push(header(&["verb", "on", "param", &param]));
         lines.push(text("type", word));
     }
+    // On `on`: the safe verb `off` takes no parameter (`hbs_catalog.md` 26.1).
     let case = supply()
-        .insert_after("[verb.off]", "effect = \"de_energize\"", lines)
+        .insert_after("[verb.on]", "requires_fresh = [\"setpoint\"]", lines)
         .build("type_words");
     let value = decoded(&case);
     let expected: Vec<Param> = words
@@ -206,7 +207,7 @@ fn every_type_word_of_stage_one_is_its_value_type() {
             help: None,
         })
         .collect();
-    assert_eq!(value.verbs[2].params, expected);
+    assert_eq!(value.verbs[1].params, expected);
 }
 
 /// The type id may carry a pack namespace (hbs_schema 5), and any major.
