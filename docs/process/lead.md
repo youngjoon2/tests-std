@@ -81,7 +81,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File D:\hbstudio\ops\worktree.ps1
 | fixture | 손으로 만든 값이다. 빌더로 만들고 상류 로직을 부르지 않는다. 계약이 손으로 쓰는 기준은 크레이트 사이를 넘는 단계의 시나리오(시나리오 파일, 기록, 대화록, 그 계획과 사건 fixture)뿐이다. 한 크레이트 안에서 닫히는 사례는 그 크레이트의 구현 꾸러미가 계약 문서에서 시험으로 쓴다([ADR 0026](../adr/0026-light-process-and-stage-3-first.md)) |
 
 - **"이 단계에 없음" 오류.** 식별자는 `NotInThisStage`다(`tools\policy\names.json`의 `stageStubMarker`). 필요한 크레이트가 오류의 한 갈래로 정의하고, 마지막 골격 자리를 채우는 꾸러미가 그 갈래를 없앤다. gate는 `.rs` 파일에서 이 식별자를 매번 세고, `-Mode full -StageEnd`는 하나라도 남아 있으면 실패한다.
-- **크레이트를 들이는 일은 계약 커밋이 한다.** 크레이트는 계약 커밋으로만 작업공간에 들어온다. 같은 커밋이 크레이트를 뿌리 `Cargo.toml`, `Cargo.lock`, `tools\policy\layers.json`에 넣는다. 순서는 `tools\README.md`의 "Adding a crate"다.
+- **크레이트를 들이는 일은 계약 커밋이 한다.** 크레이트는 계약 커밋으로만 작업공간에 들어온다. 3단계에는 두 차선의 비계 꾸러미 하나(S3-C0)가 새 크레이트를 모두 들인다([ADR 0032](../adr/0032-stage-3-contract-decisions.md) A). 같은 커밋이 크레이트를 뿌리 `Cargo.toml`, `Cargo.lock`, `tools\policy\layers.json`에 넣는다. 순서는 `tools\README.md`의 "Adding a crate"다.
 - **그 세 파일을 고치는 것은 계약 꾸러미의 에이전트다.** 계약 꾸러미의 범위 파일은 세 파일을 `protected`로 정확히 적는다. 주도 세션은 수락하고 병합한다. 병렬 worktree는 그 파일들을 건드리지 않는다. 이 파일들을 고치는 꾸러미는 한 번에 하나만 돌린다.
 - 계약의 초안도 에이전트가 쓴다. 수락은 주도 세션이 한다. 수락한 뒤 전체 gate를 돌린다.
 - 계약이 병합되기 전에는 그 계약에 기대는 꾸러미를 띄우지 않는다. 병합하면 [interfaces.md](../architecture/interfaces.md)의 상태를 "골격 병합"으로 고친다.
@@ -279,12 +279,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1 -Mode full -S
 |---|---|---|---|
 | A | 열기, 호출, 안전 계획, 안전, 기록 핵심 | 1단계 앞 | 1단계 뒤 |
 | B | 스트림, credit, 장벽, 워터마크 | 2단계 앞 | 2단계 뒤 |
-| C | 제어, 디버그, 탐색 | 3단계 앞 | 3단계의 안전 관문 뒤 |
+| C | 제어 메시지와 장비 쪽 멤버 가운데 3단계에 실제 소비자가 있는 것. 디버그 메시지는 5단계, `driver.discover`, 벤치 세션의 제어, "안전 상태로"는 4단계에 자라는 규칙으로 더한다 | 3단계 앞 | 3단계의 안전 관문 뒤. 뒤에 더한 멤버는 그 단계 끝 |
 | D | `command.run` | 5단계 앞 | 5단계 뒤 |
 
 - 동결은 [interfaces.md](../architecture/interfaces.md)의 상태를 "동결"로 고치는 것이다. 그 뒤로 그 묶음의 메시지를 바꾸는 것은 계약 변경 꾸러미뿐이고, 기준 대화록과 기준 파일의 판 필드가 함께 바뀐다.
 - 묶음은 한 타입만 보고 얼리지 않는다. 바깥 팩 fixture(`demo` 팩)가 2, 3, 5단계에서 창 없이 적재, 검사, 실행, 기록까지 통과해야 한다.
 - 프로토콜의 공개 안정 선언은 소유자의 실장비 검증 뒤다(7단계).
+- 묶음 C에서 프로세스를 지나지 못한 멤버는 동결 기록에 이름 붙은 한계로 적는다(묶음 B `hbs_wire.md` 14.1절 전례, ADR 0032의 I).
 
 ## 12. 소유자 확인 지점
 

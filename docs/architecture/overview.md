@@ -50,7 +50,7 @@ gate가 기계로 검사한다. gate가 보지 못하는 부분은 "확인" 칸�
 | DR-3 | 프로세스를 띄우는 일은 `hbs_rpc`에만 있다. 장비 통신은 `hbs_transport`에만 있고 드라이버 실행 파일만 링크한다 | gate(금지 API): 프로세스 띄우기는 소스 훑기와 clippy 목록(`hbs_rpc`와 개발 전용 `hbs_testkit`만 예외), 장비 통신 API는 소스 훑기(`hbs_transport`와 `hbs_testkit`만 예외). gate(계층): `hbs_transport`에 닿는 것은 드라이버 크레이트뿐이다. 검토: 훑기가 못 보는 길(파일 API로 포트 이름을 여는 것) |
 | DR-4 | `hbs_link`는 `hbs_cli`만 링크한다. 모델 크레이트는 `hbs_engine_client`로만 엔진에 닿는다 | gate(계층) |
 | DR-5 | 전송 필드 이름은 `hbs_wire`에만 있다. 기준 대화록은 명세에서 손으로 쓴다. `hbs_testkit`의 상대 하나는 코덱 없이 원문 fixture 줄로 답한다 | gate(전송 필드 훑기): 목록에 적힌 이름만 본다. 목록은 묶음을 더하는 계약 꾸러미가 채우고 지금은 비어 있다. gate(계층): `hbs_testkit`이 `hbs_wire`에 닿지 않는다. 손으로 썼는지는 검토 |
-| DR-6 | `hbs_sim`과 `hbs_simhost`는 `hbs_driver_std`와 기술 파일 파서에 의존하지 않는다 | gate(계층): 드라이버 크레이트 어느 것에도 닿지 않는다. 기술 파일 파서 쪽은 그 파서의 크레이트가 정해지지 않아 정책에 없다. 검토가 본다 |
+| DR-6 | `hbs_sim`과 `hbs_simhost`는 드라이버에 의존하지 않고, 쌍둥이 쪽은 기술 파일을 해석하지 않는다(ADR 0032의 O, P) | gate(계층): 드라이버 크레이트 어느 것에도 닿지 않는다. `hbs_bench`의 기술 파일·템플릿 파서 모듈에 닿지 않는 것은 `api` 규칙이 본다(S3-C0이 규칙을 둔다). `[sim]` 상대가 템플릿 해석을 함께 쓰는 한계는 ADR 0032의 P |
 | DR-7 | `hbs_knowledge_mcp`에는 프로세스 띄우기, 네트워크, 쓰기가 없다 | gate(금지 API): 소스 훑기(프로세스와 `hbs_rpc`의 띄우기 API, 네트워크, 나열한 파일 쓰기 API)와 공통의 프로세스 띄우기 clippy 목록. 이 크레이트만의 clippy 목록은 없다. gate(계층): `hbs_agent`, 모델, UI 크레이트에 닿지 않는다. 검토: 훑기가 이름을 대지 못하는 타입으로 하는 쓰기 |
 
 보충:

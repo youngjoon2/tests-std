@@ -1,6 +1,6 @@
 # hbstudio 에이전트 지침
 
-Instruction-Rev: 14
+Instruction-Rev: 15
 
 구현 에이전트와 검토 에이전트에게는 이 파일과 꾸러미의 지시(`brief.md`)가 역할 문서 전부다. 고치는 것은 주도 세션뿐이다.
 
@@ -71,7 +71,7 @@ gate가 `tools/policy/layers.json`으로 검사한다.
 3. 프로세스는 rpc만 띄운다(시험은 testkit의 한도 있는 감독기로). 장비 통신은 transport에만 있고 드라이버만 링크한다.
 4. link는 cli만 링크한다. 모델은 engine_client로만 엔진에 닿는다.
 5. 전송 필드 이름은 wire에만 있다. 기준 대화록은 명세에서 손으로 쓴다.
-6. sim과 simhost는 드라이버와 기술 파일 파서에 의존하지 않는다.
+6. sim과 simhost는 드라이버에 의존하지 않고, 쌍둥이 쪽은 기술 파일을 해석하지 않는다(bench의 기술 파일·템플릿 파서 모듈에 닿지 않는다. api 규칙이 본다, ADR 0032의 O).
 7. knowledge_mcp에는 프로세스 띄우기, 네트워크, 쓰기가 없다.
 
 ## 6. 환경
