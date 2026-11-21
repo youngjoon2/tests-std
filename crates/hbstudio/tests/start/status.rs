@@ -1,13 +1,21 @@
 //! The status items as the window shows them (`hbstudio.md` 49.7, 49.8, 49.16 "상태 항목"):
-//! the settings item's problem and its activation, the message item's activation (the rules of
+//! the document item follows the active document tab (49.7 item 1; package S2-AG), the
+//! settings item's problem and its activation, the message item's activation (the rules of
 //! the notice log itself are `surface/notices.rs`, the words of the lines `surface/status.rs`).
 
 use gpui::{Modifiers, TestAppContext};
+use hbs_shell::ShellOverlay;
 use hbs_workspace::NavTarget;
-use hbstudio::{NoticeLevel, StatusKind, settings_status};
+use hbstudio::{NoticeLevel, STATUS_UNSAVED, StatusKind, settings_status};
 
-use super::{launch, notices};
-use crate::support::{ScratchApp, WindowDriver};
+use super::{
+    active_tab, active_title, document_at, document_kinds, launch, notices, open, open_project,
+    overlay, press, titles,
+};
+use crate::support::{AppHarness, ScratchApp, WindowDriver};
+
+/// The bytes of the project's `README.md` (contract 27), which no case here writes.
+const README: &[u8] = "# 예제 프로젝트\n\n벤치 시험 둘.\n".as_bytes();
 
 /// Presses the status item whose element is `selector`.
 fn press_item(main: &mut WindowDriver, selector: &'static str) {
@@ -15,6 +23,171 @@ fn press_item(main: &mut WindowDriver, selector: &'static str) {
     let bounds = main.cx.debug_bounds(selector).unwrap();
     main.cx.simulate_click(bounds.center(), Modifiers::none());
     main.draw();
+}
+
+/// Answers the unsaved-changes question of a tab's close with `저장 안 함` (left of `취소`).
+fn dont_save(h: &AppHarness, main: &mut WindowDriver) {
+    assert!(matches!(
+        overlay(h),
+        Some(ShellOverlay::UnsavedConfirm { .. })
+    ));
+    main.key("left");
+    main.key("enter");
+    assert_eq!(overlay(h), None);
+}
+
+/// Catches a document item that shows another open document than the active tab's (the first
+/// opened, the last opened, the unsaved one: the case looks from both tabs), or that is not
+/// prepared again when another tab becomes active with no document event (the shell's
+/// `ctrl-pageup` and `ctrl-pagedown`, `TabEvent::Activated` alone).
+#[gpui::test]
+fn the_document_item_shows_the_active_tabs_document_and_follows_a_change_of_tab(
+    cx: &mut TestAppContext,
+) {
+    let scratch = ScratchApp::new("hbstudio-start-document-item");
+    let mut h = launch(cx, &scratch);
+    open_project(&mut h, &scratch);
+    // A: `README.md`, unsaved. B: `boot.hbt`, clean and active.
+    open(&mut h, &scratch.project_path("README.md"));
+    let mut main = h.main_window();
+    main.draw();
+    main.keys("x");
+    open(&mut h, &scratch.project_path("tests/boot.hbt"));
+    main.draw();
+    assert_eq!(
+        titles(&h),
+        [
+            ("README.md".to_owned(), true),
+            ("boot.hbt".to_owned(), false)
+        ]
+    );
+    assert_eq!(active_title(&h).as_deref(), Some("boot.hbt"));
+    assert_eq!(document_kinds(&h), []);
+
+    assert!(!main.key("ctrl-pageup"));
+    assert_eq!(active_title(&h).as_deref(), Some("README.md"));
+    assert_eq!(document_kinds(&h), [StatusKind::Unsaved]);
+    assert_eq!(h.status().document[0].text, STATUS_UNSAVED);
+
+    assert!(!main.key("ctrl-pagedown"));
+    assert_eq!(active_title(&h).as_deref(), Some("boot.hbt"));
+    assert_eq!(document_kinds(&h), []);
+    // The edit is A's still: the item went empty with the change of tab, not with a save.
+    assert_eq!(
+        titles(&h),
+        [
+            ("README.md".to_owned(), true),
+            ("boot.hbt".to_owned(), false)
+        ]
+    );
+    assert_eq!(
+        scratch.read(&scratch.project_path("README.md")).unwrap(),
+        README
+    );
+    drop(main);
+    drop(h);
+    scratch.finish();
+}
+
+/// Catches a document item that keeps the lines of the active tab that closed, shows another
+/// document than the tab that became active then (clean: nothing; unsaved: `저장 안 됨`), or
+/// keeps lines when no document tab is left.
+#[gpui::test]
+fn closing_the_active_tab_shows_the_tab_that_becomes_active_and_no_tab_shows_nothing(
+    cx: &mut TestAppContext,
+) {
+    let scratch = ScratchApp::new("hbstudio-start-item-close");
+    let mut h = launch(cx, &scratch);
+    open_project(&mut h, &scratch);
+    let readme = scratch.project_path("README.md");
+    // B: `boot.hbt`, clean. A: `README.md`, opened after it, unsaved and active.
+    open(&mut h, &scratch.project_path("tests/boot.hbt"));
+    open(&mut h, &readme);
+    let mut main = h.main_window();
+    main.draw();
+    main.keys("x");
+    assert_eq!(active_title(&h).as_deref(), Some("README.md"));
+    assert_eq!(document_kinds(&h), [StatusKind::Unsaved]);
+
+    // A closes through the question with `저장 안 함`: B, clean, becomes active.
+    main.key("ctrl-w");
+    dont_save(&h, &mut main);
+    assert_eq!(titles(&h), [("boot.hbt".to_owned(), false)]);
+    assert_eq!(active_title(&h).as_deref(), Some("boot.hbt"));
+    assert_eq!(document_kinds(&h), []);
+    assert_eq!(scratch.read(&readme).unwrap(), README);
+
+    // B, now unsaved, becomes active again when the clean tab opened after it closes.
+    main.keys("y");
+    assert_eq!(document_kinds(&h), [StatusKind::Unsaved]);
+    open(
+        &mut h,
+        &scratch.project_path("tests/전원 시험/power cycle.hbt"),
+    );
+    main.draw();
+    assert_eq!(active_title(&h).as_deref(), Some("power cycle.hbt"));
+    assert_eq!(document_kinds(&h), []);
+    main.key("ctrl-w");
+    assert_eq!(overlay(&h), None);
+    assert_eq!(titles(&h), [("boot.hbt".to_owned(), true)]);
+    assert_eq!(active_title(&h).as_deref(), Some("boot.hbt"));
+    assert_eq!(document_kinds(&h), [StatusKind::Unsaved]);
+
+    // The last tab, unsaved, closes through the question: no document tab, nothing.
+    main.key("ctrl-w");
+    dont_save(&h, &mut main);
+    assert!(titles(&h).is_empty());
+    assert_eq!(active_tab(&h), None);
+    assert_eq!(document_kinds(&h), []);
+    drop(main);
+    drop(h);
+    scratch.finish();
+}
+
+/// Catches a document item that keeps the lines of the last tab, closed while its save runs,
+/// until that save ends: no document event comes in between (the document closes after the
+/// save) and no other tab becomes active, so only the close itself can empty the item.
+#[gpui::test]
+fn the_last_tab_closed_while_its_save_runs_empties_the_item_at_once(cx: &mut TestAppContext) {
+    let scratch = ScratchApp::new("hbstudio-start-item-saving");
+    let mut h = launch(cx, &scratch);
+    open_project(&mut h, &scratch);
+    let boot = scratch.project_path("tests/boot.hbt");
+    open(&mut h, &boot);
+    let mut main = h.main_window();
+    main.draw();
+    main.keys("y");
+    // Keys without settling: the save runs in the background until `settle`.
+    press(&mut h, "ctrl-s");
+    assert_eq!(
+        document_kinds(&h),
+        [StatusKind::Unsaved, StatusKind::Saving]
+    );
+    main.draw_now();
+    press(&mut h, "ctrl-w");
+    main.draw_now();
+    assert!(matches!(
+        overlay(&h),
+        Some(ShellOverlay::UnsavedConfirm { .. })
+    ));
+    press(&mut h, "left");
+    main.draw_now();
+    press(&mut h, "enter");
+    assert!(titles(&h).is_empty());
+    assert!(document_at(&h, &boot).is_some());
+    assert_eq!(document_kinds(&h), []);
+    h.settle();
+    assert_eq!(document_at(&h, &boot), None);
+    assert_eq!(document_kinds(&h), []);
+    assert!(
+        scratch
+            .read(&boot)
+            .unwrap()
+            .starts_with(b"yuses supply main\n")
+    );
+    drop(main);
+    drop(h);
+    scratch.finish();
 }
 
 /// Catches a message item that shows an older notice than the newest unseen one, does not
