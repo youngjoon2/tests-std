@@ -532,11 +532,6 @@ pub enum ValueFault {
     UnitUnknown { symbol: String },
     /// A quantity without `unit`.
     UnitMissing,
-    /// The stage stub (plan C-1) that `data_from_wire` answered before S2-N12. No function of
-    /// this crate returns it any more; the variant goes with the one match outside the scope
-    /// of S2-N12 that names it (`hbs_simhost/src/text.rs`, S2-N12 report, request to the
-    /// lead).
-    NotInThisStage,
 }
 
 /// The wire form of an argument value (host side): the spelling of `hbs_wire.md` 4.1. A

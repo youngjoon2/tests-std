@@ -1,8 +1,8 @@
 //! Generated values of what contracts 29b and 29c added, written and read back (AGENTS.md 12,
 //! as the stage-1 cases of the parent module): the bodies of bundle B, values with `as` in
 //! `args`, `values` and `data`, the value conversions both ways for every kind of value, and the
-//! record lines and members of part B, with values of every kind and quantities kept as
-//! written. The same deterministic generator, fixed seeds, nothing stored between runs.
+//! record lines and members of part B, with values of every kind and quantities and unit values
+//! kept as written. The same deterministic generator, fixed seeds, nothing stored between runs.
 
 use super::{
     CLOCKS, Gen, ORIGINS, OUTCOMES, detail, distinct, distinct_names, round_trip, step, verdicts,
@@ -31,7 +31,8 @@ use hbs_wire::device::{
 use hbs_wire::record::{decode_line, encode_line};
 use hbs_wire::{Known, RawJson};
 
-/// Symbols the product table does not hold: a value in one is kept as written.
+/// Symbols the product table does not hold: a quantity or a unit value in one is kept as
+/// written.
 const KEPT: [&str; 6] = ["rpm", "Volt", "v", "mV2", "x y", "\u{b0}C"];
 
 impl Gen {
@@ -62,10 +63,12 @@ impl Gen {
     }
 
     fn line_value(&mut self) -> LineValue {
-        if self.below(5) == 0 {
-            LineValue::UnknownUnit(self.kept())
-        } else {
-            LineValue::Known(self.any_value())
+        match self.below(5) {
+            0 => LineValue::UnknownUnit(self.kept()),
+            1 => LineValue::UnknownUnitValue {
+                symbol: self.pick(&KEPT).to_owned(),
+            },
+            _ => LineValue::Known(self.any_value()),
         }
     }
 

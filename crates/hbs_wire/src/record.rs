@@ -32,12 +32,12 @@ pub const MASK: &str = "*";
 ///
 /// [`WireError::Unencodable`] when the event cannot be written so that [`decode_line`] with
 /// the same table reads the same event back (`hbs_wire.md` 8, "쓰지 않는 것"): a unit that is
-/// not the unit of its symbol in `units`, a quantity kept as written whose symbol is empty or
-/// one `units` holds, a time member without its clock or a clock without a time member,
-/// values of a read that did not end `done`, a `detail` on a refused action or read, a refusal
-/// without entries, two arguments or values of one name, an empty `detail` text, a member that
-/// its line's outcome, scope, flow or op leaves out (`hbs_wire.md` 22), a line kind, a value
-/// or a refusal this version does not know.
+/// not the unit of its symbol in `units`, a quantity or a unit value kept as written whose
+/// symbol is empty or one `units` holds, a time member without its clock or a clock without a
+/// time member, values of a read that did not end `done`, a `detail` on a refused action or
+/// read, a refusal without entries, two arguments or values of one name, an empty `detail`
+/// text, a member that its line's outcome, scope, flow or op leaves out (`hbs_wire.md` 22), a
+/// line kind, a value or a refusal this version does not know.
 pub fn encode_line(event: &Event, units: &UnitTable) -> Result<String, WireError> {
     line_write::encode(event, units)
 }
@@ -46,8 +46,9 @@ pub fn encode_line(event: &Event, units: &UnitTable) -> Result<String, WireError
 /// version does not know. A quantity is read in the unit of its symbol in `units`, the table
 /// [`unit_table`] gives for the record's header; a quantity whose non-empty symbol the table
 /// does not hold is a `hbs_record::LineValue::UnknownUnit` (or `LineQuantity::UnknownUnit`)
-/// with its number and its symbol as written, never a line error and never a guess
-/// (`hbs_wire.md` 8.1).
+/// with its number and its symbol as written, and a unit value (`as` `unit`) whose non-empty
+/// symbol it does not hold is a `hbs_record::LineValue::UnknownUnitValue` with its symbol as
+/// written: never a line error and never a guess (`hbs_wire.md` 8.1).
 ///
 /// A decimal is read in the standard spelling of [`hbs_schema::Decimal`] only (the text its
 /// `Display` writes, `hbs_record.md` 4.1), and so is the number of an integer or an address;

@@ -854,8 +854,8 @@ impl Reader<'_> {
 
     /// An address value: `{"value":"<decimal>","as":"address"}` (`hbs_record.md` 18.1).
     fn address(&self, fields: &mut Fields<'_, '_>) -> Result<u64, WireError> {
-        match self.value(fields)? {
-            Value::Address(address) => Ok(address),
+        match self.value_with_as(fields)? {
+            LineValue::Known(Value::Address(address)) => Ok(address),
             _ => Err(WireError::WrongType { field: "as" }),
         }
     }
@@ -915,7 +915,7 @@ impl Reader<'_> {
     /// A value: one with `as`, a quantity when `unit` is there, a word when neither is.
     fn line_value(&self, fields: &mut Fields<'_, '_>) -> Result<LineValue, WireError> {
         if fields.opt("as").is_some() {
-            return self.value(fields).map(LineValue::Known);
+            return self.value_with_as(fields);
         }
         match opt(fields, "unit")? {
             Some(unit) => {
@@ -933,9 +933,10 @@ impl Reader<'_> {
         }
     }
 
-    /// A value with `as`, its number in the standard spelling (`hbs_record.md` 4.5). A unit
-    /// value's symbol is one of the record's unit table. A value with `as` has no `unit`.
-    fn value(&self, fields: &mut Fields<'_, '_>) -> Result<Value, WireError> {
+    /// A value with `as`, its number in the standard spelling (`hbs_record.md` 4.5). A value
+    /// with `as` has no `unit`. A unit value whose symbol the record's unit table does not hold
+    /// is kept as written (`LineValue::UnknownUnitValue`); an empty symbol names no unit.
+    fn value_with_as(&self, fields: &mut Fields<'_, '_>) -> Result<LineValue, WireError> {
         let kind = fields.parsed("as", ValueKind::parse)?;
         excluded(fields, "unit")?;
         let node = fields.req("value")?;
@@ -944,11 +945,15 @@ impl Reader<'_> {
             Kind::Bool(flag) => Scalar::Bool(flag),
             _ => Scalar::Other,
         };
-        value::of_kind(kind, scalar, self.units, Grammar::Standard).map_err(|fault| match fault {
-            KindFault::NotOfKind | KindFault::UnitUnknown(_) => {
-                WireError::WrongType { field: "value" }
+        match value::of_kind(kind, scalar, self.units, Grammar::Standard) {
+            Ok(value) => Ok(LineValue::Known(value)),
+            Err(KindFault::UnitUnknown(symbol)) if !symbol.is_empty() => {
+                Ok(LineValue::UnknownUnitValue { symbol })
             }
-        })
+            Err(KindFault::NotOfKind | KindFault::UnitUnknown(_)) => {
+                Err(WireError::WrongType { field: "value" })
+            }
+        }
     }
 
     fn read(&self, fields: &mut Fields<'_, '_>) -> Result<ReadEvent, WireError> {

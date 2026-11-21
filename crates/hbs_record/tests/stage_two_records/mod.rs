@@ -292,6 +292,7 @@ fn value_kind(value: &LineValue) -> &'static str {
         LineValue::Known(Value::Role(_)) => "role",
         LineValue::Known(other) => panic!("a value without a record spelling: {other:?}"),
         LineValue::UnknownUnit(_) => "unknown unit",
+        LineValue::UnknownUnitValue { .. } => "unknown unit value",
     }
 }
 

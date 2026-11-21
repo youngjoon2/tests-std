@@ -8,6 +8,9 @@
 //!   written as kept in every place a line holds a value or a quantity and read back as kept;
 //!   one that would not read back as itself (an empty symbol, a symbol the table holds) is not
 //!   written (F19 of the S2-C3 review);
+//! - a unit value whose symbol that table does not hold (`LineValue::UnknownUnitValue`, S2-C
+//!   decisions 42 item 2) is written as kept in every place a line holds a value, read back as
+//!   kept, and not written when it would not read back as itself, by the same rule;
 //! - a value with `as` is written in the one spelling of each kind, `unit` included (S2-C
 //!   decisions 31 item 10), and read in the standard spelling only.
 //!
@@ -377,6 +380,105 @@ fn a_kept_quantity_that_would_not_read_back_as_itself_is_not_written() {
     }
 }
 
+/// A unit value whose symbol the record's table does not hold, as a line wrote it.
+fn kept_unit(symbol: &str) -> LineValue {
+    LineValue::UnknownUnitValue {
+        symbol: symbol.to_owned(),
+    }
+}
+
+/// The places of [`every_place`] that hold a quantity only, never a value.
+const QUANTITY_PLACES: [&str; 2] = ["the bound of a limit entry", "the value of a limit entry"];
+
+/// A unit value kept as written (S2-C decisions 42 item 2, `hbs_record.md` 4.5) stands in every
+/// place of a line that holds a value and is written as its symbol with `as` `unit`, read back
+/// as kept.
+/// Catches: a writer that drops a unit value kept as written, writes it in a unit of the table
+/// (a guess), as a word or as a quantity, in any place; a reader that reads it back otherwise.
+#[test]
+fn a_unit_value_whose_unit_the_table_does_not_hold_is_written_as_kept_in_every_value_place() {
+    let units = UnitTable::product();
+    // A read value goes on with its origin, its time and its clock.
+    let spelled = r#"{"value":"rpm","as":"unit""#;
+    let mut without = Vec::new();
+    for (context, event) in every_place(kept_unit("rpm"), LineQuantity::Known(volts(5, 0))) {
+        let line = round_trip(context, &event, &units, "");
+        if !line.contains(spelled) {
+            without.push(context);
+        }
+    }
+    assert_eq!(without, QUANTITY_PLACES);
+}
+
+/// A unit value kept as written that would not be read back as itself is not written, as for a
+/// quantity kept as written (F19 of the S2-C3 review): an empty symbol (the reader refuses it)
+/// and a symbol the table holds (the reader gives the table's unit).
+/// Catches: a line the reader refuses written, a kept unit value written that reads back as a
+/// known unit, in any place that holds a value.
+#[test]
+fn a_kept_unit_value_that_would_not_read_back_as_itself_is_not_written() {
+    let units = UnitTable::product();
+    for symbol in ["", "V"] {
+        for (context, event) in every_place(kept_unit(symbol), LineQuantity::Known(volts(5, 0))) {
+            if QUANTITY_PLACES.contains(&context) {
+                continue;
+            }
+            refused_naming(
+                &format!("{context} in {symbol:?}"),
+                &event,
+                &units,
+                "unit value kept as written",
+            );
+        }
+    }
+}
+
+/// A unit value in a symbol the table does not hold, written by hand, is read as kept and
+/// written back as the same bytes; with a table that holds the symbol the same bytes are that
+/// unit (S2-C decisions 42 item 2, S2-C3 row j1 request 7: the `as` `unit` lines are written
+/// by hand). Any non-empty text is a symbol kept as written, as for a quantity (`hbs_wire.md`
+/// 8.1).
+/// Catches: a reader that refuses the line (the gap of decisions 42 item 2) or reads the value
+/// as a guess, a writer that writes the kept value back as other bytes, a reader that keeps a
+/// symbol the table holds.
+#[test]
+fn a_unit_value_the_table_does_not_hold_is_read_as_kept_and_written_back_as_its_bytes() {
+    let Some(set) = TEXT_RUN_PASS.lines().nth(3) else {
+        panic!("pass has no line 4");
+    };
+    let from = r#"{"value":"12","unit":"V"}"#;
+    assert_eq!(set.matches(from).count(), 1, "{set}");
+    let demo = demo_units();
+    let Some(rpm) = demo.lookup("rpm").cloned() else {
+        panic!("the demo table has rpm");
+    };
+    for (symbol, units, expected) in [
+        ("rpm", UnitTable::product(), kept_unit("rpm")),
+        ("r/min", UnitTable::product(), kept_unit("r/min")),
+        ("x y", demo.clone(), kept_unit("x y")),
+        (
+            "rpm",
+            demo.clone(),
+            LineValue::Known(Value::Unit(rpm.clone())),
+        ),
+    ] {
+        let value = format!(r#"{{"value":"{symbol}","as":"unit"}}"#);
+        let line = set.replacen(from, &value, 1);
+        let event = match decode_line(&line, &units) {
+            Ok(received) => {
+                assert_eq!(received.unknown_fields, Vec::<String>::new(), "{line}");
+                received.value
+            }
+            Err(error) => panic!("{error:?}: {line}"),
+        };
+        let EventBody::Action(action) = &event.body else {
+            panic!("line 4 of pass is an action");
+        };
+        assert_eq!(action.args[0].1, expected, "{value}");
+        assert_eq!(encode_line(&event, &units).as_deref(), Ok(line.as_str()));
+    }
+}
+
 /// The table of the demo pack: the product table with `rpm`.
 fn demo_units() -> UnitTable {
     pack_unit_table(&[PackUnit {
@@ -456,7 +558,8 @@ fn a_value_with_as_is_written_in_the_spelling_of_its_kind_and_read_back() {
 /// Catches: a number in another spelling read (it would be written back as other digits), bytes
 /// in upper case or of odd length read, an `as` this version does not know read as some kind
 /// (a record line has no place for an unknown spelling), a unit beside `as` taken, a unit value
-/// whose symbol the table does not hold read as a guess.
+/// with an empty symbol or a symbol that is no JSON string read as a unit value kept as
+/// written.
 #[test]
 fn a_value_with_as_is_read_in_its_standard_spelling_only() {
     let Some(set) = TEXT_RUN_PASS.lines().nth(3) else {
@@ -475,7 +578,8 @@ fn a_value_with_as_is_read_in_its_standard_spelling_only() {
         (r#"{"value":"-1","as":"address"}"#, "value"),
         (r#"{"value":"0x10","as":"address"}"#, "value"),
         (r#"{"value":"two words","as":"role"}"#, "value"),
-        (r#"{"value":"rpm","as":"unit"}"#, "value"),
+        (r#"{"value":"","as":"unit"}"#, "value"),
+        (r#"{"value":true,"as":"unit"}"#, "value"),
         (r#"{"value":7,"as":"text"}"#, "value"),
         (r#"{"value":"1.5","as":"float"}"#, "as"),
         (r#"{"value":"1","as":""}"#, "as"),

@@ -218,9 +218,6 @@ fn line_fault(error: &WireError) -> String {
         WireError::Missing { field } => format!("멤버가 없다: {field}"),
         WireError::WrongType { field } => format!("멤버의 꼴이 다르다: {field}"),
         WireError::Unencodable { detail } => format!("쓸 수 없는 값: {detail}"),
-        // The stage stub of contract 29b (`hbs_wire.md` 17), the `<까닭>` of the row of
-        // `hbs_cli.md` 8.3; no record line of this build reaches it.
-        WireError::NotInThisStage => "쓸 수 없음(이 단계에 없음)".to_owned(),
     }
 }
 
@@ -743,16 +740,6 @@ mod tests {
         assert_eq!(
             store(&StoreError::NotInThisStage, record),
             format!("hbs: {RECORD}: 쓸 수 없음(이 단계에 없음): 첨부 파일")
-        );
-        assert_eq!(
-            store(
-                &StoreError::Line {
-                    number: 3,
-                    error: WireError::NotInThisStage,
-                },
-                record
-            ),
-            format!("hbs: {RECORD}:3: 기록 줄이 아니다: 쓸 수 없음(이 단계에 없음)")
         );
     }
 

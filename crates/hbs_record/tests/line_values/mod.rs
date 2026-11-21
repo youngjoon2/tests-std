@@ -1,8 +1,9 @@
 //! What contract 29c (S2-C3, unit 29c) added to the record model (`hbs_record.md` 4.5, 4.2 and
 //! 17): the values of a line ([`LineValue`], [`LineQuantity`], [`LineLimitNote`]) with the
 //! quantity a record keeps as written when its unit is not in the record's unit table
-//! ([`UnknownUnit`]), and the header's selection and image hashes. The fold reads none of
-//! them: a record with them folds as the same record without them.
+//! ([`UnknownUnit`]) and the unit value it keeps so (`LineValue::UnknownUnitValue`, S2-N12),
+//! and the header's selection and image hashes. The fold reads none of them: a record with
+//! them folds as the same record without them.
 
 use hbs_record::fixtures::{events_pass, result_pass};
 use hbs_record::{
@@ -20,9 +21,16 @@ fn rpm_1200() -> UnknownUnit {
     }
 }
 
+/// A unit value whose symbol the record's table does not hold, as a line wrote it.
+fn rpm_unit() -> LineValue {
+    LineValue::UnknownUnitValue {
+        symbol: "rpm".to_owned(),
+    }
+}
+
 /// The slips it catches: `From` giving the text-keeping variant for a value the writer holds,
-/// or `known` answering a value for a quantity whose unit this version does not know (a value
-/// stood in for the text, honesty rule 2), or nothing for a known one.
+/// or `known` answering a value for a quantity or a unit value whose unit this version does not
+/// know (a value stood in for the text, honesty rule 2), or nothing for a known one.
 #[test]
 fn a_value_the_writer_holds_is_known_and_a_kept_text_is_not() {
     let twelve = Value::Quantity(volts(12, 0));
@@ -32,6 +40,7 @@ fn a_value_the_writer_holds_is_known_and_a_kept_text_is_not() {
     let word = Value::Word(name("on"));
     assert_eq!(LineValue::from(word.clone()).known(), Some(&word));
     assert_eq!(LineValue::UnknownUnit(rpm_1200()).known(), None);
+    assert_eq!(rpm_unit().known(), None);
 
     let quantity: Quantity = volts(12, 0);
     let known = LineQuantity::from(quantity.clone());
@@ -95,12 +104,20 @@ fn first_place(events: &[Event], holds: impl Fn(&EventBody) -> bool) -> usize {
     }
 }
 
-/// The slip it catches: a fold that reads a value, so that a quantity this version cannot read
-/// (a pack's unit the header does not declare) changes a verdict, a count or the exit code,
-/// or is refused as no record. The record stays readable and folds as it did (plan section 2
-/// item 18: never a line error).
+/// The slip it catches: a fold that reads a value, so that a quantity or a unit value this
+/// version cannot read (a pack's unit the header does not declare) changes a verdict, a count
+/// or the exit code, or is refused as no record. The record stays readable and folds as it did
+/// (plan section 2 item 18: never a line error).
 #[test]
 fn a_line_whose_value_keeps_its_text_folds_as_the_line_with_its_value() {
+    for unknown in [LineValue::UnknownUnit(rpm_1200()), rpm_unit()] {
+        assert_folds_with_kept_values(&unknown);
+    }
+}
+
+/// `pass` with `unknown` in place of the first argument of an action, the first value of a
+/// read and the value of a verdict folds as `pass`.
+fn assert_folds_with_kept_values(unknown: &LineValue) {
     let events = events_pass();
     let action = first_place(
         &events,
@@ -114,19 +131,18 @@ fn a_line_whose_value_keeps_its_text_folds_as_the_line_with_its_value() {
         &events,
         |body| matches!(body, EventBody::Verdict(line) if line.value.is_some()),
     );
-    let unknown = || LineValue::UnknownUnit(rpm_1200());
     let mut changed = events.clone();
     if let EventBody::Action(line) = &mut changed[action].body {
-        line.args[0].1 = unknown();
+        line.args[0].1 = unknown.clone();
     }
     if let EventBody::Read(line) = &mut changed[read].body {
-        line.values[0].value = unknown();
+        line.values[0].value = unknown.clone();
     }
     if let EventBody::Verdict(line) = &mut changed[verdict].body {
-        line.value = Some(unknown());
+        line.value = Some(unknown.clone());
     }
-    assert_ne!(changed, events, "the case changed nothing");
-    assert_eq!(fold(&changed), Ok(result_pass()));
+    assert_ne!(changed, events, "the case changed nothing: {unknown:?}");
+    assert_eq!(fold(&changed), Ok(result_pass()), "{unknown:?}");
 }
 
 /// The slip it catches: the fold reading the header's selection or image hashes (a selection

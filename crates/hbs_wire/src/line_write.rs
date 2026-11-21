@@ -13,6 +13,7 @@ use hbs_schema::{ClockName, Detail, Name, Quantity, StepRef, Unit, UnitTable, Va
 use hbs_text::{ByteRange, Position};
 
 use crate::common::WireError;
+use crate::device::ValueKind;
 use crate::json::{self, Object};
 use crate::time::{write_interval, write_span};
 use crate::value;
@@ -669,12 +670,36 @@ impl Writer<'_> {
         }
     }
 
-    /// A value of a record line: one this version reads, or a quantity kept as written.
+    /// A value of a record line: one this version reads, a quantity kept as written, or a unit
+    /// value kept as written.
     fn line_value(&self, out: &mut Object<'_>, value: &LineValue) -> Result<(), WireError> {
         match value {
             LineValue::Known(value) => self.value(out, value),
             LineValue::UnknownUnit(kept) => self.unknown_unit(out, kept),
+            LineValue::UnknownUnitValue { symbol } => self.unknown_unit_value(out, symbol),
         }
+    }
+
+    /// A unit value kept as written (`hbs_record.md` 4.5): its symbol as `value`, `as` `unit`.
+    /// One that would not be read back as itself is not written, as for a quantity kept as
+    /// written: an empty symbol (the reader refuses it) and a symbol the table holds (the reader
+    /// gives the table's unit).
+    fn unknown_unit_value(&self, out: &mut Object<'_>, symbol: &str) -> Result<(), WireError> {
+        if symbol.is_empty() {
+            return Err(unencodable(
+                "a unit value kept as written with an empty symbol",
+            ));
+        }
+        if self.units.lookup(symbol).is_some() {
+            return Err(WireError::Unencodable {
+                detail: format!(
+                    "a unit value kept as written in the unit {symbol}, which the record's unit table holds"
+                ),
+            });
+        }
+        out.string("value", symbol);
+        out.string("as", ValueKind::Unit.as_str());
+        Ok(())
     }
 
     /// `value`, `unit` and `as` of a value (`hbs_record.md` 4.5, `hbs_wire.md` 4.1).

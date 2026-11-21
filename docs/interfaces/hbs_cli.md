@@ -427,7 +427,7 @@ hbs run <test.hbt> --dut <file.dut.toml> --simulated --out <folder>
 | `Store(Exists { path })` | `hbs: <path>: 이미 있다. 덮지 않는다` (실행 폴더면 16번 시도한 마지막 이름) |
 | `Store(Write { path, detail })` | `hbs: <path>: 쓰지 못했다: <detail>` |
 | `Store(Read { path, detail })` | `hbs: <path>: 읽지 못했다: <detail>` |
-| `Store(Line { number, error })` | `hbs: <기록>:<number>: 기록 줄이 아니다: <까닭>`. `<까닭>`: `NotObject` → `JSON 객체가 아니다`, `DuplicateKey { key }` → `같은 키가 둘이다: <key>`, `Missing { field }` → `멤버가 없다: <field>`, `WrongType { field }` → `멤버의 꼴이 다르다: <field>`, `Unencodable { detail }` → `쓸 수 없는 값: <detail>`, `NotInThisStage` → `쓸 수 없음(이 단계에 없음)`(계약 29b의 단계 골격, `hbs_wire.md` 17.6절. 이 판의 기록 줄은 그것에 닿지 않는다) |
+| `Store(Line { number, error })` | `hbs: <기록>:<number>: 기록 줄이 아니다: <까닭>`. `<까닭>`: `NotObject` → `JSON 객체가 아니다`, `DuplicateKey { key }` → `같은 키가 둘이다: <key>`, `Missing { field }` → `멤버가 없다: <field>`, `WrongType { field }` → `멤버의 꼴이 다르다: <field>`, `Unencodable { detail }` → `쓸 수 없는 값: <detail>` |
 | `Store(UnknownFields { number, fields })` | `hbs: <기록>:<number>: 이 버전이 모르는 멤버: <fields를 ", "로 이은 것>` |
 | `Store(SourceMismatch)` | `hbs: 내부 결함: 기록 머리의 대상이 저장소의 원천과 다르다` |
 | `Store(InvalidName { name })` | `hbs: 내부 결함: 실행 폴더 이름을 쓸 수 없다: <name>` |

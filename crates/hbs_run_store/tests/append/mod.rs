@@ -202,24 +202,26 @@ fn the_store_writes_lines_in_any_order_and_the_fold_judges_them() {
     remove(&scratch);
 }
 
-/// `pass` with a header that declares the unit `rpm` of pack `demo`, and an action of `pass`
-/// whose first quantity argument is 1 rpm, in the unit that header's table holds.
-fn declaring_rpm() -> (EventBody, EventBody) {
+/// The header of `pass` with `target` `source` that declares the unit `symbol` of pack `demo`,
+/// and an action of `pass` whose first quantity argument is 1 `symbol`, in the unit that
+/// header's table holds.
+fn declaring(symbol: &str, source: Source) -> (EventBody, EventBody) {
     let events = events_pass();
     let mut header = header_of(&events);
+    header.target = source;
     let (Ok(one), Some(demo)) = (Decimal::parse("1"), TypeName::new("demo")) else {
         panic!("1 is a decimal and demo a type name");
     };
     header.units = vec![PackUnit {
         pack: demo,
         unit: UnitDecl {
-            symbol: "rpm".to_owned(),
+            symbol: symbol.to_owned(),
             dimension: "demo.speed".to_owned(),
             factor: one,
         },
     }];
-    let Some(rpm) = unit_table(&header).0.lookup("rpm").cloned() else {
-        panic!("the header's table has no rpm");
+    let Some(unit) = unit_table(&header).0.lookup(symbol).cloned() else {
+        panic!("the header's table has no {symbol}");
     };
     let is_quantity = |value: &LineValue| matches!(value, LineValue::Known(Value::Quantity(_)));
     let action = events.into_iter().find_map(|event| match event.body {
@@ -232,37 +234,64 @@ fn declaring_rpm() -> (EventBody, EventBody) {
         panic!("pass has no action with a quantity argument");
     };
     if let Some((_, value)) = action.args.iter_mut().find(|(_, value)| is_quantity(value)) {
-        *value = LineValue::Known(Value::Quantity(Quantity {
-            value: one,
-            unit: rpm,
-        }));
+        *value = LineValue::Known(Value::Quantity(Quantity { value: one, unit }));
     }
     (EventBody::Header(header), EventBody::Action(action))
 }
 
-/// The slip it catches: the unit table of a header taken before its line is on disk
-/// (`hbs_run_store.md` 5 item 4: the header line has the table of the lines before it, and a
-/// refused header gives no table). In this version a header that declares units is refused
-/// (`hbs_wire` writes `units` from S2-N12), so the line after it that uses the declared unit
-/// is refused too: the product table does not hold it.
+/// The store refused line `number` because the table it is written with does not hold the unit
+/// `symbol`.
+fn assert_unit_refused(appended: Result<u64, StoreError>, number: u64, symbol: &str) {
+    match appended {
+        Err(StoreError::Line {
+            number: refused,
+            error: WireError::Unencodable { detail },
+        }) if refused == number => assert!(detail.contains(symbol), "{detail}"),
+        other => panic!("line {number}: {other:?}"),
+    }
+}
+
+/// `hbs_run_store.md` 5 item 4 and 6 item 5, seen through the surface now that `hbs_wire`
+/// writes and reads a header's `units` (S2-N12): the lines up to and with the first header are
+/// written with the product table, the lines after it with that header's table, and a header
+/// that is refused or comes second gives no table. The reader reads every line back with the
+/// table it was written with. A header line holds no quantity, so which table writes the
+/// header line itself does not show here (the unit test of `src/units.rs` holds that).
+/// The slips it catches: the table of a header taken before its line is on disk (a header the
+/// store refused gives its table), every header giving its table (the table of a later
+/// header), a line after the first header written with the product table, and a reader that
+/// does not follow the writer's rule.
 #[test]
-fn a_refused_header_gives_no_unit_table_to_the_lines_after_it() {
+fn the_header_line_has_the_product_table_and_the_lines_after_it_that_headers_table() {
     let scratch = scratch("append-units");
     let out = out_in(&scratch);
     let mut store = created(&out, RUN, Source::Simulated);
     let record = store.folder().join(RECORD);
-    let (header, action) = declaring_rpm();
-    for body in [&header, &action] {
-        match store.append(body) {
-            Err(StoreError::Line {
-                number: 1,
-                error: WireError::Unencodable { .. },
-            }) => {}
-            other => panic!("{other:?}"),
-        }
-    }
+    let (header, action) = declaring("rpm", Source::Simulated);
+    // Before any header the product table holds no rpm.
+    assert_unit_refused(store.append(&action), 1, "rpm");
+    // A header the store refuses gives no table.
+    let (other_source, _) = declaring("rpm", Source::Bench);
+    assert_eq!(store.append(&other_source), Err(StoreError::SourceMismatch));
+    assert_unit_refused(store.append(&action), 1, "rpm");
     assert_eq!(bytes(&record), b"");
-    assert_eq!(store.append(&header_for(Source::Simulated)), Ok(0));
+    // The first header line is written; the lines after it have its table.
+    assert_eq!(store.append(&header), Ok(0));
+    assert_eq!(store.append(&action), Ok(1));
+    // A second header changes nothing: its unit is not in the table of the lines after it.
+    let (second, in_krpm) = declaring("krpm", Source::Simulated);
+    assert_eq!(store.append(&second), Ok(2));
+    assert_unit_refused(store.append(&in_krpm), 4, "krpm");
+    assert_eq!(store.append(&action), Ok(3));
+    let expected: Vec<Event> = [header, action.clone(), second, action]
+        .into_iter()
+        .zip(0u64..)
+        .map(|(body, n)| event(n, Source::Simulated, body))
+        .collect();
+    assert_eq!(
+        read_run(store.folder()).map(|record| record.events),
+        Ok(expected)
+    );
     drop(store);
     remove(&scratch);
 }
