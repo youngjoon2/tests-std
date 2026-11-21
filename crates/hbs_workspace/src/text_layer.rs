@@ -25,23 +25,41 @@ use crate::index::test_key;
 pub(crate) enum Language {
     /// `.hbt`: contract 22.
     Script,
-    /// The TOML kinds: the tree of `hbs_files::parse_toml`.
-    Toml,
+    /// The TOML kinds: the tree of `hbs_files::parse_toml`, which the decoder of the kind reads
+    /// in the registry layer (27.32 item 2).
+    Toml(Decoder),
     /// `Other`, and a kind a later contract adds that this crate does not know: nothing is
     /// read (27.32 items 3 and 4).
     Unread,
+}
+
+/// The decoder of contracts 23 and 24 that reads the tree of a TOML kind (27.32 item 2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Decoder {
+    /// `hbs_bench::decode_dut_layer`: one file of a profile chain.
+    DutLayer,
+    /// `hbs_bench::decode_sim_model`.
+    SimModel,
+    /// `hbs_bench::decode_bench`.
+    Bench,
+    /// `hbs_bench::decode_project`.
+    Project,
+    /// `hbs_bench::decode_manifest`.
+    Manifest,
+    /// `hbs_catalog::decode_type`.
+    TypeFile,
 }
 
 /// The language of a document of `kind`.
 pub(crate) fn language(kind: FileKind) -> Language {
     match kind {
         FileKind::Test => Language::Script,
-        FileKind::DutProfile
-        | FileKind::SimModel
-        | FileKind::Bench
-        | FileKind::Project
-        | FileKind::PackManifest
-        | FileKind::TypeFile => Language::Toml,
+        FileKind::DutProfile => Language::Toml(Decoder::DutLayer),
+        FileKind::SimModel => Language::Toml(Decoder::SimModel),
+        FileKind::Bench => Language::Toml(Decoder::Bench),
+        FileKind::Project => Language::Toml(Decoder::Project),
+        FileKind::PackManifest => Language::Toml(Decoder::Manifest),
+        FileKind::TypeFile => Language::Toml(Decoder::TypeFile),
         // `FileKind` is `#[non_exhaustive]`: a kind this crate has no reading of is analysed as
         // `Other` is, never guessed to be one of the above.
         _ => Language::Unread,
@@ -61,19 +79,38 @@ pub(crate) struct TextLayer {
 }
 
 impl TextLayer {
-    /// The text layer of `document` read as `language`.
-    pub(crate) fn of(document: &TextDocument, language: Language) -> TextLayer {
-        match language {
-            Language::Script => script_layer(document),
-            Language::Toml => toml_layer(document),
-            Language::Unread => TextLayer {
-                script: None,
-                not_toml: None,
-                tokens: Arc::from([]),
-                outline: Arc::from([]),
-                indent_unit: None,
-                findings: Arc::from([]),
-            },
+    /// The text layer of a `.hbt` document.
+    pub(crate) fn of_script(document: &TextDocument) -> TextLayer {
+        script_layer(document)
+    }
+
+    /// The text layer of a TOML document from what `hbs_files::parse_toml` answered for its
+    /// bytes (27.32 item 2): the tree's tokens and tables, or the parser's refusal with no
+    /// token and no entry. Either way the layer ran; the refusal is no diagnostic.
+    pub(crate) fn of_toml(document: &TextDocument, parsed: &Result<Tree, TomlError>) -> TextLayer {
+        let (not_toml, tokens, outline) = match parsed {
+            Ok(tree) => (None, toml_tokens(tree), toml_outline(document, tree)),
+            Err(error) => (Some(error.clone()), Arc::from([]), Arc::from([])),
+        };
+        TextLayer {
+            script: None,
+            not_toml,
+            tokens,
+            outline,
+            indent_unit: None,
+            findings: Arc::from([]),
+        }
+    }
+
+    /// The text layer of a document of no language this crate reads: nothing.
+    pub(crate) fn unread() -> TextLayer {
+        TextLayer {
+            script: None,
+            not_toml: None,
+            tokens: Arc::from([]),
+            outline: Arc::from([]),
+            indent_unit: None,
+            findings: Arc::from([]),
         }
     }
 
@@ -181,23 +218,6 @@ fn test_keys(nodes: &[Node]) -> HashMap<LineId, TestKey> {
         stack.extend(node.children.iter());
     }
     keys
-}
-
-/// A TOML document (27.32 item 2): the tree's tokens and tables, or the parser's refusal with
-/// no token and no entry. Either way the layer ran; the refusal is no diagnostic.
-fn toml_layer(document: &TextDocument) -> TextLayer {
-    let (not_toml, tokens, outline) = match hbs_files::parse_toml(document.as_bytes()) {
-        Ok(tree) => (None, toml_tokens(&tree), toml_outline(document, &tree)),
-        Err(error) => (Some(error), Arc::from([]), Arc::from([])),
-    };
-    TextLayer {
-        script: None,
-        not_toml,
-        tokens,
-        outline,
-        indent_unit: None,
-        findings: Arc::from([]),
-    }
 }
 
 /// Whether a value is a table or an array of tables: a non-empty array whose every element is a

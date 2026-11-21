@@ -20,13 +20,16 @@
 //! completion of contract 25, and the derived plan, each keyed by what it was made from, with
 //! the pure function [`freshness`] (`hbs_workspace.md` 27.28 onward). Package S2-G8 wrote the
 //! registry supply and, of the analysis, the text layer, the key, the schedule, the fixes and
-//! the completion without a profile (27.39); the registry and bench layers, the derived plan and
-//! the files beside a document are package S2-G11's.
+//! the completion without a profile (27.39); package S2-G11 the registry and bench layers, the
+//! derived plan, the files read beside a document, the packs a document uses and the completion
+//! with the context's profile (27.40).
 
 mod analysis;
+mod beside;
 mod change;
 mod completion;
 mod context;
+mod derived;
 mod disk;
 mod documents;
 mod errors;
