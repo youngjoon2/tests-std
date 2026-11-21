@@ -199,14 +199,6 @@ pub(crate) fn store(error: &StoreError, record: &Path) -> String {
             expected.as_str(),
             actual.as_str()
         ),
-        // The stage stub of the attachment functions of contract 29c (`hbs_run_store.md`
-        // 14), the row of `hbs_cli.md` 8.3.
-        StoreError::NotInThisStage => {
-            format!(
-                "hbs: {}: 쓸 수 없음(이 단계에 없음): 첨부 파일",
-                record.display()
-            )
-        }
     }
 }
 
@@ -728,15 +720,6 @@ mod tests {
         for (error, words) in cases {
             assert_eq!(fold(&error, record), format!("hbs: {RECORD}: {words}"));
         }
-    }
-
-    #[test]
-    fn the_stage_stubs_of_contract_29_say_not_in_this_stage() {
-        let record = Path::new(RECORD);
-        assert_eq!(
-            store(&StoreError::NotInThisStage, record),
-            format!("hbs: {RECORD}: 쓸 수 없음(이 단계에 없음): 첨부 파일")
-        );
     }
 
     #[test]
