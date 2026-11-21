@@ -709,8 +709,11 @@ const RE_ARMING_MODEL: &str = "[initial.main]\noutput = \"on\"\n\n[[rule]]\nwhen
 /// An advance over more rule activations than one advance of the twin passes (review finding
 /// arch-1) is answered within the limit `hbs.exe` waits for one reply: `rejected` with a
 /// detail, the clock where it was. The session goes on, and at the end of stdin the host exits
-/// with 0. The slip: a twin without the bound, which keeps the host busy for hours; this test
-/// then fails at the limit and the supervisor ends the host.
+/// with 0. Since S2-N15f every `sim.advance` goes in steps (`hbs_sim.md` 21.2), so the refusal
+/// is the host's step bound, of the same value as the twin's, and the clock is where it was
+/// because the host puts the world back. The slips: no bound on the steps, which keeps the host
+/// busy for hours (this test then fails at the limit and the supervisor ends the host), or a
+/// refused advance that keeps the steps it took.
 #[test]
 fn an_advance_past_the_activation_bound_is_refused_in_time_and_the_host_ends_at_the_end_of_stdin() {
     if supervised(

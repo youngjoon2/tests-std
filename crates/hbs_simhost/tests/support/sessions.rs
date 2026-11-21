@@ -29,7 +29,7 @@ use hbs_wire::device::{
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::support::{Input, program, store};
+use crate::support::{Input, changed, program, store};
 
 /// The format line of a session of contract 29 (`hbs_wire.md` 20).
 pub const FORMAT_B: &str = "hbs-transcript 1 bundle B";
@@ -534,6 +534,38 @@ pub fn replay(name: &str, text: &str, inputs: &[Input], cwd: &Path, credits: Cre
     }
     assert!(live.pending.is_empty(), "{name}: every request is answered");
     live.finish()
+}
+
+/// One request line as `hbs.exe` writes it, with its line end: the first request of `method`
+/// in `s3_cycle`, whose `params` are replaced by `body` as `hbs_wire` encodes it. The id stays
+/// the one of that line: the envelope is `hbs_rpc`'s and is not written by hand here (design
+/// 11, rule 5). The simulator answers with the id it got and looks at nothing else of it.
+pub fn request_line<T: Body>(method: Method, body: &T) -> Vec<u8> {
+    let all = blocks("s3_cycle", session("s3_cycle"));
+    let Some(template) = all
+        .iter()
+        .find(|block| block.is_request() && block.method() == Some(method))
+    else {
+        panic!("s3_cycle has no request {}", method.as_str());
+    };
+    let params = template.host.field("params").unwrap();
+    let encoded = body.encode().unwrap();
+    let mut line = changed(template.host.raw(), params.get(), encoded.get()).into_bytes();
+    line.push(b'\n');
+    line
+}
+
+/// The lines a simulator wrote on stdout, each parsed with `hbs_rpc`. Every line ends with a
+/// line end.
+pub fn written(stdout: &[u8]) -> Vec<Message> {
+    let text = std::str::from_utf8(stdout).unwrap();
+    assert!(
+        text.is_empty() || text.ends_with('\n'),
+        "stdout ends with a line end: {text:?}"
+    );
+    text.lines()
+        .map(|line| Message::parse(line.as_bytes()).unwrap())
+        .collect()
 }
 
 /// The simulator lines of a session, in their order.

@@ -13,22 +13,28 @@
 //! units input it cannot read, or that writes anything on stdout before it serves.
 
 use hbs_bench::fixtures::{TEXT_DUT_BOARD_A, TEXT_SIM_BOARD_A, digest_dut_board_a};
-use hbs_bench::{decode_dut_layer, decode_dut_profile, decode_sim_model};
+use hbs_bench::{
+    DutLayer, decode_dut_layer, decode_dut_profile, decode_sim_model, resolve_profile,
+};
 use hbs_catalog::decode_type;
-use hbs_catalog::fixtures::{TEXT_STD_SUPPLY, demo_snapshot};
+use hbs_catalog::fixtures::{TEXT_STD_RELAY, TEXT_STD_SUPPLY, demo_snapshot, digest_std_relay};
 use hbs_files::{PROFILE_CHAIN_MAX, TomlError, parse_toml};
 use hbs_schema::{Digest, UnitTable};
 use hbs_testkit::{Bounded, run_bounded};
+use hbs_wire::device::{DeviceOpened, Method};
 use hbs_wire::record::{decode_units, pack_unit_table};
 use std::ffi::OsString;
 use std::fs;
 use std::os::windows::ffi::OsStringExt;
 use std::path::Path;
 
-use crate::support::sessions::{DEMO_FAN, DEMO_UNITS, blocks, demo_units, rig_a_with_units};
+use crate::support::sessions::{
+    DEMO_FAN, DEMO_UNITS, blocks, demo_units, request_line, rig_a_with_units, written,
+};
 use crate::support::{
     Input, PROGRAM, argument, board_a_stage_two, case_folder, changed, exchanges, masked_lines,
-    program, reply_lines, request_lines, std_supply, store, supervised, transcript,
+    opening, program, reply_lines, request_lines, result, std_supply, store, supervised,
+    transcript,
 };
 
 /// The first request of `a_pass` (`initialize`) as stdin, and its reply line.
@@ -596,9 +602,15 @@ fn every_failure_of_the_start_order_ends_with_code_2_before_serving() {
 /// over `board_a` start the session of `a_pass`, whose role `main` and model come from the last
 /// file, the nearest layer that names them; `initialize` and the open of `main` get the replies
 /// of `a_pass`. The example project's `ecu_b`, which extends `ecu_a`, starts too, on the
-/// `ecu_a` model: its handshake cites the type set of the five std types. The slips: a host that
-/// takes one file only, reads the chain from the root, finds a file by the name `extends`
-/// gives, or bounds the chain below `PROFILE_CHAIN_MAX`.
+/// `ecu_a` model: its handshake cites the type set of the five std types. A role a nearer layer
+/// writes wins over the root's and reaches the session (`hbs_bench.md` 17; finding F3 of the
+/// S2-N15 review): the root `r` makes `dev` and `keep` relays, the middle `m` makes `dev` a
+/// supply, the leaf `l` adds the supply `extra`; the resolved profile (premise, with
+/// `hbs_bench`) has `dev` from `m`, `keep` from `r` and `extra` from `l`, and the session opens
+/// each with the endpoint of that type. The slips: a host that takes one file only (the leaf,
+/// or the root: `dev` would be a relay and `extra` no role), lets the root win over a nearer
+/// layer, reads the chain from the root, finds a file by the name `extends` gives, or bounds
+/// the chain below `PROFILE_CHAIN_MAX`.
 #[test]
 fn a_profile_chain_up_to_its_bound_is_resolved_leaf_first() {
     if supervised("start::a_profile_chain_up_to_its_bound_is_resolved_leaf_first") {
@@ -647,6 +659,61 @@ fn a_profile_chain_up_to_its_bound_is_resolved_leaf_first() {
         .collect();
     let run = run_bounded(program(), &args, &case, &stdin, PROGRAM);
     assert_served(&run, &replies, "ecu_b over ecu_a");
+
+    // Nearer layers win, and what they write reaches the session.
+    let layered = [
+        Input::made(
+            "dut",
+            "schema = 1\nname = \"l\"\nextends = \"m\"\n\n[role.extra]\ntype = \"supply\"\n",
+        ),
+        Input::made(
+            "dut",
+            "schema = 1\nname = \"m\"\nextends = \"r\"\n\n[role.dev]\ntype = \"supply\"\n",
+        ),
+        Input::made(
+            "dut",
+            "schema = 1\nname = \"r\"\n\n[role.dev]\ntype = \"relay\"\n\n[role.keep]\ntype = \"relay\"\n",
+        ),
+    ];
+    let layers: Vec<DutLayer> = layered
+        .iter()
+        .map(|file| {
+            let tree = parse_toml(&file.bytes).unwrap();
+            decode_dut_layer(&tree, &units, None).value.unwrap()
+        })
+        .collect();
+    let resolved = resolve_profile(&layers).value.unwrap();
+    let mut roles: Vec<(&str, &str)> = resolved
+        .roles
+        .iter()
+        .map(|role| (role.name.as_str(), role.type_name.as_str()))
+        .collect();
+    roles.sort_unstable();
+    assert_eq!(
+        roles,
+        [("dev", "supply"), ("extra", "supply"), ("keep", "relay")]
+    );
+    let mut inputs = vec![
+        std_supply(),
+        Input::fixture("type", TEXT_STD_RELAY, digest_std_relay()),
+    ];
+    inputs.extend(layered);
+    let args = stored(&case, "layered", &inputs);
+    let stdin = ["dev", "keep", "extra"]
+        .map(|role| request_line(Method::DeviceOpen, &opening(role)))
+        .concat();
+    let run = run_bounded(program(), &args, &case, &stdin, PROGRAM);
+    assert_eq!(run.exit_code, Some(0), "{}", stderr(&run));
+    let types: Vec<String> = written(&run.stdout)
+        .iter()
+        .map(|reply| {
+            let opened: DeviceOpened = result(reply);
+            let [endpoint] = <[_; 1]>::try_from(opened.endpoints).ok().unwrap();
+            endpoint.type_id
+        })
+        .collect();
+    assert_eq!(types, ["supply@1", "relay@1", "supply@1"]);
+    assert!(run.stderr.is_empty(), "{}", stderr(&run));
 }
 
 /// The units input builds the simulator's unit table (`hbs_sim.md` 18.1, 19.1 step 3, H36 to

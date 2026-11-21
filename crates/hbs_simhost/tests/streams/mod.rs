@@ -23,7 +23,7 @@ use crate::support::sessions::{
     Block, Live, assert_line, blocks, ecu_a, ecu_a_with_model, host_lines, request, session,
 };
 use crate::support::{
-    Input, PROGRAM, SIM_REPLY, assert_error, assert_rejected, call, case_folder, changed,
+    Input, PROGRAM, SIM_REPLY, assert_error, assert_rejected, call, case_folder, changed, error,
     masked_lines, opening, program, result, store, supervised,
 };
 
@@ -394,7 +394,8 @@ fn a_credit_that_is_not_taken_leaves_one_stderr_line_and_changes_nothing() {
 /// The refusals of `device.subscribe` and `device.mark` in the order of section 22: params,
 /// device, endpoint and channel (`rejected`), then the stream (`unsupported`: a level reading,
 /// a verb, a stream the twin does not produce, a name the type does not have, a text that is
-/// not a name), then a live subscription of the same stream (`rejected`, B4); the barrier of a
+/// not a name; a derived event reading, which no twin produces, with its reason in `detail`,
+/// H50), then a live subscription of the same stream (`rejected`, B4); the barrier of a
 /// subscription that is not live (`rejected`). None takes a subscription number (B2) or changes
 /// anything: the first subscription is `u1`, and its barrier answers `mark_seq` 0 at [0, 0] on
 /// clock `virtual`. A produced stream (`uart.capture`, which records `line`) and an event
@@ -402,7 +403,8 @@ fn a_credit_that_is_not_taken_leaves_one_stderr_line_and_changes_nothing() {
 /// and not the others (B3). The slips: a check out of order (a wrong channel with a stream the
 /// type does not have answered `unsupported`), a refusal that takes a number, a level reading
 /// or an unproduced stream taken, a second subscription of one stream, a closed device's
-/// subscription still live, another device's subscription ended.
+/// subscription still live, another device's subscription ended, a derived event reading taken
+/// (its subscription would never get an item) or refused without its reason.
 #[test]
 fn subscribe_and_mark_refuse_in_the_order_of_section_22_and_a_refusal_changes_nothing() {
     if supervised(
@@ -504,6 +506,36 @@ fn subscribe_and_mark_refuse_in_the_order_of_section_22_and_a_refusal_changes_no
         let reply = ask(&mut live, Some(&body.encode().unwrap()));
         assert_error(&reply, ErrorKind::Unsupported, name);
     }
+    // A derived event reading (`uart.number`, from `line`) is produced by no twin: `unsupported`
+    // with its reason (S2-C decisions 48 item 4, H50).
+    let reply = ask(
+        &mut live,
+        Some(
+            &on_uart(|b| b.stream = "number".to_owned())
+                .encode()
+                .unwrap(),
+        ),
+    );
+    let refused = error(&reply);
+    assert_eq!(
+        (refused.code, refused.message.as_str(), &refused.data.kind),
+        (
+            ErrorKind::Unsupported.code(),
+            ErrorKind::Unsupported.as_str(),
+            &Known::Known(ErrorKind::Unsupported)
+        ),
+        "{}",
+        reply.raw()
+    );
+    assert!(
+        refused
+            .data
+            .detail
+            .as_ref()
+            .is_some_and(|detail| !detail.is_empty()),
+        "the reason: {}",
+        reply.raw()
+    );
     // No refusal took a number.
     let subscribed: Subscribed = result(&ask(&mut live, Some(&on_uart(|_| {}).encode().unwrap())));
     assert_eq!(subscribed.subscription, "u1");

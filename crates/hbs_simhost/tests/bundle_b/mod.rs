@@ -2,31 +2,49 @@
 //! 20.10): `sim_streams`, the example project's scenario sessions on `ecu_a`, and the demo
 //! project's `demo_fan` on `rig_a` (a pack type, its pack unit given as the units input of
 //! section 18.1), replayed line by line as annex C 3.5.2 says (the method of S1-14): each `> `
-//! line is sent, as a request
-//! or as a notification (`device.credit`), and the `< ` lines under it are awaited in their
-//! order and compared byte for byte after the mask; a `rejected` error is compared by its kind
-//! and a `detail` that is not empty (`hbs_wire.md` 20.6). After an answer nothing else may wait,
-//! so a message the session does not have, a `log`, or a message before its time fails. A
-//! request whose answer waits for credit (`sim_streams` `rpc:17`, V4) is answered under the
-//! credit line that frees it.
+//! line is sent, as a request or as a notification (`device.credit`), and the `< ` lines under
+//! it are awaited in their order and compared byte for byte after the mask; a `rejected` error
+//! is compared by its kind and a `detail` that is not empty (`hbs_wire.md` 20.6). A request
+//! whose answer waits for credit (`sim_streams` `rpc:17`, V4) is answered under the credit line
+//! that frees it.
+//!
+//! What the replay sees and what it does not. The messages reach the test in the connection's
+//! events and each answer in the future of its request, two paths. By the receive order of
+//! `hbs_rpc` (`hbs_rpc.md`, "받는 차례") every line written before an answer is among the events
+//! once that answer is ready, so a message the session does not have is found after the
+//! answer it came before, or at the latest in the count of the lines at the end. But the replay
+//! does not see when a line is written against the host's lines, nor whether a request's
+//! messages were written before its answer: a host that sends without credit, or that answers
+//! before its messages, gives it the same lines.
 //!
 //! The slips these catch: any byte of a message or an answer (the open answer's groups,
 //! channels and ratings, the channel `twin` of a type without channels in every place it
-//! stands, a value in a pack unit, an item's time, clock, origin and data, `seq`, the watermark, the
-//! early stop of `sim.advance`, `mark_seq`), a message sent outside credit or out of its order,
-//! an event of a stream nobody subscribed that stops an advance or reaches a later
-//! subscription, a credit for an unknown subscription that changes something or leaves no
-//! stderr line, an answer before the messages its request produced, a `log`, and a session that
-//! does not end with code 0 after `shutdown`.
+//! stands, a value in a pack unit, an item's time, clock, origin and data, `seq`, the watermark,
+//! the early stop of `sim.advance`, `mark_seq`), a message the session does not have (also an
+//! event of a stream nobody subscribed, or one that reaches a later subscription), a missing
+//! message (the replay waits for it until the case limit), a `log`, a credit for an unknown
+//! subscription that changes something or leaves no stderr line, and a session that does not
+//! end with code 0 after `shutdown`. The order on stdout, written as the simulator wrote it, is
+//! seen where stdout is read whole: here for the messages of a `device.invoke`
+//! (`the_first_lines_of_s3_cycle_written_at_once_come_out_in_the_order_of_the_session`), in
+//! `streams` for the wait for credit and the messages of `sim.advance`
+//! (`the_end_of_stdin_while_a_message_waits_for_credit_...`,
+//! `requests_that_come_while_a_message_waits_...`), and in `twins` for those of `device.safe`
+//! (`a_safe_entry_that_overflows_...`).
 //!
 //! Determinism (`hbs_sim.md` 25 guarantee 9, V6): the same session run twice, and run once
 //! more with all its credit granted ahead (each subscription gets plenty of credit right after
-//! its answer and the session's credit lines are left out), writes the same lines in the same
-//! order. When credit comes changes only when a line is written, not which lines or in what
-//! order.
+//! its answer and the session's credit lines are left out), gives the same lines at the same
+//! places of the session, also the `detail` of a refusal, which is not compared with the
+//! reference. When credit comes changes only when a line is written, not which lines; that it
+//! does not change their order on stdout either is what the `streams` tests above read.
 
-use crate::support::sessions::{Credits, Ended, adapter_lines, blocks, inputs_of, replay, session};
-use crate::support::{case_folder, supervised};
+use hbs_testkit::run_bounded;
+
+use crate::support::sessions::{
+    Block, Credits, Ended, adapter_lines, blocks, host_lines, inputs_of, replay, session,
+};
+use crate::support::{PROGRAM, case_folder, masked_lines, program, store, supervised};
 
 /// Replays `name` on the inputs of its run in a new folder of the case.
 fn replayed(name: &str, folder: &str, credits: Credits) -> Ended {
@@ -118,10 +136,12 @@ fn demo_fan() {
 }
 
 /// Every session with a subscription, twice as written and once with its credit granted
-/// ahead: the three runs write the same lines in the same order, also the `detail` of a
-/// refusal, which is not compared with the reference. The slips: an output that depends on
-/// when credit comes (a message held back or reordered, an early stop moved), on the run (an
-/// address, a map order), or on credit beyond what a message needs.
+/// ahead: the three runs give the same lines at the same places of the session, also the
+/// `detail` of a refusal, which is not compared with the reference. What the replay does not
+/// see (the module text: a line's order against an answer on the other path) is not shown here.
+/// The slips: an output that depends on when credit comes (a message held back past its place,
+/// messages reordered among themselves, an early stop moved), on the run (an address, a map
+/// order, a `detail` text), or on credit beyond what a message needs.
 #[test]
 fn a_session_writes_the_same_lines_twice_and_whenever_its_credit_comes() {
     if supervised("bundle_b::a_session_writes_the_same_lines_twice_and_whenever_its_credit_comes") {
@@ -137,4 +157,49 @@ fn a_session_writes_the_same_lines_twice_and_whenever_its_credit_comes() {
             assert_eq!(ended.code, Some(0), "{name}: {}", ended.stderr);
         }
     }
+}
+
+/// How many lines of `s3_cycle` are written at once: `rpc:1` to `rpc:13`, no more than the
+/// receive queue holds (`hbs_rpc::EVENT_CAPACITY`, as in `streams`).
+const S3_CYCLE_AT_ONCE: usize = 13;
+
+/// The first lines of `s3_cycle`, written at once as one stdin, come out on stdout as the
+/// session has them, read as the simulator wrote them: so the message of the boot frame that
+/// `main.on` (`rpc:13`, a `device.invoke`) produced stands before that request's answer (V2),
+/// which the replay above does not see. The slips: an answer written before the messages its
+/// request produced, a message the session does not have, a line lost, a session that does not
+/// end with code 0 at the end of stdin.
+#[test]
+fn the_first_lines_of_s3_cycle_written_at_once_come_out_in_the_order_of_the_session() {
+    if supervised(
+        "bundle_b::the_first_lines_of_s3_cycle_written_at_once_come_out_in_the_order_of_the_session",
+    ) {
+        return;
+    }
+    let all = blocks("s3_cycle", session("s3_cycle"));
+    let written: Vec<&Block> = all.iter().take(S3_CYCLE_AT_ONCE).collect();
+    assert!(written.len() <= hbs_rpc::EVENT_CAPACITY);
+    let last = written[S3_CYCLE_AT_ONCE - 1];
+    assert!(
+        last.is_request() && last.adapter.len() == 2,
+        "{}: a request with a message before its answer",
+        last.context
+    );
+    let cwd = case_folder();
+    let args = store(&cwd.join("inputs"), &inputs_of("s3_cycle"));
+    let run = run_bounded(
+        program(),
+        &args,
+        &cwd,
+        &host_lines(written.iter().copied()),
+        PROGRAM,
+    );
+    let stderr = String::from_utf8_lossy(&run.stderr).into_owned();
+    assert_eq!(run.exit_code, Some(0), "{stderr}");
+    let expected: Vec<String> = written
+        .iter()
+        .flat_map(|block| block.adapter.iter().map(|(_, line)| line.raw().to_owned()))
+        .collect();
+    assert_eq!(masked_lines(&run.stdout), expected);
+    assert!(stderr.is_empty(), "{stderr}");
 }

@@ -137,6 +137,11 @@ fn answer(
                 request.id
             ))
         })?;
+    // The reasons of the `device.safe` entries that were not commanded (H49). Stderr is not
+    // ordered with stdout, so they go first.
+    for line in &reply.notes {
+        note(line);
+    }
     for message in &reply.messages {
         if !wait_for_credit(events, session, held, message)? {
             return Ok(After::Ended);

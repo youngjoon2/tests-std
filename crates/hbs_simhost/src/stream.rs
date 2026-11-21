@@ -86,13 +86,6 @@ impl Streams {
         }
     }
 
-    /// Whether a subscription is live: `sim.advance` then goes in steps (V3).
-    pub fn any_live(&self) -> bool {
-        self.subscriptions
-            .iter()
-            .any(|subscription| subscription.live)
-    }
-
     /// The live subscription with this id.
     fn live(&self, id: &str) -> Option<&Subscription> {
         self.subscriptions
@@ -222,7 +215,7 @@ impl Streams {
     }
 
     /// Forgets the pending items: the call that produced them is undone (a refused
-    /// `sim.advance` or `device.safe`, whose world is put back as it was).
+    /// `sim.advance`, whose world is put back as it was).
     pub fn discard_pending(&mut self) {
         self.pending.clear();
     }
@@ -493,7 +486,7 @@ mod tests {
         assert!(!streams.has_pending());
         assert!(streams.messages().unwrap().is_empty());
         assert_eq!(streams.last_seq(&ended), None, "not live");
-        assert!(streams.any_live());
+        assert_eq!(streams.last_seq("u2"), Some(0), "the other one is live");
     }
 
     /// Credit is taken one per message and only while there is some; a sum above `u64` and a
