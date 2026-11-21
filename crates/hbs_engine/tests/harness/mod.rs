@@ -15,7 +15,7 @@ use hbs_engine::{
     Observed, OpenedRole, Outstanding, RunConfig, RunEnd, RunTarget, SafeChannelResult,
 };
 use hbs_plan::RunnablePlan;
-use hbs_record::{EventBody, SafePlanLine};
+use hbs_record::{EventBody, SafePlanLine, StreamRef};
 use hbs_schema::fixtures::name;
 use hbs_schema::{ClockName, Detail, Name, Nanos, TimeInterval, TimeSpan};
 use hbs_sim::{SimRole, TwinReply, World};
@@ -70,6 +70,8 @@ pub enum Asked {
     Safe(Name),
     Wait(Nanos),
     Finished(RunEnd),
+    /// A subscription (contract 29d): the stream, the role and the reading or stream name.
+    Subscribe(StreamRef, Name, Name),
 }
 
 /// What one run gave.
@@ -96,6 +98,15 @@ pub trait Port {
     fn store(&mut self, role: &Name, revision: u64, entries: &[SafePlanLine], now: Nanos) -> Input;
     fn safe(&mut self, role: &Name, now: Nanos) -> Input;
     fn wait(&mut self, at: Nanos, now: Nanos) -> Input;
+    /// The answer to a subscription: `done` at the instant, unless a port says otherwise.
+    fn subscribe(&mut self, stream: StreamRef, role: &Name, reading: &Name, now: Nanos) -> Input {
+        let _ = (role, reading);
+        Input::Subscribed {
+            stream,
+            outcome: ExchangeOutcome::Done,
+            at: point(now),
+        }
+    }
 }
 
 /// Runs the engine from `started` with the answers of `port` until it finishes, and checks the
@@ -183,6 +194,15 @@ pub fn drive_probed(
                 asked.push(Asked::Safe(role));
                 answer
             }
+            Effect::Subscribe {
+                stream,
+                role,
+                reading,
+            } => {
+                let answer = port.subscribe(stream, &role, &reading, now);
+                asked.push(Asked::Subscribe(stream, role, reading));
+                answer
+            }
             Effect::WaitUntil { at } => {
                 assert!(at > now, "a wait for {at:?} at {now:?}");
                 asked.push(Asked::Wait(at));
@@ -220,7 +240,9 @@ pub fn time_of(input: &Input, now: Nanos) -> Nanos {
         Input::Started { now, .. } | Input::TimeReached { now } | Input::PortLost { now, .. } => {
             *now
         }
-        Input::Reply { at, .. } | Input::SafeResult { at, .. } => at.end,
+        Input::Reply { at, .. } | Input::SafeResult { at, .. } | Input::Subscribed { at, .. } => {
+            at.end
+        }
         _ => now,
     }
 }
@@ -269,6 +291,7 @@ pub enum Hooked {
 type CallHook = Box<dyn FnMut(&CallParts, Nanos) -> Hooked>;
 type RoleHook = Box<dyn FnMut(&Name, Nanos) -> Option<Input>>;
 type WaitHook = Box<dyn FnMut(Nanos, Nanos) -> Option<Input>>;
+type SubscribeHook = Box<dyn FnMut(StreamRef, Nanos) -> Input>;
 
 /// The twin port.
 pub struct Twin {
@@ -278,6 +301,7 @@ pub struct Twin {
     on_store: Option<RoleHook>,
     on_safe: Option<RoleHook>,
     on_wait: Option<WaitHook>,
+    on_subscribe: Option<SubscribeHook>,
 }
 
 impl Twin {
@@ -315,6 +339,7 @@ impl Twin {
             on_store: None,
             on_safe: None,
             on_wait: None,
+            on_subscribe: None,
         }
     }
 
@@ -331,6 +356,29 @@ impl Twin {
 
     pub fn on_safe(mut self, hook: impl FnMut(&Name, Nanos) -> Option<Input> + 'static) -> Twin {
         self.on_safe = Some(Box::new(hook));
+        self
+    }
+
+    /// What the twin of `role` reports when it is opened (its groups and its ratings), with
+    /// the channels given.
+    pub fn opened(&self, role: &str, channels: &[&str]) -> OpenedRole {
+        match self.world.opened(&name(role)) {
+            Ok(opened) => OpenedRole {
+                role: name(role),
+                channels: channels
+                    .iter()
+                    .map(|channel| (*channel).to_owned())
+                    .collect(),
+                ratings: opened.rating,
+                groups: opened.groups,
+            },
+            Err(error) => panic!("the twin of {role} does not open: {error:?}"),
+        }
+    }
+
+    /// Lets the hook answer subscriptions; without it every subscription is `done`.
+    pub fn on_subscribe(mut self, hook: impl FnMut(StreamRef, Nanos) -> Input + 'static) -> Twin {
+        self.on_subscribe = Some(Box::new(hook));
         self
     }
 
@@ -434,6 +482,17 @@ impl Port for Twin {
         match self.world.advance(at) {
             Ok(reached) => Input::TimeReached { now: reached },
             Err(error) => panic!("the twins do not reach {at:?}: {error:?}"),
+        }
+    }
+
+    fn subscribe(&mut self, stream: StreamRef, _: &Name, _: &Name, now: Nanos) -> Input {
+        match self.on_subscribe.as_mut() {
+            Some(hook) => hook(stream, now),
+            None => Input::Subscribed {
+                stream,
+                outcome: ExchangeOutcome::Done,
+                at: point(now),
+            },
         }
     }
 }

@@ -295,11 +295,14 @@ fn limits_are_not_looked_at_when_the_engine_is_made() {
     assert_eq!(ran.members(), ["output"], "only the confirm read is a call");
 }
 
-/// Contract 24: a safe state the role chooses, a type without one, and a verb of the plan whose
-/// effect depends on the role's safe position are declarations this engine does not run yet
-/// (S2-C plan W-2): the role does not fit.
+/// Contract 24 as package S2-N14 runs it (description document, sections 3 and 16.11 step 1): a
+/// verb whose effect depends on the role's safe side, a safe verb of that kind, and a safe state
+/// the role chooses by its position (here the default one) fit when the role's position gives
+/// the safe state and the side the plan holds. A type without a safe state does not fit a plan
+/// that holds one. Catches: the stage-1 fit that took a fixed safe state and a fixed effect
+/// only (row d2's answer), a fit that takes any safe state the plan holds.
 #[test]
-fn a_safe_state_or_an_effect_chosen_by_the_role_does_not_fit_yet() {
+fn a_safe_state_or_an_effect_chosen_by_the_role_fits_by_its_position() {
     let by_side = EffectDecl::BySafeSide {
         toward_safe: EffectClass::DeEnergize,
         otherwise: EffectClass::Energize,
@@ -307,11 +310,22 @@ fn a_safe_state_or_an_effect_chosen_by_the_role_does_not_fit_yet() {
     let on_by_side = supply_with(|kind| verb_mut(kind, "on").effect = by_side);
     assert_eq!(
         fits(new(runnable_pass(), on_by_side, dut_board_a())),
-        mismatch("main")
+        Ok(())
     );
     let off_by_side = supply_with(|kind| verb_mut(kind, "off").effect = by_side);
     assert_eq!(
         fits(new(runnable_pass(), off_by_side, dut_board_a())),
+        Ok(())
+    );
+    // The other side of the safe verb is not the effect the plan holds for it.
+    let off_wrong_side = supply_with(|kind| {
+        verb_mut(kind, "off").effect = EffectDecl::BySafeSide {
+            toward_safe: EffectClass::Energize,
+            otherwise: EffectClass::DeEnergize,
+        }
+    });
+    assert_eq!(
+        fits(new(runnable_pass(), off_wrong_side, dut_board_a())),
         mismatch("main")
     );
     let by_role = supply_with(|kind| {
@@ -324,10 +338,7 @@ fn a_safe_state_or_an_effect_chosen_by_the_role_does_not_fit_yet() {
             default: Some(name("off")),
         };
     });
-    assert_eq!(
-        fits(new(runnable_pass(), by_role, dut_board_a())),
-        mismatch("main")
-    );
+    assert_eq!(fits(new(runnable_pass(), by_role, dut_board_a())), Ok(()));
     let without = supply_with(|kind| kind.safe = SafeDecl::None);
     assert_eq!(
         fits(new(runnable_pass(), without, dut_board_a())),

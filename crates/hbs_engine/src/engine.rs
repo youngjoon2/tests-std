@@ -16,23 +16,21 @@ use crate::target::RunConfig;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EngineError {
     /// The plan does not fit the declarations at this role: the profile has no such role, its
-    /// type name differs, the registry has no such type, the type lacks a member a node names, or
-    /// the arguments of a call are not the ones its verb declares (a name the verb does not
-    /// declare, a required argument missing). The guard lets no call through that the
-    /// declaration does not describe.
+    /// type name differs or names another safe position, the registry has no such type, the
+    /// type lacks a member a line names or a side for a verb that depends on it, the arguments
+    /// of a call are not the ones its verb declares (a name the verb does not declare, a
+    /// required argument missing), or an `[identify]` condition does not bind to the role it
+    /// reads. The guard lets no call through that the declaration does not describe.
     ContextMismatch { role: Name },
     /// The input does not answer the effect that is outstanding. `detail` is a text for people;
     /// its wording is not part of the contract.
     UnexpectedInput { detail: String },
     /// The engine already finished the run.
     AlreadyFinished,
-    /// Not in this stage's skeleton (contract 29d, description document section 16.2): a plan
-    /// that holds a form of contract 25 beyond the forms of stage 1, a selection that leaves a
-    /// test out, a declaration this engine does not honour yet (a declared safe order, a member
-    /// of a capability group, a verb of a state pair, a "not known" word, `[identify]` or
-    /// `allow_unguarded` that a call meets), an open that reports ratings or groups, or an
-    /// input of bundle B.
-    /// The wave package of this crate (S2-N14) removes it.
+    /// Not run by this row of the wave package (S2-N14 row r1, description document section
+    /// 16.2): a plan that observes an event reading (an event observer, a `let` or a `watch` of
+    /// an event), and the inputs `Marked` and `Stream` of bundle B. The next row of the
+    /// package runs them and removes the variant.
     NotInThisStage,
 }
 
@@ -53,32 +51,27 @@ pub struct Engine {
 
 impl Engine {
     /// An engine for this plan, these declarations and this configuration (description document,
-    /// section 3: roles, types, the safe state, the members and the argument names of every node
-    /// against the declarations). The guard reads the registry and the profile for every call.
-    ///
-    /// The engine lowers the plan to its own forms, which are those of stage 1, before it fits
-    /// any role: a plan or a declaration that holds more is [`EngineError::NotInThisStage`]
-    /// (section 16.2). So is a plan whose selection ([`RunnablePlan::selected`]) leaves a test
-    /// out: this engine runs every test of the plan, and taking such a plan would run the tests
-    /// the selection left out.
+    /// sections 3 and 16.11: roles, types, the safe state of each role's position, the members
+    /// and the argument names of every line, the conditions of `[identify]` when the plan holds
+    /// a `destructive` call). The guard reads the registry and the profile for every call. The
+    /// run runs the tests the plan's selection holds ([`RunnablePlan::selected`]).
     pub fn new(
         plan: RunnablePlan,
         registry: Arc<Registry>,
         dut: Arc<DutProfile>,
         config: RunConfig,
     ) -> Result<Engine, EngineError> {
-        if !every_test_selected(&plan) {
-            return Err(EngineError::NotInThisStage);
-        }
-        let program = fit::fit(plan.plan(), &registry, &dut)?;
+        let fitted = fit::fit(&plan, &registry, &dut)?;
+        let slots = plan.plan().slots().len();
         Ok(Engine {
             context: Context {
-                program,
+                plan,
+                fitted,
                 registry,
                 dut,
                 config,
             },
-            run: Run::new(),
+            run: Run::new(slots),
         })
     }
 
@@ -100,30 +93,10 @@ impl Engine {
 
 /// The roles a run of `plan` opens, in plan order (description document, section 16.9): every
 /// role of the plan but one that only parts of the plan the run does not run use (tests the
-/// selection left out, the file `setup` and `teardown` of a file without a chosen test). The
-/// host opens exactly these, in this order, and [`Input::Started`] names them; the end safing
-/// safes the roles that were opened.
-///
-/// Stage skeleton (section 16.2): the roles of the plan, as stage 1 opens them, when the
-/// selection is every test of the plan (no part is left out, so every role is opened);
-/// [`EngineError::NotInThisStage`] for any other selection, as [`Engine::new`] answers it.
-/// The wave package of this crate (S2-N14) writes the rule for the others.
+/// selection left out, the file `setup` and `teardown` of a file without a chosen test or whose
+/// chosen tests are all skipped). A role no line uses is opened, as stage 1 opens it. The host
+/// opens exactly these, in this order, and [`Input::Started`] names them; the end safing safes
+/// the roles that were opened.
 pub fn roles_to_open(plan: &RunnablePlan) -> Result<Vec<Name>, EngineError> {
-    if !every_test_selected(plan) {
-        return Err(EngineError::NotInThisStage);
-    }
-    Ok(plan
-        .plan()
-        .roles()
-        .iter()
-        .map(|role| role.role.clone())
-        .collect())
-}
-
-/// Whether the selection of `plan` is every test of the plan, in plan order.
-fn every_test_selected(plan: &RunnablePlan) -> bool {
-    plan.selected()
-        .iter()
-        .copied()
-        .eq(0..plan.plan().tests().len())
+    Ok(fit::open_roles(plan))
 }

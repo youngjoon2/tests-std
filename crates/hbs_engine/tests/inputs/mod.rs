@@ -157,7 +157,8 @@ pub fn wrong_inputs(asked: &Asked, now: Nanos) -> Vec<Input> {
             }
             wrong
         }
-        Asked::Finished(_) => Vec::new(),
+        // The stage-1 runs subscribe to nothing.
+        Asked::Finished(_) | Asked::Subscribe(..) => Vec::new(),
     };
     // A written request is lost with its reply or with its deadline, never for another cause.
     if !matches!(asked, Asked::Finished(_)) {

@@ -1,65 +1,501 @@
-//! The skeleton of contract 29d (description document, section 16.2): what this stage's engine
-//! answers with `NotInThisStage`, where in the order of its checks, and that such an answer
-//! leaves the engine as it was. The plans of the stage-2 scenarios hold forms of contract 25
-//! the engine lowers to nothing of stage 1 (`lowering`: one form at a time); the declarations
-//! of `declarations` are ones its guard, its scope ends and its end safing would leave out; an
-//! open that reports ratings or groups gives the guard checks it does not make; the inputs of
-//! bundle B answer no effect this engine gives.
+//! Contract 29d as package S2-N14 row r1 runs it (description document, sections 16.2 to 16.12):
+//! every node form of contract 25 but the observation of an event reading, on the twins of the
+//! std pack with the example profile `ecu_a` (`hbs_sim::World` as the port, `hbs_sim.md` 16.14).
+//!
+//! The cases are the rows of 3.4.4 that row r1 closes and the declarations of section 16.2 item
+//! 3, written from their text: the plan is built with `hbs_plan::build_run` against the
+//! declarations the engine is then given, the port is the twin port of the harness with hooks
+//! for the answers a case scripts, and the expectation is the record line by line, each line
+//! written short by [`describe`]. The streams of bundle B (barriers, watermarks, event
+//! observers) and the scenarios are the later rows of the package; what they need answers
+//! `NotInThisStage` here.
 
 mod declarations;
-mod lowering;
+mod forms;
+mod guard;
+mod runs;
+mod scopes;
 
 use std::sync::Arc;
 
-use hbs_bench::DutProfile;
-use hbs_bench::fixtures::{dut_board_a, dut_ecu_a, dut_ecu_b, dut_rig_a, sim_board_a};
-use hbs_catalog::fixtures::{registry_demo, registry_std, std_registry};
-use hbs_catalog::{DeviceType, Registry};
+use hbs_bench::fixtures::{dut_ecu_a, sim_ecu_a};
+use hbs_bench::{DutProfile, SimModel};
+use hbs_catalog::Registry;
+use hbs_catalog::fixtures::std_registry;
 use hbs_engine::{
-    Effect, Engine, EngineError, ExchangeOutcome, Input, ItemIn, OpenedRole, RunEnd, StreamBatch,
-    StreamItem, roles_to_open,
+    CallParts, Effect, Engine, EngineError, ExchangeOutcome, Input, ItemIn, OpenedRole,
+    StreamBatch, StreamItem, roles_to_open,
 };
-use hbs_plan::RunnablePlan;
-use hbs_plan::fixtures::{
-    runnable_demo_fan, runnable_ex_boot_ecu_a, runnable_ex_boot_ecu_b, runnable_pair,
-    runnable_pass, runnable_s1_boot, runnable_s2_flash, runnable_s3_cycle, runnable_stream_faults,
-    runnable_suite,
+use hbs_plan::fixtures::{runnable_pair, runnable_s1_boot, runnable_s2_flash};
+use hbs_plan::{DutInput, ImageFact, PlanInput, RunnablePlan, SourceFile};
+use hbs_record::{ActionOutcome, EventBody, LineThrough, LineValue, StreamRef};
+use hbs_schema::fixtures::{digest, name};
+use hbs_schema::{
+    ClockName, Digest, Nanos, Origin, ScopeSeg, StepRef, TimeInterval, Value, Verdict, VerdictKind,
 };
-use hbs_record::{EventBody, LineThrough, StreamRef};
-use hbs_schema::fixtures::{name, type_name, volts};
-use hbs_schema::{ClockName, Nanos, Origin, Rating, TimeInterval, UnitTable, Value};
+use hbs_text::TextDocument;
 
-use crate::harness::{Port, Twin, config, drive, engine, point, started, time_of};
+use crate::harness::{Hooked, Port, Ran, Twin, config, drive, point, time_of};
 
-/// The most inputs one probed run takes.
-const MOST_INPUTS: usize = 10_000;
+/// One millisecond, in ns.
+pub const MS: u64 = 1_000_000;
 
-fn new(plan: RunnablePlan, registry: Registry, dut: DutProfile) -> Result<Engine, EngineError> {
+pub fn new(plan: RunnablePlan, registry: Registry, dut: DutProfile) -> Result<Engine, EngineError> {
     Engine::new(plan, Arc::new(registry), Arc::new(dut), config())
 }
 
 /// What `Engine::new` answered, without the engine.
-fn answer(plan: RunnablePlan, registry: Registry, dut: DutProfile) -> Result<(), EngineError> {
+pub fn answer(plan: RunnablePlan, registry: Registry, dut: DutProfile) -> Result<(), EngineError> {
     new(plan, registry, dut).map(|_| ())
 }
 
-fn registry_of(kind: DeviceType) -> Registry {
-    match Registry::new(vec![kind], UnitTable::product()) {
-        Ok(registry) => registry,
-        Err(error) => panic!("a registry of one type: {error:?}"),
+/// The digests the case files are named by, in order: visibly not of any bytes.
+pub fn file(index: usize) -> Digest {
+    digest(['c', 'd', 'e', 'f'][index % 4])
+}
+
+/// The runnable plan of these test files, in this order, one file scope each, built against
+/// these declarations. A case the planner refuses stops the test.
+pub fn runnable(texts: &[&str], registry: &Registry, dut: &DutProfile) -> RunnablePlan {
+    let documents: Vec<TextDocument> = texts
+        .iter()
+        .map(|text| match TextDocument::parse(text.as_bytes()) {
+            Ok(document) => document,
+            Err(error) => panic!("the case text is not a document: {error:?}"),
+        })
+        .collect();
+    let scripts: Vec<_> = documents.iter().map(hbs_script::parse).collect();
+    let digests: Vec<Digest> = (0..texts.len()).map(file).collect();
+    let files: Vec<SourceFile<'_>> = documents
+        .iter()
+        .zip(&scripts)
+        .zip(&digests)
+        .map(|((document, script), digest)| SourceFile::new(document, script, digest))
+        .collect();
+    let inputs: Vec<PlanInput<'_>> = files
+        .iter()
+        .map(|file| PlanInput {
+            files: std::slice::from_ref(file),
+            pack_groups: &[],
+            registry,
+            dut: Some(DutInput {
+                profile: dut,
+                procedures: None,
+            }),
+            listed: &[],
+        })
+        .collect();
+    match hbs_plan::build_run(&inputs).into_runnable() {
+        Ok(plan) => plan,
+        Err(plan) => panic!(
+            "the planner refuses the case: {:?} {:?}",
+            plan.diagnostics(),
+            plan.foreign_diagnostics()
+        ),
     }
 }
 
-/// `board_a` whose role `main` names another type: the plan of `pass` does not fit it
-/// (`ContextMismatch { role: main }`), and nothing of it is a declaration of section 16.2.
-fn misfit() -> DutProfile {
-    let mut dut = dut_board_a();
-    dut.roles[0].type_name = type_name("relay");
-    dut
+/// The roles a run of `plan` opens, as the twins report them: channel `1` for a type with
+/// channels, the endpoint id `twin` otherwise (section 16.12), the groups and ratings the twin
+/// declares, changed by `edit`.
+pub fn started_for(
+    port: &Twin,
+    plan: &RunnablePlan,
+    registry: &Registry,
+    edit: &mut dyn FnMut(&mut OpenedRole),
+) -> Input {
+    let roles = match roles_to_open(plan) {
+        Ok(roles) => roles,
+        Err(error) => panic!("the roles of the plan: {error:?}"),
+    };
+    let opened = roles
+        .iter()
+        .map(|role| {
+            let kind = plan
+                .plan()
+                .roles()
+                .iter()
+                .find(|planned| planned.role == *role)
+                .and_then(|planned| {
+                    registry
+                        .types()
+                        .iter()
+                        .find(|kind| kind.id == planned.type_id)
+                })
+                .unwrap_or_else(|| panic!("the type of {role:?}"));
+            let channel = if kind.per_channel { "1" } else { "twin" };
+            let mut opened = port.opened(role.as_str(), &[channel]);
+            edit(&mut opened);
+            opened
+        })
+        .collect();
+    Input::Started {
+        now: Nanos(0),
+        opened,
+    }
 }
 
-/// One input of each kind of bundle B, at the engine clock `now`.
-fn bundle_b(now: Nanos) -> Vec<Input> {
+type CallHook = Box<dyn FnMut(&CallParts, Nanos) -> Hooked>;
+type SubscribeHook = Box<dyn FnMut(StreamRef, Nanos) -> Input>;
+type OpenEdit = Box<dyn FnMut(&mut OpenedRole)>;
+
+/// A case: the texts, the declarations, the port's hooks, what the endpoints report.
+pub struct Case {
+    pub texts: Vec<String>,
+    pub registry: Registry,
+    pub dut: DutProfile,
+    pub model: SimModel,
+    pub selected: Option<Vec<usize>>,
+    pub images: Vec<ImageFact>,
+    /// The profile the engine is given when it is not the one the plan was built against.
+    engine_dut: Option<DutProfile>,
+    hook: Option<CallHook>,
+    subscribe: Option<SubscribeHook>,
+    opened: Option<OpenEdit>,
+}
+
+impl Case {
+    /// A case of these texts on the std pack with `ecu_a` and its model.
+    pub fn ecu(texts: &[&str]) -> Case {
+        Case {
+            texts: texts.iter().map(|text| (*text).to_owned()).collect(),
+            registry: std_registry(),
+            dut: dut_ecu_a(),
+            model: sim_ecu_a(),
+            selected: None,
+            images: Vec::new(),
+            engine_dut: None,
+            hook: None,
+            subscribe: None,
+            opened: None,
+        }
+    }
+
+    pub fn dut(mut self, edit: impl FnOnce(&mut DutProfile)) -> Case {
+        edit(&mut self.dut);
+        self
+    }
+
+    /// Gives the engine the profile the plan was built against, changed by `edit` (the guard
+    /// reads the engine's declarations, not the plan).
+    pub fn engine_dut(mut self, edit: impl FnOnce(&mut DutProfile)) -> Case {
+        let mut dut = self.dut.clone();
+        edit(&mut dut);
+        self.engine_dut = Some(dut);
+        self
+    }
+
+    /// Lets the hook answer calls in place of the twin, or late.
+    pub fn hook(mut self, hook: impl FnMut(&CallParts, Nanos) -> Hooked + 'static) -> Case {
+        self.hook = Some(Box::new(hook));
+        self
+    }
+
+    /// Changes what the endpoints report when they are opened.
+    pub fn opened(mut self, edit: impl FnMut(&mut OpenedRole) + 'static) -> Case {
+        self.opened = Some(Box::new(edit));
+        self
+    }
+
+    pub fn subscribe(mut self, answer: impl FnMut(StreamRef, Nanos) -> Input + 'static) -> Case {
+        self.subscribe = Some(Box::new(answer));
+        self
+    }
+
+    pub fn images(mut self, images: Vec<ImageFact>) -> Case {
+        self.images = images;
+        self
+    }
+
+    pub fn selected(mut self, selected: Vec<usize>) -> Case {
+        self.selected = Some(selected);
+        self
+    }
+
+    pub fn plan(&self) -> RunnablePlan {
+        let texts: Vec<&str> = self.texts.iter().map(String::as_str).collect();
+        let plan = runnable(&texts, &self.registry, &self.dut).with_images(self.images.clone());
+        match &self.selected {
+            Some(selected) => match plan.with_selected(selected.clone()) {
+                Ok(plan) => plan,
+                Err(_) => panic!("the selection is not one of the plan"),
+            },
+            None => plan,
+        }
+    }
+
+    /// The run of the case on the twin port.
+    pub fn run(mut self) -> Ran {
+        let plan = self.plan();
+        let dut = self.engine_dut.clone().unwrap_or_else(|| self.dut.clone());
+        let mut engine = match new(plan.clone(), self.registry.clone(), dut) {
+            Ok(engine) => engine,
+            Err(error) => panic!("the engine does not take the case: {error:?}"),
+        };
+        let mut port = Twin::new(&self.registry, &self.dut, Some(&self.model));
+        let started = match self.opened.as_mut() {
+            Some(edit) => started_for(&port, &plan, &self.registry, edit.as_mut()),
+            None => started_for(&port, &plan, &self.registry, &mut |_| {}),
+        };
+        if let Some(mut hook) = self.hook.take() {
+            port = port.on_call(move |call, now| hook(call, now));
+        }
+        if let Some(answer) = self.subscribe.take() {
+            port = port.on_subscribe(answer);
+        }
+        drive(&mut engine, started, &mut port)
+    }
+
+    /// The record lines of the run, written short.
+    pub fn lines(self) -> Vec<String> {
+        self.run().lines.iter().map(describe).collect()
+    }
+}
+
+/// A step path in its text form, `file/test:1/step:2`.
+pub fn path(step: &StepRef) -> String {
+    step.path
+        .iter()
+        .map(ScopeSeg::as_text)
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn ms(at: Nanos) -> String {
+    if at.0.is_multiple_of(MS) {
+        format!("{}", at.0 / MS)
+    } else {
+        format!("{}ns", at.0)
+    }
+}
+
+fn value(held: &LineValue) -> String {
+    match held {
+        LineValue::Known(Value::Quantity(quantity)) => {
+            format!("{} {}", quantity.value, quantity.unit.symbol)
+        }
+        LineValue::Known(Value::Word(word)) => word.as_str().to_owned(),
+        LineValue::Known(Value::Int(number)) => format!("{number}"),
+        LineValue::Known(Value::Bool(truth)) => format!("{truth}"),
+        LineValue::Known(Value::Text(text)) => format!("{text:?}"),
+        LineValue::Known(Value::Address(address)) => format!("{address:#X}"),
+        LineValue::Known(Value::Path(path)) => format!("'{path}'"),
+        other => format!("{other:?}"),
+    }
+}
+
+fn verdict_text(verdict: Verdict) -> String {
+    let kind = match verdict.kind() {
+        VerdictKind::Pass => "pass",
+        VerdictKind::Fail => "fail",
+        VerdictKind::Inconclusive => "inconclusive",
+        VerdictKind::NotEvaluated => "not_evaluated",
+        VerdictKind::Error => "error",
+        VerdictKind::Skipped => "skipped",
+        VerdictKind::Aborted => "aborted",
+        VerdictKind::NoVerdict => "no_verdict",
+    };
+    match verdict.reason() {
+        Some(reason) => format!("{kind}:{reason}"),
+        None => kind.to_owned(),
+    }
+}
+
+fn outcome_text(outcome: &ActionOutcome) -> String {
+    match outcome {
+        ActionOutcome::Issued(outcome) => outcome.as_str().to_owned(),
+        ActionOutcome::Refused(error) => format!("refused:{}", error.as_str()),
+    }
+}
+
+/// One record line written short: its kind and the members a case looks at. Times are in ms.
+pub fn describe(body: &EventBody) -> String {
+    match body {
+        EventBody::SafePlan(line) => format!(
+            "safe_plan {} [{}] {}",
+            line.role.as_str(),
+            line.plan
+                .iter()
+                .map(|entry| format!("{}:{}", entry.channel, entry.target.as_str()))
+                .collect::<Vec<_>>()
+                .join(","),
+            line.nothing
+                .as_ref()
+                .map_or("-", |nothing| nothing.as_str())
+        ),
+        EventBody::Enter(line) => {
+            let iter = line.iter.as_ref().map_or(String::new(), |iter| {
+                let vars: Vec<String> = iter
+                    .vars
+                    .iter()
+                    .map(|(name, held)| format!("{}={}", name.as_str(), value(held)))
+                    .collect();
+                let count = iter.count.map_or("-".to_owned(), |count| count.to_string());
+                format!(" {}/{} {}", iter.index, count, vars.join(","))
+            });
+            format!(
+                "enter {} {} {} @{}{}",
+                line.scope.as_str(),
+                path(&line.step),
+                line.title.as_deref().unwrap_or("-"),
+                ms(line.at),
+                iter
+            )
+        }
+        EventBody::Leave(line) => format!(
+            "leave {} {} {}{} @{}",
+            line.scope.as_str(),
+            path(&line.step),
+            line.flow.as_str(),
+            line.reason
+                .map_or(String::new(), |reason| format!(":{}", reason.as_str())),
+            ms(line.at)
+        ),
+        EventBody::Action(line) => {
+            let args: Vec<String> = line
+                .args
+                .iter()
+                .map(|(name, held)| format!("{}={}", name.as_str(), value(held)))
+                .collect();
+            format!(
+                "action {}.{}{} {} {}{}{}",
+                line.role.as_str(),
+                line.verb.as_str(),
+                if args.is_empty() {
+                    String::new()
+                } else {
+                    format!("({})", args.join(","))
+                },
+                path(&line.step),
+                outcome_text(&line.outcome),
+                line.t
+                    .map_or(String::new(), |t| format!(" @{}", ms(t.start))),
+                if line.engine_release { " release" } else { "" }
+            )
+        }
+        EventBody::Read(line) => {
+            let values: Vec<String> = line
+                .values
+                .iter()
+                .map(|read| format!("{}={}", read.field.as_str(), value(&read.value)))
+                .collect();
+            let args: Vec<String> = line
+                .args
+                .iter()
+                .map(|(name, held)| format!("{}={}", name.as_str(), value(held)))
+                .collect();
+            format!(
+                "read {}.{}{} {} @{}{} {}",
+                line.role.as_str(),
+                line.reading.as_str(),
+                if args.is_empty() {
+                    String::new()
+                } else {
+                    format!("({})", args.join(","))
+                },
+                line.cause.as_str(),
+                line.t.map_or("-".to_owned(), |t| ms(t.start)),
+                if values.is_empty() {
+                    String::new()
+                } else {
+                    format!(" {}", values.join(","))
+                },
+                outcome_text(&line.outcome)
+            )
+        }
+        EventBody::Wait(line) => format!(
+            "wait {} [{},{}]{}{}",
+            path(&line.step),
+            ms(line.t.start),
+            ms(line.t.end),
+            line.late
+                .map_or(String::new(), |late| format!(" late={late}")),
+            if line.until_met { " met" } else { "" }
+        ),
+        EventBody::Verdict(line) => format!(
+            "verdict {} {} {}{}{} samples={}{}{}",
+            line.mode.as_str(),
+            path(&line.step),
+            verdict_text(line.verdict),
+            line.window.map_or(String::new(), |window| format!(
+                " [{},{}]",
+                ms(window.start),
+                ms(window.end)
+            )),
+            line.value
+                .as_ref()
+                .map_or(String::new(), |held| format!(" {}", value(held))),
+            line.samples,
+            line.hold
+                .map_or(String::new(), |hold| format!(" hold={}", ms(Nanos(hold)))),
+            if line.notes.is_empty() { "" } else { " note" }
+        ),
+        EventBody::Let(line) => format!(
+            "let {} {} {}.{}={} {}",
+            line.name.as_str(),
+            path(&line.step),
+            line.role.as_str(),
+            line.reading.as_str(),
+            value(&line.value),
+            line.origin.as_str()
+        ),
+        EventBody::Resource(line) => format!(
+            "resource {} {} {}{}{}{}",
+            line.op.as_str(),
+            line.handle.as_str(),
+            line.outcome.as_str(),
+            line.step
+                .as_ref()
+                .map_or(String::new(), |step| format!(" {}", path(step))),
+            line.items
+                .map_or(String::new(), |items| format!(" items={items}")),
+            if line.engine_release { " release" } else { "" }
+        ),
+        EventBody::Subscribe(line) => format!(
+            "subscribe {} {}.{} {}",
+            line.stream.as_text(),
+            line.role.as_str(),
+            line.reading.as_str(),
+            line.outcome.as_str()
+        ),
+        EventBody::Safe(line) => format!("safe {} {}", line.role.as_str(), line.outcome.as_str()),
+        EventBody::EndState(line) => format!(
+            "end {} {} {}",
+            line.role.as_str(),
+            line.channel,
+            line.state.as_str()
+        ),
+        EventBody::Fault(line) => format!("fault {}", line.kind.as_str()),
+        other => format!("{other:?}"),
+    }
+}
+
+/// The lines from the first one that starts with `from` to the first one after it that starts
+/// with `to`, both included.
+pub fn between(lines: &[String], from: &str, to: &str) -> Vec<String> {
+    let Some(start) = lines.iter().position(|line| line.starts_with(from)) else {
+        panic!("no line starts with {from:?}: {lines:#?}");
+    };
+    let Some(end) = lines[start + 1..]
+        .iter()
+        .position(|line| line.starts_with(to))
+    else {
+        panic!("no line after {from:?} starts with {to:?}: {lines:#?}");
+    };
+    lines[start..=start + 1 + end].to_vec()
+}
+
+/// The lines written for `expected`, compared one by one so that the first difference names
+/// its place.
+pub fn assert_lines(got: &[String], expected: &[&str]) {
+    for (index, (got, expected)) in got.iter().zip(expected).enumerate() {
+        assert_eq!(got, expected, "line {index} of {got:#?}");
+    }
+    assert_eq!(got.len(), expected.len(), "{got:#?}");
+}
+
+/// One input of each of the two kinds of bundle B this row does not run, at `now`.
+fn barrier_and_stream(now: Nanos) -> Vec<Input> {
     let stream = StreamRef(1);
     let item = StreamItem {
         values: vec![(name("line"), Value::Text("BOOT OK".to_owned()))],
@@ -71,11 +507,6 @@ fn bundle_b(now: Nanos) -> Vec<Input> {
         clock: ClockName::Virtual,
     };
     vec![
-        Input::Subscribed {
-            stream,
-            outcome: ExchangeOutcome::Done,
-            at: point(now),
-        },
         Input::Marked {
             stream,
             outcome: ExchangeOutcome::Done,
@@ -97,178 +528,67 @@ fn bundle_b(now: Nanos) -> Vec<Input> {
     ]
 }
 
-/// The plan of every runnable stage-2 scenario of contract 25, with the registry and the
-/// profile it was built against, is not in this stage. Under the code before contract 29d its
-/// first role did not fit (`ContextMismatch`).
+/// The plans of the stage-2 scenarios that observe no event reading are taken; the plans that
+/// do are `NotInThisStage` until the next row of the package runs event observers. Catches: an
+/// engine that keeps the stage-1 lowering (`s2_flash` and `pair` hold forms beyond it), an
+/// engine that takes an event observer and judges it as a level.
 #[test]
-fn every_runnable_stage_two_scenario_is_not_in_this_stage() {
-    let cases: [(&str, RunnablePlan, Registry, DutProfile); 9] = [
-        ("s1_boot", runnable_s1_boot(), std_registry(), dut_ecu_a()),
-        ("s2_flash", runnable_s2_flash(), std_registry(), dut_ecu_a()),
-        ("s3_cycle", runnable_s3_cycle(), std_registry(), dut_ecu_a()),
-        ("suite", runnable_suite(), std_registry(), dut_ecu_a()),
-        (
-            "stream_faults",
-            runnable_stream_faults(),
-            std_registry(),
-            dut_ecu_a(),
-        ),
-        ("pair", runnable_pair(), std_registry(), dut_ecu_a()),
-        (
-            "ex_boot_ecu_a",
-            runnable_ex_boot_ecu_a(),
-            std_registry(),
-            dut_ecu_a(),
-        ),
-        (
-            "ex_boot_ecu_b",
-            runnable_ex_boot_ecu_b(),
-            std_registry(),
-            dut_ecu_b(),
-        ),
-        (
-            "demo_fan",
-            runnable_demo_fan(),
-            registry_demo(),
-            dut_rig_a(),
-        ),
-    ];
-    for (id, plan, registry, dut) in cases {
-        assert_eq!(
-            answer(plan, registry, dut),
-            Err(EngineError::NotInThisStage),
-            "{id}"
-        );
+fn the_scenarios_without_an_event_observer_are_taken_and_the_others_wait() {
+    assert_eq!(
+        answer(runnable_s2_flash(), std_registry(), dut_ecu_a()),
+        Ok(())
+    );
+    assert_eq!(answer(runnable_pair(), std_registry(), dut_ecu_a()), Ok(()));
+    assert_eq!(
+        answer(runnable_s1_boot(), std_registry(), dut_ecu_a()),
+        Err(EngineError::NotInThisStage)
+    );
+}
+
+const PLAIN: &str = "\
+uses supply main
+
+test Plain
+  main.set voltage=12V limit=2A
+  main.on
+  expect main.output == on
+  main.off
+";
+
+/// `Marked` and `Stream` are not in this row at every point of a run, before `Started`
+/// included, and change nothing; `Subscribed` without a subscription outstanding is unexpected
+/// (it answers the `Subscribe` of a `start`); after `Finished` both are `AlreadyFinished`.
+/// Catches: an engine that takes either and changes the run, or that takes a `Subscribed` no
+/// effect asked for.
+#[test]
+fn barriers_and_stream_messages_are_not_in_this_row_and_change_nothing() {
+    let plain = Case::ecu(&[PLAIN]).run();
+    let case = Case::ecu(&[PLAIN]);
+    let plan = case.plan();
+    let mut engine = match new(plan.clone(), case.registry.clone(), case.dut.clone()) {
+        Ok(engine) => engine,
+        Err(error) => panic!("{error:?}"),
+    };
+    let unanswered = Input::Subscribed {
+        stream: StreamRef(1),
+        outcome: ExchangeOutcome::Done,
+        at: point(Nanos(0)),
+    };
+    for input in barrier_and_stream(Nanos(0)) {
+        assert_eq!(engine.handle(input), Err(EngineError::NotInThisStage));
     }
-}
-
-/// The stage comes before the fit: a stage-2 plan given declarations it does not fit (the
-/// stage-1 registry and profile have no `ign`, `uart` or `probe`) is still `NotInThisStage`,
-/// not `ContextMismatch`.
-#[test]
-fn the_stage_answer_comes_before_the_fit() {
-    assert_eq!(
-        answer(runnable_s1_boot(), registry_std(), dut_board_a()),
-        Err(EngineError::NotInThisStage)
-    );
-    assert_eq!(
-        answer(runnable_suite(), registry_std(), dut_board_a()),
-        Err(EngineError::NotInThisStage)
-    );
-}
-
-/// A selection that leaves a test out is not in this stage, before the fit: this engine runs
-/// every test, so taking the plan would run a test the selection left out. The selection of
-/// every test is the plan as stage 1 runs it. `roles_to_open` answers the same and, for every
-/// test, the roles of the plan in plan order (package S2-C3 row j0, section 16.9).
-/// Catches: an engine that takes a selection and runs every test anyway, a selection check
-/// after the fit, roles to open that are not the plan's in its order.
-#[test]
-fn a_selection_that_leaves_a_test_out_is_not_in_this_stage() {
-    let every = runnable_pass();
-    assert_eq!(every.selected(), [0]);
-    assert_eq!(answer(every.clone(), registry_std(), dut_board_a()), Ok(()));
-    assert_eq!(roles_to_open(&every), Ok(vec![name("main")]));
-    // The profile's `main` names another type and it declares nothing of section 16.2: with
-    // every test selected the fit answers, so below only the selection, seen before the fit,
-    // makes the answer `NotInThisStage`.
-    assert_eq!(
-        answer(every.clone(), registry_std(), misfit()),
-        Err(EngineError::ContextMismatch { role: name("main") })
-    );
-    let Ok(none) = every.with_selected(Vec::new()) else {
-        panic!("an empty selection is a selection");
-    };
-    assert_eq!(
-        answer(none.clone(), registry_std(), dut_board_a()),
-        Err(EngineError::NotInThisStage)
-    );
-    assert_eq!(
-        answer(none.clone(), registry_std(), misfit()),
-        Err(EngineError::NotInThisStage)
-    );
-    assert_eq!(roles_to_open(&none), Err(EngineError::NotInThisStage));
-    let pair = runnable_pair();
-    assert_eq!(
-        roles_to_open(&pair),
-        Ok(pair
-            .plan()
-            .roles()
-            .iter()
-            .map(|role| role.role.clone())
-            .collect())
-    );
-}
-
-/// An open that reports ratings or groups is not in this stage, and the refused `Started`
-/// leaves the engine unstarted: the plain `Started` is taken after it. The stage-1 rules of
-/// `Started` come first: an open with two channels is unexpected whatever it reports.
-#[test]
-fn an_open_that_reports_ratings_or_groups_is_not_in_this_stage() {
-    let opened = |channels: &[&str], ratings: Vec<Rating>, groups: &[&str]| Input::Started {
-        now: Nanos(0),
-        opened: vec![OpenedRole {
-            role: name("main"),
-            channels: channels
-                .iter()
-                .map(|channel| (*channel).to_owned())
-                .collect(),
-            ratings,
-            groups: groups.iter().map(|group| name(group)).collect(),
-        }],
-    };
-    let rating = || Rating {
-        kind: name("voltage"),
-        min: None,
-        max: volts(30, 0),
-    };
-    let mut engine = engine(runnable_pass(), &registry_std(), &dut_board_a());
-    assert_eq!(
-        engine.handle(opened(&["1"], vec![rating()], &[])),
-        Err(EngineError::NotInThisStage)
-    );
-    assert_eq!(
-        engine.handle(opened(&["1"], Vec::new(), &["protection"])),
-        Err(EngineError::NotInThisStage)
-    );
     assert!(matches!(
-        engine.handle(opened(&["1", "2"], vec![rating()], &["protection"])),
+        engine.handle(unanswered.clone()),
         Err(EngineError::UnexpectedInput { .. })
     ));
-    let effects = engine.handle(started(&["main"]));
-    assert!(
-        matches!(
-            effects.as_deref(),
-            Ok([Effect::StoreSafePlan { revision: 1, .. }])
-        ),
-        "{effects:?}"
-    );
-}
-
-/// The lines and the end of `pass` on the twin port when, before every input, one input of each
-/// kind of bundle B is put to the engine first: before `Started` and at every step each is
-/// `NotInThisStage`, after `Finished` each is `AlreadyFinished`.
-fn pass_probed_with_bundle_b() -> (Vec<EventBody>, RunEnd) {
-    let registry = registry_std();
-    let dut = dut_board_a();
-    let model = sim_board_a();
-    let mut engine = engine(runnable_pass(), &registry, &dut);
-    let mut port = Twin::new(&registry, &dut, Some(&model));
-    let mut now = Nanos(0);
-    let mut input = started(&["main"]);
+    let mut port = Twin::new(&case.registry, &case.dut, Some(&case.model));
+    let mut input = started_for(&port, &plan, &case.registry, &mut |_| {});
     let mut lines = Vec::new();
-    for _ in 0..MOST_INPUTS {
-        for probe in bundle_b(now) {
-            let shown = format!("{probe:?}");
-            assert_eq!(
-                engine.handle(probe),
-                Err(EngineError::NotInThisStage),
-                "{shown}"
-            );
-        }
+    let mut now = Nanos(0);
+    loop {
         let effects = match engine.handle(input) {
             Ok(effects) => effects,
-            Err(error) => panic!("the engine does not take the port's answer: {error:?}"),
+            Err(error) => panic!("{error:?}"),
         };
         let mut next = None;
         for effect in effects {
@@ -285,87 +605,101 @@ fn pass_probed_with_bundle_b() -> (Vec<EventBody>, RunEnd) {
                 } => Some(port.store(&role, revision, &entries, now)),
                 Effect::Safe { role } => Some(port.safe(&role, now)),
                 Effect::WaitUntil { at } => Some(port.wait(at, now)),
-                Effect::Finished(end) => {
-                    for probe in bundle_b(now) {
-                        assert_eq!(engine.handle(probe), Err(EngineError::AlreadyFinished));
-                    }
-                    return (lines, end);
-                }
-                other => panic!("an effect this stage's engine does not give: {other:?}"),
+                Effect::Finished(_) => None,
+                other => panic!("an effect this case does not give: {other:?}"),
             };
         }
-        input = match next {
-            Some(input) => input,
-            None => panic!("a step without an effect that waits or ends"),
+        let Some(next) = next else {
+            break;
         };
-        now = time_of(&input, now);
+        for probe in barrier_and_stream(now) {
+            assert_eq!(engine.handle(probe), Err(EngineError::NotInThisStage));
+        }
+        assert!(matches!(
+            engine.handle(unanswered.clone()),
+            Err(EngineError::UnexpectedInput { .. })
+        ));
+        now = time_of(&next, now);
+        input = next;
     }
-    panic!("the run did not end within {MOST_INPUTS} inputs");
-}
-
-/// The inputs of bundle B are not in this stage at every step of a run, and the run that takes
-/// them in between gives exactly the lines and the end of the run that does not.
-#[test]
-fn the_inputs_of_bundle_b_are_not_in_this_stage_and_change_nothing() {
-    let registry = registry_std();
-    let dut = dut_board_a();
-    let model = sim_board_a();
-    let mut engine = engine(runnable_pass(), &registry, &dut);
-    let mut port = Twin::new(&registry, &dut, Some(&model));
-    let plain = drive(&mut engine, started(&["main"]), &mut port);
-    let (lines, end) = pass_probed_with_bundle_b();
     assert_eq!(lines, plain.lines);
-    assert_eq!(end, plain.end);
+    for probe in barrier_and_stream(now) {
+        assert_eq!(engine.handle(probe), Err(EngineError::AlreadyFinished));
+    }
 }
 
-/// The boundary types of contract 29d are plain data with the listed traits, and the effects
-/// of bundle B are values a host can compare.
+/// An open that reports ratings and groups is taken (section 16.1): the guard reads them.
+/// Catches: an engine that still refuses them (the `NotInThisStage` of the stage-2 skeleton).
 #[test]
-fn the_boundary_types_of_contract_29d() {
-    let [subscribed, marked, stream] = <[Input; 3]>::try_from(bundle_b(Nanos(7)))
-        .unwrap_or_else(|inputs| panic!("three inputs: {inputs:?}"));
-    assert_eq!(subscribed.clone(), subscribed);
-    assert_eq!(marked.clone(), marked);
-    assert_eq!(stream.clone(), stream);
-    assert_ne!(subscribed, marked);
-    let Input::Stream { batch, .. } = stream else {
-        panic!("the third input is a stream message");
+fn an_open_that_reports_ratings_or_groups_is_taken() {
+    let case = Case::ecu(&["uses supply main\n\ntest Plain\n  expect main.output == off\n"]);
+    let plan = case.plan();
+    let mut engine = match new(plan.clone(), case.registry.clone(), case.dut.clone()) {
+        Ok(engine) => engine,
+        Err(error) => panic!("{error:?}"),
     };
-    assert_eq!(batch.seq, 1);
-    assert_eq!(
-        batch.through,
-        Some(LineThrough::Understood {
-            ns: Nanos(7),
-            clock: ClockName::Virtual
-        })
-    );
-    // A watermark the host does not hand on is a value of its own (`fix.md` C10), not the
-    // same watermark.
-    let raw = StreamBatch {
-        through: Some(LineThrough::Raw {
-            ns: Nanos(7),
-            clock: "virtual".to_owned(),
-        }),
-        ..batch.clone()
+    let port = Twin::new(&case.registry, &case.dut, Some(&case.model));
+    let started = started_for(&port, &plan, &case.registry, &mut |_| {});
+    let Input::Started { opened, .. } = &started else {
+        panic!("Started");
     };
-    assert_ne!(raw, batch);
     assert!(
-        matches!(batch.items.as_slice(), [ItemIn::Understood(item), ItemIn::Raw(raw)]
-        if item.origin == Origin::Measured && raw == "{}")
+        opened
+            .iter()
+            .any(|role| !role.groups.is_empty() && !role.ratings.is_empty())
     );
-    let subscribe = Effect::Subscribe {
-        stream: StreamRef(1),
-        role: name("uart"),
-        reading: name("line"),
+    let effects = engine.handle(started);
+    assert!(
+        matches!(
+            effects.as_deref(),
+            Ok([Effect::StoreSafePlan { revision: 1, .. }])
+        ),
+        "{effects:?}"
+    );
+}
+
+/// The selection reaches the run (section 16.9): only the selected tests run, a file whose
+/// tests are all left out runs nothing, and the roles only those parts use are not opened
+/// (`pair` with `--tag pair` does not open `uart`). Catches: an engine that runs every test, a
+/// file scope that runs without a selected test, roles to open that are the plan's.
+#[test]
+fn a_selection_runs_the_selected_tests_and_opens_their_roles() {
+    let first = "uses supply main\n\nsetup\n  main.set voltage=12V limit=2A\n\ntest One\n  expect main.output == off\n";
+    let second = "uses relay ign\nuses console uart\n\nsetup\n  ign.close\n\nteardown\n  ign.open\n\ntest Two\n  expect ign.state == closed\n\ntest Three\n  expect uart.state == open\n";
+    let case = Case::ecu(&[first, second]).selected(vec![0]);
+    assert_eq!(roles_to_open(&case.plan()), Ok(vec![name("main")]));
+    let lines = case.lines();
+    assert!(
+        lines
+            .iter()
+            .all(|line| !line.contains("ign") && !line.contains("Two")),
+        "{lines:#?}"
+    );
+    let case = Case::ecu(&[first, second]).selected(vec![0, 1]);
+    assert_eq!(
+        roles_to_open(&case.plan()),
+        Ok(vec![name("main"), name("ign")])
+    );
+    let lines = case.lines();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.starts_with("enter test file/test:1 Two")),
+        "{lines:#?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .all(|line| !line.contains("Three") && !line.contains("uart")),
+        "{lines:#?}"
+    );
+    let pair = runnable_pair();
+    assert_eq!(
+        roles_to_open(&pair),
+        Ok(vec![name("main"), name("ign"), name("uart")])
+    );
+    let Ok(tagged) = pair.with_selected(vec![0, 1]) else {
+        panic!("the selection of pair");
     };
-    let mark = Effect::Mark {
-        stream: StreamRef(1),
-    };
-    let capture = Effect::Capture {
-        handle: name("trace"),
-        body: EventBody::Tail,
-    };
-    assert_ne!(subscribe, mark);
-    assert_ne!(mark, capture);
-    assert!(format!("{subscribe:?}").contains("Subscribe"));
+    assert_eq!(roles_to_open(&tagged), Ok(vec![name("main"), name("ign")]));
 }

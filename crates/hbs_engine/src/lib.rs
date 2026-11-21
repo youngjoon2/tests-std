@@ -1,21 +1,19 @@
-//! IO-free execution core: the guard, the window judging rules, safing and the record lines of a
-//! run, as a state machine the host drives (contract 21, engine part).
+//! IO-free execution core: the guard, the judging rules, the scopes and their releases, safing
+//! and the record lines of a run, as a state machine the host drives (contracts 21 and 29d,
+//! engine part).
 //!
 //! The description document is `docs/interfaces/hbs_engine.md`. [`Engine::new`] fits a runnable
-//! plan to the declarations it is given (the registry and the DUT profile); [`Engine::handle`]
-//! takes one [`Input`] at a time and answers with the [`Effect`]s the host performs next.
+//! plan of contract 25 to the declarations it is given (the registry and the DUT profile);
+//! [`Engine::handle`] takes one [`Input`] at a time and answers with the [`Effect`]s the host
+//! performs next.
 //!
 //! The engine has no IO, no clock and no thread. The host feeds [`Input`]s with their time
 //! stamps and performs the [`Effect`]s in order. Every device call passes the guard, which reads
-//! the declarations of the registry and the DUT profile, not the plan; only the guard makes a
-//! [`CheckedCall`], and a refused call makes none.
+//! the declarations of the registry and the DUT profile and what the opened endpoints reported,
+//! not the plan; only the guard makes a [`CheckedCall`], and a refused call makes none.
 //!
 //! The crate has no fixture module: the cargo feature `fixtures` only switches on the fixtures
 //! of the crates below, for the tests (description document, section 12).
-//!
-//! Contract 29d widens the boundary for bundle B and the plan IR of contract 25 (section 16).
-//! In this stage's skeleton the engine still runs the forms of stage 1 only: everything beyond
-//! them is [`EngineError::NotInThisStage`] (section 16.2).
 
 mod call;
 mod engine;
@@ -25,6 +23,8 @@ mod judge;
 mod port;
 mod run;
 mod target;
+mod value;
+mod walk;
 
 pub use call::{CallCause, CallKind, CallParts, CallSerial};
 pub use engine::{Engine, EngineError, roles_to_open};
@@ -34,3 +34,10 @@ pub use port::{
     SafeChannelResult, StreamBatch, StreamItem, UnknownCause,
 };
 pub use target::{RunConfig, RunTarget};
+
+// The record holds every scope a run opens (S2-C decisions 31 item 9 and 35 item 7): the file
+// scope part or the test, then a `call` per call level and a round per loop level (each counted
+// across calls), and nothing deeper. So no run meets the fold's depth bound.
+const _: () = assert!(
+    hbs_record::MAX_SCOPE_DEPTH >= 2 + hbs_catalog::MAX_CALL_DEPTH + hbs_plan::MAX_LOOP_DEPTH
+);
