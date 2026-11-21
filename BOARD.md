@@ -64,7 +64,7 @@ updated: 2026-11-21 | main@41d55e6 (origin과 같음) | 2단계: 물결 3b 둘 m
 | S2-N8 | 물결 2b: `hbs_files`(사슬, 발견과 적재, 범위 패치, 이미지, import) | N | merged(c6f5515) | 판정은 `S2-C\decisions.md` 32절 |
 | S2-G3b | G 물결 2: `hbs_workspace` 1부 b의 본문과 계약 변경 | G | merged(e02660d, 실행 넷: 측정 예의 1 MiB 줄과 FolderError 칸 때문에 범위를 두 번 넓힘) | 판정은 `S2-CG\decisions.md` 21, 22절 |
 | S2-N9a | 물결 3a: `hbs_plan` 1부(결합) | N | merged(5127aaf) | 판정은 `S2-C\decisions.md` 35절. 그다음 S2-N9b(3b 뒤) |
-| S2-N9b, S2-N11, S2-N12 | 물결 3b: `hbs_plan` 2부, `hbs_record` 접기, `hbs_wire` 묶음 B와 기록 B부(S2-N12는 별도 검토) | N, n1·n2·n3 | S2-N11 merged(a40f4be), S2-N9b merged(41d55e6). S2-N12 39e943d gate PASS, 별도 검토 running(main과 합치면 hbs_record.md 충돌 하나) | 판정은 `S2-C\decisions.md` 41~43절 |
+| S2-N9b, S2-N11, S2-N12 | 물결 3b: `hbs_plan` 2부, `hbs_record` 접기, `hbs_wire` 묶음 B와 기록 B부(S2-N12는 별도 검토) | N, n1·n2·n3 | S2-N11 merged(a40f4be), S2-N9b merged(41d55e6). S2-N12 39e943d: 검토 수정 필요(주요 2, 경미 5) → 수정 회차 running(n3, main과 합친 가지 pkg/S2-N12m) | 판정은 `S2-C\decisions.md` 41~44절 |
 | S2-N14, S2-CGb3 | 물결 4: `hbs_engine`(행 셋, 별도 검토). G 계약 27 행 b | N n2, G g1 | running(base 41d55e6) | 그다음 S2-N13(S2-N12 뒤), S2-N15·S2-N16a(S2-N14 뒤), S2-CGc2·S2-G8(S2-CGb3 뒤) |
 | S2-N10 | 물결 3a: `hbs_sim`(계약 24의 쌍둥이 해석기와 모델 효과) | N | merged(1e94772) | 판정은 `S2-C\decisions.md` 33절. 그다음 S2-N14, S2-N15(3b 뒤) |
 | S2-G5, S2-G6 | G 물결 2: 탐색 화면, 설정 창 | G | merged(1e8491f, a1b3841) | 판정은 `S2-CG\decisions.md` 23, 25절 |
